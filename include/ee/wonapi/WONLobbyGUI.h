@@ -488,49 +488,40 @@ public:
 };
 
 
-// Child layout instructions (six concrete classes below)
 // The child layout instructions (R6 WON round 31): each class's numbers, its component list, its group and its enabled
-// flag are one Rust instruction (rust/crates/ee_won_gui/src/layoutobj.rs, `EeWonLayoutKind` the class); the C++ classes
-// are the reference-counted shells the lobby makes, their constructors handing the numbers over. Only the classes
-// below derive from the base, and none overrides Execute or UsesComponent: the Rust runs each class's statements.
+// flag are one Rust instruction (rust/crates/ee_won_gui/src/layoutobj.rs, `EeWonLayoutKind` the class). R6 WON GUI
+// round 48: the instruction is a Rust RefCount laid out as this class (no vtable: its only virtuals were the
+// destructor and two no class overrode), made by WONNewLayout and freed by Release (layoutobj.rs ee_won_layout_rc).
 class ChildLayoutInstructionBase : public RefCount {
 public:
-    ChildLayoutInstructionBase() : mLay(NULL) {} // a subclass makes its Rust instruction (Make)
-    // an instruction of class `k` (R6 WON GUI round 35: the clear-right, space-evenly, no-overlap and size-at-least
-    // classes were this constructor's callers; see EeWonLayoutKind for each class's numbers)
-    ChildLayoutInstructionBase(EeWonLayoutKind k,Component* r0,Component* r1=NULL,int i0=0,int i1=0,int i2=0,bool h=false,bool v=false) { this->Make(k,r0,r1,i0,i1,i2,h,v); }
-    // an instruction of a record Rust made (Fn2F6140's child instruction, the percentage layout)
-    explicit ChildLayoutInstructionBase(const EeWonLayoutInit& init) { this->Make(init); }
-    virtual ~ChildLayoutInstructionBase() { ee_won_layout_free(this->mLay); } // its Rust instruction (the list borrows its components)
-    virtual void Execute(Component* p) { if (this->mLay) ee_won_layout_call(this->mLay,EeWonLayoutCall::Execute,(intptr_t)p,0); } // 0x30a800 (empty in the base)
-    virtual bool UsesComponent(Component* c) { return this->mLay && ee_won_layout_call(this->mLay,EeWonLayoutCall::UsesComponent,(intptr_t)c,0)!=0; } // 0x3a90d0 (false in the base)
+    ChildLayoutInstructionBase() = delete;
     EeWonLayout* mLay;
     // a subclass's Add (public: the config table reader adds to the layout it made, WONCfgTable.inl)
     void AddComponent(Component* c) { ee_won_layout_call(this->mLay,EeWonLayoutCall::Add,(intptr_t)c,0); }
-protected:
-    // a new instruction of the class: two references (components), three ints and the two flags
-    // (the record's numbers are layoutobj.rs's; every op an instruction makes is gamehost.rs's in the game)
-    void Make(EeWonLayoutKind k,Component* r0,Component* r1=NULL,int i0=0,int i1=0,int i2=0,bool h=false,bool v=false)
-    { this->mLay = ee_won_layout_new_basic(this, NULL, k, r0, r1, i0, i1, i2, h, v); }
-    void Make(const EeWonLayoutInit& init) { this->mLay = ee_won_layout_new(this, NULL, &init); }
 };
+// a new instruction of class `k`: two references (components), three ints and the two flags (no reference yet), or
+// of a record Rust made (Fn2F6140's child instruction, the percentage layout)
+inline ChildLayoutInstructionBase* WONNewLayout(EeWonLayoutKind k,Component* r0,Component* r1=NULL,int i0=0,int i1=0,int i2=0,bool h=false,bool v=false)
+{ return (ChildLayoutInstructionBase*)ee_won_layout_rc_basic(k,r0,r1,i0,i1,i2,h,v); }
+inline ChildLayoutInstructionBase* WONNewLayout(const EeWonLayoutInit& init) { return (ChildLayoutInstructionBase*)ee_won_layout_rc(&init); }
 class CenterLayout : public ChildLayoutInstructionBase {
 public:
-    CenterLayout(Component* box,bool horz,bool vert) { this->Make(EeWonLayoutKind::Center,box,NULL,0,0,0,horz,vert); } // inline (0x388f6d..0x388fb3); the class is 0x20 bytes
-    CenterLayout(Component* box,Component* first,bool horz,bool vert) { this->Make(EeWonLayoutKind::Center,box,NULL,0,0,0,horz,vert); this->Add(first); } // inline (0x3624e8..0x362530)
     CenterLayout* Add(Component* component) { this->AddComponent(component); return this; }
     // 337690: centres a child in its parent once (the original's temporary centre layout is the Rust's)
     static void Center(Component* p, Component* c, bool h, bool v) { ee_won_layout_center(NULL, (intptr_t)p, (intptr_t)c, h, v); }
 };
+// a centre layout of the box (0x388f6d..0x388fb3), with its first component (0x3624e8..0x362530)
+inline CenterLayout* WONNewCenterLayout(Component* box,bool horz,bool vert) { return static_cast<CenterLayout*>(WONNewLayout(EeWonLayoutKind::Center,box,NULL,0,0,0,horz,vert)); }
+inline CenterLayout* WONNewCenterLayout(Component* box,Component* first,bool horz,bool vert) { return WONNewCenterLayout(box,horz,vert)->Add(first); }
 // the percentage layout (0x50 bytes in the original, used by ContainerConfig at 0x007885d0; WONPercentLayout.h until
 // R6 WON GUI round 37): PercentLayout(target, PercentLayoutParam(refs[0..3], params[0..7])) (R6 WON GUI round 35: the
 // param's SetBorders, percentages and padding and the layout's numbers are layoutobj.rs's ee_won_layout_init_percent;
 // its Execute is the param's DoCalc, 0x00737430 / 0x00737580)
-inline ChildLayoutInstructionBase* WONNewPercentLayout(Component* target,Component* const* refs,const int* params) { return new ChildLayoutInstructionBase(ee_won_layout_init_percent(target,(void* const*)refs,params)); }
+inline ChildLayoutInstructionBase* WONNewPercentLayout(Component* target,Component* const* refs,const int* params) { return WONNewLayout(ee_won_layout_init_percent(target,(void* const*)refs,params)); }
 // 0x2f61d0: the group (a byte), group 0 enabled and run at once before the manager holds it, any other disabled
 inline void Container::AddChildLayout(ChildLayoutInstructionBase* l,int id) { ee_won_ct_layout_call(this->mCt,EeWonLayoutMgrCall::AddChildLayout,(intptr_t)l,(intptr_t)l->mLay,id); }
 // the SDK's AddChildLayout overload for one child placed against a reference (flags, offsets, size)
-inline void Container::Fn2F6140(Component* child,int flags,Component* reference,int x,int y,int width,int height,int groupId) { this->AddChildLayout(new ChildLayoutInstructionBase(ee_won_layout_init_child(flags,child,reference,x,y,width,height)),groupId); }
+inline void Container::Fn2F6140(Component* child,int flags,Component* reference,int x,int y,int width,int height,int groupId) { this->AddChildLayout(WONNewLayout(ee_won_layout_init_child(flags,child,reference,x,y,width,height)),groupId); }
 
 // a modal or popup dialog (0x98 bytes in the original: EELobbyConnectDialog's members start at +0x98).
 // Dialog (R6 WON round 26): its drag, Escape result and default button are the Rust Dialog
@@ -809,8 +800,10 @@ private:
 // scrollers hold (MSScrollbar and WONScrollbar derive from it). Constructor 0x305e10, destructor 0x305eb0.
 class Scrollbar : public Container {
 public:
-    Scrollbar(bool=true);
-    virtual ~Scrollbar();
+    // an empty vertical or horizontal scrollbar (the Rust bar: the line steps 10, the page step 50, a resizing thumb
+    // of at least 10; no host, R6 WON GUI round 48); the Rust bar gives the thumb, the track and the arrows back
+    Scrollbar(bool vertical=true) : mRust(ee_won_bar_new(this,NULL,vertical)) {}
+    ~Scrollbar() { ee_won_bar_free(this->mRust); }
     void CopyAttributes(Scrollbar* from) { this->Call(EeWonBarCall::CopyAttributes,(intptr_t)from->mRust); }
     void AddControls() { this->Call(EeWonBarCall::AddControls); } //306000
     void LayoutThumb(bool changePos) { this->Call(EeWonBarCall::LayoutThumb,changePos); } //3061d0
@@ -834,9 +827,10 @@ private:
 // the combo box, the scroll areas and the scroll containers (MSScrollContainer, WONScrollContainer) hold.
 class Scroller : public Container {
 public:
-    Scroller();
-    virtual ~Scroller(); // the implicit destructors (0x3001e0, ScrollbarScroller's 0x300060)
-    virtual void NotifyScrollChange(bool) {} // empty inline (shared body at 0x30a800)
+    // no scroll area (the Rust scroller: the bars without, both conditions Enable; no host, R6 WON GUI round 48;
+    // NotifyScrollChange, ScrollbarScroller's override, is gamehost.rs's); it gives the bars and the area back
+    Scroller() : mRust(ee_won_scroller_new(this,NULL)) {}
+    ~Scroller() { ee_won_scroller_free(this->mRust); }
     ScrollArea* GetScrollArea() { return (ScrollArea*)this->SCall(EeWonScrollerCall::GetScrollArea); }
     // (a ScrollArea's Component is at its own address: single inheritance)
     void SetScrollArea(ScrollArea* a) { this->SCall(EeWonScrollerCall::SetScrollArea,(intptr_t)a); }
@@ -850,7 +844,6 @@ protected:
 // ScrollbarScroller (0x305700: both conditions Enable, in the Rust scroller)
 class ScrollbarScroller : public Scroller {
 public:
-    virtual void NotifyScrollChange(bool b) { this->SCall(EeWonScrollerCall::NotifyScrollChange,b); } // 0x305a50, vtable +0xcc
     void SetScrollbar(Scrollbar* s) { this->SCall(EeWonScrollerCall::SetScrollbar,(intptr_t)static_cast<Component*>(s)); } //305760
     void AddControls() { this->SCall(EeWonScrollerCall::AddControls); } //305860
     Scrollbar* GetScrollbar(bool vertical) { return (Scrollbar*)this->SCall(EeWonScrollerCall::GetScrollbar,vertical); }
@@ -1682,10 +1675,9 @@ class ScrollArea : public Container {
 public:
     ScrollArea(); // 0x304df0: viewport setup
     virtual ~ScrollArea(); // the implicit destructor (0x2fa790)
-    virtual void AdjustPosition(bool b) { this->ACall(EeWonPaneCall::AdjustPosition,b); } // 305030
-    virtual void ScrollSizeChanged() {} // 4142a0
-    virtual void ScrollPaint(Graphics&) {} // 2fa500
-    // (its SizeChanged, GetDesiredSize, MouseWheel and Paint are paneobj.rs pane_layer's: R6 WON GUI round 45)
+    // (its SizeChanged, GetDesiredSize, MouseWheel and Paint are paneobj.rs pane_layer's: R6 WON GUI round 45; its
+    // AdjustPosition, ScrollSizeChanged and ScrollPaint and the lists' and text area's overrides gamehost.rs
+    // scroll_virt's, round 48)
     void SetDelegatePos() { this->ACall(EeWonPaneCall::SetDelegatePos); } //304fd0
     bool OnBottom() { return this->ACall(EeWonPaneCall::OnBottom)!=0; } //305190
     void SetBorderPadding(int l,int t,int r,int b) { int p[4]={l,t,r,b}; this->ACall(EeWonPaneCall::SetBorderPadding,(intptr_t)p); } //305270
@@ -1748,11 +1740,6 @@ public:
     // compares two text items by the numbers their texts start with
     static int NumberSortFunc(ListArea*,const ListItem* l,const ListItem* r) { return ((const TextListItem*)l)->mText.ToInt(0)-((const TextListItem*)r)->mText.ToInt(0); }
     // (LineSortPred, DefaultSortFunc and GetSortFunc, the sort's order, are itemobj.rs's: R6 WON GUI round 43)
-    virtual void AdjustPosition(bool b) { this->Call(EeWonListCall::AdjustPosition,b); }
-    virtual void ScrollPaint(Graphics& g) { this->Call(EeWonListCall::ScrollPaint,(intptr_t)&g); }
-    virtual void NotifyMouseItemGone() { this->Call(EeWonListCall::NotifyMouseItemGone); }
-    virtual void ListSelChangedHook() {}
-    virtual bool Sort() { return this->Call(EeWonListCall::Sort)!=0; }
     void BeginUpdate() { this->Call(EeWonListCall::BeginUpdate); }
     void EndUpdate() { this->Call(EeWonListCall::EndUpdate); }
     void Clear(bool fire) { this->Call(EeWonListCall::Clear,fire); }
@@ -1822,8 +1809,6 @@ public:
     // 0x314ea0: the root row, open; list flags 0x30 off and 0x200 on; tree flags 3 (the Rust tree)
     TreeArea() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mTree), ee_won_tree_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::TreeArea, 0); }
     ~TreeArea() { ee_won_tree_free(this->mTree); }
-    virtual void NotifyMouseItemGone() { this->TCall(EeWonTreeCall::NotifyMouseItemGone); }
-    virtual bool Sort() { return false; }
     void Sort(TreeItem* i,bool recursive=false) { this->TCall(EeWonTreeCall::SortItem,(intptr_t)i,recursive); } // sorts the visible subtree
     void CloseItem(TreeItem* i,bool all=false,bool send=true) { this->TCall(EeWonTreeCall::CloseItem,(intptr_t)i,all,send); }
     void SetTreeFlags(int f,bool on) { this->TCall(EeWonTreeCall::SetTreeFlags,f,on); }
@@ -1851,7 +1836,6 @@ public:
     // 0x2fd150: the menu font and colours, a popup background, 4-pixel padding (the Rust menu: no submenu, mouse mode)
     PopupMenu() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::PopupMenu, 0); }
     ~PopupMenu() { ee_won_menu_free(this->mMenu); }
-    virtual void ListSelChangedHook() { this->PCall(EeWonMenuCall::ListSelChangedHook); }
     // 2fd440 (0x006fd460 added a listener, always NULL): a text item with a menu id
     MenuItem* AddItem(const GUIString& t,int id) { return this->AddItem(t,static_cast<NativeImage*>(NULL),id); }
     // 2fd480: a menu item with text, icon and menu id, the menu resized to fit (the listener went: R6 WON GUI round 43)
@@ -1897,7 +1881,6 @@ public:
     // the column count, no sort (the Rust list: 5-pixel column border, no dynamic column, no width cap, no auto grow)
     MultiListArea(int columns=1) { ee_won_gui_construct(reinterpret_cast<void**>(&this->mMulti), ee_won_multi_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::MultiListArea, columns); }
     ~MultiListArea() { ee_won_multi_free(this->mMulti); } // the Rust list gives its columns' viewports back
-    virtual void NotifyMouseItemGone() { this->MCall(EeWonMultiCall::NotifyMouseItemGone); }
     void SetNumColumns(int n) { this->MCall(EeWonMultiCall::SetNumColumns,n); }
     void SetColumnSizeMode(int c,unsigned char m) { this->MCall(EeWonMultiCall::SetColumnSizeMode,c,m); }
     void SetColumnWidth(int c,int w,bool fromSize) { this->MCall(EeWonMultiCall::SetColumnWidth,c,w,fromSize); }
@@ -1905,8 +1888,6 @@ public:
     int GetSortColumn() { return (int)this->MCall(EeWonMultiCall::SortColumn); }
     void SetDynamicSizeColumn(int c) { this->MCall(EeWonMultiCall::SetDynamicSizeColumn,c); }
     void SetSortColumnFunc(int c,SortFunc f) { this->MCall(EeWonMultiCall::SetSortColumnFunc,c,(intptr_t)f); }
-    virtual void AdjustPosition(bool b) { this->MCall(EeWonMultiCall::AdjustPosition,b); }
-    virtual void ScrollPaint(Graphics& g) { this->MCall(EeWonMultiCall::ScrollPaint,(intptr_t)&g); }
     MultiListItem* UpdateItem(MultiListItem* r) { return (MultiListItem*)this->MCall(EeWonMultiCall::UpdateItem,(intptr_t)r); }
     MultiListItem* SetCell(int r,int c,ListItem* i) { return (MultiListItem*)this->MCall(EeWonMultiCall::SetCell,r,c,(intptr_t)i); }
     int GetColumnAt(int x) { return (int)this->MCall(EeWonMultiCall::ColumnAt,x); }
@@ -1936,8 +1917,11 @@ inline MultiListItem* MultiListArea::InsertItem(MultiListItem* r,int pos) { List
 // MultiListHeader (0xac bytes in the original, the 51 vtable slots of Container; ten overrides).
 class MultiListHeader : public Container {
 public:
-    MultiListHeader(MultiListArea* =NULL);
-    virtual ~MultiListHeader();
+    // a clipped header with sort arrows on, no sort column, attached to a list area (the Rust header: no drag; no
+    // host, R6 WON GUI round 48); its buttons are the container's children
+    MultiListHeader(MultiListArea* area=NULL)
+    { ee_won_gui_construct(reinterpret_cast<void**>(&this->mHead), ee_won_mhead_new(this, NULL), this, NULL, EeWonGuiCtor::MultiListHeader, (intptr_t)area); }
+    ~MultiListHeader() { ee_won_mhead_free(this->mHead); }
     void SetColumnItem(int c,Component* i) { this->HCall(EeWonMHeadCall::SetColumnItem,c,(intptr_t)i); }
     void SetMultiListArea(MultiListArea* a) { this->HCall(EeWonMHeadCall::SetMultiListArea,(intptr_t)a); }
     void NotifyColumnChange() { this->HCall(EeWonMHeadCall::NotifyColumnChange); }

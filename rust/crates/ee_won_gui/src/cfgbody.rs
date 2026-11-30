@@ -154,6 +154,15 @@ struct Ops {
 
 impl Ops {
     fn op3(&self, op: EeWonCfgBodyOp, x: isize, y: isize, z: isize) -> R<isize> {
+        // the one-statement ops on the game's objects (cfggame.rs, R6 WON GUI round 48), over the host's members
+        let member = |o: EeWonCfgBodyOp, a: isize| {
+            let mut ok = true;
+            // SAFETY: the host's contract (a member read cannot throw)
+            unsafe { (self.f)(self.frame, o, self.k, a, 0, 0, &mut ok) }
+        };
+        if let Some(r) = crate::cfggame::body_op(op, self.k as isize, x, y, member) {
+            return Ok(r);
+        }
         let mut ok = true;
         // SAFETY: the host's contract
         let r = unsafe { (self.f)(self.frame, op, self.k, x, y, z, &mut ok) };
