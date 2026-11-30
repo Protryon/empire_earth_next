@@ -300,6 +300,10 @@ impl<P: Plan> Host<P> {
                 num(0)
             }
             EE_WON_HOST_COMPLETE => {
+                // SAFETY: the caller's live completion; this op
+                if unsafe { crate::opobj::run_rust_completion(o[0].ptr(), me.cpp()) } {
+                    return num(0);
+                }
                 if let Some(h) = me.hooks().completion_call {
                     // SAFETY: the caller's live completion; this op
                     unsafe { h(o[0].ptr(), me.cpp()) };

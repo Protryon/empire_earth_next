@@ -619,6 +619,16 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one compobj.rs made
         return unsafe { crate::compobj::free_comp_event(p as *mut c_void) };
     }
+    // a network completion (ee_won_net opobj.rs, R6 WON lobby and network round 44; its kind past every GUI kind)
+    const _: () = assert!(
+        ee_won_net::opobj::EE_WON_RC_COMPLETION > crate::compmade::EE_WON_RC_TEXT_ITEM
+            && ee_won_net::opobj::EE_WON_RC_COMPLETION > crate::compmade::EeWonMadeClass::TabBar as u32
+    );
+    // SAFETY: as above
+    if unsafe { (*p).kind } == ee_won_net::opobj::EE_WON_RC_COMPLETION {
+        // SAFETY: one opobj.rs made
+        return unsafe { ee_won_net::opobj::ee_won_completion_free_rc(p as *mut c_void) };
+    }
     // SAFETY: the contract: made by Box
     let mut b = unsafe { Box::from_raw(p) };
     b.buf.free();

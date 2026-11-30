@@ -16,15 +16,6 @@ use crate::screens::editor_whole::{
     EE_SCREENS_SEW_OP_TEXT_FREE, EE_SCREENS_SEW_OP_TEXT_RUN,
 };
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_seex(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 struct Host;
 
 impl SepHost for Host {
@@ -338,8 +329,7 @@ impl SeeHost for Host {
             ev::EE_SCREENS_SEE_OP_EPOCH_COUNT => tabsx::EE_SCREENS_SEEX_EPOCH_COUNT,
             _ => return 0,
         };
-        let p = p.map(|x| x as *mut c_void);
-        unsafe { sys::ee_screenscpp_seex(statement, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
+        tabsx::seex(statement, p, i, f)
     }
 }
 

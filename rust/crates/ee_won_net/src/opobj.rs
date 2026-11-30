@@ -434,8 +434,10 @@ impl EeWonAsyncOp {
             if let Some(h) = self.hooks.completion_add_ref {
                 h(c);
             }
-            if let Some(h) = self.hooks.completion_call {
-                h(c, self.op);
+            if !run_rust_completion(c, self.op) {
+                if let Some(h) = self.hooks.completion_call {
+                    h(c, self.op);
+                }
             }
             if let Some(h) = self.hooks.completion_release {
                 h(c);
@@ -982,6 +984,70 @@ pub unsafe extern "C" fn ee_won_asyncop_track(
 pub unsafe extern "C" fn ee_won_completion_run(c: *const EeWonCompletion, op: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe { ((*c).call)(op) }
+}
+
+/// The kind of a Rust-made RefCount that is a completion: past the GUI's (ee_won_gui's kinds are 0-11: texts, events,
+/// sounds, wrapped texts, listeners, component events, the Rust-made components and text items; guistrobj.rs
+/// checks the two ranges apart). The network's own kinds start at 32.
+pub const EE_WON_RC_COMPLETION: u32 = 32;
+
+/// A completion made in Rust (R6 WON lobby and network round 44: the C++ `RustCompletion` and its maker are gone): a
+/// RefCount without a vtable (the kind in RefCount's padding), its call the body's. C++ holds and releases it as any
+/// `CompletionBase<AsyncOpPtr>*`; `RefCount::Release` gives its last reference to `ee_won_gstr_free`, which frees
+/// it by its kind ([`ee_won_completion_free_rc`]); the Rust callers run it without a virtual call
+/// ([`run_rust_completion`]).
+#[repr(C)]
+struct RcCompletion {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    body: *mut EeWonCompletion,
+}
+
+/// A new Rust-made completion owning `body`, no reference yet (the tables' `new_completion`).
+///
+/// # Safety
+/// `body` came from [`EeWonCompletion::make_with`]'s box (it is taken).
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_completion_new_rc(body: *mut EeWonCompletion) -> *mut c_void {
+    Box::into_raw(Box::new(RcCompletion { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_COMPLETION, body }))
+        as *mut c_void
+}
+
+/// Runs a Rust-made completion `c` with the op; false for a C++ completion (its virtual `Complete` is the table's).
+///
+/// # Safety
+/// `c` is a live completion (a `CompletionBase<AsyncOpPtr>*`) once the C++ free is registered.
+pub(crate) unsafe fn run_rust_completion(c: *mut c_void, op: *mut c_void) -> bool {
+    // only over the C++ classes (the crates' own tests pass stand-in pointers that are no RefCount)
+    if c.is_null() || !crate::rc::bound() {
+        return false;
+    }
+    let rc = c as *const RcCompletion;
+    // SAFETY: the contract: a RefCount (a vtable pointer, then the count and the padding)
+    if unsafe { !(*rc).vtable.is_null() || (*rc).kind != EE_WON_RC_COMPLETION } {
+        return false;
+    }
+    // the op held for the call, as `Complete(AsyncOpPtr)`'s by-value parameter held it
+    // SAFETY: a Rust-made completion's body; the caller's live op
+    unsafe {
+        crate::rc::add(op);
+        ee_won_completion_run((*rc).body, op);
+        crate::rc::release(op);
+    }
+    true
+}
+
+/// A Rust-made completion freed at its last reference (its body and the references the body holds).
+///
+/// # Safety
+/// `c` came from [`ee_won_completion_new_rc`], not used after.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_completion_free_rc(c: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let rc = unsafe { Box::from_raw(c as *mut RcCompletion) };
+    // SAFETY: its body
+    unsafe { ee_won_completion_free(rc.body) };
 }
 
 /// A `RustCompletion`'s deletion: its body (and the references the body holds) freed.

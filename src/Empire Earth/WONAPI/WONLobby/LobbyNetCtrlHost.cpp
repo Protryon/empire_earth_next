@@ -6,6 +6,11 @@
 // EE room's option controls; lobbyctl.rs). This unit is the controls' host (LobbyCtrlHost.cpp's merged in WON
 // lobby/net 43), their shells, the rows' virtuals (one forward each), the filter combo's row, the chat links, the
 // room, friend and user rows, the config readers and the cross-promotion button.
+// The lobby's small dialogs (R6 WONLobby rounds 1-6: LanNameDialog .. AdminActionDialog, StatusDialog, OkCancelDialog,
+// RoomDialog, TOUDialog, BadUserDialog, ChooseNetworkAdapterDialog, CreditsDialog and the EE game room's connect and
+// saved game dialogs) are lobbydlg.rs objects and the options popups (ClientOptionsPopup, GameOptionsPopup,
+// FriendOptionsPopup) lobbypopup.rs objects; their C++ shells and hosts and the credits' scrolling text component are
+// at the end of this unit (LobbyDialogHost.cpp's until R6 WON lobby/net round 44).
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -50,6 +55,11 @@
 #include "rust/won_lobby/resource.h"
 #include "ee/wonapi/WONLobbyResourceGlobals.h"
 #include "ee/wonapi/WONGUIShell.h"
+#include "platform/PlatFile.h"
+#include "ee/wonapi/WONLobbyTextAreaConfig.h"
+#include "rust/won_lobby/dialogs.h"
+#include "ee/wonapi/WONComponentFlags.h"
+#include "rust/won_lobby/scrolltext.h"
 using namespace WONAPI;
 
 namespace WONAPI {
@@ -124,6 +134,13 @@ static intptr_t HeldRef(RefCount* inObject)
 // GUI round 40, the text rows' text and colour and the parser's Rust object read in place)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(Image, mRust) == 16, "widgets.rs IMAGE_RUST_AT");
+static_assert(offsetof(Label, mWrappedText) == 72, "widgets.rs LABEL_WRAP_AT");
+static_assert(offsetof(Font, mRust) == 56, "widgets.rs FONT_RUST_AT");
+static_assert(offsetof(ListArea, mFont) == 144 && offsetof(ListArea, mSelColor) == 152 && offsetof(MultiListArea, mFont) == 144,
+              "widgets.rs LIST_FONT_AT, LIST_SEL_AT");
+static_assert(offsetof(TextListItem, mFont) == 48 && offsetof(TextListItem, mImage) == 56 && offsetof(ComboBox, mListArea) == 96,
+              "widgets.rs ITEM_FONT_AT, ITEM_IMAGE_AT, COMBO_LIST_AT");
 static_assert(offsetof(TextListItem, mText) == EE_WON_TEXT_ITEM_TEXT_AT &&
               offsetof(ChatCommandParser, mParser) == EE_WON_CHAT_PARSER_AT, "lobbytext.rs");
 #pragma clang diagnostic pop
@@ -188,7 +205,6 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
         return 0;
     case Op::DeliverQuickPlay: inCtl->DeliverEvent(QuickPlayEvent((int)a), false); return 0;
     case Op::ComboAddUserName: return (intptr_t)aCombo->AddString(LobbyGetUserNameAt((size_t)b), -1);
-    case Op::ComboSetTextFlag: aCombo->SetText(Txt(b), c != 0); return 0;
     case Op::DeliverLogin: inCtl->DeliverEvent(LoginEvent(anInput->GetText(), reinterpret_cast<Button*>(b)->IsChecked(), reinterpret_cast<ComboBox*>(c)->mEdit.mPtr->GetText()), false); return 0;
     case Op::AuthContext: return (intptr_t)GetLobbyAuthContext();
     case Op::InputSetAuthName:
@@ -201,9 +217,6 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
     case Op::BrowserGoLoginHelp:
         reinterpret_cast<BrowserComponent*>(a)->Go(ComponentConfig::GetResourceFile("help/loginhelp.html"), false, 0, -1);
         return 0;
-    case Op::LabelSetData: aLabel->SetText(Txt(b), true); return 0;
-    case Op::EnableLayout: reinterpret_cast<Container*>(a)->EnableLayoutInstructions((int)b, c != 0); return 0;
-    case Op::Relayout: reinterpret_cast<Container*>(a)->Relayout(); return 0;
     case Op::HttpDocIsMotd: return reinterpret_cast<RustServerOp*>(a)->GetNum(EE_WON_HTTPDOC_TYPE) == HTTPDocType_MOTD ? 1 : 0;
     case Op::BrowserShowFiles: reinterpret_cast<BrowserComponent*>(a)->ShowFiles(std::string((const char*)reinterpret_cast<const EeWonLobbyCtlFiles*>(b)->sys, reinterpret_cast<const EeWonLobbyCtlFiles*>(b)->sys_len), std::string((const char*)reinterpret_cast<const EeWonLobbyCtlFiles*>(b)->game, reinterpret_cast<const EeWonLobbyCtlFiles*>(b)->game_len), true); return 0;
     case Op::ScreenShow: reinterpret_cast<ScreenContainer*>(a)->ShowScreen(reinterpret_cast<Component*>(b), c != 0); return 0;
@@ -241,7 +254,6 @@ static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intpt
     case Op::EndOfString: return WON_GUARDED(c->EndOfString());
     case Op::FindNamed: return WON_GUARDED(c->Fn386860(std::string((const char*)a)));
     case Op::FindNamedText: return WON_GUARDED(c->Fn386860((std::string)Txt(a)));
-    case Op::TextRelease: ((GUIStringData*)a)->Release(); return 0;
     case Op::TextNameIndex: return (intptr_t)(ee_won_gui_cfg_name((int)b, ((GUIStringData*)a)->mText, ((GUIStringData*)a)->mLength, sizeof(wchar_t)));
     case Op::TextIsNoCase: return (Txt(a).CompareNoCase((const char*)b, 0) == 0) ? 1 : 0;
     case Op::Throw: return WON_GUARDED_V(throw ConfigObjectException(std::string((const char*)a)));
@@ -328,7 +340,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     Graphics* g = reinterpret_cast<Graphics*>(a);
     ComboBox* aCombo = reinterpret_cast<ComboBox*>(a);
     TextListItem* aText = static_cast<TextListItem*>(reinterpret_cast<ListItem*>(a));
-    ComponentEvent* anEvent = reinterpret_cast<ComponentEvent*>(a);
     Label* aLabel = reinterpret_cast<Label*>(a);
     BrowserComponent* aBrowser = reinterpret_cast<BrowserComponent*>(a);
     LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
@@ -340,12 +351,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
         Component* aFound = reinterpret_cast<ComponentConfig*>(a)->Fn386860(aSlot->name);
         return aSlot->ty == EeWonLobbyCtlType::Component ? (intptr_t)aFound : (intptr_t)WONCompCast<Button>(aFound);
     }
-    case Op::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;   // (when the Rust does not answer it)
-    case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
-    case Op::SetEnabled: aComp->SetEnabled(b != 0); return 0;
-    case Op::SetVisible: aComp->SetVisible(b != 0); return 0;
-    case Op::Invalidate: aComp->Invalidate(); return 0;
-    case Op::EventIsSelectedItem: return anEvent->GetItem<ListItem>() == static_cast<ListArea*>(anEvent->GetComponent())->GetSelItem() ? 1 : 0;
     case Op::BrowserBackEnabled: return aBrowser->BackButtonEnabled() ? 1 : 0;
     case Op::BrowserForwardEnabled: return aBrowser->ForwardButtonEnabled() ? 1 : 0;
     case Op::BrowserStopEnabled: return aBrowser->StopButtonEnabled() ? 1 : 0;
@@ -369,7 +374,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::BroadcastWhisper:
         LobbyBroadcastEvent(SetChatInputEvent(2, aClient->GetName(), (int)b, false), true);
         return 0;
-    case Op::ButtonOf: return (intptr_t)WONCompCast<Button>(aComp);
     case Op::ComboShowTabSelect: aCombo->SetTextAndSel(LobbyGetTabSelect(), false); return 0;
     case Op::SaveTabSelect: LobbySetTabSelect(aCombo->mEdit->GetText()); return 0;
     case Op::SaveLanName: LobbySetLanName(aCombo->mEdit->GetText()); return 0;
@@ -388,8 +392,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::LabelSetPublicAddress: aLabel->SetText(LobbyGetPublicAddress().GetHostString(true), true); return 0;
     // EELobbyGameOptionsCtrl
     case Op::ReportInvalidType: ComponentConfigMissing(std::string("Invalid type for ") + ee_won_lobbyctl_slot((uint32_t)a)->name, ee_won_lobbyctl_slot((uint32_t)a)->file, 89); return 0;
-    case Op::IsButton: return WONCompCast<Button>(aComp) != NULL ? 1 : 0;
-    case Op::IsCombo: return WONCompCast<ComboBox>(aComp) != NULL ? 1 : 0;
     case Op::FillMapTypes: EELobbyFillMapTypeCombo(aCombo); return 0;
     case Op::ComboHasSel: return aCombo->mListArea->GetSelItem() != NULL ? 1 : 0;
     case Op::LabelSetName: aLabel->SetText(EELobbyStr(b)); return 0;
@@ -406,34 +408,12 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     // round 16: the lobby's rows (rows.rs; RustRow and RustTextRow over their Rust states)
     case Op::RowShellNew: return b != 0 ? (intptr_t) static_cast<ListItem*>(new RustTextRow(reinterpret_cast<EeWonRow*>(a))) : (intptr_t) static_cast<ListItem*>(new RustRow(reinterpret_cast<EeWonRow*>(a)));
     // (RowTextPaint, RowTextCalc and RowTextCompare, TextListItem's own virtuals, are ee_won_gui itemobj.rs's: rows.rs)
-    case Op::ItemImage: return (intptr_t)aText->mImage.get();
-    case Op::ItemFont: return (intptr_t)aText->mFont.get();
     case Op::ItemTextWidth: return reinterpret_cast<Font*>(b)->GetStringWidth(aText->mText, 0, aText->mText.length());
     case Op::ItemTextDraw: reinterpret_cast<Graphics*>(b)->DrawString(aText->mText, Lo(c), Hi(c)); return 0;
-    case Op::ImageWidth: return reinterpret_cast<Image*>(a)->GetWidth();
-    case Op::ImageHeight: return reinterpret_cast<Image*>(a)->GetHeight();
-    case Op::ResImage: return (intptr_t)ResImage(a);
     case Op::DefaultFont: return (intptr_t)aComp->GetDefaultFont();
     case Op::DefaultFontMod: return (intptr_t)aComp->GetDefaultFontMod((int)b, (int)c);
-    case Op::FontMod: return (intptr_t)aComp->GetFontMod(reinterpret_cast<Font*>(b), (int)c, 0);
-    case Op::ListFont: return (intptr_t)aList->mFont.get();
-    case Op::FontHeight: return reinterpret_cast<Font*>(a)->GetHeight();
-    case Op::ResImageHeight: return gLobbyResources[a].mImage->GetHeight();
     case Op::ListDeliverPing: aList->DeliverEvent(PingGameEvent(reinterpret_cast<LobbyGame*>(b), true), true); return 0;
     case Op::ListTextColor: return aList->GetTextColor();
-    case Op::GfxStandardColor: return g->GetStandardColor((StandardColor)b);
-    case Op::GfxSelFore:
-        return reinterpret_cast<ListArea*>(b)->GetSelColor().GetForegroundColor(*g, (unsigned long)c);
-    case Op::GfxSelBack: return reinterpret_cast<ListArea*>(b)->GetSelColor().GetBackgroundColor(*g);
-    case Op::GfxSetColor: g->SetColor((unsigned long)b); return 0;
-    case Op::GfxSetFont: g->SetFont(reinterpret_cast<Font*>(b)); return 0;
-    case Op::GfxSetSysColor: g->SetSysColor((StandardColor)b); return 0;
-    case Op::GfxFillRect: g->FillRect(Lo(b), Hi(b), Lo(c), Hi(c)); return 0;
-    case Op::GfxTranslate: g->Translate((int)b, (int)c); return 0;
-    case Op::GfxDrawResImage: g->DrawImage(ResImage(b), Lo(c), Hi(c)); return 0;
-    case Op::GfxDrawText: g->DrawString(Txt(b), Lo(c), Hi(c)); return 0;
-    case Op::GfxDrawResText: g->DrawString(ResText(b), Lo(c), Hi(c)); return 0;
-    case Op::GfxTextWidth: return g->GetFont()->GetStringWidth(Txt(b));
     // the statements of the cases hostops.rs answers (R6 WONLobby round 29: the ping bars, the rows' counts, the
     // summaries, the filter row, the room events, the event items, the numbers, the saved game dialog)
     case Op::LabelSetFormatRes: reinterpret_cast<Label*>(a)->SetText(LobbyFormatString(ResText(b), Txt(c)), true);
@@ -453,24 +433,13 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::FileDialogGet: return (intptr_t)EELobbyGetFileDialog();
     case Op::FileDialogListSaves: reinterpret_cast<LobbyRustDialog*>(a)->LCall(EeWonLobbyDlgCall::FileListFiles, (intptr_t)std::string(EELobbyFn2988E9()).c_str(), (intptr_t)".ees");
         return 0;
-    case Op::GfxDrawLine: g->DrawLine(Lo(b), Hi(b), Lo(c), Hi(c)); return 0;
-    case Op::GfxDrawImage: g->DrawImage(reinterpret_cast<Image*>(b), Lo(c), Hi(c)); return 0;
     case Op::GameCompareAddress:
         return reinterpret_cast<LobbyGame*>(a)->GetAddress().StringCompare(reinterpret_cast<LobbyGame*>(b)->GetAddress());
     case Op::DeliverGameAction: inCtl->DeliverEvent(GameActionEvent(7, reinterpret_cast<LobbyGame*>(a)), false); return 0;
     case Op::DeliverJoinGame: inCtl->DeliverEvent(JoinGameEvent(reinterpret_cast<LobbyGame*>(a)), false); return 0;
-    case Op::ButtonSetRes: reinterpret_cast<Button*>(a)->SetText(ResText(b), true); return 0;
-    case Op::LabelSetRes: reinterpret_cast<Label*>(a)->SetText(ResText(b), true); return 0;
     case Op::ComboInsertNoFilter:
         aCombo->InsertItem(new TextListItem(LOBBY_STRING(ServerListCtrl_NoFilter_String), reinterpret_cast<Font*>(b)), -1);
         return 0;
-    case Op::ComboItem: return (intptr_t)aCombo->mListArea->GetItem((int)b);
-    case Op::ComboCount: return aCombo->mListArea->GetNumItems();
-    case Op::ComboItemPos: return aCombo->mListArea->GetItemPos(reinterpret_cast<ListItem*>(b));
-    case Op::ComboUpdateItem: aCombo->UpdateItem(reinterpret_cast<TextListItem*>(b)); return 0;
-    case Op::ComboSetText: aCombo->SetText(Txt(b), true); return 0;
-    case Op::ComboAddString: return (intptr_t)aCombo->AddString(Txt(b), -1);
-    case Op::ComboSelectEnd: aCombo->mEdit->SelectRange(-1, 0); return 0;
     // the statements of the compound cases hostops.rs composes in the game (R6 WON round 35)
     case Op::BytesOfHttpDocSys: sEELobbyBytes = reinterpret_cast<RustServerOp*>(a)->GetBytes(EE_WON_HTTPDOC_PATH, HTTPDocOwner_Sys); return 0;
     case Op::BytesOfHttpDocGame: sEELobbyBytes = reinterpret_cast<RustServerOp*>(a)->GetBytes(EE_WON_HTTPDOC_PATH, HTTPDocOwner_Game); return 0;
@@ -573,4 +542,245 @@ CrossPromotionButton::CrossPromotionButton()
     this->SubscribeToBroadcast(true);
 }
 
+}
+
+// ---- the lobby's small dialogs and options popups (LobbyDialogHost.cpp's until R6 WON lobby/net round 44)
+// Adapter list row holding the adapter's host address (RTTI in the global namespace, not WONAPI)
+// (its Compare, the default adapter row (host 0) first and the others by their column text, is ee_won_gui itemobj.rs's
+// by the item's kind; its mHost a `long`, now 32 bits everywhere, is the record EeWonAdapterItemRec, records.rs)
+class NetworkAdapterListItem : public MultiListItem, public EeWonAdapterItemRec {
+public:
+    NetworkAdapterListItem(int32_t inHost) : EeWonAdapterItemRec{inHost} { this->mKind=EeWonListItemKind::NetAdapter; }
+};
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(NetworkAdapterListItem, mHost) == EE_WON_ADAPTER_ITEM_AT, "records.rs's EeWonAdapterItemRec");
+#pragma clang diagnostic pop
+
+namespace WONAPI {
+
+static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a, intptr_t b, intptr_t c);
+
+LobbyRustDialog::LobbyRustDialog(EeWonLobbyDlgKind inKind)
+    : mLobbyDlg(ee_won_lobbydlg_new_model(this, inKind, LobbyDialogHost)), mKind(inKind)
+{
+    // the subclasses' constructors (the status dialog's start tick, the credits' scrolling text) are the Rust's
+}
+
+// the controls are released in reverse member order (the original SmartPtr members), before the Dialog base
+LobbyRustDialog::~LobbyRustDialog() { ee_won_lobbydlg_free(this->mLobbyDlg); }
+
+// the originals looked their controls up for a config init only and did not call the base
+void LobbyRustDialog::InitComponent(ComponentInit& inInit)
+{
+    if (inInit.mType != 2)
+        return;
+    this->LCall(EeWonLobbyDlgCall::Init, (intptr_t) static_cast<ComponentConfigInit&>(inInit).mConfig);
+}
+
+void LobbyRustDialog::HandleComponentEvent(ComponentEvent* inEvent)
+{
+    this->LCall(EeWonLobbyDlgCall::RawEvent, (intptr_t)inEvent, inEvent->mEv.kind, inEvent->mEv.comp);
+}
+
+const GUIString& LobbyRustDialog::InputText(int inMember)
+{
+    return reinterpret_cast<InputBox*>(this->LCall(EeWonLobbyDlgCall::Slot, inMember))->GetText();
+}
+
+SmartPtr<LobbyGame> LobbyRustDialog::GetGame()
+{
+    LobbyGame* aHeld = reinterpret_cast<LobbyGame*>(this->LCall(EeWonLobbyDlgCall::GetGame));
+    SmartPtr<LobbyGame> aGame(aHeld);
+    aHeld->Release(); // the op's reference: the SmartPtr holds the game now
+    return aGame;
+}
+
+template <class T> static Component* FindHeld(ComponentConfig* inConfig, const EeWonLobbyDlgSlot* inSlot)
+{
+    SmartPtr<T> aPtr;
+    SafeGetComponent(inConfig, aPtr, inSlot->name, inSlot->file, inSlot->line);
+    Component* aComponent = aPtr.get();
+    if (aComponent != NULL)
+        aComponent->AddRef();
+    return aComponent;
+}
+
+// the EE game's strings of the connect dialog (the lobby's are resource rows: lobbydlg.rs string_row)
+static const GUIString& EeString(intptr_t inString)
+{
+    if ((EeWonLobbyDlgString)inString == EeWonLobbyDlgString::AbortLaunch)
+        return EE_LOBBY_STRING(gEELobbyConnectDialog_AbortLaunch);
+    if ((EeWonLobbyDlgString)inString == EeWonLobbyDlgString::LeaveGame)
+        return EE_LOBBY_STRING(gEELobbyConnectDialog_LeaveGame);
+    return gEmptyGUIString;
+}
+
+// an object with one reference the Rust gives back (NULL stays NULL)
+static intptr_t HeldOrNull(RefCount* inObject)
+{
+    if (inObject != NULL)
+        inObject->AddRef();
+    return (intptr_t)inObject;
+}
+
+static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a, intptr_t b, intptr_t c)
+{
+    typedef EeWonLobbyDlgOp Op;
+    LobbyRustDialog* aDialog = static_cast<LobbyRustDialog*>(inDialog);
+    // the dialog itself (the Rust passes the pointer it was made with) or a held control
+    Component* aComp = a == (intptr_t)inDialog ? static_cast<Component*>(aDialog) : reinterpret_cast<Component*>(a);
+    Button* aButton = reinterpret_cast<Button*>(a);
+    Label* aLabel = reinterpret_cast<Label*>(a);
+    ListArea* aList = reinterpret_cast<ListArea*>(a);
+    MultiListArea* aMulti = reinterpret_cast<MultiListArea*>(a);
+    switch (inOp) {
+    case Op::Find: {
+        ComponentConfig* aConfig = reinterpret_cast<ComponentConfig*>(a);
+        const EeWonLobbyDlgSlot* aSlot = reinterpret_cast<const EeWonLobbyDlgSlot*>(b);
+        switch (aSlot->ty) {
+        case EeWonLobbyDlgType::Input: return (intptr_t)FindHeld<InputBox>(aConfig, aSlot);
+        case EeWonLobbyDlgType::Button: return (intptr_t)FindHeld<Button>(aConfig, aSlot);
+        case EeWonLobbyDlgType::Label: return (intptr_t)FindHeld<Label>(aConfig, aSlot);
+        case EeWonLobbyDlgType::Combo: return (intptr_t)FindHeld<ComboBox>(aConfig, aSlot);
+        case EeWonLobbyDlgType::Component: return (intptr_t)FindHeld<Component>(aConfig, aSlot);
+        case EeWonLobbyDlgType::Frame: { // a WONFrameComponent kind
+            SmartPtr<Component> aPtr;
+            SafeGetShell(aConfig, aPtr, EeWonShellKind::WonFrameComponent, aSlot->name, aSlot->file, aSlot->line);
+            if (aPtr.get() != NULL) aPtr->AddRef();
+            return (intptr_t)aPtr.get();
+        }
+        case EeWonLobbyDlgType::Browser: return (intptr_t)FindHeld<BrowserComponent>(aConfig, aSlot);
+        case EeWonLobbyDlgType::MultiList: return (intptr_t)FindHeld<MultiListArea>(aConfig, aSlot);
+        case EeWonLobbyDlgType::List: return (intptr_t)FindHeld<ListArea>(aConfig, aSlot);
+        }
+        return 0;
+    }
+    // a held control (the end of the original's SmartPtr)
+    // the lobby's strings come as resource rows (lobbydlg.rs string_row), the EE game's two as strings
+    case Op::LabelSetString: aLabel->SetText(EeString(b), true); return 0;
+    case Op::ButtonSetString: aButton->SetText(EeString(b), true); return 0;
+    case Op::GameCreate: return HeldOrNull(LobbyGame::CreateGame(static_cast<LobbyGameType>(b)));
+    // round 2: the status and OK/Cancel boxes' sizing (the Component base's reads and calls: lobbydlg.rs comp_op; the
+    // label's font and title text: widgets.rs dlg_op)
+    case Op::RootWidth: return GetLobbyRoot()->Width();
+    case Op::RootHeight: return GetLobbyRoot()->Height();
+    // round 3: TOUDialog, BadUserDialog, ChooseNetworkAdapterDialog
+    // as text (WON's HTML rendering is not ported)
+    case Op::BrowserShowTou: reinterpret_cast<BrowserComponent*>(a)->ShowFiles(LobbyGetSysTOUPath(), LobbyGetGameTOUPath(), false); return 0;
+    case Op::BrowserTop: reinterpret_cast<BrowserComponent*>(a)->GetHTMLView()->SetOffsets(0, 0); return 0;
+    case Op::HttpDocType: return ((RustServerOp*)LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Op))->GetNum(EE_WON_HTTPDOC_TYPE);
+    case Op::IdsClear: reinterpret_cast<std::list<unsigned long>*>(a)->clear(); return 0;
+    case Op::IdsPush: reinterpret_cast<std::list<unsigned long>*>(a)->push_back((unsigned long)b); return 0;
+    case Op::LocalHost: return (intptr_t)WONAPI::IPAddr::GetLocalHost();
+    case Op::AdaptersGet: {
+        std::list<LobbyNetAddress> anAddresses;
+        LobbyGetNetAddresses(anAddresses, true);
+        return (intptr_t)new std::vector<LobbyNetAddress>(anAddresses.begin(), anAddresses.end());
+    }
+    case Op::AdaptersCount: return (intptr_t)reinterpret_cast<std::vector<LobbyNetAddress>*>(a)->size();
+    case Op::AdapterHandle: return (intptr_t)(*reinterpret_cast<std::vector<LobbyNetAddress>*>(a))[b].mHandle;
+    case Op::AdapterNameLength: return (intptr_t)GUIString((*reinterpret_cast<std::vector<LobbyNetAddress>*>(a))[b].mName).length();
+    case Op::AdapterInsertRow: aMulti->InsertItem(new NetworkAdapterListItem((int32_t)b), -1); return 0;
+    case Op::AdapterSetName: aMulti->SetString(aMulti->GetNumItems() - 1, 0, GUIString((*reinterpret_cast<std::vector<LobbyNetAddress>*>(b))[c].mName), NULL); return 0;
+    case Op::AdapterSetUnknownName: aMulti->SetString(aMulti->GetNumItems() - 1, 0, LOBBY_STRING(ChooseNetworkAdapterDialog_Unknown_String), NULL); return 0;
+    case Op::AdapterSetAddress: aMulti->SetString(aMulti->GetNumItems() - 1, 1, IPAddr((long)b, 0).GetHostString(true), NULL); return 0;
+    case Op::AdaptersFree: delete reinterpret_cast<std::vector<LobbyNetAddress>*>(a); return 0;
+    // round 3: CreditsDialog
+    case Op::CreditsPlace: aDialog->Fn2F6140(reinterpret_cast<Component*>(a), 0x5003, reinterpret_cast<Component*>(b), reinterpret_cast<Component*>(b)->mParent->Left(), reinterpret_cast<Component*>(b)->mParent->Top(), 0, 0, 0); return 0;
+    case Op::DefaultFontStringWidth: return aDialog->GetDefaultFont()->GetStringWidth(*reinterpret_cast<const GUIString*>(a), 0, reinterpret_cast<const GUIString*>(a)->length());
+    // EELobbyConnectDialog
+    case Op::DoDialog: return LobbyDoDialog(aDialog);
+    case Op::EndDialog: reinterpret_cast<Window*>(a)->EndDialog((int)b, aDialog); return 0;
+    case Op::ConnectItemSetImage: static_cast<TextListItem*>(reinterpret_cast<ListItem*>(a))->mImage = (b == 0 ? LOBBY_IMAGE(GameUserListCtrl_Ready_Image) : LOBBY_IMAGE(ServerListCtrl_PingFailed_Image)).mPtr; return 0;
+    case Op::ConnectItemNotReady: return static_cast<TextListItem*>(reinterpret_cast<ListItem*>(a))->mImage.mPtr != LOBBY_IMAGE(GameUserListCtrl_Ready_Image).mPtr ? 1 : 0;
+    // EELobbyFileDialog
+    case Op::LoadSavedGame: return EELobbyLoadSavedGame(reinterpret_cast<const char*>(a)) ? 1 : 0;
+    case Op::FileAskDelete: return LobbyMessageBoxYesNo(EE_LOBBY_STRING(gEELobbyFileDialog_DeleteTitle), EE_LOBBY_STRING(gEELobbyFileDialog_DeleteDetails), true);
+    case Op::FileDelete: WONFile(reinterpret_cast<const char*>(a)).Delete(true); return 0;
+    // R6 WON round 34: the statements of the compound cases dlgsplit.rs composes (the bad user rows, the admin title,
+    // the default adapter row, the file search) and of the constructors
+    case Op::TitleAppendName: reinterpret_cast<GUIString*>(a)->append(reinterpret_cast<LobbyClient*>(b)->GetName()); return 0;
+    case Op::AdapterSetDefaultName: aMulti->SetString(0, 0, LOBBY_STRING(ChooseNetworkAdapterDialog_Default_String), NULL); return 0;
+    case Op::FileListInsertName: aList->InsertString(GUIString(reinterpret_cast<const char*>(b)).substr(0, (unsigned short)c), -1); return 0;
+    case Op::NewScrollText: return (intptr_t) new ScrollingTextComponent;
+    }
+    return 0;
+}
+
+// ---- the options popups (R6 WONLobby round 3): the shell and its host (each op the original's statements on the
+// menu, the popup, its subject, a font, the lobby's config or an event)
+
+static intptr_t LobbyPopupHost(void* inPopup, EeWonLobbyPopupOp inOp, intptr_t a, intptr_t b, intptr_t c);
+
+LobbyRustPopup::LobbyRustPopup(EeWonLobbyPopupKind inKind)
+    : mLobbyPopup(ee_won_lobbypopup_new_model(this, inKind, LobbyPopupHost))
+{
+    this->PCall(EeWonLobbyPopupCall::Construct);
+}
+
+void LobbyOpenRustPopup(EeWonLobbyPopupKind k, intptr_t a, intptr_t b, intptr_t c)
+{
+    SmartPtr<LobbyRustPopup> aPopup = new LobbyRustPopup(k);
+    aPopup->PCall(EeWonLobbyPopupCall::Init, a, b, c);
+    LobbyOpenPopup(aPopup.get(), PopupFlag_StandardPopup, -1, -1);
+}
+
+// the SmartPtr members are released in reverse member order, before the Container base
+LobbyRustPopup::~LobbyRustPopup() { ee_won_lobbypopup_free(this->mLobbyPopup); }
+
+void LobbyRustPopup::HandleComponentEvent(ComponentEvent* inEvent)
+{
+    this->PCall(EeWonLobbyPopupCall::RawEvent, (intptr_t)inEvent, inEvent->mEv.kind);
+}
+
+static intptr_t LobbyPopupHost(void* inPopup, EeWonLobbyPopupOp inOp, intptr_t a, intptr_t b, intptr_t c)
+{
+    typedef EeWonLobbyPopupOp Op;
+    LobbyRustPopup* aPopup = static_cast<LobbyRustPopup*>(inPopup);
+    PopupMenu* aMenu = reinterpret_cast<PopupMenu*>(a);
+    LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
+    switch (inOp) {
+    case Op::MenuNew: return (intptr_t) new PopupMenu;
+    case Op::MenuFont: return HeldOrNull(aMenu->mFont.get());
+    case Op::PopupFontMod: return HeldOrNull(aPopup->GetFontMod(reinterpret_cast<Font*>(a), 1, 0));
+    case Op::MenuFontMod: return HeldOrNull(aMenu->GetFontMod(reinterpret_cast<Font*>(b), 1, 0));
+    case Op::MenuSetFont: aMenu->SetFont(reinterpret_cast<Font*>(b)); return 0;
+    case Op::MenuAssignFont: aMenu->mFont = reinterpret_cast<Font*>(b); return 0;
+    case Op::MenuTitleClient: aMenu->AddItem(reinterpret_cast<LobbyClient*>(b)->GetName(), 0)->mSelectable = false; return 0;
+    case Op::MenuTitleGame: aMenu->AddItem(reinterpret_cast<LobbyGame*>(b)->GetName(), 0)->mSelectable = false; return 0;
+    case Op::MenuTitleFriend: aMenu->AddItem(reinterpret_cast<LobbyFriend*>(b)->GetName(), 0)->mSelectable = false; return 0;
+    case Op::MenuTitleNumber: aMenu->AddItem(GUIString(std::to_string((int)b).c_str()), 0)->mSelectable = false; return 0;
+    case Op::MenuAddRes: aMenu->AddItem(gLobbyResources[b].mString, NULL, (int)c); return 0;
+    case Op::MenuAddSeparator: aMenu->AddSeperator(); return 0;
+    case Op::DeliverClient: aPopup->DeliverEvent(ClientActionEvent((int)a, (int)c, reinterpret_cast<LobbyClient*>(b)), false); return 0;
+    case Op::DeliverGame: aPopup->DeliverEvent(GameActionEvent((int)a, reinterpret_cast<LobbyGame*>(b)), false); return 0;
+    case Op::DeliverFriend: aPopup->DeliverEvent(FriendActionEvent((int)a, reinterpret_cast<LobbyFriend*>(b), (int)c), false); return 0;
+    case Op::ClosePopup: aPopup->GetRoot()->ClosePopup(aPopup); return 0;
+    }
+    return 0;
+}
+
+// ---- the credits' scrolling text (CreditsDialog.cpp's until R6 WON GUI round 41; its lines, clock and paint are
+// scrolltext.rs's): ScrollingTextComponent's shell and its host (each op the original's statements on the component
+// or the paint's Graphics)
+
+static intptr_t ScrollTextHost(void* inComp, EeWonScrollTextOp inOp, intptr_t a, intptr_t b, int x, int y, int w, int h)
+{
+    typedef EeWonScrollTextOp Op;
+    ScrollingTextComponent* aComp = static_cast<ScrollingTextComponent*>(inComp);
+    Graphics& g = *reinterpret_cast<Graphics*>(a);
+    switch (inOp) {
+    case Op::SetDefaultFont: g.SetFont(aComp->GetDefaultFont()); return 0;
+    }
+    return 0;
+}
+
+// Creates an empty clipped scrolling text box that scrolls one pixel every 60 ms
+ScrollingTextComponent::ScrollingTextComponent() : mScroll(ee_won_scrolltext_new(this, ScrollTextHost))
+{
+    this->SetComponentFlags(ComponentFlag_Clip,true);
+}
+// Destroys the scrolling text box: its lines front to back, then the component
+ScrollingTextComponent::~ScrollingTextComponent() { ee_won_scrolltext_free(this->mScroll); }
 }

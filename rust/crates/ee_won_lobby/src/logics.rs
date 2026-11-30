@@ -655,9 +655,14 @@ impl EeWonLogic {
         if let Some(r) = crate::lobbytext::logic_op(op, a, b) {
             return r;
         }
-        // the compositions' calls out reach the texts and the shell's runs too (in the game; the host's otherwise)
+        if let Some(r) = crate::netlogicops::game_model_op(op, a, b) {
+            return r;
+        }
+        // the compositions' calls out reach the texts, the games' members and the shell's runs too (in the game;
+        // the host's otherwise)
         let out = |o: Op, a: isize, b: isize, c: isize, d: isize| {
             crate::lobbytext::logic_op(o, a, b)
+                .or_else(|| crate::netlogicops::game_model_op(o, a, b))
                 .or_else(|| crate::logicshell::logic_op(self.obj, o, a, b, c, d))
                 .unwrap_or_else(|| host_call(self.host, self.obj, o, a, b, c, d))
         };
@@ -1415,8 +1420,9 @@ pub enum EeWonPingOpCall {
 
 impl EeWonPingOp {
     fn op(&self, op: Op, a: isize, b: isize) -> isize {
-        // the game's references are Rust's (netlogicops.rs prv_op), as the logic's own ops
+        // the game's references and its game's members are Rust's (netlogicops.rs), as the logic's own ops
         crate::netlogicops::game_prv_op(op, a, b, 0)
+            .or_else(|| crate::netlogicops::game_model_op(op, a, b))
             .unwrap_or_else(|| host_call(self.host, self.obj.get(), op, a, b, 0, 0))
     }
 

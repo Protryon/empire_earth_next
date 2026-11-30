@@ -297,20 +297,33 @@ impl EeFsPath {
     /// `pattern` is a C string, `set` the C++ set.
     pub unsafe fn list_files(&self, pattern: *const c_char, set: *mut c_void) -> c_long {
         let calls = self.calls();
-        // SAFETY: the caller's contract; the lists hold live records
+        // SAFETY: the caller's contract
         unsafe {
             (calls.set_clear)(set);
+            self.list_into(pattern, calls.set_insert, set)
+        }
+    }
+
+    /// `ListFiles`' searches into `sink` (the list already cleared): every archive's matching members, then the
+    /// files of each directory; the directories' last search result (the archives' when there is no directory).
+    ///
+    /// # Safety
+    /// `pattern` is a C string; `sink` takes `context`.
+    unsafe fn list_into(&self, pattern: *const c_char, sink: EeFsPathNameSink, context: *mut c_void) -> c_long {
+        let calls = self.calls();
+        // SAFETY: the caller's contract; the lists hold live records
+        unsafe {
             let mut result = status::OK as c_long;
             for &a in &self.archives {
-                ee_fs_archive_list((*a).table, pattern, calls.set_insert, set);
+                ee_fs_archive_list((*a).table, pattern, sink, context);
                 result = status::OK as c_long;
             }
             path_list_directories(
                 &self.directories,
                 pattern,
                 result,
-                calls.set_insert,
-                set,
+                sink,
+                context,
                 calls.startup_volume,
                 calls.startup_directory,
             )
@@ -455,6 +468,70 @@ pub unsafe extern "C" fn ee_fs_path_archive_status(
 pub unsafe extern "C" fn ee_fs_path_list_files(p: *const EeFsPath, pattern: *const c_char, set: *mut c_void) -> c_long {
     // SAFETY: the caller's contract
     unsafe { (*p).list_files(pattern, set) }
+}
+
+/// A list of file names in `std::set<UString>` order (`UString`'s `operator<`: [`ee_ustring_compare`]), each once:
+/// what the screens' file lists (`ListFiles` into a `std::set<UString>`, then copied to a vector and read by index)
+/// keep, as a Rust list (LLE/UI round 7). Zeroed, it is the empty list; [`EeFsNameList::clear`] frees it.
+#[repr(C)]
+#[derive(Debug)]
+pub struct EeFsNameList {
+    /// a `Box<Vec<CString>>`, or NULL while empty
+    pub names: *mut c_void,
+}
+
+impl EeFsNameList {
+    /// The names.
+    pub fn names(&self) -> &[std::ffi::CString] {
+        if self.names.is_null() {
+            &[]
+        } else {
+            // SAFETY: the list's own box
+            unsafe { &*(self.names as *const Vec<std::ffi::CString>) }
+        }
+    }
+    /// `clear()` (the list freed).
+    pub fn clear(&mut self) {
+        if !self.names.is_null() {
+            // SAFETY: the list's own box, freed once
+            drop(unsafe { Box::from_raw(self.names as *mut Vec<std::ffi::CString>) });
+            self.names = std::ptr::null_mut();
+        }
+    }
+    /// `insert(UString(name))`: in order, unless it is there.
+    pub fn insert(&mut self, name: &std::ffi::CStr) {
+        if self.names.is_null() {
+            self.names = Box::into_raw(Box::<Vec<std::ffi::CString>>::default()) as *mut c_void;
+        }
+        // SAFETY: the list's own box
+        let v = unsafe { &mut *(self.names as *mut Vec<std::ffi::CString>) };
+        // SAFETY: C strings
+        let at = v.binary_search_by(|n| unsafe { ee_ustring_compare(n.as_ptr(), name.as_ptr()) }.cmp(&0));
+        if let Err(i) = at {
+            v.insert(i, name.to_owned());
+        }
+    }
+}
+
+unsafe extern "C" fn name_list_insert(list: *mut c_void, name: *const c_char) {
+    // SAFETY: the list handed to the search, a C string
+    unsafe { (*(list as *mut EeFsNameList)).insert(std::ffi::CStr::from_ptr(name)) }
+}
+
+/// `path->ListFiles(pattern, out)` on a C++ `FSPath*` into a Rust list (cleared first).
+///
+/// # Safety
+/// `path` is a live C++ `FSPath`, `pattern` a C string.
+pub unsafe fn list_names_of(path: *const c_void, pattern: *const c_char, out: &mut EeFsNameList) -> c_long {
+    out.clear();
+    // SAFETY: the caller's contract: the object's Rust path
+    unsafe {
+        (*(*(path as *const PathObj)).rust).list_into(
+            pattern,
+            name_list_insert,
+            out as *mut EeFsNameList as *mut c_void,
+        )
+    }
 }
 
 /// `GetArchive(inIndex)`: the archive (null past the end).
@@ -656,5 +733,18 @@ mod tests {
         assert_eq!(log.iter().filter(|l| l.starts_with("archive_new")).count(), 2);
         assert_eq!(log.iter().filter(|l| l.starts_with("archive_delete")).count(), 2);
         assert_eq!(log.last().map(String::as_str), Some("spec_delete b"));
+    }
+
+    #[test]
+    fn a_name_list_keeps_the_sets_order_once_each() {
+        let mut l = EeFsNameList { names: std::ptr::null_mut() };
+        assert!(l.names().is_empty());
+        for n in [c"b.cpn", c"A.cpn", c"a.cpn", c"b.cpn"] {
+            l.insert(n);
+        }
+        let got: Vec<&[u8]> = l.names().iter().map(|n| n.as_bytes()).collect();
+        assert_eq!(got, [&b"A.cpn"[..], b"a.cpn", b"b.cpn"]);
+        l.clear();
+        assert!(l.names.is_null());
     }
 }

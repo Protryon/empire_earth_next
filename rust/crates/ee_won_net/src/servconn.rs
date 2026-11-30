@@ -265,7 +265,11 @@ impl EeWonServerConn {
         let completion = self.copy(Slot::ConnectCompletion);
         self.assign(Slot::PeerOp, 0);
         held.leave();
-        if completion.ptr != 0 {
+        // (a Rust-made completion runs here: opobj.rs)
+        // SAFETY: the local reference keeps the completion alive
+        if completion.ptr != 0
+            && !unsafe { crate::opobj::run_rust_completion(completion.ptr as *mut c_void, op as *mut c_void) }
+        {
             if let Some(h) = self.hooks.complete {
                 // SAFETY: the hooks' contract: a live completion and op
                 unsafe { h(completion.ptr as *mut c_void, op as *mut c_void) };

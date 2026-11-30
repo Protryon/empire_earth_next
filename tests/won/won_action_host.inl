@@ -1,8 +1,9 @@
 #include "rust/won_lobby/wonaction.h"
 // The WON front end's action's host (R6 WON lobby and network round 37): every C++ statement the Rust action
 // (ee_won_lobby wonaction.rs, EEAWonNet::Virtual4 as it was) runs on a form, a label, a list box or the resource
-// file, one statement each (EeWonActionOp documents them). Included by EEAWonNet.cpp and by
-// tests/won/won_action37a_test.cpp (over its stand-ins), so both run these very statements. Needs, in scope: the UI
+// file, one statement each (EeWonActionOp documents them). Included by
+// tests/won/won_action37a_test.cpp (over its stand-ins); the game makes no EEAWonNet (only EEWonNet, dead in AoC,
+// posted one) since R6 WON lobby and network round 44 (ee/EEAWonNetHost.inl until then). Needs, in scope: the UI
 // classes, the games and rooms boxes, gUIManager, gResource and the forms' and controls' ids.
 static intptr_t WonActionHost(EeWonActionOp inOp, intptr_t a, intptr_t b)
 {

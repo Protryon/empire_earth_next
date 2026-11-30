@@ -4928,11 +4928,6 @@ long ee_scenario_ev_trigger(long event,
 /// `EEEvent::LoadEvents` (`events`, `effects` the two `FSFileSpec*`).
 long ee_scenario_ev_load(void *events, void *effects);
 
-/// `EEUnitSetFunctorModifyPathfindingBehavior::Execute` (always continues the set's walk).
-bool ee_scenario_ev_pathfinding(void *player, long terrain, bool enabled, long unit_type);
-
-extern int64_t ee_scenariocpp_event(uint32_t op, const int64_t *a);
-
 /// `EESMCondition::Evaluate` of the condition's numbers.
 ///
 /// # Safety

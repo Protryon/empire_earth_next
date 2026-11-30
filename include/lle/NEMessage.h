@@ -11,6 +11,7 @@
 #include <string.h>   // memcpy: NEMRecord's members
 
 #include <initializer_list>
+#include <stddef.h>   // offsetof
 #include <type_traits>
 #include <vector>
 #include "rust/net/msgid.h"
@@ -46,9 +47,10 @@ public:
     void SetType(unsigned char inType) { this->mType = inType; }   // New (LLE round 8): the import constructor's (netrecord.rs)
 
     // the message the builder registered for its type makes from received bytes; NULL for a type with none
-    static NEMessage* ConvertMemoryToMessage(unsigned char* inData);
+    static NEMessage* ConvertMemoryToMessage(unsigned char* inData) { return static_cast<NEMessage*>(ee_ne_convert_memory(inData)); }
     static NEMessage* BuildNEMessage(unsigned char* inData) { return static_cast<NEMessage*>(ee_ne_record_build(inData)); }
-    static void RegisterKnownMessages() { NEMessage::RegisterBuilder(0x20, 0x3c, NEMessage::BuildNEMessage); }
+    // the engine's builder, and the C++ calls the Rust messages make (kNECppCalls, below)
+    static void RegisterKnownMessages();
     // New (round 6): registers a builder for the types inFirst..inLast (the original wrote sConstructors[256])
     static void RegisterBuilder(unsigned char inFirst, unsigned char inLast, NEMessage* (*inBuilder)(unsigned char*))
         { ee_netmsg_register_builder(inFirst, inLast, reinterpret_cast<void* (*)(uint8_t*)>(inBuilder)); }
@@ -114,14 +116,37 @@ public:
     static unsigned long XferExportSize() { return ee_netmsg_fixed_size(ee_netmsg_ne_type(kNetMessageXferMessage).class_id); }
 
     // the players' inputs (the communications tick and its response): at most 255
-    unsigned long GetNumberOfPlayerInputs() const { return this->mPlayerInputs.size(); }
+    unsigned long GetNumberOfPlayerInputs() const { return ee_ne_record_input_count(this); }
     long AddPlayerInput(NEMessage* inInput) { return ee_ne_record_add_input(this, inInput); }
     long GetPlayerInput(unsigned long inIndex, NEMessage*& outInput) { return ee_ne_record_input(this, inIndex, reinterpret_cast<void**>(&outInput)); }
 
     unsigned char* mRecord;                 // the fixed members (new[] of the type's record size)
     UWideString mStrings[2];
-    std::vector<NEMessage*> mPlayerInputs;
+    void* mPlayerInputs = nullptr;          // the players' inputs: a Rust list (netrecord.rs), made on first use
 
 };
+
+// the members' places in the Rust (ee_game lle nemsg.rs: the header bytes after UReferenceCounter, the record's
+// members at the next pointer boundary)
+static_assert(offsetof(NEMessage, mType) == (sizeof(void*) + sizeof(unsigned long) + 7) / 8 * 8 &&
+                  offsetof(NEMRecord, mRecord) == (offsetof(NEMessage, mType) + 4 + 7) / 8 * 8 &&
+                  offsetof(NEMRecord, mStrings) == offsetof(NEMRecord, mRecord) + sizeof(void*) &&
+                  offsetof(NEMRecord, mPlayerInputs) == offsetof(NEMRecord, mStrings) + 2 * sizeof(void*),
+              "ee_game lle nemsg.rs");
+
+// The C++ calls the Rust messages make (nemsg.rs): the engine record's constructors, a message's Dereference, the
+// byte blocks' new[] and delete[]
+inline const EeNeCppCalls kNECppCalls = {
+    [](unsigned char* inData) -> void* { return static_cast<NEMessage*>(new NEMRecord(inData)); },
+    [](unsigned char inType, const uint32_t* inValues, size_t inCount) -> void* { return static_cast<NEMessage*>(new NEMRecord(inType, inValues, inCount)); },
+    [](void* inMessage) { static_cast<NEMessage*>(inMessage)->Dereference(); },
+    [](size_t inSize) { return new unsigned char[inSize]; },
+    [](unsigned char* inBytes) { delete[] inBytes; },
+};
+inline void NEMessage::RegisterKnownMessages()
+{
+    ee_ne_cpp_register(&kNECppCalls);
+    NEMessage::RegisterBuilder(0x20, 0x3c, NEMessage::BuildNEMessage);
+}
 
 #endif

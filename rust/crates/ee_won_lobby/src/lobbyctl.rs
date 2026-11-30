@@ -1758,7 +1758,7 @@ impl EeWonLobbyCtl {
                 return r;
             }
             if let (Some(res), Some(row)) = (game_string_op(op), string_row(b)) {
-                return self.host_op(res, a, row as isize, c);
+                return self.op(res, a, row as isize, c);
             }
             if let Some(res) = game_image_op(op) {
                 return self.host_op(res, a, crate::rows::icon_res(b) as isize, c);
