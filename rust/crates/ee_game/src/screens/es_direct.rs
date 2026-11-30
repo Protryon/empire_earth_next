@@ -5,7 +5,6 @@
 //! or kept a plain value in a scratch slot; Rust now makes that call itself.
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
-#![cfg_attr(test, allow(dead_code))]
 
 use core::ffi::{c_long, c_ulong, c_void};
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -42,10 +41,11 @@ fn plain<T>(slot: S) -> *mut T {
 
 /// `gUserInterface->Post(message, p1, p2)`.
 fn ui_post(message: u32, p1: usize, p2: usize) -> c_long {
+    let ui = get!(gUserInterface) as *const _;
     // SAFETY: the live UI object (its record heads it)
     unsafe {
         crate::screens::ui_objects_ffi::ee_screens_ui_post(
-            get!(gUserInterface) as *const _,
+            ui,
             message,
             p1 as *mut c_void,
             p2 as *mut c_void,
@@ -321,10 +321,11 @@ pub fn display_logical_size(
 
 /// `gUserInterface->PostEvent(event, NULL)`.
 pub fn post_event(event: usize) {
+    let ui = get!(gUserInterface) as *const _;
     // SAFETY: the live UI object; the event a live C++ event
     unsafe {
         crate::screens::ui_objects_ffi::ee_screens_ui_post_event(
-            get!(gUserInterface) as *const _,
+            ui,
             event as *mut c_void,
             core::ptr::null_mut(),
         )
@@ -367,9 +368,10 @@ pub fn physics_post(message: u32) {
 
 /// `ee_ge_texman_update_mip_filter(gTextureManager->mRust, mode)`.
 pub fn rc_mip_filter(mode: u32) {
+    let texture_manager = get!(gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager;
     // SAFETY: the live texture manager (its one member is its Rust object)
     unsafe {
-        let manager = *(get!(gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
+        let manager = *texture_manager;
         ee_render::ge::texobj::ee_ge_texman_update_mip_filter(manager, mode as c_ulong)
     }
 }
@@ -384,4 +386,288 @@ pub fn rc_srand_time() {
 pub fn rc_rand() -> u32 {
     // SAFETY: as rc_srand_time
     unsafe { plat::rand() as u32 }
+}
+
+// ---- the communications (`gCommunications`: its members are ee_net's, NESynchronousCommunications.h)
+
+use crate::gamecpp::net;
+use ee_net::net::ffi_comms::EeNetCommsField;
+
+/// `kSlotNone`, `kSlotServer` (rust/net/msgid.h).
+const SLOT_NONE: u8 = 255;
+const SLOT_SERVER: u8 = 254;
+
+/// `gCommunications->IsServer()`.
+pub fn gv_is_server() -> bool {
+    !net::global().server.is_null()
+}
+
+/// `gCommunications->IsClient()`.
+pub fn gv_is_client() -> bool {
+    net::global().is_client()
+}
+
+/// `gCommunications->GetIsMultiplayerSession()`.
+pub fn gv_multiplayer_session() -> bool {
+    net::global().get(EeNetCommsField::IsMultiplayerSession) != 0
+}
+
+pub fn comms_multiplayer() -> bool {
+    gv_multiplayer_session()
+}
+
+pub fn uh_comms_multiplayer() -> bool {
+    gv_multiplayer_session()
+}
+
+/// `gCommunications->GetNumberOfCTsProcessedInPhysics()`.
+pub fn gv_cts_processed() -> u32 {
+    net::global().get(EeNetCommsField::CtsProcessed)
+}
+
+/// `gCommunications->GetNumberOfCTsProcessedInPhysics() > 0`.
+pub fn uh_comms_started() -> bool {
+    gv_cts_processed() > 0
+}
+
+/// `gCommunications->GetNumHumanPlayers()`.
+pub fn gv_humans() -> u32 {
+    net::global().get(EeNetCommsField::NumHumanPlayers) as u8 as u32
+}
+
+/// `gCommunications->ProcessLocalUserInput(message, kSlotServer)`.
+pub fn send_to_server(message: usize) {
+    net::global().local_input(message as *mut c_void, SLOT_SERVER);
+}
+
+/// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
+fn guaranteed_local(message: *mut c_void) {
+    let n = net::global();
+    if n.server.is_null() {
+        ee_net::net::ffi_client::ee_net_cl_process_user_input(n.client, message, SLOT_NONE, true);
+    } else {
+        ee_net::net::ffi_server::ee_net_sv_process_local_user_input(n.server, message, SLOT_NONE);
+    }
+}
+
+/// `ProcessGuaranteedLocalUserInput(ee_gamecpp_new_full_player(&slot, &slot.mName), kSlotNone)` of the lobby
+/// options' slot `index`.
+pub fn send_full_player(index: u32) {
+    let slot = gobj::opt_slot(records::lobby_options_ptr(), index);
+    // SAFETY: the lobby options' live slot and its name
+    let message = unsafe {
+        crate::gamecpp::mrecord::ee_gamecpp_new_full_player(slot as *const _, gobj::opt_slot_name(records::lobby_options_ptr(), index) as *const c_void)
+    };
+    guaranteed_local(message);
+}
+
+/// `ProcessGuaranteedLocalUserInput(ee_gamecpp_new_full_options(&gWorld.mLobbyOptions, &...mMapType), kSlotNone)`.
+pub fn send_full_options() {
+    let o = records::lobby_options_ptr();
+    // SAFETY: the lobby options and their map type
+    let message =
+        unsafe { crate::gamecpp::mrecord::ee_gamecpp_new_full_options(o as *const _, (o + gobj::OPT_MAP_TYPE) as *const c_void) };
+    guaranteed_local(message);
+}
+
+/// The server of `gCommunications` (the game's only server class is EEServer).
+fn server() -> *const ee_net::net::ffi_server::EeNetServer {
+    net::global().server
+}
+
+/// `dynamic_cast<EEServer*>(gCommunications)`: the object when it is a server, else NULL.
+pub fn server_dynamic() -> usize {
+    if server().is_null() {
+        0
+    } else {
+        get!(gCommunications) as usize
+    }
+}
+
+/// `server->GetIsGamePaused()`.
+pub fn server_paused(server: usize) -> bool {
+    net::net(server as *const c_void).get(EeNetCommsField::IsGamePaused) != 0
+}
+
+/// `server->PauseGame()`.
+pub fn server_pause(server: usize) {
+    ee_net::net::ffi_server::ee_net_sv_pause_game(net::net(server as *const c_void).server, true)
+}
+
+/// `static_cast<EEServer*>(gCommunications)->StartThreads()`.
+pub fn server_start_threads() {
+    ee_net::net::ffi_server::ee_net_sv_start_threads(server())
+}
+
+/// `->StopPing()`.
+pub fn server_stop_ping() {
+    net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0)
+}
+
+/// `->StartPing()`.
+pub fn rc_le_start_ping() {
+    net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 1)
+}
+
+/// `->AllowNewPlayers(allow)`.
+pub fn server_allow_new_players(allow: bool) {
+    ee_net::net::ffi_server::ee_net_sv_allow_new_players(server(), allow)
+}
+
+/// `->SetGameState(state)` (an unsigned char).
+pub fn server_set_game_state(state: u32) {
+    net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::GameState, state as u8 as u32)
+}
+
+/// `->AbortXfer(id)`.
+pub fn server_abort_xfer(id: u32) {
+    ee_net::net::ffi_server::ee_net_sv_abort_xfer(server(), id)
+}
+
+// ---- the scenario intro's manager (`EEUISCIFormManager::Get()`: its record's flags and Rust members)
+
+use crate::screens::hud_fields::EeScreensSciFormFields as SciF;
+use crate::screens::sci_calls::ffi as sci;
+use crate::screens::uit_direct::with_rec;
+
+/// `EEUISCIFormManager::Get()`'s record over `f`.
+fn with_intro<R>(f: impl FnOnce(&mut SciF) -> R) -> R {
+    let m = sci::ee_screens_sci_get();
+    with_rec!(m, SciForm, SciF, |r| f(r))
+}
+
+/// `->mIsInGame`.
+pub fn gv_intro_in_game() -> bool {
+    with_intro(|r| r.mIsInGame)
+}
+
+/// `->mIsLoadingFromGame`.
+pub fn gv_intro_loading() -> bool {
+    with_intro(|r| r.mIsLoadingFromGame)
+}
+
+/// `->mIsCampaign`.
+pub fn gv_intro_campaign() -> bool {
+    with_intro(|r| r.mIsCampaign)
+}
+
+/// `->mScrollBriefingToEnd`.
+pub fn gv_intro_scroll() -> bool {
+    with_intro(|r| r.mScrollBriefingToEnd)
+}
+
+/// `->mIsLoadingFromGame = value`.
+pub fn uh_intro_set_loading_from_game(value: bool) {
+    with_intro(|r| r.mIsLoadingFromGame = value)
+}
+
+/// `->mIsInGame = value`.
+pub fn uh_intro_set_in_game(value: bool) {
+    with_intro(|r| r.mIsInGame = value)
+}
+
+/// `(&->mIsInGame)[which] = value`: mIsInGame, mIsLoadingFromGame, mIsCampaign, mScrollBriefingToEnd.
+pub fn intro_set_flag(which: u32, value: bool) {
+    with_intro(|r| match which {
+        0 => r.mIsInGame = value,
+        1 => r.mIsLoadingFromGame = value,
+        2 => r.mIsCampaign = value,
+        3 => r.mScrollBriefingToEnd = value,
+        _ => {}
+    })
+}
+
+/// `ee_screens_sci_get_map(Get(), spec)`.
+pub fn intro_get_map(spec: usize) {
+    sci::ee_screens_sci_get_map(sci::ee_screens_sci_get(), spec);
+}
+
+/// `ee_screens_sci_get_sound(Get(), spec)`.
+pub fn intro_get_sound(spec: usize) {
+    sci::ee_screens_sci_get_sound(sci::ee_screens_sci_get(), spec);
+}
+
+/// `ee_screens_sci_open_map(Get())`.
+pub fn intro_open_map() -> bool {
+    sci::ee_screens_sci_open_map(sci::ee_screens_sci_get())
+}
+
+/// `ee_screens_sci_has_media(Get())`.
+pub fn uh_intro_has_media() -> bool {
+    sci::ee_screens_sci_has_media(sci::ee_screens_sci_get())
+}
+
+// ---- the chat log's system lines (`gUserInterface->AddChatLogEntry(text, y)`: EEUserInterface.h, Rust's)
+
+/// `AddChatLogEntry(GEColor(1, 1, 1), " > ", text, kWorldChatLogDisplayTime * 3, 2)`: posted as message 0x418.
+fn chat_log_line(t: crate::screens::game_cpp::EeScreensShimText) {
+    let text = str_direct::shim_c_text(t);
+    let time = ee_data::tables::ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32)
+        .mLongValue
+        .wrapping_mul(3);
+    let head = crate::screens::chat_log_ffi::EeScreensChatLogHead { colour: [1.0, 1.0, 1.0], kind: 2, time: time as u32 };
+    let entry = crate::screens::chat_log_ffi::ee_screens_chat_entry_new(
+        head,
+        c" > ".as_ptr(),
+        text.as_ptr() as *const core::ffi::c_char,
+    );
+    ui_post(0x418, entry as usize, 0);
+}
+
+/// `gUserInterface->AddChatLogEntry(EEShimText(text), value)`.
+pub fn add_chat_log(text: crate::screens::game_cpp::EeScreensShimText, _value: i32) {
+    chat_log_line(text)
+}
+
+/// `gUserInterface->AddChatLogEntry(EEShimText(text), 0)`.
+pub fn tp_mg_chat_log(text: crate::screens::game_cpp::EeScreensShimText) {
+    chat_log_line(text)
+}
+
+/// `gUserInterface->PostEnterScenarioEditor(gUIManager->GetInScenarioEditor())`.
+pub fn post_enter_scenario_editor() -> i32 {
+    ui_post(0x411, records::ui_manager().mInScenarioEditor as usize, 0) as i32
+}
+
+// ---- the lobby options' strings (UWideString handles: str_direct's record calls)
+
+use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
+use crate::screens::str_direct;
+
+/// `gWorld.mLobbyOptions.mMapType = EEShimText(text)`.
+pub fn tp_le_map_type(text: EeScreensShimText) {
+    let w = str_direct::wide_at((records::lobby_options_ptr() + gobj::OPT_MAP_TYPE) as *const c_void);
+    str_direct::assign_shim_text(w, text);
+}
+
+/// A slot's name (`GOP(p)->mName`).
+fn slot_name(p: usize) -> *mut ee_base::ustring::EeUWideString {
+    let o = records::lobby_options_ptr();
+    str_direct::wide_at((p + gobj::opt_slot_name(o, 0) - gobj::opt_slot(o, 0)) as *const c_void)
+}
+
+/// `GOP(p)->mName = EEShimText(name)`.
+pub fn lp_set_name(p: usize, name: EeScreensShimText) {
+    str_direct::assign_shim_text(slot_name(p), name);
+}
+
+/// `EEShimOut(out, GOP(p)->mName)`.
+pub fn lp_name(p: usize, out: EeScreensShimOut) {
+    str_direct::out_wide(out, slot_name(p));
+}
+
+/// `gWorld.GetLobbyOptions().mPlayers[slot].mName = EEShimText(name)`.
+pub fn lobby_player_set_name(slot: u32, name: EeScreensShimText) {
+    lp_set_name(gobj::opt_slot(records::lobby_options_ptr(), slot), name);
+}
+
+/// `&GOPT(options)->mPlayers[index]`.
+pub fn options_player(options: usize, index: u32) -> usize {
+    gobj::opt_slot(options, index)
+}
+
+/// `gGamePreferences.mSettings.mLastQuickSave = EEShimText(name)`.
+pub fn settings_set_last_quick_save(name: EeScreensShimText) {
+    let w = str_direct::wide_at((gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_LAST_QUICK_SAVE) as *const c_void);
+    str_direct::assign_shim_text(w, name);
 }

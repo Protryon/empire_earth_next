@@ -134,7 +134,7 @@ pub(crate) fn set_blinking<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUISCIFormManager::Clear`.
