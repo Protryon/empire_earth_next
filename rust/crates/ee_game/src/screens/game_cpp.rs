@@ -418,7 +418,7 @@ shims! {
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
     fn header_new() -> usize = ee_screenscpp_header_new;
     fn header_delete(header: usize) = ee_screenscpp_header_delete;
-    fn header_load(header: usize, spec: usize) -> i32 = ee_screenscpp_header_load;
+    fn header_load(header: usize, spec: usize) -> i32 = scr_direct::header_load;
     fn header_set_major(header: usize) = ee_screenscpp_header_set_major;
     fn header_set_minor(header: usize) = ee_screenscpp_header_set_minor;
     fn campaign_update_checksum() = ee_screenscpp_campaign_update_checksum;
@@ -657,7 +657,7 @@ shims! {
     fn ambient_restart() = ee_screenscpp_ambient_restart;
     fn world_options_set_load_type(load_type: i32) = uit_direct::world_options_set_load_type;
     fn world_options_set_map_type(name: EeScreensShimText) = ee_screenscpp_world_options_set_map_type;
-    fn header_load_file(header: usize, file: usize) -> i32 = ee_screenscpp_header_load_file;
+    fn header_load_file(header: usize, file: usize) -> i32 = scr_direct::header_load;
     fn server_set_humans(humans: u32) = ee_screenscpp_server_set_humans;
     fn server_set_multiplayer(multiplayer: bool) = ee_screenscpp_server_set_multiplayer;
     fn options_map_type_from_file(file: usize) = ee_screenscpp_options_map_type_from_file;

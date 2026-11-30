@@ -120,12 +120,9 @@ enum class EeCampaignCpp : uint32_t {
   /// `gDataPath->GetFileArchiveStatus(a0, *(bool*)a1)`
   ArchiveStatus,
   /// `new EEPSaveGameHeader`
-  HeaderNew,
   /// `LoadFromFile(*(FSFileSpec*)a0)`
-  HeaderLoad,
   /// a copy of the header's media strings' `ListMediaFiles(a0, list a1, error a2, prefixed a3)`
   HeaderListMedia,
-  HeaderDelete,
   /// `EELoadPersistent(a0, 6, *(FSPersistent**)a1)`
   PersistentLoad,
   /// a media effect that plays a sound or sends a dialogue

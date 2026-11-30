@@ -365,12 +365,40 @@ fn player_type(pl: P) -> c_long {
 
 // ---------------------------------------------------------------------------------------------- the header
 
-fn hdr_versions(header: P) -> *mut c_ulong {
-    hp(O::PsHdrVersions, header, &[]) as *mut c_ulong
+/// `EEPSaveGameHeader`'s strings and numbers, its first base (player/tech round 10; the class has no vtable, so the
+/// record is at the header's address). The game options, media strings and chunk tags are C++ members after it.
+#[repr(C)]
+pub struct EeGameSaveHeaderFields {
+    /// "Load game name"
+    pub mName: ee_base::ustring::EeUStringObj,
+    /// "Load game description"
+    pub mDescription: ee_base::ustring::EeUStringObj,
+    pub mMajorVersion: c_ulong,
+    /// (LoadHeader: major 0 with minor < 0xc5 is too old)
+    pub mMinorVersion: c_ulong,
+    pub mPlayerNames: ee_base::ustring::EeUStringObj,
+    pub mDate: ee_base::ustring::EeUStringObj,
+    pub mL4E4: c_ulong,
+    /// (3)
+    pub mNumPlayers: c_ulong,
+    pub mChecksum: c_ulong,
 }
 
-fn hdr_numbers(header: P) -> *mut c_ulong {
-    hp(O::PsHdrNumbers, header, &[]) as *mut c_ulong
+/// Header `header`'s record.
+pub(crate) fn hdr(header: P) -> *mut EeGameSaveHeaderFields {
+    header as *mut EeGameSaveHeaderFields
+}
+
+/// A header's string `s` loaded from (`save` false) or saved to `file` (`UString::Load` / `Save`).
+fn hdr_string(s: &ee_base::ustring::EeUStringObj, file: Pf, save: bool) -> i64 {
+    // SAFETY: the live header's string and the C++ file
+    unsafe {
+        if save {
+            ee_base::ustring::ee_ustring_save_file(s.rec, file.0 as *mut c_void) as i64
+        } else {
+            ee_base::ustring::ee_ustring_load_file(s.rec, file.0 as *mut c_void) as i64
+        }
+    }
 }
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
@@ -381,7 +409,7 @@ pub extern "C" fn ee_gamecpp_hdr_load(header: *mut c_void, file: *mut c_void) ->
     let mut r = load_header(header, file);
     if r == PF_OK {
         // SAFETY: the header's versions
-        let (maj, min) = unsafe { (*hdr_versions(header), *hdr_versions(header).add(1)) };
+        let (maj, min) = unsafe { ((*hdr(header)).mMajorVersion, (*hdr(header)).mMinorVersion) };
         ee_base::ustring::ee_ustring_set_legacy_text_load(!ee_sim::save_versions::EESaveTextIsUtf8(maj, min));
         r = load_body(header, file);
         ee_base::ustring::ee_ustring_set_legacy_text_load(false);
@@ -391,23 +419,22 @@ pub extern "C" fn ee_gamecpp_hdr_load(header: *mut c_void, file: *mut c_void) ->
 
 /// LoadHeader: the name, description and version; fails for saves older than 0.197.
 fn load_header(header: P, file: Pf) -> i64 {
-    let mut r = h(O::HdrNameLoad, header, &[pa(file.0)]);
+    // SAFETY: the live header's record
+    let f = unsafe { &mut *hdr(header) };
+    let mut r = hdr_string(&f.mName, file, false);
     if r != PF_OK {
         return r;
     }
-    r = h(O::HdrDescriptionLoad, header, &[pa(file.0)]);
+    r = hdr_string(&f.mDescription, file, false);
     if r != PF_OK {
         return r;
     }
-    let v = hdr_versions(header);
-    r = file.read_ulong(v);
+    r = file.read_ulong(&mut f.mMajorVersion);
     if r != PF_OK {
         return r;
     }
-    // SAFETY: the header's minor version
-    r = file.read_ulong(unsafe { v.add(1) });
-    // SAFETY: as above
-    if r == PF_OK && unsafe { *v <= 0 && *v.add(1) < 0xc5 } {
+    r = file.read_ulong(&mut f.mMinorVersion);
+    if r == PF_OK && f.mMajorVersion <= 0 && f.mMinorVersion < 0xc5 {
         r = PF_FAILED;
     }
     r
@@ -416,20 +443,20 @@ fn load_header(header: P, file: Pf) -> i64 {
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
 fn load_body(header: P, file: Pf) -> i64 {
     let fp = pa(file.0);
-    let n = hdr_numbers(header);
-    let mut r = h(O::HdrPlayerNamesLoad, header, &[fp]);
+    let f = hdr(header);
+    // SAFETY (every use of `f`): the live header's record
+    let mut r = hdr_string(unsafe { &(*f).mPlayerNames }, file, false);
     if r == PF_OK {
-        r = h(O::HdrDateLoad, header, &[fp]);
+        r = hdr_string(unsafe { &(*f).mDate }, file, false);
     }
     if r == PF_OK {
-        r = file.read_ulong(n);
+        r = file.read_ulong(unsafe { std::ptr::addr_of_mut!((*f).mL4E4) });
     }
     if r == PF_OK {
         r = h(O::HdrOptionsLoad, header, &[fp]);
     }
     if r == PF_OK {
-        // SAFETY: the header's mNumPlayers
-        r = file.read_ulong(unsafe { n.add(1) });
+        r = file.read_ulong(unsafe { std::ptr::addr_of_mut!((*f).mNumPlayers) });
     }
     if r == PF_OK {
         h(O::PsHdrTagsClear, header, &[]);
@@ -448,8 +475,7 @@ fn load_body(header: P, file: Pf) -> i64 {
             if r == PF_OK {
                 r = h(O::HdrMediaLoad, header, &[fp]);
                 if r == PF_OK {
-                    // SAFETY: the header's mChecksum
-                    r = file.read_ulong(unsafe { n.add(2) });
+                    r = file.read_ulong(unsafe { std::ptr::addr_of_mut!((*f).mChecksum) });
                 }
             }
         }
@@ -480,35 +506,34 @@ pub extern "C" fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut 
 pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) -> c_long {
     let (header, file) = (header as P, Pf(file as P));
     let fp = pa(file.0);
-    let v = hdr_versions(header);
-    let n = hdr_numbers(header);
+    let f = hdr(header);
     // the header part
-    let mut r = h(O::HdrNameSave, header, &[fp]);
+    // SAFETY (every read of `f`): the live header's record, read right before each write
+    let mut r = hdr_string(unsafe { &(*f).mName }, file, true);
     if r != PF_OK {
         return r as c_long;
     }
-    r = h(O::HdrDescriptionSave, header, &[fp]);
+    r = hdr_string(unsafe { &(*f).mDescription }, file, true);
     if r != PF_OK {
         return r as c_long;
     }
-    // SAFETY: the header's versions and numbers, read right before each write
-    r = file.write_ulong(unsafe { *v });
+    r = file.write_ulong(unsafe { (*f).mMajorVersion });
     if r == PF_OK {
-        r = file.write_ulong(unsafe { *v.add(1) });
+        r = file.write_ulong(unsafe { (*f).mMinorVersion });
     }
     if r != PF_OK {
         return r as c_long;
     }
     // the body
-    r = h(O::HdrPlayerNamesSave, header, &[fp]);
+    r = hdr_string(unsafe { &(*f).mPlayerNames }, file, true);
     if r != PF_OK {
         return r as c_long;
     }
-    r = h(O::HdrDateSave, header, &[fp]);
+    r = hdr_string(unsafe { &(*f).mDate }, file, true);
     if r != PF_OK {
         return r as c_long;
     }
-    r = file.write_ulong(unsafe { *n });
+    r = file.write_ulong(unsafe { (*f).mL4E4 });
     if r != PF_OK {
         return r as c_long;
     }
@@ -516,7 +541,7 @@ pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) ->
     if r != PF_OK {
         return r as c_long;
     }
-    r = file.write_ulong(unsafe { *n.add(1) });
+    r = file.write_ulong(unsafe { (*f).mNumPlayers });
     if r != PF_OK {
         return r as c_long;
     }
@@ -535,7 +560,7 @@ pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) ->
     }
     r = h(O::HdrMediaSave, header, &[fp]);
     if r == PF_OK {
-        r = file.write_ulong(unsafe { *n.add(2) });
+        r = file.write_ulong(unsafe { (*f).mChecksum });
     }
     r as c_long
 }

@@ -113,23 +113,26 @@ pub fn build_chunks() -> Vec<P> {
 
 /// FillSaveGameHeader: name, versions, player names, date, chunk tags, scenario media strings and game options.
 fn fill_header(name: P, header: P, list: &[P]) {
-    h(O::PsHdrSetName, header, &[pa(name)]);
-    h(O::PsHdrDefaultDescription, header, &[]);
-    // SAFETY: the header's mMajorVersion and mMinorVersion
+    use ee_base::ustring as us;
+    let f = super::persist_parts::hdr(header);
+    // SAFETY (every use of `f` and the strings): the live header's record; `name` a live UString
     unsafe {
-        let v = hp(O::PsHdrVersions, header, &[]) as *mut c_ulong;
-        *v = major() as c_ulong;
-        *v.add(1) = minor() as c_ulong;
+        us::ee_ustring_assign((*f).mName.rec, (*(name as *const us::EeUStringObj)).rec);
+        assign_new((*f).mDescription.rec, us::ee_ustring_new_text(c"No game description provided.".as_ptr()));
+        (*f).mMajorVersion = major() as c_ulong;
+        (*f).mMinorVersion = minor() as c_ulong;
+        assign_new((*f).mPlayerNames.rec, us::ee_ustring_new());
     }
-    h(O::PsHdrNamesClear, header, &[]);
     let players = super::message::num_players();
     for i in 1..players {
         h(O::PsHdrNamesAppendPlayer, header, &[i as i64]);
         if i + 1 < players {
-            h(O::PsHdrNamesAppendSpace, header, &[]);
+            // SAFETY: as above
+            unsafe { us::ee_ustring_append_text((*f).mPlayerNames.rec, c" ".as_ptr()) };
         }
     }
-    h(O::PsHdrSetDate, header, &[]);
+    // SAFETY: as above; the date's text (asctime of now, or "Date/time failed.")
+    unsafe { assign_new((*f).mDate.rec, us::ee_ustring_new_text(super::persist_text::ee_gamecpp_date_text())) };
     h(O::PsHdrTagsClear, header, &[]);
     for &item in list {
         let tag = super::persistent::tag_of(item) as i64;
@@ -139,10 +142,20 @@ fn fill_header(name: P, header: P, list: &[P]) {
         h(O::PsHdrMediaFromScenario, header, &[]);
     }
     h(O::PsHdrOptionsFromWorld, header, &[]);
-    // SAFETY: the header's mL4E4, mNumPlayers, mChecksum
+    // SAFETY: as above
+    unsafe { (*f).mNumPlayers = super::records::g_fields().mMaxPlayers as c_ulong };
+}
+
+/// `inString = UString(...)`: a new string `from` assigned to the string `to`, then freed.
+///
+/// # Safety
+/// `to` is a live string, `from` a new one.
+unsafe fn assign_new(to: *mut ee_base::ustring::EeUString, from: *mut ee_base::ustring::EeUString) {
+    // SAFETY: the caller's contract
     unsafe {
-        *(hp(O::PsHdrNumbers, header, &[]) as *mut c_ulong).add(1) = super::records::g_fields().mMaxPlayers as c_ulong
-    };
+        ee_base::ustring::ee_ustring_assign(to, from);
+        ee_base::ustring::ee_ustring_delete(from);
+    }
 }
 
 /// `TrimAutoSaves`: the files matching a pattern in a directory deleted, lowest (FSFileSpec order) first, until at
@@ -219,13 +232,23 @@ fn write_chunks(list: &mut Vec<P>, file: P) -> i64 {
     r
 }
 
+/// A live header's versions (major, minor).
+///
+/// # Safety
+/// `header` is a live header.
+unsafe fn hdr_versions(header: P) -> (c_ulong, c_ulong) {
+    let f = super::persist_parts::hdr(header);
+    // SAFETY: the caller's contract
+    unsafe { ((*f).mMajorVersion, (*f).mMinorVersion) }
+}
+
 /// WriteSaveGame: a whole saved game (the header, then every chunk); the first error.
 fn write_save(name: P, time: c_ulong, file: P, other: P) -> i64 {
     let header = owned(O::PsHeaderNew, O::PsHeaderDelete);
     let mut list = build_chunks();
     fill_header(name, header.0, &list);
-    // SAFETY: the header's mChecksum
-    unsafe { *(hp(O::PsHdrNumbers, header.0, &[]) as *mut c_ulong).add(2) = time };
+    // SAFETY: the header's record
+    unsafe { (*super::persist_parts::hdr(header.0)).mChecksum = time };
     let mut r = super::persist_parts::ee_gamecpp_hdr_save(header.0 as *mut c_void, file as *mut c_void) as i64;
     if r == PF_OK {
         r = write_chunks(&mut list, other);
@@ -551,10 +574,7 @@ fn check_header(header: P, message: P, file: P) -> bool {
     let mut result = false;
     let mut err = PF_OK;
     // SAFETY: the header's versions
-    let (hmaj, hmin) = unsafe {
-        let v = hp(O::PsHdrVersions, header, &[]) as *const c_ulong;
-        (*v, *v.add(1))
-    };
+    let (hmaj, hmin) = unsafe { hdr_versions(header) };
     if hmaj <= major() as c_ulong && hmin <= minor() as c_ulong {
         let tags = header_tags(header);
         let count = |t: c_long| tags.iter().filter(|&&x| x == t).count();
@@ -651,10 +671,7 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
     }
     if header_load(header.0, header_file) == PF_OK {
         // SAFETY: the header's versions
-        let (hmaj, hmin) = unsafe {
-            let v = hp(O::PsHdrVersions, header.0, &[]) as *const c_ulong;
-            (*v, *v.add(1))
-        };
+        let (hmaj, hmin) = unsafe { hdr_versions(header.0) };
         tail(st).mMajorVersion = hmaj as c_long;
         tail(st).mMinorVersion = hmin;
         h(O::PsStOptionsFromHeader, st, &[pa(header.0)]);
@@ -865,10 +882,7 @@ pub extern "C" fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long
             r = header_load(header.0, memory.0);
             let tags = header_tags(header.0);
             // SAFETY: the header's versions
-            let (hmaj, hmin) = unsafe {
-                let v = hp(O::PsHdrVersions, header.0, &[]) as *const c_ulong;
-                (*v, *v.add(1))
-            };
+            let (hmaj, hmin) = unsafe { hdr_versions(header.0) };
             // port (decision D6): a chunk of a save older than 0.255 holds Windows-1252 text
             let legacy = r == PF_OK && !ee_sim::save_versions::EESaveTextIsUtf8(hmaj, hmin);
             ee_base::ustring::ee_ustring_set_legacy_text_load(legacy);

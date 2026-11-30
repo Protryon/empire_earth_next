@@ -236,14 +236,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PphVerifyPlayerType: ESVERIFY_AT(a[0] != 0, 274);
         break;
     // (EEPHeaderOp) The header's C++ calls and members (EEPPlayerHelper.cpp's EEPHelpersOp default): one statement each
-    case O::HdrNameLoad: return HDR->mName.Load(AFILE);
-    case O::HdrNameSave: return HDR->mName.Save(AFILE);
-    case O::HdrDescriptionLoad: return HDR->mDescription.Load(AFILE);
-    case O::HdrDescriptionSave: return HDR->mDescription.Save(AFILE);
-    case O::HdrPlayerNamesLoad: return HDR->mPlayerNames.Load(AFILE);
-    case O::HdrPlayerNamesSave: return HDR->mPlayerNames.Save(AFILE);
-    case O::HdrDateLoad: return HDR->mDate.Load(AFILE);
-    case O::HdrDateSave: return HDR->mDate.Save(AFILE);
     case O::HdrOptionsLoad: return HDR->mGameOptions.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     case O::HdrOptionsSave: return HDR->mGameOptions.Save(AFILE);
     case O::HdrMediaLoad: return HDR->mMediaStrings.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
@@ -363,19 +355,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PsHeaderNew: return P64(new EEPSaveGameHeader);
     case O::PsHeaderDelete: delete HDR;
         break;
-    case O::PsHdrSetName: HDR->mName = *(const UString*)a[0];
-        break;
-    case O::PsHdrDefaultDescription: HDR->mDescription = UString("No game description provided.");
-        break;
-    case O::PsHdrVersions: return P64(&HDR->mMajorVersion);
-    case O::PsHdrNumbers: return P64(&HDR->mL4E4);
-    case O::PsHdrNamesClear: HDR->mPlayerNames = UString();
-        break;
     case O::PsHdrNamesAppendPlayer: HDR->mPlayerNames += UString((const char*)gWorld.mPlayers[a[0]]->mName);
-        break;
-    case O::PsHdrNamesAppendSpace: HDR->mPlayerNames += " ";
-        break;
-    case O::PsHdrSetDate: HDR->mDate = UString(ee_gamecpp_date_text());   // (asctime of now, or "Date/time failed.")
         break;
     case O::PsHdrTagsClear: HDR->mChunkTypes.clear();
         break;
@@ -547,10 +527,6 @@ static_assert(IDS_FILE_COULDNT_BE_OPENED == 7152 && IDS_SAVE_GAME_INCOMPATIBLE_W
 EEPCalamityHelper::EEPCalamityHelper() : EEPersistent(kPersistentCalamities) { ee_gamecpp_pch_reset(this, false, true); }
 EEPCalamityHelper::~EEPCalamityHelper() { ee_gamecpp_pch_reset(this, true, false); }
 
-// out of line from ee/EEPSaveGameHeader.h (its Rust function headers stay out of it)
-long EEPSaveGameHeader::Load(FSFile& inFile) { return ee_gamecpp_hdr_load(this, &inFile); }
-long EEPSaveGameHeader::LoadFromFile(FSFile& inFile) { return ee_gamecpp_hdr_load_from_file(this, &inFile); }
-
 // ------------------------------------------------------------------------- the saved-game persistents by kind
 // Player/tech round 9: the helpers have no vtable; round 10: FSChunk's and FSPersistentList's calls (kFSCppCalls,
 // lle/FSMemoryFile.h) match on the helper's tag in Rust (gamecpp persistent.rs), over the bodies' Rust and the
@@ -565,5 +541,6 @@ static_assert(offsetof(EEPTGeneric<unsigned long>, mValue) == sizeof(long) && of
               offsetof(EEPTPRestorable<EEMap>, mObject) == sizeof(void*) && offsetof(EEPTPRestorable<EEMap>, mOwned) == 2 * sizeof(void*) &&
               offsetof(EEEffectManager, mRust) == sizeof(void*) && offsetof(EEPChecksum, mRust) == sizeof(void*) &&
               offsetof(EEPCalamityHelper, mCalamities) == sizeof(void*) && offsetof(EEPCalamityHelper, mContagionManager) == 2 * sizeof(void*) &&
-              offsetof(EEPWorldHelper, mScenarioManager) == sizeof(void*) && offsetof(FSChunk, mState) == sizeof(void*),
+              offsetof(EEPWorldHelper, mScenarioManager) == sizeof(void*) && offsetof(FSChunk, mState) == sizeof(void*) &&
+              offsetof(EEPSaveGameHeader, mName) == 0,
               "the chunk records of gamecpp persistent.rs, persist_parts.rs, persist_world.rs, persist_save.rs");

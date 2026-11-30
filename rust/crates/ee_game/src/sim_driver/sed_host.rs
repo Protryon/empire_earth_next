@@ -251,8 +251,6 @@ pub enum EeSimDriverSed {
     MemFree,
     MemLoad,
     MemLength,
-    HeaderNew,
-    HeaderLoad,
     ChunkNew,
     ChunkFree,
     ChunkSavePersistent,
