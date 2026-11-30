@@ -48,8 +48,6 @@ public:
     // indent and alignment; the statements guictor.rs's)
     TextArea() : EeWonTextAreaRec{} { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_text_new(this, ee_won_gui_text_game), this, ee_won_gui_text_game, EeWonGuiCtor::TextArea, 0); }
     ~TextArea() { ee_won_text_free(this->mRust); } // the Rust area gives its segments back
-    virtual void AdjustPosition(bool b) { this->Call(EeWonTextCall::AdjustPosition,b); }
-    virtual void ScrollPaint(Graphics& g) { this->Call(EeWonTextCall::ScrollPaint,(intptr_t)&g); }
     void CheckSel(int x,int y,bool newStart) { this->Call(EeWonTextCall::CheckSel,x,y,newStart); }
     void Reset(bool justDisplay=false) { this->Call(EeWonTextCall::Reset,justDisplay); }
     void AddSegment(TextSegmentBase* s) { this->Call(EeWonTextCall::AddSegment,(intptr_t)static_cast<TextSegment*>(s)); }

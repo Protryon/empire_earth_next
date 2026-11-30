@@ -743,7 +743,10 @@ impl CfgHost for Ffi<'_> {
     }
     fn apply(&mut self, setter: i32) -> bool {
         // a setter that calls a widget's Rust object is made here (cfgset.rs); the rest are the host's
-        crate::cfgset::apply(self.0, setter) || (self.0.apply)(self.0.ctx, setter)
+        // (and in the game the setters on the component's members and Rust objects, cfggame.rs: R6 WON GUI round 48)
+        crate::cfgset::apply(self.0, setter)
+            || crate::cfggame::set(self.0, setter)
+            || (self.0.apply)(self.0.ctx, setter)
     }
     fn fail(&mut self, msg: &[u8], slot: i32) {
         (self.0.fail)(self.0.ctx, msg.as_ptr(), msg.len(), slot)

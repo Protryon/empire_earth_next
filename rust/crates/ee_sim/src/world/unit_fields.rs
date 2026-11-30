@@ -286,6 +286,22 @@ pub struct EeUnitsComplexUnitFields {
     pub mColor: GeColor,
     /// +0x1c4 (referenced; ee/EEPPatrolGroup.h names the type `EEPPatrolGroup`)
     pub mPatrolGroup: *mut crate::units::patrol_group::EeUnitsPatrolGroup,
+    // ---- units round 18: the containers, Rust-owned arrays (were `std::vector`s and `std::deque`s; unit_arrays.rs
+    // grows, erases and frees them; the constructor zeroes them, the destructor frees them)
+    /// +0x06c the cargo
+    pub mCargo: EeUnitsComplexUnitArray,
+    /// +0x048 the production queue
+    pub mBuildQueue: EeUnitsProductionArray,
+    /// +0x0b4
+    pub mHeldUnits: EeUnitsComplexUnitArray,
+    /// +0x0cc the script's unit variables (3 when made)
+    pub mUnitVariables: EeUnitsLongArray,
+    /// +0x194 the tiles the path is bounded to
+    pub mBoundedPathTiles: EeUnitsTileArray,
+    /// +0x058 the citizen's build targets (was a `std::deque<EEUnit*>`: pushed at either end, popped at the front)
+    pub mCitizenBuildQueue: EeUnitsUnitArray,
+    /// +0x0a0 the attackers the unit ignores (`IgnoreTarget`; was a `std::deque`: the newest first)
+    pub mIgnoredTargets: EeUnitsIgnoredArray,
     // ---- player/tech round 8: the area-effect lists (were `EEUnitAreaEffectList` members at +0x0e4, +0x0f8)
     /// the unit's own area effects (ee_game area_effect_store.rs owns the array; freed by `~EEComplexUnit`)
     pub mAreaEffects: crate::tech::area_effect::EeAreaEffectList,
@@ -334,6 +350,66 @@ pub struct EeUnitsIgnoredTarget {
     pub mUnitID: c_ulong,
     /// the game time the entry runs out (the tick's time plus 30000)
     pub mTime: c_ulong,
+}
+
+/// A Rust-owned array of `EEComplexUnit*` (units round 18: `mCargo`, `mHeldUnits`; were `std::vector`s): `mCount`
+/// elements at `mData` (NULL while nothing was allocated), room for `mCapacity` (world unit_arrays.rs).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsComplexUnitArray {
+    pub mData: *mut *mut EeCxxComplexUnit,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// A Rust-owned array of `EEProductionEntry` (units round 18: `mBuildQueue`; was a `std::vector`), as
+/// [`EeUnitsComplexUnitArray`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsProductionArray {
+    pub mData: *mut EeUnitsProductionEntry,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// A Rust-owned array of `long`s (units round 18: `mUnitVariables`; was a `std::vector`), as
+/// [`EeUnitsComplexUnitArray`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsLongArray {
+    pub mData: *mut c_long,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// A Rust-owned array of tiles (units round 18: `mBoundedPathTiles`; was a `std::vector<U2DPoint<long> >`), as
+/// [`EeUnitsComplexUnitArray`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsTileArray {
+    pub mData: *mut EeUnitsTilePoint,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// A Rust-owned array of `EEUnit*` (units round 18: `mCitizenBuildQueue`; was a `std::deque`), as
+/// [`EeUnitsComplexUnitArray`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsUnitArray {
+    pub mData: *mut *mut EeCxxUnit,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// A Rust-owned array of `EEComplexUnitAttacker` (units round 18: `mIgnoredTargets`; was a `std::deque`), as
+/// [`EeUnitsComplexUnitArray`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsIgnoredArray {
+    pub mData: *mut EeUnitsIgnoredTarget,
+    pub mCount: usize,
+    pub mCapacity: usize,
 }
 
 /// A `bool` member's byte, read without making a Rust `bool` of it (any non-zero byte is true, as C++ tests it).

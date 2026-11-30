@@ -213,6 +213,9 @@ struct ChildLayoutInstructionBase : Obj {
         : ChildLayoutInstructionBase(OfKind(k, r0, r1, i0, i1, i2, h, v)) {}
     void AddComponent(Component* c) { tr("layout#" + P((long long)id) + ".Add(" + PP(c) + ")"); }
 };
+// the game's makers (R6 WON GUI round 48: the instructions are Rust-made there)
+inline ChildLayoutInstructionBase* WONNewLayout(EeWonLayoutKind k, Component* r0, Component* r1 = NULL, int i0 = 0, int i1 = 0, int i2 = 0, bool h = false, bool v = false)
+{ return new ChildLayoutInstructionBase(k, r0, r1, i0, i1, i2, h, v); }
 #define EE_CFGTAB_LAYOUT(T) T* Add(Component* c) { this->AddComponent(c); return this; }
 struct SameSizeLayout : ChildLayoutInstructionBase { SameSizeLayout(bool a, bool b) : ChildLayoutInstructionBase("SameSize(" + P(a) + "," + P(b) + ")") {} EE_CFGTAB_LAYOUT(SameSizeLayout) };
 struct CenterLayout : ChildLayoutInstructionBase { CenterLayout(Component* c, bool a, bool b) : ChildLayoutInstructionBase("Center(" + PP(c) + "," + P(a) + "," + P(b) + ")") {} EE_CFGTAB_LAYOUT(CenterLayout) };
@@ -221,6 +224,7 @@ struct ClearRightLayout : ChildLayoutInstructionBase { ClearRightLayout(Componen
 struct SpaceEvenlyLayout : ChildLayoutInstructionBase { SpaceEvenlyLayout(Component* c, int l, int r, bool h) : ChildLayoutInstructionBase("SpaceEvenly(" + PP(c) + "," + P((long long)l) + "," + P((long long)r) + "," + P(h) + ")") {} EE_CFGTAB_LAYOUT(SpaceEvenlyLayout) };
 struct SizeAtLeastLayout : ChildLayoutInstructionBase { SizeAtLeastLayout(Component* c, int h, int v) : ChildLayoutInstructionBase("SizeAtLeast(" + PP(c) + "," + P((long long)h) + "," + P((long long)v) + ")") {} EE_CFGTAB_LAYOUT(SizeAtLeastLayout) };
 #undef EE_CFGTAB_LAYOUT
+inline CenterLayout* WONNewCenterLayout(Component* c, bool a, bool b) { return new CenterLayout(c, a, b); }
 struct ImageComponent : Component { ImageComponent(Image* i) : Component(5000 + (i ? i->id : 0)) {} };
 enum StandardCursor { StandardCursor_Arrow, StandardCursor_Hand, StandardCursor_IBeam };
 struct Cursor : Obj {

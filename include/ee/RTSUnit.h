@@ -15,8 +15,8 @@ class FSFile;
 class RTSTile;
 class RTSUnit;
 // a unit's Load (inLoad) or Save over its parts' records (inDepth 0: RTSUnit's, 1: with EEUnit's, 2: with
-// EEComplexUnit's; EEComplexDoppelganger.cpp)
-long EEUnitFile(bool inLoad, RTSUnit* inUnit, int inDepth, unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& ioFile);
+// EEComplexUnit's): Rust (ee_units unit_file.rs; declared here, not in a function header)
+extern "C" long ee_units_unit_file(bool inLoad, void* inUnit, int inDepth, unsigned long inMajorVersion, unsigned long inMinorVersion, void* ioFile);
 
 // What RTSUnit+0x08 points to: the unit's links in a second list whose head can be an RTSDummyUnit
 // (0x23dae5/0x23dbda dynamic_cast the previous element to it). new'd by 0x23da54 (8 bytes, both zeroed inline).
@@ -49,13 +49,13 @@ public:
     virtual void SightOnHere() = 0;         // +0x0c
     virtual void Describe(UWideString& ioString);  // +0x10 0x23d9a8 ("uid %d, at %d,%d:")
     virtual void DescribeLong(UWideString& ioString);  // +0x14 0x23d9f6 ("UnitID:%d\nTile:(%d,%d)\n")
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return EEUnitFile(true, this, 0, inMajorVersion, inMinorVersion, inFile); }  // +0x1c 0x23db4f
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_unit_file(true, this, 0, inMajorVersion, inMinorVersion, &inFile); }  // +0x1c 0x23db4f
     // +0x20 0x23dd46 (Reset, mIsValid = false)
     virtual void Clear();
     virtual void SightOffHere() = 0;        // +0x24
     // +0x28
     virtual long RepairPointers(unsigned long, unsigned long) { return 0; }
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return EEUnitFile(false, this, 0, inMajorVersion, inMinorVersion, outFile); }  // +0x2c 0x23dc3a
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_unit_file(false, this, 0, inMajorVersion, inMinorVersion, &outFile); }  // +0x2c 0x23dc3a
     // +0x30 0x23d977 (asserts !mIsValid; deletes the link)
     virtual void FreeNode();
     // +0x34 0x23db49 (RTSUnit::Dereference calls it at the last reference)
@@ -72,17 +72,5 @@ public:
 
 };
 
-// New (R5b.4, round 26): the units' Save and Load are Rust (ee_units unit_save.rs, unit_load.rs) over the records and
-// this host (EEComplexDoppelganger.cpp): the file's primitives with the overload the original called and the unit's C++
-// parts by operation. mGoals: EEComplexUnit::Load's stand-in goal queue (the queues past the unit's own)
-class EEUnitVectorItem;
-struct EEUnitSaveContext {
-    RTSUnit* mUnit;
-    FSFile* mFile;
-    unsigned long mMajorVersion;
-    unsigned long mMinorVersion;
-    EEUnitVectorItem* mGoals;
-};
-int32_t EEUnitSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsUnitSaveIo* io);
 
 #endif
