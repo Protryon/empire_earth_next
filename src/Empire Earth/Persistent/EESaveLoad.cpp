@@ -27,7 +27,6 @@
 #include "ee/EEGameState.h"
 #include "ee/EEScenarioManager.h"
 #include "lle/FSArchive.h"
-#include "ee/EEGameStateLoader.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPWorldHelper.h"
@@ -77,21 +76,6 @@ EEPCalamityHelper& EEPCalamityHelper::operator=(const EEPCalamityHelper& inOther
 // Load, RepairPointers and Save are ee_game gamecpp persist_parts.rs (game core lane, round 9); their C++ calls and
 // members are EEPCalamityOp's cases below.
 
-// ------------------------------------------------------------------------- the calamities' C++ (gamecpp persist_parts.rs)
-
-#define P64(x) ((int64_t)(intptr_t)(x))
-#define PCH ((EEPCalamityHelper*)p)
-#define CL ((EECalamity*)p)
-#define CALAMITIES (*(std::vector<EECalamity*>*)p)
-#define CAFILE (*(FSFile*)a[2])
-
-// ------------------------------------------------------------------------- round 10, lane B: the chunk's own C++
-#undef P64
-#undef PCH
-#undef CL
-#undef CALAMITIES
-#undef CAFILE
-
 // ==== EEPChecksum.cpp =============================================================================================
 // C:\EEX\Empire Earth\Persistent\EEPChecksum.cpp (file name inferred: no __FILE__; the class family and its keys
 // "EEPChecksum-..."). A saved ESChecksum: 0x149c3c..0x14a009 (where the unit ends is not checked yet).
@@ -100,28 +84,15 @@ EEPCalamityHelper& EEPCalamityHelper::operator=(const EEPCalamityHelper& inOther
 // gamecpp persist_parts.rs (game core lane, round 9); their C++ calls and members are
 // EEPChecksumOp's cases below.
 
-// ------------------------------------------------------------------------- the checksum's C++ (gamecpp persist_parts.rs)
-
-#define P64(x) ((int64_t)(intptr_t)(x))
-#undef P64
-
 // ==== EEGameStateLoader.cpp =======================================================================================
 // C:\EEX\Empire Earth\Persistent\EEGameStateLoader.cpp (file name inferred: no __FILE__, no RTTI).
 // 0x14a009..0x14ac35: the saved-game loader (EEGameStateLoader, ee/EEGameStateLoader.h; EEGameState::Create and
 // EESaveLoad 0x14d4fd use it), EELoadPersistent, the scenario flag GetIsLoadingScenario, EEGameState's map/effect/scenario
 // setters and the COMDATs first used here. EEPCalamityHelper.cpp / EEPChecksum.cpp come before it,
 // EEPMultiplayerHelper.cpp after. Unit flags: the exe module set.
-void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);  // 0x148362 (EEWorld.cpp's prototype)
 
 // 0x531a40: set while Load reads a scenario (GetIsLoadingScenario's byte; provisional name)
 bool sLoadingScenario;
-
-// Creates a loader that restores a saved game into the given game state
-EEGameStateLoader::EEGameStateLoader(EEGameState* inState)
-{
-    this->mState = inState;
-}
-
 
 // Returns whether a scenario file is being loaded right now
 bool GetIsLoadingScenario()
@@ -129,19 +100,9 @@ bool GetIsLoadingScenario()
     return sLoadingScenario;
 }
 
-// The loader's bodies are ee_game gamecpp persist_save.rs (game core lane, round 9): Load, LoadGame, the chunks'
-// restore in tag order, the players' move into the game state, one chunk read out of a file and the map's default
-// centre; the methods forward, and their C++ calls and members are EECore9OpC's cases (the scenario flag's here).
-
-// Loads a saved game or scenario file into memory and restores the game state from it; returns whether it worked
-bool EEGameStateLoader::Load(FSFile& inFile)
-{
-    return ee_gamecpp_loader_load(this->mState, &inFile);
-}
-
-// ------------------------------------------------------------------------- the loader's C++ (gamecpp persist_save.rs)
-
-// ------------------------------------------------------------------------- round 11, lane C: the loader's C++
+// The loader (EEGameStateLoader: a stack object holding the state it fills) is ee_game gamecpp persist_save.rs
+// (ee_gamecpp_loader_load: the save copied into memory, the header, the chunks' restore in tag order, the players'
+// move into the game state; player/tech round 10 dropped the C++ class).
 
 // ==== EEPSaveGameHeader.cpp =======================================================================================
 // C:\EEX\Empire Earth\Persistent\EEPSaveGameHeader.cpp (file name inferred: no __FILE__; the class family and its
@@ -161,13 +122,6 @@ EEPSaveGameHeader::EEPSaveGameHeader()
 
 // The header's Load and Save are ee_game gamecpp persist_parts.rs (game core lane, round 9); the methods forward and
 // their C++ calls and members are EEPHeaderOp's cases below.
-
-// ------------------------------------------------------------------------- the header's C++ (gamecpp persist_parts.rs)
-
-#define HDR ((EEPSaveGameHeader*)p)
-#define AFILE (*(FSFile*)a[0])
-#undef HDR
-#undef AFILE
 
 // ==== EEPWorldHelper.cpp ==========================================================================================
 // C:\EEX\Empire Earth\Persistent\EEPWorldHelper.cpp (file name inferred: no __FILE__; the class family and its keys
@@ -203,14 +157,11 @@ EEComplexUnit* EEFindLoadedGhost(unsigned long inID)
     return EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(ee_gamecpp_find_loaded_ghost_unit(inID)));
 }
 
-
 // ------------------------------------------------------------------------- the saved world's C++ (gamecpp persist_world.rs)
 
 int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EECommandLine.cpp
 
 #define P64(x) ((int64_t)(intptr_t)(x))
-void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);  // EEWorld.cpp
-extern bool sLoadingScenario;                                     // EEGameStateLoader.cpp
 #define PWH ((EEPWorldHelper*)p)
 #define FILE_ (*(FSFile*)p)
 #define VERSION (unsigned long)a[0], (unsigned long)a[1]
@@ -580,32 +531,6 @@ double EEPWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
 // out of line from ee/EEPPlayerHelper.h (its Rust function headers stay out of it)
 EEPPlayerHelper::EEPPlayerHelper() : EEPersistent(kPersistentPlayers) { ee_gamecpp_pph_init(this); }
 EEPPlayerHelper::EEPPlayerHelper(EEWorld& inWorld) : EEPersistent(kPersistentPlayers) { ee_gamecpp_pph_from_world(this, &inWorld); }
-#undef P64
-#undef PWH
-#undef FILE_
-#undef VERSION
-#undef UNIT
-#undef RTS
-#undef CX
-#undef PL
-#undef FOREST
-#undef POINTS
-#undef PPH
-#undef HDR
-#undef AFILE
-#undef PCH
-#undef CL
-#undef CALAMITIES
-#undef CAFILE
-#undef SPEC
-#undef CHUNKS
-#undef CHUNK
-#undef SPECS
-#undef WSTRS
-#undef WSTR
-#undef ST
-#undef MEM
-#undef PERSISTENT
 
 // ==== EESaveLoad.cpp ==============================================================================================
 // C:\EEX\Empire Earth\Persistent\EESaveLoad.cpp (__FILE__ 0x4c1b64): saving and loading a game, 0x14c6b1..0x14e839.
@@ -615,14 +540,8 @@ EEPPlayerHelper::EEPPlayerHelper(EEWorld& inWorld) : EEPersistent(kPersistentPla
 UWideString gLoadSaveErrorMessage;
 
 
-void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);  // 0x148362 (EEWorld.cpp's prototype)
-
 #include "ee/EEStringIDs.h"
 #include "ee/EEPMultiplayerHelper.h"
-class EEGameState;
-extern EEGameState gGameState;
-extern char gEmptyString[];             // 0x4e5b98 (the empty string; EECampaignProgress.cpp's declaration)
-
 // Saving and loading a game is ee_game gamecpp persist_save.rs (game core lane, round 9): the save's chunk list and
 // header, the chunks' write, the auto-saves' trim, the sound muted around a save or a load (MuteForSaveLoad
 // 0x14d195, UnmuteAfterSaveLoad 0x14d253, their volumes 0x531cac/0x531ca8), the save file's open, the file's
@@ -634,9 +553,6 @@ UString GetSaveTextName(const UString& inName, bool inKeep)
 {
     return UString(ee_gamecpp_save_text_name((const char*)inName, inName.GetLength(), inKeep));   // gamecpp persist_text.rs
 }
-
-// (a save's old text twin is deleted by gamecpp persist_save.rs: delete_text_twin)
-
 
 // Opens and validates a saved game from a directory and loads it into the game state with the sound muted,
 // optionally resuming the graphics after; returns the first error
@@ -651,23 +567,7 @@ long SaveGame(const UString& inFileName, unsigned long inTime, bool inFlag, UStr
     return ee_gamecpp_ps_save_game(&inFileName, inTime, inFlag, &inDescription);
 }
 
-
-// ------------------------------------------------------------------------- round 9, lane C: this file's bodies' C++
-
 static_assert(IDS_FILE_COULDNT_BE_OPENED == 7152 && IDS_SAVE_GAME_INCOMPATIBLE_WITH_THIS_VERSION == 7154 && IDS_SAVE_GAME_CONTAINS_INVALID_DATA == 7156 && IDS_SAVE_GAME_IS_MISSING_DATA_AND_CANNOT == 7157 && IDS_THERE_ARE_TOO_MANY_PLAYERS_IN_LOBBY == 10034 && IDS_PLAYER_DOES_NOT_EXIST_IN_SAVED == 10037 && IDS_THIS_SAVED_GAME_REQUIRES_PLAYERS == 10038 && IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY == 10039 && IDS_THIS_IS_NOT_VALID_MULTIPLAYER_SCENARIO == 10040 && IDS_ERROR_CREATING_FILE == 10049 && IDS_ERROR_SAVING_FILE == 10050 && IDS_INVALID_FILE_NAME == 10068 && kPersistentChecksum == 1 && kPersistentSeed == 2 && kPersistentCamera == 3 && kPersistentMap == 4 && kPersistentPlayers == 5 && kPersistentScenario == 6 && kPersistentWorld == 7 && kPersistentEffects == 10 && kPersistentMultiplayer == 8 && kPersistentEnvironment == 12 && kPersistentCalamities == 11, "gamecpp persist_save.rs");
-
-#define P64(x) ((int64_t)(intptr_t)(x))
-#define FILE_ (*(FSFile*)p)
-#define SPEC ((FSFileSpec*)p)
-#define HDR ((EEPSaveGameHeader*)p)
-#define CHUNKS (*(std::vector<FSChunk>*)p)
-#define CHUNK ((FSChunk*)p)
-#define SPECS (*(std::vector<FSFileSpec>*)p)
-#define WSTRS (*(std::vector<UWideString>*)p)
-#define WSTR (*(UWideString*)p)
-#define ST ((EEGameState*)p)
-#define MEM ((FSMemoryFile*)p)
-#define PERSISTENT ((EEPersistent*)p)
 
 // out of line from ee/EEPCalamityHelper.h (its Rust function headers stay out of it)
 EEPCalamityHelper::EEPCalamityHelper() : EEPersistent(kPersistentCalamities) { ee_gamecpp_pch_reset(this, false, true); }

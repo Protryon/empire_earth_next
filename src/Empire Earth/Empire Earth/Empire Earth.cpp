@@ -66,7 +66,6 @@
 #include "ee/EEPCalamityHelper.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
-#include "ee/EEGameStateLoader.h"
 #include "ee/EERandomMapClass.h"
 #include "ee/EEMusicObject.h"
 #include "ee/EEMusicManager.h"
@@ -684,10 +683,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::CampaignLoad: return ((EECampaign*)p)->Load(WSTR(0), WSTR(1), false);
     case O::ValidateSaveGameFile: return ee_gamecpp_ps_validate(static_cast<FSFile*>((FSFileSpec*)p), &WSTR(0));
-    case O::LoaderNew: return P64(new EEGameStateLoader(&gGameState));
-    case O::LoaderDelete: delete (EEGameStateLoader*)p;
-        break;
-    case O::LoaderLoad: return ((EEGameStateLoader*)p)->Load(*(FSFileSpec*)a[0]);
     // the players
     case O::PlSetNameFromSlot: PL->mName = ((EEGameOptionsPlayer*)a[0])->mName;
         break;
