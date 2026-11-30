@@ -200,9 +200,7 @@ pub const EE_UNITS_UH_STATS_CREATION_SOUND: i32 = 99;
 /// `ComplexOf(a)->mUnitClass->mCanGarrison`, `->IsTransport()`
 pub const EE_UNITS_UH_CAN_GARRISON: i32 = 100;
 pub const EE_UNITS_UH_IS_TRANSPORT: i32 = 101;
-// units round 20: EEGroup.cpp's `ee_units_host_*` exports left with a C++ callee
-/// player `b`'s `CanProduce(c, 0x20, 1, true, 3, NULL)`
-pub const EE_UNITS_UH_CAN_PRODUCE: i32 = 102;
+// units round 20: EEGroup.cpp's `ee_units_host_*` exports left with a C++ callee (102, CanProduce: Rust's since player/tech 9)
 /// player `b`'s `mEvents.AddEvent(U2DPoint<long>(c, d), 2, b, a, false)`
 pub const EE_UNITS_UH_PLAYER_EVENT: i32 = 103;
 

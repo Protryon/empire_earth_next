@@ -15,7 +15,6 @@
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
-#include "ee/EEHumanPlayer.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEMiniMap.h"
@@ -270,7 +269,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_OPTIONS_DIMENSIONS: ee_gamecpp_options_map_dimensions(static_cast<EEGameOptions*>(p), &(sSeaxLong[0]), &(sSeaxLong[1])); return 0;
     case EE_SCREENS_SEAX_OPTIONS_DELETE: delete static_cast<EEGameOptions*>(p); return 0;
     case EE_SCREENS_SEAX_PLAYER: return (intptr_t)gWorld.mPlayers[i[0]];
-    case EE_SCREENS_SEAX_PLAYER_HUMAN: return dynamic_cast<EEHumanPlayer*>(static_cast<EEPlayer*>(p)) != NULL;
+    case EE_SCREENS_SEAX_PLAYER_HUMAN: return static_cast<EEPlayer*>(p)->IsHuman();
     case EE_SCREENS_SEAX_PLAYERS_CLEAR: sSeaxPlayers.clear(); return 0;
     case EE_SCREENS_SEAX_PLAYERS_PUSH: sSeaxPlayers.push_back(gWorld.mPlayers[i[0]]); return 0;
     case EE_SCREENS_SEAX_POINT_ZERO: sSeaxPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;

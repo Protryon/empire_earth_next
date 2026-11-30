@@ -100,15 +100,21 @@ public:
 static_assert(sizeof(FSMemoryFile) == sizeof(EeFsMemFileObj) && offsetof(FSMemoryFile, mState) == offsetof(EeFsMemFileObj, state),
               "FSMemoryFile is an EeFsMemFileObj (fs spec.rs)");
 
+// The saved-game persistents' calls (player/tech round 9): the registered persistents are the game's helpers, with no
+// vtable; EEPersistentCall (EESaveLoad.cpp) matches on the helper's tag (its kind, ee/EEPersistentTag.h)
+enum EEPersistentOp { kPersistentOpCreateDefault, kPersistentOpLoad, kPersistentOpSave, kPersistentOpTag, kPersistentOpDelete };
+int64_t EEPersistentCall(EEPersistentOp inOp, void* inPersistent, unsigned long inMajorVersion = 0,
+                         unsigned long inMinorVersion = 0, FSFile* inFile = NULL);
+
 // The C++ objects' calls of the moved FSChunk, FSPersistentList and FSArchive bodies (ee_base fs cppobj.rs): the
 // entry points that reach them hand this table over first (ee_fs_cpp_register; File System.cpp's until LLE/UI round 7)
 inline constexpr EeFsCppCalls kFSCppCalls = {
     [](EeFsMemFile* s) { return static_cast<void*>(static_cast<FSFileSpec*>(new FSMemoryFile(s, true))); },
-    [](void* p) { return static_cast<void*>(static_cast<FSPersistent*>(p)->CreateDefault()); },
-    [](void* p, unsigned long ma, unsigned long mi, EeFsMemFile* d) { return static_cast<FSPersistent*>(p)->Load(ma, mi, *std::make_unique<FSMemoryFile>(d, false)); },
-    [](void* p, unsigned long ma, unsigned long mi, EeFsMemFile* d) { return static_cast<FSPersistent*>(p)->Save(ma, mi, *std::make_unique<FSMemoryFile>(d, false)); },
-    [](void* p) { return static_cast<FSPersistent*>(p)->GetTagID(); },
-    [](void* p) { delete static_cast<FSPersistent*>(p); },
+    [](void* p) { return reinterpret_cast<void*>((intptr_t)EEPersistentCall(kPersistentOpCreateDefault, p)); },
+    [](void* p, unsigned long ma, unsigned long mi, EeFsMemFile* d) { return (long)EEPersistentCall(kPersistentOpLoad, p, ma, mi, std::make_unique<FSMemoryFile>(d, false).get()); },
+    [](void* p, unsigned long ma, unsigned long mi, EeFsMemFile* d) { return (long)EEPersistentCall(kPersistentOpSave, p, ma, mi, std::make_unique<FSMemoryFile>(d, false).get()); },
+    [](void* p) { return (long)EEPersistentCall(kPersistentOpTag, p); },
+    [](void* p) { EEPersistentCall(kPersistentOpDelete, p); },
 };
 
 #endif

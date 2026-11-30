@@ -230,7 +230,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_S_INSURANCE_IN_INSURANCE: gResource->GetString(IDS_IN_INSURANCE, sCuInsurancePart); return 0;
     case EE_UNITS_CU_S_INSURANCE_CHAT_LINE: gUserInterface->AddChatLogEntry(thePlayer->mColor, UWideString(gEmptyString), sCuInsuranceText, 5000, 2); return 0;
     // Kill's
-    case EE_UNITS_CU_UNIT_TAKEN: theUnit->mPlayer->UnitTaken(theUnit, inB != 0); return 0;
+    case EE_UNITS_CU_UNIT_TAKEN: ee_units_player_unit_taken(theUnit->mPlayer, theUnit, inB != 0); return 0;
     case EE_UNITS_CU_WORLD_CLEARING: return gWorld.mClearing;
     case EE_UNITS_CU_UNIT_SET: return (uint64_t)(uintptr_t)gUnitSetManager.GetSet((unsigned long)inB);
     case EE_UNITS_CU_SET_HAS_TYPE: return EECuObject<EEUnitSet>(inA)->Contains(theUnit->GetUnitClass()->GetUnitType());
@@ -254,7 +254,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_IS_LAND_BUILDING: return theUnit->GetUnitClass()->IsLandBuilding();
     case EE_UNITS_CU_UNLOAD_BUTTONS: theUnit->mPlayer->UnloadUnitClassButtons(theUnit->GetUnitClass()->GetUnitType()); return 0;
     // StartProduction's
-    case EE_UNITS_CU_CAN_PRODUCE: return theUnit->GetPlayer()->CanProduce((long)inB, theUnit->GetUnitClass()->GetUnitType(), 1, false, 2, NULL);
+    case EE_UNITS_CU_CAN_PRODUCE: return ee_units_player_can_produce(theUnit->GetPlayer(), (long)inB, theUnit->GetUnitClass()->GetUnitType(), 1, false, 2, NULL);
     case EE_UNITS_CU_CLASS_IS_AIRCRAFT: return theClass->IsAircraft();
     case EE_UNITS_CU_RANDOM: return UFloatBits(gPhysics->mRandom.Generate());
     case EE_UNITS_CU_UI_UPDATE_JIT: gUserInterface->UpdateJITManufacturing(); return 0;
@@ -262,7 +262,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     // SetBuilt's (inA the part)
     case EE_UNITS_CU_EE_PLAYER: return (uint64_t)(uintptr_t)dynamic_cast<EEPlayer*>(theOther->mPlayer);
     case EE_UNITS_CU_PART_IS_LAND_BUILDING: return theOther->mUnitClass->IsLandBuilding();
-    case EE_UNITS_CU_PART_UNIT_COMPLETED: EECuObject<EEPlayer>((uint64_t)inB)->UnitCompleted(theOther); return 0;
+    case EE_UNITS_CU_PART_UNIT_COMPLETED: ee_units_player_unit_completed(EECuObject<EEPlayer>((uint64_t)inB), theOther); return 0;
     case EE_UNITS_CU_PART_REPLANT:
         gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageReplantFarms, {theOther->mUnitID}), kSlotNone);
         return 0;
@@ -288,7 +288,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_CAN_AFFORD: return theUnit->GetPlayer()->CanAfford(theNode, theUnit->GetUnitClass()->GetUnitType(), true);
     case EE_UNITS_CU_SCENARIO_GAME: return ::gWorld.mGameOptions.mIsScenarioGame;
     case EE_UNITS_CU_HERO_COUNT: return theUnit->mPlayer->GetHeroCount(1, 1);
-    case EE_UNITS_CU_PAY: theUnit->mPlayer->Pay(theNode, theUnit->GetUnitClass()->GetUnitType(), 1.0f); return 0;
+    case EE_UNITS_CU_PAY: ee_units_player_pay(theUnit->mPlayer, theNode, theUnit->GetUnitClass()->GetUnitType(), 1.0f); return 0;
     // the cargo's (inA another unit)
     case EE_UNITS_CU_OFF_MAP_INFO: return (uint64_t)(uintptr_t)ee_units_off_map_info(theOther->mPlayer->mLists, (int64_t)(uintptr_t)(void*)static_cast<EEComplexUnit*>(theOther));
     case EE_UNITS_CU_SET_OFF_MAP_REASON: EECuObject<EEWUnitsOffMapInfo>(inA)->mReason = (long)inB; return 0;
@@ -718,7 +718,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_BLOOD: gWorld.mEffectManager->CreateUnitEffect(theUnit, theUnit->mUnitClass->mImpactBloodEffect, NULL, false, 0, 0); return 0;
     case EE_UNITS_EU_APPLY_MODIFIERS: ee_screens_ael_apply_modifiers(&theComplex->mAffectingAreaEffects, 1, &EEEuObject<long>(inA)[0], &EEEuObject<long>(inA)[1], theComplex); return 0;
     case EE_UNITS_EU_SHOOTS_TRACERS: return theOther->mUnitClass->mShotEffect != NULL && theOther->mUnitClass->mShotEffect->mKind == kEffect3DTracers;
-    case EE_UNITS_EU_DAMAGE_TAKEN: dynamic_cast<EEPlayer*>(theUnit->mPlayer)->DamageTaken((unsigned long)inB, (long)inC, theUnit); return 0;
+    case EE_UNITS_EU_DAMAGE_TAKEN: ee_units_player_damage_taken(dynamic_cast<EEPlayer*>(theUnit->mPlayer), (unsigned long)inB, (long)inC, theUnit); return 0;
     case EE_UNITS_EU_HAS_UNITS_STATE: return gWorld.mPlayers[inB] != NULL && gWorld.mPlayers[inB]->mComputerPlayer != NULL && gWorld.mPlayers[inB]->mComputerPlayer->mUnitsState != NULL;
     case EE_UNITS_EU_ADD_ATTACK_EVENT: dynamic_cast<EEPlayer*>(theUnit->mPlayer)->mEvents.AddPlayerEvent(EETileLocation(theUnit->mTileX, theUnit->mTileY), EETileLocation((long)inB, (long)inC), 1, dynamic_cast<EEPlayer*>(theUnit->mPlayer), -1, false); return 0;
     case EE_UNITS_EU_DAMAGE_EFFECT_FORMULA: return EECombatDamageEffect(EeCombatDamageEffectIn{(int32_t)theUnit->mHitPoints, (int32_t)inB, (int32_t)theUnit->mStats->mMaxHitPoints, EEEuObject<EEGraphicEffect>(inA)->GetParam2()});
@@ -745,7 +745,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_CAMERA_UNIT_IS_THIS: return EEUnitHandleResolved<EEUnit>(ee_app_camera_unit((uint32_t)inB)) == theUnit;
     case EE_UNITS_EU_CLEAR_CAMERA_UNIT: gWorld.mCameraControl.ClearUnitA(); return 0;
     case EE_UNITS_EU_CLEAR_CAMERA_UNIT_B: gWorld.mCameraControl.ClearUnitB(); return 0;
-    case EE_UNITS_EU_UNIT_TAKEN: theUnit->mPlayer->UnitTaken(theUnit, inB != 0); return 0;
+    case EE_UNITS_EU_UNIT_TAKEN: ee_units_player_unit_taken(theUnit->mPlayer, theUnit, inB != 0); return 0;
     case EE_UNITS_EU_TILE_VISIBLE: return gWorld.mMap->GetTile((long)inB, (long)inC)->IsVisibleTo(theUnit->GetPlayer());
     case EE_UNITS_EU_CONTINENT_AT: return (uint64_t)(uintptr_t)gContinentManager.GetContinentAt(theUnit);
     case EE_UNITS_EU_CONTINENT_CATEGORY: return EEEuObject<EEAIContinent>(inA)->GetCategory();
@@ -835,7 +835,7 @@ void EEPreviewPlacement(const GE2DPoint& inLocation) { ee_units_ghost_body(EE_UN
 // ghost_scratch_view.rs keeps the scratch values (the gate preview's tiles, the turned transformation, the checksum
 // text): it reads mTransformation right after the record and the checksum's Rust set after its vtable pointer
 static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostFields), "the transformation follows the record");
-static_assert(offsetof(ESChecksum, mRust) == sizeof(void*), "the checksum's set follows its vtable pointer");
+static_assert(offsetof(ESChecksum, mRust) == 0, "the checksum is its set pointer (no vtable)");
 
 // The C++ of EEGhostUnit's Rust bodies (ee_units ghost_body.rs; EE_UNITS_GHOST_*): one statement of the originals
 // each, in their order; inGhost the ghost acted on, inA an object or a value, inB and inC values (floats as bits)

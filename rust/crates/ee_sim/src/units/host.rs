@@ -701,15 +701,19 @@ pub mod game {
                 .map_or(0, |p| crate::world_field!(p.saved(), mNumCapitols) as i64)
         }
         fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
-            uh::UhHost::uh(
-                &mut UhGame,
-                uh::EE_UNITS_UH_CAN_PRODUCE,
-                0,
-                player.0 as u64,
-                i64::from(technology),
-                0,
-                &mut [0.0; 4],
-            ) != 0
+            // CanProduce(technology, 0x20, 1, true, 3, NULL): the player's kind's body (player_kind.rs)
+            // SAFETY: a body runs inside the C++ call that holds the world; its players are live
+            unsafe {
+                crate::units::player_kind::ee_units_player_can_produce(
+                    player.0 as *mut core::ffi::c_void,
+                    technology.into(),
+                    0x20,
+                    1,
+                    true,
+                    3,
+                    std::ptr::null_mut(),
+                )
+            }
         }
         fn can_place_on_tile(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> bool {
             // EECanPlaceOnTile(player, type, x, y, false, true) (uu_ffi.rs)

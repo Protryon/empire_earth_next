@@ -13964,9 +13964,6 @@ constexpr static const int32_t EE_UNITS_UH_CAN_GARRISON = 100;
 
 constexpr static const int32_t EE_UNITS_UH_IS_TRANSPORT = 101;
 
-/// player `b`'s `CanProduce(c, 0x20, 1, true, 3, NULL)`
-constexpr static const int32_t EE_UNITS_UH_CAN_PRODUCE = 102;
-
 /// player `b`'s `mEvents.AddEvent(U2DPoint<long>(c, d), 2, b, a, false)`
 constexpr static const int32_t EE_UNITS_UH_PLAYER_EVENT = 103;
 
@@ -19124,6 +19121,136 @@ int32_t ee_units_events_file(const EeUnitsPlayerEventList *list,
 /// # Safety
 /// `events` is live.
 uint64_t ee_units_events_digest(const EeUnitsPlayerEvents *events);
+
+/// `AddResource(index, amount)`.
+///
+/// # Safety
+/// `player` is a live player.
+void ee_units_player_add_resource(void *player, long index, long amount);
+
+/// `TakeResource(index, amount)`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+void ee_units_player_take_resource(void *player, long index, long amount);
+
+/// `DetachUnitFromAI(unit)`: the unit marked detached (a computer player's also sets its AI state).
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `unit` is a live complex unit.
+void ee_units_player_detach_unit(void *player, void *unit);
+
+/// `CanProduce(technology, unit class, count, check the cost, wonder mode, reason)` (`reason`: null or a
+/// `UWideString`).
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+bool ee_units_player_can_produce(void *player,
+                                 long tech,
+                                 long class_,
+                                 long count,
+                                 bool check_cost,
+                                 long wonder_mode,
+                                 void *reason);
+
+/// `UnitPlaced(unit)`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `unit` is a live complex unit.
+void ee_units_player_unit_placed(void *player, void *unit);
+
+/// `UnitTaken(unit, swapped)`.
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`].
+void ee_units_player_unit_taken(void *player, void *unit, bool swapped);
+
+/// `UnitCompleted(unit)`.
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`].
+void ee_units_player_unit_completed(void *player, void *unit);
+
+/// `DamageTaken(attacker, amount, unit)`.
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`] (`unit` a live unit).
+void ee_units_player_damage_taken(void *player, long attacker, long amount, void *unit);
+
+/// `EpochMediaLoaded(epoch)` (`loaded`) and `EpochMediaUnloaded(epoch)`: a computer player's only.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+void ee_units_player_epoch_media(void *player, long epoch, bool loaded);
+
+/// `EpochReached(epoch)`: a computer player's only.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+void ee_units_player_epoch_reached(void *player, long epoch);
+
+/// `FlareReceived(from, tile)`: a computer player's only.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `from` is null or a live player.
+void ee_units_player_flare_received(void *player, void *from, long x, long y);
+
+/// `UnitStranded(unit)`: a computer player's only.
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`].
+void ee_units_player_unit_stranded(void *player, void *unit);
+
+/// `UnitsSwapped(swaps)`: `n` (old, new) pairs (`EEPUnitSwap`s), the data of `vector` (a `std::vector<EEPUnitSwap>`).
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `swaps` holds `n` pairs.
+void ee_units_player_units_swapped_kind(void *player,
+                                        const void *swaps,
+                                        size_t n,
+                                        void *vector);
+
+/// `PayImprovement(class, improvement)`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `class` is null or a live unit class.
+void ee_units_player_pay_improvement(void *player, void *class_, long improvement);
+
+/// `Pay(technology, unit type, fraction)`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `tech` is a live technology.
+void ee_units_player_pay(void *player, void *tech, long unit_type, float fraction);
+
+/// `RefreshTownGroups()`: a computer player's does nothing.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+void ee_units_player_refresh_town_groups(void *player);
+
+/// `UnitGoalDone(unit)`.
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`].
+void ee_units_player_unit_goal_done(void *player, void *unit);
+
+/// `AvoidsEnemies(unit)`: a computer player's only (else false).
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`].
+bool ee_units_player_avoids_enemies(void *player, void *unit);
+
+/// `Clear()`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+void ee_units_player_clear(void *player);
+
+/// `RepairPointers(major, minor)`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+long ee_units_player_repair_pointers(void *player, unsigned long major, unsigned long minor);
 
 extern uint64_t ee_units_lists_host(int32_t op, uint64_t value);
 

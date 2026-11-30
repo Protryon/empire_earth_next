@@ -442,6 +442,16 @@ enum class EeCalamityOp : int32_t {
   WorldHandle = 83,
 };
 
+/// What kind of player an `EEPlayer` is (`EeUnitsPlayerKind::mKind`).
+enum class EeUnitsPlayerKindTag : uint32_t {
+  /// constructing or destroying (the original's EEPlayer vtable: every override inactive)
+  Plain = 0,
+  /// a human player (was EEHumanPlayer)
+  Human = 1,
+  /// a computer player (an EEComputerPlayer)
+  Computer = 2,
+};
+
 /// The hull's points (opaque to C++).
 struct EeAStarAreaHull;
 
@@ -2935,8 +2945,8 @@ struct EeWorldFields {
   /// "The Scenario Manager"
   class EEScenarioManager *mScenarioManager;
   class EEEnvironmentManager *mEnvironmentManager;
-  /// deleted through slot +0x10; its +0xc is the contagion manager
-  class FSPersistent *mCalamityHelper;
+  /// the saved calamities (its +0xc is the contagion manager)
+  class EEPCalamityHelper *mCalamityHelper;
   /// all 1
   long mUB30[10];
   /// 2
@@ -3139,9 +3149,10 @@ struct EeUnitsPlayerObjects {
   EeUnitsPlayerGroups *mGroupLists;
   /// the saved (hot-key) groups, indexed by a byte
   class EEGroup *mGroups[EE_UNITS_PLAYER_HOT_KEY_GROUPS];
-  /// non-null for a computer player (its `EEComputerPlayer`), for a human player (its `EEHumanPlayer`)
+  /// non-null for a computer player (its `EEComputerPlayer`), for a human player (itself; player/tech round 9:
+  /// EEHumanPlayer is folded into EEPlayer)
   class EEComputerPlayer *mComputerPlayer;
-  class EEHumanPlayer *mHumanPlayer;
+  class EEPlayer *mHumanPlayer;
   /// the selection the messages act on, the selected group
   class EESelectedGroup *mActiveGroup;
   class EESelectedGroup *mSelectedGroup;
@@ -3212,6 +3223,14 @@ struct EeUnitsPlayerNames {
   UWideString mName;
   /// the civilization file it plays (saved)
   UString mCivilizationFile;
+  /// a human player's own name ("" as made; was EEHumanPlayer's member: the network's player name)
+  UWideString mHumanName;
+};
+
+/// `EEPlayer`'s first record base (player/tech round 9): its kind, in the 8 bytes the vtable pointer had.
+struct EeUnitsPlayerKind {
+  EeUnitsPlayerKindTag mKind;
+  uint32_t mKindPad;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

@@ -44,8 +44,8 @@ public:
     // 0x1ef6b (Empire Earth.cpp's chain): an empty continent manager, no grids, every id and counter at 0 (the record:
     // ee_sim::astar cm.rs), the record the A* views read (world_view.rs); its host is ee_game continent_host.rs
     EEAIContinentManager() { ee_astar_cm_init(&this->mRecord); ee_astar_world_view_set_manager(&this->mRecord); }
-    // +0x00 dtor 0x1f11f (??_G 0x1f103)
-    virtual ~EEAIContinentManager() { ee_astar_cm_destroy(&gContinentManager.mRecord, &this->mRecord); }
+    // dtor 0x1f11f (??_G 0x1f103; player/tech round 9: no vtable, the global is never deleted through a base)
+    ~EEAIContinentManager() { ee_astar_cm_destroy(&gContinentManager.mRecord, &this->mRecord); }
     // 0x22b62: the continent id of inUnit's tile (GetContinent(its (+0x1c, +0x20), inKind))
     unsigned short GetContinent(EEUnit* inUnit, long inKind) { return ee_astar_cmq_unit_region_id(&this->mRecord, (uint64_t)(uintptr_t)inUnit, inKind); }
     long GetLargestContinent(long inKind) { return ee_astar_cmq_largest_continent(&this->mRecord, inKind); }   // 0x22952 (ret 4; EECPExplorationManager 0x7edf7 with 2 and 4) (provisional name)
