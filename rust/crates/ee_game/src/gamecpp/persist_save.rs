@@ -564,14 +564,18 @@ fn check_header(header: P, message: P, file: P) -> bool {
                 while i < tags.len() && err == PF_OK {
                     let chunk = owned(O::PsChunkNew, O::PsChunkDelete);
                     // SAFETY: the chunk's live state, a live file
-                    err = unsafe { ee_base::fs::ffi::ee_fs_chunk_load_header(chunk_state(chunk.0), file as *mut c_void) } as i64;
+                    err =
+                        unsafe { ee_base::fs::ffi::ee_fs_chunk_load_header(chunk_state(chunk.0), file as *mut c_void) }
+                            as i64;
                     if err == PF_OK {
                         let mut size: c_ulong = 0;
                         // SAFETY: as above
                         if unsafe { ee_base::fs::ffi::ee_fs_chunk_size(chunk_state(chunk.0), &mut size) } {
                             if size as u64 <= 0x8000_0000 {
                                 // SAFETY: as above
-                                err = unsafe { ee_base::fs::ffi::ee_fs_chunk_skip(chunk_state(chunk.0), file as *mut c_void) } as i64;
+                                err = unsafe {
+                                    ee_base::fs::ffi::ee_fs_chunk_skip(chunk_state(chunk.0), file as *mut c_void)
+                                } as i64;
                             } else {
                                 err = 0xe;
                             }
@@ -685,7 +689,9 @@ fn read_persistent(file: P, out: &mut P) -> i64 {
     let mut r = h(O::PsChunkLoadFromFile, chunk.0, &[pa(file)]);
     if r == PF_OK {
         // SAFETY: the chunk's live state, a writable out value
-        r = unsafe { ee_base::fs::cppobj::ee_fs_chunk_load_persistent(chunk_state(chunk.0), out as *mut P as *mut *mut c_void) } as i64;
+        r = unsafe {
+            ee_base::fs::cppobj::ee_fs_chunk_load_persistent(chunk_state(chunk.0), out as *mut P as *mut *mut c_void)
+        } as i64;
     }
     r
 }
@@ -715,7 +721,9 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
                 let manager = super::persistent::chunk_object(c);
                 h(O::StDeleteEffects, st, &[]);
                 tail(st).mEffectManager = manager as *mut _;
-                super::state::ee_gamecpp_state_restorable_push(hp(O::PsRestorableOfEffects, manager, &[]) as *mut c_void);
+                super::state::ee_gamecpp_state_restorable_push(
+                    hp(O::PsRestorableOfEffects, manager, &[]) as *mut c_void
+                );
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_CAMERA => {
@@ -870,7 +878,12 @@ pub extern "C" fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long
                     r = h(O::PsChunkLoadFromFile, chunk.0, &[pa(memory.0)]);
                     if r == PF_OK {
                         // SAFETY: as read_persistent's
-                        r = unsafe { ee_base::fs::cppobj::ee_fs_chunk_load_persistent(chunk_state(chunk.0), out as *mut *mut c_void) } as i64;
+                        r = unsafe {
+                            ee_base::fs::cppobj::ee_fs_chunk_load_persistent(
+                                chunk_state(chunk.0),
+                                out as *mut *mut c_void,
+                            )
+                        } as i64;
                     }
                     break;
                 }
