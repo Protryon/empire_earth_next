@@ -406,7 +406,7 @@ extern "C" uintptr_t ee_screenscpp_screen_event_new(uint32_t inEvent)
 { return (uintptr_t)EECreateScreenEvent(inEvent); }
 extern "C" void ee_screenscpp_post_event(uintptr_t inEvent)
 { gUserInterface->PostEvent(reinterpret_cast<UIEvent*>(inEvent), NULL); }
-extern "C" uintptr_t ee_screenscpp_server_dynamic() { return (uintptr_t)dynamic_cast<EEServer*>(gCommunications); }
+extern "C" uintptr_t ee_screenscpp_server_dynamic() { return (uintptr_t)EEServerCast(gCommunications); }
 extern "C" bool ee_screenscpp_server_paused(uintptr_t inServer)
 { return reinterpret_cast<EEServer*>(inServer)->GetIsGamePaused(); }
 extern "C" void ee_screenscpp_server_pause(uintptr_t inServer) { reinterpret_cast<EEServer*>(inServer)->PauseGame(); }
@@ -454,7 +454,7 @@ extern "C" void ee_screenscpp_load_scenario_name_from_intro()
 { gLoadScenarioName = EEScreensScenario().GetFile().GetIndexedSubstring(0, EEScreensScenario().GetFile().GetLength() - 5); }
 extern "C" void ee_screenscpp_options_map_type_from_intro()
 { gWorld.mLobbyOptions.SetMapType((const char*)EEScreensScenario().GetFile()); }
-extern "C" void ee_screenscpp_delete_communications() { delete gCommunications; }
+extern "C" void ee_screenscpp_delete_communications() { EEDeleteCommunications(gCommunications); }
 extern "C" void ee_screenscpp_new_local_server()
 { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
 extern "C" void ee_screenscpp_server_start_threads() { static_cast<EEServer*>(gCommunications)->StartThreads(); }
@@ -508,7 +508,7 @@ extern "C" int32_t ee_screenscpp_find_generator(uintptr_t inOptions, unsigned lo
 { return (int32_t)EERMFindGenerator(GOPT(inOptions)->GetMapType(), *inLine); }
 extern "C" uintptr_t ee_screenscpp_lobby_boot() { return (uintptr_t)EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot); }
 extern "C" void ee_screenscpp_server_refuse_boot(uintptr_t inServer)
-{ reinterpret_cast<EEServer*>(inServer)->RefuseClient(*EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)); }
+{ ee_gamecpp_server_refuse(reinterpret_cast<EEServer*>(inServer), EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)); }
 extern "C" bool ee_screenscpp_lobby_has_file() { return EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) && EEScratch<FSFileSpec*>(kScratchLobbyFile); }
 extern "C" void ee_screenscpp_server_abort_xfer(uint32_t inId)
 { static_cast<NESynchronousServer*>(gCommunications)->AbortXfer(inId); }
@@ -644,7 +644,7 @@ extern "C" void ee_screenscpp_settings_set_last_quick_save(EeScreensShimText inN
 { gGamePreferences.mSettings.mLastQuickSave = EEShimText(inName); }
 extern "C" bool ee_screenscpp_preferences_save() { return gGamePreferences.Save(); }
 extern "C" void ee_screenscpp_send_save_to_all(EeScreensShimText inName)
-{ dynamic_cast<NESynchronousServer*>(gCommunications)->SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame, {0, 1, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inName)}), 15000, 12); }
+{ EEServerCast(gCommunications)->SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame, {0, 1, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inName)}), 15000, 12); }
 extern "C" uintptr_t ee_screenscpp_current_player() { return (uintptr_t)gWorld.GetCurrentPlayer(); }
 extern "C" uintptr_t ee_screenscpp_world_unit(uint64_t inId) { return (uintptr_t)gWorld.GetUnit((unsigned long)inId); }
 extern "C" uintptr_t ee_screenscpp_main_group_selected_unit()
@@ -830,7 +830,7 @@ extern "C" bool ee_screenscpp_gv_multiplayer_session() { return gCommunications-
 extern "C" uint32_t ee_screenscpp_gv_cts_processed()
 { return (uint32_t)gCommunications->GetNumberOfCTsProcessedInPhysics(); }
 extern "C" bool ee_screenscpp_gv_server_migrating()
-{ return static_cast<EEServer*>(gCommunications)->IsMigrating(); }
+{ return static_cast<EEServer*>(gCommunications)->mIsMigrating; }
 extern "C" bool ee_screenscpp_gv_client_playback()
 { return static_cast<EEClient*>(gCommunications)->mIsMigrating; }
 extern "C" uint32_t ee_screenscpp_gv_humans() { return (uint32_t)gCommunications->GetNumHumanPlayers(); }

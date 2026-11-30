@@ -64,8 +64,6 @@ enum class EePhysCpp : uint32_t {
   ExecuteGame,
   /// `static_cast<EEMRecord*>(p)->mRecord`
   RecordBytes,
-  /// `ExecuteRemovePlayer` with the record's player, out of synch, exiting and booted
-  RemovePlayer,
   NewChecksumResponse,
   NewReportStatistics,
   NewExitShiftMode,

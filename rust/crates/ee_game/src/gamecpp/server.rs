@@ -266,7 +266,7 @@ fn fact(f: P, v: &[i64; 8]) -> i64 {
         }
         EE_NETMSG_SESS_FACT_NUM_PLAYERS => return n(f).sv_get(EeNetSvGet::NumberOfPlayers) as u8 as i64,
         EE_NETMSG_SESS_FACT_WORLD_PLAYERS => return super::message::num_players() as i64,
-        EE_NETMSG_SESS_FACT_TIME => O::SsTime,
+        EE_NETMSG_SESS_FACT_TIME => return i64::from(ee_base::time::ee_time_get()),
         EE_NETMSG_SESS_FACT_WON => return super::globals::have!(gWonNet) as i64,
         EE_NETMSG_SESS_FACT_SCREEN_ACTIVE => {
             return crate::gamecpp::records::world(super::message::world()).mGameScreenActive as i64
@@ -284,7 +284,8 @@ fn fact(f: P, v: &[i64; 8]) -> i64 {
         }
         EE_NETMSG_SESS_FACT_FORM_VISIBLE => O::SsFormVisible,
         EE_NETMSG_SESS_FACT_SEND_TO_SLOT => return ee_gamecpp_server_send_to_slot(v[1] as u8) as i64,
-        _ => O::SsPlayerSendToSlot,
+        // GetPlayerSendToSlot: the world player's network slot, 0xff when the player is not present
+        _ => return session_objs::player_send_to_slot(v[1] as u8) as i64,
     };
     h(op, comms_of(f), &[v[1]])
 }

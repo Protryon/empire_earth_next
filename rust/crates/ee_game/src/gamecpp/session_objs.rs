@@ -12,7 +12,15 @@ use std::collections::BTreeMap;
 use std::ffi::{c_long, c_ulong, c_void};
 use std::sync::{Mutex, MutexGuard};
 
-use ee_sim::netmsg::session::{ee_netmsg_session, EeNetSessCall, EE_NETMSG_SESS_DO_CONNECTION_REQUEST};
+use ee_base::ustring::EeUWideStringObj;
+use ee_sim::app::teams_ffi::ee_app_teams_get;
+use ee_sim::netmsg::session::{
+    ee_netmsg_session, EeNetSessCall, EE_NETMSG_SESS_DO_BOOT, EE_NETMSG_SESS_DO_CLIENT_MESSAGE,
+    EE_NETMSG_SESS_DO_CONNECTION_LOST, EE_NETMSG_SESS_DO_CONNECTION_REQUEST, EE_NETMSG_SESS_DO_CONNECTION_STATE,
+    EE_NETMSG_SESS_DO_FILTER, EE_NETMSG_SESS_DO_LAGGERS, EE_NETMSG_SESS_DO_LOCAL_INPUT,
+    EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT, EE_NETMSG_SESS_DO_REMOVE, EE_NETMSG_SESS_DO_START_GAME,
+    EE_NETMSG_SESS_DO_SYSTEM_MESSAGE,
+};
 
 use super::server::{ee_gamecpp_session_host, SS_SLOT_NONE};
 use super::{h, hp, pa, ptr, rec, Owned, O, P};
@@ -386,6 +394,186 @@ pub extern "C" fn ee_gamecpp_server_post_12() {
     let mut first: c_long = 0;
     let mut second: c_long = 0;
     h(O::C11UiPost12, 0, &[ptr(&mut first), ptr(&mut second)]);
+}
+
+// ---- the engine's calls out to the game (were NESynchronousServer::GameHost<EEServer>,
+// GameMessageManagerHost<EEServer> and EEClient::Host over EEServer's and EEClient's one-line members)
+
+/// The session member `what` on the communications object `comms` (the server's when `server`), no join request.
+fn session(comms: *mut c_void, server: bool, what: u32, a: i64, b: i64, c: i64, d: i64) -> i64 {
+    // SAFETY: the engine's live server or client
+    unsafe { ee_gamecpp_session(comms, server, what, a, b, c, d, std::ptr::null(), std::ptr::null()) }
+}
+
+/// `IsPlayerPresent`: a world player index that holds a player.
+fn player_present(player: u8) -> bool {
+    (player as c_ulong) < crate::gamecpp::records::g_rts().mNumPlayers
+        && crate::gamecpp::records::g_player(player as usize) != 0
+}
+
+/// `GetPlayerSendToSlot`: a world player's network slot, 0xff when the player is not present.
+pub fn player_send_to_slot(player: u8) -> u8 {
+    if player_present(player) {
+        super::message::prts(crate::gamecpp::records::g_player(player as usize)).mSlot
+    } else {
+        0xff
+    }
+}
+
+/// `ExecuteRemovePlayer` on `gCommunications` (the server's or the client's): a player left.
+pub fn remove_player(player: u8, booted: bool, out_of_synch: bool, exiting: bool) {
+    let comms = super::globals::get!(gCommunications) as *mut c_void;
+    let server = !super::net::net(comms).server.is_null();
+    session(comms, server, EE_NETMSG_SESS_DO_REMOVE, player as i64, booted as i64, out_of_synch as i64, exiting as i64);
+}
+
+/// The server's calls out to the game (`EeNetSvHostFn`, the context the `EEServer`), then the engine's
+/// (ee_lle_ne_server_host).
+///
+/// # Safety
+/// `server` is the live `EEServer`; the arguments as each op of `EeNetSvOp` says.
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_server_game_host(
+    server: *mut c_void,
+    op: ee_net::net::ffi_server::EeNetSvOp,
+    a: usize,
+    b: usize,
+    c: usize,
+    d: usize,
+) -> isize {
+    use ee_net::net::ffi_server::EeNetSvOp as S;
+    let s = server;
+    match op {
+        S::BootPlayer => {
+            session(s, true, EE_NETMSG_SESS_DO_BOOT, a as u8 as i64, (b != 0) as i64, (c != 0) as i64, 0);
+            0
+        }
+        // ServerSlot28: the world has no teams
+        // SAFETY: a count only
+        S::ServerSlot28 => (unsafe { ee_app_teams_get(usize::MAX, std::ptr::null_mut(), 0) } == 0) as isize,
+        S::IsMigrating => server_tail(s as P).mIsMigrating as isize,
+        S::BeforeRemovingPlayers => 0,
+        S::HandleReconnectWaitTimedOut => {
+            session(s, true, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT, 0, 0, 0, 0);
+            0
+        }
+        S::PlayerSendToSlot => isize::from(player_send_to_slot(a as u8)),
+        S::FilterPlayerInput => (session(s, true, EE_NETMSG_SESS_DO_FILTER, a as i64, 0, 0, 0) != 0) as isize,
+        S::PrepareLocalInput => {
+            session(s, true, EE_NETMSG_SESS_DO_LOCAL_INPUT, a as i64, 0, 0, 0);
+            0
+        }
+        S::IsPlayerPresent => player_present(a as u8) as isize,
+        // the slots (a, b of them) and the warning flag
+        S::ReportLaggers => {
+            session(s, true, EE_NETMSG_SESS_DO_LAGGERS, if b == 0 { 0 } else { a as i64 }, b as i64, (c != 0) as i64, 0);
+            0
+        }
+        S::ProcessSystemMessage => {
+            session(s, true, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE, a as i64, 0, 0, 0);
+            0
+        }
+        // the messages: ee_game lle nemsg.rs
+        // SAFETY: the caller's arguments
+        _ => unsafe { crate::lle::nemsg::ee_lle_ne_server_host(server, op, a, b, c, d) },
+    }
+}
+
+/// The server's message manager's calls out to the game (`EeNetMmHostFn`), then the engine's (ee_lle_ne_mm_host).
+///
+/// # Safety
+/// As [`ee_gamecpp_server_game_host`], with `EeNetMmOp`'s arguments.
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_server_mm_host(
+    server: *mut c_void,
+    op: ee_net::net::ffi::EeNetMmOp,
+    a: usize,
+    b: usize,
+    c: usize,
+    d: usize,
+) -> isize {
+    use ee_net::net::ffi::EeNetMmOp as M;
+    match op {
+        M::ProcessSystemMessage => {
+            session(server, true, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE, a as i64, 0, 0, 0);
+            0
+        }
+        M::XferStatus => {
+            ee_gamecpp_server_xfer_status(server, a as u8, b as u8, c as u32, d as u8);
+            0
+        }
+        // a transfer's file spec, the manager's own copy (FSFileSpec's copy constructor: the names, closed, read)
+        M::FileClone => hp(O::C11SvFileClone, a as P, &[]) as isize,
+        M::FileFree => {
+            h(O::ClFileFree, 0, &[a as i64]);
+            0
+        }
+        // the messages, the responses, the file's reads: ee_game lle nemsg.rs
+        // SAFETY: the caller's arguments
+        _ => unsafe { crate::lle::nemsg::ee_lle_ne_mm_host(server, op, a, b, c, d) },
+    }
+}
+
+/// The client's calls out to the game (`EeNetClHostFn`, the context the `EEClient`), then the engine's
+/// (ee_lle_ne_client_host).
+///
+/// # Safety
+/// `client` is the live `EEClient`; the arguments as each op of `EeNetClOp` says.
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_client_game_host(
+    client: *mut c_void,
+    op: ee_net::net::ffi_client::EeNetClOp,
+    a: usize,
+    b: usize,
+    c: usize,
+    d: usize,
+) -> isize {
+    use ee_net::net::ffi_client::EeNetClOp as C;
+    let do_session = |what: u32, x: i64| {
+        session(client, false, what, x, 0, 0, 0);
+        0
+    };
+    match op {
+        // the local file of an incoming transfer (NULL: a short name, an unknown extension, the file there)
+        C::CreateXferFile => {
+            // SAFETY: the transfer's NUL-terminated name
+            let name = unsafe { std::ffi::CStr::from_ptr(a as *const std::ffi::c_char) };
+            let mut wide = EeUWideStringObj::from_bytes(name.to_bytes());
+            let file =
+                super::server::ee_gamecpp_client_xfer_file(&wide as *const EeUWideStringObj as *const c_void, b as c_ulong);
+            // SAFETY: the name made above, not kept by the call
+            unsafe { wide.free() };
+            file as isize
+        }
+        // a server migration in progress
+        C::IsPlaybackRecordingSession => client_tail(client as P).mIsMigrating as isize,
+        // the network adapter preference (gNetworkAdapter)
+        // SAFETY: the preference's place in gGamePreferences
+        C::ConnectTimeout => unsafe { *(super::global_objects::gNetworkAdapter.0 as *const c_ulong) as isize },
+        // 0xff until the server accepts it
+        C::ClientSlot => client_tail(client as P).mUISlotNumber as isize,
+        // set once booted
+        C::IgnoreConnectionTimeout => client_tail(client as P).mIgnoreConnectionTimeout as isize,
+        // 0 could not connect (back to the game list), 1 connecting, 4 connecting with retries
+        C::SetConnectionState => do_session(EE_NETMSG_SESS_DO_CONNECTION_STATE, a as u32 as i32 as i64),
+        C::HandleMessage => do_session(EE_NETMSG_SESS_DO_CLIENT_MESSAGE, a as i64),
+        C::HandleUserInput => do_session(EE_NETMSG_SESS_DO_LOCAL_INPUT, a as i64),
+        C::HandleConnectionLost => do_session(EE_NETMSG_SESS_DO_CONNECTION_LOST, 0),
+        C::HandleStartGame => do_session(EE_NETMSG_SESS_DO_START_GAME, 0),
+        C::HandleStopGame => 0,
+        C::HandleConnectionTimeoutWarning => {
+            super::server::ee_gamecpp_client_timeout_warning(a as c_ulong);
+            0
+        }
+        // the transfer's file spec (CreateXferFile's)
+        C::FsFree => {
+            h(O::ClFileFree, 0, &[a as i64]);
+            0
+        }
+        // the messages, the file: ee_game lle nemsg.rs
+        // SAFETY: the caller's arguments
+        _ => unsafe { crate::lle::nemsg::ee_lle_ne_client_host(client, op, a, b, c, d) },
+    }
 }
 
 /// The communications object (the server or the client) of a session frame.

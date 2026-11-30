@@ -15,14 +15,10 @@ public:
     // Creates the game client: no lobby slot yet, server migration allowed, fast selection reset, its lock created
     EEClient();
     // Destroys the client, stopping its threads and releasing the fast-selection lock
-    // +0x00 0xb7278 (??_G 0xb725c)
-    virtual ~EEClient();
-    // A player's removal: the host's starts the server migration, ours cancels the game, another's is announced
-    virtual void ExecuteRemovePlayer(unsigned char inPlayer, bool inWasBooted, bool inPlayerIsOOS, bool inGameIsExiting);   // +0x04 0xb7722
-    // WON lobby/net 43: the engine's calls out to the game (the original's vtable 0x43d054 slots +0x24..+0x58; the
-    // bodies were EEClient.cpp's), each one statement on the Rust session or the tail; it, the constructor, the
-    // destructor and ExecuteRemovePlayer are EEServer.cpp's (the Rust function headers stay out of this header)
-    static ptrdiff_t Host(void* inClient, EeNetClOp inOp, size_t a, size_t b, size_t c, size_t d);
+    // 0xb7278 (??_G 0xb725c; port: not virtual: gCommunications is deleted by its kind, ee/EECommunications.h)
+    ~EEClient();
+    // (ExecuteRemovePlayer +0x04 0xb7722 and the engine's calls out to the game, the original's slots +0x24..+0x58:
+    // gamecpp session_objs.rs remove_player and ee_gamecpp_client_game_host)
 
     TSCriticalSection* mFastSelectionLock;  // +0xdc (named by the ctor's assert)
 };

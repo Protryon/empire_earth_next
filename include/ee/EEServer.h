@@ -25,46 +25,15 @@ public:
         : EEServer(const_cast<UWideString&>(inName), inNetworkAdapter, inCurrentCommunicationsTick, inCurrentPhysicsTick,
                    inAllowNewConnections, inAnnounce) {}
 #endif
-    virtual ~EEServer();                    // +0x00 0xcaa86 (??_G 0xcaa6a)
-    // the engine's callbacks (NESynchronousServer::GameHost calls them by name; the original's vtable 0x43e384; EEServer.cpp 0xca90f..0xcd4f9; names by
-    // base slot, signatures from the bodies)
-    virtual void ExecuteRemovePlayer(unsigned char inPlayer, bool inWasBooted, bool inPlayerIsOOS, bool inGameIsExiting);   // +0x04 0xcb8f6
-    virtual void BootPlayer(unsigned char inSlot, bool inWasBooted, bool inGameIsExiting);  // +0x24 0xcb405
-    virtual bool ServerSlot28();            // +0x28 0xcbb41
-    virtual bool IsMigrating();             // +0x2c 0xcbb65
-    virtual void BeforeRemovingPlayers();   // +0x30 (ICF: the empty 0xe123d)
-    virtual void HandleReconnectWaitTimedOut();  // +0x34 0xcc9f1
-    virtual void HandleXferStatus(unsigned char& inSlot, unsigned char& inPercentDone, uint32_t& inXferID,
-                              unsigned char& inStatusID);   // +0x38 0xccf3a
-    virtual void PlayWarningSound(long inSound);  // +0x44 0xcc2e7
-    virtual void ServerSlot48();            // +0x48 0xcd3e8
-    virtual unsigned char GetFreePlayerSlot();  // +0x4c 0xcbb17 (the first free player slot, 0xff if none)
-    virtual bool GetDebugOOSHandling();     // +0x50 0xcd411
-    virtual const UWideString& ServerSlot54(unsigned char inPlayer);   // +0x54 0xcbb6c (the player's name)
-    virtual unsigned char GetPlayerSendToSlot(unsigned char inPlayer);  // +0x58 0xcbbd9 (the player's slot, 0xff if none)
-    virtual bool FilterPlayerInput(NEMessage* inMessage);  // +0x5c 0xcbfd0
-    virtual void PrepareLocalInput(NEMessage* inMessage);  // +0x60 0xcc1f9
-    virtual bool IsPlayerPresent(unsigned char inPlayer);  // +0x64 0xcc2ca (player present)
-    virtual void ReportLaggers(std::vector<unsigned char>& inSlots, bool inFlag);  // +0x68 0xccb66
-    virtual void ProcessSystemMessage(NEMessage* inMessage);  // +0x6c 0xcbc77
-
-    // non-virtual members (provisional names)
-    // 0xcaad8: a client's connection request (FilterPlayerInput/60; the version and the binary checksum are checked)
-    void ProcessConnectionRequest(unsigned char inSlot, const EEGameOptionsPlayer& inPlayer,
-                                  const UWideString& inVersion, unsigned long inChecksum);
-    void RefuseClient(EEGameOptionsPlayer& inPlayer);  // 0xcb850 (the lobby's opened/closed slot 0x1db1ce)
-    // New (LLE Network Engine round 6): the server's connection response (its error, the send-to slot it names, the
-    // lobby slot, 0xff for none). Sending it to a slot, taking a client's connection request, the fast selection's
-    // reset (0xcc9ce), a slot's full player information (0xcd144) and a ping statistic (0xcd1dc) are gamecpp
-    // session_objs.rs
-    NEMessage* NewConnectionResponse(long inError, unsigned char inSendToSlot, unsigned char inUISlot);
+    // 0xcaa86 (??_G 0xcaa6a; port: not virtual: gCommunications is deleted by its kind, ee/EECommunications.h)
+    ~EEServer();
+    // (the engine's callbacks, the original's vtable 0x43e384 slots +0x04..+0x6c (EEServer.cpp 0xca90f..0xcd4f9), and
+    // the members they called (the connection requests, the boots and removals, the lobby's input, the votes, the
+    // laggers, the slot info, the connection response, the refused client, the free slot, the warning sound, the
+    // transfer status): gamecpp session_objs.rs ee_gamecpp_server_game_host over ee_netmsg session.rs)
     // 0xcbc02: a lobby slot's network slot, 0xff if none (the map at +0x214 and GetLobbySlot 0xcbc35, the key of a
     // value, are Rust's: gamecpp session_objs.rs SEND_TO_SLOTS)
     unsigned char GetSendToSlot(unsigned char inPlayer) { return ee_gamecpp_server_send_to_slot(inPlayer); }
-    void HandleLobbyInput(NEMessage* inMessage);  // 0xcc34e (ProcessSystemMessage)
-    bool StartVote(unsigned short inCount);  // 0xcc937 (FilterPlayerInput)
-    void SendPlayerSlotInfo();              // 0xcccc8 (EEMStartLoadingResponse: everybody has loaded)
-    void CastVote(unsigned char inIndex, bool inYes, unsigned char inCount);  // 0xccfe7 (a vote on mU32C)
 
     // Layout from the ctor 0xca90f (the locks are named by its asserts). Other names are provisional.
     TSCriticalSection* mAttemptToRemovePlayerLock;   // +0x208
@@ -82,5 +51,24 @@ UWideString& EEGetLocalAddress(NEProtocol* inProtocol, unsigned long inAdapter);
 // 0x4bb878 (.data; EEServer.cpp's; also read by the lobby): the default colour of each player slot
 // {0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15} (provisional name)
 extern long gDefaultPlayerColors[16];
+
+#include "ee/EEClient.h"
+// Deletes the game's communications by its kind (no vtable: the server's or the client's; NULL: nothing)
+inline void EEDeleteCommunications(NESynchronousCommunications* inCommunications)
+{
+    if (inCommunications != NULL && inCommunications->IsServer())
+        delete static_cast<EEServer*>(inCommunications);
+    else if (inCommunications != NULL)
+        delete static_cast<EEClient*>(inCommunications);
+}
+// dynamic_cast<EEServer*> and dynamic_cast<EEClient*> by the kind (NULL stays NULL)
+inline EEServer* EEServerCast(NESynchronousCommunications* inCommunications)
+{
+    return inCommunications != NULL && inCommunications->IsServer() ? static_cast<EEServer*>(inCommunications) : NULL;
+}
+inline EEClient* EEClientCast(NESynchronousCommunications* inCommunications)
+{
+    return inCommunications != NULL && inCommunications->IsClient() ? static_cast<EEClient*>(inCommunications) : NULL;
+}
 
 #endif

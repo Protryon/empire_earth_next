@@ -45,36 +45,12 @@
 #include "rust/game/gamecpp.h"
 // (gDefaultPlayerColors, the 16 slots' default colours: gamecpp globals.rs)
 void EELobbyPostConnectStatus(bool inConnected);   // 0x295ce3 (EELobbyInit.cpp; provisional name)
-// ---- EEClient (ee/EEClient.h; EEClient.cpp's until WON lobby/net 43): its out-of-line members and its engine host
-EEClient::EEClient() : NESynchronousClient(EEClient::Host) { ee_gamecpp_client_init(this); }
+// ---- EEServer and EEClient (ee/EEServer.h, ee/EEClient.h): the constructors and destructors. The engine's calls out
+// to the game (the original's virtual members, then NESynchronousServer::GameHost and EEClient::Host over one-line
+// members) are gamecpp session_objs.rs' hosts: ee_gamecpp_server_game_host, ee_gamecpp_server_mm_host and
+// ee_gamecpp_client_game_host (game core round 23).
+EEClient::EEClient() : NESynchronousClient(ee_gamecpp_client_game_host) { ee_gamecpp_client_init(this); }
 EEClient::~EEClient() { ee_gamecpp_client_drop(this); }
-void EEClient::ExecuteRemovePlayer(unsigned char inPlayer, bool inWasBooted, bool inPlayerIsOOS, bool inGameIsExiting)
-{ ee_gamecpp_session(this, false, EE_NETMSG_SESS_DO_REMOVE, inPlayer, inWasBooted, inPlayerIsOOS, inGameIsExiting, NULL, NULL); }
-ptrdiff_t EEClient::Host(void* inClient, EeNetClOp inOp, size_t a, size_t b, size_t c, size_t d)
-{
-    EEClient* self = As<EEClient>(inClient);
-    auto Session = [self](uint32_t inWhat, size_t inA) { return ee_gamecpp_session(self, false, inWhat, (int64_t)inA, 0, 0, 0, NULL, NULL); };
-    switch (inOp) {
-    case EeNetClOp::CreateXferFile: {   // the local file of an incoming transfer (NULL: a short name, an unknown extension, the file there)
-        UWideString theName(reinterpret_cast<char*>(a));
-        return (ptrdiff_t)ee_gamecpp_client_xfer_file(&theName, (unsigned long)b);
-    }
-    case EeNetClOp::IsPlaybackRecordingSession: return self->mIsMigrating;   // a server migration in progress
-    case EeNetClOp::ConnectTimeout: return (ptrdiff_t)gNetworkAdapter;      // the global at 0x5308a0
-    case EeNetClOp::ClientSlot: return self->mUISlotNumber;                 // 0xff until the server accepts it
-    case EeNetClOp::IgnoreConnectionTimeout: return self->mIgnoreConnectionTimeout;   // set once booted
-    // 0 could not connect (back to the game list), 1 connecting, 4 connecting with retries
-    case EeNetClOp::SetConnectionState: Session(EE_NETMSG_SESS_DO_CONNECTION_STATE, (size_t)(long)(int32_t)a); return 0;
-    case EeNetClOp::HandleMessage: Session(EE_NETMSG_SESS_DO_CLIENT_MESSAGE, a); return 0;
-    case EeNetClOp::HandleUserInput: Session(EE_NETMSG_SESS_DO_LOCAL_INPUT, a); return 0;
-    case EeNetClOp::HandleConnectionLost: Session(EE_NETMSG_SESS_DO_CONNECTION_LOST, 0); return 0;
-    case EeNetClOp::HandleStartGame: Session(EE_NETMSG_SESS_DO_START_GAME, 0); return 0;
-    case EeNetClOp::HandleStopGame: return 0;
-    case EeNetClOp::HandleConnectionTimeoutWarning: ee_gamecpp_client_timeout_warning((unsigned long)a); return 0;
-    case EeNetClOp::FsFree: delete reinterpret_cast<FSFile*>(a); return 0;
-    default: return ee_lle_ne_client_host(inClient, inOp, a, b, c, d);   // the messages, the file: ee_game lle nemsg.rs
-    }
-}
 
 // 0xb7992 (cdecl, was EEClient.cpp's): the DisplayMessage callback after the host left (the argument is not read)
 static void EECancelGameCallback(void* inData) { gUserInterface->PostCancelGame(); }
@@ -83,7 +59,7 @@ static unsigned long sSample = 0xffffffff;   // 0x4bb8b8 (ExecuteRemovePlayer: t
 // Creates the game server with the lock-step rates from the game preferences, no vote or load running, and its locks
 EEServer::EEServer(UWideString& inName, unsigned long inNetworkAdapter, unsigned long inCurrentCommunicationsTick, unsigned long inCurrentPhysicsTick, bool inAllowNewConnections,
                    bool inAnnounce)
-    : NESynchronousServer(GameHost<EEServer>, GameMessageManagerHost<EEServer>, 16, 0x15e, 0x3c, gGamePreferences.mSettings.mMaxPTsPerSecond,
+    : NESynchronousServer(ee_gamecpp_server_game_host, ee_gamecpp_server_mm_host, 16, 0x15e, 0x3c, gGamePreferences.mSettings.mMaxPTsPerSecond,
                           gGamePreferences.mSettings.mMinPTsPerSecond,
                           100.0f / gGamePreferences.mSettings.mPTRateTuningThreshold, gGamePreferences.mSettings.mMaxCTSendInterval,
                           gGamePreferences.mSettings.mCTSendIntervalStepUp, gGamePreferences.mSettings.mCTSendIntervalStepDown, inCurrentCommunicationsTick, inCurrentPhysicsTick, inName, inAllowNewConnections,
@@ -96,166 +72,6 @@ EEServer::EEServer(UWideString& inName, unsigned long inNetworkAdapter, unsigned
 EEServer::~EEServer()
 {
     ee_gamecpp_server_drop(this);
-}
-
-// ---- the members whose decisions are ee_netmsg session.rs's (EESession: the host's frame, then the Rust) ----
-
-// A join request: refused for a wrong version or checksum, a closed game, a name in use or a full game; else a slot,
-// the options and players sent and the saved game's or scenario's transfer started
-void EEServer::ProcessConnectionRequest(unsigned char inSlot, const EEGameOptionsPlayer& inPlayer,
-                                        const UWideString& inVersion, unsigned long inChecksum)
-{
-    ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_CONNECTION_REQUEST, inSlot, (long long)inChecksum, 0, 0, &inPlayer, &inVersion);
-}
-
-// Removes a client: in a running game its player; the host leaving tells every client; in the lobby its slot reopened
-void EEServer::BootPlayer(unsigned char inSlot, bool inWasBooted, bool inGameIsExiting)
-{
-    ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_BOOT, inSlot, inWasBooted, inGameIsExiting, 0, NULL, NULL);
-}
-
-// A player's removal on the host: ours ends the game, another's is announced and removed
-void EEServer::ExecuteRemovePlayer(unsigned char inPlayer, bool inWasBooted, bool inPlayerIsOOS, bool inGameIsExiting)
-{
-    ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_REMOVE, inPlayer, inWasBooted, inPlayerIsOOS, inGameIsExiting, NULL, NULL);
-}
-
-// A system message on the host: ping answers, communications ticks, join requests, disconnections, reconnections
-void EEServer::ProcessSystemMessage(NEMessage* inMessage)
-{
-    ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE, (long long)(uintptr_t)inMessage, 0, 0, 0, NULL, NULL);
-}
-
-// Filters a client message (whether to pass it on): votes, pause and join requests; the host removed turns client
-bool EEServer::FilterPlayerInput(NEMessage* inMessage)
-{
-    return ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_FILTER, (long long)(uintptr_t)inMessage, 0, 0, 0, NULL, NULL) != 0;
-}
-
-// Stamps the host's local input with the fast-selection number; selection messages take a new one and run at once
-void EEServer::PrepareLocalInput(NEMessage* inMessage)
-{
-    ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_LOCAL_INPUT, (long long)(uintptr_t)inMessage, 0, 0, 0, NULL, NULL);
-}
-
-// A lobby message on the host: player info, transfer status, the game start, a joined player, slot info
-void EEServer::HandleLobbyInput(NEMessage* inMessage)
-{
-    ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_LOBBY_INPUT, (long long)(uintptr_t)inMessage, 0, 0, 0, NULL, NULL);
-}
-
-// Starts an edict vote (a running one closed with yes votes); true
-bool EEServer::StartVote(unsigned short inEdict)
-{
-    return ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_START_VOTE, inEdict, 0, 0, 0, NULL, NULL) != 0;
-}
-
-// A slot's vote on the edict; once all have voted the result is broadcast
-void EEServer::CastVote(unsigned char inIndex, bool inYes, unsigned char inCount)
-{
-    ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_CAST_VOTE, inIndex, inYes, inCount, 0, NULL, NULL);
-}
-
-// Restarts the game as the new host: the humans' migration slots, the new host announced, the restart
-void EEServer::HandleReconnectWaitTimedOut()
-{
-    ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT, 0, 0, 0, 0, NULL, NULL);
-}
-
-// Broadcasts the lagging players: in multiplayer as a player bit mask (when it changed or forced), else the count
-void EEServer::ReportLaggers(std::vector<unsigned char>& inSlots, bool inFlag)
-{
-    ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_LAGGERS, inSlots.empty() ? 0 : (long long)(uintptr_t)&inSlots[0], (long long)inSlots.size(), inFlag, 0, NULL, NULL);
-}
-
-// Sends every human player's network slot, address and firewall flag, when more than one human is left
-void EEServer::SendPlayerSlotInfo()
-{
-    ee_gamecpp_session(this, true, EE_NETMSG_SESS_DO_SLOT_INFO, 0, 0, 0, 0, NULL, NULL);
-}
-
-// ---- the members that stay C++ ----
-
-// New (LLE Network Engine round 6): the server's connection response: its error, the version, the send-to slot it
-// names, the current tick, the lobby slot
-NEMessage* EEServer::NewConnectionResponse(long inError, unsigned char inSendToSlot, unsigned char inUISlot)
-{
-    return new NEMRecord(kNetMessageClientConnectionRequestResponse,
-                         {inError, inUISlot, inSendToSlot, this->GetCurrentCommunicationsTick()}, {gGameVersion});
-}
-
-// Removes a client from its lobby slot (removed-by-host response), forgets its slot and resends the slot's info
-void EEServer::RefuseClient(EEGameOptionsPlayer& inPlayer)
-{
-    ee_gamecpp_server_refuse(this, &inPlayer);
-}
-
-// Returns the first world player index below the maximum that holds no player, else 0xff
-unsigned char EEServer::GetFreePlayerSlot()
-{
-    return ee_gamecpp_server_free_player_slot(this);
-}
-
-// Returns true when the world has no teams
-bool EEServer::ServerSlot28()
-{
-    return ee_app_teams_get(SIZE_MAX, NULL, 0) == 0;   // ee_sim app teams_ffi.rs
-}
-
-// Returns whether a server migration is in progress
-bool EEServer::IsMigrating()
-{
-    return this->mIsMigrating;
-}
-
-// Returns a player's name in a static string (left unchanged when the player is not present)
-const UWideString& EEServer::ServerSlot54(unsigned char inPlayer)
-{
-    static UWideString sName("");
-    if (this->IsPlayerPresent(inPlayer))
-        sName = gWorld.mPlayers[inPlayer]->mName;
-    return sName;
-}
-
-// Returns a world player's network slot, 0xff when the player is not present
-unsigned char EEServer::GetPlayerSendToSlot(unsigned char inPlayer)
-{
-    return this->IsPlayerPresent(inPlayer) ? gWorld.mPlayers[inPlayer]->mSlot : 0xff;
-}
-
-// Returns whether a world player index holds a player
-bool EEServer::IsPlayerPresent(unsigned char inPlayer)
-{
-    return inPlayer < gWorld.mNumPlayers && gWorld.mPlayers[inPlayer] != NULL;
-}
-
-// Plays a warning sound: 1 out of sync, 2 resending
-void EEServer::PlayWarningSound(long inSound)
-{
-    ee_gamecpp_server_warning_sound(inSound);
-}
-
-// Sends a file transfer's progress for the lobby slot of the given network slot
-void EEServer::HandleXferStatus(unsigned char& inSlot, unsigned char& inPercentDone, uint32_t& inXferID,
-                            unsigned char& inStatusID)
-{
-    ee_gamecpp_server_xfer_status(this, inSlot, inPercentDone, inXferID, inStatusID);
-}
-
-// Posts message 0x12 to the UI thread
-void EEServer::ServerSlot48()
-{
-    ee_gamecpp_server_post_12();
-}
-
-// Returns the debug out-of-sync handling preference
-bool EEServer::GetDebugOOSHandling()
-{
-    return gGamePreferences.mSettings.mDebugOOSHandling;
-}
-
-void EEServer::BeforeRemovingPlayers()
-{
 }
 
 // ---- the host of ee_netmsg session.rs: ee_game gamecpp server.rs (ee_gamecpp_session_host) over the cases below ----
@@ -307,7 +123,9 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::C11SvDestroyAttemptLock: TSScheduler::DestroyCriticalSection(SV->mAttemptToRemovePlayerLock);
         break;
     // the sends
-    case O::C11SvNewResponse: return P64(SV->NewConnectionResponse((long)a[0], (unsigned char)a[1], (unsigned char)a[2]));
+    // the connection response: its error, the version, the send-to slot it names, the current tick, the lobby slot
+    case O::C11SvNewResponse: return P64(static_cast<NEMessage*>(new NEMRecord(kNetMessageClientConnectionRequestResponse, {(long)a[0], (unsigned char)a[2], (unsigned char)a[1], SV->GetCurrentCommunicationsTick()}, {gGameVersion})));
+    case O::C11SvFileClone: return P64(new FSFileSpec(*(FSFileSpec*)p));
     case O::C11SvXferStatus: SV->ProcessLocalUserInput(new NEMRecord(kNetMessageXferStatus, {(unsigned char)a[0], (unsigned char)a[1], (uint32_t)a[2], (unsigned char)a[3]}), kSlotNone);
         break;
     // a connection request (a0)
@@ -349,11 +167,9 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsMultiplayerGame: return EEIsMultiplayerGame(true);
     case O::SsCitizensDefault: return (long long)gWorldTable.GetLongValue(kWorldStartingCitizensDefault);
     case O::SsVersionMatch: return !(*(const UWideString*)p != gGameVersion);
-    case O::SsTime: return (long long)TMGetTime();
     case O::SsFormById: return P64(gUIManager->GetFormByID(a[0]));
     case O::SsCurrentForm: return P64(gUIManager->GetCurrentForm());
     case O::SsFormVisible: return gUIManager->IsFormVisible(gUIManager->GetFormByID(a[0]));
-    case O::SsPlayerSendToSlot: return SS->GetPlayerSendToSlot((unsigned char)a[0]);
     // the lobby slot registers (p the register, a0 the other register or the argument)
     case O::SsRegLoadOptions: REG0 = gWorld.mLobbyOptions.mPlayers[a[0]];
         break;

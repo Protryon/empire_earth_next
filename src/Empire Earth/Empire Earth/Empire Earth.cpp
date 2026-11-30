@@ -335,7 +335,7 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
         break;
     case O::EntryClientStartThreads: static_cast<EEClient*>(gCommunications)->StartThreads();
         break;
-    case O::EntryDeleteCommunicationsKeep: delete gCommunications;
+    case O::EntryDeleteCommunicationsKeep: EEDeleteCommunications(gCommunications);
         break;
     case O::EntrySetPlayerName: gPlayerName = UWideString((const char*)a[0]);
         break;
@@ -1213,7 +1213,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::CommIsServer: return gCommunications->IsServer();
     case O::CommCTsProcessed: return gCommunications->GetNumberOfCTsProcessedInPhysics();
-    case O::CommServer: return P64(dynamic_cast<EEServer*>(gCommunications));
+    case O::CommServer: return P64(EEServerCast(gCommunications));
     case O::ServerIsPaused: return ((EEServer*)p)->GetIsGamePaused();
     case O::ServerPause: ((EEServer*)p)->PauseGame();
         break;
@@ -1770,9 +1770,9 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PhysDelete: delete std::exchange(gPhysics, nullptr);
         break;
-    case O::CommDelete: delete gCommunications;
+    case O::CommDelete: EEDeleteCommunications(gCommunications);
         break;
-    case O::CommDeleteDetached: delete std::exchange(gCommunications, nullptr);
+    case O::CommDeleteDetached: EEDeleteCommunications(std::exchange(gCommunications, nullptr));
         break;
     case O::WonNetDeleteDetached: ee_won_wonnet_free(std::exchange(gWonNet, nullptr));
         break;
@@ -2136,8 +2136,6 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // leaving the game
     case O::DuIsClient: return gCommunications->IsClient() == true;
     case O::DuClientConnected: return static_cast<EEClient*>(gCommunications)->GetConnection() != NULL;
-    case O::DuRemoveSelf: gCommunications->ExecuteRemovePlayer(::gWorld.mCurrentPlayer, false, false, true);
-        break;
     case O::DuNotifyDisconnect: gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {true}), kSlotNone);
         break;
     case O::DuServerState: return static_cast<NESynchronousServer*>(gCommunications)->GetGameState();

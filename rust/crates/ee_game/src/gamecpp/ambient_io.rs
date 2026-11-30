@@ -285,7 +285,7 @@ struct AmbientHead {
 /// The game's manager: its record, the analyzer's counts and the host's context (the manager).
 fn game() -> (*mut EeAppAmbientFields, *mut EeAppAmbientCounts, *mut c_void) {
     // SAFETY: the manager's storage (constructed at start-up); only its address is taken
-    let m = unsafe { std::ptr::addr_of_mut!(super::global_objects::gAmbientSoundManager) }.cast::<AmbientHead>();
+    let m = std::ptr::addr_of_mut!(super::global_objects::gAmbientSoundManager).cast::<AmbientHead>();
     // SAFETY: in the storage
     (m.cast(), unsafe { std::ptr::addr_of_mut!((*m).mAnalyzer) }, m.cast())
 }
