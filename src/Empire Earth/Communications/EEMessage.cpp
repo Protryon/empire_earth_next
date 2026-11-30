@@ -88,6 +88,7 @@ void EEMap::GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint)
 #include "ee/EESaveLoad.h"
 #include <vector>
 #include "rust/game/game_log.h"
+#include "rust/sim/ai.h"
 #include "rust/sim/app.h"
 #include "rust/sim/units.h"
 #include "rust/sim/netmsg.h"
@@ -235,7 +236,9 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::UiAddChatMsgLine: gUserInterface->AddChatLogEntry(((EEPlayer*)a[0])->mColor, ((EEPlayer*)a[0])->mName, WSTR + ((EEMRecord*)a[1])->mString, gWorldTable.GetLongValue(kWorldChatLogDisplayTime), 0);
         break;
-    case O::GameLogChat: ee_game_log_chat((unsigned long)a[0], (const char*)MSG->mString);
+    case O::GameLogChat:
+        ee_game_log_chat((unsigned long)a[0], (const char*)MSG->mString);
+        ee_ai_chat_push((int)a[0], (const char*)MSG->mString);   // the AI's inbox (ai.chat)
         break;
     // the players
     case O::PlSavedGroupAt: return P64(PL->mGroups[a[0]]);

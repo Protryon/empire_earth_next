@@ -440,9 +440,21 @@ fn create_new(st: P, opt: P, l: &Locals) {
             h(O::ResString, l.computer_name.0, &[IDS_COMPUTER]);
             let computer = hp(O::NewComputerPlayer, l.computer_name.0, &[player_id as i64]);
             let seed = super::records::user_interface().mRandomSeed as i64;
+            // a scenario's (or the scenario editor's Play's) computer player that names no engine of its own plays
+            // the AI config.yaml's ai.scenario_engine names (empty: the classic)
+            let mut engine = slot_fields(l.slot.0).mEngine;
+            if (opts(opt).mLoadType == 1 || opts(opt).mLoadType == 3) && engine == 0 {
+                let scenario_ai = super::preferences::scenario_ai();
+                if !scenario_ai.is_empty() {
+                    let pick = crate::cp_engine::choice_by_name(&scenario_ai);
+                    if pick >= 0 {
+                        engine = pick as c_ulong;
+                    }
+                }
+            }
             // (the C++'s `unsigned long` arguments and result)
             let [engine, seed, slot, id] =
-                [slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as c_ulong as u64);
+                [engine as i64, seed, i as i64, player_id as i64].map(|v| v as c_ulong as u64);
             let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as c_ulong as i64;
             crate::ai_host::engine_set(computer as usize as *mut std::ffi::c_void, choice as u64);
             engines[i as usize] = choice as c_ulong as c_long;

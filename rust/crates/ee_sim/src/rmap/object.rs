@@ -139,7 +139,7 @@ mod sys {
 
 /// A file's whole text as the C runtime's text mode reads it (`PlatFOpen(path, "r")`: the original script reader's
 /// fgets) -> None when it is missing. `path` is NUL-terminated.
-fn read_text(path: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn read_text(path: &[u8]) -> Option<Vec<u8>> {
     debug_assert_eq!(path.last(), Some(&0));
     // SAFETY: a NUL-terminated path and mode; the stream is read to its end, then closed
     unsafe {
@@ -257,6 +257,13 @@ pub struct RandomMap {
     pub water_points: Vec<Point>,
     pub cliff_names: Vec<(Vec<u8>, i32)>,
     pub terrain_names: Vec<(Vec<u8>, i32)>,
+    /// Port: "Age of AI" biome texture indices (found in `initialize_values`), -1 when absent.
+    pub aoi_snow: i32,
+    pub aoi_grass: i32,
+    pub aoi_sand: i32,
+    pub aoi_desert: i32,
+    /// Port: "Age of AI" 9-biome texture indices (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics)
+    pub aoi_biome_tex: Vec<i32>,
     pub features: Vec<Feature>,
     pub walls: Vec<EeRmapScriptWall>,
     pub terrains: Vec<EeRmapScriptTerrain>,
@@ -777,6 +784,30 @@ impl RandomMap {
             }
             self.terrain_names.push((name, i as i32));
         }
+        // Port: "Age of AI" biome texture indices (found by name, case-insensitive substring)
+        let find = |needle: &[u8]| -> i32 {
+            self.terrain_names
+                .iter()
+                .find(|(n, _)| n.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle)))
+                .map(|(_, t)| *t)
+                .unwrap_or(-1)
+        };
+        self.aoi_snow = find(b"Snow");
+        self.aoi_grass = find(b"Grass");
+        self.aoi_sand = find(b"Sand");
+        self.aoi_desert = find(b"Desert");
+        // 9 biomes: (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics)
+        self.aoi_biome_tex = vec![
+            find(b"Snow"),   // 0: ice desert -> snow
+            find(b"Snow"),   // 1: tundra -> snow tufts (fallback snow)
+            find(b"Snow"),   // 2: taiga -> snow tufts (fallback snow)
+            find(b"Grass"),  // 3: steppe -> grass sparse (fallback grass)
+            find(b"Grass"),  // 4: grassland -> grass
+            find(b"Grass"),  // 5: woodland -> grass overgrown (fallback grass)
+            find(b"Desert"), // 6: desert -> desert
+            find(b"Sand"),   // 7: savanna -> sand
+            find(b"Grass"),  // 8: tropics -> grass overgrown (fallback grass)
+        ];
         self.cliff_names.clear();
         for i in 0..h(O::CliffCount, 0, &[]) {
             let table = h(O::Cliff, 0, &[i]) as usize;
@@ -928,7 +959,11 @@ impl RandomMap {
     /// `SetUp`: the state from the game, the script's values, then the grids, the valid map and the teams.
     pub fn set_up(&mut self, world: World, script: &[u8], seed: u32) {
         self.initialize_values(world, seed);
-        self.set_random_map_values(script);
+        // Port: "Age of AI" (mapgen.c) has no .rmv of its own yet (stage 1): it runs the Default generator
+        // with Continental's parameters so a game loads and plays, while the type stays "Age of AI" in the
+        // log and the lobby. Stage 2 replaces this with the real generator.
+        let effective = if script == b"Age of AI" { b"Continental" } else { script };
+        self.set_random_map_values(effective);
         self.create_grids(world);
         self.create_valid_map(world);
         self.create_teams(world);
@@ -1149,6 +1184,18 @@ impl RandomMap {
             let tile = views::tile(world.map, (size / 2) as i64, (size / 2) as i64);
             [middle, middle, views::tile_state(tile).1]
         };
+        // Port: "Age of AI" (mapgen.c) stage 3 slice: proper biomes with 9 biome types (temp x moist), trees/animals
+        // come in stage 5. The real generator (blob-shaped continents, rivers, islands, starts, resources) replaces
+        // this in later stages.
+        if script == b"Age of AI" {
+            let (snow, grass, sand, desert) = (self.aoi_snow, self.aoi_grass, self.aoi_sand, self.aoi_desert);
+            let biome_tex = self.aoi_biome_tex.clone();
+            let opts = crate::rmap::game::Game::aoi_options(&self.script_directory);
+            self.pass(world, |g, host| g.aoi_stage2(host, snow, grass, sand, desert, &biome_tex, opts));
+            // stage 5+6: resource units near starts + a meandering river
+            let resource_types: Vec<i32> = self.resource_kinds.iter().map(|k| k.unit_type).collect();
+            self.pass(world, |g, host| g.aoi_stage5_6(host, &resource_types));
+        }
         let elapsed = (ee_base::time::ee_time_get()).wrapping_sub(start) as f32 * 0.001f32;
         debug_out(&format!("EERandomMap::CreateRandomMap processing completed in {:6.2} s\n", elapsed as f64));
         location
@@ -1213,6 +1260,9 @@ pub fn initialize_generators() {
     }
     h(O::FindDelete, find, &[]);
     h(O::Verify, 0, &[(!list.is_empty()) as i64, 1652]);
+    // Port: the mod's own map type, "Age of AI" (mapgen.c), made by our own generator rather than a .rmv script.
+    // Stage 1: it runs the Default generator (Continental's parameters) so the type is selectable and a game loads.
+    list.push(Generator::new(b"Age of AI", b"Age of AI", b"Default"));
     sort_generators(&mut list);
     *generators() = list;
 }
@@ -1337,6 +1387,9 @@ pub unsafe extern "C" fn ee_rmap_create_random_map(
     let found = {
         // SAFETY: the caller's guarantee
         let generator = unsafe { CStr::from_ptr(generator) }.to_bytes();
+        // port: "Age of AI" (mapgen.c) is registered as its own generator (stage 1) and its map is made by our own
+        // post-processing in create(); keep the name so stages 2-7 see it. The stage-1 .rmv parameter fallback is in
+        // set_up (it runs the Default generator with Continental's parameters).
         let list = generators();
         // `PlatMbsICmp(mName, generator) == 0`
         list.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), generator) == 0).cloned()

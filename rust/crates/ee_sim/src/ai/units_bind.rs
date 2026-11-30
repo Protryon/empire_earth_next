@@ -1163,6 +1163,11 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_players(l: *mut c_void) -> c_int
         lua_setfield(l, -2, c"allies".as_ptr());
         set_bool(l, c"alive", other.first_unit().is_some());
         set_bool(l, c"human", host(EE_AI_UNITS_HOST_IS_HUMAN, g.me_ptr, other.handle() as i64, 0, 0) != 0);
+        // the player's colour as the UI draws it (0..255; personas.lua keeps them distinct)
+        let color = other.color();
+        set_int(l, c"color_r", (color[0] * 255.0 + 0.5) as c_long);
+        set_int(l, c"color_g", (color[1] * 255.0 + 0.5) as c_long);
+        set_int(l, c"color_b", (color[2] * 255.0 + 0.5) as c_long);
         n += 1;
         lua_rawseti(l, -2, n);
     }
@@ -3208,7 +3213,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_shore(l: *mut c_void) -> c_int {
 
 type Binding = unsafe extern "C-unwind" fn(*mut c_void) -> c_int;
 
-const UNITS_FUNCTION_COUNT: usize = 89;
+const UNITS_FUNCTION_COUNT: usize = 95;
 
 static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"me", ee_ai_units_lua_me),
@@ -3297,6 +3302,12 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"techs", more::ee_ai_units_lua_techs),
     (c"epoch", more::ee_ai_units_lua_epoch),
     (c"gatherers", ee_ai_units_lua_gatherers),
+    (c"llm", more::ee_ai_units_lua_llm),
+    (c"say", more::ee_ai_units_lua_say),
+    (c"chat", more::ee_ai_units_lua_chat),
+    (c"name", more::ee_ai_units_lua_name),
+    (c"color", more::ee_ai_units_lua_color),
+    (c"civ", more::ee_ai_units_lua_civ),
     (c"place", more::ee_ai_units_lua_place),
     (c"site_blocked", more::ee_ai_units_lua_site_blocked),
     (c"build_unsafe", more::ee_ai_units_lua_build_unsafe),
@@ -3401,6 +3412,12 @@ static UNITS_TRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = [
     traced::<86>,
     traced::<87>,
     traced::<88>,
+    traced::<89>,
+    traced::<90>,
+    traced::<91>,
+    traced::<92>,
+    traced::<93>,
+    traced::<94>,
 ];
 
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the

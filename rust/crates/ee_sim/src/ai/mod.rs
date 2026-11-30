@@ -10,6 +10,7 @@
 //! - `units_lua`: the per-unit bindings' Lua helpers (argument readers, result pushers, the units filter);
 //! - `lua_host`: the Lua runtime's state (`EECPLuaState`'s body) over Lua 5.5 (mlua-sys, vendored);
 //! - `lua_sort`: `table.sort` with a fixed pivot choice;
+//! - `chat`: the AI's chat inbox (`ai.chat`, `ai.say`), and `llm`: the language model transport (`ai.llm`);
 //! - `binding_trace` (TEST ONLY): the trace of the bindings' calls, the port's golden;
 //! - `units_state`: the per-unit interface's state (`EECPUnitsState`): the held set, the events, the enemy memory,
 //!   the danger layers and the route;
@@ -22,8 +23,10 @@
 //! piece against what the unmodified C++ gave (a scratch driver over the original functions).
 
 pub mod binding_trace;
+pub mod chat;
 pub mod ffi;
 pub mod json;
+pub mod llm;
 // Lua's C API, declared by lua.h: not in the headers
 /// cbindgen:ignore
 pub mod lua_api;

@@ -3705,6 +3705,9 @@ constexpr static const uint32_t EE_SCREENS_SEPL_TEXT_NUMBER_STRING = 4;
 /// The character `number & 0xff`, `number >> 8` times (at least once).
 constexpr static const uint32_t EE_SCREENS_SEPL_TEXT_CHAR = 5;
 
+/// An engine choice's text (Classic, Random, or the AI's manifest name): `string` is the choice.
+constexpr static const uint32_t EE_SCREENS_SEPL_TEXT_ENGINE = 6;
+
 /// The fonts: the screen's, `gU531930`, `gU531934`, `gU531938`, `gFontArial18`.
 constexpr static const uint32_t EE_SCREENS_SEPL_FONT_SCREEN = 0;
 
@@ -3910,6 +3913,10 @@ constexpr static const uint32_t EE_SCREENS_SEPL_OP_SCREEN_EVENT = 63;
 /// The label p0's text set to a text (i0 as `EE_SCREENS_SEPL_TEXT_*`, i1 the string, i2 the number).
 constexpr static const uint32_t EE_SCREENS_SEPL_OP_LABEL_TEXT = 64;
 
+/// Player i0's engine choice i1 applied to its computer player (resolved from the seed and the slot when random;
+/// its old state dropped).
+constexpr static const uint32_t EE_SCREENS_SEPL_OP_APPLY_ENGINE = 65;
+
 /// The trigger events: the start epoch's (`EESEERust` start epoch over the end epoch combo box p1), a slider's
 /// label (`UIESliderChange(p1, 1, 0)`), the unit limit's (`EESEENewUnitLimit(p1, 1, 0)`), the display epochs box's
 /// screen event.
@@ -3941,6 +3948,9 @@ constexpr static const int32_t EE_SCREENS_SEPL_PV_AI = 8;
 constexpr static const int32_t EE_SCREENS_SEPL_PV_CITIZENS = 9;
 
 constexpr static const int32_t EE_SCREENS_SEPL_PV_ID = 10;
+
+/// the game options' engine choice (`EEGameOptionsPlayer::mEngine`)
+constexpr static const int32_t EE_SCREENS_SEPL_PV_OPTIONS_ENGINE = 11;
 
 /// The computer player's flags (`EE_SCREENS_SEPL_PV_AI`'s third integer): active, cheating, attack, defend,
 /// build, explore, ignore others, gather.
@@ -5304,6 +5314,14 @@ constexpr static const uint32_t EE_SCREENS_SEPX_SET_OPTIONS_CPU = 50;
 constexpr static const uint32_t EE_SCREENS_SEPX_CITIZENS = 51;
 
 constexpr static const uint32_t EE_SCREENS_SEPX_SET_CITIZENS = 52;
+
+/// The game options' engine choice (read, set to i3), and player i0's engine choice i3 applied to its computer
+/// player (random resolved from the seed and the slot; the old state dropped when the AI changes).
+constexpr static const uint32_t EE_SCREENS_SEPX_OPTIONS_ENGINE = 53;
+
+constexpr static const uint32_t EE_SCREENS_SEPX_SET_OPTIONS_ENGINE = 54;
+
+constexpr static const uint32_t EE_SCREENS_SEPX_APPLY_ENGINE = 55;
 
 constexpr static const uint32_t EE_SCREENS_SEPX_AI_GET = 60;
 

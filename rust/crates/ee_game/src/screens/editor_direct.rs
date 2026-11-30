@@ -542,13 +542,26 @@ pub fn se_set_text(entity: Cpp, text: &[u8]) {
 
 // ---------------------------------------------------------------------------------------- the shared maker's host
 
+/// `EECPEngineChoiceText`: an engine choice's text: Classic, Random, or the AI's manifest name.
+fn engine_text(choice: u32) -> Vec<u8> {
+    // 33170 "Classic", 33171 "Random" (Language.rc; EEUIManager.h kLobbyEngineClassicString)
+    if choice == 0 {
+        return string(33170);
+    }
+    if choice == 1 {
+        return string(33171);
+    }
+    crate::cp_engine::choice_name(choice as u64).unwrap_or_default()
+}
+
 /// `SeplText`: a control's text by kind (`EE_SCREENS_SEPL_TEXT_*`): none, the string `string`, the number, "%s %ld",
-/// "%ld %s", or `max(1, number >> 8)` copies of the byte `number & 0xff` (cut at a NUL).
+/// "%ld %s", `max(1, number >> 8)` copies of the byte `number & 0xff` (cut at a NUL), or an engine choice's text.
 pub fn sepl_text(kind: u32, string_id: u32, number: c_long) -> Vec<u8> {
     use crate::screens::editor_players::*;
     let s = || string(string_id as i32);
     match kind {
         EE_SCREENS_SEPL_TEXT_STRING => s(),
+        EE_SCREENS_SEPL_TEXT_ENGINE => engine_text(string_id),
         EE_SCREENS_SEPL_TEXT_NUMBER => number.to_string().into_bytes(),
         EE_SCREENS_SEPL_TEXT_STRING_NUMBER => [s(), b" ".to_vec(), number.to_string().into_bytes()].concat(),
         EE_SCREENS_SEPL_TEXT_NUMBER_STRING => [number.to_string().into_bytes(), b" ".to_vec(), s()].concat(),
