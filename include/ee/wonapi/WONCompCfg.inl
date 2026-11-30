@@ -21,67 +21,22 @@ template<class F> static intptr_t CcGuard(void* inFrame, bool* ok, F f)
 }
 #define CC_G(...) CcGuard(inFrame, ok, [&] { return (intptr_t)(__VA_ARGS__); })
 #define CC_GV(...) CcGuard(inFrame, ok, [&] { __VA_ARGS__; return (intptr_t)0; })
-// a part of the component a predefined child names (the original config classes' typed members' reads)
-static Component* CcPart(Component* c, EeWonCfgPart p)
-{
-    typedef EeWonCfgPart P;
-    switch (p) {
-    case P::ComboList: return static_cast<ComboBox*>(c)->mListArea.get();
-    case P::ComboEdit: return static_cast<ComboBox*>(c)->mEdit.get();
-    case P::Thumb: return static_cast<Scrollbar*>(c)->GetThumb();
-    case P::UpArrow: return static_cast<Scrollbar*>(c)->GetUpArrow();
-    case P::DownArrow: return static_cast<Scrollbar*>(c)->GetDownArrow();
-    case P::ScrollRect: return static_cast<Scrollbar*>(c)->GetScrollRect();
-    case P::TabLayout: return static_cast<TabCtrl*>(c)->mContainerLayout;
-    case P::HtmlView: return static_cast<BrowserComponent*>(c)->GetHTMLView();
-    case P::HorzBar: return static_cast<ScrollbarScroller*>(c)->GetScrollbar(false);
-    case P::VertBar: return static_cast<ScrollbarScroller*>(c)->GetScrollbar(true);
-    case P::Header: return (Component*)WONShell::Op(c, EeWonShellOp::GetHeader);
-    case P::ScrollAreaOf: return static_cast<ScrollbarScroller*>(c)->GetScrollArea();
-    default: return (Component*)WONShell::Op(c, EeWonShellOp::GetLabel); // EtchedLabel
-    }
-}
 #define CC_ARGS ((const EeWonCcCallArgs*)a) // VCall's arguments
 static intptr_t CcHost(void* inFrame, EeWonCcOp op, void* c, intptr_t a, intptr_t b, intptr_t d, intptr_t e, bool* ok)
 {
     typedef EeWonCcOp O;
     ConfigObject* co = (ConfigObject*)c;
     switch (op) {
-    case O::CfgAddRef: co->AddRef(); return 0;
-    case O::CfgRelease: co->Release(); return 0;
-    case O::ImageAddRef: ((Image*)c)->AddRef(); return 0;
-    case O::ImageRelease: ((Image*)c)->Release(); return 0;
-    case O::FontAddRef: ((Font*)c)->AddRef(); return 0;
-    case O::FontRelease: ((Font*)c)->Release(); return 0;
-    case O::SoundAddRef: ((Sound*)c)->AddRef(); return 0;
-    case O::SoundRelease: ((Sound*)c)->Release(); return 0;
-    case O::CompAddRef: ((Component*)c)->AddRef(); return 0;
-    case O::CompRelease: ((Component*)c)->Release(); return 0;
+    // (the references, the component's edges, size, desired size and grab flag, its parts and frame border and the
+    // object's cast are ee_won_gui cfggame.rs's in the game, R6 WON GUI round 48; the drivers' cases:)
+#include EE_WON_DRV(CompCfg_Game)
     case O::SetMessage: static_cast<CcFrame*>(inFrame)->mMsg = CcStr(a, b); return 0;
     case O::CurTable: return ComponentConfig::mResourceConfigTable.get() ? (intptr_t)ComponentConfig::mResourceConfigTable->mTable : 0;
-    case O::Parent: return (intptr_t)co->mParent;
-    case O::SetParent: co->mParent = (ConfigObject*)a; return 0;
     case O::Name: CcAppend((void*)a, co->mName); return 0;
     case O::SetName: co->mName = CcStr(a, b); return 0;
     case O::BaseName: CcAppend((void*)a, co->mBaseName); return 0;
-    case O::Kind: return (intptr_t)CcCfg(c)->mKind;
-    case O::Flag: return a == 0 ? CcCfg(c)->mHasSetWidth : a == 1 ? CcCfg(c)->mHasSetHeight : CcCfg(c)->mHaveInitedComponents;
-    case O::SetFlag: (a == 0 ? CcCfg(c)->mHasSetWidth : a == 1 ? CcCfg(c)->mHasSetHeight : CcCfg(c)->mHaveInitedComponents) = b != 0; return 0;
-    case O::CompLeft: return CcCfg(c)->mComponent->Left();
-    case O::CompRight: return CcCfg(c)->mComponent->Right();
-    case O::CompTop: return CcCfg(c)->mComponent->Top();
-    case O::CompBottom: return CcCfg(c)->mComponent->Bottom();
-    case O::CompWidth: return CcCfg(c)->mComponent->Width();
-    case O::CompHeight: return CcCfg(c)->mComponent->Height();
-    case O::CompDesired: CcCfg(c)->mComponent->GetDesiredSize(((int*)a)[0], ((int*)a)[1]); return 0;
-    case O::CompSetSize: CcCfg(c)->mComponent->SetSize((int)a, (int)b); return 0;
-    case O::CompWantGrab: CcCfg(c)->mComponent->SetWantGrabBG(true); return 0;
     case O::CompInit: return CC_GV(ComponentConfigInit anInit(CcCfg(c)); CcCfg(c)->mComponent->InitComponent(anInit));
-    case O::CompOf: return (intptr_t)CcCfg(c)->mComponent.get();
-    case O::CompPart: return (intptr_t)CcPart((Component*)c, (EeWonCfgPart)a);
-    case O::CompFrameBorder: return WONShell::Op((Component*)c, EeWonShellOp::GetFrameBorder, a);
     case O::NewOfKind: return (intptr_t)CfgNewOfKind((EeWonCfgKind)a);
-    case O::AsObject: return (intptr_t)static_cast<ConfigObject*>((ComponentConfig*)c);
     case O::SkinEnsure: ee_won_skin_ensure(ee_won_guicpp_shell_call); return 0;
     case O::VNamed: return CC_G(CcCfg(c)->GetNamedValue(CcStr(a, b), *(int*)d));
     case O::VCall: return CC_G(CcCfg(c)->CallNamedFunction(CcStr((intptr_t)CC_ARGS->key, CC_ARGS->key_len), std::vector<int>(CC_ARGS->params, CC_ARGS->params + CC_ARGS->count), *CC_ARGS->out));

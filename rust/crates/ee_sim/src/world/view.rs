@@ -32,6 +32,7 @@ use crate::world::layout::{layout, EeWorldLayout};
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
+use crate::world::unit_arrays::RawArray;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::unit_fields::{
     bool_byte, EeCxxComputerPlayer, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeUnitsComplexUnitFields,
@@ -536,11 +537,9 @@ impl<'t> UnitView<'t> {
         v as i64
     }
     fn build_queue_range(&self) -> (usize, usize) {
-        self.need_complex();
-        let at = self.l().complex_build_queue;
-        let w = std::mem::size_of::<usize>() as u64;
-        // SAFETY: an EEComplexUnit's vector member (begin and end its first two words)
-        unsafe { (pointer(self.object, at), pointer(self.object, at + w)) }
+        let q = &self.complex_fields().mBuildQueue;
+        let begin = q.mData as usize;
+        (begin, begin + q.mCount * std::mem::size_of::<crate::world::unit_fields::EeUnitsProductionEntry>())
     }
     /// `GetBuildQueueSize()`
     pub fn build_queue_len(&self) -> usize {
@@ -558,27 +557,18 @@ impl<'t> UnitView<'t> {
         let v: c_long = unsafe { member(entry, l.build_entry_technology) };
         Some(v as i64)
     }
-    /// `mCargo`'s begin and end pointers.
-    fn cargo_range(&self) -> (usize, usize) {
-        self.need_complex();
-        let at = self.l().complex_cargo;
-        let w = std::mem::size_of::<usize>() as u64;
-        // SAFETY: an EEComplexUnit's vector member: its first two words are its begin and end (EEWorldLayout.cpp
-        // checks the library's layout)
-        unsafe { (pointer(self.object, at), pointer(self.object, at + w)) }
+    /// The complex unit's record (its containers: units round 18).
+    pub fn complex_fields(&self) -> &'t EeUnitsComplexUnitFields {
+        // SAFETY: a view's record is a live object's while its token lives (the view's contract)
+        unsafe { &*self.complex().ptr() }
     }
     /// `mCargo.size()`
     pub fn cargo_len(&self) -> usize {
-        let (begin, end) = self.cargo_range();
-        (end - begin) / std::mem::size_of::<usize>()
+        self.complex_fields().mCargo.len()
     }
     /// `mCargo[i]`'s handle (0 past the end or for a NULL entry)
     pub fn cargo_handle(&self, i: usize) -> u64 {
-        if i >= self.cargo_len() {
-            return 0;
-        }
-        // SAFETY: an element of the vector
-        unsafe { pointer(self.cargo_range().0, (i * std::mem::size_of::<usize>()) as u64) as u64 }
+        self.complex_fields().mCargo.as_slice().get(i).map_or(0, |&c| c as u64)
     }
     /// `mCargo[i]`
     pub fn cargo(&self, i: usize) -> Option<UnitView<'t>> {
@@ -593,11 +583,6 @@ impl<'t> UnitView<'t> {
         self.need_complex();
         // SAFETY: an EEComplexUnit's pointer member (the layout's offset of one)
         unsafe { pointer(self.object, offset) }
-    }
-    /// A `std::vector<T>` member's begin and end (its first two words) at `offset`.
-    fn complex_vector(&self, offset: u64) -> (usize, usize) {
-        let w = std::mem::size_of::<usize>() as u64;
-        (self.complex_pointer(offset), self.complex_pointer(offset + w))
     }
     /// `mLauncherClass`, `mPatrolGroup`, `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`,
     /// `mHolder`, `mBehavior`, `mLastResource` (0: none)
@@ -640,27 +625,15 @@ impl<'t> UnitView<'t> {
     }
     /// `mHeldUnits`' handles
     pub fn held_unit_handles(&self) -> Vec<u64> {
-        let (begin, end) = self.complex_vector(self.l().complex_held_units);
-        let w = std::mem::size_of::<usize>();
-        // SAFETY: the vector's elements
-        (begin..end).step_by(w).map(|e| unsafe { pointer(e, 0) as u64 }).collect()
+        self.complex_fields().mHeldUnits.as_slice().iter().map(|&h| h as u64).collect()
     }
     /// `mUnitVariables` (`long`s)
     pub fn unit_variables(&self) -> Vec<i64> {
-        let (begin, end) = self.complex_vector(self.l().complex_unit_variables);
-        let w = std::mem::size_of::<c_long>();
-        // SAFETY: the vector's elements
-        (begin..end).step_by(w).map(|e| unsafe { member::<c_long>(e, 0) as i64 }).collect()
+        self.complex_fields().mUnitVariables.as_slice().iter().map(|&v| v as i64).collect()
     }
     /// `mBoundedPathTiles` (`U2DPoint<long>`s: x, y)
     pub fn bounded_path_tiles(&self) -> Vec<(i64, i64)> {
-        let (begin, end) = self.complex_vector(self.l().complex_bounded_path_tiles);
-        let w = std::mem::size_of::<c_long>();
-        (begin..end)
-            .step_by(2 * w)
-            // SAFETY: the vector's elements, two longs each
-            .map(|e| unsafe { (member::<c_long>(e, 0) as i64, member::<c_long>(e, w as u64) as i64) })
-            .collect()
+        self.complex_fields().mBoundedPathTiles.as_slice().iter().map(|t| (t.mX as i64, t.mY as i64)).collect()
     }
     /// `mContacts.mCount` and the nodes' `mData` handles in list order
     pub fn contacts(&self) -> (u64, Vec<u64>) {

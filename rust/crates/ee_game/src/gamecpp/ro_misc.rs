@@ -21,7 +21,6 @@ pub extern "C" fn ee_gamecpp_ov_orbital_init(orbital: *mut c_void, model: *mut c
 }
 
 /// EEROEffects::SceneStarting: the main viewport's view rectangle's z buffer cleared to 1.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_ov_effects_scene_starting() {
     let rect = super::rast::view_rectangle(super::rast::frame_viewport());
     rast().clear_z(1.0, &rect);

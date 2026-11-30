@@ -47,14 +47,10 @@ struct EeWorldLayout {
   uint64_t complex_goal_queues;
   uint64_t complex_active_goal;
   uint64_t complex_herd;
-  /// `mCargo`: a `std::vector<EEComplexUnit*>`, whose first two words are its begin and end (the C++ checks it)
-  uint64_t complex_cargo;
   /// `mPreviousPart`, `mNextPart` (a linked group's parts)
   uint64_t complex_previous_part;
   uint64_t complex_next_part;
-  /// `mBuildQueue`: a `std::vector<EEProductionEntry>` (begin and end its first two words); an entry's size and its
-  /// `mTechnology` (a `long`)
-  uint64_t complex_build_queue;
+  /// `mBuildQueue`'s entry's size and its `mTechnology` (a `long`; the queue is the record's array)
   uint64_t build_entry_stride;
   uint64_t build_entry_technology;
   /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs
@@ -117,11 +113,6 @@ struct EeWorldLayout {
   uint64_t complex_holder;
   uint64_t complex_behavior;
   uint64_t complex_last_resource;
-  /// the vectors `mHeldUnits` (`EEComplexUnit*`), `mUnitVariables` (`long`), `mBoundedPathTiles`
-  /// (`U2DPoint<long>`: two `long`s); begin and end their first two words
-  uint64_t complex_held_units;
-  uint64_t complex_unit_variables;
-  uint64_t complex_bounded_path_tiles;
   /// `mWaypoints` (an `EEWaypointList`: its first word the Rust list's handle, ee_sim::units waypoints.rs)
   uint64_t complex_waypoints;
   /// `mContacts` (a `UList<EEComplexUnit*>`): its `mHead` and `mCount` (an `unsigned long`); a node's `mData` and
@@ -197,6 +188,12 @@ void ee_world_view_check(uint64_t world,
 /// `bases` points to `count` records with NUL-terminated names.
 bool ee_world_record_bases_check(const EeRecordBase *bases,
                                  size_t count);
+
+/// `EEComplexUnit::~EEComplexUnit`'s (after its FreeNode): the containers' storage freed.
+///
+/// # Safety
+/// `unit` is a live `EEComplexUnit` (as `RTSUnit*`).
+void ee_units_cu_arrays_free(void *unit);
 
 /// `&class->` related class `k`.
 ///

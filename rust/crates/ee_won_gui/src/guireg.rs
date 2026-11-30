@@ -320,6 +320,18 @@ const ENTRIES: [(EeWonGuiReg, EeWonCfgKind, Make); 66] = [
 /// An entry whose component is a C++ class: the host's factory.
 const CPP: Make = Make::Fn(usize::MAX);
 
+/// The Rust-made class of an entry whose component is a plain Component, LayoutPoint or Container (the WON skin's
+/// group a Component).
+fn made_class(e: EeWonGuiReg) -> Option<crate::compmade::EeWonMadeClass> {
+    use crate::compmade::EeWonMadeClass as M;
+    Some(match e {
+        EeWonGuiReg::Component | EeWonGuiReg::WONSkin => M::Component,
+        EeWonGuiReg::LayoutPoint => M::LayoutPoint,
+        EeWonGuiReg::Container => M::Container,
+        _ => return None,
+    })
+}
+
 /// The host: the component factory of an entry whose component is a C++ class, as a function pointer.
 pub type EeWonGuiRegHostFn = Option<unsafe extern "C" fn(entry: EeWonGuiReg) -> isize>;
 
@@ -336,6 +348,11 @@ pub unsafe extern "C" fn ee_won_gui_config_init(host: EeWonGuiRegHostFn) {
     for (name, (e, kind, comp)) in NAMES.iter().zip(ENTRIES) {
         // SAFETY: the caller's host
         let comp = if comp == CPP { Make::Fn(unsafe { host(e) } as usize) } else { comp };
+        // the plain classes Rust makes in the game (compmade.rs; R6 WON GUI round 48: their C++ factories went)
+        let comp = match (comp, made_class(e)) {
+            (Make::Fn(0), Some(k)) if crate::compobj::is_real_game() => Make::Made(k),
+            _ => comp,
+        };
         add_allocator(name.as_bytes(), Make::Kind(kind), comp);
     }
     for (name, id) in CONTROL_IDS {

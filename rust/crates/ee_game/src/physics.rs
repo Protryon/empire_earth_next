@@ -456,19 +456,38 @@ const AREA_EFFECT_INTERVAL: f32 = 2000.0;
 const WIND_DRIFT: f32 = 0.005;
 
 // ---- the loaded game's seed (Load sets it, the first tick spends it: "load equals continue", R5a.2)
-/// The loaded game's fixups (EEAfterLoad's, then EEAfterLoadLast's): C++ `std::function<void()>*`s, run at its first
-/// tick (R5a.2, "load equals continue").
-static AFTER_LOAD: Mutex<(Vec<P>, Vec<P>)> = Mutex::new((Vec::new(), Vec::new()));
+/// A loaded game's fixup: a C++ `std::function<void()>*` (EEAfterLoad's) or a Rust body's (ee_sim's, through
+/// game_hooks.rs), in one queue so they run in the order they were queued.
+#[cfg_attr(test, allow(dead_code))] // (the tests register no Rust fixup)
+enum Fixup {
+    Cpp(P),
+    Rust(Box<dyn FnOnce() + Send>),
+}
+
+/// The loaded game's fixups (EEAfterLoad's, then EEAfterLoadLast's), run at its first tick (R5a.2, "load equals
+/// continue").
+static AFTER_LOAD: Mutex<(Vec<Fixup>, Vec<Fixup>)> = Mutex::new((Vec::new(), Vec::new()));
+
+fn queue_fixup(last: bool, fixup: Fixup) {
+    let mut lists = AFTER_LOAD.lock().unwrap_or_else(|e| e.into_inner());
+    if last { &mut lists.1 } else { &mut lists.0 }.push(fixup);
+}
 
 /// Queues a fixup (`last`: after every EEAfterLoad fixup of that tick).
 #[no_mangle]
 pub extern "C" fn ee_physics_after_load(last: bool, fixup: *mut c_void) {
-    let mut lists = AFTER_LOAD.lock().unwrap_or_else(|e| e.into_inner());
-    if last { &mut lists.1 } else { &mut lists.0 }.push(fixup as P);
+    queue_fixup(last, Fixup::Cpp(fixup as P));
+}
+
+/// Queues a Rust fixup (ee_sim's `game_hooks::after_load`: EEAfterLoad's list).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn after_load_rust(fixup: Box<dyn FnOnce() + Send>) {
+    queue_fixup(false, Fixup::Rust(fixup));
 }
 
 /// Runs and frees the queued fixups (a fixup may queue more: they run at the next tick); the stepped units reordered
-/// after the first list (R5b.4: as a fixup ordered them).
+/// after the first list (R5b.4: as a fixup ordered them). A C++ fixup is deleted after the list ran, a Rust one when
+/// it ran (its captures freed then: only memory).
 fn run_after_load() {
     for last in [false, true] {
         let fixups = {
@@ -478,14 +497,21 @@ fn run_after_load() {
         if fixups.is_empty() {
             continue;
         }
-        for &fixup in &fixups {
-            h(O::FixupRun, fixup, &[]);
+        let mut cpp = Vec::new();
+        for fixup in fixups {
+            match fixup {
+                Fixup::Cpp(f) => {
+                    h(O::FixupRun, f, &[]);
+                    cpp.push(f);
+                }
+                Fixup::Rust(f) => f(),
+            }
         }
         if !last {
             h0(O::UnitOrderReset);
         }
-        for &fixup in &fixups {
-            h(O::FixupDelete, fixup, &[]);
+        for f in cpp {
+            h(O::FixupDelete, f, &[]);
         }
     }
 }

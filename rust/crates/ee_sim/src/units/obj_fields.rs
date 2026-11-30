@@ -63,7 +63,7 @@ impl EeUnitsComplexDopFields {
     }
 }
 
-/// `EEComplexDoppelganger`'s plain members (its `mTransformation`, the unit's location, follows the record).
+/// `EEComplexDoppelganger`'s plain members and its `mTransformation`, the unit's location.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsComplexDopFields {
@@ -79,6 +79,8 @@ pub struct EeUnitsComplexDopFields {
     /// the unit's model frame
     pub mFrame: c_ulong,
     pub mIsFoundation: bool,
+    /// the unit's location (units round 18: was the class's C++ member; Initialize, GetTransformation)
+    pub mTransformation: ee_base::math::types::GeTransformation,
 }
 
 impl Default for EeUnitsGhostFields {

@@ -664,9 +664,9 @@ static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
     case Op::ButtonFocus: sErrButton->RequestFocus(); return 0;
     case Op::LayoutBackground: sErrDialog->Fn2F6140(sErrBackground.get(), 3, sErrDialog.get(), 0, 0, 0, 0, 0); return 0;
     case Op::LayoutLabel: sErrDialog->Fn2F6140(sErrLabel.get(), 0x1001, sErrDialog.get(), 10, 0, -20, 0, 0); return 0;
-    case Op::CenterButton: sErrDialog->AddChildLayout(new CenterLayout(sErrDialog.get(), sErrButton.get(), true, false), 0); return 0;
+    case Op::CenterButton: sErrDialog->AddChildLayout(WONNewCenterLayout(sErrDialog.get(), sErrButton.get(), true, false), 0); return 0;
     case Op::LayoutButton: sErrDialog->Fn2F6140(sErrButton.get(), 0x200, sErrLabel.get(), 0, 20, 0, 0, 0); return 0;
-    case Op::VerticalNew: sErrVertical = new CenterLayout(sErrDialog.get(), sErrLabel.get(), false, true); return 0;
+    case Op::VerticalNew: sErrVertical = WONNewCenterLayout(sErrDialog.get(), sErrLabel.get(), false, true); return 0;
     case Op::VerticalAdd: sErrVertical->Add(sErrButton.get()); return 0;
     case Op::VerticalLayout: sErrDialog->AddChildLayout(sErrVertical, 0); return 0;
     case Op::AddBackground: sErrDialog->AddChild(sErrBackground.get()); return 0;

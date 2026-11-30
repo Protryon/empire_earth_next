@@ -7,7 +7,7 @@
 // posts the rest of the game makes (the chat log's lines, the UI events, the loaded objects, the dialog messages) and
 // the graphics' resume are inline: out of line they put a dozen of the game's units in one dependency cycle with the
 // UI thread (tools/cpp_deps.py; PORT_LEARNINGS "Cycle cuts, round 3"). Requires lle/LowLevelEngine.h (and
-// ee/RTSGraphics.h's includes).
+// ee/EEGraphics.h's includes).
 #ifndef EE_EEUSERINTERFACE_H
 #define EE_EEUSERINTERFACE_H
 

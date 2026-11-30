@@ -601,6 +601,12 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one compmade.rs made
         return unsafe { crate::compmade::free_text_item(p as *mut c_void) };
     }
+    // a layout instruction (R6 WON GUI round 48)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::layoutobj::EE_WON_RC_LAYOUT {
+        // SAFETY: one layoutobj.rs made
+        return unsafe { crate::layoutobj::free_layout_rc(p as *mut c_void) };
+    }
     // a Rust-made component (R6 WON GUI round 46)
     // SAFETY: as above
     if crate::compmade::is_made(unsafe { (*p).kind }) {

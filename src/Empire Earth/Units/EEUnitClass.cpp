@@ -149,8 +149,6 @@ int64_t EEUnitClassMoveOp(int32_t inOp, EEComplexUnit* inUnit, uint64_t inB, int
                                theOther != NULL ? theOther->mUnitClass->mIsWall : false, 1);
     }
     // the waypoints' operations: Rust (cls_host.rs waypoint_op)
-    case EE_UNITS_CLS_MV_BOUNDED: inUnit->mBoundedPathTiles.clear(); return 0;
-    case EE_UNITS_CLS_MV_PUSH_BOUNDED: inUnit->mBoundedPathTiles.push_back(U2DPoint<long>((long)io->a, (long)io->b)); return 0;
     // PathToGoal's request: Rust (cls_move_host.rs) but the player's virtual
     case EE_UNITS_CLS_MV_AVOIDS_ENEMIES: return inUnit->mPlayer->AvoidsEnemies(inUnit);
     // the carrier inUnit's tag point inC at the plane's frame (cls_carrier.rs)

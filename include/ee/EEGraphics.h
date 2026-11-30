@@ -1,16 +1,24 @@
 // C:\EEX\Empire Earth\Graphics Thread\EEGraphics.h (RECONSTRUCTION). The graphics thread object (RTTI EEGraphics >
-// RTSGraphics, vtable 0x4412c0, 10 slots; EEGraphics.cpp 0x10972b..0x10a9b0, __FILE__ 0x10977e). The game's
-// instance is gGraphics (0x5318f4).
-// Names are provisional unless an assert names them. Requires ee/RTSGraphics.h's includes.
+// RTSGraphics, vtable 0x4412c0, 10 slots; EEGraphics.cpp 0x10972b..0x10a9b0, __FILE__ 0x10977e; its engine base
+// RTSGraphics, vtable 0x441c50, RTSGraphics.cpp 0x11a1cc..0x11ab55, __FILE__ 0x4be990, asserts naming mRenderNow,
+// mThreadCreated, mThreadDone, mThread). The game's instance is gGraphics (0x5318f4).
+// LLE/UI round 8 folded the pair into this one class with no virtuals: its members are the Rust record
+// EeRtsGraphicsFields (rust/crates/ee_game/src/rts/graphics.rs; RTSGraphics' then EEGraphics' own), its bodies Rust
+// (rts graphics.rs, gamecpp graphics.rs and render_to.rs), its render objects kinds (rts render_objects.rs).
+// Names are provisional unless an assert names them. Requires lle/LowLevelEngine.h (TSThread, TSEvent).
 #ifndef EE_EEGRAPHICS_H
 #define EE_EEGRAPHICS_H
 
-#include "ee/RTSGraphics.h"
+#include <stdint.h>
 #include "rust/game/records.h"
+#include "rust/game/rts.h"            // EeRtsGraphicsFields
 
+class GERasterizer;
 class GESurface;
 class GEViewport;
+class RTSMouse;
 class TSEvent;
+class UIManager;
 
 // A screen capture request (EEUserInterface.cpp 0x27828f creates it: its assert names mCaptureComplete; the graphics
 // thread fills mSurface and sets the event). Struct name and the other member names are provisional.
@@ -21,56 +29,55 @@ struct EEScreenCapture {
     bool mIsPostGame;                       // +0x0c (a post-game capture: "EEPostGame-" and jpg)
 };
 
-class EEGraphics : public RTSGraphics {   // RTTI EEGraphics > RTSGraphics
+class EEGraphics : public EeRtsGraphicsFields {   // RTTI EEGraphics > RTSGraphics
 public:
-    // 0x10977e: RTSGraphics(..., the screen's GetIsFullScreen(), inThreadPriority), then mMessageQueueDone
+    // 0x10977e (and RTSGraphics' 0x11a1cc): the events, the thread (Main) at inThreadPriority, waited for; the frame
+    // lock mode 0 and mMessageQueueDone
     EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, RTSMouse* inMouse, UIManager* inUIManager,
                long inThreadPriority);
-    // +0x00 (??_G 0x109803; dtor 0x10981f)
-    virtual ~EEGraphics();
-    // +0x04 0x1099dc
-    virtual long RestoreSurfaces();
-    // +0x08 0x109902: the game's messages 0x501..0x50b, the rest to RTSGraphics
-    virtual void HandleMessage(unsigned long inMessage, void* inParameter1, void* inParameter2);
-    // +0x0c 0x109840 (locks the world around RTSGraphics::FrameStarting)
-    virtual void FrameStarting();
-    // +0x14 0x109ada
-    virtual void SceneStarting() { RTSGraphics::SceneStarting(); }
-    // +0x18 0x109adf
-    virtual void RenderScene() { RTSGraphics::RenderScene(); }
-    // +0x1c 0x109ae4 (unlocks what Virtual0C locked)
-    virtual void FrameDone();
-    // +0x20 0x109b22 (message 0x505; provisional name)
-    virtual void SaveScreenShot(EEScreenCapture* inCapture);
-    // +0x24 0x109cd4
-    virtual void RenderTo(EEScreenCapture* inCapture);
+    ~EEGraphics();
 
-    // the message posts (thread messages 0x503..0x50b; provisional names)
+    static unsigned long Main(void* inGraphics);   // 0x11a3d5 (the thread function; named by the ctor's assert)
+
+    // the message posts (provisional names)
     void PostInitialiseScene() { this->mThread->Post(0x503, NULL, NULL, true); }
-    void PostRedrawUI() { this->mThread->Post(0x50b, NULL, NULL, true); }
-    // 0x10a88c (0x505)
-    void PostScreenShot(EEScreenCapture* inCapture) { this->mThread->Post(0x505, inCapture, NULL, true); }
-    // 0x10a8a5: mThread->Post(0x504, 0, 0, true)
     void PostReleaseScene() { this->mThread->Post(0x504, NULL, NULL, true); }
     void PostFadeIn(unsigned long inValue) { this->mThread->Post(0x506, reinterpret_cast<void*>(inValue), NULL, true); }
     void PostFadeOut(unsigned long inValue) { this->mThread->Post(0x507, reinterpret_cast<void*>(inValue), NULL, true); }
     void PostLetterboxIn(unsigned long inValue) { this->mThread->Post(0x508, reinterpret_cast<void*>(inValue), NULL, true); }
     void PostLetterboxOut(unsigned long inValue) { this->mThread->Post(0x509, reinterpret_cast<void*>(inValue), NULL, true); }
-
-    // Members from the ctor 0x10977e: GERectangle's inline ctor (top, left, bottom, right =
-    // +0x68, +0x60, +0x5c, +0x64), then after the vptr `mov dword ptr [+0x70], 0` (a plain long would be `and`:
-    // volatile) and TSScheduler::CreateEvent(+0x6c, true). sizeof 0x74 (new site). Names are provisional
-    GERectangle mRectangle;                 // +0x5c
-    TSEvent* mMessageQueueDone;             // +0x6c (named by the ctor's assert; PostMessage50AAndWait waits on it)
-    volatile long mLockMode;                // +0x70 (message 0x502; Virtual0C/1C lock by it)
+    void PostSetFlag5B(bool inFlag) { this->mThread->Post(0x40a, (void*)inFlag, NULL, true); }
+    void Shutdown() { ee_rts_graphics_shutdown(this); }
+    void PostResume() { ee_rts_graphics_post_resume(this); }
 };
 
 extern EEGraphics* gGraphics;
+
+class SEMixer;
+extern SEMixer* gConductor;             // 0x5319c0 (the mixer; its conductor at +0) (provisional name)
+bool EELobbyIsShown();                      // 0x297ed0: a global flag (the thread skips the frame while it is set) (provisional name)
+void EELobbyLock();                         // 0x297f15: enters a global critical section (0x565858) (provisional name)
+void EELobbyUnlock();                       // 0x297f21: leaves it (provisional name)
+// port: the WON lobby's frame for RenderLobby (EELobbyInterface.cpp; the caller holds EELobbyLock): the composited
+// frame, 32-bit pixels 0xFFRRGGBB, outWidth x outHeight pixels, outPitch bytes a row, showing the lobby's
+// outLogicalWidth x outLogicalHeight (1024x768) surface, a serial that changes with each frame -> false when the lobby
+// is not shown or has no frame yet (nothing to unlock then); EELobbyUnlockFrame after copying it.
+bool EELobbyLockFrame(const uint32_t*& outPixels, int& outWidth, int& outHeight, int& outPitch, int& outLogicalWidth,
+                      int& outLogicalHeight, uint32_t& outSerial);
+void EELobbyUnlockFrame();
+// port: the lobby's pixels per logical pixel and where it is shown, as fractions of the back buffer
+// (PlatWindowManager::SetPixelScale, SetPresentRect; the caller holds EELobbyLock), and the logical size it is laid
+// out for
+void EELobbySetPresentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight);
+void EELobbyGetSurfaceSize(int& outWidth, int& outHeight);
+extern UString gGraphicsThreadName;       // 0x52a260 (the thread's name; provisional name)
 
 // the graphics thread's settings the messages change (EERenderObject.cpp's range, 0x10ac30..; cdecl free functions
 // or statics: provisional names)
 extern bool gB529066;                       // 0x529066 (cleared before each frame's render objects; provisional name)
 extern bool gB529068;                       // 0x529068 (likewise)
+extern long& gHiddenUnitsMode;
+extern bool& gDrawGroundShadows;             // 0x5308d4 (the ground shadows are drawn; provisional name)
 
 // Virtual24's globals (provisional names). Virtual24 saves and restores gOrthographicView/gB529065 and
 // tiles the capture at the window size (unsigned: fild qword).

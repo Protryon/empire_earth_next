@@ -439,9 +439,8 @@ pub extern "C" fn ee_gamecpp_startup_graphics() {
     // SAFETY: a constant rectangle
     unsafe { ee_gamecpp_startup_game_view(&START_VIEW) };
     render_states(screen(), true);
-    for op in [O::NewRoTerrain, O::NewRoGroundShadows, O::NewRoUnits, O::NewRoWater, O::NewRoEffects] {
-        h(op, 0, &[]);
-    }
+    // the game's render objects (rts render_objects.rs: only the terrain's has state)
+    crate::rts::render_objects::new_terrain();
     let mut family = usize::MAX;
     for (k, &(f, bold, size, line)) in FONTS.iter().enumerate() {
         if f as usize != family {
@@ -494,7 +493,7 @@ pub extern "C" fn ee_gamecpp_startup_load_media() {
     game_ui(UI_LOAD_ICONS);
     game_ui(UI_MINIMAP_LOAD_MEDIA);
     create_plane_models();
-    h(O::RoUnitsLoadMedia, 0, &[]);
+    super::ro_units::ee_gamecpp_ru_load_media();
     super::ro_views::ee_gamecpp_te_create_sky_model();
     // SAFETY: the render objects' rasterizer
     unsafe { ee_render::gfx::shadows::ee_gfx_ground_shadows_create(super::ro_raster::ee_gamecpp_ro_raster()) };
@@ -734,16 +733,7 @@ pub extern "C" fn ee_gamecpp_startup_graphics_shutdown() {
     h(O::DeleteGameWindow, 0, &[]);
     super::effect_host::ee_gamecpp_fx_batch_delete();
     super::rast::rast().deactivate();
-    for op in [
-        O::DeleteRoWater,
-        O::DeleteRoGroundShadows,
-        O::DeleteRo4C,
-        O::DeleteRoTerrain,
-        O::DeleteRoUnits,
-        O::DeleteRoEffects,
-    ] {
-        h(op, 0, &[]);
-    }
+    crate::rts::render_objects::new_user_interface(core::ptr::null_mut());
     h(O::DeleteTextureManager, 0, &[]);
     h(O::DeleteModelManager, 0, &[]);
 }

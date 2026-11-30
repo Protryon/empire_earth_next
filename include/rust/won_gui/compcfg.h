@@ -349,6 +349,24 @@ struct EeWonResCfg;
 /// A table's groups (a reference each) and its glue functions (ordered by address, as the original's std::set).
 struct EeWonResTable;
 
+/// Where the game's configs keep the members the game's answers read (cfggame.rs; R6 WON GUI round 48: the offsets
+/// of the C++ classes, whose `std::string`s differ in size between the platforms' libraries).
+struct EeWonCfgAt {
+  /// `ConfigObject::mParent` (a `ConfigObject*`)
+  size_t parent;
+  /// `ComponentConfig::mComponent` (a SmartPtr: one pointer)
+  size_t component;
+  /// `ComponentConfig::mHasSetWidth` (then `mHasSetHeight`, `mHaveInitedComponents`: three bools)
+  size_t flags;
+  /// `ComponentConfig::mKind` (an `EeWonCfgKind`)
+  size_t kind;
+  /// `ContainerConfig::mContainer`, `mLayoutRef` (pointers), `mLayoutInstruction` and `mLayoutParams` (ints)
+  size_t container;
+  size_t layout_ref;
+  size_t layout_instruction;
+  size_t layout_params;
+};
+
 /// `CallNamedFunction`'s arguments.
 struct EeWonCcCallArgs {
   const uint8_t *key;
@@ -405,6 +423,12 @@ using EeWonCcHost = ptrdiff_t(*)(void *frame,
                                  bool *ok);
 
 extern "C" {
+
+/// Registers the game's config member offsets (WindowManager.cpp at static initialisation).
+///
+/// # Safety
+/// `at` points at the offsets.
+void ee_won_cfg_members_register(const EeWonCfgAt *at);
 
 /// Appends bytes to the `Vec<u8>` at `v` (the host's way to hand back a name).
 ///
