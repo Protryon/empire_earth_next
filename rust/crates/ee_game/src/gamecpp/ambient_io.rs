@@ -13,7 +13,7 @@ use std::ffi::{c_long, c_ulong, c_void};
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
-use crate::app::ambient::{EeAppAmbientCounts, EeAppAmbientRecord, EeAppAmbientSoundFields};
+use crate::app::ambient::{EeAppAmbientCounts, EeAppAmbientFields, EeAppAmbientRecord, EeAppAmbientSoundFields};
 use crate::app::ambient_ffi::*;
 
 use super::{h, hd, hf, hp, pa, ptr, O, P};
@@ -74,7 +74,8 @@ pub unsafe extern "C" fn ee_gamecpp_ambient_host(context: *mut c_void, op: i32, 
     let (volume, pan, pitch) = (io.volume, io.pan, io.pitch);
     match op {
         EE_APP_AMBIENT_OP_SOUNDS => io.n = h(O::EaSoundCount, m, &[]) as u32,
-        EE_APP_AMBIENT_OP_SOUND => io.sound = hp(O::EaSoundFields, s, &[]) as *mut EeAppAmbientSoundFields,
+        // (EEAmbientSound has no vtable: its record is at the sound's address)
+        EE_APP_AMBIENT_OP_SOUND => io.sound = s as *mut EeAppAmbientSoundFields,
         EE_APP_AMBIENT_OP_RANDOM => io.volume = hd(O::EaRandom, m, &[], &[]),
         EE_APP_AMBIENT_OP_PLAY => {
             hf(O::EaPlay, s, &[], &[volume, pan, pitch]);
@@ -135,7 +136,7 @@ pub extern "C" fn ee_gamecpp_ambient_load(manager: *mut c_void, file: *mut c_voi
                 h(O::EaForgetSound, s, &[]);
                 let r = record_of(&record);
                 // SAFETY: the slot's plain members and a live record
-                unsafe { ee_app_ambient_sound_init(hp(O::EaSoundFields, s, &[]) as *mut EeAppAmbientSoundFields, &r) };
+                unsafe { ee_app_ambient_sound_init(s as *mut EeAppAmbientSoundFields, &r) };
             }
         }
     }
@@ -231,6 +232,58 @@ pub extern "C" fn ee_gamecpp_ambient_add_tree(counts: *mut EeAppAmbientCounts, u
     if forest != 0 {
         c.mForestType = h(O::EaForestKind, forest, &[]) as c_long;
     }
+}
+
+// ---- the game's manager (gAmbientSoundManager) by its record (were the hosts' Ambient* cases)
+
+/// `EEAmbientSoundManager`'s head (ee/EEAmbientSoundManager.h, no vtables): its record, then the world analyzer's
+/// counts (the C++ asserts the analyzer's offset in Empire Earth.cpp).
+#[repr(C)]
+#[allow(non_snake_case)]
+struct AmbientHead {
+    fields: EeAppAmbientFields,
+    mAnalyzer: EeAppAmbientCounts,
+}
+
+/// The game's manager: its record, the analyzer's counts and the host's context (the manager).
+fn game() -> (*mut EeAppAmbientFields, *mut EeAppAmbientCounts, *mut c_void) {
+    // SAFETY: the manager's storage (constructed at start-up); only its address is taken
+    let m = std::ptr::addr_of_mut!(super::global_objects::gAmbientSoundManager).cast::<AmbientHead>();
+    // SAFETY: in the storage
+    (m.cast(), unsafe { std::ptr::addr_of_mut!((*m).mAnalyzer) }, m.cast())
+}
+
+/// `gAmbientSoundManager.SetEnabled(enabled)`.
+pub fn game_set_enabled(enabled: bool) {
+    let (m, c, x) = game();
+    // SAFETY: the game's manager and its host
+    unsafe { ee_app_ambient_set_enabled(m, c, x, ee_gamecpp_ambient_host, enabled) }
+}
+
+/// `gAmbientSoundManager.SetEnabled(gAmbientSoundEnabled)` (the preferences' check box).
+pub fn game_set_enabled_by_preference() {
+    // SAFETY: the preference's place in gGamePreferences (a bool)
+    game_set_enabled(unsafe { *(super::global_objects::gAmbientSoundEnabled.0 as *const bool) });
+}
+
+/// `gAmbientSoundManager.StopSounds()`.
+pub fn game_stop_sounds() {
+    let (m, c, x) = game();
+    // SAFETY: as above
+    unsafe { ee_app_ambient_stop_sounds(m, c, x, ee_gamecpp_ambient_host, false) }
+}
+
+/// `gAmbientSoundManager.Restart()`: unpaused, the next update straight away.
+pub fn game_restart() {
+    // SAFETY: the game's manager's record
+    let f = unsafe { &mut *game().0 };
+    f.mIsPaused = false;
+    f.mFrameCount = f.mNextUpdateFrame;
+}
+
+/// `gAmbientSoundManager.Load(file)`.
+pub fn game_load(file: P) -> c_long {
+    ee_gamecpp_ambient_load(game().2, file as *mut c_void)
 }
 
 #[cfg(test)]

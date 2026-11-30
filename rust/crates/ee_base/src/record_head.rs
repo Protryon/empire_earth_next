@@ -58,12 +58,11 @@ pub struct TSLockableHead {
     pub lock: *mut core::ffi::c_void,
 }
 
-/// `NESynchronousCommunications` in a head (`include/lle/NESynchronousCommunications.h`): its vtable pointer and
-/// `mComms`, `mServer`, `mClient` (`NESynchronousServer` and `NESynchronousClient` add no member).
+/// `NESynchronousCommunications` in a head (`include/lle/NESynchronousCommunications.h`; no vtable since game core
+/// round 23): `mComms`, `mServer`, `mClient` (`NESynchronousServer` and `NESynchronousClient` add no member).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct NESynchronousCommunicationsHead {
-    pub vptr: VTablePointer,
     pub comms: *mut core::ffi::c_void,
     pub server: *mut core::ffi::c_void,
     pub client: *mut core::ffi::c_void,

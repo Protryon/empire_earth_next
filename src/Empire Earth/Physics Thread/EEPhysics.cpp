@@ -298,13 +298,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::RecU8: return REC->Get<unsigned char>((unsigned long)a[0]);
     case O::RecU32: return REC->Get<uint32_t>((unsigned long)a[0]);
     case O::GameCast: return P64(EEGameMessageCast(MSG));
-    case O::ExecuteSelection: EEGameMessageCast(MSG)->ExecuteSelectionMessage();
-        break;
-    case O::ExecuteGame: ((EEMessage*)p)->ExecuteMessage();
-        break;
     case O::RecordBytes: return P64(static_cast<EEMRecord*>((EEMessage*)p)->mRecord);
-    case O::RemovePlayer: gCommunications->ExecuteRemovePlayer(REC->Get<unsigned char>(0), REC->Get<bool>(3), REC->Get<bool>(1), REC->Get<bool>(2));
-        break;
     case O::NewChecksumResponse: return P64(new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {(unsigned long)a[0], (unsigned long)a[1]}));
     case O::NewReportStatistics: return P64(new EEMRecord(kMessageReportStatistics, {(unsigned long)a[0], (unsigned long)a[1]}));
     case O::NewExitShiftMode: return P64(new EEMRecord(kMessageExitShiftMode, {(long)a[0]}));
