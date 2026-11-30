@@ -44540,3 +44540,17 @@ is left in the lane's units calls C++ objects.
   test build leaves out; the call sits under `#[cfg(not(test))]` with a stub (fork B's fix), as world.rs `direct`.
 - **Behaviour**: none intended. POSIX: the Linux census compiles the C++; linking ee_game_main for Linux is not
   possible here (alsa-sys); the owner checks the macOS build starts.
+
+## The player/tech lane, round 8: the area effects, the civilization and the Lua AI's hosts in Rust (ee_game screens ae_direct.rs, civ_direct2.rs, path_host.rs, continent_host.rs, ai_host.rs; ee_sim units player_civ.rs, ai units_native.rs; branch rust-playertech8, 2026-11-29)
+
+- A C++ shim another crate calls through its own `extern "C"` (ee_sim's scenario events called EEAEManager.cpp's and
+  EECivilizationBuilder.cpp's `ee_screenscpp_*`): deleting the .cpp leaves the symbol unresolved only at the exe's
+  link (the Rust compiles). Grep every crate for the shim's name before deleting it, and give it a `#[no_mangle]`
+  export in ee_game where ee_sim cannot reach the implementation.
+- An ee_sim `extern "C"` declaration that ee_game now defines is declared twice in the generated headers unless the
+  name is in cbindgen.toml's exclude list (or the extern sits in a `cbindgen:ignore` module).
+- Objects that move to Rust allocation (the area effects) lose the pool's zeroing assumptions: EEComplexUnit's
+  constructor must empty its Rust lists before the Rust reset, which clears (frees) them first.
+- Merging origin/rust: files the lanes edit with mixed CRLF/LF lines conflicted whole-file; a three-way merge of the
+  three versions with the CRs stripped (`git merge-file`, then the theirs side's line ending) resolved them. Check
+  the result against the side that deleted a section: one merge-file result kept a deleted section's lines.
