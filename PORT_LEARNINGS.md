@@ -44629,3 +44629,36 @@ WindowManager.cpp (913 lines): the C++ objects' makers (windows, display context
   typeid name, so folding a subclass into its base (EESEUICCommandUnits, EESEUICTriggerSelectUnits) changes exactly
   those lines: re-baseline expected.txt after checking that a name swap is the only difference. A globals count
   test (globals.rs symbols_are_msvc_names) likewise counts the exported pointers.
+
+## LLE/UI round 9: UMemoryPool, USingleton, UIListBox and EEUIShell without vtables of their own (branch rust-lleui9, forks rust-lleui9-a and -b, 2026-11-29)
+
+- **A template's virtuals can be a kind in its Rust object.** UIListBox<T> is header-only and generic over the line
+  type, but its state was already one Rust object (listobj.rs EeUiList). A kind field there (EeUiListKind, set by
+  the class's constructor through a defaulted base-constructor argument) and one Rust entry for the once-virtual
+  members (`ee_ui_list_virtual`, a match on (kind, slot)) replace both UIListBox's own slots and every subclass's
+  overrides; the template needs no instantiation per line type.
+- **A lower crate reaches the game's kinds through one registered function.** ee_ui cannot depend on ee_game, so
+  the game's kinds (the civilization builder's list, the shells' string list, the WON boxes, the terrain lists) are
+  one `fn(kind, list, slot, ...) -> Option<isize>` ee_game registers in `ee_rust_init` (as ee_sim's game_hooks.rs
+  does). `None` runs the base's body in ee_ui. The registered module is `cfg(not(test))` like the ffi modules it
+  calls; its pointer argument needs `allow(clippy::not_unsafe_ptr_arg_deref)` (the registered type is a safe fn).
+- **A qualified base call becomes a recursion once the member dispatches.** `UIListBox<X>::CopyData()` in a host
+  case used to bypass the vtable; with the dispatch inside CopyData itself it re-enters the kind and loops. Every
+  such call (the WON host's three, the editor's four setnx cases, the civilization builder's ResetSelection, the
+  shell list's Extra) must name the base body (`ee_ui_list_call(..., CopyData)`, `BaseCopyData()`).
+- **C++ dispatch during destruction differs from a kind's.** While ~UIListBox runs, C++ already calls the base's
+  members; a kind still says the subclass. `ee_ui_list_free` resets the kind to Plain before the base's release.
+- **A golden of the C++ boundary shrinks with it.** The list's golden recorded the virtual round trips (op 192 then
+  `do 5` back into the base, ...). Answering them in Rust removes the op, the `do` and their `ret`/`=` lines while
+  the base's own lines stay in place; a script flattened 185 round trips (the variants' extra queries inside the
+  overrides went with them) and op 22 (ButtonUp) became the base's FireTriggerEvent op. The goldens' lines are
+  their world's, so GetNumLines still asks the host when the object has no line type.
+- **Two mixins can't share a member name.** EEUIShell::Virt and a new UIListBox::Virt made `Virt` ambiguous in
+  EEUIShellOf<UILBString>; the list's is ListVirt.
+- **A cross-cast works without a polymorphic target.** EEUIShell lost its vtable, but `dynamic_cast<EEUIShell*>`
+  from a UIControl* or UIForm* (polymorphic) still finds the mixin; the base tag then selects the concrete shell for
+  the static_cast.
+- **The class census cannot see `class LLE_API X`.** vtable_census.py's class regex skips a macro between `class`
+  and the name, so UIControl, UIForm, UILBString and the other exported toolkit classes are invisible; a family
+  rooted below them shows only the classes that add `virtual`/`override`. The overrides that still fill the
+  toolkit's slots (UIListBox<T>'s, the shells') are written without `virtual` and say so in their headers.
