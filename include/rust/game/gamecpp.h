@@ -25,6 +25,11 @@ constexpr static const int64_t SS_IDS_HOST_IS_NOT_RESPONDING = 30621;
 
 constexpr static const int64_t SS_IDS_SECONDS = 30379;
 
+/// Stands in for the executable in the lobby checksum. The executable's bytes differ by architecture and by
+/// link, so an arm64 build and an x86_64 build of one source could never join. This value is the same on every
+/// platform. Bump it when networked play changes and the data files summed below would not show it.
+constexpr static const uint32_t EE_LOBBY_CODE = 1;
+
 /// `kSlotServer`.
 constexpr static const uint8_t SLOT_SERVER = 254;
 
