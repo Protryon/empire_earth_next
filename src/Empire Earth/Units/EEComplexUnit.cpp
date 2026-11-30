@@ -298,7 +298,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_DESTROY_FIRE_EFFECT: gWorld.mEffectManager->DestroyEffect(theUnit->mFireEffect); return 0;
     case EE_UNITS_CU_FLEE_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)theUnit, (uint64_t)(uintptr_t)(EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), true, true, false, 0.0f, false, false)), 0, (int32_t)0); return 0;
     case EE_UNITS_CU_ABANDON_GOAL: theUnit->mGoalQueues[0].GetGoalAt((unsigned long)inB)->Abandon(theUnit); return 0;
-    case EE_UNITS_CU_GOAL_QUEUE_CLEAR: theUnit->mGoalQueues[(size_t)inB].Clear(); return 0;
+    case EE_UNITS_CU_GOAL_QUEUE_CLEAR: ee_units_gq_clear(theUnit->mGoalQueues[(size_t)inB].mGoals.mQueue); return 0;
     // cu_dump.rs's
     case EE_UNITS_CU_DUMP_LOCATION_ELEMENT: f[0] = theUnit->mPhysicalModel.GetLocation().GetElement((unsigned long)inB, (unsigned long)inC); return 0;
     case EE_UNITS_CU_DUMP_PART: ee_units_complex_dump((uint32_t)inB, theUnit, theUnit, theUnit, theUnit->GetUnitClass(), theUnit->GetStats(), EECuObject<EeUnitsComplexDumpIn>((uint64_t)inC), &EEDumpWrite, theFile); return 0;
@@ -381,7 +381,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_SET_UNLOAD_TRANSPORT: EEUnloadGoalCast(EECuObject<EEUnitGoal>(inA))->Call(EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, (uint64_t)(uintptr_t)(theUnit)); return 0;
     case EE_UNITS_CU_GOAL_CLONE: return (uint64_t)(uintptr_t)EECuObject<EEUnitGoal>(inA)->Clone();
     case EE_UNITS_CU_QUEUE_PUSH_GOAL: theUnit->mGoalQueues[(size_t)inB].mGoals.push_back(EECuObject<EEUnitGoal>(inA)); return 0;
-    case EE_UNITS_CU_GOAL_SET_QUEUE_OWNER: EECuObject<EEUnitGoal>(inA)->SetOwner(theUnit->mGoalQueues[(size_t)inB].GetUnit()); return 0;
+    case EE_UNITS_CU_GOAL_SET_QUEUE_OWNER: EECuObject<EEUnitGoal>(inA)->SetOwner(reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_gq_unit(theUnit->mGoalQueues[(size_t)inB].mGoals.mQueue)))); return 0;
     case EE_UNITS_CU_COPY_WAYPOINTS: theUnit->mWaypoints = theOther->mWaypoints; return 0;
     case EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS: ee_screens_ael_assign(&theOther->mAreaEffects, &theOther->mAreaEffects); return 0;
     case EE_UNITS_CU_SELF_ASSIGN_AFFECTING: ee_screens_ael_assign(&theOther->mAffectingAreaEffects, &theOther->mAffectingAreaEffects); return 0;
@@ -531,12 +531,6 @@ EEUnitVectorItem& EEUnitVectorItem::operator=(const EEUnitVectorItem& inItem)
     return *this;
 }
 
-void EEUnitVectorItem::Clear() { ee_units_gq_clear(this->mGoals.mQueue); }
-EEComplexUnit* EEUnitVectorItem::GetUnit() const { return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_gq_unit(this->mGoals.mQueue))); }
-unsigned long EEUnitVectorItem::GetTimeLeft() { return ee_units_gq_timer(this->mGoals.mQueue, 0, 0); }
-void EEUnitVectorItem::AddTime(long inTime) { ee_units_gq_timer(this->mGoals.mQueue, 1, inTime); }
-long EEUnitVectorItem::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_gq_load_file(this->mGoals.mQueue, &inFile, inMajorVersion, inMinorVersion); }
-long EEUnitVectorItem::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_gq_save_file(this->mGoals.mQueue, &outFile, inMajorVersion, inMinorVersion); }
 void EEUnitVectorItem::GoalOp(int32_t inOp, unsigned long inIndex, EEUnitGoal* inGoal) { ee_units_gq_goal_op(this->mGoals.mQueue, inOp, inIndex, EEGoalDeque::H(inGoal)); }
 
 

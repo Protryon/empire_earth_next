@@ -281,7 +281,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     // the units, their classes and goals
     case O::CxQueueBack: return P64(CX->mGoalQueues[a[0]].mGoals.back());
-    case O::CxQueueAddTime: CX->mGoalQueues[a[0]].AddTime((unsigned long)a[1]);
+    case O::CxQueueAddTime: ee_units_gq_timer(CX->mGoalQueues[a[0]].mGoals.mQueue, 1, (long)(unsigned long)a[1]);
         break;
     case O::BehaviorAt: return P64(EEUnitBehavior::sTable[a[0]]);
     case O::CxQueueGoal: CX->QueueGoal((EEUnitGoal*)a[0], (long)a[1]);

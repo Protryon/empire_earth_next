@@ -646,9 +646,9 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCB_SORT_UNIQUE: EESortUnique(*EEUcObject<std::vector<U2DPoint<long> > >(inA), std::less<U2DPoint<long> >(), std::equal_to<U2DPoint<long> >()); return 0;
     case EE_UNITS_UCB_LOCATION_YAW: theUnit->mPhysicalModel.GetLocation().ConvertToOrientation(*reinterpret_cast<GEOrientation*>(f)); return 0;
     case EE_UNITS_UCB_HUMAN_OF: return theOther->GetPlayer()->IsHuman();
-    case EE_UNITS_UCB_QUEUE_SHIFT_MODE: return theUnit->mGoalQueues[(size_t)inB].GetUnit()->mPlayer->mShiftMode;
+    case EE_UNITS_UCB_QUEUE_SHIFT_MODE: return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_gq_unit(theUnit->mGoalQueues[(size_t)inB].mGoals.mQueue)))->mPlayer->mShiftMode;
     case EE_UNITS_UCB_SET_EXITING: theUnit->SetExitingUnitID((unsigned long)inB); return 0;
-    case EE_UNITS_UCB_CLEAR_QUEUE0: theOther->mGoalQueues[0].Clear(); return 0;
+    case EE_UNITS_UCB_CLEAR_QUEUE0: ee_units_gq_clear(theOther->mGoalQueues[0].mGoals.mQueue); return 0;
     case EE_UNITS_UCB_QUEUE_FRONT_OF: return EEObj(theOther->mGoalQueues[(size_t)inB].GetFront());
     case EE_UNITS_UCB_EXPLORE_CAST: return EEObj(EEExploreGoalCast(EEUcObject<EEUnitGoal>(inA)));
     case EE_UNITS_UCB_ATTACK_CAST: return EEObj(EEAttackUnitCast(EEUcObject<EEUnitGoal>(inA)));

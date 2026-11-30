@@ -1280,7 +1280,7 @@ extern "C" int64_t ee_screenscpp_mg_formation_type()
 { return gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType(); }
 extern "C" void ee_screenscpp_mg_verify(int64_t inLine) { ESVERIFY_AT(false, (long)inLine); }
 extern "C" int64_t ee_screenscpp_mg_time_left(uintptr_t inUnit, int64_t inQueue)
-{ return MGU(inUnit)->mComplexUnit->mGoalQueues[inQueue].GetTimeLeft(); }
+{ return ee_units_gq_timer(MGU(inUnit)->mComplexUnit->mGoalQueues[inQueue].mGoals.mQueue, 0, 0); }
 extern "C" int64_t ee_screenscpp_mg_queue_size(uintptr_t inUnit)
 { return (int64_t)MGU(inUnit)->GetComplexUnit()->mCitizenBuildQueue.mCount; }
 extern "C" int64_t ee_screenscpp_mg_queue_key(uintptr_t inUnit, uint32_t inIndex)

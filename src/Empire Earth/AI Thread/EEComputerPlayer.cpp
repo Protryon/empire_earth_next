@@ -74,7 +74,7 @@ void EEComplexUnit::QueueGoal(EEUnitGoal* inGoal, long inItem)
     EEUnitGoal* theGoal = inGoal;
     EEUnitVectorItem& theItem = this->mGoalQueues[inItem];
     theItem.mGoals.push_back(theGoal);
-    theGoal->SetOwner(theItem.GetUnit());
+    theGoal->SetOwner(reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_gq_unit(theItem.mGoals.mQueue))));
     ee_units_unit_refresh_goals((uint64_t)(uintptr_t)this);
     ee_units_unit_refresh_active_goal((uint64_t)(uintptr_t)this);
 }
