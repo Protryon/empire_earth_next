@@ -478,8 +478,8 @@ mod tests {
 /// bodies): `d` is a live `EEDoppelganger` (its record at offset 0; a complex one's second record after it).
 pub mod dop {
     use super::P;
-    use ee_sim::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsDopFields};
     use ee_base::math::types::GeTransformation;
+    use ee_sim::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsDopFields};
     use std::ffi::c_long;
 
     fn fields(d: P) -> &'static EeUnitsDopFields {

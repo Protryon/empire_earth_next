@@ -311,7 +311,10 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
         rts_free_node: |unit| rts::units::ffi::ee_rts_unit_free_node(unit as usize as *mut core::ffi::c_void),
         rts_reset: |unit| rts::units::ffi::ee_rts_unit_reset(unit as usize as *mut core::ffi::c_void),
         rts_initialize: |unit, linked| {
-            rts::units::ffi::ee_rts_unit_initialize(unit as usize as *mut core::ffi::c_void, linked as core::ffi::c_long)
+            rts::units::ffi::ee_rts_unit_initialize(
+                unit as usize as *mut core::ffi::c_void,
+                linked as core::ffi::c_long,
+            )
         },
         msg_group_command: |group, target, player_id, command, queue| {
             gamecpp::message::ee_gamecpp_msg_group_command(

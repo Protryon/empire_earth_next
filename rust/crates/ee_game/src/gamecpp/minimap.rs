@@ -174,7 +174,8 @@ unsafe extern "C" fn host_op(context: *mut c_void, op: i32, io: *mut EeAppMiniMa
                 for i in 0..count {
                     let d = hp(O::MmTileDopp, tile, &[i as i64]);
                     if player == crate::gamecpp::records::dop::viewer(d)
-                        && (!crate::gamecpp::records::dop::is_complex(d) || crate::gamecpp::records::dop::tile(d) == tile)
+                        && (!crate::gamecpp::records::dop::is_complex(d)
+                            || crate::gamecpp::records::dop::tile(d) == tile)
                     {
                         let unit = crate::gamecpp::records::dop::unit(d);
                         let airport = class_fields(crate::gamecpp::records::un(unit).mUnitClass as P).mUnitType

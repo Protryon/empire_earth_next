@@ -546,7 +546,9 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 0
             }
             // `mHolder->ReleaseHeld(this)`
-            EE_UNITS_CU_HOLDER_RELEASE => body(EE_UNITS_CU_DO_RELEASE_HELD, (*cx(unit)).mHolder as u64, unit as i64, 0, 0),
+            EE_UNITS_CU_HOLDER_RELEASE => {
+                body(EE_UNITS_CU_DO_RELEASE_HELD, (*cx(unit)).mHolder as u64, unit as i64, 0, 0)
+            }
             // `UnloadCargoAt(index b, location a)`: the unloaded unit
             EE_UNITS_CU_UNLOAD_CARGO_AT | EE_UNITS_CU_UNLOAD_CARGO_AT_INDEX => {
                 crate::units::cu_body::game::ee_units_cu_body(
@@ -595,7 +597,14 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             // `ee_units_uck_sound(class, this, sound a, &f[0], &f[1], &f[2])`
             EE_UNITS_CU_SOUND_PARAMETERS => {
                 let f = fl.as_mut_ptr();
-                crate::units::uck_dispatch::game::ee_units_uck_sound(p(class(unit)), p(unit), p(a), f, f.add(1), f.add(2));
+                crate::units::uck_dispatch::game::ee_units_uck_sound(
+                    p(class(unit)),
+                    p(unit),
+                    p(a),
+                    f,
+                    f.add(1),
+                    f.add(2),
+                );
                 0
             }
             // `UMFloor(b's float)`, `UMFloatToLong(b's float)` (ee_base um.rs: the same rounding)

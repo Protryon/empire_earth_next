@@ -1026,7 +1026,8 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_l
     let place = capture::object_place(id, size, x as i32, y as i32);
     let z = hd(O::MeshZ, 0, &[], &[place.0, place.1]);
     let t = placed(info.yaw, place.0, place.1, z);
-    let model = hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
+    let model =
+        hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
     // SAFETY: the pool's count
     if unsafe { *count } >= RO_OBJECT_POOL || !model_in_view(model, &t, scale) {
         return;
@@ -1105,7 +1106,8 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
     if (crate::gamecpp::records::uc(class).mFacesCamera as i64) != 0 {
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
-    let model = hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
+    let model =
+        hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
     // SAFETY: the pool's count
     if unsafe { *count } >= RO_UNIT_POOL || !model_in_view(model, &t, scale) {
         return;
