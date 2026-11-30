@@ -141,6 +141,18 @@ uint32_t ee_rust_abi_version();
 /// call.
 void ee_rust_init(void (*log)(const char *line));
 
+extern uint32_t PlatGetLastError();
+
+void ee_musiccpp_last_error();
+
+void ee_musiccpp_sleep(uint32_t ms);
+
+void ee_musiccpp_song_load(void *song);
+
+int32_t ee_musiccpp_song_unload(void *song);
+
+void ee_musiccpp_set_repeat_count(void *score, uint32_t count);
+
 extern void exit(int code);
 
 unsigned long gx_direct_draw_release(void *dd);

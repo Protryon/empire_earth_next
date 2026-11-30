@@ -1,7 +1,9 @@
 //! TEST ONLY: what the scripted scenario editor ([`super::sed_steps`], [`super::sed_digest`]) asks of the game's C++
-//! objects: one host operation per C++ call or member (EESimEditor.cpp `ee_simcpp_sed`, `ee_simcpp_sed_text`,
-//! `ee_simcpp_sed_float`: a one-statement case each), the step's run on the UI thread ([`super::sed_run`]), and
-//! the editor's Rust objects (ee_screens) called directly.
+//! objects: one host operation per C++ call or member. Those whose C++ forwarded to Rust or read a Rust record are
+//! answered here ([`direct`]: the toolkit's Rust objects by their C++ pointers, the records, the Rust bodies); the
+//! rest are the C++ host's (EETestFixture.cpp `ee_simcpp_sed`, `ee_simcpp_sed_text`: a one-statement case each; was
+//! EESimEditor.cpp). Also the step's run on the UI thread ([`super::sed_run`]) and the editor's Rust objects
+//! (ee_screens) called directly.
 
 use crate::gamecpp as gc;
 use std::ffi::{c_long, c_ulong, c_void, CStr, CString};
@@ -319,15 +321,16 @@ pub(crate) const TRIGGER_BUTTON_UP: c_ulong = 0x3f0;
 
 /// cbindgen:ignore
 mod sys {
-    use std::ffi::c_char;
+    use std::ffi::{c_char, c_void};
 
     use super::EeSimDriverSed;
 
     extern "C" {
-        // EESimEditor.cpp
+        // EETestFixture.cpp
         pub fn ee_simcpp_sed(op: EeSimDriverSed, p: usize, a: *const i64, f: *const f32, s: *const c_char) -> i64;
         pub fn ee_simcpp_sed_text(op: EeSimDriverSed, p: usize, a: i64, s: *const c_char) -> *const c_char;
-        pub fn ee_simcpp_sed_float(op: EeSimDriverSed, p: usize, a: *const i64, f: *const f32) -> f64;
+        // ee_sim units (an export of a private module)
+        pub fn ee_units_ghost_body(what: i32, ghost: *mut c_void, a: *const c_void, b: *mut std::ffi::c_long) -> i64;
     }
 }
 
@@ -401,12 +404,176 @@ fn call(op: O, p: usize, a: &[i64], f: &[f32], s: Option<&[u8]>) -> i64 {
     ai[..a.len()].copy_from_slice(a);
     let mut fi = [0f32; 4];
     fi[..f.len()].copy_from_slice(f);
+    if let Some(r) = direct(op, p, &ai, &fi) {
+        return r;
+    }
     let text = s.map(c_text);
     // SAFETY: the host's operation over the C++ objects the editor's step holds (the UI thread, the world locked)
     unsafe {
         sys::ee_simcpp_sed(op, p, ai.as_ptr(), fi.as_ptr(), text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()))
     }
 }
+
+/// The operations whose C++ was a forwarder to Rust or a read of a member in a Rust record: answered here with the
+/// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp). The pattern of sim_ops.rs' `direct`.
+fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
+    use ee_sim::scenario::entry as en;
+    use ee_ui::buttonobj::EeUiButtonCall as B;
+    use ee_ui::direct as ui;
+    use ee_ui::formobj::EeUiFormCall as F;
+    use ee_ui::groupobj::EeUiEntityGroupCall as G;
+    use ee_ui::managerobj::EeUiManagerCall as M;
+    let _ = f;
+    let cpp = p as *mut c_void;
+    let null = std::ptr::null_mut::<c_void>();
+    let field = |read: fn(&ee_ui::controlobj::EeUiControlFields) -> i64| ui::with_fields(cpp, |r| read(r)).unwrap_or(0);
+    let button = |call: B, x: isize| ui::button_call(cpp, call, x, 0).unwrap_or(0) as i64;
+    let r = match op {
+        // the editor form and its groups (ee_ui formobj.rs, groupobj.rs: the form is its UIForm base)
+        O::ControlById | O::UiFormControlById => ui::form_call(cpp, F::ControlById, a[0] as c_ulong as isize, 0) as i64,
+        O::FormControl => ui::control(cpp, a[0] as c_ulong) as i64,
+        O::FormControlCount => ui::form_call(cpp, F::ControlCount, 0, 0) as c_ulong as i64,
+        O::FormGroupCount => ui::form_call(cpp, F::ControlGroupCount, 0, 0) as c_ulong as i64,
+        O::FormGroup => ui::form_call(cpp, F::EntityGroup, a[0] as c_ulong as isize, 0) as i64,
+        O::GroupIsEnabled => i64::from(ui::group_call(cpp, G::IsEnabled, 0) != 0),
+        O::GroupEntityCount => ui::group_call(cpp, G::Count, 0) as c_ulong as i64,
+        O::GroupEntity => ui::group_call(cpp, G::Entity, a[0] as c_ulong as isize) as i64,
+        // the controls' records (UIControl's inline getters)
+        O::DisplayMode => field(|r| r.mDisplayMode as i64),
+        O::ControlId => field(|r| r.mId as i64),
+        O::ControlIndex => field(|r| r.mIndex as i64),
+        O::ControlBorder => field(|r| r.mBorderThickness as i64),
+        O::ControlStringTableId => field(|r| r.mStringTableID as i64),
+        O::ControlRect => field(|r| std::ptr::addr_of!(r.mRectangle) as i64),
+        // the kind tests (dynamic_cast, by the control's Rust object)
+        O::IsRadio => i64::from(ui::is_radio(cpp)),
+        O::IsButton => i64::from(ui::is(ui::Kind::Button, cpp)),
+        O::IsCombo => i64::from(ui::is(ui::Kind::Combo, cpp)),
+        O::IsEdit => i64::from(ui::is(ui::Kind::Edit, cpp)),
+        O::IsSlider => i64::from(ui::is(ui::Kind::Slider, cpp)),
+        O::IsTextLabel => i64::from(ui::is(ui::Kind::Label, cpp)),
+        // the buttons, check boxes and radio buttons (ee_ui buttonobj.rs)
+        O::RadioIsChecked => i64::from(button(B::RadioIsChecked, 0) != 0),
+        O::RadioTextLabel | O::CheckTextLabel => button(B::TextLabel, 0),
+        O::CheckIsChecked => i64::from(button(B::CheckIsChecked, 0) != 0),
+        O::CheckSetChecked => {
+            button(B::CheckSetChecked, (a[0] != 0) as isize);
+            0
+        }
+        O::TriStateCheckState => button(B::TriCheckState, 0) as c_ulong as i64,
+        O::ButtonGeText => button(B::Text, 0),
+        // the combo boxes, lists, edit boxes, sliders and labels
+        O::ComboList => ui::combo_list(cpp) as i64,
+        O::ComboSelection => {
+            let c = ui::find(ui::Kind::Combo, cpp) as *const ee_ui::comboobj::EeUiCombo;
+            // SAFETY: a live combo box; the caller's out number
+            unsafe { ee_ui::comboobj::ee_ui_combo_current_selection(c, a[0] as *mut c_ulong) as i64 }
+        }
+        O::ComboSetSelection => {
+            ui::combo_call(cpp, ee_ui::comboobj::EeUiComboCall::SetCurrentSelection, a[0] as c_ulong as isize, 0);
+            0
+        }
+        O::ComboTextBoxType => {
+            ui::combo_call(cpp, ee_ui::comboobj::EeUiComboCall::TextBoxType, 0, 0).unwrap_or(0) as c_ulong as i64
+        }
+        O::ListLineCount => ui::list_op(cpp, ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |r| r.0) as i64,
+        O::ListSelection => {
+            let l = ui::find(ui::Kind::List, cpp) as *const ee_ui::listobj::EeUiList;
+            // SAFETY: a live list box; the caller's out number
+            unsafe { ee_ui::listobj::ee_ui_list_current_selection(l, a[0] as *mut c_ulong) as i64 }
+        }
+        O::ListChangeSelection => {
+            let (i, fire, scroll) = (a[0] as c_ulong as isize, (a[1] != 0) as isize, (a[2] != 0) as isize);
+            ui::list_op(cpp, ee_ui::obj::EeUiOp::ListChangeSelection, i, fire, scroll);
+            0
+        }
+        O::ListHasSelection => {
+            i64::from(ui::list_call(cpp, ee_ui::listobj::EeUiListCall::HasSelection, 0, 0).unwrap_or(0) != 0)
+        }
+        O::EditGeText => ui::edit_call(cpp, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as i64,
+        O::EditLineCount => {
+            ui::edit_call(cpp, ee_ui::editobj::EeUiEditCall::LineCount, 0, 0).unwrap_or(0) as c_ulong as i64
+        }
+        O::SliderValue | O::SliderMax => {
+            use ee_ui::sliderobj::EeUiSliderCall as S;
+            let call = if op == O::SliderValue { S::CurrentRangeValue } else { S::MaxRange };
+            ui::slider_call(cpp, call, 0, 0).unwrap_or(0) as c_long as i64
+        }
+        O::SliderSetValue => {
+            let v = a[0] as c_long as isize;
+            ui::slider_call(cpp, ee_ui::sliderobj::EeUiSliderCall::SetCurrentRangeValue, v, 0);
+            0
+        }
+        O::LabelGeText => ui::label_call(cpp, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as i64,
+        O::LabelLineCount => {
+            ui::label_call(cpp, ee_ui::labelobj::EeUiLabelCall::LineCount, 0, 0).unwrap_or(0) as c_ulong as i64
+        }
+        // the UI manager (the game's: gUIManager)
+        O::UiFormById => ui::form_by_id(ui::manager_of(null), a[0] as c_ulong) as i64,
+        O::UiFormCount => ui::manager_call(ui::manager_of(null), M::FormCount, 0, 0, 0) as c_ulong as i64,
+        O::UiFormStacked => {
+            ui::manager_call(ui::manager_of(null), M::StackedForm, a[0] as c_ulong as isize, 0, 0) as i64
+        }
+        O::UiPop => {
+            ui::manager_call(ui::manager_of(null), M::Pop, 0, 0, 0);
+            0
+        }
+        // the world, the ghosts, the brush (the Rust bodies the C++ forwarded to)
+        O::MapMesh => {
+            let map = gc::map::world_map();
+            (if map == 0 { 0 } else { gc::rast::mesh_of(map) as usize }) as i64
+        }
+        O::NodeUnitPlayer => gc::records::rts(p).mPlayer as i64,
+        O::GhostCount => ee_sim::app::ghosts::ee_app_ghost_count() as c_ulong as i64,
+        O::GhostAt => ee_sim::app::ghosts::ee_app_ghost_at(a[0] as usize) as i64,
+        O::GhostFillSquare => {
+            // SAFETY: a live ghost (EEGhostUnit's fill, its Rust body)
+            unsafe { sys::ee_units_ghost_body(GHOST_DO_FILL_SQUARE, cpp, null, std::ptr::null_mut()) };
+            0
+        }
+        #[cfg(not(test))]
+        O::BrushSetHighlight => {
+            // SAFETY: the editor's live brush group (its Rust record)
+            unsafe { crate::screens::editor_seplx::ee_screens_sebr_group_highlight(cpp.cast(), f[0], f[1], a[0] != 0) };
+            0
+        }
+        // the scenario manager's lists and texts (ee_sim scenario entry.rs)
+        O::SmGetNames => {
+            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_NAMES, a[0] as u32, 0, 0, a[1] as *mut c_void);
+            0
+        }
+        O::SmObjectIndex => {
+            let objects = ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
+            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_INDEX_OF, objects, 0, 0, a[0] as *mut c_void) as c_long
+                as i64
+        }
+        O::SmExportText => en::ee_scenario_en_text(cpp, a[0] as *mut c_void, true, 0, false) as i64,
+        O::SmImportText => en::ee_scenario_en_text(cpp, a[0] as *mut c_void, false, a[1] as c_ulong, a[2] != 0) as i64,
+        O::SmAddPendingCopy => {
+            en::ee_scenario_en_round(cpp, en::EE_SCENARIO_MN_ADD_PENDING, a[0] as *const c_void, 0, 0);
+            0
+        }
+        O::SmSortList => {
+            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_SORT, a[0] as u32, 0, 0, null);
+            0
+        }
+        O::SmMoveEntry => {
+            let (list, from, up) = (a[0] as u32, a[1] as c_ulong as i64, (a[2] != 0) as i64);
+            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_MOVE, list, from, up, null);
+            0
+        }
+        // the civilization builder (screens civ_whole_ffi.rs)
+        #[cfg(not(test))]
+        O::CivEdit => crate::screens::civ_whole_ffi::ee_screens_cb_edit_civilization() as i64,
+        #[cfg(not(test))]
+        O::CivBlink => crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(a[0] != 0) as i64,
+        _ => return None,
+    };
+    Some(r)
+}
+
+/// ee_sim ghost_body.rs' `EE_UNITS_GHOST_DO_FILL_SQUARE`.
+const GHOST_DO_FILL_SQUARE: i32 = 1;
 
 /// An operation with integer arguments.
 pub fn h(op: O, p: usize, a: &[i64]) -> i64 {
@@ -469,12 +636,14 @@ pub fn hd(op: O, p: usize, a: i64) -> f64 {
 
 /// A float with float arguments.
 pub fn hdf(op: O, p: usize, a: &[i64], f: &[f32]) -> f64 {
-    let mut ai = [0i64; 6];
-    ai[..a.len()].copy_from_slice(a);
-    let mut fi = [0f32; 4];
-    fi[..f.len()].copy_from_slice(f);
-    // SAFETY: as call
-    unsafe { sys::ee_simcpp_sed_float(op, p, ai.as_ptr(), fi.as_ptr()) }
+    let _ = (a, f);
+    if op != O::ControlBgOpacity {
+        return 0.0;
+    }
+    // UIControl::GetBgOpacity (the control's Rust record)
+    let mut out = [0f32; 4];
+    ee_ui::direct::control_call_f(p as *mut c_void, ee_ui::controlobj::EeUiControlCall::BgOpacity, 0, 0, &mut out);
+    f64::from(out[0])
 }
 
 /// The C++'s `Num`: an unsigned long printed as a long.
