@@ -16,7 +16,7 @@ use ee_data::tables::EeDataTerrainFields;
 use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::units::player_objects::EeUnitsPlayerObjects;
-use crate::world::map_fields::EeUnitsRtsMapFields;
+use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
@@ -102,10 +102,11 @@ impl Default for PlayerHead {
 }
 
 ee_base::record_head! {
-    /// `RTSMap : FSRestorable, EeUnitsRtsMapFields` (FSRestorable is its vtable pointer).
-    pub struct RtsMapHead for "RTSMap" {
-        head { vptr: VTablePointer }
-        records { fields: EeUnitsRtsMapFields }
+    /// `EEMap : FSPersistent, EeUnitsRtsMapFields, EeUnitsMapFields` (the original's RTSMap folded in). The views read
+    /// a map's records at these offsets (`MapView`).
+    pub struct MapHead for "EEMap" {
+        head { persistent: FSPersistentHead }
+        records { rts: EeUnitsRtsMapFields, fields: EeUnitsMapFields }
     }
 }
 
@@ -209,7 +210,7 @@ pub const HEADS: &[&[RecordBase]] = &[
     UnitClassHead::BASES,
     UnitClassUpgradeHead::BASES,
     PlayerHead::BASES,
-    RtsMapHead::BASES,
+    MapHead::BASES,
     TechNodeHead::BASES,
     TechTreeHead::BASES,
     CalamityHead::BASES,

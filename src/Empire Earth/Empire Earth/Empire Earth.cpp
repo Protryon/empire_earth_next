@@ -1039,8 +1039,6 @@ void ee_rtswcpp_player_clear(EEPlayer* inPlayer) { inPlayer->Clear(); }
 void ee_rtswcpp_player_checksum(EEPlayer* inPlayer, ESChecksum* ioChecksum) { inPlayer->GetChecksum(*ioChecksum); }
 RTSUnit* ee_rtswcpp_player_unit(EEPlayer* inPlayer, unsigned long inUnitID) { return inPlayer->GetUnit(inUnitID); }
 void ee_rtswcpp_map_delete(EEMap* inMap) { delete inMap; }
-// the engine's member is an RTSMap* (EEMap's FSPersistent base makes the name ambiguous): RTSMap's slot 0
-void ee_rtswcpp_map_checksum(EEMap* inMap, ESChecksum* ioChecksum) { static_cast<RTSMap*>(inMap)->GetChecksum(*ioChecksum); }
 void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlayers) { ioChecksum->AddChecksum("RTSWorld", inPlayers); }
 void ee_rtswcpp_unit_reference(RTSUnit* inUnit) { inUnit->Reference(); }
 void ee_rtswcpp_unit_dereference(RTSUnit* inUnit) { inUnit->Dereference(); }

@@ -122,7 +122,7 @@ struct FNode {
 #[repr(C)]
 #[derive(Default)]
 struct FMap {
-    vptr: usize, // RTSMap's (heads.rs RtsMapHead: its record after the vtable pointer)
+    persistent: [usize; 2], // FSPersistent's vtable pointer and tag (heads.rs MapHead: the records after it)
     rts: EeUnitsRtsMapFields,
     fields: EeUnitsMapFields,
     tiles: usize,
@@ -135,7 +135,6 @@ pub(crate) fn register_layout() {
             size: std::mem::size_of::<EeWorldLayout>() as u64,
             unit_class_fields: offset_of!(FClass, fields) as u64,
             stats_fields: offset_of!(FStats, fields) as u64,
-            map_fields: offset_of!(FMap, fields) as u64,
             unit_class: offset_of!(FUnit, class) as u64,
             unit_complex_unit: offset_of!(FUnit, complex_unit) as u64,
             unit_stats: offset_of!(FUnit, stats) as u64,

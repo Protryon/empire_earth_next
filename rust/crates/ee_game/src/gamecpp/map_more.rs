@@ -262,7 +262,7 @@ pub extern "C" fn ee_gamecpp_mx_location_at(
 
 // ---- Load and Save (ee_units map_save.rs over the records and the operations below)
 
-/// ee/EEMap.h's `EEMapSaveContext` (the map is its `RTSMap*`; the default and the last terrain tables).
+/// ee/EEMap.h's `EEMapSaveContext` (the map; the default and the last terrain tables).
 #[repr(C)]
 pub struct EeGamecppMxSaveContext {
     map: P,
@@ -274,7 +274,7 @@ pub struct EeGamecppMxSaveContext {
 }
 
 fn context(map: P, file: P, major: c_ulong, minor: c_ulong) -> EeGamecppMxSaveContext {
-    EeGamecppMxSaveContext { map: hp(O::MxRtsOf, map, &[]), file, major, minor, default: 0, terrain: 0 }
+    EeGamecppMxSaveContext { map, file, major, minor, default: 0, terrain: 0 }
 }
 
 /// EEMap::Load: the map, its base terrain, characteristics and cliff terrain.
@@ -321,7 +321,7 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
     // SAFETY: the function's contract
     let (c, io) = unsafe { (&mut *(ctx as *mut EeGamecppMxSaveContext), &mut *io) };
     let map = c.map;
-    let ee = hp(O::MxEEMapOf, map, &[]);
+    let ee = map;
     let e = ee as *mut c_void;
     let file = c.file as *mut c_void;
     let x = io.i as u32 as c_long;
@@ -330,12 +330,12 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
         EE_UNITS_MAP_SAVE_CREATE => {
             let r = rts(ee);
             let (w, hgt, n) = (r.mL195614, r.mL195610, r.mU19561C);
-            h(O::MxCreate, map, &[w as i64, hgt as i64, n as i64]);
+            super::map::rts_create(map, w, hgt, n, false);
             0
         }
         EE_UNITS_MAP_SAVE_LOAD_TILE => {
             let tile = if io.b != 0 {
-                hp(O::MxLoadTile, map, &[c.major as i64, c.minor as i64, pa(c.file), x as i64, y as i64])
+                super::map::ee_gamecpp_map_load_tile(e, c.major, c.minor, file, x, y) as P
             } else {
                 0
             };

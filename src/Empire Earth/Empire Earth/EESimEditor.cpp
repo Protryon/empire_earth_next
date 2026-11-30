@@ -290,7 +290,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     // the world
     case O::MapMesh: return P64(gWorld.mMap != NULL ? gWorld.mMap->mTerrainMesh.GetRust() : NULL);
-    case O::MapTile: return P64(gWorld.mMap->RTSMap::GetTile((long)a[0], (long)a[1]));
+    case O::MapTile: return P64(gWorld.mMap->GetTile((long)a[0], (long)a[1]));
     case O::MapGetTile: return P64(gWorld.GetMap()->GetTile((long)a[0], (long)a[1]));
     case O::NodeUnitPlayer: return P64(UN->GetPlayer());
     case O::TerrainColorType: return EETerrainTable::Get((long)a[0])->mColorType;

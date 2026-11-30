@@ -72,9 +72,9 @@ void Fail(const char* inWhat)
 
 void EEWorldLayoutRegister()
 {
-    // a handle is the first base's address: RTSUnit, RTSPlayer, RTSMap, RTSTile, RTSTUnitList at offset 0
+    // a handle is the first base's address: RTSUnit, RTSPlayer, RTSTile, RTSTUnitList at offset 0
     if (EERecordBaseOffset<EEUnit, RTSUnit>() != 0 || EERecordBaseOffset<EEComplexUnit, RTSUnit>() != 0
-        || EERecordBaseOffset<EEPlayer, RTSPlayer>() != 0 || EERecordBaseOffset<EEMap, RTSMap>() != 0
+        || EERecordBaseOffset<EEPlayer, RTSPlayer>() != 0
         || EERecordBaseOffset<EETile, RTSTile>() != 0 || EERecordBaseOffset<EETUnitList, RTSTUnitList>() != 0
         || EERecordBaseOffset<EESelectedGroup, EEGroup>() != 0
         || EERecordBaseOffset<EEComputerPlayer, EEPlayer>() != 0)
@@ -97,7 +97,8 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(EEPlayer, EeUnitsPlayerSaved),
         EE_RECORD_BASE(EEPlayer, EeUnitsPlayerFields),
         EE_RECORD_BASE(EEPlayer, EeUnitsPlayerObjects),
-        EE_RECORD_BASE(RTSMap, EeUnitsRtsMapFields),
+        EE_RECORD_BASE(EEMap, EeUnitsRtsMapFields),
+        EE_RECORD_BASE(EEMap, EeUnitsMapFields),
         EE_RECORD_BASE(EETechTreeNode, EeTechNodeFields),
         EE_RECORD_BASE(EETechTree, EeTechTreeFields),
         EE_RECORD_BASE(EEAreaEffect, EeAreaEffectFields),
@@ -127,7 +128,6 @@ void EEWorldLayoutRegister()
     theLayout.size = sizeof(EeWorldLayout);
     theLayout.unit_class_fields = EERecordBaseOffset<EEUnitClass, EeUnitsUnitClassFields>();
     theLayout.stats_fields = EERecordBaseOffset<EEUnitClassUpgrade, EeUnitsUnitClassUpgradeFields>();
-    theLayout.map_fields = EERecordBaseOffset<EEMap, EeUnitsMapFields>();
     theLayout.rts_world_fields = EERecordBaseOffset<EEWorld, EeRtsWorldFields>();
     theLayout.world_fields = EERecordBaseOffset<EEWorld, EeWorldFields>();
     theLayout.complex_location = offsetof(EEComplexUnit, mPhysicalModel) + theLocation;

@@ -1908,7 +1908,7 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
                 let map = world_map();
                 let r = at::<EeUnitsRtsMapFields>(
                     map,
-                    std::mem::offset_of!(crate::world::heads::RtsMapHead, fields) as u64,
+                    std::mem::offset_of!(crate::world::heads::MapHead, rts) as u64,
                 );
                 let (x, y) = (c as c_long, d as c_long);
                 i64::from(

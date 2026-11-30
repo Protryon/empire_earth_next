@@ -21,7 +21,6 @@ ee_base::cpp_shims! {
     fn player_checksum(player: usize, checksum: usize) = ee_rtswcpp_player_checksum;
     fn player_unit(player: usize, id: c_ulong) -> usize = ee_rtswcpp_player_unit;
     fn map_delete(map: usize) = ee_rtswcpp_map_delete;
-    fn map_checksum(map: usize, checksum: usize) = ee_rtswcpp_map_checksum;
     fn checksum_add_world(checksum: usize, players: c_ulong) = ee_rtswcpp_checksum_add_world;
     fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
     fn place_queued_units(world: usize) = rust::place_queued_units;
@@ -159,7 +158,7 @@ pub unsafe fn reset<C: WorldCpp>(c: &mut C, world: usize) {
     unsafe { delete_map(c, world) };
 }
 
-/// `RTSWorld::GetChecksum`: every player's, the map's, then ("RTSWorld", the player count).
+/// `RTSWorld::GetChecksum`: every player's, then ("RTSWorld", the player count) (the map's was empty).
 ///
 /// # Safety
 /// `world` is the live object, `checksum` an `ESChecksum*`.
@@ -170,10 +169,7 @@ pub unsafe fn checksum<C: WorldCpp>(c: &mut C, world: usize, checksum: usize) {
             c.player_checksum(p, checksum);
         }
     }
-    let map = f(c, world).mMap as usize;
-    if map != 0 {
-        c.map_checksum(map, checksum);
-    }
+    // (the map adds nothing: RTSMap's GetChecksum was empty)
     let n = count(c, world);
     c.checksum_add_world(checksum, n);
 }
@@ -456,7 +452,7 @@ mod tests {
             c.log.iter().map(|l| l.split('(').next().unwrap()).filter(|n| n.contains("checksum")).collect();
         assert_eq!(
             names,
-            ["player_checksum", "player_checksum", "player_checksum", "map_checksum", "checksum_add_world"]
+            ["player_checksum", "player_checksum", "player_checksum", "checksum_add_world"]
         );
         let mut c = fake(&mut w);
         unsafe { set_player(&mut c, 1, 3, 13) };
