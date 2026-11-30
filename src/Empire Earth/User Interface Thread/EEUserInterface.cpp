@@ -2326,7 +2326,7 @@ static EEUIFScenarioEditor* EEShellTriggers() { return gUIManager->GetScenarioEd
 
 // a shell's base class virtual (a form shell's: its host object is the UIForm*) and a form shell's own virtual
 extern "C" int64_t ee_screenscpp_shell_base(void* inControl, uint32_t inVirtual, int64_t a, int64_t b, float* f)
-{ return EEUIShell::Of(static_cast<UIControl*>(inControl))->BaseCall(inVirtual, a, b, f); }
+{ return EEUIShellAs(static_cast<UIControl*>(inControl), [&](auto* s) { return s->BaseCall(inVirtual, a, b, f); }); }
 extern "C" int64_t ee_screenscpp_shell_form_base(void* inForm, uint32_t inVirtual, int64_t a, int64_t b, float* f)
 { return static_cast<EEUIShellForm*>(static_cast<UIForm*>(inForm))->BaseCall(inVirtual, a, b, f); }
 extern "C" int64_t ee_screenscpp_shell_form_self(void* inForm, uint32_t inVirtual)
@@ -2376,8 +2376,8 @@ extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a
     case EE_SCREENS_SH_ENTER_KEY: return EEUIShellList::EnterKey();
     case EE_SCREENS_SH_DELETE_UNIT: (new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, (int32_t)a))->Dereference(); break;
     case EE_SCREENS_SH_BITMAP_ROTATION: ee_ge_bmp_set_rotation(reinterpret_cast<GEBitmap*>(a)->mRust, f[0]); break;
-    case EE_SCREENS_SH_SELF: return EEUIShell::Of(c)->SelfCall((uint32_t)a);
-    case EE_SCREENS_SH_KEYBOARD: EEUIShell::Of(c)->Keyboard(a != 0); break;
+    case EE_SCREENS_SH_SELF: return EEUIShellAs(c, [&](auto* s) { return s->SelfCall((uint32_t)a); });
+    case EE_SCREENS_SH_KEYBOARD: a != 0 ? c->CaptureKeyboard() : c->ReleaseCapturedKeyboard(); break;
     case EE_SCREENS_SH_ALWAYS_DIRTY: c->SetAlwaysDirty(a != 0); break;
     case EE_SCREENS_SH_EDITOR_TEXTURE: return (int64_t) static_cast<EEUIFScenarioEditor*>(c->GetForm())->GetButtonTexture();
     // the message box's buttons' (shells_dialog.rs)
@@ -2424,10 +2424,12 @@ extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a
 // statement on the shell's control or the world
 // (C: the main game form section's)
 // shims6
+static GEText* EEShellText(UIControl* inControl, uint32_t inWhich)
+{ return (GEText*)EEUIShellAs(inControl, [&](auto* s) { return (intptr_t)s->Text(inWhich); }); }
 extern "C" void ee_screenscpp_shell_text_fg(uintptr_t inControl, uint32_t inWhich, float inRed, float inGreen, float inBlue)
-{ EEUIShell::Of(C(inControl))->Text(inWhich)->SetFgColor(GEColor(inRed, inGreen, inBlue)); }
+{ EEShellText(C(inControl), inWhich)->SetFgColor(GEColor(inRed, inGreen, inBlue)); }
 extern "C" void ee_screenscpp_shell_text_transparent(uintptr_t inControl, uint32_t inWhich)
-{ EEUIShell::Of(C(inControl))->Text(inWhich)->SetIsTransparent(true); }
+{ EEShellText(C(inControl), inWhich)->SetIsTransparent(true); }
 extern "C" void ee_screenscpp_shell_button_set_text(uintptr_t inControl, EeScreensShimText inText, uintptr_t inFont)
 { static_cast<UIButton*>(C(inControl))->SetText(EEShimText(inText), reinterpret_cast<GEFont*>(inFont)); }
 extern "C" void ee_screenscpp_shell_combo_append(uintptr_t inControl, EeScreensShimText inText)
