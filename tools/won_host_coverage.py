@@ -230,7 +230,9 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "eeglue.rs", "op"),
                # the options' and players' plain fields on their records (R6 WON lobby and network round 41)
                (RS / "ee_game" / "src" / "won_glue.rs", "field"),
-               (RS / "ee_game" / "src" / "won_glue.rs", "set")],
+               (RS / "ee_game" / "src" / "won_glue.rs", "set"),
+               # the cases on the game's Rust objects, ahead of the C++ host (R6 WON lobby and network round 45)
+               (RS / "ee_game" / "src" / "won_glue.rs", "host")],
          allowed={v: "R6 WON GUI round 40: the game's StringUnits reads the units in place (gluesplit.rs); won_split32's world answers it"
                   for v in ("StringLength", "StringUnitAt")}),
     dict(enum="EeWonDlgLogicOp", header="won_lobby/dlglogic.h",
@@ -251,6 +253,9 @@ CHECKS = [
          # whether we host the game, over the staging logic (R6 WON lobby and network round 41)
          rust=[(RS / "ee_won_lobby" / "src" / "netdisp.rs", "game_op")], allowed={}),
     # running the lobby (R6 WON round 32: lobbyrun.rs; LobbyRunState.cpp's host)
+    # the lobby's sounds' host: all of it Rust in the game (ee_game won_glue.rs, R6 WON lobby and network round 45)
+    dict(enum="EeWonEeSoundOp", header="won_lobby/eesound.h", hosts=[],
+         rust=[(RS / "ee_game" / "src" / "won_glue.rs", "sound_host")], allowed={}),
     dict(enum="EeWonRunOp", header="won_lobby/lobbyrun.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],
          # the pings over the lobby's ping logic (R6 WON lobby and network round 41); the lobby music and the logon
