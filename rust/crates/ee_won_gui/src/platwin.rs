@@ -494,6 +494,20 @@ fn call(w: W, c: EeWonPlatWinCall, a: isize, b: isize, cc: isize, d: isize) -> i
     0
 }
 
+/// The game's window host (WindowManager.cpp's PlatWinHost until R6 WON GUI round 49): every call is the window's
+/// own Rust parts' (gamewin.rs plat_win_op), so nothing is left to answer.
+#[no_mangle]
+pub extern "C" fn ee_won_plat_win_game_host(
+    _: *mut c_void,
+    _: EeWonPlatWinOp,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: isize,
+) -> isize {
+    0
+}
+
 /// A new window for the shell `me` and its host.
 #[no_mangle]
 pub extern "C" fn ee_won_plat_win_new(me: *mut c_void, host: EeWonPlatWinHost) -> *mut EeWonPlatWin {

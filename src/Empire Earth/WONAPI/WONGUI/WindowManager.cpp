@@ -107,7 +107,7 @@ WindowManager::WindowManager() {
     this->mRust = ee_won_plat_wm_new(this, NULL);
     ee_won_wm_bind(this, this->mWmObj.p, this->mRust, WONImageHost); // the windows' Rust parts call it directly (gamewin.rs)
     this->mEventForward = NULL;
-    ee_won_cursor_install_standard(WONCursorHost, &kCursorFns);
+    ee_won_cursor_install_standard(ee_won_cursor_game_host, &kCursorFns);
     // The window set, the events, the timers, the broadcasts and the screen state start empty in the Rust manager
     // (wmloop.rs); the original left the image cache count and the full-screen size unset
 }
@@ -146,20 +146,7 @@ DWORD WindowManager::mThreadId = 0;
 const EeWonPlatLoopFns WindowManager::kLoopFns = {(int32_t (*)(void*, uint32_t))PlatWindowWaitEvent, PlatTimeMilliseconds64,
                                                  PlatSleep};
 
-// R6 WON GUI round 35: the cursors are cursorobj.rs's (the kinds, the standard cursors' table); this is what they ask
-// of the C++: the references a cursor keeps (a CursorRef's cursor, a ComponentCursor's component), another cursor's
-// answers, and the handles
-intptr_t WONAPI::WONCursorHost(EeWonCursorOp op, intptr_t a, intptr_t b, intptr_t c)
-{
-    typedef EeWonCursorOp Op;
-    switch (op) {
-    case Op::Native: return (intptr_t)((Cursor*)a)->GetNative();
-    case Op::Component: return (intptr_t)((Cursor*)a)->GetComponent(*(int*)b, *(int*)c);
-    case Op::Wrap: return (intptr_t)new Cursor((EeWonCursor*)a);
-    case Op::RustOf: return (intptr_t)((Cursor*)a)->mRust;
-    }
-    return 0;
-}
+// (the cursors' host is cursorobj.rs ee_won_cursor_game_host: their handles Rust-made, R6 WON GUI round 49)
 
 // ---- PlatNativeImage.cpp until R6 WON GUI round 39
 // The WONAPI GUI's images on the platform layer (WONLobbyPlatform.h): the images' host, icons, cursors and
@@ -212,8 +199,8 @@ intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, int
         }
         // (a Graphics' translation, context, plan and image draw, its making and freeing are gfxrun.rs's: R6 WON GUI
         // round 39)
-        // (the surface is the Rust image's own: no SurfaceBase, R6 WON GUI round 36)
-        case H::NewContext: return Held(new DisplayContext((EeWonSurface*)a, *(const float*)b));
+        // (the surface is the Rust image's own: no SurfaceBase, R6 WON GUI round 36; the context is Rust-made,
+        // gfxrun.rs image_host_op, round 49)
         case H::CreateImage: return Held(NewOffscreen((int)b, (int)c));
         case H::Decode: {
             SmartPtr<NativeImage> theImage = WindowManager::GetDefaultWindowManager()->DecodeImage((const char*)a);
@@ -251,21 +238,8 @@ extern "C" intptr_t ee_won_guicpp_win_call(void* inWin, EeWonGuiOp op, intptr_t 
     }
 }
 
-// R6 WON GUI round 35: the platform window (the port's PlatGUIWindow.cpp, folded into Window)
-namespace WONAPI {
-// The Rust window's calls on its shell (EeWonPlatWinOp), each the original's statement
-static intptr_t PlatWinHost(void* inMe, EeWonPlatWinOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    Window* me = (Window*)inMe;
-    typedef EeWonPlatWinOp Op;
-    switch (inOp) {
-    case Op::NewContext: me->mDisplayContext = new DisplayContext(NULL); return 0;
-    // (the offscreen image and its paints are gamewin.rs's: R6 WON GUI round 40; the creation, the cursor and
-    // minimize gamewin.rs plat_win_op's, round 48)
-    default: return 0;
-    }
-}
-}
+// R6 WON GUI round 35: the platform window (the port's PlatGUIWindow.cpp, folded into Window); its calls on the
+// shell are gamewin.rs plat_win_op's (the display context Rust-made: its host went, R6 WON GUI round 49)
 
 // Creates a closed window on the default window manager with a new root container and the title "Sierra App" (the
 // Rust window: closed, hidden, no parent, the mouse outside, sizes 0..64000)
@@ -274,7 +248,7 @@ Window::Window()
 	this->mWinObj.p = ee_won_win_new(this, ee_won_guicpp_win_call);
 	this->mManager = WONAPI::WindowManager::GetDefaultWindowManager();
 	this->mRoot = new RootContainer(this);
-	this->mRust = ee_won_plat_win_new(this, PlatWinHost);
+	this->mRust = ee_won_plat_win_new(this, ee_won_plat_win_game_host);
 	// its Rust parts call each other directly (gamewin.rs; R6 WON GUI round 37)
 	ee_won_win_bind(this, this->mWinObj.p, this->mRust, static_cast<Component*>(this->mRoot.get()), this->mRoot->mRootObj);
 }

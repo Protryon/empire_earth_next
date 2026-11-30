@@ -96,18 +96,17 @@ class Component;
 // R6 WON GUI round 35: one class over cursorobj.rs, which is the cursor by its kind: the plain Cursor, the platform's
 // (MSCursor; the port's PlatCursor over platcursor.rs), CursorRef (holds another cursor and answers with it: what the
 // table of standard cursors holds, 0x326577) and ComponentCursor (WONLobbyWONSkinConfig.h). The table is Rust's too.
-// The host (Cursor.cpp) holds and drops the references a cursor keeps and makes the handles.
-intptr_t WONCursorHost(EeWonCursorOp op, intptr_t a, intptr_t b, intptr_t c);
+// R6 WON GUI round 49: the handles are Rust-made (cursorobj.rs ee_won_cursor_game_host, the host: the references,
+// another handle's answers); the class is their view and ComponentCursor's base.
 class Cursor : public RefCount {
 protected:
     virtual ~Cursor() { ee_won_cursor_free(this->mRust); }
-public:
-    Cursor() : mRust(ee_won_cursor_new()) {}
     explicit Cursor(EeWonCursor* r) : mRust(r) {}
+public:
     Cursor* GetNative() { return (Cursor*)ee_won_cursor_native(this->mRust, (intptr_t)this); } // the platform cursor, or none
     Component* GetComponent(int& x,int& y) { return (Component*)ee_won_cursor_component(this->mRust, &x, &y); } // with its hot spot, or none
     static Cursor* GetStandardCursor(StandardCursor t) { return (Cursor*)ee_won_cursor_standard(t); } // 0x326550: shared (not the caller's)
-    static void SetStandardCursor(StandardCursor t,Cursor* c) { ee_won_cursor_set_standard(WONCursorHost, t, (intptr_t)c); } //326560
+    static void SetStandardCursor(StandardCursor t,Cursor* c) { ee_won_cursor_set_standard(ee_won_cursor_game_host, t, (intptr_t)c); } //326560
     EeWonCursor* mRust; // owned
 };
 
@@ -1162,12 +1161,12 @@ class WindowEventBase;
 // a window's drawing context (RTTI: DisplayContext : RefCount)
 // Only the prefix is used: 0x326c70 stores mGraphics at +0x0c.
 // DisplayContext (0x10 bytes): allocated and filled at 0x3cfab4..0x3cfad4; type descriptor 0x4e0ab0.
+// R6 WON GUI round 49: Rust-made (imgobj.rs new_context: a native image's and a window's); this is its view.
 class DisplayContext : public RefCount {
 public:
     // The port draws into software surfaces (surface.rs; the backend: WONLobbyPlatform.h): a context is the
     // surface an image owns, which carries the clip. The original held the GDI device context (HDC) here.
-    DisplayContext(EeWonSurface* surface=NULL,float scale=1.0f) : mSurface(surface),mGraphics(NULL),mPixelScale(scale) {}
-    virtual ~DisplayContext() {}
+    DisplayContext() = delete;
     // R6 WON GUI round 38: these three are imgobj.rs's EeWonDisplayContextRec, read in place (PlatNativeImage.cpp)
     EeWonSurface* mSurface; // at +0x08, not owned (the owning image's, imgobj.rs); NULL: nothing to draw into
     Graphics* mGraphics; //0c borrowed
@@ -2014,7 +2013,7 @@ EE_WON_AT(InputBox, mFont, EE_WON_INPUT_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(InputB
 EE_WON_AT(InputBox, mBackground, EE_WON_INPUT_TEXT_AT + 5 * EE_WON_P) EE_WON_AT(InputBox, mDisabledBackground, EE_WON_INPUT_TEXT_AT + 9 * EE_WON_P)
 EE_WON_AT(Label, mWrappedText, EE_WON_LABEL_TEXT_AT) EE_WON_AT(Label, mBackground, EE_WON_LABEL_TEXT_AT + EE_WON_P)
 EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT) EE_WON_AT(TabCtrl, mContainerLayout, EE_WON_TAB_CONTAINER_LAYOUT_AT)
-EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P) EE_WON_AT(ImageComponent, mImage, EE_WON_COMPONENT_SIZE)
+EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT) EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P) EE_WON_AT(ImageComponent, mImage, EE_WON_COMPONENT_SIZE)
 EE_WON_AT(ImageComponent, mTile, EE_WON_COMPONENT_SIZE + EE_WON_P) EE_WON_AT(ImageComponent, mStretch, EE_WON_COMPONENT_SIZE + EE_WON_P + 1)
 static_assert(WONRectangleAt::kSolid == EE_WON_COMPONENT_SIZE, "gamehost.rs rect_layer reads the colours"); EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
 static_assert(sizeof(SmartPtr<Font>) == EE_WON_P && sizeof(SelectionColor) == sizeof(EeWonSelColor) && sizeof(Container) == EE_WON_COMPONENT_SIZE,

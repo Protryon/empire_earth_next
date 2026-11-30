@@ -1712,3 +1712,32 @@ pub unsafe extern "C" fn ee_won_img_decoder_run(
 #[cfg(test)]
 #[path = "imgobj_tests.rs"]
 mod tests;
+
+/// The kind of a Rust-made `DisplayContext` (R6 WON GUI round 49: the game's `new DisplayContext(surface, scale)`).
+pub const EE_WON_RC_CONTEXT: u32 = 19;
+
+/// A Rust-made `DisplayContext`: RefCount's head, then its members ([`EeWonDisplayContextRec`]), as the class.
+#[repr(C)]
+struct MadeContext {
+    vtable: *const std::ffi::c_void,
+    refs: i32,
+    kind: u32,
+    rec: EeWonDisplayContextRec,
+}
+const _: () = assert!(std::mem::offset_of!(MadeContext, rec) == EE_WON_CONTEXT_AT);
+
+/// `new DisplayContext(surface, scale)` with `refs` references (the image host's one, a window's member none): no
+/// Graphics yet.
+pub(crate) fn new_context(surface: *mut EeWonSurface, scale: f32, refs: i32) -> isize {
+    let rec = EeWonDisplayContextRec { surface, graphics: 0, pixel_scale: scale };
+    Box::into_raw(Box::new(MadeContext { vtable: std::ptr::null(), refs, kind: EE_WON_RC_CONTEXT, rec })) as isize
+}
+
+/// A Rust-made context freed at its last reference (its surface is its image's, its Graphics borrowed).
+///
+/// # Safety
+/// `p` came from `new_context` and is not used again.
+pub(crate) unsafe fn free_context(p: *mut std::ffi::c_void) {
+    // SAFETY: the contract: made by Box
+    drop(unsafe { Box::from_raw(p as *mut MadeContext) });
+}

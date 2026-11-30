@@ -7,7 +7,7 @@ namespace WONAPI {
 // the hot spot and answers GetComponent, 0x007267d0); the class is its constructor.
 class ComponentCursor : public Cursor {
 public:
-    ComponentCursor(Component* c,int x=0,int y=0) : Cursor(ee_won_cursor_new_component(WONCursorHost,(intptr_t)c,x,y)) {}
+    ComponentCursor(Component* c,int x=0,int y=0) : Cursor(ee_won_cursor_new_component(ee_won_cursor_game_host,(intptr_t)c,x,y)) {}
 };
 }
 #endif

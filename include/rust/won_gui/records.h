@@ -238,6 +238,9 @@ constexpr static const size_t EE_WON_TAB_CONTAINER_LAYOUT_AT = 72;
 /// `BrowserComponent::mHTMLView`.
 constexpr static const size_t EE_WON_BROWSER_VIEW_AT = 72;
 
+/// `Window::mDisplayContext` (held).
+constexpr static const size_t EE_WON_WINDOW_CONTEXT_AT = 32;
+
 /// `ColorScheme::mColors`.
 constexpr static const size_t EE_WON_SCHEME_COLORS_AT = 16;
 

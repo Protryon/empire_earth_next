@@ -613,6 +613,18 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one compmade.rs made
         return unsafe { crate::compmade::free_tree_item(p as *mut c_void) };
     }
+    // a cursor handle (R6 WON GUI round 49)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::cursorobj::EE_WON_RC_CURSOR {
+        // SAFETY: one cursorobj.rs made
+        return unsafe { crate::cursorobj::free_made(p as *mut c_void) };
+    }
+    // a display context (R6 WON GUI round 49)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::imgobj::EE_WON_RC_CONTEXT {
+        // SAFETY: one imgobj.rs made
+        return unsafe { crate::imgobj::free_context(p as *mut c_void) };
+    }
     // a layout instruction (R6 WON GUI round 48)
     // SAFETY: as above
     if unsafe { (*p).kind } == crate::layoutobj::EE_WON_RC_LAYOUT {

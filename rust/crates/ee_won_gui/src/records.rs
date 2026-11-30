@@ -68,6 +68,8 @@ pub const EE_WON_TEXT_AREA_FONT_AT: usize = 128;
 pub const EE_WON_TAB_CONTAINER_LAYOUT_AT: usize = 72;
 /// `BrowserComponent::mHTMLView`.
 pub const EE_WON_BROWSER_VIEW_AT: usize = 72;
+/// `Window::mDisplayContext` (held).
+pub const EE_WON_WINDOW_CONTEXT_AT: usize = 32;
 /// `ColorScheme::mColors`.
 pub const EE_WON_SCHEME_COLORS_AT: usize = 16;
 
