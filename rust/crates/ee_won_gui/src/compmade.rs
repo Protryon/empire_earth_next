@@ -23,6 +23,12 @@ pub enum EeWonMadeClass {
     Container = 8,
     Button = 9,
     TabBar = 10,
+    /// `ScrollAreaViewport` (R6 WON GUI round 49): a container, its scroll area in its Rust container
+    Viewport = 14,
+    /// `ScrollbarScroller` (round 49): a container, its Rust scroller in `mRust` (the tail's first word)
+    Scroller = 15,
+    /// `ListAreaToolTip` (round 49): `mListArea` and `mItem` (held) in the tail
+    Tip = 16,
 }
 
 /// A Rust-made component: the vtable pointer (NULL), the count, the class, Component's members, and its class's
@@ -49,7 +55,7 @@ fn class_of(c: isize) -> EeWonMadeClass {
     // SAFETY: a Rust RefCount: the kind after the count
     let k = unsafe { (*(c as *const Made)).class };
     use EeWonMadeClass as M;
-    [M::Component, M::LayoutPoint, M::Container, M::Button, M::TabBar]
+    [M::Component, M::LayoutPoint, M::Container, M::Button, M::TabBar, M::Viewport, M::Scroller, M::Tip]
         .into_iter()
         .find(|m| *m as u32 == k)
         .unwrap_or(M::None)
@@ -58,6 +64,7 @@ fn class_of(c: isize) -> EeWonMadeClass {
 /// Whether the Rust RefCount `p` (one with no vtable) is a Rust-made component (guistrobj.rs's free asks).
 pub(crate) fn is_made(kind: u32) -> bool {
     (EeWonMadeClass::Component as u32..=EeWonMadeClass::TabBar as u32).contains(&kind)
+        || (EeWonMadeClass::Viewport as u32..=EeWonMadeClass::Tip as u32).contains(&kind)
 }
 
 /// Whether the component `c` is a Rust-made one of class `class` or of a class derived from it (`dynamic_cast` on
@@ -69,7 +76,7 @@ pub extern "C" fn ee_won_comp_made_is(c: *const c_void, class: EeWonMadeClass) -
     match class {
         M::None => false,
         M::Component => k != M::None,
-        M::Container => matches!(k, M::Container | M::TabBar),
+        M::Container => matches!(k, M::Container | M::TabBar | M::Viewport | M::Scroller),
         _ => k == class,
     }
 }
@@ -157,6 +164,37 @@ pub(crate) fn new_tab_bar(ctrl: isize) -> isize {
     c
 }
 
+/// `new ScrollAreaViewport(area)`: a container whose scroll area is `area`, with its paint layer (gamehost.rs
+/// viewport_layer).
+pub(crate) fn new_viewport(area: isize) -> isize {
+    let c = make(EeWonMadeClass::Viewport);
+    container(c);
+    let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
+    // SAFETY: the new component's container
+    unsafe { crate::ctobj::ee_won_ct_call(ct, crate::ctobj::EeWonCtCall::SetViewportArea, area, 0, 0) };
+    crate::compkind::ee_won_paint_layer_push(c as *mut c_void, crate::compkind::EeWonPaintLayer::Viewport);
+    c
+}
+
+/// `new ScrollbarScroller`: a container with its Rust scroller (no scroll area, both conditions Enable; no host).
+pub(crate) fn new_scrollbar_scroller() -> isize {
+    let c = make(EeWonMadeClass::Scroller);
+    container(c);
+    let s = crate::scrollerobj::ee_won_scroller_new(c as *mut c_void, None);
+    // SAFETY: the new component's tail
+    unsafe { (*(c as *mut Made)).tail[0] = s as isize };
+    c
+}
+
+/// `new ListAreaToolTip(area)`: the list area (borrowed), no item, its paint layer (gamehost.rs tip_layer).
+pub(crate) fn new_tip(area: isize) -> isize {
+    let c = make(EeWonMadeClass::Tip);
+    // SAFETY: the new component's tail
+    unsafe { (*(c as *mut Made)).tail[0] = area };
+    crate::compkind::ee_won_paint_layer_push(c as *mut c_void, crate::compkind::EeWonPaintLayer::Tip);
+    c
+}
+
 /// A Rust-made tab bar's Rust bar (`TabBar::mBar`), NULL for any other component.
 pub(crate) fn tab_bar_of(c: isize) -> isize {
     if class_of(c) != EeWonMadeClass::TabBar {
@@ -181,9 +219,17 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         M::Button => unsafe { crate::btnobj::ee_won_btn_free(m.tail[0] as *mut crate::btnobj::EeWonButton) },
         // SAFETY: its Rust bar
         M::TabBar => unsafe { crate::tabobj::ee_won_tabbar_free(m.tail[0] as *mut crate::tabobj::EeWonTabBar) },
+        // SAFETY: its Rust scroller
+        M::Scroller => unsafe {
+            crate::scrollerobj::ee_won_scroller_free(m.tail[0] as *mut crate::scrollerobj::EeWonScroller)
+        },
+        // its item given back
+        M::Tip if m.tail[1] != 0 => {
+            crate::gamewin::rf(std::mem::take(&mut m.tail[1]), false);
+        }
         _ => {}
     }
-    if matches!(class, M::Container | M::TabBar) {
+    if matches!(class, M::Container | M::TabBar | M::Viewport | M::Scroller) {
         // SAFETY: its Rust container
         unsafe { crate::ctobj::ee_won_ct_free(m.m.ct as *mut crate::ctobj::EeWonContainer) };
         m.m.ct = 0;
@@ -255,4 +301,102 @@ pub(crate) unsafe fn free_text_item(p: *mut c_void) {
             crate::gamewin::rf(o, false);
         }
     }
+}
+
+/// The kind of a Rust-made `TextSegment` (R6 WON GUI round 49: a text area's `new TextSegment`).
+pub const EE_WON_RC_SEGMENT: u32 = 13;
+
+/// A Rust-made `TextSegment`: RefCount's head, then `mText` (the held text), `mColor`, `mFont` (held) and
+/// `mLineBreak` at the offsets the text area reads (gamewin.rs `EeWonSegAt`). With no vtable it is no link: the only
+/// C++-made segments are the chat's links (gamewin.rs `SegIsLink`).
+#[repr(C)]
+struct MadeSegment {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    text: isize,
+    color: i32,
+    font: isize,
+    line_break: bool,
+}
+const _: () = assert!(std::mem::offset_of!(MadeSegment, text) == crate::records::EE_WON_SEGMENT_TEXT_AT);
+const _: () = assert!(std::mem::offset_of!(MadeSegment, color) == crate::records::EE_WON_SEGMENT_TEXT_AT + 8);
+const _: () = assert!(std::mem::offset_of!(MadeSegment, font) == crate::records::EE_WON_SEGMENT_TEXT_AT + 16);
+const _: () = assert!(std::mem::offset_of!(MadeSegment, line_break) == crate::records::EE_WON_SEGMENT_TEXT_AT + 24);
+
+/// `new TextSegment`: the empty text (held), colour 0, no font, no line break; no reference to it yet.
+pub(crate) fn new_segment() -> isize {
+    let text = crate::guistrobj::ee_won_gstr_empty() as isize;
+    if text != 0 {
+        crate::gamewin::rf(text, true);
+    }
+    let s = MadeSegment {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_SEGMENT,
+        text,
+        color: 0,
+        font: 0,
+        line_break: false,
+    };
+    Box::into_raw(Box::new(s)) as isize
+}
+
+/// A Rust-made segment freed at its last reference: its text and font given back.
+///
+/// # Safety
+/// `p` came from `new_segment` and is not used again.
+pub(crate) unsafe fn free_segment(p: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let s = unsafe { Box::from_raw(p as *mut MadeSegment) };
+    for o in [s.text, s.font] {
+        if o != 0 {
+            crate::gamewin::rf(o, false);
+        }
+    }
+}
+
+/// The kind of a Rust-made `TreeItem` (R6 WON GUI round 49: a tree's `new TreeItem`).
+pub const EE_WON_RC_TREE_ITEM: u32 = 17;
+
+/// A Rust-made `TreeItem`: RefCount's head, ListItem's record, then `mNode` (its Rust row), as the class.
+#[repr(C)]
+struct MadeTreeItem {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    item: crate::records::EeWonListItemRec,
+    node: *mut crate::treeobj::EeWonTNode,
+}
+const _: () = assert!(std::mem::offset_of!(MadeTreeItem, item) == crate::records::EE_WON_LIST_ITEM_AT);
+const _: () = assert!(std::mem::offset_of!(MadeTreeItem, node) == crate::records::EE_WON_LIST_ITEM_SIZE);
+
+/// `new TreeItem`: a closed row at indent 0 (its Rust row; unselected, selectable); no reference to it yet.
+pub(crate) fn new_tree_item() -> isize {
+    let item = crate::records::EeWonListItemRec {
+        mSelectable: true,
+        mKind: crate::records::EeWonListItemKind::Tree,
+        ..Default::default()
+    };
+    let t = Box::into_raw(Box::new(MadeTreeItem {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_TREE_ITEM,
+        item,
+        node: std::ptr::null_mut(),
+    }));
+    // SAFETY: the new item
+    unsafe { (*t).node = crate::treeobj::ee_won_tnode_new(t as *mut c_void, None) };
+    t as isize
+}
+
+/// A Rust-made tree row freed at its last reference: its Rust row gives its children and wrapped item back.
+///
+/// # Safety
+/// `p` came from `new_tree_item` and is not used again.
+pub(crate) unsafe fn free_tree_item(p: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let t = unsafe { Box::from_raw(p as *mut MadeTreeItem) };
+    // SAFETY: its own Rust row
+    unsafe { crate::treeobj::ee_won_tnode_free(t.node) };
 }

@@ -629,29 +629,8 @@ void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); 
 // The C++ left of WONGUI's component hosts (guihost.rs EeWonGuiOp): what makes C++ objects. Each op is a run of the
 // original's C++ statements with no decision between them.
 
-static TextSegment* Seg(intptr_t a) { return (TextSegment*)a; }
-// a font's descriptor with the underline style (the text area's link font)
-static FontDescriptor Underlined(FontDescriptor inDescriptor)
-{
-    inDescriptor.mStyle |= FontStyle_Underline;
-    return inDescriptor;
-}
-
-extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t /*c*/, intptr_t /*d*/)
-{
-    TextArea* t = (TextArea*)inComp;
-    switch (op) {
-    // (the fields, ScrollTranslate and the segments' references are gamewin.rs list_host_op's in the game)
-    // LinkActivated is guisplit.rs's over these two (R6 WON round 33); a segment's members, a link's state and the
-    // copy's text are gamewin.rs text_host_op's in the game (R6 WON GUI round 40)
-    case Op::SegIsLink: return Seg(a)->IsLink() ? 1 : 0;
-    // the constructor's statements (guictor.rs; the others, the selection colour and the added segments and parts are
-    // gamefwd.rs area_op's in the game: R6 WON GUI round 41)
-    case Op::CtorLinkFontUnderline: t->SetLinkFont(t->GetFont(Underlined(t->mFont->GetDescriptor()))); return 0;
-    case Op::SegNew: return (intptr_t)new TextSegment;
-    default: return 0;
-    }
-}
+// (the text area's host went: a plain segment is Rust-made, a link's IsLink and the underlined link font Rust's,
+// gamewin.rs text_host_op, gamefwd.rs area_op; R6 WON GUI round 49)
 
 // (the input box's and the label's hosts went: their cases are Rust's, R6 WON GUI round 47)
 
@@ -660,64 +639,29 @@ extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_
 
 // ---- the scroll area
 
-extern "C" intptr_t ee_won_guicpp_pane_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
-{
-    ScrollArea* t = (ScrollArea*)inComp;
-    switch (op) {
-    // (the virtuals, the base paint and ScrollerAsBars are gamehost.rs's: R6 WON GUI rounds 46, 48)
-    case Op::NewScrollbarScroller: return (intptr_t)static_cast<Component*>(new ScrollbarScroller);
-    // the constructor's statements (guictor.rs)
-    case Op::CtorViewportNew: t->mViewport=new ScrollAreaViewport(t); return 0;
-    default: return 0;
-    }
-}
-
+// (the scroll area's host went: its viewport and scroller are Rust-made, gamehost.rs; R6 WON GUI round 49)
 namespace WONAPI {
 // Creates an empty scroll area with its viewport as its child (the Rust area holds the scroll amounts 10 and every
-// other number 0, no scroller)
+// other number 0, no scroller; no host)
 ScrollArea::ScrollArea()
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mPane), ee_won_pane_new(this, ee_won_guicpp_pane_call), this,
-                         ee_won_guicpp_pane_call, EeWonGuiCtor::ScrollArea, 0);
+    ee_won_gui_construct(reinterpret_cast<void**>(&this->mPane), ee_won_pane_new(this, NULL), this, NULL, EeWonGuiCtor::ScrollArea, 0);
 }
 // Destroys the scroll area: the Rust area goes (the implicit destructor 0x002fa790)
 ScrollArea::~ScrollArea() { ee_won_pane_free(this->mPane); }
 }
 
-// ---- the list
-
-static ListItem* Item(intptr_t a) { return (ListItem*)a; }
-
-namespace WONAPI {
-intptr_t ListAreaHostCall(ListArea* t, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    switch (op) {
-    // (the fields, the scroll pane's and Component's methods, the references and the items' members are gamewin.rs's
-    // in the game: list_host_op, common_op; R6 WON GUI round 38)
-    // (the virtuals and the cursors are gamehost.rs's: R6 WON GUI round 48)
-    // PointerOutside, TipShow, TipHide, QueueSubMenu and QueueMouseUp are guisplit.rs's over these (R6 WON round 33)
-    case Op::TipNew: t->mItemToolTip = new ListAreaToolTip(t); return 0;
-    case Op::TipDo: t->mItemToolTip->DoTip(Item(a)); return 0;
-    case Op::TipExists: return t->mItemToolTip.get() != NULL ? 1 : 0;
-    case Op::TipEndCall: t->mItemToolTip->EndTip(); return 0;
-    // (the items' virtuals, their compare and the sort are itemobj.rs's by the item's kind in the game: R6 WON GUI
-    // round 43)
-    case Op::NewViewport: return (intptr_t)new ScrollAreaViewport(t);
-    // the tree list and its rows (treeobj.rs)
-    case Op::NewTreeItemRaw: return (intptr_t)new TreeItem;
-    // the constructors' statements (guictor.rs: the list area's, the multi-column list's, the menu's)
-    case Op::CtorMenuBackground: static_cast<PopupMenu*>(t)->SetBackground(WONShellNew(EeWonShellKind::MsPopup)); return 0;
-    default: return 0;
-    }
-}
-}
-
-extern "C" intptr_t ee_won_guicpp_list_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    return ListAreaHostCall((ListArea*)inComp, op, a, b, c, d);
-}
+// ---- the list (its host went: the item tip, the column viewports and the tree rows are Rust-made, gamehost.rs; R6
+// WON GUI round 49)
 
 namespace WONAPI {
+// 0x2fd150: the menu font and colours, 4-pixel padding (the Rust menu: no submenu, mouse mode), then its popup
+// background (after the Rust statements since R6 WON GUI round 49: none of them reads it)
+PopupMenu::PopupMenu()
+{
+    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::PopupMenu, 0);
+    this->SetBackground(WONShellNew(EeWonShellKind::MsPopup));
+}
 
 // Adds a separator line to the popup menu and resizes the menu to fit (at least 100 pixels wide)
 void PopupMenu::AddSeperator()
@@ -759,9 +703,6 @@ void RectangleComponent3D::Paint(Graphics &g)
 }
 }
 
-// the hosts behind the game's (guisplit.rs ee_won_gui_text_game ..)
-[[maybe_unused]] static const bool sSplitHosts = (ee_won_gui_split_register(EeWonGuiSplitHost::Text, ee_won_guicpp_text_call),
-    ee_won_gui_split_register(EeWonGuiSplitHost::List, ee_won_guicpp_list_call), true);
 
 // ---- BrowserComponent.cpp until R6 WON GUI round 39
 // The lobby's page view (layout type BrowserComponent): the message of the day, the terms of use and the help and

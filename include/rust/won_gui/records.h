@@ -187,6 +187,9 @@ constexpr static const size_t EE_WON_MENU_ITEM_SUB_MENU_AT = 72;
 /// `ListArea::mFont` (then `mSelColor`; `mSortFunc` at `EE_WON_LIST_AREA_SORT_FUNC_AT`).
 constexpr static const size_t EE_WON_LIST_AREA_FONT_AT = 144;
 
+/// `ListArea::mItemToolTip` (held; made on the first item tip).
+constexpr static const size_t EE_WON_LIST_AREA_TIP_AT = 136;
+
 /// `ListArea::mSortFunc`.
 constexpr static const size_t EE_WON_LIST_AREA_SORT_FUNC_AT = 168;
 
@@ -198,6 +201,9 @@ constexpr static const size_t EE_WON_SCROLL_AREA_PANE_AT = 112;
 
 /// `Font::mRust`.
 constexpr static const size_t EE_WON_FONT_RUST_AT = 56;
+
+/// `Font::mDescriptor.mStyle` (then `mSize`; `mRust` after them).
+constexpr static const size_t EE_WON_FONT_STYLE_AT = (EE_WON_FONT_RUST_AT - 8);
 
 /// `ComponentListItem::mComponent`.
 constexpr static const size_t EE_WON_COMP_ITEM_COMPONENT_AT = 40;
@@ -219,6 +225,9 @@ constexpr static const size_t EE_WON_MS_BUTTON_TEXT_AT = 80;
 
 /// `TextSegment::mText` (then `mColor`, `mFont`, `mLineBreak`; TextLink's `mPressed` at +32, `mDownColor` +36, `mNormalColor` +40).
 constexpr static const size_t EE_WON_SEGMENT_TEXT_AT = 16;
+
+/// The chat's `ChatLink::mEnabled` (the lobby's TextLink: whether it can still be clicked, its `IsLink`).
+constexpr static const size_t EE_WON_CHAT_LINK_ENABLED_AT = 104;
 
 /// `TextArea::mFont` (then `mLinkFont`, `mSelColor`).
 constexpr static const size_t EE_WON_TEXT_AREA_FONT_AT = 128;
@@ -1017,7 +1026,7 @@ enum class EeWonGuiOp : uint32_t {
   CtorMenuFont,
   /// `SetListFlags(0x806, true)`.
   CtorMenuListFlags,
-  /// `SetBackground(WONShellNew(EeWonShellKind::MsPopup))`.
+  /// `SetBackground(WONShellNew(EeWonShellKind::MsPopup))` (no step since R6 WON GUI round 49: PopupMenu's C++ constructor's).
   CtorMenuBackground,
   /// `mTextColor = 0x8000000c`.
   CtorMenuTextColor,

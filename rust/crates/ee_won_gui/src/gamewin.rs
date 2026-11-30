@@ -1715,6 +1715,13 @@ pub(crate) fn text_host_op(op: Op, a: isize, b: isize, c: isize, out: &dyn Fn(Op
     let s = Seg { p: a as usize, at };
     Some(match op {
         Op::TextSetLinkParam => 0,
+        // `a->IsLink()`: a Rust-made segment (no vtable) is none; every C++-made one is the chat's link, a link while
+        // it is enabled (ChatLink's override: R6 WON GUI round 49, the virtual gone)
+        // SAFETY: the live segment: its first word is its vtable pointer, the link's flag at its offset
+        Op::SegIsLink if crate::compobj::is_real_game() => {
+            isize::from(unsafe { *(a as *const usize) } != 0 && s.flag(crate::records::EE_WON_CHAT_LINK_ENABLED_AT))
+        }
+        Op::SegNew if crate::compobj::is_real_game() => crate::compmade::new_segment(),
         Op::SegLineBreak => isize::from(s.flag(at.line_break)),
         Op::SegSetLineBreak => {
             s.set_flag(at.line_break, b != 0);

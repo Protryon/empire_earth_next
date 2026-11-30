@@ -34,6 +34,8 @@ pub const EE_WON_TEXT_ITEM_TEXT_AT: usize = 40;
 pub const EE_WON_MENU_ITEM_SUB_MENU_AT: usize = 72;
 /// `ListArea::mFont` (then `mSelColor`; `mSortFunc` at `EE_WON_LIST_AREA_SORT_FUNC_AT`).
 pub const EE_WON_LIST_AREA_FONT_AT: usize = 144;
+/// `ListArea::mItemToolTip` (held; made on the first item tip).
+pub const EE_WON_LIST_AREA_TIP_AT: usize = 136;
 /// `ListArea::mSortFunc`.
 pub const EE_WON_LIST_AREA_SORT_FUNC_AT: usize = 168;
 /// `ScrollArea::mViewport` (then `mBackground`).
@@ -42,6 +44,8 @@ pub const EE_WON_SCROLL_AREA_VIEWPORT_AT: usize = 72;
 pub const EE_WON_SCROLL_AREA_PANE_AT: usize = 112;
 /// `Font::mRust`.
 pub const EE_WON_FONT_RUST_AT: usize = 56;
+/// `Font::mDescriptor.mStyle` (then `mSize`; `mRust` after them).
+pub const EE_WON_FONT_STYLE_AT: usize = EE_WON_FONT_RUST_AT - 8;
 /// `ComponentListItem::mComponent`.
 pub const EE_WON_COMP_ITEM_COMPONENT_AT: usize = 40;
 /// `Background::mImage` (then `mComponent`).
@@ -56,6 +60,8 @@ pub const EE_WON_LABEL_TEXT_AT: usize = 72;
 pub const EE_WON_MS_BUTTON_TEXT_AT: usize = 80;
 /// `TextSegment::mText` (then `mColor`, `mFont`, `mLineBreak`; TextLink's `mPressed` at +32, `mDownColor` +36, `mNormalColor` +40).
 pub const EE_WON_SEGMENT_TEXT_AT: usize = 16;
+/// The chat's `ChatLink::mEnabled` (the lobby's TextLink: whether it can still be clicked, its `IsLink`).
+pub const EE_WON_CHAT_LINK_ENABLED_AT: usize = 104;
 /// `TextArea::mFont` (then `mLinkFont`, `mSelColor`).
 pub const EE_WON_TEXT_AREA_FONT_AT: usize = 128;
 /// `TabCtrl::mContainerLayout`.

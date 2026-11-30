@@ -192,6 +192,43 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             let from = crate::registry::find(a, G::Button) as isize;
             z(obj::<EeWonButton>(comp, G::Button)?.call(B::CopyAttributes, from, 0, 0))
         }
+        // ---- the scroll family's parts, Rust-made (R6 WON GUI round 49: the scroll area's and list's hosts' cases)
+        Op::NewScrollbarScroller => crate::compmade::new_scrollbar_scroller(),
+        // `mViewport = new ScrollAreaViewport(this)` (held by the member); a column's viewport (unheld)
+        Op::CtorViewportNew => {
+            let slot = (comp as usize + crate::records::EE_WON_SCROLL_AREA_VIEWPORT_AT) as *mut isize;
+            // SAFETY: the game's live scroll area's SmartPtr member
+            unsafe { crate::gamefwd::set_font(slot, crate::compmade::new_viewport(comp)) };
+            0
+        }
+        Op::NewViewport => crate::compmade::new_viewport(comp),
+        Op::NewTreeItemRaw => crate::compmade::new_tree_item(),
+        // the list's item tip: `mItemToolTip = new ListAreaToolTip(this)` (held), whether there is one, its DoTip and
+        // EndTip (tipobj.rs's)
+        Op::TipNew | Op::TipExists | Op::TipDo | Op::TipEndCall => {
+            let slot = (comp as usize + crate::records::EE_WON_LIST_AREA_TIP_AT) as *mut isize;
+            // SAFETY: the game's live list's SmartPtr member
+            let tip = unsafe { *slot };
+            use crate::tipobj::{ee_won_tip_call, EeWonTipCall as T};
+            match op {
+                Op::TipNew => {
+                    // SAFETY: as above
+                    unsafe { crate::gamefwd::set_font(slot, crate::compmade::new_tip(comp)) };
+                    0
+                }
+                Op::TipExists => isize::from(tip != 0),
+                Op::TipDo => {
+                    // SAFETY: the list's live tip (the ops' contract: TipExists first)
+                    unsafe { ee_won_tip_call(tip as *mut c_void, None, T::DoTip, a) };
+                    0
+                }
+                _ => {
+                    // SAFETY: as above
+                    unsafe { ee_won_tip_call(tip as *mut c_void, None, T::EndTip, 0) };
+                    0
+                }
+            }
+        }
         // ---- the tab control's parts (TabCtrl.cpp's host)
         Op::TabNewContainer => crate::compmade::new_container(),
         Op::TabNewBar => crate::compmade::new_tab_bar(a),

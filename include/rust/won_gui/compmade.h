@@ -10,6 +10,12 @@
 /// The kind of a Rust-made text list item (`new TextListItem(text)`; after the component classes).
 constexpr static const uint32_t EE_WON_RC_TEXT_ITEM = 11;
 
+/// The kind of a Rust-made `TextSegment` (R6 WON GUI round 49: a text area's `new TextSegment`).
+constexpr static const uint32_t EE_WON_RC_SEGMENT = 13;
+
+/// The kind of a Rust-made `TreeItem` (R6 WON GUI round 49: a tree's `new TreeItem`).
+constexpr static const uint32_t EE_WON_RC_TREE_ITEM = 17;
+
 /// The class of a Rust-made component (its kind as a Rust RefCount: guistrobj.rs's texts are 0, ..., compobj.rs's
 /// component events 5).
 enum class EeWonMadeClass : uint32_t {
@@ -20,6 +26,12 @@ enum class EeWonMadeClass : uint32_t {
   Container = 8,
   Button = 9,
   TabBar = 10,
+  /// `ScrollAreaViewport` (R6 WON GUI round 49): a container, its scroll area in its Rust container
+  Viewport = 14,
+  /// `ScrollbarScroller` (round 49): a container, its Rust scroller in `mRust` (the tail's first word)
+  Scroller = 15,
+  /// `ListAreaToolTip` (round 49): `mListArea` and `mItem` (held) in the tail
+  Tip = 16,
 };
 
 extern "C" {

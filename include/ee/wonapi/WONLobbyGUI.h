@@ -1708,20 +1708,14 @@ private:
     intptr_t ACall(EeWonPaneCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_pane_call(this->mPane,c,a,b,cc); }
 };
 
-// ListAreaToolTip (0x38 bytes): allocated at 0x2fbbb6, constructor 0x2fb7b0,
-// Component (0x30) plus the ListArea pointer at +0x30 and the owned item at +0x34; 43 vtable slots.
-// R6 WON round 34: the methods are the Rust tip's (rust/crates/ee_won_gui/src/tipobj.rs) over the host's
-// one-statement ops (WONGUI/ListAreaToolTip.cpp)
+// ListAreaToolTip (0x38 bytes): Component (0x30) plus the ListArea pointer at +0x30 and the owned item at +0x34.
+// R6 WON round 34: the methods are the Rust tip's (rust/crates/ee_won_gui/src/tipobj.rs); R6 WON GUI round 49: the tip is
+// Rust-made (compmade.rs new_tip, its paint layer gamehost.rs tip_layer) and its list calls it there: this is its view
 class ListAreaToolTip : public Component {
 public:
-    // no item; its Paint (0x2fb8d0) the Rust tip's, its layer (gamehost.rs tip_layer)
-    ListAreaToolTip(ListArea* area) : mListArea(area) { ee_won_paint_layer_push(this, EeWonPaintLayer::Tip); }
-    void DoTip(ListItem* i) { this->TCall(EeWonTipCall::DoTip,(intptr_t)i); } //2fb9b0
-    void EndTip() { this->TCall(EeWonTipCall::EndTip); } //2fbab0
+    ListAreaToolTip() = delete;
     ListArea* mListArea; //30 borrowed
     SmartPtr<ListItem> mItem; // at +0x34
-private:
-    void TCall(EeWonTipCall c,intptr_t a=0) { ee_won_tip_call(this,NULL,c,a); }
 };
 // ListArea (0x164 bytes): ScrollArea (0x110) base plus vectors and SmartPtr members.
 // ListArea (R6 WON round 23): its items, top line, flags, batch, paint width, sort type, selection, keyboard and mouse
@@ -1790,8 +1784,7 @@ private:
 class TreeArea;
 class TreeItem : public ListItem {
 public:
-    TreeItem() { this->mKind=EeWonListItemKind::Tree; this->mNode=ee_won_tnode_new(this,NULL); } // 0x3140f0: a closed row at indent 0 (the Rust row)
-    ~TreeItem() { ee_won_tnode_free(this->mNode); } // the Rust row gives its children and wrapped item back
+    TreeItem() = delete; // 0x3140f0: Rust-made (compmade.rs new_tree_item, R6 WON GUI round 49): a closed row at indent 0
     TreeItem* GetChild(int i) { return (TreeItem*)this->NCall(NULL,EeWonTNodeCall::GetChild,i); }
     TreeItem* GetNextNonChild() { return (TreeItem*)this->NCall(NULL,EeWonTNodeCall::GetNextNonChild); }
     void CloseAll() { this->NCall(NULL,EeWonTNodeCall::CloseAll); }
@@ -1833,8 +1826,7 @@ inline intptr_t TreeItem::NCall(ListArea* l,EeWonTNodeCall c,intptr_t a,intptr_t
 // colour, padding) and the item adders, with one-line forwarders.
 class PopupMenu : public ListArea {
 public:
-    // 0x2fd150: the menu font and colours, a popup background, 4-pixel padding (the Rust menu: no submenu, mouse mode)
-    PopupMenu() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::PopupMenu, 0); }
+    PopupMenu(); // 0x2fd150 (WindowManager.cpp)
     ~PopupMenu() { ee_won_menu_free(this->mMenu); }
     // 2fd440 (0x006fd460 added a listener, always NULL): a text item with a menu id
     MenuItem* AddItem(const GUIString& t,int id) { return this->AddItem(t,static_cast<NativeImage*>(NULL),id); }
@@ -1859,14 +1851,12 @@ private:
 };
 
 // ScrollAreaViewport (R6 WON round 26): the scrolled content's container. Its scroll area and the repaint of a child
-// in view through nested viewports are the Rust container's viewport part (ctobj.rs); the class is 0x88 bytes in the
-// original (allocated at 0x304e49). Paint, TimerEvent, SetFocusChild and AddTimerChild were the container's; Reset
-// (0x305c70) had no caller.
+// in view through nested viewports are the Rust container's viewport part (ctobj.rs); its SetCursor, ChildStateChanged
+// and ChildInvalidated its layer's (gamehost.rs viewport_layer). R6 WON GUI round 49: Rust-made (compmade.rs
+// new_viewport); this is its view.
 class ScrollAreaViewport : public Container {
 public:
-    // inline (0x304e70..0x304e83); its SetCursor (0x305de0: the area's), ChildStateChanged (ignored) and
-    // ChildInvalidated (0x305d70) its layer's (gamehost.rs viewport_layer)
-    ScrollAreaViewport(ScrollArea* area) { this->CCall(EeWonCtCall::SetViewportArea,(intptr_t)static_cast<Component*>(area)); ee_won_paint_layer_push(this, EeWonPaintLayer::Viewport); }
+    ScrollAreaViewport() = delete;
     Component* GetScrollArea() { return (Component*)this->CCall(EeWonCtCall::GetField,(intptr_t)EeWonCtField::ViewportArea); }
 };
 
@@ -2014,9 +2004,9 @@ EE_WON_AT(ComboBox, mListBox, EE_WON_COMBO_PARTS_AT + 2 * EE_WON_P) EE_WON_AT(Co
 EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem, mFont, EE_WON_TEXT_ITEM_TEXT_AT + EE_WON_P)
 EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)
 EE_WON_AT(ListArea, mFont, EE_WON_LIST_AREA_FONT_AT) EE_WON_AT(ListArea, mSelColor, EE_WON_LIST_AREA_FONT_AT + EE_WON_P)
-EE_WON_AT(ListArea, mSortFunc, EE_WON_LIST_AREA_SORT_FUNC_AT) EE_WON_AT(ScrollArea, mPane, EE_WON_SCROLL_AREA_PANE_AT)
+EE_WON_AT(ListArea, mSortFunc, EE_WON_LIST_AREA_SORT_FUNC_AT) EE_WON_AT(ListArea, mItemToolTip, EE_WON_LIST_AREA_TIP_AT) EE_WON_AT(ScrollArea, mPane, EE_WON_SCROLL_AREA_PANE_AT)
 EE_WON_AT(ScrollArea, mViewport, EE_WON_SCROLL_AREA_VIEWPORT_AT) EE_WON_AT(ScrollArea, mBackground, EE_WON_SCROLL_AREA_VIEWPORT_AT + EE_WON_P)
-EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
+EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
 EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, mComponent, EE_WON_BACKGROUND_IMAGE_AT + EE_WON_P)
 EE_WON_AT(ListAreaToolTip, mListArea, EE_WON_TIP_LIST_AREA_AT) EE_WON_AT(ListAreaToolTip, mItem, EE_WON_TIP_LIST_AREA_AT + EE_WON_P)
 EE_WON_AT(InputBox, mText, EE_WON_INPUT_TEXT_AT) EE_WON_AT(InputBox, mIcon, EE_WON_INPUT_TEXT_AT + EE_WON_P)
