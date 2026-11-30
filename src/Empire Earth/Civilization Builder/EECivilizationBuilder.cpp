@@ -214,15 +214,6 @@ extern "C" int32_t ee_screenscpp_cbl_draw_clipped(uintptr_t inList, uintptr_t in
 // the scroll bar's opacity (a unit-local float ahead of the statics' strings in .rdata: 0x4cfa64; the statics, the
 // separator "/" and the category "Category", had no reader)
 
-// Creates a civilization builder list box (upgrade lines only selectable, points shown, sorted lines)
-EECBUIListBox::EECBUIListBox(UIControlsTable& inTable, unsigned long inId, std::vector<UWideString>& inData,
-                             GEFont* inFont, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex,
-                             unsigned long inBorderThickness, bool inIsTabable)
-    : UILBString(inId, inData, inFont, true, inRectangle, inForm, inIndex, inBorderThickness)
-{
-    ee_screens_cbb_construct((uintptr_t)&inTable, (uintptr_t)static_cast<UIControl*>(this), inIsTabable);
-}
-
 // the constructor's body, AppendStringArray and CopyData: hud_bodies.rs over these (UI lane round 12)
 #define CBB(l) static_cast<EECBUIListBox*>(reinterpret_cast<UIControl*>(l))
 extern "C" void ee_screenscpp_cbb_setup_text(uintptr_t inTable, uintptr_t inList)
@@ -260,24 +251,6 @@ extern "C" void ee_screenscpp_civc_civ_name(uintptr_t inCiv, void* inOut)
 //   object 0x965518  ctor __imp_??0FSFileSpec@@QAE@XZ  dtor __imp_??1FSFileSpec@@UAE@XZ
 // the civilization file being saved or loaded (the builder's host, EECivilizationBuilder.cpp, saves through it)
 FSFileSpec gU565518;
-
-// Returns the civilization choice time limit (300 s)
-unsigned long EEGetCivTimerLimit()
-{
-    return 0x493e0;
-}
-
-// Returns the time of the civilization timer's first warning (240 s)
-unsigned long EEGetCivTimerFirstWarning()
-{
-    return 0x3a980;
-}
-
-// Returns the time of the civilization timer's second warning (270 s)
-unsigned long EEGetCivTimerSecondWarning()
-{
-    return 0x41eb0;
-}
 
 // Returns the civilization folder: the user's full path (Users\default\Civilizations\) or the relative one
 UString EEGetCivilizationDirectory(bool inX)
@@ -410,33 +383,18 @@ extern "C" void ee_screenscpp_civl_capture(uintptr_t inName, uintptr_t inDirecto
 // world calls are civ_manager_calls.rs'. Unit flags: the exe module set.
 // chain at 0x681426 (wrapper)
 //   object 0x9654c0  ctor __imp_??0UString@@QAE@PBD@Z  dtor __imp_??1UString@@UAE@XZ
-const UString kCivilizationsKey("Civilizations");
-
-// Creates the civilization manager (the tables are Rust's: it binds the game's rules for them)
-EECivilizationManager::EECivilizationManager()
-{
-    ee_tech_civ_bind_rules(EEGetRules().RustRules());
-}
 
 // ------------------------------------------------------------------------------------------------ the simulation's host
 
 #define CIVH_P(p) (::gWorld.mPlayers[p])
 #define CIVH_U(u) ((EEUnitClassUpgrade*)(u))
 #define CIVH_K(k) ((EEUnitClass*)(k))
-extern "C" void ee_screenscpp_civh_put_range(uintptr_t inUp, float inV) { CIVH_U(inUp)->SetRange(inV); }
-extern "C" void ee_screenscpp_civh_put_max_velocity(uintptr_t inUp, float inV) { CIVH_U(inUp)->SetMaxVelocity(inV); }
-extern "C" float ee_screenscpp_civh_variant_factor(int64_t inKind)
-{ return ::gWorld.GetGameVariant()->GetFactor((long)inKind); }
 extern "C" void ee_screenscpp_civh_hit_points(int32_t inPlayer, int64_t inKind, float inFactor)
 { EEUpgradeHitPoints(CIVH_P(inPlayer)->mUnitClassUpgrades[(long)inKind], (long)inKind, inFactor, CIVH_P(inPlayer)); }
-extern "C" void ee_screenscpp_civh_sight_on(uintptr_t inUnit) { ((EEUnit*)inUnit)->SightOnHere(); }
-extern "C" void ee_screenscpp_civh_sight_off(uintptr_t inUnit) { ((EEUnit*)inUnit)->SightOffHere(); }
 extern "C" int64_t ee_screenscpp_civh_population_limit(int32_t inPlayer)
 { return CIVH_P(inPlayer)->GetPopulationLimit(0); }
 extern "C" void ee_screenscpp_civh_recompute_area_effects(int32_t inPlayer)
 { CIVH_P(inPlayer)->SuggestRecomputeAllAreaEffects(); }
-extern "C" void ee_screenscpp_civh_show_selection_areas(int32_t inPlayer)
-{ ee_units_group_do(CIVH_P(inPlayer)->mSelectedGroup, 7, NULL); }
 extern "C" uintptr_t ee_screenscpp_civh_sound(int64_t inKind) { return (uintptr_t)EESoundObject::Get((long)inKind); }
 extern "C" void ee_screenscpp_civh_sound_load(uintptr_t inSound) { ((EESoundObject*)inSound)->LoadMedia(); }
 extern "C" void ee_screenscpp_civh_add_sound(int32_t inPlayer, uintptr_t inSound)
@@ -450,22 +408,9 @@ extern "C" void ee_screenscpp_civh_add_effect(int32_t inPlayer, uintptr_t inEffe
 
 // the db files' reads, the premade copies and the powers' test: civ_manager_obj.rs over
 // these (UI lane round 12)
-extern "C" int32_t ee_screenscpp_civm_file_open(uintptr_t inFile) { return ((FSFile*)inFile)->Open(kFileAccessRead); }
-extern "C" int32_t ee_screenscpp_civm_read_chunk(uintptr_t inFile)
-{ return ((FSFile*)inFile)->Read(EEScratch<unsigned char[0x1000]>(kScratchCivmChunk), sizeof(EEScratch<unsigned char[0x1000]>(kScratchCivmChunk)), EEScratch<unsigned long>(kScratchCivmRead)); }
-extern "C" void ee_screenscpp_civm_chunk_bytes(void* inOut)
-{ ee_screens_shim_out(inOut, EEScratch<unsigned char[0x1000]>(kScratchCivmChunk), sizeof(EEScratch<unsigned char[0x1000]>(kScratchCivmChunk))); }
-extern "C" int32_t ee_screenscpp_civm_read_byte(uintptr_t inFile) { return ((FSFile*)inFile)->Read(EEScratch<unsigned char>(kScratchCivmByte)); }
-extern "C" uint8_t ee_screenscpp_civm_byte() { return EEScratch<unsigned char>(kScratchCivmByte); }
-extern "C" void ee_screenscpp_civm_file_close(uintptr_t inFile) { ((FSFile*)inFile)->Close(); }
 extern "C" int64_t ee_screenscpp_civm_powers_cost()
 { return (int64_t)EERuleLong(EEGetRules().mCivBuilder.mPowersCost); }
 extern "C" void ee_screenscpp_civm_civs_clear(uintptr_t inList)
 { ((std::vector<EECivilizationEntry>*)inList)->clear(); }
 extern "C" void ee_screenscpp_civm_civs_push(uintptr_t inList, uintptr_t inEntry)
 { ((std::vector<EECivilizationEntry>*)inList)->push_back(*(const EECivilizationEntry*)inEntry); }
-
-long EECivPowersManager::GetName(long inID, UWideString& outName)
-{
-    return gResource->GetString(inID + IDS_CIV_POWER_BASE, outName);
-}

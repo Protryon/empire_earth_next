@@ -146,6 +146,10 @@ uint32_t ee_rust_abi_version();
 /// call.
 void ee_rust_init(void (*log)(const char *line));
 
+extern void ee_rtsucpp_sight_on(size_t unit);
+
+extern void ee_rtsucpp_sight_off(size_t unit);
+
 extern uint32_t PlatGetLastError();
 
 void ee_musiccpp_last_error();

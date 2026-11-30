@@ -227,6 +227,8 @@ use crate::screens::ae_direct;
 #[cfg(not(test))]
 use crate::screens::civ_direct;
 #[cfg(not(test))]
+use crate::screens::civ_direct2;
+#[cfg(not(test))]
 use crate::screens::obj_direct;
 #[cfg(not(test))]
 use crate::screens::player_direct;
@@ -2520,18 +2522,18 @@ shims! {
     fn civh_upgrade_class(up: usize) -> usize = civ_direct::civh_upgrade_class;
     fn civh_upgrade_fields(up: usize) -> usize = civ_direct::civh_upgrade_fields;
     fn civh_class_fields(k: usize) -> usize = civ_direct::civh_class_fields;
-    fn civh_put_range(up: usize, v: f32) = ee_screenscpp_civh_put_range;
-    fn civh_put_max_velocity(up: usize, v: f32) = ee_screenscpp_civh_put_max_velocity;
-    fn civh_variant_factor(kind: i64) -> f32 = ee_screenscpp_civh_variant_factor;
+    fn civh_put_range(up: usize, v: f32) = civ_direct2::civh_put_range;
+    fn civh_put_max_velocity(up: usize, v: f32) = civ_direct2::civh_put_max_velocity;
+    fn civh_variant_factor(kind: i64) -> f32 = civ_direct2::civh_variant_factor;
     fn civh_hit_points(player: i32, kind: i64, factor: f32) = ee_screenscpp_civh_hit_points;
     fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;
     fn civh_next_unit(unit: usize) -> usize = civ_direct::civh_next_unit;
     fn civh_unit_type(unit: usize) -> u64 = civ_direct::civh_unit_type;
-    fn civh_sight_on(unit: usize) = ee_screenscpp_civh_sight_on;
-    fn civh_sight_off(unit: usize) = ee_screenscpp_civh_sight_off;
+    fn civh_sight_on(unit: usize) = civ_direct2::civh_sight_on;
+    fn civh_sight_off(unit: usize) = civ_direct2::civh_sight_off;
     fn civh_population_limit(player: i32) -> i64 = ee_screenscpp_civh_population_limit;
     fn civh_recompute_area_effects(player: i32) = ee_screenscpp_civh_recompute_area_effects;
-    fn civh_show_selection_areas(player: i32) = ee_screenscpp_civh_show_selection_areas;
+    fn civh_show_selection_areas(player: i32) = civ_direct2::civh_show_selection_areas;
     fn civh_research(player: i32, kind: i64) = civ_direct::civh_research;
     fn civh_node(player: i32, kind: i64) -> usize = civ_direct::civh_node;
     fn civh_node_researched(node: usize) -> bool = civ_direct::civh_node_researched;
@@ -3074,12 +3076,12 @@ shims! {
     fn cbb_copy_show_points(list: usize) = civ_direct::cbb_copy_show_points;
     fn cbb_set_sort_lines(list: usize, value: bool) = civ_direct::cbb_set_sort_lines;
     // the civilization manager's bodies (civ_manager_obj.rs, UI lane round 12)
-    fn civm_file_open(file: usize) -> i32 = ee_screenscpp_civm_file_open;
-    fn civm_read_chunk(file: usize) -> i32 = ee_screenscpp_civm_read_chunk;
-    fn civm_chunk_bytes(out: EeScreensShimOut) = ee_screenscpp_civm_chunk_bytes;
-    fn civm_read_byte(file: usize) -> i32 = ee_screenscpp_civm_read_byte;
-    fn civm_byte() -> u8 = ee_screenscpp_civm_byte;
-    fn civm_file_close(file: usize) = ee_screenscpp_civm_file_close;
+    fn civm_file_open(file: usize) -> i32 = civ_direct2::civm_file_open;
+    fn civm_read_chunk(file: usize) -> i32 = civ_direct2::civm_read_chunk;
+    fn civm_chunk_bytes(out: EeScreensShimOut) = civ_direct2::civm_chunk_bytes;
+    fn civm_read_byte(file: usize) -> i32 = civ_direct2::civm_read_byte;
+    fn civm_byte() -> u8 = civ_direct2::civm_byte;
+    fn civm_file_close(file: usize) = civ_direct2::civm_file_close;
     fn civm_powers_cost() -> i64 = ee_screenscpp_civm_powers_cost;
     fn civm_civs_clear(list: usize) = ee_screenscpp_civm_civs_clear;
     fn civm_civs_push(list: usize, entry: usize) = ee_screenscpp_civm_civs_push;
