@@ -12,6 +12,9 @@
 /// Container.cpp).
 constexpr static const size_t EE_WON_CURSOR_RUST_AT = 16;
 
+/// The kind of a Rust-made cursor handle (R6 WON GUI round 49: the game's `new Cursor((EeWonCursor*)a)`).
+constexpr static const uint32_t EE_WON_RC_CURSOR = 18;
+
 /// What a cursor asks of the C++ (`a` a `Cursor*` unless said).
 enum class EeWonCursorOp {
   /// `((Cursor*)a)->AddRef()`.
@@ -121,6 +124,16 @@ void ee_won_cursor_set_standard(EeWonCursorHost host,
 /// As `ee_won_cursor_set_standard`.
 void ee_won_cursor_install_standard(EeWonCursorHost host,
                                     const EeWonPlatCursorFns *fns);
+
+/// The game's cursor host (WindowManager.cpp's WONCursorHost until R6 WON GUI round 49): the references through the
+/// game's RefCount, another handle's answers from its Rust cursor, a new handle Rust-made.
+///
+/// # Safety
+/// As [`EeWonCursorHost`]'s contract: `a` (`b`, `c`) as [`EeWonCursorOp`] says.
+ptrdiff_t ee_won_cursor_game_host(EeWonCursorOp op,
+                                  ptrdiff_t a,
+                                  ptrdiff_t b,
+                                  ptrdiff_t c);
 
 }  // extern "C"
 

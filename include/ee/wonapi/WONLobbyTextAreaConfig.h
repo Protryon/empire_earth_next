@@ -12,15 +12,16 @@ class TextArea;
 // it). The line breaks, alignments and wrapped pieces are the Rust area's own.
 // R6 WON GUI round 40: in the game the Rust area reads and sets a segment's members in place (gamewin.rs
 // text_host_op, the offsets GuiHost.cpp registers): a link's Pressed and Released are its statements there.
+// R6 WON GUI round 49: a plain segment is Rust-made (compmade.rs, no vtable); IsLink is no virtual: a segment with a
+// vtable is the chat's link, a link while enabled (gamewin.rs SegIsLink).
 class TextSegmentBase : public RefCount {
-public:
-    virtual bool IsLink() { return false; }
 protected:
     TextSegmentBase() {} // every segment is a TextSegment
 };
 class TextSegment : public TextSegmentBase {
+protected:
+    TextSegment() : mColor(0), mLineBreak(false) {} // (only a link's base: a plain one is Rust's)
 public:
-    TextSegment() : mColor(0), mLineBreak(false) {}
     GUIString mText;
     int mColor;
     SmartPtr<Font> mFont;
@@ -31,7 +32,6 @@ public:
 class TextLink : public TextSegment {
 public:
     TextLink() : mPressed(false), mDownColor(0xff0000) {} // unpressed, red while pressed (0x007114f0)
-    virtual bool IsLink() { return true; }
     bool mPressed;
     int mDownColor,mNormalColor;
 };

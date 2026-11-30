@@ -237,7 +237,7 @@ fn update_unit_tile_moves_a_unit_on_the_map() {
 }
 
 #[test]
-fn for_each_unit_of_walks_the_units_then_the_pending_ones() {
+fn recompute_area_effects_marks_each_complex_unit_but_not_the_pending_ones() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UB_FIRST_UNIT, PLAYER, 1)
         .answer(EE_UNITS_UB_NEXT_UNIT, 1, 2)
@@ -245,23 +245,10 @@ fn for_each_unit_of_walks_the_units_then_the_pending_ones() {
         .answer(EE_UNITS_UB_NUM_PENDING, PLAYER, 1)
         .answer_c(EE_UNITS_UB_PENDING_UNIT, 0, 7)
         .answer(EE_UNITS_UB_COMPLEX_OF, 7, 7);
-    for_each_unit_of(&mut h, PLAYER, 5, true);
-    let applied: Vec<(i32, u64)> = h
-        .log
-        .iter()
-        .filter(|e| e.0 == EE_UNITS_UB_APPLY || e.0 == EE_UNITS_UB_APPLY_TO_UNIT)
-        .map(|e| (e.0, e.2))
-        .collect();
-    assert_eq!(
-        applied,
-        vec![
-            (EE_UNITS_UB_APPLY_TO_UNIT, 1),
-            (EE_UNITS_UB_APPLY, 1),
-            (EE_UNITS_UB_APPLY_TO_UNIT, 2),
-            (EE_UNITS_UB_APPLY_TO_UNIT, 7),
-            (EE_UNITS_UB_APPLY, 7)
-        ]
-    );
+    recompute_area_effects(&mut h, PLAYER);
+    let marked: Vec<u64> = h.log.iter().filter(|e| e.0 == EE_UNITS_UB_MARK_AREA_EFFECTS).map(|e| e.1).collect();
+    assert_eq!(marked, vec![1]);
+    assert_eq!(h.count(EE_UNITS_UB_NUM_PENDING), 0);
 }
 
 #[test]
@@ -292,7 +279,7 @@ fn the_hit_point_upgrade_scales_the_players_complex_units_of_the_type() {
     upgrade_hit_points(&mut h, 60, 3, 0.5, PLAYER);
     let set = h.find(EE_UNITS_UB_SET_HIT_POINTS);
     assert_eq!((set.len(), set[0].1, set[0].3), (1, 1, 10));
-    assert_eq!(h.count(EE_UNITS_UB_APPLY) + h.count(EE_UNITS_UB_APPLY_TO_UNIT), 0);
+    assert_eq!(h.count(EE_UNITS_UB_MARK_AREA_EFFECTS), 0);
 }
 
 #[test]

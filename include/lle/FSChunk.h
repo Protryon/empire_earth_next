@@ -12,24 +12,25 @@
 
 // C:\EEX\Low-Level Engine\File System\FSPersistentList.h (file name inferred): the registry of FSPersistent
 // prototypes by tag. The registry is Rust's (rust/crates/ee_base/src/fs persistent_list.rs, LLE lane round 2; a lazily
-// created singleton holding a std::map before): these inline static members make the prototypes' virtual calls.
+// created singleton holding a std::map before): these inline static members make the prototypes' calls (the game's
+// helpers by kind: EEPersistentCall, lle/FSMemoryFile.h; player/tech round 9).
 // (Folded here in LLE/UI round 2.)
 class LLE_API FSPersistentList {
 public:
     // URegisterShutdown hook: deletes every registered prototype, the lowest tag first (inForced is not used)
     static void Shutdown(bool inForced)
     {
-        while (FSPersistent* thePrototype = static_cast<FSPersistent*>(ee_fs_persistent_take()))
-            delete thePrototype;
+        while (void* thePrototype = ee_fs_persistent_take())
+            EEPersistentCall(kPersistentOpDelete, thePrototype);
     }
     // registers a prototype under its tag; for a tag already taken deletes it and returns kErrorAlreadyExists
-    static long RegisterPersistent(FSPersistent* inPersistent)
+    static long RegisterPersistent(void* inPersistent)
         { return ee_fs_cpp_register(&kFSCppCalls), ee_fs_persistent_register_object(inPersistent); }
 
     FSPersistentList() = delete;
 };
 
-// The class forwards to Rust (rust/crates/ee_base/src/fs/chunk.rs, cppobj.rs: the persistent's virtual calls through
+// The class forwards to Rust (rust/crates/ee_base/src/fs/chunk.rs, cppobj.rs: the persistent's calls through
 // kFSCppCalls, lle/FSMemoryFile.h).
 class LLE_API FSChunk {                     // sizeof 0x1c
 public:
@@ -42,7 +43,7 @@ public:
     // the header and the data
     long SaveChunkToFile(FSFile& outFile) { return ee_fs_chunk_save_to_file(&this->mState, &outFile); }
     // saves a persistent object into new compressed chunk data; the save's error when it fails
-    long SavePersistentToChunk(unsigned long inMajorVersion, unsigned long inMinorVersion, FSPersistent* inPersistent)
+    long SavePersistentToChunk(unsigned long inMajorVersion, unsigned long inMinorVersion, void* inPersistent)
         { return ee_fs_cpp_register(&kFSCppCalls), ee_fs_chunk_save_persistent(&this->mState, inMajorVersion, inMinorVersion, inPersistent); }
 
     // The debug-file hooks (a never-set static text mirror, FSDebugFile) and the four static UString labels only it

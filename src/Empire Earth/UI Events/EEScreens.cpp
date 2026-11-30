@@ -403,7 +403,7 @@ extern "C" void ee_screenscpp_load_scenario_name_from_intro()
 { gLoadScenarioName = EEScreensScenario().GetFile().GetIndexedSubstring(0, EEScreensScenario().GetFile().GetLength() - 5); }
 extern "C" void ee_screenscpp_options_map_type_from_intro()
 { gWorld.mLobbyOptions.SetMapType((const char*)EEScreensScenario().GetFile()); }
-extern "C" void ee_screenscpp_delete_communications() { delete gCommunications; }
+extern "C" void ee_screenscpp_delete_communications() { EEDeleteCommunications(gCommunications); }
 extern "C" void ee_screenscpp_new_local_server()
 { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
 extern "C" void ee_screenscpp_server_set_load_responses(bool inValue)
@@ -435,7 +435,7 @@ extern "C" void ee_screenscpp_server_reset_xfer() { static_cast<EEServer*>(gComm
 extern "C" int32_t ee_screenscpp_find_generator(uintptr_t inOptions, unsigned long* inLine)
 { return (int32_t)EERMFindGenerator(GOPT(inOptions)->GetMapType(), *inLine); }
 extern "C" void ee_screenscpp_server_refuse_boot(uintptr_t inServer)
-{ reinterpret_cast<EEServer*>(inServer)->RefuseClient(*EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)); }
+{ ee_gamecpp_server_refuse(reinterpret_cast<EEServer*>(inServer), EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)); }
 extern "C" void ee_screenscpp_server_xfer_lobby_file(uint8_t inSlot, unsigned long* inId)
 { static_cast<NESynchronousServer*>(gCommunications)->XferFileToClient(*EEScratch<FSFileSpec*>(kScratchLobbyFile), EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)->mChecksum, static_cast<EEServer*>(gCommunications)->GetSendToSlot(inSlot), *inId, false); }
 extern "C" uintptr_t ee_screenscpp_user_pause_new() { return (uintptr_t)static_cast<EEAction*>(new EEAUserPauseGame); }
@@ -545,7 +545,7 @@ extern "C" void ee_screenscpp_world_move_player_to_editor()
 extern "C" void ee_screenscpp_time_of_day(uintptr_t inTime) { TMGetTimeOfDay(*reinterpret_cast<TMTime*>(inTime)); }
 extern "C" bool ee_screenscpp_preferences_save() { return gGamePreferences.Save(); }
 extern "C" void ee_screenscpp_send_save_to_all(EeScreensShimText inName)
-{ dynamic_cast<NESynchronousServer*>(gCommunications)->SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame, {0, 1, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inName)}), 15000, 12); }
+{ EEServerCast(gCommunications)->SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame, {0, 1, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inName)}), 15000, 12); }
 extern "C" uintptr_t ee_screenscpp_main_group_selected_unit()
 { return (uintptr_t)reinterpret_cast<EEUnit*>(ee_screens_main_group_member(gUIManager->GetMainGameForm()->mMainGroup, EE_SCREENS_MGR_DO_SELECTED_UNIT, NULL, 0)); }
 extern "C" uintptr_t ee_screenscpp_formation_new(int32_t inKind) { return (uintptr_t)EEFormation::Create(inKind); }
@@ -597,10 +597,6 @@ extern "C" void ee_screenscpp_pdcs_civs_get() { ee_screens_civm_civilizations((u
 extern "C" uint32_t ee_screenscpp_pdcs_civs_count() { return (uint32_t)EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs).size(); }
 extern "C" uintptr_t ee_screenscpp_civ_request_new()
 { return (uintptr_t)static_cast<NEMessage*>(new EEMRecord(kMessageCivUpgradesRequested, {gWorld.mCurrentPlayer, 0, EEScratch<std::vector<EECivUpgrade>>(kScratchPdcsUpgrades), EEScratch<UWideString>(kScratchPdcsName)})); }
-extern "C" void ee_screenscpp_message_execute(uintptr_t inMessage)
-{ reinterpret_cast<NEMessage*>(inMessage)->Execute(); }
-extern "C" void ee_screenscpp_message_dereference(uintptr_t inMessage)
-{ reinterpret_cast<NEMessage*>(inMessage)->Dereference(); }
 extern "C" void ee_screenscpp_lobby_copy_new() { EEScratch<EEGameOptions*>(kScratchLobbyCopy) = new EEGameOptions; }
 extern "C" void ee_screenscpp_lobby_copy_from_options() { *EEScratch<EEGameOptions*>(kScratchLobbyCopy) = gWorld.mLobbyOptions; }
 extern "C" void ee_screenscpp_lobby_copy_clear_load_type() { EEScratch<EEGameOptions*>(kScratchLobbyCopy)->mLoadType = 0; }
@@ -683,7 +679,7 @@ static EEPlayer* EEScreensViewPlayer(uint32_t inArg)
 extern "C" uint32_t ee_screenscpp_gv_display_rasterizers() { return (uint32_t)gDisplayRasterizers.size(); }
 extern "C" uint32_t ee_screenscpp_gv_header_players() { return (uint32_t)EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)->mNumPlayers; }
 extern "C" bool ee_screenscpp_gv_server_migrating()
-{ return static_cast<EEServer*>(gCommunications)->IsMigrating(); }
+{ return static_cast<EEServer*>(gCommunications)->mIsMigrating; }
 extern "C" bool ee_screenscpp_gv_client_playback()
 { return static_cast<EEClient*>(gCommunications)->mIsMigrating; }
 extern "C" float ee_screenscpp_gv_red(uint32_t inPlayer) { return EEGetPlayerColor(inPlayer).mRed; }

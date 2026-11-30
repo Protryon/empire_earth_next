@@ -1042,7 +1042,7 @@ extern "C" void ee_screenscpp_mf_new_unit_hack(uintptr_t inRec)
 extern "C" void ee_screenscpp_mf_node_load(uintptr_t inRec, int64_t inTechnology)
 { R(inRec)->mNode = gWorld.GetCurrentPlayer()->mTechnologies->Get((long)inTechnology); }
 extern "C" int64_t ee_screenscpp_mf_can_produce(uintptr_t inRec, int64_t inTechnology)
-{ return (int64_t)gWorld.GetCurrentPlayer()->CanProduce((long)inTechnology, static_cast<EEUnit*>(R(inRec)->mUnit)->mComplexUnit->mUnitClass->GetUnitType(), 1, true, 3, &R(inRec)->mText); }
+{ return (int64_t)ee_units_player_can_produce(gWorld.GetCurrentPlayer(), (long)inTechnology, static_cast<EEUnit*>(R(inRec)->mUnit)->mComplexUnit->mUnitClass->GetUnitType(), 1, true, 3, &R(inRec)->mText); }
 extern "C" void ee_screenscpp_mf_play_sound(int64_t inSound)
 { gSoundManager->Play(EESoundObject::Get((unsigned long)inSound)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL); }
 extern "C" void ee_screenscpp_mf_chat_log_error(uintptr_t inRec)
@@ -1539,9 +1539,9 @@ extern "C" bool ee_screenscpp_sbt_class_upgrade_named(uintptr_t inClass)
 { return gWorld.GetCurrentPlayer()->mUnitClassUpgrades[SBK(inClass)->mUnitType]->mName.GetLength() != 0; }
 extern "C" int64_t ee_screenscpp_sbt_class_population(uintptr_t inClass) { return SBK(inClass)->GetPopulationCost(); }
 extern "C" bool ee_screenscpp_sbt_can_produce(uintptr_t inRec, int64_t inCount)
-{ return gWorld.GetCurrentPlayer()->CanProduce(SBRB(inRec)->mTechnology, SBRB(inRec)->mUnitType, inCount, true, 3, &SBR(inRec)->mText) == true; }
+{ return ee_units_player_can_produce(gWorld.GetCurrentPlayer(), SBRB(inRec)->mTechnology, SBRB(inRec)->mUnitType, inCount, true, 3, &SBR(inRec)->mText) == true; }
 extern "C" bool ee_screenscpp_sbt_can_produce_quiet(uintptr_t inRec)
-{ return gWorld.GetCurrentPlayer()->CanProduce(SBRB(inRec)->mTechnology, SBRB(inRec)->mUnitType, 1, true, 3, NULL) == true; }
+{ return ee_units_player_can_produce(gWorld.GetCurrentPlayer(), SBRB(inRec)->mTechnology, SBRB(inRec)->mUnitType, 1, true, 3, NULL) == true; }
 extern "C" void ee_screenscpp_sbt_button_up(uintptr_t inRec) { SBRB(inRec)->ButtonUp(); }
 extern "C" bool ee_screenscpp_sbt_mouse_inside(uintptr_t inRec) { return SBRB(inRec)->IsMouseInside(); }
 extern "C" bool ee_screenscpp_sbt_in_fanatic_set(int64_t inUnit)
@@ -1769,7 +1769,7 @@ extern "C" int64_t ee_screenscpp_um_move(uintptr_t inMoves)
 extern "C" void ee_screenscpp_um_save_form_set_activate(uintptr_t inManager, uintptr_t inEvent)
 { UMG(inManager)->GetFormByID(kFormSaveGame)->SetFormActivateEvent(reinterpret_cast<UIEvent*>(inEvent)); }
 extern "C" bool ee_screenscpp_comms_present() { return gCommunications != NULL; }
-extern "C" void ee_screenscpp_comms_delete() { delete gCommunications; }
+extern "C" void ee_screenscpp_comms_delete() { EEDeleteCommunications(gCommunications); }
 extern "C" void ee_screenscpp_um_new_server()
 { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
 extern "C" void ee_screenscpp_server_clear_load_responses()
@@ -2089,12 +2089,13 @@ extern "C" int64_t ee_screenscpp_ug_load_scendefault()
 extern "C" void ee_screenscpp_ug_stop_one_shots() { gSoundManager->StopAllOneShotSounds(); }
 extern "C" bool ee_screenscpp_ug_can_buy_civ() { return ee_gamecpp_options_can_buy_civilization(&gWorld.mGameOptions); }
 
-// The action queues' host (actions_ffi.rs picks): an action's reference, release, run, undo and undoable flag
+// The action queues' host (actions_ffi.rs picks): an action's reference and release (the run and the undoable flag:
+// the Rust's, by the action's class: its head, then the class's members)
+static_assert(offsetof(EEAction, mClass) == offsetof(EEAction, mIsUndoable) + 1 && offsetof(EEAction, mIsUndoable) == sizeof(UReferenceCounter)
+                  && sizeof(EEAction) == sizeof(UReferenceCounter) + sizeof(void*) && offsetof(EEARust, mKind) == sizeof(EEAction),
+              "screens actions_ffi.rs ActionHead, RustAction");
 extern "C" void ee_screenscpp_action_reference(EEAction* inAction) { inAction->Reference(); }
 extern "C" void ee_screenscpp_action_release(EEAction* inAction) { inAction->Dereference(); }
-extern "C" void ee_screenscpp_action_run(EEAction* inAction) { inAction->Virtual4(); }
-extern "C" void ee_screenscpp_action_undo(EEAction* inAction) { inAction->Virtual8(); }
-extern "C" bool ee_screenscpp_action_undoable(EEAction* inAction) { return inAction->mIsUndoable; }
 
 // The UI thread's message host (EE_SCREENS_UI_OP_*): Rust's (ui_message_calls.rs and the modules before it) over
 // the one-statement shims below (UI lane round 11)
@@ -2215,9 +2216,9 @@ extern "C" void ee_screenscpp_player_assign_herds(uint32_t inPlayer) { ee_units_
 extern "C" void ee_screenscpp_player_register_towns(uint32_t inPlayer) { ee_units_player_rest(gWorld.mPlayers[inPlayer], EE_UNITS_PLAYER_REST_REGISTER, 0, 0, 0); }
 extern "C" void ee_screenscpp_player_assign_towns(uint32_t inPlayer) { ee_units_player_areas(EEPlayerRefs(gWorld.mPlayers[inPlayer]), 4, NULL); }
 extern "C" void ee_screenscpp_player_refresh_resource_centres(uint32_t inPlayer)
-{ gWorld.mPlayers[inPlayer]->mComputerPlayer->RefreshResourceCenters(); }
+{ ee_cp_pl_refresh_resource_centers((uint64_t)(uintptr_t)static_cast<EEPlayer*>(gWorld.mPlayers[inPlayer]->mComputerPlayer)); }
 extern "C" void ee_screenscpp_player_refresh_town_groups(uint32_t inPlayer)
-{ gWorld.mPlayers[inPlayer]->RefreshTownGroups(); }
+{ ee_units_player_refresh_town_groups(gWorld.mPlayers[inPlayer]); }
 extern "C" void ee_screenscpp_ambient_enable_from_settings()
 { gAmbientSoundManager.SetEnabled(gGamePreferences.mSettings.mAmbientSounds); }
 extern "C" void ee_screenscpp_ambient_restart() { gAmbientSoundManager.Restart(); }

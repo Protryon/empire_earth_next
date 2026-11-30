@@ -104,6 +104,7 @@
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEPSaveGameHeader.h"
+#include "ee/EEPersistentTag.h"
 #include "ee/EESELoadThread.h"
 #include "ee/EECivilizationManager.h"
 #include "ee/EECBUIListBox.h"
@@ -466,11 +467,10 @@ namespace {
 // wait; inState is the run's state)
 class EESimEditorAction : public EEAction {
 public:
-    explicit EESimEditorAction(void* inState) : EEAction(false), mState(inState) {}
-    virtual void Virtual4() { ee_sim_driver_sed_action(this, this->mState); }
-    virtual void Virtual8() {}
-    void* mState;
+    explicit EESimEditorAction(void* inState) : EEAction(false), mState(inState) { this->mClass = kEEActionSimStep; }
+    void* mState;   // (the queue's Rust runs ee_sim_driver_sed_action(this, mState): actions_ffi.rs StepAction)
 };
+static_assert(offsetof(EESimEditorAction, mState) == sizeof(EEAction), "screens actions_ffi.rs StepAction");
 
 class EESimEditorDone : public UIEvent {
 public:
@@ -737,16 +737,16 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::MemLoad: return MF->Load(*(FSFileSpec*)a[0]);
     case O::MemLength: return MF->GetLength(*(unsigned long*)a[0]);
     case O::HeaderNew: return P64(new EEPSaveGameHeader());
-    case O::HeaderLoad: return ((EEPSaveGameHeader*)p)->Load(kSaveGameMajorVersion, kSaveGameMinorVersion, *(FSMemoryFile*)a[0]);
+    case O::HeaderLoad: return ((EEPSaveGameHeader*)p)->Load(*(FSMemoryFile*)a[0]);
         break;
-    case O::PersistentTag: return ((FSPersistent*)p)->GetTagID();
-    case O::PersistentFree: delete (FSPersistent*)p;
+    case O::PersistentTag: return ((EEPersistent*)p)->mTagID;
+    case O::PersistentFree: EEPersistentCall(kPersistentOpDelete, (EEPersistent*)p);
         break;
     case O::ChunkNew: return P64(new FSChunk());
     case O::ChunkFree: delete (FSChunk*)p;
         break;
     case O::ChunkSavePersistent:
-        return ((FSChunk*)p)->SavePersistentToChunk(kSaveGameMajorVersion, kSaveGameMinorVersion, (FSPersistent*)a[0]);
+        return ((FSChunk*)p)->SavePersistentToChunk(kSaveGameMajorVersion, kSaveGameMinorVersion, (EEPersistent*)a[0]);
     case O::ChunkSaveToFile: return ((FSChunk*)p)->SaveChunkToFile(*(FSMemoryFile*)a[0]);
     case O::ChunkLoadFromFile: return ((FSChunk*)p)->LoadChunkFromFile(*(FSMemoryFile*)a[0]);
     // the civilization builder (sed_civ.rs)

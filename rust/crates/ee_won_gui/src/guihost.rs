@@ -892,7 +892,7 @@ pub enum EeWonGuiOp {
     CtorMenuFont,
     /// `SetListFlags(0x806, true)`.
     CtorMenuListFlags,
-    /// `SetBackground(WONShellNew(EeWonShellKind::MsPopup))`.
+    /// `SetBackground(WONShellNew(EeWonShellKind::MsPopup))` (no step since R6 WON GUI round 49: PopupMenu's C++ constructor's).
     CtorMenuBackground,
     /// `mTextColor = 0x8000000c`.
     CtorMenuTextColor,

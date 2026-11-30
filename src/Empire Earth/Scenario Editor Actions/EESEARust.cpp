@@ -15,7 +15,6 @@
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
-#include "ee/EEHumanPlayer.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEMiniMap.h"
@@ -236,7 +235,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SCREEN_EVENT_NEW: return (intptr_t)EECreateScreenEvent((uint32_t)i[0]);
     case EE_SCREENS_SEAX_EVENT_POST: gUserInterface->PostEvent(static_cast<UIEvent*>(p), NULL); return 0;
     case EE_SCREENS_SEAX_EVENT_DEREFERENCE: static_cast<UIEvent*>(p)->Dereference(); return 0;
-    case EE_SCREENS_SEAX_GA_FIELDS: return (intptr_t) static_cast<EeScreensGaFields*>(static_cast<EEARust*>(static_cast<EEAction*>(p)));
     case EE_SCREENS_SEAX_TECH_FILL: EEUIShell::Op(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]), EE_SCREENS_SKOP_TECH_FILL, i[1], i[2]); return 0;
     case EE_SCREENS_SEAX_PAINT_AREA: gUIManager->GetScenarioEditorForm()->SetPaintArea(GERectangle((long)i[0], (long)i[1], (long)i[2], (long)i[3])); return 0;
     case EE_SCREENS_SEAX_PAUSE_POST: ee_rts_graphics_post_pause(gGraphics); return 0;
@@ -270,7 +268,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_OPTIONS_DIMENSIONS: ee_gamecpp_options_map_dimensions(static_cast<EEGameOptions*>(p), &(sSeaxLong[0]), &(sSeaxLong[1])); return 0;
     case EE_SCREENS_SEAX_OPTIONS_DELETE: delete static_cast<EEGameOptions*>(p); return 0;
     case EE_SCREENS_SEAX_PLAYER: return (intptr_t)gWorld.mPlayers[i[0]];
-    case EE_SCREENS_SEAX_PLAYER_HUMAN: return dynamic_cast<EEHumanPlayer*>(static_cast<EEPlayer*>(p)) != NULL;
+    case EE_SCREENS_SEAX_PLAYER_HUMAN: return static_cast<EEPlayer*>(p)->IsHuman();
     case EE_SCREENS_SEAX_PLAYERS_CLEAR: sSeaxPlayers.clear(); return 0;
     case EE_SCREENS_SEAX_PLAYERS_PUSH: sSeaxPlayers.push_back(gWorld.mPlayers[i[0]]); return 0;
     case EE_SCREENS_SEAX_POINT_ZERO: sSeaxPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;

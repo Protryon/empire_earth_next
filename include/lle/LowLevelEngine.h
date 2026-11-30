@@ -18,8 +18,8 @@
 // ---- Error system checksums (ESChecksum.cpp)
 // C:\EEX\Low-Level Engine\Error System\ESChecksum.h (file name inferred): named checksums of the world database,
 // saved with a game (EEPChecksum) and compared between network peers. The set is Rust's (rust/crates/ee_base/src/error
-// checksum.rs, LLE lane round 2; a vector of ESChecksumEntry before): ESChecksum keeps its vtable (EEPChecksum
-// derives from it) and owns a pointer to the Rust set; copies clone it. The members are inline forwarders (ESChecksum.cpp is gone). Requires UString.
+// checksum.rs, LLE lane round 2; a vector of ESChecksumEntry before): no vtable since player/tech round 9 (EEPChecksum
+// derives from it, never deleted through it) and owns a pointer to the Rust set; copies clone it. The members are inline forwarders (ESChecksum.cpp is gone). Requires UString.
 // (ESChecksum.h in the original: folded here in LLE/UI round 2)
 #include <stdint.h>
 #include <vector>
@@ -35,7 +35,7 @@ public:
         ee_error_checksum_assign(this->mRust, inOther.mRust);
         return *this;
     }
-    virtual ~ESChecksum() { ee_error_checksum_free(this->mRust); }
+    ~ESChecksum() { ee_error_checksum_free(this->mRust); }
 
     // a described entry in a verbose set; else the value is added to the one sum
     void AddChecksum(const UString& inDescription, unsigned long inChecksum) { ee_error_checksum_add(this->mRust, inDescription, inChecksum); }

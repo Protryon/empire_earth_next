@@ -1250,7 +1250,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // the units, their classes, players and goals
     case O::FxCxGetClass: return P64(FXCX->GetClass());
     case O::FxGatePart: return P64(EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)p)->GetPart((EEComplexUnit*)a[0], (long)a[1]));
-    case O::FxDynComplex: return P64(dynamic_cast<EEComplexUnit*>(FXUN));
+    case O::FxDynComplex: return P64(EEUnitCast<EEComplexUnit>(FXUN));
     case O::FxIsFoundation: return FXCX->IsFoundation();
     case O::FxCxIsSidePart: return FXCX->GetClass()->IsSidePart(FXCX);
     case O::FxCxTileX: return FXCX->GetTileX();

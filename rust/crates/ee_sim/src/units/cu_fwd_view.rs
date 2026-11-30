@@ -29,11 +29,11 @@ use crate::units::u12a_small::*;
 use crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::uu_cloak::{EE_UNITS_CK_DO_LAND_CONTINENT_OF, EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT};
+use crate::world::heads::UnitHead;
 use crate::world::heads::{COMPLEX_UNIT_FIELDS, RTS_UNIT_FIELDS, UNIT_FIELDS};
 use crate::world::layout::layout;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
-use ee_base::record_head::UReferenceCounterHead;
 
 /// `kActionUnderAttack`
 const ACTION_UNDER_ATTACK: i32 = 2018;
@@ -58,10 +58,10 @@ fn cx(unit: u64) -> *mut EeUnitsComplexUnitFields {
     at(unit, COMPLEX_UNIT_FIELDS)
 }
 
-/// `UReferenceCounter::mReferenceCount` (the unit's head starts with the counter)
+/// `EEUnit::mReferenceCount` (the unit's head starts with the counter: world heads.rs `UnitHead`)
 fn count(unit: u64) -> *mut c_ulong {
     // SAFETY: only an address: the counter's place in every unit
-    unsafe { std::ptr::addr_of_mut!((*(unit as usize as *mut UReferenceCounterHead)).reference_count) }
+    unsafe { std::ptr::addr_of_mut!((*(unit as usize as *mut UnitHead)).reference_count) }
 }
 
 /// `UReferenceCounter::Reference()` on a unit (its head's counter)

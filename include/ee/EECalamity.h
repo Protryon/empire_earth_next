@@ -12,7 +12,7 @@
 #include "lle/U2DPoint.h"
 #include "rust/sim/records.h"
 #include "rust/game/records.h"
-#include "lle/FSRestorable.h"
+class FSFile;
 class EECalamityClass;
 class EEUnit;
 class SESMInstanceNode;
@@ -20,24 +20,25 @@ class SESMInstanceNode;
 // New (port): the plain members are the Rust record EeCalamityFields (ee_tech calamity_record.rs: Reset's numbers,
 // the checksum, Load and Save); the members below stay C++
 // The pointer members and the effect handle are the Rust record EeCalamityLinks (ee_sim calamity_record.rs).
-class EECalamity : public FSRestorable, public EeCalamityFields, public EeCalamityLinks {
+// Units round 19 (class families): no vtable. Nothing overrode its slots and nothing reached it as an FSRestorable
+// (the helper saves and loads each calamity directly), so the base went; the slot offsets below are the original's.
+class EECalamity : public EeCalamityFields, public EeCalamityLinks {
 public:
     EECalamity();
     EECalamity(EECalamityClass* inClass, EEUnit* inCasterUnit);
     // +0x04 0xad618
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     // +0x0c 0xad85e
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // +0x10 0xad218
-    virtual ~EECalamity();
+    ~EECalamity();
     // +0x14 0xad377 (provisional name)
-    virtual void DumpOutOfSynch(FILE* inFile);
-    // +0x18 (empty: ICF-folded 0x157269)
-    virtual void Virtual18(unsigned long) {  }
+    void DumpOutOfSynch(FILE* inFile);
+    // (+0x18: empty, ICF-folded 0x157269; no caller)
     // +0x1c 0xad50f: the sum of the dumped fields (provisional name)
-    virtual long GetOutOfSynchChecksum();
+    long GetOutOfSynchChecksum();
     // +0x20 0xadaa3: mClass->Virtual2C(this)
-    virtual void PlaySound();
+    void PlaySound();
 
     // 0xad267: stops mSound (provisional name)
     void Reset();

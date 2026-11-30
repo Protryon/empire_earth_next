@@ -24,7 +24,8 @@
 
 #include "rust/sim/records.h"
 
-class RTSUnit;
+class EEUnit;
+typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 class EEPlayer;
 typedef EEPlayer RTSPlayer;
 

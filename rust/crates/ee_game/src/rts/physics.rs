@@ -157,7 +157,7 @@ mod rust {
         unsafe { (*f(physics)).mTimer.cast() }
     }
     pub fn message_dereference(message: usize) {
-        crate::gamecpp::h(crate::gamecpp::O::LcMsgDereference, message, &[]);
+        crate::lle::nemsg::release(message)
     }
     pub fn handle_message(physics: usize, message: c_ulong, first: usize, second: usize) {
         crate::physics::ee_physics_handle_message(

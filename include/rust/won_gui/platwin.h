@@ -137,6 +137,15 @@ using EeWonPlatWinHost = ptrdiff_t(*)(void *me,
 
 extern "C" {
 
+/// The game's window host (WindowManager.cpp's PlatWinHost until R6 WON GUI round 49): every call is the window's
+/// own Rust parts' (gamewin.rs plat_win_op), so nothing is left to answer.
+ptrdiff_t ee_won_plat_win_game_host(void*,
+                                    EeWonPlatWinOp,
+                                    ptrdiff_t,
+                                    ptrdiff_t,
+                                    ptrdiff_t,
+                                    ptrdiff_t);
+
 /// A new window for the shell `me` and its host.
 EeWonPlatWin *ee_won_plat_win_new(void *me, EeWonPlatWinHost host);
 

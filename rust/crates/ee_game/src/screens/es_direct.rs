@@ -1117,49 +1117,7 @@ pub fn rc_save_post() {
     }
 }
 
-// ---- the world's camera (`gWorld.mCameraControl`: gamecpp camera_io.rs's paths) and the selection
-
-use crate::gamecpp::camera_io as camera;
-
-/// `gWorld.mCameraControl.GetZoom()`.
-pub fn gv_zoom() -> f32 {
-    camera::zoom()
-}
-
-/// `.SetMode(mode)`.
-pub fn sc_mg_set_camera_mode(mode: u32) {
-    camera::set_mode(mode as c_long)
-}
-
-/// `.Revolve(GE3DPoint(x, y, 0))`.
-pub fn sc_cam_revolve(x: f32, y: f32) {
-    camera::revolve(x, y)
-}
-
-/// `.Rotate(GE3DPoint(x, y, 0))`.
-pub fn sc_cam_rotate(x: f32, y: f32) {
-    camera::rotate(x, y)
-}
-
-/// `.Scroll(x, y)`.
-pub fn sc_cam_scroll(x: f32, y: f32) {
-    camera::scroll(x, y)
-}
-
-/// `.ResetZoom()`: `SetZoom(1.0f)`.
-pub fn sc_cam_reset_zoom() {
-    camera::set_zoom(1.0)
-}
-
-/// `ee_app_camera_set_changed(&gWorld.mCameraControl)`.
-pub fn sc_cam_changed() {
-    camera::set_changed()
-}
-
-/// `.SetZoom(zoom)`.
-pub fn sc_cam_set_zoom(zoom: f32) {
-    camera::set_zoom(zoom)
-}
+// ---- the selection
 
 /// `ee_units_selection(gWorld.GetCurrentPlayer(), 0, NULL, 0, NULL, 0, true, false)` (UpdateSelection).
 pub fn sc_hk_update_selection() {
