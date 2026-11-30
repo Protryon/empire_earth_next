@@ -118,7 +118,21 @@ ptrdiff_t TR_scroller_call(const EeWonScroller* o, EeWonScrollerCall c, ptrdiff_
 
 // ---- the configured component: each class's own storage, its Rust-object members the tracers' markers
 // the views the game header lost (R6 WON GUI round 50: a label and a splitter are Rust-made without one)
-struct Label : Component { EeWonLabel* mRust; intptr_t Call(EeWonLabelCall c,intptr_t a=0,intptr_t b=0) { return ee_won_label_call(this->mRust,c,a,b,0); } };
+struct Label : Component {
+    EeWonLabel* mRust;
+    intptr_t Call(EeWonLabelCall c,intptr_t a=0,intptr_t b=0) { return ee_won_label_call(this->mRust,c,a,b,0); }
+    void SetHorzAlign(HorzAlign a) { this->Call(EeWonLabelCall::SetHorzAlign,(intptr_t)a); }
+    void SetWrap(bool w) { this->Call(EeWonLabelCall::SetWrap,w); }
+    void SetAdjustHeightToFitText(bool a) { this->Call(EeWonLabelCall::SetAdjustHeightToFitText,a); }
+};
+struct ScrollbarScroller : Scroller {
+    void SetScrollbarConditions(ScrollbarCondition h,ScrollbarCondition v) { this->SCall(EeWonScrollerCall::SetScrollbarConditions,h,v); }
+};
+struct TextArea : ScrollArea { // (and a text area: Rust-made since round 50)
+    EeWonText* mRust;
+    intptr_t Call(EeWonTextCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_text_call(this->mRust,c,a,b,cc); }
+    void SetTextFlags(int flags,bool on) { this->Call(EeWonTextCall::SetTextFlags,flags,on); }
+};
 struct Splitter : Container {
     enum QuadrantPosition { Position_Left=1,Position_Top=2,Position_Right=4,Position_Bottom=8,
         Position_TopLeft=3,Position_TopRight=6,Position_BottomLeft=9,Position_BottomRight=12 };
