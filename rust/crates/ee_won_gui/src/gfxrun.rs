@@ -222,6 +222,13 @@ pub(crate) fn image_host_op(
     unsafe {
         Some(match op {
             I::NewGraphics => new_graphics(a),
+            // `new DisplayContext((EeWonSurface*)a, *(const float*)b)`, one reference (R6 WON GUI round 49: Rust-made)
+            I::NewContext => {
+                if !crate::compobj::is_real_game() {
+                    return None;
+                }
+                crate::imgobj::new_context(a as *mut crate::surface::EeWonSurface, *(b as *const f32), 1)
+            }
             I::FreeGraphics => {
                 free_graphics(a);
                 0

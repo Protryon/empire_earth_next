@@ -80,7 +80,6 @@ static Image* ResImage(intptr_t inRes) { return gLobbyResources[inRes].mImage.ge
 class ChatLink : public TextLink {
 public:
     explicit ChatLink(const EeWonLobbyCtlLink& l); // the original's five constructors, by kind (chatlink.rs)
-    virtual bool IsLink() { return this->mEnabled; } // whether the link can still be clicked
     int mKind; // 0x48: kind (0 room, 1 accept, 2 reject, 3 client, 4 friend, 5 friend's location)
     IPAddr mAddress; // 0x4c..0x74: server or friend's address
     unsigned short mGroupId; // 0x74: room (group) id
@@ -134,6 +133,7 @@ static intptr_t HeldRef(RefCount* inObject)
 // GUI round 40, the text rows' text and colour and the parser's Rust object read in place)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(ChatLink, mEnabled) == EE_WON_CHAT_LINK_ENABLED_AT, "the link's IsLink (gamewin.rs SegIsLink)");
 static_assert(offsetof(Image, mRust) == 16, "widgets.rs IMAGE_RUST_AT");
 static_assert(offsetof(Label, mWrappedText) == 72, "widgets.rs LABEL_WRAP_AT");
 static_assert(offsetof(Font, mRust) == 56, "widgets.rs FONT_RUST_AT");
