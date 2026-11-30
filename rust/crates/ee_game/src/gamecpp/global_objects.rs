@@ -455,6 +455,11 @@ pub fn opt_slot_name(o: usize, i: u32) -> usize {
     opt_slot(o, i) + offset_of!(GameOptionsPlayerM, mName)
 }
 
+/// `&player->mName` of an `EEGameOptionsPlayer`.
+pub fn opt_player_name(player: usize) -> usize {
+    player + offset_of!(GameOptionsPlayerM, mName)
+}
+
 /// The C++ class each storage holds, as build/clang/layout.json names it (the tests).
 #[cfg(test)]
 fn class_of(object: &str) -> &'static str {

@@ -100,7 +100,7 @@ void EEGameLogIncome(EEPlayer* inPlayer, long inResource, long inAmount)
 
 // the C++ calls and members of lane B's bodies in Rust (gamecpp; EeGameCpp's round 11 lane B section): one
 // statement each (the camera's are EECameraControl.cpp's EECore10OpD7)
-int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEServer.cpp
+int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPlayer.cpp
 int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
@@ -262,7 +262,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the app profile's cheat sweep (TEST ONLY)
     case O::DcSwapCheatsEnabled: return std::exchange(gWorld.mCheatsEnabled, a[0] != 0);
     case O::DvUStrLoad: return ((UString*)p)->Load(*(FSFile*)a[0]);
-    default: return EECore11OpC2(inOp, p, a, f);
+    default: return EECore11OpC7(inOp, p, a, f);
     }
     return 0;
 }

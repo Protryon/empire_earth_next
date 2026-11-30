@@ -397,7 +397,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             }
             copy_slot(l.other.0, opt_slot(mine, i));
             slot_fields(l.other.0).mType = slot_fields(l.slot.0).mType;
-            h(O::C11PlayerNameCopy, l.other.0, &[pa(l.slot.0)]);
+            super::server_direct::player_name_copy(l.other.0, l.slot.0);
             copy_slot(opt_slot(mine, i), l.other.0);
             player_index += 1;
         }
