@@ -10,6 +10,24 @@
 #include "rust/game/records.h"
 #include "rust/sim/records.h"
 
+/// EEROEffects (the original's gU565360): the effects' render queues and the z buffer under them.
+constexpr static const uint8_t EFFECTS = 0;
+
+/// EEROTerrain (gU56535C): the sky, the terrain, its highlights and grid.
+constexpr static const uint8_t TERRAIN = 1;
+
+/// EEROGroundShadows (gU565358): the shadows and the effects' ground pass.
+constexpr static const uint8_t GROUND_SHADOWS = 2;
+
+/// EEROUnits (gU565354): the units' models, rings, bars and labels.
+constexpr static const uint8_t UNITS = 3;
+
+/// EEROWater (gU565350): the water's animation and draw.
+constexpr static const uint8_t WATER = 4;
+
+/// EEROUserInterface (gU56534C): the UI's frame data, polygons and text.
+constexpr static const uint8_t USER_INTERFACE = 5;
+
 /// `EELobbyLockFrame`'s outputs.
 struct EeRtsLobbyFrame {
   const uint32_t *pixels;
@@ -41,10 +59,10 @@ struct EeRtsMapVertexColors {
 
 extern "C" {
 
-/// `RTSGraphics::Main` (the C++ loop over [`ee_rts_graphics_pass`] and `Sleep(1)`).
+/// `EEGraphics::Main` (the C++ loop over [`ee_rts_graphics_pass`] and `Sleep(1)`).
 extern unsigned long ee_rtsgcpp_main(void *graphics);
 
-/// `RTSGraphics::RTSGraphics`.
+/// `EEGraphics::EEGraphics`: RTSGraphics' construction, then the game's (gamecpp render_to.rs).
 ///
 /// # Safety
 /// `graphics` is the C++ object under construction.
@@ -56,7 +74,7 @@ void ee_rts_graphics_construct(void *graphics,
                                bool full_screen,
                                long priority);
 
-/// `RTSGraphics::~RTSGraphics`.
+/// `EEGraphics::~EEGraphics`: the game's teardown, then RTSGraphics'.
 ///
 /// # Safety
 /// `graphics` is the C++ object being destroyed.
@@ -73,28 +91,6 @@ void ee_rts_graphics_start(void *graphics);
 /// # Safety
 /// `graphics` is the live object.
 bool ee_rts_graphics_pass(void *graphics);
-
-/// `RTSGraphics::HandleMessage`.
-///
-/// # Safety
-/// `graphics` is the live object.
-void ee_rts_graphics_handle_message(void *graphics,
-                                    unsigned long message,
-                                    void *first,
-                                    void *second);
-
-/// `RTSGraphics::Render`.
-///
-/// # Safety
-/// `graphics` is the live object.
-void ee_rts_graphics_render(void *graphics, bool draw_mouse, bool show_scene);
-
-/// The render objects' passes (`FrameStarting` 0, `SceneStarting` 1, `RenderScene` 2, `FrameDone` 3).
-///
-/// # Safety
-/// `graphics` is the live object.
-void ee_rts_graphics_objects_pass(void *graphics,
-                                  uint32_t which);
 
 /// `RTSGraphics::PostPause`.
 ///

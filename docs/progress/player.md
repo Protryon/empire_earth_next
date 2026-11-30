@@ -289,3 +289,51 @@ area-effect manager's ~60 container shims) and EECivilizationBuilder.cpp. Their 
 (EEUnitAreaEffectList's vector, EEAIArea's tile set), the UWideString members (mName, mCivilizationFile: LLE/UI 5's
 handle), the game options record living in ee_game (8 skipped host cases), C++ virtual calls on units (FindAreaTile,
 Dereference) and the goals' constructors.
+
+## Round 8 (branch rust-playertech8, 2026-11-29): the blockers removed, five units whole in Rust
+
+Main measure (tools/port_metrics.py against the round's base 7a46ef553, the round-7 merge): the lane's five forks -1,382 C++ lines and -5 compiled files (A -362, B -39, C -222, D -637, E -122; logic -157, shim -566); against origin/rust c1490ead0 at the end (forks A-C already staged there): C++ lines -760, files -2, logic -91, shim -315, extern_c +5, rust_hdrs +1, unsafe +71, layout +0. Behaviour
+unchanged (oracle seeds 2-7 identical after every step, against the shared reference). Round 7 was restaged first:
+origin/rust merged four times during the round (units 17, scenario/RTS 1 and 2, game core 21 and 22, LLE/UI 6 and 7,
+WON GUI 46-47, WON lobby/net 43). Five forks, one at a time.
+
+- **The area effects** (fork A): EEAreaEffect and EEAreaEffectTemplate are Rust-made objects (ee_game screens
+  ae_direct.rs; first base the reference count EeAreaEffectCount, no vtable, freed by Rust at the last dereference).
+  A unit's two lists are Rust arrays (EeAreaEffectList) at the end of EeUnitsComplexUnitFields; the manager is
+  EeAreaEffectManagerFields (its effects and templates). C++ reads `mItems[i]`/`mCount` and changes the lists through
+  ee_screens_ael_add/_clear/_assign/_remove. EEUnitAreaEffectList is gone; the 97 shims are answered in Rust over the
+  units' views and existing gamecpp operations. **EEAEManager.cpp is deleted.** Note: EEComplexUnit's constructor
+  empties both lists before the Rust reset (pool memory is not zeroed); the effect's destructor reads its template's
+  media before the dereference that can free it (the original read freed memory).
+- **The civilization, the statistics' name, the game options** (fork B): EECivilization's two upgrade lists are
+  Rust arrays (EeCivUpgradeList) and its name a UWideString handle, all in EeGameCivFields (now ee_sim
+  player_civ.rs); EEPlayerStatistics' mName is a handle in EeUnitsPlayerStatistics. EEPlayer's head covers the whole
+  class and PLAYER_SIZE is checked against sizeof(EEPlayer) at start-up; ComputerPlayerHead gives EeCpFields and
+  EeCpObjects constant offsets. Gone: the cp_fields, player_civ_name_text and player_civilization layout entries,
+  11 civilization host cases, 6 sim-editor cases, the 8 skipped game-options cases (world_options in ee_sim
+  view.rs over the new world_lobby_options entry) and IsDeathmatch's export.
+- **EEPathManager.cpp and EEAIContinentSave.cpp deleted** (fork C): the path manager's host is ee_game
+  path_host.rs (the world unit by id, the closest tile, the stranded unit, the after-load fix-ups: a new
+  O::PvAfterLoadLast case), the influence table read from the world's record; the continent manager's host is
+  ee_game continent_host.rs, registered at ee_rust_init, with its constructor, Clear and BuildRegions inline over
+  new ee_sim exports; the AI classes' layout check is an EeRecordBase list checked at start-up.
+- **EECPNext.cpp and EECPNextUnits.cpp deleted** (fork D): the Lua AI's hosts are Rust (ee_game ai_host.rs,
+  ee_sim ai/units_native.rs): the orders, the game log, the manifest, the sim hash (a new physics_inputs layout
+  entry), the command messages (built with new_record), the resource and tribute calls; the save parts are Vec<u8>s
+  (EESaveLoad.cpp's ten std::string cases gone); OnDealt in cu_view.rs, OnAttackPlayer from startup.rs; EEPlayer's
+  constructors register their host for the improvement level.
+
+- **EECivilizationBuilder.cpp halved** (fork E, 470 -> 350 lines): the civ timer limits are physics.rs constants,
+  the civilization manager's and list box's constructors inline, gU565518 (the civilization spec) made and driven by
+  Rust, about 60 shims answered in Rust (ee_game screens civ_direct2.rs) or through EEScreens.cpp's existing shims.
+  ee_sim's scenario events call three of the deleted shims: they are Rust #[no_mangle] exports now (as
+  ee_screenscpp_aec_media_at after EEAEManager.cpp). Left: the free functions over C++ strings and vectors, the
+  civf_* context, the GEText/UIForm calls, EEMRecord/EEAction construction, EERuleLong's powers cost.
+
+Cross-crate exports: an ee_sim `extern "C"` that ee_game now defines (`#[no_mangle]`) is listed in cbindgen.toml's
+exclude, or the generated headers declare it twice.
+
+**Left in player/tech:** EEPlayer.cpp (its hosts, Load/Save context), EEComputerPlayer.cpp, EEHerd.cpp (its ~50
+cases need unit virtuals (IsPassableBy, GetPosition, Flee, CanMoveOnTerrain), the goals' constructors, EEAnimal and
+EEMedia from Rust first), EECivilizationBuilder.cpp, EEAIArea's tile set (not done this round), and
+EEPlayerStatistics' Load/Save/Clear, EECivilization's inline members, EEPPlayerEventList's remaining C++.

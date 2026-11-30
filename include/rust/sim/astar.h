@@ -49,8 +49,6 @@ constexpr static const uint8_t CATEGORY_MAP_EDGE = 5;
 /// `kAIPathWaterBody`, `LandMass`, `SpaceRegion`, `NonSpace`
 constexpr static const long PATH_WATER_BODY = 1;
 
-constexpr static const long PATH_LAND_MASS = 2;
-
 constexpr static const long PATH_SPACE_REGION = 3;
 
 constexpr static const long PATH_NON_SPACE = 4;

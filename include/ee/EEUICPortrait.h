@@ -18,28 +18,16 @@ public:
     // 0x25861c (the user-defined control factory 0x274965; the scenario editor 0x1a4f39)
     EEUICPortrait(UIForm* inForm, const GERectangle& inRectangle, unsigned long inId, unsigned long inIndex,
                   bool inShowLevel)
-        : EEUIRustControl(inId, inRectangle, inForm, inIndex, 0), EeScreensPortraitFields()
+        : EEUIRustControl(inId, inRectangle, inForm, inIndex, 0, EE_SCREENS_RC_PORTRAIT), EeScreensPortraitFields()
     {
         ee_screens_portrait_init(this, inRectangle.GetLeft(), inRectangle.GetTop(), inRectangle.GetRight(),
                                  inRectangle.GetBottom(), inShowLevel);
     }
     // Destroys the portrait, releasing its unit and button
     virtual ~EEUICPortrait() { ee_screens_portrait_free(this); }
-    // The bars' rectangles, the drawing, the tooltip, the click and the update from the unit (the original's
-    // GetBarRectangles, DrawPolygons, GetHelpString, MouseLButtonDown and Update): ee_screens portrait.rs over the host
-    // below
-    virtual long DrawPolygons() { return ee_screens_portrait_draw(this); }            // +0x18 0x258987
-    // Draws the improvement level when it is above 0
-    virtual long DrawTextA() { return ee_screens_portrait_draw_text(this); }               // +0x1c 0x258ad0
-    virtual bool GetHelpString(UWideString& outString) const   // +0x20 0x258af7
-    {
-        return ee_screens_portrait_help(const_cast<EEUICPortrait*>(this), &outString);
-    }
-    // (the portrait's own ops are portrait_calls.rs': EEUIRustControl's RustOp; its shims read the members below)
-    virtual long MouseLButtonDown() { return ee_screens_portrait_mouse_down(this); }        // +0x34 0x258d02
-    // Updates the help text while the mouse moves over a portrait showing both bars
-    virtual long MouseMove(const GE2DPoint& inLocation) { return ee_screens_portrait_mouse_move(this); }    // +0x40 0x258f5d
-    virtual long MouseRButtonDown() { return this->MouseLButtonDown(); }  // +0x44 0x258f7d
+    // The bars' rectangles, the drawing (+0x18 0x258987), the level text (+0x1c), the tooltip (+0x20), the click (+0x34,
+    // and the right press +0x44), the help text while the mouse moves (+0x40) and the update from the unit:
+    // ee_screens portrait.rs, by the kind (EEUIRustControl's overrides)
 
     // (+0x0a8 mFirstBar, +0x0ac mBackground, +0x0b0 mSecondBar: the bars are Rust's, ee_screens hud_draw.rs)
     // (+0x0b4 the unit, referenced: the record's mUnitID, its handle's id since R5a.4, read on the UI thread and in

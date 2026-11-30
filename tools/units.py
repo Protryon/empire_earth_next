@@ -27,19 +27,15 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        # the EE lobby glue's shells and hosts (R6 WONLobby round 6; ee_won eecolor.rs, eeglue.rs): the
                        # game's code, built as the GameCode units it replaced were
                        "Empire Earth/WONAPI/WONLobby/EELobbyGlueHost.cpp",
-                       # the next computer player's tactics layer (docs/AI_LUA_PLAN.md §2, stage S1; ee/EECPNext.h)
-                       "Empire Earth/AI Thread/EECPNext.cpp",
                        # EESaveLoad.cpp's data path lookup, a leaf (PORT_LEARNINGS "Cycle cuts"; ee/EESaveGameFiles.h)
                        "Empire Earth/Persistent/EEOpenSaveGameFile.cpp",
-                       # its per-unit Lua queries and human-level commands (docs/AI_LUA_UNITS.md)
-                       "Empire Earth/AI Thread/EECPNextUnits.cpp",
                        # the game log: every game, human and computer players (ee/EEGameLog.h)
                        "Empire Earth/Empire Earth/EEGameLog.cpp",
                        # the hosts of the scenario editor's actions whole in Rust (EEARust kinds, ee/EEARust.h): the
                        # paints' ranges 0x1a830a..0x1a9112 (EESEAPaintRust; ee_screens editor_actions.rs), the
-                       # deletion's 0x1a6b45..0x1a7331, the lasso's and the click's 0x1a7358..0x1a75e0; the editor's
-                       # command control's 0x197261..0x197393 (the trigger tab's selection control's 0x197393..0x19764b
-                       # is EEUICSelectUnits' Rust: ee/EESEUICTriggerSelectUnits.h)
+                       # deletion's 0x1a6b45..0x1a7331, the lasso's and the click's 0x1a7358..0x1a75e0 (the editor's
+                       # command control's 0x197261..0x197393 and the trigger tab's selection control's
+                       # 0x197393..0x19764b are EEUICCommandUnits' and EEUICSelectUnits' kinds: ee/EEUIRustControl.h)
                        "Empire Earth/Scenario Editor Actions/EESEARust.cpp",
                        # the host of the game's actions whole in Rust (ee/EEARust.h; ee_screens game_actions.rs): the
                        # Actions units' ranges 0x1000..0x52f3 but EEAWonNet's, EEAQuickSaveLoad's 0x1a5529..0x1a5881

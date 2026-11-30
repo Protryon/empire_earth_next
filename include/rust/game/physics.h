@@ -123,9 +123,6 @@ enum class EePhysCpp : uint32_t {
   /// `gUserInterface->AddChatLogEntry(*(UWideString*)p, 0)`
   IsMainGameForm,
   OptionsButtonBlink,
-  CivTimerLimit,
-  CivTimerSecondWarning,
-  CivTimerFirstWarning,
   /// `gISKeyboard != NULL ? gISKeyboard->GetEntity(kKeyShift, *(ISEntity**)a0) : -1`
   ShiftKey,
   /// `((ISEntity*)p)->GetValue()`

@@ -104,15 +104,15 @@ public:
     // Creates an empty, unloaded graphic object: no names, models, textures or sounds, drawn, mip maps on (the record's
     // members: ee_data tables.rs)
     // 0xd7354 (LoadTable 0xd7833 news 0x4f0 bytes)
-    EEGraphicObject() : EeDataMediaUse() { ee_data_graphic_object_default(this); }
+    EEGraphicObject() : EEMedia(EE_MEDIA_KIND_GRAPHIC), EeDataMediaUse() { ee_data_graphic_object_default(this); }
     // Destroys the graphic object: unloads its media if loaded, frees its file names
-    virtual ~EEGraphicObject() { ee_preload_graphic_free(static_cast<EEMedia*>(this)); }
+    ~EEGraphicObject() { ee_preload_graphic_free(static_cast<EEMedia*>(this)); }
     // 0xd85ed (vtable 0x43f788 +0x04; +0x08 is UnloadMedia): loads the models, textures and sounds on the first use
     // (ee_gfx gobj_media.rs, with the part scan 0xd76a1 and the texture loads 0xd8b09)
-    virtual long LoadMedia();
+    long LoadMedia();
     // 0xd907e (vtable 0x43f788 +0x08: the EEMedia override): releases the loaded models, textures and sounds when the
     // load count is 1 (provisional name)
-    virtual long UnloadMedia();
+    long UnloadMedia();
     // Reads the graphics table into the media table (each record after its 32 names; the record and its copy are ee_data
     // tables.rs': the animation states, the sounds by id, alpha and mip settings); entries with media index 0 are dropped.
     // Returns the last read result

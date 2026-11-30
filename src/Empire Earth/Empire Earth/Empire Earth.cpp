@@ -695,8 +695,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::NewWorldPlayer: return P64(static_cast<EEPlayer*>(new EEHumanPlayer(UWideString("World"), 0)));
     case O::NewHumanPlayerNamed: return P64(static_cast<EEPlayer*>(new EEHumanPlayer(SLOT->mName, (unsigned long)a[0])));
-    case O::CpEngineSet: EECPEngineSet((EEComputerPlayer*)p, (unsigned long)a[0]);
-        break;
     case O::PlSetCivilizationPoints: PL->SetCivilizationPoints((long)a[0]);
         break;
     case O::ResourceLevelAmount: return EEGetResourceLevel((long)a[0])->mAmounts[a[1]];
@@ -1351,7 +1349,6 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
 #include "ee/EEPWorldHelper.h"
 #include "ee/EEPMultiplayerHelper.h"
 #include "ee/EEPersistentTemplates.h"
-#include "ee/EECPNextUnits.h"
 
 #include "ee/EEGlobalStorage.h"
 
@@ -1475,11 +1472,6 @@ unsigned long EEGetFileChecksum(FSFileSpec& inDirectory, const UString& inPatter
 
 #include "lle/UIFontTable.h"
 #include "ee/EERenderLists.h"
-#include "ee/EEROTerrain.h"
-#include "ee/EEROGroundShadows.h"
-#include "ee/EEROUnits.h"
-#include "ee/EEROWater.h"
-#include "ee/EEROEffects.h"
 
 // the game view and water ripple constants (.rdata 0x442090..0x4420a8, read from memory by both graphics initializers)
 #include "lle/Input System.h"
@@ -1656,28 +1648,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DebugVideoModeChanged: ESDebugOut("!::EESetVideoMode: Video mode changed to %ldx%ldx%ld at %ldHz.\n", ((GEVideoMode*)a[0])->mWidth, ((GEVideoMode*)a[0])->mHeight, ((GEVideoMode*)a[0])->mBitCount, ((GEVideoMode*)a[0])->mRefreshRate);
         break;
-    case O::NewRoTerrain: gU56535C = new EEROTerrain;
-        break;
-    case O::NewRoGroundShadows: gU565358 = new EEROGroundShadows;
-        break;
-    case O::NewRoUnits: gU565354 = new EEROUnits;
-        break;
-    case O::NewRoWater: gU565350 = new EEROWater;
-        break;
-    case O::NewRoEffects: gU565360 = new EEROEffects;
-        break;
-    case O::DeleteRoWater: delete std::exchange(gU565350, nullptr);
-        break;
-    case O::DeleteRoGroundShadows: delete std::exchange(gU565358, nullptr);
-        break;
-    case O::DeleteRo4C: delete std::exchange(gU56534C, nullptr);
-        break;
-    case O::DeleteRoTerrain: delete std::exchange(gU56535C, nullptr);
-        break;
-    case O::DeleteRoUnits: delete std::exchange(gU565354, nullptr);
-        break;
-    case O::DeleteRoEffects: delete std::exchange(gU565360, nullptr);
-        break;
     case O::DeleteTextureManager: delete std::exchange(gTextureManager, nullptr);
         break;
     case O::DeleteModelManager: delete std::exchange(gModelManager, nullptr);
@@ -1718,9 +1688,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::PersistCalamity: FSPersistentList::RegisterPersistent(new EEPCalamityHelper);
         break;
     case O::PersistEnvironment: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEnvironmentManager>(0xc));
-        break;
-    // the media
-    case O::RoUnitsLoadMedia: EEROUnits::LoadMedia();
         break;
     // the data paths and folders
     case O::NewFsPath: return P64(new FSPath);
@@ -1953,8 +1920,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::ContinentsShutdown: EEAIContinentManager::Shutdown();
         break;
     case O::AeManagerClear: ee_screens_aem_clear((uintptr_t)&gAEManager);
-        break;
-    case O::CpOnAttackPlayer: EECPUnitsOnAttackPlayer((EEComputerPlayer*)p, (long)a[0], a[1] != 0);
         break;
     // the entry's bodies (gamecpp entry.rs)
     case O::EntrySpecFirstFile: return SPEC->GetFirstFile(*(const UString*)a[0], *(FSFileSpec*)a[1]);
