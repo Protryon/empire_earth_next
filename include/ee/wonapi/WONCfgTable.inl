@@ -95,8 +95,8 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::ReadComp: return CFG_G(a.mConfig->ReadComponent());
     case O::PushScrollArea: a.c[a.nc++]=WONCompCast<ScrollArea>((Component*)x); return 0;
     case O::ReadImageHold: return CFG_G(new SmartPtr<Image>(a.mConfig->ReadImage(false)));
-    case O::IsStretch: return dynamic_cast<StretchImage*>(((SmartPtr<Image>*)x)->get())!=NULL;
-    case O::FrameOfStretch: a.fr=dynamic_cast<StretchImage*>(((SmartPtr<Image>*)x)->get()); return 0;
+    case O::IsStretch: return WONStretchOf(((SmartPtr<Image>*)x)->get())!=NULL;
+    case O::FrameOfStretch: a.fr=WONStretchOf(((SmartPtr<Image>*)x)->get()); return 0;
     case O::Comma: return CFG_GV(a.mConfig->EnsureComma());
     case O::ReadInt: return CFG_G(a.mConfig->ReadInt());
     case O::EndOfString: return a.mConfig->EndOfString();
