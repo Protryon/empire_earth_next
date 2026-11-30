@@ -526,7 +526,7 @@ pub extern "C" fn ee_gamecpp_tech_cost_string(node: *mut c_void, unit_class: c_l
     let mut text = cost_string(&mut cost, scale, carbon).into_bytes();
     text.truncate(511);
     text.push(0);
-    h(O::EpWideSet, out as P, &[text.as_ptr() as usize as i64]);
+    crate::gamecpp::wstr::assign(out as P, &text);
 }
 
 /// EETechTree::GetPlayer: the tree's player, by its index when no player pointer is set.
