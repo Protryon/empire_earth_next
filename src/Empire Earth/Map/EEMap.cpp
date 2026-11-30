@@ -599,3 +599,10 @@ extern "C" void ee_rtstcpp_free_node(RTSTile* inTile, RTSTileUnitNode* inNode) {
 void RTSTile::RemoveAllUnits() { ee_rts_tile_remove_all_units(this); }
 void RTSTile::RemoveUnit(EEUnit* inUnit) { ee_rts_tile_remove_unit(this, inUnit); }
 bool RTSTile::HasUnit(EEUnit* inUnit) { return ee_rts_tile_has_unit(this, inUnit); }
+
+// inline (header-declared; the COMDAT 0x4c0894 sat in EEMessage.cpp's range): inPoint on the terrain, its own z off the
+// mesh (gamecpp map.rs); not inline: other units call it
+void EEMap::GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint)
+{
+    ee_gamecpp_map_ground_point(this->mTerrainMesh.GetRust(), reinterpret_cast<const EeGe3DPoint*>(&inPoint), reinterpret_cast<EeGe3DPoint*>(&outPoint));
+}

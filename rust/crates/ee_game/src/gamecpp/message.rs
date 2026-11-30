@@ -1,8 +1,8 @@
 //! The game messages' own bodies that called the game's C++ (was EEMessage.cpp: the record types' Execute bodies
 //! the C++ kept, the world's, the units' and the players' actions and the fast selection of the messages' host,
-//! the group command's markers, the saved game's request): each C++ call or member is a case of EEMessage.cpp's
-//! `EEMessageOp` ([`super::EeGameCpp`]). The decisions of the other types are ee_sim netmsg's (bodies.rs), which
-//! asks the C++ host for these.
+//! the group command's markers, the saved game's request). Most of their C++ calls are Rust since game core round 24
+//! (msg_direct.rs, wstr.rs); the rest are cases of Empire Earth.cpp's `EEGameStateOp` ([`super::EeGameCpp`]). The
+//! decisions of the other types are ee_sim netmsg's (bodies.rs), which asks the C++ host for these.
 //!
 //! Single-player games execute these too (the local server hands the records straight to the physics); the network
 //! halves (the lobby's, the loading's, the migration's) only a LAN game runs.
@@ -600,7 +600,7 @@ pub extern "C" fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
     }
     md::lobby_read_lock();
     md::lobby_read_unlock();
-    h(O::PhysSetSeed, 0, &[get::<i32>(m, 2) as i64]);
+    crate::physics::set_random_seed(super::globals::get!(gPhysics), get::<i32>(m, 2) as c_long as c_ulong);
     super::world::set_ui_seed(get::<i32>(m, 2) as c_long);
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get::<u8>(m, 1) as u32);
@@ -870,7 +870,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             wstr::add_chat_player_line(a, &line);
             let sound = if a != b { hp(O::SoundObjectGet, 0, &[SOUND_INCOMING_CHAT]) } else { 0 };
             if sound != 0 {
-                h(O::SoundObjectPlay, sound, &[]);
+                md::sound_play(sound);
             }
         }
         EE_NETMSG_WACT_LAST_CHAT => {
@@ -933,7 +933,7 @@ pub extern "C" fn ee_gamecpp_msg_chat_text(text: i64, kind: i64, nonempty: i64) 
 pub extern "C" fn ee_gamecpp_msg_sound(index: i64) {
     let sound = hp(O::SoundObjectGet, 0, &[SOUNDS[index as usize]]);
     if sound != 0 {
-        h(O::SoundObjectPlay, sound, &[]);
+        md::sound_play(sound);
     }
 }
 
@@ -1383,7 +1383,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
     };
     let last_goal = |u: P, q: c_ulong| -> P {
         if (q as i64) < h(O::CxNumGoalQueues, u, &[]) && h(O::FxQueueGoalCount, u, &[q as i64]) != 0 {
-            hp(O::CxQueueBack, u, &[q as i64])
+            md::queue_back(u, q as i64)
         } else {
             0
         }
@@ -1410,7 +1410,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
                     j += 1;
                     continue;
                 }
-                let queued = hp(O::CxQueueBack, unit, &[j as i64]);
+                let queued = md::queue_back(unit, j as i64);
                 if queued != 0 && best_time <= md::goal_creation_time(queued) {
                     best_time = md::goal_creation_time(queued);
                     index = j;
@@ -1427,7 +1427,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
             continue;
         }
         if command == 0xb8 && md::goal_has_location(goal) {
-            h(O::GoalLocation, goal, &[ptr(&mut location)]);
+            h(O::FxGoalLocation, goal, &[ptr(&mut location)]);
             if hp(O::MapTile, 0, &[location.x as c_long as i64, location.y as c_long as i64]) != 0 {
                 ground = super::map::world_ground_point(&location);
                 h(O::UcGroundLocation, unit_class(unit), &[ptr(&mut ground)]);
@@ -1446,14 +1446,14 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
                 break;
             }
             if md::goal_is(goal, GK::kGoalAttackGround) {
-                h(O::GoalLocation, goal, &[ptr(&mut ground)]);
+                h(O::FxGoalLocation, goal, &[ptr(&mut ground)]);
                 h(O::EffAt, 0, &[cptr(&ground), pa(attack_effect), ptr(&mut handle), index as i64]);
                 local(handle);
                 return;
             }
         }
         if command == 0xbb {
-            h(O::GoalLocation, goal, &[ptr(&mut ground)]);
+            h(O::FxGoalLocation, goal, &[ptr(&mut ground)]);
             if (crate::gamecpp::records::goal(goal).kind as i64) == MSG_GOAL_UNLOAD_TRANSPORT {
                 let unload = if md::goal_is(goal, GK::kGoalUnloadTransport) { goal } else { 0 };
                 if unload != 0 {
@@ -1483,7 +1483,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
             }
             h(O::EffUnit, target, &[pa(target_effect), ptr(&mut handle), 0, 0, index as i64]);
         } else {
-            h(O::GoalLocation, goal, &[ptr(&mut ground)]);
+            h(O::FxGoalLocation, goal, &[ptr(&mut ground)]);
             h(O::EffAt, 0, &[cptr(&ground), pa(target_effect), ptr(&mut handle), index as i64]);
         }
         local(handle);
@@ -1501,7 +1501,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
             continue;
         }
         let goal = if h(O::FxQueueGoalCount, unit, &[index as i64]) > 0 {
-            hp(O::CxQueueBack, unit, &[index as i64])
+            md::queue_back(unit, index as i64)
         } else {
             0
         };
@@ -1513,7 +1513,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
             i += 1;
             continue;
         }
-        h(O::GoalLocation, goal, &[ptr(&mut location)]);
+        h(O::FxGoalLocation, goal, &[ptr(&mut location)]);
         ground = super::map::world_ground_point(&location);
         h(O::UcGroundLocation, unit_class(unit), &[ptr(&mut ground)]);
         h(O::EffAt, unit, &[cptr(&ground), pa(move_effect), ptr(&mut handle), index as i64]);

@@ -92,6 +92,15 @@
 #include "ee/EEWorldLayout.h"
 #include "platform/PlatMessage.h"
 #include "ee/EEUIFMainGame.h"
+#include "ee/EEFormation.h"
+#include "ee/EEMessage.h"
+#include "ee/EEUnitBehavior.h"
+#include "ee/EEUGRust.h"
+#include "ee/EESoundObject.h"
+#include "ee/EEMedia.h"
+#include "ee/EEUIFMGMainGroup.h"
+#include "lle/UIForm.h"
+#include "lle/UIManager.h"
 
 // ==== EEAmbientSoundManager.cpp ===================================================================================
 // C:\EEX\Empire Earth\Empire Earth\EEAmbientSoundManager.cpp (name from RTTI EEAmbientSoundManager; no __FILE__).
@@ -598,7 +607,8 @@ EEStartingResources* EEGetResourceLevel(long inIndex)
 
 // ------------------------------------------------------------------------- the state bodies' C++ (gamecpp state.rs)
 
-int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
+int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // below
+extern long& gAutoSaveCount;                 // 0x5308b8 (the auto-save count LoadOrSave passes on; provisional name)
 
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define ST ((EEGameState*)p)
@@ -708,7 +718,73 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::CxSetPoolSize: EEComplexUnit::SetPoolSize((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    default: return EEMessageOp(inOp, p, a, f);   // the message bodies' (EEMessage.cpp)
+    // ---- the message bodies' C++ calls and members (gamecpp message.rs, msg_host.rs, msg_objs.rs, persistent.rs; were
+    // EEMessage.cpp's EEMessageOp, game core round 24): the C++ objects with no Rust path yet (the saved games' C++
+    // functions, the C++ records, actions and events made with new, std::vectors of C++ types, EEPlayer's virtuals
+    // and event list, the goals' and gates' C++ members, the main game form's main group): one statement each
+    case O::MsgLoadSavedGame: return EELoadSavedGameFile(UString(((EEMRecord*)p)->mString), true, a[0] != 0, UString("data\\Saved Games\\"), 1);
+    case O::MsgSaveGame: return SaveGame(UString(((EEMRecord*)p)->mString), (unsigned long)a[0], a[1] != 0, UString("data\\Saved Games\\"));
+    case O::TrimAutoSaves: TrimAutoSaves(UString("AutoSave") + UString("*") + gSavedGameExtension, UString("data\\") + UString("Saved Games\\"), gAutoSaveCount);
+        break;
+    case O::NewStartGameRecord: return P64(static_cast<NEMessage*>(new NEMRecord(kNetMessageStartGame, {(unsigned long)a[0]})));
+    case O::NewChatAction: return P64(static_cast<EEAction*>(new EEAAddChatMessage(((EEMRecord*)p)->mString, a[0] != 0)));
+    case O::NewTimerExpiredEvent: return P64(static_cast<UIEvent*>(new EEScreenEvent(EE_SCREENS_EV_TIMER_EXPIRED)));
+    case O::VecCivUpgradesOfMsg: return P64(new std::vector<EECivUpgrade>(((EEMRecord*)p)->GetList<EECivUpgrade>()));
+    case O::VecCivUpgradesDelete: delete (std::vector<EECivUpgrade>*)p;
+        break;
+    case O::CivRequestUpgrades: EECBRequestUpgrades((unsigned char)a[0], ((EEMRecord*)p)->mString, *(std::vector<EECivUpgrade>*)a[1]);
+        break;
+    case O::PlAddEvent: PL->mEvents.AddEvent(U2DPoint<long>((long)a[0], (long)a[1]), (long)a[2], (EEPlayer*)a[3], (long)a[4], a[5] != 0);
+        break;
+    case O::PlFlareReceived: PL->FlareReceived((EEPlayer*)a[0], U2DPoint<long>((long)a[1], (long)a[2]));
+        break;
+    case O::PlCivAddUpgrades: PL->mCivilization.AddUpgrades(*(std::vector<EECivUpgrade>*)a[0], (long)a[1], true);
+        break;
+    case O::PlAddResource: PL->AddResource((long)a[0], (long)a[1]);
+        break;
+    case O::PlTakeResource: PL->TakeResource((long)a[0], (long)a[1]);
+        break;
+    case O::PlayForLocalSelectionSound: ee_gamecpp_play_for_local(PL, ((EEComplexUnit*)a[0])->mStats->GetSelectionSound(-1));
+        break;
+    case O::WRemovePlayerFromGame: ((EEWorld*)p)->RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
+        break;
+    case O::FormationCreate: return P64(EEFormation::Create((long)a[0]));
+    case O::FormationDereference: ((EEFormation*)p)->Dereference();
+        break;
+    case O::CxQueueAddTime: ((EEComplexUnit*)p)->mGoalQueues[a[0]].AddTime((unsigned long)a[1]);
+        break;
+    case O::BehaviorAt: return P64(EEUnitBehavior::sTable[a[0]]);
+    case O::CxQueueGoal: ((EEComplexUnit*)p)->QueueGoal((EEUnitGoal*)a[0], (long)a[1]);
+        break;
+    case O::NewLocationGoal2D: return P64(static_cast<EEUnitGoal*>(EEUGRust::NewLocation(GE2DPoint(long(a[0]), long(a[1])), false, false, false, 0.0f, false, false)));
+    case O::GoalClone: return P64(((EEUnitGoal*)p)->Clone());
+    case O::UnloadGoalTransport: return P64(((EEUGRust*)p)->GetUnloadTransport());
+    case O::UcUnloadFailedText: return (long)ee_units_uck_dispatch(EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>((EEUnitClass*)p), NULL, 0, 0, 0, NULL);
+    case O::UcAsGate: return P64(EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)p));
+    case O::GateSecondPart: return P64(((EEUnitClass*)p)->GetSecondPart((EEComplexUnit*)a[0]));
+    case O::GateFourthPart: return P64(((EEUnitClass*)p)->GetFourthPart((EEComplexUnit*)a[0]));
+    case O::UcReplantFarm: ((EEUnitClass*)p)->ReplantFarm((EEComplexUnit*)a[0], (EEPlayer*)a[1]);
+        break;
+    case O::ReplaceUnit: return P64(EEReplaceUnit((EEComplexUnit*)p, (unsigned long)a[0], (EEUnitClass*)a[1]));
+    case O::PlaceUnit: EEPlaceUnit((EEComplexUnit*)p, (EEUnitClass*)a[0], (EEPlayer*)a[1], U2DPoint<long>((long)a[2], (long)a[3]), true);
+        break;
+    case O::CanPlace: return EECanPlace(PL, (long)a[0], (GE3DPoint*)a[1], (long)a[2], (long)a[3], 0, 0);
+    case O::EffSetLocalTo: ee_gamecpp_fw_set_local(((EEEffect*)p)->mRecord, (long)a[0]);
+        break;
+    case O::BuildGate: EEBuildGate(*(EETileCoordinate*)a[0], (long)a[1], (long)a[2], (long)a[3]);
+        break;
+    case O::MainFormGroup0: return P64(gUIManager->GetMainGameForm()->mMainGroup);
+    case O::C11MsgNewRecord: return P64(static_cast<NEMessage*>(new EEMRecord((unsigned char*)p)));
+    case O::C11UlongsCount: return (int64_t)((std::vector<unsigned long>*)p)->size();
+    case O::C11UlongsAt: return (int64_t)(*(std::vector<unsigned long>*)p)[a[0]];
+    case O::C11PickUnits: ee_gamecpp_pz_box(&gUnitPicker, (const GERectangle*)a[0], false, gWorld.GetCurrentPlayer(), (long)a[1], (std::vector<unsigned long>*)p);
+        break;
+    case O::LcLongVecNew: return (int64_t)(intptr_t)(new std::vector<long>);
+    case O::LcLongVecDelete: delete (std::vector<long>*)p;
+        break;
+    case O::LcLongVecSize: return (int64_t)((std::vector<long>*)p)->size();
+    case O::LcLongVecAt: return (*(std::vector<long>*)p)[a[0]];
+    default: return EEStartupOp(inOp, p, a, f);   // the start-up's (below)
     }
     return 0;
 }
@@ -1589,7 +1665,7 @@ static FSFileSpec& EEStartupDirectorySpec()
 #define SCREEN_ID gGamePreferences.mSettings.GetScreenID()
 static GEColor sStartupBlack(0.0f, 0.0f, 0.0f);   // the surfaces' clear colour (GESurface::Clear takes a reference)
 
-// The start-up's C++ calls and members (EeGameCpp's start-up section; EEMessage.cpp's EEMessageOp default): one
+// The start-up's C++ calls and members (EeGameCpp's start-up section; EEGameStateOp's default): one
 // statement each
 int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
@@ -1956,7 +2032,10 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EntryNeInitialize: return NEInitialize(*SPEC);
     case O::EntryRegisterNeMessages: NEMessage::RegisterKnownMessages();
         break;
-    case O::EntryRegisterEeMessages: EEMessage::RegisterKnownMessages();
+    // the game's message factory for every game message type (0x41..0xfd: gamecpp msg_objs.rs) and the game
+    // records' deletion (a message's last Dereference: ee_game lle nemsg.rs, by the kind)
+    case O::EntryRegisterEeMessages: NEMessage::RegisterBuilder(0x41, 0xfd, [](unsigned char* inMemory) { return (NEMessage*)ee_gamecpp_msg_build(inMemory); });
+        ee_ne_game_free_register([](void* inMessage) { delete static_cast<EEMRecord*>(static_cast<NEMessage*>(inMessage)); });
         break;
     case O::EntryArchiveCount: return gDataPath->GetArchiveCount();
     case O::EntryArchiveTimestamp: return gDataPath->GetArchive((unsigned long)a[0]).GetTag(UWideString("Timestamp"), WSTR) == kErrorOK;

@@ -1153,3 +1153,14 @@ bool EECombatComputeDamage(int inForm, EEComplexUnit* inUnit, EEUnit* inTarget, 
     return ee_units_cgq_compute_damage(inForm, EEQueryHandleOf(inUnit), EEQueryHandleOf(inTarget), EEObj(inUnit->mUnitClass),
                                        inAttack, inAmmo, inWeapon, inFriendlyFactor, &outAmount);
 }
+
+// inline (header-declared; its COMDAT 0x4c7486 followed its first user EEMSetRallyGoal::Execute, in EEMessage.cpp's
+// range): the unit can attack inClass: its stats' +0xd8 is positive, and the damage table entry of inClass against this
+// class; not inline: other units call it
+bool EEComplexUnit::CanAttackClass(EEUnitClass* inClass)
+{
+    long theTarget;
+    unsigned long theAttacker;
+    return this->mStats->mAttack > 0.0f && (theTarget = this->mUnitClass->mAmmoType, theAttacker = inClass->mFamily, inClass->CanBeAttacked())
+           && EEDamageFactor(theAttacker, theTarget) > 0.0f;
+}

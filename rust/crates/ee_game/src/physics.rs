@@ -430,6 +430,11 @@ fn sa(bytes: &[u8]) -> i64 {
     bytes.as_ptr() as usize as i64
 }
 
+/// `physics->mRandom.SetSeed(seed)`.
+pub(crate) fn set_random_seed(physics: *mut c_void, seed: c_ulong) {
+    h(O::SetRandomSeed, physics as P, &[seed as i64]);
+}
+
 /// The physics' saved block. Each use reads or writes one field; none is held across a C++ call.
 pub(crate) fn rec(p: P) -> *mut EeUnitsPhysicsSaved {
     hp(O::Rec, p, &[]) as *mut EeUnitsPhysicsSaved
