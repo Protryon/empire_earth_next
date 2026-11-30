@@ -29,7 +29,6 @@
 #include "rust/won_net/cfgparser.h"
 #include "rust/won_lobby/rootscreen.h"
 #include "rust/won_lobby/eeglue.h"
-#include "won_parser_box.h" // a stack ConfigParser (the game's is a view)
 
 // ---- the common part: the trace, the numbers, the random draws, the mutation
 
@@ -731,7 +730,7 @@ static void Run()
         for (int aSide = 0; aSide < 2; aSide++) {
             sTrace.clear();
             LobbyConfig c;
-            WON_STACK_PARSER(p);
+            ConfigParser p;
             if (k & 1) c.mDirServers = {"dir1:15101", "dir2:15101"};
             if (k >> 1 & 1) c.mProductName = "EmpireEarth";
             if (k >> 2 & 1) c.mVersion = "2.0";
