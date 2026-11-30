@@ -2,11 +2,15 @@
 //! the selection record, the scroll bar, the key-repeat polls and the two selection rhombi), every method, and from
 //! UI round 15 the lines: `mData` and its drawn copy `mCopyLineArray` are boxed `T`s this object owns, made, copied
 //! and freed through the line type's C++ members ([`EeUiLineOps`], `UILineOps<T>` in lle/UIListBox.h); the C++
-//! template's members are one call each and `mData`/`mCopyLineArray` are views (`UILines<T>`). The per-`T` host
-//! (`UIListBoxRust<T>::Op`) answers only the virtuals (`GetNumLines`, `ChangeSelectionIndex`, `ClearSelection`,
-//! `ProcessDown`/`Up`/`Home`/`End`, `ButtonDown`/`ButtonUp`, `AppendLine`, `DeleteAllEntries`: a subclass's
-//! override runs); every other op goes to the shared host (`ee_ui_list_host`). The string list's (`UILBString`)
-//! draw and type-to-find are here too.
+//! template's members are one call each and `mData`/`mCopyLineArray` are views (`UILines<T>`). Every op goes to
+//! the shared host (`ee_ui_list_host`). The string list's (`UILBString`) draw and type-to-find are here too.
+//!
+//! LLE/UI round 9: the template and its subclasses have no virtuals of their own. A list box is of a kind
+//! ([`EeUiListKind`], set by its class's constructor), and its overridable members ([`EeUiListSlot`]: UIControl's
+//! slots the subclasses overrode, and UIListBox's own once-virtual `AppendStringArray`, `ChangeSelectionIndex`,
+//! `DeleteLine` and `ButtonUp`) are a match on it ([`EeUiList::virt`]): the plain and string lists' bodies here,
+//! the game's kinds (the civilization builder's list, the shells' string list, the WON boxes, the editor's
+//! terrain lists) through the bodies ee_game registers ([`register_list_kinds`]).
 //!
 //! The selection and scrolling algorithms are round 4's `list.rs` with their goldens; this object is their host
 //! ([`ListHost`]).
@@ -153,6 +157,77 @@ pub type EeUiLineEq = unsafe extern "C" fn(*const c_void, *const c_void) -> bool
 
 /// `kErrorNotFound`.
 const ERROR_NOT_FOUND: isize = 3;
+/// `kControlTriggerButtonUp`.
+const TRIGGER_BUTTON_UP: isize = 0x3f0;
+
+/// A list box's class (its constructor sets it; the slots' overrides are a match on it).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeUiListKind {
+    /// `UIListBox<T>` itself.
+    Plain = 0,
+    /// `UILBString` (and `UIFileListBox`, the combo box's list: no overrides of their own).
+    String = 1,
+    /// `EECBUIListBox` (a string list: the civilization builder's).
+    CivBuilder = 2,
+    /// `EEUIShellList` (a string list: the shells' kinds override its slots by their mask).
+    ShellList = 3,
+    /// `EEUICWonNetGamesBox`.
+    WonGames = 4,
+    /// `EEUICWonNetRoomsBox`.
+    WonRooms = 5,
+    /// `EEUICWonNetStatBox`.
+    WonStat = 6,
+    /// `EESEUITerrainColorLB`.
+    TerrainColor = 7,
+    /// `EESEUITerrainTypeLB`.
+    TerrainType = 8,
+}
+
+impl EeUiListKind {
+    /// A `UILBString` (its draw, its type-to-find and its texts' copy).
+    pub fn is_string(self) -> bool {
+        matches!(self, Self::String | Self::CivBuilder | Self::ShellList)
+    }
+}
+
+/// A list box's overridable members (once virtuals: UIControl's slots its subclasses overrode, then UIListBox's
+/// own); `a`, `b`, `c` and `f` as each says.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeUiListSlot {
+    /// `CopyData()`.
+    CopyData = 0,
+    /// `DrawPolygons()`.
+    DrawPolygons = 1,
+    /// `DrawTextA()`.
+    DrawText = 2,
+    /// `UpdateTranslatedKey(a the key's bytes, b the repeat)`.
+    TranslatedKey = 3,
+    /// `GetTabable()`.
+    Tabable = 4,
+    /// `TabbedTo()`.
+    TabbedTo = 5,
+    /// `AppendStringArray(lines)`: `a` the lines, `b` their count, `c` the `std::vector<T>*`.
+    AppendStringArray = 6,
+    /// `ChangeSelectionIndex(a, b & 1 fire, b & 2 scroll to)`.
+    ChangeSelectionIndex = 7,
+    /// `DeleteLine(a)`.
+    DeleteLine = 8,
+    /// `ButtonUp()`.
+    ButtonUp = 9,
+}
+
+/// The game's kinds' overrides (ee_game registers them at start: ee_ui cannot depend on ee_game): `(kind, the
+/// C++ list box, slot, a, b, c, f)` -> `Some(result)` when the kind overrides the slot, `None` for the base's.
+pub type ListKindFn = fn(EeUiListKind, *mut c_void, EeUiListSlot, isize, isize, isize, &mut [f32; 4]) -> Option<isize>;
+
+static LIST_KINDS: std::sync::OnceLock<ListKindFn> = std::sync::OnceLock::new();
+
+/// Registers the game's kinds' overrides (once).
+pub fn register_list_kinds(f: ListKindFn) {
+    let _ = LIST_KINDS.set(f);
+}
 
 /// The line array a view names (`UILines<T>`'s `mWhich`): 0 `mData`, 1 `mCopyLineArray`.
 const LINES_DATA: u32 = 0;
@@ -178,6 +253,10 @@ pub struct EeUiList {
     delay: isize,
     /// The line type's members (none in the goldens: their lines were the C++ template's).
     line_ops: Option<EeUiLineOps>,
+    /// A line's size (`sizeof(T)`: `AppendStringArray`'s stride).
+    stride: usize,
+    /// The class ([`EeUiListKind`]).
+    kind: Cell<EeUiListKind>,
     /// `mData`, `mCopyLineArray`: the boxed lines.
     lines: RefCell<Vec<*mut c_void>>,
     copy: RefCell<Vec<*mut c_void>>,
@@ -216,10 +295,10 @@ impl ListHost for Bridge<'_> {
         self.0.num_lines()
     }
     fn change_selection(&mut self, index: c_ulong, fire: bool, scroll_to: bool) {
-        self.0.host.op(Op::ListChangeSelection, index as isize, fire as isize, scroll_to as isize, 0);
+        self.0.change_selection(index, fire, scroll_to);
     }
     fn clear_selection(&mut self) {
-        self.0.op(Op::ListClearSelection, 0, 0);
+        self.0.update(|f| f.has_selection = false);
     }
     fn has_scroll_bar(&self) -> bool {
         self.0.bar.get() != 0
@@ -313,6 +392,8 @@ impl EeUiList {
             repeat,
             delay,
             line_ops: None,
+            stride: 0,
+            kind: Cell::new(EeUiListKind::Plain),
             lines: RefCell::new(Vec::new()),
             copy: RefCell::new(Vec::new()),
         }
@@ -325,6 +406,7 @@ impl EeUiList {
     /// `data` holds `count` live `T`s of `ops`' type.
     pub unsafe fn set_lines(&mut self, ops: EeUiLineOps, data: *const c_void, count: usize, stride: usize) {
         self.line_ops = Some(ops);
+        self.stride = stride;
         // SAFETY: the contract
         let lines = (0..count).map(|i| unsafe { (ops.clone)((data as *const u8).add(i * stride) as *const c_void) });
         *self.lines.get_mut() = lines.collect();
@@ -496,10 +578,28 @@ impl EeUiList {
         }
     }
 
-    /// The direct path's list ops (`direct::list_op`): the lines' count, text and selection answered here, a line
-    /// appended from text through the virtual `AppendLine`, every other op passed to the host.
+    /// The direct path's list ops (`direct::list_op`): the lines' count, text and selection, a line appended from
+    /// text and the once-virtual members answered here, every other op passed to the host.
     pub fn direct_op(&self, op: Op, a: isize, b: isize, c: isize, f: &mut [f32; 4]) -> isize {
         match op {
+            Op::ListNumLines => self.num_lines() as isize,
+            Op::ListChangeSelection => {
+                self.change_selection(a as c_ulong, b != 0, c != 0);
+                0
+            }
+            Op::ListClearSelection => {
+                self.update(|f| f.has_selection = false);
+                0
+            }
+            Op::ListDeleteAll => {
+                self.delete_all();
+                0
+            }
+            // SAFETY: a live line (the op's contract)
+            Op::ListAppendLine => unsafe {
+                self.append(a as *const c_void);
+                0
+            },
             Op::ListLineCount => self.line_count(LINES_DATA) as isize,
             Op::ListLineText if a >= 0 => self.line_text(a as usize) as isize,
             Op::ListLineText => 0,
@@ -515,9 +615,11 @@ impl EeUiList {
                 // SAFETY: NUL-terminated bytes (the op's contract)
                 let l = unsafe { (ops.from_text)(a as *const c_char) };
                 if !l.is_null() {
-                    self.host.op(Op::ListAppendLine, l as isize, 0, 0, 0);
                     // SAFETY: made above
-                    unsafe { (ops.free)(l) };
+                    unsafe {
+                        self.append(l);
+                        (ops.free)(l)
+                    };
                 }
                 0
             }
@@ -554,9 +656,70 @@ impl EeUiList {
         if bar != 0 {
             self.op(Op::BarSetValue, bar, i as isize);
         }
-        self.host.op(Op::ListChangeSelection, i as isize, 1, 1, 0);
+        self.change_selection(i as c_ulong, true, true);
         self.op(Op::SetDirty, 1, 0);
         0
+    }
+
+    /// The class ([`EeUiListKind`]).
+    pub fn kind(&self) -> EeUiListKind {
+        self.kind.get()
+    }
+
+    /// `ChangeSelectionIndex(index, fire, scroll_to)`: the kind's override, else the base's.
+    fn change_selection(&self, index: c_ulong, fire: bool, scroll_to: bool) {
+        let flags = fire as isize | (scroll_to as isize) << 1;
+        self.virt(EeUiListSlot::ChangeSelectionIndex, index as isize, flags, 0, &mut [0.0; 4]);
+    }
+
+    /// The kind's override of `slot` (the game's kinds' through [`register_list_kinds`]), else the base's: the
+    /// plain list's, a string list's (`UILBString`'s draw, type-to-find and texts' copy).
+    pub fn virt(&self, slot: EeUiListSlot, a: isize, b: isize, c: isize, f: &mut [f32; 4]) -> isize {
+        use EeUiListSlot as S;
+        let kind = self.kind.get();
+        if !matches!(kind, EeUiListKind::Plain | EeUiListKind::String) {
+            if let Some(r) = LIST_KINDS.get().and_then(|k| k(kind, self.host.obj, slot, a, b, c, f)) {
+                return r;
+            }
+        }
+        let string = kind.is_string();
+        match slot {
+            S::CopyData => {
+                if string {
+                    self.op(Op::StringListCopyText, 0, 0);
+                }
+                self.copy_data()
+            }
+            S::DrawPolygons => self.draw_polygons(),
+            S::DrawText if string => self.string_draw(),
+            S::DrawText => {
+                self.draw_scroll_bar_text();
+                self.op(Op::DrawCountDecrement, 0, 0);
+                0
+            }
+            S::TranslatedKey if string => {
+                // SAFETY: NUL-terminated bytes or NULL (the slot's contract)
+                let key = if a == 0 { &[][..] } else { unsafe { CStr::from_ptr(a as *const c_char) }.to_bytes() };
+                self.string_key(key)
+            }
+            S::TranslatedKey => 0,
+            S::Tabable => 1,
+            S::TabbedTo => self.op(Op::SetDirty, 1, 0),
+            S::AppendStringArray => {
+                // SAFETY: `b` live lines at `a` (the slot's contract)
+                unsafe { self.append_n(a as *const c_void, b as usize, self.stride) };
+                0
+            }
+            S::ChangeSelectionIndex => {
+                self.list(|l| l.change_selection_index(a as c_ulong, b & 1 != 0, b & 2 != 0));
+                0
+            }
+            S::DeleteLine => {
+                self.delete_line(a as usize);
+                0
+            }
+            S::ButtonUp => self.op(Op::FireTrigger, TRIGGER_BUTTON_UP, 0),
+        }
     }
 
     fn op(&self, op: Op, a: isize, b: isize) -> isize {
@@ -573,8 +736,13 @@ impl EeUiList {
         self.st.set(s);
     }
 
+    /// `GetNumLines()` (the goldens' lines are their world's: its answer).
     fn num_lines(&self) -> c_ulong {
-        self.op(Op::ListNumLines, 0, 0) as c_ulong
+        if self.line_ops.is_some() {
+            self.line_count(LINES_DATA) as c_ulong
+        } else {
+            self.op(Op::ListNumLines, 0, 0) as c_ulong
+        }
     }
 
     /// One call of the selection algorithms (`list.rs`).
@@ -709,13 +877,13 @@ impl EeUiList {
         if key(9) {
             handled = true;
             if repeat {
-                self.op(Op::ListProcessDown, 0, 0);
+                self.list(|l| l.down());
             }
         }
         if key(8) {
             handled = true;
             if repeat {
-                self.op(Op::ListProcessUp, 0, 0);
+                self.list(|l| l.up());
             }
         }
         if key(6) {
@@ -749,7 +917,7 @@ impl EeUiList {
             self.op(Op::CaptureMouse, 0, 0);
             self.update(|f| f.scroll_bar_captured = true);
         } else if self.st.get().text.contains(self.host.mouse()) {
-            self.op(Op::ButtonDown, 0, 0);
+            self.list(|l| l.button_down());
             self.op(Op::CaptureMouse, 0, 0);
         }
         result
@@ -760,7 +928,7 @@ impl EeUiList {
         if self.fields().scroll_bar_captured {
             result = self.op(Op::PartMouseUp, self.bar.get(), 0);
         } else if self.list(|l| l.up_on_selection()) {
-            self.op(Op::ButtonUp, 0, 0);
+            self.virt(EeUiListSlot::ButtonUp, 0, 0, 0, &mut [0.0; 4]);
         }
         self.op(Op::ReleaseMouse, 0, 0);
         self.update(|f| {
@@ -1112,6 +1280,38 @@ pub unsafe extern "C" fn ee_ui_string_list_key(list: *const EeUiList, key: *cons
     unsafe { (*list).string_key(key) as c_long }
 }
 
+/// The class of the list box (its constructor's).
+///
+/// # Safety
+/// `list` is live.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_list_set_kind(list: *const EeUiList, kind: EeUiListKind) {
+    // SAFETY: the contract
+    unsafe { (*list).kind.set(kind) }
+}
+
+/// The once-virtual member `slot` ([`EeUiListSlot`]): the kind's override, else the base's.
+///
+/// # Safety
+/// `list` is live; `a`, `b`, `c` as the slot says; `f` is NULL or four live floats.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_list_virtual(
+    list: *const EeUiList,
+    slot: EeUiListSlot,
+    a: isize,
+    b: isize,
+    c: isize,
+    f: *mut f32,
+) -> isize {
+    // SAFETY: the contract
+    let mut buf = unsafe { read_buf(f) };
+    // SAFETY: live (the contract); a shared reference: the calls out re-enter
+    let r = unsafe { (*list).virt(slot, a, b, c, &mut buf) };
+    // SAFETY: the contract
+    unsafe { write_buf(f, buf) };
+    r
+}
+
 /// The destructor (after `mData.clear()`): the rest of `DeleteAllEntries`, then the parts deleted; frees the object.
 ///
 /// # Safety
@@ -1122,6 +1322,8 @@ pub unsafe extern "C" fn ee_ui_list_free(list: *mut EeUiList) {
         return;
     }
     crate::direct::forget(crate::direct::Kind::List, list as *const c_void);
+    // SAFETY: the contract; the subclasses' destructors ran: the base's members from here
+    unsafe { (*list).kind.set(EeUiListKind::Plain) };
     // SAFETY: the contract
     unsafe { (*list).release() };
     // SAFETY: the contract

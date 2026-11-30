@@ -427,6 +427,13 @@ pub fn list_op(control: Cpp, op: EeUiOp, a: isize, b: isize, c: isize) -> Option
     Some((r, f))
 }
 
+/// The class of the list box `control` (`None` for another control).
+pub fn list_kind(control: Cpp) -> Option<crate::listobj::EeUiListKind> {
+    let o = find(Kind::List, control) as *const EeUiList;
+    // SAFETY: a live list box
+    (!o.is_null()).then(|| unsafe { (*o).kind() })
+}
+
 /// The list `control`'s line `index` (`GetData(index)` of a `UIListBox<UWideString>`), `None` past the end or for
 /// another control.
 pub fn list_line(control: Cpp, index: isize) -> Option<Vec<u8>> {

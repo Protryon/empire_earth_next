@@ -8,6 +8,53 @@
 #include <stddef.h>
 #include "rust/ui/records.h"
 
+/// A list box's class (its constructor sets it; the slots' overrides are a match on it).
+enum class EeUiListKind : uint32_t {
+  /// `UIListBox<T>` itself.
+  Plain = 0,
+  /// `UILBString` (and `UIFileListBox`, the combo box's list: no overrides of their own).
+  String = 1,
+  /// `EECBUIListBox` (a string list: the civilization builder's).
+  CivBuilder = 2,
+  /// `EEUIShellList` (a string list: the shells' kinds override its slots by their mask).
+  ShellList = 3,
+  /// `EEUICWonNetGamesBox`.
+  WonGames = 4,
+  /// `EEUICWonNetRoomsBox`.
+  WonRooms = 5,
+  /// `EEUICWonNetStatBox`.
+  WonStat = 6,
+  /// `EESEUITerrainColorLB`.
+  TerrainColor = 7,
+  /// `EESEUITerrainTypeLB`.
+  TerrainType = 8,
+};
+
+/// A list box's overridable members (once virtuals: UIControl's slots its subclasses overrode, then UIListBox's
+/// own); `a`, `b`, `c` and `f` as each says.
+enum class EeUiListSlot : uint32_t {
+  /// `CopyData()`.
+  CopyData = 0,
+  /// `DrawPolygons()`.
+  DrawPolygons = 1,
+  /// `DrawTextA()`.
+  DrawText = 2,
+  /// `UpdateTranslatedKey(a the key's bytes, b the repeat)`.
+  TranslatedKey = 3,
+  /// `GetTabable()`.
+  Tabable = 4,
+  /// `TabbedTo()`.
+  TabbedTo = 5,
+  /// `AppendStringArray(lines)`: `a` the lines, `b` their count, `c` the `std::vector<T>*`.
+  AppendStringArray = 6,
+  /// `ChangeSelectionIndex(a, b & 1 fire, b & 2 scroll to)`.
+  ChangeSelectionIndex = 7,
+  /// `DeleteLine(a)`.
+  DeleteLine = 8,
+  /// `ButtonUp()`.
+  ButtonUp = 9,
+};
+
 /// The inward calls (the C++ template's forwarders).
 enum class EeUiListCall : uint32_t {
   /// `CopyData()` (after the per-`T` copy of the lines, op `ListCopyLines`).
@@ -219,6 +266,23 @@ long ee_ui_string_list_draw(const EeUiList *list);
 /// `list` is a live string list's; `key` is NULL or NUL-terminated.
 long ee_ui_string_list_key(const EeUiList *list,
                            const char *key);
+
+/// The class of the list box (its constructor's).
+///
+/// # Safety
+/// `list` is live.
+void ee_ui_list_set_kind(const EeUiList *list, EeUiListKind kind);
+
+/// The once-virtual member `slot` ([`EeUiListSlot`]): the kind's override, else the base's.
+///
+/// # Safety
+/// `list` is live; `a`, `b`, `c` as the slot says; `f` is NULL or four live floats.
+ptrdiff_t ee_ui_list_virtual(const EeUiList *list,
+                             EeUiListSlot slot,
+                             ptrdiff_t a,
+                             ptrdiff_t b,
+                             ptrdiff_t c,
+                             float *f);
 
 /// The destructor (after `mData.clear()`): the rest of `DeleteAllEntries`, then the parts deleted; frees the object.
 ///
