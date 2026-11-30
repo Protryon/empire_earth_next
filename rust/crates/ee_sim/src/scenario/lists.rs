@@ -3,9 +3,10 @@
 //! follows each change: the `Renumber*` (a swap or a delete) and `Remap*` (an old-to-new map) broadcasts over every
 //! element that refers to the list, the element classes' own `Renumber*`/`Remap*` and `EERemapID` included.
 //!
-//! The lists stay the C++ vectors of the C++ objects (the capture, the saves, the trigger round and the editor's
-//! screens read them); the logic reaches them through [`Lists`], one operation each, and holds no reference to an
-//! element across a call (an element is an opaque pointer, its numbers a record borrowed for one statement).
+//! The lists are Rust's (manager.rs `EeScenarioLists`, behind the manager record's `mLists`; once six C++ vectors)
+//! of the C++ objects; the logic reaches them through [`Lists`], one operation each (entry.rs answers the list's own
+//! operations, the C++ the elements' typed ones), and holds no reference to an element across a call (an element
+//! is an opaque pointer, its numbers a record borrowed for one statement).
 
 use std::ffi::{c_void, CStr};
 use std::os::raw::{c_char, c_long, c_ulong};

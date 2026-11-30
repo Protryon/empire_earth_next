@@ -55,6 +55,10 @@ extern "C" {
 
 #[cfg(not(test))]
 fn cpp(op: u32, a: *mut c_void, b: *const c_void, k: i64) -> i64 {
+    // the record is the effect's first base (no vtable since scenario/RTS round 3)
+    if op == EE_SCENARIO_EC_FIELDS {
+        return a as usize as i64;
+    }
     // SAFETY: the statements take the live effects the C++ member passed
     unsafe { ee_scenariocpp_effect(op, a, b, k) }
 }

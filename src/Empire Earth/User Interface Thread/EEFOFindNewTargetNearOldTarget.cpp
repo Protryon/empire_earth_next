@@ -37,7 +37,6 @@
 #include "ee/EEComputerPlayer.h"
 #include "ee/EECombatGoals.h"
 #include "ee/EEMap.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEInfluenceTable.h"
 #include "ee/EEPhysics.h"

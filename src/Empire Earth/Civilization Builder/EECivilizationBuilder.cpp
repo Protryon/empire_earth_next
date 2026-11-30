@@ -33,7 +33,6 @@
 #include "ee/EECommunications.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEUIManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMessage.h"
 #include "ee/EECBUIListBox.h"

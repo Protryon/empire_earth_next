@@ -285,32 +285,6 @@ pub unsafe extern "C" fn ee_units_map_save(
     save(&mut FfiHost { ctx, f }, &Recs { rts, map })
 }
 
-/// `RTSMap::Load` over its record (the virtual slot; `EEMap::Load` runs it inside [`ee_units_map_load`]).
-///
-/// # Safety
-/// As [`ee_units_map_load`] (`map` is not read).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_rts_map_load(
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    rts: *mut EeUnitsRtsMapFields,
-) -> i32 {
-    rts_load(&mut FfiHost { ctx, f }, &Recs { rts, map: std::ptr::null_mut() })
-}
-
-/// `RTSMap::Save` over its record.
-///
-/// # Safety
-/// As [`ee_units_rts_map_load`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_rts_map_save(
-    ctx: *mut c_void,
-    f: EeUnitsPlayerSaveFn,
-    rts: *mut EeUnitsRtsMapFields,
-) -> i32 {
-    rts_save(&mut FfiHost { ctx, f }, &Recs { rts, map: std::ptr::null_mut() })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

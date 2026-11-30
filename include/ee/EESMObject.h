@@ -23,19 +23,19 @@ public:
     EESMObject();
     // Destroys the object (members only)
     // +0x00 (??_G 0x1c6019; the body 0x1c6035)
-    virtual ~EESMObject() {  }
+    ~EESMObject() {  }
     // slot signatures from `ret N` and EEScenarioManager's broadcast hooks
     // Reads the object's units (appended) and filter settings (files before 0.0xcd: attribute ids above Construction
     // Complete move up by 3); returns the first error (ee_scenario save.rs object_load)
     // +0x04 0x1c8284
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_object_io(this, &inFile, inMajorVersion, inMinorVersion, false); }
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_object_io(this, &inFile, inMajorVersion, inMinorVersion, false); }
     // Replaces every occurrence of a unit id in the object's unit list by a new id
     // +0x18 0x1c85a4 (replaces a unit id in mUnits)
-    virtual void ReplaceUnit(long inOldUnit, long inNewUnit) { ee_scenario_en_object_replace_unit(this, inOldUnit, inNewUnit); }
+    void ReplaceUnit(long inOldUnit, long inNewUnit) { ee_scenario_en_object_replace_unit(this, inOldUnit, inNewUnit); }
     // Writes the object's units and filter settings (the parent only for minor version >= 0x2a); returns the first error
     // (ee_scenario save.rs object_save)
     // +0x1c 0x1c85de
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_object_io(this, &outFile, inMajorVersion, inMinorVersion, true); }
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_object_io(this, &outFile, inMajorVersion, inMinorVersion, true); }
     // Copies another object's name and filter settings, and its unit list when it picks units on the map (ee_scenario
     // entry.rs)
     void Copy(const EESMObject& inObject) { ee_scenario_en_object_copy(this, (void*)&inObject); }

@@ -13,7 +13,6 @@
 #include "lle/UIManager.h"
 #include "lle/NESynchronousServer.h"
 #include "lle/NESynchronousClient.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EmpireEarth.h"
