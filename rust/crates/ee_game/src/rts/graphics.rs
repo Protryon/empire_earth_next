@@ -423,6 +423,11 @@ pub unsafe fn construct<C: GraphicsCpp, P: GraphicsPlat>(
         (*f).mLobbySecondaryHeight = 0;
         (*f).mLobbyShownTime = 0;
         *c.lobby_frame_slot(graphics) = core::ptr::null_mut();
+        // the render objects' list empty and EEGraphics' own members cleared before the thread starts (the C++
+        // object's record is not zeroed; EEGraphics' constructor body, gamecpp render_to.rs, makes the event)
+        (*f).mRenderObjectCount = 0;
+        (*f).mMessageQueueDone = core::ptr::null_mut();
+        write_volatile(addr_of_mut!((*f).mLockMode), 0);
     }
     surface_chain(c, graphics, surface);
     let r = p.thread_new(c.thread_slot(graphics), graphics);
