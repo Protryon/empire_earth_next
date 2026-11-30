@@ -10,8 +10,13 @@
 
 extern "C" {
 
-/// `ee_won_eeglue_set_game_host(host)` with the field ops bound to the game's records.
+/// `ee_won_eeglue_set_game_host(host)` with the field ops bound to the game's records, every op first answered by
+/// the game host layer ([`host`]: EELobbyGlueHost.cpp's cases on the game's Rust objects, R6 WON lobby and network
+/// round 45), and the lobby's sounds' host (the sounds' ops are all the game's Rust: [`sound_host`]).
 void ee_app_won_glue_set_game_host(EeWonEeGlueHostFn host);
+
+/// `EEIsLobbyOpen()` (`which` 0) or `EELobbyIsShown()` (1).
+bool ee_app_won_lobby_state(int32_t which);
 
 }  // extern "C"
 

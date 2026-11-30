@@ -14,7 +14,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 
 /// The kind of a Rust-made RefCount (the 32 bits after its count) that is a sound.
-pub const EE_WON_RC_SOUND: u32 = 2;
+pub const EE_WON_RC_SOUND: u32 = ee_won_net::rckind::EeWonRcKind::Sound.raw();
 /// The descriptor's muted flag (`Sound::SetMuted`, `GetMuted`).
 pub const EE_WON_SOUND_MUTED: i32 = 4;
 

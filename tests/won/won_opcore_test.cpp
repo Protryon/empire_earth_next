@@ -185,6 +185,9 @@ static void* sWaitTimer;
 static bool TimerDone() { return static_cast<AsyncOp*>(static_cast<RefCount*>(sWaitTimer))->GetStatus() != WS_Pending; }
 // the timer thread gave the timer back (its entry's reference, released after it finished the timer, on its thread)
 static bool TimerAlone() { return Refs(sWaitTimer) <= 1; }
+// the op held by nothing but the test: a completion run on the core's thread holds the op around its body
+// (WON lobby/net 44) and lets it go just after the timer's last reference (about 1 run in 40 read 2: lobby/net 45)
+static bool OpAlone() { return Refs(R(sOp)) <= 1; }
 static void Release(RustServerOp* inOp)
 {
     if (inOp->GetStatus() == WS_Pending) inOp->Kill(true);
@@ -450,6 +453,7 @@ int main(int argc, char** argv)
             Log("timer done " + N(Num(EE_WON_HOST_OP_STATUS, t)) + " refs " + N(Refs(t)));
             Own("after own timer");
             Call(EE_WON_HOST_RELEASE, t);
+            PumpUntil(OpAlone, 100);
             Log("op refs " + N(Refs(R(p))));
             Release(p);
         }

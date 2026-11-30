@@ -455,6 +455,22 @@ pub mod game {
         group.0.cast()
     }
 
+    /// `EEUnitHandleResolved<EEComplexUnit>(id)` (EEGroup.cpp's `ComplexOf`, `UnitOf`): the registered unit, NULL for
+    /// none
+    fn by_id(id: u32) -> *mut c_void {
+        if id == u32::MAX {
+            std::ptr::null_mut()
+        } else {
+            crate::units::ffi::ee_units_resolve(id)
+        }
+    }
+
+    /// `ee_units_cu_body(what, ComplexOf(unit), a, b, 0)` (units round 19: were EEGroup.cpp's shims)
+    fn cu_body(what: i32, unit: u32, a: i64, b: i64) {
+        // SAFETY: a registered unit is live (the units a body names are alive for its call)
+        unsafe { crate::units::cu_body::game::ee_units_cu_body(what, by_id(unit), a, b, 0) };
+    }
+
     fn view_of<R>(id: u32, f: impl FnOnce(&crate::world::UnitView) -> R) -> Option<R> {
         if id == u32::MAX {
             return None;
@@ -482,24 +498,14 @@ pub mod game {
         fn ee_units_host_wall_release(pieces: *mut c_void);
         fn ee_units_host_unload_warning(player: *mut c_void, x: i64, y: i64);
         fn ee_units_host_can_produce(player: *mut c_void, technology: i32) -> u8;
-        fn ee_units_host_unit_add_farm_target(unit: u32, target: u32);
-        fn ee_units_host_unit_order_build(unit: u32, target: u32);
-        fn ee_units_host_unit_drop_gathered(unit: u32);
         fn ee_units_host_work_farm(farm: u32, unit: u32);
         fn ee_units_host_technology_contains(player: *mut c_void, technology: i32, unit_type: i64) -> u8;
         fn ee_units_host_calamity_cost(class: *mut c_void) -> i64;
-        fn ee_units_host_unit_clear_goals(unit: u32);
         fn ee_units_host_unit_seen_by(unit: u32, player: *mut c_void) -> u8;
         fn ee_units_host_unit_can_attack_class(unit: u32, target: u32) -> u8;
-        fn ee_units_host_unit_clear_goal_queue(unit: u32, queue: i64);
-        fn ee_units_host_unit_clear_all_goal_queues(unit: u32);
         fn ee_units_host_unit_queue_goal(unit: u32, goal: *mut c_void, queue: i64);
-        fn ee_units_host_unit_clear_build_targets(unit: u32);
-        fn ee_units_host_unit_action_changed(unit: u32);
-        fn ee_units_host_unit_halt(unit: u32);
         fn ee_units_host_player_event(player: *mut c_void, x: i64, y: i64, code: i32);
         fn ee_units_host_scenario_game() -> u8;
-        fn ee_units_host_unit_queue_research(unit: u32, technology: i32, front: u8);
         fn ee_units_host_player_class_scale(player_id: i64, unit_type: i32) -> f32;
     }
 
@@ -738,10 +744,10 @@ pub mod game {
             uh::sort_farms(&mut UhGame, farms, x, y, greater)
         }
         fn unit_add_farm_target(&mut self, unit: u32, target: u32) {
-            unsafe { ee_units_host_unit_add_farm_target(unit, target) }
+            cu_body(crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_BUILD_TARGET, unit, by_id(target) as i64, 0)
         }
         fn unit_order_build(&mut self, unit: u32, target: u32) {
-            unsafe { ee_units_host_unit_order_build(unit, target) }
+            cu_body(crate::units::cu_cargo::EE_UNITS_CU_DO_ORDER_REPAIR, unit, by_id(target) as i64, 0)
         }
         fn unit_start_action(&mut self, unit: u32, action: i32) {
             uh::unit_start_action(&mut UhGame, unit, action)
@@ -764,7 +770,7 @@ pub mod game {
             ) != 0
         }
         fn unit_drop_gathered(&mut self, unit: u32) {
-            unsafe { ee_units_host_unit_drop_gathered(unit) }
+            cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_SET_GATHERED_RESOURCE, unit, 0, 0)
         }
         fn work_farm(&mut self, farm: u32, unit: u32) {
             unsafe { ee_units_host_work_farm(farm, unit) }
@@ -832,7 +838,7 @@ pub mod game {
             unsafe { go::remove_unit(&mut GameGroups, grp(group), complex) }
         }
         fn unit_clear_goals(&mut self, unit: u32) {
-            unsafe { ee_units_host_unit_clear_goals(unit) }
+            cu_body(crate::units::cu_life::EE_UNITS_CU_DO_CLEAR_GOALS, unit, 0, 0)
         }
         fn object_hit_points(&mut self, unit: u32) -> i64 {
             view_of(unit, |u| u.hit_points()).unwrap_or(0)
@@ -887,10 +893,24 @@ pub mod game {
             view_of(unit, |u| u.goal_queues().len() as i64).unwrap_or(0)
         }
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
-            unsafe { ee_units_host_unit_clear_goal_queue(unit, queue) }
+            // (the queue an `unsigned long`)
+            cu_body(
+                crate::units::cu_misc::EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE,
+                unit,
+                queue as std::os::raw::c_ulong as i64,
+                0,
+            )
         }
         fn unit_clear_all_goal_queues(&mut self, unit: u32) {
-            unsafe { ee_units_host_unit_clear_all_goal_queues(unit) }
+            // SAFETY: a registered unit is live
+            unsafe {
+                crate::units::cu_small::game::ee_units_cu_small(
+                    crate::units::cu_small::EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES,
+                    by_id(unit),
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
             // SAFETY: the unit takes the goal the host created
@@ -963,13 +983,26 @@ pub mod game {
             crate::units::goals::ee_units_unit_refresh_active_goal(object);
         }
         fn unit_clear_build_targets(&mut self, unit: u32) {
-            unsafe { ee_units_host_unit_clear_build_targets(unit) }
+            cu_body(crate::units::cu_world::EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS, unit, 0, 0)
         }
         fn unit_action_changed(&mut self, unit: u32) {
-            unsafe { ee_units_host_unit_action_changed(unit) }
+            let complex = by_id(unit);
+            // SAFETY: a registered unit is live; its class's ActionChanged
+            unsafe {
+                let class = (*crate::units::rec::unit(complex as u64)).mUnitClass as *mut c_void;
+                crate::units::uck_kinds::game::ee_units_uck_call(
+                    crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
+                    class,
+                    complex,
+                    0,
+                    0,
+                    0,
+                    0.0,
+                )
+            };
         }
         fn unit_halt(&mut self, unit: u32) {
-            unsafe { ee_units_host_unit_halt(unit) }
+            cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_HALT, unit, 0, 0)
         }
         fn unit_load_traits(&mut self, unit: u32) -> u8 {
             uh::unit_load_traits(&mut UhGame, unit)
@@ -1047,7 +1080,21 @@ pub mod game {
             .unwrap_or((0, 0, false))
         }
         fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
-            unsafe { ee_units_host_unit_queue_research(unit, technology, front as u8) }
+            // SAFETY: a registered unit is live
+            unsafe {
+                crate::units::cu_more::game::ee_units_cu_more(
+                    crate::units::cu_more::EE_UNITS_CUM_DO_QUEUE_RESEARCH,
+                    by_id(unit),
+                    i64::from(technology),
+                    i64::from(front),
+                    0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
         }
         fn player_hack_class(&mut self, player: HostRef) -> i32 {
             // SAFETY: as player_num_capitols

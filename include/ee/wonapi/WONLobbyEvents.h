@@ -24,6 +24,14 @@ public:
     virtual ~LobbyRustEvent() { ee_won_lobbyevt_free(this->mEvt); }
     EeWonLobbyEvt* mEvt;
 };
+#ifndef EE_LOBBYEVT_STANDIN
+// the controls' events are Rust-made in the game (ctlgame.rs, lobbyevt.rs new_event: R6 WON lobby/net 45), their mEvt
+// where the Rust-made component event keeps its subclass member
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(LobbyRustEvent, mEvt) == EE_WON_COMP_EVENT_EXT_AT, "compobj.rs EeWonCompEvent ext");
+#pragma clang diagnostic pop
+#endif
 // a member's value: a number, an object (no reference added), an address's value
 inline intptr_t LobbyEvtGet(const ComponentEvent* e, LobbyEvtField f)
 { return ee_won_lobbyevt_get(static_cast<const LobbyRustEvent*>(e)->mEvt, f); }

@@ -193,6 +193,26 @@ pub unsafe extern "C" fn ee_won_lobbyrun_call(host: EeWonRunHostFn, run: EeWonRu
     call(run, a, &op)
 }
 
+/// The game's host (WONLobbyPrv.cpp's RunHost, registered at its static initialisation: R6 WON lobby and network
+/// round 45, when the C++ LobbyRun, LobbySuspend, LobbyResume and LobbyStart forwards went).
+static GAME_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Registers the game's host.
+#[no_mangle]
+pub extern "C" fn ee_won_lobbyrun_register(host: EeWonRunHostFn) {
+    GAME_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Release);
+}
+
+/// One of the lobby's run functions in the game (`LobbyRun()` ... over the registered host).
+pub fn game_run(run: EeWonRunCall) -> isize {
+    let h = GAME_HOST.load(std::sync::atomic::Ordering::Acquire);
+    // SAFETY: 0 or the host function `ee_won_lobbyrun_register` stored
+    let host: EeWonRunHostFn =
+        (h != 0).then(|| unsafe { std::mem::transmute::<usize, unsafe extern "C" fn(EeWonRunOp, isize) -> isize>(h) });
+    // SAFETY: the registered host answers the ops
+    unsafe { ee_won_lobbyrun_call(host, run, 0) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,6 +226,9 @@ mod tests {
         };
         // the run state is lobbyprv.rs's process-wide state: wait out its tests that make a lobby
         let _turn = crate::lobbyprv::tests::LOBBY.lock().unwrap_or_else(|e| e.into_inner());
+        // without a lobby, whatever ran before (a lobby another test left, its run mode set by the run loop test,
+        // adds the exit's window ops)
+        crate::lobbyprv::tests::no_lobby();
         let r = call(c, a, &op);
         (r, log.into_inner())
     }

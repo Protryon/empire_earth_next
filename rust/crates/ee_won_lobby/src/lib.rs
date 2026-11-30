@@ -10,6 +10,7 @@ mod chat_golden;
 pub mod chatctl;
 pub mod chatlink;
 pub mod chatobj;
+mod ctlgame;
 pub mod dialogs;
 pub mod dirread;
 pub mod dlglogic;

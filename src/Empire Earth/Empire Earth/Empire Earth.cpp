@@ -56,7 +56,6 @@
 #include "ee/EECPASGFlags.h"
 #include "ee/EEGraphicEffect.h"
 #include "lle/UResourceFile.h"
-#include "ee/EEHumanPlayer.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEGameState.h"
 #include "ee/EECPEngine.h"
@@ -664,8 +663,8 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     // the players
     case O::PlSetNameFromSlot: PL->mName = ((EEGameOptionsPlayer*)a[0])->mName;
         break;
-    case O::NewWorldPlayer: return P64(static_cast<EEPlayer*>(new EEHumanPlayer(UWideString("World"), 0)));
-    case O::NewHumanPlayerNamed: return P64(static_cast<EEPlayer*>(new EEHumanPlayer(SLOT->mName, (unsigned long)a[0])));
+    case O::NewWorldPlayer: return P64(EEPlayer::NewHuman(UWideString("World"), 0));
+    case O::NewHumanPlayerNamed: return P64(EEPlayer::NewHuman(SLOT->mName, (unsigned long)a[0]));
     case O::PlSetCivilizationPoints: PL->SetCivilizationPoints((long)a[0]);
         break;
     case O::ResourceLevelAmount: return EEGetResourceLevel((long)a[0])->mAmounts[a[1]];
@@ -698,13 +697,13 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::PlAddEvent: PL->mEvents.AddEvent(U2DPoint<long>((long)a[0], (long)a[1]), (long)a[2], (EEPlayer*)a[3], (long)a[4], a[5] != 0);
         break;
-    case O::PlFlareReceived: PL->FlareReceived((EEPlayer*)a[0], U2DPoint<long>((long)a[1], (long)a[2]));
+    case O::PlFlareReceived: ee_units_player_flare_received(PL, (EEPlayer*)a[0], (long)a[1], (long)a[2]);
         break;
     case O::PlCivAddUpgrades: PL->mCivilization.AddUpgrades(*(std::vector<EECivUpgrade>*)a[0], (long)a[1], true);
         break;
-    case O::PlAddResource: PL->AddResource((long)a[0], (long)a[1]);
+    case O::PlAddResource: ee_units_player_add_resource(PL, (long)a[0], (long)a[1]);
         break;
-    case O::PlTakeResource: PL->TakeResource((long)a[0], (long)a[1]);
+    case O::PlTakeResource: ee_units_player_take_resource(PL, (long)a[0], (long)a[1]);
         break;
     case O::PlayForLocalSelectionSound: ee_gamecpp_play_for_local(PL, ((EEComplexUnit*)a[0])->mStats->GetSelectionSound(-1));
         break;
@@ -753,7 +752,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::SsNewRemovePlayer: return P64(static_cast<EEAction*>(new EEARemovePlayer((unsigned char)a[0], a[1] != 0)));
     case O::SsNewBootClient: return P64(static_cast<EEAction*>(new EEABootClientFromCanceledGame((long)a[0])));
     case O::SsNewServerMigration: return P64(static_cast<EEAction*>(new EEAServerMigration));
-    case O::SsPlNameFromMsg: static_cast<EEHumanPlayer*>(PL)->SetName(((EEMRecord*)a[0])->mString);
+    case O::SsPlNameFromMsg: PL->mHumanName = ((EEMRecord*)a[0])->mString;
         break;
     // game core round 24, fork E (were EEGameLog.cpp's; gamecpp ambient_io.rs, weather.rs): the ambient sounds'
     // std::vector and the environment manager's storms (C++ objects and a std::vector of them)
@@ -919,7 +918,7 @@ void EEWorld::GetChecksum(ESChecksum& ioChecksum)
 // Returns the calamity helper's contagion (plague) manager
 EEContagionManager* EEWorld::GetContagionManager()
 {
-    return (static_cast<EEPCalamityHelper*>(this->mCalamityHelper))->mContagionManager;
+    return this->mCalamityHelper->mContagionManager;
 }
 
 // Returns whether a map tile's height is below 0
@@ -1028,14 +1027,11 @@ extern "C" {
 EeRtsWorldFields* ee_rtswcpp_fields(EEWorld* inWorld) { return inWorld; }
 bool ee_rtswcpp_player_is_active(EEPlayer* inPlayer) { return inPlayer->IsActive() == true; }
 void ee_rtswcpp_player_recount(EEPlayer* inPlayer) { inPlayer->RecountPopulation(); }
-void ee_rtswcpp_player_delete(EEPlayer* inPlayer) { delete inPlayer; }
-void ee_rtswcpp_player_clear(EEPlayer* inPlayer) { inPlayer->Clear(); }
+void ee_rtswcpp_player_delete(EEPlayer* inPlayer) { EEPlayer::Delete(inPlayer); }
 void ee_rtswcpp_player_checksum(EEPlayer* inPlayer, ESChecksum* ioChecksum) { inPlayer->GetChecksum(*ioChecksum); }
 RTSUnit* ee_rtswcpp_player_unit(EEPlayer* inPlayer, unsigned long inUnitID) { return inPlayer->GetUnit(inUnitID); }
 void ee_rtswcpp_map_delete(EEMap* inMap) { delete inMap; }
 void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlayers) { ioChecksum->AddChecksum("RTSWorld", inPlayers); }
-void ee_rtswcpp_unit_reference(RTSUnit* inUnit) { inUnit->Reference(); }
-void ee_rtswcpp_unit_dereference(RTSUnit* inUnit) { inUnit->Dereference(); }
 }
 
 // ------------------------------------------------------------------------- the world bodies' C++ (gamecpp world.rs)
@@ -1062,7 +1058,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     // the world's members (an address for each plain one)
     case O::WFirstUnit: return P64(W->mUnits.mFirst);
     case O::WUnitsHead: return P64(reinterpret_cast<RTSUnit*>(&W->mUnits));
-    case O::WCalamityList: return P64(static_cast<EEPCalamityHelper*>(W->mCalamityHelper)->mCalamities);
+    case O::WCalamityList: return P64(W->mCalamityHelper->mCalamities);
     case O::WCampaignNameLength: return W->mGameOptions.mCampaignName.GetLength();
     // the world's own setters and calls
     case O::WSetFirstUnitRaw: W->mUnits.mFirst = (RTSUnit*)a[0];
@@ -1105,9 +1101,9 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::WSetGameSpeed: W->SetGameSpeed(f[0]);
         break;
-    case O::WSetCalamityHelper: if ((FSPersistent*)a[0] != W->mCalamityHelper) {   // 0x13c1ad: the same object is kept
+    case O::WSetCalamityHelper: if ((EEPCalamityHelper*)a[0] != W->mCalamityHelper) {   // 0x13c1ad: the same object is kept
             delete W->mCalamityHelper;
-            W->mCalamityHelper = (FSPersistent*)a[0];
+            W->mCalamityHelper = (EEPCalamityHelper*)a[0];
         }
         break;
     case O::WOptionsPlayerColorFix: W->mGameOptions.mPlayers[a[0] - 1].mColor = EEColorTable::FindIndex(W->mPlayers[a[0]]->mColor);
@@ -1138,8 +1134,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PlLoadFrom: PL->EEPlayer::Load((unsigned long)a[0], (unsigned long)a[1], *(FSMemoryFile*)a[2]);
         break;
-    case O::PlRepairPointers: PL->RepairPointers((unsigned long)a[0], (unsigned long)a[1]);
-        break;
     case O::PlUpgradeLoadMedia: PL->mUnitClassUpgrades[a[0]]->LoadMedia(PL, (long)a[1]);
         break;
     case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->UnloadMedia(PL);
@@ -1163,7 +1157,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PlCivSetName: PL->mCivilization.SetName(*(UWideString*)a[0]);
         break;
-    case O::PlRefreshTownGroups: PL->RefreshTownGroups();
+    case O::PlRefreshTownGroups: ee_units_player_refresh_town_groups(PL);
         break;
     case O::PlAddOwnSight: PL->AddOwnSight((EEMapTile*)a[0], (long)a[1], (long)a[2]);
         break;
@@ -1172,15 +1166,15 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::PlRestartTowns: PL->RestartTowns();
         break;
     case O::PlIsHuman: return PL->IsHuman();
-    case O::HumanGetName: *(UWideString*)a[0] = static_cast<EEHumanPlayer*>(PL)->GetName();
+    case O::HumanGetName: *(UWideString*)a[0] = PL->mHumanName;
         break;
-    case O::HumanSetName: static_cast<EEHumanPlayer*>(PL)->SetName(*(UWideString*)a[0]);
+    case O::HumanSetName: PL->mHumanName = *(UWideString*)a[0];
         break;
-    case O::PlDelete: delete PL;
+    case O::PlDelete: EEPlayer::Delete(PL);
         break;
-    case O::NewHumanPlayer: return P64(static_cast<EEPlayer*>(new EEHumanPlayer));
+    case O::NewHumanPlayer: return P64(EEPlayer::NewHuman());
     case O::NewComputerPlayer: return P64(static_cast<EEPlayer*>(new EEComputerPlayer(*(UWideString*)p, (unsigned long)a[0])));
-    case O::CpRefreshResourceCenters: ((EEComputerPlayer*)p)->RefreshResourceCenters();
+    case O::CpRefreshResourceCenters: ee_cp_pl_refresh_resource_centers((uint64_t)(uintptr_t)static_cast<EEPlayer*>((EEComputerPlayer*)p));
         break;
     case O::SaveHasTowns: return EESaveHasTowns((unsigned long)a[0], (unsigned long)a[1]);
     case O::PlayerShareBonus: EEPlayerShareBonus(a[0] != 0);
@@ -1264,7 +1258,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::CalamitiesRestore: USingleton<EECalamityManager>::GetInstance()->Restore(((EEGameState*)a[0])->mMajorVersion, ((EEGameState*)a[0])->mMinorVersion, *(std::vector<EECalamity*>*)p);
         break;
-    case O::NewCalamityHelper: return P64(static_cast<FSPersistent*>(new EEPCalamityHelper));
+    case O::NewCalamityHelper: return P64(new EEPCalamityHelper);
     case O::SoundSetMuted: gSoundManager->SetIsMuted(a[0] != 0);
         break;
     case O::WonNetClearGameList: ee_won_wonnet_call(gWonNet, EeWonNetCall::ClearGameList, 0, 0, 0);

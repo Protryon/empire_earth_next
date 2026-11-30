@@ -38,6 +38,7 @@ pub use crate::units::group_obj::EeUnitsGroup;
 pub use crate::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsGhostFields};
 pub use crate::units::physics_save::EeUnitsPhysicsSaved;
 pub use crate::units::player_civ::{EeCivUpgradeList, EeGameCivFields};
+pub use crate::units::player_kind::EeUnitsPlayerKind;
 pub use crate::units::player_objects::{EeRtsUnitBucket, EeUnitsPlayerNames, EeUnitsPlayerObjects};
 pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
@@ -146,8 +147,8 @@ pub struct EeWorldFields {
     /// "The Scenario Manager"
     pub mScenarioManager: *mut x::EeCxxScenarioManager,
     pub mEnvironmentManager: *mut x::EeCxxEnvironmentManager,
-    /// deleted through slot +0x10; its +0xc is the contagion manager
-    pub mCalamityHelper: *mut x::EeCxxPersistent,
+    /// the saved calamities (its +0xc is the contagion manager)
+    pub mCalamityHelper: *mut x::EeCxxCalamityHelper,
     /// all 1
     pub mUB30: [c_long; 10],
     /// 2

@@ -26,7 +26,7 @@ RS = ROOT / "rust" / "crates"
 # without a case and why)
 CHECKS = [
     dict(enum="EeWonLobbyCtlOp", header="won_lobby/lobbyctl.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp", LOBBY / "EELobbyGlueHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp", LOBBY / "EELobbyGlueHost.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "modelobj.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "persistobj.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "rows.rs", "ctl_op"),
@@ -34,6 +34,8 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "rows.rs", "text_row_op"),
                (RS / "ee_won_lobby" / "src" / "lobbyevt.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "ctl_op"),
+               # the widgets', settings', strings' and events' cases (R6 WON lobby/net 45)
+               (RS / "ee_won_lobby" / "src" / "ctlgame.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "lobbyctl.rs", "game_string_op"),
                (RS / "ee_won_lobby" / "src" / "lobbyctl.rs", "game_image_op"),
                # the cases whose statements are Rust (R6 WONLobby round 29)
@@ -82,45 +84,45 @@ CHECKS = [
                            for v in ("Config", "Res", "Image", "Font", "Sound", "Component")}),
     # the lobby events' members are read in Rust (R6 WONLobby round 18)
     dict(enum="EeWonLobbyCtlEvField", header="won_lobby/lobbyctl.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "lobbyevt.rs", "ctl_op"),
                # a WONGUI event's chat link: hostops.rs picks it (EvTlaLink, R6 WON round 35)
                (RS / "ee_won_lobby" / "src" / "hostops.rs", "split_op", True)],
          allowed={}),
     dict(enum="EeWonLobbyCtlItemField", header="won_lobby/lobbyctl.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "rows.rs", "ctl_op"),
                # the host's fields, one op each (R6 WON round 35)
                (RS / "ee_won_lobby" / "src" / "hostops.rs", "item_op", True)], allowed={}),
     # the C++ makes these (CtlEventOf maps a ComponentEvent's type to one): each must be made somewhere
     dict(enum="EeWonLobbyCtlEvent", header="won_lobby/lobbyctl.h", mentions=True,
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          # the event's type maps to them in Rust (R6 WONLobby round 29: evmap.rs)
          rust=[(RS / "ee_won_lobby" / "src" / "evmap.rs", "ctl_event_of", True)], allowed={}),
     dict(enum="EeWonLobbyCtlType", header="won_lobby/lobbyctl.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"], rust=[], allowed={}),
+         hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
     # the strings go out as resource rows (R6 WONLobby round 17): each named in its table
     dict(enum="EeWonLobbyCtlString", header="won_lobby/lobbyctl.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "lobbyctl.rs", "string_row", True)],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "lobbyctl.rs", "string_row", True)],
          allowed={}),
     dict(enum="EeWonLobbyPopupString", header="won_lobby/lobbypopup.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "lobbypopup.rs", "string_row", True)],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "lobbypopup.rs", "string_row", True)],
          allowed={}),
     # the dialogs' strings: the lobby's as rows, the EE game's two by the host (EeString); Empty is the original's
     # empty default
     dict(enum="EeWonLobbyDlgString", header="won_lobby/lobbydlg.h", mentions=True,
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "lobbydlg.rs", "string_row", True)],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "lobbydlg.rs", "string_row", True)],
          allowed={"Empty": "the original switch's empty default (string_row None, EeString's empty answer)"}),
     dict(enum="EeWonLobbyCtlImage", header="won_lobby/lobbyctl.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "rows.rs", "icon_res", True)],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "rows.rs", "icon_res", True)],
          allowed={}),
     dict(enum="EeWonLobbyCtlClientTest", header="won_lobby/lobbyctl.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "rows.rs", "client_is")], allowed={}),
+         hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "rows.rs", "client_is")], allowed={}),
     dict(enum="EeWonLobbyCtlPref", header="won_lobby/lobbyctl.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "persistobj.rs", "pref_flag")],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "persistobj.rs", "pref_flag")],
          allowed={}),
     dict(enum="EeWonLobbyCtlLinkField", header="won_lobby/chatctl.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "link_op", True)], allowed={}),
     dict(enum="EeWonRouteLogicOp", header="won_lobby/routelogic.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],
@@ -141,13 +143,14 @@ CHECKS = [
                      "over modelbuf.rs summary_bytes); netlogicops.rs's composition of it reaches the drivers' hosts only"
                   for v in ("BufNew", "GameWriteSummary", "ConnCreateGameObject")}),
     dict(enum="EeWonLobbyDlgOp", header="won_lobby/lobbydlg.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp", LOBBY / "EELobbyGlueHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp", LOBBY / "EELobbyGlueHost.cpp"],
          rust=[# the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
                (RS / "ee_won_lobby" / "src" / "hostops.rs", "dlg_ref"),
                (RS / "ee_won_lobby" / "src" / "lobbydlg.rs", "game_op"),
                (RS / "ee_won_lobby" / "src" / "lobbydlg.rs", "comp_op"),
                # the widget ops through the widget registry (R6 WONLobby round 19)
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "dlg_op"),
+               (RS / "ee_won_lobby" / "src" / "ctlgame.rs", "dlg_op"),
                # a lobby game's setters and reads (R6 WON lobby/net round 44)
                (RS / "ee_won_lobby" / "src" / "modelobj.rs", "dlg_op"),
                # the compound cases composed in Rust over one-statement cases (R6 WON round 34)
@@ -155,9 +158,10 @@ CHECKS = [
                # the texts and the events' members (R6 WON GUI round 40)
                (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "dlg_op")], allowed={}),
     dict(enum="EeWonLobbyPopupOp", header="won_lobby/lobbypopup.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "modelobj.rs", "popup_op"),
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "popup_op"),
+               (RS / "ee_won_lobby" / "src" / "ctlgame.rs", "popup_op"),
                (RS / "ee_won_lobby" / "src" / "lobbypopup.rs", "game_string_op"),
                # the lobby config's reads from its record (R6 WON lobby and network round 41)
                (RS / "ee_won_lobby" / "src" / "lobbypopup.rs", "op"),
@@ -230,7 +234,9 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "eeglue.rs", "op"),
                # the options' and players' plain fields on their records (R6 WON lobby and network round 41)
                (RS / "ee_game" / "src" / "won_glue.rs", "field"),
-               (RS / "ee_game" / "src" / "won_glue.rs", "set")],
+               (RS / "ee_game" / "src" / "won_glue.rs", "set"),
+               # the cases on the game's Rust objects, ahead of the C++ host (R6 WON lobby and network round 45)
+               (RS / "ee_game" / "src" / "won_glue.rs", "host")],
          allowed={v: "R6 WON GUI round 40: the game's StringUnits reads the units in place (gluesplit.rs); won_split32's world answers it"
                   for v in ("StringLength", "StringUnitAt")}),
     dict(enum="EeWonDlgLogicOp", header="won_lobby/dlglogic.h",
@@ -251,6 +257,9 @@ CHECKS = [
          # whether we host the game, over the staging logic (R6 WON lobby and network round 41)
          rust=[(RS / "ee_won_lobby" / "src" / "netdisp.rs", "game_op")], allowed={}),
     # running the lobby (R6 WON round 32: lobbyrun.rs; LobbyRunState.cpp's host)
+    # the lobby's sounds' host: all of it Rust in the game (ee_game won_glue.rs, R6 WON lobby and network round 45)
+    dict(enum="EeWonEeSoundOp", header="won_lobby/eesound.h", hosts=[],
+         rust=[(RS / "ee_game" / "src" / "won_glue.rs", "sound_host")], allowed={}),
     dict(enum="EeWonRunOp", header="won_lobby/lobbyrun.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],
          # the pings over the lobby's ping logic (R6 WON lobby and network round 41); the lobby music and the logon
@@ -306,9 +315,9 @@ CHECKS = [
     dict(enum="EeWonModelBufOp", header="won_lobby/modelbuf.h", hosts=[],
          rust=[(RS / "ee_won_lobby" / "src" / "modelbuf.rs", "game_op"),
                (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "buf_op")], allowed={}),
-    dict(enum="EeWonChatLinkOp", header="won_lobby/chatlink.h", hosts=[LOBBY / "LobbyNetCtrlHost.cpp"], rust=[], allowed={}),
+    dict(enum="EeWonChatLinkOp", header="won_lobby/chatlink.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
     dict(enum="EeWonLobbyCfgRdOp", header="won_lobby/lobbycfgrd.h",
-         hosts=[LOBBY / "LobbyNetCtrlHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "cfgrd_ref")], allowed={}),
     # R6 WON round 34 (net): the model's directory reads (dirread.rs)
     dict(enum="EeWonDirReadOp", header="won_lobby/dirread.h", hosts=[],
@@ -319,8 +328,9 @@ CHECKS = [
     dict(enum="EeWonLogicMgrOp", header="won_lobby/logicmgr.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "logicmgr_ref")], allowed={}),
     dict(enum="EeWonErrScreenOp", header="won_lobby/errscreen.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
     # R6 WON GUI round 35: the cursors' calls out (cursorobj.rs)
-    dict(enum="EeWonCursorOp", header="won_gui/cursorobj.h", hosts=[GUI / "WindowManager.cpp"],
-         rust=[(RS / "ee_won_gui" / "src" / "cursorobj.rs", "host", True)], allowed={}),
+    # R6 WON GUI round 49: the game's host is Rust's (cursorobj.rs ee_won_cursor_game_host; the handles Rust-made)
+    dict(enum="EeWonCursorOp", header="won_gui/cursorobj.h", hosts=[],
+         rust=[(RS / "ee_won_gui" / "src" / "cursorobj.rs", "ee_won_cursor_game_host")], allowed={}),
 ]
 
 

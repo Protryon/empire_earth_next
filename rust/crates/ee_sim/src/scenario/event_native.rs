@@ -35,8 +35,6 @@ mod sys {
     use std::os::raw::{c_long, c_ulong};
 
     extern "C" {
-        pub fn ee_rtsucpp_sight_on(unit: *mut c_void);
-        pub fn ee_rtsucpp_sight_off(unit: *mut c_void);
         pub fn ee_screenscpp_mg_button_object(index: u32) -> usize;
         pub fn ee_screenscpp_aec_media_at(index: u64) -> usize;
         pub fn ee_screenscpp_civh_variant_factor(kind: i64) -> f32;
@@ -121,11 +119,11 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 0
             }
             EE_SCENARIO_EV_SIGHT_OFF => {
-                sys::ee_rtsucpp_sight_off(ptr(a[0]));
+                crate::units::unit_calls::shims::sight_off_here(ptr(a[0]) as usize);
                 0
             }
             EE_SCENARIO_EV_SIGHT_ON => {
-                sys::ee_rtsucpp_sight_on(ptr(a[0]));
+                crate::units::unit_calls::shims::sight_on_here(ptr(a[0]) as usize);
                 0
             }
             EE_SCENARIO_EV_SET_FLIGHT => {

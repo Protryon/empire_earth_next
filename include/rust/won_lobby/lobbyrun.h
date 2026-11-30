@@ -72,6 +72,9 @@ extern "C" {
 /// `host` answers the ops (RunHost).
 ptrdiff_t ee_won_lobbyrun_call(EeWonRunHostFn host, EeWonRunCall run, ptrdiff_t a);
 
+/// Registers the game's host.
+void ee_won_lobbyrun_register(EeWonRunHostFn host);
+
 }  // extern "C"
 
 #endif  // EE_RUST_WON_LOBBY_LOBBYRUN_H

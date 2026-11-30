@@ -19,7 +19,8 @@
 #include "rust/sim/records.h"
 
 class ESChecksum;
-class RTSUnit;
+class EEUnit;
+typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 class TSReadWriteLock;
 
 class EEGhostUnit;

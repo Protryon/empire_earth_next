@@ -1226,6 +1226,15 @@ fn game_host_op(t: isize, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d:
         };
     };
     Some(match op {
+        // `ImageComponent* i = new ImageComponent; i->mStretch = true; i->SetImage((Image*)a)` (R6 WON GUI round 49:
+        // Rust-made, compmade.rs)
+        EeWonShellHostOp::NewStretchImage => {
+            let i = crate::compmade::new_image_component(0, false);
+            // SAFETY: the new image component's stretch flag
+            unsafe { *((i as usize + crate::records::EE_WON_COMPONENT_SIZE + 9) as *mut bool) = true };
+            crate::compmade::image_set(i, a, None);
+            i
+        }
         // a same-size layout over a, b and c run once on the widget
         EeWonShellHostOp::SameSize => {
             let init = crate::layoutobj::basic_init(LK::SameSize, 0, 0, 0, 0, 0, true, true);

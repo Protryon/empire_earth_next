@@ -12,8 +12,8 @@ use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 #[repr(C)]
 #[derive(Default)]
 struct Fake {
-    /// laid out as `ComplexUnitHead` (world heads.rs): UReferenceCounter, then the three records
-    counter: [usize; 2],
+    /// laid out as `ComplexUnitHead` (world heads.rs): the reference count, then the three records
+    counter: usize,
     rts: EeUnitsRtsUnitFields,
     unit: EeUnitsUnitFields,
     complex: EeUnitsComplexUnitFields,

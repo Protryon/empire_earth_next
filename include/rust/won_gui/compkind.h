@@ -22,6 +22,8 @@ enum class EeWonPaintLayer : uint32_t {
   Browser,
   /// MSButtonBase: the text's hook and the text, its wrapped text's (`mText`)
   MsText,
+  /// RectangleComponent3D: its paint (no base), the members compmade.rs `Rect3D` at the component's end
+  Rectangle3D,
 };
 
 /// A layer's function: the call `k` on the component `me` whose layer holds `obj`; it sets `*done = false` for a

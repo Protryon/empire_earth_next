@@ -12,12 +12,10 @@ d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 161825 16d346 Empire Earth/Player/EEPlayer.cpp
 16f892 1afa90 Empire Earth/Scenario Editor/EEUIFScenarioEditor.cpp
 1afa90 1cba2f Empire Earth/Scenario Manager/EEScenarioManager.cpp
-1f1f19 1f57d3 Empire Earth/Units/EEComplexDoppelganger.cpp
-1f57d3 201d85 Empire Earth/Units/EEComplexUnit.cpp
+1f1f19 201d85 Empire Earth/Units/EEComplexUnit.cpp
 205eda 20834c Empire Earth/Units/EEGroup.cpp
 22d95f 22f272 Empire Earth/Units/EEUnitAI.cpp
 22f272 23a5bf Empire Earth/Units/EEUnitClass.cpp
-23d7c0 23dd54 RTS Engine/Units/RTSUnit.cpp
 23dd54 2544e9 Empire Earth/User Interface Thread/EEFOFindNewTargetNearOldTarget.cpp
 254911 27aa0b Empire Earth/User Interface Thread/EEUserInterface.cpp
 27efca 27fdfe Empire Earth/Civilization Builder/EECivilizationBuilder.cpp

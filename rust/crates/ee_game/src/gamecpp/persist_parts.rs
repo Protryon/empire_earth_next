@@ -85,17 +85,6 @@ pub extern "C" fn ee_gamecpp_pph_from_world(helper: *mut c_void, world: *mut c_v
     f.mMaxPlayers = max as c_ulong;
 }
 
-/// `EEPPlayerHelper::GetChecksum`: every player's checksum and the local player index.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pph_checksum(helper: *const c_void, checksum: *mut c_void) {
-    let helper = helper as P;
-    let n = h(O::PsPphPlayerCount, helper, &[]);
-    for i in 0..n {
-        h(O::PphPlayerChecksum, hp(O::PsPphPlayerAt, helper, &[i]), &[checksum as i64]);
-    }
-    h(O::PphChecksumLocal, checksum as P, &[fields(helper).mLocalPlayerIndex as i64]);
-}
-
 /// `EEPPlayerHelper::GetLocalPlayerIndex`: the loaded local player index; 13 unless the chunk was loaded.
 ///
 /// # Safety
@@ -205,7 +194,14 @@ fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong, v: [i64; 2])
         _ => 0,
     };
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
-    r = if pl == 0 { PF_FAILED } else { h(O::PphPlayerLoad, pl, &[v[0], v[1], pa(file.0)]) };
+    r = if pl == 0 {
+        PF_FAILED
+    } else if ee_sim::units::player_kind::is_computer(pl as u64) {
+        // SAFETY: a live computer player and the open file
+        unsafe { ee_sim::cp::player_game::ee_cp_pl_load(pl as u64, major, minor, file.0 as u64) as i64 }
+    } else {
+        h(O::PphPlayerLoad, pl, &[v[0], v[1], pa(file.0)])
+    };
     let cp = if pl != 0 { pobj(pl).mComputerPlayer as P } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
@@ -312,7 +308,12 @@ pub extern "C" fn ee_gamecpp_pph_save(
         let kind = player_type(pl);
         r = file.write_long(kind);
         if r == PF_OK {
-            r = h(O::PphPlayerSave, pl, &[major as i64, minor as i64, pa(file.0)]);
+            r = if ee_sim::units::player_kind::is_computer(pl as u64) {
+                // SAFETY: a live computer player and the open file
+                unsafe { ee_sim::cp::player_game::ee_cp_pl_save(pl as u64, major, minor, file.0 as u64) as i64 }
+            } else {
+                h(O::PphPlayerSave, pl, &[major as i64, minor as i64, pa(file.0)])
+            };
         }
         let cp = pobj(pl).mComputerPlayer as P;
         if r == PF_OK && kind == 1 {
