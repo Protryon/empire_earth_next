@@ -75,11 +75,11 @@ constexpr static const size_t EE_GAME_SIZE_gAEManager = 64;
 
 constexpr static const size_t EE_GAME_SIZE_gAmbientSoundManager = 128;
 
-constexpr static const size_t EE_GAME_SIZE_gCivilizationManager = 8;
+constexpr static const size_t EE_GAME_SIZE_gCivilizationManager = 1;
 
 constexpr static const size_t EE_GAME_SIZE_gDoppelgangerManager = 168;
 
-constexpr static const size_t EE_GAME_SIZE_gCivPowersManager = 8;
+constexpr static const size_t EE_GAME_SIZE_gCivPowersManager = 1;
 
 constexpr static const size_t EE_GAME_SIZE_gCampaignAOCRoman = 8;
 
@@ -240,8 +240,6 @@ enum class EeGameCpp : uint32_t {
   CxIsColor,
   CxSetColor,
   AeClearEffects,
-  AmbientEnable,
-  AmbientRestart,
   CalamitiesDestroy,
   CalamitiesRestore,
   CampaignProgressDelete,
@@ -698,8 +696,6 @@ enum class EeGameCpp : uint32_t {
   RastSecondaryClear,
   DebugVideoModeChanged,
   MusicStop,
-  AmbientStop,
-  AmbientSetEnabled,
   SoundStopOneShots,
   CommDeleteDetached,
   WorldClear,
@@ -782,8 +778,6 @@ enum class EeGameCpp : uint32_t {
   DbLoadTerrain,
   DbLoadTerrainType,
   DbLoadCliffTerrain,
-  DbLoadCivPowers,
-  DbLoadCivilization,
   DbLoadWeaponToHit,
   DbLoadCalamity,
   DbLoadUnitSet,
@@ -796,7 +790,6 @@ enum class EeGameCpp : uint32_t {
   FileSpecIsDirectory,
   FileSpecCreateDirectory,
   FileSpecSetUserCivilizationsDir,
-  AmbientLoad,
   GfxEffectsSortMedia,
   TileSetUnitListPool,
   SoundsPoolInit,
@@ -2259,7 +2252,6 @@ enum class EeGameCpp : uint32_t {
   EaSetParameters,
   EaSoundAt,
   EaSoundCount,
-  EaSoundFields,
   EaStart,
   EaStop,
   EaTimeOfDay,

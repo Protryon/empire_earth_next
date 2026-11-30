@@ -901,8 +901,8 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     h(O::StReadUnlock, st, &[]);
     h(O::MusicSetIntensity, 0, &[1]);
     h(O::MusicStart, 0, &[]);
-    h(O::AmbientEnable, 0, &[]);
-    h(O::AmbientRestart, 0, &[]);
+    super::ambient_io::game_set_enabled_by_preference();
+    super::ambient_io::game_restart();
     h(O::GraphicsReleaseScene, 0, &[]);
     h(O::GraphicsInitialiseScene, 0, &[]);
     h(O::PickerLock, 0, &[]);

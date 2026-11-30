@@ -32,8 +32,7 @@ public:
     }   // 0x2831d0 (inID - 0x26 indexes the records)
     // (an upgrade whose attribute applies the power: civbuilder.yaml; the original compared the level with the id)
     bool HasPower(EEPlayer* inPlayer, long inID) { return ee_screens_civm_has_power((uintptr_t)inPlayer, inID); }   // 0x283248 (whether inPlayer's civilization has power inID; EEPlayer 0x1654be; provisional name)
-    EECivPowersManager() {}
-    virtual ~EECivPowersManager() {}
+    EECivPowersManager() {}   // (port: no vtable; the original's one slot was the deleting dtor)
 };
 
 extern EECivPowersManager gCivPowersManager;

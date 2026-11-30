@@ -38,8 +38,7 @@ class EECivilizationManager {
 public:
     // Reads the categories, then appends the civ powers' category (civbuilder.yaml's powers_category)
     long Load(FSFile* inFile) { return ee_screens_civm_load((uintptr_t)inFile, 0); } // original-backed 0x281514; caller1414a3, FSFile IO proof
-    EECivilizationManager();
-    virtual ~EECivilizationManager() {}
+    EECivilizationManager();   // (port: no vtable; the original's one slot was the deleting dtor)
     const EECivilizationEntry& GetCivilization(unsigned long inIndex)
     {
         return *reinterpret_cast<const EECivilizationEntry*>(ee_tech_civ_civilization((uint32_t)inIndex));

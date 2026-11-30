@@ -167,7 +167,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the ambient sounds (ambient_io.rs)
     case O::EaSoundCount: return (int64_t)B_AM->mSounds.size();
     case O::EaSoundAt: return P64(&B_AM->mSounds[a[0]]);
-    case O::EaSoundFields: return P64(static_cast<EeAppAmbientSoundFields*>(B_SND));
     case O::EaPlay: gSoundManager->Play(B_SND->mSound->GetSampleID(), f[0], f[1], f[2], false, NULL);
         break;
     case O::EaHasInstance: return B_SND->mInstance != NULL;

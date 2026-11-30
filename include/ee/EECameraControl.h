@@ -20,7 +20,7 @@ class EECameraKey;                          // 0xa4-byte camera keys (provisiona
 // the host in EECameraControl.cpp; the key list and the followed units' ids are Rust's too (gamecpp camera_io.rs).
 class EECameraControl : public EeAppCameraFields {
 public:
-    virtual ~EECameraControl();             // slot 0 (0x12779f)
+    // (slot 0 0x12779f, the destructor; port: no vtable, the record at 0: implicit)
     // 0x128129: the location inStep of the way from +0x40 to +0x78 (the earthquake passes mFraction and shakes the
     // result; provisional name)
     void GetLocation(float inStep, GE3DPoint& outLocation);

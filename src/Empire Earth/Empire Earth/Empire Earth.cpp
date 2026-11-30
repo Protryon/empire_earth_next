@@ -109,6 +109,10 @@
 
 // the host (ee_app ambient_ffi.rs): ee_game gamecpp ambient_io.rs; the context is the manager
 #define EE_AMBIENT_HOST this, &this->mAnalyzer, this, ee_gamecpp_ambient_host
+// no vtables: the manager's record at 0, the analyzer's counts next, a sound's record at 0 (ambient_io.rs)
+static_assert(offsetof(EEAmbientSoundManager, mAnalyzer) == (sizeof(EeAppAmbientFields) + alignof(EeAppAmbientCounts) - 1) / alignof(EeAppAmbientCounts) * alignof(EeAppAmbientCounts) && offsetof(EEAmbientSoundManager, mIsPaused) == offsetof(EeAppAmbientFields, mIsPaused)
+                  && offsetof(EEAmbientSound, mSoundID) == 0,
+              "gamecpp ambient_io.rs");
 
 // Creates the ambient sound manager, disabled and unpaused, updating every 10 frames
 EEAmbientSoundManager::EEAmbientSoundManager() : mRandom(1)
@@ -200,11 +204,6 @@ extern bool& gFarRearClipping;               // 0x5308d2 (set: the far rear clip
 EECameraControl::EECameraControl()
 {
     ee_gamecpp_camera_new(this, this);
-}
-
-// Destroys the camera controller (members only)
-EECameraControl::~EECameraControl()
-{
 }
 
 void EECameraControl::MoveTo(EEUnit* inUnitA, GE3DPoint inLocationA, bool inFlagA, float inDuration,
@@ -1232,10 +1231,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::MusicStart: gMusicManager->Start();
         break;
-    case O::AmbientEnable: gAmbientSoundManager.SetEnabled(gAmbientSoundEnabled);
-        break;
-    case O::AmbientRestart: gAmbientSoundManager.Restart();
-        break;
     case O::CampaignProgressNew: return P64(new EECampaignProgress);
     case O::CampaignProgressDelete: delete (EECampaignProgress*)p;
         break;
@@ -1835,12 +1830,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::UStrHasSoundExtension: return USTR.GetLength() > 4 && (USTR.GetSubstring(USTR.GetLength() - 4, 4).EqualsIgnoreCase(".wav", 4) || USTR.GetSubstring(USTR.GetLength() - 4, 4).EqualsIgnoreCase(".mp3", 4));
     case O::UStrWithExtension: USTR = *(const UString*)a[0] + (a[1] ? ".mp3" : ".wav");
         break;
-    case O::AmbientStop: gAmbientSoundManager.StopSounds();
-        break;
-    case O::AmbientSetEnabled: gAmbientSoundManager.SetEnabled(a[0] != 0);
-        break;
-    case O::AmbientLoad: gAmbientSoundManager.Load(*SPEC);
-        break;
     case O::AmbientClearSounds: gAmbientSoundManager.ClearSounds();
         break;
     // the database
@@ -1855,8 +1844,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DbLoadTerrain: return EETerrainTable::Load(SPEC);
     case O::DbLoadTerrainType: return EETerrainTypeTable::Load(SPEC);
     case O::DbLoadCliffTerrain: return EECliffTerrainTable::Load(SPEC);
-    case O::DbLoadCivPowers: return gCivPowersManager.Load(SPEC);
-    case O::DbLoadCivilization: return gCivilizationManager.Load(SPEC);
     case O::DbLoadWeaponToHit: return EEToHitTable::Load(SPEC);
     case O::DbLoadCalamity: return ee_gamecpp_calamity_load_classes(EECalamityManager::GetInstance(), SPEC);
     case O::DbLoadUnitSet: return gUnitSetManager.Load(SPEC);
