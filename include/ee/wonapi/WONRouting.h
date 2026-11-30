@@ -350,7 +350,7 @@ public:
 class WonRustRef : public RefCount {
 public:
     explicit WonRustRef(EeWonCoreObject inKind)
-        : mKind(inKind), mImpl(ee_won_rustref_new(inKind, static_cast<RefCount*>(this), WonCore())) {}
+        : mKind(inKind), mImpl(ee_won_rustref_new(inKind, static_cast<RefCount*>(this), this->mDataCrit.mCrit, WonCore())) {}
     virtual ~WonRustRef() { ee_won_rustref_free(this->mKind, this->mImpl); }
     // the kind's Rust object, or the lock (NULL for another kind)
     void* Get(EeWonCoreObject inKind) const
@@ -424,7 +424,7 @@ protected:
 class ServerContext : public RefCount {
 public:
     EeWonServerList* GetListObject() const { return this->mList; }
-    ServerContext() : mList(ee_won_ctx_new()) {}
+    ServerContext() : mList(ee_won_ctx_new_for(static_cast<RefCount*>(this))) {}
     virtual ~ServerContext() { ee_won_ctx_free(this->mList); }
     // a valid address not yet in the list appended; whether it was
     bool AddAddress(const IPAddr& inAddress) { return ee_won_ctx_ip(this->mList, 0, inAddress.GetValue()); } //2ac4b0
@@ -629,7 +629,7 @@ private:
 };
 // 6c7b40: a routing op of a type on a connection (or none): the Rust op with its constructor's members
 inline RoutingOp::RoutingOp(RoutingConnection* inConnection, RoutingOpType inType)
-    : mConnection(inConnection), mRust(ee_won_routeop_new_on((int32_t)inType, static_cast<RefCount*>(inConnection))) {}
+    : mConnection(inConnection), mRust(ee_won_routeop_new_for((int32_t)inType, static_cast<RefCount*>(inConnection), static_cast<RefCount*>(static_cast<AsyncOp*>(this)))) {}
 
 // the classes only the drivers use: RoutingRequestValues and SmartRoutingConnection (tests/won/drv, R6 WON lobby
 // and network round 45: no game user)
@@ -663,33 +663,7 @@ inline const EeWonAsyncOpHooks* Ops()
 }
 
 // ---- the library's core table (ee_won cppcore.rs): what the Rust objects' own calls still need the C++ for
-// a C++ object's Rust object of the kind (NULL when it is not of the kind's class)
-inline void* CoreObjectOf(void* inObject,EeWonCoreObject inKind)
-{
-    RefCount* r=static_cast<RefCount*>(inObject);
-    if (*reinterpret_cast<void**>(r)==NULL) return NULL; // a Rust-made RefCount (a completion, a GUI text or event)
-    if (WonRustRef* x=dynamic_cast<WonRustRef*>(r)) return x->Get(inKind); // the HTTP connections and sessions
-    switch(inKind) {
-#define EE_WON_CORE_OF(kind,cls,get) case EeWonCoreObject::kind: { cls* x=dynamic_cast<cls*>(r); return x ? (void*)x->get : NULL; }
-    EE_WON_CORE_OF(Op,AsyncOp,GetOpObject())
-    EE_WON_CORE_OF(SocketOp,SocketOp,GetSocketOpObject())
-    EE_WON_CORE_OF(Socket,AsyncSocket,GetSocketObject())
-    EE_WON_CORE_OF(Queue,QueueSocket,GetQueueObject())
-    EE_WON_CORE_OF(UdpManager,UDPManager,GetManagerObject())
-    EE_WON_CORE_OF(UdpRecv,UDPManagerRecvOp,GetUdpObject())
-    EE_WON_CORE_OF(UdpSendRecv,UDPManagerSendRecvOp,GetUdpObject())
-    EE_WON_CORE_OF(ServerConn,ServerConnection,GetConnObject())
-    EE_WON_CORE_OF(RouteOp,RoutingOp,mRust)
-    EE_WON_CORE_OF(RouteConn,RoutingConnection,GetRouteObject())
-    EE_WON_CORE_OF(AuthCtx,AuthContext,Core())
-    EE_WON_CORE_OF(HostOp,RustServerOp,GetRustOp())
-    EE_WON_CORE_OF(Context,ServerContext,GetListObject())
-#include EE_WON_DRV(Routing_CoreObjectOf) // the drivers' classes
-#undef EE_WON_CORE_OF
-    default: break;
-    }
-    return NULL;
-}
+// (a C++ object's Rust object of a class is found in Rust in the game: objreg.rs, R6 WON lobby and network round 45)
 inline void* CoreNewOp() { return static_cast<RefCount*>(new AsyncOp); }
 inline void* CoreNewSocketOp(EeWonCoreSocketOp inKind,void* inSocket,void* inBytes,const EeWonIpAddr* inAddr,
                              uint32_t inSize)
@@ -725,7 +699,7 @@ inline void* CoreNewRouteOp(void* inConn,int32_t inType)
 }
 inline const EeWonCoreHooks* Core()
 {
-    static const EeWonCoreHooks k={ee_won_rc_add,ee_won_rc_release,HookCompletionCall,CoreObjectOf,
+    static const EeWonCoreHooks k={ee_won_rc_add,ee_won_rc_release,HookCompletionCall,EE_WON_DRV_FN(CoreObjectOf),
                                         EE_WON_VIRT(socketop_duplicate),CoreNewOp,ee_won_completion_new_rc,CoreNewSocketOp,
                                         CoreNewQueueSocket,CoreNewUdpRecvOp,EE_WON_DRV_FN(CoreUdpCheck),
                                         EE_WON_DRV_FN(reinterpret_cast<void*>(&UDPManagerSendRecvOp::StaticCheckResponse)),

@@ -633,7 +633,9 @@ impl Drop for EeWonOpTracker {
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_asyncop_new(op: *mut c_void, hooks: *const EeWonAsyncOpHooks) -> *mut EeWonAsyncOp {
     // SAFETY: the caller's contract
-    Box::into_raw(Box::new(EeWonAsyncOp::new(op, unsafe { &*hooks })))
+    let o = Box::into_raw(Box::new(EeWonAsyncOp::new(op, unsafe { &*hooks })));
+    crate::objreg::enter(op, crate::cppcore::EeWonCoreObject::Op, o.cast());
+    o
 }
 
 /// # Safety
@@ -641,6 +643,7 @@ pub unsafe extern "C" fn ee_won_asyncop_new(op: *mut c_void, hooks: *const EeWon
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_asyncop_free(o: *mut EeWonAsyncOp) {
     if !o.is_null() {
+        crate::objreg::leave(o as *const std::ffi::c_void);
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(o) });
     }

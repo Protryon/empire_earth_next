@@ -492,7 +492,9 @@ pub unsafe extern "C" fn ee_won_asyncsocket_new(
     kind: i32,
 ) -> *mut EeWonAsyncSocket {
     crate::cppcore::bind(core);
-    Box::into_raw(Box::new(EeWonAsyncSocket::new(socket, &crate::cppcore::NATIVE_SOCKET, kind)))
+    let s = Box::into_raw(Box::new(EeWonAsyncSocket::new(socket, &crate::cppcore::NATIVE_SOCKET, kind)));
+    crate::objreg::enter(socket, crate::cppcore::EeWonCoreObject::Socket, s.cast());
+    s
 }
 
 /// `~AsyncSocket`: closes the socket, deletes the transforms, frees the object.
@@ -502,6 +504,7 @@ pub unsafe extern "C" fn ee_won_asyncsocket_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_asyncsocket_free(s: *mut EeWonAsyncSocket) {
     if !s.is_null() {
+        crate::objreg::leave(s as *const std::ffi::c_void);
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(s) });
     }
