@@ -542,6 +542,17 @@ unsafe fn list_call(
     op: i32,
     e: &EeUnitsPlayerEvent,
 ) -> i32 {
+    // the player's shared sight at the event's tile (were EEPlayer's AddSharedSightAt, RemoveSharedSightAt)
+    #[cfg(not(test))]
+    if op == crate::units::player_events_split::EE_UNITS_EVENTS_X_SIGHT_ON
+        || op == crate::units::player_events_split::EE_UNITS_EVENTS_X_SIGHT_OFF
+    {
+        use crate::units::tile_sight_host as ts;
+        let on = op == crate::units::player_events_split::EE_UNITS_EVENTS_X_SIGHT_ON;
+        let scope = if on { ts::EE_UNITS_SIGHT_PLAYER_ADD_SHARED } else { ts::EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED };
+        ts::player_sight_at(scope, player as u64, e.x as i64, e.y as i64);
+        return 0;
+    }
     // SAFETY: the caller's contract
     unsafe { list_op(list, op, e).unwrap_or_else(|| f(list, player, op, e)) }
 }

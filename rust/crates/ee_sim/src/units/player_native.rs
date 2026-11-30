@@ -70,6 +70,23 @@ fn town_parts(t: u64) -> (*mut c_void, *mut c_void, *mut crate::cp::town::EeTown
     (t as usize as *mut c_void, area, town(t))
 }
 
+/// `EEPlayer::RestartTowns` of player `p`: every town's `UpdateNearWater`, the last first.
+///
+/// # Safety
+/// `p` is a live player.
+pub unsafe fn restart_towns(p: u64) {
+    use crate::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
+    let n = player_op(p, EE_UNITS_LISTS_TOWNS, ListOp::Len) as usize;
+    for i in (0..n).rev() {
+        let t = player_op(p, EE_UNITS_LISTS_TOWNS, ListOp::At(i));
+        if t != 0 {
+            let (town, area, f) = town_parts(t);
+            // SAFETY: the player's live town
+            unsafe { crate::cp::town_game::ee_cp_town_update_near_water(town, area, f) };
+        }
+    }
+}
+
 /// A handle as a typed pointer member's value.
 fn ptr<T>(v: u64) -> *mut T {
     v as usize as *mut T
@@ -375,6 +392,20 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_UNLOAD_ALL_MEDIA => {
                 game::ee_units_player_body(p as *mut c_void, EE_UNITS_PLAYER_DO_UNLOAD_ALL_MEDIA, 0, 0, 0, 0.0);
             }
+            // were EEPlayer's RecountPopulation (`EEPlayerUnits(this, 4)`) and AddOffMapUnit(unit a)
+            EE_UNITS_PLAYER_BODY_RECOUNT_POPULATION => {
+                let refs = crate::units::player::refs_of(p)?;
+                crate::units::player_units::ee_units_player_units(&refs, 4, std::ptr::null_mut(), false, false);
+            }
+            EE_UNITS_PLAYER_BODY_ADD_OFF_MAP => {
+                if a != 0 {
+                    let t = crate::world::WorldRead::begin();
+                    let (x, y) = crate::world::UnitView::of(&t, a)?.tile_xy();
+                    let time = crate::world::WorldView::global(&t)?.game_time();
+                    drop(t);
+                    crate::units::player_lists::ee_units_off_map((*o).mLists, 0, a, x as c_long, y as c_long, time as c_ulong);
+                }
+            }
             _ => return None,
         }
     }
@@ -503,6 +534,18 @@ pub unsafe fn player(
                         0
                     }
                 });
+            }
+            // was EEPlayer::SuggestRecomputeAllAreaEffects
+            crate::units::player_units::EE_UNITS_PLAYER_RECOMPUTE_AREAS => {
+                crate::units::uu_body::game::ee_units_ub_body(
+                    crate::units::uu_body::EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS,
+                    p,
+                    0,
+                    0,
+                    0,
+                    0,
+                );
+                return Some(0);
             }
             EE_UNITS_PLAYER_CLEAR_FOOTPRINT => {
                 ee_units_player_rest(pv, EE_UNITS_PLAYER_REST_CLEAR_FOOTPRINT, a0 as u64, 0, 0);

@@ -133,7 +133,6 @@ extern "C" int64_t ee_units_sight_host(int32_t inOp, uint8_t inOn, uint64_t inA,
     case EE_UNITS_SIGHT_ENABLED: return gSightUpdatesEnabled;
     case EE_UNITS_SIGHT_FOUNDATION: return theUnit->IsFoundation();
     case EE_UNITS_SIGHT_CENTER: theUnit->AddCenterOffset(f[0], f[1]); return 0;
-    case EE_UNITS_SIGHT_ALLIED: return thePlayer->IsAlliedWith((EEPlayer*)(uintptr_t)inB);
     case EE_UNITS_SIGHT_SHOW: ee_gamecpp_minimap_count_cell(gMiniMap, (long)inC, (long)inD, true); return 0;
     case EE_UNITS_SIGHT_SHOW_TILE: ::gWorld.mMap->mTerrainMesh.ReferenceTile((long)inC, (long)inD); return 0;
     case EE_UNITS_SIGHT_SHOW_OFF: ee_gamecpp_minimap_count_cell(gMiniMap, (long)inC, (long)inD, false); return 0;
@@ -236,7 +235,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_WORLD_CLEARING: return gWorld.mClearing;
     case EE_UNITS_CU_UNIT_SET: return (uint64_t)(uintptr_t)gUnitSetManager.GetSet((unsigned long)inB);
     case EE_UNITS_CU_SET_HAS_TYPE: return EECuObject<EEUnitSet>(inA)->Contains(theUnit->GetUnitClass()->GetUnitType());
-    case EE_UNITS_CU_UPDATE_FREE_UNIT_POWER: thePlayer->UpdateFreeUnitPower(); return 0;
+    case EE_UNITS_CU_UPDATE_FREE_UNIT_POWER: EEPlayerUnits(thePlayer, 12); return 0;
     case EE_UNITS_CU_DEBUG_DEAD_CITIZEN: ESDebugOut("EEComplexUnit::Kill - Increment dead citizen count - type - %ld\n", theUnit->GetUnitClass()->GetUnitType()); return 0;
     case EE_UNITS_CU_ACTIVATE: ::gWorld.ActivateUnit(theUnit); return 0;
     case EE_UNITS_CU_SHUTDOWN: return ee_util_shutdown_in_progress();
@@ -296,7 +295,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_REFUND_ONE: theUnit->mPlayer->RefundTechnology(theNode, theUnit->GetUnitClass()->mUnitType, 1.0f); return 0;
     case EE_UNITS_CU_CAN_AFFORD: return theUnit->GetPlayer()->CanAfford(theNode, theUnit->GetUnitClass()->GetUnitType(), true);
     case EE_UNITS_CU_SCENARIO_GAME: return ::gWorld.mGameOptions.mIsScenarioGame;
-    case EE_UNITS_CU_HERO_COUNT: return theUnit->mPlayer->GetHeroCount(1, 1);
+    case EE_UNITS_CU_HERO_COUNT: return (long)theUnit->mPlayer->Dispatch(EE_UNITS_PLAYER_HERO_COUNT, NULL, 1, 1);
     case EE_UNITS_CU_PAY: ee_units_player_pay(theUnit->mPlayer, theNode, theUnit->GetUnitClass()->GetUnitType(), 1.0f); return 0;
     // the cargo's (inA another unit)
     case EE_UNITS_CU_OFF_MAP_INFO: return (uint64_t)(uintptr_t)ee_units_off_map_info(theOther->mPlayer->mLists, (int64_t)(uintptr_t)(void*)static_cast<EEComplexUnit*>(theOther));
@@ -696,30 +695,6 @@ void RTSTile::RemoveSight(EEPlayer* inPlayer) { ee_units_tile_sight_tile((uintpt
 // Adds a sight reference of the player to the tile; an unexplored tile becomes seen
 void RTSTile::AddSight(EEPlayer* inPlayer) { ee_units_tile_sight_tile((uintptr_t)&gWorld, kSightTileAdd, 1, (uintptr_t)this, (uintptr_t)inPlayer); }
 
-// Removes the player's sight from a tile, and its allies' sight when line of sight is shared
-void EEPlayer::RemoveSharedSight(RTSTile* inTile) { ee_units_tile_sight_player((uintptr_t)&gWorld, kSightPlayerRemoveShared, 0, 1, (uintptr_t)this, (uintptr_t)inTile, -1, -1); }
-
-// Removes the player's and its sight-sharing allies' sight from the tile at a location
-void EEPlayer::RemoveSharedSightAt(const EETileLocation& inLocation) { this->RemoveSharedSight(gWorld.mMap->GetTileAtLocation(inLocation)); }
-
-// Removes only the player's own sight from a tile
-void EEPlayer::RemoveOwnSight(RTSTile* inTile) { ee_units_tile_sight_player((uintptr_t)&gWorld, kSightPlayerRemoveOwn, 0, 0, (uintptr_t)this, (uintptr_t)inTile, -1, -1); }
-
-// Removes only the player's own sight from the tile at a location
-void EEPlayer::RemoveOwnSightAt(const EETileLocation& inLocation) { this->RemoveOwnSight(gWorld.mMap->GetTileAtLocation(inLocation)); }
-
-// Reveals a tile to the player and, with shared line of sight, to every ally that shares it too
-void EEPlayer::AddSharedSight(EETile* inTile, long inX, long inY) { ee_units_tile_sight_player((uintptr_t)&gWorld, kSightPlayerAddShared, 1, 1, (uintptr_t)this, (uintptr_t)inTile, inX, inY); }
-
-// Reveals the tile at a map location to the player and its sight-sharing allies
-void EEPlayer::AddSharedSightAt(const EETileLocation& inLocation) { this->AddSharedSight(gWorld.mMap->GetTileAtLocation(inLocation), inLocation.GetX(), inLocation.GetY()); }
-
-// Reveals a tile to the player only (a first sighting adds to statistics series 0x18)
-void EEPlayer::AddOwnSight(EETile* inTile, long inX, long inY) { ee_units_tile_sight_player((uintptr_t)&gWorld, kSightPlayerAddOwn, 1, 0, (uintptr_t)this, (uintptr_t)inTile, inX, inY); }
-
-// Reveals the tile at a map location to the player only
-void EEPlayer::AddOwnSightAt(const EETileLocation& inLocation) { this->AddOwnSight(gWorld.mMap->GetTileAtLocation(inLocation), inLocation.GetX(), inLocation.GetY()); }
-
 // ---- was EEUnit.cpp (folded, units round 17):
 // C:\EEX\Empire Earth\Units\EEUnit.cpp (file name inferred: no __FILE__; the keys "EEUnit-HitPoints"/"EEUnit-Data").
 // The unit base: 0x228c4c..0x22a509. Unit flags: the exe's module set. Data: the keys 0x963638/0x963620 (one guard
@@ -784,7 +759,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_SELECTED: return ee_units_group_contains(theUnit->mPlayer->mSelectedGroup, theComplex);
     case EE_UNITS_EU_POST_424: ee_screens_ui_post_icon_bar_once(gUserInterface); return 0;
     // eu_body.rs's
-    case EE_UNITS_EU_ADD_OFF_MAP: theUnit->mPlayer->AddOffMapUnit(theUnit); return 0;
+    case EE_UNITS_EU_ADD_OFF_MAP: ee_units_off_map(theUnit->mPlayer->mLists, 0, (int64_t)(uintptr_t)static_cast<RTSUnit*>(theUnit), theUnit->mTileX, theUnit->mTileY, gPhysics != NULL ? gPhysics->mGameTime : 0); return 0;
     case EE_UNITS_EU_REMOVE_OFF_MAP: ee_units_off_map(theUnit->mPlayer->mLists, 1, (int64_t)(uintptr_t)(void*)static_cast<RTSUnit*>(theUnit), 0, 0, 0); return 0;
     case EE_UNITS_EU_MINIMAP_MOVE: ee_gamecpp_minimap_move_unit(gMiniMap, theUnit, theUnit->mTileX, theUnit->mTileY, (long)inB, (long)inC); return 0;
     case EE_UNITS_EU_INFLUENCE_REMOVE: ee_cp_influence_unit(gWorld.mInfluenceTable->mTable, false, (uint64_t)(uintptr_t)theUnit, (int32_t)theUnit->mTileX, (int32_t)theUnit->mTileY); return 0;

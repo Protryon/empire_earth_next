@@ -14,12 +14,12 @@ use ee_sim::records::EeRtsWorldFields;
 ee_base::cpp_shims! {
     trait WorldCpp;
     fn fields(world: usize) -> *mut EeRtsWorldFields = ee_rtswcpp_fields;
-    fn player_is_active(player: usize) -> bool = ee_rtswcpp_player_is_active;
-    fn player_recount(player: usize) = ee_rtswcpp_player_recount;
+    fn player_is_active(player: usize) -> bool = rust::player_is_active;
+    fn player_recount(player: usize) = rust::player_recount;
     fn player_delete(player: usize) = ee_rtswcpp_player_delete;
     fn player_clear(player: usize) = ee_units_player_clear;
-    fn player_checksum(player: usize, checksum: usize) = ee_rtswcpp_player_checksum;
-    fn player_unit(player: usize, id: c_ulong) -> usize = ee_rtswcpp_player_unit;
+    fn player_checksum(player: usize, checksum: usize) = rust::player_checksum;
+    fn player_unit(player: usize, id: c_ulong) -> usize = rust::player_unit;
     fn map_delete(map: usize) = ee_rtswcpp_map_delete;
     fn checksum_add_world(checksum: usize, players: c_ulong) = ee_rtswcpp_checksum_add_world;
     fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
@@ -40,6 +40,29 @@ mod rust {
     /// `EEWorld::PlaceQueuedUnits`
     pub fn place_queued_units(world: usize) {
         crate::gamecpp::world::ee_gamecpp_world_place_queued(world as *mut c_void)
+    }
+    /// `EEPlayer::IsActive`: not an observer, or the game over for it
+    pub fn player_is_active(player: usize) -> bool {
+        use ee_sim::world::player_fields::{rts_of, saved_of};
+        // SAFETY: the world's live player
+        unsafe { !(*rts_of(player as u64)).mObserverMode || (*saved_of(player as u64)).mGameResult != 0 }
+    }
+    /// `EEPlayer::RecountPopulation` (`EEPlayerUnits(player, 4)`)
+    pub fn player_recount(player: usize) {
+        if let Some(refs) = ee_sim::units::player::refs_of(player as u64) {
+            // SAFETY: the live player's refs
+            unsafe { ee_sim::units::player_units::ee_units_player_units(&refs, 4, core::ptr::null_mut(), false, false) };
+        }
+    }
+    /// `EEPlayer::GetChecksum` (player_rest.rs)
+    pub fn player_checksum(player: usize, checksum: usize) {
+        use ee_sim::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_CHECKSUM};
+        // SAFETY: the live player and checksum
+        unsafe { ee_units_player_rest(player as *mut c_void, EE_UNITS_PLAYER_REST_CHECKSUM, checksum as u64, 0, 0) };
+    }
+    /// `EEPlayer::GetUnit` (`RTSPlayer::GetUnit`)
+    pub fn player_unit(player: usize, id: core::ffi::c_ulong) -> usize {
+        crate::rts::units::ffi::ee_rts_player_unit(player as *mut c_void, id) as usize
     }
 }
 

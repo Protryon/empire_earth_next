@@ -218,7 +218,7 @@ extern "C" int32_t ee_units_host_random(int32_t inLow, int32_t inHigh)
 
 extern "C" void ee_units_host_play_acknowledgement(void* inPlayer, void* inGroup, int32_t inIndex)
 {
-    static_cast<EEPlayer*>(inPlayer)->PlayAcknowledgement(static_cast<EEComplexUnit*>(ee_units_group_unit(ActiveOf(inGroup), inIndex)));
+    ee_units_selection(inPlayer, 9, static_cast<EEComplexUnit*>(ee_units_group_unit(ActiveOf(inGroup), inIndex)), 0, NULL, 0, false, false);
 }
 
 extern "C" void ee_units_host_send_group_command(void* inGroup, uint32_t inTarget, void* inPlayer, int32_t inCommand, int32_t inQueue)
@@ -228,7 +228,7 @@ extern "C" void ee_units_host_send_group_command(void* inGroup, uint32_t inTarge
 
 extern "C" void ee_units_host_acknowledge_unit(void* inPlayer, uint32_t inUnit)
 {
-    static_cast<EEPlayer*>(inPlayer)->PlayAcknowledgement(ComplexOf(inUnit));
+    ee_units_selection(inPlayer, 9, ComplexOf(inUnit), 0, NULL, 0, false, false);
 }
 
 extern "C" void ee_units_host_wall_build(void* inGroup, void* inPieces)
