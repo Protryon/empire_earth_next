@@ -98,8 +98,8 @@ extern SmartPtr<WONLobbyPrv> gLobbyData;     // 0x96630c (an intrusive SmartPtr)
 // LobbyConfig::mDefaultFileName is 0x966310; declared in WONLobbyGUI.h.
 
 // ---- ConfigObject's host (ee_won cfgobject.rs EeWonCfgoOp; AsyncOp.cpp's until R6 WON lobby and network round 44):
-// the members, the factories, the exception records and the hooks (the references and the values are cfgobject.rs's
-// own since round 46)
+// the members, new ConfigObject, the exception records and the hooks (the references, the factories, the group
+// pointers and the values are cfgobject.rs's own since round 46)
 static_assert(sizeof(StringParser) == sizeof(EeWonCfgStringParser), "the Rust view of a StringParser");
 static_assert(offsetof(StringParser, mPos) == offsetof(EeWonCfgStringParser, pos), "the cursor");
 static_assert(offsetof(StringParser, mWide) == offsetof(EeWonCfgStringParser, wide), "the unit flag");
@@ -118,11 +118,9 @@ inline intptr_t ConfigObject::Host(EeWonCfgoOp op, void* o, intptr_t a, intptr_t
     CfgExc* e = static_cast<CfgExc*>(x);
     switch (op) {
     case Op::ObjNew: return (intptr_t)new ConfigObject;
-    case Op::ObjFactory: return (intptr_t)((ConfigObjectFactory)a)();
     case Op::ObjRust: return (intptr_t)obj->mObj;
     case Op::ObjSetParent: obj->mParent = (ConfigObject*)a; return 0;
     case Op::ObjSetName: (a ? obj->mBaseName : obj->mName).assign((const char*)b, (size_t)c); return 0;
-    case Op::GroupSet: *(SmartPtr<ConfigObject>*)a = (ConfigObject*)b; return 0;
     case Op::SetExc: e->mKind = (int)a; e->mFlag = b != 0; e->mText.assign((const char*)c, (size_t)d); return 0;
     case Op::TakeExc: {
         ((EeWonByteSink)a)((void*)b, B(e->mText), e->mText.length());

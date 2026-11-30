@@ -183,9 +183,9 @@ impl Cx {
         // SAFETY: the C++ host (its contract: every op on live objects)
         unsafe { (self.host)(op, o, a, b, c, d, self.x) }
     }
-    /// The game's reference and value ops, answered here rather than by the C++ host that only forwarded them (R6
-    /// WON lobby and network round 46): a C++ group's references are its `RefCount`'s (rc.rs), a value is
-    /// cfgval.rs's. TitleConfig's host (titleobj.rs: Rust-owned groups) and the scripted hosts (no C++ free bound)
+    /// The game's reference, factory and value ops, answered here rather than by the C++ host that only forwarded
+    /// them (R6 WON lobby and network round 46): a C++ group's references are its `RefCount`'s (rc.rs), a factory a
+    /// C++ function called directly, a value cfgval.rs's. TitleConfig's host (titleobj.rs: Rust-owned groups) and the scripted hosts (no C++ free bound)
     /// still see every op.
     fn direct(&self, op: EeWonCfgoOp, o: *mut c_void, a: isize, b: isize) -> Option<isize> {
         use crate::cfgval::{ee_won_cfgval_call as call, EeWonCfgValCall as V};
@@ -203,6 +203,19 @@ impl Cx {
                 }
                 Op::ObjRelease => {
                     crate::rc::release(o);
+                    0
+                }
+                // a group's factory (a C++ `ConfigObject* (*)()`, no reference)
+                Op::ObjFactory => std::mem::transmute::<isize, unsafe extern "C" fn() -> *mut c_void>(a)() as isize,
+                // `*(SmartPtr<ConfigObject>*)a = (ConfigObject*)b`: the old reference released, the new one taken
+                Op::GroupSet => {
+                    let slot = a as *mut *mut c_void;
+                    let new = b as *mut c_void;
+                    if *slot != new {
+                        crate::rc::release(*slot);
+                        crate::rc::add(new);
+                        *slot = new;
+                    }
                     0
                 }
                 Op::ValAddRef => {
