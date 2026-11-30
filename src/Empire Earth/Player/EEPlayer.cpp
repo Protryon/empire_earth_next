@@ -55,6 +55,7 @@
 #include "ee/EESavedGroup.h"
 #include "ee/EEAirTrafficControl.h"
 #include "ee/EEHerd.h"
+#include "ee/EEAnimal.h"              // the animal table's reads (ee_cp_animal_host)
 #include "ee/EEVectorIO.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EEGameVariant.h"           // the wonder powers' hit point factors (EEPlayerHost)
@@ -106,6 +107,27 @@ static EEComplexUnit* EEPlayerUnitAt(int64_t inUnit)
 // the hosts' objects (player_rest.rs, player_split_more.rs): a town, a herd, a point packed (x high)
 static EETown* EEPlayerTownAt(uint64_t inTown) { return reinterpret_cast<EETown*>(static_cast<uintptr_t>(inTown)); }
 static EEHerd* EEPlayerHerdAt(uint64_t inHerd) { return reinterpret_cast<EEHerd*>(static_cast<uintptr_t>(inHerd)); }
+// Returns whether a unit is a placed animal or fish of a known animal type (was EEHerd.cpp's)
+bool EEHerd::IsAnimalOnMap(EEUnit* inUnit)
+{
+    return (inUnit->mUnitClass->mFamily == kUnitFamilyAnimal || inUnit->mUnitClass->mFamily == kUnitFamilyFish) &&
+        EEAnimal::Find(inUnit->mUnitClass->mUnitType) && inUnit->mTileX != -10000 && inUnit->mTileY != -10000;
+}
+
+// The animal table's reads the herd asks (ee_sim::cp herd_world.rs EE_CP_ANIMAL_*; the table is C++)
+extern "C" uint64_t ee_cp_animal_host(int32_t inOp, uint64_t inValue)
+{
+    EEAnimal* theAnimal = reinterpret_cast<EEAnimal*>((uintptr_t)inValue);
+    switch (inOp) {
+    case EE_CP_ANIMAL_GET: return (uint64_t)(uintptr_t)EEAnimal::Get((long)(int64_t)inValue);
+    case EE_CP_ANIMAL_FIELDS: return (uint64_t)(uintptr_t)static_cast<EeDataAnimalFields*>(theAnimal);
+    case EE_CP_ANIMAL_MEDIA: return (uint64_t)(uintptr_t)theAnimal->mMedia;
+    case EE_CP_ANIMAL_CLASS: return (uint64_t)(uintptr_t)theAnimal->GetUnitClass();
+    case EE_CP_ANIMAL_ON_MAP: return EEHerd::IsAnimalOnMap(reinterpret_cast<EEUnit*>((uintptr_t)inValue)) ? 1 : 0;
+    }
+    return 0;
+}
+
 static int64_t EEPlayerPackPoint(const U2DPoint<long>& inPoint) { return (int64_t)((uint64_t)(uint32_t)inPoint.mX << 32 | (uint32_t)inPoint.mY); }
 
 template <class T> static T* EEPlayerPtr(int64_t inObject) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inObject)); }
