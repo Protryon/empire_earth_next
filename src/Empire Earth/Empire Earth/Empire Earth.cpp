@@ -859,10 +859,6 @@ EEGameSettings::EEGameSettings()
 // (EEGamePreferences::Load, the settings read from config.yaml: ee_game gamecpp preferences.rs ee_gamecpp_prefs_load,
 // which the start-up calls)
 
-// out of line from ee/EEGamePreferences.h (its Rust function headers stay out of it)
-void EEGamePreferences::SetLastGameOptions(const EEGameOptions& inOptions) { ee_gamecpp_prefs_set_last_options(this, &inOptions); }
-long EEGamePreferences::Save() { return ee_gamecpp_prefs_save(this); }
-
 // ==== EEWorld.cpp =================================================================================================
 // C:\EEX\Empire Earth\Empire Earth\EEWorld.cpp (name from RTTI EEWorld; no __FILE__). 0x137ba3..0x13e967: the game
 // world (ctor, ??_G, dtor, the team/diplomacy helpers, the game setup from an EEGameState, the end-of-game statistics,
@@ -1663,8 +1659,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::SoundSetPath: gSoundManager->SetPath(gDataPath);
         break;
     case O::PrefFullScreen: return SETTINGS.GetFullScreen();
-    case O::PrefSave: gGamePreferences.Save();
-        break;
     case O::PrefSetRasterizerName: SETTINGS.mRasterizerName = gRasterizer->GetName();
         break;
     case O::WindowResize: ee_ge_win_resize(gGameWindow->mRust, (unsigned long)a[0], (unsigned long)a[1]);

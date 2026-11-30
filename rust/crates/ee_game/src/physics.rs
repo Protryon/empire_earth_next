@@ -745,7 +745,7 @@ fn auto_save(_p: P) {
         );
         let name = cstr(&name);
         h(O::SetLastAutoSave, 0, &[sa(&name)]);
-        gc::h(gc::O::PrefSave, 0, &[]);
+        crate::gamecpp::preferences::save_g_prefs();
         send_auto_save(&name);
     }
 }

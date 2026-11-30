@@ -506,7 +506,7 @@ shims! {
     fn time_of_day(time: usize) = ee_screenscpp_time_of_day;
     fn saved_game_extension(out: EeScreensShimOut) = str_direct::saved_game_extension;
     fn settings_set_last_quick_save(name: EeScreensShimText) = ee_screenscpp_settings_set_last_quick_save;
-    fn preferences_save() -> bool = ee_screenscpp_preferences_save;
+    fn preferences_save() -> bool = cpp_direct::preferences_save;
     fn send_save_to_all(name: EeScreensShimText) = ee_screenscpp_send_save_to_all;
     fn current_player() -> usize = ee_screenscpp_current_player;
     fn lead_unit_id(player: u64) -> u64 = scr_rec::lead_unit_id;
@@ -1803,7 +1803,7 @@ shims! {
     fn sc_pgs_new_manager(form: usize) = ee_screenscpp_sc_pgs_new_manager;
     fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool = obj_direct::sc_pgs_is_bitmap;
     fn sc_pgs_protocol() = ee_screenscpp_sc_pgs_protocol;
-    fn sc_preferences_save() -> i32 = ee_screenscpp_sc_preferences_save;
+    fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;
     fn sc_pdcs_fill(form: usize, control: u32) = ee_screenscpp_sc_pdcs_fill;
     // (the shim sweep: Rust called directly, by its symbol)
     fn world_pause(pause: bool) -> core::ffi::c_long = ee_gamecpp_world_pause;
@@ -1949,7 +1949,7 @@ shims! {
     fn rc_le_bitmap_off(form: usize, control: u32) = ee_screenscpp_rc_le_bitmap_off;
     fn rc_le_ping(form: usize, control: u32, ping: f32) = ee_screenscpp_rc_le_ping;
     fn rc_le_disconnect() = ee_screenscpp_rc_le_disconnect;
-    fn rc_le_save_last_options() = ee_screenscpp_rc_le_save_last_options;
+    fn rc_le_save_last_options() = crate::gamecpp::preferences::set_last_lobby_options;
     fn rc_le_start_ping() = ee_screenscpp_rc_le_start_ping;
     fn rc_le_rule(which: u32, arg: u32) -> u32 = ee_screenscpp_rc_le_rule;
     fn rc_go_request_pause() = ee_screenscpp_rc_go_request_pause;

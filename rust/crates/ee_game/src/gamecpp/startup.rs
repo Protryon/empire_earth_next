@@ -943,7 +943,7 @@ pub extern "C" fn ee_gamecpp_startup_display() -> bool {
         // TEST ONLY: the test profile's fallback is 32-bit (the renderer runs on wgpu: tools/build.py RUST_FEATURES)
         s.mGameBitDepth = if cfg!(feature = "test_profile") { 32 } else { 16 };
     }
-    h(O::PrefSave, 0, &[]);
+    super::preferences::save_g_prefs();
     super::effect_host::ee_gamecpp_fx_batch_create();
     let mut desktop = GeRectangle::default();
     h(O::ScreenDesktopRect, 0, &[ptr(&mut desktop)]);

@@ -735,7 +735,6 @@ pub enum EeGameCpp {
     Screen32BitDevice,
     Screen32BitTexture,
     GameSizeFromPreferences,
-    PrefSave,
     ScreenDesktopRect,
     PrefFullScreen,
     DisplayLogicalSize,

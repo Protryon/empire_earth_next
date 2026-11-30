@@ -650,7 +650,6 @@ enum class EeGameCpp : uint32_t {
   Screen32BitDevice,
   Screen32BitTexture,
   GameSizeFromPreferences,
-  PrefSave,
   ScreenDesktopRect,
   PrefFullScreen,
   DisplayLogicalSize,
