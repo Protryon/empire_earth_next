@@ -74,9 +74,9 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EEUnitClassUpgrade : EeUnitsUnitClassUpgradeLinks, EeUnitsUnitClassUpgradeFields` (virtual: a vtable first).
+    /// `EEUnitClassUpgrade : EeUnitsUnitClassUpgradeLinks, EeUnitsUnitClassUpgradeFields` (no vtable since
+    /// player/tech round 9).
     pub struct UnitClassUpgradeHead for "EEUnitClassUpgrade" {
-        head { vptr: VTablePointer }
         records { links: EeUnitsUnitClassUpgradeLinks, fields: EeUnitsUnitClassUpgradeFields }
     }
 }

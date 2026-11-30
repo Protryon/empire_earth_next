@@ -10,10 +10,9 @@
 
 // The table is Rust's (ee_data tables.rs: three rows of ten weights, read by EEFOFindNewTargetNearOldTarget's target
 // search); EEAIUnitTargetingTable.cpp went in the game's leaves round 1.
+// Player/tech round 9: no vtable (the original's only slot was the deleting dtor; the object holds nothing)
 class EEAIUnitTargetingTable {
 public:
-    virtual ~EEAIUnitTargetingTable() {}
-
     // 0xd47a1: the weights from the file (the record and its copy: ee_data tables.rs); the table stays empty unless
     // it has 3 records; the last read status
     template <class F> static long Load(F* inFile)

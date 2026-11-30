@@ -51,11 +51,11 @@ constexpr static const size_t EE_GAME_SIZE_gTechTree = 88;
 
 constexpr static const size_t EE_GAME_SIZE_gToHitTable = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gAIUnitTargetingTable = 8;
+constexpr static const size_t EE_GAME_SIZE_gAIUnitTargetingTable = 1;
 
 constexpr static const size_t EE_GAME_SIZE_gPathManager = 24;
 
-constexpr static const size_t EE_GAME_SIZE_gContinentManager = 144;
+constexpr static const size_t EE_GAME_SIZE_gContinentManager = 136;
 
 constexpr static const size_t EE_GAME_SIZE_gWorldTable = 32;
 
