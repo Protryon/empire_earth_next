@@ -45,7 +45,7 @@ pub const EE_UNITS_CLS_MV_ATTACK_TARGET: i32 = 53;
 /// unit `a`'s `IgnoreTarget(b)`
 pub const EE_UNITS_CLS_MV_IGNORE_TARGET: i32 = 54;
 /// `EEFindNewTarget` over `EEFOFindNewTargetInMeleeRange(a, b)` with attack goal `c` from `a`'s tile
-pub const EE_UNITS_CLS_MV_MELEE_RETARGET: i32 = 55;
+// (55: the melee retarget, Rust's since units round 19)
 /// unit `a`'s `SetBlockingUnit(b)`
 pub const EE_UNITS_CLS_MV_SET_BLOCKING: i32 = 56;
 /// unit `a`'s `AddWaypoint(io.p, c != 0)`
@@ -286,7 +286,15 @@ impl MoveHost for ClsGame {
         self.mv(EE_UNITS_CLS_MV_IGNORE_TARGET, unit, target, 0);
     }
     fn melee_retarget(&mut self, unit: u64, target: u64, attack: u64) -> bool {
-        self.mv(EE_UNITS_CLS_MV_MELEE_RETARGET, unit, target, attack as i64).0 != 0
+        // units round 19 (was the C++ case over EEFOFindNewTargetInMeleeRange): `EEFindNewTarget(the melee screen of
+        // (unit, target), attack, unit, its tile, 1, target && target's class mIsWall, 1)`
+        use crate::units::uu_search::{game::find_new_target_screened, TargetScreen};
+        // SAFETY: the class bodies run inside the C++ call that handed over the live units
+        let range = unsafe { crate::combat::cg_query::ee_units_cgq_hit_distance_squared(unit, target, -10000.0, -10000.0) };
+        let (x, y) = tile_of(unit);
+        // SAFETY: as above; a live target has a class
+        let wall = target != 0 && unsafe { (*crate::units::rec::class(target)).mIsWall };
+        find_new_target_screened(&TargetScreen::Melee { unit, range }, attack, unit, x, y, 1, u8::from(wall), 1) != 0
     }
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64) {
         self.mv(EE_UNITS_CLS_MV_SET_BLOCKING, unit, blocker, 0);
