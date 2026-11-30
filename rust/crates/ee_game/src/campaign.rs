@@ -131,15 +131,12 @@ pub enum EeCampaignCpp {
     HeaderDelete,
     /// `EELoadPersistent(a0, 6, *(FSPersistent**)a1)`
     PersistentLoad,
-    /// the restorable's scenario manager, or 0
-    PersistentManager,
     /// a media effect that plays a sound or sends a dialogue
     EffectIsSound,
     /// the effect's file name into the sink a0
     EffectFileName,
     /// the restorable's manager deleted (its pointer cleared)
     PersistentFreeManager,
-    PersistentDelete,
     // ---- EECampaignFormManager (p: the manager)
     /// `&mCampaignName`
     FormCampaignName,
@@ -897,7 +894,7 @@ fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
     let file = C::new(file);
     let mut persistent: usize = 0;
     if h(O::PersistentLoad, 0, &[file.a(), &mut persistent as *mut usize as usize as i64]) as c_long == ERROR_OK {
-        let manager = h(O::PersistentManager, persistent, &[]) as P;
+        let manager = crate::gamecpp::persistent::scenario_object(persistent);
         if manager != 0 {
             result = true;
             let mut missing = Vec::new();
@@ -914,7 +911,8 @@ fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
             }
             h(O::PersistentFreeManager, persistent, &[]);
         }
-        h(O::PersistentDelete, persistent, &[]);
+        // SAFETY: the loaded persistent, deleted once
+        unsafe { crate::gamecpp::persistent::ee_gamecpp_persistent_delete(persistent as *mut std::ffi::c_void) };
     }
     result
 }

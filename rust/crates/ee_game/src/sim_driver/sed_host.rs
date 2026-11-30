@@ -253,8 +253,6 @@ pub enum EeSimDriverSed {
     MemLength,
     HeaderNew,
     HeaderLoad,
-    PersistentTag,
-    PersistentFree,
     ChunkNew,
     ChunkFree,
     ChunkSavePersistent,

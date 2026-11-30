@@ -35,17 +35,17 @@ const PS_IDS_INVALID_FILE_NAME: i64 = 10068;
 const PS_KEESL_SAVE_GAME_INVALID: i64 = 0x1bf1;
 
 /// The chunk tags (ee/EEPersistentTag.h): `kPersistentChecksum` .. `kPersistentCalamities`.
-const PS_TAG_CHECKSUM: i64 = 1;
-const PS_TAG_SEED: i64 = 2;
-const PS_TAG_CAMERA: i64 = 3;
-const PS_TAG_MAP: i64 = 4;
-const PS_TAG_PLAYERS: i64 = 5;
-const PS_TAG_SCENARIO: i64 = 6;
-const PS_TAG_WORLD: i64 = 7;
-const PS_TAG_EFFECTS: i64 = 10;
-const PS_TAG_MULTIPLAYER: i64 = 8;
-const PS_TAG_ENVIRONMENT: i64 = 12;
-const PS_TAG_CALAMITIES: i64 = 11;
+pub(super) const PS_TAG_CHECKSUM: i64 = 1;
+pub(super) const PS_TAG_SEED: i64 = 2;
+pub(super) const PS_TAG_CAMERA: i64 = 3;
+pub(super) const PS_TAG_MAP: i64 = 4;
+pub(super) const PS_TAG_PLAYERS: i64 = 5;
+pub(super) const PS_TAG_SCENARIO: i64 = 6;
+pub(super) const PS_TAG_WORLD: i64 = 7;
+pub(super) const PS_TAG_EFFECTS: i64 = 10;
+pub(super) const PS_TAG_MULTIPLAYER: i64 = 8;
+pub(super) const PS_TAG_ENVIRONMENT: i64 = 12;
+pub(super) const PS_TAG_CALAMITIES: i64 = 11;
 
 /// `kFileAccessRead`, `kFileAccessWrite`.
 const PS_READ: i64 = 1;
@@ -132,7 +132,7 @@ fn fill_header(name: P, header: P, list: &[P]) {
     h(O::PsHdrSetDate, header, &[]);
     h(O::PsHdrTagsClear, header, &[]);
     for &item in list {
-        let tag = h(O::PsPersistentTag, item, &[]);
+        let tag = super::persistent::tag_of(item) as i64;
         h(O::PsHdrTagsPush, header, &[tag]);
     }
     if !super::records::g_fields().mScenarioManager.is_null() {
@@ -177,6 +177,12 @@ pub extern "C" fn ee_gamecpp_ps_trim_auto_saves(
     0
 }
 
+/// A saved-game persistent deleted by kind (none for 0).
+fn delete_persistent(item: P) {
+    // SAFETY: a persistent of the save's list or the load's, deleted once
+    unsafe { super::persistent::ee_gamecpp_persistent_delete(item as *mut c_void) }
+}
+
 /// WriteSaveGameChunks: each listed chunk written to a file; on success the chunks deleted and the list emptied; the
 /// first error.
 fn write_chunks(list: &mut Vec<P>, file: P) -> i64 {
@@ -195,7 +201,7 @@ fn write_chunks(list: &mut Vec<P>, file: P) -> i64 {
     }
     if r == PF_OK {
         for item in list.drain(..) {
-            h(O::PsPersistentDelete, item, &[]);
+            delete_persistent(item);
         }
     }
     h(O::PsChunksClear, chunks.0, &[]);
@@ -684,7 +690,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
             continue;
         }
         let cast = |o: O| hp(o, item, &[]);
-        match h(O::PsPersistentTag, item, &[]) {
+        match super::persistent::tag_of(item) as i64 {
             PS_TAG_CHECKSUM => match cast(O::PsCastChecksum) {
                 0 => r = 3,
                 c => {
@@ -763,7 +769,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
             PS_TAG_MULTIPLAYER => {}
             _ => r = 3,
         }
-        h(O::PsPersistentDelete, item, &[]);
+        delete_persistent(item);
         i += 1;
     }
     r

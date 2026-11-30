@@ -1,7 +1,7 @@
 // C:\EEX\Empire Earth\Persistent\EEPCalamityHelper.h (RECONSTRUCTION; minimal; provisional names). The
 // saved calamity state (RTTI EEPCalamityHelper > FSPersistent, vtable 0x44220c, tag 0xb, sizeof 0x10, ctor 0x1497f4;
 // EEPCalamityHelper.cpp 0x1497f4..0x149c3c, __FILE__ 0x149b30). Player/tech round 9: no vtable (an EEPersistent:
-// its Load, RepairPointers and Save are ee_game gamecpp persist_parts.rs, matched on its tag by EEPersistentCall).
+// its Load, RepairPointers and Save are ee_game gamecpp persist_parts.rs, matched on its tag by gamecpp persistent.rs).
 // Requires <vector>.
 #ifndef EE_EEPCALAMITYHELPER_H
 #define EE_EEPCALAMITYHELPER_H

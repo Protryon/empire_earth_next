@@ -5,7 +5,7 @@
 // are provisional (the keys suggest some: teams, wonders to win, time of day, water level, zoom, population limit,
 // game speed, victory, unit improvements, teams locked, cheat codes, town/herd id counters, carbon).
 // Player/tech round 9: no vtable (an EEPersistent: Load and Save are ee_game gamecpp persist_world.rs, matched on its
-// tag by EEPersistentCall: the teams, world settings, id counters, Carbon flag, the running state, the chat log and the
+// tag by gamecpp persistent.rs: the teams, world settings, id counters, Carbon flag, the running state, the chat log and the
 // main game form).
 #ifndef EE_EEPWORLDHELPER_H
 #define EE_EEPWORLDHELPER_H

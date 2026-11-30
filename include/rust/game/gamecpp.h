@@ -1356,8 +1356,6 @@ enum class EeGameCpp : uint32_t {
   PfWriteChars,
   PvAfterLoad,
   PvAfterLoadLast,
-  PsPersistentTag,
-  PsPersistentDelete,
   PsNewChecksumChunk,
   PsWorldChecksum,
   PsNewSeedChunk,
@@ -1390,6 +1388,26 @@ enum class EeGameCpp : uint32_t {
   PsCastScenario,
   PsCastCalamities,
   PsCastEnvironment,
+  PkNewChecksum,
+  PkNewSeed,
+  PkNewCamera,
+  PkNewMap,
+  PkNewScenario,
+  PkNewEffects,
+  PkNewEnvironment,
+  PkNewPlayers,
+  PkNewWorld,
+  PkDeleteChecksum,
+  PkDeleteSeed,
+  PkDeleteCamera,
+  PkDeleteMap,
+  PkDeleteScenario,
+  PkDeleteEffects,
+  PkDeleteEnvironment,
+  PkDeletePlayers,
+  PkDeleteWorld,
+  PkDeleteMultiplayer,
+  PkDeleteCalamities,
   PsHeaderNew,
   PsHeaderDelete,
   PsHdrSetName,
@@ -3699,6 +3717,37 @@ int64_t ee_gamecpp_pworld_host(void *ctx,
 /// `EEFindLoadedGhostUnit` (save 0.262 on): the unit made for the ghost of id `id` (made at the first ask, held by
 /// world_save.rs until the first tick), or null.
 void *ee_gamecpp_find_loaded_ghost_unit(unsigned long id);
+
+/// A saved-game persistent's tag (`EEPersistent::mTagID`, its kind); 0 for none.
+///
+/// # Safety
+/// `p` is NULL or a live `EEPersistent`.
+long ee_gamecpp_persistent_tag(void *p);
+
+/// `CreateDefault` by kind (FSPersistentList's prototypes; kFSCppCalls, lle/FSMemoryFile.h): a new default object
+/// of the persistent's kind; NULL for none or an unknown tag.
+///
+/// # Safety
+/// `p` is NULL or a live `EEPersistent`.
+void *ee_gamecpp_persistent_create_default(void *p);
+
+/// `Load` by kind (FSChunk's load of a persistent; kFSCppCalls, lle/FSMemoryFile.h).
+///
+/// # Safety
+/// As [`persistent_io`].
+long ee_gamecpp_persistent_load(void *p, unsigned long major, unsigned long minor, void *file);
+
+/// `Save` by kind (FSChunk's save of a persistent).
+///
+/// # Safety
+/// As [`persistent_io`].
+long ee_gamecpp_persistent_save(void *p, unsigned long major, unsigned long minor, void *file);
+
+/// `delete` by kind (a template chunk deletes its object when it owns it); nothing for NULL or an unknown tag.
+///
+/// # Safety
+/// `p` is NULL or a live `EEPersistent` made by C++ `new`; it is gone after the call.
+void ee_gamecpp_persistent_delete(void *p);
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.

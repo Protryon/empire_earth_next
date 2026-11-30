@@ -350,8 +350,6 @@ enum class EeSimDriverSed : uint32_t {
   MemLength,
   HeaderNew,
   HeaderLoad,
-  PersistentTag,
-  PersistentFree,
   ChunkNew,
   ChunkFree,
   ChunkSavePersistent,
