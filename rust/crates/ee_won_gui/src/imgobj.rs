@@ -1717,7 +1717,7 @@ pub unsafe extern "C" fn ee_won_img_decoder_run(
 mod tests;
 
 /// The kind of a Rust-made `DisplayContext` (R6 WON GUI round 49: the game's `new DisplayContext(surface, scale)`).
-pub const EE_WON_RC_CONTEXT: u32 = 19;
+pub const EE_WON_RC_CONTEXT: u32 = ee_won_net::rckind::EeWonRcKind::Context.raw();
 
 /// A Rust-made `DisplayContext`: RefCount's head, then its members ([`EeWonDisplayContextRec`]), as the class.
 #[repr(C)]

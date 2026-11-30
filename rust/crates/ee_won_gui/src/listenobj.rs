@@ -8,7 +8,7 @@ use std::ffi::c_void;
 
 /// The kind of a Rust-made RefCount that is a listener (guistrobj.rs's texts are 0, wmobj.rs's events 1, soundobj.rs's
 /// sounds 2, wrapobj.rs's wrapped texts 3).
-pub const EE_WON_RC_LISTENER: u32 = 4;
+pub const EE_WON_RC_LISTENER: u32 = ee_won_net::rckind::EeWonRcKind::Listener.raw();
 
 /// The listener: a component to hand the events on to, or a function.
 #[repr(C)]

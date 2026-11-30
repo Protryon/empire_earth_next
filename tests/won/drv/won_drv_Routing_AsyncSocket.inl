@@ -41,3 +41,9 @@ WONStatus Accept(SmartPtr<AsyncSocket>& outSocket) { return ee_won_asyncsocket_a
 static void AcceptSink(void* inPtr, void* inSocket) { *static_cast<SmartPtr<AsyncSocket>*>(inPtr) = static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket)); }
 // up to the time until writable or readable (no wait for 0 or a closed socket)
 void WaitForWrite(unsigned long inWaitTime) { ee_won_asyncsocket_wait(this->mSock, PLAT_SOCKET_WAIT_WRITE, static_cast<uint32_t>(inWaitTime)); }
+// the virtual hooks the drivers' subclasses override, cut from ee/wonapi/WONRouting.h in R6 WON lobby and network
+// round 45: the game's classes override none, and its tables run them as a Rust match over the classes
+// (ee_won_net virt.rs); the drivers' tables call these (won_drv_Routing_hooks.inl)
+    virtual void OpenHook() {}
+    virtual void CloseHook() {}
+    virtual void KillHook() {}

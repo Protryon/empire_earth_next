@@ -961,6 +961,7 @@ pub unsafe extern "C" fn ee_won_hostop_bind_native(
     tracker: *const crate::opobj::EeWonOpTracker,
 ) {
     let own = crate::hostbase::Own { op: self_op as usize, obj: self_obj as usize, tracker: tracker as usize };
+    crate::objreg::enter(self_op, crate::cppcore::EeWonCoreObject::HostOp, op.cast());
     // SAFETY: the caller's live op
     unsafe {
         (*op).op.bind(f, host);
@@ -1176,6 +1177,7 @@ pub unsafe extern "C" fn ee_won_hostop_free(op: *mut EeWonHostOp) {
     if op.is_null() {
         return;
     }
+    crate::objreg::leave(op as *const std::ffi::c_void);
     // SAFETY: the constructors' box
     let b = unsafe { Box::from_raw(op) };
     b.op.release_all();

@@ -984,6 +984,13 @@ pub(crate) mod tests {
     /// the plain members are one process-wide state: the tests that make a lobby take turns
     pub(crate) static LOBBY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    /// No lobby (a test that needs none, holding [`LOBBY`]): the lobbies other tests made and left are gone
+    /// (`destroy_auth_and_the_constructor`'s, prv 1, stays; lobbyrun.rs's tests then saw its run mode, set by their
+    /// own run loop test, in whichever order the tests ran: WON lobby/net 45)
+    pub(crate) fn no_lobby() {
+        *super::vals() = None;
+    }
+
     #[test]
     fn destroy_auth_and_the_constructor() {
         let _turn = LOBBY.lock().unwrap_or_else(|e| e.into_inner());

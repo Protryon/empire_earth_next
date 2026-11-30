@@ -417,7 +417,9 @@ pub unsafe extern "C" fn ee_won_servconn_new(
 ) -> *mut EeWonServerConn {
     crate::cppcore::bind(core);
     crate::cppcore::bind_servconn(cpp);
-    Box::into_raw(Box::new(EeWonServerConn::new(conn, &crate::cppcore::NATIVE_SERVCONN, lock.cast())))
+    let c = Box::into_raw(Box::new(EeWonServerConn::new(conn, &crate::cppcore::NATIVE_SERVCONN, lock.cast())));
+    crate::objreg::enter(conn, crate::cppcore::EeWonCoreObject::ServerConn, c.cast());
+    c
 }
 
 /// Frees the connection object (its references go).
@@ -427,6 +429,7 @@ pub unsafe extern "C" fn ee_won_servconn_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_servconn_free(c: *mut EeWonServerConn) {
     if !c.is_null() {
+        crate::objreg::leave(c as *const std::ffi::c_void);
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(c) });
     }

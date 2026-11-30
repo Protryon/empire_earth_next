@@ -633,7 +633,9 @@ impl Drop for EeWonOpTracker {
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_asyncop_new(op: *mut c_void, hooks: *const EeWonAsyncOpHooks) -> *mut EeWonAsyncOp {
     // SAFETY: the caller's contract
-    Box::into_raw(Box::new(EeWonAsyncOp::new(op, unsafe { &*hooks })))
+    let o = Box::into_raw(Box::new(EeWonAsyncOp::new(op, unsafe { &*hooks })));
+    crate::objreg::enter(op, crate::cppcore::EeWonCoreObject::Op, o.cast());
+    o
 }
 
 /// # Safety
@@ -641,6 +643,7 @@ pub unsafe extern "C" fn ee_won_asyncop_new(op: *mut c_void, hooks: *const EeWon
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_asyncop_free(o: *mut EeWonAsyncOp) {
     if !o.is_null() {
+        crate::objreg::leave(o as *const std::ffi::c_void);
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(o) });
     }
@@ -989,7 +992,7 @@ pub unsafe extern "C" fn ee_won_completion_run(c: *const EeWonCompletion, op: *m
 /// The kind of a Rust-made RefCount that is a completion: past the GUI's (ee_won_gui's kinds are 0-11: texts, events,
 /// sounds, wrapped texts, listeners, component events, the Rust-made components and text items; guistrobj.rs
 /// checks the two ranges apart). The network's own kinds start at 32.
-pub const EE_WON_RC_COMPLETION: u32 = 32;
+pub const EE_WON_RC_COMPLETION: u32 = crate::rckind::EeWonRcKind::Completion.raw();
 
 /// A completion made in Rust (R6 WON lobby and network round 44: the C++ `RustCompletion` and its maker are gone): a
 /// RefCount without a vtable (the kind in RefCount's padding), its call the body's. C++ holds and releases it as any

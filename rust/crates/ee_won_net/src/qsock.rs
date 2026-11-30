@@ -559,7 +559,9 @@ pub unsafe extern "C" fn ee_won_queuesocket_new(
     lock: *mut c_void,
 ) -> *mut EeWonQueueSocket {
     crate::cppcore::bind(core);
-    Box::into_raw(Box::new(EeWonQueueSocket::new(socket, &crate::cppcore::NATIVE_QUEUE, lock.cast())))
+    let q = Box::into_raw(Box::new(EeWonQueueSocket::new(socket, &crate::cppcore::NATIVE_QUEUE, lock.cast())));
+    crate::objreg::enter(socket, crate::cppcore::EeWonCoreObject::Queue, q.cast());
+    q
 }
 
 /// Frees the queue object (its references go).
@@ -569,6 +571,7 @@ pub unsafe extern "C" fn ee_won_queuesocket_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_queuesocket_free(q: *mut EeWonQueueSocket) {
     if !q.is_null() {
+        crate::objreg::leave(q as *const std::ffi::c_void);
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(q) });
     }
