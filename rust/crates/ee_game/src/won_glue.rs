@@ -162,7 +162,9 @@ static LOBBY_OPEN: AtomicBool = AtomicBool::new(false);
 static LOBBY_SHOWN: AtomicBool = AtomicBool::new(false);
 
 /// `sEELobbyAddressList` (the hosts of LobbyGetNetAddresses' list) and `sEELobbyColor` (EELobbyGlueHost.cpp's).
+#[cfg(not(test))]
 static ADDRESSES: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+#[cfg(not(test))]
 static PLAYER_COLOR: std::sync::Mutex<[f32; 3]> = std::sync::Mutex::new([0.0; 3]);
 
 /// `EEIsLobbyOpen()` (`which` 0) or `EELobbyIsShown()` (1).
@@ -270,9 +272,18 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         Op::GfxTextWidthHeld => lobby_game::text_width(a, b),
         // the lobby's run functions (lobbyrun.rs over WONLobbyPrv.cpp's host)
         Op::LobbyRun => ee_won_lobby::lobbyrun::game_run(ee_won_lobby::lobbyrun::EeWonRunCall::Run) as i32 as isize,
-        Op::LobbySuspend => ee_won_lobby::lobbyrun::game_run(ee_won_lobby::lobbyrun::EeWonRunCall::Suspend) * 0,
-        Op::LobbyResume => ee_won_lobby::lobbyrun::game_run(ee_won_lobby::lobbyrun::EeWonRunCall::Resume) * 0,
-        Op::LobbyStart => ee_won_lobby::lobbyrun::game_run(ee_won_lobby::lobbyrun::EeWonRunCall::Start) * 0,
+        Op::LobbySuspend => {
+            ee_won_lobby::lobbyrun::game_run(ee_won_lobby::lobbyrun::EeWonRunCall::Suspend);
+            0
+        }
+        Op::LobbyResume => {
+            ee_won_lobby::lobbyrun::game_run(ee_won_lobby::lobbyrun::EeWonRunCall::Resume);
+            0
+        }
+        Op::LobbyStart => {
+            ee_won_lobby::lobbyrun::game_run(ee_won_lobby::lobbyrun::EeWonRunCall::Start);
+            0
+        }
         // the local addresses (LobbyGetNetAddresses' hosts: the glue reads only their handles) and the local host
         Op::LocalHost => ee_won_net::ipobj::ee_won_ipaddr_local_host() as isize,
         Op::AddressListFill => {
@@ -283,7 +294,13 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             let mut list = ADDRESSES.lock().unwrap_or_else(|e| e.into_inner());
             list.clear();
             // SAFETY: the sink and its list, for the call
-            unsafe { ee_won_net::ffi_net::ee_won_ipaddr_local_addresses(false, sink, &mut *list as *mut Vec<isize> as *mut c_void) };
+            unsafe {
+                ee_won_net::ffi_net::ee_won_ipaddr_local_addresses(
+                    false,
+                    sink,
+                    &mut *list as *mut Vec<isize> as *mut c_void,
+                )
+            };
             0
         }
         Op::AddressVectorNew => {
@@ -445,7 +462,14 @@ fn host(_: Op, _: isize, _: isize, _: isize) -> Option<isize> {
 #[cfg(not(test))]
 fn music_volume(v: f32) -> isize {
     let ui = crate::gamecpp::globals::get!(gUIManager);
-    ee_ui::direct::manager_call_f(ui, ee_ui::managerobj::EeUiManagerCall::SetMusicVolume, 0, 0, 0, &mut [v, 0.0, 0.0, 0.0]);
+    ee_ui::direct::manager_call_f(
+        ui,
+        ee_ui::managerobj::EeUiManagerCall::SetMusicVolume,
+        0,
+        0,
+        0,
+        &mut [v, 0.0, 0.0, 0.0],
+    );
     0
 }
 

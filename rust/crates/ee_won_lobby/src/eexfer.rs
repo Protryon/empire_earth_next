@@ -218,7 +218,16 @@ fn game_xfer_op(op: Op, a: isize, b: isize, c: isize, host: EeWonEeXferHostFn, o
             let ee = crate::modelobj::shell_ee(a);
             if !ee.is_null() {
                 // SAFETY: the live game's Rust object
-                unsafe { crate::eegame::ee_won_eegame_call(ee, crate::eegame::EeWonEeGameCall::UpdateTransferProgress, b, c, 0, 0) };
+                unsafe {
+                    crate::eegame::ee_won_eegame_call(
+                        ee,
+                        crate::eegame::EeWonEeGameCall::UpdateTransferProgress,
+                        b,
+                        c,
+                        0,
+                        0,
+                    )
+                };
             }
             Some(0)
         }

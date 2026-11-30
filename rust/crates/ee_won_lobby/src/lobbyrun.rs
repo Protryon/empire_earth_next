@@ -207,8 +207,8 @@ pub extern "C" fn ee_won_lobbyrun_register(host: EeWonRunHostFn) {
 pub fn game_run(run: EeWonRunCall) -> isize {
     let h = GAME_HOST.load(std::sync::atomic::Ordering::Acquire);
     // SAFETY: 0 or the host function `ee_won_lobbyrun_register` stored
-    let host: EeWonRunHostFn = (h != 0)
-        .then(|| unsafe { std::mem::transmute::<usize, unsafe extern "C" fn(EeWonRunOp, isize) -> isize>(h) });
+    let host: EeWonRunHostFn =
+        (h != 0).then(|| unsafe { std::mem::transmute::<usize, unsafe extern "C" fn(EeWonRunOp, isize) -> isize>(h) });
     // SAFETY: the registered host answers the ops
     unsafe { ee_won_lobbyrun_call(host, run, 0) }
 }
