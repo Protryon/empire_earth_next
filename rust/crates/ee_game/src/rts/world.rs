@@ -24,8 +24,8 @@ ee_base::cpp_shims! {
     fn checksum_add_world(checksum: usize, players: c_ulong) = ee_rtswcpp_checksum_add_world;
     fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
     fn place_queued_units(world: usize) = rust::place_queued_units;
-    fn unit_reference(unit: usize) = ee_rtswcpp_unit_reference;
-    fn unit_dereference(unit: usize) = ee_rtswcpp_unit_dereference;
+    fn unit_reference(unit: usize) = ee_sim::units::unit_calls::shims::reference;
+    fn unit_dereference(unit: usize) = ee_sim::units::unit_calls::shims::dereference;
 }
 
 /// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).

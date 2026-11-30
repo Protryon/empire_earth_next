@@ -786,6 +786,14 @@ capture-record diff against batch 34's EE-SIM); gates.sh GATES PASS (tour; ai-ga
 alone it passes: 4000 sequences, 0 mismatches). Not run (lane
 check set): effects, calamity, space, app, scenario captures, plain saveload, sim_editor, eedata, the harness tours.
 
+On 5406e6d59 (origin/rust 6b8bf9a91, then ac6947fe2 merged: scenario/RTS 3 folded RTSWorld into EEWorld and moved the
+RTSWorld.cpp shims this round deletes; player/tech 8's civ_direct2.rs called the deleted sight shims): both builds
+0/0; headers current (386); resurrect_check PASS on both merges; oracle seeds 2-7 identical to ref18; scenario_check
+28/28; won_host_coverage PASS; saveload matrix PASS; captures oracle and units PASS; gates.sh GATES PASS (ai-game
+units [5, 32, 32], alive_computers [2, 3], classic_lua twice; lan-game); `rust_build.py gate` PASS. Measure against
+origin/rust ac6947fe2: cpp_lines -333 (57,648 -> 57,315), files 47 -> 45, code -151, shim -132, logic -19, classes -7,
+extern_c +1, unsafe +13, layout -8, Rust lines +439.
+
 ## Round 18 (branch `rust-units18`, from round 17's tip 75ad0ff2a with origin/rust ce1ef80f7, then 622ecc854 and 4b8d3fef7, 2026-11-29)
 
 The brief asked for whole classes (no folds). EEComplexDoppelganger.cpp was the first; it went from 413 to 163
@@ -825,7 +833,53 @@ conflicted files' switch cases equal both sides' union less each side's deletion
 ref18; scenario_check 28/28; won_host_coverage PASS; saveload matrix PASS; captures oracle, late and units PASS;
 gates.sh GATES PASS (ai-game units [5, 33, 33], alive_computers [2, 3], classic_lua twice; lan-game); rust gate PASS.
 
+## Round 19 (branch `rust-units19`, from round 18's tip b6b30b832 with origin/rust c1490ead0, then 47576781c and 1a563b19f, 2026-11-29)
+
+The brief took the unit area's class families (docs/progress and common.md "Class families"). The RTSUnit chain and
+the doppelgangers have no vtable; RTSUnit is folded into EEUnit; EEComplexDoppelganger.cpp is folded into
+EEComplexUnit.cpp and deleted; fork A took the easy families.
+
+| Commit | What |
+|---|---|
+| c508b66ed | merge origin/rust c1490ead0 (game core 22 deleted EESim.cpp; its three Ignored cases had moved to EETestFixture.cpp and are dropped there: round 18 deleted their ops) |
+| bf97c1a75 (A) | EEUnitSetFunctor deleted (no implementer or caller left) |
+| 8967a20af (A) | EEUnitPicker devirtualized (destructor only) |
+| ffa720eff, bbcd84fc4, 5456c6a9e (A) | EEGhostUnit devirtualized: its record at offset 0 (the two Rust readers fixed in bbcd84fc4: don't bisect ghost code into ffa720eff..ccd0e26a9); two ghost host cases in Rust |
+| f7461dc29 (A) | EECalamityClass devirtualized |
+| b885396c8 (A) | the unit functors (EEUUUnitFunctor and EEPlayer.cpp's EEPSuggestRecomputeAllAreaEffects: a Rust walk in uu_body.rs) and the target screens (EEFOFindNewTargetScreenBase, -InMeleeRange, -NearOldTarget: uu_search.rs `TargetScreen`) deleted |
+| ccd0e26a9 (A) | EECalamity devirtualized (its FSRestorable base went: nothing reached it through it) |
+| 67e0c35b0 | the RTSUnit chain without a vtable: every virtual a plain member calling `ee_units_unit_call` (ee_sim units unit_calls.rs: a match on `mObjectKind`), EEComplexUnit's 17 overrides gone; the count is the unit's own (RTSUnitReferenceCount, offset 0); the hosts' base calls call the level's Rust body; RTSDummyHead tests the world head's address (typeid needs a vtable); six `dynamic_cast<EEComplexUnit*>` on units are EEUnitCast |
+| 5489ca8ea | RTSUnit folded into EEUnit (`typedef EEUnit RTSUnit`; RTSUnit.cpp's code at the end of EEComplexUnit.cpp; the file gone; world heads.rs's RtsUnitHead folded into UnitHead) |
+| 0026956f7 | the doppelgangers without a vtable: the record's `mIsComplex` is the kind tag, the lifecycle slots call `ee_units_dop_call` (dop_calls.rs), the getters test the tag inline; the FSRestorable base went (the game state's restorables list tags a doppelganger and repairs it by kind); five dm host cases in Rust; EEComplexDoppelganger.cpp folded into EEComplexUnit.cpp and deleted |
+| 618cff6a4 | ten of EEGroup.cpp's `ee_units_host_unit_*` shims (an id, then one Rust body) answered in Rust (host.rs `by_id`) |
+
+Measures (port_metrics) against origin/rust 1a563b19f: **cpp_lines -334** (59,446 -> 59,112), compiled files 55 ->
+53, code -151, shim -132, logic -19, classes -7, extern_c +1, rust_hdrs 0, unsafe +15, layout -8, Rust lines +448.
+By family: the unit functors (EEUUUnitFunctor and its subclass) deleted, EEUnitSetFunctor deleted, the target-screen
+family (3 classes) deleted, EEUnitPicker, EEGhostUnit, EECalamityClass and EECalamity devirtualized (fork A: -175 in
+all); the RTSUnit chain devirtualized (-39) and RTSUnit folded (-31, RTSUnit.cpp gone); the doppelgangers
+devirtualized and EEComplexDoppelganger.cpp deleted (-39); the host shims (-50). No test driver deleted (the units have
+none). Targets: EEComplexDoppelganger.cpp deleted and the RTSUnit chain without a vtable met; -1,500 C++ lines not met
+(a vtable's removal moves few lines: the bodies were already Rust calls).
+
+Gates on 618cff6a4 (origin/rust 1a563b19f merged): both builds (`--sim`, the test profile) 0/0; headers current (385);
+resurrect_check PASS on each origin/rust merge; oracle seeds 2-7 identical to ref18 (after each code commit too);
+scenario_check 28/28; won_host_coverage PASS; saveload matrix PASS; captures oracle, late, units, groups, placement,
+transport, missile and calamity PASS; gates.sh GATES PASS (tour; ai-game units [5, 33, 33], alive_computers [2, 3],
+classic_lua twice; lan-game); `rust_build.py gate` PASS; xbuild wontest PASS. Not run (lane check set): effects,
+space, app, scenario captures, plain saveload, sim_editor, eedata, the harness tours.
+
 ## What is left (behaviour)
+
+- **Round 19's measure**: -334 C++ lines, not -1,500. Not reached: EEGroup.cpp (its host's remaining cases call the
+  formations, the continent manager, the UI, the calamity classes and other lanes' C++; `ee_units_host_random`,
+  `wall_build`/`wall_release`, `calamity_cost`, `scenario_game`, `player_class_scale` and the acknowledgement shims
+  are left), EECombatGoals (EEQueryContext), the CreateUnitEffect cases, EEPCalamityHelper (the save system holds it as
+  an FSRestorable) and EEFormation (UReferenceCounter's vtable: drop the base as the units did). The hosts' cases
+  that call a unit's or doppelganger's former virtuals (IsFoundation, Kill, LoadMedia, IsPassableBy, SightOnHere,
+  FreeNode, about 15 in the units' files and the graphics host's RoDoppel* getters) can now be answered in Rust by
+  `ee_units_unit_call` / `ee_units_dop_call` or the records. EEComplexUnit.cpp is the unit area's one big file (about
+  1,320 lines with the folded RTSUnit.cpp and EEComplexDoppelganger.cpp).
 
 - **Round 18's measure**: EEComplexDoppelganger.cpp 413 -> 163 lines, not deleted. Left in it: the model's data
   (EEGraphicObject/GEModel: parts, frames, tag points, media index, Load/UnloadMedia), the turret angles' new[] and

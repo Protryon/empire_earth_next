@@ -131,7 +131,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
         return 0;
     case EE_CP_HERD_CREATE_UNIT:
         return (int64_t)EEHerdHandle(reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->CreateUnit((long)v[0], (long)v[1], (unsigned long)v[2], 0, NULL));
-    case EE_CP_HERD_TO_COMPLEX: return (int64_t)EEHerdHandle(dynamic_cast<EEComplexUnit*>(reinterpret_cast<EEUnit*>((uintptr_t)inA)));
+    case EE_CP_HERD_TO_COMPLEX: return (int64_t)EEHerdHandle(EEUnitCast<EEComplexUnit>(reinterpret_cast<EEUnit*>((uintptr_t)inA)));
     case EE_CP_HERD_SET_TARGET_SEARCH: theUnit->SetTargetSearchTimer((long)v[0]);
         return 0;
     case EE_CP_HERD_HOLD_UNIT: ee_units_cu_small(EE_UNITS_CU_S_DO_HOLD_UNIT, theUnit, EEHerdUnit(inB), 0);
@@ -166,7 +166,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
     case EE_CP_HERD_GOALS: return (int64_t)theUnit->mGoalQueues[0].mGoals.size();
     case EE_CP_HERD_FLAGS: return (gWorld.mLoadingSavedGame ? 1 : 0) | (gWorld.mClearing ? 2 : 0);
     case EE_CP_HERD_PLAYER: return (int64_t)EEHerdHandle(gWorld.GetPlayer((unsigned long)v[0]));
-    case EE_CP_HERD_UNIT_BY_ID: return (int64_t)EEHerdHandle(dynamic_cast<EEComplexUnit*>(static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)v[0]))));
+    case EE_CP_HERD_UNIT_BY_ID: return (int64_t)EEHerdHandle(EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)v[0]))));
     case EE_CP_HERD_SAVE_FLAGS:
         return (EESaveHasLiveState((unsigned long)v[0], (unsigned long)v[1]) ? 1 : 0)
             | (EESaveHasContinentRegions((unsigned long)v[0], (unsigned long)v[1]) ? 2 : 0);

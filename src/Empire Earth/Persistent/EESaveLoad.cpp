@@ -250,7 +250,7 @@ EEPWorldHelper::EEPWorldHelper(EEWorld& inWorld)
 // their pointers (EEComplexUnit::RepairPointers, the goals'), held by world_save.rs until the first tick.
 EEComplexUnit* EEFindLoadedGhost(unsigned long inID)
 {
-    return dynamic_cast<EEComplexUnit*>(static_cast<EEUnit*>(ee_gamecpp_find_loaded_ghost_unit(inID)));
+    return EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(ee_gamecpp_find_loaded_ghost_unit(inID)));
 }
 
 
@@ -316,7 +316,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwNodePrev: return P64(((RTSUnitLink*)p)->mPrev);
     case O::PwComplexOfSavedId: return P64((EEComplexUnit*)EEUnitHandle<EEComplexUnit>::FromSavedID((uint32_t)a[0]));
     case O::PwHandleId: return EEUnitHandleID(CX);
-    case O::PwComplexOfId: return P64(dynamic_cast<EEComplexUnit*>(static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)a[0]))));
+    case O::PwComplexOfId: return P64(EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)a[0]))));
     case O::PwForestCount: return (int64_t)gContinentManager.GetForests().size();
     case O::PwForestAt: return P64(gContinentManager.GetForests()[a[0]]);
     case O::PwForestRenewal: return (int64_t)FOREST->GetNextRenewal();

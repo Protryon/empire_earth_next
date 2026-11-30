@@ -313,9 +313,6 @@ void ee_rts_unit_initialize(void *unit, long linked);
 /// `RTSUnit::Reset`.
 void ee_rts_unit_reset(void *unit);
 
-/// `RTSUnit::Clear`.
-void ee_rts_unit_clear(void *unit);
-
 /// `RTSUnit::Link`.
 void ee_rts_unit_link(void *unit, void *after);
 

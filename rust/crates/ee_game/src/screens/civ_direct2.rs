@@ -22,14 +22,6 @@ use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
 };
 
-mod sys {
-    extern "C" {
-        // RTS Engine/Units/RTSUnit.cpp's (the unit's SightOnHere, SightOffHere; as rts/units.rs declares them)
-        pub fn ee_rtsucpp_sight_on(unit: usize);
-        pub fn ee_rtsucpp_sight_off(unit: usize);
-    }
-}
-
 fn token() -> WorldRead {
     // SAFETY: these calls come from hosts that hold the world (the module's threads)
     unsafe { WorldRead::begin() }
@@ -100,14 +92,13 @@ pub extern "C" fn ee_screenscpp_civh_variant_factor(kind: i64) -> f32 {
 
 /// `unit->SightOnHere()`.
 pub(crate) fn civh_sight_on(unit: usize) {
-    // SAFETY: a live unit
-    unsafe { sys::ee_rtsucpp_sight_on(unit) }
+    // (units round 19: the unit's call by kind, ee_sim units unit_calls.rs)
+    ee_sim::units::unit_calls::shims::sight_on_here(unit)
 }
 
 /// `unit->SightOffHere()`.
 pub(crate) fn civh_sight_off(unit: usize) {
-    // SAFETY: a live unit
-    unsafe { sys::ee_rtsucpp_sight_off(unit) }
+    ee_sim::units::unit_calls::shims::sight_off_here(unit)
 }
 
 /// `gWorld.mPlayers[player]->mSelectedGroup->ShowSelectionAreas()` (the group's op 7).
