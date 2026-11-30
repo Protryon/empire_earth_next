@@ -93,6 +93,7 @@ public:
     }
     void ClearSelection() { this->Call(UIListBoxCall::ClearSelection); }
     long CopyData() { return (long)this->ListVirt(EeUiListSlot::CopyData); }
+    long BaseCopyData() { return (long)this->Call(UIListBoxCall::CopyData); }   // the base's (a kind's own CopyData)
     void DeleteAllEntries() { ee_ui_list_delete_all(this->mRust); }
     void DeleteLine(unsigned long inLine) { this->ListVirt(EeUiListSlot::DeleteLine, inLine); }
     long DrawPolygons() { return (long)this->ListVirt(EeUiListSlot::DrawPolygons); }
