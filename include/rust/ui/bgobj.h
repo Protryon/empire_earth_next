@@ -64,6 +64,20 @@ enum class EeUiBgCall : uint32_t {
   TiledInit = 26,
 };
 
+/// The family's once-virtual members ([`ee_ui_bg_virtual`]).
+enum class EeUiBgSlot : uint32_t {
+  /// `Open()`.
+  Open = 0,
+  /// `LoadBackground()`.
+  Load = 1,
+  /// `DrawBackground(f)`.
+  Draw = 2,
+  /// `UnloadBackground()`.
+  Unload = 3,
+  /// The destructors' own releases (before the base's [`ee_ui_bg_free`]).
+  Release = 4,
+};
+
 extern "C" {
 
 /// `UIBackground`'s constructor over its record (`layout` an `EeUiLayout`), registered for the direct path as the
@@ -126,6 +140,15 @@ ptrdiff_t ee_ui_bg_call(EeUiBackgroundFields *rec,
                         ptrdiff_t a,
                         ptrdiff_t b,
                         float *f);
+
+/// A once-virtual member of the family by the background's kind ([`Bg::virt`]): `f` NULL, or the rectangle (four
+/// floats, `UIF4`'s order) for `Draw`.
+///
+/// # Safety
+/// `rec` is a live record set up by an init; `f` NULL or four live floats.
+ptrdiff_t ee_ui_bg_virtual(EeUiBackgroundFields *rec,
+                           EeUiBgSlot slot,
+                           const float *f);
 
 }  // extern "C"
 

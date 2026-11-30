@@ -1365,7 +1365,7 @@ shims! {
     fn gb_swap_scale(bitmap: usize) = obj_direct::gb_swap_scale;
     fn gb_bitmap_at(bitmap: usize, x: f32, y: f32) = obj_direct::gb_bitmap_at;
     fn gb_draw(bg: usize, bitmap: usize, screen: u32) -> i64 = ee_screenscpp_gb_draw;
-    fn gb_base_open(bg: usize) = ee_screenscpp_gb_base_open;
+    fn gb_base_open(bg: usize) = es_direct::gb_base_open;
     fn gb_window_width() -> f32 = obj_direct::gb_window_width;
     fn gb_window_height() -> f32 = obj_direct::gb_window_height;
     fn gb_designed_width(bg: usize) -> f32 = uit_direct::gb_designed_width;

@@ -126,6 +126,15 @@ fn bg<R: Default>(bg: Cpp, g: impl FnOnce(&EeUiBackgroundFields) -> R) -> R {
     // SAFETY: a live background record
     unsafe { r.as_ref() }.map_or_else(R::default, g)
 }
+/// A background's once-virtual member `slot` (bgobj.rs `EeUiBgSlot`; `f` the rectangle for a draw).
+fn bg_virtual(bg: Cpp, slot: crate::bgobj::EeUiBgSlot, f: *mut f32) -> isize {
+    let r = direct::find(Kind::Background, bg) as *mut EeUiBackgroundFields;
+    if r.is_null() {
+        return 0;
+    }
+    // SAFETY: a live background record; f the host's four floats
+    unsafe { crate::bgobj::ee_ui_bg_virtual(r, slot, f) }
+}
 /// `this->DrawTiledBackground(rect f, a, b, c, d, f[4], f[5])` (o the background record; the one body, Rust's).
 ///
 /// # Safety
@@ -235,6 +244,13 @@ ops! {
         let screen = mgr_call(m, M::Screen, 0, 0, 0) as c_ulong;
         crate::lle_control::ee_ui_control_draw_border(rasterizer, screen, rect, ul(a) as c_ulong, opacity, kind) as isize
     };
+    /// `a->Open()`, `->Close()`, `->LoadBackground()`, `->UnloadBackground()`, `->DrawBackground(rect f)` (the form's
+    /// background: the once-virtual members by its kind, bgobj.rs `Bg::virt`)
+    form_bg_open => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Open, f) * 0;
+    form_bg_close => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Close, 0, 0) * 0;
+    form_bg_load => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Load, f) * 0;
+    form_bg_draw => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Draw, f) as core::ffi::c_long as isize;
+    form_bg_unload => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Unload, f) * 0;
     /// `a->RelayoutBackground()` (the form's background).
     form_bg_relayout => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Relayout, 0, 0) * 0;
     /// `a->FireEvents()` (the form's hot key).

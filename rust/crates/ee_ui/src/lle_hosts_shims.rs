@@ -24,8 +24,6 @@ shims! {
     v ee_uicpp_bg_bitmap_release;
     v ee_uicpp_bg_bitmap_set_texture;
     r ee_uicpp_bg_bitmap_texture;
-    r ee_uicpp_bg_virt_load;
-    r ee_uicpp_bg_virt_unload;
     r ee_uicpp_bg_window;
     v ee_uicpp_bgt_delete;
     v ee_uicpp_bgt_file_close;
@@ -91,12 +89,7 @@ shims! {
     v ee_uicpp_font_release;
     v ee_uicpp_font_tbl_file_close;
     v ee_uicpp_font_tbl_file_open;
-    v ee_uicpp_form_bg_close;
     v ee_uicpp_form_bg_delete;
-    r ee_uicpp_form_bg_draw;
-    v ee_uicpp_form_bg_load;
-    v ee_uicpp_form_bg_open;
-    v ee_uicpp_form_bg_unload;
     r ee_uicpp_form_ctl_entity_type;
     v ee_uicpp_form_ctl_set_dirty;
     r ee_uicpp_form_ctl_tabable;

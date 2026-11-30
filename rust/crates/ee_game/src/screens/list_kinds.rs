@@ -75,3 +75,37 @@ pub(crate) fn virt(
         _ => None,
     }
 }
+
+/// The game's background classes' overrides (LLE/UI round 10: `UIBackground`'s family has no vtable; ee_ui bgobj.rs
+/// `EeUiBgKind`, set by the constructor): the framed background's (`EEUIBGenericBackground`) `DrawBackground` and
+/// `Open`, the campaign map's (`EEUIBMapBackground`) `LoadBackground`; `None` runs the base class's. `bg` is the C++
+/// background (its record is at its address: the family's first base, no vtable).
+#[cfg(not(test))]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub(crate) fn bg_virt(
+    kind: ee_ui::bgobj::EeUiBgKind,
+    bg: *mut ee_ui::bgobj::EeUiBackgroundFields,
+    slot: ee_ui::bgobj::EeUiBgSlot,
+    f: &[f32; 4],
+) -> Option<isize> {
+    use ee_ui::bgobj::{EeUiBgKind as K, EeUiBgSlot as S};
+    use crate::screens::hud_fields::EeScreensBackgroundFields as BgF;
+    let b = bg as usize;
+    match (kind, slot) {
+        (K::Generic, S::Draw) => {
+            let (sx, sy, flags) =
+                crate::screens::uit_direct::with_rec!(b, Background, BgF, |r| (r.mScaleX, r.mScaleY, r.mFrameFlags));
+            // SAFETY: the live background's rectangle; f the clip in GERectangle's memory order
+            let rect = unsafe { core::ptr::addr_of!((*bg).mRectangle) } as *const c_void;
+            Some(unsafe {
+                crate::screens::frame_ffi::ee_screens_frame_draw(bg as *mut c_void, rect, sx, sy, flags as u32, f.as_ptr() as *const c_void)
+            } as isize)
+        }
+        (K::Generic, S::Open) => {
+            crate::screens::backgrounds_calls::ffi::ee_screens_gb_open(b);
+            Some(0)
+        }
+        (K::Map, S::Load) => Some(crate::screens::backgrounds_calls::ffi::ee_screens_mb_load(b) as isize),
+        _ => None,
+    }
+}

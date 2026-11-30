@@ -793,10 +793,7 @@ pub enum EeUiOp {
     BgRedraw = 545,
     /// The manager's `AddDirtyRectangle(f, the form)`.
     BgDirty = 546,
-    /// The virtual `LoadBackground()` -> its result.
-    BgVirtLoad = 547,
-    /// The virtual `UnloadBackground()` -> its result.
-    BgVirtUnload = 548,
+    // (547, 548: the virtual LoadBackground, UnloadBackground, gone in LLE/UI round 10: bgobj.rs Bg::virt)
     /// *Wide*: the virtual `DrawStrectchedBackground(f[0..4], f[4..8])` -> its result.
     BgVirtStretched = 549,
     /// *Wide*: the virtual `DrawTiledBackground(f[0..4], a, b, c, d, f[4], f[5])` -> its result.
