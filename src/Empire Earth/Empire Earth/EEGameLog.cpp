@@ -95,7 +95,6 @@ void EEGameLogIncome(EEPlayer* inPlayer, long inResource, long inAmount)
 #define B_PL ((EEPlayer*)p)
 #define B_UN ((EEUnit*)p)
 #define B_CX ((EEComplexUnit*)p)
-#define B_AI ((EEComputerPlayer*)p)
 #define B_EM ((EEEnvironmentManager*)p)
 #define B_CV ((EECivilization*)p)
 #define B_TEXT(x) snprintf((char*)a[0], (size_t)a[1], "%s", (x))
@@ -210,8 +209,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the game log (game_log.rs)
     case O::EgColorIndex: return EEColorTable::FindIndex(B_PL->mColor);
     case O::EgCivilizationName: B_TEXT((const char*)B_PL->mCivilization.GetName());
-        break;
-    case O::EgEngineName: B_TEXT(std::string(EECPEngineName(B_AI)).c_str());
         break;
     case O::EgGatherResource: return P64(static_cast<EEUGRust*>((EEUnitGoal*)p)->GetGatherResource());
     case O::EgLobbyOptions: return P64(&gWorld.mLobbyOptions);

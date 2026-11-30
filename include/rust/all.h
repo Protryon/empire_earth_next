@@ -28,6 +28,7 @@
 #include "rust/data/records.h"
 #include "rust/data/tables.h"
 #include "rust/data/world_constants.h"
+#include "rust/game/ai_host.h"
 #include "rust/game/app.h"
 #include "rust/game/campaign.h"
 #include "rust/game/civilization.h"

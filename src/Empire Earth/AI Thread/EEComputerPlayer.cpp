@@ -30,8 +30,6 @@
 #include "ee/EEUGRust.h"
 #include "rust/game/gamecpp.h"   // the wonder victory (ee_game gamecpp civilization.rs)
 #include "ee/EECPBehavior.h"
-#include "ee/EECPNextUnits.h"
-#include "ee/EECPNext.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EECombatGoals.h"
 #include "rust/data/ffi.h"   // ee_data_rules_ai_level
@@ -158,7 +156,6 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_IS_TRANSPORT: return theUnit->mUnitClass->IsTransport() ? 1 : 0;
     case EE_CP_PLAYER_BASE_ADD_RESOURCE: thePlayer->EEPlayer::AddResource((long)v[0], (long)v[1]);
         return 0;
-    case EE_CP_PLAYER_NEXT_STATE_GET: return (int64_t)(uintptr_t)EECPNextGetState(thePlayer);
     case EE_CP_PLAYER_BASE_CAN_PRODUCE:
         return thePlayer->EEPlayer::CanProduce((long)v[0], (long)v[1], (long)v[2], v[3] != 0, (long)v[4], reinterpret_cast<UWideString*>((uintptr_t)inA)) ? 1 : 0;
     case EE_CP_PLAYER_BASE_UNIT_COMPLETED: thePlayer->EEPlayer::UnitCompleted(theComplex);
@@ -223,18 +220,10 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_BASE_CAN_AFFORD: return thePlayer->Dispatch(EE_UNITS_PLAYER_CAN_AFFORD, reinterpret_cast<EETechTreeNode*>((uintptr_t)inA), (long)v[0], (long)v[1], true) != 0 ? 1 : 0;
     case EE_CP_PLAYER_EXPLORE_UNSEEN: gWorld.mMap->ExploreUnseen(thePlayer);
         return 0;
-    case EE_CP_PLAYER_ENGINE_NAME: EECPNextAppend((void*)(uintptr_t)inA, EECPEngineName(thePlayer));
-        return 0;
-    case EE_CP_PLAYER_ENGINE_SEES_ALL: return EECPEngineSeesAll(thePlayer) ? 1 : 0;
-    case EE_CP_PLAYER_ENGINE_FILLS_GARRISON: return EECPEngineFillsGarrison(thePlayer) ? 1 : 0;
     case EE_CP_PLAYER_BEHAVIORS:
         return (int64_t)(uintptr_t)gCPBehaviors;
     case EE_CP_PLAYER_AI_LEVEL:
         return ee_data_rules_ai_level(EEGetRules().RustRules(), gWorld.mLobbyOptions.mDifficulty);   // ee_data ffi.rs
-    case EE_CP_PLAYER_NEXT_DELETE: EECPNextDeleteState(thePlayer);
-        return 0;
-    case EE_CP_PLAYER_UNITS_DELETE: EECPUnitsDelete(thePlayer);
-        return 0;
     case EE_CP_PLAYER_GOAL_COUNT: return (int64_t)theComplex->mGoalQueues[0].mGoals.size();
     case EE_CP_PLAYER_GOAL_STATE_KIND: return theComplex->GetGoalState() != NULL ? (int64_t)theComplex->GetGoalState()->GetKind() : -1;
     case EE_CP_PLAYER_REPAIRABLE: return theComplex->IsRepairable() ? 1 : 0;

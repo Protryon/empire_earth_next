@@ -109,6 +109,8 @@ pub struct EeWorldLayout {
     /// `EEPhysics::mRandom` (an `EeURandom`; units round 14: the class hosts' draws), `&gEffectDetail` (an
     /// `unsigned long`) and `EeDataGraphicEffectFields` in `EEGraphicEffect` (the ripple and trail detail tests)
     pub physics_random: u64,
+    /// `EEPhysics::mInputMessagesProcessed` (a `long`: the next engine's sim hash; player/tech round 8)
+    pub physics_inputs: u64,
     pub effect_detail: u64,
     pub graphic_effect_fields: u64,
     // ---- the units' saves (the units' state lane, round 1: unit_save_views.rs)

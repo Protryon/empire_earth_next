@@ -46,6 +46,8 @@ constexpr static const uint32_t CATEGORY_NAVAL_CITIZEN = 22;
 
 constexpr static const uint32_t TYPE_PATH_POINT = 223;
 
+constexpr static const long PATH_LAND_MASS = 2;
+
 constexpr static const uint8_t MOVEMENT_SEA = 4;
 
 constexpr static const uint8_t MOVEMENT_SEA_OR_SPACE = (4 | 8);
@@ -61,6 +63,9 @@ constexpr static const int32_t OK = 0;
 constexpr static const int32_t FAILED = 9;
 
 constexpr static const uint8_t GOAL_LOAD_GARRISON = 12;
+
+/// `kGoalGather`
+constexpr static const uint8_t GOAL_GATHER = 6;
 
 constexpr static const uint8_t GOAL_PATROL = 9;
 

@@ -221,6 +221,11 @@ fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     unsafe { sys::ee_physcpp(op, p, ai.as_ptr(), fi.as_ptr()) }
 }
 
+/// `inMessage->SetOriginatingSlot(slot)` (the per-unit interface's borrowed slot: ai_host.rs)
+pub(crate) fn set_originating_slot(message: P, slot: u8) {
+    h(O::MsgSetOriginatingSlot, message, &[i64::from(slot)]);
+}
+
 fn h(op: O, p: P, a: &[i64]) -> i64 {
     hf(op, p, a, &[])
 }

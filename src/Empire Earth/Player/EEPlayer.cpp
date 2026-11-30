@@ -1066,11 +1066,12 @@ EEPlayerStatistics& EEPlayerStatistics::operator=(const EEPlayerStatistics& inSt
 }
 
 EEPlayer::EEPlayer() : EeUnitsPlayerObjects()
-{ ee_rts_player_reset(this); ee_units_player_body(this, EE_UNITS_PLAYER_DO_CONSTRUCT, 0, 0, 0, 0.0f); }
+{ ee_units_player_set_host(&EEPlayerHost); ee_rts_player_reset(this); ee_units_player_body(this, EE_UNITS_PLAYER_DO_CONSTRUCT, 0, 0, 0, 0.0f); }
 
 EEPlayer::EEPlayer(const UWideString& inName, unsigned long inPlayerID)
     : EeUnitsPlayerObjects()   // the pointer members null (value-initialized) before the reset
 {
+    ee_units_player_set_host(&EEPlayerHost);   // the Rust's EEPlayerRefs (ee_sim player.rs refs_of)
     ee_rts_player_reset(this);
     this->mName = inName;
     this->mPlayerID = inPlayerID;

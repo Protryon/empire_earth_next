@@ -46,8 +46,6 @@
 #include "ee/EEPMultiplayerHelper.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEPPlayerHelper.h"
-#include "ee/EECPEngine.h"
-#include "ee/EECPNextUnits.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EESaveLoad.h"
 #include "lle/UResourceFile.h"
@@ -277,9 +275,6 @@ void EEAfterLoadRust(void (*inRun)(uintptr_t), uintptr_t inData);  // EESaveLoad
 #define POINTS (*(std::vector<U2DPoint<long> >*)p)
 
 #define PPH ((EEPPlayerHelper*)p)
-#define CP ((EEComputerPlayer*)p)
-#define STR (*(std::string*)p)
-#define BYTES std::string((const char*)a[0], (size_t)a[1])
 #define HDR ((EEPSaveGameHeader*)p)
 #define AFILE (*(FSFile*)a[0])
 #define PCH ((EEPCalamityHelper*)p)
@@ -379,23 +374,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PphPlayerLoad: return PL->Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::PphPlayerSave: return PL->Save((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::PphVerifyPlayerType: ESVERIFY_AT(a[0] != 0, 274);
-        break;
-    case O::PphLogUnknownAi: EECPEngineLog("the saved game's player %lu plays the AI '%s', which Data/ai/ais.json does not list: the game cannot be loaded", PL->mPlayerID, BYTES.c_str());
-        break;
-    case O::PphCpSetAi: EECPNextSetAI(CP, BYTES);
-        break;
-    case O::PphStrNew: return P64(new std::string);
-    case O::PphStrDelete: delete &STR;
-        break;
-    case O::PphStrSize: return (int64_t)STR.size();
-    case O::PphStrData: return P64(STR.data());
-    case O::PphCpEngineAi: *(std::string*)a[0] = EECPEngineAI(CP);
-        break;
-    case O::PphClassicAiId: *(std::string*)a[0] = EECPAIID((const EECPAIEntry*)ee_cp_engine_classic());
-        break;
-    case O::PphCpSaveState: EECPNextSaveState(CP, *(std::string*)a[0]);
-        break;
-    case O::PphCpUnitsSave: EECPUnitsSave(CP, *(std::string*)a[0]);
         break;
     // (EEPHeaderOp) The header's C++ calls and members (EEPPlayerHelper.cpp's EEPHelpersOp default): one statement each
     case O::HdrNameLoad: return HDR->mName.Load(AFILE);
@@ -706,9 +684,6 @@ long EEPPlayerHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVe
 #undef FOREST
 #undef POINTS
 #undef PPH
-#undef CP
-#undef STR
-#undef BYTES
 #undef HDR
 #undef AFILE
 #undef PCH
