@@ -1,7 +1,8 @@
 //! The session host (was EEServer.cpp's `EESessionHost` and its helpers): what ee_sim's session decisions
 //! (`netmsg::session`, the server's and client's members) ask of the C++ world, the lobby, the UI and the network
-//! engine. Each C++ call or member is a one-statement case of EEServer.cpp's `EECore9OpD` / `EECore9OpD2`
-//! ([`super::EeGameCpp`]'s `Ss` ops, `p` the session's frame); [`ee_gamecpp_session_host`] is the host function
+//! engine. The C++ calls and members were one-statement cases of EEServer.cpp's `EECore9OpD` / `EECore9OpD2`
+//! (game core round 24: now made directly, server_direct.rs; six that `new` C++ objects are Empire Earth.cpp's
+//! EEGameStateOp `Ss` ops); [`ee_gamecpp_session_host`] is the host function
 //! `EESession` hands to `ee_netmsg_session`.
 //!
 //! Network code: single-player games never run it; only a LAN game (the lead's gates) does.

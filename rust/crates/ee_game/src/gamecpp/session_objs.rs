@@ -2,8 +2,8 @@
 //! constructors' members and locks, the destructors, the fast selection's reset, the session's frame
 //! (`EESession`), a client's connection request, the connection response sent to a slot, a refused client, a slot's
 //! full player information, a ping statistic, the first free player slot, the warning sounds, a transfer's progress.
-//! Each C++ call or member is a one-statement case of EEServer.cpp's `EECore11OpC2` and EEClient.cpp's
-//! `EECore11OpC3` ([`super::EeGameCpp`]'s `C11` ops).
+//! The C++ calls and members were one-statement cases of EEServer.cpp's `EECore11OpC2` (the file went in game core
+//! round 24: they are server_direct.rs').
 //!
 //! Network code: a single-player game makes a server (the constructor, the destructor) but sends nothing; the rest
 //! only a LAN game (the lead's gates) runs.

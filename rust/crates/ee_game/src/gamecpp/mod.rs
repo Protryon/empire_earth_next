@@ -1514,7 +1514,7 @@ pub enum EeGameCpp {
     //
     //
     // ---- round 9, lane D (EECore9OpD's cases)
-    // the session host (server.rs; EEServer.cpp's EECore9OpD, EECore9OpD2: p the session's frame)
+    // the session host's C++ objects (server.rs; Empire Earth.cpp's EEGameStateOp since EEServer.cpp went)
     SsNewRecord0,
     SsMsgQueue,
     SsNewRemovePlayer,
