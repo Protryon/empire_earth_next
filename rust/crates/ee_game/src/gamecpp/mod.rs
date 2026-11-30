@@ -1649,8 +1649,6 @@ pub enum EeGameCpp {
     SsClientAddress,
     SsSlotInfoServer,
     SsSlotInfoRecord,
-    SsMsgRecord,
-    SsMsgSetFastId,
     SsMsgQueue,
     SsLobbyUpdatePlayer,
     SsNewRemovePlayer,

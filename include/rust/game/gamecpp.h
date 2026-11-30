@@ -1545,8 +1545,6 @@ enum class EeGameCpp : uint32_t {
   SsClientAddress,
   SsSlotInfoServer,
   SsSlotInfoRecord,
-  SsMsgRecord,
-  SsMsgSetFastId,
   SsMsgQueue,
   SsLobbyUpdatePlayer,
   SsNewRemovePlayer,

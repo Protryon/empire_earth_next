@@ -29,7 +29,7 @@ use super::{h, hp, O, P};
 /// The codec's slots a message hands over (kNetMsgMaxSlots).
 const MR_MAX_SLOTS: usize = 32;
 /// EEMRecord::mRecord's size (EE_NETMSG_RECORD_BYTES).
-const MR_RECORD_BYTES: usize = 64;
+pub(crate) const MR_RECORD_BYTES: usize = 64;
 
 /// A sender's value for one member (EEMRecordValue, ee/EEMessage.h: its layout).
 #[repr(C)]
@@ -68,7 +68,7 @@ pub(crate) const RECORD_AT: usize = (FAST_ID_AT + 2 + 7) & !7;
 /// `EEMRecord::mString`'s offset.
 pub(crate) const STRING_AT: usize = RECORD_AT + MR_RECORD_BYTES;
 
-fn record(m: P) -> *mut u8 {
+pub(crate) fn record(m: P) -> *mut u8 {
     (m + RECORD_AT) as *mut u8
 }
 

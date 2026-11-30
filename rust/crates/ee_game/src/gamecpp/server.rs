@@ -404,7 +404,18 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_MSG_NE_VALUE => {
             crate::lle::netrecord::value(&mut crate::lle::netrecord::Native, m as usize, v[2] as u32) as i64
         }
-        EE_NETMSG_SESS_MSG_RECORD => h(O::SsMsgRecord, f, &[m, v[2]]),
+        EE_NETMSG_SESS_MSG_RECORD => {
+            // memcpy(out, the game record's mRecord, its size)
+            // SAFETY: a live game message's record and the caller's buffer of the record's size
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    super::mrecord::record(m as P),
+                    v[2] as usize as *mut u8,
+                    super::mrecord::MR_RECORD_BYTES,
+                )
+            };
+            0
+        }
         EE_NETMSG_SESS_MSG_INPUT_COUNT => crate::lle::netrecord::input_count(m as usize) as i64,
         EE_NETMSG_SESS_MSG_INPUT => {
             // GetPlayerInput(index, out): out set when it is found
@@ -429,7 +440,11 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
             crate::lle::nemsg::execute(m as P);
             0
         }
-        EE_NETMSG_SESS_MSG_SET_FAST_ID => h(O::SsMsgSetFastId, f, &[m, v[2]]),
+        EE_NETMSG_SESS_MSG_SET_FAST_ID => {
+            // SAFETY: a live game message's selection id
+            unsafe { *super::mrecord::fast_id(m as P) = v[2] as u8 };
+            0
+        }
         // EEGameMessageCast(message) != NULL: a game type's message
         EE_NETMSG_SESS_MSG_IS_GAME => (m != 0 && crate::lle::nemsg::is_game(m as usize)) as i64,
         EE_NETMSG_SESS_MSG_QUEUE => h(O::SsMsgQueue, f, &[m]),
