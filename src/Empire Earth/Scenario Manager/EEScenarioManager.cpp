@@ -576,7 +576,7 @@ extern "C" int64_t ee_scenariocpp_world_cu(EESMHostContext* inContext, uint32_t 
     case EE_SCENARIO_CU_PAUSED:
         ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, theComplex, (long)(theComplex->mAnimation), (long)(theComplex->mPhysicalModel.GetFrame()), a[1] != 0);
         break;
-    case EE_SCENARIO_CU_BUILT: theComplex->SetBuilt(a[1] != 0, 1, 1); break;
+    case EE_SCENARIO_CU_BUILT: ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, theComplex, (a[1] != 0), 1, 1); break;
     default: *theVariable = (long)a[1]; break;
     }
     return 0;
@@ -596,7 +596,7 @@ extern "C" int64_t ee_scenariocpp_world_create(EESMEffectRun* inRun, uint32_t in
     case EE_SCENARIO_WC_PIECES_CLEAR: inRun->mWallPieces.clear();
         return 0;
     case EE_SCENARIO_WC_CREATE: return SMEPtr((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (SMEClassOf(a[0])), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)((long)SMEGe<GE2DPoint>(inRun->mCreateLocation).GetX()) | (int64_t)((uint64_t)(uint32_t)((long)SMEGe<GE2DPoint>(inRun->mCreateLocation).GetY()) << 32), (int64_t)((long)a[1]) * 2 + false, NULL));
-    case EE_SCENARIO_WC_SET_BUILT: SMEUnitOf(a[0])->GetComplexUnit()->SetBuilt(1, 0, 1);
+    case EE_SCENARIO_WC_SET_BUILT: ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, (SMEUnitOf(a[0])->GetComplexUnit()), 1, 0, 1);
         return 0;
     case EE_SCENARIO_WC_REFUEL: SMEUnitOf(a[0])->GetComplexUnit()->SetFlightTime(SMEUnitOf(a[0])->GetStats()->mFlightTime);
         return 0;
@@ -867,7 +867,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_T_APPLY: SMEUnit(a[0])->GetComplexUnit()->SetTransformation(SMEGe<GETransformation>(inRun->mTransformation), true);
         return 0;
     case EE_SCENARIO_WX_UNLOAD_CARGO:
-        SMEUnit(a[0])->GetComplexUnit()->mContainer->UnloadCargoByID(SMEUnit(a[0])->GetComplexUnit()->mUnitID, SMEGe<GETransformation>(inRun->mTransformation));
+        ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID, SMEUnit(a[0])->GetComplexUnit()->mContainer, SMEUnit(a[0])->GetComplexUnit()->mUnitID, (int64_t)(uintptr_t)&(SMEGe<GETransformation>(inRun->mTransformation)), 0);
         return 0;
     case EE_SCENARIO_WX_T_SET_LOCATION: SMEUnit(a[0])->GetComplexUnit()->mPhysicalModel.SetLocation(SMEGe<GETransformation>(inRun->mTransformation));
         return 0;

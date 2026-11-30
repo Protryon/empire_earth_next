@@ -344,7 +344,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_UNIT_UPDATE_TILE: ee_rts_unit_update_tile(static_cast<EEUnit*>(p), gWorld.mMap); return 0;
     case EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA: static_cast<EEPlayer*>(p)->UnloadUnitClassMedia(i[0]); return 0;
     case EE_SCREENS_SEAX_CLASS_LAND_BUILDING: return static_cast<EEUnitClass*>(p)->IsLandBuilding();
-    case EE_SCREENS_SEAX_UNIT_SET_BUILT: static_cast<EEUnit*>(p)->GetComplexUnit()->SetBuilt(1, 0, 1); return 0;
+    case EE_SCREENS_SEAX_UNIT_SET_BUILT: ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, (static_cast<EEUnit*>(p)->GetComplexUnit()), 1, 0, 1); return 0;
     case EE_SCREENS_SEAX_UNIT_SET_ANIMATION: ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, static_cast<EEUnit*>(p)->GetComplexUnit(), (long)(i[0]), (long)(-1), 0); return 0;
     case EE_SCREENS_SEAX_UNIT_POWERED: return static_cast<EEUnit*>(p)->mStats->mPower > 0;
     case EE_SCREENS_SEAX_UNIT_SET_POWER: static_cast<EEUnit*>(p)->GetComplexUnit()->SetPower(static_cast<EEUnit*>(p)->mStats->mPower); return 0;
@@ -374,7 +374,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_COMPLEX_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, p, 0, 0, 0, 0); return 0;
     case EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX: ee_rts_player_kill_unit(static_cast<EEPlayer*>(p), static_cast<RTSUnit*>(static_cast<EEComplexUnit*>(q)), false); return 0;
     case EE_SCREENS_SEAX_COMPLEX_UNLOAD:
-        static_cast<EEComplexUnit*>(p)->UnloadCargoAt((unsigned long)(intptr_t)q, GETransformation(static_cast<EEComplexUnit*>(p)->mPhysicalModel.GetLocation()));
+        { GETransformation theAt(static_cast<EEComplexUnit*>(p)->mPhysicalModel.GetLocation()); ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_AT, static_cast<EEComplexUnit*>(p), (unsigned long)(intptr_t)q, (int64_t)(uintptr_t)&theAt, 0); }
         return 0;
     case EE_SCREENS_SEAX_IDS_CLEAR: sSeaxIDs.clear(); return 0;
     case EE_SCREENS_SEAX_PICK: ee_gamecpp_pz_box(&gUnitPicker, &(*static_cast<const GERectangle*>(p)), true, NULL, (long)(i[0]), &sSeaxIDs); return 0;

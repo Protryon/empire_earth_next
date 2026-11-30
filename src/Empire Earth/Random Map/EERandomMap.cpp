@@ -106,7 +106,7 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
     case O::Cliff: return P64(EETerrainTable::sCliffTable[a[0]]);
     case O::CliffName: EERMText(a[0], ((EECliffTerrainTable*)p)->mName);
         break;
-    case O::CxSetBuilt: CX->SetBuilt((long)a[0], (long)a[1], (long)a[2]);
+    case O::CxSetBuilt: ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, CX, ((long)a[0]), ((long)a[1]), ((long)a[2]));
         break;
     case O::CxAnimation: return CX->GetAnimation();
     case O::ScriptDirectory: EERMText(a[0], gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\");
