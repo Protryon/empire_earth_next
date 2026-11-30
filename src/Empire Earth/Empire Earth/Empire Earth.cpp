@@ -784,6 +784,15 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::LcLongVecSize: return (int64_t)((std::vector<long>*)p)->size();
     case O::LcLongVecAt: return (*(std::vector<long>*)p)[a[0]];
+    // game core round 24 (were EEServer.cpp's; gamecpp server.rs, mrecord.rs): the C++ objects the session makes
+    case O::SsNewRecord0: return P64(static_cast<NEMessage*>(new EEMRecord((unsigned char)a[0])));
+    case O::SsMsgQueue: gPhysics->QueueServerMessage((NEMessage*)a[0]);
+        break;
+    case O::SsNewRemovePlayer: return P64(static_cast<EEAction*>(new EEARemovePlayer((unsigned char)a[0], a[1] != 0)));
+    case O::SsNewBootClient: return P64(static_cast<EEAction*>(new EEABootClientFromCanceledGame((long)a[0])));
+    case O::SsNewServerMigration: return P64(static_cast<EEAction*>(new EEAServerMigration));
+    case O::SsPlNameFromMsg: static_cast<EEHumanPlayer*>(PL)->SetName(((EEMRecord*)a[0])->mString);
+        break;
     default: return EEStartupOp(inOp, p, a, f);   // the start-up's (below)
     }
     return 0;

@@ -1,0 +1,563 @@
+//! The server's, the client's and the session host's calls on the C++ world, the lobby, the UI, the sounds and the
+//! network engine, made directly on their Rust records and exports (were EEServer.cpp's EECore11OpC2 cases, each one
+//! C++ statement; game core round 24). Network code: only a LAN game runs most of it.
+#![cfg_attr(test, allow(dead_code))]
+
+use std::collections::BTreeMap;
+use std::ffi::{c_char, c_long, c_ulong, c_void};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, MutexGuard};
+
+use ee_base::fs::spec::EeFsSpec;
+use ee_base::ustring::{
+    ee_ustring_append_text, ee_ustring_assign, ee_ustring_assign_text, ee_ustring_startup_path, ee_uwstring_new,
+    EeUStringObj, EeUWideStringObj,
+};
+
+use super::globals::get;
+use super::wstr;
+use super::{records, P};
+use crate::app::game_options::EeAppOptionsPlayerFields;
+use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
+
+// ---- the C++ helpers the game's UI shims export (UI Events/EEScreens.cpp, User Interface Thread/EEUserInterface.cpp)
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+mod sys {
+    use crate::screens::game_cpp::EeScreensShimText;
+    use core::ffi::c_void;
+    extern "C" {
+        pub fn ee_screenscpp_gt_game_version(out: *mut c_void);
+        pub fn ee_screenscpp_open_save_game_file(
+            name: EeScreensShimText,
+            directory: EeScreensShimText,
+            spec: *mut usize,
+        ) -> i32;
+        pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void;
+    }
+}
+
+/// `gGameVersion`'s text.
+pub(crate) fn game_version() -> Vec<u8> {
+    let mut out = Vec::new();
+    #[cfg(not(test))]
+    // SAFETY: the shim appends the text to `out`
+    unsafe {
+        sys::ee_screenscpp_gt_game_version(crate::screens::game_cpp::EeScreensShimOut::of(&mut out).0)
+    };
+    out
+}
+
+/// `PlatMbsICmp(a, b) == 0` (two texts, NUL-terminated here).
+fn mbs_iequal(a: &[u8], b: &[u8]) -> bool {
+    let (a, b) = (z(a), z(b));
+    // SAFETY: two NUL-terminated texts
+    unsafe { ee_base::plat_core::string::PlatMbsICmp(a.as_ptr(), b.as_ptr()) == 0 }
+}
+
+/// `PlatMbsCmp(a, b) == 0` (UWideString's `==`).
+fn mbs_equal(a: &[u8], b: &[u8]) -> bool {
+    let (a, b) = (z(a), z(b));
+    // SAFETY: two NUL-terminated texts
+    unsafe { ee_base::plat_core::string::PlatMbsCmp(a.as_ptr(), b.as_ptr()) == 0 }
+}
+
+fn z(text: &[u8]) -> Vec<u8> {
+    let mut v: Vec<u8> = text.iter().copied().take_while(|&b| b != 0).collect();
+    v.push(0);
+    v
+}
+
+// ---- the lobby slot players (EEGameOptionsPlayer: the plain members, then the name)
+
+/// `&player->mName` (a lobby slot player's UWideString).
+pub(crate) fn player_name_of(player: P) -> P {
+    super::global_objects::opt_player_name(player)
+}
+
+/// `to = from` (EEGameOptionsPlayer's operator=: every member, the name too).
+pub(crate) fn player_copy(to: P, from: P) {
+    // SAFETY: two live players' plain members
+    unsafe { *records::opt_player_fields(to) = *records::opt_player_fields(from) };
+    player_name_copy(to, from);
+}
+
+/// `to.mName = from.mName`.
+pub(crate) fn player_name_copy(to: P, from: P) {
+    wstr::assign_from(player_name_of(to), player_name_of(from));
+}
+
+/// `&gWorld.mLobbyOptions.mPlayers[i]` (GetLobbyOptions() is the same object).
+pub(crate) fn lobby_player(i: i64) -> P {
+    super::msg_direct::lobby_slot(i)
+}
+
+/// A lobby slot player's plain members.
+pub(crate) fn lobby_player_fields(i: i64) -> *mut EeAppOptionsPlayerFields {
+    // SAFETY: the lobby's live slot
+    unsafe { records::opt_player_fields(lobby_player(i)) }
+}
+
+/// `PlatMbsICmp(a.mName, b.mName) == 0`.
+pub(crate) fn name_iequal(a: P, b: P) -> bool {
+    mbs_iequal(&wstr::bytes(a), &wstr::bytes(b))
+}
+
+/// `a == b` of two UWideStrings.
+pub(crate) fn wide_equal(a: P, b: P) -> bool {
+    mbs_equal(&wstr::bytes(a), &wstr::bytes(b))
+}
+
+/// `version == gGameVersion` (a join request's version).
+pub(crate) fn version_matches(version: P) -> bool {
+    mbs_equal(&wstr::bytes(version), &game_version())
+}
+
+// ---- the messages (NEMRecord, EEMRecord)
+
+/// `&request->GetString(index)` (an engine record's string member).
+pub(crate) fn record_string(record: P, index: u32) -> P {
+    crate::lle::netrecord::string(&mut crate::lle::netrecord::Native, record, index)
+}
+
+/// `new NEMRecord(kNetMessageClientConnectionRequestResponse, {error, second, first, the current CT},
+/// {gGameVersion})` (the members' order the C++ case had: its a2 before its a1).
+pub(crate) fn new_connection_response(server: P, error: i64, first: i64, second: i64) -> P {
+    let ct = super::net::net(server as *const c_void).current_ct();
+    let values = [error as c_long as u32, second as u8 as u32, first as u8 as u32, ct];
+    let m = crate::lle::nemsg::make_fixed(
+        ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
+        values.as_ptr(),
+        values.len(),
+    );
+    wstr::assign(record_string(m, 4), &game_version());
+    m
+}
+
+/// The firewall flags of the clients' slots (were EEServer's `mBehindFirewall`, a `std::map<unsigned char, bool>`:
+/// an insert keeps a key's first value, a read of a missing key adds it as false). One server at a time: its
+/// constructor and destructor clear it.
+static BEHIND_FIREWALL: Mutex<BTreeMap<u8, bool>> = Mutex::new(BTreeMap::new());
+
+fn firewall() -> MutexGuard<'static, BTreeMap<u8, bool>> {
+    BEHIND_FIREWALL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The firewall flags forgotten (the server made or deleted).
+pub(crate) fn firewall_clear() {
+    firewall().clear();
+}
+
+/// `mBehindFirewall.insert(slot, flag)`.
+pub(crate) fn firewall_insert(slot: u8, flag: bool) {
+    firewall().entry(slot).or_insert(flag);
+}
+
+/// `mBehindFirewall[slot]`.
+pub(crate) fn firewall_of(slot: u8) -> bool {
+    *firewall().entry(slot).or_insert(false)
+}
+
+/// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
+pub(crate) fn new_slot_info(player: u8, slot: u8, address: P) -> P {
+    use super::mrecord::{new_record, EeGamecppMrValue as V};
+    let values =
+        [V::integer(player as i64), V::integer(slot as i64), V::integer(firewall_of(slot) as i64), V::string(address)];
+    new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
+}
+
+unsafe extern "C" fn assign_bytes(context: *mut c_void, bytes: *const u8, length: usize) {
+    // SAFETY: the protocol's text for the call; the context a live UWideString
+    let text = unsafe { std::slice::from_raw_parts(bytes, length) };
+    wstr::assign(context as P, text);
+}
+
+/// `server->GetClientAddress(slot, out)`.
+pub(crate) fn client_address(server: P, slot: u8, out: P) {
+    let engine = super::net::net(server as *const c_void).server;
+    let protocol = ee_net::net::ffi_server::ee_net_sv_protocol(engine);
+    // SAFETY: the live server's protocol and published server; `out` a live string
+    unsafe {
+        ee_net::net::ffi_protocol::ee_net_pr_client_address(
+            protocol.cast(),
+            ee_net::net::ffi_server::ee_net_sv_server(engine),
+            slot as u32,
+            assign_bytes,
+            out as *mut c_void,
+        )
+    };
+}
+
+/// `EEGetLocalAddress(protocol, the network adapter)`: the lobby game's host address, else the protocol's.
+pub(crate) fn local_address(protocol: P) -> P {
+    // SAFETY: the network adapter preference's place in gGamePreferences
+    let adapter = unsafe { *(super::global_objects::gNetworkAdapter.0 as *const c_ulong) };
+    use ee_won_lobby::eeglue::{ee_won_eeglue_call, EeWonEeGlueCall};
+    // SAFETY: the glue's call (a live protocol)
+    unsafe { ee_won_eeglue_call(EeWonEeGlueCall::LocalAddress, protocol as isize, adapter as isize, 0) as P }
+}
+
+// ---- the user interface
+
+fn post(message: u32, p1: usize, p2: usize) {
+    crate::screens::ui_objects::ui_post(message, p1 as *mut c_void, p2 as *mut c_void);
+}
+
+/// `gUserInterface->PostCancelGame()` (0x412).
+pub(crate) fn ui_cancel_game() {
+    post(0x412, 0, 0);
+}
+
+/// `gUserInterface->PostHostMigrated()` (0x426).
+pub(crate) fn ui_host_migrated() {
+    post(0x426, 0, 0);
+}
+
+/// `gUserInterface->PostLobbyUpdateForm()` (0x438).
+pub(crate) fn ui_lobby_form() {
+    post(0x438, 0, 0);
+}
+
+/// `gUserInterface->PostLobbyShowTransferProgress(x, y)` (0x439).
+pub(crate) fn ui_transfer(x: i64, y: i64) {
+    post(0x439, x as c_long as isize as usize, y as c_long as isize as usize);
+}
+
+/// `gUserInterface->OpenForm(gUIManager->GetFormByID(id))` (0x40d).
+pub(crate) fn ui_open_form(id: i64) {
+    post(0x40d, form_by_id(id) as usize, 0);
+}
+
+/// `gUserInterface->GetThread()->Post(0x12, p1, p2, true)`.
+pub(crate) fn ui_thread_post_12(p1: usize, p2: usize) {
+    if let Some(rec) = crate::screens::ui_objects::ui() {
+        // SAFETY: the live UI object's thread
+        unsafe {
+            ee_base::ts::ee_ts_thread_post((*rec).mThread.cast(), 0x12, p1 as *mut c_void, p2 as *mut c_void, true)
+        };
+    }
+}
+
+/// The DisplayMessage callback after the host left (was EEClient.cpp's EECancelGameCallback; the form not read).
+extern "C" fn cancel_game_callback(_form: *mut c_void) {
+    ui_cancel_game();
+}
+
+/// `gUIManager->DisplayMessage(text, true, NULL, cancel ? the cancel-game callback : NULL, flag)`.
+pub(crate) fn display_message(text: P, cancel: bool, flag: bool) {
+    #[cfg(not(test))]
+    {
+        type Display = extern "C" fn(
+            *mut c_void,
+            c_ulong,
+            *const c_void,
+            c_ulong,
+            *mut c_void,
+            Option<extern "C" fn(*mut c_void)>,
+            Option<extern "C" fn(*mut c_void)>,
+            *mut c_void,
+            bool,
+        );
+        let f = get!(gEEGameUI)[0];
+        let callback: Option<extern "C" fn(*mut c_void)> = if cancel { Some(cancel_game_callback) } else { None };
+        // SAFETY: ee/EEGameUI.h's mErrorDisplay, stored by the UI's static initialization
+        let display = unsafe { core::mem::transmute::<*mut c_void, Display>(f) };
+        display(
+            get!(gUIManager),
+            crate::screens::dialog::EE_SCREENS_DIALOG_MESSAGE as c_ulong,
+            text as *const c_void,
+            1,
+            core::ptr::null_mut(),
+            callback,
+            None,
+            core::ptr::null_mut(),
+            flag,
+        );
+    }
+    #[cfg(test)]
+    let _ = (text, cancel, flag);
+}
+
+fn manager(call: ee_ui::managerobj::EeUiManagerCall, a: isize) -> isize {
+    ee_ui::direct::manager_call(get!(gUIManager), call, a, 0, 0)
+}
+
+/// `gUIManager->GetFormByID(id)`.
+pub(crate) fn form_by_id(id: i64) -> P {
+    manager(ee_ui::managerobj::EeUiManagerCall::FormById, id as isize) as P
+}
+
+/// `gUIManager->GetCurrentForm()`.
+pub fn current_form() -> P {
+    manager(ee_ui::managerobj::EeUiManagerCall::CurrentForm, 0) as P
+}
+
+/// `gUIManager->IsFormVisible(gUIManager->GetFormByID(id))`.
+pub(crate) fn form_visible(id: i64) -> bool {
+    manager(ee_ui::managerobj::EeUiManagerCall::IsFormVisible, form_by_id(id) as isize) != 0
+}
+
+/// `gUIManager->Push(gUIManager->GetFormByID(id))`.
+pub(crate) fn push_form(id: i64) {
+    manager(ee_ui::managerobj::EeUiManagerCall::Push, form_by_id(id) as isize);
+}
+
+/// `EELobbyPostConnectStatus(connected)`.
+pub(crate) fn lobby_connect_status(connected: bool) {
+    use ee_won_lobby::eeglue::{ee_won_eeglue_call, EeWonEeGlueCall};
+    // SAFETY: the glue's call
+    unsafe { ee_won_eeglue_call(EeWonEeGlueCall::PostConnectStatus, connected as isize, 0, 0) };
+}
+
+/// `sprintf(out, format, arguments)` (c_format's conversions).
+pub(crate) fn sprintf(out: P, format: &[u8], args: &[Arg]) {
+    wstr::assign(out, &c_format(format, args));
+}
+
+// ---- the C++ objects the UI thread takes (EEARust actions and EEHumanPlayer's name stay Empire Earth.cpp's cases)
+
+/// `EECreateScreenEvent(code)`.
+pub(crate) fn new_screen_event(code: u32) -> P {
+    #[cfg(not(test))]
+    // SAFETY: the shim's new event
+    return unsafe { sys::ee_screenscpp_event_new(code) as P };
+    #[cfg(test)]
+    {
+        let _ = code;
+        0
+    }
+}
+
+// ---- the lobby service (EEWonNet; never made in AoC)
+
+/// `EEWonNetGameInfo`: its numbers' record, then the three texts.
+#[repr(C)]
+pub(crate) struct WonInfo {
+    pub fields: ee_won_lobby::records::EeWonNetInfoFields,
+    name: EeUWideStringObj,
+    address: EeUWideStringObj,
+    password: EeUWideStringObj,
+}
+
+impl WonInfo {
+    pub(crate) fn new() -> Box<WonInfo> {
+        let s = || EeUWideStringObj { rec: ee_uwstring_new() };
+        Box::new(WonInfo { fields: Default::default(), name: s(), address: s(), password: s() })
+    }
+}
+
+impl Drop for WonInfo {
+    fn drop(&mut self) {
+        // SAFETY: the strings this made, not used again
+        unsafe {
+            self.name.free();
+            self.address.free();
+            self.password.free();
+        }
+    }
+}
+
+/// `gWonNet->call(info)` (GetGameInfo, SetGameInfo, RejoinRoom).
+pub(crate) fn won_call(call: ee_won_lobby::wonnet::EeWonNetCall, a: isize) {
+    let won = get!(gWonNet) as *const ee_won_lobby::wonnet::EeWonNet;
+    // SAFETY: the live front end (the session asks only when there is one)
+    unsafe { ee_won_lobby::wonnet::ee_won_wonnet_call(won, call, a, 0, 0) };
+}
+
+// ---- the sounds
+
+/// The server's last booted/out-of-synch sound (was EEServer.cpp's `sSample`).
+static SAMPLE: AtomicU32 = AtomicU32::new(u32::MAX);
+
+fn sound_name(out_of_synch: bool) -> &'static [u8] {
+    if out_of_synch {
+        b"sounds\\OutOfSynch.wav\0"
+    } else {
+        b"sounds\\Booted.wav\0"
+    }
+}
+
+/// `sSample = gSoundManager->Load(the sound, 0x31, 1)`.
+pub(crate) fn server_sound_load(out_of_synch: bool) -> u32 {
+    let sm = get!(gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
+    // SAFETY: the live sound manager and a C string
+    let s = unsafe {
+        ee_audio::sound::managerobj::ee_sound_manager_load(
+            sm,
+            sound_name(out_of_synch).as_ptr() as *const c_char,
+            0x31,
+            1,
+        )
+    };
+    SAMPLE.store(s, Ordering::Relaxed);
+    s
+}
+
+/// `gSoundManager->Play(sSample, 1, 0, 1, false, NULL)`.
+pub(crate) fn server_sound_play() {
+    let sm = get!(gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
+    // SAFETY: the live sound manager
+    unsafe {
+        ee_audio::sound::managerobj::ee_sound_manager_play(sm, SAMPLE.load(Ordering::Relaxed), 1.0, 0.0, 1.0, false)
+    };
+}
+
+/// `EELoadSound(UString(name), 0x31, sample, instance, 1)`.
+pub(crate) fn load_sound(name: &[u8]) {
+    let mut s = EeUStringObj::with_capacity(0);
+    let text = z(name);
+    let (mut sample, mut instance): (c_ulong, c_ulong) = (0, 0);
+    // SAFETY: a live UString, a C string, the outputs
+    unsafe {
+        ee_ustring_assign_text(s.us(), text.as_ptr() as *const c_char);
+        super::startup::ee_gamecpp_startup_load_sound(
+            &s as *const EeUStringObj as *const c_void,
+            0x31,
+            &mut sample,
+            &mut instance,
+            1,
+        );
+        s.free();
+    }
+}
+
+/// The session's `EELoadSound` (1 out of synch, else booted).
+pub(crate) fn load_session_sound(out_of_synch: bool) {
+    let name = sound_name(out_of_synch);
+    load_sound(&name[..name.len() - 1]);
+}
+
+// ---- the files (FSFileSpec: its Rust record EeFsSpec at the object's address)
+
+fn spec<'a>(file: P) -> &'a mut EeFsSpec {
+    // SAFETY: a live FSFileSpec (its record)
+    unsafe { &mut *(file as *mut EeFsSpec) }
+}
+
+/// `name.GetIndexedSubstring(length - 4, length)`'s text: the last four characters.
+pub(crate) fn last_characters(name: P, length: i64) -> Vec<u8> {
+    let blank = ee_base::ustring::ee_uwstring_blank();
+    // SAFETY: a fresh record, the live name
+    unsafe {
+        ee_base::ustring::ee_uwstring_indexed_substring(
+            blank,
+            wstr::state(name),
+            (length - 4) as c_ulong,
+            length as c_ulong,
+        )
+    };
+    let mut e = EeUWideStringObj { rec: blank };
+    let bytes = e.bytes().to_vec();
+    // SAFETY: the record made above, not used again
+    unsafe { e.free() };
+    bytes
+}
+
+/// A UString global's text (its storage holds the C++ object: the record's pointer).
+fn ustring_global(storage: *const c_void) -> Vec<u8> {
+    // SAFETY: a constructed UString global
+    unsafe { (*(storage as *const EeUStringObj)).bytes().to_vec() }
+}
+
+/// The data folder of a transfer's file by its extension (gSavedGameExtension, gScenarioExtension,
+/// gCampaignExtension, compared ignoring case); None for another.
+pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
+    use super::global_objects as g;
+    // (the globals' storage: addresses only)
+    let (saved, scenario, campaign) = (
+        ustring_global(core::ptr::addr_of!(g::gSavedGameExtension).cast()),
+        ustring_global(core::ptr::addr_of!(g::gScenarioExtension).cast()),
+        ustring_global(core::ptr::addr_of!(g::gCampaignExtension).cast()),
+    );
+    if mbs_iequal(extension, &saved) {
+        Some(b"Saved Games\\")
+    } else if mbs_iequal(extension, &scenario) {
+        Some(b"Scenarios\\")
+    } else if mbs_iequal(extension, &campaign) {
+        Some(b"Campaigns\\")
+    } else {
+        None
+    }
+}
+
+/// `file->SetVolume(gStartupVolume)`.
+pub(crate) fn file_set_volume_startup(file: P) {
+    // SAFETY: a live spec; the startup volume Rust's
+    unsafe { ee_ustring_assign(spec(file).volume.us(), (*ee_ustring_startup_path(false)).usc()) }
+}
+
+/// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
+pub(crate) fn file_set_data_directory(file: P, folder: &[u8]) {
+    let mut d = b"data\\".to_vec();
+    d.extend_from_slice(folder);
+    let d = z(&d);
+    // SAFETY: a live spec; the startup directory Rust's; a C string
+    unsafe {
+        let dir = spec(file).directory.us();
+        ee_ustring_assign(dir, (*ee_ustring_startup_path(true)).usc());
+        ee_ustring_append_text(dir, d.as_ptr() as *const c_char);
+    }
+}
+
+/// `file->SetFile(name)`.
+pub(crate) fn file_set_file(file: P, name: &[u8]) {
+    let n = z(name);
+    // SAFETY: a live spec, a C string
+    unsafe { ee_ustring_assign_text(spec(file).file.us(), n.as_ptr() as *const c_char) }
+}
+
+/// `file->Open(access) == kErrorOK` (1 read, 2 write).
+pub(crate) fn file_open(file: P, access: c_ulong) -> bool {
+    // SAFETY: a live spec
+    unsafe { ee_base::fs::spec::ee_fs_spec_open(spec(file), access) == 0 }
+}
+
+/// `file->Close()`.
+pub(crate) fn file_close(file: P) {
+    // SAFETY: a live spec
+    unsafe { ee_base::fs::spec::ee_fs_spec_close(spec(file)) };
+}
+
+/// `file->Delete()`.
+pub(crate) fn file_delete_on_disk(file: P) {
+    // SAFETY: a live spec
+    unsafe { ee_base::fs::spec::ee_fs_basic_delete(spec(file)) };
+}
+
+/// `file->Create() == kErrorOK && file->Open(kFileAccessWrite) == kErrorOK`.
+pub(crate) fn file_create_write(file: P) -> bool {
+    // SAFETY: a live spec
+    unsafe { ee_base::fs::spec::ee_fs_spec_create(spec(file)) == 0 && file_open(file, 2) }
+}
+
+/// `new FSFileSpec(*file)`: a new spec, then the path copied (closed, no handle).
+pub(crate) fn file_clone(file: P) -> P {
+    let copy = super::hp(super::O::FileSpecNew, 0, &[]);
+    // SAFETY: two live specs
+    unsafe { ee_base::fs::spec::ee_fs_spec_assign(spec(copy), spec(file)) };
+    copy
+}
+
+/// `delete file`.
+pub(crate) fn file_free(file: P) {
+    super::h(super::O::FxFileSpecDelete, file, &[]);
+}
+
+/// `EEOpenSaveGameFile(gWorld.mLobbyOptions.mMapType, saved ? "Saved Games\\" : "Scenarios\\", *out) == kErrorOK`.
+pub(crate) fn open_lobby_game_file(saved: bool, out: &mut P) -> bool {
+    #[cfg(not(test))]
+    {
+        use crate::screens::game_cpp::EeScreensShimText;
+        let name = wstr::bytes(records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE);
+        let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
+        let text = |t: &[u8]| EeScreensShimText { ptr: t.as_ptr(), len: t.len() };
+        // SAFETY: the texts for the call; `out` the caller's
+        unsafe { sys::ee_screenscpp_open_save_game_file(text(&name), text(directory), out as *mut P) == 0 }
+    }
+    #[cfg(test)]
+    {
+        let _ = (saved, out);
+        false
+    }
+}
