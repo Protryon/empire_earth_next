@@ -220,7 +220,8 @@ mod game {
                     )
                 }
                 EE_CP_HERD_CAN_MOVE_ON => {
-                    let stats = if (*rec::unit(a)).mStats.is_null() { std::ptr::null() } else { rec::stats(a) as *const _ };
+                    let stats =
+                        if (*rec::unit(a)).mStats.is_null() { std::ptr::null() } else { rec::stats(a) as *const _ };
                     return i64::from(
                         crate::units::cls_answers::ee_units_cls_can_move_on_terrain(rec::class(a), stats, v[0] as i32)
                             != 0,
@@ -250,7 +251,8 @@ mod game {
                 EE_CP_HERD_GOAL_IS_LOCATION => {
                     return i64::from(
                         b != 0
-                            && crate::units::goal_obj::goal_kind_at(b as usize) == crate::units::location::GOAL_LOCATION,
+                            && crate::units::goal_obj::goal_kind_at(b as usize)
+                                == crate::units::location::GOAL_LOCATION,
                     )
                 }
                 EE_CP_HERD_GOAL_POINT => {

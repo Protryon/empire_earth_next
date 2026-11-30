@@ -22,6 +22,7 @@ static TRACE_HASH_ON: AtomicBool = AtomicBool::new(false);
 
 /// `gWorld.mLobbyOptions.mDifficulty` (the world view's copy of the lobby's options; was EEComputerPlayer.cpp's)
 #[cfg(not(test))]
+#[allow(clippy::unnecessary_cast)] // (`c_ulong` is 64 bits off Windows)
 unsafe fn ee_ai_host_difficulty() -> u32 {
     crate::world::view::world_options(true).mDifficulty as u32
 }

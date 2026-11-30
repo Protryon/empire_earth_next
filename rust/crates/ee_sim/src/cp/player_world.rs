@@ -148,7 +148,8 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 if player == 0 {
                     -1
                 } else {
-                    b(crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
+                    b(crate::units::player_kind::kind_of(player)
+                        == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
                 }
             }
             EE_CP_PLAYER_POPULATION => {
@@ -170,7 +171,9 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 let class = (*rec::unit(a)).mUnitClass as usize as u64;
                 b(class_body(class, crate::units::cls_dispatch::EE_UNITS_BODY_IS_BUILDING) == 1)
             }
-            EE_CP_PLAYER_CLASS_IS_BUILDING => b(class_body(a, crate::units::cls_dispatch::EE_UNITS_BODY_IS_BUILDING) == 1),
+            EE_CP_PLAYER_CLASS_IS_BUILDING => {
+                b(class_body(a, crate::units::cls_dispatch::EE_UNITS_BODY_IS_BUILDING) == 1)
+            }
             EE_CP_PLAYER_SEEN_BY => b(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b_, true)),
             EE_CP_PLAYER_KILL => {
                 crate::units::unit_calls::game::ee_units_unit_call(
@@ -217,7 +220,11 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             }
             EE_CP_PLAYER_ADD_STRANDED => {
                 let lists = (*crate::units::player_objects::objects_of(me)).mLists;
-                crate::units::player_lists::ee_units_lists_add(lists, crate::units::player_lists::EE_UNITS_LISTS_STRANDED, a);
+                crate::units::player_lists::ee_units_lists_add(
+                    lists,
+                    crate::units::player_lists::EE_UNITS_LISTS_STRANDED,
+                    a,
+                );
                 0
             }
             EE_CP_PLAYER_QUEUE_LOCATION => {
@@ -297,13 +304,23 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             }
             EE_CP_PLAYER_LOAD_UNITS => {
                 let g = b_ as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
-                crate::units::goal_obj::ee_units_goal_call(crate::units::rust_goal::EE_UNITS_GOAL_LOAD_UNIT_COUNT, g, 0, 0, null_mut())
-                    as c_ulong as i64
+                crate::units::goal_obj::ee_units_goal_call(
+                    crate::units::rust_goal::EE_UNITS_GOAL_LOAD_UNIT_COUNT,
+                    g,
+                    0,
+                    0,
+                    null_mut(),
+                ) as c_ulong as i64
             }
             EE_CP_PLAYER_HAS_LOAD_UNIT => {
                 let g = b_ as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
-                b(crate::units::goal_obj::ee_units_goal_call(crate::units::rust_goal::EE_UNITS_GOAL_LOAD_HAS_UNIT, g, a, 0, null_mut())
-                    != 0)
+                b(crate::units::goal_obj::ee_units_goal_call(
+                    crate::units::rust_goal::EE_UNITS_GOAL_LOAD_HAS_UNIT,
+                    g,
+                    a,
+                    0,
+                    null_mut(),
+                ) != 0)
             }
             EE_CP_PLAYER_GOAL_CONDITION => {
                 let g = b_ as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
@@ -318,8 +335,8 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             EE_CP_PLAYER_LOAD_TILE_X | EE_CP_PLAYER_LOAD_TILE_Y => {
                 let g = b_ as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
                 let i = i32::from(op == EE_CP_PLAYER_LOAD_TILE_Y);
-                crate::units::goal_calls::ee_units_goal_field(crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, g, i) as c_long
-                    as i64
+                crate::units::goal_calls::ee_units_goal_field(crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, g, i)
+                    as c_long as i64
             }
             EE_CP_PLAYER_UNLOAD_AT => {
                 crate::units::cu_body::game::ee_units_cu_body(
@@ -395,12 +412,14 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 b(crate::units::uu::UuHost::is_edge_tile(&mut crate::units::uu_host::Game, v0 as i32, v1 as i32))
             }
             EE_CP_PLACE_LARGEST_CONTINENT => crate::astar::cm_queries::ee_astar_cmq_largest_continent(cm(), v0) as i64,
-            EE_CP_PLACE_CONTINENT_FROM_ID | EE_CP_PLACE_CONTINENT_BY_ID => crate::astar::world_view::cm().map_or(0, |r| {
-                r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
-                    .get(v[0] as u16 as usize)
-                    .copied()
-                    .unwrap_or(0) as i64
-            }),
+            EE_CP_PLACE_CONTINENT_FROM_ID | EE_CP_PLACE_CONTINENT_BY_ID => {
+                crate::astar::world_view::cm().map_or(0, |r| {
+                    r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
+                        .get(v[0] as u16 as usize)
+                        .copied()
+                        .unwrap_or(0) as i64
+                })
+            }
             EE_CP_PLACE_CONTINENT_AT => crate::astar::cm_inline::ee_astar_cm_continent_at(cm(), v0, v1) as i64,
             EE_CP_PLACE_CONTINENT_ID => i64::from(crate::astar::cm_io::continent(a).id),
             EE_CP_PLACE_CONTINENT_FLAG => {
@@ -410,13 +429,19 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
             EE_CP_PLACE_ARE_CONNECTED => b(crate::astar::cm_queries::ee_astar_cmq_are_connected(a, b_, v0)),
             EE_CP_PLACE_TILE_CONTINENT => i64::from(crate::astar::cm_queries::ee_astar_cmq_region_id(cm(), v0, v1, 2)),
             EE_CP_PLACE_UNIT_CONTINENT => i64::from(crate::astar::cm_inline::ee_astar_cmq_unit_region_id(cm(), a, 2)),
-            EE_CP_PLACE_CONTINENT_ID_AT => i64::from(crate::astar::cm_inline::ee_astar_cm_continent_id_at(cm(), v0, v1)),
+            EE_CP_PLACE_CONTINENT_ID_AT => {
+                i64::from(crate::astar::cm_inline::ee_astar_cm_continent_id_at(cm(), v0, v1))
+            }
             EE_CP_PLACE_CHOKE_AT => b(crate::astar::cm_queries::ee_astar_cmq_area_at(cm(), 0, v0, v1) != 0),
             EE_CP_PLACE_HILL_AT => b(crate::astar::cm_queries::ee_astar_cmq_area_at(cm(), 2, v0, v1) != 0),
             EE_CP_PLACE_PATH_AREA_AT => crate::astar::cm_queries::ee_astar_cmq_area_at(cm(), 3, v0, v1) as i64,
             EE_CP_PLACE_UNIT_PATH_AREA => crate::astar::cm_inline::ee_astar_cmq_unit_area_at(cm(), 3, a) as i64,
-            EE_CP_PLACE_FACING_QUARTER => crate::units::ucn_noted::ee_units_ucn_facing(2, v0 as i32, v1 as i32) as c_long as i64,
-            EE_CP_PLACE_SITE_THREAT => b(crate::ai::next_game::ee_ai_next_site_threat(p(me), v0, v1, false, null_mut()) != 0),
+            EE_CP_PLACE_FACING_QUARTER => {
+                crate::units::ucn_noted::ee_units_ucn_facing(2, v0 as i32, v1 as i32) as c_long as i64
+            }
+            EE_CP_PLACE_SITE_THREAT => {
+                b(crate::ai::next_game::ee_ai_next_site_threat(p(me), v0, v1, false, null_mut()) != 0)
+            }
             EE_CP_PLACE_RANDOM => super::herd_world::random_long(0, v0) as i64,
             EE_CP_PLACE_SPACE_DOCK_OPEN => b(crate::units::uu_cloak::game::ee_units_ck_body(
                 crate::units::uu_cloak::EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN,
