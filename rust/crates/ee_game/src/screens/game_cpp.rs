@@ -2377,7 +2377,7 @@ shims! {
     fn cbh_as_edit(control: usize) -> usize = civ_direct::cbh_as_edit;
     fn cbh_as_label(control: usize) -> usize = civ_direct::cbh_as_label;
     fn cbh_as_file_list(control: usize) -> usize = scr_direct::cbh_as_file_list;
-    fn cbh_as_list(control: usize) -> usize = ee_screenscpp_cbh_as_list;
+    fn cbh_as_list(control: usize) -> usize = scr_direct::cbh_as_list;
     fn cbh_edit_text(edit: usize, out: EeScreensShimOut) = civ_direct::cbh_edit_text;
     fn cbh_edit_set_text(edit: usize, text: EeScreensShimText) = civ_direct::cbh_edit_set_text;
     fn cbh_edit_select(edit: usize) = civ_direct::cbh_edit_select;

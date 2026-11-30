@@ -51,6 +51,14 @@ impl ShellHost for CppHost {
                 crate::screens::editor_terrain_ffi::ee_screens_setn_check(form(), a as u32);
                 0
             },
+            // a string list shell's members (the Rust list's: UIListBox's)
+            op @ (crate::screens::shells::EE_SCREENS_SH_SCROLL_CAPTURED
+            | crate::screens::shells_tech::EE_SCREENS_SH_LIST_VIEW
+            | crate::screens::shells_tech::EE_SCREENS_SH_LIST_DELETE_ALL
+            | crate::screens::shells_tech::EE_SCREENS_SH_LIST_APPEND_BYTES
+            | crate::screens::shells_tech::EE_SCREENS_SH_LIST_LINE_COUNT
+            | crate::screens::shells_tech::EE_SCREENS_SH_LIST_START_LINE
+            | crate::screens::shells_tech::EE_SCREENS_SH_LIST_SELECT_SCROLL) => list_member(ctl, op, a as isize),
             crate::screens::shells_tech::EE_SCREENS_SH_KIND_OP => {
                 op_of(a as Cpp, (b >> 32) as u32, b & 0xffff_ffff, 0).unwrap_or(0)
             }
@@ -59,6 +67,34 @@ impl ShellHost for CppHost {
             _ => crate::screens::shell_calls::call(&mut crate::screens::game_cpp::Ffi, ctl as usize, op, a, b, f)
                 .unwrap_or_else(|| unsafe { cpp_shell(ctl, op, a, b, f) }),
         }
+    }
+}
+
+/// A string list shell's member `op` (`a` its argument) on its Rust list (0 for a control that is no list).
+fn list_member(ctl: Cpp, op: u32, a: isize) -> i64 {
+    use crate::screens::shells_tech as t;
+    use ee_ui::direct::{list_call, list_op};
+    use ee_ui::listobj::EeUiListCall as L;
+    use ee_ui::obj::EeUiOp as O;
+    let call = |c: L, a: isize| list_call(ctl, c, a, 0).unwrap_or(0) as i64;
+    let op_ = |o: O, a: isize, b: isize, c: isize| list_op(ctl, o, a, b, c).map_or(0, |r| r.0) as i64;
+    match op {
+        crate::screens::shells::EE_SCREENS_SH_SCROLL_CAPTURED => call(L::ScrollBarCaptured, 0),
+        // the visible lines (first | end << 32: EESEUITechListBox::CopyData's range)
+        t::EE_SCREENS_SH_LIST_VIEW => {
+            let lines = op_(O::ListNumLines, 0, 0, 0);
+            if call(L::ScrollBar, 0) == 0 {
+                return lines << 32;
+            }
+            let first = call(L::DisplayLine, 0) as u32;
+            first as i64 | ((call(L::NumberLinesDisplayed, 0) as u32).wrapping_add(first) as i64) << 32
+        }
+        t::EE_SCREENS_SH_LIST_DELETE_ALL => op_(O::ListDeleteAll, 0, 0, 0),
+        t::EE_SCREENS_SH_LIST_APPEND_BYTES => op_(O::ListAppendText, a, 0, 0),
+        t::EE_SCREENS_SH_LIST_LINE_COUNT => op_(O::ListLineCount, 0, 0, 0),
+        t::EE_SCREENS_SH_LIST_START_LINE => call(L::SetScrollValue, a),
+        // ChangeSelectionIndex(a, no event, scrolled to)
+        _ => op_(O::ListChangeSelection, a as core::ffi::c_ulong as isize, 0, 1),
     }
 }
 

@@ -222,13 +222,6 @@ public:
     }
     // EEUIFMGErrorLog's (the main form's error strings)
     void SetLine(unsigned long inIndex, const UWideString& inLine) { (this->mData[inIndex] = inLine), this->SetDirty(true); }
-    // the visible lines (first | end << 32: EESEUITechListBox::CopyData's range)
-    int64_t View()
-    {
-        return this->ScrollBarExists() ? (int64_t)this->GetDisplayLine() |
-                                             (int64_t)(this->GetNumberLinesDisplayed() + this->GetDisplayLine()) << 32
-                                       : (int64_t)this->GetNumLines() << 32;
-    }
     // (ButtonUp and ChangeSelectionIndex: the kind's when its mask has them, EeUiListKind::ShellList; the base's
     // bodies below for its BaseCall)
     GEText* Text(int64_t) { return this->GetGEText(); }

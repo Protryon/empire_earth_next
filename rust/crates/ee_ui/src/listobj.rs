@@ -661,6 +661,11 @@ impl EeUiList {
         0
     }
 
+    /// The class ([`EeUiListKind`]).
+    pub fn kind(&self) -> EeUiListKind {
+        self.kind.get()
+    }
+
     /// `ChangeSelectionIndex(index, fire, scroll_to)`: the kind's override, else the base's.
     fn change_selection(&self, index: c_ulong, fire: bool, scroll_to: bool) {
         let flags = fire as isize | (scroll_to as isize) << 1;
