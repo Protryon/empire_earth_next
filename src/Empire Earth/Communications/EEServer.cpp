@@ -180,8 +180,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     // the messages (a0)
     case O::SsMsgRecord: memcpy((void*)a[1], static_cast<EEMRecord*>(MSG)->mRecord, sizeof(static_cast<EEMRecord*>(MSG)->mRecord));
         break;
-    case O::SsMsgExecute: MSG->Execute();
-        break;
     case O::SsMsgSetFastId: static_cast<EEMessage*>(MSG)->mFastSelectionID = (unsigned char)a[1];
         break;
     case O::SsMsgQueue: gPhysics->QueueServerMessage(MSG);

@@ -397,9 +397,9 @@ fn send(f: P, v: &[i64; 8]) -> i64 {
 fn message(f: P, v: &[i64; 8]) -> i64 {
     let m = v[1];
     match v[0] {
-        EE_NETMSG_SESS_MSG_TYPE => h(O::LcMsgType, m as P, &[]),
-        EE_NETMSG_SESS_MSG_ORIGIN => h(O::LcMsgOrigSlot, m as P, &[]),
-        EE_NETMSG_SESS_MSG_FOR_SLOT => h(O::LcMsgForSlot, m as P, &[]),
+        EE_NETMSG_SESS_MSG_TYPE => i64::from(crate::lle::nemsg::message_type(m as P)),
+        EE_NETMSG_SESS_MSG_ORIGIN => i64::from(crate::lle::nemsg::originating_slot(m as P)),
+        EE_NETMSG_SESS_MSG_FOR_SLOT => i64::from(crate::lle::nemsg::for_specific_slot(m as P)),
         // NEMRecord::Value(member)
         EE_NETMSG_SESS_MSG_NE_VALUE => {
             crate::lle::netrecord::value(&mut crate::lle::netrecord::Native, m as usize, v[2] as u32) as i64
@@ -421,8 +421,14 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
             crate::lle::nemsg::reference(m as usize);
             0
         }
-        EE_NETMSG_SESS_MSG_DEREFERENCE => h(O::LcMsgDereference, m as P, &[]),
-        EE_NETMSG_SESS_MSG_EXECUTE => h(O::SsMsgExecute, f, &[m]),
+        EE_NETMSG_SESS_MSG_DEREFERENCE => {
+            crate::lle::nemsg::release(m as P);
+            0
+        }
+        EE_NETMSG_SESS_MSG_EXECUTE => {
+            crate::lle::nemsg::execute(m as P);
+            0
+        }
         EE_NETMSG_SESS_MSG_SET_FAST_ID => h(O::SsMsgSetFastId, f, &[m, v[2]]),
         // EEGameMessageCast(message) != NULL: a game type's message
         EE_NETMSG_SESS_MSG_IS_GAME => (m != 0 && crate::lle::nemsg::is_game(m as usize)) as i64,
@@ -443,7 +449,10 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_MSG_SEND_ALL => {
             crate::lle::nemsg::set_originating_slot(m as usize, session_objs::SLOT_SERVER);
             ee_net::net::ffi_server::ee_net_sv_send_message_to_all(n(f).server, m as P as *mut c_void, false);
-            h(O::LcMsgDereference, m as P, &[])
+            {
+                crate::lle::nemsg::release(m as P);
+                0
+            }
         }
         _ => {
             session_objs::take_connection_request(session_objs::frame_server(f), m as P);

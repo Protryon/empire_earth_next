@@ -703,10 +703,6 @@ extern "C" uintptr_t ee_screenscpp_civ_request_new()
 extern "C" bool ee_screenscpp_comms_multiplayer() { return gCommunications->GetIsMultiplayerSession(); }
 extern "C" void ee_screenscpp_send_to_server(uintptr_t inMessage)
 { gCommunications->ProcessLocalUserInput(reinterpret_cast<NEMessage*>(inMessage), kSlotServer); }
-extern "C" void ee_screenscpp_message_execute(uintptr_t inMessage)
-{ reinterpret_cast<NEMessage*>(inMessage)->Execute(); }
-extern "C" void ee_screenscpp_message_dereference(uintptr_t inMessage)
-{ reinterpret_cast<NEMessage*>(inMessage)->Dereference(); }
 extern "C" bool ee_screenscpp_lobby_copy_exists() { return EEScratch<EEGameOptions*>(kScratchLobbyCopy) != NULL; }
 extern "C" void ee_screenscpp_lobby_copy_new() { EEScratch<EEGameOptions*>(kScratchLobbyCopy) = new EEGameOptions; }
 extern "C" void ee_screenscpp_lobby_copy_from_options() { *EEScratch<EEGameOptions*>(kScratchLobbyCopy) = gWorld.mLobbyOptions; }

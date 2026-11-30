@@ -89,8 +89,6 @@ pub enum EePhysCpp {
     RecU8,
     RecU32,
     GameCast,
-    ExecuteSelection,
-    ExecuteGame,
     /// `static_cast<EEMRecord*>(p)->mRecord`
     RecordBytes,
     NewChecksumResponse,
@@ -643,7 +641,7 @@ fn init(p: P) {
     h(O::SaveLockEnter, p, &[]);
     let mut i = 0;
     while i < h(O::LoadSaveCount, p, &[]) {
-        gc::h(gc::O::LcMsgDereference, hp(O::LoadSaveAt, p, &[i]), &[]);
+        crate::lle::nemsg::release(hp(O::LoadSaveAt, p, &[i]));
         i += 1;
     }
     h(O::LoadSaveClear, p, &[]);
@@ -658,7 +656,7 @@ fn clear_server_messages(p: P) {
     while h(O::ServerQueueSize, p, &[]) > 0 {
         let message = hp(O::ServerQueueFront, p, &[]);
         h(O::ServerQueuePopFront, p, &[]);
-        gc::h(gc::O::LcMsgDereference, message, &[]);
+        crate::lle::nemsg::release(message);
     }
     h(O::ServerLockLeave, p, &[]);
 }
@@ -1216,7 +1214,7 @@ fn tick(p: P) {
 /// `EEPhysicsLog`: the game log's human orders and selections (TEST ONLY; ee_sim units order_log.rs).
 fn physics_log(message: P, time: c_long, select: u8) {
     let player = if crate::game_log::ee_game_log_on() {
-        let slot = gc::h(gc::O::LcMsgOrigSlot, message, &[]) as u8;
+        let slot = crate::lle::nemsg::originating_slot(message);
         crate::gamecpp::world::ee_gamecpp_world_player_by_slot(world() as *mut c_void, slot) as P
     } else {
         0
@@ -1224,7 +1222,7 @@ fn physics_log(message: P, time: c_long, select: u8) {
     let record = if player != 0 { hp(O::GameCast, message, &[]) } else { 0 };
     if player != 0 {
         let bytes = if record != 0 { h(O::RecordBytes, record, &[]) } else { 0 };
-        let (group, kind) = (active_group(player) as i64, gc::h(gc::O::LcMsgType, message, &[]));
+        let (group, kind) = (active_group(player) as i64, i64::from(crate::lle::nemsg::message_type(message)));
         // SAFETY: the message's record bytes (or null), the live player and group
         unsafe {
             ee_sim::units::order_log::ee_units_order_log(
@@ -1249,9 +1247,9 @@ fn drain_input(p: P) {
             break;
         }
         let message = hp(O::ServerQueueFront, p, &[]);
-        if gc::h(gc::O::LcMsgType, message, &[]) != MESSAGE_PHYSICS_TICK {
+        if i64::from(crate::lle::nemsg::message_type(message)) != MESSAGE_PHYSICS_TICK {
             h(O::ServerQueuePopFront, p, &[]);
-            gc::h(gc::O::LcMsgDereference, message, &[]);
+            crate::lle::nemsg::release(message);
             continue;
         }
         h(O::ServerQueuePopFront, p, &[]);
@@ -1268,7 +1266,7 @@ fn drain_input(p: P) {
                     h(O::ProcessLocalInput, response, &[SLOT_NONE]);
                 } else {
                     h(O::LogChecksumResponse, response, &[]);
-                    gc::h(gc::O::LcMsgDereference, response, &[]);
+                    crate::lle::nemsg::release(response);
                 }
             }
         }
@@ -1285,23 +1283,23 @@ fn drain_input(p: P) {
         set!(r, mTicksToProcess, h(O::RecU8, message, &[1]) as c_ulong);
         hf(O::SetSpeed, p, &[], &[1.0f32 / h(O::RecU8, message, &[4]) as u8 as f32]);
         let mut count = h(O::RecU32, message, &[0]) as u32;
-        gc::h(gc::O::LcMsgDereference, message, &[]);
+        crate::lle::nemsg::release(message);
         gc::h(gc::O::CommCTsProcessed, 0, &[]);
         while count > 0 {
             let input = hp(O::ServerQueueFront, p, &[]);
             h(O::ServerQueuePopFront, p, &[]);
-            if gc::h(gc::O::LcMsgForSlot, input, &[]) == SLOT_NONE {
+            if i64::from(crate::lle::nemsg::for_specific_slot(input)) == SLOT_NONE {
                 h(O::SetInputMessages, p, &[(h(O::InputMessages, p, &[]) as c_long).wrapping_add(1) as i64]);
             }
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
             h(O::CaptureExecuted, input, &[]);
             if ee_sim::app::capture::ee_app_capture_active() {
-                h(O::UnitStoreCheck, 0, &[gc::h(gc::O::LcMsgType, input, &[])]);
+                h(O::UnitStoreCheck, 0, &[i64::from(crate::lle::nemsg::message_type(input))]);
             }
             if crate::gamecpp::globals::have!(gEEMessageExecutedTestHook) {
                 h(O::TestHookCall, input, &[0]);
             }
-            let ty = gc::h(gc::O::LcMsgType, input, &[]);
+            let ty = i64::from(crate::lle::nemsg::message_type(input));
             let game_time = get!(rec(p), mGameTime);
             if ty == MESSAGE_REMOVE_PLAYER {
                 // ExecuteRemovePlayer with the record's player, booted (3), out of synch (1) and exiting (2)
@@ -1312,21 +1310,21 @@ fn drain_input(p: P) {
                     b(O::RecBool, input, &[2]),
                 );
             } else if SELECTION_MESSAGES.contains(&ty) {
-                h(O::ExecuteSelection, input, &[]);
+                // EEGameMessageCast(input)->ExecuteSelectionMessage()
+                crate::gamecpp::mrecord::execute(input, 1);
                 physics_log(input, game_time, 1);
             } else {
                 physics_log(input, game_time, 0);
-                let game = hp(O::GameCast, input, &[]);
-                if game != 0 {
-                    h(O::ExecuteGame, game, &[]);
+                if crate::lle::nemsg::is_game(input) {
+                    crate::gamecpp::mrecord::execute(input, 2); // ExecuteMessage
                 } else {
-                    gc::h(gc::O::SsMsgExecute, 0, &[input as i64]);
+                    crate::lle::nemsg::execute(input);
                 }
             }
             if crate::gamecpp::globals::have!(gEEMessageExecutedTestHook) {
                 h(O::TestHookCall, input, &[1]);
             }
-            gc::h(gc::O::LcMsgDereference, input, &[]);
+            crate::lle::nemsg::release(input);
             count -= 1;
         }
     }
@@ -1504,7 +1502,7 @@ fn serve_load_save_requests(p: P) {
             while i < h(O::LoadSaveCount, p, &[]) {
                 result = crate::gamecpp::message::ee_gamecpp_msg_load_or_save(hp(O::LoadSaveAt, p, &[i]) as *mut c_void)
                     as i64;
-                gc::h(gc::O::LcMsgDereference, hp(O::LoadSaveAt, p, &[i]), &[]);
+                crate::lle::nemsg::release(hp(O::LoadSaveAt, p, &[i]));
                 h(O::LoadSaveSetNull, p, &[i]);
                 i += 1;
             }
@@ -1516,7 +1514,7 @@ fn serve_load_save_requests(p: P) {
             h(O::MsgSetOriginatingSlot, response, &[player_slot(current_player())]);
             if gc::h(gc::O::CommIsServer, 0, &[]) != 0 {
                 h(O::LogResponse, response, &[]);
-                gc::h(gc::O::LcMsgDereference, response, &[]);
+                crate::lle::nemsg::release(response);
             } else {
                 h(O::ProcessLocalInput, response, &[SLOT_SERVER]);
             }

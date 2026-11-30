@@ -574,8 +574,8 @@ shims! {
     fn civ_request_new() -> usize = ee_screenscpp_civ_request_new;
     fn comms_multiplayer() -> bool = ee_screenscpp_comms_multiplayer;
     fn send_to_server(message: usize) = ee_screenscpp_send_to_server;
-    fn message_execute(message: usize) = ee_screenscpp_message_execute;
-    fn message_dereference(message: usize) = ee_screenscpp_message_dereference;
+    fn message_execute(message: usize) = crate::lle::nemsg::execute;
+    fn message_dereference(message: usize) = crate::lle::nemsg::release;
     fn combo_add_extension(form: usize, control: u32, extension: EeScreensShimText) = scr_direct::combo_add_extension;
     fn combo_set_paths(form: usize, control: u32, path: usize) = scr_direct::combo_set_paths;
     fn combo_create(form: usize, control: u32) = scr_direct::combo_create;
@@ -2421,8 +2421,8 @@ shims! {
     fn cbh_request_new(player: u8, name: EeScreensShimText) -> usize = ee_screenscpp_cbh_request_new;
     fn cbh_multiplayer() -> bool = civ_direct::cbh_multiplayer;
     fn cbh_send_server(message: usize) = ee_screenscpp_cbh_send_server;
-    fn cbh_message_execute(message: usize) = ee_screenscpp_cbh_message_execute;
-    fn cbh_message_release(message: usize) = ee_screenscpp_cbh_message_release;
+    fn cbh_message_execute(message: usize) = crate::lle::nemsg::execute;
+    fn cbh_message_release(message: usize) = crate::lle::nemsg::release;
     fn cbh_game_result() -> i32 = civ_direct::cbh_game_result;
     fn cbh_pause() -> i32 = civ_direct::cbh_pause;
     fn cbh_unpause() -> i32 = civ_direct::cbh_unpause;
@@ -2702,8 +2702,8 @@ shims! {
     fn civf_grant_new(ctx: usize, points: i64) -> usize = ee_screenscpp_civf_grant_new;
     fn civf_multiplayer() -> bool = civ_direct::civf_multiplayer;
     fn civf_send(message: usize) = ee_screenscpp_civf_send;
-    fn civf_execute(message: usize) = ee_screenscpp_civf_execute;
-    fn civf_release(message: usize) = ee_screenscpp_civf_release;
+    fn civf_execute(message: usize) = crate::lle::nemsg::execute;
+    fn civf_release(message: usize) = crate::lle::nemsg::release;
     fn civf_refuse_format() = str_direct::civf_refuse_format;
     fn civf_refuse_print(ctx: usize) = ee_screenscpp_civf_refuse_print;
     fn civf_chat_type() = ee_screenscpp_civf_chat_type;

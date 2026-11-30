@@ -28,10 +28,9 @@ public:
     // inline: EEMSelectPlayerChatType's ctor (0x1d2b36) expands it; 0x32a6 is the out-of-line copy where VC6 refused it
     EEMessage(unsigned char inType = 0xff, bool inFlag = false) : NEMessage(inType), mCanSendWhenOut(inFlag) {}
 
-    virtual ~EEMessage() {}   // user-declared: every ??_G stores EEMessage's vptr (0x26fbf7)
-    // inline override of NEMessage's +0x04 (the body 0x1891 is in every EEM* vtable that does not override it and
-    // sits in EEABuild.cpp, its first user in link order)
-    virtual bool GetIsAvailableToSend() const { return !gLocalPlayerOut || this->mCanSendWhenOut; }
+    // (the original's user-declared dtor, every ??_G storing EEMessage's vptr 0x26fbf7, and its +0x04 override
+    // GetIsAvailableToSend, !gLocalPlayerOut || mCanSendWhenOut: port: no vtable, the Rust answers by the kind,
+    // ee_game lle nemsg.rs)
 
     // Creates the game message object for a received buffer from its type byte (NULL and an assert for an unknown type)
     // the factory 0xb8f8e (sConstructors[0x41..0xfd])
@@ -42,16 +41,8 @@ public:
     void ExecuteSelectionMessage();
     void ExecuteMessage();
 
-    // New (game messages lane, round 1): the codec's side of every game message in one place (EEMessage.cpp): the
-    // message gives its codec class (ee_netmsg) and its members as slots in wire order (round 5: every game message is
-    // an EEMRecord); ExportMessage, ExportSize and ImportMessage run the codec over them; a game message answers no
-    // request unless its type's rule says so (IsResponse: EEMRecord's).
-    virtual size_t GetCodecSlots(EeNetMsgSlot* outSlots, uint32_t& outClass) = 0;
-    virtual void ExportMessage(unsigned char** outData, unsigned long& outSize);
-    // a class of fixed members its constant, else the size of these members
-    virtual unsigned long ExportSize();
-    virtual void ImportMessage(unsigned char* inData);
-    virtual bool IsResponse(NEMessage* inMessage) { return false; }
+    // (New, game messages lane, round 1: the codec's side of every game message, its export, export size, import,
+    // codec slots and response rule: gamecpp mrecord.rs, by the kind, game core round 23)
 
     unsigned char mFastSelectionID;         // +0x0c (provisional name; not set by the ctor; EEMSelectPlayerChatType 0x1d2b36 stores +0x0d)
     bool mCanSendWhenOut;                   // +0x0d
@@ -105,16 +96,8 @@ public:
     // the factory's: the type at inData[1], then the import
     EEMRecord(unsigned char* inData);
     EEMRecord(unsigned char inType, std::initializer_list<EEMRecordValue> inValues = {});
-    virtual bool GetCanSendWhilePaused() const { return (ee_netmsg_record_flags(this->mType) & EE_NETMSG_RECORD_PAUSED) != 0; }
-    // the type's wait member (Load or Save)
-    virtual bool GetSendToAllAndWaitMessageID(unsigned long& outID) const;
-    virtual void SetSendToAllAndWaitMessageID(unsigned long inID);
-    virtual size_t GetCodecSlots(EeNetMsgSlot* outSlots, uint32_t& outClass);
-    // Whether a message is this one's response, by the type's rule (Load or Save: the response for its tick)
-    // the type's response rule (Load or Save: its tick's response)
-    virtual bool IsResponse(NEMessage* inMessage);
-    virtual void Execute();
-    virtual char* GetMessageLabel() const { return const_cast<char*>(ee_netmsg_record_label(this->mType)); }
+    // (the type's flags, wait member, codec slots, response rule, body and label: NEMessage's members, answered by the
+    // kind in Rust: gamecpp mrecord.rs, ee_netmsg records.rs)
 
     // member inIndex (1 = the first after the selection id) as its type (the size is verified)
     template <class T> T Get(uint32_t inIndex) const
@@ -127,18 +110,25 @@ public:
     // the list's records as T (each its record's bytes: sizeof(T) is the record's)
     template <class T> std::vector<T> GetList() const
     {
-        std::vector<T> theList(this->mList.size() / sizeof(T));
+        size_t theSize = 0;
+        const unsigned char* theBytes = this->ListBytes(theSize);
+        std::vector<T> theList(theSize / sizeof(T));
         if (!theList.empty())
-            memcpy((void*)&theList[0], &this->mList[0], theList.size() * sizeof(T));
+            memcpy((void*)&theList[0], theBytes, theList.size() * sizeof(T));
         return theList;
     }
+    // the list's bytes (NULL when empty) and their count (gamecpp mrecord.rs)
+    const unsigned char* ListBytes(size_t& outSize) const;
+    ~EEMRecord();   // the list freed (EEMessage.cpp)
+    EEMRecord(const EEMRecord&) = delete;
+    EEMRecord& operator=(const EEMRecord&) = delete;
     // member inIndex's place in the record (its kind and size verified)
     unsigned char* Field(uint32_t inIndex, size_t inSize) const;
-    virtual void ImportMessage(unsigned char* inData);   // the codec, then the string's text and the list's records
 
-    unsigned char mRecord[64];   // EE_NETMSG_RECORD_BYTES
+    alignas(8) unsigned char mRecord[64];   // EE_NETMSG_RECORD_BYTES (port: at a pointer boundary on every ABI, gamecpp mrecord.rs RECORD_AT)
     UWideString mString;         // the type's string member, if it has one (EE_NETMSG_RECORD_FIELD_STRING)
-    std::vector<unsigned char> mList;   // the type's list's records or blob's bytes (EE_NETMSG_RECORD_FIELD_LIST/BLOB)
+    void* mList = nullptr;       // the type's list's records or blob's bytes (EE_NETMSG_RECORD_FIELD_LIST/BLOB): a Rust
+                                 // byte list (gamecpp mrecord.rs LIST_AT), NULL until used
 };
 
 // round 5: the box selection (0x4e, 0x4f, 0x50; the old EEMSelectUnits constructor): the local player's units of

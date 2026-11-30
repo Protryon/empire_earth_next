@@ -53,24 +53,16 @@
 #include "ee/EEUIFMGMainGroup.h"
 #include "ee/EEUIManager.h"
 
-// Registers the game's message factory for every game message type (0x41..0xfd) with the network engine
+// Registers the game's message factory for every game message type (0x41..0xfd) with the network engine, and the
+// game records' deletion (a message's last Dereference: ee_game lle nemsg.rs, by the kind)
 void EEMessage::RegisterKnownMessages()
 {
     NEMessage::RegisterBuilder(0x41, 0xfd, EEMessage::BuildEEMessage);
+    ee_ne_game_free_register([](void* inMessage) { delete static_cast<EEMRecord*>(static_cast<NEMessage*>(inMessage)); });
 }
 
-// The physics' two ways to run a message (the selection id's framing and decisions: ee_netmsg bodies.rs
-// execute_framed, over the host at the end of this file)
-static void EENetMsgExecute(EEMRecord* inMessage, uint8_t inFraming);
-void EEMessage::ExecuteSelectionMessage()
-{
-    EENetMsgExecute(static_cast<EEMRecord*>(this), 1);
-}
-
-void EEMessage::ExecuteMessage()
-{
-    EENetMsgExecute(static_cast<EEMRecord*>(this), 2);
-}
+// (the physics' two ways to run a message, ExecuteSelectionMessage and ExecuteMessage, and EEMRecord::Execute: the
+// type's body over the record, gamecpp mrecord.rs execute)
 
 // Orders farms for EEMBuildUnit::Execute: built ones first, then paid-for ones, then the nearer to the tile. Inline
 // (header-declared); its COMDAT 0x4c995c lands among this unit's sort COMDATs after its first user, the sort
@@ -162,19 +154,6 @@ static const long kNetMsgTexts[] = {IDS_WARNING_YOU_ARE_RUNNING_OUT, IDS_CIVILIZ
                                     IDS_YOU_MAY_NOT_UNPACK_ALL_UNITS, IDS_SETUP_ALL, IDS_SETUP_ALLIES, IDS_SETUP_ENEMIES,
                                     IDS_SETUP_CUSTOM, IDS_OBSERVERS};
 
-// the type's body (ee_netmsg bodies.rs) over the record and its list, with the host above: alone (Execute) or in the
-// physics' framing (1: a selection, 2: a command)
-static void EENetMsgExecute(EEMRecord* inMessage, uint8_t inFraming)
-{
-    ee_netmsg_execute((EeNetMsgHostFn)ee_gamecpp_netmsg_host, inMessage, inMessage->GetType(), inMessage->GetOriginatingSlot(), inMessage->mFastSelectionID,
-                      inMessage->mRecord, inMessage->mList.empty() ? NULL : &inMessage->mList[0], inMessage->mList.size(),
-                      inFraming);
-}
-
-void EEMRecord::Execute()
-{
-    EENetMsgExecute(this, 0);
-}
 
 
 // ------------------------------------------------------------------------- the message bodies' C++ (gamecpp message.rs)
@@ -212,7 +191,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 #define NM_I (NC->i)
 
 #define MCMSG ((NEMessage*)p)
-#define MCNE (static_cast<NEMRecord*>(MCMSG))
 #define MCMR (static_cast<EEMRecord*>(MCMSG))
 // The message bodies' C++ calls and members (EeGameCpp's message section; EEGameState.cpp's EEGameStateOp default):
 // one statement each
@@ -221,11 +199,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     typedef EeGameCpp O;
     switch (inOp) {
     // the records
-    case O::MsgField: return P64(MSG->Field((uint32_t)a[0], (size_t)a[1]));
-    case O::MsgOrigin: return MSG->GetOriginatingSlot();
-    case O::MsgString: return P64(&MSG->mString);
-    case O::MsgSetOrigin: MSG->SetOriginatingSlot((unsigned char)a[0]);
-        break;
     case O::MsgLoadSavedGame: return EELoadSavedGameFile(UString(MSG->mString), true, a[0] != 0, UString("data\\Saved Games\\"), 1);
     case O::MsgSaveGame: return SaveGame(UString(MSG->mString), (unsigned long)a[0], a[1] != 0, UString("data\\Saved Games\\"));
     case O::TrimAutoSaves: TrimAutoSaves(UString("AutoSave") + UString("*") + gSavedGameExtension, UString("data\\") + UString("Saved Games\\"), gAutoSaveCount);
@@ -241,8 +214,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 
     // the strings and the chat log
     case O::StrNew1K: return P64(new UWideString(0x400));
-    case O::StrAssignMsg: WSTR = ((EEMRecord*)a[0])->mString;
-        break;
     case O::StrLength: return WSTR.GetLength();
     case O::StrFormatS: sprintf(WSTR, WSTRA(0), (const char*)WSTRA(1));
         break;
@@ -359,8 +330,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PhysSetSeed: gPhysics->mRandom.SetSeed((long)a[0]);
         break;
-    case O::SimSeedSet: return gPlatSimSeedSet;
-    case O::SimSeed: return (int64_t)gPlatSimSeed;
     case O::ScenarioSetLastChat: gWorld.mScenarioManager->mLastChatText = MSG->mString;
         break;
     case O::GfxPostSetFlag5B: gGraphics->PostSetFlag5B(a[0] != 0);
@@ -442,52 +411,9 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::C11UlongsAt: return (int64_t)(*(std::vector<unsigned long>*)p)[a[0]];
     case O::C11PickUnits: ee_gamecpp_pz_box(&gUnitPicker, (const GERectangle*)a[0], false, gWorld.GetCurrentPlayer(), (long)a[1], (std::vector<unsigned long>*)p);
         break;
-    case O::C11MsgListAssign: MSG->mList.assign((const unsigned char*)a[0], (const unsigned char*)a[0] + a[1]);
-        break;
-    case O::C11MsgListData: return P64(MSG->mList.empty() ? NULL : &MSG->mList[0]);
-    case O::C11MsgListSize: return (int64_t)MSG->mList.size();
-    case O::C11MsgSetRectangle: MSG->Set<GERectangle>(3, *(const GERectangle*)a[0]);
-        break;
     // (EECore10OpC) lane C's chain link (round 10): the C++ calls and members of gamecpp msg_capture.rs and mrecord.rs (p a message),
     // then EECivCapture.cpp's, then lane D's link: one statement each
-    case O::LcMsgType: return MCMSG->GetType();
-    case O::LcMsgForSlot: return MCMSG->GetForSpecificSlot();
-    case O::LcMsgOrigSlot: return MCMSG->GetOriginatingSlot();
-    case O::LcMsgIsGame: return EEGameMessageCast(MCMSG) != NULL;
-    case O::LcMsgExportSize: return (int64_t)MCMSG->ExportSize();
-    case O::LcMsgExport: MCMSG->ExportMessage((unsigned char**)a[0], *(unsigned long*)a[1]);
-        break;
-    case O::LcBytesDelete: delete[] (unsigned char*)p;
-        break;
-    case O::LcMsgCodecSlots: return (int64_t)EEGameMessageCast(MCMSG)->GetCodecSlots((EeNetMsgSlot*)a[0], *(uint32_t*)a[1]);
-    case O::LcMsgBuildGame: return P64(EEMessage::BuildEEMessage((unsigned char*)a[0]));
-    case O::LcMsgBuildEngine: return P64(NEMessage::BuildNEMessage((unsigned char*)a[0]));
-    case O::LcMsgDereference: MCMSG->Dereference();
-        break;
-    case O::LcNeString: return P64(&MCNE->GetString((uint32_t)a[0]));
-    case O::LcNeRecord: return P64(MCNE->mRecord);
-    case O::LcWideLength: return (int64_t)((const UWideString*)p)->GetLength();
     // the messages' codec and the records (gamecpp mrecord.rs; p the message)
-    case O::LcEmCodecSlots: return (int64_t)static_cast<EEMessage*>(MCMSG)->GetCodecSlots((EeNetMsgSlot*)a[0], *(uint32_t*)a[1]);
-    case O::LcBytesNew: return P64(new unsigned char[a[0]]);
-    case O::LcMrRecord: return P64(MCMR->mRecord);
-    case O::LcMrFastId: return P64(&MCMR->mFastSelectionID);
-    case O::LcMrHeaderSlots: ee_netmsg_header_slots(&static_cast<NEMessage*>(MCMR)->mType, (EeNetMsgSlot*)a[0]);
-        break;
-    case O::LcMrSetString: MCMR->mString = *(const UWideString*)a[0];
-        break;
-    case O::LcMrStringText: return P64((const char*)MCMR->mString);
-    case O::LcMrStringImport: MCMR->mString.Import((unsigned char*)a[0]);
-        break;
-    case O::LcMrListAppend: MCMR->mList.insert(MCMR->mList.end(), (const unsigned char*)a[0], (const unsigned char*)a[0] + a[1]);
-        break;
-    case O::LcMrListAssign: MCMR->mList.assign((const unsigned char*)a[0], (const unsigned char*)a[0] + a[1]);
-        break;
-    case O::LcMrListClear: MCMR->mList.clear();
-        break;
-    case O::LcMrListData: return P64(MCMR->mList.empty() ? NULL : &MCMR->mList[0]);
-    case O::LcMrListSize: return (int64_t)MCMR->mList.size();
-    case O::LcWideText: return (int64_t)(intptr_t)(const char*)*(const UWideString*)p;
     case O::LcLongVecNew: return (int64_t)(intptr_t)(new std::vector<long>);
     case O::LcLongVecDelete: delete (std::vector<long>*)p;
         break;
@@ -500,7 +426,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 
 // out of line from ee/EEMessage.h (its Rust function headers stay out of it)
 NEMessage* EEMessage::BuildEEMessage(unsigned char* inMemory) { return (NEMessage*)ee_gamecpp_msg_build(inMemory); }
-unsigned long EEMessage::ExportSize() { return ee_gamecpp_msg_export_size(static_cast<NEMessage*>(this)); }
 
 // ---- the game messages' class (EEMRecord.cpp's until WON lobby/net 43; the two whole-object senders are
 // gamecpp mrecord.rs ee_gamecpp_new_full_options / ee_gamecpp_new_full_player)
@@ -513,19 +438,15 @@ static_assert(sizeof(EEMRecordValue) == sizeof(EeGamecppMrValue) && offsetof(EEM
                   && offsetof(EEMRecordValue, mListElement) == offsetof(EeGamecppMrValue, list_element),
               "gamecpp mrecord.rs EeGamecppMrValue");
 static_assert(sizeof(EEMRecord::mRecord) == 64 && sizeof(EEMessage::mFastSelectionID) == 1, "gamecpp mrecord.rs");
+// the members' places the Rust reads (gamecpp mrecord.rs FAST_ID_AT, RECORD_AT, STRING_AT: no vtable)
+static_assert(offsetof(EEMessage, mFastSelectionID) == offsetof(NEMessage, mType) + 4 && offsetof(EEMessage, mCanSendWhenOut) == offsetof(EEMessage, mFastSelectionID) + 1
+                  && offsetof(EEMRecord, mRecord) == (offsetof(EEMessage, mFastSelectionID) + 2 + 7) / 8 * 8
+                  && offsetof(EEMRecord, mString) == offsetof(EEMRecord, mRecord) + 64 && sizeof(UWideString) == sizeof(void*)
+                  && offsetof(EEMRecord, mList) == offsetof(EEMRecord, mString) + sizeof(void*),
+              "gamecpp mrecord.rs");
 
-// New (game messages lane, round 1): the codec's side of every game message, once. The message gives its codec
-// class and its members as slots in wire order (GetCodecSlots); these run the codec over them, as each class's own
-// ExportMessage, ExportSize and ImportMessage did.
-void EEMessage::ExportMessage(unsigned char** outPayloadPointer, unsigned long& outMessageSize)
-{
-    ee_gamecpp_msg_export(static_cast<NEMessage*>(this), outPayloadPointer, &outMessageSize);
-}
-
-void EEMessage::ImportMessage(unsigned char* inPayloadPointer)
-{
-    ee_gamecpp_msg_import(static_cast<NEMessage*>(this), inPayloadPointer);
-}
+// (New, game messages lane, round 1: the codec's side of every game message, once, over the message's codec slots:
+// gamecpp mrecord.rs, answered by the kind since game core round 23)
 
 // ---- EEMRecord (game messages lane, round 3): the record types' messages (ee/EEMessage.h; ee_netmsg records.rs) ----
 EEMRecordValue::EEMRecordValue(const GE2DPoint& inPoint) : mInteger(0), mIsFloat(true)
@@ -548,16 +469,8 @@ EEMRecord::EEMRecord(unsigned char inType, std::initializer_list<EEMRecordValue>
     ee_gamecpp_mrecord_init(static_cast<NEMessage*>(this), reinterpret_cast<const EeGamecppMrValue*>(inValues.begin()), inValues.size());
 }
 
-// the codec over the slots, then the string member's text from where the codec found it (UWideString::Import), the
-// list's records from where it found them, the blob's bytes as many as it found
-void EEMRecord::ImportMessage(unsigned char* inPayloadPointer)
-{
-    ee_gamecpp_mrecord_import(static_cast<NEMessage*>(this), inPayloadPointer, false);
-}
 // out of line from ee/EEMessage.h (its Rust function headers stay out of it)
 EEMRecord::EEMRecord(unsigned char* inData) : EEMessage(inData[1]) { ee_gamecpp_mrecord_import(static_cast<NEMessage*>(this), inData, true); }
-bool EEMRecord::GetSendToAllAndWaitMessageID(unsigned long& outID) const { return ee_gamecpp_mrecord_wait_id(static_cast<const NEMessage*>(this), &outID); }
-void EEMRecord::SetSendToAllAndWaitMessageID(unsigned long inID) { ee_gamecpp_mrecord_set_wait_id(static_cast<NEMessage*>(this), inID); }
-size_t EEMRecord::GetCodecSlots(EeNetMsgSlot* outSlots, uint32_t& outClass) { return ee_gamecpp_mrecord_slots(static_cast<NEMessage*>(this), outSlots, &outClass); }
-bool EEMRecord::IsResponse(NEMessage* inMessage) { return ee_gamecpp_mrecord_is_response(static_cast<NEMessage*>(this), inMessage); }
+const unsigned char* EEMRecord::ListBytes(size_t& outSize) const { return ee_gamecpp_mrecord_list(static_cast<const NEMessage*>(this), &outSize); }
+EEMRecord::~EEMRecord() { ee_gamecpp_mrecord_list_free(static_cast<NEMessage*>(this)); }
 unsigned char* EEMRecord::Field(uint32_t inIndex, size_t inSize) const { return ee_gamecpp_mrecord_field(static_cast<const NEMessage*>(this), inIndex, inSize); }

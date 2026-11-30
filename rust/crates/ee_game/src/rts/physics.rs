@@ -74,7 +74,7 @@ ee_base::cpp_shims! {
     fn messages_size(physics: usize) -> usize = ee_rtsphyscpp_messages_size;
     fn messages_front(physics: usize) -> usize = ee_rtsphyscpp_messages_front;
     fn messages_pop_front(physics: usize) = ee_rtsphyscpp_messages_pop_front;
-    fn message_dereference(message: usize) = ee_rtsphyscpp_message_dereference;
+    fn message_dereference(message: usize) = crate::lle::nemsg::release;
     fn handle_message(physics: usize, message: c_ulong, first: usize, second: usize) = ee_rtsphyscpp_handle_message;
     fn lock(physics: usize) = ee_rtsphyscpp_lock;
     fn unlock(physics: usize) = ee_rtsphyscpp_unlock;

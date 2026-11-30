@@ -60,8 +60,6 @@ enum class EePhysCpp : uint32_t {
   RecU8,
   RecU32,
   GameCast,
-  ExecuteSelection,
-  ExecuteGame,
   /// `static_cast<EEMRecord*>(p)->mRecord`
   RecordBytes,
   NewChecksumResponse,
