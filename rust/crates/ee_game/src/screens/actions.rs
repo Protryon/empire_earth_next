@@ -148,5 +148,37 @@ impl Actions {
     }
 }
 
+/// `UReferenceCounter` (lle/UReferenceCounter.h): its vtable pointer and count, a base whose size (padded) the
+/// derived class's members start after.
+#[repr(C)]
+#[allow(non_snake_case)]
+struct RefCounter {
+    vptr: *const core::ffi::c_void,
+    mReferenceCount: core::ffi::c_ulong,
+}
+
+/// `EEAction`'s head (ee/EEAction.h): `UReferenceCounter`'s vtable pointer and count, the undo flag and the
+/// port's class (the C++ asserts the layout in EEUserInterface.cpp); the class's members follow it.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct ActionHead {
+    counter: RefCounter,
+    pub mIsUndoable: bool,
+    pub mClass: u8,
+}
+
+/// An `EEARust`: its record after the head.
+#[repr(C)]
+pub struct RustAction {
+    pub head: ActionHead,
+    pub ga: crate::screens::game_actions::EeScreensGaFields,
+}
+
+/// An action's record (an `EEARust`'s `EeScreensGaFields`: `action` a live `EEARust`).
+pub(crate) fn ga_fields(action: usize) -> *mut crate::screens::game_actions::EeScreensGaFields {
+    // SAFETY: only the place is taken
+    unsafe { core::ptr::addr_of_mut!((*(action as *mut RustAction)).ga) }
+}
+
 #[cfg(test)]
 mod golden;

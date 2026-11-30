@@ -310,6 +310,9 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
         after_load: physics::after_load_rust,
         rts_free_node: |unit| rts::units::ffi::ee_rts_unit_free_node(unit as usize as *mut core::ffi::c_void),
     });
+    // the game's list box classes' overrides (ee_ui listobj.rs EeUiListKind: screens list_kinds.rs)
+    #[cfg(not(test))]
+    ee_ui::listobj::register_list_kinds(screens::list_kinds::virt);
     // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
     ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
         new: tech_tree::objects::player_tree_new,

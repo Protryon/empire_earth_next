@@ -77,11 +77,13 @@ pub(super) fn read_records(
 }
 
 extern "C" fn lock_enter(lock: *mut c_void) {
-    h(O::SsSectionEnter, 0, &[lock as usize as i64]);
+    // SAFETY: the table's live lock (a TSCriticalSection, the Rust section)
+    unsafe { ee_base::ts::ee_ts_section_enter(lock as *const ee_base::ts::EeTsSection) }
 }
 
 extern "C" fn lock_leave(lock: *mut c_void) {
-    h(O::SsSectionLeave, 0, &[lock as usize as i64]);
+    // SAFETY: as lock_enter
+    unsafe { ee_base::ts::ee_ts_section_leave(lock as *const ee_base::ts::EeTsSection) }
 }
 
 extern "C" fn lock_sleep() {

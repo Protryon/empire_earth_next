@@ -192,6 +192,43 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             let from = crate::registry::find(a, G::Button) as isize;
             z(obj::<EeWonButton>(comp, G::Button)?.call(B::CopyAttributes, from, 0, 0))
         }
+        // ---- the scroll family's parts, Rust-made (R6 WON GUI round 49: the scroll area's and list's hosts' cases)
+        Op::NewScrollbarScroller => crate::compmade::new_scrollbar_scroller(),
+        // `mViewport = new ScrollAreaViewport(this)` (held by the member); a column's viewport (unheld)
+        Op::CtorViewportNew => {
+            let slot = (comp as usize + crate::records::EE_WON_SCROLL_AREA_VIEWPORT_AT) as *mut isize;
+            // SAFETY: the game's live scroll area's SmartPtr member
+            unsafe { crate::gamefwd::set_font(slot, crate::compmade::new_viewport(comp)) };
+            0
+        }
+        Op::NewViewport => crate::compmade::new_viewport(comp),
+        Op::NewTreeItemRaw => crate::compmade::new_tree_item(),
+        // the list's item tip: `mItemToolTip = new ListAreaToolTip(this)` (held), whether there is one, its DoTip and
+        // EndTip (tipobj.rs's)
+        Op::TipNew | Op::TipExists | Op::TipDo | Op::TipEndCall => {
+            let slot = (comp as usize + crate::records::EE_WON_LIST_AREA_TIP_AT) as *mut isize;
+            // SAFETY: the game's live list's SmartPtr member
+            let tip = unsafe { *slot };
+            use crate::tipobj::{ee_won_tip_call, EeWonTipCall as T};
+            match op {
+                Op::TipNew => {
+                    // SAFETY: as above
+                    unsafe { crate::gamefwd::set_font(slot, crate::compmade::new_tip(comp)) };
+                    0
+                }
+                Op::TipExists => isize::from(tip != 0),
+                Op::TipDo => {
+                    // SAFETY: the list's live tip (the ops' contract: TipExists first)
+                    unsafe { ee_won_tip_call(tip as *mut c_void, None, T::DoTip, a) };
+                    0
+                }
+                _ => {
+                    // SAFETY: as above
+                    unsafe { ee_won_tip_call(tip as *mut c_void, None, T::EndTip, 0) };
+                    0
+                }
+            }
+        }
         // ---- the tab control's parts (TabCtrl.cpp's host)
         Op::TabNewContainer => crate::compmade::new_container(),
         Op::TabNewBar => crate::compmade::new_tab_bar(a),
@@ -522,7 +559,7 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
 }
 
 /// An image's width and height (`Image::GetWidth()`, `GetHeight()`: the Rust image's, as unsigned shorts).
-fn image_size(image: isize) -> (i32, i32) {
+pub(crate) fn image_size(image: isize) -> (i32, i32) {
     // SAFETY: a live image handle: its Rust image at its offset
     let r =
         unsafe { *((image as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT) as *const *const crate::imgobj::EeWonImage) };
@@ -607,6 +644,31 @@ pub(crate) unsafe extern "C" fn rect_layer(
         &crate::guidraw::rectangle_paint(solid, outline, r.width, r.height),
         &crate::gfxrun::EeWonDrawSlots::default(),
     );
+    0
+}
+
+/// RectangleComponent3D's Paint (its override called no base): the fill when set, then the frames (guidraw.rs
+/// rectangle_3d_paint; R6 WON GUI round 49: WindowManager.cpp's).
+pub(crate) unsafe extern "C" fn rect3d_layer(
+    me: *mut c_void,
+    _obj: *mut c_void,
+    k: KC,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    if k != KC::Paint {
+        // SAFETY: the dispatch's flag
+        unsafe { *done = false };
+        return 0;
+    }
+    let c = me as isize;
+    // SAFETY: the layer's live 3D rectangle: its members after Component's
+    let r = unsafe { &*((c as usize + crate::records::EE_WON_COMPONENT_SIZE) as *const crate::compmade::Rect3D) };
+    let b = crate::compmem::get(c).bounds;
+    let ops = crate::guidraw::rectangle_3d_paint(r.up, r.thickness, r.solid, r.light, r.dark, b.width, b.height);
+    draw(a, &ops, &crate::gfxrun::EeWonDrawSlots::default());
     0
 }
 

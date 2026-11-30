@@ -4,7 +4,7 @@
 
 use core::ffi::{c_long, c_void};
 
-use crate::screens::actions::{Action, ActionHost, Actions, Queue};
+use crate::screens::actions::{Action, ActionHead, ActionHost, Actions, Queue, RustAction};
 
 /// cbindgen:ignore
 mod sys {
@@ -13,9 +13,45 @@ mod sys {
     extern "C" {
         pub fn ee_screenscpp_action_reference(action: *mut c_void);
         pub fn ee_screenscpp_action_release(action: *mut c_void);
-        pub fn ee_screenscpp_action_run(action: *mut c_void);
-        pub fn ee_screenscpp_action_undo(action: *mut c_void);
-        pub fn ee_screenscpp_action_undoable(action: *mut c_void) -> bool;
+    }
+}
+
+/// `EEAction::kEEActionRust`, `kEEActionLobbyCall`, `kEEActionSimStep`.
+const CLASS_RUST: u8 = 0;
+const CLASS_LOBBY_CALL: u8 = 1;
+const CLASS_SIM_STEP: u8 = 2;
+
+/// The WON lobby's `EEALobbyAction`: one function to call.
+#[repr(C)]
+#[allow(non_snake_case)]
+struct LobbyAction {
+    head: ActionHead,
+    mFunc: unsafe extern "C" fn(),
+}
+
+/// EE-SIM's editor step (`EESimEditorAction`, TEST ONLY): its run's state.
+#[repr(C)]
+#[allow(non_snake_case)]
+struct StepAction {
+    head: ActionHead,
+    mState: *mut c_void,
+}
+
+/// The run (the original's slot +0x04) by the action's class.
+///
+/// # Safety
+/// `a` is a live `EEAction`.
+unsafe fn run(a: *mut c_void) {
+    // SAFETY (each arm): the class's members after the head
+    unsafe {
+        match (*a.cast::<ActionHead>()).mClass {
+            CLASS_RUST => crate::screens::game_actions_ffi::ee_screens_ga_run(core::ptr::addr_of_mut!(
+                (*a.cast::<RustAction>()).ga
+            )),
+            CLASS_LOBBY_CALL => ((*a.cast::<LobbyAction>()).mFunc)(),
+            CLASS_SIM_STEP => crate::sim_driver::sed_run::ee_sim_driver_sed_action(a, (*a.cast::<StepAction>()).mState),
+            c => panic!("an action of no class ({c})"),
+        }
     }
 }
 
@@ -39,9 +75,10 @@ impl ActionHost for Host {
             match op {
                 EE_SCREENS_ACTION_REFERENCE => sys::ee_screenscpp_action_reference(a),
                 EE_SCREENS_ACTION_DEREFERENCE => sys::ee_screenscpp_action_release(a),
-                EE_SCREENS_ACTION_RUN => sys::ee_screenscpp_action_run(a),
-                EE_SCREENS_ACTION_UNDO => sys::ee_screenscpp_action_undo(a),
-                EE_SCREENS_ACTION_UNDOABLE => return u32::from(sys::ee_screenscpp_action_undoable(a)),
+                EE_SCREENS_ACTION_RUN => run(a),
+                // (+0x08, the undo: empty in every action)
+                EE_SCREENS_ACTION_UNDO => {}
+                EE_SCREENS_ACTION_UNDOABLE => return u32::from((*a.cast::<ActionHead>()).mIsUndoable),
                 _ => {}
             }
         }

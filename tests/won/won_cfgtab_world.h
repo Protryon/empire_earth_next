@@ -226,6 +226,7 @@ struct SizeAtLeastLayout : ChildLayoutInstructionBase { SizeAtLeastLayout(Compon
 #undef EE_CFGTAB_LAYOUT
 inline CenterLayout* WONNewCenterLayout(Component* c, bool a, bool b) { return new CenterLayout(c, a, b); }
 struct ImageComponent : Component { ImageComponent(Image* i) : Component(5000 + (i ? i->id : 0)) {} };
+inline Component* WONNewImageComponent(Image* i) { return new ImageComponent(i); }
 enum StandardCursor { StandardCursor_Arrow, StandardCursor_Hand, StandardCursor_IBeam };
 struct Cursor : Obj {
     Cursor(int i) : Obj(i) {}

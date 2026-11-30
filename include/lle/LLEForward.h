@@ -65,7 +65,6 @@ class UIForm;
 class UIFormManager;
 class UIHotKey;
 class UILayoutUtility;
-template <class T> struct UIListBoxRust;
 class UIManager;
 class UIRadioButton;
 class UIScrollBar;

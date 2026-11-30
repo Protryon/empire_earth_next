@@ -28,18 +28,18 @@ public:
     EEUICWonNetStatBox(unsigned long inID, GEFont* inFont, const GE2DPoint& inLocation, unsigned long inWidth,
                        unsigned long inHeight, UIForm* inForm, unsigned long inIndex, unsigned long inBorder)
         : UIListBox<EEUICWNSBStat>(inID, mStats, inFont->GetHeight(), false,
-                                   GERectangle(inLocation, (float)inWidth, (float)inHeight), inForm, inIndex, inBorder)
+                                   GERectangle(inLocation, (float)inWidth, (float)inHeight), inForm, inIndex, inBorder,
+                                   EeUiListKind::WonStat)
     {
         ee_won_front_call(EeWonFrontCall::StatConstruct, this, (intptr_t)inFont);
     }
-    virtual ~EEUICWonNetStatBox() { delete this->mText; }
-    // +0x14 0x25e3f9 (the base's; no selection highlight with fewer than two lines)
-    virtual long CopyData() { return (long)ee_won_front_call(EeWonFrontCall::StatCopyData, this, 0); }
-    // +0x1c 0x25e413: twelve blue columns per row: name, the counts, three percentages of games and the average game time
-    virtual long DrawTextA() { return (long)ee_won_front_call(EeWonFrontCall::StatDrawText, this, 0); }
-    // +0xbc 0x25eca2 (the stats form's open event; provisional name): one placeholder "Joe Mamma II" line (the
+    ~EEUICWonNetStatBox() { delete this->mText; }
+    // CopyData (+0x14 0x25e3f9: the base's; no selection highlight with fewer than two lines) and DrawTextA (+0x1c
+    // 0x25e413: twelve blue columns per row: name, the counts, three percentages of games and the average game time)
+    // are its kind's, EeUiListKind::WonStat
+    // once +0xbc 0x25eca2 (the stats form's open event; provisional name): one placeholder "Joe Mamma II" line (the
     // developers') for every visible row
-    virtual void Refresh() { ee_won_front_call(EeWonFrontCall::StatRefresh, this, 0); }
+    void Refresh() { ee_won_front_call(EeWonFrontCall::StatRefresh, this, 0); }
 
     // the screens' host's reads of the protected base (R6 WON round 32: ee/EEWonFrontHost.inl)
     long FrontScrollBarText() { return this->DrawScrollBarText(); }
