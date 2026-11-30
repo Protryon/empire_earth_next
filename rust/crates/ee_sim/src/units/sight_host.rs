@@ -143,7 +143,8 @@ impl SightHost for Game {
         self.q(EE_UNITS_SIGHT_ENABLED, 0, 0, 0, 0) != 0
     }
     fn is_foundation(&mut self, u: u64) -> bool {
-        self.q(EE_UNITS_SIGHT_FOUNDATION, u, 0, 0, 0) != 0
+        // SAFETY: the body hands in a live unit (units round 20: was the host's IsFoundation call)
+        unsafe { crate::units::cu_fwd_view::is_foundation(u) != 0 }
     }
     fn center_offset(&mut self, u: u64, x: f32, y: f32) -> (f32, f32) {
         let mut f = [x, y, 0.0];

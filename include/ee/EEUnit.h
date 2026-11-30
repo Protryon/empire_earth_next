@@ -145,23 +145,11 @@ public:
     // inline (COMDAT 0x1db4 in EEACalamity.cpp's range, after its first user: count above 1 -> the count down, else
     // the class's LastDereference); every caller still calls it out of line
     void Dereference() { if (this->mReferenceCount > 1) this->mReferenceCount--; else this->LastDereference(); }
-    // RTSUnit's slots (+0x04.. of the original's vtable 0x449b10; the bodies by kind: unit_calls.rs)
-    void Invalidate();                      // +0x04 (RTSUnit's 0x23d93f: asserts mIsValid; unlinks; mIsValid = false)
-    void CopyFrom(RTSUnit* inUnit);         // +0x08 (EEUnit::CopyFrom 0x228ef5 calls RTSUnit's empty one last)
-    void SightOnHere();                     // +0x0c
-    void Describe(UWideString& ioString);   // +0x10 (RTSUnit's 0x23d9a8: "uid %d, at %d,%d:")
-    void DescribeLong(UWideString& ioString);  // +0x14 (RTSUnit's 0x23d9f6: "UnitID:%d\nTile:(%d,%d)\n")
+    // RTSUnit's and EEUnit's slots (the original's vtables 0x449b10, 0x447a20): their callers call Rust's
+    // ee_units_unit_call (ee_sim units unit_calls.rs, by kind; units round 20: the members went); these three stay
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_unit_file(true, this, (int)this->mObjectKind.mValue, inMajorVersion, inMinorVersion, &inFile); }  // +0x1c (0x23db4f, the kind its depth)
-    void Clear();                           // +0x20 (RTSUnit's 0x23dd46: Reset, mIsValid = false)
-    void SightOffHere();                    // +0x24
-    long RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion);  // +0x28
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_unit_file(false, this, (int)this->mObjectKind.mValue, inMajorVersion, inMinorVersion, &outFile); }  // +0x2c 0x23dc3a
-    void FreeNode();                        // +0x30 (RTSUnit's 0x23d977: asserts !mIsValid; deletes the link)
     void LastDereference();                 // +0x34 (RTSUnit::Dereference calls it at the last reference)
-    // RTSUnit's 0x23da54: Reset, mIsValid, a new RTSUnitLink unless inLinked == 0
-    void Initialize(long inLinked);
-    // RTSUnit's 0x23da8e: +0x24 = -1, +0x1c/+0x20 = -10000, the rest 0 (provisional name)
-    void Reset();
     unsigned long GetUnitID() const { return this->mUnitID; }
     // inline: the cloaking calamity loads both into registers before it pushes them (0xafd92)
     long GetTileX() const { return this->mTileX; }
@@ -190,37 +178,11 @@ public:
     // reconstructed yet, so declared out of line here (the logic bomb calls it out of line) (provisional name)
     EETechTreeNode* GetTechTreeNode();
 
-    // EEUnit's slots of the original's vtable 0x447a20 (EEUnit.cpp; RTSUnit's are RTSUnit's members): plain members
-    // since units round 19, the bodies by kind (ee_sim units unit_calls.rs, ee/RTSUnit.h), the C++ ones in
-    // EEComplexUnit.cpp
     ~EEUnit();                              // +0x00 0x228d36 (??_G 0x228d1a; RTSUnit's 0x23d909 asserts !mIsValid)
-    // +0x38 0x228e7f: unloads the class media (now, or through gDataPreLoading when inArg and not shutting down),
-    // hit points 0, the complex unit out of gWorld, RTSUnit::Invalidate (provisional name)
-    void Remove(bool inUnloadInBackground);
-    void SightOn(unsigned long inX, unsigned long inY);    // +0x3c (EEUnit: nothing)
-    bool UpdateHidden();                    // +0x40 (EERenderObject 0x10f44f tests al; both classes' body: ee_units hidden.rs)
-    void OutOfSynchDump(FILE* inFile, unsigned long inFlags);  // +0x44 (the out-of-synch dump: EEPhysics 0x15234c)
-    // +0x48 0x2292c9 (`ret 4`, returns bool; reads the argument's mStats +0x160 bit 14): EEMPathTo pushes a unit and
-    // tests al; EEComplexUnit's 0x1f9e81. Name is provisional
-    bool IsPassableBy(EEComplexUnit* inUnit);
-    long GetChecksum(unsigned long inFlags);  // +0x4c (EEUnit: 0)
-    // +0x50 0x229550: the unit's tile, or for a class bigger than one tile not on a continent with mCategory == inFlag,
-    // the first tile within inRange of its square that is (inferred types)
-    EETileCoordinate FindAreaTile(bool inFlag, long inRange);
     // +0x54: mStats's +0x68 (EEComplexUnit 0x1fa473: a foundation's is the player's foundation graphic) (provisional name)
     EEModel* GetModel();
     bool IsFoundation();                    // +0x58 (EEUnit: false; EEComplexUnit 0x1f5b67: mIsFoundation)
     void GetPosition(GE3DPoint& outPosition);  // +0x5c (the calamities read the caster's)
-    void Kill(bool inKilled, bool inKeepResearch, bool inOther);  // +0x60 0x22975a (the teleport calamity: (1, 0, 0) when no place is found)
-    // +0x64 0x22971e: loads the class media (now, or through gDataPreLoading when inArg) (provisional name)
-    void LoadMedia(bool inIsFoundation);
-    void SightOff(unsigned long inX, unsigned long inY);   // +0x68 (EEUnit: nothing)
-    // +0x6c 0x229973 (2 arguments: EEPlayer::FinishUnitsLoad 0x1690a5): after Load, the saved hit-point
-    // fraction (Load memcpy's the float into mHitPoints) back to hit points; returns 0
-    long FinishLoad(long inMajorVersion, long inMinorVersion);
-    // +0x74: damage from inAttacker for player inPlayerNumber (the contagion functors; provisional names)
-    void TakeHit(EEUnit* inAttacker, long inDamage, unsigned long inPlayerNumber, long inMode);
-    void SightMoved(unsigned long inOldX, unsigned long inOldY, unsigned long inNewX, unsigned long inNewY);  // +0x78 (EEUnit: nothing)
 
     EEUnit();                               // 0x228cd2: RTSUnit() (0x23d8cc: Reset, +0x2b = 0, +0x2a = 1), the vptr, Reset() twice over, then the count = 0
     // 0x228d57: whether this unit can act on inUnit at (inX, inY) (the mining building's mine search) (provisional
@@ -330,14 +292,8 @@ public:
     // inline: the load goals load +0x1ec before their dynamic_cast pushes (EEUGLoadContainer 0x226243) (provisional
     // name)
     EEUnitGoal* GetLoadGoal() const { return this->mActiveGoal; }
-    // inline in the real header: the out-of-line COMDAT 0x5f27 sits in EECPASGUAirBomber.cpp, the
-    // first of its 32 callers in link order. The squared map distance to inUnit, y difference first. Name is
-    // provisional
-    float DistanceSquaredTo(EEComplexUnit* inUnit);   // u12a_small.rs
     void SetPower(long inValue) { if (this->mPower != inValue) this->mPower = inValue; }  // inline (the cast-calamity goal's cost)
 
-    bool StepAside(EEPlayer* inPlayer, EEUnitClass* inClass, long inX, long inY, bool inForce);               // +0x80
-    void ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew);  // +0x88 (ret 8: inNew replaces inOld as cargo/carrier)
 
     // 0x1fe7a8 (EESEARotateUnits passes its copy of +0x130 with a new yaw, then 1) (provisional name)
     void SetTransformation(const GETransformation& inTransformation, bool inUpdateTiles);   // the unit moved, then its model's transformation (u12a_small.rs)
@@ -355,11 +311,6 @@ public:
     bool IsCarried() const { return this->mPreviousPart != NULL || this->mNextPart != NULL; }
     // 0x1f9df3: the effect of kind inKind in the unit's effect list (+0x100), false if none (provisional name)
     bool GetEffect(long inKind, EEGraphicEffect*& outEffect);
-    // the volcano moving a unit off its tiles (provisional names; types inferred)
-    long NextWaypoint();   // 0x1fbdd1 (0: the unit has more waypoints to try)
-    // 0x1f9c9b (ret 0x20): up to inTries points around inTarget away from this unit until inScreen accepts one
-    // (EECPAttackSubGroupUnit::Flee's flee) (provisional name)
-    bool IsOnOtherContinentThan(EEComplexUnit* inUnit);
     // inline (EEUCLandTransport::BadlyHurt 0x217017: const operator[], `lea; mov [eax]`) (provisional name)
     EEComplexUnit* GetCargo(unsigned long inIndex) const { return this->mCargo.mData[inIndex]; }
     bool CanTake(EEComplexUnit* inCargo, unsigned long inValue) { return this->mResourceType == kResourceAny || this->mResourceType == inValue ? true : false; }    // 0x1f6a1a (mU38 is 1 or inValue) (provisional name)
@@ -367,15 +318,8 @@ public:
     // in mGoalQueues[inIndex], 0 if none; declared out of line here (provisional name)
     EEUnitGoal* GetQueuedGoal(unsigned long inIndex);
     EEGoalDeque& GetQueueGoals(unsigned long inIndex) { return this->mGoalQueues[inIndex].mGoals; }  // 0x1fa1cd (EEUICUnitIconBar 0x25ad01) (provisional name)
-    // EEUGAttackUnit.cpp's callees (provisional names; types inferred)
-    bool IsTargetIgnored(EEComplexUnit* inTarget, bool inCheckLocation);
-    bool IsInReach(EEUnit* inTarget);   // u12a_small.rs (ee_combat reads.rs in_reach; CBQR records the outcome)
     float GetLineOfSight() { return this->GetStats()->mLineOfSight + this->mSight; }                 // 0x1f9dcb (compared with mStats->mF9C)
-    void AddCenterOffset(float& ioX, float& ioY);  // 0x1f9fbb (EEUGLoadGarrison::ComputeRendezvous: the entrance point; provisional name)
     bool IsRepairable() { return this->mHitPoints > 0 && this->mHitPoints < this->GetStats()->mMaxHitPoints && this->mIsBuilt; }                    // 0x1fbd5f (can be healed)
-    bool CanDelete();                       // 0x1f9e2d (EEMKillUnit: the unit may be deleted; provisional name)
-    // EEUGAttackGround.cpp's callees (provisional names; types inferred)
-    bool CanReachTile(long inX, long inY);  // 0x1ff18a (can the unit act on that tile)
     // inline setters (`if (m != v) m = v`; EEUGAttackGround::Step)
     void ContinueProduction();  // 0x216d2d (EEUCLandCitizen::Update) (provisional name)
     void SetF220(float inValue) { if (this->mF220 != inValue) this->mF220 = inValue; }
@@ -386,19 +330,13 @@ public:
     void SetGrazeTime(unsigned long inValue) { if (this->mGrazeTime != inValue) this->mGrazeTime = inValue; }
     void SetGrowTime(unsigned long inValue) { if (this->mGrowTime != inValue) this->mGrowTime = inValue; }
     void SetHerd(EEHerd* inValue) { if (this->mHerd != inValue) this->mHerd = inValue; }  // (the unit's herd)
-    void SetGrowth(float inScale);          // 0x1fe49a (EEHerd 0xa31fd: min(animal +0x34 + mGrowth, 1); 0xa3d9c) (provisional name)
     float GetVelocity() const { return this->mVelocity; }  // inline (EEPMMissile::Accelerate 0x55b041: fld; faddp) (provisional name)
     float GetGrowth() const { return this->mGrowth; }  // inline (EEHerd::GrowUnit 0xa31fd loads it as a value) (provisional name)
     // inline setters (EEUGBuildRepair::BeginBuilding)
     void SetSight(float inSight) { this->mSight = inSight; }
-    // inline (COMDAT 0xb021c, first emitted by EECCDropObject.cpp): +0x21c is kept at least mStats->mBC
-    void SetVelocity(float inValue);   // cu_inline.rs
     // inline in the real header (out-of-line COMDAT 0x5e407; 54 callers): +0x1c8's value when set, else mStats->mFAC;
     // body not reconstructed yet, so declared out of line here provisional name (meteor storm)
     float GetMaxVelocity();
-    // 0x15463e / 0x15465b / 0x154c95 / 0x154e7b / 0x154f39 (EEPMLand.cpp, ecx = the unit): the group's stat when
-    // mActiveGroup is set (EEActiveGroup::GetMaxAngularVelocity ..), else mStats->mFB4 .. (provisional names)
-    float GetMaxAngularVelocity();
     // 0x1fe76e (the meteor storm passes the meteor's start point, true) (provisional name)
     void SetLocation(const GE3DPoint& inLocation, bool inUpdateTiles);   // the unit moved, then its model's 3D location (u12a_small.rs)
     void SetFlightTime(long inValue) { if (this->mFlightTime != inValue) this->mFlightTime = inValue; }  // inline (meteor storm 0xb29ac)
@@ -417,8 +355,6 @@ public:
     // 0xc7486 (EEMessage.cpp's range; EEActiveGroup::SpreadAroundUnit/SpreadAroundResource call it): stats +0xd8 > 0 and the table
     // gDamageTable [inClass +0x1c8][class +0x1cc] > 0 for a class whose MarkInvalid holds (can attack it) (provisional name)
     bool CanAttackClass(EEUnitClass* inClass);
-    EETown* FindNearestTown();              // 0x1fa856 (the owner's town (EEPlayer +0x7d0) nearest the unit that contains it: EEMPatrol, EECPUnitManager, EECPCombatManager) (provisional name)
-    float DistanceSquaredToTileXY(long inTileX, long inTileY);  // 0x4211d (EEPPatrolGroup::GetNearest; provisional name; u12a_small.rs)
     // inline (out-of-line COMDAT 0x940eb, 26 callers)
     unsigned long GetBuildQueueSize() { return this->mBuildQueue.mCount; }
     // inline (the per-class EnabledChanged/B8 switches and EEUCGate::IsPartLeftOut read the current command through it;
@@ -432,7 +368,6 @@ public:
     // 0x1fa661: +0x347 set and +0x358 is 0x1a or 0x1c (the logic bomb refuses such targets) (provisional name)
     bool IsProtected() { return this->mIsDisabled && (this->mDisabledReason == 0x1a || this->mDisabledReason == 0x1c); }
     void Step();                            // inline below EEUnitClass (COMDAT 0x1540dc after its first user EEPhysics::UpdateUnits)
-    void SetDisabled(bool inAway, long inReason);  // 0x1fe536 (logic bomb: (0, 0) on Stop, (1, 0x1c) on Update)
     // EEComplexUnit's overrides (vtable 0x446ddc; EEComplexUnit.cpp 0x1f57d3..0x201d85) are the kind's bodies of
     // RTSUnit's and EEUnit's members since units round 19 (ee_sim units unit_calls.rs)
     ~EEComplexUnit();                       // 0x1f5ba7 (??_E 0x201335: the pool's chunks new[] the units)
@@ -445,31 +380,17 @@ public:
     // (0x1f7ba6)
     static EEComplexUnit* Create();
     static EEComplexUnit* Create(EEUnitClass* inClass, const GETransformation& inTransformation, EEPlayer* inPlayer, unsigned long inGoalQueueCount);
-    static bool SetPoolSize(unsigned long inChunkSize, unsigned long inMaxChunks);
-    bool HasEffect(long inKind);            // 0x1f9ddb: GetEffect into a dummy (provisional name)
     bool IsCloaked() { return this->mCloaked > 0; }                       // 0x1fa96c: mCloaked != 0 (provisional name)
-    // 0x21ba6f: the squared distance from the position (+0x13c/+0x14c/+0x15c) to inPoint (the attack-ground test;
-    // provisional name)
-    float DistanceSquared3D(const GE3DPoint& inPoint);  
-    // 0x1fdf31: the goal = the first queued one (returned: DropFinishedGoals) (provisional name)
-    EEUnitGoal* RefreshGoals();
-    // defined in EEPlayer.cpp's range after their first user EEPlayer::DisableCamouflagePower (out of line everywhere: recursive)
-    void SetCloakableChain(bool inValue);   // 0x16c6a1: mIsCloakable along the mAIKind chain; false also clears mIsCloaked (ee_units player_rest.rs)
-    void SetCloakedChain(bool inValue);     // 0x16c6db: mIsCloaked along the mAIKind chain
     // inline: mIsCloaked only counts while mIsCloakable is set (SetCloakableChain clears both). EEUGCastCalamity::EvaluateCondition 0x621133 reads it
     // as `cmp byte [+0x345],0; je; mov al,[+0x346]; test al,al` (the result in al after the caller tests mIsCloakable itself);
     // the same ternary is spelled out at ~20 sites (provisional name)
     bool GetIsCloaked() const { return this->mIsCloakable ? this->mIsCloaked : false; }
-    bool AddGarrison(long inAmount, long inGarrisonPopulation);  // 0x1f5f55: mL288 += inAmount within the class's mL250 (provisional name)
-    EEComplexUnit* FindPassenger(unsigned long inUnitID);  // 0x1f9f85: the cargo unit with that id (provisional name)
     EEComplexUnit* UnloadCargoAt(unsigned long inIndex, const GETransformation& inLocation);
     EEComplexUnit* UnloadCargoByID(unsigned long inUnitID, const GETransformation& inLocation);  // 0x1fd2ba: UnloadCargoAt on the cargo unit with that id (provisional name)
-    void SetLocationXY(float inX, float inY, bool inUpdateTiles);  // 0x1fe73b: MoveToLocation, then the 2D location (provisional name)
     // 0x269137 (in EEUIFMGMainGroup.cpp after its first user Update, called out of line: defined there):
     // mCitizenBuildQueue[inIndex] (provisional name)
     EEUnit* GetCitizenBuildTarget(unsigned long inIndex) { return this->mCitizenBuildQueue.mData[inIndex]; }
     bool IsResearchQueued(long inTechnology) { return std::find(this->mBuildQueue.mData, this->mBuildQueue.mData + this->mBuildQueue.mCount, inTechnology) != this->mBuildQueue.mData + this->mBuildQueue.mCount; }  // 0x937dd (the main group's technology buttons) (provisional name)
-    bool ReleaseHeld(EEComplexUnit* inUnit);  // 0x1fca95: removes inUnit from mHeldUnits
     void FnE123D() {}                         // an empty member (ICF-folded `ret` 0xe123d; EEE2DMarchingIcons::Virtual5C) (provisional name)
     void SetReloadTimer(long inValue) { if (this->mReloadTimer != inValue) this->mReloadTimer = inValue; }  // inline (SetRandomReloadTimer) (provisional name)
     // inline setters (EEUnitClass::UnitCreated 0x23511e) (provisional name)
@@ -479,18 +400,12 @@ public:
     void SetTrailEffectTimer(long inValue) { if (this->mTrailEffectTimer != inValue) this->mTrailEffectTimer = inValue; }  // (EEUnitClass::UpdateTrail)
     void SetExitingUnitID(long inValue) { if (this->mExitingUnitID != inValue) this->mExitingUnitID = inValue; }  // (EEUCBuilding::SelectUnitToRelease)
     void SetFacing(unsigned long inValue) { if (this->mFacing != inValue) this->mFacing = inValue; }  // (EEUCBuilding::UnitCreated)
-    // 0x2394b0 (out of line in EEUnitClass.cpp after its first user UpdateRipples's neighbour): mActiveGroup's GetInverseMaxVelocity,
-    // else mStats->mFD0 (provisional name)
-    float GetInverseMaxVelocity();  
     void SetIsCommandable(bool inValue) { if (this->mIsCommandable != inValue) this->mIsCommandable = inValue; }  // (EEUnitClass::UnitDied)
     void SetB342(bool inValue) { if (this->mIsClearanceGranted != inValue) this->mIsClearanceGranted = inValue; }  // (EEAirTrafficControl::ClearAirportQueue: cmp then store through the address)
-    // (provisional names; types inferred)
-    static void ReleasePool();              // 0x1f8be7 (cdecl; 0x144295): the pool's stats, then Release
     // 0x1ff7f8 UpdateAreaEffects (EEAEManager 0x27b693: the area effects at the unit's 2D location): ae_direct.rs
     bool HasSwimAnimation();                // 0x1566e5 (out of line, EEPhysicsModel's range; MoveToLocation) (provisional name)
     bool IsSwimming();                      // 0x156681 (likewise: the model part 2 / 0xd switch) (provisional name)
     void SetNextFrame(long inValue) { if (this->mNextFrame != inValue) this->mNextFrame = inValue; }  // inline (SetAnimation: cmp, lea, store)
-    void PlaceOnGround(const GE3DPoint& inLocation);  // 0x1fc90c (EEPhysicsModel::Move): onto the ground at inLocation
 
     // Layout (no gaps): the ctor 0x1f5999 (member ctors), its init calls 0x23da8e/0x229706/
     // 0x1fac37, the dtor 0x1f5ba7 (member dtors) and the slots' Load/Save (FSFile Read/Write overloads give the

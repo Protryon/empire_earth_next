@@ -13,6 +13,10 @@ pub struct GameHooks {
     pub after_load: fn(Box<dyn FnOnce() + Send>),
     /// `RTSUnit::FreeNode()` on a unit (ee_game rts/units.rs `free_node`; units unit_calls.rs: `EEUnit::FreeNode`)
     pub rts_free_node: fn(u64),
+    /// `RTSUnit::Reset()` on a unit (ee_game rts/units.rs `reset`; units round 20: the hosts' `Reset()` calls)
+    pub rts_reset: fn(u64),
+    /// `RTSUnit::Initialize(linked)` on a unit (ee_game rts/units.rs `initialize`)
+    pub rts_initialize: fn(u64, i64),
     /// `EESendGroupCommand(group, target, player id, command, queue)` (ee_game gamecpp message.rs
     /// `ee_gamecpp_msg_group_command`; units round 20: were EEGroup.cpp's)
     pub msg_group_command: fn(u64, u64, u32, i32, i32),
@@ -41,6 +45,20 @@ pub fn after_load(f: Box<dyn FnOnce() + Send>) {
 pub fn rts_free_node(unit: u64) {
     if let Some(h) = HOOKS.get() {
         (h.rts_free_node)(unit);
+    }
+}
+
+/// `RTSUnit::Reset()` on `unit` (unregistered: nothing).
+pub fn rts_reset(unit: u64) {
+    if let Some(h) = HOOKS.get() {
+        (h.rts_reset)(unit);
+    }
+}
+
+/// `RTSUnit::Initialize(linked)` on `unit` (unregistered: nothing).
+pub fn rts_initialize(unit: u64, linked: i64) {
+    if let Some(h) = HOOKS.get() {
+        (h.rts_initialize)(unit, linked);
     }
 }
 

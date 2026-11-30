@@ -706,7 +706,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::CreateRandomMap: return EERandomMap::CreateRandomMap(OPT, *(std::vector<EEPlayer*>*)a[0], (unsigned long)a[1], OPT->mMapType, (unsigned long)a[2], (EEMap*)a[3], *(GE3DPoint*)a[4]);
     case O::LobbyMapTypeScenDefault: gWorld.mLobbyOptions.mMapType = UWideString(UString("ScenDefault") + gScenarioExtension);
         break;
-    case O::CxSetPoolSize: EEComplexUnit::SetPoolSize((unsigned long)a[0], (unsigned long)a[1]);
+    case O::CxSetPoolSize: ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_POOL_SIZE, NULL, NULL, (unsigned long)a[0], (unsigned long)a[1], 0.0f, 0.0f, 0.0f);
         break;
     default: return EEMessageOp(inOp, p, a, f);   // the message bodies' (EEMessage.cpp)
     }
@@ -1157,11 +1157,11 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::UnTileNext: return P64(static_cast<EEUnit*>(UN->mTileNode->mNext));
     case O::UnTilePrev: return P64(static_cast<EEUnit*>(UN->mTileNode->mPrev));
     case O::UnIsFoundation: return UN->IsFoundation();
-    case O::UnLoadMedia: UN->LoadMedia(a[0] != 0);
+    case O::UnLoadMedia: ee_units_unit_call(EE_UNITS_VC_LOAD_MEDIA, UN, a[0] != 0, 0, 0, 0);
         break;
-    case O::UnSightOnHere: UN->SightOnHere();
+    case O::UnSightOnHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, UN, 0, 0, 0, 0);
         break;
-    case O::UnSightOffHere: UN->SightOffHere();
+    case O::UnSightOffHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, UN, 0, 0, 0, 0);
         break;
     case O::UnLink: ee_rts_unit_link(((RTSUnit*)p), (RTSUnit*)a[0]);
         break;
@@ -1888,7 +1888,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DeleteResource: delete gResource;
         break;
-    case O::ComplexUnitReleasePool: EEComplexUnit::ReleasePool();
+    case O::ComplexUnitReleasePool: ee_units_cu_tiny(EE_UNITS_CU_T_DO_RELEASE_POOL, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f);
         break;
     case O::NodePoolDumpStats: UList<EEComplexUnit*>::sNodePool.DumpStats(false);
         break;

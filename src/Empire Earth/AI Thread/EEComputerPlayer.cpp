@@ -92,7 +92,7 @@ void EEComplexUnit::QueueGoal(EEUnitGoal* inGoal, long inItem)
     EEUnitVectorItem& theItem = this->mGoalQueues[inItem];
     theItem.mGoals.push_back(theGoal);
     theGoal->SetOwner(theItem.GetUnit());
-    this->RefreshGoals();
+    ee_units_unit_refresh_goals((uint64_t)(uintptr_t)this);
     ee_units_unit_refresh_active_goal((uint64_t)(uintptr_t)this);
 }
 
@@ -150,7 +150,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_UNIT_IS_BUILDING: return theComplex->mUnitClass->IsBuilding() ? 1 : 0;
     case EE_CP_PLAYER_UNIT_OBSOLETE: return theComplex->GetTechTreeNode() != NULL && ee_gamecpp_tech_obj_obsolete(theComplex->GetTechTreeNode()) ? 1 : 0;
     case EE_CP_PLAYER_SEEN_BY: return EECombatIsSeenBy(theComplex, reinterpret_cast<EEPlayer*>((uintptr_t)inB), true) ? 1 : 0;
-    case EE_CP_PLAYER_KILL: theComplex->Kill(true, false, false);
+    case EE_CP_PLAYER_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, theComplex, 1, 0, 0, 0);
         return 0;
     case EE_CP_PLAYER_IS_TRANSPORT: return theUnit->mUnitClass->IsTransport() ? 1 : 0;
     case EE_CP_PLAYER_BASE_ADD_RESOURCE: thePlayer->EEPlayer::AddResource((long)v[0], (long)v[1]);

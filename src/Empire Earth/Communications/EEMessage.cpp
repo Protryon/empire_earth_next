@@ -391,7 +391,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // (EECore11OpC4) the C++ calls and members of this file's bodies in Rust (gamecpp; EEClient.cpp's EECore11OpC3 default): one
     // statement each
     // the net message host (gamecpp msg_host.rs; p the host's call, EeNetMsgCall)
-    case O::C11NmKill: NM_U->Kill(NM_I[0], 0, 0);
+    case O::C11NmKill: ee_units_unit_call(EE_UNITS_VC_KILL, NM_U, NM_I[0] != 0, 0, 0, 0);
         break;
     case O::C11NmUnitLandBuilding: return NM_U->mUnitClass->IsLandBuilding();
     case O::C11NmUnitAsComplex: return P64(EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(NM_U)));

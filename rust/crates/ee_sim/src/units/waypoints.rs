@@ -234,6 +234,36 @@ mod game {
         if let Some(v) = crate::units::cu_view::wp_view(op, unit) {
             return v;
         }
+        // units round 20: the unit's StartAction and its class's ActionChanged, Rust bodies called here
+        // SAFETY: the operation's live complex unit
+        unsafe {
+            match op {
+                EE_UNITS_WP_START_ACTION => {
+                    crate::units::cu_body::game::ee_units_cu_body(
+                        crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
+                        unit as usize as *mut std::ffi::c_void,
+                        arg as u32 as i32 as i64,
+                        0,
+                        0,
+                    );
+                    return 0;
+                }
+                EE_UNITS_WP_ACTION_CHANGED => {
+                    let class = (*crate::units::rec::unit(unit)).mUnitClass as usize;
+                    crate::units::uck_kinds::game::ee_units_uck_call(
+                        crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
+                        class as *mut std::ffi::c_void,
+                        unit as usize as *mut std::ffi::c_void,
+                        0,
+                        0,
+                        0,
+                        0.0,
+                    );
+                    return 0;
+                }
+                _ => {}
+            }
+        }
         // SAFETY: the operation's live unit (and goal)
         unsafe { ee_units_wp_host(op, unit, arg, std::ptr::null_mut()) }
     }

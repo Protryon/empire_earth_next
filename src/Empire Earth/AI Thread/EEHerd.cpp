@@ -88,7 +88,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
         return 0;
     case EE_CP_HERD_SET_GRAZE: theUnit->SetGrazeTime((unsigned long)v[0]);
         return 0;
-    case EE_CP_HERD_SET_GROWTH: theUnit->SetGrowth(io->f[0]);
+    case EE_CP_HERD_SET_GROWTH: ee_units_cu_body(EE_UNITS_CU_DO_SET_GROWTH, theUnit, UFloatBits(io->f[0]), 0, 0);
         return 0;
     case EE_CP_HERD_SET_GROW_TIME: theUnit->SetGrowTime((unsigned long)v[0]);
         return 0;
@@ -104,10 +104,10 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
     case EE_CP_HERD_FORM_NEW: return (int64_t)EEHerdHandle(EEFormation::Create(6));
     case EE_CP_HERD_FORM_DEREF: theFormation->Dereference();
         return 0;
-    case EE_CP_HERD_PASSABLE_BY: return reinterpret_cast<EEUnit*>((uintptr_t)inB)->IsPassableBy(theUnit) ? 1 : 0;
+    case EE_CP_HERD_PASSABLE_BY: return ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, (void*)(uintptr_t)inB, (int64_t)(uintptr_t)theUnit, 0, 0, 0) != 0 ? 1 : 0;
     case EE_CP_HERD_CAN_MOVE_ON: return theUnit->GetUnitClass()->CanMoveOnTerrain(theUnit, (long)v[0]) ? 1 : 0;
     case EE_CP_HERD_TILE_AT: return (int64_t)EEHerdHandle(gWorld.mMap->GetTileAtLocation(U2DPoint<long>((long)v[0], (long)v[1])));
-    case EE_CP_HERD_RELEASE_HELD: theUnit->mHolder->ReleaseHeld(theUnit);
+    case EE_CP_HERD_RELEASE_HELD: ee_units_cu_body(EE_UNITS_CU_DO_RELEASE_HELD, theUnit->mHolder, (int64_t)(uintptr_t)theUnit, 0, 0);
         return 0;
     case EE_CP_HERD_GOAL_AT: return (int64_t)EEHerdHandle(theUnit->mGoalQueues[0].mGoals[(size_t)v[0]]);
     case EE_CP_HERD_GOAL_IS_LOCATION: return EELocationGoalCast(theGoal) != NULL ? 1 : 0;
@@ -152,7 +152,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
         return 0;
     case EE_CP_HERD_POSITION: theUnit->GetPosition(*reinterpret_cast<GE3DPoint*>(io->f));
         return 0;
-    case EE_CP_HERD_DISTANCE: io->f[0] = theUnit->DistanceSquaredTo(EEHerdUnit(inB));
+    case EE_CP_HERD_DISTANCE: io->f[0] = ee_units_cu_distance_squared(&theUnit->mPhysicalModel.GetLocation().mMatrix, &EEHerdUnit(inB)->mPhysicalModel.GetLocation().mMatrix);
         return 0;
     case EE_CP_HERD_MAP_Z: io->f[0] = gWorld.mMap->mTerrainMesh.GetZ((long)v[0], (long)v[1]);
         return 0;

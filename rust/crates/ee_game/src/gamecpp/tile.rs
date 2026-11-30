@@ -39,7 +39,7 @@ fn images(tile: P) -> Vec<P> {
 /// A building image's unit's id.
 fn image_unit_id(d: P) -> c_ulong {
     // SAFETY: the unit's record
-    unsafe { (*crate::gamecpp::records::un_rts(hp(O::MmDoppUnit, d, &[]))).mUnitID }
+    unsafe { (*crate::gamecpp::records::un_rts(crate::gamecpp::records::dop::unit(d))).mUnitID }
 }
 
 /// EETile::GetChecksum: the tile's base checksum plus the unit ids of its building images.
@@ -107,8 +107,8 @@ pub extern "C" fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, pla
         let kept: Vec<P> = images(t)
             .into_iter()
             .filter(|&d| {
-                h(O::TlImageValid, d, &[]) != 0
-                    && (h(O::TlImageTileNull, d, &[]) != 0 || h(O::MmDoppOnTile, d, &[pa(t)]) != 0)
+                crate::gamecpp::records::dop::is_valid(d)
+                    && (crate::gamecpp::records::dop::tile(d) == 0 || crate::gamecpp::records::dop::tile(d) == t as P)
             })
             .collect();
         result = h(O::TlWriteUlong, file as P, &[kept.len() as c_ulong as i64]) as c_long;
