@@ -115,8 +115,6 @@ pub enum EePhysCpp {
     /// `gWorld.mGameSpeed` (float)
     /// (float)
     TimeOfDay,
-    /// (float)
-    EnvironmentTick,
     UnitNext,
     UnitChecksum,
     UnitDump,
@@ -1632,7 +1630,14 @@ fn update_weather(p: P) {
     transformation.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
     let wind = transformation.apply_vector(GeVector::new(0.0, 0.001, 0.0));
     crate::gamecpp::records::g_fields().mWindDirection = wind;
-    h(O::EnvironmentTick, 0, &[get!(r, mGameTime) as i64]);
+    // the environment manager's Tick (game core 24: was its C++ forwarder): a step when one is due and it is enabled
+    let manager = crate::gamecpp::records::g_fields().mEnvironmentManager as P;
+    let time = get!(r, mGameTime) as c_ulong;
+    // SAFETY: the world's live environment manager (set for every game)
+    let env = unsafe { &*crate::gamecpp::records::env_fields(manager) };
+    if env.mNextStep <= time && env.mIsEnabled {
+        crate::gamecpp::weather::ee_gamecpp_env_step(manager as *mut c_void, time);
+    }
 }
 
 // ---- the C++ class's forwards (EEPhysics.cpp)

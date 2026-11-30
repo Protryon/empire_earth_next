@@ -517,7 +517,6 @@ long EEEnvironmentManager::Load(unsigned long inMajorVersion, unsigned long inMi
 long EEEnvironmentManager::RepairPointers(unsigned long inFirst, unsigned long inSecond) { return ee_gamecpp_env_repair(this); }
 long EEEnvironmentManager::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_env_save(this, &outFile); }
 EEEnvironmentManager::~EEEnvironmentManager() { ee_gamecpp_env_delete_storms(this); }
-void EEEnvironmentManager::Tick(unsigned long inTime) { if (this->mNextStep <= inTime && this->mIsEnabled == true) ee_gamecpp_env_step(this, inTime); }
 
 
 // ==== EEGameOptions.cpp ===========================================================================================

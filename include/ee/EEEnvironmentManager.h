@@ -38,9 +38,7 @@ public:
     std::vector<EEEMStorm*> mStorms;        // +0x08 (Load news EEEMStorm(0, this) per element)
     // +0x18 mC18, +0x24 mC24 (the storm colours): the record's (EeEnvironmentFields)
     // (DeleteStorms, UpdateStorms, UpdateWind: ee_game gamecpp weather.rs)
-    // inline (out-of-line COMDAT 0x15439f at the end of EEPhysics.cpp, its first user UpdateWeather passes mLD0; unsigned: ja)
-    // Provisional name
-    void Tick(unsigned long inTime);
+    // (Tick, the inline COMDAT 0x15439f its one user UpdateWeather calls: Rust's, ee_game physics.rs)
 };
 
 #endif
