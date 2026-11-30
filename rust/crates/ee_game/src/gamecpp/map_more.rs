@@ -334,11 +334,8 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
             0
         }
         EE_UNITS_MAP_SAVE_LOAD_TILE => {
-            let tile = if io.b != 0 {
-                super::map::ee_gamecpp_map_load_tile(e, c.major, c.minor, file, x, y) as P
-            } else {
-                0
-            };
+            let tile =
+                if io.b != 0 { super::map::ee_gamecpp_map_load_tile(e, c.major, c.minor, file, x, y) as P } else { 0 };
             let at = (rts(ee).mSize as i64).wrapping_mul(y as i64).wrapping_add(x as i64);
             h(O::MxSetRtsTile, map, &[at, pa(tile)]);
             0

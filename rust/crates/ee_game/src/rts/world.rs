@@ -450,10 +450,7 @@ mod tests {
         unsafe { checksum(&mut c, 1, 9) };
         let names: Vec<&str> =
             c.log.iter().map(|l| l.split('(').next().unwrap()).filter(|n| n.contains("checksum")).collect();
-        assert_eq!(
-            names,
-            ["player_checksum", "player_checksum", "player_checksum", "checksum_add_world"]
-        );
+        assert_eq!(names, ["player_checksum", "player_checksum", "player_checksum", "checksum_add_world"]);
         let mut c = fake(&mut w);
         unsafe { set_player(&mut c, 1, 3, 13) };
         assert_eq!(c.count("player_delete"), 0);

@@ -1123,7 +1123,7 @@ impl RandomMap {
                 world.map,
                 std::mem::offset_of!(crate::world::heads::MapHead, fields) as u64,
             ))
-                .mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as c_ulong
+            .mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as c_ulong
         };
         true
     }

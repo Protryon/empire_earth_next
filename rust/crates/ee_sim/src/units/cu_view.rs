@@ -1906,10 +1906,7 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
             },
             EE_UNITS_CK_IS_EDGE => {
                 let map = world_map();
-                let r = at::<EeUnitsRtsMapFields>(
-                    map,
-                    std::mem::offset_of!(crate::world::heads::MapHead, rts) as u64,
-                );
+                let r = at::<EeUnitsRtsMapFields>(map, std::mem::offset_of!(crate::world::heads::MapHead, rts) as u64);
                 let (x, y) = (c as c_long, d as c_long);
                 i64::from(
                     x.wrapping_add(y) == (*r).mL195608
