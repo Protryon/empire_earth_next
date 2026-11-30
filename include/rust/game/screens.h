@@ -14997,6 +14997,26 @@ constexpr static const int64_t EE_SCREENS_UP_FIELD_DISABLED = 3;
 
 constexpr static const int64_t EE_SCREENS_UP_FIELD_LAST_MESSAGE = 4;
 
+/// `EEUIBUpgrade`'s kinds (`mKind`; LLE/UI round 8: the subclasses' overrides are `ee_screens_upk_virtual`'s match):
+/// the improvement button itself, the main game form's attribute button (`EEUIFMGAttribute`: a level text) and the
+/// status bar button (`EEUIFMGStatusBar`: an icon, a bar and two value labels).
+constexpr static const uint32_t EE_SCREENS_UPK_UPGRADE = 0;
+
+constexpr static const uint32_t EE_SCREENS_UPK_ATTRIBUTE = 1;
+
+constexpr static const uint32_t EE_SCREENS_UPK_STATUS_BAR = 2;
+
+/// The toolkit virtuals a subclass kind overrides (bit n of [`upk_mask`]).
+constexpr static const uint32_t EE_SCREENS_UPV_COPY_DATA = 0;
+
+constexpr static const uint32_t EE_SCREENS_UPV_DRAW_POLYGONS = 1;
+
+constexpr static const uint32_t EE_SCREENS_UPV_DRAW_TEXT = 2;
+
+constexpr static const uint32_t EE_SCREENS_UPV_MOUSE = 3;
+
+constexpr static const uint32_t EE_SCREENS_UPV_TABS = 4;
+
 /// The scratch objects: one slot per C++ object the shims keep between calls (each the type named), by the file
 /// that uses it.
 ///
@@ -18385,6 +18405,9 @@ void ee_screens_unit_hack_call(EeScreensUnitHack *hack,
                                float x,
                                float y);
 
+/// `EEUIBUpgrade`'s override mask for `kind` (its constructor stores it).
+uint32_t ee_screens_upk_mask(uint32_t kind);
+
 /// `EEUIBUpgrade::ButtonUp` (the call's out text is the reason's).
 void ee_screens_upgrade_button_up(void *call);
 
@@ -18409,6 +18432,15 @@ void ee_screens_upgrade_update_cost(void *call);
 /// `EEUIFMGStatusBar`'s mouse handler `which` (`EE_SCREENS_UP_BAR_*`; the call's location is `MouseMove`'s).
 int64_t ee_screens_upgrade_bar_mouse(void *call,
                                      uint32_t which);
+
+/// `EEUIBUpgrade`'s overrides for its subclass kinds (LLE/UI round 8): the virtual `which` (`EE_SCREENS_UPV_*`, one
+/// the kind's mask has) on the button `button` of kind `kind`; `call` (an `EEUIBUpgradeCall`) and `bar` (an
+/// `EE_SCREENS_UP_BAR_*`) for the status bar's mouse; its result.
+int64_t ee_screens_upk_virtual(size_t button,
+                               uint32_t kind,
+                               uint32_t which,
+                               void *call,
+                               uint32_t bar);
 
 }  // extern "C"
 

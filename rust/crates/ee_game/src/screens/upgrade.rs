@@ -362,6 +362,41 @@ pub fn update_cost<H: UpgradeHost + ?Sized>(h: &mut H) {
     op(h, EE_SCREENS_UP_OP_DIRTY, 0);
 }
 
+/// `EEUIBUpgrade`'s kinds (`mKind`; LLE/UI round 8: the subclasses' overrides are `ee_screens_upk_virtual`'s match):
+/// the improvement button itself, the main game form's attribute button (`EEUIFMGAttribute`: a level text) and the
+/// status bar button (`EEUIFMGStatusBar`: an icon, a bar and two value labels).
+pub const EE_SCREENS_UPK_UPGRADE: u32 = 0;
+pub const EE_SCREENS_UPK_ATTRIBUTE: u32 = 1;
+pub const EE_SCREENS_UPK_STATUS_BAR: u32 = 2;
+
+/// The toolkit virtuals a subclass kind overrides (bit n of [`upk_mask`]).
+pub const EE_SCREENS_UPV_COPY_DATA: u32 = 0;
+pub const EE_SCREENS_UPV_DRAW_POLYGONS: u32 = 1;
+pub const EE_SCREENS_UPV_DRAW_TEXT: u32 = 2;
+pub const EE_SCREENS_UPV_MOUSE: u32 = 3;
+pub const EE_SCREENS_UPV_TABS: u32 = 4;
+
+/// The virtuals `kind` overrides over the improvement button's own, a bit per `EE_SCREENS_UPV_*` (`MOUSE`: the five
+/// presses, releases and the drag, as `EE_SCREENS_UP_BAR_*`; `TABS`: the tab slots and the keyboard, inert).
+pub const fn upk_mask(kind: u32) -> u32 {
+    match kind {
+        EE_SCREENS_UPK_ATTRIBUTE => (1 << EE_SCREENS_UPV_COPY_DATA) | (1 << EE_SCREENS_UPV_DRAW_TEXT) | (1 << EE_SCREENS_UPV_TABS),
+        EE_SCREENS_UPK_STATUS_BAR => {
+            (1 << EE_SCREENS_UPV_COPY_DATA)
+                | (1 << EE_SCREENS_UPV_DRAW_POLYGONS)
+                | (1 << EE_SCREENS_UPV_DRAW_TEXT)
+                | (1 << EE_SCREENS_UPV_MOUSE)
+        }
+        _ => 0,
+    }
+}
+
+/// `EEUIBUpgrade`'s override mask for `kind` (its constructor stores it).
+#[no_mangle]
+pub extern "C" fn ee_screens_upk_mask(kind: u32) -> u32 {
+    upk_mask(kind)
+}
+
 #[cfg(test)]
 mod golden;
 
