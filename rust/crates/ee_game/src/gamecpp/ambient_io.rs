@@ -234,43 +234,6 @@ pub extern "C" fn ee_gamecpp_ambient_add_tree(counts: *mut EeAppAmbientCounts, u
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_record_s_fields_at_their_offsets() {
-        let mut r = [0u8; RECORD_SIZE];
-        r[RECORD_INDEX..RECORD_INDEX + 4].copy_from_slice(&7i32.to_le_bytes());
-        r[0x6c..0x70].copy_from_slice(&42i32.to_le_bytes());
-        r[0x70..0x74].copy_from_slice(&0.5f32.to_le_bytes());
-        r[0x80..0x84].copy_from_slice(&0.25f32.to_le_bytes());
-        r[0x90..0x94].copy_from_slice(&30i32.to_le_bytes());
-        assert_eq!(i32_at(&r, RECORD_INDEX), 7);
-        let a = record_of(&r);
-        assert_eq!((a.sound_id, a.maximum_volume, a.probability, a.interval_seconds), (42, 0.5, 0.25, 30));
-        assert_eq!((a.start_volume, a.fade_up, a.fade_down), (0.0, 0.0, 0.0));
-    }
-
-    #[test]
-    fn the_counted_classes_and_attackers() {
-        let mut c = EeAppAmbientCounts::default();
-        let mut k =
-            EeUnitsUnitClassFields { mCategory: CATEGORY_LAND_CITIZEN, mUnitType: TYPE_FARM, ..Default::default() };
-        count_class(&mut c, &k);
-        assert_eq!((c.mNumCitizens, c.mNumFarms, c.mNumGoats), (1, 1, 0));
-        k.mUnitType = TYPE_RES_EAGLE;
-        count_class(&mut c, &k);
-        assert_eq!((c.mNumCitizens, c.mNumEagles), (2, 1));
-        k.mIsHuman = true;
-        k.mEpoch = EPOCH_INDUSTRIAL;
-        assert!(is_attacker(Some(GOAL_ATTACK_UNIT), &k));
-        assert!(!is_attacker(None, &k));
-        k.mEpoch = EPOCH_ATOMIC_WW1;
-        assert!(!is_attacker(Some(GOAL_ATTACK_UNIT), &k));
-    }
-}
-
 // ---- the game's manager (gAmbientSoundManager) by its record (were the hosts' Ambient* cases)
 
 /// `EEAmbientSoundManager`'s head (ee/EEAmbientSoundManager.h, no vtables): its record, then the world analyzer's
@@ -321,4 +284,41 @@ pub fn game_restart() {
 /// `gAmbientSoundManager.Load(file)`.
 pub fn game_load(file: P) -> c_long {
     ee_gamecpp_ambient_load(game().2, file as *mut c_void)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_record_s_fields_at_their_offsets() {
+        let mut r = [0u8; RECORD_SIZE];
+        r[RECORD_INDEX..RECORD_INDEX + 4].copy_from_slice(&7i32.to_le_bytes());
+        r[0x6c..0x70].copy_from_slice(&42i32.to_le_bytes());
+        r[0x70..0x74].copy_from_slice(&0.5f32.to_le_bytes());
+        r[0x80..0x84].copy_from_slice(&0.25f32.to_le_bytes());
+        r[0x90..0x94].copy_from_slice(&30i32.to_le_bytes());
+        assert_eq!(i32_at(&r, RECORD_INDEX), 7);
+        let a = record_of(&r);
+        assert_eq!((a.sound_id, a.maximum_volume, a.probability, a.interval_seconds), (42, 0.5, 0.25, 30));
+        assert_eq!((a.start_volume, a.fade_up, a.fade_down), (0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn the_counted_classes_and_attackers() {
+        let mut c = EeAppAmbientCounts::default();
+        let mut k =
+            EeUnitsUnitClassFields { mCategory: CATEGORY_LAND_CITIZEN, mUnitType: TYPE_FARM, ..Default::default() };
+        count_class(&mut c, &k);
+        assert_eq!((c.mNumCitizens, c.mNumFarms, c.mNumGoats), (1, 1, 0));
+        k.mUnitType = TYPE_RES_EAGLE;
+        count_class(&mut c, &k);
+        assert_eq!((c.mNumCitizens, c.mNumEagles), (2, 1));
+        k.mIsHuman = true;
+        k.mEpoch = EPOCH_INDUSTRIAL;
+        assert!(is_attacker(Some(GOAL_ATTACK_UNIT), &k));
+        assert!(!is_attacker(None, &k));
+        k.mEpoch = EPOCH_ATOMIC_WW1;
+        assert!(!is_attacker(Some(GOAL_ATTACK_UNIT), &k));
+    }
 }
