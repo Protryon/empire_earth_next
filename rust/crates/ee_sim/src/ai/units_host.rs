@@ -28,11 +28,8 @@ pub const EE_AI_UNITS_HOST_BEHAVIOR_AT: i32 = 99;
 pub const EE_AI_UNITS_HOST_GATE_FITS: i32 = 100;
 /// unit `a` is a living piece of the player's finished wall (`GetIsWall()`, `GetHitPoints() > 0`, its player, built)
 pub const EE_AI_UNITS_HOST_GATE_WALL: i32 = 124;
-/// ai.tuning's C++ values: `IsDeathmatch()`, the game options' resources, epoch start, epoch end, the space map
-pub const EE_AI_UNITS_HOST_T_DEATHMATCH: i32 = 101;
-pub const EE_AI_UNITS_HOST_T_RESOURCES: i32 = 102;
-pub const EE_AI_UNITS_HOST_T_EPOCH_START: i32 = 103;
-pub const EE_AI_UNITS_HOST_T_EPOCH_END: i32 = 104;
+/// ai.tuning's C++ value: the space map (`IsDeathmatch()` and the game options' resources and epochs: Rust's,
+/// `world_options`)
 pub const EE_AI_UNITS_HOST_T_SPACE: i32 = 105;
 /// `EEPlayer::GetPopulationLimit(0)`
 pub const EE_AI_UNITS_HOST_T_POP_LIMIT: i32 = 106;
@@ -231,10 +228,11 @@ unsafe fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
 /// ai.tuning's values beyond the computer player's record.
 unsafe fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
     let q = |op: i32, a: i64| cpp(op, me, a, 0, 0, std::ptr::null_mut());
-    t.deathmatch = q(EE_AI_UNITS_HOST_T_DEATHMATCH, 0) != 0;
-    t.all_managers = q(EE_AI_UNITS_HOST_T_RESOURCES, 0) == 5;
-    t.epoch_start = q(EE_AI_UNITS_HOST_T_EPOCH_START, 0) as c_long;
-    t.epoch_end = q(EE_AI_UNITS_HOST_T_EPOCH_END, 0) as c_long;
+    t.deathmatch = crate::cp::player_game::is_deathmatch();
+    let options = crate::world::view::world_options(false);
+    t.all_managers = options.mResources == 5;
+    t.epoch_start = options.mEpochStart;
+    t.epoch_end = options.mEpochEnd;
     t.space = q(EE_AI_UNITS_HOST_T_SPACE, 0) != 0;
     if let Some(r) = record() {
         t.water_tiles = r.num_water_tiles;

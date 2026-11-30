@@ -9,6 +9,7 @@
 #include "rust/base/records.h"
 #include "rust/game/records.h"
 #include "rust/render/records.h"
+#include "rust/sim/records.h"
 
 /// The host's ops (`ee_screenscpp_action`): an action's reference taken, released, run (`Virtual4`), undone
 /// (`Virtual8`), asked whether it is undoable; the UI copy lock and the world's write lock taken and released.
@@ -15072,7 +15073,8 @@ enum EeScreensScratch : uint32_t {
   kScratchCampaignEditorKept,
   /// EEScreens `std::vector<UWideString>` (sCampaignEditorLines): the last scenario list
   kScratchCampaignEditorLines,
-  /// EEScreens `std::set<UString>` (sCampaignEditorFiles): Reset's listed files (one set for both lists, as Reset's)
+  /// EEScreens `std::set<UString>` (sCampaignEditorFiles): Reset's listed files (one set for both lists, as Reset's;
+  /// LLE/UI round 7: a Rust name list, str_direct.rs)
   kScratchCampaignEditorFiles,
   /// EEScreens `FSPath*[2]` (sCampaignEditorPaths): Reset's campaign and scenario paths
   kScratchCampaignEditorPaths,
@@ -15092,8 +15094,6 @@ enum EeScreensScratch : uint32_t {
   kScratchCEMFormat,
   /// EEScreens `UWideString` (sCEMMessage): and the message
   kScratchCEMMessage,
-  /// EEScreens `std::vector<UString>` (sCEMFileList): the files' text (Reset's set in order)
-  kScratchCEMFileList,
   /// EEScreens `EEWonNetGameInfo` (sWonInfo): the lobby's WON game info between its shims (a local of the original
   /// cases)
   kScratchWonInfo,
@@ -15109,20 +15109,16 @@ enum EeScreensScratch : uint32_t {
   kScratchPgsFileName,
   /// EEScreens `UWideString` (sPgsError)
   kScratchPgsError,
-  /// EEScreens `std::vector<UWideString>` (sCELines): CE_APPEND's lines
-  kScratchCELines,
   /// EEScreens `char[32]` (sServerHost): PGS_SERVER's host and port
   kScratchServerHost,
   /// EEScreens `char[20]` (sServerPort)
   kScratchServerPort,
-  /// EEScreens `std::set<UString>` (sTextFiles): CAMPAIGN_FILES' set, path, directory and the set in order
+  /// EEScreens `std::set<UString>` (sTextFiles): CAMPAIGN_FILES' files (a Rust name list, str_direct.rs), path, directory
   kScratchTextFiles,
   /// EEScreens `FSPath*` (sTextPath)
   kScratchTextPath,
   /// EEScreens `FSFileSpec` (sTextDirectory)
   kScratchTextDirectory,
-  /// EEScreens `std::vector<UString>` (sTextLines)
-  kScratchTextLines,
   /// EEScreens `std::vector<UWideString>` (sTextList): ADAPTERS', CS_SCENARIOS' and CS_COMPLETED's lists
   kScratchTextList,
   /// EEScreens `NEProtocol*` (sAdaptersProtocol)
@@ -15250,10 +15246,8 @@ enum EeScreensScratch : uint32_t {
   kScratchShimPoint,
   /// EEUIShell `EEMapTile*` (sShimMapTile): the map tile read's
   kScratchShimMapTile,
-  /// EEUIShell `std::set<UString>` (sShFiles): FILE_APPEND_LISTED's files, in order, and the line
+  /// EEUIShell `std::set<UString>` (sShFiles): FILE_APPEND_LISTED's files, in order (a Rust name list, str_direct.rs)
   kScratchShFiles,
-  /// EEUIShell `std::vector<UString>` (sShLines)
-  kScratchShLines,
   /// EEUIShell `UWideString` (sShText)
   kScratchShText,
   /// EEUIShell `UWideString` (sShFormat): APPEND_NUMBERED's format
@@ -17951,9 +17945,32 @@ int64_t ee_screens_status_button_op(void *call,
 int64_t ee_screens_status_button_member(void *call,
                                         uint32_t which);
 
-void ee_screens_ae_construct(size_t effect, size_t template_);
+/// `EEMedia::Get(index)` for the scenario events' media effect (ee_sim scenario event_native.rs: was EEAEManager.cpp's
+/// shim)
+size_t ee_screenscpp_aec_media_at(uint64_t index);
 
-void ee_screens_ae_destroy(size_t effect);
+/// An effect's `Dereference()` (freed at the last one).
+void ee_screens_ae_dereference(class EEAreaEffect *effect);
+
+/// A list's `Add(effect)` (referenced).
+void ee_screens_ael_add(EeAreaEffectList *list, class EEAreaEffect *effect);
+
+/// A list's `Clear()` (every effect dereferenced).
+void ee_screens_ael_clear(EeAreaEffectList *list);
+
+/// A list's `operator=(other)` (a list assigned to itself ends empty).
+void ee_screens_ael_assign(EeAreaEffectList *list, const EeAreaEffectList *other);
+
+/// `&gAEManager`'s registration is its storage's (gamecpp global_objects.rs); its destructor: `Clear`, then its
+/// arrays freed.
+void ee_screens_aem_destroy(EeAreaEffectManagerFields *manager);
+
+/// `Checksum()`: the location's bits, the player and the owner's id (0 without one).
+long ee_screens_ae_checksum(class EEAreaEffect *effect);
+
+/// `Dump(file)`: the out-of-synch dump's four lines (the location, the owner's id, the player) on the C stream.
+void ee_screens_ae_dump(class EEAreaEffect *effect,
+                        void *file);
 
 /// `AppliedTo(unit)` (the shim list's `aem_applied_to`).
 void ee_screens_ae_applied_to(size_t effect, size_t unit);
@@ -18001,10 +18018,6 @@ bool ee_screens_ae_affects_player(size_t effect,
 
 /// The same reversed (`aem_affects_player_reversed`).
 bool ee_screens_ae_affects_player_reversed(size_t effect, int64_t player, uint64_t other);
-
-void ee_screens_aet_construct(size_t template_);
-
-void ee_screens_aet_destroy(size_t template_);
 
 /// `Init(data)` of a template (`data` an `EEAreaEffectData*`, the record's layout).
 bool ee_screens_aet_init(size_t template_, size_t data);

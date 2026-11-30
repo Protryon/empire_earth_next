@@ -13,8 +13,9 @@
 class EEAIRectangleArea : public EEAIArea, private EeAStarRectRecord {
 public:
     // a Rust object (ee_sim::astar objects.rs): made and freed there, never by a C++ constructor
-    // +0x20 0x2c939: EEAIArea's random point; when its tile is off the map, a random one of the tiles on the map
-    U2DPoint<long> GetRandomPoint() { return EEAIArea::PointOf(ee_astar_rect_random_point((uint64_t)(uintptr_t)this)); }
+    // +0x20 0x2c939 (EEAIArea's random point; when its tile is off the map, a random one of the tiles on the map):
+    // ee_cp_area_random_point dispatches to it (ee_sim::cp town_game.rs; EEAIRectangleArea.cpp went in player/tech
+    // round 7)
     EeAStarRectRecord* Record() { return this; }
     const EeAStarRectRecord* Record() const { return this; }
 

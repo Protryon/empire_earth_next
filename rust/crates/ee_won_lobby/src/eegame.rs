@@ -542,14 +542,8 @@ impl EeWonEeGame {
         // SAFETY (the glue's calls): the glue's own calls, as the C++ wrappers made them
         let glue = |call: GL, x: isize, y: isize| unsafe { ee_won_eeglue_call(call, x, y, 0) };
         Some(match op {
-            Op::AddRef => {
-                ee_won_net::cppnet::ref_add(a as *mut c_void);
-                0
-            }
-            Op::Release => {
-                ee_won_net::cppnet::ref_release(a as *mut c_void);
-                0
-            }
+            // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
+            Op::AddRef | Op::Release => return crate::hostops::rc(op == Op::AddRef, a),
             // `rb->Available()`: the length less the position (an int)
             Op::Available => {
                 // SAFETY: a live ReadBuffer (its state by value)

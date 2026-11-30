@@ -165,6 +165,8 @@ pub unsafe extern "C" fn ee_won_lobbyscreens_call(
     a: isize,
 ) -> isize {
     let op = |o: Op, x: isize, y: isize| match host {
+        // a screen's release in the game (ee_won_net rc.rs, R6 WON lobby and network round 44)
+        _ if ee_won_gui::compobj::is_game() && crate::hostops::screens_ref(o, x).is_some() => 0,
         // SAFETY: the contract
         Some(f) => unsafe { f(container, o, x, y) },
         None => 0,

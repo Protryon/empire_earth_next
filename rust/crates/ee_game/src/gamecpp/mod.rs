@@ -394,7 +394,6 @@ pub enum EeGameCpp {
     PlRepairPointers,
     PlRestartTowns,
     PlSaveTo,
-    PlSetEndTimeNow,
     PlSetHackClassNone,
     PlSetPlayerColor,
     PlSetStance,
@@ -609,7 +608,6 @@ pub enum EeGameCpp {
     BehaviorAt,
     BuildGate,
     CanPlace,
-    CheatApply,
     CivRequestUpgrades,
     ClientFastLockEnter,
     ClientFastLockLeave,
@@ -671,7 +669,6 @@ pub enum EeGameCpp {
     PlCountQueuedImprovements,
     PlFlareReceived,
     PlIncrementEpic,
-    PlName,
     PlQueueImprovement,
     PlRefundDelete,
     PlRefundTechnology,
@@ -718,7 +715,6 @@ pub enum EeGameCpp {
     UiSwapToMainGame,
     UiSwapToScenarioEditor,
     UiUpdateJit,
-    UnGetClass,
     UnTreeTechnology,
     UnloadGoalTransport,
     VecCivUpgradesDelete,
@@ -1412,7 +1408,6 @@ pub enum EeGameCpp {
     PcSaveText,
     PphFields,
     PphPush,
-    PphCopyPlayers,
     PphPlayerChecksum,
     PphChecksumLocal,
     PphNewComputer,
@@ -1504,6 +1499,7 @@ pub enum EeGameCpp {
     PfWriteBool,
     PfWriteChars,
     PvAfterLoad,
+    PvAfterLoadLast,
     PsPersistentTag,
     PsPersistentDelete,
     PsNewChecksumChunk,
@@ -1745,7 +1741,6 @@ pub enum EeGameCpp {
     TkPostShowEpochName,
     TkMainGameForm,
     TkRefreshGroup,
-    TkUnitId,
     TkEpochReached,
     TkStatReset,
     TkEpochMediaLoaded,
@@ -1769,7 +1764,6 @@ pub enum EeGameCpp {
     //
     // ---- round 9, lane E (were EECore9OpE's cases; now EEStartupOp's)
     // the entry wiring (entry.rs; Empire Earth.cpp's EEStartupOp, EECommandLine.cpp's EECommandLineOp)
-    RunSqrtTable,
     RunFsInitialize,
     RunNewResource,
     RunUserInterface,
@@ -2010,8 +2004,6 @@ pub enum EeGameCpp {
     LcMsgBuildGame,
     LcMsgBuildEngine,
     LcMsgDereference,
-    LcNeInputs,
-    LcNeInputAt,
     LcNeString,
     LcNeRecord,
     LcWideLength,
@@ -2150,29 +2142,13 @@ pub enum EeGameCpp {
     DcProcessInput,
     DcSetEpoch,
     DcSetHitPoints,
-    DcEndGame,
     DcMultiplayer,
     DcChatLog,
     DcClosestTile,
-    DcParse,
-    DcApply,
     DcSwapCheatsEnabled,
     // EECivilization.cpp (civilization.rs)
-    DvListCount,
-    DvListAt,
-    DvPurchased,
-    DvApplyUpgrade,
-    DvNameEmpty,
-    DvDeferredClear,
-    DvPurchasedPush,
     DvUStrLoad,
-    DvNameNarrow,
-    DvNameLoad,
-    DvNameSave,
-    DvDeferredPush,
-    DvDeferred,
     // EEVCWonder.cpp (civilization.rs)
-    DwWonderTime,
     DwVictoryTime,
     // EECameraControl.cpp (camera_host.rs)
     DkModelCenter,
@@ -2271,12 +2247,9 @@ pub enum EeGameCpp {
     FwWorldSpeed,
     FwGameClock,
     FwMeshGetZ,
-    MxScopeEnter,
-    MxScopeLeave,
     MxCliffCount,
     MxCliffExists,
     MxFirstCliff,
-    MxCaptureSight,
     MxTileOnLine,
     MxLocationOnLine,
     MxSetRtsTile,
@@ -2368,14 +2341,12 @@ pub enum EeGameCpp {
     // EEGameOptions.cpp (options.rs)
     EoAssign,
     EoDifficulties,
-    EoDifficultyLevel,
     EoFindGenerator,
     EoFirstGeneratorName,
     EoLobbyOptions,
     EoMapSizeDefault,
     EoMapSizeTiles,
     EoMapSizes,
-    EoPrimitive,
     EoResourceLevels,
     EoSlotCopy,
     EoSlotEmpty,
@@ -2434,27 +2405,20 @@ pub enum EeGameCpp {
     EaVisibleWater,
     // EEMusicManager.cpp (music_io.rs)
     EmConductorIntensity,
-    EmMembers,
     EmReverbGain,
     EmReverbHighFreqRatio,
     EmReverbMix,
     EmReverbTime,
     // EEGameLog.cpp (game_log.rs)
-    EgCheatNames,
     EgCivilizationName,
     EgColorIndex,
     EgEngineName,
     EgGatherResource,
     EgLobbyOptions,
-    EgPersonality,
-    EgTraceOn,
     // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)
     // EEAppCaptureWorld.cpp (stats_capture.rs)
     EwPhysicsSeed,
-    EwPlayerStatistics,
     EwRecordStatistics,
-    EwStatsEndTime,
-    EwStatsSeries,
     //
     // ---- round 11, lane C (EECore11OpC's cases)
     C11ScenarioExtension,
@@ -2625,6 +2589,15 @@ pub fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
 }
 
 /// An operation answering a pointer.
+/// `&player->mName` (its `UWideString` handle in the record `EeUnitsPlayerNames`; 0 for no player).
+pub fn player_name(pl: P) -> P {
+    if pl == 0 {
+        return 0;
+    }
+    // SAFETY: a live player's record (an address, not a read)
+    unsafe { std::ptr::addr_of!((*ee_sim::units::player_objects::names_of(pl as u64)).mName) as P }
+}
+
 pub fn hp(op: O, p: P, a: &[i64]) -> P {
     h(op, p, a) as P
 }

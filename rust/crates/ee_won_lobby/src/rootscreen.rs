@@ -11,6 +11,9 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
+use ee_won_gui::compmem as m;
+use ee_won_gui::compobj::EeWonCompCall as K;
+
 /// The host: `(screen, op, a, b, c) -> result`.
 pub type EeWonRootScreenHostFn =
     Option<unsafe extern "C" fn(screen: *mut c_void, op: EeWonRootScreenOp, a: isize, b: isize, c: isize) -> isize>;
@@ -512,6 +515,22 @@ pub unsafe extern "C" fn ee_won_rootscreen_call(
     Screen { host: &out }.call(call, a, b)
 }
 
+/// Where the C++ RootScreen keeps its six parts (`mLowerLayoutPoint` .. `mBackButton`, one `SmartPtr` each in
+/// `EeWonRootScreenPart` order) and RectangleComponent3D its `mThickness` (WONLobbyPrv.cpp asserts them).
+const ROOT_PARTS_AT: usize = 136;
+const RECT3D_THICKNESS_AT: usize = 84;
+
+/// The game's screen's part `p` (`EeWonRootScreenPart`; its `SmartPtr`'s `get()`).
+fn part(screen: *mut c_void, p: isize) -> isize {
+    // SAFETY: the game's live RootScreen: its parts at ROOT_PARTS_AT
+    unsafe { *((screen as usize + ROOT_PARTS_AT + p as usize * std::mem::size_of::<usize>()) as *const isize) }
+}
+
+/// A void call's answer.
+fn zero(_: isize) -> isize {
+    0
+}
+
 /// As `ee_won_rootscreen_call`, the game's (RootScreen's methods): the scalar members are the record `fields`
 /// (the drivers' hosts still see `FieldGet` / `FieldSet`).
 ///
@@ -533,6 +552,25 @@ pub unsafe extern "C" fn ee_won_rootscreen_game_call(
         Op::FieldSet => unsafe { &mut *fields }.field(a as u32, Some(b)),
         // `GetMyLobbyGame()` (the staging logic's slot; null without a lobby)
         Op::MyGame => crate::lobbyprv::my_game().unwrap_or(0),
+        // the lower bar's parts, the screen's height and layout (R6 WON lobby/net round 44)
+        Op::PartExists => (part(screen, a) != 0) as isize,
+        Op::PartSetVisible => zero(crate::widgets::kcall(part(screen, a), K::SetVisible, (b != 0) as isize, 0)),
+        Op::PartHeight => m::height(part(screen, a)) as isize,
+        Op::PartWidth => m::width(part(screen, a)) as isize,
+        Op::PartLeft => m::left(part(screen, a)) as isize,
+        Op::PartSetPos => zero(crate::widgets::kcall(part(screen, a), K::SetPos, b as i32 as isize, c as i32 as isize)),
+        Op::PartSetSize => {
+            zero(crate::widgets::kcall(part(screen, a), K::SetSize, b as i32 as isize, c as i32 as isize))
+        }
+        // `mLowerBannerFrame->mThickness`
+        Op::FrameThickness => {
+            let frame = part(screen, P::LowerBannerFrame as isize) as usize;
+            // SAFETY: the screen's live frame (the original dereferenced it too): its int at RECT3D_THICKNESS_AT
+            unsafe { *((frame + RECT3D_THICKNESS_AT) as *const i32) as isize }
+        }
+        Op::Height => m::height(screen as isize) as isize,
+        // (a container without its Rust object, never in the game, has no layout to run)
+        Op::Relayout => crate::widgets::relayout(screen as isize).unwrap_or(0),
         // SAFETY: the contract
         _ => host.map_or(0, |f| unsafe { f(screen, op, a, b, c) }),
     };

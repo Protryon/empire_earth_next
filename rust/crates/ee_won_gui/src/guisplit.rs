@@ -53,12 +53,20 @@ pub extern "C" fn ee_won_gui_split_register(which: EeWonGuiSplitHost, host: EeWo
 /// `comp` is the C++ component of the host `which`.
 unsafe fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let f = HOSTS[which as usize].load(Ordering::Relaxed);
-    if f == 0 {
+    // (a host with no C++ cases left registers none in the game: R6 WON GUI round 47, the input box's and label's)
+    if f == 0 && !crate::compobj::is_real_game() {
         return 0;
     }
-    // SAFETY: a value ee_won_gui_split_register stored from an `EeWonGuiHostFn`
-    let host = unsafe {
-        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize, isize) -> isize>(f)
+    let host = |comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize| -> isize {
+        if f == 0 {
+            return 0;
+        }
+        // SAFETY: a value ee_won_gui_split_register stored from an `EeWonGuiHostFn`, called with its component
+        unsafe {
+            std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize, isize) -> isize>(f)(
+                comp, op, a, b, c, d,
+            )
+        }
     };
     // SAFETY: the C++ host of this component
     let out = |op: Op, a: isize, b: isize, c: isize, d: isize| {
@@ -114,8 +122,9 @@ unsafe fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b:
         }
         if which == EeWonGuiSplitHost::Text {
             // (the segments' members, the link and the copy: R6 WON GUI round 40; the clipboard the C++ host's)
-            // SAFETY: as above
-            let area = |op: Op, a: isize| unsafe { host(comp, op, a, 0, 0, 0) };
+            let area = |op: Op, a: isize| {
+                crate::gamehost::gui_op(comp as isize, op, a, 0, 0, 0).unwrap_or_else(|| host(comp, op, a, 0, 0, 0))
+            };
             if let Some(r) = crate::gamewin::text_host_op(op, a, b, c, &area) {
                 return r;
             }
@@ -125,8 +134,7 @@ unsafe fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b:
                 return r;
             }
         }
-        // SAFETY: as above
-        unsafe { host(comp, op, a, b, c, d) }
+        host(comp, op, a, b, c, d)
     };
     let answer = match which {
         EeWonGuiSplitHost::Text => text_op(op, a, b, c, &out),

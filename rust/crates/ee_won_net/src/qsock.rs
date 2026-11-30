@@ -371,7 +371,9 @@ impl EeWonQueueSocket {
         }
         let close = if d.close { self.copy(Slot::Close) } else { Ref { q: self, ptr: 0, op: false } };
         held.take();
-        if completion.ptr != 0 {
+        // (a Rust-made completion runs here: opobj.rs)
+        // SAFETY: the local reference keeps the completion alive
+        if completion.ptr != 0 && !unsafe { crate::opobj::run_rust_completion(completion.get(), op as *mut c_void) } {
             if let Some(h) = self.hooks.completion_call {
                 // SAFETY: the hooks' contract; the local reference keeps the completion alive
                 unsafe { h(completion.get(), op as *mut c_void) };

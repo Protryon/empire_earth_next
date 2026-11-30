@@ -27,6 +27,7 @@
 #include "ee/EEGamePreferences.h"
 #include "ee/EEScreenEvent.h"
 #include "ee/EEWonNet.h"
+#include "rust/won_lobby/wonnet.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEARust.h"
 #include "lle/UResourceFile.h"
@@ -69,7 +70,8 @@ ptrdiff_t EEClient::Host(void* inClient, EeNetClOp inOp, size_t a, size_t b, siz
     case EeNetClOp::HandleStartGame: Session(EE_NETMSG_SESS_DO_START_GAME, 0); return 0;
     case EeNetClOp::HandleStopGame: return 0;
     case EeNetClOp::HandleConnectionTimeoutWarning: ee_gamecpp_client_timeout_warning((unsigned long)a); return 0;
-    default: return NESynchronousClient::Host(inClient, inOp, a, b, c, d);
+    case EeNetClOp::FsFree: delete reinterpret_cast<FSFile*>(a); return 0;
+    default: return ee_lle_ne_client_host(inClient, inOp, a, b, c, d);   // the messages, the file: ee_game lle nemsg.rs
     }
 }
 
@@ -439,15 +441,14 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsNewWonInfo: return P64(new EEWonNetGameInfo);
     case O::SsDeleteWonInfo: delete (EEWonNetGameInfo*)p;
         break;
-    case O::SsWonGetInfo: gWonNet->GetGameInfo(*(EEWonNetGameInfo*)a[0]);
+    case O::SsWonGetInfo: ee_won_wonnet_call(gWonNet, EeWonNetCall::GetGameInfo, (intptr_t)a[0], 0, 0);
         break;
-    case O::SsWonSetInfo: gWonNet->SetGameInfo(*(EEWonNetGameInfo*)a[0]);
+    case O::SsWonSetInfo: ee_won_wonnet_call(gWonNet, EeWonNetCall::SetGameInfo, (intptr_t)a[0], 0, 0);
         break;
     case O::SsWonInfoHumans: return P64(&((EEWonNetGameInfo*)a[0])->mHumans);
     case O::SsWonInfoPlayers: return P64(&((EEWonNetGameInfo*)a[0])->mPlayers);
-    case O::SsWonJoined: gWonNet->PlayerJoined();
-        break;
-    case O::SsWonRejoinRoom: gWonNet->RejoinRoom(false);
+    case O::SsWonJoined: break; // (EEWonNet::PlayerJoined: an empty body)
+    case O::SsWonRejoinRoom: ee_won_wonnet_call(gWonNet, EeWonNetCall::RejoinRoom, 0, 0, 0);
         break;
     // the sounds (sSample: the server's last)
     case O::SsSoundLoadServer: return sSample = gSoundManager->Load(UString(a[0] != 0 ? "sounds\\OutOfSynch.wav" : "sounds\\Booted.wav"), 0x31, 1);

@@ -628,7 +628,7 @@ mod game {
                 let pl = usize::try_from(player).ok().and_then(|i| WorldView::global(&t)?.player(i));
                 let pl = pl.map_or(0, |pl| pl.handle() as usize);
                 let cp = (*crate::world::player_fields::objects_of(pl as u64)).mComputerPlayer as usize;
-                let f = (cp + crate::world::layout::layout().cp_fields as usize) as *mut crate::cp::fields::EeCpFields;
+                let f = crate::cp::fields::fields_of(cp as u64);
                 (*f).mDifficulty = b as c_long as c_ulong;
             }
             return;

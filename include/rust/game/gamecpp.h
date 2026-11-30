@@ -313,7 +313,6 @@ enum class EeGameCpp : uint32_t {
   PlRepairPointers,
   PlRestartTowns,
   PlSaveTo,
-  PlSetEndTimeNow,
   PlSetHackClassNone,
   PlSetPlayerColor,
   PlSetStance,
@@ -522,7 +521,6 @@ enum class EeGameCpp : uint32_t {
   BehaviorAt,
   BuildGate,
   CanPlace,
-  CheatApply,
   CivRequestUpgrades,
   ClientFastLockEnter,
   ClientFastLockLeave,
@@ -583,7 +581,6 @@ enum class EeGameCpp : uint32_t {
   PlCountQueuedImprovements,
   PlFlareReceived,
   PlIncrementEpic,
-  PlName,
   PlQueueImprovement,
   PlRefundDelete,
   PlRefundTechnology,
@@ -630,7 +627,6 @@ enum class EeGameCpp : uint32_t {
   UiSwapToMainGame,
   UiSwapToScenarioEditor,
   UiUpdateJit,
-  UnGetClass,
   UnTreeTechnology,
   UnloadGoalTransport,
   VecCivUpgradesDelete,
@@ -1309,7 +1305,6 @@ enum class EeGameCpp : uint32_t {
   PcSaveText,
   PphFields,
   PphPush,
-  PphCopyPlayers,
   PphPlayerChecksum,
   PphChecksumLocal,
   PphNewComputer,
@@ -1401,6 +1396,7 @@ enum class EeGameCpp : uint32_t {
   PfWriteBool,
   PfWriteChars,
   PvAfterLoad,
+  PvAfterLoadLast,
   PsPersistentTag,
   PsPersistentDelete,
   PsNewChecksumChunk,
@@ -1633,7 +1629,6 @@ enum class EeGameCpp : uint32_t {
   TkPostShowEpochName,
   TkMainGameForm,
   TkRefreshGroup,
-  TkUnitId,
   TkEpochReached,
   TkStatReset,
   TkEpochMediaLoaded,
@@ -1654,7 +1649,6 @@ enum class EeGameCpp : uint32_t {
   TkCostSetFactor,
   TkStatsCostScale,
   TkJitFactor,
-  RunSqrtTable,
   RunFsInitialize,
   RunNewResource,
   RunUserInterface,
@@ -1887,8 +1881,6 @@ enum class EeGameCpp : uint32_t {
   LcMsgBuildGame,
   LcMsgBuildEngine,
   LcMsgDereference,
-  LcNeInputs,
-  LcNeInputAt,
   LcNeString,
   LcNeRecord,
   LcWideLength,
@@ -2021,27 +2013,11 @@ enum class EeGameCpp : uint32_t {
   DcProcessInput,
   DcSetEpoch,
   DcSetHitPoints,
-  DcEndGame,
   DcMultiplayer,
   DcChatLog,
   DcClosestTile,
-  DcParse,
-  DcApply,
   DcSwapCheatsEnabled,
-  DvListCount,
-  DvListAt,
-  DvPurchased,
-  DvApplyUpgrade,
-  DvNameEmpty,
-  DvDeferredClear,
-  DvPurchasedPush,
   DvUStrLoad,
-  DvNameNarrow,
-  DvNameLoad,
-  DvNameSave,
-  DvDeferredPush,
-  DvDeferred,
-  DwWonderTime,
   DwVictoryTime,
   DkModelCenter,
   DkModelHeight,
@@ -2132,12 +2108,9 @@ enum class EeGameCpp : uint32_t {
   FwWorldSpeed,
   FwGameClock,
   FwMeshGetZ,
-  MxScopeEnter,
-  MxScopeLeave,
   MxCliffCount,
   MxCliffExists,
   MxFirstCliff,
-  MxCaptureSight,
   MxTileOnLine,
   MxLocationOnLine,
   MxSetRtsTile,
@@ -2225,14 +2198,12 @@ enum class EeGameCpp : uint32_t {
   EpWideSet,
   EoAssign,
   EoDifficulties,
-  EoDifficultyLevel,
   EoFindGenerator,
   EoFirstGeneratorName,
   EoLobbyOptions,
   EoMapSizeDefault,
   EoMapSizeTiles,
   EoMapSizes,
-  EoPrimitive,
   EoResourceLevels,
   EoSlotCopy,
   EoSlotEmpty,
@@ -2288,24 +2259,17 @@ enum class EeGameCpp : uint32_t {
   EaVisibleTiles,
   EaVisibleWater,
   EmConductorIntensity,
-  EmMembers,
   EmReverbGain,
   EmReverbHighFreqRatio,
   EmReverbMix,
   EmReverbTime,
-  EgCheatNames,
   EgCivilizationName,
   EgColorIndex,
   EgEngineName,
   EgGatherResource,
   EgLobbyOptions,
-  EgPersonality,
-  EgTraceOn,
   EwPhysicsSeed,
-  EwPlayerStatistics,
   EwRecordStatistics,
-  EwStatsEndTime,
-  EwStatsSeries,
   C11ScenarioExtension,
   C11NmKill,
   C11NmUnitLandBuilding,
@@ -2750,7 +2714,8 @@ void ee_gamecpp_gfx_screenshot(void *g,
                                void *capture);
 
 /// The loading started: the random generator seeded, the human player count and the multiplayer flag set (members:
-/// the humans, the seed). EEStartLoading (C++) runs it: the legacy harness's seed pin breaks there.
+/// the humans, the seed). Out of line: the legacy harness's seed pin breaks at its entry and writes the seed into the
+/// record (tools/harness/game_session.py SEED_SYMBOL).
 void ee_gamecpp_msg_start_loading(void *m);
 
 /// The record type's body the C++ kept, by its EE_NETMSG_BODY_* index (ee_sim netmsg bodies.rs).
@@ -4701,6 +4666,40 @@ bool ee_musiccpp_current_epoch(int32_t *epoch);
 
 /// A song's reverb: gain, high-frequency ratio, mix, time.
 void ee_musiccpp_song_reverb(void *song, float *out);
+
+void *ee_musiccpp_music(void *manager);
+
+void ee_musiccpp_set_music(void *manager, void *song);
+
+/// `mRandom.Generate()`.
+float ee_musiccpp_random(void *manager);
+
+/// `Stop()`: `mStop->Set()`.
+void ee_musiccpp_request_stop(void *manager);
+
+/// `gGamePreferences.mSettings.GetMusicVolume()`.
+float ee_musiccpp_music_volume();
+
+float ee_musiccpp_volume(void *manager);
+
+void ee_musiccpp_set_volume(void *manager, float volume);
+
+void ee_musiccpp_stop(void *manager);
+
+void *ee_musiccpp_score(void *manager, int32_t id);
+
+void ee_musiccpp_set_intensity(void *manager, uint32_t intensity, bool immediate);
+
+/// The song's reverb style: gain, high-frequency ratio, mix, time.
+void ee_musiccpp_set_reverb_style(void *manager, const float *reverb);
+
+void ee_musiccpp_play(void *manager, int32_t id);
+
+/// `TransitionTo(id, command, flags)` (the conductor ignores the flags).
+void ee_musiccpp_transition_to(void *manager, int32_t id, uint32_t command, uint32_t _flags);
+
+/// `gConductor->GetConductor().SetIntensity(intensity, immediate)`: the global mixer's conductor.
+void ee_musiccpp_global_set_intensity(uint32_t intensity, bool immediate);
 
 /// `EEGameOptions()`: default options (random epochs, normal speed and map size, unit limit 50, three wonders to
 /// win) with sixteen empty slots.

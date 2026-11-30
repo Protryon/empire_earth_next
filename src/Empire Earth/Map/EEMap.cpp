@@ -31,7 +31,6 @@
 #include "ee/EEGraphics.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EETerrainColorTable.h"
-#include "ee/EEAppCapture.h"
 #include "rust/game/gamecpp.h"
 #include "rust/render/gfx.h"
 #include "rust/sim/combat.h"
@@ -100,8 +99,7 @@ static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && sizeof(GE2DPoint) == siz
 
 // round 11, lane A: gamecpp map_more.rs' constants and the save's context
 
-static_assert(kAppMapUpdateCliffs == 1 && kAppMapRemoveFlatCliffs == 2 && kAppMapPaintTerrain == 3 && kAppMapPaintTerrainRect == 4 &&
-                  kAppMapUpdateWater == 6 && kAppMapCreateMap == 7 && kAppMapSetCliffTexture == 8 && kSightMapAdd == 8 && kSightMapRemove == 9,
+static_assert(kSightMapAdd == 8 && kSightMapRemove == 9,
               "gamecpp map_more.rs");
 static_assert(offsetof(EEMapSaveContext, mDefault) == 2 * sizeof(void*) + 2 * sizeof(unsigned long) && sizeof(EEMapSaveContext) == 4 * sizeof(void*) + 2 * sizeof(unsigned long),
               "gamecpp map_more.rs EeGamecppMxSaveContext");
@@ -227,14 +225,9 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MpLineSolveForZ: return ((GE3DLine*)a[0])->SolveForZ(f[0], *(float*)a[1], MPPT(2));
     // round 11, lane A (gamecpp map_more.rs)
-    case O::MxScopeEnter: return EEAppMapScopeEnter();
-    case O::MxScopeLeave: EEAppMapScopeLeave(M, a[0] != 0, (unsigned int)a[1], (const long*)a[2], (const long*)a[3]);
-        break;
     case O::MxCliffCount: return EETerrainTable::GetNumCliffTerrains();
     case O::MxCliffExists: return EETerrainTable::sCliffTable[(unsigned long)a[0]] != NULL;
     case O::MxFirstCliff: return gFirstCliffTerrain;
-    case O::MxCaptureSight: EEAppCaptureSight((unsigned int)a[0], (EEPlayer*)p, f[0], f[1], f[2], a[1] != 0);
-        break;
     case O::MxTileOnLine: return P64(M->GetTileOnLine(*(const GE3DLine*)a[0], *(long*)a[1], *(long*)a[2], a[3] != 0));
     case O::MxLocationOnLine: return P64(M->GetLocationOnLine(*(const GE3DLine*)a[0], *(GE3DPoint*)a[1], a[2] != 0));
     case O::MxSetRtsTile: M->mTiles[a[0]] = (EEMapTile*)a[1];

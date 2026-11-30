@@ -59,7 +59,8 @@ pub struct EeWorldLayout {
     // The player's records (its plain members, pointer members and colours) are read through `EePlayerHead` (units
     // player_objects.rs), not here (the records pilot, player/tech rounds 5 and 6)
     // ---- RTSWorld / EEWorld
-    /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`)
+    /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`) and `EEWorld::mLobbyOptions` (`gGameOptions`: the
+    /// lobby's; player/tech round 8)
     pub world_game_options: u64,
     /// `EEWorld::mLobbyOptions` (its address: an `EEGameOptions`, the lobby's)
     pub world_lobby_options: u64,
@@ -92,8 +93,6 @@ pub struct EeWorldLayout {
     // ---- the tech tree and the computer player (lane A round 2: the Lua AI's bindings; tech_view.rs)
     /// `&EETechHost` (an address: the tree walks' host, whose lookups the tree view makes)
     pub tech_host: u64,
-    /// `EeCpFields` in `EEComputerPlayer`
-    pub cp_fields: u64,
     // ---- the HUD's reads (the UI thread lane, round 1)
     /// `EEUnitClassUpgrade::mUnitClass` (an `EEUnitClass*`: the stats' own class) and `mButton` (an
     /// `EEButtonObject*`)
@@ -169,14 +168,9 @@ pub struct EeWorldLayout {
     /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
     /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
     pub herd_fields: u64,
-    /// `EEPlayer::mName` and `mCivilization.mName` (`UWideString` handles: player_rest.rs's result line)
-    pub player_name_text: u64,
-    pub player_civ_name_text: u64,
     /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
     pub town_area: u64,
     pub herd_area: u64,
-    /// `EEPlayer::mCivilization` (an `EECivilization`: `EeGameCivFields`, then its two `std::vector<EECivUpgrade>`)
-    pub player_civilization: u64,
 }
 
 /// `RTSUnit`'s members in a unit object: the record's base (its head's) plus the member's place in

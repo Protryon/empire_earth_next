@@ -103,6 +103,124 @@ unsafe fn write(file: *mut c_void, data: *const u8, length: c_ulong, written: *m
     }
 }
 
+// ---- the other virtuals the engine's network objects call on a C++ file (LLE/UI round 7: were the C++ hosts'
+// calls in Network Engine.cpp): each the call an `FSFileSpec` or an `FSMemoryFile` makes, by the object's kind
+
+/// `Read(unsigned char*, length, read)` on a C++ file (see `read`).
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`, `out` valid for `length` bytes, `r` writable.
+pub unsafe fn file_read(file: *mut c_void, out: *mut u8, length: c_ulong, r: *mut c_ulong) -> i32 {
+    // SAFETY: the function's contract
+    unsafe { read(file, out, length, r) }
+}
+
+/// `Write(const unsigned char*, length, written)` on a C++ file (see `write`); `w` NULL: the scalars'.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`, `data` valid for `length` bytes.
+pub unsafe fn file_write(file: *mut c_void, data: *const u8, length: c_ulong, w: *mut c_ulong) -> i32 {
+    // SAFETY: the function's contract
+    unsafe { write(file, data, length, w) }
+}
+
+/// `Create()`: a memory file's `GetData() ? kErrorOK : kErrorFailed`, a disk file's create.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_create(file: *mut c_void) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory(file) {
+            Some(m) => {
+                if crate::fs::ffi::ee_fs_mem_data(m).is_null() {
+                    crate::lle_enums::ESError::kErrorFailed as c_long
+                } else {
+                    0
+                }
+            }
+            None => crate::fs::spec::ee_fs_spec_create(file as *mut EeFsSpec),
+        }
+    }
+}
+
+/// `Open(access)`.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_open(file: *mut c_void, access: c_ulong) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory(file) {
+            Some(m) => crate::fs::ffi::ee_fs_mem_open(m) as c_long,
+            None => crate::fs::spec::ee_fs_spec_open(file as *mut EeFsSpec, access),
+        }
+    }
+}
+
+/// `Close()` (a memory file's temporary disk copy closed too).
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_close(file: *mut c_void) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory(file) {
+            Some(m) => {
+                let o = file as *mut EeFsMemFileObj;
+                crate::fs::ffi::ee_fs_mem_close_disk(m, &mut (*o).spec.stream, &(*o).temporary_file_name) as c_long
+            }
+            None => crate::fs::spec::ee_fs_spec_close(file as *mut EeFsSpec),
+        }
+    }
+}
+
+/// `Delete()`.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_delete(file: *mut c_void) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory(file) {
+            Some(m) => crate::fs::ffi::ee_fs_mem_delete(m) as c_long,
+            None => crate::fs::spec::ee_fs_basic_delete(file as *const EeFsSpec),
+        }
+    }
+}
+
+/// `GetIsOpen()`.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_is_open(file: *mut c_void) -> bool {
+    // SAFETY: the function's contract
+    unsafe { is_open(file) }
+}
+
+/// `GetLength(outLength)`.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`, `out` writable.
+pub unsafe fn file_length(file: *mut c_void, out: *mut c_ulong) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory(file) {
+            Some(m) => crate::fs::ffi::ee_fs_mem_get_length(m, out) as c_long,
+            None => crate::fs::spec::ee_fs_spec_get_length(file as *const EeFsSpec, out),
+        }
+    }
+}
+
+/// `GetFile()`'s text (the file name).
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_name(file: *mut c_void) -> *const c_char {
+    // SAFETY: the function's contract: the record's name string
+    unsafe { (*(file as *const EeFsSpec)).file.string() }
+}
+
 unsafe extern "C" fn read_value<T>(file: *mut c_void, value: *mut T) -> i32 {
     // SAFETY: as `read`
     unsafe { read(file, value.cast(), size_of::<T>() as c_ulong, std::ptr::null_mut()) }
