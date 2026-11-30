@@ -204,8 +204,58 @@ fn game_xfer_op(op: Op, a: isize, b: isize, c: isize, host: EeWonEeXferHostFn, o
         Op::NewRecvBytes => {
             Some(ee_won_net::cppnet::new_socket_op(Kind::RecvBytes, null_mut(), null_mut(), None, 0) as isize)
         }
+        // R6 WON lobby and network round 45 (EELobbyGlueHost.cpp's cases, in the game only: the drivers' hosts log
+        // them): the saved game's size and checksum are the glue's, the clock and the game's progress row Rust, the
+        // file the C library's
+        _ if !ee_won_gui::compobj::is_real_game() => None,
+        Op::SavedGameInfo => {
+            // SAFETY: the glue's call with the op's arguments
+            unsafe { crate::eeglue::ee_won_eeglue_call(crate::eeglue::EeWonEeGlueCall::SavedGameInfo, a, b, c) };
+            Some(0)
+        }
+        Op::Time => Some(ee_base::plat_core::time::PlatTimeMilliseconds64() as u32 as isize),
+        Op::GameProgress => {
+            let ee = crate::modelobj::shell_ee(a);
+            if !ee.is_null() {
+                // SAFETY: the live game's Rust object
+                unsafe { crate::eegame::ee_won_eegame_call(ee, crate::eegame::EeWonEeGameCall::UpdateTransferProgress, b, c, 0, 0) };
+            }
+            Some(0)
+        }
+        #[cfg(not(test))]
+        Op::Open => {
+            extern "C" {
+                fn PlatFOpen(path: *const std::ffi::c_char, mode: *const std::ffi::c_char) -> *mut c_void;
+            }
+            // SAFETY: a NUL-ended path (the op's contract)
+            Some(unsafe { PlatFOpen(a as *const std::ffi::c_char, c"rb".as_ptr()) } as isize)
+        }
+        // SAFETY (the two): a stream Open gave and `c` bytes at `b`
+        Op::Read => Some(unsafe { libc_fread(b as *mut c_void, c as usize, a as *mut c_void) } as isize),
+        Op::Close => {
+            unsafe { libc_fclose(a as *mut c_void) };
+            Some(0)
+        }
         _ => None,
     }
+}
+
+/// `fread(buffer, 1, count, stream)`.
+unsafe fn libc_fread(buffer: *mut c_void, count: usize, stream: *mut c_void) -> usize {
+    extern "C" {
+        fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
+    }
+    // SAFETY: the caller's
+    unsafe { fread(buffer, 1, count, stream) }
+}
+
+/// `fclose(stream)`.
+unsafe fn libc_fclose(stream: *mut c_void) {
+    extern "C" {
+        fn fclose(stream: *mut c_void) -> i32;
+    }
+    // SAFETY: the caller's
+    unsafe { fclose(stream) };
 }
 
 /// A path with its NUL, as the C++ `std::string`'s `c_str()`.

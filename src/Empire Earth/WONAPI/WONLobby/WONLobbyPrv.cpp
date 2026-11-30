@@ -714,12 +714,10 @@ static intptr_t RunHost(EeWonRunOp inOp, intptr_t a)
     return 0;
 }
 
-int LobbyRun() { return (int)ee_won_lobbyrun_call(RunHost, EeWonRunCall::Run, 0); }
 void LobbyExit(int status) { ee_won_lobbyrun_call(RunHost, EeWonRunCall::Exit, status); }
-void LobbySuspend() { ee_won_lobbyrun_call(RunHost, EeWonRunCall::Suspend, 0); }
-void LobbyResume() { ee_won_lobbyrun_call(RunHost, EeWonRunCall::Resume, 0); }
-// WON SDK lobby entry point: starts the lobby's start-up sequence (connect and log in)
-void LobbyStart() { ee_won_lobbyrun_call(RunHost, EeWonRunCall::Start, 0); }
+// LobbyRun, LobbySuspend, LobbyResume and LobbyStart are the glue's calls (ee_game won_glue.rs over lobbyrun.rs
+// game_run and this host: R6 WON lobby and network round 45)
+[[maybe_unused]] static const bool sRunHost = (ee_won_lobbyrun_register(RunHost), true);
 
 // ---- LobbyLogicMgr.cpp (merged into this unit, R6 WON lobby and network round 38)
 // The lobby's logic manager: one list of logic objects that it initializes, kills and passes events to (the list and
