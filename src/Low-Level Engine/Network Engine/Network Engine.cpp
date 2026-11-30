@@ -237,6 +237,12 @@ ptrdiff_t NESynchronousServer::Host(void* inServer, EeNetSvOp inOp, size_t a, si
     case EeNetSvOp::BytesFree:
         delete[] reinterpret_cast<unsigned char*>(a);
         return 0;
+    // RemovePlayerFromGameInProgress and the loading ping call this class's own ProcessLocalUserInput (the
+    // original's this->ProcessLocalUserInput). The game does not override it; without this case the message is
+    // allocated and never queued, so Quit and View closes the question and the match stays up.
+    case EeNetSvOp::ProcessLocalUserInput:
+        return static_cast<NESynchronousServer*>(inServer)->ProcessLocalUserInput(reinterpret_cast<NEMessage*>(a),
+                                                                                   (unsigned char)b);
     }
     return 0;
 }
