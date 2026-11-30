@@ -96,6 +96,8 @@ struct EeWorldLayout {
   /// `EEPhysics::mRandom` (an `EeURandom`; units round 14: the class hosts' draws), `&gEffectDetail` (an
   /// `unsigned long`) and `EeDataGraphicEffectFields` in `EEGraphicEffect` (the ripple and trail detail tests)
   uint64_t physics_random;
+  /// `EEPhysics::mInputMessagesProcessed` (a `long`: the next engine's sim hash; player/tech round 8)
+  uint64_t physics_inputs;
   uint64_t effect_detail;
   uint64_t graphic_effect_fields;
   /// `EEComplexUnit`'s pointer members `mLauncherClass` (an `EEUnitClass*`), `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`, `mHolder`,

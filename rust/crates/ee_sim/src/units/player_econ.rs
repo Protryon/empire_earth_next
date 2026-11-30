@@ -206,7 +206,7 @@ pub fn run<H: PlayerHost + ?Sized, E: EconHost + ?Sized>(p: &mut Player<H>, e: &
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::app::capture_record;
     use crate::units::player::{with, EeUnitsPlayerRefs};

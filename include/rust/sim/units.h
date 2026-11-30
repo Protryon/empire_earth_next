@@ -5798,9 +5798,6 @@ constexpr static const int32_t EE_UNITS_GAME_OVER_SET_RESULT = 9;
 /// player a can train a citizen: no citizen node, or `EEPlayer::CanAfford(node, citizen, 1)`
 constexpr static const int32_t EE_UNITS_GAME_OVER_CAN_TRAIN = 10;
 
-/// `kGoalGather`
-constexpr static const uint8_t GOAL_GATHER = 6;
-
 /// `mUnitClass->GetUnitType()`
 constexpr static const int32_t EE_UNITS_GHOST_UNIT_TYPE = 1;
 
@@ -19087,6 +19084,9 @@ void ee_units_select_pick_sweep();
 
 /// TEST ONLY: the fill sweep (`EEFillSweep`).
 void ee_units_fill_sweep();
+
+/// Registers the C++ player host (EEPlayer's constructors).
+void ee_units_player_set_host(EeUnitsPlayerFn host);
 
 /// The improvement decisions on unit type `unit_type` and improvement `improvement`: `what` 0
 /// `GetImprovementLevel`, 1 `CountQueuedImprovements`, 2 `CanImprove`, 3 `CanBuy(reason)`, 4 `IsImprovementMaxed`,

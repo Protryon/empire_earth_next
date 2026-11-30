@@ -44637,3 +44637,17 @@ WindowManager.cpp (913 lines): the C++ objects' makers (windows, display context
   typeid name, so folding a subclass into its base (EESEUICCommandUnits, EESEUICTriggerSelectUnits) changes exactly
   those lines: re-baseline expected.txt after checking that a name swap is the only difference. A globals count
   test (globals.rs symbols_are_msvc_names) likewise counts the exported pointers.
+
+## The player/tech lane, round 8: the area effects, the civilization and the Lua AI's hosts in Rust (ee_game screens ae_direct.rs, civ_direct2.rs, path_host.rs, continent_host.rs, ai_host.rs; ee_sim units player_civ.rs, ai units_native.rs; branch rust-playertech8, 2026-11-29)
+
+- A C++ shim another crate calls through its own `extern "C"` (ee_sim's scenario events called EEAEManager.cpp's and
+  EECivilizationBuilder.cpp's `ee_screenscpp_*`): deleting the .cpp leaves the symbol unresolved only at the exe's
+  link (the Rust compiles). Grep every crate for the shim's name before deleting it, and give it a `#[no_mangle]`
+  export in ee_game where ee_sim cannot reach the implementation.
+- An ee_sim `extern "C"` declaration that ee_game now defines is declared twice in the generated headers unless the
+  name is in cbindgen.toml's exclude list (or the extern sits in a `cbindgen:ignore` module).
+- Objects that move to Rust allocation (the area effects) lose the pool's zeroing assumptions: EEComplexUnit's
+  constructor must empty its Rust lists before the Rust reset, which clears (frees) them first.
+- Merging origin/rust: files the lanes edit with mixed CRLF/LF lines conflicted whole-file; a three-way merge of the
+  three versions with the CRs stripped (`git merge-file`, then the theirs side's line ending) resolved them. Check
+  the result against the side that deleted a section: one merge-file result kept a deleted section's lines.

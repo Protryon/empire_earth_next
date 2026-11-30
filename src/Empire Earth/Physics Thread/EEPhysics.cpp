@@ -135,9 +135,6 @@ void EEATCReplaceUnits(EeUnitsAtc* inATC, std::vector<EEPUnitSwap>& inSwaps)
 //   object 0x931ce0  ctor __imp_??0UString@@QAE@PBD@Z  dtor __imp_??1UString@@UAE@XZ
 
 extern UString gCampaignUser;              // 0x531cd0 (defined at the end of this unit; provisional name)
-unsigned long EEGetCivTimerLimit();         // 0x27ffae (cdecl: 300000; the civ timer limits, EEUIFMainGame.cpp's range)
-unsigned long EEGetCivTimerSecondWarning();  // 0x27ffba (270000) (provisional names)
-unsigned long EEGetCivTimerFirstWarning();  // 0x27ffb4 (240000)
 extern unsigned long& gContinentManagerChecksum;  // 0x530d10 (the continent manager's checksum; provisional name)
 
 // Creates the physics simulation: the engine's part first (the thread, its events, the timer: the original's
@@ -389,9 +386,6 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::IsMainGameForm: return dynamic_cast<EEUIFMainGame*>(gUIManager->GetCurrentForm()) != NULL;
     case O::OptionsButtonBlink: (static_cast<UIBlinkingButton*>(gUIManager->GetMainGameForm()->GetControl(kMainGameIngameOptions)))->SetIsBlinking(true);
         break;
-    case O::CivTimerLimit: return EEGetCivTimerLimit();
-    case O::CivTimerSecondWarning: return EEGetCivTimerSecondWarning();
-    case O::CivTimerFirstWarning: return EEGetCivTimerFirstWarning();
     case O::ShiftKey: return gISKeyboard != NULL ? gISKeyboard->GetEntity(kKeyShift, *(ISEntity**)a[0]) : -1;
     case O::EntityValue: return ((ISEntity*)p)->GetValue();
     case O::SetLastAutoSave: gGamePreferences.mSettings.mLastAutoSave = UWideString((const char*)a[0]);
