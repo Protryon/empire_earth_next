@@ -438,6 +438,15 @@ extern "C" {
 /// `at` points at the offsets.
 void ee_won_cfg_members_register(const EeWonCfgAt *at);
 
+/// `ComponentConfig::SetComponent(component)` in the game: the component the config reads its settings into (held,
+/// the previous one given back); a container kind's is its container too (the original's ScreenContainerConfig bound
+/// the component's base alone: no container).
+///
+/// # Safety
+/// `config` a live game config, `component` a live component or NULL.
+void ee_won_cfg_set_component(void *config,
+                              void *component);
+
 /// Appends bytes to the `Vec<u8>` at `v` (the host's way to hand back a name).
 ///
 /// # Safety

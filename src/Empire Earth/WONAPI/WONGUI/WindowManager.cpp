@@ -463,14 +463,6 @@ static_assert(offsetof(ComponentConfig, mHasSetHeight) == offsetof(ComponentConf
 // The init record (type 2) that hands the configuration to InitComponent
 ComponentConfigInit::ComponentConfigInit(ComponentConfig* theConfig) : ComponentInit{2}, mConfig(theConfig) {}
 
-// Sets the component the config reads its settings into; a container kind's is its container too (the original's
-// ScreenContainerConfig bound the component's base alone: no container)
-void ComponentConfig::SetComponent(Component* component)
-{
-    this->mComponent=component;
-    if(ee_won_cfg_kind_is(this->mKind,EeWonCfgKind::Container) && this->mKind!=EeWonCfgKind::ScreenContainer) this->mContainer=static_cast<Container*>(component);
-}
-
 void CfgSkinClickSound(ComponentConfig*); // below
 #include "ee/wonapi/WONCfgTable.inl"
 #include "ee/wonapi/WONCfgBody.inl" // the config subclasses' bodies (R6 WON round 34: cfgbody.rs)

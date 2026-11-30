@@ -318,6 +318,32 @@ pub(crate) fn cfg_at() -> Option<EeWonCfgAt> {
     *CFG_AT.lock().ok()?
 }
 
+/// `ComponentConfig::SetComponent(component)` in the game: the component the config reads its settings into (held,
+/// the previous one given back); a container kind's is its container too (the original's ScreenContainerConfig bound
+/// the component's base alone: no container).
+///
+/// # Safety
+/// `config` a live game config, `component` a live component or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_cfg_set_component(config: *mut c_void, component: *mut c_void) {
+    let Some(at) = cfg_at() else { return };
+    let (c, p) = (config as usize, component as isize);
+    if p != 0 {
+        crate::gamewin::rf(p, true);
+    }
+    // SAFETY: the config's `mComponent` (a SmartPtr: one pointer) and `mKind` at their registered offsets
+    let old = unsafe { std::ptr::replace((c + at.component) as *mut isize, p) };
+    if old != 0 {
+        crate::gamewin::rf(old, false);
+    }
+    // SAFETY: as above
+    let k = unsafe { *((c + at.kind) as *const EeWonCfgKind) };
+    if cfgkind::is_a(k, EeWonCfgKind::Container) && k != EeWonCfgKind::ScreenContainer {
+        // SAFETY: its `mContainer` (borrowed)
+        unsafe { *((c + at.container) as *mut isize) = p };
+    }
+}
+
 /// A host and the frame of the C++ call being answered.
 #[derive(Clone, Copy)]
 pub struct Cx {

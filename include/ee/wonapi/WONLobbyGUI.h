@@ -886,7 +886,7 @@ public:
     virtual bool GetPredefinedComponent(const std::string&, ComponentConfig*&, Component*&);
     virtual bool GetNamedValue(const std::string&, int&);
     virtual bool CallNamedFunction(const std::string&, const std::vector<int>&, int&);
-    virtual void SetComponent(Component*);
+    virtual void SetComponent(Component* c) { ee_won_cfg_set_component(this, c); } // (compcfg.rs)
     GUIString ReadString(bool);
     int ReadColor();
     Component* Fn386860(const std::string& inName); // the named child config's component, borrowed
