@@ -1637,7 +1637,16 @@ pub unsafe extern "C" fn ee_ge_pm_visible(p: *const c_void, viewport: *const GeV
         let f = p.frame as usize;
         let (internal, boxes, radii) = (m.internal.as_ref(), m.boxes.as_ref(), m.radii.as_ref());
         let (internal, boxes, radii) = (internal.expect("frames"), boxes.expect("frames"), radii.expect("frames"));
-        crate::ge::physical::model_visible(&p.location, p.scale, &internal[f], m.center, radii[f], &boxes[f], &*viewport, orthographic)
+        crate::ge::physical::model_visible(
+            &p.location,
+            p.scale,
+            &internal[f],
+            m.center,
+            radii[f],
+            &boxes[f],
+            &*viewport,
+            orthographic,
+        )
     }
 }
 
