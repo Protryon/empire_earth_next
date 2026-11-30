@@ -146,8 +146,8 @@ pub struct EeWorldFields {
     /// "The Scenario Manager"
     pub mScenarioManager: *mut x::EeCxxScenarioManager,
     pub mEnvironmentManager: *mut x::EeCxxEnvironmentManager,
-    /// deleted through slot +0x10; its +0xc is the contagion manager
-    pub mCalamityHelper: *mut x::EeCxxPersistent,
+    /// the saved calamities (its +0xc is the contagion manager)
+    pub mCalamityHelper: *mut x::EeCxxCalamityHelper,
     /// all 1
     pub mUB30: [c_long; 10],
     /// 2

@@ -2926,8 +2926,8 @@ struct EeWorldFields {
   /// "The Scenario Manager"
   class EEScenarioManager *mScenarioManager;
   class EEEnvironmentManager *mEnvironmentManager;
-  /// deleted through slot +0x10; its +0xc is the contagion manager
-  class FSPersistent *mCalamityHelper;
+  /// the saved calamities (its +0xc is the contagion manager)
+  class EEPCalamityHelper *mCalamityHelper;
   /// all 1
   long mUB30[10];
   /// 2

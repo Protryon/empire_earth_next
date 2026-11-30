@@ -908,7 +908,7 @@ void EEPreviewPlacement(const GE2DPoint& inLocation) { ee_units_ghost_body(EE_UN
 // ghost_scratch_view.rs keeps the scratch values (the gate preview's tiles, the turned transformation, the checksum
 // text): it reads mTransformation right after the record and the checksum's Rust set after its vtable pointer
 static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(void*) + sizeof(EeUnitsGhostFields), "the transformation follows the record");
-static_assert(offsetof(ESChecksum, mRust) == sizeof(void*), "the checksum's set follows its vtable pointer");
+static_assert(offsetof(ESChecksum, mRust) == 0, "the checksum is its set pointer (no vtable)");
 
 // The C++ of EEGhostUnit's Rust bodies (ee_units ghost_body.rs; EE_UNITS_GHOST_*): one statement of the originals
 // each, in their order; inGhost the ghost acted on, inA an object or a value, inB and inC values (floats as bits)

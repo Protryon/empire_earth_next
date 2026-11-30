@@ -51,11 +51,11 @@ constexpr static const size_t EE_GAME_SIZE_gTechTree = 88;
 
 constexpr static const size_t EE_GAME_SIZE_gToHitTable = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gAIUnitTargetingTable = 8;
+constexpr static const size_t EE_GAME_SIZE_gAIUnitTargetingTable = 1;
 
 constexpr static const size_t EE_GAME_SIZE_gPathManager = 24;
 
-constexpr static const size_t EE_GAME_SIZE_gContinentManager = 144;
+constexpr static const size_t EE_GAME_SIZE_gContinentManager = 136;
 
 constexpr static const size_t EE_GAME_SIZE_gWorldTable = 32;
 
@@ -1288,8 +1288,6 @@ enum class EeGameCpp : uint32_t {
   PcSaveText,
   PphFields,
   PphPush,
-  PphPlayerChecksum,
-  PphChecksumLocal,
   PphNewComputer,
   PphVerifyType3,
   PphPlayerLoad,
@@ -1476,7 +1474,6 @@ enum class EeGameCpp : uint32_t {
   PsStSetMap,
   PsStSetEnvironmentManager,
   PsRestorableOfEffects,
-  PsRestorableOfCalamities,
   PsRestorableOfEnvironment,
   PsDebugCorrupt,
   PsDataPathFind,
@@ -3622,9 +3619,6 @@ void ee_gamecpp_pph_init(void *helper);
 /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
 void ee_gamecpp_pph_from_world(void *helper,
                                void *world);
-
-/// `EEPPlayerHelper::GetChecksum`: every player's checksum and the local player index.
-void ee_gamecpp_pph_checksum(const void *helper, void *checksum);
 
 /// `EEPPlayerHelper::GetLocalPlayerIndex`: the loaded local player index; 13 unless the chunk was loaded.
 ///

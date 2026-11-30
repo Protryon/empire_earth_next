@@ -85,17 +85,6 @@ pub extern "C" fn ee_gamecpp_pph_from_world(helper: *mut c_void, world: *mut c_v
     f.mMaxPlayers = max as c_ulong;
 }
 
-/// `EEPPlayerHelper::GetChecksum`: every player's checksum and the local player index.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pph_checksum(helper: *const c_void, checksum: *mut c_void) {
-    let helper = helper as P;
-    let n = h(O::PsPphPlayerCount, helper, &[]);
-    for i in 0..n {
-        h(O::PphPlayerChecksum, hp(O::PsPphPlayerAt, helper, &[i]), &[checksum as i64]);
-    }
-    h(O::PphChecksumLocal, checksum as P, &[fields(helper).mLocalPlayerIndex as i64]);
-}
-
 /// `EEPPlayerHelper::GetLocalPlayerIndex`: the loaded local player index; 13 unless the chunk was loaded.
 ///
 /// # Safety

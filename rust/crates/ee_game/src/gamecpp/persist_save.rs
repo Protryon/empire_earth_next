@@ -745,9 +745,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
                 0 => r = 3,
                 c => {
                     super::state::ee_gamecpp_state_set_calamity_helper(st as *mut c_void, c as *mut c_void);
-                    super::state::ee_gamecpp_state_restorable_push(
-                        hp(O::PsRestorableOfCalamities, c, &[]) as *mut c_void
-                    );
+                    super::state::restorable_push_calamities(c);
                     item = 0;
                 }
             },
