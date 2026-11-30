@@ -82,7 +82,7 @@
 #include "ee/EEPGSFormManager.h"
 #include "ee/EECheatCodes.h"
 #include "ee/EEUnit.h"
-#include "ee/EERenderObject.h"
+#include "ee/EEGraphics.h"
 #include "ee/EEFormation.h"
 #include "ee/EEScreensShims.h"
 #include "gx/GX.h"   // GXGameSize

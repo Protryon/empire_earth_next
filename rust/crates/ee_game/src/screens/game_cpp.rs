@@ -225,6 +225,8 @@ use crate::rts::mouse_pointer;
 #[cfg(not(test))]
 use crate::screens::civ_direct;
 #[cfg(not(test))]
+use crate::screens::gfx_direct;
+#[cfg(not(test))]
 use crate::screens::obj_direct;
 #[cfg(not(test))]
 use crate::screens::player_direct;
@@ -585,7 +587,7 @@ shims! {
     fn lobby_copy_clear_load_type() = ee_screenscpp_lobby_copy_clear_load_type;
     fn options_from_lobby_copy() = ee_screenscpp_options_from_lobby_copy;
     // EEUserInterface.cpp's (ui_calls.rs)
-    fn gfx_post_pause() = ee_screenscpp_gfx_post_pause;
+    fn gfx_post_pause() = gfx_direct::post_pause;
     fn gfx_paused() -> bool = uit_direct::gfx_paused;
     fn sleep(milliseconds: u32) = ee_screenscpp_sleep;
     fn pointer_shown() -> bool = mouse_pointer::shown;
@@ -608,7 +610,7 @@ shims! {
     fn rasterizer_deactivate() -> i32 = ee_screenscpp_rasterizer_deactivate;
     fn verify_rasterizer_deactivated(result: i32) = ee_screenscpp_verify_rasterizer_deactivated;
     fn rasterizer_select(index: i32) = ee_screenscpp_rasterizer_select;
-    fn gfx_post_set_rasterizer(screen: i32) = ee_screenscpp_gfx_post_set_rasterizer;
+    fn gfx_post_set_rasterizer(screen: i32) = gfx_direct::post_set_rasterizer;
     fn manager_change_rasterizer() = ee_screenscpp_manager_change_rasterizer;
     fn menu_width() -> u32 = ee_screenscpp_menu_width;
     fn menu_height() -> u32 = ee_screenscpp_menu_height;
@@ -661,17 +663,17 @@ shims! {
     fn set_locale_numeric_english() = ee_screenscpp_set_locale_numeric_english;
     fn set_locale_ctype_c() = ee_screenscpp_set_locale_ctype_c;
     fn query_locale() = ee_screenscpp_query_locale;
-    fn ui_render_object_new() = ee_screenscpp_ui_render_object_new;
-    fn gfx_push_ui_render_object() = ee_screenscpp_gfx_push_ui_render_object;
-    fn gfx_set_flag54(flag: bool) = ee_screenscpp_gfx_set_flag54;
-    fn gfx_post_resume() = ee_screenscpp_gfx_post_resume;
+    fn ui_render_object_new() = gfx_direct::ui_render_object_new;
+    fn gfx_push_ui_render_object() = gfx_direct::push_ui_render_object;
+    fn gfx_set_flag54(flag: bool) = gfx_direct::set_flag54;
+    fn gfx_post_resume() = gfx_direct::post_resume;
     fn fpu_set_precision_53() = ee_screenscpp_fpu_set_precision_53;
     fn fpu_precision_is_53() -> bool = ee_screenscpp_fpu_precision_is_53;
     fn fpu_rounding_mode() -> u32 = ee_screenscpp_fpu_rounding_mode;
     fn fpu_set_rounding_mode(mode: u32) = ee_screenscpp_fpu_set_rounding_mode;
     fn camera_update(seconds: f32) = ee_screenscpp_camera_update;
-    fn gfx_release_scene() = ee_screenscpp_gfx_release_scene;
-    fn gfx_wait_50a() = ee_screenscpp_gfx_wait_50a;
+    fn gfx_release_scene() = gfx_direct::release_scene;
+    fn gfx_wait_50a() = gfx_direct::wait_50a;
     fn physics_post_init() = ee_screenscpp_physics_post_init;
     fn physics_run_owed_ticks() = ee_screenscpp_physics_run_owed_ticks;
     fn physics_init() = ee_screenscpp_physics_init;
@@ -839,14 +841,14 @@ shims! {
     fn mouse_set_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
     fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_mouse_set_bounds;
     fn server_unpause(server: usize) = ee_screenscpp_server_unpause;
-    fn graphics() -> usize = ee_screenscpp_graphics;
-    fn gfx_clear_render_objects() = ee_screenscpp_gfx_clear_render_objects;
+    fn graphics() -> usize = gfx_direct::graphics;
+    fn gfx_clear_render_objects() = gfx_direct::clear_render_objects;
     fn mf_cancel_button_up(rec: usize, event: usize) = obj_direct::mf_cancel_button_up;
     fn mf_cancel_right_button_up(rec: usize, event: usize) = obj_direct::mf_cancel_right_button_up;
     fn mf_main_group_open(rec: usize) = ee_screenscpp_mf_main_group_open;
     fn mf_main_group_clear_l20(rec: usize) = ee_screenscpp_mf_main_group_clear_l20;
-    fn post_graphics_all() = ee_screenscpp_post_graphics_all;
-    fn gfx_fade_in(value: u32) = ee_screenscpp_gfx_fade_in;
+    fn post_graphics_all() = gfx_direct::post_graphics_all;
+    fn gfx_fade_in(value: u32) = gfx_direct::fade_in;
     fn mf_media_load(rec: usize) = ee_screenscpp_mf_media_load;
     fn mf_old_media_unload(rec: usize) = ee_screenscpp_mf_old_media_unload;
     fn shell_op(control: usize, op: u32) = ee_screenscpp_shell_op;
@@ -2785,19 +2787,19 @@ shims! {
     fn uim_has_manager() -> bool = ee_screenscpp_uim_has_manager;
     fn uim_main_form() -> usize = obj_direct::uim_main_form;
     fn uim_main_rust(main: usize, which: u32, a: i64) = ee_screenscpp_uim_main_rust;
-    fn uim_gfx_post_pause() -> bool = ee_screenscpp_uim_gfx_post_pause;
+    fn uim_gfx_post_pause() -> bool = gfx_direct::uim_post_pause;
     fn uim_gfx_paused() -> bool = uit_direct::uim_gfx_paused;
-    fn uim_gfx_post_resume() = ee_screenscpp_uim_gfx_post_resume;
+    fn uim_gfx_post_resume() = gfx_direct::post_resume;
     fn uim_reset_gfx_values() = ee_screens_reset_graphics_values;
     fn uim_capture_event(capture: usize) -> bool = ee_screenscpp_uim_capture_event;
-    fn uim_capture_post(capture: usize) = ee_screenscpp_uim_capture_post;
+    fn uim_capture_post(capture: usize) = gfx_direct::capture_post;
     fn uim_capture_wait(capture: usize) = ee_screenscpp_uim_capture_wait;
     fn uim_capture_event_free(capture: usize) = ee_screenscpp_uim_capture_event_free;
     fn uim_capture_width(capture: usize) -> i64 = ee_screenscpp_uim_capture_width;
     fn uim_capture_surface_release(capture: usize) = ee_screenscpp_uim_capture_surface_release;
     fn uim_capture_delete(capture: usize) = ee_screenscpp_uim_capture_delete;
     fn uim_verify(line: u32) = ee_screenscpp_uim_verify;
-    fn uim_post_gfx_all() = ee_screenscpp_uim_post_gfx_all;
+    fn uim_post_gfx_all() = gfx_direct::post_graphics_all;
     fn uim_error_has_callback(data: usize) -> bool = ee_screenscpp_uim_error_has_callback;
     fn uim_error_callback(data: usize) = ee_screenscpp_uim_error_callback;
     fn uim_delete_form(form: usize) = ee_screenscpp_uim_delete_form;

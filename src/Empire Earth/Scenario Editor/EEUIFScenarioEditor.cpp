@@ -82,8 +82,7 @@
 #include "ee/EEUIMiniMap.h"
 #include "lle/UIFullBackground.h"
 #include "ee/EEGamePreferences.h"
-#include "ee/EERenderObject.h"
-#include "ee/EEROTerrain.h"
+#include "ee/EEGraphics.h"
 #include "ee/EEAmbientSoundManager.h"
 #include "ee/EEMusicManager.h"
 #include "ee/EERandomMapGenerators.h"
@@ -1824,12 +1823,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_DELETE_FULL_BACKGROUND: delete static_cast<UIFullBackground*>(p[0]);
         return 0;
-    case EE_SCREENS_SEFMX_CLEAR_RENDER: gGraphics->PostClearRenderObjects();
-        return 0;
-    case EE_SCREENS_SEFMX_PUSH_BASE_RENDER: gGraphics->PostPushRenderObject(gU56534C);
-        return 0;
-    case EE_SCREENS_SEFMX_POST_GRAPHICS_ALL: EEPostGraphicsAll();
-        return 0;
     case EE_SCREENS_SEFMX_REDRAW_ALL: gUIManager->RedrawAll();
         return 0;
     case EE_SCREENS_SEFMX_CURRENT_FORM_DIRTY: gUIManager->GetCurrentForm()->SetAllControlsDirty();
@@ -1884,8 +1877,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_DRAW_FULL: return (int32_t)static_cast<UIFullBackground*>(p[0])->DrawBackground(GERectangle(f[0], f[1], f[2], f[3]));
     case EE_SCREENS_SEFMX_UNLOAD_BACKGROUND: ((UIFullBackground*)theForm->GetSlot(EE_SCREENS_SEFM_FULL_BACKGROUND))->UnloadBackground();
-        return 0;
-    case EE_SCREENS_SEFMX_FADE_IN: gGraphics->PostFadeIn(0);
         return 0;
     case EE_SCREENS_SEFMX_MUSIC_PAUSE: gMusicManager->Pause();
         return 0;
@@ -1962,8 +1953,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_KEY_JUST_PRESSED: return sSefxKey->JustPressed() ? 1 : 0;
     case EE_SCREENS_SEFMX_KEY_DOWN: return sSefxKey->GetValue() != 0;
-    case EE_SCREENS_SEFMX_GRID: static_cast<EEROTerrain*>(gU56535C)->StepGridMode(i[0] != 0);
-        return 0;
     case EE_SCREENS_SEFMX_MOUSE_X: f[0] = theForm->GetMouseLocation().GetX();
         return 0;
     case EE_SCREENS_SEFMX_MOUSE_Y: f[0] = theForm->GetMouseLocation().GetY();

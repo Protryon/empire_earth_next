@@ -102,8 +102,6 @@
 #include "platform/PlatSim.h"
 #include "lle/NESynchronousClient.h"
 #include "ee/EEClient.h"
-#include "ee/EERenderObject.h"
-#include "ee/EEROUserInterface.h"
 #include "ee/EEDataPreLoading.h"
 #include "ee/EEMusicManager.h"
 #include "ee/EEAmbientSoundManager.h"
@@ -717,7 +715,6 @@ bool EEFindGateWall(const EETileCoordinate& inTile, long& ioDirection);  // 0x21
 void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, long inPlayer);
 void EEPreviewPlacement(const GE2DPoint& inLocation);  // 0x204aba (the calamity's ghost at the mouse) (provisional name)
 // EESetCivBuilderButtonBlinking 0x27fcf0: ee/EmpireEarth.h (Open passes mIsButtonBlinking)
-void EEPostGraphicsAll();                   // 0x10fc0c (Open) (provisional name)
 extern float& gMasterVolume;                 // 0x530830 (the master volume Open restores)
 
 // the information panel's message is the scenario's dialog message (EEUserInterface's message 0x422 hands over an
@@ -976,14 +973,10 @@ extern "C" void ee_screenscpp_mouse_set_bounds(float inLeft, float inTop, float 
 { gMouse->SetBounds(GERectangle(inLeft, inTop, inRight, inBottom)); }
 extern "C" void ee_screenscpp_server_unpause(uintptr_t inServer)
 { reinterpret_cast<EEServer*>(inServer)->UnpauseGame(); }
-extern "C" uintptr_t ee_screenscpp_graphics() { return (uintptr_t)gGraphics; }
-extern "C" void ee_screenscpp_gfx_clear_render_objects() { gGraphics->PostClearRenderObjects(); }
 extern "C" void ee_screenscpp_mf_main_group_open(uintptr_t inRec)
 { ee_screens_main_group_member(static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mMainGroup, EE_SCREENS_MGR_DO_OPEN, NULL, 0); }
 extern "C" void ee_screenscpp_mf_main_group_clear_l20(uintptr_t inRec)
 { static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mMainGroup->mL20 = 0; }
-extern "C" void ee_screenscpp_post_graphics_all() { EEPostGraphicsAll(); }
-extern "C" void ee_screenscpp_gfx_fade_in(uint32_t inValue) { gGraphics->PostFadeIn(inValue); }
 extern "C" void ee_screenscpp_mf_media_load(uintptr_t inRec) { static_cast<EEMedia*>(R(inRec)->mMedia)->LoadMedia(); }
 extern "C" void ee_screenscpp_mf_old_media_unload(uintptr_t inRec) { static_cast<EEMedia*>(R(inRec)->mOldMedia)->UnloadMedia(); }
 extern "C" void ee_screenscpp_shell_op(uintptr_t inControl, uint32_t inOp) { EEUIShell::Op(C(inControl), inOp); }
@@ -2056,11 +2049,8 @@ extern "C" void ee_screenscpp_uim_post_load_game() { gDataPreLoading->PostLoadGa
 extern "C" bool ee_screenscpp_uim_has_manager() { return gUIManager != NULL; }
 extern "C" void ee_screenscpp_uim_main_rust(uintptr_t inMain, uint32_t inWhich, int64_t inA)
 { ((EEUIFMainGame*)inMain)->Rust(inWhich, inA); }
-extern "C" bool ee_screenscpp_uim_gfx_post_pause() { return ee_rts_graphics_post_pause(static_cast<RTSGraphics*>(gGraphics)) == kErrorOK; }
-extern "C" void ee_screenscpp_uim_gfx_post_resume() { gGraphics->PostResume(); }
 extern "C" bool ee_screenscpp_uim_capture_event(uintptr_t inCapture)
 { return TSScheduler::CreateEvent(UIM_CAP(inCapture)->mCaptureComplete) == keseOK; }
-extern "C" void ee_screenscpp_uim_capture_post(uintptr_t inCapture) { gGraphics->PostScreenShot(UIM_CAP(inCapture)); }
 extern "C" void ee_screenscpp_uim_capture_wait(uintptr_t inCapture)
 { UIM_CAP(inCapture)->mCaptureComplete->Wait(kTSWaitInfinite); }
 extern "C" void ee_screenscpp_uim_capture_event_free(uintptr_t inCapture)
@@ -2071,7 +2061,6 @@ extern "C" void ee_screenscpp_uim_capture_surface_release(uintptr_t inCapture)
 extern "C" void ee_screenscpp_uim_capture_delete(uintptr_t inCapture) { delete UIM_CAP(inCapture); }
 extern "C" void ee_screenscpp_uim_verify(uint32_t inLine)
 { ESVerify(__FILE__, inLine, "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK"); }
-extern "C" void ee_screenscpp_uim_post_gfx_all() { EEPostGraphicsAll(); }
 extern "C" bool ee_screenscpp_uim_error_has_callback(uintptr_t inData)
 { return reinterpret_cast<EEUIFErrorCallbackData*>(inData)->mCallback != NULL; }
 extern "C" void ee_screenscpp_uim_error_callback(uintptr_t inData)
@@ -2122,7 +2111,6 @@ extern "C" void ee_screenscpp_ui_translated_key(uintptr_t inText) { gUIManager->
 // statement
 // (C: the main game form section's)
 // shims4
-extern "C" void ee_screenscpp_gfx_post_pause() { ee_rts_graphics_post_pause(static_cast<RTSGraphics*>(gGraphics)); }
 extern "C" void ee_screenscpp_sleep(uint32_t inMilliseconds) { PlatSleep(inMilliseconds); }
 extern "C" void ee_screenscpp_pointer_post_surface(uint32_t inMessage)
 { ee_rts_mouse_pointer_post(inMessage, gRasterizer->GetPrimarySurface(gScreenIndex)); }
@@ -2138,8 +2126,6 @@ extern "C" void ee_screenscpp_rasterizer_release_screen(uint32_t inIndex)
 extern "C" int32_t ee_screenscpp_rasterizer_deactivate() { return (int32_t)(long)ee_dx7r_deactivate(gRasterizer->mDX7); }
 extern "C" void ee_screenscpp_verify_rasterizer_deactivated(int32_t inResult) { ESVERIFY_AT(inResult == keseOK, 252); }
 extern "C" void ee_screenscpp_rasterizer_select(int32_t inIndex) { gRasterizer = GERasterizer::GetRasterizer(inIndex); }
-extern "C" void ee_screenscpp_gfx_post_set_rasterizer(int32_t inScreen)
-{ gGraphics->PostSetRasterizer(gRasterizer, inScreen); }
 extern "C" void ee_screenscpp_manager_change_rasterizer() { gUIManager->ChangeRasterizer(gRasterizer); }
 extern "C" uint32_t ee_screenscpp_menu_width() { return (uint32_t)ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight); }
 extern "C" uint32_t ee_screenscpp_menu_height() { return (uint32_t)EEMenuHeight(); }
@@ -2191,16 +2177,10 @@ extern "C" void ee_screenscpp_set_locale_all(EeScreensShimText inLocale) { setlo
 extern "C" void ee_screenscpp_set_locale_numeric_english() { setlocale(LC_NUMERIC, "English"); }
 extern "C" void ee_screenscpp_set_locale_ctype_c() { setlocale(LC_CTYPE, "C"); }
 extern "C" void ee_screenscpp_query_locale() { setlocale(LC_ALL, NULL); }
-extern "C" void ee_screenscpp_ui_render_object_new() { gU56534C = new EEROUserInterface(gUIManager); }
-extern "C" void ee_screenscpp_gfx_push_ui_render_object() { gGraphics->PostPushRenderObject(gU56534C); }
-extern "C" void ee_screenscpp_gfx_set_flag54(bool inFlag) { gGraphics->PostSetFlag54(inFlag); }
-extern "C" void ee_screenscpp_gfx_post_resume() { gGraphics->PostResume(); }
 extern "C" void ee_screenscpp_fpu_set_precision_53() { UMSetFloatingPointPrecision(kFPPrecision53); }
 extern "C" bool ee_screenscpp_fpu_precision_is_53() { return UMGetFloatingPointPrecision() == kFPPrecision53; }
 extern "C" uint32_t ee_screenscpp_fpu_rounding_mode() { return (uint32_t)UMGetFloatingPointRoundingMode(); }
 extern "C" void ee_screenscpp_fpu_set_rounding_mode(uint32_t inMode) { UMSetFloatingPointRoundingMode(inMode); }
-extern "C" void ee_screenscpp_gfx_release_scene() { gGraphics->PostReleaseScene(); }
-extern "C" void ee_screenscpp_gfx_wait_50a() { ee_gamecpp_gfx_post_50a_and_wait(gGraphics); }
 extern "C" void ee_screenscpp_physics_post_init() { ee_physics_post(gPhysics, 0x509); }
 extern "C" void ee_screenscpp_physics_run_owed_ticks() { ee_physics_run_owed_ticks(gPhysics); }
 extern "C" void ee_screenscpp_physics_init() { ee_physics_init(gPhysics); }
@@ -2241,7 +2221,6 @@ extern "C" int64_t ee_screenscpp_ui_humans()
 // the posts' references and the graphics thread's resume (ee_screens ui_objects_ffi.rs)
 extern "C" void ee_screenscpp_ui_event_reference(void* inEvent) { static_cast<UIEvent*>(inEvent)->Reference(); }
 extern "C" void ee_screenscpp_ui_object_reference(void* inObject) { static_cast<UReferenceCounter*>(inObject)->Reference(); }
-extern "C" void ee_screenscpp_ui_graphics_post_resume() { gGraphics->PostResume(); }
 #undef UG_UI
 #undef UIM
 #undef UIM_CAP

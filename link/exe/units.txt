@@ -12,7 +12,6 @@ b662f b6bd1 Empire Earth/Calamities/EEContagionManager.cpp
 d3ff4 da984 Empire Earth/Data Pre-Loading Thread/EEDataPreLoading.cpp
 d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 10972b 11a1cc Empire Earth/Graphics Thread/EEGraphics.cpp
-11a1cc 11ab55 RTS Engine/Graphics/RTSGraphics.cpp
 11ab55 11b54e RTS Engine/Graphics/RTSMouse.cpp
 11b844 121c78 Empire Earth/Map/EEMap.cpp
 121c78 1240b3 RTS Engine/Map/RTSMap.cpp

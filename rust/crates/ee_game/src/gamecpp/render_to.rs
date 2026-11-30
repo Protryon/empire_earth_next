@@ -89,15 +89,21 @@ fn height_of(r: &GeRectangle) -> f32 {
     r.bottom - r.top
 }
 
+/// The graphics object's record (rts graphics.rs; the object is its record).
+fn record(g: *mut c_void) -> *mut crate::rts::graphics::EeRtsGraphicsFields {
+    g.cast()
+}
+
 /// EEGraphics' constructor body (after RTSGraphics'): the frame lock mode 0, the message-queue-done event, and the
 /// main viewport registered for the Rust readers (ee_gfx input_views.rs).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_gfx_construct(g: *mut c_void) {
-    let g = g as P;
-    // SAFETY: the graphics object's long member
-    unsafe { *(hp(O::GfxLockMode, g, &[]) as *mut c_long) = 0 };
-    let created = h(O::GtQueueDoneCreate, g, &[]);
-    h(O::Verify, 0, &[created, 78]);
+pub fn ee_gamecpp_gfx_construct(g: *mut c_void) {
+    let f = record(g);
+    // SAFETY: the object under construction's record; its event slot
+    let created = unsafe {
+        (*f).mLockMode = 0;
+        ee_base::ts::ee_ts_event_new(core::ptr::addr_of_mut!((*f).mMessageQueueDone).cast(), true) == 0
+    };
+    h(O::Verify, 0, &[created as i64, 78]);
     // SAFETY: gViewport lives as long as the program
     unsafe {
         ee_render::gfx::input_views::ee_gfx_main_viewport_set(
@@ -107,28 +113,45 @@ pub extern "C" fn ee_gamecpp_gfx_construct(g: *mut c_void) {
 }
 
 /// EEGraphics' destructor body: the main viewport unregistered, the scene released, the event destroyed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_gfx_destruct(g: *mut c_void) {
+pub fn ee_gamecpp_gfx_destruct(g: *mut c_void) {
     // SAFETY: a null viewport unregisters it
     unsafe { ee_render::gfx::input_views::ee_gfx_main_viewport_set(std::ptr::null_mut()) };
     super::render_object::ee_gamecpp_ro_release_scene();
-    h(O::GtQueueDoneDestroy, g as P, &[]);
+    // SAFETY: the event the constructor made
+    unsafe { ee_base::ts::ee_ts_event_free((*record(g)).mMessageQueueDone.cast()) };
 }
 
 /// EEGraphics::PostMessage50AAndWait: the queue-done message (0x50a) posted, then a wait until the graphics thread
 /// has handled every earlier message; the post's result.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> c_long {
-    let g = g as P;
-    let result = h(O::GtPost, g, &[0x50a]) as c_long;
-    if result == 0 {
-        h(O::GtQueueDoneWait, g, &[]);
+pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> c_long {
+    #[cfg(not(test))]
+    // SAFETY: the live graphics object and its event
+    unsafe {
+        let result = crate::rts::graphics::post(g, 0x50a, 0, 0);
+        if result == 0 {
+            ee_base::ts::ee_ts_event_wait((*record(g)).mMessageQueueDone.cast(), u32::MAX);
+        }
+        result
     }
-    result
+    #[cfg(test)]
+    {
+        let _ = g;
+        0
+    }
+}
+
+/// `Render(false, false)`: one frame without the mouse pointer or the flip.
+fn render_frame(g: P) {
+    #[cfg(not(test))]
+    // SAFETY: the live graphics object (the graphics thread's)
+    unsafe {
+        crate::rts::graphics::ee_rts_graphics_render(g as *mut c_void, false, false)
+    };
+    #[cfg(test)]
+    let _ = g;
 }
 
 /// EEGraphics::RenderTo (its member forwards here).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
     let (g, capture) = (g as P, capture as P);
     // SAFETY: the capture's members (EEScreenCapture: mWidth, mSurface)
@@ -146,7 +169,7 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
     super::globals::set!(gB529065, true);
     // SAFETY: the capture's mWidth (read and written only here, between C++ calls)
     if unsafe { *width_slot } == -1 {
-        h(O::RtRender, g, &[]);
+        render_frame(g);
         h(O::RtCaptureSetRenderTarget, capture, &[screen]);
     } else {
         let saved_location = super::camera_io::location();
@@ -273,7 +296,7 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
                 super::globals::set!(gB529066, false);
                 super::globals::set!(gCameraFollowing, false);
                 super::globals::set!(gB529068, false);
-                h(O::RtRender, g, &[]);
+                render_frame(g);
                 if destination.bottom > description.mHeight as f32 {
                     destination.bottom = description.mHeight as f32;
                 }

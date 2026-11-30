@@ -71,7 +71,7 @@ HARNESS_HOOKS = [
     ("Empire Earth/Communications/EEMessage.cpp", "void EEStartLoading(EEMRecord* m)"),   # the start (EEMStartLoading::Execute)
     ("Empire Earth/Empire Earth/Empire Earth.cpp",
      "bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)"),
-    ("RTS Engine/Graphics/RTSGraphics.cpp", "unsigned long RTSGraphics::Main(void* inGraphics)"),
+    ("Empire Earth/Graphics Thread/EEGraphics.cpp", "unsigned long EEGraphics::Main(void* inGraphics)"),
 ]
 for _unit, _decl in HARNESS_HOOKS:
     TEST_PROFILES["windowed-software"].setdefault(_unit, []).append(

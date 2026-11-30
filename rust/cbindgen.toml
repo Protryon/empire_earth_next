@@ -71,7 +71,7 @@ exclude = ["EeCxxPlayer", "EeCxxGraphicObject", "EeCxxUnitClass", "EeCxxComplexU
 # the RTS Engine records' C++ pointers (ee_game rts cxx.rs)
 "EeCxxTsThread" = "class TSThread"
 "EeCxxTsEvent" = "class TSEvent"
-"EeCxxRtsGraphics" = "class RTSGraphics"
+"EeCxxRtsGraphics" = "class EEGraphics"
 "EeCxxRtsMouse" = "class RTSMouse"
 "EeCxxGeRasterizer" = "class GERasterizer"
 "EeCxxGeSurface" = "class GESurface"

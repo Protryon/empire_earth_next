@@ -59,11 +59,16 @@ fn pairs(p: &EeGfxRfilPairs) -> &[ee_render::gfx::rfil::EeGfxRfilPair] {
 
 // ---- EEROUserInterface
 
+/// One call on the user interface's render object's UI manager (rts render_objects.rs).
+fn ui_manager(call: ee_ui::managerobj::EeUiManagerCall) {
+    ee_ui::direct::manager_call(crate::rts::render_objects::ui_manager().cast(), call, 0, 0, 0);
+}
+
 /// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
 /// player has a selected unit or a viewed unit).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
-    h(O::GuCopyData, ro as P, &[]);
+    let _ = ro;
+    ui_manager(ee_ui::managerobj::EeUiManagerCall::CopyData);
     let player = hp(O::WorldCurrentPlayer, 0, &[]);
     let active = player != 0
         && ((hp(O::GuSelectedGroup, player, &[]) != 0
@@ -74,7 +79,6 @@ pub extern "C" fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
 
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
 /// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_gu_scene_starting() {
     let zero = view_rectangle(frame_viewport());
     if crate::gamecpp::globals::get!(gFreeCamera) || h(O::GuMainUiState, 0, &[]) == GU_STATE_NO_PANELS {
@@ -101,7 +105,6 @@ pub extern "C" fn ee_gamecpp_gu_scene_starting() {
 
 /// EEROUserInterface::RenderScene: the UI's polygons over the whole render target with fog, lighting, alpha test and
 /// z buffer off, the fog and alpha reference restored (lighting stays off).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
     let r = rast();
     let fog = r.fog();
@@ -122,7 +125,8 @@ pub extern "C" fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
     // SAFETY: the UI's viewport (graphics thread only); the rectangle outlives the call
     unsafe { ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(viewport, &rectangle) };
     r.set_viewport(viewport);
-    h(O::GuDrawPolygons, ro as P, &[]);
+    let _ = ro;
+    ui_manager(ee_ui::managerobj::EeUiManagerCall::DrawPolygons);
     r.set_fog(fog);
     r.set_alpha_ref(alpha_ref);
 }
@@ -142,7 +146,6 @@ fn ui_viewport() -> *mut GeViewport {
 
 /// EEROWater::RenderScene: the water over the terrain (alpha-blended, z test only, no culling, no lighting, the
 /// scene's fog), then the effects' water pass (queue 4); the alpha reference restored.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_wa_render_scene() {
     let r = rast();
     let alpha_ref = r.alpha_ref();
@@ -185,7 +188,6 @@ extern "C" fn gs_effects(_: *mut c_void) {
 /// frame's lists (`mShadows2`, `mUnits2` in their order).
 // `!(x > 0.0)`: a NaN shadow scale casts no shadow, as the C++'s test
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_gs_render_scene() {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
@@ -249,7 +251,6 @@ fn te_media() -> EeGfxTerrainMedia {
 
 /// EEROTerrain::FrameStarting: the sky colours and models, the clouds (a black fog on space maps instead), the fog
 /// of war (all seen for see-all or the free camera), the map's grid runs and the terrain's snapshot.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     super::render_object::ee_gamecpp_ro_fn10c036(ro);
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
@@ -371,7 +372,6 @@ extern "C" fn te_effects(_: *mut c_void) {
 
 /// EEROTerrain::RenderScene: the sky, the terrain, the highlights, the grid, the lines and the ground effects (ee_gfx
 /// ro_terrain.rs), from the frame's snapshot.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
     let (space_map, grid_runs) = {
         let s = snapshot();
@@ -382,7 +382,7 @@ pub extern "C" fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
         space_map,
         draw_clouds: super::global_objects::pref().mDisplayClouds,
         orthographic: orthographic(),
-        grid: h(O::TeGridMode, ro as P, &[]) != 0,
+        grid: { let _ = ro; crate::rts::render_objects::grid_mode() != 0 },
         grid_runs,
         draw_terrain: te_draw,
         draw_highlights: te_highlights,

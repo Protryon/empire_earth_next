@@ -26,17 +26,13 @@ class EEUICSelectUnits;
 // the form's trigger tab: the jump to a combo box's right-clicked entry (EESETSTrigger.cpp; inKind the combo's screen)
 // and the writing-back flag (0x4c3220, = true; set while an entry is written back; provisional name)
 // the globals the editor's C++ shares (Empire Earth.cpp's fonts and render objects, EEGlobals.cpp's screen font)
-class RTSRenderObject;
 extern GEFont* gSeplScreenFont;   // the screen's font while a tab makes its controls
 extern UWideString gSefxText;     // EE_SCREENS_SEFMX_STRING's (the other editor statement hosts' texts too)
 extern GEFont* gU531930;          // 0x531930 .. 0x531938 (Empire Earth.cpp's fonts)
 extern GEFont* gU531934;
 extern GEFont* gU531938;
-extern RTSRenderObject* gU56534C;   // the game's base render object (EERenderObject.cpp)
-extern RTSRenderObject* gU56535C;   // the terrain render object
 extern GEViewport gViewport;
 void EEPreviewPlacement(const GE2DPoint& inLocation);  // 0x204aba (EEGhostUnit.cpp: the ghost at the mouse)
-void EEPostGraphicsAll();          // EERenderObject.cpp: every render object
 
 // The editor statement hosts' helpers: a made object's handle into i0 (low 32 bits) and i1 (high) (the
 // statements' out integers); a text into the caller's buffer of inCapacity bytes, answering its whole length

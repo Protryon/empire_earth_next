@@ -1,13 +1,16 @@
-//! `RTSGraphics`' bodies (LLE round 8, from `src/RTS Engine/Graphics/RTSGraphics.cpp`): the graphics thread's
-//! construction and teardown, one pass of its loop, its messages, the frame (`Render`), the WON lobby's frame
-//! (`RenderLobby`), the render objects' passes, the pause and resume handshakes and the surface chain.
+//! The graphics thread object's engine bodies (LLE round 8, from `src/RTS Engine/Graphics/RTSGraphics.cpp`): the
+//! graphics thread's construction and teardown, one pass of its loop, its messages, the frame (`Render`), the WON
+//! lobby's frame (`RenderLobby`), the render objects' passes, the pause and resume handshakes and the surface chain.
 //!
-//! The class stays C++ (`ee/RTSGraphics.h`: EEGraphics derives from it); its plain members are the record
-//! [`EeRtsGraphicsFields`], a base of the class. The thread and the events are Rust objects (ee_base ts) reached
-//! through their slots; every other call (the rasterizer, the surfaces, the mouse, the UI manager, the render
-//! objects, the lobby's frame, the virtuals) is a one-statement shim of `RTSGraphics.cpp` ([`GraphicsCpp`]).
+//! LLE/UI round 8 folded the original's pair (RTSGraphics, the engine's abstract base, and EEGraphics, the game's one
+//! concrete class) into one class with no virtuals, `EEGraphics` (`ee/EEGraphics.h`); its members are the record
+//! [`EeRtsGraphicsFields`], its only base. The six slots EEGraphics overrode (HandleMessage, RestoreSurfaces,
+//! FrameStarting, SceneStarting, RenderScene, FrameDone) are direct calls into the game's bodies (gamecpp
+//! graphics.rs), which call the engine's here; the render objects are kinds ([`super::render_objects`]). The thread
+//! and the events are Rust objects (ee_base ts) reached through their slots; the rasterizer, the surfaces, the mouse
+//! and the lobby's frame are one-statement shims of `EEGraphics.cpp` ([`GraphicsCpp`]).
 //!
-//! The loop's pass is Rust but its `Sleep(1)` stays in the C++ `RTSGraphics::Main`: the legacy harness's time shim
+//! The loop's pass is Rust but its `Sleep(1)` stays in the C++ `EEGraphics::Main`: the legacy harness's time shim
 //! caps the frame rate at that call by its return address (tools/harness/timeshim.py `RENDER_MAIN`).
 
 use core::ffi::{c_char, c_int, c_long, c_ulong, c_void};
@@ -17,7 +20,8 @@ use ee_base::shim::ShimOut;
 
 use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread, EeCxxUiManager};
 
-/// `RTSGraphics`' plain members (`ee/RTSGraphics.h`), in the class's order: a base of the class.
+/// The graphics thread object's members (`ee/EEGraphics.h`: RTSGraphics' then EEGraphics' own), in the class's order:
+/// the class's only base.
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeRtsGraphicsFields {
@@ -60,11 +64,19 @@ pub struct EeRtsGraphicsFields {
     pub mUIManager: *mut EeCxxUiManager,
     /// RenderLobby: system memory, the lobby frame's size in the back buffer's format
     pub mLobbyFrame: *mut EeCxxGeSurface,
+    /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
+    /// changed by the messages 0x404..0x406)
+    pub mRenderObjects: [u8; 16],
+    pub mRenderObjectCount: usize,
+    /// (EEGraphics' own, named by its ctor's assert) PostMessage50AAndWait waits on it
+    pub mMessageQueueDone: *mut EeCxxTsEvent,
+    /// message 0x502: FrameStarting and FrameDone lock the world by it (volatile)
+    pub mLockMode: c_long,
 }
 
 ee_base::cpp_shims! {
     trait GraphicsCpp;
-    fn fields(graphics: usize) -> *mut EeRtsGraphicsFields = ee_rtsgcpp_fields;
+    fn fields(graphics: usize) -> *mut EeRtsGraphicsFields = rust::fields;
     fn thread_slot(graphics: usize) -> *mut *mut c_void = rust::thread_slot;
     fn render_now_slot(graphics: usize) -> *mut *mut c_void = rust::render_now_slot;
     fn created_slot(graphics: usize) -> *mut *mut c_void = rust::created_slot;
@@ -82,22 +94,20 @@ ee_base::cpp_shims! {
     fn lobby_frame(graphics: usize) -> usize = rust::lobby_frame;
     fn lobby_frame_slot(graphics: usize) -> *mut *mut c_void = rust::lobby_frame_slot;
     fn thread_name() -> *const c_char = ee_rtsgcpp_thread_name;
-    fn handle_message(graphics: usize, message: c_ulong, first: usize, second: usize) = ee_rtsgcpp_handle_message;
-    fn render(graphics: usize, draw_mouse: bool, show_scene: bool) = ee_rtsgcpp_render;
-    fn restore_surfaces(graphics: usize) -> c_long = ee_rtsgcpp_restore_surfaces;
-    fn frame_starting(graphics: usize) = ee_rtsgcpp_frame_starting;
-    fn scene_starting(graphics: usize) = ee_rtsgcpp_scene_starting;
-    fn render_scene(graphics: usize) = ee_rtsgcpp_render_scene;
-    fn frame_done(graphics: usize) = ee_rtsgcpp_frame_done;
-    fn objects_size(graphics: usize) -> usize = ee_rtsgcpp_objects_size;
-    fn object_at(graphics: usize, index: usize) -> usize = ee_rtsgcpp_object_at;
-    fn objects_push(graphics: usize, object: usize) = ee_rtsgcpp_objects_push;
-    fn objects_pop(graphics: usize) = ee_rtsgcpp_objects_pop;
-    fn objects_clear(graphics: usize) = ee_rtsgcpp_objects_clear;
-    fn object_frame_starting(object: usize) = ee_rtsgcpp_object_frame_starting;
-    fn object_scene_starting(object: usize) = ee_rtsgcpp_object_scene_starting;
-    fn object_render_scene(object: usize) = ee_rtsgcpp_object_render_scene;
-    fn object_frame_done(object: usize) = ee_rtsgcpp_object_frame_done;
+    fn handle_message(graphics: usize, message: c_ulong, first: usize, second: usize) = rust::game_handle_message;
+    fn render(graphics: usize, draw_mouse: bool, show_scene: bool) = rust::render;
+    fn restore_surfaces(graphics: usize) -> c_long = rust::game_restore_surfaces;
+    fn frame_starting(graphics: usize) = rust::game_frame_starting;
+    fn scene_starting(graphics: usize) = rust::scene_starting;
+    fn render_scene(graphics: usize) = rust::render_scene;
+    fn frame_done(graphics: usize) = rust::game_frame_done;
+    fn objects_size(graphics: usize) -> usize = rust::objects_size;
+    fn object_at(graphics: usize, index: usize) -> usize = rust::object_at;
+    fn objects_push(graphics: usize, object: usize) = rust::objects_push;
+    fn objects_pop(graphics: usize) = rust::objects_pop;
+    fn objects_clear(graphics: usize) = rust::objects_clear;
+    fn object_pass(object: usize, which: u32) = rust::object_pass;
+    fn raster_restore_all(rasterizer: usize, screen: c_ulong) -> c_long = ee_rtsgcpp_raster_restore_all;
     fn sim_mode() -> bool = ee_rtsgcpp_sim_mode;
     fn lobby_shown() -> bool = ee_rtsgcpp_lobby_shown;
     fn lobby_lock() = ee_rtsgcpp_lobby_lock;
@@ -106,8 +116,8 @@ ee_base::cpp_shims! {
     fn mouse_input_leave() = ee_rtsgcpp_mouse_input_leave;
     fn mouse_refresh_xy() = ee_rtsgcpp_mouse_refresh_xy;
     fn mouse_update() = ee_rtsgcpp_mouse_update;
-    fn ui_current_form(manager: usize) -> usize = ee_rtsgcpp_ui_current_form;
-    fn ui_redraw_all(manager: usize) = ee_rtsgcpp_ui_redraw_all;
+    fn ui_current_form(manager: usize) -> usize = rust::ui_current_form;
+    fn ui_redraw_all(manager: usize) = rust::ui_redraw_all;
     fn raster_secondary(rasterizer: usize, screen: c_ulong) -> usize = ee_rtsgcpp_raster_secondary;
     fn raster_vsync(rasterizer: usize, on: bool, screen: c_ulong) = ee_rtsgcpp_raster_vsync;
     fn raster_overdraw(rasterizer: usize, on: bool, screen: c_ulong) = ee_rtsgcpp_raster_overdraw;
@@ -201,14 +211,82 @@ pub trait GraphicsPlat {
     fn verify(&mut self, ok: bool, line: c_ulong, expression: &'static [u8]);
 }
 
-/// The calls [`GraphicsCpp`] answers in Rust: the record's pointer members (through the one C++ call, `fields`,
-/// that finds the record in the class).
+/// The calls [`GraphicsCpp`] answers in Rust: the record's members (the record is the object), the game's bodies
+/// (gamecpp graphics.rs: were EEGraphics' overrides), the render objects' list and kinds and the UI manager.
 #[cfg(not(test))]
 mod rust {
     use super::*;
+    use crate::gamecpp::graphics as game;
+    use ee_ui::managerobj::EeUiManagerCall;
 
+    pub fn fields(graphics: usize) -> *mut EeRtsGraphicsFields {
+        graphics as *mut EeRtsGraphicsFields
+    }
     fn f(graphics: usize) -> *mut EeRtsGraphicsFields {
-        GraphicsCpp::fields(&mut ee_base::shim::ShimFfi, graphics)
+        fields(graphics)
+    }
+    pub fn game_handle_message(graphics: usize, message: c_ulong, first: usize, second: usize) {
+        let (g, a, b) = (graphics as *mut c_void, first as *mut c_void, second as *mut c_void);
+        game::ee_gamecpp_gfx_handle_message(g, message as u32, a, b)
+    }
+    pub fn render(graphics: usize, draw_mouse: bool, show_scene: bool) {
+        // SAFETY: the live object
+        unsafe { super::render(&mut Ffi, graphics, draw_mouse, show_scene) }
+    }
+    pub fn game_restore_surfaces(graphics: usize) -> c_long {
+        game::ee_gamecpp_gfx_restore_surfaces(graphics as *mut c_void)
+    }
+    pub fn game_frame_starting(graphics: usize) {
+        game::ee_gamecpp_gfx_frame_starting(graphics as *mut c_void)
+    }
+    pub fn scene_starting(graphics: usize) {
+        // SAFETY: the live object
+        unsafe { objects_pass(&mut Ffi, graphics, 1) }
+    }
+    pub fn render_scene(graphics: usize) {
+        // SAFETY: the live object
+        unsafe { objects_pass(&mut Ffi, graphics, 2) }
+    }
+    pub fn game_frame_done(graphics: usize) {
+        game::ee_gamecpp_gfx_frame_done(graphics as *mut c_void)
+    }
+    pub fn objects_size(graphics: usize) -> usize {
+        // SAFETY: the live object's record (the graphics thread's)
+        unsafe { (*f(graphics)).mRenderObjectCount }
+    }
+    pub fn object_at(graphics: usize, index: usize) -> usize {
+        // SAFETY: as `objects_size`
+        unsafe { (*f(graphics)).mRenderObjects[index] as usize }
+    }
+    pub fn objects_push(graphics: usize, object: usize) {
+        // SAFETY: as `objects_size`; a full list (the game pushes six kinds at most) keeps its objects
+        unsafe {
+            let r = &mut *f(graphics);
+            if r.mRenderObjectCount < r.mRenderObjects.len() {
+                r.mRenderObjects[r.mRenderObjectCount] = object as u8;
+                r.mRenderObjectCount += 1;
+            }
+        }
+    }
+    pub fn objects_pop(graphics: usize) {
+        // SAFETY: as `objects_size`
+        unsafe {
+            let r = &mut *f(graphics);
+            r.mRenderObjectCount = r.mRenderObjectCount.saturating_sub(1);
+        }
+    }
+    pub fn objects_clear(graphics: usize) {
+        // SAFETY: as `objects_size`
+        unsafe { (*f(graphics)).mRenderObjectCount = 0 };
+    }
+    pub fn object_pass(object: usize, which: u32) {
+        crate::rts::render_objects::pass(object as u8, which)
+    }
+    pub fn ui_current_form(manager: usize) -> usize {
+        ee_ui::direct::manager_call(manager as _, EeUiManagerCall::CurrentForm, 0, 0, 0) as usize
+    }
+    pub fn ui_redraw_all(manager: usize) {
+        ee_ui::direct::manager_call(manager as _, EeUiManagerCall::RedrawAll, 0, 0, 0);
     }
     pub fn thread_slot(graphics: usize) -> *mut *mut c_void {
         // SAFETY: the live object's record
@@ -545,12 +623,7 @@ pub unsafe fn objects_pass<C: GraphicsCpp>(c: &mut C, graphics: usize, which: u3
     let mut i = 0;
     while i < c.objects_size(graphics) {
         let o = c.object_at(graphics, i);
-        match which {
-            0 => c.object_frame_starting(o),
-            1 => c.object_scene_starting(o),
-            2 => c.object_render_scene(o),
-            _ => c.object_frame_done(o),
-        }
+        c.object_pass(o, which);
         i += 1;
     }
 }
@@ -746,7 +819,7 @@ impl GraphicsPlat for Plat {
         unsafe { ee_base::ts::ee_ts_event_wait(event.cast(), u32::MAX) };
     }
     fn thread_new(&mut self, slot: *mut *mut c_void, parameter: usize) -> c_long {
-        // SAFETY: the C++ object's thread slot; the thread runs the C++ RTSGraphics::Main (its Sleep, see above)
+        // SAFETY: the C++ object's thread slot; the thread runs the C++ EEGraphics::Main (its Sleep, see above)
         unsafe { ee_base::ts::ee_ts_thread_new(slot.cast(), Some(ee_rtsgcpp_main), parameter as *mut c_void, 0, false) }
     }
     fn thread_free(&mut self, thread: *mut c_void) {
@@ -820,14 +893,14 @@ const FP_PRECISION_24: c_ulong = 0x20000;
 
 #[cfg(not(test))]
 extern "C" {
-    /// `RTSGraphics::Main` (the C++ loop over [`ee_rts_graphics_pass`] and `Sleep(1)`).
+    /// `EEGraphics::Main` (the C++ loop over [`ee_rts_graphics_pass`] and `Sleep(1)`).
     fn ee_rtsgcpp_main(graphics: *mut c_void) -> c_ulong;
 }
 
 #[cfg(not(test))]
 use ee_base::shim::ShimFfi as Ffi;
 
-/// `RTSGraphics::RTSGraphics`.
+/// `EEGraphics::EEGraphics`: RTSGraphics' construction, then the game's (gamecpp render_to.rs).
 ///
 /// # Safety
 /// `graphics` is the C++ object under construction.
@@ -855,16 +928,42 @@ pub unsafe extern "C" fn ee_rts_graphics_construct(
             priority,
         )
     }
+    crate::gamecpp::render_to::ee_gamecpp_gfx_construct(graphics);
 }
 
-/// `RTSGraphics::~RTSGraphics`.
+/// `EEGraphics::~EEGraphics`: the game's teardown, then RTSGraphics'.
 ///
 /// # Safety
 /// `graphics` is the C++ object being destroyed.
 #[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn ee_rts_graphics_destruct(graphics: *mut c_void) {
+    crate::gamecpp::render_to::ee_gamecpp_gfx_destruct(graphics);
     unsafe { destruct(&mut Ffi, &mut Plat, graphics as usize) }
+}
+
+/// `RTSGraphics::RestoreSurfaces`: the screen's surfaces restored (the game's restore, gamecpp graphics.rs, calls it
+/// first).
+///
+/// # Safety
+/// `graphics` is the live object.
+#[cfg(not(test))]
+pub unsafe fn engine_restore_surfaces(graphics: *mut c_void) -> c_long {
+    let f = graphics as *mut EeRtsGraphicsFields;
+    // SAFETY: the live object's record
+    let (r, screen) = unsafe { ((*f).mRasterizer as usize, (*f).mScreen) };
+    Ffi.raster_restore_all(r, screen)
+}
+
+/// A message posted to the graphics thread (`mThread->Post(message, first, second, true)`); the post's result.
+///
+/// # Safety
+/// `graphics` is the live object.
+#[cfg(not(test))]
+pub unsafe fn post(graphics: *mut c_void, message: c_ulong, first: usize, second: usize) -> c_long {
+    let f = graphics as *mut EeRtsGraphicsFields;
+    // SAFETY: the live object's thread
+    Plat.thread_post(unsafe { (*f).mThread.cast() }, message, first, second)
 }
 
 /// `RTSGraphics::Main`'s start.
@@ -887,13 +986,12 @@ pub unsafe extern "C" fn ee_rts_graphics_pass(graphics: *mut c_void) -> bool {
     unsafe { main_pass(&mut Ffi, &mut Plat, graphics as usize) }
 }
 
-/// `RTSGraphics::HandleMessage`.
+/// `RTSGraphics::HandleMessage` (the game's, gamecpp graphics.rs, passes it the engine's messages).
 ///
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_handle_message(
+pub unsafe fn ee_rts_graphics_handle_message(
     graphics: *mut c_void,
     message: c_ulong,
     first: *mut c_void,
@@ -907,8 +1005,7 @@ pub unsafe extern "C" fn ee_rts_graphics_handle_message(
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_render(graphics: *mut c_void, draw_mouse: bool, show_scene: bool) {
+pub unsafe fn ee_rts_graphics_render(graphics: *mut c_void, draw_mouse: bool, show_scene: bool) {
     unsafe { render(&mut Ffi, graphics as usize, draw_mouse, show_scene) }
 }
 
@@ -917,8 +1014,7 @@ pub unsafe extern "C" fn ee_rts_graphics_render(graphics: *mut c_void, draw_mous
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_objects_pass(graphics: *mut c_void, which: u32) {
+pub unsafe fn ee_rts_graphics_objects_pass(graphics: *mut c_void, which: u32) {
     unsafe { objects_pass(&mut Ffi, graphics as usize, which) }
 }
 
@@ -993,6 +1089,10 @@ mod tests {
             mU38: core::ptr::null_mut(),
             mUIManager: core::ptr::null_mut(),
             mLobbyFrame: core::ptr::null_mut(),
+            mRenderObjects: [0; 16],
+            mRenderObjectCount: 0,
+            mMessageQueueDone: core::ptr::null_mut(),
+            mLockMode: 0,
         })
     }
 
@@ -1095,6 +1195,6 @@ mod tests {
         unsafe { objects_pass(&mut c, 1, 2) };
         let calls = c.calls();
         assert!(calls.starts_with("fields(1)\nrasterizer(1)\nraster_alpha_ref_zero(112, 2)"));
-        assert!(calls.contains("object_render_scene(5)") && calls.contains("object_render_scene(6)"));
+        assert!(calls.contains("object_pass(5, 2)") && calls.contains("object_pass(6, 2)"));
     }
 }
