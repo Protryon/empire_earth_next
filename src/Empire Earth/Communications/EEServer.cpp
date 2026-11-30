@@ -114,14 +114,11 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     // the connection response: its error, the version, the send-to slot it names, the current tick, the lobby slot
     case O::C11SvNewResponse: return P64(static_cast<NEMessage*>(new NEMRecord(kNetMessageClientConnectionRequestResponse, {(long)a[0], (unsigned char)a[2], (unsigned char)a[1], SV->GetCurrentCommunicationsTick()}, {gGameVersion})));
     case O::C11SvFileClone: return P64(new FSFileSpec(*(FSFileSpec*)p));
-    case O::C11SvXferStatus: SV->ProcessLocalUserInput(new NEMRecord(kNetMessageXferStatus, {(unsigned char)a[0], (unsigned char)a[1], (uint32_t)a[2], (unsigned char)a[3]}), kSlotNone);
-        break;
     // a connection request (a0)
     case O::C11RequestFirewall: SV->mBehindFirewall.insert(std::map<unsigned char, bool>::value_type(REQ->GetOriginatingSlot(), REQ->Get<bool>(0)));
         break;
     case O::C11RequestString: *(UWideString*)p = REQ->GetString((uint32_t)a[1]);
         break;
-    case O::C11RequestChecksum: return (long long)REQ->Get<uint32_t>(3);
     // a lobby slot's player (p)
     case O::C11PlayerDelete: delete GOP;
         break;
@@ -180,9 +177,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::SsSlotInfoServer: return P64(static_cast<NEMessage*>(new EEMRecord(kMessagePlayerSlotInfo, {(unsigned char)a[0], kSlotServer, SS->mBehindFirewall[kSlotServer], EEGetLocalAddress((NEProtocol*)a[1], gGamePreferences.mSettings.GetNetworkAdapter())})));
     case O::SsSlotInfoRecord: return P64(static_cast<NEMessage*>(new EEMRecord(kMessagePlayerSlotInfo, {(unsigned char)a[0], (unsigned char)a[1], SS->mBehindFirewall[(unsigned char)a[1]], WSTR(2)})));
-    case O::SsNewPhysicsTick: return P64(static_cast<NEMessage*>(new NEMRecord(kNetMessagePhysicsTick, {(long long)a[0], (long long)a[1], (long long)a[2], (long long)a[3], (long long)a[4]})));
-    case O::SsConnectionCheckResponse: ((NESynchronousCommunications*)p)->ProcessLocalUserInput(new NEMRecord(kNetMessagePlayerConnectionCheckResponse, {(uint32_t)a[0]}), kSlotNone);
-        break;
     // the messages (a0)
     case O::SsMsgRecord: memcpy((void*)a[1], static_cast<EEMRecord*>(MSG)->mRecord, sizeof(static_cast<EEMRecord*>(MSG)->mRecord));
         break;

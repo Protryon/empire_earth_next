@@ -324,7 +324,8 @@ pub fn take_connection_request(server: P, request: P) {
     let origin = h(O::LcMsgOrigSlot, request, &[]);
     let version = Owned::new(O::StrNew, O::StrFree);
     h(O::C11RequestString, version.0, &[pa(request), 1]);
-    let checksum = h(O::C11RequestChecksum, 0, &[pa(request)]);
+    // the request's fourth member, the binary checksum
+    let checksum = crate::lle::netrecord::value(&mut crate::lle::netrecord::Native, request as usize, 3) as u32 as i64;
     // SAFETY: the server, the player and the version live through the call
     unsafe {
         ee_gamecpp_session(
@@ -439,7 +440,14 @@ pub extern "C" fn ee_gamecpp_server_warning_sound(sound: c_long) {
 pub extern "C" fn ee_gamecpp_server_xfer_status(server: *mut c_void, slot: u8, percent: u8, xfer_id: u32, status: u8) {
     let s = server as P;
     let player = lobby_slot(slot) as i64;
-    h(O::C11SvXferStatus, s, &[player, percent as i64, xfer_id as i64, status as i64]);
+    // ProcessLocalUserInput(new NEMRecord(kNetMessageXferStatus, {player, percent, id, status}), kSlotNone)
+    let values = [player as u8 as u32, percent as u32, xfer_id, status as u32];
+    let message = crate::lle::nemsg::make_fixed(
+        ee_net::msgid::NEMessageID::kNetMessageXferStatus as u8,
+        values.as_ptr(),
+        values.len(),
+    );
+    super::net::net(s as *const c_void).local_input(message as *mut c_void, 0xff);
 }
 
 /// EEServer::ServerSlot48: message 0x12 posted to the UI thread (two zero parameters).

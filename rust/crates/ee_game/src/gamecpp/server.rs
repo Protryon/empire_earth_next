@@ -14,6 +14,7 @@ use ee_sim::netmsg::session::*;
 use super::message::prts;
 use super::session_objs::{ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert};
 use super::{h, hp, net, ptr, session_objs, Owned, O, P};
+use ee_net::msgid::NEMessageID;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
 
@@ -376,8 +377,19 @@ fn send(f: P, v: &[i64; 8]) -> i64 {
             net::global().local_input(message as *mut c_void, SS_SLOT_NONE as u8);
             0
         }
-        EE_NETMSG_SESS_SEND_PHYSICS_TICK => h(O::SsNewPhysicsTick, f, &[v[1], v[2], v[3], v[4], v[5]]),
-        _ => h(O::SsConnectionCheckResponse, comms_of(f), &[v[1]]),
+        // new NEMRecord(kNetMessagePhysicsTick, {the five members})
+        EE_NETMSG_SESS_SEND_PHYSICS_TICK => {
+            let values = [v[1] as u32, v[2] as u32, v[3] as u32, v[4] as u32, v[5] as u32];
+            crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, values.as_ptr(), values.len()) as i64
+        }
+        // ProcessLocalUserInput(new NEMRecord(kNetMessagePlayerConnectionCheckResponse, {id}), kSlotNone)
+        _ => {
+            let id = v[1] as u32;
+            let response =
+                crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePlayerConnectionCheckResponse as u8, &id, 1);
+            net::net(comms_of(f) as *const c_void).local_input(response as *mut c_void, 0xff);
+            0
+        }
     }
 }
 
