@@ -6,7 +6,7 @@ namespace WONAPI {
 // strings and segments (1-based; "<<" a literal '<'): guitext.rs's parse and run
 inline void LobbyAppendFormattedText(TextArea* area,const GUIString& format,
     const GUIString*const* strings,int numStrings,const int* colors,int numColors,
-    Font*const* fonts,int numFonts,TextSegmentBase*const* segments,int numSegments,
+    Font*const* fonts,int numFonts,RefCount*const* segments,int numSegments,
     bool lineBreak)
 {
     EeWonFormatArgs args = { (const void*const*)strings,numStrings,colors,numColors,(void*const*)fonts,numFonts,(void*const*)segments,numSegments };
