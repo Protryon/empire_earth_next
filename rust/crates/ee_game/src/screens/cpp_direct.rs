@@ -100,5 +100,7 @@ pub fn ug_restart_units() {
 
 /// `gGameState.Clear()`.
 pub fn ug_state_clear() {
-    crate::gamecpp::state::ee_gamecpp_state_clear(core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gGameState).cast());
+    crate::gamecpp::state::ee_gamecpp_state_clear(
+        core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gGameState).cast(),
+    );
 }

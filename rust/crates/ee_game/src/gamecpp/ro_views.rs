@@ -382,7 +382,10 @@ pub extern "C" fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
         space_map,
         draw_clouds: super::global_objects::pref().mDisplayClouds,
         orthographic: orthographic(),
-        grid: { let _ = ro; crate::rts::render_objects::grid_mode() != 0 },
+        grid: {
+            let _ = ro;
+            crate::rts::render_objects::grid_mode() != 0
+        },
         grid_runs,
         draw_terrain: te_draw,
         draw_highlights: te_highlights,

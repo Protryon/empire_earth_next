@@ -431,15 +431,15 @@ pub(crate) mod civ_manager_calls;
 pub(crate) mod civ_manager_ffi;
 pub(crate) mod civ_manager_obj;
 pub(crate) mod command_units_ops;
+#[cfg(not(test))]
+pub(crate) mod cpp_direct;
 pub(crate) mod cursor_calls;
 pub(crate) mod dialog_calls;
+#[cfg(not(test))]
+pub(crate) mod gfx_direct;
 pub(crate) mod icon_bar_ops;
 pub(crate) mod lobby_calls;
 pub(crate) mod obj_direct;
-#[cfg(not(test))]
-pub(crate) mod cpp_direct;
-#[cfg(not(test))]
-pub(crate) mod gfx_direct;
 #[cfg(not(test))]
 pub(crate) mod player_direct;
 pub(crate) mod portrait_calls;
