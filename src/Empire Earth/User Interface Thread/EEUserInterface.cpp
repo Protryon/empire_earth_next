@@ -1263,7 +1263,7 @@ extern "C" void ee_screenscpp_mg_box_pair(uintptr_t inGroup, uint32_t inIndex)
 extern "C" void ee_screenscpp_mg_icon_bar_update(uintptr_t inControl)
 { EEUIShell::Op(reinterpret_cast<UIControl*>(inControl), EE_SCREENS_SKOP_IB_UPDATE); }
 extern "C" bool ee_screenscpp_mg_unit_behavior_is(uintptr_t inUnit, int64_t inBehavior)
-{ return MGU(inUnit)->GetComplexUnit()->GetBehavior() == EEUnitBehavior::Get(inBehavior); }
+{ return MGU(inUnit)->GetComplexUnit()->mBehavior == EEUnitBehavior::Get(inBehavior); }
 extern "C" bool ee_screenscpp_mg_object_has_hot_key(uint32_t inIndex)
 { return (UIHotKey*)ee_gamecpp_db_hot_key(EEButtonObject::Get(inIndex)->mHotKeyIndex) != NULL; }
 extern "C" uintptr_t ee_screenscpp_mg_object_hot_key(uint32_t inIndex)

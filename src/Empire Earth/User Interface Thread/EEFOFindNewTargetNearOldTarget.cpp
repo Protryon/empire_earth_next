@@ -331,7 +331,7 @@ extern "C" int64_t ee_units_lf_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     // uu_fill.rs's
     case EE_UNITS_LF_PROJECTILE_ACCELERATION: (*ioF)[0] = UbObj<EEUnitClassUpgrade>(inA)->mUnitClass->mProjectileClass->GetAcceleration(); return 0;
     case EE_UNITS_LF_REPAIRABLE: return UbObj<EEComplexUnit>(inA)->IsRepairable();
-    case EE_UNITS_LF_HEAL_THRESHOLD: (*ioF)[0] = UUUnit(inA)->mUnitClass->GetHealThreshold(); return 0;
+    case EE_UNITS_LF_HEAL_THRESHOLD: (*ioF)[0] = UUUnit(inA)->mUnitClass->mHealThreshold; return 0;
     case EE_UNITS_LF_SET_COUNT: return (int64_t)gUnitSetManager.GetSize();
     case EE_UNITS_LF_SET_CONTAINS: return gUnitSetManager.Contains(UbObj<EEComplexUnit>(inA)->mUnitClass->mUnitType, (unsigned long)inC);
     case EE_UNITS_LF_SOUND_FRAME0: return (int64_t)UUUnit(inA)->GetModel()->mSound1Frames[0];
@@ -676,7 +676,7 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_NO_TARGET_TRACE: EEDebugTrace(">>> SHAWN %d could not find a target.\n", UbObj<EEComplexUnit>(inA)->GetUnitClass()->GetName()); return 0;
     case EE_UNITS_UB_PART_LEFT_OUT: return ee_units_uck_dispatch(EE_UNITS_BODY_IS_PART_LEFT_OUT, (UbObj<EEUnitClass>(inA)), (UbObj<EEComplexUnit>(inB)), 0, 0, 0, NULL) != 0;
     case EE_UNITS_UB_TARGET_IGNORED: return ee_units_cu_small(EE_UNITS_CU_S_DO_IS_TARGET_IGNORED, UbObj<EEComplexUnit>(inA), UbObj<EEComplexUnit>(inB), inC != 0) != 0;
-    case EE_UNITS_UB_LOAD_ATTACK_GOAL: return UUHandle(static_cast<EEUnitGoal*>(EEAttackUnitCast(UbObj<EEComplexUnit>(inA)->GetLoadGoal())));
+    case EE_UNITS_UB_LOAD_ATTACK_GOAL: return UUHandle(static_cast<EEUnitGoal*>(EEAttackUnitCast(UbObj<EEComplexUnit>(inA)->mActiveGoal)));
     case EE_UNITS_UB_LAST_LINKED_CARRIER: return UUHandle(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(UbObj<EEUnitClass>(inA))->GetLastLinkedCarrier(UbObj<EEComplexUnit>(inB)));
     case EE_UNITS_UB_DISTANCE_SQUARED_TO: return (int64_t)UFloatBits(ee_units_cu_distance_squared(&UbObj<EEComplexUnit>(inA)->mPhysicalModel.GetLocation().mMatrix, &UbObj<EEComplexUnit>(inB)->mPhysicalModel.GetLocation().mMatrix));
     // EEGetHelicopterPriestDestination's

@@ -712,8 +712,8 @@ double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoSpaceStationHeight: return gSpaceStationHeight;
     case O::RoUnitStatsScale: return RO_UN->mStats->GetScale();
     case O::RoUnitPhysicalScale: return RO_CX->mPhysicalModel.GetScale();
-    case O::RoClassShadowScale: return RO_UC->GetShadowScale();
-    case O::RoClassF170: return RO_UC->GetF170();
+    case O::RoClassShadowScale: return RO_UC->mShadowScale;
+    case O::RoClassF170: return RO_UC->mL170;
     case O::RoDoppelScale: return RO_DG->GetScale();
     case O::RoGhostScale: return RO_GH->GetScale();
     // round 11, lane A (gamecpp ro_raster.rs)

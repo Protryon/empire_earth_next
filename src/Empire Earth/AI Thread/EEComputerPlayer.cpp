@@ -174,7 +174,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, theComplex->mUnitClass, theComplex, 0, 0, 0, 0.0f);
         return 0;
-    case EE_CP_PLAYER_GROUP_REMOVE: ee_units_group_do(theComplex->GetActiveGroup(), 1, theComplex);
+    case EE_CP_PLAYER_GROUP_REMOVE: ee_units_group_do(theComplex->mActiveGroup, 1, theComplex);
         return 0;
     case EE_CP_PLAYER_LOAD_UNITS: return (int64_t)theGoal->GetNumLoadUnits();
     case EE_CP_PLAYER_HAS_LOAD_UNIT: return theGoal->HasLoadUnit(theComplex) ? 1 : 0;

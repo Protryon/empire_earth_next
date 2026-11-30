@@ -73,7 +73,7 @@ static int64_t EEATCHost(void* inContext, int32_t inOp, void* inUnit, void* inOt
     switch (inOp) {
     case EE_UNITS_ATC_REFERENCE: theUnit->Reference(); return 0;
     case EE_UNITS_ATC_DEREFERENCE: theUnit->Dereference(); return 0;
-    case EE_UNITS_ATC_SET_CLEARANCE: theUnit->SetB342(io->a != 0); return 0;
+    case EE_UNITS_ATC_SET_CLEARANCE: theUnit->mIsClearanceGranted = io->a != 0; return 0;
     case EE_UNITS_ATC_FIND_PASSENGER: return ee_units_cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, theUnit, (unsigned long)io->a, 0, 0);
     case EE_UNITS_ATC_CLEAR_EXITING: theUnit->SetExitingUnitID(-1); return 0;
     case EE_UNITS_ATC_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, theUnit, 1, 0, 0, 0); return 0;

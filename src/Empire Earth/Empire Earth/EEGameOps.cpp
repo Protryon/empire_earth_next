@@ -366,7 +366,7 @@ extern "C" double ee_gamecpp_f(EeGameCpp inOp, uintptr_t p, const int64_t* a, co
     case O::SoVolume: return ((EESoundObject*)p)->GetVolume();
     case O::GeModelRadius: return ((GEModel*)p)->GetBoundingRadius((unsigned long)a[0]);
     case O::GfxEffectSize: return ((EEGraphicEffect*)p)->GetSize();
-    case O::UcInnerSphere: return UC->GetInnerCollisionSphere();
+    case O::UcInnerSphere: return UC->mInnerCollisionSphere;
     case O::UnStatsAttack: return UN->mStats->GetAttack();
     case O::VariantQuakeFactor: return EEGameVariant::GetGameVariant((long)a[0])->GetEarthquakeDamageFactor();
     default: return EEWorldOpF(inOp, p, a, f);

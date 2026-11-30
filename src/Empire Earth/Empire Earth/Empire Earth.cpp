@@ -273,8 +273,8 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     typedef EeGameCpp O;
     switch (inOp) {
     case O::DkModelHeight: return CX->mPhysicalModel.GetModel()->GetBoundingBox(0).GetHeight();
-    case O::DkCameraFocus: return CX->mStats->GetCameraFocus();
-    case O::EcVelocity: return CX->GetVelocity();
+    case O::DkCameraFocus: return CX->mStats->mCameraFocus;
+    case O::EcVelocity: return CX->mVelocity;
     default: return EECore11OpBF(inOp, p, a, f);
     }
 }

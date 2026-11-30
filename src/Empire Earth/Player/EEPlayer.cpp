@@ -732,7 +732,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA: ee_units_uc_call(EE_UNITS_UC_DO_UNLOAD_CLASS_MEDIA, (gUnitClassTable[(size_t)inB]), NULL, 0, 0, 0, NULL, NULL);
         return 0;
-    case EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT: return (int64_t)reinterpret_cast<EEUnitStats*>(static_cast<uintptr_t>(inA))->GetMediaCount();
+    case EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT: return (int64_t)reinterpret_cast<EEUnitStats*>(static_cast<uintptr_t>(inA))->mMediaCount;
     case EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA: ee_units_uc_call(EE_UNITS_UC_DO_LOAD_CLASS_MEDIA, (reinterpret_cast<EEUnitStats*>(static_cast<uintptr_t>(inA))->mUnitClass), NULL, 0, 0, 0, NULL, NULL);
         return 0;
     case EE_UNITS_PLAYER_BODY_GOALS0_SIZE: return (int64_t)theComplex->mGoalQueues[0].mGoals.size();
@@ -948,7 +948,7 @@ double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     switch (inOp) {
     case O::TkEpochCostFactor: return gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor);
     case O::TkCostSetFactor: return TK_VARIANT->GetCostSetFactor();
-    case O::TkStatsCostScale: return ((EEUnitStats*)p)->GetCostScale();
+    case O::TkStatsCostScale: return ((EEUnitStats*)p)->mCostScale;
     case O::TkJitFactor: return gWorld.mGameOptions.mResources == 4 ? gWorldTable.GetFloatValue(kWorldJitManufacturingCostFactorDeathmatch) : gWorldTable.GetFloatValue(kWorldJitManufacturingCostFactor);
     default: return EECore10OpAF(inOp, p, a, f);
     }

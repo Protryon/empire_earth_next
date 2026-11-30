@@ -84,13 +84,13 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
         return 0;
     case EE_CP_HERD_DEREF: theUnit->Dereference();
         return 0;
-    case EE_CP_HERD_SET_HERD: theUnit->SetHerd(reinterpret_cast<EEHerd*>((uintptr_t)inB));
+    case EE_CP_HERD_SET_HERD: theUnit->mHerd = reinterpret_cast<EEHerd*>((uintptr_t)inB);
         return 0;
-    case EE_CP_HERD_SET_GRAZE: theUnit->SetGrazeTime((unsigned long)v[0]);
+    case EE_CP_HERD_SET_GRAZE: theUnit->mGrazeTime = (unsigned long)v[0];
         return 0;
     case EE_CP_HERD_SET_GROWTH: ee_units_cu_body(EE_UNITS_CU_DO_SET_GROWTH, theUnit, UFloatBits(io->f[0]), 0, 0);
         return 0;
-    case EE_CP_HERD_SET_GROW_TIME: theUnit->SetGrowTime((unsigned long)v[0]);
+    case EE_CP_HERD_SET_GROW_TIME: theUnit->mGrowTime = (unsigned long)v[0];
         return 0;
     case EE_CP_HERD_RANDOM_FLOAT: io->f[0] = gPhysics->GetRandom(io->f[0], io->f[1]);
         return 0;
@@ -132,7 +132,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
     case EE_CP_HERD_CREATE_UNIT:
         return (int64_t)EEHerdHandle((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (reinterpret_cast<EEUnitClass*>((uintptr_t)inA)), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)((long)v[0]) | (int64_t)((uint64_t)(uint32_t)((long)v[1]) << 32), (int64_t)((unsigned long)v[2]) * 2 + 0, NULL));
     case EE_CP_HERD_TO_COMPLEX: return (int64_t)EEHerdHandle(EEUnitCast<EEComplexUnit>(reinterpret_cast<EEUnit*>((uintptr_t)inA)));
-    case EE_CP_HERD_SET_TARGET_SEARCH: theUnit->SetTargetSearchTimer((long)v[0]);
+    case EE_CP_HERD_SET_TARGET_SEARCH: theUnit->mTargetSearchTimer = (long)v[0];
         return 0;
     case EE_CP_HERD_HOLD_UNIT: ee_units_cu_small(EE_UNITS_CU_S_DO_HOLD_UNIT, theUnit, EEHerdUnit(inB), 0);
         return 0;
