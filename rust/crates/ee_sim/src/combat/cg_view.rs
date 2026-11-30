@@ -356,6 +356,11 @@ pub(crate) unsafe fn world_context(
                 0
             }
             EE_COMBAT_W_UE_HAS => u64::from(!(*c).mEffect.is_null()),
+            // units round 20 (fork C): `CreateUnitEffect(object, mEffect, NULL, false, 0, 0)` (world effects.rs)
+            EE_COMBAT_W_UE_CREATE => {
+                crate::units::cu_fwd_view::unit_effect(object, (*c).mEffect as u64, false);
+                0
+            }
             EE_COMBAT_W_UE_GET => {
                 let what = crate::units::cu_world::EE_UNITS_CU_DO_GET_EFFECT;
                 let effect = std::ptr::addr_of_mut!((*c).mEffect) as usize as i64;

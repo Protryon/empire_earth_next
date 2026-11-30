@@ -350,6 +350,21 @@ pub(crate) unsafe fn attack_frame_set(unit: u64) -> i32 {
     }
 }
 
+/// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, NULL, keeps_unit, 0, 0)` (world effects.rs: the game's
+/// registered effects)
+pub(crate) fn unit_effect(unit: u64, graphic_effect: u64, keeps_unit: bool) {
+    use crate::world::effects::{effects, EffectPlace, EffectRequest};
+    effects().create(&EffectRequest {
+        graphic_effect,
+        place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 },
+    });
+}
+
+/// `EEGraphicEffect::Get(index)`
+fn graphic_effect(index: u32) -> u64 {
+    crate::world::effects::effects().graphic_effect(index)
+}
+
 /// `gWorld.mClearing`
 fn world_clearing() -> i64 {
     // SAFETY: the hosts run inside the C++ call that holds the world
@@ -395,6 +410,28 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             EE_UNITS_EUM_CLEARING => world_clearing(),
+            // the effects on the unit (world effects.rs; the class's from its links record)
+            EE_UNITS_EU_SPARKS => {
+                unit_effect(unit, (*links(unit)).mImpactSparksEffect as u64, false);
+                0
+            }
+            EE_UNITS_EU_BLOOD => {
+                unit_effect(unit, (*links(unit)).mImpactBloodEffect as u64, false);
+                0
+            }
+            EE_UNITS_EU_DEATH_EFFECT => {
+                unit_effect(unit, (*links(unit)).mDeathEffect as u64, false);
+                0
+            }
+            EE_UNITS_EU_EFFECT_ON_SELF => {
+                unit_effect(unit, a, false);
+                0
+            }
+            EE_UNITS_EU_ICBM_EXPLOSION => {
+                // kGraphicEffectAircraftExplosion
+                unit_effect(unit, graphic_effect(207), false);
+                0
+            }
             EE_UNITS_EU_HAS_UNDER_ATTACK => {
                 let complex = (*uf(unit)).mComplexUnit as u64;
                 i64::from(find_action(complex, ACTION_UNDER_ATTACK) != 0)
@@ -656,6 +693,17 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_AFFECTING_SIZE | EE_UNITS_CU_AFFECTING_COUNT => (*cx(unit)).mAffectingAreaEffects.mCount as i64,
             EE_UNITS_CU_AREA_EFFECTS_SIZE | EE_UNITS_CU_AREA_EFFECT_COUNT => (*cx(unit)).mAreaEffects.mCount as i64,
             EE_UNITS_CU_WORLD_CLEARING => world_clearing(),
+            // the effects (world effects.rs)
+            EE_UNITS_CU_DISBAND_EFFECT => {
+                // kGraphicEffectDisbandUnitEmitter, kept by its unit
+                unit_effect(unit, graphic_effect(188), true);
+                0
+            }
+            EE_UNITS_CU_TELEPORT_IN_EFFECT => {
+                // kGraphicEffectCalamityTeleportIn
+                unit_effect(a, graphic_effect(180), false);
+                0
+            }
             EE_UNITS_CU_T_CAPTURE_IN_REACH => {
                 let tag = (*cx(unit)).mWeaponTagPoint as u64 as u32;
                 crate::combat::cg_query::ee_combat_capture_read_of(
