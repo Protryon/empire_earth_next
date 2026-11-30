@@ -28,7 +28,6 @@
 #include "lle/UIBitmap.h"
 #include "lle/FSChunk.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"

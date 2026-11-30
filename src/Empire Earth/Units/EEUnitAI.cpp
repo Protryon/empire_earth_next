@@ -18,7 +18,6 @@
 #include "ee/EEPhysics.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEMap.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEGraphicObject.h"
 #include "ee/EEComputerPlayer.h"

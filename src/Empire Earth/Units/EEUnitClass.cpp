@@ -19,7 +19,6 @@
 #include "ee/EEEnvironmentManager.h"
 #include "ee/EEUGRust.h"
 #include "ee/EEAEManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEMiniMap.h"

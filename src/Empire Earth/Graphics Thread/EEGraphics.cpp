@@ -14,7 +14,6 @@
 #include "lle/UIForm.h"
 #include "rust/render/gfx.h"
 #include "lle/UIManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEUnit.h"

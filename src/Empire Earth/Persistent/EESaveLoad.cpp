@@ -29,7 +29,6 @@
 #include "lle/FSArchive.h"
 #include "ee/EEGameStateLoader.h"
 #include "ee/EEPSaveGameHeader.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPWorldHelper.h"
 #include "ee/EEUIManager.h"

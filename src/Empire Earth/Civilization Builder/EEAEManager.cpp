@@ -19,7 +19,6 @@
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/EEMap.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEUnitCollector.h"
 #include "ee/EEUUUnitFunctor.h"

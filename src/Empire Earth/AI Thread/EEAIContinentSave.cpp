@@ -33,7 +33,6 @@
 #include "lle/U2DSparseArray.h"
 #include "lle/U2DPolygon.h"
 #include "ee/EEPlayer.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEAIContinent.h"
 #include "ee/EEAIPathSubSector.h"

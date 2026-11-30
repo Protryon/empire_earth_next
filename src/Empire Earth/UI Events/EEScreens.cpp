@@ -35,7 +35,6 @@
 #include "ee/EEDatabaseTables.h"
 #include "ee/EECommunications.h"
 #include "ee/EEGameState.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEGamePreferences.h"
 #include "ee/EEServer.h"

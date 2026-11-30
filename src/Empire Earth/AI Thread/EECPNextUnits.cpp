@@ -38,7 +38,6 @@
 #include "ee/EEMap.h"
 #include "ee/EEMapDimensions.h"
 #include "ee/EEInfluenceTable.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEUnitBehavior.h"
 #include "ee/EEUGRust.h"

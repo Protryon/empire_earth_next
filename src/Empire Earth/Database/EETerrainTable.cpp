@@ -151,7 +151,6 @@ static_assert(kStageOpModulate == 2 && kAddressingClamp == 0 && kMipFilterNone =
 // the lookup's classes (included after the table's init chain, as EETerrainTable.cpp does)
 #include "ee/EEUnit.h"
 #include "ee/EEPlayer.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EERulesWorld.h"
 #include "ee/EECombatFormulas.h"

@@ -32,7 +32,6 @@
 #include "ee/EEUnit.h"
 #include "ee/EEUGRust.h"
 #include "ee/EEUnitSetManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EECombatGoals.h"
 #include "ee/EEGraphics.h"
