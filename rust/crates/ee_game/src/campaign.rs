@@ -133,8 +133,6 @@ pub enum EeCampaignCpp {
     PersistentLoad,
     /// the restorable's scenario manager, or 0
     PersistentManager,
-    ManagerEffects,
-    ManagerEffect,
     /// a media effect that plays a sound or sends a dialogue
     EffectIsSound,
     /// the effect's file name into the sink a0
@@ -903,8 +901,12 @@ fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
         if manager != 0 {
             result = true;
             let mut missing = Vec::new();
-            for i in 0..h(O::ManagerEffects, manager, &[]) {
-                let effect = h(O::ManagerEffect, manager, &[i]) as P;
+            let effects = ee_sim::scenario::entry::manager_list(
+                manager as usize as *mut std::ffi::c_void,
+                ee_sim::scenario::lists::EE_SCENARIO_LIST_EFFECTS,
+            );
+            for effect in effects {
+                let effect = effect as P;
                 if !list_effect_sound(effect, files, &mut missing, prefixed) {
                     result = false;
                     wide_append(error, &missing);

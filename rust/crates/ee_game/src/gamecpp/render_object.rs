@@ -858,7 +858,7 @@ impl FillHost for GameFill {
         for i in 0..h(O::RoUnitAreaEffectCount, unit, &[]) {
             if RO_AE_MORALE.contains(&h(O::RoUnitAreaEffectKind, unit, &[i])) {
                 morale.found = true;
-                morale.strength = h(O::RoUnitAreaEffectStrength, unit, &[i]) as u32;
+                morale.strength = h(O::RoUnitAreaEffectStrength, unit, &[i]) as std::ffi::c_ulong;
                 break;
             }
         }

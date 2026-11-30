@@ -77,6 +77,8 @@ mod sys {
         pub dwDeviceRenderBitDepth: c_ulong,
     }
 
+    /// `GXRECT` (`long` on each platform). `gx_device_clear` reads this. A window blit is a Windows `RECT`
+    /// (`int32_t` even on LP64); that one is [`crate::gx::abi::Rect`], not this struct.
     #[repr(C)]
     #[derive(Clone, Copy, Default)]
     pub struct GxRect {
@@ -190,16 +192,16 @@ mod sys {
         pub fn gx_surface_get_attached(surface: *mut c_void, caps: *mut [c_ulong; 2], out: *mut *mut c_void) -> c_long;
         pub fn gx_surface_blt(
             surface: *mut c_void,
-            destination: *const GxRect,
+            destination: *const crate::gx::abi::Rect,
             source: *mut c_void,
-            source_rect: *const GxRect,
+            source_rect: *const crate::gx::abi::Rect,
             flags: c_ulong,
             fx: *const GxBltFx,
         ) -> c_long;
         pub fn gx_surface_flip(surface: *mut c_void, flags: c_ulong) -> c_long;
         pub fn gx_surface_lock(
             surface: *mut c_void,
-            rect: *const GxRect,
+            rect: *const crate::gx::abi::Rect,
             out: *mut GxSurfaceDesc,
             flags: c_ulong,
         ) -> c_long;
@@ -341,8 +343,14 @@ fn rect_c(r: IRect) -> GxRect {
     GxRect { x1: r.left as c_long, y1: r.top as c_long, x2: r.right as c_long, y2: r.bottom as c_long }
 }
 
-fn rect_ptr(r: &Option<GxRect>) -> *const GxRect {
-    r.as_ref().map_or(core::ptr::null(), |p| p as *const GxRect)
+/// Windows `RECT` (`platform/wintypes.h`: `LONG` is `int32_t`). `gx_surface_blt` reads 16 bytes. A `GXRECT`
+/// (`long`, 32 bytes here) put the right and bottom past the end, so the blit was read as 0,0,0,0.
+fn win_rect(r: IRect) -> crate::gx::abi::Rect {
+    crate::gx::abi::Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+}
+
+fn rect_ptr<T>(r: &Option<T>) -> *const T {
+    r.as_ref().map_or(core::ptr::null(), |p| p as *const T)
 }
 
 fn pixel_format(p: &GxPixelFormat) -> PixelFormat {
@@ -469,8 +477,8 @@ impl Gx for RawGx {
         flags: u32,
         fill: Option<u32>,
     ) -> i32 {
-        let d = dst.map(rect_c);
-        let sr = src_rect.map(rect_c);
+        let d = dst.map(win_rect);
+        let sr = src_rect.map(win_rect);
         let fx =
             fill.map(|c| GxBltFx { dwSize: core::mem::size_of::<GxBltFx>() as c_ulong, dwFillColor: c as c_ulong });
         unsafe {

@@ -217,10 +217,10 @@ pub(crate) fn prv_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             let (mut system, mut game): (std::ffi::c_long, std::ffi::c_long) = (0, 0);
             // SAFETY: the locals
             unsafe { prv::ee_won_lobbyprv_tou_times(&mut system, &mut game) };
-            // SAFETY: the op's two int32 outputs (the caller's locals)
+            // SAFETY: the op's two int32 outputs (the caller's locals); `as _`: a C long is i32 on Windows, i64 on LP64
             unsafe {
-                *(a as *mut i32) = system;
-                *(b as *mut i32) = game;
+                *(a as *mut i32) = system as _;
+                *(b as *mut i32) = game as _;
             }
         }
         _ => return None,

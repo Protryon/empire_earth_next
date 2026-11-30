@@ -94,7 +94,8 @@ pub(crate) struct FakeNode {
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakeMap {
-    pub(crate) vptr: usize,
+    /// FSPersistent's vtable pointer and tag (heads.rs MapHead's `persistent`, padded to two words)
+    pub(crate) persistent: [usize; 2],
     pub(crate) rts: EeUnitsRtsMapFields,
     pub(crate) fields: EeUnitsMapFields,
     pub(crate) tiles: usize,
@@ -114,7 +115,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
-        map_fields: offset_of!(FakeMap, fields) as u64,
         unit_class: offset_of!(FakeUnit, class) as u64,
         unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
         unit_stats: offset_of!(FakeUnit, stats) as u64,

@@ -15,7 +15,6 @@
 #include "ee/EEPlayer.h"
 #include "ee/EECombatFormulas.h"
 #include "ee/EECombatGoals.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEMiniMap.h"
