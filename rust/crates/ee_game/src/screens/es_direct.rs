@@ -43,14 +43,7 @@ fn plain<T>(slot: S) -> *mut T {
 fn ui_post(message: u32, p1: usize, p2: usize) -> c_long {
     let ui = get!(gUserInterface) as *const _;
     // SAFETY: the live UI object (its record heads it)
-    unsafe {
-        crate::screens::ui_objects_ffi::ee_screens_ui_post(
-            ui,
-            message,
-            p1 as *mut c_void,
-            p2 as *mut c_void,
-        )
-    }
+    unsafe { crate::screens::ui_objects_ffi::ee_screens_ui_post(ui, message, p1 as *mut c_void, p2 as *mut c_void) }
 }
 
 /// A global reference's storage (`gobj::gX.0`: the member it names).
@@ -286,7 +279,11 @@ mod plat {
         pub fn PlatWindowSetFixedSize(window: *mut core::ffi::c_void, fixed: i32);
         pub fn PlatWindowSetFullscreen(window: *mut core::ffi::c_void, fullscreen: i32) -> i32;
         pub fn PlatWindowSetSize(window: *mut core::ffi::c_void, width: i32, height: i32);
-        pub fn PlatWindowGetDisplayLogicalSize(window: *mut core::ffi::c_void, width: *mut i32, height: *mut i32) -> i32;
+        pub fn PlatWindowGetDisplayLogicalSize(
+            window: *mut core::ffi::c_void,
+            width: *mut i32,
+            height: *mut i32,
+        ) -> i32;
     }
 }
 
@@ -324,11 +321,7 @@ pub fn post_event(event: usize) {
     let ui = get!(gUserInterface) as *const _;
     // SAFETY: the live UI object; the event a live C++ event
     unsafe {
-        crate::screens::ui_objects_ffi::ee_screens_ui_post_event(
-            ui,
-            event as *mut c_void,
-            core::ptr::null_mut(),
-        )
+        crate::screens::ui_objects_ffi::ee_screens_ui_post_event(ui, event as *mut c_void, core::ptr::null_mut())
     };
 }
 
@@ -456,7 +449,10 @@ pub fn send_full_player(index: u32) {
     let slot = gobj::opt_slot(records::lobby_options_ptr(), index);
     // SAFETY: the lobby options' live slot and its name
     let message = unsafe {
-        crate::gamecpp::mrecord::ee_gamecpp_new_full_player(slot as *const _, gobj::opt_slot_name(records::lobby_options_ptr(), index) as *const c_void)
+        crate::gamecpp::mrecord::ee_gamecpp_new_full_player(
+            slot as *const _,
+            gobj::opt_slot_name(records::lobby_options_ptr(), index) as *const c_void,
+        )
     };
     guaranteed_local(message);
 }
@@ -465,8 +461,9 @@ pub fn send_full_player(index: u32) {
 pub fn send_full_options() {
     let o = records::lobby_options_ptr();
     // SAFETY: the lobby options and their map type
-    let message =
-        unsafe { crate::gamecpp::mrecord::ee_gamecpp_new_full_options(o as *const _, (o + gobj::OPT_MAP_TYPE) as *const c_void) };
+    let message = unsafe {
+        crate::gamecpp::mrecord::ee_gamecpp_new_full_options(o as *const _, (o + gobj::OPT_MAP_TYPE) as *const c_void)
+    };
     guaranteed_local(message);
 }
 
@@ -602,10 +599,13 @@ pub fn uh_intro_has_media() -> bool {
 /// `AddChatLogEntry(GEColor(1, 1, 1), " > ", text, kWorldChatLogDisplayTime * 3, 2)`: posted as message 0x418.
 fn chat_log_line(t: crate::screens::game_cpp::EeScreensShimText) {
     let text = str_direct::shim_c_text(t);
-    let time = ee_data::tables::ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32)
-        .mLongValue
-        .wrapping_mul(3);
-    let head = crate::screens::chat_log_ffi::EeScreensChatLogHead { colour: [1.0, 1.0, 1.0], kind: 2, time: time as u32 };
+    let time = ee_data::tables::ee_data_world_entry(
+        ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32,
+    )
+    .mLongValue
+    .wrapping_mul(3);
+    let head =
+        crate::screens::chat_log_ffi::EeScreensChatLogHead { colour: [1.0, 1.0, 1.0], kind: 2, time: time as u32 };
     let entry = crate::screens::chat_log_ffi::ee_screens_chat_entry_new(
         head,
         c" > ".as_ptr(),
@@ -848,8 +848,10 @@ pub fn settings_window_mode() -> u32 {
 
 /// `gWorldTable.GetLongValue(kWorldCivilizationBuilderPoints)`.
 pub fn civ_builder_points() -> i32 {
-    ee_data::tables::ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints as u32)
-        .mLongValue
+    ee_data::tables::ee_data_world_entry(
+        ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints as u32,
+    )
+    .mLongValue
 }
 
 /// `ee_campaign_update_checksum(EECampaignFormManager::Get())`.
@@ -947,7 +949,9 @@ pub fn gv_speed_high() -> f32 {
 /// `gWorld.mGameOptions`' plain members.
 fn world_options<'a>() -> &'a mut crate::app::game_options::EeAppOptionsFields {
     // SAFETY: the world's game options live for the process; their plain members head them
-    unsafe { &mut *(records::world_options_ptr(records::g_world()) as *mut crate::app::game_options::EeAppOptionsFields) }
+    unsafe {
+        &mut *(records::world_options_ptr(records::g_world()) as *mut crate::app::game_options::EeAppOptionsFields)
+    }
 }
 
 /// `gWorld.mGameOptions.GetLockSpeed()`.
@@ -1100,13 +1104,17 @@ pub fn tp_load_scenario_name(text: EeScreensShimText) {
 /// `ee_screens_save_send(EEScratch<UIForm*>(kScratchSaveObject))`.
 pub fn rc_save_send() {
     // SAFETY: the pending save's message
-    unsafe { crate::screens::question_answers_ffi::ee_screens_save_send(ptr_slot(S::kScratchSaveObject) as *mut c_void) }
+    unsafe {
+        crate::screens::question_answers_ffi::ee_screens_save_send(ptr_slot(S::kScratchSaveObject) as *mut c_void)
+    }
 }
 
 /// `ee_screens_save_post(EEScratch<UIForm*>(kScratchSaveObject))`.
 pub fn rc_save_post() {
     // SAFETY: the pending save's action
-    unsafe { crate::screens::question_answers_ffi::ee_screens_save_post(ptr_slot(S::kScratchSaveObject) as *mut c_void) }
+    unsafe {
+        crate::screens::question_answers_ffi::ee_screens_save_post(ptr_slot(S::kScratchSaveObject) as *mut c_void)
+    }
 }
 
 // ---- the world's camera (`gWorld.mCameraControl`: gamecpp camera_io.rs's paths) and the selection

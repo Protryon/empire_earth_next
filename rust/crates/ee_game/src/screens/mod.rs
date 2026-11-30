@@ -438,10 +438,10 @@ pub(crate) mod civ_manager_obj;
 pub(crate) mod command_units_ops;
 #[cfg(not(test))]
 pub(crate) mod cpp_direct;
-#[cfg(not(test))]
-pub(crate) mod es_direct;
 pub(crate) mod cursor_calls;
 pub(crate) mod dialog_calls;
+#[cfg(not(test))]
+pub(crate) mod es_direct;
 #[cfg(not(test))]
 pub(crate) mod gfx_direct;
 pub(crate) mod icon_bar_ops;
