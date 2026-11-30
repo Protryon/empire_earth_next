@@ -388,6 +388,7 @@
 #include "rust/won_net/udpops.h"
 #include "rust/won_net/userstatus.h"
 #include "rust/won_net/verop.h"
+#include "rust/won_net/virt.h"
 #include "rust/won_net/wonfile.h"
 
 #endif  // EE_RUST_H

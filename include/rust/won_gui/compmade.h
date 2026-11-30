@@ -7,15 +7,6 @@
 #include <stdint.h>
 #include <stddef.h>
 
-/// The kind of a Rust-made text list item (`new TextListItem(text)`; after the component classes).
-constexpr static const uint32_t EE_WON_RC_TEXT_ITEM = 11;
-
-/// The kind of a Rust-made `TextSegment` (R6 WON GUI round 49: a text area's `new TextSegment`).
-constexpr static const uint32_t EE_WON_RC_SEGMENT = 13;
-
-/// The kind of a Rust-made `TreeItem` (R6 WON GUI round 49: a tree's `new TreeItem`).
-constexpr static const uint32_t EE_WON_RC_TREE_ITEM = 17;
-
 /// The class of a Rust-made component (its kind as a Rust RefCount: guistrobj.rs's texts are 0, ..., compobj.rs's
 /// component events 5).
 enum class EeWonMadeClass : uint32_t {

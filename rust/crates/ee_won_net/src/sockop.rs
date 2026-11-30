@@ -263,7 +263,9 @@ pub unsafe extern "C" fn ee_won_socketop_new(
     core: *const crate::cppcore::EeWonCoreHooks,
 ) -> *mut EeWonSocketOp {
     crate::cppcore::bind(core);
-    Box::into_raw(Box::new(EeWonSocketOp::new(op, &crate::cppcore::NATIVE_SOCKOP)))
+    let o = Box::into_raw(Box::new(EeWonSocketOp::new(op, &crate::cppcore::NATIVE_SOCKOP)));
+    crate::objreg::enter(op, crate::cppcore::EeWonCoreObject::SocketOp, o.cast());
+    o
 }
 
 /// Frees the op object (the socket's reference goes).
@@ -273,6 +275,7 @@ pub unsafe extern "C" fn ee_won_socketop_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_socketop_free(o: *mut EeWonSocketOp) {
     if !o.is_null() {
+        crate::objreg::leave(o as *const std::ffi::c_void);
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(o) });
     }

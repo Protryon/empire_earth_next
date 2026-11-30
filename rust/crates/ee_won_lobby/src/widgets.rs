@@ -30,15 +30,15 @@ use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
 use crate::lobbypopup::EeWonLobbyPopupOp as POp;
 use crate::scrolltext::EeWonScrollTextCall as ST;
 
-fn input<'a>(a: isize) -> Option<&'a EeWonInput> {
+pub(crate) fn input<'a>(a: isize) -> Option<&'a EeWonInput> {
     // SAFETY: the kind's type; the caller holds the control for the call
     unsafe { get(a, Kind::Input) }
 }
-fn button<'a>(a: isize) -> Option<&'a EeWonButton> {
+pub(crate) fn button<'a>(a: isize) -> Option<&'a EeWonButton> {
     // SAFETY: as `input`
     unsafe { get(a, Kind::Button) }
 }
-fn combo<'a>(a: isize) -> Option<&'a EeWonComboBox> {
+pub(crate) fn combo<'a>(a: isize) -> Option<&'a EeWonComboBox> {
     // SAFETY: as `input`
     unsafe { get(a, Kind::Combo) }
 }
@@ -47,11 +47,11 @@ pub(crate) fn combo_insert(combo_box: isize, item: isize, pos: isize) -> Option<
     combo(combo_box)?.call(EeWonComboCall::InsertItem, item, pos, 0);
     Some(())
 }
-fn list<'a>(a: isize) -> Option<&'a EeWonList> {
+pub(crate) fn list<'a>(a: isize) -> Option<&'a EeWonList> {
     // SAFETY: as `input`
     unsafe { get(a, Kind::List) }
 }
-fn multi<'a>(a: isize) -> Option<&'a EeWonMulti> {
+pub(crate) fn multi<'a>(a: isize) -> Option<&'a EeWonMulti> {
     // SAFETY: as `input`
     unsafe { get(a, Kind::Multi) }
 }
@@ -67,11 +67,11 @@ fn node<'a>(a: isize) -> Option<&'a EeWonTNode> {
     // SAFETY: as `input`
     unsafe { get(a, Kind::TreeNode) }
 }
-fn dialog_obj<'a>(a: isize) -> Option<&'a EeWonDialog> {
+pub(crate) fn dialog_obj<'a>(a: isize) -> Option<&'a EeWonDialog> {
     // SAFETY: as `input`
     unsafe { get(a, Kind::Dialog) }
 }
-fn container<'a>(a: isize) -> Option<&'a EeWonContainer> {
+pub(crate) fn container<'a>(a: isize) -> Option<&'a EeWonContainer> {
     // SAFETY: as `input`
     unsafe { get(a, Kind::Container) }
 }
@@ -83,12 +83,12 @@ pub(crate) fn relayout(c: isize) -> Option<isize> {
 }
 
 /// A void call's answer (the call made, 0).
-fn zero(_: isize) -> isize {
+pub(crate) fn zero(_: isize) -> isize {
     0
 }
 
 /// Component's non-virtual call `k` on `c` (the C++ inline `KCall`).
-fn comp(c: isize, k: K, x: isize, y: isize) -> isize {
+pub(crate) fn comp(c: isize, k: K, x: isize, y: isize) -> isize {
     Comp::new(host()).call(c, k, x, y, 0)
 }
 
@@ -97,7 +97,7 @@ fn comp(c: isize, k: K, x: isize, y: isize) -> isize {
 pub(crate) fn kcall(c: isize, k: K, x: isize, y: isize) -> isize {
     kcall3(c, k, x, y, 0)
 }
-fn kcall3(c: isize, k: K, x: isize, y: isize, z: isize) -> isize {
+pub(crate) fn kcall3(c: isize, k: K, x: isize, y: isize, z: isize) -> isize {
     // SAFETY: the caller holds the live component; the game's component host answers its calls out
     unsafe { ee_won_gui::compobj::ee_won_comp_call(c as *mut std::ffi::c_void, host(), k, x, y, z) }
 }
@@ -119,7 +119,7 @@ const LABEL_WRAP_AT: usize = 72;
 
 /// `((Label*)label)->SetText(GUIString(data), invalidate)`: the wrapped text set, then the Rust label's steps.
 /// `data` a live text (NULL: a new empty one).
-fn label_set(label: isize, data: isize, invalidate: bool) -> Option<isize> {
+pub(crate) fn label_set(label: isize, data: isize, invalidate: bool) -> Option<isize> {
     let l = labelobj(label)?;
     let held = if data == 0 { crate::lobbytext::held_units(&[]) } else { 0 };
     let text = if data == 0 { held } else { data };
@@ -138,20 +138,20 @@ fn label_set(label: isize, data: isize, invalidate: bool) -> Option<isize> {
 }
 
 /// Where a C++ `Font` keeps its platform font (`mRust`; LobbyNetCtrlHost.cpp asserts it).
-const FONT_RUST_AT: usize = 56;
+pub(crate) const FONT_RUST_AT: usize = 56;
 
 /// Where a C++ `ListArea` keeps its font (`mFont`, a `SmartPtr<Font>`) and its selection colour (`mSelColor`, an
 /// `EeWonSelColor`); a MultiListArea's are the same (LobbyNetCtrlHost.cpp asserts them).
-const LIST_FONT_AT: usize = 144;
+pub(crate) const LIST_FONT_AT: usize = 144;
 const LIST_SEL_AT: usize = 152;
 /// Where a C++ `TextListItem` keeps its font and its image (`mFont`, `mImage`; LobbyNetCtrlHost.cpp asserts them).
-const ITEM_FONT_AT: usize = 48;
-const ITEM_IMAGE_AT: usize = 56;
+pub(crate) const ITEM_FONT_AT: usize = 48;
+pub(crate) const ITEM_IMAGE_AT: usize = 56;
 /// Where a C++ `ComboBox` keeps its list (`mListArea`; LobbyNetCtrlHost.cpp asserts it).
-const COMBO_LIST_AT: usize = 96;
+pub(crate) const COMBO_LIST_AT: usize = 96;
 
 /// The pointer member at `at` bytes into the live C++ object `obj` (a `SmartPtr`'s `get()`).
-fn member(obj: isize, at: usize) -> isize {
+pub(crate) fn member(obj: isize, at: usize) -> isize {
     // SAFETY: the caller's live object, a pointer-sized member at `at`
     unsafe { *((obj as usize + at) as *const isize) }
 }
@@ -174,7 +174,7 @@ fn list_sel(list: isize) -> ee_won_gui::guidraw::EeWonSelColor {
 }
 
 /// `Txt(data)`'s text: `data`, or the empty text for 0.
-fn text_or_empty(data: isize) -> isize {
+pub(crate) fn text_or_empty(data: isize) -> isize {
     if data != 0 {
         data
     } else {
@@ -183,7 +183,7 @@ fn text_or_empty(data: isize) -> isize {
 }
 
 /// `g->DrawString(GUIString(data), x, y)` on the game's Graphics `g` (`data` a live text, or 0: the empty text).
-fn gfx_draw_text(g: isize, data: isize, xy: isize) -> isize {
+pub(crate) fn gfx_draw_text(g: isize, data: isize, xy: isize) -> isize {
     let data = text_or_empty(data);
     let n = crate::lobbytext::len(data) as i32;
     zero(gcall(g, ee_won_gui::gfxobj::EeWonGfxCall::DrawString, lo(xy), hi(xy), n, 0, &data as *const isize as isize))
@@ -221,7 +221,7 @@ fn label_font(label: isize) -> *const ee_won_gui::platfont::EeWonPlatFont {
 }
 
 /// `font->GetStringWidth(*(const GUIString*)s)` (`s` a GUIString, one text pointer).
-fn font_string_width(font: *const ee_won_gui::platfont::EeWonPlatFont, s: isize) -> isize {
+pub(crate) fn font_string_width(font: *const ee_won_gui::platfont::EeWonPlatFont, s: isize) -> isize {
     let data = crate::lobbytext::of(s);
     let n = crate::lobbytext::len(data) as u16;
     if n == 0 {
@@ -250,11 +250,11 @@ pub(crate) fn combo_clear(combo_box: isize) -> Option<isize> {
 }
 
 /// `((Button*)button)->SetText(GUIString(data), true)` (`data` a live text).
-fn button_set(button_: isize, data: isize) -> Option<isize> {
+pub(crate) fn button_set(button_: isize, data: isize) -> Option<isize> {
     Some(zero(button(button_)?.call(EeWonBtnCall::SetText, &data as *const isize as isize, 1, 0)))
 }
 
-fn labelobj<'a>(a: isize) -> Option<&'a ee_won_gui::labelobj::EeWonLabel> {
+pub(crate) fn labelobj<'a>(a: isize) -> Option<&'a ee_won_gui::labelobj::EeWonLabel> {
     // SAFETY: as `input`
     unsafe { get(a, Kind::Label) }
 }
@@ -288,10 +288,10 @@ pub(crate) fn gcall(
 }
 
 /// The low and high 32 bits of a packed pair (the C++ host's `Lo`, `Hi`).
-fn lo(v: isize) -> i32 {
+pub(crate) fn lo(v: isize) -> i32 {
     v as i32
 }
-fn hi(v: isize) -> i32 {
+pub(crate) fn hi(v: isize) -> i32 {
     (v >> 32) as i32
 }
 
@@ -301,13 +301,13 @@ fn number_units(n: i32) -> Vec<u32> {
 }
 
 /// A C++ `GUIStringData`'s units (the hosts' `Txt(b)`), read in place.
-fn text_units(data: isize) -> Vec<u32> {
+pub(crate) fn text_units(data: isize) -> Vec<u32> {
     // SAFETY: the op's text is a live GUIStringData (or NULL)
     unsafe { ee_won_gui::guistrobj::data_units(data as *const std::ffi::c_void) }
 }
 
 /// `ListArea`'s non-virtual forwards, shared by the dialog and control hosts: the list call and its arguments.
-fn list_call(a: isize, call: L, x: isize, y: isize) -> Option<isize> {
+pub(crate) fn list_call(a: isize, call: L, x: isize, y: isize) -> Option<isize> {
     Some(list(a)?.call(call, x, y, 0))
 }
 
