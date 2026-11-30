@@ -364,6 +364,7 @@ pub unsafe extern "C" fn ee_won_authctx_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_authctx_free(c: *const EeWonAuthCtx) {
     if !c.is_null() {
+        crate::objreg::leave(c.cast());
         // SAFETY: the caller's reference
         drop(unsafe { Arc::from_raw(c) });
     }

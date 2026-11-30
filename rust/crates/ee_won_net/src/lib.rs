@@ -76,6 +76,7 @@ pub mod miscops;
 pub mod multiping;
 /// cbindgen:ignore
 pub mod netstats;
+pub mod objreg;
 pub mod opobj;
 pub mod ops;
 pub mod parser;
@@ -127,6 +128,7 @@ pub mod udpmgr;
 pub mod udpops;
 pub mod userstatus;
 pub mod verop;
+pub mod virt;
 pub mod wire;
 pub mod wonfile;
 

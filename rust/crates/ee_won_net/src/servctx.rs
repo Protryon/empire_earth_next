@@ -203,11 +203,20 @@ pub extern "C" fn ee_won_ctx_new() -> *mut ServerList {
     Box::into_raw(Box::new(ServerList::new()))
 }
 
+/// [`ee_won_ctx_new`] for the C++ `ServerContext` `cpp` (its `RefCount*`), which the look-up finds it by (objreg.rs).
+#[no_mangle]
+pub extern "C" fn ee_won_ctx_new_for(cpp: *mut std::ffi::c_void) -> *mut ServerList {
+    let c = ee_won_ctx_new();
+    crate::objreg::enter(cpp, crate::cppcore::EeWonCoreObject::Context, c.cast());
+    c
+}
+
 /// # Safety
 /// `c` came from [`ee_won_ctx_new`] (or is NULL) and is not used after.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_ctx_free(c: *mut ServerList) {
     if !c.is_null() {
+        crate::objreg::leave(c.cast());
         drop(unsafe { Box::from_raw(c) });
     }
 }
