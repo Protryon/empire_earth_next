@@ -190,7 +190,7 @@ impl Cx {
     fn direct(&self, op: EeWonCfgoOp, o: *mut c_void, a: isize, b: isize) -> Option<isize> {
         use crate::cfgval::{ee_won_cfgval_call as call, EeWonCfgValCall as V};
         type Op = EeWonCfgoOp;
-        if !crate::rc::bound() || self.host as usize == crate::titleobj::title_host as usize {
+        if !crate::rc::bound() || self.host as usize == crate::titleobj::title_host as *const () as usize {
             return None;
         }
         let v = o as *mut crate::cfgval::EeWonCfgVal;

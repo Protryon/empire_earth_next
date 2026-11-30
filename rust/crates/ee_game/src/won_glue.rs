@@ -149,7 +149,24 @@ pub extern "C" fn ee_app_won_glue_set_game_host(host: EeWonEeGlueHostFn) {
     ee_won_lobby::gluesplit::set_field_layer(field);
     CPP_HOST.store(host.map_or(0, |f| f as usize), Ordering::Release);
     ee_won_lobby::eesound::ee_won_eesound_register(Some(sound_host));
+    ee_won_lobby::eegame::set_game_layer(eegame_layer);
     ee_won_lobby::eeglue::ee_won_eeglue_set_game_host(host.map(|_| glue_host as GlueFn));
+}
+
+/// The EE game host's ops on the game (EELobbyGlueHost.cpp's EELobbyGameHost cases until R6 WON lobby and network
+/// round 46): the random map types' count and the binary checksum (`EELobbyGetVersion`'s).
+#[cfg(not(test))]
+fn eegame_layer(op: ee_won_lobby::eegame::EeWonEeGameOp) -> Option<isize> {
+    use ee_won_lobby::eegame::EeWonEeGameOp as G;
+    match op {
+        G::NumMapTypes => Some(ee_sim::rmap::object::ee_rmap_generator_count() as isize),
+        G::VersionChecksum => Some(crate::gamecpp::globals::get!(gBinaryChecksum) as isize),
+        _ => None,
+    }
+}
+#[cfg(test)]
+fn eegame_layer(_: ee_won_lobby::eegame::EeWonEeGameOp) -> Option<isize> {
+    None
 }
 
 type GlueFn = unsafe extern "C" fn(Op, isize, isize, isize, isize, isize, isize) -> isize;
@@ -273,6 +290,7 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
     let lobby_lock = || lobby_options_ptr() + gobj::OPT_LOCK;
     let defaults = || gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
     let net = crate::gamecpp::net::global;
+    let comm = || get!(gCommunications) as usize;
     let p = |x: isize| x as usize;
     Some(match op {
         // the options' and the world's locks
@@ -361,11 +379,11 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
         }
         // SAFETY (the two): gCommunications is the live EEServer
         Op::ServerClearLoadResponses => {
-            unsafe { (*server_fields(get!(gCommunications) as usize)).mNumLoadResponses = 0 };
+            unsafe { (*server_fields(comm())).mNumLoadResponses = 0 };
             0
         }
         Op::ServerSetLoadState => {
-            unsafe { (*server_fields(get!(gCommunications) as usize)).mLoadState = 1 };
+            unsafe { (*server_fields(comm())).mLoadState = 1 };
             0
         }
         Op::ClientStartThreads | Op::ClientStartThreadsDynamic => {
@@ -393,9 +411,10 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
         Op::SurfaceWidth => (unsafe { ee_render::ge::cppobj::surface_logical_size(p(a), false) }) as c_long as isize,
         Op::SurfaceHeight => (unsafe { ee_render::ge::cppobj::surface_logical_size(p(a), true) }) as c_long as isize,
         Op::GameOsWindow => {
+            let window = get!(gGameWindow) as usize;
             // SAFETY: gGameWindow is the live game window (a GEWindow: its only member is its Rust object)
             unsafe {
-                let w = ee_render::ge::cppobj::plain::<ee_render::ge::smallobj::EeGeWin>(get!(gGameWindow) as usize);
+                let w = ee_render::ge::cppobj::plain::<ee_render::ge::smallobj::EeGeWin>(window);
                 ee_render::ge::smallobj::ee_ge_win_os(w) as isize
             }
         }

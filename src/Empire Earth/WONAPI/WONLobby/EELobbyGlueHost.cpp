@@ -16,40 +16,15 @@
 #include <list>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
-#include "lle/GESurface.h"
-#include "lle/GETextureCoordinate.h"
-#include "lle/GETextureManager.h"
-#include "lle/GETexture.h"
 #include "GEWindow.h"
-#include "lle/GEScreen.h"
-#include "lle/GEViewport.h"
-#include "lle/GEVertexArray.h"
-#include "lle/GERasterizer.h"
-#include "lle/GERhombus.h"
-#include "lle/GEBitmap.h"
 #include "lle/FSFileSpec.h"
 #include "lle/UResourceFile.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "lle/TMPoll.h"
 #include "lle/TSCriticalSection.h"
 #include "lle/TSScheduler.h"
-#include "lle/SEMixer.h"
-#include "lle/SESMInstanceNode.h"
-#include "lle/SESoundManager.h"
-#include "lle/Input System.h"
-#include "lle/ISKeyboard.h"
-#include "lle/ISMouse.h"
 #include "lle/UIControl.h"
 #include "lle/UIEvent.h"
-#include "lle/UIEntityGroup.h"
-#include "lle/UIBackground.h"
-#include "lle/UIFontTable.h"
-#include "lle/UIHotKey.h"
 #include "lle/UIForm.h"
 #include "lle/UIManager.h"
-#include "lle/UIButton.h"
 #include "lle/NEMessage.h"
 #include "lle/NEProtocol.h"
 #include "lle/NESynchronousCommunications.h"
@@ -60,14 +35,9 @@
 #include "ee/EECommunications.h"
 #include "ee/EEGameOptions.h"
 #include "ee/EEWorld.h"
-#include "ee/EERandomMapGenerators.h"
 #include "ee/EEGamePreferences.h"
-#include "ee/EEGameSound.h"
-#include "lle/FSRestorable.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EESaveGameFiles.h"
-#include "ee/EEMouse.h"
 #include "ee/EEClient.h"
 #include "ee/EEServer.h"
 #include "ee/EEWonNet.h"
@@ -80,7 +50,6 @@
 #include "ee/wonapi/WONLobbyResource.h"
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyPlatform.h"
-#include "ee/EEGraphics.h"
 #include "platform/PlatWindow.h"
 #include "ee/wonapi/EELobbyGameCode.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
@@ -92,7 +61,6 @@
 #include "rust/won_lobby/eeglue.h"
 #include "rust/won_lobby/lobbyprv.h"
 #include "rust/game/won_glue.h"
-#include "rust/won_lobby/rows.h"
 #include "rust/won_lobby/eesound.h"
 #include <stdlib.h>
 #include "rust/won_lobby/eeresource.h"
@@ -651,10 +619,9 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     case Op::TeamChanged: LobbyBroadcastEvent(PlayerTeamChangedEvent(aClient, b != 0), true); return 0;
     case Op::LobbyEvent: LobbyBroadcastLobbyEvent((int)a, true); return 0;
     case Op::SameTeamBox: LobbyMessageBox(EE_LOBBY_STRING(gEELobbyGame_StartGameError), EE_LOBBY_STRING(gEELobbyGame_EveryoneOnSameTeam)); return 0;
-    case Op::NumMapTypes: return (intptr_t)EERMGetNumberOfGenerators();
-    // EELobbyGetVersion's statements (eesplit.rs composes Version, R6 WON round 35): the text EELobbyToGUIString makes
+    // EELobbyGetVersion's text (eesplit.rs composes Version, R6 WON round 35; the map types' count and the checksum
+    // are ee_game won_glue.rs's since round 46)
     case Op::VersionTextNew: return (intptr_t) NewGUIStringData(StringToWString(std::string(gGameVersion), -1));
-    case Op::VersionChecksum: return (intptr_t)gBinaryChecksum;
     case Op::TransferNew: return (intptr_t) new EELobbyFileTransfer;
     // the transfer's statements eesplit.rs composes
     case Op::TransferRust: return (intptr_t)aTransfer->mRust;
