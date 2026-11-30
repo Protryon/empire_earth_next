@@ -52,7 +52,6 @@ struct Shared {
     failed: AtomicBool,
     buffers: Mutex<Vec<Box<[u8]>>>,
     names: Mutex<Vec<CString>>,
-    server: Mutex<usize>,
 }
 
 #[derive(Clone)]
@@ -120,10 +119,6 @@ impl Replay {
         let p = b.as_ptr() as usize;
         self.0.buffers.lock().unwrap().push(b);
         p
-    }
-    fn server(&self) -> &Server<Replay> {
-        let s = *self.0.server.lock().unwrap();
-        unsafe { &*(s as *const Server<Replay>) }
     }
 }
 
@@ -429,7 +424,6 @@ fn replay(lines: Vec<String>) {
         failed: AtomicBool::new(false),
         buffers: Mutex::new(Vec::new()),
         names: Mutex::new(Vec::new()),
-        server: Mutex::new(0),
     }));
     ME.with(|m| m.set(0));
     let mut server: Option<Box<Server<Replay>>> = None;
@@ -496,7 +490,6 @@ fn replay(lines: Vec<String>) {
                 c.set(BaseField::NumHumanPlayers, 1);
                 comms = Some(c.clone());
                 let s = Server::new(host.clone(), c, a);
-                *host.0.server.lock().unwrap() = &*s as *const Server<Replay> as usize;
                 server = Some(s);
             }
             "free" => {
