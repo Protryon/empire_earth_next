@@ -468,11 +468,10 @@ namespace {
 // wait; inState is the run's state)
 class EESimEditorAction : public EEAction {
 public:
-    explicit EESimEditorAction(void* inState) : EEAction(false), mState(inState) {}
-    virtual void Virtual4() { ee_sim_driver_sed_action(this, this->mState); }
-    virtual void Virtual8() {}
-    void* mState;
+    explicit EESimEditorAction(void* inState) : EEAction(false), mState(inState) { this->mClass = kEEActionSimStep; }
+    void* mState;   // (the queue's Rust runs ee_sim_driver_sed_action(this, mState): actions_ffi.rs StepAction)
 };
+static_assert(offsetof(EESimEditorAction, mState) == sizeof(EEAction), "screens actions_ffi.rs StepAction");
 
 class EESimEditorDone : public UIEvent {
 public:

@@ -231,11 +231,11 @@ public:
 // the game's actions the lobby posts to the user interface: one function to call (vtable 0x84c6c4)
 class EEALobbyAction : public EEAction {
 public:
-    EEALobbyAction(void (*inFunc)()) : mFunc(inFunc) {}
-    virtual void Virtual4() { this->mFunc(); }  // +0x04 0x2972c3
-    virtual void Virtual8() {}              // +0x08 (ICF-folded 0x1720c6)
+    EEALobbyAction(void (*inFunc)()) : mFunc(inFunc) { this->mClass = kEEActionLobbyCall; }
+    // (+0x04 0x2972c3 called mFunc: the queue's Rust does, actions_ffi.rs LobbyAction)
     void (*mFunc)();                        // +0x0c
 };
+static_assert(offsetof(EEALobbyAction, mFunc) == sizeof(EEAction), "screens actions_ffi.rs LobbyAction");
 
 // port: EEUserInterface::ProcessActions holds the UI manager's copy lock and the world's write lock around every
 // action, and the lobby runs inside one; the graphics thread presents the lobby (RTSGraphics::RenderLobby), so the run
