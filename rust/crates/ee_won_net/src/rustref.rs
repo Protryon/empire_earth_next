@@ -10,9 +10,9 @@ use std::ptr::null_mut;
 use ee_base::plat_sys::thread::imp as plat;
 
 use crate::cppcore::{EeWonCoreHooks, EeWonCoreObject};
-use crate::rckind::EeWonRcKind;
 use crate::httpcpp::{ee_won_http_conn_new_core, ee_won_http_session_new_core};
 use crate::httpengine::{ee_won_http_conn_free, ee_won_http_session_free, EeWonHttpConn, EeWonHttpSession};
+use crate::rckind::EeWonRcKind;
 
 /// The kind's Rust object for the C++ reference `obj` (its calls over the core table): an `HTTPConnection`'s
 /// connection (idle, pipelining on) or an `HTTPSession`'s map of connections; null for another kind.
