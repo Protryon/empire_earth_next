@@ -151,7 +151,6 @@ fn target_location(c: P) -> Ge3DPoint {
     super::records::cal_links(c).mTargetLocation
 }
 
-
 fn effect_handle<'a>(c: P) -> &'a mut u32 {
     &mut super::records::cal_links(c).mEffectHandle.mValue
 }
@@ -190,10 +189,10 @@ fn puts(file: P, text: &str) {
 /// `new EECalamity(class, caster)` (`with_class`) or `new EECalamity()`: the object Rust-made as its head (game core
 /// round 25: the C++ class is its three records), six effect generations, the tile zero, then the constructor's body.
 pub fn calamity_new(kl: P, caster_unit: P, with_class: bool) -> P {
+    use core::ptr::null_mut as null;
     use ee_sim::tech::calamity_record::{EeCalamityLinks, EeCalamityTail, EeCalamityTile};
     use ee_sim::world::unit_arrays::RawArray;
     use ee_sim::world::unit_fields::EeUnitsLongArray;
-    use core::ptr::null_mut as null;
     let mut head = Box::new(ee_sim::world::heads::CalamityHead {
         fields: EeCalamityFields::default(),
         links: EeCalamityLinks {
@@ -1372,7 +1371,8 @@ pub extern "C" fn ee_gamecpp_calamity_class_place(kl: *mut c_void, u: *mut c_voi
 /// `new EEContagionFunctor(class, kind)`: the numbers from the class's record (ee_tech contagion_functor.rs init), the
 /// effects each kind kept.
 fn functor_new(kl: P, kind: u32) -> P {
-    let fu = Box::into_raw(Box::new(ContagionFunctor { fields: EeContagionFunctorFields::default(), effects: [0; 3] })) as P;
+    let fu =
+        Box::into_raw(Box::new(ContagionFunctor { fields: EeContagionFunctorFields::default(), effects: [0; 3] })) as P;
     // SAFETY: the new functor's and the live class's records
     unsafe { cf::ee_contagion_functor_init(&mut fobj(fu).fields, super::records::kl_fields(kl), kind) };
     let k = klass(kl);
@@ -1787,7 +1787,8 @@ fn can_cast_at(kl: P, mode: EeCalamityCastMode, cx: P, x: c_ulong, y: c_ulong, c
 
 fn valid_target(kl: P, cx: P, target_unit: P) -> bool {
     let cast = cast_of(kl, cx, 0, 0);
-    let host = CastHost { class: kl, unit: cx, target_unit, target: target_unit, unit_class_index: 0, units: Vec::new() };
+    let host =
+        CastHost { class: kl, unit: cx, target_unit, target: target_unit, unit_class_index: 0, units: Vec::new() };
     // SAFETY: our cast and host
     with_cast_host(host, |ffi| unsafe { ee_sim::tech::ffi::ee_calamity_valid_target(&cast, ffi) })
 }

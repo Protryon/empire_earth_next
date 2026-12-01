@@ -729,7 +729,9 @@ pub(crate) fn aec_mem_save(file: usize) {
 
 pub(crate) fn aec_mem_position(file: usize, out: EeScreensShimLongOut) {
     // SAFETY: the live memory file (an FSFile) and the shim's out long
-    unsafe { ee_base::fs::cppfile::ee_fs_file_get_position(file as *const ee_base::fs::spec::EeFsSpec, out.0 as *mut _) };
+    unsafe {
+        ee_base::fs::cppfile::ee_fs_file_get_position(file as *const ee_base::fs::spec::EeFsSpec, out.0 as *mut _)
+    };
 }
 
 pub(crate) fn aec_mem_bytes(file: usize, out: EeScreensShimOut, length: usize) {

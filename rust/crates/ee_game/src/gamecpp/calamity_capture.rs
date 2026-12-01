@@ -318,7 +318,7 @@ pub extern "C" fn ee_gamecpp_capture_calamity_classes() {
 /// The file's bytes so far: their length and the bytes.
 fn file_bytes(r: &mut Record, file: P) {
     let mut length: c_long = 0; // GetPosition's out value
-    // SAFETY: the live memory file (an FSFile)
+                                // SAFETY: the live memory file (an FSFile)
     unsafe { ee_base::fs::cppfile::ee_fs_file_get_position(file as *const ee_base::fs::spec::EeFsSpec, &mut length) };
     r.u32(length as u32);
     if length > 0 {
@@ -612,7 +612,12 @@ pub extern "C" fn ee_gamecpp_capture_calamity_event(op: c_long, a: c_long, b: c_
 pub extern "C" fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_void, elapsed: f32) -> c_long {
     let (kl, k) = (kl as P, k as P);
     if !active() {
-        return super::calamity_objects::ee_gamecpp_calamity_class_run(kl as *mut c_void, k as *mut c_void, cc::EE_CALAMITY_RUN_UPDATE, elapsed);
+        return super::calamity_objects::ee_gamecpp_calamity_class_run(
+            kl as *mut c_void,
+            k as *mut c_void,
+            cc::EE_CALAMITY_RUN_UPDATE,
+            elapsed,
+        );
     }
     let mut r = Record::default();
     r.i32(klass(kl).mClassEnum as i32);
@@ -623,7 +628,12 @@ pub extern "C" fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_
         e.clear();
         e.collecting += 1;
     }
-    let result = super::calamity_objects::ee_gamecpp_calamity_class_run(kl as *mut c_void, k as *mut c_void, cc::EE_CALAMITY_RUN_UPDATE, elapsed);
+    let result = super::calamity_objects::ee_gamecpp_calamity_class_run(
+        kl as *mut c_void,
+        k as *mut c_void,
+        cc::EE_CALAMITY_RUN_UPDATE,
+        elapsed,
+    );
     events(&UPDATE_EVENTS).collecting -= 1;
     calamity_state(&mut r, k);
     r.i32(result as i32);
@@ -762,7 +772,17 @@ pub extern "C" fn ee_gamecpp_capture_calamity_sweep() {
                     let unit = crate::gamecpp::records::un(caster).mComplexUnit as P;
                     let cast = |unit: P, check: bool, target: P| {
                         // SAFETY: the live class, unit and target; `at` three floats
-                        unsafe { super::calamity_objects::ee_gamecpp_calamity_class_can_cast(kl as *mut c_void, unit as *mut c_void, &at as *const Ge3DPoint as *const [f32; 3], x, y, check, target as *mut c_void) }
+                        unsafe {
+                            super::calamity_objects::ee_gamecpp_calamity_class_can_cast(
+                                kl as *mut c_void,
+                                unit as *mut c_void,
+                                &at as *const Ge3DPoint as *const [f32; 3],
+                                x,
+                                y,
+                                check,
+                                target as *mut c_void,
+                            )
+                        }
                     };
                     let result = cast(unit, true, target);
                     can_cast_record(1, kl, unit, at, x, y, true, target, result);
@@ -862,10 +882,20 @@ pub extern "C" fn ee_gamecpp_capture_calamity_start(kl: *mut c_void, k: *mut c_v
     let (kl, k) = (kl as P, k as P);
     let run = |kl: P, k: P| -> bool {
         if stop {
-            super::calamity_objects::ee_gamecpp_calamity_class_run(kl as *mut c_void, k as *mut c_void, cc::EE_CALAMITY_RUN_STOP, 0.0);
+            super::calamity_objects::ee_gamecpp_calamity_class_run(
+                kl as *mut c_void,
+                k as *mut c_void,
+                cc::EE_CALAMITY_RUN_STOP,
+                0.0,
+            );
             false
         } else {
-            super::calamity_objects::ee_gamecpp_calamity_class_run(kl as *mut c_void, k as *mut c_void, cc::EE_CALAMITY_RUN_START, 0.0) != 0
+            super::calamity_objects::ee_gamecpp_calamity_class_run(
+                kl as *mut c_void,
+                k as *mut c_void,
+                cc::EE_CALAMITY_RUN_START,
+                0.0,
+            ) != 0
         }
     };
     if !active() || events(&START_EVENTS).collecting != 0 {

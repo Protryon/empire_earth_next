@@ -40,9 +40,7 @@ use ee_sim::app::capture::{
     ee_app_capture_active, ee_app_capture_commit, ee_app_capture_exclusive, ee_app_capture_keeps, ee_app_capture_only,
 };
 use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
-use ee_sim::units::uu_ffi::{
-    ee_units_uu_can_stand_on, ee_units_uu_tile_direction,
-};
+use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 

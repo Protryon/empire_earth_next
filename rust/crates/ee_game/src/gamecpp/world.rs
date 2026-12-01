@@ -451,7 +451,9 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     wf(w).mScenarioManager = core::ptr::null_mut();
     ee_sim::app::teams_ffi::ee_app_teams_clear();
     if super::calamity_objects::calamity_manager() != 0 {
-        super::calamity_objects::ee_gamecpp_calamity_destroy_all(super::calamity_objects::calamity_manager() as *mut c_void);
+        super::calamity_objects::ee_gamecpp_calamity_destroy_all(
+            super::calamity_objects::calamity_manager() as *mut c_void
+        );
     }
     let n = num_players(w);
     for i in 1..n {
@@ -1322,7 +1324,9 @@ pub extern "C" fn ee_gamecpp_world_reset(w: *mut c_void) {
     let w = w as P;
     h(O::EffClearEffects, wf(w).mEffectManager as P, &[]);
     if super::calamity_objects::calamity_manager() != 0 {
-        super::calamity_objects::ee_gamecpp_calamity_destroy_all(super::calamity_objects::calamity_manager() as *mut c_void);
+        super::calamity_objects::ee_gamecpp_calamity_destroy_all(
+            super::calamity_objects::calamity_manager() as *mut c_void
+        );
     }
     h(O::WSetCalamityHelper, w, &[pa(hp(O::NewCalamityHelper, 0, &[]))]);
     ee_gamecpp_world_remove_all_units(w as *mut c_void);

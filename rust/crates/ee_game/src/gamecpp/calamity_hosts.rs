@@ -33,9 +33,7 @@ pub extern "C" fn ee_gamecpp_contagion_mark(unit: u64, calamity: u64, set: u64) 
     let cx = crate::gamecpp::records::un(unit as P).mComplexUnit as P;
     let class = crate::gamecpp::records::cal_links(calamity as P).mClass as P;
     // SAFETY: the calamity's live class's record (`mClass->mClassFlags`)
-    let flags = unsafe {
-        (*crate::gamecpp::records::kl_fields(class)).mClassFlags
-    };
+    let flags = unsafe { (*crate::gamecpp::records::kl_fields(class)).mClassFlags };
     if cx != 0 {
         // SAFETY: the complex unit's record
         let f = unsafe { &mut (*crate::gamecpp::records::cx_fields(cx)).mCalamityFlags };
