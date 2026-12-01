@@ -26,36 +26,12 @@ public:
 {
     this->mControlKind = EeUiControlKind::CheckBox; this->SubCall(EeUiButtonCall::CheckInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight(), inScaleBitmap ? 1.0f : 0.0f);
 }
-    // Copies the button and its label for the draw pass, deleting the label once the text was cleared
-    virtual long CopyData() { return (long)this->SubCall(EeUiButtonCall::CheckCopyData); }
-    // Draws the box bitmap (scaled to the control height when scaling) and the label
-    virtual long DrawPolygons() { return (long)this->SubCall(EeUiButtonCall::CheckDrawPolygons); }
-    // Draws the control's text and the label. No marker: ICF-folded into UITriStateCheckBox::DrawTextA (0x10080a05).
-    virtual long DrawTextA() { return (long)this->SubCall(EeUiButtonCall::CheckDrawText); }
     bool GetIsChecked() const { return this->SubCall(EeUiButtonCall::CheckIsChecked) != 0; }
     UITextLabel* GetTextLabel() const { return (UITextLabel*)this->SubCall(EeUiButtonCall::TextLabel); }
     // Checks or unchecks the box (unless disabled), swapping its bitmaps and firing the checked or unchecked trigger
     void SetChecked(bool inChecked) { this->SubCall(EeUiButtonCall::CheckSetChecked, inChecked); }
-    // Moves the check box and its label
-    virtual void SetLocation(const GE2DPoint& inLocation) { this->SubCall(EeUiButtonCall::CheckSetLocation, 0, 0, inLocation.GetX(), inLocation.GetY()); }
     // Sets the label text, creating the label on first use; empty text hides the label
     void SetText(const UWideString& inText, GEFont* inFont) { this->SubCall(EeUiButtonCall::CheckSetText, (intptr_t)&inText, (intptr_t)inFont); }
-    // Toggles the check, then releases the button
-    virtual void ButtonUp() { this->SubCall(EeUiButtonCall::CheckButtonUp); } // 0x1005fa07: the toggle, then UIButton's
-    // Presses the box unless it is disabled
-    virtual void ButtonDown() { this->SubCall(EeUiButtonCall::CheckButtonDown); }
-    // Handles a left-button press unless the box is disabled
-    virtual long MouseLButtonDown() { return (long)this->SubCall(EeUiButtonCall::CheckMouseLButtonDown); }
-    // Handles a left-button release unless the box is disabled
-    virtual long MouseLButtonUp() { return (long)this->SubCall(EeUiButtonCall::CheckMouseLButtonUp); }
-    // Handles mouse movement unless the box is disabled
-    virtual long MouseMove(const GE2DPoint& inLocation) { return (long)this->SubCall(EeUiButtonCall::CheckMouseMove, 0, 0, inLocation.GetX(), inLocation.GetY()); }
-    // Shows the box pressed
-    virtual void MouseOver() { UIButton::MouseOver(); }
-    virtual long MouseRButtonDown() { return kErrorOK; }
-    virtual long MouseRButtonUp() { return kErrorOK; }
-    virtual void TabbedTo() { UIButton::TabbedTo(); }
-    virtual void TabbedFrom() { UIButton::TabbedFrom(); }
     // the original's members (+0x104 mTextLabel, +0x108 mIsChecked, +0x109 mHasText, +0x10a mScaleBitmap,
     // +0x10b mIsDisabled) are the Rust button's record (checkobj.rs)
 };

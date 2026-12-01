@@ -19,25 +19,12 @@ class LLE_API UIStatusBar : public UIControl {
 public:
     UIStatusBar(unsigned long inId, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeStatusBar, inId, inRectangle, inForm, inIndex, inBorderThickness) { this->mControlKind = EeUiControlKind::StatusBar; this->mRust = ee_ui_status_bar_new(this, ee_ui_status_bar_host, inBorderThickness); }
     virtual ~UIStatusBar() { ee_ui_status_bar_free(this->mRust); }
-    virtual long CopyData() { return (long)this->Call(EeUiStatusBarCall::CopyData); }
-    virtual long DrawPolygons() { return (long)this->Call(EeUiStatusBarCall::DrawPolygons); }
-    virtual long DrawTextA() { return (long)this->Call(EeUiStatusBarCall::DrawText); }
     GEText* GetGEText() { return reinterpret_cast<GEText*>(this->Call(EeUiStatusBarCall::Text)); }
-    virtual bool GetTabable() const { return false; }
     void SetCurrentRangeValue(long inValue) { this->Call(EeUiStatusBarCall::SetCurrentRangeValue, inValue); }
     void SetFocusedTextColor(const GEColor& inColor) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetFocusedTextColor, 0, 0, UIF4((inColor.GetRed()), (inColor.GetGreen()), (inColor.GetBlue()))); }
-    virtual void SetLocation(const GE2DPoint& inLocation) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetLocation, 0, 0, UIF4((inLocation.GetX()), (inLocation.GetY()), 0.0f)); }
     void SetRange(unsigned long inMin, unsigned long inMax) { this->Call(EeUiStatusBarCall::SetRange, inMin, inMax); }
     void SetStatusBarColor(const GEColor& inColor) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetStatusBarColor, 0, 0, UIF4((inColor.GetRed()), (inColor.GetGreen()), (inColor.GetBlue()))); }
     void SetText(const UWideString& inText, GEFont* inFont) { this->Call(EeUiStatusBarCall::SetText, (intptr_t)&inText, (intptr_t)inFont); }
-    virtual long UpdateKeyboard() { return kErrorOK; }
-    virtual long MouseLButtonDown() { return kErrorOK; }
-    virtual long MouseLButtonUp() { return kErrorOK; }
-    virtual long MouseMove(const GE2DPoint& inLocation) { return kErrorOK; }
-    virtual long MouseRButtonDown() { return kErrorOK; }
-    virtual long MouseRButtonUp() { return kErrorOK; }
-    virtual void TabbedTo() {}
-    virtual void TabbedFrom() {}
 
     GERhombus mStatusRhombus;               // the bar
     GERhombus mCopiedStatusRhombus;         // the bar as of the last CopyData (inset by the border)

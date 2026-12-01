@@ -391,6 +391,9 @@ mod shells_ffi;
 // the game's list box kinds' overrides (ee_ui listobj.rs EeUiListKind; LLE/UI round 9)
 #[cfg(not(test))]
 pub mod list_kinds;
+/// UIControl's once-virtual members' game kinds (LLE/UI round 11).
+#[cfg(not(test))]
+pub(crate) mod ctl_slots;
 pub mod shells_files;
 pub mod shells_icon_bar;
 pub mod shells_paint;

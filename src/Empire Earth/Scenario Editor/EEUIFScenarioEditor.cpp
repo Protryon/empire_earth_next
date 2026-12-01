@@ -2348,7 +2348,7 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETNX_T_DRAW_LINE: return (int32_t)SetlbTypes(p[1])->GetRasterizer()->Draw(static_cast<GELine*>(p[2]), SetlbTypes(p[1])->GetScreenIndex());
     case EE_SCREENS_SETNX_LINE_DELETE: delete static_cast<GELine*>(p[1]); return 0;
     case EE_SCREENS_SETNX_T_SCROLL_TEXT: SetlbTypes(p[1])->DrawScrollBarText(); return 0;
-    case EE_SCREENS_SETNX_T_CONTROL_TEXT: SetlbTypes(p[1])->UIControl::DrawTextA(); return 0;
+    case EE_SCREENS_SETNX_T_CONTROL_TEXT: SetlbTypes(p[1])->BaseSlot(EeUiControlKind::Plain, EeUiControlSlot::DrawText); return 0;
     case EE_SCREENS_SETNX_T_DRAW_COUNT: return (int32_t)SetlbTypes(p[1])->GetDrawCount();
     case EE_SCREENS_SETNX_T_TEXT_AT: SetlbTypes(p[1])->mCopyText->SetLocation(GE2DPoint(f[0], f[1])); return 0;
     case EE_SCREENS_SETNX_T_TEXT_NAME: SetlbTypes(p[1])->mCopyText->SetText(SetlbTypes(p[1])->mCopyLineArray[(size_t)i[0]].mName); return 0;
