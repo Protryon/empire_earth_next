@@ -488,6 +488,9 @@ struct EeHerdLists;
 /// `ee_scenario_lists_*`.
 struct EeScenarioLists;
 
+/// The manager's timed effects, kept sorted by time (stably: equal times in the order they came).
+struct EeScenarioTimedQueue;
+
 /// The saved game's lists of a tree (`EETechTree`'s `mResearchedIDs`, `mObsoleteIDs`, `mScenEditorObsoletedIDs`,
 /// `mSavedSOLs`), applied by `ApplySavedState`.
 struct EeTechTreeSaved;
@@ -1433,6 +1436,9 @@ struct EeScenarioManagerFields {
   /// The element lists (`mTriggers` .. `mPendingEffects`), Rust-owned ([`EeScenarioLists`]; the constructor makes
   /// them, the destructor frees them).
   EeScenarioLists *mLists;
+  /// The timed effects, sorted by time ([`EeScenarioTimedQueue`]; the constructor makes it; was the class's member
+  /// at +0x164 until scenario/RTS round 5).
+  EeScenarioTimedQueue *mTimedEffects;
   long mGameResult;
   /// The camera zoom `StartCinematic` saves.
   float mSavedZoom;
@@ -1712,6 +1718,61 @@ struct EeScenarioTriggerFields {
   bool mHasFired;
   bool mIsLooping;
   bool mIsInCinematic;
+};
+
+/// `EEActiveGroup`'s plain members (ee/EEPlayer.h), in the class's order.
+struct EeUnitsActiveGroupFields {
+  /// the command's action (`kActionIdle` 5000 when made; the messages store a goal id)
+  long mAction;
+  /// per stat (the units' max velocity, acceleration, max angular velocity, angular acceleration) the mean, the
+  /// maximum and the minimum
+  float mSpeed;
+  float mMaxSpeed;
+  float mMinSpeed;
+  float mAcceleration;
+  float mMaxAcceleration;
+  float mMinAcceleration;
+  float mTurnSpeed;
+  float mMaxTurnSpeed;
+  float mMinTurnSpeed;
+  float mTurnAcceleration;
+  float mMaxTurnAcceleration;
+  float mMinTurnAcceleration;
+  /// 1 / the means (0 when not > 0)
+  float mInverseSpeed;
+  float mInverseAcceleration;
+  float mInverseTurnSpeed;
+  float mInverseTurnAcceleration;
+  /// the world table's group speed cap factor (the means are capped at the minimum times it)
+  float mCapFactor;
+  bool mIsFinished;
+  bool mIsQueued;
+  bool mMovesTogether;
+  bool mIsSpecialAttack;
+};
+
+/// The members of a group the C++ reads in place (the head of the Rust allocation; `EEGroup` derives from it).
+struct EeUnitsGroup {
+  /// the player (`EEPlayer*`, the constructor's)
+  void *mPlayer;
+  /// the formation (`EEFormation*`, referenced; `EEFormation::Create(0)` when made)
+  void *mFormation;
+  /// the units' classes' kind flags or'ed
+  long mKindFlags;
+  /// a selection's saved group (`EESelectedGroup::mSavedGroup`; its index while loading)
+  EeUnitsGroup *mSavedGroup;
+  /// a selection's last change (`TMGetTime()`)
+  long mChangeTime;
+  /// a selection asks to be sorted (`EESelectedGroup::mNeedsSort`)
+  bool mNeedsSort;
+  /// the kind (`EE_UNITS_GROUP_KIND_*`)
+  uint8_t mGroupKind;
+  /// a hot-key group's index (`EESavedGroup::mIndex`: 1..20, posted to the user interface)
+  long mIndex;
+  /// an active group's goal (`EEUnitGoal*`, owned)
+  void *mGoal;
+  /// an active group's plain record (`EEActiveGroup`'s action, speeds and flags)
+  EeUnitsActiveGroupFields mFields;
 };
 
 /// An area effect's members (`EEAreaEffect` and its kinds' members, by their C++ names).
@@ -2523,61 +2584,6 @@ struct EeUnitsGoalBase {
   long mPathAttempts;
   bool mB1C;
   bool mB1D;
-};
-
-/// `EEActiveGroup`'s plain members (ee/EEPlayer.h), in the class's order.
-struct EeUnitsActiveGroupFields {
-  /// the command's action (`kActionIdle` 5000 when made; the messages store a goal id)
-  long mAction;
-  /// per stat (the units' max velocity, acceleration, max angular velocity, angular acceleration) the mean, the
-  /// maximum and the minimum
-  float mSpeed;
-  float mMaxSpeed;
-  float mMinSpeed;
-  float mAcceleration;
-  float mMaxAcceleration;
-  float mMinAcceleration;
-  float mTurnSpeed;
-  float mMaxTurnSpeed;
-  float mMinTurnSpeed;
-  float mTurnAcceleration;
-  float mMaxTurnAcceleration;
-  float mMinTurnAcceleration;
-  /// 1 / the means (0 when not > 0)
-  float mInverseSpeed;
-  float mInverseAcceleration;
-  float mInverseTurnSpeed;
-  float mInverseTurnAcceleration;
-  /// the world table's group speed cap factor (the means are capped at the minimum times it)
-  float mCapFactor;
-  bool mIsFinished;
-  bool mIsQueued;
-  bool mMovesTogether;
-  bool mIsSpecialAttack;
-};
-
-/// The members of a group the C++ reads in place (the head of the Rust allocation; `EEGroup` derives from it).
-struct EeUnitsGroup {
-  /// the player (`EEPlayer*`, the constructor's)
-  void *mPlayer;
-  /// the formation (`EEFormation*`, referenced; `EEFormation::Create(0)` when made)
-  void *mFormation;
-  /// the units' classes' kind flags or'ed
-  long mKindFlags;
-  /// a selection's saved group (`EESelectedGroup::mSavedGroup`; its index while loading)
-  EeUnitsGroup *mSavedGroup;
-  /// a selection's last change (`TMGetTime()`)
-  long mChangeTime;
-  /// a selection asks to be sorted (`EESelectedGroup::mNeedsSort`)
-  bool mNeedsSort;
-  /// the kind (`EE_UNITS_GROUP_KIND_*`)
-  uint8_t mGroupKind;
-  /// a hot-key group's index (`EESavedGroup::mIndex`: 1..20, posted to the user interface)
-  long mIndex;
-  /// an active group's goal (`EEUnitGoal*`, owned)
-  void *mGoal;
-  /// an active group's plain record (`EEActiveGroup`'s action, speeds and flags)
-  EeUnitsActiveGroupFields mFields;
 };
 
 /// `EEMap`'s plain members (ee/EEMap.h), in the class's order.

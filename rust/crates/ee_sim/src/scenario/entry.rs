@@ -79,7 +79,7 @@ pub const EE_SCENARIO_EN_TRIGGER_FIELDS: u32 = 8;
 /// The media strings' string `a` (aftermath, hints, history, movie file, sound file, instructions, map file).
 pub const EE_SCENARIO_EN_MEDIA_STRING: u32 = 10;
 pub const EE_SCENARIO_EN_MANAGER_FIELDS: u32 = 11;
-/// `manager->mTimedEffects`.
+/// `manager->mTimedEffects` (its record's, scenario/RTS round 5).
 pub const EE_SCENARIO_EN_MANAGER_TIMED: u32 = 12;
 /// `&manager->mData` (its strings and lists, a Rust record: elements.rs `EeScenarioManagerData`).
 pub const EE_SCENARIO_EN_MANAGER_DATA: u32 = 13;
@@ -382,6 +382,12 @@ mod game {
         }
     }
 
+    thread_local! {
+        /// GetUnits' list (`EE_SCENARIO_RX_OBJECT_GET_UNITS`, `_IDS_*`: the original's local, once the C++
+        /// host's `sSMReadIDs`)
+        static READ_IDS: std::cell::RefCell<Vec<c_ulong>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
     /// One C++ statement or member.
     fn en(op: u32, p: *mut c_void, a: i64, b: i64) -> i64 {
         use crate::world::view::{UnitView, WorldRead, WorldView};
@@ -411,6 +417,15 @@ mod game {
         ) {
             return p as usize as i64;
         }
+        // the manager's record: its first base (no vtable, scenario/RTS round 4), its timed effects there
+        match op {
+            EE_SCENARIO_EN_MANAGER_FIELDS => return p as usize as i64,
+            EE_SCENARIO_EN_MANAGER_TIMED => {
+                // SAFETY: `p` the live manager the op names
+                return unsafe { (*(p as *const EeScenarioManagerFields)).mTimedEffects } as usize as i64;
+            }
+            _ => {}
+        }
         // the manager's areas and pending effects: its lists are Rust's
         match op {
             EE_SCENARIO_EN_AREA_AT => {
@@ -435,6 +450,10 @@ mod game {
         }
         // SAFETY: the statement host's contract: `p` the live object its op names, `a` and `b` as the op names
         unsafe { sys::ee_scenariocpp_entry(op, p, a, b) }
+    }
+    /// One C++ member's value (`EE_SCENARIO_EN_*` on `p`).
+    pub fn en_value(op: u32, p: *mut c_void) -> i64 {
+        en(op, p, 0, 0)
     }
     fn en_ptr(op: u32, p: *mut c_void, a: i64) -> *mut c_void {
         en(op, p, a, 0) as usize as *mut c_void
@@ -546,12 +565,48 @@ mod game {
                 EE_SCENARIO_RX_OBJECT_ATTRIBUTE_PERCENT => return o().mFields.mIsAttributePercent as i64,
                 _ => {}
             }
+            // the manager's elements by index and id (its lists are Rust's), their evaluations, and GetUnits' list
+            // (the original's local: Rust's since scenario/RTS round 5)
+            let m = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
+            let at = |list: u32| manager_lists(m()).list(list).get(a[0] as c_ulong as usize).map_or(0, |&e| e as i64);
+            let find = |list: u32| ee_scenario_en_list(m(), EE_SCENARIO_LS_FIND, list, a[0] as c_long as i64, 0, null());
+            match op {
+                EE_SCENARIO_RX_OBJECT => return at(lists::EE_SCENARIO_LIST_OBJECTS),
+                EE_SCENARIO_RX_TRIGGER => return at(lists::EE_SCENARIO_LIST_TRIGGERS),
+                EE_SCENARIO_RX_CONDITION => return at(lists::EE_SCENARIO_LIST_CONDITIONS),
+                EE_SCENARIO_RX_FIND_OBJECT => return find(lists::EE_SCENARIO_LIST_OBJECTS),
+                EE_SCENARIO_RX_FIND_CONDITION => return find(lists::EE_SCENARIO_LIST_CONDITIONS),
+                EE_SCENARIO_RX_OBJECT_EVALUATE => return ee_scenario_en_object_evaluate(a[0] as usize as *mut c_void, false) as i64,
+                EE_SCENARIO_RX_CONDITION_EVALUATE => return ee_scenario_en_condition_evaluate(a[0] as usize as *mut c_void) as i64,
+                EE_SCENARIO_RX_OBJECT_UNIT_ATTRIBUTE => {
+                    return ee_scenario_en_unit_attribute(a[1] as c_ulong, a[2] != 0, a[3] as usize as *mut c_void) as i64
+                }
+                EE_SCENARIO_RX_OBJECT_GET_UNITS => {
+                    let units = o().mUnits.as_slice().to_vec();
+                    READ_IDS.with(|ids| *ids.borrow_mut() = units);
+                    return 0;
+                }
+                EE_SCENARIO_RX_IDS_CLEAR => {
+                    READ_IDS.with(|ids| ids.borrow_mut().clear());
+                    return 0;
+                }
+                EE_SCENARIO_RX_IDS_COUNT => return READ_IDS.with(|ids| ids.borrow().len() as i64),
+                EE_SCENARIO_RX_IDS_AT => return READ_IDS.with(|ids| ids.borrow()[a[0] as usize] as i64),
+                _ => {}
+            }
         }
         // the reads the world views answer (world_views.rs)
         // SAFETY: the host table's contract: six arguments, `ctx` the operation's live context
         if let Some(value) =
             unsafe { crate::scenario::world_views::answer(ctx, op, &*(args as *const [i64; 6]), &Look) }
         {
+            return value;
+        }
+        // the statements on records and Rust exports (host_native.rs)
+        let unit = |id: i64| en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id, 0) as u64;
+        let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
+        // SAFETY: the host table's contract, as the world views'
+        if let Some(value) = unsafe { crate::scenario::host_native::world(ctx, op, a, &unit, &manager) } {
             return value;
         }
         let f = match route(op) {
@@ -589,12 +644,10 @@ mod game {
             unsafe { sys::ee_scenariocpp_host_object(std::ptr::null_mut(), index as i32) }
         }
         fn trigger(&self, index: i64) -> *const EeScenarioTriggerFields {
-            use crate::scenario::read_compose::EE_SCENARIO_RX_TRIGGER;
-            let args = [index, 0, 0, 0, 0, 0];
-            // SAFETY: the host's trigger lookup (no context)
-            let t =
-                unsafe { sys::ee_scenariocpp_world_read(std::ptr::null_mut(), EE_SCENARIO_RX_TRIGGER, args.as_ptr()) };
-            en_ptr(EE_SCENARIO_EN_TRIGGER_FIELDS, t as usize as *mut c_void, 0) as *const EeScenarioTriggerFields
+            // `gWorld.mScenarioManager->GetTrigger((unsigned long)index)` (the lists are Rust's)
+            let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
+            let t = manager_lists(m).list(lists::EE_SCENARIO_LIST_TRIGGERS).get(index as c_ulong as usize).map_or(0, |&e| e);
+            en_ptr(EE_SCENARIO_EN_TRIGGER_FIELDS, t as *mut c_void, 0) as *const EeScenarioTriggerFields
         }
         fn change_unit(
             &self,
@@ -690,6 +743,7 @@ mod game {
         // SAFETY: the round host's contract, passed through
         unsafe {
             crate::scenario::world_views::round(op, a)
+                .or_else(|| crate::scenario::host_native::round(ctx, op, a, b))
                 .unwrap_or_else(|| sys::ee_scenariocpp_round_op(ctx, op, a, b, time))
         }
     }
@@ -712,6 +766,10 @@ mod game {
             return;
         }
         if crate::scenario::player::write_in_place(op, player, b, c) {
+            return;
+        }
+        // SAFETY: the host table's contract (host_native.rs)
+        if unsafe { crate::scenario::host_native::write(ctx, op, player, b, c, d) } {
             return;
         }
         if (objeval::EE_SCENARIO_WRITE_OBJ_CLEAR..=objeval::EE_SCENARIO_WRITE_OBJ_TRUNCATE).contains(&op) {
@@ -770,6 +828,16 @@ mod game {
     /// rest the C++'s.
     unsafe extern "C" fn read(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
         if let Some(v) = crate::scenario::tech_native::read(op, a).or_else(|| object_read(ctx, op, a, b)) {
+            return v;
+        }
+        if op == crate::scenario::host::EE_SCENARIO_READ_CAPTURE_SEED {
+            // the capture's seed (-1 outside a capture)
+            return if active() { seed() as i64 } else { -1 };
+        }
+        // the statements on records and Rust exports (host_native.rs)
+        let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
+        // SAFETY: the host table's contract
+        if let Some(v) = unsafe { crate::scenario::host_native::read(ctx, op, a, b, c, d, &unit_by_id, &manager) } {
             return v;
         }
         if op == crate::scenario::host::EE_SCENARIO_READ_WORLD_POPULATION_LIMIT {
@@ -1215,7 +1283,7 @@ mod game {
     }
 
     /// The manager `m`'s dialog messages (Rust's), borrowed until the next call back into the C++.
-    fn messages_of<'a>(m: *mut c_void) -> &'a mut EeScenarioMessages {
+    pub fn messages_of<'a>(m: *mut c_void) -> &'a mut EeScenarioMessages {
         // SAFETY: the live manager's member
         unsafe { &mut *(en_ptr(EE_SCENARIO_EN_MANAGER_MESSAGES, m, 0) as *mut EeScenarioMessages) }
     }
