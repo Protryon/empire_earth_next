@@ -172,11 +172,13 @@ pub(crate) fn aoi_hash(x: i32, y: i32, seed: u32) -> f32 {
 }
 
 /// A continent: an ellipse around a set of starts, its coast warped by [`aoi_noise`].
+#[derive(Clone, Copy)]
 struct AoiBlob {
     cx: f32,
     cy: f32,
     rx: f32,
     ry: f32,
+    bite: bool,
 }
 
 /// "Age of AI": the land and the water. Two organic continents, one continent, an old world and a new one, an
@@ -228,6 +230,7 @@ pub fn aoi_land(map: &mut Map) {
             cy: (lo + hi) * 0.5,
             rx: ((x1 - x0) * 0.5).max(e * 0.04),
             ry: ((hi - lo) * 0.5 + e * 0.12 * land_scale).max(e * 0.18),
+            bite: false,
         }
     };
     // the box of one half, widened to hold every start of it (and never past the channel)
@@ -247,7 +250,7 @@ pub fn aoi_land(map: &mut Map) {
             3 => {
                 for p in &all {
                     let r = e * 0.105;
-                    blobs.push(AoiBlob { cx: p.x, cy: p.y, rx: r, ry: r });
+                    blobs.push(AoiBlob { cx: p.x, cy: p.y, rx: r, ry: r, bite: false });
                 }
                 // empty islands between consecutive players around the map centre
                 if all.len() >= 2 {
@@ -270,20 +273,20 @@ pub fn aoi_land(map: &mut Map) {
                         let cy = e * 0.5 + radius * 0.62 * mid.sin();
                         // keep inside the map
                         if cx > empty_r && cy > empty_r && cx < e - empty_r && cy < e - empty_r {
-                            blobs.push(AoiBlob { cx, cy, rx: empty_r, ry: empty_r });
+                            blobs.push(AoiBlob { cx, cy, rx: empty_r, ry: empty_r, bite: false });
                         }
                     }
                 }
             }
             // the donut: one wide continent round a central sea, the starts kept on the ring
             4 => {
-                blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.70, ry: e * 0.70 });
+                blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.70, ry: e * 0.70, bite: false });
                 let nearest = all
                     .iter()
                     .map(|p| ((p.x - e * 0.5).powi(2) + (p.y - e * 0.5).powi(2)).sqrt())
                     .fold(f32::INFINITY, f32::min);
                 let r = (nearest * 0.55).min(e * 0.22);
-                hole = Some(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: r, ry: r });
+                hole = Some(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: r, ry: r, bite: false });
             }
             // the old world a wide strip, the new world a smaller one
             2 => {
@@ -312,7 +315,24 @@ pub fn aoi_land(map: &mut Map) {
         }
     }
     if blobs.is_empty() {
-        blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.40, ry: e * 0.40 });
+        blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.40, ry: e * 0.40, bite: false });
+    }
+    // bites (inlets) on the continents: a smaller ellipse cut out of each continent blob's side, so the coast
+    // is not a smooth oval (upstream mg_blob bite). Only the continent layouts get them.
+    let continent_layout = !matches!(opts[0].clamp(0, 4), 3 | 4);
+    if continent_layout {
+        let n = blobs.len();
+        for bi in 0..n {
+            let b = blobs[bi].clone();
+            // offset the bite to the south-east of the continent's centre, half its size
+            blobs.push(AoiBlob {
+                cx: b.cx + b.rx * 0.35,
+                cy: b.cy + b.ry * 0.35,
+                rx: b.rx * 0.45,
+                ry: b.ry * 0.45,
+                bite: true,
+            });
+        }
     }
     // an islet around every other start (the neutral players the borrowed script would have given islands); the
     // archipelago already has a full island round every player's start
@@ -325,7 +345,7 @@ pub fn aoi_land(map: &mut Map) {
         // neutrals (and moons) get a slightly larger safe islet, so their towns and mines
         // are not squeezed onto a single tile (upstream: a start's yard and the ring round it)
         let radius = e * if p.is_neutral { 0.06 } else { 0.04 };
-        blobs.push(AoiBlob { cx: p.position.x, cy: p.position.y, rx: radius, ry: radius });
+        blobs.push(AoiBlob { cx: p.position.x, cy: p.position.y, rx: radius, ry: radius, bite: false });
     }
 
     let n = map.s.grid_size + 1;
@@ -346,15 +366,23 @@ pub fn aoi_land(map: &mut Map) {
             let warp = (aoi_noise(&coast, dim, x as f32 * noise_scale, y as f32 * noise_scale) - 0.5) * 0.55;
             let mut continent = f32::INFINITY;
             let mut island = f32::INFINITY;
+            let mut bitten = false;
             for (bi, b) in blobs.iter().enumerate() {
                 let f = ((x as f32 - b.cx) / b.rx).powi(2) + ((y as f32 - b.cy) / b.ry).powi(2);
                 if bi < islands {
-                    if f < continent {
+                    if b.bite {
+                        if f < 1.0 {
+                            bitten = true;
+                        }
+                    } else if f < continent {
                         continent = f;
                     }
                 } else if f < island {
                     island = f;
                 }
+            }
+            if bitten {
+                continue;
             }
             if !(island + warp < 1.0) && continent + warp >= 1.0 {
                 continue;
