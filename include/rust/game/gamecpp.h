@@ -53,25 +53,23 @@ constexpr static const size_t EE_GAME_SIZE_gDatabaseObjects = 16;
 
 constexpr static const size_t EE_GAME_SIZE_gTechTree = 88;
 
-constexpr static const size_t EE_GAME_SIZE_gToHitTable = 8;
+constexpr static const size_t EE_GAME_SIZE_gToHitTable = 1;
 
 constexpr static const size_t EE_GAME_SIZE_gAIUnitTargetingTable = 1;
 
-constexpr static const size_t EE_GAME_SIZE_gPathManager = 24;
+constexpr static const size_t EE_GAME_SIZE_gPathManager = 16;
 
 constexpr static const size_t EE_GAME_SIZE_gContinentManager = 136;
 
 constexpr static const size_t EE_GAME_SIZE_gWorldTable = 32;
 
-constexpr static const size_t EE_GAME_SIZE_gTerrainTable = 184;
+constexpr static const size_t EE_GAME_SIZE_gTerrainTable = 176;
 
-constexpr static const size_t EE_GAME_SIZE_gTerrainColorTable = 24;
+constexpr static const size_t EE_GAME_SIZE_gTerrainColorTable = 12;
 
 constexpr static const size_t EE_GAME_SIZE_gTerrainTypeTable = 28;
 
 constexpr static const size_t EE_GAME_SIZE_gGameState = 1688;
-
-constexpr static const size_t EE_GAME_SIZE_gComputerPlayerBehaviorTable = 8;
 
 constexpr static const size_t EE_GAME_SIZE_gUnitSetManager = 32;
 
@@ -115,7 +113,7 @@ constexpr static const size_t EE_GAME_SIZE_EEUnitClassUnitTypes = 24;
 
 constexpr static const size_t EE_GAME_SIZE_gGameVariants = 1;
 
-/// The host operations. Each names the C++ it runs (see EEGameOps.cpp for the exact call).
+/// The host operations. Each names the C++ it runs (see Empire Earth.cpp for the exact call).
 enum class EeGameCpp : uint32_t {
   UnGetComplex = 1,
   UnPlayer,
@@ -377,9 +375,7 @@ enum class EeGameCpp : uint32_t {
   MapIsEdgeTile,
   MeshIsSpaceMap,
   NodeReference,
-  PickUnitAtMouse,
   PlLoadClassMedia,
-  PlSetClassMedia,
   SoPlayOnce,
   SoSetParams,
   SoundObjectGet,

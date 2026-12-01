@@ -45,9 +45,8 @@ struct EeFsSpec {
   void *stream;
 };
 
-/// `FSArchive` from its vtable pointer on, as the C++ object lays it out.
+/// `FSArchive` as the C++ object lays it out (no vtable since game core round 25).
 struct EeFsArchiveObj {
-  const void *vtable;
   /// `mArchiveFile` (an `FSFileSpec` by value)
   EeFsSpec archive_file;
   /// `mTable`: the file and tag tables

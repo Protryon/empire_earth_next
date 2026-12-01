@@ -15,7 +15,7 @@ class LLE_API FSArchive {                   // sizeof 0x6c (FSPath's vector<FSAr
 public:
     FSArchive() { ee_fs_arch_init(Rec(this)); }                                // no file set, nothing mapped
     FSArchive(const FSFileSpec& inFile) { ee_fs_arch_init_file(Rec(this), Spec(&inFile)); }   // not yet opened
-    virtual ~FSArchive() { ee_fs_arch_finish(Rec(this)); }                     // unmaps and closes
+    ~FSArchive() { ee_fs_arch_finish(Rec(this)); }                     // unmaps and closes
     // 0x40cf: copies the file name and the tables; the view is shared (only closed archives are ever copied)
     FSArchive(const FSArchive& inArchive) : mArchiveFile(inArchive.mArchiveFile) { ee_fs_arch_init_copy(Rec(this), Rec(&inArchive)); }
     // 0x4ef0: closes and takes over the other archive's file name (not its contents)
@@ -59,8 +59,7 @@ public:
     static const EeFsSpec* Spec(const FSFileSpec* inSpec) { return reinterpret_cast<const EeFsSpec*>(inSpec); }
     static const EeFsString* Text(const UString* inText) { return reinterpret_cast<const EeFsString*>(inText); }
 
-    // the members' work is Rust's (rust/crates/ee_base/src/fs/archive_obj.rs): this object from its vtable on is an
-    // EeFsArchiveObj
+    // the members' work is Rust's (rust/crates/ee_base/src/fs/archive_obj.rs): this object is an EeFsArchiveObj
     FSFileSpec mArchiveFile;                            // +0x04
     EeFsArchive* mTable;                                // the FAT and the tags (rust/crates/ee_base/src/fs/archive.rs)
     PlatFileMapping* mMapping;                          // PlatFileMap (CreateFileMappingA in the original)

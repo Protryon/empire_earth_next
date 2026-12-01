@@ -5,7 +5,6 @@
 
 use ee_base::record_head::{
     self, EeRecordBase, NESynchronousCommunicationsHead, RecordBase, TSLockableHead, UReferenceCounterHead,
-    VTablePointer,
 };
 
 use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -193,9 +192,8 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EETerrainTable : EeDataTerrainFields, EeDataMediaUse` (virtual: a vtable first).
+    /// `EETerrainTable : EeDataTerrainFields, EeDataMediaUse` (no vtable since game core round 25).
     pub struct TerrainTableHead for "EETerrainTable" {
-        head { vptr: VTablePointer }
         records { fields: EeDataTerrainFields }
     }
 }

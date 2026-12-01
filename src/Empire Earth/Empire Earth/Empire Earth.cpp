@@ -1397,7 +1397,6 @@ extern EEAIUnitTargetingTable gAIUnitTargetingTable;
 extern EETerrainTable gTerrainTable;
 extern EETerrainColorTable gTerrainColorTable;
 extern EETerrainTypeTable gTerrainTypeTable;
-extern EEComputerPlayerBehaviorTable gComputerPlayerBehaviorTable;
 
 // The game's globals (gWorld, gPhysics, gUIManager, the subsystem pointers, the save version, ...) are Rust's
 // storage (ee_game gamecpp global_objects.rs and globals.rs; ee/EEGlobalStorage.h). The 38 global objects are
@@ -1443,8 +1442,7 @@ EE_CONSTRUCT_GLOBAL(EETerrainColorTable, gTerrainColorTable, );
 EE_CONSTRUCT_GLOBAL(EETerrainTypeTable, gTerrainTypeTable, );
 // chain at 0x53ed71 (wrapper)
 EE_CONSTRUCT_GLOBAL(EEGameState, gGameState, );
-// chain at 0x53ed9b (wrapper)
-EE_CONSTRUCT_GLOBAL(EEComputerPlayerBehaviorTable, gComputerPlayerBehaviorTable, );
+// (chain at 0x53ed9b: EEComputerPlayerBehaviorTable, an empty class nothing read; gone, game core round 25)
 // chain at 0x53ede4 (wrapper)
 EE_CONSTRUCT_GLOBAL(EEUnitSetManager, gUnitSetManager, );
 // chain at 0x53ee26 (wrapper)

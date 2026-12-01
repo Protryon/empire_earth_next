@@ -11,7 +11,6 @@
 // The computer players' schedule (0x2cc87..0x2ce2e; its members and bodies are Rust: ee_sim::ai next_schedule.rs)
 class EEArtificialIntelligence {
 public:
-    virtual ~EEArtificialIntelligence() {}
     void Update() { ee_ai_update(); }   // 0x2cd99 (the physics thread: one computer player per interval)
 };
 
