@@ -37,7 +37,6 @@ class GE3DPoint;
 class UWideString;
 struct EeUnitsGoalIo;
 struct EeUnitsLocationGoal;                 // rust/sim/units.h (Location)
-struct EeCombatAttackGoal;                  // rust/sim/combat.h (Attack)
 
 class EEUnitGoal : public EeUnitsGoalBase {
 public:
@@ -51,8 +50,6 @@ public:
 
     // the original's virtuals (vtable 0x43cc64, by slot), each one call of the kind's body
     void GetDestination(EEComplexUnit* inUnit, GE3DPoint& outLocation);
-    // +0x0c (the gather goal reports 5000 while not active)
-    bool IsActive(unsigned long* outValue);   // goal_calls.rs
     EEUnitGoal* Clone();  // +0x10
     void DumpOutOfSynch(FILE* inFile);                         // +0x14
     long GetOutOfSynchChecksum();   // +0x18
@@ -60,14 +57,12 @@ public:
     // +0x24 (kGoalLoadTransport, kGoalLoadGarrison)
     void GetGoalLocation(GE3DPoint& outLocation);
     long GetStartAction();            // +0x30
-    unsigned long GetCreationTime() { return this->mCreationTime; }   // +0x38
     void SetOwner(EEComplexUnit* inUnit);   // +0x3c
     void Step(EEComplexUnit* inUnit);            // +0x40
     void Abandon(EEComplexUnit* inUnit);        // +0x4c
     long RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion);  // +0x50
     void Start(EEComplexUnit* inUnit);          // +0x54
     // +0x5c: the base goal's count, then the kind's (the attack unit's: 0 also clears the sidestep count)
-    bool EvaluateCondition(EEComplexUnit* inUnit, unsigned long inEvent);  // +0x64
     void ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew, EEComplexUnit* inUnit);  // +0x6c
     bool Suits(EEUnit* inUnit);    // +0x70
     void Work(EEComplexUnit* inUnit);           // +0x74
@@ -86,7 +81,6 @@ public:
     // one field of a body's answer block
     int64_t Field(int32_t inOperation, int inIndex) const;
     EeUnitsLocationGoal Location() const;
-    EeCombatAttackGoal Attack() const;
 
     // the copies pass it through a byte temporary, the other bools straight (provisional name)
     bool GetB1C() const { return this->mB1C; }
@@ -122,33 +116,24 @@ public:
 
     // a patrol (kGoalPatrol): a new empty patrol group, no point (EEUGPatrol(inArg)); or an existing group and the
     // point to start at, both referenced (EEUGPatrol(inGroup, inTarget, inArg))
-    static EEUnitGoal* NewPatrol(bool inArg);
-    static EEUnitGoal* NewPatrol(EEPPatrolGroup* inGroup, EEComplexUnit* inTarget, bool inArg);
     // the patrol's group, its current point, the group moved to inGroup (the references moved)
     EEPPatrolGroup* GetPatrolGroup();
     EEComplexUnit* GetPatrolTarget();
-    void SetPatrolGroup(EEPPatrolGroup* inGroup);
 
     // a cast (kGoalCastCalamity): the source casts the calamity of technology inCalamityType on the target unit or
     // at the tile, both units referenced (EEUGCastCalamity(...)); or the load's empty goal (EEUGCastCalamity(inArg))
-    static EEUnitGoal* NewCastCalamity(EEComplexUnit* inSource, EEUnit* inTarget, long inTileX, long inTileY,
-                                       long inCalamityType, bool inArg);
-    static EEUnitGoal* NewCastCalamity(bool inArg);
     // the cast's technology (its tile and target unit when asked); where the calamity goes (the target, the source
     // for two technologies, else the tile; at the flying source's height)
     long GetCalamityType(long* outTileX = NULL, long* outTileY = NULL, EEUnit** outTarget = NULL);
 
     // an explore goal (kGoalExplore): no tile searched yet (EEUGExplore(inArg)); the tile being explored's centre
     // (x and y only: EEUGExplore's GetTileCenter), the tile set
-    static EEUnitGoal* NewExplore(bool inArg);
 
     // an unload (kGoalUnloadTransport): the transport (referenced) unloads at the tile, its unload tiles found when
     // it carries cargo (EEUGUnloadTransport(...)); or the load's empty goal (EEUGUnloadTransport(inArg))
     static EEUnitGoal* NewUnloadTransport(EEComplexUnit* inTransport, long inX, long inY, bool inArg);
-    static EEUnitGoal* NewUnloadTransport(bool inArg);
     // the transport (its unload tile when asked); another transport (the reference moved, its range taken); whether
     // the transport can unload at the tile (its class's test, else a free tile)
-    bool CanUnloadAtDestination();
 
     // the combat lane's goals (ee_combat goal_objects.rs, goal_attack.rs; EEUGRust.cpp's GoalOp): an attack on the
     // ground at inTarget (kGoalAttackGround; EEUGAttackGround(inTarget, inArg), the load's at 0, 0, 0) and its point
@@ -165,25 +150,19 @@ public:
     // a heal (kGoalHealUnit; EEUGHealUnit(inTarget, inArg): the location goal at the healee's position, the healee
     // referenced; the load's EEUGHealUnit(inArg): no healee, at 0, 0, 0), its healee, and the location it was made at
     // (the heal goal derived from EEUGLocation until it moved: ee_units_goal_location_point_any reads it)
-    static EEUnitGoal* NewHealUnit(EEComplexUnit* inTarget, bool inArg);
-    static EEUnitGoal* NewHealUnit(bool inArg);
     EEComplexUnit* GetHealTarget() const;
     // a load goal (kGoalLoadTransport, kGoalLoadGarrison): the container and the units, all referenced; inUnits is
     // sorted by id and loses its duplicates, as the original constructors did to the caller's list
     // (EEUGLoadTransport/EEUGLoadGarrison(inContainer, inUnits, inArg)); or the load's empty goal
     static EEUnitGoal* NewLoad(unsigned char inKind, EEComplexUnit* inContainer, std::vector<EEComplexUnit*>& inUnits,
                                bool inArg);
-    static EEUnitGoal* NewLoad(unsigned char inKind, bool inArg);
     // the container, its and the units' rendezvous tiles, the garrison's valid flag (a building it can upgrade or a
     // capitol); the units to load (each added unless listed)
     EEComplexUnit* GetLoadContainer();
-    U2DPoint<long> GetLoadContainerTile();
     U2DPoint<long> GetLoadUnitTile();
 
     // a build/repair goal (kGoalBuildRepair): the player's goal on the building's first part, referenced
     // (EEUGBuildRepair(inPlayer, inTarget, inArg)); or the load's empty goal (EEUGBuildRepair(inArg))
-    static EEUnitGoal* NewBuildRepair(EEPlayer* inPlayer, EEUnit* inTarget, bool inArg);
-    static EEUnitGoal* NewBuildRepair(bool inArg);
     // the building (NULL once dropped), its class's type, technology, tech tree node and class as the goal took
     // them; whether units other than the building block its footprint
     EEUnit* GetBuildTarget();
@@ -191,7 +170,6 @@ public:
     // a gather goal (kGoalGather): the resource and the storage, both referenced (EEUGGather(inResource, inStorage,
     // inArg)); or the load's empty goal (EEUGGather(inArg))
     static EEUnitGoal* NewGather(EEUnit* inResource, EEUnit* inStorage, bool inArg);
-    static EEUnitGoal* NewGather(bool inArg);
     // the resource, the storage, the gathering and waiting flags, the destination; a new resource or storage (the
     // references moved)
     EEUnit* GetGatherResource();

@@ -178,13 +178,13 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_LOAD_UNITS: return (int64_t)(unsigned long)theGoal->Call(EE_UNITS_GOAL_LOAD_UNIT_COUNT);
     case EE_CP_PLAYER_HAS_LOAD_UNIT: return theGoal->Call(EE_UNITS_GOAL_LOAD_HAS_UNIT, EEUnitGoal::H(theComplex)) != 0 ? 1 : 0;
-    case EE_CP_PLAYER_GOAL_CONDITION: return theGoal->EvaluateCondition(theComplex, (unsigned long)v[0]) ? 1 : 0;
-    case EE_CP_PLAYER_LOAD_TILE_X: return theGoal->GetLoadContainerTile().GetX();
-    case EE_CP_PLAYER_LOAD_TILE_Y: return theGoal->GetLoadContainerTile().GetY();
+    case EE_CP_PLAYER_GOAL_CONDITION: return theGoal->Call(EE_UNITS_GOAL_EVALUATE, EEUnitGoal::H(theComplex), (unsigned long)v[0]) != 0 ? 1 : 0;
+    case EE_CP_PLAYER_LOAD_TILE_X: return theGoal->Field(EE_UNITS_GOAL_LOAD_FIELDS, 0);
+    case EE_CP_PLAYER_LOAD_TILE_Y: return theGoal->Field(EE_UNITS_GOAL_LOAD_FIELDS, 1);
     case EE_CP_PLAYER_UNLOAD_AT: ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE, theComplex, (long)v[0], (long)v[1], true);
         return 0;
     case EE_CP_PLAYER_NEW_UNLOAD: return (int64_t)(uintptr_t)EEUGRust::NewUnloadTransport(theComplex, (long)v[0], (long)v[1], true);
-    case EE_CP_PLAYER_CAN_UNLOAD: return theGoal->CanUnloadAtDestination() ? 1 : 0;
+    case EE_CP_PLAYER_CAN_UNLOAD: return theGoal->Call(EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD) != 0 ? 1 : 0;
     case EE_CP_PLAYER_QUEUE_GOAL: theComplex->QueueGoal(theGoal, 0);
         return 0;
     case EE_CP_PLAYER_SET_EMPTY: return gUnitSetManager.GetSet((long)v[0])->IsEmpty() ? 1 : 0;

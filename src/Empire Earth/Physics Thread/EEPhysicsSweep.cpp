@@ -20,6 +20,7 @@
 #include "ee/EEFormation.h"
 #include "ee/EETown.h"
 #include "rust/sim/units.h"
+#include "rust/sim/combat.h"
 #include "rust/game/rts.h"
 
 namespace {
@@ -67,10 +68,10 @@ extern "C" int64_t ee_units_sweep_host(int32_t inOp, uint64_t inA, uint64_t inB,
     case EE_UNITS_SWEEP_OP_GOAL_ATTACK_UNIT: return (int64_t)(uintptr_t)EEUGRust::NewAttackUnit(Of<EEComplexUnit>(inA), Of<EEUnit>(inB), true, false);
     case EE_UNITS_SWEEP_OP_GOAL_ATTACK_GROUND: return (int64_t)(uintptr_t)EEUGRust::NewAttackGround(thePoint, true);
     case EE_UNITS_SWEEP_OP_GOAL_GATHER: return (int64_t)(uintptr_t)EEUGRust::NewGather(Of<EEUnit>(inA), Of<EEUnit>(inB), true);
-    case EE_UNITS_SWEEP_OP_GOAL_HEAL: return (int64_t)(uintptr_t)EEUGRust::NewHealUnit(Of<EEComplexUnit>(inA), true);
-    case EE_UNITS_SWEEP_OP_GOAL_EXPLORE: return (int64_t)(uintptr_t)EEUGRust::NewExplore(true);
+    case EE_UNITS_SWEEP_OP_GOAL_HEAL: return (int64_t)(uintptr_t)EEUGRust::New(15, true, EE_COMBAT_GOAL_NEW_HEAL, inA);
+    case EE_UNITS_SWEEP_OP_GOAL_EXPLORE: return (int64_t)(uintptr_t)EEUGRust::New(10, true, EE_UNITS_GOAL_NEW_EXPLORE);
     case EE_UNITS_SWEEP_OP_GOAL_UNLOAD: return (int64_t)(uintptr_t)EEUGRust::NewUnloadTransport(Of<EEComplexUnit>(inA), (long)thePoint.mX, (long)thePoint.mY, true);
-    case EE_UNITS_SWEEP_OP_GOAL_PATROL: return (int64_t)(uintptr_t)EEUGRust::NewPatrol(Of<EEPPatrolGroup>(inB), static_cast<EEComplexUnit*>(ee_units_pg_last(Of<EEPPatrolGroup>(inB))), true);
+    case EE_UNITS_SWEEP_OP_GOAL_PATROL: return (int64_t)(uintptr_t)EEUGRust::New(9, true, EE_UNITS_GOAL_NEW_PATROL, inB, EEUnitGoal::H(static_cast<EEComplexUnit*>(ee_units_pg_last(Of<EEPPatrolGroup>(inB)))));
     default: return 0;
     }
 }
