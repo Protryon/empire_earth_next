@@ -58,7 +58,7 @@ extern "C" int64_t ee_units_sweep_host(int32_t inOp, uint64_t inA, uint64_t inB,
     case EE_UNITS_SWEEP_OP_TOWN_PATROL: return (int64_t)(uintptr_t)Of<EETown>(inA)->mPatrolGroup;
     case EE_UNITS_SWEEP_OP_RANDOM: return gPhysics->GetRandom(0L, 0x3fffffffL);
     case EE_UNITS_SWEEP_OP_GOAL_LOCATION: Of<EEUnitGoal>(inA)->GetGoalLocation(thePoint); return 0;
-    case EE_UNITS_SWEEP_OP_GROUP_MOVEMENT: static_cast<EEUGRust*>(Of<EEUnitGoal>(inA))->SetUseGroupMovement(inB != 0); return 0;
+    case EE_UNITS_SWEEP_OP_GROUP_MOVEMENT: ee_units_location_goal_set_group(inA, 0, inB != 0); return 0;
     case EE_UNITS_SWEEP_OP_PENDING_GROUPS: return (int64_t)ee_units_player_groups_len(Of<EEPlayer>(inA)->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING);
     case EE_UNITS_SWEEP_OP_TELL: ee_units_group_tell(Of<EEActiveGroup>(inA), Of<EEComplexUnit>(inB), (const float(*)[3])&thePoint.mX); return 0;
     // the goals (ag_sweep.rs EE_UNITS_SWEEP_GOAL_*): unit a, target b (a unit or a patrol group), the point

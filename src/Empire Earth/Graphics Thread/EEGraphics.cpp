@@ -1259,7 +1259,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxLocationGoalCast: return P64(EELocationGoalCast((EEUnitGoal*)p));
     case O::FxLoadGarrisonCast: return P64(EELoadGarrisonGoalCast((EEUnitGoal*)p));
     case O::FxAttackUnitCast: return P64(EEAttackUnitCast((EEUnitGoal*)p));
-    case O::FxGoalForcedMove: return ((EEUGRust*)p)->GetIsForcedMove();
+    case O::FxGoalForcedMove: return ((EEUGRust*)p)->Location().forced_move;
     case O::FxGoalAutoWaypoint: return EELocationGoalCast((EEUnitGoal*)p)->GetIsAutoWaypoint();
     case O::FxGoalLocation: ((EEUnitGoal*)p)->GetGoalLocation(FXPT(0));
         break;

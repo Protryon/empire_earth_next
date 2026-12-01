@@ -25,7 +25,7 @@ extern "C" {
     fn ee_units_pm_host_set_location_xy(obj: u64, x: f32, y: f32);
     fn ee_units_pm_host_update_tile(obj: u64, m: *mut f32, tile: *mut std::ffi::c_long);
     fn ee_units_pm_host_set_scale(obj: u64, s: f32);
-    fn ee_units_pm_host_model_parts(obj: u64) -> i32;
+    pub(crate) fn ee_units_pm_host_model_parts(obj: u64) -> i32;
     fn ee_units_pm_host_frame_time(obj: u64, animation: u32) -> u32;
     fn ee_units_pm_host_tile_of(obj: u64) -> u64;
     fn ee_units_pm_host_flies_over(unit: u64) -> u8;

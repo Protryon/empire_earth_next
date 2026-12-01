@@ -336,7 +336,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwCxGoalQueueCount: return (int64_t)CX->mGoalQueues.size();
     case O::PwGatherGoalCast: return P64(EEGatherGoalCast((EEUnitGoal*)p));
     case O::PwGatherResource: return P64(((EEUGRust*)p)->GetGatherResource());
-    case O::PwGatherStorage: return P64(((EEUGRust*)p)->GetGatherStorage());
+    case O::PwGatherStorage: return ((EEUGRust*)p)->Field(EE_UNITS_GOAL_GATHER_FIELDS, 0);
     case O::PwCxSetPlacement: CX->mPhysicalModel.SetLocation(*(GETransformation*)a[0]);
         break;
     case O::PwComplexCreate: return P64(reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f))));

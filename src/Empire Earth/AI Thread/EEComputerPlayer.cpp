@@ -176,8 +176,8 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_GROUP_REMOVE: ee_units_group_do(theComplex->mActiveGroup, 1, theComplex);
         return 0;
-    case EE_CP_PLAYER_LOAD_UNITS: return (int64_t)theGoal->GetNumLoadUnits();
-    case EE_CP_PLAYER_HAS_LOAD_UNIT: return theGoal->HasLoadUnit(theComplex) ? 1 : 0;
+    case EE_CP_PLAYER_LOAD_UNITS: return (int64_t)(unsigned long)theGoal->Call(EE_UNITS_GOAL_LOAD_UNIT_COUNT);
+    case EE_CP_PLAYER_HAS_LOAD_UNIT: return theGoal->Call(EE_UNITS_GOAL_LOAD_HAS_UNIT, EEUnitGoal::H(theComplex)) != 0 ? 1 : 0;
     case EE_CP_PLAYER_GOAL_CONDITION: return theGoal->EvaluateCondition(theComplex, (unsigned long)v[0]) ? 1 : 0;
     case EE_CP_PLAYER_LOAD_TILE_X: return theGoal->GetLoadContainerTile().GetX();
     case EE_CP_PLAYER_LOAD_TILE_Y: return theGoal->GetLoadContainerTile().GetY();
