@@ -32,6 +32,8 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "rows.rs", "ctl_op"),
                # R6 WON GUI round 43: a text row's TextListItem virtuals (ee_won_gui itemobj.rs)
                (RS / "ee_won_lobby" / "src" / "rows.rs", "text_row_op"),
+               # the rows' shells, Rust-made (R6 WON round 52)
+               (RS / "ee_won_lobby" / "src" / "rows.rs", "shell_op"),
                (RS / "ee_won_lobby" / "src" / "lobbyevt.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "ctl_op"),
                # the widgets', settings', strings' and events' cases (R6 WON lobby/net 45)
