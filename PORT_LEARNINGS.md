@@ -45096,6 +45096,10 @@ its last user (clippy). On that tip (f68d0aa0e):
 Then origin/rust moved once more (34a2fe7db: issue #8, the editor's full-view background and wide layout) and was merged
 (PORT_LEARNINGS only): resurrect_check PASS, headers current, both builds 0 unresolved / 0 duplicates, sim_editor and
 --civbuilder PASS.
+And once more (5037b4b1d: units round 20, EEGroup.cpp deleted): the farm sort fork A had put in EEGroup.cpp went with
+the host case to EEUnitAI.cpp, and the units lane's new calls (the selection sound's Media, the goal queue's timer, the
+gate parts, the farm replant, Kill by kind) went into the cases forks A and E had moved. resurrect_check PASS, both
+builds 0 unresolved / 0 duplicates, oracle seeds 2-7 identical, rust gate PASS.
 
 ## Issue #8: the scenario editor's Players tab drew no background; the editor ended at x 1024 on a wide window (branch fix-issue8, 2026-11-30)
 
