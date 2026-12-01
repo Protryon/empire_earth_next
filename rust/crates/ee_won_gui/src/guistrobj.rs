@@ -667,12 +667,13 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one compobj.rs made
         return unsafe { crate::compobj::free_comp_event(p as *mut c_void) };
     }
-    // a network completion (ee_won_net opobj.rs, R6 WON lobby and network round 44; every kind is numbered once in
-    // ee_won_net rckind.rs)
+    // a network kind (a completion, ee_won_net opobj.rs, R6 WON lobby and network round 44; an HTTP reference,
+    // rustref.rs, round 46; every kind is numbered once in ee_won_net rckind.rs)
     // SAFETY: as above
-    if unsafe { (*p).kind } == ee_won_net::opobj::EE_WON_RC_COMPLETION {
-        // SAFETY: one opobj.rs made
-        return unsafe { ee_won_net::opobj::ee_won_completion_free_rc(p as *mut c_void) };
+    let kind = unsafe { (*p).kind };
+    if ee_won_net::rckind::EeWonRcKind::is_net(kind) {
+        // SAFETY: one of ee_won_net's makers made it (a completion, an HTTP reference)
+        return unsafe { ee_won_net::rckind::free_net(p as *mut c_void, kind) };
     }
     // SAFETY: the contract: made by Box
     let mut b = unsafe { Box::from_raw(p) };

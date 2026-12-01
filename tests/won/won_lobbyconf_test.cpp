@@ -24,6 +24,7 @@
 #include "rust/won_lobby/lobbyconf.h"
 #include "won_cfgobject_orig.h"
 #include "won_regkey.h"
+#include "won_parser_box.h" // a stack ConfigParser (the game's is a view)
 using namespace WONAPI;
 
 // ---- the original class (LobbyConfig.cpp and WONLobbyGUI.h before round 40, renamed)
@@ -162,7 +163,7 @@ template <class C> static std::string Run()
 {
     std::string o;
     ConfigParser::ResetLineCount();
-    ConfigParser aParser;
+    WON_STACK_PARSER(aParser);
     aParser.SetWarningsAsErrors(true);
     SmartPtr<C> aConfig = new C;
     try {

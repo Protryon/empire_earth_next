@@ -67,11 +67,7 @@ public:
     AuthContext() { this->Init(); } //2dddf0
     // (the SDK's AuthContext(user, community, password), Init then the three setters, had no caller and went in R6
     // WON lobby and network round 37)
-    bool AddAddress(const IPAddr& inAddr) { return this->GetServerContext()->AddAddress(inAddr); }
-    bool AddAddressesFromDir(const DirList& inDir, const wchar_t* inNameFilter = NULL)
-    { return this->GetServerContext()->AddAddressesFromDir(inDir, inNameFilter); }
     #include EE_WON_DRV(Auth_AuthContext) // the drivers' members
-    void RemoveAllAddresses() { this->GetServerContext()->RemoveAllAddresses(); }
     void SetServerContext(ServerContext* inContext) //2df330
     { ee_won_authctx_set_server_context(this->mCore, inContext != NULL ? static_cast<RefCount*>(inContext) : NULL); }
     SmartPtr<ServerContext> GetServerContext() //2df3e0: a reference of the result's own

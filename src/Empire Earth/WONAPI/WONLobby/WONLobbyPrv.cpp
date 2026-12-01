@@ -32,7 +32,6 @@
 #include "rust/won_lobby/lobbyprv.h"
 #include "rust/won_lobby/statusstr.h"
 #include "rust/won_lobby/netdisp.h"
-#include "rust/won_lobby/cfgval.h"
 #include "rust/won_lobby/lobbyconf.h"
 #include "ee/wonapi/WONLobbyPersistence.h"
 #include "rust/won_net/udpmgr.h"
@@ -138,7 +137,7 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     WONLobbyPrv* p = static_cast<WONLobbyPrv*>(inPrv);
     switch (inOp) {
     case Op::InitErrorClear: p->mInitError = GetEmptyGUIStringData(); return 0;
-    case Op::ParserNew: sPrvParser = new ConfigParser; return 0;
+    case Op::ParserNew: sPrvParser = ConfigParser::New(); return 0;
     case Op::ParserWarningsAsErrors: sPrvParser->SetWarningsAsErrors(true); return 0;
     case Op::ParserOpenDefault: return WON_GUARDED(sPrvParser->OpenFile(WONAPICore::GetDefaultFileDirectory() + LobbyConfig::mDefaultFileName));
     case Op::ErrorNotFound: p->mInitError = GUIString("Couldn't find " + LobbyConfig::mDefaultFileName); return 0;
@@ -156,7 +155,7 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::ChatParserInitCommands: p->mChatCommandParser->InitCommands(); return 0;
     case Op::ResDone: sPrvTable = NULL; return 0;
     case Op::ComponentConfigDone: sPrvComponentConfig = NULL; return 0;
-    case Op::ParserFree: delete sPrvParser; return 0;
+    case Op::ParserFree: ConfigParser::Free(sPrvParser); return 0;
     case Op::LogicMgrKill: p->mLogicMgr.Kill(); return 0;
     case Op::UdpIs: return (p->mUDPManager.get() != NULL) ? 1 : 0;
     case Op::UdpClose: p->mUDPManager->Close(); return 0;
@@ -176,12 +175,12 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::PersistentDataNew: p->mPersistentData = new LobbyPersistentData; return 0;
     case Op::ChatParserNew: return (intptr_t)(p->mChatCommandParser = new ChatCommandParser);
     case Op::UdpNew: return (intptr_t)(p->mUDPManager = new UDPManager);
-    case Op::AccountServersNew: return (intptr_t)static_cast<RefCount*>(p->mAccountServers = new ServerContext);
-    case Op::AuthServersNew: return (intptr_t)static_cast<RefCount*>(p->mAuthServers = new ServerContext);
-    case Op::DirServersNew: return (intptr_t)static_cast<RefCount*>(p->mDirServers = new ServerContext);
-    case Op::RoomDirServersNew: return (intptr_t)static_cast<RefCount*>(p->mRoomDirServers = new ServerContext);
-    case Op::FirewallServersNew: return (intptr_t)static_cast<RefCount*>(p->mFirewallDetectServers = new ServerContext);
-    case Op::PatchServersNew: return (intptr_t)static_cast<RefCount*>(p->mPatchServers = new ServerContext);
+    case Op::AccountServersNew: return (intptr_t)static_cast<RefCount*>(p->mAccountServers = ServerContextNew());
+    case Op::AuthServersNew: return (intptr_t)static_cast<RefCount*>(p->mAuthServers = ServerContextNew());
+    case Op::DirServersNew: return (intptr_t)static_cast<RefCount*>(p->mDirServers = ServerContextNew());
+    case Op::RoomDirServersNew: return (intptr_t)static_cast<RefCount*>(p->mRoomDirServers = ServerContextNew());
+    case Op::FirewallServersNew: return (intptr_t)static_cast<RefCount*>(p->mFirewallDetectServers = ServerContextNew());
+    case Op::PatchServersNew: return (intptr_t)static_cast<RefCount*>(p->mPatchServers = ServerContextNew());
     case Op::AuthContextNew: p->mAuthContext = new AuthContext; return 0;
     case Op::AuthSetServers: p->mAuthContext->SetServerContext(p->mAuthServers.get()); return 0;
     case Op::AccountLogicNew: return (intptr_t)(p->mAccountLogic = new RustLogic(EeWonLogicShellKind::Account, AccountLogicMake))->mRust;
@@ -290,12 +289,6 @@ bool LobbyAddComponentLoader(ResourceConfigTable* table,void (*initFunc)(Compone
     }
     LobbyInstallEventHooks();
     return true;
-}
-// The SDK's WONLobby::InitAuth (26 bytes): passes the login community and the hash file list to the lobby
-// when it is running
-void LobbySetProductName(const std::wstring& inLoginCommunity,const char* inHashFileListStr)
-{
-    if(gLobbyData.get()!=NULL) gLobbyData->InitAuth(inLoginCommunity,inHashFileListStr);
 }
 
 // ---- LobbyShutdown.cpp (merged into this unit, R6 WON lobby and network round 38)

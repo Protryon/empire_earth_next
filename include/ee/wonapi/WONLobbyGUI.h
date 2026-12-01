@@ -1173,12 +1173,8 @@ public:
 
 
 // WONAPI lobby state functions the game's lobby glue calls
-int LobbyRun();                             // 0x362760 (how the lobby was left: 1, 2 or 3)
-void LobbySuspend();
-void LobbyResume();
 void LobbyShutdown();
 Container* LobbyGetContainer();
-void LobbyStart();
 // this machine's IP addresses: from the adapter list with details (the original's 0x6b3540), else by host name
 // (IPAddr.cpp's; ipaddr.rs)
 inline void LobbyAddNetAddress(void* ioList, const uint8_t* inName, size_t inLength, uint32_t inHost)

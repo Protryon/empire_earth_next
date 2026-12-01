@@ -4184,9 +4184,6 @@ using EeWonLobbyHostFn = ptrdiff_t(*)(void *logic,
                                       ptrdiff_t c,
                                       ptrdiff_t d);
 
-/// Receives a wide string's `wchar_t` units; valid only during the call.
-using EeWonCfgValUnits = void(*)(void *context, const void *units, size_t count);
-
 /// The host: `(dialog, op, a, b, c) -> result`. `dialog` is the C++ dialog the Rust object belongs to.
 using EeWonLobbyDlgHostFn = ptrdiff_t(*)(void *dialog,
                                          EeWonLobbyDlgOp op,
