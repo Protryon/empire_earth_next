@@ -2238,17 +2238,6 @@ struct EeWonRect4 {
   int32_t h;
 };
 
-/// A grabber's drawing state (`RootGrabberRead`): whether it needs drawing (`NeedDrawBG`), its image order (as the
-/// map's `int` key), its image's place, its clip rectangle and its image.
-struct EeWonRootGrab {
-  int32_t need;
-  int32_t order;
-  int32_t x;
-  int32_t y;
-  EeWonRect4 clip;
-  ptrdiff_t image;
-};
-
 /// One line break of a wrapped text (`WrappedText::BreakInfo`).
 struct EeWonLineBreak {
   uint16_t break_pos;

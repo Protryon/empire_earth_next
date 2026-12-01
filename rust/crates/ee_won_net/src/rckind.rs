@@ -69,6 +69,8 @@ pub enum EeWonRcKind {
     MsButton = 52,
     WonButton = 53,
     Dialog = 54,
+    /// an image handle (`Image`, `StretchImage`, `StretchCenterImage`: ee_won_gui imgobj.rs, R6 WON round 52)
+    ImageHandle = 60,
     /// a network completion (opobj.rs)
     Completion = 32,
 }

@@ -401,6 +401,28 @@ pub type EeWonShellHostFn = Option<
     unsafe extern "C" fn(shell: *mut c_void, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d: isize) -> isize,
 >;
 
+// the game's shell host (WindowManager.cpp's `ee_won_guicpp_shell_call`), for the Rust objects that make widgets
+static GAME_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Registers the game's shell host (WindowManager.cpp at static initialisation; R6 WON round 52).
+#[no_mangle]
+pub extern "C" fn ee_won_shell_host_register(host: EeWonShellHostFn) {
+    GAME_HOST.store(host.map_or(0, |h| h as usize), std::sync::atomic::Ordering::Release);
+}
+
+/// `WONShellNew(k, a, b, c)` in the game: a new widget of the kind (no reference yet); None without the game's host.
+pub(crate) fn game_new(k: EeWonShellKind, a: isize, b: isize, c: isize) -> Option<isize> {
+    let f = GAME_HOST.load(std::sync::atomic::Ordering::Acquire);
+    if f == 0 {
+        return None;
+    }
+    type F = unsafe extern "C" fn(*mut c_void, EeWonShellHostOp, isize, isize, isize, isize) -> isize;
+    // SAFETY: a value ee_won_shell_host_register stored from the game's host; New reads no shell
+    Some(unsafe {
+        std::mem::transmute::<usize, F>(f)(std::ptr::null_mut(), EeWonShellHostOp::New, k as isize, a, b, c)
+    })
+}
+
 /// A kind's view of its shell: the widget (`Component*`), the C++ shell and its host.
 pub struct Sh {
     comp: isize,

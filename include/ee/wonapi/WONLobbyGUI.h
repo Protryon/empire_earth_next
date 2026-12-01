@@ -126,7 +126,6 @@ class ChildLayoutInstructionBase;
 class Container;
 class ComponentConfig;
 class ComponentEvent;
-class BackgroundGrabber;
 class LobbyClient;
 class LobbyPlayer;
 class LobbyClientList;
@@ -268,7 +267,6 @@ public:
     bool Contains(int x,int y) { return this->KCall(EeWonCompCall::Contains,x,y)!=0; } // 0x2f5080: in parent coordinates
     bool Intersects(Component* c) { return this->KCall(EeWonCompCall::Intersects,(intptr_t)c)!=0; }
     Cursor* GetDefaultCursor() { return (Cursor*)this->KCall(EeWonCompCall::DefaultCursor); }
-    BackgroundGrabber* GetGrabBG() { return (BackgroundGrabber*)this->KCall(EeWonCompCall::GrabBG); }
     bool CheckGrabBG() { return this->KCall(EeWonCompCall::CheckGrabBG)!=0; }
     void EnsureOnTopOf(Component* c) { this->KCall(EeWonCompCall::EnsureOnTopOf,(intptr_t)c); }
     void SetDefaultCursor(Cursor* c) { this->KCall(EeWonCompCall::SetDefaultCursor,(intptr_t)c); }
@@ -819,32 +817,11 @@ public:
 
 // the root of the lobby's components (runs the popups and modal dialogs; RTTI WONAPI::RootContainer; its base
 // Container)
-// BackgroundGrabber (0x38 bytes in the original); RootContainer keeps a pointer to it. R6 WON round 37: the Rust grabber
-// (rust/crates/ee_won_gui/src/grabobj.rs) holds the captured image's place, its clip, the flags, the translucent colour and
-// level and the capture's order (the original's static counter), and runs every method; the C++ keeps the background
-// image and the debug window (BackgroundGrabber.cpp is the host). The root container reads it with ee_won_grab_read.
-class BackgroundGrabber {
-public:
-    SmartPtr<NativeImage> mBGImage; //00
-    SmartPtr<Window> mDebugWindow; //28
-    EeWonGrabber* mRust;
-    BackgroundGrabber();
-    ~BackgroundGrabber();
-    void PrePaint(Component* c,Graphics& g) { this->GCall(EeWonGrabCall::PrePaint,(intptr_t)c,(intptr_t)&g); } //336070
-    void Paint(Component* c,Graphics& g) { this->GCall(EeWonGrabCall::Paint,(intptr_t)c,(intptr_t)&g); } //3360f0
-    void SetTranslucentColor(int c,int l) { this->GCall(EeWonGrabCall::SetTranslucentColor,c,l); } //3360d0
-    void Clear() { this->GCall(EeWonGrabCall::Clear); } // 0x336060, clears both flags
-    void SizeChanged(Component* c) { this->GCall(EeWonGrabCall::SizeChanged,(intptr_t)c); } // 0x2fa500 (empty, ret 4)
-    void Invalidate(Component* c) { this->GCall(EeWonGrabCall::Invalidate,(intptr_t)c); } // 0x336680: sets need-put-BG when grabbed
-    bool NeedDrawBG() const { return this->GCall(EeWonGrabCall::NeedDrawBG)!=0; }
-private:
-    BackgroundGrabber(const BackgroundGrabber&);
-    BackgroundGrabber& operator=(const BackgroundGrabber&);
-    intptr_t GCall(EeWonGrabCall c,intptr_t a=0,intptr_t b=0) const { return ee_won_grab_call(this->mRust,c,a,b); }
-};
+// BackgroundGrabber (0x38 bytes in the original; R6 WON round 37 the Rust grabber, grabobj.rs): since R6 WON round 52
+// a Rust record (the background image, the debug window, the Rust grabber) a component's extra data owns; no C++ class.
 // RootContainer (R6 WON round 29): the Rust RootContainer (rust/crates/ee_won_gui/src/rootobj.rs) holds the invalid
-// rectangle, the queued backgrounds (their images held), the cursor's component and the window drag; the virtuals and
-// AddBG are forwarders. The window stays a member (Component::GetRoot reads it). The original's keyboard listener (never
+// rectangle, the queued backgrounds (their images held), the cursor's component and the window drag; the virtuals are
+// forwarders. The window stays a member (Component::GetRoot reads it). The original's keyboard listener (never
 // set), popup set and modal component (never read) are gone, and so are its FindChildAt, ChildInvalidated and
 // MouseEnter, which only called the container's.
 class RootContainer : public Container {
@@ -860,7 +837,6 @@ public:
     ~RootContainer() { ee_won_root_free(this->mRootObj); } // the queued backgrounds' images given back
     // (its overrides of Component's virtuals and of RemoveChild are the Rust root's calls: Component's and the
     // container's entries run them through the container's link to it, R6 WON GUI round 38)
-    void AddBG(BackgroundGrabber* g) { ee_won_root_call(this->mRootObj,EeWonRootCall::AddBG,(intptr_t)g,0,0); } //304510
 
     Window* mWindow;
     EeWonRoot* mRootObj;
@@ -1108,7 +1084,7 @@ public:
     SmartPtr<Font> GetFont(const FontDescriptor&); //32a230
     static void SetSkipDecodeImages(bool); // 0x32a640: static byte switch
     SmartPtr<RawImage> DecodeImageRaw(const char*); // 0x32a800: decodes through the manager's decoder
-    SmartPtr<NativeImage> CreateImage(int,int); // 0x32a8c0, wrapper
+    SmartPtr<NativeImage> CreateImage(int w,int h); // 0x32a8c0: a blank image at the surface's scale (gamewin.rs)
     bool CanClose() { return this->WCall(EeWonWinCall::CanClose) != 0; } //32ab80
     void CheckResize(DWORD t) { this->WCall(EeWonWinCall::CheckResize, (intptr_t)(uint32_t)t); } //32ac90
     void SuspendRootResize(bool s) { this->WCall(EeWonWinCall::SuspendRootResize, s ? 1 : 0); }
@@ -1328,15 +1304,14 @@ inline void WindowManager::SetDefaultFont(Font* font) {this->WmCall(EeWonWmCall:
 // The images (R6 WONLobby round 24): every image class is one object of ee_won_gui's imgobj.rs, its kind the
 // original's class (Image's virtuals, NativeImage, NativeMask and PlatNativeImage, the 32-, 8- and 1-bit raw images and
 // their palettes, MSImage, DelayLoadImage, StretchImage, StretchCenterImage; the filters and the decoders too). These
-// classes are its handles: one owned pointer and the reference count; each method a forward. A call that makes an
-// image returns a new handle (WONImageHost's Wrap picks the class by the kind) with one reference the SmartPtr adopts.
-// The host is PlatNativeImage.cpp's.
+// classes are its handles: one owned pointer and the reference count; each method a forward. Since R6 WON round 52 a
+// handle is Rust-made (imgobj.rs ee_won_image_handle: no vtable, freed by its kind; the class's kind is the image's);
+// a call that makes an image returns a new handle with one reference the SmartPtr adopts.
 intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, intptr_t d);
 class Image : public RefCount {
 public:
     EeWonImage* mRust; // owned
-    explicit Image(EeWonImage* inRust) : mRust(inRust) { ee_won_image_bind(inRust,(intptr_t)this); }
-    virtual ~Image() { ee_won_image_free(this->mRust); }
+    Image() = delete; // (WONImageNew)
     void Draw(DisplayContext* c,int x,int y,int l,int t,int w,int h) { ee_won_image_draw(this->mRust,(intptr_t)c,x,y,l,t,w,h); }
     void DrawEntire(DisplayContext* c,int x,int y) { this->Draw(c,x,y,0,0,this->GetWidth(),this->GetHeight()); }
     void SetSize(int w,int h) { this->Call(EeWonImageCall::SetSize,w,h); }
@@ -1364,6 +1339,9 @@ public:
     void SetDoTransparency(bool v) { this->Call(EeWonImageCall::SetTransparency,v); }
 };
 template <class T> inline SmartPtr<T> WONImageAdopt(intptr_t p) { SmartPtr<T> s; s.mPtr=static_cast<T*>((Image*)p); return s; }
+inline SmartPtr<NativeImage> Window::CreateImage(int w,int h) { return WONImageAdopt<NativeImage>((intptr_t)ee_won_image_offscreen(w,h)); }
+// `new Image(r)`: a Rust-made handle owning the image (no reference yet)
+inline Image* WONImageNew(EeWonImage* r) { return static_cast<Image*>(ee_won_image_handle(r)); }
 // a private duplicate of the other frame's image (none when it has none), then its borders
 inline void WONFrame::Copy(const WONFrame& f)
 {

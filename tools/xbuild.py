@@ -610,9 +610,6 @@ WON_TESTS = {
     # the skins' layouts (skinlay.rs: the combo boxes', scroll containers' and list controls' Virtual08, the column
     # headers, three desired sizes) against the original statements (golden: rust/crates/ee_won_gui/src/golden_skinlay.txt)
     "won_skinlay_test": [],
-    # BackgroundGrabber as a whole Rust object (grabobj.rs) against the original statements over a traced world
-    # (golden: rust/crates/ee_won_gui/src/golden_grabobj.txt)
-    "won_grabobj_test": [],
     # Component wholly in Rust (compobj.rs) against the original statements over a traced world of components,
     # windows, events and grabbers (golden: rust/crates/ee_won_gui/src/golden_compobj.txt)
     "won_compobj_test": [],
