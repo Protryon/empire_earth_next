@@ -439,7 +439,7 @@ return {
     llm_memory_mode = "pair",
     llm_equal = false,
     llm_timeout = 20,               -- seconds a request may take
-    llm_fallback = "rules",         -- what it does when the model fails
+    llm_fallback = "rules",         -- rules: say the persona line; pause/none/off/silent: say nothing and retry later
     llm_max_tokens = 300,
     llm_temperature = 80,           -- percent
     llm_think = false,              -- false: reasoning_effort "none" (a 400/422 naming it is retried without)
