@@ -1052,6 +1052,26 @@ enum class EeUiControlSlot : uint32_t {
   DrawText = 24,
 };
 
+/// A `UIEvent`'s class (LLE/UI round 11: the seven subclasses that only overrode `ProcessEvent` are this kind).
+enum class EeUiEventKind : uint32_t {
+  /// No class (nothing happens).
+  Plain = 0,
+  /// `UIEMouseWheelScroll`: the control under the mouse scrolled by the wheel.
+  WheelScroll = 1,
+  /// `UIESliderChange`: args[0] its `EeUiSliderChange`.
+  SliderChange = 2,
+  /// `EEScreenEvent`: args the code and its two arguments (the game's, ee_game).
+  Screen = 3,
+  /// `EESEERust`: args[0] its `EeScreensSeeEvent` (the game's).
+  ScenarioEditor = 4,
+  /// `EEUIEWonNetEvent`: args[0] its `EeWonFrontCall` (the game's).
+  WonFront = 5,
+  /// `EELobbyGameDoneEvent`: args[0] its count (the game's).
+  LobbyGameDone = 6,
+  /// `EESimEditorDone`: args[0] the driver's state (the game's).
+  SimEditorDone = 7,
+};
+
 /// Which edge `offset` moves (`OffsetLeft`, `OffsetRight`, `OffsetTop`, `OffsetBottom`).
 enum class EeUiEdge {
   Left = 0,
@@ -1231,6 +1251,10 @@ struct EeUiControlFields {
 struct EeUiEventFields {
   /// `Initialize`/`Uninitialize`'s nesting: the event is initialised while it is not 0.
   unsigned long mInitializeCount;
+  /// The event's class (LLE/UI round 11: `ProcessEvent` and the destructor are a match on it, [`ee_ui_event_process`]).
+  EeUiEventKind mEventKind;
+  /// The class's members (its code and arguments, its Rust object, its count: by the kind).
+  size_t mEventArgs[3];
 };
 
 /// `UIHotKey`'s members (`include/lle/UIHotKey.h`), the C++ class's base.

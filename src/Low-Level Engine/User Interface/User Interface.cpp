@@ -64,16 +64,6 @@
 #include "rust/ui/form_state.h"
 #include "platform/PlatWindow.h"   // PlatTextInputCancel
 
-// C:\EEX\Low-Level Engine\User Interface\UIEMouseWheelScroll.h (RECONSTRUCTION; port: here, in its only includer). The form's
-// default mouse wheel event (UIForm's FormWheelEventNew news one): forwards the wheel to the control under the mouse. UIEMouseWheelScroll.cpp
-// (0x1006de9d..0x1006e304) held the ctor, dtor and ProcessEvent; they are inline here (the unit is gone). Vtable
-// 0x10099968. sizeof 0xc. Requires lle/UIEvent.h, lle/UIForm.h, lle/UIManager.h.
-class LLE_API UIEMouseWheelScroll : public UIEvent {
-public:
-    // Scrolls the control under the mouse by the manager's wheel scroll amount
-    virtual long ProcessEvent(UIForm* inForm, UIEntity* inEntity) { return (long)inForm->Call(EeUiFormCall::WheelScroll); }
-};
-
 // C:\EEX\Low-Level Engine\User Interface\UITiledBackground.h (RECONSTRUCTION; port: here, in its only includer). A bitmap
 // background repeated over the rectangle. Vtable 0x10099a0c (UIBitmapBackground's 8 slots, then DrawTiledBackground). Requires
 // lle/UIBitmapBackground.h.
@@ -473,7 +463,6 @@ EE_UI_CASE(group_is_button) { return reinterpret_cast<UIEntity*>(a)->GetType() =
 #define theGroup reinterpret_cast<UIEntityGroup*>(a)
 #define theBackground reinterpret_cast<UIBackground*>(a)
 #define theKey reinterpret_cast<UIHotKey*>(a)
-#define theEvent reinterpret_cast<UIEvent*>(a)
 #define theRhombus reinterpret_cast<GERhombus*>(a)
 EE_UI_CASE(form_ctl_entity_type) { return theControl->UIEntity::GetType(); }
 EE_UI_VOID(form_delete_part) { delete theControl; }
@@ -485,8 +474,7 @@ EE_UI_CASE(form_hot_key_copy) { return (intptr_t) new UIHotKey(theForm, *theKey)
 EE_UI_VOID(form_hot_key_delete) { delete theKey; }
 // the temporary hot key AddHotKey builds (lle_hosts.rs form_hot_key_temp): made, on this form, its key b
 EE_UI_CASE(form_hot_key_new) { return (intptr_t) new UIHotKey; }
-EE_UI_CASE(form_event_process) { return theEvent->ProcessEvent(theForm, NULL); }
-EE_UI_CASE(form_wheel_event_new) { return (intptr_t) new UIEMouseWheelScroll; }
+EE_UI_CASE(form_wheel_event_new) { return (intptr_t) new UIEvent(EeUiEventKind::WheelScroll); }
 EE_UI_CASE(form_window_width) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, false); }
 EE_UI_CASE(form_window_height) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, true); }
 EE_UI_VOID(form_music_start) { theForm->GetManager()->StartMusic(UWideString((const char*)a)); }
@@ -497,7 +485,6 @@ EE_UI_VOID(form_rhombus_label_color) { theRhombus->SetColor(static_cast<UITextLa
 #undef theGroup
 #undef theBackground
 #undef theKey
-#undef theEvent
 #undef theRhombus
 
 // C:\EEX\Low-Level Engine\User Interface\UIGraph.cpp
@@ -635,7 +622,6 @@ extern "C" void ee_uicpp_file_delete(uintptr_t inFile) { delete FILE_SPEC(inFile
 #define SOUNDS static_cast<UIManager*>(inObj)->GetSoundManager()
 // the form calls (lle_hosts.rs mgr_form_call, mgr_form_rect_call, mgr_form_ime: b the call)
 EE_UI_VOID(mgr_form_delete) { delete FORM; }
-EE_UI_VOID(mgr_event_process) { reinterpret_cast<UIEvent*>(a)->ProcessEvent(reinterpret_cast<UIForm*>(b), reinterpret_cast<UIEntity*>(c)); }
 EE_UI_CASE(mgr_virt_update_keyboard) { return static_cast<UIManager*>(inObj)->UpdateKeyboard(); }
 EE_UI_CASE(mgr_virt_update_mouse) { return static_cast<UIManager*>(inObj)->UpdateMouse(GE2DPoint(f[0], f[1])); }
 EE_UI_VOID(mgr_set_blending) { ee_dx7r_set_blending(static_cast<UIManager*>(inObj)->GetRasterizer()->mDX7, (unsigned long)a, (unsigned long)b, static_cast<UIManager*>(inObj)->GetScreen()); }

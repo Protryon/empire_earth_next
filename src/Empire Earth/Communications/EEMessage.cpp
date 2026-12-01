@@ -204,7 +204,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::NewStartGameRecord: return P64(static_cast<NEMessage*>(new NEMRecord(kNetMessageStartGame, {(unsigned long)a[0]})));
     case O::NewChatAction: return P64(static_cast<EEAction*>(new EEAAddChatMessage(MSG->mString, a[0] != 0)));
-    case O::NewTimerExpiredEvent: return P64(static_cast<UIEvent*>(new EEScreenEvent(EE_SCREENS_EV_TIMER_EXPIRED)));
+    case O::NewTimerExpiredEvent: return P64(static_cast<UIEvent*>(new UIEvent(EeUiEventKind::Screen, EE_SCREENS_EV_TIMER_EXPIRED)));
     case O::VecCivUpgradesOfMsg: return P64(new std::vector<EECivUpgrade>(MSG->GetList<EECivUpgrade>()));
     case O::VecCivUpgradesDelete: delete (std::vector<EECivUpgrade>*)p;
         break;

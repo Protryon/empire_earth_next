@@ -1394,6 +1394,18 @@ list_ops! {
     fl_combo_delete_line => |o, a, b, c| { combo(o, Cb::DeleteLine, ul(a), 0, [0.0; 4]); 0 };
 }
 
+list_ops! {
+    /// `((UIEvent*)a)->ProcessEvent(theForm o, NULL)` (the event's kind, eventobj.rs).
+    form_event_process => |o, a, b, c| {
+        crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), o, core::ptr::null_mut()) as isize
+    };
+    /// `((UIEvent*)a)->ProcessEvent((UIForm*)b, (UIEntity*)c)`.
+    mgr_event_process => |o, a, b, c| {
+        crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), b as *mut c_void, c as *mut c_void);
+        0
+    };
+}
+
 /// The bytes of the C++ `UWideString` at `s`.
 unsafe fn wide_text(s: isize) -> isize {
     // SAFETY: a live UWideString (the caller's), a record handle

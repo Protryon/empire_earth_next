@@ -23,8 +23,8 @@
 #include "lle/NEMessage.h"
 #include "lle/UIListBox.h"
 #include "lle/UIFormManager.h"
+#include "lle/UIScrollBar.h"
 #include "lle/UResourceFile.h"
-#include "lle/UIESliderChange.h"
 #include "lle/NESynchronousServer.h"
 #include "lle/UIFileListBox.h"
 #include "lle/FSRestorable.h"
@@ -89,7 +89,6 @@
 #include "ee/wonapi/WONRouting.h" // AuthContext (WONAuthContext.h)
 #include "ee/EEUICWonNetGamesBox.h"
 #include "ee/EEWonNetAvailableGameFormManager.h"
-#include "ee/EEUIEWonNetEvent.h"
 #include "ee/EEUICWonNetRoomsBox.h"
 #include "ee/EEUICWonNetStatBox.h"
 #include "rust/won_lobby/wonnet.h"
@@ -297,9 +296,7 @@ extern "C" void ee_screenscpp_cem_line(uint32_t inIndex, void* inOut)
 // each one C++ statement; the logic that calls them is Rust's
 static UIForm* F(uintptr_t inForm) { return reinterpret_cast<UIForm*>(inForm); }
 extern "C" uintptr_t ee_screenscpp_slider_event_new(uintptr_t inForm, uint32_t inLabel)
-{ return (uintptr_t)new UIESliderChange(static_cast<UITextLabel*>(F(inForm)->GetControl(inLabel)), 1.0f, 0); }
-extern "C" void ee_screenscpp_slider_event_add_string(uintptr_t inEvent, EeScreensShimText inText)
-{ reinterpret_cast<UIESliderChange*>(inEvent)->AddString(0.0f, EEShimText(inText)); }
+{ return (uintptr_t)UISliderChangeNew(F(inForm)->GetControl(inLabel), 1.0f, 0); }
 extern "C" void ee_screenscpp_event_dereference(uintptr_t inEvent)
 { reinterpret_cast<UIEvent*>(inEvent)->Dereference(); }
 extern "C" void ee_screenscpp_set_game_view(float inLeft, float inTop, float inRight, float inBottom)
@@ -716,6 +713,8 @@ static void OnGamePassword(const char* inPassword);
 static WONAPI::AuthContext* WonNetUser() { return static_cast<WONAPI::AuthContext*>(ee_won_wonnet_objects(gWonNet)->user); }
 static WONAPI::DirList& WonNetServers() { return *static_cast<WONAPI::DirList*>(ee_won_wonnet_objects(gWonNet)->servers); }
 
+// the screens' event of a call (the UIEvent kind WonFront, LLE/UI round 11; the WON driver makes its own)
+static UIEvent* EEWonFrontEventNew(EeWonFrontCall inCall) { return new UIEvent(EeUiEventKind::WonFront, (uintptr_t)inCall); }
 #include "ee/EEWonFrontHost.inl"
 static const bool sWonFrontHostSet = (ee_won_front_set_host(WonFrontHost), true);
 

@@ -25,7 +25,7 @@ unsafe fn dispatch(target: *const c_void, call: u32, a: isize, _b: isize, _f: *m
 
 fn replay(golden: &str) -> usize {
     let r = Replay::new(golden, dispatch);
-    let rec = Box::into_raw(Box::new(EeUiEventFields { mInitializeCount: 0 }));
+    let rec = Box::into_raw(Box::new(EeUiEventFields { mInitializeCount: 0, mEventKind: super::EeUiEventKind::Plain, mEventArgs: [0; 3] }));
     r.target.set(rec as *const c_void);
     r.run(|_, _| false);
     // SAFETY: made above

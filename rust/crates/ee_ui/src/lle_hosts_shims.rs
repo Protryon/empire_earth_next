@@ -48,7 +48,6 @@ shims! {
     v ee_uicpp_form_bg_delete;
     r ee_uicpp_form_ctl_entity_type;
     v ee_uicpp_form_delete_part;
-    r ee_uicpp_form_event_process;
     v ee_uicpp_form_group_delete;
     r ee_uicpp_form_group_new;
     v ee_uicpp_form_help_set_text;
@@ -76,7 +75,6 @@ shims! {
     v ee_uicpp_lbs_text_at;
     v ee_uicpp_lbs_text_line;
     v ee_uicpp_mgr_bitmap_release;
-    v ee_uicpp_mgr_event_process;
     v ee_uicpp_mgr_form_delete;
     v ee_uicpp_mgr_set_blending;
     r ee_uicpp_mgr_sound_load;
