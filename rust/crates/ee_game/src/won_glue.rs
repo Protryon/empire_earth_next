@@ -161,6 +161,10 @@ fn eegame_layer(op: ee_won_lobby::eegame::EeWonEeGameOp) -> Option<isize> {
     match op {
         G::NumMapTypes => Some(ee_sim::rmap::object::ee_rmap_generator_count() as isize),
         G::VersionChecksum => Some(crate::gamecpp::globals::get!(gBinaryChecksum) as isize),
+        // `NewGUIStringData(StringToWString(std::string(gGameVersion), -1))` (no reference; R6 WON round 52)
+        G::VersionTextNew => {
+            Some(ee_won_lobby::gluesplit::game::new_utf8(&crate::gamecpp::server_direct::game_version()))
+        }
         _ => None,
     }
 }
@@ -432,12 +436,203 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
     })
 }
 
+/// `ShellExecuteA(GetDesktopWindow(), "open", path, NULL, directory, SW_SHOWNORMAL) > 32` (Sierra Update is a Windows
+/// program: elsewhere it never opens, so it never launches).
+#[cfg(all(not(test), windows))]
+fn shell_open(path: &[u8], directory: &[u8]) -> bool {
+    use windows_sys_059::Win32::UI::Shell::ShellExecuteA;
+    use windows_sys_059::Win32::UI::WindowsAndMessaging::{GetDesktopWindow, SW_SHOWNORMAL};
+    let z = |b: &[u8]| b.iter().copied().chain([0]).collect::<Vec<u8>>();
+    let (path, directory) = (z(path), z(directory));
+    // SAFETY: NUL-ended texts for the call
+    let r = unsafe {
+        ShellExecuteA(
+            GetDesktopWindow(),
+            c"open".as_ptr().cast(),
+            path.as_ptr(),
+            std::ptr::null(),
+            directory.as_ptr(),
+            SW_SHOWNORMAL,
+        )
+    };
+    r as isize > 32
+}
+
+/// `gEELobbyPlatformWindow` (EELobbyGlueHost.cpp's `SmartPtr<Window>` until R6 WON round 52): the lobby's window,
+/// one reference held.
+#[cfg(not(test))]
+static LOBBY_WINDOW: AtomicUsize = AtomicUsize::new(0);
+
+/// The lobby window's statements on its Rust parts (gamewin.rs): its platform window's forwarded keys and
+/// `Create(WONRectangle(0, 0, 100, 100))`, its style, `Show(a)`, `InvalidateRoot()`, and its root's
+/// `Fn2F6140(a, 3, root, 0, 0, 0, 0, 0)` and `AddChild(a)` (the lobby screen).
+#[cfg(not(test))]
+fn lobby_window(op: Op, a: isize) -> isize {
+    use ee_won_gui::platwin::{ee_won_plat_win, EeWonPlatWinCall as P};
+    use ee_won_gui::winobj::{ee_won_win_call, EeWonWinCall as W, EeWonWinField};
+    let Some(w) = ee_won_gui::gamewin::parts(LOBBY_WINDOW.load(Ordering::Acquire) as isize) else { return 0 };
+    let plat = |c: P, x: isize| {
+        // SAFETY: the window's live platform window (none once freed)
+        (!w.plat.is_null()).then(|| unsafe { ee_won_plat_win(w.plat, c, x, 0, 0, 0) });
+    };
+    // SAFETY: the window's live Rust window
+    let win = |c: W, x: isize, y: isize| unsafe { ee_won_win_call(w.win, c, x, y) };
+    match op {
+        Op::WindowForwardKeys => plat(P::SetForwardKeys, 1),
+        Op::WindowCreate => plat(P::Create, [0i32, 0, 100, 100].as_ptr() as isize),
+        Op::WindowSetStyle => {
+            win(W::SetField, EeWonWinField::Style as isize, a);
+        }
+        Op::WindowShow => {
+            win(W::Show, (a != 0) as isize, 0);
+        }
+        Op::WindowInvalidateRoot => {
+            win(W::InvalidateRoot, 0, 0);
+        }
+        Op::RootLayoutScreen => ee_won_gui::layoutobj::add_same_size(w.root, a),
+        _ => {
+            let ct = ee_won_gui::compmem::get(w.root).ct as *const ee_won_gui::ctobj::EeWonContainer;
+            // SAFETY: the root's live Rust container
+            unsafe { ee_won_gui::ctobj::ee_won_ct_call(ct, ee_won_gui::ctobj::EeWonCtCall::AddChild, a, 0, 0) };
+        }
+    }
+    0
+}
+
+/// EELobbyGlueHost.cpp's cases on the game's files, strings, messages, players and communications (R6 WON round 52):
+/// EELobbyRunSierraUpdate's file and message (the file an `FSFileSpec` of the game's, the message the UTF-8 text a
+/// Box holds), a WONFile's name and size, the player and map type names, the network object's delete and the client.
+#[cfg(not(test))]
+fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
+    use crate::gamecpp::global_objects as gobj;
+    use crate::gamecpp::server_direct as files;
+    use crate::screens::game_cpp::{Cpp, EeScreensShimText as Text, Ffi};
+    use ee_base::fs::spec::EeFsSpec;
+    use ee_won_lobby::gluesplit::game as lobby_game;
+    let spec = |f: isize| f as usize as *mut EeFsSpec;
+    let message = |m: isize| m as *mut Vec<u8>;
+    Some(match op {
+        // EELobbyRunSierraUpdate's file and message
+        Op::SierraFileNew => crate::gamecpp::hp(crate::gamecpp::O::FileSpecNew, 0, &[]) as isize,
+        Op::SierraFileFree => {
+            files::file_free(a as usize);
+            0
+        }
+        Op::SierraSetVolume => {
+            files::file_set_volume_startup(a as usize);
+            0
+        }
+        Op::SierraSetDirectory => {
+            use ee_base::ustring::{ee_ustring_append_text, ee_ustring_assign, ee_ustring_startup_path};
+            // SAFETY: a live spec; the startup directory Rust's; a C string
+            unsafe {
+                let dir = (*spec(a)).directory.us();
+                ee_ustring_assign(dir, (*ee_ustring_startup_path(true)).usc());
+                ee_ustring_append_text(dir, c"Sierra Update\\".as_ptr());
+            }
+            0
+        }
+        Op::SierraSetFile => {
+            files::file_set_file(a as usize, b"SierraUp.exe");
+            0
+        }
+        #[cfg(windows)]
+        Op::SierraOpen => files::file_open(a as usize, 1) as isize,
+        #[cfg(windows)]
+        Op::SierraClose => {
+            files::file_close(a as usize);
+            0
+        }
+        #[cfg(windows)]
+        Op::SierraLaunch => {
+            // SAFETY: a live spec
+            let s = unsafe { &*spec(a) };
+            let directory = [s.volume.bytes(), s.directory.bytes()].concat();
+            shell_open(&[directory.as_slice(), s.file.bytes()].concat(), &directory) as isize
+        }
+        #[cfg(not(windows))]
+        Op::SierraOpen | Op::SierraClose | Op::SierraLaunch => 0,
+        Op::MessageNew => Box::into_raw(Box::new(Vec::<u8>::new())) as isize,
+        Op::SierraFailMessage => {
+            let id = 32817; // IDS_UNABLE_TO_LAUNCH_UPDATE_UTILITY
+            // SAFETY: a message MessageNew made
+            unsafe { *message(a) = crate::screens::game_calls::string(id) };
+            0
+        }
+        Op::MessageShow => {
+            // SAFETY: a message MessageNew made
+            Ffi.display_message(Text::of(unsafe { &*message(a) }), true);
+            0
+        }
+        Op::MessageFree => {
+            // SAFETY: a message MessageNew made, not used again
+            drop(unsafe { Box::from_raw(message(a)) });
+            0
+        }
+        // a saved game file's name and size (`WONFile(a)`)
+        Op::FileName | Op::FileSize => {
+            // SAFETY: the glue's NUL-ended path
+            let path = unsafe { std::ffi::CStr::from_ptr(a as *const std::ffi::c_char) }.to_bytes();
+            let mut f = ee_won_net::wonfile::EeWonFile::new(path);
+            if op == Op::FileSize {
+                f.size() as isize
+            } else {
+                lobby_game::held_utf8(f.file_name())
+            }
+        }
+        // the names: a saved game's player (`EELobbyToGUIString`), the lobby's map type and the player being made
+        // (`EELobbyToWideString`), the game's player name from the staging client
+        Op::OptionsPlayerName => lobby_game::held_utf8(&crate::gamecpp::wstr::bytes(gobj::opt_slot_name(a as usize, b as u32))),
+        Op::OptionMapTypeName => {
+            let to = crate::gamecpp::records::lobby_options_ptr() + gobj::OPT_MAP_TYPE;
+            crate::gamecpp::wstr::assign(to, &lobby_game::utf8_of(a));
+            0
+        }
+        Op::PlayerSetName => {
+            let p = cpp_out(Op::PlayerRecord, 0, 0, 0, 0, 0, 0) as usize;
+            crate::gamecpp::wstr::assign(p + gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0), &lobby_game::utf8_of(a));
+            0
+        }
+        Op::SetPlayerNameFromClient => {
+            let to = gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_PLAYER_NAME;
+            crate::gamecpp::wstr::assign(to, &lobby_game::my_client_name());
+            0
+        }
+        // the lobby's window (its statements in ee_won_lobby eewindow.rs)
+        Op::WindowNew | Op::WindowClear => {
+            let new = if op == Op::WindowNew { ee_won_gui::gamewin::ee_won_win_made_new() } else { std::ptr::null_mut() };
+            // SAFETY: the new window (or none) and the old one's reference
+            unsafe { ee_won_net::rc::add(new) };
+            let old = LOBBY_WINDOW.swap(new as usize, Ordering::AcqRel);
+            // SAFETY: the reference LOBBY_WINDOW held
+            unsafe { ee_won_net::rc::release(old as *mut c_void) };
+            0
+        }
+        Op::WindowExists => (LOBBY_WINDOW.load(Ordering::Acquire) != 0) as isize,
+        Op::WindowForwardKeys | Op::WindowSetStyle | Op::WindowCreate | Op::WindowShow | Op::WindowInvalidateRoot
+        | Op::RootLayoutScreen | Op::RootAddScreen => lobby_window(op, a),
+        // the network objects
+        Op::CommDelete => {
+            Ffi.delete_communications();
+            0
+        }
+        Op::ClientNew => {
+            Ffi.new_client();
+            0
+        }
+        _ => return None,
+    })
+}
+
 /// EELobbyGlueHost.cpp's cases on the game's Rust objects (`None`: the C++ host's): the UI manager's forms and music
 /// (ee_ui direct.rs), the input devices and the platform's window, pointer and text input (ee_base), the game's mouse
 /// record, the random map types, the preferences, the lobby's state and the glue's own entry points.
 #[cfg(not(test))]
 fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     if let Some(r) = game_host(op, a, b, &cpp_out) {
+        return Some(r);
+    }
+    if let Some(r) = lobby_host(op, a, b) {
         return Some(r);
     }
     use crate::gamecpp::globals::{get, have, set};

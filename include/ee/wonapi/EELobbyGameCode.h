@@ -83,7 +83,6 @@ class EEGameOptions;
 class EEGameOptionsPlayer;
 class EEPSaveGameHeader;
 class UWideString;
-WONAPI::GUIString EELobbyToGUIString(const UWideString& inText);
 const WONAPI::GUIString& EELobbyFn2988E9();                 // 0x2988e9 (a function-local static GUIString)
 // the 0x296aaa unit
 
