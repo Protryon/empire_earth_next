@@ -354,6 +354,54 @@ pub unsafe extern "C" fn ee_units_stats_set(
     }
 }
 
+/// `EEPlayerStatistics::Record` (`Set` 0, `Reset` 1, `Lower` 2 of `series` by `value`) of statistics `s`: Set's gate
+/// (a shutdown, a saved game loading, the scenario editor outside the game screen) and the game time
+/// (`gPhysics->mGameTime`, 0 without the physics), then [`ee_units_stats_set`].
+///
+/// # Safety
+/// `s` is a live statistics object.
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, series: c_long, value: c_long) {
+    extern "C" {
+        // ee_game's (screens ui_objects.rs): `gUIManager->mInScenarioEditor`
+        #[link_name = "ee_screens_ui_in_scenario_editor"]
+        fn g_in_scenario_editor() -> bool;
+    }
+    // SAFETY: ee_game's read of the UI manager's record (false without one)
+    let in_editor = || unsafe { g_in_scenario_editor() };
+    let (time, loading, active) = if crate::world::layout::get().is_some() {
+        // SAFETY: the statistics are recorded on the thread that holds the world
+        let t = unsafe { crate::world::WorldRead::begin() };
+        crate::world::WorldView::global(&t)
+            .map_or((0, false, false), |w| (w.game_time(), w.loading_saved_game(), w.game_screen_active()))
+    } else {
+        (0, false, false)
+    };
+    let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
+        EE_UNITS_STATS_SHUTDOWN
+    } else if loading {
+        EE_UNITS_STATS_LOADING
+    } else if in_editor() && !active {
+        EE_UNITS_STATS_EDITOR
+    } else {
+        0
+    };
+    // SAFETY: the caller's contract
+    unsafe { ee_units_stats_set((*s).mStats, op, series, value, time as c_long as c_ulong, flags) };
+}
+
+/// [`ee_units_stats_record`] on player `player`'s statistics (`mSavedGroups`).
+///
+/// # Safety
+/// `player` is a live `EEPlayer`.
+#[cfg(not(test))]
+pub unsafe fn player_record(player: u64, op: u32, series: i64, value: i64) {
+    let stats = crate::units::player_objects::statistics_of(player);
+    // SAFETY: the caller's contract
+    unsafe { ee_units_stats_record(stats, op, series as c_long, value as c_long) };
+}
+
 /// A series' number: `what` 0 `GetValue` (its maximum), 1 `GetLastValue`, 2 `CountIncreases`, 3 its points' count,
 /// 4 whether it keeps its history.
 ///

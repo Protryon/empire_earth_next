@@ -41,10 +41,8 @@ pub const EE_CP_PLAYER_IS_ALLY: i32 = 353;
 pub const EE_CP_PLAYER_EPOCH_MEDIA: i32 = 354;
 /// the epoch `v0`'s `ResearchKind(7, true)` (an epoch node)
 pub const EE_CP_PLAYER_EPOCH_RESEARCH: i32 = 357;
-/// the scratch name set to `(const char*)a`, applied (`EEApplyCivilizationFile`), stored
-pub const EE_CP_PLAYER_CIV_SET_NAME: i32 = 359;
+/// the name `(const char*)a` applied (`EEApplyCivilizationFile`), then stored as `mCivilizationFile`
 pub const EE_CP_PLAYER_CIV_APPLY: i32 = 360;
-pub const EE_CP_PLAYER_CIV_STORE: i32 = 361;
 /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
 pub const EE_CP_PLAYER_SPACE_MAP: i32 = 362;
 /// `gDeferComputerPlayerRestore`
@@ -1240,9 +1238,7 @@ fn choose_civilization(cp: &Cp) {
     // SAFETY: the player's context
     let name = unsafe { pg::ee_cp_choose_civilization(&cp.ctx, epoch, waterless, space) };
     if !name.is_null() {
-        cp.q(EE_CP_PLAYER_CIV_SET_NAME, name as u64, 0, &[]);
-        cp.q(EE_CP_PLAYER_CIV_APPLY, 0, 0, &[]);
-        cp.q(EE_CP_PLAYER_CIV_STORE, 0, 0, &[]);
+        cp.q(EE_CP_PLAYER_CIV_APPLY, name as u64, 0, &[]);
     }
     s.i(ops::civ_hash(&civ_name(cp)) as c_long as i64);
 }

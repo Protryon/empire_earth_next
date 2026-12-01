@@ -242,8 +242,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     // the players
     case O::PlSavedGroupAt: return P64(PL->mGroups[a[0]]);
-    case O::PlSavedGroupsSet: PL->mSavedGroups.Set((long)a[0], (long)a[1]);
-        break;
     case O::PlAddEvent: PL->mEvents.AddEvent(U2DPoint<long>((long)a[0], (long)a[1]), (long)a[2], (EEPlayer*)a[3], (long)a[4], a[5] != 0);
         break;
     case O::PlFlareReceived: ee_units_player_flare_received(PL, (EEPlayer*)a[0], (long)a[1], (long)a[2]);

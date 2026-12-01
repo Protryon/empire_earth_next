@@ -19671,6 +19671,17 @@ void ee_units_stats_set(EeUnitsPlayerStats *s,
                         unsigned long time,
                         uint32_t flags);
 
+/// `EEPlayerStatistics::Record` (`Set` 0, `Reset` 1, `Lower` 2 of `series` by `value`) of statistics `s`: Set's gate
+/// (a shutdown, a saved game loading, the scenario editor outside the game screen) and the game time
+/// (`gPhysics->mGameTime`, 0 without the physics), then [`ee_units_stats_set`].
+///
+/// # Safety
+/// `s` is a live statistics object.
+void ee_units_stats_record(EeUnitsPlayerStatistics *s,
+                           uint32_t op,
+                           long series,
+                           long value);
+
 /// A series' number: `what` 0 `GetValue` (its maximum), 1 `GetLastValue`, 2 `CountIncreases`, 3 its points' count,
 /// 4 whether it keeps its history.
 ///

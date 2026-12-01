@@ -764,6 +764,14 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
                 let t = unit_call(vc::EE_UNITS_VC_FIND_AREA_TILE, a0, 1, 1) as u64;
                 return Some(t.rotate_left(32) as i64);
             }
+            // player/tech round 11: the statistics' Lower (2) and Reset (1: raised) through their gate
+            #[cfg(not(test))]
+            crate::units::player::EE_UNITS_PLAYER_STATS_LOWER
+            | EE_UNITS_PLAYER_X_STATS_LOWER
+            | pu::EE_UNITS_PLAYER_STATS_RESET => {
+                let what = if op == pu::EE_UNITS_PLAYER_STATS_RESET { 1 } else { 2 };
+                crate::units::player_stats::player_record(p, what, a0 as i64, a1);
+            }
             EE_UNITS_PLAYER_X_LAST_FLOOR_X | EE_UNITS_PLAYER_X_LAST_FLOOR_Y => {
                 let at = (*complex(a0)).mLastMapPosition;
                 let v = if op == EE_UNITS_PLAYER_X_LAST_FLOOR_X { at.x } else { at.y };
