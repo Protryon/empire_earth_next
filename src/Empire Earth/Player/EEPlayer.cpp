@@ -289,7 +289,6 @@ struct EEPlayerSaveContext {
 };
 
 static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io);
-static int32_t RTSPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t, EeUnitsPlayerSaveIo* io);
 
 // Loads the player's state from a saved game (the mirror of Save); returns the read status, some reads' errors ignored.
 // port (R5b.4): the body is Rust (ee_units player_save.rs `load`: the original's four bodies, one per saved-game era,
@@ -320,48 +319,14 @@ static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inI
     // the load
     case EE_UNITS_PLAYER_SAVE_X_DUMMY_DELETE: delete theContext.mDummyUpgrade;
         return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_RTS_LOAD: ee_units_rts_player_load(&theContext, &RTSPlayerSaveOperation, thePlayer, (uint32_t)theMajor, (uint32_t)theMinor);
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_LOAD: thePlayer->mSavedGroups.Load(theMajor, theMinor, theFile);
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_AIR_LOAD:
-        return EEATCLoad(thePlayer->mAirTraffic[inIndex], &theFile);
-    case EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD:
-        return ee_units_group_file(thePlayer->mActiveGroup, false, &theFile, &EESaveFilePrimitive);
-    case EE_UNITS_PLAYER_SAVE_CIV_LOAD:
-        return thePlayer->mCivilization.Load(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_GROUP_LOAD:
-        return ee_units_group_file(thePlayer->mGroups[inIndex], false, &theFile, &EESaveFilePrimitive);
-    case EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD:
-        return thePlayer->mCivilizationFile.Load(theFile);
     case EE_UNITS_PLAYER_SAVE_X_HERD_NEW: io->i = (int64_t)(uintptr_t)new EEHerd;   // (the Rust stores it: player_save.rs)
         return kErrorOK;
     case EE_UNITS_PLAYER_SAVE_X_HERD_LOAD: return EEPlayerHerdAt(io->i)->Load(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_EVENTS_LOAD:
-        return ee_units_events_file(&thePlayer->mEvents, &theFile, &EESaveFilePrimitive, false);
     // the save
     case EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE:
         return thePlayer->mUnitClassUpgrades[inIndex]->Save(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_RTS_SAVE: ee_units_rts_player_save(&theContext, &RTSPlayerSaveOperation, thePlayer);
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_PATROL_SAVE:
-        return ee_units_pg_save(reinterpret_cast<EEPPatrolGroup*>(io->i), (uint32_t)theMajor, (uint32_t)theMinor, &theFile);
-    case EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_SAVE: thePlayer->mSavedGroups.Save(theMajor, theMinor, theFile);
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_AIR_SAVE:
-        return EEATCSave(thePlayer->mAirTraffic[inIndex], &theFile);
-    case EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE:
-        return ee_units_group_file(thePlayer->mActiveGroup, true, &theFile, &EESaveFilePrimitive);
-    case EE_UNITS_PLAYER_SAVE_CIV_SAVE:
-        return thePlayer->mCivilization.Save(theFile);
-    case EE_UNITS_PLAYER_SAVE_GROUP_SAVE:
-        return ee_units_group_file(thePlayer->mGroups[inIndex], true, &theFile, &EESaveFilePrimitive);
-    case EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE:
-        return thePlayer->mCivilizationFile.Save(theFile);
     case EE_UNITS_PLAYER_SAVE_HERD_SAVE:
         return EEPlayerHerdAt(io->i)->Save(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_EVENTS_SAVE:
-        return ee_units_events_file(&thePlayer->mEvents, &theFile, &EESaveFilePrimitive, true);
     // the compound operations' statements (ee_units player_save_split.rs)
     case EE_UNITS_PLAYER_SAVE_X_DUMMY_CLEAR: theContext.mDummyUpgrade = NULL;
         return kErrorOK;
@@ -371,16 +336,15 @@ static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inI
         return kErrorOK;
     case EE_UNITS_PLAYER_SAVE_X_UPGRADE_LOAD: return thePlayer->mUnitClassUpgrades[(size_t)io->i]->Load(theMajor, theMinor, theFile);
     case EE_UNITS_PLAYER_SAVE_X_DUMMY_LOAD: return theContext.mDummyUpgrade->Load(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_X_PATROL_LOAD: return ee_units_pg_load(reinterpret_cast<EEPPatrolGroup*>(io->i), (uint32_t)theMajor, (uint32_t)theMinor, &theFile);
     }
     ESVERIFY_AT(false, inOp);
     return kErrorOK;
 }
 
 // LoadUnit's and SaveUnit's C++ parts (ee_units player_save.rs load_unit, save_unit): the file's primitives, the
-// class's fit, the loads, the saved unit's kind and its Save
+// class's fit, the loads, the saved unit's kind and its Save (the base player's load passes it: player_save_members.rs)
 
-static int32_t EEPlayerUnitOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
+extern "C" int32_t EEPlayerUnitOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
 {
     EEPlayerSaveContext& c = *static_cast<EEPlayerSaveContext*>(inContext);
     if (EESaveIsPrimitive(inOp))
@@ -607,33 +571,6 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     return 0;
 }
 
-// ---- the base player's (RTSPlayer's, folded into EEPlayer) save: its vision flags, ids, color (deriving the shade
-// color), name, units and observer mode (ee_units rts_player_save.rs over EeUnitsRtsPlayerFields and these parts);
-// units.rs's shims
-static int32_t RTSPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t, EeUnitsPlayerSaveIo* io)
-{
-    EEPlayerSaveContext& theContext = *static_cast<EEPlayerSaveContext*>(inContext);
-    EEPlayer* thePlayer = theContext.mPlayer;
-    FSFile& theFile = *theContext.mFile;
-    switch (inOp) {
-    case EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD: return thePlayer->mColor.Load(theFile);
-    case EE_UNITS_RTS_PLAYER_SAVE_SHADE:
-        thePlayer->mShadeColor.SetRed(thePlayer->mColor.GetRed() * 0.6f);
-        thePlayer->mShadeColor.SetGreen(thePlayer->mColor.GetGreen() * 0.6f);
-        thePlayer->mShadeColor.SetBlue(thePlayer->mColor.GetBlue() * 0.6f);
-        return 0;
-    case EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD: return thePlayer->mName.Load(theFile);
-    case EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT:
-        return ee_units_player_unit(&theContext, &EEPlayerUnitOperation, thePlayer, false, (uint32_t)theContext.mMajorVersion, (uint32_t)theContext.mMinorVersion);
-    case EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING: thePlayer->AddPendingUnits(true, false); return 0;
-    case EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE: return thePlayer->mColor.Save(theFile);
-    case EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE: return thePlayer->mName.Save(theFile);
-    case EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS:
-        return ee_rts_player_save_units(thePlayer, theContext.mMajorVersion, theContext.mMinorVersion, &theFile);
-    }
-    return ee_units_save_primitive(&theFile, inOp, io);
-}
-
 // The shims units.rs calls (UnitsCpp: the player's side)
 extern "C" {
 long ee_rtspcpp_save_unit(RTSPlayer* inPlayer, RTSUnit* inUnit, unsigned long inMajor, unsigned long inMinor, FSFile* inFile) { return ee_units_player_unit(EEPlayerSaveContext{inPlayer, inFile, inMajor, inMinor, inUnit, NULL}.Self(), &EEPlayerUnitOperation, inPlayer, true, (uint32_t)inMajor, (uint32_t)inMinor); }
@@ -807,17 +744,7 @@ EEPlayerStatistics::EEPlayerStatistics(const EEPlayerStatistics& inOther) : EeUn
 
 EEPlayerStatistics::~EEPlayerStatistics() { ee_units_stats_free(this->mStats); }
 
-long EEPlayerStatistics::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
-{
-    long theResult = this->mName.Load(inFile);
-    return theResult != 0 ? theResult : ee_units_stats_load(this->mStats, &inFile, &EESaveFilePrimitive, &this->mEndTime);
-}
-
-long EEPlayerStatistics::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
-{
-    long theResult = this->mName.Save(outFile);
-    return theResult != 0 ? theResult : ee_units_stats_save(this->mStats, &outFile, &EESaveFilePrimitive, this->mEndTime);
-}
+long EEPlayerStatistics::Save(unsigned long, unsigned long, FSFile& outFile) { return ee_units_statistics_file(this, &outFile, true); }
 
 void EEPlayerStatistics::Clear() { this->mName = UWideString(); this->mEndTime = 0; ee_units_stats_clear(this->mStats); }
 
