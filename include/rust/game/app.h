@@ -264,9 +264,6 @@ constexpr static const uint32_t EE_APP_SETTINGS_LAST_SCENARIO_FILE = 6;
 /// `kErrorNotFound`: UConfig's failed read or write.
 constexpr static const int32_t EE_APP_SETTINGS_ERROR_NOT_FOUND = 3;
 
-/// The mini map's Rust half.
-struct EeAppMiniMap;
-
 /// The database record's fields `Init` copies (EEAmbientSoundRecord).
 struct EeAppAmbientRecord {
   int32_t sound_id;
