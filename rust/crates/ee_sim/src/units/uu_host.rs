@@ -227,22 +227,21 @@ impl UuHost for Game {
             // SAFETY: the body's live target
             unsafe { UnitView::of(t, target) }.and_then(|u| u.class()).map_or(0, |c| c.handle())
         });
+        if virtual_call {
+            return surrounding_tiles_of(class, target, 1);
+        }
         // SAFETY: a live unit and its class; the list lives until its delete
         unsafe {
             let list = ee_units_uu_host_tiles_new();
-            if virtual_call {
-                crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(class, target, list as usize as u64, 1, false);
-            } else {
-                crate::combat::cg_query::rust_calls::ee_units_uc_rest(
-                    crate::units::uc_rest::EE_UNITS_UC_DO_R_BASE_SURROUNDING,
-                    class as usize as *mut c_void,
-                    target as usize as *mut c_void,
-                    list as usize as u64,
-                    1,
-                    0,
-                    std::ptr::null_mut(),
-                );
-            }
+            crate::combat::cg_query::rust_calls::ee_units_uc_rest(
+                crate::units::uc_rest::EE_UNITS_UC_DO_R_BASE_SURROUNDING,
+                class as usize as *mut c_void,
+                target as usize as *mut c_void,
+                list as usize as u64,
+                1,
+                0,
+                std::ptr::null_mut(),
+            );
             let tiles = tiles_of(list);
             ee_units_uu_host_tiles_delete(list);
             tiles
@@ -726,6 +725,19 @@ impl UuWorld for Game {
     }
     fn region_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         with_regions(|r| r.region(x as u32, y as u32).cloned().unwrap_or_default()).unwrap_or_default()
+    }
+}
+
+/// `class->GetSurroundingTiles(unit, tiles, corners, false)` (ucn_noted.rs) into a fresh C++ list, as the
+/// originals' locals: the tiles.
+pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<Tile> {
+    // SAFETY: a live unit and class; the list lives until its delete
+    unsafe {
+        let list = ee_units_uu_host_tiles_new();
+        crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(class, unit, list as usize as u64, corners, false);
+        let tiles = tiles_of(list);
+        ee_units_uu_host_tiles_delete(list);
+        tiles
     }
 }
 

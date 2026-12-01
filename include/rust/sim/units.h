@@ -914,9 +914,6 @@ constexpr static const int32_t EE_UNITS_CLS_TILE_LOCATION = 9;
 /// unit `a`'s `SetLocation(io.p, false)`
 constexpr static const int32_t EE_UNITS_CLS_SET_LOCATION = 10;
 
-/// unit `a`'s class's `GetSurroundingTiles(a, list, 0, false)`
-constexpr static const int32_t EE_UNITS_CLS_SURROUNDING = 11;
-
 /// unit `a`'s load transport goal's `GetLoadUnitTile()` into `io.a`, `io.b` (0: no such goal)
 constexpr static const int32_t EE_UNITS_CLS_LOAD_GOAL_TILE = 12;
 
@@ -11582,19 +11579,10 @@ constexpr static const int32_t EE_UNITS_UC_R_CAN_REACH = 3155;
 /// `gContinentManager.GetContinentAt(unit a)`
 constexpr static const int32_t EE_UNITS_UC_R_CONTINENT_OF = 3156;
 
-/// `sUcTiles9.clear()` (the surrounding tiles' list, a local of the original)
-constexpr static const int32_t EE_UNITS_UC_R_TILES_CLEAR = 3157;
-
-/// `class->GetSurroundingTiles(unit, sUcTiles9, 1, false)`
-constexpr static const int32_t EE_UNITS_UC_R_SURROUNDING_TILES = 3158;
-
-/// `sUcTiles9.size()`
-constexpr static const int32_t EE_UNITS_UC_R_TILES_SIZE = 3159;
-
-/// `gContinentManager.GetContinentAt(sUcTiles9[b].GetX(), sUcTiles9[b].GetY())`
+/// `gContinentManager.GetContinentAt(b, c)` (units round 21: the tile's x, y, no longer an index into a C++ list)
 constexpr static const int32_t EE_UNITS_UC_R_CONTINENT_AT_TILE = 3160;
 
-/// `gWorld.mMap->GetTileAtLocation(sUcTiles9[b])`
+/// `gWorld.mMap->GetTileAtLocation(EETileCoordinate(b, c))`
 constexpr static const int32_t EE_UNITS_UC_R_MAP_TILE_AT_TILE = 3161;
 
 /// continent `a`'s `GetCategory() == kContinentCategoryLand`
@@ -14774,14 +14762,6 @@ constexpr static const int32_t EE_UNITS_UPGRADE_OP_BUTTON_RELEASE = 6;
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_TEMPLATE_LOAD = 7;
 
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_TEMPLATE_UNLOAD = 8;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_CLASS_LOAD_MEDIA = 9;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_MEDIA = 10;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_CLASS_LOAD_BUTTONS = 11;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_BUTTONS = 12;
 
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_DATABASE_ENTER = 13;
 

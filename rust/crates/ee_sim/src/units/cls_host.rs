@@ -110,8 +110,6 @@ pub const EE_UNITS_CLS_PATH_LENGTH: i32 = 8;
 pub const EE_UNITS_CLS_TILE_LOCATION: i32 = 9;
 /// unit `a`'s `SetLocation(io.p, false)`
 pub const EE_UNITS_CLS_SET_LOCATION: i32 = 10;
-/// unit `a`'s class's `GetSurroundingTiles(a, list, 0, false)`
-pub const EE_UNITS_CLS_SURROUNDING: i32 = 11;
 /// unit `a`'s load transport goal's `GetLoadUnitTile()` into `io.a`, `io.b` (0: no such goal)
 pub const EE_UNITS_CLS_LOAD_GOAL_TILE: i32 = 12;
 /// unit `a`'s `mCargo[c]`
@@ -411,7 +409,10 @@ impl TrHost for ClsGame {
         self.call(EE_UNITS_CLS_SET_LOCATION, unit, 0, 0, 0, &mut io);
     }
     fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
-        self.list(EE_UNITS_CLS_SURROUNDING, unit, 0, 0, 0, [0, 0])
+        // `unit->mUnitClass->GetSurroundingTiles(unit, tiles, 0, false)` (units round 21: was the host's)
+        // SAFETY: the body's live unit
+        let class = unsafe { (*crate::units::rec::unit(unit)).mUnitClass } as u64;
+        crate::units::uu_host::surrounding_tiles_of(class, unit, 0)
     }
     fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
         let mut io = EeUnitsClsIo::default();
