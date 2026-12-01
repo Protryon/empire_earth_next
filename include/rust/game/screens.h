@@ -5516,13 +5516,6 @@ constexpr static const uint32_t EE_SCREENS_SEPX_HIDE = 172;
 
 constexpr static const uint32_t EE_SCREENS_SEPX_ADD_CONTROL = 173;
 
-/// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
-constexpr static const uint32_t EE_SCREENS_SHELL_TRISTATE = 16;
-
-constexpr static const uint32_t EE_SCREENS_SHELL_COMBO = 17;
-
-constexpr static const uint32_t EE_SCREENS_SHELL_LIST = 18;
-
 /// `gCivilizationManager.GetNumCivilizations()`, civilization i0's `mNameID`, its `mFileName` (out).
 constexpr static const uint32_t EE_SCREENS_SEPX_CIV_COUNT = 200;
 
@@ -6297,6 +6290,13 @@ constexpr static const uint32_t EE_SCREENS_SEUNX_NEW_BUTTON = 4002;
 
 /// The current player's id.
 constexpr static const uint32_t EE_SCREENS_SEUNX_CURRENT_PLAYER = 4003;
+
+/// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
+constexpr static const uint32_t EE_SCREENS_SHELL_TRISTATE = 16;
+
+constexpr static const uint32_t EE_SCREENS_SHELL_COMBO = 17;
+
+constexpr static const uint32_t EE_SCREENS_SHELL_LIST = 18;
 
 constexpr static const uint32_t EE_SCREENS_SESC_SORT = 1;
 
@@ -16727,12 +16727,6 @@ void ee_screens_seia_answer(void *p,
 long ee_screens_seia_event(void *form,
                            bool import_text);
 
-/// A line for the next combo box made with the pending lines (the map tab's host; was `SeplLinePush`).
-///
-/// # Safety
-/// `text` is NULL or a NUL-terminated text.
-void ee_screens_sepl_line_push(const char *text);
-
 /// `EESEDiplomacyShow` (the shell's `gEEUIShellDiplomacyShow`, ee/EEUIShell.h): `button`'s bitmaps and help for
 /// `state`.
 void ee_screens_sepl_diplomacy_show(void *button,
@@ -16779,6 +16773,12 @@ void ee_screens_bitmap_uvs(EeGeBitmap *bitmap,
 /// `text` is a live text.
 void ee_screens_sepl_color(EeGeText *text,
                            uint32_t flags);
+
+/// A line for the next combo box made with the pending lines (the map tab's host; was `SeplLinePush`).
+///
+/// # Safety
+/// `text` is NULL or a NUL-terminated text.
+void ee_screens_sepl_line_push(const char *text);
 
 /// `EESETSCondition`'s constructor on the form: its controls from the control index `*index` (advanced; the screen
 /// font is `gSeplScreenFont`). Freed by `ee_screens_secd_free`.
