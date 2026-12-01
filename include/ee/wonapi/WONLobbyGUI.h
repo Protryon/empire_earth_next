@@ -121,7 +121,6 @@ typedef Image RawImage;
 class SelectionColor;
 class DisplayContext;
 struct FontDescriptor;
-class Button;
 class ListItem;
 class TextListItem;
 class ChildLayoutInstructionBase;
@@ -518,34 +517,11 @@ inline void Container::Fn2F6140(Component* child,int flags,Component* reference,
 // a Container and calls its Rust dialog by the component (ee_won_dlg_made).
 
 // Button (R6 WON round 30): its flags, Space's hold, the repeat delay, the mouse's press state, the radio group's walk
-// and the two default buttons are the Rust Button (rust/crates/ee_won_gui/src/btnobj.rs); this is the type the skins and
-// the lobby derive from, with one-line forwarders. The click sound stays a member (Button.cpp is the host).
-class Button : public Component {
-public:
-    void Fn2F3440() { this->BCall(EeWonBtnCall::Click); } // 0x2f3440: the click activation (tests the enabled and checked states)
-    // 0x2f3070: a button that takes focus (the Rust button: no flags, not pressed, no click sound)
-    Button() : mBtn(ee_won_btn_make(static_cast<Component*>(this), NULL)) {}
-    ~Button() { ee_won_btn_free(this->mBtn); } // 0x2f3100 (the click sound the Rust button's)
-    // Button's own virtuals are calls too (R6 WON GUI round 45): a click lets the activation fire (true in the base),
-    // the text's hook (empty), the text (empty)
-    bool HandleActivate() { return this->KCall(EeWonCompCall::HandleActivate)!=0; } // +0xac (EELobbyColorButton 0x290669)
-    void SetTextHook(const GUIString& t) { this->KCall(EeWonCompCall::SetTextHook,(intptr_t)&t); }
-    void SetText(const GUIString& t, bool inv) { this->BCall(EeWonBtnCall::SetText,(intptr_t)&t,inv); } // +0xb4 (0x2f3180)
-    const GUIString& GetText() { const GUIString* s = (const GUIString*)this->KCall(EeWonCompCall::ButtonText); return s ? *s : gEmptyGUIString; }
-    void SetCheck(bool c, bool n = false) { this->BCall(EeWonBtnCall::SetCheck,c,n); }
-    void SetButtonFlags(unsigned long f, bool s) { this->BCall(EeWonBtnCall::SetButtonFlags,(intptr_t)f,s); } // 0x2f3370 (EELobbyColorButton: 0x40, true)
-
-    // the flag tests read one bit through an inline bool getter (shr n; test 1: Button::SetButtonFlags 0x2f3370); the
-    // others had no C++ caller left (R6 WON round 52)
-    bool IsChecked() { return (GetButtonFlags() & 0x04) ? true : false; }
-    bool IsPressed() { return (GetButtonFlags() & 0x20) != 0; }
-    unsigned long GetButtonFlags() { return (unsigned long)this->BCall(EeWonBtnCall::GetField,(intptr_t)EeWonBtnField::Flags); }
-    EeWonButton* mBtn;
-    void SetClickSound(Sound* s) { this->BCall(EeWonBtnCall::SetClickSound,(intptr_t)s); } //2f3910 (held)
-private:
-    intptr_t BCall(EeWonBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_btn_call(this->mBtn,c,a,b,cc); }
-};
-template<> struct WONMadeClassOf<Button> { static constexpr EeWonMadeClass k = EeWonMadeClass::Button; };
+// and the two default buttons are the Rust Button (rust/crates/ee_won_gui/src/btnobj.rs). Since R6 WON round 52 every
+// button is Rust-made (compmade.rs: Button, MSButtonBase, WONButton, ImageButton) and Button has no view: its Rust
+// button by the component, its text through the component's call (a kind's, empty for a plain button).
+inline intptr_t WONBtnCall(Component* b, EeWonBtnCall c, intptr_t x = 0, intptr_t y = 0, intptr_t z = 0) { return ee_won_btn_call(ee_won_btn_made(b), c, x, y, z); }
+inline const GUIString& WONBtnText(Component* b) { const GUIString* s = (const GUIString*)ee_won_comp_call(b, ee_won_guicpp_comp_call, EeWonCompCall::ButtonText, 0, 0, 0); return s ? *s : gEmptyGUIString; }
 
 // WrappedText (R6 WON round 38): a whole Rust object since R6 WON GUI round 41 (rust/crates/ee_won_gui/src/wrapobj.rs
 // EeWonWrapRc: the text, the font, the breaks, the size, the maximum width, the wrap and centre settings, CalcWrap
@@ -1403,18 +1379,8 @@ public:
 // C++ calls their Rust objects by the component (the list, its multi-column list, tree or menu).
 inline intptr_t WONListCall(Component* l,EeWonListCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_list_call(ee_won_list_made_list(l),c,a,b,d); }
 inline intptr_t WONMultiCall(Component* l,EeWonMultiCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_multi_call((EeWonMulti*)ee_won_list_made_sub(l),c,a,b,d); }
-// MultiListItem (R6 WON round 24): its cells are the Rust row of rust/crates/ee_won_gui/src/multiobj.rs
-class MultiListItem : public ListItem {
-public:
-    MultiListItem() { this->mKind=EeWonListItemKind::MultiRow; this->mRow=ee_won_mrow_new(this,NULL); } // 0x3fa110: the Rust row
-    ~MultiListItem() { ee_won_mrow_free(this->mRow); } // 0x00703db0: the Rust row gives its cells back
-    void InsertItem(ListItem* i) { this->RCall(EeWonMRowCall::InsertItem,(intptr_t)i); } // appends a cell
-    void SetItem(ListItem* i,int c) { this->RCall(EeWonMRowCall::SetItem,(intptr_t)i,c); }
-    ListItem* GetItem(int c) const { return (ListItem*)const_cast<MultiListItem*>(this)->RCall(EeWonMRowCall::GetItem,c); }
-    EeWonMRow* mRow;
-private:
-    intptr_t RCall(EeWonMRowCall c,intptr_t a=0,intptr_t b=0) { return ee_won_mrow_call(this->mRow,NULL,c,a,b,0); }
-};
+// MultiListItem (R6 WON round 24): its cells are the Rust row of rust/crates/ee_won_gui/src/multiobj.rs; its one
+// subclass, the lobby's adapter row, is Rust-made since R6 WON round 52 (compmade.rs ee_won_adapter_row_new)
 
 // MultiListHeader (R6 WON GUI round 51: no view) is Rust-made (compmade.rs new_multi_header; a shell kind's over it,
 // ee_won_shell_made_new); the C++ calls its Rust header by the component.
@@ -1473,7 +1439,7 @@ inline Background::Background(Component* c) : EeWonBackgroundRec{-1, -1, true, f
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 #define EE_WON_AT(T, m, at) static_assert(offsetof(T, m) == (at), #T "::" #m " (records.rs)");
 #define EE_WON_P sizeof(void*)
-EE_WON_AT(Container, mCt, EE_WON_COMPONENT_SIZE - EE_WON_P) EE_WON_AT(Button, mBtn, EE_WON_COMPONENT_SIZE)
+EE_WON_AT(Container, mCt, EE_WON_COMPONENT_SIZE - EE_WON_P)
 EE_WON_AT(RootContainer, mWindow, EE_WON_ROOT_WINDOW_AT)
 EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem, mFont, EE_WON_TEXT_ITEM_TEXT_AT + EE_WON_P)
 EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)

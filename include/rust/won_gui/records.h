@@ -2090,6 +2090,9 @@ enum class EeWonListItemKind : uint8_t {
   NetAdapter,
 };
 
+/// The Rust Button.
+struct EeWonButton;
+
 /// The Rust Container.
 struct EeWonContainer;
 

@@ -114,6 +114,10 @@ enum class EeWonMadeClass : uint32_t {
   WonButton = 53,
   /// `Dialog` (round 52): a container, its Rust dialog in the tail's first word (a shell kind's Rust shell after it)
   Dialog = 54,
+  /// `ImageButton` (R6 WON round 52): a button, its five images (held) and the stretch flag after `mBtn` as the
+  /// class laid them out (`EE_WON_IMAGE_BUTTON_IMAGES_AT`), its layer; the lobby's caption and cross-promotion
+  /// buttons are its subclass object (`sub_at`)
+  ImageButton = 55,
   /// `RootContainer` (R6 WON round 52): a container, `mWindow` and its Rust root (`mRootObj`) in the tail
   Root = 63,
 };
@@ -246,6 +250,10 @@ void *ee_won_multi_made_set_string(void *c,
 /// component.
 EeWonDialog *ee_won_dlg_made(const void *c);
 
+/// A Rust-made button's Rust button by the component (`Button::mBtn`; R6 WON round 52: Button has no view, every
+/// button is Rust-made), NULL for any other component.
+EeWonButton *ee_won_btn_made(const void *c);
+
 /// A shell kind's widget over a Rust-made base (`WONShellNew` of a kind whose base is not MSButtonBase, Dialog or
 /// WONButton; the C++ `WONShellComp`, `WONShellButton`, `WONShellInput`, `WONShellContainer`, `WONShellCombo`,
 /// `WONShellBar`, `WONShellScroller`, `WONShellHeader` and `WONShellTab` until R6 WON GUI round 51): the base made
@@ -267,6 +275,10 @@ void *ee_won_shell_made_new(EeWonShellKind kind,
 ptrdiff_t ee_won_input_made_set(void *c,
                                 EeWonInputSet what,
                                 ptrdiff_t v);
+
+/// `new NetworkAdapterListItem(host)`: a selectable multi-column row (its Rust row, no cells) holding the adapter's
+/// host address; no reference to it yet.
+void *ee_won_adapter_row_new(int32_t host);
 
 }  // extern "C"
 

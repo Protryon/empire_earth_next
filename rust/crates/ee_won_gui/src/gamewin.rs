@@ -634,6 +634,11 @@ pub(crate) fn wm(c: EeWonWmCall, a: isize, b: isize) -> Option<isize> {
     // SAFETY: the manager's live Rust manager (the bind's contract)
     Some(unsafe { crate::wmobj::ee_won_wm_call(w, c, a, b, 0, 0) })
 }
+/// The game's default font (`Component::GetDefaultFont()` under the game's one manager; no reference added), 0
+/// without a manager.
+pub fn default_font() -> isize {
+    wm(EeWonWmCall::GetDefaultFont, 0, 0).unwrap_or(0)
+}
 /// The manager's call with three arguments.
 pub(crate) fn wm3(c: EeWonWmCall, a: isize, b: isize, cc: isize) -> Option<isize> {
     let (w, _) = manager()?;

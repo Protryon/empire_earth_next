@@ -126,6 +126,20 @@ struct Dialog : Container {
     EeWonDialog* mDlg;
     intptr_t DCall(EeWonDlgCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_dlg_call(this->mDlg,c,a,b,cc); }
 };
+// Button's view as it was in WONLobbyGUI.h before R6 WON round 52 made every button Rust-made (a frozen copy)
+struct Button : Component {
+    void SetTextHook(const GUIString& t) { this->KCall(EeWonCompCall::SetTextHook,(intptr_t)&t); }
+    void SetText(const GUIString& t, bool inv) { this->BCall(EeWonBtnCall::SetText,(intptr_t)&t,inv); }
+    const GUIString& GetText() { const GUIString* s = (const GUIString*)this->KCall(EeWonCompCall::ButtonText); return s ? *s : gEmptyGUIString; }
+    void SetCheck(bool c, bool n = false) { this->BCall(EeWonBtnCall::SetCheck,c,n); }
+    void SetButtonFlags(unsigned long f, bool s) { this->BCall(EeWonBtnCall::SetButtonFlags,(intptr_t)f,s); }
+    bool IsChecked() { return (GetButtonFlags() & 0x04) ? true : false; }
+    bool IsPressed() { return (GetButtonFlags() & 0x20) != 0; }
+    unsigned long GetButtonFlags() { return (unsigned long)this->BCall(EeWonBtnCall::GetField,(intptr_t)EeWonBtnField::Flags); }
+    EeWonButton* mBtn;
+    void SetClickSound(Sound* s) { this->BCall(EeWonBtnCall::SetClickSound,(intptr_t)s); }
+    intptr_t BCall(EeWonBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_btn_call(this->mBtn,c,a,b,cc); }
+};
 static void Mark(Component*) {}
 static void Mark(Button* t) { t->mBtn = (EeWonButton*)Mk(F::Btn); }
 static void Mark(Dialog* t) { t->mDlg = (EeWonDialog*)Mk(F::Dlg); }

@@ -106,6 +106,10 @@ enum class EeWonLobbyCtlCall : uint32_t {
   Page,
   /// `HandleComponentEvent(a)` with `b` the event's `mType` (evmap.rs chooses the kind), `c` its `mComponent`.
   RawEvent,
+  /// GameBrowserCtrl's `mHomeLocation = a` (a `GUIStringData*`, held; R6 WON round 52: the class went).
+  SetHome,
+  /// GameBrowserCtrl's `mHomeLocation` (a `GUIStringData*`, borrowed: the shared empty text when unset).
+  Home,
 };
 
 /// The event an inward `Event` carries (the C++ shell maps the `ComponentEvent`'s type).
@@ -404,6 +408,17 @@ uint32_t ee_won_lobbyctl_slot_count();
 EeWonLobbyCtl *ee_won_lobbyctl_new_model(void *ctl,
                                          EeWonLobbyCtlKind kind,
                                          EeWonLobbyCtlHostFn host);
+
+/// `new LobbyRustCtrl(kind)` and its subclasses (ChatCtrl, RoomLabelCtrl, ServerListCtrl, GameBrowserCtrl,
+/// LoginScreen, LoginHelpCtrl, MOTDCtrl; R6 WON round 52: no C++ class): a Rust-made Container with the kind's Rust
+/// control over `host` (the game's model ops), its layer. No reference to it yet.
+void *ee_won_lobbyctl_make(EeWonLobbyCtlKind kind,
+                           EeWonLobbyCtlHostFn host);
+
+/// The Rust control of the lobby control `c` (a Rust-made one, `ee_won_lobbyctl_make` or `_make_dialog`) when it is
+/// of the kind numbered `kind` (`EeWonLobbyCtlKind`; `u32::MAX`: any), NULL otherwise.
+EeWonLobbyCtl *ee_won_lobbyctl_of(const void *c,
+                                  uint32_t kind);
 
 /// `new LobbyRustDialogCtrl(kind)` (R6 WON round 52: no C++ class): a Rust-made Dialog with the kind's Rust control
 /// over `host`, its layer. No reference to it yet.
