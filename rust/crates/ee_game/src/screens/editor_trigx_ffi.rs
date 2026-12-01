@@ -90,10 +90,7 @@ unsafe fn record(op: u32, p: [usize; 3]) -> Option<i32> {
             &*(element_record(EE_SCENARIO_EN_TRIGGER_FIELDS, p[0] as u64) as usize as *const EeScenarioTriggerFields)
         };
         let calamity = || {
-            &*crate::gamecpp::rec::<ee_sim::tech::calamity_class::EeCalamityClassFields>(
-                crate::gamecpp::O::KlFields,
-                p[0],
-            )
+            &*crate::gamecpp::records::kl_fields(p[0])
         };
         let graphic = || ee_render::gfx::effect_reads::GraphicEffect(p[0]).fields();
         Some(match op {

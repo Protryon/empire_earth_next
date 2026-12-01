@@ -1054,7 +1054,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     // the world's members (an address for each plain one)
     case O::WFirstUnit: return P64(W->mUnits.mFirst);
     case O::WUnitsHead: return P64(reinterpret_cast<RTSUnit*>(&W->mUnits));
-    case O::WCalamityList: return P64(W->mCalamityHelper->mCalamities);
     case O::WCampaignNameLength: return W->mGameOptions.mCampaignName.GetLength();
     // the world's own setters and calls
     case O::WSetFirstUnitRaw: W->mUnits.mFirst = (RTSUnit*)a[0];
@@ -1249,10 +1248,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::EffClearEffects: ee_gfx_manager_clear(((EEEffectManager*)p)->mRust);
         break;
     case O::AeClearEffects: ee_screens_aem_clear_effects((uintptr_t)&gAEManager);
-        break;
-    case O::CalamitiesDestroy: USingleton<EECalamityManager>::GetInstance()->DestroyCalamities();
-        break;
-    case O::CalamitiesRestore: USingleton<EECalamityManager>::GetInstance()->Restore(((EEGameState*)a[0])->mMajorVersion, ((EEGameState*)a[0])->mMinorVersion, *(std::vector<EECalamity*>*)p);
         break;
     case O::NewCalamityHelper: return P64(new EEPCalamityHelper);
     case O::SoundSetMuted: gSoundManager->SetIsMuted(a[0] != 0);
@@ -1858,8 +1853,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::ReportLeakingUnits: EEReportLeakingUnits();
         break;
     case O::ReleaseUnitClasses: ee_units_uc_rest(EE_UNITS_UC_DO_R_RELEASE_CLASSES, NULL, NULL, 0, 0, 0, NULL);
-        break;
-    case O::CalamityClassesDestroy: ee_gamecpp_calamity_destroy_classes(EECalamityManager::GetInstance());
         break;
     case O::DatabaseObjectsClear: gDatabaseObjects.Clear();
         break;

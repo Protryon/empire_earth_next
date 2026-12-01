@@ -625,7 +625,7 @@ pub extern "C" fn ee_gamecpp_pch_load(
     let mut count: c_long = 0;
     file.read_long(&mut count);
     for _ in 0..count {
-        let calamity = hp(O::CalNewEmpty, 0, &[]);
+        let calamity = crate::gamecpp::calamity_objects::calamity_new(0, 0, false);
         h(O::PchCalamityLoad, calamity, &[major as i64, minor as i64, pa(file.0)]);
         h(O::PchPush, helper, &[pa(calamity)]);
     }
@@ -653,12 +653,12 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
         super::calamity_objects::ee_gamecpp_calamity_set_unit(calamity as *mut c_void, caster as *mut c_void, false);
         if caster == 0 {
             if caster_id as u32 == u32::MAX {
-                h(O::KlLoadMedia, class, &[pa(crate::gamecpp::records::g_player(0)), 0]);
+                crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_media_list(class as *mut c_void, ee_sim::tech::calamity_class::EE_CALAMITY_MEDIA_LOAD, crate::gamecpp::records::g_player(0) as *mut c_void, false);
             } else {
                 error = 9;
             }
         } else {
-            h(O::KlLoadMedia, class, &[pa(hp(O::UnPlayer, caster, &[])), 0]);
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_media_list(class as *mut c_void, ee_sim::tech::calamity_class::EE_CALAMITY_MEDIA_LOAD, hp(O::UnPlayer, caster, &[]) as *mut c_void, false);
         }
         if cal(calamity).mHasTargetUnit {
             let target = hp(O::WorldUnit, 0, &[cal(calamity).mTargetUnitID as i64]);
@@ -685,15 +685,18 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let file = Pf(file as P);
-    let active = hp(O::PchActive, 0, &[]);
+    let active = crate::gamecpp::calamity_objects::calamity_manager();
     h(O::PchVerifyActive, 0, &[(active != 0) as i64]);
     if active == 0 {
         return 0;
     }
-    let n = h(O::VecCalamitiesCount, active, &[]);
-    file.write_long(n as c_long);
-    for i in 0..n {
-        let calamity = hp(O::VecCalamityAt, active, &[i]);
+    let list = {
+        use ee_sim::world::unit_arrays::RawArray;
+        crate::gamecpp::calamity_objects::mgr(active).mCalamities.as_slice().to_vec()
+    };
+    file.write_long(list.len() as c_long);
+    for calamity in list {
+        let calamity = calamity as P;
         let mut offset: c_long = 0;
         if h(O::PchClassIndex, calamity, &[&mut offset as *mut c_long as usize as i64]) == 0 {
             h(O::PchVerifyClassIndex, 0, &[]);

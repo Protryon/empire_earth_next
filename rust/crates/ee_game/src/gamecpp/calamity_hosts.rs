@@ -34,7 +34,7 @@ pub extern "C" fn ee_gamecpp_contagion_mark(unit: u64, calamity: u64, set: u64) 
     let class = crate::gamecpp::records::cal_links(calamity as P).mClass as P;
     // SAFETY: the calamity's live class's record (`mClass->mClassFlags`)
     let flags = unsafe {
-        (*crate::gamecpp::rec::<ee_sim::tech::calamity_class::EeCalamityClassFields>(O::KlFields, class)).mClassFlags
+        (*crate::gamecpp::records::kl_fields(class)).mClassFlags
     };
     if cx != 0 {
         // SAFETY: the complex unit's record
@@ -130,15 +130,20 @@ pub extern "C" fn ee_gamecpp_calamity_io_tile(
     loading: bool,
     y: bool,
 ) -> c_long {
-    let tile = hp(O::CgTileAddr, calamity as P, &[y as i64]) as *mut c_ulong;
+    let tile = |c: P| {
+        let t = &mut crate::gamecpp::records::cal_tail(c).mTilePlaceHolder1;
+        if y {
+            &mut t.mY
+        } else {
+            &mut t.mX
+        }
+    };
     if !loading {
-        // SAFETY: the calamity's member
-        return h(O::CgFileWriteLong, file as P, &[unsafe { *tile } as c_long as i64]) as c_long;
+        return h(O::CgFileWriteLong, file as P, &[*tile(calamity as P) as c_long as i64]) as c_long;
     }
     let mut value: c_long = 0;
     let result = h(O::CgFileReadLong, file as P, &[ptr(&mut value)]) as c_long;
-    // SAFETY: as above
-    unsafe { *tile = value as c_ulong };
+    *tile(calamity as P) = value as c_ulong;
     result
 }
 

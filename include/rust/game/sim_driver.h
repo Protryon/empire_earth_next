@@ -481,7 +481,6 @@ enum class EeSimDriverSim : uint32_t {
   DmCxAffectingUnitId,
   DmCxSize,
   DmUnitSize,
-  DmCalCount,
   DmCalClass,
   DmCalOos,
   DmCalTileX,

@@ -400,7 +400,7 @@ pub fn volcano(player: c_ulong) -> EeSimDriverSpot {
     }
     let x = (crate::gamecpp::records::rts(spot).mTileX as i64) as c_long + 6;
     let y = (crate::gamecpp::records::rts(spot).mTileY as i64) as c_long + 6;
-    let manager = gc::hp(gc::O::CalamityManager, 0, &[]);
+    let manager = gc::calamity_objects::calamity_manager();
     let cast =
         gc::calamity_objects::ee_gamecpp_calamity_create(manager as *mut c_void, 1, 9, 0xffff_ffff, 0, x, y, player);
     EeSimDriverSpot { found: true, x, y, count: if cast { 1 } else { 0 } }

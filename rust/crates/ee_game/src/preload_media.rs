@@ -481,6 +481,13 @@ pub(crate) fn sound_get(index: c_ulong) -> P {
     }
 }
 
+/// `std::find(gSoundObjects.begin(), gSoundObjects.end(), sound) - gSoundObjects.begin()`: the sound's index, the
+/// table's size when it is not in it (the calamity capture's).
+pub(crate) fn sound_object_index(sound: P) -> i64 {
+    let n = h(O::SoundCount, 0, &[]);
+    (0..n).find(|&i| h(O::SoundAt, 0, &[i]) as P == sound).unwrap_or(n)
+}
+
 /// `EESoundObject::LoadTable`: each sound record after its sample's name.
 pub fn load_sounds(file: P) -> c_long {
     let sound = Cell::new(0 as P);

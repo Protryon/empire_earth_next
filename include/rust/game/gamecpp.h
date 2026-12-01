@@ -201,9 +201,6 @@ enum class EeGameCpp : uint32_t {
   MeshGetZ,
   PhysGetRandom,
   PhysRandomRange,
-  ContagionHelper,
-  ContagionCreate,
-  ContagionDestroyVerify,
   AeHas,
   AeCreate,
   AeRadius,
@@ -225,27 +222,9 @@ enum class EeGameCpp : uint32_t {
   SoCalamityParams,
   ModelPart0,
   GeModelRadius,
-  CalTile,
-  KlFields,
-  KlUpdateSound,
-  KlPlaySound,
-  HostClass,
-  HostCalamity,
-  HostSound,
-  HostUnits,
-  HostUnitAt,
-  HostUnitCount,
-  HostPending,
-  HostSetPending,
-  HostTiles,
-  HostScratch,
-  VecUnitsClear,
-  SortTilesNear,
   CxIsColor,
   CxSetColor,
   AeClearEffects,
-  CalamitiesDestroy,
-  CalamitiesRestore,
   CampaignProgressDelete,
   CampaignProgressNew,
   CampaignRestoreCivilization,
@@ -358,7 +337,6 @@ enum class EeGameCpp : uint32_t {
   UpgradeHitPoints,
   UpgradeUnitType,
   VariantFactor,
-  WCalamityList,
   WCampaignNameLength,
   WClearContinents,
   WCopyGameOptions,
@@ -386,9 +364,6 @@ enum class EeGameCpp : uint32_t {
   WonNetClearGameList,
   WorldLayoutRegister,
   AeHas2,
-  CalDelete,
-  CalEffectGenerationZero,
-  CalNew,
   ContinentOfTile,
   EffFinishDamaged,
   EffGet,
@@ -396,34 +371,11 @@ enum class EeGameCpp : uint32_t {
   FileClose,
   FileOpenRead,
   FileReadULong,
-  FnEffect1,
-  FnEffect2,
-  FnEffect3,
-  FnFields,
-  FnNew,
-  FnSetEffect1,
-  FnSetEffect2,
-  FnSetEffect3,
   GfxEffectGet,
   GfxEffectSize,
-  KlDeleteFunctor,
-  KlInitialize,
-  KlLoadMedia,
-  KlNew,
-  KlUnloadMedia,
   MapAreaOnMap,
   MapIsEdgeTile,
   MeshIsSpaceMap,
-  MgrCalamityAt,
-  MgrCalamityCount,
-  MgrCalamityErase,
-  MgrCalamityPush,
-  MgrClassAt,
-  MgrClassCount,
-  MgrClassSet,
-  MgrClassesResize,
-  MgrDeleteCalamities,
-  MgrDeleteClasses,
   NodeReference,
   PickUnitAtMouse,
   PlLoadClassMedia,
@@ -438,30 +390,10 @@ enum class EeGameCpp : uint32_t {
   UcInnerSphere,
   UnStatsAttack,
   VariantQuakeFactor,
-  VecCalamityAt,
-  VecCalamityCount,
-  VecUnitsAt,
-  VecUnitsCount,
   VecUnitsDelete,
   VecUnitsNew,
   WorldTileBlocked,
   WorldUnit,
-  SoundObjectIndex,
-  CalamityManager,
-  MemFilePosition,
-  MemFileNewDefault,
-  CalSave,
-  CalLoad,
-  CalNewEmpty,
-  CalEffectGenerationCount,
-  CalEffectGenerationAt,
-  ContagionRust,
-  KlUpdate,
-  KlStart,
-  KlStop,
-  KlCanCastAt,
-  EffCount,
-  EffDestroyedCount,
   StChecksumReset,
   StDeleteMap,
   StDeleteScenario,
@@ -718,7 +650,6 @@ enum class EeGameCpp : uint32_t {
   ReportLeakingUnits,
   ReleaseUnitClasses,
   AmbientClearSounds,
-  CalamityClassesDestroy,
   DatabaseObjectsClear,
   MusicObjectsClear,
   TargetingTableUnload,
@@ -1132,7 +1063,6 @@ enum class EeGameCpp : uint32_t {
   CgFileReadLong,
   CgFileWriteLong,
   CgSetClass,
-  CgTileAddr,
   FxGeffParam2,
   PsSetLoadingScenario,
   PsClearLoadingScenario,
@@ -1148,9 +1078,7 @@ enum class EeGameCpp : uint32_t {
   PchPlaySound,
   PchDeleteAt,
   PchRestoreContagions,
-  PchActive,
   PchVerifyActive,
-  VecCalamitiesCount,
   PchClassIndex,
   PchVerifyClassIndex,
   PchGetTarget,
@@ -1876,16 +1804,12 @@ enum class EeGameCpp : uint32_t {
   C11UlongsCount,
   C11UlongsAt,
   C11PickUnits,
-  C11CalHostNew,
-  C11CalHostDelete,
   C11CalRectLoad,
   C11CalRectSave,
   C11CalTargetLoad,
   C11CalTargetSave,
   C11CalShakeLoad,
   C11CalShakeSave,
-  C11CalGenerationLoad,
-  C11CalGenerationSave,
   C11CalTargetId,
   C11CalCasterId,
   C11CalHandleRead,
@@ -1944,7 +1868,7 @@ extern "C" {
 /// as the Rust update has it for the world step, and back after it.
 ///
 /// # Safety
-/// `ctx` is the run's `EECalamityUpdateHost`, the pointers valid for the call (ee/EECalamityUpdate.h).
+/// `ctx` is the run's host (calamity_io.rs `CalHost`), the pointers valid for the call.
 void ee_gamecpp_calamity_call(void *ctx,
                               EeCalamityState *state,
                               const EeCalamityCall *call,
@@ -2032,6 +1956,9 @@ void ee_gamecpp_capture_contagion(void *helper,
 /// EETechCaptureCastCalamities (EE-SIM --calamities): at the k-th call, every class whose row is k modulo 8 cast by
 /// each computer player's first living unit on (or at, or for) the next player's (CALI first, CALK each time).
 void ee_gamecpp_capture_cast_calamities(long call);
+
+/// `delete calamity`: the destructor's body, the effect generations freed, the object freed.
+void ee_gamecpp_calamity_delete(void *c);
 
 /// `EECalamity(class, caster)` (`with_class`) and `EECalamity()`: no units or sounds, Reset; the class, the caster
 /// (referenced), the class's media for the caster's player (nature without a caster).
@@ -2130,12 +2057,6 @@ bool ee_gamecpp_calamity_is_active(void *m, long class_enum);
 /// `LoadMedia` (`load`) and `UnloadMedia` of the class of the enum for the player.
 void ee_gamecpp_calamity_class_media(void *m, void *pl, unsigned long class_enum, bool load);
 
-/// `Restore`: the loaded calamities replace the active ones; saves before 0.30 drop kinds 7, 8 and 10 (not deleted).
-void ee_gamecpp_calamity_restore(void *m,
-                                 unsigned long major,
-                                 unsigned long minor,
-                                 void *list);
-
 /// `AddCalamity`: the calamity started (CALT, CALS) and kept active, or deleted when it does not start (CALK on
 /// its start).
 void ee_gamecpp_calamity_add(void *m,
@@ -2167,7 +2088,7 @@ void ee_gamecpp_calamity_class_initialize(void *kl,
                                           const EeCalamityData *data);
 
 /// `Start` (`which` 0), `Stop` (1), `Update` (2): the class's parameters and sounds (ee_tech calamity_class.rs run),
-/// the run in Rust over the C++ run's host (ee/EECalamityUpdate.h).
+/// the run in Rust over the run's host (calamity_io.rs `CalHost`).
 long ee_gamecpp_calamity_class_run(void *kl,
                                    void *c,
                                    uint32_t which,
@@ -2230,12 +2151,6 @@ void ee_gamecpp_calamity_class_place(void *kl,
                                      void *u,
                                      unsigned long x,
                                      unsigned long y);
-
-/// `EEContagionFunctor(class, kind)`: the numbers from the class's record (ee_tech contagion_functor.rs init), the
-/// effects each kind kept.
-void ee_gamecpp_functor_construct(void *fu,
-                                  void *kl,
-                                  uint32_t kind);
 
 /// `Update`: the whole discrete update periods elapsed on the calamity for this update's damage.
 void ee_gamecpp_functor_update(void *fu, float elapsed, void *c);
@@ -2477,7 +2392,7 @@ void ee_gamecpp_startup_delete_game_objects();
 
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
 /// deleted, the pools freed.
-void ee_gamecpp_startup_delete_database(bool shutdown);
+void ee_gamecpp_startup_delete_database(bool _shutdown);
 
 /// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
 void ee_gamecpp_state_doppelganger_push(void *doppelganger);

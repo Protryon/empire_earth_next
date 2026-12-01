@@ -34,7 +34,9 @@ pub use crate::tech::area_effect::{
     EeAreaEffectTemplateLinks, EeAreaEffectTemplateList,
 };
 pub use crate::tech::calamity_class::EeCalamityClassFields;
-pub use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks};
+pub use crate::tech::calamity_record::{
+    EeCalamityFields, EeCalamityLinks, EeCalamityManagerFields, EeCalamityTail, EeCalamityTile,
+};
 pub use crate::tech::contagion_functor::EeContagionFunctorFields;
 pub use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 pub use crate::units::goal_obj::EeUnitsGoalBase;
