@@ -46,8 +46,8 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
 #[cfg(not(test))]
 pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
     use crate::screens::game_cpp::{Cpp, Ffi};
-    use crate::screens::hud_fields::{EeScreensAttributeFields as AttF, EeScreensCommandUnitsObjects as CuF};
     use crate::screens::hud_fields::EeScreensMiniMapFields as MmF;
+    use crate::screens::hud_fields::{EeScreensAttributeFields as AttF, EeScreensCommandUnitsObjects as CuF};
     use crate::screens::uit_direct::with_rec;
     // SAFETY: ee_ui's contract: the live control's record
     let ctl = unsafe { (*r).mCpp };
@@ -59,7 +59,8 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
     match k {
         K::RustControl => crate::screens::hud_draw::ee_screens_hud_draw_free(ctl),
         K::CommandUnits => {
-            let action = with_rec!(c, CommandUnits, CuF, |r| core::mem::replace(&mut r.mRotateAction, core::ptr::null_mut()));
+            let action =
+                with_rec!(c, CommandUnits, CuF, |r| core::mem::replace(&mut r.mRotateAction, core::ptr::null_mut()));
             if !action.is_null() {
                 Ffi.action_dereference(action as usize);
             }
@@ -75,7 +76,7 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
             crate::screens::mini_map_calls::ffi::ee_screens_mm_destroy(c);
             for line in with_rec!(c, MiniMap, MmF, |r| core::mem::take(&mut r.mLines)) {
                 // SAFETY: made by the mini map's constructor (mm_construct), freed once
-                unsafe { ee_ui::lle_hosts::ge::prim_delete(line as usize) };
+                unsafe { ee_ui::lle_hosts::ge_game::prim_delete(line as usize) };
             }
         }
         K::Attribute => {
@@ -89,7 +90,12 @@ pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
         K::CivList => crate::screens::civ_list_state::ee_screens_cbb_destroy(c),
         K::TerrainTypeList => {
             // SAFETY: the live list
-            unsafe { crate::screens::editor_terrain_ffi::ee_screens_setlb_call(crate::screens::editor_setnx::EE_SCREENS_SETLB_TYPE_FREE, ctl) };
+            unsafe {
+                crate::screens::editor_terrain_ffi::ee_screens_setlb_call(
+                    crate::screens::editor_setnx::EE_SCREENS_SETLB_TYPE_FREE,
+                    ctl,
+                )
+            };
         }
         K::WonGamesBox | K::WonRoomsBox | K::WonStatBox => {
             use ee_won_lobby::wonfront::{ee_won_front_call, EeWonFrontCall as W};

@@ -710,7 +710,11 @@ pub fn type_name(control: usize) -> String {
 pub fn control_class(control: usize) -> String {
     let r = ee_ui::direct::fields(control as ee_ui::direct::Cpp);
     // SAFETY: a live control's record (or none: NULL)
-    if r.is_null() { "UIControl".into() } else { unsafe { (*r).mControlKind }.class_name().into() }
+    if r.is_null() {
+        "UIControl".into()
+    } else {
+        unsafe { (*r).mControlKind }.class_name().into()
+    }
 }
 
 /// `typeid(...).name()` without Microsoft's "class " prefix.

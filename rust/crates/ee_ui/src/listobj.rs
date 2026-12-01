@@ -279,6 +279,7 @@ pub struct EeUiList {
     lines: RefCell<Vec<*mut c_void>>,
     copy: RefCell<Vec<*mut c_void>>,
     /// The string list's two `GEText`s (`UILBString::mText`, `mCopiedText`: GE shells it owns; LLE/UI round 11).
+    #[cfg_attr(any(test, feature = "no_cpp"), allow(dead_code))]
     texts: RefCell<Vec<usize>>,
 }
 

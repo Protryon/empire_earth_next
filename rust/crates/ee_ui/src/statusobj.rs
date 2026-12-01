@@ -13,8 +13,8 @@
 use core::cell::RefCell;
 use core::ffi::{c_long, c_ulong, c_void};
 
-use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::draw2d;
+use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::UiRect;
 use crate::status;
 
@@ -154,11 +154,15 @@ impl EeUiStatusBar {
     }
     fn set_opacity(&self, o: f32) {
         let p = self.rh.bar;
-        draw2d::rhombus_set_opacity(p, o, || self.host.op_f(Op::RhombusSetOpacity, p, 0, 0, 0, &mut [o, 0.0, 0.0, 0.0]));
+        draw2d::rhombus_set_opacity(p, o, || {
+            self.host.op_f(Op::RhombusSetOpacity, p, 0, 0, 0, &mut [o, 0.0, 0.0, 0.0])
+        });
     }
     fn set_color(&self, c: [f32; 3]) {
         let p = self.rh.bar;
-        draw2d::rhombus_set_color(p, c, || self.host.op_f(Op::RhombusSetColor, p, 0, 0, 0, &mut [c[0], c[1], c[2], 0.0]));
+        draw2d::rhombus_set_color(p, c, || {
+            self.host.op_f(Op::RhombusSetColor, p, 0, 0, 0, &mut [c[0], c[1], c[2], 0.0])
+        });
     }
 
     fn st(&self) -> State {

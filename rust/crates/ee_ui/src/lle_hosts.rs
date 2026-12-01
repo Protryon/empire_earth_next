@@ -978,6 +978,23 @@ pub mod ge {
     }
 }
 
+/// The GE shells the game's records hold (ee_game: the mini map's lines): [`ge`]'s, none without the C++ game.
+pub mod ge_game {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    pub use super::ge::{line_new, prim_delete};
+    /// No line without the C++ game.
+    #[cfg(any(test, feature = "no_cpp"))]
+    pub fn line_new() -> usize {
+        0
+    }
+    /// Nothing to free without the C++ game.
+    ///
+    /// # Safety
+    /// None (the game's contract: `p` a shell [`line_new`] made).
+    #[cfg(any(test, feature = "no_cpp"))]
+    pub unsafe fn prim_delete(_p: usize) {}
+}
+
 /// The input system's devices and entities (ee_base's: `gISKeyboard`, `gISMouse`, `ISEntity`), which the toolkit's
 /// C++ shims called (LLE/UI round 3).
 #[cfg(not(any(test, feature = "no_cpp")))]

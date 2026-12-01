@@ -1620,7 +1620,7 @@ shims! {
     fn sba_copy_enabled(bar: usize) = uit_direct::sba_copy_enabled;
     fn sba_copied_enabled(bar: usize) -> bool = uit_direct::sba_copied_enabled;
     fn sba_button_draw_polygons(bar: usize) -> i64 = obj_direct::sba_button_draw_polygons;
-    fn sba_icon_draw_polygons(bar: usize) -> i64 = ee_screenscpp_sba_icon_draw_polygons;
+    fn sba_icon_draw_polygons(bar: usize) -> i64 = obj_direct::sba_icon_draw_polygons;
     fn sba_bar_draw_polygons(bar: usize) -> i64 = obj_direct::sba_bar_draw_polygons;
     fn sba_value_draw_polygons(bar: usize, which: u32) -> i64 = obj_direct::sba_value_draw_polygons;
     fn sba_count_x(bar: usize) -> f32 = obj_direct::sba_count_x;

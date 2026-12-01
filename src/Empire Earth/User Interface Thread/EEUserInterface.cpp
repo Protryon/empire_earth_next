@@ -1313,7 +1313,6 @@ extern "C" void ee_screenscpp_sba_bitmap140_dereference(uintptr_t inBar) { stati
 extern "C" void ee_screenscpp_sba_bitmap144_dereference(uintptr_t inBar) { static_cast<GEBitmap*>(SBA(inBar)->mBitmap144)->Dereference(); }
 extern "C" void ee_screenscpp_sba_count_delete(uintptr_t inBar) { delete static_cast<GEText*>(SBA(inBar)->mCount); }
 extern "C" int64_t ee_screenscpp_sba_icon_copy_data(uintptr_t inBar) { return static_cast<UIBitmap*>(SBA(inBar)->mIcon)->CopyData(); }
-extern "C" int64_t ee_screenscpp_sba_icon_draw_polygons(uintptr_t inBar) { return static_cast<UIBitmap*>(SBA(inBar)->mIcon)->DrawPolygons(); }
 extern "C" int64_t ee_screenscpp_sba_icon_draw_text(uintptr_t inBar) { return static_cast<UIBitmap*>(SBA(inBar)->mIcon)->DrawTextA(); }
 #undef SBA
 #undef SBAR

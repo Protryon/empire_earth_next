@@ -175,14 +175,26 @@ fn form_slot_void(slot: ee_ui::formobj::EeUiFormSlot) -> bool {
     use ee_ui::formobj::EeUiFormSlot as S;
     matches!(
         slot,
-        S::Activate | S::Deactivate | S::RelayoutForm | S::SetHelpTextPopupLocation | S::Close | S::Open | S::SetRectangle
+        S::Activate
+            | S::Deactivate
+            | S::RelayoutForm
+            | S::SetHelpTextPopupLocation
+            | S::Close
+            | S::Open
+            | S::SetRectangle
     )
 }
 
 /// A shell form's (`EEUIShellForm`) members: the kind's override when its mask has the slot, else `None` (UIForm's
 /// runs); its destructor body frees the kind (LLE/UI round 11: once EEUserInterface.cpp's form kind host).
 #[cfg(not(test))]
-fn shell_form_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot, a: isize, b: isize, f: *mut f32) -> Option<isize> {
+fn shell_form_slot(
+    form: *mut c_void,
+    slot: ee_ui::formobj::EeUiFormSlot,
+    a: isize,
+    b: isize,
+    f: *mut f32,
+) -> Option<isize> {
     use crate::screens::shells_ffi::{free_at, virt_of_f};
     use ee_ui::formobj::EeUiFormSlot as S;
     let Some((v, rect)) = shell_form_virtual(slot) else {
