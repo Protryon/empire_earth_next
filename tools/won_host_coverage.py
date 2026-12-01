@@ -247,7 +247,9 @@ CHECKS = [
                # the cases on the game's Rust objects, ahead of the C++ host (R6 WON lobby and network round 45)
                (RS / "ee_game" / "src" / "won_glue.rs", "host"),
                # the options, locks, players, communications, UI thread and surfaces (R6 WON lobby and network round 46)
-               (RS / "ee_game" / "src" / "won_glue.rs", "game_host")],
+               (RS / "ee_game" / "src" / "won_glue.rs", "game_host"),
+               # the files, names, saved game, connection requests, communications and lobby window (R6 WON round 52)
+               (RS / "ee_game" / "src" / "won_glue.rs", "lobby_host")],
          allowed={v: "R6 WON GUI round 40: the game's StringUnits reads the units in place (gluesplit.rs); won_split32's world answers it"
                   for v in ("StringLength", "StringUnitAt")}),
     dict(enum="EeWonDlgLogicOp", header="won_lobby/dlglogic.h",
