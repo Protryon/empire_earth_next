@@ -224,7 +224,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PchVerifyActive: ESVERIFY_AT(a[0] != 0, 334);
         break;
     case O::VecCalamitiesCount: return (int64_t)CALAMITIES.size();
-    case O::PchClassIndex: return USingleton<EECalamityManager>::GetInstance()->GetCalamityClassIndex(CL->mClass, *(long*)a[0]);
     case O::PchVerifyClassIndex: ESVerify(__FILE__, 349, "EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)");   // the original assert text
         break;
     case O::PchGetTarget: return (*(EEUnit**)a[0] = CL->mTargetUnit) != NULL;

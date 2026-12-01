@@ -600,7 +600,12 @@ pub extern "C" fn ee_gamecpp_capture_calamity_event(op: c_long, a: c_long, b: c_
 pub extern "C" fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_void, elapsed: f32) -> c_long {
     let (kl, k) = (kl as P, k as P);
     if !active() {
-        return crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(kl as *mut c_void, k as *mut c_void, ee_sim::tech::calamity_class::EE_CALAMITY_RUN_UPDATE, elapsed);
+        return crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(
+            kl as *mut c_void,
+            k as *mut c_void,
+            ee_sim::tech::calamity_class::EE_CALAMITY_RUN_UPDATE,
+            elapsed,
+        );
     }
     let mut r = Record::default();
     r.i32(klass(kl).mClassEnum as i32);
@@ -611,7 +616,12 @@ pub extern "C" fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_
         e.clear();
         e.collecting += 1;
     }
-    let result = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(kl as *mut c_void, k as *mut c_void, ee_sim::tech::calamity_class::EE_CALAMITY_RUN_UPDATE, elapsed);
+    let result = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(
+        kl as *mut c_void,
+        k as *mut c_void,
+        ee_sim::tech::calamity_class::EE_CALAMITY_RUN_UPDATE,
+        elapsed,
+    );
     events(&UPDATE_EVENTS).collecting -= 1;
     calamity_state(&mut r, k);
     r.i32(result as i32);
@@ -852,10 +862,20 @@ pub extern "C" fn ee_gamecpp_capture_calamity_start(kl: *mut c_void, k: *mut c_v
     let (kl, k) = (kl as P, k as P);
     let run = |kl: P, k: P| -> bool {
         if stop {
-            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(kl as *mut c_void, k as *mut c_void, ee_sim::tech::calamity_class::EE_CALAMITY_RUN_STOP, 0.0);
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(
+                kl as *mut c_void,
+                k as *mut c_void,
+                ee_sim::tech::calamity_class::EE_CALAMITY_RUN_STOP,
+                0.0,
+            );
             false
         } else {
-            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(kl as *mut c_void, k as *mut c_void, ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START, 0.0) != 0
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(
+                kl as *mut c_void,
+                k as *mut c_void,
+                ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START,
+                0.0,
+            ) != 0
         }
     };
     if !active() || events(&START_EVENTS).collecting != 0 {

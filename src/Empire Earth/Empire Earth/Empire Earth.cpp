@@ -1234,10 +1234,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::AeClearEffects: ee_screens_aem_clear_effects((uintptr_t)&gAEManager);
         break;
-    case O::CalamitiesDestroy: USingleton<EECalamityManager>::GetInstance()->DestroyCalamities();
-        break;
-    case O::CalamitiesRestore: USingleton<EECalamityManager>::GetInstance()->Restore(((EEGameState*)a[0])->mMajorVersion, ((EEGameState*)a[0])->mMinorVersion, *(std::vector<EECalamity*>*)p);
-        break;
     case O::NewCalamityHelper: return P64(new EEPCalamityHelper);
     case O::SoundSetMuted: gSoundManager->SetIsMuted(a[0] != 0);
         break;

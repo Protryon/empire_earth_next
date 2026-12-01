@@ -803,10 +803,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UC_R_CONTINENT_AT_TILE => Game.continent_at(b as c_long as i32, c as c_long as i32) as i64,
-            EE_UNITS_UC_R_MAP_TILE_AT_TILE
-            | EE_UNITS_UC_GET_TILE
-            | EE_UNITS_UCA_GET_TILE
-            | EE_UNITS_UCB_MAP_TILE => {
+            EE_UNITS_UC_R_MAP_TILE_AT_TILE | EE_UNITS_UC_GET_TILE | EE_UNITS_UCA_GET_TILE | EE_UNITS_UCB_MAP_TILE => {
                 let map = Game.map();
                 Game.map_tile(map, b as c_long as i32, c as c_long as i32) as i64
             }
@@ -839,7 +836,9 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             EE_UNITS_UCS_ON_TARGET_TILES => {
                 use crate::units::ucs_shots::{game::ee_units_ucs_call, EE_UNITS_UCS_DO_ON_TARGET_TILES};
                 let target = attack_of(state()).target;
-                i64::from(ee_units_ucs_call(EE_UNITS_UCS_DO_ON_TARGET_TILES, null_mut(), p(unit), target, null_mut()) != 0)
+                i64::from(
+                    ee_units_ucs_call(EE_UNITS_UCS_DO_ON_TARGET_TILES, null_mut(), p(unit), target, null_mut()) != 0,
+                )
             }
             EE_UNITS_UCS_FIND_DROP | EE_UNITS_UCA_FIND_DROP => {
                 let mut at = [f[0], f[1], f[2]];
@@ -869,14 +868,20 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             EE_UNITS_UC_R_UPGRADE_BUTTON | EE_UNITS_UC_R_UPGRADE_RANGE => {
                 use crate::world::layout::layout;
                 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
-                let links = crate::units::host_fwd::at::<EeUnitsUnitClassUpgradeLinks>(a, layout().stats_links as usize);
+                let links =
+                    crate::units::host_fwd::at::<EeUnitsUnitClassUpgradeLinks>(a, layout().stats_links as usize);
                 let own = (*links).mUnitClass as u64;
                 let own_links = class_links(own)?;
                 if op == EE_UNITS_UC_R_UPGRADE_BUTTON {
                     (*links).mButton = own_links.mButton;
                 } else {
                     let projectile = own_links.mProjectileClass as u64;
-                    let fields = |k: u64| crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(k, layout().unit_class_fields as usize);
+                    let fields = |k: u64| {
+                        crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
+                            k,
+                            layout().unit_class_fields as usize,
+                        )
+                    };
                     let range = (*fields(own)).mRange;
                     crate::units::improve::ee_units_upgrade_set_range(
                         crate::units::host_fwd::at::<EeUnitsUnitClassUpgradeFields>(a, layout().stats_fields as usize),
@@ -889,16 +894,26 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             }
             // the empty UpdateDone, the queue's front, the target tests, the stats' scale
             EE_UNITS_UC_UPDATE_DONE => 0,
-            EE_UNITS_UCB_QUEUE_FRONT_OF => crate::units::goals::ee_units_gq_get(queue(other, b as usize as i64), 0) as i64,
+            EE_UNITS_UCB_QUEUE_FRONT_OF => {
+                crate::units::goals::ee_units_gq_get(queue(other, b as usize as i64), 0) as i64
+            }
             EE_UNITS_UCS_TARGET_BUILDING => {
                 let k = (*uf(a)).mUnitClass as u64;
-                let land = crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, k);
+                let land = crate::units::cu_fwd_view::class_test(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                    k,
+                );
                 i64::from(land != 0 || (*class_fields(k)?).mIsWall)
             }
             EE_UNITS_UCB_TARGET_BUILDING => {
                 let k = (*uf(a)).mUnitClass as u64;
-                let land = crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, k);
-                i64::from(land != 0 && (*uf(a)).mHitPoints > 0 && crate::units::uu_ffi::ee_units_uu_targetable(0, k, 0) != 0)
+                let land = crate::units::cu_fwd_view::class_test(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                    k,
+                );
+                i64::from(
+                    land != 0 && (*uf(a)).mHitPoints > 0 && crate::units::uu_ffi::ee_units_uu_targetable(0, k, 0) != 0,
+                )
             }
             EE_UNITS_UCA_STATS_SCALE => {
                 let stats = crate::units::host_fwd::at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>(
@@ -911,7 +926,11 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)
             EE_UNITS_UC_FARM_TYPE => {
                 let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;
-                if tech_node(a, robotic, |n| n.researched())? { 0x33a } else { 0x2a }
+                if tech_node(a, robotic, |n| n.researched())? {
+                    0x33a
+                } else {
+                    0x2a
+                }
             }
             EE_UNITS_UCB_TECH_CLASS => {
                 let class = tech_node(a, b as c_long as i64, node_unit_class)??;
@@ -925,7 +944,8 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 tech_node(player, c, node_unit_class)?? as i64
             }
             EE_UNITS_UCP_RESEARCH_NODE => {
-                tech_node((*rts(unit)).mPlayer as u64, (*cx(unit)).mCurrentResearch as i64, |n| n.handle()).unwrap_or(0) as i64
+                tech_node((*rts(unit)).mPlayer as u64, (*cx(unit)).mCurrentResearch as i64, |n| n.handle()).unwrap_or(0)
+                    as i64
             }
             // the buttons' counts (ee_game gamecpp)
             EE_UNITS_UC_BUTTON_ACQUIRE => {

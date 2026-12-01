@@ -195,7 +195,12 @@ pub extern "C" fn ee_gamecpp_calamity_construct(
     ee_gamecpp_calamity_set_unit(c as *mut c_void, caster_unit, false);
     let player =
         if !caster_unit.is_null() { unit_player(caster_unit as P) } else { crate::gamecpp::records::g_player(0) };
-    ee_gamecpp_calamity_class_media_list(class_of(c) as *mut c_void, cc::EE_CALAMITY_MEDIA_LOAD, player as *mut c_void, true);
+    ee_gamecpp_calamity_class_media_list(
+        class_of(c) as *mut c_void,
+        cc::EE_CALAMITY_MEDIA_LOAD,
+        player as *mut c_void,
+        true,
+    );
 }
 
 /// `~EECalamity`: the sounds stopped, the class's media unloaded unless it has a caster id but no caster unit, the
@@ -206,7 +211,12 @@ pub extern "C" fn ee_gamecpp_calamity_destruct(c: *mut c_void) {
     ee_gamecpp_calamity_stop_sound(c as *mut c_void, false);
     ee_gamecpp_calamity_stop_sound(c as *mut c_void, true);
     if is_none32(cal(c).mOriginatingUnitID) || caster(c) != 0 {
-        ee_gamecpp_calamity_class_media_list(class_of(c) as *mut c_void, cc::EE_CALAMITY_MEDIA_UNLOAD, owner(c) as *mut c_void, false);
+        ee_gamecpp_calamity_class_media_list(
+            class_of(c) as *mut c_void,
+            cc::EE_CALAMITY_MEDIA_UNLOAD,
+            owner(c) as *mut c_void,
+            false,
+        );
     }
     ee_gamecpp_calamity_reset(c as *mut c_void);
 }
@@ -675,9 +685,19 @@ pub extern "C" fn ee_gamecpp_calamity_class_media(m: *mut c_void, pl: *mut c_voi
     let kl = hp(O::MgrClassAt, m, &[class_enum as i64]);
     if kl != 0 {
         if load {
-            ee_gamecpp_calamity_class_media_list(kl as *mut c_void, cc::EE_CALAMITY_MEDIA_LOAD, pl as *mut c_void, false);
+            ee_gamecpp_calamity_class_media_list(
+                kl as *mut c_void,
+                cc::EE_CALAMITY_MEDIA_LOAD,
+                pl as *mut c_void,
+                false,
+            );
         } else {
-            ee_gamecpp_calamity_class_media_list(kl as *mut c_void, cc::EE_CALAMITY_MEDIA_UNLOAD, pl as *mut c_void, false);
+            ee_gamecpp_calamity_class_media_list(
+                kl as *mut c_void,
+                cc::EE_CALAMITY_MEDIA_UNLOAD,
+                pl as *mut c_void,
+                false,
+            );
         }
     }
 }

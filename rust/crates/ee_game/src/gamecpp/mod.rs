@@ -322,8 +322,6 @@ pub enum EeGameCpp {
     // ---- the world's bodies (world.rs): EEWorld (p the world), the game state (St: p the EEGameState), the
     // players, the units, the managers and globals they call
     AeClearEffects,
-    CalamitiesDestroy,
-    CalamitiesRestore,
     CampaignProgressDelete,
     CampaignProgressNew,
     CampaignRestoreCivilization,
@@ -1222,7 +1220,6 @@ pub enum EeGameCpp {
     PchActive,
     PchVerifyActive,
     VecCalamitiesCount,
-    PchClassIndex,
     PchVerifyClassIndex,
     PchGetTarget,
     PchContagionSave,

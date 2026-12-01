@@ -38,7 +38,6 @@ public:
     // GetOutOfSynchChecksum 0xae7eb, had no override; the last two are Rust's, ee_gamecpp_calamity_dump_all and
     // ee_gamecpp_calamity_checksum_all, called directly)
 
-    void DestroyCalamities();
     // 0xae526/0xae5ac/0xae66b: a new calamity of class inClassEnum (false if the class or a unit is missing)
     bool CreateGlobalCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, unsigned long inPlayerNumber);
     bool CreateLocationCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, long inX, long inY, unsigned long inPlayerNumber);
@@ -49,14 +48,11 @@ public:
     // 0xae774: 0 past the end
     EECalamityClass* GetCalamityClass(unsigned long inClassEnum) const;
     unsigned long GetCalamityClassCount() const { return this->mCalamityClasses.size(); }  // inline (out-of-line COMDAT 0x138e4b, 33 callers; EESETSETGameCalamity::Virtual14; provisional name)
-    bool GetCalamityClassIndex(EECalamityClass* inClass, long& outIndex);
     // 0xae7c5 (the class's Virtual14)
     bool GetCalamityType(EECalamityEnum inClassEnum, long& outType);
     bool IsCalamityActive(long inClassEnum);
     // 0xae834 (the class's Virtual28)
     void LoadMedia(EEPlayer* inPlayer, const EECalamityEnum& inClassEnum);
-    // 0xae869: takes over loaded calamities (games older than 0.30 drop their plagues, leprosy and fire)
-    void Restore(unsigned long inMajorVersion, unsigned long inMinorVersion, std::vector<EECalamity*>& inCalamities);
     // 0xae966 (the class's Virtual34)
     void UnloadMedia(EEPlayer* inPlayer, const EECalamityEnum& inClassEnum);
 

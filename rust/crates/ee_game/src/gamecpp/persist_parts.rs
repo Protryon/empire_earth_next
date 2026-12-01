@@ -682,12 +682,22 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
         super::calamity_objects::ee_gamecpp_calamity_set_unit(calamity as *mut c_void, caster as *mut c_void, false);
         if caster == 0 {
             if caster_id as u32 == u32::MAX {
-                crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_media_list(class as *mut c_void, ee_sim::tech::calamity_class::EE_CALAMITY_MEDIA_LOAD, crate::gamecpp::records::g_player(0) as *mut c_void, false);
+                crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_media_list(
+                    class as *mut c_void,
+                    ee_sim::tech::calamity_class::EE_CALAMITY_MEDIA_LOAD,
+                    crate::gamecpp::records::g_player(0) as *mut c_void,
+                    false,
+                );
             } else {
                 error = 9;
             }
         } else {
-            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_media_list(class as *mut c_void, ee_sim::tech::calamity_class::EE_CALAMITY_MEDIA_LOAD, hp(O::UnPlayer, caster, &[]) as *mut c_void, false);
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_media_list(
+                class as *mut c_void,
+                ee_sim::tech::calamity_class::EE_CALAMITY_MEDIA_LOAD,
+                hp(O::UnPlayer, caster, &[]) as *mut c_void,
+                false,
+            );
         }
         if cal(calamity).mHasTargetUnit {
             let target = hp(O::WorldUnit, 0, &[cal(calamity).mTargetUnitID as i64]);
@@ -724,7 +734,16 @@ pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut
     for i in 0..n {
         let calamity = hp(O::VecCalamityAt, active, &[i]);
         let mut offset: c_long = 0;
-        if h(O::PchClassIndex, calamity, &[&mut offset as *mut c_long as usize as i64]) == 0 {
+        let class = crate::gamecpp::records::cal_links(calamity).mClass as *mut c_void;
+        // SAFETY: the manager, a live calamity's class, a local out
+        if !unsafe {
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_index(
+                hp(O::CalamityManager, 0, &[]) as *mut c_void,
+                class,
+                true,
+                &mut offset,
+            )
+        } {
             h(O::PchVerifyClassIndex, 0, &[]);
         }
         let mut target: P = 0;
