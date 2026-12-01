@@ -23,7 +23,7 @@ Status: started (Phase 1 + first part of Phase 2). This is a non-authoritative l
 - [x] `llm_constrained`, `llm_fallback`, `llm_chat`, `llm_ai_talk_gap`, `llm_ai_talk_show`, `llm_ai_talk_turns`, and the new-gate half of `llm_ai_decide` are wired.
 - [x] `llm_equal` is wired into the system prompt.
 - [x] `llm_think`: when false the request sends `reasoning_effort: none`; a 400/422 naming reasoning retries without it.
-- [ ] The old alliance/betrayal/capitulation gates do not yet take the AI-to-AI switch.
+- [x] The alliance/betrayal/capitulation gates now take the AI-to-AI switch too.
 
 ## Current state
 

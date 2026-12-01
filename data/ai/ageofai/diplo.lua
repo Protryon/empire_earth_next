@@ -593,10 +593,10 @@ end
 
 -- AI me offers `best` an alliance against `lead`. Upstream answered for an AI at once with its opinion (one
 -- process); here every offer stands like one to a human (OFFER_AI_MS for an AI)
-local function offer_alliance(M, me, best, lead, now)
+local function offer_alliance(M, me, best, lead, now, human)
     -- [llm_decide] the model may refuse the offer: off, the rule's own answer stands
     if VC.decide(cur_memory, "ally_" .. tostring(best),
-            "Offer an alliance against a common enemy?", true) ~= true then
+            "Offer an alliance against a common enemy?", true, human) ~= true then
         return
     end
     M.offer_last[best] = now
@@ -611,7 +611,8 @@ end
 -- the betrayal of ally j: war on j - and with blocks on j's whole block (no one left to take sides)
 local function betray_now(M, P, by, me, j, now)
     -- [llm_decide] the model may refuse the betrayal: off, the rule's own answer stands
-    if VC.decide(cur_memory, "betray_" .. tostring(j), "Betray your ally and attack him?", true) ~= true then
+    if VC.decide(cur_memory, "betray_" .. tostring(j), "Betray your ally and attack him?", true,
+            by[j] and by[j].human) ~= true then
         return
     end
     local blk = blocks_on() and blocks_compute(M, P, by, me) or {}
@@ -693,7 +694,7 @@ local function diplo_initiative(M, P, by, me, now)
             end
         end
         if best ~= 0 then
-            offer_alliance(M, me, best, lead, now)
+            offer_alliance(M, me, best, lead, now, by[best] and by[best].human)
             return
         end
     end
@@ -730,10 +731,10 @@ end
 -- least 1.5 + pride/20 - caution/50 times its own: it offers him peace and a share of each resource (20% +
 -- caution/4 % + (100 - greed)/4 %). The tribute stays in the stock while the offer stands (it fights on and spends
 -- what it needs) and is paid when he turns allied, as far as the stock still has it
-local function capitulate(M, view, me, a, now)
+local function capitulate(M, view, me, a, now, human)
     -- [llm_decide] the model may refuse to offer (rules bind it): off, the rule's own answer stands
     if VC.decide(cur_memory, "capitulate", "Your enemy is stronger and inside your base. Offer him peace and a tribute?",
-            true) ~= true then
+            true, human) ~= true then
         return
     end
     local share, total = capit_share(), 0
@@ -788,7 +789,7 @@ local function check_capitulation(M, P, by, view, me, now)
         M.offer_t[a] = 0
         say("offer me=%d withdraws its alliance offer to %d to capitulate", me, a)
     end
-    capitulate(M, view, me, a, now)
+    capitulate(M, view, me, a, now, by[a] and by[a].human)
 end
 
 local function check_surrender(M, P, view, me, now)
