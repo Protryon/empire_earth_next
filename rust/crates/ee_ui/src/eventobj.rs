@@ -85,14 +85,19 @@ pub fn fields_of(event: *mut c_void) -> *mut EeUiEventFields {
 /// # Safety
 /// `rec` a live event's record; `form` and `entity` the event's form and control (or NULL).
 #[no_mangle]
-pub unsafe extern "C" fn ee_ui_event_process(rec: *mut EeUiEventFields, form: *mut c_void, entity: *mut c_void) -> c_long {
+pub unsafe extern "C" fn ee_ui_event_process(
+    rec: *mut EeUiEventFields,
+    form: *mut c_void,
+    entity: *mut c_void,
+) -> c_long {
     // SAFETY: the contract
     let (kind, args) = unsafe { ((*rec).mEventKind, (*rec).mEventArgs) };
     match kind {
         EeUiEventKind::Plain => 0,
         #[cfg(not(any(test, feature = "no_cpp")))]
         EeUiEventKind::WheelScroll => {
-            crate::direct::form_call(form as crate::direct::Cpp, crate::formobj::EeUiFormCall::WheelScroll, 0, 0) as c_long
+            crate::direct::form_call(form as crate::direct::Cpp, crate::formobj::EeUiFormCall::WheelScroll, 0, 0)
+                as c_long
         }
         // SAFETY: the slider change's object, the slider the event fired for
         EeUiEventKind::SliderChange => unsafe {

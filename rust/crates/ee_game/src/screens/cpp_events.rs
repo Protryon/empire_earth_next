@@ -85,7 +85,8 @@ mod ffi {
                     0
                 }
                 K::ScenarioEditor => {
-                    crate::screens::editor_whole_ffi::ee_screens_see_process(args[0] as *const _, form, entity) as c_long
+                    crate::screens::editor_whole_ffi::ee_screens_see_process(args[0] as *const _, form, entity)
+                        as c_long
                 }
                 _ if drop => 0,
                 K::Screen => ee_screens_event_args(args[0] as u32, args[1], args[2], form, entity),
@@ -99,7 +100,9 @@ mod ffi {
                     ee_won_eeglue_call(EeWonEeGlueCall::GameDone, form as isize, count, 0);
                     0
                 }
-                K::SimEditorDone => crate::sim_driver::sed_run::ee_sim_driver_sed_done(args[0] as *mut c_void) as c_long,
+                K::SimEditorDone => {
+                    crate::sim_driver::sed_run::ee_sim_driver_sed_done(args[0] as *mut c_void) as c_long
+                }
                 _ => 0,
             }
         }

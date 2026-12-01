@@ -1312,7 +1312,11 @@ ops! {
 fn on_list<R: Default>(l: Cpp, g: impl FnOnce(&crate::listobj::EeUiList) -> R) -> R {
     let o = obj::<crate::listobj::EeUiList>(Kind::List, l);
     // SAFETY: a live list box (registered between its construction and destruction); shared: the calls re-enter
-    if o.is_null() { R::default() } else { g(unsafe { &*o }) }
+    if o.is_null() {
+        R::default()
+    } else {
+        g(unsafe { &*o })
+    }
 }
 /// `snprintf(out, size, "%s", line i's text)` (`size` 0: nothing) -> the text's length (`strlen`).
 unsafe fn line_text_out(l: &crate::listobj::EeUiList, i: isize, out: *mut u8, size: usize) -> isize {
@@ -1445,7 +1449,8 @@ setters! {
 /// A button's sound by name (`UString(c)`, made and freed here).
 unsafe fn button_sound(b: Cpp, call: Bt, c: isize) {
     // SAFETY: NUL-terminated bytes (the setter's contract)
-    let mut name = ee_base::ustring::EeUStringObj { rec: unsafe { ee_base::ustring::ee_ustring_new_text(c as *const _) } };
+    let mut name =
+        ee_base::ustring::EeUStringObj { rec: unsafe { ee_base::ustring::ee_ustring_new_text(c as *const _) } };
     button(b, call, &name as *const _ as isize, 0, [0.0; 4]);
     // SAFETY: made above, no longer used
     unsafe { name.free() };
