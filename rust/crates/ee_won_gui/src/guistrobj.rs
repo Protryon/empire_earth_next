@@ -625,6 +625,24 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one imgobj.rs made
         return unsafe { crate::imgobj::free_handle(p as *mut c_void) };
     }
+    // a window (R6 WON round 52)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::gamewin::EE_WON_RC_WINDOW {
+        // SAFETY: one gamewin.rs made
+        return unsafe { crate::gamewin::free_window(p as *mut c_void) };
+    }
+    // a colour scheme (R6 WON round 52)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::gfxrun::EE_WON_RC_SCHEME {
+        // SAFETY: one gfxrun.rs made
+        return unsafe { crate::gfxrun::free_scheme(p as *mut c_void) };
+    }
+    // a font (R6 WON round 52)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::platfont::EE_WON_RC_FONT {
+        // SAFETY: one platfont.rs made
+        return unsafe { crate::platfont::free_font(p as *mut c_void) };
+    }
     // a display context (R6 WON GUI round 49)
     // SAFETY: as above
     if unsafe { (*p).kind } == crate::imgobj::EE_WON_RC_CONTEXT {

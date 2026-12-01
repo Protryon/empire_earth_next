@@ -53,7 +53,6 @@ typedef EeWonGuiOp Op;
 static SmartPtr<NativeImage> sHostImage;
 static SmartPtr<RawImage> sHostRaw;
 static ImageAttributes sHostAttr;
-static SmartPtr<Font> sHostFont; // WmDefaultWindowFont's local
 
 extern "C" intptr_t ee_won_guicpp_wm_call(void* inWm, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
 {
@@ -74,12 +73,8 @@ extern "C" intptr_t ee_won_guicpp_wm_call(void* inWm, EeWonGuiOp op, intptr_t a,
     // (an event's type, window and input record and an input event's delivery are guisplit.rs's over its record,
     // the window's calls gamewin.rs's: R6 WON GUI round 38)
     case Op::WmEvent: if ((EeWonWmEvent)a == EeWonWmEvent::Deliver) ((WindowEventBase*)b)->Deliver(); return 0;
-    // the statements of the new popup window, the default window font, the resolution and the size events
-    // (guisplit.rs composes them: R6 WON round 33)
-    case Op::WmNativeWindowNew: return (intptr_t)CreateNativeWindow();
-    case Op::WmFontKeep: sHostFont = t->GetDefaultWindow()->GetFont(FontDescriptor("Tahoma", 0, 8)); return 0;
-    case Op::WmHostFont: return (intptr_t)sHostFont.get();
-    case Op::WmHostFontClear: sHostFont = SmartPtr<Font>(); return 0;
+    // (the new popup window, the default window font, the resolution and the size events are guisplit.rs's and
+    // gamewin.rs's: R6 WON rounds 33, 52)
     default: return 0;
     }
 }
@@ -100,7 +95,7 @@ WindowManager::WindowManager() {
     WindowManager::mThreadId=PlatCurrentThreadId();
     WindowManager::mDefaultWindowManager=this;
     this->WmSet(EeWonWmField::LastTimerTick, (intptr_t)(uint32_t)WONTickCount());
-    this->mColorScheme=new ColorScheme;
+    this->mColorScheme=(ColorScheme*)ee_won_scheme_new();
     ee_won_wm_standard_colors((uint32_t*)this->mColorScheme->mColors); // InitColorScheme (0x32c230): wmobj.rs's table
     // the platform manager and the standard cursors: the WON hand from its bits, the others the system's
     this->mRust = ee_won_plat_wm_new(this, NULL);
@@ -119,12 +114,6 @@ WindowManager::~WindowManager()
     ee_won_plat_wm_free(this->mRust);
     this->mRust = NULL;
     ee_won_wm_bind(this, this->mWmObj.p, NULL, WONImageHost);
-}
-
-// The default font with another style and, when the size is positive, another size, from the default window
-Font* WindowManager::GetDefaultFontMod(int inStyle, int inSize)
-{
-    return this->GetDefaultWindow()->GetFont(FontDescriptor(this->GetDefaultFont()->mDescriptor.mFace, inStyle, inSize > 0 ? inSize : this->GetDefaultFont()->mDescriptor.mSize)).get();
 }
 
 // Decodes an image file for the default window's display context; NULL when there is no window
@@ -187,69 +176,16 @@ intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, int
 } // namespace WONAPI
 
 // ---- Window.cpp until R6 WON GUI round 41
-// Window (R6 WON round 32): the Rust Window's calls out (rust/crates/ee_won_gui/src/winobj.rs, EeWonGuiOp's Win* ops), its
-// constructor and destructor, and the methods over the members that stay C++ (the fonts, the images). The original's
-// Window.cpp (the input dispatch, the cursor, the resize, closing, centring, the child windows) is the Rust object.
-
-typedef EeWonGuiOp Op;
-
-// the font a run of ops shares (winobj.rs get_font: the original's local SmartPtr)
-static SmartPtr<Font> sWinHostFont;
-
-extern "C" intptr_t ee_won_guicpp_win_call(void* inWin, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    Window* t = (Window*)inWin;
-    switch (op) {
-    // (the offscreen image is gamewin.rs's: R6 WON GUI round 40; the clock, the close test and the cursors
-    // gamewin.rs win_op's, round 48)
-    case Op::WinPlatformFont: sWinHostFont = t->PlatformGetFont(*(const FontDescriptor*)a); return 0;
-    case Op::WinHostFont: return (intptr_t)sWinHostFont.get();
-    case Op::WinHostFontClear: sWinHostFont = SmartPtr<Font>(); return 0;
-    default: return 0;
-    }
-}
-
-// R6 WON GUI round 35: the platform window (the port's PlatGUIWindow.cpp, folded into Window); its calls on the
-// shell are gamewin.rs plat_win_op's (the display context Rust-made: its host went, R6 WON GUI round 49)
-
-// Creates a closed window on the default window manager with a new root container and the title "Sierra App" (the
-// Rust window: closed, hidden, no parent, the mouse outside, sizes 0..64000)
-Window::Window()
-{
-	this->mWinObj.p = ee_won_win_new(this, ee_won_guicpp_win_call);
-	this->mManager = WONAPI::WindowManager::GetDefaultWindowManager();
-	this->mRoot = new RootContainer(this);
-	this->mRust = ee_won_plat_win_new(this, ee_won_plat_win_game_host);
-	// its Rust parts call each other directly (gamewin.rs; R6 WON GUI round 37)
-	ee_won_win_bind(this, this->mWinObj.p, this->mRust, static_cast<Component*>(this->mRoot.get()), this->mRoot->mRootObj);
-}
-
-// Destroys the window: the platform window, the members, then the Rust window (its child set; mWinObj is the first
-// member)
-Window::~Window()
-{
-	this->Rust(EeWonPlatWinCall::Destroy);
-	ee_won_plat_win_free(this->mRust);
-	this->mRust = NULL;
-	ee_won_win_bind(this, this->mWinObj.p, NULL, static_cast<Component*>(this->mRoot.get()), this->mRoot->mRootObj);
-}
+// Window (R6 WON round 32): the original's Window.cpp (the input dispatch, the cursor, the resize, closing, centring,
+// the child windows) is the Rust window (winobj.rs), the platform window platwin.rs (R6 WON GUI round 35), and since
+// R6 WON round 52 the window is Rust-made (gamewin.rs new_window, free_window; its platform fonts gamewin.rs's): what
+// stays here are the methods over the members the C++ reads (the fonts' descriptors, the images).
 
 // Returns the cached font for a descriptor, creating it through the platform on first use (a NULL platform font
 // is asked again at the next call; the map holds one reference to each font)
 SmartPtr<Font> Window::GetFont(const FontDescriptor &theDescriptor)
 {
 	return (Font*)ee_won_win_get_font(this->mWinObj.p, this->mFontMap.p, (intptr_t)&theDescriptor, (const uint8_t*)theDescriptor.mFace.data(), theDescriptor.mFace.size(), theDescriptor.mStyle, theDescriptor.mSize);
-}
-// the map's reference to a font given back
-static void ReleaseFont(intptr_t inFont) { ((Font*)inFont)->Release(); }
-// Gives each cached font's reference back and frees the map (fontmap.rs)
-Window::FontMap::~FontMap() { ee_won_fontmap_free_releasing(this->p, ReleaseFont); }
-
-// Sets the window title, updating the platform window when open
-void Window::SetTitle(const GUIString &theTitle)
-{
-	ee_won_plat_win_set_title(this->mRust, theTitle.mData->mText, theTitle.length());
-	this->WCall(EeWonWinCall::TitleChanged);
 }
 
 // Returns the default window manager's default window
@@ -286,18 +222,7 @@ SmartPtr<RawImage> Window::DecodeImageRaw(const char* path) {
     return this->mManager->DecodeImageRaw(path);
 }
 
-// Tags the event with this window and posts it to the window manager's queue (the base QueueEvent)
-void Window::QueueEvent(WindowEventBase* event) { event->mRec.window=(intptr_t)this; this->mManager->PostEvent(event); }
 
-namespace WONAPI {
-Window* CreateNativeWindow() { return new Window; }
-
-SmartPtr<Font> Window::PlatformGetFont(const FontDescriptor& inDescriptor)
-{
-    return new Font(this->mDisplayContext.get(), inDescriptor);
-}
-
-}
 
 // (the GUI's clipboard is gamehost.rs's over clipobj.rs and the platform's calls: R6 WON GUI round 47)
 
@@ -305,19 +230,8 @@ SmartPtr<Font> Window::PlatformGetFont(const FontDescriptor& inDescriptor)
 // Graphics (R6 WONGUI B round 1): translated drawing, colours and the clip stack are ee_won's gfxobj.rs, the draw
 // plans run in gfxrun.rs (round 38), and the Graphics is gfxrun.rs's record, made, attached and freed there (round
 // 39). This unit keeps the host (the font's draw, a wrapped text's) and the Windows-style frames.
-typedef EeWonGfxHook H;
-// the Rust Graphics' calls out that are not the surface's nor Rust's (gfxplat.rs, gfxrun.rs): the font's draw (a[]
-// its ints, p the text) and a wrapped text's paint
-static uint32_t GfxHost(void* inGraphics, EeWonGfxHook inHook, const int32_t* a, const void* p)
-{
-    Graphics* g = (Graphics*)inGraphics;
-    switch (inHook) {
-    case H::String: g->GetFont()->DrawString(g->GetContext(), *(const GUIString*)p, (unsigned short)a[0], (unsigned short)a[1], a[2], a[3]); return 0;
-    // (a wrapped text's paint is wrapobj.rs game_paint's: R6 WON GUI round 41)
-    default: return 0;
-    }
-}
-[[maybe_unused]] static const bool sGfxHost = (ee_won_graphics_register(GfxHost, offsetof(ColorScheme, mColors)), true);
+// (its host went: a font's text is gfxrun.rs draw_string's, R6 WON round 52)
+[[maybe_unused]] static const bool sGfxHost = (ee_won_graphics_register(NULL, EE_WON_SCHEME_COLORS_AT), true);
 
 // Windows-style frames (MSGraphicsUtil.cpp folded in, R6 WON GUI round 37): mspaint.rs's plans run on the Graphics
 namespace WONAPI {
@@ -362,7 +276,7 @@ ComponentConfig::ComponentConfig(EeWonCfgKind k)
     this->mCfg = ee_won_cc_new(static_cast<ConfigObject*>(this), CcHost);
     if (k == EeWonCfgKind::StretchImage) this->mImage = this->mStretchImage = WONNewStretchImage(NULL, 0, 0, 0, 0);
     if (k == EeWonCfgKind::StretchCenterImage) this->mImage = this->mStretchCenterImage = WONNewStretchCenterImage();
-    if (k == EeWonCfgKind::ColorScheme) this->mColorScheme = new ColorScheme;
+    if (k == EeWonCfgKind::ColorScheme) this->mColorScheme = (ColorScheme*)ee_won_scheme_new();
 }
 // the base HandleInstruction of a container's body (the original's qualified call)
 bool CfgBaseInstruction(ComponentConfig* k, ConfigParser* p, const std::string& t) { return CcGet<bool>(k->mCfg, CcK::HandleInstructionBase, (intptr_t)p, (intptr_t)t.data(), (intptr_t)t.size()); }
@@ -542,7 +456,7 @@ int WONAPI::MSMessageBoxMsg(Window* inParent, const GUIString& inTitle, const GU
 }
 
 // ---- ComponentLifetime.cpp until R6 WON GUI round 39, Button.cpp until round 46
-// The Rust component's calls out (compobj.rs EeWonComp) that need the C++ objects: a window's scheme and fonts, a
+// The Rust component's calls out (compobj.rs EeWonComp) that need the C++ objects: a
 // control id set's look-up (the grabber and the tip popup are gamewin.rs's since R6 WON round 52) (the others are gamehost.rs's and
 // gamewin.rs's in the game). Component's constructor, destructor and fonts are WONLobbyGUI.h's.
 static_assert(ComponentFlag_Invisible == EE_WON_COMP_FLAG_INVISIBLE && ComponentFlag_HasFocus == EE_WON_COMP_FLAG_HAS_FOCUS &&
@@ -553,17 +467,10 @@ static_assert(ComponentFlag_Invisible == EE_WON_COMP_FLAG_INVISIBLE && Component
 extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, intptr_t b, intptr_t c, intptr_t d)
 {
     typedef EeWonComp K;
-    Window* w = (Window*)b;
     if (op != EeWonGuiOp::Comp)
         return 0;
     switch ((K)k) {
-    case K::WScheme: return (intptr_t)w->GetWindowManager()->mColorScheme.get();
-    case K::WFontMod: {
-        FontDescriptor descriptor = ((Font*)c)->mDescriptor;
-        descriptor.mStyle = ((const int*)d)[0];
-        if (((const int*)d)[1] != 0) descriptor.mSize = ((const int*)d)[1];
-        return (intptr_t)w->GetFont(descriptor).get();
-    }
+    // (a window's scheme and font in another style are gamewin.rs comp_op's: R6 WON round 52)
     case K::IdIn: return ((const ControlIdSet*)b)->find((long)c) != ((const ControlIdSet*)b)->end();
     default: return 0; // (a grabber's methods, the root's: gamehost.rs; the virtuals: gamewin.rs comp_virt)
     }

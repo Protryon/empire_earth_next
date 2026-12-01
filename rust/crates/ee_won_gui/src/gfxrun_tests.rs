@@ -34,7 +34,7 @@ fn op(kind: i32, a: [i32; 6]) -> EeWonDrawOp {
 
 #[test]
 fn the_scheme_offset_and_the_plans() {
-    ee_won_graphics_register(log_host, std::mem::offset_of!(Scheme, colors));
+    ee_won_graphics_register(Some(log_host), std::mem::offset_of!(Scheme, colors));
     let mut s = Scheme { vtable: 0, count: 0, colors: [0; 17] };
     for (i, c) in s.colors.iter_mut().enumerate() {
         *c = 0x100 + i as u32;

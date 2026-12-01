@@ -45,9 +45,9 @@ pub const EE_WON_LIST_AREA_SORT_FUNC_AT: usize = 168;
 pub const EE_WON_SCROLL_AREA_VIEWPORT_AT: usize = 72;
 /// `ScrollArea::mPane`.
 pub const EE_WON_SCROLL_AREA_PANE_AT: usize = 112;
-/// `Font::mRust`.
-pub const EE_WON_FONT_RUST_AT: usize = 56;
-/// `Font::mDescriptor.mStyle` (then `mSize`; `mRust` after them).
+/// `Font::mRust` (a Rust-made font, platfont.rs EeWonMadeFont: R6 WON round 52).
+pub const EE_WON_FONT_RUST_AT: usize = 40;
+/// `Font::mStyle` (then `mSize`; `mRust` after them).
 pub const EE_WON_FONT_STYLE_AT: usize = EE_WON_FONT_RUST_AT - 8;
 /// `ComponentListItem::mComponent`.
 pub const EE_WON_COMP_ITEM_COMPONENT_AT: usize = 40;
@@ -73,6 +73,12 @@ pub const EE_WON_TAB_CONTAINER_LAYOUT_AT: usize = 72;
 pub const EE_WON_BROWSER_VIEW_AT: usize = 72;
 /// `Window::mDisplayContext` (held).
 pub const EE_WON_WINDOW_CONTEXT_AT: usize = 32;
+/// `Window::mManager` (then `mRoot`, `mFontMap`).
+pub const EE_WON_WINDOW_MANAGER_AT: usize = EE_WON_WINDOW_CONTEXT_AT + 8;
+/// `Window::mFontMap` (its `EeWonFontMap*`).
+pub const EE_WON_WINDOW_FONT_MAP_AT: usize = EE_WON_WINDOW_CONTEXT_AT + 24;
+/// `WindowManager::mColorScheme`.
+pub const EE_WON_WM_SCHEME_AT: usize = 40;
 /// `ColorScheme::mColors`.
 pub const EE_WON_SCHEME_COLORS_AT: usize = 16;
 
