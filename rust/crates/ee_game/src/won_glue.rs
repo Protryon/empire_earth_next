@@ -341,7 +341,8 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
         }
         Op::OptGetMapTypeIndex => {
             let mut index = MAP_INDEX.load(Ordering::Relaxed) as c_ulong;
-            let name = std::ffi::CString::new(crate::gamecpp::wstr::bytes(p(a) + gobj::OPT_MAP_TYPE)).unwrap_or_default();
+            let name =
+                std::ffi::CString::new(crate::gamecpp::wstr::bytes(p(a) + gobj::OPT_MAP_TYPE)).unwrap_or_default();
             // SAFETY: a C string, our out value (EERMFindGenerator: the index set only when found)
             unsafe { ee_sim::rmap::object::ee_rmap_find_generator(name.as_ptr(), &mut index) };
             MAP_INDEX.store(index as usize, Ordering::Relaxed);
