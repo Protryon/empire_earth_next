@@ -26,17 +26,8 @@ class EECalamity : public EeCalamityFields, public EeCalamityLinks {
 public:
     EECalamity();
     EECalamity(EECalamityClass* inClass, EEUnit* inCasterUnit);
-    // +0x04 0xad618
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    // +0x0c 0xad85e
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // +0x10 0xad218
     ~EECalamity();
-    // +0x14 0xad377 (provisional name)
-    void DumpOutOfSynch(FILE* inFile);
-    // (+0x18: empty, ICF-folded 0x157269; no caller)
-    // +0x1c 0xad50f: the sum of the dumped fields (provisional name)
-    long GetOutOfSynchChecksum();
 
     // 0xad267: stops mSound (provisional name)
     void Reset();

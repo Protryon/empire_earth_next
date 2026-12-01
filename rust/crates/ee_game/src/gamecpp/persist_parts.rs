@@ -655,7 +655,10 @@ pub extern "C" fn ee_gamecpp_pch_load(
     file.read_long(&mut count);
     for _ in 0..count {
         let calamity = hp(O::CalNewEmpty, 0, &[]);
-        h(O::PchCalamityLoad, calamity, &[major as i64, minor as i64, pa(file.0)]);
+        // SAFETY: the new calamity and the load's file
+        unsafe {
+            crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(calamity as *mut c_void, file.0 as *mut c_void, true)
+        };
         h(O::PchPush, helper, &[pa(calamity)]);
     }
     h(O::PchContagionLoad, helper, &[major as i64, minor as i64, pa(file.0)]) as c_long
@@ -746,15 +749,18 @@ pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut
         } {
             h(O::PchVerifyClassIndex, 0, &[]);
         }
-        let mut target: P = 0;
-        let id = if h(O::PchGetTarget, calamity, &[&mut target as *mut P as usize as i64]) != 0 {
+        let target = crate::gamecpp::records::cal_links(calamity).mTargetUnit as P;
+        let id = if target != 0 {
             // SAFETY: the target's record
             unsafe { (*crate::gamecpp::records::un_rts(target)).mUnitID }
         } else {
             c_ulong::MAX
         };
         cal(calamity).mTargetUnitID = id;
-        h(O::PchCalamitySave, calamity, &[major as i64, minor as i64, pa(file.0)]);
+        // SAFETY: a live calamity and the save's file
+        unsafe {
+            crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(calamity as *mut c_void, file.0 as *mut c_void, false)
+        };
     }
     h(O::PchContagionSave, 0, &[major as i64, minor as i64, pa(file.0)]) as c_long
 }

@@ -57,7 +57,7 @@ fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
 
 fn klass<'a>(kl: P) -> &'a mut EeCalamityClassFields {
     // SAFETY: a live class's record, as cal
-    unsafe { &mut *rec(O::KlFields, kl) }
+    unsafe { &mut *crate::gamecpp::kl_rec(kl) }
 }
 
 fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
@@ -919,7 +919,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, d
     // SAFETY: the caller's contract
     let d = unsafe { *data };
     // SAFETY: the class's live record
-    unsafe { cc::ee_calamity_class_initialize_base(rec(O::KlFields, kl), &d) };
+    unsafe { cc::ee_calamity_class_initialize_base(crate::gamecpp::kl_rec(kl), &d) };
     let ids = [
         d.mGraphicEffectID1,
         d.mGraphicEffectID2,
@@ -948,7 +948,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, d
     }
     let m = media(kl);
     // SAFETY: as above
-    unsafe { cc::ee_calamity_class_fill(rec(O::KlFields, kl), &d, &m) };
+    unsafe { cc::ee_calamity_class_fill(crate::gamecpp::kl_rec(kl), &d, &m) };
     let kind = cc::ee_calamity_class_functor_kind(d.mClassEnum);
     if kind != cc::EE_CALAMITY_FUNCTOR_NONE {
         klass(kl).mFunctor = hp(O::FnNew, kl, &[kind as i64]) as *mut _;
@@ -966,7 +966,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void,
         m.quake_damage_factor = hd(O::VariantQuakeFactor, 0, &[variant], &[]);
     }
     // SAFETY: the class's live record
-    let run = unsafe { cc::ee_calamity_class_run(rec(O::KlFields, kl), &m, which) };
+    let run = unsafe { cc::ee_calamity_class_run(crate::gamecpp::kl_rec(kl), &m, which) };
     if which == cc::EE_CALAMITY_RUN_STOP && !run.runs {
         return 0;
     }
@@ -1131,7 +1131,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_valid_location(
     let mut cast = cast_of(kl, cx as P, x, y);
     // SAFETY: the class's live record; our cast
     let unit_class_index =
-        unsafe { cc::ee_calamity_class_cast_fields(rec(O::KlFields, kl), &mut cast, CAL_O_TERRAIN_SPACE) };
+        unsafe { cc::ee_calamity_class_cast_fields(crate::gamecpp::kl_rec(kl), &mut cast, CAL_O_TERRAIN_SPACE) };
     valid_location(kl, &cast, cx as P, unit_class_index)
 }
 
@@ -1227,7 +1227,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_place(kl: *mut c_void, u: *mut c_voi
 pub extern "C" fn ee_gamecpp_functor_construct(fu: *mut c_void, kl: *mut c_void, kind: u32) {
     let (fu, kl) = (fu as P, kl as P);
     // SAFETY: the live functor's and class's records
-    unsafe { cf::ee_contagion_functor_init(rec(O::FnFields, fu), rec(O::KlFields, kl), kind) };
+    unsafe { cf::ee_contagion_functor_init(rec(O::FnFields, fu), crate::gamecpp::kl_rec(kl), kind) };
     h(O::FnSetEffect1, fu, &[0]);
     h(O::FnSetEffect2, fu, &[0]);
     h(O::FnSetEffect3, fu, &[0]);

@@ -150,7 +150,7 @@ fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
 
 fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
     // SAFETY: the run's live class, as rts
-    unsafe { &*rec(O::KlFields, kl) }
+    unsafe { &*crate::gamecpp::kl_rec(kl) }
 }
 
 fn effect_handle<'a>(c: P) -> &'a mut u32 {

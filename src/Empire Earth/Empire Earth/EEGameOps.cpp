@@ -221,7 +221,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::ModelPart0: return P64(((EEModel*)p)->mModels[0]);
     // the calamities
     case O::CalTile: return P64(&CL->mTilePlaceHolder1);
-    case O::KlFields: return P64(static_cast<EeCalamityClassFields*>(KL));
     case O::HostClass: return P64(HO->mClass);
     case O::HostCalamity: return P64(HO->mCalamity);
     case O::HostSound: return P64(HO->mSounds[a[0]]);
@@ -320,8 +319,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CalamityManager: return P64(EECalamityManager::GetInstance());
     case O::MemFilePosition: return ((FSMemoryFile*)p)->GetPosition(*(long*)a[0]);
     case O::MemFileNewDefault: return P64(new FSMemoryFile);
-    case O::CalSave: return CL->Save(0, (unsigned long)a[0], *(FSMemoryFile*)a[1]);
-    case O::CalLoad: return CL->Load(0, (unsigned long)a[0], *(FSMemoryFile*)a[1]);
     case O::CalNewEmpty: return P64(new EECalamity);
     case O::CalEffectGenerationCount: return (int64_t)CL->mEffectGeneration.size();
     case O::CalEffectGenerationAt: return CL->mEffectGeneration[a[0]];

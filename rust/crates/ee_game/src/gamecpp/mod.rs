@@ -304,7 +304,6 @@ pub enum EeGameCpp {
     GeModelRadius,
     // ---- the calamities (p: an EECalamity*, an EECalamityClass* for the Kl ops, the host for the Host ops)
     CalTile,
-    KlFields,
     HostClass,
     HostCalamity,
     HostSound,
@@ -520,8 +519,6 @@ pub enum EeGameCpp {
     CalamityManager,
     MemFilePosition,
     MemFileNewDefault,
-    CalSave,
-    CalLoad,
     CalNewEmpty,
     CalEffectGenerationCount,
     CalEffectGenerationAt,
@@ -1209,8 +1206,6 @@ pub enum EeGameCpp {
     // ---- round 9, lane C (EECore9OpC's cases)
     PchClearCalamities,
     PchNewCalamities,
-    PchCalamityLoad,
-    PchCalamitySave,
     PchPush,
     PchContagionLoad,
     PchCount,
@@ -1221,7 +1216,6 @@ pub enum EeGameCpp {
     PchVerifyActive,
     VecCalamitiesCount,
     PchVerifyClassIndex,
-    PchGetTarget,
     PchContagionSave,
     PphPush,
     PphNewComputer,
@@ -1904,13 +1898,8 @@ pub enum EeGameCpp {
     C11CalShakeSave,
     C11CalGenerationLoad,
     C11CalGenerationSave,
-    C11CalTargetId,
-    C11CalCasterId,
     C11CalHandleRead,
     C11CalHandleWrite,
-    C11CgChecksum,
-    C11CgFunctor,
-    C11CgDump,
     C11CgText,
     C11CgUnknown,
     C11CgRandom,
@@ -2067,6 +2056,12 @@ pub fn pa(p: P) -> i64 {
 /// `op` answers the address of a live `T` for `p`; the caller reads or writes it before its next C++ call.
 pub unsafe fn rec<T>(op: O, p: P) -> *mut T {
     hp(op, p, &[]) as *mut T
+}
+
+/// An `EECalamityClass*`'s record: its only base, at its address (no vtable since units round 19; was the KlFields
+/// cast).
+pub fn kl_rec(kl: P) -> *mut ee_sim::tech::calamity_class::EeCalamityClassFields {
+    kl as *mut _
 }
 
 /// A C++ object the Rust made (its `new` op) and deletes when it goes (its `delete` op, on the object).

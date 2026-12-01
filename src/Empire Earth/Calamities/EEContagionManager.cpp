@@ -109,15 +109,9 @@ int64_t EECore9OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::C11CalShakeSave: return CAL->mShakeLocation.Save(FSF);
     case O::C11CalGenerationLoad: return FSLoadVector(FSF, CAL->mEffectGeneration, sEffectGenerationStringID);
     case O::C11CalGenerationSave: return FSSaveVector(FSF, CAL->mEffectGeneration, sEffectGenerationStringID);
-    case O::C11CalTargetId: return CAL->mTargetUnit != NULL ? CAL->mTargetUnit->GetUnitID() : -1;
-    case O::C11CalCasterId: return CAL->mCasterUnit != NULL ? CAL->mCasterUnit->GetUnitID() : -1;
     case O::C11CalHandleRead: return FSF.Read(CAL->mEffectHandle.mValue);
     case O::C11CalHandleWrite: return FSF.Write(CAL->mEffectHandle.mValue);
     // the contagion world (a0, a1 the unit and the calamity unless noted)
-    case O::C11CgChecksum: return CAL->GetOutOfSynchChecksum();
-    case O::C11CgFunctor: return P64(CAL->mClass->mFunctor);
-    case O::C11CgDump: CAL->DumpOutOfSynch((FILE*)a[0]);
-        break;
     case O::C11CgText: fputs((const char*)a[0], (FILE*)p);
         break;
     case O::C11CgUnknown: ESVERIFY_AT(false, 1);
@@ -150,11 +144,7 @@ EEContagionFunctor::EEContagionFunctor(EECalamityClass* inClass, uint32_t inKind
 // out of line from ee/EECalamity.h (its Rust function headers stay out of it)
 EECalamity::EECalamity() : mEffectGeneration(6), mTilePlaceHolder1(0, 0) { ee_gamecpp_calamity_construct(this, NULL, NULL, false); }
 EECalamity::EECalamity(EECalamityClass* inClass, EEUnit* inCasterUnit) : mEffectGeneration(6), mTilePlaceHolder1(0, 0) { ee_gamecpp_calamity_construct(this, inClass, inCasterUnit, true); }
-long EECalamity::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_calamity_io(this, &inFile, true); }
-long EECalamity::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_calamity_io(this, &outFile, false); }
 EECalamity::~EECalamity() { ee_gamecpp_calamity_destruct(this); }
-void EECalamity::DumpOutOfSynch(FILE* inFile) { ee_gamecpp_calamity_dump(this, inFile); }
-long EECalamity::GetOutOfSynchChecksum() { return ee_gamecpp_calamity_checksum(this); }
 void EECalamity::Reset() { ee_gamecpp_calamity_reset(this); }
 
 // out of line from ee/EECalamityClass.h (its Rust function headers stay out of it)

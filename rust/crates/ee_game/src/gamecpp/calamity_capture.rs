@@ -24,7 +24,7 @@ use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
 use ee_sim::tech::contagion_save::EeContagionHelperFields;
 use ee_sim::tech::contagion_store_ffi as cs;
 
-use super::{h, hd, hp, pa, ptr, rec, O, P};
+use super::{h, hd, hp, ptr, rec, O, P};
 
 /// A record (EESimCaptureRecord): the payload's bytes, committed whole.
 #[derive(Default)]
@@ -64,7 +64,7 @@ fn active() -> bool {
 
 fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
     // SAFETY: a live class's record, read before the next C++ call
-    unsafe { &*rec(O::KlFields, kl) }
+    unsafe { &*crate::gamecpp::kl_rec(kl) }
 }
 
 fn effect(r: &mut Record, e: P) {
@@ -385,18 +385,19 @@ pub extern "C" fn ee_gamecpp_capture_calamity_save(k: *mut c_void, index: c_ulon
     if !active() {
         return;
     }
-    let minor = h(O::FwSaveMinor, 0, &[]);
     let mut r = Record::default();
     r.u32(0);
     r.u32(index as u32);
     r.i32(klass(super::records::cal_links(k).mClass as P).mClassEnum as i32);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(k as *mut c_void) as u32);
     let file = hp(O::MemFileNewDefault, 0, &[]);
-    r.i32(h(O::CalSave, k, &[minor, pa(file)]) as i32);
+    // SAFETY: a live calamity and a memory file (an FSFile at its address)
+    r.i32(unsafe { super::calamity_io::ee_gamecpp_calamity_io(k as *mut c_void, file as *mut c_void, false) } as i32);
     file_bytes(&mut r, file);
     h(O::MemFileRewind, file, &[]);
     let copy = hp(O::CalNewEmpty, 0, &[]);
-    r.i32(h(O::CalLoad, copy, &[minor, pa(file)]) as i32);
+    // SAFETY: as above
+    r.i32(unsafe { super::calamity_io::ee_gamecpp_calamity_io(copy as *mut c_void, file as *mut c_void, true) } as i32);
     loaded_state(&mut r, copy);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(copy as *mut c_void) as u32);
     // SAFETY: the copy's record
