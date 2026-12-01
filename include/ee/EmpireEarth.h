@@ -83,8 +83,6 @@ class EEComplexUnit;
 // (provisional name)
 class EEUIFMainGame;
 extern UString gMultiplayerString;         // 0x562fd8 (EEGlobals.cpp; constructed by UI Events/EEScreens.cpp, ""; provisional name)
-bool EEIsMultiplayerGame(bool inFlag);     // 0x2989a9 (inFlag ? byte 0x531664 : true; provisional name)
-void EEStartExternalLobby();               // 0x297276 (the main screen's MultiPlayer when the check passes; provisional name)
 // the built-in campaigns' names (Empire Earth.cpp init chains 0x13eef8..; provisional names)
 extern UWideString gCampaignAOCRoman;      // 0x52a2f8 "AOCRoman"
 extern UWideString gCampaignAOCPacific;    // 0x52a2e0 "AOCPacific"

@@ -192,100 +192,15 @@ static intptr_t FindHeldDialog(ComponentConfig* inConfig, EeWonLobbyDlgKind inKi
 }  // the game player being made (EELobbyFillPlayers' local)
 
 // the lobby's window and WONAPI core (the game's; eewindow.rs's functions over them, the renderer under the lock)
-SmartPtr<PlatWindowManager> gEELobbyRootWindow;
+static SmartPtr<PlatWindowManager> gEELobbyRootWindow;
 static WONAPICoreEx* gEELobbyWindowManager;
-// port: the lobby's screens are laid out for 1024x768 (the original switched the display mode); its surface keeps
-// that size and RTSGraphics::RenderLobby shows it letterboxed in the window
-static const int kEELobbySurfaceWidth = 1024;
-static const int kEELobbySurfaceHeight = 768;
 // the network game functions' locals (eegamefn.rs): the host's player, the local address handed out (the join's strings
 // and request and the start's player copy are ee_game won_glue.rs's)
 static EEGameOptionsPlayer sEELobbyHostMe;
 static UWideString sEELocalAddress;
-void EELobbyInit();
-
-// ---- what the game owns (EELobbyMisc.cpp's and EELobbyInterface.cpp's)
-
-static CriticalSection gEELobbyCriticalSection;
-
-// Enters the lobby's critical section (shared with the renderer)
-void EELobbyLock() { gEELobbyCriticalSection.Enter(); }
-// Leaves the lobby's critical section
-void EELobbyUnlock() { gEELobbyCriticalSection.Leave(); }
-
-
-// Returns the saved games directory (data\Saved Games)
-// port: one text made once (the original's function-local static was emptied and appended to on every call)
-static const GUIString sEELobbySavedGames("data\\Saved Games\\");
-const GUIString& EELobbyFn2988E9() { return sEELobbySavedGames; }
-
-// Returns whether the game is multiplayer when the flag is set, true otherwise
-bool EEIsMultiplayerGame(bool inFlag) { return inFlag ? gWorld.mLobbyOptions.mIsMultiplayer : true; }
-
-// (EELobbyGetVersion's two statements are the game host's VersionTextNew and VersionChecksum, below: eesplit.rs,
-// R6 WON round 35)
-
-// Returns the lobby game's host address in a multiplayer lobby game, else the protocol's local address
-UWideString& EEGetLocalAddress(NEProtocol* inProtocol, unsigned long inAdapter)
-{
-    return *reinterpret_cast<UWideString*>(Glue(GL::LocalAddress, (intptr_t)inProtocol, (intptr_t)inAdapter));
-}
-
-// Hosts the lobby game: replaces the connection with a new game server and, once the game is published, sends the
-// host's own connection request; returns whether it was published
-
 // port: the game window's events the lobby passes on while it owns the event loop (close, quit, size, focus,
 // exposure, the keys of its main window): handled as the game window's own (EEUserInterface::HandleEvent)
 static void EELobbyForwardEvent(const PlatInputEvent& inEvent) { EEUserInterface::HandleEvent(inEvent); }
-
-// Opens the external lobby: WONAPI core, window manager, the lobby window and the lobby screen in it; then shows it
-// and runs it until it is left
-// port: the window manager and window are the platform backend's (WONLobbyPlatform.h): the lobby window fills the
-// lobby surface (the back buffer's size), so the original's title, icon and owner window are gone
-void EELobbyOpen() { Glue(GL::Open); }
-
-// port: the lobby's frame for RTSGraphics::RenderLobby (EEGraphics.h). The caller holds EELobbyLock, under which
-// EELobbyShow and EELobbyHide change gEELobbyShown (and EELobbyClose hides before it lets the manager go), so the
-// manager outlives every locked frame.
-bool EELobbyLockFrame(const uint32_t*& outPixels, int& outWidth, int& outHeight, int& outPitch, int& outLogicalWidth,
-                      int& outLogicalHeight, uint32_t& outSerial)
-{
-    if (!ee_app_won_lobby_state(1) || gEELobbyRootWindow.get() == NULL)
-        return false;
-    return gEELobbyRootWindow->LockFrame(outPixels, outWidth, outHeight, outPitch, outLogicalWidth, outLogicalHeight,
-                                         outSerial);
-}
-
-// port: RenderLobby's pixel scale (the lobby at the window's pixels; the caller holds EELobbyLock)
-void EELobbySetPresentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight)
-{
-    if (ee_app_won_lobby_state(1) && gEELobbyRootWindow.get() != NULL) {
-        gEELobbyRootWindow->SetPresentRect(inLeft, inTop, inWidth, inHeight);
-        gEELobbyRootWindow->SetPixelScale(inScale);
-    }
-}
-
-void EELobbyGetSurfaceSize(int& outWidth, int& outHeight)
-{
-    outWidth = kEELobbySurfaceWidth;
-    outHeight = kEELobbySurfaceHeight;
-}
-
-void EELobbyUnlockFrame()
-{
-    if (gEELobbyRootWindow.get() != NULL)
-        gEELobbyRootWindow->UnlockFrame();
-}
-
-// (EELobbyShow, EELobbyHide, EELobbyStartHostedGame, EELobbyJoinGame, EELobbyRunSierraUpdate, EELobbyShowGameScreen,
-// EELobbyReturnFromGame, EELobbyPostReturnFromGame and EELobbyClose, called only by the glue, are its calls: ee_game
-// won_glue.rs host, R6 WON lobby and network round 45; the open and shown flags are its state)
-bool EEIsLobbyOpen() { return ee_app_won_lobby_state(0); }
-bool EELobbyIsShown() { return ee_app_won_lobby_state(1); }
-void EESetQuitFlag() { Glue(GL::SetQuitFlag); }
-
-// Asks the user interface thread to open the external lobby
-void EEStartExternalLobby() { Glue(GL::PostAction, (intptr_t)EELobbyOpen); }
 
 static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d, intptr_t e, intptr_t)
 {
@@ -311,22 +226,16 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::CoreStartup: gEELobbyWindowManager->Startup();
         return 0;
     case Op::RootNew: gEELobbyRootWindow = new PlatWindowManager;
-        return 0;
+        return (intptr_t)gEELobbyRootWindow->mRust; // (won_glue.rs keeps it for the renderer's calls)
     case Op::RootNoPopupWindows: gEELobbyRootWindow->SetPopupsInOwnWindow(false);
         return 0;
     case Op::RootAddJpg: JPGDecoder::Add(&gEELobbyRootWindow->mImageDecoder);
         return 0;
     case Op::RootAddPng: PNGDecoder::Add(&gEELobbyRootWindow->mImageDecoder);
         return 0;
-    case Op::RootSetSurfaceSize: gEELobbyRootWindow->SetSurfaceSize(kEELobbySurfaceWidth, kEELobbySurfaceHeight);
-        return 0;
     case Op::RootSetEventForward: gEELobbyRootWindow->SetEventForward(EELobbyForwardEvent);
         return 0;
     case Op::ScreenHold: return (intptr_t)LobbyGetContainer()->CreateRef();
-    case Op::LobbyLock: EELobbyLock();
-        return 0;
-    case Op::LobbyUnlock: EELobbyUnlock();
-        return 0;
     case Op::RootCloseAll: gEELobbyRootWindow->CloseAllWindows();
         return 0;
     case Op::GlueLobbyShutdown: LobbyShutdown();
@@ -380,18 +289,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
 
 // the host from the start: EELobbyOpen's statements are the Rust's before EELobbyInit sets it again (R6 WONLobby round 29)
 [[maybe_unused]] static const bool sGlueHostSet = (ee_app_won_glue_set_game_host(GlueHost), true);
-
-// ---- the entry points (EELobbyInit.cpp's and EELobbyMisc.cpp's; the Rust's)
-
-// Sets the lobby up for Empire Earth: the server list's epoch and map type columns, the factories, the game's
-// components, resources, epoch and map type options, player colours and the product name
-void EELobbyInit()
-{
-    ee_app_won_glue_set_game_host(GlueHost);
-    Glue(GL::Init);
-}
-void EELobbyShutdown() { Glue(GL::Shutdown); }
-void EELobbyPostConnectStatus(bool inConnected) { Glue(GL::PostConnectStatus, inConnected); }
 
 // ---- EELobbyGameHost.cpp (merged here in WON lobby/net 43; the cases on Rust objects are eegame.rs game_rust_op's):
 // the EE lobby game's shell and host. EELobbyGame and its player slots are one Rust object (eegame.rs); each op is

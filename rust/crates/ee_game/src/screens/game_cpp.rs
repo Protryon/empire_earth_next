@@ -642,7 +642,7 @@ shims! {
     fn mouse_refresh() = ee_screenscpp_mouse_refresh;
     fn mouse_update() = ee_screenscpp_mouse_update;
     fn mouse_input_lock_leave() = ee_screenscpp_mouse_input_lock_leave;
-    fn lobby_shown() -> bool = ee_screenscpp_lobby_shown;
+    fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
     fn manager_update_ui() = ee_screenscpp_manager_update_ui;
     fn actions_process() = uit_direct::actions_process;
     fn ui_resume_graphics(ui: usize) = ee_screenscpp_ui_resume_graphics;
@@ -703,7 +703,7 @@ shims! {
     fn chat_entry_set_type(entry: usize, kind: u32) = ee_screens_chat_entry_set_kind;
     fn chat_log_add(entry: usize) = ee_screens_chat_entry_add;
     fn chat_entry_delete(entry: usize) = ee_screens_chat_entry_delete;
-    fn set_quit_flag() = ee_screenscpp_set_quit_flag;
+    fn set_quit_flag() = crate::won_glue::entry::set_quit_flag;
     fn boot_client_host_gone_new() -> usize = ee_screenscpp_boot_client_host_gone_new;
     fn client_disconnect() = ee_screenscpp_client_disconnect;
     fn conductor() -> usize = ee_screenscpp_conductor;
@@ -716,8 +716,8 @@ shims! {
     fn ui_has_window_and_mouse() -> bool = ee_screenscpp_ui_has_window_and_mouse;
     fn ui_has_pointer() -> bool = mouse_pointer::exists;
     fn ui_has_window() -> bool = obj_direct::ui_has_window;
-    fn ui_lobby_open() -> bool = ee_screenscpp_ui_lobby_open;
-    fn ui_lobby_shutdown() = ee_screenscpp_ui_lobby_shutdown;
+    fn ui_lobby_open() -> bool = crate::won_glue::entry::lobby_open;
+    fn ui_lobby_shutdown() = crate::won_glue::entry::lobby_shutdown;
     fn ui_set_music_volume(volume: f32) = ee_screenscpp_ui_set_music_volume;
     fn ui_set_master_volume(volume: f32) = ee_screenscpp_ui_set_master_volume;
     fn ui_mute(muted: bool) = ee_screenscpp_ui_mute;
@@ -1934,7 +1934,7 @@ shims! {
     fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::game_set_enabled;
     fn rc_display_rasterizers() -> u32 = ee_screenscpp_rc_display_rasterizers;
     fn rc_display_screens(rasterizer: u32) -> u32 = ee_screenscpp_rc_display_screens;
-    fn rc_external_lobby() = ee_screenscpp_rc_external_lobby;
+    fn rc_external_lobby() = crate::won_glue::entry::start_external_lobby;
     fn rc_delete_editor(manager: usize) = ee_screens_um_delete_editor;
     fn rc_create_editor(manager: usize) = ee_screens_um_create_editor;
     fn rc_start_editor(manager: usize) = ee_screenscpp_rc_start_editor;
@@ -2859,7 +2859,7 @@ shims! {
     fn ug_is_client() -> bool = ee_screenscpp_ug_is_client;
     fn ug_server_lost_after_loading() -> bool = ee_screenscpp_ug_server_lost_after_loading;
     fn ug_unload_media() = ee_gamecpp_startup_unload_media;
-    fn ug_lobby_open() -> bool = ee_screenscpp_ug_lobby_open;
+    fn ug_lobby_open() -> bool = crate::won_glue::entry::lobby_open;
     fn ug_create_editor() = cpp_direct::ug_create_editor;
     fn ug_load_scendefault() -> i64 = ee_screenscpp_ug_load_scendefault;
     fn ug_stop_one_shots() = ee_screenscpp_ug_stop_one_shots;

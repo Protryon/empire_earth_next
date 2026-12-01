@@ -83,7 +83,6 @@ class EEGameOptions;
 class EEGameOptionsPlayer;
 class EEPSaveGameHeader;
 class UWideString;
-const WONAPI::GUIString& EELobbyFn2988E9();                 // 0x2988e9 (a function-local static GUIString)
 // the 0x296aaa unit
 
 // WONAPI lobby functions the init calls (provisional names)
