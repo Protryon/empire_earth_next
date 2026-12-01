@@ -649,7 +649,8 @@ pub unsafe fn find_target_near<H: UcHost + UcRestRust + ?Sized>(
 pub fn container_continent<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> u64 {
     let mut found = false;
     let mut continent = 0u64;
-    let target_continent = if target != 0 { S { h: &mut *h, class, unit }.a(EE_UNITS_UC_R_CONTINENT_OF, target) as u64 } else { 0 };
+    let target_continent =
+        if target != 0 { S { h: &mut *h, class, unit }.a(EE_UNITS_UC_R_CONTINENT_OF, target) as u64 } else { 0 };
     let tiles = h.surrounding_tiles(class, unit);
     let mut s = S { h, class, unit };
     let mut i = tiles.len() as i64 - 1;

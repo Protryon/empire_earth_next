@@ -221,7 +221,9 @@ pub(crate) fn uc_view(
 fn shots(op: i32, class: u64, unit: u64, b: i64) -> Option<i64> {
     use crate::combat::cg_query::*;
     use crate::combat::goals::{EE_COMBAT_GOAL_MISSILE, EE_COMBAT_GOAL_PROJECTILE, EE_COMBAT_GOAL_TORPEDO};
-    use crate::combat::shots::{shot_step_of, EE_COMBAT_SHOT_MISSILE, EE_COMBAT_SHOT_PROJECTILE, EE_COMBAT_SHOT_TORPEDO};
+    use crate::combat::shots::{
+        shot_step_of, EE_COMBAT_SHOT_MISSILE, EE_COMBAT_SHOT_PROJECTILE, EE_COMBAT_SHOT_TORPEDO,
+    };
     use crate::units::uck_kinds::*;
     let step = |kind: i32, update: bool, func: u32| {
         shot_step_of(kind, update, func, class, unit);
@@ -234,7 +236,9 @@ fn shots(op: i32, class: u64, unit: u64, b: i64) -> Option<i64> {
     };
     match op {
         EE_UNITS_UCK_MISSILE_ACTION_CHANGED => step(EE_COMBAT_SHOT_MISSILE, false, EE_COMBAT_SO_MISSILE_ACTION),
-        EE_UNITS_UCK_PROJECTILE_ACTION_CHANGED => step(EE_COMBAT_SHOT_PROJECTILE, false, EE_COMBAT_SO_PROJECTILE_ACTION),
+        EE_UNITS_UCK_PROJECTILE_ACTION_CHANGED => {
+            step(EE_COMBAT_SHOT_PROJECTILE, false, EE_COMBAT_SO_PROJECTILE_ACTION)
+        }
         EE_UNITS_UCK_TORPEDO_UPDATE => step(EE_COMBAT_SHOT_TORPEDO, true, EE_COMBAT_SO_TORPEDO_UPDATE),
         EE_UNITS_UCK_MISSILE_UPDATE => step(EE_COMBAT_SHOT_MISSILE, true, EE_COMBAT_SO_MISSILE_UPDATE),
         EE_UNITS_UCK_PROJECTILE_UPDATE | crate::units::ucs_shots::EE_UNITS_UCS_PROJECTILE_UPDATE => {
