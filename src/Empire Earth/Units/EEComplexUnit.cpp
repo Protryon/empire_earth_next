@@ -922,10 +922,6 @@ RTSDummyUnit* ee_rtsucpp_dummy_head(RTSUnit* inLink) { return RTSDummyHead(inLin
 RTSUnit** ee_rtsucpp_head_first_slot(RTSDummyUnit* inHead) { return &inHead->mFirst; }
 RTSUnitLink* ee_rtsucpp_link_new() { return new RTSUnitLink; }
 void ee_rtsucpp_link_delete(RTSUnitLink* inLink) { delete inLink; }
-void ee_rtsucpp_store_linked(RTSUnit* inUnit) { ee_units_store_linked((uint64_t)(uintptr_t)inUnit); }
-void ee_rtsucpp_store_remove(RTSUnit* inUnit) { ee_units_store_remove_object((uint64_t)(uintptr_t)inUnit); }
-void ee_rtsucpp_unregister(RTSUnit* inUnit) { ee_rts_unit_registry(inUnit, inUnit, false); }
-void ee_rtsucpp_register(RTSUnit* inUnit) { ee_rts_unit_registry(inUnit, inUnit, true); }
 EETile* ee_rtsucpp_map_tile(EEMap* inMap, long inX, long inY) { return inMap->GetTile(inX, inY); }
 }
 
