@@ -949,6 +949,9 @@ struct EeGameSaveHeaderFields {
   /// (3)
   unsigned long mNumPlayers;
   unsigned long mChecksum;
+  /// the chunks' tags in save order (player/tech round 12: a Rust `Vec<c_long>` (was a C++ `std::vector<long>`),
+  /// made by [`ee_gamecpp_hdr_init`], freed by [`ee_gamecpp_hdr_free`])
+  void *mChunkTypes;
 };
 
 #endif  // EE_RUST_GAME_RECORDS_H

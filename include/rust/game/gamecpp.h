@@ -263,7 +263,6 @@ enum class EeGameCpp : uint32_t {
   MiniMapSetViewer,
   MusicSetIntensity,
   MusicStart,
-  NewCalamityHelper,
   OptionsPlayerDelete,
   OptionsPlayerNew,
   PathFreePaths,
@@ -332,7 +331,6 @@ enum class EeGameCpp : uint32_t {
   WCreateGhostLock,
   WCreateInfluenceTable,
   WCreateMiniMap,
-  WDeleteCalamityHelper,
   WDeleteEnvironment,
   WDeleteInfluence,
   WDeleteScenario,
@@ -342,7 +340,6 @@ enum class EeGameCpp : uint32_t {
   WOptionsPlayerColorFix,
   WOptionsPlayerGet,
   WOptionsPlayerSet,
-  WSetCalamityHelper,
   WSetEffectManager,
   WSetFirstUnitRaw,
   WSetGameSpeed,
@@ -385,14 +382,11 @@ enum class EeGameCpp : uint32_t {
   StDeleteMap,
   StDeleteScenario,
   StDeleteEffects,
-  StDeleteCalamity,
   StDeleteEnvironment,
   StNewMap,
   StNewScenarioManager,
   StNewEffectManager,
-  StNewCalamityHelper,
   StNewEnvironmentManager,
-  CalamityHelperReset,
   OptPlayer,
   OptPlayerAssign,
   OptMapType,
@@ -460,10 +454,8 @@ enum class EeGameCpp : uint32_t {
   PersistChecksum,
   PersistRegister,
   PersistMap,
-  PersistPlayers,
   PersistScenario,
   PersistEffects,
-  PersistCalamity,
   PersistEnvironment,
   RegisterShutdownPersistents,
   NewFsPath,
@@ -1017,27 +1009,9 @@ enum class EeGameCpp : uint32_t {
   CgFileWriteLong,
   CgSetClass,
   FxGeffParam2,
-  PchClearCalamities,
-  PchNewCalamities,
-  PchCalamityLoad,
-  PchCalamitySave,
-  PchPush,
-  PchContagionLoad,
-  PchCount,
-  PchAt,
-  PchPlaySound,
-  PchDeleteAt,
-  PchRestoreContagions,
-  PchVerifyActive,
   PchClassIndex,
-  PchVerifyClassIndex,
-  PchGetTarget,
-  PchContagionSave,
-  PphPush,
-  PphVerifyType3,
   PphPlayerLoad,
   PphPlayerSave,
-  PphVerifyPlayerType,
   HdrOptionsLoad,
   HdrOptionsSave,
   HdrMediaLoad,
@@ -1046,17 +1020,6 @@ enum class EeGameCpp : uint32_t {
   PwMainFormSave,
   PwAreaEffectsLoad,
   PwAreaEffectsSave,
-  PwForestCount,
-  PwForestAt,
-  PwForestRenewal,
-  PwForestSetRenewal,
-  PwForestSize,
-  PwForestTiles,
-  PwForestAtTile,
-  PwPointsDelete,
-  PwPointsCount,
-  PwPointX,
-  PwPointY,
   PwGatherGoalCast,
   PwGatherResource,
   PwGatherStorage,
@@ -1065,7 +1028,6 @@ enum class EeGameCpp : uint32_t {
   PwCxInitUnit,
   PwUnitCreate,
   PwUnitInit,
-  PwRegisterUnit,
   PwWorldGameSpeed,
   PvAfterLoad,
   PvAfterLoadLast,
@@ -1075,51 +1037,20 @@ enum class EeGameCpp : uint32_t {
   PsNewScenarioChunk,
   PsNewEffectsChunk,
   PsNewEnvironmentChunk,
-  PsNewPlayerHelper,
-  PsNewCalamityHelper,
   PkNewChecksum,
   PkNewMap,
   PkNewScenario,
   PkNewEffects,
   PkNewEnvironment,
-  PkNewPlayers,
   PkDeleteChecksum,
   PkDeleteMap,
   PkDeleteScenario,
   PkDeleteEffects,
   PkDeleteEnvironment,
-  PkDeletePlayers,
-  PkDeleteCalamities,
   PsHeaderNew,
   PsHeaderDelete,
-  PsHdrTagsClear,
-  PsHdrTagsPush,
-  PsHdrTagsCount,
-  PsHdrTagAt,
   PsHdrMediaFromScenario,
   PsHdrOptionsFromWorld,
-  PsSpecSetDirectory,
-  PsSpecsDelete,
-  PsSpecsCount,
-  PsSpecLess,
-  PsSpecsInsert,
-  PsSpecsDeleteFirst,
-  PsSpecsEraseFirst,
-  PsSpecSetStartupDirectory,
-  PsSpecSetFile,
-  PsMemFileNew,
-  PsMemFileNew1000,
-  PsMemFileDelete,
-  PsMemFileSave,
-  PsMemFileLoad,
-  PsSaveTextName,
-  PsMessageString,
-  PsMessageStringVerify,
-  PsResourceString,
-  PsResourceStringVerify,
-  PsValidateIntoMessage,
-  PsSetMasterVolume,
-  PsSetMusicVolume,
   PsShowSplash,
   PsOpenMainGameForm,
   PsWaitRenderNow,
@@ -1132,8 +1063,6 @@ enum class EeGameCpp : uint32_t {
   PsStSetEnvironmentManager,
   PsDebugCorrupt,
   PsDataPathFind,
-  PsPphPlayerCount,
-  PsPphPlayerAt,
   PsWStrsNew,
   PsWStrsDelete,
   PsWStrsClear,
@@ -1142,12 +1071,9 @@ enum class EeGameCpp : uint32_t {
   PsWStrsCount,
   PsWStrsAt,
   PsWStrsContains,
-  PsWStrClear,
   PsSprintfNumber,
   PsSprintfText,
   PsSprintfTwoNumbers,
-  PsMasterVolume,
-  PsMusicVolume,
   SsNewRecord0,
   SsNewRemovePlayer,
   SsNewBootClient,
@@ -1356,10 +1282,6 @@ enum class EeGameCpp : uint32_t {
   DxRulesHandle,
   DxRulesRefresh,
   TbButtonGet,
-  PchClearContagion,
-  PchNewContagion,
-  PchCopyCalamities,
-  PchCopyContagion,
   DcVerify,
   DcSurfaceLoad,
   DcBytesPerRow,
@@ -2915,34 +2837,18 @@ void ee_gamecpp_minimap_redraw_pixels(void *mm,
 /// EETile::RemoveDoppelganger: the image removed from the tile, if it is there.
 void ee_gamecpp_tile_remove_image(void *tile, void *image);
 
-/// `EEPPlayerHelper()`: for loading, three slots, local player 0.
-void ee_gamecpp_pph_init(void *helper);
-
-/// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
-void ee_gamecpp_pph_from_world(void *helper,
-                               void *world);
-
-/// `EEPPlayerHelper::GetLocalPlayerIndex`: the loaded local player index; 13 unless the chunk was loaded.
+/// `~EEPSaveGameHeader()`'s part: the chunk tags freed.
 ///
 /// # Safety
-/// `out` is the caller's live value.
-long ee_gamecpp_pph_local_index(void *helper,
-                                long *out);
+/// `header` is a header [`ee_gamecpp_hdr_init`] made, not used after.
+void ee_gamecpp_hdr_free(void *header);
 
-/// `EEPPlayerHelper::Load`: the slot count, the local player index and each player (human or computer), then each
-/// player's ally list filled with the allies that share line of sight; the first read error.
-long ee_gamecpp_pph_load(void *helper,
-                         unsigned long major,
-                         unsigned long minor,
-                         void *file);
-
-/// `EEPPlayerHelper::Save`: the player count, slot count, local player index and each player with its type (and a
-/// computer player's engine, AI id, next engine's state and per-unit Lua state); fails for a loading chunk or no
-/// players.
-long ee_gamecpp_pph_save(void *helper,
-                         unsigned long major,
-                         unsigned long minor,
-                         void *file);
+/// `EEPSaveGameHeader()`'s body (player/tech round 12: was EESaveLoad.cpp's): a placeholder name and description,
+/// version 0.1, three players (the strings constructed by the C++ members).
+///
+/// # Safety
+/// `header` is a live header.
+void ee_gamecpp_hdr_init(void *header);
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
 /// text, converted as it loads); the first read error.
@@ -3356,17 +3262,6 @@ void ee_gamecpp_db_load_rules(void *path);
 
 /// EEDumpRules: EE_DUMP_CONTENT's rules dump (after the db tables are loaded).
 void ee_gamecpp_db_dump_rules();
-
-/// The chunk's constructor (`fresh` only: a new contagion manager), destructor (`clear` only: the calamity list and
-/// the contagion manager deleted) and Reset (both).
-void ee_gamecpp_pch_reset(void *helper,
-                          bool clear,
-                          bool fresh);
-
-/// EEPCalamityHelper::operator=: another chunk's calamity list and contagion manager copied into fresh ones of its
-/// own (each only when the two differ).
-void *ee_gamecpp_pch_assign(void *helper,
-                            const void *other);
 
 /// TSWP (EETechCaptureSweep): per player (1 on) its tree's head record, then one record per node and epoch.
 void ee_gamecpp_tech_capture_sweep();

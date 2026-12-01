@@ -255,7 +255,7 @@ pub extern "C" fn ee_gamecpp_state_clear(st: *mut c_void) {
     tail(st).mScenarioManager = core::ptr::null_mut();
     h(O::StDeleteEffects, st, &[]);
     tail(st).mEffectManager = core::ptr::null_mut();
-    h(O::StDeleteCalamity, st, &[]);
+    super::persist_parts::delete_calamities(tail(st).mCalamityHelper as P);
     tail(st).mCalamityHelper = core::ptr::null_mut();
     h(O::StDeleteEnvironment, st, &[]);
     tail(st).mEnvironmentManager = core::ptr::null_mut();
@@ -315,10 +315,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
     if helper as usize == old {
         return;
     }
-    if old != 0 {
-        h(O::CalamityHelperReset, old, &[]);
-        h(O::StDeleteCalamity, st, &[]);
-    }
+    super::persist_parts::delete_calamities(old);
     tail(st).mCalamityHelper = helper as *mut _;
 }
 
@@ -595,7 +592,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
     h(O::StNewScenarioManager, st, &[]);
     h(O::StNewEffectManager, st, &[]);
-    h(O::StNewCalamityHelper, st, &[]);
+    tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
     h(O::StNewEnvironmentManager, st, &[]);
     let mut i: c_ulong = 0;
     while i < player_count(st) {
