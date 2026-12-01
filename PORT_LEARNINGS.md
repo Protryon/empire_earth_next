@@ -44958,3 +44958,34 @@ On 60261e3c3 (origin/rust f6d283f42 merged): both builds and the test profile 0/
 - A shell that overrides a base member without `virtual` in its own declaration still overrides when the base's is virtual: dropping the base's `virtual` silently stops the override. Five such members (Check, UnCheck, ChangeSelection, ChangeRange, ProcessEnterKey) now ask the game's kind match.
 - A fork's Python write with newline='' on an LF file can turn it CRLF (gamecpp/mod.rs, a whole-file conflict on the next merge): check `git diff --stat` for whole-file rewrites before committing; resolve such a conflict by normalising the side to LF and `git merge-file`.
 - Moving a file's C++ is not deleting it: Graphics Engine.cpp's hosts that `new` or `Dereference` GE classes (UReferenceCounter's virtual destructor) moved to User Interface.cpp; they go only with the UReferenceCounter family.
+
+## R6 WON lobby and network, round 46: HTTPSession's reference and ServerContext Rust-made, a driver retired, the glue and ConfigObject hosts thinner (ee_won_net rustref.rs, servctx.rs, rckind.rs `free_net`; ee_game won_glue.rs `game_host`; ee_won_net cfgobject.rs; branch rust-wonnet46, fork rust-wonnet46-a, 2026-11-30)
+
+- **A class whose only vtable entry is RefCount's destructor becomes a Rust-made RefCount laid out as it was.**
+  WonRustRef (HTTPConnection, HTTPSession) and ServerContext were a RefCount head and one or two Rust object
+  pointers: Rust now allocates `{null vtable, count, kind, the pointers}` (rustref.rs `RcRef`, servctx.rs
+  `RcContext`) and enters its objects in objreg.rs under the head, so every Rust caller's look-up is unchanged. The
+  C++ name stays as `RefCount`'s alias (ServerContext) or goes (WonRustRef); the methods are the Rust exports
+  (`ee_won_ctx_*` on `CtxList(context)`, `ee_won_rustref_make`, `ee_won_rustref_new_conn` in the core table).
+- **Every network kind is freed in one place.** guistrobj.rs `ee_won_gstr_free` hands any kind
+  `EeWonRcKind::is_net` names to ee_won_net rckind.rs `free_net`, which matches the kind (completion, HTTP reference,
+  server context); a new network kind is one enum entry and one match arm, no GUI edit.
+- **The drivers' C++ RTTI look-up cannot see a Rust-made object.** The drivers' core table keeps CoreObjectOf
+  (`dynamic_cast`), which answers NULL for a null vtable: cppcore.rs `object_of` now checks the first word itself and
+  asks objreg.rs for a Rust-made RefCount, in the game and the drivers alike.
+- **An alias to RefCount compiles `new ServerContext` silently.** With `typedef RefCount ServerContext`, a forgotten
+  `new ServerContext` builds a plain RefCount with no list (RefCount is not abstract). Grep every `new X` of an aliased
+  class, and check which `X` a driver means: the world stand-ins (won_netlogic_world.h, won_wonnet_world.h,
+  won_lobby33_world.h) declare their own ServerContext in their own namespaces; won_wonnet_host.inl is compiled
+  against one of them, so its sites stay.
+- **A driver that only checked a finished port step retires when Rust replays its golden.** won_routeconn_req_test
+  compared RoutingLogic.cpp's deleted request cases with routelogic.rs `conn_request`; routelogic_tests.rs replays
+  golden_routeconn.txt whole, so the driver and its only export (`ee_won_routelogic_conn_request`) went.
+- **Two builds in one worktree corrupt each other.** A build started while another was still running (a tool call
+  moved to the background) failed in SDL3's CMake configure and then in lang_strings.py on a half-written `.res`;
+  a lone rebuild linked. Wait for a background build's notification before starting the next.
+- **Fork A: a host in Rust in front of a host in C++ takes cases as their callees get Rust forms.** 35 more glue cases
+  (the options' and world's locks, the players being made, the map type, the server's and client's calls through
+  gamecpp net.rs, the surfaces) and the EE game host's NumMapTypes and VersionChecksum (eegame.rs `set_game_layer`).
+  ConfigObject's host lost its reference and value cases (cfgval.rs moved to ee_won_net) and ConfigParser became a
+  view of the Rust parser, so drivers building one on the stack need tests/won/won_parser_box.h.
