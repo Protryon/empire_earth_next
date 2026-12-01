@@ -520,6 +520,89 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 crate::units::player_events::EE_UNITS_EVENTS_REPAIR,
                 0.0,
             )?,
+            // (player/tech round 12: were EEPlayer.cpp's EEMakeSavedTowns, EEApplySavedTowns)
+            // the statistics' `Clear()` and `SetName(GetName())` (player/tech round 12: were EEPlayerStatistics')
+            EE_UNITS_PLAYER_BODY_STATS_CLEAR => {
+                let st = crate::units::player_objects::statistics_of(p);
+                ee_base::ustring::ee_uwstring_assign_text((*st).mName.rec, c"".as_ptr());
+                (*st).mEndTime = 0;
+                crate::units::player_stats::ee_units_stats_clear((*st).mStats);
+            }
+            EE_UNITS_PLAYER_BODY_STATS_NAME => {
+                let st = crate::units::player_objects::statistics_of(p);
+                ee_base::ustring::ee_uwstring_assign(
+                    (*st).mName.rec,
+                    (*crate::units::player_objects::names_of(p)).mName.rec,
+                );
+            }
+            // a unit class's media (by type `b`, or upgrade `a`'s class) and a unit's removals (player/tech round 12)
+            #[cfg(not(test))]
+            pr::EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA | pr::EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA => {
+                let (what, class) = if op == pr::EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA {
+                    let t = crate::world::WorldRead::begin();
+                    let class = crate::world::ClassView::by_index(&t, b as usize).map_or(0, |k| k.handle());
+                    (crate::units::uc_media::EE_UNITS_UC_DO_UNLOAD_CLASS_MEDIA, class)
+                } else {
+                    // the upgrade's mUnitClass
+                    let class = *((a as usize + layout().stats_unit_class as usize) as *const usize);
+                    (crate::units::uc_media::EE_UNITS_UC_DO_LOAD_CLASS_MEDIA, class as u64)
+                };
+                let class = class as usize as *mut c_void;
+                crate::units::uc_create::game::ee_units_uc_call(
+                    what,
+                    class,
+                    null(),
+                    0,
+                    0,
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                );
+            }
+            // complex unit `a`'s `mWaypoints.size()` and `GetNextWaypointPoint(b, c)` (its Rust list; player/tech round 12)
+            pr::EE_UNITS_PLAYER_BODY_WAYPOINTS | pr::EE_UNITS_PLAYER_BODY_PATH_START => {
+                let list = crate::units::uc_view::word(a, layout().complex_waypoints);
+                let list = list as usize as *const crate::units::waypoints::EeUnitsWaypoints;
+                return Some(if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {
+                    crate::units::waypoints::ee_units_waypoints_len(list) as i64
+                } else {
+                    crate::units::waypoints::ee_units_waypoints_start(
+                        list,
+                        b as usize as *mut f32,
+                        c as usize as *mut f32,
+                    ) as c_long as i64
+                });
+            }
+            pr::EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT => {
+                let at = a as usize + layout().stats_fields as usize;
+                return Some(
+                    (*(at as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeFields)).mMediaCount as i64,
+                );
+            }
+            #[cfg(not(test))]
+            pr::EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE | pr::EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION => {
+                let row = if op == pr::EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE {
+                    crate::units::cls_dispatch::EE_UNITS_BODY_REMOVE_FROM_TILE
+                } else {
+                    crate::units::cls_dispatch::EE_UNITS_BODY_REMOVE_FROM_REGION
+                };
+                let class = *((a as usize + layout().unit_class as usize) as *const usize) as *mut c_void;
+                crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                    row,
+                    class,
+                    null(),
+                    a,
+                    0,
+                    0,
+                    std::ptr::null_mut(),
+                );
+            }
+            #[cfg(not(test))]
+            EE_UNITS_PLAYER_BODY_MAKE_SAVED_TOWNS | EE_UNITS_PLAYER_BODY_APPLY_SAVED_TOWNS => {
+                let id = (*crate::world::player_fields::rts_of(p)).mPlayerID as u32;
+                let apply = op == EE_UNITS_PLAYER_BODY_APPLY_SAVED_TOWNS;
+                return Some(i64::from(crate::units::town_save::repair(p, id, apply)));
+            }
             EE_UNITS_PLAYER_BODY_CIV_POINTS => {
                 // `!mCivilization.GetNoPointsAdded() && mCivilization.GetAvailablePoints() != 0`
                 let civ = &*crate::units::player_objects::civilization_of(p);
@@ -1181,6 +1264,27 @@ pub unsafe fn player(
         EE_UNITS_PLAYER_X_CLASS_FLIGHT_TIME => {
             let v: c_long = crate::world_field!(class()?.fields(), mFlightTime);
             v as i64
+        }
+        // player/tech round 12: were the C++ host's (`ee_plcpp_host`) statements over Rust bodies
+        EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS => {
+            crate::world_field!(crate::units::uc_view::links(&class()?), mImprovements) as usize as i64
+        }
+        EE_UNITS_PLAYER_X_UP_CAN_UPGRADE => {
+            let fields = stats()?.class()?.handle() as usize + layout().unit_class_fields as usize;
+            let class = fields as *const crate::world::unit_class_fields::EeUnitsUnitClassFields;
+            // SAFETY: the upgrade's live class
+            i64::from(unsafe {
+                crate::units::improve::ee_units_improve_can_upgrade_class(class, io.i[1] as c_long as i32)
+            })
+        }
+        EE_UNITS_PLAYER_X_UP_COST => crate::units::improve::ee_units_improve_cost(io.i[1] as c_long as i32) as i64,
+        crate::units::player_units::EE_UNITS_PLAYER_PRODUCE => {
+            let u = unit()?;
+            let class = u.class()?.handle() as usize as *mut c_void;
+            let made = ClassView::by_index(&t, io.i[1] as usize).map_or(0, |c| c.handle()) as usize as *mut c_void;
+            let complex = u.complex_unit_handle() as usize as *mut c_void;
+            // SAFETY: the unit's live class and complex unit, a live class of the table
+            i64::from(unsafe { crate::units::uc_produce::game::ee_units_uc_produce(class, complex, made, false) })
         }
         _ => return None,
     })

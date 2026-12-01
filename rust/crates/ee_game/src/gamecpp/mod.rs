@@ -52,6 +52,7 @@ pub mod persist_parts;
 pub mod persist_save;
 pub mod persist_world;
 pub mod persistent;
+pub mod player_alloc;
 pub mod records;
 //
 //
@@ -368,8 +369,6 @@ pub enum EeGameCpp {
     MusicSetIntensity,
     MusicStart,
     NewCalamityHelper,
-    NewComputerPlayer,
-    NewHumanPlayer,
     OptionsPlayerDelete,
     OptionsPlayerNew,
     PathFreePaths,
@@ -383,7 +382,6 @@ pub enum EeGameCpp {
     PlCivApplyLevel21,
     PlCivSetName,
     PlColorIsPlayerColor,
-    PlDelete,
     PlIsHuman,
     PlLoadButtons,
     PlLoadFrom,
@@ -582,8 +580,6 @@ pub enum EeGameCpp {
     CampaignLoad,
     ValidateSaveGameFile,
     PlSetNameFromSlot,
-    NewWorldPlayer,
-    NewHumanPlayerNamed,
     PlSetCivilizationPoints,
     ResourceLevelAmount,
     RulesSpeedFactor,
@@ -1239,7 +1235,6 @@ pub enum EeGameCpp {
     PchGetTarget,
     PchContagionSave,
     PphPush,
-    PphNewComputer,
     PphVerifyType3,
     PphPlayerLoad,
     PphPlayerSave,
@@ -1252,8 +1247,6 @@ pub enum EeGameCpp {
     PwMainFormSave,
     PwAreaEffectsLoad,
     PwAreaEffectsSave,
-    PwTownsLoad,
-    PwTownsSave,
     PwForestCount,
     PwForestAt,
     PwForestRenewal,

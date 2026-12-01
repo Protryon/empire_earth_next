@@ -287,8 +287,6 @@ enum class EeGameCpp : uint32_t {
   MusicSetIntensity,
   MusicStart,
   NewCalamityHelper,
-  NewComputerPlayer,
-  NewHumanPlayer,
   OptionsPlayerDelete,
   OptionsPlayerNew,
   PathFreePaths,
@@ -302,7 +300,6 @@ enum class EeGameCpp : uint32_t {
   PlCivApplyLevel21,
   PlCivSetName,
   PlColorIsPlayerColor,
-  PlDelete,
   PlIsHuman,
   PlLoadButtons,
   PlLoadFrom,
@@ -496,8 +493,6 @@ enum class EeGameCpp : uint32_t {
   CampaignLoad,
   ValidateSaveGameFile,
   PlSetNameFromSlot,
-  NewWorldPlayer,
-  NewHumanPlayerNamed,
   PlSetCivilizationPoints,
   ResourceLevelAmount,
   RulesSpeedFactor,
@@ -1136,7 +1131,6 @@ enum class EeGameCpp : uint32_t {
   PchGetTarget,
   PchContagionSave,
   PphPush,
-  PphNewComputer,
   PphVerifyType3,
   PphPlayerLoad,
   PphPlayerSave,
@@ -1149,8 +1143,6 @@ enum class EeGameCpp : uint32_t {
   PwMainFormSave,
   PwAreaEffectsLoad,
   PwAreaEffectsSave,
-  PwTownsLoad,
-  PwTownsSave,
   PwForestCount,
   PwForestAt,
   PwForestRenewal,
@@ -3269,6 +3261,13 @@ long ee_gamecpp_persistent_save(void *p, unsigned long major, unsigned long mino
 /// `p` is NULL or a live `EEPersistent` made by C++ `new` (Rust's `Box` for the seed, camera, world and multiplayer
 /// chunks); it is gone after the call.
 void ee_gamecpp_persistent_delete(void *p);
+
+extern int64_t ee_plcpp_host(void *player, int32_t op, EeUnitsPlayerIo *io);
+
+extern int32_t ee_plcpp_events_host(EeUnitsPlayerEventList *list,
+                                    void *player,
+                                    int32_t op,
+                                    const EeUnitsPlayerEvent *event);
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
