@@ -379,17 +379,17 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 crate::rts::units::ffi::ee_rts_player_unit(player as *mut c_void, q as c_ulong) as isize
             }
             SEA_TIME => ee_base::time::ee_time_get() as i32 as isize,
-            DEFAULT_TERRAIN => crate::gamecpp::globals::get!(gDefaultTerrain) as i32 as isize,
+            DEFAULT_TERRAIN => *core::ptr::addr_of!(crate::gamecpp::globals::gDefaultTerrain) as i32 as isize,
             EE_SCREENS_SEAX_FOLLOW_529066 => {
-                crate::gamecpp::globals::set!(gB529066, false);
+                *core::ptr::addr_of_mut!(crate::gamecpp::globals::gB529066) = false;
                 0
             }
             EE_SCREENS_SEAX_CAMERA_FOLLOWING => {
-                crate::gamecpp::globals::set!(gCameraFollowing, false);
+                *core::ptr::addr_of_mut!(crate::gamecpp::globals::gCameraFollowing) = false;
                 0
             }
             EE_SCREENS_SEAX_FOLLOW_529068 => {
-                crate::gamecpp::globals::set!(gB529068, false);
+                *core::ptr::addr_of_mut!(crate::gamecpp::globals::gB529068) = false;
                 0
             }
             // `SetResourceAmount(0)` (it writes only a changed value: the same)

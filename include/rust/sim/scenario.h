@@ -4462,6 +4462,11 @@ struct EeScenarioRunState {
   EeUnitsGroup *mGroup;
   void *mFound[2];
   void *mHeld;
+  /// the calamity's class (`EECalamityClass*`), the tile and the tile's unit node its walk is at (scenario/RTS round
+  /// 5, fork G: were EESMEffectRun's own members; their statements are host_native.rs's)
+  class EECalamityClass *mCalamity;
+  class EETile *mMapTile;
+  struct EETUnitList *mNode;
 };
 
 /// SMTE's trigger state before (`EESMCaptureTriggerState`): on, fired, the condition start time.

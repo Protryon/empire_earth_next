@@ -275,12 +275,11 @@ extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 // camera move's points, the AI's location, task, strategy, requirement and unit ids, the task effects' group, goal,
 // load and rejected lists, calamity technologies, and the placement's location, transformation, roll and pitch
 // (each as the original's local, so what one player's or unit's pass leaves the next starts from)
-// (the points and transformations, the group, its found units and the held unit: the Rust record EeScenarioRunState,
-// its second base, ee_scenario run_state.rs)
+// (the points and transformations, the group, its found units, the held unit, the calamity class and its tile walk:
+// the Rust record EeScenarioRunState, its second base, ee_scenario run_state.rs)
 struct EESMEffectRun : EESMHostContext, EeScenarioRunState {
     explicit EESMEffectRun(EESMEffect* inEffect) : EESMHostContext(), EeScenarioRunState(ee_scenario_run_state_new()),
-        mCalamity(NULL), mGraphic(NULL), mGoal(NULL) { this->mEffect = inEffect; }
-    EECalamityClass* mCalamity;
+        mGraphic(NULL), mGoal(NULL) { this->mEffect = inEffect; }
     std::vector<EEUnit*> mSeen;
     EEGraphicEffect* mGraphic;
     UWideString mText;
@@ -290,14 +289,12 @@ struct EESMEffectRun : EESMHostContext, EeScenarioRunState {
     std::vector<long> mNodeIDs;
     std::vector<long> mCalamities;
     // the single statements' objects (world_compose.rs): the group's and a unit's new goal, the town patrol's town,
-    // group and target, the calamity's tile walk, the weather's tiles
+    // group and target, the weather's tiles
     EEUGRust* mGroupGoal = NULL;
     EEUGRust* mUnitGoal = NULL;
     EETown* mTown = NULL;
     EEPPatrolGroup* mPatrol = NULL;
     EEComplexUnit* mPatrolTarget = NULL;
-    EEMapTile* mMapTile = NULL;
-    RTSTileUnitNode* mNode = NULL;
     std::vector<U2DPoint<long> > mTiles;
     // Create Units' (on its own run, ee_scenario entry.rs): the units it made, its placement (one for the loop, as the
     // original's: a placement may answer true without writing it), its wall pieces and its transformation
@@ -494,8 +491,6 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_CAL_COUNT: return (int64_t)inRun->mCalamities.size();
     case EE_SCENARIO_WX_CAL_CONTAINS:
         return SMEPlayer(a[1])->GetTechTree()->Get(inRun->mCalamities[(size_t)a[2]])->Contains(SMEComplex(a[0])->GetUnitClass()->GetUnitType());
-    case EE_SCENARIO_WX_CAL_HAS: return inRun->mCalamity != NULL;
-    case EE_SCENARIO_WX_CAL_KIND: return (int64_t)(long)ee_calamity_class_target_kind((int32_t)inRun->mCalamity->mClassEnum);
     case EE_SCENARIO_WX_CAL_IS_VALID_TARGET: return ee_gamecpp_calamity_class_valid_target(inRun->mCalamity, SMEComplex(a[0]), SMEUnit(a[1]));
     case EE_SCENARIO_WX_CAL_IS_VALID_LOCATION: return ee_gamecpp_calamity_class_valid_location(inRun->mCalamity, SMEComplex(a[0]), (long)a[1], (long)a[2]);
     case EE_SCENARIO_WX_OBJECT_EVALUATE: return ee_scenario_en_object_evaluate(gWorld.mScenarioManager->GetScenarioObject((unsigned long)a[0]), false);
@@ -533,10 +528,6 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_TRUMPETS: return EESoundObject::Get(kSoundTrumpets) != NULL;
     case EE_SCENARIO_WX_TRUMPETS_PLAY: EESoundObject::Get(kSoundTrumpets)->Play();
         return 0;
-    case EE_SCENARIO_WX_MAP_TILE: return SMEPtr(inRun->mMapTile = gWorld.mMap->GetTile((long)a[0], (long)a[1]));
-    case EE_SCENARIO_WX_NODE_FIRST: return SMEPtr(inRun->mNode = inRun->mMapTile->mUnits);
-    case EE_SCENARIO_WX_NODE_NEXT: return SMEPtr(inRun->mNode = inRun->mNode->mNext);
-    case EE_SCENARIO_WX_NODE_NO_UNIT: return inRun->mNode->mUnit == NULL;
     case EE_SCENARIO_WX_NODE_SEEN: return std::find(inRun->mSeen.begin(), inRun->mSeen.end(), inRun->mNode->mUnit) != inRun->mSeen.end();
     case EE_SCENARIO_WX_NODE_REFUSED:
         return inRun->mCalamity->CanCastAt(NULL, SMEGe<GE3DPoint>(inRun->mPoint), inRun->mNode->mUnit->mTileX, inRun->mNode->mUnit->mTileY, true, inRun->mNode->mUnit) != 0;
@@ -565,8 +556,6 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_TASK_FIND_PLACEMENT:
         return ee_scenario_en_find_placement(gWorld.mScenarioManager->GetScenarioObject(inRun->mEffect->mFields.mObject), (unsigned long)(SMEUnit(a[0])->GetUnitClass()->GetUnitType()), &inRun->mPlace.mX, &inRun->mPlace.mY, true);
-    case EE_SCENARIO_WX_PLACE_TILE: return SMEPtr(inRun->mMapTile = gWorld.mMap->GetTile((long)SMEGe<GE2DPoint>(inRun->mPlace).GetX(), (long)SMEGe<GE2DPoint>(inRun->mPlace).GetY()));
-    case EE_SCENARIO_WX_PLACE_TILE_HEIGHT: return ee_scenario_f32_bits(inRun->mMapTile->GetHeight());
     case EE_SCENARIO_WX_TERRAIN_PITCH: return ee_scenario_f32_bits(inRun->mPitch = ee_gamecpp_map_terrain_pitch(gWorld.mMap, &inRun->mGround));
     case EE_SCENARIO_WX_TERRAIN_ROLL: return ee_scenario_f32_bits(inRun->mRoll = ee_gamecpp_map_terrain_roll(gWorld.mMap, &inRun->mGround));
     case EE_SCENARIO_WX_T_ORIENT_HEADING:
@@ -629,7 +618,6 @@ extern "C" int64_t ee_scenariocpp_world_y(EESMHostContext* inContext, uint32_t i
         return 0;
     case EE_SCENARIO_WY_CAL_CLASS: return (SMERunOf(inContext)->mCalamity = USingleton<EECalamityManager>::GetInstance()->GetCalamityClass((EECalamityEnum)a[0])) != NULL;
     case EE_SCENARIO_WY_CAL_TYPE: return USingleton<EECalamityManager>::GetInstance()->GetCalamityType((EECalamityEnum)a[0], *(long*)(intptr_t)a[1]);
-    case EE_SCENARIO_WY_CAL_TARGET_KIND: return (int64_t)(long)ee_calamity_class_target_kind((int32_t)SMERunOf(inContext)->mCalamity->mClassEnum);
     case EE_SCENARIO_WY_KEY_NEW: return SMEPtr(new EECameraKey);
     case EE_SCENARIO_WY_KEY_OFFSET: SMEKeyOf(a[0])->mOffset = gWorld.mCameraControl.GetEndOffset();
         return 0;

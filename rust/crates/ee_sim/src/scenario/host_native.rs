@@ -31,6 +31,7 @@ use crate::scenario::world_route::{ee_scenario_f32_bits as bits, EE_SCENARIO_WOR
 use crate::units::ag_host as ag;
 use crate::units::group_host as go;
 use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+use crate::world::layout::layout;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::world::view::{UnitView, WorldRead, WorldView};
 
@@ -103,6 +104,8 @@ pub unsafe fn world(
     let object_at = |i: i64| {
         manager_lists(manager()).list(EE_SCENARIO_LIST_OBJECTS).get(i as c_ulong as usize).map_or(0, |&o| o as u64)
     };
+    // a tile's or a tile unit node's member at the world layout's offset
+    let member = |object: usize, offset: u64| (object + offset as usize) as *const usize;
     // SAFETY (the calls): the C++ statement's call on the same live objects
     unsafe {
         if op == EE_SCENARIO_WORLD_CU_SET {
@@ -438,6 +441,40 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WX_HELD_ON_NODE => view(run_state().mHeld as u64).is_some_and(|u| u.has_tile_node()) as i64,
+            // the calamity's class
+            EE_SCENARIO_WX_CAL_HAS => !run_state().mCalamity.is_null() as i64,
+            EE_SCENARIO_WX_CAL_KIND | EE_SCENARIO_WY_CAL_TARGET_KIND => {
+                let class = run_state().mCalamity as *const crate::tech::calamity_class::EeCalamityClassFields;
+                crate::tech::calamity_class::ee_calamity_class_target_kind((*class).mClassEnum as i32) as c_long as i64
+            }
+            // the calamity's tile walk: `gWorld.mMap->GetTile((long)x, (long)y)` (the task placement's point for
+            // PLACE_TILE), its height, its unit nodes (the members at the world layout's offsets)
+            EE_SCENARIO_WX_MAP_TILE | EE_SCENARIO_WX_PLACE_TILE => {
+                let (x, y) = if op == EE_SCENARIO_WX_MAP_TILE {
+                    (a[0] as c_long, a[1] as c_long)
+                } else {
+                    (run_state().mPlace.x as c_long, run_state().mPlace.y as c_long)
+                };
+                let tile = w
+                    .and_then(|w| w.map())
+                    .and_then(|m| m.tile(x as c_ulong as i64, y as c_ulong as i64))
+                    .map_or(0, |k| k.handle());
+                run_state().mMapTile = tile as usize as *mut _;
+                tile as i64
+            }
+            EE_SCENARIO_WX_PLACE_TILE_HEIGHT => {
+                bits(*(member(run_state().mMapTile as usize, layout().tile_height) as *const f32))
+            }
+            EE_SCENARIO_WX_NODE_FIRST | EE_SCENARIO_WX_NODE_NEXT => {
+                let node = if op == EE_SCENARIO_WX_NODE_FIRST {
+                    *member(run_state().mMapTile as usize, layout().tile_units)
+                } else {
+                    *member(run_state().mNode as usize, layout().unit_node_next)
+                };
+                run_state().mNode = node as *mut _;
+                node as i64
+            }
+            EE_SCENARIO_WX_NODE_NO_UNIT => (*member(run_state().mNode as usize, layout().unit_node_unit) == 0) as i64,
             // `unit->GetPlayer()->KillUnit(unit, false)` (ee_game's RTSPlayer, through the game hooks)
             EE_SCENARIO_WX_HELD_PLAYER_KILL | EE_SCENARIO_WY_CU_KILL_UNIT => {
                 let u = if op == EE_SCENARIO_WY_CU_KILL_UNIT { context().unit } else { run_state().mHeld } as u64;
