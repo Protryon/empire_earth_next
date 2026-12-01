@@ -223,7 +223,7 @@ pub fn control_with_event(form: u32, code: u32) -> c_long {
 
 /// The physics' clock and state.
 pub fn physics() -> EeSimDriverPhysics {
-    let mut p = EeSimDriverPhysics { present: gc::h(gc::O::RcPhysicsPresent, 0, &[]) != 0, ..Default::default() };
+    let mut p = EeSimDriverPhysics { present: gc::globals::have!(gPhysics), ..Default::default() };
     if !p.present {
         return p;
     }
@@ -377,7 +377,10 @@ pub fn flare(player: c_ulong) -> EeSimDriverSpot {
     if human == 0 || spot == 0 {
         return EeSimDriverSpot::default();
     }
-    let (x, y) = (gc::h(gc::O::PkUnitTileX, spot, &[]) as c_long, gc::h(gc::O::DkTileY, spot, &[]) as c_long);
+    let (x, y) = (
+        (crate::gamecpp::records::rts(spot).mTileX as i64) as c_long,
+        (crate::gamecpp::records::rts(spot).mTileY as i64) as c_long,
+    );
     let allies: Vec<usize> =
         ee_sim::units::player_lists::player_list(human as u64, ee_sim::units::player_lists::EE_UNITS_LISTS_ALLIES)
             .into_iter()
@@ -395,8 +398,8 @@ pub fn volcano(player: c_ulong) -> EeSimDriverSpot {
     if spot == 0 {
         return EeSimDriverSpot::default();
     }
-    let x = gc::h(gc::O::PkUnitTileX, spot, &[]) as c_long + 6;
-    let y = gc::h(gc::O::DkTileY, spot, &[]) as c_long + 6;
+    let x = (crate::gamecpp::records::rts(spot).mTileX as i64) as c_long + 6;
+    let y = (crate::gamecpp::records::rts(spot).mTileY as i64) as c_long + 6;
     let manager = gc::hp(gc::O::CalamityManager, 0, &[]);
     let cast =
         gc::calamity_objects::ee_gamecpp_calamity_create(manager as *mut c_void, 1, 9, 0xffff_ffff, 0, x, y, player);
@@ -616,7 +619,7 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
             && (crate::gamecpp::records::un(u).mHitPoints as i64) as c_long > 0
             && !unsafe { (*unit_fields(u)).mStats }.is_null()
             && h(O::ComplexOnMap, c, &[]) != 0
-            && gc::h(gc::O::PkUnitTileX, c, &[]) as c_long != -10000
+            && (crate::gamecpp::records::rts(c).mTileX as i64) as c_long != -10000
             && hd(O::ComplexAttack, c, &[], &[]) > 0.0
             && (priests || h(O::ComplexIsPriest, c, &[]) == 0)
             && (missiles || ![missile, torpedo].contains(&category_of(c)))
@@ -645,14 +648,20 @@ fn list_search_sweep() {
         let all = armed_units(player, false, true);
         let first = all.len().saturating_sub(64);
         for &a in &all[first..] {
-            let ignored = h(O::IgnoredSave, a, &[]) as usize;
-            let (x, y) = (gc::h(gc::O::PkUnitTileX, a, &[]), gc::h(gc::O::DkTileY, a, &[]));
+            use ee_sim::world::unit_arrays::RawArray;
+            let ignored = || cx_fields(a).cast_mut();
+            // SAFETY: the live complex unit's record (its ignored targets, a Rust-owned array)
+            let saved = unsafe { (*ignored()).mIgnoredTargets.as_slice().to_vec() };
+            let (x, y) =
+                ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
             hf(O::SearchAlongList, a, &[x, y], &[1.0]);
-            h(O::IgnoredRestore, a, &[ignored as i64]);
-            let (x, y) = (gc::h(gc::O::PkUnitTileX, a, &[]), gc::h(gc::O::DkTileY, a, &[]));
+            // SAFETY: as above
+            unsafe { (*ignored()).mIgnoredTargets.assign(&saved) };
+            let (x, y) =
+                ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
             hf(O::SearchAlongList, a, &[x + 2, y - 2], &[1.5]);
-            h(O::IgnoredRestore, a, &[ignored as i64]);
-            h(O::IgnoredFree, ignored, &[]);
+            // SAFETY: as above
+            unsafe { (*ignored()).mIgnoredTargets.assign(&saved) };
         }
     }
     capture_only(0);
@@ -705,7 +714,7 @@ fn missile_sweep() {
         for (i, &a) in units.iter().enumerate().skip(first) {
             for (k, &class) in classes.iter().enumerate() {
                 if (crate::gamecpp::records::un(target).mHitPoints as i64) as c_long <= 0
-                    || gc::h(gc::O::PkUnitTileX, target, &[]) as c_long == -10000
+                    || (crate::gamecpp::records::rts(target).mTileX as i64) as c_long == -10000
                 {
                     break;
                 }
@@ -714,8 +723,8 @@ fn missile_sweep() {
                     O::ClassCreateUnit,
                     class,
                     &[
-                        gc::h(gc::O::PkUnitTileX, a, &[]),
-                        gc::h(gc::O::DkTileY, a, &[]),
+                        (crate::gamecpp::records::rts(a).mTileX as i64),
+                        (crate::gamecpp::records::rts(a).mTileY as i64),
                         gc::h(gc::O::RoPlayerId, owner, &[]),
                         a as i64,
                     ],
@@ -724,8 +733,7 @@ fn missile_sweep() {
                 if m == 0 {
                     continue;
                 }
-                // SAFETY: the unit's physical model's location (a GETransformation), copied
-                let mut start = unsafe { *(h(O::ComplexLocation, a, &[]) as *const GeTransformation) };
+                let mut start = super::sim_ops::location(a); // the unit's physical model's location
                 start.m[2][3] += 1.5;
                 h(O::ComplexSetLocation, m, &[&start as *const GeTransformation as i64]);
                 gc::h(
@@ -760,7 +768,7 @@ fn missile_sweep() {
                 h(O::PlayerAddPendingUnits, owner, &[]);
                 let mut t = 0;
                 while t < 120
-                    && gc::h(gc::O::PkUnitTileX, m, &[]) as c_long != -10000
+                    && (crate::gamecpp::records::rts(m).mTileX as i64) as c_long != -10000
                     && !unsafe { (*cx_fields(m)).mGoalState }.is_null()
                 {
                     h(O::ClassStep, class, &[m as i64]);

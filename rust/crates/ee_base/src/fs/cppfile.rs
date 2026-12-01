@@ -1,19 +1,22 @@
-//! A C++ `FSFile*` from Rust: the byte and 32-bit primitives of the C++ class (its virtual `Read`/`Write`), through
-//! a table of one-statement C++ calls that File System.cpp registers once at start-up (`ee_fs_file_register`).
+//! A C++ `FSFile*` from Rust: the byte and 32-bit primitives of the C++ class (its virtual `Read`/`Write`).
 //! [`CppFile`] is an [`FsFile`] and an [`FsWrite`] over it, so any Rust body can read and write the C++ file it was
 //! handed (the memory file's and the chunk's loads and saves, the strings' `Load`/`Save`, the path manager's save).
+//! Since LLE/UI round 7 the calls are Rust's own: the object's kind ([`EeFsSpec::kind`], set by `FSMemoryFile`'s
+//! constructors) says which class's virtual the C++ call would have reached, an `FSFileSpec`'s (spec.rs, on its
+//! record) or an `FSMemoryFile`'s (memfile.rs, on its contents); File System.cpp's table of virtual calls is gone.
+//! The unit tests put a logging table in its place (`tests::with_file`).
 //!
 //! The text calls are the `char*` overloads (`UString::Load`/`Save` used them), the byte calls the `unsigned char*`
-//! ones; the C++ classes implement both the same way, but the calls stay the ones the C++ made.
+//! ones; the C++ classes implement both the same way.
 
 use std::ffi::{c_char, c_long, c_ulong, c_void};
-use std::sync::atomic::{AtomicPtr, Ordering};
 
 use crate::fs::file::{FsFile, FsWrite};
+use crate::fs::memfile::EeFsMemFile;
+use crate::fs::spec::{EeFsMemFileObj, EeFsSpec, EE_FS_KIND_MEMORY};
 
-/// The C++ `FSFile`'s calls (File System.cpp): each the one virtual call it names; the counts are the C++
-/// `unsigned long` out arguments.
-#[repr(C)]
+/// A C++ `FSFile`'s calls: each the one virtual call it names; the counts are the C++ `unsigned long` out
+/// arguments.
 pub struct EeFsFileCalls {
     /// `Read(uint32_t&)`.
     pub read_u32: unsafe extern "C" fn(file: *mut c_void, value: *mut u32) -> i32,
@@ -54,17 +57,231 @@ pub struct EeFsFileCalls {
     pub write_bool: unsafe extern "C" fn(file: *mut c_void, value: bool) -> i32,
 }
 
-static CALLS: AtomicPtr<EeFsFileCalls> = AtomicPtr::new(std::ptr::null_mut());
+// ---- the classes' virtuals by the object's kind
 
-/// Registers the C++ `FSFile` calls (File System.cpp's static initializer); returns true.
+/// The memory file's contents, if `file` is an `FSMemoryFile`.
 ///
 /// # Safety
-/// `calls` lives for the rest of the process.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_register(calls: *const EeFsFileCalls) -> bool {
-    CALLS.store(calls as *mut EeFsFileCalls, Ordering::Release);
-    true
+/// `file` is a live C++ `FSFile` (its record from the vtable pointer on).
+unsafe fn memory(file: *mut c_void) -> Option<*mut EeFsMemFile> {
+    // SAFETY: the function's contract
+    unsafe {
+        ((*(file as *const EeFsSpec)).kind == EE_FS_KIND_MEMORY).then(|| (*(file as *const EeFsMemFileObj)).state)
+    }
 }
+
+/// `Read(unsigned char*, length, read)` (also the `char*` overload); `read` NULL: the scalars' `ReadBytes`, whose
+/// short read is a failure.
+///
+/// # Safety
+/// `file` is a live C++ file, `out` valid for `length` bytes.
+#[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
+unsafe fn read(file: *mut c_void, out: *mut u8, length: c_ulong, read: *mut c_ulong) -> i32 {
+    // SAFETY: the function's contract
+    unsafe {
+        match (memory(file), read.is_null()) {
+            (Some(m), _) => crate::fs::ffi::ee_fs_mem_read(m, out, length as usize, read),
+            (None, false) => crate::fs::spec::ee_fs_spec_read(file as *const EeFsSpec, out, length, read) as i32,
+            (None, true) => crate::fs::spec::ee_fs_spec_read_value(file as *const EeFsSpec, out, length) as i32,
+        }
+    }
+}
+
+/// `Write(const unsigned char*, length, written)`; `written` NULL: the scalars' `WriteBytes`.
+///
+/// # Safety
+/// `file` is a live C++ file, `data` valid for `length` bytes.
+#[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
+unsafe fn write(file: *mut c_void, data: *const u8, length: c_ulong, written: *mut c_ulong) -> i32 {
+    // SAFETY: the function's contract
+    unsafe {
+        match (memory(file), written.is_null()) {
+            (Some(m), _) => crate::fs::ffi::ee_fs_mem_write(m, data, length as usize, written),
+            (None, false) => crate::fs::spec::ee_fs_spec_write(file as *const EeFsSpec, data, length, written) as i32,
+            (None, true) => crate::fs::spec::ee_fs_spec_write_value(file as *const EeFsSpec, data, length) as i32,
+        }
+    }
+}
+
+// ---- the other virtuals the engine's network objects call on a C++ file (LLE/UI round 7: were the C++ hosts'
+// calls in Network Engine.cpp): each the call an `FSFileSpec` or an `FSMemoryFile` makes, by the object's kind
+
+/// `Read(unsigned char*, length, read)` on a C++ file (see `read`).
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`, `out` valid for `length` bytes, `r` writable.
+pub unsafe fn file_read(file: *mut c_void, out: *mut u8, length: c_ulong, r: *mut c_ulong) -> i32 {
+    // SAFETY: the function's contract
+    unsafe { read(file, out, length, r) }
+}
+
+/// `Write(const unsigned char*, length, written)` on a C++ file (see `write`); `w` NULL: the scalars'.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`, `data` valid for `length` bytes.
+pub unsafe fn file_write(file: *mut c_void, data: *const u8, length: c_ulong, w: *mut c_ulong) -> i32 {
+    // SAFETY: the function's contract
+    unsafe { write(file, data, length, w) }
+}
+
+/// `Create()`: a memory file's `GetData() ? kErrorOK : kErrorFailed`, a disk file's create.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_create(file: *mut c_void) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory(file) {
+            Some(m) => {
+                if crate::fs::ffi::ee_fs_mem_data(m).is_null() {
+                    crate::lle_enums::ESError::kErrorFailed as c_long
+                } else {
+                    0
+                }
+            }
+            None => crate::fs::spec::ee_fs_spec_create(file as *mut EeFsSpec),
+        }
+    }
+}
+
+/// `Open(access)`.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_open(file: *mut c_void, access: c_ulong) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory(file) {
+            Some(m) => crate::fs::ffi::ee_fs_mem_open(m) as c_long,
+            None => crate::fs::spec::ee_fs_spec_open(file as *mut EeFsSpec, access),
+        }
+    }
+}
+
+/// `Close()` (a memory file's temporary disk copy closed too).
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_close(file: *mut c_void) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory(file) {
+            Some(m) => {
+                let o = file as *mut EeFsMemFileObj;
+                crate::fs::ffi::ee_fs_mem_close_disk(m, &mut (*o).spec.stream, &(*o).temporary_file_name) as c_long
+            }
+            None => crate::fs::spec::ee_fs_spec_close(file as *mut EeFsSpec),
+        }
+    }
+}
+
+/// `Delete()`.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_delete(file: *mut c_void) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory(file) {
+            Some(m) => crate::fs::ffi::ee_fs_mem_delete(m) as c_long,
+            None => crate::fs::spec::ee_fs_basic_delete(file as *const EeFsSpec),
+        }
+    }
+}
+
+/// `GetIsOpen()`.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_is_open(file: *mut c_void) -> bool {
+    // SAFETY: the function's contract
+    unsafe { is_open(file) }
+}
+
+/// `GetLength(outLength)`.
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`, `out` writable.
+pub unsafe fn file_length(file: *mut c_void, out: *mut c_ulong) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory(file) {
+            Some(m) => crate::fs::ffi::ee_fs_mem_get_length(m, out) as c_long,
+            None => crate::fs::spec::ee_fs_spec_get_length(file as *const EeFsSpec, out),
+        }
+    }
+}
+
+/// `GetFile()`'s text (the file name).
+///
+/// # Safety
+/// `file` is a live C++ `FSFile`.
+pub unsafe fn file_name(file: *mut c_void) -> *const c_char {
+    // SAFETY: the function's contract: the record's name string
+    unsafe { (*(file as *const EeFsSpec)).file.string() }
+}
+
+unsafe extern "C" fn read_value<T>(file: *mut c_void, value: *mut T) -> i32 {
+    // SAFETY: as `read`
+    unsafe { read(file, value.cast(), size_of::<T>() as c_ulong, std::ptr::null_mut()) }
+}
+unsafe extern "C" fn write_value<T>(file: *mut c_void, value: T) -> i32 {
+    // SAFETY: as `write`
+    unsafe { write(file, (&value as *const T).cast(), size_of::<T>() as c_ulong, std::ptr::null_mut()) }
+}
+unsafe extern "C" fn read_bytes(file: *mut c_void, out: *mut u8, length: c_ulong, r: *mut c_ulong) -> i32 {
+    // SAFETY: as `read`
+    unsafe { read(file, out, length, r) }
+}
+unsafe extern "C" fn read_text(file: *mut c_void, out: *mut c_char, length: c_ulong, r: *mut c_ulong) -> i32 {
+    // SAFETY: as `read`
+    unsafe { read(file, out.cast(), length, r) }
+}
+unsafe extern "C" fn write_bytes(file: *mut c_void, data: *const u8, length: c_ulong, w: *mut c_ulong) -> i32 {
+    // SAFETY: as `write`
+    unsafe { write(file, data, length, w) }
+}
+unsafe extern "C" fn write_text(file: *mut c_void, data: *const c_char, length: c_ulong, w: *mut c_ulong) -> i32 {
+    // SAFETY: as `write`
+    unsafe { write(file, data.cast(), length, w) }
+}
+unsafe extern "C" fn is_open(file: *mut c_void) -> bool {
+    // SAFETY: as `read` (a memory file is always open)
+    unsafe { memory(file).is_some() || (*(file as *const EeFsSpec)).is_open }
+}
+unsafe extern "C" fn read_bool(file: *mut c_void, value: *mut u8) -> i32 {
+    // SAFETY: as `read`: the bool's byte read in place (kept on a short read), any non-zero byte true
+    unsafe {
+        let status = read_value(file, value);
+        *value = u8::from(*value != 0);
+        status
+    }
+}
+unsafe extern "C" fn write_bool(file: *mut c_void, value: bool) -> i32 {
+    // SAFETY: as `write`
+    unsafe { write_value(file, u8::from(value)) }
+}
+
+/// The classes' calls.
+static CALLS: EeFsFileCalls = EeFsFileCalls {
+    read_u32: read_value::<u32>,
+    read_bytes,
+    read_text,
+    write_u32: write_value::<u32>,
+    write_bytes,
+    write_text,
+    read_i32: read_value::<i32>,
+    read_f32: read_value::<f32>,
+    write_i32: write_value::<i32>,
+    write_f32: write_value::<f32>,
+    read_u8: read_value::<u8>,
+    read_u16: read_value::<u16>,
+    write_u8: write_value::<u8>,
+    write_u16: write_value::<u16>,
+    is_open,
+    read_bool,
+    write_bool,
+};
 
 /// A C++ `FSFile*` (any subclass), read and written through its virtuals.
 #[derive(Clone, Copy, Debug)]
@@ -72,10 +289,11 @@ pub struct CppFile(pub *mut c_void);
 
 impl CppFile {
     fn calls(&self) -> &'static EeFsFileCalls {
-        let calls = CALLS.load(Ordering::Acquire);
-        assert!(!calls.is_null(), "the C++ FSFile calls are not registered (ee_fs_file_register)");
-        // SAFETY: registered once for the process (ee_fs_file_register's contract)
-        unsafe { &*calls }
+        #[cfg(test)]
+        if let Some(calls) = tests::table() {
+            return calls;
+        }
+        &CALLS
     }
     /// `Read(char*, length, read)`: the status and the count.
     pub fn read_text(&mut self, out: &mut [u8]) -> (i32, c_ulong) {
@@ -384,12 +602,20 @@ pub(crate) mod tests {
         write_bool,
     };
     static LOCK: Mutex<()> = Mutex::new(());
+    thread_local! {
+        /// Whether this test thread's files are the logging table's.
+        static USE_TABLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// The logging table, on a thread that ran [`with_file`].
+    pub(crate) fn table() -> Option<&'static EeFsFileCalls> {
+        USE_TABLE.with(|u| u.get()).then_some(&TABLE)
+    }
 
     /// Registers the test table and runs `f` on a file holding `data` (one test at a time).
     pub(crate) fn with_file<R>(data: &[u8], f: impl FnOnce(CppFile) -> R) -> (R, MemFile) {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // SAFETY: a static table
-        unsafe { ee_fs_file_register(&TABLE) };
+        USE_TABLE.with(|u| u.set(true));
         let mut m = MemFile { data: data.to_vec(), pos: 0, log: Vec::new() };
         let r = f(CppFile(&mut m as *mut MemFile as *mut c_void));
         (r, m)
@@ -460,5 +686,30 @@ pub(crate) mod tests {
         });
         assert_eq!(m.log, ["read_bool", "read_bool", "read_bool", "write_bool true"]);
         assert_eq!(&m.data[2..], &[1]);
+    }
+
+    #[test]
+    fn a_memory_file_is_read_and_written_by_its_kind() {
+        use crate::fs::ffi::{ee_fs_mem_free, ee_fs_mem_new, ee_fs_mem_set_position};
+        use crate::fs::spec::{EeFsMemFileObj, EeFsString, TempSpec, EE_FS_KIND_MEMORY};
+        let mut spec = TempSpec::new().into_inner();
+        spec.kind = EE_FS_KIND_MEMORY;
+        let state = ee_fs_mem_new(16, true, 1);
+        let mut o = EeFsMemFileObj { spec, temporary_file_name: EeFsString::with_capacity(4), state, owns_state: true };
+        let mut f = CppFile(&mut o as *mut EeFsMemFileObj as *mut c_void);
+        assert!(f.is_open());
+        assert_eq!(f.write_u32(0x0403_0201), 0);
+        assert_eq!(f.write_bool(true), 0);
+        assert_eq!(CppFile::write_text(&mut f, b"ab"), (0, 2));
+        // SAFETY: the live contents
+        unsafe { ee_fs_mem_set_position(state, 0, 0) };
+        let (mut v, mut b, mut t) = (0u32, false, [0u8; 2]);
+        assert_eq!(f.read_u32(&mut v), 0);
+        assert_eq!(f.read_bool(&mut b), 0);
+        assert_eq!(CppFile::read_text(&mut f, &mut t), (0, 2));
+        assert_eq!((v, b, &t), (0x0403_0201, true, b"ab"));
+        assert_ne!(f.read_u8(&mut 0), 0);
+        // SAFETY: made above
+        unsafe { ee_fs_mem_free(state) };
     }
 }

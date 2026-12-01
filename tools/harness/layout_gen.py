@@ -31,8 +31,7 @@ from ee import CLANG, MODULE_FLAGS   # noqa: E402
 # (module, unit): together they include every class the harness and the exe's member table read
 UNITS = [
     ("lle", "Low-Level Engine/User Interface/User Interface.cpp"),
-    ("lle", "Low-Level Engine/Graphics Engine/Graphics Engine.cpp"),
-    ("lle", "Low-Level Engine/Network Engine/Network Engine.cpp"),
+    ("exe", "Empire Earth/Communications/EEServer.cpp"),   # (the Network Engine's classes; its unit is gone)
     ("exe", "Empire Earth/Empire Earth/Empire Earth.cpp"),
     ("exe", "Empire Earth/Physics Thread/EEPhysics.cpp"),
     ("exe", "Empire Earth/AI Thread/EEComputerPlayer.cpp"),

@@ -483,6 +483,30 @@ pub unsafe extern "C" fn ee_won_lobbyevt_set_bytes(
     unsafe { (*evt).set_bytes(field, b) }
 }
 
+/// The game's references of a Rust-made event's objects (the C++ `LobbyEvtRefs`: `AddRef`, `Release`).
+unsafe extern "C" fn game_refs(op: EeWonLobbyEvtRef, obj: isize) {
+    crate::hostops::rc(op == EeWonLobbyEvtRef::AddRef, obj);
+}
+
+/// A Rust-made event's end: its Rust event freed (and unbound).
+unsafe fn free_made(evt: isize) {
+    // SAFETY: the maker's own event, freed once
+    unsafe { ee_won_lobbyevt_free(evt as *mut EeWonLobbyEvt) };
+}
+
+/// A new lobby event of type `ty` and class `kind` over its maker's values (`ee_won_lobbyevt_new`'s), made in Rust in
+/// the game (R6 WON lobby/net 45: the C++ makers' `new LobbyRustEvent(..)`): a Rust-made component event with no
+/// component whose subclass member (`LobbyRustEvent::mEvt`, WONLobbyEvents.h checks the offset) is the Rust event,
+/// bound to it so `of` finds it. No reference yet, as `new` gave it.
+pub(crate) fn new_event(ty: i32, kind: K, args: &[isize]) -> isize {
+    // SAFETY: the values as the kind's maker takes them (the callers' contract)
+    let evt = unsafe { ee_won_lobbyevt_new(kind, args.as_ptr(), args.len(), Some(game_refs)) };
+    let e = ee_won_gui::compobj::new_comp_event_ext(0, ty, 0, evt as isize, Some(free_made));
+    // SAFETY: the new event
+    unsafe { ee_won_lobbyevt_bind(evt, e as *mut c_void) };
+    e
+}
+
 /// The event bound to the C++ shell `shell` (a `ComponentEvent*`), when it is one.
 pub fn of(shell: isize) -> Option<*mut EeWonLobbyEvt> {
     shells().get(&(shell as usize)).map(|&e| e as *mut EeWonLobbyEvt)
@@ -523,6 +547,7 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
         O::ClientChangedClient | O::PlayerChangedClient => Read::Val(F::Client),
         O::EventGame => Read::Val(F::Game),
         O::EventGames => Read::Val(F::Games),
+        O::EventParam => Read::Val(F::Value),
         O::EvSetHandled => {
             let f = ctl_field(b)?;
             if matches!(f, C::AclHandled | C::AfHandled | C::SciHandled) {

@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
 
-use super::{cptr, h, hd, hf, hp, pa, ptr, Owned, O, P};
+use super::{cptr, h, hf, hp, pa, ptr, Owned, O, P};
 
 /// `keseOK`.
 const KESE_OK: i64 = 0;
@@ -207,12 +207,33 @@ extern "C" fn delete_game_objects(_shutdown: bool) {
     ee_gamecpp_startup_delete_game_objects();
 }
 
+/// The slots of `gEEGameUI` (ee/EEGameUI.h: function pointers the UI's units fill at static initialization) the
+/// start-up calls: mLoadIcons, mUnloadIcons, mReloadIcons (its `long` result unused), mMiniMapLoadMedia,
+/// mMiniMapUnloadMedia.
+const UI_LOAD_ICONS: usize = 2;
+const UI_UNLOAD_ICONS: usize = 3;
+const UI_RELOAD_ICONS: usize = 4;
+const UI_MINIMAP_LOAD_MEDIA: usize = 5;
+const UI_MINIMAP_UNLOAD_MEDIA: usize = 6;
+
+/// `gEEGameUI.<slot>()`.
+fn game_ui(slot: usize) {
+    let f = crate::gamecpp::globals::get!(gEEGameUI)[slot];
+    if slot == UI_RELOAD_ICONS {
+        // SAFETY: the `long (*)()` the UI's static initialization stored
+        unsafe { core::mem::transmute::<*mut c_void, extern "C" fn() -> c_long>(f)() };
+    } else {
+        // SAFETY: a `void (*)()` the UI's static initialization stored
+        unsafe { core::mem::transmute::<*mut c_void, extern "C" fn()>(f)() };
+    }
+}
+
 fn verify(ok: bool, line: i64) {
     h(O::Verify, 0, &[ok as i64, line]);
 }
 
 fn screen() -> i64 {
-    h(O::PrefScreenID, 0, &[])
+    super::rast::screen_index() as i64
 }
 
 /// The rasterizer's render states (EEInitializeGraphics, EEChangeGameScreen): fog off and black, white ambient
@@ -220,28 +241,31 @@ fn screen() -> i64 {
 /// specular, no z-buffer, less-equal z, dithering, the anti-aliasing and the vsync of the preferences, alpha testing
 /// above 0, the water ripple.
 fn render_states(screen: i64, projection: bool) {
-    h(O::RastSetFog, 0, &[0, screen]);
-    hf(O::RastSetFogColor, 0, &[screen], &[0.0, 0.0, 0.0]);
-    h(O::RastSetFogType, 0, &[0, screen]);
-    hf(O::RastSetAmbientColor, 0, &[screen], &[1.0, 1.0, 1.0]);
-    hf(O::RastSetAmbientIntensity, 0, &[screen], &[0.0]);
-    h(O::RastSetColorKeying, 0, &[1, screen]);
-    h(O::RastSetCullingCW, 0, &[]);
-    h(O::RastSetLighting, 0, &[1, screen]);
+    use ee_render::gestate::{GECompareFunction, GECullMode, GEZBufferMode};
+    let r = super::rast::rast_on(screen as c_ulong);
+    let settings = super::records::settings();
+    r.set_fog(0);
+    r.set_fog_color(&[0.0, 0.0, 0.0]);
+    r.set_fog_type(0);
+    r.set_ambient_color(&[1.0, 1.0, 1.0]);
+    r.set_ambient_intensity(0.0);
+    r.set_color_keying(1);
+    r.set_culling(GECullMode::kCullCW as u32);
+    r.set_lighting(1);
     if projection {
-        h(O::RastSetProjectionMode, 0, &[1, screen]);
+        r.set_projection_mode(1);
     }
-    h(O::RastSetShading, 0, &[1, screen]);
-    h(O::RastSetSpecular, 0, &[0, screen]);
-    h(O::RastSetZBufferOff, 0, &[screen]);
-    h(O::RastSetZCompareLessEqual, 0, &[screen]);
-    h(O::RastSetDithering, 0, &[1, screen]);
-    h(O::RastSetAntiAliasingPref, 0, &[screen]);
-    h(O::RastSetAlphaTesting, 0, &[1, screen]);
-    h(O::RastSetAlphaCompareGreater, 0, &[screen]);
-    hf(O::RastSetAlphaRef, 0, &[screen], &[0.0]);
-    h(O::RastSetVSyncPref, 0, &[screen]);
-    hf(O::RastSetWaterRipple, 0, &[], &START_WATER_RIPPLE);
+    r.set_shading(1);
+    r.set_specular(0);
+    r.set_z_buffer(GEZBufferMode::kZBufferDisabled as u32);
+    r.set_z_compare(GECompareFunction::kCompareLessEqual as u32);
+    r.set_dithering(1);
+    r.set_anti_aliasing(settings.mAntiAliasing as u32);
+    r.set_alpha_testing(1);
+    r.set_alpha_compare(GECompareFunction::kCompareGreater as u32);
+    r.set_alpha_ref(0.0);
+    r.set_wait_for_vsync(settings.mWaitForVSync);
+    r.set_water_ripple(&START_WATER_RIPPLE);
 }
 
 /// Waits for the graphics thread to pause after asking it to.
@@ -310,11 +334,11 @@ pub extern "C" fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
     }
     // every computer player's Lua AI gets the order as an event (the original's combat managers took it)
     for &cp in enemies.iter().rev() {
-        h(O::CpOnAttackPlayer, cp, &[pid(pl) as i64, 0]);
+        crate::ai_host::units_on_attack_player(cp as *mut std::ffi::c_void, pid(pl) as std::ffi::c_long, false);
     }
     if flag != 0 {
         for &cp in allies.iter().rev() {
-            h(O::CpOnAttackPlayer, cp, &[pid(pl) as i64, 1]);
+            crate::ai_host::units_on_attack_player(cp as *mut std::ffi::c_void, pid(pl) as std::ffi::c_long, true);
         }
     }
 }
@@ -345,7 +369,7 @@ pub extern "C" fn ee_gamecpp_startup_network_settings() {
 /// network, database, game objects and user interface initialised; false (after a message box) when the sound fails.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_part1() -> bool {
-    let r = h(O::RegisterShutdownMutex, 0, &[]);
+    let r = register_shutdown(super::entry::release_instance_mutex);
     verify(r == KESE_OK, 796);
     let r = i64::from(ee_base::ts::ee_ts_system_initialize());
     verify(r == KESE_OK, 805);
@@ -387,7 +411,7 @@ pub extern "C" fn ee_gamecpp_startup_part1() -> bool {
         ee_gamecpp_startup_game_objects();
         ee_gamecpp_startup_thread_fp();
         h(O::NewUserInterface, 0, &[]);
-        verify(h(O::UserInterfacePresent, 0, &[]) != 0, 853);
+        verify(crate::gamecpp::globals::have!(gUserInterface), 853);
     }
     initialized
 }
@@ -415,9 +439,8 @@ pub extern "C" fn ee_gamecpp_startup_graphics() {
     // SAFETY: a constant rectangle
     unsafe { ee_gamecpp_startup_game_view(&START_VIEW) };
     render_states(screen(), true);
-    for op in [O::NewRoTerrain, O::NewRoGroundShadows, O::NewRoUnits, O::NewRoWater, O::NewRoEffects] {
-        h(op, 0, &[]);
-    }
+    // the game's render objects (rts render_objects.rs: only the terrain's has state)
+    crate::rts::render_objects::new_terrain();
     let mut family = usize::MAX;
     for (k, &(f, bold, size, line)) in FONTS.iter().enumerate() {
         if f as usize != family {
@@ -467,10 +490,10 @@ pub(super) fn create_plane_models() {
 /// shadows' media.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_load_media() {
-    h(O::UiLoadIcons, 0, &[]);
-    h(O::UiMiniMapLoadMedia, 0, &[]);
+    game_ui(UI_LOAD_ICONS);
+    game_ui(UI_MINIMAP_LOAD_MEDIA);
     create_plane_models();
-    h(O::RoUnitsLoadMedia, 0, &[]);
+    super::ro_units::ee_gamecpp_ru_load_media();
     super::ro_views::ee_gamecpp_te_create_sky_model();
     // SAFETY: the render objects' rasterizer
     unsafe { ee_render::gfx::shadows::ee_gfx_ground_shadows_create(super::ro_raster::ee_gamecpp_ro_raster()) };
@@ -479,8 +502,8 @@ pub extern "C" fn ee_gamecpp_startup_load_media() {
 /// EEUnloadGameMedia: the same released.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_unload_media() {
-    h(O::UiUnloadIcons, 0, &[]);
-    h(O::UiMiniMapUnloadMedia, 0, &[]);
+    game_ui(UI_UNLOAD_ICONS);
+    game_ui(UI_MINIMAP_UNLOAD_MEDIA);
     // SAFETY: the render objects' rasterizer
     unsafe { ee_render::gfx::ffi::ee_gfx_effect_planes_release(super::ro_raster::ee_gamecpp_ro_raster()) };
     super::ro_units::ee_gamecpp_ru_release_media();
@@ -540,10 +563,10 @@ pub unsafe extern "C" fn ee_gamecpp_startup_game_view(rectangle: *const GeRectan
     let input = unsafe { *rectangle };
     let mut r = GeRectangle::default();
     if !crate::gamecpp::globals::get!(gFreeCamera) {
-        let width = h(O::GameWindowWidth, 0, &[]) as c_ulong as f32;
+        let width = (super::records::settings().mGameWindowWidth as i64) as c_ulong as f32;
         r.left = input.left * GAME_VIEW_SCALE_X * width;
         r.right = input.right * GAME_VIEW_SCALE_X * width;
-        let height = h(O::GameWindowHeight, 0, &[]) as c_ulong as f32;
+        let height = (super::records::settings().mGameWindowHeight as i64) as c_ulong as f32;
         r.top = input.top * GAME_VIEW_SCALE_Y * height;
         r.bottom = input.bottom * GAME_VIEW_SCALE_Y * height;
         h(O::RectRoundToNearest, 0, &[ptr(&mut r)]);
@@ -551,7 +574,10 @@ pub unsafe extern "C" fn ee_gamecpp_startup_game_view(rectangle: *const GeRectan
         r = input;
     }
     h(O::ViewportSetViewRectangle, 0, &[cptr(&r)]);
-    h(O::SceneFlagsClear, 0, &[]);
+    // gB529066 = false, gCameraFollowing = false, gB529068 = false
+    crate::gamecpp::globals::set!(gB529066, false);
+    crate::gamecpp::globals::set!(gCameraFollowing, false);
+    crate::gamecpp::globals::set!(gB529068, false);
 }
 
 /// EEInitializeThreads: the music manager, the mouse pointer, graphics, data preloading and physics threads; their
@@ -635,8 +661,8 @@ pub extern "C" fn ee_gamecpp_startup_stop_sounds() {
     if crate::gamecpp::globals::have!(gMusicManager) {
         h(O::MusicStop, 0, &[]);
     }
-    h(O::AmbientStop, 0, &[]);
-    h(O::AmbientSetEnabled, 0, &[0]);
+    super::ambient_io::game_stop_sounds();
+    super::ambient_io::game_set_enabled(false);
     h(O::SoundStopOneShots, 0, &[]);
 }
 
@@ -647,8 +673,8 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     pause_graphics();
     stop_physics_timer();
     h(O::GraphicsReleaseScene, 0, &[]);
-    h(O::GfxPostMessage50AAndWait, 0, &[]);
-    h(O::PreloadWaitForQueue, 0, &[]);
+    super::render_to::ee_gamecpp_gfx_post_50a_and_wait(crate::gamecpp::globals::get!(gGraphics));
+    crate::preload::ee_preload_wait_for_queue(crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
         h(O::CommDeleteDetached, 0, &[]);
     }
@@ -656,7 +682,7 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     h(O::WWriteLock, w, &[]);
     h(O::WorldClear, 0, &[]);
     h(O::GameStateClear, 0, &[]);
-    h(O::PhysPostInit, 0, &[]);
+    crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
     crate::gamecpp::records::g_fields().mGameScreenActive = false;
     h(O::WWriteUnlock, w, &[]);
 }
@@ -677,14 +703,15 @@ pub extern "C" fn ee_gamecpp_startup_menu_screen() {
     h(O::WindowRaise, 0, &[]);
     h(O::IsMouseResume, 0, &[]);
     h(O::IsKeyboardResume, 0, &[]);
-    h(O::RastClearStart, 0, &[screen]);
-    h(O::RastShowScene, 0, &[screen]);
+    let r = super::rast::rast_on(screen as c_ulong);
+    r.clear_black(&window_rect(&[0.0, 0.0], &[640.0, 480.0]));
+    r.show_scene();
     // the menus run at EEMenuWidth x EEMenuHeight (the original's 1024x768)
-    let (w, hgt) = (h(O::MenuWidth, 0, &[]), h(O::MenuHeight, 0, &[]));
+    let (w, hgt) = (super::posix_main::menu_width() as i64, super::posix_main::menu_height() as i64);
     ee_gamecpp_startup_change_screen(w as c_ulong, hgt as c_ulong, false);
     h(O::IsMouseSuspend, 0, &[]);
     h(O::IsKeyboardSuspend, 0, &[]);
-    h(O::RastSetVSyncPref, 0, &[screen]);
+    r.set_wait_for_vsync(super::records::settings().mWaitForVSync);
 }
 
 /// EEGraphicsShutdown: the models, textures and fonts released, the start-up video mode restored, the game window
@@ -705,17 +732,8 @@ pub extern "C" fn ee_gamecpp_startup_graphics_shutdown() {
     h(O::DuDevicesClear, 0, &[]);
     h(O::DeleteGameWindow, 0, &[]);
     super::effect_host::ee_gamecpp_fx_batch_delete();
-    h(O::RastDeactivate, 0, &[]);
-    for op in [
-        O::DeleteRoWater,
-        O::DeleteRoGroundShadows,
-        O::DeleteRo4C,
-        O::DeleteRoTerrain,
-        O::DeleteRoUnits,
-        O::DeleteRoEffects,
-    ] {
-        h(op, 0, &[]);
-    }
+    super::rast::rast().deactivate();
+    crate::rts::render_objects::new_user_interface(core::ptr::null_mut());
     h(O::DeleteTextureManager, 0, &[]);
     h(O::DeleteModelManager, 0, &[]);
 }
@@ -789,14 +807,14 @@ pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulo
         crate::rts::mouse_pointer::delete();
     }
     h(O::MouseRelease, 0, &[]);
-    if h(O::RastIsActivated, 0, &[]) != 0 {
+    if super::rast::rast().is_activated() {
         h(O::RastPrimaryClear, 0, &[screen, cptr(&window_rect(&origin, &old_end))]);
         h(O::RastSecondaryClear, 0, &[screen, cptr(&window_rect(&origin, &old_end))]);
         h(O::ScreenReleaseWindow, 0, &[]);
         super::effect_host::ee_gamecpp_fx_batch_delete();
-        h(O::RastDeactivate, 0, &[]);
+        super::rast::rast().deactivate();
     }
-    let r = h(O::RastActivate, 0, &[]);
+    let r = super::rast::rast().activate();
     verify(r == KESE_OK, 2978);
     super::effect_host::ee_gamecpp_fx_batch_create();
     let r = h(O::ScreenCapture, 0, &[]);
@@ -829,9 +847,9 @@ pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulo
     verify(r == KESE_OK, 3070);
     super::db_media::ee_gamecpp_db_button_reload();
     if crate::gamecpp::globals::get!(sIconsLoaded) {
-        h(O::UiReloadIcons, 0, &[]);
-        h(O::UiUnloadIcons, 0, &[]);
-        h(O::UiLoadIcons, 0, &[]);
+        game_ui(UI_RELOAD_ICONS);
+        game_ui(UI_UNLOAD_ICONS);
+        game_ui(UI_LOAD_ICONS);
     }
     if had_pointer {
         crate::rts::mouse_pointer::create();
@@ -847,51 +865,58 @@ pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulo
 }
 
 /// The settings' `mGameBitDepth`, `mTextureBitDepth`.
-fn game_bit_depth() -> i64 {
-    super::records::settings().mGameBitDepth as i64
+/// `gRasterizer = GERasterizer::GetRasterizer(index)`.
+fn select_rasterizer(index: usize) {
+    let rasterizer = ee_render::ge::rastobj::ee_ge_rast_list(3, std::ptr::null_mut(), index);
+    crate::gamecpp::globals::set!(gRasterizer, rasterizer);
 }
 
-fn texture_bit_depth() -> i64 {
-    super::records::settings().mTextureBitDepth as i64
+/// `GERasterizer::GetRasterizerCount()`.
+fn rasterizer_count() -> i64 {
+    ee_render::ge::rastobj::ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize as i64
 }
 
 /// EEInitializeDisplay: the graphics engine started, the preferred rasterizer picked, the screen, depths and
 /// resolution validated (800x600x16 as the fallback), the game window made and captured.
 #[no_mangle]
+#[inline(never)]
 pub extern "C" fn ee_gamecpp_startup_display() -> bool {
     let r = h(O::GeInitialize, 0, &[]);
     verify(r == KESE_OK, 3369);
     super::utilities::ee_gamecpp_enumerate_display_devices();
-    let count = h(O::DuRasterizerCount, 0, &[]) as c_ulong;
+    let count = rasterizer_count() as c_ulong;
     let mut k: c_ulong = 0;
     while k < count {
-        h(O::RasterizerSelect, 0, &[k as i64]);
+        select_rasterizer(k as usize);
         if h(O::RasterizerIsPreferred, 0, &[]) != 0 {
             break;
         }
         k += 1;
     }
-    if k < h(O::DuRasterizerCount, 0, &[]) as c_ulong {
-        h(O::RasterizerSelect, 0, &[k as i64]);
+    if k < rasterizer_count() as c_ulong {
+        select_rasterizer(k as usize);
     } else {
-        h(O::RasterizerSelect, 0, &[0]);
+        select_rasterizer(0);
         h(O::PrefSetRasterizerName, 0, &[]);
     }
-    let r = h(O::RastActivate, 0, &[]);
+    let r = super::rast::rast().activate();
     verify(r == KESE_OK, 3402);
-    if h(O::RastScreenCount, 0, &[]) <= (crate::gamecpp::records::settings().mScreenID as i64) {
-        h(O::SetScreenIndexZero, 0, &[]);
+    let settings = crate::gamecpp::records::settings();
+    if super::rast::rast().screen_count() as i64 <= settings.mScreenID as i64 {
+        settings.mScreenID = 0; // gScreenIndex = 0
     }
-    h(O::RastSetScreenID, 0, &[]);
-    // (a depth's validity is a C++ case: the test profile's overlay accepts and stores 32 where 16 is, build.py)
-    for (depth, valid, support, set16) in [
-        (game_bit_depth as fn() -> i64, O::PrefGameBitDepthValid, O::Screen32BitDevice, O::PrefSetGameBitDepth16),
-        (texture_bit_depth, O::PrefTextureBitDepthValid, O::Screen32BitTexture, O::PrefSetTextureBitDepth16),
-    ] {
-        let bits = depth();
-        if h(valid, 0, &[]) == 0 || (bits == 32 && h(support, 0, &[]) == 0) {
-            h(set16, 0, &[]);
-        }
+    super::rast::rast().set_screen_id(settings.mScreenID as c_ulong);
+    // a depth is 32 or 16 (TEST ONLY: the test profile's build, the `test_profile` feature, accepts and stores 32
+    // where 16 is)
+    const OTHER_DEPTH: c_long = if cfg!(feature = "test_profile") { 32 } else { 16 };
+    let valid = |bits: c_long| bits == 32 || bits == OTHER_DEPTH;
+    let s = crate::gamecpp::records::settings();
+    if !valid(s.mGameBitDepth) || (s.mGameBitDepth == 32 && h(O::Screen32BitDevice, 0, &[]) == 0) {
+        s.mGameBitDepth = OTHER_DEPTH;
+    }
+    let s = crate::gamecpp::records::settings();
+    if !valid(s.mTextureBitDepth) || (s.mTextureBitDepth == 32 && h(O::Screen32BitTexture, 0, &[]) == 0) {
+        s.mTextureBitDepth = OTHER_DEPTH;
     }
     // the game's resolution follows the UI scale (the display's logical size divided by it; windowed: of a window of
     // 80% of the display): the render scale fills the display's pixels
@@ -899,8 +924,8 @@ pub extern "C" fn ee_gamecpp_startup_display() -> bool {
     let modes = h(O::ScreenModeCount, 0, &[screen()]) as c_ulong;
     let mut mode = [0 as c_ulong; 5];
     let (w, hgt, bits) = (
-        h(O::GameWindowWidth, 0, &[]) as c_ulong,
-        h(O::GameWindowHeight, 0, &[]) as c_ulong,
+        (super::records::settings().mGameWindowWidth as i64) as c_ulong,
+        (super::records::settings().mGameWindowHeight as i64) as c_ulong,
         (crate::gamecpp::records::settings().mGameBitDepth as i64) as c_ulong,
     );
     let mut index: c_ulong = 0;
@@ -912,7 +937,11 @@ pub extern "C" fn ee_gamecpp_startup_display() -> bool {
         index += 1;
     }
     if modes <= index {
-        h(O::SetGameWindowFallback, 0, &[]);
+        let s = super::records::settings(); // gGameWindowWidth = 800, gGameWindowHeight = 600
+        s.mGameWindowWidth = 800;
+        s.mGameWindowHeight = 600;
+        // TEST ONLY: the test profile's fallback is 32-bit (the renderer runs on wgpu: tools/build.py RUST_FEATURES)
+        s.mGameBitDepth = if cfg!(feature = "test_profile") { 32 } else { 16 };
     }
     h(O::PrefSave, 0, &[]);
     super::effect_host::ee_gamecpp_fx_batch_create();
@@ -948,15 +977,21 @@ pub extern "C" fn ee_gamecpp_startup_display() -> bool {
 }
 
 /// EEInitializeSounds: the sound engine and the music conductor from the preferences and the sound manager; false
-/// if the sound engine fails.
+/// if the sound engine fails. Out of line: the legacy harness's audio guard and result observer name it
+/// (tools/harness/game_session.py, exe_boot.c --audio-entry).
 #[no_mangle]
+#[inline(never)]
 pub extern "C" fn ee_gamecpp_startup_sounds() -> bool {
     if h(O::SeInitialize, 0, &[]) != KESE_OK {
         return false;
     }
-    let r = h(O::MixerGet, 0, &[]);
+    let conductor =
+        core::ptr::addr_of_mut!(super::globals::gConductor).cast::<*mut ee_audio::sound::mixerobj::EeSoundMixer>();
+    // SAFETY: the conductor global's storage (the mixer's pointer is written there)
+    let r = i64::from(unsafe { ee_audio::sound::mixerobj::ee_sound_mixer_get(0, conductor) });
     verify(r == KESE_OK, 0x770);
-    let r = h(O::MixerUse, 0, &[]);
+    // SAFETY: the mixer just stored
+    let r = i64::from(unsafe { ee_audio::sound::mixerobj::ee_sound_mixer_use(*conductor) });
     verify(r == KESE_OK, 0x772);
     let r = h(O::ConductorSetChannelGroups, 0, &[8]);
     verify(r == KESE_OK, 0x775);
@@ -976,8 +1011,9 @@ pub extern "C" fn ee_gamecpp_startup_sounds() -> bool {
     let r = h(O::ConductorSetMusicFolder, folder.0, &[]);
     verify(r == KESE_OK, 0x7a4);
     h(O::NewSoundManager, 0, &[]);
-    verify(h(O::SoundManagerPresent, 0, &[]) != 0, 0x7a8);
-    let channels = h(O::SoundMaxChannels, 0, &[]) as c_ulong as f32 * hd(O::PrefMaxSounds, 0, &[], &[]);
+    verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);
+    let channels =
+        h(O::SoundMaxChannels, 0, &[]) as c_ulong as f32 * crate::gamecpp::records::settings().mMaxNumberOfSounds;
     let maximum = ee_base::math::um::lrintf(channels) as c_ulong;
     h(O::SoundSetMaxChannels, 0, &[if maximum < 8 { 8 } else { maximum as i64 }]);
     h(O::SoundSetMasterVolumePref, 0, &[]);
@@ -1000,52 +1036,101 @@ pub extern "C" fn ee_gamecpp_startup_delete_sound_manager() {
 /// A db table found (its text form: EEDbFindFile, the name `k` of db_text.rs's `DB_TABLE_FILES`) and loaded
 /// by its case; a failure stops the game (ESVerify at the original's lines: `line` the find, + 1 the file, + 3 the
 /// load).
-fn load_table(k: usize, load: O, line: i64) {
+fn load_table(k: usize, load: Load, line: i64) {
     let mut file: P = 0;
     let r = super::db_text::find_in_data_path(super::db_text::DB_TABLE_FILES[k], &mut file);
     verify(r == KESE_OK, line);
     verify(file != 0, line + 1);
-    let r = h(load, file, &[]);
+    let r = match load {
+        Load::Host(op) => h(op, file, &[]),
+        // SAFETY: the table's open file
+        Load::Rust(load) => i64::from(unsafe { load(file as *mut c_void) }),
+    };
     verify(r == KESE_OK, line + 3);
     h(O::FxFileSpecDelete, file, &[]);
 }
 
+/// A table's load: a C++ case (the C++ reads the file), or a Rust load of the file.
+#[derive(Clone, Copy)]
+enum Load {
+    Host(O),
+    Rust(unsafe extern "C" fn(*mut c_void) -> c_long),
+}
+use Load::Host;
+
+/// `EEButtonObject::Load` (db_media.rs).
+unsafe extern "C" fn load_buttons(file: *mut c_void) -> c_long {
+    super::db_media::ee_gamecpp_db_button_load(file)
+}
+/// `EEAnimal::Load` (db_media.rs).
+unsafe extern "C" fn load_animals(file: *mut c_void) -> c_long {
+    super::db_media::ee_gamecpp_db_animal_load(file)
+}
+
+/// `gCivPowersManager.Load` (the powers' records).
+unsafe extern "C" fn load_civ_powers(file: *mut c_void) -> c_long {
+    // (the screens' civilization FFI is out of the test build)
+    #[cfg(not(test))]
+    return crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 2);
+    #[cfg(test)]
+    {
+        let _ = file;
+        0
+    }
+}
+
+/// `gCivilizationManager.Load` (the categories, then the powers' category).
+unsafe extern "C" fn load_civilizations(file: *mut c_void) -> c_long {
+    // (the screens' civilization FFI is out of the test build)
+    #[cfg(not(test))]
+    return crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 0);
+    #[cfg(test)]
+    {
+        let _ = file;
+        0
+    }
+}
+
 /// The db tables in start-up order with the original's lines: the first group, then (after the events) the second,
 /// (after the terrain colours) the third.
-const TABLES_1: [(O, i64); 10] = [
-    (O::DbLoadStartingResources, 909),
-    (O::DbLoadUnitBehavior, 917),
-    (O::DbLoadSounds, 925),
-    (O::DbLoadGraphics, 933),
-    (O::DbLoadGfxEffects, 941),
-    (O::DbLoadMusic, 949),
-    (O::DbLoadWorld, 962),
-    (O::DbLoadFamily, 970),
-    (O::DbLoadButtons, 978),
-    (O::DbLoadTechTree, 986),
+const TABLES_1: [(Load, i64); 10] = [
+    (Host(O::DbLoadStartingResources), 909),
+    (Host(O::DbLoadUnitBehavior), 917),
+    (Load::Rust(crate::preload_media::ee_preload_load_sounds), 925),
+    (Load::Rust(crate::preload_media::ee_preload_load_graphic_objects), 933),
+    (Host(O::DbLoadGfxEffects), 941),
+    (Load::Rust(crate::preload_media::ee_preload_load_music), 949),
+    (Host(O::DbLoadWorld), 962),
+    (Host(O::DbLoadFamily), 970),
+    (Load::Rust(load_buttons), 978),
+    (Host(O::DbLoadTechTree), 986),
 ];
-const TABLES_2: [(O, i64); 4] =
-    [(O::DbLoadAnimals, 1006), (O::DbLoadColorTable, 1014), (O::DbLoadAIUnitTargeting, 1022), (O::DbLoadTerrain, 1030)];
-const TABLES_3: [(O, i64); 12] = [
-    (O::DbLoadTerrainType, 1042),
-    (O::DbLoadCliffTerrain, 1050),
-    (O::DbLoadCivPowers, 1058),
-    (O::DbLoadCivilization, 1066),
-    (O::DbLoadWeaponToHit, 1082),
-    (O::DbLoadCalamity, 1090),
-    (O::DbLoadUnitSet, 1098),
-    (O::DbLoadAreaEffect, 1106),
-    (O::DbLoadUpgrade, 1114),
-    (O::DbLoadCPBehavior, 1122),
-    (O::DbLoadGameVariant, 1130),
-    (O::DbLoadPremadeCivs, 1138),
+const TABLES_2: [(Load, i64); 4] = [
+    (Load::Rust(load_animals), 1006),
+    (Host(O::DbLoadColorTable), 1014),
+    (Host(O::DbLoadAIUnitTargeting), 1022),
+    (Host(O::DbLoadTerrain), 1030),
+];
+const TABLES_3: [(Load, i64); 12] = [
+    (Host(O::DbLoadTerrainType), 1042),
+    (Host(O::DbLoadCliffTerrain), 1050),
+    (Load::Rust(load_civ_powers), 1058),
+    (Load::Rust(load_civilizations), 1066),
+    (Host(O::DbLoadWeaponToHit), 1082),
+    (Host(O::DbLoadCalamity), 1090),
+    (Host(O::DbLoadUnitSet), 1098),
+    (Host(O::DbLoadAreaEffect), 1106),
+    (Host(O::DbLoadUpgrade), 1114),
+    (Host(O::DbLoadCPBehavior), 1122),
+    (Host(O::DbLoadGameVariant), 1130),
+    (Host(O::DbLoadPremadeCivs), 1138),
 ];
 
 /// EEInitializeDatabase: the rules and every db table in start-up order, the user folders (campaigns, saved games,
 /// scenarios, users) made, the ambient sounds loaded, the game pools sized and the database shutdown registered.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_database() {
-    h(O::LoadRules, 0, &[]);
+    super::db_text::ee_gamecpp_db_load_rules(crate::gamecpp::globals::get!(gDataPath));
     let mut k = 0usize;
     for (load, line) in TABLES_1 {
         load_table(k, load, line);
@@ -1066,7 +1151,7 @@ pub extern "C" fn ee_gamecpp_startup_database() {
         load_table(k, load, line);
         k += 1;
     }
-    let r = h(O::TerrainColorsLoad, 0, &[]);
+    let r = i64::from(super::db_media::ee_gamecpp_db_colors_load());
     verify(r == KESE_OK, 0x40e);
     for (load, line) in TABLES_3 {
         load_table(k, load, line);
@@ -1096,7 +1181,7 @@ pub extern "C" fn ee_gamecpp_startup_database() {
     let r = super::db_text::find_in_data_path(super::db_text::DB_AMBIENT_SOUNDS_FILE, &mut file);
     verify(r == KESE_OK, 0x4b3);
     verify(file != 0, 0x4b4);
-    h(O::AmbientLoad, file, &[]);
+    super::ambient_io::game_load(file as P);
     h(O::FxFileSpecDelete, file, &[]);
     let alarm = hp(O::SoundObjectGet, 0, &[SOUND_HOT_KEY_ALARM]);
     if alarm != 0 {
@@ -1129,8 +1214,9 @@ pub extern "C" fn ee_gamecpp_startup_game_pools() {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_game_objects() {
     ee_sim::rmap::object::ee_rmap_initialize_generators();
-    h(O::LobbyOptionsSetDefaults, 0, &[]);
-    h(O::WorldOptionsSetDefaults, 0, &[]);
+    super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut c_void);
+    let world = super::records::world_options_ptr(super::records::g_world());
+    super::options::ee_gamecpp_options_set_defaults(world as *mut c_void);
     h(O::InitPhysicsModels, 0, &[]);
     h(O::NewMouse, 0, &[]);
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
@@ -1148,14 +1234,14 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
         0,
     );
     h(O::NewUIManager, 0, &[]);
-    verify(h(O::UiManagerPresent, 0, &[]) != 0, 0x50a);
+    verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
     h(O::UiSetLeftHandedPref, 0, &[]);
     hf(O::UiSetBorderColors, 0, &[], &[0.34765625, 0.39453125, 0.390625, 0.69140625, 0.76171875, 0.7578125]);
     h(O::NewArtificialIntelligence, 0, &[]);
     verify(crate::gamecpp::globals::have!(gArtificialIntelligence), 0x514);
     h(O::NewCheatCodes, 0, &[]);
     verify(crate::gamecpp::globals::have!(gCheatCodes), 0x518);
-    let timer = h(O::NewGameTimer, 0, &[]);
+    let timer = ee_base::time::ee_time_timer_new(0, 0, true) as usize as i64;
     GAME_TIMER.store(timer as usize, Ordering::Relaxed);
     verify(timer != 0, 1876);
     let r = register_shutdown(delete_game_objects);
@@ -1166,7 +1252,10 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
 /// and the world and the game state cleared.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
-    h(O::DeleteGameTimer, GAME_TIMER.swap(0, Ordering::Relaxed) as P, &[]);
+    // SAFETY: the game timer made at start-up (or null)
+    unsafe {
+        ee_base::time::ee_time_timer_free(GAME_TIMER.swap(0, Ordering::Relaxed) as *mut ee_base::time::EeTimeTimer)
+    };
     h(O::ContinentsShutdown, 0, &[]);
     h(O::DeleteCheatCodes, 0, &[]);
     h(O::DeleteArtificialIntelligence, 0, &[]);
@@ -1198,31 +1287,28 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(shutdown: bool) {
     if alarm != 0 {
         h(O::FxSoundObjectUnload, hp(O::SoundObjectGet, 0, &[962]), &[]);
     }
-    h(O::AnimalsUnload, 0, &[]);
+    super::db_media::ee_gamecpp_db_animal_unload();
     h(O::AmbientClearSounds, 0, &[]);
     ee_sim::combat::damage_table::ee_combat_damage_table_clear();
     h(O::CalamityClassesDestroy, 0, &[shutdown as i64]);
     h(O::DatabaseObjectsClear, 0, &[]);
-    h(O::ButtonsUnload, 0, &[]);
+    super::db_media::ee_gamecpp_db_button_unload();
     crate::preload_media::ee_preload_unload_effects();
     crate::preload_media::ee_preload_delete_media_table();
     h(O::MusicObjectsClear, 0, &[]);
     crate::preload_media::ee_preload_unload_sounds();
-    for op in [
-        O::ColorTableUnload,
-        O::TargetingTableUnload,
-        O::TerrainTableUnload,
-        O::TerrainColorsUnload,
-        O::TerrainTypesUnload,
-        O::CliffTerrainUnload,
-        O::UpgradeTableUnload,
-        O::UnitBehaviorUnload,
-        O::StartingResourcesUnload,
-        O::GameVariantUnload,
-        O::WorldTableClear,
-    ] {
+    use ee_data::tables::{ee_data_list_clear, EeDataList};
+    ee_data_list_clear(EeDataList::Colors);
+    for op in [O::TargetingTableUnload, O::TerrainTableUnload] {
         h(op, 0, &[]);
     }
+    super::db_media::ee_gamecpp_db_colors_unload();
+    for op in [O::TerrainTypesUnload, O::CliffTerrainUnload, O::UpgradeTableUnload, O::UnitBehaviorUnload] {
+        h(op, 0, &[]);
+    }
+    h(O::StartingResourcesUnload, 0, &[]);
+    ee_data_list_clear(EeDataList::GameVariants);
+    h(O::WorldTableClear, 0, &[]);
     crate::tech_tree::host::ee_gamecpp_tech_unload_all(
         crate::tech_tree::objects::global_tree() as *mut std::ffi::c_void
     );
@@ -1231,12 +1317,16 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(shutdown: bool) {
     }
 }
 
-/// EELoadSound: a .wav or .mp3 sound loaded and started (a bare name tries .wav, then .mp3), registered as a
-/// one-shot when asked; the sample and the instance, -1 on failure.
+/// EELoadSound (was Empire Earth.cpp's; ee/EmpireEarth.h declares it): a .wav or .mp3 sound loaded and started (a
+/// bare name tries .wav, then .mp3), registered as a one-shot when asked; the sample and the instance, -1 on
+/// failure. Exported under the C++ function's symbol (MSVC's on Windows, Itanium's elsewhere: `const UString&`,
+/// `unsigned long`, `unsigned long&` x 2, `unsigned long`), so the C++ callers call it as before.
 ///
 /// # Safety
 /// `name` is a UString, `sample` and `instance` the caller's.
-#[no_mangle]
+/// cbindgen:ignore
+#[cfg_attr(windows, export_name = "?EELoadSound@@YAXAEBVUString@@KAEAK1K@Z")]
+#[cfg_attr(not(windows), export_name = "_Z11EELoadSoundRK7UStringmRmS2_m")]
 pub unsafe extern "C" fn ee_gamecpp_startup_load_sound(
     name: *const c_void,
     kind: c_ulong,

@@ -14,13 +14,20 @@
 #include "lle/UIForm.h"
 #include "rust/render/gfx.h"
 #include "lle/UIManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEUnit.h"
 #include "ee/EEUIManager.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEMouse.h"
+#include "platform/PlatWindow.h"
+#include "lle/GEColor.h"
+#include "lle/FSArchive.h"
+#include "lle/FSPath.h"
+#include "lle/Input System.h"
+#include "GEWindow.h"
+#include "rust/render/ge.h"
+#include "rust/render/dx7.h"
 #include "ee/EEGraphics.h"
 #include "lle/LowLevelEngine.h"
 #include "rust/render/gfx.h"
@@ -37,23 +44,20 @@
 #include "ee/EEPlayer.h"
 #include "ee/EEGraphicObject.h"
 #include "ee/EERenderLists.h"
-#include "ee/EERenderObject.h"
 #include "ee/EEUnitPicker.h"
 #include "ee/EEGhostUnit.h"
 #include "ee/EEDoppelganger.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEAmbientSoundManager.h"
 #include "ee/EEUICSelectUnits.h"
-#include "ee/EESEUICTriggerSelectUnits.h"
+#include "ee/EEUICSelectUnits.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEMusicManager.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEWheel.h"
-#include "ee/EEROGroundShadows.h"
 #include "ee/EEUIFSEBrushGroup.h"
-#include "ee/EEROTerrain.h"
-#include "ee/EEROUserInterface.h"
-#include "ee/EEROWater.h"
+#include "lle/Input System.h"
+#include "platform/PlatSim.h"
 #include "rust/game/gamecpp.h"
 #include "lle/GETextureCoordinate.h"
 
@@ -68,19 +72,90 @@
 // them, so the port has neither
 
 // Creates the game's graphics thread object for a screen (full screen as the screen is), with the frame lock
-// mode 0 and the message-queue-done event
-EEGraphics::EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, RTSMouse* inMouse, UIManager* inUIManager,
+// mode 0 and the message-queue-done event (rts graphics.rs, then gamecpp render_to.rs)
+EEGraphics::EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, EEMouse* inMouse, UIManager* inUIManager,
                        long inThreadPriority)
-    : RTSGraphics(inRasterizer, inScreen, inMouse, inUIManager,
-                  ee_dx7sc_flag(static_cast<const GEScreen*>(inRasterizer->GetScreen(inScreen))->mDX7, 1), inThreadPriority)
 {
-    ee_gamecpp_gfx_construct(this);
+    ee_rts_graphics_construct(this, inRasterizer, inScreen, inMouse, inUIManager,
+                              ee_dx7sc_flag(static_cast<const GEScreen*>(inRasterizer->GetScreen(inScreen))->mDX7, 1), inThreadPriority);
+}
+
+// ==== RTSGraphics.cpp =============================================================================================
+// C:\EEX\RTS Engine\Graphics\RTSGraphics.cpp (__FILE__ 0x4be990; a unit of its own until LLE/UI round 8 folded
+// RTSGraphics into EEGraphics). The bodies are Rust (rust/crates/ee_game/src/rts/graphics.rs); the shims below are
+// the C++ calls they make (one statement each). The original's addresses and the bodies' history: git history.
+
+// The thread: its passes are Rust; the Sleep(1) between them stays here. Win32 Sleep, not PlatSleep: the test
+// harness's time shim caps the frame rate at the Sleep import by the caller's return address (inside
+// EEGraphics::Main; tools/harness/timeshim.c), which a wrapper would hide
+unsigned long EEGraphics::Main(void* inGraphics)
+{
+    ee_rts_graphics_start(inGraphics);
+    while (ee_rts_graphics_pass(inGraphics))
+#ifdef _WIN32
+        Sleep(1);
+#else
+        PlatSleep(1);
+#endif
+    return 0;
+}
+
+// The shims graphics.rs calls (GraphicsCpp)
+extern "C" {
+unsigned long ee_rtsgcpp_main(void* inGraphics) { return EEGraphics::Main(inGraphics); }
+const char* ee_rtsgcpp_thread_name() { return gGraphicsThreadName; }
+long ee_rtsgcpp_raster_restore_all(GERasterizer* inRasterizer, unsigned long inScreen) { return (long)ee_dx7sc_restore_all(inRasterizer->GetScreen(inScreen)->mDX7); }
+bool ee_rtsgcpp_sim_mode() { return gPlatSimMode != 0; }
+bool ee_rtsgcpp_lobby_shown() { return EELobbyIsShown(); }
+void ee_rtsgcpp_lobby_lock() { EELobbyLock(); }
+void ee_rtsgcpp_lobby_unlock() { EELobbyUnlock(); }
+void ee_rtsgcpp_mouse_input_enter() { gMouse->mInputLock->Enter(); }
+void ee_rtsgcpp_mouse_input_leave() { gMouse->mInputLock->Leave(); }
+void ee_rtsgcpp_mouse_refresh_xy() { gISMouse->RefreshXY(); }
+void ee_rtsgcpp_mouse_update() { gMouse->Update(); }
+GESurface* ee_rtsgcpp_raster_secondary(GERasterizer* inRasterizer, unsigned long inScreen) { return inRasterizer->GetSecondarySurface(inScreen); }
+void ee_rtsgcpp_raster_vsync(GERasterizer* inRasterizer, bool inOn, unsigned long inScreen) { inRasterizer->SetWaitForVSync(inOn, inScreen); }
+void ee_rtsgcpp_raster_overdraw(GERasterizer* inRasterizer, bool inOn, unsigned long inScreen) { inRasterizer->SetDisplayOverdrawMode(inOn, inScreen); }
+void ee_rtsgcpp_raster_no_texture(GERasterizer* inRasterizer, bool inOn, unsigned long inScreen) { inRasterizer->SetDisplayNoTextureMode(inOn, inScreen); }
+void ee_rtsgcpp_raster_clear_view(GERasterizer* inRasterizer, unsigned long inScreen) { inRasterizer->Clear(GEColor(0.0f, 0.0f, 0.0f), inRasterizer->GetViewport(inScreen).GetViewRectangle(), inScreen); }
+void ee_rtsgcpp_raster_clear_rect(GERasterizer* inRasterizer, float inRight, float inBottom, unsigned long inScreen) { inRasterizer->Clear(GEColor(0.0f, 0.0f, 0.0f), GERectangle(0.0f, 0.0f, inRight, inBottom), inScreen); }
+long ee_rtsgcpp_raster_begin(GERasterizer* inRasterizer, GESurface* inSurface, unsigned long inScreen) { return (long)ee_dx7r_begin_scene(inRasterizer->mDX7, inSurface, inScreen); }
+long ee_rtsgcpp_raster_end(GERasterizer* inRasterizer, unsigned long inScreen) { return (long)ee_dx7r_end_scene(inRasterizer->mDX7, inScreen); }
+long ee_rtsgcpp_raster_show(GERasterizer* inRasterizer, unsigned long inScreen) { return inRasterizer->ShowScene(inScreen); }
+void ee_rtsgcpp_raster_alpha_ref_zero(GERasterizer* inRasterizer, unsigned long inScreen) { ee_dx7r_set_float(inRasterizer->mDX7, false, 0.0f, inScreen); }
+long ee_rtsgcpp_raster_create_surface(GERasterizer* inRasterizer, unsigned long inScreen, GESurfaceDescription* inDescription, GESurface** outSurface) { return inRasterizer->GetScreen(inScreen)->CreateSurface(*inDescription, outSurface); }
+GESurface* ee_rtsgcpp_surf_attached(GESurface* inSurface, unsigned long inIndex) { return inSurface->GetAttachedSurface(inIndex); }
+unsigned long ee_rtsgcpp_surf_attached_count(GESurface* inSurface) { return inSurface->GetAttachedSurfaceCount(); }
+unsigned long ee_rtsgcpp_surf_type(GESurface* inSurface) { return inSurface->GetType(); }
+void ee_rtsgcpp_surf_text_unlock(GESurface* inSurface) { (long)ee_dx7sf_text_lock(inSurface->mDX7, false); }
+unsigned long ee_rtsgcpp_surf_width(GESurface* inSurface) { return inSurface->GetWidth(); }
+unsigned long ee_rtsgcpp_surf_height(GESurface* inSurface) { return inSurface->GetHeight(); }
+unsigned long ee_rtsgcpp_surf_pixel_width(GESurface* inSurface) { return inSurface->GetPixelWidth(); }
+unsigned long ee_rtsgcpp_surf_pixel_height(GESurface* inSurface) { return inSurface->GetPixelHeight(); }
+float ee_rtsgcpp_surf_render_scale(GESurface* inSurface) { return ee_dx7sf_render_scale(static_cast<const GESurface*>(inSurface)->mDX7); }
+unsigned long ee_rtsgcpp_surf_pixel_format(GESurface* inSurface) { return inSurface->GetPixelFormat(); }
+unsigned long ee_rtsgcpp_surf_pixel_depth(GESurface* inSurface) { return inSurface->GetPixelDepth(); }
+void ee_rtsgcpp_surf_set_logical_size(GESurface* inSurface, unsigned long inWidth, unsigned long inHeight) { inSurface->SetLogicalSize(inWidth, inHeight); }
+long ee_rtsgcpp_surf_lock(GESurface* inSurface) { return (long)ee_dx7sf_lock(inSurface->mDX7); }
+void ee_rtsgcpp_surf_unlock(GESurface* inSurface) { (long)ee_dx7sf_unlock(inSurface->mDX7); }
+unsigned char* ee_rtsgcpp_surf_memory(GESurface* inSurface) { return inSurface->GetMemoryAddress(); }
+unsigned long ee_rtsgcpp_surf_bytes_per_row(GESurface* inSurface) { return inSurface->GetBytesPerRow(); }
+void ee_rtsgcpp_surf_dereference(GESurface* inSurface) { inSurface->Dereference(); }
+long ee_rtsgcpp_surf_copy(GESurface* inFrom, GESurface* inTo, float* inSource, float* inDestination) { return (long)ee_dx7sf_copy_to(inFrom->mDX7, inTo, reinterpret_cast<const float*>(&(*reinterpret_cast<GERectangle*>(inSource))), reinterpret_cast<const float*>(&(*reinterpret_cast<GERectangle*>(inDestination))), false); }
+void ee_rtsgcpp_lobby_surface_size(int* outWidth, int* outHeight) { EELobbyGetSurfaceSize(*outWidth, *outHeight); }
+void ee_rtsgcpp_lobby_set_presentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight) { EELobbySetPresentation(inScale, inLeft, inTop, inWidth, inHeight); }
+bool ee_rtsgcpp_lobby_lock_frame(EeRtsLobbyFrame* outFrame) { return EELobbyLockFrame(outFrame->pixels, outFrame->width, outFrame->height, outFrame->pitch, outFrame->logical_width, outFrame->logical_height, outFrame->serial); }
+void ee_rtsgcpp_lobby_unlock_frame() { EELobbyUnlockFrame(); }
+void ee_rtsgcpp_mouse_begin_frame(EEMouse* inMouse) { ee_rts_mouse_begin_frame(inMouse); }
+void ee_rtsgcpp_mouse_save_under(EEMouse* inMouse, GESurface* inSurface) { inMouse->SaveUnder(inSurface, GE2DPoint(0.0f, 0.0f)); }
+void ee_rtsgcpp_mouse_draw(EEMouse* inMouse, GESurface* inSurface) { inMouse->Draw(inSurface, GE2DPoint(0.0f, 0.0f)); }
+void ee_rtsgcpp_mouse_restore_under(EEMouse* inMouse, GESurface* inSurface) { inMouse->RestoreUnder(inSurface, GE2DPoint(0.0f, 0.0f), true); }
+void ee_rtsgcpp_mouse_end_frame(EEMouse* inMouse) { ee_rts_mouse_end_frame(inMouse); }
 }
 
 // ------------------------------------------------------------------------- the graphics bodies' C++ (gamecpp graphics.rs)
 
 #define P64(x) ((int64_t)(intptr_t)(x))
-#define GFX ((EEGraphics*)p)
 #define CAPTURE ((EEScreenCapture*)p)
 #define RU_TEXT ((GEText*)p)
 
@@ -91,18 +166,6 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::GfxLockMode: return P64(&GFX->mLockMode);
-    case O::GfxQueueDoneSet: GFX->mMessageQueueDone->Set();
-        break;
-    case O::GfxPostRedrawUI: GFX->PostRedrawUI();
-        break;
-    case O::RtsGfxFrameStarting: GFX->RTSGraphics::FrameStarting();
-        break;
-    case O::RtsGfxFrameDone: GFX->RTSGraphics::FrameDone();
-        break;
-    case O::RtsGfxHandleMessage: GFX->RTSGraphics::HandleMessage((unsigned long)a[0], (void*)a[1], (void*)a[2]);
-        break;
-    case O::RtsGfxRestoreSurfaces: return GFX->RTSGraphics::RestoreSurfaces();
     case O::UiCurrentFormPresent: return gUIManager->GetCurrentForm() != NULL;
     case O::UiRedrawAll: gUIManager->RedrawAll();
         break;
@@ -110,7 +173,6 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::UiUnlockForCopy: gUIManager->UnlockUIForCopyData();
         break;
-    case O::AntiAliasing: return gAntiAliasing;
     case O::WorldReadLock: gWorld.mLock->ReadLock();
         break;
     case O::WorldReadUnlock: gWorld.mLock->ReadUnlock();
@@ -119,13 +181,8 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::WorldWriteUnlock: gWorld.mLock->WriteUnlock();
         break;
-    case O::MouseBeginFrame: ee_rts_mouse_begin_frame(static_cast<RTSMouse*>(gMouse));
-        break;
     case O::MouseLoadScreenIndex: gMouse->Load(gRasterizer->GetScreen(gScreenIndex));
         break;
-    case O::MouseEndFrame: ee_rts_mouse_end_frame(static_cast<RTSMouse*>(gMouse));
-        break;
-    case O::TakeJpgScreenshots: return gTakeJPGScreenshots;
     case O::CaptureIsPostGame: return CAPTURE->mIsPostGame;
     case O::CaptureSave: CAPTURE->mSurface->Save(*(FSFileSpec*)a[0], (long)a[1]);
         break;
@@ -134,19 +191,9 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::FileSpecSetFileC: ((FSFileSpec*)p)->SetFile((const char*)a[0]);
         break;
     case O::FileSpecCreate: return ((FSFileSpec*)p)->Create();
-    // round 10, lane A's: the graphics object (gamecpp render_to.rs)
-    case O::GtQueueDoneCreate: return TSScheduler::CreateEvent(GFX->mMessageQueueDone) == keseOK;
-    case O::GtQueueDoneDestroy: TSScheduler::DestroyEvent(GFX->mMessageQueueDone);
-        break;
-    case O::GtQueueDoneWait: GFX->mMessageQueueDone->Wait(kTSWaitInfinite);
-        break;
-    case O::GtPost: return GFX->mThread->Post((unsigned long)a[0], NULL, NULL, true);
-    case O::GtMainViewport: return P64(&gViewport);
+    // round 10, lane A's: the screen capture (gamecpp render_to.rs)
     case O::RtCaptureWidth: return P64(&CAPTURE->mWidth);
     case O::RtCaptureSurface: return P64(&CAPTURE->mSurface);
-    case O::RtScreenIndex: return gScreenIndex;
-    case O::RtRender: GFX->Render(false, false);
-        break;
     case O::RtCaptureSetRenderTarget: CAPTURE->mSurface = gRasterizer->GetRenderTarget((unsigned long)a[0]);
         break;
     case O::RtViewportViewRectangle: *(GERectangle*)a[0] = gViewport.GetViewRectangle();
@@ -154,8 +201,6 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::RtViewportOrthoRectangle: *(GERectangle*)a[0] = gViewport.GetOrthographicRectangle();
         break;
     case O::RtSetViewportOrthoRectangle: gViewport.SetOrthographicRectangle(*(const GERectangle*)a[0]);
-        break;
-    case O::RtSetOrthographic: gOrthographicView = a[0] != 0;
         break;
     case O::RtTargetPixelFormat: return gRasterizer->GetRenderTarget((unsigned long)a[0])->GetPixelFormat();
     case O::RtTargetPixelDepth: return gRasterizer->GetRenderTarget((unsigned long)a[0])->GetPixelDepth();
@@ -190,7 +235,6 @@ double EECore10OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     }
 }
 #undef P64
-#undef GFX
 #undef CAPTURE
 #undef RU_TEXT
 
@@ -200,17 +244,92 @@ double EECore10OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 // file table 0x4be124 is this unit's .data. Unit flags: the exe's module set.
 // the extra mouse pointers' file table (0x4be124: 14 pointers in .data): gamecpp ro_views.rs
 
-// Creates the game's mouse with none of its 14 extra pointer images loaded (the frame's slots 10..23); port: its
+// Creates the game's mouse: the engine's part (the frame, the locks, the desktop's size, the defaults: the original's
+// RTSMouse ctor, rts mouse.rs), with none of its 14 extra pointer images loaded (the frame's slots 10..23); port: its
 // members are registered for the Rust readers (ee_gfx input_views.rs: the UI's)
 EEMouse::EEMouse()
 {
+    this->mFrame = ee_gfx_mouse_frame_new();
+    ee_rts_mouse_construct(this);
     EeGfxMouseView theView = {reinterpret_cast<EeGe2DPoint*>(&this->mPosition), reinterpret_cast<EeGeRectangle*>(&this->mBounds),
                               &this->mWheel, const_cast<long*>(&this->mPointer), const_cast<long*>(&this->mOverlay),
                               &this->mIsFrozen, const_cast<bool*>(&this->mShiftMode), &this->mSensitivity};
     ee_gfx_input_mouse_set(&theView);
 }
 
-// (the pointer loads and the frame's calls are Rust's: ee_game rts mouse.rs)
+// Drops the members' registration, then the engine's part (the locks (Rust), then the frame: the original's RTSMouse
+// dtor)
+EEMouse::~EEMouse()
+{
+    ee_gfx_input_mouse_set(NULL);
+    ee_rts_mouse_destruct(this);
+    ee_gfx_mouse_frame_free(this->mFrame);
+}
+
+// (the pointer loads and the frame's calls are Rust's: ee_game rts mouse.rs; the C++ they need follows, was
+// RTSMouse.cpp's)
+static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GERectangle) == sizeof(EeGeRectangle), "GE mirrors");
+static_assert(sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) && sizeof(GESurfaceDescription) == sizeof(EeGeSurfaceDescription), "mirrors");
+
+// 0x5297a8: the pointer textures' transparent colour (blue)
+static GEColor sTransparencyColor(0.0f, 0.0f, 1.0f);
+
+// The frame's one surface call of the C++ (ee_gfx mouse_frame.rs: the sizes, copies and references are Rust's)
+static void EEMouseDereference(void* inSurface) { static_cast<GESurface*>(inSurface)->Dereference(); }
+static const EeGfxMouseSurfaces kMouseSurfaces = {EEMouseDereference};
+
+
+void EEMouse::SaveUnder(GESurface* inSurface, const GE2DPoint& inOrigin) { (long)ee_gfx_mouse_frame_call(this->mFrame, &kMouseSurfaces, 1, inSurface,
+                                   reinterpret_cast<const EeGe2DPoint*>((&inOrigin)), (uint32_t)this->mPointer,
+                                   (uint32_t)this->mOverlay, false); }
+long EEMouse::RestoreUnder(GESurface* inSurface, const GE2DPoint& inOrigin, bool inIsWindowed) { return (long)ee_gfx_mouse_frame_call(this->mFrame, &kMouseSurfaces, 3, inSurface,
+                                   reinterpret_cast<const EeGe2DPoint*>((&inOrigin)), (uint32_t)this->mPointer,
+                                   (uint32_t)this->mOverlay, inIsWindowed); }
+void EEMouse::Draw(GESurface* inSurface, const GE2DPoint& inOrigin) { (long)ee_gfx_mouse_frame_call(this->mFrame, &kMouseSurfaces, 2, inSurface,
+                                   reinterpret_cast<const EeGe2DPoint*>((&inOrigin)), (uint32_t)this->mPointer,
+                                   (uint32_t)this->mOverlay, false); }
+// The shims mouse.rs calls (MouseCpp)
+extern "C" {
+EeRtsMouseFields* ee_rtsmcpp_fields(EEMouse* inMouse) { return inMouse; }
+long ee_rtsmcpp_frame_call(EEMouse* inMouse, uint32_t inOp, GESurface* inSurface, const GE2DPoint* inOrigin, bool inFlag) { return (long)ee_gfx_mouse_frame_call(inMouse->mFrame, &kMouseSurfaces, inOp, inSurface,
+                                   reinterpret_cast<const EeGe2DPoint*>(inOrigin), (uint32_t)inMouse->mPointer,
+                                   (uint32_t)inMouse->mOverlay, inFlag); }
+void ee_rtsmcpp_display_size(int32_t* outWidth, int32_t* outHeight) { PlatWindowGetDisplaySize(NULL, outWidth, outHeight); }
+const void* ee_rtsmcpp_is_mouse() { return gISMouse; }
+void ee_rtsmcpp_debug_out_long(const char* inFormat, long inValue) { ESDebugOut(inFormat, inValue); }
+void ee_rtsmcpp_screen_mode(GEScreen* inScreen, EeRtsVideoMode* outMode) { *reinterpret_cast<GEVideoMode*>(outMode) = inScreen->GetCurrentMode(); }
+long ee_rtsmcpp_screen_create_surface(GEScreen* inScreen, GESurfaceDescription* inDescription, GESurface** ioSurface) { return inScreen->CreateSurface(*inDescription, ioSurface); }
+long ee_rtsmcpp_pack_shift() { return GETextureManager::GetTexturePackLogicalShift(); }
+long ee_rtsmcpp_pack_drop() { return ee_ge_texpack_mip_levels_to_drop(); }
+UString* ee_rtsmcpp_text_new() { return new UString; }
+void ee_rtsmcpp_text_delete(UString* inText) { delete inText; }
+const char* ee_rtsmcpp_text_chars(UString* inText) { return *inText; }
+bool ee_rtsmcpp_pack_name(const char* inFile, UString* outName) { return GETextureManager::GetTexturePackName(UString(inFile), *outName); }
+long ee_rtsmcpp_find_text(GEScreen* inScreen, UString* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(*inName, *outFile); }
+long ee_rtsmcpp_find_file(GEScreen* inScreen, const char* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(UString(inName), *outFile); }
+long ee_rtsmcpp_file_open_read(FSFileSpec* inFile) { return inFile->Open(kFileAccessRead); }
+long ee_rtsmcpp_file_png_attributes(FSFileSpec* inFile, unsigned long* outWidth, unsigned long* outHeight, unsigned long* outDepth) { return GESurface::GetImageFileAttributes(*inFile, kImageFilePNG, *outWidth, *outHeight, *outDepth); }
+long ee_rtsmcpp_file_rewind(FSFileSpec* inFile) { return inFile->SetPosition(0, kFileOriginBegin, true); }
+long ee_rtsmcpp_file_close(FSFileSpec* inFile) { return inFile->Close(); }
+void ee_rtsmcpp_file_delete(FSFileSpec* inFile) { delete inFile; }
+long ee_rtsmcpp_surf_load_png(GESurface* inSurface, FSFileSpec* inFile) { return inSurface->Load(*inFile, kImageFilePNG); }
+unsigned long ee_rtsmcpp_surf_logical_shift(GESurface* inSurface) { return inSurface->GetLogicalShift(); }
+void ee_rtsmcpp_surf_set_logical_shift(GESurface* inSurface, unsigned long inShift) { inSurface->SetLogicalShift(inShift); }
+void ee_rtsmcpp_surf_set_transparency(GESurface* inSurface) { ee_dx7sf_set_transparency_color(inSurface->mDX7, reinterpret_cast<const float*>(&sTransparencyColor)); }
+}
+
+// The mouse pointer thread's C++ calls (ee_game rts mouse_pointer.rs PointerCpp; the thread was RTSMousePointer.cpp's
+// class, game headers round 8)
+extern UString gMousePointerThreadName;    // 0x52a240 (the thread's name; provisional name)
+extern "C" {
+const char* ee_rtsmpcpp_thread_name() { return gMousePointerThreadName; }
+void ee_rtsmpcpp_mouse_position(EEMouse* inMouse, EeGe2DPoint* outPosition) { *reinterpret_cast<GE2DPoint*>(outPosition) = inMouse->mPosition; }
+bool ee_rtsmpcpp_full_screen(GESurface* inSurface) { return ee_dx7sc_flag(static_cast<const GEScreen*>(inSurface->GetParentScreen())->mDX7, 1); }
+void ee_rtsmpcpp_client_origin(GEWindow* inWindow, EeGe2DPoint* outOrigin) { *reinterpret_cast<GE2DPoint*>(outOrigin) = inWindow->GetClientOrigin(); }
+void ee_rtsmpcpp_mouse_restore_at(EEMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->RestoreUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin), false); }
+void ee_rtsmpcpp_mouse_save_at(EEMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->SaveUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin)); }
+void ee_rtsmpcpp_mouse_draw_at(EEMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->Draw(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin)); }
+}
 
 // out of line from ee/EEMouse.h (its Rust function headers stay out of it)
 long EEMouse::Load(GEScreen* inScreen) { return ee_gamecpp_mo_load(this, inScreen); }
@@ -273,7 +392,6 @@ static EeGfxSceneFade sSceneFade = {1.0f, 1.0f, 0, 0.0f, 0.0f, 1, 1.0f, 0.0f, 0.
 // gB529068 (declared in ee/EEGraphics.h, ee/EmpireEarth.h): gamecpp globals.rs
 
 // The scene, the frame's lists, the lighting and the posts: gamecpp render_object.rs (EECore9OpA's cases below)
-void EEPostGraphicsAll() { ee_gamecpp_ro_post_render_objects(true); }
 
 // Returns the ghost unit's model through its player's upgrade of its unit class
 // (inline in the real header)
@@ -430,7 +548,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoUnitSidePart: return EEUnitClassOfKind<EE_CLASS_KIND_GATE>(RO_CX->mUnitClass)->IsSidePart(RO_CX);
     case O::RoTurretPartCount: return (int64_t)RO_CX->GetModel()->mTurretParts.size();
-    case O::RoUnitAreaEffectCount: return (int64_t)RO_CX->mAffectingAreaEffects.mItems.size();
+    case O::RoUnitAreaEffectCount: return (int64_t)RO_CX->mAffectingAreaEffects.mCount;
     case O::RoUnitAreaEffectKind: return RO_CX->mAffectingAreaEffects.mItems[a[0]]->mTemplate->mKind;
     case O::RoUnitAreaEffectStrength: return (long)ee_screens_ae_strength((uintptr_t)RO_CX->mAffectingAreaEffects.mItems[a[0]]);
     case O::RoComplexInView: return RO_UN->mComplexUnit->mPhysicalModel.Intersects(gViewport, gOrthographicView);
@@ -442,7 +560,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoClassUnitType: return RO_UC->GetUnitType();
     case O::RoScaffoldingModel: return RO_UC->mScaffoldingClass == NULL ? 0 : RO_P64(gWorld.mPlayers[a[0]]->GetUpgrade(RO_UC->mScaffoldingClass->GetUnitType())->mModel);
-    case O::RoGroupContains: return ((EEPlayer*)p)->mSelectedGroup->Contains(((EEUnit*)a[0])->GetComplexUnit());
+    case O::RoGroupContains: return ee_units_group_contains(((EEPlayer*)p)->mSelectedGroup, ((EEUnit*)a[0])->GetComplexUnit());
     case O::RoCivilizationUnchanged: return ((EEPlayer*)p)->mCivilization.GetUnchanged();
     case O::RoLabelCivilizationName: gU529030 = ((EEPlayer*)p)->mCivilization.mName;
         break;
@@ -498,14 +616,14 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoPickUnitUnreferenced: return RO_P64(gUnitPicker.PickUnitUnreferenced(gMouse->mPosition, 1));
     case O::RoMainSelectUnits: return RO_P64(dynamic_cast<EEUICSelectUnits*>(gUIManager->GetMainGameForm()->GetControl(kMainGameSelectUnits)));
     case O::RoEditorSelectUnits: return RO_P64(gUIManager->GetScenarioEditorForm() != NULL ? gUIManager->GetScenarioEditorForm()->GetSelectUnits() : NULL);
-    case O::RoTriggerSelectUnits: return RO_P64(dynamic_cast<EESEUICTriggerSelectUnits*>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS)));
+    case O::RoTriggerSelectUnits: return RO_P64(dynamic_cast<EEUICSelectUnits*>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS)));
     case O::RoSelectionIsDrawn: return ((EEUICSelectUnits*)p)->GetIsDrawn();
-    case O::RoTriggerSelectionIsDrawn: return ((EESEUICTriggerSelectUnits*)p)->GetIsDrawn();
+    case O::RoTriggerSelectionIsDrawn: return ((EEUICSelectUnits*)p)->GetIsDrawn();
     case O::RoPickUnits: ee_gamecpp_pz_box(&gUnitPicker, &(((EEUICSelectUnits*)p)->GetSelectionRectangle()), false, (EEPlayer*)a[0], 0, &gU4E9230);
         break;
     case O::RoPickUnitsInRectangle: ee_gamecpp_pz_box(&gUnitPicker, &(((EEUICSelectUnits*)p)->GetSelectionRectangle()), true, NULL, 0, &gU4E9230);
         break;
-    case O::RoPickTriggerUnitsInRectangle: ee_gamecpp_pz_box(&gUnitPicker, &(((EESEUICTriggerSelectUnits*)p)->GetSelectionRectangle()), true, NULL, 0, &gU4E9230);
+    case O::RoPickTriggerUnitsInRectangle: ee_gamecpp_pz_box(&gUnitPicker, &(((EEUICSelectUnits*)p)->GetSelectionRectangle()), true, NULL, 0, &gU4E9230);
         break;
     case O::RoAmbientCountUnit: ee_gamecpp_ambient_count_unit(&gAmbientSoundManager.mAnalyzer, (EEComplexUnit*)p);
         break;
@@ -571,21 +689,15 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoPlayerId: return ((EEPlayer*)p)->GetPlayerID();
     case O::RoViewedUnitId: return ((EEPlayer*)p)->mViewedUnit != NULL ? ((EEPlayer*)p)->mViewedUnit->GetUnitID() : 0;
     case O::RoSelectedViewedUnitId: return ((EEPlayer*)p)->mSelectedViewedUnit != NULL ? ((EEPlayer*)p)->mSelectedViewedUnit->GetUnitID() : 0;
-    case O::RoGroupContainsComplex: return ((EEPlayer*)p)->mSelectedGroup->Contains((EEComplexUnit*)a[0]);
+    case O::RoGroupContainsComplex: return ee_units_group_contains(((EEPlayer*)p)->mSelectedGroup, (EEComplexUnit*)a[0]);
     case O::RoCxFrame: return ((EEComplexUnit*)p)->mPhysicalModel.GetFrame();
     case O::RoCxCommandType: return ((EEComplexUnit*)p)->mCommand != NULL ? ((EEComplexUnit*)p)->mCommand->mType : 0;
-    case O::RoPostClearRenderObjects: gGraphics->PostClearRenderObjects();
-        break;
-    case O::RoPostPushRenderObject: gGraphics->PostPushRenderObject(a[0] == 0 ? gU565360 : a[0] == 1 ? gU56535C : a[0] == 2 ? gU565358 : a[0] == 3 ? gU565354 : a[0] == 4 ? gU565350 : gU56534C);
-        break;
     // round 11, lane A: the raster table and the opacity host (gamecpp ro_raster.rs)
     case O::RrModelDraw: return (int32_t)gRasterizer->Draw((GEModel*)p, gScreenIndex, f[0], gOrthographicView);
     case O::RrCreateModel: return RO_P64(gModelManager->CreateModel((uint32_t)a[0], (uint32_t)a[1], 1, 0, 1, (uint32_t)a[2], UString((const char*)a[3]), (uint32_t)a[4]));
     case O::RrCreateSubModel: return RO_P64((GEModel*)ee_ge_modman_create_sub(gModelManager->mRust, (unsigned long)((uint32_t)a[0]), (unsigned long)((uint32_t)a[1]), 1, 0, 1, 0, 0, 0, (GEModel*)a[2]));
     case O::RrDrawSky: return (int32_t)gRasterizer->DrawSky((GEModel*)p, gScreenIndex, 1.0f, a[0] != 0);
     case O::RrTexture32: return ee_dx7sc_flag(gRasterizer->GetScreen(gScreenIndex)->mDX7, 6);
-    case O::RrScreen: return (uint32_t)gScreenIndex;
-    case O::RrObjects: return RO_P64(GERasterizer::RustObjects(gRasterizer, (void**)a[0]));
     case O::RrOpacityOwn: return ee_units_ck_body(EE_UNITS_CK_DO_TRANSLUCENT, (uint64_t)(uintptr_t)(EEComplexUnit*)p, (uint64_t)a[1], a[0] != 0, 0) != 0;
     case O::RrModelCenter: *(GE3DPoint*)a[1] = RO_UN->GetModel()->mModels[a[0]]->GetCenterPoint();
         break;
@@ -634,25 +746,10 @@ double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
 #undef RO_TEXT
 #undef RO_GELINE
 
-// ==== EEROGroundShadows.cpp =======================================================================================
-// C:\EEX\Empire Earth\Graphics Thread\EEROGroundShadows.cpp (no __FILE__; name from the RTTI class). The ground
-// shadows' render object (vtable 0x4413f0): 0x111dae..0x11251f (ctor, ??_G, dtor, Virtual00, the static shadow
-// model's set-up, Virtual08, the two shadow passes, the space-tile test, the model's release); EEROTerrain.cpp's
-// init chains start at 0x11251f. The shared quad, the scene pass and both shadow passes are ee_gfx shadows.rs's
-// (RUST_PLAN R4.4): the C++ hands over the frame's render lists and draws the effects' ground pass.
-// Unit flags: the exe's module set.
-// the rasterizer as the Rust draws call it (EERenderObject.cpp)
-
-// Prepares the frame and fills the render lists of shadows and units
-void EEROGroundShadows::FrameStarting()
-{
-    ee_gamecpp_ro_fn10c036(static_cast<EERenderObject*>(this));
-    ee_gamecpp_ro_fill_render_lists(static_cast<EERenderObject*>(this));
-}
-
-// out of line from ee/EEROGroundShadows.h (its Rust function headers stay out of it)
-void EEROGroundShadows::RenderScene() { ee_gamecpp_gs_render_scene(); }
-
+// ==== EEROGroundShadows.cpp, EEROTerrain.cpp, EEROUnits.cpp, EEROWater.cpp, EEROEffects.cpp, EEROUserInterface.cpp ===
+// The render objects (RTSRenderObject > EERenderObject > six classes, each overriding the four frame slots) are kinds
+// since LLE/UI round 8: rust/crates/ee_game/src/rts/render_objects.rs (their passes: gamecpp ro_views.rs, ro_units.rs,
+// render_object.rs). What follows is EEROUnits.cpp's storage.
 // ==== EEROUnits.cpp ===============================================================================================
 // C:\EEX\Empire Earth\Graphics Thread\EEROUnits.cpp (__FILE__ 0x4be760). The units' render object (vtable 0x441bbc):
 // 0x114296..0x118741 (the player-colour key and eleven colour constants' init chains, ctor, ??_G, dtor, Virtual00,
@@ -661,8 +758,6 @@ void EEROGroundShadows::RenderScene() { ee_gamecpp_gs_render_scene(); }
 // The passes (the rings, the models, the placements, the bars, the labels), the media's textures and models and the
 // colour constants are ee_gfx ro_units.rs's (RUST_PLAN R4.4): the C++ hands the frame's render lists over as records
 // and keeps the bar rhombi and the line batch (LoadMedia 0x516a97's asserts carry their original __LINE__ 1823/1824).
-extern bool& gInterpolateFrames;             // 0x5308cf (the frames are interpolated; provisional name)
-extern long& gModelDetail;                   // 0x530898 (0: full opacity, 1: half, else opaque; provisional name)
 extern GEFont* gU531994;                    // 0x531994 (the labels' default font; before gFontTahoma10; provisional name)
 
 // the bars' rhombi (0x529508 the fill, 0x52950c its back) and the line batch (0x529478, new[]) (provisional names)
@@ -690,9 +785,6 @@ void GetScreenPoint(const GE3DPoint& inPoint, GE2DPoint& outPoint)
 // ------------------------------------------------------------------------- round 10, lane A: this file's C++ (gamecpp ro_units.rs)
 
 int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEDataTextFile.cpp
-extern unsigned long& gTextureMipLevelsToDrop;
-extern bool& gDrawClouds;                    // 0x5308d3
-extern bool& gTrilinearFilter;               // 0x5308da
 static_assert(sizeof(RTSColoredRectangle) == 5 * sizeof(long) + 4 * sizeof(float) && sizeof(RTSMapTileRun) == 4 * sizeof(long), "ro_views.rs ColoredRectangle, grid runs");
 
 #define RU_P64(x) ((int64_t)(intptr_t)(x))
@@ -709,8 +801,6 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     switch (inOp) {
     case O::RrBarDraw: return gRasterizer->Draw(sBars[a[0]], gScreenIndex);
     case O::RuMainViewport: return RU_P64(&gU4E8F08);
-    case O::RuInterpolateFrames: return gInterpolateFrames;
-    case O::RuModelDetail: return gModelDetail;
     case O::RuWindowWidth: return ee_ge_win_size(gGameWindow->mRust, false);
     case O::RuWindowHeight: return ee_ge_win_size(gGameWindow->mRust, true);
     case O::RuBarNew: sBars[a[0]] = new GERhombus;
@@ -776,26 +866,17 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::RlLinesCount: return (int64_t)gU529050.size();
     // the other render objects (gamecpp ro_views.rs)
     // the UI's render object
-    case O::GuCopyData: ((EEROUserInterface*)p)->mUIManager->CopyData();
-        break;
     case O::GuSelectedGroup: return RU_P64(((EEPlayer*)p)->mSelectedGroup);
-    case O::GuGroupFirstUnit: return RU_P64(((EESelectedGroup*)p)->GetFirstUnit());
+    case O::GuGroupFirstUnit: return RU_P64(static_cast<EEComplexUnit*>(ee_units_group_unit(((EESelectedGroup*)p), 0)));
     case O::GuCurrentViewedUnit: return RU_P64(gWorld.GetCurrentPlayer()->mSelectedViewedUnit);
     case O::GuMainUiState: return gUIManager->GetMainGameForm()->mUIState;
     case O::GuTargetWidth: return gRasterizer->GetRenderTarget(gScreenIndex)->GetWidth();
     case O::GuTargetHeight: return gRasterizer->GetRenderTarget(gScreenIndex)->GetHeight();
-    case O::GuDrawPolygons: ((EEROUserInterface*)p)->mUIManager->DrawPolygons();
-        break;
     // the ground shadows
-    case O::GsDrawGroundShadows: return gDrawGroundShadows;
     case O::GsShadowModel: return RU_P64(((EEGraphicObject*)p)->mShadowModel);
     case O::GsShadowTexture: return RU_P64(((EEGraphicObject*)p)->mShadowTexture);
     // the terrain
-    case O::TeMipLevelsToDrop: return gTextureMipLevelsToDrop;
-    case O::TeTrilinear: return gTrilinearFilter;
-    case O::TeDrawClouds: return gDrawClouds;
     case O::TeMapGridRuns: return (*(const RTSMapTileRun**)a[0] = gWorld.mMap->mU1955DC.data(), (int64_t)gWorld.mMap->mU1955DC.size());
-    case O::TeGridMode: return ((EEROTerrain*)p)->mGridMode;
     case O::TeDraw3DLine: gRasterizer->Draw3DLine(gU529050[a[0]].mPoints, gU529050[a[0]].mTexture, gU529050[a[0]].mWidth, gScreenIndex, false);
         break;
     // the snapshot
@@ -812,7 +893,6 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::SnBrushHighlightShown: return gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mIsHighlightShown;
     // RFIL
-    case O::RcPhysicsPresent: return gPhysics != NULL;
     default: return EECore10OpB5(inOp, p, a, f);
     }
     return 0;
@@ -824,7 +904,7 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 
 // ==== EEUnitPicker.cpp ============================================================================================
 // C:\EEX\Empire Earth\Graphics Thread\EEUnitPicker.cpp (__FILE__ 0x4be904). 0x118aa2..0x11a1cc: EEROWater's members
-// (vtable 0x441c10; no __FILE__ of its own, so they may be a unit of their own), the pick priority GetUnitPickPriority, then
+// (vtable 0x441c10; a render object kind now, rts render_objects.rs), the pick priority GetUnitPickPriority, then
 // EEUnitPicker (vtable 0x441c48): ctor (assert line 340), ??_G, the entries' vector deleting dtor, dtor, the pickers,
 // the frustum tests, the std template COMDATs (vector<EEUnitPickerHit>::push_back, fill) and GetFogFactor (the fog
 // factor the effects use). gUnitPicker's init chain sits at 0x10ab0e (before EERenderObject.cpp's chains). Unit
@@ -838,37 +918,6 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == sizeof(EeGe3DPoint) &&
               sizeof(GE3DPlane) == sizeof(EeGe3DPlane) && sizeof(GEViewport) == sizeof(EeGeViewport), "GE mirrors");
 
-// Creates the water's render object
-EEROWater::EEROWater()
-{
-}
-
-// Destroys the water's render object
-EEROWater::~EEROWater()
-{
-}
-
-// Advances the terrain's water animation
-void EEROWater::FrameStarting()
-{
-    gWorld.mMap->mTerrainMesh.UpdateWaterAnimation();
-}
-
-// Virtual04 and Virtual0C: one empty body, ICF-folded into 0xe123d (no address of their own here)
-void EEROWater::SceneStarting()
-{
-}
-
-// Draws the water unlit with fog, alpha-blended with z test only, then the effects' pass 6 (gamecpp ro_views.rs)
-void EEROWater::RenderScene()
-{
-    ee_gamecpp_wa_render_scene();
-}
-
-void EEROWater::FrameDone()
-{
-}
-
 // (GetUnitPickPriority 0x118xxx: its only caller was the picker's walk; ee_gfx pick.rs priority answers it there)
 
 // port (R5a.3): an entry's unit by its id; NULL once the unit has left the world (the original's reference kept it)
@@ -878,8 +927,7 @@ EEUnit* EEUnitPicker::GetEntryUnit(unsigned long inIndex)
 }
 
 // The picker's walks (ee_gfx pick_walk.rs: FindUnit, the box selection and its frustum test over the entries in
-// place and GEModel.cpp's model table) ask these (EeGfxPickHost; the context: the picker)
-const EeGePhysicalModels* GEPhysicalModelTable();
+// place and the model table, ee_ge_physical_table) ask these (EeGfxPickHost; the context: the picker)
 static_assert(sizeof(EEUnitPickerEntry) == sizeof(EeGfxPickEntry) && offsetof(EEUnitPickerEntry, mUnitID) == offsetof(EeGfxPickEntry, unit_id),
               "EEUnitPickerEntry");
 struct EEPickOps {
@@ -936,9 +984,8 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::PkUnitReference: PK_UN->Reference();
         break;
     case O::PkClassPickable: return PK_UN->mUnitClass->IsPickable();
-    case O::PkUnitTileX: return PK_UN->GetTileX();
     case O::PkCurrentPlayerAllied: return gWorld.GetCurrentPlayer()->IsAlly(PK_UN->GetPlayer());
-    case O::PkGroupNonEmpty: return gWorld.GetCurrentPlayer()->mSelectedGroup->GetNumUnits() != 0;
+    case O::PkGroupNonEmpty: return ee_units_group_len(gWorld.GetCurrentPlayer()->mSelectedGroup) != 0;
     case O::PkPushId: ((std::vector<unsigned long>*)p)->push_back((unsigned long)a[0]);
         break;
     case O::PkFogAttributes: gRasterizer->GetFogAttributes(*(GERFogAttributes*)a[0], gScreenIndex);
@@ -949,7 +996,6 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::PzOrthographic: return PK->mOrthographic;
     case O::PzShowHidden: return PK->mShowHiddenUnits != 0;
     case O::PzWindowWidth: return (uint32_t)gGameWindowWidth;
-    case O::PzModelTable: return PK_P64(GEPhysicalModelTable());
     case O::PzEntries: return PK_P64(PK->mEntries);
     case O::PzPlanesNew: return PK_P64(new std::vector<GE3DPlane>);
     case O::PzPlanesDelete: delete (std::vector<GE3DPlane>*)p;
@@ -1011,42 +1057,421 @@ EEUnit* EEUnitPicker::PickUnitUnreferenced(const GE2DPoint& inPoint, long inPref
 // The name tests, the speed and the update are ee_gfx effect_orbit.rs' (the prefixes "orbital_cw_" and "orbital_ccw_",
 // any case; the degrees between the prefix and the name's last '_')
 
-// Advances the orbiting part's angle by its speed over the tick, wrapped to -pi..pi
-void EEOrbital::Update()
-{
-    ee_gfx_orbital_update(&this->mAngle, this->mSpeed, gPhysics->GetTickSeconds());
-}
+// (Update is ee_gfx_orbital_update, called by EEUnitClass.cpp's orbital case)
 
 // out of line from ee/EEGraphicObject.h (its Rust function headers stay out of it)
 EEOrbital::EEOrbital(GEModel* inModel) { this->mSpeed = 0.0f; this->mAngle = 0.0f; this->mModel = NULL; ee_gamecpp_ov_orbital_init(this, inModel); }
 
 // out of line from ee/EEGraphics.h (its Rust function headers stay out of it)
-EEGraphics::~EEGraphics() { ee_gamecpp_gfx_destruct(this); }
-long EEGraphics::RestoreSurfaces() { return ee_gamecpp_gfx_restore_surfaces(this); }
-void EEGraphics::HandleMessage(unsigned long inMessage, void* inParameter1, void* inParameter2) { ee_gamecpp_gfx_handle_message(this, (uint32_t)inMessage, inParameter1, inParameter2); }
-void EEGraphics::FrameStarting() { ee_gamecpp_gfx_frame_starting(this); }
-void EEGraphics::FrameDone() { ee_gamecpp_gfx_frame_done(this); }
-void EEGraphics::SaveScreenShot(EEScreenCapture* inCapture) { ee_gamecpp_gfx_screenshot(this, inCapture); }
-void EEGraphics::RenderTo(EEScreenCapture* inCapture) { ee_gamecpp_gfx_render_to(this, inCapture); }
+EEGraphics::~EEGraphics() { ee_rts_graphics_destruct(this); }
 
-#include "ee/EEROUnits.h"
-#include "ee/EEROEffects.h"
-// out of line from ee/EEROUnits.h (its Rust function headers stay out of it)
-void EEROUnits::FrameStarting() { ee_gamecpp_ro_fill_render_lists(this); }
-void EEROUnits::RenderScene() { ee_gamecpp_ru_draw(false); }
-void EEROUnits::FrameDone() { ee_gamecpp_ru_frame_done(); }
-void EEROUnits::LoadMedia() { ee_gamecpp_ru_load_media(); }
+// ==== EEEffectHost.cpp ===========================================================================================
+// (a unit of its own until LLE/UI round 6, units.EXTRA_UNITS; its includes follow)
+// The effects' world (docs/RUST_PLAN.md R4.4; the graphics + LLE cluster's second round): the effects and their
+// manager are Rust objects (ee_gfx effect_obj.rs, ffi_manager.rs); this unit answers what they ask of the C++ world.
+// The effects' constructors' weapon points (the units' EECombatEffectWeaponPoint), the C++
+// objects an effect holds (its unit, graphic effect, models, graphic objects and sounds: their references, loads and
+// releases), the map's tiles and doppelgangers, the answers of the 3D kinds (EeGfxEffectAnswers3D: ee_gfx
+// effect_rising.rs and its kinds' modules) and of the 2D ones (EeGfxEffectAnswers2D: effect_2d.rs) that call the
+// units, sounds, area effects and the map, the damage controller's tick facts, the goal markers' questions, the TEST
+// ONLY captures' file and records, the effects' file over an FSFile, the particles' ground, the quad batches' arrays
+// and the battlefield decals' entry points. Since R4.4's twenty-fifth round one file for what was EEE3DRust.cpp and
+// EEE2DRust.cpp (the original's 60 effect leaves, deleted round by round), since the second cluster round also for
+// EEEffect.cpp, EEEffectManager.cpp and EEGraphicalGoalManager.cpp.
+#include <windows.h>
+#include <math.h>
+#include <utility>
 
-// out of line from ee/EEROEffects.h (its Rust function headers stay out of it)
-void EEROEffects::FrameStarting() { ee_gamecpp_ro_queue_effects(this); }
-void EEROEffects::SceneStarting() { ee_gamecpp_ov_effects_scene_starting(); }
+#include "lle/LowLevelEngine.h"
+#include "lle/GETextureCoordinate.h"
+#include "lle/GETextureManager.h"
+#include "lle/GEScreen.h"
+#include "lle/GEViewport.h"
+#include "lle/GERasterizer.h"
+#include "lle/GEMaterial.h"
+#include "lle/GEModel.h"
+#include "lle/SESoundManager.h"
 
-// out of line from ee/EEROTerrain.h (its Rust function headers stay out of it)
-void EEROTerrain::FrameStarting() { ee_gamecpp_te_frame_starting(this); }
-void EEROTerrain::RenderScene() { ee_gamecpp_te_render_scene(this); }
+#include "ee/EmpireEarth.h"
+#include "ee/EEMap.h"
+#include "ee/EEPlayer.h"
+#include "ee/EEWorld.h"
+#include "ee/EEPhysics.h"
+#include "ee/EEGraphics.h"
+#include "ee/EEGameSound.h"
+#include "ee/EEGraphicEffect.h"
+#include "ee/EEGraphicObject.h"
+#include "ee/EECombatFormulas.h"
+#include "ee/EEUnitClassKinds.h"
+#include "ee/EEDoppelgangerManager.h"
+#include "ee/EEGamePreferences.h"
+#include "lle/GEModelManager.h"
+#include "lle/FSArchive.h"
+#include "lle/FSPath.h"
+#include "ee/EEDatabaseTables.h"
+#include "ee/EEDoppelganger.h"
+#include "ee/EESoundObject.h"
+#include "ee/EEUGRust.h"
+#include "ee/EEAEManager.h"
+#include "ee/EESaveGameFiles.h"
+#include "rust/game/gamecpp.h"
 
-// out of line from ee/EEROUserInterface.h (its Rust function headers stay out of it; EEROUserInterface.cpp was folded away)
-#include "ee/EEROUserInterface.h"
-void EEROUserInterface::FrameStarting() { ee_gamecpp_gu_frame_starting(this); }
-void EEROUserInterface::SceneStarting() { ee_gamecpp_gu_scene_starting(); }
-void EEROUserInterface::RenderScene() { ee_gamecpp_gu_render_scene(this); }
+// The effects' meshes built in Rust (rust/crates/ee_render/src/gfx mesh.rs: the farm's, the volcano's) are stored
+// into a model's vertex and polygon arrays. Each record says which values its builder set; only those are stored
+// (the builders' later writes to a slot already won in Rust, as they did in the arrays): the raster table's store_mesh
+// into inModel's first vertex and polygon arrays.
+static void EEStoreMesh(GEModel* inModel, const EeGfxMeshVertex* inVertices, size_t inVertexCount,
+                        const EeGfxMeshTriangle* inTriangles, size_t inTriangleCount)
+{
+    GEVertexArray* theVertices = inModel->GetVertexArray(0);
+    for (unsigned long i = 0; i < inVertexCount; i++) {
+        const EeGfxMeshVertex& v = inVertices[i];
+        if (v.set & EE_GFX_MESH_POINT)
+            theVertices->SetPoint(GE3DPoint(v.point.mX, v.point.mY, v.point.mZ), i);
+        if (v.set & EE_GFX_MESH_NORMAL)
+            theVertices->SetNormal(GEVector(v.normal.mX, v.normal.mY, v.normal.mZ), i);
+        if (v.set & EE_GFX_MESH_COORD)
+            theVertices->SetTextureCoordinate(GETextureCoordinate(v.coord.u, v.coord.v), i);
+        if (v.set & EE_GFX_MESH_COLOR)
+            theVertices->SetColor(GEColor(v.color.red, v.color.green, v.color.blue), i);
+        if (v.set & EE_GFX_MESH_OPACITY)
+            theVertices->SetOpacity(v.opacity, i);
+    }
+    GEPolygonArray* thePolygons = inModel->GetPolygonArray(0);
+    for (unsigned long i = 0; i < inTriangleCount; i++) {
+        const EeGfxMeshTriangle& t = inTriangles[i];
+        if (t.set) {
+            thePolygons->SetVertexIndex1(i, t.v[0]);
+            thePolygons->SetVertexIndex2(i, t.v[1]);
+            thePolygons->SetVertexIndex3(i, t.v[2]);
+        }
+    }
+}
+
+class EEComplexUnit;
+// 0x23cee2 (EERenderLists.h): the unit's draw opacity (the farm's)
+
+// the classes are not standard-layout; offsetof of a non-virtual base's member is the member's place in every object
+#if defined(__clang__)
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+#endif
+
+// The effects' layout, world and manager world: gamecpp fx_world.rs (EECore9OpB's round 11 cases below) registers them before
+// main; the physical model's scale and frame are GEPhysicalModel's friend's (here)
+void EEGfxObjectLayoutRegister()
+{
+    ee_gamecpp_fw_register(offsetof(EEComplexUnit, mPhysicalModel) + offsetof(GEPhysicalModel, mScale), offsetof(EEComplexUnit, mPhysicalModel) + offsetof(GEPhysicalModel, mFrame));
+}
+
+namespace {
+const bool kRegistered = (EEGfxObjectLayoutRegister(), true);
+}
+
+// the weather storms' (EEEMStorm's): every tile one step towards its place around the new centre, the storm
+// recentred on the terrain there; the tiles' bounds (gamecpp ro_views.rs over ee_gfx effect_storm.rs)
+void EEEffect::Move(const U2DPoint<long>& inCenter, U2DRectangle<long>& outBounds)
+{
+    ee_gamecpp_fx_storm_move(this, inCenter.mX, inCenter.mY, reinterpret_cast<EeGameCppTileBounds*>(&outBounds));
+}
+
+U2DPoint<long> EEEffect::GetCenterPoint() const
+{
+    return U2DPoint<long>(this->mRecord->storm.center_x, this->mRecord->storm.center_y);
+}
+
+// The quad batches' arrays (the camera batch's vertices 0x4e8db8, the ground batch's 0x4e8da8 and their polygons
+// 0x4e8df0: two triangles a quad); their textures, counts, alpha references, quads, flushes and draws are ee_gfx
+// effect_batch.rs's, the shared plane models (0x4e8df4, 0x4e8df8) too. The GE value classes pass as their mirrors.
+static GEVertexArray* sEffectVertices[2];
+static GEPolygonArray* sEffectPolygons;
+
+// Places up to N shell-hole decals of the unit's class around a point (ambient effects on; ee_gfx
+// effect_placement.rs over the manager's list); the first one renews a decal already on that spot instead, unless
+// its scatter roll moves it
+void EEPlaceImpactDecal(EEComplexUnit* inUnit, GE3DPoint& inLocation)
+{
+    ee_gamecpp_fx_place_impact_decal(inUnit, reinterpret_cast<const EeGe3DPoint*>(&inLocation));
+}
+
+
+// ------------------------------------------------------------------------- round 9, lane B: this file's bodies' C++
+
+// the map's cases (EEMap.cpp), then lane C's
+int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
+
+// the C++ calls and members of this file's bodies in Rust (gamecpp; EeGameCpp's lane B section): one statement each
+// the constants the Rust names (gamecpp effect_host.rs)
+// (its constants are checked against the headers by gamecpp cpp_consts_tests.rs)
+static_assert(sizeof(GEColor) == sizeof(EeGfxColor) && sizeof(GEVector) == sizeof(EeGeVector) &&
+                  sizeof(EETileCoordinate) == 2 * sizeof(long) && sizeof(GESurfaceDescription) == 9 * sizeof(unsigned long),
+              "gamecpp effect_host.rs: the values the Rust passes by address");
+
+#define P64(x) ((int64_t)(intptr_t)(x))
+#define FXPT(i) (*(GE3DPoint*)a[i])
+#define FXUN ((EEUnit*)p)
+#define FXCX ((EEComplexUnit*)p)
+#define FXQUAD ((const EeGfxEffectQuad*)a[1])
+#define M ((EEMap*)p)
+
+// round 11, lane A: the effects' world tables' layout (gamecpp fx_world.rs)
+
+// where Base sits in a Derived object (a cast of a made-up address: nothing is read)
+#define FW_BASE(D, B) ((int64_t)(reinterpret_cast<uintptr_t>(static_cast<B*>(reinterpret_cast<D*>((uintptr_t)0x10000))) - 0x10000))
+#define FW_GOBJ(m) offsetof(EEGraphicObject, m)
+static_assert(sizeof(std::vector<EETurretPart*>) == 3 * sizeof(void*), "fx_world.rs: a vector is three words");
+static_assert(offsetof(EEGraphicEffect, mLinkedEffect3) == offsetof(EEGraphicEffect, mLinkedEffect1) + 2 * sizeof(void*), "the links in order");
+static_assert(sizeof(EEEffectHandle) == sizeof(uint32_t) && sizeof(U2DPoint<long>) == 2 * sizeof(long), "fx_world.rs: the handles and tiles");
+
+int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
+{
+    typedef EeGameCpp O;
+    switch (inOp) {
+    // the storms' map, the terrain under a volcano and a farm
+    case O::FxTileTerrainType: return ((EEMapTile*)p)->mTerrainType;
+    case O::FxLandRipple: return P64(EEGraphicEffect::Get(kGraphicEffectLandRipple));
+    case O::FxWorldPlacedEffect: return gWorld.GetEffectManager()->CreatePlacedEffect(FXPT(0), (EEGraphicEffect*)a[1], NULL);
+    case O::FxTerrainColor: *(GEColor*)a[2] = EETerrainTable::Get(gWorld.mMap->mTerrainMesh.GetTextureSetID((unsigned long)a[0], (unsigned long)a[1]))->mColor;
+        break;
+    case O::FxVertexColor: *(GEColor*)a[3] = gWorld.mMap->GetVertexColor((long)a[0], (long)a[1], (long)a[2]);
+        break;
+    case O::FxVertexNormal: *(GEVector*)a[2] = *gWorld.mMap->mTerrainMesh.GetVertexNormal((unsigned long)a[0], (unsigned long)a[1]);
+        break;
+    // the sounds
+    case O::FxComputeSound: EEComputeSoundParameters(f[0], FXPT(0), *(float*)a[1], *(float*)a[2], *(float*)a[3], f[1]);
+        break;
+    case O::FxPlayAnimationSound: return P64(PlayAnimationSound(FXPT(0), (EEGraphicObject*)a[1], 0, (SESMInstanceNode*)a[2], (unsigned long)a[3], a[4] != 0));
+    case O::FxPlayNodeNamed: return P64(gSoundManager->PlayAndReturnReferencedNode(((EESoundObject*)p)->GetSampleID(), ((EESoundObject*)p)->GetVolume(), 0.0f, 1.0f, ((EESoundObject*)p)->GetLooping(), (char*)a[0]));
+    case O::FxSoundStop: gSoundManager->Stop((SESMInstanceNode*)p, false);
+        break;
+    case O::FxSoundObjectUnload: ((EESoundObject*)p)->UnloadMedia();
+        break;
+    case O::FxSoundObjectLoad: ((EESoundObject*)p)->LoadMedia();
+        break;
+    // the units, their classes, players and goals
+    case O::FxCxGetClass: return P64(FXCX->GetClass());
+    case O::FxGatePart: return P64(EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)p)->GetPart((EEComplexUnit*)a[0], (long)a[1]));
+    case O::FxDynComplex: return P64(EEUnitCast<EEComplexUnit>(FXUN));
+    case O::FxIsFoundation: return FXCX->IsFoundation();
+    case O::FxCxIsSidePart: return FXCX->GetClass()->IsSidePart(FXCX);
+    case O::FxCxTileX: return FXCX->GetTileX();
+    case O::FxCxTileY: return FXCX->GetTileY();
+    case O::FxUnitTile: return P64(FXUN->mTile);
+    case O::FxDoppelgangerGet: return P64(gDoppelgangerManager.GetDoppelganger(static_cast<EETile*>(((EEUnit*)a[0])->mTile), (EEUnit*)a[0], (unsigned long)a[1]));
+    case O::FxDoppelgangerIsBuilt: return ((EEDoppelganger*)p)->IsBuilt();
+    case O::FxHasDoppelganger: return gDoppelgangerManager.HasDoppelganger((EEMapTile*)p, (EEUnit*)a[0], gWorld.mCurrentPlayer);
+    case O::FxUnitOpacity: ee_units_ck_body(EE_UNITS_CK_DO_TRANSLUCENT, (uint64_t)(uintptr_t)FXCX, (uint64_t)a[0], 0, 0);
+        break;
+    case O::FxGeffObject: return P64(((EEGraphicEffect*)p)->mGraphicObject);
+    case O::FxGeffLinked2: return P64(((EEGraphicEffect*)p)->GetLinkedEffect2());
+    case O::FxGeffLinked1TagKind: return ((EEGraphicEffect*)p)->GetLinkedEffect1()->mTagPointKind;
+    case O::FxQueueGoalCount: return (int64_t)FXCX->mGoalQueues[a[0]].mGoals.size();
+    case O::FxQueueGoalAt: return P64(FXCX->mGoalQueues[a[0]].mGoals[a[1]]);
+    case O::FxQueueGoalGetAt: return P64(FXCX->mGoalQueues[a[0]].GetGoalAt((unsigned long)a[1]));
+    case O::FxLocationGoalCast: return P64(EELocationGoalCast((EEUnitGoal*)p));
+    case O::FxLoadGarrisonCast: return P64(EELoadGarrisonGoalCast((EEUnitGoal*)p));
+    case O::FxAttackUnitCast: return P64(EEAttackUnitCast((EEUnitGoal*)p));
+    case O::FxGoalForcedMove: return ((EEUGRust*)p)->GetIsForcedMove();
+    case O::FxGoalAutoWaypoint: return EELocationGoalCast((EEUnitGoal*)p)->GetIsAutoWaypoint();
+    case O::FxGoalLocation: ((EEUnitGoal*)p)->GetGoalLocation(FXPT(0));
+        break;
+    case O::FxGoalLoadContainer: return P64(((EEUGRust*)p)->GetLoadContainer());
+    case O::FxGoalAttackTarget: return P64(((EEUGRust*)p)->GetAttackTarget());
+    case O::FxCxFnE123D: FXCX->FnE123D();
+        break;
+    case O::FxCxGetAnimation: return FXCX->GetAnimation();
+    case O::FxCxIsCloaked: return FXCX->GetIsCloaked();
+    case O::FxCxGetPlayer: return P64(FXCX->GetPlayer());
+    case O::FxUnGetHitPoints: return FXUN->GetHitPoints();
+    case O::FxUnMaxHitPoints: return FXUN->GetStats()->GetMaxHitPoints();
+    case O::FxTileVisibleTo: return ((EEMapTile*)p)->IsVisibleTo((EEPlayer*)a[0]);
+    case O::FxTileSeenBy: return ((EEMapTile*)p)->IsSeenBy((EEPlayer*)a[0]);
+    case O::FxPlIsAlly: return ((EEPlayer*)p)->IsAlly((EEPlayer*)a[0]);
+    case O::FxGroupHasType: return ee_units_group_get((EESelectedGroup*)p, 1, (long)(unsigned long)a[0]) != 0;
+    case O::FxGroupUnit: return P64(static_cast<EEComplexUnit*>(ee_units_group_unit(((EESelectedGroup*)p), (unsigned long)a[0])));
+    case O::FxGroupNumUnits: return ee_units_group_len((EESelectedGroup*)p);
+    case O::FxVisibleBottomLeft: gWorld.GetMap()->mTerrainMesh.GetTerrainVisibleBottomLeftIndices(*(unsigned long*)a[0], *(unsigned long*)a[1]);
+        break;
+    case O::FxVisibleDimensions: gWorld.GetMap()->mTerrainMesh.GetTerrainVisibleTileDimensions(*(unsigned long*)a[0], *(unsigned long*)a[1]);
+        break;
+    // the models, their tag points, the weapon point
+    case O::FxTagPoints: return P64(((EEModel*)p)->GetTagPoints((unsigned long)a[0], (long)a[1]));
+    case O::FxModelTagList: return P64(((EEModel*)p)->mTagPoints[a[0]]);
+    case O::FxTagCount: return ((EETagPointList*)p)->GetNumTagPoints();
+    case O::FxWeaponPoint: EECombatEffectWeaponPoint((long)a[0], FXCX, (EEModel*)a[1], (EETagPointList*)a[2], a[3] != 0, FXPT(4));
+        break;
+    // the volcano's image and model
+    case O::FxCreateSurface: return gRasterizer->GetScreen(gScreenIndex)->CreateSurface(*(GESurfaceDescription*)a[0], (GESurface**)a[1]);
+    case O::FxFindTexture: return ((FSPath*)ee_ge_texman_path(gTextureManager->mRust))->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
+    case O::FxSurfaceLoadPng: ((GESurface*)p)->Load(*(FSFileSpec*)a[0], kImageFilePNG);
+        break;
+    case O::FxFileSpecDelete: delete (FSFileSpec*)p;
+        break;
+    case O::FxSurfaceLock: (long)ee_dx7sf_lock(((GESurface*)p)->mDX7);
+        break;
+    case O::FxSurfaceMemory: return P64(((GESurface*)p)->GetMemoryAddress());
+    case O::FxSurfaceBytesPerRow: return ((GESurface*)p)->GetBytesPerRow();
+    case O::FxSurfaceUnlock: (long)ee_dx7sf_unlock(((GESurface*)p)->mDX7);
+        break;
+    case O::FxSurfaceDereference: ((GESurface*)p)->Dereference();
+        break;
+    case O::FxCreateVolcanoModel: return P64(gModelManager->CreateModel((unsigned long)a[0], (unsigned long)a[1], 1, 0, 1, 0, "volcano model", 1));
+    case O::FxModelReference: ((GEModel*)p)->Reference();
+        break;
+    case O::FxMaterialPolygonStart: ((GEModel*)p)->GetMaterial(0)->SetPolygonStartingIndex(0, 0);
+        break;
+    case O::FxMaterialPolygonLength: ((GEModel*)p)->GetMaterial(0)->SetPolygonRangeLength((unsigned long)a[0], 0);
+        break;
+    case O::FxMaterialVertexStart: ((GEModel*)p)->GetMaterial(0)->SetVertexStartingIndex(0);
+        break;
+    case O::FxMaterialVertexLength: ((GEModel*)p)->GetMaterial(0)->SetVertexRangeLength((unsigned long)a[0]);
+        break;
+    case O::FxStoreMesh: EEStoreMesh((GEModel*)p, (const EeGfxMeshVertex*)a[0], (size_t)a[1], (const EeGfxMeshTriangle*)a[2], (size_t)a[3]);
+        break;
+    case O::FxModelComputeNormals: ee_ge_mod_compute_normals(((GEModel*)p)->mRust);
+        break;
+    case O::FxModelComputeBounds: ee_ge_mod_compute_bounding_volumes(((GEModel*)p)->mRust);
+        break;
+    case O::FxModelSetPostTransform: ((GEModel*)p)->SetGraphicsPostModelTransform(*(GETransformation*)a[0]);
+        break;
+    case O::FxModelPrepare: ee_ge_mod_prepare_transforms(((GEModel*)p)->mRust);
+        break;
+    case O::FxModelCenter: FXPT(0) = ((GEModel*)p)->GetCenterPoint();
+        break;
+    case O::FxModelSetTexture: ((GEModel*)p)->GetMaterial(0)->SetTexture(((EEGraphicObject*)a[0])->mTextures[0], gScreenIndex);
+        break;
+    // the manager's world, the memory files
+    case O::FxMemoryLength: ((FSMemoryFile*)p)->GetLength(*(unsigned long*)a[0]);
+        break;
+    case O::FxMemoryData: return P64(((FSMemoryFile*)p)->GetData());
+    // the quad batches' arrays
+    case O::FxBatchSetVertex: sEffectVertices[a[0]]->SetVertex(*reinterpret_cast<const GEColor*>(&FXQUAD->color), *reinterpret_cast<const GE3DPoint*>(&FXQUAD->points[a[2]]), *reinterpret_cast<const GEVector*>(&FXQUAD->normal), *reinterpret_cast<const GETextureCoordinate*>(&FXQUAD->coords[a[2]]), FXQUAD->opacities[a[2]], (unsigned long)a[3]);
+        break;
+    case O::FxBatchPolygonsNew: return P64(sEffectPolygons = gRasterizer->CreatePolygonArray((unsigned long)a[0]));
+    case O::FxPolygonSetIndices: ((GEPolygonArray*)p)->SetVertexIndices((unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2], (unsigned long)a[3]);
+        break;
+    case O::FxBatchVerticesNew: sEffectVertices[a[0]] = gRasterizer->CreateVertexArray(1, 0x800);
+        break;
+    case O::FxBatchPolygonsDelete: delete std::exchange(sEffectPolygons, nullptr);
+        break;
+    case O::FxBatchVerticesDelete: delete std::exchange(sEffectVertices[a[0]], nullptr);
+        break;
+    // the decals
+    // round 11, lane A: the effects' world tables (gamecpp fx_world.rs)
+    // the layout ee_gfx effect_reads.rs and gobj_media.rs read
+    case O::FwLayGobjFields: return FW_BASE(EEGraphicObject, EeDataGraphicObjectFields);
+    case O::FwLayGobjModels: return FW_GOBJ(mModels);
+    case O::FwLayGobjTextures: return FW_GOBJ(mTextures);
+    case O::FwLayGobjTagPoints: return FW_GOBJ(mTagPoints);
+    case O::FwLayGobjTags: return FW_GOBJ(mTags);
+    case O::FwLayGobjModel: return FW_GOBJ(mModel);
+    case O::FwLayGobjDefaultPoint: return FW_GOBJ(mDefaultPoint);
+    case O::FwLayGobjTopPoint: return FW_GOBJ(mTopPoint);
+    case O::FwLayGobjTurretParts: return FW_GOBJ(mTurretParts);
+    case O::FwLayGobjOrbitals: return FW_GOBJ(mOrbitals);
+    case O::FwLayTurretPartModel: return offsetof(EETurretPart, mModel);
+    case O::FwLayOrbitalModel: return offsetof(EEOrbital, mModel);
+    case O::FwLayOrbitalSpeed: return offsetof(EEOrbital, mSpeed);
+    case O::FwLayOrbitalAngle: return offsetof(EEOrbital, mAngle);
+    case O::FwLayGeffectFields: return FW_BASE(EEGraphicEffect, EeDataGraphicEffectFields);
+    case O::FwLayGeffectObject: return offsetof(EEGraphicEffect, mGraphicObject);
+    case O::FwLayGeffectLinked: return offsetof(EEGraphicEffect, mLinkedEffect1);
+    case O::FwLayComplexTurretAngles: return offsetof(EEComplexUnit, mTurretAngles);
+    case O::FwLayStatsModel: return offsetof(EEUnitClassUpgrade, mModel);
+    case O::FwLayGobjFileName: return FW_GOBJ(mFileName);
+    case O::FwLayGobjTextureName: return FW_GOBJ(mTextureName);
+    case O::FwLayGobjShadowModelName: return FW_GOBJ(mShadowModelName);
+    case O::FwLayGobjShadowTextureName: return FW_GOBJ(mShadowTextureName);
+    case O::FwLayGobjModelNames: return FW_GOBJ(mModelNames);
+    case O::FwLayGobjTextureNames: return FW_GOBJ(mTextureNames);
+    case O::FwLayGobjTexture: return FW_GOBJ(mTexture);
+    case O::FwLayGobjShadowModel: return FW_GOBJ(mShadowModel);
+    case O::FwLayGobjShadowTexture: return FW_GOBJ(mShadowTexture);
+    case O::FwLayGobjSounds1: return FW_GOBJ(mSounds1);
+    case O::FwLayGobjSounds2: return FW_GOBJ(mSounds2);
+    case O::FwLayGobjBar: return FW_GOBJ(mBar);
+    case O::FwLayGobjMediaUse: return FW_BASE(EEGraphicObject, EeDataMediaUse);
+    case O::FwLayGeffectNumLoads: return offsetof(EEGraphicEffect, mNumLoads);
+    // the effects' world: the units, graphic effects, models and media
+    case O::FwUnitRef: ((EEUnit*)p)->Reference();
+        break;
+    case O::FwUnitDeref: ((EEUnit*)p)->Dereference();
+        break;
+    case O::FwGeffRef: ((EEGraphicEffect*)p)->Reference();
+        break;
+    case O::FwGeffDeref: ((EEGraphicEffect*)p)->Dereference();
+        break;
+    case O::FwGeffLoad: ((EEGraphicEffect*)p)->Load(a[0] != 0);
+        break;
+    case O::FwGeffUnload: ((EEGraphicEffect*)p)->Unload();
+        break;
+    case O::FwGeffMedia: return P64(static_cast<EEGraphicObject*>(static_cast<EEMedia*>(ee_preload_effect_media(((EEGraphicEffect*)p)))));
+    case O::FwGeffGet: return P64(EEGraphicEffect::Get((uint32_t)a[0]));
+    case O::FwGeffCount: return (uint32_t)EEGraphicEffect::GetCount();
+    case O::FwModelDeref: ((GEModel*)p)->Dereference();
+        break;
+    case O::FwMediaLoad: return (int32_t)((EEGraphicObject*)p)->LoadMedia();
+    case O::FwMediaUnload: ((EEGraphicObject*)p)->UnloadMedia();
+        break;
+    case O::FwUnitDamaged: ((EEUnit*)p)->mUnitClass->UnitDamaged(((EEUnit*)p)->mComplexUnit, NULL, 0);
+        break;
+    case O::FwMapEffectRegions: return P64(((EEMap*)p)->mEffectRegions);
+    case O::FwViewport: return P64(&gViewport);
+    case O::FwScreen: return (uint32_t)(a[0] != 0 ? gGamePreferences.mSettings.GetScreenID() : gScreenIndex);
+    // the answers of the 3D and 2D kinds
+    case O::FwDoppelgangerAny: return gDoppelgangerManager.HasDoppelganger(static_cast<EETile*>(((EEUnit*)p)->mTile), (EEUnit*)p) == true;
+    case O::FwCxSetScaledModel: ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_SCALED_MODEL, ((EEComplexUnit*)p), (GEModel*)a[0], 0, 0, 0.0f, 0.0f, 0.0f);
+        break;
+    case O::FwTileBlocked: return gWorld.IsTileBlocked((int32_t)a[0], (int32_t)a[1]);
+    case O::FwAreaEffect: return gAEManager.HasEffect((int32_t)a[0], f[0], f[1], (uint32_t)a[1], false, &((EEComplexUnit*)p)->mAreaEffects);
+    case O::FwGlowRows: return (uint32_t)gWorld.GetMap()->mTerrainMesh.GetNumVisibleTileRows();
+    // the manager's world, the memory files, the effects' file
+    case O::FwManagerRust: return P64(gWorld.mEffectManager != NULL ? gWorld.mEffectManager->mRust : (EeGfxEffectManager*)NULL);
+    case O::FwMemoryNew: return P64(static_cast<FSFile*>(new FSMemoryFile));
+    case O::FwMemoryRewind: static_cast<FSMemoryFile*>((FSFile*)p)->SetPosition(0, kFileOriginBegin, false);
+        break;
+    case O::FwMemoryDelete: delete static_cast<FSMemoryFile*>((FSFile*)p);
+        break;
+    case O::FwSaveMajor: return kSaveGameMajorVersion;
+    case O::FwSaveMinor: return kSaveGameMinorVersion;
+    case O::FwReadU32: return ((FSFile*)p)->Read(*(uint32_t*)a[0]);
+    case O::FwReadI32: return ((FSFile*)p)->Read(*(int32_t*)a[0]);
+    case O::FwWriteU32: return ((FSFile*)p)->Write(*(const uint32_t*)a[0]);
+    case O::FwWriteI32: return ((FSFile*)p)->Write(*(const int32_t*)a[0]);
+    case O::RrBatchDraw: return (int32_t)gRasterizer->Draw(*sEffectPolygons, (uint32_t)a[1] / 2, *sEffectVertices[a[0]], (uint32_t)a[1], (GETexture*)p, gScreenIndex, gOrthographicView);
+    default: return EECore9OpB2(inOp, p, a, f);
+    }
+    return 0;
+}
+
+double EEPWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPWorldHelper.cpp
+double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
+{
+    typedef EeGameCpp O;
+    switch (inOp) {
+    case O::FxGeffParam2: return ((EEGraphicEffect*)p)->GetParam2();
+    // round 11, lane A (gamecpp fx_world.rs)
+    case O::FwTickSeconds: return gPhysics->GetTickSeconds();
+    case O::FwTickTime: return gPhysics->GetTickTime();
+    case O::FwWorldSpeed: return gWorld.GetGameSpeed();
+    case O::FwGameClock: return gPhysics->GetGameClock();
+    case O::FwMeshGetZ: return ((EEMap*)p)->mTerrainMesh.GetZ((int32_t)a[0], (int32_t)a[1]);
+    case O::MpViewHalfWidth: return gViewport.GetHalfWidth();
+    case O::MpViewXCenter: return gViewport.GetXCenter();
+    case O::MpViewYCenter: return gViewport.GetYCenter();
+    case O::MpViewFrontClip: return gViewport.GetFrontClippingDistance();
+    case O::MpViewRearClip: return gViewport.GetRearClippingDistance();
+    case O::TlHeight: return ((EETile*)p)->GetHeight();
+    case O::TlMapTileSize: return gMapTileSize;
+    case O::TlMeshZ: return ((EEMap*)p)->mTerrainMesh.GetZ((long)a[0], (long)a[1]);
+    default: return EEPWorldOpF(inOp, p, a, f);
+    }
+}
+
+// out of line from ee/EEEffectManager.h (its Rust function headers stay out of it)
+long EEEffectManager::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_fw_load(this->mRust, &inFile, inMajorVersion, inMinorVersion); }
+long EEEffectManager::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_fw_save(this->mRust, &outFile, inMajorVersion, inMinorVersion); }
+long EEEffectManager::CreateUnitEffect(EEUnit* inUnit, EEGraphicEffect* inEffect, EEEffectHandle* outHandle, bool inKeepsUnit, long inTagPoint, long inGoalIndex) { return ee_gamecpp_fw_unit_effect(this->mRust, inUnit, inEffect, reinterpret_cast<uint32_t*>(outHandle), inKeepsUnit, inTagPoint, inGoalIndex); }
+long EEEffectManager::CreateEffectBetweenUnits(EEUnit* inFrom, EEUnit* inTo, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_between_units(this->mRust, inFrom, inTo, inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
+long EEEffectManager::CreateEffect(EEUnit* inUnit, const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle, long inGoalIndex) { return ee_gamecpp_fw_unit_to_point(this->mRust, inUnit, reinterpret_cast<const EeGe3DPoint*>(&inLocation), inEffect, reinterpret_cast<uint32_t*>(outHandle), inGoalIndex); }
+long EEEffectManager::CreatePlacedEffect(const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_placed(this->mRust, reinterpret_cast<const EeGe3DPoint*>(&inLocation), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
+long EEEffectManager::CreateWeatherEffect(const std::vector<EETileCoordinate>& inTiles, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_weather(this->mRust, reinterpret_cast<const long*>(inTiles.data()), inTiles.size(), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }

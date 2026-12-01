@@ -35,9 +35,7 @@ fn with_opt<R>(o: usize, default: R, f: impl FnOnce(&mut EeAppOptionsFields) -> 
 
 /// `gWorld.mLobbyOptions`' record over `f`.
 fn with_lobby<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    use crate::gamecpp::{rec, O};
-    // SAFETY: the world's lobby options (a member of the static gWorld), its first base
-    f(unsafe { &mut *rec::<EeAppOptionsFields>(O::LobbyOptions, 0) })
+    f(crate::gamecpp::records::lobby_options())
 }
 
 pub(crate) fn options_set_load_type(load_type: i32) {
@@ -247,6 +245,32 @@ pub(crate) fn gv_camera_mode() -> i32 {
 }
 pub(crate) fn sc_cam_freeze(frozen: bool) {
     with_mouse(|m| m.mIsFrozen = frozen)
+}
+// the world's camera (were EEScreens.cpp's `gWorld.mCameraControl.X()` shims)
+pub(crate) fn sc_mg_set_camera_mode(mode: u32) {
+    crate::gamecpp::camera_io::set_mode(mode as c_long)
+}
+pub(crate) fn sc_cam_revolve(x: f32, y: f32) {
+    crate::gamecpp::camera_io::revolve(x, y)
+}
+pub(crate) fn sc_cam_rotate(x: f32, y: f32) {
+    crate::gamecpp::camera_io::rotate(x, y)
+}
+pub(crate) fn sc_cam_scroll(x: f32, y: f32) {
+    crate::gamecpp::camera_io::scroll(x, y)
+}
+/// `ResetZoom`: `SetZoom(1.0f)`.
+pub(crate) fn sc_cam_reset_zoom() {
+    crate::gamecpp::camera_io::set_zoom(1.0)
+}
+pub(crate) fn sc_cam_changed() {
+    crate::gamecpp::camera_io::set_changed()
+}
+pub(crate) fn sc_cam_set_zoom(zoom: f32) {
+    crate::gamecpp::camera_io::set_zoom(zoom)
+}
+pub(crate) fn gv_zoom() -> f32 {
+    crate::gamecpp::camera_io::zoom()
 }
 
 // ---- the units

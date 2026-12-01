@@ -726,9 +726,19 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::cu_view::dop_view(op, unit, a, b, c, &mut fields) {
                     return v;
                 }
+                if let Some(v) = crate::units::dop_fwd_view::dop_fwd(op, unit, a) {
+                    return v;
+                }
                 ee_units_dop_host(op, unit as usize as *mut c_void, a, b, c)
             }
         }
+    }
+
+    /// `GetModel()->GetNumParts()` of the live complex unit `unit` (the host's statement: the model's parts are a C++
+    /// vector).
+    pub(crate) fn model_parts(unit: u64) -> i64 {
+        // SAFETY: a live complex unit (the statement reads its model)
+        unsafe { ee_units_dop_host(EE_UNITS_DOP_MODEL_PARTS, unit as usize as *mut c_void, 0, 0, 0) }
     }
 
     /// `EEComplexUnit::RepairPointers(major, minor)` on `unit`.

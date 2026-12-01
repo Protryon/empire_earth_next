@@ -371,7 +371,9 @@ impl EeWonQueueSocket {
         }
         let close = if d.close { self.copy(Slot::Close) } else { Ref { q: self, ptr: 0, op: false } };
         held.take();
-        if completion.ptr != 0 {
+        // (a Rust-made completion runs here: opobj.rs)
+        // SAFETY: the local reference keeps the completion alive
+        if completion.ptr != 0 && !unsafe { crate::opobj::run_rust_completion(completion.get(), op as *mut c_void) } {
             if let Some(h) = self.hooks.completion_call {
                 // SAFETY: the hooks' contract; the local reference keeps the completion alive
                 unsafe { h(completion.get(), op as *mut c_void) };
@@ -557,7 +559,9 @@ pub unsafe extern "C" fn ee_won_queuesocket_new(
     lock: *mut c_void,
 ) -> *mut EeWonQueueSocket {
     crate::cppcore::bind(core);
-    Box::into_raw(Box::new(EeWonQueueSocket::new(socket, &crate::cppcore::NATIVE_QUEUE, lock.cast())))
+    let q = Box::into_raw(Box::new(EeWonQueueSocket::new(socket, &crate::cppcore::NATIVE_QUEUE, lock.cast())));
+    crate::objreg::enter(socket, crate::cppcore::EeWonCoreObject::Queue, q.cast());
+    q
 }
 
 /// Frees the queue object (its references go).
@@ -567,6 +571,7 @@ pub unsafe extern "C" fn ee_won_queuesocket_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_queuesocket_free(q: *mut EeWonQueueSocket) {
     if !q.is_null() {
+        crate::objreg::leave(q as *const std::ffi::c_void);
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(q) });
     }

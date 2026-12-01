@@ -54,6 +54,41 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
     // SAFETY: as above
     let o = || unsafe { UnitView::of(&t, a) };
     Some(match op {
+        // units round 17: members whose inline body is one Rust call
+        EE_UNITS_CG_FACES => {
+            let class = u()?.class()?.handle();
+            i64::from(crate::units::ucn_noted::ee_units_ucn_faces_target(class, unit, a, b != 0))
+        }
+        EE_UNITS_CG_FACES_POINT => {
+            let class = u()?.class()?.handle();
+            let g = crate::combat::goal_objects::ee_combat_ground_target_point(a);
+            i64::from(crate::units::ucn_noted::ee_units_ucn_faces_point(class, unit, g.x, g.y, true))
+        }
+        EE_UNITS_CG_IN_REACH => {
+            let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_IS_IN_REACH;
+            // SAFETY: the member's call on the live unit and target
+            let r = unsafe { crate::units::u12a_small::game::ee_units_cu_tiny(w, p(unit), p(a), 0, 0, 0.0, 0.0, 0.0) };
+            i64::from(r != 0)
+        }
+        EE_UNITS_CG_CAN_REACH_TILE => {
+            use crate::units::{cu_body::game::ee_units_cu_body, cu_world::EE_UNITS_CU_DO_CAN_REACH_TILE};
+            // SAFETY: the member's call on the live unit
+            let r = unsafe {
+                ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, p(unit), b as c_long as i64, c as c_long as i64, 0)
+            };
+            i64::from(r != 0)
+        }
+        EE_UNITS_CG_SET_TRANSFORMATION => {
+            // SetTransformation(t, true): the transformation's x and y (its last column)
+            // SAFETY: the statement's transformation
+            let m = unsafe { &*(b as usize as *const [[f32; 4]; 4]) };
+            let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
+            // SAFETY: the member's call on the live unit
+            unsafe {
+                crate::units::u12a_small::game::ee_units_cu_tiny(w, p(unit), p(b as u64), 1, 0, m[0][3], m[1][3], 0.0)
+            };
+            0
+        }
         // units round 16 (fork C): the one-call statements
         EE_UNITS_CG_DISTANCE_SQUARED => {
             // SAFETY: the live unit and target
@@ -164,6 +199,11 @@ pub(crate) fn query_plain_read(t: &WorldRead, code: i32, object: u64) -> Option<
     let o = || unsafe { UnitView::of(t, object) };
     Some(match code {
         EE_COMBAT_Q_SCALE => o()?.model_scale().to_bits(),
+        // units round 18: a Rust-owned array of the unit's record
+        EE_COMBAT_Q_IGNORED_COUNT => {
+            use crate::world::unit_arrays::RawArray;
+            o()?.complex_fields().mIgnoredTargets.len() as u32
+        }
         EE_COMBAT_Q_LINE_OF_SIGHT => {
             let o = o()?;
             let sight: f32 = world_field!(o.stats()?.fields(), mLineOfSight);
@@ -374,6 +414,12 @@ pub(crate) fn world_class_plain(code: i32, class: u64) -> Option<u64> {
         // `EEGetRules().mCombat`'s `long`s (the C++ rules mirror the Rust ones: tech::civ::rules)
         EE_COMBAT_W_RULE_MINIMUM_DAMAGE => rules.minimum_damage as c_long as i64 as u64,
         EE_COMBAT_W_RULE_TRAMPLE_DAMAGE => rules.trample_damage as c_long as i64 as u64,
+        // and its floats, as their bits (units round 17)
+        EE_COMBAT_W_RULE_ELEVATION_STEP => u64::from(rules.elevation_step.to_bits()),
+        EE_COMBAT_W_RULE_ALLY_FACTOR => u64::from(rules.ally_factor.to_bits()),
+        EE_COMBAT_W_RULE_HERD_ALLY_FACTOR => u64::from(rules.herd_ally_factor.to_bits()),
+        EE_COMBAT_W_RULE_TRAMPLE_THRESHOLD => u64::from(rules.trample_threshold.to_bits()),
+        EE_COMBAT_W_RULE_DEAD_FOOD_SHARE => u64::from(rules.dead_food_share.to_bits()),
         _ => return None,
     })
 }
@@ -438,6 +484,64 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
     let bits = |v: f32| u64::from(v.to_bits());
     let long = |v: c_long| v as i64 as u64;
     Some(match code {
+        // units round 18: the ignored targets are a Rust-owned array of the unit's record (was a deque)
+        EE_COMBAT_W_IGN_TILE_X
+        | EE_COMBAT_W_IGN_TILE_Y
+        | EE_COMBAT_W_IGN_FROM_X
+        | EE_COMBAT_W_IGN_FROM_Y
+        | EE_COMBAT_W_IGN_UNIT_ID
+        | EE_COMBAT_W_IGN_TIME
+        | EE_COMBAT_W_IGN_ERASE_TO_END
+        | EE_COMBAT_W_IGN_ERASE_RANGE
+        | EE_COMBAT_W_IGN_PUSH_FRONT
+        | EE_COMBAT_W_IGN_SET_TILE_X
+        | EE_COMBAT_W_IGN_SET_TILE_Y
+        | EE_COMBAT_W_IGN_SET_FROM_X
+        | EE_COMBAT_W_IGN_SET_FROM_Y
+        | EE_COMBAT_W_IGN_SET_UNIT_ID
+        | EE_COMBAT_W_IGN_SET_TIME
+        | EE_COMBAT_W_IGNORED_TIME => {
+            use crate::world::unit_arrays::RawArray;
+            // SAFETY: the unit's member
+            let ign = unsafe { &mut (*complex_mut(&u()?)).mIgnoredTargets };
+            let i = args[0] as usize;
+            match code {
+                EE_COMBAT_W_IGN_TILE_X => long(ign.as_slice()[i].mTileX),
+                EE_COMBAT_W_IGN_TILE_Y => long(ign.as_slice()[i].mTileY),
+                EE_COMBAT_W_IGN_FROM_X => long(ign.as_slice()[i].mFromX),
+                EE_COMBAT_W_IGN_FROM_Y => long(ign.as_slice()[i].mFromY),
+                EE_COMBAT_W_IGN_UNIT_ID => u64::from(ign.as_slice()[i].mUnitID),
+                EE_COMBAT_W_IGN_TIME => u64::from(ign.as_slice()[i].mTime),
+                EE_COMBAT_W_IGN_ERASE_TO_END => {
+                    ign.with(|v| v.truncate(i));
+                    0
+                }
+                EE_COMBAT_W_IGN_ERASE_RANGE => {
+                    ign.with(|v| drop(v.drain(i..args[1] as usize)));
+                    0
+                }
+                EE_COMBAT_W_IGN_PUSH_FRONT => {
+                    ign.insert(0, crate::world::unit_fields::EeUnitsIgnoredTarget::default());
+                    0
+                }
+                EE_COMBAT_W_IGNORED_TIME => {
+                    ign.as_mut_slice()[i].mTime = args[1] as c_ulong;
+                    0
+                }
+                _ => {
+                    let front = &mut ign.as_mut_slice()[0];
+                    match code {
+                        EE_COMBAT_W_IGN_SET_TILE_X => front.mTileX = args[0] as c_long,
+                        EE_COMBAT_W_IGN_SET_TILE_Y => front.mTileY = args[0] as c_long,
+                        EE_COMBAT_W_IGN_SET_FROM_X => front.mFromX = args[0] as c_long,
+                        EE_COMBAT_W_IGN_SET_FROM_Y => front.mFromY = args[0] as c_long,
+                        EE_COMBAT_W_IGN_SET_UNIT_ID => front.mUnitID = args[0] as c_ulong,
+                        _ => front.mTime = args[0] as c_ulong,
+                    }
+                    0
+                }
+            }
+        }
         EE_COMBAT_W_HAS_LAST_ATTACKER => u64::from(u()?.last_attacker_handle() != 0),
         EE_COMBAT_W_CLEAR_LAST_ATTACKER => {
             // SAFETY: the unit's member

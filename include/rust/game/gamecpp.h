@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include "rust/base/records.h"
 #include "rust/game/records.h"
+#include "rust/net/records.h"
 #include "rust/render/records.h"
 #include "rust/sim/records.h"
 
@@ -23,6 +24,9 @@ constexpr static const int64_t SS_IDS_MSG_GAME = 31813;
 constexpr static const int64_t SS_IDS_HOST_IS_NOT_RESPONDING = 30621;
 
 constexpr static const int64_t SS_IDS_SECONDS = 30379;
+
+/// `kSlotServer`.
+constexpr static const uint8_t SLOT_SERVER = 254;
 
 /// A storage holds this many times its `EE_GAME_SIZE_*` bytes (ee/EEGlobalStorage.h's static_assert reads it).
 constexpr static const size_t EE_GAME_STORAGE_FACTOR = 2;
@@ -51,11 +55,11 @@ constexpr static const size_t EE_GAME_SIZE_gTechTree = 88;
 
 constexpr static const size_t EE_GAME_SIZE_gToHitTable = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gAIUnitTargetingTable = 8;
+constexpr static const size_t EE_GAME_SIZE_gAIUnitTargetingTable = 1;
 
 constexpr static const size_t EE_GAME_SIZE_gPathManager = 24;
 
-constexpr static const size_t EE_GAME_SIZE_gContinentManager = 144;
+constexpr static const size_t EE_GAME_SIZE_gContinentManager = 136;
 
 constexpr static const size_t EE_GAME_SIZE_gWorldTable = 32;
 
@@ -240,15 +244,11 @@ enum class EeGameCpp : uint32_t {
   CxIsColor,
   CxSetColor,
   AeClearEffects,
-  AiCollectComputerPlayers,
-  AmbientEnable,
-  AmbientRestart,
   CalamitiesDestroy,
   CalamitiesRestore,
   CampaignProgressDelete,
   CampaignProgressNew,
   CampaignRestoreCivilization,
-  CivBuilderFree,
   CommCTsProcessed,
   CommIsServer,
   CommNumHumanPlayers,
@@ -257,11 +257,6 @@ enum class EeGameCpp : uint32_t {
   ContinentBuildRegions,
   ContinentRestoreRegions,
   CpRefreshResourceCenters,
-  CxClearCollisionState,
-  CxClearContacts,
-  CxFindContacts,
-  CxMakeAreaEffects,
-  DisplayWeatherEffects,
   DummyHead,
   DumpBlankLines,
   DumpLeakTitle,
@@ -279,9 +274,7 @@ enum class EeGameCpp : uint32_t {
   HumanGetName,
   HumanSetName,
   InfluenceAddUnit,
-  LobbyCampaignMapName,
   LobbyCampaignNameLength,
-  LobbyOptions,
   LogAfterGone,
   LogSkipRemoved,
   MapFogSeen,
@@ -316,14 +309,11 @@ enum class EeGameCpp : uint32_t {
   PlLoadButtons,
   PlLoadFrom,
   PlNumPending,
-  PlPendingAt,
   PlRefreshTownGroups,
   PlReleasePending,
   PlRemoveOwnSight,
-  PlRepairPointers,
   PlRestartTowns,
   PlSaveTo,
-  PlSetEndTimeNow,
   PlSetHackClassNone,
   PlSetPlayerColor,
   PlSetStance,
@@ -334,32 +324,16 @@ enum class EeGameCpp : uint32_t {
   PlayerShareBonus,
   RefUnitDereference,
   ReportGameLoaded,
-  RtsClear,
-  RtsReset,
-  RtsSetNumPlayers,
-  RtsSetPopulationLimit,
-  RtsUpdateTile,
   SaveHasTowns,
-  ScenarioApplyPendingEffects,
-  ScenarioEndCinematic,
   ScenarioPrepare,
   ServerIsPaused,
   ServerPause,
   ServerUnpause,
-  SetCameraFollowing,
-  SetDeferComputerRestore,
-  SetHerdUnreadValue,
-  SetLocalPlayerOut,
-  SetSightUpdates,
   SightRevealScopeNew,
   SightScopeDelete,
-  SimNoHumanDefeat,
-  SimNoHumanDefeatHit,
-  SoundManagerPresent,
   SoundObjectLoad,
   SoundObjectUnload,
   SoundSetMuted,
-  StOptions,
   StPlayerIsLocalName,
   StReadLock,
   StReadUnlock,
@@ -371,7 +345,6 @@ enum class EeGameCpp : uint32_t {
   UcAddToTile,
   UiEditorClearSelection,
   UiEditorForm,
-  UiManagerPresent,
   UiPostPauseInformation,
   UiPostUpdateBackground,
   UnIsFoundation,
@@ -382,13 +355,9 @@ enum class EeGameCpp : uint32_t {
   UnSightOnHere,
   UnTileNext,
   UnTilePrev,
-  UnUnlink,
-  UpdateLandContinents,
   UpgradeHitPoints,
   UpgradeUnitType,
-  UserInterfacePresent,
   VariantFactor,
-  ViewportOrthoWidth,
   WCalamityList,
   WCampaignNameLength,
   WClearContinents,
@@ -415,7 +384,6 @@ enum class EeGameCpp : uint32_t {
   WWriteLock,
   WWriteUnlock,
   WonNetClearGameList,
-  WonNetPresent,
   WorldLayoutRegister,
   AeHas2,
   CalDelete,
@@ -501,7 +469,6 @@ enum class EeGameCpp : uint32_t {
   StDeleteCalamity,
   StDeleteEnvironment,
   StRestorableRepair,
-  StOptionsPtr,
   StNewMap,
   StNewScenarioManager,
   StNewEffectManager,
@@ -512,11 +479,9 @@ enum class EeGameCpp : uint32_t {
   OptPlayerAssign,
   OptMapType,
   OptCampaignNameLength,
-  OptGetCampaignMapName,
   OptCopyCampaignName,
   OptCopyScenarioName,
   OptSetMapName,
-  OptGetMapDimensions,
   OptAssign,
   ResString,
   ResStringVerify,
@@ -543,9 +508,6 @@ enum class EeGameCpp : uint32_t {
   PlSetNameFromSlot,
   NewWorldPlayer,
   NewHumanPlayerNamed,
-  CpEngineResolve,
-  CpEngineSet,
-  WorldTableLong,
   PlSetCivilizationPoints,
   ResourceLevelAmount,
   RulesSpeedFactor,
@@ -554,16 +516,11 @@ enum class EeGameCpp : uint32_t {
   VecPlayersPush,
   VecPlayersSize,
   CreateRandomMap,
-  RandomNew,
-  RandomDelete,
-  RandomSetSeed,
-  RandomGenerate,
   LobbyMapTypeScenDefault,
   CxSetPoolSize,
   BehaviorAt,
   BuildGate,
   CanPlace,
-  CheatApply,
   CivRequestUpgrades,
   ClientFastLockEnter,
   ClientFastLockLeave,
@@ -603,12 +560,8 @@ enum class EeGameCpp : uint32_t {
   MouseGetPosition,
   MouseSetPosition,
   MouseUpdate,
-  MsgField,
   MsgLoadSavedGame,
-  MsgOrigin,
   MsgSaveGame,
-  MsgSetOrigin,
-  MsgString,
   NewChatAction,
   NewLocationGoal2D,
   NewStartGameRecord,
@@ -624,7 +577,6 @@ enum class EeGameCpp : uint32_t {
   PlCountQueuedImprovements,
   PlFlareReceived,
   PlIncrementEpic,
-  PlName,
   PlQueueImprovement,
   PlRefundDelete,
   PlRefundTechnology,
@@ -641,13 +593,10 @@ enum class EeGameCpp : uint32_t {
   ScenarioSetLastChat,
   ServerFastLockEnter,
   ServerFastLockLeave,
-  SimSeed,
-  SimSeedSet,
   SoundObjectPlay,
   StrAppendC,
   StrAppendSpace,
   StrAppendStr,
-  StrAssignMsg,
   StrFormatS,
   StrFormatSS,
   StrFormatSSS,
@@ -671,7 +620,6 @@ enum class EeGameCpp : uint32_t {
   UiSwapToMainGame,
   UiSwapToScenarioEditor,
   UiUpdateJit,
-  UnGetClass,
   UnTreeTechnology,
   UnloadGoalTransport,
   VecCivUpgradesDelete,
@@ -680,29 +628,6 @@ enum class EeGameCpp : uint32_t {
   WCanBuyCivilization,
   WRemovePlayerFromGame,
   WSetDiplomaticStanceCall,
-  PrefScreenID,
-  RastSetFog,
-  RastSetFogColor,
-  RastSetFogType,
-  RastSetAmbientColor,
-  RastSetAmbientIntensity,
-  RastSetColorKeying,
-  RastSetCullingCW,
-  RastSetLighting,
-  RastSetProjectionMode,
-  RastSetShading,
-  RastSetSpecular,
-  RastSetZBufferOff,
-  RastSetZCompareLessEqual,
-  RastSetDithering,
-  RastSetAntiAliasingPref,
-  RastSetAlphaTesting,
-  RastSetAlphaCompareGreater,
-  RastSetAlphaRef,
-  RastSetVSyncPref,
-  RastSetWaterRipple,
-  CpOnAttackPlayer,
-  RegisterShutdownMutex,
   WindowHide,
   MessageShowError,
   NewUserInterface,
@@ -712,11 +637,6 @@ enum class EeGameCpp : uint32_t {
   NewModelManager,
   WindowResize,
   RastActivateScreen,
-  NewRoTerrain,
-  NewRoGroundShadows,
-  NewRoUnits,
-  NewRoWater,
-  NewRoEffects,
   UStrFromW,
   FontCreate,
   PersistChecksum,
@@ -731,11 +651,6 @@ enum class EeGameCpp : uint32_t {
   PersistCalamity,
   PersistEnvironment,
   RegisterShutdownPersistents,
-  UiLoadIcons,
-  UiMiniMapLoadMedia,
-  RoUnitsLoadMedia,
-  UiUnloadIcons,
-  UiMiniMapUnloadMedia,
   NewFsPath,
   FileSpecSetArchiveName,
   DataArchivePresent,
@@ -746,11 +661,8 @@ enum class EeGameCpp : uint32_t {
   CivPathDereference,
   SetCivPath,
   SetDataPath,
-  GameWindowWidth,
-  GameWindowHeight,
   RectRoundToNearest,
   ViewportSetViewRectangle,
-  SceneFlagsClear,
   NewMusicManager,
   NewGraphics,
   NewDataPreLoading,
@@ -768,22 +680,13 @@ enum class EeGameCpp : uint32_t {
   RastSecondaryClear,
   DebugVideoModeChanged,
   MusicStop,
-  AmbientStop,
-  AmbientSetEnabled,
   SoundStopOneShots,
-  GfxPostMessage50AAndWait,
-  PreloadWaitForQueue,
   CommDeleteDetached,
   WorldClear,
   GameStateClear,
-  PhysPostInit,
   WindowRaise,
   IsMouseResume,
   IsKeyboardResume,
-  RastClearStart,
-  RastShowScene,
-  MenuWidth,
-  MenuHeight,
   IsMouseSuspend,
   IsKeyboardSuspend,
   ModelsRemoveAll,
@@ -792,13 +695,6 @@ enum class EeGameCpp : uint32_t {
   ScreenReleaseWindow,
   FontDereference,
   DeleteGameWindow,
-  RastDeactivate,
-  DeleteRoWater,
-  DeleteRoGroundShadows,
-  DeleteRo4C,
-  DeleteRoTerrain,
-  DeleteRoUnits,
-  DeleteRoEffects,
   DeleteTextureManager,
   DeleteModelManager,
   CommDelete,
@@ -812,30 +708,18 @@ enum class EeGameCpp : uint32_t {
   MusicManagerDelete,
   UserInterfaceDelete,
   MouseRelease,
-  RastIsActivated,
-  RastActivate,
   ScreenCapture,
   GfxSetSecondarySurface,
   MouseSetWindowBounds,
   MouseLoad,
   TexturesRefreshAll,
-  UiReloadIcons,
   MousePointerPostSurface,
   GeInitialize,
-  RasterizerSelect,
   RasterizerIsPreferred,
   PrefSetRasterizerName,
-  RastScreenCount,
-  SetScreenIndexZero,
-  RastSetScreenID,
   Screen32BitDevice,
-  PrefSetGameBitDepth16,
-  PrefGameBitDepthValid,
-  PrefTextureBitDepthValid,
   Screen32BitTexture,
-  PrefSetTextureBitDepth16,
   GameSizeFromPreferences,
-  SetGameWindowFallback,
   PrefSave,
   ScreenDesktopRect,
   PrefFullScreen,
@@ -845,8 +729,6 @@ enum class EeGameCpp : uint32_t {
   WindowTextInputStart,
   ScreenCurrentModeIndex,
   SeInitialize,
-  MixerGet,
-  MixerUse,
   ConductorSetChannelGroups,
   ConductorSetState,
   ConductorSetReverb,
@@ -856,7 +738,6 @@ enum class EeGameCpp : uint32_t {
   ConductorSetMusicFolder,
   NewSoundManager,
   SoundMaxChannels,
-  PrefMaxSounds,
   SoundSetMaxChannels,
   SoundSetMasterVolumePref,
   SoundSetCategoryPriority,
@@ -866,22 +747,15 @@ enum class EeGameCpp : uint32_t {
   SoundPoolDump,
   DbLoadStartingResources,
   DbLoadUnitBehavior,
-  DbLoadSounds,
-  DbLoadGraphics,
   DbLoadGfxEffects,
-  DbLoadMusic,
   DbLoadWorld,
   DbLoadFamily,
-  DbLoadButtons,
   DbLoadTechTree,
-  DbLoadAnimals,
   DbLoadColorTable,
   DbLoadAIUnitTargeting,
   DbLoadTerrain,
   DbLoadTerrainType,
   DbLoadCliffTerrain,
-  DbLoadCivPowers,
-  DbLoadCivilization,
   DbLoadWeaponToHit,
   DbLoadCalamity,
   DbLoadUnitSet,
@@ -890,20 +764,15 @@ enum class EeGameCpp : uint32_t {
   DbLoadCPBehavior,
   DbLoadGameVariant,
   DbLoadPremadeCivs,
-  LoadRules,
-  TerrainColorsLoad,
   UiInitialize,
   FileSpecIsDirectory,
   FileSpecCreateDirectory,
   FileSpecSetUserCivilizationsDir,
-  AmbientLoad,
   GfxEffectsSortMedia,
   TileSetUnitListPool,
   SoundsPoolInit,
   DoppelgangerSetPool,
   DoppelgangerSetComplexPool,
-  LobbyOptionsSetDefaults,
-  WorldOptionsSetDefaults,
   InitPhysicsModels,
   NewMouse,
   MouseSetPositionXY,
@@ -914,8 +783,6 @@ enum class EeGameCpp : uint32_t {
   UiSetBorderColors,
   NewArtificialIntelligence,
   NewCheatCodes,
-  NewGameTimer,
-  DeleteGameTimer,
   ContinentsShutdown,
   DeleteCheatCodes,
   DeleteArtificialIntelligence,
@@ -928,22 +795,17 @@ enum class EeGameCpp : uint32_t {
   DoppelgangerRelease,
   ReportLeakingUnits,
   ReleaseUnitClasses,
-  AnimalsUnload,
   AmbientClearSounds,
   CalamityClassesDestroy,
   DatabaseObjectsClear,
-  ButtonsUnload,
   MusicObjectsClear,
-  ColorTableUnload,
   TargetingTableUnload,
   TerrainTableUnload,
-  TerrainColorsUnload,
   TerrainTypesUnload,
   CliffTerrainUnload,
   UpgradeTableUnload,
   UnitBehaviorUnload,
   StartingResourcesUnload,
-  GameVariantUnload,
   WorldTableClear,
   CalamityManagerDestroy,
   DeleteResource,
@@ -954,27 +816,16 @@ enum class EeGameCpp : uint32_t {
   SoundPlaySample,
   SoundRegisterOneShot,
   UStrWithExtension,
-  GfxLockMode,
   UiCurrentFormPresent,
-  AntiAliasing,
   UiRedrawAll,
   UiLockForCopy,
   WorldReadLock,
   WorldWriteLock,
-  RtsGfxFrameStarting,
   WorldReadUnlock,
   UiUnlockForCopy,
   WorldWriteUnlock,
-  RtsGfxFrameDone,
-  GfxQueueDoneSet,
-  RtsGfxHandleMessage,
-  RtsGfxRestoreSurfaces,
-  GfxPostRedrawUI,
-  MouseBeginFrame,
   MouseLoadScreenIndex,
-  MouseEndFrame,
   CaptureIsPostGame,
-  TakeJpgScreenshots,
   FileSpecSetFileC,
   FileSpecCreate,
   CaptureSave,
@@ -1001,7 +852,6 @@ enum class EeGameCpp : uint32_t {
   PkPushId,
   PkTakeView,
   PkUnitReference,
-  PkUnitTileX,
   PkUnlock,
   RoPlayerId,
   RoViewedUnitId,
@@ -1115,8 +965,6 @@ enum class EeGameCpp : uint32_t {
   RoPickedIds,
   RoPickerAdd,
   RoPickerContains,
-  RoPostClearRenderObjects,
-  RoPostPushRenderObject,
   RoRastAddLight,
   RoRastUpdateLight,
   RoRenderObject,
@@ -1201,7 +1049,6 @@ enum class EeGameCpp : uint32_t {
   FxDoppelgangerGet,
   FxDoppelgangerIsBuilt,
   FxHasDoppelganger,
-  FxFreeCamera,
   FxUnitOpacity,
   FxGeffObject,
   FxGeffLinked2,
@@ -1257,8 +1104,6 @@ enum class EeGameCpp : uint32_t {
   FxModelPrepare,
   FxModelCenter,
   FxModelSetTexture,
-  FxSetEffectDetail,
-  FxEffectDetail,
   FxMemoryLength,
   FxMemoryData,
   FxBatchSetVertex,
@@ -1267,8 +1112,6 @@ enum class EeGameCpp : uint32_t {
   FxBatchVerticesNew,
   FxBatchPolygonsDelete,
   FxBatchVerticesDelete,
-  FxAmbientEffects,
-  FxDrawBlood,
   MpUnitRegionsFree,
   MpEffectRegionsFree,
   MpSetUnitRegions,
@@ -1277,7 +1120,6 @@ enum class EeGameCpp : uint32_t {
   MpSetTiles,
   MpNewTiles,
   MpSetWords,
-  MpRtsCreate,
   MpSightEnabled,
   MpTileVecNew,
   MpTileVecDelete,
@@ -1376,10 +1218,6 @@ enum class EeGameCpp : uint32_t {
   MmTileDoppCount,
   MmTileDopp,
   MmTerrainColor,
-  TlRtsChecksum,
-  TlRtsLoad,
-  TlRtsSave,
-  TlRtsDump,
   TlLoadImage,
   TlImageSetTile,
   TlImageValid,
@@ -1388,7 +1226,6 @@ enum class EeGameCpp : uint32_t {
   TlEraseImage,
   TlDumpImage,
   TlWriteUlong,
-  TlDynMap,
   TlSetIsSpace,
   TlValidPoint,
   TlHeight,
@@ -1434,24 +1271,11 @@ enum class EeGameCpp : uint32_t {
   PcSaveText,
   PphFields,
   PphPush,
-  PphCopyPlayers,
-  PphPlayerChecksum,
-  PphChecksumLocal,
   PphNewComputer,
   PphVerifyType3,
   PphPlayerLoad,
   PphPlayerSave,
   PphVerifyPlayerType,
-  PphLogUnknownAi,
-  PphCpSetAi,
-  PphStrNew,
-  PphStrDelete,
-  PphStrSize,
-  PphStrData,
-  PphCpEngineAi,
-  PphClassicAiId,
-  PphCpSaveState,
-  PphCpUnitsSave,
   HdrNameLoad,
   HdrNameSave,
   HdrDescriptionLoad,
@@ -1526,6 +1350,7 @@ enum class EeGameCpp : uint32_t {
   PfWriteBool,
   PfWriteChars,
   PvAfterLoad,
+  PvAfterLoadLast,
   PsPersistentTag,
   PsPersistentDelete,
   PsNewChecksumChunk,
@@ -1632,7 +1457,6 @@ enum class EeGameCpp : uint32_t {
   PsStSetMap,
   PsStSetEnvironmentManager,
   PsRestorableOfEffects,
-  PsRestorableOfCalamities,
   PsRestorableOfEnvironment,
   PsDebugCorrupt,
   PsDataPathFind,
@@ -1654,22 +1478,13 @@ enum class EeGameCpp : uint32_t {
   PsSprintfTwoNumbers,
   PsMasterVolume,
   PsMusicVolume,
-  SsSearchLock,
-  SsAttemptLock,
-  SsServerFastLock,
-  SsClientFastLock,
-  SsSectionEnter,
-  SsSectionLeave,
   SsPhysicsQueueEnter,
   SsPhysicsQueueLeave,
   SsMultiplayerGame,
-  SsCitizensDefault,
   SsVersionMatch,
-  SsTime,
   SsFormById,
   SsCurrentForm,
   SsFormVisible,
-  SsPlayerSendToSlot,
   SsRegLoadOptions,
   SsRegLoadLobby,
   SsRegLoadReg,
@@ -1683,21 +1498,10 @@ enum class EeGameCpp : uint32_t {
   SsRegNameIcmpPlayer,
   SsSendFullOptions,
   SsNewPlayerInfo,
-  SsMsgSetOriginServer,
   SsNewRecord0,
   SsClientAddress,
   SsSlotInfoServer,
   SsSlotInfoRecord,
-  SsNewPhysicsTick,
-  SsConnectionCheckResponse,
-  SsMsgNeValue,
-  SsMsgRecord,
-  SsMsgInputCount,
-  SsMsgInput,
-  SsMsgReference,
-  SsMsgExecute,
-  SsMsgSetFastId,
-  SsMsgIsGame,
   SsMsgQueue,
   SsLobbyUpdatePlayer,
   SsNewRemovePlayer,
@@ -1722,18 +1526,15 @@ enum class EeGameCpp : uint32_t {
   SsWonSetInfo,
   SsWonInfoHumans,
   SsWonInfoPlayers,
-  SsWonJoined,
   SsWonRejoinRoom,
   SsSoundLoadServer,
   SsSoundPlayServer,
   SsLoadSound,
   SsPlNameFromMsg,
-  SsWorldReconnect,
   SsWorldRemove,
   SsExecuteSelection,
   SsOpenSaveGame,
   SsXferToClient,
-  SsStartTimeFromMsg,
   SsPhysicsRandom,
   SsGetProtocol,
   SsProtocolStatus,
@@ -1758,11 +1559,7 @@ enum class EeGameCpp : uint32_t {
   TkPostShowEpochName,
   TkMainGameForm,
   TkRefreshGroup,
-  TkUnitId,
-  TkEpochReached,
   TkStatReset,
-  TkEpochMediaLoaded,
-  TkEpochMediaUnloaded,
   TkEventsEnabled,
   TkAssert,
   TkEvent,
@@ -1779,14 +1576,8 @@ enum class EeGameCpp : uint32_t {
   TkCostSetFactor,
   TkStatsCostScale,
   TkJitFactor,
-  RunInstanceMutex,
-  RunComInit,
-  RunComUninit,
-  RunSqrtTable,
-  RunSetInstance,
   RunFsInitialize,
   RunNewResource,
-  RunPreferencesLoad,
   RunUserInterface,
   EntrySpecFirstFile,
   EntrySpecNextFile,
@@ -1825,29 +1616,18 @@ enum class EeGameCpp : uint32_t {
   EntryOptionsWriteLock,
   EntryOptionsWriteUnlock,
   EntryOptionsMapTypeOf,
-  EntryNotMultiplayer,
   EntryNewServer,
   EntryServerStartThreads,
-  EntrySetGameStateLoadType,
   EntryServerStopPing,
   GsClassScale,
-  GsDrawGroundShadows,
   GsShadowModel,
   GsShadowTexture,
-  GtMainViewport,
-  GtPost,
-  GtQueueDoneCreate,
-  GtQueueDoneDestroy,
-  GtQueueDoneWait,
-  GuCopyData,
   GuCurrentViewedUnit,
-  GuDrawPolygons,
   GuGroupFirstUnit,
   GuMainUiState,
   GuSelectedGroup,
   GuTargetHeight,
   GuTargetWidth,
-  RcPhysicsPresent,
   RtCaptureSetRenderTarget,
   RtCaptureSurface,
   RtCaptureWidth,
@@ -1855,9 +1635,6 @@ enum class EeGameCpp : uint32_t {
   RtCreateSurface,
   RtMeshFrontPlane,
   RtMeshLeftPlane,
-  RtRender,
-  RtScreenIndex,
-  RtSetOrthographic,
   RtSetViewportOrthoRectangle,
   RtTargetPixelDepth,
   RtTargetPixelFormat,
@@ -1870,7 +1647,6 @@ enum class EeGameCpp : uint32_t {
   RuBarPresent,
   RuBarSetColors,
   RuBarSetRect,
-  RuInterpolateFrames,
   RuLineColor,
   RuLineCoordinates,
   RuLineEnd,
@@ -1882,7 +1658,6 @@ enum class EeGameCpp : uint32_t {
   RuLinesDraw,
   RuLinesNew,
   RuMainViewport,
-  RuModelDetail,
   RuTextFont12,
   RuTextFont16,
   RuTextHeight,
@@ -1898,10 +1673,6 @@ enum class EeGameCpp : uint32_t {
   SnMapColoredLock,
   SnMapColoredUnlock,
   TeDraw3DLine,
-  TeDrawClouds,
-  TeGridMode,
-  TeMipLevelsToDrop,
-  TeTrilinear,
   DtTerrainFields,
   DtTerrainUse,
   DtTerrainLock,
@@ -2013,40 +1784,10 @@ enum class EeGameCpp : uint32_t {
   DcCount,
   DcAt,
   DcSet,
-  LcWideText,
   LcLongVecNew,
   LcLongVecDelete,
   LcLongVecSize,
   LcLongVecAt,
-  LcMsgType,
-  LcMsgForSlot,
-  LcMsgOrigSlot,
-  LcMsgIsGame,
-  LcMsgExportSize,
-  LcMsgExport,
-  LcBytesDelete,
-  LcMsgCodecSlots,
-  LcMsgBuildGame,
-  LcMsgBuildEngine,
-  LcMsgDereference,
-  LcNeInputs,
-  LcNeInputAt,
-  LcNeString,
-  LcNeRecord,
-  LcWideLength,
-  LcEmCodecSlots,
-  LcBytesNew,
-  LcMrRecord,
-  LcMrFastId,
-  LcMrHeaderSlots,
-  LcMrSetString,
-  LcMrStringText,
-  LcMrStringImport,
-  LcMrListAppend,
-  LcMrListAssign,
-  LcMrListClear,
-  LcMrListData,
-  LcMrListSize,
   DuPlaySound,
   DuNewChecksum,
   DuWorldChecksum,
@@ -2060,22 +1801,13 @@ enum class EeGameCpp : uint32_t {
   DuChecksumDelete,
   DuSetErrorString,
   DuDebugOut,
-  DuPixelFormatA8R8G8B8,
-  DuActiveRasterizer,
   DuDevicesClear,
-  DuRasterizerCount,
-  DuRasterizerAt,
-  DuActivate,
   DuPushRasterizer,
-  DuScreenCount,
-  DuScreenAt,
   DuPushScreen,
-  DuVideoMemory,
   DuModeCount,
   DuModeAt,
   Du32Bit,
   DuPushMode,
-  DuDeactivate,
   DuSound1Frame,
   DuSound1,
   DuSound2Frame,
@@ -2096,7 +1828,6 @@ enum class EeGameCpp : uint32_t {
   DuMapHeight,
   DuIsClient,
   DuClientConnected,
-  DuRemoveSelf,
   DuNotifyDisconnect,
   DuServerState,
   DuNewRemoveAll,
@@ -2115,7 +1846,6 @@ enum class EeGameCpp : uint32_t {
   DsRandomCliff,
   DsRandomHill,
   DsStart,
-  DsMapSize,
   DsRandomLong,
   DsPointsNew,
   DsPointsDelete,
@@ -2173,40 +1903,17 @@ enum class EeGameCpp : uint32_t {
   DcProcessInput,
   DcSetEpoch,
   DcSetHitPoints,
-  DcEndGame,
   DcMultiplayer,
   DcChatLog,
   DcClosestTile,
-  DcWorldUnit,
-  DcParse,
-  DcApply,
   DcSwapCheatsEnabled,
-  DvListCount,
-  DvListAt,
-  DvPurchased,
-  DvApplyUpgrade,
-  DvNameEmpty,
-  DvDeferredClear,
-  DvPurchasedPush,
   DvUStrLoad,
-  DvNameNarrow,
-  DvNameLoad,
-  DvNameSave,
-  DvDeferredPush,
-  DvDeferred,
-  DwWonderTime,
   DwVictoryTime,
   DkModelCenter,
   DkModelHeight,
   DkCameraFocus,
   DkLocationApply,
-  DkTileY,
-  DkSetOrtho,
   DkSetWorldCamera,
-  DkSetFieldOfView,
-  DkClearB529066,
-  DkClearFollowing,
-  DkClearB529068,
   UsgSetDirectory,
   UsgDelete,
   UsgCreate,
@@ -2291,18 +1998,11 @@ enum class EeGameCpp : uint32_t {
   FwWorldSpeed,
   FwGameClock,
   FwMeshGetZ,
-  MxScopeEnter,
-  MxScopeLeave,
   MxCliffCount,
   MxCliffExists,
   MxFirstCliff,
-  MxCaptureSight,
   MxTileOnLine,
   MxLocationOnLine,
-  MxRtsOf,
-  MxEEMapOf,
-  MxCreate,
-  MxLoadTile,
   MxSetRtsTile,
   MxMeshLoad,
   MxMeshSave,
@@ -2340,7 +2040,6 @@ enum class EeGameCpp : uint32_t {
   PzOrthographic,
   PzShowHidden,
   PzWindowWidth,
-  PzModelTable,
   PzEntries,
   PzPlanesNew,
   PzPlanesDelete,
@@ -2359,8 +2058,6 @@ enum class EeGameCpp : uint32_t {
   RrCreateSubModel,
   RrDrawSky,
   RrTexture32,
-  RrScreen,
-  RrObjects,
   RrOpacityOwn,
   RrModelCenter,
   RrPhysicalFrame,
@@ -2390,14 +2087,12 @@ enum class EeGameCpp : uint32_t {
   EpWideSet,
   EoAssign,
   EoDifficulties,
-  EoDifficultyLevel,
   EoFindGenerator,
   EoFirstGeneratorName,
   EoLobbyOptions,
   EoMapSizeDefault,
   EoMapSizeTiles,
   EoMapSizes,
-  EoPrimitive,
   EoResourceLevels,
   EoSlotCopy,
   EoSlotEmpty,
@@ -2414,7 +2109,6 @@ enum class EeGameCpp : uint32_t {
   EoWondersMaximum,
   EcBackPlane,
   EcContainerId,
-  EcFarRearClipping,
   EcFrontPlane,
   EcIsSeen,
   EcLeftPlane,
@@ -2422,15 +2116,9 @@ enum class EeGameCpp : uint32_t {
   EcLocationOnLine,
   EcRightPlane,
   EcScreenLine,
-  EcSetFrontClipping,
-  EcSetRearClipping,
   EcValidPoint,
   EcValidTile,
   EcVelocity,
-  EcViewportCameraX,
-  EcViewportCameraY,
-  EcViewportCameraZ,
-  EcViewportHalfHeight,
   EaFileClose,
   EaFileOpen,
   EaFileReadBytes,
@@ -2450,7 +2138,6 @@ enum class EeGameCpp : uint32_t {
   EaSetParameters,
   EaSoundAt,
   EaSoundCount,
-  EaSoundFields,
   EaStart,
   EaStop,
   EaTimeOfDay,
@@ -2460,24 +2147,16 @@ enum class EeGameCpp : uint32_t {
   EaVisibleTiles,
   EaVisibleWater,
   EmConductorIntensity,
-  EmMembers,
   EmReverbGain,
   EmReverbHighFreqRatio,
   EmReverbMix,
   EmReverbTime,
-  EgCheatNames,
   EgCivilizationName,
   EgColorIndex,
-  EgEngineName,
   EgGatherResource,
   EgLobbyOptions,
-  EgPersonality,
-  EgTraceOn,
   EwPhysicsSeed,
-  EwPlayerStatistics,
   EwRecordStatistics,
-  EwStatsEndTime,
-  EwStatsSeries,
   C11ScenarioExtension,
   C11NmKill,
   C11NmUnitLandBuilding,
@@ -2491,10 +2170,6 @@ enum class EeGameCpp : uint32_t {
   C11UlongsCount,
   C11UlongsAt,
   C11PickUnits,
-  C11MsgListAssign,
-  C11MsgListData,
-  C11MsgListSize,
-  C11MsgSetRectangle,
   C11CalHostNew,
   C11CalHostDelete,
   C11CalRectLoad,
@@ -2516,19 +2191,10 @@ enum class EeGameCpp : uint32_t {
   C11CgUnknown,
   C11CgRandom,
   C11CgDistance,
-  C11ClCreateLock,
-  C11ClDestroyLock,
-  C11SvCreateSearchLock,
-  C11SvCreateFastLock,
-  C11SvCreateAttemptLock,
-  C11SvDestroySearchLock,
-  C11SvDestroyFastLock,
-  C11SvDestroyAttemptLock,
   C11SvNewResponse,
-  C11SvXferStatus,
+  C11SvFileClone,
   C11RequestFirewall,
   C11RequestString,
-  C11RequestChecksum,
   C11PlayerDelete,
   C11PlayerNameCopy,
   C11PlayerNameFromRequest,
@@ -2898,31 +2564,9 @@ void ee_gamecpp_functor_apply(void *fu,
                               float elapsed,
                               void *c);
 
-/// EEGraphics::FrameStarting: the whole UI redrawn when needed, then the frame's data copied under the world lock
-/// (the read lock and the UI's for modes 0 and 1, the write lock for 2 and 3; 1 and 3 keep it until FrameDone).
-void ee_gamecpp_gfx_frame_starting(void *g);
-
-/// EEGraphics::FrameDone: the frame finished and the lock kept since FrameStarting released (modes 1 and 3).
-void ee_gamecpp_gfx_frame_done(void *g);
-
-/// EEGraphics::HandleMessage: the game's graphics messages (the fades, the letterbox, the scene's start and
-/// release, the UI's redraw, a screenshot, the lock mode, the queue-done signal); the others RTSGraphics'.
-void ee_gamecpp_gfx_handle_message(void *g,
-                                   uint32_t message,
-                                   void *p1,
-                                   void *p2);
-
-/// EEGraphics::RestoreSurfaces: the lost surfaces restored, then the mouse pointer hidden, the UI redrawn (two more
-/// redraws posted), the cursor reloaded and the pointer shown again if it was; the restore's result.
-long ee_gamecpp_gfx_restore_surfaces(void *g);
-
-/// EEGraphics::SaveScreenShot: the capture rendered into the first free file EE###.bmp (or .jpg), or
-/// EEPostGame-M-D-Y-###.jpg for the post-game map, then the capture signalled done.
-void ee_gamecpp_gfx_screenshot(void *g,
-                               void *capture);
-
 /// The loading started: the random generator seeded, the human player count and the multiplayer flag set (members:
-/// the humans, the seed). EEStartLoading (C++) runs it: the legacy harness's seed pin breaks there.
+/// the humans, the seed). Out of line: the legacy harness's seed pin breaks at its entry and writes the seed into the
+/// record (tools/harness/game_session.py SEED_SYMBOL).
 void ee_gamecpp_msg_start_loading(void *m);
 
 /// The record type's body the C++ kept, by its EE_NETMSG_BODY_* index (ee_sim netmsg bodies.rs).
@@ -3113,7 +2757,8 @@ void ee_gamecpp_startup_change_screen(unsigned long width,
 bool ee_gamecpp_startup_display();
 
 /// EEInitializeSounds: the sound engine and the music conductor from the preferences and the sound manager; false
-/// if the sound engine fails.
+/// if the sound engine fails. Out of line: the legacy harness's audio guard and result observer name it
+/// (tools/harness/game_session.py, exe_boot.c --audio-entry).
 bool ee_gamecpp_startup_sounds();
 
 /// EEDeleteSoundManager: the sound manager destroyed, its memory pool logged and freed with its locks.
@@ -3138,19 +2783,11 @@ void ee_gamecpp_startup_delete_game_objects();
 /// deleted, the pools freed.
 void ee_gamecpp_startup_delete_database(bool shutdown);
 
-/// EELoadSound: a .wav or .mp3 sound loaded and started (a bare name tries .wav, then .mp3), registered as a
-/// one-shot when asked; the sample and the instance, -1 on failure.
-///
-/// # Safety
-/// `name` is a UString, `sample` and `instance` the caller's.
-void ee_gamecpp_startup_load_sound(const void *name,
-                                   unsigned long kind,
-                                   unsigned long *sample,
-                                   unsigned long *instance,
-                                   unsigned long flag);
-
 /// `mRestorables.push_back(r)` (`r` an `FSRestorable*`).
 void ee_gamecpp_state_restorable_push(void *restorable);
+
+/// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
+void ee_gamecpp_state_doppelganger_push(void *doppelganger);
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
 void *ee_gamecpp_state_player(long i);
@@ -3393,11 +3030,6 @@ void ee_gamecpp_ro_release_scene();
 /// EEStartLetterboxOut / EEStartLetterboxIn over a number of frames (at once for 0).
 void ee_gamecpp_ro_letterbox(bool out, unsigned long frames);
 
-/// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the
-/// bars cleared, the view band set, the UI's backgrounds shown or hidden), the camera and viewport, and the light
-/// colours on a time-of-day change; once per frame (gB529066).
-void ee_gamecpp_ro_fn10c036(void *_ro);
-
 /// EERenderObject::Fn10E8D1: the terrain pass's set-up: the frame's scene state, the space-cliff textures, the
 /// visible terrain and its lighting, then the camera transform (at most every 100 ms while the camera follows).
 void ee_gamecpp_ro_fn10e8d1(void *ro);
@@ -3407,9 +3039,6 @@ void ee_gamecpp_ro_fn10e8d1(void *ro);
 /// # Safety
 /// `name` is a NUL-terminated path, `load` a readable `EeGfxTextureLoad`.
 void *ee_gamecpp_ro_load_texture(const uint8_t *name, const void *load);
-
-/// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs).
-void ee_gamecpp_ro_queue_effects(void *_ro);
 
 /// The lighting set-ups (SetSceneFog, SetLightingOff, SetTerrainLighting, the raster table's): ee_gfx lighting.rs's
 /// rasterizer calls over the environment, applied in order.
@@ -3454,14 +3083,6 @@ int32_t ee_gamecpp_ro_screen_line(float x0,
 
 /// The raster table's rear_clipping: the main viewport's rear clipping distance set, the old one answered.
 float ee_gamecpp_ro_rear_clipping(float distance);
-
-/// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the
-/// user interface's last (left out of the reset).
-void ee_gamecpp_ro_post_render_objects(bool all);
-
-/// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
-/// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
-void ee_gamecpp_ro_fill_render_lists(void *ro);
 
 /// RFIL's world key (TEST ONLY; EERenderCapture.cpp's WorldKey): the fill's world as far as two runs can differ in it,
 /// FNV-1a over the current player and its viewed units, every tile of the visible rows (its sight and remembered
@@ -3911,9 +3532,6 @@ void ee_gamecpp_pph_init(void *helper);
 void ee_gamecpp_pph_from_world(void *helper,
                                void *world);
 
-/// `EEPPlayerHelper::GetChecksum`: every player's checksum and the local player index.
-void ee_gamecpp_pph_checksum(const void *helper, void *checksum);
-
 /// `EEPPlayerHelper::GetLocalPlayerIndex`: the loaded local player index; 13 unless the chunk was loaded.
 ///
 /// # Safety
@@ -4108,9 +3726,9 @@ unsigned long ee_gamecpp_entry_file_checksum(void *directory,
                                              const void *pattern,
                                              long use_file_times);
 
-/// EEInitializeNetwork: the network engine started and its message types registered, then the checksum of the exe,
-/// the db tables, the unit AI scripts, the models, the computer players' AIs and the archives' timestamps, its low 13
-/// bits appended to the game version.
+/// EEInitializeNetwork: the network engine started and its message types registered, then the lobby checksum (the
+/// build's commit, the db tables, the unit AI scripts, the models, the computer players' AIs and the archives'
+/// timestamps), its low 13 bits appended to the game version. The executable is not summed.
 void ee_gamecpp_entry_initialize_network();
 
 /// EEParseCommandLine: the command line's commands run in order; without one a client and the main menu. False when
@@ -4130,19 +3748,10 @@ bool ee_gamecpp_entry_parse_command_line(const char *line);
 int32_t ee_gamecpp_entry_run(void *instance,
                              const char *command_line);
 
-/// EEGraphics' constructor body (after RTSGraphics'): the frame lock mode 0, the message-queue-done event, and the
-/// main viewport registered for the Rust readers (ee_gfx input_views.rs).
-void ee_gamecpp_gfx_construct(void *g);
-
-/// EEGraphics' destructor body: the main viewport unregistered, the scene released, the event destroyed.
-void ee_gamecpp_gfx_destruct(void *g);
-
-/// EEGraphics::PostMessage50AAndWait: the queue-done message (0x50a) posted, then a wait until the graphics thread
-/// has handled every earlier message; the post's result.
-long ee_gamecpp_gfx_post_50a_and_wait(void *g);
-
-/// EEGraphics::RenderTo (its member forwards here).
-void ee_gamecpp_gfx_render_to(void *g, void *capture);
+/// EECreateInstanceMutex (was Empire Earth.cpp's; called by the start-up, the original's 0x540d73): the
+/// single-instance mutex created; false when another copy of the game already holds it. Kept under its name and out
+/// of line: the legacy harness hooks it by map name (tools/harness/game_session.py MUTEX_SYMBOL).
+bool EECreateInstanceMutex();
 
 /// The raster table's `bar_set`: the bar rhombus `which` (0 the fill, 1 its back) given a rectangle and four
 /// vertex colours, each kept when null.
@@ -4175,43 +3784,8 @@ void ee_gamecpp_ru_label(const uint8_t *text,
                          const EeGeRectangle *strip,
                          float bottom);
 
-/// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings.
-void ee_gamecpp_ru_draw(bool labels);
-
-/// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3.
-void ee_gamecpp_ru_frame_done();
-
-/// EEROUnits::LoadMedia: the bar rhombi (the back first), ee_gfx's textures and models (the ring segments by the
-/// model detail), and the line batch: green, in the line texture, u from 0 to 3.
-void ee_gamecpp_ru_load_media();
-
 /// EEROUnits::ReleaseMedia: the bar rhombi, the line batch, then ee_gfx's textures, ring and selection models.
 void ee_gamecpp_ru_release_media();
-
-/// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
-/// player has a selected unit or a viewed unit).
-void ee_gamecpp_gu_frame_starting(void *ro);
-
-/// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
-/// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
-void ee_gamecpp_gu_scene_starting();
-
-/// EEROUserInterface::RenderScene: the UI's polygons over the whole render target with fog, lighting, alpha test and
-/// z buffer off, the fog and alpha reference restored (lighting stays off).
-void ee_gamecpp_gu_render_scene(void *ro);
-
-/// EEROWater::RenderScene: the water over the terrain (alpha-blended, z test only, no culling, no lighting, the
-/// scene's fog), then the effects' water pass (queue 4); the alpha reference restored.
-void ee_gamecpp_wa_render_scene();
-
-/// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on; not the
-/// submerged units nor those without a shadow scale), then the effects' ground pass, by ee_gfx shadows.rs over the
-/// frame's lists (`mShadows2`, `mUnits2` in their order).
-void ee_gamecpp_gs_render_scene();
-
-/// EEROTerrain::FrameStarting: the sky colours and models, the clouds (a black fog on space maps instead), the fog
-/// of war (all seen for see-all or the free camera), the map's grid runs and the terrain's snapshot.
-void ee_gamecpp_te_frame_starting(void *ro);
 
 /// EEROTerrain::CreateSkyModel: the sky dome, the stars, the clouds (when on) and the area-effect textures (ee_gfx
 /// ro_terrain.rs).
@@ -4219,10 +3793,6 @@ void ee_gamecpp_te_create_sky_model();
 
 /// EEROTerrain::ReleaseSkyModels: the sky, cloud and star models and textures, and the area-effect textures.
 void ee_gamecpp_te_release_sky_models();
-
-/// EEROTerrain::RenderScene: the sky, the terrain, the highlights, the grid, the lines and the ground effects (ee_gfx
-/// ro_terrain.rs), from the frame's snapshot.
-void ee_gamecpp_te_render_scene(void *ro);
 
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
 /// render phase reads them after the world's lock is released.
@@ -4376,6 +3946,18 @@ void *ee_gamecpp_pch_assign(void *helper,
 /// TSWP (EETechCaptureSweep): per player (1 on) its tree's head record, then one record per node and epoch.
 void ee_gamecpp_tech_capture_sweep();
 
+/// `EEMRecord::ListBytes`: the list's bytes and their count.
+///
+/// # Safety
+/// `message` is a live game record; `size` is writable.
+const uint8_t *ee_gamecpp_mrecord_list(const void *message, size_t *size);
+
+/// `~EEMRecord`: the list freed.
+///
+/// # Safety
+/// `message` is a game record being destroyed.
+void ee_gamecpp_mrecord_list_free(void *message);
+
 /// EEMessage::ExportMessage: the codec's bytes in a new[] block (the caller deletes it), and their size.
 ///
 /// # Safety
@@ -4404,6 +3986,22 @@ uint8_t *ee_gamecpp_mrecord_field(const void *message, uint32_t index, size_t si
 void ee_gamecpp_mrecord_init(void *message,
                              const EeGamecppMrValue *values,
                              size_t count);
+
+/// EENewFullGameOptions (was EEMRecord.cpp's, WON lobby/net 43): the lobby's game options, whole (the server sends
+/// gGameOptions), the members in wire order; `map_type` is the options' mMapType.
+///
+/// # Safety
+/// `options` is a live EEGameOptions' plain members and `map_type` its UWideString.
+void *ee_gamecpp_new_full_options(const EeAppOptionsFields *options,
+                                  const void *map_type);
+
+/// EENewFullPlayerInformation (was EEMRecord.cpp's, WON lobby/net 43): one lobby slot, whole (the server sends it
+/// to the players), the members in wire order; `name` is the slot's mName.
+///
+/// # Safety
+/// `player` is a live EEGameOptionsPlayer's plain members and `name` its UWideString.
+void *ee_gamecpp_new_full_player(const EeAppOptionsPlayerFields *player,
+                                 const void *name);
 
 /// A game action's record message (`new EEMRecord(kind, {values})`, seven values at most; was EEARust.cpp's).
 ///
@@ -4770,9 +4368,6 @@ int32_t ee_gamecpp_mx_save_op(void *ctx,
 void ee_gamecpp_ov_orbital_init(void *orbital,
                                 void *model);
 
-/// EEROEffects::SceneStarting: the main viewport's view rectangle's z buffer cleared to 1.
-void ee_gamecpp_ov_effects_scene_starting();
-
 /// The raster table (the C++ hands it to ee_gfx's plane models and ground shadows).
 const EeGfxRaster *ee_gamecpp_ro_raster();
 
@@ -4862,6 +4457,40 @@ bool ee_musiccpp_current_epoch(int32_t *epoch);
 
 /// A song's reverb: gain, high-frequency ratio, mix, time.
 void ee_musiccpp_song_reverb(void *song, float *out);
+
+void *ee_musiccpp_music(void *manager);
+
+void ee_musiccpp_set_music(void *manager, void *song);
+
+/// `mRandom.Generate()`.
+float ee_musiccpp_random(void *manager);
+
+/// `Stop()`: `mStop->Set()`.
+void ee_musiccpp_request_stop(void *manager);
+
+/// `gGamePreferences.mSettings.GetMusicVolume()`.
+float ee_musiccpp_music_volume();
+
+float ee_musiccpp_volume(void *manager);
+
+void ee_musiccpp_set_volume(void *manager, float volume);
+
+void ee_musiccpp_stop(void *manager);
+
+void *ee_musiccpp_score(void *manager, int32_t id);
+
+void ee_musiccpp_set_intensity(void *manager, uint32_t intensity, bool immediate);
+
+/// The song's reverb style: gain, high-frequency ratio, mix, time.
+void ee_musiccpp_set_reverb_style(void *manager, const float *reverb);
+
+void ee_musiccpp_play(void *manager, int32_t id);
+
+/// `TransitionTo(id, command, flags)` (the conductor ignores the flags).
+void ee_musiccpp_transition_to(void *manager, int32_t id, uint32_t command, uint32_t _flags);
+
+/// `gConductor->GetConductor().SetIntensity(intensity, immediate)`: the global mixer's conductor.
+void ee_musiccpp_global_set_intensity(uint32_t intensity, bool immediate);
 
 /// `EEGameOptions()`: default options (random epochs, normal speed and map size, unit limit 50, three wonders to
 /// win) with sixteen empty slots.
@@ -5135,20 +4764,50 @@ void ee_gamecpp_server_xfer_status(void *server,
 /// EEServer::ServerSlot48: message 0x12 posted to the UI thread (two zero parameters).
 void ee_gamecpp_server_post_12();
 
-/// The POSIX `main`'s start after EE-SIM's turn: -1 and the command line in `out_line` to run the game (EERun);
-/// else the exit code (the smoke test's, 3 for no game data, 1 when the data root cannot be entered).
+/// The server's calls out to the game (`EeNetSvHostFn`, the context the `EEServer`), then the engine's
+/// (ee_lle_ne_server_host).
 ///
 /// # Safety
-/// `argv` holds `argc` NUL-ended arguments; `out_line` is writable.
-int ee_gamecpp_posix_start(int argc,
-                           const char *const *argv,
-                           char **out_line);
+/// `server` is the live `EEServer`; the arguments as each op of `EeNetSvOp` says.
+ptrdiff_t ee_gamecpp_server_game_host(void *server,
+                                      EeNetSvOp op,
+                                      size_t a,
+                                      size_t b,
+                                      size_t c,
+                                      size_t d);
 
-/// EE-SIM's argument test for the POSIX `main` (see [`sim_skip`]).
+/// The server's message manager's calls out to the game (`EeNetMmHostFn`), then the engine's (ee_lle_ne_mm_host).
 ///
 /// # Safety
-/// `argv` holds `argc` NUL-ended arguments.
-int ee_gamecpp_posix_sim_skip(int argc, const char *const *argv);
+/// As [`ee_gamecpp_server_game_host`], with `EeNetMmOp`'s arguments.
+ptrdiff_t ee_gamecpp_server_mm_host(void *server,
+                                    EeNetMmOp op,
+                                    size_t a,
+                                    size_t b,
+                                    size_t c,
+                                    size_t d);
+
+/// The client's calls out to the game (`EeNetClHostFn`, the context the `EEClient`), then the engine's
+/// (ee_lle_ne_client_host).
+///
+/// # Safety
+/// `client` is the live `EEClient`; the arguments as each op of `EeNetClOp` says.
+ptrdiff_t ee_gamecpp_client_game_host(void *client,
+                                      EeNetClOp op,
+                                      size_t a,
+                                      size_t b,
+                                      size_t c,
+                                      size_t d);
+
+/// The POSIX entry point (was Empire Earth.cpp's `main`): EE-SIM's run (`ee-aoc --sim ...`, or an executable named
+/// `ee-sim*`), else the game; the arguments' test, the command line, the data root's check and entry and
+/// --smoke-test above. tools/xbuild.py links the game with `main` as this symbol (`--defsym` on Linux, the entry
+/// point `-e` on macOS): a C `main` in the library would clash with the test programs' own (they link it too).
+///
+/// # Safety
+/// `argv` holds `argc` NUL-ended arguments (the C library's).
+int ee_game_main(int argc,
+                 const char *const *argv);
 
 /// EEMenuWidth: the menus' width at the window's size: the window's when it is at most 768 high, else the width of the
 /// window's shape at 768 high (rounded, even), at least the original's 1024 (a 5:4 screen: 1024x768).

@@ -27,6 +27,7 @@
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEWonNet.h"
+#include "rust/won_lobby/wonnet.h"
 #include "ee/EECalamityClass.h"
 #include "ee/EEGamePreferences.h"
 #include "ee/EEClient.h"
@@ -35,13 +36,13 @@
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EESELoadThread.h"
 #include "ee/EESaveLoad.h"
-#include "ee/EEHumanPlayer.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEGameSound.h"
 #include "ee/EESoundObject.h"
 #include "ee/EEARust.h"
 #include "ee/EECombatGoals.h"
 #include "rust/game/gamecpp.h"
+#include "rust/sim/units.h"
 
 // ------------------------------------------------------------------------------------------------ the host
 // The game's actions' host (ee_screens game_actions.rs: EE_SCREENS_GA_OP_*; ee/EEARust.h). The original units'
@@ -158,7 +159,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_FX_CREATE: gWorld.mEffectManager->CreateEffect(static_cast<EEUnit*>(p), GA_F3, EEGraphicEffect::Get(i[0]), reinterpret_cast<EEEffectHandle*>(&i[1]), 0); return 0;
     case EE_SCREENS_GAH_FX_LOCAL: ee_gamecpp_fw_set_local(gWorld.mEffectManager->GetEffect(*reinterpret_cast<EEEffectHandle*>(&i[2]))->mRecord, (long)(i[1])); return 0;
     // the current player's technologies
-    case GA_K(TECH, K_CAN_PRODUCE): return GA_PL->CanProduce(i[1], 0x20, 1, true, 3, NULL);
+    case GA_K(TECH, K_CAN_PRODUCE): return ee_units_player_can_produce(GA_PL, i[1], 0x20, 1, true, 3, NULL);
     // the calamity class p at the point f0..f2 (in and out)
     case EE_SCREENS_GAH_A_SCREEN_TO_WORLD: gWorld.ScreenToWorld(GE2DPoint(f[0], f[1]), *reinterpret_cast<GE3DPoint*>(f + 3)); return 0;
     case EE_SCREENS_GAH_A_TRANSFORM: GETransformation(gWorld.mTransformation).Apply(*reinterpret_cast<GE3DPoint*>(f + 3), GA_F3); return 0;
@@ -188,11 +189,11 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case GA_K(NET, N_POP): gUIManager->Pop(); return 0;
     case EE_SCREENS_GAH_N_STRING: gResource->GetString(i[1], sMessage); return 0;
     case EE_SCREENS_GAH_N_SHOW: gUIManager->DisplayMessage(sMessage, true, NULL, i[2] ? (void (*)(UIForm*))ee_screens_join_restart_client : NULL, true); return 0;
-    case GA_K(NET, N_BOOT_PLAYER): static_cast<EEServer*>(gCommunications)->BootPlayer(GA_A->mPlayer, GA_A->mB0D, GA_A->mIsExiting); return 0;
-    case EE_SCREENS_GAH_N_PAUSE: dynamic_cast<EEServer*>(gCommunications)->PauseGame(); return 0;
-    case EE_SCREENS_GAH_N_UNPAUSE: dynamic_cast<EEServer*>(gCommunications)->UnpauseGame(); return 0;
+    case GA_K(NET, N_BOOT_PLAYER): ee_gamecpp_session(gCommunications, true, EE_NETMSG_SESS_DO_BOOT, GA_A->mPlayer, GA_A->mB0D, GA_A->mIsExiting, 0, NULL, NULL); return 0;
+    case EE_SCREENS_GAH_N_PAUSE: EEServerCast(gCommunications)->PauseGame(); return 0;
+    case EE_SCREENS_GAH_N_UNPAUSE: EEServerCast(gCommunications)->UnpauseGame(); return 0;
     case EE_SCREENS_GAH_N_POST_PAUSE: gUserInterface->PostPauseInformation(i[1] != 0); return 0;
-    case GA_K(NET, N_FIREWALL): return gWonNet ? gWonNet->GetIsBehindFirewall() : false;
+    case GA_K(NET, N_FIREWALL): return gWonNet ? ee_won_wonnet_call(gWonNet, EeWonNetCall::IsBehindFirewall, 0, 0, 0) != 0 : false;
     case GA_K(NET, N_VALID_NAME): return EEIsValidName(i[1] ? GA_A->mGameName : GA_A->mPlayerName);
     case EE_SCREENS_GAH_N_CLIENT_START: GA_CLIENT->StartThreads(); return 0;
     case EE_SCREENS_GAH_N_NEW_SERVER:
@@ -227,16 +228,16 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_N_CLEAR_NAME: GA_A->mName = UString(); return 0;
     case EE_SCREENS_GAH_N_RUN_OWED: ee_physics_run_owed_ticks(gPhysics); return 0;
     case EE_SCREENS_GAH_N_PLAYER_HUMAN: return gWorld.mPlayers[i[1]]->mHumanPlayer != 0;
-    case EE_SCREENS_GAH_N_RESET_FAST: GA_CLIENT->ResetFastSelection(); return 0;
+    case EE_SCREENS_GAH_N_RESET_FAST: ee_gamecpp_client_reset_fast(GA_CLIENT); return 0;
     case EE_SCREENS_GAH_N_KEEP_TEXT: GA_A->mText = gWorld.mPlayers[i[1]]->mName; return 0;
-    case EE_SCREENS_GAH_N_KEEP_HUMAN: GA_A->mName = static_cast<EEHumanPlayer*>(gWorld.mPlayers[i[1]])->GetName(); return 0;
+    case EE_SCREENS_GAH_N_KEEP_HUMAN: GA_A->mName = gWorld.mPlayers[i[1]]->mHumanName; return 0;
     case EE_SCREENS_GAH_N_KEEP_GAME_NAME: GA_A->mGameName = gWorld.mPlayers[i[1]]->mName; return 0;
     case EE_SCREENS_GAH_N_NEW_MIGRATED:
         gCommunications = new EEServer(UWideString("Migrated Server"), gGamePreferences.mSettings.GetNetworkAdapter(), (unsigned long)i[1], (unsigned long)i[2], false, false);
         return 0;
     case EE_SCREENS_GAH_N_CLEAR_SERVER_MESSAGES: ee_physics_clear_server_messages(gPhysics); return 0;
     case EE_SCREENS_GAH_N_SEND_TO_SERVER: GA_SERVER->SetSendToSlotForPlayer(gWorld.mCurrentPlayer, kSlotServer); return 0;
-    case EE_SCREENS_GAH_N_WAIT_TIMED_OUT: GA_SERVER->HandleReconnectWaitTimedOut(); return 0;
+    case EE_SCREENS_GAH_N_WAIT_TIMED_OUT: ee_gamecpp_session(gCommunications, true, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT, 0, 0, 0, 0, NULL, NULL); return 0;
     case EE_SCREENS_GAH_N_WAIT_START: GA_SERVER->StartWaitingForReconnects(i[1]); return 0;
     case EE_SCREENS_GAH_N_MY_SLOT_NONE: GA_SYNC->SetMySendToSlot(kSlotNone); return 0;
     case EE_SCREENS_GAH_N_NEW_RECONNECT:   // the tick, the player

@@ -32,7 +32,6 @@
 #include "ee/EEUnit.h"
 #include "ee/EEUGRust.h"
 #include "ee/EEUnitSetManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EECombatGoals.h"
 #include "ee/EEGraphics.h"
@@ -153,9 +152,9 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CxIsProtected: return CX->IsProtected();
     case O::CxSetIsDeletable: CX->SetIsDeletable(a[0] != 0);
         break;
-    case O::CxAreaEffectsAdd: CX->mAreaEffects.Add((EEAreaEffect*)a[0]);
+    case O::CxAreaEffectsAdd: ee_screens_ael_add(&CX->mAreaEffects, (EEAreaEffect*)a[0]);
         break;
-    case O::CxAreaEffectsRemove: CX->mAreaEffects.Remove(a[0]);
+    case O::CxAreaEffectsRemove: ee_screens_ael_remove(&CX->mAreaEffects, (long)a[0]);
         break;
     case O::UpdateUnitTile: EEUpdateUnitTile(&TR(0), CX, (long*)a[1], (long*)a[2]);
         break;
@@ -177,7 +176,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UcLastLinked: return P64(UC->GetLastLinked((EEComplexUnit*)a[0]));
     // the players
     case O::PlCanAfford: return PL->CanAfford((EETechnology*)a[0], (long)a[1], (long)a[2]);
-    case O::PlPay: PL->Pay((EETechnology*)a[0], (long)a[1], f[0]);
+    case O::PlPay: ee_units_player_pay(PL, (EETechnology*)a[0], (long)a[1], f[0]);
         break;
     case O::PlAddWonder: PL->AddWonder((EEComplexUnit*)a[0], a[1] != 0);
         break;
@@ -200,7 +199,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::AeHas: return gAEManager.HasAreaEffect((long)a[0], (long)a[1], (long)a[2], (long)a[3]);
     case O::AeCreate: return P64((EEAreaEffect*)ee_screens_aem_create((uintptr_t)&gAEManager, (unsigned long)a[0], (uintptr_t)((EEComplexUnit*)a[1])));
-    case O::RefDereference: ((UReferenceCounter*)(EEAreaEffect*)p)->Dereference();
+    case O::RefDereference: ee_screens_ae_dereference((EEAreaEffect*)p);
         break;
     case O::UnitSetContains: return gUnitSetManager.Contains((long)a[0], (unsigned long)a[1]);
     case O::ContinentOfUnit: return gContinentManager.GetContinent(UN, kAIPathNonSpace);

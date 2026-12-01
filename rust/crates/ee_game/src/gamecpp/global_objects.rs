@@ -48,9 +48,9 @@ pub const EE_GAME_SIZE_gEvent: usize = 24;
 pub const EE_GAME_SIZE_gDatabaseObjects: usize = 16;
 pub const EE_GAME_SIZE_gTechTree: usize = 88;
 pub const EE_GAME_SIZE_gToHitTable: usize = 8;
-pub const EE_GAME_SIZE_gAIUnitTargetingTable: usize = 8;
+pub const EE_GAME_SIZE_gAIUnitTargetingTable: usize = 1;
 pub const EE_GAME_SIZE_gPathManager: usize = 24;
-pub const EE_GAME_SIZE_gContinentManager: usize = 144;
+pub const EE_GAME_SIZE_gContinentManager: usize = 136;
 pub const EE_GAME_SIZE_gWorldTable: usize = 32;
 pub const EE_GAME_SIZE_gTerrainTable: usize = 184;
 pub const EE_GAME_SIZE_gTerrainColorTable: usize = 24;
@@ -269,10 +269,9 @@ struct PathManagerM {
     mLC8: core::ffi::c_long,
 }
 
-/// `EEAIContinentManager`: the vtable pointer, the Rust record.
+/// `EEAIContinentManager`: the Rust record (no vtable since player/tech round 9).
 #[repr(C)]
 struct ContinentManagerM {
-    vptr: *const c_void,
     mRecord: EeAStarCmRecord,
 }
 
@@ -395,6 +394,14 @@ ee_refs! {
 
 // ---- the members' addresses, for Rust's direct use (the settings' and options' plain members, strings, lock)
 
+/// `&gGameState`.
+pub fn state() -> usize {
+    addr_of_mut!(gGameState) as usize
+}
+
+/// `EEGameState::mGameOptions`.
+pub const STATE_OPTIONS: usize = offset_of!(GameStateM, mGameOptions);
+
 /// `&gGamePreferences`.
 pub fn prefs() -> usize {
     addr_of_mut!(gGamePreferences) as usize
@@ -403,6 +410,13 @@ pub fn prefs() -> usize {
 /// `gGamePreferences.mSettings`' plain members (its base, EeAppSettingsFields).
 pub fn settings() -> *mut EeAppSettingsFields {
     (prefs() + PREFS_SETTINGS) as *mut EeAppSettingsFields
+}
+
+/// The settings' plain members in place: the C++ preference globals (gAntiAliasing, gScreenIndex, gModelDetail, ...)
+/// are references into them, so a Rust read or write here is the C++ global's.
+pub fn pref() -> &'static mut EeAppSettingsFields {
+    // SAFETY: gGamePreferences' storage lives as long as the program; C++ and Rust use it on the same threads as before
+    unsafe { &mut *settings() }
 }
 
 /// `EEGamePreferences::mSettings`.

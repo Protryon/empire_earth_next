@@ -150,10 +150,11 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         // the turret part into the cell (its address in a), then the part
         EE_UNITS_UC_FIND_TURRET_PART => host(x, op, PART.with(|p| p.as_ptr() as usize as u64), b, c, f),
         EE_UNITS_UC_TURRET_PART => PART.get() as i64,
-        // `CreateUnitAt(*b, theUnit->GetPlayer()->GetPlayerID(), false, theUnit)`: CREATE_AT_BY's statement
+        // `CreateUnitAt(*b, theUnit->GetPlayer()->GetPlayerID(), false, theUnit)`: its one Rust call (uc_fwd_view.rs)
         EE_UNITS_UC_CREATE_AT => {
             let player = x.u()?.player()?.id() as c_long as i64;
-            host(x, EE_UNITS_UC_CREATE_AT_BY, x.a, b, player, f)
+            // SAFETY: the member's call on the live class and unit the body handed over
+            unsafe { crate::units::uc_fwd_view::create_unit_at(x.a, x.unit, b as u64, player, false) }
         }
         // `theOther->CanGather(b, b->GetTileX(), b->GetTileY(), false, true)` (its body is Rust: eu_body.rs)
         EE_UNITS_UC_CAN_GATHER => {

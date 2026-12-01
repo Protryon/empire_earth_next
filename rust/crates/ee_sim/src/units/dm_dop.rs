@@ -213,7 +213,7 @@ pub fn run<H: DmHost + ?Sized>(h: &mut H, what: i32, d: u64, a: u64, b: u64, c: 
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::units::dm_body::game::Game;
     use std::os::raw::c_void;

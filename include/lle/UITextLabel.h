@@ -21,9 +21,9 @@
 
 class LLE_API UITextLabel : public UIControl {
 public:
-    UITextLabel(const UWideString& inText, GEFont* inFont, unsigned long inId, const GERectangle& inRectangle, UIForm* inForm, unsigned long inLabelType, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeTextLabel, inId, inRectangle, inForm, inIndex, inBorderThickness), mRust(ee_ui_label_new(this, ee_ui_label_host, UIF4(inRectangle), inFont, inLabelType, inBorderThickness)) { this->Call(EeUiLabelCall::Init, (intptr_t)(const char*)inText); }
+    UITextLabel(const UWideString& inText, GEFont* inFont, unsigned long inId, const GERectangle& inRectangle, UIForm* inForm, unsigned long inLabelType, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeTextLabel, inId, inRectangle, inForm, inIndex, inBorderThickness), mRust(ee_ui_label_new(this, ee_ui_label_host, UIF4(inRectangle), inFont, inLabelType, inBorderThickness)) { this->mControlKind = EeUiControlKind::TextLabel; this->Call(EeUiLabelCall::Init, (intptr_t)(const char*)inText); }
     virtual ~UITextLabel() { ee_ui_label_free(this->mRust); }
-    virtual void AppendText(const UWideString& inText) { this->SetText(inText, false); }   // slot 0x88
+    void AppendText(const UWideString& inText) { this->SetText(inText, false); }   // slot 0x88
     virtual long CopyData() { return (long)this->Call(EeUiLabelCall::CopyData); }
     void DeleteLine(unsigned long inLine) { this->Call(EeUiLabelCall::DeleteLine, inLine); }
     virtual long DrawPolygons() { return (long)this->Call(EeUiLabelCall::DrawPolygons); }
@@ -36,7 +36,6 @@ public:
     void SetAlignment(unsigned long inAlignment) { this->Call(EeUiLabelCall::SetAlignment, inAlignment); }
     void SetFitRectToText(bool inFit) { this->Call(EeUiLabelCall::SetFitRectToText, inFit); }
     virtual void SetLocation(const GE2DPoint& inLocation) { this->Call(EeUiLabelCall::SetLocation, 0, 0, inLocation.GetX(), inLocation.GetY()); }
-    virtual void SetRectangle(const GERectangle& inRectangle) { this->CallRect(EeUiLabelCall::SetRectangle, inRectangle); }
     void SetStartingDisplayLine(unsigned long inLine) { this->Call(EeUiLabelCall::SetStartingDisplayLine, inLine); }
     void SetScrollBarBgOpacity(float inOpacity) { this->Call(EeUiLabelCall::SetScrollBarBgOpacity, 0, 0, inOpacity); }
     void SetText(const UWideString& inText) { this->SetText(inText, true); }

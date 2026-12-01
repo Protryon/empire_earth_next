@@ -427,6 +427,13 @@ pub fn list_op(control: Cpp, op: EeUiOp, a: isize, b: isize, c: isize) -> Option
     Some((r, f))
 }
 
+/// The class of the list box `control` (`None` for another control).
+pub fn list_kind(control: Cpp) -> Option<crate::listobj::EeUiListKind> {
+    let o = find(Kind::List, control) as *const EeUiList;
+    // SAFETY: a live list box
+    (!o.is_null()).then(|| unsafe { (*o).kind() })
+}
+
 /// The list `control`'s line `index` (`GetData(index)` of a `UIListBox<UWideString>`), `None` past the end or for
 /// another control.
 pub fn list_line(control: Cpp, index: isize) -> Option<Vec<u8>> {
@@ -593,3 +600,10 @@ pub extern "C" fn EETestUIFormControl(form: *mut c_void, index: c_ulong) -> *mut
 #[cfg(test)]
 #[path = "direct_tests.rs"]
 mod tests;
+
+/// `combo->ProcessDown()` / `ProcessUp()` (one arrow op: ICF-folded in the original; not virtual since LLE/UI
+/// round 10).
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) fn combo_process_arrow(combo: usize) {
+    combo_call(combo as Cpp, EeUiComboCall::ProcessArrow, 0, 0);
+}

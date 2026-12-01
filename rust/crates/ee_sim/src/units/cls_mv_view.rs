@@ -34,7 +34,24 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
     let u = || unsafe { UnitView::of(&t, a) };
     // SAFETY: as above (`b` a unit)
     let o = || unsafe { UnitView::of(&t, b) };
+    // the unit's record, for a store
+    let cx = || Some(u()?.complex().ptr() as *mut EeUnitsComplexUnitFields);
+    let point = |p: [f32; 3]| ee_base::math::types::Ge3DPoint { x: p[0], y: p[1], z: p[2] };
     Some(match op {
+        // units round 17 (fork A): the math members are the record's
+        // SAFETY: the unit's member
+        EE_UNITS_CLS_MV_CONTACT_DIFFERS => i64::from(unsafe { (*cx()?).mInitialContactLocation } != point(io.p)),
+        EE_UNITS_CLS_MV_INITIAL_CONTACT => {
+            // SAFETY: the unit's member
+            unsafe { (*cx()?).mInitialContactLocation = point(io.p) };
+            0
+        }
+        EE_UNITS_CLS_CR_SET_ORIENTATION => {
+            let o = ee_base::math::types::GeOrientation { yaw: io.p[0], pitch: io.p[1], roll: io.p[2] };
+            // SAFETY: the unit's member
+            unsafe { (*cx()?).mOrientation = o };
+            0
+        }
         EE_UNITS_CLS_MV_GOAL | EE_UNITS_CLS_CR_GOAL => u()?.goal_handle() as i64,
         EE_UNITS_CLS_MV_ACTIVE_GOAL => u()?.active_goal_handle() as i64,
         EE_UNITS_CLS_MV_BLOCKING_UNIT => world_field!(u()?.complex(), mBlockingUnit) as usize as i64,
@@ -132,6 +149,18 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
     // as the members passed them on
     unsafe {
         match op {
+            // units round 18: the bounded path tiles are a Rust-owned array of the unit's record
+            EE_UNITS_CLS_MV_BOUNDED | EE_UNITS_CLS_MV_PUSH_BOUNDED => {
+                use crate::world::unit_arrays::RawArray;
+                let tiles = &mut (*((a as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
+                    as *mut EeUnitsComplexUnitFields))
+                    .mBoundedPathTiles;
+                if op == EE_UNITS_CLS_MV_BOUNDED {
+                    tiles.clear();
+                } else {
+                    tiles.push(crate::world::unit_fields::EeUnitsTilePoint { mX: io.a as c_long, mY: io.b as c_long });
+                }
+            }
             EE_UNITS_CLS_MV_IGNORE_TARGET => {
                 ee_units_cu_small(EE_UNITS_CU_S_DO_IGNORE_TARGET, u, o, 0);
             }

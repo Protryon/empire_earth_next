@@ -85,17 +85,6 @@ pub extern "C" fn ee_gamecpp_pph_from_world(helper: *mut c_void, world: *mut c_v
     f.mMaxPlayers = max as c_ulong;
 }
 
-/// `EEPPlayerHelper::GetChecksum`: every player's checksum and the local player index.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pph_checksum(helper: *const c_void, checksum: *mut c_void) {
-    let helper = helper as P;
-    let n = h(O::PsPphPlayerCount, helper, &[]);
-    for i in 0..n {
-        h(O::PphPlayerChecksum, hp(O::PsPphPlayerAt, helper, &[i]), &[checksum as i64]);
-    }
-    h(O::PphChecksumLocal, checksum as P, &[fields(helper).mLocalPlayerIndex as i64]);
-}
-
 /// `EEPPlayerHelper::GetLocalPlayerIndex`: the loaded local player index; 13 unless the chunk was loaded.
 ///
 /// # Safety
@@ -135,10 +124,6 @@ fn read_block(file: Pf, limit: c_ulong, zero_fails: bool, fill: u8) -> (i64, Vec
         r = PF_FAILED;
     }
     (r, bytes)
-}
-
-fn bytes_arg(b: &[u8]) -> [i64; 2] {
-    [b.as_ptr() as usize as i64, b.len() as i64]
 }
 
 /// `EEPPlayerHelper::Load`: the slot count, the local player index and each player (human or computer), then each
@@ -209,7 +194,14 @@ fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong, v: [i64; 2])
         _ => 0,
     };
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
-    r = if pl == 0 { PF_FAILED } else { h(O::PphPlayerLoad, pl, &[v[0], v[1], pa(file.0)]) };
+    r = if pl == 0 {
+        PF_FAILED
+    } else if ee_sim::units::player_kind::is_computer(pl as u64) {
+        // SAFETY: a live computer player and the open file
+        unsafe { ee_sim::cp::player_game::ee_cp_pl_load(pl as u64, major, minor, file.0 as u64) as i64 }
+    } else {
+        h(O::PphPlayerLoad, pl, &[v[0], v[1], pa(file.0)])
+    };
     let cp = if pl != 0 { pobj(pl).mComputerPlayer as P } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
@@ -231,13 +223,16 @@ fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong, v: [i64; 2])
                 && ai != b"none"
                 && unsafe { crate::cp_engine::ee_cp_engine_by_id(ai.as_ptr(), ai.len()) }.is_null()
             {
-                let a = bytes_arg(&ai);
-                h(O::PphLogUnknownAi, pl, &[a[0], a[1]]);
+                // SAFETY: the loaded player's record
+                let id = unsafe { (*ee_sim::world::player_fields::rts_of(pl as u64)).mPlayerID };
+                crate::ai_host::engine_log(&format!(
+                    "the saved game's player {id} plays the AI '{}', which Data/ai/ais.json does not list: the game cannot be loaded",
+                    String::from_utf8_lossy(&ai)
+                ));
                 r = PF_FAILED;
             }
             if r == PF_OK {
-                let a = bytes_arg(&ai);
-                h(O::PphCpSetAi, cp, &[a[0], a[1]]);
+                crate::ai_host::set_ai(cp as *mut c_void, &ai);
             }
         }
     }
@@ -269,17 +264,6 @@ fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong, v: [i64; 2])
         h(O::PphPush, helper, &[pa(pl)]);
     }
     r
-}
-
-/// A C++ `std::string`'s bytes.
-fn cpp_string(s: P) -> Vec<u8> {
-    let n = h(O::PphStrSize, s, &[]) as usize;
-    let d = hp(O::PphStrData, s, &[]) as *const u8;
-    if n == 0 {
-        return Vec::new();
-    }
-    // SAFETY: the string's n bytes, copied before the next C++ call
-    unsafe { std::slice::from_raw_parts(d, n) }.to_vec()
 }
 
 fn write_block(file: Pf, bytes: &[u8]) -> i64 {
@@ -324,7 +308,12 @@ pub extern "C" fn ee_gamecpp_pph_save(
         let kind = player_type(pl);
         r = file.write_long(kind);
         if r == PF_OK {
-            r = h(O::PphPlayerSave, pl, &[major as i64, minor as i64, pa(file.0)]);
+            r = if ee_sim::units::player_kind::is_computer(pl as u64) {
+                // SAFETY: a live computer player and the open file
+                unsafe { ee_sim::cp::player_game::ee_cp_pl_save(pl as u64, major, minor, file.0 as u64) as i64 }
+            } else {
+                h(O::PphPlayerSave, pl, &[major as i64, minor as i64, pa(file.0)])
+            };
         }
         let cp = pobj(pl).mComputerPlayer as P;
         if r == PF_OK && kind == 1 {
@@ -333,30 +322,26 @@ pub extern "C" fn ee_gamecpp_pph_save(
         }
         if r == PF_OK && kind == 1 && cpo(cp).mEngine == PP_ENGINE_NEXT {
             // port: the next engine's AI id (Load: from 0.253)
-            let s = Owned::new(O::PphStrNew, O::PphStrDelete);
-            h(O::PphCpEngineAi, cp, &[pa(s.0)]);
-            let mut ai = cpp_string(s.0);
+            let mut ai = ee_sim::ai::next_game::engine_ai(cp as *mut c_void);
             if ai.is_empty() {
-                if !crate::cp_engine::ee_cp_engine_classic().is_null() {
-                    h(O::PphClassicAiId, 0, &[pa(s.0)]);
-                    ai = cpp_string(s.0);
-                } else {
-                    ai = b"none".to_vec();
-                }
+                ai = crate::ai_host::classic_ai_id().unwrap_or_else(|| b"none".to_vec());
             }
             r = write_block(file, &ai);
         }
         if r == PF_OK && kind == 1 {
             // port: the next engine's state (Load: from 0.252); a script's failure is logged, its state goes
-            let s = Owned::new(O::PphStrNew, O::PphStrDelete);
-            h(O::PphCpSaveState, cp, &[pa(s.0)]);
-            r = write_block(file, &cpp_string(s.0));
+            let mut bytes = Vec::new();
+            // SAFETY: the live computer player
+            unsafe { ee_sim::ai::next_game::next_save(cp as *mut c_void, &mut bytes) };
+            r = write_block(file, &bytes);
         }
         if r == PF_OK && kind == 1 {
             // port: the per-unit Lua interface's state (Load: from 0.280)
-            let s = Owned::new(O::PphStrNew, O::PphStrDelete);
-            h(O::PphCpUnitsSave, cp, &[pa(s.0)]);
-            r = write_block(file, &cpp_string(s.0));
+            let mut bytes = Vec::new();
+            let units = cpo(cp).mUnitsState;
+            // SAFETY: the live computer player and its per-unit state (or null)
+            unsafe { ee_sim::ai::units_bind::units_save(cp as *mut c_void, units, &mut bytes) };
+            r = write_block(file, &bytes);
         }
         i += 1;
     }
@@ -818,11 +803,5 @@ mod tests {
     fn the_engines_and_limits() {
         assert_eq!((PP_ENGINE_CLASSIC, PP_ENGINE_NEXT), (0, 1));
         assert_eq!(PP_STATE_LIMIT, 64 * 1024 * 1024);
-    }
-
-    #[test]
-    fn a_block_argument_is_its_bytes() {
-        let b = b"boom";
-        assert_eq!(bytes_arg(b)[1], 4);
     }
 }

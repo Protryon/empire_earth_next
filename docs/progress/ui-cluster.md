@@ -289,3 +289,82 @@ GEBitmap` into a record's pointer, and the game-state shims (gWorld, players, un
 - Units gone: Input System.cpp, RTSMousePointer.cpp, RTSMiniMap.cpp; tests/input/is_system_golden.cpp retired (159 test lines).
 - Measure: -363 C++ lines, -3 files for the round; against origin/rust 73a5c9141: 71,523 / 177 -> 70,442 / 174.
 - Left: the other RTS units, Sound Engine.cpp, string shims over std::vector and %g sprintf, the NE message ops, EEFOFindNewTargetNearOldTarget's host cases, dead exports.
+
+## Round 19 (LLE/UI round 6: branch `rust-lleui6`, forks `rust-lleui6-a` (unit utilities' record cases), `-b` (Graphics Thread host units), 2026-11-28)
+
+- Units gone (12): EERenderCapture, EEROUserInterface, EEROTerrain, EEMouse, EEOrbital, EEROGroundShadows, EEScreenEvent, Sound Engine, EEGraphics, EEROUnits, EEUnitPicker, EEEffectHost.
+- 87 + 28 + 15 unit-utility host cases in Rust (uu_cases.rs), 30 Graphics Thread host cases; EERenderObject.cpp holds the Graphics Thread's C++ remainder.
+- Measure: -445 C++ lines, -12 files before batch 34; after merging it (game core 20 folded the same Graphics Thread units), against origin/rust 318d77d04: 65,787 / 94 -> 65,537 / 91 (-250, -3).
+- Left: the strings step, NEMessage/Network Engine (NEMessage virtuals), File System.cpp, EEFOFindNewTargetNearOldTarget's C++ calls, EERenderObject.cpp, Graphics Engine.cpp, User Interface.cpp.
+
+## Round 20 (LLE/UI round 7: branch `rust-lleui7`, forks `rust-lleui7-a` (File System), `-b` (strings), 2026-11-29)
+
+- First: round 6 merged with units 17 and scenario 1 (a98f83d28, staged as round 6), then game core 21 (2f3270ff9, staged as 438017f15) and WON GUI 46.
+- Units gone (3): File System.cpp (fork A: the C++ files read and written by their kind, FSFile's mKind; the startup strings Rust-owned; the sound and mixer file calls in ee_base), NEMessage.cpp and Network Engine.cpp (the messages Rust objects by kind, ee_game lle nemsg.rs; NEMRecord's members read in place, its inputs a Rust list; the C++ kept to five registered lambdas, kNECppCalls).
+- Strings step, part (fork B): the screens' three file lists and the campaign editor's lines Rust lists, four language-string prints formatted in Rust (str_direct.rs c_print).
+- Measure: -402 C++ lines, -3 files (fork A -68/-1 staged with 2f3270ff9; against origin/rust 4b8d3fef7: 63,555 / 76 -> 63,221 / 74, -334 / -2).
+- Left: the strings step's rest (the vector lists behind other lanes' APIs; the record a Rust buffer once UFormat's vsprintf goes), the Graphics Thread fold (EEGraphics.cpp), Graphics Engine.cpp, User Interface.cpp, EEUserInterface.cpp, EEScreens.cpp, EEFOFindNewTargetNearOldTarget.cpp's C++ calls; the C++ message classes keep their vtables (game core's EEMessage family); the lane's class families.
+
+## Round 21 (LLE/UI round 8: branch `rust-lleui8`, fork `rust-lleui8-a` (the UI control families), 2026-11-29)
+
+- First: origin/rust 7a92a3ff6 (WON lobby/net 44) merged; then c1490ead0 (game core 22, player/tech 8, scenario 3) and, before the report, 47576781c (units 18, WON GUI 48).
+- Gates on the tip: both builds 0/0, headers current, rust gate, gates.sh, oracle 2-7 identical, captures oracle/late/app/units PASS, saveload matrix PASS, scenario_check 28/28, sim_editor (re-baselined: two RTTI names) and --civbuilder, won_host_coverage, wontest, nettest, the editor and random-game (box select, orders) tours, harness self test.
+- The class families (common.md "Class families"):
+  - RTSGraphics -> EEGraphics: **folded**. One class with no virtuals (ee/EEGraphics.h); its only base is the record EeRtsGraphicsFields (rts graphics.rs: RTSGraphics' members, then EEGraphics' mMessageQueueDone and mLockMode, and the render objects' list as kinds). The six overridden slots are direct Rust calls (gamecpp graphics.rs -> rts graphics.rs); EEGraphicsOp's member cases (lock mode, queue-done event, posts, the base calls) are record reads and ee_base ts calls. RTSGraphics.h and RTSGraphics.cpp are gone (Main and the GraphicsCpp shims are EEGraphics.cpp's; the harness's frame cap names `?Main@EEGraphics@@SAKPEAX@Z`). -529 C++ lines with the render objects.
+  - RTSRenderObject's passes (EERenderObject and EEROEffects, EEROTerrain, EEROGroundShadows, EEROUnits, EEROWater, EEROUserInterface): **deleted**, a kind list (rts render_objects.rs: each pass a match on (kind, slot) over gamecpp's bodies; the terrain's grid mode and the UI's manager its state). The six render object globals (gU56534C..gU565360) are gone; the screens' and the editor's graphics posts are Rust (screens gfx_direct.rs, editor_sefmx.rs `record`), their 17 C++ shims and 5 host cases gone.
+  - EEMedia (EEGraphicObject, EESoundObject, EEMusicObject, EEGraphicEffect): **devirtualized**. mMediaKind sits in the vtable pointer's slot (pointer-sized: every later base keeps its offset); EEMedia::LoadMedia/UnloadMedia are preload_media.rs ee_media_load, a match on it (a sound's Rust, the others the C++ bodies EEDataPreLoading.cpp registers). EESoundObject and EEGraphicObject lost their vtables. +15 lines.
+  - EEUIRustControl (8): **devirtualized**, 2 classes deleted (fork A: a kind, an override mask and a Rust match, hud_ctl_ffi.rs ee_screens_rc_virtual; EESEUICCommandUnits and EESEUICTriggerSelectUnits are kinds of their bases). -49 lines.
+  - EEUIBUpgrade (3): **devirtualized** (fork A: upgrade_ffi.rs ee_screens_upk_virtual). +13 lines.
+  - UIListBox (6) and EEUIShell (12): not this round (UIListBox<T> is a template over the line type, its base virtuals are called qualified by the WON and editor hosts, and lle cannot reach ee_game without a registration).
+- Twenty one-statement ee_screenscpp_* shims over Rust exports answered in Rust (screens cpp_direct.rs). -20 lines.
+- Measure: against origin/rust 47576781c, 60,016 / 56 -> 59,446 / 55 C++ lines / files (-570 / -1), classes 632 -> 621; code -289, shim -228, logic -61; extern_c +3, unsafe +34. Ten headers and one unit deleted.
+- Left: UIListBox, EEUIShell, the easy lle families (UMemoryPool, USingleton: their vtables are in other lanes' records), Graphics Engine.cpp, EEScreens.cpp, User Interface.cpp, EEUserInterface.cpp's other host cases, the Rust-only `extern "C"` exports the deleted classes left (gamecpp's ro_* and gfx_* now plain functions; more in screens).
+
+## Round 22 (LLE/UI round 9: branch `rust-lleui9`, forks `rust-lleui9-a` (EEUIShell), `rust-lleui9-b` (the list shells' host cases), 2026-11-29)
+
+- First: origin/rust 47576781c was already in round 8's tip; before the report 05cc76fd6 (player/tech 8: the builder's
+  list's constructor inline, which now passes its kind) merged (88208be47).
+- Gates: both builds 0/0 (and --sim), headers current, rust gate PASS (the round's tip and the merged tip), oracle 2-7
+  identical (both), captures oracle/late/app/units PASS, saveload matrix PASS, scenario_check 28/28, sim_editor and
+  --civbuilder (both tips), won_host_coverage, wontest, nettest; on the merged tip the editor and random-game (box
+  select, orders) tours, gates.sh GATES PASS and the harness self test.
+- The class families (common.md "Class families"; census rows before -> after in the round's report):
+  - UMemoryPool: **devirtualized** (its only virtual was the destructor; its users hold it by value).
+  - USingleton (with EECalamityManager): **devirtualized**. The singleton's destructor is plain (the one instance is
+    deleted as a T); EECalamityManager's two unoverridden virtuals went, EEPhysics calls their Rust bodies
+    (ee_gamecpp_calamity_dump_all, _checksum_all) directly.
+  - UIListBox (6, with UILBString, EECBUIListBox, EEUIShellList): **devirtualized**. A list box is of a kind
+    (ee_ui listobj.rs EeUiListKind, set through the base constructor's defaulted argument) and its once-virtual
+    members are one Rust entry, `ee_ui_list_virtual` (EeUiListSlot: CopyData, DrawPolygons, DrawTextA,
+    UpdateTranslatedKey, GetTabable, TabbedTo, AppendStringArray, ChangeSelectionIndex, DeleteLine, ButtonUp): the
+    plain and string lists' bodies in ee_ui, the game's kinds through one function ee_game registers in
+    `ee_rust_init` (screens list_kinds.rs). UIListBox's own slots (AppendLine .. ProcessUp) are plain; the Rust list
+    answers the ops UIListBoxRust<T>::Op answered (deleted: the list's host is ee_ui_list_host). The subclasses
+    keep constructors, destructors and members only. The base calls the kinds make are the Rust list's (the WON
+    host's BaseCopyData, the editor's four setnx base cases answered in Rust). golden_listobj.txt lost the virtual
+    round trips (185 flattened). UIListBox<T> still fills UIControl's slots (the toolkit's vtable).
+  - EEUIShell (12): **devirtualized** (fork A). EEUIShell's own slots (BaseCall, SelfCall, Keyboard, Text, the
+    destructor) are a base tag (mBase) and EEUIShellAs, which casts a control shell to its class; Keyboard is its
+    host case. The shells still fill their toolkit bases' slots (UIControl's, UIButton's, UIForm's...).
+- The list shells' host cases (EE_SCREENS_SH_LIST_*, SCROLL_CAPTURED) and the builder's as-list cast are Rust's
+  (shells_ffi.rs list_member, scr_direct.rs cbh_as_list over `direct::list_kind`); EEUIShellList::View is gone.
+- UIForm.h and UIManager.h lost three getters no caller named.
+- Measure: against origin/rust 05cc76fd6, 58,686 / 53 -> 58,626 / 53 C++ lines / files (-60), classes 621 -> 620;
+  code -50, shim -57, logic +7; extern_c +2, unsafe +13. The census: polymorphic classes 296 -> 274, hierarchies
+  96 -> 91; EEUIShell, UIListBox, EECBUIListBox, USingleton and UMemoryPool no longer listed.
+- Left: the lle toolkit's own vtables (UIControl, UIForm and the LLE_API classes: the census cannot see them),
+  Graphics Engine.cpp, EEScreens.cpp (571 one-statement shims), User Interface.cpp, EEUserInterface.cpp's other host
+  cases.
+
+## Round 23 (LLE/UI round 10: branch `rust-lleui10`, forks `rust-lleui10-a` (EEScreens.cpp shims), `-b` (Graphics Engine.cpp), `-c` (UIManager, UIBackground, UIForm), `-d` (UIEntity, more shims), 2026-11-30)
+
+- First: origin/rust 8b586e88d (round 9) merged; then e4fa5c071 (player/tech 9: EEScreens.cpp's server shims edited on both sides) and, before the report, 445548351 (WON lobby/net 45, clean).
+- Gates on the merged tip: both builds 0/0 (and --sim), headers current, rust gate PASS, oracle 2-7 identical, captures oracle/late/app/units PASS, saveload matrix PASS, scenario_check 28/28, sim_editor and --civbuilder PASS, won_host_coverage, wontest and nettest (0 failures), harness self test, the editor and random-game (box select, orders) tours, gates.sh GATES PASS (tour, AI game, LAN game).
+- The class families (census rows before -> after: UIManager 2 cls / 12 virt / 193 lines, UIBackground 7/23/117 and UIForm 4/32/421 -> not listed; UIEntity 41/250/1227 -> 41/232/1232, virtuals 32 -> 19, overridden 22 -> 19):
+  - UIManager + EEUIManager: **folded** (fork C). One class `UIManager` with no vtable, EEUIManager's fields its base and its five game members plain; `EEUIManager` is a typedef. `gUIManager`'s mangled name is now `?gUIManager@@3PEAVUIManager@@EA` (globals.rs and four harness scripts follow).
+  - UIBackground (7): **devirtualized** (fork C). A kind in the Rust record, one match (`bgobj.rs Bg::virt`) for Open, Load, Draw, Unload and the destructor's work; the game's two kinds through `list_kinds.rs bg_virt`, registered in `ee_rust_init`. UIFullBackground (its own root) too.
+  - UIForm (4): **devirtualized** (fork C). A form kind (plain, main game, scenario editor, shell form); its 15 virtuals and the destructor dispatch through `ee_ui_form_virtual` / `ee_ui_form_base`, the game kinds through `list_kinds.rs form_virt`; the main game form's slots are Rust (fork D, `main_game_slot`), the scenario editor's and the shells' still one C++ host (`ee_screenscpp_form_kind`). The form casts and typeids are kind checks.
+  - UIEntity (41): **started** (fork D). A control kind (`EeUiControlFields.mControlKind`, a u8 in the record's tail padding; `UIControl::GetKind`, `IsA`); 13 members no longer virtual (Check, UnCheck, ChangeSelection, ChangeRange, ProcessEnterKey ask the game's match `list_kinds.rs control_virt`; GetType, SetRectangle, SetDirty by kind); `EEUIShell::Of` and `EEUIShellAs` by kind (no dynamic_cast, no mBase). Twenty User Interface.cpp shims went with them.
+- Lines: EEScreens.cpp 1,191 -> about 970 (fork A: 173 shims answered in Rust, screens es_direct.rs); Graphics Engine.cpp **deleted** (fork B: half of it went, the hosts that still `new`/`Dereference` the GE classes moved into User Interface.cpp); the rhombus host cases SH_SELECTED_COLOR and SH_SELECTED_OPACITY are Rust (shells_ffi.rs selected_background, EE-SIM too).
+- Measure: against origin/rust 445548351, 56,688 / 44 -> 56,165 / 43 C++ lines / files (-523 / -1), classes 607 -> 605; code -306, shim -420, logic +114; extern_c +11, unsafe +106, layout -5.
+- Left: UIEntity's 19 overridden virtuals (ButtonDown/Up, CopyData, DrawPolygons, DrawTextA, GetHelpString, GetTabable, the mouse slots, SetLocation, TabbedFrom/To, UpdateKeyboard, UpdateTranslatedKey, the destructors); the scenario editor's and shells' form host; EEScreens.cpp's 398 shims over real C++ (fork A's survey: file and path virtuals, scratch slots of C++ types, new/delete, EECampaign members); the GE hosts in User Interface.cpp (they wait on the UReferenceCounter family). For game core: EETestFixture.cpp's control casts can use `UIControl::IsA(EeUiControlKind::...)` / `GetKind()`, its form casts `UIForm::GetKind()`.

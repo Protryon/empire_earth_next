@@ -3,7 +3,7 @@
 //! keeps one entry per described checksum; a summed set adds every value into one anonymous entry. The total is the
 //! 32-bit wrapping sum of the entries (simulation-visible: saved and compared).
 //!
-//! C++ keeps `ESChecksum` as the type callers use (its vtable, `EEGameState`'s member, `EEPChecksum`'s base) holding
+//! C++ keeps `ESChecksum` as the type callers use (no vtable, `EEGameState`'s member, `EEPChecksum`'s base) holding
 //! a pointer to this object; copies clone it. `golden_checksum.txt` is the original classes' trace
 //! (`tests/error/es_checksum_golden.cpp`), replayed by `golden_checksum.rs`.
 

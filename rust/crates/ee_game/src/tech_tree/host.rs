@@ -106,11 +106,12 @@ fn media(player: P, what: i32, id: i32, load: bool) {
             }
         }
         EE_TECH_MEDIA_EPOCH => {
-            if load {
-                O::TkEpochMediaLoaded
-            } else {
-                O::TkEpochMediaUnloaded
-            }
+            // the player's EpochMediaLoaded / EpochMediaUnloaded (a computer player's only)
+            // SAFETY: a live player
+            unsafe {
+                ee_sim::units::player_kind::ee_units_player_epoch_media(player as *mut c_void, id as c_long, load)
+            };
+            return;
         }
         EE_TECH_MEDIA_SLEEP => {
             ee_base::plat_core::time::PlatSleep(1);
@@ -142,7 +143,7 @@ fn show_epoch_name(tree: P, epoch: Option<i64>) {
     let t = tree_fields(tree);
     // SAFETY: the tree's record, no C++ call while read
     let epoch = epoch.unwrap_or_else(|| unsafe { (*t).mCurrentEpoch } as i64);
-    let title = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(epoch as c_long) as c_long;
+    let title = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(epoch as i32) as c_long;
     // SAFETY: as above
     unsafe { (*t).mEpochNameID = title };
     h(O::TkPostShowEpochName, 0, &[]);
@@ -182,7 +183,13 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
             return all.len() as i32;
         }
         EE_TECH_HOST_PLAYER_INDEX => v[0] = load::player_index(tree) as i64 as i32,
-        EE_TECH_HOST_UNIT_ID => v[0] = if unit != 0 { h(O::TkUnitId, unit, &[]) as i32 } else { -1 },
+        EE_TECH_HOST_UNIT_ID => {
+            // the complex unit's mUnitID
+            let t = unsafe { ee_sim::world::WorldRead::begin() };
+            // SAFETY: the host's live unit
+            let id = unsafe { ee_sim::world::UnitView::of(&t, unit as u64) }.map(|u| u.id());
+            v[0] = if unit != 0 { id.unwrap_or(0) as i32 } else { -1 };
+        }
         EE_TECH_HOST_NODE => {
             let found = ob::get(tree, v[0] as c_long);
             if found == 0 {
@@ -209,7 +216,10 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
             // OnResearched 0x1ccdac: the player's epoch hook and statistics series 0x13 (its unit: always NULL)
             let player = tree_player(tree);
             if player != 0 {
-                h(O::TkEpochReached, player, &[v[0] as i64]);
+                // SAFETY: a live player
+                unsafe {
+                    ee_sim::units::player_kind::ee_units_player_epoch_reached(player as *mut c_void, v[0] as c_long)
+                };
                 h(O::TkStatReset, player, &[TK_STAT_EPOCHS]);
             }
         }

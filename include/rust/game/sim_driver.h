@@ -246,7 +246,6 @@ enum class EeSimDriverSed : uint32_t {
   PlayerCivilizationFile,
   PlayerResourceCap,
   PlayerEnemy,
-  PlayerPurchasedUpgrades,
   NodeUnitPlayer,
   GhostsChanged,
   GhostCount,
@@ -259,18 +258,6 @@ enum class EeSimDriverSed : uint32_t {
   GhostSetTransformation,
   GhostFillSquare,
   GhostLocationToTile,
-  SmTriggerCount,
-  SmTriggerAt,
-  SmConditionCount,
-  SmConditionAt,
-  SmEffectCount,
-  SmEffectAt,
-  SmPendingCount,
-  SmPendingAt,
-  SmObjectCount,
-  SmObjectAt,
-  SmAreaCount,
-  SmAreaAt,
   SmTimedCount,
   SmTimedEffect,
   SmTimedTime,
@@ -392,13 +379,7 @@ enum class EeSimDriverSed : uint32_t {
   CivEdit,
   CivTimer,
   CivBlink,
-  CivName,
-  CivPurchasedCount,
-  CivPurchasedAt,
-  CivDeferredCount,
-  CivDeferredAt,
   EditorCivilization,
-  PlayerCivilization,
   CivSave,
   CivLoad,
   CivApply,
@@ -448,13 +429,9 @@ enum class EeSimDriverSim : uint32_t {
   ComplexOnMap,
   ComplexAttack,
   ComplexIsPriest,
-  ComplexLocation,
   ComplexSetLocation,
   ComplexPosition,
   ComplexSetGoal,
-  IgnoredSave,
-  IgnoredRestore,
-  IgnoredFree,
   SearchAlongList,
   NewAttackUnit,
   NewAttackGround,
@@ -486,7 +463,6 @@ enum class EeSimDriverSim : uint32_t {
   DmTownHullCount,
   DmTownHullX,
   DmTownHullY,
-  DmCpDump,
   DmPathDump,
   DmUnitPlayerId,
   DmCxCommand,
@@ -554,10 +530,9 @@ void ee_sim_driver_combat_sweep(const EeSimDriverCombatSweep *input);
 /// `prefix` is a NUL-ended text.
 void ee_sim_driver_fault_install(const char *prefix);
 
-/// EE-SIM's POSIX fault report (EESimMain, when the game goes on; nothing on Windows: ee_sim_driver_fault_install's).
-void ee_sim_driver_fault_install_posix();
-
+#if defined(_WIN32)
 extern int32_t _write(int32_t fd, const void *buffer, uint32_t count);
+#endif
 
 extern int backtrace(void **buffer, int size);
 
@@ -571,6 +546,16 @@ extern void backtrace_symbols_fd(void *const *buffer, int size, int fd);
 /// `argv` holds `argc` NUL-ended texts.
 int ee_sim_driver_main(int argc,
                        const char *const *argv);
+
+#if defined(_WIN32)
+/// EE-SIM.exe's entry (Windows; was EESimMain.cpp's `main`): tools/build.py --sim links EE-SIM.exe as a console
+/// program whose `main` is this (`/ALTERNATENAME:main=ee_sim_exe_main`).
+///
+/// # Safety
+/// `argv` holds `argc` NUL-ended arguments.
+int ee_sim_exe_main(int argc,
+                    const char *const *argv);
+#endif
 
 /// The driver's thread started (EERun, after the engine and the threads are up, before the UI loop).
 void ee_sim_driver_start();

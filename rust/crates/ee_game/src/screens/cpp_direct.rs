@@ -1,0 +1,101 @@
+//! The screens' calls answered in Rust that were one-statement `ee_screenscpp_*` shims of EEUserInterface.cpp and
+//! EEScreens.cpp (LLE/UI round 8), each a Rust export called on a game global: the physics' posts, the preloading's
+//! wait, the scenario editor's creation, the mini map's texture, the data paths, the exit, the preferences, the
+//! WON object's release and the camera's grab.
+
+use core::ffi::c_long;
+
+use crate::gamecpp::globals::get;
+
+/// `ee_physics_post(gPhysics, 0x509)`.
+pub fn physics_post_init() {
+    crate::physics::ee_physics_post(get!(gPhysics), 0x509);
+}
+
+/// `ee_physics_run_owed_ticks(gPhysics)`.
+pub fn physics_run_owed_ticks() {
+    crate::physics::ee_physics_run_owed_ticks(get!(gPhysics));
+}
+
+/// `ee_physics_init(gPhysics)`.
+pub fn physics_init() {
+    crate::physics::ee_physics_init(get!(gPhysics));
+}
+
+/// `ee_physics_post(gPhysics, 0x508)` (the dialog shown).
+pub fn sc_mg_show_dialog() -> u32 {
+    crate::physics::ee_physics_post(get!(gPhysics), 0x508) as u32
+}
+
+/// `ee_preload_wait_for_queue(gDataPreLoading)`.
+pub fn ug_wait_preload() {
+    crate::preload::ee_preload_wait_for_queue(get!(gDataPreLoading));
+}
+
+/// `EEUIManager::CreateScenarioEditor` on gUIManager.
+pub fn ug_create_editor() {
+    crate::screens::ui_manager_calls::create_editor(&mut crate::screens::game_cpp::Ffi, get!(gUIManager) as usize);
+}
+
+/// The mini map's world texture updated (gMiniMap).
+pub fn mm_update_world_texture() {
+    crate::gamecpp::minimap::ee_gamecpp_minimap_update_world_texture(get!(gMiniMap));
+}
+
+/// `ee_gamecpp_startup_set_data_paths()`.
+pub fn set_data_paths() {
+    crate::gamecpp::startup::ee_gamecpp_startup_set_data_paths();
+}
+
+/// `ee_gamecpp_startup_data_paths()` (the single player screen's).
+pub fn rc_show_single_player() {
+    crate::gamecpp::startup::ee_gamecpp_startup_data_paths();
+}
+
+/// `ee_gamecpp_exit_game()`.
+pub fn rc_go_exit() {
+    crate::gamecpp::utilities::ee_gamecpp_exit_game();
+}
+
+/// `ee_gamecpp_prefs_is_not_korean()`.
+pub fn gv_not_korean() -> bool {
+    crate::gamecpp::preferences::ee_gamecpp_prefs_is_not_korean()
+}
+
+/// The texture resolution preference set.
+pub fn rc_texture_resolution(value: i32) {
+    crate::gamecpp::preferences::ee_gamecpp_prefs_texture_resolution(value as c_long);
+}
+
+/// `delete gWonNet`'s object `won` (its Rust object freed).
+pub fn sc_won_net_delete(won: usize) {
+    // SAFETY: the caller's live WON object, released once
+    unsafe { ee_won_lobby::wonnet::ee_won_wonnet_free(won as *mut _) }
+}
+
+/// The grab scroll released (`ee_screens_camera_grab_reset(0)`).
+pub fn mfb_release_grab_scroll() {
+    crate::screens::camera_ffi::ee_screens_camera_grab_reset(0);
+}
+
+/// `&gWorld` (gamecpp global_objects.rs' storage).
+fn world() -> *mut core::ffi::c_void {
+    core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld).cast()
+}
+
+/// `gWorld.ClearGhostUnits()`.
+pub fn world_clear_ghosts() {
+    crate::gamecpp::world::ee_gamecpp_world_clear_ghosts(world());
+}
+
+/// `gWorld.RestartUnits()`.
+pub fn ug_restart_units() {
+    crate::gamecpp::world::ee_gamecpp_world_sight_all(world(), true);
+}
+
+/// `gGameState.Clear()`.
+pub fn ug_state_clear() {
+    crate::gamecpp::state::ee_gamecpp_state_clear(
+        core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gGameState).cast(),
+    );
+}

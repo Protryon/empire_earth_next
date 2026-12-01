@@ -15,9 +15,8 @@ use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
 use ee_sim::world::unit_fields::EeUnitsRtsUnitFields;
 
 ee_base::cpp_shims! {
-    trait UnitsCpp;
+    trait UnitsCppShims;
     // a unit
-    fn unit_fields(unit: usize) -> *mut EeUnitsRtsUnitFields = ee_rtsucpp_unit_fields;
     fn dummy_head(link: usize) -> usize = ee_rtsucpp_dummy_head;
     fn head_first_slot(head: usize) -> *mut usize = ee_rtsucpp_head_first_slot;
     fn link_new() -> usize = ee_rtsucpp_link_new;
@@ -26,16 +25,16 @@ ee_base::cpp_shims! {
     fn store_remove(unit: usize) = ee_rtsucpp_store_remove;
     fn unregister(unit: usize) = ee_rtsucpp_unregister;
     fn map_tile(map: usize, x: c_long, y: c_long) -> usize = ee_rtsucpp_map_tile;
-    fn sight_on(unit: usize) = ee_rtsucpp_sight_on;
-    fn sight_off(unit: usize) = ee_rtsucpp_sight_off;
-    fn unit_reference(unit: usize) = ee_rtswcpp_unit_reference;
-    fn unit_dereference(unit: usize) = ee_rtswcpp_unit_dereference;
-    fn unit_invalidate(unit: usize) = ee_rtsucpp_unit_invalidate;
-    fn unit_repair_pointers(unit: usize, first: c_ulong, second: c_ulong) = ee_rtsucpp_unit_repair_pointers;
+    fn sight_on(unit: usize) = ee_sim::units::unit_calls::shims::sight_on_here;
+    fn sight_off(unit: usize) = ee_sim::units::unit_calls::shims::sight_off_here;
+    fn unit_reference(unit: usize) = ee_sim::units::unit_calls::shims::reference;
+    fn unit_dereference(unit: usize) = ee_sim::units::unit_calls::shims::dereference;
+    fn unit_invalidate(unit: usize) = ee_sim::units::unit_calls::shims::invalidate;
+    fn unit_repair_pointers(unit: usize, first: c_ulong, second: c_ulong) = ee_sim::units::unit_calls::shims::repair_pointers;
     fn register(unit: usize) = ee_rtsucpp_register;
     fn store_insert(unit: usize, id: c_ulong, player: usize) = ee_rtsucpp_store_insert;
     // a player
-    fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_rtspcpp_buckets;
+    fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_sim::units::player_objects::buckets_of;
     fn add_unit_virtual(player: usize, unit: usize, keep_id: bool) = ee_rtspcpp_add_unit;
     fn release_pending_virtual(player: usize) = ee_rtspcpp_release_pending;
     fn removing_unit(player: usize, unit: usize) = ee_rtspcpp_removing_unit;
@@ -46,6 +45,17 @@ ee_base::cpp_shims! {
     fn checksum_add(checksum: usize, name: *const c_char, value: c_ulong) = ee_rtspcpp_checksum_add;
     fn write_ulong(file: usize, value: c_ulong) -> c_long = ee_rtscpp_write_ulong;
 }
+
+/// The C++ shims and a unit's record.
+pub trait UnitsCpp: UnitsCppShims {
+    /// The unit's `EeUnitsRtsUnitFields`, at its head's offset (ee_sim world heads.rs); the tests' units are tables.
+    fn unit_fields(&mut self, unit: usize) -> *mut EeUnitsRtsUnitFields {
+        (unit + ee_sim::world::heads::RTS_UNIT_FIELDS) as *mut EeUnitsRtsUnitFields
+    }
+}
+
+#[cfg(not(test))]
+impl UnitsCpp for ee_base::shim::ShimFfi {}
 
 /// The player's records the bodies write in place: its `EeUnitsRtsPlayerFields` base and its `mFirstUnit` and
 /// `mLastUnit` (`EeUnitsPlayerObjects`). The game reaches them through `EePlayerHead` (ee_sim player_objects.rs); the
@@ -97,13 +107,7 @@ impl PlayerRecords for ee_base::shim::ShimFfi {
     }
 }
 
-/// `RTSUnitBucket`: the first unit of the bucket's chain and its count.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeRtsUnitBucket {
-    pub first: usize,
-    pub count: c_ulong,
-}
+pub use ee_sim::units::player_objects::EeRtsUnitBucket;
 
 /// The unit's record members the lists use (units round 15: `mTileNode`, `mNext`, `mPrevious`, `mTile` and `mPlayer`
 /// are `EeUnitsRtsUnitFields` members), each as its pointer-sized word.
@@ -326,13 +330,6 @@ pub fn initialize<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, linked: c
         (*f).mIsNodeFreed = false;
         *node_slot(c, unit) = if linked == 0 { 0 } else { c.link_new() };
     }
-}
-
-/// `RTSUnit::Clear`: reset, not valid.
-pub fn clear<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
-    reset(c, unit);
-    // SAFETY: the unit's member
-    unsafe { (*c.unit_fields(unit)).mIsValid = false };
 }
 
 /// `RTSUnit::RemoveFromList`: out of its owner's list.
@@ -755,12 +752,6 @@ pub(crate) mod ffi {
         reset(&mut Ffi, unit as usize)
     }
 
-    /// `RTSUnit::Clear`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_unit_clear(unit: *mut c_void) {
-        clear(&mut Ffi, unit as usize)
-    }
-
     /// `RTSUnit::Link`.
     #[no_mangle]
     pub extern "C" fn ee_rts_unit_link(unit: *mut c_void, after: *mut c_void) {
@@ -1046,6 +1037,9 @@ mod tests {
         fn unit_fields(&mut self, unit: usize) -> *mut EeUnitsRtsUnitFields {
             &mut **self.fields.get_mut(&unit).unwrap()
         }
+    }
+
+    impl UnitsCppShims for World {
         fn dummy_head(&mut self, link: usize) -> usize {
             if self.heads.contains_key(&link) {
                 link

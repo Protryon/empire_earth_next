@@ -543,7 +543,7 @@ impl GameHost for PassHost<'_> {
                 unsafe {
                     (*record::<crate::world::unit_fields::EeUnitsComplexUnitFields>(
                         complex,
-                        layout().complex_unit_fields,
+                        crate::world::heads::COMPLEX_UNIT_FIELDS as u64,
                     ))
                     .mIsPaidFor = true
                 };
@@ -1119,8 +1119,11 @@ impl RandomMap {
         self.pass(world, |g, host| g.place_objects(host));
         // SAFETY: the world's live map's record (`(unsigned long)` of the 32-bit value)
         unsafe {
-            (*record::<crate::world::map_fields::EeUnitsMapFields>(world.map, layout().map_fields))
-                .mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as c_ulong
+            (*record::<crate::world::map_fields::EeUnitsMapFields>(
+                world.map,
+                std::mem::offset_of!(crate::world::heads::MapHead, fields) as u64,
+            ))
+            .mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as c_ulong
         };
         true
     }

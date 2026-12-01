@@ -398,8 +398,6 @@ shims! {
     fn control_tabbed_to(control: usize) = ee_uicpp_control_tabbed_to;
     fn control_tabbed_from(control: usize) = ee_uicpp_control_tabbed_from;
     fn list_text(list: usize) -> usize = ee_uicpp_list_text;
-    fn combo_process_down(combo: usize) = ee_uicpp_combo_process_down;
-    fn combo_process_up(combo: usize) = ee_uicpp_combo_process_up;
     fn list_selected_color(list: usize, rgb: EeUiShimF32Out) = ee_uicpp_list_selected_color;
     fn list_line_count(list: usize) -> u32 = ee_uicpp_list_line_count;
     fn combo_set_rust(combo: usize, rust: usize) = ee_uicpp_combo_set_rust;
@@ -407,6 +405,9 @@ shims! {
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = ee_uicpp_bg_texture_load;
     rust:
+    // the combo box's arrows (LLE/UI round 10: ProcessDown/ProcessUp no longer virtual)
+    fn combo_process_down(combo: usize) = crate::direct::combo_process_arrow;
+    fn combo_process_up(combo: usize) = crate::direct::combo_process_arrow;
     // the input entities, the key slots, the texts (LLE/UI round 2: their shims were one call on a Rust object)
     fn mouse_buttons_ready() -> bool = own::mouse_buttons_ready;
     // the controls table's string and its language text (LLE/UI round 5 fork D: a Rust-made handle)

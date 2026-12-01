@@ -6,7 +6,7 @@
 use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeTransformation};
-use ee_render::ge::physical_walk::EeGePhysicalModels;
+use ee_render::ge::physical_walk::ee_ge_physical_table;
 use ee_render::ge::rastobj::{EeGeRastColor, EeGeRastFog};
 use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickUnit};
@@ -222,7 +222,7 @@ fn facts(unit: P) -> EeGfxPickUnit {
 
 extern "C" fn pick_find_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickFindUnit {
     let unit = unit as P;
-    EeGfxPickFindUnit { facts: facts(unit), tile_x: h(O::PkUnitTileX, unit, &[]) as i32 }
+    EeGfxPickFindUnit { facts: facts(unit), tile_x: (crate::gamecpp::records::rts(unit).mTileX as i64) as i32 }
 }
 
 extern "C" fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool {
@@ -305,11 +305,11 @@ fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: c_long) -> P 
         viewport: unsafe { *(hp(O::PzViewport, picker, &[]) as *const GeViewport) },
         orthographic: h(O::PzOrthographic, picker, &[]) != 0,
         show_hidden: h(O::PzShowHidden, picker, &[]) != 0,
-        free_camera: h(O::FxFreeCamera, 0, &[]) != 0,
+        free_camera: super::globals::get!(gFreeCamera),
         window_width: h(O::PzWindowWidth, 0, &[]) as u32,
     };
     let (e, n) = entries(picker);
-    let models = hp(O::PzModelTable, 0, &[]) as *const EeGePhysicalModels;
+    let models = ee_ge_physical_table();
     // SAFETY: the picker's entries under its lock, the model table, the caller's point
     unsafe { ee_gfx_pick_find_unit(&host, models, e, n, &view, point, prefer_resources != 0) as P }
 }
@@ -339,7 +339,7 @@ pub unsafe extern "C" fn ee_gamecpp_pz_box(
         h(O::PzFrustumPlanes, picker, &[rectangle as usize as i64, pa(planes.0)]);
     }
     let p = if n > 0 { hp(O::PzPlanesData, planes.0, &[]) as *const Ge3DPlane } else { std::ptr::null() };
-    let models = hp(O::PzModelTable, 0, &[]) as *const EeGePhysicalModels;
+    let models = ee_ge_physical_table();
     // SAFETY: the picker's entries under its lock, the planes, the caller's vector
     unsafe { ee_gfx_pick_box(&host, models, e, n, p, all, player, kind as u32, out) };
     h(O::PkUnlock, picker, &[]);

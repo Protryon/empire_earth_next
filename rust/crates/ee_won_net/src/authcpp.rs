@@ -149,6 +149,7 @@ pub unsafe extern "C" fn ee_won_authctx_new_default(
     // SAFETY: the callers' contracts; the bytes above
     unsafe {
         let c = ee_won_authctx_new_core(ctx, core, new_cert_op, file.as_ptr(), file.len());
+        crate::objreg::enter(ctx, crate::cppcore::EeWonCoreObject::AuthCtx, c.cast());
         crate::authobj::ee_won_authctx_set_server_context(c, servers);
         let dir = crate::hostnative::file_directory();
         crate::authobj::ee_won_auth_verifier_init(dir.as_ptr(), dir.len());

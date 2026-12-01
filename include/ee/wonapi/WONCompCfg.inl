@@ -21,67 +21,22 @@ template<class F> static intptr_t CcGuard(void* inFrame, bool* ok, F f)
 }
 #define CC_G(...) CcGuard(inFrame, ok, [&] { return (intptr_t)(__VA_ARGS__); })
 #define CC_GV(...) CcGuard(inFrame, ok, [&] { __VA_ARGS__; return (intptr_t)0; })
-// a part of the component a predefined child names (the original config classes' typed members' reads)
-static Component* CcPart(Component* c, EeWonCfgPart p)
-{
-    typedef EeWonCfgPart P;
-    switch (p) {
-    case P::ComboList: return static_cast<ComboBox*>(c)->mListArea.get();
-    case P::ComboEdit: return static_cast<ComboBox*>(c)->mEdit.get();
-    case P::Thumb: return static_cast<Scrollbar*>(c)->GetThumb();
-    case P::UpArrow: return static_cast<Scrollbar*>(c)->GetUpArrow();
-    case P::DownArrow: return static_cast<Scrollbar*>(c)->GetDownArrow();
-    case P::ScrollRect: return static_cast<Scrollbar*>(c)->GetScrollRect();
-    case P::TabLayout: return static_cast<TabCtrl*>(c)->mContainerLayout;
-    case P::HtmlView: return static_cast<BrowserComponent*>(c)->GetHTMLView();
-    case P::HorzBar: return static_cast<ScrollbarScroller*>(c)->GetScrollbar(false);
-    case P::VertBar: return static_cast<ScrollbarScroller*>(c)->GetScrollbar(true);
-    case P::Header: return (Component*)WONShell::Op(c, EeWonShellOp::GetHeader);
-    case P::ScrollAreaOf: return static_cast<ScrollbarScroller*>(c)->GetScrollArea();
-    default: return (Component*)WONShell::Op(c, EeWonShellOp::GetLabel); // EtchedLabel
-    }
-}
 #define CC_ARGS ((const EeWonCcCallArgs*)a) // VCall's arguments
 static intptr_t CcHost(void* inFrame, EeWonCcOp op, void* c, intptr_t a, intptr_t b, intptr_t d, intptr_t e, bool* ok)
 {
     typedef EeWonCcOp O;
     ConfigObject* co = (ConfigObject*)c;
     switch (op) {
-    case O::CfgAddRef: co->AddRef(); return 0;
-    case O::CfgRelease: co->Release(); return 0;
-    case O::ImageAddRef: ((Image*)c)->AddRef(); return 0;
-    case O::ImageRelease: ((Image*)c)->Release(); return 0;
-    case O::FontAddRef: ((Font*)c)->AddRef(); return 0;
-    case O::FontRelease: ((Font*)c)->Release(); return 0;
-    case O::SoundAddRef: ((Sound*)c)->AddRef(); return 0;
-    case O::SoundRelease: ((Sound*)c)->Release(); return 0;
-    case O::CompAddRef: ((Component*)c)->AddRef(); return 0;
-    case O::CompRelease: ((Component*)c)->Release(); return 0;
+    // (the references, the component's edges, size, desired size and grab flag, its parts and frame border and the
+    // object's cast are ee_won_gui cfggame.rs's in the game, R6 WON GUI round 48; the drivers' cases:)
+#include EE_WON_DRV(CompCfg_Game)
     case O::SetMessage: static_cast<CcFrame*>(inFrame)->mMsg = CcStr(a, b); return 0;
     case O::CurTable: return ComponentConfig::mResourceConfigTable.get() ? (intptr_t)ComponentConfig::mResourceConfigTable->mTable : 0;
-    case O::Parent: return (intptr_t)co->mParent;
-    case O::SetParent: co->mParent = (ConfigObject*)a; return 0;
     case O::Name: CcAppend((void*)a, co->mName); return 0;
     case O::SetName: co->mName = CcStr(a, b); return 0;
     case O::BaseName: CcAppend((void*)a, co->mBaseName); return 0;
-    case O::Kind: return (intptr_t)CcCfg(c)->mKind;
-    case O::Flag: return a == 0 ? CcCfg(c)->mHasSetWidth : a == 1 ? CcCfg(c)->mHasSetHeight : CcCfg(c)->mHaveInitedComponents;
-    case O::SetFlag: (a == 0 ? CcCfg(c)->mHasSetWidth : a == 1 ? CcCfg(c)->mHasSetHeight : CcCfg(c)->mHaveInitedComponents) = b != 0; return 0;
-    case O::CompLeft: return CcCfg(c)->mComponent->Left();
-    case O::CompRight: return CcCfg(c)->mComponent->Right();
-    case O::CompTop: return CcCfg(c)->mComponent->Top();
-    case O::CompBottom: return CcCfg(c)->mComponent->Bottom();
-    case O::CompWidth: return CcCfg(c)->mComponent->Width();
-    case O::CompHeight: return CcCfg(c)->mComponent->Height();
-    case O::CompDesired: CcCfg(c)->mComponent->GetDesiredSize(((int*)a)[0], ((int*)a)[1]); return 0;
-    case O::CompSetSize: CcCfg(c)->mComponent->SetSize((int)a, (int)b); return 0;
-    case O::CompWantGrab: CcCfg(c)->mComponent->SetWantGrabBG(true); return 0;
     case O::CompInit: return CC_GV(ComponentConfigInit anInit(CcCfg(c)); CcCfg(c)->mComponent->InitComponent(anInit));
-    case O::CompOf: return (intptr_t)CcCfg(c)->mComponent.get();
-    case O::CompPart: return (intptr_t)CcPart((Component*)c, (EeWonCfgPart)a);
-    case O::CompFrameBorder: return WONShell::Op((Component*)c, EeWonShellOp::GetFrameBorder, a);
     case O::NewOfKind: return (intptr_t)CfgNewOfKind((EeWonCfgKind)a);
-    case O::AsObject: return (intptr_t)static_cast<ConfigObject*>((ComponentConfig*)c);
     case O::SkinEnsure: ee_won_skin_ensure(ee_won_guicpp_shell_call); return 0;
     case O::VNamed: return CC_G(CcCfg(c)->GetNamedValue(CcStr(a, b), *(int*)d));
     case O::VCall: return CC_G(CcCfg(c)->CallNamedFunction(CcStr((intptr_t)CC_ARGS->key, CC_ARGS->key_len), std::vector<int>(CC_ARGS->params, CC_ARGS->params + CC_ARGS->count), *CC_ARGS->out));
@@ -140,6 +95,10 @@ template<class T> static T CcGet(void* o, EeWonCcCall inCall, intptr_t b = 0, in
     return v;
 }
 typedef EeWonCcCall CcK;
+// a config kind's own hook (the game's: the original container and media config classes' overrides, R6 WON GUI round
+// 50; a world's answers -1): its answer, or -1 for the statements below
+enum class EeWonCfgHook { Init, PreParse, PostParse, NamedValue, Instruction };
+int CfgKindHook(ComponentConfig* c, EeWonCfgHook inHook, intptr_t a = 0, intptr_t b = 0);
 #define CC(k, ...) CcRun(this->mCfg, CcK::k, __VA_ARGS__)
 #define CC_GET(T, ...) CcGet<T>(this->mCfg, __VA_ARGS__)
 #define CC_P(s) (intptr_t)(s).data(), (intptr_t)(s).size()
@@ -149,7 +108,7 @@ static EeWonCcKey CcKey(const std::string& s) { EeWonCcKey k = {(const uint8_t*)
 template<class T> static intptr_t CcArg(const T& x) { return (intptr_t)&x; }
 
 ComponentConfig::ComponentConfig(EeWonCfgKind inKind) : mHasSetWidth(false), mHasSetHeight(false), mHaveInitedComponents(false), mKind(inKind)
-{ this->mCfg = ee_won_cc_new(static_cast<ConfigObject*>(this), CcHost); }
+{ this->mCfg = ee_won_cc_new(static_cast<ConfigObject*>(this), CcHost); CfgKindHook(this, EeWonCfgHook::Init); }
 ComponentConfig::~ComponentConfig() { ee_won_cc_free(this->mCfg); }
 bool ComponentConfig::EndOfString() { return CC_GET(bool, CcK::EndOfString); }
 void ComponentConfig::EnsureComma() { CC(EnsureComma, 0); }
@@ -167,17 +126,19 @@ SmartPtr<RawImage> ComponentConfig::GetRawImageFromStr(const std::string& s) { r
 // lobby game list's NUMCOLUMNS first (its reader, LobbyNetCtrlHost.cpp, asks CfgOwnNamed for the rest)
 bool LobbyCfgNamed(ComponentConfig*, const std::string&, int&);
 bool CfgOwnNamed(ComponentConfig* c, const std::string& k, int& v) { return CcGet<bool>(c->mCfg, CcK::GetNamedValue, CC_P(k), (intptr_t)&v); }
-bool ComponentConfig::GetNamedValue(const std::string& k, int& v) { return this->mKind == EeWonCfgKind::LobbyServerList ? LobbyCfgNamed(this, k, v) : CfgOwnNamed(this, k, v); }
+bool ComponentConfig::GetNamedValue(const std::string& k, int& v)
+{ int r = CfgKindHook(this, EeWonCfgHook::NamedValue, (intptr_t)&k, (intptr_t)&v); return r >= 0 ? r != 0 : this->mKind == EeWonCfgKind::LobbyServerList ? LobbyCfgNamed(this, k, v) : CfgOwnNamed(this, k, v); }
 // the kind's predefined children (cfgkind.rs): a new config of the child's kind and the part
 bool ComponentConfig::GetPredefinedComponent(const std::string& n, ComponentConfig*& config, Component*& component)
 { return CC_GET(bool, CcK::Predefined, CcArg(CcKey(n)), (intptr_t)&config, (intptr_t)&component); }
 bool ComponentConfig::CallNamedFunction(const std::string& k, const std::vector<int>& p, int& v)
 { return CC_GET(bool, CcK::CallNamedFunction, CcArg(EeWonCcCallArgs{(const uint8_t*)k.data(), k.size(), p.empty() ? NULL : &p[0], p.size(), &v})); }
 // the base group included; a WON skin's config then makes the game's skin (the Windows look) when there is none
-bool ComponentConfig::PreParse(ConfigParser* p) { return CC_GET(bool, CcK::PreParse, (intptr_t)p); }
-bool ComponentConfig::PostParse(ConfigParser*) { this->SetDesiredSizeIfNecessary(); return true; }
+bool ComponentConfig::PreParse(ConfigParser* p) { int r = CfgKindHook(this, EeWonCfgHook::PreParse, (intptr_t)p); return r >= 0 ? r != 0 : CC_GET(bool, CcK::PreParse, (intptr_t)p); }
+bool ComponentConfig::PostParse(ConfigParser*) { if (CfgKindHook(this, EeWonCfgHook::PostParse) < 0) this->SetDesiredSizeIfNecessary(); return true; }
 void ComponentConfig::SetDesiredSizeIfNecessary() { CC(SetDesiredSize, 0); }
-bool ComponentConfig::HandleInstruction(ConfigParser* p, const std::string& t) { return CC_GET(bool, CcK::HandleInstruction, (intptr_t)p, CC_P(t)); }
+bool ComponentConfig::HandleInstruction(ConfigParser* p, const std::string& t)
+{ int r = CfgKindHook(this, EeWonCfgHook::Instruction, (intptr_t)p, (intptr_t)&t); return r >= 0 ? r != 0 : CC_GET(bool, CcK::HandleInstruction, (intptr_t)p, CC_P(t)); }
 bool ComponentConfig::HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
 { return CC_GET(bool, CcK::HandleValueInstruction, (intptr_t)p, CcArg(CcKey(k)), (intptr_t)&v); }
 Component* ComponentConfig::Fn386860(const std::string& n) { return (Component*)CC_GET(void*, CcK::ChildComponent, CC_P(n)); }

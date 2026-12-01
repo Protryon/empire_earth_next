@@ -18,7 +18,7 @@ use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUn
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 
-use super::{h, hd, hp, pa, ptr, rec, Owned, O, P};
+use super::{h, hd, hp, pa, ptr, Owned, O, P};
 
 /// The game state's three pointer lists (were `EEGameState::mPlayers`, `mLoadedPlayers` and `mRestorables`, standard
 /// vectors; game core round 16). One game state (gGameState), so one set.
@@ -28,8 +28,19 @@ struct Lists {
     players: Vec<P>,
     /// a loaded game's players past the slots (deleted by StartGame)
     loaded: Vec<P>,
-    /// the loaded objects whose pointers StartGame repairs (`FSRestorable*`, each its base pointer)
-    restorables: Vec<P>,
+    /// the loaded objects whose pointers StartGame repairs, in load order
+    restorables: Vec<Restorable>,
+}
+
+/// A loaded object whose pointers StartGame repairs: a C++ `FSRestorable*` (its base pointer: the effect and
+/// environment managers' kinds), the saved calamities (`EEPCalamityHelper`, no vtable since player/tech round 9: its
+/// RepairPointers is [`super::persist_parts::ee_gamecpp_pch_repair`]) or a doppelganger (no `FSRestorable` since
+/// units round 19, repaired by its kind: ee_sim units dop_calls.rs).
+#[derive(Clone, Copy)]
+enum Restorable {
+    Cpp(P),
+    Calamities(P),
+    Doppelganger(P),
 }
 
 static LISTS: std::sync::Mutex<Lists> =
@@ -77,7 +88,18 @@ pub fn loaded(i: usize) -> P {
 /// `mRestorables.push_back(r)` (`r` an `FSRestorable*`).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_state_restorable_push(restorable: *mut c_void) {
-    lists(|l| l.restorables.push(restorable as P));
+    lists(|l| l.restorables.push(Restorable::Cpp(restorable as P)));
+}
+
+/// The loaded calamity helper among the restorables (its place in the load order).
+pub fn restorable_push_calamities(helper: P) {
+    lists(|l| l.restorables.push(Restorable::Calamities(helper)));
+}
+
+/// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
+#[no_mangle]
+pub extern "C" fn ee_gamecpp_state_doppelganger_push(doppelganger: *mut c_void) {
+    lists(|l| l.restorables.push(Restorable::Doppelganger(doppelganger as P)));
 }
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
@@ -250,7 +272,26 @@ pub extern "C" fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
     while let Some(r) = lists(|l| l.restorables.get(i).copied()) {
         let t = tail(st);
         let (major, minor) = (t.mMajorVersion, t.mMinorVersion);
-        h(O::StRestorableRepair, r, &[major as i64, minor as i64]);
+        match r {
+            Restorable::Cpp(r) => {
+                h(O::StRestorableRepair, r, &[major as i64, minor as i64]);
+            }
+            Restorable::Calamities(helper) => {
+                super::persist_parts::ee_gamecpp_pch_repair(helper as *mut c_void);
+            }
+            Restorable::Doppelganger(r) => {
+                // SAFETY: a loaded doppelganger (its RepairPointers by kind)
+                unsafe {
+                    ee_sim::units::dop_calls::ee_units_dop_call(
+                        ee_sim::units::dop_calls::EE_UNITS_DC_REPAIR_POINTERS,
+                        r as *mut c_void,
+                        std::ptr::null_mut(),
+                        major as i64,
+                        minor as i64,
+                    )
+                };
+            }
+        }
         i += 1;
     }
 }
@@ -346,7 +387,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     if !result {
         return result;
     }
-    let mine = hp(O::StOptionsPtr, st, &[]);
+    let mine = crate::gamecpp::records::state_options_ptr(st);
     if opts(opt).mLoadType == 2 {
         if h(O::OptCampaignNameLength, mine, &[]) > 0 && opts(mine).mCampaignChecksum > 0 {
             h(O::CampaignFileName, l.campaign_file.0, &[pa(mine)]);
@@ -365,7 +406,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             }
         }
     } else if opts(opt).mLoadType == 4 {
-        if h(O::OptGetCampaignMapName, opt, &[pa(l.map_name.0)]) == 0 {
+        if !super::options::ee_gamecpp_options_campaign_map_name(opt as *mut c_void, l.map_name.0 as *mut c_void) {
             h(O::StrAssignEmpty, l.map_name.0, &[]);
         }
         opts(mine).mCampaignChecksum = opts(opt).mCampaignChecksum;
@@ -440,9 +481,11 @@ fn create_new(st: P, opt: P, l: &Locals) {
             h(O::ResString, l.computer_name.0, &[IDS_COMPUTER]);
             let computer = hp(O::NewComputerPlayer, l.computer_name.0, &[player_id as i64]);
             let seed = super::records::user_interface().mRandomSeed as i64;
-            let choice =
-                h(O::CpEngineResolve, 0, &[slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64]);
-            h(O::CpEngineSet, computer, &[choice]);
+            // (the C++'s `unsigned long` arguments and result)
+            let [engine, seed, slot, id] =
+                [slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as c_ulong as u64);
+            let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as c_ulong as i64;
+            crate::ai_host::engine_set(computer as usize as *mut std::ffi::c_void, choice as u64);
             engines[i as usize] = choice as c_ulong as c_long;
             pl = computer;
         } else {
@@ -465,7 +508,8 @@ fn create_new(st: P, opt: P, l: &Locals) {
         }
         h(O::PlSetPlayerColor, pl, &[slot_fields(l.slot.0).mColor as i64]);
         if opts(opt).mLoadType == 0 && !prts(pl).mObserverMode {
-            let points = h(O::WorldTableLong, 0, &[WORLD_CIVILIZATION_BUILDER_POINTS]);
+            let points = ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue
+                as std::ffi::c_ulong as i64;
             h(O::PlSetCivilizationPoints, pl, &[points]);
         }
         pfields(pl).mMaxStartingCitizens = slot_fields(l.slot.0).mStartingCitizens as c_long;
@@ -523,7 +567,8 @@ fn create_new(st: P, opt: P, l: &Locals) {
         if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { h(O::EoSpeedDefault, 0, &[]) as c_ulong };
     tail(st).mGameSpeed = hd(O::RulesSpeedFactor, 0, &[speed as i64], &[]);
     let (mut width, mut height): (c_long, c_long) = (0, 0);
-    h(O::OptGetMapDimensions, opt, &[ptr(&mut width), ptr(&mut height)]);
+    // SAFETY: the live options; our outputs
+    unsafe { super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void, &mut width, &mut height) };
     h(O::StNewMap, st, &[width as i64, height as i64, player_count(st) as i64]);
     let middle = 0.5f32 + ((width + height) as c_ulong) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
@@ -564,7 +609,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     if opts(opt).mLoadType == 3 {
         tail(st).mNumPlayersMade = 3;
     }
-    let mine = hp(O::StOptionsPtr, st, &[]);
+    let mine = crate::gamecpp::records::state_options_ptr(st);
     h(O::OptAssign, mine, &[pa(opt)]);
     for i in 0..16 {
         // the game's options hold the engines played (a saved game shows them)
@@ -574,9 +619,16 @@ fn create_new(st: P, opt: P, l: &Locals) {
     }
     if opts(opt).mEpochStart == ee_sim::tech::tech_ids::ee_tech_epoch_count() as c_long {
         // random
-        let random = Owned::new(O::RandomNew, O::RandomDelete);
-        h(O::RandomSetSeed, random.0, &[super::records::user_interface().mRandomSeed as i64]);
-        opts(mine).mEpochStart = h(O::RandomGenerate, random.0, &[0, opts(opt).mEpochEnd as i64]) as c_long;
+        // a URandomIntegers (its constructor's constants) seeded with the interface's seed (its low 32 bits)
+        let mut random = ee_base::random::EeURandom {
+            seed: super::records::user_interface().mRandomSeed as i64 as u32,
+            multiplier: 0x343fd,
+            modulus: 0x8000_0000,
+            increment: 0x269ec3,
+        };
+        // SAFETY: our own generator
+        opts(mine).mEpochStart =
+            unsafe { ee_base::random::ee_urandom_generate_int(&mut random, 0, opts(opt).mEpochEnd as c_long) };
     }
     if opts(opt).mRevealMap {
         tail(st).mRevealMap = true;
@@ -584,7 +636,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     h(O::EntryOptionsWriteLock, 0, &[]);
     if opts(opt).mLoadType == 3 {
         // SAFETY: the lobby's options
-        let lobby = unsafe { &mut *rec::<EeAppOptionsFields>(O::LobbyOptions, 0) };
+        let lobby = super::records::lobby_options();
         lobby.mLoadType = 1;
         h(O::LobbyMapTypeScenDefault, 0, &[]);
     }

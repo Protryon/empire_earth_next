@@ -9,6 +9,8 @@
 #include "rust/base/records.h"
 #include "rust/game/records.h"
 #include "rust/render/records.h"
+#include "rust/sim/records.h"
+#include "rust/ui/records.h"
 
 /// The host's ops (`ee_screenscpp_action`): an action's reference taken, released, run (`Virtual4`), undone
 /// (`Virtual8`), asked whether it is undoable; the UI copy lock and the world's write lock taken and released.
@@ -4483,9 +4485,6 @@ constexpr static const uint32_t EE_SCREENS_SEAX_IDS_COUNT = 3180;
 
 constexpr static const uint32_t EE_SCREENS_SEAX_ID = 3181;
 
-/// The action p's record (`static_cast<EeScreensGaFields*>(EEARust*)`: the quick save's statements write it).
-constexpr static const uint32_t EE_SCREENS_SEAX_GA_FIELDS = 3182;
-
 /// The unit types the placements test (`kUnitTypeAirport`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved`,
 /// `kUnitTypeCameraObject`; the C++ static_asserts them).
 constexpr static const int32_t EE_SCREENS_SEAX_TYPE_AIRPORT = 66;
@@ -4774,6 +4773,18 @@ constexpr static const uint32_t EE_SCREENS_SEFMX_POST_405 = 114;
 constexpr static const uint32_t EE_SCREENS_SEFMX_REFERENCE = 5000;
 
 constexpr static const uint32_t EE_SCREENS_SEFMX_THREAD_POST = 5001;
+
+/// The editor events' statements made in C++ (editor_tabsx.rs `sex`: this plus the `EE_SCREENS_SEX_*` op, p0 the
+/// object, p1 the form): `new EEACenterCamera`, its unit and location, the save and test actions, the exit question.
+constexpr static const uint32_t EE_SCREENS_SEFMX_SEX = 6000;
+
+/// The elevation tab's statements made in C++ (editor_tabsx.rs `seelx`: this plus the `EE_SCREENS_SEELX_*` op, p1 the
+/// form): its paint control, its two sliders and the slider's label event, the mouse's x and y, the font's height.
+constexpr static const uint32_t EE_SCREENS_SEFMX_SEELX = 6200;
+
+/// `gUserInterface->OpenCivilizationBuilder(&the form p1's mC1A0, true)` (the editor event's
+/// `EE_SCREENS_SE_OP_OPEN_CIV_BUILDER`).
+constexpr static const uint32_t EE_SCREENS_SEFMX_OPEN_CIV_BUILDER = 6100;
 
 /// `gWorld.RebuildActiveUnits()`; `gUIManager->mInScenarioEditor == true`.
 constexpr static const uint32_t EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS = 117;
@@ -7241,7 +7252,7 @@ constexpr static const uint32_t EE_SCREENS_SETSX_REDRAW_ALL = 439;
 
 constexpr static const uint32_t EE_SCREENS_SETSX_ALL_DIRTY = 440;
 
-/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, 1023, 606) into the kept clip
+/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, width - 1, 606) into the kept clip
 /// (whether they meet); the editor's `UIForm::DrawBackground(its panel background, the clip, 256 x 256, the
 /// panel)`.
 constexpr static const uint32_t EE_SCREENS_SETSX_WAS_UI_HIDDEN = 441;
@@ -9402,6 +9413,49 @@ constexpr static const uint32_t EE_SCREENS_HC_WINDOW_WIDTH = 24;
 constexpr static const uint32_t EE_SCREENS_HC_CLASS = 64;
 
 /// `kDisplayModeHidden`, `kDisplayModeShown`.
+/// `EEUIRustControl`'s kinds (`mKind`; LLE/UI round 8: the subclasses' overrides are `ee_screens_rc_virtual`'s
+/// match): none (the control shell's base, `EEUIShellControl`), the lobby's ping meter, the portrait, the selection
+/// box, the scenario editor's trigger selection box, the command control (the editor's too: its record's `mEditor`)
+/// and the mini map.
+constexpr static const uint32_t EE_SCREENS_RC_NONE = 0;
+
+constexpr static const uint32_t EE_SCREENS_RC_PING = 1;
+
+constexpr static const uint32_t EE_SCREENS_RC_PORTRAIT = 2;
+
+constexpr static const uint32_t EE_SCREENS_RC_SELECT_UNITS = 3;
+
+constexpr static const uint32_t EE_SCREENS_RC_TRIGGER_SELECT_UNITS = 4;
+
+constexpr static const uint32_t EE_SCREENS_RC_COMMAND_UNITS = 5;
+
+constexpr static const uint32_t EE_SCREENS_RC_MINI_MAP = 6;
+
+/// The toolkit virtuals a kind answers (`EEUIRustControl`'s overrides; bit n of [`rc_mask`]).
+constexpr static const uint32_t EE_SCREENS_RCV_COPY_DATA = 0;
+
+constexpr static const uint32_t EE_SCREENS_RCV_DRAW_POLYGONS = 1;
+
+constexpr static const uint32_t EE_SCREENS_RCV_DRAW_TEXT = 2;
+
+constexpr static const uint32_t EE_SCREENS_RCV_HELP_STRING = 3;
+
+constexpr static const uint32_t EE_SCREENS_RCV_GET_TABABLE = 4;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_L_DOWN = 5;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_L_UP = 6;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_L_DOUBLE = 7;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_MOVE = 8;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_R_DOWN = 9;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_R_UP = 10;
+
+constexpr static const uint32_t EE_SCREENS_RCV_SET_LOCATION = 11;
+
 constexpr static const int64_t EE_SCREENS_HC_HIDDEN = 0;
 
 constexpr static const int64_t EE_SCREENS_HC_SHOWN = 1;
@@ -11806,6 +11860,12 @@ constexpr static const uint32_t EE_SCREENS_QA_CE_YES = 2;
 constexpr static const uint32_t EE_SCREENS_QA_CE_NO = 3;
 
 constexpr static const uint32_t EE_SCREENS_QA_BOOT = 4;
+
+/// The scenario editor's: the text export's and import's answers (`EESEExportTextAnswer`, `EESEImportTextAnswer`), the
+/// exit question's save and exit without saving.
+constexpr static const uint32_t EE_SCREENS_QA_SEIA = 5;
+
+constexpr static const uint32_t EE_SCREENS_QA_SE_EXIT = 6;
 
 /// The save form's activate event (clears the saved flag).
 constexpr static const uint32_t EE_SCREENS_SL_ACTIVATE = 769;
@@ -14936,6 +14996,26 @@ constexpr static const int64_t EE_SCREENS_UP_FIELD_DISABLED = 3;
 
 constexpr static const int64_t EE_SCREENS_UP_FIELD_LAST_MESSAGE = 4;
 
+/// `EEUIBUpgrade`'s kinds (`mKind`; LLE/UI round 8: the subclasses' overrides are `ee_screens_upk_virtual`'s match):
+/// the improvement button itself, the main game form's attribute button (`EEUIFMGAttribute`: a level text) and the
+/// status bar button (`EEUIFMGStatusBar`: an icon, a bar and two value labels).
+constexpr static const uint32_t EE_SCREENS_UPK_UPGRADE = 0;
+
+constexpr static const uint32_t EE_SCREENS_UPK_ATTRIBUTE = 1;
+
+constexpr static const uint32_t EE_SCREENS_UPK_STATUS_BAR = 2;
+
+/// The toolkit virtuals a subclass kind overrides (bit n of [`upk_mask`]).
+constexpr static const uint32_t EE_SCREENS_UPV_COPY_DATA = 0;
+
+constexpr static const uint32_t EE_SCREENS_UPV_DRAW_POLYGONS = 1;
+
+constexpr static const uint32_t EE_SCREENS_UPV_DRAW_TEXT = 2;
+
+constexpr static const uint32_t EE_SCREENS_UPV_MOUSE = 3;
+
+constexpr static const uint32_t EE_SCREENS_UPV_TABS = 4;
+
 /// The scratch objects: one slot per C++ object the shims keep between calls (each the type named), by the file
 /// that uses it.
 ///
@@ -15054,7 +15134,8 @@ enum EeScreensScratch : uint32_t {
   kScratchCampaignEditorKept,
   /// EEScreens `std::vector<UWideString>` (sCampaignEditorLines): the last scenario list
   kScratchCampaignEditorLines,
-  /// EEScreens `std::set<UString>` (sCampaignEditorFiles): Reset's listed files (one set for both lists, as Reset's)
+  /// EEScreens `std::set<UString>` (sCampaignEditorFiles): Reset's listed files (one set for both lists, as Reset's;
+  /// LLE/UI round 7: a Rust name list, str_direct.rs)
   kScratchCampaignEditorFiles,
   /// EEScreens `FSPath*[2]` (sCampaignEditorPaths): Reset's campaign and scenario paths
   kScratchCampaignEditorPaths,
@@ -15074,8 +15155,6 @@ enum EeScreensScratch : uint32_t {
   kScratchCEMFormat,
   /// EEScreens `UWideString` (sCEMMessage): and the message
   kScratchCEMMessage,
-  /// EEScreens `std::vector<UString>` (sCEMFileList): the files' text (Reset's set in order)
-  kScratchCEMFileList,
   /// EEScreens `EEWonNetGameInfo` (sWonInfo): the lobby's WON game info between its shims (a local of the original
   /// cases)
   kScratchWonInfo,
@@ -15091,20 +15170,16 @@ enum EeScreensScratch : uint32_t {
   kScratchPgsFileName,
   /// EEScreens `UWideString` (sPgsError)
   kScratchPgsError,
-  /// EEScreens `std::vector<UWideString>` (sCELines): CE_APPEND's lines
-  kScratchCELines,
   /// EEScreens `char[32]` (sServerHost): PGS_SERVER's host and port
   kScratchServerHost,
   /// EEScreens `char[20]` (sServerPort)
   kScratchServerPort,
-  /// EEScreens `std::set<UString>` (sTextFiles): CAMPAIGN_FILES' set, path, directory and the set in order
+  /// EEScreens `std::set<UString>` (sTextFiles): CAMPAIGN_FILES' files (a Rust name list, str_direct.rs), path, directory
   kScratchTextFiles,
   /// EEScreens `FSPath*` (sTextPath)
   kScratchTextPath,
   /// EEScreens `FSFileSpec` (sTextDirectory)
   kScratchTextDirectory,
-  /// EEScreens `std::vector<UString>` (sTextLines)
-  kScratchTextLines,
   /// EEScreens `std::vector<UWideString>` (sTextList): ADAPTERS', CS_SCENARIOS' and CS_COMPLETED's lists
   kScratchTextList,
   /// EEScreens `NEProtocol*` (sAdaptersProtocol)
@@ -15232,10 +15307,8 @@ enum EeScreensScratch : uint32_t {
   kScratchShimPoint,
   /// EEUIShell `EEMapTile*` (sShimMapTile): the map tile read's
   kScratchShimMapTile,
-  /// EEUIShell `std::set<UString>` (sShFiles): FILE_APPEND_LISTED's files, in order, and the line
+  /// EEUIShell `std::set<UString>` (sShFiles): FILE_APPEND_LISTED's files, in order (a Rust name list, str_direct.rs)
   kScratchShFiles,
-  /// EEUIShell `std::vector<UString>` (sShLines)
-  kScratchShLines,
   /// EEUIShell `UWideString` (sShText)
   kScratchShText,
   /// EEUIShell `UWideString` (sShFormat): APPEND_NUMBERED's format
@@ -17394,6 +17467,16 @@ uint32_t ee_screens_hot_key_unit_selection(int32_t unit_type,
                                            bool idle_military,
                                            bool select_all);
 
+/// The control class of a Rust control of the kind (`EEUIRustControl`'s constructor sets the control's
+/// `EeUiControlKind`, LLE/UI round 10).
+EeUiControlKind ee_screens_rc_control_kind(uint32_t kind);
+
+/// The control class of an upgrade button of the kind (`EEUIBUpgrade`'s constructor).
+EeUiControlKind ee_screens_upk_control_kind(uint32_t kind);
+
+/// `EEUIRustControl`'s override mask for `kind` (its constructor stores it).
+uint32_t ee_screens_rc_mask(uint32_t kind);
+
 extern int64_t ee_screenscpp_hud_ctl(void *ctl, uint32_t op, int64_t a, int64_t b, float *f);
 
 /// `EEUICPing`'s constructor part: the bars placed from the location (x, y).
@@ -17430,6 +17513,21 @@ void ee_screens_su_construct(void *box_);
 /// # Safety
 /// `box_` is the box being destroyed.
 void ee_screens_su_destroy(void *box_);
+
+/// `EEUIRustControl`'s overrides (LLE/UI round 8: the subclasses' virtuals, by the control's kind): the toolkit
+/// virtual `which` (`EE_SCREENS_RCV_*`, one the kind's mask has) on the control `ctl` with its record `rec` (the
+/// kind's `EeScreens*Fields`), the help string `a` (a `UWideString*`) or the location (x, y) where one is taken; its
+/// result.
+///
+/// # Safety
+/// `ctl` is the live control of kind `kind`; `rec` its record.
+int64_t ee_screens_rc_virtual(void *ctl,
+                              void *rec,
+                              uint32_t kind,
+                              uint32_t which,
+                              void *a,
+                              float x,
+                              float y);
 
 /// `EEUIRustControl`'s destructor: the control's draw objects freed (nothing for a control with none).
 void ee_screens_hud_draw_free(void *control);
@@ -17933,9 +18031,32 @@ int64_t ee_screens_status_button_op(void *call,
 int64_t ee_screens_status_button_member(void *call,
                                         uint32_t which);
 
-void ee_screens_ae_construct(size_t effect, size_t template_);
+/// `EEMedia::Get(index)` for the scenario events' media effect (ee_sim scenario event_native.rs: was EEAEManager.cpp's
+/// shim)
+size_t ee_screenscpp_aec_media_at(uint64_t index);
 
-void ee_screens_ae_destroy(size_t effect);
+/// An effect's `Dereference()` (freed at the last one).
+void ee_screens_ae_dereference(class EEAreaEffect *effect);
+
+/// A list's `Add(effect)` (referenced).
+void ee_screens_ael_add(EeAreaEffectList *list, class EEAreaEffect *effect);
+
+/// A list's `Clear()` (every effect dereferenced).
+void ee_screens_ael_clear(EeAreaEffectList *list);
+
+/// A list's `operator=(other)` (a list assigned to itself ends empty).
+void ee_screens_ael_assign(EeAreaEffectList *list, const EeAreaEffectList *other);
+
+/// `&gAEManager`'s registration is its storage's (gamecpp global_objects.rs); its destructor: `Clear`, then its
+/// arrays freed.
+void ee_screens_aem_destroy(EeAreaEffectManagerFields *manager);
+
+/// `Checksum()`: the location's bits, the player and the owner's id (0 without one).
+long ee_screens_ae_checksum(class EEAreaEffect *effect);
+
+/// `Dump(file)`: the out-of-synch dump's four lines (the location, the owner's id, the player) on the C stream.
+void ee_screens_ae_dump(class EEAreaEffect *effect,
+                        void *file);
 
 /// `AppliedTo(unit)` (the shim list's `aem_applied_to`).
 void ee_screens_ae_applied_to(size_t effect, size_t unit);
@@ -17984,10 +18105,6 @@ bool ee_screens_ae_affects_player(size_t effect,
 /// The same reversed (`aem_affects_player_reversed`).
 bool ee_screens_ae_affects_player_reversed(size_t effect, int64_t player, uint64_t other);
 
-void ee_screens_aet_construct(size_t template_);
-
-void ee_screens_aet_destroy(size_t template_);
-
 /// `Init(data)` of a template (`data` an `EEAreaEffectData*`, the record's layout).
 bool ee_screens_aet_init(size_t template_, size_t data);
 
@@ -18027,6 +18144,16 @@ void ee_screens_civc_load(const char *name,
 
 /// CVAF (`player` the `EEPlayer*`).
 void ee_screens_civc_apply_file(const char *name, size_t player, long result);
+
+/// `civh_variant_factor` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
+float ee_screenscpp_civh_variant_factor(int64_t kind);
+
+/// `civl_open` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
+int32_t ee_screenscpp_civl_open(size_t s);
+
+/// `civl_length` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
+int32_t ee_screenscpp_civl_length(size_t s,
+                                  unsigned long *out);
 
 /// `EECBUIListBox::~EECBUIListBox`: the list's state dropped.
 void ee_screens_cbb_destroy(size_t list);
@@ -18313,6 +18440,9 @@ void ee_screens_unit_hack_call(EeScreensUnitHack *hack,
                                float x,
                                float y);
 
+/// `EEUIBUpgrade`'s override mask for `kind` (its constructor stores it).
+uint32_t ee_screens_upk_mask(uint32_t kind);
+
 /// `EEUIBUpgrade::ButtonUp` (the call's out text is the reason's).
 void ee_screens_upgrade_button_up(void *call);
 
@@ -18337,6 +18467,15 @@ void ee_screens_upgrade_update_cost(void *call);
 /// `EEUIFMGStatusBar`'s mouse handler `which` (`EE_SCREENS_UP_BAR_*`; the call's location is `MouseMove`'s).
 int64_t ee_screens_upgrade_bar_mouse(void *call,
                                      uint32_t which);
+
+/// `EEUIBUpgrade`'s overrides for its subclass kinds (LLE/UI round 8): the virtual `which` (`EE_SCREENS_UPV_*`, one
+/// the kind's mask has) on the button `button` of kind `kind`; `call` (an `EEUIBUpgradeCall`) and `bar` (an
+/// `EE_SCREENS_UP_BAR_*`) for the status bar's mouse; its result.
+int64_t ee_screens_upk_virtual(size_t button,
+                               uint32_t kind,
+                               uint32_t which,
+                               void *call,
+                               uint32_t bar);
 
 }  // extern "C"
 

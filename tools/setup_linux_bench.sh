@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TEST ONLY: a fresh headless Linux machine (Ubuntu 24.04 LTS, x86_64) made ready for the AI benches (README.md
+# TEST ONLY: a fresh headless Linux machine (Ubuntu 24.04 LTS, x86_64) made ready for the AI benches (docs/DEVELOPING.md
 # "Testing": "Benches on a Linux machine"). Run from the checkout's root, as a user with sudo:
 #
 #   bash tools/setup_linux_bench.sh [-j N]

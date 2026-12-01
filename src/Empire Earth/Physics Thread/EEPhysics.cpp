@@ -12,11 +12,11 @@
 #include <algorithm>
 
 #include "lle/LowLevelEngine.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "rust/sim/units.h"
 #include "ee/EEPhysics.h"
+#include "ee/EEGraphics.h"
 #include "lle/NEMessage.h"
 #include "lle/Input System.h"
 #include "lle/GERhombus.h"
@@ -135,31 +135,47 @@ void EEATCReplaceUnits(EeUnitsAtc* inATC, std::vector<EEPUnitSwap>& inSwaps)
 //   object 0x931ce0  ctor __imp_??0UString@@QAE@PBD@Z  dtor __imp_??1UString@@UAE@XZ
 
 extern UString gCampaignUser;              // 0x531cd0 (defined at the end of this unit; provisional name)
-unsigned long EEGetCivTimerLimit();         // 0x27ffae (cdecl: 300000; the civ timer limits, EEUIFMainGame.cpp's range)
-unsigned long EEGetCivTimerSecondWarning();  // 0x27ffba (270000) (provisional names)
-unsigned long EEGetCivTimerFirstWarning();  // 0x27ffb4 (240000)
 extern unsigned long& gContinentManagerChecksum;  // 0x530d10 (the continent manager's checksum; provisional name)
 
-// Creates the physics simulation: makes its save-game lock, resets its clocks and starts the thread's main loop
+// Creates the physics simulation: the engine's part first (the thread, its events, the timer: the original's
+// RTSPhysics ctor, 1 tick a second, priority 0xf), then makes its save-game lock, resets its clocks and starts the
+// thread's main loop
 EEPhysics::EEPhysics(EEGraphics* inGraphics, EeTimeTimer* inTimer)
-    : RTSPhysics(inGraphics, inTimer, 1, 0xf), mInputMessagesProcessed(0), mLastOutOfSynchChecksum(0)
+    : mRandom(1), mInputMessagesProcessed(0), mLastOutOfSynchChecksum(0)
 {
+    ee_rts_physics_construct(this, inGraphics, inTimer, 1, 0xf);   // (rts physics.rs)
     ee_physics_construct(this);   // (physics.rs)
 }
 
-// Destroys the physics simulation, releasing its save-game lock
+// Destroys the physics simulation, releasing its save-game lock, then the engine's part (the original's RTSPhysics
+// dtor: the thread stopped, its events and lock freed)
 EEPhysics::~EEPhysics()
 {
     TSScheduler::DestroyCriticalSection(this->mSaveGameLock);
+    ee_rts_physics_destruct(this);
 }
-
-void EEPhysics::Lock() { gWorld.mLock->WriteLock(); }
-void EEPhysics::Unlock() { gWorld.mLock->WriteUnlock(); }
 // its own lines: the test profile's harness hook (tools/build.py HARNESS_HOOKS)
 void EEPhysics::Tick()
 {
     ee_physics_tick(this);
 }
+// The engine loop's C++ calls (ee_game rts physics.rs PhysicsCpp; were RTSPhysics.cpp's)
+extern "C" {
+EeRtsPhysicsFields* ee_rtsphyscpp_fields(EEPhysics* inPhysics) { return inPhysics; }
+const char* ee_rtsphyscpp_thread_name() { return gPhysicsThreadName; }
+uint32_t ee_rtsphyscpp_random_seed(EEPhysics* inPhysics) { return inPhysics->mRandom.GetSeed(); }
+void ee_rtsphyscpp_set_random_seed(EEPhysics* inPhysics, uint32_t inSeed) { inPhysics->mRandom.SetSeed(inSeed); }
+float ee_rtsphyscpp_random(EEPhysics* inPhysics) { return inPhysics->mRandom.Generate(); }
+size_t ee_rtsphyscpp_messages_size(EEPhysics* inPhysics) { return inPhysics->mServerMessages.size(); }
+NEMessage* ee_rtsphyscpp_messages_front(EEPhysics* inPhysics) { return inPhysics->mServerMessages.front(); }
+void ee_rtsphyscpp_messages_pop_front(EEPhysics* inPhysics) { inPhysics->mServerMessages.pop_front(); }
+void ee_rtsphyscpp_tick(EEPhysics* inPhysics) { inPhysics->Tick(); }
+void ee_rtsphyscpp_debug_out(const char* inText) { ESDebugOut("%s", inText); }
+
+// an FSFile's write of an unsigned long (rts units.rs)
+long ee_rtscpp_write_ulong(FSFile* inFile, unsigned long inValue) { return inFile->Write(inValue); }
+}
+
 // its own lines: the test profile's harness hook (tools/build.py HARNESS_HOOKS)
 void EEPhysics::ReportStatistics()
 {
@@ -226,14 +242,10 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     switch (inOp) {
     // the physics
     case O::Rec: return P64(static_cast<EeUnitsPhysicsSaved*>(PH));
-    case O::SetSpeed: PH->SetSpeed(f[0]);
-        break;
     case O::RandomSeed: return PH->mRandom.GetSeed();
     case O::CreateSaveLock: return TSScheduler::CreateCriticalSection(PH->mSaveGameLock) == keseOK;
     case O::StartMainLoop: PH->mStartThreadMainLoop->Set();
         break;
-    case O::RtsLoad: return PH->RTSPhysics::Load((unsigned long)a[1], (unsigned long)a[2], *(FSFile*)a[0]);
-    case O::RtsSave: return PH->RTSPhysics::Save((unsigned long)a[1], (unsigned long)a[2], *(FSFile*)a[0]);
     case O::SetRandomSeed: PH->mRandom.SetSeed((unsigned long)a[0]);
         break;
     case O::InputMessages: return PH->mInputMessagesProcessed;
@@ -242,8 +254,6 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::SetLastChecksum: PH->mLastOutOfSynchChecksum = (unsigned long)a[0];
         break;
     case O::ThreadPost: return PH->mThread != NULL ? PH->mThread->Post((unsigned long)a[0], NULL, NULL, true) : 0;
-    case O::RtsHandleMessage: PH->RTSPhysics::HandleMessage((unsigned long)a[0], (void*)a[1], (void*)a[2]);
-        break;
     case O::UnitStep: CX->Step();
         break;
     case O::PlayerUpdate: PL->UpdatePlayer();
@@ -288,13 +298,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::RecU8: return REC->Get<unsigned char>((unsigned long)a[0]);
     case O::RecU32: return REC->Get<uint32_t>((unsigned long)a[0]);
     case O::GameCast: return P64(EEGameMessageCast(MSG));
-    case O::ExecuteSelection: EEGameMessageCast(MSG)->ExecuteSelectionMessage();
-        break;
-    case O::ExecuteGame: ((EEMessage*)p)->ExecuteMessage();
-        break;
     case O::RecordBytes: return P64(static_cast<EEMRecord*>((EEMessage*)p)->mRecord);
-    case O::RemovePlayer: gCommunications->ExecuteRemovePlayer(REC->Get<unsigned char>(0), REC->Get<bool>(3), REC->Get<bool>(1), REC->Get<bool>(2));
-        break;
     case O::NewChecksumResponse: return P64(new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {(unsigned long)a[0], (unsigned long)a[1]}));
     case O::NewReportStatistics: return P64(new EEMRecord(kMessageReportStatistics, {(unsigned long)a[0], (unsigned long)a[1]}));
     case O::NewExitShiftMode: return P64(new EEMRecord(kMessageExitShiftMode, {(long)a[0]}));
@@ -342,7 +346,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     // a player
     case O::PlayerAddPendingUnits: PL->AddPendingUnits(0, 1);
         break;
-    case O::PlayerUnitsSwapped: PL->UnitsSwapped(((EEPhysics*)a[0])->mUnitSwaps);
+    case O::PlayerUnitsSwapped: ee_units_player_units_swapped_kind(PL, ((EEPhysics*)a[0])->mUnitSwaps.data(), ((EEPhysics*)a[0])->mUnitSwaps.size(), &((EEPhysics*)a[0])->mUnitSwaps);
         break;
     case O::PlayerAvailablePoints: return static_cast<unsigned long>(PL->mCivilization.GetAvailablePoints());
     case O::PlayerSavedGroupLast: return ee_units_stats_value(PL->mSavedGroups.mStats, (unsigned long)a[0], 1);
@@ -367,18 +371,15 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CalamityUpdate: ee_gamecpp_calamity_update_all(EECalamityManager::GetInstance(), f[0]);
         break;
-    case O::CalamityDump: EECalamityManager::GetInstance()->DumpOutOfSynch(FP(0));
+    case O::CalamityDump: ee_gamecpp_calamity_dump_all(EECalamityManager::GetInstance(), FP(0));
         break;
-    case O::CalamityChecksum: return EECalamityManager::GetInstance()->GetOutOfSynchChecksum();
+    case O::CalamityChecksum: return ee_gamecpp_calamity_checksum_all(EECalamityManager::GetInstance());
     case O::AiUpdate: gArtificialIntelligence->Update();
         break;
     case O::HasJitPower: return gCivPowersManager.HasPower(gWorld.GetCurrentPlayer(), kCivPowerJustInTimeManufacturing);
-    case O::IsMainGameForm: return dynamic_cast<EEUIFMainGame*>(gUIManager->GetCurrentForm()) != NULL;
+    case O::IsMainGameForm: return gUIManager->GetCurrentForm() != NULL && gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::MainGame;
     case O::OptionsButtonBlink: (static_cast<UIBlinkingButton*>(gUIManager->GetMainGameForm()->GetControl(kMainGameIngameOptions)))->SetIsBlinking(true);
         break;
-    case O::CivTimerLimit: return EEGetCivTimerLimit();
-    case O::CivTimerSecondWarning: return EEGetCivTimerSecondWarning();
-    case O::CivTimerFirstWarning: return EEGetCivTimerFirstWarning();
     case O::ShiftKey: return gISKeyboard != NULL ? gISKeyboard->GetEntity(kKeyShift, *(ISEntity**)a[0]) : -1;
     case O::EntityValue: return ((ISEntity*)p)->GetValue();
     case O::SetLastAutoSave: gGamePreferences.mSettings.mLastAutoSave = UWideString((const char*)a[0]);
@@ -753,11 +754,6 @@ extern "C" uint64_t ee_units_pm_host_gate_link(int32_t inWhich, uint64_t inObjec
 extern "C" float ee_units_pm_host_launch_speed(uint64_t inObject, uint8_t inLauncher)
 {
     return PMUnit(inObject)->mPlayer->mUnitClassUpgrades[(inLauncher ? PMUnit(inObject)->mLauncherClass : PMUnit(inObject)->mUnitClass)->mUnitType]->mLaunchSpeed;
-}
-
-extern "C" const float* ee_units_pm_host_projectile_start(uint64_t inObject)
-{
-    return &PMUnit(inObject)->mProjectileStart.mX;
 }
 
 extern "C" void ee_units_pm_host_set_velocity(uint64_t inObject, float inVelocity)

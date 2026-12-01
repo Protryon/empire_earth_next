@@ -36,8 +36,8 @@ public:
     // Destroys every button image entry and empties the table
     static void Unload();
     // 0x1cba0c (an ICF-kept copy before EETechTree.cpp): the button table by index (vector 0x4e60e8), 0 past its end
-    // (provisional name)
-    static EEButtonObject* Get(unsigned long inIndex);
+    // (provisional name; was EEEvent.cpp's, inline since its unit went)
+    static EEButtonObject* Get(unsigned long inIndex) { return inIndex < sTable.size() ? sTable[inIndex] : NULL; }
     // inline: EEUIBSavedGroup::SetUnit copies them through the FP stack (fld/fstp; provisional names)
     GETexture* GetTexture() const { return this->mTexture; }
     float GetCellU() const { return this->mCellU; }

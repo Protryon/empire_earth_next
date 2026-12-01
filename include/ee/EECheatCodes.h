@@ -7,11 +7,12 @@
 #include "rust/sim/app.h"
 struct EeAppCheats;   // rust/ee_app.h
 
-class EECheatCodes {                        // RTTI, vtable 0x441ee4 (one slot), sizeof 0x1c, ctor 0x12a54a
+class EECheatCodes {                        // RTTI, vtable 0x441ee4 (one slot), sizeof 0x1c, ctor 0x12a54a (port: no vtable;
+                                            // mRust at 0: ee_game gamecpp cheats.rs reads it there)
 public:
     // Destroys the cheat code table
-    // +0x00 (??_G 0x12a589)
-    virtual ~EECheatCodes() { ee_app_cheats_free(this->mRust); }
+    // (??_G 0x12a589; port: not virtual, no class derives from it)
+    ~EECheatCodes() { ee_app_cheats_free(this->mRust); }
     // 0x12b5d6: looks the chat line up; outCode 0 when it is no cheat
     // Parses a chat line: "goto x y" and "find [player] id" move the camera; otherwise strips a trailing number as
     // the parameter and looks the rest up as a cheat code

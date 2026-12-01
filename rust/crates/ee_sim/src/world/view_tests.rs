@@ -18,12 +18,14 @@ use crate::records::{EeRtsWorldFields, EeWorldFields};
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakeUnit {
-    pub(crate) vptr: usize,
+    /// laid out as `ComplexUnitHead` (world heads.rs): the reference count, then the three records
+    pub(crate) counter: usize,
     pub(crate) rts: EeUnitsRtsUnitFields,
+    pub(crate) unit: EeUnitsUnitFields,
+    pub(crate) complex: EeUnitsComplexUnitFields,
     pub(crate) class: usize,
     pub(crate) complex_unit: usize,
     pub(crate) stats: usize,
-    pub(crate) unit: EeUnitsUnitFields,
     pub(crate) location: [[f32; 4]; 4],
     pub(crate) active_group: usize,
     pub(crate) container: usize,
@@ -31,12 +33,15 @@ pub(crate) struct FakeUnit {
     pub(crate) goal: usize,
     pub(crate) active_goal: usize,
     pub(crate) herd: usize,
-    pub(crate) cargo: [usize; 3],
     pub(crate) previous_part: usize,
     pub(crate) next_part: usize,
-    pub(crate) build_queue: [usize; 3],
-    pub(crate) complex: EeUnitsComplexUnitFields,
 }
+
+const _: () = assert!(
+    std::mem::offset_of!(FakeUnit, rts) == crate::world::heads::RTS_UNIT_FIELDS
+        && std::mem::offset_of!(FakeUnit, unit) == crate::world::heads::UNIT_FIELDS
+        && std::mem::offset_of!(FakeUnit, complex) == crate::world::heads::COMPLEX_UNIT_FIELDS
+);
 
 #[repr(C)]
 #[derive(Default)]
@@ -89,7 +94,8 @@ pub(crate) struct FakeNode {
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakeMap {
-    pub(crate) vptr: usize,
+    /// FSPersistent's vtable pointer and tag (heads.rs MapHead's `persistent`, padded to two words)
+    pub(crate) persistent: [usize; 2],
     pub(crate) rts: EeUnitsRtsMapFields,
     pub(crate) fields: EeUnitsMapFields,
     pub(crate) tiles: usize,
@@ -107,12 +113,8 @@ pub(crate) struct FakeWorld {
 pub(crate) fn fake_layout() -> EeWorldLayout {
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
-        rts_unit_fields: offset_of!(FakeUnit, rts) as u64,
-        unit_fields: offset_of!(FakeUnit, unit) as u64,
-        complex_unit_fields: offset_of!(FakeUnit, complex) as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
-        map_fields: offset_of!(FakeMap, fields) as u64,
         unit_class: offset_of!(FakeUnit, class) as u64,
         unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
         unit_stats: offset_of!(FakeUnit, stats) as u64,
@@ -123,16 +125,15 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         complex_goal_state: offset_of!(FakeUnit, goal) as u64,
         complex_active_goal: offset_of!(FakeUnit, active_goal) as u64,
         complex_herd: offset_of!(FakeUnit, herd) as u64,
-        complex_cargo: offset_of!(FakeUnit, cargo) as u64,
         complex_previous_part: offset_of!(FakeUnit, previous_part) as u64,
         complex_next_part: offset_of!(FakeUnit, next_part) as u64,
-        complex_build_queue: offset_of!(FakeUnit, build_queue) as u64,
         build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
         build_entry_technology: 0,
         action_type: 0,
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,
         world_fields: offset_of!(FakeWorld, fields) as u64,
         world_game_options: offset_of!(FakeWorld, options) as u64,
+        world_lobby_options: 0,
         world_address: 0,
         unit_class_table: 0,
         map_tiles: offset_of!(FakeMap, tiles) as u64,
@@ -257,12 +258,17 @@ pub(crate) fn fixture() -> Fixture {
     f.cargo_list[0] = addr(&*f.cargo);
     let queue: &'static [c_long; 4] = Box::leak(Box::new([40, 1, 41, 0]));
     let qb = queue.as_ptr() as usize;
-    f.soldier.build_queue = [qb, qb + 4 * std::mem::size_of::<c_long>(), 0];
+    f.soldier.complex.mBuildQueue =
+        crate::world::unit_fields::EeUnitsProductionArray { mData: qb as *mut _, mCount: 2, mCapacity: 0 };
     f.soldier.next_part = addr(&*f.cargo);
     f.soldier.complex.mCurrentResearch = 40;
     f.class.fields.mTechnology = 12;
     f.class.fields.mIsWall = true;
-    f.soldier.cargo = [f.cargo_list.as_ptr() as usize, f.cargo_list.as_ptr() as usize + 16, 0];
+    f.soldier.complex.mCargo = crate::world::unit_fields::EeUnitsComplexUnitArray {
+        mData: f.cargo_list.as_ptr() as *mut _,
+        mCount: 2,
+        mCapacity: 0,
+    };
     // a bool byte that is neither 0 nor 1 (a hand-edited save's)
     // SAFETY: the member is a byte of the box
     unsafe { std::ptr::write(std::ptr::addr_of_mut!(f.soldier.complex.mIsBuilt).cast::<u8>(), 2) };

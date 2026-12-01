@@ -598,7 +598,7 @@ pub extern "C" fn ee_gamecpp_ps_write_save(
 fn loader_load(state: P, file: P) -> bool {
     let memory = owned(O::PsMemFileNew1000, O::PsMemFileDelete);
     let mut result = false;
-    h(O::PsSetLoadingScenario, file, &[]);
+    ee_sim::world::game_hooks::set_loading_scenario(h(O::PsSetLoadingScenario, file, &[]) != 0);
     if (h(O::PsFileIsOpen, file, &[]) != 0 || h(O::PsSpecOpenAny, file, &[PS_READ]) == PF_OK)
         && h(O::PsMemFileLoad, memory.0, &[pa(file)]) == PF_OK
     {
@@ -607,6 +607,7 @@ fn loader_load(state: P, file: P) -> bool {
         h(O::PsFileCloseAny, memory.0, &[]);
     }
     h(O::PsClearLoadingScenario, 0, &[]);
+    ee_sim::world::game_hooks::set_loading_scenario(false);
     result
 }
 
@@ -744,9 +745,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
                 0 => r = 3,
                 c => {
                     super::state::ee_gamecpp_state_set_calamity_helper(st as *mut c_void, c as *mut c_void);
-                    super::state::ee_gamecpp_state_restorable_push(
-                        hp(O::PsRestorableOfCalamities, c, &[]) as *mut c_void
-                    );
+                    super::state::restorable_push_calamities(c);
                     item = 0;
                 }
             },
@@ -823,7 +822,7 @@ fn restore_players(st: P, helper: P) -> i64 {
                             )
                         };
                     }
-                    let options = hp(O::StOptionsPtr, st, &[]);
+                    let options = crate::gamecpp::records::state_options_ptr(st);
                     // SAFETY: the slot's plain members (the original copies the slot, sets the type, copies it back)
                     unsafe {
                         (*crate::gamecpp::records::opt_player_fields(hp(O::OptPlayer, options, &[i as i64 - 1])))

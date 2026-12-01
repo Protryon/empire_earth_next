@@ -229,7 +229,8 @@ pub(super) fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
 
 /// A record's member `i` (1 = the first after the selection id) as T.
 fn get<T: Copy>(m: P, i: i64) -> T {
-    let at = hp(O::MsgField, m, &[i, std::mem::size_of::<T>() as i64]) as *const T;
+    let at =
+        super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, i as u32, std::mem::size_of::<T>()) as *const T;
     // SAFETY: the record's bytes of the member (its size verified by the C++)
     unsafe { at.read_unaligned() }
 }
@@ -251,7 +252,7 @@ fn world_player(i: i64) -> P {
 }
 
 fn sender(m: P) -> P {
-    player_by_slot(h(O::MsgOrigin, m, &[]))
+    player_by_slot(i64::from(crate::lle::nemsg::originating_slot(m)))
 }
 
 /// `gWorld.GetPlayerBySlot(slot)` (gamecpp world.rs, which the inline member calls).
@@ -315,7 +316,13 @@ fn civ_upgrades_purchased(m: P) {
     let pl = world_player(index);
     let apply = if h(O::WCanBuyCivilization, world(), &[]) != 0 { !psaved(pl).mCivUpgradesPurchased } else { true };
     if apply {
-        h(O::StrAssignMsg, name.0, &[pa(m)]);
+        // name = m->mString
+        unsafe {
+            ee_base::ustring::ee_uwstring_assign(
+                super::mrecord::wide_state(name.0),
+                super::mrecord::wide_state(super::mrecord::string(m)),
+            )
+        };
         if get::<i32>(m, 2) != 0 {
             res(&name, get::<i32>(m, 2) as i64);
         }
@@ -404,14 +411,14 @@ fn load_or_save_game(m: P) {
     let result;
     if get::<u8>(m, 1) != 0 && h(O::CommIsServer, 0, &[]) != 0 && h(O::DcMultiplayer, 0, &[]) == 0 {
         res(&format, IDS_LOADING);
-        h(O::StrFormatS, text.0, &[pa(format.0), pa(hp(O::MsgString, m, &[]))]);
+        h(O::StrFormatS, text.0, &[pa(format.0), pa(super::mrecord::string(m))]);
         chat(text.0, 0);
         result = h(O::MsgLoadSavedGame, m, &[get_bool(m, 2) as i64]);
         let response = super::mrecord::new_record(
             ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGameResponse as u8,
             &[super::mrecord::EeGamecppMrValue::integer(get::<i32>(m, 3) as i64)],
         );
-        h(O::MsgSetOrigin, response, &[prts(current()).mSlot as i64]);
+        crate::lle::nemsg::set_originating_slot(response, prts(current()).mSlot);
         ee_net::net::ffi_server::ee_net_sv_log_response(super::net::global().server, response as *mut c_void);
     } else {
         // SAFETY: the game's physics
@@ -420,7 +427,7 @@ fn load_or_save_game(m: P) {
             m as *mut c_void,
         );
         res(&format, IDS_SAVING_GAME_AS);
-        h(O::StrFormatS, text.0, &[pa(format.0), pa(hp(O::MsgString, m, &[]))]);
+        h(O::StrFormatS, text.0, &[pa(format.0), pa(super::mrecord::string(m))]);
         chat(text.0, 0);
         result = 0;
     }
@@ -458,7 +465,7 @@ fn migration_slot_info(m: P) {
         let slot = prts(world_player(index)).mSlot;
         if slot != MSG_SLOT_NONE && slot != MSG_SLOT_SERVER {
             res(&format, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME);
-            h(O::StrFormatS, text.0, &[pa(format.0), pa(hp(O::PlName, world_player(index), &[]))]);
+            h(O::StrFormatS, text.0, &[pa(format.0), pa(crate::gamecpp::player_name(world_player(index)))]);
             chat(text.0, 1);
         }
         if !prts(world_player(index)).mObserverMode {
@@ -479,7 +486,7 @@ fn saved_group_select(m: P) {
     let mut location = Ge3DPoint::default();
     let pl = sender(m);
     let main_group = hp(O::MainFormGroup0, 0, &[]);
-    let slot = h(O::MsgOrigin, m, &[]);
+    let slot = i64::from(crate::lle::nemsg::originating_slot(m));
     let local_slot = prts(current()).mSlot as i64;
     group_with(pobj(pl).mActiveGroup as P, 4, hp(O::PlSavedGroupAt, pl, &[get::<u8>(m, 1) as i64]));
     if slot == local_slot && crate::gamecpp::records::world(world()).mExecutingLocalSelection {
@@ -497,7 +504,7 @@ fn saved_group_select(m: P) {
                 super::camera_io::set_changed();
                 super::camera_io::set_location(&location, false, true);
                 super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
-                h(O::SetCameraFollowing, 0, &[0]);
+                crate::gamecpp::globals::set!(gCameraFollowing, false);
             }
             if crate::gamecpp::records::world(world()).mExecutingLocalSelection {
                 h(O::PlayForLocalSelectionSound, pl, &[pa(unit)]);
@@ -536,20 +543,24 @@ fn set_diplomatic_stance(m: P) {
     res(&enemy, IDS_FRIENDLY);
     res(&is_now, IDS_CHANGES_DIPLOMATIC_STANCE_TO);
     let stance = if get::<i32>(m, 2) == 0 { enemy.0 } else { ally.0 };
-    h(O::StrFormatSSS, text.0, &[pa(hp(O::PlName, pl, &[])), pa(is_now.0), pa(stance)]);
+    h(O::StrFormatSSS, text.0, &[pa(crate::gamecpp::player_name(pl)), pa(is_now.0), pa(stance)]);
     h(O::UiAddChatPlayerLine, text.0, &[pa(pl)]);
 }
 
 /// The loading started: the random generator seeded, the human player count and the multiplayer flag set (members:
-/// the humans, the seed). EEStartLoading (C++) runs it: the legacy harness's seed pin breaks there.
+/// the humans, the seed). Out of line: the legacy harness's seed pin breaks at its entry and writes the seed into the
+/// record (tools/harness/game_session.py SEED_SYMBOL).
 #[no_mangle]
+#[inline(never)]
 pub extern "C" fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
     let m = m as P;
-    if h(O::SimSeedSet, 0, &[]) != 0 {
+    if ee_base::plat_core::sim::gPlatSimSeedSet.get() != 0 {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
-        let seed = h(O::SimSeed, 0, &[]) as i32;
+        let seed = ee_base::plat_core::sim::gPlatSimSeed.get() as i32;
         // SAFETY: the record's member 2 (an int32)
-        unsafe { (hp(O::MsgField, m, &[2, 4]) as *mut i32).write_unaligned(seed) };
+        unsafe {
+            (super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, 2, 4) as *mut i32).write_unaligned(seed)
+        };
     }
     h(O::LobbyReadLock, 0, &[]);
     h(O::LobbyReadUnlock, 0, &[]);
@@ -601,7 +612,7 @@ pub extern "C" fn ee_gamecpp_msg_body(index: i64, m: *mut c_void) {
         EE_NETMSG_BODY_SEND_FLARE => send_flare(m),
         EE_NETMSG_BODY_SET_DIPLOMATIC_STANCE => set_diplomatic_stance(m),
         11 => {
-            // EE_NETMSG_BODY_START_LOADING: through EEStartLoading (the harness's breakpoint)
+            // EE_NETMSG_BODY_START_LOADING (the legacy harness's seed pin breaks at its entry)
             ee_gamecpp_msg_start_loading(m as *mut c_void);
         }
         _ => change_formation(m),
@@ -666,7 +677,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             super::records::g_physics_saved().mF84 = 0.0;
         }
         EE_NETMSG_WACT_END_CINEMATIC => {
-            h(O::ScenarioEndCinematic, 0, &[]);
+            super::world::direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_END_CINEMATIC);
         }
         EE_NETMSG_WACT_GAME_SPEED => {
             hf(O::WSetGameSpeed, world(), &[], &[f[0]]);
@@ -832,9 +843,9 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             let text = Owned::new(O::StrNew1K, O::StrFree);
             res(&you, if i[1] == 1 { IDS_YOU_TRIBUTE } else { IDS_TRIBUTES_YOU });
             if i[1] == 1 {
-                h(O::StrFormatSS, text.0, &[pa(you.0), pa(hp(O::PlName, b, &[]))]);
+                h(O::StrFormatSS, text.0, &[pa(you.0), pa(crate::gamecpp::player_name(b))]);
             } else {
-                h(O::StrFormatSS, text.0, &[pa(hp(O::PlName, a, &[])), pa(you.0)]);
+                h(O::StrFormatSS, text.0, &[pa(crate::gamecpp::player_name(a)), pa(you.0)]);
             }
             for k in 0..i[2] {
                 let r = ((i[3] >> (8 * k)) & 0xff) as usize;
@@ -855,7 +866,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             let text = new_str();
             let format = new_str();
             res(&format, IDS_PLAYER_HAS_RESIGNED_FROM_GAME);
-            h(O::StrFormatS, text.0, &[pa(format.0), pa(hp(O::PlName, a, &[]))]);
+            h(O::StrFormatS, text.0, &[pa(format.0), pa(crate::gamecpp::player_name(a))]);
             chat_game_line(text.0);
         }
         EE_NETMSG_WACT_FLUSH => {
@@ -1132,7 +1143,16 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
             }
         }
         EE_NETMSG_PACT_CHEAT => {
-            h(O::CheatApply, 0, &[i[1], prts(pl).mPlayerID as i64, i[2]]);
+            let cheats = super::cheats::game_cheats();
+            // SAFETY: the game's cheats
+            unsafe {
+                super::cheats::ee_gamecpp_cheats_apply(
+                    cheats,
+                    i[1] as c_long,
+                    prts(pl).mPlayerID as c_long,
+                    i[2] as c_long,
+                )
+            };
         }
         EE_NETMSG_PACT_CHAT_TYPE => psaved(pl).mChatType = i[1] as c_ulong,
         EE_NETMSG_PACT_SEND_CHAT => psaved(pl).mSendChatMessage[i[1] as usize] = i[2] != 0,

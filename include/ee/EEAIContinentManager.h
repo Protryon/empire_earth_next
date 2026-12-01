@@ -41,9 +41,11 @@ extern EEAIContinentManager gContinentManager;
 
 class EEAIContinentManager {
 public:
-    EEAIContinentManager();                 // 0x1ef6b (Empire Earth.cpp's chain)
-    // +0x00 dtor 0x1f11f (??_G 0x1f103)
-    virtual ~EEAIContinentManager() { ee_astar_cm_destroy(&gContinentManager.mRecord, &this->mRecord); }
+    // 0x1ef6b (Empire Earth.cpp's chain): an empty continent manager, no grids, every id and counter at 0 (the record:
+    // ee_sim::astar cm.rs), the record the A* views read (world_view.rs); its host is ee_game continent_host.rs
+    EEAIContinentManager() { ee_astar_cm_init(&this->mRecord); ee_astar_world_view_set_manager(&this->mRecord); }
+    // dtor 0x1f11f (??_G 0x1f103; player/tech round 9: no vtable, the global is never deleted through a base)
+    ~EEAIContinentManager() { ee_astar_cm_destroy(&gContinentManager.mRecord, &this->mRecord); }
     // 0x22b62: the continent id of inUnit's tile (GetContinent(its (+0x1c, +0x20), inKind))
     unsigned short GetContinent(EEUnit* inUnit, long inKind) { return ee_astar_cmq_unit_region_id(&this->mRecord, (uint64_t)(uintptr_t)inUnit, inKind); }
     long GetLargestContinent(long inKind) { return ee_astar_cmq_largest_continent(&this->mRecord, inKind); }   // 0x22952 (ret 4; EECPExplorationManager 0x7edf7 with 2 and 4) (provisional name)
@@ -80,8 +82,11 @@ public:
     bool IsNextToArea(long inX, long inY, unsigned short inID) { return ee_astar_cmq_is_next_to_area(&this->mRecord, inX, inY, inID); }
     // 0x236b5 takes the map (`ret 4`; it passes it to 0x1f8ae and 0x2033f): EEUserInterface calls
     // Clear(gWorld.mMap); the no-argument declaration above has no users
-    void Clear(EEMap* inMap);
-    void BuildRegions(EEMap* inMap);        // 0x24a24 (after Clear; resets mClearing; provisional name)
+    // Marks the manager as clearing, resets it, frees its grids and rebuilds the continents and hills of inMap (Rust:
+    // cm_passes.rs, with the world's influence region size)
+    void Clear(EEMap* inMap) { ee_astar_cm_clear_world(&this->mRecord, (uint64_t)(uintptr_t)inMap); }
+    // 0x24a24 (after Clear; resets mClearing; provisional name): the AI regions of inMap (Rust: cm_passes.rs, cm_inline.rs)
+    void BuildRegions(EEMap* inMap) { ee_astar_cm_build_regions_world(&this->mRecord, (uint64_t)(uintptr_t)inMap); }
     // 0x22dc8 (ret 8): a random area of kind inKind (EEHerd 0xa4aa2: 5) (provisional name)
     EEAIArea* GetRandomContinent(unsigned char inKind, URandom& inRandom)
         { return (EEAIArea*)(uintptr_t)ee_astar_cmq_random_area(&this->mRecord, true, inKind, (uint64_t)(uintptr_t)&inRandom, 0); }

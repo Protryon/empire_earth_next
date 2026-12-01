@@ -166,7 +166,7 @@ pub extern "C" fn ee_gamecpp_storm_begin(storm: *mut c_void) {
     }
     h(O::DsRandomPoint, a, &[pa(point(O::DsStart, s) as *mut _ as P)]);
     let start = *point(O::DsStart, s);
-    let size = h(O::DsMapSize, 0, &[]) as c_long;
+    let size = super::records::world_map_rts().mSize;
     let inner = EeGamecppStormRect::at(start).grown(4, size);
     let outer = inner.grown(4, size);
     let steps = h(O::DsRandomLong, 0, &[0x2d, 0x87]) as c_long;

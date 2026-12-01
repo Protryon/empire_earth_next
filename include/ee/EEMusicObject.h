@@ -19,9 +19,9 @@ public:
     // ??_G 0xd9f1c (EEMedia's thunk 0xda3a6), dtor 0xd9f38
     virtual ~EEMusicObject() {  }
     // EEMedia +0x04 0xda3ae
-    virtual long LoadMedia() { return ee_preload_music_load_score(this); }
+    long LoadMedia() { return ee_preload_music_load_score(this); }
     // EEMedia +0x08 0xda3b6
-    virtual long UnloadMedia() { return ee_preload_music_unload_score(this); }
+    long UnloadMedia() { return ee_preload_music_unload_score(this); }
     static long LoadTable(FSFile* inFile) { return ee_preload_load_music(inFile); }
     static void ClearAll();
     static EEMusicObject* GetRandom(long inEpoch);  // 0xda116 (a random song of the epoch's list)

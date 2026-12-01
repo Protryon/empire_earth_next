@@ -206,7 +206,7 @@ pub fn run<H: PlayerHost + ?Sized, E: EconHost + ?Sized>(p: &mut Player<H>, e: &
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::app::capture_record;
     use crate::units::player::{with, EeUnitsPlayerRefs};
@@ -334,11 +334,9 @@ mod game {
         use crate::units::player::{
             EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT, EE_UNITS_PLAYER_POPULATION_LIMIT,
         };
-        use crate::world::layout::layout;
         // SAFETY (every block): the caller's contract: a live player and its records
         let p = unsafe { (*refs).player } as u64;
-        let l = layout();
-        let computer = !base && unsafe { !(*crate::world::player_fields::objects_of(p)).mComputerPlayer.is_null() };
+        let computer = !base && crate::units::player_kind::is_computer(p);
         let econ =
             |kind: u32| unsafe { ee_units_player_econ(refs, kind, object, a, b, 0, 0, 0, 0.0, std::ptr::null_mut()) };
         unsafe {
@@ -359,8 +357,7 @@ mod game {
                 EE_UNITS_PLAYER_CAN_AFFORD => i64::from(econ(EE_UNITS_ECON_CAN_AFFORD) != 0),
                 // SCALE_COST
                 _ if computer => {
-                    crate::cp::ffi::ee_cp_scale_cost((p as usize + l.cp_fields as usize) as *const _, a as c_long)
-                        as i64
+                    crate::cp::ffi::ee_cp_scale_cost(crate::cp::fields::fields_of(p) as *const _, a as c_long) as i64
                 }
                 _ => a,
             }

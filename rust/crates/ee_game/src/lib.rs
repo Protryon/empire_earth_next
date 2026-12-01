@@ -298,9 +298,30 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the simulation's effects on the renderer's effect manager (ee_sim world/effects.rs, ee_render sim_effects.rs)
     #[cfg(not(test))]
     ee_sim::world::effects::register(&ee_render::gfx::sim_effects::RENDER_EFFECTS);
+    // the continent manager's host: its map passes, players, randoms and regrown trees (continent_host.rs)
+    ee_sim::astar::cm_io::ee_astar_cm_set_host(continent_host::host, std::ptr::null_mut());
     // the random map's loading progress on the loading screen (ee_sim rmap object.rs)
     #[cfg(not(test))]
     ee_sim::rmap::object::register_load_progress(screens::ui_objects::ui_set_load_progress);
+    // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
+    #[cfg(not(test))]
+    ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
+        world_unit: world_unit_hook,
+        after_load: physics::after_load_rust,
+        rts_free_node: |unit| rts::units::ffi::ee_rts_unit_free_node(unit as usize as *mut core::ffi::c_void),
+    });
+    // the game's list box classes' overrides (ee_ui listobj.rs EeUiListKind: screens list_kinds.rs)
+    #[cfg(not(test))]
+    ee_ui::listobj::register_list_kinds(screens::list_kinds::virt);
+    // the game's background classes' overrides (ee_ui bgobj.rs EeUiBgKind: screens list_kinds.rs)
+    #[cfg(not(test))]
+    ee_ui::bgobj::register_bg_kinds(screens::list_kinds::bg_virt);
+    // the game's form classes' overrides (ee_ui formobj.rs EeUiFormKind: screens list_kinds.rs)
+    #[cfg(not(test))]
+    ee_ui::formobj::register_form_kinds(screens::list_kinds::form_virt);
+    // the game's control kinds' overrides (ee_ui controlobj.rs EeUiControlKind: the shells', screens list_kinds.rs)
+    #[cfg(not(test))]
+    ee_ui::controlobj::register_control_kinds(screens::list_kinds::control_virt);
     // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
     ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
         new: tech_tree::objects::player_tree_new,
@@ -309,6 +330,12 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
         file: tech_tree::objects::player_tree_file,
         save_version: tech_tree::objects::save_version,
     });
+}
+
+/// `gWorld.GetUnit(id)` for ee_sim (rts/world.rs).
+#[cfg(not(test))]
+fn world_unit_hook(id: u32) -> usize {
+    rts::world::g_world_unit(id as std::os::raw::c_ulong)
 }
 
 /// A game message's unit order (ee_netmsg bodies.rs) by the units lane's body for it (ee_units ffi.rs): the sender (or
@@ -491,5 +518,11 @@ pub mod preload_media;
 
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;
+// the path manager's host (was EEPathManager.cpp; player/tech round 8)
+pub mod path_host;
+// the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)
+pub mod continent_host;
+// the next engine's host and the seats' engine (was EECPNext.cpp; player/tech round 8)
+pub mod ai_host;
 // the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
 pub mod won_glue;

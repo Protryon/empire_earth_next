@@ -1,7 +1,8 @@
 //! The scenario manager's simulation logic (docs/RUST_PLAN.md R5b.5).
 //!
 //! The C++ classes of `src/Empire Earth/Scenario Manager` keep their members, object lifetimes and saves
-//! (`EEScenarioManager`, `EESMTrigger`, `EESMCondition`, `EESMObject`, `EESMArea`, `EESMEffect`); they hand plain
+//! (`EEScenarioManager`, `EESMTrigger`, `EESMCondition`, `EESMObject`, `EESMArea`, `EESMEffect`; no vtables since
+//! scenario/RTS round 3, the manager's element lists Rust's: manager.rs `EeScenarioLists`); they hand plain
 //! records to these functions and read the world through one host table ([`host`]), so every decision here is the
 //! C++'s, in its order (RUST_PLAN 2.1: the same reads and random draws in the same order, `f32` arithmetic as the
 //! C++ writes it, the C cast's x86-64 result, wrapping integers).
@@ -58,6 +59,8 @@ pub mod effect_copy;
 pub mod effect_text;
 pub mod entry;
 pub mod event;
+#[cfg(not(test))]
+pub mod event_native;
 pub mod ffi;
 pub mod fields;
 pub mod host;

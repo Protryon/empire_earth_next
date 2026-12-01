@@ -452,7 +452,7 @@ pub struct EeWonCompEventRec {
 pub const EE_WON_COMP_EVENT_AT: usize = 64;
 /// The kind of a Rust-made RefCount that is a component event (guistrobj.rs's texts are 0, wmobj.rs's window events
 /// 1, soundobj.rs's sounds 2, wrapobj.rs's wrapped texts 3, listenobj.rs's listeners 4).
-pub const EE_WON_RC_COMP_EVENT: u32 = 5;
+pub const EE_WON_RC_COMP_EVENT: u32 = ee_won_net::rckind::EeWonRcKind::CompEvent.raw();
 
 /// A component event made in Rust (R6 WON GUI round 44: `new ComponentEvent(..)` and the makers of its GUI
 /// subclasses, ListItemClickedEvent, ComboSelChangedEvent, TreeItemOpenedEvent and TextLinkActivatedEvent): a C++
@@ -467,13 +467,34 @@ pub struct EeWonCompEvent {
     kind: u32,
     rec: crate::wmobj::EeWonWmEventRec,
     pub ev: EeWonCompEventRec,
+    /// A subclass's one member after `mEv` (the lobby's events: `LobbyRustEvent::mEvt`, R6 WON lobby/net 45), 0 for
+    /// the GUI's own events.
+    ext: isize,
+    /// What frees `ext` at the event's end (before its component and item are given back).
+    ext_free: Option<unsafe fn(isize)>,
 }
 const _: () = assert!(std::mem::offset_of!(EeWonCompEvent, rec) == crate::wmobj::EE_WON_WM_EVENT_REC_AT);
 const _: () = assert!(std::mem::offset_of!(EeWonCompEvent, ev) == EE_WON_COMP_EVENT_AT);
+/// Where a Rust-made event keeps its subclass's member (the C++ subclass's first member after ComponentEvent's).
+/// (WONLobbyEvents.h checks `LobbyRustEvent::mEvt` there.)
+pub const EE_WON_COMP_EVENT_EXT_AT: usize = 104;
+const _: () = assert!(std::mem::offset_of!(EeWonCompEvent, ext) == EE_WON_COMP_EVENT_EXT_AT);
 
 /// `new ComponentEvent(comp, kind, item)` in the game: the component and the item (0 for none) held, no reference
 /// to the event yet.
 pub(crate) fn new_comp_event(comp: isize, kind: i32, item: isize) -> isize {
+    new_comp_event_ext(comp, kind, item, 0, None)
+}
+
+/// `new_comp_event` with a subclass's member `ext` (at [`EE_WON_COMP_EVENT_EXT_AT`]) that `ext_free` frees at the
+/// event's end: a C++ subclass of one pointer member made in Rust (the lobby's events).
+pub fn new_comp_event_ext(
+    comp: isize,
+    kind: i32,
+    item: isize,
+    ext: isize,
+    ext_free: Option<unsafe fn(isize)>,
+) -> isize {
     for o in [comp, item] {
         if o != 0 {
             crate::gamewin::rf(o, true);
@@ -484,7 +505,7 @@ pub(crate) fn new_comp_event(comp: isize, kind: i32, item: isize) -> isize {
         ..crate::wmobj::EeWonWmEventRec::default()
     };
     let ev = EeWonCompEventRec { comp, kind, item, ..EeWonCompEventRec::default() };
-    let e = EeWonCompEvent { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_COMP_EVENT, rec, ev };
+    let e = EeWonCompEvent { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_COMP_EVENT, rec, ev, ext, ext_free };
     Box::into_raw(Box::new(e)) as isize
 }
 
@@ -495,6 +516,10 @@ pub(crate) fn new_comp_event(comp: isize, kind: i32, item: isize) -> isize {
 pub(crate) unsafe fn free_comp_event(e: *mut c_void) {
     // SAFETY: the contract: made by Box
     let e = unsafe { Box::from_raw(e as *mut EeWonCompEvent) };
+    if let Some(f) = e.ext_free {
+        // SAFETY: the maker's contract: `ext` is the member `f` frees, once
+        unsafe { f(e.ext) };
+    }
     for o in [e.ev.comp, e.ev.item] {
         if o != 0 {
             crate::gamewin::rf(o, false);
@@ -532,6 +557,10 @@ thread_local! {
 #[no_mangle]
 pub extern "C" fn ee_won_comp_host_register(host: EeWonGuiHostFn) {
     GAME_HOST.store(host.map_or(0, |f| f as usize), Ordering::Release);
+    // the game's C++ members' offsets (R6 WON GUI round 46: no registration of their own)
+    if host.is_some() {
+        crate::gamehost::register_game_layouts();
+    }
 }
 
 /// A world's component host on this thread (drivers and tests; NULL removes it).

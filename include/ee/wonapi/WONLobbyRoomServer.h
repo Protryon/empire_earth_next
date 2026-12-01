@@ -12,24 +12,6 @@ public:
     void SetField(int inField, intptr_t inValue) { this->CCall(EeWonLobbyCtlCall::SetField, inField, inValue); }
 };
 }
-// Widgets used by RootScreen.
-namespace WONAPI {
-class RectangleComponent3D : public Component {
-public:
-    RectangleComponent3D(bool up=true,int thickness=2); // 0x7068f0; object size 0x44
-    void Paint(Graphics&); // 0x706930, slot 0x18
-    // Implicit destructor: nothing of its own to free.
-    int mSolidColor,mLightColor,mDarkColor; // 0x30, 0x34, 0x38 (set at 0x794c3b, 0x794c5f, 0x794c83)
-    int mThickness; // 0x3c (set by RootScreen at 0x7c47fa)
-    bool mUp; // 0x40 (set at 0x794ca7)
-    void SetSolidColor(int c) { this->mSolidColor=c; }
-    void SetLightColor(int c) { this->mLightColor=c; }
-    void SetDarkColor(int c) { this->mDarkColor=c; }
-    void SetThickness(int n) { this->mThickness=n; }
-    void SetIsUp(bool up) { this->mUp=up; }
-    EE_WON_COMP_HOOKS(RectangleComponent3D, EE_WCH_Paint)
-};
-}
 
 // RootScreen (0xcc bytes): the internet or LAN lobby screen with its tabs (lobby, game, direct connect,
 // LAN, help, news).
@@ -54,18 +36,13 @@ public:
     SmartPtr<Component> mLowerDivider; // 0x9c (an MSSeperator kind)
     SmartPtr<Component> mSierraLogo; // 0xa0
     SmartPtr<Component> mLowerBanner; // 0xa4
-    SmartPtr<RectangleComponent3D> mLowerBannerFrame; // 0xa8
+    SmartPtr<Component> mLowerBannerFrame; // 0xa8 (a Rust-made RectangleComponent3D: compmade.rs Rect3D)
     SmartPtr<Component> mBackButton; // 0xac
     EE_WON_COMP_HOOKS(RootScreen, EE_WCH_InitComponent EE_WCH_Virtual08 EE_WCH_HandleComponentEvent)
 };
 }
 
 // RoomCtrl (the room list with Join and Create buttons) is its shell made with its kind (Room).
-namespace WONAPI {
-class ServerChangedEvent;
-class GroupChangedEvent;
-// TreeItem and TreeArea are declared in WONLobbyGUI.h.
-}
 
 // ServerListCtrl (R6 WONLobby round 13): the game list with filter combos and sortable columns, a lobbyctl.rs
 // object (srvlistctl.rs: the controls, the columns, the rows by game, the filters, the timer); the shell forwards

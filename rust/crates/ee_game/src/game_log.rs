@@ -266,26 +266,41 @@ fn open(l: &mut Log) {
         } else {
             "other"
         };
-        let of_ai = |op: O| if ai != 0 { text_from(op, ai) } else { "-".to_string() };
+        // what it plays (EECPEngineName: its AI's id, "none" for a seat without one)
+        let engine = if ai != 0 {
+            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name(ai as usize as *mut std::ffi::c_void))
+                .into_owned()
+        } else {
+            "-".to_string()
+        };
+        // the computer player's personality and cheats (ee_sim ai personality.rs)
+        let (personality, cheats) = if ai != 0 {
+            let id = u64::from(p.id());
+            let rule = ee_sim::ai::personality::rule(id);
+            let name = rule.id.split(|&b| b == 0).next().unwrap_or(&[]);
+            (String::from_utf8_lossy(name).into_owned(), ee_sim::ai::personality::cheat_names(id))
+        } else {
+            ("-".to_string(), "-".to_string())
+        };
         let civ = text_from(O::EgCivilizationName, pl);
         // color: the dbcolortable row (tools/game_log.py names it from the data); rgb its colour
         write(&format!(
             "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={}\n",
-            narrow(&wide_text(hp(O::PlName, pl, &[]))),
+            narrow(&wide_text(crate::gamecpp::player_name(pl))),
             h(O::EgColorIndex, pl, &[]) as c_ulong,
             crate::gamecpp::pcolor(pl)[0],
             crate::gamecpp::pcolor(pl)[1],
             crate::gamecpp::pcolor(pl)[2],
             narrow(&civ),
-            of_ai(O::EgPersonality),
-            of_ai(O::EgCheatNames),
-            of_ai(O::EgEngineName)
+            personality,
+            cheats,
+            engine
         ));
         if i < EE_GAME_LOG_MAX_PLAYERS {
             l.civ[i] = narrow(&civ);
         }
     }
-    h(O::EgTraceOn, 0, &[]);
+    ee_sim::ai::personality::set_trace_on();
 }
 
 /// A player's sample's counts (the units in its list).

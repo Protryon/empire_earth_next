@@ -746,6 +746,7 @@ template <class T> struct UIListBox : UIControl {
     unsigned long GetNumberLinesDisplayed() const { return sK.mLinesDisplayed; }
     void SetCopiedHasSelection(bool b) { Log("list " + S() + " copied selection " + N(b)); }
     long CopyData() { Log("list " + S() + " base copy"); return sK.mBaseCopy; }
+    long BaseCopyData() { return CopyData(); }   // (the real one's base, not a kind's)
     long DrawPolygons() { Log("list " + S() + " base polygons"); return 0; }
     long DrawScrollBarText() { Log("list " + S() + " scroll bar text"); return sK.mScrollBar; }
     unsigned long GetDrawCount() const { return sK.mDrawCount < mCopyLineArray.size() ? sK.mDrawCount : (unsigned long)mCopyLineArray.size(); }
@@ -900,6 +901,10 @@ static intptr_t ee_won_wonnet_call(FEWonNet* n, EeWonNetCall inCall, intptr_t a,
     case Call::OpenUpdateAccount: n->OpenUpdateAccount(); return 0;
     case Call::ConnectToLobby: n->ConnectToLobby(); return 0;
     case Call::UpdateAccount: n->UpdateAccount(UWideString((const char*)a), UWideString((const char*)b), c != 0); return 0;
+    // (R6 WON lobby and network round 44: EEWonNet's forwards are gone, the host calls these too)
+    case Call::LeaveRoom: n->LeaveRoom(); return 0;
+    case Call::RoomName: *(std::wstring*)a = n->GetRoomName(); return 0;
+    case Call::SelectServer: n->SelectServer(std::wstring((const wchar_t*)a, (size_t)b), *(WONAPI::IPAddrFE*)c); return 0;
     default: Log("net unexpected call " + N((int)inCall)); return 0;
     }
 }

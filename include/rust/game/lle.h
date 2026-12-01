@@ -6,11 +6,187 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/net/records.h"
 
 /// The codec's slots: the header's 4 and the members'.
 constexpr static const size_t SLOTS = 12;
 
+/// The C++ calls a message needs (lle/NEMessage.h `kNECppCalls`, registered by `NEMessage::RegisterKnownMessages`).
+struct EeNeCppCalls {
+  /// `new NEMRecord(data)` (the factory's)
+  void *(*make_from)(uint8_t *data);
+  /// `new NEMRecord(type, values, count)` (the Rust server's and client's)
+  void *(*make_fixed)(uint8_t message_type, const uint32_t *values, size_t count);
+  /// `delete static_cast<NEMRecord*>(message)` (an engine message's last reference)
+  void (*free_engine)(void *message);
+  /// `new unsigned char[size]`
+  uint8_t *(*bytes_new)(size_t size);
+  /// `delete[] bytes`
+  void (*bytes_delete)(uint8_t *bytes);
+};
+
+/// A game message's calls when it is not the game's (tests/net's ne_message_test stands in a game message of its
+/// own, with `NEMessage`'s defaults for the rest: available, not while paused, counted, no wait ID, no response, no
+/// body); not registered: `EEMRecord`'s (gamecpp mrecord.rs).
+struct EeNeGameCalls {
+  /// `ExportSize()`
+  unsigned long (*export_size)(void *message);
+  /// `ExportMessage(out, size)`
+  void (*export_)(void *message, uint8_t **out, unsigned long *size);
+  /// `GetMessageLabel()`
+  const char *(*label)(void *message);
+  /// `delete message` (its last reference)
+  void (*free)(void *message);
+};
+
 extern "C" {
+
+/// Registers the C++ calls (`NEMessage::RegisterKnownMessages`).
+///
+/// # Safety
+/// `calls` lives as long as the program.
+void ee_ne_cpp_register(const EeNeCppCalls *calls);
+
+/// Registers a game message's export calls in place of `EEMRecord`'s (the drivers' stand-in game messages).
+///
+/// # Safety
+/// `calls` lives as long as the program.
+void ee_ne_game_register(const EeNeGameCalls *calls);
+
+/// Registers the game messages' deletion (`delete static_cast<EEMRecord*>(message)`).
+///
+/// # Safety
+/// `free` deletes a game message.
+void ee_ne_game_free_register(void (*free)(void *message));
+
+/// `Reference()`.
+///
+/// # Safety
+/// `m` is a live message.
+void ee_ne_msg_reference(void *m);
+
+/// `Dereference()`.
+///
+/// # Safety
+/// As [`ee_ne_msg_reference`].
+void ee_ne_msg_release(void *m);
+
+/// `Execute()`.
+///
+/// # Safety
+/// As [`ee_ne_msg_reference`].
+void ee_ne_msg_execute(void *m);
+
+/// `GetIsAvailableToSend()`.
+///
+/// # Safety
+/// As [`ee_ne_msg_reference`].
+bool ee_ne_msg_available(const void *m);
+
+/// `GetCanSendWhilePaused()`.
+///
+/// # Safety
+/// As [`ee_ne_msg_reference`].
+bool ee_ne_msg_paused(const void *m);
+
+/// `GetCountsTowardsPlayerInputThrottle()`.
+///
+/// # Safety
+/// As [`ee_ne_msg_reference`].
+bool ee_ne_msg_throttle(const void *m);
+
+/// `GetSendToAllAndWaitMessageID(out)`.
+///
+/// # Safety
+/// As [`ee_ne_msg_reference`]; `out` is writable.
+bool ee_ne_msg_s2aw_id(const void *m, unsigned long *out);
+
+/// `SetSendToAllAndWaitMessageID(id)`.
+///
+/// # Safety
+/// As [`ee_ne_msg_reference`].
+void ee_ne_msg_set_s2aw_id(void *m, unsigned long id);
+
+/// `IsResponse(other)`.
+///
+/// # Safety
+/// `m` and `other` are live messages.
+bool ee_ne_msg_is_response(void *m, void *other);
+
+/// `ExportSize()`.
+///
+/// # Safety
+/// As [`ee_ne_msg_reference`].
+unsigned long ee_ne_msg_export_size(void *m);
+
+/// `ExportMessage(out, size)`.
+///
+/// # Safety
+/// As [`ee_ne_msg_reference`]; the outs are writable.
+void ee_ne_msg_export(void *m, uint8_t **out, unsigned long *size);
+
+/// `GetMessageLabel()`.
+///
+/// # Safety
+/// As [`ee_ne_msg_reference`].
+const char *ee_ne_msg_label(const void *m);
+
+/// `NEMessage::ConvertMemoryToMessage(data)`: the registered builder's message (NULL for a type with none).
+///
+/// # Safety
+/// `data` holds a received message (NULL fails the check).
+void *ee_ne_convert_memory(uint8_t *data);
+
+/// The client's calls out to the engine (`NESynchronousClient::GameHost`'s default): the messages, the transfer's
+/// file; 0 for an op none of these answer.
+///
+/// # Safety
+/// The arguments as each op of `EeNetClOp` says.
+ptrdiff_t ee_lle_ne_client_host(void *_client,
+                                EeNetClOp op,
+                                size_t a,
+                                size_t b,
+                                size_t c,
+                                size_t d);
+
+/// The server's calls out to the engine (`NESynchronousServer::GameHost`'s default): the messages; 0 for an op
+/// none of these answer.
+///
+/// # Safety
+/// The arguments as each op of `EeNetSvOp` says.
+ptrdiff_t ee_lle_ne_server_host(void *_server,
+                                EeNetSvOp op,
+                                size_t a,
+                                size_t b,
+                                size_t c,
+                                size_t _d);
+
+/// The message manager's calls out that reach the engine (`NESynchronousServer::GameMessageManagerHost`'s default):
+/// the messages, the published server's responses, a transfer's file spec (the manager's own copy); 0 for an op
+/// none of these answer (ForceCt, LastCtMessageId, StartSendToAllAndWait and Time are the Rust server's; MsgSendTo,
+/// MsgTick, ResetClientConnection and XferSend its host's, ee_net ffi_server.rs; FileClone and FileFree: GameHost).
+///
+/// # Safety
+/// `server` is the C++ `NESynchronousServer`; the arguments as each op of `EeNetMmOp` says.
+ptrdiff_t ee_lle_ne_mm_host(void *server,
+                            EeNetMmOp op,
+                            size_t a,
+                            size_t b,
+                            size_t _c,
+                            size_t _d);
+
+/// The lag simulator's and the recorder's calls out that reach the engine (`QueueHost`, the server's and the
+/// client's): the messages and the recording's file (the clock, the events, the threads, Verify, FpuStart and
+/// FpuCheck are ee_net native.rs'; Deliver the owner's).
+///
+/// # Safety
+/// The arguments as each op of `EeNetQOp` says.
+ptrdiff_t ee_lle_ne_queue_host(void *_owner,
+                               EeNetQOp op,
+                               size_t a,
+                               size_t b,
+                               size_t c,
+                               size_t _d);
 
 /// `NEMRecord(inData)`'s body.
 ///
@@ -60,6 +236,9 @@ bool ee_ne_record_is_response(void *record, void *other);
 
 /// `AddPlayerInput`.
 long ee_ne_record_add_input(void *record, void *input);
+
+/// `GetNumberOfPlayerInputs`.
+unsigned long ee_ne_record_input_count(const void *record);
 
 /// `GetPlayerInput`.
 ///

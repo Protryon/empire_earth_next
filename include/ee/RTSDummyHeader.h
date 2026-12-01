@@ -6,7 +6,6 @@
 #ifndef EE_RTSDUMMYHEADER_H
 #define EE_RTSDUMMYHEADER_H
 
-#include <typeinfo>
 
 template <class T>
 class RTSDummyHeader {
@@ -17,20 +16,22 @@ public:
     T* mFirst;                              // +0x04 (provisional name)
 };
 
-class RTSUnit;
+class EEUnit;
+typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 
 class RTSDummyUnit : public RTSDummyHeader<RTSUnit> {
 };
 
 // The tile unit chains link their dummy head through RTSUnit pointers although an RTSDummyUnit is no RTSUnit. The
 // original tested a link with dynamic_cast<RTSDummyUnit*>(link): a cast between unrelated hierarchies that VC6's
-// runtime resolved by finding the target type in the object's own base list. Newer runtimes reject it for RTTI that
-// records class descriptors (clang's), so the test asks the object's own type instead: the same answer, as nothing
-// derives from RTSDummyUnit. Null for a null link, as dynamic_cast.
+// runtime resolved by finding the target type in the object's own base list. The port asked the object's own type
+// (typeid) until units round 19 took the units' vtable away: the one RTSDummyUnit is the world's head
+// (RTSWorld::mUnits), so the test is its address (RTSUnit.cpp). Null for a null link, as dynamic_cast.
+bool RTSIsDummyHead(const void* inLink);
 template <class T>
 inline RTSDummyUnit* RTSDummyHead(T* inLink)
 {
-    return inLink != NULL && typeid(*inLink) == typeid(RTSDummyUnit) ? reinterpret_cast<RTSDummyUnit*>(inLink) : NULL;
+    return inLink != NULL && RTSIsDummyHead(inLink) ? reinterpret_cast<RTSDummyUnit*>(inLink) : NULL;
 }
 
 

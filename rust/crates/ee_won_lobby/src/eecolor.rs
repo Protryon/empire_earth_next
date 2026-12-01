@@ -242,6 +242,11 @@ impl EeWonEeColor {
 
     #[allow(clippy::too_many_arguments)]
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize {
+        if ee_won_gui::compobj::is_game() {
+            if let Some(r) = game_op(op, a, b, [c, d, e, f]) {
+                return r;
+            }
+        }
         match self.host {
             // SAFETY: the C++ object's host (or a test's), called with the object it was given for
             Some(h) => unsafe { h(self.obj, op, a, b, c, d, e, f) },
@@ -544,3 +549,101 @@ pub unsafe extern "C" fn ee_won_eecolor_split_op(
 #[cfg(test)]
 #[path = "eecolor_tests.rs"]
 mod tests;
+
+/// The ops answered in the game (R6 WON lobby/net round 44; EELobbyGlueHost.cpp's ColorHost cases): the component's
+/// members and calls, the paint's Graphics calls and the game's Rust object, as the C++ host made them.
+fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
+    use crate::widgets::{gcall, kcall};
+    use ee_won_gui::compmem as m;
+    use ee_won_gui::compobj::EeWonCompCall as K;
+    use ee_won_gui::gfxobj::EeWonGfxCall as G;
+    /// `StandardColor_MenuBack`
+    const MENU_BACK: i32 = 11;
+    let base = |k: K, x: isize| {
+        // SAFETY: the live component (the op's); `x` the call's argument
+        unsafe { ee_won_gui::compobj::ee_won_comp_base(a as *mut c_void, k, x, 0, 0) };
+        0
+    };
+    let [c, d, e, f] = r;
+    // `LobbyDraw3DFrame` / `LobbyDrawFrame(*(Graphics*)a, b, c, d, e, f != 0)`: the Windows skin's paint (mspaint.rs)
+    // on the game's Graphics (its record first; EELobbyGlueHost.cpp's cases until R6 WON lobby and network round 45)
+    let frame = |kind: ee_won_gui::mspaint::EeWonMsPaintKind| {
+        let flags = if f != 0 { ee_won_gui::mspaint::EE_WON_MSPAINT_PRESSED } else { 0 };
+        let p = ee_won_gui::mspaint::EeWonMsPaint {
+            kind,
+            flags,
+            width: d as i32,
+            height: e as i32,
+            a: b as i32,
+            b: c as i32,
+            c: 0,
+            d: 0,
+            e: 0,
+        };
+        // SAFETY: the live Graphics (the op's) and the paint
+        unsafe { ee_won_gui::gfxrun::ee_won_graphics_paint(a as *mut ee_won_gui::gfxrun::EeWonGraphics, &p) };
+        0
+    };
+    let rect = |call: G| {
+        gcall(a, call, b as i32, c as i32, d as i32, e as i32, 0);
+        0
+    };
+    Some(match op {
+        // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
+        Op::Release | Op::ChooserAddRef => return crate::hostops::rc(op == Op::ChooserAddRef, a),
+        Op::Invalidate => {
+            kcall(a, K::Invalidate, 0, 0);
+            0
+        }
+        Op::Draw3DFrame => frame(ee_won_gui::mspaint::EeWonMsPaintKind::Frame3D),
+        Op::DrawFrame => frame(ee_won_gui::mspaint::EeWonMsPaintKind::Frame),
+        // `((Component*)a)->AddListener(new ComponentListenerComp((Component*)b))` (listenobj.rs's listener)
+        Op::AddListener => {
+            kcall(a, K::AddListener, ee_won_gui::listenobj::ee_won_listener_comp(b as *mut c_void) as isize, 0);
+            0
+        }
+        Op::Width => m::width(a) as isize,
+        Op::Height => m::height(a) as isize,
+        Op::IsDisabled => m::is_disabled(a) as isize,
+        // `((Button*)a)->IsPressed()`: the Rust button's flag 0x20
+        Op::IsPressed => {
+            use ee_won_gui::btnobj::{EeWonBtnCall, EeWonBtnField, EeWonButton};
+            use ee_won_gui::registry::{get, EeWonGuiKind};
+            // SAFETY: the kind's type; the op's live button
+            let btn = unsafe { get::<EeWonButton>(a, EeWonGuiKind::Button) }?;
+            ((btn.call(EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) & 0x20) != 0) as isize
+        }
+        Op::BasePaint => base(K::Paint, b),
+        Op::BaseEvent => base(K::HandleEvent, b),
+        Op::BaseAddedToParent => base(K::AddedToParent, 0),
+        Op::BaseMouseExit => base(K::MouseExit, 0),
+        Op::SetColor => {
+            gcall(a, G::SetColor, b as i32, 0, 0, 0, 0);
+            0
+        }
+        Op::SetMenuBackColor => {
+            gcall(a, G::SetSysColor, MENU_BACK, 0, 0, 0, 0);
+            0
+        }
+        Op::FillRect => rect(G::FillRect),
+        Op::DrawRect => rect(G::DrawRect),
+        Op::SetDesiredSize => {
+            kcall(a, K::SetDesiredSize, b as i32 as isize, c as i32 as isize);
+            0
+        }
+        Op::Parent => m::parent(a),
+        Op::LocalToRoot => {
+            kcall(a, K::LocalToRoot, b, c);
+            0
+        }
+        // `Fn2F5380(100064, 0)`: `FireEvent(100064, false)`
+        Op::FireColorChanged => {
+            kcall(a, K::FireEvent, 100064, 0);
+            0
+        }
+        Op::GameRust => crate::modelobj::shell_ee(a) as isize,
+        // `GetMyLobbyGame()`
+        Op::MyGame => crate::lobbyprv::ee_won_lobbyprv_staging_slot(0) as isize,
+        _ => return None,
+    })
+}

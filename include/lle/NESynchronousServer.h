@@ -1,7 +1,7 @@
 // C:\EEX\Low-Level Engine\Network Engine\NESynchronousServer.h (RECONSTRUCTION; NESynchronousServer.cpp 0x47400..0x4b04f).
 // The lock-step multiplayer server: three threads (main: incoming player inputs and responses; send: the
 // communications tick; xfer: file transfers) over one published NEServer, plus a message manager that tracks which
-// client has answered which message. The game's subclass answers the callbacks (GameHost, LLE round 13).
+// client has answered which message. The game's host answers the callbacks (ee_game gamecpp session_objs.rs).
 // Whole in Rust (ee_net server.rs; PORT_LEARNINGS "LLE Network Engine, round 4"): the class keeps the type callers
 // hold, the base class's fields and Publish's name; every other member forwards to the Rust
 // object. The original layout (sizeof 0x208) is gone with its fields; Publish's name, announcement and adapter went
@@ -16,6 +16,7 @@
 #include "lle/NESynchronousCommunications.h"
 #include "lle/NEProtocol.h"
 #include "rust/net/net.h"
+#include "rust/game/lle.h"   // the engine's calls out (ee_game lle nemsg.rs)
 
 
 // (the slot values are NESlot, rust/net/msgid.h; 0xff, no slot, was knessPlayerSlotNotAvailable in the original's
@@ -23,21 +24,25 @@
 
 class LLE_API NESynchronousServer : public NESynchronousCommunications {
 public:
-    // inHost, inMessageManagerHost: the subclass's GameHost<Game>, GameMessageManagerHost<Game> (below)
+    // inHost, inMessageManagerHost: the game's (ee_gamecpp_server_game_host, ee_gamecpp_server_mm_host)
     NESynchronousServer(EeNetSvHostFn inHost, EeNetMmHostFn inMessageManagerHost, unsigned char inMaxPlayers, unsigned long inDefaultSendInterval, unsigned char inPTsPerCT, unsigned long inMaxPhysicsTicksPerSecond,
                         unsigned long inMinPhysicsTicksPerSecond, float inPhysicsTickCostFactor, unsigned long inMaxSendInterval, unsigned long inSendIntervalIncrement, unsigned long inSendIntervalDecrement,
                         unsigned long inCurrentCommunicationsTick, unsigned long inCurrentPhysicsTick,
                         UWideString& inName, bool inAllowNewConnections, bool inAnnounce, unsigned long inNetworkAdapter)
         : NESynchronousCommunications(inCurrentCommunicationsTick)
     {
-        this->mServer = ee_net_sv_new_game(this, inHost, inMessageManagerHost, NESynchronousServer::QueueHost, this->mComms,
+        this->mServer = ee_net_sv_new_game(this, inHost, inMessageManagerHost, ee_lle_ne_queue_host, this->mComms,
                                            inMaxPlayers, inDefaultSendInterval, inPTsPerCT, inMaxPhysicsTicksPerSecond,
                                            inMinPhysicsTicksPerSecond, inPhysicsTickCostFactor, inMaxSendInterval,
                                            inSendIntervalIncrement, inSendIntervalDecrement, inCurrentCommunicationsTick,
                                            inCurrentPhysicsTick, static_cast<const char*>(inName), inAllowNewConnections,
                                            inAnnounce, inNetworkAdapter);
     }
-    virtual ~NESynchronousServer() { ee_net_sv_free(this->mServer); }
+protected:
+    // (not virtual: the game deletes its communications by kind, ee/EECommunications.h)
+    ~NESynchronousServer() { ee_net_sv_free(this->mServer); }
+
+public:
 
     void AllowNewPlayers(bool inAllow) { ee_net_sv_allow_new_players(this->mServer, inAllow); }
     long GetClientAddress(unsigned long inIndex, UWideString& outAddress)
@@ -80,49 +85,10 @@ public:
 
     void StartThreads() { ee_net_sv_start_threads(this->mServer); }
 
-    // The server's calls out to the game (the original's pure virtuals, vtable 0x9891c slots 9..27; LLE round 13:
-    // the subclass's members by name, no slots), then the engine's (Host): the subclass passes GameHost<itself>
-    template <class Game> static Game* As(void* inServer) { return static_cast<Game*>(static_cast<NESynchronousServer*>(inServer)); }
-    template <class Game> static ptrdiff_t GameHost(void* inServer, EeNetSvOp inOp, size_t a, size_t b, size_t c, size_t d)
-    {
-        switch (inOp) {
-        case EeNetSvOp::BootPlayer: As<Game>(inServer)->BootPlayer((unsigned char)a, b != 0, c != 0); return 0;
-        case EeNetSvOp::ServerSlot28: return As<Game>(inServer)->ServerSlot28();
-        case EeNetSvOp::IsMigrating: return As<Game>(inServer)->IsMigrating();
-        case EeNetSvOp::BeforeRemovingPlayers: As<Game>(inServer)->BeforeRemovingPlayers(); return 0;
-        case EeNetSvOp::HandleReconnectWaitTimedOut: As<Game>(inServer)->HandleReconnectWaitTimedOut(); return 0;
-        case EeNetSvOp::PlayerSendToSlot: return As<Game>(inServer)->GetPlayerSendToSlot((unsigned char)a);
-        case EeNetSvOp::FilterPlayerInput: return As<Game>(inServer)->FilterPlayerInput(reinterpret_cast<NEMessage*>(a));
-        case EeNetSvOp::PrepareLocalInput: As<Game>(inServer)->PrepareLocalInput(reinterpret_cast<NEMessage*>(a)); return 0;
-        case EeNetSvOp::IsPlayerPresent: return As<Game>(inServer)->IsPlayerPresent((unsigned char)a);
-        case EeNetSvOp::ReportLaggers:
-            As<Game>(inServer)->ReportLaggers(Temp(std::vector<unsigned char>((const unsigned char*)a, (const unsigned char*)a + b)), c != 0);
-            return 0;
-        case EeNetSvOp::ProcessSystemMessage: As<Game>(inServer)->ProcessSystemMessage(reinterpret_cast<NEMessage*>(a)); return 0;
-        default: return NESynchronousServer::Host(inServer, inOp, a, b, c, d);
-        }
-    }
-    // the message manager's calls out to the game, then the engine's (MessageManagerHost)
-    template <class Game>
-    static ptrdiff_t GameMessageManagerHost(void* inServer, EeNetMmOp inOp, size_t a, size_t b, size_t c, size_t d)
-    {
-        switch (inOp) {
-        case EeNetMmOp::ProcessSystemMessage: As<Game>(inServer)->ProcessSystemMessage(reinterpret_cast<NEMessage*>(a)); return 0;
-        case EeNetMmOp::XferStatus: As<Game>(inServer)->HandleXferStatus(Temp((unsigned char)a), Temp((unsigned char)b), Temp((uint32_t)c), Temp((unsigned char)d)); return 0;
-        default: return NESynchronousServer::MessageManagerHost(inServer, inOp, a, b, c, d);
-        }
-    }
-
-    // the server's calls out (ee_net's EeNetSvOp): the engine, the protocol and its server, the messages, the base
-    // class's fields
-    static ptrdiff_t Host(void* inServer, EeNetSvOp inOp, size_t a, size_t b, size_t c, size_t d);
-    // the message manager's calls out that reach the C++ (ee_net's EeNetMmOp): the messages, the server, the files
-    static ptrdiff_t MessageManagerHost(void* inServer, EeNetMmOp inOp, size_t a, size_t b, size_t c, size_t d);
+    // (the server's and its message manager's calls out to the game, the original's pure virtuals, vtable 0x9891c
+    // slots 9..27: the game's hosts, ee_game gamecpp session_objs.rs, then ee_game lle nemsg.rs the engine's)
 
     EeNetProtocol* Protocol() const { return static_cast<EeNetProtocol*>(ee_net_sv_protocol(this->mServer)); }   // protocol 0 (ee_net ffi_protocol.rs)
-    // the queues' common calls out (ee_net's EeNetQOp)
-    static ptrdiff_t QueueHost(void* inServer, EeNetQOp inOp, size_t a, size_t b, size_t c, size_t d)
-        { return NESynchronousCommunications::QueueHostCommon(inOp, a, b, c, d); }
 };
 
 #endif

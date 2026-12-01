@@ -1032,6 +1032,24 @@ pub mod game {
         pub(crate) fn ee_units_cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, f: *mut [f32; 4]) -> i64;
     }
 
+    /// complex unit `unit`'s `mCitizenBuildQueue.size()` (a C++ deque: the host's; the next engine's citizen queue)
+    ///
+    /// # Safety
+    /// `unit` is a live complex unit.
+    pub unsafe fn citizen_queue_len(unit: u64) -> i64 {
+        // SAFETY: the caller's contract
+        unsafe {
+            ee_units_cu_host(
+                EE_UNITS_CU_BUILD_TARGET_COUNT,
+                unit as usize as *mut c_void,
+                0,
+                0,
+                0,
+                std::ptr::null_mut(),
+            )
+        }
+    }
+
     /// the game's host (the other cu_* modules' extern functions use it too)
     pub(crate) struct Game;
 
@@ -1059,7 +1077,7 @@ pub mod game {
         }
     }
 
-    use crate::units::cu_cargo::{EE_UNITS_CU_BUILD_QUEUE_FIND, EE_UNITS_CU_CITIZEN_AT};
+    use crate::units::cu_cargo::EE_UNITS_CU_BUILD_QUEUE_FIND;
     use crate::units::cu_life::{
         EE_UNITS_CU_FANATICISM_FIELDS, EE_UNITS_CU_FANATICISM_PARAM, EE_UNITS_CU_FANATICISM_PERIOD,
     };
@@ -1074,10 +1092,14 @@ pub mod game {
             unsafe {
                 let host = |op: i32, b: i64| ee_units_cu_host(op, unit as usize as *mut c_void, 0, b, 0, &mut [0.0; 4]);
                 match op {
-                    // units round 14: std::find over mCitizenBuildQueue (was EECuFind)
+                    // units round 14: std::find over mCitizenBuildQueue (was EECuFind; units round 18: the record's
+                    // Rust-owned array)
                     EE_UNITS_CU_BUILD_QUEUE_FIND => {
-                        let n = host(EE_UNITS_CU_BUILD_TARGET_COUNT, 0);
-                        return (0..n).find(|&i| host(EE_UNITS_CU_CITIZEN_AT, i) as u64 == a).unwrap_or(-1);
+                        use crate::world::unit_arrays::RawArray;
+                        let queue = &(*((unit as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
+                            as *const crate::world::unit_fields::EeUnitsComplexUnitFields))
+                            .mCitizenBuildQueue;
+                        return queue.as_slice().iter().position(|&t| t as u64 == a).map_or(-1, |i| i as i64);
                     }
                     // the fanaticism effect's period and colour parameters 1..6 (was EECuFanaticismParam)
                     EE_UNITS_CU_FANATICISM_PERIOD | EE_UNITS_CU_FANATICISM_PARAM => {
@@ -1097,6 +1119,9 @@ pub mod game {
                         return i64::from(p.to_bits());
                     }
                     _ => {}
+                }
+                if let Some(v) = crate::units::cu_fwd_view::cu_fwd(op, unit, a, b, c, f) {
+                    return v;
                 }
                 if let Some(v) = crate::units::cu_view::cu_view(op, unit, a, b, c, f) {
                     return v;

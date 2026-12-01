@@ -25,8 +25,8 @@ inline void (*gEEUIShellDiplomacyShow)(UIButton* inButton, unsigned long inState
 class EEUIShell {
 public:
     // the shell of inControl (inForm), NULL for another control (form)
-    static EEUIShell* Of(UIControl* inControl) { return dynamic_cast<EEUIShell*>(inControl); }
-    static EEUIShell* Of(UIForm* inForm) { return dynamic_cast<EEUIShell*>(inForm); }
+    static EEUIShell* Of(UIControl* inControl);   // (by the control's kind: below)
+    static EEUIShell* Of(UIForm* inForm);   // (by the form's kind: below)
     // the kind's op on inControl (0 for a control that is not a shell: Rust finds the shell by the control's address,
     // the one each shell registered at its Make)
     static int64_t Op(UIControl* inControl, uint32_t inOp, int64_t inA = 0, int64_t inB = 0, float* ioF = NULL)
@@ -37,19 +37,19 @@ public:
     {
         return ee_screens_shell_op_at(inForm, inOp, inA, inB, ioF);
     }
-    // the base class's virtual inVirtual (EE_SCREENS_SV_*), for the kind
-    virtual int64_t BaseCall(uint32_t inVirtual, int64_t inA, int64_t inB, float* ioF) = 0;
-    // the shell's own virtual inVirtual (through its vtable: a kind's override runs), and its keyboard capture
-    virtual int64_t SelfCall(uint32_t inVirtual) = 0;
-    virtual void Keyboard(bool inCapture) = 0;
-    // the control's text (inWhich 0: its own GEText, 1: its label's; a button's, a combo box's, a list's, an edit box's)
-    virtual GEText* Text(int64_t inWhich) { return NULL; }
-    virtual ~EEUIShell() { ee_screens_shell_free(this->mState); }
+    // the toolkit base a shell is over (Make sets the control's kind by it: EEUIShellAs casts a control shell to its
+    // class by the kind). No vtable of its
+    // own (LLE/UI round 9): BaseCall (the base class's virtual for the kind), SelfCall (the shell's own virtual: a
+    // kind's override runs) and Text (the control's text: inWhich 0 its own GEText, 1 its label's) are each concrete
+    // shell's plain members, reached through EEUIShellAs (a form shell's through static_cast<EEUIShellForm*>)
+    enum Base : uint32_t { kButton, kRadio, kCheck, kCombo, kList, kEdit, kSlider, kControl, kForm };
+    ~EEUIShell() { ee_screens_shell_free(std::exchange(this->mState, nullptr)); }
     // the kind's destructor body now (a most derived class whose kind still needs its own members)
     void Free() { ee_screens_shell_free(std::exchange(this->mState, nullptr)); }
     // the kind made, its override mask read and its constructor body run (ee_screens_shell_make)
-    void Make(uint32_t inKind, void* inControl, const std::vector<int64_t>& inArgs)
+    void Make(uint32_t inKind, Base inBase, void* inControl, const std::vector<int64_t>& inArgs)
     {
+        if (inBase != kForm) static_cast<UIControl*>(inControl)->mControlKind = (EeUiControlKind)((uint32_t)EeUiControlKind::ShellButton + inBase);
         ee_screens_shell_make(&this->mState, &this->mOver, inKind, inControl, inArgs.data(), (uint32_t)inArgs.size());
     }
     bool Over(uint32_t inVirtual) const { return ((this->mOver >> inVirtual) & 1) != 0; }
@@ -69,34 +69,34 @@ public:
 
 // The shell over the toolkit control B (D the most derived shell, whose constructor makes the kind): every override
 // is the kind's when its mask has it, else B's. BaseCall is B's virtual for the kind; a shell's own virtuals beyond
-// these are D's, D::Extra their base (inSelf false) and vtable (inSelf true) calls.
+// these are D's, D::Extra their base (inSelf false) and vtable (inSelf true) calls. Each override below fills the
+// toolkit base's vtable slot (UIControl's, UIButton's, UIForm's...); the shells add none (no `virtual` here).
 #define EE_SHELL_IS(V) this->Over(EE_SCREENS_SV_##V)
 #define EE_SHELL_TO(V, ...) this->Virt(EE_SCREENS_SV_##V, ##__VA_ARGS__)
 template <class B, class D> class EEUIShellOf : public B, public EEUIShell {
 public:
     using B::B;
-    virtual long CopyData() { return EE_SHELL_IS(COPY_DATA) ? (long)EE_SHELL_TO(COPY_DATA) : B::CopyData(); }
-    virtual long DrawPolygons() { return EE_SHELL_IS(DRAW_POLYGONS) ? (long)EE_SHELL_TO(DRAW_POLYGONS) : B::DrawPolygons(); }
-    virtual long DrawTextA() { return EE_SHELL_IS(DRAW_TEXT) ? (long)EE_SHELL_TO(DRAW_TEXT) : B::DrawTextA(); }
-    virtual long MouseLButtonDown() { return EE_SHELL_IS(MOUSE_L_DOWN) ? (long)EE_SHELL_TO(MOUSE_L_DOWN) : B::MouseLButtonDown(); }
-    virtual long MouseLButtonUp() { return EE_SHELL_IS(MOUSE_L_UP) ? (long)EE_SHELL_TO(MOUSE_L_UP) : B::MouseLButtonUp(); }
-    virtual long MouseLButtonDoublePressed() { return EE_SHELL_IS(MOUSE_L_DOUBLE) ? (long)EE_SHELL_TO(MOUSE_L_DOUBLE) : B::MouseLButtonDoublePressed(); }
-    virtual long MouseRButtonDown() { return EE_SHELL_IS(MOUSE_R_DOWN) ? (long)EE_SHELL_TO(MOUSE_R_DOWN) : B::MouseRButtonDown(); }
-    virtual long MouseRButtonUp() { return EE_SHELL_IS(MOUSE_R_UP) ? (long)EE_SHELL_TO(MOUSE_R_UP) : B::MouseRButtonUp(); }
-    virtual long UpdateKeyboard() { return EE_SHELL_IS(UPDATE_KEYBOARD) ? (long)EE_SHELL_TO(UPDATE_KEYBOARD) : B::UpdateKeyboard(); }
-    virtual void TabbedTo() { EE_SHELL_IS(TABBED_TO) ? (void)EE_SHELL_TO(TABBED_TO) : B::TabbedTo(); }
-    virtual void TabbedFrom() { EE_SHELL_IS(TABBED_FROM) ? (void)EE_SHELL_TO(TABBED_FROM) : B::TabbedFrom(); }
-    virtual long MouseMove(const GE2DPoint& inLocation)
+    long CopyData() { return EE_SHELL_IS(COPY_DATA) ? (long)EE_SHELL_TO(COPY_DATA) : B::CopyData(); }
+    long DrawPolygons() { return EE_SHELL_IS(DRAW_POLYGONS) ? (long)EE_SHELL_TO(DRAW_POLYGONS) : B::DrawPolygons(); }
+    long DrawTextA() { return EE_SHELL_IS(DRAW_TEXT) ? (long)EE_SHELL_TO(DRAW_TEXT) : B::DrawTextA(); }
+    long MouseLButtonDown() { return EE_SHELL_IS(MOUSE_L_DOWN) ? (long)EE_SHELL_TO(MOUSE_L_DOWN) : B::MouseLButtonDown(); }
+    long MouseLButtonUp() { return EE_SHELL_IS(MOUSE_L_UP) ? (long)EE_SHELL_TO(MOUSE_L_UP) : B::MouseLButtonUp(); }
+    long MouseLButtonDoublePressed() { return EE_SHELL_IS(MOUSE_L_DOUBLE) ? (long)EE_SHELL_TO(MOUSE_L_DOUBLE) : B::MouseLButtonDoublePressed(); }
+    long MouseRButtonDown() { return EE_SHELL_IS(MOUSE_R_DOWN) ? (long)EE_SHELL_TO(MOUSE_R_DOWN) : B::MouseRButtonDown(); }
+    long MouseRButtonUp() { return EE_SHELL_IS(MOUSE_R_UP) ? (long)EE_SHELL_TO(MOUSE_R_UP) : B::MouseRButtonUp(); }
+    long UpdateKeyboard() { return EE_SHELL_IS(UPDATE_KEYBOARD) ? (long)EE_SHELL_TO(UPDATE_KEYBOARD) : B::UpdateKeyboard(); }
+    void TabbedTo() { EE_SHELL_IS(TABBED_TO) ? (void)EE_SHELL_TO(TABBED_TO) : B::TabbedTo(); }
+    void TabbedFrom() { EE_SHELL_IS(TABBED_FROM) ? (void)EE_SHELL_TO(TABBED_FROM) : B::TabbedFrom(); }
+    long MouseMove(const GE2DPoint& inLocation)
     {
         return EE_SHELL_IS(MOUSE_MOVE) ? (long)EE_SHELL_TO(MOUSE_MOVE, 0, 0, PointF(inLocation).f) : B::MouseMove(inLocation);
     }
-    virtual void SetDirty(bool inDirty) { EE_SHELL_IS(SET_DIRTY) ? (void)EE_SHELL_TO(SET_DIRTY, inDirty) : B::SetDirty(inDirty); }
-    virtual bool GetTabable() const { return EE_SHELL_IS(GET_TABABLE) ? EE_SHELL_TO(GET_TABABLE) != 0 : B::GetTabable(); }
-    virtual bool GetHelpString(UWideString& outString) const
+    bool GetTabable() const { return EE_SHELL_IS(GET_TABABLE) ? EE_SHELL_TO(GET_TABABLE) != 0 : B::GetTabable(); }
+    bool GetHelpString(UWideString& outString) const
     {
         return EE_SHELL_IS(HELP_STRING) ? EE_SHELL_TO(HELP_STRING, (int64_t)&outString) != 0 : B::GetHelpString(outString);
     }
-    virtual int64_t BaseCall(uint32_t inVirtual, int64_t inA, int64_t inB, float* ioF)
+    int64_t BaseCall(uint32_t inVirtual, int64_t inA, int64_t inB, float* ioF)
     {
         switch (inVirtual) {
         case EE_SCREENS_SV_COPY_DATA: return B::CopyData();
@@ -111,28 +111,28 @@ public:
         case EE_SCREENS_SV_TABBED_TO: B::TabbedTo(); return 0;
         case EE_SCREENS_SV_TABBED_FROM: B::TabbedFrom(); return 0;
         case EE_SCREENS_SV_MOUSE_MOVE: return B::MouseMove(GE2DPoint(ioF[0], ioF[1]));
-        case EE_SCREENS_SV_SET_DIRTY: B::SetDirty(inA != 0); return 0;
+        case EE_SCREENS_SV_SET_DIRTY: this->UIControl::Call(EeUiControlCall::SetDirty, inA != 0); return 0;
         case EE_SCREENS_SV_GET_TABABLE: return B::GetTabable();
         case EE_SCREENS_SV_HELP_STRING: return B::GetHelpString(*reinterpret_cast<UWideString*>(inA));
         default: return static_cast<D*>(this)->Extra(inVirtual, inA, inB, false);
         }
     }
-    virtual int64_t SelfCall(uint32_t inVirtual)
+    int64_t SelfCall(uint32_t inVirtual)
     {
         return inVirtual == EE_SCREENS_SV_UPDATE_KEYBOARD ? this->UpdateKeyboard()
                                                           : static_cast<D*>(this)->Extra(inVirtual, 0, 0, true);
     }
-    virtual void Keyboard(bool inCapture) { inCapture ? this->CaptureKeyboard() : this->ReleaseCapturedKeyboard(); }
     int64_t Extra(uint32_t, int64_t, int64_t, bool) { return 0; }
+    GEText* Text(int64_t) { return NULL; }
 };
 
 // a button's own three (UIButton, UICheckBox, UIRadioButton)
 template <class B, class D> class EEUIShellButtonOf : public EEUIShellOf<B, D> {
 public:
     using EEUIShellOf<B, D>::EEUIShellOf;
-    virtual void ButtonDown() { EE_SHELL_IS(BUTTON_DOWN) ? (void)EE_SHELL_TO(BUTTON_DOWN) : B::ButtonDown(); }
-    virtual void ButtonUp() { EE_SHELL_IS(BUTTON_UP) ? (void)EE_SHELL_TO(BUTTON_UP) : B::ButtonUp(); }
-    virtual void MouseOver() { EE_SHELL_IS(MOUSE_OVER) ? (void)EE_SHELL_TO(MOUSE_OVER) : B::MouseOver(); }
+    void ButtonDown() { EE_SHELL_IS(BUTTON_DOWN) ? (void)EE_SHELL_TO(BUTTON_DOWN) : B::ButtonDown(); }
+    void ButtonUp() { EE_SHELL_IS(BUTTON_UP) ? (void)EE_SHELL_TO(BUTTON_UP) : B::ButtonUp(); }
+    void MouseOver() { EE_SHELL_IS(MOUSE_OVER) ? (void)EE_SHELL_TO(MOUSE_OVER) : B::MouseOver(); }
     int64_t Extra(uint32_t inVirtual, int64_t inA, int64_t inB, bool inSelf)
     {
         switch (inVirtual) {
@@ -151,9 +151,9 @@ public:
                     unsigned long inIndex, unsigned long inBorderThickness)
         : EEUIShellButtonOf(inId, inNormal, inFocused, inPressed, inRectangle, inForm, inIndex, inBorderThickness)
     {
-        this->Make(inKind, static_cast<UIButton*>(this), inArgs);
+        this->Make(inKind, kButton, static_cast<UIButton*>(this), inArgs);
     }
-    virtual GEText* Text(int64_t) { return this->GetGEText(); }
+    GEText* Text(int64_t) { return this->GetGEText(); }
 };
 
 class EEUIShellRadio : public EEUIShellButtonOf<UIRadioButton, EEUIShellRadio> {
@@ -164,15 +164,14 @@ public:
         : EEUIShellButtonOf(inId, inText, inFont, inRectangle, inForm, inIndex, inBorderThickness, inIsPushButton,
                             inIsChecked, inScaleBitmap)
     {
-        this->Make(inKind, static_cast<UIRadioButton*>(this), inArgs);
+        this->Make(inKind, kRadio, static_cast<UIRadioButton*>(this), inArgs);
     }
-    virtual GEText* Text(int64_t inWhich) { return inWhich ? this->GetTextLabel()->GetGEText() : this->GetGEText(); }
-    virtual void Check() { EE_SHELL_IS(CHECK) ? (void)EE_SHELL_TO(CHECK) : UIRadioButton::Check(); }
-    virtual void UnCheck() { EE_SHELL_IS(UNCHECK) ? (void)EE_SHELL_TO(UNCHECK) : UIRadioButton::UnCheck(); }
+    GEText* Text(int64_t inWhich) { return inWhich ? this->GetTextLabel()->GetGEText() : this->GetGEText(); }
     int64_t Extra(uint32_t inVirtual, int64_t inA, int64_t inB, bool inSelf)
     {
-        return inVirtual == EE_SCREENS_SV_CHECK && !inSelf     ? (UIRadioButton::Check(), 0)
-               : inVirtual == EE_SCREENS_SV_UNCHECK && !inSelf ? (UIRadioButton::UnCheck(), 0)
+        // (Check and UnCheck: UIRadioButton's, which ask the kind; the base's bodies here)
+        return inVirtual == EE_SCREENS_SV_CHECK && !inSelf     ? this->SubCall(EeUiButtonCall::RadioCheck)
+               : inVirtual == EE_SCREENS_SV_UNCHECK && !inSelf ? this->SubCall(EeUiButtonCall::RadioUnCheck)
                                                                 : EEUIShellButtonOf::Extra(inVirtual, inA, inB, inSelf);
     }
 };
@@ -184,9 +183,9 @@ public:
                    unsigned long inBorderThickness, bool inScaleBitmap)
         : EEUIShellButtonOf(inId, inText, inFont, inRectangle, inForm, inIndex, inBorderThickness, inScaleBitmap)
     {
-        this->Make(inKind, static_cast<UICheckBox*>(this), inArgs);
+        this->Make(inKind, kCheck, static_cast<UICheckBox*>(this), inArgs);
     }
-    virtual GEText* Text(int64_t inWhich) { return inWhich ? this->GetTextLabel()->GetGEText() : this->GetGEText(); }
+    GEText* Text(int64_t inWhich) { return inWhich ? this->GetTextLabel()->GetGEText() : this->GetGEText(); }
 };
 
 class EEUIShellCombo : public EEUIShellOf<UIComboBox, EEUIShellCombo> {
@@ -198,14 +197,13 @@ public:
         : EEUIShellOf(inId, inTextBoxType, inData, inFont, inRectangle, inMaxListBoxHeight, inForm, inIndex, inMaxChars,
                       inBorderThickness)
     {
-        this->Make(inKind, static_cast<UIComboBox*>(this), inArgs);
+        this->Make(inKind, kCombo, static_cast<UIComboBox*>(this), inArgs);
     }
     unsigned long Selection() const { return this->GetSelectionIndex(); }
-    virtual void ChangeSelection() { EE_SHELL_IS(CHANGE_SELECTION) ? (void)EE_SHELL_TO(CHANGE_SELECTION) : UIComboBox::ChangeSelection(); }
-    virtual GEText* Text(int64_t) { return this->GetGEText(); }
+    GEText* Text(int64_t) { return this->GetGEText(); }
     int64_t Extra(uint32_t inVirtual, int64_t, int64_t, bool inSelf)
     {
-        return inVirtual == EE_SCREENS_SV_CHANGE_SELECTION && !inSelf ? (UIComboBox::ChangeSelection(), 0) : 0;
+        return inVirtual == EE_SCREENS_SV_CHANGE_SELECTION && !inSelf ? this->Call(EeUiComboCall::ChangeSelection) : 0;
     }
 };
 
@@ -214,32 +212,21 @@ public:
     EEUIShellList(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inId,
                   const std::vector<UWideString>& inData, GEFont* inFont, bool inAutoSelect,
                   const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
-        : EEUIShellOf(inId, inData, inFont, inAutoSelect, inRectangle, inForm, inIndex, inBorderThickness)
+        : EEUIShellOf(inId, inData, inFont, inAutoSelect, inRectangle, inForm, inIndex, inBorderThickness,
+                      EeUiListKind::ShellList)
     {
-        this->Make(inKind, static_cast<UILBString*>(this), inArgs);
+        this->Make(inKind, kList, static_cast<UILBString*>(this), inArgs);
     }
     // EEUIFMGErrorLog's (the main form's error strings)
     void SetLine(unsigned long inIndex, const UWideString& inLine) { (this->mData[inIndex] = inLine), this->SetDirty(true); }
-    // the visible lines (first | end << 32: EESEUITechListBox::CopyData's range)
-    int64_t View()
-    {
-        return this->ScrollBarExists() ? (int64_t)this->GetDisplayLine() |
-                                             (int64_t)(this->GetNumberLinesDisplayed() + this->GetDisplayLine()) << 32
-                                       : (int64_t)this->GetNumLines() << 32;
-    }
-    virtual void ButtonUp() { EE_SHELL_IS(BUTTON_UP) ? (void)EE_SHELL_TO(BUTTON_UP) : UILBString::ButtonUp(); }
-    virtual void ChangeSelectionIndex(unsigned long inIndex, bool inFireEvent, bool inScrollTo)
-    {
-        EE_SHELL_IS(CHANGE_SELECTION_INDEX)
-            ? (void)EE_SHELL_TO(CHANGE_SELECTION_INDEX, inIndex, (inFireEvent ? 1 : 0) | (inScrollTo ? 2 : 0))
-            : UILBString::ChangeSelectionIndex(inIndex, inFireEvent, inScrollTo);
-    }
-    virtual GEText* Text(int64_t) { return this->GetGEText(); }
+    // (ButtonUp and ChangeSelectionIndex: the kind's when its mask has them, EeUiListKind::ShellList; the base's
+    // bodies below for its BaseCall)
+    GEText* Text(int64_t) { return this->GetGEText(); }
     int64_t Extra(uint32_t inVirtual, int64_t inA, int64_t inB, bool inSelf)
     {
         switch (inSelf ? 0 : inVirtual) {
-        case EE_SCREENS_SV_BUTTON_UP: UILBString::ButtonUp(); return 0;
-        case EE_SCREENS_SV_CHANGE_SELECTION_INDEX: UILBString::ChangeSelectionIndex((unsigned long)inA, (inB & 1) != 0, (inB & 2) != 0); return 0;
+        case EE_SCREENS_SV_BUTTON_UP: this->FireTriggerEvent(kControlTriggerButtonUp); return 0;
+        case EE_SCREENS_SV_CHANGE_SELECTION_INDEX: return this->Call(UIListBoxCall::ChangeSelectionIndex, inA, inB);
         default: return 0;
         }
     }
@@ -254,13 +241,12 @@ public:
         : EEUIShellOf(inId, inFont, inMaxChars, inNumbersOnly, inRectangle, inForm, inIndex, inBorderThickness,
                       inMultiLine, inPasswordBox)
     {
-        this->Make(inKind, static_cast<UIEditBox*>(this), inArgs);
+        this->Make(inKind, kEdit, static_cast<UIEditBox*>(this), inArgs);
     }
-    virtual void ProcessEnterKey() { EE_SHELL_IS(PROCESS_ENTER) ? (void)EE_SHELL_TO(PROCESS_ENTER) : UIEditBox::ProcessEnterKey(); }
-    virtual GEText* Text(int64_t) { return this->GetGEText(); }
+    GEText* Text(int64_t) { return this->GetGEText(); }
     int64_t Extra(uint32_t inVirtual, int64_t, int64_t, bool inSelf)
     {
-        return inVirtual == EE_SCREENS_SV_PROCESS_ENTER && !inSelf ? (UIEditBox::ProcessEnterKey(), 0) : 0;
+        return inVirtual == EE_SCREENS_SV_PROCESS_ENTER && !inSelf ? this->Call(EeUiEditCall::ProcessEnterKey) : 0;
     }
 };
 
@@ -271,12 +257,11 @@ public:
                     unsigned long inBorderThickness)
         : EEUIShellOf(inId, inRectangle, inSliderStyle, inForm, inIndex, inBorderThickness)
     {
-        this->Make(inKind, static_cast<UISlider*>(this), inArgs);
+        this->Make(inKind, kSlider, static_cast<UISlider*>(this), inArgs);
     }
-    virtual void ChangeRange(unsigned long inValue) { EE_SHELL_IS(CHANGE_RANGE) ? (void)EE_SHELL_TO(CHANGE_RANGE, inValue) : UISlider::ChangeRange(inValue); }
     int64_t Extra(uint32_t inVirtual, int64_t inA, int64_t, bool inSelf)
     {
-        return inVirtual == EE_SCREENS_SV_CHANGE_RANGE && !inSelf ? (UISlider::ChangeRange((unsigned long)inA), 0) : 0;
+        return inVirtual == EE_SCREENS_SV_CHANGE_RANGE && !inSelf ? this->Call(EeUiSliderCall::ChangeRange, inA) : 0;
     }
 };
 
@@ -290,9 +275,9 @@ public:
                      const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
         : EEUIShellOf(inId, inRectangle, inForm, inIndex, inBorderThickness), EeScreensShellSlots()
     {
-        this->Make(inKind, static_cast<EEUIRustControl*>(this), inArgs);
+        this->Make(inKind, kControl, static_cast<EEUIRustControl*>(this), inArgs);
     }
-    virtual ~EEUIShellControl() { this->Free(); }   // the kind's release still reaches the slots and RustOp
+    ~EEUIShellControl() { this->Free(); }   // the kind's release still reaches the slots and RustOp
     const GE2DPoint& MouseLocation() const { return this->GetMouseLocation(); }
     void Capture() { this->CaptureMouse(); }
 };
@@ -305,47 +290,49 @@ public:
                   bool inUseGDIForText)
         : UIForm(inManager, inData, inUseGDIForText)
     {
-        this->Make(inKind, static_cast<UIForm*>(this), inArgs);
+        this->Make(inKind, kForm, static_cast<UIForm*>(this), inArgs);
+        ee_ui_form_set_kind(this->mRust, EeUiFormKind::Shell);
     }
     EEUIShellForm(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inControlCount,
                   unsigned long inControlGroupCount, UIManager* inManager, unsigned long inFormID, bool inUseGDIForText)
         : UIForm(inControlCount, inControlGroupCount, inManager, inFormID, inUseGDIForText)
     {
-        this->Make(inKind, static_cast<UIForm*>(this), inArgs);
+        this->Make(inKind, kForm, static_cast<UIForm*>(this), inArgs);
+        ee_ui_form_set_kind(this->mRust, EeUiFormKind::Shell);
     }
-    virtual void Activate() { EE_SHELL_IS(ACTIVATE) ? (void)EE_SHELL_TO(ACTIVATE) : UIForm::Activate(); }
-    virtual void Deactivate() { EE_SHELL_IS(DEACTIVATE) ? (void)EE_SHELL_TO(DEACTIVATE) : UIForm::Deactivate(); }
-    virtual void SetHelpTextPopupLocation() { EE_SHELL_IS(HELP_POPUP) ? (void)EE_SHELL_TO(HELP_POPUP) : UIForm::SetHelpTextPopupLocation(); }
-    virtual long UpdateKeyboard() { return EE_SHELL_IS(UPDATE_KEYBOARD) ? (long)EE_SHELL_TO(UPDATE_KEYBOARD) : UIForm::UpdateKeyboard(); }
-    virtual long UpdateMouse() { return EE_SHELL_IS(UPDATE_MOUSE) ? (long)EE_SHELL_TO(UPDATE_MOUSE) : UIForm::UpdateMouse(); }
-    virtual void RelayoutForm(const GERectangle& inR) { EE_SHELL_IS(RELAYOUT) ? (void)EE_SHELL_TO(RELAYOUT, 0, 0, RectF(inR).f) : UIForm::RelayoutForm(inR); }
-    virtual long UpdateTranslatedKey(const char* inKey, short inRepeat)
+    void Activate() { EE_SHELL_IS(ACTIVATE) ? (void)EE_SHELL_TO(ACTIVATE) : (void)this->FormBase(EeUiFormSlot::Activate); }
+    void Deactivate() { EE_SHELL_IS(DEACTIVATE) ? (void)EE_SHELL_TO(DEACTIVATE) : (void)this->FormBase(EeUiFormSlot::Deactivate); }
+    void SetHelpTextPopupLocation() { EE_SHELL_IS(HELP_POPUP) ? (void)EE_SHELL_TO(HELP_POPUP) : (void)this->FormBase(EeUiFormSlot::SetHelpTextPopupLocation); }
+    long UpdateKeyboard() { return EE_SHELL_IS(UPDATE_KEYBOARD) ? (long)EE_SHELL_TO(UPDATE_KEYBOARD) : (long)this->FormBase(EeUiFormSlot::UpdateKeyboard); }
+    long UpdateMouse() { return EE_SHELL_IS(UPDATE_MOUSE) ? (long)EE_SHELL_TO(UPDATE_MOUSE) : (long)this->FormBase(EeUiFormSlot::UpdateMouse); }
+    void RelayoutForm(const GERectangle& inR) { EE_SHELL_IS(RELAYOUT) ? (void)EE_SHELL_TO(RELAYOUT, 0, 0, RectF(inR).f) : (void)this->FormBase(EeUiFormSlot::RelayoutForm, 0, 0, UIF4(inR)); }
+    long UpdateTranslatedKey(const char* inKey, short inRepeat)
     {
         return EE_SHELL_IS(TRANSLATED_KEY) ? (long)EE_SHELL_TO(TRANSLATED_KEY, (int64_t)inKey, inRepeat)
-                                           : UIForm::UpdateTranslatedKey(inKey, inRepeat);
+                                           : (long)this->FormBase(EeUiFormSlot::UpdateTranslatedKey, (intptr_t)inKey, inRepeat);
     }
-    virtual int64_t BaseCall(uint32_t inVirtual, int64_t inA, int64_t inB, float* ioF)
+    int64_t BaseCall(uint32_t inVirtual, int64_t inA, int64_t inB, float* ioF)
     {
         switch (inVirtual) {
-        case EE_SCREENS_SV_ACTIVATE: UIForm::Activate(); return 0;
-        case EE_SCREENS_SV_DEACTIVATE: UIForm::Deactivate(); return 0;
-        case EE_SCREENS_SV_HELP_POPUP: UIForm::SetHelpTextPopupLocation(); return 0;
-        case EE_SCREENS_SV_UPDATE_KEYBOARD: return UIForm::UpdateKeyboard();
-        case EE_SCREENS_SV_UPDATE_MOUSE: return UIForm::UpdateMouse();
-        case EE_SCREENS_SV_RELAYOUT: UIForm::RelayoutForm(Rect(ioF)); return 0;
-        case EE_SCREENS_SV_TRANSLATED_KEY: return UIForm::UpdateTranslatedKey(reinterpret_cast<const char*>(inA), (short)inB);
-        case EE_SCREENS_SV_DRAW_BACKGROUND: return UIForm::DrawBackground(Rect(ioF));
-        case EE_SCREENS_SV_CLOSE: UIForm::Close(); return 0;
-        case EE_SCREENS_SV_COPY_DATA: return UIForm::CopyData();
-        case EE_SCREENS_SV_DRAW_POLYGONS: return UIForm::DrawPolygons();
-        case EE_SCREENS_SV_DRAW_TEXT: return UIForm::DrawTextA();
-        case EE_SCREENS_SV_OPEN: UIForm::Open(); return 0;
-        case EE_SCREENS_SV_SET_RECTANGLE: UIForm::SetRectangle(Rect(ioF)); return 0;
+        case EE_SCREENS_SV_ACTIVATE: (void)this->FormBase(EeUiFormSlot::Activate); return 0;
+        case EE_SCREENS_SV_DEACTIVATE: (void)this->FormBase(EeUiFormSlot::Deactivate); return 0;
+        case EE_SCREENS_SV_HELP_POPUP: (void)this->FormBase(EeUiFormSlot::SetHelpTextPopupLocation); return 0;
+        case EE_SCREENS_SV_UPDATE_KEYBOARD: return (long)this->FormBase(EeUiFormSlot::UpdateKeyboard);
+        case EE_SCREENS_SV_UPDATE_MOUSE: return (long)this->FormBase(EeUiFormSlot::UpdateMouse);
+        case EE_SCREENS_SV_RELAYOUT: (void)this->FormBase(EeUiFormSlot::RelayoutForm, 0, 0, UIF4(Rect(ioF))); return 0;
+        case EE_SCREENS_SV_TRANSLATED_KEY: return this->FormBase(EeUiFormSlot::UpdateTranslatedKey, (intptr_t)inA, (short)inB);
+        case EE_SCREENS_SV_DRAW_BACKGROUND: return (long)this->FormBase(EeUiFormSlot::DrawBackground, 0, 0, UIF4(Rect(ioF)));
+        case EE_SCREENS_SV_CLOSE: (void)this->FormBase(EeUiFormSlot::Close); return 0;
+        case EE_SCREENS_SV_COPY_DATA: return (long)this->FormBase(EeUiFormSlot::CopyData);
+        case EE_SCREENS_SV_DRAW_POLYGONS: return (long)this->FormBase(EeUiFormSlot::DrawPolygons);
+        case EE_SCREENS_SV_DRAW_TEXT: return (long)this->FormBase(EeUiFormSlot::DrawText);
+        case EE_SCREENS_SV_OPEN: (void)this->FormBase(EeUiFormSlot::Open); return 0;
+        case EE_SCREENS_SV_SET_RECTANGLE: (void)this->FormBase(EeUiFormSlot::SetRectangle, 0, 0, UIF4(Rect(ioF))); return 0;
         default: return 0;
         }
     }
     // the form's own virtual inVirtual through its vtable (a kind's override runs)
-    virtual int64_t SelfCall(uint32_t inVirtual)
+    int64_t SelfCall(uint32_t inVirtual)
     {
         switch (inVirtual) {
         case EE_SCREENS_SV_ACTIVATE: this->Activate(); return 0;
@@ -359,22 +346,26 @@ public:
         default: return 0;
         }
     }
-    virtual void Keyboard(bool inCapture) {}
-    virtual long DrawBackground(const GERectangle& inR)
+    long DrawBackground(const GERectangle& inR)
     {
-        return EE_SHELL_IS(DRAW_BACKGROUND) ? (long)EE_SHELL_TO(DRAW_BACKGROUND, 0, 0, RectF(inR).f) : UIForm::DrawBackground(inR);
+        return EE_SHELL_IS(DRAW_BACKGROUND) ? (long)EE_SHELL_TO(DRAW_BACKGROUND, 0, 0, RectF(inR).f) : (long)this->FormBase(EeUiFormSlot::DrawBackground, 0, 0, UIF4(inR));
     }
-    virtual void Close() { EE_SHELL_IS(CLOSE) ? (void)EE_SHELL_TO(CLOSE) : UIForm::Close(); }
-    virtual long CopyData() { return EE_SHELL_IS(COPY_DATA) ? (long)EE_SHELL_TO(COPY_DATA) : UIForm::CopyData(); }
-    virtual long DrawPolygons() { return EE_SHELL_IS(DRAW_POLYGONS) ? (long)EE_SHELL_TO(DRAW_POLYGONS) : UIForm::DrawPolygons(); }
-    virtual long DrawTextA() { return EE_SHELL_IS(DRAW_TEXT) ? (long)EE_SHELL_TO(DRAW_TEXT) : UIForm::DrawTextA(); }
-    virtual void Open() { EE_SHELL_IS(OPEN) ? (void)EE_SHELL_TO(OPEN) : UIForm::Open(); }
-    virtual void SetRectangle(const GERectangle& inR)
+    void Close() { EE_SHELL_IS(CLOSE) ? (void)EE_SHELL_TO(CLOSE) : (void)this->FormBase(EeUiFormSlot::Close); }
+    long CopyData() { return EE_SHELL_IS(COPY_DATA) ? (long)EE_SHELL_TO(COPY_DATA) : (long)this->FormBase(EeUiFormSlot::CopyData); }
+    long DrawPolygons() { return EE_SHELL_IS(DRAW_POLYGONS) ? (long)EE_SHELL_TO(DRAW_POLYGONS) : (long)this->FormBase(EeUiFormSlot::DrawPolygons); }
+    long DrawTextA() { return EE_SHELL_IS(DRAW_TEXT) ? (long)EE_SHELL_TO(DRAW_TEXT) : (long)this->FormBase(EeUiFormSlot::DrawText); }
+    void Open() { EE_SHELL_IS(OPEN) ? (void)EE_SHELL_TO(OPEN) : (void)this->FormBase(EeUiFormSlot::Open); }
+    void SetRectangle(const GERectangle& inR)
     {
-        EE_SHELL_IS(SET_RECTANGLE) ? (void)EE_SHELL_TO(SET_RECTANGLE, 0, 0, RectF(inR).f) : UIForm::SetRectangle(inR);
+        EE_SHELL_IS(SET_RECTANGLE) ? (void)EE_SHELL_TO(SET_RECTANGLE, 0, 0, RectF(inR).f) : (void)this->FormBase(EeUiFormSlot::SetRectangle, 0, 0, UIF4(inR));
     }
 };
 
+
+inline EEUIShell* EEUIShell::Of(UIForm* inForm)
+{
+    return inForm != NULL && inForm->GetKind() == EeUiFormKind::Shell ? static_cast<EEUIShellForm*>(inForm) : NULL;
+}
 
 // the file combo box (EEUIFileComboBox, shells_files.rs): "none", then inPath's files matching inPattern without their
 // extensions; CreateEntries refills it, SelectFile selects the line of a name (else "none": kErrorNotFound)
@@ -384,6 +375,26 @@ inline void EEUIFileComboEntries(UIControl* inList) { EEUIShell::Op(inList, EE_S
 inline long EEUIFileComboSelect(UIControl* inList, const UWideString& inName)
 {
     return (long)EEUIShell::Op(inList, EE_SCREENS_SKOP_FILE_SELECT, (int64_t)&inName);
+}
+
+// f(the control shell inControl as its class), by its kind (UIControl::GetKind); 0 for another control
+template <class F> int64_t EEUIShellAs(UIControl* inControl, F&& f)
+{
+    switch (inControl->GetKind()) {
+    case EeUiControlKind::ShellButton: return (int64_t)f(static_cast<EEUIShellButton*>(inControl));
+    case EeUiControlKind::ShellRadio: return (int64_t)f(static_cast<EEUIShellRadio*>(inControl));
+    case EeUiControlKind::ShellCheck: return (int64_t)f(static_cast<EEUIShellCheck*>(inControl));
+    case EeUiControlKind::ShellCombo: return (int64_t)f(static_cast<EEUIShellCombo*>(inControl));
+    case EeUiControlKind::ShellList: return (int64_t)f(static_cast<EEUIShellList*>(inControl));
+    case EeUiControlKind::ShellEdit: return (int64_t)f(static_cast<EEUIShellEdit*>(inControl));
+    case EeUiControlKind::ShellSlider: return (int64_t)f(static_cast<EEUIShellSlider*>(inControl));
+    case EeUiControlKind::ShellControl: return (int64_t)f(static_cast<EEUIShellControl*>(inControl));
+    default: return 0;
+    }
+}
+inline EEUIShell* EEUIShell::Of(UIControl* inControl)
+{
+    return inControl ? (EEUIShell*)EEUIShellAs(inControl, [](auto* inShell) { return static_cast<EEUIShell*>(inShell); }) : NULL;
 }
 
 #endif

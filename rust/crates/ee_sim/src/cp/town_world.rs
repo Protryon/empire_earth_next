@@ -1,21 +1,11 @@
-//! The town host's bodies that call several C++ operations (AI Thread cluster round 7; were EETown.cpp's): a building's
-//! facts (`EE_CP_TOWN_UNIT`), `IsTownUnit`, the patrol group's search, making and release, the constructor. Each C++
-//! call is one `ee_cp_town_host` case (`EE_CP_TOWN_*` below), in the original's order. Absent from a test binary but
-//! [`town_unit_kind`].
+//! The town host's bodies over the world (AI Thread cluster round 7; were EETown.cpp's, whole since player/tech round 7):
+//! a building's facts (`EE_CP_TOWN_UNIT`), `IsTownUnit`, the patrol group's search, making, points and release, the
+//! world's flags, the constructor. Absent from a test binary but [`town_unit_kind`].
 
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
 use std::os::raw::{c_long, c_ulong};
-
-/// unit `a`'s `GetTechTreeNode()`'s `mData->mKind` (-1: no node); `FindAreaTile(true, 1)` (x high, y low words)
-pub const EE_CP_TOWN_NODE_KIND: i32 = 124;
-pub const EE_CP_TOWN_AREA_TILE: i32 = 125;
-/// `mPlayer->AddPatrolGroup(mPatrolGroup)` (the group itself is the record's `mPatrolGroup`)
-pub const EE_CP_TOWN_ADD_PATROL_GROUP: i32 = 127;
-/// unit `a`'s `mPlayer->mHumanPlayer != NULL`; `gMapWidth` (low word) and `gMapHeight` (high word)
-pub const EE_CP_TOWN_HUMAN_OWNER: i32 = 129;
-pub const EE_CP_TOWN_MAP_SIZE: i32 = 130;
 
 /// What `IsTownUnit`'s first test reads of a unit and its class.
 #[derive(Clone, Copy, Debug, Default)]
@@ -57,10 +47,9 @@ mod game {
         ee_units_pg_dereference, ee_units_pg_new, ee_units_pg_reference, ee_units_pg_set_town_patrol,
         EeUnitsPatrolGroup,
     };
+    use crate::units::player_lists::{ee_units_lists_add, EE_UNITS_LISTS_PATROLS};
     use crate::world::{UnitView, WorldRead, WorldView};
     use crate::world_field;
-
-    use super::super::town_game::ee_cp_town_host;
 
     /// The town `town`'s record (its `EeTownFields` base, at the registered layout's offset: `EEAIArea`'s tile set
     /// precedes it).
@@ -80,10 +69,57 @@ mod game {
         unsafe { (*fields(town)).mPatrolGroup = group };
     }
 
-    fn cpp(town: u64, op: i32, a: u64) -> i64 {
-        let mut io = TownIo::default();
-        // SAFETY: the bodies' live town and objects
-        unsafe { ee_cp_town_host(town as *mut c_void, op, a, 0, &mut io) }
+    /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind` (its owner's tree's node of its class's technology; -1: no
+    /// node).
+    fn node_kind(unit: u64) -> i64 {
+        let (player, technology) = {
+            let t = unsafe { WorldRead::begin() };
+            // SAFETY: the bodies' live unit
+            let Some(u) = (unsafe { UnitView::of(&t, unit) }) else { return -1 };
+            (u.player().map_or(0, |p| p.handle()), u.class().map_or(0, |c| c.technology()))
+        };
+        use crate::tech::tree_objects as to;
+        // SAFETY: the unit's live player and its tree
+        let node = unsafe { to::tree_get(to::player_tree(player as usize) as *mut _, technology as c_long) };
+        // SAFETY: a live node of the tree, its data loaded
+        if node.is_null() || unsafe { (*node).mData }.is_null() {
+            return -1;
+        }
+        // SAFETY: as above
+        unsafe { (*(*node).mData).mKind as i64 }
+    }
+
+    /// Unit `unit`'s `FindAreaTile(true, 1)` (the virtual: EEComplexUnit's for a complex unit, else EEUnit's).
+    fn area_tile(unit: u64) -> (c_long, c_long) {
+        let complex = {
+            let t = unsafe { WorldRead::begin() };
+            // SAFETY: the bodies' live unit
+            unsafe { UnitView::of(&t, unit) }.is_some_and(|u| u.is_complex())
+        };
+        let what = if complex {
+            crate::units::cu_world::EE_UNITS_CU_DO_FIND_AREA_TILE
+        } else {
+            crate::units::eu_body::EE_UNITS_EU_DO_FIND_AREA_TILE
+        };
+        let p = unit as usize as *mut c_void;
+        // SAFETY: a live unit of the body's kind; x in the low word, y in the high one
+        let v = unsafe {
+            if complex {
+                crate::units::cu_body::game::ee_units_cu_body(what, p, 1, 1, 0)
+            } else {
+                crate::units::eu_body::game::ee_units_eu_body(what, p, 1, 1, 0)
+            }
+        };
+        (v as i32 as c_long, (v >> 32) as i32 as c_long)
+    }
+
+    /// Unit `unit`'s owner has a human player (`mPlayer->mHumanPlayer != NULL`).
+    fn human_owner(unit: u64) -> bool {
+        let t = unsafe { WorldRead::begin() };
+        // SAFETY: the bodies' live unit
+        unsafe { UnitView::of(&t, unit) }
+            .and_then(|u| u.player())
+            .is_some_and(|p| !world_field!(p.objects(), mHumanPlayer).is_null())
     }
 
     /// The operations below in Rust (`None`: the C++ host's).
@@ -93,8 +129,8 @@ mod game {
     pub(crate) unsafe fn town_op(town: u64, op: i32, a: u64, io: &mut TownIo) -> Option<i64> {
         Some(match op {
             town::EE_CP_TOWN_UNIT => {
-                let kind = cpp(town, EE_CP_TOWN_NODE_KIND, a);
-                let (x, y) = unpack(cpp(town, EE_CP_TOWN_AREA_TILE, a));
+                let kind = node_kind(a);
+                let (x, y) = area_tile(a);
                 let t = unsafe { WorldRead::begin() };
                 // SAFETY: the caller's contract
                 let u = unsafe { UnitView::of(&t, a) }?;
@@ -122,8 +158,32 @@ mod game {
                 let g = ee_units_pg_new();
                 set_patrol(town, g);
                 ee_units_pg_set_town_patrol(g, true);
-                cpp(town, EE_CP_TOWN_ADD_PATROL_GROUP, 0);
+                // mPlayer->AddPatrolGroup(mPatrolGroup)
+                // SAFETY: the town's live owner
+                let lists = unsafe {
+                    (*crate::world::player_fields::objects_of((*fields(town)).mPlayer as usize as u64)).mLists
+                };
+                // SAFETY: the owner's live lists
+                unsafe { ee_units_lists_add(lists, EE_UNITS_LISTS_PATROLS, g as usize as u64) };
                 0
+            }
+            town::EE_CP_TOWN_SET_PATROL => {
+                // the patrol group's points (`io.v[0]`, `io.v[1]`: `U2DPoint<long>`s) for the owner
+                let player = unsafe { (*fields(town)).mPlayer } as usize as u64;
+                let id = {
+                    let t = unsafe { WorldRead::begin() };
+                    // SAFETY: the town's live owner
+                    unsafe { crate::world::PlayerView::of(&t, player) }.map_or(0, |p| p.id())
+                };
+                let n = io.v[1] as usize;
+                let points = if n == 0 { std::ptr::null() } else { io.v[0] as usize as *const c_long };
+                // SAFETY: the town's live patrol group and the caller's n points
+                unsafe { crate::units::patrol_group::ee_units_pg_set_points(patrol(town), points, n as u32, id) };
+                0
+            }
+            town::EE_CP_TOWN_FLAGS => {
+                let t = unsafe { WorldRead::begin() };
+                WorldView::global(&t).map_or(0, |w| i64::from(w.loading_saved_game()) | i64::from(w.clearing()) << 1)
             }
             town::EE_CP_TOWN_DROP_PATROL => {
                 let g = patrol(town);
@@ -156,16 +216,15 @@ mod game {
             })
         };
         let Some(facts) = facts else { return false };
-        if !town_unit_kind(&facts, || cpp(0, EE_CP_TOWN_HUMAN_OWNER, unit) != 0) {
+        if !town_unit_kind(&facts, || human_owner(unit)) {
             return false;
         }
-        let (x, y) = unpack(cpp(0, EE_CP_TOWN_AREA_TILE, unit));
-        let size = cpp(0, EE_CP_TOWN_MAP_SIZE, 0);
-        let (width, height) = (size as u32 as c_ulong, (size >> 32) as u32 as c_ulong);
-        if !((x as c_ulong) < width && (y as c_ulong) < height) {
-            return false;
-        }
+        let (x, y) = area_tile(unit);
         let Some(r) = crate::astar::world_view::cm() else { return false };
+        // gMapWidth, gMapHeight: the continent manager's record's
+        if !((x as c_ulong) < r.width && (y as c_ulong) < r.height) {
+            return false;
+        }
         let id = crate::astar::cm_io::continent_id_at(r, x, y);
         if id == 0 {
             return false;

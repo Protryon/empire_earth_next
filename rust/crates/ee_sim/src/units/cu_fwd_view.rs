@@ -1,0 +1,524 @@
+//! The unit hosts' statements that were one call of a unit or class member whose body is Rust (the units' lane,
+//! round 17): `ee_units_eu_host`'s and `ee_units_cu_host`'s (EEUnit.cpp, EEComplexUnit.cpp) member calls answered
+//! here with the Rust entry point the member called, before the C++ host is asked; their cases left the hosts'
+//! switches. A virtual member is dispatched on the unit's object kind (`EEUnit` or `EEComplexUnit`, the only two
+//! unit classes), as its vtable would. Also the reference counts (`UReferenceCounter::mReferenceCount`, the unit
+//! head's counter) and the out-of-synch dump's lines that only print a value Rust has (written to the dump's `FILE*`
+//! with the C format's text).
+
+#![cfg(not(test))]
+// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
+#![allow(clippy::unnecessary_cast)]
+
+use std::os::raw::{c_long, c_ulong, c_void};
+use std::ptr::null_mut;
+
+use crate::units::cls_dispatch::*;
+use crate::units::cu_body::*;
+use crate::units::cu_cargo::*;
+use crate::units::cu_dump::*;
+use crate::units::cu_life::*;
+use crate::units::cu_misc::*;
+use crate::units::cu_small::*;
+use crate::units::cu_world::*;
+use crate::units::eu_body::*;
+use crate::units::eu_hit::*;
+use crate::units::eu_more::*;
+use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+use crate::units::u12a_small::*;
+use crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED;
+use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
+use crate::units::uu_cloak::{EE_UNITS_CK_DO_LAND_CONTINENT_OF, EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT};
+use crate::world::heads::UnitHead;
+use crate::world::heads::{COMPLEX_UNIT_FIELDS, RTS_UNIT_FIELDS, UNIT_FIELDS};
+use crate::world::layout::layout;
+use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
+use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+
+/// `kActionUnderAttack`
+const ACTION_UNDER_ATTACK: i32 = 2018;
+
+fn p(h: u64) -> *mut c_void {
+    h as usize as *mut c_void
+}
+
+fn at<T>(object: u64, offset: usize) -> *mut T {
+    (object as usize + offset) as *mut T
+}
+
+fn rts(unit: u64) -> *mut EeUnitsRtsUnitFields {
+    at(unit, RTS_UNIT_FIELDS)
+}
+
+fn uf(unit: u64) -> *mut EeUnitsUnitFields {
+    at(unit, UNIT_FIELDS)
+}
+
+fn cx(unit: u64) -> *mut EeUnitsComplexUnitFields {
+    at(unit, COMPLEX_UNIT_FIELDS)
+}
+
+/// `EEUnit::mReferenceCount` (the unit's head starts with the counter: world heads.rs `UnitHead`)
+fn count(unit: u64) -> *mut c_ulong {
+    // SAFETY: only an address: the counter's place in every unit
+    unsafe { std::ptr::addr_of_mut!((*(unit as usize as *mut UnitHead)).reference_count) }
+}
+
+/// `UReferenceCounter::Reference()` on a unit (its head's counter)
+///
+/// # Safety
+/// A live unit.
+pub(crate) unsafe fn unit_reference(unit: u64) {
+    // SAFETY: the caller's contract
+    unsafe { *count(unit) += 1 };
+}
+
+/// `RTSUnit::Dereference()` on a unit: the count down, or at the last reference the virtual `LastDereference` of
+/// its class (units round 18: the containers' dereferences)
+///
+/// # Safety
+/// A live unit.
+pub(crate) unsafe fn unit_dereference(unit: u64) {
+    // SAFETY: the caller's contract
+    unsafe {
+        if *count(unit) > 1 {
+            *count(unit) -= 1;
+        } else if is_complex(unit) {
+            crate::units::cu_small::game::ee_units_cu_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0);
+        } else {
+            crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0, 0);
+        }
+    }
+}
+
+/// # Safety
+/// A live unit.
+unsafe fn is_complex(unit: u64) -> bool {
+    // SAFETY: the caller's contract
+    unsafe { (*rts(unit)).mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT }
+}
+
+/// `mUnitClass`
+///
+/// # Safety
+/// A live unit.
+unsafe fn class(unit: u64) -> u64 {
+    // SAFETY: the caller's contract
+    unsafe { (*uf(unit)).mUnitClass as u64 }
+}
+
+/// # Safety
+/// A live unit with a class.
+unsafe fn class_fields(unit: u64) -> *mut EeUnitsUnitClassFields {
+    // SAFETY: the caller's contract
+    at(unsafe { class(unit) }, layout().unit_class_fields as usize)
+}
+
+/// # Safety
+/// A live unit with a class.
+unsafe fn links(unit: u64) -> *mut EeUnitsUnitClassLinks {
+    // SAFETY: the caller's contract
+    at(unsafe { class(unit) }, layout().class_links as usize)
+}
+
+/// `mUnitClass->FindAction(key)` (`ee_units_script_find` over the class's script)
+///
+/// # Safety
+/// As [`links`].
+unsafe fn find_action(unit: u64, key: i32) -> u64 {
+    // SAFETY: the caller's contract
+    crate::units::script::ee_units_script_find(unsafe { (*links(unit)).mAIScript } as u64, key)
+}
+
+/// `mUnitClass->ActionChanged(unit)` (its inline body's one call)
+///
+/// # Safety
+/// A live complex unit.
+unsafe fn action_changed(unit: u64) -> i64 {
+    // SAFETY: the caller's contract
+    unsafe {
+        crate::units::uck_kinds::game::ee_units_uck_call(
+            EE_UNITS_UCK_DO_ACTION_CHANGED,
+            p(class(unit)),
+            p(unit),
+            0,
+            0,
+            0,
+            0.0,
+        );
+    }
+    0
+}
+
+/// The class member `row` of `ee_units_uck_dispatch` on the unit (`AddToTile` and the like)
+///
+/// # Safety
+/// A live unit.
+unsafe fn dispatch(row: usize, unit: u64) -> i64 {
+    // SAFETY: the caller's contract
+    unsafe {
+        crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, p(class(unit)), null_mut(), unit, 0, 0, null_mut())
+    }
+}
+
+/// The virtual `Kill(flags)` (bit 0 killed, 1 keep research, 2 other) of either unit class.
+///
+/// # Safety
+/// A live unit.
+unsafe fn kill(unit: u64, flags: i64) -> i64 {
+    // SAFETY: the caller's contract
+    unsafe {
+        if is_complex(unit) {
+            crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(unit), flags, 0, 0);
+        } else {
+            crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(unit), flags, 0, 0);
+        }
+    }
+    0
+}
+
+/// The virtual `SightOn(x, y)` / `SightOff(x, y)` (an `EEUnit`'s are empty).
+///
+/// # Safety
+/// A live unit.
+unsafe fn sight(unit: u64, x: i64, y: i64, on: bool) -> i64 {
+    // SAFETY: the caller's contract
+    if unsafe { is_complex(unit) } {
+        crate::units::sight_host::ee_units_sight(unit, x as c_ulong as u32, y as c_ulong as u32, u8::from(on));
+    }
+    0
+}
+
+/// `SightOn`/`SightOff` at the unit's own tile.
+///
+/// # Safety
+/// A live unit.
+unsafe fn sight_here(unit: u64, on: bool) -> i64 {
+    // SAFETY: the caller's contract
+    unsafe { sight(unit, (*rts(unit)).mTileX as i64, (*rts(unit)).mTileY as i64, on) }
+}
+
+/// The virtual `IsFoundation()` (an `EEUnit`'s is false).
+///
+/// # Safety
+/// A live unit.
+pub(crate) unsafe fn is_foundation(unit: u64) -> i64 {
+    // SAFETY: the caller's contract
+    i64::from(unsafe { is_complex(unit) && *(std::ptr::addr_of!((*cx(unit)).mIsFoundation) as *const u8) != 0 })
+}
+
+/// `ee_units_cu_body(what, unit, a, b, c)`; the host's 0
+///
+/// # Safety
+/// A live complex unit.
+unsafe fn body(what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
+    // SAFETY: the caller's contract
+    unsafe { crate::units::cu_body::game::ee_units_cu_body(what, p(unit), a, b, c) };
+    0
+}
+
+/// `ee_units_eu_more(what, unit, NULL, b, 0)`; the host's 0
+///
+/// # Safety
+/// A live unit.
+unsafe fn more(what: i32, unit: u64, b: i64) -> i64 {
+    // SAFETY: the caller's contract
+    unsafe { crate::units::eu_more::game::ee_units_eu_more(what, p(unit), null_mut(), b, 0) };
+    0
+}
+
+/// The complex unit's location's x, y, z (its transformation's last column)
+///
+/// # Safety
+/// A live complex unit.
+unsafe fn location(unit: u64) -> [f32; 3] {
+    // SAFETY: the caller's contract
+    let m = unsafe { &*at::<[[f32; 4]; 4]>(unit, layout().complex_location as usize) };
+    [m[0][3], m[1][3], m[2][3]]
+}
+
+/// `fputs(text, file)`
+///
+/// # Safety
+/// `file` a live `FILE*` open for writing.
+unsafe fn put(file: u64, text: &str) -> i64 {
+    // SAFETY: the caller's contract
+    unsafe { libc::fwrite(text.as_ptr().cast(), 1, text.len(), file as usize as *mut libc::FILE) };
+    0
+}
+
+/// `%6.6f` of a float as the C formats a finite one (None: the C's own text for a NaN or an infinity)
+fn f6(v: f32) -> Option<String> {
+    v.is_finite().then(|| format!("{:6.6}", v as f64))
+}
+
+/// The answer of `ee_units_eu_host`'s (EEUnit.cpp) statement `op` when its member's body is Rust (None: the game's
+/// host answers it).
+///
+/// # Safety
+/// As the host's: `unit` a live `EEUnit` (or the unit being made: none of these runs on one), `a` the statement's
+/// object.
+pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+    // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
+    unsafe {
+        Some(match op {
+            EE_UNITS_EU_HAS_UNDER_ATTACK => {
+                let complex = (*uf(unit)).mComplexUnit as u64;
+                i64::from(find_action(complex, ACTION_UNDER_ATTACK) != 0)
+            }
+            EE_UNITS_EU_ACTION_CHANGED => action_changed((*uf(unit)).mComplexUnit as u64),
+            EE_UNITS_EU_KILL => kill(unit, 1),
+            EE_UNITS_EU_IS_FOUNDATION => is_foundation(unit),
+            EE_UNITS_EU_SIGHT_MOVED => {
+                if is_complex(unit) {
+                    let r = rts(unit);
+                    crate::units::cu_world::game::ee_units_cu_sight_moved(
+                        p(unit),
+                        (*r).mTileX as i64,
+                        (*r).mTileY as i64,
+                        b,
+                        c,
+                    );
+                }
+                0
+            }
+            EE_UNITS_EU_REMOVE_FROM_REGION => dispatch(EE_UNITS_BODY_REMOVE_FROM_REGION, unit),
+            EE_UNITS_EU_REMOVE_FROM_TILE => dispatch(EE_UNITS_BODY_REMOVE_FROM_TILE, unit),
+            EE_UNITS_EU_ADD_TO_TILE => dispatch(EE_UNITS_BODY_ADD_TO_TILE, unit),
+            EE_UNITS_EU_ADD_TO_REGION => dispatch(EE_UNITS_BODY_ADD_TO_REGION, unit),
+            EE_UNITS_EU_UPDATE_HIDDEN => {
+                crate::units::hidden::ee_units_update_hidden(unit);
+                0
+            }
+            EE_UNITS_EU_SIGHT_OFF_HERE => sight_here(unit, false),
+            EE_UNITS_EU_SIGHT_ON_HERE => sight_here(unit, true),
+            // eu_more.rs's
+            EE_UNITS_EUM_UNIT_REMOVED => {
+                crate::units::uc_rest::game::ee_units_uc_rest(
+                    EE_UNITS_UC_DO_R_UNIT_REMOVED,
+                    p(class(unit)),
+                    null_mut(),
+                    0,
+                    0,
+                    0,
+                    null_mut(),
+                );
+                0
+            }
+            // RTSUnit::CopyFrom is empty
+            EE_UNITS_EUM_RTS_COPY_FROM => 0,
+            EE_UNITS_EUM_REFERENCE_COUNT => *count(unit) as u64 as i64,
+            EE_UNITS_EUM_REFERENCE_ONE => {
+                *count(unit) = 1;
+                0
+            }
+            EE_UNITS_EUM_ZERO_REFERENCES => {
+                *count(unit) = 0;
+                0
+            }
+            EE_UNITS_EUM_REFERENCE_OF => {
+                *count(a) += 1;
+                0
+            }
+            EE_UNITS_EUM_MOVE_TO_TILE => {
+                crate::units::eu_body::game::ee_units_eu_body(
+                    EE_UNITS_EU_DO_MOVE_TO,
+                    p(unit),
+                    b as c_long as i64,
+                    c as c_long as i64,
+                    0,
+                );
+                0
+            }
+            EE_UNITS_EUM_CARBON_ROCK => {
+                let t = (*class_fields(unit)).mUnitType as u64;
+                i64::from(matches!(t, 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348 | 0x24b | 0x24c))
+            }
+            EE_UNITS_EUM_CX_RESET_COMPLEX => body(EE_UNITS_CU_DO_RESET, unit, 1, 0, 0),
+            EE_UNITS_EUM_RESET_EE_UNIT => more(EE_UNITS_EUM_DO_RESET, unit, 0),
+            _ => return None,
+        })
+    }
+}
+
+/// The answer of `ee_units_cu_host`'s (EEComplexUnit.cpp) statement `op` when its member's body is Rust (None: the
+/// game's host answers it).
+///
+/// # Safety
+/// As the host's: `unit` a live `EEComplexUnit`, `a` the statement's object (another unit, a file), `f` its floats.
+pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 4]) -> Option<i64> {
+    // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
+    unsafe {
+        Some(match op {
+            EE_UNITS_CU_T_CAPTURE_IN_REACH => {
+                let tag = (*cx(unit)).mWeaponTagPoint as u64 as u32;
+                crate::combat::cg_query::ee_combat_capture_read_of(
+                    0,
+                    crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
+                    unit,
+                    a,
+                    i32::from(b != 0),
+                    c as u32,
+                    tag,
+                    0,
+                );
+                0
+            }
+            EE_UNITS_CU_S_CAPTURE_CAN_REACH | EE_UNITS_CU_S_CAPTURE_BORDERING => {
+                let func = if op == EE_UNITS_CU_S_CAPTURE_CAN_REACH {
+                    crate::combat::cg_query::EE_COMBAT_XR_CAN_REACH_UNIT
+                } else {
+                    crate::combat::cg_query::EE_COMBAT_XR_BORDERING
+                };
+                crate::combat::cg_query::ee_combat_capture_read_of(1, func, unit, a, b as i32, 0, 0, 0);
+                0
+            }
+            EE_UNITS_CU_S_REFERENCE_OTHER | EE_UNITS_CU_REFERENCE => {
+                *count(a) += 1;
+                0
+            }
+            EE_UNITS_CU_REFERENCE_THIS => {
+                *count(unit) += 1;
+                0
+            }
+            EE_UNITS_CU_S_ZERO_REFERENCES => {
+                *count(unit) = 0;
+                0
+            }
+            EE_UNITS_CU_UNIT_REFERENCE_COUNT => *count(a) as u64 as i64,
+            EE_UNITS_CU_S_SIGHT_ON_HERE => sight_here(unit, true),
+            EE_UNITS_CU_PART_SIGHT_OFF => sight_here(a, false),
+            EE_UNITS_CU_PART_SIGHT_ON => sight_here(a, true),
+            EE_UNITS_CU_SIGHT_ON => sight(unit, b, c, true),
+            EE_UNITS_CU_SIGHT_OFF => sight(unit, b, c, false),
+            EE_UNITS_CU_OTHER_IS_FOUNDATION => is_foundation(a),
+            EE_UNITS_CU_IS_FOUNDATION_NOW => is_foundation(unit),
+            EE_UNITS_CU_S_RESET_COMPLEX => body(EE_UNITS_CU_DO_RESET, unit, 1, 0, 0),
+            EE_UNITS_CU_S_RESET_UNIT => more(EE_UNITS_EUM_DO_RESET, unit, 0),
+            EE_UNITS_CU_S_FREE_NODE => body(EE_UNITS_CU_DO_FREE_NODE, unit, 0, 0, 0),
+            EE_UNITS_CU_ACTION_CHANGED => action_changed(unit),
+            EE_UNITS_CU_UNIT_ACTION_CHANGED => action_changed(a),
+            EE_UNITS_CU_KILL_PART => kill(a, i64::from(b != 0)),
+            EE_UNITS_CU_KILL_UNIT => kill(a, 0),
+            EE_UNITS_CU_UNIT_KILL => {
+                crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_KILL, p(unit), b & 7, 0, 0);
+                0
+            }
+            EE_UNITS_CU_SET_COMMAND => {
+                (*cx(unit)).mCommand = find_action(unit, b as c_long as i32) as usize as *mut _;
+                0
+            }
+            EE_UNITS_CU_UNIT_REMOVE => {
+                let foundation = *(std::ptr::addr_of!((*cx(unit)).mIsFoundation) as *const u8) != 0;
+                more(EE_UNITS_EUM_DO_REMOVE, unit, i64::from(foundation))
+            }
+            EE_UNITS_CU_UNIT_LOAD_MEDIA => more(EE_UNITS_EUM_DO_LOAD_MEDIA, unit, i64::from(b != 0)),
+            EE_UNITS_CU_ADD_DEAD_STATISTIC => {
+                crate::units::player_rest::game::ee_units_dead_unit_statistic(unit) as i64
+            }
+            EE_UNITS_CU_UNIT_DEAD_STATISTIC => crate::units::player_rest::game::ee_units_dead_unit_statistic(a) as i64,
+            EE_UNITS_CU_REMOVE_CLOAK_EFFECT => {
+                crate::units::uu_cloak::game::ee_units_ck_body(EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT, unit, 0, 0, 0);
+                0
+            }
+            EE_UNITS_CU_UNIT_SET_PLANET => {
+                let id = crate::units::uu_cloak::game::ee_units_ck_body(EE_UNITS_CK_DO_LAND_CONTINENT_OF, a, 0, 0, 0);
+                (*cx(a)).mPlanetID = id as u16;
+                0
+            }
+            EE_UNITS_CU_RANDOM_POINT_AHEAD => {
+                let mut out = [0.0f32; 2];
+                let r = crate::units::landing::ee_units_random_point_ahead(unit, &mut out);
+                fl[0] = out[0];
+                fl[1] = out[1];
+                i64::from(r)
+            }
+            EE_UNITS_CU_UNIT_SET_TRANSFORMATION => {
+                // SetTransformation(t, true): the transformation's x and y (its last column)
+                let t = &*(b as usize as *const [[f32; 4]; 4]);
+                crate::units::u12a_small::game::ee_units_cu_tiny(
+                    EE_UNITS_CU_T_DO_SET_TRANSFORMATION,
+                    p(a),
+                    b as usize as *mut c_void,
+                    1,
+                    0,
+                    t[0][3],
+                    t[1][3],
+                    0.0,
+                );
+                0
+            }
+            EE_UNITS_CU_PART_SET_AWAY => {
+                let z = location(a)[2];
+                crate::units::u12a_small::game::ee_units_cu_tiny(
+                    EE_UNITS_CU_T_DO_SET_LOCATION,
+                    p(a),
+                    null_mut(),
+                    1,
+                    0,
+                    -10000.0,
+                    -10000.0,
+                    z,
+                );
+                0
+            }
+            EE_UNITS_CU_IN_REACH_OF => crate::units::u12a_small::game::ee_units_cu_tiny(
+                EE_UNITS_CU_T_DO_IS_IN_REACH,
+                p(a),
+                p(unit),
+                0,
+                0,
+                0.0,
+                0.0,
+                0.0,
+            ),
+            EE_UNITS_CU_GET_POSITION => {
+                let l = location(unit);
+                fl[..3].copy_from_slice(&l);
+                0
+            }
+            EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE => {
+                let m = at::<[[f32; 4]; 4]>(unit, layout().complex_location as usize);
+                let d =
+                    crate::units::u12a_small::game::ee_units_cu_distance_squared_to_tile(m, b as c_long, c as c_long);
+                i64::from(d.to_bits())
+            }
+            // cu_dump.rs's lines (`a` the dump's file)
+            EE_UNITS_CU_DUMP_ACTION => {
+                let command = (*cx(unit)).mCommand as u64;
+                let kind = if command == 0 { 0 } else { *at::<u32>(command, layout().action_type as usize) };
+                let name = std::ffi::CStr::from_ptr(crate::units::script::ee_units_script_action_name(kind));
+                let line = format!(
+                    "OUT OF SYNCH DUMP:  Action:             {}({})\n",
+                    name.to_string_lossy(),
+                    kind as c_ulong as c_long
+                );
+                put(a, &line)
+            }
+            EE_UNITS_CU_DUMP_NO_GROUP => put(a, "OUT OF SYNCH DUMP:  This unit has no active group\n"),
+            EE_UNITS_CU_DUMP_GOALS => put(a, "OUT OF SYNCH DUMP:  **************    GOALS        *************\n"),
+            EE_UNITS_CU_DUMP_LOCATION => put(a, &format!("OUT OF SYNCH DUMP:  Goal Location (x): {}\n", f6(fl[0])?)),
+            EE_UNITS_CU_DUMP_LOCATION_Y => put(a, &format!("OUT OF SYNCH DUMP:  Goal Location (y): {}\n", f6(fl[1])?)),
+            EE_UNITS_CU_DUMP_LOCATION_Z => put(a, &format!("OUT OF SYNCH DUMP:  Goal Location (z): {}\n", f6(fl[2])?)),
+            EE_UNITS_CU_DUMP_AUTO_WAYPOINT => put(a, "OUT OF SYNCH DUMP:  Location Goal Is An AutoWaypoint\n"),
+            EE_UNITS_CU_DUMP_NOT_AUTO_WAYPOINT => put(a, "OUT OF SYNCH DUMP:  Location Goal Is Not An AutoWaypoint\n"),
+            EE_UNITS_CU_DUMP_GOAL_STATE => {
+                let goal = (*cx(unit)).mGoalState as usize;
+                let kind = crate::units::goal_obj::goal_kind_at(goal);
+                put(a, &format!("OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n", kind as i32))
+            }
+            EE_UNITS_CU_DUMP_AREA_HEADER => {
+                put(a, "OUT OF SYNCH DUMP:  **************************** Unit Area Effects ********************\n\n")
+            }
+            EE_UNITS_CU_DUMP_AFFECTING_HEADER => put(
+                a,
+                "OUT OF SYNCH DUMP:  **************************** Unit Area Effects Affected By ********************\n",
+            ),
+            EE_UNITS_CU_DUMP_GENERATED_HEADER => put(
+                a,
+                "\nOUT OF SYNCH DUMP:  **************************** Unit Area Effects Generated ********************\n",
+            ),
+            _ => return None,
+        })
+    }
+}

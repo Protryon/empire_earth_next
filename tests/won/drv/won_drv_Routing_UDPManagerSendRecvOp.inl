@@ -17,3 +17,14 @@ UDPManagerRecvOp* GetRecvOp() const
 { return static_cast<UDPManagerRecvOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(ee_won_udpsendrecvop_recv_op(this->mUdp)))); }
 // cut from ee/wonapi/WONRouting.h in R6 WON lobby and network round 41 (no game user left)
 void SetDestAddr(const IPAddr& theAddr) { ee_won_udpsendrecvop_set_address(this->mUdp, theAddr.GetValue()); }
+// the virtual hooks the drivers' subclasses override, cut from ee/wonapi/WONRouting.h in R6 WON lobby and network
+// round 45: the game's classes override none, and its tables run them as a Rust match over the classes
+// (ee_won_net virt.rs); the drivers' tables call these (won_drv_Routing_hooks.inl)
+    virtual void RunHook() { ee_won_udpsendrecvop_run(this->mUdp); }
+    virtual void CleanupHook() { ee_won_udpsendrecvop_cleanup(this->mUdp); }
+// the reply check only the drivers' subclasses override (R6 WON lobby and network round 45: the game's requests
+// are checked by their Rust bodies)
+    // the reply wait's check: the request's virtual CheckResponse (cppcore.rs gives a wait this function)
+    static WONStatus StaticCheckResponse(ReadBuffer& inMessage, void* inParam)
+    { return static_cast<UDPManagerSendRecvOp*>(inParam)->CheckResponse(inMessage); }
+    virtual WONStatus CheckResponse(ReadBuffer&) { return 0; } //2ad870: any response (folded with others)

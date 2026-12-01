@@ -5,7 +5,10 @@
 // The backgrounds are whole in Rust (rust/crates/ee_ui/src/bgobj.rs, R6 ui round 20): the members of every
 // background class are EeUiBackgroundFields, this class's protected base (the field names the members'; the game's
 // subclasses read mRectangle in place); every method forwards to Rust (UIBackground.cpp), which calls out through
-// UIBackgroundHost::Op. The virtuals stay virtual: the game overrides DrawBackground, Open and LoadBackground.
+// UIBackgroundHost::Op. The family has no vtable (LLE/UI round 10): each class is a kind (the record's mKind, set by
+// its constructor) and the once-virtual members (Open, LoadBackground, DrawBackground, UnloadBackground and the
+// destructors' releases) are one Rust match (bgobj.rs Bg::virt; the game's kinds registered by ee_game). The
+// subclasses add no member that needs destroying: delete through UIBackground* frees any of them.
 #ifndef LLE_UIBACKGROUND_H
 #define LLE_UIBACKGROUND_H
 
@@ -30,12 +33,13 @@ public:
 }
     UIBackground(const UIBackground&) = delete;
     UIBackground& operator=(const UIBackground&) = delete;
-    virtual ~UIBackground() { ee_ui_bg_free(this); }
-    virtual void Close() { this->Call(EeUiBgCall::Close); }                   // slot 0x04
-    virtual void Open() { this->Call(EeUiBgCall::Open); }
-    virtual long LoadBackground() = 0;      // slot 0x10
-    virtual long DrawBackground(const GERectangle& inRectangle) = 0;
-    virtual long UnloadBackground() = 0;    // slot 0x18
+    ~UIBackground() { this->Virtual(EeUiBgSlot::Release); ee_ui_bg_free(this); }
+    void Close() { this->Call(EeUiBgCall::Close); }                   // (once slot 0x04)
+    void Open() { this->Virtual(EeUiBgSlot::Open); }
+    long LoadBackground() { return (long)this->Virtual(EeUiBgSlot::Load); }      // (once slot 0x10)
+    long DrawBackground(const GERectangle& inRectangle) { return (long)ee_ui_bg_virtual(this, EeUiBgSlot::Draw, UIF4(inRectangle)); }
+    long UnloadBackground() { return (long)this->Virtual(EeUiBgSlot::Unload); }  // (once slot 0x18)
+    intptr_t Virtual(EeUiBgSlot inSlot) { return ee_ui_bg_virtual(this, inSlot, NULL); }
     unsigned long GetBackgroundID() const { return this->mBackgroundID; }
     unsigned long GetDrawPriority() const { return this->mDrawPriority; }
     UIForm* GetForm() { return static_cast<UIForm*>(this->mForm); }

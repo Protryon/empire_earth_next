@@ -1155,8 +1155,6 @@ constexpr static const int32_t EE_UNITS_CLS_MV_ATTACK_TARGET = 53;
 constexpr static const int32_t EE_UNITS_CLS_MV_IGNORE_TARGET = 54;
 
 /// `EEFindNewTarget` over `EEFOFindNewTargetInMeleeRange(a, b)` with attack goal `c` from `a`'s tile
-constexpr static const int32_t EE_UNITS_CLS_MV_MELEE_RETARGET = 55;
-
 /// unit `a`'s `SetBlockingUnit(b)`
 constexpr static const int32_t EE_UNITS_CLS_MV_SET_BLOCKING = 56;
 
@@ -4265,6 +4263,24 @@ constexpr static const int32_t EE_UNITS_DM_DG_DO_SAVE = 7;
 
 constexpr static const int32_t EE_UNITS_DM_DG_DO_MANAGER_RELEASE = 8;
 
+/// `Load(b, c, *a)` (`a` the `FSFile*`, `b`, `c` the versions)
+constexpr static const int32_t EE_UNITS_DC_LOAD = 1;
+
+/// `Save(b, c, *a)`
+constexpr static const int32_t EE_UNITS_DC_SAVE = 2;
+
+/// `RepairPointers(b, c)`
+constexpr static const int32_t EE_UNITS_DC_REPAIR_POINTERS = 3;
+
+/// `Initialize(EEUnit* a, EEPlayer* b, RTSTile* c)`
+constexpr static const int32_t EE_UNITS_DC_INITIALIZE = 4;
+
+/// `Initialize(EEDoppelganger* a, EEPlayer* b, RTSTile* c)`
+constexpr static const int32_t EE_UNITS_DC_INITIALIZE_COPY = 5;
+
+/// `Clear()`
+constexpr static const int32_t EE_UNITS_DC_CLEAR = 6;
+
 /// `EEDoppelganger::Load(b, c, *(FSFile*)a)`
 constexpr static const int32_t EE_UNITS_DOP_BASE_LOAD = 300;
 
@@ -5798,9 +5814,6 @@ constexpr static const int32_t EE_UNITS_GAME_OVER_SET_RESULT = 9;
 /// player a can train a citizen: no citizen node, or `EEPlayer::CanAfford(node, citizen, 1)`
 constexpr static const int32_t EE_UNITS_GAME_OVER_CAN_TRAIN = 10;
 
-/// `kGoalGather`
-constexpr static const uint8_t GOAL_GATHER = 6;
-
 /// `mUnitClass->GetUnitType()`
 constexpr static const int32_t EE_UNITS_GHOST_UNIT_TYPE = 1;
 
@@ -6996,9 +7009,6 @@ constexpr static const int32_t EE_UNITS_PLAYER_POPULATION_LIMIT = 12;
 /// `GetHeroCount(i[0], i[1])` (virtual)
 constexpr static const int32_t EE_UNITS_PLAYER_HERO_COUNT = 13;
 
-/// `gWorld.mGameOptions.mIsScenarioGame`
-constexpr static const int32_t EE_UNITS_PLAYER_SCENARIO = 14;
-
 /// `CanAfford(node i[0], i[1], i[2])` (virtual)
 constexpr static const int32_t EE_UNITS_PLAYER_CAN_AFFORD = 15;
 
@@ -7682,9 +7692,6 @@ constexpr static const int32_t EE_UNITS_EVENTS_X_SOUND_LOAD = 37;
 
 constexpr static const int32_t EE_UNITS_EVENTS_X_SOUND_UNLOAD = 38;
 
-/// The list's alert sounds (under attack, garrison, flare, two more).
-constexpr static const int64_t EE_UNITS_EVENTS_SOUNDS = 5;
-
 /// The lists (`ee_units_lists_*`'s `list`).
 constexpr static const uint32_t EE_UNITS_LISTS_STRANDED = 0;
 
@@ -7739,6 +7746,9 @@ constexpr static const int32_t EE_UNITS_LISTS_HOST_UNIT_BY_ID = 3;
 constexpr static const int32_t EE_UNITS_LISTS_HOST_PG_REFERENCE = 4;
 
 constexpr static const int32_t EE_UNITS_LISTS_HOST_PG_DEREFERENCE = 5;
+
+/// The number of `EEPlayer::mUnitBuckets`.
+constexpr static const size_t EE_UNITS_PLAYER_UNIT_BUCKETS = 128;
 
 /// `gContinentManager.GetContinentID(b, c)`
 constexpr static const int32_t EE_UNITS_PLAYER_BODY_CONTINENT_ID = 200;
@@ -14068,6 +14078,69 @@ constexpr static const int32_t EE_UNITS_UH_IS_TRANSPORT = 101;
 /// `ResetEEComplexUnit`'s heading of no initial contact (0x446db4).
 constexpr static const float EE_UNITS_NO_HEADING = -10000.0;
 
+/// `Invalidate()`
+constexpr static const int32_t EE_UNITS_VC_INVALIDATE = 1;
+
+/// `CopyFrom(a)` (`a` the `RTSUnit*`)
+constexpr static const int32_t EE_UNITS_VC_COPY_FROM = 2;
+
+/// `SightOnHere()`
+constexpr static const int32_t EE_UNITS_VC_SIGHT_ON_HERE = 3;
+
+/// `SightOffHere()`
+constexpr static const int32_t EE_UNITS_VC_SIGHT_OFF_HERE = 4;
+
+/// `Describe(*a)` (`a` the `UWideString*`)
+constexpr static const int32_t EE_UNITS_VC_DESCRIBE = 5;
+
+/// `DescribeLong(*a)`
+constexpr static const int32_t EE_UNITS_VC_DESCRIBE_LONG = 6;
+
+/// `RepairPointers(a, b)`
+constexpr static const int32_t EE_UNITS_VC_REPAIR_POINTERS = 7;
+
+/// `Clear()`
+constexpr static const int32_t EE_UNITS_VC_CLEAR = 8;
+
+/// `FreeNode()`
+constexpr static const int32_t EE_UNITS_VC_FREE_NODE = 9;
+
+/// `LastDereference()`
+constexpr static const int32_t EE_UNITS_VC_LAST_DEREFERENCE = 10;
+
+/// `SightOn(a, b)`
+constexpr static const int32_t EE_UNITS_VC_SIGHT_ON = 11;
+
+/// `SightOff(a, b)`
+constexpr static const int32_t EE_UNITS_VC_SIGHT_OFF = 12;
+
+/// `SightMoved(a, b, c, d)`
+constexpr static const int32_t EE_UNITS_VC_SIGHT_MOVED = 13;
+
+/// `OutOfSynchDump(a, b)` (`a` the `FILE*`)
+constexpr static const int32_t EE_UNITS_VC_OUT_OF_SYNCH_DUMP = 14;
+
+/// `IsPassableBy(a)` (`a` the `EEComplexUnit*`)
+constexpr static const int32_t EE_UNITS_VC_IS_PASSABLE_BY = 15;
+
+/// `GetChecksum(a)`
+constexpr static const int32_t EE_UNITS_VC_GET_CHECKSUM = 16;
+
+/// `FindAreaTile(a != 0, b)` (the tile packed: x low, y high)
+constexpr static const int32_t EE_UNITS_VC_FIND_AREA_TILE = 17;
+
+/// `Kill(a & 1, a & 2, a & 4)`
+constexpr static const int32_t EE_UNITS_VC_KILL = 18;
+
+/// `LoadMedia(a != 0)`
+constexpr static const int32_t EE_UNITS_VC_LOAD_MEDIA = 19;
+
+/// `FinishLoad(a, b)`
+constexpr static const int32_t EE_UNITS_VC_FINISH_LOAD = 20;
+
+/// with a call: `EEUnit`'s body whatever the object's kind (`EEUnit::X()`)
+constexpr static const int32_t EE_UNITS_VC_AS_UNIT = 256;
+
 /// a section (`index`: `EE_UNITS_UNIT_LOAD_SECTION_*`), the result; io.b = 1 when the held units' loop left for
 /// `LoadLateVersions`; io.i carries the original's `theValue` (the citizen queue, the cargo, the held units) or
 /// `theState` (the unit variables) in and out
@@ -15377,11 +15450,8 @@ constexpr static const int32_t EE_UNITS_UB_FIRST_UNIT = 158;
 /// unit `a`'s `mNext`
 constexpr static const int32_t EE_UNITS_UB_NEXT_UNIT = 159;
 
-/// functor `a`'s `ApplyToUnit(unit b)`
-constexpr static const int32_t EE_UNITS_UB_APPLY_TO_UNIT = 160;
-
-/// functor `a`'s `Apply(complex b)`
-constexpr static const int32_t EE_UNITS_UB_APPLY = 161;
+/// `ee_screens_ael_mark_dirty(&complex a->mAreaEffects)` (was EEPSuggestRecomputeAllAreaEffects' `Apply`)
+constexpr static const int32_t EE_UNITS_UB_MARK_AREA_EFFECTS = 161;
 
 /// player `a`'s `GetNumPendingUnits()`
 constexpr static const int32_t EE_UNITS_UB_NUM_PENDING = 162;
@@ -15553,9 +15623,7 @@ constexpr static const int32_t EE_UNITS_UB_DO_WAITING_GATHERER = 12;
 
 constexpr static const int32_t EE_UNITS_UB_DO_UPGRADE_HIT_POINTS = 13;
 
-constexpr static const int32_t EE_UNITS_UB_DO_FOR_EACH_UNIT_OF = 15;
-
-constexpr static const int32_t EE_UNITS_UB_DO_FOR_EACH_PLAYERS_UNIT = 16;
+constexpr static const int32_t EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS = 15;
 
 constexpr static const int32_t EE_UNITS_UB_DO_MOVE_PASSENGERS = 17;
 
@@ -15734,33 +15802,6 @@ constexpr static const int32_t EE_UNITS_LF_SOUND_FRAME0 = 42;
 
 /// tag point list `a`'s `GetNumTagPoints()`
 constexpr static const int32_t EE_UNITS_LF_TAG_POINT_COUNT = 43;
-
-/// screen `a`'s `mB08`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_ON_MAP = 44;
-
-/// `::gWorld.mMap->GetTileAtLocation(U2DPoint<long>(c, d)) != NULL`
-constexpr static const int32_t EE_UNITS_LF_TILE_AT_LOCATION = 45;
-
-/// screen `a`'s `mContinentID`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_CONTINENT = 46;
-
-/// `gMapWidth`
-constexpr static const int32_t EE_UNITS_LF_MAP_WIDTH = 47;
-
-/// `gMapHeight`
-constexpr static const int32_t EE_UNITS_LF_MAP_HEIGHT = 48;
-
-/// `gContinentManager.GetContinentID(c, d)`
-constexpr static const int32_t EE_UNITS_LF_CONTINENT_ID = 49;
-
-/// screen `a`'s `mAreaID`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_AREA = 50;
-
-/// screen `a`'s `mUseWaterAreas`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_WATER = 51;
-
-/// `gContinentManager.GetContinent(U2DPoint<long>(c, d), b)`
-constexpr static const int32_t EE_UNITS_LF_CONTINENT_OF = 52;
 
 /// unit `a`'s `mResourceAmount`
 constexpr static const int32_t EE_UNITS_GT_RESOURCE_AMOUNT = 1;
@@ -16077,7 +16118,7 @@ constexpr static const int32_t EE_UNITS_SR_POSITION_Y = 49;
 /// `gWorld.mMap->mUnitRegions`
 constexpr static const int32_t EE_UNITS_SR_UNIT_REGIONS = 50;
 
-/// screen `a`'s `Virtual08(complex unit c)`
+/// screen `a` (a [`TargetScreen`]) passes complex unit `c` (was the C++ screen's `Virtual08`)
 constexpr static const int32_t EE_UNITS_SR_SCREEN = 51;
 
 /// `EERetargetAttack(unit, goal a, complex unit c)`
@@ -16688,7 +16729,10 @@ struct EeUnitsGroupIo {
 };
 
 /// The C++ host: `(list, player, op, event) -> the answer`.
-using EeUnitsEventsFn = int32_t(*)(void*, void*, int32_t, const EeUnitsPlayerEvent*);
+using EeUnitsEventsFn = int32_t(*)(EeUnitsPlayerEventList*,
+                                   void*,
+                                   int32_t,
+                                   const EeUnitsPlayerEvent*);
 
 /// The host: `(ctx, op, index, io) -> the operation's result`.
 using EeUnitsPlayerTickFn = int32_t(*)(void*, int32_t, uint32_t, EeUnitsPlayerSaveIo*);
@@ -17171,9 +17215,9 @@ struct EeUnitsGoalContext {
   void *dump;
 };
 
-/// `EEDoppelganger`'s members (units round 15): `class EEDoppelganger : public FSRestorable, public EeUnitsDopFields`,
-/// the record right after the vtable pointer (EEDoppelgangerManager.cpp asserts it). Every doppelganger handle is
-/// its `EEDoppelganger*` (the first base of `EEComplexDoppelganger`).
+/// `EEDoppelganger`'s members (units round 15): `class EEDoppelganger : public EeUnitsDopFields`, the record at
+/// offset 0 (units round 19: no vtable, the FSRestorable base gone; EEComplexUnit.cpp asserts it). Every doppelganger
+/// handle is its `EEDoppelganger*` (the first base of `EEComplexDoppelganger`).
 struct EeUnitsDopFields {
   /// the tile it stands on
   class RTSTile *mTile;
@@ -17181,6 +17225,9 @@ struct EeUnitsDopFields {
   class EEUnit *mUnit;
   /// the player who sees it; its index between Load and RepairPointers
   class EEPlayer *mPlayer;
+  /// the kind tag (units round 19: was the vtable): an `EEComplexDoppelganger` (its constructor sets it, its
+  /// destructor clears it before `~EEDoppelganger`); dop_calls.rs matches it
+  bool mIsComplex;
 };
 
 /// `kWorldHighGroundHeight`, `kWorldLowGroundHeight`, `kWorldHighGroundAttackFactor`, `kWorldLowGroundAttackFactor`
@@ -17766,6 +17813,17 @@ int64_t ee_units_dm_body(int32_t what, void *a, int64_t b, int64_t c, int64_t d)
 /// # Safety
 /// The objects named are live, on the simulation thread.
 int64_t ee_units_dm_dop(int32_t what, void *d, void *a, void *b, void *c);
+
+/// The call `what` (`EE_UNITS_DC_*`) on the doppelganger `dop` with the arguments `a`..`c`, by its kind; its answer
+/// (0 for a call without one).
+///
+/// # Safety
+/// `dop` is a live doppelganger; the arguments are what the call's C++ member takes.
+int64_t ee_units_dop_call(int32_t what,
+                          void *dop,
+                          void *a,
+                          int64_t b,
+                          int64_t c);
 
 /// `EEComplexDoppelganger`'s body `what` (`EE_UNITS_DOP_DO_*`) on `dop` (`a` the file or the unit or other
 /// doppelganger, `b`, `c` the version or the player and tile).
@@ -18746,12 +18804,6 @@ extern void ee_units_host_unload_warning(void *player, int64_t x, int64_t y);
 
 extern uint8_t ee_units_host_can_produce(void *player, int32_t technology);
 
-extern void ee_units_host_unit_add_farm_target(uint32_t unit, uint32_t target);
-
-extern void ee_units_host_unit_order_build(uint32_t unit, uint32_t target);
-
-extern void ee_units_host_unit_drop_gathered(uint32_t unit);
-
 extern void ee_units_host_work_farm(uint32_t farm, uint32_t unit);
 
 extern uint8_t ee_units_host_technology_contains(void *player,
@@ -18760,29 +18812,15 @@ extern uint8_t ee_units_host_technology_contains(void *player,
 
 extern int64_t ee_units_host_calamity_cost(void *class_);
 
-extern void ee_units_host_unit_clear_goals(uint32_t unit);
-
 extern uint8_t ee_units_host_unit_seen_by(uint32_t unit, void *player);
 
 extern uint8_t ee_units_host_unit_can_attack_class(uint32_t unit, uint32_t target);
 
-extern void ee_units_host_unit_clear_goal_queue(uint32_t unit, int64_t queue);
-
-extern void ee_units_host_unit_clear_all_goal_queues(uint32_t unit);
-
 extern void ee_units_host_unit_queue_goal(uint32_t unit, void *goal, int64_t queue);
-
-extern void ee_units_host_unit_clear_build_targets(uint32_t unit);
-
-extern void ee_units_host_unit_action_changed(uint32_t unit);
-
-extern void ee_units_host_unit_halt(uint32_t unit);
 
 extern void ee_units_host_player_event(void *player, int64_t x, int64_t y, int32_t code);
 
 extern uint8_t ee_units_host_scenario_game();
-
-extern void ee_units_host_unit_queue_research(uint32_t unit, int32_t technology, uint8_t front);
 
 extern float ee_units_host_player_class_scale(int64_t player_id, int32_t unit_type);
 
@@ -18888,20 +18926,6 @@ int32_t ee_units_map_save(void *ctx,
                           EeUnitsPlayerSaveFn f,
                           EeUnitsRtsMapFields *rts,
                           EeUnitsMapFields *map);
-
-/// `RTSMap::Load` over its record (the virtual slot; `EEMap::Load` runs it inside [`ee_units_map_load`]).
-///
-/// # Safety
-/// As [`ee_units_map_load`] (`map` is not read).
-int32_t ee_units_rts_map_load(void *ctx,
-                              EeUnitsPlayerSaveFn f,
-                              EeUnitsRtsMapFields *rts);
-
-/// `RTSMap::Save` over its record.
-///
-/// # Safety
-/// As [`ee_units_rts_map_load`].
-int32_t ee_units_rts_map_save(void *ctx, EeUnitsPlayerSaveFn f, EeUnitsRtsMapFields *rts);
 
 /// `EEUnitStepNote(kind, id, words, count)`
 ///
@@ -19129,6 +19153,9 @@ void ee_units_select_pick_sweep();
 /// TEST ONLY: the fill sweep (`EEFillSweep`).
 void ee_units_fill_sweep();
 
+/// Registers the C++ player host (EEPlayer's constructors).
+void ee_units_player_set_host(EeUnitsPlayerFn host);
+
 /// The improvement decisions on unit type `unit_type` and improvement `improvement`: `what` 0
 /// `GetImprovementLevel`, 1 `CountQueuedImprovements`, 2 `CanImprove`, 3 `CanBuy(reason)`, 4 `IsImprovementMaxed`,
 /// 5 `QueueImprovement(flag front, flag2 paid)`, 6 `RemoveQueuedImprovement(flag)`, 7 `AdvanceImprovement`, 8
@@ -19217,6 +19244,18 @@ int64_t ee_units_player_body(void *player,
 /// `player` a live player; `swaps` `n` (old, new) unit pairs, the data of `vector`.
 void ee_units_player_units_swapped(void *player, void *const (*swaps)[2], size_t n, void *vector);
 
+/// `mList.clear()` (the C++'s clears: the builder's, the editor's).
+///
+/// # Safety
+/// `list` is a live civilization's list.
+void ee_civ_upgrades_clear(EeCivUpgradeList *list);
+
+/// `~EECivilization()`'s: the two lists' buffers freed (the name is the handle's destructor's).
+///
+/// # Safety
+/// `civilization` is a civilization being destroyed.
+void ee_civ_free(EeGameCivFields *civilization);
+
 /// The diplomacy on player `other` (an `EEPlayer*`): `what` 0 `SetDiplomaticStance(other, stance, map)` (`flag`:
 /// a map), 1 `AddSightSharer(other)`, 2 `RemoveSightSharer(other)`, 3 `SetSharedLOS(flag)`.
 ///
@@ -19260,37 +19299,26 @@ int64_t ee_units_player_virtual(const EeUnitsPlayerRefs *refs,
                                 int64_t b,
                                 bool base);
 
-/// The list's alert sounds got and loaded (`load`, the constructor's) or unloaded and the one playing released (the
-/// destructor's) over the C++ host on `list` (player_events_split.rs).
+/// `EEPPlayerEventList`'s constructor: a new, empty list of events, no alert playing, the alert sounds got and
+/// loaded.
 ///
 /// # Safety
-/// `list` is a live list and `f` its host.
-void ee_units_events_sounds(void *list,
-                            EeUnitsEventsFn f,
-                            bool load);
+/// `list` is the list being made and `f` its host.
+void ee_units_events_init(EeUnitsPlayerEventList *list,
+                          EeUnitsEventsFn f);
 
-/// `EEPPlayerEventList`'s destructor: the events freed, then the alert sounds unloaded and the one playing released
-/// (`ee_units_events_sounds(list, f, false)`).
+/// `EEPPlayerEventList`'s destructor: the events freed, then the alert sounds unloaded and the one playing released.
 ///
 /// # Safety
-/// As [`ee_units_events_free`] and [`ee_units_events_sounds`].
-void ee_units_events_destroy(EeUnitsPlayerEvents *events,
-                             void *list,
+/// `list` was made by [`ee_units_events_init`] with host `f` and is not used after.
+void ee_units_events_destroy(EeUnitsPlayerEventList *list,
                              EeUnitsEventsFn f);
-
-/// A new, empty list.
-EeUnitsPlayerEvents *ee_units_events_new();
-
-/// # Safety
-/// `events` came from [`ee_units_events_new`] (or is null) and is not used after.
-void ee_units_events_free(EeUnitsPlayerEvents *events);
 
 /// `AddPlayerEvent` (see [`EeUnitsPlayerEvents::add`]) with the C++ host on `list` and `player`.
 ///
 /// # Safety
-/// `events` is live; `f` handles every operation with `list` and `player`, never calling back into the events.
-void ee_units_events_add(EeUnitsPlayerEvents *events,
-                         void *list,
+/// `list` is live; `f` handles every operation with `list` and `player`, never calling back into the events.
+void ee_units_events_add(EeUnitsPlayerEventList *list,
                          void *player,
                          EeUnitsEventsFn f,
                          long tile_x,
@@ -19305,8 +19333,7 @@ void ee_units_events_add(EeUnitsPlayerEvents *events,
 ///
 /// # Safety
 /// As [`ee_units_events_add`].
-void ee_units_events_call(EeUnitsPlayerEvents *events,
-                          void *list,
+void ee_units_events_call(EeUnitsPlayerEventList *list,
                           void *player,
                           EeUnitsEventsFn f,
                           uint32_t what,
@@ -19324,8 +19351,8 @@ bool ee_units_events_next(EeUnitsPlayerEvents *events,
 /// `Load` (`save` false) or `Save` (true) of the list through the save's primitives `f` on `ctx`.
 ///
 /// # Safety
-/// `events` is live; `f` handles the primitives with `ctx`.
-int32_t ee_units_events_file(EeUnitsPlayerEvents *events,
+/// `list` is live; `f` handles the primitives with `ctx`.
+int32_t ee_units_events_file(const EeUnitsPlayerEventList *list,
                              void *ctx,
                              EeUnitsPlayerSaveFn f,
                              bool save_it);
@@ -19335,6 +19362,136 @@ int32_t ee_units_events_file(EeUnitsPlayerEvents *events,
 /// # Safety
 /// `events` is live.
 uint64_t ee_units_events_digest(const EeUnitsPlayerEvents *events);
+
+/// `AddResource(index, amount)`.
+///
+/// # Safety
+/// `player` is a live player.
+void ee_units_player_add_resource(void *player, long index, long amount);
+
+/// `TakeResource(index, amount)`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+void ee_units_player_take_resource(void *player, long index, long amount);
+
+/// `DetachUnitFromAI(unit)`: the unit marked detached (a computer player's also sets its AI state).
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `unit` is a live complex unit.
+void ee_units_player_detach_unit(void *player, void *unit);
+
+/// `CanProduce(technology, unit class, count, check the cost, wonder mode, reason)` (`reason`: null or a
+/// `UWideString`).
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+bool ee_units_player_can_produce(void *player,
+                                 long tech,
+                                 long class_,
+                                 long count,
+                                 bool check_cost,
+                                 long wonder_mode,
+                                 void *reason);
+
+/// `UnitPlaced(unit)`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `unit` is a live complex unit.
+void ee_units_player_unit_placed(void *player, void *unit);
+
+/// `UnitTaken(unit, swapped)`.
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`].
+void ee_units_player_unit_taken(void *player, void *unit, bool swapped);
+
+/// `UnitCompleted(unit)`.
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`].
+void ee_units_player_unit_completed(void *player, void *unit);
+
+/// `DamageTaken(attacker, amount, unit)`.
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`] (`unit` a live unit).
+void ee_units_player_damage_taken(void *player, long attacker, long amount, void *unit);
+
+/// `EpochMediaLoaded(epoch)` (`loaded`) and `EpochMediaUnloaded(epoch)`: a computer player's only.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+void ee_units_player_epoch_media(void *player, long epoch, bool loaded);
+
+/// `EpochReached(epoch)`: a computer player's only.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+void ee_units_player_epoch_reached(void *player, long epoch);
+
+/// `FlareReceived(from, tile)`: a computer player's only.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `from` is null or a live player.
+void ee_units_player_flare_received(void *player, void *from, long x, long y);
+
+/// `UnitStranded(unit)`: a computer player's only.
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`].
+void ee_units_player_unit_stranded(void *player, void *unit);
+
+/// `UnitsSwapped(swaps)`: `n` (old, new) pairs (`EEPUnitSwap`s), the data of `vector` (a `std::vector<EEPUnitSwap>`).
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `swaps` holds `n` pairs.
+void ee_units_player_units_swapped_kind(void *player,
+                                        const void *swaps,
+                                        size_t n,
+                                        void *vector);
+
+/// `PayImprovement(class, improvement)`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `class` is null or a live unit class.
+void ee_units_player_pay_improvement(void *player, void *class_, long improvement);
+
+/// `Pay(technology, unit type, fraction)`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`]; `tech` is a live technology.
+void ee_units_player_pay(void *player, void *tech, long unit_type, float fraction);
+
+/// `RefreshTownGroups()`: a computer player's does nothing.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+void ee_units_player_refresh_town_groups(void *player);
+
+/// `UnitGoalDone(unit)`.
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`].
+void ee_units_player_unit_goal_done(void *player, void *unit);
+
+/// `AvoidsEnemies(unit)`: a computer player's only (else false).
+///
+/// # Safety
+/// As [`ee_units_player_unit_placed`].
+bool ee_units_player_avoids_enemies(void *player, void *unit);
+
+/// `Clear()`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+void ee_units_player_clear(void *player);
+
+/// `RepairPointers(major, minor)`.
+///
+/// # Safety
+/// As [`ee_units_player_add_resource`].
+long ee_units_player_repair_pointers(void *player, unsigned long major, unsigned long minor);
 
 extern uint64_t ee_units_lists_host(int32_t op, uint64_t value);
 
@@ -19741,8 +19898,6 @@ extern void ee_units_pm_host_effect(int32_t which, uint64_t obj, float *point);
 extern uint64_t ee_units_pm_host_gate_link(int32_t which, uint64_t obj);
 
 extern float ee_units_pm_host_launch_speed(uint64_t obj, uint8_t launcher);
-
-extern const float *ee_units_pm_host_projectile_start(uint64_t obj);
 
 extern void ee_units_pm_host_set_velocity(uint64_t obj, float v);
 
@@ -20552,6 +20707,19 @@ void ee_units_complex_dump(uint32_t part,
                            EeUnitsDumpWriteFn write,
                            void *ctx);
 
+/// The call `what` (`EE_UNITS_VC_*`, with `EE_UNITS_VC_AS_UNIT`: `EEUnit`'s body) on `unit` with the arguments
+/// `a`..`d`, by the unit's object kind; its answer (0 for a call without one).
+///
+/// # Safety
+/// `unit` is a live `EEUnit` (or `EEComplexUnit`, its kind set); the arguments are what the call's C++ member
+/// takes.
+int64_t ee_units_unit_call(int32_t what,
+                           void *unit,
+                           int64_t a,
+                           int64_t b,
+                           int64_t c,
+                           int64_t d);
+
 /// `EEUnitClass::EEUnitClass`'s plain stores: `out` (the class's record base) set from the db row `row`
 /// (an `EEUnitClassRecord`, ee_data tables.rs `DbUnitClass`, the layout ee_data's generated record asserts).
 ///
@@ -21317,9 +21485,6 @@ uint8_t ee_units_lf_can_heal(uint64_t unit, uint64_t target);
 /// `point` holds three floats.
 uint8_t ee_units_lf_attach_point(uint64_t unit, float (*point)[3]);
 
-/// `EEFOLocationScreenEnsureContinentAndPathOverlay::Screen`
-uint8_t ee_units_lf_location_screen(uint64_t screen, long x, long y);
-
 extern int64_t ee_units_gt_host(int32_t op,
                                 uint64_t a,
                                 uint64_t b,
@@ -21363,8 +21528,6 @@ extern void ee_units_uu_host_ground_point(const float *point, float *out);
 extern float ee_units_uu_host_terrain_tilt(const float *m, uint8_t roll);
 
 extern int32_t ee_units_uu_host_player(int32_t which, uint64_t player, int32_t value);
-
-extern int32_t ee_units_uu_host_facing_quarter(int32_t x, int32_t y);
 
 extern int32_t ee_units_uu_host_resource_users(uint64_t unit);
 
@@ -21442,9 +21605,6 @@ void ee_units_lf_tile_line(int32_t x1,
                            uint8_t thin,
                            void *out);
 
-/// `gPhysics != NULL ? gPhysics->mNumTicksDone : 0`
-extern uint32_t ee_units_uu_host_ticks();
-
 /// Opens a note of `kind`; whether it records (its words are worth sending).
 uint8_t ee_units_uu_note_begin(uint32_t kind);
 
@@ -21474,16 +21634,6 @@ uint64_t ee_units_sr_search_along_list(uint64_t unit, int32_t x, int32_t y, floa
 
 /// `EEGetPursuerOf`
 uint64_t ee_units_sr_pursuer_of(uint64_t unit);
-
-/// `EEFindNewTarget`
-uint8_t ee_units_sr_find_new_target(uint64_t screen,
-                                    uint64_t goal,
-                                    uint64_t unit,
-                                    int32_t x,
-                                    int32_t y,
-                                    int32_t radius,
-                                    uint8_t skip_kind,
-                                    int32_t ignore_argument);
 
 /// A new empty list.
 EeUnitsWaypoints *ee_units_waypoints_new();

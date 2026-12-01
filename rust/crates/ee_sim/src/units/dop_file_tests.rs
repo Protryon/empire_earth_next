@@ -188,6 +188,7 @@ fn sample() -> EeUnitsComplexDopFields {
         mTileY: 90,
         mFrame: 7,
         mIsFoundation: true,
+        ..Default::default()
     }
 }
 

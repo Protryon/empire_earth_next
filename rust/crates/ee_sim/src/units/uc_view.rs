@@ -212,6 +212,17 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let world = || x.world();
     Some(match op {
         // the constructor's (the unit is the class's db row)
+        // units round 17 (fork A): the math members are the record's
+        EE_UNITS_UC_YAW_VELOCITY => {
+            // SAFETY: the unit's member
+            f[0] = unsafe { (*complex_mut(&u()?)).mAngularVelocity.yaw };
+            0
+        }
+        EE_UNITS_UC_SET_ORIENTATION => {
+            // SAFETY: the other unit's member
+            unsafe { (*complex_mut(&o()?)).mOrientation = crate::units::uc_kind_view::orientation(f) };
+            0
+        }
         EE_UNITS_UC_SET_PHYSICS_MODEL => {
             // SAFETY: the class under construction's member
             unsafe { (*links_mut(&cls()?)).mPhysicsModel = a as usize as *mut _ };
@@ -482,6 +493,11 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         // SAFETY: the unit's pointer member
         EE_UNITS_UC_TILE_NODE => unsafe { word(o()?.handle(), layout().unit_tile_node()) as i64 },
+        // `IsPathMarker()`: a waypoint or a path point (was EECPEngineHelpers.cpp's)
+        EE_UNITS_UC_IS_PATH_MARKER => {
+            let kind = o()?.class()?.unit_type();
+            i64::from(kind == 0x104 || kind == 0xdf)
+        }
         EE_UNITS_UC_UNIT_REGIONS => world()?.map()?.unit_regions() as usize as i64,
         EE_UNITS_UC_TILE_HEIGHT_OF => {
             // SAFETY: an EEMapTile

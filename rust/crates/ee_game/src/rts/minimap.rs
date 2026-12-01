@@ -5,7 +5,7 @@
 //! [`EeRtsMiniMapFields`], a base of the class, which Rust reads and writes directly (the bodies are handed the
 //! record; RTSMiniMap.cpp is gone). The surfaces, textures and the screen's texture manager are Rust objects
 //! (ee_render dx7, ge: [`MiniMapGe`]), the locks too (ee_base ts); the one C++ call left is a surface's release
-//! (`RTSGraphics`' shim: `UReferenceCounter::Dereference`'s `delete this`).
+//! (`EEGraphics`' shim: `UReferenceCounter::Dereference`'s `delete this`).
 
 use core::ffi::{c_long, c_ulong, c_void};
 
@@ -49,7 +49,7 @@ pub struct EeRtsMiniMapFields {
 /// A live (or constructing) record.
 type M = *mut EeRtsMiniMapFields;
 
-/// The Graphics Engine calls the bodies make (Rust objects; the release of a surface is `RTSGraphics`' shim).
+/// The Graphics Engine calls the bodies make (Rust objects; the release of a surface is `EEGraphics`' shim).
 pub trait MiniMapGe {
     /// `inScreen->CreateSurface(inDescription, outSurface)`
     fn screen_create_surface(&mut self, screen: usize, description: *mut c_void, slot: *mut *mut c_void) -> c_long;
@@ -69,7 +69,7 @@ pub trait MiniMapGe {
     fn section_free(&mut self, section: *mut c_void);
 }
 
-// `inSurface->Dereference()` (RTSGraphics.cpp)
+// `inSurface->Dereference()` (EEGraphics.cpp)
 ee_base::cpp_shims! {
     trait MiniMapCpp;
     fn surf_dereference(surface: usize) = ee_rtsgcpp_surf_dereference;

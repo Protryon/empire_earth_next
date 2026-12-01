@@ -24,13 +24,14 @@ sys.path.insert(0,str(HERE))
 import exe_boot as boot
 
 
-SEED_SYMBOL='?EEStartLoading@@YAXPEAVEEMRecord@@@Z'   # the start's Execute (EEMStartLoading::Execute until messages round 5)
+SEED_SYMBOL='ee_gamecpp_msg_start_loading'   # the start's Execute (Rust, #[inline(never)]: gamecpp message.rs; was EEStartLoading)
 SEED_RVA_ORIGINAL=0xc7cdc   # original/experimental layout (orig 0x4c7cdc)
 PHYSICS_SYMBOL='?gPhysics@@3PEAVEEPhysics@@EA'
 PHYSICS_VA_ORIGINAL=0x9318f0
-MUTEX_SYMBOL='?EECreateInstanceMutex@@YA_NXZ'
+MUTEX_SYMBOL='EECreateInstanceMutex'   # Rust (ee_game gamecpp entry.rs), #[no_mangle] and out of line
 MUTEX_RVA_ORIGINAL=0x14398d   # original/experimental layout (orig 0x54398d)
 MUTEX_GETLASTERROR='__imp_GetLastError'
+AUDIO_SYMBOL='ee_gamecpp_startup_sounds'   # EEInitializeSounds (ee_game gamecpp startup.rs, out of line)
 MUTEX_GETLASTERROR_ORIGINAL=0x837148
 PORT_STEP=16   # --instance K: TCP Protocol's fixed ports 33334/33335 move to +16*K (exe_boot.c --port-offset)
 BASE_EXERCISES=['settings','random-game','tour']
@@ -158,8 +159,8 @@ def main():
     engine_sha=tcp_sha=default_sha=None
     linkmap0=build.map('exe')
     globals_={n:dict(va=hex(linkmap0.address(n))) for n in ('?gCommunications@@3PEAVNESynchronousCommunications@@EA',
-              '?gWorld@@3VEEWorld@@A','?gUIManager@@3PEAVEEUIManager@@EA','?gMouse@@3PEAVEEMouse@@EA')}
-    located=dict(globals=globals_,audio_entry_rva=hex(linkmap0.rva('?EEInitializeSounds@@YA_NXZ')),arch=build.arch,
+              '?gWorld@@3VEEWorld@@A','?gUIManager@@3PEAVUIManager@@EA','?gMouse@@3PEAVEEMouse@@EA')}
+    located=dict(globals=globals_,audio_entry_rva=hex(linkmap0.rva(AUDIO_SYMBOL)),arch=build.arch,
                  image_base=hex(linkmap0.base))
     (stage/'EE-AOC.windowed.json').write_text(json.dumps(dict(test_only=True,kind='clang-build-v1',build=str(build.dir),
         **located),indent=2)+'\n',encoding='utf-8')

@@ -14,7 +14,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::cheats::{CheatAction, CheatHost, EeAppCheats};
 use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
 use crate::app::cheat_capture::{ee_app_capture_cheat_sweep, EeAppCheatSweepHost};
 use crate::app::world_capture::ee_app_capture_cheat_list;
@@ -184,7 +184,11 @@ fn action(action: CheatAction, player: c_ulong) {
         }
         CheatAction::EndGame { win } => {
             let local = pl == hp(O::WorldCurrentPlayer, 0, &[]);
-            h(O::DcEndGame, 0, &[(if win { local } else { !local }) as i64]);
+            // SAFETY: the physics global, set while a game runs
+            crate::physics::ee_physics_end_game(
+                unsafe { *std::ptr::addr_of!(super::globals::gPhysics) },
+                if win { local } else { !local },
+            );
         }
         CheatAction::AddResource(resource, amount) => {
             h(O::PlAddResource, pl, &[resource as i64, amount as i64]);
@@ -239,10 +243,10 @@ impl CheatHost for Host {
     }
     fn find(&mut self, id: c_ulong) {
         // the camera to the unit's tile
-        let u = hp(O::DcWorldUnit, 0, &[id as i64]);
+        let u = crate::rts::world::g_world_unit(id);
         if u != 0 {
-            // SAFETY: the unit's RTS record
-            let r = unsafe { &*(u as *const EeUnitsRtsUnitFields) };
+            // SAFETY: the live unit's RTS record (at its head's offset)
+            let r = unsafe { &*super::records::un_rts(u) };
             camera_to(r.mTileX as f32, r.mTileY as f32);
         }
     }
@@ -292,12 +296,20 @@ pub unsafe extern "C" fn ee_gamecpp_cheats_parse(
 
 // ---- the app profile's cheat sweep's C++ calls (TEST ONLY: ee_game app cheat_capture.rs)
 
+/// `gCheatCodes->mRust` (EECheatCodes has no vtable: its first member).
+pub(crate) fn game_cheats() -> *const EeAppCheats {
+    // SAFETY: the cheat codes global (made at start-up) and its first member
+    unsafe { *(*std::ptr::addr_of!(super::globals::gCheatCodes) as *const *const EeAppCheats) }
+}
+
 unsafe extern "C" fn sweep_parse(_: *mut c_void, line: *const c_char, code: *mut c_long, parameter: *mut c_long) {
-    h(O::DcParse, 0, &[line as usize as i64, code as usize as i64, parameter as usize as i64]);
+    // SAFETY: the sweep's text and outputs
+    unsafe { ee_gamecpp_cheats_parse(game_cheats(), line, code, parameter) };
 }
 
 unsafe extern "C" fn sweep_apply(_: *mut c_void, code: c_long, player: c_long, parameter: c_long) {
-    h(O::DcApply, 0, &[code as i64, player as i64, parameter as i64]);
+    // SAFETY: the game's cheats
+    unsafe { ee_gamecpp_cheats_apply(game_cheats(), code, player, parameter) };
 }
 
 unsafe extern "C" fn sweep_set_enabled(_: *mut c_void, on: bool) -> bool {

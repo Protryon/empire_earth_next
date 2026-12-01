@@ -18,7 +18,6 @@
 #include "ee/EEPhysics.h"
 #include "ee/EEUnit.h"
 #include "ee/EEMap.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMapDimensions.h"
 #include "ee/EEAnimal.h"
@@ -34,7 +33,7 @@
 const UString EEHerd::sData("EEHerd-SaveLoadData");
 // 0x4e5e40, right after sData (0x4e5e30 + 0x10) in the original's initialised .data, value 0; its only use clears it
 // (EEWorld.cpp). Owner by placement only (EECalamity's statics start at 0x4e5e48): PROVISIONAL
-long gHerdUnreadValue = 0;
+extern long gHerdUnreadValue;   // (storage: ee_game gamecpp globals.rs)
 
 EEHerd::~EEHerd()
 {
@@ -60,19 +59,14 @@ static EEComplexUnit* EEHerdUnit(uint64_t inHandle) { return reinterpret_cast<EE
 
 static uint64_t EEHerdHandle(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
 
-// a point as one word (x high, y low; ee_sim::cp town_world.rs unpack)
-static int64_t EEHerdPack(const U2DPoint<long>& inPoint) { return (int64_t)(((uint64_t)(uint32_t)inPoint.mX << 32) | (uint32_t)inPoint.mY); }
-
-// The area operations of the random point (EETown::GetRandomPoint 0xac203, the herd's by ICF; ee_sim::cp herd.rs
-// random_area_point) the Rust records do not answer: the draws, the base point, the map's tile
+// The area operation of the random point (EETown::GetRandomPoint 0xac203, the herd's by ICF; ee_sim::cp herd.rs
+// random_area_point) the Rust records do not answer: the physics' draw (the base point and the map's tile: herd_world.rs)
 extern "C" int64_t ee_cp_area_host(void* inArea, int32_t inOp, EeHerdIo* io)
 {
-    EEAIArea* me = static_cast<EEAIArea*>(inArea);
+    (void)inArea;
     const int64_t* v = io->v;
     switch (inOp) {
     case EE_CP_HERD_RANDOM_LONG: return gPhysics->GetRandom((long)v[0], (long)v[1]);
-    case EE_CP_HERD_BASE_POINT: return EEHerdPack(me->AreaRandomPoint());
-    case EE_CP_HERD_MAP_TILE_AT: return gWorld.mMap->GetTileAtLocation(U2DPoint<long>((long)v[0], (long)v[1])) != NULL ? 1 : 0;
     }
     return 0;
 }
@@ -104,7 +98,6 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
         return 0;
     case EE_CP_HERD_GENERATE: io->f[0] = gPhysics->mRandom.Generate();
         return 0;
-    case EE_CP_HERD_AREA_POINT: return EEHerdPack(reinterpret_cast<EEAIArea*>((uintptr_t)inA)->GetRandomPoint());
     case EE_CP_HERD_MAP_EDGE: return (int64_t)EEHerdHandle(gContinentManager.GetRandomContinent(kContinentCategoryMapEdge, gPhysics->mRandom));
     case EE_CP_HERD_UNIT_WAYPOINTS: return (int64_t)theUnit->mWaypoints.size();
     case EE_CP_HERD_UNIT_MODEL: return (int64_t)EEHerdHandle((EEMedia*)theUnit->mStats->mModel);
@@ -138,7 +131,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
         return 0;
     case EE_CP_HERD_CREATE_UNIT:
         return (int64_t)EEHerdHandle(reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->CreateUnit((long)v[0], (long)v[1], (unsigned long)v[2], 0, NULL));
-    case EE_CP_HERD_TO_COMPLEX: return (int64_t)EEHerdHandle(dynamic_cast<EEComplexUnit*>(reinterpret_cast<EEUnit*>((uintptr_t)inA)));
+    case EE_CP_HERD_TO_COMPLEX: return (int64_t)EEHerdHandle(EEUnitCast<EEComplexUnit>(reinterpret_cast<EEUnit*>((uintptr_t)inA)));
     case EE_CP_HERD_SET_TARGET_SEARCH: theUnit->SetTargetSearchTimer((long)v[0]);
         return 0;
     case EE_CP_HERD_HOLD_UNIT: ee_units_cu_small(EE_UNITS_CU_S_DO_HOLD_UNIT, theUnit, EEHerdUnit(inB), 0);
@@ -154,7 +147,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
         return 0;
     case EE_CP_HERD_DAMAGE_FACTOR: io->f[0] = EEDamageFactor((long)v[0], (long)v[1]);
         return 0;
-    case EE_CP_HERD_HELD: return (int64_t)EEHerdHandle(theUnit->mHeldUnits[(size_t)v[0]]);
+    case EE_CP_HERD_HELD: return (int64_t)EEHerdHandle(theUnit->mHeldUnits.mData[(size_t)v[0]]);
     case EE_CP_HERD_WAYPOINT: memcpy(io->f, &theUnit->mWaypoints[(size_t)v[0]].mLocation.mX, 3 * sizeof(float));
         return 0;
     case EE_CP_HERD_POSITION: theUnit->GetPosition(*reinterpret_cast<GE3DPoint*>(io->f));
@@ -173,7 +166,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
     case EE_CP_HERD_GOALS: return (int64_t)theUnit->mGoalQueues[0].mGoals.size();
     case EE_CP_HERD_FLAGS: return (gWorld.mLoadingSavedGame ? 1 : 0) | (gWorld.mClearing ? 2 : 0);
     case EE_CP_HERD_PLAYER: return (int64_t)EEHerdHandle(gWorld.GetPlayer((unsigned long)v[0]));
-    case EE_CP_HERD_UNIT_BY_ID: return (int64_t)EEHerdHandle(dynamic_cast<EEComplexUnit*>(static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)v[0]))));
+    case EE_CP_HERD_UNIT_BY_ID: return (int64_t)EEHerdHandle(EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)v[0]))));
     case EE_CP_HERD_SAVE_FLAGS:
         return (EESaveHasLiveState((unsigned long)v[0], (unsigned long)v[1]) ? 1 : 0)
             | (EESaveHasContinentRegions((unsigned long)v[0], (unsigned long)v[1]) ? 2 : 0);

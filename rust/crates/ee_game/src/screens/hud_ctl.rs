@@ -68,6 +68,124 @@ pub const EE_SCREENS_HC_WINDOW_WIDTH: u32 = 24;
 pub const EE_SCREENS_HC_CLASS: u32 = 64;
 
 /// `kDisplayModeHidden`, `kDisplayModeShown`.
+/// `EEUIRustControl`'s kinds (`mKind`; LLE/UI round 8: the subclasses' overrides are `ee_screens_rc_virtual`'s
+/// match): none (the control shell's base, `EEUIShellControl`), the lobby's ping meter, the portrait, the selection
+/// box, the scenario editor's trigger selection box, the command control (the editor's too: its record's `mEditor`)
+/// and the mini map.
+pub const EE_SCREENS_RC_NONE: u32 = 0;
+pub const EE_SCREENS_RC_PING: u32 = 1;
+pub const EE_SCREENS_RC_PORTRAIT: u32 = 2;
+pub const EE_SCREENS_RC_SELECT_UNITS: u32 = 3;
+pub const EE_SCREENS_RC_TRIGGER_SELECT_UNITS: u32 = 4;
+pub const EE_SCREENS_RC_COMMAND_UNITS: u32 = 5;
+pub const EE_SCREENS_RC_MINI_MAP: u32 = 6;
+
+/// The toolkit virtuals a kind answers (`EEUIRustControl`'s overrides; bit n of [`rc_mask`]).
+pub const EE_SCREENS_RCV_COPY_DATA: u32 = 0;
+pub const EE_SCREENS_RCV_DRAW_POLYGONS: u32 = 1;
+pub const EE_SCREENS_RCV_DRAW_TEXT: u32 = 2;
+pub const EE_SCREENS_RCV_HELP_STRING: u32 = 3;
+pub const EE_SCREENS_RCV_GET_TABABLE: u32 = 4;
+pub const EE_SCREENS_RCV_MOUSE_L_DOWN: u32 = 5;
+pub const EE_SCREENS_RCV_MOUSE_L_UP: u32 = 6;
+pub const EE_SCREENS_RCV_MOUSE_L_DOUBLE: u32 = 7;
+pub const EE_SCREENS_RCV_MOUSE_MOVE: u32 = 8;
+pub const EE_SCREENS_RCV_MOUSE_R_DOWN: u32 = 9;
+pub const EE_SCREENS_RCV_MOUSE_R_UP: u32 = 10;
+pub const EE_SCREENS_RCV_SET_LOCATION: u32 = 11;
+
+/// The virtuals `kind` overrides, a bit per `EE_SCREENS_RCV_*` (the others run the toolkit's base, or the pure
+/// slots' 0).
+pub const fn rc_mask(kind: u32) -> u32 {
+    const fn bits(v: &[u32]) -> u32 {
+        let mut m = 0;
+        let mut i = 0;
+        while i < v.len() {
+            m |= 1 << v[i];
+            i += 1;
+        }
+        m
+    }
+    match kind {
+        EE_SCREENS_RC_PING => bits(&[EE_SCREENS_RCV_DRAW_POLYGONS, EE_SCREENS_RCV_GET_TABABLE]),
+        EE_SCREENS_RC_PORTRAIT => bits(&[
+            EE_SCREENS_RCV_DRAW_POLYGONS,
+            EE_SCREENS_RCV_DRAW_TEXT,
+            EE_SCREENS_RCV_HELP_STRING,
+            EE_SCREENS_RCV_MOUSE_L_DOWN,
+            EE_SCREENS_RCV_MOUSE_MOVE,
+            EE_SCREENS_RCV_MOUSE_R_DOWN,
+        ]),
+        EE_SCREENS_RC_SELECT_UNITS | EE_SCREENS_RC_TRIGGER_SELECT_UNITS => {
+            let base = bits(&[
+                EE_SCREENS_RCV_GET_TABABLE,
+                EE_SCREENS_RCV_COPY_DATA,
+                EE_SCREENS_RCV_DRAW_POLYGONS,
+                EE_SCREENS_RCV_MOUSE_L_UP,
+                EE_SCREENS_RCV_MOUSE_L_DOUBLE,
+                EE_SCREENS_RCV_MOUSE_MOVE,
+            ]);
+            if kind == EE_SCREENS_RC_TRIGGER_SELECT_UNITS {
+                base | bits(&[EE_SCREENS_RCV_MOUSE_R_DOWN, EE_SCREENS_RCV_MOUSE_R_UP])
+            } else {
+                base
+            }
+        }
+        EE_SCREENS_RC_COMMAND_UNITS => bits(&[
+            EE_SCREENS_RCV_GET_TABABLE,
+            EE_SCREENS_RCV_COPY_DATA,
+            EE_SCREENS_RCV_DRAW_POLYGONS,
+            EE_SCREENS_RCV_MOUSE_L_DOUBLE,
+            EE_SCREENS_RCV_MOUSE_MOVE,
+            EE_SCREENS_RCV_MOUSE_R_UP,
+        ]),
+        EE_SCREENS_RC_MINI_MAP => bits(&[
+            EE_SCREENS_RCV_COPY_DATA,
+            EE_SCREENS_RCV_DRAW_POLYGONS,
+            EE_SCREENS_RCV_SET_LOCATION,
+            EE_SCREENS_RCV_MOUSE_L_DOWN,
+            EE_SCREENS_RCV_MOUSE_L_UP,
+            EE_SCREENS_RCV_MOUSE_MOVE,
+            EE_SCREENS_RCV_MOUSE_R_DOWN,
+            EE_SCREENS_RCV_MOUSE_R_UP,
+        ]),
+        _ => 0,
+    }
+}
+
+/// The control class of a Rust control of the kind (`EEUIRustControl`'s constructor sets the control's
+/// `EeUiControlKind`, LLE/UI round 10).
+#[no_mangle]
+pub extern "C" fn ee_screens_rc_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKind {
+    use ee_ui::controlobj::EeUiControlKind as C;
+    match kind {
+        EE_SCREENS_RC_PING => C::Ping,
+        EE_SCREENS_RC_PORTRAIT => C::Portrait,
+        EE_SCREENS_RC_SELECT_UNITS | EE_SCREENS_RC_TRIGGER_SELECT_UNITS => C::SelectUnits,
+        EE_SCREENS_RC_COMMAND_UNITS => C::CommandUnits,
+        EE_SCREENS_RC_MINI_MAP => C::MiniMap,
+        _ => C::RustControl,
+    }
+}
+
+/// The control class of an upgrade button of the kind (`EEUIBUpgrade`'s constructor).
+#[no_mangle]
+pub extern "C" fn ee_screens_upk_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKind {
+    use crate::screens::upgrade::{EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPK_STATUS_BAR};
+    use ee_ui::controlobj::EeUiControlKind as C;
+    match kind {
+        EE_SCREENS_UPK_ATTRIBUTE => C::Attribute,
+        EE_SCREENS_UPK_STATUS_BAR => C::MgStatusBar,
+        _ => C::Upgrade,
+    }
+}
+
+/// `EEUIRustControl`'s override mask for `kind` (its constructor stores it).
+#[no_mangle]
+pub extern "C" fn ee_screens_rc_mask(kind: u32) -> u32 {
+    rc_mask(kind)
+}
+
 pub const EE_SCREENS_HC_HIDDEN: i64 = 0;
 pub const EE_SCREENS_HC_SHOWN: i64 = 1;
 

@@ -173,7 +173,7 @@ extern "C" fn tick() -> EeGfxEffectTick {
         tick_seconds: hd(O::FwTickSeconds, 0, &[], &[]),
         tick_time: hd(O::FwTickTime, 0, &[], &[]),
         game_time_bits: game_time_bits(game_time),
-        free_camera: h(O::FxFreeCamera, 0, &[]) != 0,
+        free_camera: super::globals::get!(gFreeCamera),
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: hd(O::FwWorldSpeed, 0, &[], &[]),
         game_time,
@@ -228,7 +228,7 @@ extern "C" fn set_scaled_model(ask: *mut c_void, model: EeGfxModel) {
     h(O::FwCxSetScaledModel, ask_complex(ask), &[model as usize as i64]);
 }
 extern "C" fn draw_blood(_: *mut c_void) -> bool {
-    h(O::FxDrawBlood, 0, &[]) != 0
+    super::global_objects::pref().mShowBlood
 }
 extern "C" fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
     h(O::FwTileBlocked, 0, &[x as i64, y as i64]) != 0

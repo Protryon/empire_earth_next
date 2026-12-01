@@ -181,6 +181,15 @@ pub const EE_SCREENS_SEFMX_POST_405: u32 = 114;
 /// the thread p0's `mThread->Post(i0, p2, NULL, true)`.
 pub const EE_SCREENS_SEFMX_REFERENCE: u32 = 5000;
 pub const EE_SCREENS_SEFMX_THREAD_POST: u32 = 5001;
+/// The editor events' statements made in C++ (editor_tabsx.rs `sex`: this plus the `EE_SCREENS_SEX_*` op, p0 the
+/// object, p1 the form): `new EEACenterCamera`, its unit and location, the save and test actions, the exit question.
+pub const EE_SCREENS_SEFMX_SEX: u32 = 6000;
+/// The elevation tab's statements made in C++ (editor_tabsx.rs `seelx`: this plus the `EE_SCREENS_SEELX_*` op, p1 the
+/// form): its paint control, its two sliders and the slider's label event, the mouse's x and y, the font's height.
+pub const EE_SCREENS_SEFMX_SEELX: u32 = 6200;
+/// `gUserInterface->OpenCivilizationBuilder(&the form p1's mC1A0, true)` (the editor event's
+/// `EE_SCREENS_SE_OP_OPEN_CIV_BUILDER`).
+pub const EE_SCREENS_SEFMX_OPEN_CIV_BUILDER: u32 = 6100;
 /// `gWorld.RebuildActiveUnits()`; `gUIManager->mInScenarioEditor == true`.
 pub const EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS: u32 = 117;
 pub const EE_SCREENS_SEFMX_IN_EDITOR: u32 = 118;
@@ -755,7 +764,7 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             st(x, EE_SCREENS_SEFMX_FREE_CAMERA, [0; 3], [1, 0, 0, 0], none);
             st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [1, 0, 0, 0], none);
             *f = view(x);
-            st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, 1024.0, 606.0]);
+            st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, editor_width(), 606.0]);
             on(x, EE_SCREENS_SEFMX_B529066_OFF, 0, 0);
             on(x, EE_SCREENS_SEFMX_FOLLOWING_OFF, 0, 0);
             on(x, EE_SCREENS_SEFMX_B529068_OFF, 0, 0);
@@ -964,9 +973,10 @@ mod sys {
     }
 }
 
-/// A statement that only reads or stores a member of a Rust record (were `ee_screenscpp_sefmx` cases): the unit
-/// p0's editor selection (set to i0 != 0), `gUIManager->mInScenarioEditor`, the scenario's camera move flag
-/// (cleared); None for the C++'s.
+/// A statement that only reads or stores a member of a Rust record or calls Rust (were `ee_screenscpp_sefmx` cases):
+/// the unit p0's editor selection (set to i0 != 0), `gUIManager->mInScenarioEditor`, the scenario's camera move flag
+/// (cleared), the graphics thread's render objects (cleared, the UI's pushed, all posted; the terrain's grid mode
+/// stepped, backwards for i0 != 0), the fade in; None for the C++'s.
 #[cfg(not(test))]
 fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_MANAGER_FIELDS};
@@ -983,6 +993,15 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
                 (*(element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize as *mut EeScenarioManagerFields))
                     .mIsMovingCamera = false;
             }
+            EE_SCREENS_SEFMX_CLEAR_RENDER => crate::rts::render_objects::post_clear(),
+            EE_SCREENS_SEFMX_PUSH_BASE_RENDER => {
+                crate::rts::render_objects::post_push(crate::rts::render_objects::USER_INTERFACE)
+            }
+            EE_SCREENS_SEFMX_POST_GRAPHICS_ALL => {
+                crate::gamecpp::render_object::ee_gamecpp_ro_post_render_objects(true)
+            }
+            EE_SCREENS_SEFMX_GRID => crate::rts::render_objects::step_grid_mode(i[0] != 0),
+            EE_SCREENS_SEFMX_FADE_IN => crate::rts::render_objects::post_fade_in(0),
             _ => return None,
         }
     }

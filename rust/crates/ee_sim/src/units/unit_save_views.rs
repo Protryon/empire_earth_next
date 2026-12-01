@@ -328,7 +328,13 @@ fn load_set(unit: u64, index: u32, io: &EeUnitsUnitSaveIo) -> bool {
             };
             (l.complex_launcher_class, class)
         }
-        EE_UNITS_UNIT_LOAD_SET_PATROL_GROUP => (l.complex_patrol_group, saved_pointer(v)),
+        EE_UNITS_UNIT_LOAD_SET_PATROL_GROUP => (
+            crate::world::heads::complex_member(std::mem::offset_of!(
+                crate::world::unit_fields::EeUnitsComplexUnitFields,
+                mPatrolGroup
+            )),
+            saved_pointer(v),
+        ),
         EE_UNITS_UNIT_LOAD_SET_PREVIOUS_PART => (l.complex_previous_part, as_pointer(v)),
         EE_UNITS_UNIT_LOAD_SET_NEXT_PART => (l.complex_next_part, as_pointer(v)),
         EE_UNITS_UNIT_LOAD_SET_HOME_BASE => (l.complex_home_base, as_pointer(v)),

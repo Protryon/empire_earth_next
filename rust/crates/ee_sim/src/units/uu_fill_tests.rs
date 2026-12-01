@@ -118,23 +118,3 @@ fn attach_point_walks_the_chain_at_sound_frame_0() {
     approach_attach_point(&mut m, 1);
     assert!(!m.codes().contains(&EE_UNITS_LF_LIST_TAG_POINT));
 }
-
-#[test]
-fn location_screen_checks_in_order() {
-    let mut m = Mock::default();
-    m.by_op.insert(EE_UNITS_LF_SCREEN_ON_MAP, 1);
-    assert!(!location_screen(&mut m, 9, 1, 1));
-    assert_eq!(m.codes(), vec![EE_UNITS_LF_SCREEN_ON_MAP, EE_UNITS_LF_TILE_AT_LOCATION]);
-    let mut m = Mock::default();
-    m.by_op.insert(EE_UNITS_LF_SCREEN_AREA, 4);
-    m.by_op.insert(EE_UNITS_LF_MAP_WIDTH, 10);
-    m.by_op.insert(EE_UNITS_LF_MAP_HEIGHT, 10);
-    m.by_op.insert(EE_UNITS_LF_SCREEN_WATER, 1);
-    m.by_op.insert(EE_UNITS_LF_CONTINENT_OF, 4);
-    assert!(location_screen(&mut m, 9, 1, 1));
-    assert_eq!(m.log.last().unwrap(), &(EE_UNITS_LF_CONTINENT_OF, 0, 2, 1));
-    // a negative tile is off the grid (the unsigned comparison)
-    assert!(!location_screen(&mut m, 9, -1, 1));
-    let mut m = Mock::default();
-    assert!(location_screen(&mut m, 9, 1, 1));
-}

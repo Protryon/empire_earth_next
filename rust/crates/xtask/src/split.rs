@@ -41,6 +41,9 @@ pub const CPP_VALUES: &[(&str, &str, &str)] = &[
     ("EeGeColor", "GEColor", "lle/GEColor.h"),
     ("EeU2DPointLong", "U2DPoint<long>", "lle/U2DPoint.h"),
     ("EeU2DPointFloat", "U2DPoint<float>", "lle/U2DPoint.h"),
+    // the string handles (LLE/UI round 5: one pointer to a Rust-owned record)
+    ("EeUStringObj", "UString", "lle/UString.h"),
+    ("EeUWideStringObj", "UWideString", "lle/UWideString.h"),
 ];
 
 /// The lle math headers a records header that uses a C++ value class includes first, in the engine's order (they
@@ -83,8 +86,16 @@ fn code_part(line: &str) -> &str {
     line.split("//").next().unwrap_or("")
 }
 
+/// A comment, or a conditional around an item (`#if defined(_WIN32)` .. `#endif`, cbindgen's `[defines]` for a
+/// `#[cfg]`): no part of the item's code.
 fn is_comment(line: &str) -> bool {
-    line.trim_start().starts_with("//")
+    let line = line.trim_start();
+    line.starts_with("//") || ["#if", "#else", "#elif", "#endif"].iter().any(|d| line.starts_with(d))
+}
+
+/// Whether an item's lines are inside a conditional (cbindgen's `[defines]`).
+fn is_conditional(lines: &[String]) -> bool {
+    lines.first().is_some_and(|l| l.starts_with("#if"))
 }
 
 /// Cuts lines into items at the blank lines outside braces.
@@ -211,7 +222,15 @@ pub fn parse(text: &str) -> Result<Parsed, String> {
         if chunk.iter().find(|l| !is_comment(l)).is_some_and(|l| l.starts_with("static_assert")) {
             continue; // a records header's checks of the C++ value classes
         }
-        types.push(Item { name: type_name(&chunk)?, function: false, lines: chunk });
+        let name = type_name(&chunk)?;
+        // one item per platform (`#[cfg(windows)]` and `#[cfg(not(windows))]`, each in its `#if`): one item here
+        if let Some(last) = types.last_mut().filter(|l: &&mut Item| l.name == name && is_conditional(&l.lines)) {
+            if is_conditional(&chunk) {
+                last.lines.extend(chunk);
+                continue;
+            }
+        }
+        types.push(Item { name, function: false, lines: chunk });
     }
     let mut functions = Vec::new();
     if let (Some(open), Some(close)) = (open, close) {

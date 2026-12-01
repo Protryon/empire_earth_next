@@ -25,61 +25,37 @@ use super::player_ops::{self as ops, cpev, plce, FavoriteClass};
 use super::save::{self, EeCpLoaded};
 use super::timers::{EE_CP_STATE_PUSH_PLAYER, EE_CP_STATE_PUSH_ZONE, EE_CP_STATE_ZONE, EE_CP_STATE_ZONES};
 use crate::app::capture_record;
+use crate::units::player_kind as pk;
 use crate::units::player_save::{
     EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_WRITE_LONG,
 };
-use crate::world::layout::layout;
 use crate::world::player_fields::EeUnitsPlayerSaved;
 use crate::world::tech_view::NodeView;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 
 // ---- the player host's operations (EEComputerPlayer.cpp ee_cp_player_host; `a`, `b` units, players or C++ objects)
-/// `EEPlayer::AddResource(v0, v1)`
-pub const EE_CP_PLAYER_BASE_ADD_RESOURCE: i32 = 340;
-/// `EECPNextGetState(player)` (made when missing)
-pub const EE_CP_PLAYER_NEXT_STATE_GET: i32 = 342;
-/// `EEPlayer::CanProduce(v0, v1, v2, v3, v4, (UWideString*)a)`
-pub const EE_CP_PLAYER_BASE_CAN_PRODUCE: i32 = 344;
-/// `EEPlayer::UnitCompleted(a)`, `UnitPlaced(a)`, `UnitTaken(a, v0)`
-pub const EE_CP_PLAYER_BASE_UNIT_COMPLETED: i32 = 345;
-pub const EE_CP_PLAYER_BASE_UNIT_PLACED: i32 = 346;
-pub const EE_CP_PLAYER_BASE_UNIT_TAKEN: i32 = 347;
-/// `EEPlayer::DamageTaken(v0, v1, a)`
-pub const EE_CP_PLAYER_BASE_DAMAGE_TAKEN: i32 = 348;
-/// `gCPTraceOn`
-pub const EE_CP_PLAYER_TRACE_ON: i32 = 351;
 /// `IsAlly((EEPlayer*)a)`
 pub const EE_CP_PLAYER_IS_ALLY: i32 = 353;
-/// the epoch `v0`'s kind-7 media loaded (`v1` 1) or unloaded; `EEPlayer::EpochMediaLoaded(v0)`, `..Unloaded(v0)`
+/// the epoch `v0`'s kind-7 media loaded (`v1` 1) or unloaded
 pub const EE_CP_PLAYER_EPOCH_MEDIA: i32 = 354;
-pub const EE_CP_PLAYER_BASE_EPOCH_MEDIA_LOADED: i32 = 355;
-pub const EE_CP_PLAYER_BASE_EPOCH_MEDIA_UNLOADED: i32 = 356;
 /// the epoch `v0`'s `ResearchKind(7, true)` (an epoch node)
 pub const EE_CP_PLAYER_EPOCH_RESEARCH: i32 = 357;
-/// `mCivilizationFile`'s text; the scratch name set to `(const char*)a`, applied (`EEApplyCivilizationFile`), stored
-pub const EE_CP_PLAYER_CIV_NAME: i32 = 358;
+/// the scratch name set to `(const char*)a`, applied (`EEApplyCivilizationFile`), stored
 pub const EE_CP_PLAYER_CIV_SET_NAME: i32 = 359;
 pub const EE_CP_PLAYER_CIV_APPLY: i32 = 360;
 pub const EE_CP_PLAYER_CIV_STORE: i32 = 361;
 /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
 pub const EE_CP_PLAYER_SPACE_MAP: i32 = 362;
-/// `EEPlayer::UnitsSwapped(*(std::vector<EEPUnitSwap>*)a)`; `EEPlayer::Clear()`
-pub const EE_CP_PLAYER_BASE_UNITS_SWAPPED: i32 = 363;
-pub const EE_CP_PLAYER_BASE_CLEAR: i32 = 364;
-/// `EEPlayer::RepairPointers(v0, v1)`; `gDeferComputerPlayerRestore`
-pub const EE_CP_PLAYER_BASE_REPAIR: i32 = 365;
+/// `gDeferComputerPlayerRestore`
 pub const EE_CP_PLAYER_DEFER_RESTORE: i32 = 366;
 /// unit `a`'s class `CanMoveOnTerrain(a, v0)`; `AddStrandedUnit(a)`
 pub const EE_CP_PLAYER_CAN_MOVE_ON: i32 = 367;
 pub const EE_CP_PLAYER_ADD_STRANDED: i32 = 368;
 /// unit `a`'s `QueueGoal(NewLocation(f0, f1, f2, false, true, false, 0, false, false), 0)`
 pub const EE_CP_PLAYER_QUEUE_LOCATION: i32 = 369;
-/// `DetachUnitFromAI(a)` (the virtual)
-pub const EE_CP_PLAYER_DETACH: i32 = 370;
-/// the tech tree's current epoch's `mCurrentSOL = 0`; `EEPlayer::EpochReached(v0)`
+/// the tech tree's current epoch's `mCurrentSOL = 0`
 pub const EE_CP_PLAYER_RESET_SOL: i32 = 371;
-pub const EE_CP_PLAYER_BASE_EPOCH_REACHED: i32 = 372;
 /// `mEpochEnd - mEpochStart + 1`; `gPhysics->GetRandom(v0, v1)`
 pub const EE_CP_PLAYER_EPOCH_SPAN: i32 = 373;
 pub const EE_CP_PLAYER_RANDOM_RANGE: i32 = 374;
@@ -91,10 +67,6 @@ pub const EE_CP_PLAYER_FILE_OPEN: i32 = 377;
 pub const EE_CP_PLAYER_SAVE_PRIMITIVE: i32 = 379;
 /// `EEEpochCount()`
 pub const EE_CP_PLAYER_EPOCH_COUNT: i32 = 380;
-/// `EEPlayer::TakeResource(v0, v1)`; `Pay((EETechnology*)a, v0, f0)`; `PayImprovement((EEUnitClass*)a, v0)`
-pub const EE_CP_PLAYER_BASE_TAKE_RESOURCE: i32 = 382;
-pub const EE_CP_PLAYER_BASE_PAY: i32 = 383;
-pub const EE_CP_PLAYER_BASE_PAY_IMPROVEMENT: i32 = 384;
 /// class `a`'s `IsBuilding()`, `IsTransport()`, `IsDropSite()`, `IsPriest()`, `FliesOver()`
 pub const EE_CP_PLAYER_CLASS_IS_BUILDING: i32 = 387;
 pub const EE_CP_PLAYER_CLASS_IS_TRANSPORT: i32 = 388;
@@ -104,23 +76,11 @@ pub const EE_CP_PLAYER_CLASS_FLIES_OVER: i32 = 391;
 /// `EEPlayer::GetPopulationLimit(v0)`, `EEPlayer::CanAfford((EETechTreeNode*)a, v0, v1)`
 pub const EE_CP_PLAYER_BASE_POP_LIMIT_OF: i32 = 392;
 pub const EE_CP_PLAYER_BASE_CAN_AFFORD: i32 = 393;
-/// `gWorld.mGameOptions.mResources`, `mIsScenarioGame`, `gGameOptions.mLoadType`
-pub const EE_CP_PLAYER_GAME_RESOURCES: i32 = 394;
-pub const EE_CP_PLAYER_SCENARIO_GAME: i32 = 395;
-pub const EE_CP_PLAYER_LOAD_TYPE: i32 = 396;
 /// `gWorld.mMap->ExploreUnseen(player)`
 pub const EE_CP_PLAYER_EXPLORE_UNSEEN: i32 = 397;
-/// `EECPEngineName(player)` appended to the `Vec<u8>` `a`; `EECPEngineSeesAll(player)`,
-/// `EECPEngineFillsGarrison(player)`
-pub const EE_CP_PLAYER_ENGINE_NAME: i32 = 398;
-pub const EE_CP_PLAYER_ENGINE_SEES_ALL: i32 = 399;
-pub const EE_CP_PLAYER_ENGINE_FILLS_GARRISON: i32 = 430;
 /// `gCPBehaviors`; `EEDifficultyAILevel(gWorld.mLobbyOptions.mDifficulty)`
 pub const EE_CP_PLAYER_BEHAVIORS: i32 = 403;
 pub const EE_CP_PLAYER_AI_LEVEL: i32 = 404;
-/// `EECPNextDeleteState(player)`, `EECPUnitsDelete(player)`
-pub const EE_CP_PLAYER_NEXT_DELETE: i32 = 405;
-pub const EE_CP_PLAYER_UNITS_DELETE: i32 = 406;
 /// unit `a`'s goal queue 0's size; `GetGoalState()`'s kind (-1: none); `IsRepairable()`
 pub const EE_CP_PLAYER_GOAL_COUNT: i32 = 407;
 pub const EE_CP_PLAYER_GOAL_STATE_KIND: i32 = 408;
@@ -149,8 +109,6 @@ pub const EE_CP_PLAYER_SET_HAS: i32 = 426;
 pub const EE_CP_PLAYER_NODE_OBSOLETE: i32 = 427;
 /// `GetTotalPopulation(v0, v1)`
 pub const EE_CP_PLAYER_TOTAL_POPULATION: i32 = 429;
-/// `gPhysics->mGameTime`
-pub const EE_CP_PLAYER_GAME_TIME: i32 = 428;
 
 /// One `EEPUnitSwap` (`mOld`, `mNew`).
 #[repr(C)]
@@ -160,6 +118,25 @@ pub struct EeCpUnitSwap {
 }
 
 /// The kind-of-host dispatch ([`pg`]'s): the player's operations from 300, the centres' from 100, the placement's.
+/// The AI manifest's flags of a seat (ee_game ai_host.rs: the manifest is ee_game's).
+/// cbindgen:ignore
+mod manifest {
+    use std::ffi::c_void;
+    #[cfg(not(test))]
+    extern "C" {
+        pub(super) fn ee_cp_engine_sees_all(cp: *mut c_void) -> bool;
+        pub(super) fn ee_cp_engine_fills_garrison(cp: *mut c_void) -> bool;
+    }
+    #[cfg(test)]
+    pub(super) unsafe fn ee_cp_engine_sees_all(_cp: *mut c_void) -> bool {
+        false
+    }
+    #[cfg(test)]
+    pub(super) unsafe fn ee_cp_engine_fills_garrison(_cp: *mut c_void) -> bool {
+        false
+    }
+}
+
 fn call(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
     // SAFETY: the C++ switches read the live objects the bodies hand them
     unsafe { pg::host_call(ctx, op, a, b, io) }
@@ -242,7 +219,9 @@ impl Cp {
         unsafe { PlayerView::of(&t, self.me()) }.and_then(|p| p.tech_tree()).map(|tree| tree.current_epoch())
     }
     fn now(&self) -> c_ulong {
-        self.q(EE_CP_PLAYER_GAME_TIME, 0, 0, &[]) as c_ulong
+        // gPhysics->mGameTime
+        let t = unsafe { WorldRead::begin() };
+        WorldView::global(&t).map_or(0, |w| w.game_time()) as c_ulong
     }
     fn loading(&self) -> bool {
         let t = unsafe { WorldRead::begin() };
@@ -269,7 +248,7 @@ impl Cp {
         unsafe { (*super::objects::objects_of(self.me())).mUnitsState }
     }
     fn trace_on(&self) -> bool {
-        self.on(EE_CP_PLAYER_TRACE_ON)
+        crate::ai::personality::trace_on()
     }
     /// `EECPUnitsReflexOn(player, name)`
     fn reflex_on(&self, name: &CStr) -> bool {
@@ -307,7 +286,6 @@ impl Cp {
 /// # Safety
 /// `player` is a live `EEComputerPlayer`'s `EEPlayer*`.
 pub unsafe fn ctx_of(player: u64) -> EeCpPlaceCtx {
-    let l = layout();
     // SAFETY: the caller's contract (its `EECPPlacement` is the record `EeCpPlacementObj`: EEWorldLayout.cpp checks
     // it); the layout's offsets are the build's
     unsafe {
@@ -322,7 +300,7 @@ pub unsafe fn ctx_of(player: u64) -> EeCpPlaceCtx {
         EeCpPlaceCtx {
             player,
             player_id,
-            fields: (player as usize + l.cp_fields as usize) as *mut EeCpFields,
+            fields: crate::cp::fields::fields_of(player as u64),
             town,
             placement: rust,
             capture: u8::from(capture_record::active()),
@@ -421,8 +399,15 @@ pub unsafe extern "C" fn ee_cp_pl_destroy(player: u64) {
     unsafe { pg::ee_cp_lists_free(&cp.ctx) };
     // SAFETY: the player's placement, made by `placement_new`
     unsafe { placement_delete(player) };
-    cp.q(EE_CP_PLAYER_NEXT_DELETE, 0, 0, &[]);
-    cp.q(EE_CP_PLAYER_UNITS_DELETE, 0, 0, &[]);
+    // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
+    let o = crate::cp::objects::objects_of(player);
+    // SAFETY: the player's own states, not used again
+    unsafe {
+        crate::ai::next_game::ee_ai_next_state_free(
+            std::mem::replace(&mut (*o).mNextState, std::ptr::null_mut()).cast(),
+        );
+        crate::ai::units_bind::ee_ai_units_state_free(std::mem::replace(&mut (*o).mUnitsState, std::ptr::null_mut()));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -481,7 +466,7 @@ unsafe extern "C" fn attack_random(ctx: *mut c_void, min: c_long, max: c_long) -
 pub unsafe extern "C" fn ee_cp_pl_set_next_attack_time(player: u64, time: c_ulong) {
     let cp = Cp::of(player);
     let epochs = cp.q(EE_CP_PLAYER_EPOCH_SPAN, 0, 0, &[]) as c_long;
-    let deathmatch = is_deathmatch(&cp);
+    let deathmatch = is_deathmatch();
     // SAFETY: the player's record; the context lives for the call
     unsafe {
         super::ffi::ee_cp_set_next_attack_time(
@@ -495,17 +480,10 @@ pub unsafe extern "C" fn ee_cp_pl_set_next_attack_time(player: u64, time: c_ulon
     }
 }
 
-fn is_deathmatch(cp: &Cp) -> bool {
-    cp.q(EE_CP_PLAYER_GAME_RESOURCES, 0, 0, &[]) == 4 && !cp.on(EE_CP_PLAYER_SCENARIO_GAME)
-}
-
-/// `IsDeathmatch`: a deathmatch game (resources 4, not a scenario).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_is_deathmatch(player: u64) -> bool {
-    is_deathmatch(&Cp::of(player))
+/// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
+pub fn is_deathmatch() -> bool {
+    let options = crate::world::view::world_options(false);
+    options.mResources == 4 && !options.mIsScenarioGame
 }
 
 /// `DetachUnitFromAI`: the unit marked detached, its AI state 290008.
@@ -534,7 +512,7 @@ pub unsafe extern "C" fn ee_cp_pl_detach_unit(unit: u64) {
 #[no_mangle]
 pub unsafe extern "C" fn ee_cp_pl_add_resource(player: u64, index: c_long, amount: c_long) {
     let cp = Cp::of(player);
-    cp.q(EE_CP_PLAYER_BASE_ADD_RESOURCE, 0, 0, &[index as i64, amount as i64]);
+    pk::own_add_resource(player, index, amount);
     if cp.trace_on() {
         crate::ai::next_game::trace::ee_ai_trace_income(cp.ctx.player_id as c_ulong, index, amount);
     }
@@ -552,7 +530,7 @@ pub unsafe extern "C" fn ee_cp_pl_add_resource(player: u64, index: c_long, amoun
 #[no_mangle]
 pub unsafe extern "C" fn ee_cp_pl_take_resource(player: u64, index: c_long, amount: c_long) {
     if amount > 0 {
-        Cp::of(player).q(EE_CP_PLAYER_BASE_TAKE_RESOURCE, 0, 0, &[index as i64, amount as i64]);
+        pk::own_take_resource(player, index, amount);
     }
 }
 
@@ -684,8 +662,7 @@ pub unsafe extern "C" fn ee_cp_pl_can_produce(
     s.i(tech as i64).i(class as i64).i(count as i64).i(check_cost as i64).i(wonder_mode as i64);
     let mut r = true;
     if !(0..15).contains(&tech) {
-        let v = [tech as i64, class as i64, count as i64, check_cost as i64, wonder_mode as i64];
-        r = cp.q(EE_CP_PLAYER_BASE_CAN_PRODUCE, reason, 0, &v) != 0;
+        r = pk::own_can_produce(player, tech, class, count, check_cost, wonder_mode, reason);
         if r {
             let mut io = io();
             io.v[0] = tech as i64;
@@ -725,7 +702,7 @@ pub unsafe extern "C" fn ee_cp_pl_unit_placed(player: u64, unit: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_PLACED);
     s.u(unit);
-    cp.q(EE_CP_PLAYER_BASE_UNIT_PLACED, unit, 0, &[]);
+    pk::own_unit(player, 1, unit, false);
     on_unit(&cp, 3, unit); // created
     if cp.fields().mActive {
         unit_added(&cp, unit);
@@ -741,7 +718,7 @@ pub unsafe extern "C" fn ee_cp_pl_unit_completed(player: u64, unit: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_COMPLETED);
     s.u(unit);
-    cp.q(EE_CP_PLAYER_BASE_UNIT_COMPLETED, unit, 0, &[]);
+    pk::own_unit(player, 3, unit, false);
     on_unit(&cp, 4, unit); // built
     if land_building(unit) {
         // SAFETY: the player's context
@@ -758,7 +735,7 @@ pub unsafe extern "C" fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bo
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_TAKEN);
     s.u(unit).i(swapped as i64);
-    cp.q(EE_CP_PLAYER_BASE_UNIT_TAKEN, unit, 0, &[swapped as i64]);
+    pk::own_unit(player, 2, unit, swapped);
     let units = cp.units_state();
     if !units.is_null() && unit != 0 && !swapped {
         // SAFETY: the player's live units state; a live unit
@@ -841,7 +818,7 @@ pub unsafe extern "C" fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpU
             unsafe { pg::ee_cp_centers_adopt(&cp.ctx, w.new) };
         }
     }
-    cp.q(EE_CP_PLAYER_BASE_UNITS_SWAPPED, vector, 0, &[]);
+    pk::own_units_swapped(player, swaps.as_ptr() as *const c_void, swaps.len(), vector);
 }
 
 /// `UnitStranded`: the unit referenced and queued to be killed at the next update.
@@ -890,7 +867,7 @@ pub unsafe extern "C" fn ee_cp_pl_damage_taken(player: u64, attacker: c_long, am
     let s = cp.scope(cpev::DAMAGE_TAKEN);
     s.i(attacker as i64).i(amount as i64).u(unit);
     let category = class_of(unit, |c| c.category()).unwrap_or(0) as c_ulong;
-    cp.q(EE_CP_PLAYER_BASE_DAMAGE_TAKEN, unit, 0, &[attacker as i64, amount as i64]);
+    pk::own_damage_taken(player, attacker, amount);
     cp.fields().mLastDamagedTime = cp.now() as _;
     let units = cp.units_state();
     if !units.is_null() && unit != 0 {
@@ -984,7 +961,7 @@ pub unsafe extern "C" fn ee_cp_pl_pay_improvement(player: u64, class: u64, impro
     // SAFETY: as above
     let unit_type = unsafe { ClassView::of(&t, class) }.map_or(-1, |c| c.unit_type() as c_long);
     s.i(unit_type as i64).i(improvement as i64);
-    cp.q(EE_CP_PLAYER_BASE_PAY_IMPROVEMENT, class, 0, &[improvement as i64]);
+    pk::own_pay_improvement(player, class, improvement);
 }
 
 /// `Pay`: epoch advances are free with the epochs cheat; with the trace, what the payment bought (TEST ONLY).
@@ -999,7 +976,7 @@ pub unsafe extern "C" fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: c_long,
         return;
     }
     if !cp.trace_on() {
-        cp.qf(EE_CP_PLAYER_BASE_PAY, tech, &[unit_type as i64], &[fraction]);
+        pk::own_pay(player, tech, unit_type, fraction);
         return;
     }
     let caps = || {
@@ -1008,7 +985,7 @@ pub unsafe extern "C" fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: c_long,
         [c[2], c[3], c[4], c[5], c[6]]
     };
     let before = caps();
-    cp.qf(EE_CP_PLAYER_BASE_PAY, tech, &[unit_type as i64], &[fraction]);
+    pk::own_pay(player, tech, unit_type, fraction);
     let after = caps();
     let cost: [c_long; 5] = std::array::from_fn(|r| before[r].wrapping_sub(after[r]));
     let t = unsafe { WorldRead::begin() };
@@ -1136,7 +1113,8 @@ fn send_to_nearest_base(cp: &Cp, unit: u64) {
         unsafe { crate::units::uu_ffi::ee_units_uu_dock_ship_placement(&point, class, sorted[0].0, 0, 1, &mut m) };
     if found != 0 {
         cp.qf(EE_CP_PLAYER_QUEUE_LOCATION, unit, &[], &[m[0][3], m[1][3], m[2][3]]);
-        cp.q(EE_CP_PLAYER_DETACH, unit, 0, &[]);
+        // SAFETY: a live complex unit
+        unsafe { ee_cp_pl_detach_unit(unit) };
     }
 }
 
@@ -1229,7 +1207,6 @@ pub unsafe extern "C" fn ee_cp_pl_epoch_reached(player: u64, epoch: c_long) {
     if real {
         enter_epoch(&cp, epoch);
     }
-    cp.q(EE_CP_PLAYER_BASE_EPOCH_REACHED, 0, 0, &[epoch as i64]);
 }
 
 /// `EpochMediaLoaded` (`loaded`) and `EpochMediaUnloaded`: a real epoch's kind-7 media, then the player's.
@@ -1242,12 +1219,11 @@ pub unsafe extern "C" fn ee_cp_pl_epoch_media(player: u64, epoch: c_long, loaded
     if cp.is_epoch(epoch as i64) {
         cp.q(EE_CP_PLAYER_EPOCH_MEDIA, 0, 0, &[epoch as i64, loaded as i64]);
     }
-    let base = if loaded { EE_CP_PLAYER_BASE_EPOCH_MEDIA_LOADED } else { EE_CP_PLAYER_BASE_EPOCH_MEDIA_UNLOADED };
-    cp.q(base, 0, 0, &[epoch as i64]);
 }
 
 fn civ_name(cp: &Cp) -> Vec<u8> {
-    let p = cp.q(EE_CP_PLAYER_CIV_NAME, 0, 0, &[]) as usize as *const c_char;
+    // SAFETY: the player's record (`mCivilizationFile`'s text, NULL for none)
+    let p = unsafe { &(*crate::units::player_objects::names_of(cp.me())).mCivilizationFile }.string() as *const c_char;
     if p.is_null() {
         return Vec::new();
     }
@@ -1259,7 +1235,7 @@ fn choose_civilization(cp: &Cp) {
     let s = cp.scope(cpev::CHOOSE_CIVILIZATION);
     let epoch = cp.current_epoch().unwrap_or(100000) as i32;
     let map = cp.q(pg::EE_CP_PLACE_HAS_MAP, 0, 0, &[]) != 0;
-    let waterless = map && cp.q(pg::EE_CP_PLACE_MAP_FLAGS, 0, 0, &[]) & ops::MAP_WATERLESS == ops::MAP_WATERLESS;
+    let waterless = map && i64::from(pg::map_characteristics()) & ops::MAP_WATERLESS == ops::MAP_WATERLESS;
     let space = map && cp.on(EE_CP_PLAYER_SPACE_MAP);
     // SAFETY: the player's context
     let name = unsafe { pg::ee_cp_choose_civilization(&cp.ctx, epoch, waterless, space) };
@@ -1288,10 +1264,12 @@ fn trace_start(cp: &Cp) {
     let (difficulty, cheating, cost100, aggression) =
         (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as c_long);
     let extra = if crate::ai::personality::cheat_on(id, ops::CHEAT_EXTRA as c_long) { f.mExtraResources } else { 0 };
-    let mut engine: Vec<u8> = Vec::new();
-    cp.q(EE_CP_PLAYER_ENGINE_NAME, &mut engine as *mut Vec<u8> as u64, 0, &[]);
-    let sees_all = if cp.on(EE_CP_PLAYER_ENGINE_SEES_ALL) { " sees_all=1" } else { "" };
-    let fills = if cp.on(EE_CP_PLAYER_ENGINE_FILLS_GARRISON) { " fills_garrison=1" } else { "" };
+    let me = cp.me() as usize as *mut c_void;
+    let engine = crate::ai::next_game::engine_name(me);
+    // SAFETY: the live computer player (the manifest's flags: ee_game ai_host.rs)
+    let (sees_all, fills) = unsafe { (manifest::ee_cp_engine_sees_all(me), manifest::ee_cp_engine_fills_garrison(me)) };
+    let sees_all = if sees_all { " sees_all=1" } else { "" };
+    let fills = if fills { " fills_garrison=1" } else { "" };
     // SAFETY: Rust's static experiment text
     let exp = unsafe { std::ffi::CStr::from_ptr(crate::ai::personality::ee_ai_experiment_names(id)) };
     let mut text = format!(
@@ -1311,7 +1289,7 @@ fn trace_start(cp: &Cp) {
 /// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
 /// population cap), then the engine's tick.
 fn next_update(cp: &Cp, time: c_ulong) {
-    cp.q(EE_CP_PLAYER_NEXT_STATE_GET, 0, 0, &[]);
+    crate::ai::next_game::next_state_get(cp.me() as usize as *mut c_void);
     if cp.placement() == 0 || !cp.has_tree() {
         return;
     }
@@ -1364,7 +1342,7 @@ pub unsafe extern "C" fn ee_cp_pl_update(player: u64, time: c_ulong) {
         if center_count(&cp) == 0 {
             regroup(&cp);
         }
-        if cp.q(EE_CP_PLAYER_LOAD_TYPE, 0, 0, &[]) == 0 {
+        if crate::world::view::world_options(true).mLoadType == 0 {
             choose_civilization(&cp);
         }
         let bonus = if cp.cheat_on(ops::CHEAT_EXTRA) { cp.fields().mExtraResources as c_long } else { 0 };
@@ -1412,7 +1390,7 @@ fn resolve(id: u32) -> u64 {
 #[no_mangle]
 pub unsafe extern "C" fn ee_cp_pl_clear(player: u64) {
     let cp = Cp::of(player);
-    cp.q(EE_CP_PLAYER_BASE_CLEAR, 0, 0, &[]);
+    pk::own_clear(player);
     // SAFETY: the player's context
     unsafe { pg::ee_cp_centers_delete(&cp.ctx) };
     cp.fields().mIsStarted = false;
@@ -1440,7 +1418,7 @@ static DEFERRED: Mutex<Vec<(u64, c_long)>> = Mutex::new(Vec::new());
 #[no_mangle]
 pub unsafe extern "C" fn ee_cp_pl_repair_pointers(player: u64, major: c_ulong, minor: c_ulong) -> c_long {
     let cp = Cp::of(player);
-    let r = cp.q(EE_CP_PLAYER_BASE_REPAIR, 0, 0, &[major as i64, minor as i64]) as c_long;
+    let r = pk::own_repair_pointers(player, major, minor);
     if cp.on(EE_CP_PLAYER_DEFER_RESTORE) {
         DEFERRED.lock().unwrap_or_else(|e| e.into_inner()).push((player, r));
         return r;
@@ -1801,7 +1779,7 @@ fn computer_fields(id: u32) -> *mut EeCpFields {
     if p == 0 {
         std::ptr::null_mut()
     } else {
-        (p as usize + layout().cp_fields as usize) as *mut EeCpFields
+        crate::cp::fields::fields_of(p as u64)
     }
 }
 

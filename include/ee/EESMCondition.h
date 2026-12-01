@@ -23,10 +23,10 @@ public:
     // Reads the condition (diplomacy above 1 becomes 1); returns the first error, ignoring the chat text's
     // (ee_scenario save.rs condition_load)
     // +0x00 0x1bb154
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_condition_io(this, &inFile, false); }
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_condition_io(this, &inFile, false); }
     // Writes the condition; returns the first error (ee_scenario save.rs condition_save)
     // +0x14 0x1bb3b6
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_condition_io(this, &outFile, true); }
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_condition_io(this, &outFile, true); }
     // Copies every setting of another condition, including its name, texts and ID (ee_scenario entry.rs)
     // 0x1ba9e7 (EEScenarioManager 0x1b14c1; provisional name)
     void Copy(const EESMCondition& inCondition) { ee_scenario_en_condition_copy(this, (void*)&inCondition); }

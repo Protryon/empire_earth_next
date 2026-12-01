@@ -32,9 +32,6 @@ static bool sVerbose = false;   // --verbose: each trace line to stderr as it is
 #include "orig_q/NERecordPlayback.cpp"
 #include "rust/net/net.h"
 
-// URandom's trace hook, as GEBitmap.cpp defines it (its draws are Rust's: lle/URandom.h, ee_base random)
-extern "C" void (*gURandomTraceHook)(URandom* inRandom) = NULL;
-
 int QWorld::IdOf(NEMessage* inMessage)
 {
     return inMessage != NULL ? inMessage->mID : 0;

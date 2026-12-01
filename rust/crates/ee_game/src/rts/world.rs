@@ -2,9 +2,10 @@
 //! teardown, the population limit split, the players' and the map's clearing, the checksum, the player and unit
 //! lookups, the placement queue and the player slots. Simulation code (the oracle's seeds run every one of them).
 //!
-//! The class stays C++ (`ee/RTSWorld.h`: EEWorld derives from it); its plain members are the Rust record
-//! `EeRtsWorldFields` (ee_sim records.rs, the class's first base, reached through RTSWorld.cpp's cast), the players'
-//! and the map's virtuals one-statement shims of `RTSWorld.cpp` ([`WorldCpp`]).
+//! The class is `EEWorld` (`ee/EEWorld.h`: the original's pair EEWorld > RTSWorld folded into one class with no
+//! virtuals, scenario/RTS lane round 3); RTSWorld's plain members are the Rust record `EeRtsWorldFields` (ee_sim
+//! records.rs, a base of the class, reached through the C++ cast), the players' and the map's virtuals one-statement
+//! shims of `Empire Earth.cpp` ([`WorldCpp`]); what were EEWorld's overrides are its Rust bodies, called directly.
 
 use core::ffi::{c_long, c_ulong, c_void};
 
@@ -16,16 +17,30 @@ ee_base::cpp_shims! {
     fn player_is_active(player: usize) -> bool = ee_rtswcpp_player_is_active;
     fn player_recount(player: usize) = ee_rtswcpp_player_recount;
     fn player_delete(player: usize) = ee_rtswcpp_player_delete;
-    fn player_clear(player: usize) = ee_rtswcpp_player_clear;
+    fn player_clear(player: usize) = ee_units_player_clear;
     fn player_checksum(player: usize, checksum: usize) = ee_rtswcpp_player_checksum;
     fn player_unit(player: usize, id: c_ulong) -> usize = ee_rtswcpp_player_unit;
     fn map_delete(map: usize) = ee_rtswcpp_map_delete;
-    fn map_checksum(map: usize, checksum: usize) = ee_rtswcpp_map_checksum;
     fn checksum_add_world(checksum: usize, players: c_ulong) = ee_rtswcpp_checksum_add_world;
-    fn update_population_limit(world: usize, recount: bool) = ee_rtswcpp_update_population_limit;
-    fn place_queued_units(world: usize) = ee_rtswcpp_place_queued_units;
-    fn unit_reference(unit: usize) = ee_rtswcpp_unit_reference;
-    fn unit_dereference(unit: usize) = ee_rtswcpp_unit_dereference;
+    fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
+    fn place_queued_units(world: usize) = rust::place_queued_units;
+    fn unit_reference(unit: usize) = ee_sim::units::unit_calls::shims::reference;
+    fn unit_dereference(unit: usize) = ee_sim::units::unit_calls::shims::dereference;
+}
+
+/// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
+#[cfg(not(test))]
+mod rust {
+    use core::ffi::c_void;
+    /// `UpdatePlayerPopulationLimit` (EEWorld inherited RTSWorld's)
+    pub fn update_population_limit(world: usize, recount: bool) {
+        // SAFETY: the live world
+        unsafe { super::ffi::ee_rts_world_update_population_limit(world as *mut c_void, recount) }
+    }
+    /// `EEWorld::PlaceQueuedUnits`
+    pub fn place_queued_units(world: usize) {
+        crate::gamecpp::world::ee_gamecpp_world_place_queued(world as *mut c_void)
+    }
 }
 
 /// The players array's length (`mPlayers[17]`).
@@ -143,7 +158,7 @@ pub unsafe fn reset<C: WorldCpp>(c: &mut C, world: usize) {
     unsafe { delete_map(c, world) };
 }
 
-/// `RTSWorld::GetChecksum`: every player's, the map's, then ("RTSWorld", the player count).
+/// `RTSWorld::GetChecksum`: every player's, then ("RTSWorld", the player count) (the map's was empty).
 ///
 /// # Safety
 /// `world` is the live object, `checksum` an `ESChecksum*`.
@@ -154,10 +169,7 @@ pub unsafe fn checksum<C: WorldCpp>(c: &mut C, world: usize, checksum: usize) {
             c.player_checksum(p, checksum);
         }
     }
-    let map = f(c, world).mMap as usize;
-    if map != 0 {
-        c.map_checksum(map, checksum);
-    }
+    // (the map adds nothing: RTSMap's GetChecksum was empty)
     let n = count(c, world);
     c.checksum_add_world(checksum, n);
 }
@@ -247,6 +259,21 @@ pub unsafe fn set_player<C: WorldCpp>(c: &mut C, world: usize, index: usize, p: 
 pub unsafe fn set_num_players<C: WorldCpp>(c: &mut C, world: usize, n: c_ulong) {
     f(c, world).mNumPlayers = n;
     c.update_population_limit(world, true);
+}
+
+/// `gWorld.GetUnit(id)`: the unit of an id in the one world, 0 if none (the unit tests have no world).
+pub fn g_world_unit(id: c_ulong) -> usize {
+    #[cfg(not(test))]
+    {
+        let world = ee_sim::world::layout::layout().world_address as usize;
+        // SAFETY: gWorld, the live world
+        unsafe { unit(&mut ee_base::shim::ShimFfi, world, id) }
+    }
+    #[cfg(test)]
+    {
+        let _ = id;
+        0
+    }
 }
 
 #[cfg(not(test))]
@@ -423,10 +450,7 @@ mod tests {
         unsafe { checksum(&mut c, 1, 9) };
         let names: Vec<&str> =
             c.log.iter().map(|l| l.split('(').next().unwrap()).filter(|n| n.contains("checksum")).collect();
-        assert_eq!(
-            names,
-            ["player_checksum", "player_checksum", "player_checksum", "map_checksum", "checksum_add_world"]
-        );
+        assert_eq!(names, ["player_checksum", "player_checksum", "player_checksum", "checksum_add_world"]);
         let mut c = fake(&mut w);
         unsafe { set_player(&mut c, 1, 3, 13) };
         assert_eq!(c.count("player_delete"), 0);

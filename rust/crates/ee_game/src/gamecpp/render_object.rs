@@ -368,7 +368,6 @@ pub extern "C" fn ee_gamecpp_ro_letterbox(out: bool, frames: c_ulong) {
 /// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the
 /// bars cleared, the view band set, the UI's backgrounds shown or hidden), the camera and viewport, and the light
 /// colours on a time-of-day change; once per frame (gB529066).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let time_of_day = crate::gamecpp::records::world(world()).mTimeOfDay;
     let last = {
@@ -400,8 +399,8 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
             *std::ptr::addr_of_mut!(super::globals::gF4BE374),
         )
     };
-    let height = h(O::GameWindowHeight, 0, &[]) as c_long as f32;
-    let width = h(O::GameWindowWidth, 0, &[]) as c_long as f32;
+    let height = (super::records::settings().mGameWindowHeight as i64) as c_long as f32;
+    let width = (super::records::settings().mGameWindowWidth as i64) as c_long as f32;
     let bars = scene::letterbox(step.zoom, height);
     let clear = |top: f32, bottom: f32| {
         let r = GeRectangle { bottom, left: 0.0, right: width, top };
@@ -583,7 +582,6 @@ pub unsafe extern "C" fn ee_gamecpp_ro_load_texture(name: *const u8, load: *cons
 }
 
 /// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_ro_queue_effects(_ro: *mut c_void) {
     let mesh = world_mesh();
     let count = mesh_visible_rows(mesh);
@@ -751,11 +749,10 @@ pub extern "C" fn ee_gamecpp_ro_rear_clipping(distance: f32) -> f32 {
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the
 /// user interface's last (left out of the reset).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_ro_post_render_objects(all: bool) {
-    h(O::RoPostClearRenderObjects, 0, &[]);
+    crate::rts::render_objects::post_clear();
     for k in 0..if all { 6 } else { 5 } {
-        h(O::RoPostPushRenderObject, 0, &[k]);
+        crate::rts::render_objects::post_push(k);
     }
 }
 
@@ -861,7 +858,7 @@ impl FillHost for GameFill {
         for i in 0..h(O::RoUnitAreaEffectCount, unit, &[]) {
             if RO_AE_MORALE.contains(&h(O::RoUnitAreaEffectKind, unit, &[i])) {
                 morale.found = true;
-                morale.strength = h(O::RoUnitAreaEffectStrength, unit, &[i]) as u32;
+                morale.strength = h(O::RoUnitAreaEffectStrength, unit, &[i]) as std::ffi::c_ulong;
                 break;
             }
         }
@@ -1286,7 +1283,6 @@ fn is_unit_drawn(unit: P, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<P> = BTreeSet::new();

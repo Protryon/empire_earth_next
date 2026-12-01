@@ -115,7 +115,7 @@ pub fn end_cinematic<H: Round>(h: &mut H) {
         return;
     }
     h.op(EE_SCENARIO_ROUND_LATENCY, 100, 0, 0.0);
-    let shift = ftol(elapsed).wrapping_add(CINEMATIC_DELAY);
+    let shift = (ftol(elapsed) as c_long).wrapping_add(CINEMATIC_DELAY);
     h.queue(|q| q.end_cinematic(shift));
     let triggers = h.op(EE_SCENARIO_ROUND_TRIGGER_COUNT, 0, 0, 0.0) as c_ulong;
     for t in 0..triggers {

@@ -7,6 +7,62 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/// A control's class (`UIControl::GetKind()`, set by each constructor, the most derived one last): the toolkit's
+/// controls, the game's, and the shells over a toolkit control (`EEUIShell`: the kinds' virtuals the game's Rust
+/// answers). [`EeUiControlKind::is_a`] answers what `dynamic_cast` answered.
+enum class EeUiControlKind : uint8_t {
+  /// `UIControl` (no subclass constructor set one).
+  Plain = 0,
+  Button,
+  BlinkingButton,
+  CheckBox,
+  RadioButton,
+  TriStateCheckBox,
+  ComboBox,
+  FileComboBox,
+  EditBox,
+  TextLabel,
+  TLScrolling,
+  Slider,
+  Graph,
+  StatusBar,
+  ScrollBar,
+  Bitmap,
+  /// `UIListBox<T>` (its own kinds: listobj.rs `EeUiListKind`).
+  ListBox,
+  LBString,
+  FileListBox,
+  /// The game's: `EEUIRustControl` and its subclasses.
+  RustControl,
+  CommandUnits,
+  Ping,
+  Portrait,
+  SelectUnits,
+  MiniMap,
+  /// `EEUIBUpgrade` and its subclasses.
+  Upgrade,
+  Attribute,
+  MgStatusBar,
+  StatusButton,
+  /// `EECBUIListBox` (a string list).
+  CivList,
+  /// The editor's terrain lists and the WON boxes (`UIListBox`s).
+  TerrainColorList,
+  TerrainTypeList,
+  WonGamesBox,
+  WonRoomsBox,
+  WonStatBox,
+  /// The shells (`EEUIShell::Base` order: button, radio, check, combo, list, edit, slider, control).
+  ShellButton,
+  ShellRadio,
+  ShellCheck,
+  ShellCombo,
+  ShellList,
+  ShellEdit,
+  ShellSlider,
+  ShellControl,
+};
+
 /// The calls out of a whole object (numbered in ranges per class; the numbers appear in the goldens).
 enum class EeUiOp : uint32_t {
   /// `UIControl::CopyData()` -> its result.
@@ -506,9 +562,10 @@ enum class EeUiOp : uint32_t {
   FormMouseEntity = 294,
   /// Mouse entity `a`'s query `b` (`mouse::EntityQuery`).
   FormMouseAsk = 295,
-  /// The virtual `SetHelpTextPopupLocation()`.
+  /// The once-virtual `SetHelpTextPopupLocation()` (the goldens' test host only since LLE/UI round 10: the game
+  /// dispatches by kind, formobj.rs EeUiForm::virt).
   FormVirtHelpLocation = 296,
-  /// The virtual `DrawBackground(f)` -> its result.
+  /// The once-virtual `DrawBackground(f)` -> its result (likewise).
   FormVirtDrawBackground = 297,
   /// Bitmap `a`'s `SetTextureCoordinates`: top-left `(f[0], f[1])`, top-right `(f[2], f[1])`, bottom-left `(f[0], f[3])`, bottom-right `(f[2], f[3])`.
   FormBitmapSetTexCoords = 298,
@@ -740,9 +797,10 @@ enum class EeUiOp : uint32_t {
   BgRedraw = 545,
   /// The manager's `AddDirtyRectangle(f, the form)`.
   BgDirty = 546,
-  /// The virtual `LoadBackground()` -> its result.
+  /// The once-virtual `LoadBackground()` -> its result (the goldens' test host only since LLE/UI round 10: the game
+  /// dispatches by kind, bgobj.rs Bg::virt).
   BgVirtLoad = 547,
-  /// The virtual `UnloadBackground()` -> its result.
+  /// The once-virtual `UnloadBackground()` -> its result (likewise).
   BgVirtUnload = 548,
   /// *Wide*: the virtual `DrawStrectchedBackground(f[0..4], f[4..8])` -> its result.
   BgVirtStretched = 549,
@@ -917,6 +975,24 @@ enum class EeUiOp : uint32_t {
   StringListTextLine = 906,
   /// `GetForm()->DrawClippedText(rect f, mCopiedText, this)` -> its result.
   StringListDrawClipped = 907,
+  /// The string list's `*mCopiedText = *mText` (`UILBString::CopyData`'s first statement).
+  StringListCopyText = 908,
+};
+
+/// A background's class (`UIBackground`'s family: the kind its most derived constructor sets).
+enum class EeUiBgKind : uint32_t {
+  /// `UIBitmapBackground`.
+  Bitmap = 0,
+  /// `UITiledBackground`.
+  Tiled = 1,
+  /// `UIBFull`.
+  BFull = 2,
+  /// `UIFullBackground` (a root class of its own).
+  Full = 3,
+  /// The game's `EEUIBGenericBackground` (a `UIBitmapBackground`): its `DrawBackground` and `Open`.
+  Generic = 4,
+  /// The game's `EEUIBMapBackground` (a `UIBFull`): its `LoadBackground`.
+  Map = 5,
 };
 
 /// Which edge `offset` moves (`OffsetLeft`, `OffsetRight`, `OffsetTop`, `OffsetBottom`).
@@ -1014,6 +1090,9 @@ struct EeUiBackgroundFields {
   float mHorizontalCount;
   float mVerticalCount;
   bool mIsVisible;
+  /// The class (LLE/UI round 10: the family has no vtable; each constructor sets its class's kind and the once-virtual
+  /// members are [`Bg::virt`]'s match).
+  EeUiBgKind mKind;
 };
 
 /// `GEColor`: red, green, blue.
@@ -1083,6 +1162,9 @@ struct EeUiControlFields {
   bool mUnknown9C;
   bool mHasBgOpacity;
   bool mAlwaysDirty;
+  /// The control's class ([`EeUiControlKind`]: the most derived C++ constructor's; LLE/UI round 10), in the
+  /// record's tail padding.
+  EeUiControlKind mControlKind;
 };
 
 /// `UIEvent`'s member (`include/lle/UIEvent.h`), the C++ class's private base.

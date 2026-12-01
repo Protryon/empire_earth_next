@@ -8,6 +8,42 @@
 #include <stddef.h>
 #include "rust/ui/records.h"
 
+/// A form's class (UIForm's family: the kind its most derived constructor sets).
+enum class EeUiFormKind : uint32_t {
+  /// `UIForm`.
+  Plain = 0,
+  /// The game's `EEUIFMainGame`.
+  MainGame = 1,
+  /// The game's `EEUIFScenarioEditor`.
+  ScenarioEditor = 2,
+  /// The game's `EEUIShellForm` (a Rust kind's form: its override mask).
+  Shell = 3,
+};
+
+/// The family's once-virtual members ([`ee_ui_form_virtual`], [`ee_ui_form_base`]).
+enum class EeUiFormSlot : uint32_t {
+  Activate = 0,
+  Deactivate = 1,
+  /// `f` the rectangle (UIF4's order).
+  DrawBackground = 2,
+  /// `f` the rectangle.
+  RelayoutForm = 3,
+  SetHelpTextPopupLocation = 4,
+  UpdateKeyboard = 5,
+  UpdateMouse = 6,
+  /// `a` the key (`const char*`), `b` the repeat count.
+  UpdateTranslatedKey = 7,
+  Close = 8,
+  CopyData = 9,
+  DrawPolygons = 10,
+  DrawText = 11,
+  Open = 12,
+  /// `f` the rectangle.
+  SetRectangle = 13,
+  /// The destructor's own body (before the base's: the game's classes' members).
+  Destroy = 14,
+};
+
 /// The inward calls (the C++ shim's methods). Rectangles and points travel in `f`.
 enum class EeUiFormCall : uint32_t {
   Activate = 1,
@@ -247,6 +283,34 @@ long ee_ui_form_draw_tiles(const EeUiForm *form,
 /// # Safety
 /// `form` came from `ee_ui_form_new`/`_new_db` (or is NULL) and is not used again.
 void ee_ui_form_free(EeUiForm *form);
+
+/// The form's class ([`EeUiFormKind`]: the most derived C++ constructor's).
+///
+/// # Safety
+/// `form` is live.
+void ee_ui_form_set_kind(const EeUiForm *form, EeUiFormKind kind);
+
+/// The form's class.
+///
+/// # Safety
+/// `form` is live.
+EeUiFormKind ee_ui_form_kind(const EeUiForm *form);
+
+/// A once-virtual member of the form `cpp` (the C++ `UIForm*`) by its kind ([`EeUiForm::virt`]).
+///
+/// # Safety
+/// `cpp` a live form; `f` NULL or four live floats; `a`, `b` as the slot says.
+ptrdiff_t ee_ui_form_virtual(void *cpp, EeUiFormSlot slot, ptrdiff_t a, ptrdiff_t b, float *f);
+
+/// The base class's once-virtual member (`UIForm::X()`, a kind's base call) of the Rust form `form`.
+///
+/// # Safety
+/// As [`ee_ui_form_virtual`] (`form` the C++ form's `mRust`).
+ptrdiff_t ee_ui_form_base(const EeUiForm *form,
+                          EeUiFormSlot slot,
+                          ptrdiff_t a,
+                          ptrdiff_t b,
+                          float *f);
 
 /// One of UIForm's methods ([`EeUiFormCall`]).
 ///

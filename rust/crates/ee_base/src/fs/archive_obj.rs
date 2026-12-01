@@ -9,7 +9,7 @@
 //! a member found for a caller is handed back as one for the C++ to wrap in an `FSMemoryFile`.
 //!
 //! What stays C++: `GetTag`, `SetTag` and `ListFiles` (they fill a `UWideString` and a `std::set`) and `FindFile`'s
-//! `new FSMemoryFile` (a call of File System.cpp's table: cppobj.rs `ee_fs_arch_find_file`).
+//! `new FSMemoryFile` (a call of the C++ table, cppobj.rs `ee_fs_arch_find_file`).
 
 #![allow(clippy::unnecessary_cast)]
 

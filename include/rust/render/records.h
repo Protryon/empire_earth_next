@@ -93,6 +93,9 @@ struct EeGfxGlowSpots;
 /// The icons' offsets and the frame's copy (owned by the record).
 struct EeGfxMarchingLists;
 
+/// The pointer's frame state (`RTSMouse` +0x0c, +0x24..+0x84, +0xa1, +0xa3 and `EEMouse` +0xa8).
+struct EeGfxMouseFrame;
+
 /// The effect's orbitals (`mOrbitals`, copies of the graphic's) and the angles the draw uses (`mAngles`).
 struct EeGfxOrbitals;
 
@@ -1000,6 +1003,44 @@ struct EeGeSharedFrames {
   size_t count;
 };
 
+/// `GEViewport` (sizeof 0x288): the C++ class derives from it (lle/GEViewport.h), so C++ names its fields.
+struct EeGeViewport {
+  EeGeRectangle mOrthographicRectangle;
+  EeGeRectangle mViewRectangle;
+  EeGe3DPlane mFrontPlane;
+  EeGe3DPlane mRearPlane;
+  EeGe3DPlane mLeftPlane;
+  EeGe3DPlane mRightPlane;
+  EeGe3DPlane mTopPlane;
+  EeGe3DPlane mBottomPlane;
+  EeGeTransformation mCamera;
+  EeGeTransformation mCameraInverse;
+  EeGeTransformation mOrthographicDenormalization;
+  EeGeTransformation mPerspectiveDenormalization;
+  EeGeTransformation mOrthographicProjection;
+  EeGeTransformation mPerspectiveProjection;
+  EeGeVector mCameraLookAtVector;
+  float mOrthographicScale;
+  float mOrthographicDepthScale;
+  float mOrthographicDepthOffset;
+  float mPerspectiveScale;
+  float mPerspectiveDepthScale;
+  float mPerspectiveDepthOffset;
+  float mAspectRatio;
+  float mAspectRatioMultiplier;
+  float mFieldOfView;
+  float mFieldOfViewMultiplier;
+  float mFrontClippingDistance;
+  float mHalfHeight;
+  float mHalfWidth;
+  float mRearClippingDistance;
+  float mXCenter;
+  float mYCenter;
+  float mYClippingPlane;
+  float mNearDepth;
+  float mFarDepth;
+};
+
 /// A material's ranges at one LOD: `GetVertexStartingIndex()`, `GetPolygonStartingIndex(lod)`,
 /// `GetPolygonRangeLength(lod)`.
 struct EeGePhysicalMaterial {
@@ -1038,44 +1079,6 @@ struct EeGePhysicalModels {
                      float scale,
                      const EeGe3DLine *line,
                      unsigned long lod);
-};
-
-/// `GEViewport` (sizeof 0x288): the C++ class derives from it (lle/GEViewport.h), so C++ names its fields.
-struct EeGeViewport {
-  EeGeRectangle mOrthographicRectangle;
-  EeGeRectangle mViewRectangle;
-  EeGe3DPlane mFrontPlane;
-  EeGe3DPlane mRearPlane;
-  EeGe3DPlane mLeftPlane;
-  EeGe3DPlane mRightPlane;
-  EeGe3DPlane mTopPlane;
-  EeGe3DPlane mBottomPlane;
-  EeGeTransformation mCamera;
-  EeGeTransformation mCameraInverse;
-  EeGeTransformation mOrthographicDenormalization;
-  EeGeTransformation mPerspectiveDenormalization;
-  EeGeTransformation mOrthographicProjection;
-  EeGeTransformation mPerspectiveProjection;
-  EeGeVector mCameraLookAtVector;
-  float mOrthographicScale;
-  float mOrthographicDepthScale;
-  float mOrthographicDepthOffset;
-  float mPerspectiveScale;
-  float mPerspectiveDepthScale;
-  float mPerspectiveDepthOffset;
-  float mAspectRatio;
-  float mAspectRatioMultiplier;
-  float mFieldOfView;
-  float mFieldOfViewMultiplier;
-  float mFrontClippingDistance;
-  float mHalfHeight;
-  float mHalfWidth;
-  float mRearClippingDistance;
-  float mXCenter;
-  float mYCenter;
-  float mYClippingPlane;
-  float mNearDepth;
-  float mFarDepth;
 };
 
 #endif  // EE_RUST_RENDER_RECORDS_H

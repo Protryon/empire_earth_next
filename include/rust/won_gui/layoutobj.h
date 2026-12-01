@@ -8,6 +8,9 @@
 #include <stddef.h>
 #include "rust/won_gui/records.h"
 
+/// Where the C++ `ChildLayoutInstructionBase` keeps its instruction (`mLay`).
+constexpr static const size_t EE_WON_LAYOUT_RC_LAY_AT = 16;
+
 /// The instruction classes.
 enum class EeWonLayoutKind : uint32_t {
   /// `ChildLayoutInstructionBase` itself: Execute does nothing, UsesComponent is false.
@@ -111,6 +114,23 @@ EeWonLayoutInit ee_won_layout_init_child(int32_t flags,
 /// # Safety
 /// `lay` came from `ee_won_layout_new` (or is NULL) and is not used again.
 void ee_won_layout_free(EeWonLayout *lay);
+
+/// `new ChildLayoutInstructionBase(init)`: a layout instruction of a record (no reference yet).
+///
+/// # Safety
+/// `init` is live.
+void *ee_won_layout_rc(const EeWonLayoutInit *init);
+
+/// `new ChildLayoutInstructionBase(kind, r0, r1, i0, i1, i2, horz, vert)` (a `CenterLayout` is the kind Center): a
+/// layout instruction of a class (no reference yet).
+void *ee_won_layout_rc_basic(EeWonLayoutKind kind,
+                             void *r0,
+                             void *r1,
+                             int32_t i0,
+                             int32_t i1,
+                             int32_t i2,
+                             bool horz,
+                             bool vert);
 
 /// One of an instruction's methods (`EeWonLayoutCall`).
 ///

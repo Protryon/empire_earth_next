@@ -398,22 +398,12 @@ pub extern "C" fn SPIMSetLatency(_milliseconds: c_ulong) -> c_long {
 }
 
 // ---- the entry points over the C++ file objects, the device choice and the entry table (LLE round 8: Mixer.cpp's
-// bodies; the C++ keeps one-statement shims, `ee_mixercpp_*`)
+// bodies; the file calls are ee_base's since LLE/UI round 7)
 
 /// cbindgen:ignore
 mod cpp {
     use super::*;
     extern "C" {
-        /// `dynamic_cast<FSMemoryFile*>(spec)`.
-        pub(super) fn ee_mixercpp_memory_file(spec: *mut c_void) -> *mut c_void;
-        /// `memory->GetLength(*out)`.
-        pub(super) fn ee_mixercpp_memory_length(memory: *mut c_void, out: *mut c_ulong) -> c_long;
-        /// `memory->GetData()`.
-        pub(super) fn ee_mixercpp_memory_data(memory: *mut c_void) -> *const u8;
-        /// `spec->GetVolume() + GetDirectory() + GetFile()` into `out` (cut to `capacity`, NUL-terminated).
-        pub(super) fn ee_mixercpp_spec_path(spec: *mut c_void, out: *mut c_char, capacity: usize);
-        /// `spec->GetFile()`.
-        pub(super) fn ee_mixercpp_spec_file(spec: *mut c_void) -> *const c_char;
         pub(super) fn PlatFOpen(path: *const c_char, mode: *const c_char) -> *mut c_void;
         pub(super) fn fseek(stream: *mut c_void, offset: c_long, origin: i32) -> i32;
         pub(super) fn ftell(stream: *mut c_void) -> c_long;
@@ -536,21 +526,23 @@ unsafe fn read_file(path: &[u8]) -> Option<Vec<u8>> {
 #[no_mangle]
 pub unsafe extern "C" fn SPIMLoadWaveData(spec: *mut c_void, sample: *mut c_void) -> c_long {
     use crate::sound::objects::*;
-    let memory = unsafe { cpp::ee_mixercpp_memory_file(spec) };
+    // the file's own (ee_base fs spec.rs: a memory file's contents, a disk file's path and name)
+    use ee_base::fs::spec::{file_name, full_path, memory_contents};
+    let memory = unsafe { memory_contents(spec) };
     let disk;
     let (data, size): (*const u8, c_ulong) = if memory.is_null() {
         let mut path = [0 as c_char; 260];
-        unsafe { cpp::ee_mixercpp_spec_path(spec, path.as_mut_ptr(), path.len()) };
+        unsafe { full_path(spec, path.as_mut_ptr(), path.len()) };
         let path = unsafe { CStr::from_ptr(path.as_ptr()) }.to_bytes_with_nul().to_vec();
         let Some(file) = (unsafe { read_file(&path) }) else { return plugin::SPIM_NATIVE_ERROR };
         disk = file;
         (disk.as_ptr(), disk.len() as c_ulong)
     } else {
         let mut size: c_ulong = 0;
-        if unsafe { cpp::ee_mixercpp_memory_length(memory, &mut size) } != plugin::SPIM_OK {
+        if unsafe { ee_base::fs::ffi::ee_fs_mem_get_length(memory, &mut size) } as c_long != plugin::SPIM_OK {
             return plugin::SPIM_NATIVE_ERROR;
         }
-        (unsafe { cpp::ee_mixercpp_memory_data(memory) }, size)
+        (unsafe { ee_base::fs::ffi::ee_fs_mem_data(memory) }, size)
     };
     let wave = unsafe { ee_mixer_decode(data, size as u32) };
     if wave.is_null() {
@@ -560,7 +552,7 @@ pub unsafe extern "C" fn SPIMLoadWaveData(spec: *mut c_void, sample: *mut c_void
     unsafe {
         ee_mixer_sample_info(wave, &mut frames, &mut rate, &mut frame_bytes);
         let s = sample.cast();
-        ee_sound_sample_set_filename(s, cpp::ee_mixercpp_spec_file(spec));
+        ee_sound_sample_set_filename(s, file_name(spec));
         ee_sound_sample_set_data(s, wave as *mut c_void);
         ee_sound_sample_set_length_in_bytes(s, size as u32);
         ee_sound_sample_set_bits(s, frame_bytes);

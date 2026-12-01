@@ -595,11 +595,60 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one listenobj.rs made
         return unsafe { crate::listenobj::free_listener(p as *mut c_void) };
     }
+    // a Rust-made text list item (R6 WON GUI round 46)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::compmade::EE_WON_RC_TEXT_ITEM {
+        // SAFETY: one compmade.rs made
+        return unsafe { crate::compmade::free_text_item(p as *mut c_void) };
+    }
+    // a text segment (R6 WON GUI round 49)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::compmade::EE_WON_RC_SEGMENT {
+        // SAFETY: one compmade.rs made
+        return unsafe { crate::compmade::free_segment(p as *mut c_void) };
+    }
+    // a tree row (R6 WON GUI round 49)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::compmade::EE_WON_RC_TREE_ITEM {
+        // SAFETY: one compmade.rs made
+        return unsafe { crate::compmade::free_tree_item(p as *mut c_void) };
+    }
+    // a cursor handle (R6 WON GUI round 49)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::cursorobj::EE_WON_RC_CURSOR {
+        // SAFETY: one cursorobj.rs made
+        return unsafe { crate::cursorobj::free_made(p as *mut c_void) };
+    }
+    // a display context (R6 WON GUI round 49)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::imgobj::EE_WON_RC_CONTEXT {
+        // SAFETY: one imgobj.rs made
+        return unsafe { crate::imgobj::free_context(p as *mut c_void) };
+    }
+    // a layout instruction (R6 WON GUI round 48)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::layoutobj::EE_WON_RC_LAYOUT {
+        // SAFETY: one layoutobj.rs made
+        return unsafe { crate::layoutobj::free_layout_rc(p as *mut c_void) };
+    }
+    // a Rust-made component (R6 WON GUI round 46)
+    // SAFETY: as above
+    if crate::compmade::is_made(unsafe { (*p).kind }) {
+        // SAFETY: one compmade.rs made
+        return unsafe { crate::compmade::free(p as *mut c_void) };
+    }
     // a component event (R6 WON GUI round 44)
     // SAFETY: as above
     if unsafe { (*p).kind } == crate::compobj::EE_WON_RC_COMP_EVENT {
         // SAFETY: one compobj.rs made
         return unsafe { crate::compobj::free_comp_event(p as *mut c_void) };
+    }
+    // a network completion (ee_won_net opobj.rs, R6 WON lobby and network round 44; every kind is numbered once in
+    // ee_won_net rckind.rs)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == ee_won_net::opobj::EE_WON_RC_COMPLETION {
+        // SAFETY: one opobj.rs made
+        return unsafe { ee_won_net::opobj::ee_won_completion_free_rc(p as *mut c_void) };
     }
     // SAFETY: the contract: made by Box
     let mut b = unsafe { Box::from_raw(p) };

@@ -2889,8 +2889,7 @@ constexpr static const uint32_t EE_SCENARIO_ROUND_EXIT_CINEMATIC = 14;
 /// `mMessages[a].mIsCinematic` (1/0).
 constexpr static const uint32_t EE_SCENARIO_ROUND_MESSAGE_CINEMATIC = 15;
 
-/// `&mMessages[a]`'s record (`static_cast<EeScenarioMessageFields*>`: EESMDialogMessage has a vtable, so the record
-/// is not at the message's address).
+/// `&mMessages[a]` (its record is its first base: no vtable since scenario/RTS round 3).
 constexpr static const uint32_t EE_SCENARIO_ROUND_MESSAGE_AT = 95;
 
 /// Dialog message a shown and erased: the one-shot sounds stopped for a voiced one, posted to the interface, the
@@ -4928,11 +4927,6 @@ long ee_scenario_ev_trigger(long event,
 /// `EEEvent::LoadEvents` (`events`, `effects` the two `FSFileSpec*`).
 long ee_scenario_ev_load(void *events, void *effects);
 
-/// `EEUnitSetFunctorModifyPathfindingBehavior::Execute` (always continues the set's walk).
-bool ee_scenario_ev_pathfinding(void *player, long terrain, bool enabled, long unit_type);
-
-extern int64_t ee_scenariocpp_event(uint32_t op, const int64_t *a);
-
 /// `EESMCondition::Evaluate` of the condition's numbers.
 ///
 /// # Safety
@@ -5272,6 +5266,39 @@ void ee_scenario_list_rename_object_conditions(const EeScenarioListHost *host, v
 /// # Safety
 /// As [`ee_scenario_list_rename_object_conditions`].
 void ee_scenario_list_set_parent(const EeScenarioListHost *host, void *object, long parent);
+
+/// `new EEScenarioManager`'s lists (empty).
+EeScenarioLists *ee_scenario_lists_new();
+
+/// The lists freed (the elements are the C++'s to delete first).
+///
+/// # Safety
+/// `lists` is NULL or from [`ee_scenario_lists_new`], not used again.
+void ee_scenario_lists_free(EeScenarioLists *lists);
+
+/// `mList.size()`.
+///
+/// # Safety
+/// `lists` is live.
+size_t ee_scenario_lists_len(const EeScenarioLists *lists, uint32_t list);
+
+/// Element `index` of list `list`, NULL past the end (the getters' `EESMAt`).
+///
+/// # Safety
+/// `lists` is live.
+void *ee_scenario_lists_at(const EeScenarioLists *lists, uint32_t list, size_t index);
+
+/// `mList.push_back(element)`.
+///
+/// # Safety
+/// `lists` is live.
+void ee_scenario_lists_push(EeScenarioLists *lists, uint32_t list, void *element);
+
+/// `mList.clear()` (after the C++ deleted its elements).
+///
+/// # Safety
+/// `lists` is live.
+void ee_scenario_lists_clear(EeScenarioLists *lists, uint32_t list);
 
 /// `EEScenarioManager::~EEScenarioManager`.
 void ee_scenario_manager_destroy(EeScenarioRoundHost host);

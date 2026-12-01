@@ -960,13 +960,9 @@ pub mod game {
             unsafe { PlayerView::of(&t, p) }.map_or(0, |v| v.id())
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
-            let l = layout();
-            let text = |at: u64| {
-                // SAFETY: the live player's UWideString (a handle; its buffer NUL-terminated)
-                let s = unsafe { &*((p as usize + at as usize) as *const ee_base::ustring::EeUWideStringObj) };
-                s.bytes().to_vec()
-            };
-            (text(l.player_name_text), text(l.player_civ_name_text))
+            // SAFETY: the live player's records (UWideString handles; their buffers NUL-terminated)
+            let head = unsafe { &*crate::units::player_objects::head_of(p) };
+            (head.names.mName.bytes().to_vec(), head.civilization.mName.bytes().to_vec())
         }
         fn c_string(&mut self, text: u64) -> Vec<u8> {
             if text == 0 {
@@ -1010,7 +1006,7 @@ pub mod game {
             unit(u, |v| if which == CLOAKABLE { v.cloakable() } else { v.cloaked() }, false)
         }
         fn set_flag(&mut self, u: u64, which: u32, value: bool) {
-            let record = (u as usize + layout().complex_unit_fields as usize)
+            let record = (u as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
                 as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
             // SAFETY: a live complex unit's record (the C++ passes one; no reference kept)
             unsafe {

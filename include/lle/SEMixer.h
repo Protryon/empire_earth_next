@@ -67,14 +67,10 @@ public:
     const EeSoundConductor* Rust() const { return reinterpret_cast<const EeSoundConductor*>(this); }
 };
 
-// the mixer plug-in's name (PIMGetName; Mixer.cpp)
-const UString& SEMixerPlugInName();
-
 class LLE_API SEMixer : URustView {
 public:
     SEConductor& GetConductor() { return *reinterpret_cast<SEConductor*>(ee_sound_mixer_conductor(Rust())); }
     static unsigned long GetCount() { return ee_sound_mixer_count(); }
-    const UString& GetName() { return SEMixerPlugInName(); }
     EeSoundMixer* Rust() const { return reinterpret_cast<EeSoundMixer*>(const_cast<SEMixer*>(this)); }
 };
 
