@@ -69,7 +69,7 @@ extern "C" intptr_t ee_won_guicpp_wm_call(void* inWm, EeWonGuiOp op, intptr_t a,
     case Op::WmHostRaw: return (intptr_t)sHostRaw.get();
     case Op::WmHostRawClear: sHostRaw = SmartPtr<RawImage>(); return 0;
     case Op::WmImageAttributes: return t->mImageDecoder.GetImageAttributes(std::string((const char*)a, (size_t)b).c_str(), sHostAttr) ? 1 : 0;
-    case Op::WmNewDelayImage: return (intptr_t)new Image(ee_won_image_new_delay(WONImageHost, (const uint8_t*)a, (size_t)b, sHostAttr.mWidth, sHostAttr.mHeight));
+    case Op::WmNewDelayImage: return (intptr_t)WONImageNew(ee_won_image_new_delay(WONImageHost, (const uint8_t*)a, (size_t)b, sHostAttr.mWidth, sHostAttr.mHeight));
     case Op::WmNextEvent: t->GetNextEvent(); return 0;
     // (an event's type, window and input record and an input event's delivery are guisplit.rs's over its record,
     // the window's calls gamewin.rs's: R6 WON GUI round 38)
@@ -158,14 +158,6 @@ namespace WONAPI {
 
 void WONImageThrow(int inStatus) { FileReaderCheck(inStatus); }
 
-// A blank (black) image of the given size at the lobby surface's pixel scale (the windows' offscreen images and
-// what the GUI composes for them)
-static NativeImage* NewOffscreen(int inWidth, int inHeight)
-{
-    WindowManager* theManager = WindowManager::GetDefaultWindowManager();
-    return new Image(ee_won_image_new_native(WONImageHost, inWidth, inHeight, theManager != NULL && theManager->mRust != NULL ? theManager->GetPixelScale() : 1.0f));
-}
-
 // imgobj.rs reads a handle's mRust and a context's members in place (R6 WON GUI round 38)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
@@ -175,36 +167,16 @@ static_assert(offsetof(Image, mRust) == EE_WON_IMAGE_RUST_AT && offsetof(Display
               "imgobj.rs's EeWonDisplayContextRec");
 #pragma clang diagnostic pop
 
-static intptr_t Held(RefCount* inObject)
-{
-    if (inObject != NULL)
-        inObject->AddRef();
-    return (intptr_t)inObject;
-}
-
 intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
 {
     typedef EeWonImageHost H;
     switch (op) {
-        case H::Wrap: {
-            EeWonImage* theRust = (EeWonImage*)a;
-            Image* theImage;
-            switch (ee_won_image_kind(theRust)) {
-                case EeWonImageKind::Stretch: theImage = new StretchImage(theRust); break;
-                case EeWonImageKind::StretchCenter: theImage = new StretchCenterImage(theRust); break;
-                default: theImage = new Image(theRust); break;
-            }
-            return (intptr_t)theImage;
-        }
+        // (a new image's handle is imgobj.rs's in the game: R6 WON round 52)
         // (a Graphics' translation, context, plan and image draw, its making and freeing are gfxrun.rs's: R6 WON GUI
         // round 39)
         // (the surface is the Rust image's own: no SurfaceBase, R6 WON GUI round 36; the context is Rust-made,
         // gfxrun.rs image_host_op, round 49)
-        case H::CreateImage: return Held(NewOffscreen((int)b, (int)c));
-        case H::Decode: {
-            SmartPtr<NativeImage> theImage = WindowManager::GetDefaultWindowManager()->DecodeImage((const char*)a);
-            return Held(theImage.get());
-        }
+        // (a blank offscreen image and the default window's decode are gamewin.rs image_game_op's: R6 WON round 52)
         case H::PackShift:
             return WindowManager::GetDefaultWindowManager() != NULL ? (intptr_t)GETextureManager::GetTexturePackLogicalShift() : 0;
         default: break;
@@ -286,12 +258,6 @@ Window* Window::GetDefaultWindow()
 	return WONAPI::WindowManager::GetDefaultWindowManager()->GetDefaultWindow();
 }
 
-// Creates an image of the given size for the window's display (one reference)
-SmartPtr<NativeImage> Window::CreateImage(int theWidth, int theHeight)
-{
-	return WONImageAdopt<NativeImage>(WONImageHost(EeWonImageHost::CreateImage, 0, theWidth, theHeight, 0));
-}
-
 static bool gWindowSkipDecodeImages = false;
 
 // Turns image decoding off or on for every window (a blank placeholder is used)
@@ -316,7 +282,7 @@ SmartPtr<NativeImage> Window::DecodeImage(const char* path) {
 // Decodes a raw image file; while decoding is off returns a blank 10x10 image
 SmartPtr<RawImage> Window::DecodeImageRaw(const char* path) {
     if(gWindowSkipDecodeImages)
-        return new RawImage(ee_won_image_new_raw8(WONImageHost,10,10));
+        return WONImageNew(ee_won_image_new_raw8(WONImageHost,10,10));
     return this->mManager->DecodeImageRaw(path);
 }
 
@@ -394,8 +360,8 @@ ComponentConfig::ComponentConfig(EeWonCfgKind k)
     : mHasSetWidth(false), mHasSetHeight(false), mHaveInitedComponents(ee_won_cfg_kind_is(k, EeWonCfgKind::Image) || k == EeWonCfgKind::Font), mKind(k)
 {
     this->mCfg = ee_won_cc_new(static_cast<ConfigObject*>(this), CcHost);
-    if (k == EeWonCfgKind::StretchImage) this->mImage = this->mStretchImage = new StretchImage(NULL, 0, 0, 0, 0);
-    if (k == EeWonCfgKind::StretchCenterImage) this->mImage = this->mStretchCenterImage = new StretchCenterImage;
+    if (k == EeWonCfgKind::StretchImage) this->mImage = this->mStretchImage = WONNewStretchImage(NULL, 0, 0, 0, 0);
+    if (k == EeWonCfgKind::StretchCenterImage) this->mImage = this->mStretchCenterImage = WONNewStretchCenterImage();
     if (k == EeWonCfgKind::ColorScheme) this->mColorScheme = new ColorScheme;
 }
 // the base HandleInstruction of a container's body (the original's qualified call)

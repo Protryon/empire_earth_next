@@ -1128,7 +1128,7 @@ public:
     SmartPtr<Font> GetFont(const FontDescriptor&); //32a230
     static void SetSkipDecodeImages(bool); // 0x32a640: static byte switch
     SmartPtr<RawImage> DecodeImageRaw(const char*); // 0x32a800: decodes through the manager's decoder
-    SmartPtr<NativeImage> CreateImage(int,int); // 0x32a8c0, wrapper
+    SmartPtr<NativeImage> CreateImage(int w,int h); // 0x32a8c0: a blank image at the surface's scale (gamewin.rs)
     bool CanClose() { return this->WCall(EeWonWinCall::CanClose) != 0; } //32ab80
     void CheckResize(DWORD t) { this->WCall(EeWonWinCall::CheckResize, (intptr_t)(uint32_t)t); } //32ac90
     void SuspendRootResize(bool s) { this->WCall(EeWonWinCall::SuspendRootResize, s ? 1 : 0); }
@@ -1348,15 +1348,14 @@ inline void WindowManager::SetDefaultFont(Font* font) {this->WmCall(EeWonWmCall:
 // The images (R6 WONLobby round 24): every image class is one object of ee_won_gui's imgobj.rs, its kind the
 // original's class (Image's virtuals, NativeImage, NativeMask and PlatNativeImage, the 32-, 8- and 1-bit raw images and
 // their palettes, MSImage, DelayLoadImage, StretchImage, StretchCenterImage; the filters and the decoders too). These
-// classes are its handles: one owned pointer and the reference count; each method a forward. A call that makes an
-// image returns a new handle (WONImageHost's Wrap picks the class by the kind) with one reference the SmartPtr adopts.
-// The host is PlatNativeImage.cpp's.
+// classes are its handles: one owned pointer and the reference count; each method a forward. Since R6 WON round 52 a
+// handle is Rust-made (imgobj.rs ee_won_image_handle: no vtable, freed by its kind; the class's kind is the image's);
+// a call that makes an image returns a new handle with one reference the SmartPtr adopts.
 intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, intptr_t d);
 class Image : public RefCount {
 public:
     EeWonImage* mRust; // owned
-    explicit Image(EeWonImage* inRust) : mRust(inRust) { ee_won_image_bind(inRust,(intptr_t)this); }
-    virtual ~Image() { ee_won_image_free(this->mRust); }
+    Image() = delete; // (WONImageNew)
     void Draw(DisplayContext* c,int x,int y,int l,int t,int w,int h) { ee_won_image_draw(this->mRust,(intptr_t)c,x,y,l,t,w,h); }
     void DrawEntire(DisplayContext* c,int x,int y) { this->Draw(c,x,y,0,0,this->GetWidth(),this->GetHeight()); }
     void SetSize(int w,int h) { this->Call(EeWonImageCall::SetSize,w,h); }
@@ -1384,6 +1383,9 @@ public:
     void SetDoTransparency(bool v) { this->Call(EeWonImageCall::SetTransparency,v); }
 };
 template <class T> inline SmartPtr<T> WONImageAdopt(intptr_t p) { SmartPtr<T> s; s.mPtr=static_cast<T*>((Image*)p); return s; }
+inline SmartPtr<NativeImage> Window::CreateImage(int w,int h) { return WONImageAdopt<NativeImage>((intptr_t)ee_won_image_offscreen(w,h)); }
+// `new Image(r)`: a Rust-made handle owning the image (no reference yet)
+inline Image* WONImageNew(EeWonImage* r) { return static_cast<Image*>(ee_won_image_handle(r)); }
 // a private duplicate of the other frame's image (none when it has none), then its borders
 inline void WONFrame::Copy(const WONFrame& f)
 {

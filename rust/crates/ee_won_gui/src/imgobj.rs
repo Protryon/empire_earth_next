@@ -328,17 +328,25 @@ impl EeWonImage {
         Box::new(EeWonImage { host, me: Cell::new(0), width: Cell::new(w as u16), height: Cell::new(h as u16), kind })
     }
 
-    /// A new image's handle (with one reference).
+    /// A new image's handle (with one reference): Rust-made in the game, the host's in a driver's world.
     fn wrap(o: Box<EeWonImage>) -> Ref {
         let host = o.host;
         let p = Box::into_raw(o);
-        let h = host(EeWonImageHost::Wrap, p as isize, 0, 0, 0);
+        let h = if crate::compobj::is_real_game() {
+            // SAFETY: the new image, no handle yet
+            unsafe { ee_won_image_handle(p) as isize }
+        } else {
+            host(EeWonImageHost::Wrap, p as isize, 0, 0, 0)
+        };
         Ref::hold(host, h)
     }
 
     fn h(&self, op: EeWonImageHost, a: isize, b: isize, c: isize, d: isize) -> isize {
         // (the Graphics' ops are gfxrun.rs's in the game: R6 WON GUI round 39)
-        crate::gfxrun::image_host_op(op, a, b, c, d).unwrap_or_else(|| (self.host)(op, a, b, c, d))
+        // (a new offscreen image and a decode are gamewin.rs's in the game: R6 WON round 52)
+        crate::gfxrun::image_host_op(op, a, b, c, d)
+            .or_else(|| crate::gamewin::image_game_op(op, a, b, c))
+            .unwrap_or_else(|| (self.host)(op, a, b, c, d))
     }
 
     /// `held = p` (the SmartPtr assignment: the new reference first).
@@ -1715,6 +1723,49 @@ pub unsafe extern "C" fn ee_won_img_decoder_run(
 #[cfg(test)]
 #[path = "imgobj_tests.rs"]
 mod tests;
+
+/// The kind of a Rust-made image handle (R6 WON round 52: the C++ `Image` and its two subclasses made no more).
+pub const EE_WON_RC_IMAGE: u32 = ee_won_net::rckind::EeWonRcKind::ImageHandle.raw();
+
+/// A Rust-made image handle: RefCount's head, then `mRust` (the class's one member).
+#[repr(C)]
+struct MadeImage {
+    vtable: *const std::ffi::c_void,
+    refs: i32,
+    kind: u32,
+    rust: *mut EeWonImage,
+}
+const _: () = assert!(std::mem::offset_of!(MadeImage, rust) == EE_WON_IMAGE_RUST_AT);
+
+/// `new Image(o)` (or a `StretchImage`, a `StretchCenterImage`: the kind is the image's): a handle owning the image,
+/// no reference yet.
+///
+/// # Safety
+/// `o` came from a maker here and has no handle.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_image_handle(o: *mut EeWonImage) -> *mut std::ffi::c_void {
+    let h = Box::into_raw(Box::new(MadeImage { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_IMAGE, rust: o }));
+    // SAFETY: the contract
+    unsafe { ee_won_image_bind(o, h as isize) };
+    h as *mut std::ffi::c_void
+}
+
+/// `Window::CreateImage(w, h)` in the game: a new offscreen image (one reference; 0 before the window manager).
+#[no_mangle]
+pub extern "C" fn ee_won_image_offscreen(w: i32, h: i32) -> *mut std::ffi::c_void {
+    crate::gamewin::new_image(w as isize, h as isize) as *mut std::ffi::c_void
+}
+
+/// A Rust-made handle freed at its last reference, with its image (`~Image`).
+///
+/// # Safety
+/// `p` came from `ee_won_image_handle` and is not used again.
+pub(crate) unsafe fn free_handle(p: *mut std::ffi::c_void) {
+    // SAFETY: the contract: made by Box
+    let h = unsafe { Box::from_raw(p as *mut MadeImage) };
+    // SAFETY: the handle's own image
+    unsafe { ee_won_image_free(h.rust) };
+}
 
 /// The kind of a Rust-made `DisplayContext` (R6 WON GUI round 49: the game's `new DisplayContext(surface, scale)`).
 pub const EE_WON_RC_CONTEXT: u32 = ee_won_net::rckind::EeWonRcKind::Context.raw();

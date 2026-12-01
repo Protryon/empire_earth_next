@@ -79,14 +79,51 @@ fn graphics_of(image: isize) -> isize {
 }
 /// `CreateImage(w, h)`: a new offscreen image of that size (a handle with one reference; 0 without the image host).
 pub(crate) fn new_image(w: isize, h: isize) -> isize {
+    image_game_op(crate::imgobj::EeWonImageHost::CreateImage, 0, w, h).unwrap_or(0)
+}
+
+/// The game's image host's makings (WindowManager.cpp's `WONImageHost` cases until R6 WON round 52): a blank image
+/// of `b` x `c` at the lobby surface's pixel scale (1 without a platform manager), and the default window's decode
+/// of the file at `a` (none without a default window); each a handle with one reference. None in a driver's world.
+pub(crate) fn image_game_op(op: crate::imgobj::EeWonImageHost, a: isize, b: isize, c: isize) -> Option<isize> {
+    use crate::imgobj::EeWonImageHost as H;
+    if !matches!(op, H::CreateImage | H::Decode) || !crate::compobj::is_real_game() {
+        return None;
+    }
     let f = IMAGE_HOST.load(std::sync::atomic::Ordering::Acquire);
     if f == 0 {
-        return 0;
+        return None;
     }
     // SAFETY: a value ee_won_wm_bind stored from the game's image host
-    let f = unsafe { std::mem::transmute::<usize, crate::imgobj::EeWonImageHostFn>(f) };
-    f(crate::imgobj::EeWonImageHost::CreateImage, 0, w, h, 0)
+    let host = unsafe { std::mem::transmute::<usize, crate::imgobj::EeWonImageHostFn>(f) };
+    Some(match op {
+        H::CreateImage => {
+            let plat = manager().map_or(std::ptr::null(), |m| m.1);
+            // SAFETY: the manager's live platform manager
+            let scale = if plat.is_null() { 1.0 } else { unsafe { crate::platwm::ee_won_plat_wm_scale(plat) } };
+            let i = crate::imgobj::ee_won_image_new_native(host, b as i32, c as i32, scale);
+            // SAFETY: the new image, no handle yet
+            let h = unsafe { crate::imgobj::ee_won_image_handle(i) } as isize;
+            rf(h, true);
+            h
+        }
+        _ => {
+            let window = wm_field(EeWonWmField::DefaultWindow).unwrap_or(0);
+            if window == 0 {
+                return Some(0);
+            }
+            // SAFETY: the live default window's display context member; `a` a NUL-terminated path
+            let (ctx, len) = unsafe {
+                (
+                    *((window as usize + crate::records::EE_WON_WINDOW_CONTEXT_AT) as *const isize),
+                    std::ffi::CStr::from_ptr(a as *const std::ffi::c_char).to_bytes().len(),
+                )
+            };
+            wm3(EeWonWmCall::DecodeImage, ctx, a, len as isize)?
+        }
+    })
 }
+
 /// The test fixture's input event `ev` for the game window `window` and the handler (its `new MouseEvent` and
 /// `new KeyEvent`); nothing for a window no game binds.
 ///
