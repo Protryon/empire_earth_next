@@ -21,7 +21,11 @@ use crate::app::settings::{
 use crate::app::settings_ffi::PlatConfig;
 
 use super::global_objects as gobj;
-use super::{h, hp, pa, Owned, O, P};
+use super::wstr::{self, narrow, WStr};
+use super::P;
+
+/// `IDS_GAME_UNKNOWN` (ee/EEStringIDs.h).
+const IDS_GAME_UNKNOWN: i64 = 30491;
 
 /// The resources' and the system's Korean language id.
 const KOREAN: i64 = 0x412;
@@ -57,25 +61,30 @@ pub fn scenario_ai() -> Vec<u8> {
 
 /// A string member's text (a `UString` through its `UWideString` conversion, as the callback read it).
 pub fn get_text(m: P, wide: bool) -> Vec<u8> {
-    let (length, get) = if wide { (O::EpWideLength, O::EpWideGet) } else { (O::EpNarrowLength, O::EpNarrowGet) };
-    let n = h(length, m, &[]) as usize;
-    let mut buffer = vec![0u8; n + 1];
-    h(get, m, &[buffer.as_mut_ptr() as usize as i64, (n + 1) as i64]);
-    buffer.truncate(n);
-    buffer
+    if wide {
+        wstr::bytes(m)
+    } else {
+        narrow::bytes(m)
+    }
 }
 
-/// A string member set to a text (no NUL inside: the text ends at the first).
+/// A string member set to a text (no NUL inside: the text ends at the first; a `UString` through a `UWideString`
+/// of the text, the same bytes).
 pub fn set_text(m: P, wide: bool, text: &[u8]) {
-    let n = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    let mut buffer = text[..n].to_vec();
-    buffer.push(0);
-    h(if wide { O::EpWideSet } else { O::EpNarrowSet }, m, &[buffer.as_ptr() as usize as i64]);
+    if wide {
+        wstr::assign(m, text)
+    } else {
+        narrow::assign(m, text)
+    }
 }
 
 /// A string member copied from another of the same kind.
 fn copy(m: P, wide: bool, from: P) {
-    h(if wide { O::EpWideCopy } else { O::EpNarrowCopy }, m, &[pa(from)]);
+    if wide {
+        wstr::assign_from(m, from)
+    } else {
+        narrow::assign_from(m, from)
+    }
 }
 
 fn fields<'a>(s: P) -> &'a mut EeAppSettingsFields {
@@ -87,13 +96,13 @@ fn records(s: P) -> Records {
     Records { settings: s as *mut EeAppSettingsFields, options: (s + gobj::SET_OPTIONS) as *mut EeAppOptionsFields }
 }
 
-/// The settings' strings (`s`) and their defaults' (`d`).
-struct Members {
+/// The settings' strings (`s`) and their defaults' (`d`: none when writing).
+struct Members<'a> {
     s: P,
-    d: P,
+    d: Option<&'a Defaults>,
 }
 
-impl Strings for Members {
+impl Strings for Members<'_> {
     fn get(&mut self, id: u32) -> Vec<u8> {
         let m = member(id);
         get_text(self.s + m.off, m.wide)
@@ -104,40 +113,106 @@ impl Strings for Members {
     }
     fn set_default(&mut self, id: u32) {
         let m = member(id);
-        copy(self.s + m.off, m.wide, self.d + m.off);
+        if let Some(d) = self.d {
+            copy(self.s + m.off, m.wide, d.string(id));
+        }
     }
 }
 
-/// `EEDefaultSettings`: a default-constructed settings object's names from `sDefaultSettings` (the ones
+/// `&EEGamePreferences::sDefaultSettings` (Empire Earth.cpp's C++ object).
+#[cfg(not(test))]
+fn default_settings_object() -> P {
+    extern "C" {
+        #[cfg_attr(windows, link_name = "?sDefaultSettings@EEGamePreferences@@2VEEGameSettings@@A")]
+        #[cfg_attr(not(windows), link_name = "_ZN17EEGamePreferences16sDefaultSettingsE")]
+        static mut sDefaultSettings: u8;
+    }
+    core::ptr::addr_of_mut!(sDefaultSettings) as P
+}
+
+/// The tests have no C++ objects: a call is a bug of the test.
+#[cfg(test)]
+fn default_settings_object() -> P {
+    panic!("no C++ settings in the tests")
+}
+
+/// What `EEReadSettings` read of a default-constructed `EEGameSettings` (game core 24, fork E: was a C++ object
+/// the host made and deleted): the plain members, the last game options' and the strings a missing row copies.
+struct Defaults {
+    settings: EeAppSettingsFields,
+    options: EeAppOptionsFields,
+    player_name: WStr,
+    host_game_name: WStr,
+    last_quick_save: WStr,
+    last_auto_save: WStr,
+    map_type: WStr,
+    last_game_file: narrow::NStr,
+    last_scenario_file: narrow::NStr,
+}
+
+impl Defaults {
+    /// The string row `id`'s default (a C++ string's address; the rows [`member`] names).
+    fn string(&self, id: u32) -> P {
+        match id {
+            EE_APP_SETTINGS_PLAYER_NAME => self.player_name.0,
+            EE_APP_SETTINGS_HOST_GAME_NAME => self.host_game_name.0,
+            EE_APP_SETTINGS_LAST_QUICK_SAVE => self.last_quick_save.0,
+            EE_APP_SETTINGS_LAST_AUTO_SAVE => self.last_auto_save.0,
+            EE_APP_SETTINGS_MAP_TYPE => self.map_type.0,
+            EE_APP_SETTINGS_LAST_GAME_FILE => self.last_game_file.0,
+            _ => self.last_scenario_file.0,
+        }
+    }
+
+    fn records(&mut self) -> Records {
+        Records { settings: &mut self.settings, options: &mut self.options }
+    }
+}
+
+/// `EEDefaultSettings`: a default-constructed settings object (`EEGameSettings()`: the settings' defaults, the game
+/// options' constructor defaults, empty strings) with the names from `sDefaultSettings` (the ones
 /// `EEInitializeDefaultSettings` set) and the last game options' literals (not a copy of `sDefaultSettings`, whose
 /// game options' assignment reads the world rules, not loaded yet).
-fn default_settings(d: P) {
-    let defaults = hp(O::EpDefaultSettings, 0, &[]);
-    for off in [gobj::SET_PLAYER_NAME, gobj::SET_HOST_GAME_NAME] {
-        copy(d + off, true, defaults + off);
-    }
-    // SAFETY: the defaults' game options' plain members
-    let options = unsafe { &mut *((d + gobj::SET_OPTIONS) as *mut EeAppOptionsFields) };
-    settings::last_options_default(options, ee_sim::tech::tech_ids::ee_tech_epoch_count() as c_long);
-    set_text(d + gobj::SET_MAP_TYPE, true, b"Continental");
+fn default_settings() -> Defaults {
+    let mut d = Defaults {
+        settings: EeAppSettingsFields::default(),
+        options: super::options::constructed_fields(),
+        player_name: WStr::new(),
+        host_game_name: WStr::new(),
+        last_quick_save: WStr::new(),
+        last_auto_save: WStr::new(),
+        map_type: WStr::new(),
+        last_game_file: narrow::NStr::new(),
+        last_scenario_file: narrow::NStr::new(),
+    };
+    let defaults = default_settings_object();
+    copy(d.player_name.0, true, defaults + gobj::SET_PLAYER_NAME);
+    copy(d.host_game_name.0, true, defaults + gobj::SET_HOST_GAME_NAME);
+    settings::last_options_default(&mut d.options, ee_sim::tech::tech_ids::ee_tech_epoch_count() as c_long);
+    set_text(d.map_type.0, true, b"Continental");
+    d
 }
 
 /// `EEReadSettings`: one part's rows (the settings, or the last game options) read from config.yaml.
 fn read_settings(s: P, game_options: bool) {
-    let d = Owned::new(O::EpNewSettings, O::EpDeleteSettings);
-    default_settings(d.0);
-    settings::read(&mut PlatConfig, &mut Members { s, d: d.0 }, records(s), records(d.0), game_options);
+    let mut d = default_settings();
+    let defaults = d.records();
+    settings::read(&mut PlatConfig, &mut Members { s, d: Some(&d) }, records(s), defaults, game_options);
 }
 
 /// `EEWriteSettings`: one part's rows written -> the first failure, else 0.
 fn write_settings(s: P, game_options: bool) -> c_long {
-    settings::write(&mut PlatConfig, &mut Members { s, d: s }, records(s), game_options) as c_long
+    settings::write(&mut PlatConfig, &mut Members { s, d: None }, records(s), game_options) as c_long
 }
 
 /// `IsNotKorean`: neither the game resources' language nor the system's is Korean.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_prefs_is_not_korean() -> bool {
-    !(h(O::EpResourceLanguage, 0, &[]) == KOREAN || i64::from(ee_base::util::system::ee_util_os_language()) == KOREAN)
+    // gResource->GetLanguage(): the strings' language, else the system's (lle/UResourceFile.h)
+    let os = i64::from(ee_base::util::system::ee_util_os_language());
+    let strings = i64::from(ee_base::util::strings::ee_util_resource_strings_language());
+    let resources = if strings != 0 { strings } else { os & 0xffff };
+    !(resources == KOREAN || os == KOREAN)
 }
 
 /// The texture packs (`EESetTextureResolution`; docs/DATA_FORMATS.md "Texture packs"): resolution 2 draws
@@ -178,7 +253,7 @@ pub extern "C" fn ee_gamecpp_prefs_apply_port(settings: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_prefs_load(prefs: *mut c_void) -> c_long {
     let s = prefs as P + gobj::PREFS_SETTINGS;
-    let defaults = hp(O::EpDefaultSettings, 0, &[]);
+    let defaults = default_settings_object();
     read_settings(s, false);
     let korean = !ee_gamecpp_prefs_is_not_korean();
     let d = *fields(defaults);
@@ -203,12 +278,10 @@ pub extern "C" fn ee_gamecpp_prefs_load(prefs: *mut c_void) -> c_long {
         copy(s + off, wide, defaults + off);
     }
     // the game's own location is where it runs from (the data root), never a stored path: a play folder can move
-    for (from, to) in
-        [(O::EpStartupVolume, gobj::SET_INSTALLED_VOLUME), (O::EpStartupDirectory, gobj::SET_INSTALLED_DIRECTORY)]
-    {
+    for (directory, to) in [(false, gobj::SET_INSTALLED_VOLUME), (true, gobj::SET_INSTALLED_DIRECTORY)] {
         let m = s + to;
-        h(from, m, &[]);
-        h(O::EpNarrowUpper, m, &[]);
+        narrow::assign(m, &narrow::bytes(ee_base::ustring::ee_ustring_startup_path(directory) as P));
+        narrow::upper(m);
     }
     ee_gamecpp_prefs_apply_port(s as *mut c_void);
     ee_gamecpp_prefs_texture_resolution(fields(s).mTextureResolution);
@@ -220,6 +293,26 @@ pub extern "C" fn ee_gamecpp_prefs_load(prefs: *mut c_void) -> c_long {
 pub extern "C" fn ee_gamecpp_prefs_load_options(prefs: *mut c_void) -> c_long {
     read_settings(prefs as P + gobj::PREFS_SETTINGS, true);
     0
+}
+
+/// `&gGamePreferences`.
+fn g_prefs() -> *mut c_void {
+    core::ptr::addr_of_mut!(gobj::gGamePreferences).cast()
+}
+
+/// `gGamePreferences.Save()` (game core 24: was the hosts' `PrefSave` case and the screens' shims).
+pub fn save_g_prefs() -> c_long {
+    ee_gamecpp_prefs_save(g_prefs())
+}
+
+/// `EEApplyPortSettings(gGamePreferences.GetSettings())` (game core 24: was EEScreens.cpp's shim).
+pub fn apply_port_g_prefs() {
+    ee_gamecpp_prefs_apply_port((g_prefs() as P + gobj::PREFS_SETTINGS) as *mut c_void);
+}
+
+/// `gGamePreferences.SetLastGameOptions(gWorld.mLobbyOptions)` (game core 24: was EEScreens.cpp's shim).
+pub fn set_last_lobby_options() {
+    ee_gamecpp_prefs_set_last_options(g_prefs(), super::records::lobby_options_ptr() as *const c_void);
 }
 
 /// `Save`: every setting, then the game options -> the first failure (0 when every value was written).
@@ -246,7 +339,8 @@ pub extern "C" fn ee_gamecpp_prefs_set_last_options(prefs: *mut c_void, options:
     // SAFETY: the options' plain members (the base)
     let load_type = unsafe { (*(options as P as *const EeAppOptionsFields)).mLoadType };
     if load_type == 0 {
-        h(O::EpAssignLastOptions, prefs as P + gobj::PREFS_SETTINGS, &[options as usize as i64]);
+        let last = prefs as P + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
+        super::options::ee_gamecpp_options_assign(last as *mut c_void, options);
     }
     ee_gamecpp_prefs_save(prefs);
 }
@@ -254,9 +348,9 @@ pub extern "C" fn ee_gamecpp_prefs_set_last_options(prefs: *mut c_void, options:
 /// `EEInitializeDefaultSettings`: the default player, host and Sierra names the "unknown" string, the WON password "".
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_prefs_init_defaults() {
-    let d = hp(O::EpDefaultSettings, 0, &[]);
+    let d = default_settings_object();
     for off in [gobj::SET_HOST_GAME_NAME, gobj::SET_PLAYER_NAME, gobj::SET_SIERRA_USER_ID, gobj::SET_SIERRA_GAME_NAME] {
-        h(O::EpUnknownName, d + off, &[]);
+        wstr::resource(d + off, IDS_GAME_UNKNOWN);
     }
     set_text(d + gobj::SET_WON_NET_PASSWORD, false, b"");
 }

@@ -8,9 +8,6 @@
 #include <stddef.h>
 #include "rust/won_gui/records.h"
 
-/// The kind of a Rust-made layout instruction (guistrobj.rs's free).
-constexpr static const uint32_t EE_WON_RC_LAYOUT = 12;
-
 /// Where the C++ `ChildLayoutInstructionBase` keeps its instruction (`mLay`).
 constexpr static const size_t EE_WON_LAYOUT_RC_LAY_AT = 16;
 

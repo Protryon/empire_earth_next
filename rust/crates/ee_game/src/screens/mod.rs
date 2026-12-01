@@ -313,7 +313,7 @@ pub mod lobby_options;
 pub mod main_form;
 pub(crate) mod main_form_calls;
 #[cfg(not(test))]
-mod main_form_ffi;
+pub(crate) mod main_form_ffi;
 pub mod main_form_fields;
 pub mod main_game;
 #[cfg(not(test))]
@@ -324,7 +324,7 @@ mod main_game_options_ffi;
 pub mod main_group;
 pub(crate) mod main_group_calls;
 #[cfg(not(test))]
-mod main_group_ffi;
+pub(crate) mod main_group_ffi;
 pub mod menus;
 pub(crate) mod mini_map_calls;
 pub mod mouse_modes;
@@ -352,7 +352,7 @@ pub mod post_game;
 #[cfg(not(test))]
 mod post_game_ffi;
 #[cfg(not(test))]
-mod question_answers_ffi;
+pub(crate) mod question_answers_ffi;
 pub mod save_load;
 #[cfg(not(test))]
 mod save_load_ffi;
@@ -414,7 +414,7 @@ mod status_button_ffi;
 pub(crate) mod ae_direct;
 pub(crate) mod area_effect_capture;
 #[cfg(not(test))]
-mod area_effect_ffi;
+pub(crate) mod area_effect_ffi;
 pub(crate) mod area_effect_host;
 pub(crate) mod area_effect_lists;
 pub(crate) mod area_effect_manager;
@@ -440,6 +440,8 @@ pub(crate) mod command_units_ops;
 pub(crate) mod cpp_direct;
 pub(crate) mod cursor_calls;
 pub(crate) mod dialog_calls;
+#[cfg(not(test))]
+pub(crate) mod es_direct;
 #[cfg(not(test))]
 pub(crate) mod gfx_direct;
 pub(crate) mod icon_bar_ops;

@@ -18,8 +18,8 @@
 // ---- Error system checksums (ESChecksum.cpp)
 // C:\EEX\Low-Level Engine\Error System\ESChecksum.h (file name inferred): named checksums of the world database,
 // saved with a game (EEPChecksum) and compared between network peers. The set is Rust's (rust/crates/ee_base/src/error
-// checksum.rs, LLE lane round 2; a vector of ESChecksumEntry before): ESChecksum keeps its vtable (EEPChecksum
-// derives from it) and owns a pointer to the Rust set; copies clone it. The members are inline forwarders (ESChecksum.cpp is gone). Requires UString.
+// checksum.rs, LLE lane round 2; a vector of ESChecksumEntry before): no vtable since player/tech round 9 (EEPChecksum
+// derives from it, never deleted through it) and owns a pointer to the Rust set; copies clone it. The members are inline forwarders (ESChecksum.cpp is gone). Requires UString.
 // (ESChecksum.h in the original: folded here in LLE/UI round 2)
 #include <stdint.h>
 #include <vector>
@@ -35,7 +35,7 @@ public:
         ee_error_checksum_assign(this->mRust, inOther.mRust);
         return *this;
     }
-    virtual ~ESChecksum() { ee_error_checksum_free(this->mRust); }
+    ~ESChecksum() { ee_error_checksum_free(this->mRust); }
 
     // a described entry in a verbose set; else the value is added to the one sum
     void AddChecksum(const UString& inDescription, unsigned long inChecksum) { ee_error_checksum_add(this->mRust, inDescription, inChecksum); }
@@ -85,9 +85,6 @@ public:
     uint32_t mIncrement;                    // +0x0c
 };
 static_assert(sizeof(URandom) == 16, "URandom: four 32-bit words");
-// port, TEST ONLY: a hook called after every out-of-line Generate() (NULL in the game; EE-SIM's --rng-trace sets it to
-// write the physics stream's draws with their callers, the save/load fidelity hunt). It reads only.
-extern "C" void (*gURandomTraceHook)(URandom* inRandom);
 
 class LLE_API URandomIntegers : public URandom {   // proven base: LLE Generate(long,long) 0xde5f calls
 public:                                             // URandom::Generate on the same this

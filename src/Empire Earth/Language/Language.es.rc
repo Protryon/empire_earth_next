@@ -1,0 +1,5009 @@
+// Spanish: the Art of Conquest Language.dll of the community installer (Empire Earth v2.0.0.0, setup
+// v1.7.2), laid out as Language.rc: the same blocks and order, each id's translation; ids it lacks are left out.
+#pragma code_page(65001)
+
+LANGUAGE 0xa, 0x1
+
+IDD_AUTHENTICATE DIALOG 0, 0, 209, 175
+STYLE 0x80c800c0
+CAPTION L"SSSI Autentificación Verificación"
+FONT 8, L"MS Sans Serif"
+BEGIN
+    CONTROL L"OK", 1, "Button", 0x50010001, 43, 139, 50, 14
+    CONTROL L"Cancelar", 2, "Button", 0x50010000, 95, 139, 50, 14
+    CONTROL L"Número de serie", -1, "Static", 0x50020000, 31, 58, 74, 8
+    CONTROL L"", 1001, "Edit", 0x50810880, 31, 71, 146, 13
+    CONTROL L"Introduzca el código de autentificación", -1, "Static", 0x50020000, 31, 96, 87, 8
+    CONTROL L"", 1002, "Edit", 0x50810080, 31, 112, 146, 13
+    CONTROL L"Escribe un e-mail a tu representante de Stainless Steel Studios para que te dé el código de autentificación. Deberás comunicarle el siguiente número de serie.", -1, "Static", 0x50020000, 32, 12, 145, 35
+END
+
+107 DIALOG 0, 0, 607, 157
+STYLE 0x80c800c0
+CAPTION L"Diálogo"
+FONT 8, L"MS Sans Serif"
+BEGIN
+END
+
+STRINGTABLE
+BEGIN
+    20000, L" "
+    20001, L"Ancho"
+    20002, L"Tipo de mapa"
+    20003, L"Interior"
+    20004, L"Costero"
+    20005, L"En blanco"
+    20006, L"Aleatorio"
+    20007, L"Semilla"
+    20008, L"Terreno predeterminado"
+    20009, L"<NINGUNO>"
+    20012, L"Crear mapa "
+    20013, L"Largo"
+END
+
+STRINGTABLE
+BEGIN
+    30000, L"Ataque"
+    30001, L"Alcance"
+    30002, L"Puntos de impacto"
+    30003, L"Transporte"
+    30005, L"Velocidad"
+    30006, L"Tiempo de vuelo"
+    30007, L"Efecto en la zona"
+    30008, L"Armadura de choque"
+    30009, L"Armadura de perforación"
+    30010, L"Armadura de flecha"
+    30011, L"Armadura antibalas"
+    30012, L"Misil "
+    30013, L"Armadura láser"
+    30014, L"Reparación"
+    30015, L"Liderazgo"
+END
+
+STRINGTABLE
+BEGIN
+    30016, L"Carisma"
+    30017, L"Fe"
+    30018, L"Intelecto"
+    30019, L"Diplomacia"
+    30020, L"Al máximo"
+    30021, L"Tiempo de vuelo"
+    30022, L"No se permiten mejoras en la unidad "
+    30023, L"Guarnición"
+    30024, L"Potencia"
+END
+
+STRINGTABLE
+BEGIN
+    20500, L"Tamaño de pincel"
+    20501, L"Minúsculo"
+    20502, L"Pequeño"
+    20503, L"Mediano"
+    20504, L"Grande"
+    20505, L"Enorme"
+    20506, L"DESHACER"
+    20507, L"REHACER"
+    20508, L"Terreno"
+    20509, L"Colores"
+    20510, L"Excavadora"
+    20511, L"Tipo de terreno"
+END
+
+STRINGTABLE
+BEGIN
+    30198, L"Editor EE"
+    30200, L"Partida individual"
+    30201, L"Partida multijugador"
+    30202, L"Editor de escenarios"
+    30203, L"Salir del juego"
+    30204, L"Nombre de usuario de Sierra.com:"
+    30205, L"Contraseña:"
+    30206, L"Volver a introducir contraseña:"
+    30207, L"Iniciar sesión"
+END
+
+STRINGTABLE
+BEGIN
+    30208, L"Crear cuenta nueva"
+    30209, L"Tu versión de Empire Earth: Art of Conquest no está actualizada. Te recomendamos que la actualices en Sierra.com antes de empezar a jugar. Si no actualizas Empire Earth: Art of Conquest no podrás unirte a partidas en Sierra.com. ¿Deseas ejecutar la actualización ahora?"
+    30210, L"Se encuentra disponible una actualización opcional de Empire Earth: Art of Conquest. ¿Deseas ejecutar la actualización ahora?"
+    30211, L"Tu versión de Empire Earth: Art of Conquest está actualizada."
+    30212, L"No se puede determinar la versión actual de Empire Earth: Art of Conquest. Te recomendamos que lo reinstales desde el CD."
+    30213, L"Buscando una versión actualizada de Empire Earth: Art of Conquest. Por favor, espere..."
+    30216, L"Nombre del jugador"
+    30217, L"Nombre de la partida del anfitrión"
+    30218, L"Unirse a una partida en red"
+    30219, L"Crear una partida en red"
+    30220, L"Unirse con la dirección IP"
+    30221, L"Jugar en Sierra.com"
+    30222, L"Introducir la dirección IP"
+    30223, L"Juegos disponibles"
+END
+
+STRINGTABLE
+BEGIN
+    30224, L"Comenzar"
+    30225, L"Cancelar"
+    30226, L"Crear"
+    30227, L"Unirse"
+    30228, L"OK"
+    30229, L"JUGADOR"
+    30230, L"CIVILIZACIÓN"
+    30231, L"CIV"
+    30232, L"PUNTOS"
+    30233, L"COLOR"
+    30234, L"EQUIPO"
+    30235, L"CONEXIÓN"
+    30236, L"VERSIÓN"
+    30237, L"Opciones del juego"
+    30238, L"Comenzar partida"
+    30239, L"Configurar partida"
+END
+
+STRINGTABLE
+BEGIN
+    30240, L"Abrir"
+    30241, L"Ordenador"
+    30242, L"Cerrado"
+    30243, L"Parámetros"
+    30244, L"Escenario"
+    30245, L"Mapa aleatorio"
+    30246, L"Tamaño del mapa"
+    30247, L"VELOCIDAD"
+    30248, L"Medio"
+    30249, L"Altitud del mapa"
+    30250, L"OBSERVAR"
+    30251, L"Tipo de mapa"
+    30252, L"Recursos"
+    30253, L"Alto"
+    30254, L"Bajo"
+    30255, L"Edad inicial"
+END
+
+STRINGTABLE
+BEGIN
+    10000, L" "
+    10001, L"Ya existe ese nombre de jugador.  \nEscoge un nombre nuevo."
+    10002, L"¡No quedan ranuras abiertas en la partida!  \nSelecciona otra partida."
+    10003, L"Ya ha sido seleccionado ese color de jugador. \nEscoge un color diferente."
+    10004, L"El nombre de jugador es incorrecto"
+    10005, L"El nombre de la partida es incorrecto"
+    10006, L"Expulsar a este jugador"
+    10007, L"El servidor te ha expulsado de la partida."
+    10008, L"Para unirte a la partida necesitas la versión %s.\nEstás ejecutando la versión %s.\n\nPara obtener la última versión de Empire Earth: Art of Conquest ve a ""Actualizar Empire Earth: Art of Conquest"" en el menú Inicio."
+    10009, L"No puede jugar sólo un jugador. Añade otro jugador o coloca al menos un jugador que no esté en modo observador."
+    10010, L"El nombre de la partida ya existe en una red inferior.  \nEscoge otro nombre."
+    10011, L"¡El anfitrión de la partida se ha ido!"
+    10012, L"No se pudo establecer conexión con la partida seleccionada. Comprueba los ajustes de red e inténtalo de nuevo. Si estás usando un módem, asegúrate de que está conectado y funciona adecuadamente. Si tienes un firewall tal vez debas reconfigurarlo para permitir el juego en red. Para obtener más información consulta con tu administrador de red."
+    10013, L"¿Deseas borrar el archivo seleccionado?"
+    10014, L"¿Deseas guardar el escenario antes de salir?"
+    10015, L"Introduce el nombre del archivo antes de guardarlo."
+END
+
+STRINGTABLE
+BEGIN
+    30115, L" "
+    30116, L"Comida"
+    30117, L"Madera"
+    30118, L"Piedra"
+    30119, L"Oro"
+    30120, L"Hierro"
+    30121, L"Carbón"
+END
+
+STRINGTABLE
+BEGIN
+    30256, L"Edad límite de desarrollo"
+    30257, L"Opciones del juego (F10)"
+    30258, L"Opciones avanzadas de la partida"
+    30259, L"Ciclo de día y noche"
+    30260, L"Ajuste de moral defensiva"
+    30261, L"Diplomacia"
+    30262, L"Estaciones"
+    30263, L"Catástrofes"
+    30264, L"Evaluación positiva"
+    30265, L"Civilizaciones personalizadas"
+    30266, L"Civilizaciones secretas"
+    30267, L"Héroes"
+    30268, L"Reestablecer parámetros determinados"
+    30269, L"Fácil"
+    30270, L"Difícil"
+    30271, L"Zeus"
+END
+
+STRINGTABLE
+BEGIN
+    30272, L"Día"
+    30273, L"Noche"
+    30274, L"Ciclo rápido"
+    30275, L"Ciclo medio"
+    30276, L"Ciclo lento"
+    30277, L"Límite de unidades"
+    30278, L"Nº  maravillas para vencer"
+    30279, L"Nivel de dificultad"
+    30280, L"Desactivado"
+    30281, L"Victoria permitida"
+    30282, L"Bloquear equipos"
+    30283, L"Mostrar mapa"
+    30284, L"Códigos de trucos"
+    30285, L"Posiciones fijas"
+    30286, L"Duelo a Muerte"
+    30287, L"Eje y Aliados"
+END
+
+STRINGTABLE
+BEGIN
+    30288, L"Sí"
+    30289, L"No"
+    30290, L"Recursos ilimitados"
+    30291, L"Cargando media global..."
+    30292, L"Cargando partida..."
+    30293, L"Creando mundo..."
+    30294, L"Poblando mundo..."
+    30295, L"Cargando mundo..."
+    30296, L"Carga completa."
+    30297, L"Cargando Edad %s para jugador (%d)"
+    30298, L"Cargando (%s) para jugador (%d)"
+    30299, L"Gatillo"
+    30300, L"Condición"
+    30301, L"Efecto"
+    30302, L"Objeto"
+    30303, L"Área"
+END
+
+STRINGTABLE
+BEGIN
+    29999, L" "
+END
+
+STRINGTABLE
+BEGIN
+    20512, L"Máx. Nº jugadores"
+    20513, L"Color"
+    20514, L"Equipo"
+    20515, L"Iniciar Edad"
+    20516, L"Crear lista"
+    20517, L"Para todos"
+    20518, L"Jugadores"
+    20519, L"Página de jugador 1"
+    20520, L"Página de jugador 2"
+    20521, L"Árbol de la ciencia"
+    20522, L"Aplicar"
+    20523, L"Jugador"
+    20524, L"Civilización"
+    20525, L"Prestigio"
+    20526, L"Esperanza de vida"
+    20527, L"Esclavos"
+END
+
+STRINGTABLE
+BEGIN
+    20528, L"Permitir tecnologías"
+    20529, L"Deshabilitar tecnologías"
+    20530, L"Tipos de unidad"
+    20531, L"Unidades"
+    20532, L"Edificios"
+    20533, L"Héroes"
+    20534, L"Tecnologías"
+    20535, L"Mundo"
+    20536, L"A - Z"
+    20537, L"Edad"
+    20538, L"Familia"
+    20539, L"Eliminar"
+    20540, L"Vehículo de transporte"
+    20541, L"Tipo"
+    20542, L"Color del terreno"
+    20543, L"Mapa de escenario inst."
+END
+
+STRINGTABLE
+BEGIN
+    1000, L" "
+    1001, L"Transporte Pegasus"
+    1002, L"AeroNanoTransporte"
+    1003, L"Bombardero B-17"
+    1004, L"Bombardero B-29"
+    1005, L"Bombardero B-52"
+    1006, L"Bombardero B-2"
+    1007, L"Bombardero Wyvern B-122 "
+END
+
+STRINGTABLE
+BEGIN
+    1008, L"Caza Albatros D.V. "
+    1009, L"Cazabombardero Corsair "
+    1010, L"guardando"
+    1011, L"Cazabombardero Fokker "
+    1012, L"Caza FW190 "
+    1013, L"Cazabombardero ME109"
+    1014, L"Bombardero ME110 "
+    1015, L"Cazabombardero ME262 "
+    1016, L"Lightning P-38"
+    1017, L"Ray P-47"
+    1018, L"Caza P-51 "
+    1019, L"Caza Sopwith "
+    1020, L"Caza Spitfire"
+    1021, L"Anti-Tanque Tifón"
+    1022, L"Cazabombardero Avenger "
+    1023, L"Corsair 2"
+END
+
+STRINGTABLE
+BEGIN
+    1024, L"Cazabombardero Fénix "
+    1025, L"Helicóptero anti-tanque "
+    1026, L"Helicóptero Spectre AT"
+    1027, L"Cañonero Reaper"
+    1028, L"Misil1"
+    1029, L"Misil2"
+    1030, L"Misil3"
+    1031, L"Misil4"
+    1032, L"Cañón AT 57mm "
+    1033, L"Cañón AT 120mm"
+    1034, L"Helicóptero armado"
+    1035, L"Nombre de civilización"
+    1036, L"Zepelín"
+    1037, L"Venablo"
+    1038, L"Cuartel"
+    1039, L"Hogar"
+END
+
+STRINGTABLE
+BEGIN
+    1040, L"Casa"
+    1041, L"Centro de ciudad"
+    1042, L"Muelle"
+    1043, L"Centro de gobierno"
+    1044, L"Templo"
+    1045, L"Campo de tiro con arco"
+    1046, L"Granja"
+    1047, L"Granero"
+    1048, L"Mercado"
+    1049, L"Establo"
+    1050, L"Torre - Prehistórica"
+    1051, L"Hospital"
+    1052, L"Fábrica - Armas asalto"
+    1053, L"Universidad"
+    1054, L"Aeropuerto"
+    1055, L"Pista de aterrizaje"
+END
+
+STRINGTABLE
+BEGIN
+    1056, L"Base de misiles"
+    1057, L"Astillero"
+    1058, L"Fábrica de tanques"
+    1059, L"Fábrica cibernética"
+    1060, L"Puerta"
+    1061, L"Torre - Cobre"
+    1062, L"Muro - Cobre"
+    1063, L"Torre - Bronce"
+    1064, L"Muro - Bronce"
+    1065, L"Torre - Medieval"
+    1066, L"Muro - Medieval"
+    1067, L"Torre - Imperio"
+    1068, L"Muro - Imperio"
+    1069, L"Alambrada"
+    1070, L"Torre - Cemento"
+    1071, L"Torre - Primitiva"
+END
+
+STRINGTABLE
+BEGIN
+    1072, L"Muro - Cemento"
+    1073, L"Torre - Láser"
+    1074, L"Muro - Láser"
+    1075, L"El arca de la alianza"
+    1076, L"León alado asirio"
+    1077, L"La Puerta de Istar"
+    1078, L"Cañón AT Thor"
+    1079, L"Torre de Babilonia"
+    1080, L"Caballo de Troya"
+    1081, L"Behemoth"
+    1082, L"Biblioteca de Alejandría"
+    1083, L"Faro de Faros"
+    1084, L"Templo de Zeus"
+    1085, L"Coliseo"
+    1086, L"Faro"
+    1087, L"Estadio"
+END
+
+STRINGTABLE
+BEGIN
+    1088, L"Granero - Mejorado"
+    1089, L"Catedral de San Basilio"
+    1090, L"Máquina del tiempo"
+    1091, L"Avión de carga C-47"
+    1092, L"Cañón AA de 88mm"
+    1093, L"Misil antiaéreo"
+    1094, L"AA Skywatcher"
+    1095, L"Bazuca"
+    1096, L"Infantería AT 11"
+    1098, L"Arquero simple"
+    1099, L"Arquero a caballo"
+    1100, L"Arquero con carro"
+    1101, L"Arquero en elefante"
+    1102, L"Arco compuesto"
+    1103, L"Ballestero"
+END
+
+STRINGTABLE
+BEGIN
+    1104, L"Arco largo"
+    1105, L"Jinete"
+    1106, L"Caballería de bronce"
+    1107, L"Elefante de guerra"
+    1108, L"Cataphracta"
+    1109, L"Caballero"
+    1110, L"Coracero"
+    1112, L"Lanzador de piedras"
+    1113, L"Serpentina"
+    1114, L"Cañón de bronce"
+    1115, L"Catapulta balística"
+    1116, L"Arcabucero"
+    1117, L"Mosquetero"
+    1118, L"Granadero"
+    1119, L"Ingeniero"
+END
+
+STRINGTABLE
+BEGIN
+    1120, L"Lanzallamas"
+    1121, L"Ametralladora"
+    1122, L"Marine"
+    1123, L"Mortero de trinchera"
+    1124, L"Coracero Imperial"
+    1125, L"Centinela"
+    1126, L"Guardián"
+    1127, L"Minotauro"
+    1128, L"Mors"
+    1129, L"Furias"
+    1130, L"Apolo"
+    1131, L"Zeus"
+    1132, L"Pandora"
+    1133, L"Sacerdote"
+    1134, L"Ariete"
+    1135, L"Torre de asedio"
+END
+
+STRINGTABLE
+BEGIN
+    1136, L"Catapulta"
+    1137, L"Trabuco"
+    1138, L"Culebrina"
+    1139, L"Basilisco"
+    1140, L"Artillería"
+    1141, L"Obús Coloso"
+    1142, L"Lancero"
+    1143, L"Falange"
+    1144, L"Piquero"
+    1145, L"Garrotero"
+    1146, L"Macero"
+    1147, L"Espada corta"
+    1148, L"Espada larga"
+    1149, L"Ciudadano"
+    1150, L"Balsa de guerra"
+    1151, L"DeVerran"
+END
+
+STRINGTABLE
+BEGIN
+    1152, L"Acorazado - Cobre"
+    1153, L"Acorazado - Bronce"
+    1154, L"Acorazado - Bizantino"
+    1155, L"Barco catapulta - Bronce"
+    1156, L"Fragata - Bronce"
+    1157, L"Fragata - Trirreme"
+    1158, L"Acorazado - Edad Media"
+    1159, L"Barco catapulta"
+    1160, L"Fragata - Edad Media"
+    1161, L"Fragata - Renacimiento"
+    1162, L"Acorazado - Renacimiento"
+    1163, L"Mariscal Foch"
+    1164, L"Acorazado - Imperial"
+    1165, L"Acorazado - Agincourt"
+    1166, L"Fragata - Imperial"
+    1167, L"Acorazado - Real"
+END
+
+STRINGTABLE
+BEGIN
+    1168, L"Fragata - Real"
+    1169, L"Acorazado - Bismarck"
+    1170, L"Fragata - Warrington"
+    1171, L"Portaaviones - Enterprise"
+    1172, L"Portaaviones - Nexus"
+    1173, L"Balsa de pesca"
+    1174, L"Transporte - Cobre"
+    1175, L"Barco de pesca - Bronce"
+    1176, L"Balsa de transporte"
+    1177, L"Transporte - Imperial"
+    1178, L"Transporte - Atómica"
+    1179, L"Hidrodeslizador"
+    1180, L"Transporte - Gargantua"
+    1181, L"Hidrodeslizador 2"
+    1182, L"Submarino - U-Boat"
+    1183, L"Submarino - Trident"
+END
+
+STRINGTABLE
+BEGIN
+    1184, L"Submarino Nautilus"
+    1185, L"Submarino Hammerhead"
+    1186, L"Submarino Triton"
+    1187, L"Semioruga antiaéreo"
+    1188, L"Tanque AA 2"
+    1189, L"Tanque M1 (HE)"
+    1190, L"Tanque Panzer (AP)"
+    1191, L"Tanque MkV (HE)"
+    1192, L"Tanque Gladiator "
+    1193, L"Tanque Centurión "
+    1194, L"Carabinero"
+    1195, L"Balística avanzada"
+    1196, L"Elefante"
+    1197, L"Mortero pesado"
+    1198, L"Ariete pesado"
+    1199, L"Puente"
+END
+
+STRINGTABLE
+BEGIN
+    1200, L"Pasto de hierbas"
+    1201, L"Mina de oro"
+    1202, L"Sacerdote 4"
+    1203, L"Profeta"
+    1204, L"Marcador"
+    1205, L"Hierro"
+    1206, L"Cantera"
+    1207, L"Acorazado - Leviathán"
+    1208, L"Hipopótamo"
+    1209, L"Jirafa"
+    1210, L"Tigre"
+    1211, L"Tiburón"
+    1212, L"Por determinar"
+    1213, L"Crucero - Blindado"
+    1214, L"Torre de asedio pesada"
+    1215, L"Cimientos"
+END
+
+STRINGTABLE
+BEGIN
+    1216, L"Cazabombardero F-14 "
+    1217, L"Antitanque A-10"
+    1218, L"Ares"
+    1219, L"Poseidón"
+    1220, L"Torpedo"
+    1221, L"Bomba"
+    1222, L"Jabalina"
+    1223, L"Hidra"
+    1224, L"Aquiles"
+    1225, L"Tropas de choque"
+    1226, L"Frogger cibernético"
+    1227, L"Ciber-pesado"
+    1228, L"Hiperión"
+    1229, L"Bombardero B-2"
+    1230, L"Transporte - Bronce"
+    1231, L"Dragón"
+END
+
+STRINGTABLE
+BEGIN
+    1232, L"Coracero real"
+    1233, L"Volcán marino2"
+    1234, L"Volcán marino1"
+    1235, L"Volcán marino3"
+    1236, L"Iceberg1"
+    1237, L"Iceberg2"
+    1238, L"Iceberg3"
+    1239, L"Iceberg4"
+    1240, L"Goliat"
+    1241, L"Torre de misiles AA"
+    1242, L"Morsa"
+    1247, L"Rey del mar"
+END
+
+STRINGTABLE
+BEGIN
+    1248, L"Pescado"
+    1249, L"Avestruz"
+    1250, L"Cabra"
+    1253, L"Espadaña 1"
+    1254, L"Pentacontera"
+    1255, L"Cabra"
+    1256, L"Águila"
+    1257, L"Barrera de tanques"
+    1261, L"Muro - Piedra"
+    1262, L"Tempestad"
+    1263, L"Probar espadachín para la Edad 5"
+END
+
+STRINGTABLE
+BEGIN
+    1264, L"Cruzado"
+    1265, L"Misil nuclear"
+    1266, L"Misil Trooper"
+    1267, L"Cazabombardero F-117"
+    1268, L"Caza Nebula "
+    1269, L"Marine 12"
+    1270, L"Helicoptero de transporte"
+    1271, L"Alabardero"
+    1272, L"Asentamiento"
+    1273, L"Capitolio"
+    1274, L"Soldado Stinger"
+    1275, L"Lanza-rocas"
+    1276, L"Hondero"
+    1277, L"Bombardero Gotha"
+    1278, L"Bombardero Heinkel"
+    1279, L"Artillero"
+END
+
+STRINGTABLE
+BEGIN
+    4000, L"Conquistador 1"
+    4001, L"Conquistador 1b"
+    4002, L"Diplomático 1"
+    4003, L"Emperador 1"
+    4006, L"Algas 3"
+    4007, L"Espadaña 2"
+    4012, L"Sargón de Acad"
+    4013, L"Gilgamesh"
+    4015, L"Keops"
+END
+
+STRINGTABLE
+BEGIN
+    4018, L"Aníbal"
+    4019, L"Alejandro Magno"
+    4021, L"Hammurabi"
+    4024, L"Julio César"
+    4025, L"Carlomagno"
+    4027, L"César Augusto"
+    4030, L"Guillermo el Conquistador"
+    4031, L"Ricardo Corazón de León"
+END
+
+STRINGTABLE
+BEGIN
+    4033, L"Rey Arturo"
+    4036, L"Enrique V"
+    4037, L"Conquistador 7b"
+    4039, L"Isabel de Castilla"
+    4042, L"Gustavo Adolfo"
+    4043, L"Oliver Cromwell"
+    4045, L"Isabel I"
+END
+
+STRINGTABLE
+BEGIN
+    4048, L"Napoleón"
+    4050, L"Otto von Bismarck"
+    4054, L"Travis Shackelford"
+    4055, L"Erwin Rommel"
+    4056, L"Dennis S. Albans"
+    4059, L"Suplantador"
+    4060, L"Molly Ryan"
+    4061, L"Sergei Molotov"
+    4063, L"Emperador 11"
+END
+
+STRINGTABLE
+BEGIN
+    4066, L"Alexi Septimus"
+    4067, L"Cyborg Molotov"
+    4069, L"Dennis St. Albans"
+    4070, L"RW Bresden"
+    4071, L"Hammurabi"
+    4072, L"Ícaro"
+    4073, L"Justiniano"
+    4074, L"George Washington"
+    4075, L"Diplomático 6"
+    4076, L"Maquiavelo"
+    4077, L"Nabucodonosor"
+    4078, L"Shakespeare"
+    4079, L"Diplomático 11"
+END
+
+STRINGTABLE
+BEGIN
+    5000, L"Árbol"
+    5001, L"Puesto de patrulla"
+    5002, L"Punto de referencia"
+    5003, L"Palmera"
+    5004, L"Árbol"
+    5005, L"Cactus"
+    5006, L"Árbol"
+    5007, L"Árbol"
+END
+
+STRINGTABLE
+BEGIN
+    9000, L"Herramientas toscas de piedra: índice de caza y obtención de alimentos del +15%"
+    9001, L"Herramientas de mano: obtención de piedra +15%"
+    9002, L"Herramientas afiladas: Índice de caza y obtención de alimentos del 15%"
+    9003, L"Moldeado de metal: obtención de oro +15%"
+    9004, L"Domesticar perros: alcance de ciudadanos cazadores +1"
+    9005, L"Polea: aumenta los Puntos de impacto de las construcciones"
+    9006, L"Ciencia forestal: obtención de madera +15%"
+    9007, L"Grúa: obtención de piedras +15%"
+END
+
+STRINGTABLE
+BEGIN
+    9008, L"Minas de galería: obtención de hierro +15%"
+    9009, L"Tala mecánica: obtención de madera +15%"
+    9010, L"Ataguía: velocidad de reparación de barcos en el muelle +100%"
+    9011, L"Mina hidráulica: obtención de oro +15%"
+    9012, L"Muelle seco: velocidad de reparación de barcos en el muelle +150%"
+    9013, L"Trigonometría: balística de cañones"
+    9014, L"Martillo perforador: obtención de piedra +15%"
+    9015, L"Reparación subacuática: velocidad de reparación de barcos en muelle /astillero +80%"
+    9016, L"Códigos de construcción: mejora los PI de la construcción"
+    9017, L"Manipulación atómica: obtención de oro +15%"
+    9018, L"Chamanismo: alcance del profeta +1"
+    9019, L"Sandalias: velocidad del profeta +1"
+    9020, L"Hormigón armado: aumenta los PI de la construcción"
+    9021, L"Ceremonia del entierro: aumenta los PC del sacerdote"
+    9022, L"Mitología: velocidad del sacerdote +1"
+    9023, L"Lámpara de aceite: construcción de LOS +1"
+END
+
+STRINGTABLE
+BEGIN
+    9024, L"Santidad: alcance de profeta +1"
+    9025, L"Profecía: aumenta los PI del profeta"
+    9026, L"Astrología: alcance del profeta +1"
+    9027, L"Lámparas de gas: construcción de LOS de +1"
+    9028, L"Reforma: alcance del sacerdote +1"
+    9029, L"Leyes escolares: alcance de la universidad +1"
+    9030, L"Ocultismo: aumenta los PI del profeta"
+    9031, L"Misticismo: aumenta PI del profeta"
+    9032, L"Servicios de radio: velocidad del profeta +1"
+    9033, L"Sacrificio animal: velocidad de curación del sacerdote +25%"
+    9034, L"Telepredicación: alcance del sacerdote +1"
+    9035, L"Resurgimiento religioso: aumenta PI del sacerdote"
+    9036, L"Politeísmo: alcance del sacerdote +1"
+    9037, L"Monoteísmo: alcance del templo +1"
+    9038, L"Excomunión: alcance del sacerdote +1"
+    9039, L"Indulgencias: velocidad del sacerdote +1"
+END
+
+STRINGTABLE
+BEGIN
+    9040, L"Prensa: los sacerdotes pueden convertir a los sacerdotes enemigos"
+    9041, L"Misioneros: los sacerdotes pueden convertir los edificios enemigos"
+    9042, L"Servicios virtuales: velocidad de sacerdote +1"
+    9043, L"Control mental: velocidad de recuperación del sacerdote +20%"
+    9044, L"Filosofía: alcance universitario +1"
+    9045, L"Libertades civiles: alcance universitario +1"
+    9046, L"Biblioteca digital: alcance universitario +1"
+    9047, L"Higiene: Cap Pobl +5"
+    9048, L"Farmacia: velocidad de ciudadano +1"
+    9049, L"Método científico: alcance universitario +1"
+    9050, L"Anatomía humana: ataque de ciudadano y aumento PI de ciudadanos y perros +2"
+    9051, L"Cuarentena: + nivel de curación del hospital y alcance"
+    9052, L"Ortopedia: velocidad de ciudadano +1"
+    9053, L"Vitaminas: velocidad de ciudadano +1"
+    9054, L"Tarot: velocidad de profeta +1"
+    9055, L"Investigación del ADN: ataque de ciudadano y aumento de PI de ciudadanos y perros +3"
+END
+
+STRINGTABLE
+BEGIN
+    9056, L"Resonancia magnética: + nivel de curación del hospital y alcance"
+    9057, L"Ingeniería genética: alcance de hospital +2"
+    9058, L"Cibernética: velocidad de ciudadano +1"
+    9059, L"Píldora rejuvenecedora: Cap Pobl +5"
+    9060, L"Ley de comercio: coste de los tributos -50%"
+    9061, L"Anatomía comparada: ataque de ciudadano y aumento de PI de ciudadanos y perros +2"
+    9062, L"Revestimiento de cobre"
+    9063, L"Ingeniería genética: +3 al ataque de los ciudadanos y a los PI de ciudadanos y perros "
+    9065, L"Edad Prehistórica"
+    9066, L"Grupo de prensa (+personal)"
+    9067, L"Esconde"
+    9068, L"Emancipación: inmunidad a la esclavitud"
+    9069, L"Canteros 03 (+1 piedra)"
+    9070, L"Carpintería (+1 madera)"
+    9071, L"Hierbas medicinales: ataque de ciudadano y aumento del PI de ciudadanos y perros +3"
+END
+
+STRINGTABLE
+BEGIN
+    9072, L"Poder judicial"
+    9074, L"Moral11"
+    9075, L"Construcción del esqueleto del primer buque"
+    9076, L"Pintura ocre"
+    9077, L"Culto a los antepasados: alcance de templo +1"
+    9078, L"Oráculo: velocidad de profeta +1"
+    9079, L"Alcance de templo5"
+    9080, L"Inquisición: aumenta los PI del sacerdote"
+    9081, L"Pozo de agua"
+    9082, L"Estatua"
+    9083, L"Mercado"
+    9084, L"Hogar"
+    9085, L"Escuela dominical: alcance de templo +1"
+    9086, L"Alcance de templo11"
+    9087, L"Teoría atómica"
+END
+
+STRINGTABLE
+BEGIN
+    9088, L"Prestigio de la Universidad12 "
+    9089, L"Sufragio femenino"
+    9090, L"Cría de animales"
+    9091, L"Cohete a propulsión"
+    9092, L"Molino: obtención de piedra +15%"
+    9093, L"Maestro artesano04 (+1 piedra)"
+    9094, L"Excavando"
+    9095, L"Cestería"
+    9096, L"Madera02"
+    9097, L"Cuña"
+    9098, L"Serrucho de hierro: obtención de madera +15%"
+    9099, L"Adorno (+1 oro)"
+    9100, L"Bronce (+1 mineral)"
+    9101, L"Azuela (+1 madera)"
+    9102, L"Riego"
+    9103, L"Patente de corso (+tripulación)"
+END
+
+STRINGTABLE
+BEGIN
+    9104, L"Arado de bueyes"
+    9105, L"Escritura cuneiforme: "
+    9106, L"Cercado: Productividad de las granjas +15%"
+    9107, L"Limpiadora de algodón"
+    9108, L"Pesticidas: tasa de granja +15%"
+    9109, L"Nadar y bucear"
+    9110, L"Remar (+ pesca)"
+    9111, L"Remo (+ velocidad)"
+    9112, L"Anzuelo"
+    9113, L"Espolón (+casco)"
+    9114, L"Bastión (+alcance)"
+    9115, L"Vela latina"
+    9116, L"Piratería (+tripulación)"
+    9117, L"Red"
+    9118, L"Brújula"
+    9119, L"Rotación de cultivos"
+END
+
+STRINGTABLE
+BEGIN
+    9120, L"Urbanización (+alcance)"
+    9121, L"Milicia"
+    9122, L"Calles asfaltadas"
+    9123, L"Alcantarillas de tormenta"
+    9124, L"Fuerza policial"
+    9125, L"Señales de humo (+LOS Torres)"
+    9126, L"Diezmo (+1 oro)"
+    9127, L"Catalejo (+LOS Torres)"
+    9128, L"Pipa de la paz"
+    9129, L"Cargando recámara(+LOS Torres)"
+    9130, L"Infraestructura civil (+Moral)"
+    9131, L"Esperanza de vida12"
+    9132, L"Torre2 y muro2 de argamasa"
+    9133, L"Servicio postal"
+    9134, L"Muro4 y torre4 inclinadas"
+    9135, L"Rangers (+LOS Torres)"
+END
+
+STRINGTABLE
+BEGIN
+    9136, L"Minería con explosivos: obtención de hierro +15%"
+    9137, L"Linterna de ojo de buey: LOS de construcción +1"
+    9138, L"Tesoro (+1 oro)"
+    9139, L"Igualar / combinar"
+    9140, L"Hulla: obtención de hierro +15%"
+    9141, L"Electricidad"
+    9142, L"Motor de vapor: obtención de oro +15%"
+    9143, L"Patrulla fronteriza"
+    9144, L"Combustión interna - Avanzada"
+    9145, L"Tambores"
+    9146, L"Acuñación (+1 oro)"
+    9147, L"Alcance de arma 06 (nav)"
+    9148, L"Código de semáforo (+LOS)"
+    9149, L"Arpón forjado: alcance de ciudadanos cazadores +1"
+    9150, L"Vigilancia nocturna"
+    9151, L"Sistema de autopistas"
+END
+
+STRINGTABLE
+BEGIN
+    9152, L"Automóvil"
+    9153, L"Edad Imperial"
+    9154, L"Muro5 y torre5 reforzados con cemento"
+    9155, L"Pequeña dosis de veneno"
+    9156, L"Fusión nuclear"
+    9157, L"Tormenta de fuego"
+    9158, L"Malaria"
+    9159, L"Edad de hielo"
+    9160, L"Cruzadas: alcance de templo +1"
+    9161, L"Edad industrial"
+    9162, L"Inundación"
+    9163, L"Renacimiento"
+    9164, L"Edad Media"
+    9165, L"Edad Oscura"
+    9166, L"Edad del Bronce"
+    9167, L"Edad de Cobre"
+END
+
+STRINGTABLE
+BEGIN
+    9168, L"Edad de Piedra"
+    9169, L"Calentamiento del globo"
+    9170, L"Nano TC Tec Y"
+    9171, L"Democracia (+alcance)"
+    9172, L"Edad Digital"
+    9173, L"Hacha: obtención de madera +15%"
+    9174, L"Edad Atómica - Moderna"
+    9175, L"Info TC Tec X"
+    9176, L"Info TC tec Y"
+    9177, L"Revuelta de esclavos"
+    9178, L"Nano TC Tec X"
+    9179, L"Películas (+Moral)"
+    9180, L"Nano TC Tec Z"
+    9181, L"Plaga"
+    9182, L"Asteroide"
+    9183, L"Volcán"
+END
+
+STRINGTABLE
+BEGIN
+    9184, L"Huracán"
+    9185, L"Terremoto"
+    9186, L"Info TC TecZ"
+    9187, L"Cirugía"
+    9188, L"Monarquía"
+    9189, L"Contabilidad de doble entrada"
+    9190, L"Ingeniería - Avanzada"
+    9191, L"Libre Empresa"
+    9192, L"Crucifixión"
+    9193, L"Ingeniería"
+    9194, L"Banca"
+    9195, L"Comercio"
+    9196, L"Cultivo hidropónico: productividad de las granjas + 15%"
+    9197, L"Ciudadano (high poly)"
+    9198, L"Nano Edad"
+    9199, L"Construcción del Capitolio"
+END
+
+STRINGTABLE
+BEGIN
+    9200, L"Billetes: -50% coste de tributos"
+    9201, L"Drogas químicas: Cap Pobl +5"
+    9202, L"Microbiología"
+    9203, L"Disección humana"
+    9204, L"Vacunas: Cap Pobl +5"
+    9205, L"Antibióticos: alcance del hospital +2"
+    9206, L"Quinina"
+    9207, L"Microscopio"
+    9208, L"Jeringa"
+    9209, L"Minería profunda: obtención de hierro +15%"
+    9210, L"Entrenamiento físico"
+    9211, L"Anestesia: velocidad de curación en el hospital + 25%"
+    9212, L"Pasteurización: +3 al ataque de los ciudadanos y a los PI de ciudadanos y perros:"
+    9213, L"Penicilina"
+    9214, L"Insulina"
+    9215, L"Ley de medio ambiente: alcance de caza y obtención de alimentos +15%"
+END
+
+STRINGTABLE
+BEGIN
+    9216, L"Juramento hipocrático: + nivel de curación del hospital y alcance"
+    9217, L"Conservación del terreno: productividad de la caza y de las granjas +15%"
+    9218, L"Tolerancia religiosa: aumenta PI de los sacerdotes"
+    9219, L"Horno básico de oxígeno: obtención de hierro +15%"
+    9220, L"Autosuficiencia: tasa de caza y obtención de alimentos +15%"
+    9221, L"Cincel reforzado: obtención de hierro +15%"
+    9222, L"Arado con ruedas: productividad de las granjas +15%"
+    9223, L"Perro"
+    9224, L"Cetrería: productividad de la caza y obtención de alimentos +15%"
+    9225, L"Internet"
+    9226, L"Libre comercio"
+    9227, L"Amalgamiento: obtención de oro +15%"
+    9228, L"Riego: alcance de obtención de las granjas +15%"
+    9229, L"Extracción de cobre"
+    9230, L"Elevación de plataforma"
+    9231, L"Edad Atómica - IGM"
+END
+
+STRINGTABLE
+BEGIN
+    16959, L"*Falta nombre*"
+END
+
+STRINGTABLE
+BEGIN
+    20016, L"Pintar precipicio"
+    20017, L"Subir / bajar"
+    20018, L"Terreno"
+    20019, L"Elevación"
+    20020, L"Mar"
+    20021, L"Nivel"
+END
+
+STRINGTABLE
+BEGIN
+    20999, L" "
+    21000, L"Ambientes - Pantano"
+    21001, L"Nieve - Montón"
+    21002, L"Hierba - Montón"
+    21003, L"Roca"
+    21004, L"Desierto"
+    21005, L"Hielo"
+    21006, L"Hierba - Salvaje"
+    21007, L"Grietas - Oscura"
+END
+
+STRINGTABLE
+BEGIN
+    21008, L"Pantano"
+    21009, L"Oscuridad"
+    21010, L"Hojas secas"
+    21011, L"Hierba - Parcela"
+    21012, L"Hierba"
+    21013, L"Bosque - Picea"
+    21014, L"Infantería"
+    21015, L"Piedra pulida"
+    21016, L"Playa"
+    21017, L"Mampostería - ladrillo"
+    21018, L"Calzada"
+    21019, L"Asfalto"
+    21020, L"Maleza"
+    21021, L"Blanco"
+    21022, L"Flores"
+    21023, L"Mampostería - Losas de mármol2"
+END
+
+STRINGTABLE
+BEGIN
+    21024, L"Arena - Mediana"
+    21025, L"Bosque - Palmera"
+    21026, L"26"
+    21027, L"27"
+    21028, L"Bosque - Arce"
+    21029, L"Bosque - Muerto"
+    21030, L"30"
+    21031, L"Ambientes - Acuático"
+    21032, L"Ambientes - Playa"
+    21033, L"Ambientes - Desierto"
+    21034, L"Ambientes - Bosque"
+    21035, L"Textura de precipicio 1"
+    21036, L"Textura de precipicio 2"
+    21037, L"Arena - Agrietada"
+    21038, L"Mampostería - Baldosas"
+    21039, L"Mampostería - Piedra pulida"
+END
+
+STRINGTABLE
+BEGIN
+    21040, L"Hierba - Rala"
+    21041, L"Arena fina"
+    21042, L"Guijarros"
+    21043, L"Espacio"
+    21044, L"44"
+    21045, L"45"
+    21046, L"46"
+    21047, L"Hierba - Alta"
+    21048, L"Arena - Tosca"
+    21049, L"Nieve - Parcelas de hierba"
+    21050, L" "
+    21051, L"Color - Hierba - Parcelas de suciedad "
+    21052, L"Color - Arena - Media"
+    21053, L"Color - Hierba - Salvaje"
+    21054, L"Color - Aceituna"
+    21055, L"Color - Árbol de hoja perenne"
+END
+
+STRINGTABLE
+BEGIN
+    21056, L"Color - Azul claro"
+    21057, L"Color - Naranja / amarillo"
+    21058, L"Color - Azul oscuro"
+    21059, L"Color - Azul claro - Azul oscuro"
+    21060, L"Color - Marrón claro - Marrón oscuro"
+    21061, L"Color - Blanco - Naranja / amarillo"
+    21062, L"Color - Marrón claro"
+    21063, L"Color - Marrón oscuro"
+    21064, L"Color - Castaño claro"
+    21065, L"Color - Rosa"
+    21066, L"Color - Rojo"
+    21067, L"Color - Azul"
+    21068, L"Color - Castaño claro - Castaño oscuro"
+    21069, L"Color - Violeta - Morado"
+    21070, L"Color - Rosado - Rojo / naranja"
+    21071, L"Color - Azul verdoso"
+END
+
+STRINGTABLE
+BEGIN
+    21072, L"Color - Verde"
+    21073, L"Color - Amarillo"
+    21074, L"Color - Aceituna - Árbol de hoja perenne"
+    21075, L"Color - Violeta"
+    21076, L"Color - Naranja"
+    21077, L"Color - Pantano"
+    21078, L"Color - Verde claro - Menta"
+    21079, L"Color - Morado"
+    21080, L"Color - Blanco - Negro"
+    21081, L"Color - Hierba - Rala"
+    21082, L"Color - Hierba - Alta"
+    21083, L"Color - Blanca"
+    21084, L"Color - Agua"
+    21085, L"Color - Nieve"
+    21086, L"Color - Negro"
+END
+
+STRINGTABLE
+BEGIN
+    22000, L"Hierba"
+    22001, L"Desierto"
+    22002, L"Roca"
+    22003, L"Color - Arena- Escasa"
+    22004, L"Hielo"
+    22005, L"Color - Parcelas de hierba"
+    22006, L"Hierba 3"
+    22007, L"Barro agrietado"
+    22008, L"Color - Gris"
+    22009, L"Hojas otoñales"
+    22010, L"Color - Arena - Agrietada"
+    22011, L"Color - Arena - Fina"
+    22012, L"Piedra pulida"
+    22013, L"Playa"
+    22014, L"Ladrillo"
+    22015, L"Calzada"
+END
+
+STRINGTABLE
+BEGIN
+    22016, L"16"
+    22017, L"Color - Nieve - Montones"
+    22018, L"Textura 1 invierno en precipicio"
+    22019, L"Textura 2 invierno en precipicio"
+    22020, L"Nieve - Parcelas de suciedad"
+    22021, L"Mampostería - Losas de mármol 1"
+    22022, L"Mampostería - Piedras con musgo"
+    22023, L"Mampostería - Adoquines"
+    22024, L"Mampostería - Revestimiento Tec"
+END
+
+STRINGTABLE
+BEGIN
+    27000, L"Continental"
+    27001, L"Praderas"
+    27002, L"Zonas montañosas"
+    27003, L"Islas grandes"
+    27004, L"Islas pequeñas"
+    27005, L"Islas de torneo"
+    27006, L"Mediterráneo"
+    27007, L"Planetas pequeño"
+END
+
+STRINGTABLE
+BEGIN
+    27008, L"Planetas grande"
+    27009, L"Planetas Tierra"
+    27010, L"Planetas Marte"
+    27011, L"Planetas satélite"
+END
+
+STRINGTABLE
+BEGIN
+    20544, L"Película"
+    20545, L"Sonido inst. desactivado"
+    20546, L"Opciones"
+    20547, L"Mostrar edades"
+    20548, L"Finalizar edad"
+    20549, L"Instrucciones de escenario"
+    20550, L"Repercusiones"
+    20551, L"Pistas"
+    20552, L"Humano"
+    20553, L"Jugador mundial"
+    20554, L"Capturar unidades"
+    20555, L"Historia"
+    20556, L"Activar"
+    20557, L"Truco"
+    20558, L"Atacar"
+    20559, L"Defender"
+END
+
+STRINGTABLE
+BEGIN
+    0, L"FONTS"
+    1, L"Arial"
+    2, L"Times New Roman"
+    3, L"Courier New"
+    4, L"Tahoma"
+    5, L" "
+    6, L"English"
+END
+
+STRINGTABLE
+BEGIN
+    30304, L"Nuevo"
+    30305, L"Duplicar"
+    30306, L"Borrar"
+    30307, L"Nombre"
+    30308, L"Seleccionar en el mapa"
+    30309, L"Determinar objeto"
+    30310, L"Dueño"
+    30311, L"Clase"
+    30312, L"Nº de unidades"
+    30313, L"Mín."
+    30314, L"Máx."
+    30315, L"Dinámica"
+    30316, L"En la zona"
+    30317, L"Visible para"
+    30318, L"Estado"
+    30319, L"Por"
+END
+
+STRINGTABLE
+BEGIN
+    30320, L"Tiene atributo"
+    30321, L"Objeto en detalle"
+    30322, L"Unidades seleccionadas"
+    30323, L"Seleccionar tipo de zona"
+    30324, L"FPS"
+    30325, L"Centrar cámara en la zona"
+    30326, L"Área sin seleccionar"
+    30327, L"Atributos de la condición del gatillo"
+    30328, L"El gatillo"
+    30329, L"Está activado"
+    30330, L"Ha disparado"
+    30331, L"Información sobre condición de atributos"
+    30332, L"Atributo"
+    30333, L"Comparar"
+    30334, L"'s"
+    30335, L"Cantidad"
+END
+
+STRINGTABLE
+BEGIN
+    29000, L"LISTAS DE GATILLOS"
+    29001, L"LOS"
+    29002, L"Alcance"
+    29003, L"Cerca"
+END
+
+STRINGTABLE
+BEGIN
+    29050, L"Mundo"
+    29051, L"Cualquier humano"
+    29052, L"Cualquier ordenador"
+    29053, L"Todos los humanos"
+    29054, L"Todos los ordenadores"
+    29055, L"Cualquier jugador"
+END
+
+STRINGTABLE
+BEGIN
+    29056, L"Cualquier mundo exclusivo"
+    29057, L"Jugador %d"
+END
+
+STRINGTABLE
+BEGIN
+    30336, L"Atributos del jugador"
+    30337, L"Utilizar cantidad"
+    30338, L"Tipo de condición"
+    30339, L"Información sobre condición del jugador"
+    30340, L"Ha alcanzado"
+    30341, L"Tecnología"
+    30342, L"Información sobre condición diplomática"
+    30343, L"Diplomacia con"
+    30344, L"es"
+    30345, L"Información sobre condición de la partida"
+    30346, L"Nivel de dificultad"
+    30347, L"Tiempo transcurrido:"
+    30348, L"mín. unidades"
+    30349, L"máx. unidades"
+    30350, L"Información sobre condición de objeto"
+    30351, L"Selecciona objeto"
+END
+
+STRINGTABLE
+BEGIN
+    29296, L"RPS Marcador6"
+    29297, L"RPS Marcador7"
+    29300, L"Jugador -Atributo"
+    29301, L"Jugador-Tecnología"
+    29302, L"Gatillo- Atributo"
+    29303, L"Jugador-Diplomacia"
+    29304, L"Partida - Atributo"
+    29305, L"Contenido de mensaje de chat"
+    29310, L"<"
+    29311, L"<="
+END
+
+STRINGTABLE
+BEGIN
+    29312, L"="
+    29313, L">="
+    29314, L">"
+    29321, L"Objeto"
+    29322, L"Jugador"
+    29323, L"Gatillo"
+    29324, L"Medios de comunicación"
+    29325, L"Partida"
+    29326, L"AI"
+END
+
+STRINGTABLE
+BEGIN
+    30352, L"Tipo de efecto"
+    30353, L"Efecto del objeto"
+    30354, L"Acción"
+    30355, L"A"
+    30356, L"Posición"
+    30357, L"Atributo"
+    30358, L"Valor"
+    30359, L"%"
+    30360, L"Utilizar valor"
+    30361, L"Utilizar %"
+    30362, L"Efecto de jugador"
+    30363, L"alrededor"
+    30364, L"a"
+    30365, L"Diplomacia"
+    30366, L"Añadir"
+    30367, L"Efectos audiovisuales"
+END
+
+STRINGTABLE
+BEGIN
+    29350, L"Crear"
+    29351, L"Congelar"
+    29352, L"Descongelar"
+    29353, L"Matar"
+    29354, L"Eliminar"
+    29355, L"Tarea-Objeto"
+    29356, L"Tarea-Área"
+    29357, L"Estancia"
+    29358, L"Unidad-Atributo"
+    29359, L"Dueño"
+END
+
+STRINGTABLE
+BEGIN
+    29360, L"Clase-Nombre"
+    29361, L"Encarar Objeto"
+    29362, L"Clase-Atributo"
+    29375, L"Normal"
+END
+
+STRINGTABLE
+BEGIN
+    29376, L"Patrullar"
+    29377, L"Movimiento-Ataque"
+    29378, L"Cargar"
+    29379, L"Descargar"
+    29380, L"Guarnición"
+END
+
+STRINGTABLE
+BEGIN
+    29452, L"Victoria"
+    29453, L"Guión-Cámara"
+    29454, L"Derrota"
+    29455, L"Diplomacia"
+END
+
+STRINGTABLE
+BEGIN
+    29456, L"Determinar-Nivel de atributo"
+    29457, L"Modificar-Árbol-Ciencia"
+    29458, L"Conceder-Puntos-Civ"
+    29459, L"Fundido de entrada"
+    29460, L"Fundido de salida"
+    29461, L"Activar-visibilidad "
+    29462, L"Desactivar-visibilidad"
+    29463, L"Iluminar-minimapa"
+END
+
+STRINGTABLE
+BEGIN
+    29475, L"Explorar"
+    29476, L"Inactivo"
+    29477, L"Bloqueado"
+    29478, L"Desbloqueado"
+    29479, L"Patrullar ciudad"
+    29480, L"Explorar"
+    29481, L"Aguante"
+    29482, L"Vigilante"
+    29483, L"Hostil"
+    29484, L"Cauteloso"
+    29485, L"Agresivo"
+END
+
+STRINGTABLE
+BEGIN
+    29500, L"a exactamente"
+    29501, L"a aumentar en"
+    29502, L"a disminuir en"
+END
+
+STRINGTABLE
+BEGIN
+    29510, L"Aliado"
+    29511, L"Enemigo"
+    29513, L"Amistoso"
+    29514, L"Hostil"
+END
+
+STRINGTABLE
+BEGIN
+    29525, L"Activar sonido"
+    29526, L"Cambiar texto"
+    29527, L"Enviar diálogo"
+    29528, L"Enviar mensaje de chat"
+END
+
+STRINGTABLE
+BEGIN
+    30368, L"Mensaje"
+    30369, L"Duración en segundos"
+    30370, L"Objeto del texto"
+    30371, L"Borrar"
+    30372, L"Añadir línea"
+    30373, L"Nombre archivo"
+    30374, L"(incluir extensiones "".mp3"" o "".wav"")"
+    30375, L"Utilizar objeto"
+    30376, L"Descripción"
+    30377, L"Tiempo 24 horas"
+    30378, L"Ciclo de tiempo día y noche"
+    30379, L"segundos"
+    30380, L"Efecto de la partida"
+    30381, L"Catástrofe"
+    30382, L"Utilizar zona"
+    30383, L"Utiliza objeto"
+END
+
+STRINGTABLE
+BEGIN
+    29550, L"Pistas"
+    29551, L"Instrucciones"
+END
+
+STRINGTABLE
+BEGIN
+    29552, L"Historia"
+END
+
+STRINGTABLE
+BEGIN
+    29575, L"De día"
+    29576, L"Ciclo de día y noche"
+    29577, L"Catástrofe"
+    29578, L"Efectos gráficos"
+    29579, L"Iniciar modo cinematográfico"
+    29580, L"Finalizar-Modo cinematográfico"
+    29581, L"Ambientación-Meteorología"
+END
+
+STRINGTABLE
+BEGIN
+    29590, L"Aumentar"
+    29591, L"Disminuir"
+    29592, L"Exactamente"
+END
+
+STRINGTABLE
+BEGIN
+    29600, L"Cualquier catástrofe"
+    29601, L"Calentamiento del globo"
+    29602, L"Edad de hielo"
+    29603, L"Terremoto"
+    29604, L"Huracán"
+    29605, L"Revuelta de esclavos"
+    29606, L"Revolución"
+    29607, L"Plaga"
+    29608, L"Malaria"
+    29609, L"Volcán"
+    29610, L"Incendio"
+    29611, L"Asteroide"
+    29612, L"Inundación"
+END
+
+STRINGTABLE
+BEGIN
+    30384, L"Declarar"
+    30385, L"Efecto del gatillo"
+    30386, L"Si"
+    30387, L"Entonces"
+    30388, L"no"
+    30389, L"retraso"
+    30390, L"y"
+    30391, L"O"
+    30392, L"El gatillo está activado"
+    30393, L"Gatillo activado"
+    30394, L"Buenas condiciones durante"
+    30395, L"Bucle"
+    30396, L"Cond"
+    30397, L"Fin"
+    30398, L"Supr"
+    30399, L"Al fin llegó la hora"
+END
+
+STRINGTABLE
+BEGIN
+    29650, L"Activado"
+    29651, L"Desactivado"
+    29652, L"Disparado"
+    29653, L"No disparado"
+END
+
+STRINGTABLE
+BEGIN
+    29665, L"Fácil"
+    29666, L"Medio"
+    29667, L"Difícil"
+    29670, L"Cualquier recurso"
+    29671, L"Todos los recursos"
+    29672, L"Piedra"
+    29673, L"Oro"
+    29674, L"Madera"
+    29675, L"Comida"
+    29676, L"Hierro"
+    29677, L"Pobl. actual"
+    29678, L"Cap Pobl"
+    29679, L"Recuento de unidades"
+END
+
+STRINGTABLE
+BEGIN
+    30400, L"Día / noche"
+    30401, L"¡Eres el vencedor!"
+    30402, L"¡Has sido derrotado!"
+    30403, L"Nombre de usuario de Sierra.com:"
+    30404, L"Juegos disponibles"
+    30405, L"Nombre de la partida del anfitrión"
+    30406, L"Chat"
+    30407, L"Jugadores en la sala"
+    30408, L"Maravillas disponibles"
+    30409, L"Maravillas para vencer"
+    30410, L"Conversiones"
+    30411, L"¡Todos los jugadores no pueden pertenecer al mismo equipo!"
+    30412, L"No se ha encontrado el nombre de usuario en Sierra.com."
+    30413, L"La contraseña es incorrecta."
+    30414, L"Una copia de tu CD de Empire Earth: Art of Conquest ya está siendo utilizado en Sierra.com."
+    30415, L"Estás ejecutando una versión no válida de Empire Earth: Art of Conquest. Instala la última versión."
+END
+
+STRINGTABLE
+BEGIN
+    5009, L"Iglesia"
+    5010, L"Árbol - Arce plateado"
+    5011, L"Árbol - Fresno verde"
+    5012, L"Árbol - Arce rojo"
+    5013, L"Árbol - Seto de fresnos"
+    5014, L"Árbol - Fresno"
+    5015, L"Árbol - Roble"
+    5016, L"Árbol - Abeto"
+    5017, L"Árbol - Ciprés"
+    5018, L"Árbol - Cedro"
+    5019, L"Árbol - Pino"
+    5020, L"Árbol - Perenne"
+    5021, L"Árbol - Picea muerta"
+    5022, L"Árbol - Abeto muerto"
+    5023, L"Árbol - Pino muerto"
+END
+
+STRINGTABLE
+BEGIN
+    5024, L"Árbol - Cactus"
+    5025, L"Árbol - Cactus 2"
+    5026, L"Árbol - Manzano silvestre"
+    5027, L"Árbol - Manzana"
+    5028, L"Árbol - Acacia"
+    5029, L"Árbol - Acacia grande"
+    5030, L"Árbol - Cocotero"
+    5031, L"Árbol - Palmera de molino"
+    5032, L"Árbol - Palmera Bismark"
+    5033, L"Árbol - Álamo americano"
+    5034, L"Árbol - Álamo americano"
+    5035, L"Árbol - Palmas"
+    5036, L"Árbol - Abeto"
+    5037, L"Árbol - Palmera fénix"
+    5038, L"Árbol-Arce"
+    5039, L"Árbol - Palma rey"
+END
+
+STRINGTABLE
+BEGIN
+    29680, L"Nivel de dificultad"
+    29681, L"Límite minero"
+    29682, L"Marcador1"
+    29683, L"Marcador2"
+    29684, L"Marcador3"
+    29685, L"Colocar soporte4"
+    29686, L"Marcador5"
+    29690, L"Modificar objetivo militar IA"
+    29691, L"Crear grupo militar IA"
+    29692, L"Construir objeto"
+    29693, L"Mantener objeto"
+    29694, L"Determinar alternar IA"
+    29695, L"Determinar variable IA"
+END
+
+STRINGTABLE
+BEGIN
+    4500, L"Naufragio 1"
+    4501, L"Naufragio 2"
+    4502, L"Naufragio 3"
+    4503, L"Naufragio 4"
+    4504, L"Marcador de ambiente"
+    4505, L"Huesos"
+    4506, L"Ruinas griegas"
+    4507, L"Andamios"
+    4508, L"Alimaña"
+    4509, L"Moscas"
+    4510, L"Manantial agua caliente"
+    4511, L"Estatua - Victoria"
+END
+
+STRINGTABLE
+BEGIN
+    4512, L"Estatua - Montada"
+    4513, L"Estatua - Olmeca"
+    4514, L"Estatua - Moai"
+    4515, L"Bandera 1"
+    4516, L"Bandera 2"
+    4517, L"Ambiente"
+    4518, L"Plancton"
+    4519, L"Plancton 2"
+    4520, L"Algas 1"
+    4521, L"Algas 2"
+    4522, L"Algas 3"
+    4523, L"Suelo marino 1"
+    4524, L"Suelo marino 2"
+    4525, L"Plantas marinas 1"
+    4526, L"Plantas marinas 2"
+    4527, L"Plantas marinas 3"
+END
+
+STRINGTABLE
+BEGIN
+    3000, L"Crucero - Dardo"
+    3001, L"Marcador naval"
+    3002, L"Barco de pesca - Trainera"
+    3003, L"Crucero - Sagitario"
+END
+
+STRINGTABLE
+BEGIN
+    3025, L"Fragata - Juggernaut"
+    3026, L"Trirreme"
+    3027, L"Galera de abordaje"
+    3028, L"Pentacontera"
+    3029, L"Fragata - Cobre"
+    3030, L"Galera - Bronce"
+    3031, L"Fragata - Bizantino"
+    3032, L"Barco de remos - Edad Media"
+    3033, L"Fragata Super Decereme"
+    3034, L"Galeón - Imperial"
+    3035, L"Barco de remos - Cobre"
+    3036, L"Barco de remos - Bizantino"
+    3037, L"Galeón - Renacimiento"
+    3038, L"Galeón - Real"
+END
+
+STRINGTABLE
+BEGIN
+    5100, L"Flores - Rosas"
+    5101, L"Flores - Margaritas"
+    5102, L"Flores - Narcisos"
+    5103, L"Flores - Cardos"
+END
+
+STRINGTABLE
+BEGIN
+    29100, L"Puntos de impacto"
+    29101, L"Cualquier recurso"
+    29102, L"Piedra"
+    29103, L"Oro"
+END
+
+STRINGTABLE
+BEGIN
+    29104, L"Madera"
+    29105, L"Comida"
+    29106, L"Hierro"
+    29107, L"Tiempo de vuelo"
+    29108, L"Recuento de cargamento"
+    29109, L"Nivel de guarnición"
+    29110, L"Munición"
+    29111, L"La animación se ha detenido"
+    29112, L"Recargar tiempo"
+    29113, L"Escala gráfica"
+    29114, L"Potencia"
+    29115, L"Tiempo de putrefacción"
+    29116, L"Construcción terminada"
+    29117, L"Unidad Variable1"
+    29118, L"Unidad Variable2"
+    29119, L"Unidad Variable3"
+END
+
+STRINGTABLE
+BEGIN
+    29120, L"Armaduradechoque+"
+    29121, L"Armaduradeflechas+"
+    29122, L"Armaduradelanzas+"
+    29123, L"Armaduradepistola+"
+    29124, L"ArmaduradeLáser+"
+    29125, L"Armadurademisil+"
+    29126, L"Recargartiempo+"
+    29127, L"Atacar+"
+    29128, L"Velocidaddetrabajo+"
+    29129, L"Tiempodevuelo+"
+    29130, L"Liderazgo+"
+    29131, L"Maxobjetostransportados+"
+    29132, L"Reparación+"
+    29133, L"Puntosporaciertos+"
+    29134, L"Cantidaddecarga+"
+    29135, L"ContenedorSanadorPC/Sec+"
+END
+
+STRINGTABLE
+BEGIN
+    29136, L"Alcance+"
+    29137, L"Líneadevisión+"
+    29138, L"VelocidadMax+"
+    29139, L"Potencia+"
+    29140, L"Animal AI Activo+"
+    29141, L"Foco de la cámara+"
+    29142, L"Total Armaduradechoque"
+    29143, L"Total Armaduradeflechas"
+    29144, L"Total Armaduradelanzas"
+    29145, L"Total Armaduradepistola"
+    29146, L"Total Armaduradeláser"
+    29147, L"Total Armadurademisil"
+    29148, L"Total Tiempoderecarga"
+    29149, L"Total Ataque"
+    29150, L"Total Velocidaddetrabajo"
+    29151, L"Total Tiempodevuelo"
+END
+
+STRINGTABLE
+BEGIN
+    29152, L"Total Liderazgo"
+    29153, L"Total Maxobjetostransportados"
+    29154, L"Total Reparación"
+    29155, L"Total Puntosporaciertos"
+    29156, L"Total Cantidaddecarga"
+    29157, L"Total CuraciónPC/Sec"
+    29158, L"Total Alcance"
+    29159, L"Total Líneadevisión"
+    29160, L"Total Velocidadmax"
+    29161, L"Total Potencia"
+    29162, L"Total Marcador2"
+    29163, L"Total Marcador3"
+    29164, L"Total Pesodetransporte"
+    29165, L"Total Peso"
+    29166, L"Total Tamañodecasilla"
+    29167, L"Total Altitudcrucero"
+END
+
+STRINGTABLE
+BEGIN
+    29168, L"Total Alcance mínimo"
+    29169, L"Total Introducir transportes aéreos"
+    29170, L"Total Introducir transportes terrestres "
+    29171, L"Total Introducir transportes marinos "
+    29172, L"Total Marcador1"
+    29173, L"Total Marcador2"
+    29174, L"Total Marcador3"
+END
+
+STRINGTABLE
+BEGIN
+    30416, L"No se pudo iniciar la sesión en Sierra.com. Inténtalo de nuevo."
+    30417, L"Salas disponibles"
+    30418, L"GuardarPartida.001"
+    30419, L"CargarPartida.001"
+    30420, L"Tus dos contraseñas no coinciden "
+    30421, L"Error de creación de cuenta. Inténtalo de nuevo."
+    30422, L"Usuario ya existente. Escoge otro nombre de usuario."
+    30423, L"Armadura"
+    30424, L"¡No existen salas!"
+    30425, L"Es imposible el acceso al servidor en este momento."
+    30426, L"Ha habido un error al solicitar la lista de salas"
+    30427, L"Esta sala de chat está llena. Inténtalo en otra."
+    30428, L"No se ha podido iniciar la sesión en la sala de chat"
+    30429, L"Imposible recuperar la lista del cliente"
+    30430, L"Ya existe una partida con ese nombre"
+    30431, L"Demasiados datos de la partida"
+END
+
+STRINGTABLE
+BEGIN
+    30600, L"Desplazamiento"
+    30601, L"Más fácil"
+    30602, L"Más difícil"
+    30603, L"Sólo CPU"
+    30604, L"Opciones"
+    30605, L"Mostrar mi dirección IP..."
+    30606, L"Esperando a los jugadores..."
+    30607, L"Número de jugadores"
+END
+
+STRINGTABLE
+BEGIN
+    4080, L"Diplomático 12"
+    4081, L"Lincoln"
+    4082, L"Inventor 6"
+    4083, L"Arquímedes"
+    4084, L"Einstein"
+    4085, L"Isaac Newton"
+    4086, L"Leonardo da Vinci"
+    4087, L"Lucy"
+    4088, L"Tolomeo"
+    4089, L"Inventor 11"
+    4090, L"Profeta 2"
+    4091, L"Gandhi"
+    4092, L"Juana de Arco"
+    4093, L"Martín Lutero"
+    4094, L"Apóstol San Pablo"
+    4095, L"Profeta 11"
+END
+
+STRINGTABLE
+BEGIN
+    9900, L"Proyectil"
+END
+
+STRINGTABLE
+BEGIN
+    4096, L"Otto von Metternich"
+    4097, L"Emperador 2"
+    4100, L"Cercas"
+    4101, L"Escorpión"
+    4102, L"Portanaves espacial"
+    4103, L"LST"
+    4104, L"Guerrero celta"
+    4105, L"Guerrero egipcio"
+    4106, L"Ninja cibernético"
+    4107, L"Depósito de carbón 1"
+    4108, L"Guerrero galo"
+    4109, L"Depósito de carbón 2"
+    4110, L"Depósito de carbón 3"
+    4111, L"Sherman - LanzallamasUpgrade to Cyber Citizen"
+END
+
+STRINGTABLE
+BEGIN
+    6000, L"Cadenas de ayuda del botón de acción"
+    6001, L"Ir a la segunda página"
+    6002, L"Ir a la primera página"
+    6003, L"Descargar"
+    6004, L"Detener"
+    6005, L"Reparar"
+    6006, L"Punto de bombardeo atómico"
+    6007, L"Terreno de ataque"
+    6008, L"Colocar punto de adhesión"
+    6009, L"Construir maravilla"
+    6010, L"Colocar punto de ofensiva de caza"
+    6011, L"Colocar punto de ofensiva de bombardero/ helicóptero"
+    6012, L"¡Uy!"
+    6013, L"Colocar punto de ofensiva de bombardero atómico"
+    6014, L"Punto de ofensiva cronometrada global "
+    6015, L"Punto de ofensiva cronometrada de caza"
+END
+
+STRINGTABLE
+BEGIN
+    6016, L"Punto de ofensiva cronometrada de bombardero"
+    6017, L"Centinela"
+    6018, L"Construir"
+    6019, L"Patrulla"
+    6020, L"Volver a colocar granjas"
+    6021, L"Convertir"
+    6022, L"Punto de concentración de transportes"
+    6023, L"Cancelar"
+    6024, L"Explorar"
+    6025, L"Poblar"
+    6026, L"Bloquear"
+    6027, L"Desbloquear"
+    6028, L"Reparar"
+    6029, L"Autodestruir"
+    6030, L"Conducta de la unidad"
+    6031, L"Establecer formación"
+END
+
+STRINGTABLE
+BEGIN
+    2000, L"Inmortal persa"
+    2001, L"Centro RADAR"
+    2002, L"Infantería árabe"
+    2003, L"Artefacto"
+    2004, L"Infantería española"
+    2005, L"Infantería británica"
+    2006, L"Infantería alemana"
+    2007, L"Ametralladora alemana"
+    2008, L"Acorazado"
+    2009, L"Fragata - Victoria"
+    2010, L"Coche de personal"
+    2011, L"Caballería árabe"
+    2012, L"Barón Rojo"
+    2013, L"Homero"
+    2014, L"Tienda de campaña"
+    2015, L"Manfred von Richthofen"
+END
+
+STRINGTABLE
+BEGIN
+    1280, L"Tanque Sherman (HE)"
+    1281, L"Mina terrestre"
+    1282, L"Mina marina"
+    1283, L"Tanque A7V (AP)"
+    1284, L"Bombarda"
+    1285, L"Tanque Leopard(AP)"
+    1286, L"Bombardeo colosal"
+    1287, L"Furias II"
+    1288, L"Médico de pruebas"
+    1289, L"Caza Jackal"
+    1290, L"Bombardero Titán"
+    1291, L"Guardia de élite"
+    1292, L"Mina"
+    1293, L"Puerta - Cobre"
+    1294, L"Puerta - Bronce"
+    1295, L"Puerta - Medieval"
+END
+
+STRINGTABLE
+BEGIN
+    30432, L"No se pudo crear la partida"
+    30433, L"¡No estás en ninguna sala!"
+    30434, L"¡Ya estás en una partida!"
+    30435, L"¡No has iniciado la sesión!"
+    30436, L"¡No hay servidores disponibles!"
+    30437, L"Los parámetros de inicio de sesión son incorrectos"
+    30438, L"¡No se pudo crear sala!"
+    30439, L"Nueva cuenta creada con éxito"
+    30440, L"No se encontró la partida especificada"
+    30441, L"Ya existe un usuario de Sierra.com con ese nombre de usuario."
+    30442, L"¡No se ha encontrado la sala especificada!"
+    30443, L"No se pudo recuperar la lista de juegos"
+    30444, L"Protege la partida con una contraseña"
+    30445, L"Uno o más de tus archivos no corresponden a la versión correcta o están dañados."
+    30446, L"Esa partida ya está en curso."
+    30447, L"Número de posiciones de inicio"
+END
+
+STRINGTABLE
+BEGIN
+    7000, L"Cargar"
+    7001, L"Guardar"
+    7002, L"Guardar como"
+    7003, L"Eliminar"
+    7004, L"Cancelar"
+    7005, L"Partidas guardadas"
+    7006, L"Vídeo"
+    7007, L"Audio"
+END
+
+STRINGTABLE
+BEGIN
+    7008, L"Interfaz"
+    7009, L"Jugadores"
+    7010, L"Parámetros de vídeo"
+    7011, L"Tarjeta gráfica"
+    7012, L"Resolución de pantalla"
+    7013, L"Aceleración 3D"
+    7014, L"Opciones gráficas"
+    7015, L"Calidad gráfica"
+    7016, L"Máximo"
+    7017, L"Rendimiento"
+    7018, L"Gráficos"
+    7019, L"Permitir zoom"
+    7020, L"Mostrar sangre"
+    7021, L"OK"
+    7022, L"Parámetros de la música"
+    7023, L"Calidad de la música"
+END
+
+STRINGTABLE
+BEGIN
+    9232, L"Edad Atómica - IIGM"
+    9233, L"Cuartel de jugador individual"
+    9234, L"Permite cuartel para jugador individual"
+    9235, L"Sustituir falange por Infantería persa"
+    9236, L"Sustituir granadero por Infantería británica"
+    9237, L"Autorizar mejora de asentamiento"
+    9238, L"Autorizar mejora de centro de la ciudad"
+END
+
+STRINGTABLE
+BEGIN
+    7024, L"Alta"
+    7025, L"Baja"
+    7026, L"Desactivada"
+    7027, L"Volumen de la música"
+    7028, L"Mín."
+    7029, L"Máx."
+    7030, L"Parámetros de efectos de sonido"
+    7031, L"Volumen del sonido"
+    7032, L"Nº máximo de sonidos"
+    7033, L"Nuevo"
+    7034, L"Coste"
+    7035, L"Añadir"
+    7036, L"Eliminar"
+    7037, L"Efectos de sonido"
+    7038, L"Bonificaciones civilización"
+    7039, L"Bonificaciones disponibles"
+END
+
+STRINGTABLE
+BEGIN
+    30144, L"EDADES"
+    30145, L"Edad Prehistórica"
+    30146, L"Edad de Piedra"
+    30147, L"Edad de Cobre"
+    30148, L"Edad de Bronce"
+    30149, L"Edad Oscura"
+    30150, L"Edad Media"
+    30151, L"Renacimiento"
+    30152, L"Edad Imperial"
+    30153, L"Edad Industrial"
+    30154, L"Edad Atómica - IGM"
+    30155, L"Edad Atómica - IIGM"
+    30156, L"Edad Atómica - Moderna"
+    30157, L"Edad Digital"
+    30158, L"Nano Edad"
+    30159, L"Era espacial"
+END
+
+STRINGTABLE
+BEGIN
+    7040, L"Total de puntos gastados"
+    7041, L"Puntos sobrantes"
+    7042, L"Campañas"
+    7043, L"Elegir campaña"
+    7044, L"Comenzar campaña"
+    7045, L"Constructor de campaña"
+    7046, L"Editor de campañas"
+    7047, L"Parámetros de interfaz"
+    7048, L"Orientación del ratón"
+    7049, L"Ratón diestro"
+    7050, L"Ratón zurdo"
+    7051, L"Velocidad - Desplazamiento"
+    7052, L"Lenta"
+    7053, L"Rápida"
+    7054, L"Sensibilidad del ratón"
+    7055, L"Juego individual"
+END
+
+STRINGTABLE
+BEGIN
+    8000, L"Mejorar a Granadero"
+    8001, L"Mejorar a Mosquetero"
+    8002, L"Mejorar a Arquero"
+    8003, L"Mejorar a Piquero"
+    8004, L"Mejorar a Espada larga"
+    8005, L"Mejorar a Acorazado - Leviathán"
+    8006, L"Mejorar a Espada corta"
+    8007, L"Mejorar a Fragata - Renacimiento"
+    8008, L"Mejorar a Tanque - Panzer"
+    8009, L"Mejorar a Tanque - Leopard"
+    8010, L"Mejorar a Alabardero"
+    8011, L"Mejorar a Acorazado - Edad Media"
+    8012, L"Mejorar a Macero"
+    8013, L"Mejorar a Acorazado - Real"
+    8014, L"Mejorar a Acorazado - Imperial"
+    8015, L"Mejorar a Acorazado - Bismarck"
+END
+
+STRINGTABLE
+BEGIN
+    8016, L"Mejorar a Acorazado - Renacimiento"
+    8017, L"Mejorar a Acorazado - Bizantino"
+    8018, L"Mejorar a Acorazado - Bronce"
+    8019, L"Mejorar a Bombardero -  Wyvern"
+    8020, L"Mejorar a Transporte - Gargantua"
+    8021, L"Mejorar a Transporte - Cobre"
+    8022, L"Mejorar a Transporte - Atómica"
+    8023, L"Mejorar a Arquero de caballería"
+    8024, L"Mejorar a Bote de pesca - Bronce"
+    8025, L"Mejorar a Bote de pesca - Trainera"
+    8026, L"Mejorar a Venablo"
+    8027, L"Mejorar a Transporte - Bronce"
+    8028, L"Mejorar a Transporte - Imperial"
+    8029, L"Mejorar a Caza - Talon"
+    8030, L"Mejorar a Transporte - Pegasus"
+    8031, L"Mejorar a Helicóptero - Reaper"
+END
+
+STRINGTABLE
+BEGIN
+    8032, L"Mejorar a Helicóptero - Spectre"
+    8033, L"Mejorar a Bombardero nuclear - B-52"
+    8034, L"Mejorar a Bombardero - B-2"
+    8035, L"Mejorar a Bombardero - Heinkel"
+    8036, L"Mejorar a Caza - ME109"
+    8037, L"Mejorar a Caza - Phoenix"
+    8038, L"Mejorar a Caza - F-15"
+    8039, L"Mejorar a Cañón de asedio - Culebrina"
+    8040, L"Mejorar a Caza - Spitfire"
+    8041, L"Mejorar a Bombardero nuclear - Titán"
+    8042, L"Mejorar a Tanque - Centurión"
+    8043, L"Mejorar a Tanque - Gladiator"
+    8044, L"Mejorar a Fragata - Bronce"
+    8045, L"Mejorar a Tanque - Sherman"
+    8046, L"Mejorar a Caza - Nebula"
+    8047, L"Mejorar a Artillería - Colossus "
+END
+
+STRINGTABLE
+BEGIN
+    8048, L"Mejorar a Artillería"
+    8049, L"Mejorar a Mortero de trinchera"
+    8050, L"Mejorar a Cañón Bronce "
+    8051, L"Mejorar a Caza - F-117"
+    8052, L"Mejorar a Falange"
+    8053, L"Mejorar a Arco compuesto"
+    8054, L"Mejorar a Mortero pesado"
+    8055, L"Mejorar a Guardián"
+    8056, L"Mejorar a Centinela"
+    8057, L"Mejorar a Marine"
+    8058, L"Mejorar a Antiaéreo - Skywatcher"
+    8059, L"Mejorar a Ariete pesado"
+    8060, L"Mejorar a Trebuchet"
+    8061, L"Mejorar a Coracero Real "
+    8062, L"Mejorar a Cañón AT - Thor"
+    8063, L"Mejorar a Fragata - Warrington"
+END
+
+STRINGTABLE
+BEGIN
+    8064, L"Mejorar a Balista"
+    8065, L"Mejorar a Coracero Imperial"
+    8066, L"Mejorar a Caballero"
+    8067, L"Mejorar a Dragón"
+    8068, L"Mejorar a Cataphracta"
+    8069, L"Mejorar a Submarino Nuclear - Triton"
+    8070, L"Mejorar a Portaaviones - Nexus"
+    8071, L"Mejorar a Submarino - Hammerhead"
+    8072, L"Mejorar a Submarino - Nautilus"
+    8073, L"Mejorar a Crucero - Dardo"
+    8074, L"Mejorar a Barco catapulta - Decereme"
+    8075, L"Mejorar a Fragata - Edad Media"
+    8076, L"Mejorar a Torre de asedio pesada"
+    8077, L"Mejorar a Fragata - Juggernaut"
+    8078, L"Mejorar a Tanque - M1"
+    8079, L"Mejorar a Fragata - Real"
+END
+
+STRINGTABLE
+BEGIN
+    8080, L"Mejorar a Fragata - Imperio"
+    8081, L"Mejorar a Fragata - Bizantino"
+    8082, L"Mejorar a Bazuca"
+    8083, L"Mejorar a Caza - P-51"
+    8084, L"Mejorar a Caza - F-14"
+    8085, L"Mejorar a Bote de pesca - Digital"
+    8086, L"Mejorar a Caza - P-38"
+    8087, L"Mejorar a Torre - Cobre"
+    8088, L"Mejorar a Muro y  Torre - Bronce"
+    8089, L"Mejorar a Muro y  Torre - Medieval"
+    8090, L"Mejorar a Muro y  Torre - Imperio"
+    8091, L"Mejorar a Muro y  Torre - Cemento"
+    8092, L"Mejorar a Muro y  Torre - Láser"
+    8093, L"Mejorar a Fragata - Cobre"
+    8094, L"Mejorar a Fragata - Buena Esperanza"
+    8095, L"Mejorar a Bote de pesca - Imperio"
+END
+
+STRINGTABLE
+BEGIN
+    8500, L"Recursos"
+    8501, L"Unidades de Tierra"
+    8502, L"Unidades Navales"
+    8503, L"Héroes"
+    8504, L"Estructuras"
+    8505, L"Unidades aéreas"
+    8506, L"Mapa"
+    8507, L"Elevación"
+    8508, L"Terreno"
+    8509, L"Unidades"
+    8510, L"Gatillos"
+    8511, L"Salir"
+END
+
+STRINGTABLE
+BEGIN
+    8512, L"Carga rápida"
+    8513, L"Guardado rápido"
+    8514, L"Probar"
+    8515, L"Historia / instrucciones"
+    8516, L"Girar"
+    8517, L"Ir a la pantalla de configuración de vídeo."
+    8518, L"Ir a la pantalla de configuración de sonido."
+    8519, L"Ir a la pantalla de configuración de la interfaz."
+    8520, L"Se ha seleccionado por defecto esta tarjeta gráfica."
+    8521, L"Selecciona el sistema de renderización que desees utilizar. Sólo se mostrarán los sistemas que permita tu tarjeta gráfica."
+    8522, L"Establece el equilibrio entre rendimiento y gráficos. Para los ordenadores lentos, se recomienda establecerlo en rendimiento máximo, ya que éste no aplica algunos de los efectos gráficos pero permite que el juego se ejecute más fácilmente."
+    8523, L"Selecciona la resolución de la pantalla. Para ordenadores lentos se recomienda una resolución baja, lo que permitirá un mayor rendimiento. Sólo aparecerán las resoluciones que permitan la tarjeta gráfica y el sistema de renderización seleccionados."
+    8524, L"Activa o desactiva el zoom. Al desactivarlo el rendimiento será mayor para los ordenadores lentos."
+    8525, L"Activa o desactiva los efectos de sangre del juego."
+    8526, L"Determina el volumen de la música del juego."
+    8527, L"Determina el volumen de los efectos de sonido del juego."
+END
+
+STRINGTABLE
+BEGIN
+    2016, L"Bufón de la corte"
+    2017, L"Cazabombardero Talon "
+    2018, L"Diplomático"
+    2019, L"Caballería persa"
+    2020, L"El Papa"
+    2021, L"Globo de observación"
+    2022, L"Niño"
+    2023, L"Chica"
+    2024, L"Camión de carga"
+    2025, L"Torreón del castillo"
+    2026, L"Torre del castillo"
+    2027, L"Muro del castillo - Izq"
+    2028, L"Muro del castillo - Dcha"
+    2029, L"Barco bomba"
+    2030, L"Guardia real"
+    2031, L"Mezquita"
+END
+
+STRINGTABLE
+BEGIN
+    30448, L"Límite de unidades de la partida"
+    30449, L"Por jugador"
+    30450, L"Maravillas para vencer"
+    30451, L"Victoria permitida"
+    30452, L"Equipos bloqueados"
+    30453, L"Códigos de trucos"
+    30454, L"Mejoras de unidad"
+    30455, L"CPU"
+    30456, L"Sólo"
+    30457, L"Compartido"
+    30458, L"LOS"
+    30459, L"Efecto IA"
+    30460, L"Alternar IA"
+    30461, L"Activado"
+    30462, L"Desactivado"
+    30463, L"No hay civilización"
+END
+
+STRINGTABLE
+BEGIN
+    8528, L"Determina la calidad de sonido de la música o desactiva la música. Si tu ordenador es lento, es recomendable seleccionar Bajo o apagar la música, lo que ahorra 5Mb de RAM."
+    8529, L"Establece la cantidad máxima de efectos de sonido que pueden sonar a la vez. Si tu ordenador es lento, se recomienda seleccionar Rendimiento máximo."
+    8530, L"Determina la velocidad a la que se desplazará la pantalla cuando el cursor se encuentre en el límite de la pantalla."
+    8531, L"Determina la sensibilidad del ratón, es decir, la velocidad a la que el cursor se desplazará por la pantalla."
+    8532, L"Determina si deseas que el ratón sea diestro o zurdo, cambiando las funciones de los botones izquierdo y derecho del ratón."
+    8533, L"Determina la velocidad a la que se desplazará la pantalla al arrastrar manteniendo pulsado el botón central del ratón."
+    8534, L"¿Seguro que deseas restaurar todos los parámetros del juego, volviendo a los valores predeterminados?"
+    8535, L"Haz clic para oír una muestra del sonido."
+    8536, L"Efectos meteorológicos activados"
+    8537, L"Herramienta de construcción de civilización"
+    8538, L"Ocultar UI"
+    8539, L"Continuar la partida actual"
+    8540, L"Abandonar la partida actual y ser observador"
+    8541, L"Detener / reanudar la partida"
+    8542, L"Reiniciar la partida actual"
+    8543, L"Mostrar los mensajes anteriores"
+END
+
+STRINGTABLE
+BEGIN
+    29696, L"Determinar unidades favoritas"
+    29700, L"Minúsculo"
+    29701, L"Pequeño"
+    29702, L"Mediano"
+    29703, L"Grande"
+    29704, L"Enorme"
+    29705, L"Gigante"
+END
+
+STRINGTABLE
+BEGIN
+    2032, L"Soldado de infantería"
+    2033, L"Huskarl"
+    2034, L"Grigor Stoyanovich"
+    2035, L"Casa - Prehistórica"
+    2036, L"Casa - Piedra"
+    2037, L"Casa - Cobre"
+    2038, L"Casa - Bronce"
+    2039, L"Casa - Oscura"
+    2040, L"Casa - Edad Media"
+    2041, L"Casa - Renacimiento"
+    2042, L"Casa - Imperial"
+    2043, L"Casa - Industrial"
+    2044, L"Casa - Atómica"
+    2045, L"Casa - Digital"
+    2046, L"Casa - Nano"
+    2047, L"Traje negro"
+END
+
+STRINGTABLE
+BEGIN
+    7056, L"Jugar una campaña"
+    7057, L"Sin asignar"
+    7058, L"Jugar un mapa aleatorio"
+    7059, L"Cargar una partida"
+    7060, L"Configuración"
+    7061, L"Menú principal"
+    7062, L"Jugar Tutoriales"
+    7063, L"Atrás"
+    7064, L"Nombre de la civilización"
+    7065, L"Nombre"
+    7066, L"Chat"
+    7067, L"Aliados"
+    7068, L"Todos"
+    7069, L"Enemigos"
+    7070, L"Personalizar"
+    7071, L"Campaña personalizada"
+END
+
+STRINGTABLE
+BEGIN
+    8096, L"Mejorar a Barco de remos - Bronce"
+    8097, L"Mejorar a Barco de remos - Bizantino"
+    8098, L"Mejorar a Barco de remos - Edad Media"
+    8099, L"Mejorar a Galeón - Renacimiento"
+    8100, L"Mejorar a Galeón - Imperio"
+    8101, L"Mejorar a Galeón - Real"
+    8102, L"Mejorar a Acorazado - Dreadnought"
+    8103, L"Mejorar a Caza - Jackal"
+    8104, L"Mejorar a Ametralladora"
+    8105, L"Mejorar a Muro y  Torre - Renacimiento"
+    8106, L"Mejorar a Cañón de asedio - Howitzer"
+    8107, L"Mejorar a Cañón de asedio - Paladín"
+    8108, L"Mejorar a Hiperión II"
+    8109, L"Mejorar a Ares II"
+    8110, L"Mejorar a Pandora II"
+    8111, L"Mejorar a Minotauro II"
+END
+
+STRINGTABLE
+BEGIN
+    30608, L"El anfitrión '%s' se ha marchado"
+    30609, L"Abandonando- espera, por favor..."
+    30610, L"Vas a ser ascendido a anfitrión. Esperando las conexiones..."
+    30611, L"Intentando conectar con el nuevo anfitrión '%s'..."
+    30612, L"¡El jugador '%s' ha salido de la partida!"
+    30613, L"Tamaño del mapa"
+    30614, L"PARTIDA DETENIDA"
+    30615, L"Información"
+    30616, L"Chat (tecla Intro)"
+    30617, L"Constructor de civilizaciones"
+    30618, L"Guardar la partida"
+    30619, L"Cargar la partida"
+    30620, L"Estadísticas"
+    30621, L"El anfitrión no responde - espera, por favor..."
+    30622, L"headshot"
+    30623, L"somebody set up us the bomb"
+END
+
+STRINGTABLE
+BEGIN
+    4528, L"Lecho de lirios 1"
+    4529, L"Lecho de lirios 2"
+    4530, L"Lecho de lirios 3"
+    4531, L"Lecho de lirios 4"
+    4532, L"Áloe"
+    4533, L"Cactus 1"
+    4534, L"Cactus 2"
+    4535, L"Cactus 3"
+    4536, L"Cactus 4"
+    4537, L"Cactus 5"
+    4538, L"Mata desértica"
+    4539, L"Mata desértica 2"
+    4540, L"Esqueleto"
+    4541, L"Concha 1"
+    4542, L"Almeja 1"
+    4543, L"Almeja 2"
+END
+
+STRINGTABLE
+BEGIN
+    7072, L"Velocidad de agarre"
+    7073, L"Probar volumen del sonido"
+    7074, L"Mapa"
+    7075, L"Información"
+    7076, L"Historia"
+    7077, L"Pistas"
+    7078, L"Narración"
+    7079, L"Comenzar"
+    7080, L"Cargar un escenario"
+    7081, L"Escenarios guardados"
+    7082, L"Jugar un escenario"
+    7083, L"Sonidos de fondo"
+    7084, L"Nombre de la campaña"
+    7085, L"Desconocido"
+    7086, L"Nombre del autor"
+    7087, L"Correo electrónico del autor"
+END
+
+STRINGTABLE
+BEGIN
+    4544, L"Estrella de mar 1"
+    4545, L"Estrella de mar 2"
+    4546, L"Estrella de mar 3"
+    4547, L"Llamarada 1"
+    4548, L"Llamarada 2"
+    4549, L"Flores - Violetas"
+    4550, L"Flores - Violetas 2"
+    4551, L"Trozo de helecho 2"
+    4552, L"Trozo de helecho 3"
+    4553, L"Hierba alta"
+    4554, L"Bambú"
+    4555, L"Tronco"
+    4556, L"Arbusto"
+    4557, L"Roca 1"
+    4558, L"Roca 2"
+    4559, L"Roca 3"
+END
+
+STRINGTABLE
+BEGIN
+    2048, L"Hauptmann Durer"
+    2049, L"Profeta Durer"
+    2050, L"Aquiles"
+    2051, L"Pericles"
+    2052, L"Palacio de Buckingham"
+    2053, L"Príncipe negro"
+    2054, L"Ciudadana"
+    2055, L"Heracles"
+    2056, L"Caballería española"
+    2057, L"Fortín"
+    2058, L"Minarete"
+    2059, L"Lobo"
+    2060, L"Duque de Wellington"
+    2061, L"Pollo"
+    2062, L"Caballo"
+    2063, L"Ciervo"
+END
+
+STRINGTABLE
+BEGIN
+    29717, L"Puntos de impacto"
+    29718, L"Puntos de impacto"
+    29719, L"Velocidad de disparo"
+    29720, L"Armadura"
+    29721, L"Alcance"
+    29722, L"Velocidad"
+    29723, L"Tiempo de vuelo"
+    29724, L"Daño en la zona"
+    29725, L"Cazar y recolectar"
+    29726, L"Tala de madera"
+    29727, L"Extracción de oro"
+END
+
+STRINGTABLE
+BEGIN
+    29728, L"Agricultura"
+    29729, L"Extracción de piedra"
+    29730, L"Extracción de hierro"
+    29731, L"Descenso tiempo construcc."
+    29732, L"Resistencia a la conversión"
+    29733, L"Pesca"
+    29734, L"Reparación"
+    29735, L"Alcance de los efectos en la zona"
+    29736, L"Combate en montaña"
+    29737, L"Cap Pobl"
+    29738, L"Conversión de efecto de área"
+    29739, L"Reducción de costes"
+    29740, L"Línea de visión nocturna"
+    29741, L"Esclavitud"
+    29742, L"Mejorar a Capitolio"
+    29743, L"Héroes"
+END
+
+STRINGTABLE
+BEGIN
+    29744, L"Marcador1"
+    29745, L"Marcador2"
+    29746, L"Marcador3"
+    29747, L"Marcador4"
+    29748, L"Marcador5"
+    29749, L"Marcador6"
+    29750, L"Marcador7"
+    29751, L"Marcador8"
+    29752, L"Marcador9"
+    29753, L"Marcador10"
+END
+
+STRINGTABLE
+BEGIN
+    4560, L"Tocón 1"
+    4561, L"Tocón 2"
+    4562, L"Tocón 3"
+    4563, L"Tocón 4"
+    4564, L"Helechos"
+    4565, L"Estatua - Buda"
+    4566, L"Carretera - Moderna"
+    4567, L"Roca 4"
+    4568, L"Roca 5"
+    4569, L"Roca 6"
+    4570, L"Roca 7"
+    4571, L"Roca 8"
+    4572, L"Roca 9"
+    4573, L"Roca 10"
+    4574, L"Coral 1"
+    4575, L"Lecho de lirios 5"
+END
+
+STRINGTABLE
+BEGIN
+    29776, L"Armas de asalto"
+    29777, L"Submarinos y transportadores"
+    29778, L"Tanques"
+    29780, L"Civilización predeterminada"
+    29781, L"Existe una civilización con ese nombre, ¿deseas sustituirla?"
+    29782, L"¿Seguro que deseas borrar esta civilización?"
+    29783, L"Civilizations"
+    29784, L"No se puede cargar una civilización tras adquirir bonificaciones."
+    29785, L"Volver a dar nombre"
+    29786, L"Bonificaciones que has adquirido para tu civilización "
+    29787, L"Bonificaciones que puedes adquirir para tu civilización "
+    29788, L"Guarda esta civilización para utilizarla en la partida"
+    29789, L"Cargar una civilización guardada"
+    29790, L"Confirmar compras y salir"
+    29791, L"Salir del constructor de civilizaciones"
+END
+
+STRINGTABLE
+BEGIN
+    9500, L"Terremoto del profeta Durer"
+    9501, L"Volcán del profeta Durer"
+    9502, L"Plaga del profeta Durer"
+    9503, L"Malaria del profeta Durer"
+END
+
+STRINGTABLE
+BEGIN
+    9504, L"Tormenta de fuego del profeta Durer"
+    9505, L"Huracán del profeta Durer"
+    9506, L"Rebelión del profeta Durer"
+    9507, L"Terremoto del Papa"
+    9508, L"Volcán del Papa"
+    9509, L"Plaga del Papa"
+    9510, L"Malaria del Papa"
+    9511, L"Tormenta de fuego del Papa"
+    9512, L"Huracán del Papa"
+    9513, L"Rebelión del Papa"
+    9514, L"Terremoto de Homero"
+    9515, L"Volcán de Homero"
+    9516, L"Plaga de Homero"
+    9517, L"Malaria de Homero"
+    9518, L"Tormenta de fuego de Homero"
+    9519, L"Huracán de Homero"
+END
+
+STRINGTABLE
+BEGIN
+    9520, L"Rebelión de Homero"
+    9521, L"Terremoto de Estatua"
+    9522, L"Tormenta de fuego de Estatua"
+    9523, L"Volcán de Estatua"
+    9524, L"Malaria de Estatua"
+    9525, L"Plaga de Estatua"
+    9526, L"Huracán de Estatua"
+    9527, L"Rebelión de Estatua"
+    9528, L"Escudo de difracción"
+    9529, L"Velocidad de ión"
+    9530, L"Alteración temporal"
+    9531, L"Tele transporte"
+    9532, L"Resonador"
+    9533, L"Tormenta antimateria"
+    9534, L"Nano Virus"
+    9535, L"Reparar"
+END
+
+STRINGTABLE
+BEGIN
+    29792, L"El nombre de tu poderosa civilización "
+    29793, L"Total de puntos gastados en tu civilización "
+    29794, L"Cantidad de puntos disponibles restantes"
+    29795, L"No has gastado todos los puntos de civilización. ¿Seguro que deseas guardar y salir?"
+    29800, L"Orden 1"
+    29801, L"Orden 2"
+    29802, L"Creado"
+    29803, L"Muere"
+    29804, L"Seleccionado 1"
+    29805, L"Seleccionado 2"
+    29806, L"Ataque 1"
+    29807, L"Ataque 2"
+END
+
+STRINGTABLE
+BEGIN
+    29808, L"Paseo 1"
+    29809, L"Paseo 2"
+END
+
+STRINGTABLE
+BEGIN
+    2064, L"Ala izq. - Palacio de B."
+    2065, L"Ala dcha. - Palacio de B."
+    2066, L"Samurai"
+    2067, L"Alumbrado de gas"
+    2068, L"Farola"
+    2069, L"Golden Hind"
+    2070, L"Cráter"
+    2071, L"El Cid"
+    2072, L"Tariq"
+    2073, L"Guerrero inca"
+    2074, L"Pagoda"
+    2075, L"Casa - Asiática"
+    2076, L"Arcabuz Ashikagu"
+    2077, L"Unidad de mando"
+    2078, L"Torre de Londres"
+    2079, L"Torre Eiffel"
+END
+
+STRINGTABLE
+BEGIN
+    20560, L"Construir/reparar"
+    20561, L"Explorar"
+    20562, L"Ignorar"
+    20563, L"Reunir"
+    20564, L"Porcentaje de ciudadanos"
+    20565, L"Parámetros IA "
+    20566, L"Favoritos"
+    20567, L"Objetos para añadir"
+    20568, L"Objetos añadidos"
+    20569, L"Determinar valor int 1"
+    20570, L"Determinar valor int 2"
+    20571, L"Determinar valor de flota"
+    20572, L"Velocidad de desplazamiento de cámara"
+    20573, L"Instantánea"
+END
+
+STRINGTABLE
+BEGIN
+    29625, L"Activar"
+    29626, L"Truco"
+    29627, L"Atacar"
+    29628, L"Defender"
+    29629, L"Construir /reparar"
+    29630, L"Explorar"
+    29631, L"Ignorar"
+END
+
+STRINGTABLE
+BEGIN
+    29632, L"Reunir"
+END
+
+STRINGTABLE
+BEGIN
+    28000, L"Ninguno"
+    28001, L"Retraso de ataque inicial"
+    28002, L"Modificador de retraso de ataque"
+    28003, L"Porcentaje de ciudadanos"
+    28004, L"Tropas para ayudar a los aliados"
+    28005, L"Barcos que mantener"
+    28006, L"Frecuencia de ataque"
+    28007, L"Modificador de frecuencia de ataque"
+    28008, L"Nº de exploradores por tierra"
+    28009, L"Nº de exploradores por mar"
+    28010, L"Nº de exploradores por aire"
+    28011, L"Modificador de grupo de ataque"
+    28014, L"Distancia de descarga de recursos"
+    28015, L"Frecuencia de desarrollo tecnológico"
+END
+
+STRINGTABLE
+BEGIN
+    28500, L"Ninguna ayuda"
+    28501, L"Cantidad mínima y máxima de minutos de juego que el jugador del ordenador tardará en lanzar su primer ataque."
+    28502, L"Los modificadores de porcentaje que se aplican al retraso de ataque inicial basándose en el nivel de dificultad. Este primer valor es el modificador porcentual para el nivel Fácil; el segundo se aplica al nivel Difícil."
+    28503, L"El porcentaje de la población total del jugador del ordenador que deberían alcanzar los ciudadanos."
+    28504, L"La cantidad de tropas que se envían para ayudar a los aliados. Los valores se corresponden, respectivamente, con dificultad Fácil, Media y Difícil."
+    28505, L"La cantidad mínima de barcos que hay que mantener. Los valores se corresponden, respectivamente, con dificultad Fácil, Media y Difícil."
+    28506, L"El número mínimo y máximo de minutos de juego, comenzando con el disparo del gatillo, que el jugador automático esperará entre un ataque y otro."
+    28507, L"Los modificadores de frecuencia aplicados a la Frecuencia de ataque en función del nivel de dificultad. El primer valor corresponde al modificador de porcentajes de dificultad Fácil y el segundo al de Difícil."
+    28508, L"Número de unidades terrestres que deberían asignarse a una exploración terrestre, durante la exploración."
+    28509, L"Número de unidades navales que deberían asignarse a una exploración marina, durante la exploración."
+    28510, L"Número de unidades aéreas que deberían asignarse a una exploración del mapa, durante la exploración."
+    28511, L"Los modificadores de porcentaje que se aplican al tamaño del grupo de ataque del jugador del ordenador, dependiendo del nivel de dificultad. El primer valor se corresponde con el nivel Fácil y el segundo pertenece al difícil."
+END
+
+STRINGTABLE
+BEGIN
+    30624, L"columbus"
+    30625, L"asus drivers"
+    30626, L"atm"
+    30627, L"you said wood"
+    30628, L"rock&roll"
+    30629, L"creatine"
+    30630, L"Cargando Media Inicial"
+    30631, L"all your base are belong to us"
+    30632, L"bam"
+    30633, L"Brainstorm"
+    30634, L"Se ha establecido un nuevo anfitrión. Continuando la partida en proceso..."
+    30635, L"boston food sucks"
+    30636, L"boston rent"
+    30637, L"uh, smoke?"
+    30638, L"slimfast"
+    30639, L"mine your own business"
+END
+
+STRINGTABLE
+BEGIN
+    30464, L"Civilización desconocida"
+    30465, L"Pintar colinas"
+    30466, L"Pintar precipicios"
+    30467, L"Senderos en precipicios"
+    30468, L"Nombre del jugador"
+    30469, L"Coste de pobl"
+    30470, L"Efecto gráfico"
+    30471, L"Importar"
+    30472, L"Exportar"
+    30473, L"Nombre del archivo de texto de localización"
+    30474, L"Sierra.com no puede verificar tu capacidad de organizar una partida. Tal vez tengas un firewall o tu dirección de Internet (IP) esté escondida. Para resolver esto, es posible que debas configurar tu firewall o tu ordenador. Para más información, consulta el archivo Léeme (en la carpeta donde está instalado Empire Earth: Art of Conquest)."
+    30475, L" (susurrado): "
+    30476, L" está ignorando a: "
+    30477, L" ya no ignora a: "
+    30478, L"%s ha comenzado a construir la maravilla %s."
+    30479, L"%s ha terminado de construir la maravilla %s."
+END
+
+STRINGTABLE
+BEGIN
+    2080, L"OVNI"
+    2081, L"Iglesia ortodoxa"
+    2082, L"Bombardero estratégico"
+    2083, L"Lámpara de arco"
+    2084, L"Infantería china"
+    2085, L"Perro explorador"
+    2086, L"Caza F-86"
+    2087, L"Caza MiG-15"
+    2088, L"Cazabombardero F-80"
+    2089, L"Barco de pesca - Imperial"
+    2090, L"Barco de pesca - Digital"
+    2091, L"Dragón alado"
+    2092, L"Dragón"
+    2093, L"Orco"
+    2094, L"Ogro"
+    2095, L"Guerrero Enano"
+END
+
+STRINGTABLE
+BEGIN
+    30640, L"girlyman"
+    30642, L"the big dig"
+    30643, L"my name is methos"
+    30644, L"the quotable patella"
+    30645, L"display cheats"
+    30646, L"Mover cámara"
+    30647, L"Ciudadanos parados(tab)"
+    30648, L"Unidad militar inactiva"
+    30649, L"Aumentar tiempo de defensa de caza"
+    30650, L"Aumentar tiempo de defensa de bombardero"
+    30651, L"Aumentar tiempo de defensa de bombardero atómico"
+    30652, L"Colocar frente a la cámara"
+    30653, L"Seguir"
+    30654, L"Rastrear"
+    30655, L"Velocidad de desplazamiento"
+END
+
+STRINGTABLE
+BEGIN
+    1296, L"Puerta - Renacimiento"
+    1297, L"Puerta - Imperial"
+    1298, L"Puerta - Cemento"
+    1299, L"Puerta - Láser"
+    1300, L"Muro - Renacimiento"
+    1301, L"Torre - Renacimiento"
+    1302, L"Cañón AT Hércules"
+    1303, L"Globo aerostático"
+    1304, L"B1b"
+    1305, L"Saco de arena"
+    1306, L"Rey del Mar II"
+    1307, L"Zeus II"
+    1308, L"Minotauro II"
+    1309, L"Pandora II"
+    1310, L"Hiperión II"
+    1311, L"Ares II"
+END
+
+STRINGTABLE
+BEGIN
+    5104, L"Árbol - Palmera grande"
+    5105, L"Árbol - Arce"
+    5106, L"Hoyo de alquitrán"
+    5107, L"Losa infranqueable"
+    5108, L"Impedimento del Capitolio (invisible)"
+END
+
+STRINGTABLE
+BEGIN
+    1312, L"Cañón Howitzer"
+    1313, L"Cañón Paladín"
+    1314, L"Centro de Espionaje"
+    1315, L"Avioneta Sopwith"
+    1316, L"Delfín"
+    1317, L"Tirador de primera"
+    1318, L"Francotirador"
+    1319, L"Tamborilero"
+    1320, L"Fortaleza"
+    1321, L"Crucero- Dardo"
+    1322, L"Coral 2"
+    1323, L"Hades"
+    1324, L"Médico - Imperial"
+    1325, L"Médico - Atómica"
+    1326, L"Médico - Digital"
+    1327, L"Fortaleza - Cobre"
+END
+
+STRINGTABLE
+BEGIN
+    8112, L"Mejorar a Zeus II"
+    8113, L"Mejorar a Cañón AT - 57mm"
+    8114, L"Mejorar a Cañón AT - Hércules"
+    8115, L"Mejorar a Bombardero nuclear - B-52"
+    8116, L"Mejorar a Bombardero - Info"
+    8117, L"Mejorar a Fortaleza - Bronce"
+    8118, L"Mejorar a Fortaleza - Edad Media"
+    8119, L"Mejorar a Fortaleza - Imperio"
+    8120, L"Mejorar a Fortaleza - Atómica"
+    8121, L"Mejorar a Fortaleza - Nano"
+    8122, L"Mejorar a Jabalina"
+    8123, L"Mejorar a Cañón AT - 120mm"
+    8124, L"Mejorar a Soldado de infantería"
+    8125, L"Mejorar a Caza - Nebula"
+    8126, L"Mejorar a Arquero simple"
+    8127, L"Mejorar a Francotirador"
+END
+
+STRINGTABLE
+BEGIN
+    7088, L"Descripción de la campaña"
+    7089, L"Escenarios disponibles"
+    7090, L"Escenarios en campaña"
+    7091, L"Arriba"
+    7092, L"Abajo"
+    7093, L"Configurar partida individual"
+    7094, L"Listo"
+    7095, L"Bonificación"
+    7096, L"PING"
+    7097, L"Tipo de partida"
+    7098, L"Información de la campaña"
+    7099, L"Variante de partida"
+    7100, L"Velocidad de la partida"
+    7101, L"Grabar partida"
+    7102, L"Islas de equipo"
+    7103, L"Bloquear velocidad"
+END
+
+STRINGTABLE
+BEGIN
+    10016, L"¡Uno o más jugadores son del mismo color!"
+    10017, L"No se ha especificado el nombre del archivo"
+    10018, L"Sustituir el archivo del disco"
+    10019, L"No se ha encontrado el nombre del archivo "
+    10020, L"Se ha producido un fallo al comprobar el archivo de texto - ¿Deseas continuar?"
+    10021, L"Sustituir todo el texto de escenario"
+    10022, L"(%s) no existe en el archivo de escenario y texto."
+    10023, L"(%s) no se encuentra en el archivo de texto."
+    10024, L"Error de archivo"
+    10025, L"El archivo se ha exportado correctamente"
+    10026, L"El nombre del archivo exportado ha cambiado\nEs necesario guardar de nuevo el escenario."
+    10027, L"{%s} es una casilla incorrecta"
+    10028, L"(%d) es un número de usuario inválido para la casilla {%s}"
+    10029, L"{%s} es un tipo de efecto inválido para ser una casilla."
+    10030, L"El nombre de efecto del archivo de texto (%s) no se corresponde con el nombre de efecto del escenario (%s)."
+    10031, L"El archivo se ha importado correctamente"
+END
+
+STRINGTABLE
+BEGIN
+    31000, L"Formación"
+    31001, L"Rápida"
+    31002, L"Ágil"
+    31005, L"Línea corta"
+    31006, L"Línea larga"
+    31007, L"Línea dispersa"
+END
+
+STRINGTABLE
+BEGIN
+    31008, L"Línea escalonada"
+    31009, L"Cuña profunda"
+    31010, L"Cuña superficial"
+    31011, L"Formación circular - Mirando hacia dentro"
+    31012, L"Formación circular - Mirando hacia fuera"
+END
+
+STRINGTABLE
+BEGIN
+    31200, L"Variable"
+    31201, L"Edificios perdidos"
+    31202, L"Edificios devastados"
+    31203, L"Bajas causadas"
+    31204, L"Bajas propias"
+    31205, L"Conversiones"
+    31206, L"Calamidades"
+    31207, L"Comida"
+    31208, L"Madera"
+    31209, L"Oro"
+    31210, L"Piedra"
+    31211, L"Hierro"
+    31212, L"Edad alcanzada"
+    31213, L"Tamaño del ejército"
+    31214, L"Ciudadanos"
+    31215, L"Héroes"
+END
+
+STRINGTABLE
+BEGIN
+    31216, L"Maravillas"
+    31217, L"Tributo enviado"
+    31218, L"Tributo recibido"
+    31219, L"Investigación"
+    31220, L"Accesos rápidos pulsados"
+    31221, L"Clics con el ratón"
+    31222, L"Investigación disponible"
+    31223, L"Población total"
+    31224, L"Casillas exploradas"
+    31225, L"Est.- para futuro uso1"
+    31226, L"Est. - para futuro uso2"
+    31227, L"Est. - para futuro uso3"
+    31228, L"Est. - para futuro uso4"
+    31229, L"Est. - para futuro uso5"
+    31230, L"Est. - para futuro uso6"
+    31231, L"Meteorología activa"
+END
+
+STRINGTABLE
+BEGIN
+    30656, L"Lenta"
+    30657, L"Rápida"
+    30658, L"Muy"
+    30659, L"Nivel de zoom"
+    30660, L"Bengala (Alt-F)"
+    30661, L"Guardando partida como '%s'..."
+    30662, L"El /los jugador (es) han sido expulsados, guardando localmente como '%s'..."
+    30663, L"Cargando '%s'..."
+    30664, L"La carga rápida sólo sirve para partidas individuales."
+    30665, L"El guardado y carga rápida sólo están disponibles en el anfitrión."
+    30666, L"Reanudar partida"
+    30667, L"i have the power"
+    30668, L"coffee train"
+    30669, L"ahhhcool"
+    30670, L"friendly skies"
+    30671, L"Cheat: "
+END
+
+STRINGTABLE
+BEGIN
+    31232, L"Estadísticas de la partida"
+    31233, L"en el Tiempo"
+    31234, L"Tiempo de Juego (minutos:segundos)"
+    31235, L"Población"
+    31236, L"Abandonar el resumen"
+    31237, L"Resumen"
+    31238, L"Línea temporal"
+    31239, L"Militares"
+    31240, L"Económicas"
+    31241, L"Evolución histórica"
+    31242, L"Sociales"
+    31243, L"Var."
+    31244, L"Varios"
+    31245, L"Estadísticas"
+    31246, L"Consulta el cuadro para ver las estadísticas del jugador. Desactívalo para ocultar las estadísticas del jugador."
+    31247, L"Ir a la página de resumen de estadísticas."
+END
+
+STRINGTABLE
+BEGIN
+    31248, L"Ir a la página de línea temporal."
+    31249, L"Ir a la página de estadísticas militares."
+    31250, L"Ir a la página de estadísticas económicas."
+    31251, L"Ir a la página de tiempo de las edades."
+    31252, L"Ir a la página de estadísticas sociales."
+    31253, L"Ir a la página de estadísticas varias."
+    31254, L"Estándar"
+    31255, L"Torneo"
+    31256, L"Épica"
+    31257, L"Volver al editor"
+    31258, L"Mapa aleatorio"
+    31259, L"Escenario"
+    31260, L"Partida guardada"
+    31261, L"I"
+    31262, L"II"
+    31263, L"III"
+END
+
+STRINGTABLE
+BEGIN
+    11000, L" "
+    11001, L"Importar un archivo de texto localizado al escenario"
+    11002, L"Exportar el escenario a un archivo de texto por localizar"
+    11003, L"Alianzas y tributos"
+    11004, L"Haz clic en el botón izquierdo o derecho para cancelar la mejora %s"
+    11005, L"Haz clic con el botón izquierdo o derecho para cancelar la desarrollo tecnológico %s"
+    11006, L"Archivo de elevación para utilizar con un mapa en blanco"
+    11007, L"Esta es la profundidad, en metros, que se establece para igualar el valor de Profundidad del agua. No se podrán aplicar profundidades mayores, que serán reducidas al máximo de profundidad establecido."
+END
+
+STRINGTABLE
+BEGIN
+    10032, L"Al importar el archivo se reemplaza todo el texto del escenario. ¿Deseas continuar?"
+    10033, L"Los siguientes errores se produjeron al importar el archivo.\n ¿Deseas reemplazar el texto?"
+    10034, L"Hay demasiados jugadores en la sala de espera para jugar a esta partida guardada."
+    10035, L"La versión de la partida guardada (superior: %d, inferior: %d) no se puede cargar como partida guardada de multijugador."
+    10036, L"Se ha producido un error al leer el archivo."
+    10037, L"El jugador (%s) no existe en la partida guardada."
+    10038, L"Esta partida guardada requiere %d jugadores y la sala de espera sólo contiene %d"
+    10039, L"Hay demasiados jugadores para jugar en el escenario multijugador. Sólo se admiten %d jugadores humanos."
+    10040, L"Este no es un archivo válido de escenario multijugador."
+    10041, L"No se puede comenzar la partida hasta que todos los jugadores estén listos."
+    10042, L"No hay suficientes recursos para construir"
+    10043, L"¿Deseas abandonar la partida y ver las estadísticas?"
+    10044, L"¿Deseas abandonar la partida y convertirte en un observador?"
+    10045, L"¿Deseas reiniciar la partida?"
+    10046, L"¿Deseas salir del modo de prueba y volver al editor?"
+    10047, L"Se ha producido un error al tratar de cargar un archivo antiguo de escenario."
+END
+
+STRINGTABLE
+BEGIN
+    8700, L"Fuego n.º 1 (Unidad)"
+    8701, L"Chapuzón en el agua"
+    8702, L"Onda marina, naval"
+    8703, L"Flash apagado(Unidad)"
+END
+
+STRINGTABLE
+BEGIN
+    8704, L"Fuego n.º 2 (Unidad)"
+    8705, L"Fuego n.º 3 (Unidad)"
+    8706, L"Explosión n.º 1 (Unidad)"
+    8707, L"Explosión n.º 2 (Unidad)"
+    8708, L"Explosión n.º 3 (Unidad)"
+    8709, L"Onda marina, tierra"
+    8710, L"Chispas de impacto (Unidad)"
+    8711, L"Sangre de impacto (Unidad)"
+    8712, L"Trazadoras"
+    8713, L"Pulso de plasma"
+    8714, L"Relámpago (Unidad)"
+    8715, L"Humo apagado (Unidad)"
+    8716, L"Onda de choque, grande (Unidad)"
+    8717, L"Fogonazo apagado, futuro(Unidad)"
+    8718, L"Láser - azul, pequeño (Unidades)"
+    8719, L"Vértice de terremoto"
+END
+
+STRINGTABLE
+BEGIN
+    8720, L"Láser- Rojo, grande (Unidades)"
+    8721, L"Láser - Verde, pequeño (Unidades)"
+    8722, L"Velocidad de bola  (Unidad)"
+    8723, L"Láser - Azul, grande(Unidades)"
+    8724, L"Láser - Verde, grande(Unidades)"
+    8725, L"Láser- Rojo,Pequeño (unidades)"
+    8726, L"Columna de humo"
+    8727, L"Plaga - Pequeña (Unidad)"
+    8728, L"Malaria- Pequeña (Unidad)"
+    8729, L"Huracán"
+    8730, L"Moscas de ataque"
+    8731, L"Plaga - Mediana (Unidad)"
+    8732, L"Plaga - Grande (Unidad)"
+    8733, L"Malaria - Mediana(Unidad)"
+    8734, L"Malaria - Grande (Unidad)"
+    8735, L"Relámpago, huracán (Unidad)"
+END
+
+STRINGTABLE
+BEGIN
+    8736, L"Proyectiles de tanque (Unidades)"
+    8737, L"Rastro de fuego (Unidad)"
+    8738, L"Bola de fuego (Unidad)"
+    8739, L"Humo - Daño del vehículo"
+    8740, L"Humo - Volcán"
+    8741, L"Humo - Destrucción, Pequeña"
+    8742, L"Humo - Destrucción, Partícula"
+    8743, L"Humo - Destrucción"
+    8744, L"Humo - Daño del avión"
+    8745, L"Humo - Negro"
+    8746, L"Explosión nuclear (Unidad)"
+    8747, L"Onda de choque (Unidad)"
+    8748, L"Fulgor de conversión"
+    8749, L"Lluvia"
+    8750, L"Chapoteo de lluvia"
+    8751, L"Nieve"
+END
+
+STRINGTABLE
+BEGIN
+    7104, L"Bonificación de ciudadano"
+    7105, L"Disposición"
+    7106, L"Aliado"
+    7107, L"Eliminar tributos"
+    7108, L"Herramientas"
+    7109, L"Contraseña"
+    7110, L"Ya existe una campaña con ese nombre. Bórrala primero."
+    7111, L"El nombre de la campaña contiene caracteres incorrectos. Inténtalo de nuevo."
+    7112, L"La dirección de e-mail debe contener el signo '@' para ser válida."
+    7113, L"La información del autor es incompleta. ¿Deseas continuar sin dar tu  nombre y datos de contacto?"
+    7114, L"La campaña debe tener al menos un escenario. Añade uno pulsando el botón Añadir."
+    7115, L"Se ha producido un error al escribir la campaña en el disco. Asegúrate de que dispones de suficiente espacio."
+    7116, L"Se ha producido un error al leer la campaña. Asegúrate de que se trata de una campaña válida e inténtalo de nuevo."
+    7117, L"Esta campaña ha sido bloqueada por el autor. Es necesario introducir la contraseña para poder verla o cambiarla."
+    7118, L"La contraseña es incorrecta. Introdúcela de nuevo."
+    7119, L"@"
+END
+
+STRINGTABLE
+BEGIN
+    7120, L"Introduce un nombre para la campaña."
+    7121, L"CampañaEE"
+    7122, L"Sin asignar"
+    7123, L"Sin asignar"
+    7124, L"No se ha asignado una descripción."
+    7125, L"No se pudo abrir la campaña para escribir."
+    7126, L"Los archivos siguientes se utilizan en el escenario %s, pero no existen.  Repara este error en el editor de escenarios e inténtalo de nuevo."
+    7127, L"No se ha borrado la campaña. ¿Está abierta en otro programa?"
+    7128, L"Personalización"
+    7129, L"Continuar la partida"
+    7130, L"Modo observador"
+    7131, L"Detener la partida"
+    7132, L"Reiniciar"
+    7133, L"Mensajes anteriores"
+    7134, L"Abandonar la partida"
+    7135, L"Almacenar (Temp.)"
+END
+
+STRINGTABLE
+BEGIN
+    29761, L"Arqueros"
+    29762, L"Aeronaves - Cazas y Cazabombarderos"
+    29763, L"Edificios, muros y torres"
+    29764, L"Ciudadanos"
+    29765, L"Caballería"
+    29766, L"Héroes"
+    29767, L"Aeronave - Bombarderos"
+    29768, L"Helicópteros"
+    29769, L"Infantería - Post-pólvora"
+    29770, L"Infantería - Pre-pólvora"
+    29771, L"Cybers"
+    29772, L"Misiles"
+    29773, L"Sacerdotes"
+    29774, L"Profetas"
+    29775, L"Barcos"
+END
+
+STRINGTABLE
+BEGIN
+    31500, L"Civ - General"
+    31501, L"Arqueros - A pie"
+    31502, L"Aeronave - Cazas"
+    31503, L"Civ - Edif, muros y torres"
+END
+
+STRINGTABLE
+BEGIN
+    31550, L"Fin"
+END
+
+STRINGTABLE
+BEGIN
+    31504, L"Ciudadanos y botes de pesca"
+    31505, L"Caballería - Espada"
+    31506, L"Héroes"
+    31507, L"Aeronave - Bombarderos"
+    31508, L"Aeronave - Helicópteros"
+    31509, L"Infantería - A distancia"
+    31510, L"Infantería - Espada"
+    31511, L"Cybers - Combate"
+    31512, L"Caballería - A distancia"
+    31513, L"Religión - Sacerdotes"
+    31514, L"Religión - Profetas"
+    31515, L"Barcos: Acorazados y portaaviones"
+    31516, L"Armas de asedio y AA móvil"
+    31517, L"Barcos - Fragatas y cruceros"
+    31518, L"Tanques"
+    31519, L"UltraCybers"
+END
+
+STRINGTABLE
+BEGIN
+    31520, L"Barcos: Galera, transporte y submarino"
+    31521, L"Infantería - Lanza"
+    31522, L"Caballería -  Lanza"
+    31523, L"Cañón de campo y cañones anti tanque"
+    31524, L"Civ - Economía"
+    31525, L"Enemigo"
+    31526, L"Aliado"
+    31527, L"Cargando terreno %s"
+END
+
+STRINGTABLE
+BEGIN
+    31552, L"Muestra alternativamente unidades escondidas (F5)"
+END
+
+STRINGTABLE
+BEGIN
+    31264, L"IV"
+    31265, L"V"
+    31266, L"VI"
+    31267, L"VII"
+    31268, L"VIII"
+    31269, L"IX"
+    31270, L"X"
+    31271, L"XI"
+    31272, L"XII"
+    31273, L"XIII"
+    31274, L"XIV"
+    31275, L"XV"
+    31276, L"Gráf. siguiente"
+    31277, L"Total reunido"
+    31278, L"Total gastado"
+    31279, L"Mapa explorado"
+END
+
+STRINGTABLE
+BEGIN
+    31280, L"Velocidad del jugador"
+    31281, L"N/D"
+    31282, L" - "
+    31283, L"Tiempo restante para que %s logre una victoria de maravilla: %d "
+    31284, L"Hiperlucha"
+END
+
+STRINGTABLE
+BEGIN
+    31600, L"te rinde tributo"
+    31601, L"cambia postura diplomática hacia "
+    31602, L"Ofreces tributo a "
+END
+
+STRINGTABLE
+BEGIN
+    30700, L"Seleccionar zona rectangular"
+    30701, L"Seleccionar casilla continental"
+    30702, L"Seleccionar casilla de ciudad"
+END
+
+STRINGTABLE
+BEGIN
+    1328, L"Fortaleza - Bronce"
+    1329, L"Fortaleza - Edad Media"
+    1330, L"Fortaleza - Imperial"
+    1331, L"Fortaleza - Atómica"
+    1332, L"Fortaleza - Nano"
+    1333, L"Laboratorio cibernético"
+    1334, L"F-15 Caza"
+    1335, L"Lanzagranadas"
+    1336, L"Ciudadano"
+    1337, L"Tanque Hover"
+    1338, L"Asentamiento-un jugador"
+    1339, L"Muelle espacial"
+END
+
+STRINGTABLE
+BEGIN
+    31700, L"Velocidad"
+    31701, L"Incluir en película"
+    31702, L"Enviado"
+    31703, L"No dispones de suficientes recursos para esta mejora."
+    31704, L"Recibido"
+    31705, L"Registro en chat"
+    31706, L"Cerrar"
+    31707, L"[No hay mensajes de chat]"
+    31708, L"El jugador '%s' no está sincronizado y ha sido eliminado de la partida. La partida continúa."
+    31709, L"El anfitrión '%s' no está sincronizado y ha sido eliminado de la partida. La partida continuará tras el traspaso de anfitrión."
+    31710, L"No estás sincronizado con la partida y has sido expulsado. Pulsa OK para cerrar la partida."
+    31711, L"Has sido expulsado debido al flujo de Internet. Pulsa OK para salir de la partida."
+END
+
+STRINGTABLE
+BEGIN
+    19000, L"Comportamiento de unidad"
+    19001, L"Asigna actitud de explorador a las unidades seleccionadas"
+    19002, L"Asigna actitud de aguante a las unidades seleccionadas"
+    19003, L"Asigna una actitud de protección a las unidades seleccionadas"
+    19004, L"Asigna actitud hostil a las unidades seleccionadas"
+    19005, L"Asigna actitud cautelosa a las unidades seleccionadas"
+    19006, L"Asigna actitud agresiva a las unidades seleccionadas"
+END
+
+STRINGTABLE
+BEGIN
+    19500, L"Formaciones"
+    19501, L"Asigna formación de línea corta a las unidades seleccionadas"
+    19502, L"Asigna formación de línea larga a las unidades seleccionadas"
+    19503, L"Asigna formación de línea dispersa a las unidades seleccionadas"
+END
+
+STRINGTABLE
+BEGIN
+    8128, L"Mejorar a Rey del mar II"
+    8129, L"Mejorar a Caza - Avenger"
+    8130, L"Mejorar a Héroe - Aníbal"
+    8131, L"Mejorar a Héroe - Isabel I"
+    8132, L"Mejorar a Héroe - Cromwell"
+    8133, L"Mejorar a Héroe - Molly Ryan"
+    8134, L"Mejorar a Héroe - Bismarck"
+    8135, L"Mejorar a Héroe - Napoleón"
+    8136, L"Mejorar a Héroe - Septimus"
+    8137, L"Mejorar a Héroe - Cyborg Molotov"
+    8138, L"Mejorar a Héroe - Shackelford"
+    8139, L"Mejorar a Héroe - Molotov"
+    8140, L"Mejorar a Héroe - Alejandro Magno"
+    8141, L"Mejorar a Héroe - Carlomagno"
+    8142, L"Mejorar a Héroe - César"
+    8143, L"Mejorar a Héroe - Guillermo Conquistador"
+END
+
+STRINGTABLE
+BEGIN
+    9536, L"Capacidad de mejorar el centro de la ciudad"
+    9537, L"Capacidad de mejorar el Capitolio"
+    9538, L"Grito de guerra - DeVerran"
+    9539, L"Grito de guerra - Rommel"
+    9540, L"Grito de guerra - Bresden"
+    9541, L"Grito de guerra - Molly Ryan"
+    9542, L"Grito de guerra - Septimus"
+    9543, L"Grito de guerra - Sargon"
+    9544, L"Grito de guerra - Alejandro"
+    9545, L"Grito de guerra - Carlomagno"
+    9546, L"Grito de guerra - Guillermo"
+    9547, L"Grito de guerra - Isabel de Castilla"
+    9548, L"Grito de guerra - Isabel"
+    9549, L"Grito de guerra - Bismarck"
+    9550, L"Grito de guerra - Oficial"
+    9551, L"Grito de guerra - Heracles"
+END
+
+STRINGTABLE
+BEGIN
+    7136, L"Detalle de modelos"
+    7137, L"Detalle de efectos"
+    7138, L"Medio"
+    7139, L"Filtro - alta resolución"
+    7140, L"Iluminación - alta resolución"
+    7141, L"Texturas - alta resolución"
+    7142, L"Animación suavizada"
+    7143, L"Sombras"
+    7144, L"Nubes"
+    7145, L"Efectos meteorológicos"
+    7146, L"Informe de la partida"
+    7147, L"Torneo - Bajo"
+    7148, L"Estándar - Alto"
+    7149, L"Estándar - Bajo"
+    7150, L"Partida a muerte"
+    7151, L"Torneo - Defensiva"
+END
+
+STRINGTABLE
+BEGIN
+    8544, L"Cargar una partida anteriormente guardada"
+    8545, L"Cargar un escenario"
+    8546, L"Guardar la partida actual (y continuar jugando)"
+    8547, L"Mostrar los objetivos de la partida actual"
+    8548, L"Cambiar los parámetros de la partida"
+    8549, L"Abandonar la partida actual y ver la pantalla de estadísticas"
+    8550, L"Ir al menú de la partida individual"
+    8551, L"Ir al menú de la partida multijugador"
+    8552, L"Cambiar ajustes y preferencias de Empire Earth: Art of Conquest"
+    8553, L"Ir al constructor de civilizaciones, editor de campañas o editor de escenarios."
+    8554, L"Determinar la frecuencia (en minutos de juego) en la que se guardará automáticamente la partida. También puedes desactivar la opción de guardar automáticamente."
+    8555, L"Determina el máximo de partidas que se guardarán automáticamente en el disco duro. El archivo más antiguo será el primero en borrarse."
+    8556, L"Estado de la partida actual del jugador"
+    8557, L"Determinar Chat personalizado para este jugador"
+    8558, L"Nombre del jugador"
+    8559, L"Civilización escogida por el jugador"
+END
+
+STRINGTABLE
+BEGIN
+    7152, L"No se puede abrir el archivo."
+    7153, L"No se puede guardar la partida."
+    7154, L"Guardar la partida es incompatible con esta versión de Empire Earth: Art of Conquest. Actualícelo e inténtelo de nuevo."
+    7155, L"¿Deseas guardar la campaña actual antes de crear una nueva?"
+    7156, L"Existen datos erróneos en la partida guardada y no se puede cargar."
+    7157, L"Faltan datos en la partida y no se puede cargar."
+    7158, L"Opciones para guardar"
+    7159, L"Frecuencia autoguardado"
+    7160, L"Nº máx. autoguardados"
+    7161, L"Guarda automáticamente para conservar"
+    7162, L"¿Deseas guardar la campaña actual antes de salir?"
+    7163, L"No se encuentra el escenario %s en el disco. Para modificar el archivo de campaña son necesarios todos los escenarios."
+    7164, L"Se ha producido un error al leer una etiqueta del archivo de campaña."
+    7165, L"Partida"
+    7166, L"Nombre de la sala"
+    7167, L"Jugar en Internet"
+END
+
+STRINGTABLE
+BEGIN
+    10048, L"Error al borrar archivo"
+    10049, L"Error al crear archivo"
+    10050, L"Error al guardar archivo"
+    10051, L"El archivo ya existe. ¿Deseas reemplazarlo?"
+    10052, L"No se puede comenzar la partida hasta que todos los archivos guardados hayan sido transferidos."
+    10053, L"{%s} es un tipo de condición inválida para ser una casilla."
+    10054, L"(%d) es un nombre de usuario inválido para la casilla {%s}"
+    10055, L"El nombre de efecto del archivo (%s) no se corresponde con el nombre de la condición del escenario (%s)."
+    10056, L"Número de jugador inválido (%d) para este escenario."
+    10057, L"Al archivo .lcl se le ha asignado un número de versión incorrecto o bien el número de la versión no se encuentra en la primera línea del archivo de texto."
+    10058, L"Es necesario al menos 1 jugador humano para jugar una partida"
+    10059, L"La unidad supera el límite Pop"
+    10060, L"Se ha alcanzado el número máximo de mejoras"
+    10061, L"No dispones de suficientes recursos para desarrollar esta tecnología"
+    10062, L"Energía insuficiente"
+    10063, L"No se puede jugar con sólo un jugador. Añade un jugador del ordenador."
+END
+
+STRINGTABLE
+BEGIN
+    10064, L"Ha fallado la transferencia del archivo. Reinicia el juego e inténtalo de nuevo"
+    10065, L"La partida está en progreso"
+    10066, L"No se pudo encontrar la partida requerida"
+    10067, L"No puedes desempaquetar todas las unidades en este momento."
+    10068, L"Nombre de archivo no válido"
+END
+
+STRINGTABLE
+BEGIN
+    6032, L"Disolver"
+    6033, L"Poblar"
+    6035, L"Curar"
+    6036, L"Asimilar"
+    6037, L"Plegar"
+    6038, L"Desplegar"
+    6039, L"Colocar punto de ataque de paracaidistas"
+    6040, L"Elegir zona de lanzamiento de paracaidistas"
+    6041, L"Fanatismo"
+    6042, L"Desactivar Justo a tiempoEnable Just In Time"
+    6043, L"Activar Justo a tiempo"
+END
+
+STRINGTABLE
+BEGIN
+    8560, L"Actitud de esta civilización hacia ti"
+    8561, L"Tu actitud hacia esta civilización"
+    8562, L"Establece el tributo"
+    8563, L"Confirmar cambios y enviar tributos"
+    8564, L"Cancelar cambios y salir de la pantalla Alianzas"
+    8565, L"Volver a establecer todos los tributos a cero"
+    8566, L"Crear una campaña nueva"
+    8567, L"Guardar esta campaña"
+    8568, L"Eliminar la campaña seleccionada"
+    8569, L"Añadir el escenario seleccionado a esta campaña"
+    8570, L"Eliminar el escenario seleccionado de esta campaña"
+    8571, L"Adelantar el escenario seleccionado en la campaña"
+    8572, L"Retrasar el escenario seleccionado en la campaña"
+    8573, L"Iniciar el editor de escenarios"
+    8574, L"Ir al editor de campañas"
+    8575, L"Crear tu propia civilización"
+END
+
+STRINGTABLE
+BEGIN
+    31800, L"Este transporte no se descargará aquí completamente."
+    31801, L"No puedes descargar. O estás en tu cápsula o no hay espacio para que las unidades puedan salir."
+    31802, L"No puedes poblar / guarnecer el edificio en este momento."
+    31803, L"Este transporte no se puede descargar aquí."
+    31804, L"%6.2g%%"
+    31805, L"(Campaña en progreso; %d de %d completo.)"
+    31806, L"(Campaña completa.)"
+    31807, L"(Escenario completo)"
+END
+
+STRINGTABLE
+BEGIN
+    31712, L"La partida no está sincronizada. Se ha escrito el registro. Tu suma de chequeo es de %u."
+    31713, L"Muy rápida"
+END
+
+STRINGTABLE
+BEGIN
+    2096, L"Arquero elfo"
+    2097, L"Noble elfo"
+    2098, L"Ariete elfo"
+    2099, L"Catapulta Orca"
+    2100, L"Fortaleza Orca"
+    2101, L"Espectro"
+    2102, L"Vikingo"
+    2103, L"Bárbaro"
+    2104, L"Partisano"
+    2105, L"Marcador de la cámara"
+    2106, L"F-66"
+    2107, L"Espía"
+    2108, L"Caballería de la Guardia"
+    2109, L"Oficial-Bata Negra"
+    2110, L"Unidad de pruebas"
+    2111, L"Sansón"
+END
+
+STRINGTABLE
+BEGIN
+    7168, L"Nombre de usuario de Sierra.com "
+    7169, L"Imagen de fondo"
+    7170, L"Personalizar tu civilización"
+    7171, L"(Aliados)"
+    7172, L"(Enemigos)"
+    7173, L"(Personalizar)"
+    7174, L"(Todos)"
+    7175, L"No se han encontrado campañas personalizadas. Para crear una, utiliza el editor de campañas. Haz clic en Herramientas (en Menú principal) para acceder al editor de campañas."
+    7176, L"Torneo"
+    7177, L"Campaña romana"
+    7178, L"Campaña del Pacífico"
+    7179, L"Campaña asiática"
+    7180, L"Campaña Uh Oh"
+    7181, L"Introduce tu nombre de usuario"
+    7182, L"Introduce tu contraseña"
+    7183, L"Confirma tu contraseña"
+END
+
+STRINGTABLE
+BEGIN
+    8144, L"Mejorar a Héroe - Ricardo Corazón de León"
+    8145, L"Mejorar a Héroe - Isabel de Castilla"
+    8146, L"Mejorar a Héroe - Enrique V"
+    8147, L"Mejorar a Héroe - Romell"
+    8148, L"Mejorar a Globo- Observation"
+    8149, L"Mejorar a Crucero - Sagittarian"
+    8150, L"Mejorar a Héroe - DeVerran"
+    8151, L"Mejorar a Héroe - Richthofen"
+    8152, L"Mejorar a Héroe - RW Bresden"
+    8153, L"Mejorar a Héroe - S. Albán"
+    8154, L"Mejorar a A-10"
+    8155, L"Mejorar a Caza - ME262"
+    8156, L"Mejorar a Bombardero - B-17"
+    8157, L"Mejorar a Médico - Atómica"
+    8158, L"Mejorar a Médico - Digital"
+END
+
+STRINGTABLE
+BEGIN
+    19504, L"Asigna formación de línea escalonada a las unidades seleccionadas"
+    19505, L"Asigna formación de cuña profunda a las unidades seleccionadas"
+    19506, L"Asigna formación de cuña superficial a las unidades seleccionadas"
+    19507, L"Asigna formación circular interna a las unidades seleccionadas"
+    19508, L"Asigna formación circular externa a las unidades seleccionadas"
+    19509, L"Cancelar acción"
+END
+
+STRINGTABLE
+BEGIN
+    8576, L"Volver al menú principal"
+    8577, L"Elegir imagen de fondo para la campaña (opcional)"
+    8578, L"Introduce tu contraseña y haz clic en OK para proteger esta campaña (opcional) o para desbloquear la campaña seleccionada"
+    8579, L"Únete a una partida de una Red de área local"
+    8580, L"Juega introduciendo la dirección IP del anfitrión"
+    8581, L"Aloja una partida en una Red de área local o dando tu dirección IP"
+    8582, L"Jugar mediante el servicio de creación de partida de Sierra"
+    8583, L"Jugar contra el ordenador"
+    8584, L"Jugar una campaña"
+    8585, L"Jugar una partida o escenario previamente guardados"
+    8586, L"Jugar un escenario aislado"
+    8587, L"Jugar los escenarios de aprendizaje"
+    8588, L"Jugar una campaña personalizada"
+    8589, L"Determinar el nivel de detalle de los modelos 3D. "
+    8590, L"Determinar el nivel de detalle de los efectos gráficos. "
+    8591, L"Suavizar texturas"
+END
+
+STRINGTABLE
+BEGIN
+    8592, L"Usa texturas de alta resolución. Para un mejor rendimiento, apáguelo. (Nota: los cambios sólo tendrán efecto si sale y reinicia Empire Earth: Art of Conquest.)"
+    8593, L"Utilizar efectos de iluminación 3D. Desactiva esta opción para obtener un mayor rendimiento."
+    8594, L"Determina cómo se refresca la pantalla. Desactívalo para obtener un mayor rendimiento (pueden producirse imperfecciones menores de la pantalla)."
+    8595, L"Mostrar sombras. Desactívalo para obtener un mayor rendimiento"
+    8596, L"Mostrar nubes. Desactívalo para obtener un mayor rendimiento."
+    8597, L"Muestra efectos meteorológicos de ambientación. Desactívalo para un mayor rendimiento."
+    8598, L"Sonidos de ambiente."
+    8599, L"Salir de Empire Earth: Art of Conquest"
+    8600, L"Jugadores aliados actuales. Haz clic para convertirlos en enemigos."
+    8601, L"Jugadores enemigos actuales. Haz clic para convertirlos en aliados."
+    8602, L"Permite suavizar los bordes en toda la pantalla, mejorando los gráficos de las tarjetas gráficas que puedan soportarlo."
+    8603, L"[Ilumina el agua]"
+    8604, L"[Conversiones múltiples]"
+    8605, L"[Muros reforzados]"
+    8606, L"[Autocuración]"
+    8607, L"[Muestra los edificios]"
+END
+
+STRINGTABLE
+BEGIN
+    31808, L"El jugador %s ha abandonado la partida"
+    31809, L"No puedes guarnecer / poblar esto."
+    31810, L"No dispones de suficientes recursos para reparar."
+    31811, L"Atención: se está acabando el tiempo para seleccionar una civilización."
+    31812, L"El tiempo de selección de civilización ha terminado."
+    31813, L"--PARTIDA--"
+    31814, L"¡El jugador'%s' ha sido derrotado!"
+    31815, L"¡El jugador '%s' es el vencedor!"
+    31816, L"Desde la Edad Prehistórica hasta la Oscura"
+    31817, L"Desde la Edad Media hasta la Edad Industrial"
+    31818, L"Desde la Edad Atómica hasta la Nano Edad"
+    31819, L"De la era digital a la era espacial"
+    31820, L"Babilonia"
+    31821, L"Imperio Asirio"
+    31822, L"Austria"
+    31823, L"Bizancio"
+END
+
+STRINGTABLE
+BEGIN
+    31824, L"Cartago"
+    31825, L"China"
+    31826, L"Antigua Grecia"
+    31827, L"Inglaterra"
+    31828, L"Francia"
+    31829, L"Francos"
+    31830, L"Alemania"
+    31831, L"Gran Bretaña"
+    31832, L"Italia"
+    31833, L"Reino de Israel"
+    31834, L"Reino de Italia"
+    31835, L"Rusia Novaya "
+    31836, L"Imperio Otomano"
+    31837, L"Fuerzas rebeldes"
+    31838, L"Rusia"
+    31839, L"España"
+END
+
+STRINGTABLE
+BEGIN
+    31840, L"Estados Unidos"
+    31841, L"Escoger civilización"
+    31842, L"Espera, por favor..."
+    31843, L"El jugador '%s' tiene una civilización llamada '%s' que no es compatible con el ('%s') del servidor."
+    31844, L"No dispones de suficientes recursos para poder construir."
+    31845, L"El nombre escogido del archivo ('%s') queda reservado para civilizaciones predeterminadas."
+    31846, L"Selecciona una civilización de la lista de la izquierda antes de pulsar 'Ok'."
+    31847, L"La campaña %s tiene un escenario %s diferente de la versión que existe en tu carpeta de escenarios. Elimina el escenario de la campaña y añádelo de nuevo para asegurarte de que la campaña ha sido actualizada correctamente."
+    31848, L"Conectando con el servidor..."
+    31849, L"Pronto recibirás por correo electrónico tu contraseña."
+    31850, L"Se ha producido un error. El nombre de usuario es incorrecto o inexistente, o bien hoy ya se ha pedido esa contraseña."
+    31851, L"La fecha de nacimiento es incorrecta. Recuerda que debes introducirla con la forma mm/dd/aaaa."
+    31852, L"Lo sentimos. Debes tener 13 años o más para jugar en Sierra.com. Sin embargo, todos los demás aspectos de Empire Earth: Art of Conquest están disponibles para que juegues."
+    31853, L"No se pudo unir a la partida."
+    31854, L"No se pudo unir a la sala."
+    31855, L"Iniciando sesión en Sierra.com..."
+END
+
+STRINGTABLE
+BEGIN
+    28514, L"Cantidad de casillas que los ciudadanos del jugador del ordenador viajarán desde los recursos hasta los puntos de descarga de éstos antes de decidirse a construir en un lugar más próximo."
+    28515, L"Frecuencia en segundos de juego en la que el ordenador desarrollará una nueva tecnología."
+    28519, L"El valor de retraso de ataque del jugador quedará restringido por dichos valores.  El primero es el valor mínimo permitido y el segundo el máximo."
+    28520, L"Porcentaje máximo de población del jugador del ordenador que pertenecerán a unidades militares de defensa."
+    28521, L"Frecuencia en minutos de juego en la que el jugador del ordenador enviará unidades de ataque. Se establece con un valor mínimo y máximo y la frecuencia actual se escoge de entre dichos valores."
+    28523, L"Cantidad de tiempo de juego (en segundos) que tardará el jugador del ordenador en seleccionar una nueva tecnología para desarrollar."
+    28524, L"El porcentaje de probabilidad de que el jugador del ordenador lance un ataque inmediato cuando otro jugador construya una maravilla en lugar de esperar a que transcurra el intervalo de ataque regular."
+    28525, L"El porcentaje de probabilidad de que el jugador del ordenador lance un ataque inmediato al encontrarse con un jugador enemigo en lugar de esperar a que transcurra el intervalo de ataque regular."
+    28526, L"El porcentaje de probabilidad de que el jugador del ordenador lance un ataque inmediato cuando otro jugador necesite recursos en lugar de esperar a que transcurra el intervalo de ataque regular."
+    28527, L"El porcentaje de probabilidad de que el jugador del ordenador lance un ataque inmediato si resulta ser atacado por otro jugador en lugar de esperar a que transcurra el intervalo de ataque regular."
+END
+
+STRINGTABLE
+BEGIN
+    28019, L"Límites de frecuencia de ataque"
+    28020, L"Restringir Unidad de defensa "
+    28021, L"Límite de frecuencia de ataque"
+    28024, L"Atacar maravilla"
+    28025, L"Atacar enemigo"
+    28026, L"Atacar para reclamar recurso"
+    28027, L"Atacar por venganza"
+    28028, L"Frecuencia de edad"
+    28029, L"Modificador de frecuencia de edad"
+    28030, L"Nº deseado de cuarteles"
+    28031, L"Nº deseado de campos de tiro con arco"
+END
+
+STRINGTABLE
+BEGIN
+    28528, L"Cantidad mínima y máxima de tiempo (en minutos) que tardará el jugador del ordenador en decidir avanzar de edad."
+    28529, L"Los modificadores de porcentaje que se aplicarán a la frecuencia de edad, basándose en el nivel de dificultad. El primer valor se corresponde con el nivel Fácil y el segundo con el Difícil."
+    28530, L"Indicaciones sobre la producción de los cuarteles. El primer valor indica cuántas unidades producidas por éstos tendrá por cada cuartel el jugador del ordenador antes de decidir crear una nueva. El segundo valor indica la cantidad máxima de cuarteles que puede construir."
+    28531, L"Indicaciones sobre la producción de los campos de tiro con arco. El primer valor indica cuántas unidades creadas por éstos tendrá por cada campo el jugador del ordenador antes de crear una nueva. El segundo indica la cantidad máxima de campos de tiro con arco que puede construir."
+    28532, L"Indicaciones sobre la producción de los establos. El primer valor indica las unidades producidas por éstos que tendrá por cada establo el jugador del ordenador antes de crear una nueva. El segundo valor indica la cantidad máxima de establos que puede construir."
+    28533, L"Indicaciones sobre la producción de los muelles. El primer valor indica las unidades producidas por éstos que tendrá por cada muelle el jugador del ordenador antes de crear una nueva. El segundo valor indica la cantidad máxima de muelles que puede construir."
+    28534, L"Indicaciones sobre la producción de las fábricas de armas de asalto. El primer valor indica la cantidad de unidades producidas por éstas que tendrá por cada fábrica el jugador del ordenador antes de construir una nueva. El segundo valor indica la cantidad máxima de fábricas de armas de asalto por ser construidas."
+    28535, L"Indicaciones sobre la producción de los talleres aeronavales. El primer valor indica las unidades producidas por éstos que tendrá por cada taller el jugador del ordenador antes de construir una nueva. El segundo indica la cantidad máxima de talleres aeronavales que puede construir."
+    28536, L"Indicaciones sobre la producción de los aeropuertos. El primer valor indica cuántas unidades producidas por éstos tendrá por cada aeropuerto el jugador del ordenador antes de construir una nueva. El segundo valor indica la cantidad máxima de aeropuertos que puede construir."
+    28537, L"Indicaciones sobre la producción de las fábricas cibernéticas. El primer valor indica cuántas unidades producidas por éstas tendrá por cada fábrica el jugador del ordenador antes de producir una nueva. El segundo valor indica la cantidad máxima de fábricas cibernéticas que puede construir."
+    28538, L"Indicaciones sobre la producción de las universidades. El primer valor indica el total de unidades (civiles y militares) que tendrá por cada universidad el jugador del ordenador antes de producir una nueva. El segundo valor indica la cantidad máxima de universidades que puede construir."
+    28539, L"Indicaciones sobre la producción de los templos. El primer valor indica el total de unidades (civiles y militares) que tendrá por cada templo el jugador del ordenador antes de producir una nueva. El segundo valor indica la cantidad máxima de templos que puede construir."
+    28540, L"Indicaciones sobre la producción de los hospitales. El primer valor indica el total de unidades (civiles y militares)que tendrá por cada hospital el jugador del ordenador antes de producir una nueva. El segundo valor indica la cantidad máxima de hospitales que puede construir."
+    28541, L"Indicaciones sobre la producción de los graneros. El primer valor indica el total de unidades (civiles y militares) que tendrá por cada granero el jugador del ordenador antes de producir una nueva. El segundo valor indica la cantidad máxima de graneros que puede construir."
+    28542, L"Indicaciones sobre la producción de los laboratorios cibernéticos. El primer valor indica cuántas unidades producidas por éstos tendrá por cada laboratorio el jugador del ordenador antes de producir una nueva. El segundo valor indica la cantidad máxima de laboratorios cibernéticos que puede construir."
+    28543, L"El porcentaje de capacidad de población del jugador del ordenador que debería destinarse a unidades militares."
+END
+
+STRINGTABLE
+BEGIN
+    28032, L"Nº deseado de establos"
+    28033, L"Nº deseado de muelles"
+    28034, L"Nº deseado de fábricas de asalto"
+    28035, L"Nº deseado de astilleros"
+    28036, L"Nº deseado de aeropuertos"
+    28037, L"Nº deseado de fábricas cibernéticas"
+    28038, L"Nº deseado de universidades"
+    28039, L"Nº deseado de templos"
+    28040, L"Nº deseado de hospitales"
+    28041, L"Nº deseado de graneros"
+    28042, L"Nº deseado de laboratorios cibernéticos"
+    28043, L"Nº de unidades militares para ser entrenadas"
+    28044, L"Barcos que mantener (Duelo a muerte)"
+    28045, L"Porcentaje de unidades especializadas"
+    28046, L"Unidad seleccionada para mejora"
+    28047, L"Atributos de unidad seleccionados para mejora"
+END
+
+STRINGTABLE
+BEGIN
+    28544, L"Número de minutos de juego que tardará el jugador del ordenador en procesar las peticiones de unidades militares."
+    28545, L"Porcentaje de capacidad de población del jugador del ordenador que deberían destinarse a unidades especializadas como médicos o profetas."
+    28546, L"Antes de lanzar un ataque, número de diferentes tipos de unidades que deberían ser seleccionados para aumentar sus atributos."
+    28547, L"Antes de lanzar un ataque, número de atributos que deberían ser seleccionados para mejorarlos en cada uno de los tipos de unidad seleccionados para ser mejorados."
+    28548, L"Cantidad máxima de casillas que pueden separar a una víctima del atacante para que éste pida una respuesta a la víctima."
+    28549, L"Indicaciones sobre el uso de los sacerdotes. El primer valor indica la cantidad máxima de sacerdotes que se pueden incluir en un grupo militar de ataque o defensa. El segundo valor es el porcentaje de probabilidad de que un sacerdote sea seleccionado para formar parte de dicho grupo. El último valor es la cantidad máxima de Cap Pobl del jugador del ordenador que será destinada a producir sacerdotes."
+    28550, L"Indicaciones sobre el uso de los profetas. El primer valor es la cantidad máxima de profetas que se pueden incluir por cada grupo militar de ataque o defensa. El segundo valor es el porcentaje de probabilidad de que un profeta sea seleccionado para ocupar un puesto en dichos grupos. El último valor es la cantidad máxima de Cap Pobl del jugador del ordenador que debería destinarse a la producción de profetas."
+    28551, L"Indicaciones sobre el uso de los héroes. El primer valor es la cantidad máxima de héroes que se pueden incluir en cada grupo militar de ataque o defensa. El segundo valor es el porcentaje de probabilidad de que un héroe sea seleccionado para formar parte de dicho grupo. El último valor es la cantidad máxima de Cap Pobl que el jugador del ordenador debería dedicar a la producción de héroes."
+    28552, L"Indicaciones sobre el uso del portaaviones. El primer valor es el número máximo de portaaviones que se puede incluir en cada grupo militar de ataque o defensa. El segundo valor es el porcentaje de probabilidad de que un portaaviones resulte seleccionado para dicho grupo. El último valor es la cantidad máxima de Cap Pobl del jugador que debería dedicarse a la producción de portaaviones."
+    28553, L"En los mapas que no sean aleatorios, porcentaje de grupo de ataque del jugador del ordenador que contrarrestará las unidades construidas por el enemigo."
+    28554, L"Porcentaje de probabilidad de que una unidad especializada, como un sacerdote o un profeta, sea seleccionada para completar un grupo de ataque o defensa en lugar de que lo haga una unidad RPS."
+END
+
+STRINGTABLE
+BEGIN
+    28048, L"Alcance máximo de respuesta de ataque"
+    28049, L"Usar sacerdote"
+    28050, L"Usar profeta"
+    28051, L"Usar héroe"
+    28052, L"Usar transportador"
+    28053, L"RPS Selección no islas"
+    28054, L"Posibilidad de selección de unidad especializada"
+END
+
+STRINGTABLE
+BEGIN
+    28067, L"Reducción del coste de unidad - Medio"
+    28070, L"Porcentaje de guardianes del punto de control"
+    28071, L"Porcentaje de guardianes del continente"
+    28072, L"Porcentaje de guardianes de las zonas montañosas"
+    28077, L"Porcentaje de aire/guardianes del punto de control"
+    28078, L"Porcentaje de guardianes de la ciudad "
+END
+
+STRINGTABLE
+BEGIN
+    28567, L"Porcentaje del coste de una unidad que paga el jugador del ordenador al comprar sus propias unidades. Sólo se aplica en el nivel de dificultad Medio."
+    28570, L"Porcentaje de la probabilidad de que se seleccione un punto de control, al seleccionar entre diferentes áreas que deben ser vigiladas."
+    28571, L"Porcentaje de la probabilidad de que se seleccione en primer lugar un continente diferente, al seleccionar entre diferentes áreas que deben ser vigiladas."
+    28572, L"Porcentaje de la probabilidad de que se seleccione un una colina o la cima de un precipicio, Al seleccionar entre diferentes áreas que deben ser vigiladas."
+END
+
+STRINGTABLE
+BEGIN
+    28577, L"Porcentaje de la probabilidad de que se le asigne la vigilancia de un punto de control en tierra, cuando se produce una unidad aérea."
+    28578, L"Porcentaje de la probabilidad de que resulte seleccionada una de las ciudades del jugador del ordenador, al seleccionar entre diferentes areas que deben ser vigiladas"
+    28582, L"Porcentaje de la probabilidad de que resulte seleccionado un punto de control en un canal, al seleccionar entre diferentes áreas que deben ser vigiladas."
+    28587, L"Modificador de porcentaje que afecta el tamaño del grupo militar de defensa del jugador del ordenador, desde un límite inferior a uno superior."
+    28588, L"Tiempo, en minutos, que el jugador del ordenador tardará en reponer las unidades de defensa que haya perdido tras comprobarlo. Los tres valores se refieren respectivamente a los niveles de dificultad Fácil Medio y Difícil."
+    28589, L"El retraso en minutos de juego antes de que un grupo defensivo se restaure. Las cifras corresponden a los niveles de dificultad Fácil, Medio y Difícil respectivamente."
+    28590, L"Porcentaje de la probabilidad de que a una unidad militar le sea asignada la vigilancia de una ciudad del jugador del ordenador cuando la unidad ha sido creada."
+    28591, L"Porcentaje de la probabilidad de que un jugador del ordenador decida atacar a otro jugador del ordenador en lugar de a un jugador humano."
+END
+
+STRINGTABLE
+BEGIN
+    28082, L"Porcentaje de guardianes de viaducto "
+    28087, L"Porcentaje del modificador de tamaño del grupo de defensa"
+    28088, L"Actualización de unidad defensiva "
+    28089, L"Retraso inicial en Restauración (Unidades de defensa)"
+    28090, L"Porcentaje de guardianes de la ciudad "
+    28091, L"Agresión ordenador vs. ordenador"
+    28095, L"Nº deseado de torres"
+END
+
+STRINGTABLE
+BEGIN
+    28096, L"Reducción de costes de unidad - Fácil y difícil"
+    28097, L"Cronómetro de dilatación"
+    28098, L"Ajuste del límite de población "
+    28099, L"Cronómetro de mejora del centro de la ciudad"
+    28100, L"Cronómetro de mejora del Capitolio"
+    28101, L"Recursos extra del jugador del ordenador "
+    28103, L"(Fácil) Nº mínimo de edificios militares"
+    28104, L"(Difícil) Nº mínimo de edificios militares"
+    28106, L"(Med.) Nº mínimo de edificios militares"
+    28108, L"Nº deseado de fábricas de tanques"
+    28109, L"Nº deseado de edificios antiaéreos"
+    28110, L"Islas de selección de RPS"
+    28111, L"Peso de unidad naval"
+END
+
+STRINGTABLE
+BEGIN
+    28595, L"Pautas en la producción de Torres. El primer valor se refiere al número de Torres y otros edificios que no son Muros que el jugador automático debería tener para cada Torre construida. El segundo valor determina la distancia a la que deberían estar las Torres. El segundo valor es el porcentaje del alcance de la Torre que debería utilizarse para actuar como espacio mínimo entre Torres."
+    28596, L"El porcentaje del coste de una unidad que el jugador automático paga cuando adquiere sus propias unidades. El primer valor corresponde al nivel de dificultad Fácil y el segundo a Difícil."
+    28597, L"Tiempo en segundos que el jugador del ordenador esperará antes de ordenar a sus ciudadanos construir y reunir objetos en un lugar con recursos sin desarrollar."
+    28598, L"Porcentajes que el jugador del ordenador ajustará a su Cap Pobl basándose en el nivel de dificultad. El primer valor es el modificador de porcentaje para el nivel Fácil y el segundo para el Difícil."
+    28599, L"Tiempo en minutos que el jugador del ordenador tardará en mejorar un asentamiento a centro de la ciudad."
+    28600, L"Tiempo en minutos que el jugador del ordenador tardará en mejorar el centro de la ciudad a Capitolio."
+    28601, L"Añade esta cantidad al inventario inicial de oro y hierro del jugador del ordenador."
+    28603, L"Cantidad mínima de edificios militares de cada tipo que el jugador del ordenador debería construir en el nivel Fácil. El segundo valor se refiere a las partidas duelo a muerte de nivel fácil."
+    28604, L"Cantidad mínima de edificios militares de cada tipo que el jugador del ordenador debería construir en el nivel Difícil. El segundo valor se refiere a las partidas Duelo a muerte de nivel difícil."
+    28606, L"Cantidad mínima de edificios militares de cada tipo que el jugador del ordenador debería construir en el nivel Medio. El segundo valor se refiere a las partidas Duelo a muerte de nivel medio."
+END
+
+STRINGTABLE
+BEGIN
+    28608, L"Indicaciones sobre la producción de las fábricas de tanques. El primer valor indica la cantidad de unidades producidas por éstas que el jugador del ordenador tendrá por cada fábrica de tanques antes de producir una nueva. El segundo valor indica la cantidad máxima de fábricas de tanques que se pueden construir."
+    28609, L"Indicaciones sobre la producción de edificios antiaéreos. El primer valor es el número de edificios que no sean torres ni muros que el jugador del ordenador debería tener por cada edificio antiaéreo construido. El segundo valor es la cantidad máxima de edificios antiaéreos que puede construir el jugador del ordenador."
+    28610, L"En los mapas que son islas de mapa aleatorio, el porcentaje del grupo de ataque del jugador del ordenador que contrarresta las unidades construidas por el enemigo."
+    28611, L"Si el jugador del ordenador decide producir menos barcos que los jugadores humanos, este porcentaje se aplicará a la diferencia de barcos de los jugadores del ordenador y humanos, y se añadirá a la cantidad de barcos que decida producir el jugador del ordenador."
+    28612, L"Si el jugador del ordenador decide producir menos unidades aéreas que los jugadores humanos, este porcentaje se aplicará a la diferencia de unidades aéreas de los jugadores del ordenador y los humanos y se añadirá a la cantidad de unidades aéreas que decida producir el jugador del ordenador."
+    28613, L"Cantidad máxima de lanzallamas permitidos por jugador del ordenador."
+    28614, L"Tiempo, en minutos, que esperará el jugador del ordenador desde que compruebe las pérdidas de guardianes de la ciudad hasta que  los reemplace. Los tres valores se corresponden con los niveles de dificultad Fácil, Medio y Difícil respectivamente."
+    28615, L"El tiempo en minutos que esperará el jugador del ordenador desde que compruebe las pérdidas de guardianes de ciudad en una partida Duelo a muerte hasta que los reemplace. Los tres valores se corresponden con los niveles Fácil, Medio y Difícil respectivamente."
+    28616, L"Tiempo en minutos que esperará el jugador del ordenador desde que compruebe las pérdidas de unidades defensivas en una partida Duelo a  muerte hasta que las reemplace. Los tres valores representan los niveles Fácil, Medio y Difícil respectivamente."
+    28618, L"Período mínimo de tiempo, en minutos, que esperará el jugador del ordenador antes de reponer su flota."
+    28619, L"Porcentaje máximo de las fuerzas de ataque del jugador del ordenador que constituirá armas de asalto."
+    28620, L"Número de edificios que el jugador del ordenador debe haber dejado antes de lanzar un último y devastador ataque."
+    28621, L"El tiempo en segundos que el ordenador esperará antes de enviar Ciudadanos a construir y recolectar de la isla sin desarrollar."
+    28622, L"Los modificadores de frecuencia aplicados a la Frecuencia de ataque en función del nivel de dificultad. El primer valor corresponde al modificador de porcentajes de dificultad Fácil y el segundo al de Difícil."
+    28623, L"Los modificadores de frecuencia aplicados al Retraso del ataque inicial en función del nivel de dificultad para una partida Duelo a muerte. El valor es el modificador de porcentajes para el nivel de dificultad seleccionado actualmente."
+END
+
+STRINGTABLE
+BEGIN
+    28112, L"Peso de unidad aérea"
+    28113, L"Nº deseado de lanzallamas"
+    28114, L"Actualización de guardián de la ciudad"
+    28115, L"Actualización de guardián de la ciudad  - Duelo a muerte"
+    28116, L"Actualización de unidad defensiva - Duelo a muerte"
+    28118, L"Cronómetro de mantenimiento mínimo de barcos"
+    28119, L"Porcentaje de armas de asalto"
+    28120, L"Nivel de ataque bonzai"
+    28121, L"Cronómetro de expansión de la isla"
+    28122, L"Modificador de frecuencia de ataque DM"
+    28123, L"Modificador de ataque inicial DM"
+END
+
+STRINGTABLE
+BEGIN
+    8752, L"Alteración temporal(fuera)"
+    8753, L"Alteración temporal (dentro)"
+    8754, L"Rayo sanador"
+    8755, L"Tormenta anti materia (unidad)"
+    8756, L"Nano Virus (efecto de ataque)"
+    8757, L"Explosión de furias"
+    8758, L"Emisor de fuego (proyectiles volcánicos)"
+    8759, L"Onda de choque - emisor"
+    8760, L"Emisor de moral"
+    8761, L"Templo de inmunidad"
+    8762, L"Efecto de curación médica"
+    8763, L"Bonificación económica"
+    8764, L"Efecto de curación en hospital"
+    8765, L"Efecto de explosión combinada 3D"
+    8766, L"Restos de muerte"
+    8767, L"Destrozos del fuego (restos quemados)"
+END
+
+STRINGTABLE
+BEGIN
+    8768, L"Emisor de humo (restos quemados)"
+    8769, L"Emisor de humo (manantiales de agua caliente)"
+    8770, L"Emisor de humo (proyectiles volcánicos)"
+    8771, L"Fulgor luminoso 0.2"
+    8773, L"Humo veloz"
+    8774, L"Indicador de punto de referencia"
+    8775, L"Bandera de ofensiva - Bombardero atómico"
+    8776, L"Generador de humo (unidad)"
+    8777, L"Aliento de caballo (unidades)"
+    8778, L"Humo apagado (pequeño) (unidades)"
+    8779, L"Humo apagado naval (unidades)"
+    8780, L"Humo apagado (unidades)"
+    8781, L"Velocidad de plasma - rápido"
+    8782, L"Huellas de fuego (proyectiles volcánicos)"
+    8783, L"Gritos de guerra (unidad)"
+END
+
+STRINGTABLE
+BEGIN
+    8784, L"Escudo de difracción (disparo)"
+    8785, L"Resplandor luminoso 0.05"
+    8786, L"Nano Virus (unidad)"
+    8787, L"Resonador (rayo)"
+    8788, L"Unidad de disolución"
+    8789, L"Tele transporte (out)"
+    8790, L"Emisor de humo (daño de humo)"
+    8791, L"Tormenta antimateria (ataque)"
+    8792, L"Daño de fuego"
+    8793, L"Levantar polvo"
+    8794, L"Escombros y humo 4m"
+    8795, L"Escombros y humo 2m"
+    8796, L"Escombros y humo 1m"
+    8797, L"Escombros y humo 3m"
+    8798, L"Velocidad de cañón (unidad)"
+    8799, L"Velocidad de cañón (disparo)"
+END
+
+STRINGTABLE
+BEGIN
+    8800, L"Escudo de difracción (unidad)"
+    8801, L"Explosión de avión"
+    8802, L"Tele transporte (dentro)"
+    8803, L"Bandera de ofensiva - Bombardero"
+    8804, L"Bandera de ofensiva - Edificio"
+    8805, L"Bandera de ofensiva - Caza"
+    8806, L"Emisor gráfico de grito de guerra"
+    8807, L"Emisor de efecto curación"
+    8808, L"Explosión (pequeña - intermedia)"
+    8809, L"Explosión  (pequeña)"
+    8810, L"Explosión (efecto en área)"
+    8811, L"Explosión (efecto en área - intermedio)"
+    8812, L"Desintegración (efecto en área - intermedio)"
+    8813, L"Desintegración (efecto en área)"
+    8814, L"Restos de muerte (múltiples)"
+    8815, L"Desintegración"
+END
+
+STRINGTABLE
+BEGIN
+    7184, L"Introduce tu fecha de nacimiento (mm/dd/aaaa)"
+    7185, L"Introduce tu dirección de e-mail"
+    7186, L"Crear cuenta"
+    7187, L"Actualiza una cuenta existente"
+    7188, L"Envíame por e-mail mi contraseña"
+    7189, L"Nueva contraseña"
+    7190, L"Envíame un e-mail sobre los productos de Sierra"
+    7191, L"Sí, soy mayor de 13 años"
+    7192, L"Ciclo nocturno / diurno"
+    7193, L"Actualizar cuenta"
+    7194, L"No actualizar"
+    7195, L"Sincronización vertical"
+    7196, L"Selecciones de civilización"
+    7197, L"Seleccionar un servidor Sierra.com"
+    7198, L"Suavizado de bordes"
+    7199, L"Lista de juegos disponibles"
+END
+
+STRINGTABLE
+BEGIN
+    30480, L"Configuración de diplomacia mutua"
+    30481, L"Configurar: %s"
+    30482, L"Archivo de elevación"
+    30483, L"Corte de agua"
+    30484, L"Profundidad acuática"
+    30485, L"Altitud del terreno"
+    30486, L"Cortar tierra"
+    30487, L"La clave de tu CD de Empire Earth: Art of Conquest CD no es válida."
+    30488, L"La clave de tu CD de Empire Earth: Art of Conquest CD ha sido prohibida por Sierra.com."
+    30489, L"Introduce la clave de tu CD de Empire Earth: Art of Conquest que se encuentra impresa en la caja del CD."
+    30490, L"Predeterminado"
+    30491, L"Desconocido"
+    30492, L"Civilización personalizada"
+    30493, L"Usa los recursos de carbón"
+END
+
+STRINGTABLE
+BEGIN
+    5040, L"Árbol - Cedro rojo"
+    5041, L"Árbol - Abeto (invierno)"
+    5042, L"Árbol - Ciprés (invierno)"
+    5043, L"Árbol - Cedro (invierno)"
+    5044, L"Árbol - Pino (invierno)"
+    5045, L"Árbol - Perenne (invierno)"
+    5046, L"Árbol - Picea (invierno)"
+    5047, L"Bosque- Invierno"
+END
+
+STRINGTABLE
+BEGIN
+    2112, L"Oficial alemán"
+    2113, L"Gullermo a pie"
+    2114, L"Muro del castillo - Conector"
+    2115, L"Panel de ordenadores"
+    2116, L"Ordenador portátil"
+    2117, L"Casa - espacio"
+END
+
+STRINGTABLE
+BEGIN
+    9552, L"Grito de guerra - Príncipe negro"
+    9553, L"Grito de guerra - Pericles"
+    9554, L"Grito de guerra - 7 casillas de alcance"
+    9555, L"Grito de guerra - 8 casillas de alcance"
+    9556, L"Grito de guerra - 9 casillas de alcance"
+END
+
+STRINGTABLE
+BEGIN
+    12000, L"¡Esta es tu última insolencia! ¡Destruiré tu maravilla!"
+    12001, L"¿Y a eso lo llamas maravilla? ¡Ja!"
+    12002, L"Creo que voy a derrumbar tu maravilloso monumento."
+    12003, L"¡Se acabó, estás muerto!"
+    12004, L"¡Lo que sube, baja!"
+    12005, L"Vaya... Estoy muyyyy impresionado..."
+    12006, L"He tratado de ser razonable, pero no me has querido escuchar, ¿verdad? ¿No es verdad?"
+    12007, L"Y ahora te tengo que destruir. Recuerda que tú lo has querido."
+    12008, L"Dile adiós a tu maravilla."
+    12009, L"Una maravilla, ¿no? Las maravillas arden pero que muy bien."
+END
+
+STRINGTABLE
+BEGIN
+    12100, L"Te ayudaremos a proteger esta maravillosa creación."
+    12101, L"Esta maravilla llamará la atención. La ayuda va de camino."
+    12102, L"Tu creación marca el amanecer de una nueva era. La defenderemos hasta el final."
+    12103, L"¡Acudiremos a tu ciudad para contemplar tu gran logro!"
+    12104, L"Un monumento así necesitará protección. Las tropas van de camino."
+    12105, L"Vas a necesitar ayuda para defender esto."
+    12106, L"Realmente es una maravilla del mundo."
+    12107, L"Me pregunto cuánto durará. Puede que necesites ayuda."
+    12108, L"Muy bonito... Enseguida vamos."
+    12109, L"Impresionante. ¡Pero vas a necesitar más tropas! Voy para allá."
+END
+
+STRINGTABLE
+BEGIN
+    12200, L"No puedo ofrecerte ninguna defensa, pero seguimos siendo amigos, ¿vale?"
+    12201, L"Se nos han agotado las reservas. No tenemos nada que darte."
+    12202, L"Nos encantaría ayudarte, pero hemos sido diezmados recientemente. "
+    12203, L"No podemos ofrecerte más de lo que tenemos."
+    12204, L"¿Quieres que te envíe algunos cadáveres? Tengo de sobra."
+    12205, L"Andamos escasos de tropas. Tu maravilla tendrá que sobrevivir sin nuestra ayuda."
+    12206, L"Santo cielo... sí que es una maravilla. Pero no tenemos suficientes tropas para ayudarte."
+    12207, L"Espero que tengas tropas para defender eso, porque nosotros no."
+END
+
+STRINGTABLE
+BEGIN
+    12208, L"¡Maravilloso! ¡Increíble! Pero me temo que estás sólo."
+    12209, L"Vaya... eso tiene que haber costado una pasta. En este momentos andamos escasos de tropas y dinero."
+END
+
+STRINGTABLE
+BEGIN
+    12300, L"Quizás podría darte algunas tropas... "
+    12301, L"Muy bien. Enviaré tropas en tu ayuda."
+    12302, L"¡Perfecto! Ahora verás cómo combate un general de verdad."
+    12303, L"¡Bang!  ¡El ejército va de camino!"
+END
+
+STRINGTABLE
+BEGIN
+    12304, L"Lo veo. Voy de camino."
+    12305, L"¿A quién pretenden tomar el pelo? ¡Se van a enterar cuando llegue!"
+    12306, L"No te puedes apañar tú sólo, ¿eh? ¡No te preocupes, estoy aquí para ayudar!"
+    12307, L"¡Bueno, esto va a ser divertido!"
+    12308, L"Mi ejército pronto los rodeará."
+    12309, L"Mis tropas están listas. Lo haremos lo mejor que podamos."
+END
+
+STRINGTABLE
+BEGIN
+    12330, L"¡Lloverá fuego de los cielos sobre nuestros enemigos!"
+    12331, L"¡Nuestra fuerza aérea está llegando! ¡No os quitéis los cascos!"
+    12332, L"Fuerza aérea de camino.¡Va a llover plomo!"
+    12333, L"¡Pasan volando! ¡Mi fuerza aérea ataca!"
+    12334, L"Ya llegan nuestros aviones."
+    12335, L"Roger.  Escuadrón de camino."
+END
+
+STRINGTABLE
+BEGIN
+    12336, L"¡Daremos una pasada!"
+    12337, L"¡10-4! ¡Vamos de camino!"
+    12338, L"Enviaré mi fuerza aérea. Los pilotos están listos para partir."
+    12339, L"Ya veo... ahora depende de mí. Gracias."
+END
+
+STRINGTABLE
+BEGIN
+    12360, L"Mis buques de guerra están en ruta."
+    12361, L"¡Tengo una flota que lleva tu nombre!"
+    12362, L"¡Soltad amarras!"
+    12363, L"¡Deteneos! ¡Estúpidos! ¡Ya llega la ayuda!"
+    12364, L"¡Capitán! ¡Llegan barcos!"
+    12365, L"Reuniendo los últimos marineros y levaremos anclas."
+    12366, L"¡Hundiremos a los perros del mar!"
+    12367, L"Todas nuestras naves van de camino."
+END
+
+STRINGTABLE
+BEGIN
+    12368, L"Suena bien, me gusta hundir cosas."
+    12369, L"¡Sus barcos estarán pronto en el fondo!"
+END
+
+STRINGTABLE
+BEGIN
+    12400, L"No puedo darte más tropas."
+    12401, L"Espero que no me estés hablando a mí. No tengo nada para enviar."
+    12402, L"¿Quieres que les ataque? ¿Con qué?"
+    12403, L"Estoy pasando dificultades en este momento."
+    12404, L"Lo siento, todas las líneas están ocupadas, si deseas dejar un mensaje..."
+    12405, L"No puedo enviar tropas, pero te envío toda mi energía positiva."
+    12406, L"¡Gracias por esperar, tu llamarada es importante para nosotros!"
+    12407, L"Lo siento, no tengo nada por aquí. ¿Podemos seguir siendo amigos?"
+    12408, L"No puedo ayudarte y se me han acabado las excusas."
+    12409, L"Me temo que estás sólo."
+END
+
+STRINGTABLE
+BEGIN
+    31856, L"Localizando servidores de Sierra.com..."
+    31857, L"Tu cuenta ha sido modificada con éxito"
+    31858, L"No se puede modificar tu cuenta"
+    31859, L"Recibiendo información del usuario actual..."
+    31860, L"Se produjo un error al recibir la información del usuario actual..."
+    31861, L"Tierra favorita"
+    31862, L"Aire favorito"
+    31863, L"Mar favorito"
+    31864, L"Uniéndose a la sala..."
+    31865, L"Introduce tu nombre de usuario de Sierra.com..."
+    31866, L"No se encontró ningún servidor de Sierra.com.  ¿Es posible que haya un cortafuegos bloqueando el acceso a los servidores?"
+    31867, L"Esta opción no está disponible en la versión Beta. La versión Beta de Empire Earth: Art of Conquest sólo soporta juego en red en Internet, mediante el servicio de emparejamiento de Sierra.com."
+    31868, L"(Bloq.)"
+    31869, L"(Desbloq.)"
+    31870, L"Esta opción no está disponible en la demo de Empire Earth: Art of Conquest."
+    31871, L"¡Gracias por jugar a la demo de Empire Earth: Art of Conquest!"
+END
+
+STRINGTABLE
+BEGIN
+    4576, L"Abanico de coral"
+    4577, L"Algas 4"
+    4578, L"Algas 5"
+    4579, L"Amaranto"
+    4580, L"Cráneo de vaca"
+    4581, L"Plataforma de hielo 1"
+    4582, L"Plataforma de hielo 2"
+    4583, L"Plataforma de hielo 3"
+    4584, L"Plataforma de hielo 4"
+    4585, L"Roca 11"
+    4586, L"Roca 12"
+    4587, L"Roca 13"
+    4588, L"Terreno submarino"
+    4589, L"Hierbas"
+END
+
+STRINGTABLE
+BEGIN
+    11008, L"Ésta es la altura máxima a la que llegará la tierra."
+    11009, L"Esta es la altura, en metros, que se establece para igualar el valor de Altura de terreno. Las alturas mayores serán reducidas a la altura de terreno máxima admitida."
+    11010, L"Ésta es la máxima profundidad a la que llegará el agua."
+END
+
+STRINGTABLE
+BEGIN
+    13000, L"Cualquier clase"
+    13001, L"<NINGUNO>"
+    13002, L"Copiar"
+    13003, L"Existe"
+    13004, L"Siempre es verdad"
+    13005, L"No hagas nada"
+    13006, L"Mapa fuera"
+    13007, L"Situación anterior"
+END
+
+STRINGTABLE
+BEGIN
+    13008, L"Grados"
+END
+
+STRINGTABLE
+BEGIN
+    12500, L"¡Enfréntate a mí, cobarde! ¿Eres un hombre o una gallina? ¡Cacarea más!"
+    12501, L"Muy bien.  Es tu funeral."
+    12502, L"Vas a desear que esto fuera sólo una pesadilla."
+    12503, L"¡Qué bien me lo voy a pasar!"
+    12504, L"Así que quieres jugar duro, ¿eh?"
+    12505, L"Si quieres que termine así, me parece muy bien."
+    12506, L"Para ti. De todas formas, me estaba conteniendo."
+    12507, L"¿Quieres un problema? ¡Pues tienes uno!"
+    12508, L"¡Te voy a dejar fuera de combate durante semanas!"
+    12509, L"¿Cuándo vas a aprender? ¡No puedes vencerme!"
+END
+
+STRINGTABLE
+BEGIN
+    7200, L"Jugar nueva partida"
+    7201, L"Le recomendamos que cierre todas las otras aplicaciones antes de empezar un juego multijugador de Empire Earth: Art of Conquest."
+    7202, L"(Observadores)"
+    7203, L"Abrir partidas"
+    7204, L"Jugadores disponibles"
+    7205, L"Partidas en progreso:"
+    7206, L"jugadores"
+    7207, L"Servidor:"
+    7208, L"Primero tienes que elegir una campaña"
+    7209, L"© 2002 Sierra Entertainment, Inc. Todos los derechos reservados. Sierra, Empire Earth y Empire Earth: Art of Conquest son marcas registradas de Sierra Entertainment, Inc. Mad Doc (tm) es una marca registrada de Mad Doc Software, LLC."
+END
+
+STRINGTABLE
+BEGIN
+    8608, L"[Redistribuir población]"
+    8609, L"Campaña I: Roma antigua\n"
+    8610, L"Campaña II: II GM Pacífico\n"
+    8611, L"Campaña III: Futuro Asiático\n"
+    8612, L"Campaña IV: Rusia\nTras el colapso de la Unión Soviética a principios de los años 90, el orgulloso estado ruso ha luchado para recuperar un puesto en el nuevo orden mundial. Sin embargo, tras 25 años pocos progresos han sido logrados. Ahora, un joven astuto llamado Grigor Illyanich Stoyanovich promete devolver a Rusia su antigua situación como nación poderosa y respetada. En su corazón arde la ambición de construir el mayor imperio jamás visto en la Tierra."
+    8613, L"#NAME?"
+    8614, L"#NAME?"
+    8615, L"Modo normal de zoom"
+    8616, L"Modo épico de zoom"
+    8617, L"Modo ""Isométrico"" de zoom"
+    8618, L"Modo normal de unidades ocultas"
+    8619, L"Edificios siempre transparentes"
+    8620, L"Edificios siempre opacos"
+    8621, L"Mensajes anteriores (Re Pág)"
+    8622, L"Plegar"
+    8623, L"Desplegar"
+END
+
+STRINGTABLE
+BEGIN
+    8816, L"Escombros del fuego (restos quemados)"
+    8817, L"Bandera de ataque - paracaidista"
+END
+
+STRINGTABLE
+BEGIN
+    31872, L"Adquiere la versión íntegra del juego y disfruta de otras muchas características:"
+    31873, L"* Vive 14 Edades únicas que abarcan 500.000 años de la historia de la humanidad; desde el descubrimiento del fuego hasta el lejano futuro."
+    31874, L"* Lucha por tierra, mar y aire con más de 200 clases de unidades, incluyendo enormes buques de guerra, diferentes aeronaves y Cybers futuristas."
+    31875, L"* Explora impresionantes mapas aleatorios que te dejarán boquiabierto. Una gran variedad de tipos, tamaños y terrenos que ofrecen una reproducción nunca antes vista. "
+    31876, L"* Expande tu imperio con edificios especiales, numerosas tecnologías y 6 Maravillas del mundo distintas, cada una con un poder de beneficios."
+    31877, L"* Combate en intensas guerras multijugador online o utiliza el ordenador de IA más alucinante jamás visto en juegos de estrategia en tiempo real."
+    31878, L"* Juega en el modo Estándar si prefieres construir un imperio de forma más estratégica; o el modo Torneo para vivir la intrépida acción de la estrategia en tiempo real."
+    31879, L"* ¡Haz un encargo previo de Empire Earth: Art of Conquest y obtendrás la versión Beta del juego previa a su lanzamiento que permite juegos multijugador! Puedes hacer el encargo en Best Buy, CompUSA, Electronics Boutique, Fry's, GameStop, Software Etc. o en su tienda Babbage's más próxima."
+    31880, L"* Juega en las cuatro campañas completas tras el increíble ascenso al poder de una civilización diferente."
+    31881, L"* Elige entre 21 poderosas civilizaciones, incluidas la antigua Grecia, Inglaterra, Rusia, Alemania y los Estados Unidos."
+    31882, L"* Crea tus propias civilizaciones personalizadas eligiendo entre decenas de bonificaciones militares y económicas."
+    31883, L"* Crea batallas históricas, lidera campañas ficticias y dirige tus propias imágenes con el Editor de escenarios más extraordinario jamás creado."
+    31884, L"¡Descubre más! Visita www.empireearth.com"
+    31885, L"Las guerras Napoleónicas continúan en la versión íntegra de Empire Earth."
+    31886, L"Dirige divisiones armadas en la Segunda Guerra Mundial."
+    31887, L"Recrea increíbles batallas en la Edad Media."
+END
+
+STRINGTABLE
+BEGIN
+    26000, L"Para ejecutar Empire Earth: Art of Conquest tu escritorio de Windows debe encontrarse en el modo de color 16 bits o superior. Cambia el modo de color e inténtalo de nuevo."
+END
+
+STRINGTABLE
+BEGIN
+    100, L"Esc"
+    101, L"1"
+    102, L"2"
+    103, L"3"
+    104, L"4"
+    105, L"5"
+    106, L"6"
+    107, L"7"
+    108, L"8"
+    109, L"9"
+    110, L"0"
+    111, L"MENOS"
+END
+
+STRINGTABLE
+BEGIN
+    112, L"IGUAL"
+    113, L"ATRÁS"
+    114, L"TABULADOR"
+    115, L"Q"
+    116, L"W"
+    117, L"E"
+    118, L"R"
+    119, L"T"
+    120, L"Y"
+    121, L"U"
+    122, L"I"
+    123, L"O"
+    124, L"P"
+    125, L"PARÉNTESIS IZQUIERDO"
+    126, L"PARÉNTESIS DERECHO"
+    127, L"VOLVER"
+END
+
+STRINGTABLE
+BEGIN
+    128, L"CONTROL (izquierdo)"
+    129, L"A"
+    130, L"S"
+    131, L"D"
+    132, L"F"
+    133, L"G"
+    134, L"H"
+    135, L"J"
+    136, L"K"
+    137, L"L"
+    138, L"PUNTO Y COMA"
+    139, L"APÓSTROFE"
+    140, L"ACENTO GRAVE"
+    141, L"MAYÚS (izquierdo)"
+    142, L"BARRA INVERTIDA"
+    143, L"Z"
+END
+
+STRINGTABLE
+BEGIN
+    144, L"X"
+    145, L"C"
+    146, L"V"
+    147, L"B"
+    148, L"N"
+    149, L"M"
+    150, L"COMA"
+    151, L"PUNTO"
+    152, L"BARRA OBLICUA"
+    153, L"MAYÚS (derecho)"
+    154, L"MULTIPLICAR"
+    155, L"ALT (izquierdo)"
+    156, L"BARRA ESPACIADORA"
+    157, L"BLOQ MAYÚS"
+    158, L"F1"
+    159, L"F2"
+END
+
+STRINGTABLE
+BEGIN
+    160, L"F3"
+    161, L"F4"
+    162, L"F5"
+    163, L"F6"
+    164, L"F7"
+    165, L"F8"
+    166, L"F9"
+    167, L"F10"
+    168, L"BLOQ NUM"
+    169, L"DESPL"
+    170, L"TECLA NUMÉRICA 7"
+    171, L"TECLA NUMÉRICA 8"
+    172, L"TECLA NUMÉRICA 9"
+    173, L"RESTA"
+    174, L"TECLA NUMÉRICA 4"
+    175, L"TECLA NUMÉRICA 5"
+END
+
+STRINGTABLE
+BEGIN
+    176, L"TECLA NUMÉRICA 6"
+    177, L"SUMA"
+    178, L"TECLA NUMÉRICA 1"
+    179, L"TECLA NUMÉRICA 2"
+    180, L"TECLA NUMÉRICA 3"
+    181, L"TECLA NUMÉRICA 0"
+    182, L"DECIMALES"
+    183, L"F11"
+    184, L"F12"
+    185, L"F13"
+    186, L"F14"
+    187, L"F15"
+    188, L"KANA"
+    189, L"CONVERTIR"
+    190, L"NO CONVERTIR"
+    191, L"YEN"
+END
+
+STRINGTABLE
+BEGIN
+    192, L"TECLA NUMÉRICA IGUAL"
+    193, L"ACENTO CIRCUMFLEJO"
+    194, L"AT"
+    195, L"DOS PUNTOS"
+    196, L"SUBRAYAR"
+    197, L"KANJI"
+    198, L"DETENER"
+    199, L"AX"
+    200, L"SIN ETIQUETA"
+    201, L"TECLA NUMÉRICA INTRO"
+    202, L"CONTROL (derecho)"
+    203, L"TECLA NUMÉRICA COMA"
+    204, L"DIVISIÓN"
+    205, L"REQUISITOS DEL SISTEMA"
+    206, L"ALT (derecho)"
+    207, L"PAUSA"
+END
+
+STRINGTABLE
+BEGIN
+    208, L"INICIO"
+    209, L"ARRIBA"
+    210, L"ANTERIOR"
+    211, L"IZQUIERDO"
+    212, L"DERECHO"
+    213, L"FIN"
+    214, L"ABAJO"
+    215, L"SIGUIENTE"
+    216, L"INSERT"
+    217, L"SUPR"
+    218, L"WIN IZQUIERDO"
+    219, L"WIN DERECHO"
+    220, L"APPS"
+END
+
+STRINGTABLE
+BEGIN
+    32800, L"CONTRASEÑA"
+    32801, L"PRIVADA"
+    32802, L"INICIADA"
+    32803, L"No puedes unirte a la partida porque ya ha comenzado. Selecciona una partida que aún no esté iniciada."
+    32804, L"Partidas iniciadas"
+    32805, L"Protegida con contraseña"
+    32806, L"Partidas privadas"
+    32807, L"No puedes salir de la partida mientras se está modificando el servidor."
+    32808, L"¡Has perdido la conexión con Sierra.com!"
+    32809, L"Para modificar la resolución de la pantalla, la aceleración 3D o la tarjeta gráfica, accede al Menú principal y selecciona Configuraciones del juego."
+    32810, L"Recordar contraseña"
+    32811, L"Opciones del adaptador de red"
+    32812, L"Selección del adaptador"
+    32813, L"<predeterminado>"
+    32814, L"Adaptador 1"
+    32815, L"Adaptador 2"
+END
+
+STRINGTABLE
+BEGIN
+    23000, L"Has alcanzado tu Límite de población para Héroes."
+    23001, L"Ya has construido el número máximo de Torreones espaciales."
+END
+
+STRINGTABLE
+BEGIN
+    31888, L"Conflictos bélicos futuristas con armas de energía."
+    31889, L"¡Entre hoy en un juego multijugador de Empire Earth: Art of Conquest!"
+    31890, L"Haz un encargo previo de Empire Earth: Art of Conquest ahora mismo y llévate a casa un CD Beta que permite juegos multijugador. En Estados Unidos puedes hacer el encargo en Best Buy, CompUSA, Electronics Boutique, Fry's, Gamestop, Software Etc. o en tu tienda Babbage's más próxima. Date prisa, porque cada tienda sólo tiene una cantidad limitada de copias."
+    31891, L"Ahora está disponible la Fabricación justo a tiempo."
+    31892, L"La Fabricación justo a tiempo no estará disponible hasta que el tiempo termine."
+END
+
+STRINGTABLE
+BEGIN
+    32816, L"Ésta es una opción avanzada que la mayoría de usuarios puede ignorar. Ajusta el adaptador de red o el módem que deseas utilizar para Empire Earth: Art of Conquest en un ordenador que tiene más de una selección. Para más información, consulta el archivo Léeme."
+    32817, L"No se pudo ejecutar la actualización. Sal de Empire Earth y ejecuta ""Actualizar Empire Earth: Art of Conquest"" en el menú Inicio."
+    32818, L"Flechas de fuego (Épocas: 3-7)"
+    32819, L"Esclavitud (Épocas: todas)"
+    32820, L"Torre de los sacerdotes (Épocas: todas)"
+    32821, L"Cruzados (Épocas: 4-7)"
+    32822, L"Fanatismo (Épocas: todas)"
+    32823, L"Emisarios (Épocas: todas)"
+    32824, L"Exploración (Épocas: todas)"
+    32825, L"Seguro (Épocas: todas)"
+    32826, L"Metalurgia (Épocas: todas)"
+    32827, L"Minería avanzada (Épocas: todas)"
+    32828, L"Encontrar caminos (Épocas: todas)"
+    32829, L"Camuflaje (Épocas: todas)"
+    32830, L"Bundeswehr (Épocas:9-12)"
+    32831, L"Comando SAS (Épocas: 10-15)"
+END
+
+STRINGTABLE
+BEGIN
+    50, L"3259892240"
+    51, L"2367623103"
+    52, L"3383927677"
+    53, L"9999999999"
+    54, L"3965007784"
+    55, L"3229516276"
+END
+
+STRINGTABLE
+BEGIN
+    32832, L"Paracaidistas (Épocas: 11-15)"
+    32833, L"Mercado (Épocas: 10-15)"
+    32834, L"Ninja Cibernético (Épocas: sólo 15)"
+    32835, L"Base de mísiles (Épocas: 13-15)"
+    32836, L"Encubrimiento (Épocas: todas)"
+    32837, L"Adaptación (Épocas: 3-15)"
+    32838, L"Expansionismo (Épocas: todas)"
+    32839, L"Conquistadores (Épocas: 7-9)"
+    32840, L"Fabricación justo a tiempo (Épocas: todas)"
+END
+
+STRINGTABLE
+BEGIN
+    32850, L"Poderes especiales"
+END
+
+STRINGTABLE
+BEGIN
+    3500, L"Carro egipcio"
+    3501, L"Infantería japonesa"
+    3502, L"Tipo 89 (HE)"
+    3503, L"Buque de guerra - Yamato"
+END
+
+STRINGTABLE
+BEGIN
+    3504, L"Portaaviones - Agaki"
+    3505, L"A6M Caza - bombardero"
+    3506, L"Obelisco"
+    3507, L"Guerrero jaguar"
+    3508, L"Pirámide - egipcia"
+    3509, L"Pirámide - azteca"
+    3510, L"Batería antimisiles"
+    3511, L"Base de misiles"
+    3512, L"Avión de paracaidistas"
+    3513, L"Paracaidista"
+    3514, L"Alcance de arqueros desplegado"
+    3515, L"Alcance de arqueros plegado"
+    3516, L"Caballeriza desplegada"
+    3517, L"Caballeriza plegada"
+    3518, L"Emisario"
+    3519, L"Trampa explosiva"
+END
+
+STRINGTABLE
+BEGIN
+    9300, L"Época - espacio"
+END
+
+STRINGTABLE
+BEGIN
+    30160, L"Aleatoria"
+END
+
+STRINGTABLE
+BEGIN
+    31950, L"HeroMilitary"
+    31951, L"Cualquier familia"
+END
+
+STRINGTABLE
+BEGIN
+    31952, L"Edad 1"
+    31953, L"Edad 2"
+    31954, L"Edad 3"
+    31955, L"Edad 4"
+    31956, L"Edad 5"
+    31957, L"Edad 6"
+    31958, L"Edad 7"
+    31959, L"Edad 8"
+    31960, L"Edad 9"
+    31961, L"Edad 10"
+    31962, L"Edad 11"
+    31963, L"Edad 12"
+    31964, L"Edad 13"
+    31965, L"Edad 14"
+    31966, L"Época 15"
+    31967, L"Sinfamilia"
+END
+
+STRINGTABLE
+BEGIN
+    31968, L"Recurso"
+    31969, L"Tanque"
+    31970, L"Edificio"
+    31971, L"AntiTanque"
+    31972, L"Aeronave"
+    31973, L"Sacerdote"
+    31974, L"Submarino"
+    31975, L"Héroe"
+    31976, L"Barco"
+    31977, L"Lanzador de arpones"
+    31978, L"Máquinas"
+    31979, L"Mosquetehumano"
+    31980, L"Espadahumana"
+    31981, L"Arqueromontado"
+    31982, L"Lancero"
+    31983, L"Helicóptero"
+END
+
+STRINGTABLE
+BEGIN
+    31984, L"Animal"
+    31985, L"Pescado"
+    31986, L"Coracero"
+    31987, L"Bombardero"
+    31988, L"Acorazado"
+    31989, L"Minas"
+    31990, L"Humano"
+    31991, L"Cazaportaaviones"
+    31992, L"Minotaurocibernético"
+    31993, L"Vehículo/médiumcibernético"
+    31994, L"Zeuscibernético"
+    31995, L"Cíclopes cibernéticos"
+    31996, L"Arquerohumano"
+    31997, L"Ariete"
+    31998, L"Asalto"
+    31999, L"AAterrestre"
+END
+
+STRINGTABLE
+BEGIN
+    32000, L"Apolocibernético"
+    32001, L"Tanquepotente"
+    32002, L"Ambiente"
+    32003, L"Ciudadano"
+    32004, L"Torres"
+    32005, L"Ametralladorahumana"
+    32006, L"Arma de campo medieval"
+    32007, L"Arpón humano"
+    32008, L"Arpón montado"
+    32009, L"Bombardero atómico"
+    32010, L"Cyber Subacuático"
+    32011, L"Muros"
+    32012, L"Vikingo"
+    32013, L"Edificio AA"
+    32014, L"Galera"
+    32015, L"Elefante de guerra"
+END
+
+STRINGTABLE
+BEGIN
+    32016, L"Arquero en elefante"
+    32017, L"Portaaviones"
+    32018, L"PlaceHolder0"
+    32019, L"EliteGuard"
+    32020, L"Artillería"
+    32021, L"CavalryArcher"
+    32022, L"Misil Internacional"
+    32023, L"Nave espacial"
+    32024, L"Caza espacial"
+    32025, L"Corbeta espacial"
+    32026, L"Torreón espacial"
+    32027, L"RPS AT"
+    32028, L"RPS Battleship"
+    32029, L"RPS Special"
+    32030, L"RPS Sword"
+    32031, L"RPS Tank"
+END
+
+STRINGTABLE
+BEGIN
+    32032, L"RPS Spear"
+    32033, L"RPS Infantry"
+    32034, L"RPS FireShip"
+    32035, L"RPS Cavalry"
+    32036, L"RPS FieldCannon"
+    32037, L"RPS Frigate"
+    32038, L"RPS Fighter"
+    32039, L"RPS AA"
+    32040, L"RPS Bomber"
+    32041, L"RPS AircraftCarrier"
+    32042, L"RPS Artillery"
+    32043, L"RPS Boat"
+    32044, L"Guerrillero RPS"
+    32045, L"RPS Hovercraft"
+    32046, L"RPS CyberNormal"
+    32047, L"RPS SiegeWeapon"
+END
+
+STRINGTABLE
+BEGIN
+    32048, L"RPS Submarino"
+    32049, L"RPS Helicopter"
+    32050, L"RPS Aircraft"
+    32051, L"RPS Archer"
+    32052, L"RPS Wall"
+    32053, L"RPS Building"
+    32054, L"RPS Military Hero"
+    32055, L"RPS SeaKing"
+    32056, L"RPS Cruiser"
+    32057, L"RPS CyberCyberKiller"
+    32058, L"RPS CyberInfantryKiller"
+    32059, L"RPS CyberTankKiller"
+    32060, L"RPS BomberAtomic"
+    32061, L"Mec - Hechicero RPS"
+    32062, L"Nave espacial RPS"
+    32063, L"Capital espacial RPS"
+END
+
+STRINGTABLE
+BEGIN
+    32064, L"Corbeta espacial RPS"
+    32065, L"Caza espacial RPS"
+    32066, L"Portanaves espacial RPS"
+    32067, L"Arma anti-espacial RPS"
+END
+
+STRINGTABLE
+BEGIN
+    5500, L"Acorazado espacial"
+    5501, L"Unidad minera"
+    5502, L"Satélite espía"
+    5503, L"Catalina"
+END
+
+STRINGTABLE
+BEGIN
+    5504, L"Legionario romano"
+    5505, L"Ataque con venablo"
+    5506, L"Avión de paracaidistas"
+    5507, L"Control mental"
+    5508, L"Policía antidisturbios"
+    5509, L"Tecnología de control mental ESS"
+    5510, L"Conscripción"
+    5511, L"Senador "
+    5512, L"Gayo Mario"
+    5513, L"Torre - espacio"
+    5514, L"Ascender a muro y torre - espacio"
+    5515, L"Muro - espacio"
+    5516, L"Puerta - espacio"
+    5517, L"Bomba lógica"
+    5518, L"Rayo mortal devastador"
+    5519, L"Espada corta (cruzado)"
+END
+
+STRINGTABLE
+BEGIN
+    5200, L"Encargado de la radio"
+    5201, L"Elegir zona de lanzamiento"
+    5202, L"Portanaves espacial"
+    5203, L"Corbeta espacial"
+    5204, L"Transportadora espacial"
+    5205, L"Torreón espacial"
+    5206, L"Caza espacial"
+    5207, L"Ingeniero Cero-G: aumenta la tasa de recuperación del muelle espacial."
+    5208, L"Colocar explosivos"
+    5209, L"[Moral de la nave espacial]"
+END
+
+STRINGTABLE
+BEGIN
+    5800, L"Torre de los sacerdotes"
+    5801, L"Marte - Acantilado helado"
+    5802, L"Marte - Casquete polar"
+    5803, L"Marte - Cráteres rojos"
+    5804, L"Marte - Dunas de arena"
+    5805, L"Marte - Cráteres marrones"
+    5806, L"Marte - Glaciar"
+    5807, L"Marte - Flujo de lava"
+END
+
+STRINGTABLE
+BEGIN
+    5808, L"Marte - Rocoso naranja"
+    5809, L"Marte - Rocoso rojo"
+    5810, L"Marte - Volcánico rojo"
+    5811, L"Marte - Glaciar de nieve"
+    5812, L"Marte - Estribaciones"
+    5813, L"Marte - Agua"
+END
+
+STRINGTABLE
+BEGIN
+    12390, L"¡Arriba, arriba y a lo lejos!"
+    12391, L"¡Pronto sentirán el aguijón de nuestro láser!"
+    12392, L"Traed los láser de disparo... ¡Adelante, llamad a las bandas salvajes!"
+    12393, L"¡Lanzad los cazas! ¡Destruid al enemigo!"
+    12394, L"Afirmativo. El grupo operativo Delta está de camino."
+    12395, L"¡Excelente! ¡Contigo espero reducir a nuestros enemigos a partículas subatómicas!"
+    12396, L"Tal vez hoy sea un buen día para morir"
+    12397, L"No tienen ninguna posibilidad"
+    12398, L"¡Excelente! ¡Contigo espero reducir a nuestros enemigos a partículas subatómicas!"
+    12399, L"Afirmativo. El grupo operativo Delta está de camino."
+END
+
+STRINGTABLE
+BEGIN
+    32900, L"%s adquiridos mediante Adaptación"
+END
+
+STRINGTABLE
+BEGIN
+    5850, L"Naves espaciales"
+    5851, L"Cazas espaciales"
+    5852, L"Ambiente de batalla"
+    5853, L"Muestran hoyos de explosiones y manchas de sangre. Para un mejor funcionamiento, desactívalo."
+END
+
+STRINGTABLE
+BEGIN
+    31100, L"Los aviones no pueden volar por ahí."
+END
+
+STRINGTABLE
+BEGIN
+    31750, L"Japón"
+    31751, L"Corea"
+END
+
+STRINGTABLE
+BEGIN
+    4112, L"Cero"
+    4113, L"Intrépido"
+    4114, L"Zero (en portaaviones)"
+    4115, L"Abanderado"
+    4116, L"Centurión"
+    4117, L"Mensajero"
+    4118, L"Patrulla de dunas"
+    4119, L"Acorazado Yamato"
+    4120, L"Estación Espacial Orbital"
+    4121, L"Nanociudadano"
+    4122, L"Granja robótica"
+    4123, L"Vigilante"
+    4124, L"Control de daños: las unidades espaciales se curan a sí mismas"
+    4125, L"Transportadoras"
+    4126, L"Curación por fe: aumenta los PA del sacerdote"
+    4127, L"Tecnología cuántica: Aumenta la tasa de recarga del profeta"
+END
+
+STRINGTABLE
+BEGIN
+    4128, L"Tormenta de meteoros"
+    4129, L"Comando SAS"
+    4130, L"Sila"
+    4131, L"Tito Livio"
+    4132, L"Teniente General Krueger"
+    4133, L"Hu Kwan Do"
+    4134, L"Khan Sun Do"
+    4135, L"Yamato"
+    4136, L"Árbol - Banyan "
+    4137, L"Árbol - mangle"
+    4138, L"Árbol - bambú"
+    4139, L"Portaaviones japonés"
+    4140, L"Arma D.B.D."
+    4141, L"Planetas grandes"
+    4142, L"Planetas pequeños"
+    4143, L"Ascender a vigilante"
+END
+
+STRINGTABLE
+BEGIN
+    5520, L"Espada larga (cruzado)"
+    5521, L"Caballería de bronce (cruzado)"
+    5522, L"Caballero (cruzado)"
+    5523, L"Arquero simple (fuego)"
+    5524, L"Arquero compuesto (fuego)"
+    5525, L"Arco largo (fuego)"
+    5526, L"Ascender a arquero simple (fuego)"
+    5527, L"Ascender a arco compuesto (fuego)"
+    5528, L"Ascender a arco largo (fuego)"
+    5529, L"Ascender a espada corta (cruzado)"
+    5530, L"Ascender a espada larga (cruzado)"
+    5531, L"Ascender a caballero (cruzado)"
+    5532, L"Torreón espacial"
+    5533, L"Arbusto de pantano"
+    5534, L"Hierba alta 2"
+    5535, L"Verdín de pantano"
+END
+
+STRINGTABLE
+BEGIN
+    32950, L"Los arqueros pueden lanzar flechas de fuego para incendiar edificios"
+    32951, L"Los ciudadanos enemigos que matas generan ciudadanos en tu capitolio."
+    32952, L"Los ciudadanos pueden construir una torre que convierte a las unidades enemigas."
+    32953, L"La caballería y los espadas pueden convertirse en unidades enemigas."
+    32954, L"Los soldados de infantería pueden convertirse en fanáticos y así causar daños extra."
+    32955, L"Los sacerdotes de la civilización están encubiertos."
+    32956, L"La civilización alcanza una línea visual mayor alrededor de los capitolios y centros de ciudades."
+    32957, L"La civilización recupera algunos recursos cuando mueren unidades."
+    32958, L"La civilización puede utilizar hierro y oro de manera intercambiable."
+    32959, L"La civilización puede invertir ciudadanos extra en recursos."
+END
+
+STRINGTABLE
+BEGIN
+    32960, L"Las unidades de cuarteles y los ciudadanos pueden caminar a través de árboles y sobre barrancos."
+    32961, L"Las unidades de la civilización quedan encubiertas tras un corto periodo de inactividad."
+    32962, L"Los ciudadanos pueden convertirse en unidades militares tras pagar el precio correspondiente."
+    32963, L"Los cuarteles pueden construir un comando SAS que puede colocar bombas."
+    32964, L"El aeropuerto puede construir un avión de paracaidistas, que puede lanzar bombas en cualquier lugar."
+    32965, L"Los ciudadanos pueden construir mercados, cosa que permite a la civilización intercambiar recursos."
+    32966, L"Los cuarteles pueden construir Ninjas cibernéticos, que pueden atacar edificios e inutilizarlos."
+    32967, L"Los ciudadanos pueden construir bases de mísiles, que pueden lanzar mísiles nucleares para atacar cualquier punto del mapa."
+    32968, L"El capitolio puede encubrir edificios cercanos durante un corto periodo de tiempo."
+    32969, L"Los sacerdotes pueden convertir centros de ciudad y asentamientos enemigos, robando así poderes y ascensos."
+    32970, L"Los ciudadanos pueden construir centros de ciudad inmediatamente."
+    32971, L"Las unidades montadas tienen una línea visual mayor"
+    32972, L"Se pueden crear unidades al momento, pagando un suplemento."
+END
+
+STRINGTABLE
+BEGIN
+    33000, L"¡Has recuperado %!"
+    33001, L"madera"
+    33002, L"hierro"
+    33003, L"oro"
+    33004, L"alimento"
+    33005, L"utilizando un seguro."
+END
+
+STRINGTABLE
+BEGIN
+    5536, L"Teniente Stock"
+    5537, L"Capitán griego"
+    5538, L"Comprar"
+    5539, L"vender"
+    5540, L"para / por"
+    5541, L"Carabinero (conquistador)"
+    5542, L"Crucero real (conquistador)"
+    5543, L"Crucero imperial (conquistador)"
+    5544, L"Dragón (conquistador)"
+    5545, L"Revelar"
+END
+
+STRINGTABLE
+BEGIN
+    4144, L"Depósito de carbón"
+    4145, L"Torre - bambú"
+    4146, L"Muro - bambú"
+    4147, L"Puerta - bambú"
+    4148, L"Puerta - cerca"
+    4149, L"Cajón"
+    4150, L"Obelisco"
+    4151, L"Pirámide"
+    4152, L"Sacos de arena"
+    4153, L"Templo en ruinas"
+    4154, L"Fábrica mecánica en ruinas"
+    4155, L"Fábrica de tanques en ruinas"
+    4156, L"Casa - en ruinas"
+    4157, L"Caza planetario"
+    4158, L"Ascender a caza planetario"
+    4159, L"Ascender a Hu Kwan Do"
+END
+
+STRINGTABLE
+BEGIN
+    5860, L"Has recibido"
+    5861, L"en seguro"
+    5862, L"Desplazándote acelerarás suavemente hasta la máxima velocidad."
+    5863, L"Empire Earth: Art of Conquest necesita el juego original Empire Earth para funcionar.\nNo se ha encontrado Empire Earth. Instale o reinstale Empire Earth."
+    5864, L"ERROR -¡NO PUEDE FUNCIONAR!"
+    5865, L"Empire Earth: Art of Conquest necesita una tarjeta de sonido y un controlador para funcionar. No se ha detectado ninguna tarjeta de sonido."
+    5866, L"ERROR -¡NO PUEDE FUNCIONAR!"
+END
+
+STRINGTABLE
+BEGIN
+    4160, L"Ascender a Khan Sun Do"
+    4161, L"Torre - cercas"
+    4162, L"Cima de la colina de Iwo Jima"
+    4163, L"Aumentar los puntos de alcance del sacerdote"
+    4164, L"Aumentar la tasa de recarga del profeta"
+    4165, L"Aumentar la tasa de reparación del muelle espacial"
+    4166, L"Las unidades espaciales se curan a sí mismas"
+    4167, L"No se necesitan ciudadanos en la granja"
+    4168, L"Bundeswehr"
+    4169, L"Área de encubrimiento"
+    4170, L"Senador romano"
+    4171, L"Médico - II GM"
+    4172, L"Unidad de minería avanzada"
+    4173, L"Universidad científica"
+    4174, L"Cajón grande"
+    4175, L"Revestimiento de sacos de arena"
+END
+
+STRINGTABLE
+BEGIN
+    4176, L"Avión estrellado 1"
+    4177, L"Mecánica arruinada 1"
+    4178, L"Avión estrellado 2"
+    4179, L"Mecánica arruinada 2"
+    4180, L"'Bulldog' Ramsey"
+    4181, L"Estatua - Iwo Jima"
+    4182, L"Centro de investigación FTL"
+    4183, L"Nave de colonia"
+    4184, L"Ascender a Ciber ciudadano"
+    4185, L"Grito de guerra - Tito"
+    4186, L"Grito de guerra - Centurión"
+    4187, L"Grito de guerra - Gayo Mario"
+    4188, L"Grito de guerra - Quinto"
+    4189, L"Bidón de aceite 1"
+    4190, L"Bidón de aceite 2"
+    4191, L"Avión estrellado 3"
+END
+
+STRINGTABLE
+BEGIN
+    12430, L"¡Señor, no podemos hacerlo sin un muelle espacial!"
+    12431, L"¿Me tomas el pelo? Ni siquiera tengo un muelle espacial todavía."
+END
+
+STRINGTABLE
+BEGIN
+    12432, L"Houston, tenemos un problema. ¡No hay manera de llegar allí sin una Transportadora espacial!"
+    12433, L"¿Estás loco? Ni siquiera tengo un muelle espacial todavía."
+    12434, L"Por favor... dame unos minutos... ¡soy humano!"
+    12435, L"En el espacio nadie te oye gritar 'NO PUEDO AYUDARTE'"
+    12436, L"¡Señor, no podemos hacerlo sin un muelle espacial!"
+    12437, L"¿Me tomas el pelo? Ni siquiera tengo un muelle espacial todavía."
+    12438, L"Lo siento, debes de haberme confundido con alguien que tiene una ¡FLOTA ESPACIAL!"
+    12439, L"Mi patética raza todavía ho ha conseguido los viajes espaciales."
+END
+
+STRINGTABLE
+BEGIN
+    4192, L"General Bhuta Kwai"
+    4193, L"Laboratorio Hidropónico "
+END

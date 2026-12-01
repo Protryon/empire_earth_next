@@ -20,7 +20,6 @@
 #include "ee/wonapi/WONLobbyConfig.h"
 #include "ee/wonapi/WONLobbyImageButton.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
-#include "ee/wonapi/WONLobbyWONSkinConfig.h"
 #include "ee/wonapi/WONPerfTimer.h"
 #include "ee/wonapi/WONGUIShell.h"
 #include "rust/won_gui/guireg.h"
@@ -429,45 +428,31 @@ int gLinesParsed = 0; // (WONCfgTable.inl counts the lines)
 namespace WONAPI {
 // a config subclass's body in ee_won_gui cfgbody.rs (R6 WON round 34; its host: WONCfgBody.inl, below)
 intptr_t CfgBodyCall(ComponentConfig* inConfig, EeWonCfgBody inBody, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0);
-// The media configs (R6 WON GUI round 36): the original's ImageConfig, StretchImageConfig, StretchCenterImageConfig,
-// ImageFilterConfig, FontConfig, PercentLayoutConfig and ColorSchemeConfig are one class, MediaConfig, their kind
-// (mKind) the original's class; their instructions are their kinds' tables (ee_won_gui cfgkind.rs, cfgtab.rs), their
-// bodies cfgbody.rs's (WONCfgBody.inl). It holds every kind's members; each kind uses its own (the image's, the
-// stretch images' raw aliases of it, the filter's raw image, the font's, the percent layout's, the scheme's).
-class MediaConfig : public ComponentConfig {
-public:
-    explicit MediaConfig(EeWonCfgKind inKind); // the kind's constructor (below)
-    virtual bool PreParse(ConfigParser*); // the percent layout's and the scheme's own; the base's for the others
-    virtual bool PostParse(ConfigParser*) { return true; } // 0x3099f0, 0x7099f0, 0x787ff0: no desired size
-    virtual bool GetNamedValue(const std::string&,int&); // the font's (0x38a580) and the images' (0x38b370)
-    bool Is(EeWonCfgKind inKind) const { return ee_won_cfg_kind_is(this->mKind,inKind); }
-    Image* GetImage(); // an image kind's (the filter's 0x38cc80 builds its native image)
-    RawImage* GetRawImage() { return this->mKind==EeWonCfgKind::ImageFilter ? this->mRawImage.get() : NULL; }
-    void SetRawImage(RawImage*); //38c6e0 (the filter)
-    Font* GetFont(); // 0x38a300; recalculates the font on demand
-    void SetFont(Font*); //38a3e0
-    SmartPtr<Image> mImage; StretchImage* mStretchImage; StretchCenterImage* mStretchCenterImage; // raw aliases
-    SmartPtr<RawImage> mRawImage; bool mImageIsRawImage;
-    SmartPtr<Font> mFont; FontDescriptor mDescriptor; bool mNeedRecalcFont;
-    Component* target; Component* refs[4]; int params[8]; // the percent layout's, borrowed
-    SmartPtr<ColorScheme> mColorScheme; // the scheme's, owned
-};
-// the original classes' names
-typedef MediaConfig ImageConfig; typedef MediaConfig StretchImageConfig; typedef MediaConfig StretchCenterImageConfig;
-typedef MediaConfig ImageFilterConfig; typedef MediaConfig FontConfig;
-typedef MediaConfig PercentLayoutConfig; typedef MediaConfig ColorSchemeConfig;
 // whether a config is of a media kind (a world's stand-ins answer by their classes: WONCompCfg.inl)
 template<class T> bool WONCfgIs(ConfigObject* inConfig, EeWonCfgKind inKind)
-{ MediaConfig* m = dynamic_cast<MediaConfig*>(inConfig); return m != NULL && m->Is(inKind); }
+{ ComponentConfig* m = dynamic_cast<ComponentConfig*>(inConfig); return m != NULL && ee_won_cfg_kind_is(m->mKind, inKind); }
 #include "ee/wonapi/WONCompCfg.inl"
+// a config of a kind: a stretch image config makes its empty image (0x38b4e0, 0x38bf90), a scheme its own scheme; the
+// image kinds and the font make no child components (0x788260). Its other hooks are compcfg.rs kind_body's (R6 WON GUI
+// round 51; the overrides of the original's container and media config classes, which are kinds of ComponentConfig)
+ComponentConfig::ComponentConfig(EeWonCfgKind k)
+    : mHasSetWidth(false), mHasSetHeight(false), mHaveInitedComponents(ee_won_cfg_kind_is(k, EeWonCfgKind::Image) || k == EeWonCfgKind::Font), mKind(k)
+{
+    this->mCfg = ee_won_cc_new(static_cast<ConfigObject*>(this), CcHost);
+    if (k == EeWonCfgKind::StretchImage) this->mImage = this->mStretchImage = new StretchImage(NULL, 0, 0, 0, 0);
+    if (k == EeWonCfgKind::StretchCenterImage) this->mImage = this->mStretchCenterImage = new StretchCenterImage;
+    if (k == EeWonCfgKind::ColorScheme) this->mColorScheme = new ColorScheme;
+}
+// the base HandleInstruction of a container's body (the original's qualified call)
+bool CfgBaseInstruction(ComponentConfig* k, ConfigParser* p, const std::string& t) { return CcGet<bool>(k->mCfg, CcK::HandleInstructionBase, (intptr_t)p, (intptr_t)t.data(), (intptr_t)t.size()); }
 
 SmartPtr<ResourceConfigTable> ComponentConfig::mResourceConfigTable;
 // where the game's answers read a config's members (compcfg.rs EeWonCfgAt, cfggame.rs; R6 WON GUI round 48)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static const EeWonCfgAt kCfgAt = {offsetof(ConfigObject, mParent), offsetof(ComponentConfig, mComponent), offsetof(ComponentConfig, mHasSetWidth),
-    offsetof(ComponentConfig, mKind), offsetof(ContainerConfig, mContainer), offsetof(ContainerConfig, mLayoutRef),
-    offsetof(ContainerConfig, mLayoutInstruction), offsetof(ContainerConfig, mLayoutParams)};
+    offsetof(ComponentConfig, mKind), offsetof(ComponentConfig, mContainer), offsetof(ComponentConfig, mLayoutRef),
+    offsetof(ComponentConfig, mLayoutInstruction), offsetof(ComponentConfig, mLayoutParams)};
 static_assert(offsetof(ComponentConfig, mHasSetHeight) == offsetof(ComponentConfig, mHasSetWidth) + 1 &&
               offsetof(ComponentConfig, mHaveInitedComponents) == offsetof(ComponentConfig, mHasSetWidth) + 2 && sizeof(EeWonCfgKind) == 4, "cfggame.rs");
 #pragma clang diagnostic pop
@@ -478,25 +463,6 @@ static_assert(offsetof(ComponentConfig, mHasSetHeight) == offsetof(ComponentConf
 // The init record (type 2) that hands the configuration to InitComponent
 ComponentConfigInit::ComponentConfigInit(ComponentConfig* theConfig) : ComponentInit{2}, mConfig(theConfig) {}
 
-// A container configuration of a container kind with no layout reference and layout id 0
-ContainerConfig::ContainerConfig(EeWonCfgKind inKind) : ComponentConfig(inKind), mContainer(NULL), mLayoutRef(NULL), mCurLayoutId(0) {}
-// The component as the container (the original's ScreenContainerConfig bound the component's base alone: no container)
-void ContainerConfig::SetComponent(Component* component)
-{
-    ComponentConfig::SetComponent(component);
-    if(this->mKind!=EeWonCfgKind::ScreenContainer) this->mContainer=static_cast<Container*>(component);
-}
-// Sets the component the config reads its settings into
-void ComponentConfig::SetComponent(Component* component)
-{
-    this->mComponent=component;
-}
-
-// The component configured under the name, or NULL when there is none
-Component* ComponentConfigGet(ComponentConfig* config,const char* name)
-{
-    return config->Fn386860(std::string(name));
-}
 void CfgSkinClickSound(ComponentConfig*); // below
 #include "ee/wonapi/WONCfgTable.inl"
 #include "ee/wonapi/WONCfgBody.inl" // the config subclasses' bodies (R6 WON round 34: cfgbody.rs)
@@ -504,15 +470,8 @@ void CfgSkinClickSound(ComponentConfig*); // below
 // What the handlers' units kept besides their instructions (ButtonConfig.cpp's FITTEXT, WONSkinConfig's click sound);
 // since R6 WONLobby round 26 the bindings, predefined children and named values of the deleted config classes are their
 // kinds' (ee_won_gui cfgkind.rs, WONCompCfg.inl).
-// A config of a kind: a ContainerConfig for the container kinds, a MediaConfig for the media kinds (the original
-// classes' constructors)
-ComponentConfig* CfgNewOfKind(EeWonCfgKind inKind)
-{
-    typedef EeWonCfgKind K;
-    if(ee_won_cfg_kind_is(inKind,K::Container)) return new ContainerConfig(inKind);
-    if(ee_won_cfg_kind_is(inKind,K::Image) || inKind==K::Font || inKind==K::PercentLayout || inKind==K::ColorScheme) return new MediaConfig(inKind);
-    return new ComponentConfig(inKind);
-}
+// A config of a kind (its kind's members made by its constructor)
+ComponentConfig* CfgNewOfKind(EeWonCfgKind inKind) { return new ComponentConfig(inKind); }
 // Grows the button to fit the largest of a comma-separated list of texts, keeping its current text (cfgbody.rs)
 void ComponentConfig::HandleFitText() { CfgBodyCall(this, EeWonCfgBody::FitText); }
 // WONSkinConfig's BUTTONCLICKSOUND: a sound read, then the click sound of the skin's template buttons and every named
@@ -522,52 +481,13 @@ void CfgSkinClickSound(ComponentConfig* inConfig)
     SmartPtr<Sound> sound=inConfig->ReadSound();
     ee_won_skin_click_sound(WONSkinGlobal(),sound.get());
 }
-// Reads a PERCENTLAYOUT group into a percent layout (relative to the component if no reference is given) or a
-// COLORSCHEME group into the container's colour scheme; other instructions go to the base config (cfgbody.rs)
-bool ContainerConfig::HandleInstruction(ConfigParser* p, const std::string& t) { return CfgBodyCall(this, EeWonCfgBody::ContainerInstruction, (intptr_t)p, (intptr_t)t.data(), (intptr_t)t.size()) != 0; }
-// ---- the media configs (R6 WON GUI round 36: the original's image, font, percent layout and colour scheme config
-// classes as kinds; their bodies cfgbody.rs's; ComponentLayoutConfigs.cpp, FontConfig.cpp and ImageConfig.cpp held
-// nothing else)
-// A config of a media kind: the image kinds and the font make no child components; a stretch image config makes its
-// empty image (0x38b4e0, 0x38bf90), a scheme config its own colour scheme (0x788260); a percent layout config has no
-// references and every parameter unset (0x787fb0); a font config needs its font looked up (0x38a1c0)
-MediaConfig::MediaConfig(EeWonCfgKind inKind) : ComponentConfig(inKind), mStretchImage(NULL), mStretchCenterImage(NULL),
-    mImageIsRawImage(false), mNeedRecalcFont(true), target(NULL), refs(), params{-1,-1,-1,-1,-1,-1,-1,-1}
-{
-    this->mHaveInitedComponents=inKind!=EeWonCfgKind::PercentLayout && inKind!=EeWonCfgKind::ColorScheme;
-    if(inKind==EeWonCfgKind::StretchImage) this->mImage=this->mStretchImage=new StretchImage(NULL,0,0,0,0);
-    if(inKind==EeWonCfgKind::StretchCenterImage) this->mImage=this->mStretchCenterImage=new StretchCenterImage;
-    if(inKind==EeWonCfgKind::ColorScheme) this->mColorScheme=new ColorScheme;
-}
-// The percent layout finds the component it is named after in the parent config (an error if it is missing); the
-// scheme starts from the colours of the nearest parent component with its own scheme, else the window manager's
-bool MediaConfig::PreParse(ConfigParser* p)
-{
-    if(this->mKind==EeWonCfgKind::PercentLayout) return CfgBodyCall(this, EeWonCfgBody::PercentPreParse, (intptr_t)p) != 0;
-    if(this->mKind==EeWonCfgKind::ColorScheme) return CfgBodyCall(this, EeWonCfgBody::SchemePreParse, (intptr_t)p) != 0;
-    return ComponentConfig::PreParse(p);
-}
-// The font's SIZE or HEIGHT (false without a font), the image's WIDTH or HEIGHT; false for other names
-bool MediaConfig::GetNamedValue(const std::string& n, int& v)
-{
-    if(this->mKind==EeWonCfgKind::Font) return CfgBodyCall(this, EeWonCfgBody::FontNamed, (intptr_t)n.data(), (intptr_t)n.size(), (intptr_t)&v) != 0;
-    if(this->Is(EeWonCfgKind::Image)) return CfgBodyCall(this, EeWonCfgBody::ImageNamed, (intptr_t)n.data(), (intptr_t)n.size(), (intptr_t)&v) != 0;
-    return ComponentConfig::GetNamedValue(n, v);
-}
-// The configured font, first fetched from the default window when the descriptor changed and no matching font is
-// held (cfgbody.rs)
-Font* MediaConfig::GetFont() { return (Font*)CfgBodyCall(this, EeWonCfgBody::FontGet); }
-// Sets the font directly, taking its descriptor, so no lookup is needed
-void MediaConfig::SetFont(Font* f) { CfgBodyCall(this, EeWonCfgBody::FontSet, (intptr_t)f); }
-// The filter's raw image (also as the current image), its native image not yet built
-void MediaConfig::SetRawImage(RawImage* inImage)
-{
-    this->mRawImage=inImage;
-    this->mImage=inImage;
-    this->mImageIsRawImage=true;
-}
-// The image; the filter's first converts a pending raw image to a native one on the default window (cfgbody.rs)
-Image* MediaConfig::GetImage() { return this->mKind==EeWonCfgKind::ImageFilter ? (Image*)CfgBodyCall(this, EeWonCfgBody::FilterImage) : this->mImage.get(); }
+// ---- the media kinds' calls (their bodies cfgbody.rs's): the font (looked up again when its descriptor changed
+// and no matching font is held), set directly with its descriptor; the filter's raw image (also the current image,
+// its native image not yet built); the image (the filter's first converts a pending raw image on the default window)
+Font* ComponentConfig::GetFont() { return (Font*)CfgBodyCall(this, EeWonCfgBody::FontGet); }
+void ComponentConfig::SetFont(Font* f) { CfgBodyCall(this, EeWonCfgBody::FontSet, (intptr_t)f); }
+void ComponentConfig::SetRawImage(RawImage* inImage) { this->mRawImage=inImage; this->mImage=inImage; this->mImageIsRawImage=true; }
+Image* ComponentConfig::GetImage() { return this->mKind==EeWonCfgKind::ImageFilter ? (Image*)CfgBodyCall(this, EeWonCfgBody::FilterImage) : this->mImage.get(); }
 // Registers the base GUI component types and their configs' kinds, then the Windows skin's, the image and font
 // configs, the WON skin's, and the Ok and Cancel control ids (the Windows skin's MSComponentConfigRegistration.cpp,
 // the WON skin's WONControlsConfigRegistration.cpp: guireg.rs has the names, kinds, shells and skin copies); the host
@@ -579,12 +499,6 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     switch (inEntry) {
     case E::Dialog: return (intptr_t)NewComponentOf<Dialog>;
     case E::ImageButton: return (intptr_t)NewComponentOf<ImageButton>;
-    case E::ListArea: return (intptr_t)NewComponentOf<ListArea>;
-    case E::MultiListArea: return (intptr_t)NewComponentOf<MultiListArea>;
-    case E::InputBox: return (intptr_t)NewComponentOf<InputBox>;
-    case E::TextArea: return (intptr_t)NewComponentOf<TextArea>;
-    case E::TabCtrl: return (intptr_t)NewComponentOf<TabCtrl>;
-    case E::TreeArea: return (intptr_t)NewComponentOf<TreeArea>;
     case E::ScreenContainer: return (intptr_t)NewComponentOf<ScreenContainer>;
     case E::WONButtonSkin: return (intptr_t)NewComponentOf<WONButton>;
     default: return 0;
@@ -605,55 +519,27 @@ void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); 
 // (the splitter's, the scroll bar's and the scroller's hosts went: their cases are gamehost.rs's, R6 WON GUI round
 // 48; their constructors are WONLobbyGUI.h's)
 
-// ---- the scroll area
-
-// (the scroll area's host went: its viewport and scroller are Rust-made, gamehost.rs; R6 WON GUI round 49)
+// ---- the lists (R6 WON GUI round 51: ScrollArea, ListArea, MultiListArea, TreeArea and PopupMenu are Rust-made,
+// compmade.rs new_list_area; their hosts went in round 49)
 namespace WONAPI {
-// Creates an empty scroll area with its viewport as its child (the Rust area holds the scroll amounts 10 and every
-// other number 0, no scroller; no host)
-ScrollArea::ScrollArea()
+// 0x2fd150: the Rust-made menu, then its popup background
+Component* WONNewPopupMenu() { return (Component*)ee_won_comp_made_new(EeWonMadeClass::PopupMenu, (intptr_t)WONShellNew(EeWonShellKind::MsPopup)); }
+// 2fd480: a menu item with text, icon and menu id, the menu resized to fit (the listener went: R6 WON GUI round 43)
+MenuItem* WONMenuAddItem(Component* m, const GUIString& t, NativeImage* icon, int id)
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mPane), ee_won_pane_new(this, NULL), this, NULL, EeWonGuiCtor::ScrollArea, 0);
+    SmartPtr<MenuItem> item = new MenuItem(t);
+    item->mMenuId = id;
+    item->mImage = icon;
+    WONListCall(m, EeWonListCall::InsertItem, (intptr_t)item.get());
+    ee_won_pane_call((EeWonScrollPane*)ee_won_comp_kind_obj(m, EeWonGuiKind::Pane), EeWonPaneCall::SetSizeEqualToTotal, -1, -1, 0);
+    return item.get();
 }
-// Destroys the scroll area: the Rust area goes (the implicit destructor 0x002fa790)
-ScrollArea::~ScrollArea() { ee_won_pane_free(this->mPane); }
-}
-
-// ---- the list (its host went: the item tip, the column viewports and the tree rows are Rust-made, gamehost.rs; R6
-// WON GUI round 49)
-
-namespace WONAPI {
-// 0x2fd150: the menu font and colours, 4-pixel padding (the Rust menu: no submenu, mouse mode), then its popup
-// background (after the Rust statements since R6 WON GUI round 49: none of them reads it)
-PopupMenu::PopupMenu()
+// 2fd8b0: a separator line, the menu resized to fit (at least 100 pixels wide)
+void WONMenuAddSeparator(Component* m)
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::PopupMenu, 0);
-    this->SetBackground(WONShellNew(EeWonShellKind::MsPopup));
+    WONListCall(m, EeWonListCall::InsertItem, (intptr_t)new ComponentListItem(WONShellNew(EeWonShellKind::MsSeperator, 6), true, false));
+    ee_won_pane_call((EeWonScrollPane*)ee_won_comp_kind_obj(m, EeWonGuiKind::Pane), EeWonPaneCall::SetSizeEqualToTotal, 100, -1, 0);
 }
-
-// Adds a separator line to the popup menu and resizes the menu to fit (at least 100 pixels wide)
-void PopupMenu::AddSeperator()
-{
-    this->InsertItem(new ComponentListItem(WONShellNew(EeWonShellKind::MsSeperator,6),true,false));
-    this->SetSizeEqualToTotal(100,-1);
-}
-}
-
-// ---- the multi-column list, its rows and header (multiobj.rs)
-
-// (the header's host went: its cases are gamehost.rs's, R6 WON GUI round 48)
-namespace WONAPI {
-// Puts a text cell (the list's font and colour, an optional image) into a row's column; returns the row
-MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text,Image* image)
-{
-    SmartPtr<TextListItem> item=new TextListItem;
-    item->mText=text;
-    item->mColor=this->mTextColor;
-    item->mFont=this->mFont;
-    item->mImage=image;
-    return this->SetCell(row,column,item.get());
-}
-
 }
 
 
@@ -670,12 +556,12 @@ typedef EeWonBrowserOp Bo;
 extern "C" intptr_t ee_won_guicpp_browser_call(void* inMe, EeWonBrowserOp op, intptr_t a, intptr_t b)
 {
     BrowserComponent* t = (BrowserComponent*)inMe;
-    Scroller* s = (Scroller*)a;
+    Component* s = (Component*)a;
     switch (op) {
-    case Bo::NewView: t->mHTMLView = new TextArea; return 0;
+    case Bo::NewView: t->mHTMLView = (Component*)ee_won_text_area_new(); return 0;
     case Bo::SameSize: t->Fn2F6140(s, 3, t, 0, 0, 0, 0, 0); return 0; // CLI_SameSize = 3
     case Bo::NewScrollContainer:
-        return (intptr_t)static_cast<Scroller*>(static_cast<ScrollbarScroller*>(WONShellNew(EeWonShellKind::MsScrollContainer, (intptr_t)static_cast<ScrollArea*>(t->mHTMLView.get()))));
+        return (intptr_t)WONShellNew(EeWonShellKind::MsScrollContainer, (intptr_t)t->mHTMLView.get());
     // (the scroller, the references and Invalidate are browserobj.rs's: R6 WON GUI round 40; the view's and the
     // scroller's calls, round 41; the base AddedToParent and the view's background, round 43)
     default: return 0;
@@ -700,9 +586,9 @@ typedef EeWonShellHostOp SH;
 static Component* NewBase(EeWonShellBaseNew k)
 {
     switch (k) {
-    case EeWonShellBaseNew::InputBox: return new InputBox;
-    case EeWonShellBaseNew::ListArea: return new ListArea;
-    case EeWonShellBaseNew::MultiListArea: return new MultiListArea;
+    case EeWonShellBaseNew::InputBox: return (Component*)ee_won_comp_made_new(EeWonMadeClass::InputBox, 0);
+    case EeWonShellBaseNew::ListArea: return (Component*)ee_won_comp_made_new(EeWonMadeClass::ListArea, 0);
+    case EeWonShellBaseNew::MultiListArea: return (Component*)ee_won_comp_made_new(EeWonMadeClass::MultiListArea, 0);
     case EeWonShellBaseNew::Button: return new Button;
     case EeWonShellBaseNew::WonButton: return new WONButton;
     default: return (Component*)ee_won_label_made_new(); // (Rust-made: compmade.rs, R6 WON GUI round 49)
@@ -736,18 +622,10 @@ extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHo
 Component* WONAPI::WONShellNew(EeWonShellKind k, intptr_t a, intptr_t b, intptr_t c)
 {
     switch (ee_won_shell_base(k)) {
-    case EeWonShellBase::Button: return new WONShellButton(k, a, b, c);
     case EeWonShellBase::MsButton: return new WONShellMsButton(k, a, b, c);
-    case EeWonShellBase::Input: return new WONShellInput(k, a, b, c);
-    case EeWonShellBase::Container: return new WONShellContainer(k, a, b, c);
-    case EeWonShellBase::Combo: return new WONShellCombo(k, a, b, c);
-    case EeWonShellBase::Scrollbar: return new WONShellBar(k, a, b, c);
-    case EeWonShellBase::Scroller: return new WONShellScroller(k, a, b, c);
-    case EeWonShellBase::Header: return new WONShellHeader(k, a, b, c);
-    case EeWonShellBase::Tab: return new WONShellTab(k, a, b, c);
     case EeWonShellBase::Dialog: return new WONShellDialog(k, a, b, c);
     case EeWonShellBase::WonButton: return new WONButton(k);
-    default: return new WONShellComp(k, a, b, c);
+    default: return (Component*)ee_won_shell_made_new(k, ee_won_guicpp_shell_call, a, b, c); // (a Rust-made base: R6 WON GUI round 51)
     }
 }
 

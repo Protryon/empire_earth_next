@@ -35,7 +35,10 @@ fixture_driver.py's, shared with posix_game.py.
                seconds while it lives (fixture_driver.cast_calamities; "CAST <name>: ..." lines)
   random-game  the tour without the settings
   editor       the main menu's Editors, the Scenario Editor (its load, the editor form over its default map: the first
-               frame captured and checked), then the exit without saving (the form's destructor) back to a menu
+               frame captured and checked), its tabs through real clicks (the Players tab's background must cover
+               the game view and the strip right of x 1024, and an epoch list opened and closed must be drawn over;
+               the other tabs captured; the map tab's view and panel must reach the right edge: "EDITOR PLAYERS
+               PASS", "EDITOR MAP PASS", issue #8), then the exit without saving (the form's destructor) back to a menu
                (the fixture's clickevent and screenevent commands); then the Campaign Editor from the editors' menu:
                two scenarios added (synthetic ones the run stages in Data/Scenarios, tools/harness/synth_scenario.py
                from the tree's Pacific campaign), the campaign named (the fixture's editnum) and saved, a new
@@ -514,6 +517,94 @@ def screen_click(g, form, code, then, what, timeout=60):
     return st
 
 
+def lclick(g, form, x, y, what, settle=1.5):
+    """A real left click at the form's logical pixel (x, y): the pointer's hit test, as a person's."""
+    seq = g.command(f'lclick {form} {int(x)} {int(y)}')
+    g.wait(lambda s: s['command'] >= seq, what, 30)
+    if g.verdict(seq) not in (None, 'clicked'):
+        raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r}')
+    time.sleep(settle)
+    g.note(f'UI {what}: click at {int(x)},{int(y)}')
+
+
+def bmp_pixels(data):
+    """A 32-bit BMP (the fixture's frames) -> (width, height, pixel(x, y) -> 4 bytes)."""
+    import struct
+    offset, = struct.unpack_from('<I', data, 10)
+    width, height = struct.unpack_from('<ii', data, 18)
+    stride = width * 4
+    top_down = height < 0
+    height = abs(height)
+
+    def at(x, y):
+        row = y if top_down else height - 1 - y
+        i = offset + row * stride + x * 4
+        return data[i:i + 3]
+    return width, height, at
+
+
+def changed(a, b, box, step=4):
+    """The pixels (every step-th, both ways) inside box (x0, y0, x1, y1, exclusive) that differ between frames a and
+    b -> (changed, sampled)."""
+    _, _, pa = bmp_pixels(a)
+    _, _, pb = bmp_pixels(b)
+    x0, y0, x1, y1 = box
+    points = [(x, y) for y in range(y0, y1, step) for x in range(x0, x1, step)]
+    return sum(pa(x, y) != pb(x, y) for x, y in points), len(points)
+
+
+def editor_players(g, results, form):
+    """The editor's Players tab (a full-view tab: its own background, Scenfull, over the whole window and no 3D view):
+    its frame, then a player's epoch list opened and closed again. Issue #8's checks: the tab's background covers the
+    game view and, on a wide window, the strip right of the original's 1024 columns (else both keep the picture under
+    them: the map, the loading screen), and the closed list's pixels are drawn over again (else the list stays)."""
+    w, h = fixture_driver.window_state(g)['window'] or (1024, 768)
+    lclick(g, form, 236, h - 18, 'the players tab')
+    players = milestone(g, results, 'editor-players', form, differ='editor')
+    editor = (g.out / 'editor.bmp').read_bytes()
+    checks = {}
+    n, of = changed(editor, players, (0, 200, 1024, 600))
+    checks['view'] = f'{n}/{of}'
+    if n < of // 2:
+        raise RuntimeError(f'the players tab: its background did not cover the game view ({n} of {of} pixels changed)')
+    if w > 1040:
+        n, of = changed(editor, players, (1028, 0, w, 600))
+        checks['right'] = f'{n}/{of}'
+        if n < of // 2:
+            raise RuntimeError(f'the players tab: the strip right of x 1024 was not drawn ({n} of {of} pixels changed)')
+    lclick(g, form, 640, 147, 'an epoch list opened')
+    opened = milestone(g, results, 'editor-players-list', form, differ='editor-players')
+    lclick(g, form, 640, 147, 'the epoch list closed')
+    closed = milestone(g, results, 'editor-players-closed', form)
+    # the list's pixels (those the opened list changed) must be the tab's again once it is closed
+    _, _, po = bmp_pixels(opened)
+    _, _, pp = bmp_pixels(players)
+    _, _, pc = bmp_pixels(closed)
+    box = [(x, y) for y in range(160, min(h, 600), 2) for x in range(0, min(w, 1024), 2)]
+    listed = [(x, y) for x, y in box if po(x, y) != pp(x, y)]
+    stale = sum(pc(x, y) == po(x, y) for x, y in listed)
+    checks['list'] = f'{len(listed)} changed, {stale} stale'
+    if len(listed) < 500:
+        raise RuntimeError(f'the players tab: no epoch list opened ({len(listed)} pixels changed)')
+    if stale > len(listed) // 10:
+        raise RuntimeError(f'the players tab: the closed list stays drawn ({stale} of {len(listed)} pixels)')
+    results[-1]['checks'] = checks
+    g.note(f'EDITOR PLAYERS PASS: {checks}')
+    # the other tabs' frames, for the eye (elevation, terrain, units, triggers, instructions: 44 pixels apart)
+    for tab, name in ((1, 'elevation'), (2, 'terrain'), (3, 'units'), (4, 'triggers'), (6, 'instructions')):
+        lclick(g, form, 44 * tab + 15, h - 18, f'the {name} tab')
+        milestone(g, results, f'editor-{name}', form)
+    lclick(g, form, 15, h - 18, 'the map tab again')
+    again = milestone(g, results, 'editor-map-again', form)
+    if w > 1100:   # the map tab's game view and bottom panel reach the right edge: the tab's picture is gone there
+        for name, box in (('right view', (1028, 0, w, 600)), ('right panel', (1080, 620, w, h - 10))):
+            n, of = changed(closed, again, box)
+            if n < of // 2:
+                raise RuntimeError(f'the map tab: its {name} was not drawn ({n} of {of} pixels changed)')
+            checks[name] = f'{n}/{of}'
+        g.note(f'EDITOR MAP PASS: {checks}')
+
+
 def editor(g, a, summary):
     results = summary['milestones']
     screen_click(g, MAIN, EDITORS_OPEN, (EDITORS,), 'the editors menu')
@@ -526,6 +617,7 @@ def editor(g, a, summary):
         results[-1]['rendering'] = check_rendering(pixels, 'editor', False)
     except Exception as error:   # evidence: the editor's frame is judged by eye too
         results[-1]['rendering_error'] = str(error)
+    editor_players(g, results, st['form'])
     seq = g.command(f'screenevent {st["form"]} {EXIT_WITHOUT_SAVING}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in (MAIN, EDITORS), 'a menu after the editor', 300)
     g.note(f'UI the editor closed (exit without saving): form {st["form"]}')

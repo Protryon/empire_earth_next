@@ -28,8 +28,21 @@ struct Lists {
     players: Vec<P>,
     /// a loaded game's players past the slots (deleted by StartGame)
     loaded: Vec<P>,
-    /// the loaded objects whose pointers StartGame repairs (`FSRestorable*`, each its base pointer)
-    restorables: Vec<P>,
+    /// the loaded objects whose pointers StartGame repairs, in load order
+    restorables: Vec<Restorable>,
+}
+
+/// A loaded object whose pointers StartGame repairs: the effect manager (`EEEffectManager*`; its Rust object's
+/// repair), the environment manager (`EEEnvironmentManager*`; no vtable since game core round 24: its RepairPointers
+/// is [`super::weather::ee_gamecpp_env_repair`]), the saved calamities (`EEPCalamityHelper`, no vtable since player/tech round 9: its
+/// RepairPointers is [`super::persist_parts::ee_gamecpp_pch_repair`]) or a doppelganger (no `FSRestorable` since
+/// units round 19, repaired by its kind: ee_sim units dop_calls.rs).
+#[derive(Clone, Copy)]
+enum Restorable {
+    Effects(P),
+    Environment(P),
+    Calamities(P),
+    Doppelganger(P),
 }
 
 static LISTS: std::sync::Mutex<Lists> =
@@ -74,10 +87,25 @@ pub fn loaded(i: usize) -> P {
     lists(|l| l.loaded.get(i).copied().unwrap_or(0))
 }
 
-/// `mRestorables.push_back(r)` (`r` an `FSRestorable*`).
+/// `mRestorables.push_back(m)` for the loaded effect manager (`m` an `EEEffectManager*`).
+pub fn restorable_push_effects(manager: P) {
+    lists(|l| l.restorables.push(Restorable::Effects(manager)));
+}
+
+/// `mRestorables.push_back(m)` for the loaded environment manager (`m` an `EEEnvironmentManager*`).
+pub fn restorable_push_environment(manager: P) {
+    lists(|l| l.restorables.push(Restorable::Environment(manager)));
+}
+
+/// The loaded calamity helper among the restorables (its place in the load order).
+pub fn restorable_push_calamities(helper: P) {
+    lists(|l| l.restorables.push(Restorable::Calamities(helper)));
+}
+
+/// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
 #[no_mangle]
-pub extern "C" fn ee_gamecpp_state_restorable_push(restorable: *mut c_void) {
-    lists(|l| l.restorables.push(restorable as P));
+pub extern "C" fn ee_gamecpp_state_doppelganger_push(doppelganger: *mut c_void) {
+    lists(|l| l.restorables.push(Restorable::Doppelganger(doppelganger as P)));
 }
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
@@ -250,7 +278,31 @@ pub extern "C" fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
     while let Some(r) = lists(|l| l.restorables.get(i).copied()) {
         let t = tail(st);
         let (major, minor) = (t.mMajorVersion, t.mMinorVersion);
-        h(O::StRestorableRepair, r, &[major as i64, minor as i64]);
+        match r {
+            Restorable::Effects(m) => {
+                // SAFETY: a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
+                let rust = unsafe { *(m as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager) };
+                ee_render::gfx::ffi_manager::ee_gfx_manager_repair(rust);
+            }
+            Restorable::Environment(m) => {
+                super::weather::ee_gamecpp_env_repair(m as *mut c_void);
+            }
+            Restorable::Calamities(helper) => {
+                super::persist_parts::ee_gamecpp_pch_repair(helper as *mut c_void);
+            }
+            Restorable::Doppelganger(r) => {
+                // SAFETY: a loaded doppelganger (its RepairPointers by kind)
+                unsafe {
+                    ee_sim::units::dop_calls::ee_units_dop_call(
+                        ee_sim::units::dop_calls::EE_UNITS_DC_REPAIR_POINTERS,
+                        r as *mut c_void,
+                        std::ptr::null_mut(),
+                        major as i64,
+                        minor as i64,
+                    )
+                };
+            }
+        }
         i += 1;
     }
 }
@@ -334,7 +386,9 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     let error = if *file != 0 { h(O::DxOpen, *file, &[]) as c_long } else { 9 };
     if error == 0 {
         if h(O::ValidateSaveGameFile, *file, &[pa(err)]) != 0 {
-            if h(O::LoaderLoad, l.loader.0, &[pa(*file)]) != 0 {
+            // (EEGameStateLoader(&gGameState).Load(*file))
+            let game_state = std::ptr::addr_of_mut!(super::global_objects::gGameState) as *mut c_void;
+            if super::persist_save::ee_gamecpp_loader_load(game_state, *file as *mut c_void) {
                 result = true;
             } else {
                 h(O::ResStringVerify, err, &[KEESL_SAVE_GAME_INVALID, 759]);
@@ -397,7 +451,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             }
             copy_slot(l.other.0, opt_slot(mine, i));
             slot_fields(l.other.0).mType = slot_fields(l.slot.0).mType;
-            h(O::C11PlayerNameCopy, l.other.0, &[pa(l.slot.0)]);
+            super::server_direct::player_name_copy(l.other.0, l.slot.0);
             copy_slot(opt_slot(mine, i), l.other.0);
             player_index += 1;
         }
@@ -533,9 +587,9 @@ fn create_new(st: P, opt: P, l: &Locals) {
         i += 1;
     }
     // the speed option's factor (gameoptions.yaml speeds; an unknown option: the default speed's)
-    let speeds = h(O::EoSpeeds, 0, &[]) as c_ulong;
-    let speed =
-        if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { h(O::EoSpeedDefault, 0, &[]) as c_ulong };
+    let rules = super::options::option_rules();
+    let speeds = rules.speeds.len() as c_ulong;
+    let speed = if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { rules.speed_default as c_ulong };
     tail(st).mGameSpeed = hd(O::RulesSpeedFactor, 0, &[speed as i64], &[]);
     let (mut width, mut height): (c_long, c_long) = (0, 0);
     // SAFETY: the live options; our outputs
@@ -617,7 +671,6 @@ fn create_new(st: P, opt: P, l: &Locals) {
 /// Create's C++ locals (made before the first call, as the C++'s were).
 struct Locals {
     players: Owned,
-    loader: Owned,
     slot: Owned,
     other: Owned,
     archive: Owned,
@@ -634,7 +687,6 @@ pub extern "C" fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err
     let (st, opt, err) = (st as P, opt as P, err as P);
     let l = Locals {
         players: Owned::new(O::VecPlayersNew, O::VecPlayersDelete),
-        loader: Owned::new(O::LoaderNew, O::LoaderDelete),
         slot: Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete),
         other: Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete),
         archive: Owned::new(O::ArchiveNew, O::ArchiveDelete),

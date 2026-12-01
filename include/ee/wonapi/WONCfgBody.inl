@@ -5,6 +5,7 @@
 // stand-ins), so both run these very statements; the classes' one-statement forwards (in their units) call
 // CfgBodyCall. An op that can throw runs under the guard; CfgBodyCall rethrows its exception.
 struct CfgBodyFrame { std::exception_ptr mErr; };
+bool CfgBaseInstruction(ComponentConfig* k, ConfigParser* p, const std::string& t); // the base's HandleInstruction
 template<class F> static intptr_t CfgBodyGuard(void* inFrame, bool* ok, F f)
 {
     try { return (intptr_t)f(); } catch (...) { static_cast<CfgBodyFrame*>(inFrame)->mErr = std::current_exception(); *ok = false; return 0; }
@@ -39,7 +40,7 @@ static intptr_t CfgBodyHost(void* inFrame, EeWonCfgBodyOp op, void* c, intptr_t 
     case O::SchemeParse: return CFG_BODY_G(k->ParseChild(*(ConfigParser*)y, ((SmartPtr<ColorSchemeConfig>*)x)->get(), false, true));
     case O::SchemeSet: static_cast<ContainerConfig*>(k)->mContainer->SetColorScheme((*(SmartPtr<ColorSchemeConfig>*)x)->mColorScheme.get()); return 0;
     case O::SchemeFree: delete (SmartPtr<ColorSchemeConfig>*)x; return 0;
-    case O::BaseInstruction: return CFG_BODY_G(k->ComponentConfig::HandleInstruction((ConfigParser*)x, std::string((const char*)y, (size_t)z)));
+    case O::BaseInstruction: return CFG_BODY_G(CfgBaseInstruction(k, (ConfigParser*)x, std::string((const char*)y, (size_t)z)));
     case O::PercentFind: return CFG_BODY_G(static_cast<PercentLayoutConfig*>(k)->target = static_cast<ComponentConfig*>(k->mParent)->Fn386860(k->mName));
     case O::PercentNotFound: ((ConfigParser*)x)->SetError("Component not found: " + k->mName, false); return 0;
     case O::CopyScheme: memcpy(static_cast<ColorSchemeConfig*>(k)->mColorScheme->mColors, ((ColorScheme*)x)->mColors, sizeof(static_cast<ColorSchemeConfig*>(k)->mColorScheme->mColors)); return 0;

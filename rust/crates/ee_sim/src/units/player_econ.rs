@@ -206,7 +206,7 @@ pub fn run<H: PlayerHost + ?Sized, E: EconHost + ?Sized>(p: &mut Player<H>, e: &
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::app::capture_record;
     use crate::units::player::{with, EeUnitsPlayerRefs};
@@ -336,7 +336,7 @@ pub(crate) mod game {
         };
         // SAFETY (every block): the caller's contract: a live player and its records
         let p = unsafe { (*refs).player } as u64;
-        let computer = !base && unsafe { !(*crate::world::player_fields::objects_of(p)).mComputerPlayer.is_null() };
+        let computer = !base && crate::units::player_kind::is_computer(p);
         let econ =
             |kind: u32| unsafe { ee_units_player_econ(refs, kind, object, a, b, 0, 0, 0, 0.0, std::ptr::null_mut()) };
         unsafe {

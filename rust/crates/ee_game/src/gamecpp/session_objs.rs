@@ -2,8 +2,8 @@
 //! constructors' members and locks, the destructors, the fast selection's reset, the session's frame
 //! (`EESession`), a client's connection request, the connection response sent to a slot, a refused client, a slot's
 //! full player information, a ping statistic, the first free player slot, the warning sounds, a transfer's progress.
-//! Each C++ call or member is a one-statement case of EEServer.cpp's `EECore11OpC2` and EEClient.cpp's
-//! `EECore11OpC3` ([`super::EeGameCpp`]'s `C11` ops).
+//! The C++ calls and members were one-statement cases of EEServer.cpp's `EECore11OpC2` (the file went in game core
+//! round 24: they are server_direct.rs').
 //!
 //! Network code: a single-player game makes a server (the constructor, the destructor) but sends nothing; the rest
 //! only a LAN game (the lead's gates) runs.
@@ -24,7 +24,9 @@ use ee_sim::netmsg::session::{
 };
 
 use super::server::{ee_gamecpp_session_host, SS_SLOT_NONE};
-use super::{h, hp, pa, ptr, rec, Owned, O, P};
+use super::server_direct as sd;
+use super::wstr::{self, WStr};
+use super::{h, hp, Owned, O, P};
 use crate::app::game_options::EeAppOptionsPlayerFields;
 
 /// `kConnectionRemovedByHost` (rust/net/msgid.h; EEServer.cpp asserts it).
@@ -186,6 +188,7 @@ pub extern "C" fn ee_gamecpp_server_init(server: *mut c_void) {
         server_reset_fast(t);
     }
     send_to_clear();
+    sd::firewall_clear();
     let o = server_object(s);
     o.search = ee_ts_section_new();
     o.fast = ee_ts_section_new();
@@ -205,6 +208,7 @@ pub extern "C" fn ee_gamecpp_server_drop(server: *mut c_void) {
         ee_ts_section_free(o.attempt);
     }
     send_to_clear();
+    sd::firewall_clear();
 }
 
 /// EEClient's constructor body: the members, the fast selection, the lock.
@@ -263,7 +267,7 @@ pub unsafe extern "C" fn ee_gamecpp_session(
         Frame { comms: comms as P, server, registers, player: player as P, version: version as P, protocol: 0 };
     let r = ee_netmsg_session(session_host, &mut frame as *mut Frame as *mut c_void, server, what, a, b, c, d);
     for register in registers {
-        h(O::C11PlayerDelete, register, &[]);
+        h(O::OptionsPlayerDelete, register, &[]);
     }
     r
 }
@@ -308,8 +312,8 @@ unsafe fn fields<'a>(player: P) -> &'a mut EeAppOptionsPlayerFields {
 /// human, the default citizens, no ping, not ready), its firewall flag, then the request checked and answered
 /// (ProcessConnectionRequest); the request released.
 pub fn take_connection_request(server: P, request: P) {
-    let player = Owned::new(O::OptionsPlayerNew, O::C11PlayerDelete);
-    h(O::C11PlayerNameFromRequest, player.0, &[pa(request), 2]);
+    let player = Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete);
+    wstr::assign_from(sd::player_name_of(player.0), sd::record_string(request, 2));
     let citizens = citizens_default();
     // SAFETY: the new player's plain members
     unsafe {
@@ -320,10 +324,11 @@ pub fn take_connection_request(server: P, request: P) {
         r.mPing = 0.0;
         r.mIsReady = false;
     }
-    h(O::C11RequestFirewall, server, &[pa(request)]);
     let origin = i64::from(crate::lle::nemsg::originating_slot(request));
-    let version = Owned::new(O::StrNew, O::StrFree);
-    h(O::C11RequestString, version.0, &[pa(request), 1]);
+    let behind_firewall = crate::lle::netrecord::value(&mut crate::lle::netrecord::Native, request, 0) != 0;
+    sd::firewall_insert(origin as u8, behind_firewall);
+    let version = WStr::new();
+    wstr::assign_from(version.0, sd::record_string(request, 1));
     // the request's fourth member, the binary checksum
     let checksum = crate::lle::netrecord::value(&mut crate::lle::netrecord::Native, request as usize, 3) as u32 as i64;
     // SAFETY: the server, the player and the version live through the call
@@ -346,7 +351,7 @@ pub fn take_connection_request(server: P, request: P) {
 /// The connection response (error, send-to slot, lobby slot) sent to `slot` from the server's, the slot forgotten
 /// after it when `unregister`.
 pub fn send_connection_response(server: P, slot: i64, error: i64, send_to: i64, ui_slot: i64, unregister: bool) {
-    let response = hp(O::C11SvNewResponse, server, &[error, send_to, ui_slot]);
+    let response = sd::new_connection_response(server, error, send_to, ui_slot);
     crate::lle::nemsg::set_originating_slot(response as usize, SLOT_SERVER);
     let engine = super::net::net(server as *const c_void).server;
     ee_net::net::ffi_server::ee_net_sv_send_message_to(engine, slot as u8, response as *mut c_void, true);
@@ -359,7 +364,7 @@ pub fn send_connection_response(server: P, slot: i64, error: i64, send_to: i64, 
 /// A lobby slot's player options sent to everyone (a copy of the plain members and the name; the loaded type, the
 /// local flag and the transfer id as a new player has them), then the slot's line refreshed.
 pub fn send_full_player_information(server: P, options: P) {
-    let player = Owned::new(O::OptionsPlayerNew, O::C11PlayerDelete);
+    let player = Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete);
     // SAFETY: two live players' plain members, no C++ call while held
     let slot = unsafe {
         let from = *fields(options);
@@ -375,10 +380,21 @@ pub fn send_full_player_information(server: P, options: P) {
         to.mEngine = from.mEngine;
         to.mSlot
     };
-    h(O::C11PlayerNameCopy, player.0, &[pa(options)]);
-    let info = hp(O::SsNewPlayerInfo, player.0, &[]);
+    sd::player_name_copy(player.0, options);
+    let info = new_player_info(player.0);
     super::net::net(server as *const c_void).local_input(info as *mut c_void, SS_SLOT_NONE as u8);
-    h(O::SsLobbyUpdatePlayer, 0, &[slot as i64]);
+    super::msg_direct::ui_lobby_update_player(slot as i64, 8);
+}
+
+/// `EENewFullPlayer(player, player.mName)`: a lobby slot player's message.
+pub fn new_player_info(player: P) -> P {
+    // SAFETY: a live player's plain members and name
+    unsafe {
+        super::mrecord::ee_gamecpp_new_full_player(
+            crate::gamecpp::records::opt_player_fields(player),
+            sd::player_name_of(player) as *const c_void,
+        ) as P
+    }
 }
 
 /// EEServer::RefuseClient: the client removed from its lobby slot (removed-by-host response), its slot forgotten and
@@ -398,9 +414,9 @@ pub unsafe extern "C" fn ee_gamecpp_server_refuse(server: *mut c_void, player: *
 
 /// A human slot's connection quality sent to everyone (under the options' read lock).
 pub fn send_ping_stat(server: P, player: i64, ping: f32) {
-    h(O::LobbyReadLock, 0, &[]);
+    super::msg_direct::lobby_read_lock();
     // SAFETY: the options' slot's plain members, read under the lock
-    let kind = unsafe { (*rec::<EeAppOptionsPlayerFields>(O::C11OptionsPlayerFields, player as P)).mType };
+    let kind = unsafe { (*sd::lobby_player_fields(player)).mType };
     if kind == 1 || kind == 2 {
         // kMessageUpdatePingStat {(unsigned char) player, the ping (a float)} to the server's local input
         let values = [
@@ -415,7 +431,7 @@ pub fn send_ping_stat(server: P, player: i64, ping: f32) {
             super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUpdatePingStat as u8, &values);
         super::net::net(server as *const c_void).local_input(message as *mut c_void, 0xff);
     }
-    h(O::LobbyReadUnlock, 0, &[]);
+    super::msg_direct::lobby_read_unlock();
 }
 
 /// EEServer::GetFreePlayerSlot: the first world player index below the maximum that holds no player, else 0xff.
@@ -429,9 +445,7 @@ pub extern "C" fn ee_gamecpp_server_free_player_slot(server: *mut c_void) -> u8 
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_server_warning_sound(sound: c_long) {
     if sound == 1 || sound == 2 {
-        let mut sample: c_ulong = 0;
-        let mut instance: c_ulong = 0;
-        h(O::C11WarningSound, 0, &[sound as i64, ptr(&mut sample), ptr(&mut instance)]);
+        sd::load_sound(if sound == 1 { b"sounds\\OutOfSynch.wav" } else { b"sounds\\Resending.wav" });
     }
 }
 
@@ -453,9 +467,9 @@ pub extern "C" fn ee_gamecpp_server_xfer_status(server: *mut c_void, slot: u8, p
 /// EEServer::ServerSlot48: message 0x12 posted to the UI thread (two zero parameters).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_server_post_12() {
-    let mut first: c_long = 0;
-    let mut second: c_long = 0;
-    h(O::C11UiPost12, 0, &[ptr(&mut first), ptr(&mut second)]);
+    let first: c_long = 0;
+    let second: c_long = 0;
+    sd::ui_thread_post_12(&first as *const c_long as usize, &second as *const c_long as usize);
 }
 
 // ---- the engine's calls out to the game (were NESynchronousServer::GameHost<EEServer>,
@@ -582,9 +596,9 @@ pub unsafe extern "C" fn ee_gamecpp_server_mm_host(
             0
         }
         // a transfer's file spec, the manager's own copy (FSFileSpec's copy constructor: the names, closed, read)
-        M::FileClone => hp(O::C11SvFileClone, a as P, &[]) as isize,
+        M::FileClone => sd::file_clone(a as P) as isize,
         M::FileFree => {
-            h(O::ClFileFree, 0, &[a as i64]);
+            sd::file_free(a as P);
             0
         }
         // the messages, the responses, the file's reads: ee_game lle nemsg.rs
@@ -648,7 +662,7 @@ pub unsafe extern "C" fn ee_gamecpp_client_game_host(
         }
         // the transfer's file spec (CreateXferFile's)
         C::FsFree => {
-            h(O::ClFileFree, 0, &[a as i64]);
+            sd::file_free(a as P);
             0
         }
         // the messages, the file: ee_game lle nemsg.rs

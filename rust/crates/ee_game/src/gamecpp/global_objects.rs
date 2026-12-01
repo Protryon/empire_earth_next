@@ -48,9 +48,9 @@ pub const EE_GAME_SIZE_gEvent: usize = 24;
 pub const EE_GAME_SIZE_gDatabaseObjects: usize = 16;
 pub const EE_GAME_SIZE_gTechTree: usize = 88;
 pub const EE_GAME_SIZE_gToHitTable: usize = 8;
-pub const EE_GAME_SIZE_gAIUnitTargetingTable: usize = 8;
+pub const EE_GAME_SIZE_gAIUnitTargetingTable: usize = 1;
 pub const EE_GAME_SIZE_gPathManager: usize = 24;
-pub const EE_GAME_SIZE_gContinentManager: usize = 144;
+pub const EE_GAME_SIZE_gContinentManager: usize = 136;
 pub const EE_GAME_SIZE_gWorldTable: usize = 32;
 pub const EE_GAME_SIZE_gTerrainTable: usize = 184;
 pub const EE_GAME_SIZE_gTerrainColorTable: usize = 24;
@@ -270,10 +270,9 @@ struct PathManagerM {
     mLC8: core::ffi::c_long,
 }
 
-/// `EEAIContinentManager`: the vtable pointer, the Rust record.
+/// `EEAIContinentManager`: the Rust record (no vtable since player/tech round 9).
 #[repr(C)]
 struct ContinentManagerM {
-    vptr: *const c_void,
     mRecord: EeAStarCmRecord,
 }
 
@@ -456,6 +455,11 @@ pub fn opt_slot(o: usize, i: u32) -> usize {
 /// `&o->mPlayers[i].mName`.
 pub fn opt_slot_name(o: usize, i: u32) -> usize {
     opt_slot(o, i) + offset_of!(GameOptionsPlayerM, mName)
+}
+
+/// `&player->mName` of an `EEGameOptionsPlayer`.
+pub fn opt_player_name(player: usize) -> usize {
+    player + offset_of!(GameOptionsPlayerM, mName)
 }
 
 /// The C++ class each storage holds, as build/clang/layout.json names it (the tests).

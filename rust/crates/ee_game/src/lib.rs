@@ -308,10 +308,36 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
         world_unit: world_unit_hook,
         after_load: physics::after_load_rust,
+        rts_free_node: |unit| rts::units::ffi::ee_rts_unit_free_node(unit as usize as *mut core::ffi::c_void),
+        rts_reset: |unit| rts::units::ffi::ee_rts_unit_reset(unit as usize as *mut core::ffi::c_void),
+        rts_initialize: |unit, linked| {
+            rts::units::ffi::ee_rts_unit_initialize(
+                unit as usize as *mut core::ffi::c_void,
+                linked as core::ffi::c_long,
+            )
+        },
+        msg_group_command: |group, target, player_id, command, queue| {
+            gamecpp::message::ee_gamecpp_msg_group_command(
+                group as usize as *mut core::ffi::c_void,
+                target as usize as *mut core::ffi::c_void,
+                player_id as core::ffi::c_ulong,
+                command as core::ffi::c_long,
+                queue as core::ffi::c_long,
+            )
+        },
     });
     // the game's list box classes' overrides (ee_ui listobj.rs EeUiListKind: screens list_kinds.rs)
     #[cfg(not(test))]
     ee_ui::listobj::register_list_kinds(screens::list_kinds::virt);
+    // the game's background classes' overrides (ee_ui bgobj.rs EeUiBgKind: screens list_kinds.rs)
+    #[cfg(not(test))]
+    ee_ui::bgobj::register_bg_kinds(screens::list_kinds::bg_virt);
+    // the game's form classes' overrides (ee_ui formobj.rs EeUiFormKind: screens list_kinds.rs)
+    #[cfg(not(test))]
+    ee_ui::formobj::register_form_kinds(screens::list_kinds::form_virt);
+    // the game's control kinds' overrides (ee_ui controlobj.rs EeUiControlKind: the shells', screens list_kinds.rs)
+    #[cfg(not(test))]
+    ee_ui::controlobj::register_control_kinds(screens::list_kinds::control_virt);
     // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
     ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
         new: tech_tree::objects::player_tree_new,

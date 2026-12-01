@@ -117,24 +117,19 @@ ptrdiff_t TR_scroller_call(const EeWonScroller* o, EeWonScrollerCall c, ptrdiff_
 }
 
 // ---- the configured component: each class's own storage, its Rust-object members the tracers' markers
+// the views the game header lost (R6 WON GUI round 50: a label and a splitter are Rust-made without one)
+struct Label : Component {
+    EeWonLabel* mRust;
+    intptr_t Call(EeWonLabelCall c,intptr_t a=0,intptr_t b=0) { return ee_won_label_call(this->mRust,c,a,b,0); }
+    void SetHorzAlign(HorzAlign a) { this->Call(EeWonLabelCall::SetHorzAlign,(intptr_t)a); }
+    void SetWrap(bool w) { this->Call(EeWonLabelCall::SetWrap,w); }
+    void SetAdjustHeightToFitText(bool a) { this->Call(EeWonLabelCall::SetAdjustHeightToFitText,a); }
+};
 static void Mark(Component*) {}
 static void Mark(Button* t) { t->mBtn = (EeWonButton*)Mk(F::Btn); }
 static void Mark(MSButtonBase* t) { t->mMsb = (EeWonMsButton*)Mk(F::MsBtn); }
-static void Mark(MultiListArea* t) { t->mMulti = (EeWonMulti*)Mk(F::Multi); }
-static void Mark(MultiListHeader* t) { t->mHead = (EeWonMHead*)Mk(F::MHead); }
-static void Mark(Scrollbar* t) { t->mRust = (EeWonScrollbar*)Mk(F::Bar); }
-static void Mark(TabCtrl* t) { t->mTab = (EeWonTabCtrl*)Mk(F::Tab); }
-static void Mark(ComboBox* t) { t->mCombo = (EeWonComboBox*)Mk(F::Combo); }
 static void Mark(Dialog* t) { t->mDlg = (EeWonDialog*)Mk(F::Dlg); }
-static void Mark(Label* t) { t->mRust = (EeWonLabel*)Mk(F::Label); }
-static void Mark(ListArea* t) { t->mRust = (EeWonList*)Mk(F::List); }
-static void Mark(InputBox* t) { t->mRust = (EeWonInput*)Mk(F::Input); }
-static void Mark(TextArea* t) { t->mRust = (EeWonText*)Mk(F::Text); }
-static void Mark(TreeArea* t) { t->mTree = (EeWonTree*)Mk(F::Tree); }
 static void Mark(WONButton* t) { t->mWb = (EeWonWonButton*)Mk(F::WonBtn); }
-static void Mark(Splitter* t) { t->mRust = (EeWonSplitter*)Mk(F::Split); }
-static void Mark(ScrollArea* t) { t->mPane = (EeWonScrollPane*)Mk(F::Pane); }
-static void Mark(Scroller* t) { t->mRust = (EeWonScroller*)Mk(F::Scroller); }
 template<class T> static T* Fake()
 {
     alignas(16) static unsigned char sStore[4096];
@@ -235,11 +230,11 @@ int main()
     static const int kTables[] = {
         OrigNs::kButton, OrigNs::kMSButton, OrigNs::kMSArrow, OrigNs::kMSTabButton, OrigNs::kMS3DFrame, OrigNs::kMSCombo,
         OrigNs::kMSScrollbar, OrigNs::kMSEtched, OrigNs::kMSTabCtrl, OrigNs::kMSScrollCont, OrigNs::kMSHeader, OrigNs::kMSListCtrl,
-        OrigNs::kPercent, OrigNs::kScheme, OrigNs::kRect, OrigNs::kRect3D, OrigNs::kImageComp, OrigNs::kScreen, OrigNs::kMultiList,
-        OrigNs::kMultiHeader, OrigNs::kScrollbar, OrigNs::kTabCtrl, OrigNs::kBrowser, OrigNs::kCombo, OrigNs::kDialog,
-        OrigNs::kImageButton, OrigNs::kLabel, OrigNs::kListArea, OrigNs::kInput, OrigNs::kTextArea, OrigNs::kTree, OrigNs::kSimple,
-        OrigNs::kWONButton, OrigNs::kSplitter, OrigNs::kWScrollbar, OrigNs::kWHeader, OrigNs::kWListCtrl, OrigNs::kWFrame,
-        OrigNs::kWCombo, OrigNs::kWTabCtrl, OrigNs::kWScrollCont, OrigNs::kScrollArea, OrigNs::kScroller, OrigNs::kSBScroller,
+        OrigNs::kPercent, OrigNs::kScheme, OrigNs::kRect, OrigNs::kRect3D, OrigNs::kImageComp, OrigNs::kScreen,
+        OrigNs::kBrowser, OrigNs::kDialog,
+        OrigNs::kImageButton, OrigNs::kSimple,
+        OrigNs::kWONButton, OrigNs::kWScrollbar, OrigNs::kWHeader, OrigNs::kWListCtrl, OrigNs::kWFrame,
+        OrigNs::kWCombo, OrigNs::kWTabCtrl, OrigNs::kWScrollCont,
         OrigNs::kStretchCenter, OrigNs::kComponent, OrigNs::kSkin, OrigNs::kFont, OrigNs::kImage, OrigNs::kContainer,
         OrigNs::kStretchImage, OrigNs::kImageFilter};
     EeWonCfgTabHost host = {NULL, HRead, HYes, HYes, HText, HPush, HApply, HFail, HClear, HPeek, Arg};

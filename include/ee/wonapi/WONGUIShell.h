@@ -54,16 +54,7 @@ inline void SafeGetShell(ComponentConfig* cfg, SmartPtr<Component>& out, EeWonSh
 // one shell class over base B, made with the base's arguments BA (of a, b, c): its constructor takes the kind and up
 // to three constructor arguments (the kind's overrides are its layer, shell.rs shell_layer: R6 WON GUI round 45)
 #define WON_SHELL_CLASS(Name,B,BA) class Name : public B, public WONShell { public:     Name(EeWonShellKind k, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) : B BA { this->Make(this, k, a, b, c); } };
-WON_SHELL_CLASS(WONShellComp,Component,())
-WON_SHELL_CLASS(WONShellButton,Button,())
 WON_SHELL_CLASS(WONShellMsButton,MSButtonBase,())
-WON_SHELL_CLASS(WONShellInput,InputBox,())
-WON_SHELL_CLASS(WONShellContainer,Container,())
-WON_SHELL_CLASS(WONShellCombo,ComboBox,())
-WON_SHELL_CLASS(WONShellBar,Scrollbar,(a != 0))
-WON_SHELL_CLASS(WONShellScroller,ScrollbarScroller,())
-WON_SHELL_CLASS(WONShellHeader,MultiListHeader,((MultiListArea*)a))
-WON_SHELL_CLASS(WONShellTab,TabCtrl,())
 WON_SHELL_CLASS(WONShellDialog,Dialog,())
 // WONButton (R6 WONLobby round 24): the shell kind WonButton over Button (shell_won.rs) and the shell of the
 // WONHeaderButton kind. Its own state is the Rust WONButton of round 35 (wonbtnobj.rs: the ten states, the wrapped

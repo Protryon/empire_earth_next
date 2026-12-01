@@ -20,6 +20,10 @@ pub use crate::cp::herd::EeHerdFields;
 pub use crate::cp::objects::EeCpObjects;
 pub use crate::cp::town::EeTownFields;
 pub use crate::scenario::area_fields::EeScenarioAreaFields;
+pub use crate::scenario::elements::{
+    EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger, EeScenarioManagerData,
+    EeScenarioMessages,
+};
 pub use crate::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioMessageFields, EeScenarioObjectFields,
     EeScenarioTriggerFields,
@@ -38,8 +42,9 @@ pub use crate::units::group_obj::EeUnitsGroup;
 pub use crate::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsGhostFields};
 pub use crate::units::physics_save::EeUnitsPhysicsSaved;
 pub use crate::units::player_civ::{EeCivUpgradeList, EeGameCivFields};
+pub use crate::units::player_kind::EeUnitsPlayerKind;
 pub use crate::units::player_objects::{EeRtsUnitBucket, EeUnitsPlayerNames, EeUnitsPlayerObjects};
-pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
+pub use crate::world::map_fields::{EeMapObjects, EeUnitsMapFields, EeUnitsRtsMapFields};
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 pub use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 pub use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
@@ -146,8 +151,8 @@ pub struct EeWorldFields {
     /// "The Scenario Manager"
     pub mScenarioManager: *mut x::EeCxxScenarioManager,
     pub mEnvironmentManager: *mut x::EeCxxEnvironmentManager,
-    /// deleted through slot +0x10; its +0xc is the contagion manager
-    pub mCalamityHelper: *mut x::EeCxxPersistent,
+    /// the saved calamities (its +0xc is the contagion manager)
+    pub mCalamityHelper: *mut x::EeCxxCalamityHelper,
     /// all 1
     pub mUB30: [c_long; 10],
     /// 2

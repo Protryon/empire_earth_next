@@ -1,8 +1,9 @@
 //! A map tile's game side in Rust (game core lane, round 9; was EETile.cpp): the building images' part of the
 //! checksum, the load, the out-of-sync dump and the save, an image's removal, and the terrain type (deep and shallow
 //! water from the tile's height and its corners). Each C++ call or member is a case of the lane B chain
-//! (EEMiniMap.cpp's `EECore9OpB3`); the methods forward here (`ee_gamecpp_tile_*`). The RTSTile base's checksum,
-//! load, dump and save are rts tile.rs', called directly.
+//! (EEMiniMap.cpp's `EECore9OpB3`). The map's Rust calls these bodies directly (`ee_gamecpp_tile_*`; EETile's C++
+//! forwards are gone since the scenario/RTS lane's round 4), and an image's removal from C++. The RTSTile part of the
+//! checksum, load, dump and save is rts tile.rs', called directly.
 //!
 //! Simulation code (RUST_PLAN 2.1): the terrain type's comparisons are the C++'s.
 
@@ -11,7 +12,9 @@
 use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 
-use super::{h, hd, hp, pa, ptr, O, P};
+use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_tile_edit, EeGeTerrainMesh};
+
+use super::{h, hp, pa, ptr, O, P};
 use crate::rts::tile as rts_tile;
 
 /// The RTSTile base's bodies (rts tile.rs) over the FFI (a test build has no C++: its fake)
@@ -39,12 +42,11 @@ fn images(tile: P) -> Vec<P> {
 /// A building image's unit's id.
 fn image_unit_id(d: P) -> c_ulong {
     // SAFETY: the unit's record
-    unsafe { (*crate::gamecpp::records::un_rts(hp(O::MmDoppUnit, d, &[]))).mUnitID }
+    unsafe { (*crate::gamecpp::records::un_rts(crate::gamecpp::records::dop::unit(d))).mUnitID }
 }
 
 /// EETile::GetChecksum: the tile's base checksum plus the unit ids of its building images.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tile_checksum(tile: *const c_void, players: c_ulong) -> c_long {
+pub fn ee_gamecpp_tile_checksum(tile: *const c_void, players: c_ulong) -> c_long {
     let t = tile as P;
     let mut sum: c_long = 0;
     for d in images(t) {
@@ -54,8 +56,7 @@ pub extern "C" fn ee_gamecpp_tile_checksum(tile: *const c_void, players: c_ulong
 }
 
 /// EETile::Load: the tile and its building images from the saved game; the image count's read result.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tile_load(
+pub fn ee_gamecpp_tile_load(
     tile: *mut c_void,
     major: c_ulong,
     minor: c_ulong,
@@ -79,8 +80,7 @@ pub extern "C" fn ee_gamecpp_tile_load(
 }
 
 /// EETile::Dump: the building images' unit ids, then the base state, to the out-of-sync dump.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tile_dump(tile: *const c_void, file: *mut c_void, players: c_ulong) {
+pub fn ee_gamecpp_tile_dump(tile: *const c_void, file: *mut c_void, players: c_ulong) {
     let t = tile as P;
     for (i, d) in images(t).into_iter().enumerate() {
         h(O::TlDumpImage, file as P, &[i as i64, image_unit_id(d) as c_long as i64]);
@@ -98,8 +98,7 @@ pub extern "C" fn ee_gamecpp_tile_remove_image(tile: *mut c_void, image: *mut c_
 }
 
 /// EETile::Save: the tile and its valid building images that belong to it (or to none); the first error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, players: c_ulong) -> c_long {
+pub fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, players: c_ulong) -> c_long {
     let t = tile as P;
     let file_addr = file as usize as i64;
     let mut result = base(|c| rts_tile::save(c, t as usize, file as usize, players));
@@ -107,8 +106,8 @@ pub extern "C" fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, pla
         let kept: Vec<P> = images(t)
             .into_iter()
             .filter(|&d| {
-                h(O::TlImageValid, d, &[]) != 0
-                    && (h(O::TlImageTileNull, d, &[]) != 0 || h(O::MmDoppOnTile, d, &[pa(t)]) != 0)
+                crate::gamecpp::records::dop::is_valid(d)
+                    && (crate::gamecpp::records::dop::tile(d) == 0 || crate::gamecpp::records::dop::tile(d) == t as P)
             })
             .collect();
         result = h(O::TlWriteUlong, file as P, &[kept.len() as c_ulong as i64]) as c_long;
@@ -125,27 +124,23 @@ pub extern "C" fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, pla
 
 /// EETile::SetTerrainType: the terrain type and the mesh's space flag; a tile below sea level becomes deep water when
 /// deep, else shallow water unless three of its corners are dry.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tile_set_terrain_type(
-    tile: *mut c_void,
-    kind: c_long,
-    x: c_long,
-    y: c_long,
-    map: *mut c_void,
-) {
+pub fn ee_gamecpp_tile_set_terrain_type(tile: *mut c_void, kind: c_long, x: c_long, y: c_long, map: *mut c_void) {
     let t = tile as P;
     let m = map as P;
     let mut kind = kind;
-    h(O::TlSetIsSpace, m, &[x as i64, y as i64, (kind == TL_SPACE) as i64]);
-    let height = hd(O::TlHeight, t, &[], &[]);
+    let mesh = super::rast::mesh_of(m) as *mut EeGeTerrainMesh;
+    // SAFETY: the live map's mesh (GETerrainMesh::SetIsSpace)
+    unsafe { ee_ge_tm_tile_edit(mesh, x as c_ulong, y as c_ulong, 6, (kind == TL_SPACE) as c_ulong) };
+    let height = super::map::tile_height(t) as f64;
     if height < 0.0 {
-        if height < -(hd(O::TlMapTileSize, 0, &[], &[]) * 0.75) {
+        if height < -(crate::rts::map::tile_size() as f64 * 0.75) {
             kind = TL_DEEP_WATER;
         } else {
             let mut count: c_long = 0;
             for (cx, cy) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
-                if h(O::TlValidPoint, m, &[cx as i64, cy as i64]) != 0
-                    && hd(O::TlMeshZ, m, &[cx as i64, cy as i64], &[]) >= 0.0
+                // SAFETY: as above (GetIsValidPoint, GetZ)
+                if unsafe { ee_ge_tm_is_valid(mesh, cx as c_ulong, cy as c_ulong, false) }
+                    && unsafe { (*ee_ge_tm_point(mesh, cx as c_ulong, cy as c_ulong)).z } >= 0.0
                 {
                     count += 1;
                 }

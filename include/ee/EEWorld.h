@@ -19,7 +19,8 @@
 #include "rust/sim/records.h"
 
 class ESChecksum;
-class RTSUnit;
+class EEUnit;
+typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 class TSReadWriteLock;
 
 class EEGhostUnit;
@@ -57,31 +58,19 @@ class EEWorld : public EeRtsWorldFields, public EeWorldFields {
 public:
     EEWorld();
     ~EEWorld();                             // (??_G 0x137e2c; dtor 0x137e48)
-    // RTSWorld +0x04 0x147eee (the per-player limit mPlayerPopulationLimit)
-    void UpdatePlayerPopulationLimit(bool inRecount);
-    // 0x138551 (RTSWorld's 0x147f71 deletes the players and the map)
-    void Clear();
+    // Rust's, called directly (rust/game/rts.h ee_rts_world_*, rust/game/gamecpp.h ee_gamecpp_world_*): RTSWorld's
+    // UpdatePlayerPopulationLimit 0x147eee, FlushQueuedPlacements 0x148072, AddUnitEntry 0x1480ad, SetPlayer 0x1481c9;
+    // EEWorld's Clear 0x138551, Reset 0x13bba0, SetNumPlayers 0x13c260 and SetPopulationLimit 0x13c21e (set_count),
+    // PlaceQueuedUnits 0x13c445, ReleaseResourceUser 0x138fe5, AddResourceUser 0x1396f3 and GetResourceUsers 0x139532
+    // (resource_users), ScreenToWorld 0x1395cf, GetPlayerBySlot 0x139670, SetDiplomaticStance 0x1384dd, PauseGame
+    // 0x13a7e8 and UnpauseGame 0x13c964 (pause), RemoveDisconnectedPlayer 0x13bc4a, StartGame 0x139749, ActivateUnit
+    // 0x13b8e8, DeactivateUnit 0x13b965, ResortUnit 0x13c105 (resort), RecordStatistics 0x13a845 (gamecpp world_stats.rs).
     void GetChecksum(ESChecksum& ioChecksum);   // 0x1394e7 (RTSWorld's 0x147faf: "RTSWorld", mNumPlayers)
-    // 0x13bba0 (RTSWorld's 0x1480d1)
-    void Reset();
-    void ResortUnit(RTSUnit* inUnit);       // 0x13c105 (re-sorts the unit's complex unit in its column list; EEUnit::MoveTo)
     void SetCameraTransformation(const GETransformation& inTransformation);  // 0x13c1d5 (RTSWorld's 0x14810b: mTransformation, mLine)
-    // 0x13c260 (RTSWorld's 0x1481ee, then UpdatePlayerPopulationLimit(true))
-    void SetNumPlayers(unsigned long inNumPlayers);
-    // 0x13c21e (RTSWorld's 0x148202: mPopulationLimit = inLimit)
-    void SetPopulationLimit(unsigned long inLimit);
-    // 0x13c445
-    void PlaceQueuedUnits();
     void GameSpeedChanged();                // 0x13cdb9
     // RTSWorld's non-virtual members (provisional names unless stated)
     unsigned long GetNumPlayers() const { return this->mNumPlayers; }  // (the diplomacy form reads it through a temporary, EEUIEDSOpen 0x1d4165)
     EEPlayer* GetPlayer(unsigned long inIndex) const { return this->mPlayers[inIndex]; }  // (likewise)
-    // 0x148072 (no arguments; EESELoadThread Handle403 under the write lock; provisional name)
-    void FlushQueuedPlacements();
-    // 0x1480ad: references the unit, push_back into the placement queue
-    void AddUnitEntry(RTSUnit* inUnit, RTSUnit* inInsertAfter);
-    // 0x1481c9: deletes the old player unless it is the same
-    void SetPlayer(long inIndex, EEPlayer* inPlayer);
     // inline (its refused copy, COMDAT 0x11428f `mov eax, [ecx+0xbc]`, closes EEROTerrain.cpp: the coloured
     // rectangles' erase; provisional name)
     EEMap* GetMap() { return this->mMap; }
@@ -98,26 +87,11 @@ public:
     // 0x139589: a test of map tile (inX, inY) (the teleport calamity refuses a location where it holds)
     // (provisional name)
     bool IsTileBlocked(unsigned long inX, unsigned long inY);
-    // 0x138fe5 / 0x1396f3: inUnit leaves / joins a world list (EEComplexUnit::SetGatheredResource's mShadowScale)
-    // (provisional name)
-    void ReleaseResourceUser(EEUnit* inUnit);
-    void AddResourceUser(EEUnit* inUnit);
-    // 0x1395cf: inPoint (a screen location) as a GE3DPoint for the camera transformation (EEACalamity; provisional
-    // name)
-    void ScreenToWorld(const GE2DPoint& inPoint, GE3DPoint& outPoint);
     EEUnit* GetUnit(unsigned long inUnitID);    // 0x14804f (RTSWorld's): by id (its top byte is the player); 0 if none
-    // 0x139670: the player whose +0x464 is inSlot, 0 if none
-    EEPlayer* GetPlayerBySlot(unsigned char inSlot);
     // inline: the chat log evaluates it before the entry it is compared with (0x1d3608)
     EEPlayer* GetCurrentPlayer() { return this->mPlayers[this->mCurrentPlayer]; }
     // 0x1391f2 (EEMResign: (0, player id); bool: the callee's `cmp byte`; provisional name)
     void RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID);   // out of line: the test profile's harness hook
-    // 0x1384dd (EEMSetDiplomaticStance; provisional name)
-    void SetDiplomaticStance(unsigned long inPlayerID, long inOther, long inStance);
-    // 0x13a7e8 (pauses a single-player game; 2: already paused; provisional name)
-    long PauseGame();
-    // 0x13bc4a (EEServer::ExecuteRemovePlayer: a player left; provisional name)
-    void RemoveDisconnectedPlayer(unsigned long inPlayer);
     // inline: EEMGameSpeed::Execute (0xbefb9) stores the speed and calls slot +0x2c through the vtable (provisional
     // name)
     void SetGameSpeed(float inSpeed) { this->mGameSpeed = inSpeed; this->GameSpeedChanged(); }
@@ -126,16 +100,6 @@ public:
     // inline: its COMDAT 0x1cedbe follows its first user EETechTreeEpoch::GetCost (the vector's operator[]
     // expanded) (provisional name)
     EEGameVariant* GetGameVariant() { return gGameVariants[this->mGameOptions.mVariant]; }
-    // 0x13c964 (returns 0)
-    long UnpauseGame();
-    // 0x139749 (EEDataPreLoading::LoadGame; provisional name)
-    void StartGame(EEGameState* inState, bool inLocked);
-    // 0x13b8e8 (EEUnit::SetHitPoints: a dead unit of a +0x312 class) (provisional name)
-    void ActivateUnit(EEComplexUnit* inUnit);
-    // 0x13b965 (EEUnit::Remove) (provisional name)
-    void DeactivateUnit(EEComplexUnit* inUnit);
-    // 0x139532 (EEUGBuildRepair::FindNextWork: below 1, a gather goal) (provisional name)
-    unsigned long GetResourceUsers(EEUnit* inUnit);
     void SetScenarioManager(EEScenarioManager* inManager);       // 0x13a237 (+0xb24; 0x1a594e: a new 0x23c-byte one)
     void SetEnvironmentManager(EEEnvironmentManager* inManager); // 0x13c1e3 (+0xb28; 0x1a596d: a new 0x5c-byte one)
     void CreateInfluenceTable(EEMap* inMap);    // 0x13a255: SetInfluenceTable(new EEInfluenceTable(inMap, mNumPlayers))
@@ -143,7 +107,6 @@ public:
     void ApplyShareBonus();                 // 0x138304 (the +0xb20 population bonus of the players)
     void SetMap(EEMap* inMap);              // 0x13a1fb (deletes the old map through its vtable)
     void CreateMiniMap(EEGameState* inState);
-    void RecordStatistics();                // 0x13a845 (the end-of-game scores into mStatistics)
     void RemoveShareBonus();
 
     // +0x0d8 the statistics history (the end-of-game records): Rust's (ee_game gamecpp stats_history.rs)

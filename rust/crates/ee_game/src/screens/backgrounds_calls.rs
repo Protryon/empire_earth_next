@@ -158,7 +158,7 @@ fn cut_cells(c: &mut impl Cpp, bg: usize, screen: usize) -> i64 {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::frame::EeScreensFramePiece;
     use crate::screens::game_cpp::Ffi;
 

@@ -99,3 +99,36 @@ pub fn ug_state_clear() {
         core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gGameState).cast(),
     );
 }
+
+/// `gWorld.UnpauseGame()` (game core 24: was EEScreens.cpp's shim).
+pub fn sc_cl_unpause() {
+    crate::gamecpp::world::ee_gamecpp_world_pause(false);
+}
+
+/// `gWorld.SetNumPlayers(gWorld.mMaxPlayers)` (game core 24: was EEUserInterface.cpp's shim).
+pub fn ug_max_players() {
+    let max = crate::gamecpp::records::world(world() as usize).mMaxPlayers;
+    crate::gamecpp::world::ee_gamecpp_world_set_count(world(), false, max as core::ffi::c_ulong);
+}
+
+/// `gWorld.Clear()` (game core 24: was EEUserInterface.cpp's shim).
+pub fn ug_world_clear() {
+    crate::gamecpp::world::clear_g_world();
+}
+
+/// `gGamePreferences.Save()` (game core 24: was EEScreens.cpp's shim; nonzero -> true, as the C++ `bool` return).
+pub fn preferences_save() -> bool {
+    crate::gamecpp::preferences::save_g_prefs() != 0
+}
+
+/// `(int32_t)gGamePreferences.Save()` (game core 24: was EEScreens.cpp's shim).
+pub fn sc_preferences_save() -> i32 {
+    crate::gamecpp::preferences::save_g_prefs() as i32
+}
+
+/// `EESetGameViewRectangle(GERectangle(left, top, right, bottom))` (game core 24: was EEScreens.cpp's shim).
+pub fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) {
+    let r = ee_base::math::types::GeRectangle { bottom, left, right, top };
+    // SAFETY: a live rectangle for the call
+    unsafe { crate::gamecpp::startup::ee_gamecpp_startup_game_view(&r) };
+}

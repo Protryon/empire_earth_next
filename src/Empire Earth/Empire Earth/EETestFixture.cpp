@@ -77,6 +77,7 @@
 #include "ee/EEMiniMap.h"
 #include "ee/EECPTrace.h"
 #include "ee/EEUIShell.h"
+#include "ee/EEUIFMainGame.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEAreaEffect.h"
 #include "rust/game/sim_driver.h"
@@ -89,11 +90,6 @@
 #include "lle/GEText.h"
 #include "lle/UIBitmap.h"
 #include "lle/FSChunk.h"
-#include "ee/EESMArea.h"
-#include "ee/EESMCondition.h"
-#include "ee/EESMEffect.h"
-#include "ee/EESMObject.h"
-#include "ee/EESMTrigger.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EESaveLoad.h"
 #include "ee/EESEARust.h"
@@ -103,6 +99,7 @@
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEPSaveGameHeader.h"
+#include "ee/EEPersistentTag.h"
 #include "ee/EESELoadThread.h"
 #include "ee/EECivilizationManager.h"
 #include "ee/EECBUIListBox.h"
@@ -157,18 +154,18 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::SelectControl:
         return Handle(kMainGameSelectUnits < FORM->GetControlCount() ? dynamic_cast<EEUICSelectUnits*>(FORM->GetControl(kMainGameSelectUnits)) : NULL);
     case EeFixtureOp::PlayerUnit: return Handle(As<EEPlayer>(c->h)->GetUnit((unsigned long)i[0]));
-    case EeFixtureOp::CanDelete: return u->CanDelete() ? 1 : 0;
-    case EeFixtureOp::Distance: c->f[0] = u->DistanceSquared3D(GE3DPoint(c->f[0], c->f[1], c->f[2]));
+    case EeFixtureOp::CanDelete: return ee_units_cu_body(EE_UNITS_CU_DO_CAN_DELETE, u, 0, 0, 0) != 0 ? 1 : 0;
+    case EeFixtureOp::Distance: c->f[0] = ee_units_uc_rest_f(EE_UNITS_UC_DO_R_DISTANCE_3D, NULL, u, 0, c->f[0], c->f[1], c->f[2]);
         return 0;
     case EeFixtureOp::CanGather: return u->CanGather(As<EEUnit>(c->h2), i[0], i[1], i[2] != 0, i[3] != 0) ? 1 : 0;
     case EeFixtureOp::CanGetTo: return gContinentManager.CanGetTo(u, i[0], i[1]) ? 1 : 0;
     case EeFixtureOp::SeenBy: return EECombatIsSeenBy(As<EEUnit>(c->h), As<EEPlayer>(c->h2), true) ? 1 : 0;
-    case EeFixtureOp::PatrolAction: return u->mUnitClass->FindAction(kActionGetNextPatrolPoint) != NULL ? 1 : 0;
+    case EeFixtureOp::PatrolAction: return reinterpret_cast<EEUnitAction*>(static_cast<uintptr_t>( ee_units_script_find(reinterpret_cast<uintptr_t>(u->mUnitClass->mAIScript), (int32_t)kActionGetNextPatrolPoint))) != NULL ? 1 : 0;
     case EeFixtureOp::LastQueued: return u->mGoalQueues.empty() || u->mGoalQueues[0].mGoals.empty() ? 0 : Handle(u->mGoalQueues[0].mGoals.back());
     case EeFixtureOp::CalamityCount: return CALAMITIES != NULL ? (int64_t)CALAMITIES->GetCalamityClassCount() : 0;
     // ---- the compound operations' finer ones (compound.rs)
     case EeFixtureOp::FxMessageType: return As<NEMessage>(c->h)->GetType();
-    case EeFixtureOp::FxMessageLocal: return gWorld.GetCurrentPlayer() != NULL && gWorld.GetPlayerBySlot(As<NEMessage>(c->h)->GetOriginatingSlot()) == gWorld.GetCurrentPlayer();
+    case EeFixtureOp::FxMessageLocal: return gWorld.GetCurrentPlayer() != NULL && ee_gamecpp_world_player_by_slot(&gWorld, As<NEMessage>(c->h)->GetOriginatingSlot()) == gWorld.GetCurrentPlayer();
     case EeFixtureOp::FxScreenCount: return gUIManager->GetRasterizer()->GetScreenCount();
     case EeFixtureOp::FxWindowAt: return Handle(gUIManager->GetRasterizer()->GetWindow((unsigned long)i[0]));
     case EeFixtureOp::FxWindowWidth: return ee_ge_win_size(As<GEWindow>(c->h)->mRust, false);   // the game's (logical) pixels: the pointer's
@@ -213,7 +210,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxPickUnit: return Handle(gUnitPicker.PickUnitUnreferenced(GE2DPoint(c->f[0], c->f[1]), (long)i[0]));
     case EeFixtureOp::FxPointUnitOrTile: return EEPointUnitOrTile(GE2DPoint(c->f[0], c->f[1]), *(EETile**)&c->h2, *(GE3DPoint*)&c->f[2], true);
     case EeFixtureOp::FxTileSeenByLocal: return As<EETile>(c->h)->IsSeenBy(gWorld.GetCurrentPlayer());
-    case EeFixtureOp::FxNearestTown: return Handle(u->FindNearestTown());
+    case EeFixtureOp::FxNearestTown: return Handle(reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, u, 0, 0, 0))));
     case EeFixtureOp::FxGoalKind: return As<EEUnitGoal>(c->h)->mKind;
     case EeFixtureOp::FxGoalGatherResource: return Handle(GOAL->GetGatherResource());
     case EeFixtureOp::FxGoalAttackTarget: return Handle(GOAL->GetAttackTarget());
@@ -259,22 +256,22 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxCompRootWindow: return Handle(As<WONAPI::Component>(c->h)->GetRootWindow());
     case EeFixtureOp::FxCompNextSibling: return Handle(As<WONAPI::Component>(c->h)->GetNextSibling(true));
-    case EeFixtureOp::FxAsLabel: return Handle(WONAPI::WONCompCast<WONAPI::Label>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsLabel: return Handle(WONAPI::WONMadeCast(As<WONAPI::Component>(c->h), EeWonMadeClass::Label));
     case EeFixtureOp::FxAsButton: return Handle(WONAPI::WONCompCast<WONAPI::Button>(As<WONAPI::Component>(c->h)));
-    case EeFixtureOp::FxAsListArea: return Handle(WONAPI::WONCompCast<WONAPI::ListArea>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsListArea: return Handle(WONAPI::WONMadeCast(As<WONAPI::Component>(c->h), EeWonMadeClass::ListArea));
     case EeFixtureOp::FxAsContainer: return Handle(WONAPI::WONCompCast<WONAPI::Container>(As<WONAPI::Component>(c->h)));
     case EeFixtureOp::FxContainerFront: return Handle(As<WONAPI::Container>(c->h)->GetFrontChild());
-    case EeFixtureOp::FxLabelHasText: return As<WONAPI::Label>(c->h)->mWrappedText.get() != NULL;
-    case EeFixtureOp::FxLabelTextLen: return (int64_t)As<WONAPI::Label>(c->h)->mWrappedText->GetText().length();
-    case EeFixtureOp::FxLabelTextAt: return (unsigned short)As<WONAPI::Label>(c->h)->mWrappedText->GetText().at((int)i[0]);
+    case EeFixtureOp::FxLabelHasText: return ee_won_label_made_text(As<WONAPI::Component>(c->h)) != NULL;
+    case EeFixtureOp::FxLabelTextLen: return (int64_t)((WONAPI::WrappedText*)ee_won_label_made_text(As<WONAPI::Component>(c->h)))->GetText().length();
+    case EeFixtureOp::FxLabelTextAt: return (unsigned short)((WONAPI::WrappedText*)ee_won_label_made_text(As<WONAPI::Component>(c->h)))->GetText().at((int)i[0]);
     case EeFixtureOp::FxButtonTextLen: return (int64_t)As<WONAPI::Button>(c->h)->GetText().length();
     case EeFixtureOp::FxButtonTextAt: return (unsigned short)As<WONAPI::Button>(c->h)->GetText().at((int)i[0]);
     case EeFixtureOp::FxButtonActivate: As<WONAPI::Button>(c->h)->Fn2F3440();   // Button::Activate
         return 0;
-    case EeFixtureOp::FxListSelItem: return Handle(As<WONAPI::ListArea>(c->h)->GetSelItem());
-    case EeFixtureOp::FxListItemCount: return As<WONAPI::ListArea>(c->h)->GetNumItems();
-    case EeFixtureOp::FxListItemPos: return As<WONAPI::ListArea>(c->h)->GetItemPos(As<WONAPI::ListItem>(c->h2));
-    case EeFixtureOp::FxListSetSel: As<WONAPI::ListArea>(c->h)->SetSelItem((int)i[0], true);
+    case EeFixtureOp::FxListSelItem: return Handle((WONAPI::ListItem*)WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SelItem));
+    case EeFixtureOp::FxListItemCount: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::NumItems);
+    case EeFixtureOp::FxListItemPos: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::GetItemPos, (intptr_t)As<WONAPI::ListItem>(c->h2));
+    case EeFixtureOp::FxListSetSel: WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SetSelItemAt, (int)i[0], true);
         return 0;
     case EeFixtureOp::FxLobbyShown: return EELobbyIsShown() ? 1 : 0;
     case EeFixtureOp::FxLobbyScreenType: return WONAPI::LobbyGetGameScreenType();
@@ -321,6 +318,16 @@ static const bool sEETestFixtureRegistered = (gEETestFixtureConfigure = EETestFi
 // are answered by sim_ops.rs itself (the toolkit's Rust objects, the records, the Rust bodies the C++ forwarded to).
 
 #define P64(x) ((int64_t)(intptr_t)(x))
+// a form's class name as typeid gave it (UIForm's family has no vtable since LLE/UI round 10: its kind)
+static const char* EEFixtureFormTypeName(UIForm* inForm)
+{
+    switch (inForm->GetKind()) {
+    case EeUiFormKind::MainGame: return typeid(EEUIFMainGame).name();
+    case EeUiFormKind::ScenarioEditor: return typeid(EEUIFScenarioEditor).name();
+    case EeUiFormKind::Shell: return typeid(EEUIShellForm).name();
+    default: return typeid(UIForm).name();
+    }
+}
 #define UF ((UIForm*)p)
 #define CTL ((UIControl*)p)
 #define PL ((EEPlayer*)p)
@@ -355,7 +362,7 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
         break;
     // the capture and its sweeps
     case O::PhysicsRandom: return gPhysics != NULL ? P64(&gPhysics->mRandom) : 0;
-    case O::GroupCommandSweep: EEGroupCommandSweep();
+    case O::GroupCommandSweep: ee_units_group_command_sweep();
         break;
     case O::MiniMapSnapshot: ee_app_capture_minimap_snapshot(gMiniMap->mRust, gMiniMap->mPixels, gMiniMap->mPixelsPerRow);
         break;
@@ -402,7 +409,7 @@ extern "C" const char* ee_simcpp_sim_text(EeSimDriverSim inOp, uintptr_t p, int6
     static std::string sText;
     switch (inOp) {
     case O::ShellKindName: return (sText = ee_screens_shell_name(((EEUIShell*)p)->mState)).c_str();
-    case O::FormTypeName: return (sText = typeid(*UF).name()).c_str();
+    case O::FormTypeName: return (sText = EEFixtureFormTypeName(UF)).c_str();
     default: break;
     }
     return NULL;
@@ -488,7 +495,6 @@ std::string sText;                          // the last text answered (the UI th
 
 }   // namespace
 
-
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define ED ((EEUIFScenarioEditor*)p)
 #define CTL ((UIControl*)p)
@@ -499,10 +505,6 @@ std::string sText;                          // the last text answered (the UI th
 #define ACT ((EEAction*)p)
 #define RUST static_cast<EEARust*>(ACT)
 #define SM ((EEScenarioManager*)p)
-#define TR ((EESMTrigger*)p)
-#define EF ((EESMEffect*)p)
-#define CO ((EESMCondition*)p)
-#define AR ((EESMArea*)p)
 #define PL ((EEPlayer*)p)
 #define UN ((EEUnit*)p)
 #define GH ((EEGhostUnit*)p)
@@ -637,75 +639,12 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::GhostSetTransformation: GH->mTransformation = *(const GETransformation*)a[0];
         break;
-    case O::GhostLocationToTile: GH->mUnitClass->LocationToTile(GE3DPoint(f[0], f[1], f[2]), GH->mTileX, GH->mTileY);
+    case O::GhostLocationToTile: { GE3DPoint theAt(f[0], f[1], f[2]); ee_units_uck_dispatch(EE_UNITS_BODY_LOCATION_TO_TILE, GH->mUnitClass, NULL, EEUnitClass::H(&theAt), (int64_t)EEUnitClass::H(&GH->mTileX), (int64_t)EEUnitClass::H(&GH->mTileY), NULL); }
         break;
     // the scenario manager
-    case O::SmTimedCount: return (unsigned long)ee_scenario_timed_count(SM->mTimedEffects);
-    case O::SmTimedEffect: return ee_scenario_timed_at(SM->mTimedEffects, (unsigned long)a[0]).mEffectIndex;
-    case O::SmTimedTime: return ee_scenario_timed_at(SM->mTimedEffects, (unsigned long)a[0]).mTime;
     case O::NamesNew: return P64(new std::vector<UWideString>());
     case O::NamesCount: return NM->size();
     case O::NamesFree: delete NM;
-        break;
-    case O::SmFindCondition: return P64(SM->FindConditionByID((long)a[0]));
-    case O::SmFindEffect: return P64(SM->FindEffectByID((long)a[0]));
-    case O::SmFindObject: return P64(SM->FindObjectByID((long)a[0]));
-    case O::SmGetTrigger: return P64(SM->GetTrigger((unsigned long)a[0]));
-    case O::SmGetObject: return P64(SM->GetScenarioObject((unsigned long)a[0]));
-    case O::SmGetArea: return P64(SM->GetArea((unsigned long)a[0]));
-    case O::SmClearImportErrors: SM->mImportErrors.clear();
-        break;
-    case O::SmImportErrorCount: return SM->mImportErrors.size();
-    case O::SmAddTimedEffect: ee_scenario_timed_add(SM->mTimedEffects, (long)a[0], (unsigned long)a[1], false);
-        break;
-    case O::SmNewEntry: SM->NewEntry((unsigned long)a[0]);
-        break;
-    case O::SmDeleteEntry: return SM->DeleteEntry((unsigned long)a[0], (unsigned long)a[1]);
-    case O::SmDuplicateEntry: SM->DuplicateEntry((unsigned long)a[0], (unsigned long)a[1]);
-        break;
-    case O::TriggerConditionCount: return TR->mConditions.size();
-    case O::TriggerConditionAt: return P64(TR->mConditions[a[0]]);
-    case O::TriggerEffectCount: return TR->mEffects.size();
-    case O::TriggerEffectAt: return P64(TR->mEffects[a[0]]);
-    case O::TriggerGetConditionCount: return TR->GetConditionCount();
-    case O::TriggerGetConditionAt: return P64(TR->GetConditionAt((unsigned long)a[0]));
-    case O::TriggerGetEffectCount: return TR->GetEffectCount();
-    case O::TriggerGetEffectAt: return P64(TR->GetEffectAt((unsigned long)a[0]));
-    case O::TriggerSetIsOn: TR->SetIsOn(a[0] != 0);
-        break;
-    case O::TriggerSetIsLooping: TR->SetIsLooping(a[0] != 0);
-        break;
-    case O::TriggerSetConditionDuration: TR->SetConditionDuration((unsigned long)a[0]);
-        break;
-    case O::TriggerSetName: TR->SetName(UWideString(s));
-        break;
-    case O::TriggerSetText: TR->mText = UWideString(s);
-        break;
-    case O::ConditionSetChatText: CO->mChatText = s;
-        break;
-    case O::EffectSetDescription: EF->mDescription = s;
-        break;
-    case O::EffectSetMessage: EF->mMessage = s;
-        break;
-    case O::EffectSetNewName: EF->mNewName = s;
-        break;
-    case O::EffectObjectCount: return EF->mObjects.size();
-    case O::EffectObjectAt: return EF->mObjects[a[0]];
-    case O::EffectClearObjects: EF->mObjects.clear();
-        break;
-    case O::EffectPushObject: EF->mObjects.push_back((unsigned long)a[0]);
-        break;
-    case O::ObjectUnitCount: return ((EESMObject*)p)->GetUnitCount();
-    case O::ObjectUnitAt: return ((EESMObject*)p)->GetUnitAt((unsigned long)a[0]);
-    case O::AreaSelectMode: return AR->GetSelectMode();
-    case O::AreaHasRectangle: return AR->GetHasRectangle();
-    case O::AreaRect: return P64(&AR->GetRect());
-    case O::AreaHasAnchor: return AR->GetHasAnchor();
-    case O::AreaAnchorX: return AR->GetAnchor().GetX();
-    case O::AreaAnchorY: return AR->GetAnchor().GetY();
-    case O::AreaSetRectangle: AR->SetRectangle(GERectangle(f[0], f[1], f[2], f[3]));
-        break;
-    case O::AreaSetAnchor: AR->SetAnchor(U2DPoint<long>((long)a[0], (long)a[1]));
         break;
     // the files and the save
     case O::SpecNew: return P64(new FSFileSpec());
@@ -724,17 +663,11 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::MemLoad: return MF->Load(*(FSFileSpec*)a[0]);
     case O::MemLength: return MF->GetLength(*(unsigned long*)a[0]);
-    case O::HeaderNew: return P64(new EEPSaveGameHeader());
-    case O::HeaderLoad: return ((EEPSaveGameHeader*)p)->Load(kSaveGameMajorVersion, kSaveGameMinorVersion, *(FSMemoryFile*)a[0]);
-        break;
-    case O::PersistentTag: return ((FSPersistent*)p)->GetTagID();
-    case O::PersistentFree: delete (FSPersistent*)p;
-        break;
     case O::ChunkNew: return P64(new FSChunk());
     case O::ChunkFree: delete (FSChunk*)p;
         break;
     case O::ChunkSavePersistent:
-        return ((FSChunk*)p)->SavePersistentToChunk(kSaveGameMajorVersion, kSaveGameMinorVersion, (FSPersistent*)a[0]);
+        return ((FSChunk*)p)->SavePersistentToChunk(kSaveGameMajorVersion, kSaveGameMinorVersion, (EEPersistent*)a[0]);
     case O::ChunkSaveToFile: return ((FSChunk*)p)->SaveChunkToFile(*(FSMemoryFile*)a[0]);
     case O::ChunkLoadFromFile: return ((FSChunk*)p)->LoadChunkFromFile(*(FSMemoryFile*)a[0]);
     // the civilization builder (sed_civ.rs)
@@ -786,26 +719,10 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     case O::PlayerName: return (sText = (const char*)PL->mName).c_str();
     case O::PlayerCivilizationFile: return (sText = (const char*)PL->mCivilizationFile).c_str();
     case O::NamesAt: return (sText = (const char*)(*NM)[a]).c_str();
-    case O::SmImportError: return (sText = (const char*)SM->mImportErrors[a]).c_str();
     case O::SmMediaSection: return (sText = (const char*)SM->mMediaStrings.GetSection((unsigned long)a)).c_str();
-    case O::SmExportFileName: return (sText = (const char*)SM->mExportFileName).c_str();
-    case O::TriggerName: return (sText = (const char*)TR->mName).c_str();
-    case O::TriggerText: return (sText = (const char*)TR->mText).c_str();
-    case O::ConditionName: return (sText = (const char*)CO->mName).c_str();
-    case O::ConditionText: return (sText = (const char*)CO->mText).c_str();
-    case O::ConditionChatText: return (sText = (const char*)CO->mChatText).c_str();
-    case O::EffectName: return (sText = (const char*)EF->mName).c_str();
-    case O::EffectText: return (sText = (const char*)EF->mText).c_str();
-    case O::EffectMessage: return (sText = (const char*)EF->mMessage).c_str();
-    case O::EffectNewName: return (sText = (const char*)EF->mNewName).c_str();
-    case O::EffectFileName: return (sText = (const char*)EF->mFileName).c_str();
-    case O::EffectDescription: return (sText = (const char*)EF->mDescription).c_str();
-    case O::ObjectName: return (sText = (const char*)((EESMObject*)p)->mName).c_str();
-    case O::AreaName: return (sText = (const char*)AR->GetName()).c_str();
-    case O::AreaText: return (sText = (const char*)AR->GetText()).c_str();
     case O::StartupPath: return (sText = (const char*)(gStartupVolume + gStartupDirectory)).c_str();
     case O::SaveTextName: return (sText = (const char*)GetSaveTextName(UString(s), a != 0)).c_str();
-    case O::UiFormTypeName: return (sText = typeid(*UF).name()).c_str();
+    case O::UiFormTypeName: return (sText = EEFixtureFormTypeName(UF)).c_str();
     case O::WideText: return (sText = (const char*)*(UWideString*)p).c_str();
     case O::EditorSaveName:
         return (sText = (const char*)GetSaveTextName(UString("EEQuickSave") + gScenarioExtension, true)).c_str();

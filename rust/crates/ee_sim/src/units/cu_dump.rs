@@ -239,7 +239,7 @@ pub fn describe<H: CuHost + ?Sized>(h: &mut H, unit: u64, text: u64) {
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
     use std::os::raw::c_void;

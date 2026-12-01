@@ -4,8 +4,8 @@
 //! ([`ee_world_record_bases_check`]), so a view may read a record at its head's offset instead of a layout entry.
 
 use ee_base::record_head::{
-    self, EeRecordBase, FSPersistentHead, NESynchronousCommunicationsHead, RecordBase, TSLockableHead,
-    UReferenceCounterHead, VTablePointer,
+    self, EeRecordBase, NESynchronousCommunicationsHead, RecordBase, TSLockableHead, UReferenceCounterHead,
+    VTablePointer,
 };
 
 use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -21,27 +21,21 @@ use crate::tech::area_effect::{
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::units::player_civ::EeGameCivFields;
 use crate::units::player_events::EeUnitsPlayerEventList;
+use crate::units::player_kind::EeUnitsPlayerKind;
 use crate::units::player_objects::{EePlayerUnitBuckets, EeUnitsPlayerNames, EeUnitsPlayerObjects};
 use crate::units::player_stats::EeUnitsPlayerStatistics;
-use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
+use crate::world::map_fields::{EeMapObjects, EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 ee_base::record_head! {
-    /// `RTSUnit : UReferenceCounter, EeUnitsRtsUnitFields`.
-    pub struct RtsUnitHead for "RTSUnit" {
-        head { counter: UReferenceCounterHead }
-        records { fields: EeUnitsRtsUnitFields }
-    }
-}
-
-ee_base::record_head! {
-    /// `EEUnit : RTSUnit, EeUnitsUnitFields` (RTSUnit has no members outside its record).
+    /// `EEUnit : RTSUnitReferenceCount, EeUnitsRtsUnitFields, EeUnitsUnitFields` (units round 19: RTSUnit folded in,
+    /// no vtable; the count was UReferenceCounter's, a C `unsigned long`).
     pub struct UnitHead for "EEUnit" {
-        head { rts: RtsUnitHead }
-        records { fields: EeUnitsUnitFields }
+        head { reference_count: core::ffi::c_ulong }
+        records { rts: EeUnitsRtsUnitFields, fields: EeUnitsUnitFields }
     }
 }
 
@@ -53,8 +47,8 @@ ee_base::record_head! {
     }
 }
 
-/// `EeUnitsRtsUnitFields` in every unit object (`RTSUnit`, `EEUnit`, `EEComplexUnit`: RTSUnit is at offset 0).
-pub const RTS_UNIT_FIELDS: usize = std::mem::offset_of!(RtsUnitHead, fields);
+/// `EeUnitsRtsUnitFields` in every unit object (`EEUnit`, `EEComplexUnit`).
+pub const RTS_UNIT_FIELDS: usize = std::mem::offset_of!(UnitHead, rts);
 /// `EeUnitsUnitFields` in an `EEUnit` (or `EEComplexUnit`).
 pub const UNIT_FIELDS: usize = std::mem::offset_of!(UnitHead, fields);
 /// `EeUnitsComplexUnitFields` in an `EEComplexUnit`.
@@ -74,22 +68,23 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EEUnitClassUpgrade : EeUnitsUnitClassUpgradeLinks, EeUnitsUnitClassUpgradeFields` (virtual: a vtable first).
+    /// `EEUnitClassUpgrade : EeUnitsUnitClassUpgradeLinks, EeUnitsUnitClassUpgradeFields` (no vtable since
+    /// player/tech round 9).
     pub struct UnitClassUpgradeHead for "EEUnitClassUpgrade" {
-        head { vptr: VTablePointer }
         records { links: EeUnitsUnitClassUpgradeLinks, fields: EeUnitsUnitClassUpgradeFields }
     }
 }
 
 ee_base::record_head! {
-    /// `EEPlayer : EeUnitsRtsPlayerFields, EeUnitsPlayerSaved, EeUnitsPlayerFields, EeUnitsPlayerObjects,
-    /// EeUnitsPlayerNames` (virtual: a vtable first), then its four members, each a record (player/tech round 8:
+    /// `EEPlayer : EeUnitsPlayerKind, EeUnitsRtsPlayerFields, EeUnitsPlayerSaved, EeUnitsPlayerFields,
+    /// EeUnitsPlayerObjects, EeUnitsPlayerNames` (player/tech round 9: no vtable, its kind where the vtable pointer
+    /// was), then its four members, each a record (player/tech round 8:
     /// `mUnitBuckets`, `mCivilization`, `mSavedGroups`, `mEvents`): the whole class, so `size_of::<PlayerHead>()` is
     /// `sizeof(EEPlayer)` ([`PLAYER_SIZE`], checked at start-up). Rust reads a player's records at these offsets
     /// (`PlayerView`, `objects_of`).
     pub struct PlayerHead for "EEPlayer" {
-        head { vptr: VTablePointer }
         records {
+            kind: EeUnitsPlayerKind,
             rts: EeUnitsRtsPlayerFields,
             saved: EeUnitsPlayerSaved,
             fields: EeUnitsPlayerFields,
@@ -104,10 +99,10 @@ ee_base::record_head! {
 }
 
 impl Default for PlayerHead {
-    /// a null vtable pointer and default records (the test fakes embed a head at offset 0)
+    /// a plain kind and default records (the test fakes embed a head at offset 0)
     fn default() -> Self {
         PlayerHead {
-            vptr: VTablePointer(std::ptr::null()),
+            kind: Default::default(),
             rts: Default::default(),
             saved: Default::default(),
             fields: Default::default(),
@@ -139,11 +134,10 @@ pub const CP_FIELDS: usize = std::mem::offset_of!(ComputerPlayerHead, fields);
 pub const CP_OBJECTS: usize = std::mem::offset_of!(ComputerPlayerHead, objects);
 
 ee_base::record_head! {
-    /// `EEMap : FSPersistent, EeUnitsRtsMapFields, EeUnitsMapFields` (the original's RTSMap folded in). The views read
-    /// a map's records at these offsets (`MapView`).
+    /// `EEMap : EeUnitsRtsMapFields, EeUnitsMapFields, EeMapObjects` (the original's RTSMap folded in; no vtable since
+    /// FSPersistent left it). The views read a map's records at these offsets (`MapView`).
     pub struct MapHead for "EEMap" {
-        head { persistent: FSPersistentHead }
-        records { rts: EeUnitsRtsMapFields, fields: EeUnitsMapFields }
+        records { rts: EeUnitsRtsMapFields, fields: EeUnitsMapFields, objects: EeMapObjects }
     }
 }
 
@@ -162,17 +156,15 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EECalamity : FSRestorable, EeCalamityFields, EeCalamityLinks` (FSRestorable is its vtable pointer).
+    /// `EECalamity : EeCalamityFields, EeCalamityLinks` (no vtable since units round 19).
     pub struct CalamityHead for "EECalamity" {
-        head { vptr: VTablePointer }
         records { fields: EeCalamityFields, links: EeCalamityLinks }
     }
 }
 
 ee_base::record_head! {
-    /// `EEEnvironmentManager : FSPersistent, EeEnvironmentFields`.
+    /// `EEEnvironmentManager : EeEnvironmentFields` (no vtable since game core round 24).
     pub struct EnvironmentManagerHead for "EEEnvironmentManager" {
-        head { persistent: FSPersistentHead }
         records { fields: EeEnvironmentFields }
     }
 }
@@ -240,7 +232,6 @@ ee_base::record_head! {
 
 /// Every head's record bases.
 pub const HEADS: &[&[RecordBase]] = &[
-    RtsUnitHead::BASES,
     UnitHead::BASES,
     ComplexUnitHead::BASES,
     UnitClassHead::BASES,
@@ -289,7 +280,9 @@ mod tests {
     fn a_class_without_a_vtable_has_its_first_record_at_zero() {
         assert_eq!(TechNodeHead::BASES[0].offset, 0);
         assert_eq!(TechTreeHead::BASES[0].offset, 0);
-        assert_eq!(RtsUnitHead::BASES[0].offset, 16, "after UReferenceCounter's vtable pointer and count");
-        assert_eq!(PlayerHead::BASES[0].offset, 8);
+        assert_eq!(UnitHead::BASES[0].offset, 8, "after the reference count (units round 19: no vtable)");
+        // player/tech round 9: the kind first, in the vtable pointer's 8 bytes
+        assert_eq!(PlayerHead::BASES[0].offset, 0);
+        assert_eq!(PlayerHead::BASES[1].offset, 8);
     }
 }

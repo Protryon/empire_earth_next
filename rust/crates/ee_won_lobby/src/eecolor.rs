@@ -243,7 +243,7 @@ impl EeWonEeColor {
     #[allow(clippy::too_many_arguments)]
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize {
         if ee_won_gui::compobj::is_game() {
-            if let Some(r) = game_op(op, a, b, [c, d, e]) {
+            if let Some(r) = game_op(op, a, b, [c, d, e, f]) {
                 return r;
             }
         }
@@ -552,7 +552,7 @@ mod tests;
 
 /// The ops answered in the game (R6 WON lobby/net round 44; EELobbyGlueHost.cpp's ColorHost cases): the component's
 /// members and calls, the paint's Graphics calls and the game's Rust object, as the C++ host made them.
-fn game_op(op: Op, a: isize, b: isize, r: [isize; 3]) -> Option<isize> {
+fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
     use crate::widgets::{gcall, kcall};
     use ee_won_gui::compmem as m;
     use ee_won_gui::compobj::EeWonCompCall as K;
@@ -564,7 +564,26 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 3]) -> Option<isize> {
         unsafe { ee_won_gui::compobj::ee_won_comp_base(a as *mut c_void, k, x, 0, 0) };
         0
     };
-    let [c, d, e] = r;
+    let [c, d, e, f] = r;
+    // `LobbyDraw3DFrame` / `LobbyDrawFrame(*(Graphics*)a, b, c, d, e, f != 0)`: the Windows skin's paint (mspaint.rs)
+    // on the game's Graphics (its record first; EELobbyGlueHost.cpp's cases until R6 WON lobby and network round 45)
+    let frame = |kind: ee_won_gui::mspaint::EeWonMsPaintKind| {
+        let flags = if f != 0 { ee_won_gui::mspaint::EE_WON_MSPAINT_PRESSED } else { 0 };
+        let p = ee_won_gui::mspaint::EeWonMsPaint {
+            kind,
+            flags,
+            width: d as i32,
+            height: e as i32,
+            a: b as i32,
+            b: c as i32,
+            c: 0,
+            d: 0,
+            e: 0,
+        };
+        // SAFETY: the live Graphics (the op's) and the paint
+        unsafe { ee_won_gui::gfxrun::ee_won_graphics_paint(a as *mut ee_won_gui::gfxrun::EeWonGraphics, &p) };
+        0
+    };
     let rect = |call: G| {
         gcall(a, call, b as i32, c as i32, d as i32, e as i32, 0);
         0
@@ -574,6 +593,13 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 3]) -> Option<isize> {
         Op::Release | Op::ChooserAddRef => return crate::hostops::rc(op == Op::ChooserAddRef, a),
         Op::Invalidate => {
             kcall(a, K::Invalidate, 0, 0);
+            0
+        }
+        Op::Draw3DFrame => frame(ee_won_gui::mspaint::EeWonMsPaintKind::Frame3D),
+        Op::DrawFrame => frame(ee_won_gui::mspaint::EeWonMsPaintKind::Frame),
+        // `((Component*)a)->AddListener(new ComponentListenerComp((Component*)b))` (listenobj.rs's listener)
+        Op::AddListener => {
+            kcall(a, K::AddListener, ee_won_gui::listenobj::ee_won_listener_comp(b as *mut c_void) as isize, 0);
             0
         }
         Op::Width => m::width(a) as isize,

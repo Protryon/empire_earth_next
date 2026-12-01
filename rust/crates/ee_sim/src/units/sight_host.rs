@@ -18,8 +18,6 @@ pub const EE_UNITS_SIGHT_U_SAVE_VIS_MAP: i32 = 4002;
 pub const EE_UNITS_SIGHT_U_HIT_POINTS: i32 = 4003;
 /// unit `a`'s `mIsBuilt`
 pub const EE_UNITS_SIGHT_U_IS_BUILT: i32 = 4004;
-/// unit `a`'s `GetUnitClass()->IsLandBuilding()`
-pub const EE_UNITS_SIGHT_U_LAND_BUILDING: i32 = 4005;
 /// unit `a`'s `GetUnitClass()->mTileSize`
 pub const EE_UNITS_SIGHT_U_TILE_SIZE: i32 = 4006;
 /// unit `a`'s `GetUnitClass()->mWonderBonus`
@@ -36,8 +34,6 @@ pub const EE_UNITS_SIGHT_CENTER: i32 = 4;
 pub const EE_UNITS_SIGHT_CURRENT: i32 = 5;
 /// player `a`'s `mSharedLOS`
 pub const EE_UNITS_SIGHT_SHARED_LOS: i32 = 6;
-/// player `a`'s `IsAlliedWith(b)`
-pub const EE_UNITS_SIGHT_ALLIED: i32 = 7;
 /// player `a`'s `mSightSharers.size()`
 pub const EE_UNITS_SIGHT_SHARERS: i32 = 8;
 /// player `a`'s `mSightSharers[c]`
@@ -133,7 +129,13 @@ impl SightHost for Game {
             save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
             hit_points: hit_points as i32,
             is_built: u8::from(view.is_built()),
-            land_building: self.q(EE_UNITS_SIGHT_U_LAND_BUILDING, u, 0, 0, 0) as u8,
+            // SAFETY: the unit's live class (units round 20, fork C: was the host's IsLandBuilding call)
+            land_building: unsafe {
+                crate::units::cu_fwd_view::class_test(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                    class.handle(),
+                )
+            } as u8,
             tile_size: class.tile_size() as i32,
             wonder_bonus: wonder_bonus as i32,
             node_kind: self.q(EE_UNITS_SIGHT_U_NODE_KIND, u, 0, 0, 0) as i32,
@@ -143,7 +145,8 @@ impl SightHost for Game {
         self.q(EE_UNITS_SIGHT_ENABLED, 0, 0, 0, 0) != 0
     }
     fn is_foundation(&mut self, u: u64) -> bool {
-        self.q(EE_UNITS_SIGHT_FOUNDATION, u, 0, 0, 0) != 0
+        // SAFETY: the body hands in a live unit (units round 20: was the host's IsFoundation call)
+        unsafe { crate::units::cu_fwd_view::is_foundation(u) != 0 }
     }
     fn center_offset(&mut self, u: u64, x: f32, y: f32) -> (f32, f32) {
         let mut f = [x, y, 0.0];
@@ -157,7 +160,8 @@ impl SightHost for Game {
         with_player(player, |p| p.shared_los())
     }
     fn allied(&mut self, a: u64, b: u64) -> bool {
-        self.q(EE_UNITS_SIGHT_ALLIED, a, b, 0, 0) != 0
+        // SAFETY: the sight bodies hand live players
+        unsafe { crate::world::player_fields::allied_with(a, b) }
     }
     fn sharers(&mut self, player: u64) -> Vec<u64> {
         with_player(player, |p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())

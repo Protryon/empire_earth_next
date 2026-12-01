@@ -24,7 +24,6 @@
 #include "ee/EEStringIDs.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/EESMEffect.h"
 #include "ee/EEPersistentTemplates.h"
 #include "ee/EECivilizationBuilder.h"   // the civilization helpers (cdecl in the original)
 
@@ -34,7 +33,7 @@
 // Unit flags: the exe's module set.
 // Creates the campaign selection form's manager at the current difficulty, with no campaign chosen
 EECampaignFormManager::EECampaignFormManager()
-    : mAllScenariosOpen(false)
+    : UIFormManager(kUIFormManagerCampaign), mAllScenariosOpen(false)
 {
     this->mDifficultyLevel = gDifficultyLevel;
     this->mCampaignName = "";
@@ -107,7 +106,7 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
     case O::PathAddDirectory: ((FSPath*)p)->AddDirectory(*(FSFileSpec*)a[0], true);
         break;
     case O::PathFindFile: return ((FSPath*)p)->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
-    case O::SpecDelete: delete (FSFileSpec*)p;
+    case O::SpecDelete: FSDeleteFile((FSFileSpec*)p);
         break;
     case O::SpecRemove: ((FSFileSpec*)p)->Delete();
         break;
@@ -212,29 +211,22 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
     case O::LineSave: return UString((const char*)a[0]).Save(*(FSFileSpec*)p);
     case O::ArchiveStatus: gDataPath->GetFileArchiveStatus(UWideString((const char*)a[0]), *(bool*)a[1]);
         break;
-    case O::HeaderNew: return (int64_t)(intptr_t)new EEPSaveGameHeader;
-    case O::HeaderLoad: return ((EEPSaveGameHeader*)p)->LoadFromFile(*(FSFileSpec*)a[0]);
     case O::HeaderListMedia: {
         EESMMediaStrings theStrings(((EEPSaveGameHeader*)p)->mMediaStrings);
         UWideString theDirectory((const char*)a[0]);
         return ee_scenario_en_media_files(&theStrings, (void*)&theDirectory, (std::vector<UWideString>*)a[1], (UWideString*)a[2], a[3] != 0);
     }
-    case O::HeaderDelete: delete (EEPSaveGameHeader*)p;
-        break;
-    case O::PersistentLoad: return EELoadPersistent(UString((const char*)a[0]), 6, *(FSPersistent**)a[1]);
-    case O::PersistentManager: return (int64_t)(intptr_t)(dynamic_cast<EEPTPRestorable<EEScenarioManager>*>((FSPersistent*)p) ? dynamic_cast<EEPTPRestorable<EEScenarioManager>*>((FSPersistent*)p)->mObject : NULL);
-    case O::EffectIsSound: return ((EESMEffect*)p)->mType == EE_SCENARIO_SM_EFFECT_MEDIA && (((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND || ((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE);
-    case O::EffectFileName: EECampaignText(a[0], (const char*)((EESMEffect*)p)->mFileName);
-        break;
-    case O::PersistentFreeManager: delete std::exchange(dynamic_cast<EEPTPRestorable<EEScenarioManager>*>((FSPersistent*)p)->mObject, nullptr);
-        break;
-    case O::PersistentDelete: delete (FSPersistent*)p;
+    case O::PersistentLoad: {   // EELoadPersistent 0x14a61f
+        const UString theFile((const char*)a[0]);
+        return ee_gamecpp_ps_load_persistent(&theFile, 6, (void**)a[1]);
+    }
+    case O::PersistentFreeManager: delete std::exchange(static_cast<EEPTPRestorable<EEScenarioManager>*>((EEPersistent*)p)->mObject, nullptr);
         break;
     // EECampaignFormManager (p: the manager)
     case O::FormCampaignName: return (int64_t)(intptr_t)&((EECampaignFormManager*)p)->mCampaignName;
     case O::FormSetChecksum: ((EECampaignFormManager*)p)->mChecksum = (unsigned long)a[0];
         break;
-    case O::FileChecksum: return EEGetFileChecksum(*(FSFileSpec*)p, UString((const char*)a[0]), 0);
+    case O::FileChecksum: { const UString thePattern((const char*)a[0]); return ee_gamecpp_entry_file_checksum((FSFileSpec*)p, &thePattern, 0); }
     case O::BuiltInName: EECampaignText(a[0], (const char*)*kEECampaignBuiltIns[a[1]]);
         break;
     case O::BuiltInChecksum: return *kEECampaignBuiltInChecksums[a[0]];

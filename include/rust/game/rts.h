@@ -48,15 +48,6 @@ struct EeRtsVideoMode {
   unsigned long pixel_format;
 };
 
-/// `RTSMapVertexColors`: a rectangle of colour-table indices (x in [left, right), y in [bottom, top), row-major).
-struct EeRtsMapVertexColors {
-  long bottom;
-  long left;
-  long right;
-  long top;
-  const uint8_t *indices;
-};
-
 extern "C" {
 
 /// `EEGraphics::Main` (the C++ loop over [`ee_rts_graphics_pass`] and `Sleep(1)`).
@@ -127,19 +118,6 @@ void ee_rts_map_construct(void *map, float scale);
 /// # Safety
 /// `map` is the C++ object being destroyed.
 void ee_rts_map_destruct(void *map);
-
-/// `RTSMap::Create`.
-///
-/// # Safety
-/// `map` is the live object.
-void ee_rts_map_create(void *map,
-                       long width,
-                       long height,
-                       unsigned long players,
-                       bool create_tiles);
-
-/// `RTSMap::ApplyVertexColors`.
-void ee_rts_map_apply_vertex_colors(void *map);
 
 /// `RTSMiniMap::RTSMiniMap`.
 ///
@@ -312,9 +290,6 @@ void ee_rts_unit_initialize(void *unit, long linked);
 
 /// `RTSUnit::Reset`.
 void ee_rts_unit_reset(void *unit);
-
-/// `RTSUnit::Clear`.
-void ee_rts_unit_clear(void *unit);
 
 /// `RTSUnit::Link`.
 void ee_rts_unit_link(void *unit, void *after);

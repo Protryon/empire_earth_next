@@ -1,8 +1,4 @@
-2ce2e 412b1 Empire Earth/AI Thread/EEComputerPlayer.cpp
-a1910 a543d Empire Earth/AI Thread/EEHerd.cpp
 b662f b6bd1 Empire Earth/Calamities/EEContagionManager.cpp
-0b8cda 0ca90f Empire Earth/Communications/EEMessage.cpp
-0ca90f d3ff4 Empire Earth/Communications/EEServer.cpp   # (and EEWonNet.cpp 0cd4ee..d3ff4: R6 WON lobby and network round 44)
 d3ff4 da984 Empire Earth/Data Pre-Loading Thread/EEDataPreLoading.cpp
 d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 10972b 11a1cc Empire Earth/Graphics Thread/EEGraphics.cpp
@@ -14,12 +10,9 @@ d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 161825 16d346 Empire Earth/Player/EEPlayer.cpp
 16f892 1afa90 Empire Earth/Scenario Editor/EEUIFScenarioEditor.cpp
 1afa90 1cba2f Empire Earth/Scenario Manager/EEScenarioManager.cpp
-1f1f19 1f57d3 Empire Earth/Units/EEComplexDoppelganger.cpp
-1f57d3 201d85 Empire Earth/Units/EEComplexUnit.cpp
-205eda 20834c Empire Earth/Units/EEGroup.cpp
+1f1f19 201d85 Empire Earth/Units/EEComplexUnit.cpp
 22d95f 22f272 Empire Earth/Units/EEUnitAI.cpp
 22f272 23a5bf Empire Earth/Units/EEUnitClass.cpp
-23d7c0 23dd54 RTS Engine/Units/RTSUnit.cpp
 23dd54 2544e9 Empire Earth/User Interface Thread/EEFOFindNewTargetNearOldTarget.cpp
 254911 27aa0b Empire Earth/User Interface Thread/EEUserInterface.cpp
 27efca 27fdfe Empire Earth/Civilization Builder/EECivilizationBuilder.cpp

@@ -1,3 +1,4 @@
+#include "rust/won_gui/cfgbody.h"
 #include "rust/won_gui/cfgkind.h"
 #include "rust/won_gui/compcfg.h"
 #include "rust/won_gui/shell.h"
@@ -22,6 +23,8 @@ template<class F> static intptr_t CcGuard(void* inFrame, bool* ok, F f)
 #define CC_G(...) CcGuard(inFrame, ok, [&] { return (intptr_t)(__VA_ARGS__); })
 #define CC_GV(...) CcGuard(inFrame, ok, [&] { __VA_ARGS__; return (intptr_t)0; })
 #define CC_ARGS ((const EeWonCcCallArgs*)a) // VCall's arguments
+// a config kind's own body (cfgbody.rs; compcfg.rs kind_body asks for it in the game)
+intptr_t CfgBodyCall(ComponentConfig* inConfig, EeWonCfgBody inBody, intptr_t a, intptr_t b, intptr_t c);
 static intptr_t CcHost(void* inFrame, EeWonCcOp op, void* c, intptr_t a, intptr_t b, intptr_t d, intptr_t e, bool* ok)
 {
     typedef EeWonCcOp O;
@@ -75,6 +78,7 @@ static intptr_t CcHost(void* inFrame, EeWonCcOp op, void* c, intptr_t a, intptr_
     case O::SelInvert: *(SelectionColor*)c = SelectionColor((DWORD)a, ForegroundSelectionMode_InvertOriginalColor); return 0;
     case O::SelOriginal: *(SelectionColor*)c = SelectionColor((DWORD)a, ForegroundSelectionMode_UseOriginalColor); return 0;
     case O::NewShell: return (intptr_t)WONShellNew((EeWonShellKind)a, b, d, e);
+    case O::Body: return CC_G(CfgBodyCall(CcCfg(c), (EeWonCfgBody)a, b, d, e));
     default: return 0;
     }
 }
@@ -103,8 +107,6 @@ static EeWonCcKey CcKey(const std::string& s) { EeWonCcKey k = {(const uint8_t*)
 // a record argument's address (a temporary's lives through the call: the full expression)
 template<class T> static intptr_t CcArg(const T& x) { return (intptr_t)&x; }
 
-ComponentConfig::ComponentConfig(EeWonCfgKind inKind) : mHasSetWidth(false), mHasSetHeight(false), mHaveInitedComponents(false), mKind(inKind)
-{ this->mCfg = ee_won_cc_new(static_cast<ConfigObject*>(this), CcHost); }
 ComponentConfig::~ComponentConfig() { ee_won_cc_free(this->mCfg); }
 bool ComponentConfig::EndOfString() { return CC_GET(bool, CcK::EndOfString); }
 void ComponentConfig::EnsureComma() { CC(EnsureComma, 0); }
@@ -118,21 +120,24 @@ Background ComponentConfig::ReadBackground() { return CC_GET(Background, CcK::Re
 SmartPtr<Font> ComponentConfig::ReadFont() { return CcAdopt(CC_GET(Font*, CcK::ReadFont)); }
 SmartPtr<Image> ComponentConfig::ReadImage(bool inRaw) { return CcAdopt(CC_GET(Image*, CcK::ReadImage, inRaw)); }
 SmartPtr<RawImage> ComponentConfig::GetRawImageFromStr(const std::string& s) { return (RawImage*)CcAdopt(CC_GET(Image*, CcK::ImageFromStr, CC_P(s), 1)).get(); }
-// the kind's own named values (the WON frame's paddings: cfgkind.rs), else the component's edges (compcfg.rs); the
-// lobby game list's NUMCOLUMNS first (its reader, LobbyNetCtrlHost.cpp, asks CfgOwnNamed for the rest)
+// the kind's own named values (the WON frame's paddings: cfgkind.rs; the font's and images' sizes: compcfg.rs
+// kind_body), else the component's edges (compcfg.rs); the lobby game list's NUMCOLUMNS first (its reader, LobbyNetCtrlHost.cpp, asks CfgOwnNamed for the rest)
 bool LobbyCfgNamed(ComponentConfig*, const std::string&, int&);
 bool CfgOwnNamed(ComponentConfig* c, const std::string& k, int& v) { return CcGet<bool>(c->mCfg, CcK::GetNamedValue, CC_P(k), (intptr_t)&v); }
-bool ComponentConfig::GetNamedValue(const std::string& k, int& v) { return this->mKind == EeWonCfgKind::LobbyServerList ? LobbyCfgNamed(this, k, v) : CfgOwnNamed(this, k, v); }
+bool ComponentConfig::GetNamedValue(const std::string& k, int& v)
+{ return this->mKind == EeWonCfgKind::LobbyServerList ? LobbyCfgNamed(this, k, v) : CfgOwnNamed(this, k, v); }
 // the kind's predefined children (cfgkind.rs): a new config of the child's kind and the part
 bool ComponentConfig::GetPredefinedComponent(const std::string& n, ComponentConfig*& config, Component*& component)
 { return CC_GET(bool, CcK::Predefined, CcArg(CcKey(n)), (intptr_t)&config, (intptr_t)&component); }
 bool ComponentConfig::CallNamedFunction(const std::string& k, const std::vector<int>& p, int& v)
 { return CC_GET(bool, CcK::CallNamedFunction, CcArg(EeWonCcCallArgs{(const uint8_t*)k.data(), k.size(), p.empty() ? NULL : &p[0], p.size(), &v})); }
-// the base group included; a WON skin's config then makes the game's skin (the Windows look) when there is none
+// the base group included; a WON skin's config then makes the game's skin (the Windows look) when there is none (a
+// kind's own PreParse, PostParse and HandleInstruction first: compcfg.rs kind_body)
 bool ComponentConfig::PreParse(ConfigParser* p) { return CC_GET(bool, CcK::PreParse, (intptr_t)p); }
-bool ComponentConfig::PostParse(ConfigParser*) { this->SetDesiredSizeIfNecessary(); return true; }
+bool ComponentConfig::PostParse(ConfigParser*) { CC(PostParse, 0); return true; }
 void ComponentConfig::SetDesiredSizeIfNecessary() { CC(SetDesiredSize, 0); }
-bool ComponentConfig::HandleInstruction(ConfigParser* p, const std::string& t) { return CC_GET(bool, CcK::HandleInstruction, (intptr_t)p, CC_P(t)); }
+bool ComponentConfig::HandleInstruction(ConfigParser* p, const std::string& t)
+{ return CC_GET(bool, CcK::HandleInstruction, (intptr_t)p, CC_P(t)); }
 bool ComponentConfig::HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
 { return CC_GET(bool, CcK::HandleValueInstruction, (intptr_t)p, CcArg(CcKey(k)), (intptr_t)&v); }
 Component* ComponentConfig::Fn386860(const std::string& n) { return (Component*)CC_GET(void*, CcK::ChildComponent, CC_P(n)); }

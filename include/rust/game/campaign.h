@@ -120,23 +120,13 @@ enum class EeCampaignCpp : uint32_t {
   /// `gDataPath->GetFileArchiveStatus(a0, *(bool*)a1)`
   ArchiveStatus,
   /// `new EEPSaveGameHeader`
-  HeaderNew,
   /// `LoadFromFile(*(FSFileSpec*)a0)`
-  HeaderLoad,
   /// a copy of the header's media strings' `ListMediaFiles(a0, list a1, error a2, prefixed a3)`
   HeaderListMedia,
-  HeaderDelete,
   /// `EELoadPersistent(a0, 6, *(FSPersistent**)a1)`
   PersistentLoad,
-  /// the restorable's scenario manager, or 0
-  PersistentManager,
-  /// a media effect that plays a sound or sends a dialogue
-  EffectIsSound,
-  /// the effect's file name into the sink a0
-  EffectFileName,
   /// the restorable's manager deleted (its pointer cleared)
   PersistentFreeManager,
-  PersistentDelete,
   /// `&mCampaignName`
   FormCampaignName,
   /// `mChecksum = a0`

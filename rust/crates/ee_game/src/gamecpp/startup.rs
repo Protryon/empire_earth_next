@@ -280,7 +280,7 @@ fn pause_graphics() {
 
 /// Stops the physics' timer (message 0x402) and waits for it.
 fn stop_physics_timer() {
-    h(O::PhysPost, 0, &[0x402]);
+    super::msg_direct::physics_post(0x402);
     while (crate::gamecpp::records::g_physics_rts().mTimerRunning as i64) != 0 {
         ee_base::plat_core::time::PlatSleep(1);
     }
@@ -461,20 +461,27 @@ pub extern "C" fn ee_gamecpp_startup_graphics() {
 /// ...) in their order, and the list's shutdown.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_persistents() {
-    for op in [
-        O::PersistChecksum,
-        O::PersistGeneric2,
-        O::PersistMap,
-        O::PersistPoint3,
-        O::PersistPlayers,
-        O::PersistScenario,
-        O::PersistWorld,
-        O::PersistMultiplayer,
-        O::PersistEffects,
-        O::PersistCalamity,
-        O::PersistEnvironment,
+    use super::persist_save::{PS_TAG_CAMERA, PS_TAG_MULTIPLAYER, PS_TAG_SEED, PS_TAG_WORLD};
+    // (the seed, camera, world and multiplayer prototypes are Rust's: player/tech round 11)
+    for (op, tag) in [
+        (Some(O::PersistChecksum), 0),
+        (None, PS_TAG_SEED),
+        (Some(O::PersistMap), 0),
+        (None, PS_TAG_CAMERA),
+        (Some(O::PersistPlayers), 0),
+        (Some(O::PersistScenario), 0),
+        (None, PS_TAG_WORLD),
+        (None, PS_TAG_MULTIPLAYER),
+        (Some(O::PersistEffects), 0),
+        (Some(O::PersistCalamity), 0),
+        (Some(O::PersistEnvironment), 0),
     ] {
-        h(op, 0, &[]);
+        match op {
+            Some(op) => {
+                h(op, 0, &[]);
+            }
+            None => super::persistent::register_prototype(tag),
+        }
     }
     let r = h(O::RegisterShutdownPersistents, 0, &[]);
     verify(r == KESE_OK, 1863);
@@ -680,7 +687,7 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     }
     let w = hp(O::WorldAddr, 0, &[]);
     h(O::WWriteLock, w, &[]);
-    h(O::WorldClear, 0, &[]);
+    super::world::clear_g_world();
     h(O::GameStateClear, 0, &[]);
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
     crate::gamecpp::records::g_fields().mGameScreenActive = false;
@@ -943,7 +950,7 @@ pub extern "C" fn ee_gamecpp_startup_display() -> bool {
         // TEST ONLY: the test profile's fallback is 32-bit (the renderer runs on wgpu: tools/build.py RUST_FEATURES)
         s.mGameBitDepth = if cfg!(feature = "test_profile") { 32 } else { 16 };
     }
-    h(O::PrefSave, 0, &[]);
+    super::preferences::save_g_prefs();
     super::effect_host::ee_gamecpp_fx_batch_create();
     let mut desktop = GeRectangle::default();
     h(O::ScreenDesktopRect, 0, &[ptr(&mut desktop)]);
@@ -1262,7 +1269,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
     h(O::DeleteUIManager, 0, &[]);
     h(O::MouseRelease, 0, &[]);
     h(O::DeleteMouse, 0, &[]);
-    h(O::WorldClear, 0, &[]);
+    super::world::clear_g_world();
     if crate::gamecpp::globals::have!(gMiniMap) {
         h(O::MiniMapDelete, 0, &[]);
         super::globals::set!(gMiniMap, core::ptr::null_mut());

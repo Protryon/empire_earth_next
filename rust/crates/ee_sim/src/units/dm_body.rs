@@ -574,11 +574,57 @@ pub(crate) mod game {
             if let Some(v) = crate::units::dm_group_view::dm_plain(op, a, b, c) {
                 return v;
             }
+            // units round 20 (fork C): the unit's class's IsLandBuilding (uck_dispatch.rs)
+            if op == EE_UNITS_DM_IS_LAND_BUILDING {
+                // SAFETY: a live unit and its class
+                return unsafe {
+                    let class = (*crate::units::rec::unit(a)).mUnitClass as u64;
+                    crate::units::cu_fwd_view::class_test(
+                        crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                        class,
+                    )
+                };
+            }
             use crate::units::dm_dop::*;
             use crate::units::dm_dop::{EE_UNITS_DM_DG_COORDINATE, EE_UNITS_DM_DG_VALUE};
             // units round 18 (fork B): the saved game's file is a Rust cell, read and written through ee_base
             let mut file = ee_base::fs::CppFile(FILE.get() as *mut c_void);
             match op {
+                // units round 19: the doppelganger's kind tag (was the virtual IsComplex) and the calls by kind
+                // (dop_calls.rs; were the hosts' virtual calls)
+                // SAFETY: (these four) a live doppelganger
+                EE_UNITS_DM_IS_COMPLEX => return i64::from(unsafe { crate::units::dop_calls::is_complex(a) }),
+                EE_UNITS_DM_COMPLEX_OF => {
+                    return if unsafe { crate::units::dop_calls::is_complex(a) } { a as i64 } else { 0 };
+                }
+                EE_UNITS_DM_CLEAR | EE_UNITS_DM_COMPLEX_CLEAR => {
+                    let d = a as usize as *mut c_void;
+                    unsafe {
+                        crate::units::dop_calls::ee_units_dop_call(
+                            crate::units::dop_calls::EE_UNITS_DC_CLEAR,
+                            d,
+                            std::ptr::null_mut(),
+                            0,
+                            0,
+                        )
+                    };
+                    return 0;
+                }
+                EE_UNITS_DM_INITIALIZE => {
+                    // Initialize(unit b, player c, b's tile)
+                    let tile = unsafe { (*crate::units::rec::rts(b as u64)).mTile } as usize as i64;
+                    let d = a as usize as *mut c_void;
+                    unsafe {
+                        crate::units::dop_calls::ee_units_dop_call(
+                            crate::units::dop_calls::EE_UNITS_DC_INITIALIZE,
+                            d,
+                            b as usize as *mut c_void,
+                            c,
+                            tile,
+                        )
+                    };
+                    return 0;
+                }
                 EE_UNITS_DM_SET_FILE => {
                     FILE.set(a as usize);
                     return 0;
@@ -602,27 +648,17 @@ pub(crate) mod game {
                     return i64::from(r);
                 }
                 EE_UNITS_DM_LOAD => {
-                    // the doppelganger's virtual Load (EEComplexDoppelganger's or EEDoppelganger's Rust body)
+                    // the doppelganger's Load by its kind (dop_calls.rs)
                     // SAFETY: the new doppelganger and the saved game's open file
                     unsafe {
-                        if ee_units_dm_host(EE_UNITS_DM_IS_COMPLEX, a, 0, 0) != 0 {
-                            crate::units::dop_file::game::ee_units_dop_body(
-                                crate::units::dop_file::EE_UNITS_DOP_DO_LOAD,
-                                a as usize as *mut c_void,
-                                file.0,
-                                b,
-                                c,
-                            );
-                        } else {
-                            crate::units::dm_dop::game::ee_units_dm_dop(
-                                EE_UNITS_DM_DG_DO_LOAD,
-                                a as usize as *mut c_void,
-                                file.0,
-                                std::ptr::null_mut(),
-                                std::ptr::null_mut(),
-                            );
-                        }
-                    }
+                        crate::units::dop_calls::ee_units_dop_call(
+                            crate::units::dop_calls::EE_UNITS_DC_LOAD,
+                            a as usize as *mut c_void,
+                            file.0,
+                            b,
+                            c,
+                        )
+                    };
                     return 0;
                 }
                 EE_UNITS_DM_IS_FOUNDATION => {

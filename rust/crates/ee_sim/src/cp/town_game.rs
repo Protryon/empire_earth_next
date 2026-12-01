@@ -1,4 +1,4 @@
-//! The town's game host (Rust's whole: town_world.rs; the area's draws `ee_cp_area_host`, EEHerd.cpp) and the entry
+//! The town's game host (Rust's whole: town_world.rs; the area's draws herd_world.rs `area_draw`) and the entry
 //! points `EETown`'s members forward to. Absent from a test binary.
 
 #![cfg(not(test))]
@@ -7,11 +7,6 @@ use std::ffi::c_void;
 
 use super::herd::{EeHerdIo, EeHerdPoint};
 use super::town::{EeTownFields, Town, TownHost, TownIo};
-
-extern "C" {
-    /// An area's operations the random point asks (EEHerd.cpp): `area` the `EEAIArea*`.
-    fn ee_cp_area_host(area: *mut c_void, op: i32, io: *mut EeHerdIo) -> i64;
-}
 
 struct Game {
     town: *mut c_void,
@@ -35,8 +30,7 @@ impl TownHost for Game {
         if let Some(r) = unsafe { super::herd_world::area_op(self.area as u64, op, &mut io) } {
             return (r, io);
         }
-        // SAFETY: as above
-        let r = unsafe { ee_cp_area_host(self.area, op, &mut io) };
+        let r = super::herd_world::area_draw(op, &io);
         (r, io)
     }
 }
