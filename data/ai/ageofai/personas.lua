@@ -169,6 +169,9 @@ local function persona_add(id, p)
     if type(p.character) == "string" and p.character ~= "" then
         e.character = p.character      -- for voice.lua (upstream voice/prompt: who this is, in a few words)
     end
+    if type(p.title) == "function" then
+        e.title = p.title               -- upstream's title => expression (the 1-based epoch)
+    end
     if type(p.civ) == "string" and p.civ ~= "" then
         e.civ = p.civ                   -- the civilization name shown for this AI (upstream persona.c civilization =>;
                                         -- applied through ai.civ at game start)
@@ -373,7 +376,18 @@ function M.step(memory, view)
         memory.persona.applied = true
         local e = M.get(id)
         if ai ~= nil and ai.name ~= nil and e.name ~= nil then
-            ai.name(e.name)
+            local shown = e.name
+            if type(e.title) == "function" then
+                local t = e.title((view.epoch or 0) + 1)
+                if type(t) == "string" and t ~= "" then
+                    shown = t .. " " .. tostring(e.name)
+                end
+            end
+            if #shown > 40 then
+                shown = string.sub(shown, 1, 40)
+            end
+            ai.name(shown)
+            memory.persona.fullname = shown
         end
         if ai ~= nil and ai.color ~= nil then
             local c = M.colour(memory, view) or e.color
@@ -387,6 +401,21 @@ function M.step(memory, view)
         if S.persona_civ ~= false and ai ~= nil and ai.civ ~= nil and e.civ ~= nil then
             if ai.civ(e.civ) ~= false then
                 print(string.format("persona p%d civ %s", (ai.me ~= nil and ai.me() or 0), e.civ))
+            end
+        end
+    end
+    local e = M.get(id)
+    if type(e.title) == "function" and ai ~= nil and ai.name ~= nil then
+        local t = e.title((view.epoch or 0) + 1)
+        if type(t) == "string" and t ~= "" then
+            local shown = t .. " " .. tostring(e.name or id)
+            if #shown > 40 then
+                shown = string.sub(shown, 1, 40)
+            end
+            if memory.persona.fullname ~= shown then
+                memory.persona.fullname = shown
+                ai.name(shown)
+                print(string.format("persona p%d title %s", (ai.me ~= nil and ai.me() or 0), t))
             end
         end
     end

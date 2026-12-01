@@ -3,9 +3,9 @@
 //! answers. One request at a time in the process, on a worker thread, so a slow or missing server never stalls the
 //! lockstep step.
 //!
-//! Plain HTTP only (`http://host:port/path`, the default `http://localhost:1234/v1/chat/completions`): an `https://`
-//! URL answers an error line rather than opening a socket. The answer extraction is the old client's: the first
-//! choice's message content, or the server's error text; other fields are ignored.
+//! HTTP and HTTPS (`http(s)://host[:port]/path`, the default `http://localhost:1234/v1/chat/completions`); HTTPS uses
+//! the platform's TLS (native-tls: SChannel, Security.framework, OpenSSL). The answer extraction is the old client's:
+//! the first choice's message content, or the server's error text; other fields are ignored.
 //!
 //! A request answers its own player's slot, so AIs never read each other's lines. The sequence a request returns is
 //! the one before it was taken (it starts at 1), so `poll(before)` reads that request's answer or a later one and
@@ -215,34 +215,57 @@ fn json_escape(out: &mut Vec<u8>, text: &[u8]) {
     }
 }
 
-/// `http://host[:port][/path]` -> (host, port, path). Only plain HTTP.
-fn parse_url(url: &str) -> Option<(String, u16, String)> {
-    let rest = url.strip_prefix("http://")?;
+/// `http(s)://host[:port][/path]` -> (host, port, path, secure).
+fn parse_url(url: &str) -> Option<(String, u16, String, bool)> {
+    let (rest, secure) = if let Some(rest) = url.strip_prefix("https://") {
+        (rest, true)
+    } else if let Some(rest) = url.strip_prefix("http://") {
+        (rest, false)
+    } else {
+        return None;
+    };
     let (authority, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
+    let default_port = if secure { 443 } else { 80 };
     let (host, port) = match authority.rsplit_once(':') {
         Some((h, p)) if !h.is_empty() && !h.contains(']') && p.parse::<u16>().is_ok() => (h, p.parse().ok()?),
-        _ => (authority, 80),
+        _ => (authority, default_port),
     };
     if host.is_empty() {
         return None;
     }
-    Some((host.to_string(), port, path.to_string()))
+    Some((host.to_string(), port, path.to_string(), secure))
 }
+
+/// The byte stream of a plain or TLS request.
+trait ReadWrite: Read + Write {}
+impl<T: Read + Write> ReadWrite for T {}
 
 /// One `POST`, its answer's text (an error line when it could not run).
 fn post(url: &str, key: &str, body: &[u8], timeout_s: i32) -> String {
-    let Some((host, port, path)) = parse_url(url) else {
-        return "llm error: unsupported url (plain http only)".to_string();
+    let Some((host, port, path, secure)) = parse_url(url) else {
+        return "llm error: unsupported url (http or https only)".to_string();
     };
     let timeout = Duration::from_secs(timeout_s.clamp(1, 300) as u64);
-    let Ok(mut stream) = TcpStream::connect((host.as_str(), port)) else {
+    let Ok(tcp) = TcpStream::connect((host.as_str(), port)) else {
         return "llm error: connect failed".to_string();
     };
-    let _ = stream.set_read_timeout(Some(timeout));
-    let _ = stream.set_write_timeout(Some(timeout));
+    let _ = tcp.set_read_timeout(Some(timeout));
+    let _ = tcp.set_write_timeout(Some(timeout));
+    let mut stream: Box<dyn ReadWrite> = if secure {
+        let connector = match native_tls::TlsConnector::new() {
+            Ok(c) => c,
+            Err(_) => return "llm error: tls init failed".to_string(),
+        };
+        match connector.connect(&host, tcp) {
+            Ok(s) => Box::new(s),
+            Err(_) => return "llm error: tls connect failed".to_string(),
+        }
+    } else {
+        Box::new(tcp)
+    };
     let mut head = format!("POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\n");
     if !key.is_empty() {
         head.push_str(&format!("Authorization: Bearer {key}\r\n"));
@@ -425,12 +448,15 @@ mod tests {
     }
 
     #[test]
-    fn parse_url_plain_http() {
+    fn parse_url_schemes() {
         assert_eq!(
             parse_url("http://localhost:1234/v1/chat/completions"),
-            Some(("localhost".to_string(), 1234, "/v1/chat/completions".to_string()))
+            Some(("localhost".to_string(), 1234, "/v1/chat/completions".to_string(), false))
         );
-        assert_eq!(parse_url("http://example.com"), Some(("example.com".to_string(), 80, "/".to_string())));
-        assert!(parse_url("https://example.com").is_none());
+        assert_eq!(parse_url("http://example.com"), Some(("example.com".to_string(), 80, "/".to_string(), false)));
+        assert_eq!(
+            parse_url("https://example.com/v1"),
+            Some(("example.com".to_string(), 443, "/v1".to_string(), true))
+        );
     }
 }

@@ -420,6 +420,36 @@ def line_texts(text):
     return out
 
 
+def title_lua(text):
+    """The `.eeai` title expression as a Lua expression over `e` (the 1-based epoch), or None.
+
+    The upstream title is a small ternary expression over `epoch` and its constants (and the personality's own
+    counters). The counters have no value in this engine yet, so they are 0; the epoch part is dynamic.
+    """
+    text = unwrap(text)
+    literal = as_string(text)
+    if literal is not None:
+        return lua_string(literal)
+    i, _ = find_top(text, ("?",))
+    if i < 0:
+        return None
+    colon = ternary_colon(text, i)
+    if colon < 0:
+        return None
+    cond = text[:i].strip()
+    yes = text[i + 1:colon].strip()
+    no = text[colon + 1:].strip()
+    cond = cond.replace("epoch.middle", "6").replace("epoch.dark", "5").replace("epoch.industrial", "9")
+    cond = re.sub(r"\bepoch\b", "e", cond)
+    cond = re.sub(r"\bconquests\b", "0", cond)
+    cond = re.sub(r"\bconquered\b", "0", cond)
+    y = title_lua(yes)
+    n = title_lua(no)
+    if y is None or n is None:
+        return None
+    return f"(({cond}) and {y} or {n})"
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # a file
 
@@ -500,6 +530,10 @@ def parse_file(path):
     if cm is not None:
         color = COLORS.get(cm.group(1).lower())
 
+    title = None
+    if "title" in fields:
+        title = title_lua(fields["title"])
+
     lines = {}
     block = find_record(text, "lines")
     if block is not None:
@@ -519,6 +553,7 @@ def parse_file(path):
         "leanings": leanings,
         "character": first_text(fields.get("character", "")) or "",
         "civ": first_text(fields.get("civilization", "")) or "",
+        "title": title,
         "color": color,
         "lines": lines,
     }
@@ -588,6 +623,8 @@ def render(personalities):
         leanings = ", ".join("%s = %d" % (k, p["leanings"][k]) for _, k in LEANINGS if k in p["leanings"])
         out.append("            leanings = {%s}," % leanings)
         out.append("            character = %s," % lua_string(p["character"]))
+        if p.get("title"):
+            out.append("            title = function(e) return %s end," % p["title"])
         if p.get("civ"):
             out.append("            civ = %s," % lua_string(p["civ"]))
         if p.get("color") is not None:

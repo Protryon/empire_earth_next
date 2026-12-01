@@ -15,11 +15,11 @@ Status: started (Phase 1 + first part of Phase 2). This is a non-authoritative l
 - [x] `voice.lua` has situation-specific LLM prompts for the common situations, with a generic fallback.
 - [x] LLM chat replies now retain the last `llm_memory` exchanges when `llm_memory_mode` is `pair`.
 - [x] The transport now sends `llm_max_tokens`, `llm_temperature`, and `llm_extra`.
-- [ ] Wire `tribute_thanks` / `tribute_small`: the engine has no "tribute received" event yet.
-- [x] `flavour.lua` says `help_none` on an ally's `defend_player` request when no soldier is free.
-- [ ] Wire `help_land`: the port has no ally troop-request verb that would actually send the troops.
-- [ ] Wire `title`: the `.eeai` title expressions are dynamic and are not evaluated by the port yet.
-- [ ] Add LLM memory/history beyond chat pairs, HTTPS, and dedicated tests.
+- [x] `tribute_thanks` / `tribute_small`: the next-engine events now carry a `tribute` event (sender and amount).
+- [x] `help_land`: up to three unheld soldiers move to an ally's seen building on `defend_player`; else `help_none`.
+- [x] Dynamic `.eeai` titles: the epoch-based title expressions are generated into `personas_data.lua` and applied through `ai.name`.
+- [x] HTTPS: the LLM transport now accepts `https://` through `native-tls`.
+- [x] LLM chat history honors `llm_memory_mode` (`pair` / `all`); transport tests cover the request body and URLs.
 
 ## Current state
 

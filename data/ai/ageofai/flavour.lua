@@ -21,6 +21,9 @@ local COOLDOWN = {
     losing = 600000,
     desperate = 600000,
     help_none = 30000,
+    help_land = 30000,
+    tribute_thanks = 20000,
+    tribute_small = 60000,
 }
 
 local function category(t)
@@ -128,11 +131,24 @@ function M.step(view, memory, events)
                 end
             end
         elseif e.kind == "defend_player" and e.player ~= nil then
-            -- an ally asked for help: say so honestly when there is no soldier to send
-            local soldiers = ai.units ~= nil and ai.units{category = "soldier"} or {}
-            if #soldiers == 0 then
+            -- an ally asked for help: send up to three unheld soldiers to a building of theirs we can see,
+            -- else say honestly that there is nobody to send
+            local soldiers = ai.units ~= nil and ai.units{category = "soldier", held = "engine", limit = 3} or {}
+            local seen = ai.seen ~= nil and ai.seen{player = e.player, category = "building", limit = 1} or {}
+            if #soldiers > 0 and #seen > 0 then
+                local cols = ai.get(seen, {"x", "y"})
+                if cols ~= nil and cols.x ~= nil and cols.x[1] ~= nil then
+                    ai.move(soldiers, cols.x[1], cols.y[1])
+                    say(memory, f, "help_land", now)
+                else
+                    say(memory, f, "help_none", now)
+                end
+            else
                 say(memory, f, "help_none", now)
             end
+        elseif e.kind == "tribute" then
+            local amount = e.amount or 0
+            say(memory, f, amount >= 100 and "tribute_thanks" or "tribute_small", now)
         end
     end
 end

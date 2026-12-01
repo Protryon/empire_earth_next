@@ -34,7 +34,10 @@ pub fn reason_name(reason: i64) -> &'static CStr {
     }
 }
 
-/// The events' kinds (EECPNextEventKind 0..4): `unknown` is what any other kind is called ("unknown" in the script's
+/// A tribute this AI received (the sender in the event's `unit_type`, the amount in `count`).
+pub const EVENT_TRIBUTE: i64 = 5;
+
+/// The events' kinds (EECPNextEventKind 0..5): `unknown` is what any other kind is called ("unknown" in the script's
 /// view, "?" in the trace).
 pub fn event_name(kind: i64, unknown: &'static CStr) -> &'static CStr {
     match kind {
@@ -43,6 +46,7 @@ pub fn event_name(kind: i64, unknown: &'static CStr) -> &'static CStr {
         2 => c"advance_lost",
         3 => c"no_site",
         4 => c"group_wants",
+        EVENT_TRIBUTE => c"tribute",
         _ => unknown,
     }
 }
