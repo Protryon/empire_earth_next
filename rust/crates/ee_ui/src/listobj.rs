@@ -600,6 +600,55 @@ impl EeUiList {
         }
     }
 
+    /// `f(UWideString(text))` on a line made from `text` and freed after (`None`: not a string list).
+    ///
+    /// # Safety
+    /// `text` is NUL-terminated bytes.
+    pub unsafe fn with_text_line<R>(&self, text: *const c_char, f: impl FnOnce(*const c_void) -> R) -> Option<R> {
+        let ops = self.line_ops.filter(|o| o.wide)?;
+        // SAFETY: the contract
+        let l = unsafe { (ops.from_text)(text) };
+        let r = f(l);
+        // SAFETY: made above
+        unsafe { (ops.free)(l) };
+        Some(r)
+    }
+
+    /// `InsertLine(UWideString(text), index)`, with `no_case` the file lists' case-insensitive order
+    /// (`UWSNoCaseAlphaSort`).
+    ///
+    /// # Safety
+    /// `text` is NUL-terminated bytes.
+    pub unsafe fn insert_text(&self, text: *const c_char, index: usize, no_case: bool) {
+        unsafe extern "C" fn less(ops: *mut c_void, a: *const c_void, b: *const c_void) -> bool {
+            // SAFETY: `ops` the list's line ops, `a` and `b` its live lines
+            unsafe {
+                let ops = &*(ops as *const EeUiLineOps);
+                ee_ui_text_less_no_case((ops.text)(a), (ops.text)(b))
+            }
+        }
+        let Some(mut ops) = self.line_ops else { return };
+        let ctx = &mut ops as *mut EeUiLineOps as *mut c_void;
+        let less: EeUiLineLess = if no_case { Some(less) } else { None };
+        // SAFETY: the contract; a live line of the list's type
+        unsafe { self.with_text_line(text, |l| self.insert(l, index, ctx, less)) };
+    }
+
+    /// The string list's `GEText` `i` (`mText` 0, `mCopiedText` 1; 0 when it has none).
+    pub fn text(&self, i: usize) -> usize {
+        self.texts.borrow().get(i).copied().unwrap_or(0)
+    }
+
+    /// `ChangeSelectionIndex(index, fire, scroll_to)` (`flags` bit 0 fire, bit 1 scroll to).
+    pub fn change_selection_flags(&self, index: c_ulong, flags: isize) {
+        self.virt(EeUiListSlot::ChangeSelectionIndex, index as isize, flags & 3, 0, &mut [0.0; 4]);
+    }
+
+    /// `DeleteLine(i)` (the kind's override, else the base's).
+    pub fn delete_line_virt(&self, i: c_ulong) {
+        self.virt(EeUiListSlot::DeleteLine, i as isize, 0, 0, &mut [0.0; 4]);
+    }
+
     /// The direct path's list ops (`direct::list_op`): the lines' count, text and selection, a line appended from
     /// text and the once-virtual members answered here, every other op passed to the host.
     pub fn direct_op(&self, op: Op, a: isize, b: isize, c: isize, f: &mut [f32; 4]) -> isize {

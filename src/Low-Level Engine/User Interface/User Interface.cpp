@@ -197,41 +197,15 @@ EE_UI_VOID(button_label_set_text) { reinterpret_cast<UITextLabel*>(a)->SetText(*
 // constructor's parts are made by the controls table's makers (ee_ui lle_hosts.rs makers).
 // the one-statement shims of the host's moved queries and actions (ee_ui lle_combo.rs)
 #define COMBO(x) reinterpret_cast<UIComboBox*>(x)
-#define CTL(x) reinterpret_cast<UIControl*>(x)
-#define LIST(x) reinterpret_cast<UILBString*>(x)
-#define LABEL(x) reinterpret_cast<UITextLabel*>(x)
-#define EDIT(x) reinterpret_cast<UIEditBox*>(x)
-extern "C" void ee_uicpp_label_set_text_line(uintptr_t inLabel, uintptr_t inList, uint32_t inLine)
-{ LABEL(inLabel)->SetText(LIST(inList)->GetData(inLine), true); }
-extern "C" void ee_uicpp_edit_set_text_line(uintptr_t inEdit, uintptr_t inList, uint32_t inLine)
-{ EDIT(inEdit)->SetText(LIST(inList)->GetData(inLine)); }
-extern "C" void ee_uicpp_label_clear_text(uintptr_t inLabel) { LABEL(inLabel)->SetText("", true); }
-extern "C" void ee_uicpp_edit_clear_text(uintptr_t inEdit) { EDIT(inEdit)->SetText(""); }
-extern "C" void ee_uicpp_label_delete_first_line(uintptr_t inLabel) { LABEL(inLabel)->DeleteLine(0); }
-extern "C" void ee_uicpp_edit_delete_text(uintptr_t inEdit) { EDIT(inEdit)->DeleteText(); }
-extern "C" uintptr_t ee_uicpp_list_text(uintptr_t inList) { return (uintptr_t)LIST(inList)->GetGEText(); }
 extern "C" void ee_uicpp_list_selected_color(uintptr_t inList, float* inRgb)
-{ LIST(inList)->GetSelectedBackground()->GetColorPerVertex(*reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb)); }
-extern "C" uint32_t ee_uicpp_list_line_count(uintptr_t inList) { return (uint32_t)LIST(inList)->GetLineCount(); }
+{ reinterpret_cast<UILBString*>(inList)->GetSelectedBackground()->GetColorPerVertex(*reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb)); }
 extern "C" void ee_uicpp_combo_set_rust(uintptr_t inCombo, uintptr_t inRust)
 { COMBO(inCombo)->mRust = reinterpret_cast<EeUiCombo*>(inRust); }
-extern "C" void ee_uicpp_list_change_selection(uintptr_t inList, uint32_t inIndex, bool inA, bool inB)
-{ LIST(inList)->ChangeSelectionIndex(inIndex, inA, inB); }
 
 // The Rust combo box's calls out (ee_ui lle_hosts.rs combo: ComboQuery's and ComboAct's one shim each, by its
 // number; a the query's argument, or b, c, d, f the action's)
 #define CB static_cast<UIComboBox*>(inObj)
-#define CB_PART(x) CB->PartOf((int)(x))
-#define CB_LIST CB->GetList()
-EE_UI_CASE(combo_q_line_count) { return CB_LIST->GetLineCount(); }
-EE_UI_CASE(combo_q_line) { return (intptr_t)(const char*)CB_LIST->GetData((unsigned long)a); }
 EE_UI_CASE(combo_q_window_height) { return ee_ge_win_size(CB->GetRasterizer()->GetWindow(CB->GetScreenIndex())->mRust, true); }
-EE_UI_VOID(combo_a_list_change_selection) { CB_LIST->ChangeSelectionIndex((unsigned long)b, (c & 1) != 0, (c & 2) != 0); }
-EE_UI_VOID(combo_a_list_insert_line) { CB_LIST->InsertLine(UWideString(reinterpret_cast<const char*>(b)), (unsigned long)c); }
-EE_UI_VOID(combo_a_list_delete_line) { CB_LIST->DeleteLine((unsigned long)b); }
-EE_UI_VOID(combo_a_list_delete_all) { CB_LIST->DeleteAllEntries(); }
-#undef CB_LIST
-#undef CB_PART
 #undef CB
 
 // C:\EEX\Low-Level Engine\User Interface\UIControl.cpp
@@ -367,20 +341,6 @@ EE_UI_CASE(tbl_make_text_label) { return (intptr_t)static_cast<UIControl*>(new U
 #undef MK_FORM
 #undef MK_R
 #undef MK
-// A made control's (a) setter by selector, its values c, d and f; the texts SetupText sets up
-#define SC reinterpret_cast<UIControl*>(a)
-EE_UI_VOID(tbl_set_button_text) { static_cast<UIButton*>(SC)->SetText((*reinterpret_cast<const UWideString*>(c)), reinterpret_cast<GEFont*>(d)); }
-EE_UI_VOID(tbl_set_button_down_sound) { static_cast<UIButton*>(SC)->SetButtonDownSound(UString(reinterpret_cast<const char*>(c))); }
-EE_UI_VOID(tbl_set_button_up_sound) { static_cast<UIButton*>(SC)->SetButtonUpSound(UString(reinterpret_cast<const char*>(c))); }
-EE_UI_VOID(tbl_set_combo_selected_bg) { static_cast<UIComboBox*>(SC)->SetListBoxSelectedBgColor(GEColor(f[0], f[1], f[2])); }
-EE_UI_VOID(tbl_set_combo_text_box_opacity) { static_cast<UIComboBox*>(SC)->SetTextBoxBgOpacity(f[0]); }
-EE_UI_VOID(tbl_set_combo_text_box_color) { static_cast<UIComboBox*>(SC)->SetTextBoxBgColor(GEColor(f[0], f[1], f[2])); }
-EE_UI_VOID(tbl_set_edit_text) { static_cast<UIEditBox*>(SC)->SetText((*reinterpret_cast<const UWideString*>(c))); }
-EE_UI_VOID(tbl_set_list_selected_bg) { static_cast<UILBString*>(SC)->GetSelectedBackground()->SetColor(GEColor(f[0], f[1], f[2])); }
-EE_UI_VOID(tbl_set_list_selection) { static_cast<UILBString*>(SC)->ChangeSelectionIndex((unsigned long)c, false, false); }
-EE_UI_VOID(tbl_set_status_text) { static_cast<UIStatusBar*>(SC)->SetText((*reinterpret_cast<const UWideString*>(c)), reinterpret_cast<GEFont*>(d)); }
-EE_UI_CASE(tbl_text_list) { return (intptr_t)static_cast<UILBString*>(SC)->GetGEText(); }
-#undef SC
 // SetupGEText's two calls (lle_table.rs ee_ui_table_setup_text) on the text a
 
 // C:\EEX\Low-Level Engine\User Interface\UIEditBox.cpp
@@ -433,25 +393,6 @@ extern "C" intptr_t ee_uicpp_fl_find_file(intptr_t inName, intptr_t inPath, FSFi
 { return reinterpret_cast<FSPath*>(inPath)->FindFile(UString(reinterpret_cast<const char*>(inName)), *outFile); }
 extern "C" intptr_t ee_uicpp_fl_file_delete(FSFileSpec* inFile) { return inFile->Delete(); }
 extern "C" void ee_uicpp_fl_file_free(FSFileSpec* inFile) { delete inFile; }
-#define FILE_LIST static_cast<UIFileListBox*>(inObj)
-#define FILE_COMBO static_cast<UIFileComboBox*>(inObj)
-static UWideString sFileLine;   // the combo box's appended line (its AppendLine takes a reference)
-EE_UI_VOID(fl_list_delete_all) { FILE_LIST->DeleteAllEntries(); }
-EE_UI_VOID(fl_list_append) { FILE_LIST->AppendLine(UWideString(reinterpret_cast<const char*>(a))); }
-// the file lists' case-insensitive alphabetical order (the original's UWSNoCaseAlphaSort)
-static bool UINoCaseLess(const UWideString& inLeft, const UWideString& inRight) { return ee_ui_text_less_no_case(inLeft, inRight); }
-EE_UI_VOID(fl_list_insert_sorted) { FILE_LIST->InsertLine(UWideString(reinterpret_cast<const char*>(a)), 0, &UINoCaseLess); }
-EE_UI_CASE(fl_list_line_length) { return strlen(FILE_LIST->GetData((unsigned long)a)); }
-EE_UI_VOID(fl_list_line_copy) { snprintf(reinterpret_cast<char*>(b), (size_t)c, "%s", (const char*)FILE_LIST->GetData((unsigned long)a)); }
-EE_UI_VOID(fl_list_delete_line) { FILE_LIST->DeleteLine((unsigned long)a); }
-EE_UI_VOID(fl_combo_delete_all) { FILE_COMBO->DeleteAllEntries(); }
-EE_UI_VOID(fl_combo_append) { FILE_COMBO->AppendLine(sFileLine = reinterpret_cast<const char*>(a)); }
-EE_UI_VOID(fl_combo_insert_sorted) { FILE_COMBO->GetList()->InsertLine(UWideString(reinterpret_cast<const char*>(a)), 0, &UINoCaseLess); }
-EE_UI_CASE(fl_combo_line_length) { return strlen(FILE_COMBO->GetList()->GetData((unsigned long)a)); }
-EE_UI_VOID(fl_combo_line_copy) { snprintf(reinterpret_cast<char*>(b), (size_t)c, "%s", (const char*)FILE_COMBO->GetList()->GetData((unsigned long)a)); }
-EE_UI_VOID(fl_combo_delete_line) { FILE_COMBO->DeleteLine((unsigned long)a); }
-#undef FILE_COMBO
-#undef FILE_LIST
 
 // C:\EEX\Low-Level Engine\User Interface\UIFontTable.cpp
 // 0x1006ff58..0x1007042f: the U2D key init chains, the sFontTable/sFont init chains (guarded atexit dtors), the ctor,

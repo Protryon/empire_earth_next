@@ -1,12 +1,6 @@
 // The shims' declarations (lle_hosts.rs): r a number, v nothing.
 shims! {
-    r ee_uicpp_combo_q_line_count;
-    r ee_uicpp_combo_q_line;
     r ee_uicpp_combo_q_window_height;
-    v ee_uicpp_combo_a_list_change_selection;
-    v ee_uicpp_combo_a_list_insert_line;
-    v ee_uicpp_combo_a_list_delete_line;
-    v ee_uicpp_combo_a_list_delete_all;
     r ee_uicpp_bg_bitmap_new;
     v ee_uicpp_bg_bitmap_release;
     v ee_uicpp_bg_bitmap_set_texture;
@@ -35,19 +29,7 @@ shims! {
     v ee_uicpp_event_bgt_file_close;
     v ee_uicpp_event_bgt_file_open;
     r ee_uicpp_event_bgt_file_read;
-    v ee_uicpp_fl_combo_append;
-    v ee_uicpp_fl_combo_delete_all;
-    v ee_uicpp_fl_combo_delete_line;
-    v ee_uicpp_fl_combo_insert_sorted;
-    v ee_uicpp_fl_combo_line_copy;
-    r ee_uicpp_fl_combo_line_length;
     r ee_uicpp_fl_dir_count;
-    v ee_uicpp_fl_list_append;
-    v ee_uicpp_fl_list_delete_all;
-    v ee_uicpp_fl_list_delete_line;
-    v ee_uicpp_fl_list_insert_sorted;
-    v ee_uicpp_fl_list_line_copy;
-    r ee_uicpp_fl_list_line_length;
     v ee_uicpp_fl_name_copy;
     r ee_uicpp_fl_name_length;
     r ee_uicpp_fl_next;
@@ -144,15 +126,4 @@ shims! {
     r ee_uicpp_tbl_make_slider;
     r ee_uicpp_tbl_make_status_bar;
     r ee_uicpp_tbl_make_text_label;
-    v ee_uicpp_tbl_set_button_text;
-    v ee_uicpp_tbl_set_button_down_sound;
-    v ee_uicpp_tbl_set_button_up_sound;
-    v ee_uicpp_tbl_set_combo_selected_bg;
-    v ee_uicpp_tbl_set_combo_text_box_opacity;
-    v ee_uicpp_tbl_set_combo_text_box_color;
-    v ee_uicpp_tbl_set_edit_text;
-    v ee_uicpp_tbl_set_list_selected_bg;
-    v ee_uicpp_tbl_set_list_selection;
-    v ee_uicpp_tbl_set_status_text;
-    r ee_uicpp_tbl_text_list;
 }
