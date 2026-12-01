@@ -415,9 +415,8 @@ return {
     strategy_plans = false,         -- the strategy plans (plans.c: ported, off until the consumers are wired to
                                     -- plan_f/worth)
     -- ============================================================================================================
-    -- [llm] the AI voice (upstream config/ageofai.ini [llm], the keys ageofai_config.exe writes). This engine has
-    -- no voice/LLM subsystem (voice/persona.c and dll/voice/llm.c are the retail mod's), so these keys are recorded
-    -- for parity only: nothing reads them yet. An LLM key goes in llm_api_key.
+    -- [llm] the AI voice (upstream config/ageofai.ini [llm], the keys ageofai_config.exe writes). voice.lua and the
+    -- Rust transport read these; llm_equal and llm_think are still no-ops. An LLM key goes in llm_api_key.
     -- ============================================================================================================
     llm_enabled = false,            -- the language model speaks for the computer players (0 upstream)
     llm_url = "http://localhost:1234/v1/chat/completions",

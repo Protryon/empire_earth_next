@@ -33,11 +33,15 @@ local function system_prompt(memory)
     local p = memory.persona or {}
     local t = p.trait or {}
     local who = PS.get(p.id or "balanced")
-    return string.format(
+    local text = string.format(
         "You speak as %s, %s, a computer player in Empire Earth: The Art of Conquest. One short line, at most 20 words, " ..
         "no quotes and no stage directions. Traits: aggression %d, loyalty %d, pride %d, greed %d, forgiveness %d, " ..
         "caution %d.", tostring(p.name or "an AI"), (who ~= nil and who.character) or "an AI", t.aggression or 50,
         t.loyalty or 50, t.pride or 50, t.greed or 50, t.forgiveness or 50, t.caution or 50)
+    if S.llm_constrained then
+        text = text .. " Stay within the game's rules."
+    end
+    return text
 end
 
 -- the transport is one per process in the engine and is not part of an AI's saved memory: it is configured when this
@@ -131,7 +135,8 @@ function M.step(view, memory)
                 v.fails = 0
                 v.down_until = nil
                 local said = false
-                if ai.say ~= nil and S.llm_lines ~= false then
+                local chat = v.pending_human ~= nil
+                if ai.say ~= nil and S.llm_lines ~= false and (not chat or S.llm_ai_talk_show ~= false) then
                     said = ai.say(ans) ~= false
                 end
                 if not said then
@@ -152,22 +157,34 @@ function M.step(view, memory)
         end
         v.down_until = nil
     end
-    -- the human's chat (llm_ai_talk): answer the next line from the human (player 1, single player)
-    if ai.chat ~= nil and S.llm_ai_talk then
-        local text, player = ai.chat()
-        if text ~= nil and (player or 0) == 1 and text ~= "" then
-            v.talk = (v.talk or 0) + 1
-            v.history = v.history or {}
-            local mem = tonumber(S.llm_memory or 0) or 0
-            local prompt = "The human said: \"" .. tostring(text) .. "\". Answer in one short line."
-            if mem > 0 and #v.history > 0 then
-                prompt = "Recent chat:\n" .. table.concat(v.history, "\n") .. "\n" .. prompt
+    -- the human's chat (llm_ai_talk): answer the next line from the human (player 1, single player), with the
+    -- configured gap between exchanges and turns per exchange
+    if ai.chat ~= nil and S.llm_ai_talk and S.llm_chat ~= false then
+        local gap = tonumber(S.llm_ai_talk_gap or 60) * 1000
+        local turns = tonumber(S.llm_ai_talk_turns or 4) or 4
+        if v.talk_t ~= nil and gap > 0 and view.time - v.talk_t >= gap then
+            v.talk_turns = 0
+        end
+        local ready = (gap <= 0 or v.talk_t == nil or view.time - v.talk_t >= gap)
+            and (v.talk_turns or 0) < turns
+        if ready then
+            local text, player = ai.chat()
+            if text ~= nil and (player or 0) == 1 and text ~= "" then
+                v.talk = (v.talk or 0) + 1
+                v.talk_t = view.time
+                v.talk_turns = (v.talk_turns or 0) + 1
+                v.history = v.history or {}
+                local mem = tonumber(S.llm_memory or 0) or 0
+                local prompt = "The human said: \"" .. tostring(text) .. "\". Answer in one short line."
+                if mem > 0 and #v.history > 0 then
+                    prompt = "Recent chat:\n" .. table.concat(v.history, "\n") .. "\n" .. prompt
+                end
+                v.seq = ai.llm(prompt, system_prompt(memory)) or v.seq
+                if v.seq ~= nil and v.seq ~= 0 then
+                    v.pending_human = tostring(text)
+                end
+                return
             end
-            v.seq = ai.llm(prompt, system_prompt(memory)) or v.seq
-            if v.seq ~= nil and v.seq ~= 0 then
-                v.pending_human = tostring(text)
-            end
-            return
         end
     end
     -- a line now and then (not while a decision waits for the model: one request at a time)
@@ -200,9 +217,12 @@ end
 
 -- an LLM yes/no, asynchronous: nil while it thinks (the caller waits), true/false when it answers, `default` with
 -- the model off, failing, or after 30 s. Only with settings.llm_decide (upstream default off).
-function M.decide(memory, key, question, default)
+function M.decide(memory, key, question, default, human)
     if not S.llm_decide or not available() or memory == nil then
         return default
+    end
+    if human == false and not S.llm_ai_decide then
+        return default   -- AI-to-AI decisions need llm_ai_decide
     end
     memory.voice = memory.voice or {}
     local v = memory.voice
@@ -326,6 +346,9 @@ function M.say(memory, situation)
             PENDING[memory] = {seq = seq, situation = situation, t = now}
             return true
         end
+    end
+    if S.llm_fallback == "none" or S.llm_fallback == "off" or S.llm_fallback == "silent" then
+        return false
     end
     return say_predefined(memory, situation)
 end
