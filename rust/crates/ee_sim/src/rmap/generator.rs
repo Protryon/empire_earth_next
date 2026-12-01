@@ -429,6 +429,7 @@ pub fn aoi_land(map: &mut Map) {
                     continue;
                 }
                 owner[x as usize * stride + y as usize] = pi as u32 + 1;
+                map.flat_tiles.set(x as u32, y as u32, 1);
             }
         }
     }
