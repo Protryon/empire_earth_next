@@ -197,7 +197,7 @@ def plumbing(arch, d):
     names = set(pb.symbol_names()) | {hbuild.SHOWSCENE, hbuild.ACTIVATE, hbuild.NATIVE_ERROR, hbuild.ABORT,
                                       hbuild.RNG_GENERATE, hbuild.RNG_NEXT, no_human_defeat.OUT_SYMBOL,
                                       no_human_defeat.RESULT_SYMBOL, no_human_defeat.WORLD_SYMBOL, timeshim.RENDER_MAIN,
-                                      "?gUIManager@@3PEAVEEUIManager@@EA", "?gMouse@@3PEAVEEMouse@@EA",
+                                      "?gUIManager@@3PEAVUIManager@@EA", "?gMouse@@3PEAVEEMouse@@EA",
                                       game_session.SEED_SYMBOL, game_session.PHYSICS_SYMBOL}
     table = {n: 0x10000 + 0x10 * k for k, n in enumerate(sorted(names))}
     table[game_session.MUTEX_SYMBOL] = syms["selftest_instance_mutex"]

@@ -2124,7 +2124,6 @@ pub enum EeGameCpp {
     PzOrthographic,
     PzShowHidden,
     PzWindowWidth,
-    PzModelTable,
     PzEntries,
     PzPlanesNew,
     PzPlanesDelete,

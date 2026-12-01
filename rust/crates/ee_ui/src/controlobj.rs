@@ -73,6 +73,219 @@ pub struct EeUiControlFields {
     pub mUnknown9C: bool,
     pub mHasBgOpacity: bool,
     pub mAlwaysDirty: bool,
+    /// The control's class ([`EeUiControlKind`]: the most derived C++ constructor's; LLE/UI round 10), in the
+    /// record's tail padding.
+    pub mControlKind: EeUiControlKind,
+}
+
+/// A control's class (`UIControl::GetKind()`, set by each constructor, the most derived one last): the toolkit's
+/// controls, the game's, and the shells over a toolkit control (`EEUIShell`: the kinds' virtuals the game's Rust
+/// answers). [`EeUiControlKind::is_a`] answers what `dynamic_cast` answered.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum EeUiControlKind {
+    /// `UIControl` (no subclass constructor set one).
+    #[default]
+    Plain = 0,
+    Button,
+    BlinkingButton,
+    CheckBox,
+    RadioButton,
+    TriStateCheckBox,
+    ComboBox,
+    FileComboBox,
+    EditBox,
+    TextLabel,
+    TLScrolling,
+    Slider,
+    Graph,
+    StatusBar,
+    ScrollBar,
+    Bitmap,
+    /// `UIListBox<T>` (its own kinds: listobj.rs `EeUiListKind`).
+    ListBox,
+    LBString,
+    FileListBox,
+    /// The game's: `EEUIRustControl` and its subclasses.
+    RustControl,
+    CommandUnits,
+    Ping,
+    Portrait,
+    SelectUnits,
+    MiniMap,
+    /// `EEUIBUpgrade` and its subclasses.
+    Upgrade,
+    Attribute,
+    MgStatusBar,
+    StatusButton,
+    /// `EECBUIListBox` (a string list).
+    CivList,
+    /// The editor's terrain lists and the WON boxes (`UIListBox`s).
+    TerrainColorList,
+    TerrainTypeList,
+    WonGamesBox,
+    WonRoomsBox,
+    WonStatBox,
+    /// The shells (`EEUIShell::Base` order: button, radio, check, combo, list, edit, slider, control).
+    ShellButton,
+    ShellRadio,
+    ShellCheck,
+    ShellCombo,
+    ShellList,
+    ShellEdit,
+    ShellSlider,
+    ShellControl,
+}
+
+impl EeUiControlKind {
+    /// The class's base class (`None` for `UIControl`).
+    pub fn base(self) -> Option<Self> {
+        use EeUiControlKind as K;
+        Some(match self {
+            K::Plain => return None,
+            K::Button | K::ComboBox | K::EditBox | K::TextLabel | K::Slider | K::Graph | K::StatusBar => K::Plain,
+            K::ScrollBar | K::Bitmap | K::ListBox | K::RustControl => K::Plain,
+            K::BlinkingButton | K::CheckBox | K::RadioButton | K::TriStateCheckBox | K::Upgrade => K::Button,
+            K::StatusButton | K::ShellButton => K::Button,
+            K::FileComboBox | K::ShellCombo => K::ComboBox,
+            K::TLScrolling => K::TextLabel,
+            K::LBString | K::TerrainColorList | K::TerrainTypeList => K::ListBox,
+            K::WonGamesBox | K::WonRoomsBox | K::WonStatBox => K::ListBox,
+            K::FileListBox | K::CivList | K::ShellList => K::LBString,
+            K::CommandUnits | K::Ping | K::Portrait | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
+            K::Attribute | K::MgStatusBar => K::Upgrade,
+            K::ShellRadio => K::RadioButton,
+            K::ShellCheck => K::CheckBox,
+            K::ShellEdit => K::EditBox,
+            K::ShellSlider => K::Slider,
+        })
+    }
+
+    /// Whether a control of this class is a `class_` (the class itself or a subclass: `dynamic_cast`'s answer).
+    pub fn is_a(self, class: Self) -> bool {
+        let mut k = Some(self);
+        while let Some(c) = k {
+            if c == class {
+                return true;
+            }
+            k = c.base();
+        }
+        false
+    }
+
+    /// Whether the control is the game's (a game class or a shell: the game's Rust may override its members).
+    pub fn is_game(self) -> bool {
+        self as u8 >= EeUiControlKind::RustControl as u8
+    }
+
+    /// Whether the control is a shell (`EEUIShell`).
+    pub fn is_shell(self) -> bool {
+        self as u8 >= EeUiControlKind::ShellButton as u8
+    }
+}
+
+/// The once-virtual members a game control's kind may override (LLE/UI round 10): the shells' (`EEUIShell`) and the
+/// game's controls' overrides of toolkit members.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeUiControlSlot {
+    /// `UIRadioButton::Check()`.
+    Check = 0,
+    /// `UIRadioButton::UnCheck()`.
+    UnCheck = 1,
+    /// `UIComboBox::ChangeSelection()`.
+    ChangeSelection = 2,
+    /// `UISlider::ChangeRange(a)`.
+    ChangeRange = 3,
+    /// `UIEditBox::ProcessEnterKey()`.
+    ProcessEnterKey = 4,
+    /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
+    SetDirty = 5,
+}
+
+/// The game's kinds' overrides (ee_game registers them at start: ee_ui cannot depend on ee_game): `(kind, the C++
+/// control, slot, argument)` -> whether the kind's override ran (else the toolkit class's body runs).
+pub type ControlKindFn = fn(EeUiControlKind, *mut c_void, EeUiControlSlot, isize) -> bool;
+
+static CONTROL_KINDS: std::sync::OnceLock<ControlKindFn> = std::sync::OnceLock::new();
+
+/// Registers the game's control kinds' overrides (ee_game's `ee_rust_init`).
+pub fn register_control_kinds(f: ControlKindFn) {
+    let _ = CONTROL_KINDS.set(f);
+}
+
+/// A once-virtual member of the control `control` (its record `fields`) by its kind: whether the kind's override ran
+/// (false: the caller runs the toolkit class's body).
+///
+/// # Safety
+/// `fields` the live control's record, `control` the control (`UIControl*`).
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_control_kind_virt(
+    fields: *const EeUiControlFields,
+    control: *mut c_void,
+    slot: EeUiControlSlot,
+    a: isize,
+) -> bool {
+    // SAFETY: the contract
+    let kind = unsafe { (*fields).mControlKind };
+    kind.is_game() && CONTROL_KINDS.get().is_some_and(|f| f(kind, control, slot, a))
+}
+
+/// `UIControl::GetType()` by the kind (once a virtual: the check boxes and the radio button answered their own type;
+/// LLE/UI round 10).
+///
+/// # Safety
+/// `fields` a live control's record.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_control_type(fields: *const EeUiControlFields) -> c_ulong {
+    use crate::ids::UIControlType as T;
+    use EeUiControlKind as K;
+    // SAFETY: the contract
+    let r = unsafe { &*fields };
+    let k = r.mControlKind;
+    if k.is_a(K::TriStateCheckBox) {
+        T::kControlTypeTriStateCheckBox as c_ulong
+    } else if k.is_a(K::CheckBox) {
+        T::kControlTypeCheckBox as c_ulong
+    } else if k.is_a(K::RadioButton) {
+        T::kControlTypeRadioButton as c_ulong
+    } else {
+        r.mControlType
+    }
+}
+
+/// `UIControl::SetRectangle(f)` by the kind (once a virtual: the text label's sets its own; LLE/UI round 10). `f` the
+/// rectangle in `UIF4`'s order.
+///
+/// # Safety
+/// `fields` the live control's record, `control` the control (`UIControl*`), `f` four floats.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_control_set_rectangle(
+    fields: *mut EeUiControlFields,
+    control: *mut c_void,
+    f: *mut f32,
+) {
+    // SAFETY: the contract
+    if unsafe { (*fields).mControlKind }.is_a(EeUiControlKind::TextLabel) {
+        // SAFETY: four floats
+        let mut v = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3)] };
+        let label = crate::labelobj::EeUiLabelCall::SetRectangle;
+        if crate::direct::label_call_f(control, label, 0, 0, &mut v).is_some() {
+            return;
+        }
+    }
+    // SAFETY: the contract
+    unsafe { ee_ui_control_call(fields, EeUiControlCall::SetRectangle, 0, 0, f) };
+}
+
+/// Whether the control (its record) is a `class` (`dynamic_cast`'s answer, by the kind).
+///
+/// # Safety
+/// `fields` a live control's record or NULL (false).
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_control_is(fields: *const EeUiControlFields, class: EeUiControlKind) -> bool {
+    // SAFETY: the contract
+    !fields.is_null() && unsafe { (*fields).mControlKind }.is_a(class)
 }
 
 /// The inward calls (the C++ class's methods that forward here).
@@ -241,6 +454,7 @@ impl Ctl {
             r.mLeftButtonDown = false;
             r.mRightButtonDown = false;
             r.mAlwaysDirty = false;
+            r.mControlKind = EeUiControlKind::Plain;
             r.mDrawCount = 0;
             r.mIsDirty = true;
             r.mBorderType = 0;

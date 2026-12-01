@@ -1573,6 +1573,32 @@ enum class EeWonCompCall : uint32_t {
   ButtonText,
 };
 
+/// The inward calls (the C++ shell's virtuals and methods).
+enum class EeWonLabelCall : uint32_t {
+  /// `Virtual08` (SizeChanged).
+  SizeChanged = 1,
+  /// `GetDesiredSize(*a, *b)` (`a`, `b` point at i32s).
+  DesiredSize,
+  /// `Paint(*a)` (`a` the Graphics).
+  Paint,
+  /// `SetText`'s steps after the C++ set the wrapped text: refit, and repaint when `a != 0`.
+  TextSet,
+  /// `SetHorzAlign(a)`.
+  SetHorzAlign,
+  /// `SetVertAlign(a)`.
+  SetVertAlign,
+  /// `SetWrap(a != 0)`.
+  SetWrap,
+  /// `SetAdjustHeightToFitText(a != 0)`.
+  SetAdjustHeightToFitText,
+  /// `SetVertPad(a, b)`.
+  SetVertPad,
+  /// `SetTextColor(a)`.
+  SetTextColor,
+  /// `mColor`.
+  TextColor,
+};
+
 /// The manager's inward calls.
 enum class EeWonLayoutMgrCall : uint32_t {
   /// `ExecuteInstructions((Component*)a)` (the container).

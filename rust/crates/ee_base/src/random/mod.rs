@@ -77,13 +77,11 @@ impl EeURandom {
 /// `gURandomTraceHook` (TEST ONLY, EESim.cpp's RNG trace): called after each `Generate` draw.
 pub type EeURandomTraceHook = Option<unsafe extern "C" fn(random: *mut EeURandom)>;
 
+/// The trace hook (NULL in the game; EE-SIM's --rng-trace sets it: sim_driver stdio.rs). It reads only.
 /// cbindgen:ignore
-#[cfg(not(test))]
-mod hook {
-    extern "C" {
-        pub static gURandomTraceHook: super::EeURandomTraceHook;
-    }
-}
+#[allow(non_upper_case_globals)]
+#[no_mangle]
+pub static mut gURandomTraceHook: EeURandomTraceHook = None;
 
 /// `URandom::NextInSeries()`.
 ///
@@ -105,8 +103,7 @@ pub unsafe extern "C" fn ee_urandom_generate(r: *mut EeURandom) -> f32 {
     // SAFETY: the caller's contract
     unsafe {
         (*r).next_in_series();
-        #[cfg(not(test))]
-        if let Some(trace) = hook::gURandomTraceHook {
+        if let Some(trace) = *core::ptr::addr_of!(gURandomTraceHook) {
             trace(r);
         }
         (f64::from((*r).seed) / f64::from((*r).modulus)) as f32

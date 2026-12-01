@@ -213,7 +213,6 @@ mod sys {
         pub fn gx_vertex_buffer_lock(buffer: *mut c_void, data: *mut *mut c_void, size: *mut c_ulong) -> c_long;
 
         pub fn PlatSleep(milliseconds: u32);
-        pub fn ee_dx7cpp_record_native_error(error: c_long);
         pub fn gx_device_draw_primitive_vb(
             device: *mut c_void,
             primitive: u32,
@@ -332,7 +331,7 @@ impl Host for RawHost {
         unsafe { PlatSleep(milliseconds) }
     }
     fn record_native_error(&mut self, error: i32) {
-        unsafe { ee_dx7cpp_record_native_error(error as c_long) }
+        ee_base::error::ee_error_record_native(error as c_long as std::ffi::c_ulong);
     }
 }
 

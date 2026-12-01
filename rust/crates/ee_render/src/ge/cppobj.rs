@@ -278,7 +278,7 @@ pub unsafe fn wstr_bytes(s: usize) -> c_ulong {
 }
 
 /// The strings the Graphics Engine's objects own, made and freed here (were the C++ hosts' `new UString`,
-/// `new UString(copy)`, `new UWideString(characters)`, `new UString[n]` and their deletes: Graphics Engine.cpp's
+/// `new UString(copy)`, `new UWideString(characters)`, `new UString[n]` and their deletes: the Graphics Engine's
 /// object and model hosts, LLE/UI round 5 fork D). A string is a handle in a Rust allocation (the C++ class's
 /// layout, a record pointer), so the C++ reads and writes it in place as before; only these functions free it.
 pub mod owned {

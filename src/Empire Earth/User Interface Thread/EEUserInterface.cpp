@@ -156,7 +156,6 @@ extern "C" void ee_screenscpp_gb_coordinates_set(uintptr_t inBitmap, uint32_t in
 { GBB(inBitmap)->SetTextureCoordinates(EEScratch<GETextureCoordinate[4]>(kScratchGBCoordinates)[inA], EEScratch<GETextureCoordinate[4]>(kScratchGBCoordinates)[inB], EEScratch<GETextureCoordinate[4]>(kScratchGBCoordinates)[inC], EEScratch<GETextureCoordinate[4]>(kScratchGBCoordinates)[inD]); }
 extern "C" int64_t ee_screenscpp_gb_draw(uintptr_t inBg, uintptr_t inBitmap, uint32_t inScreen)
 { return GB(inBg)->GetForm()->GetManager()->GetRasterizer()->Draw(GBB(inBitmap), inScreen); }
-extern "C" void ee_screenscpp_gb_base_open(uintptr_t inBg) { GB(inBg)->UIBackground::Open(); }
 extern "C" void ee_screenscpp_mb_file_clear() { EEScratch<FSFileSpec*>(kScratchMBFile) = NULL; }
 extern "C" void ee_screenscpp_mb_image_clear() { EEScratch<GESurface*>(kScratchMBImage) = NULL; }
 extern "C" uintptr_t ee_screenscpp_mb_secondary_surface()
@@ -1451,6 +1450,7 @@ EEUIFMGStatusButton::EEUIFMGStatusButton(UIManager* inManager, const GERectangle
                inTable.GetFormIndex(), 0),
       EeScreensStatusButtonFields(), EeScreensStatusButtonObjects()
 {
+    this->mControlKind = EeUiControlKind::StatusButton;
     ee_screens_status_button_fields(this, static_cast<EeScreensStatusButtonFields*>(this));
     ee_screens_sbt_construct((uintptr_t)this, (uintptr_t)inManager, (uintptr_t)&inRectangle, (uintptr_t)&inTable);   // (status_button_calls.rs)
 }
@@ -1623,22 +1623,79 @@ long EEUIFMGStatusButton::CopyData() { return (long)static_cast<EEUIFMainGame*>(
 // serve); their case ids and classes come from emulating the original dispatch. Unit flags: the exe module set.
 // Creates the game's UI manager: registers the control and form event factories (the game settings one
 // twice), loads the UI database and finds the main game form
-EEUIManager::EEUIManager(GERasterizer* inRasterizer, unsigned long inNumberOfSurfaces, unsigned long inScreen,
-                         const UString& inUnused)
-    : UIManager(inRasterizer, gSoundManager, inNumberOfSurfaces, gTexturePixelDepth, gResource, inScreen)
+UIManager::UIManager(GERasterizer* inRasterizer, unsigned long inNumberOfSurfaces, unsigned long inScreen,
+                     const UString& inUnused)
+    : mRust(ee_ui_manager_new(this, ee_ui_manager_host, inRasterizer, gSoundManager, inNumberOfSurfaces,
+                              gTexturePixelDepth, gResource, inScreen))
 {
-    // (the original's one factory per form, registered campaign editor, chat log, civilization builder, game settings,
+    // (ee_ui_manager_start: Init's ops read the manager through the forwarders, so it runs after mRust is set; the
+    // original's one factory per form, registered campaign editor, chat log, civilization builder, game settings,
     // save/load, main game, main screen, post-game summary, scenario intro, scenario load, single player load, game
     // settings again, WON server select, debug sound: one Rust table in that order but WON's, whose ids are its own;
     // the port's controls, the forms, the music and the save form's event: ee_screens ui_manager.rs)
+    ee_ui_manager_start(this->mRust);
     ee_screens_ui_manager_new(this, EEUIManagerCall(this).Ptr());
 }
 
-// Destroys the UI manager and its scenario editor form
-EEUIManager::~EEUIManager()
+// Destroys the UI manager: its scenario editor form, its game members, then the Rust manager
+UIManager::~UIManager()
 {
     delete this->GetScenarioEditorForm();
     ee_screens_ui_manager_fields_drop(this);
+    ee_ui_manager_destroy(this->mRust);
+}
+
+// The game's members (once EEUIManager's overrides: CreateUserDefinedBackground 0x274564, CreateUserDefinedControl
+// 0x274647, CreateForm 0x274c94, UpdateKeyboard 0x2750a9, UpdateMouse 0x2751ab; ee_screens ui_manager_calls.rs and
+// ui_manager.rs; the original's keyboard and mouse first stopped a playing movie)
+UIBackground* UIManager::CreateUserDefinedBackground(const UIBackgroundTable& inTable)
+{ return reinterpret_cast<UIBackground*>(ee_screens_um_create_background((uintptr_t)this, (uintptr_t)&inTable)); }
+UIControl* UIManager::CreateUserDefinedControl(UIControlsTable& inTable)
+{ return reinterpret_cast<UIControl*>(ee_screens_um_create_control((uintptr_t)this, (uintptr_t)&inTable)); }
+UIForm* UIManager::CreateForm(const UIDbDataForms& inData)
+{ return reinterpret_cast<UIForm*>(ee_screens_um_create_form((uintptr_t)this, (uintptr_t)&inData)); }
+long UIManager::UpdateKeyboard() { return (long)ee_screens_ui_manager_update_keyboard(EEUIManagerCall(this).Ptr()); }
+long UIManager::UpdateMouse(const GE2DPoint& inMouseLocation)
+{ return (long)ee_screens_ui_manager_update_mouse(EEUIManagerCall(this, &inMouseLocation).Ptr()); }
+
+// The game's form kinds' members (UIForm's family has no vtable since LLE/UI round 10: ee_screens list_kinds.rs
+// form_virt picks the slots each kind overrides; ioF a rectangle in UIF4's order)
+extern "C" int64_t ee_screenscpp_form_kind(UIForm* inForm, EeUiFormKind inKind, EeUiFormSlot inSlot, int64_t inA,
+                                           int64_t inB, float* ioF)
+{
+    typedef EeUiFormSlot S;
+    const GERectangle theRect(ioF[1], ioF[3], ioF[2], ioF[0]);
+    // (the main game form's: Rust's, screens list_kinds.rs main_game_slot)
+    if (inKind == EeUiFormKind::ScenarioEditor) {
+        EEUIFScenarioEditor* e = static_cast<EEUIFScenarioEditor*>(inForm);
+        switch (inSlot) {
+        case S::UpdateKeyboard: return e->UpdateKeyboard();
+        case S::Open: e->Open(); return 0;
+        case S::DrawBackground: return e->DrawBackground(theRect);
+        case S::Close: e->Close(); return 0;
+        case S::CopyData: return e->CopyData();
+        case S::UpdateMouse: return e->UpdateMouse();
+        default: e->Destroy(); return 0;
+        }
+    }
+    EEUIShellForm* s = static_cast<EEUIShellForm*>(inForm);
+    switch (inSlot) {
+    case S::Activate: s->Activate(); return 0;
+    case S::Deactivate: s->Deactivate(); return 0;
+    case S::DrawBackground: return s->DrawBackground(theRect);
+    case S::RelayoutForm: s->RelayoutForm(theRect); return 0;
+    case S::SetHelpTextPopupLocation: s->SetHelpTextPopupLocation(); return 0;
+    case S::UpdateKeyboard: return s->UpdateKeyboard();
+    case S::UpdateMouse: return s->UpdateMouse();
+    case S::UpdateTranslatedKey: return s->UpdateTranslatedKey(reinterpret_cast<const char*>(inA), (short)inB);
+    case S::Close: s->Close(); return 0;
+    case S::CopyData: return s->CopyData();
+    case S::DrawPolygons: return s->DrawPolygons();
+    case S::DrawText: return s->DrawTextA();
+    case S::Open: s->Open(); return 0;
+    case S::SetRectangle: s->SetRectangle(theRect); return 0;
+    default: s->Free(); return 0;
+    }
 }
 
 // Creates a game form's event for a control id; NULL for an id no factory knows. The original's factories per form
@@ -1669,9 +1726,10 @@ extern "C" void ee_screenscpp_um_music(void* inCall)
 { static_cast<EEUIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager)->SetMusicVolume(!gGamePreferences.mSettings.mMusicEnabled ? 0.0f : gGamePreferences.mSettings.mMusicVolume); }
 extern "C" int64_t ee_screenscpp_um_citizens() { return gWorldTable.GetLongValue(kWorldStartingCitizensDefault); }
 extern "C" int64_t ee_screenscpp_um_base_keyboard(void* inCall)
-{ return EEUIManager::BaseKeyboard(static_cast<EEUIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager)); }
+{ return static_cast<UIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager)->Call(EeUiManagerCall::UpdateKeyboard); }
 extern "C" int64_t ee_screenscpp_um_base_mouse(void* inCall)
-{ return EEUIManager::BaseMouse(static_cast<EEUIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager), *static_cast<const GE2DPoint*>(static_cast<EEUIManagerCall*>(inCall)->mMouse)); }
+{ const GE2DPoint& m = *static_cast<const GE2DPoint*>(static_cast<EEUIManagerCall*>(inCall)->mMouse);
+  return static_cast<UIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager)->CallPoint(EeUiManagerCall::UpdateMouse, m.GetX(), m.GetY()); }
 
 // ---- the one-statement shims of ee_screens ui_manager_calls.rs (UI lane round 8): each one call, no logic
 #define UMCALL(x) (*reinterpret_cast<EEUIManagerCall*>(x))
@@ -1737,7 +1795,7 @@ extern "C" uintptr_t ee_screenscpp_um_new_cancel(uintptr_t inForm)
 extern "C" uintptr_t ee_screenscpp_um_new_load_unit() { return (uintptr_t)static_cast<UIEvent*>(new EEScreenEvent(EE_SCREENS_EV_LOAD_UNIT)); }
 // the events' bodies (cpp_events.rs)
 extern "C" bool ee_screenscpp_uh_in_game_form()
-{ return dynamic_cast<EEUIFMainGame*>(gUIManager->GetCurrentForm()) != NULL || dynamic_cast<EEUIFScenarioEditor*>(gUIManager->GetCurrentForm()) != NULL; }
+{ return gUIManager->GetCurrentForm() != NULL && (gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::MainGame || gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::ScenarioEditor); }
 extern "C" long ee_screenscpp_ev_open_form(uintptr_t inForm) { return gUserInterface->OpenForm(reinterpret_cast<UIForm*>(inForm)); }
 extern "C" void ee_screenscpp_ev_load_unit(uintptr_t inForm)
 { static_cast<EEUIFMGUnitHack*>(reinterpret_cast<EEUIFMainGame*>(inForm)->mUnitHack)->LoadUnitData(); }
@@ -1747,7 +1805,7 @@ extern "C" void ee_screenscpp_um_new_editor(uintptr_t inManager)
 { UMG(inManager)->mScenarioEditorForm = new EEUIFScenarioEditor(UMG(inManager)); }
 extern "C" void ee_screenscpp_um_delete_editor(uintptr_t inManager) { delete UMG(inManager)->GetScenarioEditorForm(); }
 extern "C" uintptr_t ee_screenscpp_um_base_create_form(uintptr_t inManager, uintptr_t inData)
-{ return (uintptr_t)static_cast<UIForm*>(UMG(inManager)->UIManager::CreateForm(*reinterpret_cast<const UIDbDataForms*>(inData))); }
+{ return (uintptr_t)new UIForm(UMG(inManager), *reinterpret_cast<const UIDbDataForms*>(inData), true); }
 extern "C" uintptr_t ee_screenscpp_um_new_main_game(uintptr_t inManager, uintptr_t inData)
 { return (uintptr_t)static_cast<UIForm*>(new EEUIFMainGame(UMG(inManager), *reinterpret_cast<const UIDbDataForms*>(inData))); }
 extern "C" uint32_t ee_screenscpp_bt_type(uintptr_t inTable) { return (uint32_t)UMBT(inTable).GetBackgroundType(); }
@@ -2337,8 +2395,6 @@ extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a
     case EE_SCREENS_SH_BG_OPACITY: c->SetBgOpacity(f[0]); break;
     case EE_SCREENS_SH_BG_COLOR: c->SetBgColor(GEColor(f[0], f[1], f[2])); break;
     case EE_SCREENS_SH_BG_PLAYER_COLOR: c->SetBgColor(EEGetPlayerColor((unsigned long)a)); break;
-    case EE_SCREENS_SH_SELECTED_COLOR: static_cast<UILBString*>(c)->GetSelectedBackground()->SetColor(GEColor(f[0], f[1], f[2])); break;
-    case EE_SCREENS_SH_SELECTED_OPACITY: static_cast<UILBString*>(c)->GetSelectedBackground()->SetOpacity(f[0]); break;
     case EE_SCREENS_SH_SELECTION_INDEX: return (int64_t)(uint32_t)static_cast<EEUIShellCombo*>(c)->Selection();
     case EE_SCREENS_SH_SET_SELECTION: static_cast<UIComboBox*>(c)->SetCurrentSelection((unsigned long)a); break;
     case EE_SCREENS_SH_FILE_PATH_RELEASE: reinterpret_cast<FSPath*>(a)->Dereference(); break;

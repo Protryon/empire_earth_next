@@ -18,7 +18,7 @@ public:
              unsigned long inIndex)
         : UIControl(kControlTypeBitmap, inId, inRectangle, inForm, inIndex, 0)
     {
-        this->Call(EeUiBitmapCall::Init, (intptr_t)inBitmap);
+        this->mControlKind = EeUiControlKind::Bitmap; this->Call(EeUiBitmapCall::Init, (intptr_t)inBitmap);
     }
     virtual ~UIBitmap() { this->Call(EeUiBitmapCall::Release); }
     virtual long CopyData() { return (long)this->Call(EeUiBitmapCall::CopyData); }

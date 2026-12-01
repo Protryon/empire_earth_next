@@ -25,7 +25,7 @@ public:
               bool inMultiLine, bool inPasswordBox)
         : UIControl(kControlTypeEditBox, inId, inRectangle, inForm, inIndex, inBorderThickness),
       mRust(ee_ui_edit_new(this, ee_ui_edit_host, inFont, inMaxChars, ee_ui_edit_flags(inNumbersOnly, inMultiLine, inPasswordBox),
-                           inBorderThickness)) {}
+                           inBorderThickness)) { this->mControlKind = EeUiControlKind::EditBox; }
     virtual ~UIEditBox() { ee_ui_edit_free(this->mRust); }
     virtual long CopyData() { return (long)this->Call(EeUiEditCall::CopyData); }
     void DeleteText(unsigned long inStartIndex, unsigned long inStartLine, unsigned long inEndIndex,
@@ -56,7 +56,7 @@ public:
     virtual long MouseMove(const GE2DPoint& inLocation) { return (long)this->CallPoint(EeUiEditCall::MouseMove, inLocation); }
     virtual long MouseRButtonDown() { return kErrorOK; }
     virtual long MouseRButtonUp() { return kErrorOK; }
-    virtual void ProcessEnterKey() { this->Call(EeUiEditCall::ProcessEnterKey); } // slot 0x8c
+    void ProcessEnterKey() { this->KindVirt(EeUiControlSlot::ProcessEnterKey) || this->Call(EeUiEditCall::ProcessEnterKey); } // slot 0x8c
     virtual void TabbedFrom() { this->Call(EeUiEditCall::TabbedFrom); }
     virtual void TabbedTo() { this->Call(EeUiEditCall::TabbedTo); }
     intptr_t CallColor(EeUiEditCall c, const GEColor& k) const { return this->Call(c, 0, 0, 0, 0, k.GetRed(), k.GetGreen(), k.GetBlue()); }

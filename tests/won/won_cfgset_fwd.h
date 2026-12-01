@@ -72,7 +72,7 @@ struct OrigListArea : ListArea {
 };
 template<> struct OrigOf<ListArea> { typedef OrigListArea type; };
 struct OrigTreeArea : TreeArea {
-    void SetSortType(ListSortType t) { this->TCall(EeWonTreeCall::SetSortType,t); }
+    void SetSortType(ListSortType t) { ee_won_tree_call(this->mTree,EeWonTreeCall::SetSortType,t,0,0); }
 };
 template<> struct OrigOf<TreeArea> { typedef OrigTreeArea type; };
 struct OrigInputBox : InputBox {

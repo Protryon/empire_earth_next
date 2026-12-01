@@ -22,7 +22,7 @@ public:
     UIButton(unsigned long inId, GEBitmap* inNormalBitmap, GEBitmap* inFocusedBitmap, GEBitmap* inPressedBitmap,
              const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
         : UIControl(kControlTypeButton, inId, inRectangle, inForm, inIndex, inBorderThickness, 1),
-          mRust(ee_ui_button_new(this, ee_ui_button_host, inNormalBitmap, inFocusedBitmap, inPressedBitmap)) {}
+          mRust(ee_ui_button_new(this, ee_ui_button_host, inNormalBitmap, inFocusedBitmap, inPressedBitmap)) { this->mControlKind = EeUiControlKind::Button; }
     virtual ~UIButton() { ee_ui_button_free(this->mRust); }
     virtual long CopyData() { return (long)this->Call(EeUiButtonCall::VirtCopyData); }
     virtual long DrawPolygons() { return (long)this->Call(EeUiButtonCall::VirtDrawPolygons); }
