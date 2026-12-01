@@ -187,7 +187,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpCliffFirst: return EETerrainTable::sCliffTable[a[0]]->mFirstTerrain;
     case O::MpCliffLast: return EETerrainTable::sCliffTable[a[0]]->mLastTerrain;
     // the units, the players, the mini map
-    case O::MpPlaceOnGround: ((EEComplexUnit*)p)->PlaceOnGround(MPPT(0));
+    case O::MpPlaceOnGround: ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, (EEComplexUnit*)p, 0, 0, 0, MPPT(0).GetX(), MPPT(0).GetY(), MPPT(0).GetZ(), NULL, NULL);
         break;
     case O::MpPlAlliedWith: return ((EEPlayer*)p)->IsAlliedWith((EEPlayer*)a[0]);
     case O::MpAddSharedSight: ((EEPlayer*)p)->AddSharedSightAt(EETileLocation((long)a[0], (long)a[1]));
@@ -255,11 +255,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MmTerrainBytesPerRow: return MM->mTerrainTexture->GetSurface()->GetBytesPerRow();
     case O::MmUiUpdate: gEEGameUI.mMiniMapUpdate(MM);   // EEUIMiniMap::Update (ee/EEGameUI.h)
         break;
-    case O::MmDoppUnit: return P64(((EEDoppelganger*)p)->mUnit);
-    case O::MmDoppPlayer: return P64(((EEDoppelganger*)p)->GetPlayer());
-    case O::MmDoppPlayerField: return P64(((EEDoppelganger*)p)->mPlayer);
-    case O::MmDoppIsComplex: return ((EEDoppelganger*)p)->IsComplex();
-    case O::MmDoppOnTile: return ((EEDoppelganger*)p)->GetTile() == (EETile*)a[0];
     case O::MmPackDark: return GEPackColor(kPixelFormatA4R4G4B4, EEColorTable::GetDarkColor((unsigned long)a[0]), 1.0f);
     case O::MmPackColor2: return GEPackColor(kPixelFormatA4R4G4B4, EEColorTable::GetColor2((unsigned long)a[0]), 1.0f);
     case O::MmPackShade: return GEPackColor(kPixelFormatA4R4G4B4, ((EEPlayer*)p)->mShadeColor, 1.0f);
@@ -271,9 +266,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::TlLoadImage: return P64(gDoppelgangerManager.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]));
     case O::TlImageSetTile: ((EEDoppelganger*)p)->mTile = (EETile*)a[0];
         break;
-    case O::TlImageValid: return ((EEDoppelganger*)p)->GetIsValid();
-    case O::TlImageTileNull: return ((EEDoppelganger*)p)->GetTile() == NULL;
-    case O::TlImageSave: return ((EEDoppelganger*)p)->Save(0, 0, *(FSFile*)a[0]);
+    case O::TlImageSave: return ee_units_dop_call(EE_UNITS_DC_SAVE, (void*)p, (void*)a[0], 0, 0);
     case O::TlEraseImage: ((EETile*)p)->mDoppelgangers.erase(((EETile*)p)->mDoppelgangers.begin() + a[0]);
         break;
     case O::TlDumpImage: fprintf((FILE*)p, "Doppelganger %ld has unit id of %ld\n", (unsigned long)a[0], (unsigned long)a[1]);

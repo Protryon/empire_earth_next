@@ -869,7 +869,52 @@ transport, missile and calamity PASS; gates.sh GATES PASS (tour; ai-game units [
 classic_lua twice; lan-game); `rust_build.py gate` PASS; xbuild wontest PASS. Not run (lane check set): effects,
 space, app, scenario captures, plain saveload, sim_editor, eedata, the harness tours.
 
+## Round 20 (branch `rust-units20`, from round 19's tip 643e21f8b with origin/rust f6d283f42, then e4fa5c071 and 445548351, 2026-11-30)
+
+The brief: the former virtuals of round 19 are shims; inline them at their call sites, answer the hosts' cases that
+call them in Rust, delete EEGroup.cpp, then EECombatGoals, EEFormation, EEPCalamityHelper and the CreateUnitEffect
+cases. Scored by C++ lines. Four forks, one at a time (A-D); the lead merged origin/rust three times.
+
+| Commit | What |
+|---|---|
+| be8abbf52, 5139daf63 (A) | EEGroup.cpp deleted: the 17 `ee_units_host_*` exports Rust's (host.rs; the group command through a new game hook `game_hooks::msg_group_command`), `ee_units_ag_host` gone whole (15 cases), 17 of the group host's cases Rust's (group_host.rs), the rest of the group host (11 cases) and the uh host moved to EEUnitAI.cpp (15 uh cases answered in grp_fwd_view.rs); GetPathAreaIDAt, GetFlags, the speed getters, Save/LoadActiveGroups and EEGroupCommandSweep gone |
+| 9c661e324 | merge origin/rust e4fa5c071 (player/tech 9): EEGroup.cpp's CanProduce had become `ee_units_player_can_produce`; the uh case goes, host.rs calls the Rust body |
+| f923fccaa (B) | EEUnit's 24 former virtuals deleted (Invalidate .. SightMoved, Kill, LoadMedia, FinishLoad, TakeHit, ...): C++ callers call `ee_units_unit_call` / `ee_units_eu_take_hit`; 26 host cases Rust's; game hooks `rts_reset`, `rts_initialize` |
+| ad101792e (B) | EEDoppelganger's 18 members deleted (Load, Save, RepairPointers, the Initializes, Clear, 12 getters); ee_game's `records::dop` reads the records; 18 graphics/map/tile host ops (RoDoppel*, MmDopp*, TlImage*) answered in Rust |
+| 716f49aa5, 892c89f23 (B) | 29 EEComplexUnit one-call members deleted, callers call Rust |
+| 2f107bc4d (C) | 59 host cases Rust's: the owner's members through player/tech 9's kind match (UnitTaken, UnitCompleted, CanProduce, Pay, RefundTechnology, CanAfford, GetHeroCount, IsHuman, IsAlliedWith, ...), IsLandBuilding/FliesOver/IsAircraft, record reads |
+| df399197a (C) | 8 CreateUnitEffect cases through ee_sim's registered effects (world/effects.rs) |
+| 5600162f2, 42566b7c2 (C) | 22 more cases (unit sets, the transport class, the query context's reads and acts: EEQueryAct empty) |
+| 55345b8fb (D) | EEUnitClass's 64 one-call members deleted (52 inlined at their callers, 12 dead) |
+| 573aaa379 (D) | EEUnitClassUpgrade's 13 one-line members and EEUnitClassImprovement's CanUpgrade/GetCost |
+| aa3f8ce7f, 258731d05, 6767382ba (D) | EEComplexUnit's SetBuilt, ContinueProduction, UnloadCargoAt/ByID, GetEffect, the Creates; 24 dead or one-caller field accessors of EEUnit.h; EEUnitVectorItem's forwarders |
+
+Measures (port_metrics) against origin/rust 445548351: **cpp_lines -871** (56,688 -> 55,817), compiled files 44 ->
+43, code -617, shim -442, logic -175, classes 0, extern_c -1, rust_hdrs 0, unsafe +53, layout 0, Rust lines +1,038.
+By fork: A (EEGroup.cpp) -290, B (the former virtuals) -229, C (host cases) -98, D (one-call members) -253. No test
+driver deleted (the units have none).
+Per class: EEGroup.cpp's C++ deleted (the groups were Rust objects already; its remaining host cases live in
+EEUnitAI.cpp); EEUnit/EEComplexUnit keep their data members, the members with real C++ bodies (GetModel, IsFoundation,
+GetPosition, GetTechTreeNode, the inline accessors of the hot header) and SetLocation/SetTransformation (48 callers);
+EEDoppelganger keeps GetModel, GetScale, GetPlayer; EEUnitClass keeps IsLandBuilding and GetLastLinked (inline
+callers in EEUnit.h), its virtual destructor and three real bodies; EECombatGoals (EEQueryContext: 9 read cases and
+the world op's goal constructors and vectors), EEFormation and EEPCalamityHelper (game core 24 not landed: their
+bases' dispatch) not reached.
+Targets: EEGroup.cpp deleted met; -1,500 C++ lines not met (-871); EEComplexUnit.cpp under 900 not met (1,322 ->
+1,138).
+
+Gates on 2ed924f8d (origin/rust 445548351 merged): both builds (`--sim`, the test profile) 0/0; headers current (387); resurrect_check PASS on each origin/rust merge; oracle seeds 2-7 identical to the shared ref (each fork after each code commit too); scenario_check 28/28; won_host_coverage PASS; saveload matrix PASS; captures oracle, late, units, groups, placement, transport, missile and calamity PASS; gates.sh GATES PASS (tour; ai-game units [5, 34, 33], alive_computers [2, 3], classic_lua twice; lan-game); `rust_build.py gate` PASS; xbuild wontest PASS. Not run (lane check set): effects, space, app, scenario captures, plain saveload, sim_editor, eedata, the harness tours.
+
 ## What is left (behaviour)
+
+- **Round 20's measure**: -871 C++ lines, not -1,500; EEComplexUnit.cpp 1,138 lines, not under 900. Left: the
+  host cases that now only call a Rust body (UC_R_SURROUNDING_TILES, CLS_SURROUNDING, CG_GROUND_IMPACT,
+  AI_H_CONDITION, UPGRADE_OP_CLASS_*, PROJECTILE_UPDATE: each needs its Rust op trait and mock test changed);
+  SetLocation/SetTransformation (names shared with other classes, 48 call sites); EEGoalDeque and EEWaypointList
+  (inlining their ~40 uses adds lines); EEQueryContext's near and footprint vectors (Rust Vecs per query, reset per
+  `ee_units_cg_query`: queries nest); the CK_CREATE_CLOAK, gate-linked and carrier effect cases and the mining beam
+  (CreateEffect); about 120 Rust-only dead constants (header lines only); EEFormation and EEPCalamityHelper once game
+  core 24's kind tags land; the uh host's statics and std::vectors handed to C++ callees.
 
 - **Round 19's measure**: -334 C++ lines, not -1,500. Not reached: EEGroup.cpp (its host's remaining cases call the
   formations, the continent manager, the UI, the calamity classes and other lanes' C++; `ee_units_host_random`,

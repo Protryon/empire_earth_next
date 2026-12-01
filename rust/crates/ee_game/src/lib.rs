@@ -309,6 +309,22 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
         world_unit: world_unit_hook,
         after_load: physics::after_load_rust,
         rts_free_node: |unit| rts::units::ffi::ee_rts_unit_free_node(unit as usize as *mut core::ffi::c_void),
+        rts_reset: |unit| rts::units::ffi::ee_rts_unit_reset(unit as usize as *mut core::ffi::c_void),
+        rts_initialize: |unit, linked| {
+            rts::units::ffi::ee_rts_unit_initialize(
+                unit as usize as *mut core::ffi::c_void,
+                linked as core::ffi::c_long,
+            )
+        },
+        msg_group_command: |group, target, player_id, command, queue| {
+            gamecpp::message::ee_gamecpp_msg_group_command(
+                group as usize as *mut core::ffi::c_void,
+                target as usize as *mut core::ffi::c_void,
+                player_id as core::ffi::c_ulong,
+                command as core::ffi::c_long,
+                queue as core::ffi::c_long,
+            )
+        },
     });
     // the game's list box classes' overrides (ee_ui listobj.rs EeUiListKind: screens list_kinds.rs)
     #[cfg(not(test))]

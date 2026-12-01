@@ -574,6 +574,17 @@ pub(crate) mod game {
             if let Some(v) = crate::units::dm_group_view::dm_plain(op, a, b, c) {
                 return v;
             }
+            // units round 20 (fork C): the unit's class's IsLandBuilding (uck_dispatch.rs)
+            if op == EE_UNITS_DM_IS_LAND_BUILDING {
+                // SAFETY: a live unit and its class
+                return unsafe {
+                    let class = (*crate::units::rec::unit(a)).mUnitClass as u64;
+                    crate::units::cu_fwd_view::class_test(
+                        crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                        class,
+                    )
+                };
+            }
             use crate::units::dm_dop::*;
             use crate::units::dm_dop::{EE_UNITS_DM_DG_COORDINATE, EE_UNITS_DM_DG_VALUE};
             // units round 18 (fork B): the saved game's file is a Rust cell, read and written through ee_base

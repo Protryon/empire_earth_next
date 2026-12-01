@@ -487,7 +487,7 @@ pub extern "C" fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
     // SAFETY: the current player's record
     let sees_all = unsafe { (*crate::gamecpp::records::pl_rts(current)).mSeesAll };
     if d != 0 && !super::globals::get!(gFreeCamera) && !sees_all {
-        return if h(O::FxDoppelgangerIsBuilt, d, &[]) != 0 { 1 } else { 0 };
+        return if crate::gamecpp::records::dop::is_built(d as P) { 1 } else { 0 };
     }
     -1
 }
