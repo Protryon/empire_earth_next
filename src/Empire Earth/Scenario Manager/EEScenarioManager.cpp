@@ -452,7 +452,7 @@ extern "C" int64_t ee_scenariocpp_world_create(EESMEffectRun* inRun, uint32_t in
         return 0;
     case EE_SCENARIO_WC_T_ORIENT: SMEGe<GETransformation>(inRun->mCreateTransform).SetOrientationYPR(ee_scenario_bits_f32(a[0]), 0.0f, 0.0f);
         return 0;
-    case EE_SCENARIO_WC_T_APPLY: SMEUnitOf(a[0])->GetComplexUnit()->SetTransformation(SMEGe<GETransformation>(inRun->mCreateTransform), true);
+    case EE_SCENARIO_WC_T_APPLY: ee_units_cu_set_transformation(SMEUnitOf(a[0])->GetComplexUnit(), &inRun->mCreateTransform, true);
         return 0;
     case EE_SCENARIO_WC_SET_POWER: SMEUnitOf(a[0])->GetComplexUnit()->SetPower(SMEUnitOf(a[0])->GetStats()->mPower);
         return 0;
@@ -561,7 +561,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_FIRST_ADD_PATROL: ee_units_lists_add(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetPlayer()->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)EEUnitGoal::Of<EEPPatrolGroup>(inRun->mGroupGoal->Call(EE_UNITS_GOAL_PATROL_GROUP)));
         return 0;
     case EE_SCENARIO_WX_QUEUE_LOCATION:
-        SMEComplex(a[0])->QueueGoal(EEUGRust::NewLocation(GE2DPoint(ee_scenario_bits_f32(a[1]), ee_scenario_bits_f32(a[2])), true, a[3] != 0, false, 0.0f, false, 0), (unsigned long)a[4]);
+        ee_units_cu_queue_goal(SMEComplex(a[0]), EEUGRust::NewLocation(GE2DPoint(ee_scenario_bits_f32(a[1]), ee_scenario_bits_f32(a[2])), true, a[3] != 0, false, 0.0f, false, 0), (long)(unsigned long)a[4]);
         return 0;
     case EE_SCENARIO_WX_QUEUE_ADD_TIME: ee_units_gq_timer(SMEComplex(a[0])->mGoalQueues[(size_t)a[1]].mGoals.mQueue, 1, (long)a[2]);
         return 0;
@@ -590,7 +590,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_FACE_ORIENT: SMEGe<GETransformation>(inRun->mFace).SetOrientationYPR(ee_scenario_bits_f32(a[0]), ee_scenario_bits_f32(a[1]), ee_scenario_bits_f32(a[2]));
         return 0;
-    case EE_SCENARIO_WX_FACE_APPLY: SMEComplex(a[0])->SetTransformation(SMEGe<GETransformation>(inRun->mFace), true);
+    case EE_SCENARIO_WX_FACE_APPLY: ee_units_cu_set_transformation(SMEComplex(a[0]), &inRun->mFace, true);
         return 0;
     case EE_SCENARIO_WX_PLACE_ON_GROUND: ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, SMEComplex(a[0]), 0, 0, 0, SMEGe<GE3DPoint>(inRun->mFacePoint).GetX(), SMEGe<GE3DPoint>(inRun->mFacePoint).GetY(), SMEGe<GE3DPoint>(inRun->mFacePoint).GetZ(), NULL, NULL);
         return 0;
@@ -712,7 +712,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_T_ORIENT_HEADING:
         SMEGe<GETransformation>(inRun->mTransformation).SetOrientationYPR(ee_ge_um_arctan2(SMEUnit(a[0])->GetComplexUnit()->mPhysicalModel.GetLocation().mMatrix[1][0], SMEUnit(a[0])->GetComplexUnit()->mPhysicalModel.GetLocation().mMatrix[0][0]), inRun->mPitch, inRun->mRoll);
         return 0;
-    case EE_SCENARIO_WX_T_APPLY: SMEUnit(a[0])->GetComplexUnit()->SetTransformation(SMEGe<GETransformation>(inRun->mTransformation), true);
+    case EE_SCENARIO_WX_T_APPLY: ee_units_cu_set_transformation(SMEUnit(a[0])->GetComplexUnit(), &inRun->mTransformation, true);
         return 0;
     case EE_SCENARIO_WX_UNLOAD_CARGO:
         ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID, SMEUnit(a[0])->GetComplexUnit()->mContainer, SMEUnit(a[0])->GetComplexUnit()->mUnitID, (int64_t)(uintptr_t)&(SMEGe<GETransformation>(inRun->mTransformation)), 0);
@@ -788,7 +788,7 @@ extern "C" int64_t ee_scenariocpp_world_y(EESMHostContext* inContext, uint32_t i
         return 0;
     case EE_SCENARIO_WY_CU_UNITS_CLEAR: sSMEUnits.clear();
         return 0;
-    case EE_SCENARIO_WY_CU_QUEUE_GARRISON: inContext->mUnit->GetComplexUnit()->QueueGoal(EEUGRust::NewLoad(kGoalLoadGarrison, inContext->mUnit->GetComplexUnit(), sSMEUnits, false), 0);
+    case EE_SCENARIO_WY_CU_QUEUE_GARRISON: ee_units_cu_queue_goal(inContext->mUnit->GetComplexUnit(), EEUGRust::NewLoad(kGoalLoadGarrison, inContext->mUnit->GetComplexUnit(), sSMEUnits, false), 0);
         return 0;
     case EE_SCENARIO_WY_CU_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, inContext->mUnit->GetComplexUnit(), (long)a[0], 0, 0);
         return 0;

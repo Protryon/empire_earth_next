@@ -288,7 +288,7 @@ extern "C" int64_t ee_screenscpp_upx_can_raise(uintptr_t inCall, int64_t inA, in
 extern "C" int64_t ee_screenscpp_upx_maxed(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)(ee_units_player_econ(EEPlayerRefs(UPX_UNIT->mPlayer), EE_UNITS_ECON_IS_IMPROVEMENT_MAXED, NULL, (int32_t)(unsigned long)UPX_UNIT->mUnitClass->GetUnitType(), (long)UPX_BUTTON->mAttribute, 0, 0, 0, 0.0f, NULL) != 0); }
 extern "C" int64_t ee_screenscpp_upx_level(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)((long)ee_units_player_econ(EEPlayerRefs(UPX_UNIT->GetPlayer()), EE_UNITS_ECON_IMPROVEMENT_LEVEL, NULL, (int32_t)(unsigned long)UPX_UNIT->mUnitClass->GetUnitType(), (long)UPX_BUTTON->mAttribute, 0, 0, 0, 0.0f, NULL)); }
 extern "C" void ee_screenscpp_upx_text_name(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_UNIT->GetStats()->GetImprovementName(UPX_CALL.mText, UPX_BUTTON->mAttribute); }
-extern "C" void ee_screenscpp_upx_text_gain(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_UNIT->GetStats()->GetImprovementGainText(UPX_CALL.mText, UPX_BUTTON->mAttribute, (long)inB); }
+extern "C" void ee_screenscpp_upx_text_gain(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_UNIT->GetStats()->mImprovement.GetGainText(UPX_UNIT->GetStats(), (long)inB, UPX_BUTTON->mAttribute, UPX_CALL.mText); }
 extern "C" void ee_screenscpp_upx_text_string(uintptr_t inCall, int64_t inA, int64_t inB) { gResource->GetString((long)inA, UPX_CALL.mText); }
 extern "C" void ee_screenscpp_upx_base_help(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_BUTTON->UIControl::GetHelpString(inA == 0 ? *static_cast<UWideString*>(UPX_CALL.mOut) : UPX_CALL.mText); }
 extern "C" void ee_screenscpp_upx_upgrade(uintptr_t inCall, int64_t inA, int64_t inB) { (new EEAUpgradeImprovement(UPX_UNIT, UPX_BUTTON->mAttribute, inB != 0, !UPX_BUTTON->mScenarioEditor))->Dereference(); }
@@ -1496,7 +1496,7 @@ extern "C" void ee_screenscpp_ev_end_cinematic()
 extern "C" uintptr_t ee_screenscpp_sbt_unit(int64_t inIndex)
 { return (uintptr_t)static_cast<EEComplexUnit*>(ee_units_group_unit(gWorld.GetCurrentPlayer()->mSelectedGroup, inIndex)); }
 extern "C" int64_t ee_screenscpp_sbt_unit_get_power(uintptr_t inUnit) { return SBU(inUnit)->GetPower(); }
-extern "C" bool ee_screenscpp_sbt_unit_cloaked(uintptr_t inUnit) { return SBU(inUnit)->IsCloaked(); }
+extern "C" bool ee_screenscpp_sbt_unit_cloaked(uintptr_t inUnit) { return SBU(inUnit)->mCloaked > 0; }
 extern "C" bool ee_screenscpp_sbt_unit_is_priest(uintptr_t inUnit) { return ee_units_uc_is(EEUnitClass::H((SBU(inUnit)->GetUnitClass())), EE_UNITS_UC_IS_PRIEST); }
 extern "C" int64_t ee_screenscpp_sbt_conversion_cost(uintptr_t inUnit)
 { return EEGetConversionCost(SBU(inUnit)->mComplexUnit); }
@@ -2577,7 +2577,7 @@ extern "C" uintptr_t ee_screenscpp_sh_editor_selected(uintptr_t inControl, uint3
 extern "C" void ee_screenscpp_sh_tr_from_unit(uintptr_t inUnit)
 { EEScratch<GETransformation>(kScratchShTransformation) = reinterpret_cast<EEUnit*>(inUnit)->mComplexUnit->mPhysicalModel.GetLocation(); }
 extern "C" void ee_screenscpp_sh_tr_to_unit(uintptr_t inUnit)
-{ reinterpret_cast<EEUnit*>(inUnit)->mComplexUnit->SetTransformation(EEScratch<GETransformation>(kScratchShTransformation), true); }
+{ ee_units_cu_set_transformation(reinterpret_cast<EEUnit*>(inUnit)->mComplexUnit, &EEScratch<GETransformation>(kScratchShTransformation), true); }
 extern "C" int64_t ee_screenscpp_sh_key_load(uint32_t inWhich)
 { return (int64_t)gISKeyboard->GetEntity(kShKeys[inWhich], EEScratch<ISEntity*>(kScratchShKey)); }
 extern "C" bool ee_screenscpp_sh_key_just_pressed() { return EEScratch<ISEntity*>(kScratchShKey)->JustPressed() != 0; }

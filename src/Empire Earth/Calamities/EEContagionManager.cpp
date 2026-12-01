@@ -115,7 +115,7 @@ int64_t EECore9OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::C11CalHandleWrite: return FSF.Write(CAL->mEffectHandle.mValue);
     // the contagion world (a0, a1 the unit and the calamity unless noted)
     case O::C11CgChecksum: return CAL->GetOutOfSynchChecksum();
-    case O::C11CgFunctor: return P64(CAL->mClass->GetContagionFunctor());
+    case O::C11CgFunctor: return P64(CAL->mClass->mFunctor);
     case O::C11CgDump: CAL->DumpOutOfSynch((FILE*)a[0]);
         break;
     case O::C11CgText: fputs((const char*)a[0], (FILE*)p);

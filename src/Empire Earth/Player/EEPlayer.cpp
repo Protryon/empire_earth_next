@@ -260,7 +260,7 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     case EE_UNITS_PLAYER_X_GOAL_PATROL_GROUP: return (int64_t)(uintptr_t)EEUnitGoal::Of<EEPPatrolGroup>(EEPlayerPtr<EEUGRust>(a[0])->Call(EE_UNITS_GOAL_PATROL_GROUP));
     case EE_UNITS_PLAYER_X_GOAL_SET_PATROL: EEPlayerPtr<EEUGRust>(a[0])->Call(EE_UNITS_GOAL_PATROL_SET_GROUP, (uint64_t)a[1]);
         return 0;
-    case EE_UNITS_PLAYER_X_FIND_AREA_TILE: return EEPlayerPackPoint(EEUnpackTile(ee_units_unit_call(EE_UNITS_VC_FIND_AREA_TILE, theComplex, 1, 1, 0, 0)));
+    case EE_UNITS_PLAYER_X_FIND_AREA_TILE: { uint64_t theTile = (uint64_t)ee_units_unit_call(EE_UNITS_VC_FIND_AREA_TILE, theComplex, 1, 1, 0, 0); return (int64_t)(theTile << 32 | theTile >> 32); }   // (x, y) swapped
     case EE_UNITS_PLAYER_X_LAST_FLOOR_X: return UMFloor(theComplex->mLastMapPosition.GetX());
     case EE_UNITS_PLAYER_X_LAST_FLOOR_Y: return UMFloor(theComplex->mLastMapPosition.GetY());
     }
@@ -753,7 +753,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_WAYPOINTS: return (int64_t)theComplex->mWaypoints.size();
     case EE_UNITS_PLAYER_BODY_NEXT_WAYPOINT: return ee_units_waypoints_next((uint64_t)(uintptr_t)theComplex);
     case EE_UNITS_PLAYER_BODY_PATH_START: return (long)ee_units_waypoints_start(theComplex->mWaypoints.mList, &(*EEPlayerPtr<GE3DPoint>(inB)).mX, &(*EEPlayerPtr<float>(inC)));
-    case EE_UNITS_PLAYER_BODY_MOVE_TO: theComplex->SetTransformation(EEPlayerMovedLocation(theComplex, EEPlayerPtr<float>(inB)), true);
+    case EE_UNITS_PLAYER_BODY_MOVE_TO: ee_units_cu_set_transformation(theComplex, &static_cast<const GETransformation&>(EEPlayerMovedLocation(theComplex, EEPlayerPtr<float>(inB))), true);
         return 0;
     case EE_UNITS_PLAYER_BODY_TILE_EMPTY: return gWorld.mMap->GetTile((long)inB, (long)inC) != NULL && gWorld.mMap->GetTile((long)inB, (long)inC)->mUnits == NULL;
     case EE_UNITS_PLAYER_BODY_MESH_VALID: return gWorld.mMap->mTerrainMesh.GetIsValidTile((long)inB, (long)inC);

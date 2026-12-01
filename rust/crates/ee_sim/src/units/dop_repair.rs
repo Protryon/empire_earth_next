@@ -737,7 +737,7 @@ pub(crate) mod game {
                         class,
                     );
                 }
-                if let Some(v) = crate::units::host_fwd::dop(op, unit, b) {
+                if let Some(v) = crate::units::host_fwd::dop(op, unit, a, b, c) {
                     return v;
                 }
                 ee_units_dop_host(op, unit as usize as *mut c_void, a, b, c)

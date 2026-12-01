@@ -28,26 +28,6 @@ class GE3DPoint;
 // an object's handle for the Rust (a complex unit's EEUnit base is at its address: its first base)
 inline uint64_t EECombatObj(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
 
-// The step of inGoal (inKind) through ee_combat_goal_step: the plan's operations executed on inUnit and inGoal as
-// they are issued, then the CBGS record
-inline void EECombatStep(int32_t inKind, EEComplexUnit* inUnit, EEUnitGoal* inGoal, EEUnit* inTarget)
-    { ee_units_cg_step(inKind, EECombatObj(inUnit), EECombatObj(inGoal), EECombatObj(inTarget)); }
-
-// CBXR (TEST ONLY): one call of the eighth round's reads (R5b.2), its outcome: the function, the unit's and target's
-// ids (0 without one), the result and what the call left behind (per function below); folded like CBQR
-// (EE_SIM_CAPTURE_CBXR_FULL=1 writes every call). Every call records (none of them calls another).
-// (the function codes: ee_sim combat cg_query.rs, rust/sim/combat.h)
-// IsTargetIgnored's and IgnoreTarget's record: the list's size and FNV-1a 32 (each entry's six fields in order)
-inline void EECombatCaptureIgnored(uint32_t inFunc, const EEComplexUnit* inUnit, const EEComplexUnit* inTarget, int32_t inResult,
-                                   uint32_t inCheckLocation)
-    { ee_units_cgq_capture_ignored(inFunc, EECombatObj(inUnit), EECombatObj(inTarget), inResult, inCheckLocation); }
-// A body of ee_combat world.rs (EE_COMBAT_WORLD_*: IsTargetIgnored, IgnoreTarget, CanReachUnit,
-// IsOnTileBorderingTarget, EEIsAttackReachable, Attacked, FireShot) of inUnit on inTarget over the world host
-// (ee_sim combat cg_context.rs); inClass the class of Attacked or FireShot (`this`), ioX, ioY EEIsAttackReachable's tile (written
-// when the body sets it). Returns the body's answer (0/1).
-inline int32_t EECombatWorld(int32_t inFunction, EEComplexUnit* inUnit, EEUnit* inTarget, EEUnitClass* inClass = NULL,
-                             long* ioX = NULL, long* ioY = NULL)
-    { return ee_units_cgq_world(inFunction, EECombatObj(inUnit), EECombatObj(inTarget), EECombatObj(inClass), ioX, ioY); }
 // EEFindDropLocation (ee_combat leaves.rs find_drop_location) over the world host: the target out (NULL: none), the
 // point in outLocation.
 inline EEUnit* EECombatFindDropLocation(EEComplexUnit* inUnit, EEUnit* inTarget, GE3DPoint& outLocation)

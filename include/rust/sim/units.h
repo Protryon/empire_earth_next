@@ -18474,6 +18474,15 @@ void ee_units_player_groups_do(EeUnitsPlayerGroups *p, uint32_t op);
 /// `unit` is a live unit; the caller holds the world (the simulation thread, or the renderer's read).
 bool ee_units_update_hidden(uint64_t unit);
 
+/// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to the unit's queue `item`, owned by the queue's unit,
+/// then the unit's goals and active goal refreshed (was EEComputerPlayer.cpp's member).
+///
+/// # Safety
+/// `unit` is a live complex unit with more than `item` queues, `goal` a live goal it does not hold yet.
+void ee_units_cu_queue_goal(void *unit,
+                            void *goal,
+                            long item);
+
 /// `GetCost`
 int32_t ee_units_improve_cost(int32_t improvement);
 
@@ -19824,6 +19833,21 @@ int64_t ee_units_cu_tiny(int32_t what,
                          float x,
                          float y,
                          float z);
+
+/// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
+/// y (its row-major matrix's translation), then its model's transformation.
+///
+/// # Safety
+/// `unit` is a live `EEComplexUnit`, `transformation` a live `GETransformation`; the simulation thread.
+void ee_units_cu_set_transformation(void *unit,
+                                    const void *transformation,
+                                    bool update_tiles);
+
+/// `EEComplexUnit::SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
+///
+/// # Safety
+/// `unit` is a live `EEComplexUnit`; the simulation thread.
+void ee_units_cu_set_location(void *unit, float x, float y, float z, bool update_tiles);
 
 /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
 ///

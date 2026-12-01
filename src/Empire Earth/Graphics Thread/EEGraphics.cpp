@@ -1263,7 +1263,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxCxFnE123D: FXCX->FnE123D();
         break;
     case O::FxCxGetAnimation: return FXCX->GetAnimation();
-    case O::FxCxIsCloaked: return FXCX->GetIsCloaked();
+    case O::FxCxIsCloaked: return FXCX->mIsCloakable ? FXCX->mIsCloaked : false;
     case O::FxCxGetPlayer: return P64(FXCX->GetPlayer());
     case O::FxUnGetHitPoints: return FXUN->GetHitPoints();
     case O::FxUnMaxHitPoints: return FXUN->GetStats()->GetMaxHitPoints();

@@ -74,11 +74,104 @@ pub(crate) mod sys {
         pub(super) fn rts_unit_invalidate(unit: *mut c_void);
         #[link_name = "ee_rts_player_kill_unit"]
         pub(crate) fn rts_player_kill_unit(player: *mut c_void, unit: *mut c_void, force: bool);
+        /// `EEWorld::ReleaseResourceUser` (delta -1), `AddResourceUser` (+1) (gamecpp world.rs)
+        #[link_name = "ee_gamecpp_world_resource_users"]
+        pub(super) fn gamecpp_world_resource_users(w: *mut c_void, u: *mut c_void, delta: i32)
+            -> std::os::raw::c_ulong;
+        /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
+        #[link_name = "ee_gamecpp_minimap_move_unit"]
+        pub(super) fn gamecpp_minimap_move_unit(
+            mm: *mut c_void,
+            unit: *mut c_void,
+            ox: c_long,
+            oy: c_long,
+            x: c_long,
+            y: c_long,
+        );
+        #[link_name = "ee_gamecpp_minimap_count_cell"]
+        pub(super) fn gamecpp_minimap_count_cell(mm: *mut c_void, x: c_long, y: c_long, on: bool);
+        /// the area-effect list's modifiers, a new area effect of the manager (screens)
+        #[link_name = "ee_screens_ael_apply_modifiers"]
+        pub(super) fn screens_ael_apply_modifiers(
+            list: *mut c_void,
+            kind: c_long,
+            value: *const c_long,
+            out: *mut c_long,
+            unit: *mut c_void,
+        );
+        #[link_name = "ee_screens_aem_create"]
+        pub(super) fn screens_aem_create(manager: usize, index: u64, unit: usize) -> usize;
+        /// the camera's units cleared (gamecpp camera_io.rs), a doppelganger's minimap dot (gamecpp minimap.rs)
+        #[link_name = "ee_screenscpp_camera_clear_unit_a"]
+        pub(super) fn screenscpp_camera_clear_unit_a();
+        #[link_name = "ee_screenscpp_camera_clear_unit_b"]
+        pub(super) fn screenscpp_camera_clear_unit_b();
+        #[link_name = "ee_gamecpp_minimap_doppelganger"]
+        pub(super) fn gamecpp_minimap_doppelganger(
+            mm: *mut c_void,
+            d: *mut c_void,
+            x: c_long,
+            y: c_long,
+            wall: bool,
+            add: bool,
+        );
+        /// the game's globals (ee_game gamecpp globals.rs, global_objects.rs: the C++ symbols)
+        #[cfg_attr(windows, link_name = "?gFreeCamera@@3_NA")]
+        #[cfg_attr(not(windows), link_name = "gFreeCamera")]
+        pub(super) static mut FREE_CAMERA: bool;
+        #[cfg_attr(windows, link_name = "?gSightUpdatesEnabled@@3_NA")]
+        #[cfg_attr(not(windows), link_name = "gSightUpdatesEnabled")]
+        pub(super) static mut SIGHT_UPDATES: bool;
+        #[cfg_attr(windows, link_name = "?gGhostUnitsChanged@@3_NA")]
+        #[cfg_attr(not(windows), link_name = "gGhostUnitsChanged")]
+        pub(super) static mut GHOST_UNITS_CHANGED: bool;
+        #[cfg_attr(windows, link_name = "?gMiniMap@@3PEAVEEMiniMap@@EA")]
+        #[cfg_attr(not(windows), link_name = "gMiniMap")]
+        pub(super) static mut MINIMAP: *mut c_void;
+        #[cfg_attr(windows, link_name = "?gAEManager@@3VEEAEManager@@A")]
+        #[cfg_attr(not(windows), link_name = "gAEManager")]
+        pub(super) static mut AE_MANAGER: u8;
     }
 }
 
 pub(crate) fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
+}
+
+/// `gFreeCamera`, `gSightUpdatesEnabled`, `gMiniMap` (the game's globals)
+fn free_camera() -> i64 {
+    // SAFETY: a plain global the game thread writes only between ticks
+    i64::from(unsafe { std::ptr::addr_of!(sys::FREE_CAMERA).read() })
+}
+fn sight_updates() -> i64 {
+    // SAFETY: as above
+    i64::from(unsafe { std::ptr::addr_of!(sys::SIGHT_UPDATES).read() })
+}
+fn minimap() -> *mut c_void {
+    // SAFETY: as above
+    unsafe { std::ptr::addr_of!(sys::MINIMAP).read() }
+}
+
+/// A goal's `Call(op, a, b)` (goal_obj.rs)
+///
+/// # Safety
+/// `goal` a live goal, the handles live or 0.
+unsafe fn goal_call(op: i32, goal: u64, a: u64, b: u64) -> i64 {
+    // SAFETY: the caller's contract
+    unsafe { crate::units::goal_obj::ee_units_goal_call(op, goal as usize as *const _, a, b, null_mut()) }
+}
+
+/// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0
+///
+/// # Safety
+/// `goal` a live goal or 0.
+unsafe fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
+    // SAFETY: the caller's contract
+    if goal != 0 && unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) } == kind as u8 {
+        goal
+    } else {
+        0
+    }
 }
 
 pub(crate) fn at<T>(object: u64, offset: usize) -> *mut T {
@@ -163,6 +256,46 @@ pub(crate) unsafe fn queue(unit: u64, i: i64) -> *mut crate::units::goals::EeUni
         let begin = *((unit + l.complex_goal_queues) as usize as *const usize);
         *((begin + i as usize * std::mem::size_of::<usize>()) as *const *mut crate::units::goals::EeUnitsGoalQueue)
     }
+}
+
+/// `GetGoal()`: the unit's `mGoalState`
+///
+/// # Safety
+/// A live complex unit.
+unsafe fn state(unit: u64) -> u64 {
+    // SAFETY: the caller's contract
+    unsafe { (*cx(unit)).mGoalState as usize as u64 }
+}
+
+/// `mGoalQueues[i].mGoals[j]`
+///
+/// # Safety
+/// A live complex unit with that queue and goal.
+unsafe fn queued(unit: u64, i: i64, j: i64) -> u64 {
+    // SAFETY: the caller's contract
+    unsafe { crate::units::goals::ee_units_gq_get(queue(unit, i), j as usize) }
+}
+
+use crate::unit_ids::EEUnitGoalKind as K;
+use crate::units::goal_calls;
+use crate::units::rust_goal as rg;
+
+/// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to the unit's queue `item`, owned by the queue's unit,
+/// then the unit's goals and active goal refreshed (was EEComputerPlayer.cpp's member).
+///
+/// # Safety
+/// `unit` is a live complex unit with more than `item` queues, `goal` a live goal it does not hold yet.
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_cu_queue_goal(unit: *mut c_void, goal: *mut c_void, item: c_long) {
+    let (unit, goal) = (unit as usize as u64, goal as usize as u64);
+    // SAFETY: the caller's contract
+    unsafe {
+        let q = queue(unit, item as i64);
+        crate::units::goals::ee_units_gq_edit(q, 0, 0, 0, goal);
+        goal_call(rg::EE_UNITS_GOAL_SET_OWNER, goal, crate::units::goals::ee_units_gq_unit(q), 0);
+    }
+    crate::units::goals::ee_units_unit_refresh_goals(unit);
+    crate::units::goals::ee_units_unit_refresh_active_goal(unit);
 }
 
 /// `mWaypoints`' Rust list (an `EEWaypointList` is its list's pointer: the layout's `complex_waypoints`)
@@ -423,6 +556,194 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 crate::units::waypoints::ee_units_waypoints_assign(waypoints(unit), waypoints(a));
                 0
             }
+            // the goals (units round 21, fork F: their bodies are Rust, goal_obj.rs, goal_calls.rs)
+            EE_UNITS_CU_SET_GOAL => {
+                crate::units::goals::ee_units_unit_set_goal(unit, a, b != 0, c as c_long as i32);
+                0
+            }
+            // a location goal ahead: NewLocation(GE2DPoint(f[0], f[1]), true, true, false, 0, false, false)
+            EE_UNITS_CU_FLEE_GOAL => {
+                let goal = goal_calls::ee_units_goal_new_location(true, f[0], f[1], 0.0, true, false, 0.0, false, 0);
+                crate::units::goals::ee_units_unit_set_goal(unit, goal as usize as u64, false, 0);
+                0
+            }
+            EE_UNITS_CU_NEW_LOCATION_GOAL => {
+                goal_calls::ee_units_goal_new_location(false, f[0], f[1], 0.0, true, false, 0.0, false, 0) as usize
+                    as i64
+            }
+            EE_UNITS_CU_ATTACK_GOAL_OF => goal_cast(state(a), K::kGoalAttackUnit) as i64,
+            EE_UNITS_CU_ATTACK_TARGET_IS_THIS => {
+                i64::from(crate::combat::goal_attack::ee_combat_attack_of(a).target == unit)
+            }
+            EE_UNITS_CU_GROUND_GOAL_OF => goal_cast(state(a), K::kGoalAttackGround) as i64,
+            EE_UNITS_CU_GROUND_TARGET => {
+                let t = crate::combat::goal_objects::ee_combat_ground_target_point(a);
+                i64::from(if b == 0 { t.x } else { t.y }.to_bits())
+            }
+            EE_UNITS_CU_BUILD_GOAL_TARGET => {
+                goal_call(rg::EE_UNITS_GOAL_BUILD_FIELDS, goal_cast(state(unit), K::kGoalBuildRepair), 0, 0)
+            }
+            EE_UNITS_CU_CAST_CALAMITY_TYPE => goal_calls::ee_units_goal_calamity_type(
+                rg::EE_UNITS_GOAL_CALAMITY_FIELDS,
+                goal_cast(state(unit), K::kGoalCastCalamity) as usize as *const _,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            ) as i64,
+            EE_UNITS_CU_GATHER_GOAL => goal_cast(state(unit), K::kGoalGather) as i64,
+            EE_UNITS_CU_FIND_GATHER_SPOT => i64::from(goal_call(rg::EE_UNITS_GOAL_GATHER_FIND_SPOT, a, unit, 0) != 0),
+            EE_UNITS_CU_SET_UNLOAD_TRANSPORT => {
+                goal_call(rg::EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, goal_cast(a, K::kGoalUnloadTransport), unit, 0);
+                0
+            }
+            EE_UNITS_CU_GOAL_CLONE => {
+                let b1c = (*(a as usize as *const crate::units::goal_obj::EeUnitsGoalBase)).b1c;
+                goal_call(rg::EE_UNITS_GOAL_CLONE, a, 0, u64::from(b1c))
+            }
+            EE_UNITS_CU_GOAL_SET_QUEUE_OWNER => {
+                goal_call(rg::EE_UNITS_GOAL_SET_OWNER, a, crate::units::goals::ee_units_gq_unit(queue(unit, b)), 0);
+                0
+            }
+            EE_UNITS_CU_GOAL_SUITS => i64::from(goal_call(rg::EE_UNITS_GOAL_SUITS, a, unit, 0) != 0),
+            EE_UNITS_CU_GOAL_START => {
+                goal_call(rg::EE_UNITS_GOAL_START, a, unit, 0);
+                0
+            }
+            // mGoalQueues[0].GetGoalAt(b)->Abandon(this)
+            EE_UNITS_CU_ABANDON_GOAL => {
+                goal_call(rg::EE_UNITS_GOAL_ABANDON, queued(unit, 0, b), unit, 0);
+                0
+            }
+            // mGoalQueues[b].GetFront()->Abandon(this)
+            EE_UNITS_CU_QUEUE_ABANDON_FRONT => {
+                goal_call(rg::EE_UNITS_GOAL_ABANDON, queued(unit, b, 0), unit, 0);
+                0
+            }
+            EE_UNITS_CU_GOAL_REPLACE => {
+                let goal = a as usize as *const _;
+                goal_calls::ee_units_goal_call3(
+                    rg::EE_UNITS_GOAL_REPLACE_UNIT,
+                    goal,
+                    b as u64,
+                    c as u64,
+                    unit as i64,
+                    0,
+                    0,
+                );
+                0
+            }
+            EE_UNITS_CU_DUMP_GOAL_KIND => crate::units::cu_fwd_view::put(
+                a,
+                &format!(
+                    "OUT OF SYNCH DUMP:  Goal Number({:6}) Has a type of:\t{:6}\n",
+                    c as c_long,
+                    i32::from(crate::units::goal_obj::goal_kind_at(queued(unit, b, c) as usize))
+                ),
+            ),
+            EE_UNITS_CU_DUMP_GOAL_LOCATION => {
+                let goal = queued(unit, b, c) as usize as *const _;
+                goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, goal, 0, f.as_mut_ptr().cast(), true);
+                0
+            }
+            EE_UNITS_CU_DUMP_STATE_LOCATION => {
+                let goal = state(unit) as usize as *const _;
+                goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, goal, 0, f.as_mut_ptr().cast(), true);
+                0
+            }
+            EE_UNITS_CU_GOAL_AUTO_WAYPOINT => {
+                i64::from(goal_calls::ee_units_location_goal_of(queued(unit, b, c)).auto_waypoint)
+            }
+            EE_UNITS_CU_GOAL_CHECKSUM => {
+                goal_call(rg::EE_UNITS_GOAL_CHECKSUM, queued(unit, b, c), 0, 0) as c_long as i64
+            }
+            // the sight can move: mPlayer != NULL && mPlayer->mSaveVisMap && GetLineOfSight() > 0 && gSightUpdatesEnabled
+            EE_UNITS_CU_SIGHT_READY => {
+                use crate::units::unit_geom::{line_of_sight, with_unit};
+                let ready = with_unit(unit, |u| u.player().is_some_and(|p| p.save_vis_map()) && line_of_sight(u) > 0.0);
+                i64::from(ready == Some(true) && sight_updates() != 0)
+            }
+            // EEMoveSightCircle(f[0], f[1] -> f[2], f[3], GetLineOfSight(), mPlayer) (kSightCircleMove, 4)
+            EE_UNITS_CU_MOVE_SIGHT_CIRCLE => {
+                use crate::units::unit_geom::{line_of_sight, with_unit};
+                let radius = with_unit(unit, line_of_sight).unwrap_or(0.0);
+                let (world, player) =
+                    (crate::world::layout::layout().world_address, (*rts(unit)).mPlayer as usize as u64);
+                crate::units::tile_sight_host::ee_units_tile_sight_circle(
+                    world, 14, 4, f[0], f[1], f[2], f[3], radius, player,
+                );
+                0
+            }
+            // the gate class's IsSidePart(this): the last part with one before it, or the one before the last
+            EE_UNITS_CU_GATE_IS_SIDE_PART => {
+                let (next, previous) = ((*cx(unit)).mNextPart as u64, (*cx(unit)).mPreviousPart as u64);
+                let middle = next != 0 && (*cx(next)).mNextPart.is_null() && previous != 0;
+                i64::from((next == 0 && previous != 0) || middle)
+            }
+            // Init's flags from the class (a, else the unit's): collidable unless an aircraft that does not fly
+            // over, a projectile or a waypoint; hideable when a mobile ground unit or an anti-air building
+            EE_UNITS_CU_INIT_COLLIDABLE | EE_UNITS_CU_INIT_CAN_BE_HIDDEN => {
+                use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
+                let class = if a != 0 { a } else { (*uf(unit)).mUnitClass as u64 };
+                let layout = crate::world::layout::layout();
+                let k = &*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
+                    class,
+                    layout.unit_class_fields as usize,
+                );
+                let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
+                if op == EE_UNITS_CU_INIT_COLLIDABLE {
+                    let flies_over = || {
+                        let row = crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER;
+                        crate::units::cu_fwd_view::class_test(row, class) != 0
+                    };
+                    let v = k.mIsCollidable
+                        && (!air || flies_over())
+                        && !k.mIsProjectile
+                        && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as c_ulong;
+                    (*cx(unit)).mIsCollidable = c_long::from(v);
+                } else {
+                    (*cx(unit)).mCanBeHidden = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
+                        || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as c_ulong;
+                }
+                0
+            }
+            EE_UNITS_CU_QUEUE_GOAL => {
+                ee_units_cu_queue_goal(p(unit), p(a), b as c_ulong as c_long);
+                0
+            }
+            EE_UNITS_CU_DUMP_GROUP => {
+                let group = (*cx(unit)).mActiveGroup as usize as *const crate::units::group_obj::EeUnitsGroup;
+                let action = (*group).mFields.mAction;
+                let text = format!("OUT OF SYNCH DUMP:  This unit has an active group with an action of {action}\n");
+                crate::units::cu_fwd_view::put(a, &text)
+            }
+            // the path bodies' (waypoints.rs): SetGoal(goal a, true, 0); the goal's location (any kind) into f
+            crate::units::waypoints::EE_UNITS_WP_SET_GOAL => {
+                crate::units::goals::ee_units_unit_set_goal(unit, a, true, 0);
+                0
+            }
+            crate::units::waypoints::EE_UNITS_WP_GOAL_POINT => {
+                let point = goal_calls::ee_units_goal_location_point_any(a as usize as *const _);
+                f[..3].copy_from_slice(&[point.x, point.y, point.z]);
+                0
+            }
+            // the game's globals and the game's exports on them
+            EE_UNITS_CU_FREE_CAMERA => free_camera(),
+            EE_UNITS_CU_S_MINIMAP_SHOW | EE_UNITS_CU_MINIMAP_REMOVE => {
+                let (x, y) = ((*rts(unit)).mTileX, (*rts(unit)).mTileY);
+                sys::gamecpp_minimap_move_unit(minimap(), p(unit), -10000, -10000, x, y);
+                0
+            }
+            EE_UNITS_CU_RELEASE_RESOURCE_USER | EE_UNITS_CU_ADD_RESOURCE_USER => {
+                let delta = if op == EE_UNITS_CU_ADD_RESOURCE_USER { 1 } else { -1 };
+                let world = p(crate::world::layout::layout().world_address);
+                sys::gamecpp_world_resource_users(world, (*cx(unit)).mGatheredResource.cast(), delta);
+                0
+            }
+            EE_UNITS_CU_CREATE_AREA_EFFECT => sys::screens_aem_create(
+                std::ptr::addr_of_mut!(sys::AE_MANAGER) as usize,
+                b as c_long as c_ulong as u64,
+                unit as usize,
+            ) as i64,
             _ => return None,
         })
     }
@@ -468,6 +789,38 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 0
             }
             EE_UNITS_EUM_RANDOM => crate::units::uc_view::physics_random_range(b as c_long, c as c_long) as i64,
+            crate::units::eu_hit::EE_UNITS_EU_APPLY_MODIFIERS => {
+                let list = std::ptr::addr_of_mut!((*cx(complex)).mAffectingAreaEffects);
+                let v = a as usize as *mut c_long;
+                sys::screens_ael_apply_modifiers(list.cast(), 1, v, v.add(1), p(complex));
+                0
+            }
+            // gDoppelgangerManager.GetDoppelganger(tile a, this, mPlayer->mPlayerID) != NULL (dm_body.rs)
+            EE_UNITS_EU_HAS_DOPPELGANGER => {
+                use crate::units::unit_geom::with_unit;
+                let id = with_unit(unit, |u| u.player().map_or(0, |p| p.id() as c_long)).unwrap_or(0);
+                let d = crate::units::dm_body::game::ee_units_dm_body(
+                    crate::units::dm_body::EE_UNITS_DM_DO_GET,
+                    p(a),
+                    unit as i64,
+                    id as i64,
+                    0,
+                );
+                i64::from(d != 0)
+            }
+            EE_UNITS_EU_CLEAR_CAMERA_UNIT => {
+                sys::screenscpp_camera_clear_unit_a();
+                0
+            }
+            EE_UNITS_EU_CLEAR_CAMERA_UNIT_B => {
+                sys::screenscpp_camera_clear_unit_b();
+                0
+            }
+            EE_UNITS_EU_MINIMAP_MOVE => {
+                let (x, y) = ((*rts(unit)).mTileX, (*rts(unit)).mTileY);
+                sys::gamecpp_minimap_move_unit(minimap(), p(unit), x, y, b as c_long, c as c_long);
+                0
+            }
             // gContinentManager (astar cm_inline.rs)
             EE_UNITS_EU_CONTINENT_AT => crate::astar::cm_inline::ee_astar_cm_unit_continent_at(cm(), unit) as i64,
             EE_UNITS_EU_MAP_SIZE => map_size(b),
@@ -502,6 +855,13 @@ pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32
                 ee_units_dm_body(EE_UNITS_DM_DO_TILE_HIDDEN, p(a), b as i64, 0, 0);
                 0
             }
+            crate::units::sight_host::EE_UNITS_SIGHT_ENABLED => sight_updates(),
+            crate::units::sight_host::EE_UNITS_SIGHT_SHOW | crate::units::sight_host::EE_UNITS_SIGHT_SHOW_OFF => {
+                let on = op == crate::units::sight_host::EE_UNITS_SIGHT_SHOW;
+                sys::gamecpp_minimap_count_cell(minimap(), c as c_long, d as c_long, on);
+                0
+            }
+            crate::units::uu_cloak::EE_UNITS_CK_FREE_CAMERA => free_camera(),
             // `DestroyEffect` of the handle in c's low 32 bits
             crate::units::uu_cloak::EE_UNITS_CK_DESTROY_EFFECT => destroy_effect(c as u32),
             crate::units::uu_cloak::EE_UNITS_CK_CONTINENT => i64::from(
@@ -535,10 +895,21 @@ pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32
 ///
 /// # Safety
 /// As the hosts': live objects.
-pub(crate) unsafe fn dop(op: i32, unit: u64, b: i64) -> Option<i64> {
+pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // SAFETY: the host's contract
     unsafe {
         Some(match op {
+            // goal a's RepairPointers(b, c), its location goal's auto-waypoint flag (cast: 0 when not a location goal)
+            crate::units::dop_repair::EE_UNITS_DOP_GOAL_REPAIR => {
+                goal_call(rg::EE_UNITS_GOAL_REPAIR, a, b as c_ulong as u64, c as c_ulong as u64) as c_long as i64
+            }
+            crate::units::dop_repair::EE_UNITS_DOP_LOCATION_AUTO => {
+                i64::from(goal_calls::ee_units_location_goal_of(a).auto_waypoint)
+            }
+            crate::units::dop_repair::EE_UNITS_DOP_IS_AUTO_WAYPOINT_GOAL => {
+                let goal = goal_cast(a, K::kGoalLocation);
+                i64::from(goal != 0 && goal_calls::ee_units_location_goal_of(goal).auto_waypoint)
+            }
             crate::units::dop_repair::EE_UNITS_DOP_AREA_EFFECTS_CLEAR => {
                 sys::screens_ael_clear(std::ptr::addr_of_mut!((*cx(unit)).mAreaEffects).cast());
                 0
@@ -574,7 +945,7 @@ pub(crate) unsafe fn find_loaded_ghost(id: c_ulong) -> u64 {
 ///
 /// # Safety
 /// As the host's: live objects.
-pub(crate) unsafe fn dm(op: i32, a: u64, b: i64) -> Option<i64> {
+pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dm_body::*;
     // SAFETY: the host's contract
     unsafe {
@@ -587,6 +958,18 @@ pub(crate) unsafe fn dm(op: i32, a: u64, b: i64) -> Option<i64> {
                 sys::gamecpp_tile_remove_image(p(a), p(b as u64));
                 0
             }
+            // the doppelganger's minimap dot: added at unit b's tile (a wall's when c), removed at (b, c)
+            EE_UNITS_DM_MINIMAP_ADD => {
+                let u = b as u64;
+                let (x, y) = ((*rts(u)).mTileX, (*rts(u)).mTileY);
+                sys::gamecpp_minimap_doppelganger(minimap(), p(a), x, y, c != 0, true);
+                0
+            }
+            EE_UNITS_DM_MINIMAP_REMOVE | EE_UNITS_DM_MINIMAP_REMOVE_WALL => {
+                let wall = op == EE_UNITS_DM_MINIMAP_REMOVE_WALL;
+                sys::gamecpp_minimap_doppelganger(minimap(), p(a), b as c_long, c as c_long, wall, false);
+                0
+            }
             EE_UNITS_DM_IS_SEEN_BY => i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b as u64, true)),
             _ => return None,
         })
@@ -594,11 +977,18 @@ pub(crate) unsafe fn dm(op: i32, a: u64, b: i64) -> Option<i64> {
 }
 
 /// The answer of `ee_units_ghost_host`'s statement `op` (None: the C++ host answers it).
-pub(crate) fn ghost(op: i32) -> Option<i64> {
+pub(crate) fn ghost(op: i32, b: i64) -> Option<i64> {
     match op {
         crate::units::ghost_make::EE_UNITS_GHOST_CLEAR_GHOSTS => {
             // SAFETY: the one world's address
             unsafe { sys::gamecpp_world_clear_ghosts(p(crate::world::layout::layout().world_address)) };
+            Some(0)
+        }
+        crate::units::ghost_more::EE_UNITS_GHOST_M_FREE_CAMERA => Some(free_camera()),
+        // gGhostUnitsChanged = b != 0 (its storage: ee_game gamecpp globals.rs)
+        crate::units::ghost_body::EE_UNITS_GHOST_SET_CHANGED => {
+            // SAFETY: a plain global of the game thread
+            unsafe { std::ptr::addr_of_mut!(sys::GHOST_UNITS_CHANGED).write(b != 0) };
             Some(0)
         }
         _ => None,

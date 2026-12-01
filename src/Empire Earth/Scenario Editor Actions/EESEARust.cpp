@@ -365,7 +365,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
         return 0;
     case EE_SCREENS_SEAX_T_FROM_LOCATION: sSeaxT = static_cast<EEUnit*>(p)->mComplexUnit->mPhysicalModel.GetLocation(); return 0;
     case EE_SCREENS_SEAX_T_YPR: sSeaxT.SetOrientationYPR(f[0], 0.0f, 0.0f); return 0;
-    case EE_SCREENS_SEAX_T_APPLY: static_cast<EEUnit*>(p)->mComplexUnit->SetTransformation(sSeaxT, true); return 0;
+    case EE_SCREENS_SEAX_T_APPLY: ee_units_cu_set_transformation(static_cast<EEUnit*>(p)->mComplexUnit, &sSeaxT, true); return 0;
     case EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT:
         return static_cast<EEComplexUnit*>(p)->mUnitClass->IsLandBuilding() && static_cast<EEComplexUnit*>(p)->mUnitClass->mAirTrafficType != 0;
     case EE_SCREENS_SEAX_ATC_REMOVE:

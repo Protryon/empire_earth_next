@@ -83,7 +83,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UnCastComplex: return P64(EEUnitCast<EEComplexUnit>(UN));
     case O::CxLocation: TR(0) = CX->mPhysicalModel.GetLocation();
         break;
-    case O::CxSetTransformation: CX->SetTransformation(TR(0), a[1] != 0);
+    case O::CxSetTransformation: ee_units_cu_set_transformation(CX, &TR(0), a[1] != 0);
         break;
     case O::CxClearBuildTargets: ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS, CX, 0, 0, 0);
         break;
@@ -106,10 +106,10 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxSetHitPoints: CX->SetHitPoints((long)a[0]);
         break;
-    case O::CxSetOpenFraction: CX->SetOpenFraction(f[0]);
+    case O::CxSetOpenFraction: CX->mOpenFraction = f[0];
         break;
     case O::CxGetEffect: return ee_units_cu_body(EE_UNITS_CU_DO_GET_EFFECT, CX, (long)a[0], (int64_t)(uintptr_t)(EEGraphicEffect**)a[1], 0) != 0;
-    case O::CxIsCarried: return CX->IsCarried();
+    case O::CxIsCarried: return CX->mPreviousPart != NULL || CX->mNextPart != NULL;
     case O::CxOutermostCarrier: return P64((EEComplexUnit*)ee_units_cu_outermost_carrier(CX));
     case O::CxWaypointCount: return (int64_t)CX->mWaypoints.size();
     case O::CxNextWaypoint: return ee_units_waypoints_next((uint64_t)(uintptr_t)CX);
@@ -131,7 +131,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxSetProjectileStart: CX->SetProjectileStart(PT(0));
         break;
-    case O::CxSetLocation: CX->SetLocation(PT(0), a[1] != 0);
+    case O::CxSetLocation: ee_units_cu_set_location(CX, PT(0).mX, PT(0).mY, PT(0).mZ, a[1] != 0);
         break;
     case O::CxSetHeight: CX->SetHeight(f[0]);
         break;
