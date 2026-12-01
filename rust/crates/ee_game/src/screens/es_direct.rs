@@ -1199,7 +1199,10 @@ pub fn display_screen_count(rasterizer: u32) -> u32 {
 /// `gDisplayRasterizers[rasterizer].mScreens[screen].mName`.
 pub fn display_screen_name(rasterizer: u32, screen: u32, o: EeScreensShimOut) {
     let name = display_list(|d| {
-        d.get(rasterizer as usize).and_then(|z| z.screens.get(screen as usize)).map(|c| c.name.clone()).unwrap_or_default()
+        d.get(rasterizer as usize)
+            .and_then(|z| z.screens.get(screen as usize))
+            .map(|c| c.name.clone())
+            .unwrap_or_default()
     });
     shim_out(o, &name);
 }
@@ -1268,7 +1271,9 @@ fn current_mode(screen: u32) -> crate::gamecpp::utilities::EeGamecppVideoMode {
         return Default::default();
     }
     // SAFETY: the live screen's current mode (a GEVideoMode)
-    unsafe { *(ee_render::dx7::scrobj::ee_dx7sc_current_mode(dx7) as *const crate::gamecpp::utilities::EeGamecppVideoMode) }
+    unsafe {
+        *(ee_render::dx7::scrobj::ee_dx7sc_current_mode(dx7) as *const crate::gamecpp::utilities::EeGamecppVideoMode)
+    }
 }
 
 pub fn disp_current_width(screen: u32) -> u64 {
@@ -1360,7 +1365,8 @@ struct WonInfo {
 
 /// `EEWonNetGameInfo()`: zero numbers, three empty texts.
 unsafe extern "C" fn make_won_info(at: *mut c_void) {
-    let texts = [ee_base::ustring::ee_uwstring_new(), ee_base::ustring::ee_uwstring_new(), ee_base::ustring::ee_uwstring_new()];
+    let texts =
+        [ee_base::ustring::ee_uwstring_new(), ee_base::ustring::ee_uwstring_new(), ee_base::ustring::ee_uwstring_new()];
     // SAFETY: the slot's fresh memory, sized and aligned for the info
     unsafe { (at as *mut WonInfo).write(WonInfo { fields: Default::default(), texts }) };
 }
@@ -1661,7 +1667,10 @@ pub fn cl_read_ulong(file: usize, value: crate::screens::game_cpp::EeScreensShim
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
 pub fn cl_read_string(file: usize) -> i32 {
     // SAFETY: the slot's live string; the live file
-    unsafe { ee_base::ustring::ee_uwstring_load_file(str_direct::scratch(S::kScratchChatLogString), file as *mut c_void) as i32 }
+    unsafe {
+        ee_base::ustring::ee_uwstring_load_file(str_direct::scratch(S::kScratchChatLogString), file as *mut c_void)
+            as i32
+    }
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
@@ -1673,7 +1682,14 @@ pub fn cl_read_colour(file: usize) -> i32 {
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
 pub fn cl_write_ulong(file: usize, value: u32) -> i32 {
     // SAFETY: the live file; four bytes
-    unsafe { ee_base::fs::cppfile::file_write(file as *mut c_void, &value as *const u32 as *const u8, 4, core::ptr::null_mut()) }
+    unsafe {
+        ee_base::fs::cppfile::file_write(
+            file as *mut c_void,
+            &value as *const u32 as *const u8,
+            4,
+            core::ptr::null_mut(),
+        )
+    }
 }
 
 /// `EEShimText(text).Save(file)`.

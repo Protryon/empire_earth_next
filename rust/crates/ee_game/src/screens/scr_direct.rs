@@ -800,9 +800,7 @@ pub(crate) fn sc_pgs_apply_r(form: usize, control: u32) {
     }
     let slot = crate::screens::scratch::EeScreensScratch::kScratchPgsRectangle;
     // SAFETY: a plain scratch slot of four floats (its zeros until set)
-    let mut v = unsafe {
-        *(crate::screens::scratch::ee_screens_scratch(slot, 16, 4, None) as *const [f32; 4])
-    };
+    let mut v = unsafe { *(crate::screens::scratch::ee_screens_scratch(slot, 16, 4, None) as *const [f32; 4]) };
     // SAFETY: the live control and its record; four floats
     unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(r, c, v.as_mut_ptr()) };
 }

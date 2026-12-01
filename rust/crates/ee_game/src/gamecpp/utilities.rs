@@ -209,7 +209,9 @@ pub extern "C" fn ee_gamecpp_enumerate_display_devices() {
             for k in 0..unsafe { ee_dx7sc_mode_count(dx7) } {
                 // SAFETY: one of its modes (a GEVideoMode)
                 let mode = unsafe { *(ee_dx7sc_mode(dx7, k) as *const EeGamecppVideoMode) };
-                if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32) && mode_fits(&mode, known.then_some(memory)) {
+                if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32)
+                    && mode_fits(&mode, known.then_some(memory))
+                {
                     screen.modes.push(DisplayMode { name: mode_name(&mode).into_bytes(), mode, index: k });
                 }
                 last = mode;

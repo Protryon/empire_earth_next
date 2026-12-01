@@ -464,27 +464,6 @@ pub(crate) fn mesh_cliff_textures(mesh: *const EeGeTerrainMesh) -> usize {
     unsafe { ee_ge_tm_get(mesh, EeGeTmVal::SpaceCliffTextureCount) as usize }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn states_are_the_headers() {
-        // include/rust/render/gestate.h
-        assert_eq!((Z_BUFFER_DISABLED, Z_BUFFER_TEST_ONLY), (0, 2));
-        assert_eq!(COMPARE_LESS_EQUAL, 2);
-        assert_eq!(CULL_NONE, 0);
-        assert_eq!((BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA), (4, 5));
-    }
-
-    #[test]
-    fn a_rectangle_is_four_floats() {
-        // ee_dx7r_clear reads the GERectangle as float[4]
-        assert_eq!(std::mem::size_of::<GeRectangle>(), std::mem::size_of::<[f32; 4]>());
-        assert_eq!(std::mem::align_of::<GeRectangle>(), std::mem::align_of::<[f32; 4]>());
-    }
-}
-
 /// The bytes of a C++ `UString` (none for NULL).
 pub(crate) fn ustring_bytes(s: *const c_void) -> Vec<u8> {
     if s.is_null() {
@@ -514,4 +493,25 @@ pub(crate) fn screen_dx7(screen: *mut c_void) -> *mut ee_render::dx7::scrobj::Ee
     }
     // SAFETY: a live GEScreen
     unsafe { (*(screen as *const GeScreenCxx)).dx7 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn states_are_the_headers() {
+        // include/rust/render/gestate.h
+        assert_eq!((Z_BUFFER_DISABLED, Z_BUFFER_TEST_ONLY), (0, 2));
+        assert_eq!(COMPARE_LESS_EQUAL, 2);
+        assert_eq!(CULL_NONE, 0);
+        assert_eq!((BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA), (4, 5));
+    }
+
+    #[test]
+    fn a_rectangle_is_four_floats() {
+        // ee_dx7r_clear reads the GERectangle as float[4]
+        assert_eq!(std::mem::size_of::<GeRectangle>(), std::mem::size_of::<[f32; 4]>());
+        assert_eq!(std::mem::align_of::<GeRectangle>(), std::mem::align_of::<[f32; 4]>());
+    }
 }
