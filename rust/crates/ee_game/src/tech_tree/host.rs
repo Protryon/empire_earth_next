@@ -78,8 +78,12 @@ fn media(player: P, what: i32, id: i32, load: bool) {
         }
         EE_TECH_MEDIA_AREA_EFFECT => {
             // gAEManager's template media (the original's unload called LoadTemplateMedia again)
-            let manager = crate::screens::ae_direct::aem_manager();
-            crate::screens::area_effect_ffi::ee_screens_aem_template_media(manager, id as u64, load);
+            #[cfg(not(test))]
+            crate::screens::area_effect_ffi::ee_screens_aem_template_media(
+                crate::screens::ae_direct::aem_manager(),
+                id as u64,
+                load,
+            );
             return;
         }
         EE_TECH_MEDIA_ITEM => {
