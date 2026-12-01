@@ -7,6 +7,7 @@
 #include "ee/EEPCalamityHelper.h"
 #include "ee/EEPChecksum.h"
 #include "ee/EEMap.h"
+#include "ee/EEPlayer.h"
 #include "ee/EEGameState.h"
 #include "ee/EEScenarioManager.h"
 #include "lle/FSArchive.h"
@@ -20,7 +21,6 @@
 #include "ee/EEAIForest.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEUGRust.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EEPPlayerHelper.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EESaveLoad.h"
@@ -35,6 +35,7 @@
 #include "ee/EECalamity.h"
 #include "ee/EEContagionManager.h"
 #include "rust/game/gamecpp.h"
+#include "rust/sim/units.h"
 
 // ==== EEPCalamityHelper.cpp =======================================================================================
 // C:\EEX\Empire Earth\Persistent\EEPCalamityHelper.cpp (__FILE__ 0x4c14d4, Save's ESVERIFYs). The saved calamities
@@ -183,7 +184,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // (EEPHelpersOp) The saved players' C++ calls and members (EEGameStateLoader.cpp's EEPLoaderOp default): one statement each
     case O::PphPush: PPH->mPlayers.push_back((EEPlayer*)a[0]);
         break;
-    case O::PphNewComputer: return P64(static_cast<EEPlayer*>(new EEComputerPlayer));
+    case O::PphNewComputer: return P64(EEPlayer::NewComputer());
     case O::PphVerifyType3: ESVERIFY_AT(false, 251);
         break;
     case O::PphPlayerLoad: return PL->Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
