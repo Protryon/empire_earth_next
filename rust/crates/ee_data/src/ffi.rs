@@ -730,8 +730,8 @@ mod tests {
             assert!(take(&mut out).starts_with(b"\"rules.combat\":{\"minimum_damage\":2,"));
             let mut data = std::mem::MaybeUninit::<rules_gen::EERulesData>::uninit();
             ee_data_rules_mirror(r, data.as_mut_ptr() as *mut c_void);
-            assert_eq!(data.assume_init().mCombat.mMinimumDamage, 2);
             let mut empty = data.assume_init();
+            assert_eq!(empty.mCombat.mMinimumDamage, 2);
             empty.mEpochs = rules::RuleListC::empty();
             let none = ee_data_rules_epoch(&empty as *const _ as *const c_void, 3) as *const rules_gen::EEEpochMedia;
             assert_eq!((*none).mRemovalSound, 374);

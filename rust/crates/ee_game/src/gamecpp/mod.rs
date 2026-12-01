@@ -1851,7 +1851,9 @@ pub(crate) fn crt_fputs(file: P, text: *const std::ffi::c_char) {
 pub(crate) fn physics_random() -> f32 {
     let at = ee_sim::world::layout::layout().physics_random as usize;
     // SAFETY: the live physics (the callers run on the physics thread or under the world) and its URandom member
-    unsafe { ee_base::random::ee_urandom_generate((globals::gPhysics as usize + at) as *mut ee_base::random::EeURandom) }
+    unsafe {
+        ee_base::random::ee_urandom_generate((globals::gPhysics as usize + at) as *mut ee_base::random::EeURandom)
+    }
 }
 
 pub fn h(op: O, p: P, a: &[i64]) -> i64 {

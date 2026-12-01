@@ -55,8 +55,12 @@ unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_v
                 ee_ge_rect_save(r, file)
             }
         }
-        EE_CALAMITY_IO_TARGET_LOCATION => point_io(&raw mut crate::gamecpp::records::cal_links(c).mTargetLocation, file, l),
-        EE_CALAMITY_IO_SHAKE_LOCATION => point_io(&raw mut crate::gamecpp::records::cal_links(c).mShakeLocation, file, l),
+        EE_CALAMITY_IO_TARGET_LOCATION => {
+            point_io(&raw mut crate::gamecpp::records::cal_links(c).mTargetLocation, file, l)
+        }
+        EE_CALAMITY_IO_SHAKE_LOCATION => {
+            point_io(&raw mut crate::gamecpp::records::cal_links(c).mShakeLocation, file, l)
+        }
         EE_CALAMITY_IO_EFFECT_GENERATION => effect_generations(c, f, l),
         EE_CALAMITY_IO_CLASS => ee_gamecpp_calamity_io_class(c as *mut c_void, f.0 as *mut c_void, l),
         EE_CALAMITY_IO_TARGET_ID => {
@@ -255,10 +259,13 @@ mod world {
             EE_CONTAGION_WORLD_RANDOM => float_bits(crate::gamecpp::physics_random()),
             EE_CONTAGION_WORLD_DISTANCE => float_bits(location_distance_squared(a, b)),
             EE_CONTAGION_WORLD_UNIT => crate::gamecpp::map::world_unit(ia) as i64,
-            EE_CONTAGION_WORLD_CALAMITY_CHECKSUM => crate::gamecpp::calamity_objects::ee_gamecpp_calamity_checksum(pa as *mut c_void) as i64,
+            EE_CONTAGION_WORLD_CALAMITY_CHECKSUM => {
+                crate::gamecpp::calamity_objects::ee_gamecpp_calamity_checksum(pa as *mut c_void) as i64
+            }
             EE_CONTAGION_WORLD_CALAMITY_INDEX => ee_gamecpp_contagion_calamity_index(a),
             EE_CONTAGION_WORLD_CALAMITY_FUNCTOR => {
-                (*crate::gamecpp::records::kl_fields(crate::gamecpp::records::cal_links(pa).mClass as P)).mFunctor as P as i64
+                (*crate::gamecpp::records::kl_fields(crate::gamecpp::records::cal_links(pa).mClass as P)).mFunctor as P
+                    as i64
             }
             EE_CONTAGION_WORLD_CALAMITY_DUMP => {
                 crate::gamecpp::calamity_objects::ee_gamecpp_calamity_dump(pa as *mut c_void, ib as P as *mut c_void);

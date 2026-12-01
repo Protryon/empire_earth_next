@@ -228,39 +228,6 @@ pub unsafe extern "C" fn ee_combat_conversion_captured(input: *const EeCombatCon
     output
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_payload_is_input_chain_output() {
-        assert_eq!(payload(&[1, 2], &[], &[3]), vec![1, 2, 3]);
-        assert_eq!(payload(&[1], &[7, 8], &[3, 4]), vec![1, 7, 8, 3, 4]);
-        assert!(payload(&[], &[], &[]).is_empty());
-    }
-
-    #[test]
-    fn bytes_of_nothing_are_empty() {
-        // SAFETY: no byte is read
-        assert!(unsafe { bytes(std::ptr::null(), 4) }.is_empty());
-        let v = 0x0403_0201u32;
-        // SAFETY: four bytes of v
-        assert_eq!(unsafe { bytes((&v as *const u32).cast(), 4) }, &[1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn without_a_capture_file_nothing_is_written() {
-        // no EE_SIM_CAPTURE in the tests: the calls return before reading anything
-        let v = [1.0f32, 2.0];
-        // SAFETY: valid pointers and sizes
-        unsafe {
-            ee_combat_capture(1, v.as_ptr().cast(), 8, v.as_ptr().cast(), 4);
-            ee_combat_chain_capture(1, v.as_ptr().cast(), 8, v.as_ptr(), 2, v.as_ptr().cast(), 4);
-        }
-        assert!(!capture::ee_app_capture_active());
-    }
-}
-
 /// `EEToHitTable::GetAttackFactor` (0xdbe44; was EETerrainTable.cpp's): the factor of an attack kind against a unit
 /// class (its family row of the damage table), 0 when the class cannot be attacked or a player is missing; scaled by
 /// the game's difficulty rule (gameoptions.yaml) when exactly one side is human (player 0 aside). With its CBAF record.
@@ -268,6 +235,7 @@ mod tests {
 /// # Safety
 /// `class` a live `EEUnitClass*`; the world readable (the physics or the UI thread under the world's lock).
 #[no_mangle]
+#[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
 pub unsafe extern "C" fn ee_combat_attack_factor_of(
     kind: std::ffi::c_long,
     class: u64,
@@ -305,4 +273,37 @@ pub unsafe extern "C" fn ee_combat_attack_factor_of(
     drop(t);
     // SAFETY: a live record
     unsafe { ee_combat_attack_factor_captured(&input) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_payload_is_input_chain_output() {
+        assert_eq!(payload(&[1, 2], &[], &[3]), vec![1, 2, 3]);
+        assert_eq!(payload(&[1], &[7, 8], &[3, 4]), vec![1, 7, 8, 3, 4]);
+        assert!(payload(&[], &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn bytes_of_nothing_are_empty() {
+        // SAFETY: no byte is read
+        assert!(unsafe { bytes(std::ptr::null(), 4) }.is_empty());
+        let v = 0x0403_0201u32;
+        // SAFETY: four bytes of v
+        assert_eq!(unsafe { bytes((&v as *const u32).cast(), 4) }, &[1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn without_a_capture_file_nothing_is_written() {
+        // no EE_SIM_CAPTURE in the tests: the calls return before reading anything
+        let v = [1.0f32, 2.0];
+        // SAFETY: valid pointers and sizes
+        unsafe {
+            ee_combat_capture(1, v.as_ptr().cast(), 8, v.as_ptr().cast(), 4);
+            ee_combat_chain_capture(1, v.as_ptr().cast(), 8, v.as_ptr(), 2, v.as_ptr().cast(), 4);
+        }
+        assert!(!capture::ee_app_capture_active());
+    }
 }

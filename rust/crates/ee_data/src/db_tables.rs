@@ -7,7 +7,6 @@
 use std::ffi::c_void;
 use std::ptr::{addr_of_mut, null_mut};
 
-
 /// A table of object pointers Rust owns: the elements, their count and the allocation's capacity.
 #[repr(C)]
 pub struct EeDbPtrTable {

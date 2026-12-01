@@ -106,7 +106,9 @@ pub extern "C" fn ee_gamecpp_contagion_calamity_index(calamity: u64) -> i64 {
     let mut index: c_long = 0;
     let manager = super::calamity_objects::calamity_manager() as *mut c_void;
     // SAFETY: the live manager and calamity; `index` writable
-    if unsafe { super::calamity_objects::ee_gamecpp_calamity_index(manager, calamity as P as *mut c_void, false, &mut index) } {
+    if unsafe {
+        super::calamity_objects::ee_gamecpp_calamity_index(manager, calamity as P as *mut c_void, false, &mut index)
+    } {
         index as i64
     } else {
         -1
