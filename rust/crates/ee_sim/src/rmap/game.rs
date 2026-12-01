@@ -1007,7 +1007,7 @@ impl<'a> Game<'a> {
         if !path.ends_with(b"\\") && !path.ends_with(b"/") {
             path.push(b'\\');
         }
-        path.extend_from_slice(b"AgeOfAI Options.txt");
+        path.extend_from_slice(b"AgeOfAI Options.txt\0");
         let Some(text) = crate::rmap::object::read_text(&path) else { return opts };
         for line in text.split(|&c| c == b'\n') {
             let line = line.iter().copied().take_while(|&c| c != b'\r' && c != b';').collect::<Vec<u8>>();
