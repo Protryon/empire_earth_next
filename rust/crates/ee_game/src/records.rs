@@ -6,6 +6,7 @@
 pub use crate::app::ambient::{EeAppAmbientCounts, EeAppAmbientFields, EeAppAmbientSoundFields};
 pub use crate::app::camera::EeAppCameraFields;
 pub use crate::app::settings::EeAppSettingsFields;
+pub use crate::gamecpp::mrecord::EeGamecppMRecord;
 pub use crate::gamecpp::persist_parts::EeGameSaveHeaderFields;
 pub use crate::rts::graphics::EeRtsGraphicsFields;
 pub use crate::rts::minimap::EeRtsMiniMapFields;

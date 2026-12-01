@@ -189,10 +189,6 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxViewSide: c->f[0] = i[0] == 0 ? gViewport.GetViewRectangle().GetLeft() : i[0] == 1 ? gViewport.GetViewRectangle().GetTop() : i[0] == 2 ? gViewport.GetViewRectangle().GetRight() : gViewport.GetViewRectangle().GetBottom();
         return 0;
-    case EeFixtureOp::FxMsgSelect: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageSelectTheseUnits, {std::vector<long>(c->ids, c->ids + c->n)})));
-    case EeFixtureOp::FxMsgKill: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageKillUnit, {(unsigned char)0})));   // the first selected unit
-    case EeFixtureOp::FxMsgPath: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessagePathTo, {0.0f, c->f[0], c->f[1], false, true, false, false})));
-    case EeFixtureOp::FxMsgStop: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageStopActiveGroup)));
     case EeFixtureOp::FxNewCenterCamera: return Handle(new EEACenterCamera);
     case EeFixtureOp::FxCenterCameraAt: As<EEACenterCamera>(c->h)->SetLocation(i[0], i[1]);
         return 0;
@@ -607,8 +603,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::LassoSelectInRectangle: RUST->SelectInRectangle(GERectangle(f[0], f[1], f[2], f[3]), 0);
         break;
     case O::QuickSaveNew: return P64(static_cast<EEAction*>(new EESEAQuickSaveLoad(UString(s))));
-    case O::MRecord0: return P64(static_cast<EEMessage*>(new EEMRecord((unsigned char)a[0])));
-    case O::MRecord1: return P64(static_cast<EEMessage*>(new EEMRecord((unsigned char)a[0], {(unsigned long)a[1]})));
     case O::MouseSetPosition: gMouse->mPosition = GE2DPoint(f[0], f[1]);
         break;
     // the world

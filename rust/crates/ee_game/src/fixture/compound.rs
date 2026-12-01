@@ -300,19 +300,40 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             0
         }
         Op::Post => {
-            let post = match i[0] {
-                0 => Op::FxMsgSelect,
-                1 => Op::FxMsgKill,
-                2 => Op::FxMsgPath,
-                _ => Op::FxMsgStop,
+            use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
+            use ee_sim::message_ids::EEMessageID as M;
+            let message = match i[0] {
+                0 => {
+                    // the ids as the wire's int32s (a std::vector<long>'s low bytes)
+                    let ids: Vec<i32> = if c.ids.is_null() || c.n == 0 {
+                        Vec::new()
+                    } else {
+                        // SAFETY: the caller's ids, live through the call
+                        unsafe { std::slice::from_raw_parts(c.ids, c.n) }.iter().map(|&x| x as i32).collect()
+                    };
+                    let list = V {
+                        list: if ids.is_empty() { c"".as_ptr().cast() } else { ids.as_ptr().cast() },
+                        list_count: ids.len(),
+                        list_element: 4,
+                        ..V::integer(0)
+                    };
+                    new_record(M::kMessageSelectTheseUnits as u8, &[list])
+                }
+                1 => new_record(M::kMessageKillUnit as u8, &[V::integer(0)]), // the first selected unit
+                2 => new_record(
+                    M::kMessagePathTo as u8,
+                    &[
+                        V::float(0.0),
+                        V::float(c.f[0]),
+                        V::float(c.f[1]),
+                        V::integer(0),
+                        V::integer(1),
+                        V::integer(0),
+                        V::integer(0),
+                    ],
+                ),
+                _ => new_record(M::kMessageStopActiveGroup as u8, &[]),
             };
-            let ids = if c.ids.is_null() || c.n == 0 {
-                Vec::new()
-            } else {
-                // SAFETY: the caller's ids, live through the call
-                unsafe { std::slice::from_raw_parts(c.ids, c.n) }.to_vec()
-            };
-            let message = Call::new(post).f(&[c.f[0], c.f[1]]).ids(&ids).go() as usize;
             // a UI action sends it as local input, as the UI's own buttons do (on the UI thread)
             crate::sim_driver::sed_run::post_call(send_local, message);
             0

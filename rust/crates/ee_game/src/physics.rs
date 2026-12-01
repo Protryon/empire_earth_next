@@ -89,10 +89,6 @@ pub enum EePhysCpp {
     GameCast,
     /// `static_cast<EEMRecord*>(p)->mRecord`
     RecordBytes,
-    NewChecksumResponse,
-    NewReportStatistics,
-    NewExitShiftMode,
-    NewCivTimerExpired,
     // ---- the captures
     CaptureExecuted,
     UnitStoreCheck,
@@ -249,6 +245,12 @@ fn h(op: O, p: P, a: &[i64]) -> i64 {
 
 fn h0(op: O) -> i64 {
     hf(op, 0, &[], &[])
+}
+
+/// `new EEMRecord(kind, {values})` (a Rust record: gamecpp mrecord.rs), its members integers.
+fn int_record(kind: ee_sim::message_ids::EEMessageID, values: &[i64]) -> P {
+    let values: Vec<_> = values.iter().map(|&v| crate::gamecpp::mrecord::EeGamecppMrValue::integer(v)).collect();
+    crate::gamecpp::mrecord::new_record(kind as u8, &values)
 }
 
 fn hp(op: O, p: P, a: &[i64]) -> P {
@@ -1320,7 +1322,13 @@ fn drain_input(p: P) {
             let checksum = out_of_synch_checksum(p, dump, 1);
             if !dump {
                 let tick = gc::h(gc::O::CommCTsProcessed, 0, &[]);
-                let response = hp(O::NewChecksumResponse, 0, &[tick, checksum as i64]);
+                // new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {tick, checksum})
+                let values = [tick as u32, checksum as u32];
+                let response = crate::lle::nemsg::make_fixed(
+                    ee_net::msgid::NEMessageID::kNetMessageWorldDatabaseChecksumResponse as u8,
+                    values.as_ptr(),
+                    values.len(),
+                );
                 h(O::MsgSetOriginatingSlot, response, &[player_slot(current_player())]);
                 if gc::net::global().is_client() {
                     h(O::ProcessLocalInput, response, &[SLOT_NONE]);
@@ -1432,7 +1440,10 @@ fn report_statistics(_p: P) {
         report.second = second;
         (first, second)
     };
-    let message = hp(O::NewReportStatistics, 0, &[first as i64, second as i64]);
+    let message = int_record(
+        ee_sim::message_ids::EEMessageID::kMessageReportStatistics,
+        &[first as u32 as i64, second as u32 as i64],
+    );
     h(O::ProcessLocalInput, message, &[SLOT_NONE]);
 }
 
@@ -1527,13 +1538,13 @@ fn update_civ_timer(p: P) {
             let game_time = get!(r, mGameTime) as c_ulong;
             let message = if game_time > CIV_TIMER_LIMIT {
                 set!(r, mCivTimerRuns, false);
-                hp(O::NewCivTimerExpired, 0, &[0])
+                int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[0])
             } else if game_time > CIV_TIMER_SECOND_WARNING && !get!(r, mCivTimerSecondWarning) {
                 set!(r, mCivTimerSecondWarning, true);
-                hp(O::NewCivTimerExpired, 0, &[1])
+                int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[1])
             } else if game_time > CIV_TIMER_FIRST_WARNING && !get!(r, mCivTimerFirstWarning) {
                 set!(r, mCivTimerFirstWarning, true);
-                hp(O::NewCivTimerExpired, 0, &[1])
+                int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[1])
             } else {
                 return;
             };
@@ -1598,7 +1609,8 @@ fn check_shift_mode(p: P) {
         return;
     }
     if shift_key_up() {
-        let message = hp(O::NewExitShiftMode, 0, &[get!(r, mGameTime) as i64]);
+        let message =
+            int_record(ee_sim::message_ids::EEMessageID::kMessageExitShiftMode, &[get!(r, mGameTime) as c_long as i64]);
         h(O::ProcessLocalInput, message, &[SLOT_NONE]);
     }
 }

@@ -54,10 +54,6 @@ enum class EePhysCpp : uint32_t {
   GameCast,
   /// `static_cast<EEMRecord*>(p)->mRecord`
   RecordBytes,
-  NewChecksumResponse,
-  NewReportStatistics,
-  NewExitShiftMode,
-  NewCivTimerExpired,
   CaptureExecuted,
   UnitStoreCheck,
   TestHookCall,

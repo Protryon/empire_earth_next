@@ -170,10 +170,6 @@ enum class EeFixtureOp : uint32_t {
   FxSelectDragY,
   FxViewSide,
   /// the messages Post sends (a new EEMRecord each)
-  FxMsgSelect,
-  FxMsgKill,
-  FxMsgPath,
-  FxMsgStop,
   FxNewCenterCamera,
   FxCenterCameraAt,
   FxActionDereference,

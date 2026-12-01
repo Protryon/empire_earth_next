@@ -145,10 +145,6 @@ pub enum EeFixtureOp {
     FxSelectDragY,
     FxViewSide,
     /// the messages Post sends (a new EEMRecord each)
-    FxMsgSelect,
-    FxMsgKill,
-    FxMsgPath,
-    FxMsgStop,
     FxNewCenterCamera,
     FxCenterCameraAt,
     FxActionDereference,

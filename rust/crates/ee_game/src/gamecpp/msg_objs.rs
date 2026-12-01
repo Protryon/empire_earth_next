@@ -58,7 +58,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_build(memory: *mut c_void) -> *mut c_voi
         verify(841, c"p != 0");
     }
     let message = if builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind)) {
-        hp(O::C11MsgNewRecord, m, &[])
+        super::mrecord::new_record_from(memory as *mut u8)
     } else {
         verify(1275, c"\"Undefined message type\" == NULL");
         0
