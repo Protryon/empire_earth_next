@@ -212,16 +212,6 @@ constexpr static const uint32_t EE_SCENARIO_WK_PLAYER_ID = 745;
 /// TEST ONLY: `EESMCaptureUnitChange(1, the 7 longs at a0, NULL, player a1, upgrade a2, (unsigned int)a3)`.
 constexpr static const uint32_t EE_SCENARIO_WK_CAPTURE = 746;
 
-/// `new EESMEffect`, effect a0 as its `EeScenarioEffectFields*`, `gWorld.mScenarioManager->AddV134Effect(*a0)`,
-/// `delete` a0.
-constexpr static const uint32_t EE_SCENARIO_WK_EFFECT_NEW = 747;
-
-constexpr static const uint32_t EE_SCENARIO_WK_EFFECT_FIELDS = 748;
-
-constexpr static const uint32_t EE_SCENARIO_WK_EFFECT_ADD = 749;
-
-constexpr static const uint32_t EE_SCENARIO_WK_EFFECT_FREE = 750;
-
 /// Upgrade a0's `SetRange(float a1)`, `SetMaxVelocity(float a1)`.
 constexpr static const uint32_t EE_SCENARIO_WK_SET_RANGE = 751;
 
@@ -371,15 +361,9 @@ constexpr static const uint32_t EE_SCENARIO_ROUND_PENDING_EXISTS = 68;
 
 constexpr static const uint32_t EE_SCENARIO_ROUND_PENDING_EXECUTE = 69;
 
-/// `mUnitClassMedia.size()`, entry `a`'s upgrade's `UnloadMedia(its player)`, its trace line (`Prepare`'s),
-/// `mUnitClassMedia.clear()`.
-constexpr static const uint32_t EE_SCENARIO_ROUND_MEDIA_COUNT = 70;
-
 constexpr static const uint32_t EE_SCENARIO_ROUND_MEDIA_UNLOAD = 71;
 
 constexpr static const uint32_t EE_SCENARIO_ROUND_MEDIA_TRACE = 72;
-
-constexpr static const uint32_t EE_SCENARIO_ROUND_MEDIA_CLEAR = 73;
 
 /// `mObjects.size()`, object `a`'s `ReplaceUnit(b >> 32, (uint32_t)b)` (both as `long`s).
 constexpr static const uint32_t EE_SCENARIO_ROUND_OBJECT_COUNT = 74;
@@ -2382,11 +2366,6 @@ constexpr static const uint32_t EE_SCENARIO_ROUND_TIMED_FREE = 83;
 
 constexpr static const uint32_t EE_SCENARIO_ROUND_TIMED_FORGET = 84;
 
-/// `new EESMEffect` (its handle), effect a's `Copy(*effect b)`, `m->mPendingEffects.push_back(effect a)`.
-constexpr static const uint32_t EE_SCENARIO_ROUND_EFFECT_NEW = 85;
-
-constexpr static const uint32_t EE_SCENARIO_ROUND_EFFECT_COPY = 86;
-
 constexpr static const uint32_t EE_SCENARIO_ROUND_PENDING_PUSH = 87;
 
 /// `m->mEffects.size()`, `m->mEffects[a]` (a handle).
@@ -2801,9 +2780,6 @@ constexpr static const uint32_t EE_SCENARIO_ROUND_EFFECT_EXISTS = 9;
 
 /// `mEffects[a]->Execute(b != 0)`.
 constexpr static const uint32_t EE_SCENARIO_ROUND_EXECUTE = 10;
-
-/// `mLastChatText.Clear()`.
-constexpr static const uint32_t EE_SCENARIO_ROUND_CLEAR_CHAT = 11;
 
 /// TEST ONLY: the SMUP record (`a`: the human flag) while the capture is on.
 constexpr static const uint32_t EE_SCENARIO_ROUND_CAPTURE = 12;
@@ -3418,9 +3394,6 @@ constexpr static const uint32_t EE_SCENARIO_TEXT_OP_EOF = 6;
 
 /// The next line, 511 bytes at most (`fgets` into 0x200 bytes): NULL at the end.
 constexpr static const uint32_t EE_SCENARIO_TEXT_OP_READ = 7;
-
-/// `mImportErrors.clear()`.
-constexpr static const uint32_t EE_SCENARIO_TEXT_OP_CLEAR_ERRORS = 8;
 
 /// Error `slot` (`EE_SCENARIO_TEXT_ERROR_*`) formatted with `value` (an id) or `text2`, and `text` (the line).
 constexpr static const uint32_t EE_SCENARIO_TEXT_OP_ERROR = 9;
@@ -4638,6 +4611,12 @@ void ee_scenario_strings_clear(EeScenarioStrings *list);
 /// # Safety
 /// `d` is the manager's live record.
 void ee_scenario_manager_data_free(EeScenarioManagerData *d);
+
+/// `m->GetSection(k)`: the address of the media strings' section `k` (a `UWideString`).
+///
+/// # Safety
+/// `m` is live media strings.
+void *ee_scenario_media_section(EESMMediaStrings *m, unsigned long k);
 
 /// `EESMDialogMessage::EESMDialogMessage`'s numbers.
 EeScenarioMessageFields ee_scenario_message_defaults();

@@ -1607,6 +1607,20 @@ struct EeScenarioManagerData {
   EeScenarioStrings mImportErrors;
 };
 
+/// A scenario's seven media strings (`EESMMediaStrings`, ee/EESMMediaStrings.h until scenario/RTS round 5; the
+/// original's sizeof 0x8c, at `EEPSaveGameHeader` +0x438): C++-made `UWideString`s (the owning class's member
+/// constructs, copies and destroys them), read in place by the scenario manager, the save game header, the
+/// scenario briefing form and the editor's instructions tab.
+struct EESMMediaStrings {
+  UWideString mAftermath;
+  UWideString mHints;
+  UWideString mHistory;
+  UWideString mMovieFile;
+  UWideString mSoundFile;
+  UWideString mInstructions;
+  UWideString mMapFile;
+};
+
 /// `U2DPoint<long>`.
 struct EeScenarioAreaPoint {
   long mX;

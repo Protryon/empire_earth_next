@@ -1028,7 +1028,7 @@ extern "C" int64_t ee_screenscpp_mf_lag_status() { return (int64_t)gWorld.mLagSt
 extern "C" void ee_screenscpp_mf_lag_color(uintptr_t inRec, int64_t inControl, int64_t inPlayer)
 { static_cast<UIBitmap*>(MF(inRec)->GetControl((unsigned long)inControl))->GetBitmap()->SetColor(gWorld.mPlayers[inPlayer]->mColor); }
 extern "C" bool ee_screenscpp_mf_has_instructions()
-{ return gWorld.mScenarioManager->mMediaStrings.GetSection(3).GetLength() > 0; }
+{ return gWorld.mScenarioManager->mMediaStrings.mInstructions.GetLength() > 0; }
 extern "C" void ee_screenscpp_mf_update_cursor(uintptr_t inRec) { ee_screens_update_cursor_kind(MF(inRec)); }
 extern "C" void ee_screenscpp_mf_chat_top(uintptr_t inRec, int64_t inValue)
 { MF(inRec)->Rust(EE_SCREENS_MF_DO_CHAT_TOP, inValue); }

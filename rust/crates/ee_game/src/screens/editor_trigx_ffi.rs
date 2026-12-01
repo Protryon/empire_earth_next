@@ -517,6 +517,9 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 if let Some(r) = record(op, p) {
                     return r;
                 }
+                if let Some(r) = crate::screens::editor_instructions_ffi::seinx(op, p, i) {
+                    return r;
+                }
                 let q = p.map(|v| v as *mut c_void);
                 let host = match op {
                     0..=199 => sys::ee_screenscpp_seetx,

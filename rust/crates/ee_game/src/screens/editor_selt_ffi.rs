@@ -88,6 +88,25 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
                 text.len() as i64
             }
         }
+        // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
+        EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
+            use ee_base::ustring::{ee_uwstring_assign, EeUWideStringObj};
+            use ee_sim::scenario::entry::{data_of, element_record, EE_SCENARIO_EN_MANAGER};
+            // SAFETY: the statement's live spec p1
+            let file = unsafe { core::ffi::CStr::from_ptr(ee_base::fs::spec::file_name(p[1] as *const c_void)) };
+            let name = &mut data_of(element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void).mExportFileName;
+            let mut w = EeUWideStringObj::from_bytes(file.to_bytes());
+            let r = if op == EE_SCREENS_SELTX_NAME_CHANGED {
+                (w.bytes() != name.bytes()) as i64
+            } else {
+                // SAFETY: both strings live
+                unsafe { ee_uwstring_assign(name.rec, w.rec) };
+                0
+            };
+            // SAFETY: the temporary, freed once
+            unsafe { w.free() };
+            r
+        }
         EE_SCREENS_SELTX_WRITE_HEADER => cpp(op, [p[0], p[1], p[2]], [EE_SCREENS_SELT_TEXT_VERSION, a[1], a[2], a[3]]),
         _ => cpp(op, p, a),
     }
