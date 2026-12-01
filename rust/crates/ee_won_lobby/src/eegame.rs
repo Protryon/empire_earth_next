@@ -21,7 +21,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 /// The host's ops. `a`..`d` as documented; a read answers `isize::MIN` when it threw.
 #[repr(u32)]
@@ -411,6 +411,25 @@ impl Slot {
     }
 }
 
+/// The game's own answers (ee_game won_glue.rs: the random map types' count, the binary checksum; R6 WON lobby
+/// and network round 46), set with the game's glue host; the drivers' hosts see every op.
+static GAME_LAYER: AtomicUsize = AtomicUsize::new(0);
+
+/// Sets the game's layer ([`GAME_LAYER`]).
+pub fn set_game_layer(layer: fn(Op) -> Option<isize>) {
+    GAME_LAYER.store(layer as usize, Ordering::Release);
+}
+
+fn game_layer(op: Op) -> Option<isize> {
+    let f = GAME_LAYER.load(Ordering::Acquire);
+    if f == 0 {
+        return None;
+    }
+    // SAFETY: a function set_game_layer stored
+    let layer = unsafe { std::mem::transmute::<usize, fn(Op) -> Option<isize>>(f) };
+    layer(op)
+}
+
 /// The lobby game's Rust half.
 pub struct EeWonEeGame {
     game: *mut c_void,
@@ -526,6 +545,9 @@ impl EeWonEeGame {
     /// a `LobbyPlayer*` as the op says.
     #[allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows, 64 elsewhere
     fn game_rust_op(&self, op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
+        if let Some(r) = game_layer(op) {
+            return Some(r);
+        }
         use crate::eeglue::{ee_won_eeglue_call, EeWonEeGlueCall as GL};
         use crate::modelobj::{self as mo, EeWonModelCall as MC, EeWonModelField as MF};
         use ee_won_net::buffer as wb;

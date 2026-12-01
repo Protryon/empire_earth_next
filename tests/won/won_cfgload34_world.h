@@ -66,6 +66,8 @@ public:
     int mId;
     ConfigParser() : mId(++sNextId) { Live()["parser" + P(mId)] = 1; tr("new parser" + P(mId)); }
     ~ConfigParser() { Live().erase("parser" + P(mId)); tr("delete parser" + P(mId)); }
+    static ConfigParser* New() { return new ConfigParser; } // (the game's view: ConfigParser::New / Free)
+    static void Free(ConfigParser* p) { delete p; }
     void SetWarningsAsErrors(bool on) { tr("parser" + P(mId) + " warnings as errors " + P(on)); }
     void CloseFile() { tr("parser" + P(mId) + " close"); }
     const std::string& GetAbortReason() { static std::string s; s = "abort from parser" + P(mId); tr("parser" + P(mId) + " abort reason"); return s; }

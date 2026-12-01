@@ -341,26 +341,6 @@ public:
     virtual void Run(AsyncOp* inOp) {}      // +0x08
 };
 
-// A Rust object a C++ reference holds (R6 WON round 34): HTTPConnection (RTTI 44d3a4 > RefCount; ctor 2d2c80, dtor
-// 2d2d50: a host's keep-alive connection, its socket, queues, running ops, pipelining and retry) and HTTPSession (0x2c
-// bytes; ctor 2d27b0, dtor 2d2870: the connections by host) are wholly ee_won's (httpengine.rs EeWonHttpConn and
-// EeWonHttpSession, their calls httpcpp.rs, made and freed by rustref.rs). This is the RefCount the ops' completions
-// and the session hold, of one kind (EeWonCoreObject::HttpConn or HttpSession), with the lock the Rust takes; the
-// library's core table finds both (AsyncOp.cpp CoreObjectOf).
-class WonRustRef : public RefCount {
-public:
-    explicit WonRustRef(EeWonCoreObject inKind)
-        : mKind(inKind), mImpl(ee_won_rustref_new(inKind, static_cast<RefCount*>(this), this->mDataCrit.mCrit, WonCore())) {}
-    virtual ~WonRustRef() { ee_won_rustref_free(this->mKind, this->mImpl); }
-    // the kind's Rust object, or the lock (NULL for another kind)
-    void* Get(EeWonCoreObject inKind) const
-    { return inKind == this->mKind ? this->mImpl : inKind == EeWonCoreObject::Lock ? static_cast<void*>(this->mDataCrit.mCrit) : NULL; }
-private:
-    CriticalSection mDataCrit; // before the Rust object, which may lock it
-    EeWonCoreObject mKind;
-    void* mImpl; // owned
-};
-typedef WonRustRef HTTPSession; // of the kind EeWonCoreObject::HttpSession (HttpSessionNew)
 
 
 class RoutingConnection;
@@ -419,27 +399,11 @@ protected:
 // UDPManagerSendRecvOp(ee_won_userstatus_body(), addr, manager); its map (AddWONUserId: ee_won_userstatus_add)
 #define EE_WON_USER_STATUS_RUST 1 // the map is a Rust object (won_userstatus_test sets it so)
 
-// the WON server list the account ops use (??_G 0xceaec, dtor 0xceb08; sizeof 0x3c): a shim over ee_won's
-// (servctx.rs: the addresses, their order, the one-time shuffle and the lock) converting IPAddr values
-class ServerContext : public RefCount {
-public:
-    EeWonServerList* GetListObject() const { return this->mList; }
-    ServerContext() : mList(ee_won_ctx_new_for(static_cast<RefCount*>(this))) {}
-    virtual ~ServerContext() { ee_won_ctx_free(this->mList); }
-    // a valid address not yet in the list appended; whether it was
-    bool AddAddress(const IPAddr& inAddress) { return ee_won_ctx_ip(this->mList, 0, inAddress.GetValue()); } //2ac4b0
-    void Clear() { ee_won_ctx_clear(this->mList); } //2ac390: the one-time shuffle re-enabled
-    // the directory's services' addresses (only those of the name when one is given)
-    bool AddAddressesFromDir(const DirList& inDir, const wchar_t* inNameFilter=NULL) //2acab0/332
-    { return ee_won_ctx_add_from_dir(this->mList, inDir.get(), inNameFilter, WideLength(inNameFilter), sizeof(wchar_t)); }
-    void RemoveAllAddresses() { this->Clear(); } //2acc00
-    unsigned long GetNumAddresses() { return (unsigned long)ee_won_ctx_len(this->mList); }
-    #include EE_WON_DRV(Routing_ServerContext) // the drivers' members
-
-private:
-    static size_t WideLength(const wchar_t* inText) { return inText != NULL ? wcslen(inText) : 0; }
-    EeWonServerList* mList;
-};
+// the WON server list the account ops use (??_G 0xceaec, dtor 0xceb08; sizeof 0x3c): ee_won's (servctx.rs: the
+// addresses, their order, the one-time shuffle and the lock) behind a Rust-made RefCount since R6 WON lobby and
+// network round 46 (the C++ class is gone); its calls are ee_won_ctx_* on CtxList(context)
+inline ServerContext* ServerContextNew() { return static_cast<RefCount*>(ee_won_ctx_make()); }
+inline EeWonServerList* CtxList(ServerContext* inContext) { return ee_won_ctx_of(inContext); }
 
 // AsyncOpWithTracker's op tracker: a Rust object since round 13 (rust/crates/ee_won_net/src/opobj.rs EeWonOpTracker: the
 // ops tracked by id, a reference each, in id order, the latest first among equal ids; an op tracked once; its lock).
@@ -555,12 +519,13 @@ typedef SmartPtr<RustServerOp> RustServerOpPtr;
 inline void* AuthContext::NewCertOp(void* inContext) // the certificate op the auth flow makes (authcpp.rs)
 { return static_cast<RefCount*>(static_cast<AsyncOp*>(RustServerOp::NewGetCert(static_cast<AuthContext*>(static_cast<RefCount*>(inContext))))); }
 inline void AuthContext::Init()
-{ this->mCore = ee_won_authctx_new_default(static_cast<RefCount*>(this), WonCore(), NewCertOp, static_cast<RefCount*>(new ServerContext)); }
-// HTTPSession's calls (2d27b0, 2d28f0: an HTTP get op on its host's connection, made at the first use; 2d2bc0: every
-// connection's requests killed); a connection's are the Rust's own (httpcpp.rs)
-inline HTTPSession* HttpSessionNew() { return new WonRustRef(EeWonCoreObject::HttpSession); }
-inline EeWonHttpSession* HttpSessionOf(HTTPSession* inSession)
-{ return static_cast<EeWonHttpSession*>(inSession->Get(EeWonCoreObject::HttpSession)); }
+{ this->mCore = ee_won_authctx_new_default(static_cast<RefCount*>(this), WonCore(), NewCertOp, static_cast<RefCount*>(ServerContextNew())); }
+// HTTPConnection (RTTI 44d3a4; ctor 2d2c80, dtor 2d2d50) and HTTPSession (ctor 2d27b0, dtor 2d2870) are wholly
+// ee_won's (httpengine.rs, their calls httpcpp.rs) behind a Rust-made RefCount (rustref.rs, R6 WON lobby and network
+// round 46: the C++ WonRustRef is gone); a session's calls (2d28f0: an HTTP get op on its host's connection, made at
+// the first use; 2d2bc0: every connection's requests killed) are the Rust's
+inline RefCount* HttpSessionNew()
+{ return static_cast<RefCount*>(ee_won_rustref_make(EeWonCoreObject::HttpSession, WonCore())); }
 
 // The WON SDK's other classes have no C++ left (ee_won_net): AuthSession (hostauth.rs), the directory parsers and ops
 // (dir.rs, dirlist.rs, reqdir.rs), PeerAuthOp and PeerAuthServerOp (peerop.rs), HTTPCache (httpcache.rs), HTTPGetOp
@@ -689,7 +654,6 @@ inline void* CoreSocketDuplicate(void* inSocket)
 {
     return static_cast<RefCount*>(static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket))->Duplicate());
 }
-inline void* CoreNewHttpConn() { return static_cast<RefCount*>(new WonRustRef(EeWonCoreObject::HttpConn)); }
 // the routing classes' (ee_won routecpp.rs): a new op on a connection
 inline RoutingConnection* RouteConn(void* inConn)
 { return static_cast<RoutingConnection*>(static_cast<AsyncSocket*>(static_cast<RefCount*>(inConn))); }
@@ -705,7 +669,8 @@ inline const EeWonCoreHooks* Core()
                                         EE_WON_DRV_FN(reinterpret_cast<void*>(&UDPManagerSendRecvOp::StaticCheckResponse)),
                                         CoreBindLocal,CoreBytesOf,EE_WON_VIRT(socketop_continue),EE_WON_VIRT(socketop_start),
                                         ee_won_cpp_socket_thread_add,CoreBytesAdopt,NULL /* the transform: cppcore.rs n_transform */,
-                                        CoreSocketDuplicate,EE_WON_VIRT(socket_hook),CoreNewRouteOp,EE_WON_VIRT(route),CoreNewHttpConn};
+                                        CoreSocketDuplicate,EE_WON_VIRT(socket_hook),CoreNewRouteOp,EE_WON_VIRT(route),
+                                        ee_won_rustref_new_conn};
     return &k;
 }
 // the Rust objects' maker of a Rust op's C++ op (cppcore.rs new_host_op: the peer auth and HTTP get ops a Rust op

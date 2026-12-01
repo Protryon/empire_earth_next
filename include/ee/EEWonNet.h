@@ -275,7 +275,7 @@ private:
 namespace WONAPI {
 class AsyncOp;
 class WriteBuffer;
-class ServerContext; //actual complete3c owner in Routing
+typedef RefCount ServerContext; // a server list: a Rust-made RefCount (ee_won servctx.rs; WONRouting.h)
 class AuthContext; // ee/wonapi/WONAuthContext.h (a shim over ee_won authobj.rs)
 } //namespace WONAPI
 
