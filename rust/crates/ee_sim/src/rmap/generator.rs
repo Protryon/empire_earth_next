@@ -243,8 +243,8 @@ pub fn aoi_land(map: &mut Map) {
     let mut hole: Option<AoiBlob> = None;
     if !all.is_empty() {
         match opts[0].clamp(0, 4) {
-            // one continent across the map
-            1 => blobs.push(box_blob(&all, e * 0.08, e * 0.92)),
+            // one continent across the map (upstream mg_layout MG_L_ONE)
+            1 => blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.40, ry: e * 0.425, bite: false }),
             // the archipelago: one island round each start, with empty islands between every pair of players
             // (upstream mg_layout: an empty island between each two player islands, pushed in or out by a hash draw)
             3 => {
