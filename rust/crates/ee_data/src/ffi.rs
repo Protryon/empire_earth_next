@@ -363,13 +363,24 @@ pub unsafe extern "C" fn ee_data_rules_load(
     }
 }
 
-/// Writes the C++ `EEEpochMedia` of an epoch the rules do not hold (`rules::epoch_none`: the defaults, no lists).
+/// The media of an epoch position in the rules' C++ mirror (was EERules.cpp's `EERules::Epoch`): past the list the
+/// last epoch's, before it the first; with no epochs an epoch the rules do not hold (`rules::epoch_none`: the
+/// defaults, no lists).
 ///
 /// # Safety
-/// `out` an `EEEpochMedia`.
+/// `data` an `EERulesData` written by `ee_data_rules_mirror` (its lists live).
 #[no_mangle]
-pub unsafe extern "C" fn ee_data_rules_epoch_none(out: *mut c_void) {
-    std::ptr::write(out as *mut rules_gen::EEEpochMedia, rules::epoch_none());
+pub unsafe extern "C" fn ee_data_rules_epoch(data: *const c_void, epoch: std::ffi::c_long) -> *const c_void {
+    struct NoEpoch(rules_gen::EEEpochMedia);
+    // SAFETY: the defaults hold no list (null pointers) and are never written
+    unsafe impl Sync for NoEpoch {}
+    unsafe impl Send for NoEpoch {}
+    static NONE: std::sync::OnceLock<NoEpoch> = std::sync::OnceLock::new();
+    let list = &(*(data as *const rules_gen::EERulesData)).mEpochs;
+    if list.size == 0 || list.data.is_null() {
+        return &NONE.get_or_init(|| NoEpoch(rules::epoch_none())).0 as *const rules_gen::EEEpochMedia as *const c_void;
+    }
+    list.data.add(epoch_index(epoch, list.size)) as *const c_void
 }
 
 /// Writes the C++ `EERulesData` (rules_gen.rs's record, which cbindgen emits: the one layout) of the rules in place:
@@ -426,10 +437,8 @@ pub unsafe extern "C" fn ee_data_rules_ai_level(
     }
 }
 
-/// `EERules::Epoch`'s entry: an epoch position's index in a list of `count` epochs (before the list the first, past
-/// it the last; `count` > 0).
-#[no_mangle]
-pub extern "C" fn ee_data_rules_epoch_index(epoch: std::ffi::c_long, count: usize) -> usize {
+/// An epoch position clamped to a list of `count` epochs.
+fn epoch_index(epoch: std::ffi::c_long, count: usize) -> usize {
     let k = if epoch < 0 { 0 } else { epoch as usize };
     k.min(count.saturating_sub(1))
 }
@@ -666,9 +675,10 @@ mod tests {
             let mut data = std::mem::MaybeUninit::<rules_gen::EERulesData>::uninit();
             ee_data_rules_mirror(r, data.as_mut_ptr() as *mut c_void);
             assert_eq!(data.assume_init().mCombat.mMinimumDamage, 2);
-            let mut none = std::mem::MaybeUninit::<rules_gen::EEEpochMedia>::uninit();
-            ee_data_rules_epoch_none(none.as_mut_ptr() as *mut c_void);
-            assert_eq!(none.assume_init().mRemovalSound, 374);
+            let mut empty = data.assume_init();
+            empty.mEpochs = rules::RuleListC::empty();
+            let none = ee_data_rules_epoch(&empty as *const _ as *const c_void, 3) as *const rules_gen::EEEpochMedia;
+            assert_eq!((*none).mRemovalSound, 374);
             let flags = [true; 14];
             ee_data_rules_set_music_from_flags(r, 3, flags.as_ptr(), flags.len());
             ee_data_rules_free(r);
@@ -693,8 +703,8 @@ mod tests {
 
     #[test]
     fn an_epoch_position_is_clamped_to_the_list() {
-        assert_eq!([-3, 0, 4, 14, 15, 99].map(|e| ee_data_rules_epoch_index(e, 15)), [0, 0, 4, 14, 14, 14]);
-        assert_eq!(ee_data_rules_epoch_index(2, 1), 0);
+        assert_eq!([-3, 0, 4, 14, 15, 99].map(|e| epoch_index(e, 15)), [0, 0, 4, 14, 14, 14]);
+        assert_eq!(epoch_index(2, 1), 0);
     }
 
     #[test]

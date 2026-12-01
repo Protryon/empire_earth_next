@@ -5,8 +5,7 @@
 // (rust/crates/ee_data/src/rules.rs). Every member starts at the original game's value; a document on the data path
 // sets every value it holds (references by id, resolved by the db tables' Content). Without the documents (the binary
 // db tree) the game plays with these defaults, which equal the vanilla documents tools/eedata writes (eedata.py
-// cppgate: the content dumps match). Portable C++17 (no engine headers): src/Empire Earth/Database/EERules.cpp, also
-// built into the converter's gate.
+// cppgate: the content dumps match). Portable C++17 (no engine headers): also built into the converter's gate.
 #ifndef EE_EERULES_H
 #define EE_EERULES_H
 
@@ -71,9 +70,10 @@ struct EERules : EERulesData {
 
     // the songs from dbmusic's per-epoch flags (the binary load): a song row's flag k -> epoch k (k < 14), the 15th
     // epoch plays the 14th's songs
-    void SetMusicFromFlags(long inSong, const bool* inFlags, unsigned long inCount);
+    void SetMusicFromFlags(long inSong, const bool* inFlags, unsigned long inCount)
+    { ee_data_rules_set_music_from_flags(this->mRust, (int32_t)inSong, inFlags, inCount); this->Refresh(); }
     // the media of an epoch position (past the list: the last epoch's)
-    const EEEpochMedia& Epoch(long inEpoch) const;
+    const EEEpochMedia& Epoch(long inEpoch) const { return *static_cast<const EEEpochMedia*>(ee_data_rules_epoch(static_cast<const EERulesData*>(this), inEpoch)); }
     // the Rust rules the C++ structs snapshot (ee_tech's civilization manager reads them in place)
     const EeDataRules* RustRules() const { return mRust; }
     // the C++ structs written by the Rust rules (EELoadRules: db_text.rs)
@@ -83,8 +83,12 @@ private:
     EeDataRules* mRust;                     // the rules' owner (rust/crates/ee_data)
 };
 
-// The game's rules (constructed on first use; filled by EELoadRules at database load, EEDataTextFile.cpp)
-EERules& EEGetRules();
+// The game's rules (constructed on first use; filled by EELoadRules at database load)
+inline EERules& EEGetRules()
+{
+    static EERules sRules;
+    return sRules;
+}
 // (a difficulty's computer player level: ee_data_rules_ai_level, rust/data/ffi.h)
 
 #endif

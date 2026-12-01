@@ -1,5 +1,5 @@
 """The gate of the Rust text compiler (eedata.py cppgate): build tools/eedata/cppgate/eedata_gate.exe (the game's C++
-seam, EEDataText.h and EERules.cpp, linked with the Rust library ee_data through its C API) and run it over every table:
+seam, EEDataText.h and EERules.h, linked with the Rust library ee_data through its C API) and run it over every table:
 the text must compile to the bytes the Python importer (an independent implementation) makes of it, and the edited
 texts of parity.py must give the same bytes or an error in both. The content dumps, the parity and rules cases and a
 float sweep are also compared with the digests recorded from the C++ compiler before it was deleted
@@ -42,7 +42,7 @@ def build(out, rust_lib):
     out.mkdir(parents=True, exist_ok=True)
     _, inc = verify.include_paths(None)
     objs = []
-    for src in (db / 'EERules.cpp', HERE / 'cppgate' / 'eedata_gate.cpp'):
+    for src in (HERE / 'cppgate' / 'eedata_gate.cpp',):
         obj = out / (src.stem + '.obj')
         cmd = [str(CLANG), *clang_build.CLANG_FLAGS, '/std:c++17', '-EHsc', '-MT', '-O1',
                *verify.DEFINES.split(), f'/I{db}', f'/Fo{obj}', str(src)]
