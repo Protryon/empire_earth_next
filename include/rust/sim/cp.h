@@ -514,12 +514,8 @@ constexpr static const int32_t EE_CP_PLAYER_EPOCH_MEDIA = 354;
 /// the epoch `v0`'s `ResearchKind(7, true)` (an epoch node)
 constexpr static const int32_t EE_CP_PLAYER_EPOCH_RESEARCH = 357;
 
-/// the scratch name set to `(const char*)a`, applied (`EEApplyCivilizationFile`), stored
-constexpr static const int32_t EE_CP_PLAYER_CIV_SET_NAME = 359;
-
+/// the name `(const char*)a` applied (`EEApplyCivilizationFile`), then stored as `mCivilizationFile`
 constexpr static const int32_t EE_CP_PLAYER_CIV_APPLY = 360;
-
-constexpr static const int32_t EE_CP_PLAYER_CIV_STORE = 361;
 
 /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
 constexpr static const int32_t EE_CP_PLAYER_SPACE_MAP = 362;

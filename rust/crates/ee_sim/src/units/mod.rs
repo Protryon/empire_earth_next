@@ -152,6 +152,8 @@ pub mod player_native;
 pub mod player_objects;
 pub mod player_rest;
 pub mod player_save;
+#[cfg(not(test))]
+pub mod player_save_members;
 pub mod player_save_split;
 pub mod player_split;
 pub mod player_split_more;

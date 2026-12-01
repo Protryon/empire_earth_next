@@ -19631,6 +19631,15 @@ int32_t ee_units_player_unit(void *ctx,
                              uint32_t major,
                              uint32_t minor);
 
+/// `EEPlayerStatistics::Load` (`save` false) or `Save` of `s` over `file`: the name, then the series and the end
+/// time; the first error.
+///
+/// # Safety
+/// `s` is a live statistics object; `file` an open `FSFile`.
+int32_t ee_units_statistics_file(EeUnitsPlayerStatistics *s,
+                                 void *file,
+                                 bool save);
+
 /// A new player's statistics (cleared).
 EeUnitsPlayerStats *ee_units_stats_new();
 
@@ -19661,6 +19670,17 @@ void ee_units_stats_set(EeUnitsPlayerStats *s,
                         long value,
                         unsigned long time,
                         uint32_t flags);
+
+/// `EEPlayerStatistics::Record` (`Set` 0, `Reset` 1, `Lower` 2 of `series` by `value`) of statistics `s`: Set's gate
+/// (a shutdown, a saved game loading, the scenario editor outside the game screen) and the game time
+/// (`gPhysics->mGameTime`, 0 without the physics), then [`ee_units_stats_set`].
+///
+/// # Safety
+/// `s` is a live statistics object.
+void ee_units_stats_record(EeUnitsPlayerStatistics *s,
+                           uint32_t op,
+                           long series,
+                           long value);
 
 /// A series' number: `what` 0 `GetValue` (its maximum), 1 `GetLastValue`, 2 `CountIncreases`, 3 its points' count,
 /// 4 whether it keeps its history.
@@ -19915,21 +19935,28 @@ extern void ee_units_pm_host_drop_target(uint64_t obj, float *out);
 
 extern uint32_t ee_units_pm_host_blocking_id(uint64_t obj);
 
-/// `RTSPlayer::Load`: the record `rec` (the player's `EeUnitsRtsPlayerFields` base) and its C++ parts through `f`.
+/// `RTSPlayer::Load`: the record `rec` (the player's `EeUnitsRtsPlayerFields` base) and its parts over `file`; a
+/// unit's load through `f` on `ctx` (`EEPlayerUnitOperation`).
 ///
 /// # Safety
-/// `rec` points to the player's live record; `f` is valid with `ctx` for the call.
+/// `rec` points to the player's live record; `file` is its saved game's open `FSFile`; `f` is valid with `ctx`.
 int32_t ee_units_rts_player_load(void *ctx,
                                  EeUnitsPlayerSaveFn f,
                                  EeUnitsRtsPlayerFields *rec,
                                  uint32_t major,
-                                 uint32_t minor);
+                                 uint32_t minor,
+                                 void *file);
 
 /// `RTSPlayer::Save`: as [`ee_units_rts_player_load`].
 ///
 /// # Safety
 /// As [`ee_units_rts_player_load`].
-int32_t ee_units_rts_player_save(void *ctx, EeUnitsPlayerSaveFn f, EeUnitsRtsPlayerFields *rec);
+int32_t ee_units_rts_player_save(void *ctx,
+                                 EeUnitsPlayerSaveFn f,
+                                 EeUnitsRtsPlayerFields *rec,
+                                 uint32_t major,
+                                 uint32_t minor,
+                                 void *file);
 
 /// The host pushes one tile onto a list sink (`io.sink` of the ring tiles' operation).
 ///

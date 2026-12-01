@@ -90,38 +90,21 @@ extern "C" uint64_t ee_cp_animal_host(int32_t inOp, uint64_t inValue)
 long EEApplyCivilizationFile(UString& ioName, EEPlayer* inPlayer);
 static_assert(sizeof(EeCpBehavior) == sizeof(EECPBehavior), "ee_sim::cp::init reads gCPBehaviors as EeCpBehavior");
 
-// the scratch name of ChooseCivilization (EE_CP_PLAYER_CIV_*)
-static UString sCivName;
-
 // The computer player's, the placement's and the centres' operations whose callee is C++ (ee_sim::cp player_world.rs
 // answers the others; were EEComputerPlayer.cpp's three hosts): the civilization file, EEPlayer's own load and save,
-// the tech tree's epochs and obsolescence, the area effect manager, the civ powers, the map; one statement each
+// the map
 extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp, uint64_t inA, uint64_t inB,
     EeCpPlaceIo* io)
 {
     EEComputerPlayer* thePlayer = static_cast<EEComputerPlayer*>(reinterpret_cast<EEPlayer*>((uintptr_t)inContext->player));
-    EEComplexUnit* theComplex = reinterpret_cast<EEComplexUnit*>((uintptr_t)inA);
     const int64_t* v = io->v;
     switch (inOp) {
-    case EE_CP_PLAYER_UNIT_OBSOLETE: return theComplex->GetTechTreeNode() != NULL && ee_gamecpp_tech_obj_obsolete(theComplex->GetTechTreeNode()) ? 1 : 0;
-    case EE_CP_PLAYER_EPOCH_MEDIA: static_cast<EETechTreeEpoch*>(thePlayer->mTechnologies->Get((long)v[0]))->EpochWalk(EeTechEpochOp::MediaOfKind, 7, v[1] != 0, (EEComplexUnit*)ee_gamecpp_tech_tree_player(thePlayer->mTechnologies->Get((long)v[0])->mTree));
-        return 0;
-    case EE_CP_PLAYER_EPOCH_RESEARCH: if (EETechTreeNode* theNode = thePlayer->mTechnologies->Get((long)v[0])) if (theNode->mLists != 0) static_cast<EETechTreeEpoch*>(theNode)->ResearchKind(7, true);
-        return 0;
-    case EE_CP_PLAYER_CIV_SET_NAME: sCivName = UString((const char*)(uintptr_t)inA);
-        return 0;
-    case EE_CP_PLAYER_CIV_APPLY: return EEApplyCivilizationFile(sCivName, thePlayer);
-    case EE_CP_PLAYER_CIV_STORE: thePlayer->mCivilizationFile = sCivName;
-        return 0;
+    case EE_CP_PLAYER_CIV_APPLY: { UString theName((const char*)(uintptr_t)inA); int64_t r = EEApplyCivilizationFile(theName, thePlayer); thePlayer->mCivilizationFile = theName; return r; }
     case EE_CP_PLAYER_SPACE_MAP: return gWorld.mMap->mTerrainMesh.GetIsSpaceMap() ? 1 : 0;
     case EE_CP_PLAYER_DEFER_RESTORE: return gDeferComputerPlayerRestore ? 1 : 0;
     case EE_CP_PLAYER_BASE_LOAD: return thePlayer->EEPlayer::Load((unsigned long)v[0], (unsigned long)v[1], *reinterpret_cast<FSFile*>((uintptr_t)inA));
     case EE_CP_PLAYER_BASE_SAVE: return thePlayer->EEPlayer::Save((unsigned long)v[0], (unsigned long)v[1], *reinterpret_cast<FSFile*>((uintptr_t)inA));
-    case EE_CP_PLAYER_SAVE_PRIMITIVE: return (int64_t)(uintptr_t)&EESaveFilePrimitive;
     case EE_CP_PLAYER_EXPLORE_UNSEEN: gWorld.mMap->ExploreUnseen(thePlayer);
-        return 0;
-    case EE_CP_CENTER_HAS_AREA_EFFECT: return gAEManager.HasAreaEffect((long)v[0], (long)v[1], (long)v[2], (long)v[3]) ? 1 : 0;
-    case EE_CP_CENTER_TEMPLATE_RADIUS: io->f[0] = gAEManager.mTemplates.mItems[(unsigned long)v[0]]->mRadius;
         return 0;
     }
     return 0;
@@ -170,14 +153,10 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     EEUnit* theUnit = static_cast<EEUnit*>(reinterpret_cast<RTSUnit*>(a[0]));   // the units' operations: an RTSUnit address
     EEComplexUnit* theComplex = static_cast<EEComplexUnit*>(reinterpret_cast<RTSUnit*>(a[0]));
     switch (inOp) {
-    case EE_UNITS_PLAYER_STATS_LOWER: thePlayer->mSavedGroups.Lower((long)a[0], (long)a[1]);
-        return 0;
     case EE_UNITS_PLAYER_UPDATE_JIT: gUserInterface->UpdateJITManufacturing();
         return 0;
     // the unit bookkeeping and the wonders (ee_units player_units.rs): the units as RTSUnit addresses
     case EE_UNITS_PLAYER_STATE: return (gWorld.mLoadingSavedGame ? 1 : 0) | (gWorld.mGameScreenActive ? 2 : 0) | (gWorld.mClearing ? 4 : 0) | (ee_util_shutdown_in_progress() ? 8 : 0) | (gWorld.mVictoryEnabled ? 16 : 0) | (gUserInterface != NULL ? 32 : 0);
-    case EE_UNITS_PLAYER_STATS_RESET: thePlayer->mSavedGroups.Reset((long)a[0], (long)a[1]);
-        return 0;
     case EE_UNITS_PLAYER_FOUNDATION: return theComplex->IsFoundation();
     case EE_UNITS_PLAYER_UPGRADE_HIT_POINTS: EEUpgradeHitPoints(thePlayer->mUnitClassUpgrades[(size_t)a[0]], thePlayer->mUnitClassUpgrades[(size_t)a[0]]->mUnitClass->GetUnitType(), io->f[0], thePlayer);
         return 0;
@@ -194,8 +173,6 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
         return 0;
     case EE_UNITS_PLAYER_X_MINIMAP: return gMiniMap != NULL;
     case EE_UNITS_PLAYER_X_MINIMAP_REDRAW: ee_gamecpp_minimap_redraw(gMiniMap);
-        return 0;
-    case EE_UNITS_PLAYER_X_STATS_LOWER: thePlayer->mSavedGroups.Lower((long)a[0], (long)a[1]);
         return 0;
     case EE_UNITS_PLAYER_X_STRING: gResource->GetString((long)a[0], *reinterpret_cast<UWideString*>(a[1]));
         return 0;
@@ -289,7 +266,6 @@ struct EEPlayerSaveContext {
 };
 
 static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io);
-static int32_t RTSPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t, EeUnitsPlayerSaveIo* io);
 
 // Loads the player's state from a saved game (the mirror of Save); returns the read status, some reads' errors ignored.
 // port (R5b.4): the body is Rust (ee_units player_save.rs `load`: the original's four bodies, one per saved-game era,
@@ -320,48 +296,14 @@ static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inI
     // the load
     case EE_UNITS_PLAYER_SAVE_X_DUMMY_DELETE: delete theContext.mDummyUpgrade;
         return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_RTS_LOAD: ee_units_rts_player_load(&theContext, &RTSPlayerSaveOperation, thePlayer, (uint32_t)theMajor, (uint32_t)theMinor);
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_LOAD: thePlayer->mSavedGroups.Load(theMajor, theMinor, theFile);
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_AIR_LOAD:
-        return EEATCLoad(thePlayer->mAirTraffic[inIndex], &theFile);
-    case EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD:
-        return ee_units_group_file(thePlayer->mActiveGroup, false, &theFile, &EESaveFilePrimitive);
-    case EE_UNITS_PLAYER_SAVE_CIV_LOAD:
-        return thePlayer->mCivilization.Load(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_GROUP_LOAD:
-        return ee_units_group_file(thePlayer->mGroups[inIndex], false, &theFile, &EESaveFilePrimitive);
-    case EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD:
-        return thePlayer->mCivilizationFile.Load(theFile);
     case EE_UNITS_PLAYER_SAVE_X_HERD_NEW: io->i = (int64_t)(uintptr_t)new EEHerd;   // (the Rust stores it: player_save.rs)
         return kErrorOK;
     case EE_UNITS_PLAYER_SAVE_X_HERD_LOAD: return EEPlayerHerdAt(io->i)->Load(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_EVENTS_LOAD:
-        return ee_units_events_file(&thePlayer->mEvents, &theFile, &EESaveFilePrimitive, false);
     // the save
     case EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE:
         return thePlayer->mUnitClassUpgrades[inIndex]->Save(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_RTS_SAVE: ee_units_rts_player_save(&theContext, &RTSPlayerSaveOperation, thePlayer);
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_PATROL_SAVE:
-        return ee_units_pg_save(reinterpret_cast<EEPPatrolGroup*>(io->i), (uint32_t)theMajor, (uint32_t)theMinor, &theFile);
-    case EE_UNITS_PLAYER_SAVE_SAVED_GROUPS_SAVE: thePlayer->mSavedGroups.Save(theMajor, theMinor, theFile);
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_AIR_SAVE:
-        return EEATCSave(thePlayer->mAirTraffic[inIndex], &theFile);
-    case EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE:
-        return ee_units_group_file(thePlayer->mActiveGroup, true, &theFile, &EESaveFilePrimitive);
-    case EE_UNITS_PLAYER_SAVE_CIV_SAVE:
-        return thePlayer->mCivilization.Save(theFile);
-    case EE_UNITS_PLAYER_SAVE_GROUP_SAVE:
-        return ee_units_group_file(thePlayer->mGroups[inIndex], true, &theFile, &EESaveFilePrimitive);
-    case EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE:
-        return thePlayer->mCivilizationFile.Save(theFile);
     case EE_UNITS_PLAYER_SAVE_HERD_SAVE:
         return EEPlayerHerdAt(io->i)->Save(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_EVENTS_SAVE:
-        return ee_units_events_file(&thePlayer->mEvents, &theFile, &EESaveFilePrimitive, true);
     // the compound operations' statements (ee_units player_save_split.rs)
     case EE_UNITS_PLAYER_SAVE_X_DUMMY_CLEAR: theContext.mDummyUpgrade = NULL;
         return kErrorOK;
@@ -371,16 +313,15 @@ static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inI
         return kErrorOK;
     case EE_UNITS_PLAYER_SAVE_X_UPGRADE_LOAD: return thePlayer->mUnitClassUpgrades[(size_t)io->i]->Load(theMajor, theMinor, theFile);
     case EE_UNITS_PLAYER_SAVE_X_DUMMY_LOAD: return theContext.mDummyUpgrade->Load(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_X_PATROL_LOAD: return ee_units_pg_load(reinterpret_cast<EEPPatrolGroup*>(io->i), (uint32_t)theMajor, (uint32_t)theMinor, &theFile);
     }
     ESVERIFY_AT(false, inOp);
     return kErrorOK;
 }
 
 // LoadUnit's and SaveUnit's C++ parts (ee_units player_save.rs load_unit, save_unit): the file's primitives, the
-// class's fit, the loads, the saved unit's kind and its Save
+// class's fit, the loads, the saved unit's kind and its Save (the base player's load passes it: player_save_members.rs)
 
-static int32_t EEPlayerUnitOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
+extern "C" int32_t EEPlayerUnitOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
 {
     EEPlayerSaveContext& c = *static_cast<EEPlayerSaveContext*>(inContext);
     if (EESaveIsPrimitive(inOp))
@@ -607,33 +548,6 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     return 0;
 }
 
-// ---- the base player's (RTSPlayer's, folded into EEPlayer) save: its vision flags, ids, color (deriving the shade
-// color), name, units and observer mode (ee_units rts_player_save.rs over EeUnitsRtsPlayerFields and these parts);
-// units.rs's shims
-static int32_t RTSPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t, EeUnitsPlayerSaveIo* io)
-{
-    EEPlayerSaveContext& theContext = *static_cast<EEPlayerSaveContext*>(inContext);
-    EEPlayer* thePlayer = theContext.mPlayer;
-    FSFile& theFile = *theContext.mFile;
-    switch (inOp) {
-    case EE_UNITS_RTS_PLAYER_SAVE_COLOR_LOAD: return thePlayer->mColor.Load(theFile);
-    case EE_UNITS_RTS_PLAYER_SAVE_SHADE:
-        thePlayer->mShadeColor.SetRed(thePlayer->mColor.GetRed() * 0.6f);
-        thePlayer->mShadeColor.SetGreen(thePlayer->mColor.GetGreen() * 0.6f);
-        thePlayer->mShadeColor.SetBlue(thePlayer->mColor.GetBlue() * 0.6f);
-        return 0;
-    case EE_UNITS_RTS_PLAYER_SAVE_NAME_LOAD: return thePlayer->mName.Load(theFile);
-    case EE_UNITS_RTS_PLAYER_SAVE_LOAD_UNIT:
-        return ee_units_player_unit(&theContext, &EEPlayerUnitOperation, thePlayer, false, (uint32_t)theContext.mMajorVersion, (uint32_t)theContext.mMinorVersion);
-    case EE_UNITS_RTS_PLAYER_SAVE_ADD_PENDING: thePlayer->AddPendingUnits(true, false); return 0;
-    case EE_UNITS_RTS_PLAYER_SAVE_COLOR_SAVE: return thePlayer->mColor.Save(theFile);
-    case EE_UNITS_RTS_PLAYER_SAVE_NAME_SAVE: return thePlayer->mName.Save(theFile);
-    case EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS:
-        return ee_rts_player_save_units(thePlayer, theContext.mMajorVersion, theContext.mMinorVersion, &theFile);
-    }
-    return ee_units_save_primitive(&theFile, inOp, io);
-}
-
 // The shims units.rs calls (UnitsCpp: the player's side)
 extern "C" {
 long ee_rtspcpp_save_unit(RTSPlayer* inPlayer, RTSUnit* inUnit, unsigned long inMajor, unsigned long inMinor, FSFile* inFile) { return ee_units_player_unit(EEPlayerSaveContext{inPlayer, inFile, inMajor, inMinor, inUnit, NULL}.Self(), &EEPlayerUnitOperation, inPlayer, true, (uint32_t)inMajor, (uint32_t)inMinor); }
@@ -707,15 +621,8 @@ void EEPPlayerEventList::AddPlayerEvent(const EETileLocation& inTile, const EETi
                         inFrom.GetY(), inType, inTextID, inForceNew);
 }
 
-// the statistics (EEPlayerStatistics, ee/EEPlayer.h; the series are Rust's: ee_units player_stats.rs)
-// Set's gate (a shutdown, a saved game loading, the scenario editor outside the game screen) and the game time, then
-// the series' op (0 Set, 1 raised, 2 lowered)
-void EEPlayerStatistics::Record(uint32_t inOp, long inSeries, long inValue)
-{
-    ee_units_stats_set(this->mStats, inOp, inSeries, inValue, gPhysics != NULL ? gPhysics->mGameTime : 0,
-                       ee_util_shutdown_in_progress() ? EE_UNITS_STATS_SHUTDOWN : gWorld.mLoadingSavedGame ? EE_UNITS_STATS_LOADING
-                       : gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive ? EE_UNITS_STATS_EDITOR : 0);
-}
+// the statistics' op behind Set's gate (ee_units player_stats.rs; EEPlayerStatistics, ee/EEPlayer.h)
+void EEPlayerStatistics::Record(uint32_t inOp, long inSeries, long inValue) { ee_units_stats_record(this, inOp, inSeries, inValue); }
 
 // ---- the tech tree's C++ calls for Rust (were EETechTree.cpp's; ee_game tech_tree host.rs, load.rs)
 #include "ee/EEEvent.h"
@@ -745,10 +652,7 @@ double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::TkEpochCostFactor: return gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor);
-    case O::TkCostSetFactor: return TK_VARIANT->GetCostSetFactor();
     case O::TkStatsCostScale: return ((EEUnitStats*)p)->GetCostScale();
-    case O::TkJitFactor: return gWorld.mGameOptions.mResources == 4 ? gWorldTable.GetFloatValue(kWorldJitManufacturingCostFactorDeathmatch) : gWorldTable.GetFloatValue(kWorldJitManufacturingCostFactor);
     default: return EECore10OpAF(inOp, p, a, f);
     }
 }
@@ -770,8 +674,6 @@ int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::TkMainGameForm: return TK_P64(gUIManager->GetMainGameForm());
     case O::TkRefreshGroup: gUIManager->GetMainGameForm()->mRefreshGroup = true;
         break;
-    case O::TkStatReset: TK_PL->mSavedGroups.Reset((long)a[0], 1);
-        break;
     case O::TkEventsEnabled: gEventsEnabled = a[0] != 0;
         break;
     case O::TkAssert: ESVERIFY_AT(false, a[0]);
@@ -779,10 +681,6 @@ int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::TkEvent: return TK_P64(EEEvent::Get((long)a[0]));
     case O::TkEventEffects: return (int64_t)((EEEvent*)p)->GetNumEffects();
     case O::TkEventEffect: return TK_P64((EEEventEffect*)ee_scenario_ev_effect_at((unsigned long)(((EEEvent*)p)->GetEffect((long)a[0]))));
-    case O::TkAeTemplateLoad: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)a[0], true);
-        break;
-    case O::TkAeTemplateUnload: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)a[0], false);
-        break;
     case O::TkFilePosition: return ((FSFileSpec*)p)->GetPosition(*(long*)a[0]);
     default: ESVERIFY_AT(inOp == EeGameCpp::UnGetComplex, 1);   // the end of the chain
     }
@@ -807,17 +705,7 @@ EEPlayerStatistics::EEPlayerStatistics(const EEPlayerStatistics& inOther) : EeUn
 
 EEPlayerStatistics::~EEPlayerStatistics() { ee_units_stats_free(this->mStats); }
 
-long EEPlayerStatistics::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
-{
-    long theResult = this->mName.Load(inFile);
-    return theResult != 0 ? theResult : ee_units_stats_load(this->mStats, &inFile, &EESaveFilePrimitive, &this->mEndTime);
-}
-
-long EEPlayerStatistics::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
-{
-    long theResult = this->mName.Save(outFile);
-    return theResult != 0 ? theResult : ee_units_stats_save(this->mStats, &outFile, &EESaveFilePrimitive, this->mEndTime);
-}
+long EEPlayerStatistics::Save(unsigned long, unsigned long, FSFile& outFile) { return ee_units_statistics_file(this, &outFile, true); }
 
 void EEPlayerStatistics::Clear() { this->mName = UWideString(); this->mEndTime = 0; ee_units_stats_clear(this->mStats); }
 

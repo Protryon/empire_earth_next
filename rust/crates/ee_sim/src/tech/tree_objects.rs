@@ -219,6 +219,19 @@ pub unsafe fn walk_node(n: usize, op: crate::tech::nodes::EeTechNodeOp, a: i32, 
     }
 }
 
+/// `epoch->EpochWalk(op, a, b, unit)` over its tree (0 without the layout).
+///
+/// # Safety
+/// `e` is a live epoch of a live tree.
+pub unsafe fn walk_epoch(e: usize, op: crate::tech::nodes::EeTechEpochOp, a: i32, b: bool, unit: usize) -> i32 {
+    let Some(f) = host() else { return 0 };
+    // SAFETY: the contract
+    unsafe {
+        let t = (*node(e)).mTree as *mut EeTechTreeFields;
+        crate::tech::nodes::ee_tech_walk_epoch(t as *mut _, f, op, t, node_ref(e), a, b, unit as *mut _)
+    }
+}
+
 /// `tree->Walk(op, a, b, unit)`.
 ///
 /// # Safety
