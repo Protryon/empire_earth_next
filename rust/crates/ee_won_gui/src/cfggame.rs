@@ -22,16 +22,6 @@ const PTR: usize = std::mem::size_of::<usize>();
 static SHOW_PARSE_TIME: AtomicBool = AtomicBool::new(false);
 static LINES_PARSED: AtomicI32 = AtomicI32::new(0);
 
-/// A unit answer as an op's 0.
-trait Unit {
-    fn into_isize(self) -> isize;
-}
-impl Unit for () {
-    fn into_isize(self) -> isize {
-        0
-    }
-}
-
 /// The config load's ops on the game's statics and the parse timer (WONCfgLoad.inl's CfgLoadHost; R6 WON round 52):
 /// `a` the op's argument (a `double*` for the times); None for the C++ host's.
 pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, a: isize) -> Option<isize> {
@@ -581,9 +571,18 @@ pub(crate) fn tab_op(
         }
         // the parse's line count and timer (`ConfigParser::ResetLineCount()`, `PerfTimer::GlobalStart/Stop()`,
         // `gLinesParsed = ConfigParser::GetLineCount()`: ee_won_net config.rs, perftimer.rs; R6 WON round 52)
-        T::ResetLineCount => zz(ee_won_net::config::ee_won_config_reset_line_count().into_isize()),
-        T::TimerStart => zz(ee_won_net::perftimer::ee_won_perf_global_start().into_isize()),
-        T::TimerStop => zz(ee_won_net::perftimer::ee_won_perf_global_stop().into_isize()),
+        T::ResetLineCount => {
+            ee_won_net::config::ee_won_config_reset_line_count();
+            0
+        }
+        T::TimerStart => {
+            ee_won_net::perftimer::ee_won_perf_global_start();
+            0
+        }
+        T::TimerStop => {
+            ee_won_net::perftimer::ee_won_perf_global_stop();
+            0
+        }
         T::KeepLinesParsed => {
             LINES_PARSED.store(ee_won_net::config::ee_won_config_line_count(), Ordering::Relaxed);
             0
