@@ -31,7 +31,14 @@ struct QueryContext {
 extern "C" {
     /// EEComplexUnit.cpp: the statements of the query host (`read` true: an `EE_COMBAT_Q_*` read of `object`) and
     /// of the world host (`EE_COMBAT_W_*`) that call other lanes' C++
-    fn ee_units_cgq_host(code: i32, read: bool, unit: u64, object: u64, other: u64, args: *mut EeCombatWorldArgs) -> u64;
+    fn ee_units_cgq_host(
+        code: i32,
+        read: bool,
+        unit: u64,
+        object: u64,
+        other: u64,
+        args: *mut EeCombatWorldArgs,
+    ) -> u64;
     /// EEComplexUnit.cpp: the context's unit's physical model intersecting the candidate's
     fn ee_units_cgq_intersects(
         ctx: *mut c_void,
@@ -64,6 +71,30 @@ fn unit<R>(object: u64, f: impl FnOnce(&UnitView<'_>) -> Option<R>) -> Option<R>
     unsafe { UnitView::of(&t, object) }.and_then(|u| f(&u))
 }
 
+/// The gate class's `IsSidePart(object's complex unit)`: the last part with one before it, or the one before
+/// (None: no unit).
+pub(crate) fn side_part(object: u64) -> Option<bool> {
+    unit(object, |u| {
+        let g = u.complex_unit()?;
+        let (next, previous) = (g.next_part_handle(), g.previous_part_handle());
+        let after_next = if next != 0 { unit(next, |n| Some(n.next_part_handle())).unwrap_or(0) } else { 0 };
+        let middle = next != 0 && after_next == 0 && previous != 0;
+        Some((next == 0 && previous != 0) || middle)
+    })
+}
+
+/// Its behaviour's `CanMoveFreely(object)` (EEUnitBehavior.h; None: no unit or class).
+pub(crate) fn moves_freely(object: u64) -> Option<bool> {
+    unit(object, |u| {
+        let melee: bool = world_field!(u.class()?.fields(), mIsMelee);
+        // SAFETY: a live complex unit's behaviour (its record is its only base)
+        let b = unsafe {
+            &*((*crate::units::rec::complex(object)).mBehavior as *const ee_data::tables::EeDataUnitBehaviorFields)
+        };
+        Some(b.mCanMoveFreely || (melee && b.mMeleeCanMoveFreely) || (!melee && b.mRangedCanMoveFreely))
+    })
+}
+
 /// `EEQueryRead`'s reads left after the views' (reads.rs asks those first).
 unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -> u32 {
     // SAFETY: the host's contract
@@ -78,22 +109,12 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
             })
         }
         // the gate class's IsSidePart(object's complex unit): the last part with one before it, or the one before
-        EE_COMBAT_Q_SIDE_PART => unit(object, |u| {
-            let g = u.complex_unit()?;
-            let (next, previous) = (g.next_part_handle(), g.previous_part_handle());
-            let after_next = if next != 0 { unit(next, |n| Some(n.next_part_handle())).unwrap_or(0) } else { 0 };
-            let middle = next != 0 && after_next == 0 && previous != 0;
-            Some(u32::from((next == 0 && previous != 0) || middle))
-        }),
+        EE_COMBAT_Q_SIDE_PART => side_part(object).map(u32::from),
         // SAFETY: the unit's live goal state's record
-        EE_COMBAT_Q_GOAL_B1C => unit(object, |u| Some(u32::from(unsafe { (*crate::units::rec::goal(u.goal_handle())).b1c }))),
-        // its behaviour's CanMoveFreely(object) (EEUnitBehavior.h)
-        EE_COMBAT_Q_MOVES_FREELY => unit(object, |u| {
-            let melee: bool = world_field!(u.class()?.fields(), mIsMelee);
-            // SAFETY: a live complex unit's behaviour (its record is its only base)
-            let b = unsafe { &*((*crate::units::rec::complex(object)).mBehavior as *const ee_data::tables::EeDataUnitBehaviorFields) };
-            Some(u32::from(b.mCanMoveFreely || (melee && b.mMeleeCanMoveFreely) || (!melee && b.mRangedCanMoveFreely)))
-        }),
+        EE_COMBAT_Q_GOAL_B1C => {
+            unit(object, |u| Some(u32::from(unsafe { (*crate::units::rec::goal(u.goal_handle())).b1c })))
+        }
+        EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
         _ => None,
     };
     // SAFETY: the C++ statements on the live handles
@@ -139,13 +160,23 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
         match code {
             EE_COMBAT_W_AG_NEW_LOCATION => {
                 let [x, y, _] = unit(other, |u| Some(u.location())).unwrap_or_default();
-                let goal = crate::units::goal_calls::ee_units_goal_new_location(false, x, y, 0.0, false, false, 0.0, false, 0);
+                let goal =
+                    crate::units::goal_calls::ee_units_goal_new_location(false, x, y, 0.0, false, false, 0.0, false, 0);
                 c.fields.mAttackedGoal = goal.cast();
                 0
             }
             EE_COMBAT_W_AG_NEW_ATTACK => {
                 use crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK;
-                let goal = crate::units::goal_calls::ee_units_goal_new_call(2, false, EE_COMBAT_GOAL_NEW_ATTACK, object, other, 0, 0, 0);
+                let goal = crate::units::goal_calls::ee_units_goal_new_call(
+                    2,
+                    false,
+                    EE_COMBAT_GOAL_NEW_ATTACK,
+                    object,
+                    other,
+                    0,
+                    0,
+                    0,
+                );
                 c.fields.mAttackedGoal = goal.cast();
                 0
             }
@@ -154,7 +185,13 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
             EE_COMBAT_W_HELP_CLONE => {
                 let goal = c.fields.mAttackedGoal as *const crate::units::goal_obj::EeUnitsGoalBase;
                 let what = crate::units::rust_goal::EE_UNITS_GOAL_CLONE;
-                let clone = crate::units::goal_obj::ee_units_goal_call(what, goal, 0, u64::from((*goal).b1c), std::ptr::null_mut());
+                let clone = crate::units::goal_obj::ee_units_goal_call(
+                    what,
+                    goal,
+                    0,
+                    u64::from((*goal).b1c),
+                    std::ptr::null_mut(),
+                );
                 c.fields.mHelpGoal = clone as usize as *mut _;
                 0
             }
@@ -190,18 +227,21 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                 let t = WorldRead::begin();
                 ClassView::by_index(&t, 777).map_or(0, |k| k.handle())
             }
-            EE_COMBAT_W_HC_UPGRADE_ATTACK => {
-                bits(upgrade_attack(a[0] as u64))
-            }
+            EE_COMBAT_W_HC_UPGRADE_ATTACK => bits(upgrade_attack(a[0] as u64)),
             crate::combat::damage::EE_COMBAT_W_UNIT_DAMAGED => {
                 let (class, complex) =
-                    unit(object, |u| Some((u.class().map_or(0, |k| k.handle()), u.complex_unit_handle()))).unwrap_or((0, 0));
+                    unit(object, |u| Some((u.class().map_or(0, |k| k.handle()), u.complex_unit_handle())))
+                        .unwrap_or((0, 0));
                 crate::units::cls_status_host::ee_units_st_unit_damaged(class, complex);
                 0
             }
             EE_COMBAT_W_PATH_START_AT => {
                 let list = crate::units::waypoints::list(object);
-                crate::units::waypoints::ee_units_waypoints_start(list, a[0] as usize as *mut f32, a[1] as usize as *mut f32);
+                crate::units::waypoints::ee_units_waypoints_start(
+                    list,
+                    a[0] as usize as *mut f32,
+                    a[1] as usize as *mut f32,
+                );
                 0
             }
             crate::combat::leaves::EE_COMBAT_W_FOOTPRINT => {
@@ -214,7 +254,13 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                 use crate::units::rust_goal::EE_UNITS_GOAL_LOCATION;
                 let goal = unit(object, |u| Some(u.active_goal_handle())).unwrap_or(0);
                 let point = a[0] as usize as *mut [f32; 3];
-                crate::units::goal_calls::ee_units_goal_point(EE_UNITS_GOAL_LOCATION, goal as usize as *const _, 0, point, true);
+                crate::units::goal_calls::ee_units_goal_point(
+                    EE_UNITS_GOAL_LOCATION,
+                    goal as usize as *const _,
+                    0,
+                    point,
+                    true,
+                );
                 0
             }
             _ => ee_units_cgq_host(code, false, c.fields.mUnit as u64, object, other, a),
@@ -232,7 +278,8 @@ fn shot_effect(class: u64) -> u64 {
     // SAFETY: the call's live class (the world held)
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above
-    unsafe { ClassView::of(&t, class) }.map_or(0, |k| world_field!(crate::units::uc_view::links(&k), mShotEffect) as u64)
+    unsafe { ClassView::of(&t, class) }
+        .map_or(0, |k| world_field!(crate::units::uc_view::links(&k), mShotEffect) as u64)
 }
 
 /// the class's `mWeapon`

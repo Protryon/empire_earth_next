@@ -554,11 +554,11 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_FIRST_TILE_X: return static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileX();
     case EE_SCENARIO_WX_FIRST_TILE_Y: return static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileY();
     case EE_SCENARIO_WX_PATROL_ADD_FIRST:
-        ee_units_pg_add_point(inRun->mGroupGoal->GetPatrolGroup(), (float)static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileX(), (float)static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileY(), (uint32_t)a[0]);
+        ee_units_pg_add_point(EEUnitGoal::Of<EEPPatrolGroup>(inRun->mGroupGoal->Call(EE_UNITS_GOAL_PATROL_GROUP)), (float)static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileX(), (float)static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileY(), (uint32_t)a[0]);
         return 0;
-    case EE_SCENARIO_WX_PATROL_ADD: ee_units_pg_add_point(inRun->mGroupGoal->GetPatrolGroup(), ee_scenario_bits_f32(a[1]), ee_scenario_bits_f32(a[2]), (uint32_t)a[0]);
+    case EE_SCENARIO_WX_PATROL_ADD: ee_units_pg_add_point(EEUnitGoal::Of<EEPPatrolGroup>(inRun->mGroupGoal->Call(EE_UNITS_GOAL_PATROL_GROUP)), ee_scenario_bits_f32(a[1]), ee_scenario_bits_f32(a[2]), (uint32_t)a[0]);
         return 0;
-    case EE_SCENARIO_WX_FIRST_ADD_PATROL: ee_units_lists_add(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetPlayer()->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)inRun->mGroupGoal->GetPatrolGroup());
+    case EE_SCENARIO_WX_FIRST_ADD_PATROL: ee_units_lists_add(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetPlayer()->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)EEUnitGoal::Of<EEPPatrolGroup>(inRun->mGroupGoal->Call(EE_UNITS_GOAL_PATROL_GROUP)));
         return 0;
     case EE_SCENARIO_WX_QUEUE_LOCATION:
         SMEComplex(a[0])->QueueGoal(EEUGRust::NewLocation(GE2DPoint(ee_scenario_bits_f32(a[1]), ee_scenario_bits_f32(a[2])), true, a[3] != 0, false, 0.0f, false, 0), (unsigned long)a[4]);

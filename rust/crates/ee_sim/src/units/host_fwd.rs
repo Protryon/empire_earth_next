@@ -176,7 +176,13 @@ unsafe fn waypoints(unit: u64) -> *mut crate::units::waypoints::EeUnitsWaypoints
 
 /// `gMapWidth` (`inB` 0) or `gMapHeight`: the continent manager's record's
 pub(crate) fn map_size(b: i64) -> i64 {
-    crate::astar::world_view::cm().map_or(0, |r| if b == 0 { r.width as c_ulong as i64 } else { r.height as c_ulong as i64 })
+    crate::astar::world_view::cm().map_or(0, |r| {
+        if b == 0 {
+            r.width as c_ulong as i64
+        } else {
+            r.height as c_ulong as i64
+        }
+    })
 }
 
 /// item `i` of an area-effect list (`mItems[i]`)
@@ -498,12 +504,9 @@ pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32
             }
             // `DestroyEffect` of the handle in c's low 32 bits
             crate::units::uu_cloak::EE_UNITS_CK_DESTROY_EFFECT => destroy_effect(c as u32),
-            crate::units::uu_cloak::EE_UNITS_CK_CONTINENT => i64::from(crate::astar::cm_queries::ee_astar_cmq_region_id(
-                cm(),
-                c as c_long,
-                d as c_long,
-                PATH_NON_SPACE,
-            )),
+            crate::units::uu_cloak::EE_UNITS_CK_CONTINENT => i64::from(
+                crate::astar::cm_queries::ee_astar_cmq_region_id(cm(), c as c_long, d as c_long, PATH_NON_SPACE),
+            ),
             // unit a's AddCenterOffset of f[0], f[1] (cu_more.rs)
             crate::units::sight_host::EE_UNITS_SIGHT_CENTER => {
                 let (x, y) = (f[0], f[1]);
@@ -556,7 +559,10 @@ pub(crate) unsafe fn find_loaded_ghost(id: c_ulong) -> u64 {
     unsafe {
         let u = sys::gamecpp_find_loaded_ghost_unit(id) as u64;
         let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
-        if u != 0 && kinds[(*rts(u)).mObjectKind.mValue as u8 as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
+        if u != 0
+            && kinds[(*rts(u)).mObjectKind.mValue as u8 as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
+                != 0
+        {
             u
         } else {
             0

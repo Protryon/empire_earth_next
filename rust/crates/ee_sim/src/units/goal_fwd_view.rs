@@ -336,7 +336,8 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             gm::EE_UNITS_GOAL_HOST_X_RESOURCE_OF_KIND => {
                 let units = GOAL_UNITS.with_borrow(Vec::clone);
                 let category = (*rec::class(a)).mCategory as u32;
-                let (wanted, range, kind, farms) = (io.i[3] as u64, io.i[0] as c_long as i32, io.i[1] as u32, io.i[2] != 0);
+                let (wanted, range, kind, farms) =
+                    (io.i[3] as u64, io.i[0] as c_long as i32, io.i[1] as u32, io.i[2] != 0);
                 with_units_vector(&units, |v| {
                     crate::units::ucn_noted::ee_units_ucn_resource_of_kind(
                         class_of(a),
@@ -366,11 +367,12 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 let units = GOAL_COMPLEXES.with_borrow(Vec::clone);
                 let tiles = io.text as *mut [c_long; 2];
                 let class = class_of(a);
-                let class = if kinds::class_kinds_of((*rec::class(a)).mCategory as u32) & kinds::EE_CLASS_KIND_TRANSPORT != 0 {
-                    class
-                } else {
-                    0
-                };
+                let class =
+                    if kinds::class_kinds_of((*rec::class(a)).mCategory as u32) & kinds::EE_CLASS_KIND_TRANSPORT != 0 {
+                        class
+                    } else {
+                        0
+                    };
                 with_units_vector(&units, |v| {
                     crate::units::ucn_noted::ee_units_ucn_rendezvous_tiles(class, v, a, tiles, tiles.add(1))
                 });
@@ -390,9 +392,16 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             }
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_L195614 => map_rts().map_or(0, |m| m.mL195614 as i64),
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_L195610 => map_rts().map_or(0, |m| m.mL195610 as i64),
+            rust_goal::EE_UNITS_GOAL_HOST_GATE_SIDE_PART => i64::from(crate::combat::cg_context::side_part(a)?),
+            rust_goal::EE_UNITS_GOAL_HOST_GENERATE => {
+                io.f[0] = crate::units::uc_view::physics_generate();
+                0
+            }
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_WIDTH => crate::units::host_fwd::map_size(0),
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_HEIGHT => crate::units::host_fwd::map_size(1),
-            goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST => crate::units::host_fwd::find_loaded_ghost(a as c_ulong) as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST => {
+                crate::units::host_fwd::find_loaded_ghost(a as c_ulong) as i64
+            }
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST_UNIT => {
                 crate::units::host_fwd::sys::gamecpp_find_loaded_ghost_unit(a as c_ulong) as usize as i64
             }

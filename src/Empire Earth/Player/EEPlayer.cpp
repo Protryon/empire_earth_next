@@ -257,7 +257,7 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     case EE_UNITS_PLAYER_X_POINT_KILL_UNIT: ee_rts_player_kill_unit(EEPlayerPtr<EEComplexUnit>(a[0])->mPlayer, static_cast<RTSUnit*>(EEPlayerPtr<EEComplexUnit>(a[0])), false);
         return 0;
     case EE_UNITS_PLAYER_X_PATROL_GOAL: return (int64_t)(uintptr_t)EEPatrolGoalCast(theComplex->mGoalState);
-    case EE_UNITS_PLAYER_X_GOAL_PATROL_GROUP: return (int64_t)(uintptr_t)EEPlayerPtr<EEUGRust>(a[0])->GetPatrolGroup();
+    case EE_UNITS_PLAYER_X_GOAL_PATROL_GROUP: return (int64_t)(uintptr_t)EEUnitGoal::Of<EEPPatrolGroup>(EEPlayerPtr<EEUGRust>(a[0])->Call(EE_UNITS_GOAL_PATROL_GROUP));
     case EE_UNITS_PLAYER_X_GOAL_SET_PATROL: EEPlayerPtr<EEUGRust>(a[0])->Call(EE_UNITS_GOAL_PATROL_SET_GROUP, (uint64_t)a[1]);
         return 0;
     case EE_UNITS_PLAYER_X_FIND_AREA_TILE: return EEPlayerPackPoint(EEUnpackTile(ee_units_unit_call(EE_UNITS_VC_FIND_AREA_TILE, theComplex, 1, 1, 0, 0)));

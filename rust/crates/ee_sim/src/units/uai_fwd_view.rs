@@ -178,6 +178,15 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 io.f = distance_3d(a, io.p);
                 0
             }
+            // units round 21 (fork E): `mBehavior->CanMoveFreely(a)`; `gPhysics->GetRandom(p[0], p[1])` (floats)
+            crate::units::cls_condition::EE_UNITS_COND_MOVE_FREELY => {
+                i64::from(crate::combat::cg_context::moves_freely(a)?)
+            }
+            crate::units::uai_cond::EE_UNITS_UAI_RANDOM => {
+                let io = io.as_mut()?;
+                io.f = crate::units::uc_view::physics_generate() * (io.p[1] - io.p[0]) + io.p[0];
+                0
+            }
             // units round 21 (fork E): `gWorld.mMap->GetTile(c, d)` is a space tile
             crate::units::uai_cond::EE_UNITS_UAI_SPACE_TILE => crate::units::goal_fwd_view::world_map(|m| {
                 i64::from(m.tile(c as c_long as i64, d as c_long as i64).is_some_and(|t| t.terrain_type() == 12))

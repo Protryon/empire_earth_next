@@ -296,6 +296,17 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
                 };
                 crate::units::goal_obj::ee_units_goal_call(what, b as usize as *const _, 0, 0, std::ptr::null_mut())
             }
+            // units round 21 (fork E): node `b`'s unit blocks unit `a`: wider than a tile and not passable by it
+            EE_UNITS_UH_NODE_BLOCKS => {
+                let unit = crate::units::uc_view::word(b, layout().unit_node_unit);
+                if (*crate::units::rec::class(unit)).mTileSize <= 1 {
+                    0
+                } else {
+                    let complex = (*crate::units::rec::unit(id()?)).mComplexUnit as usize as i64;
+                    let w = crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY;
+                    i64::from(crate::units::unit_calls::game::ee_units_unit_call(w, p(unit), complex, 0, 0, 0) == 0)
+                }
+            }
             // units round 21 (fork E): the wall pieces' and farm drop sites' list (a fresh `std::vector<EEUnit*>`)
             EE_UNITS_UH_NEW_PIECES => crate::units::uu_host::units_vector_new() as i64,
             EE_UNITS_UH_PIECES_SIZE => crate::units::uu_host::units_of(p(b)).len() as i64,

@@ -36,7 +36,6 @@ class GE2DPoint;
 class GE3DPoint;
 class UWideString;
 struct EeUnitsGoalIo;
-struct EeUnitsLocationGoal;                 // rust/sim/units.h (Location)
 
 class EEUnitGoal : public EeUnitsGoalBase {
 public:
@@ -80,7 +79,6 @@ public:
                            EeUnitsGoalIo* ioArgs = NULL);
     // one field of a body's answer block
     int64_t Field(int32_t inOperation, int inIndex) const;
-    EeUnitsLocationGoal Location() const;
 
     // the copies pass it through a byte temporary, the other bools straight (provisional name)
     bool GetB1C() const { return this->mB1C; }
@@ -117,7 +115,6 @@ public:
     // a patrol (kGoalPatrol): a new empty patrol group, no point (EEUGPatrol(inArg)); or an existing group and the
     // point to start at, both referenced (EEUGPatrol(inGroup, inTarget, inArg))
     // the patrol's group, its current point, the group moved to inGroup (the references moved)
-    EEPPatrolGroup* GetPatrolGroup();
     EEComplexUnit* GetPatrolTarget();
 
     // a cast (kGoalCastCalamity): the source casts the calamity of technology inCalamityType on the target unit or
