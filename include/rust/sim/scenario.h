@@ -923,7 +923,7 @@ constexpr static const uint32_t EE_SCENARIO_EN_MEDIA_STRING = 10;
 
 constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_FIELDS = 11;
 
-/// `manager->mTimedEffects`.
+/// `manager->mTimedEffects` (its record's, scenario/RTS round 5).
 constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_TIMED = 12;
 
 /// `&manager->mData` (its strings and lists, a Rust record: elements.rs `EeScenarioManagerData`).
@@ -4294,9 +4294,6 @@ constexpr static const uint32_t EE_SCENARIO_CAMERA_PATH_INDEX = 11;
 /// A tile list handed over by the host ([`Host::tiles`]): the C++ appends with [`ee_scenario_tiles_push`].
 struct EeScenarioTiles;
 
-/// The manager's timed effects, kept sorted by time (stably: equal times in the order they came).
-struct EeScenarioTimedQueue;
-
 /// The C ABI's round host: the manager's numbers and queue, and the operation callback.
 struct EeScenarioRoundHost {
   void *ctx;
@@ -4445,7 +4442,7 @@ struct EeScenarioListHost {
 
 /// The run's values (`EESMEffectRun`'s second base): the calamity's point, the camera move's end and start, the task
 /// placement's point, the unit's transformation and the terrain's roll and pitch, the facing's transformation and
-/// point, the ground's transformation, Create Units' location and transformation.
+/// point, the ground's transformation, Create Units' location and transformation; the group, found units and held unit.
 struct EeScenarioRunState {
   EeGe3DPoint mPoint;
   EeGe3DPoint mEnd;
@@ -4459,6 +4456,12 @@ struct EeScenarioRunState {
   EeGeTransformation mGround;
   EeGe2DPoint mCreateLocation;
   EeGeTransformation mCreateTransform;
+  /// the run's active group (an `EEActiveGroup*`: the record is its head), the citizen and the naval citizen its
+  /// search found (`EEComplexUnit*`s), the unit a kill holds (an `EEUnit*`); scenario/RTS round 5: their
+  /// statements are host_native.rs's
+  EeUnitsGroup *mGroup;
+  void *mFound[2];
+  void *mHeld;
 };
 
 /// SMTE's trigger state before (`EESMCaptureTriggerState`): on, fired, the condition start time.
