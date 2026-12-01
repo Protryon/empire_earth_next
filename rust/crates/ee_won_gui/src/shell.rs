@@ -418,7 +418,9 @@ pub(crate) fn game_new(k: EeWonShellKind, a: isize, b: isize, c: isize) -> Optio
     }
     type F = unsafe extern "C" fn(*mut c_void, EeWonShellHostOp, isize, isize, isize, isize) -> isize;
     // SAFETY: a value ee_won_shell_host_register stored from the game's host; New reads no shell
-    Some(unsafe { std::mem::transmute::<usize, F>(f)(std::ptr::null_mut(), EeWonShellHostOp::New, k as isize, a, b, c) })
+    Some(unsafe {
+        std::mem::transmute::<usize, F>(f)(std::ptr::null_mut(), EeWonShellHostOp::New, k as isize, a, b, c)
+    })
 }
 
 /// A kind's view of its shell: the widget (`Component*`), the C++ shell and its host.
