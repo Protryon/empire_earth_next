@@ -322,7 +322,9 @@ pub fn aoi_land(map: &mut Map) {
         if ring_layout && !p.is_neutral {
             continue;
         }
-        let radius = e * if p.is_neutral { 0.05 } else { 0.035 };
+        // neutrals (and moons) get a slightly larger safe islet, so their towns and mines
+        // are not squeezed onto a single tile (upstream: a start's yard and the ring round it)
+        let radius = e * if p.is_neutral { 0.06 } else { 0.04 };
         blobs.push(AoiBlob { cx: p.position.x, cy: p.position.y, rx: radius, ry: radius });
     }
 
