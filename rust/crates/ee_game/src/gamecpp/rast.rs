@@ -228,6 +228,11 @@ impl Rast {
         // SAFETY: the live rasterizer
         unsafe { ee_ge_rast_get(self.ge, EeGeRastVal::ScreenCount) as c_ulong }
     }
+    /// `GetName()`: the rasterizer's name (its C++ `UString`'s bytes).
+    pub(crate) fn name(self) -> Vec<u8> {
+        // SAFETY: the live rasterizer's name, a UString
+        ustring_bytes(unsafe { ee_ge_rast_get(self.ge, EeGeRastVal::Name) } as *const c_void)
+    }
     /// `GetScreen(screen)`: the screen's `GEScreen*`.
     pub(crate) fn screen_object(self) -> *mut c_void {
         self.screen_state().screen
@@ -478,4 +483,35 @@ mod tests {
         assert_eq!(std::mem::size_of::<GeRectangle>(), std::mem::size_of::<[f32; 4]>());
         assert_eq!(std::mem::align_of::<GeRectangle>(), std::mem::align_of::<[f32; 4]>());
     }
+}
+
+/// The bytes of a C++ `UString` (none for NULL).
+pub(crate) fn ustring_bytes(s: *const c_void) -> Vec<u8> {
+    if s.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: a live UString: its record's NUL-terminated buffer (or NULL)
+    let t = unsafe { ee_base::ustring::ee_ustring_text(s as *const ee_base::ustring::EeUString) };
+    if t.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: as above
+    unsafe { std::ffi::CStr::from_ptr(t) }.to_bytes().to_vec()
+}
+
+/// `GEScreen`'s members (lle/GEScreen.h, no vtable): the texture manager, the rasterizer index, `mDX7`.
+#[repr(C)]
+struct GeScreenCxx {
+    texture_manager: *mut c_void,
+    rasterizer_index: c_ulong,
+    dx7: *mut ee_render::dx7::scrobj::EeDx7Screen,
+}
+
+/// A `GEScreen*`'s screen object (`mDX7`; NULL for NULL).
+pub(crate) fn screen_dx7(screen: *mut c_void) -> *mut ee_render::dx7::scrobj::EeDx7Screen {
+    if screen.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: a live GEScreen
+    unsafe { (*(screen as *const GeScreenCxx)).dx7 }
 }

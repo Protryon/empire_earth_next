@@ -403,12 +403,12 @@ shims! {
     // EEScreens.cpp's texts (game_texts.rs)
     fn pdcs_selection(selection: EeScreensShimULongOut) -> i32 = scr_direct::pdcs_selection;
     fn pdcs_line(selection: u32, out: EeScreensShimOut) = scr_direct::pdcs_line;
-    fn display_rasterizer_count() -> u32 = ee_screenscpp_display_rasterizer_count;
-    fn display_rasterizer_name(index: u32, out: EeScreensShimOut) = ee_screenscpp_display_rasterizer_name;
-    fn display_screen_count(rasterizer: u32) -> u32 = ee_screenscpp_display_screen_count;
-    fn display_screen_name(rasterizer: u32, screen: u32, out: EeScreensShimOut) = ee_screenscpp_display_screen_name;
+    fn display_rasterizer_count() -> u32 = es_direct::display_rasterizer_count;
+    fn display_rasterizer_name(index: u32, out: EeScreensShimOut) = es_direct::display_rasterizer_name;
+    fn display_screen_count(rasterizer: u32) -> u32 = es_direct::display_screen_count;
+    fn display_screen_name(rasterizer: u32, screen: u32, out: EeScreensShimOut) = es_direct::display_screen_name;
     fn rasterizer_count() -> u32 = es_direct::rasterizer_count;
-    fn rasterizer_name(index: u32, out: EeScreensShimOut) = ee_screenscpp_rasterizer_name;
+    fn rasterizer_name(index: u32, out: EeScreensShimOut) = es_direct::rasterizer_name;
     fn form_control(form: usize, control: u32) -> usize = scr_direct::form_control;
     fn check_box_label(check: usize) -> usize = scr_direct::check_box_label;
     fn label_text(label: usize, out: EeScreensShimOut) = scr_direct::label_text_out;
@@ -1491,7 +1491,7 @@ shims! {
     fn gv_conductor() -> usize = es_direct::gv_conductor;
     fn gv_rasterizer_count() -> u32 = es_direct::gv_rasterizer_count;
     fn gv_rasterizer_is_current(index: u32) -> bool = es_direct::gv_rasterizer_is_current;
-    fn gv_display_rasterizers() -> u32 = ee_screenscpp_gv_display_rasterizers;
+    fn gv_display_rasterizers() -> u32 = es_direct::gv_display_rasterizers;
     fn gv_not_korean() -> bool = cpp_direct::gv_not_korean;
     fn gv_pgs_page() -> i32 = es_direct::gv_pgs_page;
     fn gv_pgs_screenshots() -> bool = es_direct::gv_pgs_screenshots;
@@ -1932,8 +1932,8 @@ shims! {
     fn rc_mip_filter(mode: u32) = es_direct::rc_mip_filter;
     fn rc_texture_resolution(value: i32) = cpp_direct::rc_texture_resolution;
     fn rc_ambient(enabled: bool) = ee_screenscpp_rc_ambient;
-    fn rc_display_rasterizers() -> u32 = ee_screenscpp_rc_display_rasterizers;
-    fn rc_display_screens(rasterizer: u32) -> u32 = ee_screenscpp_rc_display_screens;
+    fn rc_display_rasterizers() -> u32 = es_direct::rc_display_rasterizers;
+    fn rc_display_screens(rasterizer: u32) -> u32 = es_direct::rc_display_screens;
     fn rc_external_lobby() = ee_screenscpp_rc_external_lobby;
     fn rc_delete_editor(manager: usize) = ee_screens_um_delete_editor;
     fn rc_create_editor(manager: usize) = ee_screens_um_create_editor;
@@ -3114,19 +3114,19 @@ shims! {
     fn civl_delete(spec: usize) = civ_direct2::civl_delete;
     fn civl_capture(name: usize, directory: usize, result: i64, out_name: usize, out_upgrades: usize) = ee_screenscpp_civl_capture;
     // the settings form's display questions (display_modes.rs, UI lane round 12)
-    fn disp_rasterizer_count() -> usize = ee_screenscpp_disp_rasterizer_count;
-    fn disp_rasterizer_index(r: usize) -> u64 = ee_screenscpp_disp_rasterizer_index;
-    fn disp_screen_count(r: usize) -> usize = ee_screenscpp_disp_screen_count;
-    fn disp_screen_index(r: usize, s: usize) -> u64 = ee_screenscpp_disp_screen_index;
-    fn disp_mode_count(r: usize, s: usize) -> usize = ee_screenscpp_disp_mode_count;
-    fn disp_mode_width(r: usize, s: usize, m: usize) -> u64 = ee_screenscpp_disp_mode_width;
-    fn disp_mode_height(r: usize, s: usize, m: usize) -> u64 = ee_screenscpp_disp_mode_height;
-    fn disp_mode_refresh(r: usize, s: usize, m: usize) -> u64 = ee_screenscpp_disp_mode_refresh;
-    fn disp_mode_bits(r: usize, s: usize, m: usize) -> u64 = ee_screenscpp_disp_mode_bits;
-    fn disp_current_width(screen: u32) -> u64 = ee_screenscpp_disp_current_width;
-    fn disp_current_height(screen: u32) -> u64 = ee_screenscpp_disp_current_height;
-    fn disp_current_refresh(screen: u32) -> u64 = ee_screenscpp_disp_current_refresh;
-    fn disp_current_bits(screen: u32) -> u64 = ee_screenscpp_disp_current_bits;
+    fn disp_rasterizer_count() -> usize = es_direct::disp_rasterizer_count;
+    fn disp_rasterizer_index(r: usize) -> u64 = es_direct::disp_rasterizer_index;
+    fn disp_screen_count(r: usize) -> usize = es_direct::disp_screen_count;
+    fn disp_screen_index(r: usize, s: usize) -> u64 = es_direct::disp_screen_index;
+    fn disp_mode_count(r: usize, s: usize) -> usize = es_direct::disp_mode_count;
+    fn disp_mode_width(r: usize, s: usize, m: usize) -> u64 = es_direct::disp_mode_width;
+    fn disp_mode_height(r: usize, s: usize, m: usize) -> u64 = es_direct::disp_mode_height;
+    fn disp_mode_refresh(r: usize, s: usize, m: usize) -> u64 = es_direct::disp_mode_refresh;
+    fn disp_mode_bits(r: usize, s: usize, m: usize) -> u64 = es_direct::disp_mode_bits;
+    fn disp_current_width(screen: u32) -> u64 = es_direct::disp_current_width;
+    fn disp_current_height(screen: u32) -> u64 = es_direct::disp_current_height;
+    fn disp_current_refresh(screen: u32) -> u64 = es_direct::disp_current_refresh;
+    fn disp_current_bits(screen: u32) -> u64 = es_direct::disp_current_bits;
     fn disp_game_size(percent: u32, windowed: bool, width: EeScreensShimULongOut, height: EeScreensShimULongOut) = ee_screenscpp_disp_game_size;
     // the attribute button's and the status button's bodies (hud_more.rs, UI lane round 13)
     fn att_new_text(attr: usize, font: usize) -> usize = ee_screenscpp_att_new_text;

@@ -1154,3 +1154,135 @@ pub fn gb_base_open(bg: usize) {
         );
     }
 }
+
+// ---- the display devices (LLE/UI round 11: the list is Rust's, gamecpp utilities.rs `display_list`; the C++
+// vector `gDisplayRasterizers` and its shims are gone)
+
+use crate::gamecpp::utilities::{display_list, DisplayMode};
+
+/// `EEShimOut(out, text)` of bytes.
+fn shim_out(o: EeScreensShimOut, text: &[u8]) {
+    str_direct::out_bytes(o, text.as_ptr() as *const core::ffi::c_char, text.len());
+}
+
+/// The display list's rasterizer count (`gDisplayRasterizers.size()`).
+fn rasterizers() -> usize {
+    display_list(|d| d.len())
+}
+
+/// Screen `s` of rasterizer `r`'s screen count (0 past the end).
+fn screens_of(r: usize) -> usize {
+    display_list(|d| d.get(r).map_or(0, |z| z.screens.len()))
+}
+
+/// A listed mode's value (0 past the end).
+fn mode_of(r: usize, s: usize, m: usize, f: impl FnOnce(&DisplayMode) -> u64) -> u64 {
+    display_list(|d| d.get(r).and_then(|z| z.screens.get(s)).and_then(|c| c.modes.get(m)).map_or(0, f))
+}
+
+/// `gDisplayRasterizers.size()`.
+pub fn display_rasterizer_count() -> u32 {
+    rasterizers() as u32
+}
+
+/// `gDisplayRasterizers[index].mName`.
+pub fn display_rasterizer_name(index: u32, o: EeScreensShimOut) {
+    let name = display_list(|d| d.get(index as usize).map(|z| z.name.clone()).unwrap_or_default());
+    shim_out(o, &name);
+}
+
+/// `gDisplayRasterizers[rasterizer].mScreens.size()`.
+pub fn display_screen_count(rasterizer: u32) -> u32 {
+    screens_of(rasterizer as usize) as u32
+}
+
+/// `gDisplayRasterizers[rasterizer].mScreens[screen].mName`.
+pub fn display_screen_name(rasterizer: u32, screen: u32, o: EeScreensShimOut) {
+    let name = display_list(|d| {
+        d.get(rasterizer as usize).and_then(|z| z.screens.get(screen as usize)).map(|c| c.name.clone()).unwrap_or_default()
+    });
+    shim_out(o, &name);
+}
+
+/// `GERasterizer::GetRasterizer(index)->GetName()`.
+pub fn rasterizer_name(index: u32, o: EeScreensShimOut) {
+    let r = ee_render::ge::rastobj::ee_ge_rast_list(3, core::ptr::null_mut(), index as usize);
+    shim_out(o, &crate::gamecpp::rast::rast_of(r, 0).name());
+}
+
+pub fn gv_display_rasterizers() -> u32 {
+    display_rasterizer_count()
+}
+
+pub fn rc_display_rasterizers() -> u32 {
+    display_rasterizer_count()
+}
+
+pub fn rc_display_screens(rasterizer: u32) -> u32 {
+    display_screen_count(rasterizer)
+}
+
+pub fn disp_rasterizer_count() -> usize {
+    rasterizers()
+}
+
+/// `gDisplayRasterizers[r].mIndex`.
+pub fn disp_rasterizer_index(r: usize) -> u64 {
+    display_list(|d| d.get(r).map_or(0, |z| z.index as u64))
+}
+
+pub fn disp_screen_count(r: usize) -> usize {
+    screens_of(r)
+}
+
+/// `gDisplayRasterizers[r].mScreens[s].mIndex`.
+pub fn disp_screen_index(r: usize, s: usize) -> u64 {
+    display_list(|d| d.get(r).and_then(|z| z.screens.get(s)).map_or(0, |c| c.index as u64))
+}
+
+/// `gDisplayRasterizers[r].mScreens[s].mModes.size()`.
+pub fn disp_mode_count(r: usize, s: usize) -> usize {
+    display_list(|d| d.get(r).and_then(|z| z.screens.get(s)).map_or(0, |c| c.modes.len()))
+}
+
+pub fn disp_mode_width(r: usize, s: usize, m: usize) -> u64 {
+    mode_of(r, s, m, |x| x.mode.width as u64)
+}
+
+pub fn disp_mode_height(r: usize, s: usize, m: usize) -> u64 {
+    mode_of(r, s, m, |x| x.mode.height as u64)
+}
+
+pub fn disp_mode_refresh(r: usize, s: usize, m: usize) -> u64 {
+    mode_of(r, s, m, |x| x.mode.refresh_rate as u64)
+}
+
+pub fn disp_mode_bits(r: usize, s: usize, m: usize) -> u64 {
+    mode_of(r, s, m, |x| x.mode.bit_count as u64)
+}
+
+/// `gRasterizer->GetScreen(screen)->GetCurrentMode()`.
+fn current_mode(screen: u32) -> crate::gamecpp::utilities::EeGamecppVideoMode {
+    let dx7 = crate::gamecpp::rast::screen_dx7(crate::gamecpp::rast::rast_on(screen as c_ulong).screen_object());
+    if dx7.is_null() {
+        return Default::default();
+    }
+    // SAFETY: the live screen's current mode (a GEVideoMode)
+    unsafe { *(ee_render::dx7::scrobj::ee_dx7sc_current_mode(dx7) as *const crate::gamecpp::utilities::EeGamecppVideoMode) }
+}
+
+pub fn disp_current_width(screen: u32) -> u64 {
+    current_mode(screen).width as u64
+}
+
+pub fn disp_current_height(screen: u32) -> u64 {
+    current_mode(screen).height as u64
+}
+
+pub fn disp_current_refresh(screen: u32) -> u64 {
+    current_mode(screen).refresh_rate as u64
+}
+
+pub fn disp_current_bits(screen: u32) -> u64 {
+    current_mode(screen).bit_count as u64
+}

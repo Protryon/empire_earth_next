@@ -49,7 +49,6 @@
 #include "ee/EEAmbientSoundManager.h"
 #include "ee/EEMedia.h"
 #include "ee/EESoundObject.h"
-#include "ee/EEDisplayDevices.h"
 #include "ee/EEMessage.h"
 #include "ee/EEARust.h"
 #include "ee/EESaveGameFiles.h"
@@ -440,15 +439,6 @@ extern "C" uintptr_t ee_screenscpp_user_pause_new() { return (uintptr_t)static_c
 
 static UIControl* C(uintptr_t inControl) { return reinterpret_cast<UIControl*>(inControl); }
 static FSFileSpec* S(uintptr_t inSpec) { return reinterpret_cast<FSFileSpec*>(inSpec); }
-extern "C" uint32_t ee_screenscpp_display_rasterizer_count() { return (uint32_t)gDisplayRasterizers.size(); }
-extern "C" void ee_screenscpp_display_rasterizer_name(uint32_t inIndex, void* inOut)
-{ EEShimOut(inOut, gDisplayRasterizers[inIndex].mName); }
-extern "C" uint32_t ee_screenscpp_display_screen_count(uint32_t inRasterizer)
-{ return (uint32_t)gDisplayRasterizers[inRasterizer].mScreens.size(); }
-extern "C" void ee_screenscpp_display_screen_name(uint32_t inRasterizer, uint32_t inScreen, void* inOut)
-{ EEShimOut(inOut, gDisplayRasterizers[inRasterizer].mScreens[inScreen].mName); }
-extern "C" void ee_screenscpp_rasterizer_name(uint32_t inIndex, void* inOut)
-{ EEShimOut(inOut, GERasterizer::GetRasterizer(inIndex)->GetName()); }
 extern "C" uintptr_t ee_screenscpp_archive_new() { return (uintptr_t)new FSArchive; }
 extern "C" void ee_screenscpp_archive_set(uintptr_t inArchive, uintptr_t inSpec)
 { reinterpret_cast<FSArchive*>(inArchive)->SetArchive(*S(inSpec)); }
@@ -617,30 +607,6 @@ extern "C" EeAppSettingsFields* ee_screenscpp_settings_fields(bool inDefaults)
 { return inDefaults ? &EEGamePreferences::sDefaultSettings : &gGamePreferences.GetSettings(); }
 
 // the settings form's display questions: display_modes.rs over these (UI lane round 12)
-extern "C" uintptr_t ee_screenscpp_disp_rasterizer_count() { return gDisplayRasterizers.size(); }
-extern "C" uint64_t ee_screenscpp_disp_rasterizer_index(uintptr_t inR)
-{ return (uint64_t)gDisplayRasterizers[inR].mIndex; }
-extern "C" uintptr_t ee_screenscpp_disp_screen_count(uintptr_t inR) { return gDisplayRasterizers[inR].mScreens.size(); }
-extern "C" uint64_t ee_screenscpp_disp_screen_index(uintptr_t inR, uintptr_t inS)
-{ return (uint64_t)gDisplayRasterizers[inR].mScreens[inS].mIndex; }
-extern "C" uintptr_t ee_screenscpp_disp_mode_count(uintptr_t inR, uintptr_t inS)
-{ return gDisplayRasterizers[inR].mScreens[inS].mModes.size(); }
-extern "C" uint64_t ee_screenscpp_disp_mode_width(uintptr_t inR, uintptr_t inS, uintptr_t inM)
-{ return (uint64_t)gDisplayRasterizers[inR].mScreens[inS].mModes[inM].mMode.mWidth; }
-extern "C" uint64_t ee_screenscpp_disp_mode_height(uintptr_t inR, uintptr_t inS, uintptr_t inM)
-{ return (uint64_t)gDisplayRasterizers[inR].mScreens[inS].mModes[inM].mMode.mHeight; }
-extern "C" uint64_t ee_screenscpp_disp_mode_refresh(uintptr_t inR, uintptr_t inS, uintptr_t inM)
-{ return (uint64_t)gDisplayRasterizers[inR].mScreens[inS].mModes[inM].mMode.mRefreshRate; }
-extern "C" uint64_t ee_screenscpp_disp_mode_bits(uintptr_t inR, uintptr_t inS, uintptr_t inM)
-{ return (uint64_t)gDisplayRasterizers[inR].mScreens[inS].mModes[inM].mMode.mBitCount; }
-extern "C" uint64_t ee_screenscpp_disp_current_width(uint32_t inScreen)
-{ return (uint64_t)gRasterizer->GetScreen(inScreen)->GetCurrentMode().mWidth; }
-extern "C" uint64_t ee_screenscpp_disp_current_height(uint32_t inScreen)
-{ return (uint64_t)gRasterizer->GetScreen(inScreen)->GetCurrentMode().mHeight; }
-extern "C" uint64_t ee_screenscpp_disp_current_refresh(uint32_t inScreen)
-{ return (uint64_t)gRasterizer->GetScreen(inScreen)->GetCurrentMode().mRefreshRate; }
-extern "C" uint64_t ee_screenscpp_disp_current_bits(uint32_t inScreen)
-{ return (uint64_t)gRasterizer->GetScreen(inScreen)->GetCurrentMode().mBitCount; }
 extern "C" void ee_screenscpp_disp_game_size(uint32_t inPercent, bool inWindowed, unsigned long* inWidth, unsigned long* inHeight)
 { GXGameSize(inPercent, inWindowed, inWidth, inHeight); }
 
@@ -658,7 +624,6 @@ static EEPlayer* EEScreensViewPlayer(uint32_t inArg)
 
 // (the read views' fills, the original's ee_screenscpp_game_view and _game_texts, are Rust's over the shims below:
 // ee_screens game_view_calls.rs; each one read, no logic)
-extern "C" uint32_t ee_screenscpp_gv_display_rasterizers() { return (uint32_t)gDisplayRasterizers.size(); }
 extern "C" uint32_t ee_screenscpp_gv_header_players() { return (uint32_t)EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)->mNumPlayers; }
 extern "C" bool ee_screenscpp_gv_server_migrating()
 { return static_cast<EEServer*>(gCommunications)->mIsMigrating; }
@@ -835,9 +800,6 @@ extern "C" void ee_screenscpp_rc_music_stop() { gMusicManager->Stop(); }
 extern "C" void ee_screenscpp_rc_mouse_sensitivity(float inValue) { gMouse->SetSensitivity(inValue); }
 extern "C" void ee_screenscpp_rc_apply_port() { EEApplyPortSettings(gGamePreferences.GetSettings()); }
 extern "C" void ee_screenscpp_rc_ambient(bool inEnabled) { gAmbientSoundManager.SetEnabled(inEnabled); }
-extern "C" uint32_t ee_screenscpp_rc_display_rasterizers() { return (uint32_t)gDisplayRasterizers.size(); }
-extern "C" uint32_t ee_screenscpp_rc_display_screens(uint32_t inRasterizer)
-{ return (uint32_t)gDisplayRasterizers[inRasterizer].mScreens.size(); }
 extern "C" void ee_screenscpp_rc_external_lobby() { EEStartExternalLobby(); }
 extern "C" void ee_screenscpp_rc_start_editor(uintptr_t inManager)
 { static_cast<EEUIManager*>(reinterpret_cast<UIManager*>(inManager))->StartScenarioEditor(); }

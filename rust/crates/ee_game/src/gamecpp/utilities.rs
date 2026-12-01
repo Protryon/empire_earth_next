@@ -137,6 +137,40 @@ pub fn mode_name(mode: &EeGamecppVideoMode) -> String {
     format!("{} x {} x {} Bit", mode.width, mode.height, mode.bit_count)
 }
 
+/// A listed mode of a display screen (the original's `EEDisplayMode`: the settings' line, the mode, its index).
+pub struct DisplayMode {
+    pub name: Vec<u8>,
+    pub mode: EeGamecppVideoMode,
+    pub index: c_ulong,
+}
+
+/// A screen of a display rasterizer (`EEDisplayScreen`): its name, listed modes and `GERasterizer` screen index.
+pub struct DisplayScreen {
+    pub name: Vec<u8>,
+    pub modes: Vec<DisplayMode>,
+    pub index: c_ulong,
+}
+
+/// A rasterizer that activates (`EEDisplayRasterizer`): its name, screens and `GERasterizer` index.
+pub struct DisplayRasterizer {
+    pub name: Vec<u8>,
+    pub screens: Vec<DisplayScreen>,
+    pub index: c_ulong,
+}
+
+/// The display devices (the original's `gDisplayRasterizers`, LLE/UI round 11: Rust's whole).
+static DISPLAY: std::sync::Mutex<Vec<DisplayRasterizer>> = std::sync::Mutex::new(Vec::new());
+
+/// The display devices handed to `f`.
+pub fn display_list<R>(f: impl FnOnce(&mut Vec<DisplayRasterizer>) -> R) -> R {
+    f(&mut DISPLAY.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// `gDisplayRasterizers.clear()`.
+pub fn display_clear() {
+    display_list(|d| d.clear());
+}
+
 /// `EEEnumerateDisplayDevices`: every rasterizer that activates, its screens, and their 16-bit (and supported
 /// 32-bit) modes of at least 640 x 480 whose three buffers fit the video memory; nothing while one is active.
 #[no_mangle]
@@ -145,39 +179,44 @@ pub extern "C" fn ee_gamecpp_enumerate_display_devices() {
         pixel_format: ee_render::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as c_ulong,
         ..EeGamecppVideoMode::default()
     };
+    use ee_render::dx7::scrobj::{ee_dx7sc_flag, ee_dx7sc_mode, ee_dx7sc_mode_count, ee_dx7sc_name};
     use ee_render::ge::rastobj::{ee_ge_rast_active, ee_ge_rast_list};
     if !ee_ge_rast_active().is_null() {
         return;
     }
-    h(O::DuDevicesClear, 0, &[]);
+    display_clear();
     for i in 0..ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize as i64 {
         let rasterizer = ee_ge_rast_list(3, std::ptr::null_mut(), i as usize);
-        let device = rasterizer as P;
         if super::rast::rast_of(rasterizer, 0).activate() != 0 {
             continue;
         }
-        h(O::DuPushRasterizer, device, &[i]);
+        let name = super::rast::rast_of(rasterizer, 0).name();
+        let mut screens = Vec::new();
         for j in 0..super::rast::rast_of(rasterizer, 0).screen_count() as i64 {
             let on_screen = super::rast::rast_of(rasterizer, j as c_ulong);
-            let screen = on_screen.screen_object() as P;
-            h(O::DuPushScreen, screen, &[j]);
+            let dx7 = super::rast::screen_dx7(on_screen.screen_object());
+            // SAFETY: the rasterizer's live screen
+            let name = super::rast::ustring_bytes(unsafe { ee_dx7sc_name(dx7) });
+            let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as c_ulong };
             let (r, mut memory) = on_screen.total_video_memory();
             let known = r == 0;
             if memory < VIDEO_MEMORY_MINIMUM {
                 memory = VIDEO_MEMORY_MINIMUM;
             }
-            for k in 0..h(O::DuModeCount, screen, &[]) {
-                let mut mode = EeGamecppVideoMode::default();
-                h(O::DuModeAt, screen, &[k, ptr(&mut mode)]);
-                if mode_listed(&mode, &last, mode.bit_count == 32 && h(O::Du32Bit, screen, &[]) != 0)
-                    && mode_fits(&mode, known.then_some(memory))
-                {
-                    let name = c_string(mode_name(&mode).as_bytes());
-                    h(O::DuPushMode, 0, &[name.as_ptr() as usize as i64, cptr(&mode), k]);
+            // SAFETY: the live screen
+            let supports_32 = unsafe { ee_dx7sc_flag(dx7, 5) };
+            // SAFETY: the live screen
+            for k in 0..unsafe { ee_dx7sc_mode_count(dx7) } {
+                // SAFETY: one of its modes (a GEVideoMode)
+                let mode = unsafe { *(ee_dx7sc_mode(dx7, k) as *const EeGamecppVideoMode) };
+                if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32) && mode_fits(&mode, known.then_some(memory)) {
+                    screen.modes.push(DisplayMode { name: mode_name(&mode).into_bytes(), mode, index: k });
                 }
                 last = mode;
             }
+            screens.push(screen);
         }
+        display_list(|d| d.push(DisplayRasterizer { name, screens, index: i as c_ulong }));
         super::rast::rast_of(rasterizer, 0).deactivate();
     }
 }
