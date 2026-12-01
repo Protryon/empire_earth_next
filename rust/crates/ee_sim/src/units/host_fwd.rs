@@ -1,0 +1,452 @@
+//! The unit hosts' statements whose callee has a Rust body now (the units' lane, round 21): `ee_units_cu_host`'s,
+//! `ee_units_eu_host`'s, the sight host's, the doppelganger hosts' and the ghost host's cases (EEComplexUnit.cpp)
+//! that only called a Rust export (the area-effect lists, the world's activation queue, the physics' draws, the
+//! world table, the civilization powers, the effects, the combat world bodies) are answered here before the C++
+//! host is asked; their cases left the hosts' switches. Each answer is the original statement on the same objects.
+
+// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
+#![allow(clippy::unnecessary_cast)]
+
+use std::os::raw::{c_long, c_ulong, c_void};
+use std::ptr::null_mut;
+
+use crate::units::cu_body::*;
+use crate::units::cu_cargo::*;
+use crate::units::cu_dump::*;
+use crate::units::cu_life::*;
+use crate::units::cu_misc::*;
+use crate::units::cu_small::*;
+use crate::units::cu_world::*;
+use crate::units::eu_body::*;
+use crate::units::eu_hit::*;
+use crate::units::eu_more::*;
+use crate::world::heads::{COMPLEX_UNIT_FIELDS, RTS_UNIT_FIELDS, UNIT_FIELDS};
+use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+
+/// The game's exports these statements call (ee_game, declared in its header; absent from a test binary, as this
+/// module is)
+/// cbindgen:ignore
+mod sys {
+    use std::os::raw::{c_long, c_void};
+    extern "C" {
+        #[link_name = "ee_screens_ae_dereference"]
+        pub(super) fn screens_ae_dereference(effect: *mut c_void);
+        #[link_name = "ee_screens_ael_add"]
+        pub(super) fn screens_ael_add(list: *mut c_void, effect: *mut c_void);
+        #[link_name = "ee_screens_ael_clear"]
+        pub(super) fn screens_ael_clear(list: *mut c_void);
+        #[link_name = "ee_screens_ael_assign"]
+        pub(super) fn screens_ael_assign(list: *mut c_void, other: *const c_void);
+        #[link_name = "ee_screens_ae_checksum"]
+        pub(super) fn screens_ae_checksum(effect: *mut c_void) -> c_long;
+        #[link_name = "ee_screens_ae_dump"]
+        pub(super) fn screens_ae_dump(effect: *mut c_void, file: *mut c_void);
+        #[link_name = "ee_screens_ae_removed_from"]
+        pub(super) fn screens_ae_removed_from(effect: usize, unit: usize);
+        #[link_name = "ee_screens_ae_radius"]
+        pub(super) fn screens_ae_radius(effect: usize) -> f32;
+        #[link_name = "ee_screens_ael_keep_strongest"]
+        pub(super) fn screens_ael_keep_strongest(list: usize);
+        /// `EECivPowersManager::HasPower(player, id)` (screens civ_manager_ffi.rs)
+        #[link_name = "ee_screens_civm_has_power"]
+        pub(super) fn screens_civm_has_power(player: usize, id: c_long) -> bool;
+        /// `EEWorld::ActivateUnit`, `DeactivateUnit`, `ResortUnit` (gamecpp)
+        #[link_name = "ee_gamecpp_world_activate"]
+        pub(super) fn gamecpp_world_activate(cx: *mut c_void);
+        #[link_name = "ee_gamecpp_world_deactivate"]
+        pub(super) fn gamecpp_world_deactivate(cx: *mut c_void);
+        #[link_name = "ee_gamecpp_world_resort"]
+        pub(super) fn gamecpp_world_resort(u: *mut c_void);
+        #[link_name = "ee_gamecpp_world_clear_ghosts"]
+        pub(super) fn gamecpp_world_clear_ghosts(w: *mut c_void);
+        #[link_name = "ee_gamecpp_state_doppelganger_push"]
+        pub(super) fn gamecpp_state_doppelganger_push(doppelganger: *mut c_void);
+        #[link_name = "ee_gamecpp_tile_remove_image"]
+        pub(super) fn gamecpp_tile_remove_image(tile: *mut c_void, image: *mut c_void);
+        #[link_name = "ee_gamecpp_find_loaded_ghost_unit"]
+        pub(super) fn gamecpp_find_loaded_ghost_unit(id: std::os::raw::c_ulong) -> *mut c_void;
+        /// `EEPhysics`' unit kind swap (physics.rs)
+        #[link_name = "ee_physics_unit_swap_kind"]
+        pub(super) fn physics_unit_swap_kind(p: *mut c_void, unit: *mut c_void) -> c_long;
+        /// `RTSUnit::Invalidate`, `RTSPlayer::KillUnit` (rts)
+        #[link_name = "ee_rts_unit_invalidate"]
+        pub(super) fn rts_unit_invalidate(unit: *mut c_void);
+        #[link_name = "ee_rts_player_kill_unit"]
+        pub(super) fn rts_player_kill_unit(player: *mut c_void, unit: *mut c_void, force: bool);
+    }
+}
+
+fn p(h: u64) -> *mut c_void {
+    h as usize as *mut c_void
+}
+
+fn at<T>(object: u64, offset: usize) -> *mut T {
+    (object as usize + offset) as *mut T
+}
+
+fn rts(unit: u64) -> *mut EeUnitsRtsUnitFields {
+    at(unit, RTS_UNIT_FIELDS)
+}
+
+fn uf(unit: u64) -> *mut EeUnitsUnitFields {
+    at(unit, UNIT_FIELDS)
+}
+
+fn cx(unit: u64) -> *mut EeUnitsComplexUnitFields {
+    at(unit, COMPLEX_UNIT_FIELDS)
+}
+
+/// `kCivPowerInsurance`, `kCivPowerCamouflage`, `kCivPowerParatroopers` (rust/sim/tech_consts.h)
+const POWER_INSURANCE: c_long = 45;
+const POWER_CAMOUFLAGE: c_long = 49;
+const POWER_PARATROOPERS: c_long = 52;
+
+/// `gCivPowersManager.HasPower(unit's player, id)`
+///
+/// # Safety
+/// A live unit.
+unsafe fn has_power(unit: u64, id: c_long) -> i64 {
+    // SAFETY: the caller's contract
+    i64::from(unsafe { sys::screens_civm_has_power((*rts(unit)).mPlayer as usize, id) })
+}
+
+/// `gUnitSetManager.GetSet(GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
+fn camouflage_set() -> i64 {
+    let record = crate::tech::civ::ee_tech_civ_power_record(POWER_CAMOUFLAGE as i32);
+    // SAFETY: the camouflage power's record (a live table row)
+    let set = unsafe { (*record).mUnitSet } as c_ulong as usize;
+    crate::app::unit_sets::ee_unit_sets_get(set) as usize as i64
+}
+
+/// the world table's row: `GetLongValue`, `GetLongValue2` (`unsigned long`s), `GetFloatValue`, `GetFloatValue2`
+fn world_long(row: u32) -> i64 {
+    ee_data::tables::ee_data_world_entry(row).mLongValue as c_ulong as i64
+}
+fn world_long2(row: u32) -> i64 {
+    ee_data::tables::ee_data_world_entry(row).mLongValue2 as c_ulong as i64
+}
+fn world_float(row: u32, second: bool) -> i64 {
+    let e = ee_data::tables::ee_data_world_entry(row);
+    i64::from(if second { e.mFloatValue2 } else { e.mFloatValue }.to_bits())
+}
+use ee_data::world_constants::EEWorldConstant as W;
+
+/// `gPhysics` (the pointer variable's registered address)
+fn physics() -> u64 {
+    // SAFETY: the registered address of the pointer variable
+    unsafe { crate::units::uc_view::word(crate::world::layout::layout().physics_pointer, 0) }
+}
+
+/// `gWorld.mEffectManager->DestroyEffect(handle)` (world effects.rs: the game's registered effects)
+fn destroy_effect(handle: u32) -> i64 {
+    use crate::world::effects::{effects, EffectHandle};
+    effects().destroy(EffectHandle(handle));
+    0
+}
+
+/// item `i` of an area-effect list (`mItems[i]`)
+///
+/// # Safety
+/// A live list with more than `i` items.
+unsafe fn item(list: *const crate::tech::area_effect::EeAreaEffectList, i: i64) -> *mut c_void {
+    // SAFETY: the caller's contract
+    unsafe { *(*list).mItems.add(i as usize) as *mut c_void }
+}
+
+/// The answer of `ee_units_cu_host`'s statement `op` (None: the C++ host answers it).
+///
+/// # Safety
+/// As the host's: `unit` a live `EEComplexUnit`, `a` the statement's object.
+pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+    use crate::combat::cg_query::{
+        ee_units_cgq_capture_ignored, ee_units_cgq_world, EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED,
+    };
+    use crate::combat::world as cw;
+    // SAFETY: the host's contract: each statement on live objects, as its C++ did
+    unsafe {
+        let affecting = std::ptr::addr_of_mut!((*cx(unit)).mAffectingAreaEffects);
+        let area = std::ptr::addr_of_mut!((*cx(unit)).mAreaEffects);
+        let world = |f: i32| ee_units_cgq_world(f, unit, a, 0, null_mut(), null_mut());
+        Some(match op {
+            // the area-effect lists (ee_game screens area_effect_ffi.rs)
+            EE_UNITS_CU_AFFECTING_KEEP_STRONGEST => {
+                sys::screens_ael_keep_strongest(affecting as usize);
+                0
+            }
+            EE_UNITS_CU_AFFECTING_CLEAR => {
+                sys::screens_ael_clear(affecting.cast());
+                0
+            }
+            EE_UNITS_CU_AREA_EFFECTS_CLEAR => {
+                sys::screens_ael_clear(area.cast());
+                0
+            }
+            EE_UNITS_CU_DUMP_AFFECTING => {
+                sys::screens_ae_dump(item(affecting, b), p(a));
+                0
+            }
+            EE_UNITS_CU_DUMP_AREA_EFFECT => {
+                sys::screens_ae_dump(item(area, b), p(a));
+                0
+            }
+            EE_UNITS_CU_AREA_EFFECT_RADIUS => i64::from(sys::screens_ae_radius(item(area, b) as usize).to_bits()),
+            EE_UNITS_CU_AFFECTING_REMOVED_FROM => {
+                sys::screens_ae_removed_from(item(affecting, b) as usize, unit as usize);
+                0
+            }
+            EE_UNITS_CU_AFFECTING_CHECKSUM => sys::screens_ae_checksum(item(affecting, b)) as i64,
+            EE_UNITS_CU_AREA_EFFECT_CHECKSUM => sys::screens_ae_checksum(item(area, b)) as i64,
+            EE_UNITS_CU_AREA_EFFECTS_ADD => {
+                sys::screens_ael_add(area.cast(), p(a));
+                0
+            }
+            EE_UNITS_CU_EFFECT_DEREFERENCE => {
+                sys::screens_ae_dereference(p(a));
+                0
+            }
+            // the other unit's lists assigned to themselves
+            EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS => {
+                let l = std::ptr::addr_of_mut!((*cx(a)).mAreaEffects);
+                sys::screens_ael_assign(l.cast(), l.cast());
+                0
+            }
+            EE_UNITS_CU_SELF_ASSIGN_AFFECTING => {
+                let l = std::ptr::addr_of_mut!((*cx(a)).mAffectingAreaEffects);
+                sys::screens_ael_assign(l.cast(), l.cast());
+                0
+            }
+            // the effects
+            EE_UNITS_CU_S_DESTROY_HEAL_EFFECT => destroy_effect((*cx(unit)).mHealEffect.mValue),
+            EE_UNITS_CU_DESTROY_FIRE_EFFECT => destroy_effect((*cx(unit)).mFireEffect.mValue),
+            EE_UNITS_CU_DESTROY_CONVERSION_EFFECT => destroy_effect((*cx(unit)).mConversionEffect.mValue),
+            // the world's activation queue (gamecpp)
+            EE_UNITS_CU_ACTIVATE => {
+                sys::gamecpp_world_activate(p(unit));
+                0
+            }
+            EE_UNITS_CU_ACTIVATE_UNIT => {
+                sys::gamecpp_world_activate(p(a));
+                0
+            }
+            EE_UNITS_CU_DEACTIVATE_UNIT => {
+                sys::gamecpp_world_deactivate(p(a));
+                0
+            }
+            EE_UNITS_CU_DEACTIVATE_THIS => {
+                sys::gamecpp_world_deactivate(p(unit));
+                0
+            }
+            EE_UNITS_CU_SWAP_KIND => sys::physics_unit_swap_kind(p(physics()), p(unit)) as i64,
+            // the civilization powers and the camouflage set
+            EE_UNITS_CU_HAS_INSURANCE => has_power(unit, POWER_INSURANCE),
+            EE_UNITS_CU_HAS_CAMOUFLAGE | EE_UNITS_CU_HAS_CAMOUFLAGE_POWER => has_power(unit, POWER_CAMOUFLAGE),
+            EE_UNITS_CU_HAS_PARATROOPERS => has_power(unit, POWER_PARATROOPERS),
+            EE_UNITS_CU_CAMOUFLAGE_SET | EE_UNITS_CU_CAMOUFLAGE_POWER_SET => camouflage_set(),
+            // the world table
+            EE_UNITS_CU_CAMOUFLAGE_TIMING2 => world_long2(W::kWorldCamouflageTiming as u32),
+            EE_UNITS_CU_CAMOUFLAGE_TIMING => world_long(W::kWorldCamouflageTiming as u32),
+            EE_UNITS_CU_FANATICISM_COST => world_float(W::kWorldFanaticism as u32, false),
+            EE_UNITS_CU_RELOAD_RANGE => world_float(W::kWorldReloadTimeRandomRange as u32, b != 0),
+            // mCloaked = gPhysics->mGameTime + the fanaticism's time
+            EE_UNITS_CU_START_FANATICISM => {
+                let time = crate::units::cu_view::game_time() as c_long as c_ulong;
+                (*cx(unit)).mCloaked = time.wrapping_add(world_long(W::kWorldFanaticism as u32) as c_ulong);
+                0
+            }
+            // gPhysics->GetRandom(b, c) (floats: Generate() * (max - min) + min)
+            EE_UNITS_CU_RANDOM_BETWEEN => {
+                let (min, max) = (f32::from_bits(b as u32), f32::from_bits(c as u32));
+                i64::from((crate::units::uc_view::physics_generate() * (max - min) + min).to_bits())
+            }
+            // the class's members (uck_dispatch.rs, uc_create.rs)
+            EE_UNITS_CU_UNLOAD_FAILED_TEXT => crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                crate::units::cls_dispatch::EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID,
+                p(crate::units::cu_fwd_view::transport_class(unit)),
+                null_mut(),
+                0,
+                0,
+                0,
+                null_mut(),
+            ) as c_long as i64,
+            EE_UNITS_CU_CREATE_REMAINS_UNIT => {
+                crate::units::uc_create::game::ee_units_uc_call(
+                    crate::units::uc_create::EE_UNITS_UC_DO_CREATE_REMAINS_UNIT,
+                    p((*uf(unit)).mUnitClass as u64),
+                    p(unit),
+                    0,
+                    0,
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                );
+                0
+            }
+            // EEUnitUtilities' LineBlockedAt from the unit's tile (a: the wall out, then the tile's two longs)
+            EE_UNITS_CU_LINE_BLOCKED => {
+                let xy = (a as usize + std::mem::size_of::<usize>()) as *mut c_long;
+                i64::from(crate::units::uu_adapt::ee_units_uu_line_blocked_at(
+                    (*rts(unit)).mTileX,
+                    (*rts(unit)).mTileY,
+                    b as c_long,
+                    c as c_long,
+                    a as usize as *mut u64,
+                    xy,
+                    xy.add(1),
+                ))
+            }
+            // the combat world's bodies (combat world.rs) and their CBXR records
+            EE_UNITS_CU_S_WORLD_IGNORE => {
+                world(cw::EE_COMBAT_WORLD_IGNORE);
+                0
+            }
+            EE_UNITS_CU_S_CAPTURE_IGNORE => {
+                ee_units_cgq_capture_ignored(EE_COMBAT_XR_IGNORE, unit, a, 0, 0);
+                0
+            }
+            EE_UNITS_CU_S_WORLD_IS_IGNORED => i64::from(
+                world(if b != 0 { cw::EE_COMBAT_WORLD_IS_IGNORED } else { cw::EE_COMBAT_WORLD_IS_IGNORED_ANYWHERE })
+                    != 0,
+            ),
+            EE_UNITS_CU_S_CAPTURE_IS_IGNORED => {
+                ee_units_cgq_capture_ignored(EE_COMBAT_XR_IS_IGNORED, unit, a, b as i32, u32::from(c != 0));
+                0
+            }
+            EE_UNITS_CU_S_WORLD_CAN_REACH => i64::from(world(cw::EE_COMBAT_WORLD_CAN_REACH_UNIT) != 0),
+            EE_UNITS_CU_S_WORLD_BORDERING => i64::from(world(cw::EE_COMBAT_WORLD_BORDERING) != 0),
+            _ => return None,
+        })
+    }
+}
+
+/// The answer of `ee_units_eu_host`'s statement `op` (None: the C++ host answers it).
+///
+/// # Safety
+/// As the host's: `unit` a live `EEUnit`, `a` the statement's object.
+pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+    // SAFETY: the host's contract: each statement on live objects, as its C++ did
+    unsafe {
+        let complex = (*uf(unit)).mComplexUnit as u64;
+        Some(match op {
+            EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN => {
+                crate::units::dm_body::game::ee_units_dm_body(
+                    crate::units::dm_body::EE_UNITS_DM_DO_TILE_SHOWN,
+                    p(a),
+                    (*rts(unit)).mTileX as i64,
+                    (*rts(unit)).mTileY as i64,
+                    (*rts(unit)).mPlayer as usize as i64,
+                );
+                0
+            }
+            EE_UNITS_EU_ACTIVATE_COMPLEX => {
+                sys::gamecpp_world_activate(p(complex));
+                0
+            }
+            EE_UNITS_EU_RESORT => {
+                sys::gamecpp_world_resort(p(unit));
+                0
+            }
+            EE_UNITS_EUM_DEACTIVATE => {
+                sys::gamecpp_world_deactivate(p(complex));
+                0
+            }
+            EE_UNITS_EUM_RTS_INVALIDATE => {
+                sys::rts_unit_invalidate(p(unit));
+                0
+            }
+            EE_UNITS_EU_KILL_UNIT => {
+                sys::rts_player_kill_unit((*rts(unit)).mPlayer.cast(), p(unit), false);
+                0
+            }
+            EE_UNITS_EUM_RANDOM => crate::units::uc_view::physics_random_range(b as c_long, c as c_long) as i64,
+            _ => return None,
+        })
+    }
+}
+
+/// The answer of the sight host's statement `op` (the tile sight's and the cloaking utilities'; None: the C++ host
+/// answers it). `a`, `b` objects, `c`, `d` values.
+///
+/// # Safety
+/// As the host's: live objects.
+pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
+    use crate::units::dm_body::{game::ee_units_dm_body, EE_UNITS_DM_DO_TILE_HIDDEN, EE_UNITS_DM_DO_TILE_SHOWN};
+    // SAFETY: the host's contract
+    unsafe {
+        Some(match op {
+            crate::units::tile_sight_host::EE_UNITS_TILE_SIGHT_SHOWN => {
+                ee_units_dm_body(EE_UNITS_DM_DO_TILE_SHOWN, p(a), c as c_long as i64, d as c_long as i64, b as i64);
+                0
+            }
+            crate::units::tile_sight_host::EE_UNITS_TILE_SIGHT_HIDDEN => {
+                ee_units_dm_body(EE_UNITS_DM_DO_TILE_HIDDEN, p(a), b as i64, 0, 0);
+                0
+            }
+            // `DestroyEffect` of the handle in c's low 32 bits
+            crate::units::uu_cloak::EE_UNITS_CK_DESTROY_EFFECT => destroy_effect(c as u32),
+            _ => return None,
+        })
+    }
+}
+
+/// The answer of the doppelganger hosts' statement `op` (`ee_units_dop_host`'s with `dop`, else
+/// `ee_units_dm_host`'s; None: the C++ host answers it).
+///
+/// # Safety
+/// As the hosts': live objects.
+pub(crate) unsafe fn dop(op: i32, unit: u64, b: i64) -> Option<i64> {
+    // SAFETY: the host's contract
+    unsafe {
+        Some(match op {
+            crate::units::dop_repair::EE_UNITS_DOP_AREA_EFFECTS_CLEAR => {
+                sys::screens_ael_clear(std::ptr::addr_of_mut!((*cx(unit)).mAreaEffects).cast());
+                0
+            }
+            // EEFindLoadedGhost(b): the unit made for the ghost, when it is a complex unit
+            crate::units::dop_repair::EE_UNITS_DOP_FIND_LOADED_GHOST => {
+                let u = sys::gamecpp_find_loaded_ghost_unit(b as c_ulong) as u64;
+                let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
+                if u != 0 && kinds[(*rts(u)).mObjectKind.mValue as u8 as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
+                    u as i64
+                } else {
+                    0
+                }
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// The answer of `ee_units_dm_host`'s statement `op` (None: the C++ host answers it).
+///
+/// # Safety
+/// As the host's: live objects.
+pub(crate) unsafe fn dm(op: i32, a: u64, b: i64) -> Option<i64> {
+    use crate::units::dm_body::*;
+    // SAFETY: the host's contract
+    unsafe {
+        Some(match op {
+            EE_UNITS_DM_RESTORABLE => {
+                sys::gamecpp_state_doppelganger_push(p(a));
+                0
+            }
+            EE_UNITS_DM_TILE_REMOVE => {
+                sys::gamecpp_tile_remove_image(p(a), p(b as u64));
+                0
+            }
+            EE_UNITS_DM_IS_SEEN_BY => i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b as u64, true)),
+            _ => return None,
+        })
+    }
+}
+
+/// The answer of `ee_units_ghost_host`'s statement `op` (None: the C++ host answers it).
+pub(crate) fn ghost(op: i32) -> Option<i64> {
+    match op {
+        crate::units::ghost_make::EE_UNITS_GHOST_CLEAR_GHOSTS => {
+            // SAFETY: the one world's address
+            unsafe { sys::gamecpp_world_clear_ghosts(p(crate::world::layout::layout().world_address)) };
+            Some(0)
+        }
+        _ => None,
+    }
+}

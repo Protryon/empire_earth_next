@@ -493,7 +493,10 @@ pub(crate) mod game {
                         )
                         .unwrap_or(0)
                     }
-                    EE_UNITS_CK_DESTROY_EFFECT => CK_HANDLE.store(c as u32, Ordering::Relaxed),
+                    EE_UNITS_CK_DESTROY_EFFECT => {
+                        CK_HANDLE.store(c as u32, Ordering::Relaxed);
+                        return crate::units::host_fwd::sight(op, a, 0, c, d).unwrap_or(0);
+                    }
                     EE_UNITS_CK_DOCK_FACING => {
                         return i64::from(crate::units::ucn_noted::ee_units_ucn_facing(
                             0,
