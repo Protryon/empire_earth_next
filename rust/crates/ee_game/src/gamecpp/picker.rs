@@ -345,6 +345,44 @@ pub unsafe extern "C" fn ee_gamecpp_pz_box(
     h(O::PkUnlock, picker, &[]);
 }
 
+extern "C" fn pick_push_vec(_: *mut c_void, out: *mut c_void, id: u32) {
+    // SAFETY: the caller's vector (pick_ids)
+    unsafe { (*(out as *mut Vec<u32>)).push(id) };
+}
+
+/// The game's unit picker (`gUnitPicker`, EEGraphics.cpp).
+pub fn unit_picker() -> P {
+    extern "C" {
+        #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
+        #[cfg_attr(not(windows), link_name = "gUnitPicker")]
+        static mut gUnitPicker: u8;
+    }
+    std::ptr::addr_of_mut!(gUnitPicker) as P
+}
+
+/// [`ee_gamecpp_pz_box`] into a Rust vector: the ids picked (was a `std::vector<unsigned long>`).
+///
+/// # Safety
+/// As `ee_gamecpp_pz_box`.
+pub unsafe fn pick_ids(picker: P, rectangle: *const c_void, all: bool, player: *mut c_void, kind: c_long) -> Vec<u32> {
+    let mut ids: Vec<u32> = Vec::new();
+    let planes = Owned::new(O::PzPlanesNew, O::PzPlanesDelete);
+    let mut host = host(picker);
+    host.push = pick_push_vec;
+    h(O::PkLock, picker, &[]);
+    let (e, n) = entries(picker);
+    if n > 0 {
+        h(O::PzFrustumPlanes, picker, &[rectangle as usize as i64, pa(planes.0)]);
+    }
+    let p = if n > 0 { hp(O::PzPlanesData, planes.0, &[]) as *const Ge3DPlane } else { std::ptr::null() };
+    let models = ee_ge_physical_table();
+    let out = std::ptr::addr_of_mut!(ids) as *mut c_void;
+    // SAFETY: the picker's entries under its lock, the planes, the vector above
+    unsafe { ee_gfx_pick_box(&host, models, e, n, p, all, player, kind as u32, out) };
+    h(O::PkUnlock, picker, &[]);
+    ids
+}
+
 /// EEUnitPicker's constructor: its lock, room for `capacity` entries, none yet, the perspective view.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_pz_construct(picker: *mut c_void, capacity: c_ulong) {

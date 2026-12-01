@@ -604,17 +604,13 @@ pub enum EeGameCpp {
     LobbyMapTypeScenDefault,
     CxSetPoolSize,
     // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
-    BehaviorAt,
     BuildGate,
     CanPlace,
     CivRequestUpgrades,
     CxQueueAddTime,
     CxQueueGoal,
-    EffSetLocalTo,
     FormationCreate,
     FormationDereference,
-    GateFourthPart,
-    GateSecondPart,
     GoalClone,
     MainFormGroup0,
     MsgLoadSavedGame,
@@ -624,18 +620,11 @@ pub enum EeGameCpp {
     NewStartGameRecord,
     NewTimerExpiredEvent,
     PlAddEvent,
-    PlAddResource,
     PlCivAddUpgrades,
 
-    PlFlareReceived,
-    PlTakeResource,
     PlaceUnit,
-    PlayForLocalSelectionSound,
     ReplaceUnit,
     TrimAutoSaves,
-    UcAsGate,
-    UcReplantFarm,
-    UcUnloadFailedText,
     UnloadGoalTransport,
     VecCivUpgradesDelete,
     VecCivUpgradesOfMsg,
@@ -1323,7 +1312,6 @@ pub enum EeGameCpp {
     PwUnitInit,
     PwUnitSetTile,
     PwRegisterUnit,
-    PwTreeNodeIds,
     PwWorldGameSpeed,
     PfReadULong,
     PfReadLong,
@@ -1721,10 +1709,6 @@ pub enum EeGameCpp {
     // ---- round 10, lane C (EECore10OpC's cases)
     // the captures' C++ reads (civ_capture.rs, msg_capture.rs; EECivCapture.cpp, EEMessageCapture.cpp)
     // and the messages' records (mrecord.rs; EEMessageCapture.cpp)
-    LcLongVecNew,
-    LcLongVecDelete,
-    LcLongVecSize,
-    LcLongVecAt,
     //
     // ---- round 10, lane D (EECore10OpD's cases)
     // EEGameUtilities.cpp (utilities.rs)
@@ -2024,9 +2008,6 @@ pub enum EeGameCpp {
     // ---- round 11, lane C (EECore11OpC's cases)
     C11ScenarioExtension,
     C11MsgNewRecord,
-    C11UlongsCount,
-    C11UlongsAt,
-    C11PickUnits,
     C11CalHostNew,
     C11CalHostDelete,
     C11CalRectLoad,

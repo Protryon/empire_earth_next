@@ -387,7 +387,15 @@ pub fn flare(player: c_ulong) -> EeSimDriverSpot {
             .map(|a| a as usize)
             .collect();
     for &a in &allies {
-        gc::h(gc::O::PlFlareReceived, a, &[human as i64, x as i64, y as i64]);
+        // SAFETY: two live players
+        unsafe {
+            ee_sim::units::player_kind::ee_units_player_flare_received(
+                a as *mut std::ffi::c_void,
+                human as *mut std::ffi::c_void,
+                x as std::ffi::c_long,
+                y as std::ffi::c_long,
+            )
+        };
     }
     EeSimDriverSpot { found: true, x, y, count: allies.len() as c_ulong }
 }

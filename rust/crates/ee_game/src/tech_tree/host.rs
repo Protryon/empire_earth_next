@@ -603,6 +603,15 @@ pub extern "C" fn ee_gamecpp_tech_epoch_node_ids(epoch: *mut c_void, out: *mut c
     }
 }
 
+/// [`ee_gamecpp_tech_node_ids`] of every epoch, into a Rust vector.
+pub fn node_ids(tree: P) -> Vec<c_long> {
+    let mut ids = Vec::new();
+    for i in 0..ob::epoch_count(tree) {
+        ids.extend(lists(ob::epoch_at(tree, i)).nodes.keys().copied());
+    }
+    ids
+}
+
 /// EETechTreeEpoch::LoadMedia: the media of every unit class the epoch's buildings make (kept in its loaded list),
 /// then the epoch's own.
 #[no_mangle]
