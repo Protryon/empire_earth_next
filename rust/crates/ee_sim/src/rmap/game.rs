@@ -1016,7 +1016,7 @@ impl<'a> Game<'a> {
             let Some(val) = it.next() else { continue };
             let value = std::str::from_utf8(val).ok().and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(0);
             match key {
-                b"layout" => opts[0] = value.clamp(0, 2),
+                b"layout" => opts[0] = value.clamp(0, 3),
                 b"rotation" => opts[1] = value.clamp(-1, 3),
                 b"land" => opts[2] = value.clamp(0, 2),
                 b"climate" => opts[3] = value.clamp(0, 2),

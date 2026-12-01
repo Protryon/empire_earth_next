@@ -179,9 +179,10 @@ struct AoiBlob {
     ry: f32,
 }
 
-/// "Age of AI": the land and the water. Two organic continents (or one, or an old world and a new one, per the
-/// options: `[layout, rotation, land, climate, rivers]`) laid out around the players' starts, an islet around every
-/// other start (the borrowed script's neutrals) and dry ground under every player. It replaces the borrowed script's
+/// "Age of AI": the land and the water. Two organic continents, one continent, an old world and a new one, or an
+/// archipelago (per the options: `[layout, rotation, land, climate, rivers]`) laid out around the players' starts,
+/// an islet around every other start (the borrowed script's neutrals) and dry ground under every player. It replaces
+/// the borrowed script's
 /// land clumps at the same point of the pipeline, so the height map, the shorelines, the cliffs, the textures, the
 /// forests and the resources are all built on this shape; the old post-processing reshaped the mesh after they had
 /// been made (trees and units in the sea, stale tile heights, no shorelines).
@@ -237,9 +238,16 @@ pub fn aoi_land(map: &mut Map) {
     };
     let mut blobs: Vec<AoiBlob> = Vec::new();
     if !all.is_empty() {
-        match opts[0].clamp(0, 2) {
+        match opts[0].clamp(0, 3) {
             // one continent across the map
             1 => blobs.push(box_blob(&all, e * 0.08, e * 0.92)),
+            // the archipelago: one island round each start, deep water between them
+            3 => {
+                for p in &all {
+                    let r = e * 0.105;
+                    blobs.push(AoiBlob { cx: p.x, cy: p.y, rx: r, ry: r });
+                }
+            }
             // the old world a wide strip, the new world a smaller one
             2 => {
                 if west.is_empty() || east.is_empty() {
@@ -269,9 +277,14 @@ pub fn aoi_land(map: &mut Map) {
     if blobs.is_empty() {
         blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.40, ry: e * 0.40 });
     }
-    // an islet around every other start (the neutral players the borrowed script would have given islands)
+    // an islet around every other start (the neutral players the borrowed script would have given islands); the
+    // archipelago already has a full island round every player's start
+    let archipelago = opts[0].clamp(0, 3) == 3;
     let islands = blobs.len();
     for p in &map.players {
+        if archipelago && !p.is_neutral {
+            continue;
+        }
         let radius = e * if p.is_neutral { 0.05 } else { 0.035 };
         blobs.push(AoiBlob { cx: p.position.x, cy: p.position.y, rx: radius, ry: radius });
     }
@@ -1209,6 +1222,25 @@ mod tests {
             assert!(player.tiles.iter().all(|t| map.tiles.get(t.x as u32, t.y as u32) & 0x7fff != 0));
         }
         // the channel between them is water
+        assert_eq!(map.tiles.get(32, 32) & 0x7fff, 0);
+    }
+
+    #[test]
+    fn aoi_archipelago_gives_each_start_its_own_island() {
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.aoi_opts = [3, -1, 1, 1, 1];
+        map.players = vec![
+            Player { position: Point::new(20.0, 20.0), index: 1, ..Player::default() },
+            Player { position: Point::new(44.0, 44.0), index: 2, ..Player::default() },
+        ];
+        aoi_land(&mut map);
+        for player in &map.players {
+            let (x, y) = (player.position.x as u32, player.position.y as u32);
+            assert_ne!(map.tiles.get(x, y) & 0x7fff, 0, "a start is in the sea");
+            assert!(player.tile_count > 100, "a start has only {} tiles", player.tile_count);
+        }
+        // the middle between the two islands is deep water
         assert_eq!(map.tiles.get(32, 32) & 0x7fff, 0);
     }
 

@@ -72,8 +72,17 @@ fn state() -> &'static Mutex<State> {
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// `EECPNextLLMConfigure`: the transport's settings (the Lua side calls it from its settings).
-pub fn configure(url: &str, key: &str, model: &str, enabled: bool, timeout_s: i32, think: bool,
-                max_tokens: i32, temperature: i32, extra: &str) {
+pub fn configure(
+    url: &str,
+    key: &str,
+    model: &str,
+    enabled: bool,
+    timeout_s: i32,
+    think: bool,
+    max_tokens: i32,
+    temperature: i32,
+    extra: &str,
+) {
     let Ok(mut s) = state().lock() else { return };
     s.url.clear();
     s.url.push_str(url);
@@ -95,7 +104,16 @@ pub fn configure(url: &str, key: &str, model: &str, enabled: bool, timeout_s: i3
 pub fn request(player: i32, system: Option<&[u8]>, prompt: &[u8]) -> u64 {
     let (url, key, model, enabled, timeout_s, max_tokens, temperature, extra) = {
         let Ok(s) = state().lock() else { return 0 };
-        (s.url.clone(), s.key.clone(), s.model.clone(), s.enabled, s.timeout_s, s.max_tokens, s.temperature, s.extra.clone())
+        (
+            s.url.clone(),
+            s.key.clone(),
+            s.model.clone(),
+            s.enabled,
+            s.timeout_s,
+            s.max_tokens,
+            s.temperature,
+            s.extra.clone(),
+        )
     };
     if !enabled || url.is_empty() || BUSY.swap(true, Ordering::SeqCst) {
         return 0;
@@ -145,7 +163,14 @@ pub fn seq(player: i32) -> u64 {
 }
 
 /// The OpenAI chat request's body, as the old client built it.
-fn build_body(system: Option<&[u8]>, prompt: &[u8], model: &str, max_tokens: i32, temperature: i32, extra: &str) -> Vec<u8> {
+fn build_body(
+    system: Option<&[u8]>,
+    prompt: &[u8],
+    model: &str,
+    max_tokens: i32,
+    temperature: i32,
+    extra: &str,
+) -> Vec<u8> {
     let mut body = Vec::with_capacity(prompt.len() + 128);
     body.extend_from_slice(b"{\"messages\":[");
     if let Some(system) = system.filter(|s| !s.is_empty()) {
@@ -401,8 +426,10 @@ mod tests {
 
     #[test]
     fn parse_url_plain_http() {
-        assert_eq!(parse_url("http://localhost:1234/v1/chat/completions"),
-                   Some(("localhost".to_string(), 1234, "/v1/chat/completions".to_string())));
+        assert_eq!(
+            parse_url("http://localhost:1234/v1/chat/completions"),
+            Some(("localhost".to_string(), 1234, "/v1/chat/completions".to_string()))
+        );
         assert_eq!(parse_url("http://example.com"), Some(("example.com".to_string(), 80, "/".to_string())));
         assert!(parse_url("https://example.com").is_none());
     }
