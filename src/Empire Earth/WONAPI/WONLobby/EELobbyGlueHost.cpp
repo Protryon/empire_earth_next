@@ -91,6 +91,7 @@
 #include "rust/won_lobby/eeglue.h"
 #include "rust/won_lobby/lobbyprv.h"
 #include "rust/game/won_glue.h"
+#include "rust/game/gamecpp.h"
 #include "rust/won_lobby/rows.h"
 #include "rust/won_lobby/eesound.h"
 #include <stdlib.h>
@@ -510,7 +511,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::StartLoading: gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {(unsigned char)a, rand()}), 0xff);
         return 0;
-    case Op::SetLastGameOptions: gGamePreferences.SetLastGameOptions(gWorld.mLobbyOptions);
+    case Op::SetLastGameOptions: ee_gamecpp_prefs_set_last_options(&gGamePreferences, &gWorld.mLobbyOptions);
         return 0;
     case Op::OptionsReadUnlock: gWorld.mLobbyOptions.mLock->ReadUnlock();
         return 0;
@@ -536,7 +537,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::MessageFree: delete reinterpret_cast<UWideString*>(a);
         return 0;
-    case Op::SierraFileFree: delete aFile;
+    case Op::SierraFileFree: FSDeleteFile(aFile);
         return 0;
     case Op::ProtocolLocalAddress: return (intptr_t)&reinterpret_cast<NEProtocol*>(a)->GetLocalAddress((unsigned long)b);
     case Op::GameAddressSet: sEELocalAddress = reinterpret_cast<LobbyGame*>(a)->GetAddress().GetHostString(true).c_str();
@@ -546,8 +547,8 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::FactoryGame: LobbyGame::SetGameFactory(EELobbyNewGame); return 0;
     case Op::FactoryPlayer: LobbyPlayer::SetPlayerFactory(EELobbyNewPlayer); return 0;
     case Op::ResInit: sEELobbyResources = new ResourceConfigTable; sEELobbyResources->RegisterGlueResourceFunc(EELobbyResource_Load); return 0;
-    case Op::ResAllocGameOptions: sEELobbyResources->AddAllocator("GameOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<EeWonLobbyCtlKind::GameOptions>); return 0;
-    case Op::ResAllocPlayerOptions: sEELobbyResources->AddAllocator("PlayerOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<EeWonLobbyCtlKind::PlayerOptions>); return 0;
+    case Op::ResAllocGameOptions: sEELobbyResources->AddAllocator("GameOptionsCtrl", NewConfigOf<EeWonCfgKind::Container>, EELobbyNewCtrl<EeWonLobbyCtlKind::GameOptions>); return 0;
+    case Op::ResAllocPlayerOptions: sEELobbyResources->AddAllocator("PlayerOptionsCtrl", NewConfigOf<EeWonCfgKind::Container>, EELobbyNewCtrl<EeWonLobbyCtlKind::PlayerOptions>); return 0;
     case Op::ResAllocColorButton: sEELobbyResources->AddAllocator("EELobbyColorButton", NewConfigOf<EeWonCfgKind::Button>, NewComponentOf<EELobbyColorButton>); return 0;
     case Op::ResAllocFileDialog: sEELobbyResources->AddAllocator("EELobbyFileDialog", NewConfigOf<EeWonCfgKind::Dialog>, NewLobbyDialog<EeWonLobbyDlgKind::File>); return 0;
     case Op::ResAllocConnectDialog: sEELobbyResources->AddAllocator("EELobbyConnectDialog", NewConfigOf<EeWonCfgKind::Dialog>, NewLobbyDialog<EeWonLobbyDlgKind::Connect>); return 0;

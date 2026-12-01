@@ -28,7 +28,7 @@ public:
     void EnterGameTab(bool);
     void ShowLobbyTab();
     EeWonRootScreenFields mFields = {}; // the scalar members (the flags, the tab ids): rootscreen.rs's record
-    SmartPtr<TabCtrl> mTabCtrl; // 0x88
+    SmartPtr<Component> mTabCtrl; // 0x88 (a Rust-made TabCtrl)
     GUIString mDefaultTabName; // 0x8c
     SmartPtr<GameBrowserCtrl> mHelpTab; // 0x90
     SmartPtr<GameBrowserCtrl> mNewsTab; // 0x94

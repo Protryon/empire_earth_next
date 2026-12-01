@@ -764,7 +764,7 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             st(x, EE_SCREENS_SEFMX_FREE_CAMERA, [0; 3], [1, 0, 0, 0], none);
             st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [1, 0, 0, 0], none);
             *f = view(x);
-            st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, 1024.0, 606.0]);
+            st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, editor_width(), 606.0]);
             on(x, EE_SCREENS_SEFMX_B529066_OFF, 0, 0);
             on(x, EE_SCREENS_SEFMX_FOLLOWING_OFF, 0, 0);
             on(x, EE_SCREENS_SEFMX_B529068_OFF, 0, 0);
@@ -976,7 +976,7 @@ mod sys {
 /// A statement that only reads or stores a member of a Rust record or calls Rust (were `ee_screenscpp_sefmx` cases):
 /// the unit p0's editor selection (set to i0 != 0), `gUIManager->mInScenarioEditor`, the scenario's camera move flag
 /// (cleared), the graphics thread's render objects (cleared, the UI's pushed, all posted; the terrain's grid mode
-/// stepped, backwards for i0 != 0), the fade in; None for the C++'s.
+/// stepped, backwards for i0 != 0), the fade in, the ambient sounds stopped or paused; None for the C++'s.
 #[cfg(not(test))]
 fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_MANAGER_FIELDS};
@@ -1002,6 +1002,8 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             }
             EE_SCREENS_SEFMX_GRID => crate::rts::render_objects::step_grid_mode(i[0] != 0),
             EE_SCREENS_SEFMX_FADE_IN => crate::rts::render_objects::post_fade_in(0),
+            EE_SCREENS_SEFMX_AMBIENT_STOP => crate::gamecpp::ambient_io::game_stop_sounds(),
+            EE_SCREENS_SEFMX_AMBIENT_PAUSE => crate::gamecpp::ambient_io::game_pause(),
             _ => return None,
         }
     }

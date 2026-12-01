@@ -250,13 +250,13 @@ unsafe fn object(p: *mut c_void) -> *mut c_void {
     unsafe { (*(p as *const ObjectChunk)).object }
 }
 
-/// `EEEffectManager::mRust` (after the FSRestorable vtable pointer; EESaveLoad.cpp's static_assert).
+/// `EEEffectManager::mRust` (its one member, at offset 0: no vtable; EESaveLoad.cpp's static_assert).
 ///
 /// # Safety
 /// `m` is a live `EEEffectManager`.
 unsafe fn effects_rust(m: *mut c_void) -> *mut EeGfxEffectManager {
     // SAFETY: the function's contract
-    unsafe { *(m as *const *mut EeGfxEffectManager).add(1) }
+    unsafe { *(m as *const *mut EeGfxEffectManager) }
 }
 
 /// A saved-game persistent's tag (`EEPersistent::mTagID`, its kind); 0 for none.

@@ -108,7 +108,7 @@ static void ui_test(void) {
     GetCount edit_lines=(GetCount)ee_sym("?GetLineCount@UIEditBox@@QEBAKXZ");
     WideFromChars wide_ctor=(WideFromChars)ee_sym("??0UWideString@@QEAA@PEBD@Z");
     Critical wide_dtor=(Critical)ee_sym("??1UWideString@@QEAA@XZ");
-    ChangeSelection list_change=(ChangeSelection)ee_sym("?ChangeSelectionIndex@?$UIListBox@VUWideString@@@@UEAAXK_N0@Z");
+    ChangeSelection list_change=(ChangeSelection)ee_sym("?ChangeSelectionIndex@?$UIListBox@VUWideString@@@@QEAAXK_N0@Z");
     GetIndexOut list_get=(GetIndexOut)ee_sym("?GetCurrentSelection@?$UIListBox@VUWideString@@@@QEBAJAEAK@Z");
     int edits=edit_vtbl && edit_set && edit_get && edit_lines && wide_ctor && wide_dtor;
     int flists=flist_vtbl && list_change && list_get && list_count && list_data && chars;
@@ -192,7 +192,7 @@ static void ui_test(void) {
                     BYTE* control=(a==form_id && b<count)?controls_at(b):NULL;
                     if(!strcmp(op,"click") && fields>=4 && control && get(control,0x3f0)) {
                         if(form_id==5 && b>=1 && b<=3) {
-                            Critical check=(Critical)ee_sym("?Check@UIRadioButton@@UEAAXXZ");
+                            Critical check=(Critical)ee_sym("?Check@UIRadioButton@@QEAAXXZ");
                             if(check)check(control);
                         }
                         fire(control,0x3f0);verdict="triggered";

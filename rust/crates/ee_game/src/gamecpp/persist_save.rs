@@ -493,7 +493,7 @@ fn reload_saved_game(file: P) -> i64 {
         }
         // SAFETY: the game's preloading thread object
         crate::preload::ee_preload_wait_for_queue(unsafe { *std::ptr::addr_of!(super::globals::gDataPreLoading) });
-        h(O::WorldClear, 0, &[]);
+        super::world::clear_g_world();
         super::world::ee_gamecpp_world_start_game(hp(O::WorldAddr, 0, &[]) as *mut c_void, st as *mut c_void, true);
         super::state::ee_gamecpp_state_reset(st as *mut c_void);
     }
@@ -601,7 +601,7 @@ pub extern "C" fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void
             result = true;
             Pf(file).close();
             Pf(file).open(PS_READ);
-        } else if h(O::StrLength, message, &[]) == 0 {
+        } else if super::wstr::len(message) == 0 {
             // the generic text only when the header check left no specific one
             h(O::PsResourceStringVerify, message, &[PS_KEESL_SAVE_GAME_INVALID]);
         }
@@ -783,9 +783,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
                 let manager = super::persistent::chunk_object(c);
                 h(O::StDeleteEffects, st, &[]);
                 tail(st).mEffectManager = manager as *mut _;
-                super::state::ee_gamecpp_state_restorable_push(
-                    manager as *mut c_void, /* (its FSRestorable: the only base) */
-                );
+                super::state::restorable_push_effects(manager);
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_CAMERA => {
@@ -816,9 +814,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
             PS_TAG_ENVIRONMENT => {
                 let manager = super::persistent::chunk_object(c);
                 super::state::ee_gamecpp_state_set_environment(st as *mut c_void, manager as *mut c_void);
-                super::state::ee_gamecpp_state_restorable_push(
-                    manager as *mut c_void, /* (its FSRestorable: FSPersistent's base, the first) */
-                );
+                super::state::restorable_push_environment(manager);
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_MULTIPLAYER => {}

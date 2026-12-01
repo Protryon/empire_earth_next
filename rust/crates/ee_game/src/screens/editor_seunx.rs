@@ -603,7 +603,8 @@ pub unsafe fn compose(
         }
         EE_SCREENS_SEUN_OP_GAME_VIEW => {
             let left = if i[0] != 0 { 225.0 } else { 0.0 };
-            st(x, EE_SCREENS_SEUNX_GAME_VIEW, 0, 0, [0; 4], [left, 0.0, 1024.0, 606.0]);
+            let right = crate::screens::editor_form::editor_width();
+            st(x, EE_SCREENS_SEUNX_GAME_VIEW, 0, 0, [0; 4], [left, 0.0, right, 606.0]);
             on(x, EE_SCREENS_SEUNX_CLEAR_B529066, 0);
             on(x, EE_SCREENS_SEUNX_CLEAR_FOLLOWING, 0);
             on(x, EE_SCREENS_SEUNX_CLEAR_B529068, 0);

@@ -172,7 +172,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwGatherStorage: return P64(((EEUGRust*)p)->GetGatherStorage());
     case O::PwCxSetPlacement: CX->mPhysicalModel.SetLocation(*(GETransformation*)a[0]);
         break;
-    case O::PwComplexCreate: return P64(EEComplexUnit::Create());
+    case O::PwComplexCreate: return P64(reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f))));
     case O::PwCxInitUnit: CX->EEUnit::Init((EEUnitClass*)a[0], (EEPlayer*)a[1]);
         break;
     case O::PwUnitCreate: return P64(EEUnit::Create());
@@ -191,8 +191,8 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PphVerifyPlayerType: ESVERIFY_AT(a[0] != 0, 274);
         break;
     // (EEPHeaderOp) The header's C++ calls and members (EEPPlayerHelper.cpp's EEPHelpersOp default): one statement each
-    case O::HdrOptionsLoad: return HDR->mGameOptions.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
-    case O::HdrOptionsSave: return HDR->mGameOptions.Save(AFILE);
+    case O::HdrOptionsLoad: return ee_gamecpp_options_load(&HDR->mGameOptions, HDR->mMajorVersion, HDR->mMinorVersion, &AFILE);
+    case O::HdrOptionsSave: return ee_gamecpp_options_save(&HDR->mGameOptions, &AFILE);
     case O::HdrMediaLoad: return HDR->mMediaStrings.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     case O::HdrMediaSave: return HDR->mMediaStrings.Save(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     // (EECore10OpB8) the chunk's constructor's, destructor's, Reset's and copy's C++ (gamecpp persist_more.rs; p the chunk): one
@@ -424,7 +424,7 @@ static_assert(!std::is_polymorphic<EEPChecksum>::value && !std::is_polymorphic<E
               !std::is_polymorphic<EEPTPRestorable<EEMap> >::value, "the saved-game helpers have no vtable: the tag is the kind");
 
 static_assert(offsetof(EEPTPRestorable<EEMap>, mObject) == sizeof(void*) && offsetof(EEPTPRestorable<EEMap>, mOwned) == 2 * sizeof(void*) &&
-              offsetof(EEEffectManager, mRust) == sizeof(void*) && offsetof(EEPChecksum, mRust) == sizeof(void*) &&
+              offsetof(EEEffectManager, mRust) == 0 && offsetof(EEPChecksum, mRust) == sizeof(void*) &&
               offsetof(EEPCalamityHelper, mCalamities) == sizeof(void*) && offsetof(EEPCalamityHelper, mContagionManager) == 2 * sizeof(void*) &&
               offsetof(EEPPlayerHelper, mLocalPlayerIndex) == 4 * sizeof(void*) &&
               offsetof(EEPSaveGameHeader, mName) == 0,

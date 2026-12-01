@@ -76,9 +76,8 @@ bool EEPointUnitOrTileXY(const GE2DPoint& inPoint, EETile*& outTile, long& outX,
 // else the tile centre at its mesh height (false) (provisional name; types inferred; EEUICCommandUnits)
 class GE3DPoint;
 bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag);
-// 0x27a644 (cdecl): the flare effect at inLocation (graphic effect 0xd1 on the ground, 0xd3 on inUnit) for the
-// current player (EEOrderAtCursor, 0x2700f7; provisional name)
-void EEMakeCalamityEffect(const GE3DPoint& inLocation, EEUnit* inUnit);
+// (0x27a644 EEMakeCalamityEffect, the flare effect at a location for the current player: ee_game gamecpp
+// ee_gamecpp_make_click_effect, called directly)
 class EEComplexUnit;
 // 0x27a7f5 (cdecl): message 0x41b for the keyboard's modifier state in the game / scenario editor forms (0x27518a)
 // (provisional name)
@@ -118,9 +117,8 @@ extern GEModelManager* gModelManager;
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
 void EEBuildGate(EETileCoordinate& inTile, long inL20, long inL18, long inL1C);
 class GERectangle;
-// 0x140251 (cdecl): sets the game view rectangle (scaled to the game window unless the free camera is on); the game
-// settings pass (0, 35, 1600, 1085) (provisional name)
-void EESetGameViewRectangle(const GERectangle& inRectangle);
+// (0x140251 EESetGameViewRectangle, the game view rectangle scaled to the game window unless the free camera is on:
+// ee_game gamecpp startup.rs ee_gamecpp_startup_game_view, called directly)
 // (provisional names): what EEDataPreLoading::LoadGame (0xd439f) reads and calls
 extern unsigned long& gEffectDetail;        // 0x53089c (compared with an effect's +0x84 before it plays: a detail level? EEUCProjectile::UpdateEffects; provisional name)
 // 0x13fcda (cdecl): loads a ".wav"/".mp3" sound file (SIE SoundOver: (name, 0x31, theSample, sSoundID, 0), then
@@ -154,10 +152,8 @@ extern GEFont* gFontTahoma12;
 extern GEFont* gFontTahoma14;
 extern GEFont* gFontTahoma16;
 
-// 0x13f736 (cdecl; Empire Earth.cpp): a checksum of the file inFile in inDirectory (EECampaignEditorBehavior::Reset
-// compares it with the archived scenario's byte sum; name and the third argument provisional name)
-class FSFileSpec;
-unsigned long EEGetFileChecksum(FSFileSpec& inDirectory, const UString& inFile, long inUseFileTimes);
+// (0x13f736 EEGetFileChecksum, a byte sum of the files matching a pattern in a directory: ee_game gamecpp
+// ee_gamecpp_entry_file_checksum, called directly)
 
 // Actual existing global531940, original main definition and GamePage reads.
 class GEFont;

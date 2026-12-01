@@ -29,6 +29,7 @@
 #include "ee/wonapi/WONLobbyResource.h"
 #include "rust/won_gui/layoutobj.h"
 #include "rust/won_gui/cfgkind.h"
+#include "rust/won_gui/compmade.h"  // the made classes the game's statements test
 #include "rust/won_gui/cfgtab.h"
 #include "rust/won_gui/cfgset.h"
 #include "rust/won_gui/guiconf.h"

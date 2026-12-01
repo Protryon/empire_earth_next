@@ -664,10 +664,20 @@ pub extern "C" fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -
         r = f.read_long(&mut ef(m).mInterval);
         r == 0
     } && {
-        r = h(O::DeColorLoad, unsafe { &raw mut (*super::records::env_fields(m)).mC24 } as P, &[pa(f.0)]);
+        r = unsafe {
+            ee_render::geval::values::ee_ge_color_load(
+                (&raw mut (*super::records::env_fields(m)).mC24).cast(),
+                f.0 as *mut c_void,
+            )
+        } as _;
         r == 0
     } && {
-        r = h(O::DeColorLoad, unsafe { &raw mut (*super::records::env_fields(m)).mC18 } as P, &[pa(f.0)]);
+        r = unsafe {
+            ee_render::geval::values::ee_ge_color_load(
+                (&raw mut (*super::records::env_fields(m)).mC18).cast(),
+                f.0 as *mut c_void,
+            )
+        } as _;
         r == 0
     } {
         r = f.read_ulong(&mut ef(m).mL50);
@@ -676,8 +686,7 @@ pub extern "C" fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -
 }
 
 /// `RepairPointers`: the loaded storms reconnected, the ones that fail deleted; 0.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_env_repair(manager: *mut c_void) -> c_long {
+pub fn ee_gamecpp_env_repair(manager: *mut c_void) -> c_long {
     let m = manager as P;
     let mut i = storms(m) - 1;
     while i >= 0 {
@@ -727,10 +736,20 @@ pub extern "C" fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -
         r = f.write_long(ef(m).mInterval);
         r == 0
     } && {
-        r = h(O::DeColorSave, unsafe { &raw mut (*super::records::env_fields(m)).mC24 } as P, &[pa(f.0)]);
+        r = unsafe {
+            ee_render::geval::values::ee_ge_color_save(
+                (&raw mut (*super::records::env_fields(m)).mC24).cast(),
+                f.0 as *mut c_void,
+            )
+        } as _;
         r == 0
     } && {
-        r = h(O::DeColorSave, unsafe { &raw mut (*super::records::env_fields(m)).mC18 } as P, &[pa(f.0)]);
+        r = unsafe {
+            ee_render::geval::values::ee_ge_color_save(
+                (&raw mut (*super::records::env_fields(m)).mC18).cast(),
+                f.0 as *mut c_void,
+            )
+        } as _;
         r == 0
     } {
         r = f.write_ulong(ef(m).mL50);

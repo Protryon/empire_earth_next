@@ -415,6 +415,11 @@ pub extern "C" fn ee_gamecpp_world_destroy(w: *mut c_void) {
     h(O::WDeleteCalamityHelper, w, &[]);
 }
 
+/// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
+pub fn clear_g_world() {
+    ee_gamecpp_world_clear(core::ptr::addr_of_mut!(super::global_objects::gWorld).cast());
+}
+
 /// EEWorld::Clear: tears down the current game (the end statistics, the media, every unit, ghost, effect, calamity
 /// and manager, the minimap and active lists; campaign games back to the campaign screen).
 #[no_mangle]
@@ -457,7 +462,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     let n = num_players(w);
     for i in 1..n {
         let pi = player(w, i);
-        if pi == 0 || !((pfields(pi).mHackUnitClass as u64) < h(O::DcClassCount, 0, &[]) as u64) {
+        if pi == 0 || !((pfields(pi).mHackUnitClass as u64) < crate::tech_tree::objects::class_count() as u64) {
             continue;
         }
         for j in 1..n {
@@ -948,7 +953,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     h(O::PathReset, 0, &[]);
     progress(25);
     if (wf(w).mEnvironmentManager as P) != 0 {
-        let enabled = super::records::settings().mDisplayWeatherEffects && h(O::DcMultiplayer, 0, &[]) == 0;
+        let enabled = super::records::settings().mDisplayWeatherEffects && !super::cheats::multiplayer_session();
         h(O::EnvSetEnabled, wf(w).mEnvironmentManager as P, &[enabled as i64]);
     }
     if (wf(w).mEnvironmentManager as P) != 0 {
@@ -1090,7 +1095,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
         }
         h(O::TechApplySaved, tree, &[]);
         let mut k: i64 = 0;
-        while k < h(O::DcClassCount, 0, &[]) {
+        while k < crate::tech_tree::objects::class_count() {
             let upgrade = ee_sim::units::player_upgrades::at(pl as u64, k as usize) as P;
             if upgrade == 0 {
                 k += 1;
@@ -1210,7 +1215,7 @@ pub extern "C" fn ee_gamecpp_world_unload_media(w: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_pause(pause: bool) -> c_long {
     let running =
-        h(O::CommIsServer, 0, &[]) != 0 && h(O::CommCTsProcessed, 0, &[]) > 0 && h(O::DcMultiplayer, 0, &[]) == 0;
+        h(O::CommIsServer, 0, &[]) != 0 && h(O::CommCTsProcessed, 0, &[]) > 0 && !super::cheats::multiplayer_session();
     if !running {
         return 0;
     }

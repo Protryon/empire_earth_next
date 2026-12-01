@@ -75,9 +75,9 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UnPosition: UN->GetPosition(PT(0));
         break;
     case O::UnGetModel: return P64(UN->GetModel());
-    case O::UnKill: UN->Kill(a[0] != 0, a[1] != 0, a[2] != 0);
+    case O::UnKill: ee_units_unit_call(EE_UNITS_VC_KILL, UN, (a[0] != 0) | (a[1] != 0) << 1 | (a[2] != 0) << 2, 0, 0, 0);
         break;
-    case O::UnTakeHit: UN->TakeHit((EEUnit*)a[0], (long)a[1], (unsigned long)a[2], (long)a[3]);
+    case O::UnTakeHit: ee_units_eu_take_hit(UN, (EEUnit*)a[0], (long)a[1], (uint32_t)(unsigned long)a[2], (long)a[3]);
         break;
     case O::UnTechNode: return P64(UN->GetTechTreeNode());
     case O::UnCastComplex: return P64(EEUnitCast<EEComplexUnit>(UN));
@@ -92,13 +92,13 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxClearGoals: ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, CX, (long)a[0], 0, 0);
         break;
-    case O::CxSetDisabled: CX->SetDisabled(a[0] != 0, (long)a[1]);
+    case O::CxSetDisabled: ee_units_cu_body(EE_UNITS_CU_DO_SET_DISABLED, CX, a[0] != 0, (long)a[1], 0);
         break;
     case O::CxStartAction: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, CX, (long)a[0], 0, 0);
         break;
     case O::CxHalt: ee_units_cu_body(EE_UNITS_CU_DO_HALT, CX, 0, 0, 0);
         break;
-    case O::CxSetBuilt: CX->SetBuilt((long)a[0], (long)a[1], (long)a[2]);
+    case O::CxSetBuilt: ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, CX, ((long)a[0]), ((long)a[1]), ((long)a[2]));
         break;
     case O::CxSetIsTinted: CX->SetIsTinted(a[0] != 0);
         break;
@@ -108,11 +108,11 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxSetOpenFraction: CX->SetOpenFraction(f[0]);
         break;
-    case O::CxGetEffect: return CX->GetEffect((long)a[0], *(EEGraphicEffect**)a[1]);
+    case O::CxGetEffect: return ee_units_cu_body(EE_UNITS_CU_DO_GET_EFFECT, CX, (long)a[0], (int64_t)(uintptr_t)(EEGraphicEffect**)a[1], 0) != 0;
     case O::CxIsCarried: return CX->IsCarried();
     case O::CxOutermostCarrier: return P64((EEComplexUnit*)ee_units_cu_outermost_carrier(CX));
     case O::CxWaypointCount: return (int64_t)CX->mWaypoints.size();
-    case O::CxNextWaypoint: return CX->NextWaypoint();
+    case O::CxNextWaypoint: return ee_units_waypoints_next((uint64_t)(uintptr_t)CX);
     case O::CxGetPathStart: return (long)ee_units_waypoints_start(CX->mWaypoints.mList, &(PT(0)).mX, (float*)a[1]);
     case O::CxDropPath: ee_units_waypoints_drop((uint64_t)(uintptr_t)CX);
         break;
@@ -127,7 +127,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxSetGoal: ee_units_unit_set_goal((uint64_t)(uintptr_t)CX, (uint64_t)(uintptr_t)((EEUnitGoal*)a[0]), a[1] != 0, (int32_t)((long)a[2]));
         break;
-    case O::CxSetVelocity: CX->SetVelocity(f[0]);
+    case O::CxSetVelocity: ee_units_cu_set_velocity(CX, CX, f[0]);
         break;
     case O::CxSetProjectileStart: CX->SetProjectileStart(PT(0));
         break;
@@ -143,9 +143,9 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::PlayUnitEffect: ee_units_ucp_call(EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT, NULL, CX, 0, (long)a[0]);
         break;
-    case O::CxSightOffHere: CX->SightOffHere();
+    case O::CxSightOffHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, CX, 0, 0, 0, 0);
         break;
-    case O::CxSightOnHere: CX->SightOnHere();
+    case O::CxSightOnHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, CX, 0, 0, 0, 0);
         break;
     case O::CxSetSight: CX->SetSight(f[0]);
         break;
@@ -169,7 +169,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UcIsLandBuilding: return UC->IsLandBuilding();
     case O::UcGroundLocation: ee_units_uck_dispatch(EE_UNITS_BODY_GROUND_LOCATION, UC, NULL, 0, 0, 0, &(PT(0)).mX);
         break;
-    case O::UcCreateUnit: return P64(UC->CreateUnit((long)a[0], (long)a[1], (long)a[2], a[3] != 0, (EEUnit*)a[4]));
+    case O::UcCreateUnit: return P64((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, UC, NULL, EEUnitClass::H(((EEUnit*)a[4])), (int64_t)(uint32_t)((long)a[0]) | (int64_t)((uint64_t)(uint32_t)((long)a[1]) << 32), (int64_t)((long)a[2]) * 2 + (a[3] != 0), NULL));
     case O::UcPlayCreationEffect: UC->PlayCreationEffect((EEComplexUnit*)a[0]);
         break;
     case O::UcLastLinkedCarrier: return P64(UC->GetLastLinkedCarrier((EEComplexUnit*)a[0]));
@@ -291,7 +291,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::FnSetEffect3: ((EEContagionFunctor*)p)->mEffect3 = (EEGraphicEffect*)a[0];
         break;
-    case O::UcCreateUnitAt: return P64(UC->CreateUnitAt(TR(0), (long)a[1], 0, NULL));
+    case O::UcCreateUnitAt: return P64((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, UC, NULL, EEUnitClass::H(NULL), (int64_t)EEUnitClass::H(&(TR(0))), (int64_t)((long)a[1]) * 2 + 0, NULL));
     case O::EffGet: return P64(gWorld.mEffectManager->GetEffect(EEEffectHandle{(uint32_t)a[0]}));
     case O::EffKindOf: return ((EEEffect*)p)->GetKind();
     case O::EffFinishDamaged: ((EEEffect*)p)->mRecord->damaged.finished = true;   // the damage controller (0x3e, on EEE2DRust)
@@ -354,7 +354,7 @@ extern "C" double ee_gamecpp_f(EeGameCpp inOp, uintptr_t p, const int64_t* a, co
     switch (inOp) {
     case O::CxEffectHeight: return ee_units_cu_more(EE_UNITS_CUM_DO_EFFECT_HEIGHT, CX, a[0] != 0, 0, 0, 0.0f, 0.0f, 0.0f, NULL, NULL);
     case O::CxMaxVelocity: return CX->GetMaxVelocity();
-    case O::UcHeightAt: return UC->GetHeightAt((EEComplexUnit*)a[0], PT(1));
+    case O::UcHeightAt: return ee_units_ucn_height_at(EEUnitClass::H(UC), EEUnitClass::H(((EEComplexUnit*)a[0])), (PT(1)).mX, (PT(1)).mY, (PT(1)).mZ);
     case O::TileHeight: return ((EEMapTile*)p)->mHeight;
     case O::MeshZ: return ::gWorld.mMap->mTerrainMesh.GetMeshZ(f[0], f[1]);
     case O::MeshGetZ: return ::gWorld.mMap->mTerrainMesh.GetZ((long)a[0], (long)a[1]);
@@ -364,7 +364,7 @@ extern "C" double ee_gamecpp_f(EeGameCpp inOp, uintptr_t p, const int64_t* a, co
     case O::SoVolume: return ((EESoundObject*)p)->GetVolume();
     case O::GeModelRadius: return ((GEModel*)p)->GetBoundingRadius((unsigned long)a[0]);
     case O::GfxEffectSize: return ((EEGraphicEffect*)p)->GetSize();
-    case O::UcInnerSphere: return UC->GetInnerCollisionSphere();
+    case O::UcInnerSphere: return UC->mInnerCollisionSphere;
     case O::UnStatsAttack: return UN->mStats->GetAttack();
     case O::VariantQuakeFactor: return EEGameVariant::GetGameVariant((long)a[0])->GetEarthquakeDamageFactor();
     default: return EEWorldOpF(inOp, p, a, f);

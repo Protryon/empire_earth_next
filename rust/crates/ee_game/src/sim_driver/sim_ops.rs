@@ -262,7 +262,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             unsafe { sys::ee_units_lf_can_heal(p as u64, a[0] as u64) };
             0
         }
-        O::ClassCount => gc::h(gc::O::DcClassCount, 0, &[]),
+        O::ClassCount => crate::tech_tree::objects::class_count(),
         O::ClassCreateUnit => {
             let xy = i64::from(a[0] as u32) | (i64::from(a[1] as u32) << 32);
             let player = a[2] as c_ulong as c_long as i64;
@@ -295,7 +295,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             let physics = gc::globals::get!(gPhysics);
             crate::physics::ee_physics_out_of_synch_checksum(physics, false, a[0] as c_ulong) as i64
         }
-        O::DmPhysSeed => gc::h(gc::O::EwPhysicsSeed, 0, &[]) as u32 as i64,
+        O::DmPhysSeed => crate::gamecpp::stats_capture::physics_seed() as i64,
         O::DmUnitChecksum => {
             // the virtual GetChecksum: EEComplexUnit's (its Rust body), 0 for a plain EEUnit
             let c = gc::h(gc::O::FxDynComplex, p, &[]) as usize;

@@ -7252,7 +7252,7 @@ constexpr static const uint32_t EE_SCREENS_SETSX_REDRAW_ALL = 439;
 
 constexpr static const uint32_t EE_SCREENS_SETSX_ALL_DIRTY = 440;
 
-/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, 1023, 606) into the kept clip
+/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, width - 1, 606) into the kept clip
 /// (whether they meet); the editor's `UIForm::DrawBackground(its panel background, the clip, 256 x 256, the
 /// panel)`.
 constexpr static const uint32_t EE_SCREENS_SETSX_WAS_UI_HIDDEN = 441;

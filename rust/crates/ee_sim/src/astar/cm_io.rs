@@ -143,6 +143,12 @@ pub(crate) unsafe fn forest<'a>(h: u64) -> &'a mut EeAStarForestRecord {
     rec(h, layout().forest)
 }
 
+/// The forest `h`'s `GetResourceKind()` (game core 24: was the ambient host's `EaForestKind` case).
+pub fn forest_resource_kind(h: u64) -> std::ffi::c_long {
+    // SAFETY: a live forest of the continent manager
+    unsafe { forest(h).resource_kind as std::ffi::c_long }
+}
+
 pub(crate) unsafe fn hill<'a>(h: u64) -> &'a mut EeAStarHillRecord {
     rec(h, layout().hill)
 }

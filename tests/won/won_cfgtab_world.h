@@ -360,6 +360,8 @@ template<class T> T SafeConfigGetComponent(Component* c, const char* name)
     if (c == NULL || !(c->mask & bit)) throw ConfigObjectException(std::string("Invalid ") + name);
     return (T)c;
 }
+static Component* SafeConfigGetMade(Component* c, EeWonMadeClass, const char* name) { return SafeConfigGetComponent<Component*>(c, name); }
+static Component* WONMadeCast(Component* c, EeWonMadeClass) { return c; } // (the game's made-class test: any stand-in)
 
 // The reads: a cursor over the value text. A token runs to the next comma (or whitespace for a flag); a token
 // starting with '!' makes a read throw.
