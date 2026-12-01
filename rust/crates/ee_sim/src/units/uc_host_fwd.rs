@@ -511,12 +511,17 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 (*cx(other)).mLauncherClass = class as usize as *mut _;
                 0
             }
+            // SetHeight: written only when it compares unequal (a -0.0 keeps a 0.0's bits, as the C++ setter did)
             EE_UNITS_UC_SET_HEIGHT_OF => {
-                (*cx(other)).mHeight = f[0];
+                if (*cx(other)).mHeight != f[0] {
+                    (*cx(other)).mHeight = f[0];
+                }
                 0
             }
             EE_UNITS_UC_R_SET_HEIGHT => {
-                (*cx(unit)).mHeight = f[0];
+                if (*cx(unit)).mHeight != f[0] {
+                    (*cx(unit)).mHeight = f[0];
+                }
                 0
             }
             EE_UNITS_UCB_SET_GATE_DIRECTION_OF => {
@@ -666,8 +671,12 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 }
                 0
             }
+            // SetProjectileStart: written only when a coordinate compares unequal (GE3DPoint's operator!=)
             EE_UNITS_UC_SET_PROJECTILE_START => {
-                (*cx(other)).mProjectileStart = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
+                let s = &mut (*cx(other)).mProjectileStart;
+                if s.x != f[0] || s.y != f[1] || s.z != f[2] {
+                    *s = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
+                }
                 0
             }
             EE_UNITS_UC_IS_FOUNDATION => {
