@@ -119,7 +119,6 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
 #define FILE_ (*(FSFile*)p)
 #define VERSION (unsigned long)a[0], (unsigned long)a[1]
 #define UNIT ((EEUnit*)p)
-#define RTS ((RTSUnit*)p)
 #define CX ((EEComplexUnit*)p)
 #define PL ((EEPlayer*)p)
 #define FOREST ((EEAIForest*)p)
@@ -133,8 +132,6 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
 #define CALAMITIES (*(std::vector<EECalamity*>*)p)
 #define CAFILE (*(FSFile*)a[2])
 #define SPEC ((FSFileSpec*)p)
-#define CHUNKS (*(std::vector<FSChunk>*)p)
-#define CHUNK ((FSChunk*)p)
 #define SPECS (*(std::vector<FSFileSpec>*)p)
 #define WSTRS (*(std::vector<UWideString>*)p)
 #define WSTR (*(UWideString*)p)
@@ -183,7 +180,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PwRegisterUnit: ee_rts_unit_registry(static_cast<RTSUnit*>(UNIT), static_cast<RTSUnit*>(UNIT), true);
         break;
-    // (EEPMultiplayerOp) The multiplayer state's C++ calls (EEPSaveGameHeader.cpp's EEPHeaderOp default): one statement each
     // (EEPHelpersOp) The saved players' C++ calls and members (EEGameStateLoader.cpp's EEPLoaderOp default): one statement each
     case O::PphPush: PPH->mPlayers.push_back((EEPlayer*)a[0]);
         break;
@@ -199,10 +195,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::HdrOptionsSave: return HDR->mGameOptions.Save(AFILE);
     case O::HdrMediaLoad: return HDR->mMediaStrings.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     case O::HdrMediaSave: return HDR->mMediaStrings.Save(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
-    // (EEPChecksumOp) The checksum's C++ calls and members (EEPCalamityHelper.cpp's EEPCalamityOp default; the end of lane C): one
-    // statement each
-    // (EECore11OpC8) the scenario extension's text (gamecpp persist_text.rs; EETechTree.cpp's EECore11OpC7 default)
-    // (EEPLoaderOp) The loader's C++ (EEPWorldHelper.cpp's EEPWorldOp default): one statement each
     // (EECore10OpB8) the chunk's constructor's, destructor's, Reset's and copy's C++ (gamecpp persist_more.rs; p the chunk): one
     // statement each
     case O::PchClearContagion: delete std::exchange(PCH->mContagionManager, nullptr);
@@ -303,19 +295,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsSpecSetFile: SPEC->SetFile(*(const UString*)a[0]);
         break;
-    case O::PsChunksNew: return P64(new std::vector<FSChunk>);
-    case O::PsChunksDelete: delete &CHUNKS;
-        break;
-    case O::PsChunksResize: CHUNKS.resize((size_t)a[0]);
-        break;
-    case O::PsChunksClear: CHUNKS.clear();
-        break;
-    case O::PsChunkSavePersistent: return CHUNKS[a[0]].SavePersistentToChunk((unsigned long)a[1], (unsigned long)a[2], (EEPersistent*)a[3]);
-    case O::PsChunkSaveToFile: return CHUNKS[a[0]].SaveChunkToFile(*(FSFile*)a[1]);
-    case O::PsChunkNew: return P64(new FSChunk);
-    case O::PsChunkDelete: delete CHUNK;
-        break;
-    case O::PsChunkLoadFromFile: return CHUNK->LoadChunkFromFile(*(FSFile*)a[0]);
     case O::PsMemFileNew: return P64(new FSMemoryFile(0x400, true, 1000));
     case O::PsMemFileNew1000: return P64(new FSMemoryFile(1000, true, 1));
     case O::PsMemFileDelete: delete MEM;
@@ -447,6 +426,6 @@ static_assert(!std::is_polymorphic<EEPChecksum>::value && !std::is_polymorphic<E
 static_assert(offsetof(EEPTPRestorable<EEMap>, mObject) == sizeof(void*) && offsetof(EEPTPRestorable<EEMap>, mOwned) == 2 * sizeof(void*) &&
               offsetof(EEEffectManager, mRust) == sizeof(void*) && offsetof(EEPChecksum, mRust) == sizeof(void*) &&
               offsetof(EEPCalamityHelper, mCalamities) == sizeof(void*) && offsetof(EEPCalamityHelper, mContagionManager) == 2 * sizeof(void*) &&
-              offsetof(FSChunk, mState) == sizeof(void*) && offsetof(EEPPlayerHelper, mLocalPlayerIndex) == 4 * sizeof(void*) &&
+              offsetof(EEPPlayerHelper, mLocalPlayerIndex) == 4 * sizeof(void*) &&
               offsetof(EEPSaveGameHeader, mName) == 0,
               "the chunk records of gamecpp persistent.rs, persist_parts.rs, persist_world.rs, persist_save.rs");

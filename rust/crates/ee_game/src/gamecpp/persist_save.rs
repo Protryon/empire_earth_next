@@ -213,9 +213,29 @@ pub(super) fn set_scenario(st: P, manager: P) {
     tail(st).mScenarioManager = manager as *mut _;
 }
 
-/// An `FSChunk`'s Rust state (`mState`, after its vtable pointer; EESaveLoad.cpp's static_assert).
-fn chunk_state(chunk: P) -> *mut ee_base::fs::EeFsChunk {
-    (chunk + size_of::<usize>()) as *mut ee_base::fs::EeFsChunk
+/// An `FSChunk` the save or the load uses (player/tech round 11: its Rust state alone, was a C++ `new FSChunk` and a
+/// `std::vector<FSChunk>`), its data freed when it goes.
+struct Chunk(*mut ee_base::fs::EeFsChunk);
+
+impl Chunk {
+    fn new() -> Chunk {
+        Chunk(Box::into_raw(Box::new(ee_base::fs::EeFsChunk::new())))
+    }
+    /// `LoadChunkFromFile(file)`.
+    fn load_from_file(&self, file: P) -> i64 {
+        // SAFETY: the chunk's own state, a live C++ file
+        unsafe { ee_base::fs::ffi::ee_fs_chunk_load_from_file(self.0, file as *mut c_void) as i64 }
+    }
+}
+
+impl Drop for Chunk {
+    fn drop(&mut self) {
+        // SAFETY: made by `new`, freed once
+        unsafe {
+            (*self.0).free();
+            drop(Box::from_raw(self.0));
+        }
+    }
 }
 
 /// A saved-game persistent deleted by kind (none for 0).
@@ -227,25 +247,28 @@ fn delete_persistent(item: P) {
 /// WriteSaveGameChunks: each listed chunk written to a file; on success the chunks deleted and the list emptied; the
 /// first error.
 fn write_chunks(list: &mut Vec<P>, file: P) -> i64 {
-    let chunks = owned(O::PsChunksNew, O::PsChunksDelete);
-    let n = list.len() as i64;
-    h(O::PsChunksResize, chunks.0, &[n]);
+    let chunks: Vec<Chunk> = list.iter().map(|_| Chunk::new()).collect();
     let mut r = PF_OK;
-    let mut i = 0;
-    while i < n && r == PF_OK {
-        r = h(O::PsChunkSavePersistent, chunks.0, &[i, major(), minor(), pa(list[i as usize])]);
+    for (chunk, &item) in chunks.iter().zip(list.iter()) {
+        // SAFETY: the chunk's own state, a live persistent of the list (the prototypes registered kFSCppCalls)
+        r = unsafe {
+            ee_base::fs::cppobj::ee_fs_chunk_save_persistent(chunk.0, major() as c_ulong, minor() as c_ulong, item as *mut c_void)
+        } as i64;
         if r != PF_OK {
             break;
         }
-        r = h(O::PsChunkSaveToFile, chunks.0, &[i, pa(file)]);
-        i += 1;
+        // SAFETY: as above; a live C++ file
+        r = unsafe { ee_base::fs::ffi::ee_fs_chunk_save_to_file(chunk.0, file as *mut c_void) } as i64;
+        if r != PF_OK {
+            break;
+        }
     }
     if r == PF_OK {
         for item in list.drain(..) {
             delete_persistent(item);
         }
     }
-    h(O::PsChunksClear, chunks.0, &[]);
+    drop(chunks);
     r
 }
 
@@ -597,19 +620,19 @@ fn check_header(header: P, message: P, file: P) -> bool {
             if [1, 2, 3, 4, 5, 6, 7, 10, 11].iter().all(|&t| count(t) == 1) {
                 let mut i = 0;
                 while i < tags.len() && err == PF_OK {
-                    let chunk = owned(O::PsChunkNew, O::PsChunkDelete);
+                    let chunk = Chunk::new();
                     // SAFETY: the chunk's live state, a live file
                     err =
-                        unsafe { ee_base::fs::ffi::ee_fs_chunk_load_header(chunk_state(chunk.0), file as *mut c_void) }
+                        unsafe { ee_base::fs::ffi::ee_fs_chunk_load_header(chunk.0, file as *mut c_void) }
                             as i64;
                     if err == PF_OK {
                         let mut size: c_ulong = 0;
                         // SAFETY: as above
-                        if unsafe { ee_base::fs::ffi::ee_fs_chunk_size(chunk_state(chunk.0), &mut size) } {
+                        if unsafe { ee_base::fs::ffi::ee_fs_chunk_size(chunk.0, &mut size) } {
                             if size as u64 <= 0x8000_0000 {
                                 // SAFETY: as above
                                 err = unsafe {
-                                    ee_base::fs::ffi::ee_fs_chunk_skip(chunk_state(chunk.0), file as *mut c_void)
+                                    ee_base::fs::ffi::ee_fs_chunk_skip(chunk.0, file as *mut c_void)
                                 } as i64;
                             } else {
                                 err = 0xe;
@@ -719,13 +742,13 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
 
 /// ReadPersistent: the next chunk of a saved game and its persistent object made; the read error.
 fn read_persistent(file: P, out: &mut P) -> i64 {
-    let chunk = owned(O::PsChunkNew, O::PsChunkDelete);
+    let chunk = Chunk::new();
     *out = 0;
-    let mut r = h(O::PsChunkLoadFromFile, chunk.0, &[pa(file)]);
+    let mut r = chunk.load_from_file(file);
     if r == PF_OK {
         // SAFETY: the chunk's live state, a writable out value
         r = unsafe {
-            ee_base::fs::cppobj::ee_fs_chunk_load_persistent(chunk_state(chunk.0), out as *mut P as *mut *mut c_void)
+            ee_base::fs::cppobj::ee_fs_chunk_load_persistent(chunk.0, out as *mut P as *mut *mut c_void)
         } as i64;
     }
     r
@@ -905,14 +928,14 @@ pub extern "C" fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long
             let legacy = r == PF_OK && !ee_sim::save_versions::EESaveTextIsUtf8(hmaj, hmin);
             ee_base::ustring::ee_ustring_set_legacy_text_load(legacy);
             for &t in &tags {
-                let chunk = owned(O::PsChunkNew, O::PsChunkDelete);
+                let chunk = Chunk::new();
                 if t == tag {
-                    r = h(O::PsChunkLoadFromFile, chunk.0, &[pa(memory.0)]);
+                    r = chunk.load_from_file(memory.0);
                     if r == PF_OK {
                         // SAFETY: as read_persistent's
                         r = unsafe {
                             ee_base::fs::cppobj::ee_fs_chunk_load_persistent(
-                                chunk_state(chunk.0),
+                                chunk.0,
                                 out as *mut *mut c_void,
                             )
                         } as i64;
@@ -920,7 +943,7 @@ pub extern "C" fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long
                     break;
                 }
                 // SAFETY: the chunk's live state, the live memory file
-                unsafe { ee_base::fs::ffi::ee_fs_chunk_skip(chunk_state(chunk.0), memory.0 as *mut c_void) };
+                unsafe { ee_base::fs::ffi::ee_fs_chunk_skip(chunk.0, memory.0 as *mut c_void) };
             }
             ee_base::ustring::ee_ustring_set_legacy_text_load(false);
         }
