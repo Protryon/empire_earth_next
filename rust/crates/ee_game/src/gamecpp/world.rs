@@ -426,6 +426,8 @@ pub fn clear_g_world() {
 pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     let w = w as P;
     wf(w).mClearing = true;
+    // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
+    ee_sim::units::ffi::ee_units_world_clearing(true);
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(w);
         h(O::PickerLock, 0, &[]);
@@ -458,7 +460,11 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     h(O::WDeleteScenario, w, &[]);
     wf(w).mScenarioManager = core::ptr::null_mut();
     ee_sim::app::teams_ffi::ee_app_teams_clear();
-    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_destroy_all(hp(O::CalamityManager, 0, &[]) as *mut c_void);
+    if super::calamity_objects::calamity_manager() != 0 {
+        super::calamity_objects::ee_gamecpp_calamity_destroy_all(
+            super::calamity_objects::calamity_manager() as *mut c_void
+        );
+    }
     let n = num_players(w);
     for i in 1..n {
         let pi = player(w, i);
@@ -500,6 +506,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
         h(O::WonNetClearGameList, 0, &[]);
     }
     crate::screens::civ_whole::free_editable();
+    ee_sim::units::ffi::ee_units_world_clearing(false);
     wf(w).mClearing = false;
 }
 
@@ -969,15 +976,14 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         h(O::EnvFnE123D, wf(w).mEnvironmentManager as P, &[]);
     }
     h(O::WSetCalamityHelper, w, &[pa(sf(st).mCalamityHelper as P)]);
-    let calamities = hp(O::WCalamityList, w, &[]);
-    if calamities != 0 {
-        let (major, minor) = (sf(st).mMajorVersion as c_ulong, sf(st).mMinorVersion as c_ulong);
-        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_restore(
-            hp(O::CalamityManager, 0, &[]) as *mut c_void,
-            major,
-            minor,
-            calamities as *mut c_void,
-        );
+    let helper = sf(st).mCalamityHelper as P;
+    if super::persist_parts::pch(helper).calamities != 0 {
+        // SAFETY: the live state's versions
+        let (major, minor) = unsafe {
+            let v = &*super::records::state_fields(st);
+            (v.mMajorVersion as c_ulong, v.mMinorVersion as c_ulong)
+        };
+        super::calamity_objects::calamity_restore(major, minor, helper);
     }
     progress(26);
     h(O::StReadUnlock, st, &[]);
@@ -1358,7 +1364,11 @@ pub extern "C" fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
 pub extern "C" fn ee_gamecpp_world_reset(w: *mut c_void) {
     let w = w as P;
     h(O::EffClearEffects, wf(w).mEffectManager as P, &[]);
-    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_destroy_all(hp(O::CalamityManager, 0, &[]) as *mut c_void);
+    if super::calamity_objects::calamity_manager() != 0 {
+        super::calamity_objects::ee_gamecpp_calamity_destroy_all(
+            super::calamity_objects::calamity_manager() as *mut c_void
+        );
+    }
     h(O::WSetCalamityHelper, w, &[pa(hp(O::NewCalamityHelper, 0, &[]))]);
     ee_gamecpp_world_remove_all_units(w as *mut c_void);
     h(O::WDeleteScenario, w, &[]);

@@ -872,9 +872,19 @@ pub struct SaveFile {
     pub minor: u32,
 }
 
+/// A herd's file primitive over the saved game's `FSFile` (was EEPlayer.cpp's `EESaveFilePrimitive`).
+///
+/// # Safety
+/// `file` the open `FSFile`; `io` a live value.
+#[cfg(not(test))]
+unsafe extern "C" fn herd_file_primitive(file: *mut c_void, op: i32, _index: u32, io: *mut EeUnitsPlayerSaveIo) -> i32 {
+    // SAFETY: the caller's contract
+    unsafe { crate::units::save_prim::game::ee_units_save_primitive(file, op, io) }
+}
+
 /// The player `p`'s containers' operations answered from its lists (player_lists.rs; were EEPlayerSaveOperation's
-/// cases); an element's C++ operation (a herd's load and save, a patrol group's save) gets the element in `io.i`, a
-/// new herd is stored at `index`. None for the others.
+/// cases); a herd's load and save (a Rust object since player/tech round 11) and a patrol group's save get the element
+/// in `io.i`, a new herd is stored at `index`; no case needs the C++ host (`_cpp`) any more. None for the others.
 #[cfg(not(test))]
 fn lists_answer(
     p: u64,
@@ -883,7 +893,7 @@ fn lists_answer(
     io: &mut EeUnitsPlayerSaveIo,
     file: (*mut c_void, EeUnitsPlayerSaveFn),
     tree_file: SaveFile,
-    cpp: &mut dyn FnMut(i32, u32, &mut EeUnitsPlayerSaveIo) -> i32,
+    _cpp: &mut dyn FnMut(i32, u32, &mut EeUnitsPlayerSaveIo) -> i32,
 ) -> Option<i32> {
     use crate::units::player_lists::{
         player_op, unit_id, ListOp, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_SITES,
@@ -916,13 +926,23 @@ fn lists_answer(
         EE_UNITS_PLAYER_SAVE_HERDS_RESIZE => {
             player_op(p, EE_UNITS_LISTS_HERDS, ListOp::Resize(io.i as c_ulong as usize));
         }
+        // a herd made, loaded and saved (player/tech round 11: a Rust object, cp herd_game.rs; was the C++ host's)
         EE_UNITS_PLAYER_SAVE_X_HERD_NEW => {
-            cpp(op, index, io);
+            io.i = crate::cp::herd_game::new_default() as i64;
             player_op(p, EE_UNITS_LISTS_HERDS, ListOp::Set(index as usize, io.i as u64));
         }
         EE_UNITS_PLAYER_SAVE_X_HERD_LOAD | EE_UNITS_PLAYER_SAVE_HERD_SAVE => {
-            io.i = at(EE_UNITS_LISTS_HERDS) as i64;
-            return Some(cpp(op, index, io));
+            let h = at(EE_UNITS_LISTS_HERDS);
+            let (o, f) = (h as usize as *mut c_void, crate::cp::herd_game::ee_cp_herd_record(h));
+            let (ctx, major, minor) = (tree_file.file as *mut c_void, tree_file.major, tree_file.minor);
+            // SAFETY: the player's live herd; the saved game's open FSFile
+            return Some(unsafe {
+                if op == EE_UNITS_PLAYER_SAVE_HERD_SAVE {
+                    crate::cp::herd_game::ee_cp_herd_save(o, f, major, minor, ctx, herd_file_primitive)
+                } else {
+                    crate::cp::herd_game::ee_cp_herd_load(o, f, major, minor, ctx, herd_file_primitive)
+                }
+            });
         }
         EE_UNITS_PLAYER_SAVE_PATROL_SAVE => {
             io.i = at(EE_UNITS_LISTS_PATROLS) as i64;

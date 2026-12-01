@@ -8,6 +8,7 @@ use std::mem::ManuallyDrop;
 use std::ptr::null_mut;
 
 use super::unit_fields::*;
+use crate::tech::calamity_record::{EeCalamityArray, EeCalamityClassArray, EeCxxCalamity, EeCxxCalamityClass};
 
 /// An array member's parts.
 pub trait RawArray {
@@ -109,6 +110,8 @@ raw_array!(EeUnitsLongArray, std::os::raw::c_long);
 raw_array!(EeUnitsTileArray, EeUnitsTilePoint);
 raw_array!(EeUnitsUnitArray, *mut EeCxxUnit);
 raw_array!(EeUnitsIgnoredArray, EeUnitsIgnoredTarget);
+raw_array!(EeCalamityArray, *mut EeCxxCalamity);
+raw_array!(EeCalamityClassArray, *mut EeCxxCalamityClass);
 
 /// The constructor's: every array zeroed.
 pub fn init(f: &mut EeUnitsComplexUnitFields) {

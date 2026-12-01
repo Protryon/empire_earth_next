@@ -17,7 +17,7 @@ use ee_sim::tech::ffi::{ee_calamity_start, ee_calamity_stop, ee_calamity_update,
 use super::calamity::{ee_gamecpp_calamity_call, ee_gamecpp_calamity_set_state, ee_gamecpp_calamity_state};
 use super::calamity_hosts::*;
 use super::persistent::Pf;
-use super::{h, hd, hp, Owned, O, P};
+use super::{h, hd, O, P};
 
 /// `kErrorOK`, `kErrorFailed` (lle_enums.h).
 const ERROR_OK: c_long = 0;
@@ -57,9 +57,7 @@ unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_v
         EE_CALAMITY_IO_RECTANGLE => h(either(l, O::C11CalRectLoad, O::C11CalRectSave), c, &[file]) as c_long,
         EE_CALAMITY_IO_TARGET_LOCATION => h(either(l, O::C11CalTargetLoad, O::C11CalTargetSave), c, &[file]) as c_long,
         EE_CALAMITY_IO_SHAKE_LOCATION => h(either(l, O::C11CalShakeLoad, O::C11CalShakeSave), c, &[file]) as c_long,
-        EE_CALAMITY_IO_EFFECT_GENERATION => {
-            h(either(l, O::C11CalGenerationLoad, O::C11CalGenerationSave), c, &[file]) as c_long
-        }
+        EE_CALAMITY_IO_EFFECT_GENERATION => effect_generations(c, f, l),
         EE_CALAMITY_IO_CLASS => ee_gamecpp_calamity_io_class(c as *mut c_void, f.0 as *mut c_void, l),
         EE_CALAMITY_IO_TARGET_ID => {
             *(value as *mut c_ulong) = unit_id(crate::gamecpp::records::cal_links(c).mTargetUnit as P) as c_ulong;
@@ -74,6 +72,31 @@ unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_v
         EE_CALAMITY_IO_EFFECT_HANDLE => h(either(l, O::C11CalHandleRead, O::C11CalHandleWrite), c, &[file]) as c_long,
         _ => ERROR_FAILED,
     }
+}
+
+/// The effect generations as `FSLoadVector` / `FSSaveVector` (ee/EEVectorIO.h) read and wrote them: the count, then
+/// each `long`; a load appends to the six the construction made; the last read's result, the first write error.
+fn effect_generations(c: P, f: Pf, loading: bool) -> c_long {
+    use ee_sim::world::unit_arrays::RawArray;
+    if loading {
+        let mut size: c_ulong = 0;
+        let mut result = f.read_ulong(&mut size) as c_long;
+        let mut element: c_long = 0;
+        for _ in 0..size {
+            result = f.read_long(&mut element) as c_long;
+            super::records::cal_tail(c).mEffectGeneration.push(element);
+        }
+        return result;
+    }
+    let values = super::records::cal_tail(c).mEffectGeneration.as_slice().to_vec();
+    let mut result = f.write_ulong(values.len() as c_ulong) as c_long;
+    for v in values {
+        if result != ERROR_OK {
+            break;
+        }
+        result = f.write_long(v) as c_long;
+    }
+    result
 }
 
 /// EECalamity::Load (`loading`) or Save: the calamity's record read from or written to the saved game (the class by
@@ -94,15 +117,29 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mu
     }
 }
 
+/// A class's run's host (game core round 25: Rust's; was ee/EECalamityUpdate.h's C++ `EECalamityUpdateHost`, made
+/// and deleted around each run): the class, the calamity, its class's sound and secondary sound (UpdateSound's), the
+/// last units-near search, a class step's object for its next step (the cloak's area effect), the steps' tile
+/// searches and their own unit searches.
+pub struct CalHost {
+    pub class: P,
+    pub calamity: P,
+    pub sounds: [P; 2],
+    pub units: Vec<u64>,
+    pub pending: P,
+    pub tiles: Vec<ee_sim::units::uu_tiles::Tile>,
+    pub scratch: Vec<u64>,
+}
+
 /// A class's run (`which`: ee_sim calamity_class.rs `EE_CALAMITY_RUN_*`) over its host: the class, the calamity and
-/// the two sounds in a new `EECalamityUpdateHost`, the calamity's members read before and written after.
+/// the two sounds in a new [`CalHost`], the calamity's members read before and written after.
 pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, sounds: [P; 2], elapsed: f32) -> c_long {
-    let host =
-        Owned(hp(O::C11CalHostNew, class, &[calamity as i64, sounds[0] as i64, sounds[1] as i64]), O::C11CalHostDelete);
+    let mut host =
+        CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
     // SAFETY: the live calamity; the host lives through the run
     unsafe {
         let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
-        let ffi = EeCalamityHostFfi { ctx: host.0 as *mut c_void, call: ee_gamecpp_calamity_call };
+        let ffi = EeCalamityHostFfi { ctx: &mut host as *mut CalHost as *mut c_void, call: ee_gamecpp_calamity_call };
         let r = match which {
             ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START => {
                 ee_calamity_start(params, &mut state, &ffi) as c_long
@@ -191,7 +228,7 @@ mod world {
             EE_CONTAGION_WORLD_CALAMITY_CHECKSUM => fo::ee_gamecpp_calamity_checksum(pa as *mut c_void) as i64,
             EE_CONTAGION_WORLD_CALAMITY_INDEX => ee_gamecpp_contagion_calamity_index(a),
             EE_CONTAGION_WORLD_CALAMITY_FUNCTOR => {
-                (*crate::gamecpp::kl_rec(crate::gamecpp::records::cal_links(pa).mClass as P)).mFunctor as P as i64
+                (*crate::gamecpp::records::kl_fields(crate::gamecpp::records::cal_links(pa).mClass as P)).mFunctor as P as i64
             }
             EE_CONTAGION_WORLD_CALAMITY_DUMP => {
                 fo::ee_gamecpp_calamity_dump(pa as *mut c_void, b as P as *mut c_void);

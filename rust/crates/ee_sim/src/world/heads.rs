@@ -5,14 +5,13 @@
 
 use ee_base::record_head::{
     self, EeRecordBase, NESynchronousCommunicationsHead, RecordBase, TSLockableHead, UReferenceCounterHead,
-    VTablePointer,
 };
 
 use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::cp::fields::EeCpFields;
 use crate::cp::objects::EeCpObjects;
 use crate::records::{EeClientFields, EeEnvironmentFields, EeGameStateFields, EeServerFields};
-use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks};
+use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks, EeCalamityTail};
 use ee_data::tables::EeDataTerrainFields;
 
 use crate::tech::area_effect::{
@@ -120,8 +119,8 @@ impl Default for PlayerHead {
 pub const PLAYER_SIZE: usize = std::mem::size_of::<PlayerHead>();
 
 ee_base::record_head! {
-    /// `EEComputerPlayer : EEPlayer, EeCpFields, EeCpObjects` (player/tech round 8: its records' offsets are
-    /// constants, no layout entry).
+    /// A computer player: an `EEPlayer`, then `EeCpFields` and `EeCpObjects` (player/tech round 8: its records'
+    /// offsets are constants, no layout entry; round 11: no C++ class, cp player_game.rs `ee_cp_pl_alloc` makes it).
     pub struct ComputerPlayerHead for "EEComputerPlayer" {
         head { player: PlayerHead }
         records { fields: EeCpFields, objects: EeCpObjects }
@@ -156,9 +155,10 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EECalamity : EeCalamityFields, EeCalamityLinks` (no vtable since units round 19).
+    /// `EECalamity : EeCalamityFields, EeCalamityLinks, EeCalamityTail` (no vtable since units round 19; the whole
+    /// object since game core round 25: the Rust allocates it as this head).
     pub struct CalamityHead for "EECalamity" {
-        records { fields: EeCalamityFields, links: EeCalamityLinks }
+        records { fields: EeCalamityFields, links: EeCalamityLinks, tail: EeCalamityTail }
     }
 }
 
@@ -192,9 +192,8 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EETerrainTable : EeDataTerrainFields, EeDataMediaUse` (virtual: a vtable first).
+    /// `EETerrainTable : EeDataTerrainFields, EeDataMediaUse` (no vtable since game core round 25).
     pub struct TerrainTableHead for "EETerrainTable" {
-        head { vptr: VTablePointer }
         records { fields: EeDataTerrainFields }
     }
 }
@@ -238,7 +237,6 @@ pub const HEADS: &[&[RecordBase]] = &[
     UnitClassUpgradeHead::BASES,
     PlayerHead::BASES,
     &[RecordBase { class: "EEPlayer", record: "(size)", offset: PLAYER_SIZE }],
-    ComputerPlayerHead::BASES,
     MapHead::BASES,
     TechNodeHead::BASES,
     TechTreeHead::BASES,

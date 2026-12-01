@@ -11,13 +11,11 @@
 
 #include "ee/EEPlayer.h"
 #include "ee/EEUGRust.h"
-#include "ee/EEHerd.h"
 #include "ee/EEPhysics.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEMap.h"
 #include "ee/EEWorld.h"
 #include "ee/EEGraphicObject.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EECPBehavior.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EEUnitClassKinds.h"
@@ -98,7 +96,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_FIND_DROP: return EEObj(EECombatFindDropLocation(theUnit, NULL, sCondPoint));
     case EE_UNITS_UAI_POINT: CondPoint(ioIo, sCondPoint); return 0;
     case EE_UNITS_UAI_CLEAR_POINT: sCondPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
-    case EE_UNITS_UAI_CP_RESPONSE_RANGE: ioIo->f = theUnit->mPlayer->mComputerPlayer->mMaxAttackResponseRange; return 0;
+    case EE_UNITS_UAI_CP_RESPONSE_RANGE: ioIo->f = ee_cp_pl_fields((uint64_t)(uintptr_t)theUnit->mPlayer->mComputerPlayer)->mMaxAttackResponseRange; return 0;
     case EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE: ioIo->f = gCPBehaviors[kCPBehaviorMaximumAttackResponseRange].mFloatValue; return 0;
     case EE_UNITS_UAI_VALID_TILE: return ::gWorld.mMap->mTerrainMesh.GetIsValidTile((unsigned long)inC, (unsigned long)inD);
     case EE_UNITS_UAI_STRAY: return theUnit->mPhysicalModel.GetLocation().DistanceTo(GE3DPoint((float)theUnit->mTileX + 0.5f, (float)theUnit->mTileY + 0.5f, theUnit->mHeight)) > gWorldTable.GetFloatValue(kWorldTileStrayDistance);
@@ -141,7 +139,7 @@ EEUnitClass* EEUpdateClass(void* inContext) { return EEUpdateContextOf(inContext
 extern "C" int64_t ee_units_upd_read(void* inContext, int32_t inCode)
 {
     switch (inCode) {
-    case EE_UNITS_UPD_R_ANIMAL_ON_MAP: return EEHerd::IsAnimalOnMap(EEUpdateUnit(inContext)) ? 1 : 0;
+    case EE_UNITS_UPD_R_ANIMAL_ON_MAP: return ee_cp_is_animal_on_map((uint64_t)(uintptr_t)static_cast<EEUnit*>(EEUpdateUnit(inContext))) ? 1 : 0;
     // (the plain member reads are Rust's: ee_units update_views.rs)
     case EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE: return USingleton<EECalamityManager>::GetInstance()->IsCalamityActive(0x17) ? 1 : 0;
     case EE_UNITS_UPD_R_WORK_TIME_FACTOR: return (int64_t)UFloatBits(::gWorld.GetGameVariant()->mWorkTimeFactor);
@@ -269,7 +267,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
         gDataPreLoading->PostUnloadUnitClass(ObjectOf<EEComplexUnit>(inA)->mPlayer->mPlayerID, ObjectOf<EEComplexUnit>(inA)->mUnitClass->GetUnitType());
         return 0;
     // the gather goal's
-    case EE_UNITS_GOAL_HOST_X_CP_ACTIVE_GROUP: return Handle(ObjectOf<EEComputerPlayer>(inA)->mActiveGroup);
+    case EE_UNITS_GOAL_HOST_X_CP_ACTIVE_GROUP: return Handle(ObjectOf<EEPlayer>(inA)->mActiveGroup);
     // the gathering's (world.rs: BeginGathering, Work, SearchNavalResource)
     case EE_UNITS_GOAL_HOST_X_WORK_TIME_FACTOR: ioArgs->f[0] = EEGameVariant::GetGameVariant(::gWorld.mGameOptions.mVariant)->mWorkTimeFactor; return 0;
     case EE_UNITS_GOAL_HOST_HIGH_TECH_TOOLS: return EEGetRules().Epoch(ObjectOf<EEComplexUnit>(inA)->mPlayer->mTechnologies->mCurrentEpoch).mHighTechTools;

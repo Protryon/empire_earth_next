@@ -106,10 +106,10 @@
 #include "ee/EEPathManager.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEArtificialIntelligence.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EEMiniMap.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EESaveLoad.h"
+#include "rust/sim/cp.h"
 #include "rust/game/rts.h"
 #include "lle/UIFormManager.h"
 #include "ee/EEUISCIFormManager.h"
@@ -2195,7 +2195,7 @@ extern "C" void ee_screenscpp_player_assign_herds(uint32_t inPlayer) { ee_units_
 extern "C" void ee_screenscpp_player_register_towns(uint32_t inPlayer) { ee_units_player_rest(gWorld.mPlayers[inPlayer], EE_UNITS_PLAYER_REST_REGISTER, 0, 0, 0); }
 extern "C" void ee_screenscpp_player_assign_towns(uint32_t inPlayer) { ee_units_player_areas(EEPlayerRefs(gWorld.mPlayers[inPlayer]), 4, NULL); }
 extern "C" void ee_screenscpp_player_refresh_resource_centres(uint32_t inPlayer)
-{ ee_cp_pl_refresh_resource_centers((uint64_t)(uintptr_t)static_cast<EEPlayer*>(gWorld.mPlayers[inPlayer]->mComputerPlayer)); }
+{ ee_cp_pl_refresh_resource_centers((uint64_t)(uintptr_t)gWorld.mPlayers[inPlayer]->mComputerPlayer); }
 extern "C" void ee_screenscpp_player_refresh_town_groups(uint32_t inPlayer)
 { ee_units_player_refresh_town_groups(gWorld.mPlayers[inPlayer]); }
 extern "C" void ee_screenscpp_world_options_set_map_type(EeScreensShimText inName)

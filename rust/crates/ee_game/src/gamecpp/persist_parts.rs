@@ -654,7 +654,7 @@ pub extern "C" fn ee_gamecpp_pch_load(
     let mut count: c_long = 0;
     file.read_long(&mut count);
     for _ in 0..count {
-        let calamity = hp(O::CalNewEmpty, 0, &[]);
+        let calamity = crate::gamecpp::calamity_objects::calamity_new(0, 0, false);
         // SAFETY: the new calamity and the load's file
         unsafe {
             crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(calamity as *mut c_void, file.0 as *mut c_void, true)
@@ -727,15 +727,18 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let file = Pf(file as P);
-    let active = hp(O::PchActive, 0, &[]);
+    let active = crate::gamecpp::calamity_objects::calamity_manager();
     h(O::PchVerifyActive, 0, &[(active != 0) as i64]);
     if active == 0 {
         return 0;
     }
-    let n = h(O::VecCalamitiesCount, active, &[]);
-    file.write_long(n as c_long);
-    for i in 0..n {
-        let calamity = hp(O::VecCalamityAt, active, &[i]);
+    let list = {
+        use ee_sim::world::unit_arrays::RawArray;
+        crate::gamecpp::calamity_objects::mgr(active).mCalamities.as_slice().to_vec()
+    };
+    file.write_long(list.len() as c_long);
+    for calamity in list {
+        let calamity = calamity as P;
         let mut offset: c_long = 0;
         let class = crate::gamecpp::records::cal_links(calamity).mClass as *mut c_void;
         // SAFETY: the manager, a live calamity's class, a local out

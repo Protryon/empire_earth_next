@@ -1,6 +1,7 @@
 //! The game's own bodies in Rust over the C++ objects (game core lane, round 7): each C++ call or member a body makes
 //! is one host operation ([`EeGameCpp`]), answered by a one-statement case of `ee_gamecpp` / `ee_gamecpp_f`
-//! (`src/Empire Earth/Empire Earth/EEGameOps.cpp`). The pattern of the EE-SIM driver's hosts (`sim_driver::sim_ops`):
+//! (`src/Empire Earth/Empire Earth/Empire Earth.cpp`; EEGameOps.cpp until game core round 25, whose cases
+//! went to Rust: gameops_direct.rs). The pattern of the EE-SIM driver's hosts (`sim_driver::sim_ops`):
 //! `p` the object, `a` the integer (and pointer) arguments, `f` the float arguments; a pointer is answered as an
 //! integer, a float by `ee_gamecpp_f`.
 //!
@@ -26,6 +27,7 @@
 pub mod calamity;
 pub mod calamity_capture;
 pub mod calamity_objects;
+mod gameops_direct;
 pub mod graphics;
 pub mod message;
 pub mod startup;
@@ -186,7 +188,7 @@ pub mod rast;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-/// The host operations. Each names the C++ it runs (see EEGameOps.cpp for the exact call).
+/// The host operations. Each names the C++ it runs (see Empire Earth.cpp for the exact call).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeGameCpp {
@@ -277,9 +279,6 @@ pub enum EeGameCpp {
     MeshGetZ,
     PhysGetRandom,
     PhysRandomRange,
-    ContagionHelper,
-    ContagionCreate,
-    ContagionDestroyVerify,
     AeHas,
     AeCreate,
     AeRadius,
@@ -303,19 +302,6 @@ pub enum EeGameCpp {
     ModelPart0,
     GeModelRadius,
     // ---- the calamities (p: an EECalamity*, an EECalamityClass* for the Kl ops, the host for the Host ops)
-    CalTile,
-    HostClass,
-    HostCalamity,
-    HostSound,
-    HostUnits,
-    HostUnitAt,
-    HostUnitCount,
-    HostPending,
-    HostSetPending,
-    HostTiles,
-    HostScratch,
-    VecUnitsClear,
-    SortTilesNear,
     CxIsColor,
     CxSetColor,
     // ---- the world's bodies (world.rs): EEWorld (p the world), the game state (St: p the EEGameState), the
@@ -427,7 +413,6 @@ pub enum EeGameCpp {
     UpgradeHitPoints,
     UpgradeUnitType,
     VariantFactor,
-    WCalamityList,
     WCampaignNameLength,
     WClearContinents,
     WCopyGameOptions,
@@ -457,9 +442,6 @@ pub enum EeGameCpp {
     // ---- the calamity objects' bodies (calamity_objects.rs): EECalamity, EECalamityManager (Mgr), EECalamityClass,
     // the contagion functors (Fn), the cast tests' host
     AeHas2,
-    CalDelete,
-    CalEffectGenerationZero,
-    CalNew,
     ContinentOfTile,
     EffFinishDamaged,
     EffGet,
@@ -467,35 +449,13 @@ pub enum EeGameCpp {
     FileClose,
     FileOpenRead,
     FileReadULong,
-    FnEffect1,
-    FnEffect2,
-    FnEffect3,
-    FnFields,
-    FnNew,
-    FnSetEffect1,
-    FnSetEffect2,
-    FnSetEffect3,
     GfxEffectGet,
     GfxEffectSize,
-    KlDeleteFunctor,
-    KlNew,
     MapAreaOnMap,
     MapIsEdgeTile,
     MeshIsSpaceMap,
-    MgrCalamityAt,
-    MgrCalamityCount,
-    MgrCalamityErase,
-    MgrCalamityPush,
-    MgrClassAt,
-    MgrClassCount,
-    MgrClassSet,
-    MgrClassesResize,
-    MgrDeleteCalamities,
-    MgrDeleteClasses,
     NodeReference,
-    PickUnitAtMouse,
     PlLoadClassMedia,
-    PlSetClassMedia,
     SoPlayOnce,
     SoSetParams,
     SoundObjectGet,
@@ -506,25 +466,11 @@ pub enum EeGameCpp {
     UcInnerSphere,
     UnStatsAttack,
     VariantQuakeFactor,
-    VecCalamityAt,
-    VecCalamityCount,
-    VecUnitsAt,
-    VecUnitsCount,
     VecUnitsDelete,
     VecUnitsNew,
     WorldTileBlocked,
     WorldUnit,
     // ---- the calamity capture's (calamity_capture.rs, TEST ONLY)
-    SoundObjectIndex,
-    CalamityManager,
-    MemFilePosition,
-    MemFileNewDefault,
-    CalNewEmpty,
-    CalEffectGenerationCount,
-    CalEffectGenerationAt,
-    ContagionRust,
-    EffCount,
-    EffDestroyedCount,
     // ---- the game state's bodies (state.rs; EEGameState.cpp's EEGameStateOp): St the state, Opt an
     // EEGameOptions*, OptPlayer an EEGameOptionsPlayer*
     StChecksumReset,
@@ -580,15 +526,8 @@ pub enum EeGameCpp {
     LobbyMapTypeScenDefault,
     CxSetPoolSize,
     // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
-    BehaviorAt,
-    BuildGate,
-    CanPlace,
     CivRequestUpgrades,
     CxQueueAddTime,
-    CxQueueGoal,
-    EffSetLocalTo,
-    GateFourthPart,
-    GateSecondPart,
     GoalClone,
     MainFormGroup0,
     MsgLoadSavedGame,
@@ -598,18 +537,7 @@ pub enum EeGameCpp {
     NewStartGameRecord,
     NewTimerExpiredEvent,
     PlAddEvent,
-    PlAddResource,
-    PlCivAddUpgrades,
 
-    PlFlareReceived,
-    PlTakeResource,
-    PlaceUnit,
-    PlayForLocalSelectionSound,
-    ReplaceUnit,
-    TrimAutoSaves,
-    UcAsGate,
-    UcReplantFarm,
-    UcUnloadFailedText,
     UnloadGoalTransport,
     VecCivUpgradesDelete,
     VecCivUpgradesOfMsg,
@@ -777,8 +705,6 @@ pub enum EeGameCpp {
     TileReleaseUnitListPool,
     DoppelgangerRelease,
     ReleaseUnitClasses,
-    AmbientClearSounds,
-    CalamityClassesDestroy,
     DatabaseObjectsClear,
     MusicObjectsClear,
     TargetingTableUnload,
@@ -1196,7 +1122,6 @@ pub enum EeGameCpp {
     CgFileReadLong,
     CgFileWriteLong,
     CgSetClass,
-    CgTileAddr,
     FxGeffParam2,
     //
     //
@@ -1210,9 +1135,7 @@ pub enum EeGameCpp {
     PchAt,
     PchDeleteAt,
     PchRestoreContagions,
-    PchActive,
     PchVerifyActive,
-    VecCalamitiesCount,
     PchVerifyClassIndex,
     PchContagionSave,
     PphPush,
@@ -1340,11 +1263,9 @@ pub enum EeGameCpp {
     // ---- round 9, lane D (EECore9OpD's cases)
     // the session host's C++ objects (server.rs; Empire Earth.cpp's EEGameStateOp since EEServer.cpp went)
     SsNewRecord0,
-    SsMsgQueue,
     SsNewRemovePlayer,
     SsNewBootClient,
     SsNewServerMigration,
-    SsPlNameFromMsg,
     //
     //
     // the client's bodies (server.rs; EEClient.cpp's EECore9OpD3)
@@ -1580,10 +1501,6 @@ pub enum EeGameCpp {
     // ---- round 10, lane C (EECore10OpC's cases)
     // the captures' C++ reads (civ_capture.rs, msg_capture.rs; EECivCapture.cpp, EEMessageCapture.cpp)
     // and the messages' records (mrecord.rs; EEMessageCapture.cpp)
-    LcLongVecNew,
-    LcLongVecDelete,
-    LcLongVecSize,
-    LcLongVecAt,
     //
     // ---- round 10, lane D (EECore10OpD's cases)
     // EEGameUtilities.cpp (utilities.rs)
@@ -1631,62 +1548,32 @@ pub enum EeGameCpp {
     DuServerState,
     DuNewRemoveAll,
     // EEEMStorm.cpp (weather.rs)
-    DsFields,
-    DsStorm,
-    DsRequest,
-    DsArea,
-    DsSetName,
     DsRandomPlayer,
     DsRandomTown,
     DsLargestLand,
     DsLargestAny,
     DsRandomPoint,
-    DsGoal,
     DsLargestWater,
     DsRandomCliff,
     DsRandomHill,
-    DsStart,
     DsRandomLong,
     DsPointsNew,
     DsPointsDelete,
     DsFindPath,
     DsCreateWeather,
     DsEffectReference,
-    DsEffectBounds,
-    DsSustain,
     DsCancelRequest,
     DsRequestPath,
-    DsPathClear,
-    DsPathPush,
-    DsEndEffect,
     DsEffectRelease,
-    DsPathResize,
-    DsPathPointLoad,
     DsRectLoad,
     DsPointLoad,
-    DsPathLen,
-    DsPathPointSave,
     DsRectSave,
     DsPointSave,
     DsEffectHandle,
-    DsDistance,
-    DsPopPath,
     DsMove,
     DsTileCount,
-    DsSetIntensity,
-    DsResetColor,
-    DsPathAt,
     DsCenter,
     // EEEnvironmentManager.cpp (weather.rs)
-    DeNewStorm,
-    DeStormPush,
-    DeStormCount,
-    DeStormAt,
-    DeStormErase,
-    DeStormDelete,
-    DeStormResize,
-    DeStormSet,
-    DeStormClear,
     // EECheatCodes.cpp (cheats.rs)
     // EECivilization.cpp (civilization.rs)
     // EEVCWonder.cpp (civilization.rs)
@@ -1874,7 +1761,6 @@ pub enum EeGameCpp {
     EcValidTile,
     EcVelocity,
     // EEAmbientSoundManager.cpp (ambient_io.rs)
-    EaResize,
     // EEMusicManager.cpp (music_io.rs)
     // EEGameLog.cpp (game_log.rs)
     // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)
@@ -1883,19 +1769,12 @@ pub enum EeGameCpp {
     // ---- round 11, lane C (EECore11OpC's cases)
     C11ScenarioExtension,
     C11MsgNewRecord,
-    C11UlongsCount,
-    C11UlongsAt,
-    C11PickUnits,
-    C11CalHostNew,
-    C11CalHostDelete,
     C11CalRectLoad,
     C11CalRectSave,
     C11CalTargetLoad,
     C11CalTargetSave,
     C11CalShakeLoad,
     C11CalShakeSave,
-    C11CalGenerationLoad,
-    C11CalGenerationSave,
     C11CalHandleRead,
     C11CalHandleWrite,
     C11CgText,
@@ -1946,7 +1825,7 @@ mod sys {
     use super::EeGameCpp;
 
     extern "C" {
-        // EEGameOps.cpp
+        // Empire Earth.cpp
         pub fn ee_gamecpp(op: EeGameCpp, p: usize, a: *const i64, f: *const f32) -> i64;
         pub fn ee_gamecpp_f(op: EeGameCpp, p: usize, a: *const i64, f: *const f32) -> f64;
     }
@@ -2008,6 +1887,9 @@ pub fn h(op: O, p: P, a: &[i64]) -> i64 {
 /// An operation with integer and float arguments.
 pub fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     let (ai, fi) = args(a, f);
+    if let Some(v) = gameops_direct::int(op, p, &ai, &fi) {
+        return v;
+    }
     // SAFETY: the host's operation over the C++ objects the caller holds (on the thread that owns them)
     unsafe { sys::ee_gamecpp(op, p, ai.as_ptr(), fi.as_ptr()) }
 }
@@ -2029,6 +1911,9 @@ pub fn hp(op: O, p: P, a: &[i64]) -> P {
 /// An operation answering a float (a C++ float, widened).
 pub fn hd(op: O, p: P, a: &[i64], f: &[f32]) -> f32 {
     let (ai, fi) = args(a, f);
+    if let Some(v) = gameops_direct::float(op, p, &ai, &fi) {
+        return v as f32;
+    }
     // SAFETY: as hf
     unsafe { sys::ee_gamecpp_f(op, p, ai.as_ptr(), fi.as_ptr()) as f32 }
 }
@@ -2054,12 +1939,6 @@ pub fn pa(p: P) -> i64 {
 /// `op` answers the address of a live `T` for `p`; the caller reads or writes it before its next C++ call.
 pub unsafe fn rec<T>(op: O, p: P) -> *mut T {
     hp(op, p, &[]) as *mut T
-}
-
-/// An `EECalamityClass*`'s record: its only base, at its address (no vtable since units round 19; was the KlFields
-/// cast).
-pub fn kl_rec(kl: P) -> *mut ee_sim::tech::calamity_class::EeCalamityClassFields {
-    kl as *mut _
 }
 
 /// A C++ object the Rust made (its `new` op) and deletes when it goes (its `delete` op, on the object).

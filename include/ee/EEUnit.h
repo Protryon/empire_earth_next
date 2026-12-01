@@ -20,7 +20,7 @@ class GETerrainMesh;
 #include "lle/GEPhysicalModel.h"        // EEComplexUnit+0x130 (it uses GE3DLine/GEViewport by reference)
 
 class EEComplexUnit;
-class EEHerd;                               // ee/EEHerd.h (EEComplexUnit+0x200)
+class EEHerd;                               // a herd (a Rust object: ee_sim cp herd.rs EeCpHerdObj)
 struct EEPUnitSwap;                         // ee/EEPhysics.h (ReplaceUnits)
 template <class T> class UMemoryPool;   // lle/UList.h (EEComplexUnit::sMemoryPool)
 class EEGraphicEffect;
@@ -455,7 +455,6 @@ public:
     // inline: its COMDAT 0x1cf0a2 follows its first user EETechTreeNode::GetCost (`push 1; pop eax` of an ||
     // chain) (provisional name)
     bool HasRallyPoint() { return (this->IsLandBuilding() && this->mCanSetRallyPoint) || ((this->mCategory == kUnitCategoryNavalBuilding || this->mCategory == kUnitCategorySpaceBuilding) && this->mAirTrafficType != 0) || this->mUnitType == kUnitTypeCpMissileBase; }
-    // 0x234084: plays the class's +0x94 effect on inUnit (the meteor storm's new meteor) (provisional name)
     // 0x211747: the last unit of inUnit's +0x1d0 chain; 0x211723: that unit's +0x1cc (the logic bomb; ecx unused)
     // (provisional names)
     EEComplexUnit* GetLastLinked(EEComplexUnit* inUnit);

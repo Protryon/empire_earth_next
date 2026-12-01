@@ -17301,13 +17301,23 @@ void ee_units_eu_take_hit(void *unit,
 /// `unit` is a live `EEUnit` (or the unit being made), on the simulation thread.
 void ee_units_eu_more(int32_t what, void *unit, void *a, int64_t b, int64_t c);
 
-/// Makes `id` resolve to `unit` (`RTSPlayer::InsertUnit`).
-void ee_units_register(uint32_t id, void *unit);
+/// Makes `id` resolve to `unit` (`RTSPlayer::InsertUnit`); a live unit it replaces is kept as shadowed.
+void ee_units_register(uint32_t id,
+                       void *unit);
 
-/// Clears `id`'s entry if it still names `unit` (`RTSUnit::FreeNode`); returns whether it did.
-bool ee_units_unregister(uint32_t id, void *unit);
+/// Clears `id`'s entry if it still names `unit` (`RTSUnit::FreeNode`); returns whether it did. A shadowed `unit`
+/// of `id` is dropped either way.
+bool ee_units_unregister(uint32_t id,
+                         void *unit);
 
-/// The object registered under `id`, or null (`EEUnitHandle<T>::Get`).
+/// The world's clear starts (`on`) or ends (`EEWorld::Clear`). While it runs, an id resolves to the unit that has
+/// held it longest: the old world's, whose holders (the active lists, the herds) release their references by id
+/// while a reload's loaded units already hold the same ids (issue #8: releasing the newest unit of the id freed a
+/// loaded unit that was still valid). The original's holders kept pointers.
+void ee_units_world_clearing(bool on);
+
+/// The object registered under `id`, or null (`EEUnitHandle<T>::Get`); while the world is cleared, the oldest live
+/// unit of the id ([`ee_units_world_clearing`]).
 void *ee_units_resolve(uint32_t id);
 
 /// A unit enters a player's list: its record (replacing any under its id).

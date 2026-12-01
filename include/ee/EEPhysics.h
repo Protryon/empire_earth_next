@@ -49,8 +49,8 @@ public:
     // the saved physics state (EEPMultiplayerHelper's Load/Save pass their arguments on): 0x152a4d, 0x153950
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_physics_load(this, &inFile, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion); }
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_physics_save(this, &outFile, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion); }
-    // 0x152f35
-    void QueueServerMessage(NEMessage* inMessage) { this->mServerMessages.push_back(inMessage); }
+    // (0x152f35 QueueServerMessage and RTSPhysics +0x04 mServerMessages, the deque the loop pops: ee_game rts
+    // physics.rs server_queue_push, game core round 25)
     // 0x153bd8
     void UpdateTiming() { ee_physics_update_timing(this); }
     void Tick();                            // 0x153082 (out of line: the test profile's harness hook)
@@ -72,8 +72,6 @@ public:
     void ReportStatistics();                // 0x153836 (out of line: the test profile's harness hook)
     UWideString GetTimeString();
 
-    // RTSPhysics +0x04 (QueueServerMessage pushes, the loop pops and dereferences): a deque
-    std::deque<NEMessage*> mServerMessages;
     URandom mRandom;                        // RTSPhysics +0x18 (seed 1; provisional name)
     std::vector<NEMessage*> mLoadSaveRequests;  // +0x06c (queued under mSaveGameLock, referenced; Init dereferences them)
     TSCriticalSection* mSaveGameLock;       // +0x07c

@@ -19,7 +19,7 @@ class EEAnimal : public EeDataAnimalFields {
 public:
     EEAnimal() : EeDataAnimalFields() {  }
     // +0x00 0xd49f6 (??_G 0xd49da)
-    virtual ~EEAnimal();
+    ~EEAnimal();
     static long Load(FSFileSpec* inFile);
     static void Unload();
     EEUnitClass* GetUnitClass();

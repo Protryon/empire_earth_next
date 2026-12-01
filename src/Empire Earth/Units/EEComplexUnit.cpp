@@ -80,7 +80,6 @@ void EEUnitStoreMoved(const void* inModel)
 #include "rust/game/tech_tree.h"
 #include "ee/EEMedia.h"
 #include "ee/EEInfluenceTable.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EEAIForest.h"
 #include "ee/EEGhostUnit.h"
 #include "lle/GEViewport.h"
@@ -99,7 +98,6 @@ void EEUnitStoreMoved(const void* inModel)
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEComplexDoppelganger.h"
 #include "ee/EEAIArea.h"
-#include "ee/EEHerd.h"
 // Original cdecl sight-map family, retained as link calls (no helper implementations).
 extern bool gSightUpdatesEnabled;           // 0x4c76ec (storage: ee_game gamecpp globals.rs)
 

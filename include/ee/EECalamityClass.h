@@ -40,10 +40,11 @@ typedef EeCalamityData EECalamityData;
 // original's).
 class EECalamityClass : public EeCalamityClassFields {
 public:
+    // Game core round 25: the Rust makes and deletes it (gamecpp calamity_objects.rs class_new, class_delete: the
+    // destructor's media steps), and calls its Start, Stop, Update (+0x04, +0x08, +0x38), Initialize, Reset, LoadMedia,
+    // PlaySound, UnloadMedia (+0x20..+0x34) and UpdateSound (+0x48) bodies directly; C++ never news or deletes one.
     // 0xadcd9 (every number 0, no effect, sound or functor)
     EECalamityClass() : EeCalamityClassFields() {  }
-    // +0x00 (0xadd15): the class's own releases (its media steps)
-    ~EECalamityClass();
     // +0x0c (base 0x1ad67e: none)
     // +0x10 (0xadceb: mCost)
     long GetCost() { return this->mCost; }
@@ -52,8 +53,6 @@ public:
     long GetDefaultTarget(GE3DPoint&, unsigned long, unsigned long, bool);
     // +0x1c (0xadcf5: mUnitSet)
     unsigned long GetUnitSet() { return this->mUnitSet; }
-    // +0x24
-    void Reset(EECalamity* inCalamity);
     // +0x30 (0x2907a3: empty): the volcano's (0xb5137) makes units step aside from its site
     void Place(EEUnit* inUnit, unsigned long inX, unsigned long inY);
     // +0x3c: 1 = refused, 2 = protected by an area effect, 0 = fine (tile (inX, inY), when inCheck): the rules of the

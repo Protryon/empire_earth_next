@@ -7,6 +7,7 @@
 #include "ee/EEPCalamityHelper.h"
 #include "ee/EEPChecksum.h"
 #include "ee/EEMap.h"
+#include "ee/EEPlayer.h"
 #include "ee/EEGameState.h"
 #include "ee/EEScenarioManager.h"
 #include "lle/FSArchive.h"
@@ -20,7 +21,6 @@
 #include "ee/EEAIForest.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEUGRust.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EEPPlayerHelper.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EESaveLoad.h"
@@ -35,6 +35,7 @@
 #include "ee/EECalamity.h"
 #include "ee/EEContagionManager.h"
 #include "rust/game/gamecpp.h"
+#include "rust/sim/units.h"
 
 // ==== EEPCalamityHelper.cpp =======================================================================================
 // C:\EEX\Empire Earth\Persistent\EEPCalamityHelper.cpp (__FILE__ 0x4c14d4, Save's ESVERIFYs). The saved calamities
@@ -183,7 +184,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // (EEPHelpersOp) The saved players' C++ calls and members (EEGameStateLoader.cpp's EEPLoaderOp default): one statement each
     case O::PphPush: PPH->mPlayers.push_back((EEPlayer*)a[0]);
         break;
-    case O::PphNewComputer: return P64(static_cast<EEPlayer*>(new EEComputerPlayer));
+    case O::PphNewComputer: return P64(EEPlayer::NewComputer());
     case O::PphVerifyType3: ESVERIFY_AT(false, 251);
         break;
     case O::PphPlayerLoad: return PL->Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
@@ -215,13 +216,11 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PchContagionLoad: return PCH->mContagionManager->Load((unsigned long)a[0], (unsigned long)a[1], CAFILE);
     case O::PchCount: return (int64_t)PCH->mCalamities->size();
     case O::PchAt: return P64((*PCH->mCalamities)[a[0]]);
-    case O::PchDeleteAt: delete std::exchange((*PCH->mCalamities)[a[0]], nullptr);
+    case O::PchDeleteAt: ee_gamecpp_calamity_delete(std::exchange((*PCH->mCalamities)[a[0]], nullptr));   // (Rust-made)
         break;
     case O::PchRestoreContagions: return PCH->mContagionManager->RestorePointers(*PCH->mCalamities);
-    case O::PchActive: return P64(&USingleton<EECalamityManager>::GetInstance()->mCalamities);   // (GetCalamities' out value)
     case O::PchVerifyActive: ESVERIFY_AT(a[0] != 0, 334);
         break;
-    case O::VecCalamitiesCount: return (int64_t)CALAMITIES.size();
     case O::PchVerifyClassIndex: ESVerify(__FILE__, 349, "EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)");   // the original assert text
         break;
     case O::PchContagionSave: return gWorld.GetContagionManager()->Save((unsigned long)a[0], (unsigned long)a[1], CAFILE);

@@ -9,7 +9,6 @@
 #ifndef EE_EECALAMITY_H
 #define EE_EECALAMITY_H
 
-#include "lle/U2DPoint.h"
 #include "rust/sim/records.h"
 #include "rust/game/records.h"
 class FSFile;
@@ -22,20 +21,17 @@ class SESMInstanceNode;
 // The pointer members and the effect handle are the Rust record EeCalamityLinks (ee_sim calamity_record.rs).
 // Units round 19 (class families): no vtable. Nothing overrode its slots and nothing reached it as an FSRestorable
 // (the helper saves and loads each calamity directly), so the base went; the slot offsets below are the original's.
-class EECalamity : public EeCalamityFields, public EeCalamityLinks {
+// Game core round 25: the effect generations and the tile are the record EeCalamityTail, and the Rust makes and
+// deletes the whole object (gamecpp calamity_objects.rs calamity_new, calamity_delete: the constructors' and the
+// destructor's bodies); C++ never news or deletes one.
+class EECalamity : public EeCalamityFields, public EeCalamityLinks, public EeCalamityTail {
 public:
-    EECalamity();
-    EECalamity(EECalamityClass* inClass, EEUnit* inCasterUnit);
-    // +0x10 0xad218
-    ~EECalamity();
 
     // 0xad267: stops mSound (provisional name)
     void Reset();
     // out of line in another unit (0xdfd80; EECalamity.cpp calls it): stops mSecondarySound (provisional name)
-
-    // +0x04 mRectangle, +0x14 mTargetLocation, +0x20 mShakeLocation: the record's (EeCalamityLinks)
-    std::vector<long> mEffectGeneration;    // +0x2c six entries (key "EffectGenerationStringID")
-    U2DPoint<unsigned long> mTilePlaceHolder1;  // +0x3c (Load reads a long into a temporary, Save writes a (long) copy)
+    // +0x04 mRectangle, +0x14 mTargetLocation, +0x20 mShakeLocation: the record's (EeCalamityLinks); +0x2c
+    // mEffectGeneration (key "EffectGenerationStringID"), +0x3c mTilePlaceHolder1: the record's (EeCalamityTail)
 };
 
 #endif

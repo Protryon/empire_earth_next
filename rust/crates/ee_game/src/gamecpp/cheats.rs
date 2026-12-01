@@ -239,7 +239,14 @@ fn action(action: CheatAction, player: c_ulong) {
             );
         }
         CheatAction::AddResource(resource, amount) => {
-            h(O::PlAddResource, pl, &[resource as i64, amount as i64]);
+            // SAFETY: a live player
+            unsafe {
+                ee_sim::units::player_kind::ee_units_player_add_resource(
+                    pl as *mut std::ffi::c_void,
+                    resource as std::ffi::c_long,
+                    amount as std::ffi::c_long,
+                )
+            };
         }
         CheatAction::ClearResource(resource) => {
             // SAFETY: the player's record

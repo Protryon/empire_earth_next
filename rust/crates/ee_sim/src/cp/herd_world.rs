@@ -55,7 +55,8 @@ pub const EE_CP_ANIMAL_GET: i32 = 0;
 pub const EE_CP_ANIMAL_FIELDS: i32 = 1;
 pub const EE_CP_ANIMAL_MEDIA: i32 = 2;
 pub const EE_CP_ANIMAL_CLASS: i32 = 3;
-pub const EE_CP_ANIMAL_ON_MAP: i32 = 4;
+/// `EEAnimal::Find(v)`: the last animal of unit type `v`, or 0
+pub const EE_CP_ANIMAL_FIND: i32 = 4;
 
 /// cbindgen:ignore
 #[cfg_attr(test, allow(dead_code))]
@@ -122,6 +123,25 @@ mod game {
     extern "C" {
         /// The animal table's reads (EEPlayer.cpp; `EEAnimal::sTable` is C++): `EE_CP_ANIMAL_*` of `v`.
         fn ee_cp_animal_host(op: i32, v: u64) -> u64;
+    }
+
+    /// `kUnitFamilyAnimal`, `kUnitFamilyFish`
+    const FAMILY_ANIMAL: c_ulong = 0x11;
+    const FAMILY_FISH: c_ulong = 0x12;
+
+    /// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type (was
+    /// `EEHerd::IsAnimalOnMap`, EEPlayer.cpp; player/tech round 11).
+    #[no_mangle]
+    pub extern "C" fn ee_cp_is_animal_on_map(unit: u64) -> bool {
+        // SAFETY: a live unit and its class
+        unsafe {
+            let c = &*crate::units::rec::class(unit);
+            let u = &*crate::units::rec::rts(unit);
+            (c.mFamily == FAMILY_ANIMAL || c.mFamily == FAMILY_FISH)
+                && ee_cp_animal_host(EE_CP_ANIMAL_FIND, c.mUnitType as c_long as i64 as u64) != 0
+                && u.mTileX != -10000
+                && u.mTileY != -10000
+        }
     }
 
     /// cbindgen:ignore
@@ -426,7 +446,7 @@ mod game {
                     return i64::from(crate::save_versions::EESaveHasLiveState(major, minor))
                         | (i64::from(crate::save_versions::EESaveHasContinentRegions(major, minor)) << 1);
                 }
-                EE_CP_HERD_ANIMAL_ON_MAP => return ee_cp_animal_host(EE_CP_ANIMAL_ON_MAP, a) as i64,
+                EE_CP_HERD_ANIMAL_ON_MAP => return i64::from(ee_cp_is_animal_on_map(a)),
                 _ => return area_draw(op, io),
             }
         }

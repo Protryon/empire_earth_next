@@ -182,7 +182,6 @@ public:
     void PrepareSave();                     // 0x122517 (EESEASaveScenario before saving a scenario)
     // 0x122c9b: the nearest tile on the map to inPoint; its coordinates in ioX/ioY (EEMPathTo; provisional name)
     EEMapTile* GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY);
-    bool IsAreaOnMap(unsigned long inX, unsigned long inY, unsigned long inRadius);
 
     // EEMap.cpp's members (provisional names)
     // 0x11bd55 (RTSMap's pure slot +0x20: each unit on a changed tile, 0x1225fa)

@@ -28,7 +28,7 @@
 class LLE_API UIControlsTable {
 public:
     // Destroys the control description, releasing its font
-    virtual ~UIControlsTable() { ee_ui_controls_table_free(this->mRust); }
+    ~UIControlsTable() { ee_ui_controls_table_free(this->mRust); }
     // port: adds a control the database does not have (after Create), described as a copy of the database control
     // inTemplateID (its type, font, colours, sounds and offset types; not its events) with its own id, form index,
     // group, rectangle (fractions of the window: offset type 4), string range and help string; registered with the

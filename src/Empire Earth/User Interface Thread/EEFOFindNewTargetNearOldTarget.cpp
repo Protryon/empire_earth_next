@@ -34,7 +34,6 @@
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEPlayer.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EECombatGoals.h"
 #include "ee/EEMap.h"
 #include "ee/EEWorld.h"
@@ -446,7 +445,9 @@ extern "C" uint64_t ee_units_uu_host_world(int32_t inWhich, uint64_t inA, uint64
         // TEST ONLY (docs/AI_RESEARCH.md §8.51, EE_AI_TRACE with EE_AI_EXP deposits): each deposit of a computer player,
         // to time a gatherer's loads (trace only: nothing here changes the game)
         if (ee_ai_trace_on()) {
-            EEComputerPlayer* theComputer = EEComputerPlayer::Of(static_cast<EEComplexUnit*>(UUUnit(inA))->mPlayer);
+            EEPlayer* theComputer = static_cast<EEComplexUnit*>(UUUnit(inA))->mPlayer;
+            if (theComputer != NULL && theComputer->mKind != EeUnitsPlayerKindTag::Computer)
+                theComputer = NULL;
             if (theComputer != NULL && ee_ai_experiment(theComputer->mPlayerID, "deposits")) {
                 char theText[640];
                 snprintf(theText, sizeof(theText), "unit=%lu cls=%ld res=%lu carried=%ld amount=%ld bonus=%.3f store=%lu t=%lu",
