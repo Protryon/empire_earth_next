@@ -326,7 +326,7 @@ shims! {
     fn sound_register_one_shot(sample: u32, id: u32) = es_direct::sound_register_one_shot;
     fn form_background(form: usize, id: u32) -> usize = scr_direct::form_background;
     fn intro_get_map(spec: usize) = es_direct::intro_get_map;
-    fn background_texture_file(background: usize, out: EeScreensShimOut) = ee_screenscpp_background_texture_file;
+    fn background_texture_file(background: usize, out: EeScreensShimOut) = scr_direct::background_texture_file;
     fn form_remove_background(form: usize, background: usize) = scr_direct::form_remove_background;
     fn intro_open_map() -> bool = es_direct::intro_open_map;
     fn form_lock_background(form: usize) = scr_direct::form_lock_background;
@@ -430,7 +430,7 @@ shims! {
     fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, parameter: EeScreensShimLongOut) = ee_screenscpp_parse_cheat;
     fn send_cheat(code: i64, parameter: i64) = ee_screenscpp_send_cheat;
     fn button_font(form: usize, control: u32) -> usize = scr_direct::button_font;
-    fn button_set_text(form: usize, control: u32, text: EeScreensShimText, font: usize) = ee_screenscpp_button_set_text;
+    fn button_set_text(form: usize, control: u32, text: EeScreensShimText, font: usize) = scr_direct::button_set_text;
     fn last_auto_save(out: EeScreensShimOut) = ee_screenscpp_last_auto_save;
     fn last_quick_save(out: EeScreensShimOut) = ee_screenscpp_last_quick_save;
     fn open_save_game_file(name: EeScreensShimText, directory: EeScreensShimText, spec: EeScreensShimPtrOut) -> i32 = ee_screenscpp_open_save_game_file;
@@ -452,9 +452,9 @@ shims! {
     fn file_list_add_extension(list: usize, extension: EeScreensShimText) = scr_direct::file_list_add_extension;
     fn file_list_set_paths(list: usize, path: usize) = scr_direct::file_list_set_paths;
     fn file_list_create(list: usize) = scr_direct::file_list_create;
-    fn file_list_find(list: usize, name: EeScreensShimText, index: EeScreensShimULongOut) -> bool = ee_screenscpp_file_list_find;
-    fn list_select(list: usize, index: u32) = ee_screenscpp_list_select;
-    fn list_scroll_to(list: usize, index: u32) = ee_screenscpp_list_scroll_to;
+    fn file_list_find(list: usize, name: EeScreensShimText, index: EeScreensShimULongOut) -> bool = scr_direct::file_list_find;
+    fn list_select(list: usize, index: u32) = scr_direct::list_select;
+    fn list_scroll_to(list: usize, index: u32) = scr_direct::list_scroll_to;
     fn spec_open_read(spec: usize) -> i32 = ee_screenscpp_spec_open_read;
     fn spec_close(spec: usize) = ee_screenscpp_spec_close;
     fn shim_message_reset() = str_direct::shim_message_reset;
@@ -526,17 +526,17 @@ shims! {
     fn selected_group_set_formation(formation: usize) = ee_screenscpp_selected_group_set_formation;
     fn formation_dereference(formation: usize) = ee_screenscpp_formation_dereference;
     fn bitmap_set_corners(form: usize, control: u32, tlu: f32, tlv: f32, tru: f32, trv: f32, bru: f32, brv: f32, blu: f32, blv: f32) = ee_screenscpp_bitmap_set_corners;
-    fn button_text_player_colour(form: usize, control: u32, player: u32) = ee_screenscpp_button_text_player_colour;
-    fn label_text_player_colour(form: usize, control: u32, player: u32) = ee_screenscpp_label_text_player_colour;
+    fn button_text_player_colour(form: usize, control: u32, player: u32) = scr_direct::button_text_player_colour;
+    fn label_text_player_colour(form: usize, control: u32, player: u32) = scr_direct::label_text_player_colour;
     fn control_id(control: usize) -> u32 = scr_direct::control_id;
     fn control_index(control: usize) -> u32 = scr_direct::control_index;
     fn control_border(control: usize) -> u32 = scr_direct::control_border;
     fn pgs_status_bar_new(id: u32, form: usize, index: u32, border: u32) -> usize = obj_direct::pgs_status_bar_new;
-    fn status_bar_clear_text(bar: usize) = ee_screenscpp_status_bar_clear_text;
+    fn status_bar_clear_text(bar: usize) = scr_direct::status_bar_clear_text;
     fn form_add_control(form: usize, control: usize, group: u32) = scr_direct::form_add_control;
     fn control_string_id(form: usize, control: u32) -> u32 = scr_direct::control_string_id;
     fn control_set_string_id(form: usize, control: u32, id: u32) = scr_direct::control_set_string_id;
-    fn bar_copy_text_style(form: usize, from: u32, to: u32) = ee_screenscpp_bar_copy_text_style;
+    fn bar_copy_text_style(form: usize, from: u32, to: u32) = scr_direct::bar_copy_text_style;
     fn form_ui_bit_depth(form: usize) -> u32 = scr_direct::form_ui_bit_depth;
     fn form_screen(form: usize) -> u32 = scr_direct::form_screen;
     fn texture_load(name: EeScreensShimText, description: usize) -> usize = ee_screenscpp_texture_load;
@@ -1762,13 +1762,13 @@ shims! {
     fn pr_series_count() -> u32 = ee_screenscpp_pr_series_count;
     fn pr_series_time(index: u32) -> u32 = ee_screenscpp_pr_series_time;
     fn pr_series_value(index: u32) -> u32 = ee_screenscpp_pr_series_value;
-    fn pgs_graph_add_series(form: usize, pairs: usize, count: u32, series: u32, record: u32) = ee_screenscpp_pgs_graph_add_series;
+    fn pgs_graph_add_series(form: usize, pairs: usize, count: u32, series: u32, record: u32) = scr_direct::pgs_graph_add_series;
     fn pgs_window_width(form: usize) -> u32 = ee_screenscpp_pgs_window_width;
     fn pgs_window_height(form: usize) -> u32 = ee_screenscpp_pgs_window_height;
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
     fn sc_hk_reset_saved() = ee_screenscpp_sc_hk_reset_saved;
-    fn sc_hk_group_button(form: usize, control: u32) = ee_screenscpp_sc_hk_group_button;
+    fn sc_hk_group_button(form: usize, control: u32) = scr_direct::sc_hk_group_button;
     fn sc_ch_mouse_inside(form: usize) -> bool = scr_direct::sc_ch_mouse_inside;
     fn sc_cl_unpause() = ee_screenscpp_sc_cl_unpause;
     fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
@@ -1801,12 +1801,12 @@ shims! {
     fn sc_ds_label_number(form: usize, control: u32) -> u32 = scr_direct::sc_ds_label_number;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
     fn sc_pgs_set_r(index: u32, value: f32) = es_direct::sc_pgs_set_r;
-    fn sc_pgs_apply_r(form: usize, control: u32) = ee_screenscpp_sc_pgs_apply_r;
+    fn sc_pgs_apply_r(form: usize, control: u32) = scr_direct::sc_pgs_apply_r;
     fn sc_pgs_new_manager(form: usize) = ee_screenscpp_sc_pgs_new_manager;
     fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool = obj_direct::sc_pgs_is_bitmap;
     fn sc_pgs_protocol() = ee_screenscpp_sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = ee_screenscpp_sc_preferences_save;
-    fn sc_pdcs_fill(form: usize, control: u32) = ee_screenscpp_sc_pdcs_fill;
+    fn sc_pdcs_fill(form: usize, control: u32) = scr_direct::sc_pdcs_fill;
     // (the shim sweep: Rust called directly, by its symbol)
     fn world_pause(pause: bool) -> core::ffi::c_long = ee_gamecpp_world_pause;
     fn sc_pdcs_control(index: u32) -> usize = scr_direct::sc_pdcs_control;
@@ -1868,7 +1868,7 @@ shims! {
     fn tp_le_boot_question(text: EeScreensShimText) = ee_screenscpp_tp_le_boot_question;
     fn tp_ui_manager() -> usize = ee_screenscpp_tp_ui_manager;
     fn tp_go_question(manager: usize, yes: u32, text: EeScreensShimText) = ee_screenscpp_tp_go_question;
-    fn tp_pgs_bar(form: usize, control: u32, text: EeScreensShimText) = ee_screenscpp_tp_pgs_bar;
+    fn tp_pgs_bar(form: usize, control: u32, text: EeScreensShimText) = scr_direct::tp_pgs_bar;
     fn tp_csel_form() = scr_direct::tp_csel_form;
     fn tp_pgs_campaign_get() = es_direct::tp_pgs_campaign_get;
     fn tp_pgs_file_name(text: EeScreensShimText) = str_direct::tp_pgs_file_name;
@@ -1880,7 +1880,7 @@ shims! {
     fn tp_ce_lines_clear() = str_direct::tp_ce_lines_clear;
     fn tp_ce_lines_add(text: EeScreensShimText) = str_direct::tp_ce_lines_add;
     fn tp_ce_lines_append(form: usize, control: u32) = str_direct::tp_ce_lines_append;
-    fn tp_ce_bg_equals(form: usize, index: u32, text: EeScreensShimText) -> bool = ee_screenscpp_tp_ce_bg_equals;
+    fn tp_ce_bg_equals(form: usize, index: u32, text: EeScreensShimText) -> bool = scr_direct::tp_ce_bg_equals;
     fn tt_pdcs_civ_name_id(index: u32) -> u32 = ee_screenscpp_tt_pdcs_civ_name_id;
     fn tt_pdcs_civ_file(index: u32, out: EeScreensShimOut) = ee_screenscpp_tt_pdcs_civ_file;
     fn tt_spec_installed_directory(spec: usize) = ee_screenscpp_tt_spec_installed_directory;
