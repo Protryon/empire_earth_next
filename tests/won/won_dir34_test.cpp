@@ -235,11 +235,13 @@ static void ContextPhase(int inRuns)
         Gen g;
         Make(g, R(9));
         DirEntityList o = OrigList(g);
-        SmartPtr<ServerContext> c = new ServerContext;
+        SmartPtr<ServerContext> c = ServerContextNew();
         EeWonServerList* lo = ee_won_ctx_new();
-        bool rn = q % 2 ? c->AtomicClearAndAddAddressesFromDir(NewList(g)) : c->AddAddressesFromDir(NewList(g));
+        DirList d = NewList(g);
+        bool rn = q % 2 ? ee_won_ctx_replace_from_dir(CtxList(c.get()), d.get(), NULL, 0, sizeof(wchar_t))
+                        : ee_won_ctx_add_from_dir(CtxList(c.get()), d.get(), NULL, 0, sizeof(wchar_t));
         bool ro = q % 2 ? OrigAtomicClearAndAddAddressesFromDir(lo, o, NULL) : OrigAddAddressesFromDir(lo, o, NULL);
-        Compare("context", N(ro) + " " + Dump(lo), N(rn) + " " + Dump(c->GetListObject()), "class run " + N(q));
+        Compare("context", N(ro) + " " + Dump(lo), N(rn) + " " + Dump(CtxList(c.get())), "class run " + N(q));
         ee_won_ctx_free(lo);
     }
 }
