@@ -159,9 +159,6 @@ mod imp {
             pan: *mut f32,
             pitch: *mut f32,
         );
-        fn ee_contagion_manager_create(m: *mut c_void, functor: u64, calamity: u64, target: u64) -> c_long;
-        fn ee_contagion_manager_destroy(m: *mut c_void, id: c_long) -> bool;
-        fn ee_contagion_manager_helper(m: *const c_void, id: c_long) -> *mut c_void;
         fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool;
         fn ee_astar_cmq_unit_region_id(r: *const c_void, unit: u64, kind: c_long) -> u16;
         fn ee_astar_cmq_region_id(r: *const c_void, x: c_long, y: c_long, kind: c_long) -> u16;
@@ -334,11 +331,6 @@ mod imp {
     /// `gContinentManager.mRecord` (its only member).
     fn continents() -> *const c_void {
         std::ptr::addr_of!(super::super::global_objects::gContinentManager) as *const c_void
-    }
-
-    /// `gWorld.GetContagionManager()->mRust` (the calamity helper's manager: its own case, `ContagionRust`).
-    fn contagions() -> *mut c_void {
-        super::super::hp(O::ContagionRust, 0, &[]) as *mut c_void
     }
 
     fn physics() -> usize {
@@ -822,14 +814,6 @@ mod imp {
                 ) as i64,
                 O::RefDereference => {
                     ee_screens_ae_dereference(p as *mut _);
-                    0
-                }
-                O::ContagionHelper => ee_contagion_manager_helper(contagions(), l(a[0])) as i64,
-                O::ContagionCreate => {
-                    ee_contagion_manager_create(contagions(), p as u64, a[0] as u64, a[1] as u64) as i64
-                }
-                O::ContagionDestroyVerify => {
-                    verify(ee_contagion_manager_destroy(contagions(), l(a[0])), a[1]);
                     0
                 }
                 O::UnitSetContains => ee_unit_sets_contains(a[1] as c_ulong as usize, l(a[0]) as u32) as i64,

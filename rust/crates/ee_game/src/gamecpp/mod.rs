@@ -1,6 +1,7 @@
 //! The game's own bodies in Rust over the C++ objects (game core lane, round 7): each C++ call or member a body makes
 //! is one host operation ([`EeGameCpp`]), answered by a one-statement case of `ee_gamecpp` / `ee_gamecpp_f`
-//! (`src/Empire Earth/Empire Earth/EEGameOps.cpp`). The pattern of the EE-SIM driver's hosts (`sim_driver::sim_ops`):
+//! (`src/Empire Earth/Empire Earth/Empire Earth.cpp`; EEGameOps.cpp until game core round 25, whose cases
+//! went to Rust: gameops_direct.rs). The pattern of the EE-SIM driver's hosts (`sim_driver::sim_ops`):
 //! `p` the object, `a` the integer (and pointer) arguments, `f` the float arguments; a pointer is answered as an
 //! integer, a float by `ee_gamecpp_f`.
 //!
@@ -187,7 +188,7 @@ pub mod rast;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-/// The host operations. Each names the C++ it runs (see EEGameOps.cpp for the exact call).
+/// The host operations. Each names the C++ it runs (see Empire Earth.cpp for the exact call).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeGameCpp {
@@ -461,9 +462,7 @@ pub enum EeGameCpp {
     MapIsEdgeTile,
     MeshIsSpaceMap,
     NodeReference,
-    PickUnitAtMouse,
     PlLoadClassMedia,
-    PlSetClassMedia,
     SoPlayOnce,
     SoSetParams,
     SoundObjectGet,
@@ -2017,7 +2016,7 @@ mod sys {
     use super::EeGameCpp;
 
     extern "C" {
-        // EEGameOps.cpp
+        // Empire Earth.cpp
         pub fn ee_gamecpp(op: EeGameCpp, p: usize, a: *const i64, f: *const f32) -> i64;
         pub fn ee_gamecpp_f(op: EeGameCpp, p: usize, a: *const i64, f: *const f32) -> f64;
     }

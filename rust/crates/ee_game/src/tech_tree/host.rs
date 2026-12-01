@@ -33,8 +33,6 @@ use ee_sim::tech::tree_objects::EeTechEpochLists;
 
 /// `kErrorOK`.
 const TK_OK: i64 = 0;
-/// SetUnitClassMedia's mask: every media kind.
-const TK_ALL_MEDIA: i64 = 0x7f;
 /// The statistics series OnResearched resets (EEPlayer::mSavedGroups' 0x13).
 const TK_STAT_EPOCHS: i64 = 0x13;
 
@@ -93,7 +91,7 @@ fn media(player: P, what: i32, id: i32, load: bool) {
         }
         EE_TECH_MEDIA_CLASS => {
             if load {
-                h(O::PlSetClassMedia, player, &[id, TK_ALL_MEDIA]);
+                crate::preload::set_unit_class_media(player, id);
                 return;
             }
             O::PlUnloadClassMedia
@@ -611,7 +609,7 @@ pub extern "C" fn ee_gamecpp_tech_epoch_load_media(epoch: *mut c_void, player: *
     for node in epoch_nodes(epoch) {
         if load::ee_gamecpp_tech_needs_unit_media(node as *mut c_void, true) {
             let unit_class = node_data(node).mUnitClass;
-            h(O::PlSetClassMedia, player, &[unit_class as i64, TK_ALL_MEDIA]);
+            crate::preload::set_unit_class_media(player, unit_class as i64);
             lists(epoch).loaded.push(unit_class);
         }
     }

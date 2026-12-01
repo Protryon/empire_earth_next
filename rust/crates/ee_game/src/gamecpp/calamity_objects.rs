@@ -957,6 +957,33 @@ pub(crate) fn create_unit(c: P, unit_class_index: c_long, t: P, player: c_long) 
 
 // ---- EECalamityClass
 
+/// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced (0 if none).
+#[cfg(not(test))]
+fn pick_unit_at_mouse() -> P {
+    extern "C" {
+        // EEGraphics.cpp's C++ object
+        #[cfg_attr(windows, link_name = "?gUnitPicker@@3VEEUnitPicker@@A")]
+        #[cfg_attr(not(windows), link_name = "gUnitPicker")]
+        static mut gUnitPicker: u8;
+    }
+    let position = super::records::g_mouse_rts().mPosition;
+    // SAFETY: the live picker and a readable point (two floats)
+    unsafe {
+        super::picker::ee_gamecpp_picker_pick(
+            core::ptr::addr_of_mut!(gUnitPicker) as *mut c_void,
+            core::ptr::addr_of!(position) as *const f32,
+            0,
+            true,
+        ) as P
+    }
+}
+
+/// The tests have no C++ objects: a call is a bug of the test.
+#[cfg(test)]
+fn pick_unit_at_mouse() -> P {
+    panic!("no C++ picker in the tests")
+}
+
 /// `GetDefaultTarget`: a unit class's: the id of the unit under the mouse, -1 if none; -1 for the others.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_calamity_class_default_target(kl: *mut c_void) -> c_long {
@@ -965,7 +992,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_default_target(kl: *mut c_void) -> c
     if cc::ee_calamity_class_target_kind(klass(kl).mClassEnum as i32) != cc::EE_CALAMITY_TARGET_UNIT {
         return id;
     }
-    let u = hp(O::PickUnitAtMouse, 0, &[]);
+    let u = pick_unit_at_mouse();
     if u != 0 {
         id = rts(u).mUnitID as c_long;
         h(O::RefUnitDereference, u, &[]);
@@ -1016,7 +1043,7 @@ fn media_steps(kl: P, list: u32, pl: P, on_demand: bool) {
             if on_demand == true {
                 h(O::PlLoadClassMedia, pl, &[index]);
             }
-            h(O::PlSetClassMedia, pl, &[index, 0x7f]);
+            crate::preload::set_unit_class_media(pl, index);
         } else if step == cc::EE_CALAMITY_STEP_UNIT_MEDIA {
             h(O::PlUnloadClassMedia, pl, &[index]);
         } else if step == cc::EE_CALAMITY_STEP_UNIT_BUTTONS && load {

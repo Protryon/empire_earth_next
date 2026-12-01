@@ -1046,11 +1046,19 @@ void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlaye
 int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 double EEGameStateOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 
-// The world bodies' C++ calls and members (EeGameCpp's world section; EEGameOps.cpp's default case): one statement each
-int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
+// the constants the Rust passes (ee_game gamecpp calamity.rs `k`, `cap`)
+static_assert(kActionAttackEnemyUnit == 2001 && kActionCalamityPreCast == 2030 && kActionSpecialLocation == 2032 && kActionIdle == 5000 && kActionOpen == 15000 && kMovementAir == 1 && kMovementSea == 4 && kUnitTypeCapitol == 0x29 && kUnitCategoryGate == 0x19 && kGoalCastCalamity == 11 && kTechConscriptionSpell == 1920 && kEffect2DLightning == 0x8 && kEffect3DDisease == 0x23 && kEffect3DTracerBeam == 0x40 && kCalamityStartSound == 2, "gamecpp calamity.rs");
+
+// The game's bodies' C++ calls and members (ee_game gamecpp: EeGameCpp; were EEGameOps.cpp's entry, game core round 25):
+// the world section first, then the game state's and the start-up's; one statement each
+extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
     switch (inOp) {
+    // the units lane's wall gate test fills a C++ unit vector (ai_host.rs; EEUnitClass.cpp's sUcbUnits host)
+    case O::VecUnitsNew: return P64(new std::vector<EEUnit*>);
+    case O::VecUnitsDelete: delete (std::vector<EEUnit*>*)p;
+        break;
     // the world's members (an address for each plain one)
     case O::WFirstUnit: return P64(W->mUnits.mFirst);
     case O::WUnitsHead: return P64(reinterpret_cast<RTSUnit*>(&W->mUnits));
@@ -1326,7 +1334,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     return 0;
 }
 
-double EEWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
+extern "C" double ee_gamecpp_f(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
     switch (inOp) {
