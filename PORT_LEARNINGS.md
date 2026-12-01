@@ -44989,7 +44989,6 @@ On 60261e3c3 (origin/rust f6d283f42 merged): both builds and the test profile 0/
   gamecpp net.rs, the surfaces) and the EE game host's NumMapTypes and VersionChecksum (eegame.rs `set_game_layer`).
   ConfigObject's host lost its reference and value cases (cfgval.rs moved to ee_won_net) and ConfigParser became a
   view of the Rust parser, so drivers building one on the stack need tests/won/won_parser_box.h.
-
 - **A merge can remove a host op a Rust caller of this round uses, and build.py still says `exe: ok`.** Game core 24
   deleted the gamecpp host's EpWideCopy and EoFindGenerator; fork A's won_glue.rs called them, so ee_game no longer
   compiled, build.py linked the previous ee_game.lib and printed `exe: ok`, and only the rust gate showed E0599. Grep
@@ -44998,6 +44997,7 @@ On 60261e3c3 (origin/rust f6d283f42 merged): both builds and the test profile 0/
   (holding a harness slot) and its gates.sh ran on, interleaved their output into the next chain's log and deleted
   its `build/rust/debug/incremental` mid-compile (the gate failed on a missing dep-graph). Kill the process tree
   (`taskkill /T`, or by command line) and check `slot.py status` before starting another chain.
+
 ## Units round 20: the former virtuals inlined, EEGroup.cpp deleted
 
 - **Taking a vtable away frees few lines; deleting its shims frees them**: round 19's devirtualization cut 334 lines,
