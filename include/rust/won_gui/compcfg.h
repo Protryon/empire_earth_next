@@ -373,6 +373,24 @@ struct EeWonCfgAt {
   size_t layout_ref;
   size_t layout_instruction;
   size_t layout_params;
+  /// The media kinds' members (R6 WON round 52): `mCurLayoutId` (an int); `mImage` (a SmartPtr),
+  /// `mStretchImage`, `mStretchCenterImage` (borrowed handles), `mImageIsRawImage` (a bool); `mFont` (a SmartPtr),
+  /// `mDescriptor.mStyle`, `mDescriptor.mSize` (ints), `mNeedRecalcFont` (a bool); the percent layout's `refs`
+  /// (four pointers) and `params` (eight ints); `mColorScheme` (a SmartPtr)
+  size_t cur_layout_id;
+  size_t image;
+  size_t stretch;
+  size_t stretch_center;
+  size_t raw_is;
+  size_t font;
+  size_t desc_style;
+  size_t desc_size;
+  size_t need_recalc;
+  size_t refs;
+  size_t params;
+  size_t scheme;
+  /// The image filter's `mRawImage` (a SmartPtr; R6 WON round 52)
+  size_t raw_image;
 };
 
 /// `CallNamedFunction`'s arguments.
