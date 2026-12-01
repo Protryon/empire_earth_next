@@ -192,7 +192,7 @@ static void ui_test(void) {
                     BYTE* control=(a==form_id && b<count)?controls_at(b):NULL;
                     if(!strcmp(op,"click") && fields>=4 && control && get(control,0x3f0)) {
                         if(form_id==5 && b>=1 && b<=3) {
-                            Critical check=(Critical)ee_sym("?Check@UIRadioButton@@UEAAXXZ");
+                            Critical check=(Critical)ee_sym("?Check@UIRadioButton@@QEAAXXZ");
                             if(check)check(control);
                         }
                         fire(control,0x3f0);verdict="triggered";
