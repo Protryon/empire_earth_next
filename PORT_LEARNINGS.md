@@ -44924,3 +44924,25 @@ WindowManager.cpp (806 lines): the window manager's decoder and font ops and its
   re-export of `EE_WON_TEXT_ITEM_TEXT_AT` private; fork A's ctlgame.rs used it, so the merged tip's cargo build
   failed (E0603) while build.py's log only lost its `exe:` lines and the sims ran the previous exe. Check the
   builds' `exe: ok` lines before reading any run after a merge.
+
+## Player/tech round 10: EEHerd.cpp and EEComputerPlayer.cpp deleted, the persistents' calls a Rust match, the one-call EEPlayer members inlined (branch rust-playertech10, forks -a, -b, -c, 2026-11-30)
+
+- **A host case is gone only when its Rust caller answers it first.** The herd's, the computer player's and the
+  player's hosts went case by case: the Rust wrapper of each host (herd_world.rs, cp player_world.rs, units
+  player_native.rs) answers the cases whose C++ was a one-line forwarder to a Rust export or a record read, and only
+  falls through to C++ for the rest. The fakes in the tests were untouched.
+- **ee_sim calling an ee_game export: alias it.** A plain `extern "C"` declaration in ee_sim of a function ee_game
+  exports makes the header splitter treat the name as shared and drop it from the module's generated header (the
+  C++ then failed: `ee_screens_ae_radius` undeclared). Declare it in a `/// cbindgen:ignore` module under a
+  `#[link_name]` alias (`g_*`).
+- **kFSCppCalls can point at Rust directly.** Once the persistents are tagged (round 9), the registry's create,
+  load, save, tag and delete are a Rust match on the tag (gamecpp persistent.rs); only `new`/`delete` of the C++
+  objects stay as one-line cases.
+- **Unused includes are lines too.** After a file's bodies leave, half its includes are dead: a loop that drops one
+  `#include` at a time and recompiles the unit alone (`tools/clang_build.py exe --only <file>`) removed them from
+  EEPlayer.cpp and EESaveLoad.cpp. `--only` matches the path text with Windows separators: pass the file name.
+- **A host callback can leave the export once Rust answers every operation** (`ee_units_player_update` lost its
+  C++ tick operation). Then build the `cfg(test)` lib too: imports only the game path used become unused there, and
+  clippy's `-D warnings` rejects them (`rust_build.py gate`, not `build.py`, finds it).
+- **A caller search cut by `head` misses callers.** Grep for a member's callers without truncation before deleting
+  it; three `LoadFromFile` callers showed up only as build errors.
