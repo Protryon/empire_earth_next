@@ -438,5 +438,5 @@ bool EETile::HasUnit(EEUnit* inUnit) { return ee_rts_tile_has_unit(this, inUnit)
 // mesh (gamecpp map.rs); not inline: other units call it
 void EEMap::GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint)
 {
-    ee_gamecpp_map_ground_point(this->mTerrainMesh.GetRust(), reinterpret_cast<const EeGe3DPoint*>(&inPoint), reinterpret_cast<EeGe3DPoint*>(&outPoint));
+    ee_gamecpp_map_ground_point(this->mTerrainMesh->GetRust(), reinterpret_cast<const EeGe3DPoint*>(&inPoint), reinterpret_cast<EeGe3DPoint*>(&outPoint));
 }
