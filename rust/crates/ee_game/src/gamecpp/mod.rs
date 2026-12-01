@@ -536,17 +536,9 @@ pub enum EeGameCpp {
     LobbyMapTypeScenDefault,
     CxSetPoolSize,
     // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
-    BehaviorAt,
-    BuildGate,
-    CanPlace,
     CivRequestUpgrades,
     CxQueueAddTime,
     CxQueueGoal,
-    EffSetLocalTo,
-    FormationCreate,
-    FormationDereference,
-    GateFourthPart,
-    GateSecondPart,
     GoalClone,
     MainFormGroup0,
     MsgLoadSavedGame,
@@ -556,18 +548,7 @@ pub enum EeGameCpp {
     NewStartGameRecord,
     NewTimerExpiredEvent,
     PlAddEvent,
-    PlAddResource,
-    PlCivAddUpgrades,
 
-    PlFlareReceived,
-    PlTakeResource,
-    PlaceUnit,
-    PlayForLocalSelectionSound,
-    ReplaceUnit,
-    TrimAutoSaves,
-    UcAsGate,
-    UcReplantFarm,
-    UcUnloadFailedText,
     UnloadGoalTransport,
     VecCivUpgradesDelete,
     VecCivUpgradesOfMsg,
@@ -739,7 +720,6 @@ pub enum EeGameCpp {
     DoppelgangerRelease,
     ReportLeakingUnits,
     ReleaseUnitClasses,
-    AmbientClearSounds,
     DatabaseObjectsClear,
     MusicObjectsClear,
     TargetingTableUnload,
@@ -1251,7 +1231,6 @@ pub enum EeGameCpp {
     PwUnitInit,
     PwUnitSetTile,
     PwRegisterUnit,
-    PwTreeNodeIds,
     PwWorldGameSpeed,
     PfReadULong,
     PfReadLong,
@@ -1401,11 +1380,9 @@ pub enum EeGameCpp {
     // ---- round 9, lane D (EECore9OpD's cases)
     // the session host's C++ objects (server.rs; Empire Earth.cpp's EEGameStateOp since EEServer.cpp went)
     SsNewRecord0,
-    SsMsgQueue,
     SsNewRemovePlayer,
     SsNewBootClient,
     SsNewServerMigration,
-    SsPlNameFromMsg,
     //
     //
     // the client's bodies (server.rs; EEClient.cpp's EECore9OpD3)
@@ -1649,10 +1626,6 @@ pub enum EeGameCpp {
     // ---- round 10, lane C (EECore10OpC's cases)
     // the captures' C++ reads (civ_capture.rs, msg_capture.rs; EECivCapture.cpp, EEMessageCapture.cpp)
     // and the messages' records (mrecord.rs; EEMessageCapture.cpp)
-    LcLongVecNew,
-    LcLongVecDelete,
-    LcLongVecSize,
-    LcLongVecAt,
     //
     // ---- round 10, lane D (EECore10OpD's cases)
     // EEGameUtilities.cpp (utilities.rs)
@@ -1700,62 +1673,32 @@ pub enum EeGameCpp {
     DuServerState,
     DuNewRemoveAll,
     // EEEMStorm.cpp (weather.rs)
-    DsFields,
-    DsStorm,
-    DsRequest,
-    DsArea,
-    DsSetName,
     DsRandomPlayer,
     DsRandomTown,
     DsLargestLand,
     DsLargestAny,
     DsRandomPoint,
-    DsGoal,
     DsLargestWater,
     DsRandomCliff,
     DsRandomHill,
-    DsStart,
     DsRandomLong,
     DsPointsNew,
     DsPointsDelete,
     DsFindPath,
     DsCreateWeather,
     DsEffectReference,
-    DsEffectBounds,
-    DsSustain,
     DsCancelRequest,
     DsRequestPath,
-    DsPathClear,
-    DsPathPush,
-    DsEndEffect,
     DsEffectRelease,
-    DsPathResize,
-    DsPathPointLoad,
     DsRectLoad,
     DsPointLoad,
-    DsPathLen,
-    DsPathPointSave,
     DsRectSave,
     DsPointSave,
     DsEffectHandle,
-    DsDistance,
-    DsPopPath,
     DsMove,
     DsTileCount,
-    DsSetIntensity,
-    DsResetColor,
-    DsPathAt,
     DsCenter,
     // EEEnvironmentManager.cpp (weather.rs)
-    DeNewStorm,
-    DeStormPush,
-    DeStormCount,
-    DeStormAt,
-    DeStormErase,
-    DeStormDelete,
-    DeStormResize,
-    DeStormSet,
-    DeStormClear,
     // EECheatCodes.cpp (cheats.rs)
     // EECivilization.cpp (civilization.rs)
     // EEVCWonder.cpp (civilization.rs)
@@ -1943,7 +1886,6 @@ pub enum EeGameCpp {
     EcValidTile,
     EcVelocity,
     // EEAmbientSoundManager.cpp (ambient_io.rs)
-    EaResize,
     // EEMusicManager.cpp (music_io.rs)
     // EEGameLog.cpp (game_log.rs)
     // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)
@@ -1952,9 +1894,6 @@ pub enum EeGameCpp {
     // ---- round 11, lane C (EECore11OpC's cases)
     C11ScenarioExtension,
     C11MsgNewRecord,
-    C11UlongsCount,
-    C11UlongsAt,
-    C11PickUnits,
     C11CalRectLoad,
     C11CalRectSave,
     C11CalTargetLoad,

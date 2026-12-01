@@ -10,10 +10,10 @@
 #include "rust/sim/records.h"
 #include "lle/LLEForward.h"
 #include "lle/GEColor.h"
-class EEEMStorm;
 template <class T> class U2DPoint;
 
-// The numbers (mState .. mIsEnabled) are the Rust record EeEnvironmentFields (ee_sim records.rs), the second base.
+// The numbers (mState .. mIsEnabled) and the storms (mStorms: a Rust vector of ee_game gamecpp weather.rs' storms, the
+// class EEEMStorm before game core round 25) are the Rust record EeEnvironmentFields (ee_sim records.rs).
 // No vtable since game core round 24 (FSPersistent's base went: EEPTPRestorable<EEEnvironmentManager> calls Load and Save
 // by type, gamecpp state.rs RepairPointers' body), so the record is at offset 0.
 class EEEnvironmentManager : public EeEnvironmentFields {
@@ -33,7 +33,6 @@ public:
     ~EEEnvironmentManager();
     // (+0x14 0x12ef03 CreateDefault: EEPTPRestorable's own makes the manager)
 
-    std::vector<EEEMStorm*> mStorms;        // +0x08 (Load news EEEMStorm(0, this) per element)
     // +0x18 mC18, +0x24 mC24 (the storm colours): the record's (EeEnvironmentFields)
     // (DeleteStorms, UpdateStorms, UpdateWind: ee_game gamecpp weather.rs)
     // (Tick, the inline COMDAT 0x15439f its one user UpdateWeather calls: Rust's, ee_game physics.rs)

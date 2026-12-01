@@ -457,7 +457,10 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
         }
         // EEGameMessageCast(message) != NULL: a game type's message
         EE_NETMSG_SESS_MSG_IS_GAME => (m != 0 && crate::lle::nemsg::is_game(m as usize)) as i64,
-        EE_NETMSG_SESS_MSG_QUEUE => h(O::SsMsgQueue, f, &[m]),
+        EE_NETMSG_SESS_MSG_QUEUE => {
+            crate::rts::physics::server_queue_push(super::globals::get!(gPhysics) as usize, m as usize);
+            0
+        }
         EE_NETMSG_SESS_MSG_LOG_RESPONSE => {
             ee_net::net::ffi_server::ee_net_sv_log_response(n(f).server, m as P as *mut c_void);
             0
@@ -630,7 +633,15 @@ fn world(v: &[i64; 8]) -> i64 {
             super::message::pfields(pl).mBehindFirewall = v[2] != 0;
             0
         }
-        EE_NETMSG_SESS_WORLD_NAME_FROM_MSG => h(O::SsPlNameFromMsg, pl, &[v[2]]),
+        // the player's mHumanName = the message's mString
+        EE_NETMSG_SESS_WORLD_NAME_FROM_MSG => {
+            // SAFETY: the live player's names record
+            let name =
+                unsafe { std::ptr::addr_of_mut!((*ee_sim::units::player_objects::names_of(pl as u64)).mHumanName) }
+                    as P;
+            super::wstr::assign_from(name, super::mrecord::string(v[2] as P));
+            0
+        }
         // gWorld.GetPlayer(player)->mSlot = slot
         EE_NETMSG_SESS_WORLD_RECONNECT => {
             super::message::prts(crate::gamecpp::records::g_player(v[1] as usize)).mSlot = v[2] as u8;

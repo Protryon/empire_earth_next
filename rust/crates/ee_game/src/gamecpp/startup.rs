@@ -1288,7 +1288,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
         h(O::FxSoundObjectUnload, hp(O::SoundObjectGet, 0, &[962]), &[]);
     }
     super::db_media::ee_gamecpp_db_animal_unload();
-    h(O::AmbientClearSounds, 0, &[]);
+    super::ambient_io::game_clear_sounds();
     ee_sim::combat::damage_table::ee_combat_damage_table_clear();
     let calamities = crate::gamecpp::calamity_objects::calamity_manager();
     if calamities != 0 {

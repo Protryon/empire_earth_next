@@ -379,11 +379,19 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
                 i64::from(fits)
             }
             EE_AI_UNITS_HOST_TAKE_RESOURCE => {
-                h(O::PlTakeResource, a as usize, &[b as c_long as i64, c as c_long as i64]);
+                ee_sim::units::player_kind::ee_units_player_take_resource(
+                    a as usize as *mut c_void,
+                    b as c_long,
+                    c as c_long,
+                );
                 0
             }
             EE_AI_UNITS_HOST_ADD_RESOURCE => {
-                h(O::PlAddResource, a as usize, &[b as c_long as i64, c as c_long as i64]);
+                ee_sim::units::player_kind::ee_units_player_add_resource(
+                    a as usize as *mut c_void,
+                    b as c_long,
+                    c as c_long,
+                );
                 0
             }
             EE_AI_UNITS_HOST_ADD_TRIBUTE => {

@@ -3272,6 +3272,9 @@ struct EeEnvironmentFields {
   /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
   GEColor mC18;
   GEColor mC24;
+  /// the storms (was `std::vector<EEEMStorm*> mStorms`): a `Box<Vec<_>>` of ee_game gamecpp weather.rs' storms,
+  /// 0 until the first one (game core round 25)
+  size_t mStorms;
 };
 
 /// `EEPlayer`'s plain pointer members (their C++ names, types and order).

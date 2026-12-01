@@ -6,8 +6,9 @@
 //! a base of the class, so the bodies here read and write them in place. The thread, the events, the timer and the
 //! lock are Rust objects (ee_base ts, time) reached through their slots in the C++ object. What were the virtuals'
 //! overrides are EEPhysics' Rust bodies (ee_game physics.rs), called directly, as are the world's lock and the
-//! communications (gamecpp net.rs); the rest (the record's place in the class, the random generator, the server
-//! queue, `EEPhysics::Tick`, the debug output) is a one-statement shim of `EEPhysics.cpp` ([`PhysicsCpp`]).
+//! communications (gamecpp net.rs); the rest (the record's place in the class, the random generator,
+//! `EEPhysics::Tick`, the debug output) is a one-statement shim of `EEPhysics.cpp` ([`PhysicsCpp`]). The server
+//! messages' queue is Rust's ([`server_queue_push`]; was the C++ member `std::deque<NEMessage*> mServerMessages`).
 //!
 //! Volatile: the original's `mTimerRunning`, `mTicksOwed` and `mStopThread` are volatile (other threads write
 //! them); the loop here reads and writes them with volatile accesses.
@@ -73,9 +74,9 @@ ee_base::cpp_shims! {
     fn random_seed(physics: usize) -> u32 = ee_rtsphyscpp_random_seed;
     fn set_random_seed(physics: usize, seed: u32) = ee_rtsphyscpp_set_random_seed;
     fn random(physics: usize) -> f32 = ee_rtsphyscpp_random;
-    fn messages_size(physics: usize) -> usize = ee_rtsphyscpp_messages_size;
-    fn messages_front(physics: usize) -> usize = ee_rtsphyscpp_messages_front;
-    fn messages_pop_front(physics: usize) = ee_rtsphyscpp_messages_pop_front;
+    fn messages_size(physics: usize) -> usize = rust::messages_size;
+    fn messages_front(physics: usize) -> usize = rust::messages_front;
+    fn messages_pop_front(physics: usize) = rust::messages_pop_front;
     fn message_dereference(message: usize) = rust::message_dereference;
     fn handle_message(physics: usize, message: c_ulong, first: usize, second: usize) = rust::handle_message;
     fn lock(physics: usize) = rust::lock;
@@ -111,6 +112,15 @@ mod rust {
 
     fn f(physics: usize) -> *mut EeRtsPhysicsFields {
         PhysicsCpp::fields(&mut ee_base::shim::ShimFfi, physics)
+    }
+    pub fn messages_size(physics: usize) -> usize {
+        super::server_queue_len(physics)
+    }
+    pub fn messages_front(physics: usize) -> usize {
+        super::server_queue_front(physics)
+    }
+    pub fn messages_pop_front(physics: usize) {
+        super::server_queue_pop_front(physics)
     }
     pub fn thread_slot(physics: usize) -> *mut *mut c_void {
         // SAFETY: the live object's record
@@ -286,6 +296,43 @@ const MESSAGE_QUIT: c_ulong = 0x401;
 /// `kFPPrecision53`'s `_PC_53`.
 #[cfg(not(test))]
 const FP_PRECISION_53: c_ulong = 0x10000;
+
+/// The server messages each physics object queues (was `std::deque<NEMessage*> mServerMessages`, RTSPhysics +0x04;
+/// game core round 25), by the object's address; used under the object's server message lock, as the deque was.
+static SERVER_MESSAGES: std::sync::Mutex<std::collections::BTreeMap<usize, std::collections::VecDeque<usize>>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn with_queue<R>(physics: usize, f: impl FnOnce(&mut std::collections::VecDeque<usize>) -> R) -> R {
+    let mut all = SERVER_MESSAGES.lock().unwrap_or_else(|e| e.into_inner());
+    let q = all.entry(physics).or_default();
+    let r = f(q);
+    if q.is_empty() {
+        all.remove(&physics);
+    }
+    r
+}
+
+/// `QueueServerMessage(message)`: `mServerMessages.push_back(message)`.
+pub fn server_queue_push(physics: usize, message: usize) {
+    with_queue(physics, |q| q.push_back(message));
+}
+
+/// `mServerMessages.size()`.
+pub fn server_queue_len(physics: usize) -> usize {
+    with_queue(physics, |q| q.len())
+}
+
+/// `mServerMessages.front()` (the queue is not empty).
+pub fn server_queue_front(physics: usize) -> usize {
+    with_queue(physics, |q| *q.front().expect("a queued server message"))
+}
+
+/// `mServerMessages.pop_front()`.
+pub fn server_queue_pop_front(physics: usize) {
+    with_queue(physics, |q| {
+        q.pop_front();
+    });
+}
 
 /// `RTSPhysics::RTSPhysics`: the events, a stopped timer, the thread (waited for until it starts) and the server
 /// messages' lock.
