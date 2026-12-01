@@ -424,6 +424,25 @@ pub struct EeGameSaveHeaderFields {
     /// (3)
     pub mNumPlayers: c_ulong,
     pub mChecksum: c_ulong,
+    /// the chunks' tags in save order (player/tech round 12: a Rust `Vec<c_long>` (was a C++ `std::vector<long>`),
+    /// made by [`ee_gamecpp_hdr_init`], freed by [`ee_gamecpp_hdr_free`])
+    pub mChunkTypes: *mut c_void,
+}
+
+/// The header's chunk tags.
+pub(crate) fn hdr_tags<'a>(header: P) -> &'a mut Vec<c_long> {
+    // SAFETY: a live header's list (made by its constructor)
+    unsafe { &mut *((*hdr(header)).mChunkTypes as *mut Vec<c_long>) }
+}
+
+/// `~EEPSaveGameHeader()`'s part: the chunk tags freed.
+///
+/// # Safety
+/// `header` is a header [`ee_gamecpp_hdr_init`] made, not used after.
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_hdr_free(header: *mut c_void) {
+    // SAFETY: the function's contract
+    drop(unsafe { Box::from_raw((*hdr(header as P)).mChunkTypes as *mut Vec<c_long>) });
 }
 
 /// Header `header`'s record.
@@ -450,6 +469,7 @@ pub unsafe extern "C" fn ee_gamecpp_hdr_init(header: *mut c_void) {
     f.mChecksum = 0;
     f.mMinorVersion = 1;
     f.mNumPlayers = 3;
+    f.mChunkTypes = Box::into_raw(Box::<Vec<c_long>>::default()) as *mut c_void;
 }
 
 /// A header's string `s` loaded from (`save` false) or saved to `file` (`UString::Load` / `Save`).
@@ -522,7 +542,7 @@ fn load_body(header: P, file: Pf) -> i64 {
         r = file.read_ulong(unsafe { std::ptr::addr_of_mut!((*f).mNumPlayers) });
     }
     if r == PF_OK {
-        h(O::PsHdrTagsClear, header, &[]);
+        hdr_tags(header).clear();
         let mut count: c_long = 0;
         r = file.read_long(&mut count);
         if r == PF_OK {
@@ -531,7 +551,7 @@ fn load_body(header: P, file: Pf) -> i64 {
                 let mut value: c_ulong = 0;
                 r = file.read_ulong(&mut value);
                 if r == PF_OK {
-                    h(O::PsHdrTagsPush, header, &[value as c_long as i64]);
+                    hdr_tags(header).push(value as c_long);
                 }
                 i += 1;
             }
@@ -608,15 +628,16 @@ pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) ->
     if r != PF_OK {
         return r as c_long;
     }
-    let count = h(O::PsHdrTagsCount, header, &[]);
-    r = file.write_long(count as c_long);
+    let tags = hdr_tags(header).clone();
+    r = file.write_long(tags.len() as c_long);
     if r != PF_OK {
         return r as c_long;
     }
-    let mut i = 0;
-    while i < count && r == PF_OK {
-        r = file.write_ulong(h(O::PsHdrTagAt, header, &[i]) as c_long as c_ulong);
-        i += 1;
+    for tag in tags {
+        if r != PF_OK {
+            break;
+        }
+        r = file.write_ulong(tag as c_ulong);
     }
     if r != PF_OK {
         return r as c_long;

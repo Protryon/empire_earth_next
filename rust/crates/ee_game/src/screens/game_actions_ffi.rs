@@ -60,7 +60,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     use crate::gamecpp::camera_io as camera;
     use crate::gamecpp::globals::{get, have, set};
     use crate::gamecpp::message::{group_contains, group_do, group_get, group_len, group_unit, group_with, unit_id};
-    use crate::gamecpp::{h, hd, hf, O};
+    use crate::gamecpp::{h, O};
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
     use ee_net::net::ffi_comms::EeNetCommsField;

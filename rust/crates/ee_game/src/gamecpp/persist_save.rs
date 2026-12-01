@@ -16,7 +16,7 @@ use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
 use super::state::EeGameStateTail;
-use super::{h, hd, hf, hp, pa, Owned, O, P};
+use super::{h, hp, pa, Owned, O, P};
 use crate::app::game_options::EeAppOptionsPlayerFields;
 
 /// The string ids (ee/EEStringIDs.h, ee/EESaveLoad.h; EESaveLoad.cpp's static_assert).
@@ -138,11 +138,9 @@ fn fill_header(name: P, header: P, list: &[P]) {
     }
     // SAFETY: as above; the date's text (asctime of now, or "Date/time failed.")
     unsafe { assign_new((*f).mDate.rec, us::ee_ustring_new_text(super::persist_text::ee_gamecpp_date_text())) };
-    h(O::PsHdrTagsClear, header, &[]);
-    for &item in list {
-        let tag = super::persistent::tag_of(item) as i64;
-        h(O::PsHdrTagsPush, header, &[tag]);
-    }
+    let tags = super::persist_parts::hdr_tags(header);
+    tags.clear();
+    tags.extend(list.iter().map(|&item| super::persistent::tag_of(item)));
     if !super::records::g_fields().mScenarioManager.is_null() {
         h(O::PsHdrMediaFromScenario, header, &[]);
     }
@@ -183,28 +181,38 @@ pub extern "C" fn ee_gamecpp_ps_trim_auto_saves(
     directory: *const c_void,
     max: c_ulong,
 ) -> c_long {
-    let files = owned(O::EntrySpecVecNew, O::PsSpecsDelete);
-    let file = owned(O::FileSpecNew, O::DxDelete);
-    let dir = owned(O::FileSpecNew, O::DxDelete);
-    h(O::PsSpecSetDirectory, dir.0, &[directory as i64]);
-    let mut r = h(O::EntrySpecFirstFile, dir.0, &[pattern as i64, pa(file.0)]);
-    while r == PF_OK {
-        let n = h(O::PsSpecsCount, files.0, &[]);
-        let mut i = 0;
-        while i < n {
-            if h(O::PsSpecLess, file.0, &[pa(files.0), i]) != 0 {
-                break;
+    use ee_base::fs::cppfile::{ee_fs_file_delete, ee_fs_file_first_file, ee_fs_file_next_file};
+    use ee_base::ustring::{ee_ustring_assign, ee_ustring_startup_path, EeUStringObj};
+    let (mut dir, mut file) = (new_spec(), new_spec());
+    // the list (player/tech round 12: was a C++ std::vector<FSFileSpec>): each found file's copy. Its sorted insert
+    // compared two FSFileSpecs with `<`, which since LLE round 13 (FSFileSpec::operator< gone) was the specs' FILE*
+    // streams (both null: never less), so every file goes last, in the directory's order
+    let mut files: Vec<ee_base::fs::spec::TempSpec> = Vec::new();
+    // SAFETY: the caller's live UStrings and the specs above
+    unsafe {
+        ee_ustring_assign(dir.0.directory.us(), (*(directory as *const EeUStringObj)).usc());
+        let pattern = (*(pattern as *const EeUStringObj)).string();
+        let (volume, start) = (ee_ustring_startup_path(false), ee_ustring_startup_path(true));
+        let mut r = ee_fs_file_first_file(&mut dir.0, pattern, &mut file.0, volume, start) as i64;
+        while r == PF_OK {
+            files.push(ee_base::fs::spec::TempSpec::copy_of(&file.0));
+            if files.len() as c_ulong > max {
+                ee_fs_file_delete(&mut files[0].0);
+                files.remove(0);
             }
-            i += 1;
+            r = ee_fs_file_next_file(&mut dir.0, &mut file.0) as i64;
         }
-        h(O::PsSpecsInsert, files.0, &[i, pa(file.0)]);
-        if h(O::PsSpecsCount, files.0, &[]) as c_ulong > max {
-            h(O::PsSpecsDeleteFirst, files.0, &[]);
-            h(O::PsSpecsEraseFirst, files.0, &[]);
-        }
-        r = h(O::EntrySpecNextFile, dir.0, &[pa(file.0)]);
     }
     0
+}
+
+/// `FSFileSpec()` as a Rust temporary (freed on drop): the startup volume and directory, no file, closed.
+fn new_spec() -> ee_base::fs::spec::TempSpec {
+    use ee_base::ustring::ee_ustring_startup_path;
+    let mut s = ee_base::fs::spec::TempSpec::new();
+    // SAFETY: the fresh record's strings and the startup paths
+    unsafe { ee_base::fs::spec::ee_fs_spec_init(&mut s.0, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
+    s
 }
 
 /// `EEGameState::SetScenarioManager`: the old manager deleted, the new one stored.
@@ -311,7 +319,7 @@ pub extern "C" fn ee_gamecpp_ps_load_saved_game_file(
     resume: bool,
 ) -> c_long {
     let file = file as P;
-    let r = if mute(true, quiet) == 0 && h(O::PsValidateIntoMessage, file, &[]) != 0 {
+    let r = if mute(true, quiet) == 0 && ee_gamecpp_ps_validate(file as *mut c_void, error_message() as *mut c_void) {
         let r = load_into_game(file, reload, game_state());
         if r == 0 {
             unmute(true, quiet)
@@ -342,7 +350,7 @@ pub extern "C" fn ee_gamecpp_ps_load_from_directory(
     if r != PF_OK {
         return r as c_long;
     }
-    if mute(false, quiet) == 0 && h(O::PsValidateIntoMessage, file.0, &[]) != 0 {
+    if mute(false, quiet) == 0 && ee_gamecpp_ps_validate(file.0 as *mut c_void, error_message() as *mut c_void) {
         r = load_into_game(file.0, reload, game_state());
         if r == PF_OK {
             r = unmute(true, quiet);
@@ -382,27 +390,65 @@ pub extern "C" fn ee_gamecpp_ps_save_game(
 fn open_save_file(file: P, loading: bool, name: P, directory: P) -> i64 {
     let mut r = PF_OK;
     h(O::FileSpecSetVolumeStartup, file, &[]);
-    h(O::PsSpecSetStartupDirectory, file, &[pa(directory)]);
-    h(O::PsSpecSetFile, file, &[pa(name)]);
+    // the directory the startup directory and `directory`, the file `name` (SetDirectory, SetFile)
+    // SAFETY: the live spec and the caller's UStrings
+    unsafe {
+        use ee_base::ustring::{ee_ustring_append, ee_ustring_assign, ee_ustring_startup_path, EeUStringObj};
+        let s = &mut *(file as *mut ee_base::fs::spec::EeFsSpec);
+        ee_ustring_assign(s.directory.us(), (*ee_ustring_startup_path(true)).usc());
+        ee_ustring_append(s.directory.us(), (*(directory as *const EeUStringObj)).usc());
+        ee_ustring_assign(s.file.us(), (*(name as *const EeUStringObj)).usc());
+    }
     let access = if loading { PS_READ } else { PS_WRITE };
     if access == PS_WRITE {
         h(O::UsgDelete, file, &[]);
         r = h(O::FileSpecCreate, file, &[]);
         if r != PF_OK {
             if r == PF_FAILED {
-                h(O::PsMessageString, 0, &[PS_IDS_INVALID_FILE_NAME]);
+                super::wstr::resource(error_message(), PS_IDS_INVALID_FILE_NAME);
             } else {
-                h(O::PsMessageString, 0, &[PS_IDS_ERROR_CREATING_FILE]);
+                super::wstr::resource(error_message(), PS_IDS_ERROR_CREATING_FILE);
             }
         }
     }
     if r == PF_OK {
         r = Pf(file).open(access);
         if r != PF_OK {
-            h(O::PsMessageString, 0, &[PS_IDS_FILE_COULDNT_BE_OPENED]);
+            super::wstr::resource(error_message(), PS_IDS_FILE_COULDNT_BE_OPENED);
         }
     }
     r
+}
+
+/// `&gLoadSaveErrorMessage` (EESaveLoad.cpp's C++ `UWideString`: the last save/load error message).
+#[cfg(not(test))]
+fn error_message() -> P {
+    extern "C" {
+        #[cfg_attr(windows, link_name = "?gLoadSaveErrorMessage@@3VUWideString@@A")]
+        #[cfg_attr(not(windows), link_name = "gLoadSaveErrorMessage")]
+        static mut gLoadSaveErrorMessage: u8;
+    }
+    core::ptr::addr_of_mut!(gLoadSaveErrorMessage) as P
+}
+
+/// The tests have no C++ objects: a call is a bug of the test.
+#[cfg(test)]
+fn error_message() -> P {
+    unreachable!("gLoadSaveErrorMessage in a test")
+}
+
+/// `ESVERIFY_AT` of EESaveLoad.cpp's cases (their file and line).
+fn verify(ok: bool, line: c_ulong, expression: &std::ffi::CStr) {
+    if !ok {
+        // SAFETY: C strings
+        unsafe {
+            ee_base::error::ee_error_verify(
+                c"C:\\EEX\\Empire Earth\\Persistent\\EESaveLoad.cpp".as_ptr(),
+                line,
+                expression.as_ptr(),
+            )
+        };
+    }
 }
 
 /// `gSoundManager->GetMasterVolume()`, or (`music`) `gConductor->GetConductor().GetVolume()` (player/tech round 12:
@@ -484,7 +530,7 @@ fn load_into_game(file: P, reload: bool, state: P) -> i64 {
     super::records::g_fields().mLoadingSavedGame = true;
     let r = if !reload { load_game_state(state, file) } else { reload_saved_game(file) };
     if r != PF_OK {
-        h(O::PsMessageStringVerify, 0, &[PS_KEESL_SAVE_GAME_INVALID]);
+        verify(super::wstr::resource(error_message(), PS_KEESL_SAVE_GAME_INVALID) == PF_OK, 669, c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK");
     }
     super::records::g_fields().mLoadingSavedGame = false;
     r
@@ -495,7 +541,13 @@ fn load_into_game(file: P, reload: bool, state: P) -> i64 {
 fn save_to_file(file: P, time: c_ulong) -> i64 {
     let memory = super::persistent::MemFile::new(0x400, 1000);
     let text_name = owned(O::UStrNew, O::UStrFree);
-    h(O::PsSaveTextName, file, &[pa(text_name.0), 1]);
+    // GetSaveTextName(file's name, true)
+    // SAFETY: the live spec's name and the new string
+    unsafe {
+        let name = &(*(file as *const ee_base::fs::spec::EeFsSpec)).file;
+        let text = super::persist_text::ee_gamecpp_save_text_name(name.string(), name.length(), true);
+        ee_base::ustring::ee_ustring_assign_text((*(text_name.0 as *const ee_base::ustring::EeUStringObj)).rec, text);
+    }
     delete_text_twin(file);
     let mut r = write_save(text_name.0, time, memory.0, memory.0);
     if r == PF_OK {
@@ -504,7 +556,7 @@ fn save_to_file(file: P, time: c_ulong) -> i64 {
             r = Pf(file).close();
         }
     } else {
-        h(O::PsMessageString, 0, &[PS_IDS_ERROR_SAVING_FILE]);
+        super::wstr::resource(error_message(), PS_IDS_ERROR_SAVING_FILE);
     }
     let report: &std::ffi::CStr =
         if r == PF_OK { c"Game saved.  " } else { c"Error saving game.  Please report this bug." };
@@ -582,7 +634,7 @@ pub extern "C" fn ee_gamecpp_ps_check_saved_options(
     // SAFETY: the current options' plain members
     let load_type = unsafe { (*crate::gamecpp::records::opt_fields(current)).mLoadType };
     let push_string = |id: i64| {
-        h(O::PsResourceString, message.0, &[id]);
+        super::wstr::resource(message.0, id);
         h(O::PsWStrsPush, missing, &[pa(message.0)]);
     };
     if load_type == 1 {
@@ -590,7 +642,7 @@ pub extern "C" fn ee_gamecpp_ps_check_saved_options(
             push_string(PS_IDS_NOT_VALID_MULTIPLAYER_SCENARIO);
         }
         if n_lobby > needed {
-            h(O::PsResourceString, format.0, &[PS_IDS_TOO_MANY_PLAYERS_TO_PLAY]);
+            super::wstr::resource(format.0, PS_IDS_TOO_MANY_PLAYERS_TO_PLAY);
             h(O::PsSprintfNumber, message.0, &[pa(format.0), needed as i64]);
             h(O::PsWStrsPush, missing, &[pa(message.0)]);
         }
@@ -601,14 +653,14 @@ pub extern "C" fn ee_gamecpp_ps_check_saved_options(
             if h(O::PsWStrsContains, humans.0, &[pa(name)]) != 0 {
                 found += 1;
             } else if h(O::PsWStrsContains, computers.0, &[pa(name)]) == 0 {
-                h(O::PsResourceString, format.0, &[PS_IDS_PLAYER_NOT_IN_SAVED]);
+                super::wstr::resource(format.0, PS_IDS_PLAYER_NOT_IN_SAVED);
                 h(O::PsSprintfText, message.0, &[pa(format.0), pa(name)]);
                 h(O::PsWStrsPush, missing, &[pa(message.0)]);
                 all_found = false;
             }
         }
         if all_found == true && found != n_humans {
-            h(O::PsResourceString, format.0, &[PS_IDS_SAVED_GAME_REQUIRES_PLAYERS]);
+            super::wstr::resource(format.0, PS_IDS_SAVED_GAME_REQUIRES_PLAYERS);
             h(O::PsSprintfTwoNumbers, message.0, &[pa(format.0), n_humans as i64, found as i64]);
             h(O::PsWStrsPush, missing, &[pa(message.0)]);
         }
@@ -631,7 +683,8 @@ pub extern "C" fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void
     let header = owned(O::PsHeaderNew, O::PsHeaderDelete);
     let memory = super::persistent::MemFile::new(1000, 1);
     let mut result = false;
-    h(O::PsWStrClear, message, &[]);
+    // SAFETY: the caller's live UWideString (its state pointer first)
+    unsafe { ee_base::ustring::ee_uwstring_assign_text(*(message as *const *mut ee_base::ustring::EeUWideString), c"".as_ptr()) };
     Pf(file).close();
     if Pf(file).open(PS_READ) == PF_OK {
         if memory.load(file) == PF_OK
@@ -643,10 +696,10 @@ pub extern "C" fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void
             Pf(file).open(PS_READ);
         } else if super::wstr::len(message) == 0 {
             // the generic text only when the header check left no specific one
-            h(O::PsResourceStringVerify, message, &[PS_KEESL_SAVE_GAME_INVALID]);
+            verify(super::wstr::resource(message, PS_KEESL_SAVE_GAME_INVALID) == PF_OK, 967, c"::gResource->GetString((long)a[0], WSTR) == keseOK");
         }
     } else {
-        h(O::PsResourceString, message, &[PS_IDS_FILE_COULDNT_BE_OPENED]);
+        super::wstr::resource(message, PS_IDS_FILE_COULDNT_BE_OPENED);
     }
     result
 }
@@ -689,20 +742,19 @@ fn check_header(header: P, message: P, file: P) -> bool {
                     result = true;
                 }
             } else {
-                h(O::PsResourceString, message, &[PS_IDS_SAVE_GAME_MISSING_DATA]);
+                super::wstr::resource(message, PS_IDS_SAVE_GAME_MISSING_DATA);
             }
         } else {
-            h(O::PsResourceString, message, &[PS_IDS_SAVE_GAME_INVALID_DATA]);
+            super::wstr::resource(message, PS_IDS_SAVE_GAME_INVALID_DATA);
         }
     } else {
-        h(O::PsResourceString, message, &[PS_IDS_SAVE_GAME_INCOMPATIBLE]);
+        super::wstr::resource(message, PS_IDS_SAVE_GAME_INCOMPATIBLE);
     }
     result
 }
 
 fn header_tags(header: P) -> Vec<c_long> {
-    let n = h(O::PsHdrTagsCount, header, &[]);
-    (0..n).map(|i| h(O::PsHdrTagAt, header, &[i]) as c_long).collect()
+    super::persist_parts::hdr_tags(header).clone()
 }
 
 /// `WriteSaveGame`'s C++ entry.

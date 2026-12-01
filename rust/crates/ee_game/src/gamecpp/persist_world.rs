@@ -19,6 +19,7 @@ use ee_base::math::types::GeTransformation;
 use ee_sim::ai::next_game::schedule;
 use ee_sim::app::active_ffi::{ee_app_active_list, ee_app_active_set, ee_app_active_set_list};
 use ee_sim::astar::cm_file::{ee_astar_cm_load_regions, ee_astar_cm_save_regions};
+use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::ee_path_manager_file;
 use ee_sim::combat::regions::{ee_combat_regions_order, ee_combat_regions_restore, EeCombatUnitRegions};
 use ee_sim::cp::player_game::ee_cp_pl_state_block;
@@ -536,30 +537,33 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
             (if u != 0 && rts(u).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT { u } else { 0 })
                 as i64
         }
+        // the forests are the continent manager's Rust records (player/tech round 12: were EESaveLoad.cpp's cases)
         EE_UNITS_WORLD_FORESTS => {
-            let n = h(O::PwForestCount, 0, &[]) as usize;
-            let all: Vec<P> = (0..n).map(|i| hp(O::PwForestAt, 0, &[i as i64])).collect();
+            let all: Vec<P> = cm_io::forests().into_iter().map(|f| f as P).collect();
             fill_all(io, &all)
         }
-        EE_UNITS_WORLD_FOREST_RENEWAL => h(O::PwForestRenewal, u, &[]),
+        EE_UNITS_WORLD_FOREST_RENEWAL => cm_io::forest_next_renewal(u as u64) as i64,
         EE_UNITS_WORLD_FOREST_TILES => {
-            let points = hp(O::DsPointsNew, 0, &[]);
-            h(O::PwForestTiles, u, &[pa(points)]);
-            let n = h(O::PwPointsCount, points, &[]) as usize;
-            for t in 0..n {
-                let x = h(O::PwPointX, points, &[t as i64]) as c_long;
-                let y = h(O::PwPointY, points, &[t as i64]) as c_long;
-                fill(io, t, (x as u32 as u64) | ((y as u32 as u64) << 32));
+            let points = cm_io::area_tile_points(u as u64);
+            for (t, p) in points.iter().enumerate() {
+                fill(io, t, (p.x as c_long as u32 as u64) | ((p.y as c_long as u32 as u64) << 32));
             }
-            h(O::PwPointsDelete, points, &[]);
-            n as i64
+            points.len() as i64
         }
-        EE_UNITS_WORLD_FOREST_AT => h(O::PwForestAtTile, 0, &[io.a, io.b]),
+        // SAFETY: the registered continent manager's record
+        EE_UNITS_WORLD_FOREST_AT => unsafe {
+            ee_sim::astar::cm_queries::ee_astar_cmq_area_at(
+                ee_sim::astar::world_view::cm_ptr(),
+                1,
+                io.a as c_long,
+                io.b as c_long,
+            ) as i64
+        },
         EE_UNITS_WORLD_FOREST_SET_RENEWAL => {
-            h(O::PwForestSetRenewal, u, &[io.b]);
+            cm_io::set_forest_next_renewal(u as u64, io.b as c_ulong);
             0
         }
-        EE_UNITS_WORLD_FOREST_SIZE => h(O::PwForestSize, u, &[]),
+        EE_UNITS_WORLD_FOREST_SIZE => cm_io::area_tile_count(u as u64) as i64,
         // the computer players' schedule is ee_sim's (AI round 8: ee_sim::ai next_schedule.rs)
         EE_UNITS_WORLD_AI_SCHEDULE => {
             // SAFETY: io's two members are writable
@@ -848,7 +852,9 @@ pub extern "C" fn ee_gamecpp_find_loaded_ghost_unit(id: c_ulong) -> *mut c_void 
         unf(unit).mResourceAmount = g.resource_amount;
     }
     rts(unit).mIsValid = false; // out of the world, as the dead unit was (FreeNode asserts it)
-    h(O::PwRegisterUnit, unit, &[]); // the running game's handles still resolve a dead unit's id until its last reference
+    // the running game's handles still resolve a dead unit's id until its last reference
+    // SAFETY: the new unit's record
+    unsafe { crate::rts::units::ee_rts_unit_registry(rts(unit) as *const _, unit as *mut c_void, true) };
     ee_units_world_ghost_made(unit as *mut c_void);
     unit as *mut c_void
 }

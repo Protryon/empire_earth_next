@@ -15,8 +15,6 @@
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEUnit.h"
 #include "ee/EESaveGameFiles.h"
-#include "ee/EEAIContinentManager.h"
-#include "ee/EEAIForest.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEUGRust.h"
 #include "ee/EmpireEarth.h"
@@ -30,7 +28,6 @@
 #include "lle/FSPath.h"
 #include "ee/EEPersistentTemplates.h"
 #include "ee/EECalamity.h"
-#include "ee/EEContagionManager.h"
 #include "rust/game/gamecpp.h"
 #include "rust/sim/units.h"
 
@@ -42,6 +39,7 @@
 // allocations (persistent.rs) but for the checksum, the template chunks and the header.
 
 EEPSaveGameHeader::EEPSaveGameHeader() { ee_gamecpp_hdr_init(this); }   // (persist_parts.rs)
+EEPSaveGameHeader::~EEPSaveGameHeader() { ee_gamecpp_hdr_free(this); }
 
 // ------------------------------------------------------------------------- the saved world's C++ (gamecpp persist_world.rs)
 
@@ -53,14 +51,10 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
 #define UNIT ((EEUnit*)p)
 #define CX ((EEComplexUnit*)p)
 #define PL ((EEPlayer*)p)
-#define FOREST ((EEAIForest*)p)
-#define POINTS (*(std::vector<U2DPoint<long> >*)p)
 
 #define HDR ((EEPSaveGameHeader*)p)
 #define AFILE (*(FSFile*)a[0])
 #define CL ((EECalamity*)p)
-#define SPEC ((FSFileSpec*)p)
-#define SPECS (*(std::vector<FSFileSpec>*)p)
 #define WSTRS (*(std::vector<UWideString>*)p)
 #define WSTR (*(UWideString*)p)
 #define ST ((EEGameState*)p)
@@ -80,20 +74,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwTownsLoad: return EELoadTowns(FILE_, a[0] != 0);
     case O::PwTownsSave: EESaveTowns(FILE_);
         break;
-    case O::PwForestCount: return (int64_t)gContinentManager.GetForests().size();
-    case O::PwForestAt: return P64(gContinentManager.GetForests()[a[0]]);
-    case O::PwForestRenewal: return (int64_t)FOREST->GetNextRenewal();
-    case O::PwForestSetRenewal: FOREST->SetNextRenewal((unsigned long)a[0]);
-        break;
-    case O::PwForestSize: return (int64_t)(unsigned long)FOREST->GetNumTiles();
-    case O::PwForestTiles: FOREST->GetTileSet().BuildPointList(*(std::vector<U2DPoint<long> >*)a[0], 1);
-        break;
-    case O::PwForestAtTile: return P64(gContinentManager.GetForestAt(U2DPoint<long>((long)a[0], (long)a[1])));
-    case O::PwPointsDelete: delete &POINTS;
-        break;
-    case O::PwPointsCount: return (int64_t)POINTS.size();
-    case O::PwPointX: return POINTS[a[0]].mX;
-    case O::PwPointY: return POINTS[a[0]].mY;
     case O::PwGatherGoalCast: return P64(EEGatherGoalCast((EEUnitGoal*)p));
     case O::PwGatherResource: return P64(((EEUGRust*)p)->GetGatherResource());
     case O::PwGatherStorage: return P64(((EEUGRust*)p)->GetGatherStorage());
@@ -104,8 +84,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PwUnitCreate: return P64(EEUnit::Create());
     case O::PwUnitInit: UNIT->Init((EEUnitClass*)a[0], (long)a[1], (long)a[2], (EEPlayer*)a[3]);
-        break;
-    case O::PwRegisterUnit: ee_rts_unit_registry(static_cast<RTSUnit*>(UNIT), static_cast<RTSUnit*>(UNIT), true);
         break;
     // (EEPHelpersOp) The saved players' C++ calls and members (EEGameStateLoader.cpp's EEPLoaderOp default): one statement each
     case O::PphNewComputer: return P64(EEPlayer::NewComputer());
@@ -150,43 +128,10 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PsHeaderNew: return P64(new EEPSaveGameHeader);
     case O::PsHeaderDelete: delete HDR;
         break;
-    case O::PsHdrTagsClear: HDR->mChunkTypes.clear();
-        break;
-    case O::PsHdrTagsPush: HDR->mChunkTypes.push_back((long)a[0]);
-        break;
-    case O::PsHdrTagsCount: return (int64_t)HDR->mChunkTypes.size();
-    case O::PsHdrTagAt: return HDR->mChunkTypes[a[0]];
     case O::PsHdrMediaFromScenario: HDR->mMediaStrings = gWorld.mScenarioManager->mMediaStrings;
         break;
     case O::PsHdrOptionsFromWorld: HDR->mGameOptions = gWorld.mGameOptions;
         break;
-    case O::PsSpecSetDirectory: SPEC->SetDirectory(*(const UString*)a[0]);
-        break;
-    case O::PsSpecsDelete: delete &SPECS;
-        break;
-    case O::PsSpecsCount: return (int64_t)SPECS.size();
-    case O::PsSpecLess: return *SPEC < (*(std::vector<FSFileSpec>*)a[0])[a[1]];
-    case O::PsSpecsInsert: SPECS.insert(SPECS.begin() + a[0], *(FSFileSpec*)a[1]);
-        break;
-    case O::PsSpecsDeleteFirst: SPECS[0].Delete();
-        break;
-    case O::PsSpecsEraseFirst: SPECS.erase(SPECS.begin());
-        break;
-    case O::PsSpecSetStartupDirectory: SPEC->SetDirectory(gStartupDirectory + *(const UString*)a[0]);
-        break;
-    case O::PsSpecSetFile: SPEC->SetFile(*(const UString*)a[0]);
-        break;
-    case O::PsSaveTextName: *(UString*)a[0] = GetSaveTextName(SPEC->GetFile(), a[1] != 0);
-        break;
-    case O::PsMessageString: gResource->GetString((long)a[0], gLoadSaveErrorMessage);
-        break;
-    case O::PsMessageStringVerify: ESVERIFY_AT(::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK, 669);
-        break;
-    case O::PsResourceString: gResource->GetString((long)a[0], WSTR);
-        break;
-    case O::PsResourceStringVerify: ESVERIFY_AT(::gResource->GetString((long)a[0], WSTR) == keseOK, 967);
-        break;
-    case O::PsValidateIntoMessage: return ee_gamecpp_ps_validate(&FILE_, &gLoadSaveErrorMessage);
     case O::PsShowSplash: gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash));
         break;
     case O::PsOpenMainGameForm: gUserInterface->OpenForm(gUIManager->GetMainGameForm());
@@ -214,8 +159,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PsWStrsCount: return (int64_t)WSTRS.size();
     case O::PsWStrsAt: return P64(&WSTRS[a[0]]);
     case O::PsWStrsContains: return std::find(WSTRS.begin(), WSTRS.end(), *(UWideString*)a[0]) != WSTRS.end();
-    case O::PsWStrClear: WSTR = gEmptyString;
-        break;
     case O::PsSprintfNumber: sprintf(WSTR, *(UWideString*)a[0], (unsigned long)a[1]);
         break;
     case O::PsSprintfText: sprintf(WSTR, *(UWideString*)a[0], (const char*)*(UWideString*)a[1]);

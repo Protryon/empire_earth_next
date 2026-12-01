@@ -1123,17 +1123,6 @@ enum class EeGameCpp : uint32_t {
   PwAreaEffectsSave,
   PwTownsLoad,
   PwTownsSave,
-  PwForestCount,
-  PwForestAt,
-  PwForestRenewal,
-  PwForestSetRenewal,
-  PwForestSize,
-  PwForestTiles,
-  PwForestAtTile,
-  PwPointsDelete,
-  PwPointsCount,
-  PwPointX,
-  PwPointY,
   PwGatherGoalCast,
   PwGatherResource,
   PwGatherStorage,
@@ -1142,7 +1131,6 @@ enum class EeGameCpp : uint32_t {
   PwCxInitUnit,
   PwUnitCreate,
   PwUnitInit,
-  PwRegisterUnit,
   PwWorldGameSpeed,
   PvAfterLoad,
   PvAfterLoadLast,
@@ -1164,27 +1152,8 @@ enum class EeGameCpp : uint32_t {
   PkDeleteEnvironment,
   PsHeaderNew,
   PsHeaderDelete,
-  PsHdrTagsClear,
-  PsHdrTagsPush,
-  PsHdrTagsCount,
-  PsHdrTagAt,
   PsHdrMediaFromScenario,
   PsHdrOptionsFromWorld,
-  PsSpecSetDirectory,
-  PsSpecsDelete,
-  PsSpecsCount,
-  PsSpecLess,
-  PsSpecsInsert,
-  PsSpecsDeleteFirst,
-  PsSpecsEraseFirst,
-  PsSpecSetStartupDirectory,
-  PsSpecSetFile,
-  PsSaveTextName,
-  PsMessageString,
-  PsMessageStringVerify,
-  PsResourceString,
-  PsResourceStringVerify,
-  PsValidateIntoMessage,
   PsShowSplash,
   PsOpenMainGameForm,
   PsWaitRenderNow,
@@ -1205,7 +1174,6 @@ enum class EeGameCpp : uint32_t {
   PsWStrsCount,
   PsWStrsAt,
   PsWStrsContains,
-  PsWStrClear,
   PsSprintfNumber,
   PsSprintfText,
   PsSprintfTwoNumbers,
@@ -3029,6 +2997,12 @@ void ee_gamecpp_minimap_redraw_pixels(void *mm,
 
 /// EETile::RemoveDoppelganger: the image removed from the tile, if it is there.
 void ee_gamecpp_tile_remove_image(void *tile, void *image);
+
+/// `~EEPSaveGameHeader()`'s part: the chunk tags freed.
+///
+/// # Safety
+/// `header` is a header [`ee_gamecpp_hdr_init`] made, not used after.
+void ee_gamecpp_hdr_free(void *header);
 
 /// `EEPSaveGameHeader()`'s body (player/tech round 12: was EESaveLoad.cpp's): a placeholder name and description,
 /// version 0.1, three players (the strings constructed by the C++ members).
