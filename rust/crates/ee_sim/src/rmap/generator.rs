@@ -249,7 +249,7 @@ pub fn aoi_land(map: &mut Map) {
             // (upstream mg_layout: an empty island between each two player islands, pushed in or out by a hash draw)
             3 => {
                 for p in &all {
-                    let r = e * 0.105;
+                    let r = e * 0.21;
                     blobs.push(AoiBlob { cx: p.x, cy: p.y, rx: r, ry: r, bite: false });
                 }
                 // empty islands between consecutive players around the map centre
