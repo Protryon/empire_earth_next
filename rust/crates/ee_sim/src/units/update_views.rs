@@ -159,6 +159,13 @@ impl UpdateHost for ViewUpdateHost<'_> {
                 path_act(self.unit, code);
                 return 0;
             }
+            // the unit's herd's AttackBack(unit, true) / HandleUnitHit(unit) (ee_cp herd_game.rs; player/tech round 11)
+            EE_UNITS_ACT_HERD_ATTACK_BACK | EE_UNITS_ACT_HERD_UNIT_HIT => {
+                crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
+                // SAFETY: the update's live complex unit, in a herd (actions.rs `base`)
+                unsafe { crate::cp::herd_game::unit_herd_act(self.unit, code == EE_UNITS_ACT_HERD_ATTACK_BACK) };
+                return 0;
+            }
             _ => {}
         }
         // SAFETY: as `read`'s

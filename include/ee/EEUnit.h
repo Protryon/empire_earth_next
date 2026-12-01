@@ -20,7 +20,7 @@ class GETerrainMesh;
 #include "lle/GEPhysicalModel.h"        // EEComplexUnit+0x130 (it uses GE3DLine/GEViewport by reference)
 
 class EEComplexUnit;
-class EEHerd;                               // ee/EEHerd.h (EEComplexUnit+0x200)
+class EEHerd;                               // a herd (a Rust object: ee_sim cp herd.rs EeCpHerdObj)
 struct EEPUnitSwap;                         // ee/EEPhysics.h (ReplaceUnits)
 template <class T> class UMemoryPool;   // lle/UList.h (EEComplexUnit::sMemoryPool)
 class EEGraphicEffect;
