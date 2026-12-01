@@ -64,7 +64,6 @@
 #include "ee/EEGamePreferences.h"
 #include "ee/EEGameSound.h"
 #include "lle/FSRestorable.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEMouse.h"

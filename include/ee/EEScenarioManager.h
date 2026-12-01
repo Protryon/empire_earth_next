@@ -2,13 +2,12 @@
 // manager the world owns (gWorld.mScenarioManager, +0xb24; new 0x23c bytes, ctor 0x1afa90 at 0x1a5940). Only
 // what decompiled units call so far; provisional names. Layout not decoded yet: no
 // members declared. Layout
-// below. Requires <vector>, lle/UWideString.h, ee/EECameraKey.h, ee/EEAreaUtilities.h, ee/EESMMediaStrings.h.
+// below. Requires <vector>, lle/UWideString.h, ee/EECameraKey.h, ee/EEAreaUtilities.h.
 #ifndef EE_EESCENARIOMANAGER_H
 #define EE_EESCENARIOMANAGER_H
 
 #include "lle/FSFile.h"
 #include "ee/EECameraKey.h"          // (the layout below needs the complete types)
-#include "ee/EESMMediaStrings.h"
 
 #include "rust/sim/records.h"
 #include "rust/sim/scenario.h"

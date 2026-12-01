@@ -418,6 +418,12 @@ mod game {
                 manager_lists(p).list_mut(lists::EE_SCENARIO_LIST_PENDING).clear();
                 return 0;
             }
+            // the media strings' string `a` in the save's order (a Rust record)
+            EE_SCENARIO_EN_MEDIA_STRING => {
+                // SAFETY: `p` the live media strings the op names
+                let m = unsafe { &mut *(p as *mut crate::scenario::elements::EESMMediaStrings) };
+                return m.string(a as usize) as *mut _ as usize as i64;
+            }
             _ => {}
         }
         // SAFETY: the statement host's contract: `p` the live object its op names, `a` and `b` as the op names

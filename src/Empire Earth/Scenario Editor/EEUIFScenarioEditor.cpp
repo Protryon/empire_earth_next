@@ -100,7 +100,7 @@
 // ---- the tab's host (editor_instructions.rs: the ops from 700; editor_trigx.rs composes the sequences over the
 // single statements below, EE_SCREENS_SEINX_*)
 
-// (a struct for EESMMediaStrings' friendship: Load's and Store's transfers)
+// (a struct for the media strings' transfers: Load's and Store's)
 struct EESEInstructionsHost {
     static UWideString& Media(int32_t inString);
     static int32_t Statement(uint32_t inOp, void* const* p, int32_t* i, float* f);

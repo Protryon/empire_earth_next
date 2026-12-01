@@ -196,8 +196,8 @@ int32_t EESMManagerIO(EESMStream* inStream, uint32_t inOp, uint32_t inSlot, unsi
     EEScenarioManager* theManager = inStream->mManager;
     FSFile& theFile = *inStream->mFile;
     switch (inOp) {   // the manager's own (manager_compose.rs element_load, messages), its media strings
-    case EE_SCENARIO_IO_MEDIA: return (int32_t)theManager->mMediaStrings.Load(inStream->mMajor, inStream->mMinor, theFile);
-    case EE_SCENARIO_IO_MEDIA_SAVE: return (int32_t)theManager->mMediaStrings.Save(inStream->mMajor, inStream->mMinor, theFile);
+    case EE_SCENARIO_IO_MEDIA: return ee_scenario_en_media_io(&theManager->mMediaStrings, &theFile, false);
+    case EE_SCENARIO_IO_MEDIA_SAVE: return ee_scenario_en_media_io(&theManager->mMediaStrings, &theFile, true);
     case EE_SCENARIO_IO_LOADING_SCENARIO: return GetIsLoadingScenario();
     }
     return 0;
@@ -262,8 +262,8 @@ extern "C" void* ee_scenariocpp_text_op(EeScenarioTextContext* inContext, uint32
         break;
     case EE_SCENARIO_TEXT_OP_ERROR_PUSH: ee_scenario_strings_push_text(&m->mData.mImportErrors, sSMTextMessage);
         break;
-    case EE_SCENARIO_TEXT_OP_MEDIA: return (void*)(const char*)m->mMediaStrings.GetSection(inSlot);
-    case EE_SCENARIO_TEXT_OP_SET_MEDIA: m->mMediaStrings.GetSection(inSlot) = inText; break;
+    case EE_SCENARIO_TEXT_OP_MEDIA: return (void*)(const char*)*(UWideString*)ee_scenario_media_section(&m->mMediaStrings, inSlot);
+    case EE_SCENARIO_TEXT_OP_SET_MEDIA: *(UWideString*)ee_scenario_media_section(&m->mMediaStrings, inSlot) = inText; break;
     }
     return NULL;
 }
@@ -738,6 +738,7 @@ std::vector<EEComplexUnit*> sSMEUnits;      // the garrison goal's empty unit li
 EESMEffectRun* SMERunOf(EESMHostContext* inContext) { return static_cast<EESMEffectRun*>(inContext); }
 EESMDialogMessage* SMEMessageOf(int64_t inHandle) { return (EESMDialogMessage*)(intptr_t)inHandle; }
 EECameraKey* SMEKeyOf(int64_t inHandle) { return (EECameraKey*)(intptr_t)inHandle; }
+UWideString& SMESection(int64_t inSlot) { return *(UWideString*)ee_scenario_media_section(&gWorld.mScenarioManager->mMediaStrings, (unsigned long)inSlot); }
 extern "C" int64_t ee_scenariocpp_world_y(EESMHostContext* inContext, uint32_t inOp, const int64_t* a)
 {
     switch (inOp) {
@@ -748,9 +749,9 @@ extern "C" int64_t ee_scenariocpp_world_y(EESMHostContext* inContext, uint32_t i
     case EE_SCENARIO_WY_SOUND_REGISTER: gSoundManager->RegisterOneShotSound((unsigned long)a[0], (unsigned long)a[1]);
         return 0;
     case EE_SCENARIO_WY_SCI_FORM: return SMEPtr(EEUISCIFormManager::Get());
-    case EE_SCENARIO_WY_SECTION_CLEAR: gWorld.mScenarioManager->mMediaStrings.GetSection((unsigned long)a[0]) = UWideString(gEmptyString);
+    case EE_SCENARIO_WY_SECTION_CLEAR: SMESection(a[0]) = UWideString(gEmptyString);
         return 0;
-    case EE_SCENARIO_WY_SECTION_APPEND: gWorld.mScenarioManager->mMediaStrings.GetSection((unsigned long)a[0]) = gWorld.mScenarioManager->mMediaStrings.GetSection((unsigned long)a[0]) + (UWideString("\n") + inContext->mEffect->mDescription);
+    case EE_SCENARIO_WY_SECTION_APPEND: SMESection(a[0]) = SMESection(a[0]) + (UWideString("\n") + inContext->mEffect->mDescription);
         return 0;
     case EE_SCENARIO_WY_SOUND_OBJECT: return SMEPtr(EESoundObject::Get((unsigned long)a[0]));
     case EE_SCENARIO_WY_SOUND_PLAY: ((EESoundObject*)(intptr_t)a[0])->Play();
@@ -1092,7 +1093,6 @@ int64_t ENP(const void* p) { return (int64_t)(intptr_t)p; }
 extern "C" int64_t ee_scenariocpp_entry(uint32_t inOp, void* p, int64_t a, int64_t b)
 {
     switch (inOp) {
-    case EE_SCENARIO_EN_MEDIA_STRING: return ENP(EN<EESMMediaStrings>(p)->GetString((unsigned long)a));
     case EE_SCENARIO_EN_MANAGER_FIELDS: return ENP(static_cast<EeScenarioManagerFields*>(EN<EEScenarioManager>(p)));
     case EE_SCENARIO_EN_MANAGER_TIMED: return ENP(EN<EEScenarioManager>(p)->mTimedEffects);
     case EE_SCENARIO_EN_MANAGER_DATA: return ENP(&EN<EEScenarioManager>(p)->mData);
@@ -1153,7 +1153,7 @@ extern "C" int64_t ee_scenariocpp_capture(uint32_t inOp, const void* inP, int64_
     case EE_SCENARIO_CAP_FILE_NEW: return P(new FSMemoryFile((EeFsMemFile*)inP, false));
     case EE_SCENARIO_CAP_FILE_FREE: delete (FSMemoryFile*)inP;
         return 0;
-    case EE_SCENARIO_CAP_MEDIA_SECTION: return P((const char*)SM(inP)->mMediaStrings.GetSection((unsigned long)inA));
+    case EE_SCENARIO_CAP_MEDIA_SECTION: return P((const char*)*(UWideString*)ee_scenario_media_section(&SM(inP)->mMediaStrings, (unsigned long)inA));
     case EE_SCENARIO_CAP_MESSAGES: return (int64_t)SM(inP)->mMessages.mCount;
     case EE_SCENARIO_CAP_TIMED: return P(SM(inP)->mTimedEffects);
     case EE_SCENARIO_CAP_LAST_SUM: return (int64_t)gPhysics->mLastOutOfSynchChecksum;

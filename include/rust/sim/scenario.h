@@ -4639,6 +4639,12 @@ void ee_scenario_strings_clear(EeScenarioStrings *list);
 /// `d` is the manager's live record.
 void ee_scenario_manager_data_free(EeScenarioManagerData *d);
 
+/// `m->GetSection(k)`: the address of the media strings' section `k` (a `UWideString`).
+///
+/// # Safety
+/// `m` is live media strings.
+void *ee_scenario_media_section(EESMMediaStrings *m, unsigned long k);
+
 /// `EESMDialogMessage::EESMDialogMessage`'s numbers.
 EeScenarioMessageFields ee_scenario_message_defaults();
 

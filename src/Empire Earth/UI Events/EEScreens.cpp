@@ -53,7 +53,6 @@
 #include "ee/EEMessage.h"
 #include "ee/EEARust.h"
 #include "ee/EESaveGameFiles.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEUISCIFormManager.h"
 #include "ee/EEUIFMainGame.h"
@@ -943,10 +942,10 @@ extern "C" void ee_screenscpp_sci_spec_from_file(uintptr_t inM, uintptr_t inSpec
 extern "C" void ee_screenscpp_sci_spec_from_sound(uintptr_t inM, uintptr_t inSpec)
 { *reinterpret_cast<FSFileSpec*>(inSpec) = *static_cast<FSFileSpec*>(SCI(inM)->mSound); }
 extern "C" bool ee_screenscpp_sci_has_instructions(uintptr_t inM)
-{ return SCI(inM)->mMediaStrings.GetSection(3).GetLength() > 0; }
-extern "C" bool ee_screenscpp_sci_has_hints(uintptr_t inM) { return SCI(inM)->mMediaStrings.GetSection(0).GetLength() > 0; }
+{ return SCI(inM)->mMediaStrings.mInstructions.GetLength() > 0; }
+extern "C" bool ee_screenscpp_sci_has_hints(uintptr_t inM) { return SCI(inM)->mMediaStrings.mHints.GetLength() > 0; }
 extern "C" bool ee_screenscpp_sci_has_history(uintptr_t inM)
-{ return SCI(inM)->mMediaStrings.GetSection(2).GetLength() > 0; }
+{ return SCI(inM)->mMediaStrings.mHistory.GetLength() > 0; }
 #undef SCI
 
 // ==== EEUIEWonNetArenaGameEvents.cpp ================================================================================
