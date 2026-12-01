@@ -14,17 +14,7 @@ use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use std::os::raw::c_long;
 
-/// The improvement kinds (ee/EEImprovementIDs.h): 0 area effect, 1 attack, 2..7 the armours, 8 flight time or power,
-/// 9 hit points, 10 leadership, 11 range, 12 repair, 14 speed, 15 transport; 13 unused.
-pub const EE_UNITS_IMPROVEMENT_AREA_EFFECT: i32 = 0;
-pub const EE_UNITS_IMPROVEMENT_ATTACK: i32 = 1;
-pub const EE_UNITS_IMPROVEMENT_FLIGHT_TIME_OR_POWER: i32 = 8;
-pub const EE_UNITS_IMPROVEMENT_HIT_POINTS: i32 = 9;
-pub const EE_UNITS_IMPROVEMENT_LEADERSHIP: i32 = 10;
-pub const EE_UNITS_IMPROVEMENT_RANGE: i32 = 11;
 pub const EE_UNITS_IMPROVEMENT_REPAIR: i32 = 12;
-pub const EE_UNITS_IMPROVEMENT_SPEED: i32 = 14;
-pub const EE_UNITS_IMPROVEMENT_TRANSPORT: i32 = 15;
 
 /// The armour index (`mArmor[k]`) of the armour kinds 2..7: arrow, gun, laser, missile, pierce, shock.
 const ARMOR_INDEX: [usize; 6] = [1, 3, 4, 5, 2, 0];

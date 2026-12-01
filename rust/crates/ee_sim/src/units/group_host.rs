@@ -95,8 +95,6 @@ pub const EE_UNITS_GROUP_OP_SELECTABLE: i32 = 45;
 pub const EE_UNITS_GROUP_OP_PLAY_SOUND: i32 = 48;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_GROUP_OP_CLASS_COUNT: i32 = 51;
-/// player `a`'s `GetUpgrade(c)`
-pub const EE_UNITS_GROUP_OP_UPGRADE: i32 = 52;
 /// upgrade `a`'s `Init()`
 pub const EE_UNITS_GROUP_OP_UPGRADE_INIT: i32 = 53;
 /// unit `a`'s `SetHitPoints(c)`

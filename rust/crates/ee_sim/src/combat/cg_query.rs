@@ -115,11 +115,6 @@ pub const EE_COMBAT_XA_APPLY_HIT: u32 = 3;
 /// inBefore: the victims' FNV-1a 32 (id, hit points, resource amount)
 pub const EE_COMBAT_XA_AREA_DAMAGE: u32 = 4;
 
-/// CBGO: the attack, attack-ground and heal goals' GetDestination (extra 0, 1: the attack goal's last target tile
-/// after) and Suits (attack ground: the target point's bits)
-pub const EE_COMBAT_GO_DESTINATION: u32 = 1;
-pub const EE_COMBAT_GO_SUITS: u32 = 2;
-
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod capture_ffi {

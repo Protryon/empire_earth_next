@@ -235,12 +235,6 @@ constexpr static const uint32_t EE_COMBAT_XA_APPLY_HIT = 3;
 /// inBefore: the victims' FNV-1a 32 (id, hit points, resource amount)
 constexpr static const uint32_t EE_COMBAT_XA_AREA_DAMAGE = 4;
 
-/// CBGO: the attack, attack-ground and heal goals' GetDestination (extra 0, 1: the attack goal's last target tile
-/// after) and Suits (attack ground: the target point's bits)
-constexpr static const uint32_t EE_COMBAT_GO_DESTINATION = 1;
-
-constexpr static const uint32_t EE_COMBAT_GO_SUITS = 2;
-
 /// `ee_units_cg_host`'s `GetModel()->GetNumParts()` of the unit
 constexpr static const int32_t EE_UNITS_CG_MODEL_PARTS = 5000;
 

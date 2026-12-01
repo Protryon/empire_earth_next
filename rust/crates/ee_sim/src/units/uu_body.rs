@@ -417,8 +417,6 @@ pub const EE_UNITS_UB_IS_POWER_LEVEL: i32 = 202;
 pub const EE_UNITS_UB_LEVEL_TEXT: i32 = 203;
 /// `sprintf(text a, "%s", the attribute string)`
 pub const EE_UNITS_UB_POWER_TEXT: i32 = 204;
-/// the adaptation's name string's address
-pub const EE_UNITS_UB_NAME_TEXT: i32 = 205;
 /// the search area's `mTop = c`
 pub const EE_UNITS_UB_AREA_TOP: i32 = 206;
 /// the search area's `mBottom = c`

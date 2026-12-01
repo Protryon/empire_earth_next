@@ -8,46 +8,16 @@ use crate::units::tile_sight_host::{ee_units_tile_sight_circle, ee_units_tile_si
 use crate::world::view::{PlayerView, UnitView, WorldRead, WorldView};
 use std::os::raw::c_long;
 
-/// unit `a`'s `GetLineOfSight()` into `f[0]` (the reads of [`EeUnitsSightUnit`], one statement each)
-pub const EE_UNITS_SIGHT_U_LINE_OF_SIGHT: i32 = 4000;
-/// unit `a`'s `mPlayer`
-pub const EE_UNITS_SIGHT_U_PLAYER: i32 = 4001;
-/// unit `a`'s `mPlayer != NULL && mPlayer->mSaveVisMap`
-pub const EE_UNITS_SIGHT_U_SAVE_VIS_MAP: i32 = 4002;
-/// unit `a`'s `mHitPoints`
-pub const EE_UNITS_SIGHT_U_HIT_POINTS: i32 = 4003;
-/// unit `a`'s `mIsBuilt`
-pub const EE_UNITS_SIGHT_U_IS_BUILT: i32 = 4004;
-/// unit `a`'s `GetUnitClass()->mTileSize`
-pub const EE_UNITS_SIGHT_U_TILE_SIZE: i32 = 4006;
-/// unit `a`'s `GetUnitClass()->mWonderBonus`
-pub const EE_UNITS_SIGHT_U_WONDER_BONUS: i32 = 4007;
 /// unit `a`'s `GetTechTreeNode() != NULL ? GetTechTreeNode()->mData->mKind : -1`
 pub const EE_UNITS_SIGHT_U_NODE_KIND: i32 = 4008;
 /// `gSightUpdatesEnabled`
 pub const EE_UNITS_SIGHT_ENABLED: i32 = 2;
-/// unit `a`'s `IsFoundation()`
-pub const EE_UNITS_SIGHT_FOUNDATION: i32 = 3;
 /// unit `a`'s `AddCenterOffset(f[0], f[1])`
 pub const EE_UNITS_SIGHT_CENTER: i32 = 4;
-/// `gWorld.GetCurrentPlayer()`
-pub const EE_UNITS_SIGHT_CURRENT: i32 = 5;
-/// player `a`'s `mSharedLOS`
-pub const EE_UNITS_SIGHT_SHARED_LOS: i32 = 6;
-/// player `a`'s `mSightSharers.size()`
-pub const EE_UNITS_SIGHT_SHARERS: i32 = 8;
-/// player `a`'s `mSightSharers[c]`
-pub const EE_UNITS_SIGHT_SHARER: i32 = 9;
-/// `gWorld.mMap->GetTile(c, d)`
-pub const EE_UNITS_SIGHT_TILE: i32 = 11;
 /// `gMiniMap->CountCellOn/Off(c, d)`, the terrain mesh's `ReferenceTile/DereferenceTile(c, d)`
 pub const EE_UNITS_SIGHT_SHOW: i32 = 14;
 /// `gWorld.mMap->AddSight/RemoveSight(player a, f[0], f[1], the wonder sight radius, false)`
 pub const EE_UNITS_SIGHT_WONDER: i32 = 15;
-/// `gWorld.mNumPlayers`
-pub const EE_UNITS_SIGHT_NUM_PLAYERS: i32 = 16;
-/// `gWorld.mPlayers[c]`
-pub const EE_UNITS_SIGHT_PLAYER: i32 = 17;
 /// the terrain mesh's `ReferenceTile(c, d)` (`EE_UNITS_SIGHT_SHOW` is the minimap's `CountCellOn`)
 pub const EE_UNITS_SIGHT_SHOW_TILE: i32 = 23;
 /// `gMiniMap->CountCellOff(c, d)`
