@@ -140,6 +140,16 @@ fn player(i: u64) -> P {
     crate::gamecpp::records::g_player(i as usize)
 }
 
+/// `EEPlayer::GetUnit(id)` (rts units.rs, through the shims' FFI).
+#[cfg(not(test))]
+fn player_unit(pl: P, id: c_ulong) -> P {
+    crate::rts::units::player_unit(&mut ee_base::shim::ShimFfi, pl, id)
+}
+#[cfg(test)]
+fn player_unit(_: P, _: c_ulong) -> P {
+    0
+}
+
 fn unit_id(u: P) -> c_ulong {
     rts(u).mUnitID
 }
@@ -495,7 +505,7 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
         EE_UNITS_WORLD_UNIT_ID => unit_id(u) as i64,
         EE_UNITS_WORLD_CHAIN => {
             let mut n = 0;
-            let mut c = crate::screens::es_direct::sc_units_first() as P;
+            let mut c = crate::gamecpp::records::world_units_first();
             while c != 0 {
                 fill(io, n, c as u64);
                 n += 1;
@@ -508,7 +518,7 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
         EE_UNITS_WORLD_IN_CHAIN => {
             let node = hp(O::UnTileNode, u, &[]);
             // SAFETY: the unit's live tile node (`RTSUnitLink`: mNext, mPrev)
-            (node != 0 && (unsafe { *(node as *const P).add(1) } != 0 || crate::screens::es_direct::sc_units_first() as P == u))
+            (node != 0 && (unsafe { *(node as *const P).add(1) } != 0 || crate::gamecpp::records::world_units_first() == u))
                 as i64
         }
         EE_UNITS_WORLD_TILE_X => rts(u).mTileX as i64,
@@ -641,7 +651,7 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
         // the references UpdateActiveUnits keeps: the ops below
         // SAFETY: the list holds `cap` units
         let ids: Vec<u32> =
-            (0..io.cap).map(|i| unsafe { crate::rts::units::ee_rts_unit_handle_id(*io.list.add(i) as *const _) }).collect();
+            (0..io.cap).map(|i| unsafe { crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(*io.list.add(i) as P)) }).collect();
         // SAFETY: the ids' copy in
         unsafe { ee_app_active_set_list(which, ids.as_ptr(), ids.len()) };
     } else if op == EE_UNITS_WORLD_STEP_DROP {
@@ -663,7 +673,7 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
 fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     let pl = player(io.a as u64);
     if op == EE_UNITS_WORLD_PLAYER_UNIT {
-        return if pl != 0 { crate::rts::units::player_unit(&mut ee_base::shim::ShimFfi, pl, io.b as c_ulong) as i64 } else { 0 };
+        return if pl != 0 { player_unit(pl, io.b as c_ulong) as i64 } else { 0 };
     }
     if op == EE_UNITS_WORLD_PLAYER_SET_BUCKET {
         // SAFETY: the list holds the unit

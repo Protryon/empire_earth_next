@@ -886,7 +886,7 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
         h(O::CalamityDump, 0, &[file as i64]);
         h(O::ContagionDump, 0, &[file as i64]);
     }
-    let mut unit = crate::screens::es_direct::sc_units_first() as gc::P;
+    let mut unit = crate::gamecpp::records::world_units_first();
     while unit != 0 {
         h(O::UnitDump, unit, &[file as i64, flags as i64]);
         unit = hp(O::UnitNext, unit, &[]);
@@ -950,7 +950,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: c_ulong) -> c_ulong {
     }
     let unit_flags = flags & !3;
     if unit_flags & (0x20 | 8) != 0 {
-        let mut unit = crate::screens::es_direct::sc_units_first() as gc::P;
+        let mut unit = crate::gamecpp::records::world_units_first();
         while unit != 0 {
             add(&mut sum, h(O::UnitChecksum, unit, &[unit_flags as i64]));
             unit = hp(O::UnitNext, unit, &[]);
