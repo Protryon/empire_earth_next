@@ -230,6 +230,8 @@ mod editor_players_ffi;
 pub mod editor_seax;
 #[cfg(not(test))]
 mod editor_seax_ffi;
+#[cfg(not(test))]
+mod editor_seax_native;
 pub mod editor_sefmx;
 pub mod editor_selt;
 #[cfg(not(test))]

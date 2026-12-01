@@ -139,63 +139,33 @@ public:
     }
     long GetSize() const { return this->mSize; }
 
-    // RTSMap.cpp's members in address order (provisional names unless stated); the terrain edits' spreads (0x121e7d..),
-    // UpdateTiles (0x1225fa) and SmoothVertex are ee_ge map_raise.rs'
-    long GetNumRaisedCorners(unsigned long inX, unsigned long inY);   // 0x1222ed (EEPlanWall; built without /Og)
-    bool IsTileFlat(unsigned long inX, unsigned long inY);
-    EEMapTile* GetTileOnLine(const GE3DLine& inLine, long& outX, long& outY, bool inHitWaterSurface);  // 0x122ee8 (PickScreenTile)
-    EEMapTile* GetLocationOnLine(const GE3DLine& inLine, GE3DPoint& outLocation, bool inHitWaterSurface);  // 0x12307d (GetLocationAt)
+    // RTSMap.cpp's members in address order (provisional names unless stated); the terrain edits (Raise 0x123389, its
+    // spreads 0x121e7d.., UpdateTiles 0x1225fa, SmoothVertex, GetNumRaisedCorners 0x1222ed, IsTileFlat, IsAreaOnMap,
+    // GetTileOnLine 0x122ee8, GetLocationOnLine 0x12307d) are ee_ge map_raise.rs' (gamecpp map_more.rs' host)
     const GEColor& GetVertexColor(long inX, long inY, long inCorner) { return this->mTerrainMesh->GetVertexColor(inX + (inCorner == 1 || inCorner == 3), inY + (inCorner == 0 || inCorner == 1)); }
-    void Raise(long* ioLeft, long* ioRight, long* ioTop, long* ioBottom, float inHeight, float inSlope,
-               float inEdgeHeight, float inEdgeSlope, bool inRaise);  // 0x123389 (x in [left, right + 1], y in [bottom, top + 1])
-    void FogSeen(EEPlayer* inPlayer);       // 0x1236f3 (seen tiles become explored)
-    void ExploreUnseen(EEPlayer* inPlayer);  // 0x12377f (unseen tiles become explored)
-    // defined in RTSMap.cpp's range (provisional names)
-    void PrepareSave();                     // 0x122517 (EESEASaveScenario before saving a scenario)
+    // FogSeen 0x1236f3, ExploreUnseen 0x12377f and PrepareSave 0x122517: gamecpp map.rs ee_gamecpp_map_sight_pass
     // 0x122c9b: the nearest tile on the map to inPoint; its coordinates in ioX/ioY (EEMPathTo; provisional name)
     EEMapTile* GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY);
-    bool IsAreaOnMap(unsigned long inX, unsigned long inY, unsigned long inRadius);
 
     // EEMap.cpp's members (provisional names)
     // 0x11bd55 (RTSMap's pure slot +0x20: each unit on a changed tile, 0x1225fa)
     void PlaceUnitOnGround(EEUnit* inUnit);
     // inline: the ground height under inPoint (EEMAttackGround reloads the point's y through the reference)
     float GetHeight(const GE3DPoint& inPoint) { return this->mTerrainMesh->GetMeshZ(inPoint.GetX(), inPoint.GetY()); }
-    // 0x11c5fb: the centre of tile (inX, inY) on the ground; false off the map (the cast-calamity goal) (provisional
-    // name)
-    bool GetTileLocation(long inX, long inY, GE3DPoint& outLocation);
     // 0xc0894 (out of line, first emitted in the AI range; EEUCTorpedo::CheckGroundImpact): inPoint's x/y with the height of
     // the ground at its tile (provisional name)
     void GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint);
-    // 0x11c53d: the tile under the screen point inPoint (provisional name; aircraft hot key)
-    EETile* GetTileAt(const GE2DPoint& inPoint, long& outX, long& outY);
-    // 0x11c96d: the map location under the screen point inPoint; 0 when there is none (provisional name and result)
-    EETile* GetLocationAt(const GE2DPoint& inPoint, GE3DPoint& outLocation, bool inHitWaterSurface);
-    // 0x11c934 (ret 0x10): the tile under the screen point inPoint through the pick line (GetTileOnLine)
-    // (provisional name)
-    EETile* PickScreenTile(const GE2DPoint& inPoint, long& outX, long& outY, bool inHitWaterSurface);
-    // 0x11c665 (ret 8): the pick line through the screen point inPoint (EESETSArea 0x17d0eb solves it for the
-    // tile height; provisional name)
-    void GetScreenLine(const GE2DPoint& inPoint, GE3DLine& outLine);
-    // 0x11c75a (ret 4): a float from the ground under inLocation (the slope: EEPhysicsModel::SpeedMode /
-    // EEPMSeaAnimal::SpeedMode scale it by 1.909859 = 6/pi) (provisional name)
-    float GetTerrainPitch(const GETransformation& inLocation);
-    // 0x11c847 (EEComplexUnit::PlaceOnGround: the roll, with mRollsWithTerrain) (provisional name)
-    float GetTerrainRoll(const GETransformation& inLocation);
+    // GetTileLocation 0x11c5fb, GetTileAt 0x11c53d, GetLocationAt 0x11c96d, PickScreenTile 0x11c934, GetScreenLine
+    // 0x11c665, GetTerrainPitch 0x11c75a, GetTerrainRoll 0x11c847, RemoveSight 0x11c13f, AddSight 0x11d006 and
+    // DumpOutOfSynch 0x11cf60 are gamecpp map.rs / map_more.rs' (ee_gamecpp_map_* / ee_gamecpp_mx_*), called directly
     // 0xc5bb: the tile at inLocation (EEPlayer::RemoveSharedSightAt/RemoveOwnSightAt; provisional name)
     EETile* GetTileAtLocation(const EETileLocation& inLocation) { return this->GetTile(inLocation.GetX(), inLocation.GetY()); }
-    // 0x11c13f / 0x11d006: inPlayer stops / starts seeing the tiles within inRadius of (inX, inY)
-    void RemoveSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared);
-    void AddSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared);
-    // 0x11cf60 (was the vtable's +0x28; ret 4: the out-of-synch dump's file, EEPhysics 0x152311) (provisional name)
-    void DumpOutOfSynch(FILE* inFile);
 
     // RTSMap's members are the records (+0x04 the coloured rectangles, +0x14 their lock, +0x1c the terrain mesh,
     // +0x1955dc the outline runs, +0x1955ec, +0x1955f0 the tile table: EeMapObjects; +0x1955f4 .. +0x195620:
-    // EeUnitsRtsMapFields; +0x18, which nothing read, and the queued vertex colours +0x1955cc, which nothing queued,
-    // are gone); EEMap's too (+0x19563c the effect regions, +0x195640 .. +0x195648: EeMapObjects) but the random:
-    URandom mRandom;                        // +0x19562c (seed 1; provisional name)
-    // +0x19564c mMapCharacteristics .. +0x195660 mChecksumCursor: the record EeUnitsMapFields (the base above)
+    // EeUnitsRtsMapFields; +0x18, which nothing read, the queued vertex colours +0x1955cc, which nothing queued,
+    // and the random +0x19562c, which nothing drew from, are gone); EEMap's too (+0x19563c the effect regions,
+    // +0x195640 .. +0x195648: EeMapObjects; +0x19564c .. +0x195660: EeUnitsMapFields)
 };
 
 // The tile terrain types (EETerrainType): Rust's enum (ee_sim game_ids.rs), emitted back as a plain C++ enum with its evidence comments.

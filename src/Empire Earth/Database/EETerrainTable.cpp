@@ -117,8 +117,7 @@ extern unsigned long& gTerrainMIPLevelsToDrop;
 extern bool& gTrilinearFilter;               // 0x5308da (mip filtering on)
 extern GETextureManager* gTextureManager;  // 0x531918 (ee/EmpireEarth.h)
 
-long gDefaultTerrain;
-long gFirstCliffTerrain;
+// gDefaultTerrain and gFirstCliffTerrain are gamecpp globals.rs'
 
 
 

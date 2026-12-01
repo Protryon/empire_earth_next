@@ -277,7 +277,6 @@ enum class EeGameCpp : uint32_t {
   LobbyCampaignNameLength,
   LogAfterGone,
   LogSkipRemoved,
-  MapFogSeen,
   MemFileDelete,
   MemFileNew,
   MemFileRewind,
@@ -1022,15 +1021,12 @@ enum class EeGameCpp : uint32_t {
   FxBatchVerticesDelete,
   MpDeleteTiles,
   MpNewTiles,
-  MpSightEnabled,
   MpTileVecNew,
   MpTileVecDelete,
-  MpSeedRandom,
   MpFileReadUlong,
   MpDumpTitle,
   MpDumpTileTitle,
   MpDumpNewLine,
-  MpDefaultTerrain,
   MpTerrainCount,
   MpTerrainGet,
   MpTerrainExists,
@@ -1050,7 +1046,6 @@ enum class EeGameCpp : uint32_t {
   MpColorAt,
   MpCliffFirst,
   MpCliffLast,
-  MpPlaceOnGround,
   MpPlAlliedWith,
   MpAddSharedSight,
   MpRemoveSharedSight,
@@ -1089,7 +1084,6 @@ enum class EeGameCpp : uint32_t {
   MmTerrainColor,
   TlLoadImage,
   TlImageSetTile,
-  TlImageSave,
   TlEraseImage,
   TlDumpImage,
   TlWriteUlong,
@@ -1759,10 +1753,6 @@ enum class EeGameCpp : uint32_t {
   FwMeshGetZ,
   MxCliffCount,
   MxCliffExists,
-  MxFirstCliff,
-  MxTileOnLine,
-  MxLocationOnLine,
-  MxPrimitive,
   RlLayUnitStride,
   RlLayUnitHealthBars,
   RlLayUnitTurretAngles,
@@ -2998,6 +2988,13 @@ float ee_gamecpp_map_terrain_pitch(void *map, const EeGeTransformation *t);
 /// EEMap::GetTerrainRoll: from the ground heights 0.65 to either side of the location.
 float ee_gamecpp_map_terrain_roll(void *map, const EeGeTransformation *t);
 
+/// EEMap::FogSeen (`pass` 0: what the player saw becomes explored), ExploreUnseen (1: the unexplored becomes explored)
+/// and PrepareSave (2: the explored but unseen becomes unexplored for every player but 0, who then leave the
+/// doppelganger manager): the whole map's sight pass (ee_units tile_sight.rs) in its capture scope.
+void ee_gamecpp_map_sight_pass(void *map,
+                               uint32_t pass,
+                               void *player);
+
 /// EEMap::Initialize: empty (no tiles or region tables), its random generator seeded, the terrain sets registered.
 void ee_gamecpp_map_initialize(void *map);
 
@@ -3975,6 +3972,49 @@ void ee_gamecpp_mx_sight(void *map,
                          float radius,
                          bool shared,
                          bool add);
+
+/// RTSMap::GetNumRaisedCorners: the tile's corners at least 0.4 above its lowest one (0 off the map).
+long ee_gamecpp_map_raised_corners(void *map,
+                                   unsigned long x,
+                                   unsigned long y);
+
+/// RTSMap::IsTileFlat: the tile's corner heights differ by at most 0.7 times the map's scale (false off the map).
+bool ee_gamecpp_map_tile_flat(void *map,
+                              unsigned long x,
+                              unsigned long y);
+
+/// EEMap::IsAreaOnMap: the tiles a radius's diagonal away on each side of the tile are all on the map.
+bool ee_gamecpp_map_area_on_map(void *map,
+                                unsigned long x,
+                                unsigned long y,
+                                unsigned long radius);
+
+/// RTSMap::GetTileOnLine: the tile where the line meets the terrain (or the water surface, if asked, first) and its
+/// coordinates; NULL if nothing is hit.
+void *ee_gamecpp_map_tile_on_line(void *map,
+                                  const EeGe3DLine *line,
+                                  long *x,
+                                  long *y,
+                                  bool water);
+
+/// RTSMap::GetLocationOnLine: as [`ee_gamecpp_map_tile_on_line`], the hit point stored.
+void *ee_gamecpp_map_location_on_line(void *map,
+                                      const EeGe3DLine *line,
+                                      EeGe3DPoint *out,
+                                      bool water);
+
+/// RTSMap::Raise: a rectangle raised or smoothed, its edges spread, its normals and shorelines recomputed; the changed
+/// rectangle back through the in/out bounds.
+void ee_gamecpp_map_raise(void *map,
+                          long *left,
+                          long *right,
+                          long *top,
+                          long *bottom,
+                          float height,
+                          float slope,
+                          float edge_height,
+                          float edge_slope,
+                          bool raise);
 
 /// EEMap::PickScreenTile: the tile the ray through a screen point hits (optionally at the water surface).
 void *ee_gamecpp_mx_pick_tile(void *map,

@@ -24,6 +24,8 @@ use ee_render::ge::tmobj::{
 use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
 use ee_sim::app::map::{tile_count, EeAppMapDims};
 use ee_sim::combat::regions::{ee_combat_regions_free, ee_combat_regions_new};
+#[cfg(not(test))]
+use ee_sim::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use ee_sim::units::tile_sight_host::{ee_units_map_words_free, ee_units_map_words_new, ee_units_map_words_resize};
 use ee_sim::units::uu_ffi::ee_units_uu_get_tiles_near_point;
@@ -39,6 +41,28 @@ use crate::app::map_ffi::{
 };
 use crate::app::world_capture::{ee_app_capture_map_checksum, ee_app_capture_slope};
 use crate::sight_capture::ee_app_sight_record;
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+mod sys {
+    use core::ffi::c_void;
+    extern "C" {
+        #[allow(clippy::too_many_arguments)]
+        pub fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64;
+        pub fn ee_units_cu_more(
+            what: i32,
+            unit: *mut c_void,
+            a: i64,
+            b: i64,
+            c: i64,
+            x: f32,
+            y: f32,
+            z: f32,
+            out_x: *mut f32,
+            out_y: *mut f32,
+        ) -> f32;
+    }
+}
 
 use super::{cptr, h, hd, hf, hp, pa, position, ptr, Owned, O, P};
 
@@ -457,8 +481,26 @@ pub extern "C" fn ee_gamecpp_map_place_on_ground(unit: *mut c_void) {
     if kind != MP_TYPE_CAMERA_OBJECT {
         let mut t = GeTransformation::IDENTITY;
         h(O::CxLocation, cx, &[ptr(&mut t)]);
-        let mut at = position(&t);
-        h(O::MpPlaceOnGround, cx, &[ptr(&mut at)]);
+        let at = position(&t);
+        // `EEComplexUnit::PlaceOnGround` at the point (ee_units cu_more.rs)
+        #[cfg(not(test))]
+        // SAFETY: the live complex unit, on the simulation thread
+        unsafe {
+            sys::ee_units_cu_more(
+                EE_UNITS_CUM_DO_PLACE_ON_GROUND,
+                unit,
+                0,
+                0,
+                0,
+                at.x,
+                at.y,
+                at.z,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        #[cfg(test)]
+        let _ = at;
     }
 }
 
@@ -577,12 +619,39 @@ pub extern "C" fn ee_gamecpp_map_terrain_roll(map: *mut c_void, t: *const GeTran
     slope(map as P, t, GeVector::new(0.65, 0.0, 0.0), GeVector::new(-0.65, 0.0, 0.0), 1)
 }
 
+/// EEMap::FogSeen (`pass` 0: what the player saw becomes explored), ExploreUnseen (1: the unexplored becomes explored)
+/// and PrepareSave (2: the explored but unseen becomes unexplored for every player but 0, who then leave the
+/// doppelganger manager): the whole map's sight pass (ee_units tile_sight.rs) in its capture scope.
+#[no_mangle]
+pub extern "C" fn ee_gamecpp_map_sight_pass(map: *mut c_void, pass: u32, player: *mut c_void) {
+    // kSightFogSeen, kSightExploreUnseen, kSightPrepareSave (ee/EESightCapture.h; EEMap.cpp checks them)
+    const KINDS: [u32; 3] = [15, 16, 17];
+    crate::sight_capture::ee_app_sight_open_whole(KINDS[pass as usize], player);
+    let world = crate::gamecpp::records::g_world() as u64;
+    ee_sim::units::tile_sight_host::ee_units_tile_sight_map(world, map as u64, pass, player as u64);
+    if pass == 2 {
+        for i in 1..rts(map as P).mU19561C as usize {
+            let player = crate::gamecpp::records::g_player(i) as *mut c_void;
+            // SAFETY: a live player of the world, on the simulation thread
+            #[cfg(not(test))]
+            unsafe {
+                sys::ee_units_dm_body(ee_sim::units::dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER, player, 0, 0, 0)
+            };
+            #[cfg(test)]
+            let _ = player;
+        }
+    }
+    crate::sight_capture::ee_app_sight_close();
+}
+
 /// EEMap::Initialize: empty (no tiles or region tables), its random generator seeded, the terrain sets registered.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_map_initialize(map: *mut c_void) {
     let m = map as P;
     fields(m).mU195650 = 0;
-    h(O::MpSeedRandom, m, &[]);
+    // the original seeded the map's URandom (mRandom) with TMGetTime(); nothing read it, so the member is gone and
+    // only the clock's read is kept
+    let _ = ee_base::time::ee_time_get();
     objects(m).mUnitRegions = std::ptr::null_mut();
     objects(m).mEffectRegions = std::ptr::null_mut();
     objects(m).mTileArray = std::ptr::null_mut();
@@ -752,11 +821,11 @@ pub extern "C" fn ee_gamecpp_map_pick_default(map: *mut c_void, default: *mut us
     let m = map as P;
     let d = if saved != 0 {
         if h(O::MpTerrainExists, 0, &[fields(m).mU195650 as c_long as i64]) == 0 {
-            fields(m).mU195650 = h(O::MpDefaultTerrain, 0, &[]) as c_long as c_ulong;
+            fields(m).mU195650 = crate::gamecpp::globals::get!(gDefaultTerrain) as c_ulong;
         }
         hp(O::MpTerrainGet, 0, &[fields(m).mU195650 as c_long as i64])
     } else {
-        let t = h(O::MpDefaultTerrain, 0, &[]) as c_long;
+        let t = crate::gamecpp::globals::get!(gDefaultTerrain);
         if t != -1 {
             hp(O::MpTerrainGet, 0, &[t as i64])
         } else {
@@ -984,7 +1053,7 @@ unsafe extern "C" fn map_host_op(context: *mut c_void, op: i32, io: *mut EeAppMa
             unsafe { (*io).a = sum };
         }
         EE_APP_MAP_OP_SIGHT_ENABLED => {
-            let on = h(O::MpSightEnabled, 0, &[]) != 0;
+            let on = crate::gamecpp::globals::get!(gSightUpdatesEnabled);
             // SAFETY: as above
             unsafe { (*io).flag = on };
         }

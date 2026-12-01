@@ -73,7 +73,7 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
         break;
     case O::MapUpdateCliffs: ee_gamecpp_mx_update_cliffs(W->mMap, 0, W->mMap->mSize, 0, W->mMap->mSize);
         break;
-    case O::MapRaisedCorners: return W->mMap->GetNumRaisedCorners((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MapRaisedCorners: return ee_gamecpp_map_raised_corners(W->mMap, (unsigned long)a[0], (unsigned long)a[1]);
     case O::MeshSetZ: W->mMap->mTerrainMesh->SetZ((unsigned long)a[0], (unsigned long)a[1], f[0]);
         break;
     case O::MeshValidPoint: return W->mMap->mTerrainMesh->GetIsValidPoint((unsigned long)a[0], (unsigned long)a[1]);

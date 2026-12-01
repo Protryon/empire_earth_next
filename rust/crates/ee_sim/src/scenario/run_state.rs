@@ -10,7 +10,9 @@ use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
+use crate::tech::calamity_record::EeCxxCalamityClass;
 use crate::units::group_obj::EeUnitsGroup;
+use crate::world::unit_fields::{EeCxxRtsTile, EeCxxTileUnitNode};
 
 use crate::scenario::effect::EE_SCENARIO_WORLD_CAMERA_POINT;
 use crate::scenario::world_compose::*;
@@ -40,6 +42,11 @@ pub struct EeScenarioRunState {
     pub mGroup: *mut EeUnitsGroup,
     pub mFound: [*mut c_void; 2],
     pub mHeld: *mut c_void,
+    /// the calamity's class (`EECalamityClass*`), the tile and the tile's unit node its walk is at (scenario/RTS round
+    /// 5, fork G: were EESMEffectRun's own members; their statements are host_native.rs's)
+    pub mCalamity: *mut EeCxxCalamityClass,
+    pub mMapTile: *mut EeCxxRtsTile,
+    pub mNode: *mut EeCxxTileUnitNode,
 }
 
 impl Default for EeScenarioRunState {
@@ -63,6 +70,9 @@ impl Default for EeScenarioRunState {
             mGroup: std::ptr::null_mut(),
             mFound: [std::ptr::null_mut(); 2],
             mHeld: std::ptr::null_mut(),
+            mCalamity: std::ptr::null_mut(),
+            mMapTile: std::ptr::null_mut(),
+            mNode: std::ptr::null_mut(),
         }
     }
 }

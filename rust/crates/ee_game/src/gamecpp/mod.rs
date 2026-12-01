@@ -89,6 +89,8 @@ pub mod msg_capture;
 // ---- round 10, lane D: the Empire Earth directory's managers and utilities
 pub mod camera_host;
 pub mod cheats;
+#[cfg(not(test))]
+pub(crate) mod scenario_world;
 pub mod utilities;
 pub mod weather;
 //
@@ -358,7 +360,6 @@ pub enum EeGameCpp {
     LobbyCampaignNameLength,
     LogAfterGone,
     LogSkipRemoved,
-    MapFogSeen,
     MemFileDelete,
     MemFileNew,
     MemFileRewind,
@@ -1121,15 +1122,12 @@ pub enum EeGameCpp {
     FxBatchVerticesDelete,
     MpDeleteTiles,
     MpNewTiles,
-    MpSightEnabled,
     MpTileVecNew,
     MpTileVecDelete,
-    MpSeedRandom,
     MpFileReadUlong,
     MpDumpTitle,
     MpDumpTileTitle,
     MpDumpNewLine,
-    MpDefaultTerrain,
     MpTerrainCount,
     MpTerrainGet,
     MpTerrainExists,
@@ -1149,7 +1147,6 @@ pub enum EeGameCpp {
     MpColorAt,
     MpCliffFirst,
     MpCliffLast,
-    MpPlaceOnGround,
     MpPlAlliedWith,
     MpAddSharedSight,
     MpRemoveSharedSight,
@@ -1188,7 +1185,6 @@ pub enum EeGameCpp {
     MmTerrainColor,
     TlLoadImage,
     TlImageSetTile,
-    TlImageSave,
     TlEraseImage,
     TlDumpImage,
     TlWriteUlong,
@@ -1898,10 +1894,6 @@ pub enum EeGameCpp {
     FwMeshGetZ,
     MxCliffCount,
     MxCliffExists,
-    MxFirstCliff,
-    MxTileOnLine,
-    MxLocationOnLine,
-    MxPrimitive,
     RlLayUnitStride,
     RlLayUnitHealthBars,
     RlLayUnitTurretAngles,
