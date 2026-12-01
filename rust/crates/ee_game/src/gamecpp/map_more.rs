@@ -184,7 +184,7 @@ fn cliff_or_first(cliff: c_long, valid: impl FnOnce(c_ulong) -> bool, first: imp
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_mx_set_cliff_texture(map: *mut c_void, cliff: c_long) {
     let m = map as P;
-    let cliff = cliff_or_first(cliff, cliff_valid, || h(O::MxFirstCliff, 0, &[]) as c_long);
+    let cliff = cliff_or_first(cliff, cliff_valid, || crate::gamecpp::globals::get!(gFirstCliffTerrain));
     scoped(m, MX_MAPC_SET_CLIFF_TEXTURE, [cliff, 0, 0, 0, 0, 0], [1, 0, 0, 0], || {
         fields(m).mU19565C = cliff as c_ulong;
         let size = rts(m).mSize;
@@ -195,7 +195,7 @@ pub extern "C" fn ee_gamecpp_mx_set_cliff_texture(map: *mut c_void, cliff: c_lon
 /// EEMap::EEMap(): an empty map on the default terrain.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_mx_construct_empty(map: *mut c_void) {
-    fields(map as P).mU195650 = h(O::MpDefaultTerrain, 0, &[]) as c_long as c_ulong;
+    fields(map as P).mU195650 = crate::gamecpp::globals::get!(gDefaultTerrain) as c_ulong;
     ee_gamecpp_map_initialize(map);
 }
 
@@ -212,7 +212,7 @@ pub extern "C" fn ee_gamecpp_mx_construct(
     ee_gamecpp_map_initialize(map);
     fields(m).mU195650 = terrain as c_ulong;
     ee_gamecpp_mx_create_map(map, width, height, players);
-    fields(m).mU19565C = h(O::MxFirstCliff, 0, &[]) as c_long as c_ulong;
+    fields(m).mU19565C = crate::gamecpp::globals::get!(gFirstCliffTerrain) as c_ulong;
 }
 
 // ---- the sights (TSGT's EESightScope around the call, MAPS after it)
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
             0
         }
         EE_UNITS_MAP_SAVE_FIRST_CLIFF => {
-            io.i = h(O::MxFirstCliff, 0, &[]);
+            io.i = crate::gamecpp::globals::get!(gFirstCliffTerrain) as i64;
             0
         }
         EE_UNITS_MAP_SAVE_FINISH => ee_gamecpp_map_save_finish(e),

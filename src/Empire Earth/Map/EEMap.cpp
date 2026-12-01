@@ -44,8 +44,6 @@
 // definition order, then the inline COMDATs first used here: EEPlayer::IsAlliedWith 0x11c10d, vector<GEColor>::
 // push_back, the region tables, the FSPersistent thunks, the database tables' inline statics, EETile's ctor).
 // Unit flags: the exe's module set.
-extern long gDefaultTerrain;                // 0x4e86d0 (EETerrainTable.cpp)
-extern long gFirstCliffTerrain;             // 0x4e86e8 (EETerrainTable.cpp)
 
 // unit-local constants (.rdata next to EEMap's vtables)
 const float kMapTileSize = 0.40824828f;     // 0x441ce8 (RTSMap's ctor argument; provisional name)
@@ -120,7 +118,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpDumpNewLine: fprintf((FILE*)p, "\n");
         break;
     // the terrain tables
-    case O::MpDefaultTerrain: return gDefaultTerrain;
     case O::MpTerrainCount: return (int64_t)EETerrainTable::sTable.size();
     case O::MpTerrainGet: return P64(EETerrainTable::Get((long)a[0]));
     case O::MpTerrainExists: return EETerrainTable::Get((long)a[0]) != NULL;
@@ -169,7 +166,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // round 11, lane A (gamecpp map_more.rs)
     case O::MxCliffCount: return EETerrainTable::GetNumCliffTerrains();
     case O::MxCliffExists: return EETerrainTable::sCliffTable[(unsigned long)a[0]] != NULL;
-    case O::MxFirstCliff: return gFirstCliffTerrain;
     case O::MxTileOnLine: return P64(M->GetTileOnLine(*(const GE3DLine*)a[0], *(long*)a[1], *(long*)a[2], a[3] != 0));
     case O::MxLocationOnLine: return P64(M->GetLocationOnLine(*(const GE3DLine*)a[0], *(GE3DPoint*)a[1], a[2] != 0));
     case O::MmUnitLock: (long)ee_dx7sf_lock(MM->mUnitSurface->mDX7);

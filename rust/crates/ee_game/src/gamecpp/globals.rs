@@ -131,6 +131,9 @@ ee_globals! {
     val gDeferComputerPlayerRestore: bool = false => "?gDeferComputerPlayerRestore@@3_NA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
     val gF4BE374: f32 = 1.0 => "?gF4BE374@@3MA";
+    // the default and first cliff terrains (were EETerrainTable.cpp's; the terrain table's load sets them)
+    val gDefaultTerrain: c_long = 0 => "?gDefaultTerrain@@3JA";
+    val gFirstCliffTerrain: c_long = 0 => "?gFirstCliffTerrain@@3JA";
     val gDefaultPlayerColors: [c_long; 16] = [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15]
         => "?gDefaultPlayerColors@@3PAJA";
 }

@@ -14,7 +14,9 @@ use crate::screens::editor_seax::*;
 use crate::screens::editor_whole as w;
 use ee_base::math::types::GeTransformation;
 use ee_render::ge::tmobj::{self as tm, EeGeTerrainMesh};
-use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_CREATE_UNIT_AT, EE_UNITS_BODY_FLIES_OVER};
+use ee_sim::units::cls_dispatch::{
+    EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_CREATE_UNIT_AT, EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING,
+};
 use ee_sim::units::cu_body::{EE_UNITS_CU_DO_SET_ANIMATION, EE_UNITS_CU_DO_SET_BUILT};
 use ee_sim::units::cu_cargo::{EE_UNITS_CU_DO_KILL_CARGO, EE_UNITS_CU_DO_LOAD_CARGO};
 use ee_sim::units::player_lists::EE_UNITS_LISTS_PENDING;
@@ -94,6 +96,8 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
     const KILL_CARGO: u32 = SEU + a::EE_SCREENS_SEU_KILL_CARGO;
     const CARGO: u32 = SEU + a::EE_SCREENS_SEU_CARGO;
     const SEU_UNIT: u32 = SEU + a::EE_SCREENS_SEU_UNIT;
+    const SEA_TIME: u32 = SEA + a::EE_SCREENS_SEA_TIME;
+    const DEFAULT_TERRAIN: u32 = SEW + w::EE_SCREENS_SEW_OP_DEFAULT_TERRAIN;
     const SEU_PLAYER_UNIT: u32 = SEU + a::EE_SCREENS_SEU_PLAYER_UNIT;
     const SEA_TILE: u32 = SEA + a::EE_SCREENS_SEA_TILE;
     const SEP_TERRAIN_PITCH: u32 = SEP + pl::EE_SCREENS_SEP_TERRAIN_PITCH;
@@ -112,6 +116,11 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
     let map = || g_rts().mMap as *mut c_void;
     let minimap = || crate::gamecpp::globals::get!(gMiniMap);
     let pv = p as *mut c_void;
+    let n = core::ptr::null_mut();
+    // `EEUnitClass::IsLandBuilding()` (its class body)
+    let land = |class: usize| {
+        sys::ee_units_uck_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, class as *mut c_void, n, 0, 0, 0, n.cast()) != 0
+    };
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
     let mesh = || crate::gamecpp::rast::world_mesh() as *mut EeGeTerrainMesh;
     let tile = |x: i32, y: i32| crate::gamecpp::map::map_tile(map() as usize, x as i64, y as i64);
@@ -368,6 +377,38 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             SEU_PLAYER_UNIT => {
                 let player = crate::gamecpp::records::g_player(p as c_long as c_ulong as usize);
                 crate::rts::units::ffi::ee_rts_player_unit(player as *mut c_void, q as c_ulong) as isize
+            }
+            SEA_TIME => ee_base::time::ee_time_get() as i32 as isize,
+            DEFAULT_TERRAIN => crate::gamecpp::globals::get!(gDefaultTerrain) as i32 as isize,
+            EE_SCREENS_SEAX_FOLLOW_529066 => {
+                crate::gamecpp::globals::set!(gB529066, false);
+                0
+            }
+            EE_SCREENS_SEAX_CAMERA_FOLLOWING => {
+                crate::gamecpp::globals::set!(gCameraFollowing, false);
+                0
+            }
+            EE_SCREENS_SEAX_FOLLOW_529068 => {
+                crate::gamecpp::globals::set!(gB529068, false);
+                0
+            }
+            // `SetResourceAmount(0)` (it writes only a changed value: the same)
+            EE_SCREENS_SEAX_UNIT_EMPTY => {
+                un(p).mResourceAmount = 0;
+                0
+            }
+            EE_SCREENS_SEAX_CLASS_SMALL => (uc(p).mTileSize <= 1 && !land(p)) as isize,
+            EE_SCREENS_SEAX_CLASS_LAND_BUILDING => land(p) as isize,
+            EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING => {
+                (land(un(p).mUnitClass as usize) && cx(un(p).mComplexUnit as usize).mIsBuilt) as isize
+            }
+            EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT => {
+                let class = un(p).mUnitClass as usize;
+                (land(class) && uc(class).mAirTrafficType != 0) as isize
+            }
+            EE_SCREENS_SEAX_CREATE_AT => {
+                sys::ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, pv, n, 0, t as i64, i(0) as i64 * 2, n.cast())
+                    as isize
             }
             _ => return None,
         })

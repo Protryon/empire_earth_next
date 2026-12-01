@@ -794,11 +794,11 @@ pub extern "C" fn ee_gamecpp_map_pick_default(map: *mut c_void, default: *mut us
     let m = map as P;
     let d = if saved != 0 {
         if h(O::MpTerrainExists, 0, &[fields(m).mU195650 as c_long as i64]) == 0 {
-            fields(m).mU195650 = h(O::MpDefaultTerrain, 0, &[]) as c_long as c_ulong;
+            fields(m).mU195650 = crate::gamecpp::globals::get!(gDefaultTerrain) as c_ulong;
         }
         hp(O::MpTerrainGet, 0, &[fields(m).mU195650 as c_long as i64])
     } else {
-        let t = h(O::MpDefaultTerrain, 0, &[]) as c_long;
+        let t = crate::gamecpp::globals::get!(gDefaultTerrain);
         if t != -1 {
             hp(O::MpTerrainGet, 0, &[t as i64])
         } else {
