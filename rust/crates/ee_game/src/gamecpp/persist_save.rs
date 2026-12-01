@@ -252,7 +252,12 @@ fn write_chunks(list: &mut Vec<P>, file: P) -> i64 {
     for (chunk, &item) in chunks.iter().zip(list.iter()) {
         // SAFETY: the chunk's own state, a live persistent of the list (the prototypes registered kFSCppCalls)
         r = unsafe {
-            ee_base::fs::cppobj::ee_fs_chunk_save_persistent(chunk.0, major() as c_ulong, minor() as c_ulong, item as *mut c_void)
+            ee_base::fs::cppobj::ee_fs_chunk_save_persistent(
+                chunk.0,
+                major() as c_ulong,
+                minor() as c_ulong,
+                item as *mut c_void,
+            )
         } as i64;
         if r != PF_OK {
             break;
@@ -622,18 +627,15 @@ fn check_header(header: P, message: P, file: P) -> bool {
                 while i < tags.len() && err == PF_OK {
                     let chunk = Chunk::new();
                     // SAFETY: the chunk's live state, a live file
-                    err =
-                        unsafe { ee_base::fs::ffi::ee_fs_chunk_load_header(chunk.0, file as *mut c_void) }
-                            as i64;
+                    err = unsafe { ee_base::fs::ffi::ee_fs_chunk_load_header(chunk.0, file as *mut c_void) } as i64;
                     if err == PF_OK {
                         let mut size: c_ulong = 0;
                         // SAFETY: as above
                         if unsafe { ee_base::fs::ffi::ee_fs_chunk_size(chunk.0, &mut size) } {
                             if size as u64 <= 0x8000_0000 {
                                 // SAFETY: as above
-                                err = unsafe {
-                                    ee_base::fs::ffi::ee_fs_chunk_skip(chunk.0, file as *mut c_void)
-                                } as i64;
+                                err =
+                                    unsafe { ee_base::fs::ffi::ee_fs_chunk_skip(chunk.0, file as *mut c_void) } as i64;
                             } else {
                                 err = 0xe;
                             }
@@ -684,9 +686,7 @@ fn loader_load(state: P, file: P) -> bool {
     ee_sim::world::game_hooks::set_loading_scenario(unsafe {
         super::persist_text::ee_gamecpp_is_scenario_file(ee_base::fs::cppfile::file_name(file as *mut c_void))
     });
-    if (Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK)
-        && h(O::PsMemFileLoad, memory.0, &[pa(file)]) == PF_OK
-    {
+    if (Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) && h(O::PsMemFileLoad, memory.0, &[pa(file)]) == PF_OK {
         Pf(file).close();
         result = load_game(state, memory.0, memory.0);
         Pf(memory.0).close();
@@ -732,8 +732,13 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
         );
         super::state::ee_gamecpp_state_clear(st as *mut c_void);
         // port: the failed load's teardown done (EE-SIM ends its wait for the game with it: a clean failure)
-        h(O::DuDebugOut, 0, &[c"EE load failure: Load game file is corrupt.
-".as_ptr() as i64]);
+        h(
+            O::DuDebugOut,
+            0,
+            &[c"EE load failure: Load game file is corrupt.
+"
+            .as_ptr() as i64],
+        );
     }
     tail(st).mIsLoadedGame = result;
     h(O::PsStWriteUnlock, st, &[]);
@@ -747,9 +752,8 @@ fn read_persistent(file: P, out: &mut P) -> i64 {
     let mut r = chunk.load_from_file(file);
     if r == PF_OK {
         // SAFETY: the chunk's live state, a writable out value
-        r = unsafe {
-            ee_base::fs::cppobj::ee_fs_chunk_load_persistent(chunk.0, out as *mut P as *mut *mut c_void)
-        } as i64;
+        r = unsafe { ee_base::fs::cppobj::ee_fs_chunk_load_persistent(chunk.0, out as *mut P as *mut *mut c_void) }
+            as i64;
     }
     r
 }
@@ -780,7 +784,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
                 h(O::StDeleteEffects, st, &[]);
                 tail(st).mEffectManager = manager as *mut _;
                 super::state::ee_gamecpp_state_restorable_push(
-                    manager as *mut c_void /* (its FSRestorable: the only base) */
+                    manager as *mut c_void, /* (its FSRestorable: the only base) */
                 );
                 super::persistent::chunk_unown(c);
             }
@@ -813,7 +817,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
                 let manager = super::persistent::chunk_object(c);
                 super::state::ee_gamecpp_state_set_environment(st as *mut c_void, manager as *mut c_void);
                 super::state::ee_gamecpp_state_restorable_push(
-                    manager as *mut c_void /* (its FSRestorable: FSPersistent's base, the first) */
+                    manager as *mut c_void, /* (its FSRestorable: FSPersistent's base, the first) */
                 );
                 super::persistent::chunk_unown(c);
             }
@@ -934,10 +938,7 @@ pub extern "C" fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long
                     if r == PF_OK {
                         // SAFETY: as read_persistent's
                         r = unsafe {
-                            ee_base::fs::cppobj::ee_fs_chunk_load_persistent(
-                                chunk.0,
-                                out as *mut *mut c_void,
-                            )
+                            ee_base::fs::cppobj::ee_fs_chunk_load_persistent(chunk.0, out as *mut *mut c_void)
                         } as i64;
                     }
                     break;

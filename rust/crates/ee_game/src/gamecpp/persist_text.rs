@@ -12,7 +12,6 @@ use ee_base::ustring::{
     ee_ustring_substring, EeUString,
 };
 
-
 thread_local! {
     /// The last answer (valid until the thread's next call).
     static TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -126,7 +125,8 @@ pub unsafe extern "C" fn ee_gamecpp_is_scenario_file(file: *const c_char) -> boo
     let mut f = record_of(file);
     // SAFETY: gScenarioExtension, a live UString (its record's pointer)
     let ext = unsafe {
-        (*(std::ptr::addr_of!(super::global_objects::gScenarioExtension) as *const ee_base::ustring::EeUStringObj)).string()
+        (*(std::ptr::addr_of!(super::global_objects::gScenarioExtension) as *const ee_base::ustring::EeUStringObj))
+            .string()
     };
     let mut e = record_of(ext);
     let same = ends_in_extension(&f, &e);

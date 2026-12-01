@@ -32,7 +32,9 @@ pub(super) const PF_BEYOND_END: i64 = 0xa;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pf(pub P);
 
-#[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
+// (c_long/c_ulong: 32 bits on Windows, 64 on LP64; the reads take the value's address as the C++ `Read(T&)` did:
+// the callers pass a live value, as they did when the host case dereferenced it)
+#[allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref)]
 impl Pf {
     fn f(self) -> CppFile {
         CppFile(self.0 as *mut c_void)
@@ -205,7 +207,8 @@ pub fn new_camera(value: Ge3DPoint) -> P {
     Box::into_raw(Box::new(CameraChunk { tag: PS_TAG_CAMERA as c_long, value })) as P
 }
 pub fn new_world(from_world: bool) -> P {
-    let p = Box::into_raw(Box::new(WorldChunk { tag: PS_TAG_WORLD as c_long, scenario: 0, fields: Default::default() }));
+    let p =
+        Box::into_raw(Box::new(WorldChunk { tag: PS_TAG_WORLD as c_long, scenario: 0, fields: Default::default() }));
     if from_world {
         super::persist_world::ee_gamecpp_pwh_from_world(p.cast(), super::records::g_world() as *mut c_void);
     } else {

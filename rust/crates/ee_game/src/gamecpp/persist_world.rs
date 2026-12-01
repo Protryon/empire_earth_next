@@ -518,7 +518,8 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
         EE_UNITS_WORLD_IN_CHAIN => {
             let node = hp(O::UnTileNode, u, &[]);
             // SAFETY: the unit's live tile node (`RTSUnitLink`: mNext, mPrev)
-            (node != 0 && (unsafe { *(node as *const P).add(1) } != 0 || crate::gamecpp::records::world_units_first() == u))
+            (node != 0
+                && (unsafe { *(node as *const P).add(1) } != 0 || crate::gamecpp::records::world_units_first() == u))
                 as i64
         }
         EE_UNITS_WORLD_TILE_X => rts(u).mTileX as i64,
@@ -532,8 +533,9 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
         }
         EE_UNITS_WORLD_COMPLEX => {
             let u = world_unit(io.a as c_ulong);
-            (if u != 0 && rts(u).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT { u } else { 0 }) as i64
-        },
+            (if u != 0 && rts(u).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT { u } else { 0 })
+                as i64
+        }
         EE_UNITS_WORLD_FORESTS => {
             let n = h(O::PwForestCount, 0, &[]) as usize;
             let all: Vec<P> = (0..n).map(|i| hp(O::PwForestAt, 0, &[i as i64])).collect();
@@ -650,8 +652,11 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     if op == EE_UNITS_WORLD_STEP_SET {
         // the references UpdateActiveUnits keeps: the ops below
         // SAFETY: the list holds `cap` units
-        let ids: Vec<u32> =
-            (0..io.cap).map(|i| unsafe { crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(*io.list.add(i) as P)) }).collect();
+        let ids: Vec<u32> = (0..io.cap)
+            .map(|i| unsafe {
+                crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(*io.list.add(i) as P))
+            })
+            .collect();
         // SAFETY: the ids' copy in
         unsafe { ee_app_active_set_list(which, ids.as_ptr(), ids.len()) };
     } else if op == EE_UNITS_WORLD_STEP_DROP {
