@@ -1092,7 +1092,7 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_FORMAT_NUMBER: sprintf(sSeetText, SeetBytes(p[1], i[0]), (unsigned long)(uint32_t)i[1]); return 0;
     case EE_SCREENS_SEETX_FORMAT_FLOAT: sprintf(sSeetText, static_cast<const char*>(p[0]), (double)f[0]); return 0;
     case EE_SCREENS_SEETX_KEPT_TEXT: return EESEWrite(p[2], i[3], sSeetText);
-    case EE_SCREENS_SEETX_CALAMITY: *theOut = EECalamityManager::GetInstance()->GetCalamityClass((unsigned long)i[0]); return 0;
+    case EE_SCREENS_SEETX_CALAMITY: *theOut = ((EECalamityClass*)ee_gamecpp_calamity_class_of(EECalamityManager::GetInstance(), (unsigned long)i[0])); return 0;
     case EE_SCREENS_SEETX_GRAPHIC: *theOut = EEGraphicEffect::Get((unsigned long)i[0]); return 0;
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_SETTABLE: return gCPBehaviors[i[0]].mIsSettable == true ? 1 : 0;
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_INT1_MIN: return gCPBehaviors[i[0]].mIntValue1Min;

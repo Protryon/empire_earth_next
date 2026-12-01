@@ -443,7 +443,7 @@ impl StormHost for Host {
         hd(O::PhysRandomRange, 0, &[], &[min, max])
     }
     fn random(&mut self) -> f32 {
-        hd(O::C11CgRandom, 0, &[], &[])
+        crate::gamecpp::physics_random()
     }
     fn reset_color(&mut self) {
         // `mManager->mC18 = gStormColor` (a default GEColor: white)
@@ -646,7 +646,7 @@ fn update_storms(m: P, time: c_ulong) {
     }
     let max = ef(m).mMaxStorms as c_ulong;
     if (storms(m) as u64) < max as u64 && hd(O::PhysRandomRange, 0, &[], &[0.0001, 1.0]) <= 0.2 {
-        hd(O::C11CgRandom, 0, &[], &[]);
+        crate::gamecpp::physics_random();
         h(O::GfxEffectGet, 0, &[EFFECT_RAIN]);
     }
 }

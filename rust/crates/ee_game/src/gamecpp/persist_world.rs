@@ -621,7 +621,7 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
             0
         }
         EE_UNITS_WORLD_DEREFERENCE => {
-            h(O::CgUnitDereference, u, &[]);
+            crate::gamecpp::unit_dereference(u);
             0
         }
         EE_UNITS_WORLD_PLAYER_COUNT => num_players() as i64,
@@ -660,15 +660,15 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
         // SAFETY: the ids' copy in
         unsafe { ee_app_active_set_list(which, ids.as_ptr(), ids.len()) };
     } else if op == EE_UNITS_WORLD_STEP_DROP {
-        h(O::CgUnitDereference, cx, &[]);
+        crate::gamecpp::unit_dereference(cx);
         if which == 0 {
-            h(O::CgUnitDereference, cx, &[]);
+            crate::gamecpp::unit_dereference(cx);
             ee_app_active_set(unit_id(cx) as u32, false);
         }
     } else {
-        h(O::CgUnitReference, cx, &[]);
+        crate::gamecpp::unit_reference(cx);
         if which == 0 {
-            h(O::CgUnitReference, cx, &[]);
+            crate::gamecpp::unit_reference(cx);
             ee_app_active_set(unit_id(cx) as u32, true);
         }
     }

@@ -1251,7 +1251,7 @@ pub extern "C" fn ee_gamecpp_world_activate(cx: *mut c_void) {
         return;
     }
     if ee_sim::app::active_ffi::ee_app_active_activate(rts(cx).mUnitID as u32) {
-        h(O::CgUnitReference, cx, &[]);
+        crate::gamecpp::unit_reference(cx);
     }
 }
 
@@ -1263,7 +1263,7 @@ static UNBORN: std::sync::Mutex<Vec<P>> = std::sync::Mutex::new(Vec::new());
 fn active_refs(id: u32, delta: i32) {
     let cx = crate::rts::units::ee_rts_unit_resolve(id) as P;
     for _ in 0..delta.max(0) {
-        h(O::CgUnitReference, cx, &[]);
+        crate::gamecpp::unit_reference(cx);
     }
     for _ in delta.min(0)..0 {
         h(O::RefUnitDereference, cx, &[]);
@@ -1301,11 +1301,11 @@ pub extern "C" fn ee_gamecpp_world_deactivate(cx: *mut c_void) {
     }
     if rts(cx).mUnitID as u32 == u32::MAX {
         unborn.push(cx);
-        h(O::CgUnitReference, cx, &[]);
+        crate::gamecpp::unit_reference(cx);
         return;
     }
     if ee_sim::app::active_ffi::ee_app_active_deactivate(rts(cx).mUnitID as u32) {
-        h(O::CgUnitReference, cx, &[]);
+        crate::gamecpp::unit_reference(cx);
     }
 }
 
@@ -1339,8 +1339,8 @@ pub extern "C" fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
             || (ucf(unit_class(u)).mIsInactive && !(uf(cx).mHitPoints <= 0));
         if !skip {
             ee_sim::app::active_ffi::ee_app_active_start(rts(cx).mUnitID as u32);
-            h(O::CgUnitReference, cx, &[]);
-            h(O::CgUnitReference, cx, &[]);
+            crate::gamecpp::unit_reference(cx);
+            crate::gamecpp::unit_reference(cx);
         }
         u = tile_next(u);
     }

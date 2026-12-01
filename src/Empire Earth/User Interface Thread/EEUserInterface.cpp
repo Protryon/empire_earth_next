@@ -1050,7 +1050,7 @@ extern "C" void ee_screenscpp_mf_chat_log_error(uintptr_t inRec)
 extern "C" int64_t ee_screenscpp_mf_selected_count()
 { return (int64_t)ee_units_group_len(gWorld.GetCurrentPlayer()->mSelectedGroup); }
 extern "C" void ee_screenscpp_mf_calamity_load(uintptr_t inRec, int64_t inCalamity)
-{ R(inRec)->mCalamity = USingleton<EECalamityManager>::GetInstance()->GetCalamityClass((EECalamityEnum)inCalamity); }
+{ R(inRec)->mCalamity = ((EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), (EECalamityEnum)inCalamity)); }
 extern "C" void ee_screenscpp_mf_calamity_cast(uintptr_t inRec)
 { static_cast<EEACalamity*>(MF(inRec)->mCalamity)->Cast(MF(inRec)->GetMouseLocation()); }
 extern "C" void ee_screenscpp_mf_master_volume() { gSoundManager->SetMasterVolume(gMasterVolume); }
@@ -1528,9 +1528,9 @@ extern "C" uintptr_t ee_screenscpp_sbt_node(uintptr_t inRec)
 extern "C" bool ee_screenscpp_sbt_node_contains(uintptr_t inNode, int64_t inUnit)
 { return SBN(inNode)->Contains(inUnit); }
 extern "C" uintptr_t ee_screenscpp_sbt_node_calamity_class(uintptr_t inNode)
-{ return (uintptr_t)USingleton<EECalamityManager>::GetInstance()->GetCalamityClass((EECalamityEnum)SBN(inNode)->mData->mCalamity); }
+{ return (uintptr_t)((EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), (EECalamityEnum)SBN(inNode)->mData->mCalamity)); }
 extern "C" uintptr_t ee_screenscpp_sbt_calamity_class(int64_t inCalamity)
-{ return (uintptr_t)USingleton<EECalamityManager>::GetInstance()->GetCalamityClass((EECalamityEnum)inCalamity); }
+{ return (uintptr_t)((EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), (EECalamityEnum)inCalamity)); }
 extern "C" int64_t ee_screenscpp_sbt_calamity_cost(uintptr_t inCalamity)
 { return reinterpret_cast<EECalamityClass*>(inCalamity)->GetCost(); }
 extern "C" uintptr_t ee_screenscpp_sbt_class(int64_t inIndex) { return (uintptr_t)gUnitClassTable[inIndex]; }

@@ -499,8 +499,8 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_RESEARCH_COUNT: return theClass->mResearchTechnologies.size();
     case EE_UNITS_UC_RESEARCH_NODE: return EEObj(EEUcObject<EETechTree>(inA)->Get(theClass->mResearchTechnologies[(size_t)inB]));
     case EE_UNITS_UC_PLAYER_IS_HUMAN: return EEUcObject<EEPlayer>(inA)->IsHuman();
-    case EE_UNITS_UC_CALAMITY_LOAD: USingleton<EECalamityManager>::GetInstance()->LoadMedia(EEUcObject<EEPlayer>(inA), (EECalamityEnum)inB); return 0;
-    case EE_UNITS_UC_CALAMITY_UNLOAD: USingleton<EECalamityManager>::GetInstance()->UnloadMedia(EEUcObject<EEPlayer>(inA), (EECalamityEnum)inB); return 0;
+    case EE_UNITS_UC_CALAMITY_LOAD: ee_gamecpp_calamity_class_media(USingleton<EECalamityManager>::GetInstance(), EEUcObject<EEPlayer>(inA), (EECalamityEnum)inB, true); return 0;
+    case EE_UNITS_UC_CALAMITY_UNLOAD: ee_gamecpp_calamity_class_media(USingleton<EECalamityManager>::GetInstance(), EEUcObject<EEPlayer>(inA), (EECalamityEnum)inB, false); return 0;
     case EE_UNITS_UC_COMMAND_ACQUIRE: ee_gamecpp_db_button_acquire(EEButtonObject::Get((long)inB)); return 0;
     case EE_UNITS_UC_COMMAND_RELEASE: ee_gamecpp_db_button_release(EEButtonObject::Get((long)inB)); return 0;
     case EE_UNITS_UC_NODE_BUTTON_ACQUIRE: ee_gamecpp_db_button_acquire(EEUcObject<EETechTreeNode>(inA)->mButton); return 0;
@@ -604,9 +604,9 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCX_UNLOAD_EVENT: theUnit->mPlayer->mEvents.AddEvent(U2DPoint<long>((long)inB, (long)inC), 2, theUnit->GetPlayer(), 0x274e, false); return 0;
     case EE_UNITS_UCX_DESTINATION: EEUcObject<EEUnitGoal>(inA)->GetDestination(theUnit, *reinterpret_cast<GE3DPoint*>(f)); return 0;
     // the buildings' bodies' (ee_units ucb_release.rs, ucb_gate.rs, ucb_view.rs; EE_UNITS_UCB_*: EEUnitClassBuildings.cpp's host until units round 14)
-    case EE_UNITS_UCB_R_VOLCANO_CLASS: return USingleton<EECalamityManager>::GetInstance()->GetCalamityClass(9, *EEUcObject<EECalamityClass*>(inA));   // uc_rest.rs EruptVolcano
+    case EE_UNITS_UCB_R_VOLCANO_CLASS: return ((*EEUcObject<EECalamityClass*>(inA) = (EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), 9)) != NULL);   // uc_rest.rs EruptVolcano
     case EE_UNITS_UCB_R_VOLCANO_VERIFY: ESVerify(__FILE__, 261, "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)"); return 0; // the original assert text (provisional names here)
-    case EE_UNITS_UCB_R_RANDOM_LOCATION: EEUcObject<EECalamityClass>(inA)->GetRandomLocation(GE3DPoint(f[0], f[1], f[2]), *reinterpret_cast<GE3DPoint*>(f)); return 0;
+    case EE_UNITS_UCB_R_RANDOM_LOCATION: { const float theCenter[3] = {f[0], f[1], f[2]}; ee_gamecpp_calamity_class_random_location(EEUcObject<EECalamityClass>(inA), &theCenter, (float(*)[3])f); } return 0;
     case EE_UNITS_UCB_R_ATTACK_GROUND: ee_units_unit_set_goal((uint64_t)(uintptr_t)theUnit, (uint64_t)(uintptr_t)EEUGRust::NewAttackGround(*reinterpret_cast<GE3DPoint*>(f), false), 0, (int32_t)0); return 0;
     // the gates' (ucb_gate.rs)
     case EE_UNITS_UCB_UNITS_VEC: return EEObj(&sUcbUnits[inB]);
@@ -863,9 +863,7 @@ int32_t EEShotOp(void* inContext, int32_t inOp, int32_t inArg, int32_t inArg1)
     case EE_COMBAT_SHOT_SIGHT_OFF: ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, theUnit, 0, 0, 0, 0); break;
     case EE_COMBAT_SHOT_SIGHT_ON: ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, theUnit, 0, 0, 0, 0); break;
     case EE_COMBAT_SHOT_CREATE_CALAMITY:
-        USingleton<EECalamityManager>::GetInstance()->CreateUnitCalamity(
-            0x18, -1, static_cast<EEUGRust*>(theUnit->mComplexUnit->mGoalState)->GetAttackTarget()->GetUnitID(),
-            theUnit->mPlayer->GetPlayerID());
+        ee_gamecpp_calamity_create(USingleton<EECalamityManager>::GetInstance(), 2, 0x18, -1, static_cast<EEUGRust*>(theUnit->mComplexUnit->mGoalState)->GetAttackTarget()->GetUnitID(), 0, 0, theUnit->mPlayer->GetPlayerID());
         break;
     case EE_COMBAT_SHOT_HANDLE_ACTION_CHANGED:
         ee_units_class_action_changed(EE_UNITS_ACTION_BASE, (uint64_t)(uintptr_t)theClass, (uint64_t)(uintptr_t)theUnit);
@@ -886,7 +884,7 @@ int64_t EEShotOp64(void* inContext, int32_t inOp, uint64_t inA, int64_t inB, flo
     EEUnitClass* theClass = theContext->mClass;
     GE3DPoint& p = *reinterpret_cast<GE3DPoint*>(ioF);
     switch (inOp) {
-    case EE_COMBAT_SHOT_X_FLAMING_CLASS: return USingleton<EECalamityManager>::GetInstance()->GetCalamityClass(0x17, *reinterpret_cast<EECalamityClass**>(inA));
+    case EE_COMBAT_SHOT_X_FLAMING_CLASS: return ((*reinterpret_cast<EECalamityClass**>(inA) = (EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), 0x17)) != NULL);
     case EE_COMBAT_SHOT_X_UNIT_SET: return (int64_t)(uintptr_t)gUnitSetManager.GetSet(reinterpret_cast<EECalamityClass*>(inA)->GetUnitSet());
     case EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET: return (int64_t)(uintptr_t)static_cast<EEUGRust*>(theUnit->mComplexUnit->mGoalState)->GetAttackTarget();
     case EE_COMBAT_SHOT_X_SET_CONTAINS: return reinterpret_cast<EEUnitSet*>(inA)->Contains((unsigned long)inB);

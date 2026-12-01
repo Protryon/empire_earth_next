@@ -1,8 +1,8 @@
 //! The compound operations of the Rust contagion manager's and the calamity record's C++ hosts (game core lane,
 //! round 9; were cases of EEContagionManager.cpp's `ee_contagion_world` and EECalamity.cpp's `EECalamityIoCall`): a
 //! unit's reference, its calamity flags, the units near a unit, a unit's immunity, a calamity's index, the saved class
-//! and tile. Each C++ call or member is a case of the lane B chain (EEContagionManager.cpp's `EECore9OpB5`); the host
-//! cases call these (`ee_gamecpp_contagion_*`, `ee_gamecpp_calamity_io_*`).
+//! and tile. The units' references, the collector, the class lookup and the file I/O are Rust's (game core 26: were
+//! EEContagionManager.cpp's `EECore9OpB5` cases); the host cases call these (`ee_gamecpp_contagion_*`, `ee_gamecpp_calamity_io_*`).
 //!
 //! Simulation code (RUST_PLAN 2.1): the near area's floors are `UMFloor`'s.
 
@@ -15,7 +15,8 @@ use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 use ee_sim::tech::contagion_store::{ee_contagion_unit_list_push, EeContagionUnitList};
 
-use super::{cptr, h, hp, ptr, Owned, O, P};
+use super::persistent::Pf;
+use super::{h, ptr, O, P};
 
 /// `kContagionNew` (static_assert'd in EEContagionManager.cpp).
 const CG_CONTAGION_NEW: i64 = 4;
@@ -23,7 +24,11 @@ const CG_CONTAGION_NEW: i64 = 4;
 /// EE_CONTAGION_WORLD_REFERENCE: the unit referenced (`add`) or dereferenced.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_contagion_reference(unit: u64, add: u64) -> i64 {
-    h(if add != 0 { O::CgUnitReference } else { O::CgUnitDereference }, unit as P, &[]);
+    if add != 0 {
+        super::unit_reference(unit as P);
+    } else {
+        super::unit_dereference(unit as P);
+    }
     0
 }
 
@@ -61,14 +66,13 @@ pub extern "C" fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c
     if !crate::gamecpp::records::cx(cx).mContainer.is_null() {
         return 0;
     }
-    let area = near_area(at, radius);
-    let units = Owned::new(O::CgUnitsNew, O::CgUnitsDelete);
-    h(O::CgUnitsInArea, units.0, &[cptr(&area)]);
-    let count = h(O::CgUnitsCount, units.0, &[]);
-    for i in 0..count {
-        let near = hp(O::CgUnitsAt, units.0, &[i]);
+    // EEGetUnitsInRectangle(area, units, EEAnyUnit(), true)
+    let [bottom, left, right, top] = near_area(at, radius);
+    let mut units = Vec::new();
+    ee_sim::units::uu_ffi::collect_units((left as i32, top as i32, right as i32, bottom as i32), |_| true, &mut units);
+    for near in units {
         // SAFETY: the Rust's list
-        unsafe { ee_contagion_unit_list_push(list as *mut EeContagionUnitList, near as u64) };
+        unsafe { ee_contagion_unit_list_push(list as *mut EeContagionUnitList, near) };
     }
     0
 }
@@ -100,7 +104,9 @@ pub extern "C" fn ee_gamecpp_contagion_immune(unit: u64) -> i64 {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_contagion_calamity_index(calamity: u64) -> i64 {
     let mut index: c_long = 0;
-    if h(O::CgCalamityIndex, calamity as P, &[ptr(&mut index)]) != 0 {
+    let manager = super::calamity_objects::calamity_manager() as *mut c_void;
+    // SAFETY: the live manager and calamity; `index` writable
+    if unsafe { super::calamity_objects::ee_gamecpp_calamity_index(manager, calamity as P as *mut c_void, false, &mut index) } {
         index as i64
     } else {
         -1
@@ -111,12 +117,16 @@ pub extern "C" fn ee_gamecpp_contagion_calamity_index(calamity: u64) -> i64 {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_calamity_io_class(calamity: *mut c_void, file: *mut c_void, loading: bool) -> c_long {
     let (c, f) = (calamity as P, file as P);
+    let links = crate::gamecpp::records::cal_links(c);
     if !loading {
-        return h(O::CgWriteClassId, c, &[f as i64]) as c_long;
+        // SAFETY: the calamity's live class record
+        let id = unsafe { (*crate::gamecpp::records::kl_fields(links.mClass as P)).mID };
+        return Pf(f).write_ulong(id as c_ulong) as c_long;
     }
     let mut id: c_long = 0;
-    let result = h(O::CgFileReadLong, f, &[ptr(&mut id)]) as c_long;
-    h(O::CgSetClass, c, &[id as i64]);
+    let result = Pf(f).read_long(&mut id) as c_long;
+    let manager = super::calamity_objects::calamity_manager() as *mut c_void;
+    links.mClass = super::calamity_objects::ee_gamecpp_calamity_class_of(manager, id as c_ulong) as *mut _;
     result
 }
 
@@ -137,10 +147,10 @@ pub extern "C" fn ee_gamecpp_calamity_io_tile(
         }
     };
     if !loading {
-        return h(O::CgFileWriteLong, file as P, &[*tile(calamity as P) as c_long as i64]) as c_long;
+        return Pf(file as P).write_long(*tile(calamity as P) as c_long) as c_long;
     }
     let mut value: c_long = 0;
-    let result = h(O::CgFileReadLong, file as P, &[ptr(&mut value)]) as c_long;
+    let result = Pf(file as P).read_long(&mut value) as c_long;
     *tile(calamity as P) = value as c_ulong;
     result
 }

@@ -211,7 +211,7 @@ fn random() -> f32 {
 }
 
 fn generate() -> f32 {
-    hd(O::C11CgRandom, 0, &[], &[])
+    crate::gamecpp::physics_random()
 }
 
 fn mesh_valid(x: i64, y: i64) -> bool {

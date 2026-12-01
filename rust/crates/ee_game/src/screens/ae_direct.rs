@@ -357,11 +357,11 @@ pub(crate) fn aem_unit_protected(unit: usize) -> bool {
 }
 
 pub(crate) fn ae_unit_reference(unit: usize) {
-    h(O::CgUnitReference, unit, &[]);
+    crate::gamecpp::unit_reference(unit);
 }
 
 pub(crate) fn ae_unit_dereference(unit: usize) {
-    h(O::CgUnitDereference, unit, &[]);
+    crate::gamecpp::unit_dereference(unit);
 }
 
 /// `gWorld.GetGameVariant()->mMoraleBonus`.
