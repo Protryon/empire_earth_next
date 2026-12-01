@@ -1877,6 +1877,16 @@ uint8_t ee_netmsg_add_remove(uint8_t add, uint32_t amount, int64_t have);
 
 int64_t ee_netmsg_trade_price(float rate, int64_t trade, uint8_t buy);
 
+/// `EEGetTradePrice(player, resource, buy)`: [`trade_price`] at the world table's rate of the resource (2 food,
+/// 3 wood, 4 stone, 6 iron; 1 for the others) and the player's trade balance in it (`mResourceTrade[resource -
+/// 2]`; units round 21: was EEComplexUnit.cpp's).
+///
+/// # Safety
+/// `player` is a live `EEPlayer`; `resource` is 2..6.
+long ee_netmsg_player_trade_price(void *player,
+                                  long resource,
+                                  uint8_t buy);
+
 EeNetMsgExchangeStep ee_netmsg_exchange_step(uint8_t is_sell, int64_t price, int64_t have);
 
 /// The resources in `out_resources`; the count.

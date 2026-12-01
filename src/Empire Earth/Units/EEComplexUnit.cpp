@@ -445,30 +445,6 @@ long EEGetAttackFrameSet(EEComplexUnit* inUnit)
                                         inUnit->mIsFiringHigh);   // cu_wheel.rs
 }
 
-// Replaces a target the unit can't reach: with its position when that is reachable, else with a reachable spot up to
-// 9 tiles away, halved toward the target to within half a tile (the unit's position when none is found; Rust)
-void EEFindLandingPoint(EEComplexUnit* inUnit, GE3DPoint* ioTarget) { ee_units_find_landing_point((uint64_t)(uintptr_t)inUnit, (float(*)[3])&ioTarget->mX); }  // ee_sim units landing.rs
-
-// Returns a resource's market price (1..1000) from the world table's rate and the player's trade balance in it;
-// 1 lower when inBuy is set, else 1 higher
-long EEGetTradePrice(EEPlayer* inPlayer, long inResource, unsigned char inBuy)
-{
-    float theRate = 1.0f;
-    long theTrade = inPlayer->mResourceTrade[inResource - 2];
-    switch (inResource) {
-    case 2: theRate = gWorldTable.GetFloatValue(kWorldTradeRateFoodWood); break;
-    case 3: theRate = gWorldTable.GetFloatValue2(kWorldTradeRateFoodWood); break;
-    case 4: theRate = gWorldTable.GetFloatValue(kWorldTradeRateStoneIron); break;
-    case 6: theRate = gWorldTable.GetFloatValue2(kWorldTradeRateStoneIron); break;
-    }
-    return (long)ee_netmsg_trade_price(theRate, theTrade, inBuy);   // the price curve (ee_netmsg execute.rs)
-}
-
-// Picks a point 4..12 tiles from the unit along its goal-to-unit heading (+-20 degrees) on its land continent, up to
-// 13 tries; returns whether found, else writes its position ((0, 0) when it has no goal)
-// cdecl with a real GE2DPoint output: EEComplexUnit::FleeAfterCalamity and 0xbaab pass one (provisional name)
-bool EEGetRandomPointAhead(EEComplexUnit* inUnit, GE2DPoint* outPoint) { return ee_units_random_point_ahead((uint64_t)(uintptr_t)inUnit, (float(*)[2])&outPoint->mX); }  // ee_sim units landing.rs
-
 // Returns the unit type of the player's farms: 0x33a once the robotic farm upgrade is researched, else 0x2a
 long EEGetFarmType(EEPlayer* inPlayer) { return inPlayer->mTechnologies->Get(kTechRoboticFarmUpgrade)->mIsResearched ? 0x33a : 0x2a; }
 

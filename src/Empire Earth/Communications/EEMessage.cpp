@@ -74,7 +74,6 @@ inline bool EETileDistanceLess::operator()(EEComplexUnit* inFirst, EEComplexUnit
 #include "ee/EEStringIDs.h"
 
 // 0x23cc42 (cdecl): the exchange rate between a resource and the trade resource for inPlayer (provisional name)
-long EEGetTradePrice(EEPlayer* inPlayer, long inResource, unsigned char inBuy);
 
 // inline (header-declared; the COMDAT 0x4c0894 sits here): inPoint on the terrain, its own z off the mesh (gamecpp
 // map.rs); not inline: other units call it
@@ -396,7 +395,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::C11NmUnitLandBuilding: return NM_U->mUnitClass->IsLandBuilding();
     case O::C11NmUnitAsComplex: return P64(EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(NM_U)));
     case O::C11NmUnitInSet: return gUnitSetManager.GetSet(NM_I[1])->Contains(NM_U->mUnitClass->mUnitType);
-    case O::C11NmPlayerTradePrice: return EEGetTradePrice(NM_P, (long)NM_I[1], (unsigned char)NM_I[2]);
+    case O::C11NmPlayerTradePrice: return ee_netmsg_player_trade_price(NM_P, (long)NM_I[1], (unsigned char)NM_I[2]);
     case O::C11NmMapType: gWorld.mLobbyOptions.mMapType = NM_M->mString;
         break;
     // the factory (p the received buffer)
