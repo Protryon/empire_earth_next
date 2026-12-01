@@ -62,6 +62,10 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
                 0
             }
             EE_SCREENS_SEUNX_PLAYER_ID => (*pl_rts(p[1])).mPlayerID as i32,
+            // the node p1's unit class (the trees are Rust's)
+            EE_SCREENS_SEUNX_NODE_UNIT_CLASS => {
+                crate::tech_tree::objects::ee_gamecpp_tech_obj_unit_class(p[1] as *mut c_void, 0) as i32
+            }
             EE_SCREENS_SEUNX_CLASS_IS_GATE => ((*uc_fields(p[1])).mCategory == GATE) as i32,
             EE_SCREENS_SEUNX_UNIT_IS_GATE => ((*uc_fields(class_of(p[1]))).mCategory == GATE) as i32,
             // the gate placement from the unit p2: its class's technology, its class, its player's id
