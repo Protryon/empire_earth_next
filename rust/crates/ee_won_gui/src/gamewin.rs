@@ -629,6 +629,20 @@ pub(crate) fn plat_manager_of(window: isize) -> Option<*const EeWonPlatWm> {
     parts(window)?;
     Some(manager().map_or(std::ptr::null(), |m| m.1))
 }
+/// `LobbyCompletionBase::Complete` (WONLobbyPrv.cpp's until R6 WON round 52): `call` at once on the window thread
+/// (the manager's), else posted there as a call event with the loop signalled; dropped without a manager.
+pub fn run_on_window_thread(call: Box<dyn FnOnce() + Send>) {
+    // SAFETY: no arguments
+    let me = unsafe { crate::gamehost::plat::PlatCurrentThreadId() };
+    if me == UI_THREAD.load(std::sync::atomic::Ordering::Relaxed) {
+        call();
+        return;
+    }
+    if manager().is_some() {
+        let e = crate::wmobj::new_call_event(call);
+        wm(EeWonWmCall::PostEvent, e, 1);
+    }
+}
 pub(crate) fn wm(c: EeWonWmCall, a: isize, b: isize) -> Option<isize> {
     let (w, _) = manager()?;
     // SAFETY: the manager's live Rust manager (the bind's contract)

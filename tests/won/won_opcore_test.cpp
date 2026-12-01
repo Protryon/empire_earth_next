@@ -178,8 +178,8 @@ static RustServerOp* sWaitOp;
 static bool Connected()
 {
     if (sWaitOp->GetStatus() != WS_Pending) return true;
-    if (sWaitOp->GetHttpSocket() == NULL || sWaitOp->mTracker.GetNumTrack() != 1) return false;
-    return WonSocketOpIs(sWaitOp->mTracker.GetTrackedOp(0), WonOpKind::RecvCrMsg);
+    if (sWaitOp->GetHttpSocket() == NULL || (int)ee_won_op_tracker_len(sWaitOp->mTracker.p) != 1) return false;
+    return WonSocketOpIs(static_cast<AsyncOp*>(ee_won_op_tracker_at(sWaitOp->mTracker.p, 0)), WonOpKind::RecvCrMsg);
 }
 static void* sWaitTimer;
 static bool TimerDone() { return static_cast<AsyncOp*>(static_cast<RefCount*>(sWaitTimer))->GetStatus() != WS_Pending; }
@@ -419,7 +419,7 @@ int main(int argc, char** argv)
             Log("timer " + Fresh(t) + " refs " + N(Refs(t)) + " op refs " + N(Refs(R(p))));
             Call(EE_WON_HOST_TRACK, t, NULL, 5);
             Log("tracked refs " + N(Refs(t)) + " op refs " + N(Refs(R(p))) + " tracker "
-                + N(p->mTracker.GetNumTrack()));
+                + N((int)ee_won_op_tracker_len(p->mTracker.p)));
             Call(EE_WON_HOST_RUN_ASYNC, t, NULL, 30);
             Log("timer run status " + N(Num(EE_WON_HOST_OP_STATUS, t)));
             sWaitTimer = t;
@@ -429,7 +429,7 @@ int main(int argc, char** argv)
             PumpUntil(TimerAlone);
             Log("timer done " + N(Num(EE_WON_HOST_OP_STATUS, t)) + " refs " + N(Refs(t)));
             Own("after tracked timer");
-            Log("op refs " + N(Refs(R(p))) + " tracker " + N(p->mTracker.GetNumTrack()));
+            Log("op refs " + N(Refs(R(p))) + " tracker " + N((int)ee_won_op_tracker_len(p->mTracker.p)));
             Call(EE_WON_HOST_RELEASE, t);
             Release(p);
         }
@@ -486,21 +486,21 @@ int main(int argc, char** argv)
             Log("timer " + Fresh(t));
             Call(EE_WON_HOST_TRACK, t, NULL, 9);
             Call(EE_WON_HOST_RUN_ASYNC, t, NULL, 60000);
-            Log("tracker " + N(p->mTracker.GetNumTrack()) + " empty " + N(Num(EE_WON_HOST_TRACKER_EMPTY)));
+            Log("tracker " + N((int)ee_won_op_tracker_len(p->mTracker.p)) + " empty " + N(Num(EE_WON_HOST_TRACKER_EMPTY)));
             Call(EE_WON_HOST_KILL_ALL);
             for (int i = 0; i < 5; i++) aCore.Pump(10);
             sWaitTimer = t;
             PumpUntil(TimerAlone);
             Log("killed all: timer " + N(Num(EE_WON_HOST_OP_STATUS, t)) + " refs " + N(Refs(t)) + " tracker "
-                + N(p->mTracker.GetNumTrack()));
+                + N((int)ee_won_op_tracker_len(p->mTracker.p)));
             Own("after kill all");
             // Track again and the base's cleanup (the tracker's KillAll)
             Call(EE_WON_HOST_TRACK, t, NULL, 10);
-            Log("tracked again " + N(p->mTracker.GetNumTrack()) + " refs " + N(Refs(t)));
+            Log("tracked again " + N((int)ee_won_op_tracker_len(p->mTracker.p)) + " refs " + N(Refs(t)));
             Call(EE_WON_HOST_TRACK, t, NULL, 11);
-            Log("tracked twice " + N(p->mTracker.GetNumTrack()) + " refs " + N(Refs(t)));
+            Log("tracked twice " + N((int)ee_won_op_tracker_len(p->mTracker.p)) + " refs " + N(Refs(t)));
             Call(EE_WON_HOST_BASE_CLEANUP);
-            Log("base cleanup " + N(p->mTracker.GetNumTrack()) + " refs " + N(Refs(t)));
+            Log("base cleanup " + N((int)ee_won_op_tracker_len(p->mTracker.p)) + " refs " + N(Refs(t)));
             Own("after base cleanup");
             // Finish: the op's completion, its cleanup
             SmartPtr<CompletionBase<AsyncOpPtr> > aCompletion =
