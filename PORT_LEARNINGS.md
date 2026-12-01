@@ -45092,3 +45092,29 @@ its last user (clippy). On that tip (f68d0aa0e):
 | harness self test | ALL PASS |
 | gates.sh | first run: the ai-game's main-menu capture blank (the known flake); rerun GATES PASS (tour, ai-game time-cap alive_computers [2, 3] classic_lua x2, lan-game) |
 | gates.sh --legacy | after the UIRadioButton fix (f68d0aa0e): STOP `<windowed session complete>` reached, ai time-cap; self test ALL PASS |
+
+## Issue #8: the scenario editor's Players tab drew no background; the editor ended at x 1024 on a wide window (branch fix-issue8, 2026-11-30)
+
+- **Two hosts for one family, one of them left behind.** UI lane round 12 (26c810f9f, reached main with the Rust port's
+  first merge) moved the backgrounds' texture size and load out of the C++ host into Rust (`lle_bg_edit.rs`
+  `background_call`, run before the C++ table by `ee_ui_background_host`). UIFullBackground kept its own host,
+  `ee_ui_background_full_host`, over the C++ table alone, so its `BgTextureLoad` answered 0: every Scenfull tile was
+  NULL and `full_draw` drew nothing. The Players and Story/Instructions tabs are full views (no 3D render, the form's
+  `DrawBackground` paints Scenfull over the whole window), so nothing painted the screen: the last map frame stayed
+  under the controls and a closed list stayed drawn ("menus meld together"). The full host now is the backgrounds'
+  host. When cases move from a C++ host to Rust, grep every host function that chains the same C++ table.
+- **Found by a trace, not a bisect.** main and the commit before LLE/UI round 10 showed the same picture, so the
+  suspect devirtualization was clean. An `eprintln!` in the editor's `draw_background` showed the full view drawn
+  every frame; one in `FullLoad` showed every tile's texture NULL; one in `GETextureManager::load` never fired: the
+  load never reached the texture manager.
+- **The editor at widescreen.** The original laid the editor out for 1024 x 768. The menus run at 768 lines with the
+  window's aspect (1364 wide on a 16:9 window), and the editor's game view (0, 0, 1024, 606), bottom panel (to x 1023),
+  trigger panel, units view and the elevation and terrain paint areas stopped at 1024, so the right strip kept the
+  loading screen. They now span `editor_width()` (editor_form.rs; `SeWidth()` in EEUIFScenarioEditor.cpp: the game
+  window's width, at least 1024; 1024 under the unit tests). The controls keep their places; the panel's tiles
+  repeat to the edge (its rectangle is also the tiling's, so it is widened too); Scenfull stretches to the window.
+  `tools/sim_editor/expected.txt` re-baselined: EE-SIM's window is 1226 wide, so the saved view, the paint areas'
+  rectangles and the terrain preview's tile under a fixed mouse point moved (no world or save chunk changed).
+- **The regression check** is the editor exercise (`fixture_game.py --exercise editor`): real clicks on the Players
+  tab, an epoch list opened and closed, every other tab, then the map tab; pixel comparisons between the frames
+  ("EDITOR PLAYERS PASS", "EDITOR MAP PASS"). On the old exe it fails at once: 19 of 25,600 view pixels changed.

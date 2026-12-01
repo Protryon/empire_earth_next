@@ -764,7 +764,7 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             st(x, EE_SCREENS_SEFMX_FREE_CAMERA, [0; 3], [1, 0, 0, 0], none);
             st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [1, 0, 0, 0], none);
             *f = view(x);
-            st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, 1024.0, 606.0]);
+            st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, editor_width(), 606.0]);
             on(x, EE_SCREENS_SEFMX_B529066_OFF, 0, 0);
             on(x, EE_SCREENS_SEFMX_FOLLOWING_OFF, 0, 0);
             on(x, EE_SCREENS_SEFMX_B529068_OFF, 0, 0);
