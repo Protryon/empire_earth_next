@@ -79,6 +79,8 @@ pub const EE_WON_WINDOW_MANAGER_AT: usize = EE_WON_WINDOW_CONTEXT_AT + 8;
 pub const EE_WON_WINDOW_FONT_MAP_AT: usize = EE_WON_WINDOW_CONTEXT_AT + 24;
 /// `WindowManager::mColorScheme`.
 pub const EE_WON_WM_SCHEME_AT: usize = 40;
+/// `WindowManager::mImageDecoder` (its `EeWonImgDecoder*` the first word; R6 WON round 52)
+pub const EE_WON_WM_DECODER_AT: usize = 48;
 /// `ColorScheme::mColors`.
 pub const EE_WON_SCHEME_COLORS_AT: usize = 16;
 

@@ -60,7 +60,9 @@ CHECKS = [
                # R6 WON GUI round 38: the message box's window calls on a game window (gamewin.rs)
                (RS / "ee_won_gui" / "src" / "gamewin.rs", "msgbox_op", True),
                # R6 WON GUI round 48: the layouts, Component calls and button copies in the game (shell.rs)
-               (RS / "ee_won_gui" / "src" / "shell.rs", "game_host_op")],
+               (RS / "ee_won_gui" / "src" / "shell.rs", "game_host_op"),
+               # R6 WON round 52: the makings are the game's Rust host (WindowManager.cpp's C++ host gone)
+               (RS / "ee_won_gui" / "src" / "shell.rs", "ee_won_shell_game_host", True)],
          allowed=dict({v: "a base class's Rust object answers it in the game (shell.rs Sh); a driver's host otherwise"
                        for v in ("Comp", "Btn", "MsBtn", "Call")},
                       # R6 WON GUI round 45: the kind's base call is the layers below the shell's (Sh::base)

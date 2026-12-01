@@ -12,7 +12,6 @@
 #include "rust/won_gui/skinobj.h"
 
 namespace WONAPI {
-extern "C" intptr_t ee_won_guicpp_shell_call(void*,EeWonShellHostOp,intptr_t,intptr_t,intptr_t,intptr_t);
 // a shell kind's widget is Rust-made with its Rust shell (no C++ shell object since R6 WON GUI rounds 51-52): these
 // are the C++ callers' look-ups
 struct WONShell {
@@ -29,7 +28,7 @@ struct WONShell {
     static bool IsSkinPart(Component* c, const char* name) { return ee_won_shell_skin_part(Of(c), name); }
 };
 // a new widget of kind k (its constructor's arguments a, b, c)
-Component* WONShellNew(EeWonShellKind k, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0);
+inline Component* WONShellNew(EeWonShellKind k, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) { return (Component*)ee_won_shell_new_game(k, a, b, c); }
 // a new widget of a kind, for the resource table's allocators (the skins' configs' CompFactory statics)
 template<EeWonShellKind K, intptr_t A = 0, intptr_t B = 0, intptr_t C = 0> Component* NewShellOf() { return WONShellNew(K, A, B, C); }
 // SafeGetComponent of a deleted class: the named component must be a shell of kind k

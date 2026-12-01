@@ -255,6 +255,9 @@ constexpr static const size_t EE_WON_WINDOW_FONT_MAP_AT = (EE_WON_WINDOW_CONTEXT
 /// `WindowManager::mColorScheme`.
 constexpr static const size_t EE_WON_WM_SCHEME_AT = 40;
 
+/// `WindowManager::mImageDecoder` (its `EeWonImgDecoder*` the first word; R6 WON round 52)
+constexpr static const size_t EE_WON_WM_DECODER_AT = 48;
+
 /// `ColorScheme::mColors`.
 constexpr static const size_t EE_WON_SCHEME_COLORS_AT = 16;
 
@@ -1892,6 +1895,9 @@ enum class EeWonImageHost : int32_t {
   Decode = 17,
   /// `GETextureManager::GetTexturePackLogicalShift()` when there is a default window manager, else 0.
   PackShift = 18,
+  /// `WONImageThrow(a)`: the FileReaderException of a FileReader status thrown (a decoder's, run from Rust in the
+  /// game: R6 WON round 52).
+  Throw = 19,
 };
 
 /// A virtual the Rust calls on the C++ object (`args` its ints, `p` its object).

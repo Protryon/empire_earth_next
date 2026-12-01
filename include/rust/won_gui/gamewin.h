@@ -64,6 +64,25 @@ void ee_won_wm_bind(void *manager,
                     const EeWonPlatWm *plat,
                     EeWonImageHostFn images);
 
+/// `Window::SetSkipDecodeImages(skip)`: image decoding off or on for every window (WindowManager.cpp until R6 WON
+/// round 52).
+void ee_won_win_set_skip_decode(bool skip);
+
+/// `Window::DecodeImage(path)` on the game window `window`: its manager's decode for its display context; while
+/// decoding is off one shared blank 10 x 10 image (made black on first use). A handle with the caller's reference.
+///
+/// # Safety
+/// `window` is the game's live window; `path` a C string.
+void *ee_won_win_decode_image(void *window,
+                              const char *path);
+
+/// `Window::DecodeImageRaw(path)`: the manager's raw decode; while decoding is off a blank 10 x 10 raw image. A
+/// handle with the caller's reference.
+///
+/// # Safety
+/// `path` is a C string.
+void *ee_won_win_decode_raw(const char *path);
+
 /// Registers the text segments' member offsets (GuiHost.cpp).
 ///
 /// # Safety

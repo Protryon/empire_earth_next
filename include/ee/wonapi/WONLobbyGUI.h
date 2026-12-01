@@ -890,10 +890,6 @@ private:
     { return ee_won_graphics_call(this->Rec(), c, a, b, cc, d, e, f, g, p); }
 };
 
-// 0x2fdcd0 / 0x2fddf0 (cdecl): a 3D frame (inPressed: sunken) and a flat frame (provisional names)
-void LobbyDraw3DFrame(Graphics& inGraphics, int inX, int inY, int inWidth, int inHeight, bool inPressed);
-void LobbyDrawFrame(Graphics& inGraphics, int inX, int inY, int inWidth, int inHeight, bool inFlag);
-
 #include "ee/wonapi/WONLobbyModelObj.h" // LobbyPlayer, LobbyClient, LobbyClientList and its iterators, LobbyGame
 
 // 0x361350: the game the local player is in (NULL when none)
@@ -1076,9 +1072,9 @@ WindowManager* GetLobbyWindow();
 // nothing here copies one.
 class Window : public RefCount {
 public:
-    SmartPtr<Font> GetFont(const FontDescriptor&); //32a230
-    static void SetSkipDecodeImages(bool); // 0x32a640: static byte switch
-    SmartPtr<RawImage> DecodeImageRaw(const char*); // 0x32a800: decodes through the manager's decoder
+    SmartPtr<Font> GetFont(const FontDescriptor&); //32a230 (winobj.rs: the font map)
+    static void SetSkipDecodeImages(bool s) { ee_won_win_set_skip_decode(s); } // 0x32a640: static byte switch (gamewin.rs)
+    SmartPtr<RawImage> DecodeImageRaw(const char*); // 0x32a800: decodes through the manager's decoder (gamewin.rs)
     SmartPtr<NativeImage> CreateImage(int w,int h); // 0x32a8c0: a blank image at the surface's scale (gamewin.rs)
     bool CanClose() { return this->WCall(EeWonWinCall::CanClose) != 0; } //32ab80
     void CheckResize(DWORD t) { this->WCall(EeWonWinCall::CheckResize, (intptr_t)(uint32_t)t); } //32ac90
@@ -1124,7 +1120,7 @@ public:
     void Minimize(bool m) { this->WCall(EeWonWinCall::Minimize, m ? 1 : 0); }
     void PlatformSetMouseCapture(bool c) { this->Rust(EeWonPlatWinCall::SetCapture, c); }
     bool PlatformIsVisible() { return this->Rust(EeWonPlatWinCall::IsVisible) != 0; }
-    static Window* GetDefaultWindow();
+    static Window* GetDefaultWindow() { return WindowManager::GetDefaultWindowManager()->GetDefaultWindow(); }
     SmartPtr<NativeImage> DecodeImage(const char*);
     int RunDialog(Component* c) { return this->mManager->DoDialog(this, c); } // DoDialog in the WON SDK
     void AddComponent(Component* c) { this->WCall(EeWonWinCall::AddComponent, (intptr_t)c); }
@@ -1331,6 +1327,9 @@ public:
 };
 template <class T> inline SmartPtr<T> WONImageAdopt(intptr_t p) { SmartPtr<T> s; s.mPtr=static_cast<T*>((Image*)p); return s; }
 inline SmartPtr<NativeImage> Window::CreateImage(int w,int h) { return WONImageAdopt<NativeImage>((intptr_t)ee_won_image_offscreen(w,h)); }
+inline SmartPtr<NativeImage> Window::DecodeImage(const char* p) { return WONImageAdopt<NativeImage>((intptr_t)ee_won_win_decode_image(this,p)); }
+inline SmartPtr<RawImage> Window::DecodeImageRaw(const char* p) { return WONImageAdopt<RawImage>((intptr_t)ee_won_win_decode_raw(p)); }
+inline SmartPtr<Font> Window::GetFont(const FontDescriptor& d) { return (Font*)ee_won_win_get_font(this->mWinObj.p, this->mFontMap.p, (intptr_t)&d, (const uint8_t*)d.mFace.data(), d.mFace.size(), d.mStyle, d.mSize); }
 // `new Image(r)`: a Rust-made handle owning the image (no reference yet)
 inline Image* WONImageNew(EeWonImage* r) { return static_cast<Image*>(ee_won_image_handle(r)); }
 // a private duplicate of the other frame's image (none when it has none), then its borders
@@ -1489,7 +1488,7 @@ EE_WON_AT(Container, mCt, EE_WON_COMPONENT_SIZE - EE_WON_P) EE_WON_AT(Button, mB
 EE_WON_AT(RootContainer, mWindow, EE_WON_ROOT_WINDOW_AT)
 EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem, mFont, EE_WON_TEXT_ITEM_TEXT_AT + EE_WON_P)
 EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)
-EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(Window, mFontMap, EE_WON_WINDOW_FONT_MAP_AT) EE_WON_AT(Window, mManager, EE_WON_WINDOW_MANAGER_AT) EE_WON_AT(WindowManager, mColorScheme, EE_WON_WM_SCHEME_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
+EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(Window, mFontMap, EE_WON_WINDOW_FONT_MAP_AT) EE_WON_AT(Window, mManager, EE_WON_WINDOW_MANAGER_AT) EE_WON_AT(WindowManager, mColorScheme, EE_WON_WM_SCHEME_AT) EE_WON_AT(WindowManager, mImageDecoder, EE_WON_WM_DECODER_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
 EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, mComponent, EE_WON_BACKGROUND_IMAGE_AT + EE_WON_P)
 EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT) EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P)
 EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)

@@ -11,7 +11,7 @@
 //! when it frees that, and the entry goes with the Rust window (`ee_won_win_free`).
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void, CStr};
 use std::sync::Mutex;
 
 use crate::guihost::EeWonGuiOp as Op;
@@ -266,14 +266,14 @@ pub(crate) fn wm_ref_op(manager: isize, op: Op, a: isize, b: isize, c: isize) ->
         Op::WmRef => rf(b, c != 0),
         Op::WmEvent if a == crate::wmobj::EeWonWmEvent::Hold as isize => rf(b, true),
         Op::WmEvent if a == crate::wmobj::EeWonWmEvent::Release as isize => rf(b, false),
-        _ if crate::compobj::is_real_game() => wm_game_op(op, a, b),
+        _ if crate::compobj::is_real_game() => wm_game_op(manager, op, a, b, c),
         _ => None,
     }
 }
 
 /// The game manager's one-statement cases (WindowManager.cpp's host until R6 WON GUI round 48): the clock, the
 /// platform manager's and the windows' calls.
-fn wm_game_op(op: Op, a: isize, b: isize) -> Option<isize> {
+fn wm_game_op(this: isize, op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     use crate::platwm::{ee_won_plat_wm, EeWonPlatWmCall as PM};
     let plat = || manager().map(|m| m.1).filter(|p| !p.is_null());
     // SAFETY: the game's live window `a` (the ops' contract): its Rust window
@@ -313,6 +313,30 @@ fn wm_game_op(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         Op::WmHostFont => WM_FONT.with(|h| h.get()),
         Op::WmHostFontClear => set_host_font(&WM_FONT, 0),
+        // the manager's decoder's picture of the file at `b` (`c` bytes) for context `a`, its raw picture of the
+        // file at `a` (`b` bytes), each kept until read and cleared (WindowManager.cpp's `sHostImage` and
+        // `sHostRaw` until R6 WON round 52); a decoder's FileReader status thrown by the image host
+        Op::WmDecodeKeep => set_host_font(&WM_IMAGE, decode_run(this, DR::Decode, a, b, c, &mut [0; 2])?),
+        Op::WmHostImage => WM_IMAGE.with(|h| h.get()),
+        Op::WmHostImageClear => set_host_font(&WM_IMAGE, 0),
+        Op::WmDecodeRawKeep => set_host_font(&WM_RAW, decode_run(this, DR::DecodeRaw, 0, a, b, &mut [0; 2])?),
+        Op::WmHostRaw => WM_RAW.with(|h| h.get()),
+        Op::WmHostRawClear => set_host_font(&WM_RAW, 0),
+        // the picture's size kept (the original's `ImageAttributes` local), then a delay-load image of it
+        Op::WmImageAttributes => {
+            let mut wh = [0; 2];
+            let r = decode_run(this, DR::Attributes, 0, a, b, &mut wh)?;
+            WM_SIZE.with(|s| s.set(wh));
+            r
+        }
+        Op::WmNewDelayImage => {
+            let [w, h] = WM_SIZE.with(|s| s.get());
+            // SAFETY: `a` holds `b` bytes (the op's contract); the new image, no handle yet
+            unsafe {
+                let i = crate::imgobj::ee_won_image_new_delay(image_host()?, a as *const u8, b as usize, w, h);
+                crate::imgobj::ee_won_image_handle(i) as isize
+            }
+        }
         Op::WinSetOneComponent => z(win(C::SetField, F::OneComponent as isize, 1)?),
         Op::WinSetStyle => z(win(C::SetField, F::Style as isize, b)?),
         Op::WinSetParent => z(win(C::SetParent, b, 0)?),
@@ -325,6 +349,27 @@ fn wm_game_op(op: Op, a: isize, b: isize) -> Option<isize> {
     })
 }
 
+use crate::imgobj::EeWonImgDecoderRun as DR;
+/// The game manager's decoder's run `r` (`MultiImageDecoder::Decode`, `DecodeRaw`, `GetImageAttributes`) over the
+/// file at `p` (`n` bytes) for context `ctx`: its answer (a handle with one reference, or the attributes' found
+/// flag with the size in `wh`); a FileReader status thrown by the image host, as the C++ decoder threw it.
+fn decode_run(manager: isize, r: DR, ctx: isize, p: isize, n: isize, wh: &mut [i32; 2]) -> Option<isize> {
+    // SAFETY: `p` holds `n` bytes (the ops' contract)
+    let bytes = if p == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(p as *const u8, n as usize) } };
+    let path = std::ffi::CString::new(bytes.split(|&b| b == 0).next().unwrap_or(&[])).ok()?;
+    // SAFETY: the live manager's decoder member (its first word the Rust decoder: WONLobbyGUI.h checks the offset)
+    let d = unsafe {
+        *((manager as usize + crate::records::EE_WON_WM_DECODER_AT) as *const *mut crate::imgobj::EeWonImgDecoder)
+    };
+    let mut thrown = 0;
+    // SAFETY: the live decoder, a C string, two ints
+    let i = unsafe { crate::imgobj::ee_won_img_decoder_run(d, r, ctx, path.as_ptr(), wh.as_mut_ptr(), &mut thrown) };
+    if thrown != 0 {
+        image_host()?(crate::imgobj::EeWonImageHost::Throw, thrown as isize, 0, 0, 0);
+    }
+    Some(i)
+}
+
 // the game's window manager (the default one): its C++ object, its Rust manager and its platform manager
 static MANAGER: Mutex<[isize; 3]> = Mutex::new([0; 3]);
 // the game manager's GUI thread
@@ -334,6 +379,10 @@ thread_local! {
     // round 52)
     static WIN_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
     static WM_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    // the manager host's decoded picture and raw picture (held) and the last attributes' size
+    static WM_IMAGE: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    static WM_RAW: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    static WM_SIZE: std::cell::Cell<[i32; 2]> = const { std::cell::Cell::new([0; 2]) };
 }
 /// The local font replaced by `f` (already held), the old one given back.
 fn set_host_font(cell: &'static std::thread::LocalKey<std::cell::Cell<isize>>, f: isize) -> isize {
@@ -479,6 +528,88 @@ pub unsafe extern "C" fn ee_won_wm_bind(
         UI_THREAD.store(unsafe { crate::gamehost::plat::PlatCurrentThreadId() }, std::sync::atomic::Ordering::Relaxed);
     }
     IMAGE_HOST.store(images as usize, std::sync::atomic::Ordering::Release);
+}
+
+// `Window::SetSkipDecodeImages` (the original's static byte) and the one blank picture a skipped decode shares
+static SKIP_DECODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static BLANK_IMAGE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// `Window::SetSkipDecodeImages(skip)`: image decoding off or on for every window (WindowManager.cpp until R6 WON
+/// round 52).
+#[no_mangle]
+pub extern "C" fn ee_won_win_set_skip_decode(skip: bool) {
+    SKIP_DECODE.store(skip, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `Window::DecodeImage(path)` on the game window `window`: its manager's decode for its display context; while
+/// decoding is off one shared blank 10 x 10 image (made black on first use). A handle with the caller's reference.
+///
+/// # Safety
+/// `window` is the game's live window; `path` a C string.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_win_decode_image(window: *mut c_void, path: *const c_char) -> *mut c_void {
+    use std::sync::atomic::Ordering::Relaxed;
+    if SKIP_DECODE.load(Relaxed) {
+        let mut i = BLANK_IMAGE.load(Relaxed);
+        if i == 0 {
+            i = new_image(10, 10);
+            let g = graphics_of(i) as *mut crate::gfxrun::EeWonGraphics;
+            if !g.is_null() {
+                use crate::gfxobj::EeWonGfxCall as G;
+                // SAFETY: the new image's own Graphics
+                unsafe {
+                    crate::gfxrun::ee_won_graphics_call(g, G::SetColor, 0, 0, 0, 0, 0, 0, 0, std::ptr::null());
+                    crate::gfxrun::ee_won_graphics_call(g, G::FillRect, 0, 0, 20, 20, 0, 0, 0, std::ptr::null());
+                }
+            }
+            BLANK_IMAGE.store(i, Relaxed);
+        }
+        if i != 0 {
+            rf(i, true);
+        }
+        return i as *mut c_void;
+    }
+    // SAFETY: the contract: the live window's display context member and a C string
+    let (ctx, n) = unsafe {
+        (
+            *((window as usize + crate::records::EE_WON_WINDOW_CONTEXT_AT) as *const isize),
+            CStr::from_ptr(path).to_bytes().len(),
+        )
+    };
+    wm3(EeWonWmCall::DecodeImage, ctx, path as isize, n as isize).unwrap_or(0) as *mut c_void
+}
+
+/// `Window::DecodeImageRaw(path)`: the manager's raw decode; while decoding is off a blank 10 x 10 raw image. A
+/// handle with the caller's reference.
+///
+/// # Safety
+/// `path` is a C string.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_win_decode_raw(path: *const c_char) -> *mut c_void {
+    if SKIP_DECODE.load(std::sync::atomic::Ordering::Relaxed) {
+        let Some(host) = image_host() else { return std::ptr::null_mut() };
+        // SAFETY: the new image, no handle yet
+        let h = unsafe { crate::imgobj::ee_won_image_handle(crate::imgobj::ee_won_image_new_raw8(host, 10, 10)) };
+        rf(h as isize, true);
+        return h;
+    }
+    // SAFETY: a C string (the contract)
+    let n = unsafe { CStr::from_ptr(path) }.to_bytes().len();
+    wm(EeWonWmCall::DecodeImageRaw, path as isize, n as isize).unwrap_or(0) as *mut c_void
+}
+
+/// The default window manager's colour scheme (`mColorScheme.get()`), None before a manager bound itself.
+pub(crate) fn default_scheme() -> Option<isize> {
+    let m = MANAGER.lock().ok()?[0];
+    // SAFETY: the bound manager's live member
+    (m != 0).then(|| unsafe { *((m as usize + crate::records::EE_WON_WM_SCHEME_AT) as *const isize) })
+}
+
+/// The game's image host (`WONImageHost`), None before the manager bound it.
+pub(crate) fn image_host() -> Option<crate::imgobj::EeWonImageHostFn> {
+    let f = IMAGE_HOST.load(std::sync::atomic::Ordering::Acquire);
+    // SAFETY: a value ee_won_wm_bind stored from the game's image host
+    (f != 0).then(|| unsafe { std::mem::transmute::<usize, crate::imgobj::EeWonImageHostFn>(f) })
 }
 
 /// The manager's entry gone (its Rust manager freed).
