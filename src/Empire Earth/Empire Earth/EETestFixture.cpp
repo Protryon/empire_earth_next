@@ -216,10 +216,6 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxBuildQueueSize: return (int64_t)u->mCitizenBuildQueue.mCount;
     case EeFixtureOp::FxBuildQueueAt: return Handle(u->mCitizenBuildQueue.mData[(size_t)i[0]]);
-    case EeFixtureOp::FxMessageInt: return (int64_t)As<EEMRecord>(c->h)->Get<int32_t>((unsigned long)i[0]);
-    case EeFixtureOp::FxMessageBool: return As<EEMRecord>(c->h)->Get<bool>((unsigned long)i[0]) ? 1 : 0;
-    case EeFixtureOp::FxMessageFloat: c->f[0] = As<EEMRecord>(c->h)->Get<float>((unsigned long)i[0]);
-        return 0;
     case EeFixtureOp::FxCalamityClassAt: return Handle(CALAMITIES->GetCalamityClass((unsigned long)i[0]));
     case EeFixtureOp::FxCalamityClassEnum: return (unsigned long)As<EECalamityClass>(c->h)->mClassEnum;
     case EeFixtureOp::FxCalamityClassTarget: return (long)ee_calamity_class_target_kind((int32_t)As<EECalamityClass>(c->h)->mClassEnum);

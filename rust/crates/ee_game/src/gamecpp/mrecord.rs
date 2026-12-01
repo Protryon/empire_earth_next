@@ -24,7 +24,7 @@ use ee_sim::netmsg::records::{
 
 use crate::screens::game_actions::{EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_POINT};
 
-use super::{h, hp, O, P};
+use super::{h, O, P};
 
 /// The codec's slots a message hands over (kNetMsgMaxSlots).
 const MR_MAX_SLOTS: usize = 32;

@@ -476,13 +476,20 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
         }
         Op::Goal => goal(c),
         Op::MessageValue => {
-            if i[1] == 2 {
-                c.f[0] = fl(Op::FxMessageFloat, c.h, &[i[0]]);
-            }
-            match i[1] {
-                0 => go(Op::FxMessageInt, c.h, &[i[0]]),
-                1 => go(Op::FxMessageBool, c.h, &[i[0]]),
-                _ => 0,
+            // the game record's member i0 (an int32, a bool or a float: EEMRecord::Get, its size verified)
+            let size = if i[1] == 1 { 1 } else { 4 };
+            let at =
+                crate::gamecpp::mrecord::ee_gamecpp_mrecord_field(c.h as *const std::ffi::c_void, i[0] as u32, size);
+            // SAFETY: the member's bytes
+            unsafe {
+                match i[1] {
+                    0 => i64::from(std::ptr::read_unaligned(at as *const i32)),
+                    1 => i64::from(*at != 0),
+                    _ => {
+                        c.f[0] = std::ptr::read_unaligned(at as *const f32);
+                        0
+                    }
+                }
             }
         }
         Op::CalamityClass => {

@@ -1032,6 +1032,7 @@ pub fn deref(action: usize) {
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).
+#[allow(clippy::unnecessary_cast)] // (c_ulong is 64-bit on LP64)
 pub fn record(kind: i64, id: Option<c_ulong>) -> usize {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     match id {
