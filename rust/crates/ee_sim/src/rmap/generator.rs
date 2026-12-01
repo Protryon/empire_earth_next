@@ -508,6 +508,10 @@ pub fn aoi_rivers(map: &mut Map) {
     if opts[4] <= 0 {
         return;
     }
+    // rivers only make sense on the continent layouts (upstream carves into continental land)
+    if matches!(opts[0].clamp(0, 4), 3 | 4) {
+        return;
+    }
     let extent = map.s.maximum_x as i32;
     if extent < 32 {
         return;
