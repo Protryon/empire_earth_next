@@ -322,12 +322,9 @@ pub fn aoi_land(map: &mut Map) {
                 if west.is_empty() || east.is_empty() {
                     blobs.push(box_blob(&all, e * 0.08, e * 0.92));
                 } else {
-                    // the box edge past which the coast must not reach the channel
-                    let edge = e * (0.5 - 0.075 / land_scale);
-                    let (x0, x1) = half_box(&west, (e * 0.06, edge), 0.0, edge);
-                    blobs.push(box_blob(&west, x0, x1));
-                    let (x0, x1) = half_box(&east, (e - edge, e * 0.94), e - edge, e);
-                    blobs.push(box_blob(&east, x0, x1));
+                    // upstream mg_layout: two continents at -0.5 / +0.5 of the half, 0.42 wide, 0.85 long
+                    blobs.push(AoiBlob { cx: e * 0.25, cy: e * 0.5, rx: e * 0.21, ry: e * 0.425, bite: false });
+                    blobs.push(AoiBlob { cx: e * 0.75, cy: e * 0.5, rx: e * 0.21, ry: e * 0.425, bite: false });
                 }
             }
         }
