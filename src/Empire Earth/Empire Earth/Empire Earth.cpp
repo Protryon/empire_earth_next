@@ -628,8 +628,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     // and event list, the goals' and gates' C++ members, the main game form's main group): one statement each
     case O::MsgLoadSavedGame: return EELoadSavedGameFile(UString(((EEMRecord*)p)->mString), true, a[0] != 0, UString("data\\Saved Games\\"), 1);
     case O::MsgSaveGame: return SaveGame(UString(((EEMRecord*)p)->mString), (unsigned long)a[0], a[1] != 0, UString("data\\Saved Games\\"));
-    case O::TrimAutoSaves: TrimAutoSaves(UString("AutoSave") + UString("*") + gSavedGameExtension, UString("data\\") + UString("Saved Games\\"), gAutoSaveCount);
-        break;
     case O::NewStartGameRecord: return P64(static_cast<NEMessage*>(new NEMRecord(kNetMessageStartGame, {(unsigned long)a[0]})));
     case O::NewChatAction: return P64(static_cast<EEAction*>(new EEAAddChatMessage(((EEMRecord*)p)->mString, a[0] != 0)));
     case O::NewTimerExpiredEvent: return P64(static_cast<UIEvent*>(new EEScreenEvent(EE_SCREENS_EV_TIMER_EXPIRED)));
@@ -642,9 +640,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::WRemovePlayerFromGame: ((EEWorld*)p)->RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
         break;
-    case O::FormationCreate: return P64(EEFormation::Create((long)a[0]));
-    case O::FormationDereference: ((EEFormation*)p)->Dereference();
-        break;
     case O::CxQueueAddTime: ee_units_gq_timer(((EEComplexUnit*)p)->mGoalQueues[a[0]].mGoals.mQueue, 1, (long)(unsigned long)a[1]);
         break;
     case O::CxQueueGoal: ((EEComplexUnit*)p)->QueueGoal((EEUnitGoal*)a[0], (long)a[1]);
@@ -652,12 +647,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::NewLocationGoal2D: return P64(static_cast<EEUnitGoal*>(EEUGRust::NewLocation(GE2DPoint(long(a[0]), long(a[1])), false, false, false, 0.0f, false, false)));
     case O::GoalClone: return P64(((EEUnitGoal*)p)->Clone());
     case O::UnloadGoalTransport: return P64(((EEUGRust*)p)->GetUnloadTransport());
-    case O::ReplaceUnit: return P64(EEReplaceUnit((EEComplexUnit*)p, (unsigned long)a[0], (EEUnitClass*)a[1]));
-    case O::PlaceUnit: EEPlaceUnit((EEComplexUnit*)p, (EEUnitClass*)a[0], (EEPlayer*)a[1], U2DPoint<long>((long)a[2], (long)a[3]), true);
-        break;
-    case O::CanPlace: return EECanPlace(PL, (long)a[0], (GE3DPoint*)a[1], (long)a[2], (long)a[3], 0, 0);
-    case O::BuildGate: EEBuildGate(*(EETileCoordinate*)a[0], (long)a[1], (long)a[2], (long)a[3]);
-        break;
     case O::MainFormGroup0: return P64(gUIManager->GetMainGameForm()->mMainGroup);
     case O::C11MsgNewRecord: return P64(static_cast<NEMessage*>(new EEMRecord((unsigned char*)p)));
     // game core round 24 (were EEServer.cpp's; gamecpp server.rs, mrecord.rs): the C++ objects the session makes

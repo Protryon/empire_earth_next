@@ -604,13 +604,9 @@ pub enum EeGameCpp {
     LobbyMapTypeScenDefault,
     CxSetPoolSize,
     // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
-    BuildGate,
-    CanPlace,
     CivRequestUpgrades,
     CxQueueAddTime,
     CxQueueGoal,
-    FormationCreate,
-    FormationDereference,
     GoalClone,
     MainFormGroup0,
     MsgLoadSavedGame,
@@ -621,9 +617,6 @@ pub enum EeGameCpp {
     NewTimerExpiredEvent,
     PlAddEvent,
 
-    PlaceUnit,
-    ReplaceUnit,
-    TrimAutoSaves,
     UnloadGoalTransport,
     VecCivUpgradesDelete,
     VecCivUpgradesOfMsg,

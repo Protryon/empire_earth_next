@@ -282,6 +282,21 @@ fn complex(u: P) -> P {
     crate::gamecpp::records::un(u).mComplexUnit as P
 }
 
+/// `EEReplaceUnit(unit, player, class)`: the unit replaced by one of `class` for the player.
+fn replace_unit(unit: P, player: i64, class: P) -> P {
+    // SAFETY: the live unit and class, on the simulation thread
+    unsafe {
+        units_sys::ee_units_ub_body(
+            ee_sim::units::uu_body::EE_UNITS_UB_DO_REPLACE_UNIT,
+            unit as u64,
+            class as u64,
+            player as c_ulong as i64,
+            0,
+            0,
+        ) as P
+    }
+}
+
 /// `EEUnitClassOfKind<EE_CLASS_KIND_GATE>(class)`: the class when it is a gate's, else 0.
 fn gate_class(class: P) -> P {
     use ee_sim::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
@@ -312,7 +327,7 @@ fn gate_part(what: i32, gate: P, unit: P) -> P {
     }
 }
 
-/// ee_sim units' exports of private modules.
+/// ee_sim units' exports of private modules, and the C++ formation's.
 /// cbindgen:ignore
 mod units_sys {
     use std::ffi::c_void;
@@ -325,6 +340,19 @@ mod units_sys {
             b: i64,
             c: i64,
             f: *mut f32,
+        ) -> i64;
+        // EEScreens.cpp
+        pub fn ee_screenscpp_formation_new(kind: i32) -> usize;
+        pub fn ee_screenscpp_formation_dereference(formation: usize);
+        pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
+        pub fn ee_units_ucb_gate(
+            what: i32,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: f32,
         ) -> i64;
         pub fn ee_units_uc_rest(
             what: i32,
@@ -395,7 +423,9 @@ fn chat_game_line(text: P) {
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
     let group = pobj(sender(m)).mActiveGroup as P;
-    let formation = hp(O::FormationCreate, 0, &[get::<i32>(m, 1) as i64]);
+    // EEFormation::Create(kind) (EEScreens.cpp's export)
+    // SAFETY: the C++ formation's constructor
+    let formation = unsafe { units_sys::ee_screenscpp_formation_new(get::<i32>(m, 1)) } as P;
     md::formation_set_b5c(formation, get_bool(m, 2));
     group_set_formation(group, formation);
     // SAFETY: the live selection's head (EESelectedGroup::GetSavedGroup)
@@ -403,7 +433,8 @@ fn change_formation(m: P) {
     if saved != 0 {
         group_set_formation(saved, formation);
     }
-    h(O::FormationDereference, formation, &[]);
+    // SAFETY: the formation this made
+    unsafe { units_sys::ee_screenscpp_formation_dereference(formation as usize) };
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
@@ -798,7 +829,7 @@ pub extern "C" fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> c_long {
     md::system_mouse_buffered(false);
     let result = h(O::MsgSaveGame, m, &[get::<i32>(m, 4) as i64, get_bool(m, 2) as i64]);
     if get::<u8>(m, 5) == 1 {
-        h(O::TrimAutoSaves, 0, &[]);
+        super::persist_save::trim_auto_saves_now();
     }
     if h(O::CommIsServer, 0, &[]) != 0 && !get_bool(m, 2) && result == 0 {
         md::ui_close_form();
@@ -837,8 +868,20 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         }
         EE_NETMSG_WACT_BUILD_GATE => {
             // the EETileCoordinate (two longs) the C++ takes by reference
-            let mut tile: [c_long; 2] = [f[0] as c_long, f[1] as c_long];
-            h(O::BuildGate, 0, &[ptr(&mut tile), i[1], i[2], i[3]]);
+            let tile: [c_long; 2] = [f[0] as c_long, f[1] as c_long];
+            // EEBuildGate(tile, player, technology, direction)
+            // SAFETY: the simulation thread's gate build
+            unsafe {
+                units_sys::ee_units_ucb_gate(
+                    ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_BUILD_GATE,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    i[1] as c_long as u64,
+                    (tile[0] as u32 as i64) | ((tile[1] as u32 as i64) << 32),
+                    (i[2] as c_long as u32 as i64) | ((i[3] as c_long as u32 as i64) << 32),
+                    0.0,
+                )
+            };
         }
         EE_NETMSG_WACT_EDICT => {
             md::voting_propose(i[1] as u16);
@@ -1289,13 +1332,21 @@ pub unsafe extern "C" fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, 
             h(O::CxQueueAddTime, u, &[1, 1000]);
         }
         EE_NETMSG_ACT_PACK => {
-            let new = hp(O::ReplaceUnit, u, &[i[1], pa(a)]);
+            let new = replace_unit(u, i[1], a);
             cf(new).mIsPacked = true;
         }
         EE_NETMSG_ACT_UNPACK => {
-            let new = hp(O::ReplaceUnit, u, &[i[1], pa(a)]);
+            let new = replace_unit(u, i[1], a);
             let (x, y) = (rts(u).mTileX, rts(u).mTileY);
-            h(O::PlaceUnit, new, &[pa(unit_class(new)), i[2], x as i64, y as i64]);
+            // EEPlaceUnit(new, its class, player i2, the tile, true)
+            ee_sim::units::uu_ffi::ee_units_uu_step_aside(
+                new as u64,
+                unit_class(new) as u64,
+                i[2] as u64,
+                x as i32,
+                y as i32,
+                1,
+            );
             cf(new).mIsPacked = false;
         }
         EE_NETMSG_ACT_SPHERE => {
@@ -1515,7 +1566,21 @@ pub unsafe extern "C" fn ee_gamecpp_msg_selection(i: *const i64, pl: *mut c_void
 pub extern "C" fn ee_gamecpp_msg_can_place(pl: *mut c_void, unit_type: i64, x: i64, y: i64, tx: i64, ty: i64) -> bool {
     let location = Ge3DPoint::new(x as f32, y as f32, 0.0);
     if hp(O::MapTile, 0, &[tx, ty]) != 0 {
-        h(O::CanPlace, pl as P, &[unit_type, cptr(&location), tx, ty]) != 0
+        // EECanPlace(player, type, location, x, y, false, 0)
+        let free_camera = super::globals::get!(gFreeCamera);
+        // SAFETY: the live player, the location above
+        unsafe {
+            ee_sim::units::uu_adapt::ee_units_uu_can_place_at(
+                free_camera,
+                pl as u64,
+                unit_type as c_long,
+                &location as *const Ge3DPoint as *const [f32; 3],
+                tx as c_long,
+                ty as c_long,
+                false,
+                0,
+            )
+        }
     } else {
         false
     }
