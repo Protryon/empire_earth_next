@@ -60,16 +60,8 @@ extern "C" intptr_t ee_won_guicpp_wm_call(void* inWm, EeWonGuiOp op, intptr_t a,
 {
     WindowManager* t = (WindowManager*)inWm;
     switch (op) {
-    // (a component's calls, its two virtuals among them, are wmobj.rs game_comp's: R6 WON GUI rounds 37, 40; the
-    // clock, the screen, the input record, the signal, the new window's settings and the resolution gamewin.rs
-    // wm_game_op's, round 48)
-    // (the decoder's pictures, raw pictures and attributes are gamewin.rs wm_game_op's: R6 WON round 52)
     case Op::WmNextEvent: t->GetNextEvent(); return 0;
-    // (an event's type, window and input record and an input event's delivery are guisplit.rs's over its record,
-    // the window's calls gamewin.rs's: R6 WON GUI round 38)
     case Op::WmEvent: if ((EeWonWmEvent)a == EeWonWmEvent::Deliver) ((WindowEventBase*)b)->Deliver(); return 0;
-    // (the new popup window, the default window font, the resolution and the size events are guisplit.rs's and
-    // gamewin.rs's: R6 WON rounds 33, 52)
     default: return 0;
     }
 }
@@ -129,8 +121,6 @@ DWORD WindowManager::mThreadId = 0;
 const EeWonPlatLoopFns WindowManager::kLoopFns = {(int32_t (*)(void*, uint32_t))PlatWindowWaitEvent, PlatTimeMilliseconds64,
                                                  PlatSleep};
 
-// (the cursors' host is cursorobj.rs ee_won_cursor_game_host: their handles Rust-made, R6 WON GUI round 49)
-
 // ---- PlatNativeImage.cpp until R6 WON GUI round 39
 // The WONAPI GUI's images on the platform layer (WONLobbyPlatform.h): the images' host, icons, cursors and
 // DisplayContext::CreateImage. Replaces the GDI backend's MSNativeImage.cpp, MSRawImage.cpp and DisplayContext.cpp.
@@ -155,12 +145,6 @@ intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, int
 {
     typedef EeWonImageHost H;
     switch (op) {
-        // (a new image's handle is imgobj.rs's in the game: R6 WON round 52)
-        // (a Graphics' translation, context, plan and image draw, its making and freeing are gfxrun.rs's: R6 WON GUI
-        // round 39)
-        // (the surface is the Rust image's own: no SurfaceBase, R6 WON GUI round 36; the context is Rust-made,
-        // gfxrun.rs image_host_op, round 49)
-        // (a blank offscreen image and the default window's decode are gamewin.rs image_game_op's: R6 WON round 52)
         case H::Throw: WONImageThrow((int)a); return 0;
         case H::PackShift:
             return WindowManager::GetDefaultWindowManager() != NULL ? (intptr_t)GETextureManager::GetTexturePackLogicalShift() : 0;
@@ -171,22 +155,8 @@ intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, int
 
 } // namespace WONAPI
 
-// ---- Window.cpp until R6 WON GUI round 41
-// Window (R6 WON round 32): the original's Window.cpp (the input dispatch, the cursor, the resize, closing, centring,
-// the child windows) is the Rust window (winobj.rs), the platform window platwin.rs (R6 WON GUI round 35), and since
-// R6 WON round 52 the window is Rust-made (gamewin.rs new_window, free_window; its platform fonts gamewin.rs's): what
-// stays here are the methods over the members the C++ reads (the fonts' descriptors, the images).
-
-// (its fonts, the default window, the decodes and the skip-decode switch are WONLobbyGUI.h's over winobj.rs and
-// gamewin.rs: R6 WON round 52)
-
-// (the GUI's clipboard is gamehost.rs's over clipobj.rs and the platform's calls: R6 WON GUI round 47)
-
 // ---- Graphics.cpp until R6 WON GUI round 39
-// Graphics (R6 WONGUI B round 1): translated drawing, colours and the clip stack are ee_won's gfxobj.rs, the draw
-// plans run in gfxrun.rs (round 38), and the Graphics is gfxrun.rs's record, made, attached and freed there (round
-// 39). This unit keeps the host (the font's draw, a wrapped text's) and the Windows-style frames.
-// (its host went: a font's text is gfxrun.rs draw_string's, R6 WON round 52)
+// Graphics is gfxrun.rs's record (R6 WON GUI round 39); it reads a colour scheme's colours in place.
 [[maybe_unused]] static const bool sGfxHost = (ee_won_graphics_register(NULL, EE_WON_SCHEME_COLORS_AT), true);
 
 // Windows-style frames (MSGraphicsUtil.cpp folded in, R6 WON GUI round 37): mspaint.rs's plans (its two frame
@@ -199,8 +169,6 @@ static_assert(StandardColor_3DDarkShadow==0 && StandardColor_3DFace==1 && Standa
               StandardColor_Text==14,"mspaint.rs SYS_*");
 static_assert(Direction_Left==0 && Direction_Right==1 && Direction_Up==2 && Direction_Down==3,"mspaint.rs DIR_*");
 }
-
-// (BackgroundGrabber is grabobj.rs's record, its debug window gamewin.rs's: R6 WON round 52)
 
 // ---- ComponentConfigHost.cpp until R6 WON GUI round 43
 // The component configs (R6 WONLobby round 25): ComponentConfig's readers, look-ups, config map and instructions,
@@ -467,7 +435,6 @@ bool ComponentConfig::ReadConfig_Unsafe(Component* component, const char* fileNa
 // The init record (type 2) that hands the configuration to InitComponent
 ComponentConfigInit::ComponentConfigInit(ComponentConfig* theConfig) : ComponentInit{2}, mConfig(theConfig) {}
 
-static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot); // below
 void CfgSkinClickSound(ComponentConfig*); // below
 // The table reader's host (R6 WON round 39): the reads, the frame and the setters of the 49 table-shaped config
 // handlers whose programs are ee_won's cfgtab.rs (ee/wonapi/WONCfgTable.inl until R6 WON round 52; won_cfgtab_test
@@ -500,6 +467,7 @@ template<class F> static intptr_t CfgTabGuard(CfgTabFrame& a, bool* ok, F f)
 #define CFG_GV(...) CfgTabGuard(a, ok, [&] { __VA_ARGS__; return (intptr_t)0; })
 // The compound setters' and reads' statements, one each, for their compositions in ee_won_gui cfgcomp.rs (R6 WON
 // round 34): the frame's values, the components, the layout state, the stretch and filter configs' children
+static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot); // below
 static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t z,bool* ok)
 {
     CfgTabFrame& a=*static_cast<CfgTabFrame*>(p);
@@ -584,15 +552,6 @@ static intptr_t CfgTabPut(void* p,EeWonCfgRead inKind,intptr_t v)
     switch(inKind) {
     case EeWonCfgRead::Word: a.ns=1; return (intptr_t)&a.s[0];
     case EeWonCfgRead::SelColor: return (intptr_t)&a.sel;
-    case EeWonCfgArg::Sound: return (intptr_t)a.snd.get();
-    case EeWonCfgArg::Cursor: return (intptr_t)a.cur.get();
-    case EeWonCfgArg::IntsAt: return (intptr_t)a.i;
-    case EeWonCfgArg::IntCountAt: return (intptr_t)&a.ni;
-    case EeWonCfgArg::CompsAt: return (intptr_t)a.c;
-    case EeWonCfgArg::CompCountAt: return (intptr_t)&a.nc;
-    case EeWonCfgArg::LayAt: return (intptr_t)&a.lay;
-    case EeWonCfgArg::RawAt: return (intptr_t)&a.raw;
-    case EeWonCfgArg::ChildAt: return (intptr_t)&a.child;
     case EeWonCfgRead::RawImage: a.raw=(RawImage*)CcAdopt((Image*)v).get(); return 0;
     case EeWonCfgRead::Cursor: a.cur=WONStandardCursor((StandardCursor)v); return 0;
     default: return (intptr_t)&a.s[a.ns++]; // Str, Flag
@@ -625,13 +584,23 @@ static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot)
     case EeWonCfgArg::CompCount: return a.nc;
     case EeWonCfgArg::Background: return (intptr_t)&a.bg;
     case EeWonCfgArg::Frame: return (intptr_t)&a.fr;
+    case EeWonCfgArg::Sound: return (intptr_t)a.snd.get();
+    case EeWonCfgArg::Cursor: return (intptr_t)a.cur.get();
+    case EeWonCfgArg::IntsAt: return (intptr_t)a.i;
+    case EeWonCfgArg::IntCountAt: return (intptr_t)&a.ni;
+    case EeWonCfgArg::CompsAt: return (intptr_t)a.c;
+    case EeWonCfgArg::CompCountAt: return (intptr_t)&a.nc;
+    case EeWonCfgArg::LayAt: return (intptr_t)&a.lay;
+    case EeWonCfgArg::RawAt: return (intptr_t)&a.raw;
+    case EeWonCfgArg::ChildAt: return (intptr_t)&a.child;
     }
     return 0;
 }
 #define EE_CFG_KEY(t,n) ((EE_WON_CFG_T_##t)<<8|(n)) // a setter's number: its table's key (cfgtab.rs EE_WON_CFG_T_*) and its place
 // The setters, as each handler called them on its typed component (bools read as 0/1). Those that called an inline
 // forward to the component's Rust object are cfgset.rs's (R6 WONLobby round 27), those that ran a composition of
-// cfgcomp.rs are its (ee_won_cfg_comp_setter, R6 WON lobby and network round 39): these are the rest.
+// cfgcomp.rs are its (ee_won_cfg_comp_setter, R6 WON lobby and network round 39), those over the frame's slots or the
+// config's own members cfggame.rs's (R6 WON round 52): these are the rest.
 static void CfgTabSet(CfgTabFrame& a,int inSetter)
 {
     const GUIString* s=a.s; Component* const* c=a.c;
@@ -793,14 +762,6 @@ void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); 
 // The C++ left of WONGUI's component hosts (guihost.rs EeWonGuiOp): what makes C++ objects. Each op is a run of the
 // original's C++ statements with no decision between them.
 
-// (the text area's host went: a plain segment is Rust-made, a link's IsLink and the underlined link font Rust's,
-// gamewin.rs text_host_op, gamefwd.rs area_op; R6 WON GUI round 49)
-
-// (the input box's and the label's hosts went: their cases are Rust's, R6 WON GUI round 47)
-
-// (the splitter's, the scroll bar's and the scroller's hosts went: their cases are gamehost.rs's, R6 WON GUI round
-// 48; their constructors are WONLobbyGUI.h's)
-
 // ---- the lists (R6 WON GUI round 51: ScrollArea, ListArea, MultiListArea, TreeArea and PopupMenu are Rust-made,
 // compmade.rs new_list_area; their hosts went in round 49)
 namespace WONAPI {
@@ -824,7 +785,6 @@ void WONMenuAddSeparator(Component* m)
 }
 }
 
-
 // ---- BrowserComponent.cpp until R6 WON GUI round 39
 // The lobby's page view (layout type BrowserComponent): the message of the day, the terms of use and the help and
 // news tabs. WON's HTML rendering is not ported (docs/RUST_PLAN.md D8): a page is shown as plain text in a TextArea,
@@ -840,9 +800,6 @@ namespace WONAPI {
 BrowserComponent::BrowserComponent() { this->mRust = ee_won_browser_new(this, NULL, sizeof(wchar_t)); ee_won_paint_layer_push(this, EeWonPaintLayer::Browser); }
 BrowserComponent::~BrowserComponent() { ee_won_browser_free(this->mRust); }
 }
-
-// (WONGUIShell.h's shells: their game host is shell.rs ee_won_shell_game_host, GuiShell.cpp until R6 WON GUI round
-// 39 and WindowManager.cpp's until R6 WON round 52)
 
 // MSMessageBox::Msg, PrepareWindow and DoDialog: the box in a dialog window (style 0x59) titled and sized for it, its
 // first button focused, run modally, the window closed (shell_msgbox.rs ee_won_msgbox_run since R6 WON GUI round 36)
