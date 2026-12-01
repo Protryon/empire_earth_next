@@ -1401,8 +1401,22 @@ struct EeHerdFields {
   uint16_t mID;
   bool mBreeds;
   bool mIsActive;
-  /// the lists (owned; `ee_cp_herd_init` makes them, `ee_cp_herd_free` drops them)
+  /// the lists (owned; herd_game.rs makes them with the herd and drops them with it)
   EeHerdLists *mLists;
+};
+
+/// `EEComputerPlayer`'s own plain members (their C++ names, types and order).
+struct EeCpObjects {
+  /// the placement searches (with the town centre tile; made by `Init`, deleted by the destructor)
+  struct EECPPlacement *mPlacement;
+  /// the engine (`EECPEngineKind`: always kEECPEngineNext, 1, since the C++ classic's decisions were deleted;
+  /// EEGameState::Create sets the AI from the lobby, EEPPlayerHelper saves it)
+  uint8_t mEngine;
+  char _gapF57[1];
+  /// the next engine's state (ee/EECPNext.h; null until made)
+  struct EECPNextState *mNextState;
+  /// the per-unit Lua interface's state (ee_ai units_state.rs; null until used)
+  void *mUnitsState;
 };
 
 /// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original), then its owner and patrol group
@@ -3299,20 +3313,6 @@ struct EeUnitsPlayerObjects {
   /// Rust-owned array of `mUnitClassUpgradeCount` (player_upgrades.rs: resized by `Reset`, freed by the destroy)
   class EEUnitClassUpgrade **mUnitClassUpgrades;
   size_t mUnitClassUpgradeCount;
-};
-
-/// `EEComputerPlayer`'s own plain members (their C++ names, types and order).
-struct EeCpObjects {
-  /// the placement searches (with the town centre tile; made by `Init`, deleted by the destructor)
-  struct EECPPlacement *mPlacement;
-  /// the engine (`EECPEngineKind`: always kEECPEngineNext, 1, since the C++ classic's decisions were deleted;
-  /// EEGameState::Create sets the AI from the lobby, EEPPlayerHelper saves it)
-  uint8_t mEngine;
-  char _gapF57[1];
-  /// the next engine's state (ee/EECPNext.h; null until made)
-  struct EECPNextState *mNextState;
-  /// the per-unit Lua interface's state (ee_ai units_state.rs; null until used)
-  void *mUnitsState;
 };
 
 /// The reference count of an area effect or a template, their first base (player/tech round 8: both are

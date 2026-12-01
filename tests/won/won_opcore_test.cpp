@@ -238,11 +238,9 @@ int main(int argc, char** argv)
         sOp = aGet.get();
         Log("http get " + Fresh(R(aGet.get())));
         Own("http get");
-        SmartPtr<ServerContext> aContext = new ServerContext;
-        aContext->SetShuffleAddresses(false);
-        aContext->AddAddress(IPAddr("127.0.0.1", 15101));
-        aContext->AddAddress(IPAddr("127.0.0.1", 15102));
-        aContext->AddAddress(IPAddr("127.0.0.1", 15103));
+        SmartPtr<ServerContext> aContext = ServerContextNew();
+        ee_won_ctx_set_shuffle(CtxList(aContext.get()), false);
+        for (int p = 15101; p <= 15103; p++) ee_won_ctx_ip(CtxList(aContext.get()), 0, IPAddr("127.0.0.1", p).GetValue());
         Log("server context " + Fresh(R(aContext.get())));
         std::wstring aPath = L"/TitanServers";
         SmartPtr<RustServerOp> aDirOp = RustServerOp::NewGetDir(aContext.get(), aPath, 0x10);
@@ -402,7 +400,7 @@ int main(int argc, char** argv)
             IPAddr anOther("127.0.0.1", 15999);
             Call(EE_WON_HOST_CTX_FAILED, c, NULL, 0, 0, string(), &anOther);
             Log("ctx addrs after unknown " + Bytes(Call(EE_WON_HOST_CTX_ADDRS, c)));
-            SmartPtr<ServerContext> anEmpty = new ServerContext;
+            SmartPtr<ServerContext> anEmpty = ServerContextNew();
             Log("empty ctx addrs " + Bytes(Call(EE_WON_HOST_CTX_ADDRS, R(anEmpty.get()))));
         }
 
@@ -567,7 +565,7 @@ int main(int argc, char** argv)
 
         // ---- an HTTP session's AddOp
         {
-            SmartPtr<HTTPSession> aSession = HttpSessionNew();
+            SmartPtr<RefCount> aSession = HttpSessionNew();
             char aHost[64];
             snprintf(aHost, sizeof(aHost), "127.0.0.1:%u", (unsigned)sPort);
             SmartPtr<RustServerOp> aQueued = RustServerOp::NewHttpGet(aHost, "/session");

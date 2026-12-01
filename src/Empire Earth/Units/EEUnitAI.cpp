@@ -12,7 +12,6 @@
 #include "ee/EEPlayer.h"
 #include "ee/EEUGRust.h"
 #include "ee/EEAIArea.h"
-#include "ee/EEHerd.h"
 #include "ee/EEUnitBehavior.h"
 #include "ee/EEAreaUtilities.h"
 #include "ee/EEPhysics.h"
@@ -20,7 +19,6 @@
 #include "ee/EEMap.h"
 #include "ee/EEWorld.h"
 #include "ee/EEGraphicObject.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EECPBehavior.h"
 #include "ee/EEAnimal.h"
 #include "ee/EEDatabaseTables.h"
@@ -40,6 +38,7 @@
 #include "ee/EESoundObject.h"
 #include "ee/EEGameSound.h"
 #include "ee/EEE2DBattlefieldAmbient.h"
+#include "rust/sim/cp.h"
 #include "rust/sim/units.h"
 #include "rust/game/gamecpp.h"
 #include <algorithm>
@@ -151,16 +150,16 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_FIND_DROP: return EEObj(EECombatFindDropLocation(theUnit, NULL, sCondPoint));
     case EE_UNITS_UAI_POINT: CondPoint(ioIo, sCondPoint); return 0;
     case EE_UNITS_UAI_CLEAR_POINT: sCondPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
-    case EE_UNITS_UAI_CP_RESPONSE_RANGE: ioIo->f = theUnit->mPlayer->mComputerPlayer->mMaxAttackResponseRange; return 0;
+    case EE_UNITS_UAI_CP_RESPONSE_RANGE: ioIo->f = ee_cp_pl_fields((uint64_t)(uintptr_t)theUnit->mPlayer->mComputerPlayer)->mMaxAttackResponseRange; return 0;
     case EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE: ioIo->f = gCPBehaviors[kCPBehaviorMaximumAttackResponseRange].mFloatValue; return 0;
     case EE_UNITS_UAI_VALID_TILE: return ::gWorld.mMap->mTerrainMesh->GetIsValidTile((unsigned long)inC, (unsigned long)inD);
     case EE_UNITS_UAI_SPACE_TILE: return ::gWorld.mMap->GetTile((unsigned long)inC, (unsigned long)inD) != NULL && ::gWorld.mMap->GetTile((unsigned long)inC, (unsigned long)inD)->mTerrainType == kTerrainSpace;
     case EE_UNITS_UAI_STRAY: return theUnit->mPhysicalModel.GetLocation().DistanceTo(GE3DPoint((float)theUnit->mTileX + 0.5f, (float)theUnit->mTileY + 0.5f, theUnit->mHeight)) > gWorldTable.GetFloatValue(kWorldTileStrayDistance);
     case EE_UNITS_UAI_RANDOM: ioIo->f = gPhysics->GetRandom(ioIo->p[0], ioIo->p[1]); return 0;
     case EE_UNITS_UAI_WAIT_SCALE: return gUnitAIWaitScale;
-    case EE_UNITS_UAI_HERD_GROUP_ATTACK: return ((EEHerd*)(uintptr_t)inB)->GetAnimal()->mHasGroupAttack;
-    case EE_UNITS_UAI_HERD_PARENTAL: return ((EEHerd*)(uintptr_t)inB)->GetAnimal()->mHasParentalVengeance;
-    case EE_UNITS_UAI_HERD_GROUP_FLEE: return ((EEHerd*)(uintptr_t)inB)->GetAnimal()->mHasGroupFlee;
+    case EE_UNITS_UAI_HERD_GROUP_ATTACK: return reinterpret_cast<EEAnimal*>((uintptr_t)ee_cp_herd_record(inB)->mAnimal)->mHasGroupAttack;
+    case EE_UNITS_UAI_HERD_PARENTAL: return reinterpret_cast<EEAnimal*>((uintptr_t)ee_cp_herd_record(inB)->mAnimal)->mHasParentalVengeance;
+    case EE_UNITS_UAI_HERD_GROUP_FLEE: return reinterpret_cast<EEAnimal*>((uintptr_t)ee_cp_herd_record(inB)->mAnimal)->mHasGroupFlee;
     case EE_UNITS_UAI_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(ioIo->p[0], ioIo->p[1], ioIo->p[2]), sCondPoint); return 0;
     case EE_UNITS_UAI_POINT_Z: ioIo->f = sCondPoint.GetZ(); return 0;
     case EE_UNITS_UAI_NEW_BUILD_REPAIR: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewBuildRepair(theUnit->GetPlayer(), CondSimple(inB), true)));
@@ -207,7 +206,7 @@ EEUnitClass* EEUpdateClass(void* inContext) { return EEUpdateContextOf(inContext
 int64_t EEUpdateRead(void* inContext, int32_t inCode)
 {
     switch (inCode) {
-    case EE_UNITS_UPD_R_ANIMAL_ON_MAP: return EEHerd::IsAnimalOnMap(EEUpdateUnit(inContext)) ? 1 : 0;
+    case EE_UNITS_UPD_R_ANIMAL_ON_MAP: return ee_cp_is_animal_on_map((uint64_t)(uintptr_t)static_cast<EEUnit*>(EEUpdateUnit(inContext))) ? 1 : 0;
     // (the plain member reads are Rust's: ee_units update_views.rs)
     case EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE: return USingleton<EECalamityManager>::GetInstance()->IsCalamityActive(0x17) ? 1 : 0;
     case EE_UNITS_UPD_R_WORK_TIME_FACTOR: return (int64_t)UFloatBits(::gWorld.GetGameVariant()->mWorkTimeFactor);
@@ -237,8 +236,6 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
     case EE_UNITS_UPD_SAVED_GROUPS_RESET: EEUpdateUnit(inContext)->mPlayer->mSavedGroups.Reset(7, 1); break;
     case EE_UNITS_UPD_X_CARRIER_OPEN_FRACTION: EEUpdateClass(inContext)->GetLastLinkedCarrier(EEUpdateUnit(inContext))->SetOpenFraction(UBitsFloat(inA)); break;
     // ActionChanged's
-    case EE_UNITS_ACT_HERD_ATTACK_BACK: EEUpdateUnit(inContext)->mHerd->AttackBack(EEUpdateUnit(inContext), true); break;
-    case EE_UNITS_ACT_HERD_UNIT_HIT: EEUpdateUnit(inContext)->mHerd->HandleUnitHit(EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_X_RETURN_TO_CONTACT: ee_units_unit_set_goal((uint64_t)(uintptr_t)EEUpdateUnit(inContext), (uint64_t)(uintptr_t)(EEUGRust::NewLocation(&EEUpdateUnit(inContext)->mInitialContactLocation, false, false, true, EEUpdateUnit(inContext)->mInitialContactHeading, false, false)), inA != 0, (int32_t)0); break;
     case EE_UNITS_ACT_RANDOM_ANIMATION_TIME:
         EEUpdateUnit(inContext)->SetAnimationTime(gPhysics->GetRandom(0L, (long)EEUpdateUnit(inContext)->mStats->mModel->mHoldTimes[EEUpdateUnit(inContext)->GetAnimation()]));
@@ -465,7 +462,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
         return 0;
     // the gather goal's
     case EE_UNITS_GOAL_HOST_X_IS_HUMAN: return ObjectOf<EEComplexUnit>(inA)->mPlayer->IsHuman();
-    case EE_UNITS_GOAL_HOST_X_CP_ACTIVE_GROUP: return Handle(ObjectOf<EEComputerPlayer>(inA)->mActiveGroup);
+    case EE_UNITS_GOAL_HOST_X_CP_ACTIVE_GROUP: return Handle(ObjectOf<EEPlayer>(inA)->mActiveGroup);
     case EE_UNITS_GOAL_HOST_X_GROUP_NUM_UNITS: return ee_units_group_len(ObjectOf<EESelectedGroup>(inA));
     case EE_UNITS_GOAL_HOST_X_GROUP_CLEAR: ee_units_group_do(ObjectOf<EESelectedGroup>(inA), 2, NULL); return 0;
     case EE_UNITS_GOAL_HOST_X_CITIZEN_FIND_STORAGE:

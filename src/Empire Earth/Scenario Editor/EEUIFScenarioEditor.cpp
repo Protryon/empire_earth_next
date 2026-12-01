@@ -1,6 +1,7 @@
 // The Scenario Editor's units as one unit (game core lane, round 19): each original unit a section under its own
 // comment, in link order, with one include list.
 #include <windows.h>
+#include "rust/sim/cp.h"
 #include "rust/game/gamecpp.h"
 #include <string>
 
@@ -48,7 +49,6 @@
 #include "ee/EEMiniMap.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EECivilizationManager.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EEScreenEvent.h"
 #include "rust/game/gamecpp.h"
 #include "rust/sim/units.h"
@@ -409,7 +409,7 @@ extern "C" int32_t ee_screenscpp_sepl(uint32_t inOp, void* const* p, int32_t* i,
 }
 
 static EEPlayer* SepxPlayer(int32_t* i) { return gWorld.mPlayers[i[0]]; }
-static EEComputerPlayer* SepxAI(int32_t* i) { return gWorld.mPlayers[i[0]]->mComputerPlayer; }
+static EEPlayer* SepxAI(int32_t* i) { return reinterpret_cast<EEPlayer*>(gWorld.mPlayers[i[0]]->mComputerPlayer); }
 static UIButton* SepxButton(void* const* p) { return static_cast<UIButton*>(p[0]); }
 static GETexture* SepxTexture(void* const* p) { return static_cast<EEUIFScenarioEditor*>(p[0])->GetButtonTexture(); }
 static unsigned long SepxScreen(void* const* p) { return static_cast<EEUIFScenarioEditor*>(p[0])->GetManager()->GetScreen(); }

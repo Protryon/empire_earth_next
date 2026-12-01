@@ -29,6 +29,7 @@ pub mod cert;
 pub mod certhost;
 pub mod cfgobject;
 pub mod cfgparser;
+pub mod cfgval;
 pub mod chat;
 pub mod config;
 pub mod configobj;

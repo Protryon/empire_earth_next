@@ -1,6 +1,7 @@
 // The Scenario Manager's original units as one unit (game core lane, round 19): each original unit a section under its
 // own comment, in link order, with one include list.
 #include <windows.h>
+#include "rust/sim/cp.h"
 #include "rust/game/gamecpp.h"
 #include <vector>
 #include <algorithm>
@@ -41,7 +42,6 @@
 #include "rust/sim/ai.h"
 #include "lle/USingleton.h"
 #include "ee/EECalamityManager.h"   // (also defines DeleteVectorContents)
-#include "ee/EEComputerPlayer.h"
 #include "ee/EEUnitClassKinds.h"
 #include "ee/EEUGRust.h"
 #include "lle/U2DSparseArray.h"
@@ -261,7 +261,6 @@ extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 
 #include "ee/EEUnitBehavior.h"
 
-#include "ee/EEHerd.h"
 #include "rust/base/math.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/screens.h"
@@ -347,7 +346,7 @@ extern "C" int64_t ee_scenariocpp_world_class(void*, uint32_t inOp, const int64_
         return 0;
     case EE_SCENARIO_WK_HERD_COUNT: return (int64_t)sSMEHerds.size();
     case EE_SCENARIO_WK_HERD_AT: return SMEPtr(sSMEHerds[(size_t)a[0]]);
-    case EE_SCENARIO_WK_HERD_ACTIVE: return ((EEHerd*)(intptr_t)a[0])->mIsActive = a[1] != 0;
+    case EE_SCENARIO_WK_HERD_ACTIVE: return ee_cp_herd_record((uint64_t)a[0])->mIsActive = a[1] != 0;
     }
     return 0;
 }
@@ -547,6 +546,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_PLACED_CREATE: gWorld.mEffectManager->CreatePlacedEffect(SMEGe<GE3DPoint>(inRun->mPoint), inRun->mGraphic, NULL);
         return 0;
+
     case EE_SCENARIO_WX_SET_2D_FROM_T:
         SMEUnit(a[0])->GetComplexUnit()->Set2DPosition(U2DPoint<float>(SMEGe<GETransformation>(inRun->mTransformation).GetX(), SMEGe<GETransformation>(inRun->mTransformation).GetY()));
         return 0;
@@ -660,11 +660,13 @@ extern "C" int64_t ee_scenariocpp_host_world(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WORLD_GOAL_LOAD_TILE: return SMEPackTile(inRun->mGoal->GetLoadUnitTile());
     case EE_SCENARIO_WORLD_REJECTED_COUNT: return (int64_t)inRun->mRejected.size();
 
+
     case EE_SCENARIO_WORLD_SET_DELETABLE: SMEComplex(a[0])->SetIsDeletable(a[1] != 0); return 0;
     case EE_SCENARIO_WORLD_SET_COMMANDABLE: SMEComplex(a[0])->SetIsCommandable(a[1] != 0); return 0;
     case EE_SCENARIO_WORLD_CONVERT: EEConvertUnit(static_cast<EEComplexUnit*>(SMEUnit(a[0])), (long)a[1], 0); return 0;
     case EE_SCENARIO_WORLD_RENAME_UNIT: SMEUnit(a[0])->GetStats()->SetName(inRun->mEffect->mNewName); return 0;
     case EE_SCENARIO_WORLD_RENAME_CLASS: SMEPlayer(a[0])->GetUpgrade(gUnitClassTable[a[1]]->GetUnitType())->SetName(inRun->mEffect->mNewName); return 0;
+
 
 
     case EE_SCENARIO_WORLD_EXPAND_MESSAGE: ee_scenario_en_effect_expand_tokens(inRun->mEffect, &inRun->mEffect->mMessage, &inRun->mText); return 0;

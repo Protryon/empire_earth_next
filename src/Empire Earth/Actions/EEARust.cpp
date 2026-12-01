@@ -21,11 +21,11 @@
 #include "ee/EEUserInterface.h"
 #include "ee/EEMap.h"
 #include "ee/EEDoppelganger.h"
-#include "ee/EEHerd.h"
 #include "ee/EEAreaUtilities.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEWonNet.h"
+#include "rust/sim/cp.h"
 #include "rust/won_lobby/wonnet.h"
 #include "ee/EECalamityClass.h"
 #include "ee/EEGamePreferences.h"
@@ -119,7 +119,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GA_OP_CAN_HEAL: return EECanHeal(static_cast<EEComplexUnit*>(p), reinterpret_cast<EEComplexUnit*>(i[0]));
     case EE_SCREENS_GA_OP_ACTION: return (intptr_t) static_cast<EEAction*>(GA_A);
     // the units (i1 set: p an EEComplexUnit*)
-    case GA_K(UNIT, U_ANIMAL_ON_MAP): return EEHerd::IsAnimalOnMap(GA_U->GetComplexUnit());
+    case GA_K(UNIT, U_ANIMAL_ON_MAP): return ee_cp_is_animal_on_map((uint64_t)(uintptr_t)static_cast<EEUnit*>(GA_U->GetComplexUnit()));
     case GA_K(UNIT, U_PROTECTED): return GA_C->IsProtected();
     case GA_K(UNIT, U_SEEN): return EECombatIsSeenBy(GA_U, GA_PL, true);
     case GA_K(UNIT, U_FOOTPRINT_VISIBLE): return ee_units_uu_footprint_visible((uint64_t)(uintptr_t)GA_U, (uint64_t)(uintptr_t)GA_PL) != 0;
