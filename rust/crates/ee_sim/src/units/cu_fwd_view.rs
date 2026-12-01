@@ -241,7 +241,7 @@ unsafe fn location(unit: u64) -> [f32; 3] {
 ///
 /// # Safety
 /// `file` a live `FILE*` open for writing.
-unsafe fn put(file: u64, text: &str) -> i64 {
+pub(crate) unsafe fn put(file: u64, text: &str) -> i64 {
     // SAFETY: the caller's contract
     unsafe { libc::fwrite(text.as_ptr().cast(), 1, text.len(), file as usize as *mut libc::FILE) };
     0
@@ -1004,7 +1004,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 "\nOUT OF SYNCH DUMP:  **************************** Unit Area Effects Generated ********************\n",
             ),
             // units round 21 (fork C): the statements whose callee is Rust (host_fwd.rs)
-            _ => return crate::units::host_fwd::cu(op, unit, a, b, c),
+            _ => return crate::units::host_fwd::cu(op, unit, a, b, c, fl),
         })
     }
 }

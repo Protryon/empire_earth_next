@@ -152,6 +152,33 @@ fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
 
 use crate::astar::cm_unit::PATH_NON_SPACE;
 
+/// `mGoalQueues[i]`'s Rust queue (an `EEUnitVectorItem` is its queue's pointer: world view.rs `goal_queues`)
+///
+/// # Safety
+/// A live complex unit with more than `i` queues.
+unsafe fn queue(unit: u64, i: i64) -> *mut crate::units::goals::EeUnitsGoalQueue {
+    let l = crate::world::layout::layout();
+    // SAFETY: the caller's contract: the vector's begin, then its element
+    unsafe {
+        let begin = *((unit + l.complex_goal_queues) as usize as *const usize);
+        *((begin + i as usize * std::mem::size_of::<usize>()) as *const *mut crate::units::goals::EeUnitsGoalQueue)
+    }
+}
+
+/// `mWaypoints`' Rust list (an `EEWaypointList` is its list's pointer: the layout's `complex_waypoints`)
+///
+/// # Safety
+/// A live complex unit.
+unsafe fn waypoints(unit: u64) -> *mut crate::units::waypoints::EeUnitsWaypoints {
+    // SAFETY: the caller's contract
+    unsafe { *((unit + crate::world::layout::layout().complex_waypoints) as usize as *const *mut _) }
+}
+
+/// `gMapWidth` (`inB` 0) or `gMapHeight`: the continent manager's record's
+fn map_size(b: i64) -> i64 {
+    crate::astar::world_view::cm().map_or(0, |r| if b == 0 { r.width as c_ulong as i64 } else { r.height as c_ulong as i64 })
+}
+
 /// item `i` of an area-effect list (`mItems[i]`)
 ///
 /// # Safety
@@ -165,7 +192,7 @@ unsafe fn item(list: *const crate::tech::area_effect::EeAreaEffectList, i: i64) 
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEComplexUnit`, `a` the statement's object.
-pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::combat::cg_query::{
         ee_units_cgq_capture_ignored, ee_units_cgq_world, EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED,
     };
@@ -338,6 +365,58 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             EE_UNITS_CU_CONTINENT_ID => {
                 i64::from(crate::astar::cm_inline::ee_astar_cm_continent_id_at(cm(), b as c_long, c as c_long))
             }
+            EE_UNITS_CU_MAP_SIZE => map_size(b),
+            // the goal queues (goals.rs)
+            EE_UNITS_CU_GOAL_QUEUE_CLEAR => {
+                crate::units::goals::ee_units_gq_clear(queue(unit, b));
+                0
+            }
+            EE_UNITS_CU_QUEUE_PUSH_GOAL => {
+                crate::units::goals::ee_units_gq_edit(queue(unit, b), 0, 0, 0, a);
+                0
+            }
+            // GoalOp(4, 0, NULL): the front goal popped
+            EE_UNITS_CU_QUEUE_POP_FRONT_GOAL => {
+                crate::units::goals::ee_units_gq_goal_op(queue(unit, b), 4, 0, 0);
+                0
+            }
+            // mGoalQueues[0].Insert(1, goal a)
+            crate::units::waypoints::EE_UNITS_WP_INSERT_GOAL => {
+                crate::units::goals::ee_units_gq_goal_op(queue(unit, 0), 2, 1, a);
+                0
+            }
+            EE_UNITS_CU_DUMP_QUEUE => crate::units::cu_fwd_view::put(
+                a,
+                &format!(
+                    "OUT OF SYNCH DUMP:  ************** GOAL Queue({:6}) Number Of Goals({:6}) *************
+",
+                    b as c_long,
+                    crate::units::goals::ee_units_gq_len(queue(unit, b))
+                ),
+            ),
+            // the waypoints (waypoints.rs)
+            EE_UNITS_CU_WAYPOINT_COUNT => crate::units::waypoints::ee_units_waypoints_len(waypoints(unit)) as i64,
+            EE_UNITS_CU_NEXT_WAYPOINT_POINT => {
+                f[..3].fill(0.0);
+                crate::units::waypoints::ee_units_waypoints_start(waypoints(unit), f.as_mut_ptr(), null_mut());
+                0
+            }
+            EE_UNITS_CU_DUMP_WAYPOINT_SIZE => crate::units::cu_fwd_view::put(
+                a,
+                &format!(
+                    "OUT OF SYNCH DUMP:  Waypoint Size:{}
+",
+                    crate::units::waypoints::ee_units_waypoints_len(waypoints(unit))
+                ),
+            ),
+            EE_UNITS_CU_RESET_WAYPOINTS => {
+                crate::units::waypoints::ee_units_waypoints_clear(waypoints(unit));
+                0
+            }
+            EE_UNITS_CU_COPY_WAYPOINTS => {
+                crate::units::waypoints::ee_units_waypoints_assign(waypoints(unit), waypoints(a));
+                0
+            }
             _ => return None,
         })
     }
@@ -385,6 +464,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             EE_UNITS_EUM_RANDOM => crate::units::uc_view::physics_random_range(b as c_long, c as c_long) as i64,
             // gContinentManager (astar cm_inline.rs)
             EE_UNITS_EU_CONTINENT_AT => crate::astar::cm_inline::ee_astar_cm_unit_continent_at(cm(), unit) as i64,
+            EE_UNITS_EU_MAP_SIZE => map_size(b),
             EE_UNITS_EU_CONTINENT_ID => {
                 i64::from(crate::astar::cm_inline::ee_astar_cm_continent_id_at(cm(), b as c_long, c as c_long))
             }
