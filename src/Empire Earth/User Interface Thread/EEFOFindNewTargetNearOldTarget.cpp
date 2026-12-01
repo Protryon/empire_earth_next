@@ -183,33 +183,15 @@ extern "C" int64_t ee_units_sr_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
 {
     switch (inOp) {
     case EE_UNITS_SR_PROTECTED: return EESrComplex(inA)->IsProtected();
-    case EE_UNITS_SR_ATTACKED_BY: return ee_units_cgq_world(EE_COMBAT_WORLD_ATTACKED_BY, inUnit, inA, 0, NULL, NULL) != 0;
-    case EE_UNITS_SR_IS_FOUNDATION: return EESrComplex(inA)->IsFoundation();
-    case EE_UNITS_SR_SEEN: return EECombatIsSeenBy(EESrComplex(inA), EESrComplex(inUnit)->GetPlayer(), true);
-    case EE_UNITS_SR_OTHER_CONTINENT: return ee_units_cu_body(EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT_THAN, EESrComplex(inUnit), (int64_t)(uintptr_t)EESrComplex(inA), 0, 0) != 0;
-    case EE_UNITS_SR_PART_LEFT_OUT: return ee_units_uck_dispatch(EE_UNITS_BODY_IS_PART_LEFT_OUT, (EESrUnit(inA)->GetUnitClass()), (EESrComplex((uint64_t)inC)), 0, 0, 0, NULL) != 0;
     case EE_UNITS_SR_CAN_ATTACK_CLASS: return EESrComplex(inUnit)->CanAttackClass(UbObj<EEUnitClass>(inA));
-    case EE_UNITS_SR_IS_IGNORED: return ee_units_cu_small(EE_UNITS_CU_S_DO_IS_TARGET_IGNORED, EESrComplex(inUnit), EESrComplex(inA), inC != 0) != 0;
-    case EE_UNITS_SR_GOAL: return UUHandle(EESrComplex(inA)->GetGoal());
-    case EE_UNITS_SR_ATTACK_CAST: return UUHandle(EEAttackUnitCast(UbObj<EEUnitGoal>(inA)));
-    case EE_UNITS_SR_ATTACK_TARGET_COMPLEX: return UUHandle(UbObj<EEUGRust>(inA)->GetAttackTarget()->mComplexUnit);
-    case EE_UNITS_SR_NODE_KIND: return UbObj<EETechTreeNode>(inA)->mData->mKind;
-    case EE_UNITS_SR_GATHER_CAST: return UUHandle(EEGatherGoalCast(UbObj<EEUnitGoal>(inA)));
-    case EE_UNITS_SR_GATHER_RESOURCE: return UUHandle(UbObj<EEUGRust>(inA)->GetGatherResource());
     case EE_UNITS_SR_LIST_NEXT: return UUHandle(static_cast<EEUnit*>(EESrUnit(inA)->mTileNode->mNext));
     case EE_UNITS_SR_LIST_PREV: return UUHandle(static_cast<EEUnit*>(EESrUnit(inA)->mTileNode->mPrev));
     case EE_UNITS_SR_DUMMY_HEAD: return RTSDummyHead(EESrUnit(inA)) != NULL;
-    case EE_UNITS_SR_HIT_DISTANCE: (*ioF)[0] = EECombatHitDistanceSquared(EESrComplex(inUnit), EESrUnit(inA), (*ioF)[0], (*ioF)[1]); return 0;
     case EE_UNITS_SR_ATTACK_FACTOR: (*ioF)[0] = gToHitTable.GetAttackFactor(EESrComplex(inUnit)->GetUnitClass()->mAmmoType, EESrUnit(inA)->GetUnitClass(), EESrComplex(inUnit)->mPlayer->GetPlayerID(), EESrUnit(inA)->mPlayer->GetPlayerID()); return 0;
-    case EE_UNITS_SR_ATTACK: (*ioF)[0] = EESrComplex(inUnit)->mStats->GetAttack(); return 0;
     case EE_UNITS_SR_LINE_OF_SIGHT: (*ioF)[0] = EESrComplex(inUnit)->GetLineOfSight(); return 0;
-    case EE_UNITS_SR_MAX_VELOCITY: (*ioF)[0] = EESrComplex(inUnit)->mStats->GetMaxVelocity(); return 0;
-    case EE_UNITS_SR_RANGE: (*ioF)[0] = EESrComplex(inUnit)->mStats->GetRange(); return 0;
     case EE_UNITS_SR_POSITION_X: (*ioF)[0] = EESrComplex(inUnit)->mPhysicalModel.GetLocation().GetX(); return 0;
     case EE_UNITS_SR_POSITION_Y: (*ioF)[0] = EESrComplex(inUnit)->mPhysicalModel.GetLocation().GetY(); return 0;
     case EE_UNITS_SR_UNIT_REGIONS: return UUHandle(gWorld.mMap->mUnitRegions);
-    case EE_UNITS_SR_RETARGET: EERetargetAttack(EESrComplex(inUnit), UbObj<EEUnitGoal>(inA), EESrComplex((uint64_t)inC)); return 0;
-    case EE_UNITS_SR_TECHNOLOGY_KIND: return UbObj<EETechnology>(inA)->mData->mKind;
     }
     return 0;
 }

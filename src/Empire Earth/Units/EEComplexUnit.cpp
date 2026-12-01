@@ -272,13 +272,9 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_CONTACTS_REMOVE: theUnit->mContacts.Remove(EECuObject<UListNode<EEComplexUnit*> >(inA)); return 0;
     // cu_life.rs: CopyFrom's
     case EE_UNITS_CU_COPY_LOCATION: theUnit->mPhysicalModel.SetLocation(theOther->mPhysicalModel.GetLocation()); return 0;
-    case EE_UNITS_CU_BEHAVIOR_IS: return theUnit->mBehavior == EEUnitBehavior::sTable[inB];
-    case EE_UNITS_CU_BEHAVIOR_TABLE: return (uint64_t)(uintptr_t)EEUnitBehavior::sTable[inB];
     case EE_UNITS_CU_UNIT_MODEL_PARTS: return (int64_t)theOther->GetModel()->GetNumParts();
     case EE_UNITS_CU_COPY_ORBITAL_ANGLE: theUnit->mOrbitals[inB]->mAngle = theOther->mOrbitals[inB]->mAngle; return 0;
     case EE_UNITS_CU_COPY_WHEEL_ANGLE: theUnit->mWheels[inB]->mAngle = theOther->mWheels[inB]->mAngle; return 0;
-    case EE_UNITS_CU_MOVE_PASSENGERS: EEMovePassengers(theUnit, theOther, theOther->GetPlayer() != theUnit->GetPlayer()); return 0;
-    case EE_UNITS_CU_TAKE_OVER_LOAD: EETakeOverLoad(theUnit, theOther); return 0;
     // ResetEEComplexUnit's
     case EE_UNITS_CU_RESET_GOAL_QUEUES: theUnit->mGoalQueues.clear(); return 0;
     case EE_UNITS_CU_PM_CLEAR_MODEL: theUnit->mPhysicalModel.SetModel(NULL); return 0;
@@ -335,7 +331,6 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CUM_POSITION_OF: EECuObject<EEUnit>(inA)->GetPosition(sCuMorePoint); return 0;
     // the C++ calls of the Rust path bodies (ee_sim::units waypoints.rs, ee_sim::astar pm_apply.rs; inA a goal or a
     // value; units round 14: was ee_units_wp_host)
-    case EE_UNITS_WP_REGION_SIZE: return gEEAIRegionSize;
     // the point's copy in f[0..3], the tile's two longs after it (waypoints.rs)
     case EE_UNITS_WP_CLOSEST_TILE: ::gWorld.GetMap()->GetClosestTile(reinterpret_cast<GE3DPoint*>(f), reinterpret_cast<long*>(f + 4), reinterpret_cast<long*>(f + 4) + 1); return 0;
     }
@@ -465,7 +460,6 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     EEComplexUnit* theComplex = theUnit->mComplexUnit;
     const int64_t* theArgs = EEEuObject<const int64_t>((uint64_t)inB);
     switch (inOp) {
-    case EE_UNITS_EU_SHOOTS_TRACERS: return theOther->mUnitClass->mShotEffect != NULL && theOther->mUnitClass->mShotEffect->mKind == kEffect3DTracers;
     case EE_UNITS_EU_HAS_UNITS_STATE: return gWorld.mPlayers[inB] != NULL && gWorld.mPlayers[inB]->mComputerPlayer != NULL && gWorld.mPlayers[inB]->mComputerPlayer->mUnitsState != NULL;
     case EE_UNITS_EU_ADD_ATTACK_EVENT: dynamic_cast<EEPlayer*>(theUnit->mPlayer)->mEvents.AddPlayerEvent(EETileLocation(theUnit->mTileX, theUnit->mTileY), EETileLocation((long)inB, (long)inC), 1, dynamic_cast<EEPlayer*>(theUnit->mPlayer), -1, false); return 0;
     case EE_UNITS_EU_DAMAGE_EFFECT_FORMULA: return EECombatDamageEffect(EeCombatDamageEffectIn{(int32_t)theUnit->mHitPoints, (int32_t)inB, (int32_t)theUnit->mStats->mMaxHitPoints, EEEuObject<EEGraphicEffect>(inA)->GetParam2()});
@@ -473,16 +467,11 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_GATE_EFFECT_CARRIER: gWorld.mEffectManager->CreateUnitEffect(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(theUnit->mUnitClass)->GetLastLinkedCarrier(theUnit->mComplexUnit), theUnit->mUnitClass->mDamageEffect, NULL, false, 0, 0); return 0;
     case EE_UNITS_EU_MINIMAP_PING: gMiniMap->Ping(GE2DPoint((float)theUnit->mTileX, (float)theUnit->mTileY)); return 0;
     // eu_body.rs's
-    case EE_UNITS_EU_ADD_OFF_MAP: ee_units_off_map(theUnit->mPlayer->mLists, 0, (int64_t)(uintptr_t)static_cast<RTSUnit*>(theUnit), theUnit->mTileX, theUnit->mTileY, gPhysics != NULL ? gPhysics->mGameTime : 0); return 0;
     case EE_UNITS_EU_DEATH_SOUND_PLAY: gSoundManager->Play(theUnit->mStats->mDeathSound->mSampleID, EEEuObject<float>(inA)[0], EEEuObject<float>(inA)[1], EEEuObject<float>(inA)[2], theUnit->mStats->mDeathSound->mLooping, NULL); return 0;
     case EE_UNITS_EU_TILE_VISIBLE: return gWorld.mMap->GetTile((long)inB, (long)inC)->IsVisibleTo(theUnit->GetPlayer());
     // eu_more.rs's
     case EE_UNITS_EUM_UNLOAD_MEDIA: theUnit->mPlayer->UnloadUnitClassMedia(theUnit->mUnitClass->mUnitType); return 0;
-    case EE_UNITS_EUM_FOREST: return EEObj(gContinentManager.GetForestAt(theUnit));
-    case EE_UNITS_EUM_FOREST_DUE: return EEEuObject<EEAIForest>(inA)->GetNextRenewal() <= gPhysics->mGameTime;
     case EE_UNITS_EUM_FOREST_TILES: return EEEuObject<EEAIForest>(inA)->GetNumTiles();
-    case EE_UNITS_EUM_REGROW: EEEuObject<EEAIForest>(inA)->RegrowTrees(U2DPoint<long>(theUnit->mTileX, theUnit->mTileY), (long)inB, (long)inC); return 0;
-    case EE_UNITS_EUM_SET_NEXT_RENEWAL: EEEuObject<EEAIForest>(inA)->SetNextRenewal((long)inB); return 0;
     case EE_UNITS_EUM_SET_CLASS_MEDIA: theUnit->mPlayer->SetUnitClassMedia(theUnit->mUnitClass->mUnitType, 0x7f); return 0;
     case EE_UNITS_EUM_DELETE: delete theUnit; return 0;
     // eu_describe.rs's (sEuText: the originals' theString)
@@ -560,17 +549,12 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     EEGhostUnit* theGhost = static_cast<EEGhostUnit*>(inGhost);
     EEMap* theMap = gWorld.GetMap();
     EEUnit* theUnit = EEGhostObject<EEUnit>(inA);
-    RTSTileUnitNode* theNode = EEGhostObject<RTSTileUnitNode>(inA);
     const GE2DPoint* theLocation = EEGhostObject<const GE2DPoint>(inA);
     switch (inOp) {
     case EE_UNITS_GHOST_CAN_PLACE_AT: return EECanPlace(theGhost->mPlayer, theGhost->mUnitClass->GetUnitType(), EEGhostObject<GE3DPoint>(inA), (long)inB, (long)inC, 0, 0);
-    case EE_UNITS_GHOST_TILE_TERRAIN: return theMap->GetTile((long)inB, (long)inC)->mTerrainType;
     case EE_UNITS_GHOST_TERRAIN_Z: return UFloatBits(theMap->mTerrainMesh.GetZ((long)inB, (long)inC));
-    case EE_UNITS_GHOST_NODE_IN_SET: return theNode->mUnit != NULL && gUnitSetManager.Contains(theNode->mUnit->mUnitClass->GetUnitType(), theGhost->mUnitSet);
     case EE_UNITS_GHOST_IS_EDGE_TILE: return theMap->IsEdgeTile((long)inB, (long)inC);
     case EE_UNITS_GHOST_HAS_AREA_EFFECT_3: return gAEManager.HasAreaEffect2(3, (long)inB, (long)inC, theGhost->mPlayer->mPlayerID);
-    case EE_UNITS_GHOST_LOCK_ENTER: gWorld.mGhostUnitsLock->Enter(); return 0;
-    case EE_UNITS_GHOST_LOCK_LEAVE: gWorld.mGhostUnitsLock->Leave(); return 0;
     case EE_UNITS_GHOST_VIEW_CONTAINS: return gViewport.GetViewRectangle().Contains(*theLocation);
     case EE_UNITS_GHOST_POINT_UNIT_OR_TILE: return EEPointUnitOrTile(*theLocation, *EEGhostObject<EETile*>((uint64_t)inB), *EEGhostObject<GE3DPoint>((uint64_t)inC), true);
     case EE_UNITS_GHOST_GET_MODEL: theGhost->GetModel(); return 0;
@@ -578,7 +562,6 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_LOCATION_TO_TILE: ee_units_uck_dispatch(EE_UNITS_BODY_LOCATION_TO_TILE, theGhost->mUnitClass, NULL, EEUnitClass::H(&(*EEGhostObject<GE3DPoint>(inA))), (int64_t)EEUnitClass::H(&theGhost->mTileX), (int64_t)EEUnitClass::H(&theGhost->mTileY), NULL); return 0;
     case EE_UNITS_GHOST_PICK_UNIT: return (uint64_t)(uintptr_t)gUnitPicker.PickUnit(*theLocation, 0);
     case EE_UNITS_GHOST_POINT_TILE_XY: EEPointUnitOrTileXY(*theLocation, *EEGhostObject<EETile*>((uint64_t)inB), EEGhostObject<long>((uint64_t)inC)[0], EEGhostObject<long>((uint64_t)inC)[1], true); return 0;
-    case EE_UNITS_GHOST_UNIT_DEREFERENCE: theUnit->Dereference(); return 0;
     case EE_UNITS_GHOST_MESH_Z: return UFloatBits(theMap->mTerrainMesh.GetMeshZ(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC))));
     // ghost_make.rs's
     case EE_UNITS_GHOST_NEW: return (uint64_t)(uintptr_t)new EEGhostUnit(EEGhostObject<EEUnitClass>(inA)->GetUnitType(), EEGhostObject<EEPlayer>((uint64_t)inB), inC != 0);

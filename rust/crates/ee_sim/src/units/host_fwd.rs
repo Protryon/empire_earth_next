@@ -149,6 +149,10 @@ pub(crate) mod sys {
         pub(super) fn rts_player_pending_unit(player: *mut c_void, index: std::os::raw::c_ulong) -> *mut c_void;
         #[link_name = "ee_physics_queue_unit_swap"]
         pub(super) fn physics_queue_unit_swap(p: *mut c_void, old: *mut c_void, new: *mut c_void);
+        /// `gEEAIRegionSize` (a `long&`: the path manager's member, ee_game global_objects.rs)
+        #[cfg_attr(windows, link_name = "?gEEAIRegionSize@@3AEAJEA")]
+        #[cfg_attr(not(windows), link_name = "gEEAIRegionSize")]
+        pub(super) static mut REGION_SIZE: *const c_long;
     }
 }
 
@@ -308,6 +312,30 @@ fn continent_by_id(id: u16) -> i64 {
         r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0)
             as i64
     })
+}
+
+/// `EEUnitBehavior::sTable[i]` (ee_data's unit behaviours list)
+fn behavior(i: i64) -> usize {
+    ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i as usize) as usize
+}
+
+/// `gWorld.mGhostUnitsLock->Enter()` / `Leave()` (an ee_base section)
+fn ghost_lock(enter: bool) -> i64 {
+    // SAFETY: the one world's record, read on the thread that holds it
+    let t = unsafe { crate::world::WorldRead::begin() };
+    if let Some(w) = crate::world::WorldView::global(&t) {
+        let lock: *mut crate::world::cxx::EeCxxCriticalSection = crate::world_field!(w.fields(), mGhostUnitsLock);
+        let lock = lock as *const ee_base::ts::EeTsSection;
+        // SAFETY: the world's live lock
+        unsafe {
+            if enter {
+                ee_base::ts::ee_ts_section_enter(lock)
+            } else {
+                ee_base::ts::ee_ts_section_leave(lock)
+            }
+        }
+    }
+    0
 }
 
 /// `gWorld.mInfluenceTable->AddUnit(unit, x, y)` / `RemoveUnit` (cp ffi.rs)
@@ -497,6 +525,22 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 0
             }
             EE_UNITS_CU_CONTINENT_CATEGORY => continent_category(a),
+            // EEMovePassengers(this, a, a's player != this's), EETakeOverLoad(this, a) (uu_body.rs)
+            EE_UNITS_CU_MOVE_PASSENGERS | EE_UNITS_CU_TAKE_OVER_LOAD => {
+                use crate::units::uu_body::{EE_UNITS_UB_DO_MOVE_PASSENGERS, EE_UNITS_UB_DO_TAKE_OVER_LOAD};
+                let (what, c) = if op == EE_UNITS_CU_MOVE_PASSENGERS {
+                    (EE_UNITS_UB_DO_MOVE_PASSENGERS, i64::from((*rts(a)).mPlayer != (*rts(unit)).mPlayer))
+                } else {
+                    (EE_UNITS_UB_DO_TAKE_OVER_LOAD, 0)
+                };
+                crate::units::uu_body::game::ee_units_ub_body(what, unit, a, c, 0, 0);
+                0
+            }
+            // mBehavior == EEUnitBehavior::sTable[b]; the table's entry b (ee_data's list)
+            EE_UNITS_CU_BEHAVIOR_IS => i64::from((*cx(unit)).mBehavior as usize == behavior(b)),
+            EE_UNITS_CU_BEHAVIOR_TABLE => behavior(b) as i64,
+            // gEEAIRegionSize
+            crate::units::waypoints::EE_UNITS_WP_REGION_SIZE => *std::ptr::addr_of!(sys::REGION_SIZE).read() as i64,
             EE_UNITS_CU_CONTINENT_BY_ID => continent_by_id(b as u16),
             EE_UNITS_CU_FANATICISM_COST => world_float(W::kWorldFanaticism as u32, false),
             EE_UNITS_CU_RELOAD_RANGE => world_float(W::kWorldReloadTimeRandomRange as u32, b != 0),
@@ -913,6 +957,56 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             EE_UNITS_EU_INFLUENCE_REMOVE => influence(false, unit, (*rts(unit)).mTileX, (*rts(unit)).mTileY),
             EE_UNITS_EU_INFLUENCE_ADD => influence(true, unit, b as c_long, c as c_long),
             EE_UNITS_EU_CONTINENT_CATEGORY => continent_category(a),
+            // the forests (astar records; cm_world.rs): GetForestAt(this), a's GetNextRenewal() <= the game time
+            // (unsigned), RegrowTrees(this's tile, b, c), SetNextRenewal(b)
+            EE_UNITS_EUM_FOREST => crate::astar::cm_inline::ee_astar_cmq_unit_area_at(cm(), 1, unit) as i64,
+            EE_UNITS_EUM_FOREST_DUE => i64::from(
+                crate::astar::cm_io::forest(a).next_renewal <= crate::units::cu_view::game_time() as c_long as c_ulong,
+            ),
+            EE_UNITS_EUM_REGROW => {
+                crate::astar::cm_world::ee_astar_forest_regrow(
+                    a,
+                    (*rts(unit)).mTileX,
+                    (*rts(unit)).mTileY,
+                    b as c_long,
+                    c as c_long,
+                );
+                0
+            }
+            EE_UNITS_EUM_SET_NEXT_RENEWAL => {
+                crate::astar::cm_io::forest(a).next_renewal = b as c_long as c_ulong;
+                0
+            }
+            // (a or this)->mUnitClass->mShotEffect != NULL && its mKind == kEffect3DTracers
+            crate::units::eu_hit::EE_UNITS_EU_SHOOTS_TRACERS => {
+                let other = if a != 0 { a } else { unit };
+                let layout = crate::world::layout::layout();
+                let links = &*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    (*uf(other)).mUnitClass as u64,
+                    layout.class_links as usize,
+                );
+                let effect = links.mShotEffect as u64;
+                i64::from(
+                    effect != 0
+                        && (*at::<ee_data::tables::EeDataGraphicEffectFields>(effect, layout.graphic_effect_fields as usize))
+                            .mKind as i64
+                            == crate::game_ids::EEEffectKind::kEffect3DTracers as i64,
+                )
+            }
+            // mPlayer->AddOffMapUnit(this): its lists' off-map entry at the unit's tile and the game time
+            EE_UNITS_EU_ADD_OFF_MAP => {
+                let player = (*rts(unit)).mPlayer as u64;
+                let time = if physics() != 0 { crate::units::cu_view::game_time() } else { 0 };
+                crate::units::player_lists::ee_units_off_map(
+                    (*crate::units::player_objects::objects_of(player)).mLists,
+                    0,
+                    unit,
+                    (*rts(unit)).mTileX,
+                    (*rts(unit)).mTileY,
+                    time as c_ulong,
+                );
+                0
+            }
             EE_UNITS_EU_CONTINENT_BY_ID => continent_by_id(b as u16),
             // gDataPreLoading->PostUnloadUnitClass / PostLoadUnitClass(mPlayer->mPlayerID, mUnitClass->mUnitType)
             EE_UNITS_EUM_POST_UNLOAD => {
@@ -1087,9 +1181,39 @@ pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
 }
 
 /// The answer of `ee_units_ghost_host`'s statement `op` (None: the C++ host answers it).
-pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64) -> Option<i64> {
+pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     match op {
         // gDataPreLoading->PostLoadUnitClass(player a's id, b), PostUnloadUnitClass(the ghost's player's, its class's)
+        crate::units::ghost_body::EE_UNITS_GHOST_LOCK_ENTER => Some(ghost_lock(true)),
+        crate::units::ghost_body::EE_UNITS_GHOST_LOCK_LEAVE => Some(ghost_lock(false)),
+        // gWorld.GetMap()->GetTile(b, c)->mTerrainType
+        crate::units::ghost_body::EE_UNITS_GHOST_TILE_TERRAIN => {
+            // SAFETY: the one world's map, read on the thread that holds it
+            let t = unsafe { crate::world::WorldRead::begin() };
+            let w = crate::world::WorldView::global(&t);
+            Some(w.and_then(|w| w.map()).and_then(|m| m.tile(b, c)).map_or(0, |tile| tile.terrain_type()))
+        }
+        // the unit a's Dereference()
+        crate::units::ghost_body::EE_UNITS_GHOST_UNIT_DEREFERENCE => {
+            // SAFETY: a live unit
+            unsafe { crate::units::cu_fwd_view::unit_dereference(a) };
+            Some(0)
+        }
+        // the tile node a's mUnit != NULL && gUnitSetManager.Contains(its class's type, the ghost's mUnitSet)
+        crate::units::ghost_body::EE_UNITS_GHOST_NODE_IN_SET => {
+            // SAFETY: a live tile node (its unit first), the ghost's record, the unit's class
+            unsafe {
+                let u = *(a as usize as *const u64);
+                let set = (*(ghost as usize as *const crate::units::obj_fields::EeUnitsGhostFields)).mUnitSet;
+                Some(i64::from(
+                    u != 0
+                        && crate::app::unit_sets::ee_unit_sets_contains(
+                            set as c_ulong as usize,
+                            (*crate::units::rec::class(u)).mUnitType as c_long as u32,
+                        ),
+                ))
+            }
+        }
         crate::units::ghost_more::EE_UNITS_GHOST_M_POST_LOAD => {
             // SAFETY: a live player
             unsafe { preload_post(0x404, a, b as c_long) };
@@ -1255,6 +1379,105 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
                 null_mut(),
             ) as i64,
             EE_UNITS_UB_HAS_DAMAGE_EFFECT => i64::from(!(*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(a, crate::world::layout::layout().class_links as usize)).mDamageEffect.is_null()),
+            _ => return None,
+        })
+    }
+}
+
+
+/// The answer of `ee_units_sr_host`'s statement `op` (None: the C++ host answers it; the target searches'
+/// EEFOFindNewTargetNearOldTarget.cpp): the statements whose callee is Rust (units round 21), each the original's.
+///
+/// # Safety
+/// As the host's: `unit` the searching complex unit, `a` the statement's object, `f` its floats.
+pub(crate) unsafe fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+    use crate::units::uu_search::*;
+    // SAFETY: the host's contract: each statement on live objects, as its C++ did
+    unsafe {
+        let complex_of = |u: u64| (*uf(u)).mComplexUnit as u64;
+        let stats = |u: u64| &*crate::units::rec::stats(u);
+        Some(match op {
+            EE_UNITS_SR_ATTACKED_BY => i64::from(
+                crate::combat::cg_query::ee_units_cgq_world(
+                    crate::combat::world::EE_COMBAT_WORLD_ATTACKED_BY,
+                    unit,
+                    a,
+                    0,
+                    null_mut(),
+                    null_mut(),
+                ) != 0,
+            ),
+            EE_UNITS_SR_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
+            EE_UNITS_SR_SEEN => {
+                i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, (*rts(unit)).mPlayer as u64, true))
+            }
+            EE_UNITS_SR_OTHER_CONTINENT => i64::from(
+                crate::units::cu_body::game::ee_units_cu_body(
+                    crate::units::cu_world::EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT_THAN,
+                    p(unit),
+                    a as i64,
+                    0,
+                    0,
+                ) != 0,
+            ),
+            EE_UNITS_SR_PART_LEFT_OUT => i64::from(
+                crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT,
+                    p((*uf(a)).mUnitClass as u64),
+                    p(c as u64),
+                    0,
+                    0,
+                    0,
+                    null_mut(),
+                ) != 0,
+            ),
+            EE_UNITS_SR_IS_IGNORED => i64::from(
+                crate::units::cu_small::game::ee_units_cu_small(
+                    crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,
+                    p(unit),
+                    p(a),
+                    i64::from(c != 0),
+                ) != 0,
+            ),
+            // the goals: GetGoal(), the attack and gather casts, their target and resource
+            EE_UNITS_SR_GOAL => state(a) as i64,
+            EE_UNITS_SR_ATTACK_CAST => goal_cast(a, K::kGoalAttackUnit) as i64,
+            EE_UNITS_SR_ATTACK_TARGET_COMPLEX => {
+                complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64
+            }
+            EE_UNITS_SR_GATHER_CAST => goal_cast(a, K::kGoalGather) as i64,
+            EE_UNITS_SR_GATHER_RESOURCE => goal_call(rg::EE_UNITS_GOAL_GATHER_FIELDS, a, 0, 0),
+            // a tech tree node's (a technology's) mData->mKind
+            EE_UNITS_SR_NODE_KIND | EE_UNITS_SR_TECHNOLOGY_KIND => (*crate::units::rec::node_data(a)).mKind as i64,
+            // EERetargetAttack(this, goal a, unit c) (uu_body.rs)
+            EE_UNITS_SR_RETARGET => {
+                crate::units::uu_body::game::ee_units_ub_body(
+                    crate::units::uu_body::EE_UNITS_UB_DO_RETARGET_ATTACK,
+                    unit,
+                    a,
+                    c,
+                    0,
+                    0,
+                );
+                0
+            }
+            // the floats: EECombatHitDistanceSquared(this, a, f0, f1), mStats' attack, top speed, range
+            EE_UNITS_SR_HIT_DISTANCE => {
+                f[0] = crate::combat::cg_query::ee_units_cgq_hit_distance_squared(unit, a, f[0], f[1]);
+                0
+            }
+            EE_UNITS_SR_ATTACK => {
+                f[0] = stats(unit).mAttack;
+                0
+            }
+            EE_UNITS_SR_MAX_VELOCITY => {
+                f[0] = stats(unit).mMaxVelocity;
+                0
+            }
+            EE_UNITS_SR_RANGE => {
+                f[0] = stats(unit).mRange;
+                0
+            }
             _ => return None,
         })
     }
