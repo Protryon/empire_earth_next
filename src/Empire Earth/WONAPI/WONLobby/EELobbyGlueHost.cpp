@@ -214,7 +214,7 @@ static intptr_t HeldData(const GUIString& inText)
 }
 static intptr_t FindHeldDialog(ComponentConfig* inConfig, EeWonLobbyDlgKind inKind, const char* inName, int inLine)
 {
-    SmartPtr<LobbyRustDialog> aPtr;
+    SmartPtr<Component> aPtr;
     SafeGetDialog(inConfig, aPtr, inKind, inName, "EELobbyInit.cpp", inLine);
     if (aPtr.get() != NULL) aPtr->AddRef();
     return (intptr_t)aPtr.get();

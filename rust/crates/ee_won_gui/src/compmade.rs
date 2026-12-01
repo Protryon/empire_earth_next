@@ -1058,7 +1058,7 @@ fn free_scroll_area(m: &mut Made) {
 #[no_mangle]
 pub extern "C" fn ee_won_comp_made_new(class: EeWonMadeClass, arg: isize) -> *mut c_void {
     use EeWonMadeClass as M;
-    if matches!(class, M::InputBox | M::ComboBox | M::TabCtrl | M::Button | M::MsButton | M::Dialog) {
+    if matches!(class, M::InputBox | M::ComboBox | M::TabCtrl | M::Button | M::MsButton | M::Dialog | M::Container) {
         return new_of(class) as *mut c_void;
     }
     if !is_list(class) {
@@ -1325,6 +1325,50 @@ fn shell_at(k: EeWonMadeClass) -> Option<usize> {
     }
 }
 
+/// The words of a Rust-made container's or dialog's subclass object and its free (the lobby's dialogs, controls and
+/// popups, R6 WON round 52: a C++ subclass of one Rust object made in Rust), None for a class without them.
+fn sub_at(k: EeWonMadeClass) -> Option<usize> {
+    match k {
+        EeWonMadeClass::Container => Some(1),
+        EeWonMadeClass::Dialog => Some(DIALOG_SHELL + 1),
+        _ => None,
+    }
+}
+
+/// What frees a Rust-made component's subclass object (its family's free: the object, then its layer popped).
+pub type EeWonSubFree = unsafe fn(c: isize, obj: isize);
+
+/// Gives the Rust-made container or dialog `c` its subclass object `obj`, which `free` frees when the component goes
+/// (before the component's own class: the C++ subclass's destructor ran before its base's). False for another
+/// component.
+pub fn set_sub(c: isize, obj: isize, free: EeWonSubFree) -> bool {
+    let Some(at) = sub_at(class_of(c)) else { return false };
+    // SAFETY: a live Rust-made component of a class with the two words
+    unsafe {
+        let m = &mut *(c as *mut Made);
+        m.tail[at] = obj;
+        m.tail[at + 1] = free as usize as isize;
+    }
+    true
+}
+
+/// The subclass object of the Rust-made container or dialog `c` if `free` frees it (its family's test), else 0.
+pub fn sub_of(c: isize, free: EeWonSubFree) -> isize {
+    let Some(at) = sub_at(class_of(c)) else { return 0 };
+    // SAFETY: a live Rust-made component of a class with the two words
+    let m = unsafe { &*(c as *const Made) };
+    if m.tail[at + 1] == free as usize as isize {
+        m.tail[at]
+    } else {
+        0
+    }
+}
+
+/// The byte offset of the subclass object's word in a Rust-made component of `k` (0 for none).
+pub fn sub_offset(k: EeWonMadeClass) -> usize {
+    sub_at(k).map_or(0, |at| crate::records::EE_WON_COMPONENT_SIZE + 8 * at)
+}
+
 /// A shell kind's widget over a Rust-made base (`WONShellNew` of a kind whose base is not MSButtonBase, Dialog or
 /// WONButton; the C++ `WONShellComp`, `WONShellButton`, `WONShellInput`, `WONShellContainer`, `WONShellCombo`,
 /// `WONShellBar`, `WONShellScroller`, `WONShellHeader` and `WONShellTab` until R6 WON GUI round 51): the base made
@@ -1465,6 +1509,16 @@ pub(crate) unsafe fn free(p: *mut c_void) {
     let class = class_of(p as isize);
     // SAFETY: the contract: made by Box
     let m = unsafe { &mut *(p as *mut Made) };
+    // a subclass object first (the lobby's kinds: their C++ destructors ran before their bases')
+    if let Some(at) = sub_at(class) {
+        let f = std::mem::take(&mut m.tail[at + 1]);
+        if f != 0 {
+            // SAFETY: the word holds an `EeWonSubFree` (set_sub)
+            let f: EeWonSubFree = unsafe { std::mem::transmute::<usize, EeWonSubFree>(f as usize) };
+            // SAFETY: set_sub's contract: `f` frees the object once
+            unsafe { f(p as isize, std::mem::take(&mut m.tail[at])) };
+        }
+    }
     // a shell kind's Rust shell first (the C++ ~WONShell ran before its base's destructor)
     if let Some(at) = shell_at(class) {
         // SAFETY: its own Rust shell (or NULL), freed once

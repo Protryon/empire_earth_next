@@ -48,7 +48,6 @@ private:
 // through the slots. NetLogic (14 pure virtuals; RoutingLogic and LanLogic) is this class too: its calls are the
 // same-named methods. The slots are destroyed as the classes' members were: the dialogs last to first, then the
 // others. LobbyLogic, the base (the op tracker and the killed flag), is this class since R6 WON round 40.
-class LobbyRustDialog;
 class RustLogic : public RefCount {
 public:
     typedef void* (*Maker)(RustLogic* inSelf); // the kind's Rust object over the shell and its unit's host
@@ -100,7 +99,7 @@ public:
     EeWonLogicShellKind mKind;
     SmartPtr<RefCount> mSlot[3]; // the kind's other objects (its unit names them)
     std::string mText; // InitLogic's cross-promotion link (0x44)
-    SmartPtr<LobbyRustDialog> mDialog[6]; // the kind's dialogs (logicshell.rs's rows)
+    SmartPtr<Component> mDialog[6]; // the kind's dialogs (logicshell.rs's rows)
     void* mRust; // owned; made last: the maker may fill the slots
 };
 typedef RustLogic NetLogic;

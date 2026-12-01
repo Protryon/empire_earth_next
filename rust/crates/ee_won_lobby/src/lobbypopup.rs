@@ -591,6 +591,63 @@ pub unsafe extern "C" fn ee_won_lobbypopup_free(p: *mut EeWonLobbyPopup) {
     }
 }
 
+/// The options popup's layer on its Rust-made Container (R6 WON round 52: the C++ `LobbyRustPopup` shell's one
+/// override): HandleComponentEvent hands the event and its type to the Rust popup.
+///
+/// # Safety
+/// `obj` the popup's live Rust object; `a` a live ComponentEvent for the event.
+unsafe extern "C" fn popup_layer(
+    _me: *mut c_void,
+    obj: *mut c_void,
+    k: ee_won_gui::compobj::EeWonCompCall,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    if k != ee_won_gui::compobj::EeWonCompCall::HandleEvent {
+        // SAFETY: the dispatch's flag
+        unsafe { *done = false };
+        return 0;
+    }
+    // SAFETY: a live ComponentEvent: its record at `mEv`
+    let r = unsafe {
+        *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT) as *const ee_won_gui::compobj::EeWonCompEventRec)
+    };
+    // SAFETY: the layer's object (the contract)
+    unsafe { ee_won_lobbypopup_call(obj as *const EeWonLobbyPopup, EeWonLobbyPopupCall::RawEvent, a, r.kind as isize, 0) };
+    0
+}
+
+/// The popup's free at its component's end: its layer popped, then its Rust object.
+///
+/// # Safety
+/// `obj` the popup's Rust object, freed once.
+unsafe fn popup_sub_free(c: isize, obj: isize) {
+    ee_won_gui::compkind::pop(c, Some(popup_layer));
+    // SAFETY: the contract
+    unsafe { ee_won_lobbypopup_free(obj as *mut EeWonLobbyPopup) };
+}
+
+/// `new LobbyRustPopup(kind)` (R6 WON round 52: no C++ class): a Rust-made Container with the kind's Rust object
+/// over `host` (constructed), its layer. No reference to it yet.
+#[no_mangle]
+pub extern "C" fn ee_won_lobbypopup_make(kind: EeWonLobbyPopupKind, host: EeWonLobbyPopupHostFn) -> *mut c_void {
+    let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0);
+    let p = ee_won_lobbypopup_new_model(c, kind, host);
+    ee_won_gui::compmade::set_sub(c as isize, p as isize, popup_sub_free);
+    ee_won_gui::compkind::push(c as isize, Some(popup_layer), p as isize);
+    // SAFETY: the new popup
+    unsafe { ee_won_lobbypopup_call(p, EeWonLobbyPopupCall::Construct, 0, 0, 0) };
+    c
+}
+
+/// The options popup's Rust object of the component `c`, NULL for any other component.
+#[no_mangle]
+pub extern "C" fn ee_won_lobbypopup_of(c: *const c_void) -> *mut EeWonLobbyPopup {
+    ee_won_gui::compmade::sub_of(c as isize, popup_sub_free) as *mut EeWonLobbyPopup
+}
+
 /// One inward call (`EeWonLobbyPopupCall`).
 ///
 /// # Safety
