@@ -2062,7 +2062,13 @@ pub extern "C" fn ee_won_popup_menu_new() -> *mut c_void {
 /// `WONMenuAddItem` (0x2fd480): a menu item with the text (`const GUIString*`), icon and menu id, the menu fitted to
 /// its items; then `mSelectable = selectable` (the lobby's title rows are not). The menu holds the item.
 #[no_mangle]
-pub extern "C" fn ee_won_popup_menu_add_item(menu: *const c_void, text: *const c_void, icon: isize, id: i32, selectable: bool) {
+pub extern "C" fn ee_won_popup_menu_add_item(
+    menu: *const c_void,
+    text: *const c_void,
+    icon: isize,
+    id: i32,
+    selectable: bool,
+) {
     let item = new_menu_item(text as isize);
     crate::gamewin::rf(item as isize, true);
     if icon != 0 {
