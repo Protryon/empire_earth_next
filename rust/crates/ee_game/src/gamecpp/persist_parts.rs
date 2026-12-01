@@ -744,7 +744,7 @@ pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut
         // SAFETY: the manager, a live calamity's class, a local out
         if !unsafe {
             crate::gamecpp::calamity_objects::ee_gamecpp_calamity_index(
-                hp(O::CalamityManager, 0, &[]) as *mut c_void,
+                crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void,
                 class,
                 true,
                 &mut offset,

@@ -228,7 +228,8 @@ mod world {
             EE_CONTAGION_WORLD_CALAMITY_CHECKSUM => fo::ee_gamecpp_calamity_checksum(pa as *mut c_void) as i64,
             EE_CONTAGION_WORLD_CALAMITY_INDEX => ee_gamecpp_contagion_calamity_index(a),
             EE_CONTAGION_WORLD_CALAMITY_FUNCTOR => {
-                (*crate::gamecpp::records::kl_fields(crate::gamecpp::records::cal_links(pa).mClass as P)).mFunctor as P as i64
+                (*crate::gamecpp::records::kl_fields(crate::gamecpp::records::cal_links(pa).mClass as P)).mFunctor as P
+                    as i64
             }
             EE_CONTAGION_WORLD_CALAMITY_DUMP => {
                 fo::ee_gamecpp_calamity_dump(pa as *mut c_void, b as P as *mut c_void);

@@ -341,9 +341,6 @@ mod units_sys {
             c: i64,
             f: *mut f32,
         ) -> i64;
-        // EEScreens.cpp
-        pub fn ee_screenscpp_formation_new(kind: i32) -> usize;
-        pub fn ee_screenscpp_formation_dereference(formation: usize);
         pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
         pub fn ee_units_ucb_gate(
             what: i32,

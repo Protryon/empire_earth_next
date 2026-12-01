@@ -158,7 +158,7 @@ mod game {
     /// # Safety
     /// A live herd of a live animal.
     pub(crate) unsafe fn herd_animal(herd: u64) -> *const ee_data::tables::EeDataAnimalFields {
-        let f = (herd as usize + crate::world::layout::layout().herd_fields as usize) as *const herd::EeHerdFields;
+        let f = crate::cp::herd_game::ee_cp_herd_record(herd);
         // SAFETY: the caller's contract
         unsafe { ee_cp_animal_host(EE_CP_ANIMAL_FIELDS, (*f).mAnimal) as usize as *const _ }
     }
