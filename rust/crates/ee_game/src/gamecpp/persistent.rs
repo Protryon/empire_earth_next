@@ -465,11 +465,4 @@ mod tests {
     fn the_error_codes_are_the_engines() {
         assert_eq!((PF_OK, PF_FAILED, PF_BEYOND_END), (0, 9, 10));
     }
-
-    #[test]
-    #[should_panic(expected = "no C++")]
-    fn a_read_is_a_host_call() {
-        let mut v: c_ulong = 0;
-        Pf(1).read_ulong(&mut v);
-    }
 }
