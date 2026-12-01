@@ -14,7 +14,8 @@ Status: started (Phase 1 + first part of Phase 2). This is a non-authoritative l
 - [x] `diplo.lua` says `peace_refuse`, `block_refuse`, `ask_lord`, `betray`, `betrayal`, `offer_accepted`, `offer_withdrawn`, `capitulate_accepted`, and `capitulate_refused`.
 - [x] `voice.lua` has situation-specific LLM prompts for the common situations, with a generic fallback.
 - [ ] Wire `tribute_thanks` / `tribute_small`: the engine has no "tribute received" event yet.
-- [ ] Wire `help_land` / `help_none`: the port has no ally troop-request event/verb yet.
+- [x] `flavour.lua` says `help_none` on an ally's `defend_player` request when no soldier is free.
+- [ ] Wire `help_land`: the port has no ally troop-request verb that would actually send the troops.
 - [ ] Wire `title`: `tools/personas.py` does not extract the dynamic `.eeai` title expressions yet.
 
 ## Current state

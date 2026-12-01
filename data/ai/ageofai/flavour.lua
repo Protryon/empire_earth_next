@@ -20,6 +20,7 @@ local COOLDOWN = {
     winning = 600000,
     losing = 600000,
     desperate = 600000,
+    help_none = 30000,
 }
 
 local function category(t)
@@ -125,6 +126,12 @@ function M.step(view, memory, events)
                 if c == "building" or c == "citizen" then
                     say(memory, f, "under_attack", now)
                 end
+            end
+        elseif e.kind == "defend_player" and e.player ~= nil then
+            -- an ally asked for help: say so honestly when there is no soldier to send
+            local soldiers = ai.units ~= nil and ai.units{category = "soldier"} or {}
+            if #soldiers == 0 then
+                say(memory, f, "help_none", now)
             end
         end
     end
