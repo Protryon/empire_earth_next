@@ -11,11 +11,15 @@
 #include "ee/EEUnitGoal.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
+#include "ee/EEScenarioManager.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEMedia.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEGraphicObject.h"
+#include "ee/EEMusicObject.h"
+#include "ee/EESoundObject.h"
+#include "ee/EEUnitClassImprovement.h"
 #include "ee/EmpireEarth.h"
 #include "lle/U2DSparseArray.h"
 #include "ee/EEAIArea.h"
@@ -168,6 +172,8 @@ void EEWorldLayoutRegister()
     theLayout.action_type = offsetof(EEUnitAction, mType);
     theLayout.world_game_options = offsetof(EEWorld, mGameOptions);
     theLayout.world_lobby_options = offsetof(EEWorld, mLobbyOptions);
+    theLayout.world_voting = offsetof(EEWorld, mVoting);
+    theLayout.scenario_last_chat = offsetof(EEScenarioManager, mData.mLastChatText);
     theLayout.world_address = (uint64_t)(uintptr_t)&gWorld;
     theLayout.unit_class_table = (uint64_t)(uintptr_t)&gUnitClassTable;
     theLayout.map_tiles = offsetof(EEMap, mTiles);
@@ -213,6 +219,10 @@ void EEWorldLayoutRegister()
     theLayout.herd_fields = EERecordBaseOffset<EEHerd, EeHerdFields>();
     theLayout.town_area = EERecordBaseOffset<EETown, EEAIArea>();
     theLayout.herd_area = EERecordBaseOffset<EEHerd, EEAIArea>();
+    theLayout.music_fields = EERecordBaseOffset<EEMusicObject, EeDataMusicFields>();   // game core 24
+    static_assert(sizeof(((EEUnitClassImprovement*)0)->mLevels) == 16 * sizeof(int32_t), "sixteen int32_t levels");
+    theLayout.upgrade_levels = offsetof(EEUnitClassUpgrade, mImprovement) + offsetof(EEUnitClassImprovement, mLevels);
+    theLayout.sound_sample_id = offsetof(EESoundObject, mSampleID);
     if (!ee_world_set_layout(&theLayout))
         Fail("Rust refused the layout (a stale rust/sim/world.h, or a second, different layout)");
 }

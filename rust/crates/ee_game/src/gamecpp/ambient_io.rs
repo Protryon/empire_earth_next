@@ -16,7 +16,63 @@ use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::app::ambient::{EeAppAmbientCounts, EeAppAmbientFields, EeAppAmbientRecord, EeAppAmbientSoundFields};
 use crate::app::ambient_ffi::*;
 
-use super::{h, hd, hf, hp, pa, ptr, O, P};
+use ee_audio::sound::managerobj::{
+    ee_sound_manager_node_set_parameters, ee_sound_manager_play, ee_sound_manager_play_node,
+    ee_sound_manager_stop_node, EeSoundManager,
+};
+use ee_audio::sound::objects::{ee_sound_node_dereference, EeSoundNode};
+use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read};
+use ee_base::random::EeURandom;
+
+use super::{h, hp, ptr, O, P};
+
+/// `EEAmbientSound` (ee/EEAmbientSound.h, no vtable): its record, the sound object and its playing instance
+/// (Empire Earth.cpp asserts the layout).
+#[repr(C)]
+#[allow(non_snake_case)]
+struct SoundM {
+    fields: EeAppAmbientSoundFields,
+    mSound: P,
+    mInstance: *mut EeSoundNode,
+}
+
+/// The manager's `mSounds` (a `std::vector<EEAmbientSound>`: its begin and end pointers first).
+fn sounds(m: P) -> (P, u32) {
+    // SAFETY: the live manager's vector
+    let v = unsafe { (*(m as *const AmbientHead)).mSounds };
+    (v[0], ((v[1] - v[0]) / std::mem::size_of::<SoundM>()) as u32)
+}
+
+/// `&m->mSounds[i]`.
+fn sound_at(m: P, i: u32) -> P {
+    sounds(m).0 + i as usize * std::mem::size_of::<SoundM>()
+}
+
+fn snd<'a>(s: P) -> &'a mut SoundM {
+    // SAFETY: a live sound of the manager, used before the next call that could move the vector
+    unsafe { &mut *(s as *mut SoundM) }
+}
+
+fn sound_manager() -> *const EeSoundManager {
+    super::globals::get!(gSoundManager) as *const EeSoundManager
+}
+
+/// A sound object's `GetSampleID()` (`mSampleID` at the world layout's offset).
+fn sample_id(object: P) -> u32 {
+    // SAFETY: a live sound object's member
+    unsafe { *((object + ee_sim::world::layout::layout().sound_sample_id as usize) as *const std::ffi::c_ulong) as u32 }
+}
+
+/// The world's terrain mesh's value `what`.
+fn mesh_get(what: ee_render::ge::tmobj::EeGeTmVal) -> c_ulong {
+    // SAFETY: the world's live mesh
+    unsafe { ee_render::ge::tmobj::ee_ge_tm_get(super::rast::world_mesh(), what) }
+}
+
+fn mesh_get_f(what: ee_render::ge::tmobj::EeGeTmVal) -> f32 {
+    // SAFETY: as mesh_get
+    unsafe { ee_render::ge::tmobj::ee_ge_tm_get_f(super::rast::world_mesh(), what) }
+}
 
 // ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h, ee/EEResourceType.h
 const CATEGORY_LAND_CITIZEN: c_ulong = 6;
@@ -67,50 +123,63 @@ pub unsafe extern "C" fn ee_gamecpp_ambient_host(context: *mut c_void, op: i32, 
     let io = unsafe { &mut *io };
     let s =
         if (EE_APP_AMBIENT_OP_SOUND..=EE_APP_AMBIENT_OP_UNLOAD_SOUND).contains(&op) && op != EE_APP_AMBIENT_OP_RANDOM {
-            hp(O::EaSoundAt, m, &[i64::from(io.slot)])
+            sound_at(m, io.slot)
         } else {
             0
         };
     let (volume, pan, pitch) = (io.volume, io.pan, io.pitch);
+    use ee_render::ge::tmobj::EeGeTmVal;
+    // SAFETY (the sound manager's calls): the live manager, the sound's live object and instance
     match op {
-        EE_APP_AMBIENT_OP_SOUNDS => io.n = h(O::EaSoundCount, m, &[]) as u32,
+        EE_APP_AMBIENT_OP_SOUNDS => io.n = sounds(m).1,
         // (EEAmbientSound has no vtable: its record is at the sound's address)
         EE_APP_AMBIENT_OP_SOUND => io.sound = s as *mut EeAppAmbientSoundFields,
-        EE_APP_AMBIENT_OP_RANDOM => io.volume = hd(O::EaRandom, m, &[], &[]),
-        EE_APP_AMBIENT_OP_PLAY => {
-            hf(O::EaPlay, s, &[], &[volume, pan, pitch]);
-        }
-        EE_APP_AMBIENT_OP_HAS_INSTANCE => io.flag = h(O::EaHasInstance, s, &[]) != 0,
+        // SAFETY: the manager's generator
+        EE_APP_AMBIENT_OP_RANDOM => io.volume = unsafe { ee_base::random::ee_urandom_generate(random(m)) },
+        EE_APP_AMBIENT_OP_PLAY => unsafe {
+            ee_sound_manager_play(sound_manager(), sample_id(snd(s).mSound), volume, pan, pitch, false);
+        },
+        EE_APP_AMBIENT_OP_HAS_INSTANCE => io.flag = !snd(s).mInstance.is_null(),
         EE_APP_AMBIENT_OP_START => {
-            hf(O::EaStart, s, &[i64::from(io.flag)], &[volume, pan, pitch]);
+            let id = sample_id(snd(s).mSound);
+            snd(s).mInstance = unsafe { ee_sound_manager_play_node(sound_manager(), id, volume, pan, pitch, io.flag) };
         }
-        EE_APP_AMBIENT_OP_SET_PARAMETERS => {
-            hf(O::EaSetParameters, s, &[], &[volume, pan, pitch]);
-        }
-        EE_APP_AMBIENT_OP_STOP_INSTANCE => {
-            h(O::EaStop, s, &[]);
-            h(O::EaReleaseInstance, s, &[]);
-        }
+        EE_APP_AMBIENT_OP_SET_PARAMETERS => unsafe {
+            ee_sound_manager_node_set_parameters(sound_manager(), snd(s).mInstance, volume, pan, pitch);
+        },
+        EE_APP_AMBIENT_OP_STOP_INSTANCE => unsafe {
+            ee_sound_manager_stop_node(sound_manager(), snd(s).mInstance, true);
+            // ReleaseInstance
+            if !snd(s).mInstance.is_null() {
+                ee_sound_node_dereference(snd(s).mInstance);
+            }
+            snd(s).mInstance = std::ptr::null_mut();
+        },
         EE_APP_AMBIENT_OP_LOAD_SOUND => {
-            io.flag = h(O::EaHasSound, s, &[]) != 0;
-            if !io.flag && hp(O::EaGetSound, s, &[]) != 0 {
-                io.flag = true;
-                h(O::EaLoadMedia, s, &[]);
-                io.has = true;
-                io.n = u32::from(h(O::EaLooping, s, &[]) != 0);
+            io.flag = snd(s).mSound != 0;
+            if !io.flag {
+                // EESoundObject::Get(mSoundIndex)
+                let index = snd(s).fields.mSoundIndex as c_ulong;
+                snd(s).mSound = crate::preload_media::sound_get(index);
+                if snd(s).mSound != 0 {
+                    io.flag = true;
+                    unsafe { crate::preload_media::ee_preload_sound_load_media(snd(s).mSound as *mut c_void) };
+                    io.has = true;
+                    io.n = u32::from(unsafe { (*crate::preload_media::sound_fields(snd(s).mSound)).mLooping });
+                }
             }
         }
         EE_APP_AMBIENT_OP_UNLOAD_SOUND => {
-            if h(O::EaHasSound, s, &[]) != 0 {
-                h(O::EaUnloadMedia, s, &[]);
+            if snd(s).mSound != 0 {
+                unsafe { crate::preload_media::ee_preload_sound_unload_media(snd(s).mSound as *mut c_void) };
             }
-            h(O::EaForgetSound, s, &[]);
+            snd(s).mSound = 0;
         }
-        EE_APP_AMBIENT_OP_TIME_OF_DAY => io.volume = hd(O::EaTimeOfDay, 0, &[], &[]),
+        EE_APP_AMBIENT_OP_TIME_OF_DAY => io.volume = super::records::g_fields().mTimeOfDay,
         EE_APP_AMBIENT_OP_TIME => io.n = ee_base::time::ee_time_get(),
-        EE_APP_AMBIENT_OP_VISIBLE_TILES => io.n = h(O::EaVisibleTiles, 0, &[]) as u32,
-        EE_APP_AMBIENT_OP_VISIBLE_WATER => io.volume = hd(O::EaVisibleWater, 0, &[], &[]),
-        EE_APP_AMBIENT_OP_VISIBLE_SPACE => io.volume = hd(O::EaVisibleSpace, 0, &[], &[]),
+        EE_APP_AMBIENT_OP_VISIBLE_TILES => io.n = mesh_get(EeGeTmVal::NumVisibleTiles) as u32,
+        EE_APP_AMBIENT_OP_VISIBLE_WATER => io.volume = mesh_get_f(EeGeTmVal::VisibleWaterPercentage),
+        EE_APP_AMBIENT_OP_VISIBLE_SPACE => io.volume = mesh_get_f(EeGeTmVal::VisibleSpacePercentage),
         _ => {}
     }
 }
@@ -123,24 +192,30 @@ pub extern "C" fn ee_gamecpp_ambient_load(manager: *mut c_void, file: *mut c_voi
     let mut count: c_ulong = 0;
     let mut read: c_ulong = 0;
     let mut record = [0u8; RECORD_SIZE];
-    h(O::EaFileOpen, f, &[]);
-    h(O::EaSeed, m, &[]);
+    let file = f as *mut ee_base::fs::spec::EeFsSpec;
+    // SAFETY: the live file (kFileAccessRead)
+    unsafe { ee_fs_file_open(file, 1) };
+    // mRandom.SetSeed(TMGetTime())
+    // SAFETY: the manager's generator
+    unsafe { (*random(m)).seed = ee_base::time::ee_time_get() };
     let mut result = h(O::MpFileReadUlong, f, &[ptr(&mut count)]);
     if result == 0 {
         h(O::EaResize, m, &[count as i64]);
         for _ in 0..count {
-            result = h(O::EaFileReadBytes, f, &[ptr(&mut record), RECORD_SIZE as i64, ptr(&mut read)]);
+            // SAFETY: the open file, our buffer and count
+            result = unsafe { ee_fs_file_read(file, record.as_mut_ptr(), RECORD_SIZE as c_ulong, &mut read) } as i64;
             let slot = i32_at(&record, RECORD_INDEX);
             if slot >= 0 {
-                let s = hp(O::EaSoundAt, m, &[i64::from(slot)]);
-                h(O::EaForgetSound, s, &[]);
+                let s = sound_at(m, slot as u32);
+                snd(s).mSound = 0;
                 let r = record_of(&record);
                 // SAFETY: the slot's plain members and a live record
                 unsafe { ee_app_ambient_sound_init(s as *mut EeAppAmbientSoundFields, &r) };
             }
         }
     }
-    h(O::EaFileClose, f, &[]);
+    // SAFETY: the file
+    unsafe { ee_fs_file_close(file) };
     result as c_long
 }
 
@@ -200,7 +275,13 @@ pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts,
     }
     let towns = player_op(local as u64, EE_UNITS_LISTS_TOWNS, ListOp::Len) as i64;
     for i in (0..towns).rev() {
-        if h(O::EaTownHullContains, local, &[i, r.mTileX as i64, r.mTileY as i64]) != 0 {
+        // the town's area (an EEAIArea is its record)'s HullContains
+        let town = player_op(local as u64, EE_UNITS_LISTS_TOWNS, ListOp::At(i as usize)) as usize;
+        let area = (town + ee_sim::world::layout::layout().town_area as usize)
+            as *const ee_sim::astar::area::EeAStarAreaRecord;
+        let point = ee_sim::astar::hull::EeHullPoint::new(r.mTileX as _, r.mTileY as _);
+        // SAFETY: a live town of the player
+        if unsafe { ee_sim::astar::area_ops::ee_astar_area_hull_contains(area, point) } {
             c.mNumAirRaiders += 1;
             break;
         }
@@ -228,9 +309,13 @@ pub extern "C" fn ee_gamecpp_ambient_add_tree(counts: *mut EeAppAmbientCounts, u
     if c.mForestType != 0 {
         return;
     }
-    let forest = hp(O::EaForestAt, 0, &[pa(unit as P)]);
+    // gContinentManager.GetForestAt(unit)
+    // SAFETY: the continent manager's record, a live unit
+    let forest = unsafe {
+        ee_sim::astar::cm_inline::ee_astar_cmq_unit_area_at(ee_sim::astar::world_view::cm_ptr(), 1, unit as u64)
+    };
     if forest != 0 {
-        c.mForestType = h(O::EaForestKind, forest, &[]) as c_long;
+        c.mForestType = ee_sim::astar::cm_io::forest_resource_kind(forest) as c_long;
     }
 }
 
@@ -243,6 +328,14 @@ pub extern "C" fn ee_gamecpp_ambient_add_tree(counts: *mut EeAppAmbientCounts, u
 struct AmbientHead {
     fields: EeAppAmbientFields,
     mAnalyzer: EeAppAmbientCounts,
+    mRandom: EeURandom,
+    mSounds: [P; 3],
+}
+
+/// The manager's `mRandom`.
+fn random(m: P) -> *mut EeURandom {
+    // SAFETY: a live manager's member (an address)
+    unsafe { std::ptr::addr_of_mut!((*(m as *mut AmbientHead)).mRandom) }
 }
 
 /// The game's manager: its record, the analyzer's counts and the host's context (the manager).
@@ -271,6 +364,29 @@ pub fn game_stop_sounds() {
     let (m, c, x) = game();
     // SAFETY: as above
     unsafe { ee_app_ambient_stop_sounds(m, c, x, ee_gamecpp_ambient_host, false) }
+}
+
+/// `gAmbientSoundManager.Pause()`: every sound stopped, the manager paused.
+pub fn game_pause() {
+    let (m, c, x) = game();
+    // SAFETY: as above
+    unsafe { ee_app_ambient_stop_sounds(m, c, x, ee_gamecpp_ambient_host, true) }
+}
+
+/// The render objects' frame (`++mFrameCount`), then whether an update is due (`IsUpdateDue`: the frame reached,
+/// enabled, not paused).
+pub fn game_count_frame() -> bool {
+    // SAFETY: the game's manager's record
+    let f = unsafe { &mut *game().0 };
+    f.mFrameCount = f.mFrameCount.wrapping_add(1);
+    f.mFrameCount >= f.mNextUpdateFrame && f.mIsEnabled && !f.mIsPaused
+}
+
+/// `gAmbientSoundManager.Update()`: one ambient update (the render objects' frame, when one is due).
+pub fn game_update() {
+    let (m, c, x) = game();
+    // SAFETY: as above
+    unsafe { ee_app_ambient_update(m, c, x, ee_gamecpp_ambient_host) }
 }
 
 /// `gAmbientSoundManager.Restart()`: unpaused, the next update straight away.

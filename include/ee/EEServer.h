@@ -6,17 +6,27 @@
 #define EE_EESERVER_H
 
 #include "rust/sim/records.h"
+#include "rust/game/gamecpp.h"
+#include "ee/EEGamePreferences.h"
 #include <map>
 #include <set>
 
 class EEGameOptionsPlayer;
-extern "C" uint8_t ee_gamecpp_server_send_to_slot(uint8_t lobby);   // gamecpp session_objs.rs
 
 // The plain tail (mVoted .. mHasLeftGame) is the Rust record EeServerFields (ee_sim records.rs), the second base.
 class EEServer : public NESynchronousServer, public EeServerFields {
 public:
-    // 0xca90f (argument names are provisional; the SP random map: (UWideString("EEName"), gU5308A0, 0, 0, true, true))
-    EEServer(UWideString& inName, unsigned long inNetworkAdapter, unsigned long inCurrentCommunicationsTick, unsigned long inCurrentPhysicsTick, bool inAllowNewConnections, bool inAnnounce);
+    // 0xca90f (argument names are provisional; the SP random map: (UWideString("EEName"), gU5308A0, 0, 0, true, true)):
+    // the lock-step rates from the game preferences, no vote or load running, its locks (gamecpp session_objs.rs)
+    EEServer(UWideString& inName, unsigned long inNetworkAdapter, unsigned long inCurrentCommunicationsTick, unsigned long inCurrentPhysicsTick, bool inAllowNewConnections, bool inAnnounce)
+        : NESynchronousServer(ee_gamecpp_server_game_host, ee_gamecpp_server_mm_host, 16, 0x15e, 0x3c, gGamePreferences.mSettings.mMaxPTsPerSecond,
+                              gGamePreferences.mSettings.mMinPTsPerSecond, 100.0f / gGamePreferences.mSettings.mPTRateTuningThreshold,
+                              gGamePreferences.mSettings.mMaxCTSendInterval, gGamePreferences.mSettings.mCTSendIntervalStepUp,
+                              gGamePreferences.mSettings.mCTSendIntervalStepDown, inCurrentCommunicationsTick, inCurrentPhysicsTick, inName,
+                              inAllowNewConnections, inAnnounce, inNetworkAdapter)
+    {
+        ee_gamecpp_server_init(this);
+    }
 #ifdef __clang__
     // VC6 bound temporaries to the non-const reference parameters above; clang does not. These const overloads
     // forward to them (clang build only; remove once the parameters themselves are const).
@@ -25,22 +35,22 @@ public:
         : EEServer(const_cast<UWideString&>(inName), inNetworkAdapter, inCurrentCommunicationsTick, inCurrentPhysicsTick,
                    inAllowNewConnections, inAnnounce) {}
 #endif
-    // 0xcaa86 (??_G 0xcaa6a; port: not virtual: gCommunications is deleted by its kind, ee/EECommunications.h)
-    ~EEServer();
+    // 0xcaa86 (??_G 0xcaa6a; port: not virtual: gCommunications is deleted by its kind, ee/EECommunications.h): the
+    // threads stopped, the locks released
+    ~EEServer() { ee_gamecpp_server_drop(this); }
     // (the engine's callbacks, the original's vtable 0x43e384 slots +0x04..+0x6c (EEServer.cpp 0xca90f..0xcd4f9), and
     // the members they called (the connection requests, the boots and removals, the lobby's input, the votes, the
     // laggers, the slot info, the connection response, the refused client, the free slot, the warning sound, the
     // transfer status): gamecpp session_objs.rs ee_gamecpp_server_game_host over ee_netmsg session.rs)
     // 0xcbc02: a lobby slot's network slot, 0xff if none (the map at +0x214 and GetLobbySlot 0xcbc35, the key of a
-    // value, are Rust's: gamecpp session_objs.rs SEND_TO_SLOTS)
+    // value, are Rust's: gamecpp session_objs.rs SEND_TO_SLOTS; the clients' firewall flags at +0x220 too:
+    // server_direct.rs BEHIND_FIREWALL)
     unsigned char GetSendToSlot(unsigned char inPlayer) { return ee_gamecpp_server_send_to_slot(inPlayer); }
 
     // Layout from the ctor 0xca90f (the locks are named by its asserts). Other names are provisional.
     TSCriticalSection* mAttemptToRemovePlayerLock;   // +0x208
     TSCriticalSection* mSearchForSlotLock;  // +0x20c
     TSCriticalSection* mFastSelectionLock;  // +0x210 (EEMessage's selection executes hold it)
-    std::map<unsigned char, bool> mBehindFirewall;  // +0x220 (FilterPlayerInput: each client slot's NEMClientConnectionRequest
-                                            //  firewall flag; its own _Tree COMDATs: a second map type)
 };
 // the locks where gamecpp session_objs.rs ServerObject reads them: after the record (no vtable)
 static_assert(sizeof(NESynchronousServer) == 3 * sizeof(void*)

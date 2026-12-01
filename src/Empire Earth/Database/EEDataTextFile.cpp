@@ -89,7 +89,7 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DxFindFile: return ((FSPath*)p)->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
     case O::DxOpen: return XSPEC->Open(kFileAccessRead);
     case O::DxLength: return XSPEC->GetLength(*(unsigned long*)a[0]);
-    case O::DxDelete: delete XSPEC;
+    case O::DxDelete: FSDeleteFile(XSPEC);
         break;
     case O::DxMessage: PlatMessageShow((const char*)a[0], (const char*)a[1], PLAT_MESSAGE_ERROR);
         break;
