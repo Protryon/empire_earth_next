@@ -1283,7 +1283,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
 /// deleted, the pools freed.
 #[no_mangle]
-pub extern "C" fn ee_gamecpp_startup_delete_database(shutdown: bool) {
+pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     h(O::PathManagerClear, 0, &[]);
     h(O::TileReleaseUnitListPool, 0, &[]);
     h(O::DoppelgangerRelease, 0, &[]);
@@ -1295,9 +1295,12 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(shutdown: bool) {
         h(O::FxSoundObjectUnload, hp(O::SoundObjectGet, 0, &[962]), &[]);
     }
     super::db_media::ee_gamecpp_db_animal_unload();
-    h(O::AmbientClearSounds, 0, &[]);
+    super::ambient_io::game_clear_sounds();
     ee_sim::combat::damage_table::ee_combat_damage_table_clear();
-    h(O::CalamityClassesDestroy, 0, &[shutdown as i64]);
+    let calamities = crate::gamecpp::calamity_objects::calamity_manager();
+    if calamities != 0 {
+        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_destroy_classes(calamities as *mut std::ffi::c_void);
+    }
     h(O::DatabaseObjectsClear, 0, &[]);
     super::db_media::ee_gamecpp_db_button_unload();
     crate::preload_media::ee_preload_unload_effects();
@@ -1322,6 +1325,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(shutdown: bool) {
     for op in [O::CalamityManagerDestroy, O::DeleteResource, O::ComplexUnitReleasePool, O::NodePoolDumpStats] {
         h(op, 0, &[]);
     }
+    crate::gamecpp::calamity_objects::calamity_manager_forget();
 }
 
 /// EELoadSound (was Empire Earth.cpp's; ee/EmpireEarth.h declares it): a .wav or .mp3 sound loaded and started (a

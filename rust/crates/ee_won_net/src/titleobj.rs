@@ -642,9 +642,6 @@ pub unsafe extern "C" fn title_host(
                     title_host(Op::ObjRelease, old as *mut c_void, 0, 0, 0, 0, x);
                 }
             }
-            Op::ParserNew => return Box::into_raw(Box::new(EeWonCfgParser::new())) as isize,
-            Op::ParserFree => drop(Box::from_raw(a as *mut EeWonCfgParser)),
-            Op::ParserRust => return a,
             Op::SetExc => {
                 if let Some(e) = (x as *mut ExcRecord).as_mut() {
                     e.kind = a as i32;

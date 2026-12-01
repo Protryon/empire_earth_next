@@ -148,8 +148,9 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     intptr_t BaseSlot(EeUiControlKind inBase, EeUiControlSlot inSlot, intptr_t a = 0, intptr_t b = 0, float* f = NULL) { return ee_ui_control_base_slot(this, inBase, inSlot, a, b, f); }
 };
 
-// dynamic_cast's answer by the control's kind (the family has no vtable): inControl as a T when it is a inKind
-template <class T> T* UIAs(UIControl* inControl, EeUiControlKind inKind) { return ee_ui_control_is(inControl, inKind) ? static_cast<T*>(inControl) : NULL; }
+// dynamic_cast<T*>(inControl) by the control's kind (IsA; game core round 25): T is inKind's class
+template <class T> inline T* UIControlAs(UIControl* inControl, EeUiControlKind inKind)
+    { return inControl != NULL && inControl->IsA(inKind) ? static_cast<T*>(inControl) : NULL; }
 
 #include "platform/PlatString.h"   // GetMultiByteChar
 

@@ -35,6 +35,24 @@ pub unsafe fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamity
     at_head(c, core::mem::offset_of!(CalamityHead, fields))
 }
 
+/// A calamity's last members (`EeCalamityTail`: the effect generations, the tile; game core round 25).
+pub fn cal_tail<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityTail {
+    // SAFETY: the caller's live calamity's record, used before the next C++ call
+    unsafe { &mut *at_head(c, core::mem::offset_of!(CalamityHead, tail)) }
+}
+
+/// A calamity's remembered tile (x, y).
+pub fn cal_tile(c: P) -> [std::ffi::c_ulong; 2] {
+    let t = cal_tail(c).mTilePlaceHolder1;
+    [t.mX, t.mY]
+}
+
+/// A calamity class's record (`EECalamityClass`'s only base and its only data: no vtable, no member of its own, so the
+/// record is at the class's address; game core round 25, was the KlFields case).
+pub fn kl_fields(kl: P) -> *mut ee_sim::tech::calamity_class::EeCalamityClassFields {
+    kl as *mut _
+}
+
 /// The environment manager's numbers (`EeEnvironmentFields`, after `FSPersistent`).
 ///
 /// # Safety

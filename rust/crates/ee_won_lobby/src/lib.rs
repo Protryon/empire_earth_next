@@ -70,7 +70,7 @@ pub mod wonaction;
 pub mod wonfront;
 pub mod wonnet;
 // R6 WON round 34 (the dialog lane)
-pub mod cfgval;
+pub use ee_won_net::cfgval; // (ee_won_net's since R6 WON lobby and network round 46)
 pub mod dlgsplit;
 pub mod eesplit;
 pub mod errscreen;

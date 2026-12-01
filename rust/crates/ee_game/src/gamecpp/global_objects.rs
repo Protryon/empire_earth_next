@@ -47,16 +47,15 @@ pub const EE_GAME_SIZE_gWorld: usize = 3712;
 pub const EE_GAME_SIZE_gEvent: usize = 24;
 pub const EE_GAME_SIZE_gDatabaseObjects: usize = 16;
 pub const EE_GAME_SIZE_gTechTree: usize = 88;
-pub const EE_GAME_SIZE_gToHitTable: usize = 8;
+pub const EE_GAME_SIZE_gToHitTable: usize = 1;
 pub const EE_GAME_SIZE_gAIUnitTargetingTable: usize = 1;
-pub const EE_GAME_SIZE_gPathManager: usize = 24;
+pub const EE_GAME_SIZE_gPathManager: usize = 16;
 pub const EE_GAME_SIZE_gContinentManager: usize = 136;
 pub const EE_GAME_SIZE_gWorldTable: usize = 32;
-pub const EE_GAME_SIZE_gTerrainTable: usize = 184;
-pub const EE_GAME_SIZE_gTerrainColorTable: usize = 24;
+pub const EE_GAME_SIZE_gTerrainTable: usize = 176;
+pub const EE_GAME_SIZE_gTerrainColorTable: usize = 12;
 pub const EE_GAME_SIZE_gTerrainTypeTable: usize = 28;
 pub const EE_GAME_SIZE_gGameState: usize = 1688;
-pub const EE_GAME_SIZE_gComputerPlayerBehaviorTable: usize = 8;
 pub const EE_GAME_SIZE_gUnitSetManager: usize = 32;
 pub const EE_GAME_SIZE_gAEManager: usize = 64;
 pub const EE_GAME_SIZE_gAmbientSoundManager: usize = 128;
@@ -130,8 +129,6 @@ ee_objects! {
     gTerrainTypeTable: EE_GAME_SIZE_gTerrainTypeTable
         => "?gTerrainTypeTable@@3VEETerrainTypeTable@@A", "gTerrainTypeTable";
     gGameState: EE_GAME_SIZE_gGameState => "?gGameState@@3VEEGameState@@A", "gGameState";
-    gComputerPlayerBehaviorTable: EE_GAME_SIZE_gComputerPlayerBehaviorTable
-        => "?gComputerPlayerBehaviorTable@@3VEEComputerPlayerBehaviorTable@@A", "gComputerPlayerBehaviorTable";
     gUnitSetManager: EE_GAME_SIZE_gUnitSetManager => "?gUnitSetManager@@3VEEUnitSetManager@@A", "gUnitSetManager";
     gAEManager: EE_GAME_SIZE_gAEManager => "?gAEManager@@3VEEAEManager@@A", "gAEManager";
     gAmbientSoundManager: EE_GAME_SIZE_gAmbientSoundManager
@@ -261,10 +258,9 @@ struct GamePreferencesM {
     mSettings: GameSettingsM,
 }
 
-/// `EEPathManager`'s first members: the vtable pointer, the Rust manager, the region size.
+/// `EEPathManager`'s first members: the Rust manager, the region size (no vtable since game core round 25).
 #[repr(C)]
 struct PathManagerM {
-    vptr: *const c_void,
     mRust: *mut c_void,
     mLC8: core::ffi::c_long,
 }
@@ -478,7 +474,6 @@ fn class_of(object: &str) -> &'static str {
         "gTerrainTable" => "EETerrainTable",
         "gTerrainColorTable" => "EETerrainColorTable",
         "gTerrainTypeTable" => "EETerrainTypeTable",
-        "gComputerPlayerBehaviorTable" => "EEComputerPlayerBehaviorTable",
         "gUnitSetManager" => "EEUnitSetManager",
         "gAEManager" => "EEAEManager",
         "gAmbientSoundManager" => "EEAmbientSoundManager",
@@ -495,7 +490,7 @@ mod tests {
 
     #[test]
     fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 42);
+        assert_eq!(OBJECTS.len(), 41);
         assert_eq!(REFS.len(), 46);
         for (name, _, msvc) in OBJECTS {
             let plain = name.strip_prefix("EEUnitClassUnitTypes").map(|_| "sUnitTypes").unwrap_or(name);

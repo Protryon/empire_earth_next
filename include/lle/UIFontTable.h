@@ -15,7 +15,6 @@
 class LLE_API UIFontTable {
 public:
     UIFontTable() { }
-    virtual ~UIFontTable() {}
     // Returns a shared font for a table entry scaled to a pixel height on the screen (NULL for an empty entry)
     static GEFont* CreateClosestFont(unsigned long inIndex, unsigned long inPixelHeight) { return reinterpret_cast<GEFont*>( ee_ui_font_tables(EeUiFontsCall::CreateClosestFont, inIndex, inPixelHeight, 0, 0, ee_ui_font_table_host)); }
     // Returns a shared font with the given face, style, quality and size, creating it on first use; adds a reference

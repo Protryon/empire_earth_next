@@ -45184,3 +45184,121 @@ The round started from rust-wongui50 (50683310b) by merging origin/rust 44554835
 - A stand-in class with its own virtual destructor still runs its members' destructors after the Rust destruct call that now frees them (the game deletes through UIControl*, so it never runs them): the driver's destructor must leave the members re-made empty, or the heap breaks (0xC0000374 in won_wonnet_test).
 - The LAN lobby captures differ by 15 pixels (one 1 x 15 column at x 190) on the staging screens: the chat box's blinking caret, not a change.
 - Both sides of a merge can turn a CRLF file LF; git then reports one whole-file conflict. Normalise the base to LF and `git merge-file` the three versions.
+
+## Player/tech round 11: a C++ class becomes a Rust allocation
+
+- **An AI area kind as a Rust object**: the continent manager's areas were already `#[repr(C)]` objects whose handle
+  is the `EEAIArea*` (astar objects.rs: the area record, then the tile set's handle). A herd joins them as
+  `EeCpHerdObj { area, herd }`: `area_base()` gives the constructor's area, the record starts zeroed and the old
+  constructor bodies run on it. The layout entry that held `EeHerdFields`' offset is filled from Rust's constant in
+  `derive_record_members` (a test's layout keeps its own 0).
+- **A derived class with only records after its base**: `EEComputerPlayer : EEPlayer, EeCpFields, EeCpObjects` needs
+  no C++ class: Rust allocates `ComputerPlayerHead` zeroed, the C++ placement-constructs the `EEPlayer` in it, Rust
+  writes the kind and `EeCpObjects::default()` and runs Init. Deleting reverses it (Rust's destroy, `~EEPlayer()`,
+  Rust's dealloc with the same Layout). The start-up record check must drop the class's entries in both lists (C++
+  `theBases`, Rust `HEADS`), since the C++ compiler no longer places the records.
+- **A file the other side deleted**: when origin/rust deleted EEMessage.cpp, EEGameLog.cpp and EEGroup.cpp while this
+  branch edited them, the edits went to where each case moved (TrimAutoSaves to Empire Earth.cpp); the others had
+  moved to Rust already. A whole-file conflict on a CRLF file with a few LF lines merges cleanly once all three
+  stages are normalized to LF (`git merge-file` on the stages), then CRLF restored.
+- **A record that lost its vtable moves its members**: EEEffectManager dropped its vtable on the other side, so
+  `mRust` moved from 8 to 0; the static_assert in EESaveLoad.cpp caught the Rust read at `.add(1)`.
+
+## R6 WON lobby and network, round 46: HTTPSession's reference and ServerContext Rust-made, a driver retired, the glue and ConfigObject hosts thinner (ee_won_net rustref.rs, servctx.rs, rckind.rs `free_net`; ee_game won_glue.rs `game_host`; ee_won_net cfgobject.rs; branch rust-wonnet46, fork rust-wonnet46-a, 2026-11-30)
+
+- **A class whose only vtable entry is RefCount's destructor becomes a Rust-made RefCount laid out as it was.**
+  WonRustRef (HTTPConnection, HTTPSession) and ServerContext were a RefCount head and one or two Rust object
+  pointers: Rust now allocates `{null vtable, count, kind, the pointers}` (rustref.rs `RcRef`, servctx.rs
+  `RcContext`) and enters its objects in objreg.rs under the head, so every Rust caller's look-up is unchanged. The
+  C++ name stays as `RefCount`'s alias (ServerContext) or goes (WonRustRef); the methods are the Rust exports
+  (`ee_won_ctx_*` on `CtxList(context)`, `ee_won_rustref_make`, `ee_won_rustref_new_conn` in the core table).
+- **Every network kind is freed in one place.** guistrobj.rs `ee_won_gstr_free` hands any kind
+  `EeWonRcKind::is_net` names to ee_won_net rckind.rs `free_net`, which matches the kind (completion, HTTP reference,
+  server context); a new network kind is one enum entry and one match arm, no GUI edit.
+- **The drivers' C++ RTTI look-up cannot see a Rust-made object.** The drivers' core table keeps CoreObjectOf
+  (`dynamic_cast`), which answers NULL for a null vtable: cppcore.rs `object_of` now checks the first word itself and
+  asks objreg.rs for a Rust-made RefCount, in the game and the drivers alike.
+- **An alias to RefCount compiles `new ServerContext` silently.** With `typedef RefCount ServerContext`, a forgotten
+  `new ServerContext` builds a plain RefCount with no list (RefCount is not abstract). Grep every `new X` of an aliased
+  class, and check which `X` a driver means: the world stand-ins (won_netlogic_world.h, won_wonnet_world.h,
+  won_lobby33_world.h) declare their own ServerContext in their own namespaces; won_wonnet_host.inl is compiled
+  against one of them, so its sites stay.
+- **A driver that only checked a finished port step retires when Rust replays its golden.** won_routeconn_req_test
+  compared RoutingLogic.cpp's deleted request cases with routelogic.rs `conn_request`; routelogic_tests.rs replays
+  golden_routeconn.txt whole, so the driver and its only export (`ee_won_routelogic_conn_request`) went.
+- **Two builds in one worktree corrupt each other.** A build started while another was still running (a tool call
+  moved to the background) failed in SDL3's CMake configure and then in lang_strings.py on a half-written `.res`;
+  a lone rebuild linked. Wait for a background build's notification before starting the next.
+- **Fork A: a host in Rust in front of a host in C++ takes cases as their callees get Rust forms.** 35 more glue cases
+  (the options' and world's locks, the players being made, the map type, the server's and client's calls through
+  gamecpp net.rs, the surfaces) and the EE game host's NumMapTypes and VersionChecksum (eegame.rs `set_game_layer`).
+  ConfigObject's host lost its reference and value cases (cfgval.rs moved to ee_won_net) and ConfigParser became a
+  view of the Rust parser, so drivers building one on the stack need tests/won/won_parser_box.h.
+- **A merge can remove a host op a Rust caller of this round uses, and build.py still says `exe: ok`.** Game core 24
+  deleted the gamecpp host's EpWideCopy and EoFindGenerator; fork A's won_glue.rs called them, so ee_game no longer
+  compiled, build.py linked the previous ee_game.lib and printed `exe: ok`, and only the rust gate showed E0599. Grep
+  the build log for `could not compile` after every merge.
+- **Stopping a background chain does not stop its children.** A stopped check chain's bash, its oracle, its LAN game
+  (holding a harness slot) and its gates.sh ran on, interleaved their output into the next chain's log and deleted
+  its `build/rust/debug/incremental` mid-compile (the gate failed on a missing dep-graph). Kill the process tree
+  (`taskkill /T`, or by command line) and check `slot.py status` before starting another chain.
+
+## The game core lane, round 25: EEGameOps.cpp deleted; 39 parked cases in Rust; 20 single-class vtables gone (branch rust-core25, 2026-12-01)
+
+The lead and three forks in parallel (A: EEGameOps.cpp's non-calamity cases, B: its calamity cases, C: the 59 cases
+round 24 parked in Empire Earth.cpp's EEGameStateOp); the lead did the file's last cases and its deletion, the
+single-class vtables and the UI controls' dynamic_casts. port_metrics origin/rust 172fac7e2 -> the round: C++ lines
+-792 (50,933 -> 50,141), compiled files 37 -> 36; code -571, shim -461, logic -110, classes -5, extern_c -8, unsafe +49,
+layout +1, Rust +1,747. Short of the brief's -1,500. The vtable census: 32 hierarchies with 24 of one class -> 12 and 4
+(EEButtonObject, GEVertexArray, GEPolygonArray, WriteBuffer left).
+
+| Family / file | Result | Notes |
+|---|---|---|
+| EEGameOps.cpp (203 cases) | deleted | A: 138 cases in gamecpp gameops_direct.rs (hf/hd answer an op in Rust before the C++); B: 77 calamity cases (EEContagionFunctor a Rust struct; EECalamity, EECalamityClass Rust-made; EECalamityManager's vectors Rust arrays; EECalamityUpdateHost a Rust struct; two headers gone); lead: the picker and the class media; VecUnitsNew/Delete moved with the entry (units' wall gate vector) |
+| the 59 parked cases | 39 answered, 20 left | storms (EEEMStorm.h gone), ambient sounds' list, the physics server deque, the id vectors, the unit forwards, TrimAutoSaves, CxQueueGoal |
+| 18 destructor-only classes | devirtualized (no virtual, empty destructors gone) | EETerrainTable's record head and EeFsArchiveObj lost their vtable word; four global storages shrank |
+| EEComputerPlayerBehaviorTable | deleted | an empty class whose global nothing read |
+| UI controls' dynamic_casts | by kind | `UIControlAs<T>(control, kind)` (lle/UIControl.h); the fixture's six kind tests in Rust (ee_ui direct.rs `control_is`) |
+
+What the round learned:
+- **Forks in parallel on one file merge by deletion.** A and B both only deleted cases of EEGameOps.cpp; git saw one
+  conflict over the whole switch. Taking A's file and dropping the base lines B deleted (difflib over base/A/B) merged
+  it in one step. The semantic conflict was elsewhere: A's Rust answered three contagion ops that B had deleted.
+- **A start-up record check catches a dropped vtable at once.** EETerrainTable's head still had a VTablePointer; every
+  EE-SIM seed stopped at EE-RECORD-BASES before the first tick. Grep the `record_head!` heads for each class first.
+- **build.py does not regenerate the FFI headers.** After deleting EeGameCpp variants, a build linked 0/0 against a stale
+  gamecpp.h (the C++ enum values shifted against Rust's). Run `rust_build.py header` before every build that follows an
+  enum or record change.
+- **A constructor that leaves a record base unset needs Rust to zero the new member** (fork C): the storm list's new
+  member held garbage; oracle seeds 2 and 4 crashed until `ee_gamecpp_env_init` zeroed it.
+- **A test record literal names every field**: removing EeFsArchiveObj's vtable word broke a unit test in path_obj.rs that
+  the game build never compiles; only the rust gate found it.
+- **The merge of origin/rust converted files' line endings both ways**: EESaveLoad.cpp, EEPlayer.cpp and
+  EECivilizationBuilder.cpp conflicted as whole files; `git diff --ignore-cr-at-eol` showed the real one-line changes,
+  re-applied on their side's file.
+- **Behaviour**: none intended. The calamity manager's lists free their storage when emptied; the storm's unread name is
+  gone; growing the ambient list no longer unloads old entries' media on reallocation (Load fills it once).
+
+The lane's set on ffb56a975 (the round merged with origin/rust 172fac7e2):
+
+| Check | Result |
+|---|---|
+| rust_build.py header; build.py --sim, --test-profile | current (387); 0 unresolved, 0 duplicates (78 inputs) |
+| resurrect_check | PASS on every merge (forks A, B, C; origin/rust twice) |
+| oracle seeds 2-7 | identical (PASS) |
+| captures oracle, late, app, scenario, calamity | PASS (598, 594, 38, 113, 623 digests equal) |
+| saveload matrix | PASS |
+| scenario_check | 28/28 |
+| sim_editor, --civbuilder | PASS, PASS |
+| won_host_coverage | PASS |
+| wontest | won_userstatus_test failed under load (known flake), passed alone |
+| nettest | 7/7 exit 0, 0 differing sequences, ne_message_test equal to its golden |
+| harness self test | ALL PASS |
+| tours: random-game --box-select --orders --seed 7; editor | BOX SELECT PASS, ORDERS PASS, RESULT PASS; editor: first run timed out at the main menu, the second missed one map-tab click (the frame unchanged), the third (after the next merge) PASS |
+| gates.sh | GATES PASS: tour, ai-game time-cap alive_computers [2, 3] classic_lua x2, lan-game |
+| gates.sh --legacy | STOP `<windowed session complete>` reached |
+| rust_build.py gate | failed twice on tests the game build never compiles (path_obj.rs' archive literal; global_objects.rs' gEEAIRegionSize offset over EEPathManager's old vtable word, a real runtime offset fix), fixed: PASS |
+
+Then origin/rust 762d0e099 (player/tech 11, WON) merged cleanly: resurrect_check PASS, headers current, both builds
+0/0, oracle seeds 2-7 identical, saveload matrix PASS, sim_editor PASS, won_host_coverage PASS, gates.sh GATES PASS,
+the editor tour PASS; after the gEEAIRegionSize fix (7575f8408): both builds 0/0, rust gate PASS, oracle identical.

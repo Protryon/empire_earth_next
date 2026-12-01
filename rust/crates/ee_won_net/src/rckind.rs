@@ -67,6 +67,35 @@ pub enum EeWonRcKind {
     TabCtrl = 51,
     /// a network completion (opobj.rs)
     Completion = 32,
+    /// an HTTP connection's or session's reference (rustref.rs, R6 WON lobby and network round 46)
+    RustRef = 33,
+    /// a server list's context (servctx.rs, R6 WON lobby and network round 46)
+    ServerContext = 34,
+}
+
+impl EeWonRcKind {
+    /// Whether a Rust-made RefCount of the kind `raw` is the network's (freed by [`crate::rckind::free_net`]).
+    pub const fn is_net(raw: u32) -> bool {
+        raw == Self::Completion as u32 || raw == Self::RustRef as u32 || raw == Self::ServerContext as u32
+    }
+}
+
+/// Frees a Rust-made RefCount of a network kind at its last reference (ee_won_gui guistrobj.rs `ee_won_gstr_free`
+/// gives it here by its kind).
+///
+/// # Safety
+/// `p` is a Rust-made RefCount of a network kind ([`EeWonRcKind::is_net`]) whose last reference went.
+pub unsafe fn free_net(p: *mut std::ffi::c_void, kind: u32) {
+    if kind == EeWonRcKind::ServerContext as u32 {
+        // SAFETY: the contract: one servctx.rs made
+        unsafe { crate::servctx::free_rc(p) }
+    } else if kind == EeWonRcKind::RustRef as u32 {
+        // SAFETY: the contract: one rustref.rs made
+        unsafe { crate::rustref::free_rc(p) }
+    } else {
+        // SAFETY: the contract: one opobj.rs made
+        unsafe { crate::opobj::ee_won_completion_free_rc(p) }
+    }
 }
 
 impl EeWonRcKind {

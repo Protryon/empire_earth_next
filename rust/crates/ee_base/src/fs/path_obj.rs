@@ -656,7 +656,6 @@ mod tests {
     /// An `FSArchive()` record: its file spec, then the archive's own fields.
     fn new_archive() -> EeFsArchiveObj {
         let mut a = EeFsArchiveObj {
-            vtable: std::ptr::null(),
             archive_file: TempSpec::new().into_inner(),
             table: std::ptr::null_mut(),
             mapping: std::ptr::null_mut(),

@@ -27,7 +27,6 @@ class GETextureSet;
 // RTTI EEToHitTable (vtable 0x4420c0; ??_G 0x13ebd2 after its global's ctor stub). Inline ctor and dtor.
 class EEToHitTable {
 public:
-    virtual ~EEToHitTable() {}
     // 0xdcaad: db\dbweapontohit.dat's 6 x 6 factors (percent to fraction) into gWeaponToHitFactors (ee_data
     // tables.rs); a table of another size is not read. Returns the last read status (requires ee/EEDbRecords.h)
     template <class F> static long Load(F* inFile)
@@ -38,12 +37,6 @@ public:
     // 0xdbe44 (ret 0x10): the chance of weapon kind inKind against inClass (EECPAttackSubGroupUnit 0x63aef)
     // (provisional name)
     float GetAttackFactor(long inKind, EEUnitClass* inClass, unsigned long inPlayer, unsigned long inTargetPlayer);
-};
-
-// RTTI EEComputerPlayerBehaviorTable (vtable 0x4420d0; ??_G 0x13edb0). Inline ctor and dtor.
-class EEComputerPlayerBehaviorTable {
-public:
-    virtual ~EEComputerPlayerBehaviorTable() {}
 };
 
 // An element of EEWorldTable's vector: one raw 0x1c-byte record of db\dbworld.dat (95 of them; EEWorldTable's loader
@@ -103,7 +96,6 @@ extern EEWorldTable gWorldTable;            // 0x52fca0 (Empire Earth.cpp)
 class EETerrainTable : public EeDataTerrainFields, public EeDataMediaUse {
 public:
     EETerrainTable() : EeDataMediaUse() { ee_data_terrain_default(this); }
-    virtual ~EETerrainTable() {  }
 
     // (from EESELoadThread's Handle408 0x172433; provisional names)
     // 0xdbc39 (cdecl): the loaded entry inIndex of the static table, 0 past its end or when the entry's id is negative
@@ -136,7 +128,6 @@ public:
 class EECliffTerrainTable : public EeDataCliffTerrainFields {
 public:
     EECliffTerrainTable() : EeDataCliffTerrainFields() {}
-    virtual ~EECliffTerrainTable() {}
     // 0xdbb22 (records with a negative index stay NULL)
     static long Load(FSFileSpec* inFile);
     // 0xdbbfb (returns 0)

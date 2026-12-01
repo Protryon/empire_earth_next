@@ -21,7 +21,6 @@ class LLE_API UIBackgroundTable : public EeUiBgTableFields {
 public:
     // an entry read from the database (the Rust record's fields, the texture file's name)
     UIBackgroundTable(const EeUiBgTableFields& inFields, const char* inTextureFile) : EeUiBgTableFields(inFields), mTextureFile(inTextureFile) {}
-    virtual ~UIBackgroundTable() {}
     bool GetAttribute1() const { return this->mAttribute1; }
     bool GetAttribute2() const { return this->mAttribute2; }
     bool GetAttribute3() const { return this->mAttribute3; }

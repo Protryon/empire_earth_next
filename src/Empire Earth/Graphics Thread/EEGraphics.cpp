@@ -604,9 +604,9 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoPickerContains: return ee_gamecpp_picker_contains(&gUnitPicker, RO_UN);
     case O::RoPickUnitUnreferenced: return RO_P64(gUnitPicker.PickUnitUnreferenced(gMouse->mPosition, 1));
-    case O::RoMainSelectUnits: return RO_P64(UIAs<EEUICSelectUnits>(gUIManager->GetMainGameForm()->GetControl(kMainGameSelectUnits), EeUiControlKind::SelectUnits));
+    case O::RoMainSelectUnits: return RO_P64(UIControlAs<EEUICSelectUnits>(gUIManager->GetMainGameForm()->GetControl(kMainGameSelectUnits), EeUiControlKind::SelectUnits));
     case O::RoEditorSelectUnits: return RO_P64(gUIManager->GetScenarioEditorForm() != NULL ? gUIManager->GetScenarioEditorForm()->GetSelectUnits() : NULL);
-    case O::RoTriggerSelectUnits: return RO_P64(UIAs<EEUICSelectUnits>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS), EeUiControlKind::SelectUnits));
+    case O::RoTriggerSelectUnits: return RO_P64(UIControlAs<EEUICSelectUnits>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS), EeUiControlKind::SelectUnits));
     case O::RoSelectionIsDrawn: return ((EEUICSelectUnits*)p)->GetIsDrawn();
     case O::RoTriggerSelectionIsDrawn: return ((EEUICSelectUnits*)p)->GetIsDrawn();
     case O::RoPickUnits: ee_gamecpp_pz_box(&gUnitPicker, &(((EEUICSelectUnits*)p)->GetSelectionRectangle()), false, (EEPlayer*)a[0], 0, &gU4E9230);
