@@ -3140,13 +3140,6 @@ long ee_gamecpp_pc_load(void *chunk, void *file);
 /// `EEPChecksum::Save`: the verbose flag and the described checksum entries; the first write error.
 long ee_gamecpp_pc_save(void *chunk, void *file);
 
-extern int64_t ee_plcpp_host(void *player, int32_t op, EeUnitsPlayerIo *io);
-
-extern int32_t ee_plcpp_events_host(EeUnitsPlayerEventList *list,
-                                    void *player,
-                                    int32_t op,
-                                    const EeUnitsPlayerEvent *event);
-
 /// `GetIsLoadingScenario()`: set while Load reads a scenario file (was EESaveLoad.cpp's byte 0x531a40; the scenario
 /// manager's loader asks).
 bool ee_gamecpp_loading_scenario();
@@ -3268,6 +3261,13 @@ long ee_gamecpp_persistent_save(void *p, unsigned long major, unsigned long mino
 /// `p` is NULL or a live `EEPersistent` made by C++ `new` (Rust's `Box` for the seed, camera, world and multiplayer
 /// chunks); it is gone after the call.
 void ee_gamecpp_persistent_delete(void *p);
+
+extern int64_t ee_plcpp_host(void *player, int32_t op, EeUnitsPlayerIo *io);
+
+extern int32_t ee_plcpp_events_host(EeUnitsPlayerEventList *list,
+                                    void *player,
+                                    int32_t op,
+                                    const EeUnitsPlayerEvent *event);
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.

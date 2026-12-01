@@ -782,6 +782,18 @@ struct EeUnitsPlayerSaveIo {
   uint8_t b;
 };
 
+/// One host operation's values: numbers, a placement, and a list the host fills (up to `cap`, answering the full
+/// count) or reads (`cap` entries).
+struct EeUnitsWorldIo {
+  int64_t a;
+  int64_t b;
+  float f;
+  int64_t v[8];
+  float m[16];
+  uint64_t *list;
+  size_t cap;
+};
+
 /// One host call's values: the arguments in `i`/`f`, the answers back in them.
 struct EeUnitsPlayerIo {
   int64_t i[8];
@@ -813,18 +825,6 @@ struct EeUnitsPlayerEvent {
   long text;
   /// `mActive`
   bool active;
-};
-
-/// One host operation's values: numbers, a placement, and a list the host fills (up to `cap`, answering the full
-/// count) or reads (`cap` entries).
-struct EeUnitsWorldIo {
-  int64_t a;
-  int64_t b;
-  float f;
-  int64_t v[8];
-  float m[16];
-  uint64_t *list;
-  size_t cap;
 };
 
 /// One member of a message (see the module comment).
