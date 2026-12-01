@@ -392,6 +392,12 @@ pub(crate) fn tab_op(
         }
         // `WONCompCast<ScrollArea>((Component*)x) != NULL`: every scroll area has its pane
         T::IsScrollArea => isize::from(x != 0 && !find(x, G::Pane).is_null()),
+        // `((Scrollbar*)comp)->SetScrollRect(new Button)` (R6 WON GUI round 51: Scrollbar has no view)
+        T::NewScrollRect => {
+            let bar = obj::<crate::barobj::EeWonScrollbar>(comp()?, G::Bar)?;
+            bar.call(crate::barobj::EeWonBarCall::SetPart, 2, crate::compmade::new_button(), 0);
+            0
+        }
         _ => return None,
     })
 }

@@ -128,7 +128,6 @@ class Container;
 class ComponentConfig;
 class ComponentEvent;
 class BackgroundGrabber;
-class Scroller;
 class LobbyClient;
 class LobbyPlayer;
 class LobbyClientList;
@@ -676,116 +675,15 @@ public:
 };
 
 // a drop-down list (vtable 0x84d638; its list at +0x90)
-// TabBar and TabCtrl (R6 WON round 27): the bar's buttons, selected tab and overlap and the control's padding, offsets,
-// bar height and overlap, arrows, placement flags, pages and selected page are the Rust objects
-// (rust/crates/ee_won_gui/src/tabobj.rs); these are the types the configs, the skins (MSTabCtrl, WONTabCtrl) and the root
-// screen use, with one-line forwarders (TabCtrl.cpp is their host). The control's four containers and its page area's
-// layout point are made and held by the Rust control (R6 WON GUI round 35: its constructor's statements); only the
-// layout point stays a member (the configs and the skins read it).
-class TabCtrl;
-class LayoutPoint;
-// (TabBar is Rust-made: compmade.rs, R6 WON GUI round 46)
-class TabCtrl : public Container {
-public:
-    // 5-pixel padding and no tabs: the Rust control makes its tab bars and their containers, holds them, sets them up
-    // and adds them with the page area's layout point (tabobj.rs make_parts; its parts Rust-made, gamehost.rs)
-    TabCtrl() { ee_won_tab_make(static_cast<Component*>(this), NULL, this->mCt, &this->mTab); }
-    ~TabCtrl() { ee_won_tab_free(this->mTab); } // (0x301340) the Rust control gives the arrows back
-    void CopyAttributes(TabCtrl* from) { this->TCall(EeWonTabCall::CopyAttributes,(intptr_t)from->mTab); }
-    void SetTabArrows(Button* l,Button* r) { this->TCall(EeWonTabCall::SetTabArrows,(intptr_t)static_cast<Component*>(l),(intptr_t)static_cast<Component*>(r)); }
-    void SetCurTab(int id,bool f) { this->TCall(EeWonTabCall::SetCurTab,id,f); }
-    void SetCurTabByName(const GUIString& n,bool f) { this->TCall(EeWonTabCall::SetCurTabByName,(intptr_t)&n,f); }
-    int GetTabIdForContainer(Container* c) { return (int)this->TCall(EeWonTabCall::GetTabIdForContainer,(intptr_t)static_cast<Component*>(c)); }
-    void EnableTab(int id,bool e) { this->TCall(EeWonTabCall::EnableTab,id,e); }
-    void RemoveTab(int id) { this->TCall(EeWonTabCall::RemoveTab,id); } // removes the tab and reselects
-    // the selected tab's id and the configs' writes (TabCtrlConfig, RootScreen)
-    int GetCurTabId() { return (int)this->TCall(EeWonTabCall::GetField,(intptr_t)EeWonTabField::CurTabId); }
-    // the bottom bar, the top bar and their two containers (0x84..0x90) are the Rust control's (round 35)
-    SmartPtr<LayoutPoint> mContainerLayout; //94 (TabCtrlConfig's CONTAINERLAYOUT, the skins' frames)
-    EeWonTabCtrl* mTab;
-private:
-    intptr_t TCall(EeWonTabCall c,intptr_t a=0,intptr_t b=0) { return ee_won_tab_call(this->mTab,c,a,b); }
-};
+// TabCtrl (R6 WON GUI round 51: no view) is Rust-made (compmade.rs new_tab_ctrl; a shell kind's over it,
+// ee_won_shell_made_new): its Rust control (tabobj.rs) is the registry's by the component.
+inline intptr_t WONTabCall(Component* t,EeWonTabCall c,intptr_t a=0,intptr_t b=0) { return ee_won_tab_call((const EeWonTabCtrl*)ee_won_comp_kind_obj(t,EeWonGuiKind::Tab),c,a,b); }
 
-// Scrollbar (R6 WON round 25): its parts (arrows, track, thumb), orientation, thumb options, range, steps, position
-// and drag are the Rust Scrollbar (rust/crates/ee_won_gui/src/barobj.rs); this is the type the skins, configs and
-// scrollers hold (MSScrollbar and WONScrollbar derive from it). Constructor 0x305e10, destructor 0x305eb0.
-class Scrollbar : public Container {
-public:
-    // an empty vertical or horizontal scrollbar (the Rust bar: the line steps 10, the page step 50, a resizing thumb
-    // of at least 10; no host, R6 WON GUI round 48); the Rust bar gives the thumb, the track and the arrows back
-    Scrollbar(bool vertical=true) : mRust(ee_won_bar_new(this,NULL,vertical)) {}
-    ~Scrollbar() { ee_won_bar_free(this->mRust); }
-    void CopyAttributes(Scrollbar* from) { this->Call(EeWonBarCall::CopyAttributes,(intptr_t)from->mRust); }
-    void AddControls() { this->Call(EeWonBarCall::AddControls); } //306000
-    void LayoutThumb(bool changePos) { this->Call(EeWonBarCall::LayoutThumb,changePos); } //3061d0
-    // the parts the skins, the configs and the scroller read and set
-    Button* GetUpArrow() { return (Button*)this->Call(EeWonBarCall::GetPart,0); }
-    Button* GetDownArrow() { return (Button*)this->Call(EeWonBarCall::GetPart,1); }
-    Button* GetScrollRect() { return (Button*)this->Call(EeWonBarCall::GetPart,2); }
-    void SetScrollRect(Button* b) { this->Call(EeWonBarCall::SetPart,2,(intptr_t)static_cast<Component*>(b)); }
-    Component* GetThumb() { return (Component*)this->Call(EeWonBarCall::GetPart,3); }
-    bool IsVertical() { return this->Call(EeWonBarCall::IsVertical)!=0; }
-    int GetPosition() { return (int)this->Call(EeWonBarCall::GetPosition); }
-    void SetPosition(int p) { this->Call(EeWonBarCall::SetPosition,p); } // the field only (the scroller's update)
-    void SetRange(int total,int page) { this->Call(EeWonBarCall::SetRange,total,page); }
-    EeWonScrollbar* mRust;
-private:
-    intptr_t Call(EeWonBarCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_bar_call(this->mRust,c,a,b,cc); }
-};
-
-// Scroller (R6 WON round 25): the scroll area, the bars and their conditions are one Rust Scroller
-// (rust/crates/ee_won_gui/src/scrollerobj.rs) the Scroller constructor makes; the type the configs, the combo box,
-// the scroll areas and the scroll containers hold. Every scroller is a ScrollbarScroller (a plain one Rust-made).
-class Scroller : public Container {
-public:
-    // no scroll area (the Rust scroller: the bars without, both conditions Enable; no host, R6 WON GUI round 48;
-    // NotifyScrollChange, ScrollbarScroller's override, is gamehost.rs's); it gives the bars and the area back
-    Scroller() : mRust(ee_won_scroller_new(this,NULL)) {}
-    ~Scroller() { ee_won_scroller_free(this->mRust); }
-    Component* GetScrollArea() { return (Component*)this->SCall(EeWonScrollerCall::GetScrollArea); }
-    void SetScrollArea(Component* a) { this->SCall(EeWonScrollerCall::SetScrollArea,(intptr_t)a); }
-    void SetOffsets(int h,int v) { this->SCall(EeWonScrollerCall::SetOffsets,h,v); } //3055e0 horizontal then vertical
-    void SetVertOffset(int v) { this->SCall(EeWonScrollerCall::SetVertOffset,v); } //305630
-    void SetHorzOffset(int h) { this->SCall(EeWonScrollerCall::SetHorzOffset,h); } //305650
-    EeWonScroller* mRust;
-protected:
-    intptr_t SCall(EeWonScrollerCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_scroller_call(this->mRust,c,a,b,cc); }
-};
-// ComboBox (R6 WON round 28): whether the list is open, no-typing, the button while disabled and the list box's
-// configured size are the Rust ComboBox (rust/crates/ee_won_gui/src/comboobj.rs) with every method; this is the type the
-// skins (MSComboBox, WONComboBox), the configs and the lobby use, with one-line forwarders (ComboBox.cpp is its
-// host). The parts stay members, read and set in place by the Rust (round 41); the undo text is the Rust's.
-class Scroller;
-class ComboBox : public Container {
-public:
-    // takes focus and passes input to its children (the Rust combo box: the list hidden, a 200 x 150 list box; its
-    // parts read in place, records.rs; its host's cases gamehost.rs's)
-    ComboBox() : mCombo(ee_won_combo_make(static_cast<Component*>(this), NULL, this->mCt)) {}
-    ~ComboBox() { ee_won_combo_free(this->mCombo); } // 0x2f3a50: the Rust combo box leaves its list box's listeners
-    ListItem* AddString(const GUIString& s,int pos=-1) { return (ListItem*)this->BCall(EeWonComboCall::AddString,(intptr_t)&s,pos); }
-    void InsertItem(TextListItem* item,int pos=-1) { this->BCall(EeWonComboCall::InsertItem,(intptr_t)item,pos); }
-    void DeleteItem(int pos) { this->BCall(EeWonComboCall::DeleteItem,pos); }
-    void UpdateItem(TextListItem* item) { this->BCall(EeWonComboCall::UpdateItem,(intptr_t)item); }
-    void Clear(bool input=true) { this->BCall(EeWonComboCall::Clear,input); }
-    int GetSelItem() { return (int)this->BCall(EeWonComboCall::GetSelItem); }
-    void SetSelItem(int pos,bool notify=false) { this->BCall(EeWonComboCall::SetSelItem,pos,notify); }
-    // the popup list box; the list area attached to it if it is not already its scroll area
-    void SetListBox(Scroller* s) { this->BCall(EeWonComboCall::SetListBox,(intptr_t)static_cast<Component*>(s)); }
-    void AddControls() { this->BCall(EeWonComboCall::AddControls); }
-    void CalcListBoxSize() { this->BCall(EeWonComboCall::CalcListBoxSize); }
-    void SetInputBoxToListSelection(bool active=false,bool fire=true) { this->BCall(EeWonComboCall::SetInputBoxToListSelection,active,fire); }
-    void SetText(const GUIString& s,bool notify=false) { this->BCall(EeWonComboCall::SetText,(intptr_t)&s,notify); }
-    void SetTextAndSel(const GUIString& s,bool notify) { this->BCall(EeWonComboCall::SetTextAndSel,(intptr_t)&s,notify); }
-    void ShowList() { this->BCall(EeWonComboCall::ShowList); }
-    SmartPtr<Component> mEdit; //84 (a Rust-made input box)
-    SmartPtr<Button> mButton; //88
-    SmartPtr<Scroller> mListBox; //8c
-    SmartPtr<Component> mListArea; //90 (a Rust-made list)
-    EeWonComboBox* mCombo;
-private:
-    intptr_t BCall(EeWonComboCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_combo_call(this->mCombo,c,a,b,cc); }
-};
+// Scrollbar and Scroller (R6 WON GUI round 51: no view) are Rust-made (compmade.rs: a scroller is a ScrollbarScroller;
+// a shell kind's over either, ee_won_shell_made_new); their Rust bar and scroller are the registry's by the component.
+// ComboBox (R6 WON GUI round 51: no view) is Rust-made (compmade.rs new_combo_box; a shell kind's over it,
+// ee_won_shell_made_new): its parts in the made component (records.rs EE_WON_COMBO_PARTS_AT), its Rust combo box
+// (comboobj.rs) the registry's by the component.
 
 // one local network address (a std::list element, 0x14 bytes; provisional names)
 struct LobbyNetAddress {
@@ -1621,7 +1519,7 @@ public:
     BrowserComponent();
     virtual ~BrowserComponent();
     void SetTransparent(bool t) { this->BCall(EeWonBrowserCall::SetTransparent,t); }
-    void SetScroller(Scroller* s) { this->BCall(EeWonBrowserCall::SetScroller,(intptr_t)s); }
+    void SetScroller(Component* s) { this->BCall(EeWonBrowserCall::SetScroller,(intptr_t)s); }
     void SetFontSize(HTMLFontSize size) { this->BCall(EeWonBrowserCall::SetFontSize,size); }
     void Reset() { this->BCall(EeWonBrowserCall::Reset); } // empties the view
     void Refresh() { this->BCall(EeWonBrowserCall::Refresh); } // shows the current location again
@@ -1664,13 +1562,11 @@ inline Background::Background(Component* c) : EeWonBackgroundRec{-1, -1, true, f
 #define EE_WON_P sizeof(void*)
 EE_WON_AT(Container, mCt, EE_WON_COMPONENT_SIZE - EE_WON_P) EE_WON_AT(Button, mBtn, EE_WON_COMPONENT_SIZE)
 EE_WON_AT(RootContainer, mWindow, EE_WON_ROOT_WINDOW_AT)
-EE_WON_AT(ComboBox, mEdit, EE_WON_COMBO_PARTS_AT) EE_WON_AT(ComboBox, mButton, EE_WON_COMBO_PARTS_AT + EE_WON_P)
-EE_WON_AT(ComboBox, mListBox, EE_WON_COMBO_PARTS_AT + 2 * EE_WON_P) EE_WON_AT(ComboBox, mListArea, EE_WON_COMBO_PARTS_AT + 3 * EE_WON_P)
 EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem, mFont, EE_WON_TEXT_ITEM_TEXT_AT + EE_WON_P)
 EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)
 EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
 EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, mComponent, EE_WON_BACKGROUND_IMAGE_AT + EE_WON_P)
-EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT) EE_WON_AT(TabCtrl, mContainerLayout, EE_WON_TAB_CONTAINER_LAYOUT_AT)
+EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT)
 EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT) EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P)
 EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
 static_assert(sizeof(SmartPtr<Font>) == EE_WON_P && sizeof(SelectionColor) == sizeof(EeWonSelColor) && sizeof(Container) == EE_WON_COMPONENT_SIZE,

@@ -47,25 +47,6 @@ static bool OrigSet(CfgSetFrame& a,int inSetter)
     EE_CFG_SET(kMSButton,5) EE_C(MSButtonBase)->SetAdjustHeightToFitText(i[0]!=0); break;
     EE_CFG_SET(kMSButton,7) EE_C(MSButtonBase)->IncrementHorzTextPad(i[0],i[1]); break;
     EE_CFG_SET(kMSButton,8) EE_C(MSButtonBase)->IncrementVertTextPad(i[0],i[1]); break;
-    EE_CFG_SET(kScrollbar,0) EE_C(Scrollbar)->SetVertical(i[0]!=0); break;
-    EE_CFG_SET(kScrollbar,1) EE_C(Scrollbar)->SetResizeThumb(i[0]!=0); break;
-    EE_CFG_SET(kScrollbar,2) EE_C(Scrollbar)->SetMinThumbSize((unsigned char)i[0]); break;
-    EE_CFG_SET(kTabCtrl,0) EE_C(TabCtrl)->AddTab(static_cast<Button*>(c[0]),static_cast<Container*>(c[1])); break;
-    EE_CFG_SET(kTabCtrl,1) EE_C(TabCtrl)->SetTabBarOnRight(i[0]!=0); break;
-    EE_CFG_SET(kTabCtrl,2) EE_C(TabCtrl)->SetArrowsOnLeft(i[0]!=0); break;
-    EE_CFG_SET(kTabCtrl,3) EE_C(TabCtrl)->SetTabBarHeight(i[0]); break;
-    EE_CFG_SET(kTabCtrl,4) EE_C(TabCtrl)->SetTabOverlap(i[0]); break;
-    EE_CFG_SET(kTabCtrl,5) EE_C(TabCtrl)->SetTabBarOverlap(i[0]); break;
-    EE_CFG_SET(kTabCtrl,6) EE_C(TabCtrl)->SetBottomTabTopOffset(i[0]); break;
-    EE_CFG_SET(kTabCtrl,7) EE_C(TabCtrl)->SetBottomTabLeftOffset(i[0]); break;
-    EE_CFG_SET(kCombo,0) EE_C(ComboBox)->SetListBoxWidth(i[0]); break;
-    EE_CFG_SET(kCombo,1) EE_C(ComboBox)->SetListBoxHeight(i[0]); break;
-    EE_CFG_SET(kCombo,2) EE_C(ComboBox)->SetListBoxDimensions(i[0],i[1]); break;
-    EE_CFG_SET(kCombo,3) EE_C(ComboBox)->SetText(s[0],true); break;
-    EE_CFG_SET(kCombo,4) EE_C(ComboBox)->AddString(s[0],-1); break;
-    EE_CFG_SET(kCombo,5) EE_C(ComboBox)->SetSelItem(i[0],true); break;
-    EE_CFG_SET(kCombo,6) EE_C(ComboBox)->SetNoType(i[0]!=0); break;
-    EE_CFG_SET(kCombo,8) EE_C(ComboBox)->SetShowButtonWhenDisabled(i[0]!=0); break;
     EE_CFG_SET(kDialog,0) EE_C(Dialog)->SetAllowDrag(i[0]!=0); break;
     EE_CFG_SET(kDialog,1) EE_C(Dialog)->SetKeepInRoot(i[0]!=0); break;
     EE_CFG_SET(kDialog,2) EE_C(Dialog)->SetEndOnEscape(i[0]); break;
@@ -84,8 +65,6 @@ static bool OrigSet(CfgSetFrame& a,int inSetter)
     EE_CFG_SET(kWONButton,15) EE_C(WONButton)->SetButtonState(i[0]&0xff,a.m[0].get(),a.ni>1?i[1]:-1,a.nf>0?a.f[0].get():NULL,(i[0]&0x100)!=0); break;
     EE_CFG_SET(kWONButton,16) EE_C(WONButton)->SetScaleImage(i[0]!=0); break;
     EE_CFG_SET(kWONButton,17) EE_C(WONButton)->SetFocusStyle(i[0]!=0?1:0); break;
-    EE_CFG_SET(kScroller,0) EE_C(Scroller)->SetScrollArea(c[0]); break;
-    EE_CFG_SET(kSBScroller,0) EE_C(ScrollbarScroller)->SetScrollbarConditions((ScrollbarCondition)i[0],(ScrollbarCondition)i[1]); break;
     default: return false;
     }
     return true;
@@ -99,24 +78,24 @@ static bool OrigShellSet(CfgSetFrame& a,int inSetter)
     EE_CFG_SET(kMSTabButton,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetLowerAmount,i[0]); break;
     EE_CFG_SET(kMS3DFrame,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetFrameType,i[0]); break;
     EE_CFG_SET(kMS3DFrame,1) WONShell::Op(EE_C(Component),EeWonShellOp::SetIsUp,i[0]!=0); break;
-    EE_CFG_SET(kMSCombo,0) WONShell::Op(EE_C(ComboBox),EeWonShellOp::SetDrawFrame,i[0]!=0); break;
-    EE_CFG_SET(kMSScrollbar,0) WONShell::Op(EE_C(Scrollbar),EeWonShellOp::SetTransparent,i[0]!=0); break;
+    EE_CFG_SET(kMSCombo,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetDrawFrame,i[0]!=0); break;
+    EE_CFG_SET(kMSScrollbar,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetTransparent,i[0]!=0); break;
     EE_CFG_SET(kMSEtched,0) WONShell::Op(EE_C(Container),EeWonShellOp::SetLabelText,(intptr_t)&s[0]); break;
     EE_CFG_SET(kMSEtched,1) WONShell::Op(EE_C(Container),EeWonShellOp::AddContainedComponent,(intptr_t)c[0]); break;
-    EE_CFG_SET(kMSTabCtrl,0) WONShell::Op(EE_C(TabCtrl),EeWonShellOp::SetTransparent,i[0]!=0); break;
-    EE_CFG_SET(kMSTabCtrl,1) WONShell::Op(EE_C(TabCtrl),EeWonShellOp::AddStandardTab,(intptr_t)&s[0],(intptr_t)static_cast<Container*>(c[0])); break;
-    EE_CFG_SET(kMSScrollCont,0) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetDrawFrame,i[0]!=0); break;
-    EE_CFG_SET(kMSScrollCont,1) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetDraw3DFrame,i[0]!=0); break;
-    EE_CFG_SET(kMSScrollCont,2) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetTransparent,i[0]!=0); break;
+    EE_CFG_SET(kMSTabCtrl,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetTransparent,i[0]!=0); break;
+    EE_CFG_SET(kMSTabCtrl,1) WONShell::Op(EE_C(Component),EeWonShellOp::AddStandardTab,(intptr_t)&s[0],(intptr_t)c[0]); break;
+    EE_CFG_SET(kMSScrollCont,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetDrawFrame,i[0]!=0); break;
+    EE_CFG_SET(kMSScrollCont,1) WONShell::Op(EE_C(Component),EeWonShellOp::SetDraw3DFrame,i[0]!=0); break;
+    EE_CFG_SET(kMSScrollCont,2) WONShell::Op(EE_C(Component),EeWonShellOp::SetTransparent,i[0]!=0); break;
     EE_CFG_SET(kMSHeader,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetColumn,i[0],(intptr_t)&s[0]); break;
-    EE_CFG_SET(kMSListCtrl,0) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetHeaderHeight,i[0]); break;
+    EE_CFG_SET(kMSListCtrl,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetHeaderHeight,i[0]); break;
     EE_CFG_SET(kSimple,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetScaleImage,i[0]!=0); break;
     EE_CFG_SET(kSimple,2) WONShell::Op(EE_C(Component),EeWonShellOp::SetImage,i[0],(intptr_t)a.m[0].get()); break;
     EE_CFG_SET(kSimple,3) WONShell::Op(EE_C(Component),EeWonShellOp::SetCheckMouseButtonDown,i[0]!=0); break;
     EE_CFG_SET(kWHeader,0) { intptr_t aCol[2]={(intptr_t)&s[0],0}; WONShell::Op(EE_C(Component),EeWonShellOp::WonSetColumn,i[0],(intptr_t)aCol); break; }
-    EE_CFG_SET(kWListCtrl,0) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetHeaderHeightField,i[0]); break;
-    EE_CFG_SET(kWListCtrl,4) { intptr_t aCol[2]={(intptr_t)&s[0],i[1]}; WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetStandardColumnHeader,i[0],(intptr_t)aCol); break; }
-    EE_CFG_SET(kWListCtrl,5) { intptr_t aCol[2]={(intptr_t)c[0],i[1]}; WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetColumnHeader,i[0],(intptr_t)aCol); break; }
+    EE_CFG_SET(kWListCtrl,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetHeaderHeightField,i[0]); break;
+    EE_CFG_SET(kWListCtrl,4) { intptr_t aCol[2]={(intptr_t)&s[0],i[1]}; WONShell::Op(EE_C(Component),EeWonShellOp::SetStandardColumnHeader,i[0],(intptr_t)aCol); break; }
+    EE_CFG_SET(kWListCtrl,5) { intptr_t aCol[2]={(intptr_t)c[0],i[1]}; WONShell::Op(EE_C(Component),EeWonShellOp::SetColumnHeader,i[0],(intptr_t)aCol); break; }
     EE_CFG_SET(kWFrame,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetFrameBorder,0,i[0]); break;
     EE_CFG_SET(kWFrame,1) WONShell::Op(EE_C(Component),EeWonShellOp::SetFrameBorder,1,i[1]); break;
     EE_CFG_SET(kWFrame,2) WONShell::Op(EE_C(Component),EeWonShellOp::SetFrameBorder,2,i[2]); break;
@@ -126,8 +105,8 @@ static bool OrigShellSet(CfgSetFrame& a,int inSetter)
     EE_CFG_SET(kWCombo,1) WONShell::Op(EE_C(Component),EeWonShellOp::SetButtonInFrame,i[0]!=0); break;
     EE_CFG_SET(kWTabCtrl,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetTransparent,i[0]!=0); break;
     EE_CFG_SET(kWTabCtrl,1) WONShell::Op(EE_C(Component),EeWonShellOp::AddStandardTab,(intptr_t)&s[0],(intptr_t)c[0]); break;
-    EE_CFG_SET(kWScrollCont,1) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetTransparentField,i[0]!=0); break;
-    EE_CFG_SET(kWScrollCont,3) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetCorner,(intptr_t)a.m[0].get()); break;
+    EE_CFG_SET(kWScrollCont,1) WONShell::Op(EE_C(Component),EeWonShellOp::SetTransparentField,i[0]!=0); break;
+    EE_CFG_SET(kWScrollCont,3) WONShell::Op(EE_C(Component),EeWonShellOp::SetCorner,(intptr_t)a.m[0].get()); break;
     default: return false;
     }
     return true;

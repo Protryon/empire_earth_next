@@ -60,6 +60,11 @@ pub enum EeWonRcKind {
     PopupMenu = 31,
     /// `InputBox` (R6 WON GUI round 51; clear of the network's kinds)
     InputBox = 48,
+    /// `Scrollbar` (R6 WON GUI round 51)
+    Scrollbar = 49,
+    /// `ComboBox`, `TabCtrl` (R6 WON GUI round 51)
+    ComboBox = 50,
+    TabCtrl = 51,
     /// a network completion (opobj.rs)
     Completion = 32,
 }

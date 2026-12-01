@@ -96,6 +96,14 @@ enum class EeWonMadeClass : uint32_t {
   PopupMenu = 31,
   /// `InputBox` (round 51): its members in the tail (`input_at`), a shell kind's Rust shell after them
   InputBox = 48,
+  /// `Scrollbar` (round 51): a container, its Rust bar in the tail's first word (a shell kind's Rust shell after it)
+  Scrollbar = 49,
+  /// `ComboBox` (round 51): a container, its parts (`mEdit`, `mButton`, `mListBox`, `mListArea`, held) and its Rust
+  /// combo box in the tail (a shell kind's Rust shell after them)
+  ComboBox = 50,
+  /// `TabCtrl` (round 51): a container, `mContainerLayout` (held) and its Rust control in the tail (a shell kind's
+  /// Rust shell after them)
+  TabCtrl = 51,
 };
 
 /// What the C++ asks of a Rust-made text area (R6 WON GUI round 50: TextArea has no view).
@@ -191,7 +199,7 @@ void ee_won_image_comp_set(void *c,
                            void *image);
 
 /// `new ListArea`, `new MultiListArea(arg)` (1 column for 0), `new TreeArea`, `new PopupMenu` with the background
-/// component `arg` (NULL: none) or `new InputBox` for the C++: no reference yet; NULL for another class.
+/// component `arg` (NULL: none), `new InputBox`, `new ComboBox` or `new TabCtrl` for the C++: no reference yet; NULL for another class.
 void *ee_won_comp_made_new(EeWonMadeClass class_,
                            ptrdiff_t arg);
 
@@ -219,10 +227,11 @@ void *ee_won_multi_made_set_string(void *c,
                                    const void *text,
                                    void *image);
 
-/// A shell kind's widget over a Rust-made base (`WONShellNew` of a kind whose base is an InputBox or a
-/// MultiListHeader; the C++ `WONShellInput` and `WONShellHeader` until R6 WON GUI round 51): the base made (the
-/// header over the list `a`), then the kind's Rust shell over the C++ `host` (no C++ shell object) with its
-/// constructor's arguments. No reference to it yet; NULL for a kind of another base.
+/// A shell kind's widget over a Rust-made base (`WONShellNew` of a kind whose base is not MSButtonBase, Dialog or
+/// WONButton; the C++ `WONShellComp`, `WONShellButton`, `WONShellInput`, `WONShellContainer`, `WONShellCombo`,
+/// `WONShellBar`, `WONShellScroller`, `WONShellHeader` and `WONShellTab` until R6 WON GUI round 51): the base made
+/// (a scroll bar vertical for `a` != 0, a header over the list `a`), then the kind's Rust shell over the C++ `host`
+/// (no C++ shell object) with its constructor's arguments, in the base's shell word. No reference to it yet.
 ///
 /// # Safety
 /// `host` answers the shells' host ops with no shell object.

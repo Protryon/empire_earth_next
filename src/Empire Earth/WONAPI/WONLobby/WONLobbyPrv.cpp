@@ -950,11 +950,11 @@ static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, int
     RootScreen* s = static_cast<RootScreen*>(inScreen);
     ComponentConfig* aConfig = reinterpret_cast<ComponentConfig*>(a);
     switch (inOp) {
-    case RO::TabCurId: return s->mTabCtrl->GetCurTabId();
-    case RO::TabEnable: s->mTabCtrl->EnableTab((int)a, b != 0); return 0;
-    case RO::TabSetCur: s->mTabCtrl->SetCurTab((int)a, true); return 0;
-    case RO::TabSetCurByPref: s->mTabCtrl->SetCurTabByName(LobbyGetTabSelect(), true); return 0;
-    case RO::TabIdOfFound: return s->mTabCtrl->GetTabIdForContainer(sRootTab.get());
+    case RO::TabCurId: return (int)WONTabCall(s->mTabCtrl.get(), EeWonTabCall::GetField, (intptr_t)EeWonTabField::CurTabId);
+    case RO::TabEnable: WONTabCall(s->mTabCtrl.get(), EeWonTabCall::EnableTab, (int)a, b != 0); return 0;
+    case RO::TabSetCur: WONTabCall(s->mTabCtrl.get(), EeWonTabCall::SetCurTab, (int)a, true); return 0;
+    case RO::TabSetCurByPref: WONTabCall(s->mTabCtrl.get(), EeWonTabCall::SetCurTabByName, (intptr_t)&(const GUIString&)LobbyGetTabSelect(), true); return 0;
+    case RO::TabIdOfFound: return (int)WONTabCall(s->mTabCtrl.get(), EeWonTabCall::GetTabIdForContainer, (intptr_t)static_cast<Component*>(sRootTab.get()));
     case RO::TabFoundClear: sRootTab = NULL; return 0;
     case RO::BaseSizeChanged: s->BaseCall(EeWonCompCall::SizeChanged); return 0;
     case RO::BaseEvent: s->BaseCall(EeWonCompCall::HandleEvent, a); return 0;
@@ -968,7 +968,7 @@ static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, int
     case RO::InitType: return reinterpret_cast<ComponentInit*>(a)->mType;
     case RO::InitConfig: return (intptr_t) static_cast<ComponentConfigInit*>(reinterpret_cast<ComponentInit*>(a))->mConfig;
     case RO::ConfigHasSwat: return aConfig->Fn386860("SWATUJDEF") != NULL;
-    case RO::FindTabCtrl: SafeGetComponent(aConfig, s->mTabCtrl, "TabCtrl", kRootScreenFile, 79); return 0;
+    case RO::FindTabCtrl: SafeGetMade(aConfig, s->mTabCtrl, EeWonMadeClass::TabCtrl, "TabCtrl", kRootScreenFile, 79); return 0;
     case RO::FindLowerLayoutPoint: SafeGetComponent(aConfig, s->mLowerLayoutPoint, "LowerLayoutPoint", kRootScreenFile, 80); return 0;
     case RO::FindLowerDivider: SafeGetShell(aConfig, s->mLowerDivider, EeWonShellKind::MsSeperator, "LowerDivider", kRootScreenFile, 81); return 0;
     case RO::FindSierraLogo: SafeGetComponent(aConfig, s->mSierraLogo, "SierraLogo", kRootScreenFile, 82); return 0;
@@ -1430,7 +1430,7 @@ static SmartPtr<Window> sDlgNewWindow;
 // dialogs, an input box's text and a combo box's input box at these offsets
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
-static const bool sDlgAtRegistered = (ee_won_lobbytext_dialog_at(offsetof(LobbyRustDialog, mLobbyDlg), offsetof(RustLogic, mDialog), offsetof(ComboBox, mEdit)), true);
+static const bool sDlgAtRegistered = (ee_won_lobbytext_dialog_at(offsetof(LobbyRustDialog, mLobbyDlg), offsetof(RustLogic, mDialog), EE_WON_COMBO_PARTS_AT), true);
 #pragma clang diagnostic pop
 
 static intptr_t DialogLogicHost(void* inLogic, EeWonDlgLogicOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
@@ -1980,7 +1980,7 @@ static_assert(offsetof(ChatLink, mEnabled) == EE_WON_CHAT_LINK_ENABLED_AT && off
               "the link's IsLink (gamewin.rs SegIsLink), the segment's members (EeWonSegAt)");
 static_assert(offsetof(Image, mRust) == 16, "widgets.rs IMAGE_RUST_AT");
 static_assert(offsetof(Font, mRust) == 56, "widgets.rs FONT_RUST_AT");
-static_assert(offsetof(TextListItem, mFont) == 48 && offsetof(TextListItem, mImage) == 56 && offsetof(ComboBox, mListArea) == 96,
+static_assert(offsetof(TextListItem, mFont) == 48 && offsetof(TextListItem, mImage) == 56 && EE_WON_COMBO_PARTS_AT + 24 == 96,
               "widgets.rs ITEM_FONT_AT, ITEM_IMAGE_AT, COMBO_LIST_AT");
 static_assert(offsetof(TextListItem, mText) == EE_WON_TEXT_ITEM_TEXT_AT &&
               offsetof(ChatCommandParser, mParser) == EE_WON_CHAT_PARSER_AT, "lobbytext.rs");
@@ -2074,7 +2074,7 @@ static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intpt
     case Op::AsMultiList: return (intptr_t)(WONMadeCast((Component*)a, EeWonMadeClass::MultiListArea));
     case Op::ServerHeaderFrom: return (intptr_t)(sl->mHeader = WONMadeCast((Component*)a, EeWonMadeClass::MultiListHeader));
     case Op::ServerHeaderIsNull: return (sl->mHeader == NULL) ? 1 : 0;
-    case Op::ReadCombo: return WON_GUARDED(SafeConfigGetComponent<ComboBox*>(c->ReadComponent(), "ComboBox"));
+    case Op::ReadCombo: return WON_GUARDED(SafeConfigGetMade(c->ReadComponent(), EeWonMadeClass::ComboBox, "ComboBox"));
     case Op::ServerColumnsInc: WONMultiCall((Component*)a, EeWonMultiCall::SetNumColumns, ++sl->mNumColumns); return 0;
     case Op::ServerNumColumns: return (intptr_t)(sl->mNumColumns);
     case Op::ListDynamicColumn: WONMultiCall((Component*)a, EeWonMultiCall::SetDynamicSizeColumn, (int)b); return 0;
@@ -2122,7 +2122,7 @@ static Component* FindSlot(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* i
     switch (inSlot->ty) {
     case T::Button: return FindAs<Button>(inConfig, inSlot);
     case T::Label: return FindMade(inConfig, inSlot, EeWonMadeClass::Label);
-    case T::Combo: return FindAs<ComboBox>(inConfig, inSlot);
+    case T::Combo: return FindMade(inConfig, inSlot, EeWonMadeClass::ComboBox);
     case T::Input: return FindMade(inConfig, inSlot, EeWonMadeClass::InputBox);
     case T::Browser: return FindAs<BrowserComponent>(inConfig, inSlot);
     case T::MultiList: return FindMade(inConfig, inSlot, EeWonMadeClass::MultiListArea);
@@ -2377,7 +2377,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
         case EeWonLobbyDlgType::Input: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::InputBox));
         case EeWonLobbyDlgType::Button: return (intptr_t)FindHeld<Button>(aConfig, aSlot);
         case EeWonLobbyDlgType::Label: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::Label));
-        case EeWonLobbyDlgType::Combo: return (intptr_t)FindHeld<ComboBox>(aConfig, aSlot);
+        case EeWonLobbyDlgType::Combo: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::ComboBox));
         case EeWonLobbyDlgType::Component: return (intptr_t)FindHeld<Component>(aConfig, aSlot);
         case EeWonLobbyDlgType::Frame: { // a WONFrameComponent kind
             SmartPtr<Component> aPtr;

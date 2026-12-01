@@ -125,18 +125,11 @@ struct Label : Component {
     void SetWrap(bool w) { this->Call(EeWonLabelCall::SetWrap,w); }
     void SetAdjustHeightToFitText(bool a) { this->Call(EeWonLabelCall::SetAdjustHeightToFitText,a); }
 };
-struct ScrollbarScroller : Scroller {
-    void SetScrollbarConditions(ScrollbarCondition h,ScrollbarCondition v) { this->SCall(EeWonScrollerCall::SetScrollbarConditions,h,v); }
-};
 static void Mark(Component*) {}
 static void Mark(Button* t) { t->mBtn = (EeWonButton*)Mk(F::Btn); }
 static void Mark(MSButtonBase* t) { t->mMsb = (EeWonMsButton*)Mk(F::MsBtn); }
-static void Mark(Scrollbar* t) { t->mRust = (EeWonScrollbar*)Mk(F::Bar); }
-static void Mark(TabCtrl* t) { t->mTab = (EeWonTabCtrl*)Mk(F::Tab); }
-static void Mark(ComboBox* t) { t->mCombo = (EeWonComboBox*)Mk(F::Combo); }
 static void Mark(Dialog* t) { t->mDlg = (EeWonDialog*)Mk(F::Dlg); }
 static void Mark(WONButton* t) { t->mWb = (EeWonWonButton*)Mk(F::WonBtn); }
-static void Mark(Scroller* t) { t->mRust = (EeWonScroller*)Mk(F::Scroller); }
 template<class T> static T* Fake()
 {
     alignas(16) static unsigned char sStore[4096];
@@ -238,10 +231,10 @@ int main()
         OrigNs::kButton, OrigNs::kMSButton, OrigNs::kMSArrow, OrigNs::kMSTabButton, OrigNs::kMS3DFrame, OrigNs::kMSCombo,
         OrigNs::kMSScrollbar, OrigNs::kMSEtched, OrigNs::kMSTabCtrl, OrigNs::kMSScrollCont, OrigNs::kMSHeader, OrigNs::kMSListCtrl,
         OrigNs::kPercent, OrigNs::kScheme, OrigNs::kRect, OrigNs::kRect3D, OrigNs::kImageComp, OrigNs::kScreen,
-        OrigNs::kScrollbar, OrigNs::kTabCtrl, OrigNs::kBrowser, OrigNs::kCombo, OrigNs::kDialog,
+        OrigNs::kBrowser, OrigNs::kDialog,
         OrigNs::kImageButton, OrigNs::kSimple,
         OrigNs::kWONButton, OrigNs::kWScrollbar, OrigNs::kWHeader, OrigNs::kWListCtrl, OrigNs::kWFrame,
-        OrigNs::kWCombo, OrigNs::kWTabCtrl, OrigNs::kWScrollCont, OrigNs::kScroller, OrigNs::kSBScroller,
+        OrigNs::kWCombo, OrigNs::kWTabCtrl, OrigNs::kWScrollCont,
         OrigNs::kStretchCenter, OrigNs::kComponent, OrigNs::kSkin, OrigNs::kFont, OrigNs::kImage, OrigNs::kContainer,
         OrigNs::kStretchImage, OrigNs::kImageFilter};
     EeWonCfgTabHost host = {NULL, HRead, HYes, HYes, HText, HPush, HApply, HFail, HClear, HPeek, Arg};

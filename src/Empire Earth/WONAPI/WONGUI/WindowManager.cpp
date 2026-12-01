@@ -499,7 +499,6 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     switch (inEntry) {
     case E::Dialog: return (intptr_t)NewComponentOf<Dialog>;
     case E::ImageButton: return (intptr_t)NewComponentOf<ImageButton>;
-    case E::TabCtrl: return (intptr_t)NewComponentOf<TabCtrl>;
     case E::ScreenContainer: return (intptr_t)NewComponentOf<ScreenContainer>;
     case E::WONButtonSkin: return (intptr_t)NewComponentOf<WONButton>;
     default: return 0;
@@ -557,12 +556,12 @@ typedef EeWonBrowserOp Bo;
 extern "C" intptr_t ee_won_guicpp_browser_call(void* inMe, EeWonBrowserOp op, intptr_t a, intptr_t b)
 {
     BrowserComponent* t = (BrowserComponent*)inMe;
-    Scroller* s = (Scroller*)a;
+    Component* s = (Component*)a;
     switch (op) {
     case Bo::NewView: t->mHTMLView = (Component*)ee_won_text_area_new(); return 0;
     case Bo::SameSize: t->Fn2F6140(s, 3, t, 0, 0, 0, 0, 0); return 0; // CLI_SameSize = 3
     case Bo::NewScrollContainer:
-        return (intptr_t)static_cast<Scroller*>(WONShellNew(EeWonShellKind::MsScrollContainer, (intptr_t)t->mHTMLView.get()));
+        return (intptr_t)WONShellNew(EeWonShellKind::MsScrollContainer, (intptr_t)t->mHTMLView.get());
     // (the scroller, the references and Invalidate are browserobj.rs's: R6 WON GUI round 40; the view's and the
     // scroller's calls, round 41; the base AddedToParent and the view's background, round 43)
     default: return 0;
@@ -623,17 +622,10 @@ extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHo
 Component* WONAPI::WONShellNew(EeWonShellKind k, intptr_t a, intptr_t b, intptr_t c)
 {
     switch (ee_won_shell_base(k)) {
-    case EeWonShellBase::Button: return new WONShellButton(k, a, b, c);
     case EeWonShellBase::MsButton: return new WONShellMsButton(k, a, b, c);
-    case EeWonShellBase::Container: return new WONShellContainer(k, a, b, c);
-    case EeWonShellBase::Combo: return new WONShellCombo(k, a, b, c);
-    case EeWonShellBase::Scrollbar: return new WONShellBar(k, a, b, c);
-    case EeWonShellBase::Scroller: return new WONShellScroller(k, a, b, c);
-    case EeWonShellBase::Input: case EeWonShellBase::Header: return (Component*)ee_won_shell_made_new(k, ee_won_guicpp_shell_call, a, b, c);
-    case EeWonShellBase::Tab: return new WONShellTab(k, a, b, c);
     case EeWonShellBase::Dialog: return new WONShellDialog(k, a, b, c);
     case EeWonShellBase::WonButton: return new WONButton(k);
-    default: return new WONShellComp(k, a, b, c);
+    default: return (Component*)ee_won_shell_made_new(k, ee_won_guicpp_shell_call, a, b, c); // (a Rust-made base: R6 WON GUI round 51)
     }
 }
 
