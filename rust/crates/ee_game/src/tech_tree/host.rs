@@ -603,6 +603,7 @@ pub extern "C" fn ee_gamecpp_tech_epoch_node_ids(epoch: *mut c_void, out: *mut c
     }
 }
 
+#[cfg(not(test))]
 /// [`ee_gamecpp_tech_node_ids`] (`all`) into a Rust list: every epoch's node ids, epoch by epoch in id order.
 pub(crate) fn node_ids(tree: P) -> Vec<c_long> {
     (0..ob::epoch_count(tree))

@@ -158,8 +158,8 @@ pub(crate) unsafe fn seinx(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> 
                     0
                 }
                 EE_SCREENS_SEINX_FILE_SELECT => {
-                    shell(EE_SCREENS_SKOP_FILE_SELECT, text as *const EeUWideStringObj as i64) as core::ffi::c_long
-                        as i32
+                    // (the C++'s `(int32_t)(long)`)
+                    shell(EE_SCREENS_SKOP_FILE_SELECT, text as *const EeUWideStringObj as i64) as i32
                 }
                 EE_SCREENS_SEINX_TEXT_LENGTH => ee_uwstring_length(text.rec) as i32,
                 EE_SCREENS_SEINX_LABEL_TEXT => {
