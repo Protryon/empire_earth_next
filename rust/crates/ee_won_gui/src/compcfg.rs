@@ -2302,7 +2302,11 @@ pub extern "C" fn ee_won_cc_record_size(
 /// The C++ config (`ConfigObject*`) a config's Rust object belongs to.
 pub(crate) fn this_of(o: *const EeWonCompCfg) -> isize {
     // SAFETY: a live config's Rust object (or none)
-    if o.is_null() { 0 } else { unsafe { (*o).this_ as isize } }
+    if o.is_null() {
+        0
+    } else {
+        unsafe { (*o).this_ as isize }
+    }
 }
 
 /// A new config's Rust object over the C++ config `this_` (its `ConfigObject*`).

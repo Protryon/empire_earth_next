@@ -358,7 +358,9 @@ fn decode_run(manager: isize, r: DR, ctx: isize, p: isize, n: isize, wh: &mut [i
     let bytes = if p == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(p as *const u8, n as usize) } };
     let path = std::ffi::CString::new(bytes.split(|&b| b == 0).next().unwrap_or(&[])).ok()?;
     // SAFETY: the live manager's decoder member (its first word the Rust decoder: WONLobbyGUI.h checks the offset)
-    let d = unsafe { *((manager as usize + crate::records::EE_WON_WM_DECODER_AT) as *const *mut crate::imgobj::EeWonImgDecoder) };
+    let d = unsafe {
+        *((manager as usize + crate::records::EE_WON_WM_DECODER_AT) as *const *mut crate::imgobj::EeWonImgDecoder)
+    };
     let mut thrown = 0;
     // SAFETY: the live decoder, a C string, two ints
     let i = unsafe { crate::imgobj::ee_won_img_decoder_run(d, r, ctx, path.as_ptr(), wh.as_mut_ptr(), &mut thrown) };
@@ -569,7 +571,10 @@ pub unsafe extern "C" fn ee_won_win_decode_image(window: *mut c_void, path: *con
     }
     // SAFETY: the contract: the live window's display context member and a C string
     let (ctx, n) = unsafe {
-        (*((window as usize + crate::records::EE_WON_WINDOW_CONTEXT_AT) as *const isize), CStr::from_ptr(path).to_bytes().len())
+        (
+            *((window as usize + crate::records::EE_WON_WINDOW_CONTEXT_AT) as *const isize),
+            CStr::from_ptr(path).to_bytes().len(),
+        )
     };
     wm3(EeWonWmCall::DecodeImage, ctx, path as isize, n as isize).unwrap_or(0) as *mut c_void
 }

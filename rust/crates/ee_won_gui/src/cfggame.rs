@@ -631,11 +631,21 @@ pub(crate) fn tab_op(
             let from = member(cfg(), at()?.stretch);
             cfg_image_call(member(x, at()?.stretch), crate::imgobj::EeWonImageCall::StretchCopy, from, 0)
         }
-        T::StretchSetImage => cfg_image_call(member(x, at()?.stretch), crate::imgobj::EeWonImageCall::StretchSetImage, y, 0),
+        T::StretchSetImage => {
+            cfg_image_call(member(x, at()?.stretch), crate::imgobj::EeWonImageCall::StretchSetImage, y, 0)
+        }
         T::IsStretch => {
             let h = member(x, 0);
             // SAFETY: a live handle's Rust image (or none)
-            isize::from(h != 0 && unsafe { crate::imgobj::ee_won_image_kind(*((h as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT) as *const *const crate::imgobj::EeWonImage)) } == crate::imgobj::EeWonImageKind::Stretch)
+            isize::from(
+                h != 0
+                    && unsafe {
+                        crate::imgobj::ee_won_image_kind(
+                            *((h as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT)
+                                as *const *const crate::imgobj::EeWonImage),
+                        )
+                    } == crate::imgobj::EeWonImageKind::Stretch,
+            )
         }
         // the font config's `mDescriptor.mStyle`, read and set (R6 WON round 52)
         T::FontStyleOf => i32_at(cfg(), at()?.desc_style) as isize,
