@@ -32,14 +32,14 @@ ee_base::cpp_shims! {
     fn unit_invalidate(unit: usize) = ee_sim::units::unit_calls::shims::invalidate;
     fn unit_repair_pointers(unit: usize, first: c_ulong, second: c_ulong) = ee_sim::units::unit_calls::shims::repair_pointers;
     fn register(unit: usize) = ee_rtsucpp_register;
-    fn store_insert(unit: usize, id: c_ulong, player: usize) = ee_rtsucpp_store_insert;
+    fn store_insert(unit: usize, id: c_ulong, player: usize) = ffi::player_calls::store_insert;
     // a player
     fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_sim::units::player_objects::buckets_of;
-    fn add_unit_virtual(player: usize, unit: usize, keep_id: bool) = ee_rtspcpp_add_unit;
-    fn release_pending_virtual(player: usize) = ee_rtspcpp_release_pending;
-    fn removing_unit(player: usize, unit: usize) = ee_rtspcpp_removing_unit;
-    fn unit_removed(player: usize, unit: usize) = ee_rtspcpp_unit_removed;
-    fn removals_done(player: usize) = ee_rtspcpp_removals_done;
+    fn add_unit_virtual(player: usize, unit: usize, keep_id: bool) = ffi::player_calls::add_unit;
+    fn release_pending_virtual(player: usize) = ffi::player_calls::release_pending;
+    fn removing_unit(player: usize, unit: usize) = ffi::player_calls::removing_unit;
+    fn unit_removed(player: usize, unit: usize) = ffi::player_calls::unit_removed;
+    fn removals_done(player: usize) = ffi::player_calls::removals_done;
     fn save_unit(player: usize, unit: usize, major: c_ulong, minor: c_ulong, file: usize) -> c_long = ee_rtspcpp_save_unit;
     fn name_checksum(player: usize, checksum: usize) = ee_rtspcpp_name_checksum;
     fn checksum_add(checksum: usize, name: *const c_char, value: c_ulong) = ee_rtspcpp_checksum_add;
@@ -733,6 +733,57 @@ pub(crate) mod ffi {
     use super::*;
     use core::ffi::c_void;
     use ee_base::shim::ShimFfi as Ffi;
+
+    /// EEPlayer's members the player's bodies call (were EEPlayer.cpp's `ee_rtspcpp_*` shims over one-line members):
+    /// `AddUnit`, `ReleasePendingUnits`, `RemovingUnit`, `UnitRemoved`, `RemovalsDone`.
+    pub(crate) mod player_calls {
+        use core::ffi::c_void;
+        use ee_sim::units::player_rest::{
+            game::ee_units_player_rest, EE_UNITS_PLAYER_REST_REMOVING_UNIT, EE_UNITS_PLAYER_REST_UNIT_REMOVED,
+        };
+
+        fn pv(player: usize) -> *mut c_void {
+            player as *mut c_void
+        }
+
+        /// `EEPlayerUnits(player, 0, unit, keep_id)`.
+        pub fn add_unit(player: usize, unit: usize, keep_id: bool) {
+            if let Some(refs) = ee_sim::units::player::refs_of(player as u64) {
+                // SAFETY: the live player's refs and its unit
+                unsafe {
+                    ee_sim::units::player_units::ee_units_player_units(&refs, 0, unit as *mut c_void, keep_id, false)
+                };
+            }
+        }
+
+        /// `ee_rts_eeplayer_release_pending_units(player, mGroupLists)`.
+        pub fn release_pending(player: usize) {
+            let o = ee_sim::world::player_fields::objects_of(player as u64);
+            // SAFETY: the live player's group lists
+            unsafe { super::ee_rts_eeplayer_release_pending_units(pv(player), (*o).mGroupLists.cast()) }
+        }
+
+        pub fn removing_unit(player: usize, unit: usize) {
+            // SAFETY: the live player and its unit
+            unsafe { ee_units_player_rest(pv(player), EE_UNITS_PLAYER_REST_REMOVING_UNIT, unit as u64, 0, 0) };
+        }
+
+        pub fn unit_removed(player: usize, unit: usize) {
+            // SAFETY: as above
+            unsafe { ee_units_player_rest(pv(player), EE_UNITS_PLAYER_REST_UNIT_REMOVED, unit as u64, 0, 0) };
+        }
+
+        /// `ee_units_store_insert_object(unit, owner, player)`.
+        pub fn store_insert(unit: usize, owner: core::ffi::c_ulong, player: usize) {
+            ee_sim::units::us_fill::game::ee_units_store_insert_object(unit as u64, owner as u32, player as u64)
+        }
+
+        /// `ee_units_groups_player(player, 3)`.
+        pub fn removals_done(player: usize) {
+            // SAFETY: the live player
+            unsafe { ee_sim::units::group_host::ee_units_groups_player(pv(player), 3) }
+        }
+    }
 
     /// `RTSUnit::RTSUnit`'s body.
     #[no_mangle]

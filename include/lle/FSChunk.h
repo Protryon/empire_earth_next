@@ -13,7 +13,7 @@
 // C:\EEX\Low-Level Engine\File System\FSPersistentList.h (file name inferred): the registry of FSPersistent
 // prototypes by tag. The registry is Rust's (rust/crates/ee_base/src/fs persistent_list.rs, LLE lane round 2; a lazily
 // created singleton holding a std::map before): these inline static members make the prototypes' calls (the game's
-// helpers by kind: EEPersistentCall, lle/FSMemoryFile.h; player/tech round 9).
+// helpers by kind: ee_gamecpp_persistent_*, lle/FSMemoryFile.h; player/tech round 10).
 // (Folded here in LLE/UI round 2.)
 class LLE_API FSPersistentList {
 public:
@@ -21,7 +21,7 @@ public:
     static void Shutdown(bool inForced)
     {
         while (void* thePrototype = ee_fs_persistent_take())
-            EEPersistentCall(kPersistentOpDelete, thePrototype);
+            ee_gamecpp_persistent_delete(thePrototype);
     }
     // registers a prototype under its tag; for a tag already taken deletes it and returns kErrorAlreadyExists
     static long RegisterPersistent(void* inPersistent)
