@@ -835,18 +835,6 @@ extern "C" int64_t ee_units_cg_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
 {
     switch (inOp) {
     case EE_UNITS_CG_MODEL_PARTS: return (int32_t)EECgObject<EEComplexUnit>((int64_t)inUnit)->GetModel()->GetNumParts();
-    case EE_UNITS_CG_ATTACK_IMPACT: ee_units_unit_set_goal((uint64_t)(uintptr_t)EECgObject<EEComplexUnit>((int64_t)inUnit), (uint64_t)(uintptr_t)(EEUGRust::NewAttackUnit(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUnit>((int64_t)inA), false, false)), 0, (int32_t)0); return 0;
-    case EE_UNITS_CG_IN_RANGE_TO_HIT: return EECombatWorld(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUnit>((int64_t)inA)) != 0;
-    case EE_UNITS_CG_SEEN: return EECombatIsSeenBy(EECgObject<EEUnit>((int64_t)inA), EECgObject<EEComplexUnit>((int64_t)inUnit)->mPlayer, inB != 0);
-    case EE_UNITS_CG_GATE_CLOSED: return EECombatIsGateClosed(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUGRust>((int64_t)inA));
-    case EE_UNITS_CG_STILL_REACHABLE: return EECombatIsStillReachable(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUGRust>((int64_t)inA));
-    case EE_UNITS_CG_ENEMY_IN_RANGE: return EEIsEnemyWithinRange(EECgObject<EEComplexUnit>((int64_t)inUnit));
-    case EE_UNITS_CG_MISSILE_CONDITION: return (uint32_t)EECgObject<EEUnitClass>((int64_t)inA)->MissileEvaluateCondition(EECgObject<EEComplexUnit>((int64_t)inUnit), (unsigned long)inB);
-    case EE_UNITS_CG_HEAL_IN_RANGE: return EECombatHealInRange(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUnit>((int64_t)inA));
-    case EE_UNITS_CG_REPAIRABLE: return EECgObject<EEComplexUnit>((int64_t)inA)->IsRepairable();
-    case EE_UNITS_CG_GROUND_IMPACT: return ee_units_uck_dispatch(EE_UNITS_BODY_CHECK_GROUND_IMPACT, (EECgObject<EEUnitClass>((int64_t)inA)), (EECgObject<EEComplexUnit>((int64_t)inUnit)), 0, 0, 0, NULL) != 0;
-    case EE_UNITS_CG_WATER_IMPACT: return ee_units_uck_dispatch(EE_UNITS_BODY_CHECK_WATER_IMPACT, (EECgObject<EEUnitClass>((int64_t)inA)), (EECgObject<EEComplexUnit>((int64_t)inUnit)), 0, 0, 0, NULL) != 0;
-    case EE_UNITS_CG_RETARGET_GATE: EECgObject<EEUGRust>((int64_t)inA)->Call(EE_COMBAT_GOAL_RETARGET_GATE); return 0;
     case EE_UNITS_CG_SOUND_FRAME: return (int32_t)EECgObject<EEComplexUnit>((int64_t)inUnit)->GetModel()->mSound1Frames[inB];
     // FacesPoint's turret part inC of the unit's model (ee_sim combat cg_query.rs faces_point)
     case EE_UNITS_CG_TURRET_POSITION: memcpy(EECgObject<float>(inB), &(*(EECgObject<EEComplexUnit>((int64_t)inUnit)->GetModel()->mTurretParts.begin() + inC))->mPosition, 3 * sizeof(float)); return 0;
@@ -855,136 +843,50 @@ extern "C" int64_t ee_units_cg_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
     return 0;
 }
 
-// ---- the host of ee_combat's reads (reads.rs): FindImpactUnit, FacesPoint, IsInReach, IsStillReachable,
-// IsGateClosed, EEIsEnemyWithinRange. Every handle an EEUnit* (a player's an EEPlayer*), 0 for none; each read the
-// original's expression on it. The unit's plain fields, its stats and the players' tables are ee_combat store.rs's
-// reads (the unit store's records, the stats table), never asked here.
-
-namespace {
-
-// the call's unit, goal and class, Attacked's goal and its helper's clone, ApplyHit's unit effect, Attacked's reach tile
-// and FireShot's drop point: the record EeUnitsQueryFields (ee_sim combat cg_query.rs; cg_view.rs answers the
-// statements on them); Attacked's units near the attacked unit and EEIsSeenBy's footprint tiles stay here
-struct EEQueryContext : EeUnitsQueryFields {
-    std::vector<EEUnit*> mNear;
-    std::vector<EETileCoordinate> mFootprint;
-};
-// the Rust hosts read the context as the record
-static_assert(offsetof(EEQueryContext, mUnit) == 0, "EEQueryContext's record comes first");
-
-template <class T> T* EEObjectOf(int64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
-
-EEQueryContext* EEQueryContextOf(void* inContext) { return (EEQueryContext*)inContext; }
-
-EEUnit* EEQueryUnit(uint64_t inHandle) { return (EEUnit*)(uintptr_t)inHandle; }
-
-// a handle whose complex members are read (every one the original reads them of is a complex unit)
-EEComplexUnit* EEQueryComplex(uint64_t inHandle) { return static_cast<EEComplexUnit*>(EEQueryUnit(inHandle)); }
-
-uint64_t EEQueryHandleOf(const EEUnit* inUnit) { return (uint64_t)(uintptr_t)inUnit; }
-
-// the tag points of a unit's model at its animation (NULL: none)
-EETagPointList* EEQueryTags(EEComplexUnit* inUnit) { return inUnit->GetModel()->mTagPoints[inUnit->mAnimation]; }
-
-// (the plain member reads are Rust's: ee_combat query_views.rs)
-uint32_t EEQueryRead(void* inContext, int32_t inCode, uint64_t inObject, int32_t inArg)
+// ---- the combat queries' C++ statements (their context and host are Rust's: ee_sim combat cg_context.rs; units
+// round 21: EEQueryContext, its host and EEWorldOp went): each the original's expression on the handles, an EE_COMBAT_Q_*
+// read of inObject (inRead) or an EEWorldOp EE_COMBAT_W_* statement; inUnit the call's unit
+extern "C" uint64_t ee_units_cgq_host(int32_t inCode, bool inRead, uint64_t inUnit, uint64_t inObject, uint64_t inOther, int64_t (*ioArgs)[12])
 {
-    switch (inCode) {
-    case EE_COMBAT_Q_MODEL: return EEQueryComplex(inObject)->mPhysicalModel.GetModel() != NULL;
-    case EE_COMBAT_Q_SIDE_PART: return EEUnitClassOfKind<EE_CLASS_KIND_GATE>(EEQueryUnit(inObject)->GetUnitClass())->IsSidePart(EEQueryUnit(inObject)->mComplexUnit);
-    case EE_COMBAT_Q_DUMMY_HEAD: return EEQueryUnit(inObject) == NULL || RTSDummyHead(EEQueryUnit(inObject)) != NULL;
-    case EE_COMBAT_Q_TAG_COUNT: return EEQueryTags(EEQueryComplex(inObject)) != NULL ? (uint32_t)EEQueryTags(EEQueryComplex(inObject))->GetNumTagPoints() : 0;
-    // (EE_COMBAT_Q_REGION_COUNT and the region's units: ee_combat reads.rs region_units over the Rust table)
-    case EE_COMBAT_Q_DISTANCE_SQUARED: return UFloatBits(ee_units_cu_distance_squared(&EEQueryContextOf(inContext)->mUnit->mPhysicalModel.GetLocation().mMatrix, &EEQueryComplex(inObject)->mPhysicalModel.GetLocation().mMatrix));
-    case EE_COMBAT_Q_MOVES_FREELY: return EEQueryComplex(inObject)->mBehavior->CanMoveFreely(EEQueryComplex(inObject));
-    case EE_COMBAT_Q_GOAL_B1C: return EEQueryComplex(inObject)->mGoalState->GetB1C();
-    case EE_COMBAT_Q_TURRET_PARTS: return (uint32_t)EEQueryComplex(inObject)->GetModel()->mTurretParts.size();
-    case EE_COMBAT_Q_HIGH_TECH_TOOLS:
-        return EEGetRules().Epoch(EEQueryUnit(inObject)->mPlayer->mTechnologies->mCurrentEpoch).mHighTechTools;   // epochs.yaml
-    // leaves.rs (R5b.2, thirteenth round)
-    case EE_COMBAT_Q_MAX_VELOCITY: return UFloatBits(EEQueryComplex(inObject)->GetMaxVelocity());
+    EEUnit* theUnit = (EEUnit*)(uintptr_t)inObject;
+    EEComplexUnit* theComplex = static_cast<EEComplexUnit*>(theUnit);
+    EEUnit* theOther = (EEUnit*)(uintptr_t)inOther;
+    if (inRead) {
+        switch (inCode) {
+        case EE_COMBAT_Q_MODEL: return theComplex->mPhysicalModel.GetModel() != NULL;
+        case EE_COMBAT_Q_DUMMY_HEAD: return theUnit == NULL || RTSDummyHead(theUnit) != NULL;
+        case EE_COMBAT_Q_TAG_COUNT: return theComplex->GetModel()->mTagPoints[theComplex->mAnimation] != NULL ? (uint32_t)theComplex->GetModel()->mTagPoints[theComplex->mAnimation]->GetNumTagPoints() : 0;
+        case EE_COMBAT_Q_TURRET_PARTS: return (uint32_t)theComplex->GetModel()->mTurretParts.size();
+        case EE_COMBAT_Q_HIGH_TECH_TOOLS: return EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mHighTechTools;   // epochs.yaml
+        case EE_COMBAT_Q_MAX_VELOCITY: return UFloatBits(theComplex->GetMaxVelocity());
+        }
+        return 0;
     }
-    return 0;
-}
-
-// (its reads are Rust's: cg_view.rs query_plain_handle, query_context_handle)
-uint64_t EEQueryHandle(void* inContext, int32_t inCode, uint64_t inObject, int32_t inArg) { return 0; }
-
-// (its statements are Rust's: cg_view.rs query_context_act)
-void EEQueryAct(void* inContext, int32_t inCode, uint64_t inObject, int32_t inArg) {}
-
-void EEQueryLocation(void* inContext, uint64_t inObject, float (*outRows)[16]) { memcpy(*outRows, EEQueryComplex(inObject)->mPhysicalModel.GetLocation().mMatrix, sizeof(*outRows)); }
-
-int32_t EEQueryIntersects(void* inContext, uint64_t inCandidate, const float (*inLine)[6], int32_t inSegment,
-                          uint32_t inLOD, float inScale)
-{
-    return EEQueryContextOf(inContext)->mUnit->mPhysicalModel.Intersects(&EEQueryComplex(inCandidate)->mPhysicalModel, inSegment ? GE3DLine(GE3DPoint((*inLine)[0], (*inLine)[1], (*inLine)[2]), GEVector((*inLine)[3], (*inLine)[4], (*inLine)[5])) : GE3DLine(), inSegment != 0, inLOD, 1.0f, 1.0f, inScale);
-}
-
-// (the footprint tile: ee_sim combat cg_query.rs ee_units_cgq_footprint_tile, which reads the context's first member)
-EeCombatQueryHost EEQueryHostOf(EEQueryContext* inContext)
-{
-    return {inContext, EEQueryRead, EEQueryHandle, EEQueryAct, EEQueryLocation, EEQueryIntersects, ee_units_cgq_footprint_tile};
-}
-
-// ---- the operations of ee_combat world.rs (R5b.2, eighth round): each the original's statement on the handles
-// (the effects, the one-member stores and the plain reads are Rust's: ee_sim combat/world_views.rs)
-uint64_t EEWorldOp(void* inContext, int32_t inCode, uint64_t inObject, uint64_t inOther, EeCombatWorldArgs* ioArgs)
-{
     switch (inCode) {
-    // (the compound cases are split in Rust, ee_sim combat cg_world.rs: each statement one case here, in order)
-    // the reach tests' continent queries: Rust (world_views.rs reach_op)
-    case EE_COMBAT_W_AG_NEW_LOCATION: EEQueryContextOf(inContext)->mAttackedGoal = EEUGRust::NewLocation(EEQueryComplex(inOther)->mPhysicalModel.GetLocation().GetX(), EEQueryComplex(inOther)->mPhysicalModel.GetLocation().GetY(), 0.0f, false, false, false, 0.0f, false, 0); return 0;
-    case EE_COMBAT_W_AG_NEW_ATTACK: EEQueryContextOf(inContext)->mAttackedGoal = EEUGRust::NewAttackUnit(EEQueryComplex(inObject), EEQueryComplex(inOther), false, false); return 0;
-    case EE_COMBAT_W_NEAR_LIST: return (uint64_t)(uintptr_t)&EEQueryContextOf(inContext)->mNear;
-    case EE_COMBAT_W_NEAR_UNIT: return EEQueryHandleOf(EEQueryContextOf(inContext)->mNear[(size_t)(*ioArgs)[0]]);
-    case EE_COMBAT_W_CAN_ATTACK_CLASS: return EEQueryComplex(inObject)->CanAttackClass(EEQueryUnit(inOther)->GetUnitClass());
-    case EE_COMBAT_W_HELP_CLONE: EEQueryContextOf(inContext)->mHelpGoal = EEQueryContextOf(inContext)->mAttackedGoal->Clone(); return 0;
-    case EE_COMBAT_W_HELP_HAS_ACTION: return reinterpret_cast<EEUnitAction*>(static_cast<uintptr_t>( ee_units_script_find(reinterpret_cast<uintptr_t>((EEQueryComplex(inObject)->GetClass())->mAIScript), (int32_t)(EEQueryContextOf(inContext)->mHelpGoal->GetStartAction())))) != NULL;
-    case EE_COMBAT_W_HELP_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, EEQueryComplex(inObject), EEQueryContextOf(inContext)->mHelpGoal->GetStartAction(), 0, 0); return 0;
-    case EE_COMBAT_W_SHOT_EFFECT_AT: gWorld.GetEffectManager()->CreateEffect(EEQueryComplex(inObject), static_cast<const GE3DPoint&>(EEQueryContextOf(inContext)->mPoint), EEQueryContextOf(inContext)->mClass->mShotEffect, NULL, 0); return 0;
-    // damage.rs (R5b.2, tenth round): ApplyHit, ApplyAreaDamage, ComputeDamage
-    case EE_COMBAT_W_DI_ATTACK_FACTOR: return UFloatBits(gToHitTable.GetAttackFactor((long)(*ioArgs)[0], EEQueryUnit(inOther)->mUnitClass, EEQueryComplex(inObject)->mPlayer->GetPlayerID(), EEQueryUnit(inOther)->mPlayer->GetPlayerID()));
-    case EE_COMBAT_W_DI_WEAPON_FACTOR: return UFloatBits(gWeaponToHitFactors[EEQueryUnit(inOther)->mUnitClass->mWeapon][(*ioArgs)[0]]);
-    case EE_COMBAT_W_RULE_FANATIC_FACTOR: return UFloatBits(EERuleFloat(EEGetRules().mCombat.mFanaticFactor));
-    case EE_COMBAT_W_ELEVATION: return UFloatBits(ee_units_uc_rest_f(EE_UNITS_UC_DO_R_ELEVATION_FACTOR, (EEQueryContextOf(inContext)->mClass), (EEQueryComplex(inObject)), EEUnitClass::H((EEQueryComplex(inOther))), 0.0f, 0.0f, 0.0f));
-    case EE_COMBAT_W_HC_SPECIAL_WEAPON: return (uint64_t)(uintptr_t)gUnitClassTable[kUnitTypeCapitalShipSpecialWeapon];
-    case EE_COMBAT_W_HC_UPGRADE: return (uint64_t)(uintptr_t)EEQueryComplex(inObject)->mPlayer->GetUpgrade(EEObjectOf<EEUnitClass>((*ioArgs)[0])->mUnitType);
-    case EE_COMBAT_W_HC_UPGRADE_ATTACK: return UFloatBits(EEObjectOf<EEUnitClassUpgrade>((*ioArgs)[0])->GetAttack());
-    case EE_COMBAT_W_UNIT_DAMAGED: ee_units_st_unit_damaged(EEUnitClass::H((EEQueryUnit(inObject)->mUnitClass)), EEUnitClass::H((EEQueryUnit(inObject)->GetComplexUnit()))); return 0;
-    case EE_COMBAT_W_PATH_START_AT: (long)ee_units_waypoints_start(EEQueryComplex(inObject)->mWaypoints.mList, &(*EEObjectOf<GE3DPoint>((*ioArgs)[0])).mX, &(*EEObjectOf<float>((*ioArgs)[1]))); return 0;
-    case EE_COMBAT_W_FOOTPRINT: ee_units_uu_unit_tiles(0, (uint64_t)(uintptr_t)(EEQueryUnit(inObject)), &EEQueryContextOf(inContext)->mFootprint); return EEQueryContextOf(inContext)->mFootprint.size();
-    case EE_COMBAT_W_FOOTPRINT_X: return EEQueryContextOf(inContext)->mFootprint[(size_t)(*ioArgs)[0]].mX;
-    case EE_COMBAT_W_FOOTPRINT_Y: return EEQueryContextOf(inContext)->mFootprint[(size_t)(*ioArgs)[0]].mY;
+    case EE_COMBAT_W_CAN_ATTACK_CLASS: return theComplex->CanAttackClass(theOther->GetUnitClass());
+    case EE_COMBAT_W_DI_ATTACK_FACTOR: return UFloatBits(gToHitTable.GetAttackFactor((long)(*ioArgs)[0], theOther->mUnitClass, theComplex->mPlayer->GetPlayerID(), theOther->mPlayer->GetPlayerID()));
+    case EE_COMBAT_W_HC_UPGRADE: return (uint64_t)(uintptr_t)theComplex->mPlayer->GetUpgrade(((EEUnitClass*)(uintptr_t)(*ioArgs)[0])->mUnitType);
     case EE_COMBAT_W_TS_TILE_AT_LOCATION: return (uint64_t)(uintptr_t)::gWorld.mMap->GetTileAtLocation(EETileLocation((long)(*ioArgs)[0], (long)(*ioArgs)[1]));
     case EE_COMBAT_W_TS_TILE: return (uint64_t)(uintptr_t)::gWorld.mMap->GetTile((unsigned long)(*ioArgs)[0], (unsigned long)(*ioArgs)[1]);
-    case EE_COMBAT_W_TS_SEEN: return EEObjectOf<EETile>((*ioArgs)[0])->IsSeenBy(EEObjectOf<EEPlayer>((int64_t)inObject));
-    case EE_COMBAT_W_TS_VISIBLE: return EEObjectOf<EETile>((*ioArgs)[0])->GetVisibility(EEObjectOf<EEPlayer>((int64_t)inObject)->GetPlayerID()) > 1;
-    case EE_COMBAT_W_GOAL_LOCATION_AT: EEQueryComplex(inObject)->mActiveGoal->GetGoalLocation(*EEObjectOf<GE3DPoint>((*ioArgs)[0])); return 0;
-    case EE_COMBAT_W_DM_HAS_MODEL: return EEQueryUnit(inObject)->GetModel()->mModel != NULL;
-    case EE_COMBAT_W_DM_DEFAULT_POINT: *EEObjectOf<GE3DPoint>((*ioArgs)[0]) = EEQueryUnit(inObject)->GetModel()->mDefaultPoint; return 0;
+    case EE_COMBAT_W_TS_SEEN: return ((EETile*)(uintptr_t)(*ioArgs)[0])->IsSeenBy((EEPlayer*)(uintptr_t)inObject);
+    case EE_COMBAT_W_TS_VISIBLE: return ((EETile*)(uintptr_t)(*ioArgs)[0])->GetVisibility(((EEPlayer*)(uintptr_t)inObject)->GetPlayerID()) > 1;
+    case EE_COMBAT_W_DM_HAS_MODEL: return theUnit->GetModel()->mModel != NULL;
+    case EE_COMBAT_W_DM_DEFAULT_POINT: *(GE3DPoint*)(uintptr_t)(*ioArgs)[0] = theUnit->GetModel()->mDefaultPoint; return 0;
     }
     return 0;
 }
 
-}   // namespace
-
-// The query entry points: ee_sim combat cg_query.rs (the marshalling and the CBQR records) over one C++ context and
-// host per call, made here
-extern "C" void ee_units_cg_query(uint64_t inUnit, uint64_t inGoal, uint64_t inClass, void* inData,
-                                  void (*inBody)(void*, const EeCombatWorldHost*))
+// the call's unit's physical model intersecting the candidate's (the query host's; the context's first word is the unit)
+extern "C" int32_t ee_units_cgq_intersects(void* inContext, uint64_t inCandidate, const float (*inLine)[6], int32_t inSegment, uint32_t inLOD, float inScale)
 {
-    EEQueryContext theContext = {{EEQueryComplex(inUnit), EECgObject<EEUnitGoal>((int64_t)inGoal), EECgObject<EEUnitClass>((int64_t)inClass)}};
-    EeCombatWorldHost theHost = {EEQueryHostOf(&theContext), EEWorldOp, inClass};
-    inBody(inData, &theHost);
+    return (*(EEComplexUnit**)inContext)->mPhysicalModel.Intersects(&((EEComplexUnit*)(uintptr_t)inCandidate)->mPhysicalModel, inSegment ? GE3DLine(GE3DPoint((*inLine)[0], (*inLine)[1], (*inLine)[2]), GEVector((*inLine)[3], (*inLine)[4], (*inLine)[5])) : GE3DLine(), inSegment != 0, inLOD, 1.0f, 1.0f, inScale);
 }
 
 // (the reads' entry points are inline in ee/EECombatGoals.h)
 bool EECombatComputeDamage(int inForm, EEComplexUnit* inUnit, EEUnit* inTarget, float inAttack, long inAmmo, long inWeapon,
                            float inFriendlyFactor, long& outAmount)
 {
-    return ee_units_cgq_compute_damage(inForm, EEQueryHandleOf(inUnit), EEQueryHandleOf(inTarget), EEObj(inUnit->mUnitClass),
-                                       inAttack, inAmmo, inWeapon, inFriendlyFactor, &outAmount);
+    return ee_units_cgq_compute_damage(inForm, EEObj(inUnit), EEObj(inTarget), EEObj(inUnit->mUnitClass), inAttack, inAmmo, inWeapon, inFriendlyFactor, &outAmount);
 }
 
 // ---- was RTSUnit.cpp (RTSUnit folded into EEUnit, units round 19): C:\EEX\RTS Engine\Units\RTSUnit.cpp (__FILE__

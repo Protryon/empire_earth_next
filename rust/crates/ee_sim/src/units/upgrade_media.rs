@@ -282,10 +282,6 @@ pub const EE_UNITS_UPGRADE_OP_BUTTON_ACQUIRE: i32 = 5;
 pub const EE_UNITS_UPGRADE_OP_BUTTON_RELEASE: i32 = 6;
 pub const EE_UNITS_UPGRADE_OP_TEMPLATE_LOAD: i32 = 7;
 pub const EE_UNITS_UPGRADE_OP_TEMPLATE_UNLOAD: i32 = 8;
-pub const EE_UNITS_UPGRADE_OP_CLASS_LOAD_MEDIA: i32 = 9;
-pub const EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_MEDIA: i32 = 10;
-pub const EE_UNITS_UPGRADE_OP_CLASS_LOAD_BUTTONS: i32 = 11;
-pub const EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_BUTTONS: i32 = 12;
 pub const EE_UNITS_UPGRADE_OP_DATABASE_ENTER: i32 = 13;
 pub const EE_UNITS_UPGRADE_OP_DATABASE_LEAVE: i32 = 14;
 pub const EE_UNITS_UPGRADE_OP_UPGRADE_ENTER: i32 = 15;
@@ -362,13 +358,27 @@ mod game {
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
-            let op = match (load, buttons) {
-                (true, false) => EE_UNITS_UPGRADE_OP_CLASS_LOAD_MEDIA,
-                (false, false) => EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_MEDIA,
-                (true, true) => EE_UNITS_UPGRADE_OP_CLASS_LOAD_BUTTONS,
-                (false, true) => EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_BUTTONS,
+            // the class's LoadMedia/UnloadMedia (the kinds' dispatcher) or LoadButtons/UnloadButtons for the call's
+            // player (units round 21: were the host's cases)
+            use crate::units::cls_dispatch::{EE_UNITS_BODY_LOAD_MEDIA, EE_UNITS_BODY_UNLOAD_MEDIA};
+            use crate::units::uc_media::{EE_UNITS_UC_DO_LOAD_BUTTONS, EE_UNITS_UC_DO_UNLOAD_BUTTONS};
+            // SAFETY: the live upgrade's class member (the world held by the loader's lock, as the C++ read it)
+            let class = unsafe {
+                let t = crate::world::view::WorldRead::begin();
+                crate::world::view::StatsView::of(&t, self.0.upgrade as usize as u64).map_or(0, |v| v.class_handle())
             };
-            self.op(op, 0);
+            let (class, player) = (class as usize as *mut c_void, self.0.player as usize as u64);
+            let none = std::ptr::null_mut();
+            // SAFETY: the live class and player the entry point was handed
+            unsafe {
+                if buttons {
+                    let what = if load { EE_UNITS_UC_DO_LOAD_BUTTONS } else { EE_UNITS_UC_DO_UNLOAD_BUTTONS };
+                    crate::units::uc_create::game::ee_units_uc_call(what, class, none, player, 0, 0, std::ptr::null(), std::ptr::null());
+                } else {
+                    let row = if load { EE_UNITS_BODY_LOAD_MEDIA } else { EE_UNITS_BODY_UNLOAD_MEDIA };
+                    crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, class, none, player, 0, 0, std::ptr::null_mut());
+                }
+            }
         }
         fn enter(&mut self, lock: Lock) {
             let op = if lock == Lock::Database {

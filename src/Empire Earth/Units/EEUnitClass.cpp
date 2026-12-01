@@ -184,7 +184,6 @@ extern bool& gOrthographicView;
 
 // ProduceUnit's tile line (EE_UNITS_UC_LINE_RESET, EE_UNITS_UC_TILE_LINE and its reads)
 static std::vector<EETileCoordinate> sUcLine;
-static std::vector<EETileCoordinate> sUcTiles9;   // GetContainerContinent's tiles (a local of the original)
 
 // the goal points uc_produce.rs hands in place (three floats)
 static_assert(sizeof(GE3DPoint) == 3 * sizeof(float), "a GE3DPoint is three floats");
@@ -320,11 +319,8 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_R_SET_GONE_TIME: theClass->mLastUnitGoneTime = TMGetTime(); return 0;
     case EE_UNITS_UC_R_CAN_HEAL: return EECanHeal(theUnit, theOther);
     case EE_UNITS_UC_R_CONTINENT_OF: return EEObj(gContinentManager.GetContinentAt(theOther));
-    case EE_UNITS_UC_R_TILES_CLEAR: sUcTiles9.clear(); return 0;
-    case EE_UNITS_UC_R_SURROUNDING_TILES: ee_units_ucn_surrounding_tiles(EEUnitClass::H(theClass), EEUnitClass::H(theUnit), EEUnitClass::H(&sUcTiles9), (int32_t)1, false); return 0;
-    case EE_UNITS_UC_R_TILES_SIZE: return sUcTiles9.size();
-    case EE_UNITS_UC_R_CONTINENT_AT_TILE: return EEObj(gContinentManager.GetContinentAt(sUcTiles9[(size_t)inB].GetX(), sUcTiles9[(size_t)inB].GetY()));
-    case EE_UNITS_UC_R_MAP_TILE_AT_TILE: return EEObj(gWorld.mMap->GetTileAtLocation(sUcTiles9[(size_t)inB]));
+    case EE_UNITS_UC_R_CONTINENT_AT_TILE: return EEObj(gContinentManager.GetContinentAt((long)inB, (long)inC));
+    case EE_UNITS_UC_R_MAP_TILE_AT_TILE: return EEObj(gWorld.mMap->GetTileAtLocation(EETileCoordinate((long)inB, (long)inC)));
     case EE_UNITS_UC_R_CONTINENT_IS_LAND: return EEUcObject<EEAIContinent>(inA)->GetCategory() == kContinentCategoryLand;
     case EE_UNITS_UC_R_EDGE_TILE: return ::gWorld.mMap->IsEdgeTile((long)inB, (long)inC);
     case EE_UNITS_UC_R_VEC_TILES_SIZE: return EEUcObject<std::vector<EETileCoordinate> >(inA)->size();
@@ -529,16 +525,8 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCG_TERRAIN_Z: f[0] = ::gWorld.mMap->mTerrainMesh.GetZ((unsigned long)inB, (unsigned long)inC); return 0;
     case EE_UNITS_UCG_WHEEL_UPDATE: theUnit->mWheels[inB]->Update(theUnit); return 0;
     // the kind dispatchers' bodies (ee_units uck_kinds.rs, uck_dispatch.rs; EE_UNITS_UCK_*: EEUnitClassKinds.cpp's until units round 14)
-    case EE_UNITS_UCK_MISSILE_ACTION_CHANGED: EECombatShotStep(EE_COMBAT_SHOT_MISSILE, false, EE_COMBAT_SO_MISSILE_ACTION, theClass, theUnit); return 0;
-    case EE_UNITS_UCK_PROJECTILE_ACTION_CHANGED: EECombatShotStep(EE_COMBAT_SHOT_PROJECTILE, false, EE_COMBAT_SO_PROJECTILE_ACTION, theClass, theUnit); return 0;
     case EE_UNITS_UCK_ACTION_CHANGED: ee_units_class_action_changed((int32_t)inB, (uint64_t)(uintptr_t)theClass, (uint64_t)(uintptr_t)theUnit); return 0;
     case EE_UNITS_UCK_UPDATE: ee_units_class_update((int32_t)inB, (uint64_t)(uintptr_t)theClass, (uint64_t)(uintptr_t)theUnit); return 0;
-    case EE_UNITS_UCK_TORPEDO_UPDATE: EECombatShotStep(EE_COMBAT_SHOT_TORPEDO, true, EE_COMBAT_SO_TORPEDO_UPDATE, theClass, theUnit); return 0;
-    case EE_UNITS_UCK_MISSILE_UPDATE: EECombatShotStep(EE_COMBAT_SHOT_MISSILE, true, EE_COMBAT_SO_MISSILE_UPDATE, theClass, theUnit); return 0;
-    case EE_UNITS_UCK_PROJECTILE_UPDATE: EECombatShotStep(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE, theClass, theUnit); return 0;
-    case EE_UNITS_UCK_TORPEDO_CONDITION: return EECombatCondition(EE_COMBAT_GOAL_TORPEDO, theUnit, (unsigned long)inB, EECombatShotTarget(theUnit), NULL, theClass);
-    case EE_UNITS_UCK_MISSILE_CONDITION: return theClass->MissileEvaluateCondition(theUnit, (unsigned long)inB);
-    case EE_UNITS_UCK_PROJECTILE_CONDITION: return EECombatCondition(EE_COMBAT_GOAL_PROJECTILE, theUnit, (unsigned long)inB, EECombatShotTarget(theUnit), NULL, theClass);
     // the air animal's and the landable's sound parameters: the spaceship's Doppler pitch, but (as their own inline
     // bodies were) without the unit utilities' UUTL note of EEGetDopplerPitch
     case EE_UNITS_UCK_D_AIR_SOUND: {
@@ -568,7 +556,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED: f[0] = theUnit->mPlayer->GetUpgrade(theUnit->mLauncherClass->mUnitType)->mLaunchSpeed; return 0;
     case EE_UNITS_UCS_SET_TINTED: theOther->SetIsTinted(inB != 0); return 0;
     case EE_UNITS_UCS_SET_BLINK_COLOR: theOther->SetColor(GEColor(0.9f, 0.0f, 0.2f)); return 0;
-    case EE_UNITS_UCS_PROJECTILE_UPDATE: EECombatShotStep(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE, theClass, theUnit); return 0;
     case EE_UNITS_UCS_FIND_DROP: return EEObj(EECombatFindDropLocation(theUnit, NULL, *reinterpret_cast<GE3DPoint*>(f)));
     // the people's bodies' (ee_units ucp_people.rs, ucp_view.rs; EE_UNITS_UCP_*: EEUnitClassPeople.cpp's host until units round 14; the
     // effect handle is Rust's cell, its address in inC; the sound factors 0x446fd8 and 0x446fe4 are 4.0f)
@@ -807,7 +794,6 @@ extern "C" int64_t ee_units_cls_host(int32_t inOp, uint64_t inA, uint64_t inB, i
     case EE_UNITS_CLS_TILES_IN_RADIUS: ee_units_uu_tiles_in_radius((long)inC, (long)inD, (uint32_t)(2), true, &theTiles); break;
     case EE_UNITS_CLS_LINE_TILES: U2DPoint<long>((long)inC, (long)inD).GetLineTiles(U2DPoint<long>((long)ioIo->a, (long)ioIo->b), 1.0f, theTiles); break;
     case EE_UNITS_CLS_SET_LOCATION: theUnit->SetLocation(GE3DPoint(ioIo->p[0], ioIo->p[1], ioIo->p[2]), false); return 0;
-    case EE_UNITS_CLS_SURROUNDING: ee_units_ucn_surrounding_tiles(EEUnitClass::H(theUnit->mUnitClass), EEUnitClass::H(theUnit), EEUnitClass::H(&theTiles), (int32_t)0, false); break;
     // the waypoints' operations: Rust (cls_host.rs waypoint_op)
     case EE_UNITS_CLS_GOAL_HAS_LOCATION: return EEGoalHasLocation(theUnit->GetGoal());
     case EE_UNITS_CLS_QUEUE_GOALS: return (int64_t)theUnit->GetQueueGoals((unsigned long)inC).size();
@@ -847,7 +833,10 @@ struct EEShotContext {
 
 EEUGRust* EEShotAttack(EEComplexUnit* inUnit) { return static_cast<EEUGRust*>(inUnit->mGoalState); }
 
-int32_t EEShotOp(void* inContext, int32_t inOp, int32_t inArg, int32_t inArg1)
+}   // namespace
+
+// (the context: ee_sim combat shots.rs shot_step_of)
+extern "C" int32_t ee_units_shot_op(void* inContext, int32_t inOp, int32_t inArg, int32_t inArg1)
 {
     EEShotContext* theContext = (EEShotContext*)inContext;
     EEComplexUnit* theUnit = theContext->mUnit;
@@ -884,7 +873,7 @@ int32_t EEShotOp(void* inContext, int32_t inOp, int32_t inArg, int32_t inArg1)
 
 // The statements of the operations shots.rs composes (EE_COMBAT_SHOT_X_*: the original compound cases' calls, one
 // each; inA an object, inB a value, ioF floats)
-int64_t EEShotOp64(void* inContext, int32_t inOp, uint64_t inA, int64_t inB, float* ioF)
+extern "C" int64_t ee_units_shot_op64(void* inContext, int32_t inOp, uint64_t inA, int64_t inB, float* ioF)
 {
     EEShotContext* theContext = (EEShotContext*)inContext;
     EEComplexUnit* theUnit = theContext->mUnit;
@@ -915,17 +904,6 @@ int64_t EEShotOp64(void* inContext, int32_t inOp, uint64_t inA, int64_t inB, flo
     return 0;
 }
 
-}   // namespace
-
-// A shot's ActionChanged or Update (inUpdate) within its host-read scope and its CBSO record (inFunc): ee_combat
-// shots.rs over this file's host
-void EECombatShotStep(int32_t inKind, bool inUpdate, uint32_t inFunc, EEUnitClass* inClass, EEComplexUnit* inUnit)
-{
-    EEShotContext theContext = {inUnit, inClass, inKind};
-    EeCombatShotHost theHost = {&theContext, EEShotOp, EEShotOp64, EEObj(inUnit), EEObj(inClass)};
-    ee_combat_shot_step(inKind, inUpdate, inFunc, (uint64_t)(uintptr_t)static_cast<EEUnit*>(inUnit), &theHost);
-}
-
 // ---- EEUCMissile.cpp (until R5b.4 round 32; its class is now a kind of EEUnitClass). The missile's unit
 // class: 0x217337..0x217c6d (after EEUCMiningBuilding.cpp; EEUCNaval.cpp follows). Unit flags: the exe's module set.
 // Its ctor is inline (vtable 0x448cf8); +0x74/+0x78/+0xac are also EEUCTorpedo's (ICF).
@@ -936,13 +914,6 @@ void EECombatShotStep(int32_t inKind, bool inUpdate, uint32_t inFunc, EEUnitClas
 // Returns whether a unit stands on one of the target's tiles (every part of a multi-part target, its whole footprint)
 bool EEIsOnTargetTiles(EEUnit* inUnit, EEUnit* inTarget) { return ee_units_ucs_call(EE_UNITS_UCS_DO_ON_TARGET_TILES, NULL, inUnit, EEObj(inTarget), NULL) != 0; }  // ucs_shots.rs
 
-// Answers the missile triggers: hit unit (attacks it; also true when its lifetime ran out), ground and water impact,
-// rotted or dying done (always with an attack-unit goal), target dead or in a container, new target
-long EEUnitClass::MissileEvaluateCondition(EEComplexUnit* inUnit, unsigned long inEvent)
-{
-    // ee_combat goals.rs condition (CBTC): the target is the attack-unit goal's; a hit unit's attack goal is set here
-    return EECombatCondition(EE_COMBAT_GOAL_MISSILE, inUnit, inEvent, EECombatShotTarget(inUnit), NULL, this);
-}
 
 // ---- EEUnitClassUpgrade.cpp (folded in, units round 16). A player's copy of a unit class's stats
 // (EEPlayer::mUnitClassUpgrades): 0x23b61a..0x23c332 (after EEUnitClassImprovement.cpp's range, at its end here;
@@ -997,14 +968,6 @@ extern "C" long ee_units_upgrade_host(int32_t inOp, void* inUpgrade, void* inObj
     case EE_UNITS_UPGRADE_OP_TEMPLATE_LOAD: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)(uintptr_t)inObject, true);
         return 0;
     case EE_UNITS_UPGRADE_OP_TEMPLATE_UNLOAD: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)(uintptr_t)inObject, false);
-        return 0;
-    case EE_UNITS_UPGRADE_OP_CLASS_LOAD_MEDIA: ee_units_uck_dispatch(EE_UNITS_BODY_LOAD_MEDIA, theUpgrade->mUnitClass, NULL, EEUnitClass::H(static_cast<EEPlayer*>(inPlayer)), 0, 0, NULL);
-        return 0;
-    case EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_MEDIA: ee_units_uck_dispatch(EE_UNITS_BODY_UNLOAD_MEDIA, theUpgrade->mUnitClass, NULL, EEUnitClass::H(static_cast<EEPlayer*>(inPlayer)), 0, 0, NULL);
-        return 0;
-    case EE_UNITS_UPGRADE_OP_CLASS_LOAD_BUTTONS: ee_units_uc_call(EE_UNITS_UC_DO_LOAD_BUTTONS, theUpgrade->mUnitClass, NULL, EEUnitClass::H(static_cast<EEPlayer*>(inPlayer)), 0, 0, NULL, NULL);
-        return 0;
-    case EE_UNITS_UPGRADE_OP_CLASS_UNLOAD_BUTTONS: ee_units_uc_call(EE_UNITS_UC_DO_UNLOAD_BUTTONS, theUpgrade->mUnitClass, NULL, EEUnitClass::H(static_cast<EEPlayer*>(inPlayer)), 0, 0, NULL, NULL);
         return 0;
     case EE_UNITS_UPGRADE_OP_DATABASE_ENTER: sDatabaseLock.mLock->Enter();
         return 0;

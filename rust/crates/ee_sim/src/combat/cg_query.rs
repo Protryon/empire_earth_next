@@ -2,8 +2,8 @@
 //! `EECombatAttackPosition`, `EECombatFindDropLocation`, `EECombatHitDistanceSquared`, `EECombatIsSeenBy`,
 //! `EECombatFindImpactUnit`, `EECombatIsInReach`, `EECombatIsStillReachable`, `EECombatIsGateClosed`,
 //! `EECombatHealInRange`, `EECombatIsEnemyWithinRange`): each built the call's query context and host and called
-//! ee_combat's function over it. The context and host are now made by one C++ trampoline (`ee_units_cg_query`: the
-//! unit, goal and class of the call, the host handed to a Rust body); the tile, point and amount marshalling and
+//! ee_combat's function over it. The context and host are now Rust's (cg_context.rs, units round 21: one per call,
+//! the unit, goal and class of the call, the host handed to a Rust body); the tile, point and amount marshalling and
 //! the host-read captures (CBQR) of IsStillReachable and IsGateClosed are here. The host-read scope's depth (the
 //! C++ `EECombatHostReadScope`, a thread's nesting of the captured host reads) is Rust's too.
 
@@ -14,8 +14,8 @@ use crate::combat::damage::EeCombatDamageCall;
 use core::ffi::c_long;
 use std::cell::Cell;
 
-/// EECombatGoals.cpp's `EEQueryContext`'s plain members (units round 16: `struct EEQueryContext : EeUnitsQueryFields`,
-/// the record its first base; its two vectors stay C++ members): the call's unit, goal and class, Attacked's goal
+/// The query context's plain members (cg_context.rs's `QueryContext`, the record first; until units round 21
+/// EECombatGoals.cpp's `EEQueryContext`): the call's unit, goal and class, Attacked's goal
 /// and its helper's clone, ApplyHit's unit effect, Attacked's reach tile and FireShot's drop point. The query and
 /// world hosts' `ctx` is this record (cg_view.rs answers its statements).
 #[repr(C)]
@@ -571,10 +571,10 @@ pub(crate) mod rust_calls {
     }
 }
 
-/// The query host's footprint read (`EeCombatQueryHost::footprint_tile`, EECombatGoals.cpp's EEQueryHostOf): the tile
+/// The query host's footprint read (`EeCombatQueryHost::footprint_tile`, cg_context.rs's host): the tile
 /// of `object`'s footprint nearest to the context's unit, `mUnit->GetNearestFootprintTile(object, &x, &y)`.
 /// # Safety
-/// `context` is EECombatGoals.cpp's query context, whose first member is the call's unit; `object` a live unit;
+/// `context` is a query context (cg_context.rs), whose first member is the call's unit; `object` a live unit;
 /// `out` two ints.
 #[cfg(not(test))]
 #[no_mangle]
@@ -604,31 +604,13 @@ mod game {
     use super::*;
     use crate::combat::reads::EeCombatQueryHost;
     use crate::combat::world::EeCombatWorldHost;
-    use core::ffi::c_void;
 
-    type Body = unsafe extern "C" fn(data: *mut c_void, host: *const EeCombatWorldHost);
-
-    extern "C" {
-        /// EECombatGoals.cpp: the call's query context (`unit`, `goal`, `class`) and host, handed to `body`
-        fn ee_units_cg_query(unit: u64, goal: u64, class: u64, data: *mut c_void, body: Body);
-    }
-
-    unsafe extern "C" fn trampoline<F: FnMut(&EeCombatWorldHost)>(data: *mut c_void, host: *const EeCombatWorldHost) {
-        // SAFETY: `data` is the closure `with` handed over, `host` the trampoline's live host
-        unsafe { (*(data as *mut F))(&*host) }
-    }
-
-    /// `body` over a C++ query context and host of `unit`, `goal` and `class`.
-    fn call<F: FnMut(&EeCombatWorldHost)>(unit: u64, goal: u64, class: u64, body: &mut F) {
-        // SAFETY: the trampoline calls `body` once with a host live for the call
-        unsafe { ee_units_cg_query(unit, goal, class, body as *mut F as *mut c_void, trampoline::<F>) };
-    }
-
-    /// `f` over a C++ query context and host of `unit`, `goal` and `class`.
+    /// `f` over a query context and host of `unit`, `goal` and `class` (cg_context.rs: one per call).
     fn with<R>(unit: u64, goal: u64, class: u64, f: impl FnOnce(&EeCombatWorldHost) -> R) -> R {
         let mut f = Some(f);
         let mut r = None;
-        call(unit, goal, class, &mut |h: &EeCombatWorldHost| r = Some((f.take().expect("called once"))(h)));
+        let body = &mut |h: &EeCombatWorldHost| r = Some((f.take().expect("called once"))(h));
+        crate::combat::cg_context::with_context(unit, goal, class, body);
         r.expect("the trampoline called the body")
     }
 
