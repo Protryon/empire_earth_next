@@ -13,10 +13,22 @@ Status: started (Phase 1 + first part of Phase 2). This is a non-authoritative l
 - [x] `navy.lua` says `landing` when a landing gets ashore.
 - [x] `diplo.lua` says `peace_refuse`, `block_refuse`, `ask_lord`, `betray`, `betrayal`, `offer_accepted`, `offer_withdrawn`, `capitulate_accepted`, and `capitulate_refused`.
 - [x] `voice.lua` has situation-specific LLM prompts for the common situations, with a generic fallback.
-- [ ] Wire `tribute_thanks` / `tribute_small`: the engine has no "tribute received" event yet.
-- [x] `flavour.lua` says `help_none` on an ally's `defend_player` request when no soldier is free.
-- [ ] Wire `help_land`: the port has no ally troop-request verb that would actually send the troops.
-- [ ] Wire `title`: `tools/personas.py` does not extract the dynamic `.eeai` title expressions yet.
+- [x] LLM chat replies now retain the last `llm_memory` exchanges when `llm_memory_mode` is `pair`.
+- [x] The transport now sends `llm_max_tokens`, `llm_temperature`, and `llm_extra`.
+- [x] `tribute_thanks` / `tribute_small`: the next-engine events now carry a `tribute` event (sender and amount).
+- [x] `help_land`: up to three unheld soldiers move to an ally's seen building on `defend_player`, then home after a minute; else `help_none`.
+- [x] Dynamic `.eeai` titles: the epoch- and conquest-based title expressions are generated into `personas_data.lua` and applied through `ai.name`, with the `title` line said on a change.
+- [x] HTTPS: the LLM transport now accepts `https://` through `native-tls`.
+- [x] LLM chat history honors `llm_memory_mode` (`pair` / `all`); transport tests cover the request body and URLs.
+- [ ] Dedicated Lua-level tests for voice, personas, flavour, help, tribute, and titles.
+- [x] Optional LLM trading (`llm_trade`): buy one 100-lot when a resource is under its reserve, sell one when gold is low.
+- [x] LLM decisions keep the last `llm_memory` question/answer pairs as context.
+- [ ] A real troop-request verb/protocol beyond the `defend_player` response.
+- [x] `llm_constrained`, `llm_fallback`, `llm_chat`, `llm_ai_talk_gap`, `llm_ai_talk_show`, `llm_ai_talk_turns`, and the new-gate half of `llm_ai_decide` are wired.
+- [x] `llm_equal` is wired into the system prompt.
+- [x] `llm_think`: when false the request sends `reasoning_effort: none`; a 400/422 naming reasoning retries without it.
+- [x] The alliance/betrayal/capitulation gates now take the AI-to-AI switch too.
+- [x] The model can hold back a push through `llm_decide` (`attack_<player>`).
 
 ## Current state
 

@@ -809,6 +809,11 @@ local function force_step(view, memory, mem, order)
             end
             return
         end
+        -- [llm_decide] the model may hold the push back
+        if VC.decide(memory, "attack_" .. tostring(target.player), "Attack this player now?", true) ~= true then
+            mem.next_attack = now + 30000
+            return
+        end
         -- [attack.c] the entry point (hook_asg_route): the weak spot of the target, the breach through a wall on the
         -- way; the breach segment is the force's focus, the leash holds its members out of known defences
         local entry = AT.entry(mem, force.cx or hx, force.cy or hy, target)

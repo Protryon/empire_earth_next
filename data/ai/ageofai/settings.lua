@@ -415,9 +415,8 @@ return {
     strategy_plans = false,         -- the strategy plans (plans.c: ported, off until the consumers are wired to
                                     -- plan_f/worth)
     -- ============================================================================================================
-    -- [llm] the AI voice (upstream config/ageofai.ini [llm], the keys ageofai_config.exe writes). This engine has
-    -- no voice/LLM subsystem (voice/persona.c and dll/voice/llm.c are the retail mod's), so these keys are recorded
-    -- for parity only: nothing reads them yet. An LLM key goes in llm_api_key.
+    -- [llm] the AI voice (upstream config/ageofai.ini [llm], the keys ageofai_config.exe writes). voice.lua and the
+    -- Rust transport read these; llm_equal and llm_think are still no-ops. An LLM key goes in llm_api_key.
     -- ============================================================================================================
     llm_enabled = false,            -- the language model speaks for the computer players (0 upstream)
     llm_url = "http://localhost:1234/v1/chat/completions",
@@ -434,6 +433,7 @@ return {
     llm_ai_talk_gap = 60,           -- seconds between exchanges
     llm_ai_talk_turns = 4,          -- messages an exchange
     llm_ai_decide = false,          -- the model decides between the AIs too
+    llm_trade = false,              -- the model may buy a resource lot when it is under the reserve
     llm_constrained = true,         -- within the rules
     llm_memory = 8,                 -- the messages the model keeps
     llm_memory_mode = "pair",
@@ -442,8 +442,7 @@ return {
     llm_fallback = "rules",         -- what it does when the model fails
     llm_max_tokens = 300,
     llm_temperature = 80,           -- percent
-    llm_think = false,              -- retained for parity; the transport never sends reasoning_effort (servers that
-                                    -- reject it returned HTTP 400), so this is currently a no-op
+    llm_think = false,              -- false: reasoning_effort "none" (a 400/422 naming it is retried without)
     llm_extra = "",                 -- extra JSON for the request
     llm_log = true,                 -- prompts and answers into the log
     llm_line_seconds = 60,          -- the model says a line by itself at most this often (0: only on events)

@@ -3,9 +3,9 @@
 //! answers. One request at a time in the process, on a worker thread, so a slow or missing server never stalls the
 //! lockstep step.
 //!
-//! Plain HTTP only (`http://host:port/path`, the default `http://localhost:1234/v1/chat/completions`): an `https://`
-//! URL answers an error line rather than opening a socket. The answer extraction is the old client's: the first
-//! choice's message content, or the server's error text; other fields are ignored.
+//! HTTP and HTTPS (`http(s)://host[:port]/path`, the default `http://localhost:1234/v1/chat/completions`); HTTPS uses
+//! the platform's TLS (native-tls: SChannel, Security.framework, OpenSSL). The answer extraction is the old client's:
+//! the first choice's message content, or the server's error text; other fields are ignored.
 //!
 //! A request answers its own player's slot, so AIs never read each other's lines. The sequence a request returns is
 //! the one before it was taken (it starts at 1), so `poll(before)` reads that request's answer or a later one and
@@ -30,6 +30,12 @@ struct State {
     timeout_s: i32,
     /// configured by the Lua side; the old client kept it and did not put it in the request
     think: bool,
+    /// maximum tokens in the answer (settings.llm_max_tokens)
+    max_tokens: i32,
+    /// temperature as a percent (settings.llm_temperature)
+    temperature: i32,
+    /// extra JSON fields appended to the request (settings.llm_extra)
+    extra: String,
     /// the last finished answer of each player
     answers: [Vec<u8>; 16],
     /// the request it answers
@@ -47,6 +53,9 @@ impl State {
             enabled: false,
             timeout_s: 20,
             think: false,
+            max_tokens: 300,
+            temperature: 80,
+            extra: String::new(),
             answers: std::array::from_fn(|_| Vec::new()),
             answer_seq: [0; 16],
             request_seq: 1,
@@ -63,7 +72,17 @@ fn state() -> &'static Mutex<State> {
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// `EECPNextLLMConfigure`: the transport's settings (the Lua side calls it from its settings).
-pub fn configure(url: &str, key: &str, model: &str, enabled: bool, timeout_s: i32, think: bool) {
+pub fn configure(
+    url: &str,
+    key: &str,
+    model: &str,
+    enabled: bool,
+    timeout_s: i32,
+    think: bool,
+    max_tokens: i32,
+    temperature: i32,
+    extra: &str,
+) {
     let Ok(mut s) = state().lock() else { return };
     s.url.clear();
     s.url.push_str(url);
@@ -74,19 +93,33 @@ pub fn configure(url: &str, key: &str, model: &str, enabled: bool, timeout_s: i3
     s.enabled = enabled;
     s.timeout_s = if timeout_s > 0 && timeout_s < 300 { timeout_s } else { 20 };
     s.think = think;
+    s.max_tokens = if max_tokens > 0 && max_tokens <= 4096 { max_tokens } else { 300 };
+    s.temperature = if temperature >= 0 && temperature <= 200 { temperature } else { 80 };
+    s.extra.clear();
+    s.extra.push_str(extra);
 }
 
 /// `EECPNextLLMRequest`: start one request for `player` (0: disabled, no URL, no prompt, or busy). The result is the
 /// sequence to poll with; the answer's own sequence is greater.
 pub fn request(player: i32, system: Option<&[u8]>, prompt: &[u8]) -> u64 {
-    let (url, key, model, enabled, timeout_s) = {
+    let (url, key, model, enabled, timeout_s, max_tokens, temperature, extra, think) = {
         let Ok(s) = state().lock() else { return 0 };
-        (s.url.clone(), s.key.clone(), s.model.clone(), s.enabled, s.timeout_s)
+        (
+            s.url.clone(),
+            s.key.clone(),
+            s.model.clone(),
+            s.enabled,
+            s.timeout_s,
+            s.max_tokens,
+            s.temperature,
+            s.extra.clone(),
+            s.think,
+        )
     };
     if !enabled || url.is_empty() || BUSY.swap(true, Ordering::SeqCst) {
         return 0;
     }
-    let body = build_body(system, prompt, &model);
+    let body = build_body(system, prompt, &model, max_tokens, temperature, &extra, think);
     let before = {
         let Ok(mut s) = state().lock() else {
             BUSY.store(false, Ordering::SeqCst);
@@ -131,7 +164,15 @@ pub fn seq(player: i32) -> u64 {
 }
 
 /// The OpenAI chat request's body, as the old client built it.
-fn build_body(system: Option<&[u8]>, prompt: &[u8], model: &str) -> Vec<u8> {
+fn build_body(
+    system: Option<&[u8]>,
+    prompt: &[u8],
+    model: &str,
+    max_tokens: i32,
+    temperature: i32,
+    extra: &str,
+    think: bool,
+) -> Vec<u8> {
     let mut body = Vec::with_capacity(prompt.len() + 128);
     body.extend_from_slice(b"{\"messages\":[");
     if let Some(system) = system.filter(|s| !s.is_empty()) {
@@ -141,11 +182,24 @@ fn build_body(system: Option<&[u8]>, prompt: &[u8], model: &str) -> Vec<u8> {
     }
     body.extend_from_slice(b"{\"role\":\"user\",\"content\":\"");
     json_escape(&mut body, prompt);
-    body.extend_from_slice(b"\"}],\"max_tokens\":300,\"temperature\":0.8");
+    body.extend_from_slice(b"\"}],\"max_tokens\":");
+    body.extend_from_slice(max_tokens.to_string().as_bytes());
+    body.extend_from_slice(b",\"temperature\":");
+    body.extend_from_slice(format!("{:.2}", temperature as f64 / 100.0).as_bytes());
     if !model.is_empty() {
         body.extend_from_slice(b",\"model\":\"");
         json_escape(&mut body, model.as_bytes());
         body.push(b'"');
+    }
+    if !think {
+        body.extend_from_slice(b",\"reasoning_effort\":\"none\"");
+    }
+    let extra = extra.trim();
+    if !extra.is_empty() {
+        if !extra.starts_with(',') {
+            body.push(b',');
+        }
+        body.extend_from_slice(extra.as_bytes());
     }
     body.push(b'}');
     body
@@ -166,34 +220,78 @@ fn json_escape(out: &mut Vec<u8>, text: &[u8]) {
     }
 }
 
-/// `http://host[:port][/path]` -> (host, port, path). Only plain HTTP.
-fn parse_url(url: &str) -> Option<(String, u16, String)> {
-    let rest = url.strip_prefix("http://")?;
+/// `http(s)://host[:port][/path]` -> (host, port, path, secure).
+fn parse_url(url: &str) -> Option<(String, u16, String, bool)> {
+    let (rest, secure) = if let Some(rest) = url.strip_prefix("https://") {
+        (rest, true)
+    } else if let Some(rest) = url.strip_prefix("http://") {
+        (rest, false)
+    } else {
+        return None;
+    };
     let (authority, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
+    let default_port = if secure { 443 } else { 80 };
     let (host, port) = match authority.rsplit_once(':') {
         Some((h, p)) if !h.is_empty() && !h.contains(']') && p.parse::<u16>().is_ok() => (h, p.parse().ok()?),
-        _ => (authority, 80),
+        _ => (authority, default_port),
     };
     if host.is_empty() {
         return None;
     }
-    Some((host.to_string(), port, path.to_string()))
+    Some((host.to_string(), port, path.to_string(), secure))
 }
+
+/// The byte stream of a plain or TLS request.
+trait ReadWrite: Read + Write {}
+impl<T: Read + Write> ReadWrite for T {}
 
 /// One `POST`, its answer's text (an error line when it could not run).
 fn post(url: &str, key: &str, body: &[u8], timeout_s: i32) -> String {
-    let Some((host, port, path)) = parse_url(url) else {
-        return "llm error: unsupported url (plain http only)".to_string();
+    let mut body = body.to_vec();
+    loop {
+        let (status, response) = match post_once(url, key, &body, timeout_s) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        // a server that does not know reasoning_effort: retry once without it
+        if (status == 400 || status == 422) && find(&response, b"reasoning").is_some() {
+            let needle = b",\"reasoning_effort\":\"none\"";
+            if let Some(at) = find(&body, needle) {
+                body.drain(at..at + needle.len());
+                continue;
+            }
+        }
+        let answer = extract_answer(&response);
+        return if (200..300).contains(&status) { answer } else { format!("llm error: {answer} (http {status})") };
+    }
+}
+
+/// One request: its status and response body, or an error line.
+fn post_once(url: &str, key: &str, body: &[u8], timeout_s: i32) -> Result<(u16, Vec<u8>), String> {
+    let Some((host, port, path, secure)) = parse_url(url) else {
+        return Err("llm error: unsupported url (http or https only)".to_string());
     };
     let timeout = Duration::from_secs(timeout_s.clamp(1, 300) as u64);
-    let Ok(mut stream) = TcpStream::connect((host.as_str(), port)) else {
-        return "llm error: connect failed".to_string();
+    let Ok(tcp) = TcpStream::connect((host.as_str(), port)) else {
+        return Err("llm error: connect failed".to_string());
     };
-    let _ = stream.set_read_timeout(Some(timeout));
-    let _ = stream.set_write_timeout(Some(timeout));
+    let _ = tcp.set_read_timeout(Some(timeout));
+    let _ = tcp.set_write_timeout(Some(timeout));
+    let mut stream: Box<dyn ReadWrite> = if secure {
+        let connector = match native_tls::TlsConnector::new() {
+            Ok(c) => c,
+            Err(_) => return Err("llm error: tls init failed".to_string()),
+        };
+        match connector.connect(&host, tcp) {
+            Ok(s) => Box::new(s),
+            Err(_) => return Err("llm error: tls connect failed".to_string()),
+        }
+    } else {
+        Box::new(tcp)
+    };
     let mut head = format!("POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\n");
     if !key.is_empty() {
         head.push_str(&format!("Authorization: Bearer {key}\r\n"));
@@ -202,7 +300,7 @@ fn post(url: &str, key: &str, body: &[u8], timeout_s: i32) -> String {
     let mut request = head.into_bytes();
     request.extend_from_slice(body);
     if stream.write_all(&request).is_err() {
-        return "llm error: write failed".to_string();
+        return Err("llm error: write failed".to_string());
     }
     let mut raw = Vec::new();
     let mut buf = [0u8; 8192];
@@ -217,14 +315,7 @@ fn post(url: &str, key: &str, body: &[u8], timeout_s: i32) -> String {
             }
         }
     }
-    let (status, body) = split_response(&raw);
-    let ok = (200..300).contains(&status);
-    let answer = extract_answer(&body);
-    if ok {
-        answer
-    } else {
-        format!("llm error: {answer} (http {status})")
-    }
+    Ok(split_response(&raw))
 }
 
 /// The response's status and body (chunked decoded).
@@ -353,4 +444,46 @@ fn string_at(body: &[u8], mut at: usize) -> String {
         at += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_body_uses_settings() {
+        let body = build_body(None, b"hello", "m", 123, 75, "", false);
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains("\"max_tokens\":123"));
+        assert!(text.contains("\"temperature\":0.75"));
+        assert!(text.contains("\"model\":\"m\""));
+    }
+
+    #[test]
+    fn build_body_sends_no_think_only_when_asked() {
+        let off = build_body(None, b"hello", "", 10, 80, "", false);
+        assert!(String::from_utf8_lossy(&off).contains("\"reasoning_effort\":\"none\""));
+        let on = build_body(None, b"hello", "", 10, 80, "", true);
+        assert!(!String::from_utf8_lossy(&on).contains("reasoning_effort"));
+    }
+
+    #[test]
+    fn build_body_appends_extra() {
+        let body = build_body(None, b"hello", "", 10, 80, "\"stream\":true", false);
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains(",\"stream\":true}"));
+    }
+
+    #[test]
+    fn parse_url_schemes() {
+        assert_eq!(
+            parse_url("http://localhost:1234/v1/chat/completions"),
+            Some(("localhost".to_string(), 1234, "/v1/chat/completions".to_string(), false))
+        );
+        assert_eq!(parse_url("http://example.com"), Some(("example.com".to_string(), 80, "/".to_string(), false)));
+        assert_eq!(
+            parse_url("https://example.com/v1"),
+            Some(("example.com".to_string(), 443, "/v1".to_string(), true))
+        );
+    }
 }

@@ -403,6 +403,10 @@ local function victor_of(M, P, now)   -- whoever destroyed the most of it lately
 end
 
 local function surrender_now(M, P, me, now, why)
+    -- [llm_decide] the model may refuse to surrender
+    if VC.decide(cur_memory, "surrender_" .. tostring(me), "Surrender the game?", true) ~= true then
+        return
+    end
     local v = victor_of(M, P, now)
     M.resigned = true
     say("surrender me=%d to=%d t=%d why=%s kills=%d (no ai.resign: the player stays in)", me, v, now // 60000, why,
@@ -542,8 +546,10 @@ local function peace_offer(M, P, by, view, me, p, now)
         math.floor(power_of(M, me, j)), math.floor(power_of(M, me, me)))
     local veto = 0
     if s > 0 then veto = block_veto(M, P, by, me, j, now) end
-    if s > 0 and veto == 0 then
-        make_peace(M, p, now, me, "peace accepted")
+    local accept = s > 0 and veto == 0
+    -- [llm_decide] the model may refuse an acceptable peace, or accept one the rules would refuse
+    if VC.decide(cur_memory, "peace_" .. tostring(j), "Accept peace with this player?", accept, p.human) == true then
+        make_peace(M, p, now, me, "peace accepted", "peace")
         return
     end
     if not M.peace_refused[j] then
@@ -587,10 +593,10 @@ end
 
 -- AI me offers `best` an alliance against `lead`. Upstream answered for an AI at once with its opinion (one
 -- process); here every offer stands like one to a human (OFFER_AI_MS for an AI)
-local function offer_alliance(M, me, best, lead, now)
+local function offer_alliance(M, me, best, lead, now, human)
     -- [llm_decide] the model may refuse the offer: off, the rule's own answer stands
     if VC.decide(cur_memory, "ally_" .. tostring(best),
-            "Offer an alliance against a common enemy?", true) ~= true then
+            "Offer an alliance against a common enemy?", true, human) ~= true then
         return
     end
     M.offer_last[best] = now
@@ -605,7 +611,8 @@ end
 -- the betrayal of ally j: war on j - and with blocks on j's whole block (no one left to take sides)
 local function betray_now(M, P, by, me, j, now)
     -- [llm_decide] the model may refuse the betrayal: off, the rule's own answer stands
-    if VC.decide(cur_memory, "betray_" .. tostring(j), "Betray your ally and attack him?", true) ~= true then
+    if VC.decide(cur_memory, "betray_" .. tostring(j), "Betray your ally and attack him?", true,
+            by[j] and by[j].human) ~= true then
         return
     end
     local blk = blocks_on() and blocks_compute(M, P, by, me) or {}
@@ -642,6 +649,11 @@ local function vassal_rebellion(M, P, by, me, now)
     end
     if power_of(M, me, me) < need * side then return "too weak" end
     if rnd(M) >= (100 - TRAIT.loyalty) * TRAIT.pride * 2 then return "not this minute" end
+    -- [llm_decide] the model may refuse to rebel
+    if VC.decide(cur_memory, "rebel_" .. tostring(l), "Rebel against your lord?", true,
+            by[l] and by[l].human) ~= true then
+        return "the model refuses"
+    end
     say("vassal me=%d rebels against lord=%d power=%d side=%d need=%d", me, l, math.floor(power_of(M, me, me)),
         math.floor(side), math.floor(need * 10))
     local blk = blocks_on() and blocks_compute(M, P, by, me) or {}
@@ -682,7 +694,7 @@ local function diplo_initiative(M, P, by, me, now)
             end
         end
         if best ~= 0 then
-            offer_alliance(M, me, best, lead, now)
+            offer_alliance(M, me, best, lead, now, by[best] and by[best].human)
             return
         end
     end
@@ -719,10 +731,10 @@ end
 -- least 1.5 + pride/20 - caution/50 times its own: it offers him peace and a share of each resource (20% +
 -- caution/4 % + (100 - greed)/4 %). The tribute stays in the stock while the offer stands (it fights on and spends
 -- what it needs) and is paid when he turns allied, as far as the stock still has it
-local function capitulate(M, view, me, a, now)
+local function capitulate(M, view, me, a, now, human)
     -- [llm_decide] the model may refuse to offer (rules bind it): off, the rule's own answer stands
     if VC.decide(cur_memory, "capitulate", "Your enemy is stronger and inside your base. Offer him peace and a tribute?",
-            true) ~= true then
+            true, human) ~= true then
         return
     end
     local share, total = capit_share(), 0
@@ -777,7 +789,7 @@ local function check_capitulation(M, P, by, view, me, now)
         M.offer_t[a] = 0
         say("offer me=%d withdraws its alliance offer to %d to capitulate", me, a)
     end
-    capitulate(M, view, me, a, now)
+    capitulate(M, view, me, a, now, by[a] and by[a].human)
 end
 
 local function check_surrender(M, P, view, me, now)
@@ -808,6 +820,11 @@ local function vassal_tribute(M, by, view, me, now)
     if not is_vassal(M, by) or S.vassal_tribute_share <= 0 then return end
     if M.lord_paid ~= 0 and now - M.lord_paid < S.vassal_tribute_every * 60000 then return end
     M.lord_paid = now > 0 and now or 1
+    -- [llm_decide] the model may refuse to pay the vassal tribute
+    if VC.decide(cur_memory, "vassal_tribute_" .. tostring(me), "Pay tribute to your lord?", true,
+            by[M.lord] and by[M.lord].human) ~= true then
+        return
+    end
     local amounts, total = {}, 0
     for _, r in ipairs(V.resources) do
         local n = view.stock[r] * S.vassal_tribute_share // 100
@@ -866,11 +883,15 @@ local function diplo_tick(M, P, by, view, me, now)
         if g(M.due, j) ~= 0 and now >= M.due[j] then   -- ANSWER WAR
             M.due[j] = 0
             if s == 1 and p.mine == 0 and p.alive then
-                ai.diplomacy(j, "enemy")
-                p.mine = 1
-                stance_note(me, j, true, M.war_betrayal[j] and "betrayed" or "war answered")
-                M.answers = M.answers + 1
-                -- (the revenge attack on his most attractive object: the force's next push takes him as an enemy)
+                -- [llm_decide] the model may refuse to answer their war with war
+                if VC.decide(cur_memory, "retaliate_" .. tostring(j), "Answer their declaration of war with war?",
+                        true, p.human) == true then
+                    ai.diplomacy(j, "enemy")
+                    p.mine = 1
+                    stance_note(me, j, true, M.war_betrayal[j] and "betrayed" or "war answered")
+                    M.answers = M.answers + 1
+                    -- (the revenge attack on his most attractive object: the force's next push takes him as an enemy)
+                end
             end
         end
         if g(M.peace_due, j) ~= 0 and now >= M.peace_due[j] then
