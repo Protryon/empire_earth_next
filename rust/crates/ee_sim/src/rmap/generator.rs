@@ -234,11 +234,6 @@ pub fn aoi_land(map: &mut Map) {
         }
     };
     // the box of one half, widened to hold every start of it (and never past the channel)
-    let half_box = |pts: &[Point], plain: (f32, f32), low: f32, high: f32| -> (f32, f32) {
-        let a = pts.iter().map(|p| p.x).fold(f32::INFINITY, f32::min) - e * 0.04;
-        let b = pts.iter().map(|p| p.x).fold(0.0f32, f32::max) + e * 0.04;
-        (a.min(plain.0).max(low), b.max(plain.1).min(high))
-    };
     let mut blobs: Vec<AoiBlob> = Vec::new();
     let mut hole: Option<AoiBlob> = None;
     if !all.is_empty() {
@@ -294,6 +289,19 @@ pub fn aoi_land(map: &mut Map) {
                     let nac = ac * tc - asin * ts;
                     asin = asin * tc + ac * ts;
                     ac = nac;
+                }
+                // open sea: the four corners, each by a draw (6 in 10 present)
+                for q in 0..4 {
+                    if aoi_hash(q as i32, 200, map.s.seed ^ 0xA01F_009C) >= 0.6 {
+                        continue;
+                    }
+                    let cu: f32 = if q & 1 == 0 { -0.8 } else { 0.8 };
+                    let cv: f32 = if q & 2 == 0 { -0.8 } else { 0.8 };
+                    let cx = e * 0.5 + e * 0.4 * cv;
+                    let cy = e * 0.5 + e * 0.4 * cu;
+                    if cx > small && cy > small && cx < e - small && cy < e - small {
+                        blobs.push(AoiBlob { cx, cy, rx: small, ry: small, bite: false });
+                    }
                 }
             }
             // the donut: one wide continent round a central sea (upstream mg_layout MG_L_DONUT:
