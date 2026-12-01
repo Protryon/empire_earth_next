@@ -12,8 +12,6 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_base::math::um::floor;
-use ee_sim::world::map_fields::EeMapColoredRectangle;
-use ee_sim::world::unit_arrays::RawArray;
 use ee_render::ge::tmobj::{
     ee_ge_tm_get, ee_ge_tm_is_valid, ee_ge_tm_tile, ee_ge_tm_update_fog_of_war, EeGeTerrainMesh, EeGeTmVal,
 };
@@ -30,6 +28,8 @@ use ee_render::gfx::ro_terrain::{
     EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene,
 };
 use ee_render::gfx::shadows::{ee_gfx_ground_shadows_render, EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
+use ee_sim::world::map_fields::EeMapColoredRectangle;
+use ee_sim::world::unit_arrays::RawArray;
 
 use super::globals;
 use super::rast::{

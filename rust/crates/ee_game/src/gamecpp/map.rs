@@ -301,7 +301,11 @@ fn texture_set_id(m: P, x: c_ulong, y: c_ulong) -> c_ulong {
 
 /// `EETerrainTable::Get(id)->Load(*mTerrainMesh)` (`Unload` when not `load`).
 pub(crate) fn terrain_mesh(m: P, id: i64, load: bool) {
-    super::db_media::ee_gamecpp_db_terrain_mesh(hp(O::MpTerrainGet, 0, &[id]) as *mut c_void, objects(m).mTerrainMesh.cast(), load);
+    super::db_media::ee_gamecpp_db_terrain_mesh(
+        hp(O::MpTerrainGet, 0, &[id]) as *mut c_void,
+        objects(m).mTerrainMesh.cast(),
+        load,
+    );
 }
 
 /// The unit and effect region tables made again for the map's size.
