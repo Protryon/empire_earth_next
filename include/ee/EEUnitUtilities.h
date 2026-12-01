@@ -27,8 +27,6 @@ class UWideString;
 // the utilities' handles (ee_units uu.rs): an object's address (a complex unit's EEUnit base is at its address)
 inline uint64_t EEUUHandle(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
 inline EEUnit* EEUUUnit(uint64_t inUnit) { return (EEUnit*)(uintptr_t)inUnit; }
-// Actual global23cd32 definition in EEWheel.cpp; no new helper body or credit.
-bool EEGetRandomPointAhead(EEComplexUnit* inUnit, GE2DPoint* outPoint);
 
 // (EEUUTileNearerToUnit, the firing ring's sort order: ee_sim combat cg_world.rs over uu.rs distance_squared_to_tile)
 

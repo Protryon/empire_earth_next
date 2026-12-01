@@ -811,7 +811,6 @@ extern float gViewportYCenter;
 extern UWideString& gWonPlayerName;          // 0x53077c (the WON player name)
 extern UString gDefaultCampaignUser;        // 0x52a170 ("default"; defined below, its init chain mid-file)
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
-void EEDumpLeakedUnits(FSFileSpec& inFile);
 void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);
 void EEUpgradeHitPoints(EEUnitClassUpgrade* inUpgrade, long inType, float inFactor, EEPlayer* inPlayer);
 
@@ -1120,10 +1119,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PlRefreshTownGroups: ee_units_player_refresh_town_groups(PL);
         break;
-    case O::PlAddOwnSight: PL->AddOwnSight((EEMapTile*)a[0], (long)a[1], (long)a[2]);
-        break;
-    case O::PlRemoveOwnSight: PL->RemoveOwnSight((EEMapTile*)a[0]);
-        break;
     case O::PlRestartTowns: PL->RestartTowns();
         break;
     case O::PlIsHuman: return PL->IsHuman();
@@ -1278,8 +1273,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::DumpTextures: ee_ge_texman_dump(gTextureManager->mRust, &FILE_SPEC);
         break;
     case O::DumpModels: ee_ge_modman_dump(gModelManager->mRust, &FILE_SPEC);
-        break;
-    case O::DumpLeakedUnits: EEDumpLeakedUnits(FILE_SPEC);
         break;
     case O::DumpLeakTitle: fprintf(FILE_SPEC, "REFERENCE COUNTED MEMORY LEAKS\n\n");   // the reference-leak report: its title (nothing tracks references)
         break;
@@ -1550,7 +1543,6 @@ extern std::vector<GETexture*> gU4E8EF0; // defined in EERenderObject.cpp
 
 
 // Cleanup routines defined in other units
-void EEReportLeakingUnits();
 
 // ------------------------------------------------------------------------- the start-up's C++ (gamecpp startup.rs)
 
@@ -1853,8 +1845,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DoppelgangerRelease: gDoppelgangerManager.Release();
         break;
     case O::PathManagerClear: gPathManager.Clear();
-        break;
-    case O::ReportLeakingUnits: EEReportLeakingUnits();
         break;
     case O::ReleaseUnitClasses: ee_units_uc_rest(EE_UNITS_UC_DO_R_RELEASE_CLASSES, NULL, NULL, 0, 0, 0, NULL);
         break;

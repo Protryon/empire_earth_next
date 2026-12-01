@@ -665,7 +665,16 @@ pub extern "C" fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void,
     h(O::DumpTextures, file, &[]);
     h(O::DumpModels, file, &[]);
     if leaks == true {
-        h(O::DumpLeakedUnits, file, &[]);
+        // EEDumpLeakedUnits(file) (ee_sim cu_small.rs; units round 21: was EEComplexUnit.cpp's)
+        // SAFETY: the dump's open file spec
+        unsafe {
+            ee_sim::units::cu_small::game::ee_units_cu_small(
+                ee_sim::units::cu_small::EE_UNITS_CU_S_DO_DUMP_LEAKED,
+                std::ptr::null_mut(),
+                file as *mut std::ffi::c_void,
+                0,
+            )
+        };
         h(O::DumpLeakTitle, file, &[]);
     }
 }
@@ -895,8 +904,13 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
                 h(O::MeshReferenceTile, 0, &[x as i64, y as i64]);
                 h(O::MeshDereferenceTile, 0, &[x as i64, y as i64]);
                 for p in 1..num_players(w) {
-                    h(O::PlAddOwnSight, player(w, p), &[pa(tile), x as i64, y as i64]);
-                    h(O::PlRemoveOwnSight, player(w, p), &[pa(tile)]);
+                    // AddOwnSight(tile, x, y), RemoveOwnSight(tile) (ee_sim tile_sight_host.rs)
+                    let (world, pl) = (ee_sim::world::layout::layout().world_address, player(w, p) as u64);
+                    let own = |scope, on, x, y| {
+                        ee_sim::units::tile_sight_host::ee_units_tile_sight_player(world, scope, on, 0, pl, tile as u64, x, y)
+                    };
+                    own(ee_sim::units::tile_sight_host::SCOPE_PLAYER_ADD_OWN, 1, x as i64, y as i64);
+                    own(ee_sim::units::tile_sight_host::SCOPE_PLAYER_REMOVE_OWN, 0, -1, -1);
                 }
                 x += 1;
             }

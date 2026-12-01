@@ -260,7 +260,6 @@ enum class EeGameCpp : uint32_t {
   DummyHead,
   DumpBlankLines,
   DumpLeakTitle,
-  DumpLeakedUnits,
   DumpModels,
   DumpTextures,
   EffClearEffects,
@@ -298,7 +297,6 @@ enum class EeGameCpp : uint32_t {
   PickerLock,
   PickerReset,
   PickerUnlock,
-  PlAddOwnSight,
   PlAddPendingUnits,
   PlCivApplyDeferred,
   PlCivApplyLevel21,
@@ -311,7 +309,6 @@ enum class EeGameCpp : uint32_t {
   PlNumPending,
   PlRefreshTownGroups,
   PlReleasePending,
-  PlRemoveOwnSight,
   PlRestartTowns,
   PlSaveTo,
   PlSetHackClassNone,
@@ -793,7 +790,6 @@ enum class EeGameCpp : uint32_t {
   PathManagerClear,
   TileReleaseUnitListPool,
   DoppelgangerRelease,
-  ReportLeakingUnits,
   ReleaseUnitClasses,
   AmbientClearSounds,
   CalamityClassesDestroy,
@@ -1151,10 +1147,6 @@ enum class EeGameCpp : uint32_t {
   MpCliffLast,
   MpPlaceOnGround,
   MpPlAlliedWith,
-  MpAddSharedSight,
-  MpRemoveSharedSight,
-  MpAddOwnSight,
-  MpRemoveOwnSight,
   MpTileVecClear,
   MpTileVecData,
   MpTileVecSize,
@@ -3361,8 +3353,9 @@ void ee_gamecpp_map_host_local_sees(void *player,
 /// TILES_NEAR: the tiles near a point (the context's vector), their coordinates and number.
 void ee_gamecpp_map_host_tiles_near(void *tiles, EeAppMapIo *io);
 
-/// SIGHT_AT: the player's own or shared sight added at or removed from the tile.
-void ee_gamecpp_map_host_sight_at(void *player, const EeAppMapIo *io);
+/// SIGHT_AT: the player's own or shared sight added at or removed from the tile (`a` shared, `flag` added).
+void ee_gamecpp_map_host_sight_at(void *player,
+                                  const EeAppMapIo *io);
 
 /// COUNT_CELL: the mini map's cell counted on or off.
 void ee_gamecpp_map_host_count_cell(const EeAppMapIo *io);

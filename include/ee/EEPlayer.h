@@ -326,18 +326,8 @@ public:
     // 0x11c10d (out of line; EEMap.cpp's range): the same player, or neither is at war with the other (EEPPlayerEvent;
     // provisional name)
     bool IsAlliedWith(EEPlayer* inPlayer);
-    // EEPPlayerEvent's (de)activation at a tile (provisional names)
-    void RemoveSharedSightAt(const EETileLocation& inLocation);
-    void AddSharedSightAt(const EETileLocation& inLocation);
-    // a tile's player references (the doppelganger manager follows them; provisional names)
-    void RemoveSharedSight(EETile* inTile);  // 0x164287 (also for the allies that share the line of sight)
-    void RemoveOwnSight(EETile* inTile);
-    void RemoveOwnSightAt(const EETileLocation& inLocation);
     void AddOffMapUnit(RTSUnit* inUnit);    // 0x162dab (a new EEWUnitsOffMapInfo for inUnit into mUnitsOffMap)
     void AddConstructionSite(EEComplexUnit* inUnit);
-    void AddSharedSight(EETile* inTile, long inX, long inY);  // 0x168120 (AddOwnSight, then the allies sharing the line of sight)
-    void AddOwnSight(EETile* inTile, long inX, long inY);  // 0x16820e (counts this player in at the tile)
-    void AddOwnSightAt(const EETileLocation& inLocation);
     void SetCivilizationPoints(long inEpoch) { this->mCivilization.SetPointsAndMax(inEpoch); }  // 0x16ab2f (mCivilization.SetEpoch)
     void SetEpoch(long inEpoch) { this->mTechnologies->SetEpoch(inEpoch); }            // 0x16addc (the tech tree's SetEpoch)
     void NoticeForeignUnit(EEUnit* inUnit);  // 0x16442b (mCombatState = 1 for a unit of a player other than 0)

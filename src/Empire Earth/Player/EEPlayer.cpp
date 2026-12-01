@@ -858,10 +858,6 @@ int32_t EEPPlayerEventList::Host(EeUnitsPlayerEventList* inList, void* inPlayer,
         return 0;
     case EE_UNITS_EVENTS_STOP_PING: gMiniMap->mB12185 = false;
         return 0;
-    case EE_UNITS_EVENTS_X_SIGHT_ON: thePlayer->AddSharedSightAt(EETileLocation(inEvent->x, inEvent->y));
-        return 0;
-    case EE_UNITS_EVENTS_X_SIGHT_OFF: thePlayer->RemoveSharedSightAt(EETileLocation(inEvent->x, inEvent->y));
-        return 0;
     case EE_UNITS_EVENTS_X_CELL_ON: ee_gamecpp_minimap_count_cell(gMiniMap, inEvent->x, inEvent->y, true);
         return 0;
     case EE_UNITS_EVENTS_X_CELL_OFF: ee_gamecpp_minimap_count_cell(gMiniMap, inEvent->x, inEvent->y, false);
