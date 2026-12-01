@@ -455,7 +455,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_ADD_EVENT: ObjectOf<EEPlayer>(inA)->mEvents.AddEvent(U2DPoint<long>(ObjectOf<EEUnit>(inB)->mTileX, ObjectOf<EEUnit>(inB)->mTileY), 2, ObjectOf<EEPlayer>(inA), (long)ioArgs->i[0], false); return 0;
     case EE_UNITS_GOAL_HOST_NEAREST_SITE: return Handle(reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(ee_units_player_body(ObjectOf<EEComplexUnit>(inA)->mPlayer, EE_UNITS_PLAYER_DO_NEAREST_SITE, (uint64_t)(int64_t)(uintptr_t)(void*)ObjectOf<EEComplexUnit>(inA), 0, 0, 0.0f))));
     case EE_UNITS_GOAL_HOST_CAN_PRODUCE: return ee_units_player_can_produce(ObjectOf<EEUnit>(inA)->mPlayer, ObjectOf<EEUnit>(inB)->mUnitClass->GetTechnology(), 0x20, 1, true, 3, NULL);
-    case EE_UNITS_GOAL_HOST_CAN_AFFORD_REPAIR: return ObjectOf<EEComplexUnit>(inA)->mPlayer->CanAffordRepair(ObjectOf<EEUnit>(inB), ObjectOf<EEComplexUnit>(inA), (unsigned long)ioArgs->i[0]);
+    case EE_UNITS_GOAL_HOST_CAN_AFFORD_REPAIR: return ee_units_player_econ(EEPlayerRefs(ObjectOf<EEComplexUnit>(inA)->mPlayer), EE_UNITS_ECON_CAN_AFFORD_REPAIR, ObjectOf<EEUnit>(inB), (int64_t)reinterpret_cast<uintptr_t>(ObjectOf<EEComplexUnit>(inA)), (unsigned long)ioArgs->i[0], 0, 0, 0, 0.0f, NULL) != 0;
     case EE_UNITS_GOAL_HOST_PAY: ee_units_player_pay(ObjectOf<EEPlayer>(inA), ObjectOf<EETechTreeNode>(inB), 0x20, ioArgs->f[0]); return 0;
     case EE_UNITS_GOAL_HOST_X_WONDER_CHAT: WonderStartedChat(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEUnit>(inB)); return 0;
     case EE_UNITS_GOAL_HOST_X_LOAD_CLASS_MEDIA: ee_units_player_rest(ObjectOf<EEComplexUnit>(inA)->mPlayer, EE_UNITS_PLAYER_REST_MEDIA_CHECK, (uint64_t)(ObjectOf<EEUnit>(inB)->mUnitClass->GetUnitType()), 0, 0); return 0;

@@ -3,7 +3,7 @@
 // (RTTI EEPPlayerHelper > FSPersistent; vtable 0x442288, tag 5). EEPPlayerHelper.cpp is 0x14b22d..0x14b7a5
 // (__FILE__ 0x4c17c0). sizeof 0x24 (CreateDefault's `new`). Names are provisional (the checksum key
 // names mLocalPlayerIndex). Player/tech round 9: no vtable (an EEPersistent: Load and Save are ee_game gamecpp
-// persist_parts.rs, matched on its tag by EEPersistentCall). Requires <vector>.
+// persist_parts.rs, matched on its tag by gamecpp persistent.rs). Requires <vector>.
 #ifndef EE_EEPPLAYERHELPER_H
 #define EE_EEPPLAYERHELPER_H
 

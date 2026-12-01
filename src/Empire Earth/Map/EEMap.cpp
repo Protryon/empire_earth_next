@@ -70,12 +70,6 @@ void EEMap::PlaceUnitOnGround(EEUnit* inUnit)
     ee_gamecpp_map_place_on_ground(static_cast<EEComplexUnit*>(inUnit));
 }
 
-// Returns whether the other player is this player or neither of the two is at war with the other
-// (out of line after its first user here)
-bool EEPlayer::IsAlliedWith(EEPlayer* inPlayer)
-{
-    return inPlayer == this || this->mEnemies[inPlayer->mPlayerID] == 0 && inPlayer->mEnemies[this->mPlayerID] == 0;
-}
 
 // ------------------------------------------------------------------------- round 9, lane B: the map's bodies' C++
 
@@ -141,15 +135,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpCliffFirst: return EETerrainTable::sCliffTable[a[0]]->mFirstTerrain;
     case O::MpCliffLast: return EETerrainTable::sCliffTable[a[0]]->mLastTerrain;
     // the units, the players, the mini map
-    case O::MpPlAlliedWith: return ((EEPlayer*)p)->IsAlliedWith((EEPlayer*)a[0]);
-    case O::MpAddSharedSight: ((EEPlayer*)p)->AddSharedSightAt(EETileLocation((long)a[0], (long)a[1]));
-        break;
-    case O::MpRemoveSharedSight: ((EEPlayer*)p)->RemoveSharedSightAt(EETileLocation((long)a[0], (long)a[1]));
-        break;
-    case O::MpAddOwnSight: ((EEPlayer*)p)->AddOwnSightAt(EETileLocation((long)a[0], (long)a[1]));
-        break;
-    case O::MpRemoveOwnSight: ((EEPlayer*)p)->RemoveOwnSightAt(EETileLocation((long)a[0], (long)a[1]));
-        break;
+
     case O::MpTileVecClear: ((std::vector<EETileCoordinate>*)p)->clear();
         break;
     case O::MpTileVecData: return P64(((std::vector<EETileCoordinate>*)p)->empty() ? NULL : &(*(std::vector<EETileCoordinate>*)p)[0].mX);

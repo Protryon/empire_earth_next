@@ -4,8 +4,9 @@
 // "EEHerd-SaveLoadData".
 // Port (the AI Thread cluster, round 2): the herd is Rust's whole (ee_sim::cp herd.rs): its members are the record
 // EeHerdFields the class derives from (the original's names and meanings; the units, the looks and a loaded game's
-// tiles are the record's Rust lists), every body Rust's over the herd's host (EEHerd.cpp ee_cp_herd_host). The class
-// keeps its vtable slots and the members its callers use, as forwarders.
+// tiles are the record's Rust lists), every body Rust's (with its world: herd_world.rs; EEHerd.cpp, the host, deleted
+// in player/tech round 10). The class keeps the members its callers use, as forwarders; IsAnimalOnMap is EEPlayer.cpp's
+// (beside the animal table's reads, ee_cp_animal_host).
 // Requires ee/EEAIArea.h.
 #ifndef EE_EEHERD_H
 #define EE_EEHERD_H
@@ -24,12 +25,10 @@ int32_t EESaveFilePrimitive(void* inFile, int32_t inOp, uint32_t inIndex, EeUnit
 
 class EEHerd : public EEAIArea, public EeHerdFields {
 public:
-    static const UString sData;             // "EEHerd-SaveLoadData" (guarded chain 0xa191a)
-
     EEHerd() { ee_cp_herd_construct_default(static_cast<void*>(this), this); }
     // 0xa19ff (ret 0xc): the player, the animal index (EEAnimal::Get), the herd id
     EEHerd(EEPlayer* inPlayer, long inAnimal, unsigned short inID) { ee_cp_herd_construct(static_cast<void*>(this), this, (uint64_t)(uintptr_t)inPlayer, inAnimal, inID); }
-    ~EEHerd();                      // +0x00 0xa1b1e (??_G 0xa19e3)
+    ~EEHerd() { ee_cp_herd_clear(this, this); ee_cp_herd_free(this); }   // +0x00 0xa1b1e (??_G 0xa19e3)
     // +0x08 0xa2775 (EEAIArea::Create, then unless a load the territory widened by a random margin; PickLeader) and
     // +0x20 (EETown's body, ICF-folded into 0xac203: a random hull point on the map): ee_cp_area_create and
     // ee_cp_area_random_point dispatch to the herd's (ee_sim::cp town_game.rs)

@@ -46,6 +46,7 @@ use super::effect_host::{
     ee_gamecpp_fx_storm_step_toward, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build,
     ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
 };
+use super::persistent::Pf;
 use super::{cptr, h, hd, hf, hp, O, P};
 
 // ---- the layout (ee_gfx effect_reads.rs EeGfxObjectLayout)
@@ -393,7 +394,7 @@ pub extern "C" fn ee_gamecpp_fw_register(complex_scale: u64, complex_frame: u64)
 // ---- the effects' file over an FSFile (each the FSFile call of that type)
 
 extern "C" fn file_is_open(context: *mut c_void) -> bool {
-    h(O::PsFileIsOpen, context as P, &[]) != 0
+    Pf(context as P).is_open()
 }
 extern "C" fn file_read_u32(context: *mut c_void, v: *mut u32) -> i32 {
     h(O::FwReadU32, context as P, &[v as usize as i64]) as i32
@@ -402,10 +403,10 @@ extern "C" fn file_read_i32(context: *mut c_void, v: *mut i32) -> i32 {
     h(O::FwReadI32, context as P, &[v as usize as i64]) as i32
 }
 extern "C" fn file_read_f32(context: *mut c_void, v: *mut f32) -> i32 {
-    h(O::PfReadF32, context as P, &[v as usize as i64]) as i32
+    Pf(context as P).read_f32(v) as i32
 }
 extern "C" fn file_read_bool(context: *mut c_void, v: *mut bool) -> i32 {
-    h(O::PfReadBool, context as P, &[v as usize as i64]) as i32
+    Pf(context as P).read_bool(v) as i32
 }
 extern "C" fn file_write_u32(context: *mut c_void, v: u32) -> i32 {
     h(O::FwWriteU32, context as P, &[cptr(&v)]) as i32
@@ -414,10 +415,10 @@ extern "C" fn file_write_i32(context: *mut c_void, v: i32) -> i32 {
     h(O::FwWriteI32, context as P, &[cptr(&v)]) as i32
 }
 extern "C" fn file_write_f32(context: *mut c_void, v: f32) -> i32 {
-    h(O::PfWriteF32, context as P, &[cptr(&v)]) as i32
+    Pf(context as P).write_f32(v) as i32
 }
 extern "C" fn file_write_bool(context: *mut c_void, v: bool) -> i32 {
-    h(O::PfWriteBool, context as P, &[cptr(&v)]) as i32
+    Pf(context as P).write_bool(v) as i32
 }
 
 fn file(context: *mut c_void) -> EeGfxEffectFile {

@@ -264,7 +264,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_E_SPEC_FILE_NAME: GA_SPEC->SetFile(GA_A->mFileName); return 0;
     case EE_SCREENS_GAH_E_LOAD: return ee_gamecpp_ps_load_saved_game_file(&(*GA_SPEC), true, true, true) != 0;
     case EE_SCREENS_GAH_E_TEXT_NAME: GA_A->mFileName = GetSaveTextName(UString("EEQuickSave") + GA_A->mName, true); return 0;
-    case EE_SCREENS_GAH_E_WRITE: WriteSaveGame(GA_A->mFileName, TMGetTime(), *static_cast<FSMemoryFile*>(p), *static_cast<FSMemoryFile*>(p)); return 0;
+    case EE_SCREENS_GAH_E_WRITE: ee_gamecpp_ps_write_save(&GA_A->mFileName, TMGetTime(), static_cast<FSFile*>(static_cast<FSMemoryFile*>(p)), static_cast<FSFile*>(static_cast<FSMemoryFile*>(p))); return 0;
     case EE_SCREENS_GAH_E_OPEN: return GA_SPEC->Open(kFileAccessWrite) == 0;
     case EE_SCREENS_GAH_E_SAVE_INTO: static_cast<FSMemoryFile*>(p)->Save(*reinterpret_cast<FSFileSpec*>(i[1])); return 0;
     case EE_SCREENS_GAH_E_CLOSE: GA_SPEC->Close(); return 0;

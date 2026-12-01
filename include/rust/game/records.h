@@ -15,6 +15,7 @@
 #include "lle/GERectangle.h"
 #include "lle/GETransformation.h"
 #include "lle/GEQuaternion.h"
+#include "lle/UString.h"
 
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
@@ -23,6 +24,7 @@ static_assert(sizeof(GE3DPlane) == sizeof(EeGe3DPlane) && alignof(GE3DPlane) == 
 static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(GETransformation) == alignof(EeGeTransformation), "GETransformation is its Rust mirror EeGeTransformation");
 static_assert(sizeof(GEQuaternion) == sizeof(EeGeQuaternion) && alignof(GEQuaternion) == alignof(EeGeQuaternion), "GEQuaternion is its Rust mirror EeGeQuaternion");
 static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
+static_assert(sizeof(UString) == sizeof(EeUStringObj) && alignof(UString) == alignof(EeUStringObj), "UString is its Rust mirror EeUStringObj");
 
 /// The mini map's Rust half.
 struct EeAppMiniMap;
@@ -945,6 +947,24 @@ struct EeScreensCommandUnitsObjects {
   void *mListener;
   void *mModel;
   void *mTexture;
+};
+
+/// `EEPSaveGameHeader`'s strings and numbers, its first base (player/tech round 10; the class has no vtable, so the
+/// record is at the header's address). The game options, media strings and chunk tags are C++ members after it.
+struct EeGameSaveHeaderFields {
+  /// "Load game name"
+  UString mName;
+  /// "Load game description"
+  UString mDescription;
+  unsigned long mMajorVersion;
+  /// (LoadHeader: major 0 with minor < 0xc5 is too old)
+  unsigned long mMinorVersion;
+  UString mPlayerNames;
+  UString mDate;
+  unsigned long mL4E4;
+  /// (3)
+  unsigned long mNumPlayers;
+  unsigned long mChecksum;
 };
 
 #endif  // EE_RUST_GAME_RECORDS_H

@@ -303,7 +303,7 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
         return 0;
     case EE_SCREENS_SELTX_REMOVE_KILLED: ee_rts_player_remove_killed_units(P(p));
         return 0;
-    case EE_SCREENS_SELTX_RELEASE_PENDING: P(p)->ReleasePendingUnits();
+    case EE_SCREENS_SELTX_RELEASE_PENDING: ee_rts_eeplayer_release_pending_units(P(p), P(p)->mGroupLists);
         return 0;
     case EE_SCREENS_SELTX_FOPEN_W: return S(p)->FOpen("w");
     case EE_SCREENS_SELTX_FOPEN_R: return S(p)->FOpen("r");

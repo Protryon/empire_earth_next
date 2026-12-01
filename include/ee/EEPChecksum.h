@@ -3,7 +3,7 @@
 // (RTTI EEPChecksum > ESChecksum, FSPersistent@0x18; vtables 0x442254 (ESChecksum: the dtor) and 0x442234
 // (FSPersistent, tag 1)). EEPChecksum.cpp starts at 0x149c3c (three class static keys, guard byte 0x531a28).
 // Player/tech round 9: no vtable (an EEPersistent, then the checksum set; Load and Save are ee_game gamecpp
-// persist_parts.rs, matched on its tag by EEPersistentCall). Requires lle/LowLevelEngine.h (ESChecksum).
+// persist_parts.rs, matched on its tag by gamecpp persistent.rs). Requires lle/LowLevelEngine.h (ESChecksum).
 #ifndef EE_EEPCHECKSUM_H
 #define EE_EEPCHECKSUM_H
 #include "rust/game/records.h"

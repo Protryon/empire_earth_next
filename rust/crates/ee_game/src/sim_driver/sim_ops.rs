@@ -336,7 +336,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             };
             0
         }
-        O::DmActiveUnitId => unit_id(gc::h(gc::O::PwComplexOfSavedId, 0, &[a[0] as u32 as i64]) as usize),
+        O::DmActiveUnitId => unit_id(crate::rts::units::ee_rts_unit_resolve(a[0] as u32) as usize),
         O::DmGoalOos => {
             let goal = p as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
             // SAFETY: a live goal (EEUnitGoal::GetOutOfSynchChecksum's call)

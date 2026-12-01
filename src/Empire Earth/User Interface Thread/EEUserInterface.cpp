@@ -2205,8 +2205,6 @@ extern "C" void ee_screenscpp_player_refresh_town_groups(uint32_t inPlayer)
 { ee_units_player_refresh_town_groups(gWorld.mPlayers[inPlayer]); }
 extern "C" void ee_screenscpp_world_options_set_map_type(EeScreensShimText inName)
 { gWorld.mGameOptions.mMapType = EEShimText(inName); }
-extern "C" int32_t ee_screenscpp_header_load_file(uintptr_t inHeader, uintptr_t inFile)
-{ return (int32_t)reinterpret_cast<EEPSaveGameHeader*>(inHeader)->LoadFromFile(*reinterpret_cast<FSFile*>(inFile)); }
 extern "C" void ee_screenscpp_server_set_humans(uint32_t inHumans)
 { static_cast<EEServer*>(gCommunications)->SetNumHumanPlayers(inHumans); }
 extern "C" void ee_screenscpp_server_set_multiplayer(bool inMultiplayer)
