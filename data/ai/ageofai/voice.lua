@@ -112,6 +112,18 @@ function M.step(view, memory)
                 end
             elseif ans ~= v.line then
                 -- a small model says the same thing again and again: keep the chat free of copies
+                if v.pending_human ~= nil then
+                    v.history = v.history or {}
+                    local mem = tonumber(S.llm_memory or 0) or 0
+                    if mem > 0 then
+                        v.history[#v.history + 1] = "Human: " .. tostring(v.pending_human)
+                        v.history[#v.history + 1] = "AI: " .. tostring(ans)
+                        while #v.history > mem * 2 do
+                            table.remove(v.history, 1)
+                        end
+                    end
+                    v.pending_human = nil
+                end
                 v.line = ans
                 v.answered = (v.answered or 0) + 1
                 v.fails = 0
@@ -143,8 +155,16 @@ function M.step(view, memory)
         local text, player = ai.chat()
         if text ~= nil and (player or 0) == 1 and text ~= "" then
             v.talk = (v.talk or 0) + 1
-            v.seq = ai.llm("The human said: \"" .. tostring(text) .. "\". Answer in one short line.",
-                           system_prompt(memory)) or v.seq
+            v.history = v.history or {}
+            local mem = tonumber(S.llm_memory or 0) or 0
+            local prompt = "The human said: \"" .. tostring(text) .. "\". Answer in one short line."
+            if mem > 0 and #v.history > 0 then
+                prompt = "Recent chat:\n" .. table.concat(v.history, "\n") .. "\n" .. prompt
+            end
+            v.seq = ai.llm(prompt, system_prompt(memory)) or v.seq
+            if v.seq ~= nil and v.seq ~= 0 then
+                v.pending_human = tostring(text)
+            end
             return
         end
     end
