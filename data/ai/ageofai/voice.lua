@@ -234,7 +234,9 @@ function M.decide(memory, key, question, default, human)
     local d = v.dec[key]
     if d == nil then
         local now = (ai.time ~= nil and ai.time()) or 0
-        local seq = ai.llm(question, "Answer with exactly ACCEPT or REJECT, nothing else. You are the computer player; the game's rules bind you.")
+        local role = S.llm_equal and "a player" or "the computer player"
+        local seq = ai.llm(question, "Answer with exactly ACCEPT or REJECT, nothing else. You are " .. role ..
+            "; the game's rules bind you.")
         v.dec[key] = {t = now, seq = seq or 0}
         return nil
     end
