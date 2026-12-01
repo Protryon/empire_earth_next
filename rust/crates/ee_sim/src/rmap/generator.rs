@@ -277,6 +277,24 @@ pub fn aoi_land(map: &mut Map) {
                         }
                     }
                 }
+                // open sea: an inner ring of small islands (upstream mg_layout archipelago)
+                let inner = (all.len() / 6).clamp(1, 4);
+                let small = (e * 0.06).min(e * 0.14);
+                let a0 = 2.1 * aoi_hash(0, 0, map.s.seed ^ 0xA01F_0099);
+                let turn = if inner <= 1 { 0.0 } else { 6.2831853 / inner as f32 };
+                let (tc, ts) = (turn.cos(), turn.sin());
+                let mut ac = a0.cos();
+                let mut asin = a0.sin();
+                for _ in 0..inner {
+                    let ix = e * 0.5 + e * 0.22 * ac;
+                    let iy = e * 0.5 + e * 0.22 * asin;
+                    if ix > small && iy > small && ix < e - small && iy < e - small {
+                        blobs.push(AoiBlob { cx: ix, cy: iy, rx: small, ry: small, bite: false });
+                    }
+                    let nac = ac * tc - asin * ts;
+                    asin = asin * tc + ac * ts;
+                    ac = nac;
+                }
             }
             // the donut: one wide continent round a central sea, the starts kept on the ring
             4 => {
