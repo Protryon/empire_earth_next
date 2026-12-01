@@ -13,7 +13,6 @@
 
 // the forwards' Rust calls, renamed before the headers declare them
 #define ee_won_btn_call TR_btn_call
-#define ee_won_msbtn_call TR_msbtn_call
 #define ee_won_shell_op TR_shell_op
 #define ee_won_multi_call TR_multi_call
 #define ee_won_mhead_call TR_mhead_call
@@ -26,8 +25,6 @@
 #define ee_won_input_call TR_input_call
 #define ee_won_text_call TR_text_call
 #define ee_won_tree_call TR_tree_call
-#define ee_won_wonbtn_call TR_wonbtn_call
-#define ee_won_wonbtn_set_state TR_wonbtn_set_state
 #define ee_won_split_call TR_split_call
 #define ee_won_pane_call TR_pane_call
 #define ee_won_scroller_call TR_scroller_call
@@ -90,7 +87,6 @@ static bool ShellArray(uint32_t op)
 }
 extern "C" {
 ptrdiff_t TR_btn_call(const EeWonButton* o, EeWonBtnCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Btn, o, (uint32_t)c, a, b, d); return 0; }
-ptrdiff_t TR_msbtn_call(const EeWonMsButton* o, EeWonMsBtnCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::MsBtn, o, (uint32_t)c, a, b, d); return 0; }
 ptrdiff_t TR_shell_op(const EeWonShell* o, EeWonShellOp c, ptrdiff_t a, ptrdiff_t b) { Log(F::Shell, o, (uint32_t)c, a, b); return 0; }
 ptrdiff_t TR_multi_call(const EeWonMulti* o, EeWonMultiCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Multi, o, (uint32_t)c, a, b, d); return 0; }
 ptrdiff_t TR_mhead_call(const EeWonMHead* o, EeWonMHeadCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::MHead, o, (uint32_t)c, a, b, d); return 0; }
@@ -103,8 +99,6 @@ ptrdiff_t TR_list_call(const EeWonList* o, EeWonListCall c, ptrdiff_t a, ptrdiff
 ptrdiff_t TR_input_call(const EeWonInput* o, EeWonInputCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Input, o, (uint32_t)c, a, b, d); return 0; }
 ptrdiff_t TR_text_call(const EeWonText* o, EeWonTextCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Text, o, (uint32_t)c, a, b, d); return 0; }
 ptrdiff_t TR_tree_call(const EeWonTree* o, EeWonTreeCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Tree, o, (uint32_t)c, a, b, d); return 0; }
-ptrdiff_t TR_wonbtn_call(const EeWonWonButton* o, EeWonWbCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d, ptrdiff_t e) { Log(F::WonBtn, o, (uint32_t)c, a, b, d, e); return 0; }
-void TR_wonbtn_set_state(const EeWonWonButton* o, int32_t s, void* i, int32_t c, void* f, bool k) { Log(F::WonBtnState, o, 0, s, (intptr_t)i, c, (intptr_t)f, k); }
 ptrdiff_t TR_split_call(const EeWonSplitter* o, EeWonSplitCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Split, o, (uint32_t)c, a, b, d); return 0; }
 ptrdiff_t TR_pane_call(const EeWonScrollPane* o, EeWonPaneCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d)
 {
