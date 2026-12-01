@@ -62,6 +62,10 @@ fn h(op: Op, a: isize, b: isize, c: isize) -> isize {
     let f = match WORLD_HOST.with(|h| h.get()) {
         Some(f) => f,
         None => {
+            // the rows' shells are Rust-made in the game (R6 WON round 52: RustRow and RustTextRow went)
+            if op == Op::RowShellNew {
+                return ee_won_gui::compmade::new_row_item(a as *mut rowobj::EeWonRow, b != 0);
+            }
             // the game's: the widget ops are the widgets' Rust objects (no control: a row's ops name their list)
             if let Some(r) = text_row_op(op, a, b, c) {
                 return r;

@@ -601,6 +601,13 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one compmade.rs made
         return unsafe { crate::compmade::free_text_item(p as *mut c_void) };
     }
+    // a menu item, component item or lobby row (R6 WON round 52)
+    // SAFETY: as above
+    let k = unsafe { (*p).kind };
+    if crate::compmade::is_list_item_kind(k) {
+        // SAFETY: one compmade.rs made, of that kind
+        return unsafe { crate::compmade::free_list_item(p as *mut c_void, k) };
+    }
     // a lobby adapter row (R6 WON round 52)
     // SAFETY: as above
     if unsafe { (*p).kind } == crate::compmade::EE_WON_RC_ADAPTER_ROW {

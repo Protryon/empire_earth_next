@@ -120,8 +120,6 @@ typedef Image RawImage;
 class SelectionColor;
 class DisplayContext;
 struct FontDescriptor;
-class ListItem;
-class TextListItem;
 class ChildLayoutInstructionBase;
 class Container;
 class ComponentConfig;
@@ -697,6 +695,8 @@ template<class C> ComponentConfig* NewConfigOf() { return new C; }
 ComponentConfig* CfgNewOfKind(EeWonCfgKind); // a config of a kind (WindowManager.cpp)
 template<EeWonCfgKind K> ComponentConfig* NewConfigOf() { return CfgNewOfKind(K); }
 template<class T> Component* NewComponentOf() { return new T; }
+// a Rust-made class's allocator (its config's factory)
+template<EeWonMadeClass K> Component* NewMadeOf() { return (Component*)ee_won_comp_made_new(K, 0); }
 
 
 // Exception record (0x1c bytes); the implicit copy and destructor are the original's helpers.
@@ -764,18 +764,6 @@ public:
     virtual bool HandleValueInstruction(ConfigParser* inParser, const std::string& inKey, StringParser& inValue);
     virtual bool PostParse(ConfigParser* inParser);
     EeWonLobbyConf* mConf;
-};
-
-// one item of a list (0x18 bytes: TextListItem's members start at +0x18; vtable 0x84dba4, 14 slots; the inline
-// bodies are the COMDATs EELobbyConnectDialog.cpp keeps, 0x290bb4..0x290bc4)
-// ListItem's members (mSelected, mSelectable, mTop, mWidth, mHeight) are the record EeWonListItemRec (records.rs)
-class ListItem : public RefCount, public EeWonListItemRec {
-protected:
-    virtual ~ListItem() {} // protected inline destructor
-public:
-    ListItem() : EeWonListItemRec{false, true, EeWonListItemKind::Base, 0, 0, 0} {} // unselected, selectable, zero place
-    // (the virtuals of ListItem and its subclasses, Paint .. MouseUp, are itemobj.rs's by the item's kind, mKind:
-    // R6 WON GUI round 43)
 };
 
 // the root of the lobby's components (runs the popups and modal dialogs; RTTI WONAPI::RootContainer; its base
@@ -1318,58 +1306,6 @@ inline SmartPtr<RawImage> ImageTransparent(RawImage* i,DWORD c) { return i==NULL
 inline SmartPtr<NativeImage> MultiImageDecoder::Decode(DisplayContext* c,const char* p) { return WONImageAdopt<NativeImage>(this->Run(EeWonImgDecoderRun::Decode,c,p)); }
 inline SmartPtr<RawImage> MultiImageDecoder::DecodeRaw(const char* p) { return WONImageAdopt<RawImage>(this->Run(EeWonImgDecoderRun::DecodeRaw,NULL,p)); }
 
-// TextListItem's mColor (a long, now 32 bits everywhere) is the record EeWonTextListItemRec (records.rs)
-class TextListItem : public ListItem, public EeWonTextListItemRec {
-public:
-    TextListItem() : EeWonTextListItemRec{-1} { this->mKind=EeWonListItemKind::Text; }
-    TextListItem(const GUIString& text) : EeWonTextListItemRec{-1}, mText(text) { this->mKind=EeWonListItemKind::Text; } // inline (used by the menu constructor at 0x2fcd54..0x2fcd7a)
-    TextListItem(const GUIString& inText, Image* inImage) : EeWonTextListItemRec{-1}, mText(inText), mImage(inImage) { this->mKind=EeWonListItemKind::Text; }
-    TextListItem(const GUIString& inText, Font* inFont) : EeWonTextListItemRec{-1}, mText(inText), mFont(inFont) { this->mKind=EeWonListItemKind::Text; }
-    virtual ~TextListItem() {}              // explicit inline destructor
-    GUIString mText;                        // +18
-    SmartPtr<Font> mFont;                   // +20
-    SmartPtr<Image> mImage;                 // +24
-};
-// RustRow and RustTextRow (R6 WONLobby round 16): list rows whose own members and virtuals are another crate's Rust
-// object (rust/crates/ee_won_gui/src/rowobj.rs: the row kind's call table and its state; the lobby's rows are
-// ee_won_lobby's rows.rs). The text row keeps TextListItem's members, which the lists and the rows' ops read.
-class RustRow : public ListItem {
-public:
-    explicit RustRow(EeWonRow* r) : mRow(r) { this->mKind=EeWonListItemKind::RustRow; }
-    virtual ~RustRow() { ee_won_row_free(this->mRow); }
-    EeWonRow* mRow;
-};
-class RustTextRow : public TextListItem {
-public:
-    explicit RustTextRow(EeWonRow* r) : mRow(r) { this->mKind=EeWonListItemKind::RustTextRow; }
-    virtual ~RustTextRow() { ee_won_row_free(this->mRow); }
-    EeWonRow* mRow;
-};
-
-// MenuItem (0x38 bytes, allocated at 0x2fd49c): TextListItem (0x28) base.
-// Constructor and implicit destructor out of line.
-// MenuItem's mMenuId and mDisabled are the record EeWonMenuItemRec (records.rs)
-class MenuItem : public TextListItem, public EeWonMenuItemRec {
-public:
-    // Implicit virtual destructor (0x2fcde0)
-    // an enabled menu item with the text and menu id 0 (its listener, never set, went: R6 WON GUI round 43)
-    MenuItem(const GUIString& text) : TextListItem(text), EeWonMenuItemRec{0, false} { this->mKind = EeWonListItemKind::Menu; }
-    SmartPtr<Component> mSubMenu;            // +28 (a Rust-made popup menu)
-};
-// a popup menu (Rust-made, R6 WON GUI round 51), its items and separators (WindowManager.cpp)
-Component* WONNewPopupMenu();
-MenuItem* WONMenuAddItem(Component* m,const GUIString& t,NativeImage* icon,int id);
-void WONMenuAddSeparator(Component* m);
-// ComponentListItem (WONLobbyComponentListItem.h until R6 WON GUI round 37): 0x20 bytes, vtable 0x0084df70: ListItem (0x18) + owned component at +0x18 + sizable flag at +0x1c.
-// ComponentListItem's mIsSizable is the record EeWonCompListItemRec (records.rs)
-class ComponentListItem : public ListItem, public EeWonCompListItemRec {
-protected:
-    ~ComponentListItem() {} // explicit destructor, at 0x006fdaa0: its component released
-public:
-    ComponentListItem(Component* component,bool sizable=false,bool selectable=false)
-        :EeWonCompListItemRec{sizable},mComponent(component) { this->mKind=EeWonListItemKind::Component; this->mSelectable=selectable; }
-    SmartPtr<Component> mComponent; //18
-};
 
 // ScrollArea, ListArea, MultiListArea, TreeArea and PopupMenu (R6 WON GUI round 51) are Rust-made (compmade.rs
 // new_list_area: ee_won_comp_made_new), their members in the made component as the classes laid them out; the
@@ -1390,34 +1326,12 @@ enum { KEYMOD_SHIFT=0x0001,KEYMOD_ALT=0x0002,KEYMOD_CTRL=0x0004 };
 // decoded (ee_won's plaintext.rs). There are no links, so no history: back, forward and stop stay disabled.
 // R6 WON round 34: the Rust record (rust/crates/ee_won_gui/src/browserobj.rs) holds the font size, the background
 // flag, the location and (round 40) the scroller and runs every method; the view stays a C++ member its host sets.
-class BrowserComponent : public Container {
-public:
-    BrowserComponent();
-    virtual ~BrowserComponent();
-    void SetTransparent(bool t) { this->BCall(EeWonBrowserCall::SetTransparent,t); }
-    void SetScroller(Component* s) { this->BCall(EeWonBrowserCall::SetScroller,(intptr_t)s); }
-    void SetFontSize(HTMLFontSize size) { this->BCall(EeWonBrowserCall::SetFontSize,size); }
-    void Reset() { this->BCall(EeWonBrowserCall::Reset); } // empties the view
-    void Refresh() { this->BCall(EeWonBrowserCall::Refresh); } // shows the current location again
-    void Stop() {}
-    void Back() {}
-    void Forward() {}
-    bool StopButtonEnabled() { return false; }
-    bool BackButtonEnabled() { return false; }
-    bool ForwardButtonEnabled() { return false; }
-    bool FindStr(const GUIString&,bool=true,bool=false) { return false; }
-    // a file's text; a web address as text
-    void Go(const GUIString& l,bool=false,bool=false,int=-1) { this->BCall(EeWonBrowserCall::Go,(intptr_t)l.mData->mText,l.length()); }
-    // the readable ones of two page files, with a blank line between (the MOTD's and the terms of use's pages)
-    void ShowFiles(const std::string& inFirst,const std::string& inSecond,bool inSkipFirstCharIfText)
-    { this->BCall(EeWonBrowserCall::ShowFiles,(intptr_t)inFirst.data(),(intptr_t)inFirst.size(),(intptr_t)inSecond.data(),(intptr_t)inSecond.size(),inSkipFirstCharIfText); }
-    const GUIString& GetCurStatus() { return gEmptyGUIString; } // (never set)
-    SmartPtr<Component> mHTMLView; // a Rust-made TextArea (the scroller is the Rust record's)
-    EeWonBrowser* mRust;
-private:
-    intptr_t BCall(EeWonBrowserCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0,intptr_t d=0,intptr_t e=0)
-    { return ee_won_browser_call(this->mRust,c,a,b,cc,d,e); }
-};
+// The browser is Rust-made since R6 WON round 52 (compmade.rs new_browser: `mHTMLView` and its Rust record in the
+// made tail); the C++ calls its Rust record by the component: Go (a file's text, a web address as text) and
+// ShowFiles (the readable ones of two page files, with a blank line between: the MOTD's and the terms of use's pages).
+inline void WONBrowserGo(Component* b,const GUIString& l) { ee_won_browser_call(ee_won_browser_made(b),EeWonBrowserCall::Go,(intptr_t)l.mData->mText,l.length(),0,0,0); }
+inline void WONBrowserShowFiles(Component* b,const std::string& f,const std::string& s,bool skip)
+{ ee_won_browser_call(ee_won_browser_made(b),EeWonBrowserCall::ShowFiles,(intptr_t)f.data(),(intptr_t)f.size(),(intptr_t)s.data(),(intptr_t)s.size(),skip); }
 
 // Component's fonts: the root window's (ComponentLifetime.cpp until R6 WON GUI round 46)
 inline SmartPtr<Font> Component::GetFont(const FontDescriptor& d) { return this->GetRoot()->GetFont(d); }
@@ -1438,18 +1352,14 @@ inline Background::Background(Component* c) : EeWonBackgroundRec{-1, -1, true, f
 #define EE_WON_P sizeof(void*)
 EE_WON_AT(Container, mCt, EE_WON_COMPONENT_SIZE - EE_WON_P)
 EE_WON_AT(RootContainer, mWindow, EE_WON_ROOT_WINDOW_AT)
-EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem, mFont, EE_WON_TEXT_ITEM_TEXT_AT + EE_WON_P)
-EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)
-EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(Window, mFontMap, EE_WON_WINDOW_FONT_MAP_AT) EE_WON_AT(Window, mManager, EE_WON_WINDOW_MANAGER_AT) EE_WON_AT(WindowManager, mColorScheme, EE_WON_WM_SCHEME_AT) EE_WON_AT(WindowManager, mImageDecoder, EE_WON_WM_DECODER_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
+EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(Window, mFontMap, EE_WON_WINDOW_FONT_MAP_AT) EE_WON_AT(Window, mManager, EE_WON_WINDOW_MANAGER_AT) EE_WON_AT(WindowManager, mColorScheme, EE_WON_WM_SCHEME_AT) EE_WON_AT(WindowManager, mImageDecoder, EE_WON_WM_DECODER_AT)
 EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, mComponent, EE_WON_BACKGROUND_IMAGE_AT + EE_WON_P)
-EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT) EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P)
+EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT)
 EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
 static_assert(sizeof(SmartPtr<Font>) == EE_WON_P && sizeof(SelectionColor) == sizeof(EeWonSelColor) && sizeof(Container) == EE_WON_COMPONENT_SIZE,
               "the members' sizes (records.rs)");
 static_assert(StandardColor_Text == 14, "msbtnobj.rs SYS_TEXT");
 static_assert(StandardColor_ToolTipBack == EE_WON_TIP_COLOR_BACK && StandardColor_ToolTipText == EE_WON_TIP_COLOR_TEXT, "tipobj.rs colours");
-EE_WON_AT(ListItem, mSelected, EE_WON_LIST_ITEM_AT) EE_WON_AT(TextListItem, mColor, EE_WON_TEXT_LIST_ITEM_AT)
-EE_WON_AT(MenuItem, mMenuId, EE_WON_MENU_ITEM_AT) EE_WON_AT(ComponentListItem, mIsSizable, EE_WON_COMP_LIST_ITEM_AT)
 EE_WON_AT(Background, mColor, EE_WON_BACKGROUND_AT)
 static_assert(sizeof(WONRectangle) == sizeof(EeWonRect), "the rectangles (compobj.rs)");
 #pragma clang diagnostic pop

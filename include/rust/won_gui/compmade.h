@@ -120,6 +120,9 @@ enum class EeWonMadeClass : uint32_t {
   ImageButton = 55,
   /// `RootContainer` (R6 WON round 52): a container, `mWindow` and its Rust root (`mRootObj`) in the tail
   Root = 63,
+  /// `BrowserComponent` (R6 WON round 52): a container, `mHTMLView` (held) and its Rust record (`mRust`) in the
+  /// tail, its layer
+  Browser = 73,
 };
 
 /// What the C++ asks of a Rust-made text area (R6 WON GUI round 50: TextArea has no view).
@@ -174,6 +177,12 @@ extern "C" {
 /// it: a Button and a TabBar are Components, a TabBar a Container, a LayoutPoint a Component).
 bool ee_won_comp_made_is(const void *c,
                          EeWonMadeClass class_);
+
+/// A Rust-made browser's Rust record (NULL for any other component).
+EeWonBrowser *ee_won_browser_made(const void *c);
+
+/// A Rust-made browser's view (`mHTMLView`, a Rust-made text area; NULL for any other component).
+void *ee_won_browser_made_view(const void *c);
 
 /// `new RootContainer(window)` for the game's `Window` (no reference yet).
 void *ee_won_comp_made_root(void *window);
@@ -279,6 +288,21 @@ ptrdiff_t ee_won_input_made_set(void *c,
 /// `new NetworkAdapterListItem(host)`: a selectable multi-column row (its Rust row, no cells) holding the adapter's
 /// host address; no reference to it yet.
 void *ee_won_adapter_row_new(int32_t host);
+
+/// `WONNewPopupMenu` (0x2fd150): the Rust-made menu over its popup background (the MS popup shell).
+void *ee_won_popup_menu_new();
+
+/// `WONMenuAddItem` (0x2fd480): a menu item with the text (`const GUIString*`), icon and menu id, the menu fitted to
+/// its items; then `mSelectable = selectable` (the lobby's title rows are not). The menu holds the item.
+void ee_won_popup_menu_add_item(const void *menu,
+                                const void *text,
+                                ptrdiff_t icon,
+                                int32_t id,
+                                bool selectable);
+
+/// `WONMenuAddSeparator` (0x2fd8b0): a separator line as a sizable, unselectable component item, the menu fitted to
+/// its items (at least 100 pixels wide).
+void ee_won_popup_menu_add_separator(const void *menu);
 
 }  // extern "C"
 
