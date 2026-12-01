@@ -71,6 +71,24 @@ pub enum EeWonCfgArg {
     Background = 11,
     /// `&fr` (a `WONFrame*`, laid out as shell_won.rs's `EeWonFrameIn`: the image borrowed).
     Frame = 12,
+    /// `snd.get()` (a `Sound*`; R6 WON round 52: the frame's slots for the setters and ops moved to cfggame.rs).
+    Sound = 13,
+    /// `cur.get()` (a `Cursor*`).
+    Cursor = 14,
+    /// `&i[0]` (twelve ints).
+    IntsAt = 15,
+    /// `&ni`.
+    IntCountAt = 16,
+    /// `&c[0]` (two `Component*`).
+    CompsAt = 17,
+    /// `&nc`.
+    CompCountAt = 18,
+    /// `&lay` (a SmartPtr: one pointer).
+    LayAt = 19,
+    /// `&raw` (a SmartPtr).
+    RawAt = 20,
+    /// `&child` (a SmartPtr).
+    ChildAt = 21,
 }
 
 /// The Rust function a forward called (its object the registry's of the component).

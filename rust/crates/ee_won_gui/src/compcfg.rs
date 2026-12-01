@@ -313,6 +313,8 @@ pub struct EeWonCfgAt {
     pub refs: usize,
     pub params: usize,
     pub scheme: usize,
+    /// The image filter's `mRawImage` (a SmartPtr; R6 WON round 52)
+    pub raw_image: usize,
 }
 
 static CFG_AT: std::sync::Mutex<Option<EeWonCfgAt>> = std::sync::Mutex::new(None);
