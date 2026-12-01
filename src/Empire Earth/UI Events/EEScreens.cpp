@@ -214,23 +214,6 @@ extern "C" bool ee_screenscpp_hk_location_at()
 extern "C" void ee_screenscpp_hk_tile_at(long* inX, long* inY)
 { gWorld.mMap->GetTileAt(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter()), *inX, *inY); }
 
-// ---- the chat log (chat_log.rs): its C++ entry points are inline (ee/EEUIEChatLogEvents.h); a saved game's reads
-// and writes
-
-#define CL_FILE(x) (*reinterpret_cast<FSFile*>(x))
-extern "C" int32_t ee_screenscpp_cl_read_ulong(uintptr_t inFile, unsigned long* inValue)
-{ return (int32_t)CL_FILE(inFile).Read(*inValue); }
-extern "C" int32_t ee_screenscpp_cl_read_string(uintptr_t inFile)
-{ return (int32_t)EEScratch<UWideString>(kScratchChatLogString).Load(CL_FILE(inFile)); }
-extern "C" int32_t ee_screenscpp_cl_read_colour(uintptr_t inFile)
-{ return (int32_t)EEScratch<GEColor>(kScratchChatLogColour).Load(CL_FILE(inFile)); }
-extern "C" int32_t ee_screenscpp_cl_write_ulong(uintptr_t inFile, uint32_t inValue)
-{ return (int32_t)CL_FILE(inFile).Write(EEScratch<unsigned long>(kScratchChatLogValue) = inValue); }
-extern "C" int32_t ee_screenscpp_cl_write_string(uintptr_t inFile, EeScreensShimText inText)
-{ return (int32_t)EEShimText(inText).Save(CL_FILE(inFile)); }
-extern "C" int32_t ee_screenscpp_cl_write_colour(uintptr_t inFile)
-{ return (int32_t)EEScratch<GEColor>(kScratchChatLogColour).Save(CL_FILE(inFile)); }
-
 // ---- the civilization builder's (civ_builder.rs): inForm is the builder's form or one of its dialogs
 
 // ---- the camera, scroll and zoom events' (camera.rs): inForm is the main game form or the scenario editor's
@@ -238,10 +221,6 @@ extern "C" int32_t ee_screenscpp_cl_write_colour(uintptr_t inFile)
 // ---- the diplomacy form's (diplomacy.rs): inForm is the diplomacy form
 
 // player inIndex's IsHuman() (a virtual; hud_views.rs diplomacy_player reads the rest)
-extern "C" bool ee_screenscpp_player_is_human(uint32_t inIndex)
-{
-    return gWorld.GetPlayer(inIndex)->IsHuman();
-}
 
 // a record message (gamecpp mrecord.rs ee_screenscpp_ga_record) to the local input: the input's result (the sends
 // of the screens', the HUD's and the mouse modes' hosts are ee_game hud_sends.rs')
@@ -253,7 +232,6 @@ extern "C" int64_t ee_screenscpp_send_local(void* inMessage)
 // ---- the post-game summary's (post_game.rs): inForm is the summary's form (25)
 
 // the post-game line graph's x values: the game's time (ee_screens post_game_ffi.rs ee_screens_pgs_format)
-extern "C" uint32_t ee_screenscpp_game_time() { return (uint32_t)gPhysics->GetGameTime(); }
 
 // ---- the civilization choice form's (civ_choice.rs): the form 35 by the manager, or the event's form
 
@@ -569,13 +547,6 @@ extern "C" void ee_screenscpp_disp_game_size(uint32_t inPercent, bool inWindowed
 // ---- the screens' read view (ee_screens game_view.rs): a group's values (EE_SCREENS_VIEW_*) or texts
 // (EE_SCREENS_VIEW_TEXTS_*) at the moment of the read; every pointer checked (the cases they replace were not)
 
-// the player of a view's argument (an index, or the current player); NULL for none
-static EEPlayer* EEScreensViewPlayer(uint32_t inArg)
-{
-    unsigned long theIndex = inArg == EE_SCREENS_VIEW_CURRENT ? (unsigned long)gWorld.mCurrentPlayer : inArg;
-    return theIndex < 17 ? gWorld.GetPlayer(theIndex) : NULL;
-}
-
 // (the read views' fills, the original's ee_screenscpp_game_view and _game_texts, are Rust's over the shims below:
 // ee_screens game_view_calls.rs; each one read, no logic)
 extern "C" uint32_t ee_screenscpp_gv_header_players() { return (uint32_t)EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)->mNumPlayers; }
@@ -583,13 +554,6 @@ extern "C" bool ee_screenscpp_gv_server_migrating()
 { return static_cast<EEServer*>(gCommunications)->mIsMigrating; }
 extern "C" bool ee_screenscpp_gv_client_playback()
 { return static_cast<EEClient*>(gCommunications)->mIsMigrating; }
-extern "C" float ee_screenscpp_gv_red(uint32_t inPlayer) { return EEGetPlayerColor(inPlayer).mRed; }
-extern "C" float ee_screenscpp_gv_green(uint32_t inPlayer) { return EEGetPlayerColor(inPlayer).mGreen; }
-extern "C" float ee_screenscpp_gv_blue(uint32_t inPlayer) { return EEGetPlayerColor(inPlayer).mBlue; }
-extern "C" void ee_screenscpp_gt_default_rasterizer_name(void* inOut)
-{ EEShimOut(inOut, EEGamePreferences::sDefaultSettings.mRasterizerName); }
-extern "C" void ee_screenscpp_gt_default_audio_device(void* inOut)
-{ EEShimOut(inOut, UWideString(EEGamePreferences::sDefaultSettings.mAudioDevice)); }
 extern "C" void ee_screenscpp_gt_game_version(void* inOut) { EEShimOutC(inOut, (const char*)gGameVersion); }
 extern "C" void ee_screenscpp_gt_intro_briefing(void* inOut)
 { EEShimOut(inOut, UWideString(EEUISCIFormManager::Get()->GetBriefing())); }
@@ -597,11 +561,6 @@ extern "C" void ee_screenscpp_gt_intro_hints(void* inOut)
 { EEShimOut(inOut, UWideString(EEUISCIFormManager::Get()->GetHints())); }
 extern "C" void ee_screenscpp_gt_intro_history(void* inOut)
 { EEShimOut(inOut, UWideString(EEUISCIFormManager::Get()->GetHistory())); }
-extern "C" uintptr_t ee_screenscpp_gt_player(uint32_t inIndex) { return (uintptr_t)EEScreensViewPlayer(inIndex); }
-extern "C" void ee_screenscpp_gt_player_name_of(uintptr_t inPlayer, void* inOut)
-{ EEShimOut(inOut, UWideString(reinterpret_cast<EEPlayer*>(inPlayer)->GetName())); }
-extern "C" void ee_screenscpp_gt_player_civilization(uintptr_t inPlayer, void* inOut)
-{ EEShimOut(inOut, UWideString(reinterpret_cast<EEPlayer*>(inPlayer)->mCivilization.mName)); }
 
 // ---- the post-game summary (post_game_calls.rs; each one statement; the records and series: gamecpp stats_history.rs)
 extern "C" uint32_t ee_screenscpp_pgs_window_width(uintptr_t inForm)
@@ -758,7 +717,6 @@ extern "C" void ee_screenscpp_rc_go_request_pause()
 extern "C" const void* ee_screenscpp_sgvw_world_lock() { return gWorld.mLock; }
 #undef GOPT
 #undef GOP
-#undef CL_FILE
 #undef DSUC
 #undef CEC
 #undef PGR

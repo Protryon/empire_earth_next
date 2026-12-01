@@ -1523,9 +1523,9 @@ shims! {
     fn gv_speed_high() -> f32 = es_direct::gv_speed_high;
     fn gv_main_form() -> bool = scr_direct::gv_main_form;
     fn gv_hot_key_mode() -> u32 = obj_direct::gv_hot_key_mode;
-    fn gv_red(player: u32) -> f32 = ee_screenscpp_gv_red;
-    fn gv_green(player: u32) -> f32 = ee_screenscpp_gv_green;
-    fn gv_blue(player: u32) -> f32 = ee_screenscpp_gv_blue;
+    fn gv_red(player: u32) -> f32 = es_direct::gv_red;
+    fn gv_green(player: u32) -> f32 = es_direct::gv_green;
+    fn gv_blue(player: u32) -> f32 = es_direct::gv_blue;
     fn gv_campaign_checksum() -> u32 = es_direct::gv_campaign_checksum;
     fn gv_all_scenarios_open() -> bool = es_direct::gv_all_scenarios_open;
     fn gv_intro_in_game() -> bool = es_direct::gv_intro_in_game;
@@ -1533,9 +1533,9 @@ shims! {
     fn gv_intro_campaign() -> bool = es_direct::gv_intro_campaign;
     fn gv_intro_scroll() -> bool = es_direct::gv_intro_scroll;
     fn gt_rasterizer_name(out: EeScreensShimOut) = es_direct::gt_rasterizer_name;
-    fn gt_default_rasterizer_name(out: EeScreensShimOut) = ee_screenscpp_gt_default_rasterizer_name;
+    fn gt_default_rasterizer_name(out: EeScreensShimOut) = es_direct::gt_default_rasterizer_name;
     fn gt_audio_device(out: EeScreensShimOut) = es_direct::gt_audio_device;
-    fn gt_default_audio_device(out: EeScreensShimOut) = ee_screenscpp_gt_default_audio_device;
+    fn gt_default_audio_device(out: EeScreensShimOut) = es_direct::gt_default_audio_device;
     fn gt_game_version(out: EeScreensShimOut) = ee_screenscpp_gt_game_version;
     fn gt_player_name(out: EeScreensShimOut) = str_direct::gt_player_name;
     fn gt_campaign_roman(out: EeScreensShimOut) = str_direct::gt_campaign_roman;
@@ -1558,9 +1558,9 @@ shims! {
     fn gt_intro_briefing(out: EeScreensShimOut) = ee_screenscpp_gt_intro_briefing;
     fn gt_intro_hints(out: EeScreensShimOut) = ee_screenscpp_gt_intro_hints;
     fn gt_intro_history(out: EeScreensShimOut) = ee_screenscpp_gt_intro_history;
-    fn gt_player(index: u32) -> usize = ee_screenscpp_gt_player;
-    fn gt_player_name_of(player: usize, out: EeScreensShimOut) = ee_screenscpp_gt_player_name_of;
-    fn gt_player_civilization(player: usize, out: EeScreensShimOut) = ee_screenscpp_gt_player_civilization;
+    fn gt_player(index: u32) -> usize = es_direct::gt_player;
+    fn gt_player_name_of(player: usize, out: EeScreensShimOut) = es_direct::gt_player_name_of;
+    fn gt_player_civilization(player: usize, out: EeScreensShimOut) = es_direct::gt_player_civilization;
     fn gt_world_campaign_name(out: EeScreensShimOut) = ee_screenscpp_gt_world_campaign_name;
     fn gt_record_count() -> u32 = ee_screenscpp_gt_record_count;
     fn gt_record_name(index: u32, out: EeScreensShimOut) = ee_screenscpp_gt_record_name;
@@ -2361,9 +2361,9 @@ shims! {
     fn sel_list(control: usize, selection: EeScreensShimULongOut) -> i32 = scr_direct::sel_list;
     fn sel_combo(control: usize, selection: EeScreensShimULongOut) -> i32 = scr_direct::sel_combo;
     // EEScreens.cpp's chat log file (chat_log_ffi.rs)
-    fn cl_read_ulong(file: usize, value: EeScreensShimULongOut) -> i32 = ee_screenscpp_cl_read_ulong;
-    fn cl_read_string(file: usize) -> i32 = ee_screenscpp_cl_read_string;
-    fn cl_read_colour(file: usize) -> i32 = ee_screenscpp_cl_read_colour;
+    fn cl_read_ulong(file: usize, value: EeScreensShimULongOut) -> i32 = es_direct::cl_read_ulong;
+    fn cl_read_string(file: usize) -> i32 = es_direct::cl_read_string;
+    fn cl_read_colour(file: usize) -> i32 = es_direct::cl_read_colour;
     fn cl_string(text: EeScreensShimOut) = str_direct::cl_string;
     fn cl_red() -> f32 = es_direct::cl_red;
     fn cl_green() -> f32 = es_direct::cl_green;
@@ -2371,9 +2371,9 @@ shims! {
     fn cl_set_red(v: f32) = es_direct::cl_set_red;
     fn cl_set_green(v: f32) = es_direct::cl_set_green;
     fn cl_set_blue(v: f32) = es_direct::cl_set_blue;
-    fn cl_write_ulong(file: usize, value: u32) -> i32 = ee_screenscpp_cl_write_ulong;
-    fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 = ee_screenscpp_cl_write_string;
-    fn cl_write_colour(file: usize) -> i32 = ee_screenscpp_cl_write_colour;
+    fn cl_write_ulong(file: usize, value: u32) -> i32 = es_direct::cl_write_ulong;
+    fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 = es_direct::cl_write_string;
+    fn cl_write_colour(file: usize) -> i32 = es_direct::cl_write_colour;
     // EECivilizationBuilder.cpp's builder host whole and EECBUIListBox's list ops (civ_host.rs)
     fn cbh_form(id: u32) -> usize = civ_direct::cbh_form;
     fn cbh_control_by_id(form: usize, id: u32) -> usize = civ_direct::cbh_control_by_id;

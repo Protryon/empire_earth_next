@@ -1581,3 +1581,115 @@ pub fn pgs_campaign_set_first(name: EeScreensShimText) {
 pub fn pgs_campaign_set_description(text: EeScreensShimText) {
     str_direct::assign_shim_text(pgs_cfm().description, text);
 }
+
+// ---- the read views' players, colours and default settings (LLE/UI round 11: the records read in place)
+
+/// The player of a view's argument (`EEScreensViewPlayer`: an index, or the current player); 0 for none.
+pub fn gt_player(index: u32) -> usize {
+    if index == crate::screens::game_view::EE_SCREENS_VIEW_CURRENT {
+        current_player()
+    } else if index < 17 {
+        crate::gamecpp::state::player(index as usize) as usize
+    } else {
+        0
+    }
+}
+
+/// `EEShimOut(out, UWideString(player->GetName()))`.
+pub fn gt_player_name_of(player: usize, out: EeScreensShimOut) {
+    // SAFETY: a live player's names record
+    str_direct::out_wide(out, unsafe { (*ee_sim::units::player_objects::names_of(player as u64)).mName.rec });
+}
+
+/// `EEShimOut(out, UWideString(player->mCivilization.mName))`.
+pub fn gt_player_civilization(player: usize, out: EeScreensShimOut) {
+    // SAFETY: a live player's civilization record
+    str_direct::out_wide(out, unsafe { (*ee_sim::units::player_objects::civilization_of(player as u64)).mName.rec });
+}
+
+/// `gWorld.GetPlayer(index)->IsHuman()`.
+pub fn player_is_human(index: u32) -> bool {
+    let p = crate::gamecpp::state::player(index as usize) as u64;
+    ee_sim::units::player_kind::kind_of(p) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
+}
+
+/// `EEGetPlayerColor(player)`'s channel `k`.
+fn player_colour_channel(player: u32, k: usize) -> f32 {
+    let mut rgb = [1.0f32; 3];
+    // SAFETY: three floats
+    unsafe { ee_data::tables::ee_data_player_color(player as c_ulong as usize, 0, rgb.as_mut_ptr()) };
+    rgb[k]
+}
+
+pub fn gv_red(player: u32) -> f32 {
+    player_colour_channel(player, 0)
+}
+
+pub fn gv_green(player: u32) -> f32 {
+    player_colour_channel(player, 1)
+}
+
+pub fn gv_blue(player: u32) -> f32 {
+    player_colour_channel(player, 2)
+}
+
+/// `EEGamePreferences::sDefaultSettings`.
+fn default_settings() -> *mut crate::app::settings::EeAppSettingsFields {
+    crate::gamecpp::records::default_settings()
+}
+
+/// `EEShimOut(out, EEGamePreferences::sDefaultSettings.mRasterizerName)` (a UString).
+pub fn gt_default_rasterizer_name(out: EeScreensShimOut) {
+    let s = str_direct::ustring_at((default_settings() as usize + gobj::SET_RASTERIZER_NAME) as *const c_void);
+    str_direct::out_ustring(out, s);
+}
+
+/// `EEShimOut(out, UWideString(EEGamePreferences::sDefaultSettings.mAudioDevice))`.
+pub fn gt_default_audio_device(out: EeScreensShimOut) {
+    // SAFETY: the defaults' live record
+    str_direct::out_wide_of_text(out, unsafe { (*default_settings()).mAudioDevice.as_ptr() });
+}
+
+// ---- the chat log's saved game reads and writes (LLE/UI round 11: on the C++ file by its kind, ee_base cppfile.rs)
+
+/// `file.Read(*value)` (an `unsigned long`).
+pub fn cl_read_ulong(file: usize, value: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
+    // SAFETY: the saved game's live file; the out number of the call
+    unsafe { ee_base::fs::cppfile::ee_fs_read_ulong(file as *mut c_void, value.0) as i32 }
+}
+
+/// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
+pub fn cl_read_string(file: usize) -> i32 {
+    // SAFETY: the slot's live string; the live file
+    unsafe { ee_base::ustring::ee_uwstring_load_file(str_direct::scratch(S::kScratchChatLogString), file as *mut c_void) as i32 }
+}
+
+/// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
+pub fn cl_read_colour(file: usize) -> i32 {
+    // SAFETY: the slot's three floats; the live file
+    unsafe { ee_render::geval::values::ee_ge_color_load(colour(), file as *mut c_void) as i32 }
+}
+
+/// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
+pub fn cl_write_ulong(file: usize, value: u32) -> i32 {
+    // SAFETY: the live file; four bytes
+    unsafe { ee_base::fs::cppfile::file_write(file as *mut c_void, &value as *const u32 as *const u8, 4, core::ptr::null_mut()) }
+}
+
+/// `EEShimText(text).Save(file)`.
+pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
+    let t = str_direct::shim_c_text(text);
+    // SAFETY: a NUL-terminated text; the temporary is this call's own; the live file
+    unsafe {
+        let w = ee_base::ustring::ee_uwstring_new_text(t.as_ptr() as *const core::ffi::c_char);
+        let r = ee_base::ustring::ee_uwstring_save_file(w, file as *mut c_void);
+        ee_base::ustring::ee_uwstring_delete(w);
+        r as i32
+    }
+}
+
+/// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
+pub fn cl_write_colour(file: usize) -> i32 {
+    // SAFETY: the slot's three floats; the live file
+    unsafe { ee_render::geval::values::ee_ge_color_save(colour(), file as *mut c_void) as i32 }
+}
