@@ -175,12 +175,12 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::PersistentDataNew: p->mPersistentData = new LobbyPersistentData; return 0;
     case Op::ChatParserNew: return (intptr_t)(p->mChatCommandParser = new ChatCommandParser);
     case Op::UdpNew: return (intptr_t)(p->mUDPManager = new UDPManager);
-    case Op::AccountServersNew: return (intptr_t)static_cast<RefCount*>(p->mAccountServers = new ServerContext);
-    case Op::AuthServersNew: return (intptr_t)static_cast<RefCount*>(p->mAuthServers = new ServerContext);
-    case Op::DirServersNew: return (intptr_t)static_cast<RefCount*>(p->mDirServers = new ServerContext);
-    case Op::RoomDirServersNew: return (intptr_t)static_cast<RefCount*>(p->mRoomDirServers = new ServerContext);
-    case Op::FirewallServersNew: return (intptr_t)static_cast<RefCount*>(p->mFirewallDetectServers = new ServerContext);
-    case Op::PatchServersNew: return (intptr_t)static_cast<RefCount*>(p->mPatchServers = new ServerContext);
+    case Op::AccountServersNew: return (intptr_t)static_cast<RefCount*>(p->mAccountServers = ServerContextNew());
+    case Op::AuthServersNew: return (intptr_t)static_cast<RefCount*>(p->mAuthServers = ServerContextNew());
+    case Op::DirServersNew: return (intptr_t)static_cast<RefCount*>(p->mDirServers = ServerContextNew());
+    case Op::RoomDirServersNew: return (intptr_t)static_cast<RefCount*>(p->mRoomDirServers = ServerContextNew());
+    case Op::FirewallServersNew: return (intptr_t)static_cast<RefCount*>(p->mFirewallDetectServers = ServerContextNew());
+    case Op::PatchServersNew: return (intptr_t)static_cast<RefCount*>(p->mPatchServers = ServerContextNew());
     case Op::AuthContextNew: p->mAuthContext = new AuthContext; return 0;
     case Op::AuthSetServers: p->mAuthContext->SetServerContext(p->mAuthServers.get()); return 0;
     case Op::AccountLogicNew: return (intptr_t)(p->mAccountLogic = new RustLogic(EeWonLogicShellKind::Account, AccountLogicMake))->mRust;

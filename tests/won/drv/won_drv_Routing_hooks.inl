@@ -72,7 +72,6 @@ inline void* CoreObjectOf(void* inObject,EeWonCoreObject inKind)
     EE_WON_CORE_OF(RouteConn,RoutingConnection,GetRouteObject())
     EE_WON_CORE_OF(AuthCtx,AuthContext,Core())
     EE_WON_CORE_OF(HostOp,RustServerOp,GetRustOp())
-    EE_WON_CORE_OF(Context,ServerContext,GetListObject())
 #include EE_WON_DRV(Routing_CoreObjectOf) // the drivers' classes
 #undef EE_WON_CORE_OF
     default: break;

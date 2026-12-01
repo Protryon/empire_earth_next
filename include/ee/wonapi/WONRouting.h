@@ -399,27 +399,11 @@ protected:
 // UDPManagerSendRecvOp(ee_won_userstatus_body(), addr, manager); its map (AddWONUserId: ee_won_userstatus_add)
 #define EE_WON_USER_STATUS_RUST 1 // the map is a Rust object (won_userstatus_test sets it so)
 
-// the WON server list the account ops use (??_G 0xceaec, dtor 0xceb08; sizeof 0x3c): a shim over ee_won's
-// (servctx.rs: the addresses, their order, the one-time shuffle and the lock) converting IPAddr values
-class ServerContext : public RefCount {
-public:
-    EeWonServerList* GetListObject() const { return this->mList; }
-    ServerContext() : mList(ee_won_ctx_new_for(static_cast<RefCount*>(this))) {}
-    virtual ~ServerContext() { ee_won_ctx_free(this->mList); }
-    // a valid address not yet in the list appended; whether it was
-    bool AddAddress(const IPAddr& inAddress) { return ee_won_ctx_ip(this->mList, 0, inAddress.GetValue()); } //2ac4b0
-    void Clear() { ee_won_ctx_clear(this->mList); } //2ac390: the one-time shuffle re-enabled
-    // the directory's services' addresses (only those of the name when one is given)
-    bool AddAddressesFromDir(const DirList& inDir, const wchar_t* inNameFilter=NULL) //2acab0/332
-    { return ee_won_ctx_add_from_dir(this->mList, inDir.get(), inNameFilter, WideLength(inNameFilter), sizeof(wchar_t)); }
-    void RemoveAllAddresses() { this->Clear(); } //2acc00
-    unsigned long GetNumAddresses() { return (unsigned long)ee_won_ctx_len(this->mList); }
-    #include EE_WON_DRV(Routing_ServerContext) // the drivers' members
-
-private:
-    static size_t WideLength(const wchar_t* inText) { return inText != NULL ? wcslen(inText) : 0; }
-    EeWonServerList* mList;
-};
+// the WON server list the account ops use (??_G 0xceaec, dtor 0xceb08; sizeof 0x3c): ee_won's (servctx.rs: the
+// addresses, their order, the one-time shuffle and the lock) behind a Rust-made RefCount since R6 WON lobby and
+// network round 46 (the C++ class is gone); its calls are ee_won_ctx_* on CtxList(context)
+inline ServerContext* ServerContextNew() { return static_cast<RefCount*>(ee_won_ctx_make()); }
+inline EeWonServerList* CtxList(ServerContext* inContext) { return ee_won_ctx_of(inContext); }
 
 // AsyncOpWithTracker's op tracker: a Rust object since round 13 (rust/crates/ee_won_net/src/opobj.rs EeWonOpTracker: the
 // ops tracked by id, a reference each, in id order, the latest first among equal ids; an op tracked once; its lock).
@@ -535,7 +519,7 @@ typedef SmartPtr<RustServerOp> RustServerOpPtr;
 inline void* AuthContext::NewCertOp(void* inContext) // the certificate op the auth flow makes (authcpp.rs)
 { return static_cast<RefCount*>(static_cast<AsyncOp*>(RustServerOp::NewGetCert(static_cast<AuthContext*>(static_cast<RefCount*>(inContext))))); }
 inline void AuthContext::Init()
-{ this->mCore = ee_won_authctx_new_default(static_cast<RefCount*>(this), WonCore(), NewCertOp, static_cast<RefCount*>(new ServerContext)); }
+{ this->mCore = ee_won_authctx_new_default(static_cast<RefCount*>(this), WonCore(), NewCertOp, static_cast<RefCount*>(ServerContextNew())); }
 // HTTPConnection (RTTI 44d3a4; ctor 2d2c80, dtor 2d2d50) and HTTPSession (ctor 2d27b0, dtor 2d2870) are wholly
 // ee_won's (httpengine.rs, their calls httpcpp.rs) behind a Rust-made RefCount (rustref.rs, R6 WON lobby and network
 // round 46: the C++ WonRustRef is gone); a session's calls (2d28f0: an HTTP get op on its host's connection, made at
