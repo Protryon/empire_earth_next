@@ -68,6 +68,15 @@ check(V.say(memory, "under_attack") == true, "llm line queued")
 check(#said == 0, "no line before the answer")
 V.step({time = 1000, epoch = 0}, memory)
 check(#said == 1 and said[1] == stub_answer, "llm line said")
+check(memory.voice.flavour_history ~= nil and memory.voice.flavour_history[1] == stub_answer, "flavour memory")
+
+-- fallback pause says nothing when the model is off
+S.llm_enabled = false
+S.llm_fallback = "pause"
+said = {}
+memory = {persona = {id = "balanced", name = "Balanced", trait = {}}}
+check(V.say(memory, "under_attack") == false and #said == 0, "pause fallback")
+S.llm_fallback = "rules"
 
 -- tribute events are aggregated into one thanks/small line
 S.llm_enabled = false

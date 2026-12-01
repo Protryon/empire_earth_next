@@ -81,6 +81,14 @@ function M.step(view, memory)
                 v.answered = (v.answered or 0) + 1
                 v.fails = 0
                 v.down_until = nil
+                local mem = tonumber(S.llm_memory or 0) or 0
+                if mem > 0 then
+                    v.flavour_history = v.flavour_history or {}
+                    v.flavour_history[#v.flavour_history + 1] = ans
+                    while #v.flavour_history > mem do
+                        table.remove(v.flavour_history, 1)
+                    end
+                end
                 local said = false
                 if ai.say ~= nil and S.llm_lines ~= false then
                     said = ai.say(ans) ~= false
@@ -358,7 +366,13 @@ function M.say(memory, situation)
     if S.llm_enabled and available() and v.seq == nil and PENDING[memory] == nil
             and (v.down_until == nil or ((ai ~= nil and ai.time ~= nil and ai.time() or 0) >= v.down_until)) then
         local now = (ai ~= nil and ai.time ~= nil and ai.time()) or 0
-        local prompt = (SITUATION_PROMPT[situation] or ("The game situation is: " .. tostring(situation) .. ".")) ..
+        local mem = tonumber(S.llm_memory or 0) or 0
+        local hist = ""
+        if mem > 0 and v.flavour_history ~= nil and #v.flavour_history > 0 then
+            hist = "Recent lines:\n" .. table.concat(v.flavour_history, "\n") .. "\n"
+        end
+        local prompt = hist ..
+            (SITUATION_PROMPT[situation] or ("The game situation is: " .. tostring(situation) .. ".")) ..
             " Say one short in-character line, at most 20 words, no quotes and no stage directions."
         local seq = ai.llm(prompt, system_prompt(memory))
         if seq ~= nil and seq ~= 0 then
@@ -369,7 +383,8 @@ function M.say(memory, situation)
             return true
         end
     end
-    if S.llm_fallback == "none" or S.llm_fallback == "off" or S.llm_fallback == "silent" then
+    if S.llm_fallback == "none" or S.llm_fallback == "off" or S.llm_fallback == "silent"
+            or S.llm_fallback == "pause" then
         return false
     end
     return say_predefined(memory, situation)
