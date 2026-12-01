@@ -65,6 +65,8 @@ mod game {
         let pu = p as u64;
         // SAFETY: the fresh, zeroed block of a player's layout: the members' constructors in declaration order
         unsafe {
+            // the pointer members null, the colours' GEColor() white (EeUnitsPlayerObjects() as the constructors had it)
+            objects_of(pu).write(Default::default());
             let n = names_of(pu);
             (*n).mName.rec = ee_uwstring_new();
             (*n).mCivilizationFile.rec = ee_ustring_new();

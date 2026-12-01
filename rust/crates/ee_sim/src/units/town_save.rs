@@ -97,7 +97,6 @@ pub trait TownHost {
     fn call(&mut self, op: i32, player: u32, index: u32, io: &mut EeUnitsTownIo) -> i32;
 }
 
-
 /// A saved town.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedTown {

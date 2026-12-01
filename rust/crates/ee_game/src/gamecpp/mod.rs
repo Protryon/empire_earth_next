@@ -49,10 +49,10 @@ pub mod tile;
 
 // ---- round 9, lane C: the persistent helpers (Persistent)
 pub mod persist_parts;
-pub mod player_alloc;
 pub mod persist_save;
 pub mod persist_world;
 pub mod persistent;
+pub mod player_alloc;
 pub mod records;
 //
 //

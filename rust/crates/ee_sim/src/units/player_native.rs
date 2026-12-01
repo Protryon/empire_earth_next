@@ -530,7 +530,10 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             EE_UNITS_PLAYER_BODY_STATS_NAME => {
                 let st = crate::units::player_objects::statistics_of(p);
-                ee_base::ustring::ee_uwstring_assign((*st).mName.rec, (*crate::units::player_objects::names_of(p)).mName.rec);
+                ee_base::ustring::ee_uwstring_assign(
+                    (*st).mName.rec,
+                    (*crate::units::player_objects::names_of(p)).mName.rec,
+                );
             }
             // a unit class's media (by type `b`, or upgrade `a`'s class) and a unit's removals (player/tech round 12)
             #[cfg(not(test))]
@@ -545,7 +548,16 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     (crate::units::uc_media::EE_UNITS_UC_DO_LOAD_CLASS_MEDIA, class as u64)
                 };
                 let class = class as usize as *mut c_void;
-                crate::units::uc_create::game::ee_units_uc_call(what, class, null(), 0, 0, 0, std::ptr::null(), std::ptr::null());
+                crate::units::uc_create::game::ee_units_uc_call(
+                    what,
+                    class,
+                    null(),
+                    0,
+                    0,
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                );
             }
             // complex unit `a`'s `mWaypoints.size()` and `GetNextWaypointPoint(b, c)` (its Rust list; player/tech round 12)
             pr::EE_UNITS_PLAYER_BODY_WAYPOINTS | pr::EE_UNITS_PLAYER_BODY_PATH_START => {
@@ -554,13 +566,18 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 return Some(if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {
                     crate::units::waypoints::ee_units_waypoints_len(list) as i64
                 } else {
-                    crate::units::waypoints::ee_units_waypoints_start(list, b as usize as *mut f32, c as usize as *mut f32)
-                        as c_long as i64
+                    crate::units::waypoints::ee_units_waypoints_start(
+                        list,
+                        b as usize as *mut f32,
+                        c as usize as *mut f32,
+                    ) as c_long as i64
                 });
             }
             pr::EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT => {
                 let at = a as usize + layout().stats_fields as usize;
-                return Some((*(at as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeFields)).mMediaCount as i64);
+                return Some(
+                    (*(at as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeFields)).mMediaCount as i64,
+                );
             }
             #[cfg(not(test))]
             pr::EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE | pr::EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION => {
@@ -570,7 +587,15 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     crate::units::cls_dispatch::EE_UNITS_BODY_REMOVE_FROM_REGION
                 };
                 let class = *((a as usize + layout().unit_class as usize) as *const usize) as *mut c_void;
-                crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, class, null(), a, 0, 0, std::ptr::null_mut());
+                crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                    row,
+                    class,
+                    null(),
+                    a,
+                    0,
+                    0,
+                    std::ptr::null_mut(),
+                );
             }
             #[cfg(not(test))]
             EE_UNITS_PLAYER_BODY_MAKE_SAVED_TOWNS | EE_UNITS_PLAYER_BODY_APPLY_SAVED_TOWNS => {
@@ -1248,7 +1273,9 @@ pub unsafe fn player(
             let fields = stats()?.class()?.handle() as usize + layout().unit_class_fields as usize;
             let class = fields as *const crate::world::unit_class_fields::EeUnitsUnitClassFields;
             // SAFETY: the upgrade's live class
-            i64::from(unsafe { crate::units::improve::ee_units_improve_can_upgrade_class(class, io.i[1] as c_long as i32) })
+            i64::from(unsafe {
+                crate::units::improve::ee_units_improve_can_upgrade_class(class, io.i[1] as c_long as i32)
+            })
         }
         EE_UNITS_PLAYER_X_UP_COST => crate::units::improve::ee_units_improve_cost(io.i[1] as c_long as i32) as i64,
         crate::units::player_units::EE_UNITS_PLAYER_PRODUCE => {

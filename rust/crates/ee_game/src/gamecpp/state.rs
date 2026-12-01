@@ -495,7 +495,8 @@ fn create_new(st: P, opt: P, l: &Locals) {
             slot_fields(l.slot.0).mColor = color;
             color += 1;
             h(O::ResString, l.computer_name.0, &[IDS_COMPUTER]);
-            let computer = super::player_alloc::new(super::player_alloc::NewKind::Computer, l.computer_name.0, player_id as u32);
+            let computer =
+                super::player_alloc::new(super::player_alloc::NewKind::Computer, l.computer_name.0, player_id as u32);
             let seed = super::records::user_interface().mRandomSeed as i64;
             // (the C++'s `unsigned long` arguments and result)
             let [engine, seed, slot, id] =
@@ -512,7 +513,11 @@ fn create_new(st: P, opt: P, l: &Locals) {
                 slot_fields(l.slot.0).mColor = color;
                 color += 1;
             }
-            pl = super::player_alloc::new(super::player_alloc::NewKind::Human, super::global_objects::opt_player_name(l.slot.0), player_id as u32);
+            pl = super::player_alloc::new(
+                super::player_alloc::NewKind::Human,
+                super::global_objects::opt_player_name(l.slot.0),
+                player_id as u32,
+            );
             if slot_fields(l.slot.0).mIsLocal {
                 tail(st).mLocalPlayer = player_id as c_long;
             }
