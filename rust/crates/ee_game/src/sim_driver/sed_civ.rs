@@ -364,7 +364,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
             }
         }
         "answer" => {
-            let top = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+            let top = gc::server_direct::current_form();
             let b = if top == 0 { 0 } else { h(O::UiFormControlById, top, &[number(arg(2)) as i64]) as usize };
             if b == 0 || h(O::IsButton, b, &[]) == 0 {
                 out.push("  answer: no button".into());
@@ -373,7 +373,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
             }
         }
         "form" => form_digest(form(arg(2)), out),
-        "top" => form_digest(gc::h(gc::O::SsCurrentForm, 0, &[]) as usize, out),
+        "top" => form_digest(gc::server_direct::current_form(), out),
         "state" => {
             let mut stack = "  stack".to_string();
             for i in 0..h(O::UiFormCount, 0, &[]) {
@@ -387,7 +387,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
             out.push(stack);
             // a message box left on top (none in a passing run's states): its text names why (an error box of
             // the builder's file writes, a question not yet closed)
-            let top = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+            let top = gc::server_direct::current_form();
             if top != 0 && class_of(h(O::UiFormShellOf, top, &[]) as usize, O::UiFormTypeName, top) == "EEUIFError" {
                 out.push("  a message box on top:".into());
                 form_digest(top, out);

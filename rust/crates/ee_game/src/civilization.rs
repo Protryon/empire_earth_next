@@ -17,7 +17,7 @@ use ee_sim::tech::civilization::{apply_all, reapply, EE_TECH_CIV_DEFERRED_INDEX}
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_WONDERS};
 
 use crate::gamecpp::persistent::Pf;
-use crate::gamecpp::{h, pa, Owned, O, P};
+use crate::gamecpp::{Owned, O, P};
 
 /// The upgrade's attribute index bits (ee_sim tech civ.rs `LEVEL_MASK`).
 const CIV_LEVEL_MASK: u32 = 0xffff;
@@ -144,7 +144,10 @@ pub extern "C" fn ee_gamecpp_civ_load(
     if r == OK {
         if major == 0 && minor < 0xd8 {
             let old = Owned::new(O::UStrNew, O::UStrFree);
-            r = h(O::DvUStrLoad, old.0, &[pa(f.0)]);
+            // SAFETY: a live string and the load's live file
+            r = unsafe {
+                ee_base::ustring::ee_ustring_load_file(crate::gamecpp::wstr::narrow::state(old.0), f.0 as *mut c_void)
+            } as _;
             // SAFETY: the live civilization's name, the narrow string's text (`mName = (const char*)old`)
             unsafe {
                 ee_base::ustring::ee_uwstring_assign_text(
@@ -388,7 +391,10 @@ pub extern "C" fn ee_gamecpp_wonder_countdown(team: usize, out: *mut c_ulong) ->
         }
         let (time, player) = winning_entry(entries, needed);
         let left = seconds_left(
-            h(O::DwVictoryTime, 0, &[]) as c_long,
+            ee_data::tables::ee_data_world_entry(
+                ee_data::world_constants::EEWorldConstant::kWorldWonderVictoryTime as u32,
+            )
+            .mLongValue as c_long,
             (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_ulong,
             time,
         );

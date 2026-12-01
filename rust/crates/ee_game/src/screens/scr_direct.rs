@@ -840,3 +840,10 @@ pub(crate) fn slider_event_add_string(event: usize, text: crate::screens::game_c
         ee_ui::slider_change::ee_ui_slider_change_add((*rec).mEventArgs[0] as *const _, 0.0, z.as_ptr() as *const _);
     }
 }
+
+/// A save header's `LoadFromFile(file)` (gamecpp persist_parts.rs; `file` an `FSFileSpec*` or `FSFile*`: the same
+/// address) as an `int32_t`.
+pub(crate) fn header_load(header: usize, file: usize) -> i32 {
+    let (header, file) = (header as *mut std::ffi::c_void, file as *mut std::ffi::c_void);
+    crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header, file) as i32
+}

@@ -324,7 +324,7 @@ extern "C" void ee_screenscpp_civh_hit_points(int32_t inPlayer, int64_t inKind, 
 extern "C" int64_t ee_screenscpp_civh_population_limit(int32_t inPlayer)
 { return CIVH_P(inPlayer)->GetPopulationLimit(0); }
 extern "C" void ee_screenscpp_civh_recompute_area_effects(int32_t inPlayer)
-{ CIVH_P(inPlayer)->SuggestRecomputeAllAreaEffects(); }
+{ ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, (uint64_t)(uintptr_t)CIVH_P(inPlayer), 0, 0, 0, 0); }
 extern "C" uintptr_t ee_screenscpp_civh_sound(int64_t inKind) { return (uintptr_t)EESoundObject::Get((long)inKind); }
 extern "C" void ee_screenscpp_civh_sound_load(uintptr_t inSound) { ((EESoundObject*)inSound)->LoadMedia(); }
 extern "C" void ee_screenscpp_civh_add_sound(int32_t inPlayer, uintptr_t inSound)

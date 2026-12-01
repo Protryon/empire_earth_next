@@ -7252,7 +7252,7 @@ constexpr static const uint32_t EE_SCREENS_SETSX_REDRAW_ALL = 439;
 
 constexpr static const uint32_t EE_SCREENS_SETSX_ALL_DIRTY = 440;
 
-/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, 1023, 606) into the kept clip
+/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, width - 1, 606) into the kept clip
 /// (whether they meet); the editor's `UIForm::DrawBackground(its panel background, the clip, 256 x 256, the
 /// panel)`.
 constexpr static const uint32_t EE_SCREENS_SETSX_WAS_UI_HIDDEN = 441;
@@ -16221,6 +16221,16 @@ void ee_screens_aem_collect(float radius,
                             void *list,
                             void *unit);
 
+/// `gAEManager.HasAreaEffect(kind, x, y, player)`: an effect of the kind covers the tile and affects the player (the
+/// computer player's centres, ee_sim cp player_world.rs).
+bool ee_screens_aem_has_area_effect(long kind,
+                                    long x,
+                                    long y,
+                                    long player);
+
+/// `gAEManager.mTemplates.mItems[index]->mRadius` (ee_sim cp player_world.rs).
+float ee_screens_aem_template_radius(unsigned long index);
+
 /// `EEAEManager::FindEffect(kind, x, y, player, mode, exclude)` on the manager -> the `EEAreaEffect*` or NULL.
 void *ee_screens_aem_find(void *manager,
                           long kind,
@@ -18328,6 +18338,9 @@ void ee_screens_change_game_screen(uint32_t width, uint32_t height, bool flag);
 
 /// `EEUpdateLandContinents()` (EECloakingUtilities.cpp: the units' cloak body).
 void ee_screens_update_land_continents();
+
+/// `gUIManager->mInScenarioEditor` for ee_sim (the statistics' gate: player_stats.rs `ee_units_stats_record`).
+bool ee_screens_ui_in_scenario_editor();
 
 /// `EEUIManager`'s constructor: its members zeroed (the constructor's own stores come in `EE_SCREENS_UM_OP_FORMS`)
 /// and the record registered.

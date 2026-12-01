@@ -193,6 +193,13 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_CATEGORY) => group_get(selection(), 3, i[1] as c_long as i64),
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_FLAGS) => group_get(selection(), 4, i[1] as c_ulong as i64),
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CONTAINS) => group_contains(selection(), p) as i64,
+        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FOREST) => {
+            // `GetFlags().mFlags[kAITileForest] == true` (ee_sim units group_obj.rs flags; units round 20)
+            let mut flags = [0u8; 17];
+            // SAFETY: the current player's live selection
+            unsafe { ee_sim::units::group_host::ee_units_group_flags(selection() as *mut _, &mut flags) };
+            (flags[4] != 0) as i64
+        }
         _ if key == EE_SCREENS_GAH_G_BOUNDS => {
             let g = selection() as *mut ee_sim::units::group_obj::EeUnitsGroup;
             // SAFETY: the current player's live selection; f holds the rectangle's four floats
@@ -377,15 +384,27 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         _ if key == EE_SCREENS_GA_OP_UNIT_RELEASE => h(O::CgUnitDereference, p, &[]),
         // the network's and the editor's statements the game's cases already make word for word
         _ if key == EE_SCREENS_GAH_N_WON_CLEAR => h(O::WonNetClearGameList, 0, &[]),
-        _ if key == EE_SCREENS_GAH_N_WON_REJOIN => h(O::SsWonRejoinRoom, 0, &[]),
+        _ if key == EE_SCREENS_GAH_N_WON_REJOIN => {
+            crate::gamecpp::server_direct::won_call(ee_won_lobby::wonnet::EeWonNetCall::RejoinRoom, 0);
+            0
+        }
         _ if key == EE_SCREENS_GAH_N_DELETE => h(O::EntryDeleteCommunicationsKeep, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_NEW_CLIENT => h(O::EntryNewClient, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_OPT_LOCK => h(O::EntryOptionsWriteLock, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_OPT_UNLOCK => h(O::EntryOptionsWriteUnlock, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_EVENT_RELEASE => h(O::EntryDereferenceEvent, p, &[]),
-        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_JIT) => h(O::UiUpdateJit, 0, &[]),
-        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_CLOSE_FORM) => h(O::UiCloseForm, 0, &[]),
-        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE_ERROR) => h(O::UiShowLoadSaveError, 0, &[]),
+        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_JIT) => {
+            crate::gamecpp::msg_direct::ui_update_jit();
+            0
+        }
+        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_CLOSE_FORM) => {
+            crate::gamecpp::msg_direct::ui_close_form();
+            0
+        }
+        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE_ERROR) => {
+            crate::gamecpp::msg_direct::ui_show_load_save_error();
+            0
+        }
         (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_DELETE_FILE) => h(O::PsMemFileDelete, p, &[]),
         _ if key == EE_SCREENS_GAH_E_NEW_SPEC => h(O::FileSpecNew, 0, &[]),
         _ if key == EE_SCREENS_GAH_E_DELETE_SPEC => h(O::DxDelete, p, &[]),

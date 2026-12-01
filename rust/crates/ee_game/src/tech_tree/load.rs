@@ -280,7 +280,7 @@ pub extern "C" fn ee_gamecpp_tech_node_free(node: *mut c_void, destroy: bool) {
             for class in unit_classes(n) {
                 let player = tree_player(tree);
                 if player != 0 {
-                    h(O::TbSwapButton, player, &[class as i64, ob::button(n) as i64, 0]);
+                    swap_button(player, class, ob::button(n) as u64, 0);
                 }
             }
         }
@@ -290,6 +290,16 @@ pub extern "C" fn ee_gamecpp_tech_node_free(node: *mut c_void, destroy: bool) {
     }
     // SAFETY: the node's (maybe shared) data record
     unsafe { (*node_data(n)).class_table_mut().costs.clear() };
+}
+
+/// Player `player`'s swap of unit class `class`'s button `old` for `new` (0: none; the player's
+/// `EE_UNITS_PLAYER_DO_SWAP_BUTTONS`).
+fn swap_button(player: P, class: c_ulong, old: u64, new: i64) {
+    use ee_sim::units::player_body::{game::ee_units_player_body, EE_UNITS_PLAYER_DO_SWAP_BUTTONS};
+    // SAFETY: the node's tree's live player and its class's buttons
+    unsafe {
+        ee_units_player_body(player as *mut c_void, EE_UNITS_PLAYER_DO_SWAP_BUTTONS, old, class as i64, new, 0.0)
+    };
 }
 
 /// EETechTreeNode::Unload: the node's data deleted; 0.
@@ -308,7 +318,7 @@ pub extern "C" fn ee_gamecpp_tech_node_set_button(node: *mut c_void, button: c_u
     for class in unit_classes(n) {
         let player = tree_player(ob::tree_of(n));
         let new = hp(O::TbButtonGet, 0, &[button as i64]);
-        h(O::TbSwapButton, player, &[class as i64, ob::button(n) as i64, new as i64]);
+        swap_button(player, class, ob::button(n) as u64, new as i64);
     }
     ob::set_button_id(n, button as c_long);
 }
@@ -520,11 +530,5 @@ mod tests {
     fn the_tech_record_is_the_files() {
         assert_eq!(std::mem::size_of::<EeTechTreeRecord>(), 0x10c);
         assert_eq!((TB_FIRST_NODE_ID, TB_PREHISTORIC_AGE), (1000, 30145));
-    }
-
-    #[test]
-    #[should_panic(expected = "no C++")]
-    fn a_node_load_is_host_calls() {
-        read_record(1, 2, false);
     }
 }

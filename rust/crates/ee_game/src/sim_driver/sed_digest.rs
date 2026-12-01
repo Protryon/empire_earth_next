@@ -114,8 +114,9 @@ pub fn save_digest(out: &mut Vec<String>) {
             result = h(O::ChunkSaveToFile, chunk, &[file as i64]);
         }
         let data = x::mem_bytes(file, 0, x::mem_length(file));
-        out.push(format!("  chunk {}", chunk_text(h(O::PersistentTag, persistent, &[]), result, &data)));
-        h(O::PersistentFree, persistent, &[]);
+        out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, result, &data)));
+        // SAFETY: the chunk list's own persistent, deleted once
+        unsafe { gc::persistent::ee_gamecpp_persistent_delete(persistent as *mut c_void) };
         h(O::MemFree, file, &[]);
         h(O::ChunkFree, chunk, &[]);
     }
@@ -131,7 +132,7 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
         return;
     }
     let memory = h(O::MemNew, 0, &[1000, 1, 1]) as usize;
-    let header = h(O::HeaderNew, 0, &[]) as usize;
+    let header = gc::hp(gc::O::PsHeaderNew, 0, &[]);
     let result = h(O::MemLoad, memory, &[spec as i64]);
     gc::h(gc::O::FileClose, spec, &[]);
     let done = |out: &mut Vec<String>, line: &str| {
@@ -140,7 +141,8 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
         h(O::MemFree, memory, &[]);
         gc::h(gc::O::DxDelete, spec, &[]);
     };
-    if result != 0 || h(O::HeaderLoad, header, &[memory as i64]) != 0 {
+    if result != 0 || gc::persist_parts::ee_gamecpp_hdr_load(header as *mut c_void, memory as usize as *mut c_void) != 0
+    {
         done(out, "  unreadable");
         return;
     }
@@ -151,8 +153,9 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
         let read = if (start as c_ulong) < length { h(O::ChunkLoadFromFile, chunk, &[memory as i64]) } else { 9 };
         let end = x::mem_position(memory);
         let data = x::mem_bytes(memory, start as usize, end.wrapping_sub(start) as c_ulong);
-        out.push(format!("  chunk {}", chunk_text(h(O::PersistentTag, persistent, &[]), read, &data)));
-        h(O::PersistentFree, persistent, &[]);
+        out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, read, &data)));
+        // SAFETY: the chunk list's own persistent, deleted once
+        unsafe { gc::persistent::ee_gamecpp_persistent_delete(persistent as *mut c_void) };
         h(O::ChunkFree, chunk, &[]);
     }
     let end = x::mem_position(memory);

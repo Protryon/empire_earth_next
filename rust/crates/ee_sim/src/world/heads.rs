@@ -4,8 +4,8 @@
 //! ([`ee_world_record_bases_check`]), so a view may read a record at its head's offset instead of a layout entry.
 
 use ee_base::record_head::{
-    self, EeRecordBase, FSPersistentHead, NESynchronousCommunicationsHead, RecordBase, TSLockableHead,
-    UReferenceCounterHead, VTablePointer,
+    self, EeRecordBase, NESynchronousCommunicationsHead, RecordBase, TSLockableHead, UReferenceCounterHead,
+    VTablePointer,
 };
 
 use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -24,7 +24,7 @@ use crate::units::player_events::EeUnitsPlayerEventList;
 use crate::units::player_kind::EeUnitsPlayerKind;
 use crate::units::player_objects::{EePlayerUnitBuckets, EeUnitsPlayerNames, EeUnitsPlayerObjects};
 use crate::units::player_stats::EeUnitsPlayerStatistics;
-use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
+use crate::world::map_fields::{EeMapObjects, EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
@@ -134,11 +134,10 @@ pub const CP_FIELDS: usize = std::mem::offset_of!(ComputerPlayerHead, fields);
 pub const CP_OBJECTS: usize = std::mem::offset_of!(ComputerPlayerHead, objects);
 
 ee_base::record_head! {
-    /// `EEMap : FSPersistent, EeUnitsRtsMapFields, EeUnitsMapFields` (the original's RTSMap folded in). The views read
-    /// a map's records at these offsets (`MapView`).
+    /// `EEMap : EeUnitsRtsMapFields, EeUnitsMapFields, EeMapObjects` (the original's RTSMap folded in; no vtable since
+    /// FSPersistent left it). The views read a map's records at these offsets (`MapView`).
     pub struct MapHead for "EEMap" {
-        head { persistent: FSPersistentHead }
-        records { rts: EeUnitsRtsMapFields, fields: EeUnitsMapFields }
+        records { rts: EeUnitsRtsMapFields, fields: EeUnitsMapFields, objects: EeMapObjects }
     }
 }
 
@@ -164,9 +163,8 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EEEnvironmentManager : FSPersistent, EeEnvironmentFields`.
+    /// `EEEnvironmentManager : EeEnvironmentFields` (no vtable since game core round 24).
     pub struct EnvironmentManagerHead for "EEEnvironmentManager" {
-        head { persistent: FSPersistentHead }
         records { fields: EeEnvironmentFields }
     }
 }

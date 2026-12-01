@@ -18,7 +18,6 @@ class EEUIFMGMainGroup;
 class EEUIFMGStatusButton;
 class EEUIFMGInformation;
 class EEUIFMainGame;
-class EESMDialogMessage;
 
 // One call of the form's work in Rust (ee_screens main_form.rs, host EEUIFMainGame::HostOp): the Rust record's
 // form, picked unit, chat line's colour and flags, dialog message, start modes' objects, media, mouse modes' first
