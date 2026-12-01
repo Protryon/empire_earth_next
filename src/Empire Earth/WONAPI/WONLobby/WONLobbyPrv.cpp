@@ -269,7 +269,7 @@ WONLobbyPrv::WONLobbyPrv() { ee_won_lobbyprv_call(this, PrvHost, EeWonLobbyPrvCa
 // The lobby singleton and its initialization failure state.
 SmartPtr<WONLobbyPrv> gLobbyData;
 GUIString gLobbyInitError;
-SmartPtr<Dialog> gLobbyFailureDialog;
+SmartPtr<Container> gLobbyFailureDialog; // (a Rust-made Dialog)
 bool gLobbyInitFailed;
 void LobbyInstallEventHooks(); // below
 
@@ -625,7 +625,7 @@ WONLobbyPrv::~WONLobbyPrv() { ee_won_lobbyprv_drop(this); }
 // ---- LobbyErrorScreen.cpp (merged into this unit, R6 WON lobby and network round 38)
 // The lobby's top container, or the "Lobby Error" dialog shown when the lobby failed to start
 // the error dialog's locals (errscreen.rs builds it over these statements)
-static SmartPtr<Dialog> sErrDialog;
+static SmartPtr<Container> sErrDialog; // (a Rust-made Dialog)
 static SmartPtr<Component> sErrBackground;
 static SmartPtr<Component> sErrLabel;
 static GUIString sErrText;
@@ -641,8 +641,8 @@ static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
     case Op::InitFailed: return gLobbyInitFailed ? 1 : 0;
     case Op::FailureExists: return gLobbyFailureDialog.get() != NULL ? 1 : 0;
     case Op::FailureGet: return (intptr_t)static_cast<Container*>(gLobbyFailureDialog.get());
-    case Op::DialogNew: sErrDialog = static_cast<Dialog*>((Component*)ee_won_comp_made_new(EeWonMadeClass::Dialog, 0)); return 0;
-    case Op::DialogNoEscape: sErrDialog->SetEndOnEscape(0); return 0;
+    case Op::DialogNew: sErrDialog = static_cast<Container*>((Component*)ee_won_comp_made_new(EeWonMadeClass::Dialog, 0)); return 0;
+    case Op::DialogNoEscape: ee_won_dlg_call(ee_won_dlg_made(sErrDialog.get()), EeWonDlgCall::SetEndOnEscape, 0, 0, 0); return 0;
     case Op::BackgroundNew: sErrBackground = WONShellNew(EeWonShellKind::MsDlgBack); return 0;
     case Op::LabelNew: sErrLabel = (Component*)ee_won_label_made_new(); return 0;
     case Op::LabelWrap: WONLabelCall(sErrLabel.get(), EeWonLabelCall::SetWrap, 1); return 0;

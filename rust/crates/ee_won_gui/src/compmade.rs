@@ -1337,6 +1337,19 @@ fn sub_at(k: EeWonMadeClass) -> Option<usize> {
     }
 }
 
+/// A Rust-made dialog's Rust dialog (`Dialog::mDlg`; R6 WON round 52: Dialog has no view), NULL for any other
+/// component.
+#[no_mangle]
+pub extern "C" fn ee_won_dlg_made(c: *const c_void) -> *mut crate::dialogobj::EeWonDialog {
+    let c = c as isize;
+    if class_of(c) == EeWonMadeClass::Dialog {
+        // SAFETY: a live Rust-made dialog: its Rust dialog in the tail's first word
+        unsafe { (*(c as *const Made)).tail[0] as *mut crate::dialogobj::EeWonDialog }
+    } else {
+        std::ptr::null_mut()
+    }
+}
+
 /// A Rust-made plain button's Rust button (`Button::mBtn`), 0 for any other component.
 pub fn button_rust(c: isize) -> isize {
     if class_of(c) != EeWonMadeClass::Button {

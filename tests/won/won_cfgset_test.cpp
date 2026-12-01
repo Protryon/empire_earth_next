@@ -119,6 +119,13 @@ struct Label : Component {
     void SetWrap(bool w) { this->Call(EeWonLabelCall::SetWrap,w); }
     void SetAdjustHeightToFitText(bool a) { this->Call(EeWonLabelCall::SetAdjustHeightToFitText,a); }
 };
+// Dialog's view as it was in WONLobbyGUI.h before R6 WON round 52 made every dialog Rust-made (a frozen copy: the
+// game's header lost the class)
+struct Dialog : Container {
+    void SetEndOnEscape(int id) { this->DCall(EeWonDlgCall::SetEndOnEscape,id); }
+    EeWonDialog* mDlg;
+    intptr_t DCall(EeWonDlgCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_dlg_call(this->mDlg,c,a,b,cc); }
+};
 static void Mark(Component*) {}
 static void Mark(Button* t) { t->mBtn = (EeWonButton*)Mk(F::Btn); }
 static void Mark(Dialog* t) { t->mDlg = (EeWonDialog*)Mk(F::Dlg); }

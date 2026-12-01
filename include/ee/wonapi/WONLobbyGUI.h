@@ -513,20 +513,9 @@ inline void Container::Fn2F6140(Component* child,int flags,Component* reference,
 
 // a modal or popup dialog (0x98 bytes in the original: EELobbyConnectDialog's members start at +0x98).
 // Dialog (R6 WON round 26): its drag, Escape result and default button are the Rust Dialog
-// (rust/crates/ee_won_gui/src/dialogobj.rs) over the container's Rust object; this is the type the lobby's dialogs derive
-// from, with one-line forwarders (DialogBehavior.cpp is its host). A plain Dialog is Rust-made since R6 WON round 52
-// (compmade.rs new_dialog); its default button is set by the config (cfggame.rs) and run by the Rust dialog.
-class Dialog : public Container {
-public:
-    // 0x2f7910: focusable, draggable, grabbing its background, kept inside the root window, ignoring Escape (the
-    // Rust dialog: no drag, the Escape result -1, no default button)
-    Dialog() : mDlg(ee_won_dlg_make(static_cast<Component*>(this), NULL, this->mCt)) {}
-    ~Dialog() { ee_won_dlg_free(this->mDlg); } // the Rust dialog gives the default button back
-    void SetEndOnEscape(int id) { this->DCall(EeWonDlgCall::SetEndOnEscape,id); }
-    EeWonDialog* mDlg;
-private:
-    intptr_t DCall(EeWonDlgCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_dlg_call(this->mDlg,c,a,b,cc); }
-};
+// (rust/crates/ee_won_gui/src/dialogobj.rs) over the container's Rust object. Since R6 WON round 52 every dialog is
+// Rust-made (compmade.rs new_dialog; the lobby's own with their layers) and Dialog has no view: the C++ holds one as
+// a Container and calls its Rust dialog by the component (ee_won_dlg_made).
 
 // Button (R6 WON round 30): its flags, Space's hold, the repeat delay, the mouse's press state, the radio group's walk
 // and the two default buttons are the Rust Button (rust/crates/ee_won_gui/src/btnobj.rs); this is the type the skins and

@@ -2087,6 +2087,9 @@ enum class EeWonListItemKind : uint8_t {
 /// The Rust Container.
 struct EeWonContainer;
 
+/// The Rust Dialog.
+struct EeWonDialog;
+
 /// The window's fonts.
 struct EeWonFontMap;
 
