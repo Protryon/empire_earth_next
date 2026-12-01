@@ -1327,8 +1327,8 @@ pub unsafe extern "C" fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, 
                     0,
                 )
             };
-            h(O::CxQueueGoal, u, &[pa(goal), 0]);
-            h(O::CxQueueGoal, u, &[pa(hp(O::GoalClone, goal, &[])), 1]);
+            ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal as u64, 0);
+            ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, hp(O::GoalClone, goal, &[]) as u64, 1);
             h(O::CxQueueAddTime, u, &[1, 1000]);
         }
         EE_NETMSG_ACT_PACK => {
@@ -1423,8 +1423,11 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
         EE_NETMSG_PACT_CHAT_TYPE => psaved(pl).mChatType = i[1] as c_ulong,
         EE_NETMSG_PACT_SEND_CHAT => psaved(pl).mSendChatMessage[i[1] as usize] = i[2] != 0,
         EE_NETMSG_PACT_REPORT => {
-            md::statistics_record(pl, 0, 0x14, i[1] as c_long);
-            md::statistics_record(pl, 0, 0x15, i[2] as c_long);
+            // SAFETY: the live player (`mSavedGroups.Set(0x14, ..)`, `Set(0x15, ..)`)
+            unsafe {
+                ee_sim::units::player_stats::player_record(pl as u64, 0, 0x14, i[1]);
+                ee_sim::units::player_stats::player_record(pl as u64, 0, 0x15, i[2]);
+            }
         }
         EE_NETMSG_PACT_CLEAR_SAVED => {
             // SAFETY: the live player (EEPlayer::ClearSavedGroup)

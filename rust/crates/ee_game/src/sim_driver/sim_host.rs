@@ -172,7 +172,13 @@ fn screen_list(which: i32) -> usize {
     if form_id(form) != forms[w] || controls[w] >= control_count(form) {
         return 0;
     }
-    h(O::ListOf, control(form, controls[w]), &[]) as usize
+    // dynamic_cast<UILBString*> by the control's kind (a primary base: the same address)
+    let c = control(form, controls[w]);
+    if ee_ui::direct::control_is(c as *mut std::ffi::c_void, ee_ui::controlobj::EeUiControlKind::LBString) {
+        c
+    } else {
+        0
+    }
 }
 
 /// A screen's list's lines and selection (the campaign's list: the selection only when the list gives one; the file

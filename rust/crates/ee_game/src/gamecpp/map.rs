@@ -768,7 +768,8 @@ pub extern "C" fn ee_gamecpp_map_host_local_sees(player: *mut c_void, io: *mut E
     let flag = unsafe { (*io).flag };
     let sees = local == pl
         || (flag
-            && h(O::MpPlAlliedWith, local, &[pa(pl)]) != 0
+            // SAFETY: the live local player and player
+            && unsafe { ee_sim::world::player_fields::allied_with(local as u64, pl as u64) }
             && (super::map::shared_los(local) as i64) != 0
             && (super::map::shared_los(pl) as i64) != 0);
     // SAFETY: as above
@@ -793,16 +794,17 @@ pub extern "C" fn ee_gamecpp_map_host_tiles_near(tiles: *mut c_void, io: *mut Ee
 pub extern "C" fn ee_gamecpp_map_host_sight_at(player: *mut c_void, io: *const EeAppMapIo) {
     // SAFETY: the host's io
     let io = unsafe { &*io };
-    let op = if io.a != 0 && io.flag {
-        O::MpAddSharedSight
+    use ee_sim::units::tile_sight_host as ts;
+    let scope = if io.a != 0 && io.flag {
+        ts::EE_UNITS_SIGHT_PLAYER_ADD_SHARED
     } else if io.a != 0 {
-        O::MpRemoveSharedSight
+        ts::EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED
     } else if io.flag {
-        O::MpAddOwnSight
+        ts::EE_UNITS_SIGHT_PLAYER_ADD_OWN
     } else {
-        O::MpRemoveOwnSight
+        ts::EE_UNITS_SIGHT_PLAYER_REMOVE_OWN
     };
-    h(op, player as P, &[io.x as i64, io.y as i64]);
+    ts::player_sight_at(scope, player as u64, io.x as i64, io.y as i64);
 }
 
 /// COUNT_CELL: the mini map's cell counted on or off.

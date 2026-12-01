@@ -17,11 +17,12 @@ use ee_base::error::checksum::{
     ee_error_checksum_clear, ee_error_checksum_count, ee_error_checksum_entry, ee_error_checksum_push,
     ee_error_checksum_set_verbose, ee_error_checksum_verbose, EeErrorChecksum,
 };
+use ee_base::ustring::{ee_ustring_new_text, ee_ustring_save_file, EeUStringObj};
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
-use super::{h, hp, pa, rec, Owned, O, P};
+use super::{h, hp, pa, Owned, O, P};
 use crate::physics;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
@@ -44,9 +45,11 @@ const PP_STATE_LIMIT: c_ulong = 64 << 20;
 /// The error of a helper not loaded (GetLocalPlayerIndex, GetPlayers).
 const PP_NOT_LOADED: i64 = 13;
 
-fn fields<'a>(helper: P) -> &'a mut EePPlayerHelperFields {
+/// `&EEPPlayerHelper::mLocalPlayerIndex`: the plain members after the tag and the players' `std::vector` (three
+/// pointers; EESaveLoad.cpp's static_assert).
+pub(super) fn fields<'a>(helper: P) -> &'a mut EePPlayerHelperFields {
     // SAFETY: the helper's plain members, used before the next C++ call that changes them
-    unsafe { &mut *rec(O::PphFields, helper) }
+    unsafe { &mut *((helper + 4 * std::mem::size_of::<P>()) as *mut EePPlayerHelperFields) }
 }
 
 /// `gPhysics`.
@@ -166,7 +169,8 @@ pub extern "C" fn ee_gamecpp_pph_load(
             let pj = hp(O::PsPphPlayerAt, helper, &[j]);
             // SAFETY: the player's record
             if j != i
-                && h(O::MpPlAlliedWith, pj, &[pa(pi)]) != 0
+                // SAFETY: the helper's live players
+                && unsafe { ee_sim::world::player_fields::allied_with(pj as u64, pi as u64) }
                 && unsafe { (*crate::gamecpp::records::pl_saved(pj)).mSharedLOS }
             {
                 player_op(pj as u64, EE_UNITS_LISTS_ALLIES, ListOp::Add(pi as u64));
@@ -364,12 +368,40 @@ fn player_type(pl: P) -> c_long {
 
 // ---------------------------------------------------------------------------------------------- the header
 
-fn hdr_versions(header: P) -> *mut c_ulong {
-    hp(O::PsHdrVersions, header, &[]) as *mut c_ulong
+/// `EEPSaveGameHeader`'s strings and numbers, its first base (player/tech round 10; the class has no vtable, so the
+/// record is at the header's address). The game options, media strings and chunk tags are C++ members after it.
+#[repr(C)]
+pub struct EeGameSaveHeaderFields {
+    /// "Load game name"
+    pub mName: ee_base::ustring::EeUStringObj,
+    /// "Load game description"
+    pub mDescription: ee_base::ustring::EeUStringObj,
+    pub mMajorVersion: c_ulong,
+    /// (LoadHeader: major 0 with minor < 0xc5 is too old)
+    pub mMinorVersion: c_ulong,
+    pub mPlayerNames: ee_base::ustring::EeUStringObj,
+    pub mDate: ee_base::ustring::EeUStringObj,
+    pub mL4E4: c_ulong,
+    /// (3)
+    pub mNumPlayers: c_ulong,
+    pub mChecksum: c_ulong,
 }
 
-fn hdr_numbers(header: P) -> *mut c_ulong {
-    hp(O::PsHdrNumbers, header, &[]) as *mut c_ulong
+/// Header `header`'s record.
+pub(crate) fn hdr(header: P) -> *mut EeGameSaveHeaderFields {
+    header as *mut EeGameSaveHeaderFields
+}
+
+/// A header's string `s` loaded from (`save` false) or saved to `file` (`UString::Load` / `Save`).
+fn hdr_string(s: &ee_base::ustring::EeUStringObj, file: Pf, save: bool) -> i64 {
+    // SAFETY: the live header's string and the C++ file
+    unsafe {
+        if save {
+            ee_base::ustring::ee_ustring_save_file(s.rec, file.0 as *mut c_void) as i64
+        } else {
+            ee_base::ustring::ee_ustring_load_file(s.rec, file.0 as *mut c_void) as i64
+        }
+    }
 }
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
@@ -380,7 +412,7 @@ pub extern "C" fn ee_gamecpp_hdr_load(header: *mut c_void, file: *mut c_void) ->
     let mut r = load_header(header, file);
     if r == PF_OK {
         // SAFETY: the header's versions
-        let (maj, min) = unsafe { (*hdr_versions(header), *hdr_versions(header).add(1)) };
+        let (maj, min) = unsafe { ((*hdr(header)).mMajorVersion, (*hdr(header)).mMinorVersion) };
         ee_base::ustring::ee_ustring_set_legacy_text_load(!ee_sim::save_versions::EESaveTextIsUtf8(maj, min));
         r = load_body(header, file);
         ee_base::ustring::ee_ustring_set_legacy_text_load(false);
@@ -390,23 +422,22 @@ pub extern "C" fn ee_gamecpp_hdr_load(header: *mut c_void, file: *mut c_void) ->
 
 /// LoadHeader: the name, description and version; fails for saves older than 0.197.
 fn load_header(header: P, file: Pf) -> i64 {
-    let mut r = h(O::HdrNameLoad, header, &[pa(file.0)]);
+    // SAFETY: the live header's record
+    let f = unsafe { &mut *hdr(header) };
+    let mut r = hdr_string(&f.mName, file, false);
     if r != PF_OK {
         return r;
     }
-    r = h(O::HdrDescriptionLoad, header, &[pa(file.0)]);
+    r = hdr_string(&f.mDescription, file, false);
     if r != PF_OK {
         return r;
     }
-    let v = hdr_versions(header);
-    r = file.read_ulong(v);
+    r = file.read_ulong(&mut f.mMajorVersion);
     if r != PF_OK {
         return r;
     }
-    // SAFETY: the header's minor version
-    r = file.read_ulong(unsafe { v.add(1) });
-    // SAFETY: as above
-    if r == PF_OK && unsafe { *v <= 0 && *v.add(1) < 0xc5 } {
+    r = file.read_ulong(&mut f.mMinorVersion);
+    if r == PF_OK && f.mMajorVersion <= 0 && f.mMinorVersion < 0xc5 {
         r = PF_FAILED;
     }
     r
@@ -415,20 +446,20 @@ fn load_header(header: P, file: Pf) -> i64 {
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
 fn load_body(header: P, file: Pf) -> i64 {
     let fp = pa(file.0);
-    let n = hdr_numbers(header);
-    let mut r = h(O::HdrPlayerNamesLoad, header, &[fp]);
+    let f = hdr(header);
+    // SAFETY (every use of `f`): the live header's record
+    let mut r = hdr_string(unsafe { &(*f).mPlayerNames }, file, false);
     if r == PF_OK {
-        r = h(O::HdrDateLoad, header, &[fp]);
+        r = hdr_string(unsafe { &(*f).mDate }, file, false);
     }
     if r == PF_OK {
-        r = file.read_ulong(n);
+        r = file.read_ulong(unsafe { std::ptr::addr_of_mut!((*f).mL4E4) });
     }
     if r == PF_OK {
         r = h(O::HdrOptionsLoad, header, &[fp]);
     }
     if r == PF_OK {
-        // SAFETY: the header's mNumPlayers
-        r = file.read_ulong(unsafe { n.add(1) });
+        r = file.read_ulong(unsafe { std::ptr::addr_of_mut!((*f).mNumPlayers) });
     }
     if r == PF_OK {
         h(O::PsHdrTagsClear, header, &[]);
@@ -447,8 +478,7 @@ fn load_body(header: P, file: Pf) -> i64 {
             if r == PF_OK {
                 r = h(O::HdrMediaLoad, header, &[fp]);
                 if r == PF_OK {
-                    // SAFETY: the header's mChecksum
-                    r = file.read_ulong(unsafe { n.add(2) });
+                    r = file.read_ulong(unsafe { std::ptr::addr_of_mut!((*f).mChecksum) });
                 }
             }
         }
@@ -461,15 +491,15 @@ fn load_body(header: P, file: Pf) -> i64 {
 pub extern "C" fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut c_void) -> c_long {
     let (header, file) = (header as P, file as P);
     let memory = Owned::new(O::PsMemFileNew1000, O::PsMemFileDelete);
-    let mut r = h(O::PsSpecOpenAny, file, &[1]);
+    let mut r = Pf(file).open(1);
     if r != PF_OK {
         return r as c_long;
     }
     r = h(O::PsMemFileLoad, memory.0, &[pa(file)]);
     if r == PF_OK {
-        h(O::PsFileCloseAny, file, &[]);
+        Pf(file).close();
         r = ee_gamecpp_hdr_load(header as *mut c_void, memory.0 as *mut c_void) as i64;
-        h(O::PsFileCloseAny, memory.0, &[]);
+        Pf(memory.0).close();
     }
     r as c_long
 }
@@ -479,35 +509,34 @@ pub extern "C" fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut 
 pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) -> c_long {
     let (header, file) = (header as P, Pf(file as P));
     let fp = pa(file.0);
-    let v = hdr_versions(header);
-    let n = hdr_numbers(header);
+    let f = hdr(header);
     // the header part
-    let mut r = h(O::HdrNameSave, header, &[fp]);
+    // SAFETY (every read of `f`): the live header's record, read right before each write
+    let mut r = hdr_string(unsafe { &(*f).mName }, file, true);
     if r != PF_OK {
         return r as c_long;
     }
-    r = h(O::HdrDescriptionSave, header, &[fp]);
+    r = hdr_string(unsafe { &(*f).mDescription }, file, true);
     if r != PF_OK {
         return r as c_long;
     }
-    // SAFETY: the header's versions and numbers, read right before each write
-    r = file.write_ulong(unsafe { *v });
+    r = file.write_ulong(unsafe { (*f).mMajorVersion });
     if r == PF_OK {
-        r = file.write_ulong(unsafe { *v.add(1) });
+        r = file.write_ulong(unsafe { (*f).mMinorVersion });
     }
     if r != PF_OK {
         return r as c_long;
     }
     // the body
-    r = h(O::HdrPlayerNamesSave, header, &[fp]);
+    r = hdr_string(unsafe { &(*f).mPlayerNames }, file, true);
     if r != PF_OK {
         return r as c_long;
     }
-    r = h(O::HdrDateSave, header, &[fp]);
+    r = hdr_string(unsafe { &(*f).mDate }, file, true);
     if r != PF_OK {
         return r as c_long;
     }
-    r = file.write_ulong(unsafe { *n });
+    r = file.write_ulong(unsafe { (*f).mL4E4 });
     if r != PF_OK {
         return r as c_long;
     }
@@ -515,7 +544,7 @@ pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) ->
     if r != PF_OK {
         return r as c_long;
     }
-    r = file.write_ulong(unsafe { *n.add(1) });
+    r = file.write_ulong(unsafe { (*f).mNumPlayers });
     if r != PF_OK {
         return r as c_long;
     }
@@ -534,7 +563,7 @@ pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) ->
     }
     r = h(O::HdrMediaSave, header, &[fp]);
     if r == PF_OK {
-        r = file.write_ulong(unsafe { *n.add(2) });
+        r = file.write_ulong(unsafe { (*f).mChecksum });
     }
     r as c_long
 }
@@ -619,7 +648,7 @@ pub extern "C" fn ee_gamecpp_pch_load(
 ) -> c_long {
     let (helper, file) = (helper as P, Pf(file as P));
     h(O::PchClearCalamities, helper, &[]);
-    if h(O::PchCalamities, helper, &[]) == 0 {
+    if pch(helper).calamities == 0 {
         h(O::PchNewCalamities, helper, &[]);
     }
     let mut count: c_long = 0;
@@ -637,7 +666,7 @@ pub extern "C" fn ee_gamecpp_pch_load(
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
     let helper = helper as P;
-    if h(O::PchCalamities, helper, &[]) == 0 {
+    if pch(helper).calamities == 0 {
         return 0;
     }
     let n = h(O::PchCount, helper, &[]);
@@ -726,8 +755,23 @@ pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut
 
 // ---------------------------------------------------------------------------------------------- the checksum
 
+/// `EEPCalamityHelper`'s members (after the tag; EESaveLoad.cpp's static_assert).
+#[repr(C)]
+pub(super) struct PchRecord {
+    tag: c_long,
+    pub calamities: P,
+    pub contagion: P,
+}
+
+/// A live calamity helper's members, used before the next C++ call that changes them.
+pub(super) fn pch<'a>(helper: P) -> &'a PchRecord {
+    // SAFETY: the callers' live helper
+    unsafe { &*(helper as *const PchRecord) }
+}
+
 fn checksum_set(chunk: P) -> *mut EeErrorChecksum {
-    hp(O::PcRust, chunk, &[]) as *mut EeErrorChecksum
+    // SAFETY: a live checksum chunk's ESChecksum::mRust (after the tag; EESaveLoad.cpp's static_assert)
+    unsafe { *(chunk as *const *mut EeErrorChecksum).add(1) }
 }
 
 /// `EEPChecksum::Load`: the verbose flag and the described checksum entries; the first read error.
@@ -763,8 +807,8 @@ pub extern "C" fn ee_gamecpp_pc_load(chunk: *mut c_void, file: *mut c_void) -> c
         let mut value: c_ulong = 0;
         r = file.read_ulong(&mut value);
         if r == PF_OK {
-            // SAFETY: the description's text, live until the next change of the string
-            unsafe { ee_error_checksum_push(set, hp(O::PcUStrText, description.0, &[]) as *const _, value as u32) };
+            // SAFETY: the description's text (a live C++ `UString`), live until the next change of the string
+            unsafe { ee_error_checksum_push(set, (*(description.0 as *const EeUStringObj)).string(), value as u32) };
         }
         i += 1;
     }
@@ -794,7 +838,13 @@ pub extern "C" fn ee_gamecpp_pc_save(chunk: *mut c_void, file: *mut c_void) -> c
         let mut text = vec![0u8; len + 1];
         unsafe { ee_error_checksum_entry(set, i, text.as_mut_ptr() as *mut _, text.len(), &mut value) };
         let text = CStr::from_bytes_until_nul(&text).map(|c| c.as_ptr()).unwrap_or(std::ptr::null());
-        r = h(O::PcSaveText, file.0, &[text as usize as i64]);
+        // SAFETY: a fresh string from the entry's text, saved to the live file and freed
+        r = unsafe {
+            let mut us = EeUStringObj { rec: ee_ustring_new_text(text) };
+            let r = ee_ustring_save_file(us.usc(), file.0 as *mut c_void) as i64;
+            us.free();
+            r
+        };
         if r == PF_OK {
             r = file.write_ulong(value as c_ulong);
         }

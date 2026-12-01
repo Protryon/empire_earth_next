@@ -24,7 +24,6 @@ extern bool gCameraFollowing;
 extern bool& gTakeJPGScreenshots;
 extern bool& gAntiAliasing;
 // 0x52fa88 is not a global: gGameState.mGameOptions.mIsMultiplayer (ee/EEGameState.h); the main screen sets it
-bool GetIsLoadingScenario();                // 0x14a09e: returns the byte 0x531a40 (EEScenarioManager::Load drops the mPendingEffects effects while set; provisional name)
 extern long& gGameStateLoadType;            // 0x52fa58 (= 2 when a local server starts a game: SPLE LoadFile, 0x12ccd0; provisional name)
 // game functions the EEM* messages call (provisional names and argument types)
 class EEComplexUnit;

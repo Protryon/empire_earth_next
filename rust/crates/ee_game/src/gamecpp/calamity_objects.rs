@@ -428,7 +428,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_sound(c: *mut c_void, node: *mut c_voi
 /// member).
 pub fn contagion_rust() -> *mut ee_sim::tech::contagion_store::EeContagionManager {
     let helper = super::records::world(super::records::g_world()).mCalamityHelper as P;
-    let manager = hp(O::PchContagion, helper, &[]);
+    let manager = super::persist_parts::pch(helper).contagion;
     // SAFETY: the live manager's first word
     unsafe { *(manager as *const *mut ee_sim::tech::contagion_store::EeContagionManager) }
 }

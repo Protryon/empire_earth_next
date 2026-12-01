@@ -127,7 +127,7 @@ mod imp {
             a: u64,
             b: i64,
             c: i64,
-            f: *mut c_void,
+            f: *mut [f32; 4],
         ) -> i64;
         fn ee_units_ucn_height_at(class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32;
         fn ee_units_player_virtual(
@@ -732,11 +732,6 @@ mod imp {
                         b(a[1]),
                         false,
                     );
-                    0
-                }
-                O::PlRemoveWonder => {
-                    let r = refs(p);
-                    ee_units_player_units(std::ptr::from_ref(&r).cast(), 8, a[0] as usize as *mut c_void, false, false);
                     0
                 }
                 O::PlDeselect => {

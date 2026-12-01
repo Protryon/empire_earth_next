@@ -1,5 +1,5 @@
-//! The herd's game host (`ee_cp_herd_host`, EEHerd.cpp) and the entry points `EEHerd`'s members forward to. Absent
-//! from a test binary.
+//! The herd's game host (Rust's whole since player/tech round 10: herd_world.rs; was `ee_cp_herd_host`, EEHerd.cpp)
+//! and the entry points `EEHerd`'s members forward to. Absent from a test binary.
 
 #![cfg(not(test))]
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
@@ -11,11 +11,6 @@ use std::os::raw::{c_long, c_ulong};
 use super::file::SaveFile;
 use super::herd::{self, EeHerdFields, EeHerdIo, EeHerdPoint, Herd, HerdHost};
 use crate::units::player_save::EeUnitsPlayerSaveFn;
-
-extern "C" {
-    /// The herd's world (EEHerd.cpp): `herd` the `EEHerd*`.
-    pub(crate) fn ee_cp_herd_host(herd: *mut c_void, op: i32, a: u64, b: u64, io: *mut EeHerdIo) -> i64;
-}
 
 struct Game {
     herd: *mut c_void,
@@ -31,12 +26,12 @@ impl HerdHost for Game {
             return r;
         }
         // SAFETY: as above
-        unsafe { ee_cp_herd_host(self.herd, op, a, b, io) }
+        unsafe { super::herd_world::cpp(self.herd as u64, op, a, b, io) }
     }
 }
 
 /// The herd's operations on its area, the continent manager and the unit registry, over their Rust records (AI
-/// Thread cluster round 6; once `ee_cp_herd_host`'s). `None` for the C++ host's.
+/// Thread cluster round 6). `None` for the herd's other operations (herd_world.rs).
 ///
 /// # Safety
 /// `herd` the live `EEHerd*` (its `EEAIArea*`: the first base, no vtable); `a`, `b` live units or herds as the

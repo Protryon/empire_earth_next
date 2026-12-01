@@ -657,12 +657,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::MemLoad: return MF->Load(*(FSFileSpec*)a[0]);
     case O::MemLength: return MF->GetLength(*(unsigned long*)a[0]);
-    case O::HeaderNew: return P64(new EEPSaveGameHeader());
-    case O::HeaderLoad: return ((EEPSaveGameHeader*)p)->Load(*(FSMemoryFile*)a[0]);
-        break;
-    case O::PersistentTag: return ((EEPersistent*)p)->mTagID;
-    case O::PersistentFree: EEPersistentCall(kPersistentOpDelete, (EEPersistent*)p);
-        break;
     case O::ChunkNew: return P64(new FSChunk());
     case O::ChunkFree: delete (FSChunk*)p;
         break;

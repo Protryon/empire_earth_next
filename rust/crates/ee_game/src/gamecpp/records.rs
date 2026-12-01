@@ -443,6 +443,13 @@ pub fn cal_links<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityL
 
 // ---- round 18, fork C: `gWorld`'s records (the layout's registered world)
 
+/// `gWorld.mUnits.mFirst`: the world's unit chain's first unit (0 for none).
+pub fn world_units_first() -> P {
+    let l = layout();
+    // SAFETY: the registered world's live chain head
+    unsafe { *((l.world_address + l.world_units_first) as usize as *const P) }
+}
+
 /// `&gWorld` (the world the layout registered).
 pub fn g_world() -> P {
     layout().world_address as P

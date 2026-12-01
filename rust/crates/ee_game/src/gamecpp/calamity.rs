@@ -849,7 +849,12 @@ fn bomb_disable(kl: P, c: P) {
     set_disabled(cx, true, 0x1c);
     let node = hp(O::UnTechNode, cx, &[]);
     if node != 0 && crate::tech_tree::objects::data_kind(node) == 4 {
-        h(O::PlRemoveWonder, unit_player(cx), &[pa(cx)]);
+        if let Some(refs) = ee_sim::units::player::refs_of(unit_player(cx) as u64) {
+            // SAFETY: the unit's live owner (EEPlayer::RemoveWonder)
+            unsafe {
+                ee_sim::units::player_units::ee_units_player_units(&refs, 8, cx as *mut core::ffi::c_void, false, false)
+            };
+        }
     }
     if ucf(unit_class(target_unit)).mCategory as u64 != k::CAL_C_UNIT_CATEGORY_GATE {
         h(O::CxHalt, cx, &[]);

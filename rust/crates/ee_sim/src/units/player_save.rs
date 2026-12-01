@@ -926,7 +926,8 @@ fn lists_answer(
         }
         EE_UNITS_PLAYER_SAVE_PATROL_SAVE => {
             io.i = at(EE_UNITS_LISTS_PATROLS) as i64;
-            return Some(cpp(op, index, io));
+            // SAFETY: the live player's save (its file)
+            return unsafe { crate::units::player_save_members::answer(op, p, index, io, file.0, tree_file) };
         }
         EE_UNITS_PLAYER_SAVE_PATROL_SLOTS => io.i = len(EE_UNITS_LISTS_PATROLS),
         EE_UNITS_PLAYER_SAVE_X_PATROL_AT => io.i = at(EE_UNITS_LISTS_PATROLS) as i64,
@@ -967,7 +968,9 @@ fn lists_answer(
                 crate::units::player_lists::ee_units_off_map_file(lists, what, index, file.0, file.1, io)
             });
         }
-        _ => return None,
+        // the member objects' loads and saves (player_save_members.rs)
+        // SAFETY: the live player's load or save (its file)
+        _ => return unsafe { crate::units::player_save_members::answer(op, p, index, io, file.0, tree_file) },
     }
     Some(OK)
 }
