@@ -53,7 +53,7 @@ public:
     RustLogic(EeWonLogicShellKind inKind, Maker inMake);
     virtual ~RustLogic();
     void Kill(); // killed, every tracked op killed, then the kill hook
-    bool RemoveTrackedOp(AsyncOp* inOp) { return this->mTracker.RemoveOp(inOp); } // whether it was tracked
+    bool RemoveTrackedOp(AsyncOp* inOp) { return ee_won_op_tracker_remove(this->mTracker.p, inOp); } // whether it was tracked
     void KillHook() { this->V(EeWonLogicShellV::KillHook); }
     void InitComponent(ComponentConfig* inConfig) { WonRethrow(this->V(EeWonLogicShellV::InitComponent, (intptr_t)inConfig)); }
     void Reset() { this->V(EeWonLogicShellV::Reset); }
@@ -93,7 +93,7 @@ public:
     template <class C> void CallMessage(C inCall, const ByteBuffer* inMessage, LobbyClient* inClient)
     { this->Call(inCall, const_cast<ByteBuffer*>(inMessage), inClient, inMessage != NULL ? (intptr_t)inMessage->data() : 0, inMessage != NULL ? (intptr_t)inMessage->length() : 0); }
     template <class T> T* Slot(int inSlot) const { return static_cast<T*>(this->mSlot[inSlot].get()); }
-    AsyncOpTracker mTracker;
+    WonOpTracker mTracker;
     bool mKilled;
     EeWonLogicShellKind mKind;
     SmartPtr<RefCount> mSlot[3]; // the kind's other objects (its unit names them)

@@ -1103,7 +1103,7 @@ namespace WONAPI {
 void RustLogic::Kill()
 {
     this->mKilled = true;
-    this->mTracker.KillAll();
+    ee_won_op_tracker_kill_all(this->mTracker.p);
     this->KillHook();
 }
 
@@ -1115,7 +1115,7 @@ static void ShellDone(void* inLogic, EeWonLogicShellDone inDone, int32_t inCode,
     RustLogic* l = static_cast<RustLogic*>(inLogic);
     ee_won_logicshell_done(l->mKind, l->mRust, inDone, inCode, inOp, l->mKilled, inTracked, &ShellUntrack, l);
 }
-static EeWonOpTracker* ShellTracker(void* inLogic) { return static_cast<RustLogic*>(inLogic)->mTracker.GetTrackerObject(); }
+static EeWonOpTracker* ShellTracker(void* inLogic) { return static_cast<RustLogic*>(inLogic)->mTracker.p; }
 static void* ShellSlot(void* inLogic, int32_t inSlot) { return static_cast<RustLogic*>(inLogic)->mSlot[inSlot].get(); }
 static void* ShellDialog(void* inLogic, int32_t inSlot, void** outCpp)
 { Component* d = static_cast<RustLogic*>(inLogic)->mDialog[inSlot].get(); *outCpp = d; return ee_won_lobbydlg_of(d); }
