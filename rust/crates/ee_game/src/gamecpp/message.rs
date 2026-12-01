@@ -321,7 +321,7 @@ fn chat_game_line(text: P) {
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
     let group = pobj(sender(m)).mActiveGroup as P;
-    let formation = hp(O::FormationCreate, 0, &[get::<i32>(m, 1) as i64]);
+    let formation = ee_sim::formations::units::formation_new(get::<i32>(m, 1) as c_long) as P;
     md::formation_set_b5c(formation, get_bool(m, 2));
     group_set_formation(group, formation);
     // SAFETY: the live selection's head (EESelectedGroup::GetSavedGroup)
@@ -329,7 +329,8 @@ fn change_formation(m: P) {
     if saved != 0 {
         group_set_formation(saved, formation);
     }
-    h(O::FormationDereference, formation, &[]);
+    // SAFETY: the formation made above (the groups hold their own references)
+    unsafe { ee_sim::formations::units::formation_dereference(formation as u64) };
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations

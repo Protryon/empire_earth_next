@@ -518,13 +518,13 @@ shims! {
     fn unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
     fn unit_has_class(unit: usize) -> bool = scr_rec::unit_has_class;
     fn unit_class_command(unit: usize, index: u32) -> u32 = scr_rec::unit_class_command;
-    fn formation_new(kind: i32) -> usize = ee_screenscpp_formation_new;
+    fn formation_new(kind: i32) -> usize = es_direct::formation_new;
     fn send_change_formation(kind: i32) = ee_screenscpp_send_change_formation;
     fn main_form_group_disable(group: u32) = scr_direct::main_form_group_disable;
     fn main_form_background_visible(id: u32, visible: bool) = scr_direct::main_form_background_visible;
-    fn formation_set_b5c(formation: usize) = ee_screenscpp_formation_set_b5c;
+    fn formation_set_b5c(formation: usize) = es_direct::formation_set_b5c;
     fn selected_group_set_formation(formation: usize) = ee_screenscpp_selected_group_set_formation;
-    fn formation_dereference(formation: usize) = ee_screenscpp_formation_dereference;
+    fn formation_dereference(formation: usize) = es_direct::formation_dereference;
     fn bitmap_set_corners(form: usize, control: u32, tlu: f32, tlv: f32, tru: f32, trv: f32, bru: f32, brv: f32, blu: f32, blv: f32) = ee_screenscpp_bitmap_set_corners;
     fn button_text_player_colour(form: usize, control: u32, player: u32) = ee_screenscpp_button_text_player_colour;
     fn label_text_player_colour(form: usize, control: u32, player: u32) = ee_screenscpp_label_text_player_colour;
@@ -1252,7 +1252,7 @@ shims! {
     fn mg_timer_text(group: usize, control: u32, text: EeScreensShimText) = ee_screenscpp_mg_timer_text;
     fn mg_world_unit(id: u32) -> usize = ee_screenscpp_mg_world_unit;
     fn mg_player_unit(id: u32) -> usize = ee_screenscpp_mg_player_unit;
-    fn mg_formation_type() -> i64 = ee_screenscpp_mg_formation_type;
+    fn mg_formation_type() -> i64 = es_direct::mg_formation_type;
     fn mg_verify(line: i64) = ee_screenscpp_mg_verify;
     fn mg_time_left(unit: usize, queue: i64) -> i64 = ee_screenscpp_mg_time_left;
     fn mg_queue_size(unit: usize) -> i64 = ee_screenscpp_mg_queue_size;

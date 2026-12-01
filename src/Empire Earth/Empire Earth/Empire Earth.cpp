@@ -90,7 +90,6 @@
 #include "ee/EEWorldLayout.h"
 #include "platform/PlatMessage.h"
 #include "ee/EEUIFMainGame.h"
-#include "ee/EEFormation.h"
 #include "ee/EEMessage.h"
 #include "ee/EEUnitBehavior.h"
 #include "ee/EEUGRust.h"
@@ -702,9 +701,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::PlayForLocalSelectionSound: ee_gamecpp_play_for_local(PL, reinterpret_cast<EESoundObject*>((((EEComplexUnit*)a[0])->mStats)->Media(EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, -1, NULL, NULL)));
         break;
     case O::WRemovePlayerFromGame: ((EEWorld*)p)->RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
-        break;
-    case O::FormationCreate: return P64(EEFormation::Create((long)a[0]));
-    case O::FormationDereference: ((EEFormation*)p)->Dereference();
         break;
     case O::CxQueueAddTime: ee_units_gq_timer(((EEComplexUnit*)p)->mGoalQueues[a[0]].mGoals.mQueue, 1, (long)(unsigned long)a[1]);
         break;

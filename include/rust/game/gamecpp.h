@@ -514,8 +514,6 @@ enum class EeGameCpp : uint32_t {
   CxQueueAddTime,
   CxQueueGoal,
   EffSetLocalTo,
-  FormationCreate,
-  FormationDereference,
   GateFourthPart,
   GateSecondPart,
   GoalClone,

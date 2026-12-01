@@ -147,8 +147,6 @@ struct EeWorldLayout {
   uint64_t town_fields;
   /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`)
   uint64_t world_units_first;
-  /// `EEFormation::mOrientation`: where the formation's `EeFormationFields` start (formations/units.rs; units round 14)
-  uint64_t formation_fields;
   /// `EeDataGraphicObjectFields` in `EEGraphicObject` (an `EEModel`)
   uint64_t graphic_object_fields;
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)

@@ -59,12 +59,9 @@ pub const EE_UNITS_SWEEP_OP_SET_GOAL: i32 = 23;
 pub const EE_UNITS_SWEEP_OP_GROUP_NEW: i32 = 24;
 /// group `a`'s `AddMember(b, true)`
 pub const EE_UNITS_SWEEP_OP_ADD_MEMBER: i32 = 25;
-/// `EEFormation::Create(a)` (0: none)
-pub const EE_UNITS_SWEEP_OP_FORMATION_CREATE: i32 = 26;
+// (26 and 28 were the formation's Create and Dereference: Rust since units round 21)
 /// group `a`'s `SetFormation(b)`
 pub const EE_UNITS_SWEEP_OP_SET_FORMATION: i32 = 27;
-/// formation `a`'s `Dereference()`
-pub const EE_UNITS_SWEEP_OP_FORMATION_DEREFERENCE: i32 = 28;
 /// group `a`'s `SetGoal(goal b, c != 0)`
 pub const EE_UNITS_SWEEP_OP_GROUP_SET_GOAL: i32 = 29;
 /// group `a` into its player's pending groups

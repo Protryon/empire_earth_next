@@ -601,8 +601,6 @@ pub enum EeGameCpp {
     CxQueueAddTime,
     CxQueueGoal,
     EffSetLocalTo,
-    FormationCreate,
-    FormationDereference,
     GateFourthPart,
     GateSecondPart,
     GoalClone,

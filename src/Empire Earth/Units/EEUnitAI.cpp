@@ -61,7 +61,6 @@
 #include "rust/game/tech_tree.h"
 #include "rust/sim/combat.h"
 #include "rust/sim/scenario.h"
-#include "ee/EEFormation.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEAreaEffectTemplate.h"
 #include "ee/EETown.h"
@@ -401,15 +400,9 @@ static_assert(offsetof(U2DRectangle<long>, mBottom) == 0 && offsetof(U2DRectangl
 // units and upgrades and the map's outlines, each one C++ statement of the original bodies
 extern "C" int64_t ee_units_group_host(int32_t inOp, uint64_t inA, uint64_t inB, int64_t inC, int64_t inD, EeUnitsGroupIo* io)
 {
-    EEFormation* theFormation = reinterpret_cast<EEFormation*>(static_cast<uintptr_t>(inA));
     EEPlayer* thePlayer = reinterpret_cast<EEPlayer*>(static_cast<uintptr_t>(inA));
     EEUnit* theTarget = reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(inB));
     switch (inOp) {
-    case EE_UNITS_GROUP_OP_FORMATION_NEW: return (int64_t)(uintptr_t)EEFormation::Create((long)inC);
-    case EE_UNITS_GROUP_OP_FORMATION_REFERENCE: theFormation->Reference();
-        return 0;
-    case EE_UNITS_GROUP_OP_FORMATION_DEREFERENCE: theFormation->Dereference();
-        return 0;
     case EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO: if (gUserInterface != NULL) gUserInterface->PostRefreshSavedGroup((long)inC);
         return 0;
     case EE_UNITS_GROUP_OP_POST_SELECTION: ee_screens_ui_post_icon_bar_once(gUserInterface);
