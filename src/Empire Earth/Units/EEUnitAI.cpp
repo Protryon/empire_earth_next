@@ -3,17 +3,15 @@
 // its AI script) and default trigger tests (EEUnitClass +0xa0, EEUnitTrigger::Evaluate asks it). 0x22d95f..0x22f272.
 #include <windows.h>
 #include <stdio.h>
+#include <algorithm>
+#include <string>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
 #include "lle/U2DRectangle.h"
 
 #include "ee/EEPlayer.h"
 #include "ee/EEUGRust.h"
-#include "ee/EEAIArea.h"
 #include "ee/EEHerd.h"
-#include "ee/EEUnitBehavior.h"
-#include "ee/EEAreaUtilities.h"
 #include "ee/EEPhysics.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEMap.h"
@@ -21,7 +19,6 @@
 #include "ee/EEGraphicObject.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EECPBehavior.h"
-#include "ee/EEAnimal.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EEUnitClassKinds.h"
 #include "ee/EECombatGoals.h"
@@ -29,8 +26,6 @@
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 
-#include <string>
-#include "lle/USingleton.h"
 #include "lle/SESoundManager.h"
 #include "ee/EEPhysicsModel.h"
 #include "ee/EEGameVariant.h"
@@ -39,16 +34,11 @@
 #include "ee/EEGameSound.h"
 #include "rust/sim/units.h"
 #include "rust/game/gamecpp.h"
-#include <algorithm>
-#include "ee/EEUnit.h"
 #include "ee/EECalamityClass.h"
 #include "ee/EEUnitUtilities.h"
 #include "ee/EEAIContinent.h"
-#include "ee/EEAIPathArea.h"
 #include "ee/EEAIContinentManager.h"
-#include "ee/EEMapDimensions.h"
 #include "ee/EEEvent.h"
-#include "ee/EESaveGameFiles.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EERules.h"
 #include "ee/EEAIForest.h"
@@ -59,19 +49,12 @@
 #include "ee/EEStringIDs.h"
 #include "lle/UResourceFile.h"
 #include "rust/game/tech_tree.h"
-#include "rust/sim/combat.h"
 #include "rust/sim/scenario.h"
 #include "ee/EEAEManager.h"
-#include "ee/EEAreaEffectTemplate.h"
-#include "ee/EETown.h"
 #include "ee/EECivPowersManager.h"
-#include "ee/EEUnitHost.h"
 #include "ee/EEDoppelganger.h"
 #include "rust/game/screens.h"
 
-// The obstacle wait time scale at 0x4c2374 (a long, 4000; EvaluateCondition reads it at 0x22eca0). Its owning unit
-// is not recoverable, so it is only declared here (provisional name).
-extern long gUnitAIWaitScale;
 extern FSPath* gDataPath;
 
 // New (R5b.4, the thirty-fourth round): the trigger answers are Rust (ee_units cls_condition.rs: every kind's body and
@@ -119,7 +102,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE: ioIo->f = gCPBehaviors[kCPBehaviorMaximumAttackResponseRange].mFloatValue; return 0;
     case EE_UNITS_UAI_VALID_TILE: return ::gWorld.mMap->mTerrainMesh.GetIsValidTile((unsigned long)inC, (unsigned long)inD);
     case EE_UNITS_UAI_STRAY: return theUnit->mPhysicalModel.GetLocation().DistanceTo(GE3DPoint((float)theUnit->mTileX + 0.5f, (float)theUnit->mTileY + 0.5f, theUnit->mHeight)) > gWorldTable.GetFloatValue(kWorldTileStrayDistance);
-    case EE_UNITS_UAI_WAIT_SCALE: return gUnitAIWaitScale;
     case EE_UNITS_UAI_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(ioIo->p[0], ioIo->p[1], ioIo->p[2]), sCondPoint); return 0;
     case EE_UNITS_UAI_POINT_Z: ioIo->f = sCondPoint.GetZ(); return 0;
     // ---- the unit AI script file's read (ee_units script.rs OpSource; inA the file spec, or the name and inB its length)

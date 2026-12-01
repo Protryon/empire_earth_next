@@ -201,6 +201,8 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             crate::units::uai_cond::EE_UNITS_UAI_HERD_GROUP_FLEE => {
                 i64::from((*crate::cp::herd_world::herd_animal(b)).mHasGroupFlee)
             }
+            // units round 21 (fork G): `gUnitAIWaitScale` (0x4c2374: 4000, which nothing writes)
+            crate::units::uai_cond::EE_UNITS_UAI_WAIT_SCALE => 4000,
             // units round 21 (fork G): `EEGetConversionCost(a)` (uc_host_fwd.rs)
             crate::units::cls_condition::EE_UNITS_COND_CONVERSION_COST => crate::units::uc_host_fwd::conversion_cost(a),
             EE_UNITS_UAI_CONVERT_ATTACK => i64::from(crate::combat::goal_attack::ee_combat_attack_of(b).convert != 0),
