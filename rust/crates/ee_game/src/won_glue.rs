@@ -483,8 +483,9 @@ fn connection_request(behind_firewall: bool, name: &[u8]) -> usize {
     let values = [behind_firewall as u32, checksum];
     let id = ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8;
     let m = crate::lle::nemsg::make_fixed(id, values.as_ptr(), values.len());
-    wstr::assign(sd::record_string(m, 2), &sd::game_version());
-    wstr::assign(sd::record_string(m, 3), name);
+    // (the members: the firewall flag, the version, the player's name, the checksum)
+    wstr::assign(sd::record_string(m, 1), &sd::game_version());
+    wstr::assign(sd::record_string(m, 2), name);
     m
 }
 
