@@ -425,14 +425,32 @@ fn civ_upgrades_purchased(m: P) {
             res(&name, get::<i32>(m, 2) as i64);
         }
         h(O::PlCivSetName, pl, &[pa(name.0)]);
-        let upgrades = Owned(hp(O::VecCivUpgradesOfMsg, m, &[]), O::VecCivUpgradesDelete);
-        h(O::PlCivAddUpgrades, pl, &[pa(upgrades.0), index]);
+        // mCivilization.AddUpgrades(the message's list, index, true) (the list copied, as GetList did)
+        let upgrades = civ_upgrades(m);
+        crate::civilization::ee_gamecpp_civ_add_upgrades(
+            ee_sim::units::player_objects::civilization_of(pl as u64) as *mut c_void,
+            upgrades.as_ptr(),
+            upgrades.len(),
+            index as c_long,
+            true,
+        );
         psaved(pl).mCivUpgradesPurchased = true;
         if pl != current() {
             psaved(pl).mCivilizationChosen = true;
             psaved(pl).mCivilizationLocked = true;
         }
     }
+}
+
+/// A message's list as civilization upgrades (`GetList<EECivUpgrade>()`).
+fn civ_upgrades(m: P) -> Vec<u32> {
+    let (bytes, size) = super::mrecord::list_bytes(m);
+    let mut v = vec![0u32; size / std::mem::size_of::<u32>()];
+    if !v.is_empty() {
+        // SAFETY: the record's list bytes, at least v's
+        unsafe { std::ptr::copy_nonoverlapping(bytes, v.as_mut_ptr() as *mut u8, v.len() * 4) };
+    }
+    v
 }
 
 /// The server validates a player's requested civilization upgrades.

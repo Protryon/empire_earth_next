@@ -533,7 +533,6 @@ enum class EeGameCpp : uint32_t {
   NewStartGameRecord,
   NewTimerExpiredEvent,
   PlAddEvent,
-  PlCivAddUpgrades,
   PlaceUnit,
   ReplaceUnit,
   TrimAutoSaves,
@@ -706,7 +705,6 @@ enum class EeGameCpp : uint32_t {
   DoppelgangerRelease,
   ReportLeakingUnits,
   ReleaseUnitClasses,
-  AmbientClearSounds,
   CalamityClassesDestroy,
   DatabaseObjectsClear,
   MusicObjectsClear,
@@ -1353,11 +1351,9 @@ enum class EeGameCpp : uint32_t {
   PsMasterVolume,
   PsMusicVolume,
   SsNewRecord0,
-  SsMsgQueue,
   SsNewRemovePlayer,
   SsNewBootClient,
   SsNewServerMigration,
-  SsPlNameFromMsg,
   TkPostShowEpochName,
   TkMainGameForm,
   TkRefreshGroup,
@@ -1629,61 +1625,31 @@ enum class EeGameCpp : uint32_t {
   DuNotifyDisconnect,
   DuServerState,
   DuNewRemoveAll,
-  DsFields,
-  DsStorm,
-  DsRequest,
-  DsArea,
-  DsSetName,
   DsRandomPlayer,
   DsRandomTown,
   DsLargestLand,
   DsLargestAny,
   DsRandomPoint,
-  DsGoal,
   DsLargestWater,
   DsRandomCliff,
   DsRandomHill,
-  DsStart,
   DsRandomLong,
   DsPointsNew,
   DsPointsDelete,
   DsFindPath,
   DsCreateWeather,
   DsEffectReference,
-  DsEffectBounds,
-  DsSustain,
   DsCancelRequest,
   DsRequestPath,
-  DsPathClear,
-  DsPathPush,
-  DsEndEffect,
   DsEffectRelease,
-  DsPathResize,
-  DsPathPointLoad,
   DsRectLoad,
   DsPointLoad,
-  DsPathLen,
-  DsPathPointSave,
   DsRectSave,
   DsPointSave,
   DsEffectHandle,
-  DsDistance,
-  DsPopPath,
   DsMove,
   DsTileCount,
-  DsSetIntensity,
-  DsResetColor,
-  DsPathAt,
   DsCenter,
-  DeNewStorm,
-  DeStormPush,
-  DeStormCount,
-  DeStormAt,
-  DeStormErase,
-  DeStormDelete,
-  DeStormResize,
-  DeStormSet,
-  DeStormClear,
   DkModelCenter,
   DkModelHeight,
   DkCameraFocus,
@@ -1854,7 +1820,6 @@ enum class EeGameCpp : uint32_t {
   EcValidPoint,
   EcValidTile,
   EcVelocity,
-  EaResize,
   C11ScenarioExtension,
   C11MsgNewRecord,
   C11CalHostNew,
@@ -3794,39 +3759,6 @@ bool ee_gamecpp_point_unit_or_tile(const void *screen,
 /// every player when the game is open, running or paused.
 void ee_gamecpp_exit_game();
 
-/// EEEMStorm's constructor: the step's members for the kind, no effect or request, the kind's name; a known kind
-/// begins.
-void ee_gamecpp_storm_init(void *storm,
-                           long kind);
-
-/// `Begin`: the goal in a random player's town (else the largest land, else any continent), the start over the
-/// largest water (rain), a random cliff or hill (snow) or any continent, the path shaped around the start, the weather
-/// effect over the tiles it visited, the route request; state 2.
-void ee_gamecpp_storm_begin(void *storm);
-
-/// `IsOver`: no effect, or finished.
-bool ee_gamecpp_storm_is_over(void *storm);
-
-/// `RequestRoute`: the old request cancelled, a route requested with the kind's planner.
-void ee_gamecpp_storm_request_route(void *storm);
-
-/// `Release`: the route request cancelled, the effect ended and released.
-void ee_gamecpp_storm_release(void *storm);
-
-/// `Load`: the route, the areas, the effect's handle (as the pointer, until `Restore`), the step's members; always 0.
-long ee_gamecpp_storm_load(void *storm,
-                           void *file);
-
-/// `Restore` (RepairPointers): the effect from its saved handle (9 when it is gone), an empty route's effect not
-/// sustained, the name again; a routing storm routes again (state 8).
-long ee_gamecpp_storm_restore(void *storm);
-
-/// `Save`: as `Load`; always 0.
-long ee_gamecpp_storm_save(void *storm, void *file);
-
-/// `Step`: ee_sim app storm.rs's step over the host, then its STRM record (TEST ONLY).
-void ee_gamecpp_storm_step(void *storm, unsigned long time);
-
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).
 void ee_gamecpp_capture_storm_sweep();
 
@@ -3856,7 +3788,8 @@ long ee_gamecpp_env_save(void *manager, void *file);
 /// `SetEnabled`: off deletes every storm and unloads the rain and snow effects, on loads them.
 void ee_gamecpp_env_set_enabled(void *manager, bool enabled);
 
-/// `DeleteStorms`: every storm released and deleted, the list emptied.
+/// `DeleteStorms`: every storm released and deleted, the list emptied (and freed: the manager's destructor calls
+/// this; a later storm makes a new one).
 void ee_gamecpp_env_delete_storms(void *manager);
 
 /// Registers the effects' layout, world and manager world (EEEffectHost.cpp's `EEGfxObjectLayoutRegister`, before
@@ -4015,6 +3948,9 @@ void ee_gamecpp_ov_orbital_init(void *orbital,
 
 /// The raster table (the C++ hands it to ee_gfx's plane models and ground shadows).
 const EeGfxRaster *ee_gamecpp_ro_raster();
+
+/// `ClearSounds()` (the manager's destructor): every sound dropped, the vector freed.
+void ee_gamecpp_ambient_clear(void *manager);
 
 /// The ambient sounds' host (ambient_ffi.rs `EeAppAmbientFn`): the context is the manager.
 ///

@@ -620,7 +620,6 @@ pub enum EeGameCpp {
     NewStartGameRecord,
     NewTimerExpiredEvent,
     PlAddEvent,
-    PlCivAddUpgrades,
 
     PlaceUnit,
     ReplaceUnit,
@@ -796,7 +795,6 @@ pub enum EeGameCpp {
     DoppelgangerRelease,
     ReportLeakingUnits,
     ReleaseUnitClasses,
-    AmbientClearSounds,
     CalamityClassesDestroy,
     DatabaseObjectsClear,
     MusicObjectsClear,
@@ -1461,11 +1459,9 @@ pub enum EeGameCpp {
     // ---- round 9, lane D (EECore9OpD's cases)
     // the session host's C++ objects (server.rs; Empire Earth.cpp's EEGameStateOp since EEServer.cpp went)
     SsNewRecord0,
-    SsMsgQueue,
     SsNewRemovePlayer,
     SsNewBootClient,
     SsNewServerMigration,
-    SsPlNameFromMsg,
     //
     //
     // the client's bodies (server.rs; EEClient.cpp's EECore9OpD3)
@@ -1756,62 +1752,32 @@ pub enum EeGameCpp {
     DuServerState,
     DuNewRemoveAll,
     // EEEMStorm.cpp (weather.rs)
-    DsFields,
-    DsStorm,
-    DsRequest,
-    DsArea,
-    DsSetName,
     DsRandomPlayer,
     DsRandomTown,
     DsLargestLand,
     DsLargestAny,
     DsRandomPoint,
-    DsGoal,
     DsLargestWater,
     DsRandomCliff,
     DsRandomHill,
-    DsStart,
     DsRandomLong,
     DsPointsNew,
     DsPointsDelete,
     DsFindPath,
     DsCreateWeather,
     DsEffectReference,
-    DsEffectBounds,
-    DsSustain,
     DsCancelRequest,
     DsRequestPath,
-    DsPathClear,
-    DsPathPush,
-    DsEndEffect,
     DsEffectRelease,
-    DsPathResize,
-    DsPathPointLoad,
     DsRectLoad,
     DsPointLoad,
-    DsPathLen,
-    DsPathPointSave,
     DsRectSave,
     DsPointSave,
     DsEffectHandle,
-    DsDistance,
-    DsPopPath,
     DsMove,
     DsTileCount,
-    DsSetIntensity,
-    DsResetColor,
-    DsPathAt,
     DsCenter,
     // EEEnvironmentManager.cpp (weather.rs)
-    DeNewStorm,
-    DeStormPush,
-    DeStormCount,
-    DeStormAt,
-    DeStormErase,
-    DeStormDelete,
-    DeStormResize,
-    DeStormSet,
-    DeStormClear,
     // EECheatCodes.cpp (cheats.rs)
     // EECivilization.cpp (civilization.rs)
     // EEVCWonder.cpp (civilization.rs)
@@ -1999,7 +1965,6 @@ pub enum EeGameCpp {
     EcValidTile,
     EcVelocity,
     // EEAmbientSoundManager.cpp (ambient_io.rs)
-    EaResize,
     // EEMusicManager.cpp (music_io.rs)
     // EEGameLog.cpp (game_log.rs)
     // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)
