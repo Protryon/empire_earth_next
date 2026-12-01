@@ -1685,9 +1685,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DbLoadTechTree: return ee_gamecpp_tech_load_file(&gTechTree, &*SPEC);
     case O::DbLoadColorTable: return EEColorTable::Load(SPEC);
     case O::DbLoadAIUnitTargeting: return EEAIUnitTargetingTable::Load(SPEC);
-    case O::DbLoadTerrain: return EETerrainTable::Load(SPEC);
     case O::DbLoadTerrainType: return EETerrainTypeTable::Load(SPEC);
-    case O::DbLoadCliffTerrain: return EECliffTerrainTable::Load(SPEC);
     case O::DbLoadWeaponToHit: return EEToHitTable::Load(SPEC);
     case O::DbLoadCalamity: return ee_gamecpp_calamity_load_classes(EECalamityManager::GetInstance(), SPEC);
     case O::DbLoadUnitSet: return gUnitSetManager.Load(SPEC);
@@ -1721,11 +1719,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::TargetingTableUnload: EEAIUnitTargetingTable::Unload();
         break;
-    case O::TerrainTableUnload: EETerrainTable::Unload();
-        break;
     case O::TerrainTypesUnload: EETerrainTypeTable::Unload();
-        break;
-    case O::CliffTerrainUnload: EECliffTerrainTable::Unload();
         break;
     case O::UpgradeTableUnload: EEUCUpgradeTable::Unload();
         break;

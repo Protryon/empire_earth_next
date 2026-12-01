@@ -122,10 +122,17 @@ bool ee_data_civ_read(const uint8_t *text_ptr,
                       void *ctx,
                       EeDataBytes *err);
 
+/// `EEAnimal::Find`: the last animal type of a unit type, or null (was EETerrainTable.cpp's).
+void *ee_data_animal_find(long unit_type);
+
 EeDataRules *ee_data_rules_new();
 
+/// The game's rules (`EEGetRules().RustRules()`; were EEDataTextFile.cpp's `DxRulesHandle`): made by the first call
+/// (the C++ singleton's construction), alive to the process end (`ee_data_rules_free` leaves them).
+EeDataRules *ee_data_rules_game();
+
 /// # Safety
-/// `rules` must come from `ee_data_rules_new`, once.
+/// `rules` must come from `ee_data_rules_new`, once (the game's rules are left alone).
 void ee_data_rules_free(EeDataRules *rules);
 
 /// Reads the rules documents through the Content; false with a message on the first problem.

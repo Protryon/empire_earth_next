@@ -64,6 +64,8 @@ struct EERuleText {
 // position, the original's 15 by default), mEpochMusicFromText (the songs came from epochs.yaml, else dbmusic's flags)
 struct EERules : EERulesData {
     EERules() : mRust(ee_data_rules_new()) { this->Refresh(); }
+    // over the game's rules (ee_data_rules_game: Rust keeps them and this mirror's address)
+    explicit EERules(EeDataRules* inRust) : mRust(inRust) { this->Refresh(); }
     ~EERules() { ee_data_rules_free(this->mRust); }
     EERules(const EERules&) = delete;
     EERules& operator=(const EERules&) = delete;
@@ -86,7 +88,7 @@ private:
 // The game's rules (constructed on first use; filled by EELoadRules at database load)
 inline EERules& EEGetRules()
 {
-    static EERules sRules;
+    static EERules sRules(ee_data_rules_game());
     return sRules;
 }
 // (a difficulty's computer player level: ee_data_rules_ai_level, rust/data/ffi.h)

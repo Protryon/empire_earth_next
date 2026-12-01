@@ -150,7 +150,7 @@ pub extern "C" fn ee_gamecpp_mx_remove_flat_cliffs(
 
 /// Whether a cliff terrain index names a cliff table (`GetNumCliffTerrains`, `sCliffTable`).
 fn cliff_valid(index: c_ulong) -> bool {
-    index < h(O::MxCliffCount, 0, &[]) as c_ulong && h(O::MxCliffExists, 0, &[index as i64]) != 0
+    index < super::db_media::cliff_count() && super::db_media::cliff_fields(index).is_some()
 }
 
 /// A cliff terrain to switch to: a bad one (a random map script without CliffTexture passes -1) is the first.
@@ -168,7 +168,7 @@ fn cliff_or_first(cliff: c_long, valid: impl FnOnce(c_ulong) -> bool, first: imp
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_mx_set_cliff_texture(map: *mut c_void, cliff: c_long) {
     let m = map as P;
-    let cliff = cliff_or_first(cliff, cliff_valid, || h(O::MxFirstCliff, 0, &[]) as c_long);
+    let cliff = cliff_or_first(cliff, cliff_valid, super::db_media::first_cliff_terrain);
     scoped(m, MX_MAPC_SET_CLIFF_TEXTURE, [cliff, 0, 0, 0, 0, 0], [1, 0, 0, 0], || {
         fields(m).mU19565C = cliff as c_ulong;
         let size = rts(m).mSize;
@@ -179,7 +179,7 @@ pub extern "C" fn ee_gamecpp_mx_set_cliff_texture(map: *mut c_void, cliff: c_lon
 /// EEMap::EEMap(): an empty map on the default terrain.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_mx_construct_empty(map: *mut c_void) {
-    fields(map as P).mU195650 = h(O::MpDefaultTerrain, 0, &[]) as c_long as c_ulong;
+    fields(map as P).mU195650 = super::db_media::default_terrain() as c_long as c_ulong;
     ee_gamecpp_map_initialize(map);
 }
 
@@ -196,7 +196,7 @@ pub extern "C" fn ee_gamecpp_mx_construct(
     ee_gamecpp_map_initialize(map);
     fields(m).mU195650 = terrain as c_ulong;
     ee_gamecpp_mx_create_map(map, width, height, players);
-    fields(m).mU19565C = h(O::MxFirstCliff, 0, &[]) as c_long as c_ulong;
+    fields(m).mU19565C = super::db_media::first_cliff_terrain() as c_ulong;
 }
 
 // ---- the sights (TSGT's EESightScope around the call, MAPS after it)
@@ -391,7 +391,7 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
             0
         }
         EE_UNITS_MAP_SAVE_FIRST_CLIFF => {
-            io.i = h(O::MxFirstCliff, 0, &[]);
+            io.i = super::db_media::first_cliff_terrain() as i64;
             0
         }
         EE_UNITS_MAP_SAVE_FINISH => ee_gamecpp_map_save_finish(e),

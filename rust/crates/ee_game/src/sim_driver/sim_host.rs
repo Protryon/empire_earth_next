@@ -583,8 +583,7 @@ unsafe extern "C" fn combat_host(_ctx: *mut c_void, op: u32, a: u64, b: u64, out
 
 /// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
 fn rules() -> &'static ee_data::rules::Rules {
-    // SAFETY: the game's rules live for the process
-    unsafe { (*(gc::hp(gc::O::DxRulesHandle, 0, &[]) as *const ee_data::ffi::EeDataRules)).rules() }
+    ee_data::ffi::game_rules()
 }
 
 /// An upgrade's class (`EEUnitClassUpgrade::mUnitClass`, its links record at the world layout's offset).

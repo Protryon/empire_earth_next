@@ -43,6 +43,7 @@
 #include "ee/EEPhysics.h"
 #include "ee/EEPhysicsModel.h"
 #include "ee/EEAnimal.h"
+#include "rust/data/ffi.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEUnitBehavior.h"
 #include "ee/EEDbObject.h"
@@ -242,7 +243,7 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_COPY_NAME:
         theClass->mName.Copy((const char*)static_cast<EEUnitClassRecord*>(inUnit)->mName, 0, strlen((const char*)static_cast<EEUnitClassRecord*>(inUnit)->mName), 0, true);
         return 0;
-    case EE_UNITS_UC_FIND_ANIMAL: return EEObj(EEAnimal::Find(static_cast<EEUnitClassRecord*>(inUnit)->mUnitType));
+    case EE_UNITS_UC_FIND_ANIMAL: return EEObj((EEAnimal*)ee_data_animal_find(static_cast<EEUnitClassRecord*>(inUnit)->mUnitType));
     case EE_UNITS_UC_ANIMAL_ID: return EEUcObject<EEAnimal>(inA)->mAnimalID;
     case EE_UNITS_UC_RECORD_TECH_NODE: return EEObj(gTechTree.Get(static_cast<EEUnitClassRecord*>(inUnit)->mTechnology));
     case EE_UNITS_UC_NUM_RESEARCH: return theClass->GetNumResearchTechnologies();

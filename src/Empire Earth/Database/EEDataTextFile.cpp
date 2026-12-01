@@ -96,9 +96,6 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DxVerify: ESVerify(__FILE__, __LINE__, (const char*)a[0]);
         break;
     case O::DxMemoryFile: return P64(static_cast<FSFileSpec*>(new FSMemoryFile((unsigned char*)memcpy(new unsigned char[a[1] != 0 ? a[1] : 1], (const void*)a[0], (size_t)a[1]), (unsigned long)a[1], 1000, true)));
-    case O::DxRulesHandle: return P64(const_cast<EeDataRules*>(EEGetRules().RustRules()));
-    case O::DxRulesRefresh: EEGetRules().Refresh();
-        break;
     // (EECore10OpB2) the terrain tables' C++ calls and members (gamecpp db_media.rs; p the terrain or the cliff terrain): one statement
     // each
     case O::DtTerrainFields: return P64(static_cast<EeDataTerrainFields*>(TT));
@@ -107,13 +104,6 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DtTerrainNew: return P64(new EETerrainTable);
     case O::DtTerrainDelete: delete TT;
         break;
-    case O::DtTerrainResize: EETerrainTable::sTable.resize((unsigned long)a[0], NULL);
-        break;
-    case O::DtTerrainAt: return P64(EETerrainTable::sTable[a[0]]);
-    case O::DtTerrainSet: EETerrainTable::sTable[a[0]] = (EETerrainTable*)a[1];
-        break;
-    case O::DtDefaultTerrain: return P64(&gDefaultTerrain);
-    case O::DtFirstCliffTerrain: return P64(&gFirstCliffTerrain);
     case O::DtTerrainFirstTexture: return P64(&TT->mFirstTexture);
     case O::DtTerrainTextures: return P64(&TT->mTextures);
     case O::DtTerrainPreview: return P64(&TT->mPreviewTexture);
@@ -147,14 +137,6 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::DtCliffFields: return P64(static_cast<EeDataCliffTerrainFields*>(CLIFF));
     case O::DtCliffCopyName: EEDbCopyName(CLIFF->mName, *(const EeDataName*)a[0]);
-        break;
-    case O::DtCliffResize: EETerrainTable::sCliffTable.resize((unsigned long)a[0], NULL);
-        break;
-    case O::DtCliffCount: return (int64_t)EETerrainTable::sCliffTable.size();
-    case O::DtCliffAt: return P64(EETerrainTable::sCliffTable[a[0]]);
-    case O::DtCliffSet: EETerrainTable::sCliffTable[a[0]] = (EECliffTerrainTable*)a[1];
-        break;
-    case O::DtCliffClear: EETerrainTable::sCliffTable.clear();
         break;
     case O::DtFileReadRecord: return ((FSFileSpec*)p)->Read((unsigned char*)a[0], (unsigned long)a[1], *(unsigned long*)a[2]);
     case O::DtFilePrint: fprintf(*(FSFileSpec*)p, "%s", (const char*)a[0]);
@@ -198,14 +180,6 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DanNew: return P64(new EEAnimal);
     case O::DanDelete: delete ANIMAL;
         break;
-    case O::DanResize: EEAnimal::sTable.resize((unsigned long)a[0], NULL);
-        break;
-    case O::DanCount: return (int64_t)EEAnimal::sTable.size();
-    case O::DanAt: return P64(EEAnimal::sTable[a[0]]);
-    case O::DanSet: EEAnimal::sTable[a[0]] = (EEAnimal*)a[1];
-        break;
-    case O::DanClear: EEAnimal::sTable.clear();
-        break;
     case O::DanMedia: return P64(&ANIMAL->mMedia);
     case O::DanSoundCount: return (int64_t)ANIMAL->mSounds.size();
     case O::DanSoundAt: return P64(ANIMAL->mSounds[a[0]]);
@@ -232,12 +206,6 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DcDelete: delete (EETerrainColorTable*)p;
         break;
     case O::DcSetColor: ((EETerrainColorTable*)p)->mColor = GEColor(f[0], f[1], f[2]);
-        break;
-    case O::DcResize: EETerrainColorTable::sTable.resize((unsigned long)a[0]);
-        break;
-    case O::DcCount: return (int64_t)EETerrainColorTable::sTable.size();
-    case O::DcAt: return P64(EETerrainColorTable::sTable[a[0]]);
-    case O::DcSet: EETerrainColorTable::sTable[a[0]] = (EETerrainColorTable*)a[1];
         break;
     default: return EECore10OpD(inOp, p, a, f);
     }

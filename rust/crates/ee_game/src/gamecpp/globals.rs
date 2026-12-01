@@ -105,6 +105,10 @@ ee_globals! {
     val gAOCAsianChecksum: c_long = 1 => "?gAOCAsianChecksum@@3JA";
     val gEEDemoChecksum: c_long = 1 => "?gEEDemoChecksum@@3JA";
     val gEELearningChecksum: c_long = 1 => "?gEELearningChecksum@@3JA";
+    // the default terrain (0x4e86d0: the first named terrain, -1 until one loads) and the first cliff terrain (0x4e86e8;
+    // were EETerrainTable.cpp's; gamecpp db_media.rs sets them)
+    val gDefaultTerrain: c_long = 0 => "?gDefaultTerrain@@3JA";
+    val gFirstCliffTerrain: c_long = 0 => "?gFirstCliffTerrain@@3JA";
     val gBinaryChecksum: u32 = 0 => "?gBinaryChecksum@@3IA";
     val gSpaceTurretHeight: f32 = 0.7 => "?gSpaceTurretHeight@@3MA";
     val gSpaceStationHeight: f32 = 1.5 => "?gSpaceStationHeight@@3MA";

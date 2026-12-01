@@ -10,6 +10,7 @@ use crate::rules::{self, Rules};
 use crate::spec::{find_table, table};
 use crate::text::{self, Failure};
 use std::ffi::{c_char, c_void, CStr};
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// A byte buffer owned by Rust; free it with `ee_data_bytes_free`.
 #[repr(C)]
@@ -314,6 +315,18 @@ pub unsafe extern "C" fn ee_data_civ_read(
     }
 }
 
+/// `EEAnimal::Find`: the last animal type of a unit type, or null (was EETerrainTable.cpp's).
+#[no_mangle]
+pub extern "C" fn ee_data_animal_find(unit_type: std::ffi::c_long) -> *mut c_void {
+    let t = crate::db_tables::animals();
+    (0..t.len())
+        .rev()
+        .map(|i| t.at(i))
+        // SAFETY: a listed animal's record (EEAnimal's base at offset 0)
+        .find(|&a| !a.is_null() && unsafe { (*(a as *const crate::tables::EeDataAnimalFields)).mUnitType } == unit_type)
+        .unwrap_or(std::ptr::null_mut())
+}
+
 // ------------------------------------------------------------------------------------------------ rules
 
 /// The rules (ee/EERules.h, its `mRust`). Every field starts at its default.
@@ -335,11 +348,51 @@ pub extern "C" fn ee_data_rules_new() -> *mut EeDataRules {
     Box::into_raw(Box::new(EeDataRules { rules: Rules::default(), mirror: rules::MirrorStore::default() }))
 }
 
+/// The game's rules (`EEGetRules()`'s): made by the first call, never freed.
+static GAME_RULES: AtomicPtr<EeDataRules> = AtomicPtr::new(std::ptr::null_mut());
+/// Their C++ mirror (`EEGetRules()` itself: the first `ee_data_rules_mirror` of the game's rules registers it).
+static GAME_MIRROR: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+/// The game's rules (`EEGetRules().RustRules()`; were EEDataTextFile.cpp's `DxRulesHandle`): made by the first call
+/// (the C++ singleton's construction), alive to the process end (`ee_data_rules_free` leaves them).
+#[no_mangle]
+pub extern "C" fn ee_data_rules_game() -> *mut EeDataRules {
+    let p = GAME_RULES.load(Ordering::Acquire);
+    if !p.is_null() {
+        return p;
+    }
+    let new = ee_data_rules_new();
+    match GAME_RULES.compare_exchange(std::ptr::null_mut(), new, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => new,
+        Err(old) => {
+            // SAFETY: the one just made, never shared
+            unsafe { drop(Box::from_raw(new)) };
+            old
+        }
+    }
+}
+
+/// The game's rules as their last load left them.
+pub fn game_rules() -> &'static Rules {
+    // SAFETY: the game's rules live to the process end; written only by the database load
+    unsafe { (*ee_data_rules_game()).rules() }
+}
+
+/// `EEGetRules().Refresh()` (was EEDataTextFile.cpp's `DxRulesRefresh`): the game's rules written into their C++
+/// mirror again (none registered yet: nothing).
+pub fn game_rules_refresh() {
+    let out = GAME_MIRROR.load(Ordering::Acquire);
+    if !out.is_null() {
+        // SAFETY: the registered mirror is the C++ singleton (static storage)
+        unsafe { ee_data_rules_mirror(ee_data_rules_game(), out) };
+    }
+}
+
 /// # Safety
-/// `rules` must come from `ee_data_rules_new`, once.
+/// `rules` must come from `ee_data_rules_new`, once (the game's rules are left alone).
 #[no_mangle]
 pub unsafe extern "C" fn ee_data_rules_free(rules: *mut EeDataRules) {
-    if !rules.is_null() {
+    if !rules.is_null() && rules != GAME_RULES.load(Ordering::Acquire) {
         drop(Box::from_raw(rules));
     }
 }
@@ -390,6 +443,9 @@ pub unsafe extern "C" fn ee_data_rules_epoch(data: *const c_void, epoch: std::ff
 /// `rules` live, `out` an `EERulesData` (no list or text of it read across the call).
 #[no_mangle]
 pub unsafe extern "C" fn ee_data_rules_mirror(rules: *mut EeDataRules, out: *mut c_void) {
+    if rules == GAME_RULES.load(Ordering::Acquire) {
+        GAME_MIRROR.store(out, Ordering::Release);
+    }
     let mut store = rules::MirrorStore::default();
     let data = (*rules).rules.mirror(&mut store);
     std::ptr::write(out as *mut rules_gen::EERulesData, data);
