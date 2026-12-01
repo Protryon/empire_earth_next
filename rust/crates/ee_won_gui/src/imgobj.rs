@@ -66,6 +66,9 @@ pub enum EeWonImageHost {
     Decode = 17,
     /// `GETextureManager::GetTexturePackLogicalShift()` when there is a default window manager, else 0.
     PackShift = 18,
+    /// `WONImageThrow(a)`: the FileReaderException of a FileReader status thrown (a decoder's, run from Rust in the
+    /// game: R6 WON round 52).
+    Throw = 19,
 }
 
 /// The offset of `mRust` (the `EeWonImage*`) in an image handle (RefCount's vtable pointer and its 32-bit count,

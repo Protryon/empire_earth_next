@@ -185,8 +185,21 @@ struct EeWonShell;
 
 extern "C" {
 
-/// Registers the game's shell host (WindowManager.cpp at static initialisation; R6 WON round 52).
-void ee_won_shell_host_register(EeWonShellHostFn host);
+/// The game's shell host (WindowManager.cpp's `ee_won_guicpp_shell_call` until R6 WON round 52): the makings the
+/// kinds' Rust objects ask for that no Rust object of theirs answers. Every other op answers 0, as the C++ host's
+/// default did (the component's, button's and other widgets' calls are their Rust objects', `Sh::call`).
+///
+/// # Safety
+/// The ops' contracts: `a` a live component for `MsgShellOp`; a kind's or op's own number.
+ptrdiff_t ee_won_shell_game_host(void *_shell,
+                                 EeWonShellHostOp op,
+                                 ptrdiff_t a,
+                                 ptrdiff_t b,
+                                 ptrdiff_t c,
+                                 ptrdiff_t d);
+
+/// `WONShellNew(k, a, b, c)` for the game's C++ callers (WONGUIShell.h).
+void *ee_won_shell_new_game(EeWonShellKind k, ptrdiff_t a, ptrdiff_t b, ptrdiff_t c);
 
 /// The C++ shell class of `kind`'s widget.
 EeWonShellBase ee_won_shell_base(EeWonShellKind kind);

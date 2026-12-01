@@ -41,6 +41,11 @@ pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, a: isize) -> Option<is
             0
         }
         L::LinesParsed => LINES_PARSED.load(Ordering::Relaxed) as isize,
+        // `WindowManager::GetDefaultWindowManager()->SetCacheImages(a != 0)` (R6 WON round 52)
+        L::SetCacheImages => {
+            crate::gamewin::wm(crate::wmobj::EeWonWmCall::SetCacheImages, a, 0)?;
+            0
+        }
         L::ElapsedTime => time(ee_won_net::perftimer::ee_won_perf_elapsed_time()),
         L::CountedTime => time(ee_won_net::perftimer::ee_won_perf_counted_time()),
         L::PercentTime => time(ee_won_net::perftimer::ee_won_perf_percent_time()),
@@ -182,6 +187,21 @@ pub(crate) fn cc_op(
             }
             0
         }
+        // `CcGive(Window::GetDefaultWindow()->GetFont(FontDescriptor(face a of b bytes, d, e)))`: a reference for
+        // the caller (R6 WON round 52)
+        O::FontGet => {
+            let w = crate::gamewin::wm_field(crate::wmobj::EeWonWmField::DefaultWindow)?;
+            // SAFETY: the reader's `b` bytes at `a`
+            let face = if b > 0 { unsafe { std::slice::from_raw_parts(a as *const u8, b as usize) } } else { &[][..] };
+            let f = crate::gamewin::window_font(w, face, d as i32, e as i32)?;
+            if f != 0 {
+                crate::gamewin::rf(f, true);
+            }
+            f
+        }
+        // `CcGive(WindowManager::GetDefaultWindowManager()->DecodeDelayImage(path a of b bytes))`: the manager's
+        // answer carries the caller's reference (R6 WON round 52)
+        O::DecodeDelay => crate::gamewin::wm(crate::wmobj::EeWonWmCall::DecodeDelayImage, a, b)?,
         // `ee_won_skin_ensure(ee_won_guicpp_shell_call)`: the game's skin made when there is none
         O::SkinEnsure => z(crate::skinobj::ee_won_skin_ensure(crate::shell::game_host()) as isize),
         // `WONShellNew((EeWonShellKind)a, b, d, e)`
@@ -237,6 +257,11 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
     let comp = || arg(A::Component, 0);
     let key = |t: i32, n: i32| t << 8 | n;
     let s = setter;
+    // `WindowManager::GetDefaultWindowManager()->SetDefaultFont(f[0])` (R6 WON round 52)
+    if s == key(EE_WON_CFG_T_FONT, 3) {
+        crate::gamewin::wm(crate::wmobj::EeWonWmCall::SetDefaultFont, arg(A::Font, 0), 0);
+        return true;
+    }
     let c = comp();
     if c == 0 {
         return false;
@@ -253,6 +278,8 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
     let t = EE_WON_CFG_T_COMPONENT;
     match s {
         _ if s == key(t, 2) => crate::compmem::set_control_id(c, i(0)),
+        // `Window::SetSkipDecodeImages(!(i[0] != 0))` (R6 WON round 52)
+        _ if s == key(t, 20) => crate::gamewin::ee_won_win_set_skip_decode(i(0) == 0),
         // `gShowParseTime = i[0] != 0` (R6 WON round 52)
         _ if s == key(t, 21) => SHOW_PARSE_TIME.store(i(0) != 0, Ordering::Relaxed),
         // `WONLabelSetBackground(c, bg)`: the label's background (after its wrapped text) = the frame's (R6 WON round 52)
@@ -644,6 +671,8 @@ pub(crate) fn body_op(
         }
         // `((Component*)x)->GetOwnColorScheme()`
         B::OwnScheme => kc(x, K::OwnColorScheme, 0, 0, 0),
+        // `WindowManager::GetDefaultWindowManager()->mColorScheme.get()` (R6 WON round 52)
+        B::DefaultScheme => crate::gamewin::default_scheme()?,
         // the font config's font's height (its platform font, `Font::mRust`)
         B::FontHeight => {
             let f = host_member(B::FontPtr, 0);

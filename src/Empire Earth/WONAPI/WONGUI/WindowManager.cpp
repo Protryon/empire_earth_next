@@ -56,11 +56,6 @@ static_assert(sizeof(WONRectangle) == sizeof(EeWonRect4) && sizeof(PopupParams) 
 // wmloop.rs)
 typedef EeWonGuiOp Op;
 
-// the pictures and attributes a run of ops shares (guisplit.rs wm_op: the original's locals)
-static SmartPtr<NativeImage> sHostImage;
-static SmartPtr<RawImage> sHostRaw;
-static ImageAttributes sHostAttr;
-
 extern "C" intptr_t ee_won_guicpp_wm_call(void* inWm, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
 {
     WindowManager* t = (WindowManager*)inWm;
@@ -68,14 +63,7 @@ extern "C" intptr_t ee_won_guicpp_wm_call(void* inWm, EeWonGuiOp op, intptr_t a,
     // (a component's calls, its two virtuals among them, are wmobj.rs game_comp's: R6 WON GUI rounds 37, 40; the
     // clock, the screen, the input record, the signal, the new window's settings and the resolution gamewin.rs
     // wm_game_op's, round 48)
-    case Op::WmDecodeKeep: sHostImage = t->mImageDecoder.Decode((DisplayContext*)a, std::string((const char*)b, (size_t)c).c_str()); return 0;
-    case Op::WmHostImage: return (intptr_t)sHostImage.get();
-    case Op::WmHostImageClear: sHostImage = SmartPtr<NativeImage>(); return 0;
-    case Op::WmDecodeRawKeep: sHostRaw = t->mImageDecoder.DecodeRaw(std::string((const char*)a, (size_t)b).c_str()); return 0;
-    case Op::WmHostRaw: return (intptr_t)sHostRaw.get();
-    case Op::WmHostRawClear: sHostRaw = SmartPtr<RawImage>(); return 0;
-    case Op::WmImageAttributes: return t->mImageDecoder.GetImageAttributes(std::string((const char*)a, (size_t)b).c_str(), sHostAttr) ? 1 : 0;
-    case Op::WmNewDelayImage: return (intptr_t)WONImageNew(ee_won_image_new_delay(WONImageHost, (const uint8_t*)a, (size_t)b, sHostAttr.mWidth, sHostAttr.mHeight));
+    // (the decoder's pictures, raw pictures and attributes are gamewin.rs wm_game_op's: R6 WON round 52)
     case Op::WmNextEvent: t->GetNextEvent(); return 0;
     // (an event's type, window and input record and an input event's delivery are guisplit.rs's over its record,
     // the window's calls gamewin.rs's: R6 WON GUI round 38)
@@ -173,6 +161,7 @@ intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, int
         // (the surface is the Rust image's own: no SurfaceBase, R6 WON GUI round 36; the context is Rust-made,
         // gfxrun.rs image_host_op, round 49)
         // (a blank offscreen image and the default window's decode are gamewin.rs image_game_op's: R6 WON round 52)
+        case H::Throw: WONImageThrow((int)a); return 0;
         case H::PackShift:
             return WindowManager::GetDefaultWindowManager() != NULL ? (intptr_t)GETextureManager::GetTexturePackLogicalShift() : 0;
         default: break;
@@ -188,48 +177,8 @@ intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, int
 // R6 WON round 52 the window is Rust-made (gamewin.rs new_window, free_window; its platform fonts gamewin.rs's): what
 // stays here are the methods over the members the C++ reads (the fonts' descriptors, the images).
 
-// Returns the cached font for a descriptor, creating it through the platform on first use (a NULL platform font
-// is asked again at the next call; the map holds one reference to each font)
-SmartPtr<Font> Window::GetFont(const FontDescriptor &theDescriptor)
-{
-	return (Font*)ee_won_win_get_font(this->mWinObj.p, this->mFontMap.p, (intptr_t)&theDescriptor, (const uint8_t*)theDescriptor.mFace.data(), theDescriptor.mFace.size(), theDescriptor.mStyle, theDescriptor.mSize);
-}
-
-// Returns the default window manager's default window
-Window* Window::GetDefaultWindow()
-{
-	return WONAPI::WindowManager::GetDefaultWindowManager()->GetDefaultWindow();
-}
-
-static bool gWindowSkipDecodeImages = false;
-
-// Turns image decoding off or on for every window (a blank placeholder is used)
-void Window::SetSkipDecodeImages(bool skip) {
-    gWindowSkipDecodeImages = skip;
-}
-
-// Decodes an image file for the window's display; while decoding is off returns one shared blank 10x10 image
-SmartPtr<NativeImage> Window::DecodeImage(const char* path) {
-    if(gWindowSkipDecodeImages) {
-        static SmartPtr<NativeImage> image;
-        if(image.get()==NULL) {
-            image=this->CreateImage(10,10);
-            image->GetGraphics().SetColor(0);
-            image->GetGraphics().FillRect(0,0,20,20);
-        }
-        return image;
-    }
-    return this->mManager->DecodeImage(this->mDisplayContext.get(),path);
-}
-
-// Decodes a raw image file; while decoding is off returns a blank 10x10 image
-SmartPtr<RawImage> Window::DecodeImageRaw(const char* path) {
-    if(gWindowSkipDecodeImages)
-        return WONImageNew(ee_won_image_new_raw8(WONImageHost,10,10));
-    return this->mManager->DecodeImageRaw(path);
-}
-
-
+// (its fonts, the default window, the decodes and the skip-decode switch are WONLobbyGUI.h's over winobj.rs and
+// gamewin.rs: R6 WON round 52)
 
 // (the GUI's clipboard is gamehost.rs's over clipobj.rs and the platform's calls: R6 WON GUI round 47)
 
@@ -240,7 +189,8 @@ SmartPtr<RawImage> Window::DecodeImageRaw(const char* path) {
 // (its host went: a font's text is gfxrun.rs draw_string's, R6 WON round 52)
 [[maybe_unused]] static const bool sGfxHost = (ee_won_graphics_register(NULL, EE_WON_SCHEME_COLORS_AT), true);
 
-// Windows-style frames (MSGraphicsUtil.cpp folded in, R6 WON GUI round 37): mspaint.rs's plans run on the Graphics
+// Windows-style frames (MSGraphicsUtil.cpp folded in, R6 WON GUI round 37): mspaint.rs's plans (its two frame
+// functions, never called, went in R6 WON round 52)
 namespace WONAPI {
 // the standard colours and directions mspaint.rs names
 static_assert(StandardColor_3DDarkShadow==0 && StandardColor_3DFace==1 && StandardColor_3DHilight==2 &&
@@ -248,10 +198,6 @@ static_assert(StandardColor_3DDarkShadow==0 && StandardColor_3DFace==1 && Standa
               StandardColor_GrayText==6 && StandardColor_MenuBack==11 && StandardColor_Back==13 &&
               StandardColor_Text==14,"mspaint.rs SYS_*");
 static_assert(Direction_Left==0 && Direction_Right==1 && Direction_Up==2 && Direction_Down==3,"mspaint.rs DIR_*");
-// Draws a two-pixel 3D frame, raised or sunken (down), at the given position
-void LobbyDraw3DFrame(Graphics &g, int x, int y, int width, int height, bool down) { WONMsPaint(g,WONMsPaintOf(EeWonMsPaintKind::Frame3D,width,height,down?EE_WON_MSPAINT_PRESSED:0,x,y)); }
-// Draws a raised button frame, or a flat shadow-coloured rectangle when down
-void LobbyDrawFrame(Graphics &g, int x, int y, int width, int height, bool down) { WONMsPaint(g,WONMsPaintOf(EeWonMsPaintKind::Frame,width,height,down?EE_WON_MSPAINT_PRESSED:0,x,y)); }
 }
 
 // (BackgroundGrabber is grabobj.rs's record, its debug window gamewin.rs's: R6 WON round 52)
@@ -325,8 +271,6 @@ static intptr_t CcHost(void* inFrame, EeWonCcOp op, void* c, intptr_t a, intptr_
     case O::ImageOf: return CcGive(SmartPtr<Image>(static_cast<ImageConfig*>(CcCfg(c))->GetImage()));
     case O::RawImageOf: return CcGive(SmartPtr<Image>(static_cast<Image*>(static_cast<ImageConfig*>(CcCfg(c))->GetRawImage())));
     case O::DecodeRaw: return CC_G(CcGive(Window::GetDefaultWindow()->DecodeImageRaw(CcStr(a, b).c_str())));
-    case O::DecodeDelay: return CC_G(CcGive(WindowManager::GetDefaultWindowManager()->DecodeDelayImage(CcStr(a, b).c_str())));
-    case O::FontGet: return CC_G(CcGive(Window::GetDefaultWindow()->GetFont(FontDescriptor(CcStr(a, b), (int)d, (int)e))));
     case O::BgReset: *(Background*)c = Background(); return 0;
     case O::BgImage: ((Background*)c)->mImage = (Image*)a; return 0;
     // (the background's plain members: compcfg.rs bg_out writes its record EeWonBackgroundRec, R6 WON GUI round 42)
@@ -485,7 +429,6 @@ static intptr_t CfgLoadHost(void* inFrame, EeWonCfgLoadOp op, void* c, intptr_t 
     ComponentConfig* k = (ComponentConfig*)c;
     switch (op) {
     case O::SetComponent: return CFG_LOAD_GV(k->SetComponent((Component*)a));
-    case O::SetCacheImages: WindowManager::GetDefaultWindowManager()->SetCacheImages(a != 0); return 0;
     case O::TableHold: return (intptr_t)new SmartPtr<ResourceConfigTable>(ComponentConfig::mResourceConfigTable);
     case O::TableNew: return (intptr_t)new ResourceConfigTable;
     case O::TableSet: ComponentConfig::mResourceConfigTable = (ResourceConfigTable*)a; return 0;
@@ -722,12 +665,10 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
     case EE_CFG_KEY(STRETCHCENTER,0): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetStretchImage(a.m[0].get()); break;
     case EE_CFG_KEY(STRETCHCENTER,1): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetCenterImage(a.m[0].get()); break;
     case EE_CFG_KEY(COMPONENT,18): a.mConfig->mComponent->SetDefaultCursor(a.cur); break;
-    case EE_CFG_KEY(COMPONENT,20): Window::GetDefaultWindow()->SetSkipDecodeImages(!(i[0]!=0)); break;
     case EE_CFG_KEY(COMPONENT,33): a.mConfig->SetDesiredSizeIfNecessary(); break;
     case EE_CFG_KEY(SKIN,20): CfgSkinClickSound(a.mConfig); break;
     case EE_CFG_KEY(FONT,0): EE_CFG(FontConfig)->SetFont(a.f[0].get()); break;
     case EE_CFG_KEY(FONT,1): EE_CFG(FontConfig)->mDescriptor.mSize=i[0]; break;
-    case EE_CFG_KEY(FONT,3): WindowManager::GetDefaultWindowManager()->SetDefaultFont(a.f[0].get()); break;
     case EE_CFG_KEY(FONT,4): WindowManager::GetDefaultWindowManager()->SetNamedFont(s[0],a.f[0].get()); break;
     case EE_CFG_KEY(FONT,5): EE_CFG(FontConfig)->mNeedRecalcFont=true; break;
     case EE_CFG_KEY(IMAGE,0): EE_CFG(ImageConfig)->mImage=a.m[0]; break;
@@ -850,7 +791,6 @@ static intptr_t CfgBodyHost(void* inFrame, EeWonCfgBodyOp op, void* c, intptr_t 
     case O::PercentFind: return CFG_BODY_G(static_cast<PercentLayoutConfig*>(k)->target = static_cast<ComponentConfig*>(k->mParent)->Fn386860(k->mName));
     case O::PercentNotFound: ((ConfigParser*)x)->SetError("Component not found: " + k->mName, false); return 0;
     case O::CopyScheme: memcpy(static_cast<ColorSchemeConfig*>(k)->mColorScheme->mColors, ((ColorScheme*)x)->mColors, sizeof(static_cast<ColorSchemeConfig*>(k)->mColorScheme->mColors)); return 0;
-    case O::DefaultScheme: return (intptr_t)WindowManager::GetDefaultWindowManager()->mColorScheme.get();
     case O::NeedRecalc: return CFG_FONT->mNeedRecalcFont;
     case O::FontPtr: return (intptr_t)CFG_FONT->mFont.get();
     case O::FontStale: return CFG_FONT->mFont->mDescriptor != CFG_FONT->mDescriptor;
@@ -972,56 +912,8 @@ BrowserComponent::BrowserComponent() { this->mRust = ee_won_browser_new(this, NU
 BrowserComponent::~BrowserComponent() { ee_won_browser_free(this->mRust); }
 }
 
-// ---- GuiShell.cpp until R6 WON GUI round 39
-// The host of WONGUI's generic widget shells (ee/wonapi/WONGUIShell.h; rust/crates/ee_won_gui/src/shell.rs): a kind's
-// calls the base classes' Rust objects do not answer in the game (the base call, a draw, the wrapped text, a new
-// widget, a base class's C++ members and layouts), and the maker of a kind's widget.
-
-typedef EeWonShellHostOp SH;
-
-static Component* NewBase(EeWonShellBaseNew k)
-{
-    switch (k) {
-    case EeWonShellBaseNew::InputBox: return (Component*)ee_won_comp_made_new(EeWonMadeClass::InputBox, 0);
-    case EeWonShellBaseNew::ListArea: return (Component*)ee_won_comp_made_new(EeWonMadeClass::ListArea, 0);
-    case EeWonShellBaseNew::MultiListArea: return (Component*)ee_won_comp_made_new(EeWonMadeClass::MultiListArea, 0);
-    case EeWonShellBaseNew::Button: return (Component*)ee_won_comp_made_new(EeWonMadeClass::Button, 0);
-    case EeWonShellBaseNew::WonButton: return WONShellNew(EeWonShellKind::WonButton); // (Rust-made: R6 WON round 52)
-    default: return (Component*)ee_won_label_made_new(); // (Rust-made: compmade.rs, R6 WON GUI round 49)
-    }
-}
-
-extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHostOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    (void)inShell; // (no C++ shell object: R6 WON GUI rounds 51-52)
-    switch (op) {
-    // (the MS buttons' wrapped texts are wrapobj.rs's in the game: R6 WON GUI round 40)
-    // (the layouts, Component's calls and the buttons' copy and click sound are shell.rs game_host_op's: R6 WON GUI
-    // round 48)
-    case SH::New: return (intptr_t)WONShellNew((EeWonShellKind)a, b, c, d);
-    case SH::NewBase: return (intptr_t)NewBase((EeWonShellBaseNew)a);
-    // (a combo box's parts are comboobj.rs's in place: R6 WON GUI round 41)
-    // (an image's size and duplicate, the named fonts, the WONButtons' calls and a label's text are shell.rs's in the
-    // game: R6 WON GUI round 41)
-    // (DrawImages, a draw with four image slots, is shell.rs's in the game: R6 WON GUI round 44)
-    case SH::NewMsImage: return (intptr_t)WONNewMsImage((unsigned char)a, (unsigned char)b, (int)c, (int)d);
-    // MSMessageBox::Msg's making of the box and its window and its kind op (shell_msgbox.rs ee_won_msgbox_run; the
-    // window's calls and the focus are gamewin.rs msgbox_op's since R6 WON GUI round 38)
-    case SH::MsgBoxNew: return (intptr_t)WONShellNew(EeWonShellKind::MsMessageBox, a);
-    case SH::MsgWinNew: return (intptr_t)CreateNativeWindow();
-    case SH::MsgShellOp: return WONShell::Op((Component*)a, (EeWonShellOp)b);
-    default: return 0; // the component's, button's and other widgets' calls: their Rust objects (shell.rs Sh)
-    }
-}
-
-// the host the Rust objects make widgets through (shell.rs game_new; R6 WON round 52)
-[[maybe_unused]] static const bool sShellHost = (ee_won_shell_host_register(WONAPI::ee_won_guicpp_shell_call), true);
-
-Component* WONAPI::WONShellNew(EeWonShellKind k, intptr_t a, intptr_t b, intptr_t c)
-{
-    // (a Rust-made base: R6 WON GUI round 51; MSButtonBase, Dialog and WONButton too since R6 WON round 52)
-    return (Component*)ee_won_shell_made_new(k, ee_won_guicpp_shell_call, a, b, c);
-}
+// (WONGUIShell.h's shells: their game host is shell.rs ee_won_shell_game_host, GuiShell.cpp until R6 WON GUI round
+// 39 and WindowManager.cpp's until R6 WON round 52)
 
 // MSMessageBox::Msg, PrepareWindow and DoDialog: the box in a dialog window (style 0x59) titled and sized for it, its
 // first button focused, run modally, the window closed (shell_msgbox.rs ee_won_msgbox_run since R6 WON GUI round 36)
@@ -1031,7 +923,7 @@ int WONAPI::MSMessageBoxMsg(Window* inParent, const GUIString& inTitle, const GU
     static const GUIString kOk("Ok");
     // the texts (shell_msgbox.rs EeWonMsgBoxTexts): the title, the message, the three buttons, the "Ok" for none
     intptr_t aTexts[6] = {(intptr_t)&inTitle, (intptr_t)&inMessage, (intptr_t)&inButton1, (intptr_t)&inButton2, (intptr_t)&inButton3, (intptr_t)&kOk};
-    return ee_won_msgbox_run(ee_won_guicpp_shell_call, (intptr_t)inParent, (const EeWonMsgBoxTexts*)aTexts);
+    return ee_won_msgbox_run(ee_won_shell_game_host, (intptr_t)inParent, (const EeWonMsgBoxTexts*)aTexts);
 }
 
 // ---- ComponentLifetime.cpp until R6 WON GUI round 39, Button.cpp until round 46
