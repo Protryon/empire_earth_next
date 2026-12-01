@@ -113,12 +113,6 @@ shims! {
     r ee_uicpp_obj_text_length;
     v ee_uicpp_obj_text_set_text;
     v ee_uicpp_slider_drag_bar_scale;
-    v ee_uicpp_status_rhombus_copy;
-    r ee_uicpp_status_rhombus_draw;
-    v ee_uicpp_status_rhombus_rect;
-    v ee_uicpp_status_rhombus_set_color;
-    v ee_uicpp_status_rhombus_set_opacity;
-    v ee_uicpp_status_rhombus_set_rect;
     r ee_uicpp_tbl_window_width;
     r ee_uicpp_tbl_window_height;
     r ee_uicpp_tbl_form_by_id;

@@ -278,6 +278,8 @@ pub struct EeUiList {
     /// `mData`, `mCopyLineArray`: the boxed lines.
     lines: RefCell<Vec<*mut c_void>>,
     copy: RefCell<Vec<*mut c_void>>,
+    /// The string list's two `GEText`s (`UILBString::mText`, `mCopiedText`: GE shells it owns; LLE/UI round 11).
+    texts: RefCell<Vec<usize>>,
 }
 
 /// The object as the type-to-find's host: the virtual line count, a line's first byte.
@@ -414,6 +416,7 @@ impl EeUiList {
             kind: Cell::new(EeUiListKind::Plain),
             lines: RefCell::new(Vec::new()),
             copy: RefCell::new(Vec::new()),
+            texts: RefCell::new(Vec::new()),
         }
     }
 
@@ -786,6 +789,11 @@ impl EeUiList {
         self.op(Op::RhombusDelete, self.selected, 0);
         self.op(Op::RhombusDelete, self.copied_selected, 0);
         self.free_lines(true);
+        #[cfg(not(any(test, feature = "no_cpp")))]
+        for t in self.texts.take() {
+            // SAFETY: made by ee_ui_list_new_text, freed once
+            unsafe { crate::lle_hosts::ge::text_free(t) };
+        }
     }
 
     fn copy_data(&self) -> isize {
@@ -1346,6 +1354,19 @@ pub unsafe extern "C" fn ee_ui_list_free(list: *mut EeUiList) {
     unsafe { (*list).release() };
     // SAFETY: the contract
     drop(unsafe { Box::from_raw(list) });
+}
+
+/// A `GEText` of `font` the list owns (a string list's `mText` and `mCopiedText`, freed with the list).
+///
+/// # Safety
+/// `list` is live.
+#[cfg(not(any(test, feature = "no_cpp")))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_list_new_text(list: *const EeUiList, font: *mut c_void) -> *mut c_void {
+    let t = crate::lle_hosts::ge::text_new(font);
+    // SAFETY: the contract
+    unsafe { (*list).texts.borrow_mut().push(t) };
+    t as *mut c_void
 }
 
 /// One of UIListBox's methods ([`EeUiListCall`]).

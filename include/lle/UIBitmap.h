@@ -20,7 +20,6 @@ public:
     {
         this->mControlKind = EeUiControlKind::Bitmap; this->Call(EeUiBitmapCall::Init, (intptr_t)inBitmap);
     }
-    virtual ~UIBitmap() { this->Call(EeUiBitmapCall::Release); }
     GEBitmap* GetBitmap() const { return static_cast<GEBitmap*>(this->mBitmap); }
     void SetBitmap(GEBitmap* inBitmap) { this->Call(EeUiBitmapCall::SetBitmap, (intptr_t)inBitmap); }
     // the Rust record's calls out: UIControl's and the media's ops on this control (ee_ui lle_hosts.rs)

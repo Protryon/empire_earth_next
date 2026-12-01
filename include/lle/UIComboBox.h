@@ -20,7 +20,6 @@ public:
     intptr_t Call(EeUiComboCall inCall, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_combo_call(this->mRust, inCall, a, b, f); }
     UIControl* PartOf(int inPart) const { return reinterpret_cast<UIControl*>(this->Call(EeUiComboCall::Part, inPart)); }
     UIComboBox(unsigned long inId, unsigned long inTextBoxType, std::vector<UWideString> inData, GEFont* inFont, const GERectangle& inRectangle, unsigned long inMaxListBoxHeight, UIForm* inForm, unsigned long inIndex, unsigned long inMaxChars, unsigned long inBorderThickness) : UIControl(kControlTypeComboBox, inId, inRectangle, inForm, inIndex, 0) { this->mControlKind = EeUiControlKind::ComboBox; ee_ui_combo_construct(this, inTextBoxType, &inData, inFont, reinterpret_cast<const EeUiRect*>(&inRectangle), inMaxListBoxHeight, inForm, inMaxChars, inBorderThickness); }
-    virtual ~UIComboBox() { ee_ui_combo_free(this->mRust); }
     // Appends lines to the list, reopening an open list so it resizes
     void AppendLine(const UWideString& inLine) { ee_ui_combo_append_line(this->mRust, this->GetList()->mRust, &inLine); }
     void AppendStringArray(std::vector<UWideString>& inLines)

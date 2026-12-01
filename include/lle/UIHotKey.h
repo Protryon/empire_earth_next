@@ -27,7 +27,7 @@ public:
     // a hot key with no keys or events, enabled; a copy onto a form, referencing its events
     UIHotKey() : UIEntity(0) { ee_ui_hotkey_init(this, ee_ui_hotkey_host, this); }
     UIHotKey(UIForm* inForm, const UIHotKey& inHotKey) : UIEntity(0) { ee_ui_hotkey_copy(this, ee_ui_hotkey_host, const_cast<UIHotKey*>(&inHotKey), inForm, this); }
-    virtual ~UIHotKey() { this->Call(EeUiHotKeyCall::Release); }
+    ~UIHotKey() { this->Call(EeUiHotKeyCall::Release); }
     void GetHotKeyName(UWideString& outName) { outName = ee_ui_hotkey_display_name(this); }
     void SetAlwaysFire(bool inAlwaysFire) { this->mAlwaysFire = inAlwaysFire; }
     void SetDoublePressedEvent(UIEvent* inEvent) { this->Call(EeUiHotKeyCall::SetEvent, 0, (intptr_t)inEvent); }

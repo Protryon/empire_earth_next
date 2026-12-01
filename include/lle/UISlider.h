@@ -18,7 +18,6 @@
 class LLE_API UISlider : public UIControl {
 public:
     UISlider(unsigned long inId, const GERectangle& inRectangle, unsigned long inSliderStyle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeSlider, inId, inRectangle, inForm, inIndex, inBorderThickness) { this->mControlKind = EeUiControlKind::Slider; this->mRust = ee_ui_slider_new(this, ee_ui_slider_host, inSliderStyle); }
-    virtual ~UISlider() { ee_ui_slider_free(this->mRust); }
     long GetCurrentRangeValue() const { return (long)this->Call(EeUiSliderCall::CurrentRangeValue); }
     long GetMaxRange() const { return (long)this->Call(EeUiSliderCall::MaxRange); }
     void SetCurrentRangeValue(long inValue) { this->Call(EeUiSliderCall::SetCurrentRangeValue, inValue); }

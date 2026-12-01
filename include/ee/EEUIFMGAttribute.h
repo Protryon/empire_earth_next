@@ -23,7 +23,6 @@ public:
     {
         ee_screens_att_construct((uintptr_t)this, (uintptr_t)inFont, (uintptr_t)&inTextColor);
     }
-    virtual ~EEUIFMGAttribute();
     // CopyData (the number of queued upgrades as its level text), DrawTextA (the button and, when shown, the level
     // text in its corner; ee_screens hud_more.rs) and the inert tab slots and keyboard: the kind's (EEUIBUpgrade's
     // overrides)

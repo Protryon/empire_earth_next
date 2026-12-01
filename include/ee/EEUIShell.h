@@ -41,7 +41,6 @@ public:
     // class by the kind). No vtable of its own: Text (the control's text: inWhich 0 its own GEText, 1 its label's) and
     // a form shell's BaseCall and SelfCall are each concrete shell's plain members
     enum Base : uint32_t { kButton, kRadio, kCheck, kCombo, kList, kEdit, kSlider, kControl, kForm };
-    ~EEUIShell() { ee_screens_shell_free(std::exchange(this->mState, nullptr)); }
     // the kind's destructor body now (a most derived class whose kind still needs its own members)
     void Free() { ee_screens_shell_free(std::exchange(this->mState, nullptr)); }
     // the kind made, its override mask read and its constructor body run (ee_screens_shell_make)
@@ -181,7 +180,6 @@ public:
     {
         this->Make(inKind, kControl, static_cast<EEUIRustControl*>(this), inArgs);
     }
-    ~EEUIShellControl() { this->Free(); }   // the kind's release still reaches the slots and RustOp
     const GE2DPoint& MouseLocation() const { return this->GetMouseLocation(); }
     void Capture() { this->CaptureMouse(); }
 };

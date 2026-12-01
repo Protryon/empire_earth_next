@@ -17,7 +17,6 @@
 class LLE_API UIGraph : public UIControl {
 public:
     UIGraph(unsigned long inId, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness, EeUiGraphKind inKind = EeUiGraphKind::Line, EeUiGraphFormatFn inFormat = NULL) : UIControl(kControlTypeGraph, inId, inRectangle, inForm, inIndex, inBorderThickness) { this->mControlKind = EeUiControlKind::Graph; this->mRust = ee_ui_graph_new(this, ee_ui_graph_host, inKind, inFormat); }
-    virtual ~UIGraph() { ee_ui_graph_free(this->mRust); }
     void SetFont(GEFont* inFont) { this->Call(EeUiGraphCall::SetFont, (intptr_t)inFont); }
     void SetFontColor(const GEColor& inColor) { this->Call(EeUiGraphCall::SetFontColor, 0, 0, 0, UIF4(inColor)); }
     // the summary's: a series of the inCount (time, value) pairs in a colour, added to stored graph inGraph

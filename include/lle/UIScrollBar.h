@@ -27,7 +27,6 @@ public:
                 unsigned long inIndex, unsigned long inBorderThickness)
         : UIControl(kControlTypeScrollBar, inId, UIControl::AsRect(ee_ui_scroll_bar_layout(EeUiPoint{inLocation.GetX(), inLocation.GetY()}, inLength, inStyle).rect), inForm, inIndex, 0),
           mRust(ee_ui_scroll_bar_new(this, ee_ui_scroll_bar_host, UIF4(inLocation.GetX(), inLocation.GetY(), inLength), inStyle, inBorderThickness)) { this->mControlKind = EeUiControlKind::ScrollBar; }
-    virtual ~UIScrollBar() { ee_ui_scroll_bar_free(this->mRust); }
     const UISlider* GetSlider() const { return reinterpret_cast<const UISlider*>(this->Call(EeUiScrollBarCall::Slider)); }
     void SetCurrentRangeValue(unsigned long inValue) { this->Call(EeUiScrollBarCall::SetCurrentRangeValue, inValue); }
     void SetPageSize(unsigned long inPageSize) { this->Call(EeUiScrollBarCall::SetPageSize, inPageSize); }

@@ -126,7 +126,7 @@ extern "C" void ee_screenscpp_cbh_question(EeScreensShimText inText, uintptr_t i
 extern "C" void ee_screenscpp_cbh_set_blink_flag(bool inValue)
 { gUIManager->GetMainGameForm()->mIsButtonBlinking = inValue; }
 extern "C" uintptr_t ee_screenscpp_cbh_main_builder_button(uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(dynamic_cast<UIBlinkingButton*>(((UIForm*)inForm)->GetControl(kMainGameCivSelectorBuilder))); }
+{ return (uintptr_t)static_cast<UIControl*>(UIAs<UIBlinkingButton>(((UIForm*)inForm)->GetControl(kMainGameCivSelectorBuilder), EeUiControlKind::BlinkingButton)); }
 extern "C" void ee_screenscpp_cbh_players_clear() { EEScratch<std::vector<unsigned long>>(kScratchCBPlayers).clear(); }
 extern "C" void ee_screenscpp_cbh_players_push(uint32_t inPlayer) { EEScratch<std::vector<unsigned long>>(kScratchCBPlayers).push_back(inPlayer); }
 extern "C" uintptr_t ee_screenscpp_cbh_reset_players_new() { return (uintptr_t) new EEAResetAllPlayerInfo(EEScratch<std::vector<unsigned long>>(kScratchCBPlayers)); }

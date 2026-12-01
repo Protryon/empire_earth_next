@@ -703,7 +703,14 @@ pub fn type_name(control: usize) -> String {
     if shell != 0 {
         return super::sim_ops::ht(super::sim_ops::EeSimDriverSim::ShellKindName, shell, 0);
     }
-    strip_class(ht(O::ControlTypeName, control, 0))
+    control_class(control)
+}
+
+/// A control's C++ class by its kind (ee_ui controlobj.rs).
+pub fn control_class(control: usize) -> String {
+    let r = ee_ui::direct::fields(control as ee_ui::direct::Cpp);
+    // SAFETY: a live control's record (or none: NULL)
+    if r.is_null() { "UIControl".into() } else { unsafe { (*r).mControlKind }.class_name().into() }
 }
 
 /// `typeid(...).name()` without Microsoft's "class " prefix.

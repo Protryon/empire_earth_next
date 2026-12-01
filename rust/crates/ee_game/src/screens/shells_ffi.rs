@@ -170,6 +170,15 @@ fn shells() -> std::sync::MutexGuard<'static, BTreeMap<usize, usize>> {
     SHELLS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The shell of the control `ctl` freed (its destructor's part; nothing for a control that is not a shell).
+pub(crate) fn free_at(ctl: Cpp) {
+    let s = shells().get(&(ctl as usize)).copied();
+    if let Some(s) = s {
+        // SAFETY: a registered shell lives until this free
+        unsafe { ee_screens_shell_free(s as *mut EeScreensShell) };
+    }
+}
+
 /// The kind's op `op` on the shell control `ctl` (`None` when `ctl` is not a shell). No lock is held across the call.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn op_of(ctl: Cpp, op: u32, a: i64, b: i64) -> Option<i64> {

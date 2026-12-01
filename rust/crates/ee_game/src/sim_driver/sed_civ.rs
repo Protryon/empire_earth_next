@@ -121,7 +121,7 @@ fn form_digest(form: usize, out: &mut Vec<String>) {
         }
         let mut line = format!(
             "  c{i} {} id={} m={}",
-            class_of(h(O::ShellOf, c, &[]) as usize, O::ControlTypeName, c),
+            super::sed_digest::type_name(c),
             h(O::ControlId, c, &[]) as c_ulong,
             x::display_mode(c)
         );
