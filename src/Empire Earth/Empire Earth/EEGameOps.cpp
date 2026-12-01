@@ -318,7 +318,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::WorldTileBlocked: return ::gWorld.IsTileBlocked((unsigned long)a[0], (unsigned long)a[1]);
     case O::TileFree: return EEIsTileFree(NULL, (unsigned long)a[0], (unsigned long)a[1]);
     case O::AeHas2: return gAEManager.HasAreaEffect2((long)a[0], (long)a[1], (long)a[2], (long)a[3]);
-    case O::MapAreaOnMap: return ::gWorld.mMap->IsAreaOnMap((unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2]);
+    case O::MapAreaOnMap: return ee_gamecpp_map_area_on_map(::gWorld.mMap, (unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2]);
     case O::MapIsEdgeTile: return ::gWorld.GetMap()->IsEdgeTile((long)a[0], (long)a[1]);
     case O::MeshIsSpaceMap: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceMap();
     case O::ContinentOfTile: return gContinentManager.GetContinent(EETileCoordinate((long)a[0], (long)a[1]), kAIPathNonSpace);

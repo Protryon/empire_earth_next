@@ -97,6 +97,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
     const CARGO: u32 = SEU + a::EE_SCREENS_SEU_CARGO;
     const SEU_UNIT: u32 = SEU + a::EE_SCREENS_SEU_UNIT;
     const SEA_TIME: u32 = SEA + a::EE_SCREENS_SEA_TIME;
+    const PREPARE_SAVE: u32 = SEW + w::EE_SCREENS_SEW_OP_PREPARE_SAVE;
     const DEFAULT_TERRAIN: u32 = SEW + w::EE_SCREENS_SEW_OP_DEFAULT_TERRAIN;
     const SEU_PLAYER_UNIT: u32 = SEU + a::EE_SCREENS_SEU_PLAYER_UNIT;
     const SEA_TILE: u32 = SEA + a::EE_SCREENS_SEA_TILE;
@@ -377,6 +378,11 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             SEU_PLAYER_UNIT => {
                 let player = crate::gamecpp::records::g_player(p as c_long as c_ulong as usize);
                 crate::rts::units::ffi::ee_rts_player_unit(player as *mut c_void, q as c_ulong) as isize
+            }
+            // `gWorld.mMap->PrepareSave()`
+            PREPARE_SAVE => {
+                crate::gamecpp::map::ee_gamecpp_map_sight_pass(map(), 2, n);
+                0
             }
             SEA_TIME => ee_base::time::ee_time_get() as i32 as isize,
             DEFAULT_TERRAIN => *core::ptr::addr_of!(crate::gamecpp::globals::gDefaultTerrain) as i32 as isize,

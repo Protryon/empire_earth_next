@@ -159,7 +159,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_CLASS_FLIES_OVER: return ee_units_uck_dispatch(EE_UNITS_BODY_FLIES_OVER, (reinterpret_cast<EEUnitClass*>((uintptr_t)inA)), NULL, 0, 0, 0, NULL) != 0 ? 1 : 0;
     case EE_CP_PLAYER_BASE_POP_LIMIT_OF: return thePlayer->Dispatch(EE_UNITS_PLAYER_POPULATION_LIMIT, NULL, (long)v[0], 0, true);
     case EE_CP_PLAYER_BASE_CAN_AFFORD: return thePlayer->Dispatch(EE_UNITS_PLAYER_CAN_AFFORD, reinterpret_cast<EETechTreeNode*>((uintptr_t)inA), (long)v[0], (long)v[1], true) != 0 ? 1 : 0;
-    case EE_CP_PLAYER_EXPLORE_UNSEEN: gWorld.mMap->ExploreUnseen(thePlayer);
+    case EE_CP_PLAYER_EXPLORE_UNSEEN: ee_gamecpp_map_sight_pass(gWorld.mMap, 1, thePlayer);
         return 0;
     case EE_CP_PLAYER_BEHAVIORS:
         return (int64_t)(uintptr_t)gCPBehaviors;

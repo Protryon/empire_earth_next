@@ -250,7 +250,7 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::EcScreenLine: ee_gamecpp_map_screen_line(GERust(GE2DPoint(f[0], f[1])), GERust(*(GE3DLine*)a[0]));
         break;
-    case O::EcLocationOnLine: return gWorld.mMap->GetLocationOnLine(*(GE3DLine*)a[0], *(GE3DPoint*)a[1], true) != NULL;
+    case O::EcLocationOnLine: return ee_gamecpp_map_location_on_line(gWorld.mMap, (GE3DLine*)a[0], (GE3DPoint*)a[1], true) != NULL;
     default: return EECore11OpC7(inOp, p, a, f);
     }
     return 0;
@@ -1208,8 +1208,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::LogAfterGone: fprintf(stderr, "EE-UNITLIST: placement after a unit no longer in the list (id %08lx), from the head\n", ((RTSUnit*)p)->mUnitID);
         break;
     // the map, the managers and the globals
-    case O::MapFogSeen: ((EEMap*)p)->FogSeen((EEPlayer*)a[0]);
-        break;
     case O::MeshReferenceTile: gWorld.mMap->mTerrainMesh->ReferenceTile((long)a[0], (long)a[1]);
         break;
     case O::MeshDereferenceTile: gWorld.mMap->mTerrainMesh->DereferenceTile((long)a[0], (long)a[1]);

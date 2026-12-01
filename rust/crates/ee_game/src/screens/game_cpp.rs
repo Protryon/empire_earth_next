@@ -2836,7 +2836,7 @@ shims! {
     fn ug_resize_menu(ui: usize, a: bool, b: bool) = ee_screenscpp_ug_resize_menu;
     fn ug_physics_post(message: u64) = ee_screenscpp_ug_physics_post;
     fn ug_music() = ee_screenscpp_ug_music;
-    fn ug_prepare_save() = ee_screenscpp_ug_prepare_save;
+    fn ug_prepare_save() = cpp_direct::ug_prepare_save;
     fn ug_save_scenario() -> i64 = ee_screenscpp_ug_save_scenario;
     fn ug_save_error() = ee_screenscpp_ug_save_error;
     fn ug_max_players() = cpp_direct::ug_max_players;

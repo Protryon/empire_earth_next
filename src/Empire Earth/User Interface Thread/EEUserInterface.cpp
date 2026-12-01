@@ -2048,7 +2048,6 @@ extern "C" void ee_screenscpp_ug_resize_menu(uintptr_t inUi, bool inA, bool inB)
 extern "C" void ee_screenscpp_ug_physics_post(uint64_t inMessage)
 { gPhysics->mThread->Post((unsigned long)inMessage, NULL, NULL, true); }
 extern "C" void ee_screenscpp_ug_music() { gMusicManager->Start(); }
-extern "C" void ee_screenscpp_ug_prepare_save() { gWorld.mMap->PrepareSave(); }
 extern "C" int64_t ee_screenscpp_ug_save_scenario()
 { return SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\") + UString("Scenarios\\")); }
 extern "C" void ee_screenscpp_ug_save_error()

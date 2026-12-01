@@ -47,6 +47,7 @@ mod sys {
     use core::ffi::c_void;
     extern "C" {
         #[allow(clippy::too_many_arguments)]
+        pub fn ee_units_dm_body(what: i32, a: *mut c_void, b: i64, c: i64, d: i64) -> i64;
         pub fn ee_units_cu_more(
             what: i32,
             unit: *mut c_void,
@@ -615,6 +616,31 @@ pub extern "C" fn ee_gamecpp_map_terrain_roll(map: *mut c_void, t: *const GeTran
     // SAFETY: the caller's transformation
     let t = unsafe { &*t };
     slope(map as P, t, GeVector::new(0.65, 0.0, 0.0), GeVector::new(-0.65, 0.0, 0.0), 1)
+}
+
+/// EEMap::FogSeen (`pass` 0: what the player saw becomes explored), ExploreUnseen (1: the unexplored becomes explored)
+/// and PrepareSave (2: the explored but unseen becomes unexplored for every player but 0, who then leave the
+/// doppelganger manager): the whole map's sight pass (ee_units tile_sight.rs) in its capture scope.
+#[no_mangle]
+pub extern "C" fn ee_gamecpp_map_sight_pass(map: *mut c_void, pass: u32, player: *mut c_void) {
+    // kSightFogSeen, kSightExploreUnseen, kSightPrepareSave (ee/EESightCapture.h; EEMap.cpp checks them)
+    const KINDS: [u32; 3] = [15, 16, 17];
+    crate::sight_capture::ee_app_sight_open_whole(KINDS[pass as usize], player);
+    let world = crate::gamecpp::records::g_world() as u64;
+    ee_sim::units::tile_sight_host::ee_units_tile_sight_map(world, map as u64, pass, player as u64);
+    if pass == 2 {
+        for i in 1..rts(map as P).mU19561C as usize {
+            let player = crate::gamecpp::records::g_player(i) as *mut c_void;
+            // SAFETY: a live player of the world, on the simulation thread
+            #[cfg(not(test))]
+            unsafe {
+                sys::ee_units_dm_body(ee_sim::units::dm_body::EE_UNITS_DM_DO_UNREGISTER_PLAYER, player, 0, 0, 0)
+            };
+            #[cfg(test)]
+            let _ = player;
+        }
+    }
+    crate::sight_capture::ee_app_sight_close();
 }
 
 /// EEMap::Initialize: empty (no tiles or region tables), its random generator seeded, the terrain sets registered.

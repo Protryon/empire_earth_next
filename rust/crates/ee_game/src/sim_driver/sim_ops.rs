@@ -289,7 +289,14 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             gc::map_more::ee_gamecpp_mx_sight(map, cpp, f[0], f[1], f[2], a[0] != 0, op == O::MapAddSight);
             0
         }
-        O::MapFogSeen => gc::h(gc::O::MapFogSeen, gc::map::world_map(), &[p as i64]),
+        O::MapFogSeen => {
+            gc::map::ee_gamecpp_map_sight_pass(
+                gc::map::world_map() as *mut core::ffi::c_void,
+                0,
+                p as *mut core::ffi::c_void,
+            );
+            0
+        }
         // the state dump's (dump.rs)
         O::DmPhysOos => {
             let physics = gc::globals::get!(gPhysics);

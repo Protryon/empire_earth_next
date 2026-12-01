@@ -139,22 +139,13 @@ public:
     }
     long GetSize() const { return this->mSize; }
 
-    // RTSMap.cpp's members in address order (provisional names unless stated); the terrain edits' spreads (0x121e7d..),
-    // UpdateTiles (0x1225fa) and SmoothVertex are ee_ge map_raise.rs'
-    long GetNumRaisedCorners(unsigned long inX, unsigned long inY);   // 0x1222ed (EEPlanWall; built without /Og)
-    bool IsTileFlat(unsigned long inX, unsigned long inY);
-    EEMapTile* GetTileOnLine(const GE3DLine& inLine, long& outX, long& outY, bool inHitWaterSurface);  // 0x122ee8 (PickScreenTile)
-    EEMapTile* GetLocationOnLine(const GE3DLine& inLine, GE3DPoint& outLocation, bool inHitWaterSurface);  // 0x12307d (GetLocationAt)
+    // RTSMap.cpp's members in address order (provisional names unless stated); the terrain edits (Raise 0x123389, its
+    // spreads 0x121e7d.., UpdateTiles 0x1225fa, SmoothVertex, GetNumRaisedCorners 0x1222ed, IsTileFlat, IsAreaOnMap,
+    // GetTileOnLine 0x122ee8, GetLocationOnLine 0x12307d) are ee_ge map_raise.rs' (gamecpp map_more.rs' host)
     const GEColor& GetVertexColor(long inX, long inY, long inCorner) { return this->mTerrainMesh->GetVertexColor(inX + (inCorner == 1 || inCorner == 3), inY + (inCorner == 0 || inCorner == 1)); }
-    void Raise(long* ioLeft, long* ioRight, long* ioTop, long* ioBottom, float inHeight, float inSlope,
-               float inEdgeHeight, float inEdgeSlope, bool inRaise);  // 0x123389 (x in [left, right + 1], y in [bottom, top + 1])
-    void FogSeen(EEPlayer* inPlayer);       // 0x1236f3 (seen tiles become explored)
-    void ExploreUnseen(EEPlayer* inPlayer);  // 0x12377f (unseen tiles become explored)
-    // defined in RTSMap.cpp's range (provisional names)
-    void PrepareSave();                     // 0x122517 (EESEASaveScenario before saving a scenario)
+    // FogSeen 0x1236f3, ExploreUnseen 0x12377f and PrepareSave 0x122517: gamecpp map.rs ee_gamecpp_map_sight_pass
     // 0x122c9b: the nearest tile on the map to inPoint; its coordinates in ioX/ioY (EEMPathTo; provisional name)
     EEMapTile* GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY);
-    bool IsAreaOnMap(unsigned long inX, unsigned long inY, unsigned long inRadius);
 
     // EEMap.cpp's members (provisional names)
     // 0x11bd55 (RTSMap's pure slot +0x20: each unit on a changed tile, 0x1225fa)
