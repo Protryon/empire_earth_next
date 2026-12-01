@@ -268,9 +268,9 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxButtonTextAt: return (unsigned short)WONAPI::WONBtnText(As<WONAPI::Component>(c->h)).at((int)i[0]);
     case EeFixtureOp::FxButtonActivate: WONAPI::WONBtnCall(As<WONAPI::Component>(c->h), EeWonBtnCall::Click);   // Button::Activate
         return 0;
-    case EeFixtureOp::FxListSelItem: return Handle((WONAPI::ListItem*)WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SelItem));
+    case EeFixtureOp::FxListSelItem: return Handle((const void*)WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SelItem));
     case EeFixtureOp::FxListItemCount: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::NumItems);
-    case EeFixtureOp::FxListItemPos: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::GetItemPos, (intptr_t)As<WONAPI::ListItem>(c->h2));
+    case EeFixtureOp::FxListItemPos: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::GetItemPos, (intptr_t)As<void>(c->h2));
     case EeFixtureOp::FxListSetSel: WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SetSelItemAt, (int)i[0], true);
         return 0;
     case EeFixtureOp::FxLobbyShown: return EELobbyIsShown() ? 1 : 0;

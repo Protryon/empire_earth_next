@@ -83,6 +83,15 @@ pub enum EeWonRcKind {
     Root = 63,
     /// `Window` (ee_won_gui gamewin.rs, R6 WON round 52)
     Window = 64,
+    /// `MenuItem` (ee_won_gui compmade.rs, R6 WON round 52)
+    MenuItem = 65,
+    /// `ComponentListItem` (ee_won_gui compmade.rs, R6 WON round 52)
+    CompItem = 66,
+    /// `RustRow`, `RustTextRow`: a list row over a Rust row (ee_won_gui compmade.rs, R6 WON round 52)
+    RustRow = 67,
+    RustTextRow = 72,
+    /// `BrowserComponent` (ee_won_gui compmade.rs, R6 WON round 52)
+    Browser = 73,
     /// a network completion (opobj.rs)
     Completion = 32,
     /// an HTTP connection's or session's reference (rustref.rs, R6 WON lobby and network round 46)

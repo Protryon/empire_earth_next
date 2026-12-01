@@ -758,41 +758,8 @@ void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); 
 // ---- the lists (R6 WON GUI round 51: ScrollArea, ListArea, MultiListArea, TreeArea and PopupMenu are Rust-made,
 // compmade.rs new_list_area; their hosts went in round 49)
 namespace WONAPI {
-// 0x2fd150: the Rust-made menu, then its popup background
-Component* WONNewPopupMenu() { return (Component*)ee_won_comp_made_new(EeWonMadeClass::PopupMenu, (intptr_t)WONShellNew(EeWonShellKind::MsPopup)); }
-// 2fd480: a menu item with text, icon and menu id, the menu resized to fit (the listener went: R6 WON GUI round 43)
-MenuItem* WONMenuAddItem(Component* m, const GUIString& t, NativeImage* icon, int id)
-{
-    SmartPtr<MenuItem> item = new MenuItem(t);
-    item->mMenuId = id;
-    item->mImage = icon;
-    WONListCall(m, EeWonListCall::InsertItem, (intptr_t)item.get());
-    ee_won_pane_call((EeWonScrollPane*)ee_won_comp_kind_obj(m, EeWonGuiKind::Pane), EeWonPaneCall::SetSizeEqualToTotal, -1, -1, 0);
-    return item.get();
-}
-// 2fd8b0: a separator line, the menu resized to fit (at least 100 pixels wide)
-void WONMenuAddSeparator(Component* m)
-{
-    WONListCall(m, EeWonListCall::InsertItem, (intptr_t)new ComponentListItem(WONShellNew(EeWonShellKind::MsSeperator, 6), true, false));
-    ee_won_pane_call((EeWonScrollPane*)ee_won_comp_kind_obj(m, EeWonGuiKind::Pane), EeWonPaneCall::SetSizeEqualToTotal, 100, -1, 0);
-}
 }
 
-// ---- BrowserComponent.cpp until R6 WON GUI round 39
-// The lobby's page view (layout type BrowserComponent): the message of the day, the terms of use and the help and
-// news tabs. WON's HTML rendering is not ported (docs/RUST_PLAN.md D8): a page is shown as plain text in a TextArea,
-// HTML pages with their tags dropped and entities decoded by ee_won (rust/crates/ee_won_net/src/plaintext.rs). There are
-// no links, so no history; a web address is shown as text (the WON servers are gone).
-// R6 WON round 34: the class is the Rust record's (rust/crates/ee_won_gui/src/browserobj.rs: its data, Go, ShowFiles,
-// the page reads, Refresh, Reset, SetPageText, SetScroller, AddedToParent, SetTransparent); this is its host, each op
-// one of the original's statements, and the constructor and destructor; its makings are browserobj.rs's in the game
-// (R6 WON round 52: no host).
-namespace WONAPI {
-// Creates the view: an empty, word-wrapped, read-only text area (the Rust record's constructor)
-// where browserobj.rs reads the view (R6 WON GUI round 41)
-BrowserComponent::BrowserComponent() { this->mRust = ee_won_browser_new(this, NULL, sizeof(wchar_t)); ee_won_paint_layer_push(this, EeWonPaintLayer::Browser); }
-BrowserComponent::~BrowserComponent() { ee_won_browser_free(this->mRust); }
-}
 
 // MSMessageBox::Msg, PrepareWindow and DoDialog: the box in a dialog window (style 0x59) titled and sized for it, its
 // first button focused, run modally, the window closed (shell_msgbox.rs ee_won_msgbox_run since R6 WON GUI round 36)
