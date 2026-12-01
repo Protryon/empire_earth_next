@@ -296,6 +296,17 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
                 };
                 crate::units::goal_obj::ee_units_goal_call(what, b as usize as *const _, 0, 0, std::ptr::null_mut())
             }
+            // units round 21 (fork E): the wall pieces' and farm drop sites' list (a fresh `std::vector<EEUnit*>`)
+            EE_UNITS_UH_NEW_PIECES => crate::units::uu_host::units_vector_new() as i64,
+            EE_UNITS_UH_PIECES_SIZE => crate::units::uu_host::units_of(p(b)).len() as i64,
+            EE_UNITS_UH_PIECE_ID => {
+                let unit = crate::units::uu_host::units_of(p(b))[c as usize];
+                (*crate::units::rec::rts(unit)).mUnitID as u32 as i64
+            }
+            EE_UNITS_UH_DELETE_PIECES => {
+                crate::units::uu_host::units_vector_delete(b);
+                0
+            }
             _ => return None,
         })
     }

@@ -26,6 +26,9 @@ extern "C" {
     /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
     fn ee_units_uu_host_tiles_new() -> *mut c_void;
     fn ee_units_uu_host_tiles_delete(v: *mut c_void);
+    /// a fresh `std::vector<EEUnit*>`, and its end
+    fn ee_units_uu_host_units_new() -> *mut c_void;
+    fn ee_units_uu_host_units_delete(v: *mut c_void);
     fn ee_units_uu_host_container_continent(container: u64, unit: u64) -> u64;
     fn ee_units_uu_host_ground_point(point: *const f32, out: *mut f32);
     fn ee_units_uu_host_terrain_tilt(m: *const f32, roll: u8) -> f32;
@@ -791,6 +794,33 @@ pub unsafe fn units_of(v: *const c_void) -> Vec<u64> {
             ee_units_uu_host_units_get(v, out.as_mut_ptr());
         }
         out
+    }
+}
+
+/// A fresh, empty `std::vector<EEUnit*>` (its owner deletes it: [`units_vector_delete`]).
+pub fn units_vector_new() -> u64 {
+    // SAFETY: a plain allocation
+    unsafe { ee_units_uu_host_units_new() as usize as u64 }
+}
+
+/// Deletes a vector of [`units_vector_new`].
+///
+/// # Safety
+/// `v` a vector of [`units_vector_new`], not used after.
+pub unsafe fn units_vector_delete(v: u64) {
+    // SAFETY: the caller's contract
+    unsafe { ee_units_uu_host_units_delete(v as usize as *mut c_void) }
+}
+
+/// `f` on a fresh `std::vector<EEUnit*>` holding `units` (a body's local list; deleted after).
+pub fn with_units_vector<R>(units: &[u64], f: impl FnOnce(u64) -> R) -> R {
+    // SAFETY: a fresh vector, live until its delete below
+    unsafe {
+        let v = units_vector_new();
+        set_units(v as usize as *mut c_void, units);
+        let r = f(v);
+        units_vector_delete(v);
+        r
     }
 }
 

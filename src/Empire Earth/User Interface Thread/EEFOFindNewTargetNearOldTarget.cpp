@@ -398,6 +398,8 @@ extern "C" int32_t ee_units_uu_host_passable_flags(uint64_t inClass, uint64_t in
 // (the surrounding tiles: uu_host.rs over ucn_noted.rs and uc_rest.rs, into a list of these)
 extern "C" void* ee_units_uu_host_tiles_new() { return new std::vector<U2DPoint<long> >; }
 extern "C" void ee_units_uu_host_tiles_delete(void* inTiles) { delete static_cast<std::vector<U2DPoint<long> >*>(inTiles); }
+extern "C" void* ee_units_uu_host_units_new() { return new std::vector<EEUnit*>; }
+extern "C" void ee_units_uu_host_units_delete(void* inUnits) { delete static_cast<std::vector<EEUnit*>*>(inUnits); }
 extern "C" uint64_t ee_units_uu_host_container_continent(uint64_t inContainer, uint64_t inUnit)
 {
     return UUHandle((EEAIContinent*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_CONTAINER_CONTINENT, (UUUnit(inContainer)->mUnitClass), (UUUnit(inContainer)->GetComplexUnit()), EEUnitClass::H((static_cast<EEComplexUnit*>(UUUnit(inUnit)))), 0, 0, NULL));

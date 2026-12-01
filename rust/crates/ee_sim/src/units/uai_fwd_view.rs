@@ -178,6 +178,10 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 io.f = distance_3d(a, io.p);
                 0
             }
+            // units round 21 (fork E): `gWorld.mMap->GetTile(c, d)` is a space tile
+            crate::units::uai_cond::EE_UNITS_UAI_SPACE_TILE => crate::units::goal_fwd_view::world_map(|m| {
+                i64::from(m.tile(c as c_long as i64, d as c_long as i64).is_some_and(|t| t.terrain_type() == 12))
+            }),
             EE_UNITS_UAI_CONVERT_ATTACK => i64::from(crate::combat::goal_attack::ee_combat_attack_of(b).convert != 0),
             EE_UNITS_UAI_FIND_PASSENGER => find_passenger(a, c as c_ulong),
             EE_UNITS_AI_H_START_ACTION => start_action(a, c),
@@ -277,6 +281,8 @@ pub(crate) unsafe fn upd_read_fwd(ctx: *mut c_void, code: i32) -> Option<i64> {
         EE_UNITS_UPD_R_IS_PRIEST => {
             i64::from(crate::units::uc_is::ee_units_uc_is(class, crate::units::uc_is::EE_UNITS_UC_IS_PRIEST))
         }
+        // units round 21 (fork E): `gPhysics->GetRandom()` (its bits)
+        EE_UNITS_ACT_R_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
         _ => return None,
     })
 }
@@ -292,6 +298,12 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
     unsafe {
         let (class, unit) = ((*x).mClass as usize as u64, (*x).mUnit as usize as u64);
         Some(match code {
+            // units round 21 (fork E): `ee_rts_player_kill_unit(unit->mPlayer, a, false)`
+            EE_UNITS_UPD_X_KILL_UNIT => {
+                let player = (*crate::units::rec::rts(unit)).mPlayer;
+                crate::units::host_fwd::sys::rts_player_kill_unit(player.cast(), p(a as u64), false);
+                0
+            }
             EE_UNITS_UPD_REGENERATE_POWER => {
                 crate::units::cls_status_host::ee_units_st_power(class, unit);
                 0

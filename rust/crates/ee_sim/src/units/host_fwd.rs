@@ -25,7 +25,7 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, 
 /// The game's exports these statements call (ee_game, declared in its header; absent from a test binary, as this
 /// module is)
 /// cbindgen:ignore
-mod sys {
+pub(crate) mod sys {
     use std::os::raw::{c_long, c_void};
     extern "C" {
         #[link_name = "ee_screens_ae_dereference"]
@@ -63,7 +63,7 @@ mod sys {
         #[link_name = "ee_gamecpp_tile_remove_image"]
         pub(super) fn gamecpp_tile_remove_image(tile: *mut c_void, image: *mut c_void);
         #[link_name = "ee_gamecpp_find_loaded_ghost_unit"]
-        pub(super) fn gamecpp_find_loaded_ghost_unit(id: std::os::raw::c_ulong) -> *mut c_void;
+        pub(crate) fn gamecpp_find_loaded_ghost_unit(id: std::os::raw::c_ulong) -> *mut c_void;
         /// `EEPhysics`' unit kind swap (physics.rs)
         #[link_name = "ee_physics_unit_swap_kind"]
         pub(super) fn physics_unit_swap_kind(p: *mut c_void, unit: *mut c_void) -> c_long;
@@ -73,7 +73,7 @@ mod sys {
         #[link_name = "ee_rts_unit_invalidate"]
         pub(super) fn rts_unit_invalidate(unit: *mut c_void);
         #[link_name = "ee_rts_player_kill_unit"]
-        pub(super) fn rts_player_kill_unit(player: *mut c_void, unit: *mut c_void, force: bool);
+        pub(crate) fn rts_player_kill_unit(player: *mut c_void, unit: *mut c_void, force: bool);
     }
 }
 
@@ -175,7 +175,7 @@ unsafe fn waypoints(unit: u64) -> *mut crate::units::waypoints::EeUnitsWaypoints
 }
 
 /// `gMapWidth` (`inB` 0) or `gMapHeight`: the continent manager's record's
-fn map_size(b: i64) -> i64 {
+pub(crate) fn map_size(b: i64) -> i64 {
     crate::astar::world_view::cm().map_or(0, |r| if b == 0 { r.width as c_ulong as i64 } else { r.height as c_ulong as i64 })
 }
 
@@ -541,17 +541,26 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, b: i64) -> Option<i64> {
                 0
             }
             // EEFindLoadedGhost(b): the unit made for the ghost, when it is a complex unit
-            crate::units::dop_repair::EE_UNITS_DOP_FIND_LOADED_GHOST => {
-                let u = sys::gamecpp_find_loaded_ghost_unit(b as c_ulong) as u64;
-                let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
-                if u != 0 && kinds[(*rts(u)).mObjectKind.mValue as u8 as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
-                    u as i64
-                } else {
-                    0
-                }
-            }
+            crate::units::dop_repair::EE_UNITS_DOP_FIND_LOADED_GHOST => find_loaded_ghost(b as c_ulong) as i64,
             _ => return None,
         })
+    }
+}
+
+/// `EEFindLoadedGhost(id)`: the unit made for the ghost, when it is a complex unit (0: none).
+///
+/// # Safety
+/// On the simulation thread, the world live.
+pub(crate) unsafe fn find_loaded_ghost(id: c_ulong) -> u64 {
+    // SAFETY: the caller's contract; a found unit is live
+    unsafe {
+        let u = sys::gamecpp_find_loaded_ghost_unit(id) as u64;
+        let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
+        if u != 0 && kinds[(*rts(u)).mObjectKind.mValue as u8 as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
+            u
+        } else {
+            0
+        }
     }
 }
 
