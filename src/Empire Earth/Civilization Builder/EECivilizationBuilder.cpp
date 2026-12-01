@@ -60,15 +60,12 @@
 #include "platform/PlatMessage.h"
 #include "ee/EEPhysics.h"
 #include "rust/sim/tech.h"
-#include "rust/game/screens.h"   // the host (civ_file_calls.rs)
-#include "ee/EEScreensShims.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EEGameVariant.h"
 #include "ee/EERulesWorld.h"
 #include "ee/EEMedia.h"
 #include "ee/EESoundObject.h"
 #include "ee/EEGraphicEffect.h"
-#include "rust/game/screens.h"   // the host and the premade list (civ_manager_calls.rs)
 #include "ee/EEUnitUtilities.h"   // EEUpgradeHitPoints
 #include "rust/game/civilization.h"
 #include "rust/game/gamecpp.h"
@@ -247,22 +244,8 @@ extern "C" uintptr_t ee_screenscpp_civf_upgrades(uintptr_t inCtx) { return (uint
 extern "C" uintptr_t ee_screenscpp_civf_upgrade_count(uintptr_t inCtx) { return CF(inCtx)->mUpgrades.size(); }
 extern "C" void ee_screenscpp_civf_name_string(uintptr_t inCtx, int64_t inId)
 { gResource->GetString((long)inId, CF(inCtx)->mName); }
-extern "C" void ee_screenscpp_civf_civ_clear(uintptr_t inCtx)
-{ ee_civ_upgrades_clear(&CF(inCtx)->mPlayer->mCivilization.mPurchasedUpgrades); }
-extern "C" void ee_screenscpp_civf_civ_points_to_max(uintptr_t inCtx)
-{ CF(inCtx)->mPlayer->mCivilization.mAvailablePoints = CF(inCtx)->mPlayer->mCivilization.mMaxPoints; }
-extern "C" void ee_screenscpp_civf_civ_set_points_and_max(uintptr_t inCtx, uint64_t inPoints)
-{ CF(inCtx)->mPlayer->mCivilization.SetPointsAndMax((unsigned long)inPoints); }
 extern "C" void ee_screenscpp_civf_civ_set_name(uintptr_t inCtx)
 { CF(inCtx)->mPlayer->mCivilization.SetName(CF(inCtx)->mName); }
-extern "C" void ee_screenscpp_civf_civ_can_afford(uintptr_t inCtx, uint32_t inUpgrade)
-{ ee_gamecpp_civ_can_afford(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, &EEScratch<unsigned long>(kScratchCFCost)); }
-extern "C" uint64_t ee_screenscpp_civf_cost() { return (uint64_t)EEScratch<unsigned long>(kScratchCFCost); }
-extern "C" uint64_t ee_screenscpp_civf_civ_max_points(uintptr_t inCtx)
-{ return (uint64_t)CF(inCtx)->mPlayer->mCivilization.GetMaxPoints(); }
-extern "C" void ee_screenscpp_civf_civ_buy(uintptr_t inCtx, uint32_t inUpgrade)
-{ ee_gamecpp_civ_buy(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, (long)(CF(inCtx)->mPlayer->mPlayerID), true); }
-extern "C" void ee_screenscpp_civf_civ_set_points(uintptr_t inCtx) { CF(inCtx)->mPlayer->mCivilization.SetPoints(0); }
 extern "C" bool ee_screenscpp_civf_can_afford_all(uintptr_t inCtx)
 { return ee_gamecpp_civ_can_afford_all(&CF(inCtx)->mPlayer->mCivilization, CF(inCtx)->mUpgrades.data(), CF(inCtx)->mUpgrades.size()); }
 extern "C" uintptr_t ee_screenscpp_civf_grant_new(uintptr_t inCtx, int64_t inPoints)
@@ -324,12 +307,8 @@ extern "C" void ee_screenscpp_civh_hit_points(int32_t inPlayer, int64_t inKind, 
 { EEUpgradeHitPoints(CIVH_P(inPlayer)->mUnitClassUpgrades[(long)inKind], (long)inKind, inFactor, CIVH_P(inPlayer)); }
 extern "C" int64_t ee_screenscpp_civh_population_limit(int32_t inPlayer)
 { return CIVH_P(inPlayer)->GetPopulationLimit(0); }
-extern "C" void ee_screenscpp_civh_recompute_area_effects(int32_t inPlayer)
-{ ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, (uint64_t)(uintptr_t)CIVH_P(inPlayer), 0, 0, 0, 0); }
 extern "C" uintptr_t ee_screenscpp_civh_sound(int64_t inKind) { return (uintptr_t)EESoundObject::Get((long)inKind); }
 extern "C" void ee_screenscpp_civh_sound_load(uintptr_t inSound) { ((EESoundObject*)inSound)->LoadMedia(); }
-extern "C" void ee_screenscpp_civh_add_sound(int32_t inPlayer, uintptr_t inSound)
-{ ee_units_lists_add(CIVH_P(inPlayer)->mLists, EE_UNITS_LISTS_MEDIA, (uint64_t)(uintptr_t)static_cast<EEMedia*>((EESoundObject*)inSound)); }
 extern "C" uintptr_t ee_screenscpp_civh_effect(int64_t inKind) { return (uintptr_t)EEGraphicEffect::Get((long)inKind); }
 extern "C" void ee_screenscpp_civh_effect_load(uintptr_t inEffect) { ((EEGraphicEffect*)inEffect)->LoadMedia(); }
 extern "C" void ee_screenscpp_civh_add_effect(int32_t inPlayer, uintptr_t inEffect)
