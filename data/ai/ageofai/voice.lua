@@ -23,7 +23,8 @@ local function configure()
         return false
     end
     ai.llm{enabled = S.llm_enabled and true or false, url = S.llm_url or "", api_key = S.llm_api_key or "",
-            model = S.llm_model or "", timeout = S.llm_timeout or 20, think = S.llm_think and true or false}
+            model = S.llm_model or "", timeout = S.llm_timeout or 20, think = S.llm_think and true or false,
+            max_tokens = S.llm_max_tokens or 300, temperature = S.llm_temperature or 80, extra = S.llm_extra or ""}
     return true
 end
 

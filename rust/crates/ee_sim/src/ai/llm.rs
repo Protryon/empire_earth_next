@@ -30,6 +30,12 @@ struct State {
     timeout_s: i32,
     /// configured by the Lua side; the old client kept it and did not put it in the request
     think: bool,
+    /// maximum tokens in the answer (settings.llm_max_tokens)
+    max_tokens: i32,
+    /// temperature as a percent (settings.llm_temperature)
+    temperature: i32,
+    /// extra JSON fields appended to the request (settings.llm_extra)
+    extra: String,
     /// the last finished answer of each player
     answers: [Vec<u8>; 16],
     /// the request it answers
@@ -47,6 +53,9 @@ impl State {
             enabled: false,
             timeout_s: 20,
             think: false,
+            max_tokens: 300,
+            temperature: 80,
+            extra: String::new(),
             answers: std::array::from_fn(|_| Vec::new()),
             answer_seq: [0; 16],
             request_seq: 1,
@@ -63,7 +72,8 @@ fn state() -> &'static Mutex<State> {
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// `EECPNextLLMConfigure`: the transport's settings (the Lua side calls it from its settings).
-pub fn configure(url: &str, key: &str, model: &str, enabled: bool, timeout_s: i32, think: bool) {
+pub fn configure(url: &str, key: &str, model: &str, enabled: bool, timeout_s: i32, think: bool,
+                max_tokens: i32, temperature: i32, extra: &str) {
     let Ok(mut s) = state().lock() else { return };
     s.url.clear();
     s.url.push_str(url);
@@ -74,19 +84,23 @@ pub fn configure(url: &str, key: &str, model: &str, enabled: bool, timeout_s: i3
     s.enabled = enabled;
     s.timeout_s = if timeout_s > 0 && timeout_s < 300 { timeout_s } else { 20 };
     s.think = think;
+    s.max_tokens = if max_tokens > 0 && max_tokens <= 4096 { max_tokens } else { 300 };
+    s.temperature = if temperature >= 0 && temperature <= 200 { temperature } else { 80 };
+    s.extra.clear();
+    s.extra.push_str(extra);
 }
 
 /// `EECPNextLLMRequest`: start one request for `player` (0: disabled, no URL, no prompt, or busy). The result is the
 /// sequence to poll with; the answer's own sequence is greater.
 pub fn request(player: i32, system: Option<&[u8]>, prompt: &[u8]) -> u64 {
-    let (url, key, model, enabled, timeout_s) = {
+    let (url, key, model, enabled, timeout_s, max_tokens, temperature, extra) = {
         let Ok(s) = state().lock() else { return 0 };
-        (s.url.clone(), s.key.clone(), s.model.clone(), s.enabled, s.timeout_s)
+        (s.url.clone(), s.key.clone(), s.model.clone(), s.enabled, s.timeout_s, s.max_tokens, s.temperature, s.extra.clone())
     };
     if !enabled || url.is_empty() || BUSY.swap(true, Ordering::SeqCst) {
         return 0;
     }
-    let body = build_body(system, prompt, &model);
+    let body = build_body(system, prompt, &model, max_tokens, temperature, &extra);
     let before = {
         let Ok(mut s) = state().lock() else {
             BUSY.store(false, Ordering::SeqCst);
@@ -131,7 +145,7 @@ pub fn seq(player: i32) -> u64 {
 }
 
 /// The OpenAI chat request's body, as the old client built it.
-fn build_body(system: Option<&[u8]>, prompt: &[u8], model: &str) -> Vec<u8> {
+fn build_body(system: Option<&[u8]>, prompt: &[u8], model: &str, max_tokens: i32, temperature: i32, extra: &str) -> Vec<u8> {
     let mut body = Vec::with_capacity(prompt.len() + 128);
     body.extend_from_slice(b"{\"messages\":[");
     if let Some(system) = system.filter(|s| !s.is_empty()) {
@@ -141,11 +155,21 @@ fn build_body(system: Option<&[u8]>, prompt: &[u8], model: &str) -> Vec<u8> {
     }
     body.extend_from_slice(b"{\"role\":\"user\",\"content\":\"");
     json_escape(&mut body, prompt);
-    body.extend_from_slice(b"\"}],\"max_tokens\":300,\"temperature\":0.8");
+    body.extend_from_slice(b"\"}],\"max_tokens\":");
+    body.extend_from_slice(max_tokens.to_string().as_bytes());
+    body.extend_from_slice(b",\"temperature\":");
+    body.extend_from_slice(format!("{:.2}", temperature as f64 / 100.0).as_bytes());
     if !model.is_empty() {
         body.extend_from_slice(b",\"model\":\"");
         json_escape(&mut body, model.as_bytes());
         body.push(b'"');
+    }
+    let extra = extra.trim();
+    if !extra.is_empty() {
+        if !extra.starts_with(',') {
+            body.push(b',');
+        }
+        body.extend_from_slice(extra.as_bytes());
     }
     body.push(b'}');
     body

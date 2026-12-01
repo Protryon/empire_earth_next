@@ -1049,7 +1049,16 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_llm(l: *mut c_void) -> c_int {
         lua_getfield(l, 1, c"think".as_ptr());
         let think = lua_toboolean(l, -1) != 0;
         lua_pop(l, 1);
-        crate::ai::llm::configure(&url, &key, &model, enabled, timeout, think);
+        lua_getfield(l, 1, c"max_tokens".as_ptr());
+        let max_tokens =
+            if matches!(lua_type(l, -1), LUA_TNUMBER | LUA_TSTRING) { lua_tointeger(l, -1) as i32 } else { 300 };
+        lua_pop(l, 1);
+        lua_getfield(l, 1, c"temperature".as_ptr());
+        let temperature =
+            if matches!(lua_type(l, -1), LUA_TNUMBER | LUA_TSTRING) { lua_tointeger(l, -1) as i32 } else { 80 };
+        lua_pop(l, 1);
+        let extra = table_text(l, 1, c"extra");
+        crate::ai::llm::configure(&url, &key, &model, enabled, timeout, think, max_tokens, temperature, &extra);
         lua_pushboolean(l, 1);
         return 1;
     }

@@ -403,6 +403,10 @@ local function victor_of(M, P, now)   -- whoever destroyed the most of it lately
 end
 
 local function surrender_now(M, P, me, now, why)
+    -- [llm_decide] the model may refuse to surrender
+    if VC.decide(cur_memory, "surrender_" .. tostring(me), "Surrender the game?", true) ~= true then
+        return
+    end
     local v = victor_of(M, P, now)
     M.resigned = true
     say("surrender me=%d to=%d t=%d why=%s kills=%d (no ai.resign: the player stays in)", me, v, now // 60000, why,
@@ -542,8 +546,10 @@ local function peace_offer(M, P, by, view, me, p, now)
         math.floor(power_of(M, me, j)), math.floor(power_of(M, me, me)))
     local veto = 0
     if s > 0 then veto = block_veto(M, P, by, me, j, now) end
-    if s > 0 and veto == 0 then
-        make_peace(M, p, now, me, "peace accepted")
+    local accept = s > 0 and veto == 0
+    -- [llm_decide] the model may refuse an acceptable peace, or accept one the rules would refuse
+    if VC.decide(cur_memory, "peace_" .. tostring(j), "Accept peace with this player?", accept) == true then
+        make_peace(M, p, now, me, "peace accepted", "peace")
         return
     end
     if not M.peace_refused[j] then
@@ -642,6 +648,10 @@ local function vassal_rebellion(M, P, by, me, now)
     end
     if power_of(M, me, me) < need * side then return "too weak" end
     if rnd(M) >= (100 - TRAIT.loyalty) * TRAIT.pride * 2 then return "not this minute" end
+    -- [llm_decide] the model may refuse to rebel
+    if VC.decide(cur_memory, "rebel_" .. tostring(l), "Rebel against your lord?", true) ~= true then
+        return "the model refuses"
+    end
     say("vassal me=%d rebels against lord=%d power=%d side=%d need=%d", me, l, math.floor(power_of(M, me, me)),
         math.floor(side), math.floor(need * 10))
     local blk = blocks_on() and blocks_compute(M, P, by, me) or {}
@@ -808,6 +818,10 @@ local function vassal_tribute(M, by, view, me, now)
     if not is_vassal(M, by) or S.vassal_tribute_share <= 0 then return end
     if M.lord_paid ~= 0 and now - M.lord_paid < S.vassal_tribute_every * 60000 then return end
     M.lord_paid = now > 0 and now or 1
+    -- [llm_decide] the model may refuse to pay the vassal tribute
+    if VC.decide(cur_memory, "vassal_tribute_" .. tostring(me), "Pay tribute to your lord?", true) ~= true then
+        return
+    end
     local amounts, total = {}, 0
     for _, r in ipairs(V.resources) do
         local n = view.stock[r] * S.vassal_tribute_share // 100
@@ -866,11 +880,15 @@ local function diplo_tick(M, P, by, view, me, now)
         if g(M.due, j) ~= 0 and now >= M.due[j] then   -- ANSWER WAR
             M.due[j] = 0
             if s == 1 and p.mine == 0 and p.alive then
-                ai.diplomacy(j, "enemy")
-                p.mine = 1
-                stance_note(me, j, true, M.war_betrayal[j] and "betrayed" or "war answered")
-                M.answers = M.answers + 1
-                -- (the revenge attack on his most attractive object: the force's next push takes him as an enemy)
+                -- [llm_decide] the model may refuse to answer their war with war
+                if VC.decide(cur_memory, "retaliate_" .. tostring(j), "Answer their declaration of war with war?",
+                        true) == true then
+                    ai.diplomacy(j, "enemy")
+                    p.mine = 1
+                    stance_note(me, j, true, M.war_betrayal[j] and "betrayed" or "war answered")
+                    M.answers = M.answers + 1
+                    -- (the revenge attack on his most attractive object: the force's next push takes him as an enemy)
+                end
             end
         end
         if g(M.peace_due, j) ~= 0 and now >= M.peace_due[j] then
