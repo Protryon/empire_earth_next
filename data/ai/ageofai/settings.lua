@@ -441,8 +441,7 @@ return {
     llm_fallback = "rules",         -- what it does when the model fails
     llm_max_tokens = 300,
     llm_temperature = 80,           -- percent
-    llm_think = false,              -- retained for parity; the transport never sends reasoning_effort (servers that
-                                    -- reject it returned HTTP 400), so this is currently a no-op
+    llm_think = false,              -- false: reasoning_effort "none" (a 400/422 naming it is retried without)
     llm_extra = "",                 -- extra JSON for the request
     llm_log = true,                 -- prompts and answers into the log
     llm_line_seconds = 60,          -- the model says a line by itself at most this often (0: only on events)
