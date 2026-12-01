@@ -384,15 +384,27 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         _ if key == EE_SCREENS_GA_OP_UNIT_RELEASE => h(O::CgUnitDereference, p, &[]),
         // the network's and the editor's statements the game's cases already make word for word
         _ if key == EE_SCREENS_GAH_N_WON_CLEAR => h(O::WonNetClearGameList, 0, &[]),
-        _ if key == EE_SCREENS_GAH_N_WON_REJOIN => h(O::SsWonRejoinRoom, 0, &[]),
+        _ if key == EE_SCREENS_GAH_N_WON_REJOIN => {
+            crate::gamecpp::server_direct::won_call(ee_won_lobby::wonnet::EeWonNetCall::RejoinRoom, 0);
+            0
+        }
         _ if key == EE_SCREENS_GAH_N_DELETE => h(O::EntryDeleteCommunicationsKeep, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_NEW_CLIENT => h(O::EntryNewClient, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_OPT_LOCK => h(O::EntryOptionsWriteLock, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_OPT_UNLOCK => h(O::EntryOptionsWriteUnlock, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_EVENT_RELEASE => h(O::EntryDereferenceEvent, p, &[]),
-        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_JIT) => h(O::UiUpdateJit, 0, &[]),
-        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_CLOSE_FORM) => h(O::UiCloseForm, 0, &[]),
-        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE_ERROR) => h(O::UiShowLoadSaveError, 0, &[]),
+        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_JIT) => {
+            crate::gamecpp::msg_direct::ui_update_jit();
+            0
+        }
+        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_CLOSE_FORM) => {
+            crate::gamecpp::msg_direct::ui_close_form();
+            0
+        }
+        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE_ERROR) => {
+            crate::gamecpp::msg_direct::ui_show_load_save_error();
+            0
+        }
         (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_DELETE_FILE) => h(O::PsMemFileDelete, p, &[]),
         _ if key == EE_SCREENS_GAH_E_NEW_SPEC => h(O::FileSpecNew, 0, &[]),
         _ if key == EE_SCREENS_GAH_E_DELETE_SPEC => h(O::DxDelete, p, &[]),

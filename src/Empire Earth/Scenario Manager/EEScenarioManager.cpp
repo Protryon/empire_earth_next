@@ -119,7 +119,7 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
         return 0;
     case EE_SCENARIO_ROUND_LINE_START: return (int64_t)(intptr_t)&(sRoundStart = gWorld.mLine.GetStart());
     case EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED: return ee_scenario_f32_bits(gSideScrollSpeed);
-    case EE_SCENARIO_ROUND_CAMERA_SET_START: gWorld.mCameraControl.SetLocation(sRoundStart, false, true);
+    case EE_SCENARIO_ROUND_CAMERA_SET_START: ee_app_camera_set_location(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, GERust(sRoundStart), false, true);
         return 0;
     case EE_SCENARIO_ROUND_LETTERBOX: return ee_scenario_f32_bits(gF4BE374);
     case EE_SCENARIO_ROUND_LATENCY: gSoundManager->SetLatency((long)inA);
@@ -142,23 +142,23 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
         return 0;
     case EE_SCENARIO_ROUND_FADE_IN: gGraphics->PostFadeIn(0);
         return 0;
-    case EE_SCENARIO_ROUND_CAMERA_SET_ZOOM: gWorld.mCameraControl.SetZoom(theManager->mSavedZoom);
+    case EE_SCENARIO_ROUND_CAMERA_SET_ZOOM: ee_app_camera_set_zoom(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, theManager->mSavedZoom);
         return 0;
-    case EE_SCENARIO_ROUND_CAMERA_SET_OFFSET: gWorld.mCameraControl.SetOffset(theManager->mK008.mOffset, true);
+    case EE_SCENARIO_ROUND_CAMERA_SET_OFFSET: ee_app_camera_set_offset(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, GERust(theManager->mK008.mOffset), true);
         return 0;
-    case EE_SCENARIO_ROUND_CAMERA_SET_LOCATION: gWorld.mCameraControl.SetLocation(theManager->mK008.mFocus, true, false);
+    case EE_SCENARIO_ROUND_CAMERA_SET_LOCATION: ee_app_camera_set_location(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, GERust(theManager->mK008.mFocus), true, false);
         return 0;
-    case EE_SCENARIO_ROUND_CAMERA_SET_VIEW_TURN: gWorld.mCameraControl.SetViewTurn(theManager->mK008.mT00, true);
+    case EE_SCENARIO_ROUND_CAMERA_SET_VIEW_TURN: ee_app_camera_set_view_turn(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, GERust(theManager->mK008.mT00), true);
         return 0;
-    case EE_SCENARIO_ROUND_CAMERA_SET_OFFSET_TURN: gWorld.mCameraControl.SetOffsetTurn(theManager->mK008.mT40, true);
+    case EE_SCENARIO_ROUND_CAMERA_SET_OFFSET_TURN: ee_app_camera_set_offset_turn(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, GERust(theManager->mK008.mT40), true);
         return 0;
-    case EE_SCENARIO_ROUND_CAMERA_GET_OFFSET: gWorld.mCameraControl.GetOffset(gWorld.mCameraControl.mFraction, theManager->mK008.mOffset);
+    case EE_SCENARIO_ROUND_CAMERA_GET_OFFSET: ee_app_camera_point(&gWorld.mCameraControl, 0, gWorld.mCameraControl.mFraction, GERust(theManager->mK008.mOffset));
         return 0;
-    case EE_SCENARIO_ROUND_CAMERA_GET_LOCATION: gWorld.mCameraControl.GetLocation(gWorld.mCameraControl.mFraction, theManager->mK008.mFocus);
+    case EE_SCENARIO_ROUND_CAMERA_GET_LOCATION: ee_app_camera_point(&gWorld.mCameraControl, 1, gWorld.mCameraControl.mFraction, GERust(theManager->mK008.mFocus));
         return 0;
-    case EE_SCENARIO_ROUND_CAMERA_GET_VIEW_TURN: gWorld.mCameraControl.GetViewTurn(gWorld.mCameraControl.mFraction, theManager->mK008.mT00);
+    case EE_SCENARIO_ROUND_CAMERA_GET_VIEW_TURN: ee_app_camera_turn(&gWorld.mCameraControl, 0, gWorld.mCameraControl.mFraction, GERust(theManager->mK008.mT00));
         return 0;
-    case EE_SCENARIO_ROUND_CAMERA_GET_OFFSET_TURN: gWorld.mCameraControl.GetOffsetTurn(gWorld.mCameraControl.mFraction, theManager->mK008.mT40); return 0;
+    case EE_SCENARIO_ROUND_CAMERA_GET_OFFSET_TURN: ee_app_camera_turn(&gWorld.mCameraControl, 1, gWorld.mCameraControl.mFraction, GERust(theManager->mK008.mT40)); return 0;
     case EE_SCENARIO_ROUND_SAVE_GAME_SPEED: return ee_scenario_f32_bits(gWorld.mSavedGameSpeed = gWorld.GetGameSpeed());
     case EE_SCENARIO_ROUND_RESTORE_GAME_SPEED: gWorld.SetGameSpeed(gWorld.mSavedGameSpeed);
         return 0;
@@ -458,7 +458,7 @@ extern "C" int64_t ee_scenariocpp_world_create(EESMEffectRun* inRun, uint32_t in
         return 0;
     case EE_SCENARIO_WC_PENDING: gWorld.GetPlayer((unsigned long)a[0])->AddPendingUnits(false, true);
         return 0;
-    case EE_SCENARIO_WC_FLUSH: gWorld.FlushQueuedPlacements();
+    case EE_SCENARIO_WC_FLUSH: ee_rts_world_flush_queued_placements(&gWorld);
         return 0;
     case EE_SCENARIO_WC_PLACE_ON_GROUND: gWorld.mMap->PlaceUnitOnGround(SMEUnitOf(a[0]));
         return 0;
@@ -775,7 +775,7 @@ extern "C" int64_t ee_scenariocpp_world_y(EESMHostContext* inContext, uint32_t i
         return 0;
     case EE_SCENARIO_WY_KEY_FOCUS: ee_gamecpp_camera_unit_point(SMEUnitOf(a[1]), &(SMEKeyOf(a[0])->mFocus));
         return 0;
-    case EE_SCENARIO_WY_KEY_TURN: gWorld.mCameraControl.GetUnitTurn(SMEUnitOf(a[1]), SMEKeyOf(a[0])->mT40);
+    case EE_SCENARIO_WY_KEY_TURN: ee_app_camera_unit_turn(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, a[1] != 0 ? EEUnitHandleID(SMEUnitOf(a[1])) : EE_APP_CAMERA_NO_UNIT, GERust(SMEKeyOf(a[0])->mT40));
         return 0;
     case EE_SCENARIO_WY_KEY_WAIT: SMEKeyOf(a[0])->mWait = ee_scenario_bits_f32(a[1]);
         return 0;
@@ -847,7 +847,7 @@ extern "C" int64_t ee_scenariocpp_host_world(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WORLD_RENAME_CLASS: SMEPlayer(a[0])->GetUpgrade(gUnitClassTable[a[1]]->GetUnitType())->SetName(inRun->mEffect->mNewName); return 0;
 
     case EE_SCENARIO_WORLD_COMPUTER_SET_ACTIVE: ee_cp_pl_set_active((uint64_t)(uintptr_t)static_cast<EEPlayer*>(SMEPlayer(a[0])->mComputerPlayer), a[1] != 0); return 0;
-    case EE_SCENARIO_WORLD_SET_STANCE: gWorld.SetDiplomaticStance((long)a[0], (long)a[1], (unsigned long)a[2]); return 0;
+    case EE_SCENARIO_WORLD_SET_STANCE: ee_gamecpp_world_set_stance(&gWorld, (long)a[0], (long)a[1], (unsigned long)a[2]); return 0;
     case EE_SCENARIO_WORLD_NOTICE_TARGET: return 0;   // EEPlayer::NoticeTargetPlayer: empty, never overridden
     case EE_SCENARIO_WORLD_ADD_PENDING: ee_scenario_en_round(gWorld.mScenarioManager, EE_SCENARIO_MN_ADD_PENDING, &(*inRun->mEffect), 0, 0); return 0;
 
@@ -872,7 +872,7 @@ extern "C" int64_t ee_scenariocpp_host_world(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WORLD_END_CINEMATIC: ee_scenario_en_round(gWorld.mScenarioManager, EE_SCENARIO_MN_END_CINEMATIC, NULL, 0, 0); return 0;
     case EE_SCENARIO_WORLD_TIMED_NOT_RUN: ee_scenario_en_round(gWorld.mScenarioManager, EE_SCENARIO_MN_SET_TIMED_HAS_RUN, inRun->mEffect, 0, 0); return 0;
 
-    case EE_SCENARIO_WORLD_CAMERA_START: gWorld.mCameraControl.StartPath(); return 0;
+    case EE_SCENARIO_WORLD_CAMERA_START: ee_app_camera_start_path(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host); return 0;
     case EE_SCENARIO_WORLD_CAMERA_MOVE:
         gWorld.mCameraControl.MoveTo(SMEUnitOrNull(a[0]), SMEGe<GE3DPoint>(inRun->mEnd), (a[2] & 1) != 0, (float)(long)a[3], SMEUnitOrNull(a[1]),
                          SMEGe<GE3DPoint>(inRun->mStart), (a[2] & 2) != 0, ee_scenario_bits_f32(a[4]), 0.0f, 0.0f);

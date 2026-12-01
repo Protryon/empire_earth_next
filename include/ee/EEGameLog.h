@@ -27,7 +27,8 @@
 class EEPlayer;
 class EEUnit;
 
-// EEPlayer::AddResource (NULL: none; out of line: ee/EEPlayer.h declares it without this header)
+// EEPlayer::AddResource (NULL: none; out of line: ee/EEPlayer.h declares it without this header; Rust defines it
+// under this symbol: ee_game game_log.rs ee_game_log_income_cpp)
 void EEGameLogIncome(EEPlayer* inPlayer, long inResource, long inAmount);
 
 #endif

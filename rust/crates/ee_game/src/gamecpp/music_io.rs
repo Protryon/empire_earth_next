@@ -16,7 +16,7 @@ use ee_base::ts::{self, EeTsEvent, EeTsThread, EE_TS_OK, EE_TS_WAIT_INFINITE};
 
 use ee_audio::sound::conductorobj::{self, EeSoundConductor};
 
-use super::{h, hd, hp, O, P};
+use super::{hp, O, P};
 
 /// `EEMusicManager`'s members (ee/EEMusicManager.h, no vtable), in order: the manager's address is the record's.
 #[repr(C)]
@@ -106,7 +106,7 @@ pub unsafe extern "C" fn ee_gamecpp_music_init(manager: *mut c_void, priority: c
         verify(r == EE_TS_OK, 134, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
         ts::ee_ts_event_wait((*m).mEvents[CREATED], EE_TS_WAIT_INFINITE);
         ts::ee_ts_thread_set_name((*m).mThread, c"MusicManager".as_ptr());
-        h(O::EmConductorIntensity, manager as P, &[(*m).mIntensity as i64]);
+        conductorobj::ee_sound_conductor_set_intensity(conductor(manager), (*m).mIntensity as u32, true);
     }
 }
 
@@ -209,7 +209,12 @@ pub unsafe extern "C" fn ee_musiccpp_current_epoch(epoch: *mut i32) -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn ee_musiccpp_song_reverb(song: *mut c_void, out: *mut f32) {
     let s = song as P;
-    let r = [O::EmReverbGain, O::EmReverbHighFreqRatio, O::EmReverbMix, O::EmReverbTime].map(|op| hd(op, s, &[], &[]));
+    // the song's record (`EeDataMusicFields` at the world layout's offset)
+    // SAFETY: a live song's record, copied
+    let f = unsafe {
+        &*((s + ee_sim::world::layout::layout().music_fields as usize) as *const ee_data::tables::EeDataMusicFields)
+    };
+    let r = [f.mReverbGain, f.mReverbHighFreqRTRatio, f.mReverbMix, f.mReverbTime];
     // SAFETY: the caller's four floats
     unsafe { std::ptr::copy_nonoverlapping(r.as_ptr(), out, 4) };
 }

@@ -8,7 +8,7 @@
 class EEWonNetAvailableGameFormManager : public UIFormManager {
 public:
     EEWonNetAvailableGameFormManager();
-    virtual ~EEWonNetAvailableGameFormManager();   // +0x00 0x27a3cb (??_G 0x27a3af)
+    ~EEWonNetAvailableGameFormManager();   // +0x00 0x27a3cb (??_G 0x27a3af)
     static EEWonNetAvailableGameFormManager* Get();
     TMPoll* GetPoll() const { return this->mPoll; }
 

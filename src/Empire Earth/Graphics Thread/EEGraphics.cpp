@@ -312,7 +312,7 @@ long ee_rtsmcpp_file_open_read(FSFileSpec* inFile) { return inFile->Open(kFileAc
 long ee_rtsmcpp_file_png_attributes(FSFileSpec* inFile, unsigned long* outWidth, unsigned long* outHeight, unsigned long* outDepth) { return GESurface::GetImageFileAttributes(*inFile, kImageFilePNG, *outWidth, *outHeight, *outDepth); }
 long ee_rtsmcpp_file_rewind(FSFileSpec* inFile) { return inFile->SetPosition(0, kFileOriginBegin, true); }
 long ee_rtsmcpp_file_close(FSFileSpec* inFile) { return inFile->Close(); }
-void ee_rtsmcpp_file_delete(FSFileSpec* inFile) { delete inFile; }
+void ee_rtsmcpp_file_delete(FSFileSpec* inFile) { FSDeleteFile(inFile); }
 long ee_rtsmcpp_surf_load_png(GESurface* inSurface, FSFileSpec* inFile) { return inSurface->Load(*inFile, kImageFilePNG); }
 unsigned long ee_rtsmcpp_surf_logical_shift(GESurface* inSurface) { return inSurface->GetLogicalShift(); }
 void ee_rtsmcpp_surf_set_logical_shift(GESurface* inSurface, unsigned long inShift) { inSurface->SetLogicalShift(inShift); }
@@ -618,11 +618,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoAmbientCountUnit: ee_gamecpp_ambient_count_unit(&gAmbientSoundManager.mAnalyzer, (EEComplexUnit*)p);
         break;
     case O::RoAmbientCountTree: ee_gamecpp_ambient_count_tree(&gAmbientSoundManager.mAnalyzer, RO_UN);
-        break;
-    case O::RoAmbientFrameCountIncrement: gAmbientSoundManager.mFrameCount++;
-        break;
-    case O::RoAmbientUpdateDue: return gAmbientSoundManager.IsUpdateDue();
-    case O::RoAmbientUpdate: gAmbientSoundManager.Update();
         break;
     // the terrain, the viewport, the rasterizer
     case O::RoMeshSetCliffTextures: gWorld.mMap->mTerrainMesh.SetSpaceCliffTextures(gU4E8EF0);
@@ -1293,7 +1288,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxFindTexture: return ((FSPath*)ee_ge_texman_path(gTextureManager->mRust))->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
     case O::FxSurfaceLoadPng: ((GESurface*)p)->Load(*(FSFileSpec*)a[0], kImageFilePNG);
         break;
-    case O::FxFileSpecDelete: delete (FSFileSpec*)p;
+    case O::FxFileSpecDelete: FSDeleteFile((FSFileSpec*)p);
         break;
     case O::FxSurfaceLock: (long)ee_dx7sf_lock(((GESurface*)p)->mDX7);
         break;
@@ -1418,7 +1413,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwMemoryNew: return P64(static_cast<FSFile*>(new FSMemoryFile));
     case O::FwMemoryRewind: static_cast<FSMemoryFile*>((FSFile*)p)->SetPosition(0, kFileOriginBegin, false);
         break;
-    case O::FwMemoryDelete: delete static_cast<FSMemoryFile*>((FSFile*)p);
+    case O::FwMemoryDelete: FSDeleteFile((FSFile*)p);
         break;
     case O::FwSaveMajor: return kSaveGameMajorVersion;
     case O::FwSaveMinor: return kSaveGameMinorVersion;

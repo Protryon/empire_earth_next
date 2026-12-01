@@ -8,7 +8,7 @@
 
 class EEPGSFormManager : public UIFormManager {
 public:
-    virtual ~EEPGSFormManager() {}
+    EEPGSFormManager() : UIFormManager(kUIFormManagerPostGame) {}
 };
 
 // Globals of other units the summary reads (provisional names; no evidence beyond these reads)

@@ -81,7 +81,7 @@ pub fn top_form() -> u32 {
         return 0;
     }
     let _lock = UiLock::hold();
-    let form = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+    let form = gc::server_direct::current_form();
     if form != 0 {
         form_id(form) as u32
     } else {
@@ -94,7 +94,7 @@ pub fn top_form_class() -> String {
     let mut class = "none".to_string();
     if crate::gamecpp::globals::have!(gUIManager) {
         let _lock = UiLock::hold();
-        let form = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+        let form = gc::server_direct::current_form();
         let shell = if form != 0 { h(O::FormShellOf, form, &[]) as usize } else { 0 };
         if shell != 0 {
             class = ht(O::ShellKindName, shell, 0);
@@ -108,7 +108,7 @@ pub fn top_form_class() -> String {
 /// The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
 pub fn click(form: u32, index: u32) -> i32 {
     let _lock = UiLock::hold();
-    let top = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+    let top = gc::server_direct::current_form();
     if top == 0 || form_id(top) != form as c_ulong || index as c_ulong >= control_count(top) {
         return 1;
     }
@@ -130,7 +130,7 @@ fn combo(form: usize, index: c_long) -> usize {
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby.
 pub fn combo_lines(index: c_long) -> Option<(Vec<String>, c_long)> {
     let _lock = UiLock::hold();
-    let form = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+    let form = gc::server_direct::current_form();
     if form == 0 || form_id(form) != FORM_LOBBY {
         return None;
     }
@@ -148,7 +148,7 @@ pub fn combo_lines(index: c_long) -> Option<(Vec<String>, c_long)> {
 /// The lobby combo's selection set; false when the lobby went away.
 pub fn combo_select(index: c_long, line: c_ulong) -> bool {
     let _lock = UiLock::hold();
-    let c = combo(gc::h(gc::O::SsCurrentForm, 0, &[]) as usize, index);
+    let c = combo(gc::server_direct::current_form(), index);
     if c == 0 {
         return false;
     }
@@ -158,7 +158,7 @@ pub fn combo_select(index: c_long, line: c_ulong) -> bool {
 
 /// The load screen's, the play scenario screen's or the campaign scenario select form's file list (0: not on top).
 fn screen_list(which: i32) -> usize {
-    let form = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+    let form = gc::server_direct::current_form();
     let forms = [FORM_LOAD, FORM_LOAD_SCENARIO, FORM_CAMPAIGN_SELECT];
     let controls = [
         EESinglePlayerLoadGameControl::kSPLoadGameFileListBox as c_ulong,
@@ -203,7 +203,7 @@ pub fn list_select(which: i32, line: c_ulong) -> bool {
 /// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
 pub fn control_with_event(form: u32, code: u32) -> c_long {
     let _lock = UiLock::hold();
-    let top = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+    let top = gc::server_direct::current_form();
     if top == 0 || form_id(top) != form as c_ulong {
         return -1;
     }
@@ -238,7 +238,7 @@ pub fn physics() -> EeSimDriverPhysics {
 pub fn editor_up() -> bool {
     let _lock = UiLock::hold();
     let editor = h(O::EditorForm, 0, &[]);
-    editor != 0 && gc::h(gc::O::SsCurrentForm, 0, &[]) == editor && !gc::records::g_rts().mMap.is_null()
+    editor != 0 && gc::server_direct::current_form() as i64 == editor && !gc::records::g_rts().mMap.is_null()
 }
 
 /// The idle human as the harness's civilization pre-empt leaves it (ai_game.py: the civilization builder opened and
@@ -817,7 +817,7 @@ pub fn sight_capture_sweep() {
     }
     if n > 1 {
         let last = crate::gamecpp::records::g_player((n - 1) as usize);
-        gc::h(gc::O::DcExplore, last, &[]);
+        crate::gamecpp::cheats::explore_unseen(last);
         h(O::MapFogSeen, last, &[]);
     }
     // two full cycles of the checksum's 64 x 64 windows

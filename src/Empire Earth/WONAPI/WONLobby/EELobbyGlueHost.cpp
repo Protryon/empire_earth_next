@@ -460,7 +460,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::MessageFree: delete reinterpret_cast<UWideString*>(a);
         return 0;
-    case Op::SierraFileFree: delete aFile;
+    case Op::SierraFileFree: FSDeleteFile(aFile);
         return 0;
     case Op::ProtocolLocalAddress: return (intptr_t)&reinterpret_cast<NEProtocol*>(a)->GetLocalAddress((unsigned long)b);
     case Op::GameAddressSet: sEELocalAddress = reinterpret_cast<LobbyGame*>(a)->GetAddress().GetHostString(true).c_str();
