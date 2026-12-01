@@ -24,6 +24,7 @@ Status: started (Phase 1 + first part of Phase 2). This is a non-authoritative l
 - [x] `llm_equal` is wired into the system prompt.
 - [x] `llm_think`: when false the request sends `reasoning_effort: none`; a 400/422 naming reasoning retries without it.
 - [x] The alliance/betrayal/capitulation gates now take the AI-to-AI switch too.
+- [x] The model can hold back a push through `llm_decide` (`attack_<player>`).
 
 ## Current state
 
