@@ -73,7 +73,6 @@
 #include "rust/sim/units.h"
 #include "rust/game/tech_tree.h"
 #include "lle/U2DRectangle.h"
-#include "ee/RTSRegionTable.h"
 #include "ee/EEInfluenceTable.h"
 #include "ee/EEAnimal.h"
 #include "ee/EEStringIDs.h"

@@ -44983,3 +44983,50 @@ The round started from rust-wongui50 (50683310b) by merging origin/rust 44554835
 - **A test run that compiles while the tree is edited mixes two states**: a LAN run on a test-profile build that started before an edit and linked after it crashed in the skin's tab control (`WonTabCtrl::op` -> layout); the clean rebuild passed. wontest rebuilds the Rust library per program, so do not edit `rust/` while it runs either.
 - **A driver over the game's own views** (won_cfgset_test, round 27's forward golden) retires the tables of each class whose view goes, with its `Orig*` forwards and marks (lists, input box, header, label, text area, splitter, scroll bar, scroller, combo box, tab control): its census only walks the tables it lists, and the Rust side of those setters runs in every LAN game and tour.
 - **A fork can hold the lead**: fork A, started with `run_in_background`, returned only at its end (3.5 hours) and the lead did nothing meanwhile. Start a fork only with the lead's own next step already clear, and check that the call came back before planning around it.
+
+## Scenario/RTS round 4: RTSTile folded, the six EESM* classes Rust records, EEMap and EEScenarioManager without vtables (branch rust-scen4, forks rust-scen4-a .. -d, 2026-11-30)
+
+- A whole C++ class becomes a Rust record with its own name: a `#[repr(C)]` struct named `EESMObject` exported by
+  cbindgen into records.h needs no typedef; C++ keeps `obj->mName` and `obj->mFields.mX`. A record no exported
+  function names must be listed in cbindgen `[export] include`, or `header` fails ("records.rs lists X, which its
+  crate's headers do not declare").
+- Keep the old numbers record as the new record's first member (`mFields`): every Rust cast of the element's address
+  to its `*Fields` stays valid, and the EE_REC table's base offset becomes 0.
+- A record holding `EeUWideStringObj` members can be embedded in a C++ class as `T mData = {};`: C++ constructs and
+  destroys the `UWideString` members, Rust frees only its arrays. Records Rust makes itself build the handles with
+  `ee_uwstring_new` and free them with `EeUWideStringObj::free`.
+- An entry the editor holds across edits (the trigger's condition and effect entries) goes into a Rust array of
+  boxes, not of values, so its address survives a push.
+- A host case over a Rust record goes fastest by answering its op in the Rust adapter before the C++ call: the
+  composers and their mocked-op goldens stay as they are.
+- FSPersistent bases (EEMap, EEScenarioManager) go once the saved-game helpers call by type (player/tech 9's
+  EEPTPRestorable<T> has no vtable): CreateDefault was never called, the template makes its own object.
+- `git stash push -- <paths>` during an uncommitted merge resets those paths to HEAD (the pre-merge side): the merge
+  commit then silently lacks the other side's changes to them. Commit the merge first, or amend it from a
+  `git merge-file` of the three versions (done here for EEScenarioManager.h/.cpp).
+
+## Issue #8: the scenario editor's Players tab drew no background; the editor ended at x 1024 on a wide window (branch fix-issue8, 2026-11-30)
+
+- **Two hosts for one family, one of them left behind.** UI lane round 12 (26c810f9f, reached main with the Rust port's
+  first merge) moved the backgrounds' texture size and load out of the C++ host into Rust (`lle_bg_edit.rs`
+  `background_call`, run before the C++ table by `ee_ui_background_host`). UIFullBackground kept its own host,
+  `ee_ui_background_full_host`, over the C++ table alone, so its `BgTextureLoad` answered 0: every Scenfull tile was
+  NULL and `full_draw` drew nothing. The Players and Story/Instructions tabs are full views (no 3D render, the form's
+  `DrawBackground` paints Scenfull over the whole window), so nothing painted the screen: the last map frame stayed
+  under the controls and a closed list stayed drawn ("menus meld together"). The full host now is the backgrounds'
+  host. When cases move from a C++ host to Rust, grep every host function that chains the same C++ table.
+- **Found by a trace, not a bisect.** main and the commit before LLE/UI round 10 showed the same picture, so the
+  suspect devirtualization was clean. An `eprintln!` in the editor's `draw_background` showed the full view drawn
+  every frame; one in `FullLoad` showed every tile's texture NULL; one in `GETextureManager::load` never fired: the
+  load never reached the texture manager.
+- **The editor at widescreen.** The original laid the editor out for 1024 x 768. The menus run at 768 lines with the
+  window's aspect (1364 wide on a 16:9 window), and the editor's game view (0, 0, 1024, 606), bottom panel (to x 1023),
+  trigger panel, units view and the elevation and terrain paint areas stopped at 1024, so the right strip kept the
+  loading screen. They now span `editor_width()` (editor_form.rs; `SeWidth()` in EEUIFScenarioEditor.cpp: the game
+  window's width, at least 1024; 1024 under the unit tests). The controls keep their places; the panel's tiles
+  repeat to the edge (its rectangle is also the tiling's, so it is widened too); Scenfull stretches to the window.
+  `tools/sim_editor/expected.txt` re-baselined: EE-SIM's window is 1226 wide, so the saved view, the paint areas'
+  rectangles and the terrain preview's tile under a fixed mouse point moved (no world or save chunk changed).
+- **The regression check** is the editor exercise (`fixture_game.py --exercise editor`): real clicks on the Players
+  tab, an epoch list opened and closed, every other tab, then the map tab; pixel comparisons between the frames
+  ("EDITOR PLAYERS PASS", "EDITOR MAP PASS"). On the old exe it fails at once: 19 of 25,600 view pixels changed.

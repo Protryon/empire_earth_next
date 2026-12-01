@@ -919,7 +919,7 @@ extern "C" void ee_screenscpp_mf_info_set_text(uintptr_t inRec)
 extern "C" uint32_t ee_screenscpp_unit_class_count() { return (uint32_t)EEUnitClassCount(); }
 extern "C" bool ee_screenscpp_unit_class_exists(uint32_t inKind) { return gUnitClassTable[inKind] != NULL; }
 extern "C" void ee_screenscpp_mf_info_set_face(uintptr_t inRec, uintptr_t inBitmap, uintptr_t inPortrait)
-{ ee_gamecpp_db_button_bitmap(gWorld.GetCurrentPlayer()->mUnitClassUpgrades[static_cast<const EESMDialogMessage*>(R(inRec)->mMessage)->mUnitType]->mButton, true, reinterpret_cast<GEBitmap*>(inBitmap), &(C(inPortrait)->GetRectangle()), C(inPortrait)->GetScreenIndex()); }
+{ ee_gamecpp_db_button_bitmap(gWorld.GetCurrentPlayer()->mUnitClassUpgrades[static_cast<const EESMDialogMessage*>(R(inRec)->mMessage)->mFields.mUnitType]->mButton, true, reinterpret_cast<GEBitmap*>(inBitmap), &(C(inPortrait)->GetRectangle()), C(inPortrait)->GetScreenIndex()); }
 extern "C" void ee_screenscpp_ui_bitmap_set_bitmap(uintptr_t inControl, uintptr_t inBitmap)
 { static_cast<UIBitmap*>(C(inControl))->SetBitmap(reinterpret_cast<GEBitmap*>(inBitmap)); }
 extern "C" void ee_screenscpp_mf_info_load_sound(uintptr_t inRec, unsigned long* inSample, unsigned long* inLength)
@@ -2123,7 +2123,7 @@ extern "C" void ee_screenscpp_uim_chat_show(uintptr_t inMain, uintptr_t inEntry)
 extern "C" void ee_screenscpp_uim_show_information(uintptr_t inMain, uintptr_t inInfo)
 { ((EEUIFMainGame*)inMain)->ShowInformation(reinterpret_cast<EEUIFMGInformation*>(inInfo)); }
 extern "C" void ee_screenscpp_uim_delete_dialog(uintptr_t inDialog)
-{ delete reinterpret_cast<EESMDialogMessage*>(inDialog); }
+{ ee_scenario_message_free(reinterpret_cast<EESMDialogMessage*>(inDialog)); }
 extern "C" void ee_screenscpp_uim_change_rasterizer(uintptr_t inUi, int64_t inA, int64_t inB)
 { UIM(inUi)->ChangeRasterizer(inA, inB); }
 extern "C" void ee_screenscpp_uim_post_event(uintptr_t inEvent)
@@ -2651,7 +2651,7 @@ extern "C" intptr_t ee_screenscpp_rec_offset(uint32_t inKind)
         EE_REC(EEUIManager, EeScreensUiManagerFields), EE_REC(EEUIFMainGame, EeScreensMainFormFields),
         EE_REC(EEUIFMainGame, EeScreensMainFormObjects), EE_REC(EEARust, EeScreensGaFields),
         EE_REC(EEUICCommandUnits, EeScreensCommandUnitsObjects), EE_REC(EEUserInterface, EeScreensUserInterfaceFields),
-        EE_REC(EEButtonObject, EeDataButtonFields), EE_REC(EESMDialogMessage, EeScenarioMessageFields),
+        EE_REC(EEButtonObject, EeDataButtonFields), 0 /* EESMDialogMessage: its record is its first member */,
         EE_REC(EESelectedGroup, EeUnitsGroup), EE_REC(EEGhostUnit, EeUnitsGhostFields),
         EE_REC(EEUISCIFormManager, EeScreensSciFormFields),
         // (from the UIControl* the shell controls' calls hand over)

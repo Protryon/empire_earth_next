@@ -20,7 +20,7 @@ typedef EEGraphicObject EEModel;   // ee/EEGraphicObject.h (as ee/EEUnit.h)
 class EEPlayer;
 class EEUnit;
 class FSFile;
-class RTSTile;
+class EETile;
 class GETransformation;
 
 class EEDoppelganger : public EeUnitsDopFields {
@@ -36,9 +36,9 @@ public:
     // +0x0c: the complex flag, unit id and viewing player id if the unit is valid; the first write error
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return (long)ee_units_dop_call(EE_UNITS_DC_SAVE, this, &outFile, inMajorVersion, inMinorVersion); }
     // +0x14: another doppelganger's unit and tile for a new viewing player (the tile argument unused)
-    void Initialize(EEDoppelganger* inOther, EEPlayer* inPlayer, RTSTile* inTile) { ee_units_dop_call(EE_UNITS_DC_INITIALIZE_COPY, this, inOther, (int64_t)(uintptr_t)inPlayer, (int64_t)(uintptr_t)inTile); }
+    void Initialize(EEDoppelganger* inOther, EEPlayer* inPlayer, EETile* inTile) { ee_units_dop_call(EE_UNITS_DC_INITIALIZE_COPY, this, inOther, (int64_t)(uintptr_t)inPlayer, (int64_t)(uintptr_t)inTile); }
     // +0x10: a unit on a tile for a viewing player, referenced (a simple one's media loaded)
-    void Initialize(EEUnit* inUnit, EEPlayer* inPlayer, RTSTile* inTile) { ee_units_dop_call(EE_UNITS_DC_INITIALIZE, this, inUnit, (int64_t)(uintptr_t)inPlayer, (int64_t)(uintptr_t)inTile); }
+    void Initialize(EEUnit* inUnit, EEPlayer* inPlayer, EETile* inTile) { ee_units_dop_call(EE_UNITS_DC_INITIALIZE, this, inUnit, (int64_t)(uintptr_t)inPlayer, (int64_t)(uintptr_t)inTile); }
     // +0x50: the remembered unit (and a simple doppelganger's model media) released, then reset
     void Clear() { ee_units_dop_call(EE_UNITS_DC_CLEAR, this, NULL, 0, 0); }
     // the getters (a simple doppelganger has no animation, frame or complex part, counts as built, is neither a
@@ -53,7 +53,7 @@ public:
     void GetTransformation(GETransformation& outTransformation);  // +0x34
     float GetScale();                       // +0x38 (a simple one's 0x201db7: the unit class's +0x130)
     long GetHitPoints();                    // +0x3c
-    RTSTile* GetTile() { return this->mTile; }   // +0x40
+    EETile* GetTile() { return this->mTile; }   // +0x40
     long GetTileX();                        // +0x44
     long GetTileY();                        // +0x48
     bool GetIsValid();                      // 0x201e16: the unit's mIsValid
