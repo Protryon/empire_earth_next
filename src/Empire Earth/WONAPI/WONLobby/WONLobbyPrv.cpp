@@ -1979,7 +1979,6 @@ static_assert(offsetof(ChatLink, mEnabled) == EE_WON_CHAT_LINK_ENABLED_AT && off
               offsetof(ChatLink, mDownColor) == EE_WON_SEGMENT_TEXT_AT + 36 && offsetof(ChatLink, mNormalColor) == EE_WON_SEGMENT_TEXT_AT + 40,
               "the link's IsLink (gamewin.rs SegIsLink), the segment's members (EeWonSegAt)");
 static_assert(offsetof(Image, mRust) == 16, "widgets.rs IMAGE_RUST_AT");
-static_assert(offsetof(Font, mRust) == 56, "widgets.rs FONT_RUST_AT");
 static_assert(offsetof(TextListItem, mFont) == 48 && offsetof(TextListItem, mImage) == 56 && EE_WON_COMBO_PARTS_AT + 24 == 96,
               "widgets.rs ITEM_FONT_AT, ITEM_IMAGE_AT, COMBO_LIST_AT");
 static_assert(offsetof(TextListItem, mText) == EE_WON_TEXT_ITEM_TEXT_AT &&

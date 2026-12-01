@@ -204,10 +204,10 @@ constexpr static const size_t EE_WON_SCROLL_AREA_VIEWPORT_AT = 72;
 /// `ScrollArea::mPane`.
 constexpr static const size_t EE_WON_SCROLL_AREA_PANE_AT = 112;
 
-/// `Font::mRust`.
-constexpr static const size_t EE_WON_FONT_RUST_AT = 56;
+/// `Font::mRust` (a Rust-made font, platfont.rs EeWonMadeFont: R6 WON round 52).
+constexpr static const size_t EE_WON_FONT_RUST_AT = 40;
 
-/// `Font::mDescriptor.mStyle` (then `mSize`; `mRust` after them).
+/// `Font::mStyle` (then `mSize`; `mRust` after them).
 constexpr static const size_t EE_WON_FONT_STYLE_AT = (EE_WON_FONT_RUST_AT - 8);
 
 /// `ComponentListItem::mComponent`.
@@ -245,6 +245,15 @@ constexpr static const size_t EE_WON_BROWSER_VIEW_AT = 72;
 
 /// `Window::mDisplayContext` (held).
 constexpr static const size_t EE_WON_WINDOW_CONTEXT_AT = 32;
+
+/// `Window::mManager` (then `mRoot`, `mFontMap`).
+constexpr static const size_t EE_WON_WINDOW_MANAGER_AT = (EE_WON_WINDOW_CONTEXT_AT + 8);
+
+/// `Window::mFontMap` (its `EeWonFontMap*`).
+constexpr static const size_t EE_WON_WINDOW_FONT_MAP_AT = (EE_WON_WINDOW_CONTEXT_AT + 24);
+
+/// `WindowManager::mColorScheme`.
+constexpr static const size_t EE_WON_WM_SCHEME_AT = 40;
 
 /// `ColorScheme::mColors`.
 constexpr static const size_t EE_WON_SCHEME_COLORS_AT = 16;

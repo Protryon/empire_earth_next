@@ -36,6 +36,7 @@
 #include "rust/won_gui/fontmap.h"
 #include "rust/won_gui/gfxobj.h"
 #include "rust/won_gui/gfxrun.h"
+#include "rust/won_gui/gamewin.h" // the fonts' makers (ee_won_wm_default_font_mod)
 #include "rust/won_gui/guidraw.h" // SelectionColor
 #include "rust/won_gui/grabobj.h"
 #include "rust/won_gui/imgobj.h"
@@ -104,10 +105,11 @@ inline Cursor* WONNewComponentCursor(Component* c)
 }
 
 enum { COLOR_INVALID = 0xffffffff };
+// 0x32b973: Rust-made, its 17 colours zero (gfxrun.rs ee_won_scheme_new, freed by its kind; R6 WON round 52)
 class ColorScheme : public RefCount {
 public:
     DWORD mColors[17];
-    ColorScheme() { memset(this->mColors,0,sizeof(this->mColors)); } // zeroes all 17 colors (0x32b973..0x32b986)
+    ColorScheme() = delete;
     static DWORD GetColorRef(StandardColor theColor) { return 0x80000000 + theColor; } // inline
     DWORD GetStandardColor(int i) { return this->mColors[i]; }
     void SetStandardColor(int i,DWORD color) { this->mColors[i]=color; }
@@ -824,17 +826,11 @@ public:
 // forwarders. The window stays a member (Component::GetRoot reads it). The original's keyboard listener (never
 // set), popup set and modal component (never read) are gone, and so are its FindChildAt, ChildInvalidated and
 // MouseEnter, which only called the container's.
+// The top-level container of a window (arrow cursor, window dragging allowed, tab focus kept inside) is Rust-made
+// since R6 WON round 52 (compmade.rs new_root: its members in the made tail; freed by its kind).
 class RootContainer : public Container {
 public:
-    // the top-level container of a window: arrow cursor, window dragging allowed, tab focus kept inside (the Rust
-    // root: no invalid rectangle, no cursor component, no drag, no background)
-    explicit RootContainer(Window* w) : mWindow(w), mRootObj(ee_won_root_new(static_cast<Component*>(this), NULL, this->mCt))
-    {
-        this->SetDefaultCursor(WONStandardCursor(StandardCursor_Arrow));
-        this->SetComponentFlags(0x8 | 0x40000, true);
-        this->SetIsolateTabFocus(true);
-    }
-    ~RootContainer() { ee_won_root_free(this->mRootObj); } // the queued backgrounds' images given back
+    RootContainer() = delete;
     // (its overrides of Component's virtuals and of RemoveChild are the Rust root's calls: Component's and the
     // container's entries run them through the container's link to it, R6 WON GUI round 38)
 
@@ -1000,7 +996,7 @@ public:
     void SetDefaultFont(Font* font); // inline, defined after Font below
     Font* GetNamedFont(const std::string& n) { return (Font*)this->WmCall(EeWonWmCall::GetNamedFont, (intptr_t)n.data(), (intptr_t)n.size()); } //32c4d0
     Font* GetDefaultFont() { return (Font*)this->WmCall(EeWonWmCall::GetDefaultFont); } //32c540
-    Font* GetDefaultFontMod(int,int=0); //32c700
+    Font* GetDefaultFontMod(int s,int z=0) { return (Font*)ee_won_wm_default_font_mod(s,z); } //32c700 (gamewin.rs)
     void RemoveAllTimerEvents() { this->WmCall(EeWonWmCall::RemoveAllTimerEvents); }
     void SetCacheImages(bool c) { this->WmCall(EeWonWmCall::SetCacheImages, c ? 1 : 0); } // 0x32c7f0: a count; at 0 the caches empty
     // the decodes: the Rust answer carries the returned SmartPtr's reference
@@ -1096,12 +1092,10 @@ public:
     void HandleMouseExit() { this->WCall(EeWonWinCall::HandleMouseExit); } //32b120
     // HandleKeyEvent (0x32b170), HandleMouseEvent (0x32b260) and HandleInputEvent (0x32b390) over the event's record
 
-    Window();
-    virtual ~Window();                     // 0x32a020, out of line
+    Window() = delete; // Rust-made (gamewin.rs new_window, freed by its kind ~Window 0x32a020: R6 WON round 52)
     // R6 WON GUI round 35: the one window is the platform's (the original's MSWindow, the port's PlatGUIWindow,
     // folded in; platwin.rs: a rectangle of the surface the manager composites): the Platform* calls are its
     // Rust window's, no longer virtual; the Base* calls are what the platform window called on its base
-    SmartPtr<Font> PlatformGetFont(const FontDescriptor&);
     bool IdleUpdate() { return this->WCall(EeWonWinCall::IdleUpdate) != 0; }
     void TimerEvent(DWORD e) { this->Rust(EeWonPlatWinCall::Timer, e); }
     void PlatformSetTitle() { this->Rust(EeWonPlatWinCall::SetTitle); }
@@ -1130,7 +1124,6 @@ public:
     void Show(bool s) { this->WCall(EeWonWinCall::Show, s ? 1 : 0); }
     void Minimize(bool m) { this->WCall(EeWonWinCall::Minimize, m ? 1 : 0); }
     void PlatformSetMouseCapture(bool c) { this->Rust(EeWonPlatWinCall::SetCapture, c); }
-    void QueueEvent(WindowEventBase*);
     bool PlatformIsVisible() { return this->Rust(EeWonPlatWinCall::IsVisible) != 0; }
     static Window* GetDefaultWindow();
     SmartPtr<NativeImage> DecodeImage(const char*);
@@ -1146,7 +1139,6 @@ public:
     void ClosePopup(Component* c) { this->mManager->EndPopup(c); }
     void InvalidateRoot() { this->WCall(EeWonWinCall::InvalidateRoot); }
     void SetParent(Window* p) { this->WCall(EeWonWinCall::SetParent, (intptr_t)p); }
-    void SetTitle(const GUIString&);
     // R6 WON round 32: the state is the Rust window (rust/crates/ee_won_gui/src/winobj.rs); these read and set it
     int GetKeyMod() const { return (int)this->WField(EeWonWinField::KeyMod); }
     int GetWindowState() const { return (int)this->WField(EeWonWinField::State); }
@@ -1162,7 +1154,7 @@ public:
     Window* GetParent() const { return (Window*)this->WField(EeWonWinField::Parent); }
     enum WindowState { WindowState_Open, WindowState_Closing, WindowState_Closed };
     // the Rust window, freed after every other member (the root's destruction may still call the window)
-    struct WinObj { EeWonWindow* p; WinObj() : p(NULL) {} ~WinObj() { ee_won_win_free(this->p); } };
+    struct WinObj { EeWonWindow* p; };
     WinObj mWinObj;
     intptr_t WCall(EeWonWinCall c, intptr_t a = 0, intptr_t b = 0) const { return ee_won_win_call(this->mWinObj.p, c, a, b); }
     intptr_t WField(EeWonWinField f) const { return this->WCall(EeWonWinCall::GetField, (intptr_t)f); }
@@ -1176,7 +1168,7 @@ public:
     // (+9c mTitle: platwin.rs's since R6 WON GUI round 36)
     SmartPtr<RootContainer> mRoot; // +a4
     // GetFont's cache (+a8; ee_won fontmap.rs): each font held once; released where the map member was destroyed
-    struct FontMap { EeWonFontMap* p; FontMap() : p(ee_won_fontmap_new()) {} ~FontMap(); };
+    struct FontMap { EeWonFontMap* p; };
     FontMap mFontMap;
 };
 
@@ -1267,17 +1259,21 @@ void LobbyBroadcastEvent(ComponentEvent* inEvent, bool inFlag);
 // 0x361250: default GUI manager (global 0x566270, assigned by WindowManager constructor).
 
 
+// a font's descriptor as the Rust font holds it (the face's bytes, the style, the size): read as a FontDescriptor
+struct FontDescriptorView {
+    const char* mFaceData; size_t mFaceLen; int mStyle; int mSize;
+    operator FontDescriptor() const { return FontDescriptor(std::string(this->mFaceData, this->mFaceLen), this->mStyle, this->mSize); }
+};
+inline bool operator!=(const FontDescriptorView& a, const FontDescriptor& b) { return FontDescriptor(a) != b; }
 class Font : public RefCount {
 public:
     // R6 WON GUI round 35: the one Font is the platform's (the original's MSFont, the port's PlatGUIFont, folded
     // in; platfont.rs: the platform fonts at the descriptor's size and at a surface's pixel scale, the metrics, the
-    // widths, the drawing with its underline): no virtuals; the context of the constructor was never used
-    Font(DisplayContext*, const FontDescriptor& d) : mDescriptor(d), mRust(ee_won_plat_font_new(d.mFace.c_str(), d.mSize, d.mStyle)) {} //3268a0
-    const FontDescriptor& GetDescriptor() { return this->mDescriptor; }
+    // widths, the drawing with its underline). R6 WON round 52: Rust-made (platfont.rs EeWonMadeFont, the game's
+    // windows make it: gamewin.rs), freed by its kind
+    Font() = delete; // 3268a0
     int GetSize() { return this->mDescriptor.mSize; }
     int GetStyle() { return this->mDescriptor.mStyle; }
-    virtual ~Font() { ee_won_plat_font_free(this->mRust); } // 0x326a60
-    void PrepareContext(DisplayContext*) {} // (selecting the font into a DC: each string names its font)
     void DrawString(DisplayContext* c, const GUIString& s, unsigned short o, unsigned short n, int x, int y);
     int GetStringWidth(const GUIString& theStr) { return this->GetStringWidth(theStr,0,(unsigned short)theStr.length()); }
     int GetStringWidth(const GUIString& s, unsigned short o, unsigned short n) { return n == 0 ? 0 : ee_won_plat_font_width(this->mRust, s.mData->mText + o, n); }
@@ -1285,7 +1281,7 @@ public:
     int GetHeight() { return ee_won_plat_font_metric(this->mRust, 0); }
     int GetAscent() { return ee_won_plat_font_metric(this->mRust, 1); }
     int GetDescent() { return ee_won_plat_font_metric(this->mRust, 2); }
-    FontDescriptor mDescriptor;             // +08..1f
+    FontDescriptorView mDescriptor;
     EeWonPlatFont* mRust;                   // the font (platfont.rs)
 };
 // the text into the context's surface in its Graphics' colour, the underline with that Graphics (gfxplat.rs); nothing
@@ -1498,7 +1494,7 @@ EE_WON_AT(Container, mCt, EE_WON_COMPONENT_SIZE - EE_WON_P) EE_WON_AT(Button, mB
 EE_WON_AT(RootContainer, mWindow, EE_WON_ROOT_WINDOW_AT)
 EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem, mFont, EE_WON_TEXT_ITEM_TEXT_AT + EE_WON_P)
 EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)
-EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
+EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(Window, mFontMap, EE_WON_WINDOW_FONT_MAP_AT) EE_WON_AT(Window, mManager, EE_WON_WINDOW_MANAGER_AT) EE_WON_AT(WindowManager, mColorScheme, EE_WON_WM_SCHEME_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
 EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, mComponent, EE_WON_BACKGROUND_IMAGE_AT + EE_WON_P)
 EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT) EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P)
 EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)

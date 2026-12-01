@@ -47,7 +47,7 @@ typedef WindowManager PlatWindowManager;
 typedef Window PlatGUIWindow;
 // (so are the platform graphics and font: Graphics and Font)
 
-Window* CreateNativeWindow();
+inline Window* CreateNativeWindow() { return (Window*)ee_won_win_made_new(); } // (gamewin.rs: R6 WON round 52)
 
 // ---- drawing (backend internals)
 

@@ -114,6 +114,8 @@ enum class EeWonMadeClass : uint32_t {
   WonButton = 53,
   /// `Dialog` (round 52): a container, its Rust dialog in the tail's first word (a shell kind's Rust shell after it)
   Dialog = 54,
+  /// `RootContainer` (R6 WON round 52): a container, `mWindow` and its Rust root (`mRootObj`) in the tail
+  Root = 63,
 };
 
 /// What the C++ asks of a Rust-made text area (R6 WON GUI round 50: TextArea has no view).
@@ -168,6 +170,9 @@ extern "C" {
 /// it: a Button and a TabBar are Components, a TabBar a Container, a LayoutPoint a Component).
 bool ee_won_comp_made_is(const void *c,
                          EeWonMadeClass class_);
+
+/// `new RootContainer(window)` for the game's `Window` (no reference yet).
+void *ee_won_comp_made_root(void *window);
 
 /// `new ImageComponent(image)` for the C++ (the grabber's debug window, a config's cursor): no reference yet.
 void *ee_won_image_comp_new(void *image,

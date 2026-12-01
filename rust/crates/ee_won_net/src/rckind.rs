@@ -71,6 +71,14 @@ pub enum EeWonRcKind {
     Dialog = 54,
     /// an image handle (`Image`, `StretchImage`, `StretchCenterImage`: ee_won_gui imgobj.rs, R6 WON round 52)
     ImageHandle = 60,
+    /// a font (`Font`: ee_won_gui platfont.rs, R6 WON round 52)
+    Font = 61,
+    /// a colour scheme (`ColorScheme`: ee_won_gui gfxrun.rs, R6 WON round 52)
+    ColorScheme = 62,
+    /// `RootContainer` (ee_won_gui compmade.rs, R6 WON round 52)
+    Root = 63,
+    /// `Window` (ee_won_gui gamewin.rs, R6 WON round 52)
+    Window = 64,
     /// a network completion (opobj.rs)
     Completion = 32,
 }

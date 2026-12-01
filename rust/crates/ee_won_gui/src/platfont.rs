@@ -335,6 +335,83 @@ pub unsafe extern "C" fn ee_won_plat_font_draw(
     }
 }
 
+/// The kind of a Rust-made `Font` (R6 WON round 52: the game's `new Font(context, descriptor)`).
+pub const EE_WON_RC_FONT: u32 = ee_won_net::rckind::EeWonRcKind::Font.raw();
+
+/// A Rust-made `Font`: RefCount's head, the descriptor (its face's bytes, the style and the size) and the platform
+/// font, as the C++ view lays them out (`mFace`, `mFaceLen`, `mStyle`, `mSize`, `mRust`).
+#[repr(C)]
+pub struct EeWonMadeFont {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    face: *mut u8,
+    face_len: usize,
+    pub style: i32,
+    pub size: i32,
+    pub rust: *mut EeWonPlatFont,
+}
+const _: () = assert!(
+    std::mem::offset_of!(EeWonMadeFont, rust) == crate::records::EE_WON_FONT_RUST_AT
+        && std::mem::offset_of!(EeWonMadeFont, style) == crate::records::EE_WON_FONT_STYLE_AT
+);
+
+impl EeWonMadeFont {
+    /// The descriptor's face.
+    pub fn face(&self) -> &[u8] {
+        if self.face.is_null() {
+            &[]
+        } else {
+            // SAFETY: the font's own bytes
+            unsafe { std::slice::from_raw_parts(self.face, self.face_len) }
+        }
+    }
+}
+
+/// `new Font(context, FontDescriptor(face, style, size))`: the platform font of that descriptor, no reference yet
+/// (the context was never used).
+pub fn new_font(face: &[u8], style: i32, size: i32) -> isize {
+    let rust = Box::into_raw(Box::new(EeWonPlatFont::new(face, size, style)));
+    let bytes: Box<[u8]> = face.into();
+    let face_len = bytes.len();
+    let face = Box::into_raw(bytes) as *mut u8;
+    Box::into_raw(Box::new(EeWonMadeFont {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_FONT,
+        face,
+        face_len,
+        style,
+        size,
+        rust,
+    })) as isize
+}
+
+/// The game's font `f` (a Rust-made `Font*`), None for 0.
+///
+/// # Safety
+/// `f` is 0 or a live font made by [`new_font`].
+pub unsafe fn made_font<'a>(f: isize) -> Option<&'a EeWonMadeFont> {
+    // SAFETY: the contract
+    (f != 0).then(|| unsafe { &*(f as *const EeWonMadeFont) })
+}
+
+/// A Rust-made font freed at its last reference (`~Font`: its platform font, then the descriptor).
+///
+/// # Safety
+/// `p` came from [`new_font`] and is not used again.
+pub(crate) unsafe fn free_font(p: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let f = unsafe { Box::from_raw(p as *mut EeWonMadeFont) };
+    // SAFETY: the font's own platform font and face, made by Box
+    unsafe {
+        ee_won_plat_font_free(f.rust);
+        if !f.face.is_null() {
+            drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(f.face, f.face_len)));
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "platfont_tests.rs"]
 mod tests;

@@ -298,6 +298,21 @@ fn wm_game_op(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         // (the display mode is the game's)
         Op::WmScreenResSet => 1,
+        // `CreateNativeWindow()` (WindowManager.cpp until R6 WON round 52)
+        Op::WmNativeWindowNew => new_window(),
+        // `sHostFont = GetDefaultWindow()->GetFont(FontDescriptor("Tahoma", 0, 8))`, its read and its release
+        // (WindowManager.cpp until R6 WON round 52)
+        Op::WmFontKeep => {
+            let w = wm_field(EeWonWmField::DefaultWindow)?;
+            let f = window_font(w, b"Tahoma", 0, 8)?;
+            if f != 0 {
+                rf(f, true);
+            }
+            set_host_font(&WM_FONT, f);
+            0
+        }
+        Op::WmHostFont => WM_FONT.with(|h| h.get()),
+        Op::WmHostFontClear => set_host_font(&WM_FONT, 0),
         Op::WinSetOneComponent => z(win(C::SetField, F::OneComponent as isize, 1)?),
         Op::WinSetStyle => z(win(C::SetField, F::Style as isize, b)?),
         Op::WinSetParent => z(win(C::SetParent, b, 0)?),
@@ -314,6 +329,132 @@ fn wm_game_op(op: Op, a: isize, b: isize) -> Option<isize> {
 static MANAGER: Mutex<[isize; 3]> = Mutex::new([0; 3]);
 // the game manager's GUI thread
 static UI_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+thread_local! {
+    // the window host's and the manager host's local font (a held `Font*`; their C++ SmartPtr statics until R6 WON
+    // round 52)
+    static WIN_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    static WM_FONT: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+}
+/// The local font replaced by `f` (already held), the old one given back.
+fn set_host_font(cell: &'static std::thread::LocalKey<std::cell::Cell<isize>>, f: isize) -> isize {
+    let old = cell.with(|h| h.replace(f));
+    if old != 0 {
+        rf(old, false);
+    }
+    0
+}
+
+/// The game window `window`'s `GetFont(FontDescriptor(face, style, size))` (unheld: its map holds it); None for a
+/// driver's window.
+pub(crate) fn window_font(window: isize, face: &[u8], style: i32, size: i32) -> Option<isize> {
+    let p = parts(window)?;
+    // SAFETY: the game's live window: its font map member
+    let map = unsafe { *((window as usize + crate::records::EE_WON_WINDOW_FONT_MAP_AT) as *const *mut _) };
+    // SAFETY: the window's live Rust window and map; the face's bytes
+    Some(unsafe { (*p.win).get_font(map, 0, face.as_ptr(), face.len(), style, size) })
+}
+
+/// `GetDefaultFontMod(style, size)` of the game's manager: the default window's font of the default font's face in
+/// `style` and, when `size` is positive, `size` (else the default font's); 0 without a default window.
+#[no_mangle]
+pub extern "C" fn ee_won_wm_default_font_mod(style: i32, size: i32) -> *mut c_void {
+    let font = wm(EeWonWmCall::GetDefaultFont, 0, 0).unwrap_or(0);
+    let window = wm_field(EeWonWmField::DefaultWindow).unwrap_or(0);
+    // SAFETY: the manager's live default font (a game font)
+    let Some(f) = (unsafe { crate::platfont::made_font(font) }) else { return std::ptr::null_mut() };
+    let size = if size > 0 { size } else { f.size };
+    window_font(window, f.face(), style, size).unwrap_or(0) as *mut c_void
+}
+
+/// The kind of a Rust-made `Window` (R6 WON round 52: the game's `new Window`).
+pub const EE_WON_RC_WINDOW: u32 = ee_won_net::rckind::EeWonRcKind::Window.raw();
+
+/// A Rust-made `Window`: RefCount's head, then its members as the C++ view lays them out (`mRust`, `mWinObj`,
+/// `mDisplayContext` held, `mManager`, `mRoot` held, `mFontMap`).
+#[repr(C)]
+struct MadeWindow {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    plat: *mut EeWonPlatWin,
+    win: *mut EeWonWindow,
+    context: isize,
+    manager: isize,
+    root: isize,
+    fonts: *mut crate::fontmap::EeWonFontMap,
+}
+const _: () = assert!(
+    std::mem::offset_of!(MadeWindow, context) == crate::records::EE_WON_WINDOW_CONTEXT_AT
+        && std::mem::offset_of!(MadeWindow, manager) == crate::records::EE_WON_WINDOW_MANAGER_AT
+        && std::mem::offset_of!(MadeWindow, fonts) == crate::records::EE_WON_WINDOW_FONT_MAP_AT
+);
+
+/// `new Window` (`CreateNativeWindow`, 0x32a0e0): a closed window on the default manager with a new root container
+/// and the title "Sierra App", its Rust parts bound. No reference yet.
+pub(crate) fn new_window() -> isize {
+    let w = Box::into_raw(Box::new(MadeWindow {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_WINDOW,
+        plat: std::ptr::null_mut(),
+        win: std::ptr::null_mut(),
+        context: 0,
+        manager: 0,
+        root: 0,
+        fonts: crate::fontmap::ee_won_fontmap_new(),
+    }));
+    // SAFETY: the new window, owned here until its last reference
+    let m = unsafe { &mut *w };
+    m.win = crate::winobj::ee_won_win_new(w as *mut c_void, None);
+    m.manager = MANAGER.lock().map_or(0, |g| g[0]);
+    m.root = crate::compmade::new_root(w as isize);
+    rf(m.root, true);
+    m.plat = crate::platwin::ee_won_plat_win_new(w as *mut c_void, crate::platwin::ee_won_plat_win_game_host);
+    // SAFETY: the window's own new parts
+    unsafe { ee_won_win_bind(w as *mut c_void, m.win, m.plat, m.root as *mut c_void, root_obj_made(m.root)) };
+    w as isize
+}
+/// A Rust-made root container's Rust root (its `mRootObj`).
+fn root_obj_made(root: isize) -> *const EeWonRoot {
+    // SAFETY: a live Rust-made root: its tail's second word
+    unsafe { *((root as usize + crate::records::EE_WON_ROOT_WINDOW_AT + 8) as *const *const EeWonRoot) }
+}
+
+/// `CreateNativeWindow()` for the C++ (no reference yet).
+#[no_mangle]
+pub extern "C" fn ee_won_win_made_new() -> *mut c_void {
+    new_window() as *mut c_void
+}
+
+/// `~Window` (0x32a020) at the last reference: the platform window destroyed and freed, the parts bound again
+/// without it, then the members: the fonts given back, the root and the context released, the Rust window freed.
+///
+/// # Safety
+/// `p` came from [`new_window`] and is not used again.
+pub(crate) unsafe fn free_window(p: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let mut m = unsafe { Box::from_raw(p as *mut MadeWindow) };
+    if !m.plat.is_null() {
+        // SAFETY: its own platform window
+        unsafe {
+            ee_won_plat_win(m.plat, P::Destroy, 0, 0, 0, 0);
+            crate::platwin::ee_won_plat_win_free(m.plat);
+        }
+    }
+    m.plat = std::ptr::null_mut();
+    // SAFETY: its own parts
+    unsafe { ee_won_win_bind(p, m.win, std::ptr::null_mut(), m.root as *mut c_void, root_obj_made(m.root)) };
+    // SAFETY: its own map (its fonts RefCounts)
+    unsafe { crate::fontmap::ee_won_fontmap_free_releasing(m.fonts, None) };
+    for o in [m.root, m.context] {
+        if o != 0 {
+            rf(o, false);
+        }
+    }
+    // SAFETY: its own Rust window
+    unsafe { crate::winobj::ee_won_win_free(m.win) };
+}
+
 // the game's image host (WONImageHost), which makes the windows' offscreen images
 static IMAGE_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -420,6 +561,23 @@ pub(crate) fn win_op(window: isize, op: Op, a: isize, b: isize, c: isize, d: isi
         // (no window has an icon, and the manager has no default one)
         Op::WinHasIcon | Op::WinIconDefault => return parts(window).map(|_| 0),
         Op::WinFontHold => return rf(a, true),
+        // `sWinHostFont = PlatformGetFont(descriptor)` (WindowManager.cpp until R6 WON round 52): a Rust-made font of
+        // the face `b` (`c` bytes) and the style and size packed in `d`, held as the host's local
+        Op::WinPlatformFont => {
+            parts(window)?;
+            // SAFETY: the op's face
+            let face = unsafe { std::slice::from_raw_parts(b as *const u8, c as usize) };
+            let f = crate::platfont::new_font(face, d as i32, (d as i64 >> 32) as i32);
+            rf(f, true);
+            set_host_font(&WIN_FONT, f);
+            return Some(0);
+        }
+        Op::WinHostFont => return parts(window).map(|_| WIN_FONT.with(|h| h.get())),
+        Op::WinHostFontClear => {
+            parts(window)?;
+            set_host_font(&WIN_FONT, 0);
+            return Some(0);
+        }
         Op::WinChildSet => return parts(a).map(|p| z(win(&p, C::ChildSet, window, b))),
         Op::WinNewOffscreen => return parts(window).map(|_| copy_offscreen(window, a, b)),
         Op::WinQueueClose => {
@@ -924,6 +1082,21 @@ pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize
                 K::PIsModal => isize::from(call(T::GetField, EeWonCtField::ModalCount as isize, 0, 0) > 0),
                 _ => z(call(T::EnsureOnTopOf, c, d, 0)),
             })
+        }
+        // the window `b`'s manager's colour scheme and its `GetFont` of the font `c` in the style and size (when not
+        // 0) at `d` (WindowManager.cpp's component host until R6 WON round 52)
+        K::WScheme if crate::compobj::is_real_game() => {
+            parts(b)?;
+            // SAFETY: the game's live window and its live manager: their members
+            Some(unsafe {
+                let m = *((b as usize + crate::records::EE_WON_WINDOW_MANAGER_AT) as *const usize);
+                *((m + crate::records::EE_WON_WM_SCHEME_AT) as *const isize)
+            })
+        }
+        K::WFontMod if crate::compobj::is_real_game() => {
+            // SAFETY: a game font (Rust-made) and two ints at `d` (the op's contract)
+            let (f, p) = unsafe { (crate::platfont::made_font(c)?, *(d as *const [i32; 2])) };
+            window_font(b, f.face(), p[0], if p[1] != 0 { p[1] } else { f.size })
         }
         K::DefaultWindow => wm_field(EeWonWmField::DefaultWindow),
         // `w->QueueEvent(e)`: the event's window set in its record, posted (R6 WON GUI round 40)
