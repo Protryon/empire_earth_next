@@ -103,10 +103,10 @@ pub fn build_chunks() -> Vec<P> {
     let environment = hp(O::PsNewEnvironmentChunk, 0, &[]);
     super::persistent::chunk_unown(environment);
     list.push(environment);
-    list.push(hp(O::PsNewPlayerHelper, 0, &[]));
+    list.push(super::persist_parts::new_players(true));
     list.push(super::persistent::new_world(true));
     list.push(super::persistent::new_multiplayer());
-    list.push(hp(O::PsNewCalamityHelper, 0, &[]));
+    list.push(super::persist_parts::new_calamities());
     list
 }
 
@@ -405,14 +405,54 @@ fn open_save_file(file: P, loading: bool, name: P, directory: P) -> i64 {
     r
 }
 
+/// `gSoundManager->GetMasterVolume()`, or (`music`) `gConductor->GetConductor().GetVolume()` (player/tech round 12:
+/// were EESaveLoad.cpp's cases).
+pub(crate) fn volume(music: bool) -> f32 {
+    // SAFETY: the sound manager and the mixer the start-up made
+    unsafe {
+        if music {
+            ee_audio::sound::conductorobj::ee_sound_conductor_fields(conductor()).volume
+        } else {
+            ee_audio::sound::managerobj::ee_sound_manager_master_volume(sound_manager())
+        }
+    }
+}
+
+/// `gSoundManager->SetMasterVolume(v)`, or (`music`) `gConductor->GetConductor().SetVolume(v)`.
+pub(crate) fn set_volume(music: bool, v: f32) -> i64 {
+    // SAFETY: as `volume`
+    unsafe {
+        if music {
+            ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(conductor(), v);
+        } else {
+            ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(sound_manager(), v);
+        }
+    }
+    0
+}
+
+fn sound_manager() -> *const ee_audio::sound::managerobj::EeSoundManager {
+    super::globals::get!(gSoundManager) as *const _
+}
+
+/// `&gConductor->GetConductor()`.
+fn conductor() -> *mut ee_audio::sound::conductorobj::EeSoundConductor {
+    // SAFETY: the conductor global (the mixer start-up stored)
+    unsafe {
+        let mixer =
+            *core::ptr::addr_of!(super::globals::gConductor).cast::<*mut ee_audio::sound::mixerobj::EeSoundMixer>();
+        ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
+    }
+}
+
 /// MuteForSaveLoad: the sound and music muted (their volumes kept) and 642 ms waited before a save or a load; before a
 /// host's non-quiet load the splash form shown. (Before a save the original applied the map's queued vertex colours,
 /// which nothing queued: the queue is gone.)
 fn mute(loading: bool, quiet: bool) -> i64 {
-    MASTER_VOLUME.store(hd(O::PsMasterVolume, 0, &[], &[]).to_bits(), Ordering::Relaxed);
-    MUSIC_VOLUME.store(hd(O::PsMusicVolume, 0, &[], &[]).to_bits(), Ordering::Relaxed);
-    hf(O::PsSetMasterVolume, 0, &[], &[0.0]);
-    hf(O::PsSetMusicVolume, 0, &[], &[0.0]);
+    MASTER_VOLUME.store(volume(false).to_bits(), Ordering::Relaxed);
+    MUSIC_VOLUME.store(volume(true).to_bits(), Ordering::Relaxed);
+    set_volume(false, 0.0);
+    set_volume(true, 0.0);
     ee_base::plat_core::time::PlatSleep(0x282);
     if quiet || !super::net::present() || h(O::CommIsServer, 0, &[]) == 0 || loading != true {
         return 0;
@@ -429,8 +469,8 @@ fn unmute(loading: bool, quiet: bool) -> i64 {
     if !loading {
         super::message::group_do(crate::gamecpp::pobj(hp(O::WorldCurrentPlayer, 0, &[])).mActiveGroup as usize, 7, 0);
     }
-    hf(O::PsSetMasterVolume, 0, &[], &[f32::from_bits(MASTER_VOLUME.load(Ordering::Relaxed))]);
-    hf(O::PsSetMusicVolume, 0, &[], &[f32::from_bits(MUSIC_VOLUME.load(Ordering::Relaxed))]);
+    set_volume(false, f32::from_bits(MASTER_VOLUME.load(Ordering::Relaxed)));
+    set_volume(true, f32::from_bits(MUSIC_VOLUME.load(Ordering::Relaxed)));
     if !quiet && h(O::CommIsServer, 0, &[]) != 0 && loading == true {
         h(O::PsOpenMainGameForm, 0, &[]);
         h(O::PsWaitRenderNow, 0, &[]);
@@ -453,13 +493,13 @@ fn load_into_game(file: P, reload: bool, state: P) -> i64 {
 /// SaveGameToFile: the game written into memory, then to the file (the old text twin deleted first), and "Game saved."
 /// or an error reported; the first error.
 fn save_to_file(file: P, time: c_ulong) -> i64 {
-    let memory = owned(O::PsMemFileNew, O::PsMemFileDelete);
+    let memory = super::persistent::MemFile::new(0x400, 1000);
     let text_name = owned(O::UStrNew, O::UStrFree);
     h(O::PsSaveTextName, file, &[pa(text_name.0), 1]);
     delete_text_twin(file);
     let mut r = write_save(text_name.0, time, memory.0, memory.0);
     if r == PF_OK {
-        r = h(O::PsMemFileSave, memory.0, &[pa(file)]);
+        r = memory.save(file);
         if r == PF_OK {
             r = Pf(file).close();
         }
@@ -589,12 +629,12 @@ fn slot<'a>(options: P, i: i64) -> &'a EeAppOptionsPlayerFields {
 pub extern "C" fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void) -> bool {
     let (file, message) = (file as P, message as P);
     let header = owned(O::PsHeaderNew, O::PsHeaderDelete);
-    let memory = owned(O::PsMemFileNew1000, O::PsMemFileDelete);
+    let memory = super::persistent::MemFile::new(1000, 1);
     let mut result = false;
     h(O::PsWStrClear, message, &[]);
     Pf(file).close();
     if Pf(file).open(PS_READ) == PF_OK {
-        if h(O::PsMemFileLoad, memory.0, &[pa(file)]) == PF_OK
+        if memory.load(file) == PF_OK
             && header_load(header.0, memory.0) == PF_OK
             && check_header(header.0, message, memory.0)
         {
@@ -680,13 +720,13 @@ pub extern "C" fn ee_gamecpp_ps_write_save(
 
 /// `EEGameStateLoader::Load`: a saved game or scenario file loaded into memory and the game state restored from it.
 fn loader_load(state: P, file: P) -> bool {
-    let memory = owned(O::PsMemFileNew1000, O::PsMemFileDelete);
+    let memory = super::persistent::MemFile::new(1000, 1);
     let mut result = false;
     // SAFETY: the live file's name
     ee_sim::world::game_hooks::set_loading_scenario(unsafe {
         super::persist_text::ee_gamecpp_is_scenario_file(ee_base::fs::cppfile::file_name(file as *mut c_void))
     });
-    if (Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) && h(O::PsMemFileLoad, memory.0, &[pa(file)]) == PF_OK {
+    if (Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) && memory.load(file) == PF_OK {
         Pf(file).close();
         result = load_game(state, memory.0, memory.0);
         Pf(memory.0).close();
@@ -855,8 +895,7 @@ fn restore_players(st: P, helper: P) -> i64 {
     if r == PF_OK {
         tail(st).mLocalPlayer = local;
         // GetPlayers: the same test GetLocalPlayerIndex passed, so its players
-        let n = h(O::PsPphPlayerCount, helper, &[]);
-        players = (0..n).map(|i| hp(O::PsPphPlayerAt, helper, &[i])).collect();
+        players = super::persist_parts::players(helper).clone();
         if tail(st).mInScenarioEditor == true {
             super::state::players_resize(players.len());
             tail(st).mNumPlayersMade = max as c_long;
@@ -913,13 +952,13 @@ fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long, out: *mut *mut c_void) -> c_long {
     let header = owned(O::PsHeaderNew, O::PsHeaderDelete);
-    let memory = owned(O::PsMemFileNew1000, O::PsMemFileDelete);
+    let memory = super::persistent::MemFile::new(1000, 1);
     let mut found: P = 0;
     let mut r = h(O::PsDataPathFind, 0, &[name as i64, &mut found as *mut P as usize as i64]);
     if r == PF_OK {
         r = Pf(found).open(PS_READ);
         if r == PF_OK {
-            h(O::PsMemFileLoad, memory.0, &[pa(found)]);
+            memory.load(found);
             r = header_load(header.0, memory.0);
             let tags = header_tags(header.0);
             // SAFETY: the header's versions

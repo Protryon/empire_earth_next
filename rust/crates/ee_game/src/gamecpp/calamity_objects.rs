@@ -681,13 +681,24 @@ pub extern "C" fn ee_gamecpp_calamity_class_media(m: *mut c_void, pl: *mut c_voi
     }
 }
 
-/// `Restore`: the loaded calamities replace the active ones; saves before 0.30 drop kinds 7, 8 and 10 (not deleted).
+/// `Restore`: the loaded calamities (`count` at `list`, the calamity chunk's) replace the active ones; saves before
+/// 0.30 drop kinds 7, 8 and 10 (not deleted).
+///
+/// # Safety
+/// `list` holds `count` calamities (or nulls).
 #[no_mangle]
-pub extern "C" fn ee_gamecpp_calamity_restore(m: *mut c_void, major: c_ulong, minor: c_ulong, list: *mut c_void) {
-    let (m, list) = (m as P, list as P);
+pub unsafe extern "C" fn ee_gamecpp_calamity_restore(
+    m: *mut c_void,
+    major: c_ulong,
+    minor: c_ulong,
+    list: *const usize,
+    count: usize,
+) {
+    let m = m as P;
     ee_gamecpp_calamity_destroy_all(m as *mut c_void);
-    for i in 0..h(O::VecCalamityCount, list, &[]) {
-        let c = hp(O::VecCalamityAt, list, &[i]);
+    // SAFETY: the function's contract
+    let list = if count == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(list, count) } };
+    for &c in list {
         if c != 0 {
             let e = klass(class_of(c)).mClassEnum;
             if (e != 7 && e != 8 && e != 10) || major != 0 || minor >= 30 {

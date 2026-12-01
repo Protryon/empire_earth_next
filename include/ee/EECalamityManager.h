@@ -55,8 +55,6 @@ public:
     bool IsCalamityActive(long inClassEnum);
     // 0xae834 (the class's Virtual28)
     void LoadMedia(EEPlayer* inPlayer, const EECalamityEnum& inClassEnum);
-    // 0xae869: takes over loaded calamities (games older than 0.30 drop their plagues, leprosy and fire)
-    void Restore(unsigned long inMajorVersion, unsigned long inMinorVersion, std::vector<EECalamity*>& inCalamities);
     // 0xae966 (the class's Virtual34)
     void UnloadMedia(EEPlayer* inPlayer, const EECalamityEnum& inClassEnum);
 

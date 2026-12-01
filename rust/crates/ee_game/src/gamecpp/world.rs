@@ -412,7 +412,7 @@ pub extern "C" fn ee_gamecpp_world_destroy(w: *mut c_void) {
     while !ee_sim::app::ghosts::ee_app_ghost_pop().is_null() {}
     h(O::WDeleteScenario, w, &[]);
     h(O::WDeleteEnvironment, w, &[]);
-    h(O::WDeleteCalamityHelper, w, &[]);
+    super::persist_parts::delete_calamities(wf(w).mCalamityHelper as P);
 }
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
@@ -488,7 +488,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     active_clear();
     ee_sim::units::patrol_group::ee_units_pg_reset_ids();
     super::globals::set!(gCollisionDetectionUnit, 2000);
-    h(O::WDeleteCalamityHelper, w, &[]);
+    super::persist_parts::delete_calamities(wf(w).mCalamityHelper as P);
     wf(w).mCalamityHelper = core::ptr::null_mut();
     h(O::WDeleteInfluence, w, &[]);
     wf(w).mInfluenceTable = core::ptr::null_mut();
@@ -959,10 +959,9 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     if (wf(w).mEnvironmentManager as P) != 0 {
         h(O::EnvFnE123D, wf(w).mEnvironmentManager as P, &[]);
     }
-    h(O::WSetCalamityHelper, w, &[pa(sf(st).mCalamityHelper as P)]);
-    let calamities = hp(O::WCalamityList, w, &[]);
-    if calamities != 0 {
-        h(O::CalamitiesRestore, calamities, &[pa(st)]);
+    set_calamity_helper(w, sf(st).mCalamityHelper as P);
+    if let Some(list) = super::persist_parts::pch(wf(w).mCalamityHelper as P).calamities() {
+        h(O::CalamitiesRestore, list.as_ptr() as P, &[pa(st), list.len() as i64]);
     }
     progress(26);
     h(O::StReadUnlock, st, &[]);
@@ -1344,7 +1343,7 @@ pub extern "C" fn ee_gamecpp_world_reset(w: *mut c_void) {
     let w = w as P;
     h(O::EffClearEffects, wf(w).mEffectManager as P, &[]);
     h(O::CalamitiesDestroy, 0, &[]);
-    h(O::WSetCalamityHelper, w, &[pa(hp(O::NewCalamityHelper, 0, &[]))]);
+    set_calamity_helper(w, super::persist_parts::new_calamities());
     ee_gamecpp_world_remove_all_units(w as *mut c_void);
     h(O::WDeleteScenario, w, &[]);
     wf(w).mScenarioManager = core::ptr::null_mut();
@@ -1809,5 +1808,13 @@ pub(crate) mod direct {
         crate::screens::ui_manager_ffi::ee_screens_update_land_continents();
         #[cfg(test)]
         panic!("no C++ in the tests (the land continents)")
+    }
+}
+
+/// `EEWorld::SetCalamityHelper` (0x13c1ad): the old chunk deleted unless it is the new one.
+fn set_calamity_helper(w: P, helper: P) {
+    if helper != wf(w).mCalamityHelper as P {
+        super::persist_parts::delete_calamities(wf(w).mCalamityHelper as P);
+        wf(w).mCalamityHelper = helper as *mut _;
     }
 }

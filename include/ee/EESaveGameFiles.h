@@ -22,11 +22,6 @@ extern const unsigned long kSaveGameMinorVersion;
 long EESaveTowns(FSFile& outFile);
 // inAreas: the save has the towns' areas (EESaveHasTownAreas)
 long EELoadTowns(FSFile& inFile, bool inAreas);
-// the dead attacker of that id, made from the save as a unit out of the world (EEComplexUnit::RepairPointers); NULL
-// when the save has none of that id. Each one is kept by its references from the loaded game's first tick on
-class EEComplexUnit;
-class EEUnit;
-EEComplexUnit* EEFindLoadedGhost(unsigned long inID);
 // port: a loaded value to put back at the loaded game's first tick, after the load's own rebuilding (which sets some
 // of them again: animations, collision radii, ...); EEPhysics::Tick runs them once (EEPhysics.cpp)
 void EEAfterLoad(std::function<void()> inFixup);
