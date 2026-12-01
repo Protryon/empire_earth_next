@@ -48,6 +48,7 @@
 #include "lle/UResourceFile.h"
 #include "rust/game/tech_tree.h"
 #include "rust/sim/scenario.h"
+#include "rust/sim/cp.h"
 #include "ee/EEAEManager.h"
 #include "ee/EECivPowersManager.h"
 #include "ee/EEDoppelganger.h"
