@@ -103,16 +103,6 @@ EeWonButton *ee_won_btn_new(void *component, EeWonGuiHostFn host);
 EeWonButton *ee_won_btn_make(void *component,
                              EeWonGuiHostFn host);
 
-/// `ImageButton::ImageButton`'s flags (R6 WON GUI round 36): button flag 1, want focus, no tab focus.
-///
-/// # Safety
-/// `btn` is the live Rust button of the C++ `component` being constructed.
-void ee_won_btn_image_init(const EeWonButton *btn,
-                           void *component);
-
-/// `ImageButton::~ImageButton`: its layer popped (calls made while its bases are destroyed reach theirs).
-void ee_won_btn_image_free(void *component);
-
 /// Frees a Rust Button (the original's destructor had no statement).
 ///
 /// # Safety

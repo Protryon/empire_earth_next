@@ -18,7 +18,6 @@
 #include <cstdio>
 #include <exception>
 #include "ee/wonapi/WONLobbyConfig.h"
-#include "ee/wonapi/WONLobbyImageButton.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
 #include "ee/wonapi/WONGUIShell.h"
 #include "rust/won_gui/guireg.h"
@@ -825,7 +824,6 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
 {
     typedef EeWonGuiReg E;
     switch (inEntry) {
-    case E::ImageButton: return (intptr_t)NewComponentOf<ImageButton>;
     case E::ScreenContainer: return (intptr_t)NewComponentOf<ScreenContainer>;
     case E::WONButtonSkin: return (intptr_t)NewShellOf<EeWonShellKind::WonButton>; // (Rust-made: R6 WON round 52)
     default: return 0;

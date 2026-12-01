@@ -114,6 +114,10 @@ enum class EeWonMadeClass : uint32_t {
   WonButton = 53,
   /// `Dialog` (round 52): a container, its Rust dialog in the tail's first word (a shell kind's Rust shell after it)
   Dialog = 54,
+  /// `ImageButton` (R6 WON round 52): a button, its five images (held) and the stretch flag after `mBtn` as the
+  /// class laid them out (`EE_WON_IMAGE_BUTTON_IMAGES_AT`), its layer; the lobby's caption and cross-promotion
+  /// buttons are its subclass object (`sub_at`)
+  ImageButton = 55,
   /// `RootContainer` (R6 WON round 52): a container, `mWindow` and its Rust root (`mRootObj`) in the tail
   Root = 63,
 };

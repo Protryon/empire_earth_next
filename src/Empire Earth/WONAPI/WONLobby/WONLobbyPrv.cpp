@@ -24,9 +24,8 @@
 #include "ee/wonapi/WONLobbyRoomServer.h"
 #include "ee/wonapi/WONLobbyControls.h"
 #include "ee/wonapi/WONLobbyDialogs.h"
-#include "ee/wonapi/WONLobbyImageButton.h"
-#include "ee/wonapi/WONLobbyCrossPromotion.h"
 #include "ee/wonapi/WONGUIShell.h"
+#include "rust/won_lobby/imgtext.h"
 #include "rust/won_net/status_codes.h"
 #include "ee/wonapi/WONLobbyGuard.h"
 #include "rust/won_lobby/lobbyprv.h"
@@ -132,6 +131,10 @@ template <class F> static intptr_t PrvConfigTry(WONLobbyPrv* p, F f)
         return 0;
     }
 }
+// the caption and cross-promotion buttons (Rust-made image buttons with imgtext.rs's object, R6 WON round 52); their
+// link opened by the system's handler (MiscUtil 0x006a30e0's Browse: its pre-browse callback was never set)
+static intptr_t ImgTextBrowse(void* inText) { return PlatOpenURL(((std::string)GUIString((GUIStringData*)inText)).c_str()) != 0; }
+template <EeWonImgTextKind K> static Component* NewImgText() { return (Component*)ee_won_imgtext_make(K, ImgTextBrowse); }
 static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
 {
     typedef EeWonLobbyPrvOp Op;
@@ -241,8 +244,8 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::AllocRoomDialog: sPrvTable->AddAllocator("RoomDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::Room>); return 0;
     case Op::AllocStatusDialog: sPrvTable->AddAllocator("StatusDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::Status>); return 0;
     case Op::AllocTOUDialog: sPrvTable->AddAllocator("TOUDialog",NewConfigOf<EeWonCfgKind::Dialog>,NewLobbyDialog<EeWonLobbyDlgKind::Tou>); return 0;
-    case Op::AllocCrossPromotionButton: sPrvTable->AddAllocator("CrossPromotionButton",NewConfigOf<EeWonCfgKind::LobbyCrossPromotion>,NewComponentOf<CrossPromotionButton>); return 0;
-    case Op::AllocImageTextButton: sPrvTable->AddAllocator("ImageTextButton",NewConfigOf<EeWonCfgKind::LobbyImageText>,NewComponentOf<ImageTextButton>); return 0;
+    case Op::AllocCrossPromotionButton: sPrvTable->AddAllocator("CrossPromotionButton",NewConfigOf<EeWonCfgKind::LobbyCrossPromotion>,NewImgText<EeWonImgTextKind::CrossPromotion>); return 0;
+    case Op::AllocImageTextButton: sPrvTable->AddAllocator("ImageTextButton",NewConfigOf<EeWonCfgKind::LobbyImageText>,NewImgText<EeWonImgTextKind::Text>); return 0;
     case Op::AllocMaxSplitterButton: sPrvTable->AddAllocator("MaxSplitterButton",NewConfigOf<EeWonCfgKind::MsArrowButton>,NewShellOf<EeWonShellKind::MaxSplitterButton,Direction_Up>); return 0;
     case Op::AllocGameOptionsCtrl: sPrvTable->AddAllocator("GameOptionsCtrl",NewConfigOf<EeWonCfgKind::Container>,NewComponentOf<Container>); return 0;
     case Op::AllocPlayerOptionsCtrl: sPrvTable->AddAllocator("PlayerOptionsCtrl",NewConfigOf<EeWonCfgKind::Container>,NewComponentOf<Container>); return 0;
@@ -1848,8 +1851,6 @@ LobbyPlayer::LobbyPlayerFactory LobbyPlayer::mPlayerFactory = LobbyPlayer::Defau
 #include "lle/LowLevelEngine.h"
 #include "ee/EEWonNet.h"
 #include "ee/wonapi/WONLobbyResource.h"
-#include "ee/wonapi/WONLobbyImageButton.h"
-#include "ee/wonapi/WONLobbyCrossPromotion.h"
 #include "ee/wonapi/WONLobbyDialogs.h"
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyEvents.h"
@@ -2036,6 +2037,8 @@ bool CfgOwnNamed(ComponentConfig* c, const std::string& k, int& v);           //
 static intptr_t CfgAddColumn(ServerListCtrl* inList, const std::string& inName) { return inList->Cfg(EeWonLobbyCtlCfg::AddColumn, (intptr_t)inName.data(), (intptr_t)inName.size()); }
 static intptr_t CreditsAddLine(Component* inCredits, const GUIString& inLine, Component* inComponent, intptr_t inColor) { return LobbyDlgCall(inCredits, EeWonLobbyDlgCall::AddLine, (intptr_t)&inLine, (intptr_t)inComponent, (intptr_t)(uint32_t)inColor); }
 static std::string sCfgRdPath; // HOMELOCATION's path
+// a member of the config's caption button (imgtext.rs: the value held there)
+static void ImgTextSet(ComponentConfig* c, EeWonImgTextField f, void* v) { ee_won_imgtext_set(c->mComponent.get(), f, v); }
 static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intptr_t b, intptr_t cc)
 {
     typedef EeWonLobbyCfgRdOp Op;
@@ -2077,11 +2080,11 @@ static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intpt
     case Op::BrowserPathIsFile: return WON_GUARDED(ee_won_url_kind(reinterpret_cast<const uint8_t*>(sCfgRdPath.data()), sCfgRdPath.size()) == EE_WON_URL_FILE); // URL(path).GetType()
     case Op::BrowserPathResolve: return WON_GUARDED_V(sCfgRdPath = ComponentConfig::GetResourceFile(sCfgRdPath));
     case Op::BrowserSetHome: return WON_GUARDED_V(LobbyCfgComp<GameBrowserCtrl>(c)->SetHomeLocation(sCfgRdPath));
-    case Op::CrossDefaultImageRead: return WON_GUARDED_V(LobbyCfgComp<CrossPromotionButton>(c)->SetDefaultImage(c->ReadImage(false)));
-    case Op::CrossDefaultBrowseRead: return WON_GUARDED_V(LobbyCfgComp<CrossPromotionButton>(c)->SetDefaultBrowse(c->ReadString(false)));
-    case Op::ImageTextFontRead: return WON_GUARDED_V(LobbyCfgComp<ImageTextButton>(c)->mFont = c->ReadFont());
-    case Op::ImageTextTextRead: return WON_GUARDED_V(LobbyCfgComp<ImageTextButton>(c)->mText = c->ReadString(false));
-    case Op::ImageTextBrowseRead: return WON_GUARDED_V(LobbyCfgComp<ImageTextButton>(c)->mBrowse = c->ReadString(false));
+    case Op::CrossDefaultImageRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::DefaultImage, c->ReadImage(false).get()));
+    case Op::CrossDefaultBrowseRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::DefaultBrowse, c->ReadString(false).mData.get()));
+    case Op::ImageTextFontRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::Font, c->ReadFont().get()));
+    case Op::ImageTextTextRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::Text, c->ReadString(false).mData.get()));
+    case Op::ImageTextBrowseRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::Browse, c->ReadString(false).mData.get()));
     case Op::CreditsAddLine: return WON_GUARDED(CreditsAddLine(c->mComponent.get(), GUIString((GUIStringData*)a), c->Fn386860(std::string("DialogComponent")), b));
     }
     return 0;
@@ -2224,60 +2227,7 @@ void LobbyRustCtrl::InitComponent(ComponentInit& inInit) { ShellInit(this->mLobb
 void LobbyRustCtrl::HandleComponentEvent(ComponentEvent* inEvent) { ShellEvent(this->mLobbyCtl, inEvent); }
 }
 
-// ---- CrossPromotionButton.cpp (merged here in R6 WON lobby and network round 42)
-// The instruction keys and the flag and value names this unit compares are ee_won's guiconf tables
-// (rust/crates/ee_won_gui/src/guiconf.rs); this unit keeps the reads, the objects and what each entry does.
-namespace WONAPI {
-// Creates an image button with a text caption in the default font
-ImageTextButton::ImageTextButton(const GUIString& text) {
-    this->SetComponentFlags(ComponentFlag_GrabBG,true);
-    this->mFont=this->GetDefaultFont();
-    this->mText=text;
-}
-// Draws the button image, then its caption in black, shifted one pixel while the button is held down
-void ImageTextButton::Paint(Graphics& g) {
-    this->BaseCall(EeWonCompCall::Paint, (intptr_t)&g); // ImageButton's (its Rust layer, below this hook)
-    int down=this->IsPressed()?1:0;
-    g.SetFont(this->mFont.get());
-    g.SetColor(0);
-    g.DrawString(this->mText,30+down,(this->Height()-this->mFont->GetHeight()-4)/2+down);
-}
-// Opens the button's web link in the browser when it has one; otherwise lets the click go on as usual
-bool ImageTextButton::HandleActivate() {
-    if(this->mBrowse.empty()) return true;
-    Browse(this->mBrowse);
-    return false;
-}
-// Shows the cross-promotion image and link from the event, or the default image and link when it has none
-void CrossPromotionButton::HandleSetCrossPromotion(ComponentEvent* event) {
-    if(Image* anImage=(Image*)LobbyEvtGet(event,LobbyEvtField::Image)) {
-        this->mImages[ImageButtonType_Normal]=anImage;
-        this->mBrowse=GUIString(LobbyEvtStr<std::string>(event,LobbyEvtField::Link));
-    } else {
-        this->mImages[ImageButtonType_Normal]=this->mDefaultImage;
-        this->mBrowse=this->mDefaultBrowse;
-    }
-    this->Invalidate();
-}
-// Sets the default promotion image and shows it if the button has no image yet
-void CrossPromotionButton::SetDefaultImage(Image* image) {
-    this->mDefaultImage=image;
-    if(!this->mImages[ImageButtonType_Normal].get())
-        this->mImages[ImageButtonType_Normal]=this->mDefaultImage;
-}
-// Handles set-cross-promotion broadcasts; passes every other event to the base component
-void CrossPromotionButton::HandleComponentEvent(ComponentEvent* event) {
-    if(event->mEv.kind==LobbyEvent_SetCrossPromotion) this->HandleSetCrossPromotion(event);
-    else this->BaseCall(EeWonCompCall::HandleEvent, (intptr_t)event);
-}
-// Creates the cross-promotion button with an empty caption, listening to lobby broadcasts
-CrossPromotionButton::CrossPromotionButton()
-    : ImageTextButton(GUIString(""))
-{
-    this->SubscribeToBroadcast(true);
-}
-
-}
+// (CrossPromotionButton.cpp: ImageTextButton and CrossPromotionButton are imgtext.rs's, R6 WON round 52)
 
 // ---- the lobby's small dialogs and options popups (LobbyDialogHost.cpp's until R6 WON lobby/net round 44)
 // Adapter list row holding the adapter's host address (RTTI in the global namespace, not WONAPI)
