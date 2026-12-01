@@ -44,7 +44,7 @@ def build_presentation_bridge(directory, build, play_only=False, mouse=False):
     test_output(build.image('exe'), output)
     source = HERE / 'presentation_bridge.c'
     defines = build.bridge_defines()
-    defines['EE_UI_MANAGER_RVA'] = build.rva('exe', '?gUIManager@@3PEAVEEUIManager@@EA')
+    defines['EE_UI_MANAGER_RVA'] = build.rva('exe', '?gUIManager@@3PEAVUIManager@@EA')
     if mouse:
         defines['EE_MOUSE_RVA'] = build.rva('exe', '?gMouse@@3PEAVEEMouse@@EA')
     rvas = {n: build.rva('exe', n) for n in symbol_names(source)}

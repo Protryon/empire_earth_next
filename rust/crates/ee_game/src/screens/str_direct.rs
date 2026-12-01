@@ -55,7 +55,7 @@ unsafe extern "C" fn make_wide(at: *mut c_void) {
 }
 
 /// `EEScratch<UWideString>(slot)`'s record.
-fn scratch(slot: S) -> *mut EeUWideString {
+pub(crate) fn scratch(slot: S) -> *mut EeUWideString {
     // SAFETY: the slot holds a UWideString (a handle), made by `make_wide` or C++'s EEScratchMake<UWideString>
     unsafe {
         let w = ee_screens_scratch(
@@ -82,7 +82,7 @@ fn help_slot() -> *mut *mut CppWide {
 }
 
 /// The record of the C++ `UWideString` at `p` (NULL for NULL).
-fn wide_at(p: *const c_void) -> *mut EeUWideString {
+pub(crate) fn wide_at(p: *const c_void) -> *mut EeUWideString {
     if p.is_null() {
         core::ptr::null_mut()
     } else {
@@ -92,7 +92,7 @@ fn wide_at(p: *const c_void) -> *mut EeUWideString {
 }
 
 /// The record of the C++ `UString` at `p` (NULL for NULL).
-fn ustring_at(p: *const c_void) -> *mut EeUString {
+pub(crate) fn ustring_at(p: *const c_void) -> *mut EeUString {
     if p.is_null() {
         core::ptr::null_mut()
     } else {
@@ -102,19 +102,19 @@ fn ustring_at(p: *const c_void) -> *mut EeUString {
 }
 
 /// The bytes handed out (`ee_screens_shim_out`).
-fn out_bytes(o: EeScreensShimOut, text: *const c_char, length: usize) {
+pub(crate) fn out_bytes(o: EeScreensShimOut, text: *const c_char, length: usize) {
     // SAFETY: an out text is a live Vec<u8> for the call; `text` holds `length` bytes
     unsafe { ee_screens_shim_out(o.0, text as *const u8, length) };
 }
 
 /// `EEShimOut(out, wide)`: its first `GetTCHARLength()` bytes.
-fn out_wide(o: EeScreensShimOut, w: *const EeUWideString) {
+pub(crate) fn out_wide(o: EeScreensShimOut, w: *const EeUWideString) {
     // SAFETY: a live record (or NULL: no text)
     unsafe { out_bytes(o, ee_uwstring_text(w), ee_uwstring_byte_length(w) as usize) };
 }
 
 /// `EEShimOut(out, UWideString(text))`: the temporary made from the text, handed out, freed.
-fn out_wide_of_text(o: EeScreensShimOut, text: *const c_char) {
+pub(crate) fn out_wide_of_text(o: EeScreensShimOut, text: *const c_char) {
     let text = if text.is_null() { c"".as_ptr() } else { text };
     // SAFETY: a C string; the temporary is this call's own
     unsafe {
@@ -125,7 +125,7 @@ fn out_wide_of_text(o: EeScreensShimOut, text: *const c_char) {
 }
 
 /// `EEShimOut(out, ustring)` (`EEShimOutC` of its text: up to the terminator).
-fn out_ustring(o: EeScreensShimOut, s: *const EeUString) {
+pub(crate) fn out_ustring(o: EeScreensShimOut, s: *const EeUString) {
     // SAFETY: a live record (or NULL: no text)
     let t = unsafe { ee_ustring_text(s) };
     if !t.is_null() {
@@ -135,7 +135,7 @@ fn out_ustring(o: EeScreensShimOut, s: *const EeUString) {
 }
 
 /// `x = UWideString()`: `operator=` from an empty string (it empties `x`, its buffer kept).
-fn clear(w: *mut EeUWideString) {
+pub(crate) fn clear(w: *mut EeUWideString) {
     if !w.is_null() {
         // SAFETY: a live record
         unsafe { ee_uwstring_clear(w) };
@@ -158,7 +158,7 @@ fn get_string(id: c_long, w: *mut EeUWideString) -> c_long {
 }
 
 /// A text handed in, NUL-terminated (`std::string(ptr, len).c_str()`: cut at its first NUL).
-fn shim_c_text(t: EeScreensShimText) -> Vec<u8> {
+pub(crate) fn shim_c_text(t: EeScreensShimText) -> Vec<u8> {
     let bytes: &[u8] = if t.len == 0 || t.ptr.is_null() {
         &[]
     } else {
@@ -170,7 +170,7 @@ fn shim_c_text(t: EeScreensShimText) -> Vec<u8> {
 
 /// `x = EEShimText(text)`: the temporary `UWideString` made from the text, assigned (`operator=(const
 /// UWideString&)`), freed.
-fn assign_shim_text(w: *mut EeUWideString, t: EeScreensShimText) {
+pub(crate) fn assign_shim_text(w: *mut EeUWideString, t: EeScreensShimText) {
     let text = shim_c_text(t);
     // SAFETY: a live record; the temporary is this call's own
     unsafe {
@@ -182,11 +182,11 @@ fn assign_shim_text(w: *mut EeUWideString, t: EeScreensShimText) {
 
 // ---- the globals (gamecpp global_objects.rs: storage C++ constructs the strings in; NULL handles before)
 
-fn g_wide(storage: *mut c_void) -> *mut EeUWideString {
+pub(crate) fn g_wide(storage: *mut c_void) -> *mut EeUWideString {
     wide_at(storage)
 }
 
-fn g_ustring(storage: *mut c_void) -> *mut EeUString {
+pub(crate) fn g_ustring(storage: *mut c_void) -> *mut EeUString {
     ustring_at(storage)
 }
 

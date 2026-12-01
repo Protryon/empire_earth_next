@@ -88,6 +88,5 @@ pub mod texset;
 pub mod texture;
 pub mod texture_ffi;
 pub mod tmobj;
-pub mod visible_ffi;
 // the value types' modules (lle/GERust.h's C ABI), under their old paths
 pub use crate::geval::{io, values, vertarr, viewport};

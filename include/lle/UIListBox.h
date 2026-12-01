@@ -81,6 +81,7 @@ public:
                                inLineHeight, inAutoSelect, inBorderThickness)),
           mData(mRust, 0), mCopyLineArray(mRust, 1)
     {
+        this->mControlKind = ee_ui_list_control_kind(inKind);
         this->CheckScrollBar();
         ee_ui_list_set_kind(this->mRust, inKind);
     }

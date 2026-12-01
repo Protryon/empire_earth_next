@@ -153,6 +153,33 @@ pub const fn rc_mask(kind: u32) -> u32 {
     }
 }
 
+/// The control class of a Rust control of the kind (`EEUIRustControl`'s constructor sets the control's
+/// `EeUiControlKind`, LLE/UI round 10).
+#[no_mangle]
+pub extern "C" fn ee_screens_rc_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKind {
+    use ee_ui::controlobj::EeUiControlKind as C;
+    match kind {
+        EE_SCREENS_RC_PING => C::Ping,
+        EE_SCREENS_RC_PORTRAIT => C::Portrait,
+        EE_SCREENS_RC_SELECT_UNITS | EE_SCREENS_RC_TRIGGER_SELECT_UNITS => C::SelectUnits,
+        EE_SCREENS_RC_COMMAND_UNITS => C::CommandUnits,
+        EE_SCREENS_RC_MINI_MAP => C::MiniMap,
+        _ => C::RustControl,
+    }
+}
+
+/// The control class of an upgrade button of the kind (`EEUIBUpgrade`'s constructor).
+#[no_mangle]
+pub extern "C" fn ee_screens_upk_control_kind(kind: u32) -> ee_ui::controlobj::EeUiControlKind {
+    use crate::screens::upgrade::{EE_SCREENS_UPK_ATTRIBUTE, EE_SCREENS_UPK_STATUS_BAR};
+    use ee_ui::controlobj::EeUiControlKind as C;
+    match kind {
+        EE_SCREENS_UPK_ATTRIBUTE => C::Attribute,
+        EE_SCREENS_UPK_STATUS_BAR => C::MgStatusBar,
+        _ => C::Upgrade,
+    }
+}
+
 /// `EEUIRustControl`'s override mask for `kind` (its constructor stores it).
 #[no_mangle]
 pub extern "C" fn ee_screens_rc_mask(kind: u32) -> u32 {

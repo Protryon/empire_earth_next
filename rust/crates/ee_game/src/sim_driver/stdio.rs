@@ -231,14 +231,10 @@ pub fn rng_line(number: u64, seed: u32, ms: c_long, unit: u64, frames: &[u64]) -
     line
 }
 
-/// gURandomTraceHook (the LLE's pointer, GEBitmap.cpp).
+/// gURandomTraceHook (ee_base random).
 #[cfg(not(test))]
 mod rng_hook {
-    use ee_base::random::{EeURandom, EeURandomTraceHook};
-
-    extern "C" {
-        static mut gURandomTraceHook: EeURandomTraceHook;
-    }
+    use ee_base::random::{gURandomTraceHook, EeURandom, EeURandomTraceHook};
 
     pub fn set(on: bool) {
         let hook: EeURandomTraceHook = if on { Some(super::rng_draw) } else { None };
