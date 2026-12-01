@@ -467,8 +467,6 @@ pub enum EeGameCpp {
     UcInnerSphere,
     UnStatsAttack,
     VariantQuakeFactor,
-    VecUnitsDelete,
-    VecUnitsNew,
     WorldTileBlocked,
     WorldUnit,
     // ---- the calamity capture's (calamity_capture.rs, TEST ONLY)
@@ -527,23 +525,11 @@ pub enum EeGameCpp {
     LobbyMapTypeScenDefault,
     CxSetPoolSize,
     // ---- the message bodies (message.rs; Empire Earth.cpp EEGameStateOp: were EEMessage.cpp EEMessageOp)
-    CivRequestUpgrades,
-    CxQueueAddTime,
-    GoalClone,
-    MainFormGroup0,
-    MsgLoadSavedGame,
-    MsgSaveGame,
     NewChatAction,
-    NewLocationGoal2D,
     NewStartGameRecord,
     NewTimerExpiredEvent,
-    PlAddEvent,
 
-    UnloadGoalTransport,
-    VecCivUpgradesDelete,
-    VecCivUpgradesOfMsg,
 
-    WRemovePlayerFromGame,
     // ---- the start-up and shutdown (startup.rs; Empire Earth.cpp's EEStartupOp)
     WindowHide,
     MessageShowError,
@@ -1602,8 +1588,6 @@ pub enum EeGameCpp {
     UsgFlush,
     UsgFirstFile,
     UsgFileName,
-    UsgLoad,
-    UsgSave,
     // EEWorld::RecordStatistics (world_stats.rs; EEWorld.cpp's EECore10OpE3)
     WsTiles,
     WsPlayer,

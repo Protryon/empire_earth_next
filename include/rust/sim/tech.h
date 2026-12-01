@@ -1702,12 +1702,6 @@ bool ee_tech_civ_has_power(const EeTechCivUpgrade *purchased, size_t count, int3
 /// `host` names a live host; `file` is NUL-terminated.
 int32_t ee_tech_civ_apply_file(EeTechCivFileHost *host, const char *file);
 
-/// `EECBRequestUpgrades` over the C++ host ([`request_upgrades`]).
-///
-/// # Safety
-/// `host` names a live host.
-bool ee_tech_civ_request_upgrades(EeTechCivFileHost *host);
-
 /// `CanAfford`: `upgrade`'s cost against `list` into `out_cost` (when not null); whether it is affordable (always with
 /// custom civilizations off).
 ///

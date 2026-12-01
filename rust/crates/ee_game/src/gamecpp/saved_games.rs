@@ -2,7 +2,7 @@
 //! saved game and scenario loaded and saved again as "UPDATED <name>", a log written beside the exe, each original
 //! deleted once its conversion succeeded. The C++ calls are EECommandLine.cpp's EECommandLineOp cases.
 
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{c_char, c_ulong, CStr, CString};
 
 use ee_base::time::{ee_time_get, ee_time_of_day, EeTimeOfDay};
 
@@ -50,13 +50,19 @@ fn at(spec: P, directory: &CStr) {
 /// EEConvertGameFile: loads one saved game or scenario from a directory and saves it again under a new name; the
 /// first error.
 fn convert(directory: &CStr, file: &CStr, new_file: &CStr) -> i64 {
-    let result = h(O::UsgLoad, 0, &[pa(file.as_ptr() as P), pa(directory.as_ptr() as P)]);
+    // EELoadSavedGameFile(file, true, false, directory, 0)
+    let result = super::wstr::with_ustrings(file.as_ptr(), directory.as_ptr(), |file, directory| {
+        super::persist_save::ee_gamecpp_ps_load_from_directory(file, true, false, directory, false)
+    }) as i64;
     if result != 0 {
         return result;
     }
     super::camera_io::set_changed();
     super::camera_io::update(1.0);
-    h(O::UsgSave, 0, &[pa(new_file.as_ptr() as P), ee_time_get() as i64, pa(directory.as_ptr() as P)])
+    // SaveGame(new_file, TMGetTime(), false, directory)
+    super::wstr::with_ustrings(new_file.as_ptr(), directory.as_ptr(), |file, directory| {
+        super::persist_save::ee_gamecpp_ps_save_game(file, ee_time_get() as c_ulong, false, directory)
+    }) as i64
 }
 
 /// One folder's pass: the files matching `pattern` not made by an earlier pass, each converted and its original

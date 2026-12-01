@@ -692,7 +692,9 @@ pub extern "C" fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void,
 
 /// EEWorld::RemovePlayerFromGame: the player out of the game (out, off its teams, the map revealed but for a lost
 /// scenario, its end time, any cinematic ended; the local player's minimap redrawn).
+/// The legacy harness's --no-human-defeat guard breaks at its entry (tools/harness/no_human_defeat.py OUT_SYMBOL).
 #[no_mangle]
+#[inline(never)]
 pub extern "C" fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: c_ulong) {
     let w = w as P;
     // TEST ONLY: the headless simulation keeps the idle local human in (platform/PlatSim.h; --no-human-defeat)

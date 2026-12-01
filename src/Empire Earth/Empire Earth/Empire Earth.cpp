@@ -270,7 +270,6 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
 // matcher, hostgame / joinbyip, EEUIEMSEMultiPlayer's ??_G, the parsers and vector<UString>::clear's COMDATs.
 // Unit flags: the exe module set.
 extern bool& gGameStateIsMultiplayer;        // 0x52fa88 (cleared when a local server starts; provisional name)
-long EELoadSavedGameFile(const UString& inFileName, bool inFlag1, bool inFlag2, UString inDirectory, bool inArg);
 
 // (EEConvertGameFile and EEUpdateSavedGames, "update_saved_games": ee_game gamecpp saved_games.rs over EECommandLineOp)
 
@@ -339,8 +338,6 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
         break;
     case O::UsgFirstFile: return SPEC->GetFirstFile((const char*)a[0], *(FSFileSpec*)a[1]);
     case O::UsgFileName: return P64((const char*)SPEC->GetFile());
-    case O::UsgLoad: return EELoadSavedGameFile((const char*)a[0], true, false, (const char*)a[1], 0);
-    case O::UsgSave: return SaveGame((const char*)a[0], (unsigned long)a[1], false, (const char*)a[2]);
     default: return EERoUnitsOp(inOp, p, a, f);
     }
     return 0;
@@ -620,26 +617,9 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     // EEMessage.cpp's EEMessageOp, game core round 24): the C++ objects with no Rust path yet (the saved games' C++
     // functions, the C++ records, actions and events made with new, std::vectors of C++ types, EEPlayer's virtuals
     // and event list, the goals' and gates' C++ members, the main game form's main group): one statement each
-    case O::MsgLoadSavedGame: return EELoadSavedGameFile(UString(((EEMRecord*)p)->mString), true, a[0] != 0, UString("data\\Saved Games\\"), 1);
-    case O::MsgSaveGame: return SaveGame(UString(((EEMRecord*)p)->mString), (unsigned long)a[0], a[1] != 0, UString("data\\Saved Games\\"));
     case O::NewStartGameRecord: return P64(static_cast<NEMessage*>(new NEMRecord(kNetMessageStartGame, {(unsigned long)a[0]})));
     case O::NewChatAction: return P64(static_cast<EEAction*>(new EEAAddChatMessage(((EEMRecord*)p)->mString, a[0] != 0)));
     case O::NewTimerExpiredEvent: return P64(static_cast<UIEvent*>(new EEScreenEvent(EE_SCREENS_EV_TIMER_EXPIRED)));
-    case O::VecCivUpgradesOfMsg: return P64(new std::vector<EECivUpgrade>(((EEMRecord*)p)->GetList<EECivUpgrade>()));
-    case O::VecCivUpgradesDelete: delete (std::vector<EECivUpgrade>*)p;
-        break;
-    case O::CivRequestUpgrades: EECBRequestUpgrades((unsigned char)a[0], ((EEMRecord*)p)->mString, *(std::vector<EECivUpgrade>*)a[1]);
-        break;
-    case O::PlAddEvent: PL->mEvents.AddEvent(U2DPoint<long>((long)a[0], (long)a[1]), (long)a[2], (EEPlayer*)a[3], (long)a[4], a[5] != 0);
-        break;
-    case O::WRemovePlayerFromGame: ((EEWorld*)p)->RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
-        break;
-    case O::CxQueueAddTime: ee_units_gq_timer(((EEComplexUnit*)p)->mGoalQueues[a[0]].mGoals.mQueue, 1, (long)(unsigned long)a[1]);
-        break;
-    case O::NewLocationGoal2D: return P64(static_cast<EEUnitGoal*>(EEUGRust::NewLocation(GE2DPoint(long(a[0]), long(a[1])), false, false, false, 0.0f, false, false)));
-    case O::GoalClone: return P64(((EEUnitGoal*)p)->Clone());
-    case O::UnloadGoalTransport: return P64(((EEUGRust*)p)->GetUnloadTransport());
-    case O::MainFormGroup0: return P64(gUIManager->GetMainGameForm()->mMainGroup);
     case O::C11MsgNewRecord: return P64(static_cast<NEMessage*>(new EEMRecord((unsigned char*)p)));
     // game core round 24 (were EEServer.cpp's; gamecpp server.rs, mrecord.rs): the C++ objects the session makes
     case O::SsNewRecord0: return P64(static_cast<NEMessage*>(new EEMRecord((unsigned char)a[0])));
@@ -749,14 +729,6 @@ extern UString gDefaultCampaignUser;        // 0x52a170 ("default"; defined belo
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 void EEDumpLeakedUnits(FSFileSpec& inFile);
 void EEUpgradeHitPoints(EEUnitClassUpgrade* inUpgrade, long inType, float inFactor, EEPlayer* inPlayer);
-
-// Takes a player out of the game: marks them out, drops them from their teams, reveals the map to them (except a lost
-// scenario), stamps their end time and ends any cinematic; for the local player it redraws the minimap. Its own
-// lines: the test profile's harness hook (tools/build.py HARNESS_HOOKS)
-void EEWorld::RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID)
-{
-    ee_gamecpp_world_remove_player(this, inHasWon, inPlayerID);
-}
 
 // Creates the game world: the engine's part first (the lock, no players or map, normal game speed and view, a
 // population limit of 800: the original's RTSWorld ctor, rts world.rs), then the default settings (time of day 0.35,
@@ -873,7 +845,7 @@ extern "C" int64_t ee_units_game_over_host(int32_t inOp, int64_t inA, int64_t in
     case EE_UNITS_GAME_OVER_DEFEAT_RULE: return EEGetRules().mGameOptions.mDefeatWithoutRecovery;
     case EE_UNITS_GAME_OVER_TEAM_STATE: return ee_gamecpp_wonder_state((size_t)inA);
     case EE_UNITS_GAME_OVER_IS_HUMAN: return gWorld.mPlayers[inA]->IsHuman();
-    case EE_UNITS_GAME_OVER_REMOVE: gWorld.RemovePlayerFromGame(inB != 0, (unsigned long)inA); return 0;
+    case EE_UNITS_GAME_OVER_REMOVE: ee_gamecpp_world_remove_player(&gWorld, inB != 0, (unsigned long)inA); return 0;
     case EE_UNITS_GAME_OVER_SET_RESULT: gWorld.mPlayers[inA]->SetGameResult((long)inB); return 0;
     case EE_UNITS_GAME_OVER_CAN_TRAIN: {
         // New (gameoptions.yaml defeat_without_recovery): the means to train a citizen
@@ -930,10 +902,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    // the units lane's wall gate test fills a C++ unit vector (ai_host.rs; EEUnitClass.cpp's sUcbUnits host)
-    case O::VecUnitsNew: return P64(new std::vector<EEUnit*>);
-    case O::VecUnitsDelete: delete (std::vector<EEUnit*>*)p;
-        break;
     // the world's members (an address for each plain one)
     case O::WFirstUnit: return P64(W->mUnits.mFirst);
     case O::WUnitsHead: return P64(reinterpret_cast<RTSUnit*>(&W->mUnits));

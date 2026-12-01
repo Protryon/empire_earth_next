@@ -167,11 +167,8 @@ public:
     void HideAllBackgrounds() { this->Rust(EE_SCREENS_MF_DO_HIDE_BACKGROUNDS); }
 
     UWideString mStrings[0x24];             // +0x1a0 (CopyData copies them into control 0x1b's list while mStringsChanged)
-    // (+0x494 mBuildWall, +0x4b4 mBuildGate (EEUIBuildWall, EEUIBuildGate), +0x4d4 mUnitInfoBackground .. +0x518
-    // mCalamity but the panel groups: the Rust record EeScreensMainFormObjects, the C++ objects untyped)
-    // +0x4ec the panel groups (0: the main group, 1: statistics, 2: chat, 3: diplomacy, 4: options, 5: civilization
-    // builder; CreateGroup 0x26522b): the main group's object; the other five are Rust's kinds (panel_groups.rs)
-    EEUIFMGMainGroup* mMainGroup;
+    // (+0x494 mBuildWall, +0x4b4 mBuildGate, +0x4d4 mUnitInfoBackground .. +0x518 mCalamity, +0x4ec the main panel
+    // group: the Rust record EeScreensMainFormObjects; the other five panel groups are Rust's kinds, panel_groups.rs)
 };
 
 #endif
