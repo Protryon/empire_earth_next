@@ -296,15 +296,11 @@ pub fn aoi_land(map: &mut Map) {
                     ac = nac;
                 }
             }
-            // the donut: one wide continent round a central sea, the starts kept on the ring
+            // the donut: one wide continent round a central sea (upstream mg_layout MG_L_DONUT:
+            // continent 0.85 of the half, hole 0.45 of the half), the starts kept on the ring
             4 => {
-                blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.70, ry: e * 0.70, bite: false });
-                let nearest = all
-                    .iter()
-                    .map(|p| ((p.x - e * 0.5).powi(2) + (p.y - e * 0.5).powi(2)).sqrt())
-                    .fold(f32::INFINITY, f32::min);
-                let r = (nearest * 0.55).min(e * 0.22);
-                hole = Some(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: r, ry: r, bite: false });
+                blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.425, ry: e * 0.425, bite: false });
+                hole = Some(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.225, ry: e * 0.225, bite: false });
             }
             // the old world a wide strip, the new world a smaller one (upstream mg_layout MG_L_NEW_WORLD)
             2 => {
