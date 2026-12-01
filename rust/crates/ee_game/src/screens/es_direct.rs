@@ -1286,3 +1286,140 @@ pub fn disp_current_refresh(screen: u32) -> u64 {
 pub fn disp_current_bits(screen: u32) -> u64 {
     current_mode(screen).bit_count as u64
 }
+
+// ---- the hot keys' scratch (LLE/UI round 11: the target point a plain slot, the snapshot's units a Rust list)
+
+/// `EEScratch<GE3DPoint>(kScratchHotKeyTarget)` (the map's location under the view's centre; its zeros are
+/// `GE3DPoint()`).
+fn hk_target() -> *mut [f32; 3] {
+    plain::<[f32; 3]>(S::kScratchHotKeyTarget)
+}
+
+/// `= GE3DPoint()`.
+pub fn hk_target_reset() {
+    // SAFETY: the plain slot
+    unsafe { *hk_target() = [0.0; 3] };
+}
+
+pub fn hk_target_x() -> f32 {
+    // SAFETY: the plain slot
+    unsafe { (*hk_target())[0] }
+}
+
+pub fn hk_target_y() -> f32 {
+    // SAFETY: the plain slot
+    unsafe { (*hk_target())[1] }
+}
+
+/// The last snapshot's complex units (the original's `std::vector<EEComplexUnit*>` scratch).
+static HK_UNITS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+fn hk_units<R>(f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
+    f(&mut HK_UNITS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+pub fn hk_units_clear() {
+    hk_units(|u| u.clear());
+}
+
+pub fn hk_units_push(unit: u64) {
+    hk_units(|u| u.push(unit));
+}
+
+/// Unit `index`'s `mPhysicalModel.GetLocation()` (zeros past the end).
+fn hot_key_unit(index: u32) -> [f32; 3] {
+    let Some(unit) = hk_units(|u| u.get(index as usize).copied()) else {
+        return [0.0; 3];
+    };
+    // SAFETY: the hot keys run on the interface's thread inside the C++ host that holds the world
+    let t = unsafe { ee_sim::world::WorldRead::begin() };
+    // SAFETY: the snapshot's live complex unit
+    unsafe { ee_sim::world::UnitView::of(&t, unit) }.map_or([0.0; 3], |u| u.location())
+}
+
+pub fn hot_key_unit_x(index: u32) -> f32 {
+    hot_key_unit(index)[0]
+}
+
+pub fn hot_key_unit_y(index: u32) -> f32 {
+    hot_key_unit(index)[1]
+}
+
+pub fn hot_key_unit_z(index: u32) -> f32 {
+    hot_key_unit(index)[2]
+}
+
+// ---- the WON game room's info (LLE/UI round 11: the scratch `EEWonNetGameInfo` laid out here)
+
+/// `EEWonNetGameInfo` (ee/EEWonNet.h): its record base, then its three texts (`UWideString` handles).
+#[repr(C)]
+struct WonInfo {
+    fields: ee_won_lobby::records::EeWonNetInfoFields,
+    texts: [*mut ee_base::ustring::EeUWideString; 3],
+}
+
+/// `EEWonNetGameInfo()`: zero numbers, three empty texts.
+unsafe extern "C" fn make_won_info(at: *mut c_void) {
+    let texts = [ee_base::ustring::ee_uwstring_new(), ee_base::ustring::ee_uwstring_new(), ee_base::ustring::ee_uwstring_new()];
+    // SAFETY: the slot's fresh memory, sized and aligned for the info
+    unsafe { (at as *mut WonInfo).write(WonInfo { fields: Default::default(), texts }) };
+}
+
+/// `EEScratch<EEWonNetGameInfo>(kScratchWonInfo)`.
+fn won_info() -> *mut WonInfo {
+    let (size, align) = (core::mem::size_of::<WonInfo>(), core::mem::align_of::<WonInfo>());
+    // SAFETY: the slot's one maker, size and alignment
+    unsafe { ee_screens_scratch(S::kScratchWonInfo, size, align, Some(make_won_info)) as *mut WonInfo }
+}
+
+/// `= EEWonNetGameInfo()`: the numbers zeroed, the texts emptied.
+pub fn won_info_reset() {
+    let i = won_info();
+    // SAFETY: the slot's live info
+    unsafe {
+        (*i).fields = Default::default();
+        for t in (*i).texts {
+            str_direct::clear(t);
+        }
+    }
+}
+
+pub fn won_info_load() {
+    // SAFETY: the WON object; the slot's live info
+    unsafe { ee_won_wonnet_call(won(), EeWonNetCall::GetGameInfo, won_info() as isize, 0, 0) };
+}
+
+pub fn won_info_store() {
+    // SAFETY: as won_info_load
+    unsafe { ee_won_wonnet_call(won(), EeWonNetCall::SetGameInfo, won_info() as isize, 0, 0) };
+}
+
+pub fn won_info_flags() -> u32 {
+    // SAFETY: the slot's live info
+    unsafe { (*won_info()).fields.mFlags }
+}
+
+pub fn won_info_set_flags(flags: u32) {
+    // SAFETY: the slot's live info
+    unsafe { (*won_info()).fields.mFlags = flags };
+}
+
+pub fn won_info_set_players(players: u8) {
+    // SAFETY: the slot's live info
+    unsafe { (*won_info()).fields.mPlayers = players as u32 };
+}
+
+pub fn won_info_set_humans(humans: u8) {
+    // SAFETY: the slot's live info
+    unsafe { (*won_info()).fields.mHumans = humans as u32 };
+}
+
+pub fn won_info_players() -> u8 {
+    // SAFETY: the slot's live info
+    unsafe { (*won_info()).fields.mPlayers as u8 }
+}
+
+pub fn won_info_humans() -> u8 {
+    // SAFETY: the slot's live info
+    unsafe { (*won_info()).fields.mHumans as u8 }
+}

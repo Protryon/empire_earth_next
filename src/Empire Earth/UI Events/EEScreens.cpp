@@ -209,16 +209,10 @@ extern "C" void ee_screenscpp_event_unref(void* inEvent) { static_cast<UIEvent*>
 
 // the last snapshot's complex units (EE_SCREENS_GAME_HK_CENTER's record index), kept by ee_screenscpp_hot_key_keep
 
-extern "C" void ee_screenscpp_hk_target_reset() { EEScratch<GE3DPoint>(kScratchHotKeyTarget) = GE3DPoint(); }
 extern "C" bool ee_screenscpp_hk_location_at()
 { return gWorld.mMap->GetLocationAt(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter()), EEScratch<GE3DPoint>(kScratchHotKeyTarget), true) != NULL; }
 extern "C" void ee_screenscpp_hk_tile_at(long* inX, long* inY)
 { gWorld.mMap->GetTileAt(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter()), *inX, *inY); }
-extern "C" float ee_screenscpp_hk_target_x() { return EEScratch<GE3DPoint>(kScratchHotKeyTarget).GetX(); }
-extern "C" float ee_screenscpp_hk_target_y() { return EEScratch<GE3DPoint>(kScratchHotKeyTarget).GetY(); }
-extern "C" void ee_screenscpp_hk_units_clear() { EEScratch<std::vector<EEComplexUnit*>>(kScratchHotKeyUnits).clear(); }
-extern "C" void ee_screenscpp_hk_units_push(uint64_t inUnit)
-{ EEScratch<std::vector<EEComplexUnit*>>(kScratchHotKeyUnits).push_back(reinterpret_cast<EEComplexUnit*>((uintptr_t)inUnit)); }
 
 // ---- the chat log (chat_log.rs): its C++ entry points are inline (ee/EEUIEChatLogEvents.h); a saved game's reads
 // and writes
@@ -419,15 +413,6 @@ extern "C" uintptr_t ee_screenscpp_remove_player_new(uint8_t inSlot)
 { return (uintptr_t)static_cast<EEAction*>(new EEARemovePlayer(inSlot)); }
 extern "C" void ee_screenscpp_action_dereference(uintptr_t inAction)
 { reinterpret_cast<EEAction*>(inAction)->Dereference(); }
-extern "C" void ee_screenscpp_won_info_reset() { EEScratch<EEWonNetGameInfo>(kScratchWonInfo) = EEWonNetGameInfo(); }
-extern "C" void ee_screenscpp_won_info_load() { ee_won_wonnet_call(gWonNet, EeWonNetCall::GetGameInfo, (intptr_t)&EEScratch<EEWonNetGameInfo>(kScratchWonInfo), 0, 0); }
-extern "C" uint32_t ee_screenscpp_won_info_flags() { return (uint32_t)EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mFlags; }
-extern "C" void ee_screenscpp_won_info_set_flags(uint32_t inFlags) { EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mFlags = inFlags; }
-extern "C" void ee_screenscpp_won_info_set_players(uint8_t inPlayers) { EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mPlayers = inPlayers; }
-extern "C" void ee_screenscpp_won_info_set_humans(uint8_t inHumans) { EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mHumans = inHumans; }
-extern "C" uint8_t ee_screenscpp_won_info_players() { return EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mPlayers; }
-extern "C" uint8_t ee_screenscpp_won_info_humans() { return EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mHumans; }
-extern "C" void ee_screenscpp_won_info_store() { ee_won_wonnet_call(gWonNet, EeWonNetCall::SetGameInfo, (intptr_t)&EEScratch<EEWonNetGameInfo>(kScratchWonInfo), 0, 0); }
 extern "C" void ee_screenscpp_server_reset_xfer() { static_cast<EEServer*>(gCommunications)->ResetXfer(); }
 extern "C" int32_t ee_screenscpp_find_generator(uintptr_t inOptions, unsigned long* inLine)
 { return (int32_t)EERMFindGenerator(GOPT(inOptions)->GetMapType(), *inLine); }
@@ -503,12 +488,6 @@ extern "C" uint32_t ee_screenscpp_pdcs_load(EeScreensShimText inFile)
 
 // shims3 (game_calls_more.rs)
 extern "C" uintptr_t ee_screenscpp_player_event_new() { return (uintptr_t)static_cast<EEAction*>(new EEAPlayerEvent); }
-extern "C" float ee_screenscpp_hot_key_unit_x(uint32_t inIndex)
-{ return EEScratch<std::vector<EEComplexUnit*>>(kScratchHotKeyUnits)[inIndex]->mPhysicalModel.GetLocation().GetX(); }
-extern "C" float ee_screenscpp_hot_key_unit_y(uint32_t inIndex)
-{ return EEScratch<std::vector<EEComplexUnit*>>(kScratchHotKeyUnits)[inIndex]->mPhysicalModel.GetLocation().GetY(); }
-extern "C" float ee_screenscpp_hot_key_unit_z(uint32_t inIndex)
-{ return EEScratch<std::vector<EEComplexUnit*>>(kScratchHotKeyUnits)[inIndex]->mPhysicalModel.GetLocation().GetZ(); }
 extern "C" void ee_screenscpp_hot_key_delete(uintptr_t inKey) { delete reinterpret_cast<UIHotKey*>(inKey); }
 extern "C" int32_t ee_screenscpp_spec_delete_file(uintptr_t inSpec) { return (int32_t)S(inSpec)->Delete(); }
 extern "C" void ee_screenscpp_spec_create(uintptr_t inSpec) { S(inSpec)->Create(); }
