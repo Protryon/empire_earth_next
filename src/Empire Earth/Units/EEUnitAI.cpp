@@ -72,7 +72,6 @@
 #include "ee/EEFormation.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEAreaEffectTemplate.h"
-#include "ee/EETown.h"
 #include "ee/EECivPowersManager.h"
 #include "ee/EEUnitHost.h"
 #include "ee/EEDoppelganger.h"
@@ -742,7 +741,7 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
 {
     switch (inOp) {
     case EE_UNITS_UH_MAP_HEIGHT: f[0] = gWorld.GetMap()->GetHeight(GE3DPoint(f[0], f[1], 0.0f)); return 0;
-    case EE_UNITS_UH_TOWN_PATROL_GROUP: return EEObj(UhObject<EETown>(inB)->mPatrolGroup);
+    case EE_UNITS_UH_TOWN_PATROL_GROUP: return EEObj(ee_cp_town_record((uint64_t)inB)->mPatrolGroup);
     case EE_UNITS_UH_ADD_PATROL_GROUP: ee_units_lists_add(UhObject<EEPlayer>(inA)->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)UhObject<EEPPatrolGroup>(inB)); return 0;
     case EE_UNITS_UH_CLOSEST_TILE: return EEObj(gWorld.GetMap()->GetClosestTile(&(sUhPoint = GE3DPoint(f[0], f[1], 0.0f)), &(sUhXY[0] = (long)inC), &(sUhXY[1] = (long)inD)));
     case EE_UNITS_UH_X: return sUhXY[0];

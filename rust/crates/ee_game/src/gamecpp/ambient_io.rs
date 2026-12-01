@@ -318,8 +318,7 @@ pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts,
     for i in (0..towns).rev() {
         // the town's area (an EEAIArea is its record)'s HullContains
         let town = player_op(local as u64, EE_UNITS_LISTS_TOWNS, ListOp::At(i as usize)) as usize;
-        let area = (town + ee_sim::world::layout::layout().town_area as usize)
-            as *const ee_sim::astar::area::EeAStarAreaRecord;
+        let area = (town) as *const ee_sim::astar::area::EeAStarAreaRecord;
         let point = ee_sim::astar::hull::EeHullPoint::new(r.mTileX as _, r.mTileY as _);
         // SAFETY: a live town of the player
         if unsafe { ee_sim::astar::area_ops::ee_astar_area_hull_contains(area, point) } {
