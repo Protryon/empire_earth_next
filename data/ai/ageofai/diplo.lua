@@ -262,7 +262,7 @@ local function stance_note(me, j, hostile, why)   -- STANCE LINES: the trace sta
     say("stance me=%d to=%d now=%s why=%s", me, j, hostile and "enemy" or "ally", why)
 end
 
-local function make_peace(M, p, now, me, why)
+local function make_peace(M, p, now, me, why, situation)
     local j = p.id
     if p.mine == 1 then
         ai.diplomacy(j, "ally")
@@ -274,10 +274,10 @@ local function make_peace(M, p, now, me, why)
     M.peace_due[j] = 0
     M.peace_refused[j] = false
     opinion_add(M, j, 10)
-    VC.say(cur_memory, "peace")
+    VC.say(cur_memory, situation or "peace")
 end
 
-local function declare_war(M, p, now, me, why)
+local function declare_war(M, p, now, me, why, situation)
     local j = p.id
     if p.mine == 1 then return end
     if M.lord == j then   -- a vassal rebels: free
@@ -289,7 +289,7 @@ local function declare_war(M, p, now, me, why)
     stance_note(me, j, true, why)
     M.ally_since[j] = 0
     M.offer_t[j] = 0
-    VC.say(cur_memory, "war")
+    VC.say(cur_memory, situation or "war")
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -531,6 +531,7 @@ local function peace_offer(M, P, by, view, me, p, now)
     if is_vassal(M, by) then   -- not its decision: "talk to my lord"
         if not M.peace_refused[j] then
             say("peace me=%d offer_from=%d: a vassal, refers to its lord %d", me, j, M.lord)
+            VC.say(cur_memory, "ask_lord")
         end
         M.peace_refused[j] = true
         M.peace_due[j] = now + 120000
@@ -547,6 +548,7 @@ local function peace_offer(M, P, by, view, me, p, now)
     end
     if not M.peace_refused[j] then
         say("peace me=%d refuses %d%s", me, j, veto ~= 0 and (" (block veto by " .. veto .. ")") or "")
+        VC.say(cur_memory, veto ~= 0 and "block_refuse" or "peace_refuse")
     end
     M.peace_refused[j] = true
     M.peace_due[j] = now + 120000   -- decided again every 2 minutes while the offer stands
@@ -607,13 +609,12 @@ local function betray_now(M, P, by, me, j, now)
         return
     end
     local blk = blocks_on() and blocks_compute(M, P, by, me) or {}
-    declare_war(M, by[j], now, me, "betrayal")
-    VC.say(cur_memory, "betrayal")
+    declare_war(M, by[j], now, me, "betrayal", "betray")
     if blocks_on() then
         for _, p in ipairs(P) do
             local k = p.id
             if k ~= j and blk[k] ~= nil and blk[k] == blk[j] then
-                declare_war(M, p, now, me, "betrayal (the victim's block)")
+                declare_war(M, p, now, me, "betrayal (the victim's block)", "betray")
                 M.blk.mp[pair_key(me, k)] = nil
             end
         end
@@ -852,6 +853,9 @@ local function diplo_tick(M, P, by, view, me, now)
                 M.war_betrayal[j] = betrayal
             end
             say("war me=%d declared_by=%d t=%d betrayal=%s", me, j, now // 60000, tostring(betrayal))
+            if betrayal then
+                VC.say(cur_memory, "betrayal")
+            end
         end
         if M.seen and s == 0 and g(M.prev, j) == 1 and mine == 1 then   -- j offers peace
             M.peace_due[j] = now + 4000 + ((me * 5 + j) % 5) * 1000
@@ -879,7 +883,7 @@ local function diplo_tick(M, P, by, view, me, now)
                 M.offer_t[j] = 0
                 M.ally_since[j] = now > 0 and now or 1
                 if kind == OFFER_KIND_CAPIT then
-                    make_peace(M, p, now, me, "capitulation accepted")
+                    make_peace(M, p, now, me, "capitulation accepted", "capitulate_accepted")
                     local paid = pay_promise(M, view, me, j)
                     M.lord = j
                     M.lord_since = now > 0 and now or 1
@@ -887,7 +891,8 @@ local function diplo_tick(M, P, by, view, me, now)
                     opinion_add(M, j, 20)
                     say("capitulate me=%d accepted_by=%d paid=%d", me, j, paid)
                 else
-                    make_peace(M, p, now, me, kind == OFFER_KIND_BLOCK and "block peace accepted" or "alliance accepted")
+                    make_peace(M, p, now, me, kind == OFFER_KIND_BLOCK and "block peace accepted" or "alliance accepted",
+                        kind == OFFER_KIND_BLOCK and "peace" or "offer_accepted")
                 end
                 M.offer_ignored[j] = 0
             else
@@ -897,6 +902,11 @@ local function diplo_tick(M, P, by, view, me, now)
                     if kind == OFFER_KIND_CAPIT then M.promise = {} end
                     say("offer me=%d to=%d kind=%s off=%s", me, j,
                         kind == OFFER_KIND_CAPIT and "capitulation" or kind == OFFER_KIND_BLOCK and "block peace" or "alliance", off)
+                    if kind == OFFER_KIND_CAPIT then
+                        VC.say(cur_memory, "capitulate_refused")
+                    elseif kind == OFFER_KIND_ALLY and not quiet then
+                        VC.say(cur_memory, "offer_withdrawn")
+                    end
                     if not quiet and kind == OFFER_KIND_ALLY then M.offer_ignored[j] = g(M.offer_ignored, j) + 1 end
                 end
             end

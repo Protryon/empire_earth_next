@@ -63,6 +63,7 @@ local MT = require("ageofai.metal")      -- [metal.c] the fleet's size by the en
 local PL = require("ageofai.plans")      -- [plans.c] the navy leaning (share)
 local T = require("ageofai.territories")   -- [territories.c] THE SEAS: fishing and the fleet's size by its waters
 local SQ = require("ageofai.squadrons")    -- [squadrons.c] the squadrons' switch (off in the port) and its role weights
+local VC = require("ageofai.voice")        -- the persona's line when a landing gets ashore
 local M = {}
 
 -- [squadrons.c THE STRIKE] a missile submarine (Trident, Triton: buildings and land units from 24 tiles, no ship)
@@ -1778,6 +1779,7 @@ function M.step(view, memory, orders, budget, force)
                 end
             end
             print(string.format("landing ashore n=%d cits=%d at=%d,%d retries=%d wave=%s", #sold, #cits, L.site_x, L.site_y, L.retries or 0, tostring(L.wave or false)))
+            VC.say(memory, "landing")
             if L.wave and landed ~= nil then
                 G.add(memory, landed, sold)
             else

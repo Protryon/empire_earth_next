@@ -10,6 +10,7 @@ local PS = require("ageofai.personas")
 local M = {}
 
 local MAX_REQ = 40          -- requests before it gives up for the game
+local PENDING = {}          -- LLM flavour requests, keyed by memory (not saved with it)
 local FAIL_LIMIT = 3        -- consecutive LLM failures before it stops asking for a while
 local DOWN = 300000         -- how long it stays quiet after FAIL_LIMIT failures (5 minutes), then it tries again
 
@@ -54,6 +55,41 @@ function M.step(view, memory)
         if not configured then
             return
         end
+    end
+    -- a pending LLM flavour request: say its answer, or the persona's line after 30 s
+    local flavour = PENDING[memory]
+    if flavour ~= nil then
+        local ans, seq = ai.llm(flavour.seq)
+        if ans ~= nil and ans ~= "" then
+            PENDING[memory] = nil
+            if type(ans) == "string" and string.sub(ans, 1, 9) == "llm error" then
+                v.fails = (v.fails or 0) + 1
+                if v.fails >= FAIL_LIMIT then
+                    v.fails = 0
+                    v.down_until = view.time + DOWN
+                    print(string.format("voice: LLM unavailable (%s) - no requests for %d minutes", ans, DOWN // 60000))
+                end
+                say_predefined(memory, flavour.situation)
+            elseif ans ~= v.line then
+                v.line = ans
+                v.answered = (v.answered or 0) + 1
+                v.fails = 0
+                v.down_until = nil
+                local said = false
+                if ai.say ~= nil and S.llm_lines ~= false then
+                    said = ai.say(ans) ~= false
+                end
+                if not said then
+                    print(string.format("voice: %s", ans))
+                end
+            end
+        else
+            if view.time - (flavour.t or 0) > 30000 then
+                PENDING[memory] = nil
+                say_predefined(memory, flavour.situation)
+            end
+        end
+        return
     end
     -- the answer, when it comes: into the game's chat (ai.say) when the game has it, else the trace. v.seq is the
     -- request this AI waits for: the transport keeps one answer per player and a poll asks only for answers after
@@ -185,9 +221,9 @@ function M.clear(memory)
     end
 end
 
--- a persona's line on a situation (war, peace, alliance, betrayal, capitulation, push, greeting): the game's chat
--- through ai.say, else the AI trace. Independent of the LLM (settings.ai_lines).
-function M.say(memory, situation)
+-- a persona's line on a situation (war, peace, alliance, betrayal, capitulation, push, greeting, and more): the
+-- game's chat through ai.say, else the AI trace. Independent of the LLM (settings.ai_lines).
+local function say_predefined(memory, situation)
     if memory == nil or S.ai_lines == false or situation == nil then
         return false
     end
@@ -211,6 +247,64 @@ function M.say(memory, situation)
         print(string.format("voice: %s", text))
     end
     return true
+end
+
+-- the line a situation asks for, for the model (the fallback below is the persona's own text)
+local SITUATION_PROMPT = {
+    greeting = "The game has just begun and you greet the other players.",
+    war = "Another player has just declared war on you.",
+    peace = "Peace has just been made with another player.",
+    alliance = "You have just made an alliance with another player.",
+    betrayal = "An ally has just betrayed you and declared war.",
+    betray = "You have just betrayed an ally and declared war on them.",
+    capitulation = "You are beaten and offer peace and tribute to a stronger enemy.",
+    push = "Your army is setting out to attack an enemy.",
+    capture = "You have just taken a territory from an enemy.",
+    loss = "An enemy has just taken a territory from you.",
+    under_attack = "Your town or citizens are being attacked.",
+    building_lost = "You have just lost a building to an enemy attack.",
+    epoch_up = "You have just reached a new age.",
+    enemy_ahead = "An enemy has reached a later age than you.",
+    winning = "The war is going well for you.",
+    losing = "The war is going badly for you.",
+    desperate = "You are close to defeat.",
+    enemy_defeated = "An enemy player has been defeated.",
+    ally_defeated = "An ally has been defeated.",
+    defeated = "You have been defeated.",
+    surrender = "You are giving up the game.",
+    landing = "Your troops have just landed on an enemy shore.",
+    territory_held = "You have beaten off an attack on your territory.",
+    peace_refuse = "You are refusing an offer of peace.",
+    offer_accepted = "Another player has accepted your offer.",
+    offer_withdrawn = "You are withdrawing an offer that went unanswered.",
+    capitulate_accepted = "You have accepted defeat and are paying the tribute.",
+    capitulate_refused = "Your offer of capitulation has been refused.",
+    block_refuse = "You refuse peace because an ally of the other side stands in the way.",
+    ask_lord = "You are a vassal and must refer the offer to your lord.",
+    tribute_thanks = "You have received a generous tribute.",
+    tribute_small = "You have received a small tribute.",
+}
+
+-- flavour text: try the LLM first when it is enabled and idle, then fall back to the persona's line. The LLM request
+-- is asynchronous; voice.step says the answer (or the fallback after 30 s). It never changes game state.
+function M.say(memory, situation)
+    if memory == nil or S.ai_lines == false or situation == nil then
+        return false
+    end
+    memory.voice = memory.voice or {}
+    local v = memory.voice
+    if S.llm_enabled and available() and v.seq == nil and PENDING[memory] == nil
+            and (v.down_until == nil or ((ai ~= nil and ai.time ~= nil and ai.time() or 0) >= v.down_until)) then
+        local now = (ai ~= nil and ai.time ~= nil and ai.time()) or 0
+        local prompt = (SITUATION_PROMPT[situation] or ("The game situation is: " .. tostring(situation) .. ".")) ..
+            " Say one short in-character line, at most 20 words, no quotes and no stage directions."
+        local seq = ai.llm(prompt, system_prompt(memory))
+        if seq ~= nil and seq ~= 0 then
+            PENDING[memory] = {seq = seq, situation = situation, t = now}
+            return true
+        end
+    end
+    return say_predefined(memory, situation)
 end
 
 return M

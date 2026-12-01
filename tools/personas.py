@@ -20,7 +20,7 @@ Per file (the basename is the persona id, e.g. baumeister) it reads:
   * `personality.civilization` - the name the mod shows for the AI's civilization ("Walled Cities"), the same
     unconditional rule as the lines below (the port shows it through ai.civ; the upgrades stay the game's);
   * `lines` - one entry per situation the port has (see SITUATIONS): greeting, war, peace, alliance, betrayal,
-    capitulation, push, capture, loss.
+    capitulation, push, capture, loss, and the event-driven situations (tribute, under attack, epoch, defeat, ...).
 
 WHAT IS DROPPED, AND WHY
 The .eeai value of a line is an expression of the game - conditions, chances, comparisons, the file's own names
@@ -89,9 +89,9 @@ COLORS = {
 }
 
 # the port's situations (voice.lua's M.say callers) and the .eeai situations that answer them, best first. The
-# port says a line when an alliance is offered, when peace is made, when it capitulates (offers) and when its army
-# sets out, so `alliance_offer`, `peace_accept`, `capitulate` and `attack` come first; the other names are the
-# situation next door (an accepted offer for an offer), kept so a personality with only that one still speaks.
+# first block is the older diplomacy/territory set; the second block is event-driven flavour (tribute, attacks,
+# epoch, defeat) with the .eeai situation's own name. The other names are the situation next door (an accepted offer
+# for an offer), kept so a personality with only that one still speaks.
 SITUATIONS = (
     ("greeting", ("greeting",)),
     ("war", ("war_declared",)),
@@ -102,6 +102,36 @@ SITUATIONS = (
     ("push", ("attack", "attack_threat")),
     ("capture", ("territory_taken", "capture")),
     ("loss", ("territory_lost", "loss")),
+    # diplomacy flavour: the .eeai situation's own name
+    ("peace_refuse", ("peace_refuse",)),
+    ("offer_accepted", ("offer_accepted",)),
+    ("offer_withdrawn", ("offer_withdrawn",)),
+    ("betray", ("betray",)),
+    ("capitulate_accepted", ("capitulate_accepted",)),
+    ("capitulate_refused", ("capitulate_refused",)),
+    ("block_refuse", ("block_refuse",)),
+    ("block_refuse_own", ("block_refuse_own",)),
+    ("vassal_grumble", ("vassal_grumble",)),
+    ("ask_lord", ("ask_lord",)),
+    # event-driven flavour: the same keys as the .eeai situations
+    ("tribute_thanks", ("tribute_thanks",)),
+    ("tribute_small", ("tribute_small",)),
+    ("under_attack", ("under_attack",)),
+    ("building_lost", ("building_lost",)),
+    ("epoch_up", ("epoch_up",)),
+    ("enemy_ahead", ("enemy_ahead",)),
+    ("winning", ("winning",)),
+    ("losing", ("losing",)),
+    ("desperate", ("desperate",)),
+    ("enemy_defeated", ("enemy_defeated",)),
+    ("ally_defeated", ("ally_defeated",)),
+    ("defeated", ("defeated",)),
+    ("surrender", ("surrender",)),
+    ("landing", ("landing",)),
+    ("territory_held", ("territory_held",)),
+    ("help_land", ("help_land",)),
+    ("help_none", ("help_none",)),
+    ("title", ("title",)),
 )
 
 OPEN = {"(": ")", "[": "]", "{": "}"}

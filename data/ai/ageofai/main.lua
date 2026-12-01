@@ -34,6 +34,7 @@ local RT = require("ageofai.returns")     -- [returns.c] the returns, step 1 of 
 local PS = require("ageofai.personas")    -- [persona.c] personas (traits + leanings), the Lua-side stand-in
 local VO = require("ageofai.voice")       -- [voice/llm.c] the optional LLM voice (off unless S.llm_enabled)
 local NW = require("ageofai.news")        -- [news.c] the lines the territories give the AI to say
+local FL = require("ageofai.flavour")     -- event-driven persona lines (attacks, losses, epochs)
 local V = require("lib.view")
 local S = require("ageofai.settings")
 
@@ -118,6 +119,8 @@ function M.step(view, memory)
     ST.step(view, memory)
     -- [news.c] a territory gained or lost: the persona's line
     NW.step(view, memory)
+    -- event-driven flavour: under attack, a building lost, an epoch up, a player out
+    FL.step(view, memory, events)
     -- [diplo.c] the diplomacy (ageofai.diplo): every step (the stances and the pending answers), the blocks every
     -- 2 s, the world scan every 10 s, the initiative every 60 s from minute 10; the events for the hits and losses
     DP.step(view, memory, events)
