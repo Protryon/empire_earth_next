@@ -74,7 +74,14 @@ static SCHEME_COLORS: AtomicUsize = AtomicUsize::new(0);
 /// `offsetof(ColorScheme, mColors)`.
 #[no_mangle]
 pub extern "C" fn ee_won_graphics_register(
-    host: Option<unsafe extern "C" fn(g: *mut c_void, hook: crate::gfxobj::EeWonGfxHook, args: *const i32, p: *const c_void) -> u32>,
+    host: Option<
+        unsafe extern "C" fn(
+            g: *mut c_void,
+            hook: crate::gfxobj::EeWonGfxHook,
+            args: *const i32,
+            p: *const c_void,
+        ) -> u32,
+    >,
     scheme_colors: usize,
 ) {
     SCHEME_COLORS.store(scheme_colors, Ordering::Release);
@@ -178,7 +185,9 @@ unsafe fn draw_string(g: *const EeWonGraphics, a: &[i32], text: *const c_void) {
         return;
     }
     // SAFETY: a live Rust-made context: its record
-    let rec = unsafe { &*((ctx as usize + crate::imgobj::EE_WON_CONTEXT_AT) as *const crate::imgobj::EeWonDisplayContextRec) };
+    let rec = unsafe {
+        &*((ctx as usize + crate::imgobj::EE_WON_CONTEXT_AT) as *const crate::imgobj::EeWonDisplayContextRec)
+    };
     let cg = rec.graphics as *const EeWonGraphics;
     let (st, plat) = if cg.is_null() {
         (std::ptr::null(), std::ptr::null())
