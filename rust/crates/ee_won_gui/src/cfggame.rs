@@ -126,6 +126,21 @@ pub(crate) fn cc_op(
         // the references (a config, an image, a font, a sound and a component are each a RefCount)
         O::CfgAddRef | O::ImageAddRef | O::FontAddRef | O::SoundAddRef | O::CompAddRef => rf(true)?,
         O::CfgRelease | O::ImageRelease | O::FontRelease | O::SoundRelease | O::CompRelease => rf(false)?,
+        // `CcGive(SmartPtr<Image>(GetRawImage()))` of an image config: an image filter's raw image held, else none;
+        // a Background's `mImage = (Image*)a` (R6 WON round 52)
+        O::RawImageOf => {
+            let at = at()?;
+            let filter = i32_at(c as isize, at.kind) == crate::cfgkind::EeWonCfgKind::ImageFilter as i32;
+            let r = if filter { member(c as isize, at.raw_image) } else { 0 };
+            if r != 0 {
+                crate::gamewin::rf(r, true)?;
+            }
+            r
+        }
+        O::BgImage => {
+            assign_ptr(c as isize, crate::records::EE_WON_BACKGROUND_IMAGE_AT, a);
+            0
+        }
         // `c->mComponent->Left()` .. `Height()`: its bounds
         O::CompLeft => crate::compmem::left(comp_of()) as isize,
         O::CompRight => crate::compmem::right(comp_of()) as isize,
@@ -304,6 +319,111 @@ fn config_set(host: &EeWonCfgTabHost, s: i32, i: &dyn Fn(i32) -> i32, arg: &dyn 
     true
 }
 
+/// The setters over the frame's slots on the config's container, stretch image and image filter (WindowManager.cpp's
+/// CfgTabSet cases until R6 WON round 52); false for another setter.
+fn frame_set(host: &EeWonCfgTabHost, s: i32, arg: &dyn Fn(A, i32) -> isize) -> bool {
+    use crate::ctobj::{ee_won_ct_call, ee_won_ct_layout_call, EeWonContainer, EeWonCtCall as Ct};
+    use crate::imgobj::EeWonImageCall as IC;
+    use crate::layoutobj::{EeWonLayoutKind as L, EeWonLayoutMgrCall as M};
+    let key = |t: i32, n: i32| t << 8 | n;
+    let Some(at) = at() else { return false };
+    let fr = Fr(arg);
+    let k = member(host.ctx as isize, 0);
+    if k == 0 {
+        return false;
+    }
+    let (t, n) = (s >> 8, s & 0xff);
+    if t == EE_WON_CFG_T_CONTAINER && matches!(n, 0 | 1 | 9..=14 | 20..=22) {
+        let ct = crate::compmem::get(member(k, at.container)).ct as *const EeWonContainer;
+        let laid = || fr.get(A::LayAt);
+        // SAFETY: the config's container's live Rust container, the frame's live layout and components
+        unsafe {
+            match n {
+                0 => unit(ee_won_ct_call(ct, Ct::AddChild, fr.pop_comp(), 0, 0)),
+                1 => unit(ee_won_ct_layout_call(ct, M::AddLayoutPoint, fr.pop_comp(), 0, 0)),
+                9..=11 => fr.hold(A::LayAt, new_layout(L::SameSize, 0, 0, [0; 3], n != 11, n != 10)),
+                12..=14 => fr.hold(A::LayAt, new_layout(L::Center, fr.pop_comp(), 0, [0; 3], n != 14, n != 13)),
+                20 => unit(crate::layoutobj::ee_won_layout_call(
+                    crate::layoutobj::rc_lay(laid()),
+                    crate::layoutobj::EeWonLayoutCall::Add,
+                    fr.pop_comp(),
+                    0,
+                )),
+                _ => {
+                    let id = if n == 21 { i32_at(k, at.cur_layout_id) as isize } else { 0 };
+                    let l = laid();
+                    unit(ee_won_ct_layout_call(ct, M::AddChildLayout, l, crate::layoutobj::rc_lay(l) as isize, id))
+                }
+            }
+        }
+        return true;
+    }
+    // the screen container's `AddScreen(c[0])`: hidden, laid out to the container's size, added
+    if s == key(EE_WON_CFG_T_SCREEN, 0) {
+        let (sc, c0) = (member(k, at.component), fr.comp(0));
+        kc(c0, K::SetVisible, 0, 0, 0);
+        add_rule(sc, c0, 3, sc, [0; 4], 0);
+        let ct = crate::compmem::get(sc).ct as *const EeWonContainer;
+        // SAFETY: the screen container's live Rust container
+        unit(unsafe { ee_won_ct_call(ct, Ct::AddChild, c0, 0, 0) });
+        return true;
+    }
+    let set_raw = |r: isize| filter_set_raw(k, &at, r);
+    let filtered = || member(k, at.raw_image);
+    let ni = fr.ni();
+    let last = |back: i32| fr.int(ni - back) as isize;
+    match s {
+        _ if s == key(EE_WON_CFG_T_STRETCHIMAGE, 0) => {
+            cfg_image_call(member(k, at.stretch), IC::StretchSetImage, fr.get(A::RawAt), 0);
+        }
+        _ if s == key(EE_WON_CFG_T_STRETCHIMAGE, 5) => {
+            fr.push_int(image_width(fr.get(A::RawAt)).checked_div(fr.int(0)).unwrap_or(0));
+        }
+        _ if s == key(EE_WON_CFG_T_IMAGEFILTER, 0) => set_raw(fr.get(A::RawAt)),
+        // `SetRawImage(mRawImage->Duplicate())`
+        _ if s == key(EE_WON_CFG_T_IMAGEFILTER, 2) => {
+            let d = image_call(filtered(), IC::Duplicate, 0, 0, 0, 0);
+            set_raw(d);
+            if d != 0 {
+                crate::gamewin::rf(d, false);
+            }
+        }
+        _ if s == key(EE_WON_CFG_T_IMAGEFILTER, 3) => {
+            fr.push_int(image_width(filtered()).checked_div(fr.int(0)).unwrap_or(0));
+        }
+        // the filters over the raw image: the frame's raw image = the new one (NULL without a raw image)
+        _ if s == key(EE_WON_CFG_T_IMAGEFILTER, 10) => {
+            fr.adopt(A::RawAt, image_call(filtered(), IC::ScalePercent, last(2), last(1), 0, 0));
+        }
+        _ if s == key(EE_WON_CFG_T_IMAGEFILTER, 11) => {
+            fr.adopt(A::RawAt, image_call(filtered(), IC::ScaleTo, last(2), last(1), 0, 0));
+        }
+        _ if s == key(EE_WON_CFG_T_IMAGEFILTER, 12) => {
+            fr.adopt(A::RawAt, image_call(filtered(), IC::Tint, last(3), last(2), last(1), 0));
+        }
+        _ if s == key(EE_WON_CFG_T_IMAGEFILTER, 13) => {
+            fr.adopt(A::RawAt, image_call(filtered(), IC::Crop, last(4), last(3), last(2), last(1)));
+        }
+        _ if s == key(EE_WON_CFG_T_IMAGEFILTER, 14) => {
+            fr.adopt(A::RawAt, image_call(filtered(), IC::Transparent, last(1) as u32 as isize, 0, 0, 0));
+        }
+        _ if s == key(EE_WON_CFG_T_IMAGEFILTER, 15) => fr.adopt(A::RawAt, 0),
+        _ => return false,
+    }
+    true
+}
+
+/// The image filter config `k`'s `SetRawImage(r)`: its raw image and image = r, marked raw.
+fn filter_set_raw(k: isize, at: &crate::compcfg::EeWonCfgAt, r: isize) {
+    assign_ptr(k, at.raw_image, r);
+    assign_ptr(k, at.image, r);
+    // SAFETY: the live config's bool member
+    unsafe { *((k as usize + at.raw_is) as *mut bool) = true };
+}
+
+/// A statement's value dropped (a `match` arm of unit type).
+fn unit(_: isize) {}
+
 /// The game's config member offsets.
 fn at() -> Option<crate::compcfg::EeWonCfgAt> {
     crate::compcfg::cfg_at()
@@ -353,7 +473,7 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         return true;
     }
     // the media and container kinds' setters on the config's own members (R6 WON round 52)
-    if config_set(host, s, &|n| i(n), &arg) {
+    if config_set(host, s, &|n| i(n), &arg) || frame_set(host, s, &arg) {
         return true;
     }
     let c = comp();
@@ -388,6 +508,15 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
             || s == key(EE_WON_CFG_T_WSCROLLCONT, 2) =>
         {
             shell_op(c, crate::shell::EeWonShellOp::SetFrame, arg(A::Frame, 0));
+        }
+        // `static_cast<Button*>(c)->SetClickSound(snd.get())` (R6 WON round 52)
+        _ if s == key(EE_WON_CFG_T_BUTTON, 3) => {
+            let Some(b) = obj::<crate::btnobj::EeWonButton>(c, G::Button) else { return false };
+            b.call(crate::btnobj::EeWonBtnCall::SetClickSound, arg(A::Sound, 0), 0, 0);
+        }
+        // `mComponent->SetDefaultCursor(cur)` (R6 WON round 52)
+        _ if s == key(t, 18) => {
+            kc(c, K::SetDefaultCursor, arg(A::Cursor, 0), 0, 0);
         }
         // `static_cast<Button*>(c)->SetText(s[0], true)` (R6 WON round 52)
         _ if s == key(EE_WON_CFG_T_BUTTON, 1) => {
@@ -604,8 +733,118 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
     true
 }
 
+/// The host's op function (cfgcomp.rs `EeWonCfgTabOpFn`'s).
+pub(crate) type TabOpFn =
+    unsafe extern "C" fn(*mut c_void, crate::cfgcomp::EeWonCfgTabOp, isize, isize, isize, *mut bool) -> isize;
+
+/// The table reader's C++ frame (CfgTabFrame) through its host's `arg`: its values and the addresses of its slots
+/// (R6 WON round 52).
+struct Fr<'a>(&'a dyn Fn(A, i32) -> isize);
+impl Fr<'_> {
+    fn slot<T>(&self, w: A) -> *mut T {
+        (self.0)(w, 0) as *mut T
+    }
+    fn int(&self, s: i32) -> i32 {
+        (self.0)(A::Int, s) as i32
+    }
+    fn comp(&self, s: i32) -> isize {
+        (self.0)(A::Comp, s)
+    }
+    fn ni(&self) -> i32 {
+        (self.0)(A::IntCount, 0) as i32
+    }
+    /// A count (`ni`, `nc`) = `v`.
+    fn set(&self, w: A, v: i32) {
+        // SAFETY: the frame's count
+        unsafe { *self.slot::<i32>(w) = v };
+    }
+    fn push_int(&self, v: i32) {
+        let n = self.ni();
+        // SAFETY: the frame's twelve ints (a table never pushes more)
+        unsafe { *self.slot::<i32>(A::IntsAt).add(n as usize) = v };
+        self.set(A::IntCountAt, n + 1);
+    }
+    fn pop_int(&self) -> i32 {
+        let n = self.ni() - 1;
+        self.set(A::IntCountAt, n);
+        self.int(n)
+    }
+    fn push_comp(&self, c: isize) {
+        let n = (self.0)(A::CompCount, 0) as i32;
+        // SAFETY: the frame's two components
+        unsafe { *self.slot::<isize>(A::CompsAt).add(n as usize) = c };
+        self.set(A::CompCountAt, n + 1);
+    }
+    /// `c[--nc]`.
+    fn pop_comp(&self) -> isize {
+        let n = (self.0)(A::CompCount, 0) as i32 - 1;
+        self.set(A::CompCountAt, n);
+        self.comp(n)
+    }
+    /// A SmartPtr slot's pointer.
+    fn get(&self, w: A) -> isize {
+        member(self.slot::<isize>(w) as isize, 0)
+    }
+    /// A SmartPtr slot = `v` (held).
+    fn hold(&self, w: A, v: isize) {
+        assign_ptr(self.slot::<isize>(w) as isize, 0, v);
+    }
+    /// A SmartPtr slot = `v`, its reference adopted (a new image's).
+    fn adopt(&self, w: A, v: isize) {
+        // SAFETY: the frame's SmartPtr
+        let old = unsafe { self.slot::<isize>(w).replace(v) };
+        if old != 0 {
+            crate::gamewin::rf(old, false);
+        }
+    }
+}
+
+/// `WONNewLayout(k, r0, r1, i0, i1, i2, h, v)` (no reference yet).
+fn new_layout(k: crate::layoutobj::EeWonLayoutKind, r0: isize, r1: isize, i: [i32; 3], h: bool, v: bool) -> isize {
+    crate::layoutobj::ee_won_layout_rc_basic(k, r0 as *mut c_void, r1 as *mut c_void, i[0], i[1], i[2], h, v) as isize
+}
+
+/// `Container::Fn2F6140(child, flags, reference, x, y, width, height, id)` on the container component `ct_comp`: a
+/// child layout of the child against the reference, held by the container in group `id`.
+fn add_rule(ct_comp: isize, child: isize, flags: i32, reference: isize, r: [i32; 4], id: i32) {
+    let ct = crate::compmem::get(ct_comp).ct as *const crate::ctobj::EeWonContainer;
+    let init = crate::layoutobj::ee_won_layout_init_child(
+        flags,
+        child as *mut c_void,
+        reference as *mut c_void,
+        r[0],
+        r[1],
+        r[2],
+        r[3],
+    );
+    // SAFETY: a new instruction (no reference yet) the live container holds
+    unsafe {
+        let l = crate::layoutobj::ee_won_layout_rc(&init) as isize;
+        crate::ctobj::ee_won_ct_layout_call(
+            ct,
+            crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout,
+            l,
+            crate::layoutobj::rc_lay(l) as isize,
+            id as isize,
+        );
+    }
+}
+
+/// A live image handle's width (`GetWidth()`, an unsigned short), 0 without one.
+fn image_width(h: isize) -> i32 {
+    if h == 0 {
+        return 0;
+    }
+    // SAFETY: the live handle's Rust image (its `mRust`)
+    unsafe {
+        let o = *((h as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT) as *const *const crate::imgobj::EeWonImage);
+        crate::imgobj::ee_won_image_get(o, crate::imgobj::EeWonImageField::Width) as u16 as i32
+    }
+}
+
 /// The table reader's frame-free ops (WONCfgTable.inl's CfgTabOp) in the game, None for the C++ host's.
 pub(crate) fn tab_op(
+    f: TabOpFn,
     frame: *mut c_void,
     op: crate::cfgcomp::EeWonCfgTabOp,
     x: isize,
@@ -613,15 +852,177 @@ pub(crate) fn tab_op(
     z: isize,
 ) -> Option<isize> {
     use crate::cfgcomp::EeWonCfgTabOp as T;
-    if !crate::compobj::is_real_game() {
+    use crate::layoutobj::EeWonLayoutKind as L;
+    if !crate::compobj::is_real_game() || op == T::Arg {
         return None;
     }
+    // the frame's values and slots (the host's `Arg` op: CfgTabArg)
+    let fa = |w: A, slot: i32| {
+        let mut ok = true;
+        // SAFETY: the host's op over its own frame
+        unsafe { f(frame, T::Arg, w as isize, slot as isize, 0, &mut ok) }
+    };
+    let fr = Fr(&fa);
+    let lay = |k: L, r0: isize, r1: isize, i: [i32; 3], h: bool| {
+        fr.hold(A::LayAt, new_layout(k, r0, r1, i, h, false));
+        0
+    };
     // the frame's config (`CfgTabFrame::mConfig`, its first member), its component and (a container kind's) layout
     // state
     let cfg = || member(frame as isize, 0);
     let comp = || Some(member(cfg(), at()?.component));
     let zz = |_: isize| 0;
     Some(match op {
+        // the frame's ints and components (R6 WON round 52: CfgTabOp's cases)
+        T::Int => fr.int(x as i32) as isize,
+        T::IntCount => fr.ni() as isize,
+        T::PopInt => fr.pop_int() as isize,
+        T::PushInt => {
+            fr.push_int(x as i32);
+            0
+        }
+        T::PushComp => {
+            fr.push_comp(x);
+            0
+        }
+        T::SetIntCount => {
+            fr.set(A::IntCountAt, x as i32);
+            0
+        }
+        T::SetCompCount => {
+            fr.set(A::CompCountAt, x as i32);
+            0
+        }
+        // the container config's `mLayoutRef = c[x]`
+        T::SetLayoutRef => put(cfg(), at()?.layout_ref, fr.comp(x as i32)),
+        T::FrameChild => fr.get(A::ChildAt),
+        T::FrameRaw => fr.get(A::RawAt),
+        T::SetFrameChild => {
+            fr.hold(A::ChildAt, x);
+            0
+        }
+        // the container config's `mContainer->AddLayoutPoint(x->get())` and
+        // `mContainer->Fn2F6140(c[0], x[0], c[1], x[1], x[2], x[3], x[4], mCurLayoutId)`
+        T::PointAdd => {
+            let ct = crate::compmem::get(member(cfg(), at()?.container)).ct as *const crate::ctobj::EeWonContainer;
+            // SAFETY: the config's container's live Rust container, a held layout point
+            unsafe {
+                crate::ctobj::ee_won_ct_layout_call(
+                    ct,
+                    crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint,
+                    member(x, 0),
+                    0,
+                    0,
+                )
+            };
+            0
+        }
+        T::AddLayoutRule => {
+            // SAFETY: the composition's five ints
+            let r = unsafe { std::slice::from_raw_parts(x as *const i32, 5) };
+            let id = i32_at(cfg(), at()?.cur_layout_id);
+            add_rule(member(cfg(), at()?.container), fr.comp(0), r[0], fr.comp(1), [r[1], r[2], r[3], r[4]], id);
+            0
+        }
+        // `(*(SmartPtr<ImageFilterConfig>*)x)->SetRawImage((RawImage*)y)`
+        T::FilterSetRaw => {
+            filter_set_raw(member(x, 0), &at()?, y);
+            0
+        }
+        // `c[nc++] = WONMadeCast(x, ScrollArea)`
+        T::PushScrollArea => {
+            let made =
+                crate::compmade::ee_won_comp_made_is(x as *const c_void, crate::compmade::EeWonMadeClass::ScrollArea);
+            fr.push_comp(if made { x } else { 0 });
+            0
+        }
+        // the frame's border `fr = WONFrame(x->get(), y)` / `WONFrame(x->get(), y[0], y[1], y[2], y[3])`
+        T::FrameOne | T::FrameFour => {
+            let f = fa(A::Frame, 0) as *mut crate::shell_won::EeWonFrameIn;
+            let b = if op == T::FrameOne {
+                [y as i32; 4]
+            } else {
+                // SAFETY: the composition's four ints
+                let v = unsafe { std::slice::from_raw_parts(y as *const i32, 4) };
+                [v[0], v[1], v[2], v[3]]
+            };
+            // the assignment's Copy: a private duplicate of the image (none without one), then the borders
+            let dup = image_call(member(x, 0), crate::imgobj::EeWonImageCall::Duplicate, 0, 0, 0, 0);
+            // SAFETY: the frame's WONFrame (EeWonFrameIn's layout, its image a SmartPtr adopting the duplicate)
+            let old = unsafe {
+                ((*f).left, (*f).top, (*f).right, (*f).bottom) = (b[0], b[1], b[2], b[3]);
+                std::ptr::addr_of_mut!((*f).image).replace(dup)
+            };
+            if old != 0 {
+                crate::gamewin::rf(old, false);
+            }
+            0
+        }
+        // a held new component cursor drawing the image read (`new SmartPtr<Cursor>(WONNewComponentCursor(
+        // WONNewImageComponent(m[0])))`), and its box freed
+        T::CursorNew => {
+            let image = fa(A::Image, 0);
+            let comp = crate::compmade::ee_won_image_comp_new(image as *mut c_void, false) as isize;
+            let host = Some(crate::cursorobj::ee_won_cursor_game_host as unsafe extern "C" fn(_, _, _, _) -> _);
+            // SAFETY: the game's cursor host; a new image component
+            let cur = unsafe {
+                let c = crate::cursorobj::ee_won_cursor_new_component(host, comp, 0, 0);
+                crate::cursorobj::ee_won_cursor_game_host(crate::cursorobj::EeWonCursorOp::Wrap, c as isize, 0, 0)
+            };
+            if cur != 0 {
+                crate::gamewin::rf(cur, true);
+            }
+            Box::into_raw(Box::new(cur)) as isize
+        }
+        T::CursorFree => {
+            // SAFETY: a box CursorNew made
+            let cur = *unsafe { Box::from_raw(x as *mut isize) };
+            if cur != 0 {
+                crate::gamewin::rf(cur, false);
+            }
+            0
+        }
+        // the frame's layout = a new layout of its class over the components and ints read
+        T::LaySpaceEvenly => lay(L::SpaceEvenly, fr.pop_comp(), 0, [fr.int(0), fr.int(1), 0], x != 0),
+        T::LayClearRight => lay(L::ClearRight, fr.pop_comp(), 0, [fr.int(0), 0, 0], false),
+        T::LaySizeAtLeast => lay(L::SizeAtLeast, fr.pop_comp(), 0, [fr.int(0), fr.int(1), 0], false),
+        T::LayNoOverlap => lay(L::NoOverlap, fr.comp(1), fr.comp(0), [fr.int(2), fr.int(0), fr.int(1)], false),
+        // `WONSetStandardCursor((StandardCursor)i[0], ((SmartPtr<Cursor>*)x)->get())`
+        T::SetStdCursor => {
+            // SAFETY: the game's cursor host and a live cursor (or none)
+            unsafe {
+                crate::cursorobj::ee_won_cursor_set_standard(
+                    Some(crate::cursorobj::ee_won_cursor_game_host),
+                    fr.int(0),
+                    member(x, 0),
+                )
+            };
+            0
+        }
+        // the skin's `CopySimpleButtonType` / `CopyButtonType(s[0], comp)` and `SetButtonType(x, s[0], y)`
+        T::SkinCopySimple | T::SkinCopyButton => {
+            // SAFETY: the game's skin, the frame's GUIString, the configured component
+            isize::from(unsafe {
+                crate::skinobj::ee_won_skin_copy_type(
+                    crate::skinobj::ee_won_skin_global(),
+                    op == T::SkinCopySimple,
+                    fa(A::StrPtr, 0) as *const c_void,
+                    comp()? as *mut c_void,
+                )
+            })
+        }
+        T::SkinSetType => {
+            // SAFETY: as above, the component `y`
+            unsafe {
+                crate::skinobj::ee_won_skin_set_type(
+                    crate::skinobj::ee_won_skin_global(),
+                    x != 0,
+                    fa(A::StrPtr, 0) as *const c_void,
+                    y as *mut c_void,
+                )
+            };
+            0
+        }
         // a new layout point config's parent = this config; a held raw image's pointer; a stretch image config's
         // (`x`) attributes copied from this one's and its image set; whether a held image is a stretch image (R6 WON
         // round 52)

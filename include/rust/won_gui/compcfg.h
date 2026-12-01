@@ -389,6 +389,8 @@ struct EeWonCfgAt {
   size_t refs;
   size_t params;
   size_t scheme;
+  /// The image filter's `mRawImage` (a SmartPtr; R6 WON round 52)
+  size_t raw_image;
 };
 
 /// `CallNamedFunction`'s arguments.

@@ -59,16 +59,8 @@ extern "C" intptr_t ee_won_guicpp_wm_call(void* inWm, EeWonGuiOp op, intptr_t a,
 {
     WindowManager* t = (WindowManager*)inWm;
     switch (op) {
-    // (a component's calls, its two virtuals among them, are wmobj.rs game_comp's: R6 WON GUI rounds 37, 40; the
-    // clock, the screen, the input record, the signal, the new window's settings and the resolution gamewin.rs
-    // wm_game_op's, round 48)
-    // (the decoder's pictures, raw pictures and attributes are gamewin.rs wm_game_op's: R6 WON round 52)
     case Op::WmNextEvent: t->GetNextEvent(); return 0;
-    // (an event's type, window and input record and an input event's delivery are guisplit.rs's over its record,
-    // the window's calls gamewin.rs's: R6 WON GUI round 38)
     case Op::WmEvent: if ((EeWonWmEvent)a == EeWonWmEvent::Deliver) ((WindowEventBase*)b)->Deliver(); return 0;
-    // (the new popup window, the default window font, the resolution and the size events are guisplit.rs's and
-    // gamewin.rs's: R6 WON rounds 33, 52)
     default: return 0;
     }
 }
@@ -128,8 +120,6 @@ DWORD WindowManager::mThreadId = 0;
 const EeWonPlatLoopFns WindowManager::kLoopFns = {(int32_t (*)(void*, uint32_t))PlatWindowWaitEvent, PlatTimeMilliseconds64,
                                                  PlatSleep};
 
-// (the cursors' host is cursorobj.rs ee_won_cursor_game_host: their handles Rust-made, R6 WON GUI round 49)
-
 // ---- PlatNativeImage.cpp until R6 WON GUI round 39
 // The WONAPI GUI's images on the platform layer (WONLobbyPlatform.h): the images' host, icons, cursors and
 // DisplayContext::CreateImage. Replaces the GDI backend's MSNativeImage.cpp, MSRawImage.cpp and DisplayContext.cpp.
@@ -154,12 +144,6 @@ intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, int
 {
     typedef EeWonImageHost H;
     switch (op) {
-        // (a new image's handle is imgobj.rs's in the game: R6 WON round 52)
-        // (a Graphics' translation, context, plan and image draw, its making and freeing are gfxrun.rs's: R6 WON GUI
-        // round 39)
-        // (the surface is the Rust image's own: no SurfaceBase, R6 WON GUI round 36; the context is Rust-made,
-        // gfxrun.rs image_host_op, round 49)
-        // (a blank offscreen image and the default window's decode are gamewin.rs image_game_op's: R6 WON round 52)
         case H::Throw: WONImageThrow((int)a); return 0;
         case H::PackShift:
             return WindowManager::GetDefaultWindowManager() != NULL ? (intptr_t)GETextureManager::GetTexturePackLogicalShift() : 0;
@@ -170,22 +154,8 @@ intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, int
 
 } // namespace WONAPI
 
-// ---- Window.cpp until R6 WON GUI round 41
-// Window (R6 WON round 32): the original's Window.cpp (the input dispatch, the cursor, the resize, closing, centring,
-// the child windows) is the Rust window (winobj.rs), the platform window platwin.rs (R6 WON GUI round 35), and since
-// R6 WON round 52 the window is Rust-made (gamewin.rs new_window, free_window; its platform fonts gamewin.rs's): what
-// stays here are the methods over the members the C++ reads (the fonts' descriptors, the images).
-
-// (its fonts, the default window, the decodes and the skip-decode switch are WONLobbyGUI.h's over winobj.rs and
-// gamewin.rs: R6 WON round 52)
-
-// (the GUI's clipboard is gamehost.rs's over clipobj.rs and the platform's calls: R6 WON GUI round 47)
-
 // ---- Graphics.cpp until R6 WON GUI round 39
-// Graphics (R6 WONGUI B round 1): translated drawing, colours and the clip stack are ee_won's gfxobj.rs, the draw
-// plans run in gfxrun.rs (round 38), and the Graphics is gfxrun.rs's record, made, attached and freed there (round
-// 39). This unit keeps the host (the font's draw, a wrapped text's) and the Windows-style frames.
-// (its host went: a font's text is gfxrun.rs draw_string's, R6 WON round 52)
+// Graphics is gfxrun.rs's record (R6 WON GUI round 39); it reads a colour scheme's colours in place.
 [[maybe_unused]] static const bool sGfxHost = (ee_won_graphics_register(NULL, EE_WON_SCHEME_COLORS_AT), true);
 
 // Windows-style frames (MSGraphicsUtil.cpp folded in, R6 WON GUI round 37): mspaint.rs's plans (its two frame
@@ -198,8 +168,6 @@ static_assert(StandardColor_3DDarkShadow==0 && StandardColor_3DFace==1 && Standa
               StandardColor_Text==14,"mspaint.rs SYS_*");
 static_assert(Direction_Left==0 && Direction_Right==1 && Direction_Up==2 && Direction_Down==3,"mspaint.rs DIR_*");
 }
-
-// (BackgroundGrabber is grabobj.rs's record, its debug window gamewin.rs's: R6 WON round 52)
 
 // ---- ComponentConfigHost.cpp until R6 WON GUI round 43
 // The component configs (R6 WONLobby round 25): ComponentConfig's readers, look-ups, config map and instructions,
@@ -268,11 +236,8 @@ static intptr_t CcHost(void* inFrame, EeWonCcOp op, void* c, intptr_t a, intptr_
     case O::FontOf: return (intptr_t)static_cast<FontConfig*>(CcCfg(c))->GetFont();
     case O::IsImageCfg: return WONCfgIs<ImageConfig>(co, EeWonCfgKind::Image);
     case O::ImageOf: return CcGive(SmartPtr<Image>(static_cast<ImageConfig*>(CcCfg(c))->GetImage()));
-    case O::RawImageOf: return CcGive(SmartPtr<Image>(static_cast<Image*>(static_cast<ImageConfig*>(CcCfg(c))->GetRawImage())));
     case O::DecodeRaw: return CC_G(CcGive(Window::GetDefaultWindow()->DecodeImageRaw(CcStr(a, b).c_str())));
     case O::BgReset: *(Background*)c = Background(); return 0;
-    case O::BgImage: ((Background*)c)->mImage = (Image*)a; return 0;
-    // (the background's plain members: compcfg.rs bg_out writes its record EeWonBackgroundRec, R6 WON GUI round 42)
     case O::AllocConfig: return CC_G(CcGive(SmartPtr<ConfigObject>(((ResourceConfigTable::ComponentConfigFactory)a)())));
     case O::AllocComp: return CC_G(CcGive(SmartPtr<Component>(((ResourceConfigTable::ComponentFactory)a)())));
     case O::Glue: return CC_GV(((ResourceConfigTable::GlueResourceFunc)a)((ResourceConfigTable*)c));
@@ -400,7 +365,7 @@ static const EeWonCfgAt kCfgAt = {offsetof(ConfigObject, mParent), offsetof(Comp
     offsetof(ComponentConfig, mImage), offsetof(ComponentConfig, mStretchImage), offsetof(ComponentConfig, mStretchCenterImage),
     offsetof(ComponentConfig, mImageIsRawImage), offsetof(ComponentConfig, mFont), offsetof(ComponentConfig, mDescriptor.mStyle),
     offsetof(ComponentConfig, mDescriptor.mSize), offsetof(ComponentConfig, mNeedRecalcFont), offsetof(ComponentConfig, refs),
-    offsetof(ComponentConfig, params), offsetof(ComponentConfig, mColorScheme)};
+    offsetof(ComponentConfig, params), offsetof(ComponentConfig, mColorScheme), offsetof(ComponentConfig, mRawImage)};
 static_assert(offsetof(ComponentConfig, mHasSetHeight) == offsetof(ComponentConfig, mHasSetWidth) + 1 &&
               offsetof(ComponentConfig, mHaveInitedComponents) == offsetof(ComponentConfig, mHasSetWidth) + 2 && sizeof(EeWonCfgKind) == 4, "cfggame.rs");
 #pragma clang diagnostic pop
@@ -498,34 +463,24 @@ template<class F> static intptr_t CfgTabGuard(CfgTabFrame& a, bool* ok, F f)
 #define CFG_GV(...) CfgTabGuard(a, ok, [&] { __VA_ARGS__; return (intptr_t)0; })
 // The compound setters' and reads' statements, one each, for their compositions in ee_won_gui cfgcomp.rs (R6 WON
 // round 34): the frame's values, the components, the layout state, the stretch and filter configs' children
+static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot); // below
 static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t z,bool* ok)
 {
     CfgTabFrame& a=*static_cast<CfgTabFrame*>(p);
     typedef EeWonCfgTabOp O;
     switch(op) {
-    case O::Int: return a.i[x];
-    case O::IntCount: return a.ni;
-    case O::PopInt: return a.i[--a.ni];
-    case O::PushInt: a.i[a.ni++]=(int)x; return 0;
-    case O::PushComp: a.c[a.nc++]=(Component*)x; return 0;
+    case O::Arg: return CfgTabArg(p,(EeWonCfgArg)x,(int32_t)y); // the frame's values and slots (cfggame.rs's ops)
     case O::Fail: CfgTabFail(&a,(const uint8_t*)x,(uintptr_t)y,(int32_t)z); return 0;
-    case O::SkinCopySimple: return CFG_G(ee_won_skin_copy_type(WONSkinGlobal(),true,&a.s[0],EE_C(Component)));
-    case O::SkinCopyButton: return CFG_G(ee_won_skin_copy_type(WONSkinGlobal(),false,&a.s[0],EE_C(Component)));
     case O::SafeWonButton: return CFG_G(SafeConfigGetMade(a.c[0],EeWonMadeClass::WonButton,"WONButton"));
-    case O::SkinSetType: ee_won_skin_set_type(WONSkinGlobal(),x!=0,&a.s[0],(Component*)y); return 0;
     case O::SafePart: return CFG_G(SafeConfigGetSkinPart(a.c[0],(const char*)x));
     case O::PointConfigNew: return (intptr_t)new SmartPtr<ComponentConfig>(new ComponentConfig);
     case O::PointNew: return (intptr_t)new SmartPtr<LayoutPoint>(new LayoutPoint);
     case O::PointBind: return CFG_GV((*(SmartPtr<ComponentConfig>*)x)->SetComponent(((SmartPtr<LayoutPoint>*)y)->get()));
     case O::PointAddConfig: return CFG_GV(EE_CFG(ContainerConfig)->AddChildToConfigMap(a.s[--a.ns],((SmartPtr<ComponentConfig>*)x)->get(),true));
-    case O::PointAdd: return CFG_GV(EE_CFG(ContainerConfig)->mContainer->AddLayoutPoint(((SmartPtr<LayoutPoint>*)x)->get()));
     case O::PointFree: delete (SmartPtr<LayoutPoint>*)x; return 0;
     case O::PointConfigFree: delete (SmartPtr<ComponentConfig>*)x; return 0;
-    case O::AddLayoutRule: return CFG_GV(EE_CFG(ContainerConfig)->mContainer->Fn2F6140(a.c[0],((const int*)x)[0],a.c[1],((const int*)x)[1],((const int*)x)[2],((const int*)x)[3],((const int*)x)[4],EE_CFG(ContainerConfig)->mCurLayoutId));
-    case O::SetLayoutRef: EE_CFG(ContainerConfig)->mLayoutRef=a.c[x]; return 0;
     case O::RawStr: CfgAppend((void*)y,a.rs[x]); return 0;
     case O::StrNarrow: CfgAppend((void*)y,(std::string)a.s[x]); return 0;
-    case O::SetIntCount: a.ni=(int)x; return 0;
     case O::RawFromStr: return CFG_G(new SmartPtr<RawImage>(EE_CFG(StretchImageConfig)->GetRawImageFromStr(std::string((const char*)x,(size_t)y))));
     case O::CropRaw: return (intptr_t)new SmartPtr<RawImage>(ImageCrop(a.raw.get(),(int)x,0,(int)y,a.raw->GetHeight()));
     case O::CropFilter: return (intptr_t)new SmartPtr<RawImage>(ImageCrop(EE_CFG(ImageFilterConfig)->mRawImage.get(),(int)x,0,(int)y,EE_CFG(ImageFilterConfig)->mRawImage->GetHeight()));
@@ -535,32 +490,17 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::StretchFree: delete (SmartPtr<StretchImageConfig>*)x; return 0;
     case O::StretchToParent: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(GUIString(std::string((const char*)x,(size_t)y)),(StretchImageConfig*)z));
     case O::StretchToParentS0: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(a.s[0],(StretchImageConfig*)z));
-    case O::FrameChild: return (intptr_t)a.child.get();
-    case O::FrameRaw: return (intptr_t)a.raw.get();
-    case O::SetFrameChild: a.child=(StretchImageConfig*)x; return 0;
     case O::FilterNew: return (intptr_t)new SmartPtr<ImageFilterConfig>(new ImageFilterConfig(EeWonCfgKind::ImageFilter));
-    case O::FilterSetRaw: (*(SmartPtr<ImageFilterConfig>*)x)->SetRawImage((RawImage*)y); return 0;
     case O::FilterToParent: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(GUIString(std::string((const char*)x,(size_t)y)),((SmartPtr<ImageFilterConfig>*)z)->get()));
     case O::FilterToParentS0: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(a.s[0],((SmartPtr<ImageFilterConfig>*)z)->get()));
     case O::FilterFree: delete (SmartPtr<ImageFilterConfig>*)x; return 0;
     case O::ReadComp: return CFG_G(a.mConfig->ReadComponent());
-    case O::PushScrollArea: a.c[a.nc++]=WONMadeCast((Component*)x,EeWonMadeClass::ScrollArea); return 0;
     case O::ReadImageHold: return CFG_G(new SmartPtr<Image>(a.mConfig->ReadImage(false)));
     case O::FrameOfStretch: a.fr=WONStretchOf(((SmartPtr<Image>*)x)->get()); return 0;
     case O::Comma: return CFG_GV(a.mConfig->EnsureComma());
     case O::ReadInt: return CFG_G(a.mConfig->ReadInt());
     case O::EndOfString: return a.mConfig->EndOfString();
-    case O::FrameOne: a.fr=WONFrame(((SmartPtr<Image>*)x)->get(),(int)y); return 0;
-    case O::FrameFour: a.fr=WONFrame(((SmartPtr<Image>*)x)->get(),((const int*)y)[0],((const int*)y)[1],((const int*)y)[2],((const int*)y)[3]); return 0;
     case O::ImageFree: delete (SmartPtr<Image>*)x; return 0;
-    case O::CursorNew: return (intptr_t)new SmartPtr<Cursor>(WONNewComponentCursor(WONNewImageComponent(a.m[0].get())));
-    case O::SetStdCursor: WONSetStandardCursor((StandardCursor)a.i[0],((SmartPtr<Cursor>*)x)->get()); return 0;
-    case O::CursorFree: delete (SmartPtr<Cursor>*)x; return 0;
-    case O::LaySpaceEvenly: a.lay=WONNewLayout(EeWonLayoutKind::SpaceEvenly,a.c[--a.nc],NULL,a.i[0],a.i[1],0,x!=0); return 0;
-    case O::LayClearRight: a.lay=WONNewLayout(EeWonLayoutKind::ClearRight,a.c[--a.nc],NULL,a.i[0]); return 0;
-    case O::LaySizeAtLeast: a.lay=WONNewLayout(EeWonLayoutKind::SizeAtLeast,a.c[--a.nc],NULL,a.i[0],a.i[1]); return 0;
-    case O::LayNoOverlap: a.lay=WONNewLayout(EeWonLayoutKind::NoOverlap,a.c[1],a.c[0],a.i[2],a.i[0],a.i[1]); return 0;
-    case O::SetCompCount: a.nc=(int)x; return 0;
     default: return 0;
     }
 }
@@ -640,53 +580,34 @@ static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot)
     case EeWonCfgArg::CompCount: return a.nc;
     case EeWonCfgArg::Background: return (intptr_t)&a.bg;
     case EeWonCfgArg::Frame: return (intptr_t)&a.fr;
+    case EeWonCfgArg::Sound: return (intptr_t)a.snd.get();
+    case EeWonCfgArg::Cursor: return (intptr_t)a.cur.get();
+    case EeWonCfgArg::IntsAt: return (intptr_t)a.i;
+    case EeWonCfgArg::IntCountAt: return (intptr_t)&a.ni;
+    case EeWonCfgArg::CompsAt: return (intptr_t)a.c;
+    case EeWonCfgArg::CompCountAt: return (intptr_t)&a.nc;
+    case EeWonCfgArg::LayAt: return (intptr_t)&a.lay;
+    case EeWonCfgArg::RawAt: return (intptr_t)&a.raw;
+    case EeWonCfgArg::ChildAt: return (intptr_t)&a.child;
     }
     return 0;
 }
 #define EE_CFG_KEY(t,n) ((EE_WON_CFG_T_##t)<<8|(n)) // a setter's number: its table's key (cfgtab.rs EE_WON_CFG_T_*) and its place
 // The setters, as each handler called them on its typed component (bools read as 0/1). Those that called an inline
 // forward to the component's Rust object are cfgset.rs's (R6 WONLobby round 27), those that ran a composition of
-// cfgcomp.rs are its (ee_won_cfg_comp_setter, R6 WON lobby and network round 39): these are the rest.
+// cfgcomp.rs are its (ee_won_cfg_comp_setter, R6 WON lobby and network round 39), those over the frame's slots or the
+// config's own members cfggame.rs's (R6 WON round 52): these are the rest.
 static void CfgTabSet(CfgTabFrame& a,int inSetter)
 {
-    const int* i=a.i; const GUIString* s=a.s; Component* const* c=a.c;
+    const GUIString* s=a.s; Component* const* c=a.c;
     switch(inSetter) {
-    case EE_CFG_KEY(BUTTON,3): WONBtnCall(a.mConfig->mComponent.get(),EeWonBtnCall::SetClickSound,(intptr_t)a.snd.get()); break;
     case EE_CFG_KEY(BUTTON,4): a.mConfig->HandleFitText(); break;
-    case EE_CFG_KEY(SCREEN,0): EE_C(ScreenContainer)->AddScreen(c[0]); break;
     case EE_CFG_KEY(SCREEN,1): EE_C(ScreenContainer)->ShowScreen(c[0],true); break;
-    case EE_CFG_KEY(COMPONENT,18): a.mConfig->mComponent->SetDefaultCursor(a.cur); break;
     case EE_CFG_KEY(COMPONENT,33): a.mConfig->SetDesiredSizeIfNecessary(); break;
     case EE_CFG_KEY(SKIN,20): CfgSkinClickSound(a.mConfig); break;
     case EE_CFG_KEY(FONT,0): EE_CFG(FontConfig)->SetFont(a.f[0].get()); break;
     case EE_CFG_KEY(FONT,4): WindowManager::GetDefaultWindowManager()->SetNamedFont(s[0],a.f[0].get()); break;
     default: break;
-    // ContainerConfig: the components and layouts read so far taken as each is used (c[--nc], i[--ni]); the
-    // layout made by the instruction is the frame's until the container holds it
-    case EE_CFG_KEY(CONTAINER,0): EE_CFG(ContainerConfig)->mContainer->AddChild(c[--a.nc]); break;
-    case EE_CFG_KEY(CONTAINER,1): EE_CFG(ContainerConfig)->mContainer->AddLayoutPoint(static_cast<LayoutPoint*>(c[--a.nc])); break;
-    case EE_CFG_KEY(CONTAINER,9): a.lay=WONNewLayout(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,true,true); break;
-    case EE_CFG_KEY(CONTAINER,10): a.lay=WONNewLayout(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,true,false); break;
-    case EE_CFG_KEY(CONTAINER,11): a.lay=WONNewLayout(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,false,true); break;
-    case EE_CFG_KEY(CONTAINER,12): a.lay=WONNewCenterLayout(c[--a.nc],true,true); break;
-    case EE_CFG_KEY(CONTAINER,13): a.lay=WONNewCenterLayout(c[--a.nc],true,false); break;
-    case EE_CFG_KEY(CONTAINER,14): a.lay=WONNewCenterLayout(c[--a.nc],false,true); break;
-    case EE_CFG_KEY(CONTAINER,20): a.lay->AddComponent(c[--a.nc]); break;
-    case EE_CFG_KEY(CONTAINER,21): EE_CFG(ContainerConfig)->mContainer->AddChildLayout(a.lay.get(),EE_CFG(ContainerConfig)->mCurLayoutId); break;
-    case EE_CFG_KEY(CONTAINER,22): EE_CFG(ContainerConfig)->mContainer->AddChildLayout(a.lay.get()); break;
-    // StretchImageConfig (round 41; cfgimg.rs)
-    case EE_CFG_KEY(STRETCHIMAGE,0): EE_CFG(StretchImageConfig)->mStretchImage->SetImage(a.raw.get()); break;
-    case EE_CFG_KEY(STRETCHIMAGE,5): a.i[a.ni++]=a.raw->GetWidth()/i[0]; break;
-    // ImageFilterConfig (round 41; cfgimg.rs): the raw image, its copy, the filters by name
-    case EE_CFG_KEY(IMAGEFILTER,0): EE_CFG(ImageFilterConfig)->SetRawImage(a.raw.get()); break;
-    case EE_CFG_KEY(IMAGEFILTER,2): EE_CFG(ImageFilterConfig)->SetRawImage(static_cast<RawImage*>(EE_CFG(ImageFilterConfig)->mRawImage->Duplicate().get())); break;
-    case EE_CFG_KEY(IMAGEFILTER,3): a.i[a.ni++]=EE_CFG(ImageFilterConfig)->mRawImage->GetWidth()/i[0]; break;
-    case EE_CFG_KEY(IMAGEFILTER,10): a.raw=ImageScalePercent(EE_CFG(ImageFilterConfig)->mRawImage.get(),i[a.ni-2],i[a.ni-1]); break;
-    case EE_CFG_KEY(IMAGEFILTER,11): a.raw=ImageScaleTo(EE_CFG(ImageFilterConfig)->mRawImage.get(),i[a.ni-2],i[a.ni-1]); break;
-    case EE_CFG_KEY(IMAGEFILTER,12): a.raw=ImageTint(EE_CFG(ImageFilterConfig)->mRawImage.get(),i[a.ni-3],i[a.ni-2],i[a.ni-1]); break;
-    case EE_CFG_KEY(IMAGEFILTER,13): a.raw=ImageCrop(EE_CFG(ImageFilterConfig)->mRawImage.get(),i[a.ni-4],i[a.ni-3],i[a.ni-2],i[a.ni-1]); break;
-    case EE_CFG_KEY(IMAGEFILTER,14): a.raw=ImageTransparent(EE_CFG(ImageFilterConfig)->mRawImage.get(),(DWORD)i[a.ni-1]); break;
-    case EE_CFG_KEY(IMAGEFILTER,15): a.raw=NULL; break;
     }
 }
 #undef EE_CFG_KEY
@@ -834,14 +755,6 @@ void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); 
 // The C++ left of WONGUI's component hosts (guihost.rs EeWonGuiOp): what makes C++ objects. Each op is a run of the
 // original's C++ statements with no decision between them.
 
-// (the text area's host went: a plain segment is Rust-made, a link's IsLink and the underlined link font Rust's,
-// gamewin.rs text_host_op, gamefwd.rs area_op; R6 WON GUI round 49)
-
-// (the input box's and the label's hosts went: their cases are Rust's, R6 WON GUI round 47)
-
-// (the splitter's, the scroll bar's and the scroller's hosts went: their cases are gamehost.rs's, R6 WON GUI round
-// 48; their constructors are WONLobbyGUI.h's)
-
 // ---- the lists (R6 WON GUI round 51: ScrollArea, ListArea, MultiListArea, TreeArea and PopupMenu are Rust-made,
 // compmade.rs new_list_area; their hosts went in round 49)
 namespace WONAPI {
@@ -865,7 +778,6 @@ void WONMenuAddSeparator(Component* m)
 }
 }
 
-
 // ---- BrowserComponent.cpp until R6 WON GUI round 39
 // The lobby's page view (layout type BrowserComponent): the message of the day, the terms of use and the help and
 // news tabs. WON's HTML rendering is not ported (docs/RUST_PLAN.md D8): a page is shown as plain text in a TextArea,
@@ -882,9 +794,6 @@ BrowserComponent::BrowserComponent() { this->mRust = ee_won_browser_new(this, NU
 BrowserComponent::~BrowserComponent() { ee_won_browser_free(this->mRust); }
 }
 
-// (WONGUIShell.h's shells: their game host is shell.rs ee_won_shell_game_host, GuiShell.cpp until R6 WON GUI round
-// 39 and WindowManager.cpp's until R6 WON round 52)
-
 // MSMessageBox::Msg, PrepareWindow and DoDialog: the box in a dialog window (style 0x59) titled and sized for it, its
 // first button focused, run modally, the window closed (shell_msgbox.rs ee_won_msgbox_run since R6 WON GUI round 36)
 int WONAPI::MSMessageBoxMsg(Window* inParent, const GUIString& inTitle, const GUIString& inMessage,
@@ -897,28 +806,15 @@ int WONAPI::MSMessageBoxMsg(Window* inParent, const GUIString& inTitle, const GU
 }
 
 // ---- ComponentLifetime.cpp until R6 WON GUI round 39, Button.cpp until round 46
-// The Rust component's calls out (compobj.rs EeWonComp) that need the C++ objects: a
-// control id set's look-up (the grabber and the tip popup are gamewin.rs's since R6 WON round 52) (the others are gamehost.rs's and
-// gamewin.rs's in the game). Component's constructor, destructor and fonts are WONLobbyGUI.h's.
+// The one component host every Rust object calls a component through (compobj.rs comp()) is the Rust parts' own in
+// the game (compobj.rs ee_won_comp_game_host: R6 WON round 52, the last C++ case, a control id set's look-up, gone);
+// its registration also hands the C++ members' offsets to the Rust objects (gamehost.rs register_game_layouts)
 static_assert(ComponentFlag_Invisible == EE_WON_COMP_FLAG_INVISIBLE && ComponentFlag_HasFocus == EE_WON_COMP_FLAG_HAS_FOCUS &&
               ComponentFlag_Disabled == EE_WON_COMP_FLAG_DISABLED && ComponentFlag_GrabBG == EE_WON_COMP_FLAG_GRAB_BG &&
               ComponentFlag_Translucent == EE_WON_COMP_FLAG_TRANSLUCENT && ComponentFlag_NoInput == EE_WON_COMP_FLAG_NO_INPUT &&
               ComponentFlag_WantTabFocus == EE_WON_COMP_FLAG_WANT_TAB_FOCUS && ComponentFlag_WantFocus == EE_WON_COMP_FLAG_WANT_FOCUS,
               "compobj.rs flags");
-extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, intptr_t b, intptr_t c, intptr_t d)
-{
-    typedef EeWonComp K;
-    if (op != EeWonGuiOp::Comp)
-        return 0;
-    switch ((K)k) {
-    // (a window's scheme and font in another style are gamewin.rs comp_op's: R6 WON round 52)
-    case K::IdIn: return ((const ControlIdSet*)b)->find((long)c) != ((const ControlIdSet*)b)->end();
-    default: return 0; // (a grabber's methods, the root's: gamehost.rs; the virtuals: gamewin.rs comp_virt)
-    }
-}
-// the one component host every Rust object calls a component through (compobj.rs comp()); its registration also
-// hands the C++ members' offsets to the Rust objects (gamehost.rs register_game_layouts)
-[[maybe_unused]] static const bool sCompHost = (ee_won_comp_host_register(ee_won_guicpp_comp_call), true);
+[[maybe_unused]] static const bool sCompHost = (ee_won_comp_host_register(ee_won_comp_game_host), true);
 // the Rust objects' references to the game's RefCount objects (gamewin.rs rf: every host's Hold and Release)
 static void RefOf(void* p, int32_t hold) { if (hold) ((RefCount*)p)->AddRef(); else ((RefCount*)p)->Release(); }
 [[maybe_unused]] static const bool sRefHost = (ee_won_gui_ref_register(RefOf), true);

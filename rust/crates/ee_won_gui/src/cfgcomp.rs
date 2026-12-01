@@ -288,6 +288,9 @@ pub enum EeWonCfgTabOp {
     LayNoOverlap,
     /// The components' count = `x`.
     SetCompCount,
+    /// The frame's value `x` (an `EeWonCfgArg`) of slot `y` (the host's `arg`: cfggame.rs's ops read and write the
+    /// frame through it, R6 WON round 52).
+    Arg,
 }
 
 /// The host's op function: `ok` cleared by an op that threw (its exception kept in the frame).
@@ -307,7 +310,7 @@ struct Ops {
 impl Ops {
     fn op3(&self, op: EeWonCfgTabOp, x: isize, y: isize, z: isize) -> R<isize> {
         // the frame-free ops on the game's objects (cfggame.rs, R6 WON GUI round 48)
-        if let Some(r) = crate::cfggame::tab_op(self.frame, op, x, y, z) {
+        if let Some(r) = crate::cfggame::tab_op(self.f, self.frame, op, x, y, z) {
             return Ok(r);
         }
         let mut ok = true;

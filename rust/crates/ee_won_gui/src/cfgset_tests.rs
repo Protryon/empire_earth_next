@@ -57,6 +57,7 @@ extern "C" fn arg(_: *mut c_void, what: EeWonCfgArg, s: i32) -> isize {
         EeWonCfgArg::StrLen => 3,
         EeWonCfgArg::Background => 0xb800,
         EeWonCfgArg::Frame => 0xb900,
+        _ => 0,
     }
 }
 

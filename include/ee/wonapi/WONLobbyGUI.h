@@ -86,7 +86,6 @@ typedef EeWonGuiListSortType ListSortType;
 typedef EeWonGuiHTMLFontSize HTMLFontSize;
 
 // Control id set; its members are the game's set<long> COMDATs (insert, _Erase, erase).
-typedef std::set<long> ControlIdSet;
 
 
 class WONRectangle;
@@ -179,7 +178,6 @@ public:
 // R6 WON GUI round 45, the component handle: no GUI virtual; each former virtual is a call into ee_won_comp_call, which
 // runs the object's layers (its classes' overrides, compkind.rs), then the root, container and component levels.
 // The fonts are the root window's (ComponentLifetime.cpp).
-extern "C" intptr_t ee_won_guicpp_comp_call(void*,EeWonGuiOp,intptr_t,intptr_t,intptr_t,intptr_t);
 class Component : public RefCount {
 public:
     // 0x2f49e0: no parent, no flags, no control id, no extra data (mBounds empty, mCt NULL); its members are compmem.rs's
@@ -231,7 +229,7 @@ public:
     void HandleBroadcastEvent(ComponentEvent* e) { this->KCall(EeWonCompCall::HandleBroadcast,(intptr_t)e); }
     void NotifyRootVisibility(bool v) { this->KCall(EeWonCompCall::NotifyRootVisibility,v); }
     bool TabFocus(bool f, bool i) { return this->KCall(EeWonCompCall::TabFocus,f,i)!=0; }
-    void EnableControlsById(const ControlIdSet& ids, bool e) { this->KCall(EeWonCompCall::EnableControlsById,(intptr_t)&ids,e); }
+    void EnableControlsById(const int32_t* ids, bool e) { this->KCall(EeWonCompCall::EnableControlsById,(intptr_t)ids,e); } // the ids (zero-ended) enabled or disabled
     void SetEnabled(bool e) { this->KCall(EeWonCompCall::SetEnabled,e); } // +0x90 (0x2f5610)
     void SetVisible(bool v) { this->KCall(EeWonCompCall::SetVisible,v); } // +0x94 (0x2f55b0)
     Component* GetMouseChild() { return (Component*)this->KCall(EeWonCompCall::MouseChild); }
@@ -315,8 +313,7 @@ public:
     // this object, then the root, container and component levels (compobj.rs ee_won_comp_base)
     intptr_t BaseCall(EeWonCompCall k,intptr_t a=0,intptr_t b=0,intptr_t c=0) { return ee_won_comp_base(this,k,a,b,c); }
 protected:
-    friend intptr_t ee_won_guicpp_comp_call(void*,EeWonGuiOp,intptr_t,intptr_t,intptr_t,intptr_t);
-    intptr_t KCall(EeWonCompCall k,intptr_t a=0,intptr_t b=0,intptr_t c=0) { return ee_won_comp_call(this,ee_won_guicpp_comp_call,k,a,b,c); }
+    intptr_t KCall(EeWonCompCall k,intptr_t a=0,intptr_t b=0,intptr_t c=0) { return ee_won_comp_call(this,ee_won_comp_game_host,k,a,b,c); }
 };
 
 // R6 WON GUI round 46: Rust makes some components (compmade.rs: the hosts' new Component, LayoutPoint, Container,
