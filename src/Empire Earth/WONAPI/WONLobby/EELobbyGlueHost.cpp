@@ -108,35 +108,14 @@ static void EELobbyResource_Load(ResourceConfigTable* inTable)
     WonRethrow(ee_won_eeresource_load(inTable, kEELobbyStringCount, EELobbyResourceHost));
 }
 
-// ---- the colour button and chooser (EELobbyColorButton.cpp's classes; the Rust objects' shells)
+// ---- the colour button and chooser (EELobbyColorButton.cpp's classes; Rust-made since R6 WON round 52): their host
 
 typedef EeWonEeColorCall CC;
 static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d, intptr_t e,
                           intptr_t f);
 
-EELobbyColorButton::EELobbyColorButton() : mRust(ee_won_eecolor_new(this, EeWonEeColorKind::Button, ColorHost))
-{
-    this->SetButtonFlags(0x40, true);
-}
-EELobbyColorButton::~EELobbyColorButton() { ee_won_eecolor_free(this->mRust); }
-bool EELobbyColorButton::SetColor(int inColor) { return ee_won_eecolor_call(this->mRust, CC::SetColor, inColor, 0, 0) != 0; }
-int EELobbyColorButton::GetColor() { return (int)ee_won_eecolor_call(this->mRust, CC::GetColor, 0, 0, 0); }
-void EELobbyColorButton::Paint(Graphics& inGraphics) { ee_won_eecolor_call(this->mRust, CC::Paint, (intptr_t)&inGraphics, 0, 0); }
-bool EELobbyColorButton::HandleActivate() { return ee_won_eecolor_call(this->mRust, CC::Activate, 0, 0, 0) != 0; }
-void EELobbyColorButton::HandleComponentEvent(ComponentEvent* inEvent)
-{
-    ee_won_eecolor_call(this->mRust, CC::Event, (intptr_t)inEvent, inEvent->mEv.kind == ComponentEvent_EndPopup, 0);
-}
-
-EELobbyColorChooser::EELobbyColorChooser() : mRust(ee_won_eecolor_new(this, EeWonEeColorKind::Chooser, ColorHost)) {}
-EELobbyColorChooser::~EELobbyColorChooser() { ee_won_eecolor_free(this->mRust); }
-// Returns the chooser's fixed size of 120 x 120 pixels
-void EELobbyColorChooser::GetDesiredSize(int& outWidth, int& outHeight) { outWidth = outHeight = 120; }
-void EELobbyColorChooser::Paint(Graphics& inGraphics) { ee_won_eecolor_call(this->mRust, CC::Paint, (intptr_t)&inGraphics, 0, 0); }
-void EELobbyColorChooser::MouseExit() { ee_won_eecolor_call(this->mRust, CC::MouseExit, 0, 0, 0); }
-void EELobbyColorChooser::MouseDown(int inA, int inB, int inC) { ee_won_eecolor_call(this->mRust, CC::MouseDown, inA, inB, inC); }
-void EELobbyColorChooser::MouseMove(int inX, int inY) { ee_won_eecolor_call(this->mRust, CC::MouseMove, inX, inY, 0); }
-void EELobbyColorChooser::AddedToParent() { ee_won_eecolor_call(this->mRust, CC::AddedToParent, 0, 0, 0); }
+// a new colour button (made by the resource table)
+static Component* NewColorButton() { return static_cast<Component*>(ee_won_eecolor_make(EeWonEeColorKind::Button, ColorHost)); }
 
 static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d, intptr_t e,
                           intptr_t f)
@@ -144,10 +123,10 @@ static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, in
     typedef EeWonEeColorOp Op;
     Component* aComp = reinterpret_cast<Component*>(a);
     switch (inOp) {
-    case Op::ChooserRust: return (intptr_t)reinterpret_cast<EELobbyColorChooser*>(a)->mRust;
+    case Op::ChooserRust: return (intptr_t)ee_won_eecolor_of(aComp, EeWonEeColorKind::Chooser);
     case Op::ClosePopup: aComp->GetRoot()->ClosePopup(reinterpret_cast<Component*>(b)); return 0;
     // the statements of ChooserNew and OpenPopup (eecolor.rs composes them, R6 WON round 35)
-    case Op::ChooserAlloc: return (intptr_t) new EELobbyColorChooser;
+    case Op::ChooserAlloc: return (intptr_t)ee_won_eecolor_make(EeWonEeColorKind::Chooser, ColorHost);
     case Op::PopupNew: return (intptr_t) new PopupParams(reinterpret_cast<Component*>(b), 0x23e7, aComp, (int)c, (int)d);
     case Op::PopupAvoidHeight: reinterpret_cast<PopupParams*>(b)->mAvoidRect.height = (int)c; return 0;
     case Op::PopupAvoidY: reinterpret_cast<PopupParams*>(b)->mAvoidRect.y = (int)c; return 0;
@@ -214,7 +193,7 @@ static intptr_t HeldData(const GUIString& inText)
 }
 static intptr_t FindHeldDialog(ComponentConfig* inConfig, EeWonLobbyDlgKind inKind, const char* inName, int inLine)
 {
-    SmartPtr<LobbyRustDialog> aPtr;
+    SmartPtr<Component> aPtr;
     SafeGetDialog(inConfig, aPtr, inKind, inName, "EELobbyInit.cpp", inLine);
     if (aPtr.get() != NULL) aPtr->AddRef();
     return (intptr_t)aPtr.get();
@@ -473,7 +452,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::ResInit: sEELobbyResources = new ResourceConfigTable; sEELobbyResources->RegisterGlueResourceFunc(EELobbyResource_Load); return 0;
     case Op::ResAllocGameOptions: sEELobbyResources->AddAllocator("GameOptionsCtrl", NewConfigOf<EeWonCfgKind::Container>, EELobbyNewCtrl<EeWonLobbyCtlKind::GameOptions>); return 0;
     case Op::ResAllocPlayerOptions: sEELobbyResources->AddAllocator("PlayerOptionsCtrl", NewConfigOf<EeWonCfgKind::Container>, EELobbyNewCtrl<EeWonLobbyCtlKind::PlayerOptions>); return 0;
-    case Op::ResAllocColorButton: sEELobbyResources->AddAllocator("EELobbyColorButton", NewConfigOf<EeWonCfgKind::Button>, NewComponentOf<EELobbyColorButton>); return 0;
+    case Op::ResAllocColorButton: sEELobbyResources->AddAllocator("EELobbyColorButton", NewConfigOf<EeWonCfgKind::Button>, NewColorButton); return 0;
     case Op::ResAllocFileDialog: sEELobbyResources->AddAllocator("EELobbyFileDialog", NewConfigOf<EeWonCfgKind::Dialog>, NewLobbyDialog<EeWonLobbyDlgKind::File>); return 0;
     case Op::ResAllocConnectDialog: sEELobbyResources->AddAllocator("EELobbyConnectDialog", NewConfigOf<EeWonCfgKind::Dialog>, NewLobbyDialog<EeWonLobbyDlgKind::Connect>); return 0;
     // EELobbyAddResources: the LobbyGlobal section with the lobby music

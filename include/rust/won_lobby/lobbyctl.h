@@ -405,6 +405,11 @@ EeWonLobbyCtl *ee_won_lobbyctl_new_model(void *ctl,
                                          EeWonLobbyCtlKind kind,
                                          EeWonLobbyCtlHostFn host);
 
+/// `new LobbyRustDialogCtrl(kind)` (R6 WON round 52: no C++ class): a Rust-made Dialog with the kind's Rust control
+/// over `host`, its layer. No reference to it yet.
+void *ee_won_lobbyctl_make_dialog(EeWonLobbyCtlKind kind,
+                                  EeWonLobbyCtlHostFn host);
+
 EeWonLobbyCtl *ee_won_lobbyctl_new(void *ctl, EeWonLobbyCtlKind kind, EeWonLobbyCtlHostFn host);
 
 /// Releases the members (reverse member order) and frees the object.

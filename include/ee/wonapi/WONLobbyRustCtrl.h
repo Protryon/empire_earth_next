@@ -21,15 +21,7 @@ protected:
         return ee_won_lobbyctl_call(this->mLobbyCtl, c, a, b, cc); }
     EE_WON_COMP_HOOKS(LobbyRustCtrl, EE_WCH_InitComponent EE_WCH_HandleComponentEvent)
 };
-// the same shell over a Dialog (R6 WONLobby round 13: QuickPlayCtrl, LoginCtrl); its base event is the Dialog's
-class LobbyRustDialogCtrl : public Dialog {
-public:
-    explicit LobbyRustDialogCtrl(EeWonLobbyCtlKind inKind);
-    virtual ~LobbyRustDialogCtrl();
-    void InitComponent(ComponentInit& inInit);
-    void HandleComponentEvent(ComponentEvent* inEvent);
-    EeWonLobbyCtl* mLobbyCtl;
-    EE_WON_COMP_HOOKS(LobbyRustDialogCtrl, EE_WCH_InitComponent EE_WCH_HandleComponentEvent)
-};
+// the same shell over a Dialog (R6 WONLobby round 13: QuickPlayCtrl, LoginCtrl) is a Rust-made Dialog with the
+// kind's control and its layer since R6 WON round 52 (lobbyctl.rs ee_won_lobbyctl_make_dialog)
 }
 #endif

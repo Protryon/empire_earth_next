@@ -3032,6 +3032,66 @@ pub(crate) fn of_ctl(ctl: isize) -> Option<*const EeWonLobbyCtl> {
     models().get(&(ctl as usize)).map(|&p| p as *const EeWonLobbyCtl)
 }
 
+/// A Dialog-based lobby control's layer on its Rust-made Dialog (R6 WON round 52: the C++ `LobbyRustDialogCtrl`
+/// shell's overrides, QuickPlayCtrl's and LoginCtrl's): InitComponent looks the controls up for a config init only
+/// and does not call the base; HandleComponentEvent hands the event, its type and its component to the control.
+///
+/// # Safety
+/// `obj` the control's live Rust object; `a` as the call says.
+unsafe extern "C" fn dlg_ctl_layer(
+    _me: *mut c_void,
+    obj: *mut c_void,
+    k: ee_won_gui::compobj::EeWonCompCall,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    use ee_won_gui::compobj::EeWonCompCall as K;
+    let ctl = obj as *const EeWonLobbyCtl;
+    match k {
+        // SAFETY: a live ComponentInit: its type, then (type 2) the config after it; the control live
+        K::InitComponent => unsafe {
+            if *(a as *const i32) == 2 {
+                ee_won_lobbyctl_call(ctl, EeWonLobbyCtlCall::Init, *((a + 8) as *const isize), 0, 0);
+            }
+        },
+        K::HandleEvent => {
+            // SAFETY: a live ComponentEvent: its record at `mEv`
+            let r = unsafe {
+                *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
+                    as *const ee_won_gui::compobj::EeWonCompEventRec)
+            };
+            // SAFETY: the control live
+            unsafe { ee_won_lobbyctl_call(ctl, EeWonLobbyCtlCall::RawEvent, a, r.kind as isize, r.comp) };
+        }
+        // SAFETY: the dispatch's flag
+        _ => unsafe { *done = false },
+    }
+    0
+}
+
+/// The control's free at its component's end: its layer popped, then its Rust object.
+///
+/// # Safety
+/// `obj` the control's Rust object, freed once.
+unsafe fn dlg_ctl_sub_free(c: isize, obj: isize) {
+    ee_won_gui::compkind::pop(c, Some(dlg_ctl_layer));
+    // SAFETY: the contract
+    unsafe { ee_won_lobbyctl_free(obj as *mut EeWonLobbyCtl) };
+}
+
+/// `new LobbyRustDialogCtrl(kind)` (R6 WON round 52: no C++ class): a Rust-made Dialog with the kind's Rust control
+/// over `host`, its layer. No reference to it yet.
+#[no_mangle]
+pub extern "C" fn ee_won_lobbyctl_make_dialog(kind: EeWonLobbyCtlKind, host: EeWonLobbyCtlHostFn) -> *mut c_void {
+    let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Dialog, 0);
+    let p = ee_won_lobbyctl_new_model(c, kind, host);
+    ee_won_gui::compmade::set_sub(c as isize, p as isize, dlg_ctl_sub_free);
+    ee_won_gui::compkind::push(c as isize, Some(dlg_ctl_layer), p as isize);
+    c
+}
+
 #[no_mangle]
 pub extern "C" fn ee_won_lobbyctl_new(
     ctl: *mut c_void,

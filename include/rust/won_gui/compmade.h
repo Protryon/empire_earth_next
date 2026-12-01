@@ -242,6 +242,10 @@ void *ee_won_multi_made_set_string(void *c,
                                    const void *text,
                                    void *image);
 
+/// A Rust-made dialog's Rust dialog (`Dialog::mDlg`; R6 WON round 52: Dialog has no view), NULL for any other
+/// component.
+EeWonDialog *ee_won_dlg_made(const void *c);
+
 /// A shell kind's widget over a Rust-made base (`WONShellNew` of a kind whose base is not MSButtonBase, Dialog or
 /// WONButton; the C++ `WONShellComp`, `WONShellButton`, `WONShellInput`, `WONShellContainer`, `WONShellCombo`,
 /// `WONShellBar`, `WONShellScroller`, `WONShellHeader` and `WONShellTab` until R6 WON GUI round 51): the base made
