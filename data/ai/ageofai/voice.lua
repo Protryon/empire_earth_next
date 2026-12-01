@@ -230,14 +230,19 @@ function M.decide(memory, key, question, default, human)
     end
     memory.voice = memory.voice or {}
     local v = memory.voice
+    local mem = tonumber(S.llm_memory or 0) or 0
     v.dec = v.dec or {}
     local d = v.dec[key]
     if d == nil then
         local now = (ai.time ~= nil and ai.time()) or 0
         local role = S.llm_equal and "a player" or "the computer player"
-        local seq = ai.llm(question, "Answer with exactly ACCEPT or REJECT, nothing else. You are " .. role ..
+        local hist = ""
+        if mem > 0 and v.dec_history ~= nil and #v.dec_history > 0 then
+            hist = "Recent decisions:\n" .. table.concat(v.dec_history, "\n") .. "\n"
+        end
+        local seq = ai.llm(hist .. question, "Answer with exactly ACCEPT or REJECT, nothing else. You are " .. role ..
             "; the game's rules bind you.")
-        v.dec[key] = {t = now, seq = seq or 0}
+        v.dec[key] = {t = now, seq = seq or 0, q = question}
         return nil
     end
     if (d.seq or 0) == 0 then
@@ -248,13 +253,21 @@ function M.decide(memory, key, question, default, human)
     if ans ~= nil then
         v.dec[key] = nil
         local a = string.upper(ans)
+        local result = default
         if string.find(a, "ACCEPT", 1, true) ~= nil then
-            return true
+            result = true
+        elseif string.find(a, "REJECT", 1, true) ~= nil then
+            result = false
         end
-        if string.find(a, "REJECT", 1, true) ~= nil then
-            return false
+        if mem > 0 and d.q ~= nil then
+            v.dec_history = v.dec_history or {}
+            v.dec_history[#v.dec_history + 1] =
+                "Q: " .. tostring(d.q) .. " A: " .. (result and "ACCEPT" or "REJECT")
+            while #v.dec_history > mem do
+                table.remove(v.dec_history, 1)
+            end
         end
-        return default
+        return result
     end
     local now = (ai.time ~= nil and ai.time()) or 0
     if now - (d.t or 0) > 30000 then

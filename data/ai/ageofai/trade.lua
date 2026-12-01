@@ -27,7 +27,23 @@ function M.step(view, memory)
             best, short = r, need
         end
     end
-    if best == nil or (view.stock.gold or 0) < GOLD_FLOOR then
+    local gold = view.stock.gold or 0
+    if gold < GOLD_FLOOR then
+        -- low on gold: sell a lot of a resource well above its reserve
+        local sell, most = nil, 0
+        for _, r in ipairs({"food", "wood", "stone", "iron"}) do
+            local over = (view.stock[r] or 0) - 2 * (view.reserve[r] or 0)
+            if over > most then
+                sell, most = r, over
+            end
+        end
+        if sell ~= nil and VC.decide(memory, "trade_sell_" .. sell, "Sell 100 " .. sell .. " for gold?", false) == true then
+            local code, reason = ai.trade(sell, "sell", 1)
+            print(string.format("trade sell=%s result=%s reason=%s", sell, tostring(code), tostring(reason)))
+        end
+        return
+    end
+    if best == nil then
         return
     end
     if VC.decide(memory, "trade_" .. best, "Buy 100 " .. best .. " with gold?", false) == true then

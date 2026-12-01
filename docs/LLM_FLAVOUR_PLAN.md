@@ -21,7 +21,8 @@ Status: started (Phase 1 + first part of Phase 2). This is a non-authoritative l
 - [x] HTTPS: the LLM transport now accepts `https://` through `native-tls`.
 - [x] LLM chat history honors `llm_memory_mode` (`pair` / `all`); transport tests cover the request body and URLs.
 - [ ] Dedicated Lua-level tests for voice, personas, flavour, help, tribute, and titles.
-- [x] Optional LLM trading (`llm_trade`): buy one 100-lot when a resource is under its reserve.
+- [x] Optional LLM trading (`llm_trade`): buy one 100-lot when a resource is under its reserve, sell one when gold is low.
+- [x] LLM decisions keep the last `llm_memory` question/answer pairs as context.
 - [ ] A real troop-request verb/protocol beyond the `defend_player` response.
 - [x] `llm_constrained`, `llm_fallback`, `llm_chat`, `llm_ai_talk_gap`, `llm_ai_talk_show`, `llm_ai_talk_turns`, and the new-gate half of `llm_ai_decide` are wired.
 - [x] `llm_equal` is wired into the system prompt.
