@@ -1106,7 +1106,8 @@ pub fn mem_length(file: usize) -> c_ulong {
 /// A memory file's position.
 pub fn mem_position(file: usize) -> c_long {
     let mut n: c_long = 0;
-    gc::h(gc::O::MemFilePosition, file, &[&mut n as *mut c_long as i64]);
+    // SAFETY: the live memory file (an FSFile)
+    unsafe { ee_base::fs::cppfile::ee_fs_file_get_position(file as *const ee_base::fs::spec::EeFsSpec, &mut n) };
     n
 }
 

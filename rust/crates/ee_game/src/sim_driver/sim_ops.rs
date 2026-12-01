@@ -109,7 +109,6 @@ pub enum EeSimDriverSim {
     DmCxAffectingUnitId,
     DmCxSize,
     DmUnitSize,
-    DmCalCount,
     DmCalClass,
     DmCalOos,
     DmCalTileX,

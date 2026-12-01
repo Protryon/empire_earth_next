@@ -126,6 +126,7 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(EEAreaEffectTemplate, EeAreaEffectTemplateLinks),
         EE_RECORD_BASE(EECalamity, EeCalamityFields),
         EE_RECORD_BASE(EECalamity, EeCalamityLinks),
+        EE_RECORD_BASE(EECalamity, EeCalamityTail),
         EE_RECORD_BASE(EEEnvironmentManager, EeEnvironmentFields),
         EE_RECORD_BASE(EEGameState, EeGameStateFields),
         EE_RECORD_BASE(EEGameOptions, EeAppOptionsFields),
