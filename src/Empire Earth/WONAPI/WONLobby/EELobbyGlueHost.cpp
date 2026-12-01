@@ -16,40 +16,15 @@
 #include <list>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
-#include "lle/GESurface.h"
-#include "lle/GETextureCoordinate.h"
-#include "lle/GETextureManager.h"
-#include "lle/GETexture.h"
 #include "GEWindow.h"
-#include "lle/GEScreen.h"
-#include "lle/GEViewport.h"
-#include "lle/GEVertexArray.h"
-#include "lle/GERasterizer.h"
-#include "lle/GERhombus.h"
-#include "lle/GEBitmap.h"
 #include "lle/FSFileSpec.h"
 #include "lle/UResourceFile.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "lle/TMPoll.h"
 #include "lle/TSCriticalSection.h"
 #include "lle/TSScheduler.h"
-#include "lle/SEMixer.h"
-#include "lle/SESMInstanceNode.h"
-#include "lle/SESoundManager.h"
-#include "lle/Input System.h"
-#include "lle/ISKeyboard.h"
-#include "lle/ISMouse.h"
 #include "lle/UIControl.h"
 #include "lle/UIEvent.h"
-#include "lle/UIEntityGroup.h"
-#include "lle/UIBackground.h"
-#include "lle/UIFontTable.h"
-#include "lle/UIHotKey.h"
 #include "lle/UIForm.h"
 #include "lle/UIManager.h"
-#include "lle/UIButton.h"
 #include "lle/NEMessage.h"
 #include "lle/NEProtocol.h"
 #include "lle/NESynchronousCommunications.h"
@@ -60,14 +35,9 @@
 #include "ee/EECommunications.h"
 #include "ee/EEGameOptions.h"
 #include "ee/EEWorld.h"
-#include "ee/EERandomMapGenerators.h"
 #include "ee/EEGamePreferences.h"
-#include "ee/EEGameSound.h"
-#include "lle/FSRestorable.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EESaveGameFiles.h"
-#include "ee/EEMouse.h"
 #include "ee/EEClient.h"
 #include "ee/EEServer.h"
 #include "ee/EEWonNet.h"
@@ -80,19 +50,17 @@
 #include "ee/wonapi/WONLobbyResource.h"
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyPlatform.h"
-#include "ee/EEGraphics.h"
 #include "platform/PlatWindow.h"
 #include "ee/wonapi/EELobbyGameCode.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
 #include "ee/wonapi/WONLobbyModel.h"
 #include "ee/wonapi/WONLobbyCore.h"
+#include "ee/wonapi/WONLobbyConfig.h" // gLobbyData (SetProductName)
 #include "platform/PlatFile.h"
 #include "rust/won_lobby/eecolor.h"
 #include "rust/won_lobby/eeglue.h"
 #include "rust/won_lobby/lobbyprv.h"
 #include "rust/game/won_glue.h"
-#include "rust/game/gamecpp.h"
-#include "rust/won_lobby/rows.h"
 #include "rust/won_lobby/eesound.h"
 #include <stdlib.h>
 #include "rust/won_lobby/eeresource.h"
@@ -102,7 +70,6 @@
 
 using namespace WONAPI;
 
-extern EEGameOptions& gLobbyGameOptions;    // 0x93030c (the lobby defaults; as EEGameOptions.cpp declares it)
 extern char gEmptyString[];                 // 0x8e5b98 (pooled ""; as EEWonNet.cpp declares it)
 
 typedef EeWonEeGlueCall GL;
@@ -236,7 +203,6 @@ struct EELobbySavedGame {
 };
 
 static EEGameOptionsPlayer sEELobbyPlayer;
-static unsigned long sEELobbyMapIndex; // OptGetMapTypeIndex's (EERMFindGenerator's index)
 // the locals of the cases gluesplit.rs composes (R6 WON round 32)
 static ResourceConfigTablePtr sEELobbyResources;
 static unsigned long sEELobbySaveLength;
@@ -364,13 +330,11 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
 {
     typedef EeWonEeGlueOp Op;
     EELobbySavedGame* aSave = reinterpret_cast<EELobbySavedGame*>(a);
-    Graphics* g = reinterpret_cast<Graphics*>(a);
     FSFileSpec* aFile = reinterpret_cast<FSFileSpec*>(a);
-    EEGameOptions* anOptions = reinterpret_cast<EEGameOptions*>(a);
-    EEGameOptionsPlayer* aPlayer = reinterpret_cast<EEGameOptionsPlayer*>(a);
     switch (inOp) {
     // the column's handlers are srvlistctl.rs's calls into this glue (LobbyNetCtrlHost.cpp's EeColumn)
-    case Op::SetProductName: LobbySetProductName(L"EEAOC", NULL); return 0;
+    // the SDK's LobbySetProductName (WONLobby::InitAuth when the lobby is running)
+    case Op::SetProductName: if (gLobbyData.get() != NULL) gLobbyData->InitAuth(L"EEAOC", NULL); return 0;
     case Op::LobbyWindow: return (intptr_t)GetLobbyWindow();
     case Op::PostSendConnectStatus:
         reinterpret_cast<WindowManager*>(a)->PostEvent(NewUserEvent(EELobbySendConnectStatus, (int)b), true);
@@ -388,14 +352,8 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::OptionsPlayerName: return HeldData(EELobbyToGUIString(reinterpret_cast<const EEGameOptions*>(a)->mPlayers[b].mName));
     case Op::FileName: return HeldData(GUIString(WONFile(reinterpret_cast<const char*>(a)).GetFileName()));
     case Op::FileSize: return (intptr_t)WONFile(reinterpret_cast<const char*>(a)).GetSize();
-    case Op::DefaultOptions: return (intptr_t)&gGamePreferences.GetSettings().mGameOptions;
     case Op::OptionMapTypeName: gWorld.mLobbyOptions.mMapType = EELobbyToWideString(EELobbyStr(a)); return 0;
-    case Op::OptionMapTypeGenerator: gWorld.mLobbyOptions.mMapType = EERMGetGeneratorName((unsigned long)a); return 0;
-    case Op::OptionsEnd: gWorld.mLobbyOptions.mLock->WriteUnlock(); return 0;
-    case Op::PlayerNew: sEELobbyPlayer = EEGameOptionsPlayer(); return 0;
     case Op::PlayerSetName: sEELobbyPlayer.mName = EELobbyToWideString(EELobbyStr(a)); return 0;
-    case Op::PlayerCommit: gWorld.mLobbyOptions.mPlayers[a] = sEELobbyPlayer; return 0;
-    case Op::PlayerCopyTo: *reinterpret_cast<EEGameOptionsPlayer*>(a) = sEELobbyPlayer; return 0;
     // the statements of the lobby window's functions (R6 WONLobby round 29: eewindow.rs)
     case Op::CoreNew: gEELobbyWindowManager = new WONAPICoreEx;
         return 0;
@@ -411,7 +369,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::RootAddPng: PNGDecoder::Add(&gEELobbyRootWindow->mImageDecoder);
         return 0;
-    case Op::SecondarySurface: return (intptr_t)gRasterizer->GetSecondarySurface(gScreenIndex);
     case Op::RootSetSurfaceSize: gEELobbyRootWindow->SetSurfaceSize(kEELobbySurfaceWidth, kEELobbySurfaceHeight);
         return 0;
     case Op::RootSetEventForward: gEELobbyRootWindow->SetEventForward(EELobbyForwardEvent);
@@ -430,9 +387,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::RootAddScreen: gEELobbyPlatformWindow->mRoot->AddChild(reinterpret_cast<Container*>(a));
         return 0;
     case Op::WindowExists: return gEELobbyPlatformWindow.get() != NULL;
-    case Op::GameOsWindow: return (intptr_t)gGameWindow->GetOSRepresentation();
-    case Op::SurfaceWidth: return (long)reinterpret_cast<GESurface*>(a)->GetWidth();
-    case Op::SurfaceHeight: return (long)reinterpret_cast<GESurface*>(a)->GetHeight();
     case Op::WindowShow: gEELobbyPlatformWindow->Show(a != 0);
         return 0;
     case Op::LobbyLock: EELobbyLock();
@@ -459,26 +413,16 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::EventDereference: reinterpret_cast<EELobbyGameDoneEvent*>(a)->Dereference();
         return 0;
     // the statements of the network game functions (R6 WONLobby round 30: eegamefn.rs)
-    case Op::HostMeNew: sEELobbyHostMe = EEGameOptionsPlayer();
-        return 0;
     case Op::HostMe: return (intptr_t)&sEELobbyHostMe;
     case Op::SetPlayerNameFromClient: gPlayerName = EELobbyToWideString(static_cast<LobbyClient*>(ee_won_lobbyprv_staging_slot(1))->GetName());
         return 0;
     case Op::CommDelete: EEDeleteCommunications(gCommunications);
         return 0;
-    case Op::CommIsServer: return gCommunications->IsServer() == true;
     case Op::ServerNew: gCommunications = new EEServer(UWideString("TestGame"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, false);
         return 0;
-    case Op::ServerStartThreads: static_cast<EEServer*>(gCommunications)->StartThreads();
-        return 0;
-    case Op::ServerPublished: return static_cast<EEServer*>(gCommunications)->GetGameWasPublished() ? 1 : 0;
     case Op::HostRequest: gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientConnectionRequest, {a != 0, gBinaryChecksum}, {gGameVersion, sEELobbyHostMe.mName}), 0xff);
         return 0;
     case Op::ClientNew: gCommunications = new EEClient;
-        return 0;
-    case Op::ClientStartThreads: static_cast<EEClient*>(gCommunications)->StartThreads();
-        return 0;
-    case Op::ClientStartThreadsDynamic: EEClientCast(gCommunications)->StartThreads();
         return 0;
     case Op::JoinSetService: sEELobbyJoinService = "EEService";
         return 0;
@@ -495,25 +439,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::JoinProcessRequest: gCommunications->ProcessLocalUserInput(sEELobbyJoinRequest, 0xff);
         return 0;
-    case Op::OptionsReadLock: gWorld.mLobbyOptions.mLock->ReadLock();
-        return 0;
-    case Op::ServerAllowNewPlayersOff: static_cast<EEServer*>(gCommunications)->AllowNewPlayers(false);
-        return 0;
-    case Op::ServerSetLoadingState: static_cast<EEServer*>(gCommunications)->SetGameState(2);
-        return 0;
-    case Op::ServerClearLoadResponses: static_cast<EEServer*>(gCommunications)->mNumLoadResponses = false;
-        return 0;
-    case Op::ServerStopPing: static_cast<EEServer*>(gCommunications)->StopPing();
-        return 0;
-    case Op::ServerResetXfer: static_cast<EEServer*>(gCommunications)->ResetXfer();
-        return 0;
-    case Op::ServerSetLoadState: static_cast<EEServer*>(gCommunications)->mLoadState = true;
-        return 0;
     case Op::StartLoading: gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {(unsigned char)a, rand()}), 0xff);
-        return 0;
-    case Op::SetLastGameOptions: ee_gamecpp_prefs_set_last_options(&gGamePreferences, &gWorld.mLobbyOptions);
-        return 0;
-    case Op::OptionsReadUnlock: gWorld.mLobbyOptions.mLock->ReadUnlock();
         return 0;
     case Op::SierraFileNew: return (intptr_t)new FSFileSpec;
     case Op::MessageNew: return (intptr_t)new UWideString;
@@ -529,8 +455,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::SierraLaunch: return (INT_PTR)ShellExecuteA(GetDesktopWindow(), "open", aFile->GetVolume() + aFile->GetDirectory() + aFile->GetFile(), NULL, aFile->GetVolume() + aFile->GetDirectory(), SW_SHOWNORMAL) > 32;
 #endif
-    case Op::PostQuit: gUserInterface->GetThread()->Post(0x12, NULL, NULL, false);
-        return 0;
     case Op::SierraFailMessage: gResource->GetString(IDS_UNABLE_TO_LAUNCH_UPDATE_UTILITY, *reinterpret_cast<UWideString*>(a));
         return 0;
     case Op::MessageShow: gUIManager->DisplayMessage(*reinterpret_cast<UWideString*>(a), true, NULL, 0, true);
@@ -566,22 +490,13 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::SaveSetMajor: aSave->mHeader.SetMajorVersion(kSaveGameMajorVersion); return 0;
     case Op::SaveSetMinor: aSave->mHeader.SetMinorVersion(kSaveGameMinorVersion); return 0;
     case Op::SaveLoadFile: return ee_gamecpp_hdr_load_from_file(&aSave->mHeader, static_cast<FSFile*>(&aSave->mSpec)) == keseOK ? 1 : 0;
-    case Op::OptionsWriteLock: gWorld.mLobbyOptions.mLock->WriteLock(); return 0;
-    case Op::OptionsCopyLobby: gWorld.mLobbyOptions = gLobbyGameOptions; return 0;
-    case Op::WorldWriteUnlock: gWorld.mLock->WriteUnlock(); return 0;
-    case Op::WorldWriteLock: gWorld.mLock->WriteLock(); return 0;
     // StringUnits' (gluesplit.rs composes it, R6 WON round 33)
     case Op::ActionNew: return (intptr_t) new EEALobbyAction(reinterpret_cast<void (*)()>(a));
-    case Op::UiPostAction: gUserInterface->PostAction(reinterpret_cast<EEALobbyAction*>(a)); return 0;
     case Op::ActionDereference: reinterpret_cast<EEALobbyAction*>(a)->Dereference(); return 0;
     case Op::BoxDissolved: LobbyMessageBox(LOBBY_STRING(RoutingLogic_GameDissolvedTitle_String), LOBBY_STRING(RoutingLogic_GameDissolvedDetails_String)); return 0;
     // the fields of the options and players (gluesplit.rs maps the field to its op, R6 WON round 35; the plain
     // fields' ops are ee_game won_glue.rs's on the records since round 41)
-    case Op::MapIndexClear: sEELobbyMapIndex = 0; return 0;
-    case Op::OptGetMapTypeIndex: EERMFindGenerator(anOptions->mMapType, sEELobbyMapIndex); return (long)sEELobbyMapIndex;
-    case Op::OptionsPlayerAt: return (intptr_t)&anOptions->mPlayers[b];
     case Op::PlayerRecord: return (intptr_t)static_cast<EeAppOptionsPlayerFields*>(&sEELobbyPlayer); // (won_glue.rs reads and writes it)
-    case Op::PlayerGetNameEmpty: return aPlayer->mName == "" ? 1 : 0;
     }
     return 0;
 }
@@ -705,10 +620,9 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     case Op::TeamChanged: LobbyBroadcastEvent(PlayerTeamChangedEvent(aClient, b != 0), true); return 0;
     case Op::LobbyEvent: LobbyBroadcastLobbyEvent((int)a, true); return 0;
     case Op::SameTeamBox: LobbyMessageBox(EE_LOBBY_STRING(gEELobbyGame_StartGameError), EE_LOBBY_STRING(gEELobbyGame_EveryoneOnSameTeam)); return 0;
-    case Op::NumMapTypes: return (intptr_t)EERMGetNumberOfGenerators();
-    // EELobbyGetVersion's statements (eesplit.rs composes Version, R6 WON round 35): the text EELobbyToGUIString makes
+    // EELobbyGetVersion's text (eesplit.rs composes Version, R6 WON round 35; the map types' count and the checksum
+    // are ee_game won_glue.rs's since round 46)
     case Op::VersionTextNew: return (intptr_t) NewGUIStringData(StringToWString(std::string(gGameVersion), -1));
-    case Op::VersionChecksum: return (intptr_t)gBinaryChecksum;
     case Op::TransferNew: return (intptr_t) new EELobbyFileTransfer;
     // the transfer's statements eesplit.rs composes
     case Op::TransferRust: return (intptr_t)aTransfer->mRust;

@@ -3189,49 +3189,6 @@ pub(crate) fn utf16le(units: &[u32]) -> Vec<u8> {
     ee_won_net::text::utf16_to_le_bytes(&v)
 }
 
-/// The text callback of [`ee_won_routelogic_conn_request`]: `text`'s unit count, its units written to `units` when
-/// not NULL.
-pub type EeWonRouteConnTextFn = unsafe extern "C" fn(ctx: *mut c_void, text: isize, units: *mut u32) -> usize;
-/// The value callback of [`ee_won_routelogic_conn_request`]: one value's number and bytes, in order.
-pub type EeWonRouteConnValueFn = unsafe extern "C" fn(ctx: *mut c_void, num: i64, bytes: *const u8, length: usize);
-
-/// [`conn_request`] for the drivers (won_routeconn_req_test): whether op `op` with the connection and arguments
-/// `args` (five) is a request the logic makes in Rust; if so its kind to `kind` and each value to `value`. Texts
-/// (`GUIString*`s in the game) are read through `text`.
-///
-/// # Safety
-/// `args` holds five values; the callbacks are callable with `ctx`; `kind` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routelogic_conn_request(
-    op: EeWonRouteLogicOp,
-    args: *const isize,
-    text: EeWonRouteConnTextFn,
-    value: EeWonRouteConnValueFn,
-    ctx: *mut c_void,
-    kind: *mut i32,
-) -> bool {
-    // SAFETY: the caller's contract
-    let g = unsafe { [*args, *args.add(1), *args.add(2), *args.add(3), *args.add(4)] };
-    let read = |p: isize| {
-        // SAFETY: the caller's callback
-        let n = unsafe { text(ctx, p, std::ptr::null_mut()) };
-        let mut v = vec![0u32; n];
-        if n != 0 {
-            // SAFETY: room for `n` units
-            unsafe { text(ctx, p, v.as_mut_ptr()) };
-        }
-        utf16le(&v)
-    };
-    let Some((k, values)) = conn_request(op, g, &read) else { return false };
-    // SAFETY: the caller's contract
-    unsafe { *kind = k };
-    for x in &values {
-        // SAFETY: the caller's callback; the bytes live for the call
-        unsafe { value(ctx, x.num, x.bytes.as_ptr(), x.bytes.len()) };
-    }
-    true
-}
-
 // ---- the C ABI
 
 /// As `ee_won_routelogic_new`, with the model's ops answered by its Rust objects (the game's).

@@ -1,14 +1,18 @@
-//! The Rust objects a C++ reference holds (R6 WON round 34): `HTTPConnection` and `HTTPSession` (WONRouting.h) were
+//! The Rust objects a reference holds (R6 WON round 34): `HTTPConnection` and `HTTPSession` (WONRouting.h) were
 //! C++ classes whose whole state was a Rust object ([`EeWonHttpConn`], [`EeWonHttpSession`], httpengine.rs) and a
-//! lock; they are one C++ `WonRustRef` now, the `RefCount` the ops' completions and the session's map hold, its kind
-//! saying which Rust object it owns. This makes and frees the kind's object for the reference.
+//! lock; they were one C++ `WonRustRef`, the `RefCount` the ops' completions and the session's map hold, its kind
+//! saying which Rust object it owns. Since R6 WON lobby and network round 46 that RefCount is Rust-made ([`RcRef`]:
+//! no vtable, the kind [`EeWonRcKind::RustRef`] after the count, freed by it): the C++ class is gone.
 
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
+use ee_base::plat_sys::thread::imp as plat;
+
 use crate::cppcore::{EeWonCoreHooks, EeWonCoreObject};
 use crate::httpcpp::{ee_won_http_conn_new_core, ee_won_http_session_new_core};
 use crate::httpengine::{ee_won_http_conn_free, ee_won_http_session_free, EeWonHttpConn, EeWonHttpSession};
+use crate::rckind::EeWonRcKind;
 
 /// The kind's Rust object for the C++ reference `obj` (its calls over the core table): an `HTTPConnection`'s
 /// connection (idle, pipelining on) or an `HTTPSession`'s map of connections; null for another kind.
@@ -49,6 +53,81 @@ pub unsafe extern "C" fn ee_won_rustref_free(kind: EeWonCoreObject, p: *mut c_vo
         EeWonCoreObject::HttpConn => unsafe { ee_won_http_conn_free(p.cast::<EeWonHttpConn>()) },
         EeWonCoreObject::HttpSession => unsafe { ee_won_http_session_free(p.cast::<EeWonHttpSession>()) },
         _ => {}
+    }
+}
+
+/// A Rust-made reference (laid out as the C++ `WonRustRef` was, but for its vtable): the RefCount's head, which
+/// object it owns, the object and its lock.
+#[repr(C)]
+struct RcRef {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    which: EeWonCoreObject,
+    imp: *mut c_void,
+    lock: *mut plat::PlatMutex,
+}
+
+/// A new Rust-made reference owning a new object of the kind `which` (`HttpConn` or `HttpSession`), its calls over
+/// the core table; no reference taken yet (a `new` one).
+///
+/// # Safety
+/// `core` is the library's static table.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_rustref_make(which: EeWonCoreObject, core: *const EeWonCoreHooks) -> *mut c_void {
+    let r = Box::into_raw(Box::new(RcRef {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EeWonRcKind::RustRef.raw(),
+        which,
+        imp: null_mut(),
+        // SAFETY: a new platform mutex, destroyed by free_rc
+        lock: unsafe { plat::PlatMutexCreate() },
+    }));
+    // SAFETY: the new reference (the object may lock it: the lock is made first)
+    unsafe {
+        (*r).imp = ee_won_rustref_new(which, r.cast(), (*r).lock.cast(), core);
+    }
+    r.cast()
+}
+
+/// The core table's `new_http_conn`: a new connection's reference (no reference taken yet).
+///
+/// # Safety
+/// The core table is bound.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_rustref_new_conn() -> *mut c_void {
+    let core = crate::cppcore::core().map_or(std::ptr::null(), |c| c as *const EeWonCoreHooks);
+    // SAFETY: the bound table
+    unsafe { ee_won_rustref_make(EeWonCoreObject::HttpConn, core) }
+}
+
+/// The Rust object of the kind `which` a reference made by [`ee_won_rustref_make`] owns (null for another kind).
+///
+/// # Safety
+/// `r` is a live reference [`ee_won_rustref_make`] made.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_rustref_get(r: *mut c_void, which: EeWonCoreObject) -> *mut c_void {
+    // SAFETY: the contract
+    let r = unsafe { &*(r as *const RcRef) };
+    if r.which == which {
+        r.imp
+    } else {
+        null_mut()
+    }
+}
+
+/// A reference [`ee_won_rustref_make`] made, freed at its last reference: its object, then its lock.
+///
+/// # Safety
+/// `p` came from [`ee_won_rustref_make`], not used after.
+pub unsafe fn free_rc(p: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let r = unsafe { Box::from_raw(p as *mut RcRef) };
+    // SAFETY: its object, then its lock
+    unsafe {
+        ee_won_rustref_free(r.which, r.imp);
+        plat::PlatMutexDestroy(r.lock);
     }
 }
 

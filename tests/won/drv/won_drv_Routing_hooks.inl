@@ -58,7 +58,6 @@ inline void* CoreObjectOf(void* inObject,EeWonCoreObject inKind)
 {
     RefCount* r=static_cast<RefCount*>(inObject);
     if (*reinterpret_cast<void**>(r)==NULL) return NULL; // a Rust-made RefCount (a completion, a GUI text or event)
-    if (WonRustRef* x=dynamic_cast<WonRustRef*>(r)) return x->Get(inKind); // the HTTP connections and sessions
     switch(inKind) {
 #define EE_WON_CORE_OF(kind,cls,get) case EeWonCoreObject::kind: { cls* x=dynamic_cast<cls*>(r); return x ? (void*)x->get : NULL; }
     EE_WON_CORE_OF(Op,AsyncOp,GetOpObject())
@@ -73,7 +72,6 @@ inline void* CoreObjectOf(void* inObject,EeWonCoreObject inKind)
     EE_WON_CORE_OF(RouteConn,RoutingConnection,GetRouteObject())
     EE_WON_CORE_OF(AuthCtx,AuthContext,Core())
     EE_WON_CORE_OF(HostOp,RustServerOp,GetRustOp())
-    EE_WON_CORE_OF(Context,ServerContext,GetListObject())
 #include EE_WON_DRV(Routing_CoreObjectOf) // the drivers' classes
 #undef EE_WON_CORE_OF
     default: break;

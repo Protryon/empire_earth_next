@@ -120,7 +120,6 @@ int LobbyDoDialog(Component* inDialog);
 int LobbyMessageBoxYesNo(const GUIString& inTitle, const GUIString& inText, bool inFlag);
 void LobbyMessageBox(const GUIString& inTitle, const GUIString& inText);
 bool LobbyAddComponentLoader(ResourceConfigTable* inCollection, void (*inFunc)(ComponentConfig* inConfig)); // 0x361fb0 (the init ignores the result)
-void LobbySetProductName(const std::wstring& inLoginCommunity, const char* inHashFileListStr);
 }
 
 #endif

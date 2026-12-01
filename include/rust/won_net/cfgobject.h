@@ -54,12 +54,6 @@ enum class EeWonCfgoOp : int32_t {
   ValSetDefault,
   /// `*(SmartPtr<ConfigObject>*)a = (ConfigObject*)b`
   GroupSet,
-  /// `new ConfigParser` (a C++ handle over a new Rust parser)
-  ParserNew,
-  /// `delete p` (a)
-  ParserFree,
-  /// the handle `a`'s Rust parser
-  ParserRust,
   /// the exception record x filled: a the kind (1 ConfigObjectException, 2 FileReaderException), b its flag, c d
   /// its text
   SetExc,

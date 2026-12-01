@@ -1,9 +1,9 @@
 //! `ServerContext` (WONServer/ServerContext.cpp), wholly here: a lock-protected list of server addresses in the
 //! order they are tried. An address joins once (by its six network bytes, `IPAddr::operator==`); a server that
 //! failed moves to the end; the first copy shuffles the list once (the original's `random_shuffle` over the CRT's
-//! `rand()`, the draws handed in). The C++ `ServerContext` is a shim over a [`ServerList`]: it turns `IPAddr` values
-//! into [`Address`] (the sockaddr's 16 bytes, the validity, the remembered host string) and back, and walks the
-//! directory entities itself.
+//! `rand()`, the draws handed in). A `ServerContext` is a Rust-made RefCount over a [`ServerList`] (R6 WON lobby
+//! and network round 46: [`ee_won_ctx_make`]); its callers hand in `IPAddr` values as [`Address`] (the sockaddr's 16
+//! bytes, the validity, the remembered host string).
 //!
 //! Reached by nothing in the game today: every server list is for the WON servers, which are gone.
 
@@ -203,12 +203,53 @@ pub extern "C" fn ee_won_ctx_new() -> *mut ServerList {
     Box::into_raw(Box::new(ServerList::new()))
 }
 
-/// [`ee_won_ctx_new`] for the C++ `ServerContext` `cpp` (its `RefCount*`), which the look-up finds it by (objreg.rs).
+/// A `ServerContext` (R6 WON lobby and network round 46: Rust-made, the C++ class is gone): a RefCount without a
+/// vtable, the kind [`EeWonRcKind::ServerContext`](crate::rckind::EeWonRcKind) after the count, then its list, which the
+/// look-up finds under it (objreg.rs).
+#[repr(C)]
+struct RcContext {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    list: *mut ServerList,
+}
+
+/// `new ServerContext`: a new, empty list's RefCount (no reference taken yet).
 #[no_mangle]
-pub extern "C" fn ee_won_ctx_new_for(cpp: *mut std::ffi::c_void) -> *mut ServerList {
-    let c = ee_won_ctx_new();
-    crate::objreg::enter(cpp, crate::cppcore::EeWonCoreObject::Context, c.cast());
-    c
+pub extern "C" fn ee_won_ctx_make() -> *mut c_void {
+    let list = ee_won_ctx_new();
+    let r = Box::into_raw(Box::new(RcContext {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: crate::rckind::EeWonRcKind::ServerContext.raw(),
+        list,
+    }));
+    crate::objreg::enter(r.cast(), crate::cppcore::EeWonCoreObject::Context, list.cast());
+    r.cast()
+}
+
+/// The list of a `ServerContext` [`ee_won_ctx_make`] made (null for null).
+///
+/// # Safety
+/// `r` is null or a live context [`ee_won_ctx_make`] made.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_ctx_of(r: *mut c_void) -> *mut ServerList {
+    if r.is_null() {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: the contract
+    unsafe { (*(r as *const RcContext)).list }
+}
+
+/// A context [`ee_won_ctx_make`] made, freed at its last reference with its list.
+///
+/// # Safety
+/// `r` came from [`ee_won_ctx_make`], not used after.
+pub unsafe fn free_rc(r: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let b = unsafe { Box::from_raw(r as *mut RcContext) };
+    // SAFETY: its list
+    unsafe { ee_won_ctx_free(b.list) };
 }
 
 /// # Safety
