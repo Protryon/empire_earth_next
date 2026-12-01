@@ -17,11 +17,12 @@ use ee_base::error::checksum::{
     ee_error_checksum_clear, ee_error_checksum_count, ee_error_checksum_entry, ee_error_checksum_push,
     ee_error_checksum_set_verbose, ee_error_checksum_verbose, EeErrorChecksum,
 };
+use ee_base::ustring::{ee_ustring_new_text, ee_ustring_save_file, EeUStringObj};
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
-use super::{h, hp, pa, rec, Owned, O, P};
+use super::{h, hp, pa, Owned, O, P};
 use crate::physics;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
@@ -44,9 +45,11 @@ const PP_STATE_LIMIT: c_ulong = 64 << 20;
 /// The error of a helper not loaded (GetLocalPlayerIndex, GetPlayers).
 const PP_NOT_LOADED: i64 = 13;
 
+/// `&EEPPlayerHelper::mLocalPlayerIndex`: the plain members after the tag and the players' `std::vector` (three
+/// pointers; EESaveLoad.cpp's static_assert).
 pub(super) fn fields<'a>(helper: P) -> &'a mut EePPlayerHelperFields {
     // SAFETY: the helper's plain members, used before the next C++ call that changes them
-    unsafe { &mut *rec(O::PphFields, helper) }
+    unsafe { &mut *((helper + 4 * std::mem::size_of::<P>()) as *mut EePPlayerHelperFields) }
 }
 
 /// `gPhysics`.
@@ -488,15 +491,15 @@ fn load_body(header: P, file: Pf) -> i64 {
 pub extern "C" fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut c_void) -> c_long {
     let (header, file) = (header as P, file as P);
     let memory = Owned::new(O::PsMemFileNew1000, O::PsMemFileDelete);
-    let mut r = h(O::PsSpecOpenAny, file, &[1]);
+    let mut r = Pf(file).open(1);
     if r != PF_OK {
         return r as c_long;
     }
     r = h(O::PsMemFileLoad, memory.0, &[pa(file)]);
     if r == PF_OK {
-        h(O::PsFileCloseAny, file, &[]);
+        Pf(file).close();
         r = ee_gamecpp_hdr_load(header as *mut c_void, memory.0 as *mut c_void) as i64;
-        h(O::PsFileCloseAny, memory.0, &[]);
+        Pf(memory.0).close();
     }
     r as c_long
 }
@@ -788,8 +791,8 @@ pub extern "C" fn ee_gamecpp_pc_load(chunk: *mut c_void, file: *mut c_void) -> c
         let mut value: c_ulong = 0;
         r = file.read_ulong(&mut value);
         if r == PF_OK {
-            // SAFETY: the description's text, live until the next change of the string
-            unsafe { ee_error_checksum_push(set, hp(O::PcUStrText, description.0, &[]) as *const _, value as u32) };
+            // SAFETY: the description's text (a live C++ `UString`), live until the next change of the string
+            unsafe { ee_error_checksum_push(set, (*(description.0 as *const EeUStringObj)).string(), value as u32) };
         }
         i += 1;
     }
@@ -819,7 +822,13 @@ pub extern "C" fn ee_gamecpp_pc_save(chunk: *mut c_void, file: *mut c_void) -> c
         let mut text = vec![0u8; len + 1];
         unsafe { ee_error_checksum_entry(set, i, text.as_mut_ptr() as *mut _, text.len(), &mut value) };
         let text = CStr::from_bytes_until_nul(&text).map(|c| c.as_ptr()).unwrap_or(std::ptr::null());
-        r = h(O::PcSaveText, file.0, &[text as usize as i64]);
+        // SAFETY: a fresh string from the entry's text, saved to the live file and freed
+        r = unsafe {
+            let mut us = EeUStringObj { rec: ee_ustring_new_text(text) };
+            let r = ee_ustring_save_file(us.usc(), file.0 as *mut c_void) as i64;
+            us.free();
+            r
+        };
         if r == PF_OK {
             r = file.write_ulong(value as c_ulong);
         }

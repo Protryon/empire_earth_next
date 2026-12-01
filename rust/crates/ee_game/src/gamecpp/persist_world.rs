@@ -32,7 +32,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use ee_sim::world::view::{ClassView, MapView, WorldRead};
 
 use super::persistent::{after_load, Longs, Pf, PF_BEYOND_END, PF_OK};
-use super::{h, hd, hp, pa, ptr, rec, O, P};
+use super::{h, hd, hp, pa, ptr, O, P};
 
 /// `EEPWorldHelper`'s members from `mTimeOfDay` (+0x1c) to `mUsingCarbon` (+0x3b), in the class's order.
 #[repr(C)]
@@ -67,9 +67,16 @@ fn scenario_of<'a>(helper: P) -> &'a mut P {
     unsafe { &mut *(helper as *mut P).add(1) }
 }
 
+/// `&EEPWorldHelper::mTimeOfDay`: the plain members after the tag and the scenario manager (EESaveLoad.cpp's
+/// static_assert).
 fn fields(helper: P) -> *mut EePWorldHelperFields {
-    // SAFETY: the helper's plain members (one address case)
-    unsafe { rec(O::PwhFields, helper) }
+    (helper + 2 * std::mem::size_of::<P>()) as *mut EePWorldHelperFields
+}
+
+/// `&gWorld.mUnits` (the chain's head: its one member, `mFirst`, is what a unit link's pointer reaches).
+fn chain_head() -> P {
+    let l = ee_sim::world::layout::layout();
+    (l.world_address + l.world_units_first) as P
 }
 
 fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
@@ -142,8 +149,7 @@ fn world_unit(id: c_ulong) -> P {
 }
 
 /// `EEPWorldHelper()`: no teams, improvements, team lock and cheats allowed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pwh_init(helper: *mut c_void) {
+pub(super) fn ee_gamecpp_pwh_init(helper: *mut c_void) {
     let helper = helper as P;
     *scenario_of(helper) = 0;
     super::teams::helper_new(helper);
@@ -160,8 +166,7 @@ pub extern "C" fn ee_gamecpp_pwh_init(helper: *mut c_void) {
 
 /// `EEPWorldHelper(EEWorld&)`: the world's teams, time of day, zoom, speed, limits, victory and cheat settings and id
 /// counters.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void) {
+pub(super) fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void) {
     let (helper, w) = (helper as P, world as P);
     *scenario_of(helper) = 0;
     let f = fields(helper);
@@ -490,29 +495,35 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
         EE_UNITS_WORLD_UNIT_ID => unit_id(u) as i64,
         EE_UNITS_WORLD_CHAIN => {
             let mut n = 0;
-            let mut c = hp(O::PwChainFirst, 0, &[]);
+            let mut c = crate::screens::es_direct::sc_units_first() as P;
             while c != 0 {
                 fill(io, n, c as u64);
                 n += 1;
-                c = hp(O::PwTileNodeNext, c, &[]);
+                // SAFETY: a chained unit's live tile node (`RTSUnitLink`: mNext first)
+                c = unsafe { *(rts(c).mTileNode as *const P) };
             }
             n as i64
         }
         EE_UNITS_WORLD_UNIT => world_unit(io.a as c_ulong) as i64,
         EE_UNITS_WORLD_IN_CHAIN => {
             let node = hp(O::UnTileNode, u, &[]);
-            (node != 0 && (hp(O::PwNodePrev, node, &[]) != 0 || hp(O::PwChainFirst, 0, &[]) == u)) as i64
+            // SAFETY: the unit's live tile node (`RTSUnitLink`: mNext, mPrev)
+            (node != 0 && (unsafe { *(node as *const P).add(1) } != 0 || crate::screens::es_direct::sc_units_first() as P == u))
+                as i64
         }
         EE_UNITS_WORLD_TILE_X => rts(u).mTileX as i64,
         EE_UNITS_WORLD_LINK => {
-            let to = if io.b != 0 { io.b as P } else { hp(O::PwChainHead, 0, &[]) };
+            let to = if io.b != 0 { io.b as P } else { chain_head() };
             h(O::UnLink, u, &[pa(to)]);
             0
         }
         EE_UNITS_WORLD_STEP_LIST | EE_UNITS_WORLD_STEP_SET | EE_UNITS_WORLD_STEP_DROP | EE_UNITS_WORLD_STEP_ADD => {
             step(op, io)
         }
-        EE_UNITS_WORLD_COMPLEX => h(O::PwComplexOfId, 0, &[io.a]),
+        EE_UNITS_WORLD_COMPLEX => {
+            let u = world_unit(io.a as c_ulong);
+            (if u != 0 && rts(u).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT { u } else { 0 }) as i64
+        },
         EE_UNITS_WORLD_FORESTS => {
             let n = h(O::PwForestCount, 0, &[]) as usize;
             let all: Vec<P> = (0..n).map(|i| hp(O::PwForestAt, 0, &[i as i64])).collect();
@@ -621,7 +632,7 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
         // SAFETY: as above
         unsafe { ee_app_active_list(which, ids.as_mut_ptr(), ids.len()) };
         for (i, &id) in ids.iter().enumerate() {
-            let unit = h(O::PwComplexOfSavedId, 0, &[id as i64]);
+            let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
             fill(io, i, unit as u64);
         }
         return ids.len() as i64;
@@ -630,7 +641,7 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
         // the references UpdateActiveUnits keeps: the ops below
         // SAFETY: the list holds `cap` units
         let ids: Vec<u32> =
-            (0..io.cap).map(|i| h(O::PwHandleId, unsafe { *io.list.add(i) } as P, &[]) as u32).collect();
+            (0..io.cap).map(|i| unsafe { crate::rts::units::ee_rts_unit_handle_id(*io.list.add(i) as *const _) }).collect();
         // SAFETY: the ids' copy in
         unsafe { ee_app_active_set_list(which, ids.as_ptr(), ids.len()) };
     } else if op == EE_UNITS_WORLD_STEP_DROP {
@@ -652,11 +663,11 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
 fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     let pl = player(io.a as u64);
     if op == EE_UNITS_WORLD_PLAYER_UNIT {
-        return if pl != 0 { h(O::PwPlayerGetUnit, pl, &[io.b]) } else { 0 };
+        return if pl != 0 { crate::rts::units::player_unit(&mut ee_base::shim::ShimFfi, pl, io.b as c_ulong) as i64 } else { 0 };
     }
     if op == EE_UNITS_WORLD_PLAYER_SET_BUCKET {
         // SAFETY: the list holds the unit
-        h(O::PwPlayerSetBucketFirst, pl, &[io.b, unsafe { *io.list } as i64]);
+        unsafe { (*ee_sim::units::player_objects::buckets_of(pl).add(io.b as usize)).first = *io.list as usize };
         return 0;
     }
     if op == EE_UNITS_WORLD_PLAYER_SET_LIST {
@@ -664,8 +675,8 @@ fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
         let order: Vec<P> = (0..io.cap).map(|i| unsafe { *io.list.add(i) } as P).collect();
         let n = order.len();
         for i in 0..n {
-            h(O::PwUnitSetPrevious, order[i], &[if i > 0 { pa(order[i - 1]) } else { 0 }]);
-            h(O::PwUnitSetNext, order[i], &[if i + 1 < n { pa(order[i + 1]) } else { 0 }]);
+            rts(order[i]).mPrevious = if i > 0 { order[i - 1] } else { 0 } as *mut _;
+            rts(order[i]).mNext = if i + 1 < n { order[i + 1] } else { 0 } as *mut _;
         }
         let ends = pobj(pl);
         ends.mFirstUnit = if n == 0 { 0 } else { order[0] } as *mut _;
@@ -720,7 +731,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
         let mut u = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
-            let queues = if cx != 0 { h(O::PwCxGoalQueueCount, cx, &[]) } else { 0 };
+            let queues = if cx != 0 { h(O::CxNumGoalQueues, cx, &[]) } else { 0 };
             for q in 0..queues {
                 let goals = h(O::FxQueueGoalCount, cx, &[q]);
                 for g in 0..goals {
@@ -814,7 +825,7 @@ pub extern "C" fn ee_gamecpp_find_loaded_ghost_unit(id: c_ulong) -> *mut c_void 
     // reads its terrain), as MoveTo sets it without adding the unit to the tile
     if !g.is_complex && map() != 0 {
         let tile = hp(O::MapTile, 0, &[g.tile_x as i64, g.tile_y as i64]);
-        h(O::PwUnitSetTile, unit, &[pa(tile)]);
+        rts(unit).mTile = tile as *mut _;
     }
     if g.resource_type != c_ulong::MAX {
         // 0.272

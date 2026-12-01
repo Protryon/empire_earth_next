@@ -1342,8 +1342,6 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
 #include "lle/FSChunk.h"          // FSPersistentList
 #include "ee/EEPChecksum.h"
 #include "ee/EEPPlayerHelper.h"
-#include "ee/EEPWorldHelper.h"
-#include "ee/EEPMultiplayerHelper.h"
 #include "ee/EEPersistentTemplates.h"
 
 #include "ee/EEGlobalStorage.h"
@@ -1665,19 +1663,13 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PersistChecksum: FSPersistentList::RegisterPersistent(new EEPChecksum(true));
         break;
-    case O::PersistGeneric2: FSPersistentList::RegisterPersistent(new EEPTGeneric<unsigned long>(2));
+    case O::PersistRegister: FSPersistentList::RegisterPersistent((void*)p);   // a prototype Rust allocated (gamecpp persistent.rs)
         break;
     case O::PersistMap: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEMap>(4));
-        break;
-    case O::PersistPoint3: FSPersistentList::RegisterPersistent(new EEPTRestorable<GE3DPoint>(GE3DPoint(), 3));
         break;
     case O::PersistPlayers: FSPersistentList::RegisterPersistent(new EEPPlayerHelper);
         break;
     case O::PersistScenario: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEScenarioManager>(6));
-        break;
-    case O::PersistWorld: FSPersistentList::RegisterPersistent(new EEPWorldHelper);
-        break;
-    case O::PersistMultiplayer: FSPersistentList::RegisterPersistent(new EEPMultiplayerHelper);
         break;
     case O::PersistEffects: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEffectManager>(0xa));
         break;

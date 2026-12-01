@@ -1247,7 +1247,7 @@ static UNBORN: std::sync::Mutex<Vec<P>> = std::sync::Mutex::new(Vec::new());
 
 /// The active lists' reference changes (ee_sim app active.rs), applied to the unit of the id as each is made.
 fn active_refs(id: u32, delta: i32) {
-    let cx = hp(O::PwComplexOfSavedId, 0, &[i64::from(id)]);
+    let cx = crate::rts::units::ee_rts_unit_resolve(id) as P;
     for _ in 0..delta.max(0) {
         h(O::CgUnitReference, cx, &[]);
     }

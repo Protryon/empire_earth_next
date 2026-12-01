@@ -886,7 +886,7 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
         h(O::CalamityDump, 0, &[file as i64]);
         h(O::ContagionDump, 0, &[file as i64]);
     }
-    let mut unit = gc::hp(gc::O::PwChainFirst, 0, &[]);
+    let mut unit = crate::screens::es_direct::sc_units_first() as gc::P;
     while unit != 0 {
         h(O::UnitDump, unit, &[file as i64, flags as i64]);
         unit = hp(O::UnitNext, unit, &[]);
@@ -950,7 +950,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: c_ulong) -> c_ulong {
     }
     let unit_flags = flags & !3;
     if unit_flags & (0x20 | 8) != 0 {
-        let mut unit = gc::hp(gc::O::PwChainFirst, 0, &[]);
+        let mut unit = crate::screens::es_direct::sc_units_first() as gc::P;
         while unit != 0 {
             add(&mut sum, h(O::UnitChecksum, unit, &[unit_flags as i64]));
             unit = hp(O::UnitNext, unit, &[]);
@@ -1109,7 +1109,7 @@ impl ee_sim::units::tick::TickHost for UnitTick {
         }
     }
     fn step(&mut self, _index: u32, id: u32) {
-        let unit = gc::hp(gc::O::PwComplexOfSavedId, 0, &[i64::from(id)]); // the stepped list's unit
+        let unit = crate::rts::units::ee_rts_unit_resolve(id) as gc::P; // the stepped list's unit
         crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
         h(O::UnitStep, unit, &[]);
         ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
