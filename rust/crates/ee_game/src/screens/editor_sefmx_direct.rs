@@ -12,7 +12,6 @@ use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::labelobj::EeUiLabelCall as L;
 use ee_ui::managerobj::EeUiManagerCall;
-use ee_ui::obj::EeUiOp;
 
 use crate::gamecpp::globals::{get, set};
 use crate::screens::editor_form::*;
@@ -36,6 +35,47 @@ fn fields(c: Cpp, set: impl FnOnce(&mut ee_ui::controlobj::EeUiControlFields)) {
 pub(crate) fn ge_text(text: usize) -> *mut ee_render::ge::smallobj::EeGeText {
     // SAFETY: a live GEText (its head's Rust text)
     unsafe { ee_render::ge::cppobj::plain::<ee_render::ge::smallobj::EeGeText>(text) }
+}
+
+/// The kind's override of the once-virtual member `slot` (`UIControl::KindVirt`): false when the toolkit class's body
+/// runs (or `c` is no control).
+fn kind_virt(c: Cpp, slot: ee_ui::controlobj::EeUiControlSlot, a: isize) -> bool {
+    let r = direct::fields(c);
+    // SAFETY: the live control's record
+    !r.is_null() && unsafe { ee_ui::controlobj::ee_ui_control_kind_virt(r, c, slot, a) }
+}
+
+/// `SetDirty(true)`: the kind's override, else UIControl's.
+fn set_dirty(c: Cpp) {
+    if !kind_virt(c, ee_ui::controlobj::EeUiControlSlot::SetDirty, 1) {
+        direct::control_call(c, EeUiControlCall::SetDirty, 1, 0);
+    }
+}
+
+/// The radio button's `Check()`: the kind's override, else UIRadioButton's.
+pub(crate) fn radio_check(c: Cpp) {
+    if !kind_virt(c, ee_ui::controlobj::EeUiControlSlot::Check, 0) {
+        direct::button_call(c, B::RadioCheck, 0, 0);
+    }
+}
+
+/// The base class's once-virtual member `slot` of the form (`UIForm::FormBase`), as the `int32_t` the statement
+/// answers.
+fn form_base(form: Cpp, slot: ee_ui::formobj::EeUiFormSlot) -> i32 {
+    let o = direct::find(direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
+    // SAFETY: the live form's Rust object
+    (unsafe { ee_ui::formobj::ee_ui_form_base(o, slot, 0, 0, core::ptr::null_mut()) }) as c_long as i32
+}
+
+/// The hot key's event `which` set (`SetDoublePressedEvent` 0, `SetJustPressedEvent` 1, `SetPressedEvent` 2,
+/// `SetJustUnpressedEvent` 3).
+fn hot_key(key: usize, which: isize, event: usize) {
+    use ee_ui::hotkeyobj::{ee_ui_hotkey_call, EeUiHotKeyCall, EeUiHotKeyFields};
+    let r = direct::find(direct::Kind::HotKey, key as *const c_void) as *mut EeUiHotKeyFields;
+    if !r.is_null() {
+        // SAFETY: a live hot key record
+        unsafe { ee_ui_hotkey_call(r, EeUiHotKeyCall::SetEvent, which, event as isize) };
+    }
 }
 
 /// `gUIManager`.
@@ -88,9 +128,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SEFMX_SET_TRIGGER => {
             direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as c_ulong as isize, p[2] as isize);
         }
-        EE_SCREENS_SEFMX_SET_DIRTY => {
-            direct::control_virtual(c, EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
-        }
+        EE_SCREENS_SEFMX_SET_DIRTY => set_dirty(c),
         EE_SCREENS_SEFMX_LABEL_ALIGN => {
             direct::label_call(c, L::SetAlignment, i[0] as c_ulong as isize, 0);
         }
@@ -100,9 +138,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SEFMX_CHECK_SET => {
             direct::button_call(c, B::CheckSetChecked, 1, 0);
         }
-        EE_SCREENS_SEFMX_RADIO_CHECK => {
-            direct::control_virtual(c, EeUiOp::RadioCheck, 0, 0, &mut [0.0; 4]);
-        }
+        EE_SCREENS_SEFMX_RADIO_CHECK => radio_check(c),
         EE_SCREENS_SEFMX_CHECK_DIRECT => {
             use crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT;
             // SAFETY: no floats
@@ -116,7 +152,32 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
                 )
             };
         }
-        // ---- the events
+        EE_SCREENS_SEFMX_FORM_OPEN => {
+            form_base(form, ee_ui::formobj::EeUiFormSlot::Open);
+        }
+        EE_SCREENS_SEFMX_FORM_CLOSE => {
+            form_base(form, ee_ui::formobj::EeUiFormSlot::Close);
+        }
+        EE_SCREENS_SEFMX_BASE_COPY_DATA => return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::CopyData)),
+        EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD => {
+            return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::UpdateKeyboard));
+        }
+        EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE => return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::UpdateMouse)),
+        EE_SCREENS_SEFMX_FORM_RUST => {
+            return Some(out(i, crate::screens::editor_form_ffi::editor_rust() as usize));
+        }
+        // ---- the hot keys
+        EE_SCREENS_SEFMX_NEW_HOT_KEY => return Some(out(i, direct::hot_key_new() as usize)),
+        EE_SCREENS_SEFMX_HOT_KEY_JUST_PRESSED => hot_key(p[0], 1, p[1]),
+        EE_SCREENS_SEFMX_HOT_KEY_PRESSED => hot_key(p[0], 2, p[2]),
+        EE_SCREENS_SEFMX_HOT_KEY_JUST_UNPRESSED => hot_key(p[0], 3, p[2]),
+        EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY => {
+            direct::form_call(form, EeUiFormCall::AddHotKey, p[0] as isize, 0);
+        }
+        // ---- the events and actions
+        EE_SCREENS_SEFMX_SEE_EVENT => return Some(out(i, see_on(i[0] as u32, p[2]))),
+        EE_SCREENS_SEFMX_DEREF_ACTION => Ffi.action_dereference(p[0]),
+        EE_SCREENS_SEFMX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(p[0] as *mut c_void),
         EE_SCREENS_SEFMX_SCREEN_EVENT => return Some(out(i, Ffi.screen_event_new(i[0] as u32))),
         EE_SCREENS_SEFMX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
         // ---- the form
@@ -425,6 +486,138 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEUNX_R_PRESSED => return Some(Ffi.mouse_right_just_pressed() as i32),
         EE_SCREENS_SEUNX_R_RELEASED => return Some(Ffi.mouse_right_just_unpressed() as i32),
         EE_SCREENS_SEUNX_GET_UNIT => slot(Ffi.world_unit(i[0] as u32 as u64)),
+        EE_SCREENS_SEUNX_PLAYER => slot(crate::gamecpp::records::g_player(i[0] as c_ulong as usize) as usize),
+        _ => return None,
+    }
+    Some(0)
+}
+
+/// `new EESEERust(kind, object)`: a Rust event of `kind` on `object`, wrapped.
+fn see_on(kind: u32, object: usize) -> usize {
+    let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, object as *mut c_void);
+    // SAFETY: a new Rust event, owned by the wrapper made
+    unsafe { sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize }
+}
+
+/// The radio button's label (`GetTextLabel()`).
+fn radio_label(radio: Cpp) -> Cpp {
+    direct::button_call(radio, B::TextLabel, 0, 0).unwrap_or(0) as Cpp
+}
+
+/// The terrain tab's host ops and statements answered in Rust (were `ee_screenscpp_setnx` cases: p0 the control or
+/// the made object's out slot, p1 the form, the object or a control, p2 a second one); None for the C++ host's.
+pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+    use crate::screens::editor_events::{EE_SCREENS_SEE_TERRAIN_COLOR, EE_SCREENS_SEE_TERRAIN_TYPE};
+    use crate::screens::editor_setnx::*;
+    use crate::screens::editor_terrain::*;
+    // SAFETY: p0 the statement's out slot where named
+    let slot = |v: usize| unsafe { *(p[0] as *mut usize) = v };
+    let o = p[1] as Cpp;
+    let selection_changed = ee_ui::ids::UIControlTriggerID::kControlTriggerSelectionChanged as isize;
+    let add = |control: usize, group: isize| {
+        direct::form_call(p[1] as Cpp, EeUiFormCall::AddControl, control as isize, group);
+    };
+    match op {
+        // ---- the host ops (p0 the control)
+        EE_SCREENS_SETN_OP_ADD => add(p[0], i[0] as c_ulong as isize),
+        EE_SCREENS_SETN_OP_FIRE => {
+            direct::control_call(p[0] as Cpp, EeUiControlCall::FireTrigger, selection_changed, 0);
+        }
+        EE_SCREENS_SETN_OP_DIRTY => set_dirty(p[0] as Cpp),
+        // ---- the statements
+        EE_SCREENS_SETNX_FONT_HEIGHT => {
+            return Some(crate::screens::editor_hosts::font_height(get!(gSeplScreenFont)) as i32);
+        }
+        EE_SCREENS_SETNX_LABEL_BG => direct::control_set_bg(radio_label(o), false, [0.4, 0.0, 0.0, 0.0]),
+        EE_SCREENS_SETNX_LABEL_TRANSPARENT => {
+            let t = direct::label_call(radio_label(o), L::Text, 0, 0).unwrap_or(0) as usize;
+            // SAFETY: the label's live text
+            unsafe { ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(t), true) }
+        }
+        EE_SCREENS_SETNX_LABEL_YELLOW => {
+            text_fg(direct::label_call(radio_label(o), L::Text, 0, 0).unwrap_or(0) as usize, [f[0], f[1], f[2]])
+        }
+        EE_SCREENS_SETNX_RADIO_CONTROL
+        | EE_SCREENS_SETNX_TYPE_CONTROL
+        | EE_SCREENS_SETNX_COLOR_CONTROL
+        | EE_SCREENS_SETNX_UIBITMAP_CONTROL => slot(p[1]),
+        EE_SCREENS_SETNX_TYPE_EVENT => slot(see_on(EE_SCREENS_SEE_TERRAIN_TYPE, p[1])),
+        EE_SCREENS_SETNX_COLOR_EVENT => slot(see_on(EE_SCREENS_SEE_TERRAIN_COLOR, p[1])),
+        EE_SCREENS_SETNX_TYPE_TRIGGER | EE_SCREENS_SETNX_COLOR_TRIGGER => {
+            direct::control_call(o, EeUiControlCall::SetTrigger, selection_changed, p[2] as isize);
+        }
+        EE_SCREENS_SETNX_EVENT_RELEASE => Ffi.event_dereference(p[1]),
+        EE_SCREENS_SETNX_TYPE_BG | EE_SCREENS_SETNX_COLOR_BG => {
+            direct::control_set_bg(o, false, [0.4, 0.0, 0.0, 0.0])
+        }
+        EE_SCREENS_SETNX_TYPE_ADD
+        | EE_SCREENS_SETNX_COLOR_ADD
+        | EE_SCREENS_SETNX_ADD_CONTROL
+        | EE_SCREENS_SETNX_UIBITMAP_ADD => add(p[2], 3),
+        EE_SCREENS_SETNX_LOAD_PREVIEWS => crate::gamecpp::db_media::ee_gamecpp_db_terrain_previews(true),
+        EE_SCREENS_SETNX_RELEASE_PREVIEWS => crate::gamecpp::db_media::ee_gamecpp_db_terrain_previews(false),
+        EE_SCREENS_SETNX_PAINT_CENTERED => {
+            use crate::screens::shells_paint::EE_SCREENS_SKOP_PAINT_SET_CENTERED;
+            shell_op(p[1], EE_SCREENS_SKOP_PAINT_SET_CENTERED, (i[0] != 0) as i64);
+        }
+        _ => return None,
+    }
+    Some(0)
+}
+
+/// The map tab's statements answered in Rust (were `ee_screenscpp_sempx` cases: p0 the control, p1 the form; a made
+/// or found object's handle into i0 and i1); None for the C++ host's.
+pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
+    use crate::screens::editor_tabsx::{
+        EE_SCREENS_SEMPX_FILE_COMBO_HELP, EE_SCREENS_SEMPX_FONT_HEIGHT, EE_SCREENS_SEMPX_RADIO_LABEL,
+    };
+    match op {
+        EE_SCREENS_SEMPX_FONT_HEIGHT => {
+            Some(crate::screens::editor_hosts::font_height(get!(gSeplScreenFont)) as c_ulong as i32)
+        }
+        EE_SCREENS_SEMPX_RADIO_LABEL => Some(out(i, radio_label(p[0] as Cpp) as usize)),
+        EE_SCREENS_SEMPX_FILE_COMBO_HELP => {
+            let id = ee_base::string_ids::IDS_ELEVATION_FILE_TO_USE_WITH_BLANK as c_ulong;
+            fields(p[0] as Cpp, |r| r.mStringTableID = id);
+            Some(0)
+        }
+        _ => None,
+    }
+}
+
+/// The shared maker's statements answered in Rust (were `ee_screenscpp_sepx` cases: p0 the control or the action, p1
+/// a label, a control or an event; a made object's handle into i0 and i1); None for the C++ host's.
+pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
+    use crate::screens::editor_sepl::*;
+    use crate::screens::editor_seplx::*;
+    let c = p[0] as Cpp;
+    match op {
+        EE_SCREENS_SEPX_EVENT_START_EPOCH => {
+            return Some(out(i, see_on(crate::screens::editor_events::EE_SCREENS_SEE_START_EPOCH, p[1])));
+        }
+        EE_SCREENS_SEPX_EVENT_DISPLAY_EPOCH => {
+            let e = Ffi.screen_event_new(crate::screens::scenario_editor::EE_SCREENS_SE_DISPLAY_EPOCH);
+            return Some(out(i, e));
+        }
+        EE_SCREENS_SEPX_EVENT_SCREEN => return Some(out(i, Ffi.screen_event_new(i[0] as u32))),
+        EE_SCREENS_SEPX_SET_TRIGGER => {
+            direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as c_ulong as isize, p[1] as isize);
+        }
+        EE_SCREENS_SEPX_EVENT_RELEASE => Ffi.event_dereference(p[1]),
+        EE_SCREENS_SEPX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(p[0] as *mut c_void),
+        EE_SCREENS_SEPX_ACTION_RELEASE => Ffi.action_dereference(p[0]),
+        EE_SCREENS_SEPX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
+        EE_SCREENS_SEPX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(get!(gMiniMap)),
+        EE_SCREENS_SEPX_FONT_HEIGHT => {
+            let font = crate::screens::editor_shells::sepl_font(i[0] as u32);
+            return Some(crate::screens::editor_hosts::font_height(font as *mut c_void) as i32);
+        }
+        EE_SCREENS_SEPX_SCREEN_FONT => return Some(out(i, get!(gSeplScreenFont) as usize)),
+        EE_SCREENS_SEPX_SET_SCREEN_FONT => set!(gSeplScreenFont, p[0] as *mut c_void),
+        EE_SCREENS_SEPX_BRUSH_SIZE => {
+            return Some(shell_op(p[0], crate::screens::shells::EE_SCREENS_SKOP_BRUSH_SIZE, 0) as i32);
+        }
+        EE_SCREENS_SEPX_CIV_COUNT => return Some(ee_sim::tech::civ::ee_tech_civ_civilization_count() as i32),
         _ => return None,
     }
     Some(0)
