@@ -280,7 +280,13 @@ unsafe fn preload_post(message: c_ulong, player: u64, value: c_long) {
     unsafe {
         let id = (*crate::world::player_fields::rts_of(player)).mPlayerID as c_long;
         let thread = *(std::ptr::addr_of!(sys::DATA_PRELOADING).read() as *const *const ee_base::ts::EeTsThread);
-        ee_base::ts::ee_ts_thread_post(thread, message, id as isize as *mut c_void, value as isize as *mut c_void, true);
+        ee_base::ts::ee_ts_thread_post(
+            thread,
+            message,
+            id as isize as *mut c_void,
+            value as isize as *mut c_void,
+            true,
+        );
     }
 }
 
@@ -315,6 +321,12 @@ fn continent_by_id(id: u16) -> i64 {
         r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0)
             as i64
     })
+}
+
+/// `gWorld.GetResourceUsers(unit)` (`EEWorld`'s resource users, delta 0: gamecpp world.rs)
+pub(crate) fn resource_users(unit: u64) -> i32 {
+    // SAFETY: the one world, a live unit
+    unsafe { sys::gamecpp_world_resource_users(p(crate::world::layout::layout().world_address), p(unit), 0) as i32 }
 }
 
 /// `EEUnitBehavior::sTable[i]` (ee_data's unit behaviours list)
@@ -1014,8 +1026,11 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 let effect = links.mShotEffect as u64;
                 i64::from(
                     effect != 0
-                        && (*at::<ee_data::tables::EeDataGraphicEffectFields>(effect, layout.graphic_effect_fields as usize))
-                            .mKind as i64
+                        && (*at::<ee_data::tables::EeDataGraphicEffectFields>(
+                            effect,
+                            layout.graphic_effect_fields as usize,
+                        ))
+                        .mKind as i64
                             == crate::game_ids::EEEffectKind::kEffect3DTracers as i64,
                 )
             }
@@ -1390,7 +1405,9 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> 
                 sys::physics_queue_unit_swap(p(physics()), p(a), p(b));
                 0
             }
-            EE_UNITS_UB_WAYPOINT_COUNT => crate::units::waypoints::ee_units_waypoints_len(waypoints(a)) as c_long as i64,
+            EE_UNITS_UB_WAYPOINT_COUNT => {
+                crate::units::waypoints::ee_units_waypoints_len(waypoints(a)) as c_long as i64
+            }
             // the goals' casts and reads (goal_obj.rs, goal_calls.rs)
             EE_UNITS_UB_CALAMITY_GOAL => goal_cast(state(a), K::kGoalCastCalamity) as i64,
             EE_UNITS_UB_GATHER_GOAL => goal_cast(a, K::kGoalGather) as i64,
@@ -1411,11 +1428,13 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> 
             EE_UNITS_UB_LINE_OF_SIGHT => {
                 i64::from(((*crate::units::rec::stats(a)).mLineOfSight + (*cx(a)).mSight).to_bits())
             }
-            EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS => (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>(
-                a,
-                crate::world::layout::layout().stats_fields as usize,
-            ))
-            .mMaxHitPoints as i64,
+            EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS => {
+                (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>(
+                    a,
+                    crate::world::layout::layout().stats_fields as usize,
+                ))
+                .mMaxHitPoints as i64
+            }
             EE_UNITS_UB_BUILD_QUEUE_SIZE => (*cx(a)).mBuildQueue.mCount as c_ulong as i64,
             EE_UNITS_UB_NUM_CARGO => (*cx(a)).mCargo.mCount as c_ulong as i64,
             // an EECivilization is its record: the bought upgrades
@@ -1438,12 +1457,18 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> 
             }
             // gPhysics->mRandom.Generate() as bits
             EE_UNITS_UB_RANDOM_GENERATE => i64::from(crate::units::uc_view::physics_generate().to_bits()),
-            EE_UNITS_UB_HAS_DAMAGE_EFFECT => i64::from(!(*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(a, crate::world::layout::layout().class_links as usize)).mDamageEffect.is_null()),
+            EE_UNITS_UB_HAS_DAMAGE_EFFECT => i64::from(
+                !(*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(
+                    a,
+                    crate::world::layout::layout().class_links as usize,
+                ))
+                .mDamageEffect
+                .is_null(),
+            ),
             _ => return None,
         })
     }
 }
-
 
 /// The answer of `ee_units_sr_host`'s statement `op` (None: the C++ host answers it; the target searches'
 /// EEFOFindNewTargetNearOldTarget.cpp): the statements whose callee is Rust (units round 21), each the original's.
@@ -1536,6 +1561,112 @@ pub(crate) unsafe fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) ->
             }
             EE_UNITS_SR_RANGE => {
                 f[0] = stats(unit).mRange;
+                0
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// The answer of `ee_units_uu_host_world`'s question `which` (None: the C++ switch answers it;
+/// EEFOFindNewTargetNearOldTarget.cpp): the ones whose callee is Rust (units round 21), each the original statement.
+///
+/// # Safety
+/// As the host's: the handles live objects of the question's kinds.
+pub(crate) unsafe fn uu_world(which: i32, a: u64, b: u64, x: i32, y: i32) -> Option<u64> {
+    // SAFETY: the host's contract: each statement on live objects, as its C++ did
+    unsafe {
+        let body = |what: i32, u: u64, p1: i64, p2: i64, p3: i64| {
+            crate::units::cu_body::game::ee_units_cu_body(what, p(u), p1, p2, p3);
+            0
+        };
+        Some(match which {
+            // player a's CanProduce(class b's technology, 0x20, 1, true, 3, NULL)
+            4 => u64::from(crate::units::player_kind::ee_units_player_can_produce(
+                p(a),
+                (*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
+                    b,
+                    crate::world::layout::layout().unit_class_fields as usize,
+                ))
+                .mTechnology,
+                0x20,
+                1,
+                true,
+                3,
+                null_mut(),
+            )),
+            // a's player's mSavedGroups.Reset(x, y)
+            15 => {
+                crate::units::player_stats::player_record((*rts(a)).mPlayer as u64, 1, x as i64, y as i64);
+                0
+            }
+            // StartAction(kActionIdle), the class's ActionChanged(a)
+            23 => body(
+                crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
+                a,
+                crate::unit_ids::EEUnitActionID::kActionIdle as c_long as i64,
+                0,
+                0,
+            ),
+            24 => {
+                crate::units::uck_kinds::game::ee_units_uck_call(
+                    crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
+                    (*uf(a)).mUnitClass as *mut c_void,
+                    p(a),
+                    0,
+                    0,
+                    0,
+                    0.0,
+                );
+                0
+            }
+            // Kill(), the player's KillUnit(a, false)
+            32 => {
+                crate::units::unit_calls::game::ee_units_unit_call(
+                    crate::units::unit_calls::EE_UNITS_VC_KILL,
+                    p(a),
+                    0,
+                    0,
+                    0,
+                    0,
+                );
+                0
+            }
+            33 => {
+                sys::rts_player_kill_unit((*rts(a)).mPlayer.cast(), p(a), false);
+                0
+            }
+            // SetHitPoints(x), SetBuilt(1, 0, 1)
+            45 => {
+                crate::units::eu_body::game::ee_units_eu_body(
+                    crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
+                    p(a),
+                    x as c_long as i64,
+                    0,
+                    0,
+                );
+                0
+            }
+            52 => body(crate::units::cu_body::EE_UNITS_CU_DO_SET_BUILT, a, 1, 0, 1),
+            // the player's construction sites: a added once
+            50 => {
+                use crate::units::player_lists::{ee_units_lists_add, ee_units_lists_has, EE_UNITS_LISTS_SITES};
+                let lists = (*crate::units::player_objects::objects_of((*rts(a)).mPlayer as u64)).mLists;
+                if !ee_units_lists_has(lists, EE_UNITS_LISTS_SITES, a) {
+                    ee_units_lists_add(lists, EE_UNITS_LISTS_SITES, a);
+                }
+                0
+            }
+            // EECreateSpaceWallEnergyWall(a) (uu_body.rs)
+            54 => {
+                crate::units::uu_body::game::ee_units_ub_body(
+                    crate::units::uu_body::EE_UNITS_UB_DO_SPACE_ENERGY_WALL,
+                    a,
+                    0,
+                    0,
+                    0,
+                    0,
+                );
                 0
             }
             _ => return None,
