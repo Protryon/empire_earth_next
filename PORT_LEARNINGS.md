@@ -44924,3 +44924,12 @@ WindowManager.cpp (806 lines): the window manager's decoder and font ops and its
   re-export of `EE_WON_TEXT_ITEM_TEXT_AT` private; fork A's ctlgame.rs used it, so the merged tip's cargo build
   failed (E0603) while build.py's log only lost its `exe:` lines and the sims ran the previous exe. Check the
   builds' `exe: ok` lines before reading any run after a merge.
+
+## LLE/UI round 10: UIManager folded, UIBackground and UIForm by kind, UIEntity started, Graphics Engine.cpp gone (branch rust-lleui10, forks rust-lleui10-a to -d, 2026-11-30)
+
+- A class rename moves a global's mangled name: folding EEUIManager into UIManager turned `gUIManager` into `?gUIManager@@3PEAVUIManager@@EA`. The harness finds it by that name (fulllink_locator.py, game_session.py, presentation_bridge.py, selftest_inproc.py) and ee_game globals.rs declares it: grep tools/ and rust/ for the old mangled name in the same commit.
+- Golden drivers record virtual round trips: when a family's slots become a Rust kind match, the C++ test driver's subclasses no longer answer them, and the goldens differ. Under `cfg(test)` the Rust objects still make the old calls (fork C, the background and form goldens); the game build dispatches by kind.
+- A kind tag needs no new bytes when the record has tail padding: the control kind is a u8 in EeUiControlFields' padding, so no record moved.
+- A shell that overrides a base member without `virtual` in its own declaration still overrides when the base's is virtual: dropping the base's `virtual` silently stops the override. Five such members (Check, UnCheck, ChangeSelection, ChangeRange, ProcessEnterKey) now ask the game's kind match.
+- A fork's Python write with newline='' on an LF file can turn it CRLF (gamecpp/mod.rs, a whole-file conflict on the next merge): check `git diff --stat` for whole-file rewrites before committing; resolve such a conflict by normalising the side to LF and `git merge-file`.
+- Moving a file's C++ is not deleting it: Graphics Engine.cpp's hosts that `new` or `Dereference` GE classes (UReferenceCounter's virtual destructor) moved to User Interface.cpp; they go only with the UReferenceCounter family.
