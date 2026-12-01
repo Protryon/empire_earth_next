@@ -172,7 +172,13 @@ fn screen_list(which: i32) -> usize {
     if form_id(form) != forms[w] || controls[w] >= control_count(form) {
         return 0;
     }
-    h(O::ListOf, control(form, controls[w]), &[]) as usize
+    // dynamic_cast<UILBString*> by the control's kind (a primary base: the same address)
+    let c = control(form, controls[w]);
+    if ee_ui::direct::control_is(c as *mut std::ffi::c_void, ee_ui::controlobj::EeUiControlKind::LBString) {
+        c
+    } else {
+        0
+    }
 }
 
 /// A screen's list's lines and selection (the campaign's list: the selection only when the list gives one; the file
@@ -387,7 +393,15 @@ pub fn flare(player: c_ulong) -> EeSimDriverSpot {
             .map(|a| a as usize)
             .collect();
     for &a in &allies {
-        gc::h(gc::O::PlFlareReceived, a, &[human as i64, x as i64, y as i64]);
+        // SAFETY: two live players
+        unsafe {
+            ee_sim::units::player_kind::ee_units_player_flare_received(
+                a as *mut std::ffi::c_void,
+                human as *mut std::ffi::c_void,
+                x as std::ffi::c_long,
+                y as std::ffi::c_long,
+            )
+        };
     }
     EeSimDriverSpot { found: true, x, y, count: allies.len() as c_ulong }
 }
@@ -400,7 +414,7 @@ pub fn volcano(player: c_ulong) -> EeSimDriverSpot {
     }
     let x = (crate::gamecpp::records::rts(spot).mTileX as i64) as c_long + 6;
     let y = (crate::gamecpp::records::rts(spot).mTileY as i64) as c_long + 6;
-    let manager = gc::hp(gc::O::CalamityManager, 0, &[]);
+    let manager = gc::calamity_objects::calamity_manager();
     let cast =
         gc::calamity_objects::ee_gamecpp_calamity_create(manager as *mut c_void, 1, 9, 0xffff_ffff, 0, x, y, player);
     EeSimDriverSpot { found: true, x, y, count: if cast { 1 } else { 0 } }

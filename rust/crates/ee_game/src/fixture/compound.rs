@@ -13,7 +13,17 @@ use crate::sim_driver::sed_host::{self as sed, EeSimDriverSed as E};
 use crate::sim_driver::sim_ops::{self as sim, EeSimDriverSim as S};
 
 use ee_base::plat_core::time::{PlatSimGetTimeFactor, PlatTimeMilliseconds};
+use ee_ui::controlobj::EeUiControlKind as K;
 use ee_ui::direct as ui;
+
+/// `dynamic_cast<T*>(control)` for `class`'s `T` (each a primary base chain: the same address), by the kind.
+fn as_kind(control: u64, class: K) -> u64 {
+    if ui::control_is(control as usize as *mut c_void, class) {
+        control
+    } else {
+        0
+    }
+}
 use ee_ui::managerobj::EeUiManagerCall as M;
 use std::ffi::{c_long, c_ulong, c_void};
 use std::ptr::null_mut as null;
@@ -166,8 +176,8 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             } else {
                 c.i[1] = i64::from(sim_go(S::ControlTriggerEvent, control, &[TRIGGER_EVENT]) != 0);
                 let combo = sim_go(S::ComboOf, control, &[]) as u64;
-                let check = if combo == 0 { go(Op::FxAsCheck, control, &[]) as u64 } else { 0 };
-                let list = if combo == 0 && check == 0 { sim_go(S::ListOf, control, &[]) as u64 } else { 0 };
+                let check = if combo == 0 { as_kind(control, K::CheckBox) } else { 0 };
+                let list = if combo == 0 && check == 0 { as_kind(control, K::LBString) } else { 0 };
                 if combo != 0 {
                     c.i[2] = selection(S::ComboSelection, combo);
                     let box_ = sim_go(S::ComboList, combo, &[]) as u64;
@@ -211,7 +221,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             }
         }
         Op::CheckSet => {
-            let check = go(Op::FxAsCheck, control_of(c.h, i[0]), &[]) as u64;
+            let check = as_kind(control_of(c.h, i[0]), K::CheckBox);
             if check != 0 {
                 sed_go(E::CheckSetChecked, check, &[i[1]]);
             }
@@ -226,7 +236,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             (edit != 0) as i64
         }
         Op::ListSelect => {
-            let list = sim_go(S::ListOf, control_of(c.h, i[0]), &[]) as u64;
+            let list = as_kind(control_of(c.h, i[0]), K::LBString);
             if list == 0 || (i[1] as u32 as i64) >= sim_go(S::ListLineCount, list, &[]) {
                 0
             } else {
@@ -320,7 +330,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             let form = go(Op::FxCurrentForm, 0, &[]) as u64;
             let count = if form != 0 { sim_go(S::FormControlCount, form, &[]) } else { 0 };
             for k in 0..count {
-                let button = go(Op::FxAsStatusButton, sim_go(S::FormControl, form, &[k]) as u64, &[]) as u64;
+                let button = as_kind(sim_go(S::FormControl, form, &[k]) as u64, K::StatusButton);
                 if button == 0 || go(Op::FxStatusButtonShows, button, &[i[0]]) == 0 {
                     continue;
                 }

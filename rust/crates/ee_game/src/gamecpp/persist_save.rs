@@ -175,6 +175,36 @@ pub extern "C" fn ee_gamecpp_loading_scenario() -> bool {
     ee_sim::world::game_hooks::loading_scenario()
 }
 
+/// `TrimAutoSaves("AutoSave*" + gSavedGameExtension, "data\\Saved Games\\", gAutoSaveCount)`: the autosaves past
+/// the preferences' count deleted.
+pub fn trim_auto_saves_now() {
+    use ee_base::ustring::{ee_ustring_assign_text, EeUStringObj};
+    let extension = {
+        let g = std::ptr::addr_of!(super::global_objects::gSavedGameExtension).cast::<EeUStringObj>();
+        // SAFETY: the constructed UString global
+        unsafe { (*g).bytes().to_vec() }
+    };
+    let mut pattern = b"AutoSave*".to_vec();
+    pattern.extend_from_slice(&extension);
+    pattern.push(0);
+    let directory = b"data\\Saved Games\\\0";
+    // SAFETY: the preferences' settings record
+    let max = unsafe { (*super::global_objects::settings()).mNumberOfAutoSaves } as c_ulong;
+    let (mut p, mut d) = (EeUStringObj::with_capacity(0), EeUStringObj::with_capacity(0));
+    // SAFETY: two live UStrings and their NUL-terminated texts, freed after the call
+    unsafe {
+        ee_ustring_assign_text(p.us(), pattern.as_ptr() as *const std::ffi::c_char);
+        ee_ustring_assign_text(d.us(), directory.as_ptr() as *const std::ffi::c_char);
+        ee_gamecpp_ps_trim_auto_saves(
+            &p as *const EeUStringObj as *const c_void,
+            &d as *const EeUStringObj as *const c_void,
+            max,
+        );
+        p.free();
+        d.free();
+    }
+}
+
 /// `TrimAutoSaves`: the files matching a pattern in a directory deleted, lowest (FSFileSpec order) first, until at
 /// most `max` remain.
 #[no_mangle]

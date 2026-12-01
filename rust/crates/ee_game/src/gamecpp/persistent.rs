@@ -133,31 +133,6 @@ impl Pf {
     }
 }
 
-/// A C++ `std::vector<long>` the Rust made (`std::vector<long>` ops of lane C), deleted when it goes.
-pub struct Longs(pub P);
-
-impl Longs {
-    pub fn new() -> Longs {
-        Longs(h(O::LcLongVecNew, 0, &[]) as P)
-    }
-    pub fn to_vec(&self) -> Vec<c_long> {
-        let n = h(O::LcLongVecSize, self.0, &[]) as usize;
-        (0..n).map(|i| h(O::LcLongVecAt, self.0, &[i as i64]) as c_long).collect()
-    }
-}
-
-impl Default for Longs {
-    fn default() -> Self {
-        Longs::new()
-    }
-}
-
-impl Drop for Longs {
-    fn drop(&mut self) {
-        h(O::LcLongVecDelete, self.0, &[]);
-    }
-}
-
 /// A Rust callback the loaded game runs at its first tick (`EEAfterLoad`): `run(data)`, which owns `data`.
 pub fn after_load(run: extern "C" fn(usize), data: usize) {
     h(O::PvAfterLoad, 0, &[run as usize as i64, data as i64]);

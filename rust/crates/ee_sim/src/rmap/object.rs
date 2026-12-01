@@ -478,7 +478,7 @@ impl GameHost for PassHost<'_> {
         let table = h(O::Terrain, 0, &[texture as i64]) as usize;
         (table != 0).then(|| EeRmapGameTerrainInfo {
             unit_count: h(O::TerrainUnitCount, table, &[]) as u32,
-            // SAFETY: a live terrain table's record (`EETerrainTable`'s first base, after its vtable pointer)
+            // SAFETY: a live terrain table's record (`EETerrainTable`'s first base)
             ambient_chance: unsafe {
                 (*((table + offset_of!(TerrainTableHead, fields)) as *const EeDataTerrainFields)).mAmbientUnitChance
             } as i32,

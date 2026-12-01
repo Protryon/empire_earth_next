@@ -80,7 +80,6 @@ void EEUnitStoreMoved(const void* inModel)
 #include "rust/game/tech_tree.h"
 #include "ee/EEMedia.h"
 #include "ee/EEInfluenceTable.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EEAIForest.h"
 #include "ee/EEGhostUnit.h"
 #include "lle/GEViewport.h"
@@ -99,7 +98,6 @@ void EEUnitStoreMoved(const void* inModel)
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEComplexDoppelganger.h"
 #include "ee/EEAIArea.h"
-#include "ee/EEHerd.h"
 // Original cdecl sight-map family, retained as link calls (no helper implementations).
 extern bool gSightUpdatesEnabled;           // 0x4c76ec (storage: ee_game gamecpp globals.rs)
 
@@ -627,7 +625,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     switch (inOp) {
     case EE_UNITS_EU_APPLY_MODIFIERS: ee_screens_ael_apply_modifiers(&theComplex->mAffectingAreaEffects, 1, &EEEuObject<long>(inA)[0], &EEEuObject<long>(inA)[1], theComplex); return 0;
     case EE_UNITS_EU_SHOOTS_TRACERS: return theOther->mUnitClass->mShotEffect != NULL && theOther->mUnitClass->mShotEffect->mKind == kEffect3DTracers;
-    case EE_UNITS_EU_HAS_UNITS_STATE: return gWorld.mPlayers[inB] != NULL && gWorld.mPlayers[inB]->mComputerPlayer != NULL && gWorld.mPlayers[inB]->mComputerPlayer->mUnitsState != NULL;
+    case EE_UNITS_EU_HAS_UNITS_STATE: return gWorld.mPlayers[inB] != NULL && gWorld.mPlayers[inB]->mComputerPlayer != NULL && ee_cp_pl_objects((uint64_t)(uintptr_t)gWorld.mPlayers[inB]->mComputerPlayer)->mUnitsState != NULL;
     case EE_UNITS_EU_ADD_ATTACK_EVENT: dynamic_cast<EEPlayer*>(theUnit->mPlayer)->mEvents.AddPlayerEvent(EETileLocation(theUnit->mTileX, theUnit->mTileY), EETileLocation((long)inB, (long)inC), 1, dynamic_cast<EEPlayer*>(theUnit->mPlayer), -1, false); return 0;
     case EE_UNITS_EU_DAMAGE_EFFECT_FORMULA: return EECombatDamageEffect(EeCombatDamageEffectIn{(int32_t)theUnit->mHitPoints, (int32_t)inB, (int32_t)theUnit->mStats->mMaxHitPoints, EEEuObject<EEGraphicEffect>(inA)->GetParam2()});
     case EE_UNITS_EU_GATE_EFFECT_LINKED: gWorld.mEffectManager->CreateUnitEffect(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(theUnit->mUnitClass)->GetLastLinked(theUnit->mComplexUnit), theUnit->mUnitClass->mDamageEffect, NULL, false, 0, 0); return 0;

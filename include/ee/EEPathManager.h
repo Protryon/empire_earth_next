@@ -42,7 +42,7 @@ public:
     // path_host.rs)
     EEPathManager() : mRust(ee_path_manager_new(ee_game_path_host, this)), mLC8(5) {}
     // Destroys the path manager (Clear, then the Rust manager freed)
-    virtual ~EEPathManager() { this->mRust = ee_path_manager_destroy(this->mRust); }
+    ~EEPathManager() { this->mRust = ee_path_manager_destroy(this->mRust); }
     void CancelAutoPathRequest(EEAutoPathRequest* inRequest) { this->Call(8, H(inRequest)); }
     // FILE*: 0xa639b (ret 4; EEPhysics's out-of-synch dump) (provisional name); the text is pm.rs's
     void DumpOutOfSynch(FILE* inFile) { ee_path_manager_dump_file(this->mRust, 1, inFile); }

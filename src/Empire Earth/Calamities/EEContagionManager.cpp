@@ -1,6 +1,6 @@
 // C:\EEX\Empire Earth\Calamities\EEContagionManager.cpp (file name inferred: no __FILE__; the class name). The world's
 // contagion helpers: 0xb662f..0xb6bd1 (the three save keys' init chains first, then EEContagionFunctor::CanInfect);
-// with the six contagion functors as one (ee/EEContagionFunctor.h; their units EE*Functor.cpp are gone).
+// with the six contagion functors as one (Rust-owned: gamecpp calamity_objects.rs ContagionFunctor; their units EE*Functor.cpp are gone).
 // Unit flags: the exe's module set. The manager and its helpers are Rust's (ee/EEContagionManager.h); here are the
 // functors and the world under the Rust (ee_contagion_world).
 #include <windows.h>
@@ -11,11 +11,8 @@
 #include "lle/LowLevelEngine.h"
 
 #include "ee/EECalamity.h"
-#include "ee/EEVectorIO.h"
 #include "ee/EECalamityClass.h"
 #include "ee/EECalamityManager.h"
-#include "ee/EECalamityUpdate.h"
-#include "ee/EEContagionFunctor.h"
 #include "ee/EEContagionManager.h"
 #include "ee/EEUnit.h"
 #include "ee/EEGraphicEffect.h"
@@ -25,17 +22,6 @@
 #include "ee/EEPlayer.h"
 #include "rust/game/gamecpp.h"
 
-// the effect generations' save key (FSLoadVector's; was EECalamity.cpp's EECalamity::mEffectGenerationStringID, the
-// one of the original's 21 keys 0xacb75..0xad0f4 ever read)
-static const UString sEffectGenerationStringID("EffectGenerationStringID");
-
-
-// Destroys the functor, releasing the fire's burning effect
-EEContagionFunctor::~EEContagionFunctor()
-{
-    if (this->mKind == EE_CALAMITY_FUNCTOR_FIRE)
-        this->mEffect->Dereference();
-}
 
 // (CanInfect, the update's periods, Infect, Cure and Apply are gamecpp calamity_objects.rs', called by path)
 
@@ -71,7 +57,6 @@ static_assert(sizeof(EETileArea) == 4 * sizeof(long), "gamecpp calamity_hosts.rs
 // ------------------------------------------------------------------------- round 11, lane C: the calamities' C++
 
 #define CAL ((EECalamity*)p)
-#define FNC ((EEContagionFunctor*)p)
 #define FSF (*(FSFile*)a[0])
 
 // The C++ calls and members of the contagion world's and the calamity record's compound cases in Rust (gamecpp
@@ -97,7 +82,6 @@ int64_t EECore9OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::CgFileWriteLong: return ((FSFile*)p)->Write((long)a[0]);
     case O::CgSetClass: ((EECalamity*)p)->mClass = EECalamityManager::GetInstance()->GetCalamityClass((long)a[0]);
         break;
-    case O::CgTileAddr: return P64(a[0] != 0 ? &((EECalamity*)p)->mTilePlaceHolder1.mY : &((EECalamity*)p)->mTilePlaceHolder1.mX);
     // (EECore11OpC5) the C++ calls and members of the calamity record's I/O and of the contagion world (gamecpp calamity_io.rs; p the
     // calamity or the functor; EEMessage.cpp's EECore11OpC4 default): one statement each
     // the calamity record's parts (a0 the file)
@@ -107,8 +91,6 @@ int64_t EECore9OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::C11CalTargetSave: return CAL->mTargetLocation.Save(FSF);
     case O::C11CalShakeLoad: return CAL->mShakeLocation.Load(FSF);
     case O::C11CalShakeSave: return CAL->mShakeLocation.Save(FSF);
-    case O::C11CalGenerationLoad: return FSLoadVector(FSF, CAL->mEffectGeneration, sEffectGenerationStringID);
-    case O::C11CalGenerationSave: return FSSaveVector(FSF, CAL->mEffectGeneration, sEffectGenerationStringID);
     case O::C11CalTargetId: return CAL->mTargetUnit != NULL ? CAL->mTargetUnit->GetUnitID() : -1;
     case O::C11CalCasterId: return CAL->mCasterUnit != NULL ? CAL->mCasterUnit->GetUnitID() : -1;
     case O::C11CalHandleRead: return FSF.Read(CAL->mEffectHandle.mValue);
@@ -124,9 +106,6 @@ int64_t EECore9OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     // a class's run (gamecpp calamity_io.rs class_run): its host made and deleted around it (were EETechTree.cpp's); p the
     // class, a0 the calamity, a1 and a2 the sounds
-    case O::C11CalHostNew: return (int64_t)(intptr_t)(new EECalamityUpdateHost{(EECalamityClass*)p, (EECalamity*)a[0], {(EESoundObject*)a[1], (EESoundObject*)a[2]}, {}, NULL, {}, {}});
-    case O::C11CalHostDelete: delete (EECalamityUpdateHost*)p;
-        break;
     default: return EEPWorldOp(inOp, p, a, f);
     }
     return 0;
@@ -144,38 +123,21 @@ double EECore11OpC5F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     return 0.0;
 }
 
-// out of line from ee/EEContagionFunctor.h (its Rust function headers stay out of it)
-EEContagionFunctor::EEContagionFunctor(EECalamityClass* inClass, uint32_t inKind) { ee_gamecpp_functor_construct(this, inClass, inKind); }
-
 // out of line from ee/EECalamity.h (its Rust function headers stay out of it)
-EECalamity::EECalamity() : mEffectGeneration(6), mTilePlaceHolder1(0, 0) { ee_gamecpp_calamity_construct(this, NULL, NULL, false); }
-EECalamity::EECalamity(EECalamityClass* inClass, EEUnit* inCasterUnit) : mEffectGeneration(6), mTilePlaceHolder1(0, 0) { ee_gamecpp_calamity_construct(this, inClass, inCasterUnit, true); }
 long EECalamity::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_calamity_io(this, &inFile, true); }
 long EECalamity::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_calamity_io(this, &outFile, false); }
-EECalamity::~EECalamity() { ee_gamecpp_calamity_destruct(this); }
 void EECalamity::DumpOutOfSynch(FILE* inFile) { ee_gamecpp_calamity_dump(this, inFile); }
 long EECalamity::GetOutOfSynchChecksum() { return ee_gamecpp_calamity_checksum(this); }
 void EECalamity::PlaySound() { ee_gamecpp_calamity_play_sound(this); }
 void EECalamity::Reset() { ee_gamecpp_calamity_reset(this); }
 
 // out of line from ee/EECalamityClass.h (its Rust function headers stay out of it)
-EECalamityClass::~EECalamityClass() { ee_gamecpp_calamity_class_media_list(this, EE_CALAMITY_MEDIA_DESTROY, NULL, false); }
-bool EECalamityClass::Start(EECalamity* inCalamity) { return ee_gamecpp_calamity_class_run(this, inCalamity, EE_CALAMITY_RUN_START, 0.0f) != 0; }
-void EECalamityClass::Stop(EECalamity* inCalamity) { ee_gamecpp_calamity_class_run(this, inCalamity, EE_CALAMITY_RUN_STOP, 0.0f); }
 long EECalamityClass::GetDefaultTarget(GE3DPoint&, unsigned long, unsigned long, bool) { return ee_gamecpp_calamity_class_default_target(this); }
-void EECalamityClass::Initialize(EECalamityData* inData) { ee_gamecpp_calamity_class_initialize(this, reinterpret_cast<const EeCalamityData*>(inData)); }
-void EECalamityClass::Reset(EECalamity* inCalamity) { ee_gamecpp_calamity_class_reset(this, inCalamity); }
-void EECalamityClass::LoadMedia(EEPlayer* inPlayer, bool inIsOnDemand) { ee_gamecpp_calamity_class_media_list(this, EE_CALAMITY_MEDIA_LOAD, inPlayer, inIsOnDemand); }
-void EECalamityClass::PlaySound(EECalamity* inCalamity) { ee_gamecpp_calamity_class_play_sound(this, inCalamity); }
 void EECalamityClass::Place(EEUnit* inUnit, unsigned long inX, unsigned long inY) { ee_gamecpp_calamity_class_place(this, inUnit, inX, inY); }
-void EECalamityClass::UnloadMedia(EEPlayer* inPlayer) { ee_gamecpp_calamity_class_media_list(this, EE_CALAMITY_MEDIA_UNLOAD, inPlayer, false); }
-long EECalamityClass::Update(EECalamity* inCalamity, float inElapsedTime) { return ee_gamecpp_calamity_class_run(this, inCalamity, EE_CALAMITY_RUN_UPDATE, inElapsedTime); }
 long EECalamityClass::CanCastAt(EEComplexUnit* inUnit, GE3DPoint& inLocation, unsigned long inX, unsigned long inY, bool inCheck, EEUnit* inTargetUnit) { return ee_gamecpp_calamity_class_can_cast(this, inUnit, (const float(*)[3])&inLocation.mX, inX, inY, inCheck, inTargetUnit); }
-void EECalamityClass::UpdateSound(EECalamity* inCalamity, EESoundObject* inSound, float inVolume, float inFalloff, bool inPrimary) { ee_gamecpp_calamity_class_update_sound(inCalamity, inSound, inVolume, inFalloff, inPrimary); }
 void EECalamityClass::GetRandomLocation(const GE3DPoint& inCenter, GE3DPoint& outLocation) { ee_gamecpp_calamity_class_random_location(this, (const float(*)[3])&inCenter.mX, (float(*)[3])&outLocation.mX); }
 
 // out of line from ee/EECalamityManager.h (its Rust function headers stay out of it)
-void EECalamityManager::DestroyCalamities() { ee_gamecpp_calamity_destroy_all(this); }
 bool EECalamityManager::CreateGlobalCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, unsigned long inPlayerNumber) { return ee_gamecpp_calamity_create(this, 0, inClassEnum, inCasterUnitID, 0, 0, 0, inPlayerNumber); }
 bool EECalamityManager::CreateLocationCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, long inX, long inY, unsigned long inPlayerNumber) { return ee_gamecpp_calamity_create(this, 1, inClassEnum, inCasterUnitID, 0, inX, inY, inPlayerNumber); }
 bool EECalamityManager::CreateUnitCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, unsigned long inTargetUnitID, unsigned long inPlayerNumber) { return ee_gamecpp_calamity_create(this, 2, inClassEnum, inCasterUnitID, inTargetUnitID, 0, 0, inPlayerNumber); }
@@ -185,5 +147,4 @@ bool EECalamityManager::GetCalamityClassIndex(EECalamityClass* inClass, long& ou
 bool EECalamityManager::GetCalamityType(EECalamityEnum inClassEnum, long& outType) { return ee_gamecpp_calamity_type(this, inClassEnum, &outType); }
 bool EECalamityManager::IsCalamityActive(long inClassEnum) { return ee_gamecpp_calamity_is_active(this, inClassEnum); }
 void EECalamityManager::LoadMedia(EEPlayer* inPlayer, const EECalamityEnum& inClassEnum) { ee_gamecpp_calamity_class_media(this, inPlayer, inClassEnum, true); }
-void EECalamityManager::Restore(unsigned long inMajorVersion, unsigned long inMinorVersion, std::vector<EECalamity*>& inCalamities) { ee_gamecpp_calamity_restore(this, inMajorVersion, inMinorVersion, &inCalamities); }
 void EECalamityManager::UnloadMedia(EEPlayer* inPlayer, const EECalamityEnum& inClassEnum) { ee_gamecpp_calamity_class_media(this, inPlayer, inClassEnum, false); }

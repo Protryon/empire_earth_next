@@ -100,7 +100,8 @@ pub const LAYOUT: EeAStarCmLayout = EeAStarCmLayout {
     sub_tiles: offset_of!(EeAStarSubSectorObj, tiles),
 };
 
-fn area_base() -> EeAStarAreaObj {
+/// An `EEAIArea` as its constructor made it (also a herd's base: cp herd.rs `EeCpHerdObj`).
+pub(crate) fn area_base() -> EeAStarAreaObj {
     EeAStarAreaObj { area: EeAStarAreaRecord::default(), tiles: ee_base::sparse::ee_sparse_new() }
 }
 
@@ -147,7 +148,11 @@ pub fn new_object(t: EeAStarCmTable) -> u64 {
     }
 }
 
-unsafe fn free_area(b: &mut EeAStarAreaObj) {
+/// An `EEAIArea`'s destructor: its hull and its tile set.
+///
+/// # Safety
+/// `b` a live area from [`area_base`], not used after.
+pub(crate) unsafe fn free_area(b: &mut EeAStarAreaObj) {
     b.area.free();
     ee_base::sparse::ee_sparse_free(b.tiles);
     b.tiles = std::ptr::null_mut();
