@@ -235,11 +235,11 @@ pub mod editor_selt;
 #[cfg(not(test))]
 mod editor_selt_ffi;
 pub mod editor_sepl;
-#[cfg(not(test))]
-mod editor_shells;
 pub mod editor_seplx;
 pub mod editor_setnx;
 pub mod editor_seunx;
+#[cfg(not(test))]
+mod editor_shells;
 pub mod editor_subscreens;
 #[cfg(not(test))]
 mod editor_subscreens_ffi;

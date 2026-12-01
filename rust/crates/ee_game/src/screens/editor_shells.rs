@@ -151,7 +151,9 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
         EE_SCREENS_SEPX_SET_TEXT => TEXT.with(|t| *t.borrow_mut() = text_in()),
         EE_SCREENS_SEPX_LINES_CLEAR => LINES.with(|l| l.borrow_mut().clear()),
         EE_SCREENS_SEPX_LINES_PUSH => LINES.with(|l| l.borrow_mut().push(text_in())),
-        EE_SCREENS_SEPX_LINES_TAKE_PENDING => LINES.with(|l| PENDING.with(|q| core::mem::swap(&mut *l.borrow_mut(), &mut *q.borrow_mut()))),
+        EE_SCREENS_SEPX_LINES_TAKE_PENDING => {
+            LINES.with(|l| PENDING.with(|q| core::mem::swap(&mut *l.borrow_mut(), &mut *q.borrow_mut())))
+        }
         EE_SCREENS_SEPX_PENDING_CLEAR => PENDING.with(|l| l.borrow_mut().clear()),
         EE_SCREENS_SEPX_PENDING_PUSH => PENDING.with(|l| l.borrow_mut().push(text_in())),
         EE_SCREENS_SEPX_COMBO_APPEND_LINES => {
@@ -260,7 +262,9 @@ fn out(i: &mut [i32; 4], c: usize) -> i32 {
 
 /// The maker's controls (`EE_SCREENS_SEPX_MAKE_*`): the record p0's in the form p1 over the rectangle f.
 fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
-    if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_LIST_UNIT).contains(&op) || op == EE_SCREENS_SEPX_MAKE_DIPLOMACY {
+    if !(EE_SCREENS_SEPX_MAKE_LABEL..=EE_SCREENS_SEPX_MAKE_LIST_UNIT).contains(&op)
+        || op == EE_SCREENS_SEPX_MAKE_DIPLOMACY
+    {
         return None;
     }
     // SAFETY: the maker's live record p0
@@ -290,7 +294,8 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
         }
         EE_SCREENS_SEPX_MAKE_EDIT => {
             let mut m = m(2);
-            (m.max_chars, m.flag_a, m.flag_b, m.flag_c) = (c.extra[0] as c_long, c.extra[1] != 0, c.extra[2] != 0, false);
+            (m.max_chars, m.flag_a, m.flag_b, m.flag_c) =
+                (c.extra[0] as c_long, c.extra[1] != 0, c.extra[2] != 0, false);
             toolkit(K::EditBox, &m, None)
         }
         EE_SCREENS_SEPX_MAKE_COMBO => shell(EE_SCREENS_SHELL_COMBO, 0, &[], &combo(2, 400, 0), b"", &[]),
@@ -606,11 +611,22 @@ fn setsx_set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> 
             use crate::screens::editor_form::EE_SCREENS_SEFM_PANEL_BACKGROUND;
             let form = crate::screens::ui_objects::editor_form();
             let o = direct::find(direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
-            let bg = crate::screens::editor_calls::sefm_get(crate::screens::editor_form_ffi::editor_rust() as usize, EE_SCREENS_SEFM_PANEL_BACKGROUND);
+            let bg = crate::screens::editor_calls::sefm_get(
+                crate::screens::editor_form_ffi::editor_rust() as usize,
+                EE_SCREENS_SEFM_PANEL_BACKGROUND,
+            );
             let ui = |r: GeRectangle| UiRect::new(r.left, r.top, r.right, r.bottom);
             let (clip, panel) = (ui(SETS_CLIP.get()), ui(sets_panel()));
             // SAFETY: the live editor form and its panel bitmap
-            unsafe { ee_ui::formobj::ee_ui_form_draw_tiles(o, bg as *mut c_void, clip, UiRect::new(0.0, 0.0, 256.0, 256.0), panel) };
+            unsafe {
+                ee_ui::formobj::ee_ui_form_draw_tiles(
+                    o,
+                    bg as *mut c_void,
+                    clip,
+                    UiRect::new(0.0, 0.0, 256.0, 256.0),
+                    panel,
+                )
+            };
         }
         _ => return None,
     }
