@@ -883,8 +883,8 @@ unsafe extern "C" fn herd_file_primitive(file: *mut c_void, op: i32, _index: u32
 }
 
 /// The player `p`'s containers' operations answered from its lists (player_lists.rs; were EEPlayerSaveOperation's
-/// cases); an element's C++ operation (a herd's load and save, a patrol group's save) gets the element in `io.i`, a
-/// new herd is stored at `index`. None for the others.
+/// cases); a herd's load and save (a Rust object since player/tech round 11) and a patrol group's save get the element
+/// in `io.i`, a new herd is stored at `index`; no case needs the C++ host (`_cpp`) any more. None for the others.
 #[cfg(not(test))]
 fn lists_answer(
     p: u64,
@@ -893,7 +893,7 @@ fn lists_answer(
     io: &mut EeUnitsPlayerSaveIo,
     file: (*mut c_void, EeUnitsPlayerSaveFn),
     tree_file: SaveFile,
-    cpp: &mut dyn FnMut(i32, u32, &mut EeUnitsPlayerSaveIo) -> i32,
+    _cpp: &mut dyn FnMut(i32, u32, &mut EeUnitsPlayerSaveIo) -> i32,
 ) -> Option<i32> {
     use crate::units::player_lists::{
         player_op, unit_id, ListOp, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_SITES,
