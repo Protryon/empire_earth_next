@@ -105,16 +105,6 @@ extern bool gSightUpdatesEnabled;           // 0x4c76ec (storage: ee_game gamecp
 
 extern char gEmptyString[];
 
-// Clears every used pool unit's reference count. The original also built a "!Leaking Unit" line per unit and walked
-// the reference-counter buckets, but its report was compiled away: neither had an effect (provisional name, from
-// Empire Earth.cpp)
-void EEReportLeakingUnits() { ee_units_cu_tiny(EE_UNITS_CU_T_DO_REPORT_LEAKING, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f); }  // u12a_small.rs
-
-// Writes every used pool unit to the dump file with its class, tile, id, action and growth
-// Part of EEWorld's dump; the second copy of the arguments fed a trace the shipping build compiled away
-// (provisional name)
-void EEDumpLeakedUnits(FSFileSpec& inFile) { ee_units_cu_small(EE_UNITS_CU_S_DO_DUMP_LEAKED, NULL, &inFile, 0); }  // cu_small.rs
-
 // the Rust dump's text into the out-of-sync file
 static void EEDumpWrite(void* inFile, const char* inText, size_t inLength) { fwrite(inText, 1, inLength, static_cast<FILE*>(inFile)); }
 
