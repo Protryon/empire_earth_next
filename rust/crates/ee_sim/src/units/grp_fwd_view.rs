@@ -16,8 +16,8 @@ use std::ptr::null_mut;
 use crate::tech::calamity_class::EeCalamityClassFields;
 use crate::units::ag_host::{EE_UNITS_AG_ADD_TIME, EE_UNITS_AG_CAN_GET_TO, EE_UNITS_AG_HAS_ACTION};
 use crate::units::group_host::{EE_UNITS_GROUP_OP_CONTINENT_OF, EE_UNITS_GROUP_OP_UPGRADE_INIT};
-use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
 use crate::units::rust_goal;
+use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
 use crate::units::uh_body::*;
 use crate::world::heads::UNIT_FIELDS;
 use crate::world::layout::layout;
@@ -248,7 +248,13 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
             }
             // goal `b`'s `GetLoadUnitTile()` into the shared tile, read by TILE_POINT_X and _Y
             EE_UNITS_UH_LOAD_UNIT_TILE => {
-                let field = |i| crate::units::goal_calls::ee_units_goal_field(rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, b as usize as *const _, i);
+                let field = |i| {
+                    crate::units::goal_calls::ee_units_goal_field(
+                        rust_goal::EE_UNITS_GOAL_LOAD_FIELDS,
+                        b as usize as *const _,
+                        i,
+                    )
+                };
                 UH_TILE.set([field(2) as c_long, field(3) as c_long]);
                 0
             }

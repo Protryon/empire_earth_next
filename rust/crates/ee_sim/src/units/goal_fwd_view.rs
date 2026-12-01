@@ -129,24 +129,30 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 let class_enum = (*(a as usize as *const EeCalamityClassFields)).mClassEnum as i32;
                 crate::tech::calamity_class::ee_calamity_class_target_kind(class_enum) as c_long as i64
             }
-            goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_COST => (*(a as usize as *const EeCalamityClassFields)).mCost as i64,
-            goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_RANGE => (*(a as usize as *const EeCalamityClassFields)).mRange as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_COST => {
+                (*(a as usize as *const EeCalamityClassFields)).mCost as i64
+            }
+            goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_RANGE => {
+                (*(a as usize as *const EeCalamityClassFields)).mRange as i64
+            }
             goal_split::EE_UNITS_GOAL_HOST_X_IN_CONTACT_RANGE => {
                 i64::from(crate::combat::cg_query::ee_units_cgq_in_contact_range(a, b, io.f[0]))
             }
             goal_split::EE_UNITS_GOAL_HOST_X_CAN_MOVE_ON_TERRAIN => {
                 let stats = if a != 0 { (*rec::unit(a)).mStats as usize as *const _ } else { std::ptr::null() };
                 let class = (*rec::unit(a)).mUnitClass as usize as *const _;
-                let ok = crate::units::cls_answers::ee_units_cls_can_move_on_terrain(class, stats, io.i[0] as c_long as i32);
+                let ok =
+                    crate::units::cls_answers::ee_units_cls_can_move_on_terrain(class, stats, io.i[0] as c_long as i32);
                 i64::from(ok != 0)
             }
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_NEARBY_TARGET => {
                 let w = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEARBY_TARGET;
                 crate::units::uu_body::game::ee_units_ub_body(w, a, 0, 0, 0, 0)
             }
-            goal_split::EE_UNITS_GOAL_HOST_X_IS_TRANSPORT => {
-                i64::from(crate::units::uc_is::ee_units_uc_is(class_of(a), crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT))
-            }
+            goal_split::EE_UNITS_GOAL_HOST_X_IS_TRANSPORT => i64::from(crate::units::uc_is::ee_units_uc_is(
+                class_of(a),
+                crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT,
+            )),
             goal_split::EE_UNITS_GOAL_HOST_X_TRANSPORT_CAN_UNLOAD_AT => {
                 let (x, y) = (io.i[0] as c_long as i32, io.i[1] as c_long as i32);
                 i64::from(crate::units::ucn_noted::ee_units_ucn_can_unload_at(class_of(a), a, x, y))
@@ -161,7 +167,8 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             goal_split::EE_UNITS_GOAL_HOST_X_CAN_UNLOAD_NEAR => {
                 let t = io.text as *const [c_long; 2];
                 let cargo = *(*rec::complex(a)).mCargo.mData as usize as u64;
-                let ok = crate::units::ucn_noted::ee_units_ucn_can_unload_near(class_of(a), a, cargo, t, t.add(1), t.add(2));
+                let ok =
+                    crate::units::ucn_noted::ee_units_ucn_can_unload_near(class_of(a), a, cargo, t, t.add(1), t.add(2));
                 i64::from(ok)
             }
             rust_goal::EE_UNITS_GOAL_HOST_UNLOAD_AT => {
@@ -223,7 +230,8 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             rust_goal::EE_UNITS_GOAL_HOST_CAN_PRODUCE => {
                 let tech = (*rec::class(b)).mTechnology;
                 let owner = p(cu_fwd_view::owner(a));
-                let ok = crate::units::player_kind::ee_units_player_can_produce(owner, tech, 0x20, 1, true, 3, null_mut());
+                let ok =
+                    crate::units::player_kind::ee_units_player_can_produce(owner, tech, 0x20, 1, true, 3, null_mut());
                 i64::from(ok)
             }
             rust_goal::EE_UNITS_GOAL_HOST_PAY => {
@@ -260,7 +268,14 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             // `EEReplaceUnit(a, a->mPlayer->mPlayerID, class b)`
             goal_split::EE_UNITS_GOAL_HOST_X_REPLACE_UNIT => {
                 let id = (*crate::world::player_fields::rts_of(cu_fwd_view::owner(a))).mPlayerID as i64;
-                crate::units::uu_body::game::ee_units_ub_body(crate::units::uu_body::EE_UNITS_UB_DO_REPLACE_UNIT, a, b, id, 0, 0);
+                crate::units::uu_body::game::ee_units_ub_body(
+                    crate::units::uu_body::EE_UNITS_UB_DO_REPLACE_UNIT,
+                    a,
+                    b,
+                    id,
+                    0,
+                    0,
+                );
                 0
             }
             goal_split::EE_UNITS_GOAL_HOST_X_IS_HUMAN => cu_fwd_view::human(cu_fwd_view::owner(a)),
@@ -280,7 +295,13 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             // container `b`'s transport class's `FindBoardingLocation(a, b, f[0..3], &f[3..6])`
             crate::units::goal_more::EE_UNITS_GOAL_HOST_X_BOARDING_FIND => {
                 let at = [io.f[0], io.f[1], io.f[2]];
-                crate::units::ucn_noted::ee_units_ucn_boarding_location(class_of(b), a, b, at.as_ptr(), io.f.as_mut_ptr().add(3));
+                crate::units::ucn_noted::ee_units_ucn_boarding_location(
+                    class_of(b),
+                    a,
+                    b,
+                    at.as_ptr(),
+                    io.f.as_mut_ptr().add(3),
+                );
                 0
             }
             crate::combat::goal_heal::EE_COMBAT_G_CAN_HEAL => {

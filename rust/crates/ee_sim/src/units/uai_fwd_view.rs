@@ -24,9 +24,10 @@ use crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION;
 use crate::units::cu_world::EE_UNITS_CU_DO_FIND_PASSENGER;
 use crate::units::uai_cond::{
     EE_UNITS_UAI_ATTACK_GOAL, EE_UNITS_UAI_ATTACK_TARGET, EE_UNITS_UAI_CAN_CONVERT, EE_UNITS_UAI_CITIZEN_QUEUE_SIZE,
-    EE_UNITS_UAI_CONVERT_ATTACK, EE_UNITS_UAI_CONVERT_FLAG, EE_UNITS_UAI_FIND_NEARBY_TARGET, EE_UNITS_UAI_FIND_PASSENGER,
-    EE_UNITS_UAI_FIND_TARGET_NEAR, EE_UNITS_UAI_GOAL_FORCED_MOVE, EE_UNITS_UAI_IS_LAND_BUILDING, EE_UNITS_UAI_NEW_ATTACK,
-    EE_UNITS_UAI_NEW_BUILD_REPAIR, EE_UNITS_UAI_NOTICE_FOREIGN, EE_UNITS_UAI_SET_GOAL, EE_UNITS_UAI_WORLD_UNIT,
+    EE_UNITS_UAI_CONVERT_ATTACK, EE_UNITS_UAI_CONVERT_FLAG, EE_UNITS_UAI_FIND_NEARBY_TARGET,
+    EE_UNITS_UAI_FIND_PASSENGER, EE_UNITS_UAI_FIND_TARGET_NEAR, EE_UNITS_UAI_GOAL_FORCED_MOVE,
+    EE_UNITS_UAI_IS_LAND_BUILDING, EE_UNITS_UAI_NEW_ATTACK, EE_UNITS_UAI_NEW_BUILD_REPAIR, EE_UNITS_UAI_NOTICE_FOREIGN,
+    EE_UNITS_UAI_SET_GOAL, EE_UNITS_UAI_WORLD_UNIT,
 };
 use crate::units::upd_entry::EeUnitsUpdateContext;
 use crate::units::upd_split::*;
@@ -201,7 +202,8 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             }
             EE_UNITS_COND_ENEMY_IN_RANGE => i64::from(crate::combat::cg_query::ee_units_cgq_is_enemy_within_range(a)),
             EE_UNITS_COND_MAX_VELOCITY => {
-                io.as_mut()?.f = crate::units::pm_flight::unit_rate(a, crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY);
+                io.as_mut()?.f =
+                    crate::units::pm_flight::unit_rate(a, crate::units::pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY);
                 0
             }
             // `ee_units_ucp_can_convert(a, b, &flag)`; the flag (EECanConvert's out) read by CONVERT_FLAG
@@ -216,7 +218,9 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 notice_foreign(crate::units::cu_fwd_view::owner(a), b);
                 0
             }
-            EE_UNITS_UAI_GOAL_FORCED_MOVE => i64::from(crate::units::goal_calls::ee_units_location_goal_of(b).forced_move),
+            EE_UNITS_UAI_GOAL_FORCED_MOVE => {
+                i64::from(crate::units::goal_calls::ee_units_location_goal_of(b).forced_move)
+            }
             EE_UNITS_UAI_FIND_TARGET_NEAR => {
                 let f = io.as_ref()?.f.to_bits() as i64;
                 let w = crate::units::uu_body::EE_UNITS_UB_DO_FIND_TARGET_NEAR;
@@ -368,7 +372,9 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
             }
             EE_UNITS_UPD_GOAL_WORK => goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_WORK),
             EE_UNITS_ACT_GOAL_STEP => goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_STEP),
-            EE_UNITS_ACT_FACE_YAW => i64::from(goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_FACE_YAW) != 0),
+            EE_UNITS_ACT_FACE_YAW => {
+                i64::from(goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_FACE_YAW) != 0)
+            }
             // `UpdateDone` is empty
             EE_UNITS_UPD_DONE => 0,
             EE_UNITS_UPD_CONTINUE_PRODUCTION => {
@@ -402,7 +408,8 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
                 let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_FIND_TARGET_NEAR;
                 let sight = (*crate::units::rec::stats(unit)).mLineOfSight.to_bits() as i64;
                 let healee = std::ptr::addr_of_mut!((*x).mHealee) as usize as i64;
-                let r = crate::units::uc_rest::game::ee_units_uc_rest(w, p(class), p(unit), 0, sight, healee, null_mut());
+                let r =
+                    crate::units::uc_rest::game::ee_units_uc_rest(w, p(class), p(unit), 0, sight, healee, null_mut());
                 i64::from(r != 0)
             }
             EE_UNITS_UPD_X_SET_HEAL_GOAL => {
@@ -447,7 +454,14 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
             // `ee_units_uck_sound(class, unit, sound a, &b[0], &b[1], &b[2])`
             EE_UNITS_UPD_X_SOUND_PARAMETERS => {
                 let f = b as usize as *mut f32;
-                crate::units::uck_dispatch::game::ee_units_uck_sound(p(class), p(unit), p(a as u64), f, f.add(1), f.add(2));
+                crate::units::uck_dispatch::game::ee_units_uck_sound(
+                    p(class),
+                    p(unit),
+                    p(a as u64),
+                    f,
+                    f.add(1),
+                    f.add(2),
+                );
                 0
             }
             _ => return None,
