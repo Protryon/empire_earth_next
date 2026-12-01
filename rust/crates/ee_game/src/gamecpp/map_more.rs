@@ -36,6 +36,19 @@ use super::map::{
 };
 use super::{cptr, h, hp, ptr, O, P};
 
+/// cbindgen:ignore
+#[cfg(not(test))]
+mod sys {
+    use core::ffi::c_void;
+    extern "C" {
+        pub fn ee_units_save_primitive(
+            file: *mut c_void,
+            op: i32,
+            io: *mut ee_sim::units::player_save::EeUnitsPlayerSaveIo,
+        ) -> i32;
+    }
+}
+
 /// The MAPC kinds (tools/sim_capture.py reads them as numbers).
 const MX_MAPC_UPDATE_CLIFFS: u32 = 1;
 const MX_MAPC_REMOVE_FLAT_CLIFFS: u32 = 2;
@@ -403,7 +416,11 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
             0
         }
         EE_UNITS_MAP_SAVE_FINISH => ee_gamecpp_map_save_finish(e),
-        _ => h(O::MxPrimitive, c.file, &[op as i64, io as *mut EeUnitsPlayerSaveIo as usize as i64]) as i32,
+        // SAFETY: the save's open file and its value
+        #[cfg(not(test))]
+        _ => unsafe { sys::ee_units_save_primitive(c.file as *mut c_void, op, io) },
+        #[cfg(test)]
+        _ => 0,
     }
 }
 

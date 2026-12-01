@@ -14,6 +14,8 @@ use std::os::raw::{c_long, c_ulong};
 
 use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_tile_edit, EeGeTerrainMesh};
 
+use ee_sim::units::dop_calls::{ee_units_dop_call, EE_UNITS_DC_SAVE};
+
 use super::{h, hp, pa, ptr, O, P};
 use crate::rts::tile as rts_tile;
 
@@ -114,7 +116,10 @@ pub fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, players: c_ulo
         if result == 0 {
             let mut j = 0;
             while j < kept.len() && result == 0 {
-                result = h(O::TlImageSave, kept[j], &[file_addr]) as c_long;
+                // SAFETY: a live doppelganger and the open file
+                let dop = kept[j] as *mut c_void;
+                result = unsafe { ee_units_dop_call(EE_UNITS_DC_SAVE, dop, file_addr as usize as *mut c_void, 0, 0) }
+                    as c_long;
                 j += 1;
             }
         }

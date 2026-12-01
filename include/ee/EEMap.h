@@ -192,10 +192,9 @@ public:
 
     // RTSMap's members are the records (+0x04 the coloured rectangles, +0x14 their lock, +0x1c the terrain mesh,
     // +0x1955dc the outline runs, +0x1955ec, +0x1955f0 the tile table: EeMapObjects; +0x1955f4 .. +0x195620:
-    // EeUnitsRtsMapFields; +0x18, which nothing read, and the queued vertex colours +0x1955cc, which nothing queued,
-    // are gone); EEMap's too (+0x19563c the effect regions, +0x195640 .. +0x195648: EeMapObjects) but the random:
-    URandom mRandom;                        // +0x19562c (seed 1; provisional name)
-    // +0x19564c mMapCharacteristics .. +0x195660 mChecksumCursor: the record EeUnitsMapFields (the base above)
+    // EeUnitsRtsMapFields; +0x18, which nothing read, the queued vertex colours +0x1955cc, which nothing queued,
+    // and the random +0x19562c, which nothing drew from, are gone); EEMap's too (+0x19563c the effect regions,
+    // +0x195640 .. +0x195648: EeMapObjects; +0x19564c .. +0x195660: EeUnitsMapFields)
 };
 
 // The tile terrain types (EETerrainType): Rust's enum (ee_sim game_ids.rs), emitted back as a plain C++ enum with its evidence comments.

@@ -46,14 +46,12 @@
 // Unit flags: the exe's module set.
 extern long gDefaultTerrain;                // 0x4e86d0 (EETerrainTable.cpp)
 extern long gFirstCliffTerrain;             // 0x4e86e8 (EETerrainTable.cpp)
-extern bool gSightUpdatesEnabled;           // 0x4c76ec (EEUserInterface.cpp; provisional name)
 
 // unit-local constants (.rdata next to EEMap's vtables)
 const float kMapTileSize = 0.40824828f;     // 0x441ce8 (RTSMap's ctor argument; provisional name)
 
 // Creates an empty map on the default terrain (the engine's members first: rts map.rs)
 EEMap::EEMap()
-    : mRandom(1)
 {
     ee_rts_map_construct(this, kMapTileSize);
     this->mTerrainMesh = new GETerrainMesh;
@@ -62,7 +60,6 @@ EEMap::EEMap()
 
 // Creates a map of the given size and player count, filled with the given terrain
 EEMap::EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain)
-    : mRandom(1)
 {
     ee_rts_map_construct(this, kMapTileSize);
     this->mTerrainMesh = new GETerrainMesh;
@@ -110,11 +107,8 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MpNewTiles: M->mTileArray = new EETile[a[0]];
         break;
-    case O::MpSightEnabled: return gSightUpdatesEnabled == true;
     case O::MpTileVecNew: return P64(new std::vector<EETileCoordinate>);
     case O::MpTileVecDelete: delete (std::vector<EETileCoordinate>*)p;
-        break;
-    case O::MpSeedRandom: M->mRandom.SetSeed(TMGetTime());
         break;
     // the tiles
     case O::MpFileReadUlong: return ((FSFile*)p)->Read(*(unsigned long*)a[0]);
@@ -150,8 +144,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpCliffFirst: return EETerrainTable::sCliffTable[a[0]]->mFirstTerrain;
     case O::MpCliffLast: return EETerrainTable::sCliffTable[a[0]]->mLastTerrain;
     // the units, the players, the mini map
-    case O::MpPlaceOnGround: ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, (EEComplexUnit*)p, 0, 0, 0, MPPT(0).GetX(), MPPT(0).GetY(), MPPT(0).GetZ(), NULL, NULL);
-        break;
     case O::MpPlAlliedWith: return ((EEPlayer*)p)->IsAlliedWith((EEPlayer*)a[0]);
     case O::MpAddSharedSight: ((EEPlayer*)p)->AddSharedSightAt(EETileLocation((long)a[0], (long)a[1]));
         break;
@@ -180,7 +172,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MxFirstCliff: return gFirstCliffTerrain;
     case O::MxTileOnLine: return P64(M->GetTileOnLine(*(const GE3DLine*)a[0], *(long*)a[1], *(long*)a[2], a[3] != 0));
     case O::MxLocationOnLine: return P64(M->GetLocationOnLine(*(const GE3DLine*)a[0], *(GE3DPoint*)a[1], a[2] != 0));
-    case O::MxPrimitive: return ee_units_save_primitive((FSFile*)p, (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
     case O::MmUnitLock: (long)ee_dx7sf_lock(MM->mUnitSurface->mDX7);
         break;
     case O::MmUnitUnlock: (long)ee_dx7sf_unlock(MM->mUnitSurface->mDX7);
@@ -210,7 +201,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::TlLoadImage: return P64(gDoppelgangerManager.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]));
     case O::TlImageSetTile: ((EEDoppelganger*)p)->mTile = (EETile*)a[0];
         break;
-    case O::TlImageSave: return ee_units_dop_call(EE_UNITS_DC_SAVE, (void*)p, (void*)a[0], 0, 0);
     case O::TlEraseImage: ((EETile*)p)->mDoppelgangers.erase(((EETile*)p)->mDoppelgangers.begin() + a[0]);
         break;
     case O::TlDumpImage: fprintf((FILE*)p, "Doppelganger %ld has unit id of %ld\n", (unsigned long)a[0], (unsigned long)a[1]);
