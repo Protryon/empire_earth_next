@@ -177,7 +177,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_SCRIPT_H_GET_LENGTH: ((FSFileSpec*)(uintptr_t)inA)->GetLength(*(unsigned long*)(uintptr_t)inB); return 0;
     case EE_UNITS_SCRIPT_H_READ: ((FSFileSpec*)(uintptr_t)inA)->Read((char*)(uintptr_t)inB, (unsigned long)inC, *(unsigned long*)(uintptr_t)inD); return 0;
     case EE_UNITS_SCRIPT_H_CLOSE: ((FSFileSpec*)(uintptr_t)inA)->Close(); return 0;
-    case EE_UNITS_SCRIPT_H_DELETE: delete (FSFileSpec*)(uintptr_t)inA; return 0;
+    case EE_UNITS_SCRIPT_H_DELETE: FSDeleteFile((FSFileSpec*)(uintptr_t)inA); return 0;
     }
     return 0;
 }
@@ -759,7 +759,16 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_UNITS_PUSH: sUhUnits.push_back(ComplexOf(UhID(inA))); return 0;
     case EE_UNITS_UH_UNITS_SIZE: return (int64_t)sUhUnits.size();
     case EE_UNITS_UH_UNITS_ID: return (uint32_t)sUhUnits[(size_t)inC]->mUnitID;
-    case EE_UNITS_UH_SORT_FARMS: EESortFarms(sUhUnits, (long)inC, (long)inD, inB != 0); return 0;
+    case EE_UNITS_UH_SORT_FARMS: {
+        // the farm sorts of EEMBuildUnit and EEMSmartFarmers (inB: the farther first) around the tile (inC, inD): the
+        // order is gamecpp msg_objs.rs's, the sort the C++'s (was EEMessage.cpp's EESortFarms)
+        long theX = (long)inC, theY = (long)inD;
+        bool theGreater = inB != 0;
+        std::sort(sUhUnits.begin(), sUhUnits.end(), [=](EEComplexUnit* inFirst, EEComplexUnit* inSecond) {
+            return ee_gamecpp_farm_order(theX, theY, inFirst, inSecond, theGreater);
+        });
+        return 0;
+    }
     case EE_UNITS_UH_CAN_TAKE: return ComplexOf(UhID(inA))->CanTake(ComplexOf(UhID(inB)), ComplexOf(UhID(inB))->mResourceType);
     case EE_UNITS_UH_NODE_CALAMITY_CLASS: return EEObj(EECalamityManager::GetInstance()->GetCalamityClass((EECalamityEnum)UhObject<EETechTreeNode>(inB)->mData->mCalamity));
     case EE_UNITS_UH_CAN_CAST_AT: return (int64_t)UhObject<EECalamityClass>(inB)->CanCastAt(ComplexOf(UhID(inA)), sUhPoint, (unsigned long)(int32_t)inC, (unsigned long)(int32_t)(inC >> 32), true, (uint32_t)inD != 0xffffffffu ? UnitOf((uint32_t)inD) : NULL);

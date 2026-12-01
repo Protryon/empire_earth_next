@@ -20,6 +20,7 @@
 #include "ee/EEFormation.h"
 #include "ee/EETown.h"
 #include "rust/sim/units.h"
+#include "rust/game/rts.h"
 
 namespace {
 
@@ -39,7 +40,7 @@ extern "C" int64_t ee_units_sweep_host(int32_t inOp, uint64_t inA, uint64_t inB,
     case EE_UNITS_SWEEP_OP_MODEL_KIND: return Of<EEUnitClass>(inA)->mPhysicsModel != NULL ? Of<EEUnitClass>(inA)->mPhysicsModel->mKind : 0xff;
     case EE_UNITS_SWEEP_OP_CREATE_UNIT: return (int64_t)(uintptr_t)(EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (Of<EEUnitClass>(inA)), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)((long)inC) | (int64_t)((uint64_t)(uint32_t)((long)inD) << 32), (int64_t)(Of<EEPlayer>(inB)->GetPlayerID()) * 2 + false, NULL);
     case EE_UNITS_SWEEP_OP_ADD_PENDING: Of<EEPlayer>(inA)->AddPendingUnits(false, true); return 0;
-    case EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS: gWorld.FlushQueuedPlacements(); return 0;
+    case EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS: ee_rts_world_flush_queued_placements(&gWorld); return 0;
     case EE_UNITS_SWEEP_OP_SET_BUILT: ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, (Of<EEUnit>(inA)->GetComplexUnit()), 1, 0, 1); return 0;
     case EE_UNITS_SWEEP_OP_PLACE_ON_GROUND: gWorld.mMap->PlaceUnitOnGround(Of<EEUnit>(inA)); return 0;
     case EE_UNITS_SWEEP_OP_PRODUCE_UNIT: return ee_units_uc_produce(Of<EEComplexUnit>(inA)->mUnitClass, Of<EEComplexUnit>(inA), Of<EEUnitClass>(inB), false) ? 1 : 0;

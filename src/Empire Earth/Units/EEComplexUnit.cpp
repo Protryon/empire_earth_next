@@ -228,7 +228,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_S_INSURANCE_CHAT_LINE: gUserInterface->AddChatLogEntry(thePlayer->mColor, UWideString(gEmptyString), sCuInsuranceText, 5000, 2); return 0;
     // Kill's
     case EE_UNITS_CU_DEBUG_DEAD_CITIZEN: ESDebugOut("EEComplexUnit::Kill - Increment dead citizen count - type - %ld\n", theUnit->GetUnitClass()->GetUnitType()); return 0;
-    case EE_UNITS_CU_ACTIVATE: ::gWorld.ActivateUnit(theUnit); return 0;
+    case EE_UNITS_CU_ACTIVATE: ee_gamecpp_world_activate(theUnit); return 0;
     case EE_UNITS_CU_SWAP_KIND: return ee_physics_unit_swap_kind(gPhysics, theUnit);
     case EE_UNITS_CU_STATS_RESET: theUnit->mPlayer->mSavedGroups.Reset((long)inB, 1); return 0;
     case EE_UNITS_CU_STATS_LOWER: theUnit->mPlayer->mSavedGroups.Lower((long)inB, 1); return 0;
@@ -265,8 +265,8 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_POST_424: ee_screens_ui_post_icon_bar_once(gUserInterface); return 0;
     case EE_UNITS_CU_UNIT_STATS_RESET: theOther->mPlayer->mSavedGroups.Reset((long)inB, 1); return 0;
     case EE_UNITS_CU_UNIT_STATS_LOWER: theOther->mPlayer->mSavedGroups.Lower((long)inB, 1); return 0;
-    case EE_UNITS_CU_ACTIVATE_UNIT: ::gWorld.ActivateUnit(theOther); return 0;
-    case EE_UNITS_CU_DEACTIVATE_UNIT: ::gWorld.DeactivateUnit(theOther); return 0;
+    case EE_UNITS_CU_ACTIVATE_UNIT: ee_gamecpp_world_activate(theOther); return 0;
+    case EE_UNITS_CU_DEACTIVATE_UNIT: ee_gamecpp_world_deactivate(theOther); return 0;
     case EE_UNITS_CU_UNLOAD_FAILED_TEXT: return (long)ee_units_uck_dispatch(EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(theUnit->GetUnitClass()), NULL, 0, 0, 0, NULL);
     case EE_UNITS_CU_ADD_EVENT: theUnit->mPlayer->mEvents.AddEvent(U2DPoint<long>(theUnit->GetTileX(), theUnit->GetTileY()), 2, theUnit->mPlayer, (long)inB, false); return 0;
     // the build queue's and contacts'
@@ -290,9 +290,9 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_MINIMAP_REMOVE: ee_gamecpp_minimap_move_unit(gMiniMap, theUnit, -10000, -10000, theUnit->GetTileX(), theUnit->GetTileY()); return 0;
     case EE_UNITS_CU_CAMOUFLAGE_TIMING2: return gWorldTable.GetLongValue2(kWorldCamouflageTiming);
     case EE_UNITS_CU_CAMOUFLAGE_TIMING: return gWorldTable.GetLongValue(kWorldCamouflageTiming);
-    case EE_UNITS_CU_RELEASE_RESOURCE_USER: ::gWorld.ReleaseResourceUser(theUnit->mGatheredResource); return 0;
+    case EE_UNITS_CU_RELEASE_RESOURCE_USER: ee_gamecpp_world_resource_users(&::gWorld, theUnit->mGatheredResource, -1); return 0;
     case EE_UNITS_CU_WAITING_GATHERER: return (uint64_t)(uintptr_t)EEGetWaitingGatherer(theUnit->mGatheredResource);
-    case EE_UNITS_CU_ADD_RESOURCE_USER: ::gWorld.AddResourceUser(theUnit->mGatheredResource); return 0;
+    case EE_UNITS_CU_ADD_RESOURCE_USER: ee_gamecpp_world_resource_users(&::gWorld, theUnit->mGatheredResource, 1); return 0;
     case EE_UNITS_CU_POST_UNLOAD_TECHNOLOGY: gDataPreLoading->PostUnloadTechnology(theUnit->mPlayer->mPlayerID, theUnit->mCurrentResearch); return 0;
     case EE_UNITS_CU_POST_LOAD_TECHNOLOGY: gDataPreLoading->PostLoadTechnology(theUnit->mPlayer->mPlayerID, (long)inB); return 0;
     case EE_UNITS_CU_DESTROY_FIRE_EFFECT: gWorld.mEffectManager->DestroyEffect(theUnit->mFireEffect); return 0;
@@ -327,7 +327,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_ATTACK_TARGET_IS_THIS: return EECuObject<EEUGRust>(inA)->GetAttackTarget() == theUnit;
     case EE_UNITS_CU_GROUND_GOAL_OF: return (uint64_t)(uintptr_t)EEAttackGroundCast(theOther->GetGoal());
     case EE_UNITS_CU_GROUND_TARGET: return UFloatBits(inB == 0 ? EECuObject<EEUGRust>(inA)->GetGroundTarget().GetX() : EECuObject<EEUGRust>(inA)->GetGroundTarget().GetY());
-    case EE_UNITS_CU_DEACTIVATE_THIS: ::gWorld.DeactivateUnit(theUnit); return 0;
+    case EE_UNITS_CU_DEACTIVATE_THIS: ee_gamecpp_world_deactivate(theUnit); return 0;
     case EE_UNITS_CU_PAIRS_SIZE: return (int64_t)EECuObject<const std::vector<EEPUnitSwap> >(inA)->size();
     case EE_UNITS_CU_PAIR_UNIT: return (uint64_t)(uintptr_t)(inC == 0 ? (*EECuObject<const std::vector<EEPUnitSwap> >(inA))[(size_t)inB].mOld : (*EECuObject<const std::vector<EEPUnitSwap> >(inA))[(size_t)inB].mNew);
     case EE_UNITS_CU_GOAL_REPLACE: EECuObject<EEUnitGoal>(inA)->ReplaceUnit(EECuObject<EEComplexUnit>((uint64_t)inB), EECuObject<EEComplexUnit>((uint64_t)inC), theUnit); return 0;
@@ -664,14 +664,14 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_MINIMAP_MOVE: ee_gamecpp_minimap_move_unit(gMiniMap, theUnit, theUnit->mTileX, theUnit->mTileY, (long)inB, (long)inC); return 0;
     case EE_UNITS_EU_INFLUENCE_REMOVE: ee_cp_influence_unit(gWorld.mInfluenceTable->mTable, false, (uint64_t)(uintptr_t)theUnit, (int32_t)theUnit->mTileX, (int32_t)theUnit->mTileY); return 0;
     case EE_UNITS_EU_INFLUENCE_ADD: ee_cp_influence_unit(gWorld.mInfluenceTable->mTable, true, (uint64_t)(uintptr_t)theUnit, (int32_t)((long)inB), (int32_t)((long)inC)); return 0;
-    case EE_UNITS_EU_ACTIVATE_COMPLEX: gWorld.ActivateUnit(theComplex); return 0;
-    case EE_UNITS_EU_RESORT: gWorld.ResortUnit(theUnit); return 0;
+    case EE_UNITS_EU_ACTIVATE_COMPLEX: ee_gamecpp_world_activate(theComplex); return 0;
+    case EE_UNITS_EU_RESORT: ee_gamecpp_world_resort(theUnit); return 0;
     case EE_UNITS_EU_HAS_DOPPELGANGER: return gDoppelgangerManager.GetDoppelganger(EEEuObject<EETile>(inA), theUnit, theUnit->mPlayer->mPlayerID) != NULL;
     case EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN: ee_units_dm_body(EE_UNITS_DM_DO_TILE_SHOWN, EEEuObject<EETile>(inA), theUnit->mTileX, theUnit->mTileY, (int64_t)(uintptr_t)theUnit->mPlayer); return 0;
     case EE_UNITS_EU_DEATH_SOUND_PLAY: gSoundManager->Play(theUnit->mStats->mDeathSound->mSampleID, EEEuObject<float>(inA)[0], EEEuObject<float>(inA)[1], EEEuObject<float>(inA)[2], theUnit->mStats->mDeathSound->mLooping, NULL); return 0;
     case EE_UNITS_EU_CAMERA_UNIT_IS_THIS: return EEUnitHandleResolved<EEUnit>(ee_app_camera_unit((uint32_t)inB)) == theUnit;
-    case EE_UNITS_EU_CLEAR_CAMERA_UNIT: gWorld.mCameraControl.ClearUnitA(); return 0;
-    case EE_UNITS_EU_CLEAR_CAMERA_UNIT_B: gWorld.mCameraControl.ClearUnitB(); return 0;
+    case EE_UNITS_EU_CLEAR_CAMERA_UNIT: ee_screenscpp_camera_clear_unit_a(); return 0;
+    case EE_UNITS_EU_CLEAR_CAMERA_UNIT_B: ee_screenscpp_camera_clear_unit_b(); return 0;
     case EE_UNITS_EU_TILE_VISIBLE: return gWorld.mMap->GetTile((long)inB, (long)inC)->IsVisibleTo(theUnit->GetPlayer());
     case EE_UNITS_EU_CONTINENT_AT: return (uint64_t)(uintptr_t)gContinentManager.GetContinentAt(theUnit);
     case EE_UNITS_EU_CONTINENT_CATEGORY: return EEEuObject<EEAIContinent>(inA)->GetCategory();
@@ -682,7 +682,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     // eu_more.rs's
     case EE_UNITS_EUM_POST_UNLOAD: gDataPreLoading->PostUnloadUnitClass(theUnit->mPlayer->mPlayerID, theUnit->mUnitClass->mUnitType); return 0;
     case EE_UNITS_EUM_UNLOAD_MEDIA: theUnit->mPlayer->UnloadUnitClassMedia(theUnit->mUnitClass->mUnitType); return 0;
-    case EE_UNITS_EUM_DEACTIVATE: gWorld.DeactivateUnit(theUnit->mComplexUnit); return 0;
+    case EE_UNITS_EUM_DEACTIVATE: ee_gamecpp_world_deactivate(theUnit->mComplexUnit); return 0;
     case EE_UNITS_EUM_RTS_INVALIDATE: ee_rts_unit_invalidate(theUnit); return 0;
     case EE_UNITS_EUM_FOREST: return EEObj(gContinentManager.GetForestAt(theUnit));
     case EE_UNITS_EUM_FOREST_DUE: return EEEuObject<EEAIForest>(inA)->GetNextRenewal() <= gPhysics->mGameTime;
@@ -985,6 +985,17 @@ bool EECombatComputeDamage(int inForm, EEComplexUnit* inUnit, EEUnit* inTarget, 
 {
     return ee_units_cgq_compute_damage(inForm, EEQueryHandleOf(inUnit), EEQueryHandleOf(inTarget), EEObj(inUnit->mUnitClass),
                                        inAttack, inAmmo, inWeapon, inFriendlyFactor, &outAmount);
+}
+
+// inline (header-declared; its COMDAT 0x4c7486 followed its first user EEMSetRallyGoal::Execute, in EEMessage.cpp's
+// range): the unit can attack inClass: its stats' +0xd8 is positive, and the damage table entry of inClass against this
+// class; not inline: other units call it
+bool EEComplexUnit::CanAttackClass(EEUnitClass* inClass)
+{
+    long theTarget;
+    unsigned long theAttacker;
+    return this->mStats->mAttack > 0.0f && (theTarget = this->mUnitClass->mAmmoType, theAttacker = inClass->mFamily, inClass->CanBeAttacked())
+           && EEDamageFactor(theAttacker, theTarget) > 0.0f;
 }
 
 // ---- was RTSUnit.cpp (RTSUnit folded into EEUnit, units round 19): C:\EEX\RTS Engine\Units\RTSUnit.cpp (__FILE__

@@ -53,6 +53,18 @@ pub enum EeWonRcKind {
     TextArea = 26,
     /// `ScrollArea`: a query class of compmade.rs (`WONCompCast<ScrollArea>`), never a made object's kind
     ScrollArea = 27,
+    /// `ListArea`, `MultiListArea`, `TreeArea`, `PopupMenu` (R6 WON GUI round 51)
+    ListArea = 28,
+    MultiListArea = 29,
+    TreeArea = 30,
+    PopupMenu = 31,
+    /// `InputBox` (R6 WON GUI round 51; clear of the network's kinds)
+    InputBox = 48,
+    /// `Scrollbar` (R6 WON GUI round 51)
+    Scrollbar = 49,
+    /// `ComboBox`, `TabCtrl` (R6 WON GUI round 51)
+    ComboBox = 50,
+    TabCtrl = 51,
     /// a network completion (opobj.rs)
     Completion = 32,
 }

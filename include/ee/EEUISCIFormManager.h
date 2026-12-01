@@ -14,8 +14,8 @@
 
 class EEUISCIFormManager : public UIFormManager, public EeScreensSciFormFields {
 public:
-    EEUISCIFormManager() { ee_screens_sci_clear((uintptr_t)this); }  // inline (Get: UIFormManager's vptr, the media strings, then Clear)
-    virtual ~EEUISCIFormManager() { ee_screens_sci_delete_objects((uintptr_t)this); }  // inline (the ??_G 0x1e83cb expands it)
+    EEUISCIFormManager() : UIFormManager(kUIFormManagerScenarioIntro) { ee_screens_sci_clear((uintptr_t)this); }  // inline (Get: UIFormManager's vptr, the media strings, then Clear)
+    ~EEUISCIFormManager() { ee_screens_sci_delete_objects((uintptr_t)this); }  // inline (the ??_G 0x1e83cb expands it)
 
     // Returns the scenario intro form's manager, creating and attaching it on first use
     static EEUISCIFormManager* Get() { return reinterpret_cast<EEUISCIFormManager*>(ee_screens_sci_get()); }
@@ -31,7 +31,7 @@ public:
     // Starts or stops the main game's briefing button blinking, showing the large briefing alert while it blinks
     void SetBlinking(bool inBlinking) { ee_screens_sci_set_blinking(inBlinking); }      // 0x1e766a (the main game form's info button; 0x1be512, 0x26615a)
     // 0x1d2ae5 (out of line COMDAT; the SCL/SPL load events call it): owns the opened scenario file
-    void SetFile(FSFileSpec* inFile) { delete static_cast<FSFileSpec*>(this->mFile); this->mFile = inFile; }
+    void SetFile(FSFileSpec* inFile) { FSDeleteFile(static_cast<FSFileSpec*>(this->mFile)); this->mFile = inFile; }
 
     EESMMediaStrings mMediaStrings;         // +0x04 (sizeof 0x8c)
     // (+0x90 mMap, +0x98 mFile, +0x9c mSound, FSFileSpec*: the record's, untyped; +0x94: the original's movie

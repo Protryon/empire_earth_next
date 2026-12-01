@@ -976,7 +976,7 @@ mod sys {
 /// A statement that only reads or stores a member of a Rust record or calls Rust (were `ee_screenscpp_sefmx` cases):
 /// the unit p0's editor selection (set to i0 != 0), `gUIManager->mInScenarioEditor`, the scenario's camera move flag
 /// (cleared), the graphics thread's render objects (cleared, the UI's pushed, all posted; the terrain's grid mode
-/// stepped, backwards for i0 != 0), the fade in; None for the C++'s.
+/// stepped, backwards for i0 != 0), the fade in, the ambient sounds stopped or paused; None for the C++'s.
 #[cfg(not(test))]
 fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_MANAGER_FIELDS};
@@ -1013,6 +1013,8 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
                     ee_scenario_en_manager_load(m, p[0] as *mut c_void, major, minor);
                 }
             }
+            EE_SCREENS_SEFMX_AMBIENT_STOP => crate::gamecpp::ambient_io::game_stop_sounds(),
+            EE_SCREENS_SEFMX_AMBIENT_PAUSE => crate::gamecpp::ambient_io::game_pause(),
             _ => return None,
         }
     }

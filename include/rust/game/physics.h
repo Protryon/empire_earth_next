@@ -77,8 +77,6 @@ enum class EePhysCpp : uint32_t {
   /// `gWorld.mGameSpeed` (float)
   /// (float)
   TimeOfDay,
-  /// (float)
-  EnvironmentTick,
   UnitNext,
   UnitChecksum,
   UnitDump,

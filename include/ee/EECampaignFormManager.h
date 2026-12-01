@@ -90,8 +90,6 @@ public:
 class EECampaignFormManager : public UIFormManager {
 public:
     EECampaignFormManager();
-    // Destroys the campaign selection form's manager
-    virtual ~EECampaignFormManager() {  }
     // Returns the campaign scenario selection form's manager, creating and attaching it on first use
     static EECampaignFormManager* Get() { return static_cast<EECampaignFormManager*>(static_cast<UIFormManager*>(ee_campaign_form_manager())); }
     // 0x28f1f8: index of a built-in campaign by name (0: a custom one; provisional name)

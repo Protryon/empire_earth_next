@@ -226,7 +226,7 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
         EE_TECH_HOST_STATISTIC => {
             if v[0] == 2 {
                 let player = load::player_pointer(tree);
-                h(O::PlSavedGroupsSet, player, &[v[1] as i64, v[2] as i64]);
+                crate::gamecpp::msg_direct::statistics_record(player, 0, v[1] as c_long, v[2] as c_long);
             } else {
                 let player = if v[0] == 0 { load::player_pointer(tree) } else { tree_player(tree) };
                 h(O::TkStatReset, player, &[v[1] as i64]);
@@ -530,7 +530,7 @@ pub extern "C" fn ee_gamecpp_tech_cost_string(node: *mut c_void, unit_class: c_l
     let mut text = cost_string(&mut cost, scale, carbon).into_bytes();
     text.truncate(511);
     text.push(0);
-    h(O::EpWideSet, out as P, &[text.as_ptr() as usize as i64]);
+    crate::gamecpp::wstr::assign(out as P, &text);
 }
 
 /// EETechTree::GetPlayer: the tree's player, by its index when no player pointer is set.

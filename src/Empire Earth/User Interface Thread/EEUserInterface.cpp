@@ -222,7 +222,7 @@ extern "C" void ee_screenscpp_mb_cell_dereference() { EEScratch<GESurface*>(kScr
 extern "C" bool ee_screenscpp_mb_image() { return EEScratch<GESurface*>(kScratchMBImage) != NULL; }
 extern "C" void ee_screenscpp_mb_image_dereference() { EEScratch<GESurface*>(kScratchMBImage)->Dereference(); }
 extern "C" bool ee_screenscpp_mb_file() { return EEScratch<FSFileSpec*>(kScratchMBFile) != NULL; }
-extern "C" void ee_screenscpp_mb_file_delete() { delete EEScratch<FSFileSpec*>(kScratchMBFile); }
+extern "C" void ee_screenscpp_mb_file_delete() { FSDeleteFile(EEScratch<FSFileSpec*>(kScratchMBFile)); }
 #undef GB
 #undef GBB
 #undef MB
@@ -1104,7 +1104,7 @@ extern "C" void ee_screenscpp_md_order_at_picked(uintptr_t inRec, float inX, flo
 extern "C" void ee_screenscpp_md_order_at_complex(uintptr_t inRec, float inX, float inY)
 { const GE2DPoint thePoint(inX, inY); ee_gamecpp_order_at_cursor(&thePoint, static_cast<EEUnit*>(static_cast<EEUnit*>(R(inRec)->mPicked)->mComplexUnit)); }
 extern "C" void ee_screenscpp_md_calamity_effect(uintptr_t inRec, float inX, float inY, float inZ)
-{ EEMakeCalamityEffect(GE3DPoint(inX, inY, inZ), static_cast<EEUnit*>(R(inRec)->mPicked)); }
+{ const GE3DPoint thePoint(inX, inY, inZ); ee_gamecpp_make_click_effect(&thePoint, static_cast<EEUnit*>(R(inRec)->mPicked)); }
 extern "C" void ee_screenscpp_md_preview(uintptr_t inRec) { EEPreviewPlacement(MF(inRec)->GetMouseLocation()); }
 extern "C" int64_t ee_screenscpp_md_calamity_check(uintptr_t inRec, float inX, float inY)
 { return (int64_t)static_cast<EEACalamity*>(MF(inRec)->mCalamity)->Check(GE2DPoint(inX, inY)); }
@@ -2053,7 +2053,6 @@ extern "C" int64_t ee_screenscpp_ug_save_scenario()
 { return SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\") + UString("Scenarios\\")); }
 extern "C" void ee_screenscpp_ug_save_error()
 { gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true); }
-extern "C" void ee_screenscpp_ug_max_players() { gWorld.SetNumPlayers(gWorld.mMaxPlayers); }
 extern "C" void ee_screenscpp_ug_collect_computers() { ee_ai_collect_computer_players(); }
 extern "C" void ee_screenscpp_ug_options_defaults() { ee_gamecpp_options_set_defaults(&gWorld.mLobbyOptions); }
 extern "C" uint64_t ee_screenscpp_ug_file_name_length(uintptr_t inFile)
@@ -2061,11 +2060,10 @@ extern "C" uint64_t ee_screenscpp_ug_file_name_length(uintptr_t inFile)
 extern "C" uint64_t ee_screenscpp_ug_file_scenario_at(uintptr_t inFile)
 { return (uint64_t)reinterpret_cast<FSFile*>(inFile)->GetFile().Find(gScenarioExtension, 0); }
 extern "C" void ee_screenscpp_ug_post_load(bool inA, bool inB) { gDataPreLoading->PostLoadGame(inA, inB); }
-extern "C" void ee_screenscpp_ug_delete_file(uintptr_t inFile) { delete reinterpret_cast<FSFile*>(inFile); }
+extern "C" void ee_screenscpp_ug_delete_file(uintptr_t inFile) { FSDeleteFile(reinterpret_cast<FSFile*>(inFile)); }
 extern "C" void ee_screenscpp_ug_update_interface(uintptr_t inUi) { UG_UI(inUi)->UpdateInterface(); }
 extern "C" bool ee_screenscpp_ug_free_camera() { return gFreeCamera; }
 extern "C" bool ee_screenscpp_ug_sim_run() { return gPlatSimRun; }
-extern "C" void ee_screenscpp_ug_world_clear() { gWorld.Clear(); }
 extern "C" bool ee_screenscpp_ug_has_communications() { return gCommunications != NULL; }
 extern "C" bool ee_screenscpp_ug_is_client() { return gCommunications->IsClient(); }
 extern "C" bool ee_screenscpp_ug_server_lost_after_loading()
@@ -2206,9 +2204,6 @@ extern "C" void ee_screenscpp_player_refresh_resource_centres(uint32_t inPlayer)
 { ee_cp_pl_refresh_resource_centers((uint64_t)(uintptr_t)static_cast<EEPlayer*>(gWorld.mPlayers[inPlayer]->mComputerPlayer)); }
 extern "C" void ee_screenscpp_player_refresh_town_groups(uint32_t inPlayer)
 { ee_units_player_refresh_town_groups(gWorld.mPlayers[inPlayer]); }
-extern "C" void ee_screenscpp_ambient_enable_from_settings()
-{ gAmbientSoundManager.SetEnabled(gGamePreferences.mSettings.mAmbientSounds); }
-extern "C" void ee_screenscpp_ambient_restart() { gAmbientSoundManager.Restart(); }
 extern "C" void ee_screenscpp_world_options_set_map_type(EeScreensShimText inName)
 { gWorld.mGameOptions.mMapType = EEShimText(inName); }
 extern "C" int32_t ee_screenscpp_header_load_file(uintptr_t inHeader, uintptr_t inFile)
@@ -2237,8 +2232,6 @@ extern "C" void ee_screenscpp_client_start_threads() { static_cast<EEClient*>(gC
 extern "C" uintptr_t ee_screenscpp_boot_client_new(int32_t inId)
 { return (uintptr_t)static_cast<EEAction*>(new EEABootClientFromCanceledGame((long)inId, true)); }
 extern "C" void ee_screenscpp_music_pause() { gMusicManager->Pause(); }
-extern "C" void ee_screenscpp_ambient_stop_sounds() { gAmbientSoundManager.StopSounds(); }
-extern "C" void ee_screenscpp_ambient_pause() { gAmbientSoundManager.Pause(); }
 extern "C" void ee_screenscpp_civ_builder_button_blinking(bool inBlinking)
 { ee_screens_cb_set_blinking(inBlinking); }
 extern "C" void ee_screenscpp_event_process(uintptr_t inEvent, uintptr_t inEntity)
@@ -2280,7 +2273,7 @@ extern "C" void ee_screenscpp_ui_object_reference(void* inObject) { static_cast<
 // 0x41b, the resource reference parser; the flare effect, the selection and tile lookups and EEExitGame, which the
 // rest of the game calls, are Empire Earth/EEGameUtilities.cpp's). The helpers' names are provisional. Unit flags: the exe module set.
 // Creates the WON available-games form manager with a 3-second refresh poll
-EEWonNetAvailableGameFormManager::EEWonNetAvailableGameFormManager()
+EEWonNetAvailableGameFormManager::EEWonNetAvailableGameFormManager() : UIFormManager(kUIFormManagerWonGames)
 {
     this->mPoll = new TMPoll(3000, 0, false);
 }

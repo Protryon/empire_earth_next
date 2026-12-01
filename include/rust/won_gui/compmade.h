@@ -35,6 +35,23 @@ constexpr static const size_t SEL_COLOR = 9;
 /// `mRust` (the Rust text area)
 constexpr static const size_t RUST = 11;
 
+/// `mItemToolTip` (held; a Rust-made tip, made on the first item tip)
+constexpr static const size_t TIP = 8;
+
+/// `mSortFunc`
+constexpr static const size_t SORT = 12;
+
+/// the subclass's Rust object (`MultiListArea::mMulti`, `TreeArea::mTree`, `PopupMenu::mMenu`)
+constexpr static const size_t SUB = 13;
+
+/// `mText` (held), `mIcon` (held), `mFont` (held)
+constexpr static const size_t TEXT = 2;
+
+constexpr static const size_t DISABLED_BACKGROUND = 11;
+
+/// the shell kind's Rust shell (NULL for a plain input box)
+constexpr static const size_t SHELL = 16;
+
 /// The class of a Rust-made component (its kind as a Rust RefCount: guistrobj.rs's texts are 0, ..., compobj.rs's
 /// component events 5).
 enum class EeWonMadeClass : uint32_t {
@@ -67,8 +84,26 @@ enum class EeWonMadeClass : uint32_t {
   MultiListHeader = 25,
   /// `TextArea` (R6 WON GUI round 50): ScrollArea's and TextArea's members in the tail (`text_at`)
   TextArea = 26,
-  /// (a query only, `WONCompCast<ScrollArea>`: a Rust-made class derived from ScrollArea)
+  /// (a query only, `WONMadeCast(c, ScrollArea)`: a Rust-made class derived from ScrollArea)
   ScrollArea = 27,
+  /// `ListArea` (R6 WON GUI round 51): ScrollArea's and ListArea's members in the tail (`list_at`)
+  ListArea = 28,
+  /// `MultiListArea` (round 51): a list, its Rust multi-column list in the tail's `SUB`
+  MultiListArea = 29,
+  /// `TreeArea` (round 51): a list, its Rust tree in the tail's `SUB`
+  TreeArea = 30,
+  /// `PopupMenu` (round 51): a list, its Rust menu in the tail's `SUB`
+  PopupMenu = 31,
+  /// `InputBox` (round 51): its members in the tail (`input_at`), a shell kind's Rust shell after them
+  InputBox = 48,
+  /// `Scrollbar` (round 51): a container, its Rust bar in the tail's first word (a shell kind's Rust shell after it)
+  Scrollbar = 49,
+  /// `ComboBox` (round 51): a container, its parts (`mEdit`, `mButton`, `mListBox`, `mListArea`, held) and its Rust
+  /// combo box in the tail (a shell kind's Rust shell after them)
+  ComboBox = 50,
+  /// `TabCtrl` (round 51): a container, `mContainerLayout` (held) and its Rust control in the tail (a shell kind's
+  /// Rust shell after them)
+  TabCtrl = 51,
 };
 
 /// What the C++ asks of a Rust-made text area (R6 WON GUI round 50: TextArea has no view).
@@ -87,6 +122,34 @@ enum class EeWonTextAreaOp : uint32_t {
   Reset,
   /// `SetOffsets(a, b)` (horizontal, vertical: its scroll area's)
   SetOffsets,
+};
+
+/// What the C++ and the configs set on a Rust-made list or scroll area.
+enum class EeWonListSet : uint32_t {
+  /// `SetFont((Font*)v)` (held)
+  Font,
+  /// `mSelColor = *(const SelectionColor*)v`
+  SelColor,
+  /// `SetBackground(*(const Background*)v)` (a scroll area's: its record, image and component)
+  Background,
+  /// `InsertString(*(const GUIString*)v, -1)`: a new text item
+  InsertString,
+  /// `SetSortColumnFunc(v, NumberSortFunc)` (a multi-column list's)
+  NumberSort,
+};
+
+/// What the C++ asks of or sets on a Rust-made input box (R6 WON GUI round 51: InputBox has no view).
+enum class EeWonInputSet : uint32_t {
+  /// the Rust input box (`mRust`)
+  Rust,
+  /// `SetBackground(*(const Background*)v)`
+  Background,
+  /// `SetDisabledBackground(*(const Background*)v)`
+  DisabledBackground,
+  /// `SetIcon((Image*)v)` (held; the Rust box told)
+  Icon,
+  /// `mSelColor = *(const SelectionColor*)v`
+  SelColor,
 };
 
 extern "C" {
@@ -134,6 +197,57 @@ void *ee_won_label_made_text(void *c);
 /// a Rust-made image component.
 void ee_won_image_comp_set(void *c,
                            void *image);
+
+/// `new ListArea`, `new MultiListArea(arg)` (1 column for 0), `new TreeArea`, `new PopupMenu` with the background
+/// component `arg` (NULL: none), `new InputBox`, `new ComboBox` or `new TabCtrl` for the C++: no reference yet; NULL for another class.
+void *ee_won_comp_made_new(EeWonMadeClass class_,
+                           ptrdiff_t arg);
+
+/// A Rust-made list's Rust list (`ListArea::mRust`), NULL for any other component.
+EeWonList *ee_won_list_made_list(const void *c);
+
+/// A Rust-made list's subclass object (the Rust multi-column list, tree or menu), NULL for a plain list or any other
+/// component.
+void *ee_won_list_made_sub(const void *c);
+
+/// The set `what` on the Rust-made list or scroll area `c` (nothing for another component).
+///
+/// # Safety
+/// `c` NULL or a live component; `v` as `what` says.
+void ee_won_list_made_set(void *c, EeWonListSet what, ptrdiff_t v);
+
+/// `MultiListArea::SetString(row, column, *text, image)`: a text cell in the list's colour and font, the image
+/// (or none), put into the row's column; the row.
+///
+/// # Safety
+/// `c` a live made multi-column list; `text` a live `GUIString*`; `image` NULL or a live image.
+void *ee_won_multi_made_set_string(void *c,
+                                   int32_t row,
+                                   int32_t column,
+                                   const void *text,
+                                   void *image);
+
+/// A shell kind's widget over a Rust-made base (`WONShellNew` of a kind whose base is not MSButtonBase, Dialog or
+/// WONButton; the C++ `WONShellComp`, `WONShellButton`, `WONShellInput`, `WONShellContainer`, `WONShellCombo`,
+/// `WONShellBar`, `WONShellScroller`, `WONShellHeader` and `WONShellTab` until R6 WON GUI round 51): the base made
+/// (a scroll bar vertical for `a` != 0, a header over the list `a`), then the kind's Rust shell over the C++ `host`
+/// (no C++ shell object) with its constructor's arguments, in the base's shell word. No reference to it yet.
+///
+/// # Safety
+/// `host` answers the shells' host ops with no shell object.
+void *ee_won_shell_made_new(EeWonShellKind kind,
+                            EeWonShellHostFn host,
+                            ptrdiff_t a,
+                            ptrdiff_t b,
+                            ptrdiff_t cc);
+
+/// The set `what` on the Rust-made input box `c` (`Rust`: its Rust input box); 0 for another component.
+///
+/// # Safety
+/// `c` NULL or a live component; `v` as `what` says.
+ptrdiff_t ee_won_input_made_set(void *c,
+                                EeWonInputSet what,
+                                ptrdiff_t v);
 
 }  // extern "C"
 

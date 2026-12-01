@@ -473,7 +473,7 @@ fn read_table(
 }
 
 /// `EESoundObject::Get`: the sound at a table index, NULL past the end.
-fn sound_get(index: c_ulong) -> P {
+pub(crate) fn sound_get(index: c_ulong) -> P {
     if (index as u64) < h(O::SoundCount, 0, &[]) as u64 {
         h(O::SoundAt, 0, &[index as i64]) as P
     } else {
@@ -629,6 +629,11 @@ pub fn graphic_free(object: P) {
     for slot in 0..GRAPHIC_NAMES {
         h(O::GraphicNameDelete, object, &[slot]);
     }
+}
+
+/// A sound's record (`static_cast<EeDataSoundFields*>`, its cast case).
+pub(crate) fn sound_fields(sound: P) -> *mut ee_data::tables::EeDataSoundFields {
+    h(O::SoundFields, sound, &[]) as *mut ee_data::tables::EeDataSoundFields
 }
 
 /// A sound's media use (`static_cast<EeDataMediaUse*>`, its cast case).
