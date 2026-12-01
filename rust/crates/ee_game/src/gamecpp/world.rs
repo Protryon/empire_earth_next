@@ -426,6 +426,8 @@ pub fn clear_g_world() {
 pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     let w = w as P;
     wf(w).mClearing = true;
+    // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
+    ee_sim::units::ffi::ee_units_world_clearing(true);
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(w);
         h(O::PickerLock, 0, &[]);
@@ -500,6 +502,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
         h(O::WonNetClearGameList, 0, &[]);
     }
     crate::screens::civ_whole::free_editable();
+    ee_sim::units::ffi::ee_units_world_clearing(false);
     wf(w).mClearing = false;
 }
 
