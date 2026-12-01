@@ -45093,6 +45093,10 @@ its last user (clippy). On that tip (f68d0aa0e):
 | gates.sh | first run: the ai-game's main-menu capture blank (the known flake); rerun GATES PASS (tour, ai-game time-cap alive_computers [2, 3] classic_lua x2, lan-game) |
 | gates.sh --legacy | after the UIRadioButton fix (f68d0aa0e): STOP `<windowed session complete>` reached, ai time-cap; self test ALL PASS |
 
+Then origin/rust moved once more (34a2fe7db: issue #8, the editor's full-view background and wide layout) and was merged
+(PORT_LEARNINGS only): resurrect_check PASS, headers current, both builds 0 unresolved / 0 duplicates, sim_editor and
+--civbuilder PASS.
+
 ## Issue #8: the scenario editor's Players tab drew no background; the editor ended at x 1024 on a wide window (branch fix-issue8, 2026-11-30)
 
 - **Two hosts for one family, one of them left behind.** UI lane round 12 (26c810f9f, reached main with the Rust port's
