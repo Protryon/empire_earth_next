@@ -45174,3 +45174,22 @@ The round started from rust-wongui50 (50683310b) by merging origin/rust 44554835
 - **A test run that compiles while the tree is edited mixes two states**: a LAN run on a test-profile build that started before an edit and linked after it crashed in the skin's tab control (`WonTabCtrl::op` -> layout); the clean rebuild passed. wontest rebuilds the Rust library per program, so do not edit `rust/` while it runs either.
 - **A driver over the game's own views** (won_cfgset_test, round 27's forward golden) retires the tables of each class whose view goes, with its `Orig*` forwards and marks (lists, input box, header, label, text area, splitter, scroll bar, scroller, combo box, tab control): its census only walks the tables it lists, and the Rust side of those setters runs in every LAN game and tour.
 - **A fork can hold the lead**: fork A, started with `run_in_background`, returned only at its end (3.5 hours) and the lead did nothing meanwhile. Start a fork only with the lead's own next step already clear, and check that the call came back before planning around it.
+
+## Player/tech round 11: a C++ class becomes a Rust allocation
+
+- **An AI area kind as a Rust object**: the continent manager's areas were already `#[repr(C)]` objects whose handle
+  is the `EEAIArea*` (astar objects.rs: the area record, then the tile set's handle). A herd joins them as
+  `EeCpHerdObj { area, herd }`: `area_base()` gives the constructor's area, the record starts zeroed and the old
+  constructor bodies run on it. The layout entry that held `EeHerdFields`' offset is filled from Rust's constant in
+  `derive_record_members` (a test's layout keeps its own 0).
+- **A derived class with only records after its base**: `EEComputerPlayer : EEPlayer, EeCpFields, EeCpObjects` needs
+  no C++ class: Rust allocates `ComputerPlayerHead` zeroed, the C++ placement-constructs the `EEPlayer` in it, Rust
+  writes the kind and `EeCpObjects::default()` and runs Init. Deleting reverses it (Rust's destroy, `~EEPlayer()`,
+  Rust's dealloc with the same Layout). The start-up record check must drop the class's entries in both lists (C++
+  `theBases`, Rust `HEADS`), since the C++ compiler no longer places the records.
+- **A file the other side deleted**: when origin/rust deleted EEMessage.cpp, EEGameLog.cpp and EEGroup.cpp while this
+  branch edited them, the edits went to where each case moved (TrimAutoSaves to Empire Earth.cpp); the others had
+  moved to Rust already. A whole-file conflict on a CRLF file with a few LF lines merges cleanly once all three
+  stages are normalized to LF (`git merge-file` on the stages), then CRLF restored.
+- **A record that lost its vtable moves its members**: EEEffectManager dropped its vtable on the other side, so
+  `mRust` moved from 8 to 0; the static_assert in EESaveLoad.cpp caught the Rust read at `.add(1)`.
