@@ -122,9 +122,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SEFMX_BG_COLOR => direct::control_set_bg(c, true, [f[0], f[1], f[2], 0.0]),
         EE_SCREENS_SEFMX_ALWAYS_DIRTY => fields(c, |r| r.mAlwaysDirty = true),
         EE_SCREENS_SEFMX_STRING_ID => fields(c, |r| r.mStringTableID = i[0] as c_ulong),
-        EE_SCREENS_SEFMX_HIDE_UI_HELP => {
-            fields(c, |r| r.mStringTableID = ee_base::string_ids::IDS_HIDE_UI as c_ulong)
-        }
+        EE_SCREENS_SEFMX_HIDE_UI_HELP => fields(c, |r| r.mStringTableID = ee_base::string_ids::IDS_HIDE_UI as c_ulong),
         EE_SCREENS_SEFMX_SET_TRIGGER => {
             direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as c_ulong as isize, p[2] as isize);
         }
@@ -222,11 +220,11 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SEFMX_FONT_SMALL => {
             let font = get!(gU531930);
             set!(gSeplScreenFont, font)
-        },
+        }
         EE_SCREENS_SEFMX_FONT_LARGE => {
             let font = get!(gU531938);
             set!(gSeplScreenFont, font)
-        },
+        }
         _ if op == seelx(EE_SCREENS_SEELX_FONT_HEIGHT) => {
             return Some(crate::screens::editor_hosts::font_height(get!(gSeplScreenFont)) as i32);
         }
@@ -269,7 +267,9 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         // ---- the mini map
         EE_SCREENS_SEFMX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
         EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW => crate::gamecpp::minimap::refresh_view(get!(gMiniMap)),
-        EE_SCREENS_SEFMX_MINIMAP_UPDATE => crate::screens::mini_map_calls::ffi::ee_screens_mm_update(get!(gMiniMap) as usize),
+        EE_SCREENS_SEFMX_MINIMAP_UPDATE => {
+            crate::screens::mini_map_calls::ffi::ee_screens_mm_update(get!(gMiniMap) as usize)
+        }
         EE_SCREENS_SEFMX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(get!(gMiniMap)),
         _ if (EE_SCREENS_SEFMX_TEXTURE_SETUP..EE_SCREENS_SEFMX_TEXTURE_SETUP + 8).contains(&op) => {
             texture_setup(p[0], op - EE_SCREENS_SEFMX_TEXTURE_SETUP)
@@ -432,7 +432,9 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, 0);
         }
         EE_SCREENS_SEUNX_BUTTON_OPAQUE => direct::control_set_bg(o, false, [1.0, 0.0, 0.0, 0.0]),
-        EE_SCREENS_SEUNX_BUTTON_TEXT_WHITE => text_fg(direct::button_call(o, B::Text, 0, 0).unwrap_or(0) as usize, [1.0; 3]),
+        EE_SCREENS_SEUNX_BUTTON_TEXT_WHITE => {
+            text_fg(direct::button_call(o, B::Text, 0, 0).unwrap_or(0) as usize, [1.0; 3])
+        }
         EE_SCREENS_SEUNX_BUTTON_TEXT_TRANSPARENT => {
             let t = direct::button_call(o, B::Text, 0, 0).unwrap_or(0) as usize;
             // SAFETY: the button's live text
@@ -449,7 +451,8 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEUNX_UPGRADE_PANEL => {
             let ids = p[2] as *mut c_ulong;
             // SAFETY: p2 the panel's two words (its id and index), p1 the form
-            let panel = unsafe { crate::screens::editor_tabsx::ee_screens_seup_new(ids, ids.add(1), p[1] as *mut c_void) };
+            let panel =
+                unsafe { crate::screens::editor_tabsx::ee_screens_seup_new(ids, ids.add(1), p[1] as *mut c_void) };
             slot(panel as usize)
         }
         EE_SCREENS_SEUNX_RELEASE_ACTION => Ffi.action_dereference(p[1]),
@@ -547,9 +550,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             direct::control_call(o, EeUiControlCall::SetTrigger, selection_changed, p[2] as isize);
         }
         EE_SCREENS_SETNX_EVENT_RELEASE => Ffi.event_dereference(p[1]),
-        EE_SCREENS_SETNX_TYPE_BG | EE_SCREENS_SETNX_COLOR_BG => {
-            direct::control_set_bg(o, false, [0.4, 0.0, 0.0, 0.0])
-        }
+        EE_SCREENS_SETNX_TYPE_BG | EE_SCREENS_SETNX_COLOR_BG => direct::control_set_bg(o, false, [0.4, 0.0, 0.0, 0.0]),
         EE_SCREENS_SETNX_TYPE_ADD
         | EE_SCREENS_SETNX_COLOR_ADD
         | EE_SCREENS_SETNX_ADD_CONTROL

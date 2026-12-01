@@ -207,8 +207,9 @@ impl SeplHost for Host {
                     let q = p.map(|v| v as usize);
                     match crate::screens::editor_seunx::compose(&mut x, &mut sew, op, q, i, f) {
                         Some(r) => r,
-                        None => crate::screens::editor_sefmx_direct::seunx(op, q, i, f)
-                            .unwrap_or_else(|| sys::ee_screenscpp_seunx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())),
+                        None => crate::screens::editor_sefmx_direct::seunx(op, q, i, f).unwrap_or_else(|| {
+                            sys::ee_screenscpp_seunx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                        }),
                     }
                 })
             } else {
