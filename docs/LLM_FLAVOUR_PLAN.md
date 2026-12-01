@@ -13,6 +13,8 @@ Status: started (Phase 1 + first part of Phase 2). This is a non-authoritative l
 - [x] `navy.lua` says `landing` when a landing gets ashore.
 - [x] `diplo.lua` says `peace_refuse`, `block_refuse`, `ask_lord`, `betray`, `betrayal`, `offer_accepted`, `offer_withdrawn`, `capitulate_accepted`, and `capitulate_refused`.
 - [x] `voice.lua` has situation-specific LLM prompts for the common situations, with a generic fallback.
+- [x] LLM chat replies now retain the last `llm_memory` exchanges when `llm_memory_mode` is `pair`.
+- [x] The transport now sends `llm_max_tokens`, `llm_temperature`, and `llm_extra`.
 - [ ] Wire `tribute_thanks` / `tribute_small`: the engine has no "tribute received" event yet.
 - [x] `flavour.lua` says `help_none` on an ally's `defend_player` request when no soldier is free.
 - [ ] Wire `help_land`: the port has no ally troop-request verb that would actually send the troops.
