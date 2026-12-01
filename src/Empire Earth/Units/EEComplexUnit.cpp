@@ -351,14 +351,6 @@ void EEWheel::Update(EEComplexUnit* inUnit)
         (float)(inUnit->mStats->mInverseMaxAngularVelocity), inUnit->mStats->GetMaxVelocity(), gPhysics->GetTickSeconds()});   // cu_wheel.rs
 }
 
-// Returns the unit's attack animation set: 0xb for the special attack of Roman Legionnaires and capital ships,
-// 8 when it fires high over walls, else 0
-long EEGetAttackFrameSet(EEComplexUnit* inUnit)
-{
-    return ee_units_cu_attack_frame_set(inUnit->mIsSpecialAttack, (uint32_t)inUnit->mUnitClass->mUnitType, inUnit->mStats->mCanFireOverWalls,
-                                        inUnit->mIsFiringHigh);   // cu_wheel.rs
-}
-
 // Returns the unit type of the player's farms: 0x33a once the robotic farm upgrade is researched, else 0x2a
 long EEGetFarmType(EEPlayer* inPlayer) { return inPlayer->mTechnologies->Get(kTechRoboticFarmUpgrade)->mIsResearched ? 0x33a : 0x2a; }
 
