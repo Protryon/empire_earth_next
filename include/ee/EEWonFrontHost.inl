@@ -152,7 +152,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::GamesBaseCopyData: return ((G*)a)->BaseCopyData();
     case Op::GamesCopyText: *((G*)a)->mCopiedText = *((G*)a)->mText; return 0;
     case Op::GamesDrawScrollBar: return ((G*)a)->FrontScrollBarText();
-    case Op::GamesBaseDrawText: ((G*)a)->UIControl::DrawTextA(); return 0;
+    case Op::GamesBaseDrawText: ((G*)a)->BaseSlot(EeUiControlKind::Plain, EeUiControlSlot::DrawText); return 0;
     case Op::GamesDrawCount: return (intptr_t)((G*)a)->FrontDrawCount();
     case Op::GamesLineHeight: return (intptr_t)((G*)a)->FrontLineHeight();
     case Op::GamesCopyRect: *(GERectangle*)b = ((G*)a)->FrontCopyRect(); return 0;
@@ -169,7 +169,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::RoomsBaseCopyData: return ((R*)a)->BaseCopyData();
     case Op::RoomsCopyText: *((R*)a)->mCopiedText = *((R*)a)->mText; return 0;
     case Op::RoomsDrawScrollBar: return ((R*)a)->FrontScrollBarText();
-    case Op::RoomsBaseDrawText: ((R*)a)->UIControl::DrawTextA(); return 0;
+    case Op::RoomsBaseDrawText: ((R*)a)->BaseSlot(EeUiControlKind::Plain, EeUiControlSlot::DrawText); return 0;
     case Op::RoomsDrawCount: return (intptr_t)((R*)a)->FrontDrawCount();
     case Op::RoomsLineHeight: return (intptr_t)((R*)a)->FrontLineHeight();
     case Op::RoomsCopyRect: *(GERectangle*)b = ((R*)a)->FrontCopyRect(); return 0;
@@ -185,7 +185,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::StatLinesDisplayed: return (intptr_t)((S*)a)->GetNumberLinesDisplayed();
     case Op::StatClearCopiedSelection: ((S*)a)->FrontClearCopiedSelection(); return 0;
     case Op::StatDrawScrollBar: return ((S*)a)->FrontScrollBarText();
-    case Op::StatBaseDrawText: ((S*)a)->UIControl::DrawTextA(); return 0;
+    case Op::StatBaseDrawText: ((S*)a)->BaseSlot(EeUiControlKind::Plain, EeUiControlSlot::DrawText); return 0;
     case Op::StatCopyCount: return (intptr_t)((S*)a)->FrontCopyCount();
     case Op::StatCopyRect: *(GERectangle*)b = ((S*)a)->FrontCopyRect(); return 0;
     case Op::StatLineGet: return (intptr_t)static_cast<const EeWonFrontStatFields*>(&((S*)a)->FrontCopyLine((unsigned long)b));

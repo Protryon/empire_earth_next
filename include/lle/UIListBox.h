@@ -93,12 +93,9 @@ public:
         this->ListVirt(EeUiListSlot::ChangeSelectionIndex, inIndex, (inFireEvent ? 1 : 0) | (inScrollTo ? 2 : 0));
     }
     void ClearSelection() { this->Call(UIListBoxCall::ClearSelection); }
-    long CopyData() { return (long)this->ListVirt(EeUiListSlot::CopyData); }
     long BaseCopyData() { return (long)this->Call(UIListBoxCall::CopyData); }   // the base's (a kind's own CopyData)
     void DeleteAllEntries() { ee_ui_list_delete_all(this->mRust); }
     void DeleteLine(unsigned long inLine) { this->ListVirt(EeUiListSlot::DeleteLine, inLine); }
-    long DrawPolygons() { return (long)this->ListVirt(EeUiListSlot::DrawPolygons); }
-    long DrawTextA() { return (long)this->ListVirt(EeUiListSlot::DrawText); }
     long GetCurrentSelection(unsigned long& outSelection) const { return ee_ui_list_current_selection(this->mRust, &outSelection); }
     unsigned long GetDisplayLine() const { return (unsigned long)this->Call(UIListBoxCall::DisplayLine); }
     GERhombus* GetSelectedBackground() const { return reinterpret_cast<GERhombus*>(this->Call(UIListBoxCall::SelectedBackground)); }
@@ -106,7 +103,6 @@ public:
     unsigned long GetNumberLinesDisplayed() const { return (unsigned long)this->Call(UIListBoxCall::NumberLinesDisplayed); }
     const UIScrollBar* GetScrollBar() const { return reinterpret_cast<const UIScrollBar*>(this->Call(UIListBoxCall::ScrollBar)); }
     bool GetScrollBarCaptured() const { return this->Call(UIListBoxCall::ScrollBarCaptured) != 0; }
-    bool GetTabable() const { return this->ListVirt(EeUiListSlot::Tabable) != 0; }
     const T& GetData(unsigned long inIndex) const { return this->mData[inIndex]; }
     bool GetHasSelection() const { return this->Call(UIListBoxCall::HasSelection) != 0; }
     bool FindString(const T& inString, unsigned long& outIndex) const { return ee_ui_list_find(this->mRust, &inString, UILineOps<T>::Equal, &outIndex); }
@@ -120,7 +116,6 @@ public:
     {
         this->CallF(UIListBoxCall::SetFocusedRectColor, inColor.GetRed(), inColor.GetGreen(), inColor.GetBlue());
     }
-    void SetLocation(const GE2DPoint& inLocation) { this->CallF(UIListBoxCall::SetLocation, inLocation.GetX(), inLocation.GetY()); }
     void SetScrollBarBgOpacity(float inOpacity) { this->CallF(UIListBoxCall::SetScrollBarBgOpacity, inOpacity); }
     void SetScrollBarBgColor(const GEColor& inColor)
     {
@@ -128,10 +123,6 @@ public:
     }
     void SetScrollBarCurrentRange(unsigned long inValue) { this->Call(UIListBoxCall::SetScrollValue, inValue); }
     void SetStartingDisplayLine(unsigned long inLine) { this->Call(UIListBoxCall::SetScrollValue, inLine); }
-    long UpdateKeyboard() { return (long)this->Call(UIListBoxCall::UpdateKeyboard); }
-    long UpdateTranslatedKey(const char* inKey, short inRepeat) { return (long)this->ListVirt(EeUiListSlot::TranslatedKey, (intptr_t)inKey, inRepeat); }
-    void ButtonDown() { this->Call(UIListBoxCall::ButtonDown); }
-    void ButtonUp() { this->ListVirt(EeUiListSlot::ButtonUp); }
     long DrawScrollBarText() { return (long)this->Call(UIListBoxCall::DrawScrollBarText); }
     const GERectangle& GetCopyTextRectangle() const { return *reinterpret_cast<const GERectangle*>(this->Call(UIListBoxCall::CopyTextRectangle)); }
     unsigned long GetDrawCount() const { return (unsigned long)this->Call(UIListBoxCall::DrawCount); }
@@ -150,16 +141,8 @@ public:
     }
     GERhombus* GetCopiedSelectedBackground() const { return reinterpret_cast<GERhombus*>(this->Call(UIListBoxCall::CopiedSelectedBackground)); }
     unsigned long GetNumLines() const { return this->mData.size(); }
-    long MouseLButtonDown() { return (long)this->Call(UIListBoxCall::MouseLButtonDown); }
-    long MouseLButtonUp() { return (long)this->Call(UIListBoxCall::MouseLButtonUp); }
-    long MouseLButtonDoublePressed() { return (long)this->Call(UIListBoxCall::MouseDoublePressed); }
-    long MouseMove(const GE2DPoint& inLocation) { return (long)this->Call(UIListBoxCall::MouseMove, 0, 0, UIF4(inLocation)); }
-    long MouseRButtonDown() { return kErrorOK; }
-    long MouseRButtonUp() { return kErrorOK; }
     void ProcessDown() { this->Call(UIListBoxCall::ProcessDown); }
     void ProcessUp() { this->Call(UIListBoxCall::ProcessUp); }
-    void TabbedFrom() { this->Call(UIListBoxCall::TabbedFrom); }
-    void TabbedTo() { this->ListVirt(EeUiListSlot::TabbedTo); }
     void CheckScrollBar() { this->Call(UIListBoxCall::CheckScrollBar); }
 
     EeUiList* mRust;                        // the state and the lines (listobj.rs; first: the views are made from it)

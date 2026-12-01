@@ -76,6 +76,9 @@ pub struct EeUiControlFields {
     /// The control's class ([`EeUiControlKind`]: the most derived C++ constructor's; LLE/UI round 10), in the
     /// record's tail padding.
     pub mControlKind: EeUiControlKind,
+    /// The kind's own record where no registered Rust object holds it (LLE/UI round 11: `UIBitmap`'s
+    /// `EeUiBitmapFields`, an `EEUIRustControl` kind's `EeScreens*Fields`), else NULL.
+    pub mKindRecord: *mut c_void,
 }
 
 /// A control's class (`UIControl::GetKind()`, set by each constructor, the most derived one last): the toolkit's
@@ -113,6 +116,8 @@ pub enum EeUiControlKind {
     Portrait,
     SelectUnits,
     MiniMap,
+    /// The scenario editor's trigger selection box (`EEUICSelectUnits` of its own kind).
+    TriggerSelectUnits,
     /// `EEUIBUpgrade` and its subclasses.
     Upgrade,
     Attribute,
@@ -154,6 +159,7 @@ impl EeUiControlKind {
             K::FileListBox | K::CivList | K::ShellList => K::LBString,
             K::CommandUnits | K::Ping | K::Portrait | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
+            K::TriggerSelectUnits => K::SelectUnits,
             K::ShellRadio => K::RadioButton,
             K::ShellCheck => K::CheckBox,
             K::ShellEdit => K::EditBox,
@@ -201,6 +207,45 @@ pub enum EeUiControlSlot {
     ProcessEnterKey = 4,
     /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
     SetDirty = 5,
+    // UIControl's once-virtual members (LLE/UI round 11; ctlslots.rs): every kind's body by the kind
+    /// `MouseLButtonDown()`.
+    MouseLButtonDown = 6,
+    /// `MouseLButtonUp()`.
+    MouseLButtonUp = 7,
+    /// `MouseLButtonDoublePressed()`.
+    MouseLButtonDoublePressed = 8,
+    /// `MouseMove(f[0], f[1])`.
+    MouseMove = 9,
+    /// `MouseRButtonDown()`.
+    MouseRButtonDown = 10,
+    /// `MouseRButtonUp()`.
+    MouseRButtonUp = 11,
+    /// `MouseOver()` (the buttons').
+    MouseOver = 12,
+    /// `ButtonDown()` (the buttons', the edit box's, the slider's, the list boxes').
+    ButtonDown = 13,
+    /// `ButtonUp()`.
+    ButtonUp = 14,
+    /// `TabbedTo()`.
+    TabbedTo = 15,
+    /// `TabbedFrom()`.
+    TabbedFrom = 16,
+    /// `GetTabable()` -> bool.
+    GetTabable = 17,
+    /// `UpdateKeyboard()`.
+    UpdateKeyboard = 18,
+    /// `UpdateTranslatedKey(a, b)` (the key's bytes, the repeat count).
+    UpdateTranslatedKey = 19,
+    /// `SetLocation(f[0], f[1])`.
+    SetLocation = 20,
+    /// `GetHelpString(*(UWideString*)a)` -> bool.
+    GetHelpString = 21,
+    /// `CopyData()`.
+    CopyData = 22,
+    /// `DrawPolygons()`.
+    DrawPolygons = 23,
+    /// `DrawTextA()`.
+    DrawText = 24,
 }
 
 /// The game's kinds' overrides (ee_game registers them at start: ee_ui cannot depend on ee_game): `(kind, the C++
@@ -455,6 +500,7 @@ impl Ctl {
             r.mRightButtonDown = false;
             r.mAlwaysDirty = false;
             r.mControlKind = EeUiControlKind::Plain;
+            r.mKindRecord = core::ptr::null_mut();
             r.mDrawCount = 0;
             r.mIsDirty = true;
             r.mBorderType = 0;

@@ -1467,3 +1467,92 @@ ops! {
         if r.is_null() { 0 } else { crate::controlobj::ee_ui_control_type(r) as isize }
     };
 }
+
+// ---- UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs): the C++ shims that only made
+// the virtual call are gone
+
+use crate::controlobj::EeUiControlSlot as Vs;
+use crate::ctlslots::{slot_long, slot_of, NO_F};
+
+/// `c->X()` as the C++ member's `long`.
+fn vl(c: Cpp, s: Vs) -> isize {
+    slot_long(c, s)
+}
+/// `c->X(point f)` as the C++ member's `long`.
+///
+/// # Safety
+/// `f` four floats.
+unsafe fn vp(c: Cpp, s: Vs, f: *const f32) -> isize {
+    // SAFETY: the contract
+    slot_of(c, s, 0, 0, unsafe { &f4(f) }) as core::ffi::c_long as isize
+}
+
+ops! {
+    /// `s->ButtonDown()` (the host's button, edit box or slider).
+    obj_button_down => |o, a, b, f| { vl(o, Vs::ButtonDown); 0 };
+    /// `s->ButtonUp()`.
+    obj_button_up => |o, a, b, f| { vl(o, Vs::ButtonUp); 0 };
+    /// `s->MouseOver()`.
+    obj_mouse_over => |o, a, b, f| { vl(o, Vs::MouseOver); 0 };
+    /// `s->MouseMove(point f)`.
+    obj_mouse_move => |o, a, b, f| { vp(o, Vs::MouseMove, f); 0 };
+    /// `ctl->GetTabable()`.
+    obj_tabable => |o, a, b, f| bl(slot_of(o, Vs::GetTabable, 0, 0, &NO_F));
+    /// `ctl->SetLocation(point f)`.
+    obj_set_location => |o, a, b, f| { slot_of(o, Vs::SetLocation, 0, 0, &f4(f)); 0 };
+    /// `ctl->TabbedTo()`.
+    obj_tabbed_to => |o, a, b, f| { vl(o, Vs::TabbedTo); 0 };
+    /// `ctl->MouseLButtonDown()`.
+    obj_mouse_down => |o, a, b, f| vl(o, Vs::MouseLButtonDown);
+    /// `((UIControl*)a)->GetTabable()`.
+    part_tabable => |o, a, b, f| bl(slot_of(p(a), Vs::GetTabable, 0, 0, &NO_F));
+    /// `((UIControl*)a)->CopyData()`.
+    part_copy_data => |o, a, b, f| vl(p(a), Vs::CopyData);
+    /// `((UIControl*)a)->DrawPolygons()`.
+    part_draw_polygons => |o, a, b, f| vl(p(a), Vs::DrawPolygons);
+    /// `((UIControl*)a)->DrawTextA()`.
+    part_draw_text => |o, a, b, f| vl(p(a), Vs::DrawText);
+    /// `((UIControl*)a)->SetLocation(point f)`.
+    part_set_location => |o, a, b, f| { slot_of(p(a), Vs::SetLocation, 0, 0, &f4(f)); 0 };
+    /// `((UIControl*)a)->TabbedFrom()`.
+    part_tabbed_from => |o, a, b, f| { vl(p(a), Vs::TabbedFrom); 0 };
+    /// `((UIControl*)a)->TabbedTo()`.
+    part_tabbed_to => |o, a, b, f| { vl(p(a), Vs::TabbedTo); 0 };
+    /// `((UIControl*)a)->UpdateKeyboard()`.
+    part_update_keyboard => |o, a, b, f| vl(p(a), Vs::UpdateKeyboard);
+    /// `((UIControl*)a)->MouseLButtonDown()`.
+    part_mouse_down => |o, a, b, f| vl(p(a), Vs::MouseLButtonDown);
+    /// `((UIControl*)a)->MouseLButtonUp()`.
+    part_mouse_up => |o, a, b, f| vl(p(a), Vs::MouseLButtonUp);
+    /// `((UIControl*)a)->MouseMove(point f)`.
+    part_mouse_move => |o, a, b, f| vp(p(a), Vs::MouseMove, f);
+    /// `((UIButton*)a)->ButtonDown()`.
+    part_button_down => |o, a, b, f| { vl(p(a), Vs::ButtonDown); 0 };
+    /// `CB->PartOf(b)->MouseLButtonDown()`.
+    combo_a_part_mouse_down => |o, a, b, f| vl(part_of(o, b), Vs::MouseLButtonDown);
+    /// `CB->PartOf(b)->MouseLButtonUp()`.
+    combo_a_part_mouse_up => |o, a, b, f| vl(part_of(o, b), Vs::MouseLButtonUp);
+    /// `CB->PartOf(b)->MouseMove(point f)`.
+    combo_a_part_mouse_move => |o, a, b, f| vp(part_of(o, b), Vs::MouseMove, f);
+    /// `CB->PartOf(b)->UpdateKeyboard()`.
+    combo_a_part_update_keyboard => |o, a, b, f| vl(part_of(o, b), Vs::UpdateKeyboard);
+    /// `CB->PartOf(b)->SetLocation(point f)`.
+    combo_a_part_set_location => |o, a, b, f| { slot_of(part_of(o, b), Vs::SetLocation, 0, 0, &f4(f)); 0 };
+    /// `CB->PartOf(b)->CopyData()`.
+    combo_a_part_copy_data => |o, a, b, f| vl(part_of(o, b), Vs::CopyData);
+}
+
+/// `CB->PartOf(b)->UpdateTranslatedKey(c, d)`.
+///
+/// # Safety
+/// The host contract.
+pub(crate) unsafe fn combo_a_part_translated_key(
+    o: *mut c_void,
+    _a: isize,
+    b: isize,
+    c: isize,
+    d: isize,
+    _f: *mut f32,
+) -> isize {
+    slot_of(part_of(o, b), Vs::UpdateTranslatedKey, c, d as i16 as isize, &NO_F) as core::ffi::c_long as isize
+}

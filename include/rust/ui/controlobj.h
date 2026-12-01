@@ -8,23 +8,6 @@
 #include <stddef.h>
 #include "rust/ui/records.h"
 
-/// The once-virtual members a game control's kind may override (LLE/UI round 10): the shells' (`EEUIShell`) and the
-/// game's controls' overrides of toolkit members.
-enum class EeUiControlSlot : uint32_t {
-  /// `UIRadioButton::Check()`.
-  Check = 0,
-  /// `UIRadioButton::UnCheck()`.
-  UnCheck = 1,
-  /// `UIComboBox::ChangeSelection()`.
-  ChangeSelection = 2,
-  /// `UISlider::ChangeRange(a)`.
-  ChangeRange = 3,
-  /// `UIEditBox::ProcessEnterKey()`.
-  ProcessEnterKey = 4,
-  /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
-  SetDirty = 5,
-};
-
 /// The inward calls (the C++ class's methods that forward here).
 enum class EeUiControlCall : uint32_t {
   /// `UIControl::CopyData()` -> 0.

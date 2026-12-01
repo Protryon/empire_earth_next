@@ -190,6 +190,8 @@ pub(crate) fn control_virt(
         S::ChangeRange => sh::EE_SCREENS_SV_CHANGE_RANGE,
         S::ProcessEnterKey => sh::EE_SCREENS_SV_PROCESS_ENTER,
         S::SetDirty => sh::EE_SCREENS_SV_SET_DIRTY,
+        // UIControl's once-virtual members: ctl_slots.rs
+        _ => return false,
     };
     crate::screens::shells_ffi::virt_of(control, v, a as i64, 0).is_some()
 }

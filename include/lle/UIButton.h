@@ -24,9 +24,6 @@ public:
         : UIControl(kControlTypeButton, inId, inRectangle, inForm, inIndex, inBorderThickness, 1),
           mRust(ee_ui_button_new(this, ee_ui_button_host, inNormalBitmap, inFocusedBitmap, inPressedBitmap)) { this->mControlKind = EeUiControlKind::Button; }
     virtual ~UIButton() { ee_ui_button_free(this->mRust); }
-    virtual long CopyData() { return (long)this->Call(EeUiButtonCall::VirtCopyData); }
-    virtual long DrawPolygons() { return (long)this->Call(EeUiButtonCall::VirtDrawPolygons); }
-    virtual long DrawTextA() { return (long)this->Call(EeUiButtonCall::DrawText); }
     GE2DPoint GetBitmapLocation() const { return UIOut(ee_ui_button_call, this->mRust, EeUiButtonCall::BitmapLocation, (intptr_t)0, (intptr_t)0).Point(); }
     unsigned long GetState() const { return (unsigned long)this->Call(EeUiButtonCall::State); } // UIButtonState
     GEText* GetGEText() { return (GEText*)this->Call(EeUiButtonCall::Text); }
@@ -37,24 +34,9 @@ public:
     void SetButtonUpSound(const UString& inName) { this->Call(EeUiButtonCall::SetButtonUpSound, (intptr_t)&inName); }
     void SetFocusedBitmap(GEBitmap* inBitmap) { this->Call(EeUiButtonCall::SetFocusedBitmap, (intptr_t)inBitmap); }
     void SetFocusedTextColor(const GEColor& inColor) { (intptr_t)ee_ui_button_call(this->mRust, EeUiButtonCall::SetFocusedTextColor, 0, 0, UIF4((inColor.GetRed()), (inColor.GetGreen()), (inColor.GetBlue()), 0.0f)); }
-    virtual void SetLocation(const GE2DPoint& inLocation) { (intptr_t)ee_ui_button_call(this->mRust, EeUiButtonCall::SetLocation, 0, 0, UIF4((inLocation.GetX()), (inLocation.GetY()), 0.0f, 0.0f)); }
     void SetNormalBitmap(GEBitmap* inBitmap) { this->Call(EeUiButtonCall::SetNormalBitmap, (intptr_t)inBitmap); }
     void SetPressedBitmap(GEBitmap* inBitmap) { this->Call(EeUiButtonCall::SetPressedBitmap, (intptr_t)inBitmap); }
     void SetText(const UWideString& inText, GEFont* inFont) { this->Call(EeUiButtonCall::SetText, (intptr_t)&inText, (intptr_t)inFont); }
-    virtual long UpdateKeyboard() { return (long)this->Call(EeUiButtonCall::VirtUpdateKeyboard); }   // Fixed (kept): a key press on it
-    virtual void ButtonDown() { this->Call(EeUiButtonCall::VirtButtonDown); } // slot 0x88
-    virtual void ButtonUp() { this->Call(EeUiButtonCall::VirtButtonUp); }   // Fixed (kept): plays the button-up sound                // slot 0x8c
-    virtual long MouseLButtonDown() { return (long)this->Call(EeUiButtonCall::MouseLButtonDown); }
-    virtual long MouseLButtonUp() { return (long)this->Call(EeUiButtonCall::MouseLButtonUp); }
-    virtual long MouseMove(const GE2DPoint& inLocation) { return (long)(intptr_t)ee_ui_button_call(this->mRust, EeUiButtonCall::MouseMove, 0, 0, UIF4((inLocation.GetX()), (inLocation.GetY()), 0.0f, 0.0f)); }
-    virtual void MouseOver() { this->Call(EeUiButtonCall::MouseOver); } // slot 0x90
-    // the right button: a dual button's presses and releases as the left; kErrorOK for the others (buttonobj.rs)
-    virtual long MouseRButtonDown() { return (long)this->Call(EeUiButtonCall::MouseRButtonDown); }
-    virtual long MouseRButtonUp() { return (long)this->Call(EeUiButtonCall::MouseRButtonUp); }
-    // false for a scroll bar's arrow (buttonobj.rs)
-    virtual bool GetTabable() const { return this->Call(EeUiButtonCall::Tabable) != 0; }
-    virtual void TabbedTo() { this->Call(EeUiButtonCall::TabbedTo); }
-    virtual void TabbedFrom() { this->Call(EeUiButtonCall::TabbedFrom); }
 
     intptr_t Call(EeUiButtonCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_button_call(this->mRust, c, a, b, f); }
     // the subclasses' calls (UIButtonRust::Call's)

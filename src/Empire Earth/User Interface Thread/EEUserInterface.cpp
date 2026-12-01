@@ -289,23 +289,16 @@ extern "C" int64_t ee_screenscpp_upx_level(uintptr_t inCall, int64_t inA, int64_
 extern "C" void ee_screenscpp_upx_text_name(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_UNIT->GetStats()->GetImprovementName(UPX_CALL.mText, UPX_BUTTON->mAttribute); }
 extern "C" void ee_screenscpp_upx_text_gain(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_UNIT->GetStats()->GetImprovementGainText(UPX_CALL.mText, UPX_BUTTON->mAttribute, (long)inB); }
 extern "C" void ee_screenscpp_upx_text_string(uintptr_t inCall, int64_t inA, int64_t inB) { gResource->GetString((long)inA, UPX_CALL.mText); }
-extern "C" void ee_screenscpp_upx_base_help(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_BUTTON->UIControl::GetHelpString(inA == 0 ? *static_cast<UWideString*>(UPX_CALL.mOut) : UPX_CALL.mText); }
 extern "C" void ee_screenscpp_upx_upgrade(uintptr_t inCall, int64_t inA, int64_t inB) { (new EEAUpgradeImprovement(UPX_UNIT, UPX_BUTTON->mAttribute, inB != 0, !UPX_BUTTON->mScenarioEditor))->Dereference(); }
 extern "C" int64_t ee_screenscpp_upx_refusal_interval(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)(gWorldTable.GetLongValue(kWorldRefusalMessageInterval)); }
 extern "C" int64_t ee_screenscpp_upx_time(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)(TMGetTime()); }
 extern "C" void ee_screenscpp_upx_chat(uintptr_t inCall, int64_t inA, int64_t inB) { gUserInterface->AddChatLogEntry(*static_cast<UWideString*>(UPX_CALL.mOut), 0); }
 extern "C" void ee_screenscpp_upx_update_help(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_BUTTON->GetForm()->UpdateHelpString(); }
 extern "C" int64_t ee_screenscpp_upx_pressed(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)(UPX_BUTTON->GetState() == kButtonStatePressed); }
-extern "C" void ee_screenscpp_upx_base_button_up(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_BUTTON->UIButton::ButtonUp(); }
-extern "C" int64_t ee_screenscpp_upx_base_move(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)(UPX_BUTTON->UIButton::MouseMove(*static_cast<const GE2DPoint*>(UPX_CALL.mLocation))); }
-extern "C" void ee_screenscpp_upx_help_text(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_BUTTON->GetHelpString(UPX_CALL.mText); }
 extern "C" void ee_screenscpp_upx_release_mouse(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_BUTTON->ReleaseCapturedMouse(); }
 extern "C" int64_t ee_screenscpp_upx_cost_differs(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)(static_cast<UITextLabel*>(UPX_BUTTON->mCostLabel) != NULL && *static_cast<UWideString*>(UPX_CALL.mOut) != static_cast<UITextLabel*>(UPX_BUTTON->mCostLabel)->GetText(0)); }
 extern "C" void ee_screenscpp_upx_cost_set(uintptr_t inCall, int64_t inA, int64_t inB) { static_cast<UITextLabel*>(UPX_BUTTON->mCostLabel)->SetText(*static_cast<UWideString*>(UPX_CALL.mOut)); }
 extern "C" void ee_screenscpp_upx_border_thickness(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_BUTTON->SetBorderThickness((unsigned long)inA); }
-extern "C" int64_t ee_screenscpp_upx_bar_base_l_down(uintptr_t inCall) { return UPX_BUTTON->UIButton::MouseLButtonDown(); }
-extern "C" int64_t ee_screenscpp_upx_bar_base_l_up(uintptr_t inCall) { return UPX_BUTTON->UIButton::MouseLButtonUp(); }
-extern "C" int64_t ee_screenscpp_upx_bar_base_r_down(uintptr_t inCall) { return UPX_BUTTON->EEUIBUpgrade::MouseRButtonDown(); }
 #undef UPX_CALL
 #undef UPX_BUTTON
 #undef UPX_UNIT
@@ -369,7 +362,7 @@ EEUICCommandUnits::EEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigne
                       EE_SCREENS_RC_COMMAND_UNITS),
       EeScreensCommandUnitsFields(), EeScreensCommandUnitsObjects()
 {
-    this->mFields = static_cast<EeScreensCommandUnitsFields*>(this);
+    this->mKindRecord = static_cast<EeScreensCommandUnitsFields*>(this);
     this->Rust(EE_SCREENS_CU_DO_INIT);
     this->StoreDisplayMode(kDisplayModeHidden);
     ee_screens_cu_construct((uintptr_t)this, (uintptr_t)inListener);   // (command_units_calls.rs)
@@ -571,7 +564,7 @@ EEUICSelectUnits::EEUICSelectUnits(UIForm* inForm, unsigned long inId, unsigned 
                       inTrigger ? EE_SCREENS_RC_TRIGGER_SELECT_UNITS : EE_SCREENS_RC_SELECT_UNITS),
       EeScreensSelectUnitsFields(), EeScreensSelectUnitsObjects{inClick, inLasso}
 {
-    this->mFields = static_cast<EeScreensSelectUnitsFields*>(this);
+    this->mKindRecord = static_cast<EeScreensSelectUnitsFields*>(this);
     ee_screens_su_construct(this);   // (hud_ctl_ffi.rs: hidden, the handlers referenced, always dirty)
     if (inTrigger) {
         this->mTrigger = true;
@@ -603,7 +596,6 @@ extern "C" void ee_screenscpp_su_lasso_in_rect(uintptr_t inBox, float inA, float
 { static_cast<EEALasso*>(SUC(inBox)->mLasso)->SelectInRectangle(GERectangle(inA, inB, inC, inD), (long)inMode); }
 extern "C" void ee_screenscpp_su_click_execute(uintptr_t inBox, float inX, float inY)
 { static_cast<EEAMouseClick*>(SUC(inBox)->mClick)->Execute(inX, inY, true, 1, false, 0.0f, false); }
-extern "C" int64_t ee_screenscpp_su_left_down(uintptr_t inBox) { return static_cast<UIControl*>(SUC(inBox))->MouseLButtonDown(); }
 #undef SUC
 
 // ==== EEUIFError.cpp ================================================================================================
@@ -1459,17 +1451,6 @@ EEUIFMGStatusButton::EEUIFMGStatusButton(UIManager* inManager, const GERectangle
 // shims below: ee_screens status_button_calls.rs)
 // (status_button.rs' constants equal the headers': hud_cpp_consts_tests.rs)
 
-// Builds the button's help text: market trade prices, command help (with conversion cost for priests) and
-// hot key, or a tech's name, cost and description (ee_screens status_button.rs help_string)
-bool EEUIFMGStatusButton::GetHelpString(UWideString& outString) const
-{
-    return static_cast<EEUIFMainGame*>(this->GetForm())->ButtonCall(const_cast<EEUIFMGStatusButton*>(this), EE_SCREENS_SB_DO_HELP, &outString) != 0;
-}
-
-// Runs a command button on a right release, or cancels one queued tech (Shift: five, for units only)
-// (ee_screens status_button.rs)
-long EEUIFMGStatusButton::MouseRButtonUp() { return (long)static_cast<EEUIFMainGame*>(this->GetForm())->ButtonCall(this, EE_SCREENS_SB_DO_RIGHT_UP); }  // (0)
-
 // the right press's and tab's shims (ee_screens hud_more.rs)
 #define SBM(b) reinterpret_cast<EEUIFMGStatusButton*>(b)
 extern "C" void ee_screenscpp_sbm_capture_mouse(uintptr_t inButton) { SBM(inButton)->BaseCaptureMouse(); }
@@ -1543,7 +1524,6 @@ extern "C" bool ee_screenscpp_sbt_can_produce(uintptr_t inRec, int64_t inCount)
 { return ee_units_player_can_produce(gWorld.GetCurrentPlayer(), SBRB(inRec)->mTechnology, SBRB(inRec)->mUnitType, inCount, true, 3, &SBR(inRec)->mText) == true; }
 extern "C" bool ee_screenscpp_sbt_can_produce_quiet(uintptr_t inRec)
 { return ee_units_player_can_produce(gWorld.GetCurrentPlayer(), SBRB(inRec)->mTechnology, SBRB(inRec)->mUnitType, 1, true, 3, NULL) == true; }
-extern "C" void ee_screenscpp_sbt_button_up(uintptr_t inRec) { SBRB(inRec)->ButtonUp(); }
 extern "C" bool ee_screenscpp_sbt_mouse_inside(uintptr_t inRec) { return SBRB(inRec)->IsMouseInside(); }
 extern "C" bool ee_screenscpp_sbt_in_fanatic_set(int64_t inUnit)
 { return gUnitSetManager.GetSet(0x2f)->Contains((unsigned long)inUnit); }
@@ -1586,7 +1566,6 @@ extern "C" void ee_screenscpp_sbt_draw_dither(uintptr_t inButton)
 { SBB(inButton)->GetRasterizer()->Draw(static_cast<GEBitmap*>(SBB(inButton)->mDither), SBB(inButton)->GetScreenIndex()); }
 extern "C" void ee_screenscpp_sbt_draw_count(uintptr_t inButton)
 { SBB(inButton)->GetForm()->DrawClippedText(SBB(inButton)->GetRectangle(), static_cast<GEText*>(SBB(inButton)->mBuildQueue), SBB(inButton)); }
-extern "C" void ee_screenscpp_sbt_up(uintptr_t inButton) { SBB(inButton)->ButtonUp(); }
 extern "C" uintptr_t ee_screenscpp_sbt_normal_bitmap(uintptr_t inButton, uintptr_t inManager, uintptr_t inTable)
 { return (uintptr_t)SBT(inTable).CreateNormalBitmap(SBM(inManager), SBB(inButton)->GetRectangle()); }
 extern "C" uintptr_t ee_screenscpp_sbt_pressed_bitmap(uintptr_t inButton, uintptr_t inManager, uintptr_t inTable)
@@ -1601,9 +1580,6 @@ extern "C" uintptr_t ee_screenscpp_sbt_load_dither(uintptr_t inManager)
 { return (uintptr_t)SBM(inManager)->GetRasterizer()->GetTextureManager(SBM(inManager)->GetScreen())->LoadTexture("textures\\Dither", GETextureDescription{1, 0, SBM(inManager)->GetUITextureBitDepth(), 0, false, false, true, true}); }
 extern "C" void ee_screenscpp_sbt_dither_new(uintptr_t inButton) { SBB(inButton)->mDither = new GEBitmap; }
 
-void EEUIFMGStatusButton::ButtonUp() { static_cast<EEUIFMainGame*>(this->GetForm())->ButtonCall(this, EE_SCREENS_SB_DO_UP); }
-
-long EEUIFMGStatusButton::CopyData() { return (long)static_cast<EEUIFMainGame*>(this->GetForm())->ButtonCall(this, EE_SCREENS_SB_DO_COPY_DATA); }
 #undef SBM
 #undef SBR
 #undef SBRB
@@ -2318,8 +2294,6 @@ int64_t EEUIRustControl::HostOp(EEUIRustControl* inControl, uint32_t inOp, int64
     switch (inOp) {
     case EE_SCREENS_HC_SET_RECTANGLE: inControl->SetRectangle(EEHudRect(ioF)); break;
     case EE_SCREENS_HC_SET_BG_RECTANGLE: inControl->SetBgRectangle(EEHudRect(ioF)); break;
-    case EE_SCREENS_HC_DRAW_BASE: return inControl->UIControl::DrawPolygons();
-    case EE_SCREENS_HC_DOUBLE_BASE: return inControl->UIControl::MouseLButtonDoublePressed();
     case EE_SCREENS_HC_UPDATE_MOUSE: return inControl->UpdateMouse(GE2DPoint(ioF[0], ioF[1]));
     case EE_SCREENS_HC_MOUSE_BOUNDS: gMouse->SetBounds(EEHudRect(ioF)); break;
     case EE_SCREENS_HC_MOUSE_BOUNDS_WINDOW: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false), (float)ee_ge_win_size(gGameWindow->mRust, true))); break;
@@ -2382,9 +2356,7 @@ UIComboBox* EEUIShellNewFileCombo(FSPath* inPath, const UString& inPattern, unsi
 
 static EEUIFScenarioEditor* EEShellTriggers() { return gUIManager->GetScenarioEditorForm(); }
 
-// a shell's base class virtual (a form shell's: its host object is the UIForm*) and a form shell's own virtual
-extern "C" int64_t ee_screenscpp_shell_base(void* inControl, uint32_t inVirtual, int64_t a, int64_t b, float* f)
-{ return EEUIShellAs(static_cast<UIControl*>(inControl), [&](auto* s) { return s->BaseCall(inVirtual, a, b, f); }); }
+// a form shell's base class virtual (its host object is the UIForm*) and its own virtual
 extern "C" int64_t ee_screenscpp_shell_form_base(void* inForm, uint32_t inVirtual, int64_t a, int64_t b, float* f)
 { return static_cast<EEUIShellForm*>(static_cast<UIForm*>(inForm))->BaseCall(inVirtual, a, b, f); }
 extern "C" int64_t ee_screenscpp_shell_form_self(void* inForm, uint32_t inVirtual)
@@ -2423,7 +2395,6 @@ extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a
     case EE_SCREENS_SH_ENTER_KEY: return EEUIShellList::EnterKey();
     case EE_SCREENS_SH_DELETE_UNIT: (new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, (int32_t)a))->Dereference(); break;
     case EE_SCREENS_SH_BITMAP_ROTATION: ee_ge_bmp_set_rotation(reinterpret_cast<GEBitmap*>(a)->mRust, f[0]); break;
-    case EE_SCREENS_SH_SELF: return EEUIShellAs(c, [&](auto* s) { return s->SelfCall((uint32_t)a); });
     case EE_SCREENS_SH_KEYBOARD: a != 0 ? c->CaptureKeyboard() : c->ReleaseCapturedKeyboard(); break;
     case EE_SCREENS_SH_ALWAYS_DIRTY: c->SetAlwaysDirty(a != 0); break;
     case EE_SCREENS_SH_EDITOR_TEXTURE: return (int64_t) static_cast<EEUIFScenarioEditor*>(c->GetForm())->GetButtonTexture();

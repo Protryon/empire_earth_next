@@ -365,15 +365,7 @@ shims! {
     fn hot_key_set_double_pressed(key: usize, event: usize) = ee_uicpp_hot_key_set_double_pressed;
     fn event_uninitialize(event: usize) = ee_uicpp_event_uninitialize;
     fn event_initialize(event: usize) = ee_uicpp_event_initialize;
-    fn control_translated_key(control: usize, key: usize, repeat: i32) -> c_long = ee_uicpp_control_translated_key;
     fn mgr_create_form(m: usize, data: EeUiShimBytes) -> usize = ee_uicpp_mgr_create_form;
-    // UIControl.cpp's (lle_control.rs, mouse_ffi.rs)
-    fn control_mouse_left_double(control: usize) -> c_long = ee_uicpp_control_mouse_left_double;
-    fn control_mouse_left_up(control: usize) -> c_long = ee_uicpp_control_mouse_left_up;
-    fn control_mouse_left_down(control: usize) -> c_long = ee_uicpp_control_mouse_left_down;
-    fn control_mouse_right_up(control: usize) -> c_long = ee_uicpp_control_mouse_right_up;
-    fn control_mouse_right_down(control: usize) -> c_long = ee_uicpp_control_mouse_right_down;
-    fn control_mouse_move(control: usize, location: usize) -> c_long = ee_uicpp_control_mouse_move;
     // UIControlsTable.cpp's (lle_table.rs)
     fn strings_new() -> usize = ee_uicpp_strings_new;
     fn strings_clear(strings: usize) = ee_uicpp_strings_clear;
@@ -395,8 +387,6 @@ shims! {
     fn edit_clear_text(edit: usize) = ee_uicpp_edit_clear_text;
     fn label_delete_first_line(label: usize) = ee_uicpp_label_delete_first_line;
     fn edit_delete_text(edit: usize) = ee_uicpp_edit_delete_text;
-    fn control_tabbed_to(control: usize) = ee_uicpp_control_tabbed_to;
-    fn control_tabbed_from(control: usize) = ee_uicpp_control_tabbed_from;
     fn list_text(list: usize) -> usize = ee_uicpp_list_text;
     fn list_selected_color(list: usize, rgb: EeUiShimF32Out) = ee_uicpp_list_selected_color;
     fn list_line_count(list: usize) -> u32 = ee_uicpp_list_line_count;
@@ -405,6 +395,16 @@ shims! {
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = ee_uicpp_bg_texture_load;
     rust:
+    // UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs)
+    fn control_translated_key(control: usize, key: usize, repeat: i32) -> c_long = crate::ctlslots::cpp::translated_key;
+    fn control_mouse_left_double(control: usize) -> c_long = crate::ctlslots::cpp::mouse_left_double;
+    fn control_mouse_left_up(control: usize) -> c_long = crate::ctlslots::cpp::mouse_left_up;
+    fn control_mouse_left_down(control: usize) -> c_long = crate::ctlslots::cpp::mouse_left_down;
+    fn control_mouse_right_up(control: usize) -> c_long = crate::ctlslots::cpp::mouse_right_up;
+    fn control_mouse_right_down(control: usize) -> c_long = crate::ctlslots::cpp::mouse_right_down;
+    fn control_mouse_move(control: usize, location: usize) -> c_long = crate::ctlslots::cpp::mouse_move;
+    fn control_tabbed_to(control: usize) = crate::ctlslots::cpp::tabbed_to;
+    fn control_tabbed_from(control: usize) = crate::ctlslots::cpp::tabbed_from;
     // the combo box's arrows (LLE/UI round 10: ProcessDown/ProcessUp no longer virtual)
     fn combo_process_down(combo: usize) = crate::direct::combo_process_arrow;
     fn combo_process_up(combo: usize) = crate::direct::combo_process_arrow;

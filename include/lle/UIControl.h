@@ -18,6 +18,7 @@
 #include "lle/ISEntity.h"
 #include "rust/ui/records.h"
 #include "rust/ui/controlobj.h"   // EeUiControlCall, ee_ui_control_call
+#include "rust/ui/ctlslots.h"
 #include "rust/ui/mouse_ffi.h"
 #include "lle/UIObjHost.h"   // UIEntity
 #include "lle/UIManager.h"
@@ -33,10 +34,11 @@
 class LLE_API UIControl : public UIEntity, public EeUiControlFields {
 public:   // (public: the toolkit's shims, UIControl.cpp)
     static bool ControlKeyPressed() { return ee_ui_key_pressed(EeUiKeyPress::Control); }
-    virtual long CopyData() { return (long)this->Call(EeUiControlCall::CopyData); }
-    // Draws the copied background (when it has an opacity) and the border (ee_ui controlobj.rs)
-    virtual long DrawPolygons() { return (long)this->Call(EeUiControlCall::DrawPolygons); }
-    virtual long DrawTextA() { this->mDrawCount--; return kErrorOK; }
+    // the once-virtual members (LLE/UI round 11): the body of the control's kind, by a Rust match (ee_ui ctlslots.rs:
+    // the toolkit's classes' Rust bodies, the game's kinds' overrides)
+    long CopyData() { return (long)this->Slot(EeUiControlSlot::CopyData); }
+    long DrawPolygons() { return (long)this->Slot(EeUiControlSlot::DrawPolygons); }
+    long DrawTextA() { return (long)this->Slot(EeUiControlSlot::DrawText); }
     void FireTriggerEvent(unsigned long inEvent) { this->Call(EeUiControlCall::FireTrigger, inEvent); }
     bool GetAlwaysDirty() { return this->mAlwaysDirty; }
     unsigned long GetBorderThickness() { return this->mBorderThickness; }
@@ -49,7 +51,7 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     UIForm* GetForm() const { return static_cast<UIForm*>(this->mForm); }
     bool GetHasMouseCapture() const { return this->Call(EeUiControlCall::HasMouseCapture) != 0; }
     unsigned long GetHeight() const { return UMFloor(this->GetRectangle().GetBottom() - this->GetRectangle().GetTop() + 1.0f); }
-    virtual bool GetHelpString(UWideString& outString) const { return this->Call(EeUiControlCall::HelpString, (intptr_t)&outString) != 0; }
+    bool GetHelpString(UWideString& outString) const { return this->Slot(EeUiControlSlot::GetHelpString, (intptr_t)&outString) != 0; }
     unsigned long GetId() const { return this->mId; }
     unsigned long GetIndex() const { return this->mIndex; }
     bool GetLeftMouseButtonDown() const { return this->Call(EeUiControlCall::LeftButtonDown) != 0; }
@@ -62,18 +64,21 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     // Returns the UI manager's sound manager
     SESoundManager* GetSoundManager() const { return this->GetForm()->GetManager()->GetSoundManager(); }
     unsigned long GetStringTableID() const { return this->mStringTableID; }
-    virtual bool GetTabable() const { return true; }
+    bool GetTabable() const { return this->Slot(EeUiControlSlot::GetTabable) != 0; }
     UIEvent* GetTriggerEvent(unsigned long inEvent) { return (UIEvent*)this->Call(EeUiControlCall::TriggerEvent, inEvent); }
     // the control's type (by its kind: the check boxes and the radio button answer their own, ee_ui controlobj.rs)
     unsigned long GetType() const { return ee_ui_control_type(this); }
     unsigned long GetWidth() const { return UMFloor(this->GetRectangle().GetWidth() + 1.0f); }
-    virtual long MouseLButtonDown() = 0;    // slot 0x34
-    virtual long MouseLButtonUp() = 0;
-    // The left button down, then MouseLButtonDown (ee_ui controlobj.rs)
-    virtual long MouseLButtonDoublePressed() { return (long)this->Call(EeUiControlCall::MouseDoublePressed); }
-    virtual long MouseMove(const GE2DPoint& inLocation) = 0;  // slot 0x40
-    virtual long MouseRButtonDown() = 0;
-    virtual long MouseRButtonUp() = 0;
+    long MouseLButtonDown() { return (long)this->Slot(EeUiControlSlot::MouseLButtonDown); }
+    long MouseLButtonUp() { return (long)this->Slot(EeUiControlSlot::MouseLButtonUp); }
+    long MouseLButtonDoublePressed() { return (long)this->Slot(EeUiControlSlot::MouseLButtonDoublePressed); }
+    long MouseMove(const GE2DPoint& inLocation) { return (long)this->Slot(EeUiControlSlot::MouseMove, 0, 0, UIF4(inLocation)); }
+    long MouseRButtonDown() { return (long)this->Slot(EeUiControlSlot::MouseRButtonDown); }
+    long MouseRButtonUp() { return (long)this->Slot(EeUiControlSlot::MouseRButtonUp); }
+    // the buttons', the edit box's, the slider's and the list boxes' (0 for another control)
+    void ButtonDown() { this->Slot(EeUiControlSlot::ButtonDown); }
+    void ButtonUp() { this->Slot(EeUiControlSlot::ButtonUp); }
+    void MouseOver() { this->Slot(EeUiControlSlot::MouseOver); }
     // (the three below: the override of the control's kind, else the base's; ee_ui lle_chains.rs)
     void ReleaseCapturedKeyboard() { ee_ui_control_virt(this, 2, UIF4()); }
     void ReleaseCapturedMouse() { this->Call(EeUiControlCall::ReleaseMouse); }
@@ -87,21 +92,20 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     // (the upgrade buttons' and the shells' their own: by the kind)
     void SetDirty(bool inDirty) { this->KindVirt(EeUiControlSlot::SetDirty, inDirty) || this->Call(EeUiControlCall::SetDirty, inDirty); }
     void SetDisplayMode(unsigned long inMode) { this->Call(EeUiControlCall::SetDisplayMode, inMode); }
-    virtual void SetLocation(const GE2DPoint& inLocation) { this->Call(EeUiControlCall::SetLocation, 0, 0, UIF4(inLocation)); }
+    void SetLocation(const GE2DPoint& inLocation) { this->Slot(EeUiControlSlot::SetLocation, 0, 0, UIF4(inLocation)); }
     // (a text label's its own: by the kind, ee_ui controlobj.rs)
     void SetRectangle(const GERectangle& inRectangle) { ee_ui_control_set_rectangle(this, this, UIF4(inRectangle)); }
     void SetStringTableID(unsigned long inID) { this->mStringTableID = inID; }
     void SetTriggerEvent(unsigned long inEvent, UIEvent* inTriggerEvent) { this->Call(EeUiControlCall::SetTrigger, inEvent, (intptr_t)inTriggerEvent); }
     // Returns whether Shift is held or was just pressed
     static bool ShiftKeyPressed() { return ee_ui_key_pressed(EeUiKeyPress::Shift); }
-    // (public: the game calls slot 0x74 on a form's control, chat 0x1d2e09; the toolkit's shims)
-    virtual void TabbedTo() = 0;            // slot 0x74
-    virtual void TabbedFrom() = 0;
-    virtual long UpdateKeyboard() = 0;      // slot 0x7c
+    void TabbedTo() { this->Slot(EeUiControlSlot::TabbedTo); }
+    void TabbedFrom() { this->Slot(EeUiControlSlot::TabbedFrom); }
+    long UpdateKeyboard() { return (long)this->Slot(EeUiControlSlot::UpdateKeyboard); }
     // Dispatches left/right mouse button presses, releases and double clicks to the control, then the mouse move
     // (ee_ui mouse.rs)
     long UpdateMouse(const GE2DPoint& inLocation) { return ee_ui_control_update_mouse(this, &inLocation); }
-    virtual long UpdateTranslatedKey(const char* inKey, short inRepeat) { return kErrorOK; }
+    long UpdateTranslatedKey(const char* inKey, short inRepeat) { return (long)this->Slot(EeUiControlSlot::UpdateTranslatedKey, (intptr_t)inKey, inRepeat); }
     // the shared keys and mouse buttons: a Rust record of ISEntity pointers by EeUiKey (ee_ui lle_control.rs; once
     // the 24 key statics here, UIForm's Tab and Shift and UIManager's mouse buttons and wheel)
     static ISEntity*& Key(EeUiKey inKey) { return *reinterpret_cast<ISEntity**>(ee_ui_key_slot(inKey)); }
@@ -135,6 +139,9 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     EeUiControlKind GetKind() const { return this->mControlKind; }
     bool IsA(EeUiControlKind inClass) const { return ee_ui_control_is(this, inClass); }
     bool KindVirt(EeUiControlSlot inSlot, intptr_t inA = 0) { return ee_ui_control_kind_virt(this, this, inSlot, inA); }
+    // a once-virtual member by the kind (LLE/UI round 11), and a base class's body of one (a qualified call)
+    intptr_t Slot(EeUiControlSlot inSlot, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_control_slot(const_cast<UIControl*>(this), inSlot, a, b, f); }
+    intptr_t BaseSlot(EeUiControlKind inBase, EeUiControlSlot inSlot, intptr_t a = 0, intptr_t b = 0, float* f = NULL) { return ee_ui_control_base_slot(this, inBase, inSlot, a, b, f); }
 };
 
 #include "platform/PlatString.h"   // GetMultiByteChar

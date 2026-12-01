@@ -174,10 +174,6 @@ EE_UI_CASE(bgt_make_user) { return (intptr_t)m->CreateUserDefinedBackground(*t);
 // are the Rust button's too (R6 ui round 12: checkobj.rs, variantobj.rs); the host answers their ops (the label, the
 // radio walk and Check/UnCheck, the polls, the slider) and the subclasses forward through UIButtonRust.h.
 #define s static_cast<UIButton*>(inObj)
-EE_UI_VOID(button_down) { s->ButtonDown(); }
-EE_UI_VOID(button_up) { s->ButtonUp(); }
-EE_UI_VOID(button_mouse_over) { s->MouseOver(); }
-EE_UI_VOID(button_mouse_move) { s->MouseMove(GE2DPoint(f[0], f[1])); }
 EE_UI_CASE(button_sound_load) { return (intptr_t)s->GetSoundManager()->Load(*reinterpret_cast<const UString*>(a), 0, 1); }
 EE_UI_VOID(button_sound_unload) { s->GetSoundManager()->Unload((unsigned long)a); }
 EE_UI_VOID(button_sound_play) { s->GetSoundManager()->Play((unsigned long)a, 1.0f, 0.0f, 1.0f, false, NULL); }
@@ -213,8 +209,6 @@ extern "C" void ee_uicpp_label_clear_text(uintptr_t inLabel) { LABEL(inLabel)->S
 extern "C" void ee_uicpp_edit_clear_text(uintptr_t inEdit) { EDIT(inEdit)->SetText(""); }
 extern "C" void ee_uicpp_label_delete_first_line(uintptr_t inLabel) { LABEL(inLabel)->DeleteLine(0); }
 extern "C" void ee_uicpp_edit_delete_text(uintptr_t inEdit) { EDIT(inEdit)->DeleteText(); }
-extern "C" void ee_uicpp_control_tabbed_to(uintptr_t inControl) { CTL(inControl)->TabbedTo(); }
-extern "C" void ee_uicpp_control_tabbed_from(uintptr_t inControl) { CTL(inControl)->TabbedFrom(); }
 extern "C" uintptr_t ee_uicpp_list_text(uintptr_t inList) { return (uintptr_t)LIST(inList)->GetGEText(); }
 extern "C" void ee_uicpp_list_selected_color(uintptr_t inList, float* inRgb)
 { LIST(inList)->GetSelectedBackground()->GetColorPerVertex(*reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb)); }
@@ -236,13 +230,6 @@ EE_UI_VOID(combo_a_list_change_selection) { CB_LIST->ChangeSelectionIndex((unsig
 EE_UI_VOID(combo_a_list_insert_line) { CB_LIST->InsertLine(UWideString(reinterpret_cast<const char*>(b)), (unsigned long)c); }
 EE_UI_VOID(combo_a_list_delete_line) { CB_LIST->DeleteLine((unsigned long)b); }
 EE_UI_VOID(combo_a_list_delete_all) { CB_LIST->DeleteAllEntries(); }
-EE_UI_CASE(combo_a_part_mouse_down) { return CB_PART(b)->MouseLButtonDown(); }
-EE_UI_CASE(combo_a_part_mouse_up) { return CB_PART(b)->MouseLButtonUp(); }
-EE_UI_CASE(combo_a_part_mouse_move) { return CB_PART(b)->MouseMove(GE2DPoint(f[0], f[1])); }
-EE_UI_CASE(combo_a_part_update_keyboard) { return CB_PART(b)->UpdateKeyboard(); }
-EE_UI_CASE(combo_a_part_translated_key) { return CB_PART(b)->UpdateTranslatedKey(reinterpret_cast<const char*>(c), (short)d); }
-EE_UI_VOID(combo_a_part_set_location) { CB_PART(b)->SetLocation(GE2DPoint(f[0], f[1])); }
-EE_UI_CASE(combo_a_part_copy_data) { return CB_PART(b)->CopyData(); }
 #undef CB_LIST
 #undef CB_PART
 #undef CB
@@ -260,29 +247,11 @@ static_assert(sizeof(EeUiRect) == sizeof(GERectangle), "EeUiRect is GERectangle'
 #define ctl static_cast<UIControl*>(inObj)
 #define theForm ctl->GetForm()
 EE_UI_VOID(ctl_help_string) { theForm->GetManager()->GetStringTable()->GetString((unsigned long)b, *reinterpret_cast<UWideString*>(a)); }
-EE_UI_VOID(ctl_virt_set_location) { ctl->SetLocation(GE2DPoint(f[0], f[1])); }
-EE_UI_VOID(ctl_tabbed_to) { ctl->TabbedTo(); }
 EE_UI_VOID(ctl_draw_copied_bg) { ctl->GetRasterizer()->Draw(ctl->CopiedBgRhombus(), ctl->GetScreenIndex()); }
-EE_UI_CASE(ctl_virt_mouse_down) { return ctl->MouseLButtonDown(); }
 EE_UI_VOID(ctl_bg_rhombus_opacity) { ee_ge_prim_opacities(static_cast<const GERhombus*>(ctl->BgRhombus())->mRust, &(f[0]), &(f[0]), &(f[0]), &(f[0])); }
 #undef theForm
 #undef ctl
 
-// The first control's key lookup (lle_control.rs): the statics in its order, the one-statement shims
-#define CTL(x) reinterpret_cast<UIControl*>(x)
-extern "C" long ee_uicpp_control_mouse_left_double(uintptr_t inControl)
-{ return CTL(inControl)->MouseLButtonDoublePressed(); }
-extern "C" long ee_uicpp_control_mouse_left_up(uintptr_t inControl) { return CTL(inControl)->MouseLButtonUp(); }
-extern "C" long ee_uicpp_control_mouse_left_down(uintptr_t inControl) { return CTL(inControl)->MouseLButtonDown(); }
-extern "C" long ee_uicpp_control_mouse_right_up(uintptr_t inControl) { return CTL(inControl)->MouseRButtonUp(); }
-extern "C" long ee_uicpp_control_mouse_right_down(uintptr_t inControl) { return CTL(inControl)->MouseRButtonDown(); }
-extern "C" long ee_uicpp_control_mouse_move(uintptr_t inControl, uintptr_t inLocation)
-{ return CTL(inControl)->MouseMove(*reinterpret_cast<const GE2DPoint*>(inLocation)); }
-
-// The ops every whole object's host shares (ee_ui obj.rs): UIControl's members on the object
-#define ctl static_cast<UIControl*>(inObj)
-EE_UI_CASE(obj_tabable) { return ctl->GetTabable(); }
-#undef ctl
 // The ops on the bitmaps and texts a whole object holds by address (ee_ui obj.rs): a the object, b an argument
 #define ctl static_cast<UIControl*>(inObj)
 #define theBitmap reinterpret_cast<GEBitmap*>(a)
@@ -297,16 +266,9 @@ EE_UI_VOID(obj_text_set_text) { theText->SetText(*reinterpret_cast<const UWideSt
 #undef theText
 #undef theBitmap
 #undef ctl
-// The ops on a part a whole object owns (ee_ui obj.rs): another control's virtuals, by address
+// The ops on a part a whole object owns (ee_ui obj.rs): its delete
 #define part reinterpret_cast<UIControl*>(a)
 EE_UI_VOID(obj_delete_part) { delete part; }
-EE_UI_CASE(obj_part_copy_data) { return part->CopyData(); }
-EE_UI_CASE(obj_part_draw_polygons) { return part->DrawPolygons(); }
-EE_UI_CASE(obj_part_draw_text) { return part->DrawTextA(); }
-EE_UI_CASE(obj_part_mouse_down) { return part->MouseLButtonDown(); }
-EE_UI_CASE(obj_part_mouse_up) { return part->MouseLButtonUp(); }
-EE_UI_CASE(obj_part_mouse_move) { return part->MouseMove(GE2DPoint(f[0], f[1])); }
-EE_UI_VOID(obj_part_set_location) { part->SetLocation(GE2DPoint(f[0], f[1])); }
 #undef part
 
 // C:\EEX\Low-Level Engine\User Interface\UIControlsTable.cpp
@@ -432,7 +394,6 @@ EE_UI_CASE(tbl_text_list) { return (intptr_t)static_cast<UILBString*>(SC)->GetGE
 // key dispatch (edit_keys.rs) and the drawing's ranges (edit_draw.rs) are its algorithms.
 #define e static_cast<UIEditBox*>(inObj)
 #define theText reinterpret_cast<GEText*>(a)
-EE_UI_VOID(edit_button_down) { e->ButtonDown(); }
 EE_UI_VOID(edit_text_set_bytes) { theText->SetText(UWideString(reinterpret_cast<const char*>(b))); }
 EE_UI_CASE(edit_text_font_height) { return theText->GetFont()->GetHeight(); }
 EE_UI_VOID(edit_text_input_cancel) { PlatTextInputCancel(e->GetRasterizer()->GetWindow(e->GetScreenIndex())->GetOSRepresentation()); }
@@ -555,8 +516,6 @@ extern "C" void ee_uicpp_hot_key_set_double_pressed(uintptr_t inKey, uintptr_t i
 { HOTKEY(inKey)->SetDoublePressedEvent(EVENT(inEvent)); }
 extern "C" void ee_uicpp_event_uninitialize(uintptr_t inEvent) { EVENT(inEvent)->Uninitialize(); }
 extern "C" void ee_uicpp_event_initialize(uintptr_t inEvent) { EVENT(inEvent)->Initialize(); }
-extern "C" long ee_uicpp_control_translated_key(uintptr_t inControl, uintptr_t inKey, int32_t inRepeat)
-{ return CTL(inControl)->UpdateTranslatedKey(reinterpret_cast<const char*>(inKey), (short)inRepeat); }
 extern "C" uintptr_t ee_uicpp_mgr_create_form(uintptr_t inM, EeUiShimText inData)
 { return (uintptr_t)MGR(inM)->CreateForm(*reinterpret_cast<const UIDbDataForms*>(inData.ptr)); }
 
@@ -576,15 +535,7 @@ EE_UI_CASE(group_is_button) { return reinterpret_cast<UIEntity*>(a)->GetType() =
 #define theEvent reinterpret_cast<UIEvent*>(a)
 #define theRhombus reinterpret_cast<GERhombus*>(a)
 EE_UI_CASE(form_ctl_entity_type) { return theControl->UIEntity::GetType(); }
-EE_UI_CASE(form_ctl_tabable) { return theControl->GetTabable(); }
-EE_UI_CASE(form_part_copy_data) { return theControl->CopyData(); }
-EE_UI_CASE(form_part_draw_polygons) { return theControl->DrawPolygons(); }
-EE_UI_CASE(form_part_draw_text) { return theControl->DrawTextA(); }
-EE_UI_VOID(form_part_set_location) { theControl->SetLocation(GE2DPoint(f[0], f[1])); }
 EE_UI_VOID(form_delete_part) { delete theControl; }
-EE_UI_VOID(form_ctl_tabbed_from) { theControl->TabbedFrom(); }
-EE_UI_VOID(form_ctl_tabbed_to) { theControl->TabbedTo(); }
-EE_UI_CASE(form_ctl_update_keyboard) { return theControl->UpdateKeyboard(); }
 EE_UI_VOID(form_help_set_text) { static_cast<UITextLabel*>(theControl)->SetText(sUIFormHelpString, true); }
 EE_UI_CASE(form_group_new) { return (intptr_t) new UIEntityGroup; }
 EE_UI_VOID(form_group_delete) { delete theGroup; }
@@ -781,9 +732,6 @@ EE_UI_VOID(event_bgt_file_close) { ee_uicpp_file_close(inObj); }
 // UIScrollBar is whole in Rust (rust/crates/ee_ui/src/scrollbarobj.rs, R6 ui round 10): the members below forward to
 // the Rust object, which calls out through UIScrollBarRust::Op (UIControl's members, the parts' virtuals, their new
 // and delete, the manager's arrow bitmaps).
-#define s static_cast<UIScrollBar*>(inObj)
-EE_UI_VOID(bar_part_button_down) { reinterpret_cast<UIButton*>(a)->ButtonDown(); }
-#undef s
 
 // C:\EEX\Low-Level Engine\User Interface\UISlider.cpp
 // The original unit: 0x1007d139..0x1007db5b (the U2D key init chains, the ctor, the out-of-line members); the
@@ -794,8 +742,6 @@ EE_UI_VOID(bar_part_button_down) { reinterpret_cast<UIButton*>(a)->ButtonDown();
 // ButtonUp and SetDirty, the thumb bitmap, the manager's drag bar).
 #define s static_cast<UISlider*>(inObj)
 #define theManager (s->GetForm()->GetManager())
-EE_UI_VOID(slider_button_down) { s->ButtonDown(); }
-EE_UI_VOID(slider_button_up) { s->ButtonUp(); }
 EE_UI_VOID(slider_drag_bar_scale) { *reinterpret_cast<GE2DPoint*>(f) = GE2DPoint(theManager->GetDragBarBitmap()->GetXScale(), theManager->GetDragBarBitmap()->GetYScale()); }
 #undef theManager
 #undef s
@@ -834,7 +780,6 @@ EE_UI_VOID(label_string_delete) { delete reinterpret_cast<UWideString*>(a); }
 EE_UI_VOID(label_string_assign) { *reinterpret_cast<UWideString*>(a) = *reinterpret_cast<const UWideString*>(b); }
 EE_UI_VOID(label_text_set_bytes) { reinterpret_cast<GEText*>(a)->SetText(UWideString(reinterpret_cast<const char*>(b))); }
 EE_UI_CASE(label_text_font_height) { return reinterpret_cast<GEText*>(a)->GetFont()->GetHeight(); }
-EE_UI_VOID(label_virt_set_location) { l->SetLocation(GE2DPoint(f[0], f[1])); }
 #undef l
 
 // ---- the unit's own code: UIInitialize is inline in lle/User Interface.h (the original's unreferenced file-static

@@ -29,7 +29,7 @@ struct EEUIFMGFormCall : public EeScreensFormCallObjects {
     UWideString mName;
     UWideString mChat;
     explicit EEUIFMGFormCall(EEUIFMainGame* inForm) : EeScreensFormCallObjects{inForm} {}
-    // a chat line's (DisplayChatLine), an information message's, a placement's Update, a command button's member
+    // a chat line's (DisplayChatLine), an information message's, a placement's Update
     EEUIFMGFormCall(EEUIFMainGame* inForm, const GEColor& inColor, const UWideString& inName, const UWideString& inChat,
                     unsigned long inFlags)
         : EeScreensFormCallObjects{inForm, NULL, &inColor, inFlags}, mName(inName), mChat(inChat) {}
@@ -37,8 +37,6 @@ struct EEUIFMGFormCall : public EeScreensFormCallObjects {
         : EeScreensFormCallObjects{inForm, NULL, NULL, 0, inMessage} {}
     EEUIFMGFormCall(EEUIFMainGame* inForm, EEUIBuildWall* inWall) : EeScreensFormCallObjects{inForm} { this->mWall = inWall; }
     EEUIFMGFormCall(EEUIFMainGame* inForm, EEUIBuildGate* inGate) : EeScreensFormCallObjects{inForm} { this->mGate = inGate; }
-    EEUIFMGFormCall(EEUIFMainGame* inForm, EEUIFMGStatusButton* inButton, UWideString* inOut)
-        : EeScreensFormCallObjects{inForm} { this->mButton = inButton, this->mOut = inOut; }
     // the record of a call (a temporary's, for the full expression)
     EEUIFMGFormCall* Ptr() { return this; }
 };
@@ -159,11 +157,6 @@ public:
     // ResumeInformation 0x266367, SetChatTop 0x26676e, HideMessages 0x2669e8,
     // RefreshSavedGroups 0x26716e, UpdateIconBar 0x2671b0, and the overrides above)
     int64_t Rust(uint32_t inWhich, int64_t inA = 0) { return ee_screens_main_form_member(EEUIFMGFormCall(this).Ptr(), inWhich, inA); }
-    // a command button's member in Rust (EE_SCREENS_SB_DO_*; ee_screens status_button.rs over the form's host)
-    int64_t ButtonCall(EEUIFMGStatusButton* inButton, uint32_t inWhich, UWideString* outString = NULL)
-    {
-        return ee_screens_status_button_member(EEUIFMGFormCall(this, inButton, outString).Ptr(), inWhich);
-    }
     void ShowAllBackgrounds() { this->Rust(EE_SCREENS_MF_DO_SHOW_BACKGROUNDS); }   // 0x26568e (EERenderObject's)
     void HideAllBackgrounds() { this->Rust(EE_SCREENS_MF_DO_HIDE_BACKGROUNDS); }
 

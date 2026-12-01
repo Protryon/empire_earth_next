@@ -231,6 +231,8 @@ use crate::screens::civ_direct2;
 #[cfg(not(test))]
 use crate::screens::cpp_direct;
 #[cfg(not(test))]
+use crate::screens::ctl_slots;
+#[cfg(not(test))]
 use crate::screens::es_direct;
 #[cfg(not(test))]
 use crate::screens::gfx_direct;
@@ -1118,7 +1120,7 @@ shims! {
     fn sbt_class_population(class: usize) -> i64 = ee_screenscpp_sbt_class_population;
     fn sbt_can_produce(rec: usize, count: i64) -> bool = ee_screenscpp_sbt_can_produce;
     fn sbt_can_produce_quiet(rec: usize) -> bool = ee_screenscpp_sbt_can_produce_quiet;
-    fn sbt_button_up(rec: usize) = ee_screenscpp_sbt_button_up;
+    fn sbt_button_up(rec: usize) = ctl_slots::sbt_button_up;
     fn sbt_mouse_inside(rec: usize) -> bool = ee_screenscpp_sbt_mouse_inside;
     fn sbt_count_text(rec: usize, text: EeScreensShimText) = obj_direct::sbt_count_text;
     fn sbt_in_fanatic_set(unit: i64) -> bool = ee_screenscpp_sbt_in_fanatic_set;
@@ -1163,7 +1165,7 @@ shims! {
     fn sbt_draw_count(button: usize) = ee_screenscpp_sbt_draw_count;
     fn sbt_base_draw_text(button: usize) -> i64 = obj_direct::sbt_base_draw_text;
     fn sbt_pressed(button: usize) -> bool = obj_direct::sbt_pressed;
-    fn sbt_up(button: usize) = ee_screenscpp_sbt_up;
+    fn sbt_up(button: usize) = ctl_slots::sbt_up;
     fn sbt_icon_at(button: usize, x: f32, y: f32) = obj_direct::sbt_icon_at;
     fn sbt_queue_at(button: usize, x: f32, y: f32) = obj_direct::sbt_queue_at;
     fn sbt_base_set_location(button: usize, x: f32, y: f32) = obj_direct::sbt_base_set_location;
@@ -2237,7 +2239,7 @@ shims! {
     fn upx_out_append(call: usize, a: i64, b: i64) = str_direct::upx_out_append;
     fn upx_out_set(call: usize, a: i64, b: i64) = str_direct::upx_out_set;
     fn upx_out_bytes(call: usize, a: i64, b: i64) = str_direct::upx_out_bytes;
-    fn upx_base_help(call: usize, a: i64, b: i64) = ee_screenscpp_upx_base_help;
+    fn upx_base_help(call: usize, a: i64, b: i64) = ctl_slots::upx_base_help;
     fn upx_upgrade(call: usize, a: i64, b: i64) = ee_screenscpp_upx_upgrade;
     fn upx_out_length(call: usize, a: i64, b: i64) -> i64 = str_direct::upx_out_length;
     fn upx_refusal_interval(call: usize, a: i64, b: i64) -> i64 = ee_screenscpp_upx_refusal_interval;
@@ -2245,9 +2247,9 @@ shims! {
     fn upx_chat(call: usize, a: i64, b: i64) = ee_screenscpp_upx_chat;
     fn upx_update_help(call: usize, a: i64, b: i64) = ee_screenscpp_upx_update_help;
     fn upx_pressed(call: usize, a: i64, b: i64) -> i64 = ee_screenscpp_upx_pressed;
-    fn upx_base_button_up(call: usize, a: i64, b: i64) = ee_screenscpp_upx_base_button_up;
-    fn upx_base_move(call: usize, a: i64, b: i64) -> i64 = ee_screenscpp_upx_base_move;
-    fn upx_help_text(call: usize, a: i64, b: i64) = ee_screenscpp_upx_help_text;
+    fn upx_base_button_up(call: usize, a: i64, b: i64) = ctl_slots::upx_base_button_up;
+    fn upx_base_move(call: usize, a: i64, b: i64) -> i64 = ctl_slots::upx_base_move;
+    fn upx_help_text(call: usize, a: i64, b: i64) = ctl_slots::upx_help_text;
     fn upx_contains(call: usize, a: i64, b: i64) -> i64 = obj_direct::upx_contains;
     fn upx_release_mouse(call: usize, a: i64, b: i64) = ee_screenscpp_upx_release_mouse;
     fn upx_cost_differs(call: usize, a: i64, b: i64) -> i64 = ee_screenscpp_upx_cost_differs;
@@ -2255,9 +2257,9 @@ shims! {
     fn upx_dirty(call: usize, a: i64, b: i64) = obj_direct::upx_dirty;
     fn upx_border_thickness(call: usize, a: i64, b: i64) = ee_screenscpp_upx_border_thickness;
     fn upx_bar_set_pressed(call: usize, a: i64, b: i64) = uit_direct::upx_bar_set_pressed;
-    fn upx_bar_base_l_down(call: usize) -> i64 = ee_screenscpp_upx_bar_base_l_down;
-    fn upx_bar_base_l_up(call: usize) -> i64 = ee_screenscpp_upx_bar_base_l_up;
-    fn upx_bar_base_r_down(call: usize) -> i64 = ee_screenscpp_upx_bar_base_r_down;
+    fn upx_bar_base_l_down(call: usize) -> i64 = ctl_slots::upx_bar_base_l_down;
+    fn upx_bar_base_l_up(call: usize) -> i64 = ctl_slots::upx_bar_base_l_up;
+    fn upx_bar_base_r_down(call: usize) -> i64 = ctl_slots::upx_bar_base_r_down;
     // the select control's ops (select_units_ops.rs; EEUICSelectUnits::RustOp until UI lane round 16)
     fn su_pick() -> usize = ee_screenscpp_su_pick;
     fn su_lasso_type(ctl: usize, unit: usize, mode: i64) = ee_screenscpp_su_lasso_type;
@@ -2267,7 +2269,7 @@ shims! {
     fn su_point_at(ctl: usize) = ee_screenscpp_su_point_at;
     fn su_lasso_in_rect(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64) = ee_screenscpp_su_lasso_in_rect;
     fn su_click_execute(ctl: usize, x: f32, y: f32) = ee_screenscpp_su_click_execute;
-    fn su_left_down(ctl: usize) -> i64 = ee_screenscpp_su_left_down;
+    fn su_left_down(ctl: usize) -> i64 = ctl_slots::su_left_down;
     fn uh_class_count() -> i32 = ee_screenscpp_uh_class_count;
     fn uh_class_category(index: i32) -> i32 = uit_direct::uh_class_category;
     fn uh_class_type(index: i32) -> i32 = uit_direct::uh_class_type;
@@ -2495,7 +2497,7 @@ shims! {
     fn cbl_set_show_points(list: usize, value: bool) = civ_direct::cbl_set_show_points;
     fn cbl_set_sort(list: usize, value: bool) = civ_direct::cbl_set_sort;
     fn cbl_set_copied_points(list: usize, value: bool) = civ_direct::cbl_set_copied_points;
-    fn cbl_draw_base(list: usize) = ee_screenscpp_cbl_draw_base;
+    fn cbl_draw_base(list: usize) = ctl_slots::cbl_draw_base;
     fn cbl_draw_count(list: usize) -> u32 = civ_direct::cbl_draw_count;
     fn cbl_copy_line(list: usize, line: u32, out: EeScreensShimOut) = ee_screenscpp_cbl_copy_line;
     fn cbl_rect_copy(list: usize) = ee_screenscpp_cbl_rect_copy;
