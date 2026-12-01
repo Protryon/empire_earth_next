@@ -250,6 +250,10 @@ void *ee_won_multi_made_set_string(void *c,
 /// component.
 EeWonDialog *ee_won_dlg_made(const void *c);
 
+/// A Rust-made button's Rust button by the component (`Button::mBtn`; R6 WON round 52: Button has no view, every
+/// button is Rust-made), NULL for any other component.
+EeWonButton *ee_won_btn_made(const void *c);
+
 /// A shell kind's widget over a Rust-made base (`WONShellNew` of a kind whose base is not MSButtonBase, Dialog or
 /// WONButton; the C++ `WONShellComp`, `WONShellButton`, `WONShellInput`, `WONShellContainer`, `WONShellCombo`,
 /// `WONShellBar`, `WONShellScroller`, `WONShellHeader` and `WONShellTab` until R6 WON GUI round 51): the base made

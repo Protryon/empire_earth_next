@@ -588,7 +588,7 @@ static bool CfgTabRead(void* p,EeWonCfgRead inKind)
         case EeWonCfgRead::Background: a.bg=cfg->ReadBackground(); break;
         case EeWonCfgRead::Comp: a.c[a.nc++]=cfg->ReadComponent(); break;
         case EeWonCfgRead::Container: a.c[a.nc++]=SafeConfigGetComponent<Container*>(cfg->ReadComponent(),"Container"); break;
-        case EeWonCfgRead::Button: a.c[a.nc++]=SafeConfigGetComponent<Button*>(cfg->ReadComponent(),"Button"); break;
+        case EeWonCfgRead::Button: a.c[a.nc++]=SafeConfigGetMade(cfg->ReadComponent(),EeWonMadeClass::Button,"Button"); break;
         case EeWonCfgRead::Scroller: a.c[a.nc++]=SafeConfigGetMade(cfg->ReadComponent(),EeWonMadeClass::Scroller,"Scroller"); break;
         case EeWonCfgRead::MultiListArea: a.c[a.nc++]=SafeConfigGetMade(cfg->ReadComponent(),EeWonMadeClass::MultiListArea,"MultiListArea"); break;
         case EeWonCfgRead::ScrollArea: return ee_won_cfg_comp(CfgTabOp,&a,EeWonCfgComp::ReadScrollArea);
@@ -651,7 +651,7 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
 {
     const int* i=a.i; const GUIString* s=a.s; Component* const* c=a.c;
     switch(inSetter) {
-    case EE_CFG_KEY(BUTTON,3): EE_C(Button)->SetClickSound(a.snd.get()); break;
+    case EE_CFG_KEY(BUTTON,3): WONBtnCall(a.mConfig->mComponent.get(),EeWonBtnCall::SetClickSound,(intptr_t)a.snd.get()); break;
     case EE_CFG_KEY(BUTTON,4): a.mConfig->HandleFitText(); break;
     case EE_CFG_KEY(SCREEN,0): EE_C(ScreenContainer)->AddScreen(c[0]); break;
     case EE_CFG_KEY(SCREEN,1): EE_C(ScreenContainer)->ShowScreen(c[0],true); break;
@@ -746,7 +746,6 @@ template<class F> static intptr_t CfgBodyGuard(void* inFrame, bool* ok, F f)
 }
 #define CFG_BODY_G(...) CfgBodyGuard(inFrame, ok, [&] { return (intptr_t)(__VA_ARGS__); })
 #define CFG_BODY_GV(...) CfgBodyGuard(inFrame, ok, [&] { __VA_ARGS__; return (intptr_t)0; })
-#define CFG_BTN static_cast<Button*>(k->mComponent.get())
 #define CFG_PCT(h) (*(SmartPtr<PercentLayoutConfig>*)(h))
 #define CFG_FONT static_cast<FontConfig*>(k)
 #define CFG_FILTER static_cast<ImageFilterConfig*>(k)
@@ -755,7 +754,7 @@ static intptr_t CfgBodyHost(void* inFrame, EeWonCfgBodyOp op, void* c, intptr_t 
     typedef EeWonCfgBodyOp O;
     ComponentConfig* k = (ComponentConfig*)c;
     switch (op) {
-    case O::BtnTextHold: return (intptr_t)new GUIString(CFG_BTN->GetText());
+    case O::BtnTextHold: return (intptr_t)new GUIString(WONBtnText(k->mComponent.get()));
     case O::ReadTextHold: return CFG_BODY_G(new GUIString(k->ReadString(false)));
     case O::EndOfString: return k->EndOfString();
     case O::EnsureComma: return CFG_BODY_GV(k->EnsureComma());
@@ -781,7 +780,6 @@ static intptr_t CfgBodyHost(void* inFrame, EeWonCfgBodyOp op, void* c, intptr_t 
 }
 #undef CFG_BODY_G
 #undef CFG_BODY_GV
-#undef CFG_BTN
 #undef CFG_PCT
 #undef CFG_FONT
 #undef CFG_FILTER

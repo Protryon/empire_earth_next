@@ -1402,6 +1402,13 @@ pub fn button_rust(c: isize) -> isize {
     unsafe { (*(c as *const Made)).tail[0] }
 }
 
+/// A Rust-made button's Rust button by the component (`Button::mBtn`; R6 WON round 52: Button has no view, every
+/// button is Rust-made), NULL for any other component.
+#[no_mangle]
+pub extern "C" fn ee_won_btn_made(c: *const c_void) -> *mut crate::btnobj::EeWonButton {
+    button_rust(c as isize) as *mut crate::btnobj::EeWonButton
+}
+
 /// The slot of a Rust-made image button's image `n` (`mImages[n]`, a held `SmartPtr<Image>`), None for any other
 /// component or index.
 pub fn image_button_slot(c: isize, n: usize) -> Option<*mut isize> {

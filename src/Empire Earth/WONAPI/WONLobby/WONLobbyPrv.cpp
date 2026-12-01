@@ -633,7 +633,7 @@ static SmartPtr<Component> sErrBackground;
 static SmartPtr<Component> sErrLabel;
 static GUIString sErrText;
 static GUIString sErrOkText;
-static SmartPtr<Button> sErrButton;
+static SmartPtr<Component> sErrButton;
 static CenterLayout* sErrVertical;
 static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
 {
@@ -655,8 +655,8 @@ static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
     case Op::TextAppendError: sErrText.append(gLobbyInitError); return 0;
     case Op::LabelSetText: WONLabelSetText(sErrLabel.get(), sErrText, true); return 0;
     case Op::OkTextNew: sErrOkText = GUIString("Ok"); return 0;
-    case Op::ButtonNew: sErrButton = static_cast<Button*>(WONShellNew(EeWonShellKind::MsButton, (intptr_t)&sErrOkText)); return 0;
-    case Op::ButtonFlags: sErrButton->SetButtonFlags(0x100, true); return 0;
+    case Op::ButtonNew: sErrButton = WONShellNew(EeWonShellKind::MsButton, (intptr_t)&sErrOkText); return 0;
+    case Op::ButtonFlags: WONBtnCall(sErrButton.get(), EeWonBtnCall::SetButtonFlags, 0x100, 1); return 0;
     case Op::ButtonSize: sErrButton->SetSizeAtLeast(100, 0); return 0;
     case Op::ButtonFocus: sErrButton->RequestFocus(); return 0;
     case Op::LayoutBackground: sErrDialog->Fn2F6140(sErrBackground.get(), 3, sErrDialog.get(), 0, 0, 0, 0, 0); return 0;
@@ -2127,7 +2127,7 @@ static Component* FindSlot(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* i
 {
     typedef EeWonLobbyCtlType T;
     switch (inSlot->ty) {
-    case T::Button: return FindAs<Button>(inConfig, inSlot);
+    case T::Button: return FindMade(inConfig, inSlot, EeWonMadeClass::Button);
     case T::Label: return FindMade(inConfig, inSlot, EeWonMadeClass::Label);
     case T::Combo: return FindMade(inConfig, inSlot, EeWonMadeClass::ComboBox);
     case T::Input: return FindMade(inConfig, inSlot, EeWonMadeClass::InputBox);
@@ -2163,7 +2163,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::FindOptional: {
         const EeWonLobbyCtlSlot* aSlot = ee_won_lobbyctl_slot((uint32_t)b);
         Component* aFound = reinterpret_cast<ComponentConfig*>(a)->Fn386860(aSlot->name);
-        return aSlot->ty == EeWonLobbyCtlType::Component ? (intptr_t)aFound : (intptr_t)WONCompCast<Button>(aFound);
+        return aSlot->ty == EeWonLobbyCtlType::Component ? (intptr_t)aFound : (intptr_t)WONMadeCast(aFound, EeWonMadeClass::Button);
     }
     case Op::BrowserGoHome: aBrowser->Go(static_cast<GameBrowserCtrl*>(static_cast<LobbyRustCtrl*>(inCtl))->mHomeLocation, false, 0, -1); return 0;
     // ButtonSetText / LabelSetText: their strings come as resource rows (lobbyctl.rs string_row: ButtonSetRes,
@@ -2283,7 +2283,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     Container* aDialog = static_cast<Container*>(static_cast<Component*>(inDialog));
     // the dialog itself (the Rust passes the pointer it was made with) or a held control
     Component* aComp = a == (intptr_t)inDialog ? static_cast<Component*>(aDialog) : reinterpret_cast<Component*>(a);
-    Button* aButton = reinterpret_cast<Button*>(a);
     Component* aLabel = reinterpret_cast<Component*>(a);
     Component* aMulti = reinterpret_cast<Component*>(a);
     switch (inOp) {
@@ -2292,7 +2291,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
         const EeWonLobbyDlgSlot* aSlot = reinterpret_cast<const EeWonLobbyDlgSlot*>(b);
         switch (aSlot->ty) {
         case EeWonLobbyDlgType::Input: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::InputBox));
-        case EeWonLobbyDlgType::Button: return (intptr_t)FindHeld<Button>(aConfig, aSlot);
+        case EeWonLobbyDlgType::Button: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::Button));
         case EeWonLobbyDlgType::Label: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::Label));
         case EeWonLobbyDlgType::Combo: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::ComboBox));
         case EeWonLobbyDlgType::Component: return (intptr_t)FindHeld<Component>(aConfig, aSlot);

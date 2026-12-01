@@ -88,9 +88,6 @@ enum class EeWonBtnField : uint32_t {
   MouseDownState,
 };
 
-/// The Rust Button.
-struct EeWonButton;
-
 extern "C" {
 
 /// A new Rust Button for the C++ `component`, its calls out through `host`.
