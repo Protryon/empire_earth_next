@@ -198,19 +198,6 @@ public:
     // +0x19564c mMapCharacteristics .. +0x195660 mChecksumCursor: the record EeUnitsMapFields (the base above)
 };
 
-// New (R5b.4, round 28): the C++ parts of the map's Load and Save (ee_units map_save.rs; EEMap.cpp): the
-// file's primitives, the tiles, the mesh and the terrain tables by operation
-class EETerrainTable;
-struct EEMapSaveContext {
-    EEMap* mMap;
-    FSFile* mFile;
-    unsigned long mMajorVersion;
-    unsigned long mMinorVersion;
-    EETerrainTable* mDefault;               // the load's default terrain (PICK_DEFAULT)
-    EETerrainTable* mTerrain;               // the last TERRAIN_TYPE's table
-};
-int32_t EEMapSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io);
-
 // The tile terrain types (EETerrainType): Rust's enum (ee_sim game_ids.rs), emitted back as a plain C++ enum with its evidence comments.
 #include "rust/sim/game_ids.h"
 

@@ -75,13 +75,6 @@ void EEMap::PlaceUnitOnGround(EEUnit* inUnit)
     ee_gamecpp_map_place_on_ground(static_cast<EEComplexUnit*>(inUnit));
 }
 
-// The C++ parts of the map's Load and Save (ee/EEMap.h): gamecpp map_more.rs over EECore9OpB2's round 11
-// cases
-int32_t EEMapSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
-{
-    return ee_gamecpp_mx_save_op(inContext, inOp, inIndex, io);
-}
-
 // Returns whether the other player is this player or neither of the two is at war with the other
 // (out of line after its first user here)
 bool EEPlayer::IsAlliedWith(EEPlayer* inPlayer)
@@ -104,8 +97,6 @@ static_assert(sizeof(GETerrainMesh) == sizeof(void*), "gamecpp rast.rs mesh_of: 
 
 static_assert(kSightMapAdd == 8 && kSightMapRemove == 9,
               "gamecpp map_more.rs");
-static_assert(offsetof(EEMapSaveContext, mDefault) == 2 * sizeof(void*) + 2 * sizeof(unsigned long) && sizeof(EEMapSaveContext) == 4 * sizeof(void*) + 2 * sizeof(unsigned long),
-              "gamecpp map_more.rs EeGamecppMxSaveContext");
 
 // The C++ calls and members of the map's bodies in Rust (gamecpp map.rs; EeGameCpp's lane B section, after
 // EEEffectHost.cpp's EECore9OpB): one statement each
