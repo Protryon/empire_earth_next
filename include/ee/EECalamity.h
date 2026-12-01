@@ -37,8 +37,6 @@ public:
     // (+0x18: empty, ICF-folded 0x157269; no caller)
     // +0x1c 0xad50f: the sum of the dumped fields (provisional name)
     long GetOutOfSynchChecksum();
-    // +0x20 0xadaa3: mClass->Virtual2C(this)
-    void PlaySound();
 
     // 0xad267: stops mSound (provisional name)
     void Reset();

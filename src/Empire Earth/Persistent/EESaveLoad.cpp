@@ -217,8 +217,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PchContagionLoad: return PCH->mContagionManager->Load((unsigned long)a[0], (unsigned long)a[1], CAFILE);
     case O::PchCount: return (int64_t)PCH->mCalamities->size();
     case O::PchAt: return P64((*PCH->mCalamities)[a[0]]);
-    case O::PchPlaySound: CL->PlaySound();
-        break;
     case O::PchDeleteAt: delete std::exchange((*PCH->mCalamities)[a[0]], nullptr);
         break;
     case O::PchRestoreContagions: return PCH->mContagionManager->RestorePointers(*PCH->mCalamities);

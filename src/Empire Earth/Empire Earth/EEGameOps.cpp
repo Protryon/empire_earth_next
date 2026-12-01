@@ -222,10 +222,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     // the calamities
     case O::CalTile: return P64(&CL->mTilePlaceHolder1);
     case O::KlFields: return P64(static_cast<EeCalamityClassFields*>(KL));
-    case O::KlUpdateSound: KL->UpdateSound((EECalamity*)a[0], (EESoundObject*)a[1], f[0], f[1], a[2] != 0);
-        break;
-    case O::KlPlaySound: KL->PlaySound((EECalamity*)a[0]);
-        break;
     case O::HostClass: return P64(HO->mClass);
     case O::HostCalamity: return P64(HO->mCalamity);
     case O::HostSound: return P64(HO->mSounds[a[0]]);
@@ -251,12 +247,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CalEffectGenerationZero: *(CL->mEffectGeneration.begin() + a[0]) = 0;
         break;
     case O::KlNew: return P64(new EECalamityClass);
-    case O::KlInitialize: KL->Initialize((EECalamityData*)a[0]);
-        break;
-    case O::KlLoadMedia: KL->LoadMedia((EEPlayer*)a[0], a[1] != 0);
-        break;
-    case O::KlUnloadMedia: KL->UnloadMedia((EEPlayer*)a[0]);
-        break;
     case O::KlDeleteFunctor: delete KL->mFunctor;
         break;
     case O::MgrClassCount: return (int64_t)MG->mCalamityClasses.size();
@@ -336,11 +326,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CalEffectGenerationCount: return (int64_t)CL->mEffectGeneration.size();
     case O::CalEffectGenerationAt: return CL->mEffectGeneration[a[0]];
     case O::ContagionRust: return P64(::gWorld.GetContagionManager()->mRust);
-    case O::KlUpdate: return KL->Update((EECalamity*)a[0], f[0]);
-    case O::KlStart: return KL->Start((EECalamity*)a[0]);
-    case O::KlStop: KL->Stop((EECalamity*)a[0]);
-        break;
-    case O::KlCanCastAt: return KL->CanCastAt((EEComplexUnit*)a[0], *(GE3DPoint*)a[1], (unsigned long)a[2], (unsigned long)a[3], a[4] != 0, (EEUnit*)a[5]);
     case O::EffCount: return (int64_t)gWorld.mEffectManager->Count();
     case O::EffDestroyedCount: return (int64_t)(unsigned long)ee_gfx_manager_count(static_cast<const EEEffectManager*>(gWorld.mEffectManager)->mRust, true);
     default: return EEWorldOp(inOp, p, a, f);   // the world bodies' (EEWorld.cpp)

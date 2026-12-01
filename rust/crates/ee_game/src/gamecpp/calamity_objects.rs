@@ -195,7 +195,7 @@ pub extern "C" fn ee_gamecpp_calamity_construct(
     ee_gamecpp_calamity_set_unit(c as *mut c_void, caster_unit, false);
     let player =
         if !caster_unit.is_null() { unit_player(caster_unit as P) } else { crate::gamecpp::records::g_player(0) };
-    h(O::KlLoadMedia, class_of(c), &[pa(player), 1]);
+    ee_gamecpp_calamity_class_media_list(class_of(c) as *mut c_void, cc::EE_CALAMITY_MEDIA_LOAD, player as *mut c_void, true);
 }
 
 /// `~EECalamity`: the sounds stopped, the class's media unloaded unless it has a caster id but no caster unit, the
@@ -206,7 +206,7 @@ pub extern "C" fn ee_gamecpp_calamity_destruct(c: *mut c_void) {
     ee_gamecpp_calamity_stop_sound(c as *mut c_void, false);
     ee_gamecpp_calamity_stop_sound(c as *mut c_void, true);
     if is_none32(cal(c).mOriginatingUnitID) || caster(c) != 0 {
-        h(O::KlUnloadMedia, class_of(c), &[pa(owner(c))]);
+        ee_gamecpp_calamity_class_media_list(class_of(c) as *mut c_void, cc::EE_CALAMITY_MEDIA_UNLOAD, owner(c) as *mut c_void, false);
     }
     ee_gamecpp_calamity_reset(c as *mut c_void);
 }
@@ -310,7 +310,7 @@ pub extern "C" fn ee_gamecpp_calamity_discrete_updates(c: *mut c_void) -> c_ulon
 pub extern "C" fn ee_gamecpp_calamity_play_sound(c: *mut c_void) {
     let c = c as P;
     if class_of(c) != 0 {
-        h(O::KlPlaySound, class_of(c), &[pa(c)]);
+        ee_gamecpp_calamity_class_play_sound(class_of(c) as *mut c_void, c as *mut c_void);
     }
 }
 
@@ -450,7 +450,8 @@ pub extern "C" fn ee_gamecpp_calamity_load_classes(m: *mut c_void, file: *mut c_
                     0
                 };
             if kl != 0 {
-                h(O::KlInitialize, kl, &[ptr(&mut data)]);
+                // SAFETY: the class just made and a local record
+                unsafe { ee_gamecpp_calamity_class_initialize(kl as *mut c_void, &data) };
             }
             h(O::MgrClassSet, m, &[i as i64, pa(kl)]);
         }
@@ -674,9 +675,9 @@ pub extern "C" fn ee_gamecpp_calamity_class_media(m: *mut c_void, pl: *mut c_voi
     let kl = hp(O::MgrClassAt, m, &[class_enum as i64]);
     if kl != 0 {
         if load {
-            h(O::KlLoadMedia, kl, &[pl as i64, 0]);
+            ee_gamecpp_calamity_class_media_list(kl as *mut c_void, cc::EE_CALAMITY_MEDIA_LOAD, pl as *mut c_void, false);
         } else {
-            h(O::KlUnloadMedia, kl, &[pl as i64]);
+            ee_gamecpp_calamity_class_media_list(kl as *mut c_void, cc::EE_CALAMITY_MEDIA_UNLOAD, pl as *mut c_void, false);
         }
     }
 }
