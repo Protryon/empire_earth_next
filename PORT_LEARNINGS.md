@@ -45292,3 +45292,55 @@ The lane's set on ffb56a975 (the round merged with origin/rust 172fac7e2):
 Then origin/rust 762d0e099 (player/tech 11, WON) merged cleanly: resurrect_check PASS, headers current, both builds
 0/0, oracle seeds 2-7 identical, saveload matrix PASS, sim_editor PASS, won_host_coverage PASS, gates.sh GATES PASS,
 the editor tour PASS; after the gEEAIRegionSize fix (7575f8408): both builds 0/0, rust gate PASS, oracle identical.
+
+## Issue #8 again: sky-coloured holes in the editor's test game, the mini map stretched on a wide window, Return to Editor stopped the game (branch fix-issue8b, 2026-12-01)
+
+- **Holes where the sky shows through the terrain** (the reporter's "white blocks on some tiles, explored and
+  unexplored"). The flat colour was exactly the sky's (0.698, 0.894, 0.984): nothing was drawn there, in the light
+  and in the shroud alike. It needs a screen change: the scenario editor runs at the menus' size and its Test switches
+  to the game's (`EEChangeScreen`: the rasterizer deactivated and activated, `GETextureManager::RefreshAllTextures`).
+  The refresh reloads every cached texture with a surface description read back from its surface, which never
+  carried `mNoAlpha` (the original's local left it false). A 32-bit texture is A8R8G8B8 either way and a texture
+  loaded without alpha only has `mNoAlpha` to ignore its file's alpha bytes; after the refresh it took them. Sand -
+  Medium's `rockysand_1_2..4` carry zero alpha (`_1` is opaque), so three of its four tiles vanished; random maps
+  paint it under and around their mines. A latent bug of the original (its 16-bit formats kept alpha in the format),
+  exposed by 32-bit textures and the menus' own size. The surface's own flag is copied now (texobj_tex.rs
+  `surface_description`). In-game display changes refresh the same way.
+- **How it was narrowed.** A random game showed none; an editor random map then Test showed them at once (an
+  `editorstep` script: `tab 0`, `random 0 0`). Probes ruled out the terrain table (no terrain unloaded at the Test), a
+  null texture in the terrain mesh's sets and textures missing from the manager's cache (all 337 refreshed); a
+  per-slot alpha scan of the terrain PNGs (only rockysand has a zero-alpha slot) and the lattice of holes (one tile in
+  four drawn) gave the alpha.
+
+- **The mini map's two scales.** EEUIMiniMap::CopyData scaled the map and units bitmaps by the window over 800 x 600
+  on each axis (`sx = width * 0.00125`, `sy = height / 600`), which is one scale only on a 4:3 window. The UI runs at
+  768 lines with the window's aspect (1364 x 768 on 16:9). The game's panel lays its mini map control out the same
+  way (246 x 185 on a 1536 x 864 window), so there map and control stretch alike; the scenario editor keeps the
+  original's 1024 x 768 places and a square control, and there the map drew 4/3 wider than its frame (the reporter's
+  "right quarter does not render": the frame and the camera outline end where the control ends, the fill goes on).
+  `minimap::map_scale` fills the control: the window's vertical scale, the horizontal one by the control's shape,
+  the original's while they agree within 2% (the game's panel, any 4:3 window). A first try, one uniform scale for
+  every control, left the game's panel a strip of 3D view on its right: check both controls. The camera outline and
+  the clicks' mini-map points (`center_point_scaled`, `press_point_scaled`) use the same scale; the original-signature
+  `center_point` and `press_point` stay for their goldens.
+- **A unit freed while valid on Return to Editor** (`RTSUnit.cpp (119) : Verification failure (this->mIsValid ==
+  false)`). Return to Editor reloads ScenDefault through `ReloadSavedGame`, which loads the save into the game state
+  first and clears the old world after (the original's order: a failed load keeps the old world). The loaded units
+  register under the ids the test game's units still hold, and the registry names the newest unit of an id. The
+  world's active lists (Rust objects since a768b17c3) and the herds' leader and target hold units by id; the clear
+  released their references through the registry, on the loaded units: one hit its last reference while valid. The
+  original held pointers. The registry now keeps the unit whose id a later registration took while it lives
+  (`SHADOWED`, dropped when that unit unregisters), and `EEWorld::Clear` marks the clear
+  (`ee_units_world_clearing`): during it an id resolves to its oldest live unit. Outside a clear nothing changes.
+  Any holder that turned a pointer into an id has this window; a reload of a saved game from the in-game menu goes
+  the same way.
+- **Found by a frame dump, not a debugger.** The harness stops the game at the first "Verification failure" line, so
+  a temporary `RtlCaptureStackBackTrace` print in `ee_error_verify` (symbolised with `llvm-symbolizer --obj` on the
+  exe and its .pdb; `std::backtrace` named every frame wrongly) gave the stack; then a print in the registry's
+  register for the one id showed the second unit taking it during `LoadGameState`.
+- **The editor exercise plays a test.** `fixture_game.py --exercise editor` now builds a scenario through the
+  fixture's new `editorstep` command (one line of tools/sim_editor's language run in the live editor: a blank map,
+  a citizen, Gaia's stone and gold mines picked from the unit tab and placed through its ghosts, as a click does),
+  presses Test, then the in-game menu's Return to Editor, and checks the game lives on ("EDITOR TEST PASS"). A
+  scripted `place` of a class whose media the tab never loaded crashes the renderer (the unit's model is not loaded):
+  pick the class first (`unitpick`), as the tab's list does.

@@ -64,7 +64,13 @@ pub(crate) fn copy_data(c: &mut impl Cpp, map: usize) -> i64 {
     copy.free_camera = c.mm_free_camera() as u8;
     copy.show_flare = c.mm_show_flare(map) as u8;
     copy.flare_blink = c.mm_flare_blink(map) as u8;
-    crate::screens::mini_map::copy_data(&mut copy);
+    let scale = ee_render::gfx::minimap::map_scale(
+        copy.window_width,
+        copy.window_height,
+        copy.rect[2] - copy.rect[0],
+        copy.rect[3] - copy.rect[1],
+    );
+    crate::screens::mini_map::copy_data_at(&mut copy, scale);
     c.mm_bitmap_at_origin(MM_MAP, map);
     c.mm_bitmap_at_origin(MM_WORLD, map);
     c.mm_bitmap_scale(MM_MAP, copy.map_scale[0], copy.map_scale[1]);
@@ -158,6 +164,9 @@ fn mm_point(c: &mut impl Cpp, map: usize, press: bool) -> Ge2DPoint {
     let mouse = Ge2DPoint { x: c.mm_mouse_x(map), y: c.mm_mouse_y(map) };
     let origin = Ge2DPoint { x: c.mm_origin_x(map), y: c.mm_origin_y(map) };
     let (width, height) = (c.mm_window_width(), c.mm_window_height());
+    let rect = c.mm_map_rect(map);
+    let (w, h) = (c.mm_rect_right(rect) - c.mm_rect_left(rect), c.mm_rect_bottom(rect) - c.mm_rect_top(rect));
+    let scale = ee_render::gfx::minimap::map_scale(width, height, w, h);
     let b = c.mm_bounds();
     let bounds = GeRectangle {
         left: c.mm_rect_left(b),
@@ -166,9 +175,9 @@ fn mm_point(c: &mut impl Cpp, map: usize, press: bool) -> Ge2DPoint {
         bottom: c.mm_rect_bottom(b),
     };
     if press {
-        ee_render::gfx::minimap::press_point(mouse, origin, width, height, &bounds)
+        ee_render::gfx::minimap::press_point_scaled(mouse, origin, scale, &bounds)
     } else {
-        ee_render::gfx::minimap::center_point(mouse, origin, width, height, &bounds)
+        ee_render::gfx::minimap::center_point_scaled(mouse, origin, scale, &bounds)
     }
 }
 
