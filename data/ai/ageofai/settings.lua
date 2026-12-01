@@ -433,6 +433,7 @@ return {
     llm_ai_talk_gap = 60,           -- seconds between exchanges
     llm_ai_talk_turns = 4,          -- messages an exchange
     llm_ai_decide = false,          -- the model decides between the AIs too
+    llm_trade = false,              -- the model may buy a resource lot when it is under the reserve
     llm_constrained = true,         -- within the rules
     llm_memory = 8,                 -- the messages the model keeps
     llm_memory_mode = "pair",
