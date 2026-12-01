@@ -45234,11 +45234,15 @@ builds 0 unresolved / 0 duplicates, oracle seeds 2-7 identical, rust gate PASS.
 
 - **The mini map's two scales.** EEUIMiniMap::CopyData scaled the map and units bitmaps by the window over 800 x 600
   on each axis (`sx = width * 0.00125`, `sy = height / 600`), which is one scale only on a 4:3 window. The UI runs at
-  768 lines with the window's aspect (1364 x 768 on 16:9), so the map drew 4/3 wider than its square control: in the
-  scenario editor it ran past the frame's right edge (the reporter's "right quarter does not render": the frame and the
-  camera outline end where the control ends, the fill goes on). `minimap::window_scale` gives both axes the smaller
-  scale off 4:3; within 0.1% of 4:3 the original's two numbers stand (1280 x 960 gives them 1 ulp apart). The camera
-  outline and the clicks' mini-map points (`center_point`, `press_point`) use the same scale.
+  768 lines with the window's aspect (1364 x 768 on 16:9). The game's panel lays its mini map control out the same
+  way (246 x 185 on a 1536 x 864 window), so there map and control stretch alike; the scenario editor keeps the
+  original's 1024 x 768 places and a square control, and there the map drew 4/3 wider than its frame (the reporter's
+  "right quarter does not render": the frame and the camera outline end where the control ends, the fill goes on).
+  `minimap::map_scale` fills the control: the window's vertical scale, the horizontal one by the control's shape,
+  the original's while they agree within 2% (the game's panel, any 4:3 window). A first try, one uniform scale for
+  every control, left the game's panel a strip of 3D view on its right: check both controls. The camera outline and
+  the clicks' mini-map points (`center_point_scaled`, `press_point_scaled`) use the same scale; the original-signature
+  `center_point` and `press_point` stay for their goldens.
 - **A unit freed while valid on Return to Editor** (`RTSUnit.cpp (119) : Verification failure (this->mIsValid ==
   false)`). Return to Editor reloads ScenDefault through `ReloadSavedGame`, which loads the save into the game state
   first and clears the old world after (the original's order: a failed load keeps the old world). The loaded units
