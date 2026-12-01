@@ -177,7 +177,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxWindowHeight: return ee_ge_win_size(As<GEWindow>(c->h)->mRust, true);
     case EeFixtureOp::FxAsCheck: return Handle(UIAs<UICheckBox>(CONTROL, EeUiControlKind::CheckBox));
     case EeFixtureOp::FxAsStatusButton: return Handle(UIAs<EEUIFMGStatusButton>(CONTROL, EeUiControlKind::StatusButton));
-    case EeFixtureOp::FxScreenEventOf: return dynamic_cast<EEScreenEvent*>(CONTROL->GetTriggerEvent(kTriggerEvent)) != NULL ? (int64_t)dynamic_cast<EEScreenEvent*>(CONTROL->GetTriggerEvent(kTriggerEvent))->mEvent : -1;
+    case EeFixtureOp::FxScreenEventOf: return CONTROL->GetTriggerEvent(kTriggerEvent) != NULL && CONTROL->GetTriggerEvent(kTriggerEvent)->mEventKind == EeUiEventKind::Screen ? (int64_t)CONTROL->GetTriggerEvent(kTriggerEvent)->mEventArgs[0] : -1;
     case EeFixtureOp::FxMouseLock: gMouse->mInputLock->Enter();
         return 0;
     case EeFixtureOp::FxMouseUnlock: gMouse->mInputLock->Leave();
@@ -349,8 +349,8 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::EditorForm: return P64(static_cast<UIForm*>(gUIManager->GetScenarioEditorForm()));
     case O::FormShellOf: return P64(EEUIShell::Of(UF));
     case O::ListOf: return P64(UIAs<UILBString>(CTL, EeUiControlKind::LBString));
-    case O::ScreenEventOf: return P64(dynamic_cast<EEScreenEvent*>((UIEvent*)p));
-    case O::ScreenEventCode: return ((EEScreenEvent*)p)->mEvent;
+    case O::ScreenEventOf: return P64(p != NULL && ((UIEvent*)p)->mEventKind == EeUiEventKind::Screen ? p : NULL);
+    case O::ScreenEventCode: return ((UIEvent*)p)->mEventArgs[0];
     // the physics and the world
     case O::PlayerSetStance: ee_units_player_diplomacy(EEPlayerRefs(PL), 0, (EEPlayer*)a[0], 0, gWorld.GetMap() != NULL);
         break;
@@ -472,12 +472,6 @@ public:
 };
 static_assert(offsetof(EESimEditorAction, mState) == sizeof(EEAction), "screens actions_ffi.rs StepAction");
 
-class EESimEditorDone : public UIEvent {
-public:
-    explicit EESimEditorDone(void* inState) : mState(inState) {}
-    virtual long ProcessEvent(UIForm* inForm, UIEntity* inEntity) { return (long)ee_sim_driver_sed_done(this->mState); }
-    void* mState;
-};
 
 // the protected virtuals a person's mouse reaches: a button's release, a combo box's chosen line, an edit box's Enter
 struct ButtonAccess : UIButton {
@@ -601,7 +595,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::UnitBuildGate: return P64(&SU->mBuildGate);
     // the actions and messages
     case O::C12ActionNew: return P64(static_cast<EEAction*>(new EESimEditorAction((void*)p)));
-    case O::C12DoneNew: return P64(static_cast<UIEvent*>(new EESimEditorDone((void*)p)));
+    case O::C12DoneNew: return P64(static_cast<UIEvent*>(new UIEvent(EeUiEventKind::SimEditorDone, (uintptr_t)p)));
     case O::C12Dereference: a[0] ? ((UIEvent*)p)->Dereference() : ((EEAction*)p)->Dereference();
         break;
     case O::SeaNew:
@@ -788,7 +782,6 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
 {
     typedef EeSimDriverSed O;
     switch (inOp) {
-    case O::EventTypeName: return (sText = typeid(*(UIEvent*)p).name()).c_str();
     case O::ListData: return (sText = (const char*)LBS->GetData((unsigned long)a)).c_str();
     case O::EditText: return (sText = static_cast<UIEditBox*>(CTL)->GetText((unsigned long)a)).c_str();
     case O::LabelText: return (sText = (const char*)static_cast<UITextLabel*>(CTL)->GetText((unsigned long)a)).c_str();

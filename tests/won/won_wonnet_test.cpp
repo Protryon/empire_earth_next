@@ -186,6 +186,7 @@ public:
     virtual long ProcessEvent(UIForm* inForm, UIEntity* inEntity) { return (long)ee_won_front_call(this->mCall, inForm, (intptr_t)inEntity); }
     EeWonFrontCall mCall;
 };
+static UIEvent* EEWonFrontEventNew(EeWonFrontCall inCall) { return new EEUIEWonNetEvent(inCall); }
 #include "ee/EEWonFrontHost.inl"
 static int sFrontHits[256];   // the host's ops the sequences reached
 static intptr_t FrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t c) { sFrontHits[(int)inOp & 255]++; return WonFrontHost(inOp, a, b, c); }

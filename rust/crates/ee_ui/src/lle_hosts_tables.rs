@@ -115,7 +115,7 @@ tables! {
         MgrFormIme => x mgr_form_ime,
         MgrCtlIme => x chains::part_ime_enabled,
         PartRect => x chains::mgr_part_rect,
-        MgrEventProcess => v ee_uicpp_mgr_event_process,
+        MgrEventProcess => x chains::mgr_event_process,
         MgrKeyboardShouldUpdate => x input::keyboard_should_update,
         MgrMouseShouldUpdate => x input::mouse_should_update,
         MgrHotKeyPoll => x polls::hot_key,
@@ -223,7 +223,7 @@ tables! {
         FormKeysReady => x own::keys_ready,
         FormTabJustPressed => x own::tab_just_pressed,
         FormShiftValue => x own::shift_value,
-        FormEventProcess => r ee_uicpp_form_event_process,
+        FormEventProcess => x chains::form_event_process,
         FormWheelEventNew => r ee_uicpp_form_wheel_event_new,
         FormMouseWheel => x own::mouse_wheel,
         FormWheelAmount => x own::wheel_amount,
@@ -496,23 +496,23 @@ tables! {
     }
     /// UIFileListBox's own list methods
     file_list {
-        FlDeleteAll => v ee_uicpp_fl_list_delete_all,
-        FlAppend => v ee_uicpp_fl_list_append,
-        FlInsertSorted => v ee_uicpp_fl_list_insert_sorted,
+        FlDeleteAll => x chains::fl_list_delete_all,
+        FlAppend => x chains::fl_list_append,
+        FlInsertSorted => x chains::fl_list_insert_sorted,
         FlSelection => x chains::fl_list_selection,
-        FlLineLength => r ee_uicpp_fl_list_line_length,
-        FlLineCopy => v ee_uicpp_fl_list_line_copy,
-        FlDeleteLine => v ee_uicpp_fl_list_delete_line,
+        FlLineLength => x chains::fl_list_line_length,
+        FlLineCopy => x chains::fl_list_line_copy,
+        FlDeleteLine => x chains::fl_list_delete_line,
     }
     /// UIFileComboBox's own list methods
     file_combo {
-        FlDeleteAll => v ee_uicpp_fl_combo_delete_all,
-        FlAppend => v ee_uicpp_fl_combo_append,
-        FlInsertSorted => v ee_uicpp_fl_combo_insert_sorted,
+        FlDeleteAll => x chains::fl_combo_delete_all,
+        FlAppend => x chains::fl_combo_append,
+        FlInsertSorted => x chains::fl_combo_insert_sorted,
         FlSelection => x chains::fl_combo_selection,
-        FlLineLength => r ee_uicpp_fl_combo_line_length,
-        FlLineCopy => v ee_uicpp_fl_combo_line_copy,
-        FlDeleteLine => v ee_uicpp_fl_combo_delete_line,
+        FlLineLength => x chains::fl_combo_line_length,
+        FlLineCopy => x chains::fl_combo_line_copy,
+        FlDeleteLine => x chains::fl_combo_delete_line,
     }
     /// The controls table's (UIControlsTable.cpp; lle_table.rs: the constructors, setters and texts)
     table {

@@ -820,3 +820,23 @@ pub(crate) fn tp_ce_bg_equals(form: usize, index: u32, t: EeScreensShimText) -> 
     // SAFETY: two NUL-terminated strings
     unsafe { ee_base::plat_core::string::PlatMbsICmp(a.as_ptr(), b.as_ptr()) == 0 }
 }
+
+// ---- the events' members (LLE/UI round 11: a UIEvent's class is its record's kind, ee_ui eventobj.rs)
+
+/// `((UIEvent*)event)->ProcessEvent(NULL, entity)`.
+pub(crate) fn event_process(event: usize, entity: usize) {
+    let rec = ee_ui::eventobj::fields_of(event as *mut c_void);
+    // SAFETY: a live event (the caller's)
+    unsafe { ee_ui::eventobj::ee_ui_event_process(rec, core::ptr::null_mut(), entity as *mut c_void) };
+}
+
+/// `((UIESliderChange*)event)->AddString(0.0f, text)`: the slider change's string for the value 0.
+pub(crate) fn slider_event_add_string(event: usize, text: crate::screens::game_cpp::EeScreensShimText) {
+    // SAFETY: a live slider change event (the caller's); the text's bytes
+    unsafe {
+        let rec = ee_ui::eventobj::fields_of(event as *mut c_void);
+        let bytes = if text.ptr.is_null() { &[][..] } else { core::slice::from_raw_parts(text.ptr, text.len) };
+        let z: Vec<u8> = bytes.iter().copied().take_while(|&b| b != 0).chain([0]).collect();
+        ee_ui::slider_change::ee_ui_slider_change_add((*rec).mEventArgs[0] as *const _, 0.0, z.as_ptr() as *const _);
+    }
+}

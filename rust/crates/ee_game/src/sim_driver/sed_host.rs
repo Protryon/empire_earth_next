@@ -31,7 +31,6 @@ pub enum EeSimDriverSed {
     // the controls
     ShellOp,
     ShellOf,
-    EventTypeName,
     DisplayMode,
     ControlId,
     ControlIndex,

@@ -196,15 +196,6 @@ static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, in
 
 // Creates the lobby config with the EEFileTransferPort key (default 8889)
 
-// the game form's open event once a game is done (vtable 0x84c6e8; ??_G ICF-folded 0x5e60e7)
-class EELobbyGameDoneEvent : public UIEvent {
-public:
-    EELobbyGameDoneEvent() : mCount(0) {}
-    virtual ~EELobbyGameDoneEvent() {}
-    virtual long ProcessEvent(UIForm* inForm, UIEntity*) { Glue(GL::GameDone, (intptr_t)inForm, (intptr_t)&this->mCount); return keseOK; }
-    int32_t mCount;                         // +0x0c
-};
-
 // the game's actions the lobby posts to the user interface: one function to call (vtable 0x84c6c4)
 class EEALobbyAction : public EEAction {
 public:
@@ -453,8 +444,8 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::RootClear: gEELobbyRootWindow = NULL;
         return 0;
-    case Op::GameDoneEventNew: return (intptr_t)new EELobbyGameDoneEvent;
-    case Op::EventDereference: reinterpret_cast<EELobbyGameDoneEvent*>(a)->Dereference();
+    case Op::GameDoneEventNew: return (intptr_t)new UIEvent(EeUiEventKind::LobbyGameDone);
+    case Op::EventDereference: reinterpret_cast<UIEvent*>(a)->Dereference();
         return 0;
     // the statements of the network game functions (R6 WONLobby round 30: eegamefn.rs)
     case Op::HostMeNew: sEELobbyHostMe = EEGameOptionsPlayer();

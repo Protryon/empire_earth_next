@@ -291,7 +291,7 @@ shims! {
     // EEScreens.cpp's (game_calls.rs)
     fn slider_event_new(form: usize, label: u32) -> usize = ee_screenscpp_slider_event_new;
     fn control_set_range_trigger(form: usize, control: u32, event: usize) = scr_direct::control_set_range_trigger;
-    fn slider_event_add_string(event: usize, text: EeScreensShimText) = ee_screenscpp_slider_event_add_string;
+    fn slider_event_add_string(event: usize, text: EeScreensShimText) = scr_direct::slider_event_add_string;
     fn event_dereference(event: usize) = ee_screenscpp_event_dereference;
     fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_set_game_view;
     fn sound_object(id: u32) -> usize = ee_screenscpp_sound_object;
@@ -698,7 +698,7 @@ shims! {
     fn civ_builder_button_blinking(blinking: bool) = ee_screenscpp_civ_builder_button_blinking;
     fn player_civilization_chosen() = uit_direct::player_civilization_chosen;
     fn player_civilization_locked() = uit_direct::player_civilization_locked;
-    fn event_process(event: usize, entity: usize) = ee_screenscpp_event_process;
+    fn event_process(event: usize, entity: usize) = scr_direct::event_process;
     fn quick_save_set_load(action: usize) = uit_direct::quick_save_set_load;
     fn chat_entry_new() -> usize = ee_screens_chat_entry_blank;
     fn chat_entry_text_from_dialog(entry: usize, dialog: usize) = ee_screenscpp_chat_entry_text_from_dialog;
