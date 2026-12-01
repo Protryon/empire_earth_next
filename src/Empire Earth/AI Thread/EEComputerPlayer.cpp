@@ -74,8 +74,8 @@ void EEComplexUnit::QueueGoal(EEUnitGoal* inGoal, long inItem)
     EEUnitGoal* theGoal = inGoal;
     EEUnitVectorItem& theItem = this->mGoalQueues[inItem];
     theItem.mGoals.push_back(theGoal);
-    theGoal->SetOwner(theItem.GetUnit());
-    this->RefreshGoals();
+    theGoal->SetOwner(reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_gq_unit(theItem.mGoals.mQueue))));
+    ee_units_unit_refresh_goals((uint64_t)(uintptr_t)this);
     ee_units_unit_refresh_active_goal((uint64_t)(uintptr_t)this);
 }
 
@@ -123,9 +123,9 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_UNIT_IS_BUILDING: return theComplex->mUnitClass->IsBuilding() ? 1 : 0;
     case EE_CP_PLAYER_UNIT_OBSOLETE: return theComplex->GetTechTreeNode() != NULL && ee_gamecpp_tech_obj_obsolete(theComplex->GetTechTreeNode()) ? 1 : 0;
     case EE_CP_PLAYER_SEEN_BY: return EECombatIsSeenBy(theComplex, reinterpret_cast<EEPlayer*>((uintptr_t)inB), true) ? 1 : 0;
-    case EE_CP_PLAYER_KILL: theComplex->Kill(true, false, false);
+    case EE_CP_PLAYER_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, theComplex, 1, 0, 0, 0);
         return 0;
-    case EE_CP_PLAYER_IS_TRANSPORT: return theUnit->mUnitClass->IsTransport() ? 1 : 0;
+    case EE_CP_PLAYER_IS_TRANSPORT: return ee_units_uc_is(EEUnitClass::H(theUnit->mUnitClass), EE_UNITS_UC_IS_TRANSPORT) ? 1 : 0;
     case EE_CP_PLAYER_IS_ALLY: return thePlayer->IsAlly(reinterpret_cast<EEPlayer*>((uintptr_t)inA)) ? 1 : 0;
     case EE_CP_PLAYER_EPOCH_MEDIA: static_cast<EETechTreeEpoch*>(thePlayer->mTechnologies->Get((long)v[0]))->EpochWalk(EeTechEpochOp::MediaOfKind, 7, v[1] != 0, (EEComplexUnit*)ee_gamecpp_tech_tree_player(thePlayer->mTechnologies->Get((long)v[0])->mTree));
         return 0;
@@ -138,7 +138,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_SPACE_MAP: return gWorld.mMap->mTerrainMesh.GetIsSpaceMap() ? 1 : 0;
     case EE_CP_PLAYER_DEFER_RESTORE: return gDeferComputerPlayerRestore ? 1 : 0;
-    case EE_CP_PLAYER_CAN_MOVE_ON: return theUnit->GetUnitClass()->CanMoveOnTerrain(theComplex, (long)v[0]) ? 1 : 0;
+    case EE_CP_PLAYER_CAN_MOVE_ON: return ee_units_cls_can_move_on_terrain((theUnit->GetUnitClass()), theComplex != NULL ? theComplex->mStats : NULL, (int32_t)((long)v[0])) != 0 ? 1 : 0;
     case EE_CP_PLAYER_ADD_STRANDED: ee_units_lists_add(static_cast<EEPlayer*>(thePlayer)->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)theUnit);
         return 0;
     case EE_CP_PLAYER_QUEUE_LOCATION: theComplex->QueueGoal(EEUGRust::NewLocation(io->f[0], io->f[1], io->f[2], false, true, false, 0.0f, false, false), 0);
@@ -153,10 +153,10 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_SAVE_PRIMITIVE: return (int64_t)(uintptr_t)&EESaveFilePrimitive;
     case EE_CP_PLAYER_EPOCH_COUNT: return (long)ee_tech_epoch_count();
     case EE_CP_PLAYER_CLASS_IS_BUILDING: return reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->IsBuilding() ? 1 : 0;
-    case EE_CP_PLAYER_CLASS_IS_TRANSPORT: return reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->IsTransport() ? 1 : 0;
-    case EE_CP_PLAYER_CLASS_IS_DROP_SITE: return reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->IsDropSite() ? 1 : 0;
-    case EE_CP_PLAYER_CLASS_IS_PRIEST: return reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->IsPriest() ? 1 : 0;
-    case EE_CP_PLAYER_CLASS_FLIES_OVER: return reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->FliesOver() ? 1 : 0;
+    case EE_CP_PLAYER_CLASS_IS_TRANSPORT: return ee_units_uc_is(EEUnitClass::H((reinterpret_cast<EEUnitClass*>((uintptr_t)inA))), EE_UNITS_UC_IS_TRANSPORT) ? 1 : 0;
+    case EE_CP_PLAYER_CLASS_IS_DROP_SITE: return ee_units_uc_is(EEUnitClass::H((reinterpret_cast<EEUnitClass*>((uintptr_t)inA))), EE_UNITS_UC_IS_DROP_SITE) ? 1 : 0;
+    case EE_CP_PLAYER_CLASS_IS_PRIEST: return ee_units_uc_is(EEUnitClass::H((reinterpret_cast<EEUnitClass*>((uintptr_t)inA))), EE_UNITS_UC_IS_PRIEST) ? 1 : 0;
+    case EE_CP_PLAYER_CLASS_FLIES_OVER: return ee_units_uck_dispatch(EE_UNITS_BODY_FLIES_OVER, (reinterpret_cast<EEUnitClass*>((uintptr_t)inA)), NULL, 0, 0, 0, NULL) != 0 ? 1 : 0;
     case EE_CP_PLAYER_BASE_POP_LIMIT_OF: return thePlayer->Dispatch(EE_UNITS_PLAYER_POPULATION_LIMIT, NULL, (long)v[0], 0, true);
     case EE_CP_PLAYER_BASE_CAN_AFFORD: return thePlayer->Dispatch(EE_UNITS_PLAYER_CAN_AFFORD, reinterpret_cast<EETechTreeNode*>((uintptr_t)inA), (long)v[0], (long)v[1], true) != 0 ? 1 : 0;
     case EE_CP_PLAYER_EXPLORE_UNSEEN: gWorld.mMap->ExploreUnseen(thePlayer);
@@ -174,7 +174,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, theComplex->mUnitClass, theComplex, 0, 0, 0, 0.0f);
         return 0;
-    case EE_CP_PLAYER_GROUP_REMOVE: ee_units_group_do(theComplex->GetActiveGroup(), 1, theComplex);
+    case EE_CP_PLAYER_GROUP_REMOVE: ee_units_group_do(theComplex->mActiveGroup, 1, theComplex);
         return 0;
     case EE_CP_PLAYER_LOAD_UNITS: return (int64_t)theGoal->GetNumLoadUnits();
     case EE_CP_PLAYER_HAS_LOAD_UNIT: return theGoal->HasLoadUnit(theComplex) ? 1 : 0;

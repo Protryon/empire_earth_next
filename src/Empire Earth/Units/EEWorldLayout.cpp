@@ -55,7 +55,7 @@
 // what the views read as plain values (view.rs): a byte, an array of 17 pointers, three floats, a 4 x 4 matrix
 static_assert(sizeof(bool) == 1, "the views read a bool as its byte");
 static_assert(sizeof(RTSUnitObjectKind) == 1, "the object kind is a byte");
-static_assert(sizeof(((RTSTile*)0)->mAIValue) == 1, "the AI value is a signed byte");
+static_assert(sizeof(((EETile*)0)->mAIValue) == 1, "the AI value is a signed byte");
 static_assert(sizeof(((EEUnitGoal*)0)->mKind) == 1, "a goal's kind is a byte");
 static_assert(sizeof(((EEUnitAction*)0)->mType) == 4, "an action's type is 32 bits");
 static_assert(sizeof(GEColor) == 3 * sizeof(float), "a colour is red, green, blue");
@@ -79,10 +79,9 @@ void Fail(const char* inWhat)
 
 void EEWorldLayoutRegister()
 {
-    // a handle is the first base's address: RTSUnit, RTSPlayer, RTSTile, RTSTUnitList at offset 0
+    // a handle is the first base's address: RTSUnit, RTSPlayer at offset 0 (a tile and its unit nodes have no base)
     if (EERecordBaseOffset<EEUnit, RTSUnit>() != 0 || EERecordBaseOffset<EEComplexUnit, RTSUnit>() != 0
         || EERecordBaseOffset<EEPlayer, RTSPlayer>() != 0
-        || EERecordBaseOffset<EETile, RTSTile>() != 0 || EERecordBaseOffset<EETUnitList, RTSTUnitList>() != 0
         || EERecordBaseOffset<EESelectedGroup, EEGroup>() != 0
         || EERecordBaseOffset<EEComputerPlayer, EEPlayer>() != 0)
         Fail("a first base is not at offset 0");
@@ -113,6 +112,7 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(EEComputerPlayer, EeCpObjects),
         EE_RECORD_BASE(EEMap, EeUnitsRtsMapFields),
         EE_RECORD_BASE(EEMap, EeUnitsMapFields),
+        EE_RECORD_BASE(EEMap, EeMapObjects),
         EE_RECORD_BASE(EETechTreeNode, EeTechNodeFields),
         EE_RECORD_BASE(EETechTree, EeTechTreeFields),
         EE_RECORD_BASE(EEAreaEffect, EeAreaEffectCount),
@@ -180,8 +180,8 @@ void EEWorldLayoutRegister()
     theLayout.tile_visibility = offsetof(EETile, mVisibility);
     theLayout.tile_height = offsetof(EETile, mHeight);
     theLayout.tile_ai_value = offsetof(EETile, mAIValue);
-    theLayout.unit_node_unit = offsetof(RTSTUnitList, mUnit);
-    theLayout.unit_node_next = offsetof(RTSTUnitList, mNext);
+    theLayout.unit_node_unit = offsetof(EETUnitList, mUnit);
+    theLayout.unit_node_next = offsetof(EETUnitList, mNext);
     theLayout.tech_host = (uint64_t)(uintptr_t)&EETechHost;
     theLayout.stats_links = EERecordBaseOffset<EEUnitClassUpgrade, EeUnitsUnitClassUpgradeLinks>();
     theLayout.physics_pointer = (uint64_t)(uintptr_t)&gPhysics;   // the units' round 1 (the game time, the tick)

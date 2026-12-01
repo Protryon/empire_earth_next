@@ -54,6 +54,11 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
     // SAFETY: as above
     let o = || unsafe { UnitView::of(&t, a) };
     Some(match op {
+        // units round 20 (fork C): the owner's kind tag; EEGetAttackFrameSet over the records
+        // SAFETY: the goal's live unit
+        EE_UNITS_CG_HUMAN => crate::units::cu_fwd_view::human(unsafe { crate::units::cu_fwd_view::owner(unit) }),
+        // SAFETY: as above
+        EE_UNITS_CG_ATTACK_FRAME_SET => i64::from(unsafe { crate::units::cu_fwd_view::attack_frame_set(unit) }),
         // units round 17: members whose inline body is one Rust call
         EE_UNITS_CG_FACES => {
             let class = u()?.class()?.handle();
@@ -258,6 +263,27 @@ pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64
     // IsStillReachable's context has its attack goal
     unsafe {
         Some(match code {
+            // units round 20 (fork C): were EEQueryRead's (the unit sets: app unit_sets.rs; the calls' Rust bodies)
+            EE_COMBAT_Q_UNIT_SET => {
+                let class = (*crate::units::rec::unit(object)).mUnitClass as u64;
+                let f = (class as usize + crate::world::layout::layout().unit_class_fields as usize)
+                    as *const crate::world::unit_class_fields::EeUnitsUnitClassFields;
+                let unit_type = (*f).mUnitType as c_long as u32;
+                u32::from(crate::app::unit_sets::ee_unit_sets_contains(arg as c_ulong as usize, unit_type))
+            }
+            EE_COMBAT_Q_PASSABLE => {
+                use crate::units::unit_calls::{game::ee_units_unit_call, EE_UNITS_VC_IS_PASSABLE_BY};
+                u32::from(ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, p(object), unit as i64, 0, 0, 0) != 0)
+            }
+            EE_COMBAT_Q_IGNORED => u32::from(
+                crate::units::cu_small::game::ee_units_cu_small(
+                    crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,
+                    p(unit),
+                    p(object),
+                    1,
+                ) != 0,
+            ),
+            crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => crate::units::waypoints::list(object).len() as u32,
             crate::combat::reads::EE_COMBAT_Q_PATH_ATTEMPTS => {
                 (*crate::units::rec::goal(c.mGoal as usize as u64)).path_attempts as u32
             }
@@ -328,6 +354,24 @@ pub(crate) unsafe fn query_context_handle(ctx: *mut c_void, code: i32) -> Option
     })
 }
 
+/// `EEQueryAct`'s statement `code` on the call's context (units round 20, fork C: was the C++'s IgnoreTarget)
+///
+/// # Safety
+/// As [`query_context_read`].
+pub(crate) unsafe fn query_context_act(ctx: *mut c_void, code: i32, object: u64) -> Option<()> {
+    // SAFETY: the caller's contract
+    let unit = unsafe { (*context(ctx)).mUnit } as usize as u64;
+    match code {
+        EE_COMBAT_A_IGNORE => {
+            let what = crate::units::cu_small::EE_UNITS_CU_S_DO_IGNORE_TARGET;
+            // SAFETY: the context's live unit and the live target
+            unsafe { crate::units::cu_small::game::ee_units_cu_small(what, p(unit), p(object), 0) };
+            Some(())
+        }
+        _ => None,
+    }
+}
+
 /// `EEWorldOp`'s statements on the call's context and the ones that were one call of a Rust entry point (units
 /// round 16).
 ///
@@ -351,6 +395,46 @@ pub(crate) unsafe fn world_context(
                 0
             }
             EE_COMBAT_W_UE_HAS => u64::from(!(*c).mEffect.is_null()),
+            // units round 20 (fork C): were EEWorldOp's (the goals' set, the targets' ignore list, the reach, the
+            // last attacker's count, the hit: their Rust bodies)
+            EE_COMBAT_W_AG_SET_GOAL => {
+                crate::units::goals::ee_units_unit_set_goal(object, (*c).mAttackedGoal as u64, true, 0);
+                0
+            }
+            EE_COMBAT_W_HELP_SET_GOAL => {
+                crate::units::goals::ee_units_unit_set_goal(object, (*c).mHelpGoal as u64, true, 0);
+                0
+            }
+            EE_COMBAT_W_IS_IGNORED => u64::from(
+                crate::units::cu_small::game::ee_units_cu_small(
+                    crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,
+                    p(object),
+                    p(other),
+                    1,
+                ) != 0,
+            ),
+            EE_COMBAT_W_OTHER_CONTINENT => {
+                let what = crate::units::cu_world::EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT_THAN;
+                u64::from(crate::units::cu_body::game::ee_units_cu_body(what, p(object), other as i64, 0, 0) != 0)
+            }
+            EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER => {
+                let r = (*((object as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
+                    as *const crate::world::unit_fields::EeUnitsComplexUnitFields))
+                    .mLastAttacker as u64;
+                crate::units::cu_fwd_view::unit_dereference(r);
+                0
+            }
+            crate::combat::damage::EE_COMBAT_W_TAKE_HIT => {
+                let owner = crate::units::cu_fwd_view::owner(other);
+                let id = (*crate::world::player_fields::rts_of(owner)).mPlayerID as u32;
+                crate::units::eu_hit::game::ee_units_eu_take_hit(p(object), p(other), a[0] as c_long as i64, id, 1);
+                0
+            }
+            // units round 20 (fork C): `CreateUnitEffect(object, mEffect, NULL, false, 0, 0)` (world effects.rs)
+            EE_COMBAT_W_UE_CREATE => {
+                crate::units::cu_fwd_view::unit_effect(object, (*c).mEffect as u64, false);
+                0
+            }
             EE_COMBAT_W_UE_GET => {
                 let what = crate::units::cu_world::EE_UNITS_CU_DO_GET_EFFECT;
                 let effect = std::ptr::addr_of_mut!((*c).mEffect) as usize as i64;

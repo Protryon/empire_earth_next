@@ -73,10 +73,10 @@ static int64_t EEATCHost(void* inContext, int32_t inOp, void* inUnit, void* inOt
     switch (inOp) {
     case EE_UNITS_ATC_REFERENCE: theUnit->Reference(); return 0;
     case EE_UNITS_ATC_DEREFERENCE: theUnit->Dereference(); return 0;
-    case EE_UNITS_ATC_SET_CLEARANCE: theUnit->SetB342(io->a != 0); return 0;
-    case EE_UNITS_ATC_FIND_PASSENGER: return (int64_t)(intptr_t)theUnit->FindPassenger(io->a);
+    case EE_UNITS_ATC_SET_CLEARANCE: theUnit->mIsClearanceGranted = io->a != 0; return 0;
+    case EE_UNITS_ATC_FIND_PASSENGER: return ee_units_cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, theUnit, (unsigned long)io->a, 0, 0);
     case EE_UNITS_ATC_CLEAR_EXITING: theUnit->SetExitingUnitID(-1); return 0;
-    case EE_UNITS_ATC_KILL: theUnit->Kill(1, 0, 0); return 0;
+    case EE_UNITS_ATC_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, theUnit, 1, 0, 0, 0); return 0;
     case EE_UNITS_ATC_SET_HOME_BASE: ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, theUnit, (int64_t)(uintptr_t)theOther, 0, 0); return 0;
     case EE_UNITS_ATC_REQUEST_LANDING: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, theUnit, (long)(kActionRequestLanding), 0, 0); return 0;
     case EE_UNITS_ATC_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, theUnit->GetUnitClass(), theUnit, 0, 0, 0, 0.0f); return 0;
@@ -330,8 +330,8 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::EnvironmentTick: gWorld.mEnvironmentManager->Tick((unsigned long)a[0]);
         break;
     case O::UnitNext: return P64(((RTSUnit*)p)->mTileNode->mNext);
-    case O::UnitChecksum: return static_cast<EEUnit*>((RTSUnit*)p)->GetChecksum((unsigned long)a[0]);
-    case O::UnitDump: static_cast<EEUnit*>((RTSUnit*)p)->OutOfSynchDump(FP(0), (unsigned long)a[1]);
+    case O::UnitChecksum: return (long)ee_units_unit_call(EE_UNITS_VC_GET_CHECKSUM, (void*)(uintptr_t)p, (unsigned long)a[0], 0, 0, 0);
+    case O::UnitDump: ee_units_unit_call(EE_UNITS_VC_OUT_OF_SYNCH_DUMP, (void*)(uintptr_t)p, (int64_t)(uintptr_t)FP(0), (unsigned long)a[1], 0, 0);
         break;
     case O::ContagionSwapUnit: ee_contagion_manager_swap_unit(gWorld.GetContagionManager()->mRust, (uint64_t)(uintptr_t)((EEUnit*)a[0]), (uint64_t)(uintptr_t)((EEUnit*)a[1]));
         break;
@@ -472,7 +472,7 @@ bool EEComplexUnit::IsSwimming()
 // Returns whether the unit can move on terrain kind 1 and its model has more than one frame of animation 2
 bool EEComplexUnit::HasSwimAnimation()
 {
-    return this->mUnitClass->CanMoveOnTerrain(this, 1) && this->GetModel()->mFrameCounts[2] > 1;
+    return ee_units_cls_can_move_on_terrain(this->mUnitClass, this != NULL ? this->mStats : NULL, (int32_t)1) != 0 && this->GetModel()->mFrameCounts[2] > 1;
 }
 
 // ---- the C++ the Rust models call (ee_units pm_host.rs; each the original statement it replaces)
@@ -523,7 +523,7 @@ extern "C" void ee_units_pm_host_set_location_point(uint64_t inObject, float inX
 
 extern "C" void ee_units_pm_host_set_location_xy(uint64_t inObject, float inX, float inY)
 {
-    PMUnit(inObject)->SetLocationXY(inX, inY, true);
+    ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION_XY, PMUnit(inObject), NULL, true, 0, inX, inY, 0.0f);
 }
 
 extern "C" void ee_units_pm_host_update_tile(uint64_t inObject, float* ioMatrix, long* outTile)
@@ -548,7 +548,7 @@ extern "C" uint32_t ee_units_pm_host_frame_time(uint64_t inObject, uint32_t inAn
 
 extern "C" uint64_t ee_units_pm_host_tile_of(uint64_t inObject)
 {
-    return PMObject(static_cast<RTSTile*>(PMUnit(inObject)->mTile));
+    return PMObject(PMUnit(inObject)->mTile);
 }
 
 // the goals' reads: pm_host.rs GOAL_* (inGoal the unit's mGoalState, or the cast a case returned)
@@ -578,12 +578,12 @@ extern "C" void ee_units_pm_host_path_start(uint64_t inObject, float* outPoint, 
 // the class flies over (a class method)
 extern "C" uint8_t ee_units_pm_host_flies_over(uint64_t inUnit)
 {
-    return reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(inUnit))->mUnitClass->FliesOver() == true ? 1 : 0;
+    return ee_units_uck_dispatch(EE_UNITS_BODY_FLIES_OVER, (reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(inUnit))->mUnitClass), NULL, 0, 0, 0, NULL) != 0 == true ? 1 : 0;
 }
 
 extern "C" uint8_t ee_units_pm_host_has_arrived(uint64_t inObject, float inDistance)
 {
-    return PMUnit(inObject)->mUnitClass->HasArrived(PMUnit(inObject), inDistance) ? 1 : 0;
+    return ee_units_ucn_has_arrived(EEUnitClass::H((PMUnit(inObject)->mUnitClass)), EEUnitClass::H((PMUnit(inObject))), inDistance) ? 1 : 0;
 }
 
 extern "C" uint8_t ee_units_pm_host_is_swimming(uint64_t inObject)
@@ -593,12 +593,12 @@ extern "C" uint8_t ee_units_pm_host_is_swimming(uint64_t inObject)
 
 extern "C" void ee_units_pm_host_place_on_ground(uint64_t inObject, float inX, float inY, float inZ)
 {
-    PMUnit(inObject)->PlaceOnGround(GE3DPoint(inX, inY, inZ));
+    ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, PMUnit(inObject), 0, 0, 0, inX, inY, inZ, NULL, NULL);
 }
 
 extern "C" float ee_units_pm_host_height_at(uint64_t inObject, float inX, float inY, float inZ)
 {
-    return PMUnit(inObject)->GetUnitClass()->GetHeightAt(PMUnit(inObject), GE3DPoint(inX, inY, inZ));
+    return ee_units_ucn_height_at(EEUnitClass::H((PMUnit(inObject)->GetUnitClass())), EEUnitClass::H((PMUnit(inObject))), inX, inY, inZ);
 }
 
 extern "C" void ee_units_pm_host_set_animation(uint64_t inObject, int32_t inA, int32_t inB, uint8_t inPaused)
@@ -647,7 +647,7 @@ extern "C" uint8_t ee_units_pm_host_trample_damage(uint64_t inObject, uint64_t i
 
 extern "C" void ee_units_pm_host_take_hit(uint64_t inObject, uint64_t inAttacker, long inAmount)
 {
-    PMUnit(inObject)->TakeHit(PMUnit(inAttacker), inAmount, PMUnit(inAttacker)->mPlayer->mPlayerID, 1);
+    ee_units_eu_take_hit(PMUnit(inObject), PMUnit(inAttacker), inAmount, (uint32_t)PMUnit(inAttacker)->mPlayer->mPlayerID, 1);
 }
 
 // the unit's class is a gate class (the contact's gate test: pm_host.rs contact_gate)
@@ -658,7 +658,7 @@ extern "C" uint8_t ee_units_pm_host_is_gate_class(uint64_t inObject)
 
 extern "C" uint64_t ee_units_pm_host_tile(int32_t inX, int32_t inY)
 {
-    return PMObject(static_cast<RTSTile*>(::gWorld.mMap->GetTile(inX, inY)));
+    return PMObject(::gWorld.mMap->GetTile(inX, inY));
 }
 
 extern "C" uint8_t ee_units_pm_host_is_edge_tile(int32_t inX, int32_t inY)
@@ -668,12 +668,12 @@ extern "C" uint8_t ee_units_pm_host_is_edge_tile(int32_t inX, int32_t inY)
 
 extern "C" uint8_t ee_units_pm_host_can_move_on_terrain(uint64_t inObject, int32_t inTerrain)
 {
-    return PMUnit(inObject)->mUnitClass->CanMoveOnTerrain(PMUnit(inObject), inTerrain) ? 1 : 0;
+    return ee_units_cls_can_move_on_terrain((PMUnit(inObject)->mUnitClass), (PMUnit(inObject)) != NULL ? (PMUnit(inObject))->mStats : NULL, (int32_t)inTerrain) != 0 ? 1 : 0;
 }
 
 extern "C" uint8_t ee_units_pm_host_passable_by(uint64_t inUnit, uint64_t inObject)
 {
-    return reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(inUnit))->IsPassableBy(PMUnit(inObject)) ? 1 : 0;
+    return ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, (void*)(uintptr_t)inUnit, (int64_t)(uintptr_t)PMUnit(inObject), 0, 0, 0) != 0 ? 1 : 0;
 }
 
 extern "C" uint8_t ee_units_pm_host_unbuilt_land_building(uint64_t inUnit)
@@ -740,7 +740,7 @@ extern "C" uint64_t ee_units_pm_host_carrier(int32_t inWhich, uint64_t inOf, int
 // OrientOnCarrier's last call: the class's RouteDockWaypoint(unit)
 extern "C" void ee_units_pm_host_route_dock_waypoint(uint64_t inObject)
 {
-    PMUnit(inObject)->mUnitClass->RouteDockWaypoint(PMUnit(inObject));
+    ee_units_ucn_route_dock_waypoint(EEUnitClass::H((PMUnit(inObject)->mUnitClass)), EEUnitClass::H((PMUnit(inObject))));
 }
 
 // a gate's last linked carrier and last linked part (pm_host.rs gate_links)
@@ -758,7 +758,7 @@ extern "C" float ee_units_pm_host_launch_speed(uint64_t inObject, uint8_t inLaun
 
 extern "C" void ee_units_pm_host_set_velocity(uint64_t inObject, float inVelocity)
 {
-    PMUnit(inObject)->SetVelocity(inVelocity);
+    ee_units_cu_set_velocity(PMUnit(inObject), PMUnit(inObject), inVelocity);
 }
 
 extern "C" void ee_units_pm_host_drop_target(uint64_t inObject, float* outPoint)
@@ -815,7 +815,7 @@ void EEPGSetPatrolPoints(EEPPatrolGroup* inGroup, const std::vector<U2DPoint<lon
 
 extern "C" float ee_units_pg_host_distance(uint64_t inUnit, int32_t inX, int32_t inY)
 {
-    return PGUnit(inUnit)->DistanceSquaredToTileXY(inX, inY);
+    return ee_units_cu_distance_squared_to_tile(&PGUnit(inUnit)->mPhysicalModel.GetLocation().mMatrix, inX, inY);
 }
 
 // the map's tile at ((long)x, (long)y) HasUnit(probe) (AddPoint's first point)
@@ -827,7 +827,7 @@ extern "C" uint8_t ee_units_pg_host_tile_has(float inX, float inY, uint64_t inPr
 // a path point of the player's at (x, y) (patrol_group.rs create_point gives it the group)
 extern "C" uint64_t ee_units_pg_host_create_point(float inX, float inY, uint32_t inPlayerID)
 {
-    return PGObject(gUnitClassTable[kUnitTypePathPoint]->CreateUnit((long)inX, (long)inY, (long)inPlayerID, 0, NULL));
+    return PGObject((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (gUnitClassTable[kUnitTypePathPoint]), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)((long)inX) | (int64_t)((uint64_t)(uint32_t)((long)inY) << 32), (int64_t)((long)inPlayerID) * 2 + 0, NULL));
 }
 
 // the unit-side calls: patrol_group.rs EE_UNITS_PG_*
@@ -841,7 +841,7 @@ extern "C" uint64_t ee_units_pg_host_unit(int32_t inWhich, uint64_t inUnit, uint
     case EE_UNITS_PG_GROUP_OF:
         return PGObject(theUnit->GetPatrolGroup());
     case EE_UNITS_PG_KILL:
-        theUnit->Kill(1, 0, 0);
+        ee_units_unit_call(EE_UNITS_VC_KILL, theUnit, 1, 0, 0, 0);
         return 0;
     case EE_UNITS_PG_KILL_UNIT:
         ee_rts_player_kill_unit(theUnit->GetPlayer(), static_cast<RTSUnit*>(theUnit), false);

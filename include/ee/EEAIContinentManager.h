@@ -75,9 +75,6 @@ public:
     // name (EEAIContinent::GetShoreInRegions)
     EEAIPathArea* GetPathAreaAt(const EETileLocation& inTile)
         { return (EEAIPathArea*)(uintptr_t)ee_astar_cmq_area_at(&this->mRecord, 3, inTile.mX, inTile.mY); }
-    unsigned short GetPathAreaIDAt(const EETileLocation& inTile);   // 0x208334 (inline COMDAT, defined in EEGroup.cpp) (provisional name)
-    // inline in EEGroup.cpp (Virtual38: refuses the ctor and the 0x208334 call)
-    unsigned short GetPathAreaIDAt(long inX, long inY) { return this->GetPathAreaIDAt(EETileLocation(inX, inY)); }
     // 0x2311c (ret 0xc): whether tile (inX, inY) belongs to inID (EEAIContinent::GetShoreNextTo) (provisional name)
     bool IsNextToArea(long inX, long inY, unsigned short inID) { return ee_astar_cmq_is_next_to_area(&this->mRecord, inX, inY, inID); }
     // 0x236b5 takes the map (`ret 4`; it passes it to 0x1f8ae and 0x2033f): EEUserInterface calls

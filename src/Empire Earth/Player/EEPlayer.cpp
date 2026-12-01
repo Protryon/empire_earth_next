@@ -73,7 +73,6 @@
 #include "rust/sim/units.h"
 #include "rust/game/tech_tree.h"
 #include "lle/U2DRectangle.h"
-#include "ee/RTSRegionTable.h"
 #include "ee/EEInfluenceTable.h"
 #include "ee/EEAnimal.h"
 #include "ee/EEStringIDs.h"
@@ -199,9 +198,9 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
         return 0;
     case EE_UNITS_PLAYER_X_SHARER_REMOVE: ee_units_player_diplomacy(EEPlayerRefs(theOther), 2, thePlayer, 0, false);
         return 0;
-    case EE_UNITS_PLAYER_X_COMPLEX_SIGHT_ON: theUnit->GetComplexUnit()->SightOnHere();
+    case EE_UNITS_PLAYER_X_COMPLEX_SIGHT_ON: ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, theUnit->GetComplexUnit(), 0, 0, 0, 0);
         return 0;
-    case EE_UNITS_PLAYER_X_COMPLEX_SIGHT_OFF: theUnit->GetComplexUnit()->SightOffHere();
+    case EE_UNITS_PLAYER_X_COMPLEX_SIGHT_OFF: ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, theUnit->GetComplexUnit(), 0, 0, 0, 0);
         return 0;
     case EE_UNITS_PLAYER_X_SET_FLIGHT_TIME: theComplex->SetFlightTime((long)a[1]);
         return 0;
@@ -218,9 +217,9 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
         return 0;
     case EE_UNITS_PLAYER_X_STATS_LOWER: thePlayer->mSavedGroups.Lower((long)a[0], (long)a[1]);
         return 0;
-    case EE_UNITS_PLAYER_X_SIGHT_ON: theUnit->SightOnHere();
+    case EE_UNITS_PLAYER_X_SIGHT_ON: ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, theUnit, 0, 0, 0, 0);
         return 0;
-    case EE_UNITS_PLAYER_X_SIGHT_OFF: theUnit->SightOffHere();
+    case EE_UNITS_PLAYER_X_SIGHT_OFF: ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, theUnit, 0, 0, 0, 0);
         return 0;
     case EE_UNITS_PLAYER_X_FOREST_REMOVE: gContinentManager.RemoveForestTile(theUnit);
         return 0;
@@ -235,8 +234,8 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     // the world lane, round 2: the compound operations' statements (ee_units player_split_more.rs)
     case EE_UNITS_PLAYER_X_CLASS_POPULATION: return EEPlayerPtr<EEUnitClass>(a[0])->GetPopulationCost();
     case EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS: return (int64_t)(uintptr_t)EEPlayerPtr<EEUnitClass>(a[0])->mImprovements;
-    case EE_UNITS_PLAYER_X_UP_CAN_UPGRADE: return EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mImprovement.CanUpgrade(EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mUnitClass, (long)a[1]) == true;
-    case EE_UNITS_PLAYER_X_UP_COST: return EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mImprovement.GetCost((long)a[1]);
+    case EE_UNITS_PLAYER_X_UP_CAN_UPGRADE: return ee_units_improve_can_upgrade_class((EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mUnitClass), (int32_t)((long)a[1])) == true;
+    case EE_UNITS_PLAYER_X_UP_COST: return ee_units_improve_cost((int32_t)(long)a[1]);
     case EE_UNITS_PLAYER_X_UP_TOTAL: return EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mImprovement.mTotalCost;
     case EE_UNITS_PLAYER_X_UP_LEVEL: return EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mImprovement.GetLevel((long)a[1]);
     case EE_UNITS_PLAYER_X_PAY_IMPROVEMENT: ee_units_player_pay_improvement(thePlayer, EEPlayerPtr<EEUnitClass>(a[0]), (long)a[1]);
@@ -253,7 +252,7 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
         return 0;
     case EE_UNITS_PLAYER_X_POINT_UNPATROL: ee_units_cu_body(EE_UNITS_CU_DO_SET_PATROL_GROUP, EEPlayerPtr<EEComplexUnit>(a[0]), (int64_t)(uintptr_t)NULL, 0, 0);
         return 0;
-    case EE_UNITS_PLAYER_X_POINT_KILL: EEPlayerPtr<EEComplexUnit>(a[0])->Kill(true, false, false);
+    case EE_UNITS_PLAYER_X_POINT_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, EEPlayerPtr<EEComplexUnit>(a[0]), 1, 0, 0, 0);
         return 0;
     case EE_UNITS_PLAYER_X_POINT_KILL_UNIT: ee_rts_player_kill_unit(EEPlayerPtr<EEComplexUnit>(a[0])->mPlayer, static_cast<RTSUnit*>(EEPlayerPtr<EEComplexUnit>(a[0])), false);
         return 0;
@@ -261,7 +260,7 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     case EE_UNITS_PLAYER_X_GOAL_PATROL_GROUP: return (int64_t)(uintptr_t)EEPlayerPtr<EEUGRust>(a[0])->GetPatrolGroup();
     case EE_UNITS_PLAYER_X_GOAL_SET_PATROL: EEPlayerPtr<EEUGRust>(a[0])->SetPatrolGroup(EEPlayerPtr<EEPPatrolGroup>(a[1]));
         return 0;
-    case EE_UNITS_PLAYER_X_FIND_AREA_TILE: return EEPlayerPackPoint(theComplex->FindAreaTile(true, 1));
+    case EE_UNITS_PLAYER_X_FIND_AREA_TILE: return EEPlayerPackPoint(EEUnpackTile(ee_units_unit_call(EE_UNITS_VC_FIND_AREA_TILE, theComplex, 1, 1, 0, 0)));
     case EE_UNITS_PLAYER_X_LAST_FLOOR_X: return UMFloor(theComplex->mLastMapPosition.GetX());
     case EE_UNITS_PLAYER_X_LAST_FLOOR_Y: return UMFloor(theComplex->mLastMapPosition.GetY());
     }
@@ -309,10 +308,10 @@ static EEUnitStats* EEPlayerClassStats(EEPlayer* inPlayer, unsigned long inUnitC
 #define EE_PLAYER_CLASS_SET(inCall) if (EEUnitStats* theStats = EEPlayerClassStats(this, inUnitClass)) theStats->inCall
 // the class media loads: the player's upgrade of the unit class, if it has one (the class setters EEEvent called are
 // ee_sim scenario event_native.rs')
-void EEPlayer::LoadUnitClassButtons(long inUnitClass) { EE_PLAYER_CLASS_SET(LoadButtons(this)); }
-void EEPlayer::SetUnitClassMedia(long inUnitClass, long inMediaFlags) { EE_PLAYER_CLASS_SET(LoadMedia(this, inMediaFlags)); }
-void EEPlayer::UnloadUnitClassButtons(long inUnitClass) { EE_PLAYER_CLASS_SET(UnloadButtons(this)); }
-void EEPlayer::UnloadUnitClassMedia(long inUnitClass) { EE_PLAYER_CLASS_SET(UnloadMedia(this)); }
+void EEPlayer::LoadUnitClassButtons(long inUnitClass) { EE_PLAYER_CLASS_SET(Media(EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS, 0, this, NULL)); }
+void EEPlayer::SetUnitClassMedia(long inUnitClass, long inMediaFlags) { EE_PLAYER_CLASS_SET(Media(EE_UNITS_UPGRADE_MEDIA_LOAD, inMediaFlags, this, NULL)); }
+void EEPlayer::UnloadUnitClassButtons(long inUnitClass) { EE_PLAYER_CLASS_SET(Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS, 0, this, NULL)); }
+void EEPlayer::UnloadUnitClassMedia(long inUnitClass) { EE_PLAYER_CLASS_SET(Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, this, NULL)); }
 
 // Marks the player as having met another player when it first sees a unit of a non-gaia player
 void EEPlayer::NoticeForeignUnit(EEUnit* inUnit)
@@ -441,18 +440,18 @@ static int32_t EEPlayerUnitOperation(void* inContext, int32_t inOp, uint32_t inI
     switch (inOp) {
     case EE_UNITS_PLAYER_SAVE_UNIT_SAVE: return theUnit->Save(c.mMajorVersion, c.mMinorVersion, *c.mFile);
     // the compound operations' statements (ee_units player_save_split.rs)
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_CREATE: io->i = EEPlayerUnitArg(theClass->CreateUnitAtTile(c.mPlayer, -10000, -10000, NULL, 3.1415927f));
+    case EE_UNITS_PLAYER_SAVE_X_UNIT_CREATE: io->i = EEPlayerUnitArg((EEUnit*)ee_units_uc_create_at(theClass, c.mPlayer, (float)(unsigned long)-10000 + 0.5f, (float)(unsigned long)-10000 + 0.5f, (uint32_t)-10000, (uint32_t)-10000, NULL, 3.1415927f));
         return 0;
     case EE_UNITS_PLAYER_SAVE_X_UNIT_LOAD: return theIt->Load(c.mMajorVersion, c.mMinorVersion, *c.mFile);
     case EE_UNITS_PLAYER_SAVE_X_UNIT_KILL: ee_rts_player_kill_unit(c.mPlayer, static_cast<RTSUnit*>(theIt), true);
         return 0;
-    case EE_UNITS_PLAYER_SAVE_X_COMPLEX_NEW: io->i = EEPlayerUnitArg(EEComplexUnit::Create());
+    case EE_UNITS_PLAYER_SAVE_X_COMPLEX_NEW: io->i = EEPlayerUnitArg(reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f))));
         return 0;
     case EE_UNITS_PLAYER_SAVE_X_UNIT_NEW: io->i = EEPlayerUnitArg(EEUnit::Create());
         return 0;
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_REPAIR: theIt->RepairPointers(c.mMajorVersion, c.mMinorVersion);
+    case EE_UNITS_PLAYER_SAVE_X_UNIT_REPAIR: ee_units_unit_call(EE_UNITS_VC_REPAIR_POINTERS, theIt, c.mMajorVersion, c.mMinorVersion, 0, 0);
         return 0;
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_CLEAR: theIt->Clear();
+    case EE_UNITS_PLAYER_SAVE_X_UNIT_CLEAR: ee_units_unit_call(EE_UNITS_VC_CLEAR, theIt, 0, 0, 0, 0);
         return 0;
     case EE_UNITS_PLAYER_SAVE_X_UNIT_RELEASE: theIt->Dereference();
         return 0;
@@ -677,22 +676,22 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_RECOUNT_HEROES: EEPlayerUnits(thePlayer, 5);
         return 0;
-    case EE_UNITS_PLAYER_BODY_NEAREST_TOWN: return (int64_t)(uintptr_t)theComplex->FindNearestTown();
+    case EE_UNITS_PLAYER_BODY_NEAREST_TOWN: return ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, theComplex, 0, 0, 0);
     case EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL: return (int64_t)(uintptr_t)static_cast<EEUnitGoal*>(EEUGRust::NewPatrol(reinterpret_cast<EEPPatrolGroup*>(static_cast<uintptr_t>(inB)), theComplex, true));
     case EE_UNITS_PLAYER_BODY_KEEP_MOBILE: ee_units_ag_keep_mobile((uint64_t)(uintptr_t)static_cast<EEActiveGroup*>(theGroup));
         return 0;
     case EE_UNITS_PLAYER_BODY_PLAN: ee_units_ag_plan((uint64_t)(uintptr_t)static_cast<EEActiveGroup*>(theGroup));
         return 0;
-    case EE_UNITS_PLAYER_BODY_KILL: static_cast<EEUnit*>(theUnit)->Kill(0, 0, 0);
+    case EE_UNITS_PLAYER_BODY_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, theUnit, 0, 0, 0, 0);
         return 0;
     case EE_UNITS_PLAYER_BODY_KILL_UNIT: ee_rts_player_kill_unit(thePlayer, theUnit, false);
         return 0;
     // the second batch (player_body.rs)
-    case EE_UNITS_PLAYER_BODY_COMPLEX_SIGHT_OFF: static_cast<EEUnit*>(theUnit)->GetComplexUnit()->SightOffHere();
+    case EE_UNITS_PLAYER_BODY_COMPLEX_SIGHT_OFF: ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, static_cast<EEUnit*>(theUnit)->GetComplexUnit(), 0, 0, 0, 0);
         return 0;
     case EE_UNITS_PLAYER_BODY_SET_SIGHT: static_cast<EEUnit*>(theUnit)->GetComplexUnit()->SetSight(UBitsFloat((int32_t)inB));
         return 0;
-    case EE_UNITS_PLAYER_BODY_SIGHT_ON: theUnit->SightOnHere();
+    case EE_UNITS_PLAYER_BODY_SIGHT_ON: ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, theUnit, 0, 0, 0, 0);
         return 0;
     case EE_UNITS_PLAYER_BODY_HOT_KEY_REMOVE: gUIManager->GetMainGameForm()->RemoveHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, 0);
         return 0;
@@ -701,9 +700,9 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_HAS_CAMOUFLAGE: return gCivPowersManager.HasPower(thePlayer, kCivPowerCamouflage);
     case EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET: return (int64_t)(uintptr_t)gUnitSetManager.GetSet((reinterpret_cast<EECivPower*>(ee_tech_civ_power_record((int32_t)(long)(kCivPowerCamouflage))))->mUnitSet);
-    case EE_UNITS_PLAYER_BODY_CLOAKABLE_OFF: theComplex->SetCloakableChain(false);
+    case EE_UNITS_PLAYER_BODY_CLOAKABLE_OFF: ee_units_cloak_chain((uint64_t)(uintptr_t)static_cast<RTSUnit*>(theComplex), 0, false);
         return 0;
-    case EE_UNITS_PLAYER_BODY_CLOAKED_OFF: theComplex->SetCloakedChain(false);
+    case EE_UNITS_PLAYER_BODY_CLOAKED_OFF: ee_units_cloak_chain((uint64_t)(uintptr_t)static_cast<RTSUnit*>(theComplex), 1, false);
         return 0;
     case EE_UNITS_PLAYER_BODY_IS_HUMAN: return thePlayer->IsHuman() == true;
     case EE_UNITS_PLAYER_BODY_BUTTON_RELEASE: ee_gamecpp_db_button_release(reinterpret_cast<EEButtonObject*>(static_cast<uintptr_t>(inA)));
@@ -728,20 +727,20 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_GOAL_QUEUES: return (int64_t)theComplex->GetNumGoalQueues();
     case EE_UNITS_PLAYER_BODY_CLEAR_GOAL_QUEUE: ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, theComplex, (unsigned long)inB, 0, 0);
         return 0;
-    case EE_UNITS_PLAYER_BODY_FINISH_LOAD: static_cast<EEUnit*>(theUnit)->FinishLoad((long)inB, (long)inC);
+    case EE_UNITS_PLAYER_BODY_FINISH_LOAD: ee_units_unit_call(EE_UNITS_VC_FINISH_LOAD, theUnit, (long)inB, (long)inC, 0, 0);
         return 0;
-    case EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA: gUnitClassTable[(size_t)inB]->UnloadClassMedia();
+    case EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA: ee_units_uc_call(EE_UNITS_UC_DO_UNLOAD_CLASS_MEDIA, (gUnitClassTable[(size_t)inB]), NULL, 0, 0, 0, NULL, NULL);
         return 0;
-    case EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT: return (int64_t)reinterpret_cast<EEUnitStats*>(static_cast<uintptr_t>(inA))->GetMediaCount();
-    case EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA: reinterpret_cast<EEUnitStats*>(static_cast<uintptr_t>(inA))->mUnitClass->LoadClassMedia();
+    case EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT: return (int64_t)reinterpret_cast<EEUnitStats*>(static_cast<uintptr_t>(inA))->mMediaCount;
+    case EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA: ee_units_uc_call(EE_UNITS_UC_DO_LOAD_CLASS_MEDIA, (reinterpret_cast<EEUnitStats*>(static_cast<uintptr_t>(inA))->mUnitClass), NULL, 0, 0, 0, NULL, NULL);
         return 0;
     case EE_UNITS_PLAYER_BODY_GOALS0_SIZE: return (int64_t)theComplex->mGoalQueues[0].mGoals.size();
     case EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE: return (int64_t)theComplex->mCitizenBuildQueue.mCount;
     case EE_UNITS_PLAYER_BODY_GROUP_REMOVE: ee_units_group_do(theGroup, 1, EEPlayerUnitAt(inB));
         return 0;
-    case EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE: static_cast<EEUnit*>(theUnit)->mUnitClass->RemoveFromTile(static_cast<EEUnit*>(theUnit));
+    case EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE: ee_units_uck_dispatch(EE_UNITS_BODY_REMOVE_FROM_TILE, (static_cast<EEUnit*>(theUnit)->mUnitClass), NULL, EEUnitClass::H((static_cast<EEUnit*>(theUnit))), 0, 0, NULL);
         return 0;
-    case EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION: static_cast<EEUnit*>(theUnit)->mUnitClass->RemoveFromRegion(static_cast<EEUnit*>(theUnit));
+    case EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION: ee_units_uck_dispatch(EE_UNITS_BODY_REMOVE_FROM_REGION, (static_cast<EEUnit*>(theUnit)->mUnitClass), NULL, EEUnitClass::H((static_cast<EEUnit*>(theUnit))), 0, 0, NULL);
         return 0;
     case EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE: ee_cp_influence_unit(gWorld.mInfluenceTable->mTable, false, (uint64_t)(uintptr_t)(static_cast<EEUnit*>(theUnit)), (int32_t)((long)inB), (int32_t)((long)inC));
         return 0;
@@ -752,7 +751,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     // ReloadTechTree's (player_rest.rs)
     case EE_UNITS_PLAYER_BODY_WAYPOINTS: return (int64_t)theComplex->mWaypoints.size();
-    case EE_UNITS_PLAYER_BODY_NEXT_WAYPOINT: return theComplex->NextWaypoint();
+    case EE_UNITS_PLAYER_BODY_NEXT_WAYPOINT: return ee_units_waypoints_next((uint64_t)(uintptr_t)theComplex);
     case EE_UNITS_PLAYER_BODY_PATH_START: return (long)ee_units_waypoints_start(theComplex->mWaypoints.mList, &(*EEPlayerPtr<GE3DPoint>(inB)).mX, &(*EEPlayerPtr<float>(inC)));
     case EE_UNITS_PLAYER_BODY_MOVE_TO: theComplex->SetTransformation(EEPlayerMovedLocation(theComplex, EEPlayerPtr<float>(inB)), true);
         return 0;
@@ -777,7 +776,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_CLASS_NAME: return (int64_t)(uintptr_t)(const char*)gUnitClassTable[(size_t)inB]->mName;
     case EE_UNITS_PLAYER_BODY_HERD_DELETE: delete EEPlayerHerdAt(inA);
         return 0;
-    case EE_UNITS_PLAYER_BODY_KILL_KILLED: EEPlayerPtr<EEComplexUnit>(inA)->Kill(inB != 0, 0, 0);
+    case EE_UNITS_PLAYER_BODY_KILL_KILLED: ee_units_unit_call(EE_UNITS_VC_KILL, EEPlayerPtr<EEComplexUnit>(inA), inB != 0, 0, 0, 0);
         return 0;
     case EE_UNITS_PLAYER_BODY_DUMP_HEADER: fprintf(*EEPlayerPtr<FSFileSpec>(inA), "Media Information For Player %ld, The Players Name is %s\n\n", thePlayer->mPlayerID, (const char*)thePlayer->mName);
         return 0;
@@ -948,7 +947,7 @@ double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     switch (inOp) {
     case O::TkEpochCostFactor: return gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor);
     case O::TkCostSetFactor: return TK_VARIANT->GetCostSetFactor();
-    case O::TkStatsCostScale: return ((EEUnitStats*)p)->GetCostScale();
+    case O::TkStatsCostScale: return ((EEUnitStats*)p)->mCostScale;
     case O::TkJitFactor: return gWorld.mGameOptions.mResources == 4 ? gWorldTable.GetFloatValue(kWorldJitManufacturingCostFactorDeathmatch) : gWorldTable.GetFloatValue(kWorldJitManufacturingCostFactor);
     default: return EECore10OpAF(inOp, p, a, f);
     }

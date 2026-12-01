@@ -45,12 +45,31 @@ pub enum EeWonMadeClass {
     MultiListHeader = 25,
     /// `TextArea` (R6 WON GUI round 50): ScrollArea's and TextArea's members in the tail (`text_at`)
     TextArea = 26,
-    /// (a query only, `WONCompCast<ScrollArea>`: a Rust-made class derived from ScrollArea)
+    /// (a query only, `WONMadeCast(c, ScrollArea)`: a Rust-made class derived from ScrollArea)
     ScrollArea = 27,
+    /// `ListArea` (R6 WON GUI round 51): ScrollArea's and ListArea's members in the tail (`list_at`)
+    ListArea = 28,
+    /// `MultiListArea` (round 51): a list, its Rust multi-column list in the tail's `SUB`
+    MultiListArea = 29,
+    /// `TreeArea` (round 51): a list, its Rust tree in the tail's `SUB`
+    TreeArea = 30,
+    /// `PopupMenu` (round 51): a list, its Rust menu in the tail's `SUB`
+    PopupMenu = 31,
+    /// `InputBox` (round 51): its members in the tail (`input_at`), a shell kind's Rust shell after them
+    InputBox = 48,
+    /// `Scrollbar` (round 51): a container, its Rust bar in the tail's first word (a shell kind's Rust shell after it)
+    Scrollbar = 49,
+    /// `ComboBox` (round 51): a container, its parts (`mEdit`, `mButton`, `mListBox`, `mListArea`, held) and its Rust
+    /// combo box in the tail (a shell kind's Rust shell after them)
+    ComboBox = 50,
+    /// `TabCtrl` (round 51): a container, `mContainerLayout` (held) and its Rust control in the tail (a shell kind's
+    /// Rust shell after them)
+    TabCtrl = 51,
 }
 
-/// The words of a Rust-made component after Component's: its class's members (the text area's twelve the most).
-const TAIL: usize = 12;
+/// The words of a Rust-made component after Component's: its class's members (an input box's sixteen and its
+/// shell the most).
+const TAIL: usize = 17;
 
 // the classes are their RefCount kinds (ee_won_net rckind.rs numbers every Rust-made RefCount)
 const _: () = {
@@ -71,6 +90,14 @@ const _: () = {
     assert!(EeWonMadeClass::MultiListHeader as u32 == K::MultiListHeader.raw());
     assert!(EeWonMadeClass::TextArea as u32 == K::TextArea.raw());
     assert!(EeWonMadeClass::ScrollArea as u32 == K::ScrollArea.raw());
+    assert!(EeWonMadeClass::ListArea as u32 == K::ListArea.raw());
+    assert!(EeWonMadeClass::MultiListArea as u32 == K::MultiListArea.raw());
+    assert!(EeWonMadeClass::TreeArea as u32 == K::TreeArea.raw());
+    assert!(EeWonMadeClass::PopupMenu as u32 == K::PopupMenu.raw());
+    assert!(EeWonMadeClass::InputBox as u32 == K::InputBox.raw());
+    assert!(EeWonMadeClass::Scrollbar as u32 == K::Scrollbar.raw());
+    assert!(EeWonMadeClass::ComboBox as u32 == K::ComboBox.raw());
+    assert!(EeWonMadeClass::TabCtrl as u32 == K::TabCtrl.raw());
 };
 
 /// A Rust-made component: the vtable pointer (NULL), the count, the class, Component's members, and its class's
@@ -113,6 +140,14 @@ fn class_of(c: isize) -> EeWonMadeClass {
         M::Splitter,
         M::MultiListHeader,
         M::TextArea,
+        M::ListArea,
+        M::MultiListArea,
+        M::TreeArea,
+        M::PopupMenu,
+        M::InputBox,
+        M::Scrollbar,
+        M::ComboBox,
+        M::TabCtrl,
     ]
     .into_iter()
     .find(|m| *m as u32 == k)
@@ -124,6 +159,34 @@ pub(crate) fn is_made(kind: u32) -> bool {
     (EeWonMadeClass::Component as u32..=EeWonMadeClass::TabBar as u32).contains(&kind)
         || (EeWonMadeClass::Viewport as u32..=EeWonMadeClass::Tip as u32).contains(&kind)
         || (EeWonMadeClass::Rectangle as u32..=EeWonMadeClass::TextArea as u32).contains(&kind)
+        || (EeWonMadeClass::ListArea as u32..=EeWonMadeClass::PopupMenu as u32).contains(&kind)
+        || kind == EeWonMadeClass::InputBox as u32
+        || (EeWonMadeClass::Scrollbar as u32..=EeWonMadeClass::TabCtrl as u32).contains(&kind)
+}
+
+/// Whether `k` is a Rust-made list (ListArea or a class derived from it).
+fn is_list(k: EeWonMadeClass) -> bool {
+    use EeWonMadeClass as M;
+    matches!(k, M::ListArea | M::MultiListArea | M::TreeArea | M::PopupMenu)
+}
+
+/// Whether `k` is a Rust-made class with a Rust container (Container or a class derived from it).
+fn is_container(k: EeWonMadeClass) -> bool {
+    use EeWonMadeClass as M;
+    is_list(k)
+        || matches!(
+            k,
+            M::Container
+                | M::TabBar
+                | M::Viewport
+                | M::Scroller
+                | M::Scrollbar
+                | M::ComboBox
+                | M::TabCtrl
+                | M::Splitter
+                | M::MultiListHeader
+                | M::TextArea
+        )
 }
 
 /// Whether the component `c` is a Rust-made one of class `class` or of a class derived from it (`dynamic_cast` on
@@ -135,13 +198,9 @@ pub extern "C" fn ee_won_comp_made_is(c: *const c_void, class: EeWonMadeClass) -
     match class {
         M::None => false,
         M::Component => k != M::None,
-        M::Container => {
-            matches!(
-                k,
-                M::Container | M::TabBar | M::Viewport | M::Scroller | M::Splitter | M::MultiListHeader | M::TextArea
-            )
-        }
-        M::ScrollArea => k == M::TextArea,
+        M::Container => is_container(k),
+        M::ScrollArea => k == M::TextArea || is_list(k),
+        M::ListArea => is_list(k),
         _ => k == class,
     }
 }
@@ -170,6 +229,11 @@ pub(crate) fn new_of(k: EeWonMadeClass) -> isize {
         EeWonMadeClass::Splitter => new_splitter(),
         EeWonMadeClass::MultiListHeader => new_multi_header(),
         EeWonMadeClass::TextArea => new_text_area(),
+        EeWonMadeClass::ListArea | EeWonMadeClass::TreeArea => new_list_area(k, 0),
+        EeWonMadeClass::MultiListArea => new_list_area(k, 1),
+        EeWonMadeClass::InputBox => new_input_box(),
+        EeWonMadeClass::ComboBox => new_combo_box(),
+        EeWonMadeClass::TabCtrl => new_tab_ctrl(),
         _ => new_component(),
     }
 }
@@ -255,6 +319,46 @@ pub(crate) fn new_scrollbar_scroller() -> isize {
     let s = crate::scrollerobj::ee_won_scroller_new(c as *mut c_void, None);
     // SAFETY: the new component's tail
     unsafe { (*(c as *mut Made)).tail[0] = s as isize };
+    c
+}
+
+/// `new Scrollbar(vertical)` (0x305e10): a container with its Rust bar (the line steps 10, the page step 50, a
+/// resizing thumb of at least 10; no host).
+fn new_scrollbar(vertical: bool) -> isize {
+    let c = make(EeWonMadeClass::Scrollbar);
+    container(c);
+    let b = crate::barobj::ee_won_bar_new(c as *mut c_void, None, vertical);
+    // SAFETY: the new component's tail
+    unsafe { (*(c as *mut Made)).tail[0] = b as isize };
+    c
+}
+
+/// `new ComboBox` (the Rust combo box: focus wanted, input to its children, the list hidden, a 200 x 150 list box;
+/// its parts read in place and made by its host's cases, gamehost.rs).
+fn new_combo_box() -> isize {
+    let c = make(EeWonMadeClass::ComboBox);
+    container(c);
+    let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
+    // SAFETY: the new component and its container
+    let b = unsafe { crate::comboobj::ee_won_combo_make(c as *mut c_void, None, ct) };
+    // SAFETY: the new component's tail
+    unsafe { (*(c as *mut Made)).tail[COMBO_RUST] = b as isize };
+    c
+}
+/// A made ComboBox's Rust combo box (after its four parts) and a made TabCtrl's Rust control (after its layout point).
+const COMBO_RUST: usize = 4;
+const TAB_RUST: usize = 1;
+
+/// `new TabCtrl` (5-pixel padding, no tabs: the Rust control makes its tab bars and their containers).
+fn new_tab_ctrl() -> isize {
+    let c = make(EeWonMadeClass::TabCtrl);
+    container(c);
+    let ct = crate::compmem::get(c).ct as *const crate::ctobj::EeWonContainer;
+    // SAFETY: the new component, its container and its `mTab` slot
+    unsafe {
+        let slot = std::ptr::addr_of_mut!((*(c as *mut Made)).tail[TAB_RUST]) as *mut *mut crate::tabobj::EeWonTabCtrl;
+        crate::tabobj::ee_won_tab_make(c as *mut c_void, None, ct, slot)
+    };
     c
 }
 
@@ -383,11 +487,25 @@ pub(crate) fn new_splitter() -> isize {
 
 /// `new MultiListHeader(NULL)`: a container with its Rust header (no host), clipped, with sort arrows, no list area.
 pub(crate) fn new_multi_header() -> isize {
+    new_multi_header_over(0)
+}
+
+/// `new MultiListHeader(area)` (`area` a list or NULL).
+fn new_multi_header_over(area: isize) -> isize {
     let c = make(EeWonMadeClass::MultiListHeader);
     container(c);
     let h = crate::multiobj::ee_won_mhead_new(c as *mut c_void, None);
-    // SAFETY: the new component's `mHead` slot and its Rust header
-    unsafe { made_construct(c, h as *mut c_void, None, crate::guictor::EeWonGuiCtor::MultiListHeader) };
+    // SAFETY: the new component's `mHead` slot and its Rust header; the list where the constructor takes it
+    unsafe {
+        crate::guictor::ee_won_gui_construct(
+            tail_at(c, 0) as *mut *mut c_void,
+            h as *mut c_void,
+            c as *mut c_void,
+            None,
+            crate::guictor::EeWonGuiCtor::MultiListHeader,
+            area,
+        )
+    };
     c
 }
 
@@ -688,6 +806,491 @@ pub extern "C" fn ee_won_image_comp_set(c: *mut c_void, image: *mut c_void) {
     }
 }
 
+/// The words of a Rust-made `ListArea` (and of the classes derived from it) after Component's: ScrollArea's members
+/// (as `text_at`'s), then ListArea's, then the subclass's Rust object, as the classes laid them out (records.rs's
+/// offsets, asserted below).
+mod list_at {
+    /// ListArea's record (`mTextColor`, then `mRust`: the Rust list)
+    pub const REC: usize = 6;
+    pub const RUST: usize = 7;
+    /// `mItemToolTip` (held; a Rust-made tip, made on the first item tip)
+    pub const TIP: usize = 8;
+    /// `mFont` (held)
+    pub const FONT: usize = 9;
+    /// `mSelColor` (three ints)
+    pub const SEL_COLOR: usize = 10;
+    /// `mSortFunc`
+    pub const SORT: usize = 12;
+    /// the subclass's Rust object (`MultiListArea::mMulti`, `TreeArea::mTree`, `PopupMenu::mMenu`)
+    pub const SUB: usize = 13;
+}
+const _: () = {
+    use crate::records::*;
+    const fn w(i: usize) -> usize {
+        EE_WON_COMPONENT_SIZE + 8 * i
+    }
+    assert!(w(list_at::REC) == EE_WON_LIST_AREA_AT && w(list_at::TIP) == EE_WON_LIST_AREA_TIP_AT);
+    assert!(w(list_at::FONT) == EE_WON_LIST_AREA_FONT_AT && w(list_at::SEL_COLOR) == EE_WON_LIST_AREA_FONT_AT + 8);
+    assert!(w(list_at::SORT) == EE_WON_LIST_AREA_SORT_FUNC_AT && list_at::SUB < TAIL);
+    assert!(std::mem::offset_of!(crate::records::EeWonListAreaRec, mRust) == 8);
+};
+
+/// `new ListArea` (0x006fa570), `new MultiListArea(columns)`, `new TreeArea` (0x314ea0) or `new PopupMenu` (0x2fd150)
+/// by `class`: a scroll area, then ListArea's constructor (its Rust list and the statements of guictor.rs: the
+/// ListArea font, 2-pixel padding, focus), then the subclass's (its Rust object; the columns `arg`; a popup menu's
+/// background the component `arg`, after its statements). No reference to it yet.
+pub(crate) fn new_list_area(class: EeWonMadeClass, arg: isize) -> isize {
+    use crate::guictor::EeWonGuiCtor as Ctor;
+    let c = make(class);
+    scroll_area(c);
+    let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_list_game);
+    let comp = c as *mut c_void;
+    let list = crate::listobj::ee_won_list_new(comp, host);
+    // SAFETY: the new component's `mRust` and its Rust list
+    unsafe { made_construct_at(c, list_at::RUST, list as *mut c_void, host, Ctor::ListArea) };
+    let (sub, ctor): (*mut c_void, Ctor) = match class {
+        EeWonMadeClass::MultiListArea => {
+            (crate::multiobj::ee_won_multi_new(comp, host, list).cast(), Ctor::MultiListArea)
+        }
+        EeWonMadeClass::TreeArea => (crate::treeobj::ee_won_tree_new(comp, host, list).cast(), Ctor::TreeArea),
+        EeWonMadeClass::PopupMenu => (crate::menuobj::ee_won_menu_new(comp, host, list).cast(), Ctor::PopupMenu),
+        _ => return c,
+    };
+    // SAFETY: the new component's subclass slot and its Rust object; the columns where the constructor takes them
+    unsafe {
+        let slot = tail_at(c, list_at::SUB) as *mut *mut c_void;
+        crate::guictor::ee_won_gui_construct(slot, sub, comp, host, ctor, arg)
+    };
+    if class == EeWonMadeClass::PopupMenu && arg != 0 {
+        // `SetBackground(Background(arg))`: no colour, no border, the component painted
+        let bg = crate::records::EeWonBackgroundRec {
+            mColor: -1,
+            mBorderColor: -1,
+            mUseOffsets: true,
+            ..Default::default()
+        };
+        crate::gamewin::rf(arg, true);
+        // SAFETY: the new component's tail: its background's record and component (none yet)
+        unsafe {
+            *(tail_at(c, text_at::BACKGROUND) as *mut crate::records::EeWonBackgroundRec) = bg;
+            *(tail_at(c, text_at::BACKGROUND_COMPONENT) as *mut isize) = arg;
+        }
+    }
+    c
+}
+
+/// ~TreeArea, ~MultiListArea or ~PopupMenu (the subclass's Rust object), ~ListArea (an open item tip closed, the
+/// Rust list giving its items back, then the font and the tip), then ~ScrollArea (as the text area's).
+fn free_list(c: isize, class: EeWonMadeClass, m: &mut Made) {
+    let sub = m.tail[list_at::SUB];
+    match class {
+        // SAFETY (the three): the list's own subclass object, freed once
+        EeWonMadeClass::MultiListArea => unsafe { crate::multiobj::ee_won_multi_free(sub as *mut _) },
+        EeWonMadeClass::TreeArea => unsafe { crate::treeobj::ee_won_tree_free(sub as *mut _) },
+        EeWonMadeClass::PopupMenu => unsafe { crate::menuobj::ee_won_menu_free(sub as *mut _) },
+        _ => {}
+    }
+    // SAFETY: the list's game host; then its own Rust list, freed once
+    unsafe {
+        crate::guisplit::ee_won_gui_list_game(c as *mut c_void, crate::guihost::EeWonGuiOp::TipEnd, 0, 0, 0, 0);
+        crate::listobj::ee_won_list_free(m.tail[list_at::RUST] as *mut crate::listobj::EeWonList);
+    }
+    for i in [list_at::FONT, list_at::TIP] {
+        if m.tail[i] != 0 {
+            crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
+        }
+    }
+    free_scroll_area(m);
+}
+
+/// ~ScrollArea's statements on a made component: its Rust scroll area, then the background's component and image and
+/// the viewport given back.
+fn free_scroll_area(m: &mut Made) {
+    // SAFETY: its own Rust scroll area, freed once
+    unsafe { crate::paneobj::ee_won_pane_free(m.tail[text_at::PANE] as *mut crate::paneobj::EeWonScrollPane) };
+    for i in [text_at::BACKGROUND_COMPONENT, text_at::BACKGROUND_IMAGE, text_at::VIEWPORT] {
+        if m.tail[i] != 0 {
+            crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
+        }
+    }
+}
+
+/// `new ListArea`, `new MultiListArea(arg)` (1 column for 0), `new TreeArea`, `new PopupMenu` with the background
+/// component `arg` (NULL: none), `new InputBox`, `new ComboBox` or `new TabCtrl` for the C++: no reference yet; NULL for another class.
+#[no_mangle]
+pub extern "C" fn ee_won_comp_made_new(class: EeWonMadeClass, arg: isize) -> *mut c_void {
+    if matches!(class, EeWonMadeClass::InputBox | EeWonMadeClass::ComboBox | EeWonMadeClass::TabCtrl) {
+        return new_of(class) as *mut c_void;
+    }
+    if !is_list(class) {
+        return std::ptr::null_mut();
+    }
+    let arg = if class == EeWonMadeClass::MultiListArea && arg == 0 { 1 } else { arg };
+    new_list_area(class, arg) as *mut c_void
+}
+
+/// A Rust-made list's Rust list (`ListArea::mRust`), NULL for any other component.
+#[no_mangle]
+pub extern "C" fn ee_won_list_made_list(c: *const c_void) -> *mut crate::listobj::EeWonList {
+    if !is_list(class_of(c as isize)) {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: a live Rust-made list's tail
+    unsafe { *(tail_at(c as isize, list_at::RUST) as *const *mut crate::listobj::EeWonList) }
+}
+
+/// A Rust-made list's subclass object (the Rust multi-column list, tree or menu), NULL for a plain list or any other
+/// component.
+#[no_mangle]
+pub extern "C" fn ee_won_list_made_sub(c: *const c_void) -> *mut c_void {
+    if !is_list(class_of(c as isize)) {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: a live Rust-made list's tail
+    unsafe { *(tail_at(c as isize, list_at::SUB) as *const *mut c_void) }
+}
+
+/// What the C++ and the configs set on a Rust-made list or scroll area.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeWonListSet {
+    /// `SetFont((Font*)v)` (held)
+    Font,
+    /// `mSelColor = *(const SelectionColor*)v`
+    SelColor,
+    /// `SetBackground(*(const Background*)v)` (a scroll area's: its record, image and component)
+    Background,
+    /// `InsertString(*(const GUIString*)v, -1)`: a new text item
+    InsertString,
+    /// `SetSortColumnFunc(v, NumberSortFunc)` (a multi-column list's)
+    NumberSort,
+}
+
+/// The set `what` on the Rust-made list or scroll area `c` (nothing for another component).
+///
+/// # Safety
+/// `c` NULL or a live component; `v` as `what` says.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_list_made_set(c: *mut c_void, what: EeWonListSet, v: isize) {
+    use EeWonListSet as S;
+    let c = c as isize;
+    let k = class_of(c);
+    let scroll = k == EeWonMadeClass::TextArea || is_list(k);
+    if !(is_list(k) || (scroll && what == S::Background)) {
+        return;
+    }
+    let word = |i: usize| tail_at(c, i) as *mut isize;
+    match what {
+        // SAFETY: a live made list's held font
+        S::Font => unsafe { swap_held(word(list_at::FONT), v) },
+        // SAFETY: the caller's colours (three ints)
+        S::SelColor => unsafe {
+            *(word(list_at::SEL_COLOR) as *mut crate::guidraw::EeWonSelColor) =
+                *(v as *const crate::guidraw::EeWonSelColor)
+        },
+        // SAFETY: the caller's background (its record, then its image and component); the area's held members
+        S::Background => unsafe { set_background(word(text_at::BACKGROUND), v) },
+        S::InsertString => {
+            let item = new_text_item(v);
+            // SAFETY: its own Rust list
+            unsafe {
+                crate::listobj::ee_won_list_call(
+                    ee_won_list_made_list(c as *const c_void),
+                    crate::listobj::EeWonListCall::InsertItem,
+                    item,
+                    -1,
+                    0,
+                )
+            };
+        }
+        // SAFETY: its own Rust multi-column list
+        S::NumberSort if k == EeWonMadeClass::MultiListArea => unsafe {
+            crate::multiobj::ee_won_multi_call(
+                *word(list_at::SUB) as *const crate::multiobj::EeWonMulti,
+                crate::multiobj::EeWonMultiCall::SetSortColumnFunc,
+                v,
+                number_sort as extern "C" fn(*mut c_void, *const c_void, *const c_void) -> i32 as usize as isize,
+                0,
+            );
+        },
+        S::NumberSort => {}
+    }
+}
+
+/// `*slot = p` for a held member: `p` held, the old one given back.
+///
+/// # Safety
+/// `slot` a live held member.
+unsafe fn swap_held(slot: *mut isize, p: isize) {
+    if p != 0 {
+        crate::gamewin::rf(p, true);
+    }
+    // SAFETY: the contract
+    let old = unsafe { std::mem::replace(&mut *slot, p) };
+    if old != 0 {
+        crate::gamewin::rf(old, false);
+    }
+}
+
+/// `ListArea::NumberSortFunc`: two text items compared by the numbers their texts start with.
+extern "C" fn number_sort(_list: *mut c_void, l: *const c_void, r: *const c_void) -> i32 {
+    let n = |i: *const c_void| {
+        // SAFETY: a live text item: its text (one GUIString) in place
+        let t = unsafe { *((i as usize + crate::records::EE_WON_TEXT_ITEM_TEXT_AT) as *const *const c_void) };
+        // SAFETY: the item's live text
+        unsafe {
+            crate::guistrobj::ee_won_gstr_read(crate::guistrobj::EeWonGstrRead::ToInt, t.cast(), std::ptr::null(), 0, 0)
+        }
+    };
+    n(l).wrapping_sub(n(r))
+}
+
+/// `MultiListArea::SetString(row, column, *text, image)`: a text cell in the list's colour and font, the image
+/// (or none), put into the row's column; the row.
+///
+/// # Safety
+/// `c` a live made multi-column list; `text` a live `GUIString*`; `image` NULL or a live image.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_multi_made_set_string(
+    c: *mut c_void,
+    row: i32,
+    column: i32,
+    text: *const c_void,
+    image: *mut c_void,
+) -> *mut c_void {
+    let c = c as isize;
+    if class_of(c) != EeWonMadeClass::MultiListArea {
+        return std::ptr::null_mut();
+    }
+    let item = new_text_item(text as isize);
+    // SAFETY: the new text item, its colour, font and image in place; the list's members
+    unsafe {
+        let t = &mut *(item as *mut MadeTextItem);
+        t.text_rec.mColor = *(tail_at(c, list_at::REC) as *const i32);
+        t.font = *(tail_at(c, list_at::FONT) as *const isize);
+        t.image = image as isize;
+        for o in [t.font, t.image] {
+            if o != 0 {
+                crate::gamewin::rf(o, true);
+            }
+        }
+    }
+    crate::gamewin::rf(item, true);
+    // SAFETY: its own Rust multi-column list
+    let r = unsafe {
+        crate::multiobj::ee_won_multi_call(
+            *(tail_at(c, list_at::SUB) as *const *const crate::multiobj::EeWonMulti),
+            crate::multiobj::EeWonMultiCall::SetCell,
+            row as isize,
+            column as isize,
+            item,
+        )
+    };
+    crate::gamewin::rf(item, false);
+    r as *mut c_void
+}
+
+/// The words of a Rust-made `InputBox` after Component's, as the class laid them out (records.rs's offsets, asserted
+/// below), then a shell kind's Rust shell (the shells over InputBox: `WONShellInput` until R6 WON GUI round 51).
+mod input_at {
+    /// the record (`mUseDisabledColors`, `mTextColor`, `mDisabledTextColor`)
+    pub const REC: usize = 0;
+    /// `mText` (held), `mIcon` (held), `mFont` (held)
+    pub const TEXT: usize = 2;
+    pub const ICON: usize = 3;
+    pub const FONT: usize = 4;
+    /// `mSelColor` (three ints)
+    pub const SEL_COLOR: usize = 5;
+    /// `mBackground` and `mDisabledBackground` (each its record, two words, then its image and component, held)
+    pub const BACKGROUND: usize = 7;
+    pub const DISABLED_BACKGROUND: usize = 11;
+    /// `mRust` (the Rust input box)
+    pub const RUST: usize = 15;
+    /// the shell kind's Rust shell (NULL for a plain input box)
+    pub const SHELL: usize = 16;
+}
+const _: () = {
+    use crate::records::*;
+    const fn w(i: usize) -> usize {
+        EE_WON_COMPONENT_SIZE + 8 * i
+    }
+    assert!(w(0) == EE_WON_COMBO_PARTS_AT && w(0) == EE_WON_TAB_CONTAINER_LAYOUT_AT);
+    assert!(w(input_at::REC) == EE_WON_INPUT_BOX_AT && w(input_at::TEXT) == EE_WON_INPUT_TEXT_AT);
+    assert!(
+        w(input_at::SEL_COLOR) == EE_WON_INPUT_TEXT_AT + 24 && w(input_at::BACKGROUND) == EE_WON_INPUT_TEXT_AT + 40
+    );
+    assert!(w(input_at::DISABLED_BACKGROUND) == EE_WON_INPUT_TEXT_AT + 72 && input_at::SHELL < TAIL);
+};
+/// A Rust-made MultiListHeader's, Scroller's or Scrollbar's shell kind's Rust shell (after its Rust object).
+const HEADER_SHELL: usize = 1;
+
+/// Background's default record (the standard colour 13, no border, tiled).
+fn default_background() -> crate::records::EeWonBackgroundRec {
+    crate::records::EeWonBackgroundRec {
+        mColor: 0x8000000du32 as i32,
+        mBorderColor: -1,
+        mUseOffsets: true,
+        ..Default::default()
+    }
+}
+
+/// `new InputBox` (0x006f7fd0): an empty text, SelectionColor's and Background's defaults, then its Rust input box
+/// and the constructor's statements through its game host (guictor.rs: the InputBox font, system colours, the
+/// I-beam cursor). No reference to it yet.
+pub(crate) fn new_input_box() -> isize {
+    let c = make(EeWonMadeClass::InputBox);
+    let empty = crate::guistrobj::ee_won_gstr_empty() as isize;
+    crate::gamewin::rf(empty, true);
+    let sel = crate::guidraw::EeWonSelColor { background: 0x80000007, foreground: 0x80000008, mode: 2 };
+    // SAFETY: the new component's tail: its text, selection colours and backgrounds' records
+    unsafe {
+        *(tail_at(c, input_at::TEXT) as *mut isize) = empty;
+        *(tail_at(c, input_at::SEL_COLOR) as *mut crate::guidraw::EeWonSelColor) = sel;
+        for at in [input_at::BACKGROUND, input_at::DISABLED_BACKGROUND] {
+            *(tail_at(c, at) as *mut crate::records::EeWonBackgroundRec) = default_background();
+        }
+    }
+    let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_input_game);
+    let i = crate::inputobj::ee_won_input_new(c as *mut c_void, host);
+    // SAFETY: the new component's `mRust` and its Rust input box
+    unsafe { made_construct_at(c, input_at::RUST, i as *mut c_void, host, crate::guictor::EeWonGuiCtor::InputBox) };
+    c
+}
+
+/// ~InputBox: its Rust input box, then the backgrounds' components and images, the font, the icon and the text.
+fn free_input_box(m: &mut Made) {
+    // SAFETY: its own Rust input box, freed once
+    unsafe { crate::inputobj::ee_won_input_free(m.tail[input_at::RUST] as *mut crate::inputobj::EeWonInput) };
+    let d = input_at::DISABLED_BACKGROUND;
+    let b = input_at::BACKGROUND;
+    for i in [d + 3, d + 2, b + 3, b + 2, input_at::FONT, input_at::ICON, input_at::TEXT] {
+        if m.tail[i] != 0 {
+            crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
+        }
+    }
+}
+
+/// The word of a made component's class that holds a shell kind's Rust shell (None: a class with no shell).
+fn shell_at(k: EeWonMadeClass) -> Option<usize> {
+    match k {
+        EeWonMadeClass::InputBox => Some(input_at::SHELL),
+        EeWonMadeClass::MultiListHeader | EeWonMadeClass::Scroller | EeWonMadeClass::Scrollbar => Some(HEADER_SHELL),
+        EeWonMadeClass::ComboBox => Some(COMBO_RUST + 1),
+        EeWonMadeClass::Component | EeWonMadeClass::Container => Some(0),
+        EeWonMadeClass::Button => Some(1),
+        EeWonMadeClass::TabCtrl => Some(TAB_RUST + 1),
+        _ => None,
+    }
+}
+
+/// A shell kind's widget over a Rust-made base (`WONShellNew` of a kind whose base is not MSButtonBase, Dialog or
+/// WONButton; the C++ `WONShellComp`, `WONShellButton`, `WONShellInput`, `WONShellContainer`, `WONShellCombo`,
+/// `WONShellBar`, `WONShellScroller`, `WONShellHeader` and `WONShellTab` until R6 WON GUI round 51): the base made
+/// (a scroll bar vertical for `a` != 0, a header over the list `a`), then the kind's Rust shell over the C++ `host`
+/// (no C++ shell object) with its constructor's arguments, in the base's shell word. No reference to it yet.
+///
+/// # Safety
+/// `host` answers the shells' host ops with no shell object.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_shell_made_new(
+    kind: crate::shell::EeWonShellKind,
+    host: crate::shell::EeWonShellHostFn,
+    a: isize,
+    b: isize,
+    cc: isize,
+) -> *mut c_void {
+    use crate::shell::EeWonShellBase as B;
+    let c = match crate::shell::ee_won_shell_base(kind) {
+        B::Input => new_input_box(),
+        B::Header => new_multi_header_over(a),
+        B::Scroller => new_scrollbar_scroller(),
+        B::Scrollbar => new_scrollbar(a != 0),
+        B::Combo => new_combo_box(),
+        B::Container => new_container(),
+        B::Button => new_button(),
+        B::Tab => new_tab_ctrl(),
+        _ => new_component(),
+    };
+    let s = crate::shell::ee_won_shell_new(kind, c as *mut c_void, std::ptr::null_mut(), host);
+    // SAFETY: the new component's shell word (its class has one)
+    unsafe { *(tail_at(c, shell_at(class_of(c)).unwrap_or(0)) as *mut isize) = s as isize };
+    // SAFETY: the new shell
+    unsafe { crate::shell::ee_won_shell_init(s, a, b, cc) };
+    c as *mut c_void
+}
+
+/// What the C++ asks of or sets on a Rust-made input box (R6 WON GUI round 51: InputBox has no view).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeWonInputSet {
+    /// the Rust input box (`mRust`)
+    Rust,
+    /// `SetBackground(*(const Background*)v)`
+    Background,
+    /// `SetDisabledBackground(*(const Background*)v)`
+    DisabledBackground,
+    /// `SetIcon((Image*)v)` (held; the Rust box told)
+    Icon,
+    /// `mSelColor = *(const SelectionColor*)v`
+    SelColor,
+}
+
+/// The set `what` on the Rust-made input box `c` (`Rust`: its Rust input box); 0 for another component.
+///
+/// # Safety
+/// `c` NULL or a live component; `v` as `what` says.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_input_made_set(c: *mut c_void, what: EeWonInputSet, v: isize) -> isize {
+    use EeWonInputSet as S;
+    let c = c as isize;
+    if class_of(c) != EeWonMadeClass::InputBox {
+        return 0;
+    }
+    let word = |i: usize| tail_at(c, i) as *mut isize;
+    // SAFETY: a live made input box's tail
+    let rust = unsafe { *word(input_at::RUST) };
+    match what {
+        S::Rust => return rust,
+        // SAFETY (both): the caller's background; the box's own
+        S::Background => unsafe { set_background(word(input_at::BACKGROUND), v) },
+        S::DisabledBackground => unsafe { set_background(word(input_at::DISABLED_BACKGROUND), v) },
+        S::Icon => {
+            // SAFETY: the box's held icon, then its own Rust input box
+            unsafe {
+                swap_held(word(input_at::ICON), v);
+                crate::inputobj::ee_won_input_call(
+                    rust as *const crate::inputobj::EeWonInput,
+                    crate::inputobj::EeWonInputCall::IconChanged,
+                    0,
+                    0,
+                    0,
+                );
+            }
+        }
+        // SAFETY: the caller's colours (three ints)
+        S::SelColor => unsafe {
+            *(word(input_at::SEL_COLOR) as *mut crate::guidraw::EeWonSelColor) =
+                *(v as *const crate::guidraw::EeWonSelColor)
+        },
+    }
+    0
+}
+
+/// `*dst = *(const Background*)src` for a made component's background at `dst` (its record, then its held image and
+/// component).
+///
+/// # Safety
+/// `dst` a live background's first word; `src` a live `Background*`.
+unsafe fn set_background(dst: *mut isize, src: isize) {
+    // SAFETY: the contract
+    unsafe {
+        *(dst as *mut crate::records::EeWonBackgroundRec) = *(src as *const crate::records::EeWonBackgroundRec);
+        let from = src as usize + crate::records::EE_WON_BACKGROUND_IMAGE_AT;
+        swap_held(dst.add(2), *(from as *const isize));
+        swap_held(dst.add(3), *((from + 8) as *const isize));
+    }
+}
+
 /// A Rust-made tab bar's Rust bar (`TabBar::mBar`), NULL for any other component.
 pub(crate) fn tab_bar_of(c: isize) -> isize {
     if class_of(c) != EeWonMadeClass::TabBar {
@@ -707,11 +1310,36 @@ pub(crate) unsafe fn free(p: *mut c_void) {
     let class = class_of(p as isize);
     // SAFETY: the contract: made by Box
     let m = unsafe { &mut *(p as *mut Made) };
+    // a shell kind's Rust shell first (the C++ ~WONShell ran before its base's destructor)
+    if let Some(at) = shell_at(class) {
+        // SAFETY: its own Rust shell (or NULL), freed once
+        unsafe { crate::shell::ee_won_shell_free(std::mem::take(&mut m.tail[at]) as *mut crate::shell::EeWonShell) };
+    }
     match class {
         // SAFETY: its Rust button
         M::Button => unsafe { crate::btnobj::ee_won_btn_free(m.tail[0] as *mut crate::btnobj::EeWonButton) },
         // SAFETY: its Rust bar
         M::TabBar => unsafe { crate::tabobj::ee_won_tabbar_free(m.tail[0] as *mut crate::tabobj::EeWonTabBar) },
+        // ~ComboBox: its Rust combo box, then its parts given back
+        M::ComboBox => {
+            // SAFETY: its own Rust combo box, freed once
+            unsafe { crate::comboobj::ee_won_combo_free(m.tail[COMBO_RUST] as *mut crate::comboobj::EeWonComboBox) };
+            for i in (0..COMBO_RUST).rev() {
+                if m.tail[i] != 0 {
+                    crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
+                }
+            }
+        }
+        // ~TabCtrl: its Rust control (the arrows given back), then its layout point
+        M::TabCtrl => {
+            // SAFETY: its own Rust control, freed once
+            unsafe { crate::tabobj::ee_won_tab_free(m.tail[TAB_RUST] as *mut crate::tabobj::EeWonTabCtrl) };
+            if m.tail[0] != 0 {
+                crate::gamewin::rf(std::mem::take(&mut m.tail[0]), false);
+            }
+        }
+        // SAFETY: its Rust bar
+        M::Scrollbar => unsafe { crate::barobj::ee_won_bar_free(m.tail[0] as *mut crate::barobj::EeWonScrollbar) },
         // SAFETY: its Rust scroller
         M::Scroller => unsafe {
             crate::scrollerobj::ee_won_scroller_free(m.tail[0] as *mut crate::scrollerobj::EeWonScroller)
@@ -741,14 +1369,10 @@ pub(crate) unsafe fn free(p: *mut c_void) {
                     crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
                 }
             }
-            // SAFETY: as above
-            unsafe { crate::paneobj::ee_won_pane_free(m.tail[text_at::PANE] as *mut crate::paneobj::EeWonScrollPane) };
-            for i in [text_at::BACKGROUND_COMPONENT, text_at::BACKGROUND_IMAGE, text_at::VIEWPORT] {
-                if m.tail[i] != 0 {
-                    crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
-                }
-            }
+            free_scroll_area(m);
         }
+        _ if is_list(class) => free_list(p as isize, class, m),
+        M::InputBox => free_input_box(m),
         M::Label => {
             // SAFETY: its own Rust label
             unsafe { crate::labelobj::ee_won_label_free(m.tail[5] as *mut crate::labelobj::EeWonLabel) };
@@ -760,10 +1384,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         }
         _ => {}
     }
-    if matches!(
-        class,
-        M::Container | M::TabBar | M::Viewport | M::Scroller | M::Splitter | M::MultiListHeader | M::TextArea
-    ) {
+    if is_container(class) {
         // SAFETY: its Rust container
         unsafe { crate::ctobj::ee_won_ct_free(m.m.ct as *mut crate::ctobj::EeWonContainer) };
         m.m.ct = 0;

@@ -35,10 +35,6 @@ public:
     virtual ~EEUnitClassImprovement() {}  // +0x00 dtor 0x23a5f7
 
     long GetLevel(long inIndex) { return this->mLevels[inIndex]; }  // 0x23a89d: mLevels[inIndex] (out of line)
-    // 0x23a5fe: whether inImprovement can still be raised for inUnitClass (EEUIBUpgrade, the scenario editor's
-    // selected unit; ret 8, tested `== 1`) (provisional name)
-    bool CanUpgrade(EEUnitClass* inUnitClass, long inImprovement);
-    long GetCost(long inImprovement);  // 0x23aee3 (ret 4; EEPlayer 0x163cf2 adds mL44 to it; provisional name)
     // EEUnitClassImprovement.cpp's other members (provisional names; the arithmetic is ee_units improve.rs)
     void CopyLevelsTo(EEUnitClassUpgrade* inUpgrade, EEUnitClassImprovement* inTarget);
     void GetGainText(EEUnitClassUpgrade* inUpgrade, long inLevel, long inImprovement, UWideString& outText);

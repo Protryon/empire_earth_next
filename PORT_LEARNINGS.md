@@ -44989,3 +44989,94 @@ On 60261e3c3 (origin/rust f6d283f42 merged): both builds and the test profile 0/
   gamecpp net.rs, the surfaces) and the EE game host's NumMapTypes and VersionChecksum (eegame.rs `set_game_layer`).
   ConfigObject's host lost its reference and value cases (cfgval.rs moved to ee_won_net) and ConfigParser became a
   view of the Rust parser, so drivers building one on the stack need tests/won/won_parser_box.h.
+
+## Units round 20: the former virtuals inlined, EEGroup.cpp deleted
+
+- **Taking a vtable away frees few lines; deleting its shims frees them**: round 19's devirtualization cut 334 lines,
+  round 20's inlining of the same members (and the class's other one-call members) at their call sites 871. Each
+  member is a definition, a declaration with its comment, and often a host case a Rust body sent back through C++.
+- **A kind match in another lane answers many host cases at once**: player/tech 9's EEPlayer kind match
+  (`ee_units_player_*`) let 59 units host cases that called an owner's member become a direct Rust call.
+- **Inline members in a hot header pin their callee**: EEUnit.h's inline Dereference keeps LastDereference, and its
+  IsAircraft/HasRallyPoint keep IsLandBuilding; the hot header may not include rust/sim/units.h.
+- **A mechanical inliner must substitute every parameter at once**: replacing parameters one by one rewrote an
+  argument that contained another parameter's name (fork D caught one corrupted call site in review). Match by member
+  name only where no other class has the name (LoadMedia, NextWaypoint, SetLocation are shared).
+- **A call site that took a temporary's address needs a local**: `UnloadCargoAt(i, GETransformation(...))` passed a
+  reference; the Rust call takes a pointer, so the four such sites got a braced local.
+- **ee_base's `um::lrintf` is not bit-for-bit UMRint outside 2^30**: for NaN and huge values the C++ (cvtss2si,
+  lrintf) gives INT_MIN where the Rust gives 0. Finite values within 2^30 agree; the oracle did not move.
+- **ee_sim reaches ee_game only through game_hooks**: the group command message and RTS Reset/Initialize became
+  registered hooks (ee_game's lib.rs registers them at start-up), the pattern the death effect already used.
+
+## Scenario/RTS round 4: RTSTile folded, the six EESM* classes Rust records, EEMap and EEScenarioManager without vtables (branch rust-scen4, forks rust-scen4-a .. -d, 2026-11-30)
+
+- A whole C++ class becomes a Rust record with its own name: a `#[repr(C)]` struct named `EESMObject` exported by
+  cbindgen into records.h needs no typedef; C++ keeps `obj->mName` and `obj->mFields.mX`. A record no exported
+  function names must be listed in cbindgen `[export] include`, or `header` fails ("records.rs lists X, which its
+  crate's headers do not declare").
+- Keep the old numbers record as the new record's first member (`mFields`): every Rust cast of the element's address
+  to its `*Fields` stays valid, and the EE_REC table's base offset becomes 0.
+- A record holding `EeUWideStringObj` members can be embedded in a C++ class as `T mData = {};`: C++ constructs and
+  destroys the `UWideString` members, Rust frees only its arrays. Records Rust makes itself build the handles with
+  `ee_uwstring_new` and free them with `EeUWideStringObj::free`.
+- An entry the editor holds across edits (the trigger's condition and effect entries) goes into a Rust array of
+  boxes, not of values, so its address survives a push.
+- A host case over a Rust record goes fastest by answering its op in the Rust adapter before the C++ call: the
+  composers and their mocked-op goldens stay as they are.
+- FSPersistent bases (EEMap, EEScenarioManager) go once the saved-game helpers call by type (player/tech 9's
+  EEPTPRestorable<T> has no vtable): CreateDefault was never called, the template makes its own object.
+- `git stash push -- <paths>` during an uncommitted merge resets those paths to HEAD (the pre-merge side): the merge
+  commit then silently lacks the other side's changes to them. Commit the merge first, or amend it from a
+  `git merge-file` of the three versions (done here for EEScenarioManager.h/.cpp).
+
+## Issue #8: the scenario editor's Players tab drew no background; the editor ended at x 1024 on a wide window (branch fix-issue8, 2026-11-30)
+
+- **Two hosts for one family, one of them left behind.** UI lane round 12 (26c810f9f, reached main with the Rust port's
+  first merge) moved the backgrounds' texture size and load out of the C++ host into Rust (`lle_bg_edit.rs`
+  `background_call`, run before the C++ table by `ee_ui_background_host`). UIFullBackground kept its own host,
+  `ee_ui_background_full_host`, over the C++ table alone, so its `BgTextureLoad` answered 0: every Scenfull tile was
+  NULL and `full_draw` drew nothing. The Players and Story/Instructions tabs are full views (no 3D render, the form's
+  `DrawBackground` paints Scenfull over the whole window), so nothing painted the screen: the last map frame stayed
+  under the controls and a closed list stayed drawn ("menus meld together"). The full host now is the backgrounds'
+  host. When cases move from a C++ host to Rust, grep every host function that chains the same C++ table.
+- **Found by a trace, not a bisect.** main and the commit before LLE/UI round 10 showed the same picture, so the
+  suspect devirtualization was clean. An `eprintln!` in the editor's `draw_background` showed the full view drawn
+  every frame; one in `FullLoad` showed every tile's texture NULL; one in `GETextureManager::load` never fired: the
+  load never reached the texture manager.
+- **The editor at widescreen.** The original laid the editor out for 1024 x 768. The menus run at 768 lines with the
+  window's aspect (1364 wide on a 16:9 window), and the editor's game view (0, 0, 1024, 606), bottom panel (to x 1023),
+  trigger panel, units view and the elevation and terrain paint areas stopped at 1024, so the right strip kept the
+  loading screen. They now span `editor_width()` (editor_form.rs; `SeWidth()` in EEUIFScenarioEditor.cpp: the game
+  window's width, at least 1024; 1024 under the unit tests). The controls keep their places; the panel's tiles
+  repeat to the edge (its rectangle is also the tiling's, so it is widened too); Scenfull stretches to the window.
+  `tools/sim_editor/expected.txt` re-baselined: EE-SIM's window is 1226 wide, so the saved view, the paint areas'
+  rectangles and the terrain preview's tile under a fixed mouse point moved (no world or save chunk changed).
+- **The regression check** is the editor exercise (`fixture_game.py --exercise editor`): real clicks on the Players
+  tab, an epoch list opened and closed, every other tab, then the map tab; pixel comparisons between the frames
+  ("EDITOR PLAYERS PASS", "EDITOR MAP PASS"). On the old exe it fails at once: 19 of 25,600 view pixels changed.
+
+## R6 WON GUI, round 51: the list family, the input box, the scroll bars, the combo box and the tab control Rust-made with their views gone; nine shell classes gone; the config kinds' hook in Rust (ee_won_gui compmade.rs, cfggame.rs, compcfg.rs; branch rust-wongui51, 2026-11-30)
+
+The round started from rust-wongui50 (50683310b) by merging origin/rust 445548351 (WON lobby/net 45, which had folded LobbyNetCtrlHost.cpp into WONLobbyPrv.cpp) in 35820815d, staged at once as step 0; origin/rust a3bc6a8bf (LLE/UI 10) was merged before the report. The lead and one fork (A: the configs).
+
+### What moved
+- **Step 0's merge**: LobbyNetCtrlHost.cpp was a modify/delete. Lobby/net 45 had also moved most of its cases into Rust (ee_won_lobby ctlgame.rs), so of round 50's edits only ChatLink's absorbed members, `FindMade`, the Label/Image/TextArea slots, `IconSetRes` and `BrowserTop` had a folded copy to go to; ctlgame.rs's label and text area cases already worked on the Rust-made objects (they read the members at the same offsets). Round 50's kinds joined rckind.rs (`TextArea` 26, `ScrollArea` 27, a query class).
+- **ScrollArea, ListArea, MultiListArea, TreeArea, PopupMenu** (844a6f4de): compmade.rs `new_list_area` (ScrollArea's and ListArea's members, then the subclass's Rust object, in the made tail; freed by class: subclass, TipEnd, the list, the font and tip, then ScrollArea's). The C++ calls by the component: `WONListCall`, `WONMultiCall`, `ee_won_list_made_set` (font, selection colour, background, InsertString, the number sort), `ee_won_multi_made_set_string`, and the menu's `WONNewPopupMenu`, `WONMenuAddItem`, `WONMenuAddSeparator` (WindowManager.cpp). `ListArea::NumberSortFunc` is compmade.rs `number_sort` (an `extern "C"` function the multi-column list calls as the sort pointer). guireg.rs makes the three configurable classes, so RegHost's cases went.
+- **InputBox and MultiListHeader** (9163e3602): `new_input_box` (InputBox's sixteen words); `WONInputText`, `WONInputSetText`, `ee_won_input_made_set`, `WONHeaderCall`.
+- **Scrollbar, Scroller, ComboBox, TabCtrl** (f9a57e177): `new_scrollbar`, `new_combo_box`, `new_tab_ctrl` (a plain scroller was Rust-made already); `WONTabCall`.
+- **Shells over a Rust-made base** (9163e3602, f9a57e177): `ee_won_shell_made_new` makes the base, then the kind's Rust shell with no C++ shell object, kept in the base's shell word and freed first (the C++ `~WONShell` ran before the base's destructor). WONShellComp, WONShellButton, WONShellInput, WONShellContainer, WONShellCombo, WONShellBar, WONShellScroller, WONShellHeader and WONShellTab went; only MSButtonBase's, Dialog's and WONButton's shells stay C++ classes.
+- **The config table's setters of these classes** (LISTAREA 1, 2, 4; MULTILIST 4; SCROLLAREA 0; INPUT 5, 6, 7, 10; COMBO 7; the scroll bar's NewScrollRect op) are cfggame.rs's in the game, the drivers keeping their lines in drv/won_drv_CfgTab_*.inl; `EeWonCfgArg::Background` hands Rust the frame's background.
+- **Fork A** (b86bd98c5..fc7c7021f): `CfgKindHook` into compcfg.rs `kind_body` (the container and media kinds' bodies through one host op, `EeWonCcOp::Body`), ContainerConfig's class gone (`NewConfigOf<EeWonCfgKind::Container>`), `SetComponent`'s statements in Rust.
+
+### Measures
+`port_metrics.py` 35820815d -> f9a57e177 (the round before the last merge): cpp_lines -425, files 0, logic -136, classes -11, extern_c +10, unsafe +51, layout 0; test lines +36 / -194 (net -158). WONLobbyGUI.h 1,914 -> 1,583 lines, WindowManager.cpp 753 -> 684.
+
+### Problems met and their fixes
+- **A C++ shell object was only its host's context.** `ee_won_guicpp_shell_call`'s remaining cases (New, NewBase, the MS image, the message box) never read the shell, so a Rust shell over a Rust-made base runs with `me` NULL: no C++ object is needed for any shell whose base has no C++ virtual of its own.
+- **The made tail is one size for every class**: the input box needs sixteen words and its shell a seventeenth, so every Rust-made component grew to 17 tail words (136 bytes after Component's). A per-class allocation would save it; the components are few hundred at most.
+- **Kinds out of the network's way**: rckind.rs numbers the new classes 28-31 (the lists, right below the network's 32) and 48-51 (input box, scroll bar, combo box, tab control), clear of the kinds lobby/net 46 is adding from 33; a clash is E0081 at the merge, not a silent mix-up.
+- **The game name in the LAN captures is the slot's** (`lantest0` in slot 0, `lantest1` in slot 1): lan_capture_compare reports 54 and 29 pixels in the staging title and the LAN list when the base and the new run take different harness slots. Run both in the same slot, or read the crops before calling it a regression.
+- **A test run that compiles while the tree is edited mixes two states**: a LAN run on a test-profile build that started before an edit and linked after it crashed in the skin's tab control (`WonTabCtrl::op` -> layout); the clean rebuild passed. wontest rebuilds the Rust library per program, so do not edit `rust/` while it runs either.
+- **A driver over the game's own views** (won_cfgset_test, round 27's forward golden) retires the tables of each class whose view goes, with its `Orig*` forwards and marks (lists, input box, header, label, text area, splitter, scroll bar, scroller, combo box, tab control): its census only walks the tables it lists, and the Rust side of those setters runs in every LAN game and tour.
+- **A fork can hold the lead**: fork A, started with `run_in_background`, returned only at its end (3.5 hours) and the lead did nothing meanwhile. Start a fork only with the lead's own next step already clear, and check that the call came back before planning around it.

@@ -878,20 +878,10 @@ enum class EeGameCpp : uint32_t {
   RoComplexInView,
   RoComplexIsFoundation,
   RoComplexLocation,
-  RoDoppelAnimation,
-  RoDoppelFrame,
-  RoDoppelHitPoints,
-  RoDoppelIsBuilt,
-  RoDoppelIsComplex,
-  RoDoppelIsFoundation,
   RoDoppelMaxHitPoints,
   RoDoppelModel,
-  RoDoppelPlayer,
   RoDoppelPlayerColor,
-  RoDoppelPlayerMember,
   RoDoppelScale,
-  RoDoppelTransformation,
-  RoDoppelUnit,
   RoEditorDrawText,
   RoEditorSelectUnits,
   RoFindWaypoint,
@@ -1047,7 +1037,6 @@ enum class EeGameCpp : uint32_t {
   FxCxTileY,
   FxUnitTile,
   FxDoppelgangerGet,
-  FxDoppelgangerIsBuilt,
   FxHasDoppelganger,
   FxUnitOpacity,
   FxGeffObject,
@@ -1112,14 +1101,10 @@ enum class EeGameCpp : uint32_t {
   FxBatchVerticesNew,
   FxBatchPolygonsDelete,
   FxBatchVerticesDelete,
-  MpUnitRegionsFree,
   MpEffectRegionsFree,
-  MpSetUnitRegions,
   MpSetEffectRegions,
   MpDeleteTiles,
-  MpSetTiles,
   MpNewTiles,
-  MpSetWords,
   MpSightEnabled,
   MpTileVecNew,
   MpTileVecDelete,
@@ -1131,9 +1116,6 @@ enum class EeGameCpp : uint32_t {
   MpMeshRust,
   MpClosestTileToPoint,
   MpClosestTileToLine,
-  MpTileLoad,
-  MpTileSave,
-  MpTileSetTerrainType,
   MpFileReadUlong,
   MpDumpTitle,
   MpDumpTileTitle,
@@ -1206,11 +1188,6 @@ enum class EeGameCpp : uint32_t {
   MmTerrainMemory,
   MmTerrainBytesPerRow,
   MmUiUpdate,
-  MmDoppUnit,
-  MmDoppPlayer,
-  MmDoppPlayerField,
-  MmDoppIsComplex,
-  MmDoppOnTile,
   MmPackDark,
   MmPackColor2,
   MmPackShade,
@@ -1220,17 +1197,10 @@ enum class EeGameCpp : uint32_t {
   MmTerrainColor,
   TlLoadImage,
   TlImageSetTile,
-  TlImageValid,
-  TlImageTileNull,
   TlImageSave,
   TlEraseImage,
   TlDumpImage,
   TlWriteUlong,
-  TlSetIsSpace,
-  TlValidPoint,
-  TlHeight,
-  TlMapTileSize,
-  TlMeshZ,
   CgUnitReference,
   CgUnitDereference,
   CgUnitsNew,
@@ -1439,7 +1409,6 @@ enum class EeGameCpp : uint32_t {
   PsResourceStringVerify,
   PsGameState,
   PsValidateIntoMessage,
-  PsMapApplyVertexColors,
   PsSetMasterVolume,
   PsSetMusicVolume,
   PsShowSplash,
@@ -2003,7 +1972,6 @@ enum class EeGameCpp : uint32_t {
   MxFirstCliff,
   MxTileOnLine,
   MxLocationOnLine,
-  MxSetRtsTile,
   MxMeshLoad,
   MxMeshSave,
   MxSpaceTile,
@@ -3496,34 +3464,8 @@ void ee_gamecpp_minimap_redraw_pixels(void *mm,
                                       long bottom,
                                       long top);
 
-/// EETile::GetChecksum: the tile's base checksum plus the unit ids of its building images.
-long ee_gamecpp_tile_checksum(const void *tile, unsigned long players);
-
-/// EETile::Load: the tile and its building images from the saved game; the image count's read result.
-long ee_gamecpp_tile_load(void *tile,
-                          unsigned long major,
-                          unsigned long minor,
-                          void *file,
-                          unsigned long players);
-
-/// EETile::Dump: the building images' unit ids, then the base state, to the out-of-sync dump.
-void ee_gamecpp_tile_dump(const void *tile, void *file, unsigned long players);
-
 /// EETile::RemoveDoppelganger: the image removed from the tile, if it is there.
 void ee_gamecpp_tile_remove_image(void *tile, void *image);
-
-/// EETile::Save: the tile and its valid building images that belong to it (or to none); the first error.
-long ee_gamecpp_tile_save(void *tile,
-                          void *file,
-                          unsigned long players);
-
-/// EETile::SetTerrainType: the terrain type and the mesh's space flag; a tile below sea level becomes deep water when
-/// deep, else shallow water unless three of its corners are dry.
-void ee_gamecpp_tile_set_terrain_type(void *tile,
-                                      long kind,
-                                      long x,
-                                      long y,
-                                      void *map);
 
 /// `EEPPlayerHelper()`: for loading, three slots, local player 0.
 void ee_gamecpp_pph_init(void *helper);

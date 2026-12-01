@@ -236,6 +236,44 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
             let font = if matches!(s & 0xff, 3 | 6) { arg(A::Font, 0) } else { 0 };
             return crate::compmade::text_area_set(c, s & 0xff, str_at, units, len, font, sel);
         }
+        // ListArea's InsertString, SetFont and mSelColor, MultiListArea's number sort and ScrollArea's SetBackground (R6
+        // WON GUI round 51: their views went)
+        _ if [key(EE_WON_CFG_T_LISTAREA, 1), key(EE_WON_CFG_T_LISTAREA, 2), key(EE_WON_CFG_T_LISTAREA, 4)]
+            .contains(&s)
+            || s == key(EE_WON_CFG_T_MULTILIST, 4)
+            || s == key(EE_WON_CFG_T_SCROLLAREA, 0) =>
+        {
+            use crate::compmade::EeWonListSet as L;
+            let (what, v) = match (s >> 8, s & 0xff) {
+                (EE_WON_CFG_T_LISTAREA, 1) => (L::InsertString, arg(A::StrPtr, 0)),
+                (EE_WON_CFG_T_LISTAREA, 2) => (L::Font, arg(A::Font, 0)),
+                (EE_WON_CFG_T_LISTAREA, _) => {
+                    (L::SelColor, host.put.map_or(0, |p| p(host.ctx, EeWonCfgRead::SelColor, 0)))
+                }
+                (EE_WON_CFG_T_MULTILIST, _) => (L::NumberSort, i(0) as isize),
+                _ => (L::Background, arg(A::Background, 0)),
+            };
+            // SAFETY: the configured component; the frame's value the set takes
+            unsafe { crate::compmade::ee_won_list_made_set(c as *mut c_void, what, v) };
+        }
+        // InputBox's SetBackground, SetDisabledBackground, SetIcon and mSelColor, and the combo box's edit's
+        // SetMaxChars (round 51: the input box's view went)
+        _ if [5, 6, 7, 10].iter().any(|&n| s == key(EE_WON_CFG_T_INPUT, n)) => {
+            use crate::compmade::EeWonInputSet as I;
+            let (what, v) = match s & 0xff {
+                5 => (I::Background, arg(A::Background, 0)),
+                6 => (I::DisabledBackground, arg(A::Background, 0)),
+                7 => (I::Icon, arg(A::Image, 0)),
+                _ => (I::SelColor, host.put.map_or(0, |p| p(host.ctx, EeWonCfgRead::SelColor, 0))),
+            };
+            // SAFETY: the configured component; the frame's value the set takes
+            unsafe { crate::compmade::ee_won_input_made_set(c as *mut c_void, what, v) };
+        }
+        _ if s == key(EE_WON_CFG_T_COMBO, 7) => {
+            let edit = member(c, crate::records::EE_WON_COMBO_PARTS_AT);
+            let Some(e) = obj::<crate::inputobj::EeWonInput>(edit, G::Input) else { return false };
+            e.call(crate::inputobj::EeWonInputCall::SetMaxChars, i(0) as isize, 0, 0);
+        }
         // the text colours and the disabled-colour flag of the list, input box and text area records
         // SAFETY (the three blocks): the configured widget of the kind's class
         _ if s == key(EE_WON_CFG_T_LISTAREA, 3) => unsafe { (*crate::records::list_area(c)).mTextColor = i(0) },
@@ -357,6 +395,12 @@ pub(crate) fn tab_op(
         }
         // `WONCompCast<ScrollArea>((Component*)x) != NULL`: every scroll area has its pane
         T::IsScrollArea => isize::from(x != 0 && !find(x, G::Pane).is_null()),
+        // `((Scrollbar*)comp)->SetScrollRect(new Button)` (R6 WON GUI round 51: Scrollbar has no view)
+        T::NewScrollRect => {
+            let bar = obj::<crate::barobj::EeWonScrollbar>(comp()?, G::Bar)?;
+            bar.call(crate::barobj::EeWonBarCall::SetPart, 2, crate::compmade::new_button(), 0);
+            0
+        }
         _ => return None,
     })
 }

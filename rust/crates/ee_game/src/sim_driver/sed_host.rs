@@ -396,6 +396,10 @@ fn call(op: O, p: usize, a: &[i64], f: &[f32], s: Option<&[u8]>) -> i64 {
         return r;
     }
     let text = s.map(c_text);
+    // SAFETY: the step's live scenario manager or element (the op's object)
+    if let Some(r) = unsafe { scenario(op, p, &ai, &fi, text.as_deref()) } {
+        return r;
+    }
     // SAFETY: the host's operation over the C++ objects the editor's step holds (the UI thread, the world locked)
     unsafe {
         sys::ee_simcpp_sed(op, p, ai.as_ptr(), fi.as_ptr(), text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()))
@@ -560,6 +564,175 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
     Some(r)
 }
 
+/// The scenario manager's and its elements' members (were EETestFixture.cpp cases; the manager's lists, data and
+/// timed queue and the elements are Rust's): read and written on the records (`None`: not one of them).
+///
+/// # Safety
+/// `p` is the live manager or element the op names; `s` the op's text where it takes one.
+unsafe fn scenario(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&CStr>) -> Option<i64> {
+    use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_assign_text, EeUWideStringObj};
+    use ee_sim::scenario::elements::{self as el, of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
+    use ee_sim::scenario::entry as en;
+    use ee_sim::scenario::ffi as q;
+    use ee_sim::scenario::lists::*;
+    let e = p as *mut c_void;
+    let null = std::ptr::null_mut::<c_void>();
+    let index = a[0] as usize;
+    // SAFETY: (every read and write) the live manager or element, as the C++ cases did; a text is a C string
+    unsafe {
+        let text = || s.map_or(std::ptr::null(), |t| t.as_ptr());
+        // `*string = s` (`operator=(const char*)`)
+        let set_text = |w: &mut EeUWideStringObj| ee_uwstring_assign_text(w.rec, text());
+        // `*string = UWideString(s)`
+        let set_wide = |w: &mut EeUWideStringObj| {
+            let mut t = EeUWideStringObj::from_bytes(s.map_or(&[][..], |t| t.to_bytes()));
+            ee_uwstring_assign(w.rec, t.rec);
+            t.free();
+        };
+        let timed = || en::element_record(en::EE_SCENARIO_EN_MANAGER_TIMED, p as u64) as usize as *mut _;
+        let at = |list: u32| en::manager_lists(e).list(list).get(a[0] as c_ulong as usize).copied().unwrap_or(0) as i64;
+        let find =
+            |list: u32| en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_FIND, list, a[0] as c_long as i64, 0, null);
+        let tr = || of::<EESMTrigger>(e);
+        let ef = || of::<EESMEffect>(e);
+        let ar = || of::<EESMArea>(e);
+        let ob = || of::<EESMObject>(e);
+        Some(match op {
+            O::SmTimedCount => q::ee_scenario_timed_count(timed()) as c_ulong as i64,
+            O::SmTimedEffect => q::ee_scenario_timed_at(timed(), a[0] as c_ulong as usize).mEffectIndex as i64,
+            O::SmTimedTime => q::ee_scenario_timed_at(timed(), a[0] as c_ulong as usize).mTime as i64,
+            O::SmAddTimedEffect => {
+                q::ee_scenario_timed_add(timed(), a[0] as c_long, a[1] as c_ulong, false);
+                0
+            }
+            O::SmFindCondition => find(EE_SCENARIO_LIST_CONDITIONS),
+            O::SmFindEffect => find(EE_SCENARIO_LIST_EFFECTS),
+            O::SmFindObject => find(EE_SCENARIO_LIST_OBJECTS),
+            O::SmGetTrigger => at(EE_SCENARIO_LIST_TRIGGERS),
+            O::SmGetObject => at(EE_SCENARIO_LIST_OBJECTS),
+            O::SmGetArea => at(EE_SCENARIO_LIST_AREAS),
+            O::SmClearImportErrors => {
+                el::ee_scenario_strings_clear(&mut en::data_of(e).mImportErrors);
+                0
+            }
+            O::SmImportErrorCount => en::data_of(e).mImportErrors.mCount as i64,
+            O::SmNewEntry => {
+                en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_NEW, a[0] as u32, 0, 0, null);
+                0
+            }
+            O::SmDeleteEntry => {
+                let i = a[1] as c_ulong as i64;
+                (en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_DELETE, a[0] as u32, i, 0, null) != 0) as i64
+            }
+            O::SmDuplicateEntry => {
+                let i = a[1] as c_ulong as i64;
+                en::ee_scenario_en_list(e, en::EE_SCENARIO_LS_DUPLICATE, a[0] as u32, i, 0, null);
+                0
+            }
+            O::TriggerConditionCount | O::TriggerGetConditionCount => tr().mConditions.mCount as i64,
+            O::TriggerConditionAt | O::TriggerGetConditionAt => *tr().mConditions.mData.add(index) as i64,
+            O::TriggerEffectCount | O::TriggerGetEffectCount => tr().mEffects.mCount as i64,
+            O::TriggerEffectAt | O::TriggerGetEffectAt => *tr().mEffects.mData.add(index) as i64,
+            O::TriggerSetIsOn => {
+                tr().mFields.mIsOn = a[0] != 0;
+                0
+            }
+            O::TriggerSetIsLooping => {
+                tr().mFields.mIsLooping = a[0] != 0;
+                0
+            }
+            O::TriggerSetConditionDuration => {
+                tr().mFields.mConditionDuration = a[0] as c_ulong;
+                0
+            }
+            O::TriggerSetName => {
+                set_wide(&mut tr().mName);
+                0
+            }
+            O::TriggerSetText => {
+                set_wide(&mut tr().mText);
+                0
+            }
+            O::ConditionSetChatText => {
+                set_text(&mut of::<EESMCondition>(e).mChatText);
+                0
+            }
+            O::EffectSetDescription => {
+                set_text(&mut ef().mDescription);
+                0
+            }
+            O::EffectSetMessage => {
+                set_text(&mut ef().mMessage);
+                0
+            }
+            O::EffectSetNewName => {
+                set_text(&mut ef().mNewName);
+                0
+            }
+            O::EffectObjectCount => ef().mObjects.mCount as i64,
+            O::EffectObjectAt => *ef().mObjects.mData.add(index) as i64,
+            O::EffectClearObjects => {
+                el::ee_scenario_ids_assign(&mut ef().mObjects, std::ptr::null(), 0);
+                0
+            }
+            O::EffectPushObject => {
+                el::ee_scenario_ids_push(&mut ef().mObjects, a[0] as c_ulong);
+                0
+            }
+            O::ObjectUnitCount => ob().mUnits.mCount as i64,
+            O::ObjectUnitAt => *ob().mUnits.mData.add(index) as i64,
+            O::AreaSelectMode => ar().mFields.mSelectMode as i64,
+            O::AreaHasRectangle => ar().mFields.mHasRectangle as i64,
+            O::AreaRect => std::ptr::addr_of!(ar().mFields.mRect) as i64,
+            O::AreaHasAnchor => ar().mFields.mHasAnchor as i64,
+            O::AreaAnchorX => ar().mFields.mAnchor.mX as i64,
+            O::AreaAnchorY => ar().mFields.mAnchor.mY as i64,
+            O::AreaSetRectangle => {
+                en::ee_scenario_en_area_set_rectangle(e, f[0], f[1], f[2], f[3]);
+                0
+            }
+            O::AreaSetAnchor => {
+                en::ee_scenario_en_area_set_anchor(e, a[0] as c_long, a[1] as c_long);
+                0
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// The scenario manager's and its elements' texts (were EETestFixture.cpp text cases), read on the records.
+///
+/// # Safety
+/// `p` is the live manager or element the op names.
+unsafe fn scenario_text(op: O, p: usize, a: i64) -> Option<Vec<u8>> {
+    use ee_sim::scenario::elements::{of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
+    use ee_sim::scenario::entry::data_of;
+    let e = p as *mut c_void;
+    // SAFETY: the live manager or element; a indexes the import errors
+    let t = unsafe {
+        match op {
+            O::SmImportError => &*data_of(e).mImportErrors.mData.add(a as usize),
+            O::SmExportFileName => &data_of(e).mExportFileName,
+            O::TriggerName => &of::<EESMTrigger>(e).mName,
+            O::TriggerText => &of::<EESMTrigger>(e).mText,
+            O::ConditionName => &of::<EESMCondition>(e).mName,
+            O::ConditionText => &of::<EESMCondition>(e).mText,
+            O::ConditionChatText => &of::<EESMCondition>(e).mChatText,
+            O::EffectName => &of::<EESMEffect>(e).mName,
+            O::EffectText => &of::<EESMEffect>(e).mText,
+            O::EffectMessage => &of::<EESMEffect>(e).mMessage,
+            O::EffectNewName => &of::<EESMEffect>(e).mNewName,
+            O::EffectFileName => &of::<EESMEffect>(e).mFileName,
+            O::EffectDescription => &of::<EESMEffect>(e).mDescription,
+            O::ObjectName => &of::<EESMObject>(e).mName,
+            O::AreaName => &of::<EESMArea>(e).mName,
+            O::AreaText => &of::<EESMArea>(e).mText,
+            _ => return None,
+        }
+    };
+    Some(t.bytes().to_vec())
+}
+
 /// ee_sim ghost_body.rs' `EE_UNITS_GHOST_DO_FILL_SQUARE`.
 const GHOST_DO_FILL_SQUARE: i32 = 1;
 
@@ -590,6 +763,10 @@ pub fn hsb(op: O, p: usize, s: &[u8]) -> i64 {
 
 /// A text the object holds (its bytes).
 pub fn htb_s(op: O, p: usize, a: i64, s: Option<&str>) -> Vec<u8> {
+    // SAFETY: the step's live manager or element (the op's object)
+    if let Some(t) = unsafe { scenario_text(op, p, a) } {
+        return t;
+    }
     let text = s.map(|s| c_text(s.as_bytes()));
     // SAFETY: as call; the text is the object's (or the host's buffer), copied at once
     unsafe {

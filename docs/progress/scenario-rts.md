@@ -266,3 +266,59 @@ saveload matrix) on their own commits.
 - The trigger-tab hosts (setsx/sets, setrx, searx, seinx, seobx, seetx/seet/sect): wait for the toolkit's Rust
   constructors and the generic shell maker (`ee_screenscpp_shell_new`, not started).
 - RTSTile -> EETile (the last engine pair of this lane); the MapCpp shims (members not yet in records).
+
+## Round 4 (branch rust-scen4, 2026-11-30): RTSTile folded, the six EESM* classes Rust records, EEMap and EEScenarioManager without vtables
+
+Base: rust-scen3 (ad2039bf6); origin/rust merged four times (ac6947fe2, f6d283f42: units 19, e4fa5c071: player/tech
+9, 445548351: WON lobby/net 45; resurrect_check PASS on each). Four forks, one at a time, merged and removed: A (the
+tile, the map), B (four EESM* classes), C (EESMEffect, EESMTrigger, the manager's containers), D (the editor's host
+cases over the records). Their reports: build/scen4/FORK_{A,B,C,D}_REPORT.md.
+
+### Families
+
+| Family | Result | C++ lines |
+|---|---|---|
+| RTSTile -> EETile, RTSTUnitList -> EETUnitList (fork A) | folded: one EETile, one plain node struct, no virtuals | in -114 (fork A) |
+| EEMap's FSPersistent base (fork A) | devirtualized: every caller holds an EEMap* (EEPTPRestorable<EEMap>, EEWorld, EEGameState) | in -114 |
+| the MapCpp shims (fork A) | deleted: the map's pointers are the record EeMapObjects; the vertex colour queue (never filled) deleted | in -114 |
+| EESMCondition, EESMArea, EESMObject, EESMDialogMessage (fork B) | deleted: Rust records with their C++ names (elements.rs) | -301 |
+| EESMEffect, EESMTrigger, the manager's mUnitClassMedia/mImportErrors/strings (fork C) | deleted / Rust-owned (EeScenarioManagerData) | -324 |
+| EEScenarioManager | devirtualized: FSPersistent base and own virtuals dropped (called only by type) | -1 |
+| RTSDummyHeader -> RTSDummyUnit | folded: one plain struct | -6 |
+| RTSRegionTable (ee/RTSRegionTable.h) | deleted: no instantiation left | -35 |
+| the editor's host cases over the records (fork D) | deleted: answered in the Rust adapters before the C++ call | -234 |
+
+### What moved
+
+- **The scenario elements** (rust/crates/ee_sim/src/scenario/elements.rs): each is a `#[repr(C)]` record named as the
+  C++ class (`EESMCondition` ... `EESMTrigger`), `mFields` (the old numbers base) first so every `*Fields` cast of an
+  element stays valid, the strings as `EeUWideStringObj` (`UWideString` in records.h), the lists Rust-owned arrays
+  (unit_arrays.rs's pattern; the trigger's entries boxed so the editor's held entry keeps its address). Rust makes,
+  copies, loads, saves and frees them; the EN_*_STRING / EN_UNITS_* / EN_TILES_* ops, the EESMListIO / EESMListEdit /
+  EESMDeleteAll templates, ee_scenariocpp_effect and ee_scenariocpp_trigger went. The manager's dialog messages
+  (`EeScenarioMessages`) and `mData` (`EeScenarioManagerData`: the export and chat strings as C++ members, the media
+  and import-error lists Rust arrays) are records in the manager; the UI posts a Rust clone of a message.
+- **The map** (fork A): `EeMapObjects` (the lock, mL1955EC, mTiles with its length, the unit regions, the tile
+  array, the visibility words) is EEMap's last record base; Rust writes it directly and calls the mesh's Rust object.
+  `gMapTileSize` is `rts::map::tile_size()`.
+- **The editor** (fork D): seetx, seobx, setrx, searx, seet, sefmx, seltx, sepx, setnx, seunx cases and the fixture's
+  scenario cases that only touched a record are answered in their Rust adapters (the composers and their mocked-op
+  goldens unchanged).
+
+### Measures
+
+port_metrics origin/rust (445548351) -> the round's tip: cpp_lines **-1,015**, cpp_files 0, code -668, shim -530,
+logic -138, classes -11, extern_c +3, rust_hdrs 0, unsafe +123, layout +2, Rust +1,943. Census (vtable_census.py):
+classes 635 -> 623, polymorphic 288 -> 279; gone: EEMap, EEScenarioManager, EETile, RTSTile, EETUnitList,
+RTSTUnitList, RTSDummyHeader, RTSDummyUnit, RTSRegionTable (plus the six non-polymorphic EESM* classes and
+RTSMapVertexColors). Test lines deleted: 0. Targets: RTSTile folded (met); six of six EESM* deleted (met, four
+asked); -1,500 lines not met (-1,015).
+
+### Left
+
+- The editor cases that need C++ containers first (the name lists passed to AppendStringArray, the std::sort'ed tech
+  and unit-type vectors, sSepxIDs, the seinx media strings, seltx NAME_CHANGED/SET_EXPORT_NAME, sefmx SM_SAVE/LOAD,
+  sepx OPTIONS_COLOR/CPU, SET_LOS); EESMMediaStrings as a record.
+- EEMap's mTerrainMesh, mColoredRectangles, mU1955DC and mEffectRegions (an ee_render type) stay C++.
+- The trigger-tab hosts and `ee_screenscpp_shell_new` (family 4): not started.
+- The mock-only op constants (ROUND_EFFECT_NEW/COPY, WK_EFFECT_*, ...) in include/rust.

@@ -2,6 +2,7 @@
 // each original unit a section under its own comment, in link order, with one include list.
 #include <windows.h>
 #include "rust/game/gamecpp.h"
+#include "rust/sim/units.h"
 #include <stdio.h>
 #include <utility>
 #include <vector>
@@ -338,7 +339,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwGatherStorage: return P64(((EEUGRust*)p)->GetGatherStorage());
     case O::PwCxSetPlacement: CX->mPhysicalModel.SetLocation(*(GETransformation*)a[0]);
         break;
-    case O::PwComplexCreate: return P64(EEComplexUnit::Create());
+    case O::PwComplexCreate: return P64(reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f))));
     case O::PwCxInitUnit: CX->EEUnit::Init((EEUnitClass*)a[0], (EEPlayer*)a[1]);
         break;
     case O::PwUnitCreate: return P64(EEUnit::Create());
@@ -567,8 +568,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsGameState: return P64(&gGameState);
     case O::PsValidateIntoMessage: return EEValidateSaveGameFile(FILE_, gLoadSaveErrorMessage);
-    case O::PsMapApplyVertexColors: ee_rts_map_apply_vertex_colors(gWorld.GetMap());
-        break;
     case O::PsSetMasterVolume: gSoundManager->SetMasterVolume(f[0]);
         break;
     case O::PsSetMusicVolume: gConductor->GetConductor().SetVolume(f[0]);

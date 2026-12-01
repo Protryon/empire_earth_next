@@ -193,6 +193,13 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_CATEGORY) => group_get(selection(), 3, i[1] as c_long as i64),
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FIND_FLAGS) => group_get(selection(), 4, i[1] as c_ulong as i64),
         (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CONTAINS) => group_contains(selection(), p) as i64,
+        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_FOREST) => {
+            // `GetFlags().mFlags[kAITileForest] == true` (ee_sim units group_obj.rs flags; units round 20)
+            let mut flags = [0u8; 17];
+            // SAFETY: the current player's live selection
+            unsafe { ee_sim::units::group_host::ee_units_group_flags(selection() as *mut _, &mut flags) };
+            (flags[4] != 0) as i64
+        }
         _ if key == EE_SCREENS_GAH_G_BOUNDS => {
             let g = selection() as *mut ee_sim::units::group_obj::EeUnitsGroup;
             // SAFETY: the current player's live selection; f holds the rectangle's four floats
