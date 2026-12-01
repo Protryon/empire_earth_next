@@ -337,6 +337,12 @@ fn made_class(e: EeWonGuiReg) -> Option<crate::compmade::EeWonMadeClass> {
         EeWonGuiReg::MultiListHeader => M::MultiListHeader,
         // R6 WON GUI round 50
         EeWonGuiReg::TextArea => M::TextArea,
+        // R6 WON GUI round 51
+        EeWonGuiReg::ListArea => M::ListArea,
+        EeWonGuiReg::MultiListArea => M::MultiListArea,
+        EeWonGuiReg::TreeArea => M::TreeArea,
+        EeWonGuiReg::InputBox => M::InputBox,
+        EeWonGuiReg::TabCtrl => M::TabCtrl,
         _ => return None,
     })
 }

@@ -9,7 +9,7 @@
 
 class EEComplexUnit;
 
-// TEST ONLY: the group command sweep (ee_sim units/group_sweep.rs, called from EEUnitHost.cpp; USGC records; EE-SIM, every five game minutes)
-void EEGroupCommandSweep();
+// TEST ONLY: the group command sweep (ee_sim units/group_sweep.rs; USGC records; EE-SIM, every five game minutes)
+extern "C" void ee_units_group_command_sweep();
 
 #endif

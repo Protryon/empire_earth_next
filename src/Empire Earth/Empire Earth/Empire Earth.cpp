@@ -262,8 +262,8 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     typedef EeGameCpp O;
     switch (inOp) {
     case O::DkModelHeight: return CX->mPhysicalModel.GetModel()->GetBoundingBox(0).GetHeight();
-    case O::DkCameraFocus: return CX->mStats->GetCameraFocus();
-    case O::EcVelocity: return CX->GetVelocity();
+    case O::DkCameraFocus: return CX->mStats->mCameraFocus;
+    case O::EcVelocity: return CX->mVelocity;
     default: return EECore11OpC5F(inOp, p, a, f);
     }
 }
@@ -673,7 +673,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::CreateRandomMap: return EERandomMap::CreateRandomMap(OPT, *(std::vector<EEPlayer*>*)a[0], (unsigned long)a[1], OPT->mMapType, (unsigned long)a[2], (EEMap*)a[3], *(GE3DPoint*)a[4]);
     case O::LobbyMapTypeScenDefault: gWorld.mLobbyOptions.mMapType = UWideString(UString("ScenDefault") + gScenarioExtension);
         break;
-    case O::CxSetPoolSize: EEComplexUnit::SetPoolSize((unsigned long)a[0], (unsigned long)a[1]);
+    case O::CxSetPoolSize: ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_POOL_SIZE, NULL, NULL, (unsigned long)a[0], (unsigned long)a[1], 0.0f, 0.0f, 0.0f);
         break;
     // ---- the message bodies' C++ calls and members (gamecpp message.rs, msg_host.rs, msg_objs.rs, persistent.rs; were
     // EEMessage.cpp's EEMessageOp, game core round 24): the C++ objects with no Rust path yet (the saved games' C++
@@ -701,14 +701,14 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::PlTakeResource: ee_units_player_take_resource(PL, (long)a[0], (long)a[1]);
         break;
-    case O::PlayForLocalSelectionSound: ee_gamecpp_play_for_local(PL, ((EEComplexUnit*)a[0])->mStats->GetSelectionSound(-1));
+    case O::PlayForLocalSelectionSound: ee_gamecpp_play_for_local(PL, reinterpret_cast<EESoundObject*>((((EEComplexUnit*)a[0])->mStats)->Media(EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, -1, NULL, NULL)));
         break;
     case O::WRemovePlayerFromGame: ((EEWorld*)p)->RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
         break;
     case O::FormationCreate: return P64(EEFormation::Create((long)a[0]));
     case O::FormationDereference: ((EEFormation*)p)->Dereference();
         break;
-    case O::CxQueueAddTime: ((EEComplexUnit*)p)->mGoalQueues[a[0]].AddTime((unsigned long)a[1]);
+    case O::CxQueueAddTime: ee_units_gq_timer(((EEComplexUnit*)p)->mGoalQueues[a[0]].mGoals.mQueue, 1, (long)(unsigned long)a[1]);
         break;
     case O::BehaviorAt: return P64(EEUnitBehavior::sTable[a[0]]);
     case O::CxQueueGoal: ((EEComplexUnit*)p)->QueueGoal((EEUnitGoal*)a[0], (long)a[1]);
@@ -718,9 +718,9 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::UnloadGoalTransport: return P64(((EEUGRust*)p)->GetUnloadTransport());
     case O::UcUnloadFailedText: return (long)ee_units_uck_dispatch(EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>((EEUnitClass*)p), NULL, 0, 0, 0, NULL);
     case O::UcAsGate: return P64(EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)p));
-    case O::GateSecondPart: return P64(((EEUnitClass*)p)->GetSecondPart((EEComplexUnit*)a[0]));
-    case O::GateFourthPart: return P64(((EEUnitClass*)p)->GetFourthPart((EEComplexUnit*)a[0]));
-    case O::UcReplantFarm: ((EEUnitClass*)p)->ReplantFarm((EEComplexUnit*)a[0], (EEPlayer*)a[1]);
+    case O::GateSecondPart: return P64((EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_SECOND_PART, (EEUnitClass*)p, NULL, EEUnitClass::H(((EEComplexUnit*)a[0])), 0, 0, NULL));
+    case O::GateFourthPart: return P64((EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_FOURTH_PART, (EEUnitClass*)p, NULL, EEUnitClass::H(((EEComplexUnit*)a[0])), 0, 0, NULL));
+    case O::UcReplantFarm: ee_units_uc_call(EE_UNITS_UC_DO_REPLANT_FARM, (EEUnitClass*)p, ((EEComplexUnit*)a[0]), EEUnitClass::H(((EEPlayer*)a[1])), 0, 0, NULL, NULL);
         break;
     case O::ReplaceUnit: return P64(EEReplaceUnit((EEComplexUnit*)p, (unsigned long)a[0], (EEUnitClass*)a[1]));
     case O::PlaceUnit: EEPlaceUnit((EEComplexUnit*)p, (EEUnitClass*)a[0], (EEPlayer*)a[1], U2DPoint<long>((long)a[2], (long)a[3]), true);
@@ -1130,9 +1130,9 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PlLoadFrom: PL->EEPlayer::Load((unsigned long)a[0], (unsigned long)a[1], *(FSMemoryFile*)a[2]);
         break;
-    case O::PlUpgradeLoadMedia: PL->mUnitClassUpgrades[a[0]]->LoadMedia(PL, (long)a[1]);
+    case O::PlUpgradeLoadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_LOAD, (long)a[1], PL, NULL);
         break;
-    case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->UnloadMedia(PL);
+    case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, PL, NULL);
         break;
     case O::PlLoadButtons: PL->LoadUnitClassButtons((long)a[0]);
         break;
@@ -1188,20 +1188,20 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::UnTileNext: return P64(static_cast<EEUnit*>(UN->mTileNode->mNext));
     case O::UnTilePrev: return P64(static_cast<EEUnit*>(UN->mTileNode->mPrev));
     case O::UnIsFoundation: return UN->IsFoundation();
-    case O::UnLoadMedia: UN->LoadMedia(a[0] != 0);
+    case O::UnLoadMedia: ee_units_unit_call(EE_UNITS_VC_LOAD_MEDIA, UN, a[0] != 0, 0, 0, 0);
         break;
-    case O::UnSightOnHere: UN->SightOnHere();
+    case O::UnSightOnHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, UN, 0, 0, 0, 0);
         break;
-    case O::UnSightOffHere: UN->SightOffHere();
+    case O::UnSightOffHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, UN, 0, 0, 0, 0);
         break;
     case O::UnLink: ee_rts_unit_link(((RTSUnit*)p), (RTSUnit*)a[0]);
         break;
     case O::DummyHead: return P64(RTSDummyHead((RTSUnit*)p));
     case O::RefUnitDereference: ((RTSUnit*)p)->Dereference();
         break;
-    case O::UcAddToTile: UC->AddToTile((EEUnit*)a[0]);
+    case O::UcAddToTile: ee_units_uck_dispatch(EE_UNITS_BODY_ADD_TO_TILE, UC, NULL, EEUnitClass::H(((EEUnit*)a[0])), 0, 0, NULL);
         break;
-    case O::UcAddToRegion: UC->AddToRegion((EEUnit*)a[0]);
+    case O::UcAddToRegion: ee_units_uck_dispatch(EE_UNITS_BODY_ADD_TO_REGION, UC, NULL, EEUnitClass::H(((EEUnit*)a[0])), 0, 0, NULL);
         break;
     case O::LogSkipRemoved: fprintf(stderr, "EE-UNITLIST: placement skips a removed unit (id %08lx, %s, tile %ld,%ld)\n", UN->mUnitID, (const char*)UN->mUnitClass->mName, UN->mTileX, UN->mTileY);
         break;
@@ -1857,7 +1857,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::ReportLeakingUnits: EEReportLeakingUnits();
         break;
-    case O::ReleaseUnitClasses: EEUnitClass::ReleaseUnitClasses();
+    case O::ReleaseUnitClasses: ee_units_uc_rest(EE_UNITS_UC_DO_R_RELEASE_CLASSES, NULL, NULL, 0, 0, 0, NULL);
         break;
     case O::CalamityClassesDestroy: ee_gamecpp_calamity_destroy_classes(EECalamityManager::GetInstance());
         break;
@@ -1885,7 +1885,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DeleteResource: delete gResource;
         break;
-    case O::ComplexUnitReleasePool: EEComplexUnit::ReleasePool();
+    case O::ComplexUnitReleasePool: ee_units_cu_tiny(EE_UNITS_CU_T_DO_RELEASE_POOL, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f);
         break;
     case O::NodePoolDumpStats: UList<EEComplexUnit*>::sNodePool.DumpStats(false);
         break;
@@ -1907,7 +1907,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MouseSetSensitivityPref: gMouse->SetSensitivity(SETTINGS.mMouseSensitivity);
         break;
-    case O::CreateUnitClasses: EEUnitClass::CreateUnitClasses();
+    case O::CreateUnitClasses: ee_units_uc_class(EE_UNITS_UC_DO_CREATE_UNIT_CLASSES, NULL, NULL, 0, NULL);
         break;
     case O::NewUIManager: gUIManager = gEEGameUI.mNewManager(gRasterizer, SETTINGS.GetScreenMode() + 1, SCREEN_ID, "db\\");
         break;
