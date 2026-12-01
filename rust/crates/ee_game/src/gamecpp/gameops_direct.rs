@@ -30,6 +30,7 @@ pub(super) fn float(_: O, _: P, _: &[i64; 8], _: &[f32; 8]) -> Option<f64> {
     None
 }
 
+/// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
     use std::ffi::{c_long, c_ulong, c_void};
@@ -40,6 +41,11 @@ mod imp {
     use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
     use ee_sim::world::layout::layout;
     use ee_sim::world::view::{UnitView, WorldRead};
+
+    use crate::screens::area_effect_ffi::{
+        ee_screens_ae_dereference, ee_screens_ae_radius, ee_screens_ael_add, ee_screens_aem_create,
+    };
+    use crate::screens::civ_whole_ffi::{ee_screens_ael_remove, ee_screens_aem_find};
 
     use super::super::records as rec;
     use super::super::{map, rast, O, P};
@@ -153,20 +159,6 @@ mod imp {
             pan: *mut f32,
             pitch: *mut f32,
         );
-        fn ee_screens_aem_find(
-            manager: *mut c_void,
-            kind: c_long,
-            x: f32,
-            y: f32,
-            player: c_ulong,
-            mode: bool,
-            exclude: *mut c_void,
-        ) -> *mut c_void;
-        fn ee_screens_aem_create(manager: usize, index: u64, unit: usize) -> usize;
-        fn ee_screens_ae_dereference(effect: *mut c_void);
-        fn ee_screens_ae_radius(effect: usize) -> f32;
-        fn ee_screens_ael_add(list: *mut c_void, effect: *mut c_void);
-        fn ee_screens_ael_remove(list: *mut c_void, kind: c_long) -> bool;
         fn ee_contagion_manager_create(m: *mut c_void, functor: u64, calamity: u64, target: u64) -> c_long;
         fn ee_contagion_manager_destroy(m: *mut c_void, id: c_long) -> bool;
         fn ee_contagion_manager_helper(m: *const c_void, id: c_long) -> *mut c_void;
@@ -597,7 +589,7 @@ mod imp {
                     0
                 }
                 O::CxAreaEffectsAdd => {
-                    ee_screens_ael_add(std::ptr::addr_of_mut!(cx().mAreaEffects).cast(), a[0] as usize as *mut c_void);
+                    ee_screens_ael_add(std::ptr::addr_of_mut!(cx().mAreaEffects).cast(), a[0] as usize as *mut _);
                     0
                 }
                 O::CxAreaEffectsRemove => {
@@ -829,7 +821,7 @@ mod imp {
                     a[1] as usize,
                 ) as i64,
                 O::RefDereference => {
-                    ee_screens_ae_dereference(v(p));
+                    ee_screens_ae_dereference(p as *mut _);
                     0
                 }
                 O::ContagionHelper => ee_contagion_manager_helper(contagions(), l(a[0])) as i64,
