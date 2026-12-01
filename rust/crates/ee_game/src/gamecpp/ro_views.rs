@@ -12,6 +12,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_base::math::um::floor;
+use ee_sim::world::map_fields::EeMapColoredRectangle;
+use ee_sim::world::unit_arrays::RawArray;
 use ee_render::ge::tmobj::{
     ee_ge_tm_get, ee_ge_tm_is_valid, ee_ge_tm_tile, ee_ge_tm_update_fog_of_war, EeGeTerrainMesh, EeGeTmVal,
 };
@@ -276,14 +278,11 @@ pub extern "C" fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     // SAFETY: the world's map's mesh
     unsafe { ee_ge_tm_update_fog_of_war(world_mesh().cast_mut(), all_seen) };
     // the map's tile runs as of this frame, drawn as grid lines (gGridRuns 0x5290a0)
-    let mut runs: *const [c_long; 4] = std::ptr::null();
-    let count = h(O::TeMapGridRuns, 0, &[ptr(&mut runs)]) as usize;
-    let runs = if count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: the map's vector of runs (four longs each), copied under the world's lock
-        unsafe { std::slice::from_raw_parts(runs, count) }.to_vec()
-    };
+    // SAFETY: the world's map's runs, copied under the world's lock
+    let runs = unsafe { (*crate::rts::map::objects_of(super::map::world_map())).mTileRuns.as_slice() }
+        .iter()
+        .map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY])
+        .collect();
     snapshot().grid_runs = runs;
     ee_gamecpp_sn_take_terrain();
 }
@@ -338,7 +337,7 @@ extern "C" fn te_highlights(_: *mut c_void, opacity: f32) {
         r.draw_terrain_highlight(mesh, &tiles, &TE_BRUSH_COLOR, opacity, ortho);
     }
     for c in &colored {
-        r.draw_terrain_highlight(mesh, &c.rect, &c.color, c.opacity, ortho);
+        r.draw_terrain_highlight(mesh, &c.mRect, &c.mColor, c.mOpacity, ortho);
     }
 }
 
@@ -400,17 +399,6 @@ pub extern "C" fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)
 
-/// `RTSColoredRectangle` (ee/EEMap.h): a tile rectangle (a `U2DRectangle<long>`'s bottom, left, right, top), its
-/// colour and opacity (0: erase) and a long.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct ColoredRectangle {
-    rect: [c_long; 4],
-    color: [f32; 3],
-    opacity: f32,
-    l20: c_long,
-}
-
 /// The render phase's view of the world: plain data taken under the world's lock at the start of every frame (the
 /// world-wide part by `ee_gamecpp_sn_take` in EEGraphics::FrameStarting, the terrain's in EEROTerrain's
 /// FrameStarting) and read after the lock is released, while the physics tick runs.
@@ -427,7 +415,7 @@ pub(crate) struct Snapshot {
     mesh: usize,
     pub(crate) space_map: bool,
     /// the map's coloured rectangles with an opacity, back to front
-    colored: Vec<ColoredRectangle>,
+    colored: Vec<EeMapColoredRectangle>,
     /// the scenario editor's brush highlight, in whole tiles (bottom, left, right, top)
     brush_shown: bool,
     brush_tiles: [c_long; 4],
@@ -487,19 +475,22 @@ pub extern "C" fn ee_gamecpp_sn_take() {
 pub extern "C" fn ee_gamecpp_sn_take_terrain() {
     let map = super::map::world_map();
     let mut colored = Vec::new();
-    let count = h(O::SnMapColoredCount, map, &[]);
-    if count > 0 {
-        h(O::SnMapColoredLock, map, &[]);
-        for i in (0..count).rev() {
-            // SAFETY: the map's element i (an RTSColoredRectangle), under its lock
-            let c = unsafe { *(hp(O::SnMapColoredAt, map, &[i]) as *const ColoredRectangle) };
-            if c.opacity != 0.0 {
+    // SAFETY: the world's map's record
+    let o = (map != 0).then(|| unsafe { &mut *crate::rts::map::objects_of(map) });
+    if let Some(o) = o.filter(|o| !o.mColoredRectangles.is_empty()) {
+        let lock = o.mCriticalSectionForColoredRectangles as *const ee_base::ts::EeTsSection;
+        // SAFETY: the map's lock (an ee_base ts section)
+        unsafe { ee_base::ts::ee_ts_section_enter(lock) };
+        for i in (0..o.mColoredRectangles.len()).rev() {
+            let c = o.mColoredRectangles.as_slice()[i];
+            if c.mOpacity != 0.0 {
                 colored.push(c);
             } else {
-                h(O::SnMapColoredErase, map, &[i]);
+                o.mColoredRectangles.remove(i);
             }
         }
-        h(O::SnMapColoredUnlock, map, &[]);
+        // SAFETY: as above
+        unsafe { ee_base::ts::ee_ts_section_leave(lock) };
     }
     let mut brush = None;
     if h(O::SnEditorPresent, 0, &[]) != 0 {

@@ -132,9 +132,9 @@ extern "C" int64_t ee_units_sight_host(int32_t inOp, uint8_t inOn, uint64_t inA,
     case EE_UNITS_SIGHT_ENABLED: return gSightUpdatesEnabled;
     case EE_UNITS_SIGHT_CENTER: ee_units_cu_more(EE_UNITS_CUM_DO_CENTER_OFFSET, theUnit, 0, 0, 0, f[0], f[1], 0.0f, &f[0], &f[1]); return 0;
     case EE_UNITS_SIGHT_SHOW: ee_gamecpp_minimap_count_cell(gMiniMap, (long)inC, (long)inD, true); return 0;
-    case EE_UNITS_SIGHT_SHOW_TILE: ::gWorld.mMap->mTerrainMesh.ReferenceTile((long)inC, (long)inD); return 0;
+    case EE_UNITS_SIGHT_SHOW_TILE: ::gWorld.mMap->mTerrainMesh->ReferenceTile((long)inC, (long)inD); return 0;
     case EE_UNITS_SIGHT_SHOW_OFF: ee_gamecpp_minimap_count_cell(gMiniMap, (long)inC, (long)inD, false); return 0;
-    case EE_UNITS_SIGHT_SHOW_TILE_OFF: ::gWorld.mMap->mTerrainMesh.DereferenceTile((long)inC, (long)inD); return 0;
+    case EE_UNITS_SIGHT_SHOW_TILE_OFF: ::gWorld.mMap->mTerrainMesh->DereferenceTile((long)inC, (long)inD); return 0;
     // the tile sight's (ee_units tile_sight_host.rs; units round 14: was ee_units_tile_sight_host, EESightRings.cpp)
     case EE_UNITS_TILE_SIGHT_SHOWN: ee_units_dm_body(EE_UNITS_DM_DO_TILE_SHOWN, reinterpret_cast<EETile*>((uintptr_t)inA), (long)inC, (long)inD, (int64_t)(uintptr_t)((EEPlayer*)(uintptr_t)inB)); return 0;
     case EE_UNITS_TILE_SIGHT_HIDDEN: ee_units_dm_body(EE_UNITS_DM_DO_TILE_HIDDEN, reinterpret_cast<EETile*>((uintptr_t)inA), (int64_t)(uintptr_t)((EEPlayer*)(uintptr_t)inB), 0, 0); return 0;
@@ -146,7 +146,7 @@ extern "C" int64_t ee_units_sight_host(int32_t inOp, uint8_t inOn, uint64_t inA,
     case EE_UNITS_CK_FREE_CAMERA: return gFreeCamera;
     case EE_UNITS_CK_CREATE_CLOAK: return ::gWorld.GetEffectManager()->CreateUnitEffect(theUnit, EEGraphicEffect::Get(kGraphicEffectMarketTicketTape), reinterpret_cast<EEEffectHandle*>(f), false, 0, 0);
     case EE_UNITS_CK_DESTROY_EFFECT: ::gWorld.GetEffectManager()->DestroyEffect(*reinterpret_cast<const EEEffectHandle*>(&inC)); return 0;   // (its low 32 bits)
-    case EE_UNITS_CK_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh.GetIsSpaceMap();
+    case EE_UNITS_CK_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceMap();
     case EE_UNITS_CK_CONTINENT: return gContinentManager.GetContinent(EETileCoordinate((long)inC, (long)inD), kAIPathNonSpace);
     }
     return 0;
@@ -337,7 +337,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_BALLISTIC_PITCH: return EEGetBallisticPitch(theUnit, theUnit->GetStats(), EECuObject<GE3DPoint>((uint64_t)inC), EECuObject<GE3DPoint>((uint64_t)inC) + 1, &f[0]);
     case EE_UNITS_CU_LINE_BLOCKED: return ee_units_uu_line_blocked_at(theUnit->GetTileX(), theUnit->GetTileY(), (long)inB, (long)inC, reinterpret_cast<uint64_t*>(EECuObject<EEUnit*>(inA)), EECuObject<long>(inA + sizeof(EEUnit*)), EECuObject<long>(inA + sizeof(EEUnit*)) + 1);
     case EE_UNITS_CU_CAN_GET_TO: return ::gContinentManager.CanGetTo(theUnit, (long)inB, (long)inC);
-    case EE_UNITS_CU_IS_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh.GetIsSpaceMap();
+    case EE_UNITS_CU_IS_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceMap();
     case EE_UNITS_CU_CONTINENT_NON_SPACE: return ::gContinentManager.GetContinent(theUnit, kAIPathNonSpace);
     case EE_UNITS_CU_TILE_CONTINENT_NON_SPACE: return ::gContinentManager.GetContinent(EETileCoordinate((long)inB, (long)inC), kAIPathNonSpace);
     case EE_UNITS_CU_CONTINENT_AT: return (uint64_t)(uintptr_t)::gContinentManager.GetContinentAt(theOther);
@@ -774,7 +774,7 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     switch (inOp) {
     case EE_UNITS_GHOST_CAN_PLACE_AT: return EECanPlace(theGhost->mPlayer, theGhost->mUnitClass->GetUnitType(), EEGhostObject<GE3DPoint>(inA), (long)inB, (long)inC, 0, 0);
     case EE_UNITS_GHOST_TILE_TERRAIN: return theMap->GetTile((long)inB, (long)inC)->mTerrainType;
-    case EE_UNITS_GHOST_TERRAIN_Z: return UFloatBits(theMap->mTerrainMesh.GetZ((long)inB, (long)inC));
+    case EE_UNITS_GHOST_TERRAIN_Z: return UFloatBits(theMap->mTerrainMesh->GetZ((long)inB, (long)inC));
     case EE_UNITS_GHOST_NODE_IN_SET: return theNode->mUnit != NULL && gUnitSetManager.Contains(theNode->mUnit->mUnitClass->GetUnitType(), theGhost->mUnitSet);
     case EE_UNITS_GHOST_IS_EDGE_TILE: return theMap->IsEdgeTile((long)inB, (long)inC);
     case EE_UNITS_GHOST_HAS_AREA_EFFECT_3: return gAEManager.HasAreaEffect2(3, (long)inB, (long)inC, theGhost->mPlayer->mPlayerID);
@@ -789,7 +789,7 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_PICK_UNIT: return (uint64_t)(uintptr_t)gUnitPicker.PickUnit(*theLocation, 0);
     case EE_UNITS_GHOST_POINT_TILE_XY: EEPointUnitOrTileXY(*theLocation, *EEGhostObject<EETile*>((uint64_t)inB), EEGhostObject<long>((uint64_t)inC)[0], EEGhostObject<long>((uint64_t)inC)[1], true); return 0;
     case EE_UNITS_GHOST_UNIT_DEREFERENCE: theUnit->Dereference(); return 0;
-    case EE_UNITS_GHOST_MESH_Z: return UFloatBits(theMap->mTerrainMesh.GetMeshZ(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC))));
+    case EE_UNITS_GHOST_MESH_Z: return UFloatBits(theMap->mTerrainMesh->GetMeshZ(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC))));
     // ghost_make.rs's
     case EE_UNITS_GHOST_CLEAR_GHOSTS: ee_gamecpp_world_clear_ghosts(&gWorld); return 0;
     case EE_UNITS_GHOST_NEW: return (uint64_t)(uintptr_t)new EEGhostUnit(EEGhostObject<EEUnitClass>(inA)->GetUnitType(), EEGhostObject<EEPlayer>((uint64_t)inB), inC != 0);
@@ -1066,7 +1066,7 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_WRITE_MODEL_ID: return theFile->Write((long)theDop->mModel->mMediaIndex);
     case EE_UNITS_DOP_MODEL_FOUNDATION: theDop->mModel = EEGetPlayerClassGraphic(theOther->GetPlayer(), EEDopObject<EEUnit>((uint64_t)inB)->mUnitClass); return 0;
     case EE_UNITS_DOP_MODEL_OF: theDop->mModel = theSeen->GetModel(); return 0;
-    case EE_UNITS_DOP_MESH_Z: return UFloatBits(::gWorld.mMap->mTerrainMesh.GetMeshZ(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC))));
+    case EE_UNITS_DOP_MESH_Z: return UFloatBits(::gWorld.mMap->mTerrainMesh->GetMeshZ(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC))));
     case EE_UNITS_DOP_LOAD_MEDIA: theDop->mModel->LoadMedia(); return 0;
     // dop_load.rs's live state at the first tick
     case EE_UNITS_DOP_MODEL_PARTS_OR_ZERO: return theUnit->GetModel() != NULL ? (int64_t)theUnit->GetModel()->GetNumParts() : 0;

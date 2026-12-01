@@ -227,7 +227,7 @@ fn host(ctx: &mut HostContext) -> EeAppMiniMapHost {
     EeAppMiniMapHost {
         call: host_op,
         ctx: ctx as *mut HostContext as *mut c_void,
-        mesh: if map != 0 { hp(O::MpMeshRust, map, &[]) as *mut c_void } else { std::ptr::null_mut() },
+        mesh: if map != 0 { super::rast::mesh_of(map) as *mut c_void } else { std::ptr::null_mut() },
         light,
     }
 }

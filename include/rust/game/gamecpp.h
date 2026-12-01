@@ -1101,21 +1101,12 @@ enum class EeGameCpp : uint32_t {
   FxBatchVerticesNew,
   FxBatchPolygonsDelete,
   FxBatchVerticesDelete,
-  MpEffectRegionsFree,
-  MpSetEffectRegions,
   MpDeleteTiles,
   MpNewTiles,
   MpSightEnabled,
   MpTileVecNew,
   MpTileVecDelete,
   MpSeedRandom,
-  MpGlobalWaterSet,
-  MpTextureSetId,
-  MpValidTile,
-  MpSetTextureSet,
-  MpMeshRust,
-  MpClosestTileToPoint,
-  MpClosestTileToLine,
   MpFileReadUlong,
   MpDumpTitle,
   MpDumpTileTitle,
@@ -1125,28 +1116,19 @@ enum class EeGameCpp : uint32_t {
   MpTerrainGet,
   MpTerrainExists,
   MpTerrainTextureSet,
-  MpTerrainLoad,
-  MpTerrainUnload,
   MpTerrainTextureSetOf,
   MpTerrainAttach,
   MpTerrainSetTextureSet,
   MpNewTextureSet,
-  MpRegisterTextureSet,
   MpTypeCount,
   MpTypeGet,
   MpTypeColorSet,
   MpColorSetNew,
   MpColorSetDelete,
-  MpColorSetClear,
-  MpColorSetPush,
-  MpRegisterColorSet,
   MpColorCount,
   MpColorExists,
-  MpColorsNew,
-  MpColorsDelete,
-  MpColorsPush,
-  MpSetWaterState,
-  MpSetColorTable,
+  /// `*(GEColor*)a1 = EETerrainColorTable::Get(a0)->mColor`
+  MpColorAt,
   MpCliffFirst,
   MpCliffLast,
   MpPlaceOnGround,
@@ -1628,10 +1610,6 @@ enum class EeGameCpp : uint32_t {
   SnBrushRectangle,
   SnCameraPitch,
   SnEditorPresent,
-  SnMapColoredCount,
-  SnMapColoredErase,
-  SnMapColoredLock,
-  SnMapColoredUnlock,
   TeDraw3DLine,
   DtTerrainFields,
   DtTerrainUse,
@@ -1935,7 +1913,6 @@ enum class EeGameCpp : uint32_t {
   FwMediaLoad,
   FwMediaUnload,
   FwUnitDamaged,
-  FwMapEffectRegions,
   FwViewport,
   FwScreen,
   FwDoppelgangerAny,
@@ -1963,10 +1940,6 @@ enum class EeGameCpp : uint32_t {
   MxFirstCliff,
   MxTileOnLine,
   MxLocationOnLine,
-  MxMeshLoad,
-  MxMeshSave,
-  MxSpaceTile,
-  MxTerrainLoadInto,
   MxPrimitive,
   RlLayUnitStride,
   RlLayUnitHealthBars,
@@ -2168,10 +2141,6 @@ enum class EeGameCpp : uint32_t {
   TexturesSetPath,
   ModelsSetPath,
   SoundSetPath,
-  /// `&map->mColoredRectangles[a0]` (an RTSColoredRectangle)
-  SnMapColoredAt,
-  /// `*a0 = gWorld.mMap->mU1955DC.data()` -> its size (the grid runs, four longs each)
-  TeMapGridRuns,
 };
 
 /// A `U2DRectangle<long>` as the C++ stores it: bottom, left, right, top.
@@ -3245,6 +3214,20 @@ void ee_gamecpp_fx_place_track_decal(void *cx);
 void ee_gamecpp_map_ground_point(const void *mesh,
                                  const EeGe3DPoint *point,
                                  EeGe3DPoint *out);
+
+/// `ClearU1955DC` (0x1225ef): the continent outlines' runs emptied (EESelectedGroup::ShowSelectionAreas).
+void ee_gamecpp_map_clear_runs(void *map);
+
+/// `BuildAreaOutlines` (0x123e36): the runs emptied, then every edge of the `count` areas (`U2DRectangle<long>`s)
+/// not covered by another area of the same continent, split on space maps into the runs on the continent
+/// (ee_ge map_raise.rs area_outlines).
+///
+/// # Safety
+/// `areas` and `continents` hold `count` entries.
+void ee_gamecpp_map_area_outlines(void *map,
+                                  const void *areas,
+                                  const uint16_t *continents,
+                                  size_t count);
 
 /// EEMap::~EEMap: the region tables, tiles and visibility words freed, the terrain textures unloaded.
 void ee_gamecpp_map_destroy(void *map);
