@@ -569,17 +569,23 @@ mod game {
             // (the original's local: Rust's since scenario/RTS round 5)
             let m = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
             let at = |list: u32| manager_lists(m()).list(list).get(a[0] as c_ulong as usize).map_or(0, |&e| e as i64);
-            let find = |list: u32| ee_scenario_en_list(m(), EE_SCENARIO_LS_FIND, list, a[0] as c_long as i64, 0, null());
+            let find =
+                |list: u32| ee_scenario_en_list(m(), EE_SCENARIO_LS_FIND, list, a[0] as c_long as i64, 0, null());
             match op {
                 EE_SCENARIO_RX_OBJECT => return at(lists::EE_SCENARIO_LIST_OBJECTS),
                 EE_SCENARIO_RX_TRIGGER => return at(lists::EE_SCENARIO_LIST_TRIGGERS),
                 EE_SCENARIO_RX_CONDITION => return at(lists::EE_SCENARIO_LIST_CONDITIONS),
                 EE_SCENARIO_RX_FIND_OBJECT => return find(lists::EE_SCENARIO_LIST_OBJECTS),
                 EE_SCENARIO_RX_FIND_CONDITION => return find(lists::EE_SCENARIO_LIST_CONDITIONS),
-                EE_SCENARIO_RX_OBJECT_EVALUATE => return ee_scenario_en_object_evaluate(a[0] as usize as *mut c_void, false) as i64,
-                EE_SCENARIO_RX_CONDITION_EVALUATE => return ee_scenario_en_condition_evaluate(a[0] as usize as *mut c_void) as i64,
+                EE_SCENARIO_RX_OBJECT_EVALUATE => {
+                    return ee_scenario_en_object_evaluate(a[0] as usize as *mut c_void, false) as i64
+                }
+                EE_SCENARIO_RX_CONDITION_EVALUATE => {
+                    return ee_scenario_en_condition_evaluate(a[0] as usize as *mut c_void) as i64
+                }
                 EE_SCENARIO_RX_OBJECT_UNIT_ATTRIBUTE => {
-                    return ee_scenario_en_unit_attribute(a[1] as c_ulong, a[2] != 0, a[3] as usize as *mut c_void) as i64
+                    return ee_scenario_en_unit_attribute(a[1] as c_ulong, a[2] != 0, a[3] as usize as *mut c_void)
+                        as i64
                 }
                 EE_SCENARIO_RX_OBJECT_GET_UNITS => {
                     let units = o().mUnits.as_slice().to_vec();
@@ -646,7 +652,10 @@ mod game {
         fn trigger(&self, index: i64) -> *const EeScenarioTriggerFields {
             // `gWorld.mScenarioManager->GetTrigger((unsigned long)index)` (the lists are Rust's)
             let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-            let t = manager_lists(m).list(lists::EE_SCENARIO_LIST_TRIGGERS).get(index as c_ulong as usize).map_or(0, |&e| e);
+            let t = manager_lists(m)
+                .list(lists::EE_SCENARIO_LIST_TRIGGERS)
+                .get(index as c_ulong as usize)
+                .map_or(0, |&e| e);
             en_ptr(EE_SCENARIO_EN_TRIGGER_FIELDS, t as *mut c_void, 0) as *const EeScenarioTriggerFields
         }
         fn change_unit(

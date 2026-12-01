@@ -16,9 +16,8 @@ use crate::scenario::effect::*;
 use crate::scenario::effect_text::*;
 use crate::scenario::entry::{
     ee_scenario_en_cap_unit_change, ee_scenario_en_effect_create_units, ee_scenario_en_object_pick_unit_type,
-    ee_scenario_en_round, manager_lists, EeScenarioHostContext,
-    EE_SCENARIO_MN_ADD_PENDING, EE_SCENARIO_MN_END_CINEMATIC, EE_SCENARIO_MN_SET_TIMED_HAS_RUN,
-    EE_SCENARIO_MN_START_CINEMATIC,
+    ee_scenario_en_round, manager_lists, EeScenarioHostContext, EE_SCENARIO_MN_ADD_PENDING,
+    EE_SCENARIO_MN_END_CINEMATIC, EE_SCENARIO_MN_SET_TIMED_HAS_RUN, EE_SCENARIO_MN_START_CINEMATIC,
 };
 use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS;
@@ -84,17 +83,19 @@ pub unsafe fn world(
     let player_of = |h: u64| view(h).and_then(|u| u.player()).map_or(0, |p| p.handle());
     let class_of = |h: u64| view(h).and_then(|u| u.class()).map_or(0, |k| k.handle());
     // SAFETY (the records): the live unit's, as the C++ statement's member access
-    let unit_rec = |h: u64| unsafe { &mut *(view(h).map(|u| u.fields().ptr()).unwrap_or(std::ptr::null()) as *mut EeUnitsUnitFields) };
-    let complex_rec =
-        |h: u64| unsafe { &mut *(view(h).map(|u| u.complex().ptr()).unwrap_or(std::ptr::null()) as *mut EeUnitsComplexUnitFields) };
+    let unit_rec = |h: u64| unsafe {
+        &mut *(view(h).map(|u| u.fields().ptr()).unwrap_or(std::ptr::null()) as *mut EeUnitsUnitFields)
+    };
+    let complex_rec = |h: u64| unsafe {
+        &mut *(view(h).map(|u| u.complex().ptr()).unwrap_or(std::ptr::null()) as *mut EeUnitsComplexUnitFields)
+    };
     let w = WorldView::global(&t);
     // `gWorld.GetPlayer((unsigned long)i)`
     let player_at = |i: i64| w.and_then(|w| w.player(i as c_ulong as usize)).map_or(0, |p| p.handle());
     // SAFETY (the three): the operation's context (a host context, an effect run's for the run's operations)
     let context = || unsafe { &mut *(ctx as *mut EeScenarioHostContext) };
-    let run_state = || unsafe {
-        &mut *((ctx as usize + std::mem::size_of::<EeScenarioHostContext>()) as *mut EeScenarioRunState)
-    };
+    let run_state =
+        || unsafe { &mut *((ctx as usize + std::mem::size_of::<EeScenarioHostContext>()) as *mut EeScenarioRunState) };
     let effect = || unsafe { &*(context().effect as *const EeScenarioEffectFields) };
     // `static_cast<EEComputerPlayer*>(player)`'s record
     let cp = |player: u64| unsafe { &mut *crate::cp::fields::fields_of(player) };
@@ -264,9 +265,7 @@ pub unsafe fn world(
             }
             // the run host's (effect.rs)
             EE_SCENARIO_WORLD_PLAYER_IS_HUMAN => (kind_of(player_at(a[0])) == EeUnitsPlayerKindTag::Human) as i64,
-            EE_SCENARIO_WORLD_PLAYER_IS_COMPUTER => {
-                (kind_of(player_at(a[0])) == EeUnitsPlayerKindTag::Computer) as i64
-            }
+            EE_SCENARIO_WORLD_PLAYER_IS_COMPUTER => (kind_of(player_at(a[0])) == EeUnitsPlayerKindTag::Computer) as i64,
             EE_SCENARIO_WORLD_OBJECT_PICK => ee_scenario_en_object_pick_unit_type(p(object_at(a[0]))) as i64,
             EE_SCENARIO_WORLD_CREATE_UNITS => {
                 ee_scenario_en_effect_create_units(context().effect);
@@ -301,11 +300,17 @@ pub unsafe fn world(
             }
             // the upgrade's SetRange and SetMaxVelocity (a class attribute's; on handles)
             crate::scenario::ca_compose::EE_SCENARIO_WK_SET_RANGE => {
-                crate::scenario::event_native::set_range(a[0] as u64, crate::scenario::world_route::ee_scenario_bits_f32(a[1]));
+                crate::scenario::event_native::set_range(
+                    a[0] as u64,
+                    crate::scenario::world_route::ee_scenario_bits_f32(a[1]),
+                );
                 0
             }
             crate::scenario::ca_compose::EE_SCENARIO_WK_SET_VELOCITY => {
-                crate::scenario::event_native::set_max_velocity(a[0] as u64, crate::scenario::world_route::ee_scenario_bits_f32(a[1]));
+                crate::scenario::event_native::set_max_velocity(
+                    a[0] as u64,
+                    crate::scenario::world_route::ee_scenario_bits_f32(a[1]),
+                );
                 0
             }
             // EEPlayer::NoticeTargetPlayer: empty, never overridden
@@ -370,7 +375,12 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WORLD_GROUP_SPREAD => {
-                ag::ee_units_ag_spread_around_tile(run_state().mGroup as u64, a[0] as c_long as i32, a[1] as c_long as i32, 0);
+                ag::ee_units_ag_spread_around_tile(
+                    run_state().mGroup as u64,
+                    a[0] as c_long as i32,
+                    a[1] as c_long as i32,
+                    0,
+                );
                 0
             }
             EE_SCENARIO_WX_GROUP_CLEAR_GOAL => {
@@ -405,7 +415,8 @@ pub unsafe fn world(
                 (go::ee_units_group_unit(run_state().mGroup, a[0] as c_ulong as c_long) as u64 != unit(a[1])) as i64
             }
             EE_SCENARIO_WX_FIRST_TILE_X | EE_SCENARIO_WX_FIRST_TILE_Y => {
-                let (x, y) = view(go::ee_units_group_unit(run_state().mGroup, 0) as u64).map_or((0, 0), |u| u.tile_xy());
+                let (x, y) =
+                    view(go::ee_units_group_unit(run_state().mGroup, 0) as u64).map_or((0, 0), |u| u.tile_xy());
                 if op == EE_SCENARIO_WX_FIRST_TILE_X {
                     x
                 } else {
@@ -443,7 +454,11 @@ unsafe fn pend(player: u64, group: *mut crate::units::group_obj::EeUnitsGroup) {
         .map_or(std::ptr::null_mut(), |p| crate::world_field!(p.objects(), mGroupLists));
     // SAFETY: as above
     unsafe {
-        crate::units::group_obj::ee_units_player_groups_push(lists, crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING, group)
+        crate::units::group_obj::ee_units_player_groups_push(
+            lists,
+            crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING,
+            group,
+        )
     };
 }
 
@@ -587,7 +602,13 @@ pub unsafe fn round(m: *mut c_void, op: u32, a: i64, b: i64) -> Option<i64> {
                 0
             }
             EE_SCENARIO_ROUND_DELAY_WONDERS => {
-                sys::ee_units_player_rest(p(handle()), EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS, 0, b as c_long as i64, 0);
+                sys::ee_units_player_rest(
+                    p(handle()),
+                    EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS,
+                    0,
+                    b as c_long as i64,
+                    0,
+                );
                 0
             }
             EE_SCENARIO_ROUND_PLAYER_HUMAN => (kind_of(handle()) == EeUnitsPlayerKindTag::Human) as i64,

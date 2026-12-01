@@ -308,10 +308,7 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 0
             }
             EE_SCENARIO_EV_SET_MAX_VELOCITY => {
-                set_max_velocity(
-                    a[0] as u64,
-                    crate::scenario::world_route::ee_scenario_bits_f32(a[1]),
-                );
+                set_max_velocity(a[0] as u64, crate::scenario::world_route::ee_scenario_bits_f32(a[1]));
                 0
             }
             EE_SCENARIO_EV_PATHFINDING => {
@@ -400,4 +397,3 @@ pub fn set_max_velocity(upgrade: u64, value: f32) {
         crate::units::stats::ee_units_upgrade_set_max_velocity(s.fields().ptr() as *mut _, own, value);
     }
 }
-
