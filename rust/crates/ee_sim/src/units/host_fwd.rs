@@ -150,8 +150,7 @@ fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
     crate::astar::world_view::cm_ptr()
 }
 
-/// `kAIPathNonSpace`
-const PATH_NON_SPACE: c_long = 4;
+use crate::astar::cm_unit::PATH_NON_SPACE;
 
 /// item `i` of an area-effect list (`mItems[i]`)
 ///
