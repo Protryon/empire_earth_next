@@ -128,7 +128,9 @@ ptrdiff_t ee_ui_group_host(void *o,
                            ptrdiff_t d,
                            float *f);
 
-/// UIFullBackground's host (the backgrounds' C++ cases without ee_ui_background_host's moved ones).
+/// UIFullBackground's host: the backgrounds' host, its Rust cases (lle_bg_edit.rs: the texture's size and load)
+/// before the C++ ones. (Issue #8: with the C++ cases alone, which lost those two in UI lane round 12, every tile's
+/// load answered NULL and the scenario editor's full-view background, Scenfull, was never drawn.)
 ///
 /// # Safety
 /// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
