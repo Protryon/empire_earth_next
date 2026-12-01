@@ -40,14 +40,11 @@ typedef EeCalamityData EECalamityData;
 // original's).
 class EECalamityClass : public EeCalamityClassFields {
 public:
+    // Game core round 25: the Rust makes and deletes it (gamecpp calamity_objects.rs class_new, class_delete: the
+    // destructor's media steps), and calls its Start, Stop, Update (+0x04, +0x08, +0x38), Initialize, Reset, LoadMedia,
+    // PlaySound, UnloadMedia (+0x20..+0x34) and UpdateSound (+0x48) bodies directly; C++ never news or deletes one.
     // 0xadcd9 (every number 0, no effect, sound or functor)
     EECalamityClass() : EeCalamityClassFields() {  }
-    // +0x00 (0xadd15): the class's own releases (its media steps)
-    ~EECalamityClass();
-    // +0x04 (Rust: ee/EECalamityUpdate.h)
-    bool Start(EECalamity* inCalamity);
-    // +0x08
-    void Stop(EECalamity* inCalamity);
     // +0x0c (base 0x1ad67e: none)
     EEContagionFunctor* GetContagionFunctor() { return this->mFunctor; }
     // +0x10 (0xadceb: mCost)
@@ -57,21 +54,8 @@ public:
     long GetDefaultTarget(GE3DPoint&, unsigned long, unsigned long, bool);
     // +0x1c (0xadcf5: mUnitSet)
     unsigned long GetUnitSet() { return this->mUnitSet; }
-    // +0x20 (body 0xadd1c, then the class's own)
-    void Initialize(EECalamityData* inData);
-    // +0x24
-    void Reset(EECalamity* inCalamity);
-    // +0x28: EECalamity's ctor calls it with (the caster's player or player 0, true); the classes load their effects,
-    // sounds and unit class media (the bool goes to EEGraphicEffect::Load)
-    void LoadMedia(EEPlayer* inPlayer, bool inIsOnDemand);
-    // +0x2c (EECalamity::PlaySound calls it)
-    void PlaySound(EECalamity* inCalamity);
     // +0x30 (0x2907a3: empty): the volcano's (0xb5137) makes units step aside from its site
     void Place(EEUnit* inUnit, unsigned long inX, unsigned long inY);
-    // +0x34 (~EECalamity calls it)
-    void UnloadMedia(EEPlayer* inPlayer);
-    // +0x38 (Rust: ee/EECalamityUpdate.h)
-    long Update(EECalamity* inCalamity, float inElapsedTime);
     // +0x3c: 1 = refused, 2 = protected by an area effect, 0 = fine (tile (inX, inY), when inCheck): the rules of the
     // class's base (a location's, a unit's or the special attack's; the global classes': 0)
     long CanCastAt(EEComplexUnit* inUnit, GE3DPoint& inLocation, unsigned long inX, unsigned long inY, bool inCheck, EEUnit* inTargetUnit);
@@ -82,9 +66,6 @@ public:
                    bool inCheck, EEUnit* inTargetUnit)
         { return CanCastAt(inUnit, const_cast<GE3DPoint&>(inLocation), inX, inY, inCheck, inTargetUnit); }
 #endif
-    // +0x48 (0xadde9): volume/pan/pitch of one of the calamity's two sounds from its location
-    // (inVolume -1: the computed volume, else inVolume clamped to 0..1; inFalloff: EEComputeSoundParameters's)
-    void UpdateSound(EECalamity* inCalamity, EESoundObject* inSound, float inVolume, float inFalloff, bool inPrimary);
 
     // a location class's (+0x4c): the shared rule over the class's radius, water flag, map area, space terrain and
     // placed unit class

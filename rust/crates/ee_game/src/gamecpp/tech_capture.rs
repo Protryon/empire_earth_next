@@ -16,9 +16,7 @@ use ee_sim::tech::capture_rec::{
 };
 use ee_sim::tech::tech_ids::ee_tech_epoch_count;
 
-use super::persistent::Longs;
 use super::P;
-use crate::tech_tree::host::ee_gamecpp_tech_node_ids;
 use crate::tech_tree::load::{
     data_of, ee_gamecpp_tech_sum_costs_captured, node_data, node_fields, tree_fields, TbRecord,
 };
@@ -107,9 +105,7 @@ pub extern "C" fn ee_gamecpp_tech_capture_sweep() {
         }
         let tree = ob::player_tree(player);
         let ids = {
-            let list = Longs::new();
-            ee_gamecpp_tech_node_ids(tree as *mut c_void, true, 0, list.0 as *mut c_void);
-            let mut ids = list.to_vec();
+            let mut ids = crate::tech_tree::host::node_ids(tree);
             for e in 0..ob::epoch_count(tree) {
                 ids.push(data_of(ob::epoch_at(tree, e)).mID);
             }
@@ -189,9 +185,7 @@ pub(crate) fn tree_nodes_record(player: P) -> Vec<u8> {
         return r.0;
     }
     tree_bytes(&mut r, tree);
-    let list = Longs::new();
-    ee_gamecpp_tech_node_ids(tree as *mut c_void, true, 0, list.0 as *mut c_void);
-    let ids = list.to_vec();
+    let ids = crate::tech_tree::host::node_ids(tree);
     r.u32(ids.len() as u32);
     for id in ids {
         let node = ob::get(tree, id as c_long);

@@ -267,8 +267,6 @@ public:
     bool IsAlly(EEPlayer* inPlayer) { return inPlayer == this || this->mEnemies[inPlayer->mPlayerID] == 0; }
     // +0x7c 0x16528b (its own: mPopulationLimitBonus + mShareBonus + gWorld.mPlayerPopulationLimit; EECPCombatStrategy 0x771be)
     long GetPopulationLimit(long inArg);
-    // (0x16566a: arg 3 is a count, multiplied with each cost: `imul` in CanAffordScaled)
-    bool CanAfford(EETechnology* inTechnology, long inUnitType, long inCount);
     // GetHeroCount, ScaleCost, GetPopulationLimit, CanAfford: EEComputerPlayer's for a computer player, else (or
     // with inBase: the qualified EEPlayer:: calls) EEPlayer's own (ee_units player_econ.rs ee_units_player_virtual)
     int64_t Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t inB, bool inBase = false);

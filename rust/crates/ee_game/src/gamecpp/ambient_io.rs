@@ -26,8 +26,8 @@ use ee_base::random::EeURandom;
 
 use super::{h, hp, ptr, O, P};
 
-/// `EEAmbientSound` (ee/EEAmbientSound.h, no vtable): its record, the sound object and its playing instance
-/// (Empire Earth.cpp asserts the layout).
+/// An ambient sound (was the C++ class `EEAmbientSound`, ee/EEAmbientSound.h; game core round 25): its record, the
+/// sound object and its playing instance. A dropped sound unloads its sound object's media (the C++ destructor).
 #[repr(C)]
 #[allow(non_snake_case)]
 struct SoundM {
@@ -36,11 +36,50 @@ struct SoundM {
     mInstance: *mut EeSoundNode,
 }
 
-/// The manager's `mSounds` (a `std::vector<EEAmbientSound>`: its begin and end pointers first).
+impl SoundM {
+    /// `EEAmbientSound()`: silent, no sound object, full probability, normal pitch.
+    fn new() -> SoundM {
+        SoundM { fields: EeAppAmbientSoundFields::default(), mSound: 0, mInstance: std::ptr::null_mut() }
+    }
+}
+
+impl Drop for SoundM {
+    fn drop(&mut self) {
+        if self.mSound != 0 {
+            // SAFETY: the sound's live sound object
+            unsafe { crate::preload_media::ee_preload_sound_unload_media(self.mSound as *mut c_void) };
+        }
+    }
+}
+
+/// The manager's `mSounds` (was a `std::vector<EEAmbientSound>`): a Rust vector's parts (its pointer, length and
+/// capacity; all 0 when it has none: the manager's constructor zeroes them).
+fn take_sounds(m: P) -> Vec<SoundM> {
+    // SAFETY: the live manager's parts, as store_sounds left them
+    let w = unsafe { &mut (*(m as *mut AmbientHead)).mSounds };
+    let v = if w[0] == 0 { Vec::new() } else { unsafe { Vec::from_raw_parts(w[0] as *mut SoundM, w[1], w[2]) } };
+    *w = [0; 3];
+    v
+}
+
+fn store_sounds(m: P, v: Vec<SoundM>) {
+    let mut v = std::mem::ManuallyDrop::new(v);
+    let parts = if v.capacity() == 0 { [0; 3] } else { [v.as_mut_ptr() as P, v.len(), v.capacity()] };
+    // SAFETY: the live manager's parts
+    unsafe { (*(m as *mut AmbientHead)).mSounds = parts };
+}
+
+/// The sounds' first and their count.
 fn sounds(m: P) -> (P, u32) {
-    // SAFETY: the live manager's vector
+    // SAFETY: the live manager's parts
     let v = unsafe { (*(m as *const AmbientHead)).mSounds };
-    (v[0], ((v[1] - v[0]) / std::mem::size_of::<SoundM>()) as u32)
+    (v[0], v[1] as u32)
+}
+
+/// `ClearSounds()` (the manager's destructor): every sound dropped, the vector freed.
+#[no_mangle]
+pub extern "C" fn ee_gamecpp_ambient_clear(manager: *mut c_void) {
+    drop(take_sounds(manager as P));
 }
 
 /// `&m->mSounds[i]`.
@@ -200,7 +239,9 @@ pub extern "C" fn ee_gamecpp_ambient_load(manager: *mut c_void, file: *mut c_voi
     unsafe { (*random(m)).seed = ee_base::time::ee_time_get() };
     let mut result = h(O::MpFileReadUlong, f, &[ptr(&mut count)]);
     if result == 0 {
-        h(O::EaResize, m, &[count as i64]);
+        let mut v = take_sounds(m);
+        v.resize_with(count as usize, SoundM::new);
+        store_sounds(m, v);
         for _ in 0..count {
             // SAFETY: the open file, our buffer and count
             result = unsafe { ee_fs_file_read(file, record.as_mut_ptr(), RECORD_SIZE as c_ulong, &mut read) } as i64;
@@ -344,6 +385,11 @@ fn game() -> (*mut EeAppAmbientFields, *mut EeAppAmbientCounts, *mut c_void) {
     let m = std::ptr::addr_of_mut!(super::global_objects::gAmbientSoundManager).cast::<AmbientHead>();
     // SAFETY: in the storage
     (m.cast(), unsafe { std::ptr::addr_of_mut!((*m).mAnalyzer) }, m.cast())
+}
+
+/// `gAmbientSoundManager.ClearSounds()`.
+pub fn game_clear_sounds() {
+    ee_gamecpp_ambient_clear(game().2);
 }
 
 /// `gAmbientSoundManager.SetEnabled(enabled)`.

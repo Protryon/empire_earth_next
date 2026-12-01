@@ -12,7 +12,6 @@ class EETerrainColorTable {
 public:
     // Creates an empty terrain colour entry
     EETerrainColorTable() {  }
-    virtual ~EETerrainColorTable() {}                           // ??_G 0xdb14c (stores the vptr)
 
     // Loads the terrain colours from the pixels of textures\ColorPalette.png (16 per row; each component / 255); returns
     // the texture load status

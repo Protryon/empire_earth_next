@@ -196,6 +196,13 @@ fn cargo(u: P) -> Vec<u64> {
     (0..v.cargo_len()).map(|i| v.cargo_handle(i)).collect()
 }
 
+/// `EEEffect::SetLocalTo(player)` on effect `e` (an `EEEffect*`: its head's record).
+fn set_local(e: P, player: c_long) {
+    // SAFETY: a live effect (its head, ee_gfx effect_obj.rs)
+    let record = unsafe { (*(e as *const ee_render::gfx::effect_obj::EeGfxEffectHead)).record };
+    super::fx_world::ee_gamecpp_fw_set_local(record, player);
+}
+
 // ---- the records
 
 pub(super) fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
@@ -275,6 +282,101 @@ fn complex(u: P) -> P {
     crate::gamecpp::records::un(u).mComplexUnit as P
 }
 
+/// `EEReplaceUnit(unit, player, class)`: the unit replaced by one of `class` for the player.
+fn replace_unit(unit: P, player: i64, class: P) -> P {
+    // SAFETY: the live unit and class, on the simulation thread
+    unsafe {
+        units_sys::ee_units_ub_body(
+            ee_sim::units::uu_body::EE_UNITS_UB_DO_REPLACE_UNIT,
+            unit as u64,
+            class as u64,
+            player as c_ulong as i64,
+            0,
+            0,
+        ) as P
+    }
+}
+
+/// `EEUnitClassOfKind<EE_CLASS_KIND_GATE>(class)`: the class when it is a gate's, else 0.
+fn gate_class(class: P) -> P {
+    use ee_sim::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
+    let is_gate = class != 0 && {
+        let c = ucf(class).mCategory as u32;
+        c < 256 && EE_UNIT_CLASS_KINDS[c as usize] & EE_CLASS_KIND_GATE != 0
+    };
+    if is_gate {
+        class
+    } else {
+        0
+    }
+}
+
+/// A gate's second or fourth part of `unit` (`what`: ee_units_uc_rest's `EE_UNITS_UC_DO_R_*_PART`), or 0.
+fn gate_part(what: i32, gate: P, unit: P) -> P {
+    // SAFETY: the gate's class (or NULL, as the C++ passed it) and its live unit
+    unsafe {
+        units_sys::ee_units_uc_rest(
+            what,
+            gate as *mut c_void,
+            std::ptr::null_mut(),
+            unit as u64,
+            0,
+            0,
+            std::ptr::null_mut(),
+        ) as P
+    }
+}
+
+/// ee_sim units' exports of private modules, and the C++ formation's.
+/// cbindgen:ignore
+mod units_sys {
+    use std::ffi::c_void;
+    extern "C" {
+        pub fn ee_units_uck_dispatch(
+            row: usize,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: *mut f32,
+        ) -> i64;
+        // EEScreens.cpp
+        pub fn ee_screenscpp_formation_new(kind: i32) -> usize;
+        pub fn ee_screenscpp_formation_dereference(formation: usize);
+        pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
+        pub fn ee_units_ucb_gate(
+            what: i32,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: f32,
+        ) -> i64;
+        pub fn ee_units_uc_rest(
+            what: i32,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: *mut [f32; 4],
+        ) -> i64;
+        #[allow(clippy::too_many_arguments)]
+        pub fn ee_units_uc_call(
+            what: i32,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: *const [f32; 3],
+            m: *const [[f32; 4]; 4],
+        ) -> i64;
+    }
+}
+
 fn unit_class(u: P) -> P {
     crate::gamecpp::records::un(u).mUnitClass as P
 }
@@ -321,7 +423,9 @@ fn chat_game_line(text: P) {
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
     let group = pobj(sender(m)).mActiveGroup as P;
-    let formation = hp(O::FormationCreate, 0, &[get::<i32>(m, 1) as i64]);
+    // EEFormation::Create(kind) (EEScreens.cpp's export)
+    // SAFETY: the C++ formation's constructor
+    let formation = unsafe { units_sys::ee_screenscpp_formation_new(get::<i32>(m, 1)) } as P;
     md::formation_set_b5c(formation, get_bool(m, 2));
     group_set_formation(group, formation);
     // SAFETY: the live selection's head (EESelectedGroup::GetSavedGroup)
@@ -329,7 +433,8 @@ fn change_formation(m: P) {
     if saved != 0 {
         group_set_formation(saved, formation);
     }
-    h(O::FormationDereference, formation, &[]);
+    // SAFETY: the formation this made
+    unsafe { units_sys::ee_screenscpp_formation_dereference(formation as usize) };
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
@@ -351,14 +456,32 @@ fn civ_upgrades_purchased(m: P) {
             res(&name, get::<i32>(m, 2) as i64);
         }
         h(O::PlCivSetName, pl, &[pa(name.0)]);
-        let upgrades = Owned(hp(O::VecCivUpgradesOfMsg, m, &[]), O::VecCivUpgradesDelete);
-        h(O::PlCivAddUpgrades, pl, &[pa(upgrades.0), index]);
+        // mCivilization.AddUpgrades(the message's list, index, true) (the list copied, as GetList did)
+        let upgrades = civ_upgrades(m);
+        crate::civilization::ee_gamecpp_civ_add_upgrades(
+            ee_sim::units::player_objects::civilization_of(pl as u64) as *mut c_void,
+            upgrades.as_ptr(),
+            upgrades.len(),
+            index as c_long,
+            true,
+        );
         psaved(pl).mCivUpgradesPurchased = true;
         if pl != current() {
             psaved(pl).mCivilizationChosen = true;
             psaved(pl).mCivilizationLocked = true;
         }
     }
+}
+
+/// A message's list as civilization upgrades (`GetList<EECivUpgrade>()`).
+fn civ_upgrades(m: P) -> Vec<u32> {
+    let (bytes, size) = super::mrecord::list_bytes(m);
+    let mut v = vec![0u32; size / std::mem::size_of::<u32>()];
+    if !v.is_empty() {
+        // SAFETY: the record's list bytes, at least v's
+        unsafe { std::ptr::copy_nonoverlapping(bytes, v.as_mut_ptr() as *mut u8, v.len() * 4) };
+    }
+    v
 }
 
 /// The server validates a player's requested civilization upgrades.
@@ -386,7 +509,18 @@ fn immediate_cargo_unload(m: P) {
             unit_class(transport) as u64,
             ee_sim::units::uc_is::EE_UNITS_UC_IS_TRANSPORT,
         ) {
-            text = h(O::UcUnloadFailedText, unit_class(transport), &[]) as c_long;
+            // SAFETY: the live transport class (GetUnloadFailedTextID)
+            text = unsafe {
+                units_sys::ee_units_uck_dispatch(
+                    ee_sim::units::cls_dispatch::EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID,
+                    unit_class(transport) as *mut c_void,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    std::ptr::null_mut(),
+                )
+            } as c_long;
         }
         let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
         let owner = hp(O::UnPlayer, transport, &[]);
@@ -542,7 +676,16 @@ fn saved_group_select(m: P) {
                 crate::gamecpp::globals::set!(gCameraFollowing, false);
             }
             if crate::gamecpp::records::world(world()).mExecutingLocalSelection {
-                h(O::PlayForLocalSelectionSound, pl, &[pa(unit)]);
+                let stats = uf(unit).mStats;
+                // SAFETY: the unit's live upgrade: its eight media members from mButton
+                // (EEUnitClassUpgrade::Media(EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, -1))
+                let sound = unsafe {
+                    let slots = std::ptr::addr_of_mut!(
+                        (*(stats as *mut ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mButton
+                    ) as *mut *mut c_void;
+                    *slots.add(ee_sim::units::upgrade_media::sound_slot(true, -1))
+                };
+                super::utilities::ee_gamecpp_play_for_local(pl as *mut c_void, sound);
             }
         }
     }
@@ -557,7 +700,15 @@ fn send_flare(m: P) {
     for ally in allies {
         let ally = ally as P;
         h(O::PlAddEvent, ally, &[x, y, 3, pa(ally), -1, 1]);
-        h(O::PlFlareReceived, ally, &[pa(pl), x, y]);
+        // SAFETY: two live players
+        unsafe {
+            ee_sim::units::player_kind::ee_units_player_flare_received(
+                ally as *mut c_void,
+                pl as *mut c_void,
+                x as c_long,
+                y as c_long,
+            )
+        };
     }
 }
 
@@ -678,7 +829,7 @@ pub extern "C" fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> c_long {
     md::system_mouse_buffered(false);
     let result = h(O::MsgSaveGame, m, &[get::<i32>(m, 4) as i64, get_bool(m, 2) as i64]);
     if get::<u8>(m, 5) == 1 {
-        h(O::TrimAutoSaves, 0, &[]);
+        super::persist_save::trim_auto_saves_now();
     }
     if h(O::CommIsServer, 0, &[]) != 0 && !get_bool(m, 2) && result == 0 {
         md::ui_close_form();
@@ -717,8 +868,20 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         }
         EE_NETMSG_WACT_BUILD_GATE => {
             // the EETileCoordinate (two longs) the C++ takes by reference
-            let mut tile: [c_long; 2] = [f[0] as c_long, f[1] as c_long];
-            h(O::BuildGate, 0, &[ptr(&mut tile), i[1], i[2], i[3]]);
+            let tile: [c_long; 2] = [f[0] as c_long, f[1] as c_long];
+            // EEBuildGate(tile, player, technology, direction)
+            // SAFETY: the simulation thread's gate build
+            unsafe {
+                units_sys::ee_units_ucb_gate(
+                    ee_sim::units::ucb_gate::EE_UNITS_UCB_DO_BUILD_GATE,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    i[1] as c_long as u64,
+                    (tile[0] as u32 as i64) | ((tile[1] as u32 as i64) << 32),
+                    (i[2] as c_long as u32 as i64) | ((i[3] as c_long as u32 as i64) << 32),
+                    0.0,
+                )
+            };
         }
         EE_NETMSG_WACT_EDICT => {
             md::voting_propose(i[1] as u16);
@@ -1016,10 +1179,24 @@ pub extern "C" fn ee_gamecpp_msg_resource(pl: *mut c_void, how: i64, r: i64, amo
     let pl = pl as P;
     match how {
         0 => {
-            h(O::PlAddResource, pl, &[r, amount]);
+            // SAFETY: a live player
+            unsafe {
+                ee_sim::units::player_kind::ee_units_player_add_resource(
+                    pl as *mut c_void,
+                    r as c_long,
+                    amount as c_long,
+                )
+            };
         }
         1 => {
-            h(O::PlTakeResource, pl, &[r, amount]);
+            // SAFETY: a live player
+            unsafe {
+                ee_sim::units::player_kind::ee_units_player_take_resource(
+                    pl as *mut c_void,
+                    r as c_long,
+                    amount as c_long,
+                )
+            };
         }
         2 => {
             let trade = &mut psaved(pl).mResourceTrade[(r - 2) as usize];
@@ -1094,13 +1271,13 @@ pub unsafe extern "C" fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, 
         }
         EE_NETMSG_ACT_LOCK_GATE => {
             // a gate built as one piece (scenario Create effect) has no second or fourth part
-            let gate = hp(O::UcAsGate, unit_class(u), &[]);
+            let gate = gate_class(unit_class(u));
             cf(u).mIsLocked = i[1] != 0;
-            let part = hp(O::GateSecondPart, gate, &[pa(u)]);
+            let part = gate_part(ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_SECOND_PART, gate, u);
             if part != 0 {
                 cf(part).mIsLocked = i[1] != 0;
             }
-            let part = hp(O::GateFourthPart, gate, &[pa(u)]);
+            let part = gate_part(ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_FOURTH_PART, gate, u);
             if part != 0 {
                 cf(part).mIsLocked = i[1] != 0;
             }
@@ -1111,13 +1288,27 @@ pub unsafe extern "C" fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, 
             }
         }
         EE_NETMSG_ACT_BEHAVIOR => {
-            let behavior = hp(O::BehaviorAt, 0, &[i[1]]);
+            // EEUnitBehavior::sTable[i1]
+            let behavior =
+                ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i[1] as usize) as P;
             if cf(u).mBehavior as P != behavior {
                 cf(u).mBehavior = behavior as *mut _;
             }
         }
         EE_NETMSG_ACT_REPLANT => {
-            h(O::UcReplantFarm, unit_class(u), &[pa(u), pa(a)]);
+            // SAFETY: the live farm, its class and the player (EEUnitClass's ReplantFarm)
+            unsafe {
+                units_sys::ee_units_uc_call(
+                    ee_sim::units::uc_create::EE_UNITS_UC_DO_REPLANT_FARM,
+                    unit_class(u) as *mut c_void,
+                    u as *mut c_void,
+                    a as u64,
+                    0,
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                )
+            };
         }
         EE_NETMSG_ACT_HOME_BASE => {
             cu(EE_UNITS_CU_DO_SET_HOME_BASE, u, pa(a));
@@ -1136,18 +1327,26 @@ pub unsafe extern "C" fn ee_gamecpp_msg_unit_act(i: *const i64, a: *mut c_void, 
                     0,
                 )
             };
-            h(O::CxQueueGoal, u, &[pa(goal), 0]);
-            h(O::CxQueueGoal, u, &[pa(hp(O::GoalClone, goal, &[])), 1]);
+            ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal as u64, 0);
+            ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, hp(O::GoalClone, goal, &[]) as u64, 1);
             h(O::CxQueueAddTime, u, &[1, 1000]);
         }
         EE_NETMSG_ACT_PACK => {
-            let new = hp(O::ReplaceUnit, u, &[i[1], pa(a)]);
+            let new = replace_unit(u, i[1], a);
             cf(new).mIsPacked = true;
         }
         EE_NETMSG_ACT_UNPACK => {
-            let new = hp(O::ReplaceUnit, u, &[i[1], pa(a)]);
+            let new = replace_unit(u, i[1], a);
             let (x, y) = (rts(u).mTileX, rts(u).mTileY);
-            h(O::PlaceUnit, new, &[pa(unit_class(new)), i[2], x as i64, y as i64]);
+            // EEPlaceUnit(new, its class, player i2, the tile, true)
+            ee_sim::units::uu_ffi::ee_units_uu_step_aside(
+                new as u64,
+                unit_class(new) as u64,
+                i[2] as u64,
+                x as i32,
+                y as i32,
+                1,
+            );
             cf(new).mIsPacked = false;
         }
         EE_NETMSG_ACT_SPHERE => {
@@ -1370,7 +1569,21 @@ pub unsafe extern "C" fn ee_gamecpp_msg_selection(i: *const i64, pl: *mut c_void
 pub extern "C" fn ee_gamecpp_msg_can_place(pl: *mut c_void, unit_type: i64, x: i64, y: i64, tx: i64, ty: i64) -> bool {
     let location = Ge3DPoint::new(x as f32, y as f32, 0.0);
     if hp(O::MapTile, 0, &[tx, ty]) != 0 {
-        h(O::CanPlace, pl as P, &[unit_type, cptr(&location), tx, ty]) != 0
+        // EECanPlace(player, type, location, x, y, false, 0)
+        let free_camera = super::globals::get!(gFreeCamera);
+        // SAFETY: the live player, the location above
+        unsafe {
+            ee_sim::units::uu_adapt::ee_units_uu_can_place_at(
+                free_camera,
+                pl as u64,
+                unit_type as c_long,
+                &location as *const Ge3DPoint as *const [f32; 3],
+                tx as c_long,
+                ty as c_long,
+                false,
+                0,
+            )
+        }
     } else {
         false
     }
@@ -1413,7 +1626,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
     }
     let local = |handle: u32| {
         let e = hp(O::EffGet, 0, &[handle as i64]);
-        h(O::EffSetLocalTo, e, &[player_id as i64]);
+        set_local(e, player_id as c_long);
     };
     let last_goal = |u: P, q: c_ulong| -> P {
         if (q as i64) < h(O::CxNumGoalQueues, u, &[]) && h(O::FxQueueGoalCount, u, &[q as i64]) != 0 {
@@ -1500,7 +1713,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
             h(O::EffAt, unit, &[cptr(&ground), pa(move_effect), ptr(&mut handle), index as i64]);
             let e = hp(O::EffGet, 0, &[handle as i64]);
             markers += 1;
-            h(O::EffSetLocalTo, e, &[player_id as i64]);
+            set_local(e, player_id as c_long);
             done = true;
             if markers == 10 {
                 return;

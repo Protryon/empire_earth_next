@@ -3277,6 +3277,9 @@ struct EeEnvironmentFields {
   /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
   GEColor mC18;
   GEColor mC24;
+  /// the storms (was `std::vector<EEEMStorm*> mStorms`): a `Box<Vec<_>>` of ee_game gamecpp weather.rs' storms,
+  /// 0 until the first one (game core round 25)
+  size_t mStorms;
 };
 
 /// `EEPlayer`'s plain pointer members (their C++ names, types and order).
@@ -3478,6 +3481,45 @@ struct EESMTrigger {
 struct EeUnitsPlayerKind {
   EeUnitsPlayerKindTag mKind;
   uint32_t mKindPad;
+};
+
+/// The tile a calamity remembers (`U2DPoint<unsigned long>`; Load reads a long into a temporary, Save writes a
+/// (long) copy).
+struct EeCalamityTile {
+  unsigned long mX;
+  unsigned long mY;
+};
+
+/// An active calamity's last members (`EECalamity`'s third record base; game core round 25, were a `std::vector` and
+/// a `U2DPoint`): the effect generations (six entries from its construction; a load appends what it reads, as
+/// `FSLoadVector` did), a Rust-owned array (ee_sim world/unit_arrays.rs), and the remembered tile. The calamity itself
+/// is Rust-made (ee_game gamecpp calamity_objects.rs `calamity_new`, `calamity_delete`).
+struct EeCalamityTail {
+  EeUnitsLongArray mEffectGeneration;
+  EeCalamityTile mTilePlaceHolder1;
+};
+
+/// A Rust-owned array of `EECalamity*` (game core round 25: the calamity manager's `mCalamities`; was a
+/// `std::vector`), as ee_sim world/unit_arrays.rs's.
+struct EeCalamityArray {
+  class EECalamity **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// A Rust-owned array of `EECalamityClass*` (the manager's classes by enum; was a `std::vector`).
+struct EeCalamityClassArray {
+  class EECalamityClass **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EECalamityManager`'s members (its only record base, at its address): the active calamities and the classes
+/// by enum. The manager's constructor zeroes them; the Rust grows and frees them (ee_game gamecpp
+/// calamity_objects.rs).
+struct EeCalamityManagerFields {
+  EeCalamityArray mCalamities;
+  EeCalamityClassArray mCalamityClasses;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

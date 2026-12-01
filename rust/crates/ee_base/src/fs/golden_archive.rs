@@ -110,7 +110,6 @@ impl Replay {
         let f = Str::new(file.as_bytes());
         ee_ustring_assign(spec.0.file.us(), f.0.usc());
         let mut a = Box::new(EeFsArchiveObj {
-            vtable: ptr::null(),
             archive_file: TempSpec::new().into_inner(),
             table: ptr::null_mut(),
             mapping: ptr::null_mut(),

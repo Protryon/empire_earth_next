@@ -38,8 +38,6 @@ public:
         }
         return 0.0f;
     }
-    // inline: the earthquake's Update loads it as an FP value before its fimul (provisional name)
-    float GetEarthquakeDamageFactor() const { return this->mEarthquakeDamageFactor; }
     // inline: the tech tree's cost factors load first, before the other operands (provisional names)
     float GetCostSetFactor() const { return this->mCostSetFactor; }
 

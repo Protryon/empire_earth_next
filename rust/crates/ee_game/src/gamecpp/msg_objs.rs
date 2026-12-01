@@ -9,7 +9,7 @@ use std::ffi::{c_long, c_void};
 use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
 use ee_sim::netmsg::records::ee_netmsg_record_class;
 
-use super::{h, hp, pa, Owned, O, P};
+use super::{hp, O, P};
 
 /// The capacity of a selection's decoded ids (the C++'s `int32_t theIDs[0x100]`).
 const SELECT_IDS: usize = 0x100;
@@ -79,11 +79,12 @@ pub unsafe extern "C" fn ee_gamecpp_msg_select_units(
     unit_type: c_long,
     kind: u8,
 ) -> *mut c_void {
-    let picked = Owned::new(O::MpColorSetNew, O::MpColorSetDelete);
-    h(O::C11PickUnits, picked.0, &[pa(rectangle as P), unit_type as i64]);
-    // only the low 32 (24) bits count
-    let ids: Vec<u32> =
-        (0..h(O::C11UlongsCount, picked.0, &[])).map(|i| h(O::C11UlongsAt, picked.0, &[i]) as u32).collect();
+    let current = super::records::world_current_player(super::records::g_world());
+    // the local player's units of the type (only the low 32 (24) bits of an id count)
+    // SAFETY: the caller's rectangle, the live picker and player
+    let ids = unsafe {
+        super::picker::pick_ids(super::picker::unit_picker(), rectangle, false, current as *mut c_void, unit_type)
+    };
     let owner = super::message::prts(hp(O::WorldCurrentPlayer, 0, &[])).mPlayerID as u32;
     let mut buffer = [0u8; 0x100];
     let size = ee_netmsg_compress_units(ids.as_ptr(), ids.len(), owner, buffer.as_mut_ptr());

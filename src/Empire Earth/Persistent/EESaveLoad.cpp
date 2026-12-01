@@ -220,13 +220,11 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PchAt: return P64((*PCH->mCalamities)[a[0]]);
     case O::PchPlaySound: CL->PlaySound();
         break;
-    case O::PchDeleteAt: delete std::exchange((*PCH->mCalamities)[a[0]], nullptr);
+    case O::PchDeleteAt: ee_gamecpp_calamity_delete(std::exchange((*PCH->mCalamities)[a[0]], nullptr));   // (Rust-made)
         break;
     case O::PchRestoreContagions: return PCH->mContagionManager->RestorePointers(*PCH->mCalamities);
-    case O::PchActive: return P64(&USingleton<EECalamityManager>::GetInstance()->mCalamities);   // (GetCalamities' out value)
     case O::PchVerifyActive: ESVERIFY_AT(a[0] != 0, 334);
         break;
-    case O::VecCalamitiesCount: return (int64_t)CALAMITIES.size();
     case O::PchClassIndex: return USingleton<EECalamityManager>::GetInstance()->GetCalamityClassIndex(CL->mClass, *(long*)a[0]);
     case O::PchVerifyClassIndex: ESVerify(__FILE__, 349, "EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)");   // the original assert text
         break;
