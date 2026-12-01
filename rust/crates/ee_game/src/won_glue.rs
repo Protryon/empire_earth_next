@@ -263,7 +263,7 @@ fn copy_player(to: usize, from: usize) -> isize {
     let name = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
     // SAFETY: two live slots' records
     unsafe { *(to as *mut EeAppOptionsPlayerFields) = *(from as *const EeAppOptionsPlayerFields) };
-    crate::gamecpp::h(crate::gamecpp::O::EpWideCopy, to + name, &[crate::gamecpp::pa(from + name)]);
+    crate::gamecpp::wstr::assign_from(to + name, from + name);
     0
 }
 
@@ -341,11 +341,9 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
         }
         Op::OptGetMapTypeIndex => {
             let mut index = MAP_INDEX.load(Ordering::Relaxed) as c_ulong;
-            crate::gamecpp::h(
-                crate::gamecpp::O::EoFindGenerator,
-                p(a) + gobj::OPT_MAP_TYPE,
-                &[crate::gamecpp::ptr(&mut index)],
-            );
+            let name = std::ffi::CString::new(crate::gamecpp::wstr::bytes(p(a) + gobj::OPT_MAP_TYPE)).unwrap_or_default();
+            // SAFETY: a C string, our out value (EERMFindGenerator: the index set only when found)
+            unsafe { ee_sim::rmap::object::ee_rmap_find_generator(name.as_ptr(), &mut index) };
             MAP_INDEX.store(index as usize, Ordering::Relaxed);
             index as c_long as isize
         }
