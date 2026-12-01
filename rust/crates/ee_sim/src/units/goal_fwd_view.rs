@@ -397,6 +397,17 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                 io.f[0] = crate::units::uc_view::physics_generate();
                 0
             }
+            // area `a`'s `GetHullBounds()`' sides (its record is its first base); `GetContinentAt(a)` as an area
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_TOP => area_bounds(a).top as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_BOTTOM => area_bounds(a).bottom as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_LEFT => area_bounds(a).left as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_RIGHT => area_bounds(a).right as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_CONTINENT_AT => {
+                crate::astar::cm_inline::ee_astar_cm_unit_continent_at(crate::units::host_fwd::cm(), a) as i64
+            }
+            goal_split::EE_UNITS_GOAL_HOST_X_TILE_VISIBLE => {
+                i64::from(tile_visible_to(b, (*crate::units::rec::rts(a)).mPlayer as usize as u64))
+            }
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_WIDTH => crate::units::host_fwd::map_size(0),
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_HEIGHT => crate::units::host_fwd::map_size(1),
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST => {
@@ -411,6 +422,28 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
 }
 
 use crate::units::goal_more as gm;
+
+/// An area's hull bounds (`EEAIArea::GetHullBounds`: its record `EeAStarAreaRecord` is the area's first base)
+///
+/// # Safety
+/// `area` a live `EEAIArea`.
+unsafe fn area_bounds(area: u64) -> crate::astar::area_geom::EeHullRect {
+    // SAFETY: the caller's contract
+    unsafe { (*(area as usize as *const crate::astar::area::EeAStarAreaRecord)).hull_bounds }
+}
+
+/// `tile->IsVisibleTo(player)` (EEARust.cpp's body): the player's visibility count of the tile above 0, or the player
+/// sees everything.
+pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
+    // SAFETY: the simulation thread's read of a live tile and player
+    let t = unsafe { crate::world::WorldRead::begin() };
+    // SAFETY: as above
+    let (tile, player) = unsafe { (crate::world::TileView::of(&t, tile), crate::world::PlayerView::of(&t, player)) };
+    let (Some(tile), Some(player)) = (tile, player) else { return false };
+    let id = player.id();
+    let word = tile.visibility_word((id >> 1) as usize).unwrap_or(0);
+    (word >> ((id & 1) << 4)) & 0xff > 0 || player.sees_all()
+}
 
 /// `gWorld.mMap`'s engine record, copied (None: no map)
 fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {

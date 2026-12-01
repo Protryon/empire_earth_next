@@ -72,7 +72,6 @@ const PLAYER_GROUP_CONTINENT: i32 = 4;
 const PLAYER_PASSABILITY: i32 = 5;
 /// `ee_units_uu_host_tile_test`'s questions.
 const TILE_FLAT: i32 = 0;
-const TILE_VISIBLE: i32 = 1;
 const TILE_MESH_VALID: i32 = 2;
 
 /// `f` of the world map's unit regions (None before there are any).
@@ -379,8 +378,7 @@ impl UuHost for Game {
         unsafe { ee_units_uu_host_tile_test(TILE_FLAT, 0, 0, x, y) != 0 }
     }
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool {
-        // SAFETY: a live tile and player
-        unsafe { ee_units_uu_host_tile_test(TILE_VISIBLE, tile, player, 0, 0) != 0 }
+        crate::units::goal_fwd_view::tile_visible_to(tile, player)
     }
     fn group_units(&mut self, player: u64) -> i32 {
         // SAFETY: a live player

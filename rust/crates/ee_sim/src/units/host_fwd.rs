@@ -146,7 +146,7 @@ fn destroy_effect(handle: u32) -> i64 {
 }
 
 /// `&gContinentManager.mRecord` (astar world_view.rs: its registered record)
-fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
+pub(crate) fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
     crate::astar::world_view::cm_ptr()
 }
 
