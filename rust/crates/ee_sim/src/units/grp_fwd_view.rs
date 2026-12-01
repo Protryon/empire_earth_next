@@ -202,6 +202,20 @@ pub(crate) unsafe fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i
             ),
             // `ComplexOf(a)->GetLoadGoal()` (mActiveGoal)
             EE_UNITS_UH_LOAD_GOAL => (*crate::units::rec::complex(id()?)).mActiveGoal as usize as i64,
+            // units round 21 (fork G): town `b`'s `mPatrolGroup` (its record); player `a`'s patrol groups list gets `b`
+            EE_UNITS_UH_TOWN_PATROL_GROUP => {
+                let at = b as usize + crate::world::layout::layout().town_fields as usize;
+                (*(at as *const crate::cp::town::EeTownFields)).mPatrolGroup as usize as i64
+            }
+            EE_UNITS_UH_ADD_PATROL_GROUP => {
+                let lists = (*crate::world::player_fields::objects_of(a)).mLists;
+                crate::units::player_lists::ee_units_lists_add(
+                    lists,
+                    crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
+                    b,
+                );
+                0
+            }
             // `EEPatrolGoalCast(ComplexOf(a)->GetGoal())`, `EEGatherGoalCast(ComplexOf(a)->GetLoadGoal())`: the goal when
             // it is of the kind (kGoalPatrol 9, kGoalGather 6), else NULL
             EE_UNITS_UH_PATROL_GOAL | EE_UNITS_UH_LOAD_GATHER_GOAL => {
