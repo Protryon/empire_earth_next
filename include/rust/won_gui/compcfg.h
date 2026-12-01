@@ -346,6 +346,9 @@ enum class EeWonCcCall : int32_t {
   /// config: `*(bool*)a` = `ComponentConfig::HandleInstruction(b, c, d bytes)`, the base's without the kind's own
   /// (a container body's base call)
   HandleInstructionBase = 81,
+  /// config: `*(bool*)a` = `RunTable(b, c, d bytes)`: the table reader's handler of table `b` for the key (R6 WON
+  /// round 53: the game's frame is cfgtabgame.rs's); false when the table does not hold the key
+  RunTable = 82,
 };
 
 /// A config's members (`mConfigMap`, `mCurResourceConfig`, `mConfigParser`, `mStringParser`).
@@ -391,6 +394,8 @@ struct EeWonCfgAt {
   size_t scheme;
   /// The image filter's `mRawImage` (a SmartPtr; R6 WON round 52)
   size_t raw_image;
+  /// `ScreenContainer::mCurScreen` (borrowed; R6 WON round 53: the table reader's SCREEN setter)
+  size_t cur_screen;
 };
 
 /// `CallNamedFunction`'s arguments.

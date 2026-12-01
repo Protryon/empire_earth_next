@@ -24,7 +24,7 @@ static LINES_PARSED: AtomicI32 = AtomicI32::new(0);
 
 /// The config load's ops on the game's statics and the parse timer (WONCfgLoad.inl's CfgLoadHost; R6 WON round 52):
 /// `a` the op's argument (a `double*` for the times); None for the C++ host's.
-pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, a: isize) -> Option<isize> {
+pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, a: isize, b: isize) -> Option<isize> {
     use crate::cfgload::EeWonCfgLoadOp as L;
     if !crate::compobj::is_real_game() {
         return None;
@@ -49,6 +49,24 @@ pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, a: isize) -> Option<is
         L::ElapsedTime => time(ee_won_net::perftimer::ee_won_perf_elapsed_time()),
         L::CountedTime => time(ee_won_net::perftimer::ee_won_perf_counted_time()),
         L::PercentTime => time(ee_won_net::perftimer::ee_won_perf_percent_time()),
+        // `MSMessageBoxMsg(Window::GetDefaultWindow(), "Config Parse Time", the text, "", "", "")` (R6 WON round 53;
+        // WindowManager.cpp's MSMessageBoxMsg until then): the shell's box run modally
+        L::ParseTimeBox => {
+            use crate::cfgtabgame::narrow_text;
+            // SAFETY: the reader's `b` bytes at `a`
+            let text = unsafe { std::slice::from_raw_parts(a as *const u8, b.max(0) as usize) };
+            let t = [narrow_text(b"Config Parse Time"), narrow_text(text), narrow_text(b""), narrow_text(b"Ok")];
+            let at = |i: usize| std::ptr::addr_of!(t[i]) as isize;
+            let texts = crate::shell_msgbox::EeWonMsgBoxTexts { title: at(0), message: at(1), buttons: [at(2); 3], ok: at(3) };
+            let parent = crate::gamewin::wm_field(crate::wmobj::EeWonWmField::DefaultWindow).unwrap_or(0);
+            // SAFETY: the game's shell host; the texts live through the run
+            unsafe { crate::shell_msgbox::ee_won_msgbox_run(Some(crate::shell::ee_won_shell_game_host), parent, &texts) };
+            for g in t {
+                // SAFETY: each text's reference
+                unsafe { crate::guistrobj::gstr_release(g) };
+            }
+            0
+        }
         _ => return None,
     })
 }

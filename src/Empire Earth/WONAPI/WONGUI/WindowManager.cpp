@@ -36,7 +36,6 @@
 #include <cctype>
 #include "ee/wonapi/WONLobbyRichText.h"
 #include <stdio.h>
-#include "rust/won_gui/shell_msgbox.h"
 #include "ee/wonapi/WONLobbyMSSkinImage.h"
 using namespace WONAPI;
 // The popup stack, the modal dialog, the message loop, focus and the caches are ee_won's Rust manager (wmobj.rs,
@@ -365,7 +364,8 @@ static const EeWonCfgAt kCfgAt = {offsetof(ConfigObject, mParent), offsetof(Comp
     offsetof(ComponentConfig, mImage), offsetof(ComponentConfig, mStretchImage), offsetof(ComponentConfig, mStretchCenterImage),
     offsetof(ComponentConfig, mImageIsRawImage), offsetof(ComponentConfig, mFont), offsetof(ComponentConfig, mDescriptor.mStyle),
     offsetof(ComponentConfig, mDescriptor.mSize), offsetof(ComponentConfig, mNeedRecalcFont), offsetof(ComponentConfig, refs),
-    offsetof(ComponentConfig, params), offsetof(ComponentConfig, mColorScheme), offsetof(ComponentConfig, mRawImage)};
+    offsetof(ComponentConfig, params), offsetof(ComponentConfig, mColorScheme), offsetof(ComponentConfig, mRawImage),
+    offsetof(ScreenContainer, mCurScreen)};
 static_assert(offsetof(ComponentConfig, mHasSetHeight) == offsetof(ComponentConfig, mHasSetWidth) + 1 &&
               offsetof(ComponentConfig, mHaveInitedComponents) == offsetof(ComponentConfig, mHasSetWidth) + 2 && sizeof(EeWonCfgKind) == 4, "cfggame.rs");
 #pragma clang diagnostic pop
@@ -411,7 +411,6 @@ static intptr_t CfgLoadHost(void* inFrame, EeWonCfgLoadOp op, void* c, intptr_t 
     case O::Glue: return CFG_LOAD_CATCH(ComponentConfig::mResourceConfigTable->SafeGlueResources());
     case O::InitComponents: return CFG_LOAD_CATCH(k->InitComponents());
     case O::CaughtError: k->mConfigError = GUIString(static_cast<CfgLoadFrame*>(inFrame)->mCaught); return 0;
-    case O::ParseTimeBox: return CFG_LOAD_GV(MSMessageBoxMsg(Window::GetDefaultWindow(), GUIString("Config Parse Time"), GUIString(std::string((const char*)a, (size_t)b)), gEmptyGUIString, gEmptyGUIString, gEmptyGUIString));
     default: return 0;
     }
 }
@@ -431,204 +430,11 @@ bool ComponentConfig::ReadConfig_Unsafe(Component* component, const char* fileNa
 // The init record (type 2) that hands the configuration to InitComponent
 ComponentConfigInit::ComponentConfigInit(ComponentConfig* theConfig) : ComponentInit{2}, mConfig(theConfig) {}
 
-void CfgSkinClickSound(ComponentConfig*); // below
-// The table reader's host (R6 WON round 39): the reads, the frame and the setters of the 49 table-shaped config
-// handlers whose programs are ee_won's cfgtab.rs (ee/wonapi/WONCfgTable.inl until R6 WON round 52; won_cfgtab_test
-// compiles its frozen copy; the cases with a Rust form are cfggame.rs's). A read or setter that
-// throws is caught and kept; ComponentConfig::RunTable rethrows it after the Rust returns. Since R6 WON lobby and
-// network round 39 the value reads, commas and ends are made in Rust on the config's own object (compcfg.rs): a
-// host op's exception there is kept in mCc.
-struct CfgTabFrame {
-    ComponentConfig* mConfig; std::exception_ptr mError; CcFrame mCc;
-    int i[12]; int ni; GUIString s[2]; int ns; SmartPtr<Font> f[1]; int nf; SmartPtr<Image> m[1]; int nm;
-    Component* c[2]; int nc; SmartPtr<ChildLayoutInstructionBase> lay; SmartPtr<Sound> snd; Background bg; SelectionColor sel; WONFrame fr; SmartPtr<Cursor> cur;
-    SmartPtr<RawImage> raw; std::string rs[2]; int nrs; SmartPtr<ComponentConfig> child;
-};
-static void CfgTabFail(void* p,const uint8_t* inMsg,uintptr_t inLen,int32_t inSlot)
-{
-    CfgTabFrame& a=*static_cast<CfgTabFrame*>(p);
-    std::string aText((const char*)inMsg,inLen);
-    if(inSlot>=0) aText+=(std::string)a.s[inSlot];
-    a.mError=std::make_exception_ptr(ConfigObjectException(aText));
-}
-#define EE_CFG(T) static_cast<T*>(a.mConfig)
-#define EE_C(T) static_cast<T*>(a.mConfig->mComponent.get()) // the config kind's component (the original classes' typed copy)
-static void CfgAppend(void* v, const std::string& s) { ee_won_cfg_comp_append(v, (const uint8_t*)s.data(), s.size()); }
-// an op's statement under a guard: its exception kept in the frame, the op answering 0 with *ok cleared
-template<class F> static intptr_t CfgTabGuard(CfgTabFrame& a, bool* ok, F f)
-{
-    try { return (intptr_t)f(); } catch (...) { a.mError = std::current_exception(); *ok = false; return 0; }
-}
-#define CFG_G(...) CfgTabGuard(a, ok, [&] { return (intptr_t)(__VA_ARGS__); })
-#define CFG_GV(...) CfgTabGuard(a, ok, [&] { __VA_ARGS__; return (intptr_t)0; })
-// The compound setters' and reads' statements, one each, for their compositions in ee_won_gui cfgcomp.rs (R6 WON
-// round 34): the frame's values, the components, the layout state, the stretch and filter configs' children
-static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot); // below
-static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t z,bool* ok)
-{
-    CfgTabFrame& a=*static_cast<CfgTabFrame*>(p);
-    typedef EeWonCfgTabOp O;
-    switch(op) {
-    case O::Arg: return CfgTabArg(p,(EeWonCfgArg)x,(int32_t)y); // the frame's values and slots (cfggame.rs's ops)
-    case O::Fail: CfgTabFail(&a,(const uint8_t*)x,(uintptr_t)y,(int32_t)z); return 0;
-    case O::SafeWonButton: return CFG_G(SafeConfigGetMade(a.c[0],EeWonMadeClass::WonButton,"WONButton"));
-    case O::SafePart: return CFG_G(SafeConfigGetSkinPart(a.c[0],(const char*)x));
-    case O::PointConfigNew: return (intptr_t)new SmartPtr<ComponentConfig>(new ComponentConfig);
-    case O::PointNew: return (intptr_t)new SmartPtr<LayoutPoint>(new LayoutPoint);
-    case O::PointBind: return CFG_GV((*(SmartPtr<ComponentConfig>*)x)->SetComponent(((SmartPtr<LayoutPoint>*)y)->get()));
-    case O::PointAddConfig: return CFG_GV(EE_CFG(ContainerConfig)->AddChildToConfigMap(a.s[--a.ns],((SmartPtr<ComponentConfig>*)x)->get(),true));
-    case O::PointFree: delete (SmartPtr<LayoutPoint>*)x; return 0;
-    case O::PointConfigFree: delete (SmartPtr<ComponentConfig>*)x; return 0;
-    case O::RawStr: CfgAppend((void*)y,a.rs[x]); return 0;
-    case O::StrNarrow: CfgAppend((void*)y,(std::string)a.s[x]); return 0;
-    case O::RawFromStr: return CFG_G(new SmartPtr<RawImage>(EE_CFG(StretchImageConfig)->GetRawImageFromStr(std::string((const char*)x,(size_t)y))));
-    case O::CropRaw: return (intptr_t)new SmartPtr<RawImage>(ImageCrop(a.raw.get(),(int)x,0,(int)y,a.raw->GetHeight()));
-    case O::CropFilter: return (intptr_t)new SmartPtr<RawImage>(ImageCrop(EE_CFG(ImageFilterConfig)->mRawImage.get(),(int)x,0,(int)y,EE_CFG(ImageFilterConfig)->mRawImage->GetHeight()));
-    case O::RawFree: delete (SmartPtr<RawImage>*)x; return 0;
-    case O::StretchNew: return (intptr_t)new StretchImageConfig(EeWonCfgKind::StretchImage);
-    case O::StretchHold: return (intptr_t)new SmartPtr<StretchImageConfig>((StretchImageConfig*)x);
-    case O::StretchFree: delete (SmartPtr<StretchImageConfig>*)x; return 0;
-    case O::StretchToParent: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(GUIString(std::string((const char*)x,(size_t)y)),(StretchImageConfig*)z));
-    case O::StretchToParentS0: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(a.s[0],(StretchImageConfig*)z));
-    case O::FilterNew: return (intptr_t)new SmartPtr<ImageFilterConfig>(new ImageFilterConfig(EeWonCfgKind::ImageFilter));
-    case O::FilterToParent: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(GUIString(std::string((const char*)x,(size_t)y)),((SmartPtr<ImageFilterConfig>*)z)->get()));
-    case O::FilterToParentS0: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(a.s[0],((SmartPtr<ImageFilterConfig>*)z)->get()));
-    case O::FilterFree: delete (SmartPtr<ImageFilterConfig>*)x; return 0;
-    case O::ReadComp: return CFG_G(a.mConfig->ReadComponent());
-    case O::ReadImageHold: return CFG_G(new SmartPtr<Image>(a.mConfig->ReadImage(false)));
-    case O::FrameOfStretch: a.fr=WONStretchOf(((SmartPtr<Image>*)x)->get()); return 0;
-    case O::Comma: return CFG_GV(a.mConfig->EnsureComma());
-    case O::ReadInt: return CFG_G(a.mConfig->ReadInt());
-    case O::EndOfString: return a.mConfig->EndOfString();
-    case O::ImageFree: delete (SmartPtr<Image>*)x; return 0;
-    default: return 0;
-    }
-}
-#undef CFG_G
-#undef CFG_GV
-static void CfgTabClear(void* p)
-{
-    CfgTabFrame& a=*static_cast<CfgTabFrame*>(p);
-    a.ni=a.ns=a.nf=a.nm=a.nc=a.nrs=0; a.f[0]=NULL; a.m[0]=NULL; a.lay=NULL; a.raw=NULL;
-}
-// a host call's statements over the frame: false with the exception kept in the frame
-template<class F> static bool CfgTabTry(void* p, F f)
-{
-    CfgTabFrame& a=*static_cast<CfgTabFrame*>(p);
-    try { return f(a); } catch(...) { a.mError=std::current_exception(); return false; }
-}
-static bool CfgTabRead(void* p,EeWonCfgRead inKind)
-{
-    return CfgTabTry(p,[inKind](CfgTabFrame& a) {
-        ComponentConfig* cfg=a.mConfig;
-        switch(inKind) {
-        case EeWonCfgRead::Font: a.f[a.nf++]=cfg->ReadFont(); break;
-        case EeWonCfgRead::Image: a.m[a.nm++]=cfg->ReadImage(false); break;
-        case EeWonCfgRead::Sound: a.snd=cfg->ReadSound(); break;
-        case EeWonCfgRead::Background: a.bg=cfg->ReadBackground(); break;
-        case EeWonCfgRead::Comp: a.c[a.nc++]=cfg->ReadComponent(); break;
-        case EeWonCfgRead::Container: a.c[a.nc++]=SafeConfigGetComponent<Container*>(cfg->ReadComponent(),"Container"); break;
-        case EeWonCfgRead::Button: a.c[a.nc++]=SafeConfigGetMade(cfg->ReadComponent(),EeWonMadeClass::Button,"Button"); break;
-        case EeWonCfgRead::Scroller: a.c[a.nc++]=SafeConfigGetMade(cfg->ReadComponent(),EeWonMadeClass::Scroller,"Scroller"); break;
-        case EeWonCfgRead::MultiListArea: a.c[a.nc++]=SafeConfigGetMade(cfg->ReadComponent(),EeWonMadeClass::MultiListArea,"MultiListArea"); break;
-        case EeWonCfgRead::ScrollArea: return ee_won_cfg_comp(CfgTabOp,&a,EeWonCfgComp::ReadScrollArea);
-        case EeWonCfgRead::Frame: return ee_won_cfg_comp(CfgTabOp,&a,EeWonCfgComp::ReadFrame);
-        case EeWonCfgRead::LayoutPoint: a.c[a.nc++]=SafeConfigGetComponent<LayoutPoint*>(cfg->ReadComponent(),"LayoutPoint"); break;
-        case EeWonCfgRead::RawStr: a.rs[a.nrs++]=cfg->ReadRawString(false); break;
-        default: break; // the reads made in Rust (CfgTabPut)
-        }
-        return true;
-    });
-}
-// where a read made in Rust goes: a string slot's or the selection colour's address; the raw image's reference adopted,
-// the standard cursor's object
-static intptr_t CfgTabPut(void* p,EeWonCfgRead inKind,intptr_t v)
-{
-    CfgTabFrame& a=*static_cast<CfgTabFrame*>(p);
-    switch(inKind) {
-    case EeWonCfgRead::Word: a.ns=1; return (intptr_t)&a.s[0];
-    case EeWonCfgRead::SelColor: return (intptr_t)&a.sel;
-    case EeWonCfgRead::RawImage: a.raw=(RawImage*)CcAdopt((Image*)v).get(); return 0;
-    case EeWonCfgRead::Cursor: a.cur=WONStandardCursor((StandardCursor)v); return 0;
-    default: return (intptr_t)&a.s[a.ns++]; // Str, Flag
-    }
-}
-static const void* CfgTabText(void* p,int32_t inSlot,uint16_t* outLen,uint32_t* outUnit)
-{
-    const GUIString& s=static_cast<CfgTabFrame*>(p)->s[inSlot];
-    *outLen=s.mData->mLength; *outUnit=sizeof(wchar_t);
-    return s.mData->mText;
-}
-static void CfgTabPush(void* p,int32_t inValue) { CfgTabFrame& a=*static_cast<CfgTabFrame*>(p); a.i[a.ni++]=inValue; }
-static int32_t CfgTabPeek(void* p,int32_t inSlot) { return static_cast<CfgTabFrame*>(p)->i[inSlot]; }
-static_assert(sizeof(WONFrame) == sizeof(EeWonFrameIn) && offsetof(WONFrame, mImage) == offsetof(EeWonFrameIn, image), "cfggame.rs reads the frame as EeWonFrameIn");
-// the frame's values for the setters made in Rust (ee_won_gui cfgset.rs: those that call a widget's Rust object)
-static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot)
-{
-    CfgTabFrame& a=*static_cast<CfgTabFrame*>(p);
-    switch(inWhat) {
-    case EeWonCfgArg::Int: return a.i[inSlot];
-    case EeWonCfgArg::IntCount: return a.ni;
-    case EeWonCfgArg::StrPtr: return (intptr_t)&a.s[inSlot];
-    case EeWonCfgArg::Font: return (intptr_t)a.f[inSlot].get();
-    case EeWonCfgArg::FontCount: return a.nf;
-    case EeWonCfgArg::Image: return (intptr_t)a.m[inSlot].get();
-    case EeWonCfgArg::Comp: return (intptr_t)a.c[inSlot];
-    case EeWonCfgArg::Component: return (intptr_t)a.mConfig->mComponent.get();
-    case EeWonCfgArg::StrUnits: return (intptr_t)a.s[inSlot].mData->mText;
-    case EeWonCfgArg::StrLen: return a.s[inSlot].length();
-    case EeWonCfgArg::CompCount: return a.nc;
-    case EeWonCfgArg::Background: return (intptr_t)&a.bg;
-    case EeWonCfgArg::Frame: return (intptr_t)&a.fr;
-    case EeWonCfgArg::Sound: return (intptr_t)a.snd.get();
-    case EeWonCfgArg::Cursor: return (intptr_t)a.cur.get();
-    case EeWonCfgArg::IntsAt: return (intptr_t)a.i;
-    case EeWonCfgArg::IntCountAt: return (intptr_t)&a.ni;
-    case EeWonCfgArg::CompsAt: return (intptr_t)a.c;
-    case EeWonCfgArg::CompCountAt: return (intptr_t)&a.nc;
-    case EeWonCfgArg::LayAt: return (intptr_t)&a.lay;
-    case EeWonCfgArg::RawAt: return (intptr_t)&a.raw;
-    case EeWonCfgArg::ChildAt: return (intptr_t)&a.child;
-    }
-    return 0;
-}
-#define EE_CFG_KEY(t,n) ((EE_WON_CFG_T_##t)<<8|(n)) // a setter's number: its table's key (cfgtab.rs EE_WON_CFG_T_*) and its place
-// The setters, as each handler called them on its typed component (bools read as 0/1). Those that called an inline
-// forward to the component's Rust object are cfgset.rs's (R6 WONLobby round 27), those that ran a composition of
-// cfgcomp.rs are its (ee_won_cfg_comp_setter, R6 WON lobby and network round 39), those over the frame's slots or the
-// config's own members cfggame.rs's (R6 WON round 52): these are the rest.
-static void CfgTabSet(CfgTabFrame& a,int inSetter)
-{
-    const GUIString* s=a.s; Component* const* c=a.c;
-    switch(inSetter) {
-    case EE_CFG_KEY(BUTTON,4): a.mConfig->HandleFitText(); break;
-    case EE_CFG_KEY(SCREEN,1): EE_C(ScreenContainer)->ShowScreen(c[0],true); break;
-    case EE_CFG_KEY(COMPONENT,33): a.mConfig->SetDesiredSizeIfNecessary(); break;
-    case EE_CFG_KEY(SKIN,20): CfgSkinClickSound(a.mConfig); break;
-    case EE_CFG_KEY(FONT,0): EE_CFG(FontConfig)->SetFont(a.f[0].get()); break;
-    case EE_CFG_KEY(FONT,4): WindowManager::GetDefaultWindowManager()->SetNamedFont(s[0],a.f[0].get()); break;
-    default: break;
-    }
-}
-#undef EE_CFG_KEY
-#undef EE_CFG
-#undef EE_C
-// a setter: a composition of cfgcomp.rs over the frame (its op's exception kept in the frame), else CfgTabSet's case
-static bool CfgTabApply(void* p,int32_t inSetter)
-{
-    int r=ee_won_cfg_comp_setter(CfgTabOp,p,inSetter);
-    return r>=0 ? r!=0 : CfgTabTry(p,[inSetter](CfgTabFrame& a) { CfgTabSet(a,inSetter); return true; });
-}
-// The handler of inTable for inKey: true when the table holds the key (and the key was handled), false to ask the
-// base; a read's or setter's exception is rethrown here.
+// The table reader (R6 WON round 39): the 49 table-shaped config handlers are ee_won's cfgtab.rs programs, run
+// over the game's frame (ee_won_gui cfgtabgame.rs: its slots, reads and setters; this unit's CfgTabFrame and host
+// until R6 WON round 53; won_cfgtab_test compiles the frozen host). True when the table holds the key.
 bool ComponentConfig::RunTable(int inTable,const std::string& inKey)
-{
-    CfgTabFrame aFrame; aFrame.mConfig=this; aFrame.ni=aFrame.ns=aFrame.nf=aFrame.nm=aFrame.nc=aFrame.nrs=0;
-    EeWonCfgTabHost aHost={&aFrame,CfgTabRead,NULL,NULL,CfgTabText,CfgTabPush,CfgTabApply,CfgTabFail,CfgTabClear,CfgTabPeek,CfgTabArg,this->mCfg,&aFrame.mCc,CfgTabPut};
-    int aResult=ee_won_cfg_tab_run(&aHost,inTable,(const uint8_t*)inKey.data(),inKey.size());
-    if(aResult==1) std::rethrow_exception(aFrame.mError ? aFrame.mError : aFrame.mCc.mErr);
-    return aResult==0;
-}
+{ return CcGet<bool>(this->mCfg, CcK::RunTable, inTable, (intptr_t)inKey.data(), (intptr_t)inKey.size()); }
 // A config's instructions (R6 WONLobby round 26): its kind's tables and its bases' in the original's order
 // (ee_won_gui cfgkind.rs), walked by cfgcomp.rs (R6 WON round 34) over its three ops; a step's exception is kept and
 // rethrown here.
@@ -718,15 +524,6 @@ intptr_t CfgBodyCall(ComponentConfig* inConfig, EeWonCfgBody inBody, intptr_t a,
 // kinds' (ee_won_gui cfgkind.rs, WONCompCfg.inl).
 // A config of a kind (its kind's members made by its constructor)
 ComponentConfig* CfgNewOfKind(EeWonCfgKind inKind) { return new ComponentConfig(inKind); }
-// Grows the button to fit the largest of a comma-separated list of texts, keeping its current text (cfgbody.rs)
-void ComponentConfig::HandleFitText() { CfgBodyCall(this, EeWonCfgBody::FitText); }
-// WONSkinConfig's BUTTONCLICKSOUND: a sound read, then the click sound of the skin's template buttons and every named
-// button type
-void CfgSkinClickSound(ComponentConfig* inConfig)
-{
-    SmartPtr<Sound> sound=inConfig->ReadSound();
-    ee_won_skin_click_sound(WONSkinGlobal(),sound.get());
-}
 // ---- the media kinds' calls (their bodies cfgbody.rs's): the font (looked up again when its descriptor changed
 // and no matching font is held), set directly with its descriptor; the filter's raw image (also the current image,
 // its native image not yet built); the image (the filter's first converts a pending raw image on the default window)
@@ -760,17 +557,6 @@ void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); 
 namespace WONAPI {
 }
 
-
-// MSMessageBox::Msg, PrepareWindow and DoDialog: the box in a dialog window (style 0x59) titled and sized for it, its
-// first button focused, run modally, the window closed (shell_msgbox.rs ee_won_msgbox_run since R6 WON GUI round 36)
-int WONAPI::MSMessageBoxMsg(Window* inParent, const GUIString& inTitle, const GUIString& inMessage,
-                            const GUIString& inButton1, const GUIString& inButton2, const GUIString& inButton3)
-{
-    static const GUIString kOk("Ok");
-    // the texts (shell_msgbox.rs EeWonMsgBoxTexts): the title, the message, the three buttons, the "Ok" for none
-    intptr_t aTexts[6] = {(intptr_t)&inTitle, (intptr_t)&inMessage, (intptr_t)&inButton1, (intptr_t)&inButton2, (intptr_t)&inButton3, (intptr_t)&kOk};
-    return ee_won_msgbox_run(ee_won_shell_game_host, (intptr_t)inParent, (const EeWonMsgBoxTexts*)aTexts);
-}
 
 // ---- ComponentLifetime.cpp until R6 WON GUI round 39, Button.cpp until round 46
 // The one component host every Rust object calls a component through (compobj.rs comp()) is the Rust parts' own in

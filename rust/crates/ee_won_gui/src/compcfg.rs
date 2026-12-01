@@ -315,6 +315,8 @@ pub struct EeWonCfgAt {
     pub scheme: usize,
     /// The image filter's `mRawImage` (a SmartPtr; R6 WON round 52)
     pub raw_image: usize,
+    /// `ScreenContainer::mCurScreen` (borrowed; R6 WON round 53: the table reader's SCREEN setter)
+    pub cur_screen: usize,
 }
 
 static CFG_AT: std::sync::Mutex<Option<EeWonCfgAt>> = std::sync::Mutex::new(None);
@@ -370,7 +372,11 @@ pub struct Cx {
 }
 
 impl Cx {
-    fn op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> R<isize> {
+    /// The frame of the C++ call (the game's table reader, cfgtabgame.rs).
+    pub(crate) fn frame(&self) -> *mut c_void {
+        self.frame
+    }
+    pub(crate) fn op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> R<isize> {
         // the host's one-statement cases on the game's objects (R6 WON GUI round 48)
         if let Some(r) = crate::cfggame::cc_op(op, c, a, b, d, e, || self.call(EeWonCcOp::CompOf, c, 0, 0, 0, 0)) {
             return Ok(r);
@@ -386,7 +392,7 @@ impl Cx {
         }
     }
     /// An op that cannot throw.
-    fn call(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> isize {
+    pub(crate) fn call(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> isize {
         self.op(op, c, a, b, d, e).unwrap_or(0)
     }
     fn hold(&self, kind: EeWonCcKind, p: *mut c_void) {
@@ -2219,6 +2225,9 @@ pub enum EeWonCcCall {
     /// config: `*(bool*)a` = `ComponentConfig::HandleInstruction(b, c, d bytes)`, the base's without the kind's own
     /// (a container body's base call)
     HandleInstructionBase = 81,
+    /// config: `*(bool*)a` = `RunTable(b, c, d bytes)`: the table reader's handler of table `b` for the key (R6 WON
+    /// round 53: the game's frame is cfgtabgame.rs's); false when the table does not hold the key
+    RunTable = 82,
 }
 
 /// Where a config kind runs its own hook in the game (the original's container and media config classes'
@@ -2299,6 +2308,11 @@ pub extern "C" fn ee_won_cc_record_size(
         4 => size_of::<EeWonCcText>(),
         _ => size_of::<EeWonCcPtrOut>(),
     }
+}
+
+/// The Rust object of the C++ config `this_` (its `ConfigObject*`), NULL for none.
+pub(crate) fn obj_of(this_: isize) -> *mut EeWonCompCfg {
+    registered(&CONFIGS, this_ as *mut c_void) as *mut EeWonCompCfg
 }
 
 /// The C++ config (`ConfigObject*`) a config's Rust object belongs to.
@@ -2698,6 +2712,7 @@ unsafe fn dispatch(cx: &Cx, o: *mut c_void, call: EeWonCcCall, a: isize, b: isiz
             C::SetDesiredSize => cfg().set_desired_size(cx),
             C::PostParse => cfg().set_desired_size(cx),
             C::HandleInstruction | C::HandleInstructionBase => put(a, cfg().handle_instruction(cx, b, bytes(c, d))?),
+            C::RunTable => put(a, crate::cfgtabgame::run(cx, o, b as i32, bytes(c, d))?),
             C::GetComponentConfig => put(a, cfg().component_config(cx, &text_units(b), c != 0)?),
             C::ChildComponent => put(a, cfg().child_component(cx, txt())),
             C::ReadComponentConfig => put(a, cfg().read_component_config(cx)?),

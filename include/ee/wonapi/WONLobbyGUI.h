@@ -647,7 +647,6 @@ public:
     Component* ReadComponent();
     bool EndOfString();
     static std::string GetResourceFile(const std::string&);
-    void HandleFitText(); // a button kind's FITTEXT
 
     explicit ComponentConfig(EeWonCfgKind inKind = EeWonCfgKind::Component);
     virtual ~ComponentConfig();
