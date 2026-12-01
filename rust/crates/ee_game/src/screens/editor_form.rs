@@ -385,6 +385,23 @@ const MINI_MAP_SIZE: f32 = 169.84;
 const SCREEN_HEIGHT: f32 = 768.0;
 /// The bottom panel (`CreateBackground`).
 pub const PANEL: [f32; 4] = [0.0, 606.0, 1023.0, 767.0];
+
+/// The editor's width: the game window's (logical) width, at least the original's 1024 (issue #8). The original laid
+/// the editor out for a 1024 x 768 screen; on a wider window its controls keep their places on the left while the
+/// game view, the bottom panels and the paint areas reach the right edge (else that strip kept whatever was drawn
+/// there before: the loading screen). The unit tests' hosts are 1024 wide.
+pub(crate) fn editor_width() -> f32 {
+    #[cfg(not(test))]
+    let width = crate::screens::obj_direct::game_window_width() as f32;
+    #[cfg(test)]
+    let width = 1024.0f32;
+    width.max(1024.0)
+}
+
+/// [`PANEL`] across the editor's width.
+pub(crate) fn panel() -> [f32; 4] {
+    [PANEL[0], PANEL[1], editor_width() - 1.0, PANEL[3]]
+}
 /// The civilization builder's button's id and help string, its normal and pressed sources.
 const CIV_BUILDER_ID: u32 = 17;
 pub const EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL: u32 = 8537;
@@ -996,10 +1013,14 @@ impl EditorForm {
         let mut result = 0;
         if self.current_tab().full_view {
             result = op(h, EE_SCREENS_SEFM_OP_DRAW_FULL, [self.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 0, 0], [0; 4], r);
-        } else if let Some(clip) = ge(r).and(&ge(PANEL)) {
-            let clip = [clip.left, clip.top, clip.right, clip.bottom];
-            let panel = self.get(EE_SCREENS_SEFM_PANEL_BACKGROUND);
-            op(h, EE_SCREENS_SEFM_OP_DRAW_PANEL, [panel, self.shell, PANEL.as_ptr() as usize], [0; 4], clip);
+        } else {
+            // (the panel's rectangle is its tiles' too: the tiling stops at its right edge)
+            let wide = panel();
+            if let Some(clip) = ge(r).and(&ge(wide)) {
+                let clip = [clip.left, clip.top, clip.right, clip.bottom];
+                let panel = self.get(EE_SCREENS_SEFM_PANEL_BACKGROUND);
+                op(h, EE_SCREENS_SEFM_OP_DRAW_PANEL, [panel, self.shell, wide.as_ptr() as usize], [0; 4], clip);
+            }
         }
         self.group_call(h, EE_SCREENS_SEFM_GROUP_DRAW, r);
         result
