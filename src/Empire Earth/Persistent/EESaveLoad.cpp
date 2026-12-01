@@ -421,7 +421,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PchClassIndex: return USingleton<EECalamityManager>::GetInstance()->GetCalamityClassIndex(CL->mClass, *(long*)a[0]);
     case O::PchVerifyClassIndex: ESVerify(__FILE__, 349, "EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)");   // the original assert text
         break;
-    case O::PchGetTarget: return CL->GetTargetUnit(*(EEUnit**)a[0]);
+    case O::PchGetTarget: return (*(EEUnit**)a[0] = CL->mTargetUnit) != NULL;
     case O::PchContagionSave: return gWorld.GetContagionManager()->Save((unsigned long)a[0], (unsigned long)a[1], CAFILE);
     // (EECore9OpC) The save and load bodies' C++ calls and members (EEGraphics.cpp's chain: EECore9OpB's default): one statement each
     case O::PfReadULong: return FILE_.Read(*(unsigned long*)a[0]);

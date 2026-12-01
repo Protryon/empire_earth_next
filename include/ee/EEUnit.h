@@ -79,7 +79,6 @@ public:
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);   // 0x23be43 (EEPlayer::Save; provisional name)
     // the improvement button's help text (EEUIBUpgrade 0x256c83; provisional names)
     void GetImprovementName(UWideString& outName, long inImprovement) { this->mImprovement.GetName(this->mUnitClass, inImprovement, outName); }
-    void GetImprovementGainText(UWideString& outText, long inImprovement, long inLevel) { this->mImprovement.GetGainText(this, inLevel, inImprovement, outText); }
     // inline: EEUGAttackUnit::EvaluateCondition keeps it in a temporary across the GetLineOfSight call (0x21dce8)
     float GetRange() const { return this->mRange; }
     float GetScale() const { return this->mScale; }  // inline (EESGUnitSorter::Compare loads both operands)
@@ -105,9 +104,6 @@ typedef EEUnitClassUpgrade EEUnitStats;
 // EEGraphicObject.h; the typedef is at the top of this header)
 
 #include "ee/RTSUnit.h"                // RTSUnitLink, RTSUnit (the RTS layer's header since R5a.6)
-
-// a tile Rust hands back packed (x in the low 32 bits, y in the high: FindAreaTile)
-inline EETileCoordinate EEUnpackTile(int64_t inPacked) { return EETileCoordinate((long)(int32_t)(uint32_t)inPacked, (long)(int32_t)(uint32_t)((uint64_t)inPacked >> 32)); }
 
 // RTSUnit's plain members (mTileX, mTileY, mUnitID, mIsQueuedForDelete, mIsEditorSelected, mIsNodeFreed, mIsValid,
 // with mTileNode, mNext, mPrevious, mTile, mPlayer before them, the port's mObjectKind and mInUnitStore) are the Rust
@@ -278,9 +274,6 @@ public:
     void SetLauncherClass(EEUnitClass* inClass) { if (this->mLauncherClass != inClass) this->mLauncherClass = inClass; }
     void SetHeight(float inHeight) { if (this->mHeight != inHeight) this->mHeight = inHeight; }  // inline (provisional name)
     void SetIsDeletable(bool inValue) { if (this->mIsDeletable != inValue) this->mIsDeletable = inValue; }  // inline (contagion functors) (provisional name)
-    // inline (the fire functor damages a unit only when it is its own outermost carrier) (provisional name)
-    // inline (provisional name; Update 0xb0a60, with GetPlayerNumber)
-    bool IsCarried() const { return this->mPreviousPart != NULL || this->mNextPart != NULL; }
     // inline (EEUCLandTransport::BadlyHurt 0x217017: const operator[], `lea; mov [eax]`) (provisional name)
     EEComplexUnit* GetCargo(unsigned long inIndex) const { return this->mCargo.mData[inIndex]; }
     bool CanTake(EEComplexUnit* inCargo, unsigned long inValue) { return this->mResourceType == kResourceAny || this->mResourceType == inValue ? true : false; }    // 0x1f6a1a (mU38 is 1 or inValue) (provisional name)
@@ -298,7 +291,6 @@ public:
     // body not reconstructed yet, so declared out of line here provisional name (meteor storm)
     float GetMaxVelocity();
     void SetFlightTime(long inValue) { if (this->mFlightTime != inValue) this->mFlightTime = inValue; }  // inline (meteor storm 0xb29ac)
-    void SetOpenFraction(float inValue) { if (this->mOpenFraction != inValue) this->mOpenFraction = inValue; }  // inline (logic bomb 0xb251d)
     // inline (COMDAT 0xb3976, first emitted by EECCTeleport.cpp) (provisional name)
     void Set2DPosition(const U2DPoint<float>& inPoint) { if (this->mU0DC != inPoint) this->mU0DC = inPoint; }
     // time warp (provisional names)
@@ -332,11 +324,6 @@ public:
     // 0x1fb18f: Init (provisional name; types inferred)
     void Init(EEUnitClass* inClass, const GETransformation& inPlacement,
                          EEPlayer* inPlayer, unsigned long inGoalQueueCount);
-    bool IsCloaked() { return this->mCloaked > 0; }                       // 0x1fa96c: mCloaked != 0 (provisional name)
-    // inline: mIsCloaked only counts while mIsCloakable is set (SetCloakableChain clears both). EEUGCastCalamity::EvaluateCondition 0x621133 reads it
-    // as `cmp byte [+0x345],0; je; mov al,[+0x346]; test al,al` (the result in al after the caller tests mIsCloakable itself);
-    // the same ternary is spelled out at ~20 sites (provisional name)
-    bool GetIsCloaked() const { return this->mIsCloakable ? this->mIsCloaked : false; }
     // 0x269137 (in EEUIFMGMainGroup.cpp after its first user Update, called out of line: defined there):
     // mCitizenBuildQueue[inIndex] (provisional name)
     EEUnit* GetCitizenBuildTarget(unsigned long inIndex) { return this->mCitizenBuildQueue.mData[inIndex]; }
@@ -468,8 +455,7 @@ public:
     void UpdateDone(EEComplexUnit*) {}   // 0x157269 (empty, `ret 4`; ICF-folded; the last call of EEUCSpaceship::Update)
     // The kinds' bodies (the EEUC* classes' members until R5b.4 round 32: EEUnitClassAir, -Buildings,
     // -Transports, -Shots, -People and -Ground.cpp); the overrides' run behind the dispatchers
-    bool IsSidePart(EEComplexUnit* inGate) { return inGate->mNextPart == NULL && inGate->mPreviousPart != NULL || this->IsMiddlePart(inGate); }    // the gate's (EEAIAStarBoundedPathGoalModifiers.cpp)
-    bool IsMiddlePart(EEComplexUnit* inGate) { return inGate->mNextPart != NULL && inGate->mNextPart->mNextPart == NULL && inGate->mPreviousPart != NULL; }   // second to last with a part before it
+    bool IsSidePart(EEComplexUnit* inGate) { return inGate->mNextPart == NULL && inGate->mPreviousPart != NULL || inGate->mNextPart != NULL && inGate->mNextPart->mNextPart == NULL && inGate->mPreviousPart != NULL; }    // the gate's (EEAIAStarBoundedPathGoalModifiers.cpp)
 
     // inline (EEContagionFunctor::CanInfect 0xb66ff loads both before the virtual call)
     unsigned long GetCategory() const { return this->mCategory; }

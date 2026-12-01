@@ -106,10 +106,10 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxSetHitPoints: CX->SetHitPoints((long)a[0]);
         break;
-    case O::CxSetOpenFraction: CX->SetOpenFraction(f[0]);
+    case O::CxSetOpenFraction: CX->mOpenFraction = f[0];
         break;
     case O::CxGetEffect: return ee_units_cu_body(EE_UNITS_CU_DO_GET_EFFECT, CX, (long)a[0], (int64_t)(uintptr_t)(EEGraphicEffect**)a[1], 0) != 0;
-    case O::CxIsCarried: return CX->IsCarried();
+    case O::CxIsCarried: return CX->mPreviousPart != NULL || CX->mNextPart != NULL;
     case O::CxOutermostCarrier: return P64((EEComplexUnit*)ee_units_cu_outermost_carrier(CX));
     case O::CxWaypointCount: return (int64_t)CX->mWaypoints.size();
     case O::CxNextWaypoint: return ee_units_waypoints_next((uint64_t)(uintptr_t)CX);

@@ -260,7 +260,7 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     case EE_UNITS_PLAYER_X_GOAL_PATROL_GROUP: return (int64_t)(uintptr_t)EEPlayerPtr<EEUGRust>(a[0])->GetPatrolGroup();
     case EE_UNITS_PLAYER_X_GOAL_SET_PATROL: EEPlayerPtr<EEUGRust>(a[0])->SetPatrolGroup(EEPlayerPtr<EEPPatrolGroup>(a[1]));
         return 0;
-    case EE_UNITS_PLAYER_X_FIND_AREA_TILE: return EEPlayerPackPoint(EEUnpackTile(ee_units_unit_call(EE_UNITS_VC_FIND_AREA_TILE, theComplex, 1, 1, 0, 0)));
+    case EE_UNITS_PLAYER_X_FIND_AREA_TILE: { uint64_t theTile = (uint64_t)ee_units_unit_call(EE_UNITS_VC_FIND_AREA_TILE, theComplex, 1, 1, 0, 0); return (int64_t)(theTile << 32 | theTile >> 32); }   // (x, y) swapped
     case EE_UNITS_PLAYER_X_LAST_FLOOR_X: return UMFloor(theComplex->mLastMapPosition.GetX());
     case EE_UNITS_PLAYER_X_LAST_FLOOR_Y: return UMFloor(theComplex->mLastMapPosition.GetY());
     }

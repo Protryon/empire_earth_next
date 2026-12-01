@@ -42,10 +42,7 @@ public:
 
     // 0xad267: stops mSound (provisional name)
     void Reset();
-    // 0xad5fc: mTargetUnit (0 and false if none)
-    bool GetTargetUnit(EEUnit*& outUnit) { return (outUnit = this->mTargetUnit) != NULL; }
     // out of line in another unit (0xdfd80; EECalamity.cpp calls it): stops mSecondarySound (provisional name)
-    float GetTimeAlive() const { return this->mTimeAlive; }  // inline (compared as an FP value, not a memory operand)
 
     // +0x04 mRectangle, +0x14 mTargetLocation, +0x20 mShakeLocation: the record's (EeCalamityLinks)
     std::vector<long> mEffectGeneration;    // +0x2c six entries (key "EffectGenerationStringID")
