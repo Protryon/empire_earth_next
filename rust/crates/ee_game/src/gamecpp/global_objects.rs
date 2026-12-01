@@ -258,10 +258,9 @@ struct GamePreferencesM {
     mSettings: GameSettingsM,
 }
 
-/// `EEPathManager`'s first members: the vtable pointer, the Rust manager, the region size.
+/// `EEPathManager`'s first members: the Rust manager, the region size (no vtable since game core round 25).
 #[repr(C)]
 struct PathManagerM {
-    vptr: *const c_void,
     mRust: *mut c_void,
     mLC8: core::ffi::c_long,
 }
