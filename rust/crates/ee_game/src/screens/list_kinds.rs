@@ -130,36 +130,127 @@ pub(crate) fn form_virt(
     b: isize,
     f: *mut f32,
 ) -> Option<isize> {
-    use ee_ui::formobj::{EeUiFormKind as K, EeUiFormSlot as S};
-    extern "C" {
-        fn ee_screenscpp_form_kind(form: *mut c_void, kind: K, slot: S, a: i64, b: i64, f: *mut f32) -> i64;
+    use ee_ui::formobj::EeUiFormKind as K;
+    match kind {
+        K::MainGame => main_game_slot(form, slot),
+        K::ScenarioEditor => crate::screens::editor_form_ffi::editor_slot(form, slot, f),
+        K::Shell => shell_form_slot(form, slot, a, b, f),
+        K::Plain => None,
     }
-    if kind == K::MainGame {
-        return main_game_slot(form, slot);
-    }
-    let over = match kind {
-        K::MainGame => matches!(
-            slot,
-            S::Activate
-                | S::Deactivate
-                | S::SetHelpTextPopupLocation
-                | S::UpdateKeyboard
-                | S::UpdateMouse
-                | S::Close
-                | S::CopyData
-                | S::DrawPolygons
-                | S::Open
-                | S::Destroy
-        ),
-        K::ScenarioEditor => matches!(
-            slot,
-            S::UpdateKeyboard | S::Open | S::DrawBackground | S::Close | S::CopyData | S::UpdateMouse | S::Destroy
-        ),
-        K::Shell => true,
-        K::Plain => false,
+}
+
+/// A rectangle in `UIF4`'s order (bottom, left, right, top) as the shells' (left, top, right, bottom), and back.
+fn shell_rect(f: &[f32; 4]) -> [f32; 4] {
+    [f[1], f[3], f[2], f[0]]
+}
+fn uif4_rect(f: &[f32; 4]) -> [f32; 4] {
+    [f[3], f[0], f[2], f[1]]
+}
+
+/// The shell virtual of a form slot, and whether its arguments are a rectangle (`None`: no shell virtual).
+fn shell_form_virtual(slot: ee_ui::formobj::EeUiFormSlot) -> Option<(u32, bool)> {
+    use crate::screens::shells as sh;
+    use ee_ui::formobj::EeUiFormSlot as S;
+    Some(match slot {
+        S::Activate => (sh::EE_SCREENS_SV_ACTIVATE, false),
+        S::Deactivate => (sh::EE_SCREENS_SV_DEACTIVATE, false),
+        S::DrawBackground => (sh::EE_SCREENS_SV_DRAW_BACKGROUND, true),
+        S::RelayoutForm => (sh::EE_SCREENS_SV_RELAYOUT, true),
+        S::SetHelpTextPopupLocation => (sh::EE_SCREENS_SV_HELP_POPUP, false),
+        S::UpdateKeyboard => (sh::EE_SCREENS_SV_UPDATE_KEYBOARD, false),
+        S::UpdateMouse => (sh::EE_SCREENS_SV_UPDATE_MOUSE, false),
+        S::UpdateTranslatedKey => (sh::EE_SCREENS_SV_TRANSLATED_KEY, false),
+        S::Close => (sh::EE_SCREENS_SV_CLOSE, false),
+        S::CopyData => (sh::EE_SCREENS_SV_COPY_DATA, false),
+        S::DrawPolygons => (sh::EE_SCREENS_SV_DRAW_POLYGONS, false),
+        S::DrawText => (sh::EE_SCREENS_SV_DRAW_TEXT, false),
+        S::Open => (sh::EE_SCREENS_SV_OPEN, false),
+        S::SetRectangle => (sh::EE_SCREENS_SV_SET_RECTANGLE, true),
+        S::Destroy => return None,
+    })
+}
+
+/// The members that return nothing (their results read 0).
+fn form_slot_void(slot: ee_ui::formobj::EeUiFormSlot) -> bool {
+    use ee_ui::formobj::EeUiFormSlot as S;
+    matches!(
+        slot,
+        S::Activate
+            | S::Deactivate
+            | S::RelayoutForm
+            | S::SetHelpTextPopupLocation
+            | S::Close
+            | S::Open
+            | S::SetRectangle
+    )
+}
+
+/// A shell form's (`EEUIShellForm`) members: the kind's override when its mask has the slot, else `None` (UIForm's
+/// runs); its destructor body frees the kind (LLE/UI round 11: once EEUserInterface.cpp's form kind host).
+#[cfg(not(test))]
+fn shell_form_slot(
+    form: *mut c_void,
+    slot: ee_ui::formobj::EeUiFormSlot,
+    a: isize,
+    b: isize,
+    f: *mut f32,
+) -> Option<isize> {
+    use crate::screens::shells_ffi::{free_at, virt_of_f};
+    use ee_ui::formobj::EeUiFormSlot as S;
+    let Some((v, rect)) = shell_form_virtual(slot) else {
+        free_at(form);
+        return Some(0);
     };
-    // SAFETY: the live form of the kind's class; f four live floats (ee_ui_form_virtual's)
-    over.then(|| unsafe { ee_screenscpp_form_kind(form, kind, slot, a as i64, b as i64, f) } as isize)
+    // SAFETY: ee_ui_form_virtual's four live floats
+    let g = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3)] };
+    let mut v4 = if rect { shell_rect(&g) } else { [0.0; 4] };
+    let b = if slot == S::UpdateTranslatedKey { b as i16 as i64 } else { b as i64 };
+    let r = virt_of_f(form, v, a as i64, b, &mut v4)?;
+    Some(if form_slot_void(slot) { 0 } else { r as core::ffi::c_long as isize })
+}
+
+/// The form slot of a shell virtual (the inverse of [`shell_form_virtual`]).
+fn shell_form_slot_of(v: u32) -> Option<(ee_ui::formobj::EeUiFormSlot, bool)> {
+    use ee_ui::formobj::EeUiFormSlot as S;
+    (0..=13u32)
+        .map(|i| {
+            // SAFETY: 0..=13 are EeUiFormSlot's values below Destroy
+            unsafe { core::mem::transmute::<u32, S>(i) }
+        })
+        .find_map(|s| shell_form_virtual(s).filter(|&(x, _)| x == v).map(|(_, rect)| (s, rect)))
+}
+
+/// A shell form's base class member (`UIForm::`'s body; the kind's base call): `f` a rectangle as the shells'.
+pub(crate) fn shell_form_base(form: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
+    use ee_ui::formobj::EeUiFormSlot as S;
+    let Some((slot, rect)) = shell_form_slot_of(v) else { return 0 };
+    let o = ee_ui::direct::find(ee_ui::direct::Kind::Form, form) as *const ee_ui::formobj::EeUiForm;
+    if o.is_null() {
+        return 0;
+    }
+    let mut g = if rect { uif4_rect(f) } else { [0.0; 4] };
+    let b = if slot == S::UpdateTranslatedKey { b as i16 as isize } else { b as isize };
+    // SAFETY: the live form's Rust object; four floats
+    let r = unsafe { ee_ui::formobj::ee_ui_form_base(o, slot, a as isize, b, g.as_mut_ptr()) };
+    if form_slot_void(slot) {
+        0
+    } else if slot == S::UpdateTranslatedKey {
+        r as i64
+    } else {
+        r as core::ffi::c_long as i64
+    }
+}
+
+/// A shell form's own member (through its kind: the shell's override, else UIForm's).
+pub(crate) fn shell_form_self(form: *mut c_void, v: u32) -> i64 {
+    let Some((slot, _)) = shell_form_slot_of(v) else { return 0 };
+    // SAFETY: the live form; no floats
+    let r = unsafe { ee_ui::formobj::ee_ui_form_virtual(form, slot, 0, 0, core::ptr::null_mut()) };
+    if form_slot_void(slot) {
+        0
+    } else {
+        r as core::ffi::c_long as i64
+    }
 }
 
 /// The game's control kinds' overrides (LLE/UI round 10: `UIRadioButton::Check`/`UnCheck`, `UIComboBox::ChangeSelection`,

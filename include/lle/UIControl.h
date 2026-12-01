@@ -109,7 +109,11 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     // the shared keys and mouse buttons: a Rust record of ISEntity pointers by EeUiKey (ee_ui lle_control.rs; once
     // the 24 key statics here, UIForm's Tab and Shift and UIManager's mouse buttons and wheel)
     static ISEntity*& Key(EeUiKey inKey) { return *reinterpret_cast<ISEntity**>(ee_ui_key_slot(inKey)); }
-    virtual ~UIControl() { ee_ui_control_destruct(this); }
+    // every class's part by the kind, the most derived first, then the base's (ee_ui lle_control.rs): no class below
+    // has a destructor of its own (LLE/UI round 11: the family has no vtable), so a delete through any pointer type is
+    // the whole object's; the deallocation is unsized (the object may be a subclass)
+    ~UIControl() { ee_ui_control_destruct(this); }
+    static void operator delete(void* inObject) { ::operator delete(inObject); }
     // Creates a shown, dirty control with a transparent black background and its two rhombi; the first one looks up
     // the shared UI keys (ee_ui lle_control.rs, controlobj.rs)
     UIControl(unsigned long inType, unsigned long inId, const GERectangle& inRectangle, UIForm* inForm,
@@ -143,6 +147,9 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     intptr_t Slot(EeUiControlSlot inSlot, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_control_slot(const_cast<UIControl*>(this), inSlot, a, b, f); }
     intptr_t BaseSlot(EeUiControlKind inBase, EeUiControlSlot inSlot, intptr_t a = 0, intptr_t b = 0, float* f = NULL) { return ee_ui_control_base_slot(this, inBase, inSlot, a, b, f); }
 };
+
+// dynamic_cast's answer by the control's kind (the family has no vtable): inControl as a T when it is a inKind
+template <class T> T* UIAs(UIControl* inControl, EeUiControlKind inKind) { return ee_ui_control_is(inControl, inKind) ? static_cast<T*>(inControl) : NULL; }
 
 #include "platform/PlatString.h"   // GetMultiByteChar
 

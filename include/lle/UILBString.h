@@ -17,12 +17,8 @@ public:
                EeUiListKind inKind = EeUiListKind::String)
         : UIListBox<UWideString>(inId, inData, inFont->GetHeight() + 1, inAutoSelect, inRectangle, inForm, inIndex,
                                  inBorderThickness, inKind),
-          mText(new GEText(inFont)), mCopiedText(new GEText(inFont)) {}
-    ~UILBString()
-    {
-        delete this->mText;
-        delete this->mCopiedText;
-    }
+          mText(static_cast<GEText*>(ee_ui_list_new_text(this->mRust, inFont))),
+          mCopiedText(static_cast<GEText*>(ee_ui_list_new_text(this->mRust, inFont))) {}
     GEText* GetGEText() const { return this->mText; }  // ICF-folded (0x1005966a)
     GEText* mText;                          // +0x134
     GEText* mCopiedText;                    // +0x138 drawing

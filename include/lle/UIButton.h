@@ -23,7 +23,6 @@ public:
              const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
         : UIControl(kControlTypeButton, inId, inRectangle, inForm, inIndex, inBorderThickness, 1),
           mRust(ee_ui_button_new(this, ee_ui_button_host, inNormalBitmap, inFocusedBitmap, inPressedBitmap)) { this->mControlKind = EeUiControlKind::Button; }
-    virtual ~UIButton() { ee_ui_button_free(this->mRust); }
     GE2DPoint GetBitmapLocation() const { return UIOut(ee_ui_button_call, this->mRust, EeUiButtonCall::BitmapLocation, (intptr_t)0, (intptr_t)0).Point(); }
     unsigned long GetState() const { return (unsigned long)this->Call(EeUiButtonCall::State); } // UIButtonState
     GEText* GetGEText() { return (GEText*)this->Call(EeUiButtonCall::Text); }

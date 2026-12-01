@@ -85,7 +85,6 @@ public:
         this->CheckScrollBar();
         ee_ui_list_set_kind(this->mRust, inKind);
     }
-    ~UIListBox() { ee_ui_list_free(this->mRust); }
     void AppendLine(const T& inLine) { ee_ui_list_append(this->mRust, &inLine); }
     void AppendStringArray(std::vector<T>& inLines) { this->ListVirt(EeUiListSlot::AppendStringArray, (intptr_t)inLines.data(), inLines.size(), (intptr_t)&inLines); }
     void ChangeSelectionIndex(unsigned long inIndex, bool inFireEvent, bool inScrollTo)

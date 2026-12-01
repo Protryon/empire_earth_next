@@ -125,6 +125,8 @@ pub enum EeWonFrontCall {
     MuaCancel,
     /// EEUIEWNSSCancel::ProcessEvent.
     SsCancel,
+    /// EEUICWonNetStatBox's destructor body (its text; LLE/UI round 11).
+    StatDestruct,
 }
 
 /// The host's ops: one C++ statement each. Controls are `UIControl*` (a form's `GetControl`), texts given are
@@ -433,6 +435,8 @@ pub enum EeWonFrontOp {
     StatLineSetText,
     /// `AppendLine(the refresh's line)`.
     StatAppendLine,
+    /// The games box's three labels destroyed (`a` the box: the destructor's members; LLE/UI round 11).
+    GamesLabelsFree,
 }
 
 use crate::records::{EeWonFrontGamesFields, EeWonFrontRoomsFields, EeWonFrontStatFields};
@@ -1340,6 +1344,7 @@ fn call(c: EeWonFrontCall, obj: isize, a: isize) -> isize {
         C::GamesDestruct => {
             h(Op::TextDelete, h(Op::GamesCopiedOf, obj, 0, 0), 0, 0);
             h(Op::TextDelete, h(Op::GamesTextOf, obj, 0, 0), 0, 0);
+            h(Op::GamesLabelsFree, obj, 0, 0);
             0
         }
         C::GamesCopyData => copy_data(Op::GamesBaseCopyData, Op::GamesCopyText, obj),
@@ -1358,6 +1363,10 @@ fn call(c: EeWonFrontCall, obj: isize, a: isize) -> isize {
         C::StatConstruct => {
             h(Op::StatSetRowHeight, obj, a, 0);
             h(Op::StatSetText, obj, a, 0);
+            0
+        }
+        C::StatDestruct => {
+            h(Op::TextDelete, h(Op::StatTextOf, obj, 0, 0), 0, 0);
             0
         }
         C::StatCopyData => stat_copy_data(obj),

@@ -116,7 +116,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::UserName: return FrontBytes(WONAPI::WStringToString(WonNetUser()->GetName()).c_str(), c);
     case Op::RoomName: { std::wstring aName; ee_won_wonnet_call(gWonNet, EeWonNetCall::RoomName, (intptr_t)&aName, 0, 0); return FrontBytes(WONAPI::WStringToString(aName).c_str(), c); }
     case Op::RoomListChanged: return ee_won_wonnet_call(gWonNet, EeWonNetCall::RoomListChanged, 0, 0, 0) != 0;
-    case Op::UpdateRoomList: ee_won_wonnet_call(gWonNet, EeWonNetCall::UpdateRoomList, (intptr_t)dynamic_cast<R*>((UIControl*)a), (intptr_t)dynamic_cast<UITextLabel*>((UIControl*)b), (intptr_t)dynamic_cast<UITextLabel*>((UIControl*)c)); return 0;
+    case Op::UpdateRoomList: ee_won_wonnet_call(gWonNet, EeWonNetCall::UpdateRoomList, (intptr_t)static_cast<R*>((UIControl*)a), (intptr_t)static_cast<UITextLabel*>((UIControl*)b), (intptr_t)static_cast<UITextLabel*>((UIControl*)c)); return 0;
     case Op::JoinRoom: ee_won_wonnet_call(gWonNet, EeWonNetCall::JoinRoom, a, 0, 0); return 0;
     case Op::OpenUpdateAccount: ee_won_wonnet_call(gWonNet, EeWonNetCall::OpenUpdateAccount, 0, 0, 0); return 0;
     case Op::ConnectToLobby: ee_won_wonnet_call(gWonNet, EeWonNetCall::ConnectToLobby, 0, 0, 0); return 0;
@@ -146,6 +146,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::GamesSelectedBlack: ((G*)a)->GetSelectedBackground()->SetColor(GEColor(0.0f, 0.0f, 0.0f)); return 0;
     case Op::GamesFocusBlack: ((G*)a)->SetFocusedRectColor(GEColor(0.0f, 0.0f, 0.0f)); return 0;
     case Op::GamesLabelSet: FrontGamesLabel((G*)a, b) = UWideString((const char*)c); return 0;
+    case Op::GamesLabelsFree: for (intptr_t i = 0; i < 3; i++) FrontGamesLabel((G*)a, i).~UWideString(); return 0;
     case Op::GamesTextSetLabel: ((G*)a)->mCopiedText->SetText(FrontGamesLabel((G*)a, b)); return 0;
     case Op::GamesWidthGet: *(float*)c = FrontGamesWidth((G*)a, b); return 0;
     case Op::GamesWidthSet: FrontGamesWidth((G*)a, b) = *(const float*)c; return 0;

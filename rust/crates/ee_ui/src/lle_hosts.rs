@@ -588,7 +588,7 @@ pub unsafe extern "C" fn ee_ui_status_bar_host(
     f: *mut f32,
 ) -> isize {
     // SAFETY: the contract
-    unsafe { chain(&[base, media, status], o, op, a, b, c, d, f) }
+    unsafe { chain(&[base, media], o, op, a, b, c, d, f) }
 }
 
 /// UITextLabel's host.
@@ -872,7 +872,7 @@ unsafe fn hotkey_get_entity(key: isize, entity: *mut *mut c_void) -> isize {
 /// classes' only member, `URust`), so the C++ that draws them or calls their members reads them as its classes. Each
 /// is freed by the op that pairs with its maker, never by a C++ `delete`.
 #[cfg(not(any(test, feature = "no_cpp")))]
-pub(crate) mod ge {
+pub mod ge {
     use core::ffi::c_void;
 
     use ee_render::ge::game_hosts::{ee_ge_game_prim_new, ee_ge_game_prim_new_line, ee_ge_game_text_new};
@@ -902,12 +902,12 @@ pub(crate) mod ge {
         }
     }
     /// `new GERhombus`.
-    pub(crate) fn rhombus_new() -> usize {
+    pub fn rhombus_new() -> usize {
         // SAFETY: the game's vertex host; the shell lives until rhombus_delete
         make(|o| unsafe { ee_ge_game_prim_new(o, EeGePrimKind::Rhombus) }) as usize
     }
     /// `new GELine`.
-    pub(crate) fn line_new() -> usize {
+    pub fn line_new() -> usize {
         // SAFETY: as rhombus_new's
         make(|o| unsafe { ee_ge_game_prim_new(o, EeGePrimKind::Line) }) as usize
     }
@@ -930,9 +930,22 @@ pub(crate) mod ge {
     ///
     /// # Safety
     /// As [`free`]'s.
-    pub(crate) unsafe fn prim_delete(p: usize) {
+    pub unsafe fn prim_delete(p: usize) {
         // SAFETY: the contract
         unsafe { free::<EeGePrim>(p as isize, ee_ge_prim_destroy) }
+    }
+    /// `new GEText(font)`.
+    pub fn text_new(font: *mut c_void) -> usize {
+        // SAFETY: the game's text host; the shell lives until text_free
+        make(|o| unsafe { ee_ge_game_text_new(o, font) }) as usize
+    }
+    /// `delete` of a text.
+    ///
+    /// # Safety
+    /// As [`free`]'s.
+    pub unsafe fn text_free(p: usize) {
+        // SAFETY: the contract
+        unsafe { free::<EeGeText>(p as isize, ee_ge_text_destroy) }
     }
     macro_rules! ops {
         ($( $(#[$m:meta])* $name:ident => |$a:ident| $x:expr; )*) => {$(
@@ -963,6 +976,23 @@ pub(crate) mod ge {
         /// `delete` of a text `a`.
         text_delete => |a| { free::<EeGeText>(a, ee_ge_text_destroy); 0 };
     }
+}
+
+/// The GE shells the game's records hold (ee_game: the mini map's lines): [`ge`]'s, none without the C++ game.
+pub mod ge_game {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    pub use super::ge::{line_new, prim_delete};
+    /// No line without the C++ game.
+    #[cfg(any(test, feature = "no_cpp"))]
+    pub fn line_new() -> usize {
+        0
+    }
+    /// Nothing to free without the C++ game.
+    ///
+    /// # Safety
+    /// None (the game's contract: `p` a shell [`line_new`] made).
+    #[cfg(any(test, feature = "no_cpp"))]
+    pub unsafe fn prim_delete(_p: usize) {}
 }
 
 /// The input system's devices and entities (ee_base's: `gISKeyboard`, `gISMouse`, `ISEntity`), which the toolkit's

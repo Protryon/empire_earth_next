@@ -1604,13 +1604,6 @@ static_assert(sizeof(EEUIFSEBrushGroup) == sizeof(EeScreensSeBrushGroup) &&
               "editor_seplx.rs's brush group");
 extern bool gSightUpdatesEnabled;
 
-// Draws the full-view background or the bottom panel, then the current tab group; returns the full view's result
-long EEUIFScenarioEditor::DrawBackground(const GERectangle& inRectangle)
-{
-    float theRectangle[4] = {inRectangle.GetLeft(), inRectangle.GetTop(), inRectangle.GetRight(), inRectangle.GetBottom()};
-    return ee_screens_sefm_call(this->mRust, EE_SCREENS_SEFM_DRAW_BACKGROUND, 0, NULL, theRectangle);
-}
-
 // Sets the editor's game view rectangle and disables the current tab group while the UI is hidden
 void EEUIFScenarioEditor::SetGameView(const GERectangle& inRectangle, bool inIsUIHidden)
 {

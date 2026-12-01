@@ -372,13 +372,6 @@ EEUICCommandUnits::EEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigne
     }
 }
 
-EEUICCommandUnits::~EEUICCommandUnits()
-{
-    if (this->mRotateAction != NULL)
-        this->mRotateAction->Dereference();
-    ee_screens_cu_destroy((uintptr_t)this);
-}
-
 // The class's own ops (the arrow's draw, the ground point, the pick, the group's centre, the click: the old RustOp)
 // are command_units_ops.rs' over the one-statement shims below (UI lane round 11)
 #define CU(c) static_cast<EEUICCommandUnits*>((EEUIRustControl*)(c))
@@ -1139,7 +1132,6 @@ extern "C" void ee_screenscpp_mfb_unit_hack_delete(uintptr_t inForm) { delete st
 // EEUIFMGAttribute). The main game form's attribute button: 0x26783d..0x267ad9 (ctor, ??_G, dtor, CopyData,
 // DrawTextA, GetIconRectangle; EEUIFMGErrorLog's ctor at 0x267ad9). Unit flags: the exe module set.
 // Destroys the attribute button and its level text
-EEUIFMGAttribute::~EEUIFMGAttribute() { delete static_cast<GEText*>(this->mLevelText); }
 
 // the Rust bodies' shims (ee_screens hud_more.rs: the constructor's level text, CopyData, DrawTextA)
 #define ATT(a) reinterpret_cast<EEUIFMGAttribute*>(a)
@@ -1321,7 +1313,6 @@ extern "C" void ee_screenscpp_sba_bitmap140_dereference(uintptr_t inBar) { stati
 extern "C" void ee_screenscpp_sba_bitmap144_dereference(uintptr_t inBar) { static_cast<GEBitmap*>(SBA(inBar)->mBitmap144)->Dereference(); }
 extern "C" void ee_screenscpp_sba_count_delete(uintptr_t inBar) { delete static_cast<GEText*>(SBA(inBar)->mCount); }
 extern "C" int64_t ee_screenscpp_sba_icon_copy_data(uintptr_t inBar) { return static_cast<UIBitmap*>(SBA(inBar)->mIcon)->CopyData(); }
-extern "C" int64_t ee_screenscpp_sba_icon_draw_polygons(uintptr_t inBar) { return static_cast<UIBitmap*>(SBA(inBar)->mIcon)->DrawPolygons(); }
 extern "C" int64_t ee_screenscpp_sba_icon_draw_text(uintptr_t inBar) { return static_cast<UIBitmap*>(SBA(inBar)->mIcon)->DrawTextA(); }
 #undef SBA
 #undef SBAR
@@ -1634,46 +1625,6 @@ long UIManager::UpdateKeyboard() { return (long)ee_screens_ui_manager_update_key
 long UIManager::UpdateMouse(const GE2DPoint& inMouseLocation)
 { return (long)ee_screens_ui_manager_update_mouse(EEUIManagerCall(this, &inMouseLocation).Ptr()); }
 
-// The game's form kinds' members (UIForm's family has no vtable since LLE/UI round 10: ee_screens list_kinds.rs
-// form_virt picks the slots each kind overrides; ioF a rectangle in UIF4's order)
-extern "C" int64_t ee_screenscpp_form_kind(UIForm* inForm, EeUiFormKind inKind, EeUiFormSlot inSlot, int64_t inA,
-                                           int64_t inB, float* ioF)
-{
-    typedef EeUiFormSlot S;
-    const GERectangle theRect(ioF[1], ioF[3], ioF[2], ioF[0]);
-    // (the main game form's: Rust's, screens list_kinds.rs main_game_slot)
-    if (inKind == EeUiFormKind::ScenarioEditor) {
-        EEUIFScenarioEditor* e = static_cast<EEUIFScenarioEditor*>(inForm);
-        switch (inSlot) {
-        case S::UpdateKeyboard: return e->UpdateKeyboard();
-        case S::Open: e->Open(); return 0;
-        case S::DrawBackground: return e->DrawBackground(theRect);
-        case S::Close: e->Close(); return 0;
-        case S::CopyData: return e->CopyData();
-        case S::UpdateMouse: return e->UpdateMouse();
-        default: e->Destroy(); return 0;
-        }
-    }
-    EEUIShellForm* s = static_cast<EEUIShellForm*>(inForm);
-    switch (inSlot) {
-    case S::Activate: s->Activate(); return 0;
-    case S::Deactivate: s->Deactivate(); return 0;
-    case S::DrawBackground: return s->DrawBackground(theRect);
-    case S::RelayoutForm: s->RelayoutForm(theRect); return 0;
-    case S::SetHelpTextPopupLocation: s->SetHelpTextPopupLocation(); return 0;
-    case S::UpdateKeyboard: return s->UpdateKeyboard();
-    case S::UpdateMouse: return s->UpdateMouse();
-    case S::UpdateTranslatedKey: return s->UpdateTranslatedKey(reinterpret_cast<const char*>(inA), (short)inB);
-    case S::Close: s->Close(); return 0;
-    case S::CopyData: return s->CopyData();
-    case S::DrawPolygons: return s->DrawPolygons();
-    case S::DrawText: return s->DrawTextA();
-    case S::Open: s->Open(); return 0;
-    case S::SetRectangle: s->SetRectangle(theRect); return 0;
-    default: s->Free(); return 0;
-    }
-}
-
 // Creates a game form's event for a control id; NULL for an id no factory knows. The original's factories per form
 // (EECreateGameSettingsEvent, EECreateSaveLoadEvent, EECreateDebugSoundEvent, EECreateCampaignEditorEvent,
 // EECreateChatLogEvent, EECreateCivilizationBuilderEvent, EECreateMainGameEvent, EECreateMainScreenEvent with the
@@ -1932,9 +1883,9 @@ extern "C" void ee_screenscpp_mm_bitmap_scale(uint32_t inBitmap, float inX, floa
 extern "C" void ee_screenscpp_mm_flare_color(bool inBlink) { EEScratch<GEBitmap*>(kScratchFlareBitmap)->SetColor(*kMMFlareColors[inBlink]); }
 extern "C" void ee_screenscpp_mm_flare_at(float inX, float inY) { EEScratch<GEBitmap*>(kScratchFlareBitmap)->SetLocation(GE2DPoint(inX, inY)); }
 extern "C" void ee_screenscpp_mm_line_start(uintptr_t inMap, uint32_t inLine, float inX, float inY)
-{ MM(inMap)->mLines[inLine].SetStartPoint(GE2DPoint(inX, inY)); }
+{ static_cast<GELine*>(MM(inMap)->mLines[inLine])->SetStartPoint(GE2DPoint(inX, inY)); }
 extern "C" void ee_screenscpp_mm_line_end(uintptr_t inMap, uint32_t inLine, float inX, float inY)
-{ MM(inMap)->mLines[inLine].SetEndPoint(GE2DPoint(inX, inY)); }
+{ static_cast<GELine*>(MM(inMap)->mLines[inLine])->SetEndPoint(GE2DPoint(inX, inY)); }
 extern "C" uintptr_t ee_screenscpp_mm_description() { return (uintptr_t)&EEScratch<GETextureDescription>(kScratchMMDescription); }
 extern "C" void ee_screenscpp_mm_set_description()
 { EEScratch<GETextureDescription>(kScratchMMDescription) = GETextureDescription{1, 0, gTexturePixelDepth, 0, false, false, true, true}; }
@@ -1949,7 +1900,7 @@ extern "C" void ee_screenscpp_mm_terrain_leave() { gMiniMap->mTerrainCriticalSec
 extern "C" int64_t ee_screenscpp_mm_draw_bitmap(uintptr_t inMap, uint32_t inBitmap)
 { return MM(inMap)->GetRasterizer()->Draw(*kMMBitmaps[inBitmap], gScreenIndex); }
 extern "C" int64_t ee_screenscpp_mm_draw_line(uintptr_t inMap, uint32_t inLine)
-{ return MM(inMap)->GetRasterizer()->Draw(&MM(inMap)->mLines[inLine], 1, gScreenIndex); }
+{ return MM(inMap)->GetRasterizer()->Draw(static_cast<GELine*>(MM(inMap)->mLines[inLine]), 1, gScreenIndex); }
 extern "C" void ee_screenscpp_mm_save_view_rect(uintptr_t inMap)
 { EEScratch<GERectangle>(kScratchMMViewRect) = MM(inMap)->GetRasterizer()->GetViewport(gScreenIndex).GetViewRectangle(); }
 extern "C" void ee_screenscpp_mm_viewport_load(uintptr_t inMap)
@@ -2299,7 +2250,7 @@ int64_t EEUIRustControl::HostOp(EEUIRustControl* inControl, uint32_t inOp, int64
     case EE_SCREENS_HC_MOUSE_BOUNDS_WINDOW: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false), (float)ee_ge_win_size(gGameWindow->mRust, true))); break;
     case EE_SCREENS_HC_VIEW_HAS_MOUSE: return gViewport.GetViewRectangle().Contains(inControl->GetMouseLocation());
     case EE_SCREENS_HC_WINDOW_WIDTH: return ee_ge_win_size(gGameWindow->mRust, false);
-    case EE_SCREENS_CU_ROTATE: ee_screens_sew_rotate(static_cast<EEUICCommandUnits*>(inControl)->mRotateAction->mAction, ioF[0]); break;
+    case EE_SCREENS_CU_ROTATE: ee_screens_sew_rotate(static_cast<EESEARust*>(static_cast<EEUICCommandUnits*>(inControl)->mRotateAction)->mAction, ioF[0]); break;
     case EE_SCREENS_CU_PICK: return (int64_t)gUnitPicker.PickUnit(gMouse->mPosition, 0);
     case EE_SCREENS_CU_DELETE: (new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, reinterpret_cast<EEUnit*>(inA)->mUnitID))->Dereference(); break;
     case EE_SCREENS_CU_UNIT_RELEASE: reinterpret_cast<EEUnit*>(inA)->Dereference(); break;
@@ -2355,12 +2306,6 @@ UIComboBox* EEUIShellNewFileCombo(FSPath* inPath, const UString& inPattern, unsi
 }
 
 static EEUIFScenarioEditor* EEShellTriggers() { return gUIManager->GetScenarioEditorForm(); }
-
-// a form shell's base class virtual (its host object is the UIForm*) and its own virtual
-extern "C" int64_t ee_screenscpp_shell_form_base(void* inForm, uint32_t inVirtual, int64_t a, int64_t b, float* f)
-{ return static_cast<EEUIShellForm*>(static_cast<UIForm*>(inForm))->BaseCall(inVirtual, a, b, f); }
-extern "C" int64_t ee_screenscpp_shell_form_self(void* inForm, uint32_t inVirtual)
-{ return static_cast<EEUIShellForm*>(static_cast<UIForm*>(inForm))->SelfCall(inVirtual); }
 
 extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a, int64_t b, float* f)
 {

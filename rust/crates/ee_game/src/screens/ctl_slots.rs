@@ -41,6 +41,75 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
     }
 }
 
+/// The kind's part of the control's destructor (exactly the kind's; LLE/UI round 11: the classes' destructors, once
+/// virtual, are this match): the Rust state each class made, and the C++ objects its members held.
+#[cfg(not(test))]
+pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
+    use crate::screens::game_cpp::{Cpp, Ffi};
+    use crate::screens::hud_fields::EeScreensMiniMapFields as MmF;
+    use crate::screens::hud_fields::{EeScreensAttributeFields as AttF, EeScreensCommandUnitsObjects as CuF};
+    use crate::screens::uit_direct::with_rec;
+    // SAFETY: ee_ui's contract: the live control's record
+    let ctl = unsafe { (*r).mCpp };
+    let c = ctl as usize;
+    if k.is_shell() {
+        crate::screens::shells_ffi::free_at(ctl);
+        return;
+    }
+    match k {
+        K::RustControl => crate::screens::hud_draw::ee_screens_hud_draw_free(ctl),
+        K::CommandUnits => {
+            let action =
+                with_rec!(c, CommandUnits, CuF, |r| core::mem::replace(&mut r.mRotateAction, core::ptr::null_mut()));
+            if !action.is_null() {
+                Ffi.action_dereference(action as usize);
+            }
+            crate::screens::command_units_calls::ffi::ee_screens_cu_destroy(c);
+        }
+        K::Portrait => crate::screens::portrait_ffi::ee_screens_portrait_free(ctl),
+        // (the trigger editor's box is a selection box: its base's part)
+        K::SelectUnits => {
+            // SAFETY: the live box
+            unsafe { crate::screens::hud_ctl_ffi::ee_screens_su_destroy(ctl) }
+        }
+        K::MiniMap => {
+            crate::screens::mini_map_calls::ffi::ee_screens_mm_destroy(c);
+            for line in with_rec!(c, MiniMap, MmF, |r| core::mem::take(&mut r.mLines)) {
+                // SAFETY: made by the mini map's constructor (mm_construct), freed once
+                unsafe { ee_ui::lle_hosts::ge_game::prim_delete(line as usize) };
+            }
+        }
+        K::Attribute => {
+            let text = with_rec!(c, Attribute, AttF, |r| core::mem::replace(&mut r.mLevelText, core::ptr::null_mut()));
+            if !text.is_null() {
+                Ffi.text_delete(text as usize);
+            }
+        }
+        K::MgStatusBar => crate::screens::status_bar_calls::ffi::ee_screens_sba_destroy(c),
+        K::StatusButton => crate::screens::status_button_calls::ffi::ee_screens_sbt_destroy(c),
+        K::CivList => crate::screens::civ_list_state::ee_screens_cbb_destroy(c),
+        K::TerrainTypeList => {
+            // SAFETY: the live list
+            unsafe {
+                crate::screens::editor_terrain_ffi::ee_screens_setlb_call(
+                    crate::screens::editor_setnx::EE_SCREENS_SETLB_TYPE_FREE,
+                    ctl,
+                )
+            };
+        }
+        K::WonGamesBox | K::WonRoomsBox | K::WonStatBox => {
+            use ee_won_lobby::wonfront::{ee_won_front_call, EeWonFrontCall as W};
+            let w = match k {
+                K::WonGamesBox => W::GamesDestruct,
+                K::WonRoomsBox => W::RoomsDestruct,
+                _ => W::StatDestruct,
+            };
+            ee_won_front_call(w, ctl, 0);
+        }
+        _ => {}
+    }
+}
+
 /// A shell's kind's override (its mask's slots).
 fn shell(k: K, ctl: *mut c_void, s: S, a: isize, f: *mut f32) -> Option<isize> {
     let v = match s {

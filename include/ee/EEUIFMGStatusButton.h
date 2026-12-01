@@ -16,7 +16,6 @@ public:
     // 0x26de97 (ret 0xc; the user-defined control factory)
     EEUIFMGStatusButton(UIManager* inManager, const GERectangle& inRectangle, UIControlsTable& inTable);
     // Destroys the command button and its parts
-    virtual ~EEUIFMGStatusButton() { ee_screens_sbt_destroy((uintptr_t)this); }
     // (its once-virtual members, the presses, the snapshot, the draws, the help, the location and the tabs: the kind's
     // in Rust, ee_screens ctl_slots.rs over status_button.rs)
     // Presses the button from its hot key

@@ -480,15 +480,6 @@ tables! {
         ThumbCreate => x chains::slider_thumb_create,
         DragBarScale => v ee_uicpp_slider_drag_bar_scale,
     }
-    /// the status bar's own ops (its two rhombi)
-    status {
-        RhombusRect => v ee_uicpp_status_rhombus_rect,
-        RhombusSetRect => v ee_uicpp_status_rhombus_set_rect,
-        RhombusCopy => v ee_uicpp_status_rhombus_copy,
-        RhombusSetOpacity => v ee_uicpp_status_rhombus_set_opacity,
-        RhombusSetColor => v ee_uicpp_status_rhombus_set_color,
-        RhombusDraw => r ee_uicpp_status_rhombus_draw,
-    }
     /// the file lists' search, path and file ops (a the search or the path)
     file_shared {
         FlSearchNew => r ee_uicpp_fl_search_new,

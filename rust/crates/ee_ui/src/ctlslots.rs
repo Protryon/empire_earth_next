@@ -400,6 +400,74 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
     }
 }
 
+// ---- the destructor by the kind (LLE/UI round 11: UIEntity's family has no vtable; `~UIControl` runs every class's
+// part from the most derived kind up, as the virtual destructors' chain did)
+
+/// A game kind's part of the destructor (exactly that kind's: its base kinds' parts follow).
+pub type ControlDropFn = fn(K, *mut EeUiControlFields);
+
+static GAME_DROP: OnceLock<ControlDropFn> = OnceLock::new();
+
+/// Registers the game's kinds' destructor parts (ee_game's `ee_rust_init`).
+pub fn register_drop(f: ControlDropFn) {
+    let _ = GAME_DROP.set(f);
+}
+
+/// The destructor's parts of every class of the control (its record `r`) but `UIControl`'s, the most derived first.
+///
+/// # Safety
+/// `r` a live control's record whose C++ object is being destroyed (each part runs once).
+pub unsafe fn drop_kinds(r: *mut EeUiControlFields) {
+    // SAFETY: the contract
+    let (mut k, cpp) = unsafe { (Some((*r).mControlKind), (*r).mCpp) };
+    while let Some(c) = k {
+        if c.is_game() {
+            if let Some(g) = GAME_DROP.get() {
+                g(c, r);
+            }
+        } else {
+            // SAFETY: the contract
+            unsafe { toolkit_drop(c, r, cpp) };
+        }
+        k = c.base();
+    }
+}
+
+/// A toolkit class's part of the destructor: its Rust object freed.
+///
+/// # Safety
+/// As [`drop_kinds`].
+#[cfg(not(any(test, feature = "no_cpp")))]
+unsafe fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
+    use crate::{buttonobj as bo, comboobj as co, editobj as eo, filelistobj as fo, graphobj as go, labelobj as lo};
+    use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
+    let o = |kind: Kind| direct::find(kind, cpp);
+    // SAFETY (every arm): the kind's Rust object of this control, freed once
+    unsafe {
+        match k {
+            K::Button => bo::ee_ui_button_free(o(Kind::Button).cast()),
+            K::ComboBox => co::ee_ui_combo_free(o(Kind::Combo).cast()),
+            K::FileComboBox | K::FileListBox => fo::ee_ui_file_list_free(o(Kind::FileList).cast()),
+            K::EditBox => eo::ee_ui_edit_free(o(Kind::Edit).cast()),
+            K::TextLabel => lo::ee_ui_label_free(o(Kind::Label).cast()),
+            K::Slider => sl::ee_ui_slider_free(o(Kind::Slider).cast()),
+            K::Graph => go::ee_ui_graph_free(o(Kind::Graph).cast()),
+            K::StatusBar => st::ee_ui_status_bar_free(o(Kind::StatusBar).cast()),
+            K::ScrollBar => so::ee_ui_scroll_bar_free(o(Kind::ScrollBar).cast()),
+            K::ListBox => li::ee_ui_list_free(o(Kind::List).cast()),
+            K::Bitmap => {
+                let b = (*r).mKindRecord as *mut EeUiBitmapFields;
+                if !b.is_null() {
+                    bitmap_call(b, (*b).mBitmapHost, Bm::Release, 0);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+#[cfg(any(test, feature = "no_cpp"))]
+unsafe fn toolkit_drop(_k: K, _r: *mut EeUiControlFields, _cpp: Cpp) {}
+
 /// A control's slot (`UIControl`'s once-virtual member) for the C++ members (`UIControl::Slot`).
 ///
 /// # Safety

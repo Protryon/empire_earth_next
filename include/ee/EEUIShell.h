@@ -41,7 +41,6 @@ public:
     // class by the kind). No vtable of its own: Text (the control's text: inWhich 0 its own GEText, 1 its label's) and
     // a form shell's BaseCall and SelfCall are each concrete shell's plain members
     enum Base : uint32_t { kButton, kRadio, kCheck, kCombo, kList, kEdit, kSlider, kControl, kForm };
-    ~EEUIShell() { ee_screens_shell_free(std::exchange(this->mState, nullptr)); }
     // the kind's destructor body now (a most derived class whose kind still needs its own members)
     void Free() { ee_screens_shell_free(std::exchange(this->mState, nullptr)); }
     // the kind made, its override mask read and its constructor body run (ee_screens_shell_make)
@@ -181,13 +180,12 @@ public:
     {
         this->Make(inKind, kControl, static_cast<EEUIRustControl*>(this), inArgs);
     }
-    ~EEUIShellControl() { this->Free(); }   // the kind's release still reaches the slots and RustOp
     const GE2DPoint& MouseLocation() const { return this->GetMouseLocation(); }
     void Capture() { this->CaptureMouse(); }
 };
 
-// a form (UIForm): its virtuals the kind's when it overrides them; a kind reaches the form's base calls and its own
-// virtuals through EE_SCREENS_SH_FORM_BASE + v and EE_SCREENS_SH_FORM_SELF (the host's object is the UIForm*)
+// a form (UIForm): its once-virtual members the kind's when it overrides them, else UIForm's (ee_screens list_kinds.rs
+// shell_form_slot); a kind's base and own calls are EE_SCREENS_SH_FORM_BASE + v and EE_SCREENS_SH_FORM_SELF (Rust)
 class EEUIShellForm : public UIForm, public EEUIShell {
 public:
     EEUIShellForm(uint32_t inKind, const std::vector<int64_t>& inArgs, UIManager* inManager, const UIDbDataForms& inData,
@@ -203,65 +201,6 @@ public:
     {
         this->Make(inKind, kForm, static_cast<UIForm*>(this), inArgs);
         ee_ui_form_set_kind(this->mRust, EeUiFormKind::Shell);
-    }
-    void Activate() { EE_SHELL_IS(ACTIVATE) ? (void)EE_SHELL_TO(ACTIVATE) : (void)this->FormBase(EeUiFormSlot::Activate); }
-    void Deactivate() { EE_SHELL_IS(DEACTIVATE) ? (void)EE_SHELL_TO(DEACTIVATE) : (void)this->FormBase(EeUiFormSlot::Deactivate); }
-    void SetHelpTextPopupLocation() { EE_SHELL_IS(HELP_POPUP) ? (void)EE_SHELL_TO(HELP_POPUP) : (void)this->FormBase(EeUiFormSlot::SetHelpTextPopupLocation); }
-    long UpdateKeyboard() { return EE_SHELL_IS(UPDATE_KEYBOARD) ? (long)EE_SHELL_TO(UPDATE_KEYBOARD) : (long)this->FormBase(EeUiFormSlot::UpdateKeyboard); }
-    long UpdateMouse() { return EE_SHELL_IS(UPDATE_MOUSE) ? (long)EE_SHELL_TO(UPDATE_MOUSE) : (long)this->FormBase(EeUiFormSlot::UpdateMouse); }
-    void RelayoutForm(const GERectangle& inR) { EE_SHELL_IS(RELAYOUT) ? (void)EE_SHELL_TO(RELAYOUT, 0, 0, RectF(inR).f) : (void)this->FormBase(EeUiFormSlot::RelayoutForm, 0, 0, UIF4(inR)); }
-    long UpdateTranslatedKey(const char* inKey, short inRepeat)
-    {
-        return EE_SHELL_IS(TRANSLATED_KEY) ? (long)EE_SHELL_TO(TRANSLATED_KEY, (int64_t)inKey, inRepeat)
-                                           : (long)this->FormBase(EeUiFormSlot::UpdateTranslatedKey, (intptr_t)inKey, inRepeat);
-    }
-    int64_t BaseCall(uint32_t inVirtual, int64_t inA, int64_t inB, float* ioF)
-    {
-        switch (inVirtual) {
-        case EE_SCREENS_SV_ACTIVATE: (void)this->FormBase(EeUiFormSlot::Activate); return 0;
-        case EE_SCREENS_SV_DEACTIVATE: (void)this->FormBase(EeUiFormSlot::Deactivate); return 0;
-        case EE_SCREENS_SV_HELP_POPUP: (void)this->FormBase(EeUiFormSlot::SetHelpTextPopupLocation); return 0;
-        case EE_SCREENS_SV_UPDATE_KEYBOARD: return (long)this->FormBase(EeUiFormSlot::UpdateKeyboard);
-        case EE_SCREENS_SV_UPDATE_MOUSE: return (long)this->FormBase(EeUiFormSlot::UpdateMouse);
-        case EE_SCREENS_SV_RELAYOUT: (void)this->FormBase(EeUiFormSlot::RelayoutForm, 0, 0, UIF4(Rect(ioF))); return 0;
-        case EE_SCREENS_SV_TRANSLATED_KEY: return this->FormBase(EeUiFormSlot::UpdateTranslatedKey, (intptr_t)inA, (short)inB);
-        case EE_SCREENS_SV_DRAW_BACKGROUND: return (long)this->FormBase(EeUiFormSlot::DrawBackground, 0, 0, UIF4(Rect(ioF)));
-        case EE_SCREENS_SV_CLOSE: (void)this->FormBase(EeUiFormSlot::Close); return 0;
-        case EE_SCREENS_SV_COPY_DATA: return (long)this->FormBase(EeUiFormSlot::CopyData);
-        case EE_SCREENS_SV_DRAW_POLYGONS: return (long)this->FormBase(EeUiFormSlot::DrawPolygons);
-        case EE_SCREENS_SV_DRAW_TEXT: return (long)this->FormBase(EeUiFormSlot::DrawText);
-        case EE_SCREENS_SV_OPEN: (void)this->FormBase(EeUiFormSlot::Open); return 0;
-        case EE_SCREENS_SV_SET_RECTANGLE: (void)this->FormBase(EeUiFormSlot::SetRectangle, 0, 0, UIF4(Rect(ioF))); return 0;
-        default: return 0;
-        }
-    }
-    // the form's own virtual inVirtual through its vtable (a kind's override runs)
-    int64_t SelfCall(uint32_t inVirtual)
-    {
-        switch (inVirtual) {
-        case EE_SCREENS_SV_ACTIVATE: this->Activate(); return 0;
-        case EE_SCREENS_SV_DEACTIVATE: this->Deactivate(); return 0;
-        case EE_SCREENS_SV_UPDATE_KEYBOARD: return this->UpdateKeyboard();
-        case EE_SCREENS_SV_UPDATE_MOUSE: return this->UpdateMouse();
-        case EE_SCREENS_SV_CLOSE: this->Close(); return 0;
-        case EE_SCREENS_SV_COPY_DATA: return this->CopyData();
-        case EE_SCREENS_SV_DRAW_POLYGONS: return this->DrawPolygons();
-        case EE_SCREENS_SV_OPEN: this->Open(); return 0;
-        default: return 0;
-        }
-    }
-    long DrawBackground(const GERectangle& inR)
-    {
-        return EE_SHELL_IS(DRAW_BACKGROUND) ? (long)EE_SHELL_TO(DRAW_BACKGROUND, 0, 0, RectF(inR).f) : (long)this->FormBase(EeUiFormSlot::DrawBackground, 0, 0, UIF4(inR));
-    }
-    void Close() { EE_SHELL_IS(CLOSE) ? (void)EE_SHELL_TO(CLOSE) : (void)this->FormBase(EeUiFormSlot::Close); }
-    long CopyData() { return EE_SHELL_IS(COPY_DATA) ? (long)EE_SHELL_TO(COPY_DATA) : (long)this->FormBase(EeUiFormSlot::CopyData); }
-    long DrawPolygons() { return EE_SHELL_IS(DRAW_POLYGONS) ? (long)EE_SHELL_TO(DRAW_POLYGONS) : (long)this->FormBase(EeUiFormSlot::DrawPolygons); }
-    long DrawTextA() { return EE_SHELL_IS(DRAW_TEXT) ? (long)EE_SHELL_TO(DRAW_TEXT) : (long)this->FormBase(EeUiFormSlot::DrawText); }
-    void Open() { EE_SHELL_IS(OPEN) ? (void)EE_SHELL_TO(OPEN) : (void)this->FormBase(EeUiFormSlot::Open); }
-    void SetRectangle(const GERectangle& inR)
-    {
-        EE_SHELL_IS(SET_RECTANGLE) ? (void)EE_SHELL_TO(SET_RECTANGLE, 0, 0, RectF(inR).f) : (void)this->FormBase(EeUiFormSlot::SetRectangle, 0, 0, UIF4(inR));
     }
 };
 

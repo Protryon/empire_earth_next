@@ -179,6 +179,49 @@ impl EeUiControlKind {
         false
     }
 
+    /// The C++ class's name (what `typeid(*control).name()` gave without "class " before the family lost its
+    /// vtable; a shell's is its toolkit base's).
+    pub fn class_name(self) -> &'static str {
+        use EeUiControlKind as K;
+        match self {
+            K::Plain => "UIControl",
+            K::Button | K::ShellButton => "UIButton",
+            K::BlinkingButton => "UIBlinkingButton",
+            K::CheckBox | K::ShellCheck => "UICheckBox",
+            K::RadioButton | K::ShellRadio => "UIRadioButton",
+            K::TriStateCheckBox => "UITriStateCheckBox",
+            K::ComboBox | K::ShellCombo => "UIComboBox",
+            K::FileComboBox => "UIFileComboBox",
+            K::EditBox | K::ShellEdit => "UIEditBox",
+            K::TextLabel => "UITextLabel",
+            K::TLScrolling => "UITLScrolling",
+            K::Slider | K::ShellSlider => "UISlider",
+            K::Graph => "UIGraph",
+            K::StatusBar => "UIStatusBar",
+            K::ScrollBar => "UIScrollBar",
+            K::Bitmap => "UIBitmap",
+            K::ListBox => "UIListBox<class UWideString>",
+            K::LBString | K::ShellList => "UILBString",
+            K::FileListBox => "UIFileListBox",
+            K::RustControl | K::ShellControl => "EEUIRustControl",
+            K::CommandUnits => "EEUICCommandUnits",
+            K::Ping => "EEUICPing",
+            K::Portrait => "EEUICPortrait",
+            K::SelectUnits | K::TriggerSelectUnits => "EEUICSelectUnits",
+            K::MiniMap => "EEUIMiniMap",
+            K::Upgrade => "EEUIBUpgrade",
+            K::Attribute => "EEUIFMGAttribute",
+            K::MgStatusBar => "EEUIFMGStatusBar",
+            K::StatusButton => "EEUIFMGStatusButton",
+            K::CivList => "EECBUIListBox",
+            K::TerrainColorList => "EESEUITerrainColorLB",
+            K::TerrainTypeList => "EESEUITerrainTypeLB",
+            K::WonGamesBox => "EEUICWonNetGamesBox",
+            K::WonRoomsBox => "EEUICWonNetRoomsBox",
+            K::WonStatBox => "EEUICWonNetStatBox",
+        }
+    }
+
     /// Whether the control is the game's (a game class or a shell: the game's Rust may override its members).
     pub fn is_game(self) -> bool {
         self as u8 >= EeUiControlKind::RustControl as u8
