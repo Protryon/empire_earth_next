@@ -92,6 +92,54 @@ pub struct EeUiBackgroundFields {
     pub mHorizontalCount: f32,
     pub mVerticalCount: f32,
     pub mIsVisible: bool,
+    /// The class (LLE/UI round 10: the family has no vtable; each constructor sets its class's kind and the once-virtual
+    /// members are [`Bg::virt`]'s match).
+    pub mKind: EeUiBgKind,
+}
+
+/// A background's class (`UIBackground`'s family: the kind its most derived constructor sets).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeUiBgKind {
+    /// `UIBitmapBackground`.
+    Bitmap = 0,
+    /// `UITiledBackground`.
+    Tiled = 1,
+    /// `UIBFull`.
+    BFull = 2,
+    /// `UIFullBackground` (a root class of its own).
+    Full = 3,
+    /// The game's `EEUIBGenericBackground` (a `UIBitmapBackground`): its `DrawBackground` and `Open`.
+    Generic = 4,
+    /// The game's `EEUIBMapBackground` (a `UIBFull`): its `LoadBackground`.
+    Map = 5,
+}
+
+/// The family's once-virtual members ([`ee_ui_bg_virtual`]).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeUiBgSlot {
+    /// `Open()`.
+    Open = 0,
+    /// `LoadBackground()`.
+    Load = 1,
+    /// `DrawBackground(f)`.
+    Draw = 2,
+    /// `UnloadBackground()`.
+    Unload = 3,
+    /// The destructors' own releases (before the base's [`ee_ui_bg_free`]).
+    Release = 4,
+}
+
+/// The game's kinds' overrides (ee_game registers them at start: ee_ui cannot depend on ee_game): `(kind, the
+/// background, slot, f)` -> `Some(result)` when the kind overrides the slot, `None` for its base class's.
+pub type BgKindFn = fn(EeUiBgKind, *mut EeUiBackgroundFields, EeUiBgSlot, &[f32; 4]) -> Option<isize>;
+
+static BG_KINDS: std::sync::OnceLock<BgKindFn> = std::sync::OnceLock::new();
+
+/// Registers the game's kinds' overrides (once).
+pub fn register_bg_kinds(f: BgKindFn) {
+    let _ = BG_KINDS.set(f);
 }
 
 /// The inward calls (each C++ class's methods forward here with their own call).
@@ -356,6 +404,7 @@ impl Bg {
                 mHorizontalCount: 0.0,
                 mVerticalCount: 0.0,
                 mIsVisible: visible,
+                mKind: EeUiBgKind::Bitmap,
             }
         });
         self.op(Op::BgAdd, 0, 0);
@@ -417,6 +466,7 @@ impl Bg {
                 mHorizontalCount: 0.0,
                 mVerticalCount: 0.0,
                 mIsVisible: false,
+                mKind: EeUiBgKind::Full,
             }
         });
         self.set_name(name);
@@ -437,6 +487,41 @@ impl Bg {
         self.free_tiles();
     }
 
+    /// A once-virtual member by the class's kind: the game's kinds' overrides first (registered), else the class's
+    /// own (`f` the rectangle for `Draw`).
+    pub fn virt(&self, slot: EeUiBgSlot, f: [f32; 4]) -> isize {
+        use EeUiBgKind as K;
+        use EeUiBgSlot as S;
+        let kind = self.get(|r| r.mKind);
+        if matches!(kind, K::Generic | K::Map) {
+            if let Some(v) = BG_KINDS.get().and_then(|g| g(kind, self.0, slot, &f)) {
+                return v;
+            }
+        }
+        let mut w = f;
+        let w = w.as_mut_ptr();
+        let grid = matches!(kind, K::BFull | K::Map);
+        let call = match (slot, kind) {
+            (S::Open, K::Full) => return 0,
+            (S::Open, _) => EeUiBgCall::Open,
+            (S::Load, K::Full) => return 0,
+            (S::Load, _) if grid => EeUiBgCall::BFullLoad,
+            (S::Load, _) => EeUiBgCall::BitmapLoad,
+            (S::Draw, K::Full) => EeUiBgCall::FullDraw,
+            (S::Draw, K::Tiled) => EeUiBgCall::TiledDraw,
+            (S::Draw, _) if grid => EeUiBgCall::BFullDraw,
+            (S::Draw, _) => EeUiBgCall::BitmapDraw,
+            (S::Unload, K::Full) => EeUiBgCall::FullUnload,
+            (S::Unload, _) if grid => EeUiBgCall::BFullUnload,
+            (S::Unload, _) => EeUiBgCall::BitmapUnload,
+            (S::Release, K::Full) => EeUiBgCall::FullRelease,
+            (S::Release, _) if grid => EeUiBgCall::BFullRelease,
+            (S::Release, _) => EeUiBgCall::BitmapRelease,
+        };
+        // SAFETY: four live floats
+        unsafe { self.call(call, 0, 0, w) }
+    }
+
     /// One method ([`EeUiBgCall`]); `f` four floats, twelve for the wide calls.
     ///
     /// # Safety
@@ -447,7 +532,11 @@ impl Bg {
         let rect_in = || buf_rect(&unsafe { read_buf(f) });
         match call {
             C::Close => {
+                // (the goldens' drivers' classes answered the virtual themselves: their test host keeps the op)
+                #[cfg(test)]
                 self.op(Op::BgVirtUnload, 0, 0);
+                #[cfg(not(test))]
+                self.virt(EeUiBgSlot::Unload, [0.0; 4]);
                 0
             }
             C::Open => {
@@ -455,7 +544,10 @@ impl Bg {
                 let screen = background::screen_rect(w, h, self.exclusive());
                 let r = self.get(|r| r.mLayout).calculate(&screen, self.exclusive());
                 self.set(|x| x.mRectangle = r);
+                #[cfg(test)]
                 self.op(Op::BgVirtLoad, 0, 0);
+                #[cfg(not(test))]
+                self.virt(EeUiBgSlot::Load, [0.0; 4]);
                 0
             }
             C::Relayout => {
@@ -867,6 +959,19 @@ pub unsafe extern "C" fn ee_ui_bg_call(
 ) -> isize {
     // SAFETY: the contract
     unsafe { Bg::new(rec).call(call, a, b, f) }
+}
+
+/// A once-virtual member of the family by the background's kind ([`Bg::virt`]): `f` NULL, or the rectangle (four
+/// floats, `UIF4`'s order) for `Draw`.
+///
+/// # Safety
+/// `rec` is a live record set up by an init; `f` NULL or four live floats.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_bg_virtual(rec: *mut EeUiBackgroundFields, slot: EeUiBgSlot, f: *const f32) -> isize {
+    // SAFETY: the contract
+    let rect = if slot == EeUiBgSlot::Draw && !f.is_null() { unsafe { read_buf(f) } } else { [0.0; 4] };
+    // SAFETY: the contract
+    unsafe { Bg::new(rec).virt(slot, rect) }
 }
 
 #[cfg(test)]

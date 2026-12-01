@@ -49,6 +49,10 @@ pub enum EeWonRcKind {
     Label = 23,
     Splitter = 24,
     MultiListHeader = 25,
+    /// `TextArea` (R6 WON GUI round 50)
+    TextArea = 26,
+    /// `ScrollArea`: a query class of compmade.rs (`WONCompCast<ScrollArea>`), never a made object's kind
+    ScrollArea = 27,
     /// a network completion (opobj.rs)
     Completion = 32,
 }

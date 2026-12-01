@@ -12,37 +12,30 @@
 // GETextureDescription definition.
 //
 // Whole in Rust (bgobj.rs, R6 ui round 20): the texture's rectangle, description and a copy of the file name are the
-// record's (EeUiBackgroundFields); the name stays a UString here for GetTextureFileName and the game's map
-// background.
+// record's (EeUiBackgroundFields), the name too (GetTextureFileName makes a UString of it).
 class LLE_API UITextureBackground : public UIBackground {
 public:
     UITextureBackground(unsigned long inBackgroundID, const UString& inTextureFileName,
                         const GETextureDescription& inDescription, const GERectangle& inTextureRectangle,
                         const UILayoutUtility& inLayout, UIForm* inForm, unsigned long inDrawPriority, bool inVisible)
-        : UIBackground(inBackgroundID, inLayout, inForm, inDrawPriority, inVisible), mTextureFileName(inTextureFileName)
+        : UIBackground(inBackgroundID, inLayout, inForm, inDrawPriority, inVisible)
     {
         ee_ui_bg_texture(this, reinterpret_cast<const float*>(&inTextureRectangle),
                          reinterpret_cast<const EeUiTextureDescription*>(&inDescription), inTextureFileName);
     }
-    virtual ~UITextureBackground() {}
-    const UString& GetTextureFileName() const { return this->mTextureFileName; }
+    UString GetTextureFileName() const { return UString(reinterpret_cast<const char*>(this->mName)); }
     // the game's map background (EEUIBMapBackground::LoadBackground) describes the textures it cuts
     void SetTextureDescription(const GETextureDescription& inDescription)
         { this->mTextureDescription = *reinterpret_cast<const EeUiTextureDescription*>(&inDescription); }
     void SetTextureRectangle(const GERectangle& inRectangle) { this->mTextureRectangle = *reinterpret_cast<const EeUiRect*>(&inRectangle); }
-    UString mTextureFileName;
 };
 
 
 class LLE_API UIBitmapBackground : public UITextureBackground {
 public:
-    UIBitmapBackground(unsigned long inBackgroundID, const UString& inTextureFileName, const GETextureDescription& inDescription, const GERectangle& inTextureRectangle, const UILayoutUtility& inLayout, UIForm* inForm, unsigned long inDrawPriority, bool inVisible) : UITextureBackground(inBackgroundID, inTextureFileName, inDescription, inTextureRectangle, inLayout, inForm, inDrawPriority, inVisible) { this->Call(EeUiBgCall::BitmapInit); }
-    virtual ~UIBitmapBackground() { this->Call(EeUiBgCall::BitmapRelease); }
-    virtual long DrawBackground(const GERectangle& inRectangle) { return (long)this->CallRect(EeUiBgCall::BitmapDraw, inRectangle); }
+    UIBitmapBackground(unsigned long inBackgroundID, const UString& inTextureFileName, const GETextureDescription& inDescription, const GERectangle& inTextureRectangle, const UILayoutUtility& inLayout, UIForm* inForm, unsigned long inDrawPriority, bool inVisible) : UITextureBackground(inBackgroundID, inTextureFileName, inDescription, inTextureRectangle, inLayout, inForm, inDrawPriority, inVisible) { this->Call(EeUiBgCall::BitmapInit); this->mKind = EeUiBgKind::Bitmap; }
     GEBitmap* GetBitmap() { return static_cast<GEBitmap*>(this->mBitmap); }
-    virtual long LoadBackground() { return (long)this->Call(EeUiBgCall::BitmapLoad); }
     void SetBitmapTexture(GETexture* inTexture) { this->Call(EeUiBgCall::BitmapSetTexture, (intptr_t)inTexture); }
-    virtual long UnloadBackground() { return (long)this->Call(EeUiBgCall::BitmapUnload); }
 };
 
 #endif

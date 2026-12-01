@@ -11,7 +11,7 @@
 class EEPlayer;
 class EEMap;
 class FSFile;
-class RTSTile;
+class EETile;
 // The engine-side unit, folded into EEUnit (units round 19: RTSUnit had no other subclass; its members and record are
 // EEUnit's, ee/EEUnit.h). The RTS layer keeps the name.
 class EEUnit;

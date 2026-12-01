@@ -24,7 +24,6 @@
 #include "ee/EEStringIDs.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/EESMEffect.h"
 #include "ee/EEPersistentTemplates.h"
 #include "ee/EECivilizationBuilder.h"   // the civilization helpers (cdecl in the original)
 
@@ -223,9 +222,6 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
         break;
     case O::PersistentLoad: return EELoadPersistent(UString((const char*)a[0]), 6, *(EEPersistent**)a[1]);
     case O::PersistentManager: return (int64_t)(intptr_t)(((EEPersistent*)p)->mTagID == kPersistentScenario ? static_cast<EEPTPRestorable<EEScenarioManager>*>((EEPersistent*)p)->mObject : NULL);
-    case O::EffectIsSound: return ((EESMEffect*)p)->mType == EE_SCENARIO_SM_EFFECT_MEDIA && (((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND || ((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE);
-    case O::EffectFileName: EECampaignText(a[0], (const char*)((EESMEffect*)p)->mFileName);
-        break;
     case O::PersistentFreeManager: delete std::exchange(static_cast<EEPTPRestorable<EEScenarioManager>*>((EEPersistent*)p)->mObject, nullptr);
         break;
     case O::PersistentDelete: EEPersistentCall(kPersistentOpDelete, (EEPersistent*)p);

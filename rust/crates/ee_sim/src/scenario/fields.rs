@@ -156,8 +156,8 @@ pub struct EeScenarioTriggerFields {
     pub mIsInCinematic: bool,
 }
 
-/// One condition entry of a trigger (`EESMTConditionWrapper`, ee/EESMTrigger.h's typedef of this record; the C++ news
-/// it value-initialized: every field 0, the operator `EE_SCENARIO_SM_TRIGGER_OPERATOR_END`): the condition's index,
+/// One condition entry of a trigger (`EESMTConditionWrapper`; elements.rs `EESMTrigger` boxes it
+/// value-initialized: every field 0, the operator `EE_SCENARIO_SM_TRIGGER_OPERATOR_END`): the condition's index,
 /// the operator to the next entry, the negation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -167,7 +167,7 @@ pub struct EeScenarioTConditionWrapper {
     pub mIsNot: bool,
 }
 
-/// One effect entry of a trigger (`EESMTEffectWrapper`, ee/EESMTrigger.h's typedef of this record; value-initialized
+/// One effect entry of a trigger (`EESMTEffectWrapper`; boxed value-initialized
 /// as the condition's): the operator to the next entry, the delay, the effect's index.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

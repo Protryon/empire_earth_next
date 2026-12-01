@@ -25,3 +25,16 @@
     case EE_CFG_KEY(COMPONENT,15): a.mConfig->mComponent->SetEnabled(i[0]!=0); break;
     case EE_CFG_KEY(COMPONENT,16): a.mConfig->mComponent->SetVisible(i[0]!=0); break;
     case EE_CFG_KEY(COMPONENT,19): a.mConfig->mComponent->SetComponentFlags(i[1],i[0]!=0); break;
+    case EE_CFG_KEY(RECT3D,0): EE_C(RectangleComponent3D)->SetSolidColor(i[0]); break;
+    case EE_CFG_KEY(RECT3D,1): EE_C(RectangleComponent3D)->SetLightColor(i[0]); break;
+    case EE_CFG_KEY(RECT3D,2): EE_C(RectangleComponent3D)->SetDarkColor(i[0]); break;
+    case EE_CFG_KEY(RECT3D,3): EE_C(RectangleComponent3D)->SetIsUp(i[0]!=0); break;
+    case EE_CFG_KEY(RECT3D,4): EE_C(RectangleComponent3D)->SetThickness(i[0]); break;
+    case EE_CFG_KEY(IMAGECOMP,0): EE_C(ImageComponent)->SetImage(a.m[0]); break;
+    case EE_CFG_KEY(LABEL,0): EE_C(Label)->SetText(s[0],true); break;
+    case EE_CFG_KEY(LABEL,1): EE_C(Label)->SetFont(a.f[0]); break;
+    case EE_CFG_KEY(TEXTAREA,1): EE_C(TextArea)->AddSegment(s[0],false); break;
+    case EE_CFG_KEY(TEXTAREA,2): EE_C(TextArea)->AddFormatedText(s[0],false); break;
+    case EE_CFG_KEY(TEXTAREA,3): EE_C(TextArea)->SetFont(a.f[0]); break;
+    case EE_CFG_KEY(TEXTAREA,5): EE_C(TextArea)->mSelColor=a.sel; break;
+    case EE_CFG_KEY(TEXTAREA,6): EE_C(TextArea)->SetLinkFont(a.f[0]); break;

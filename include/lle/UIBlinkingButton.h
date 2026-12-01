@@ -19,7 +19,7 @@ public:
         : UIButton(inId, inNormalBitmap, inFocusedBitmap, inPressedBitmap, inRectangle, inForm, inIndex,
                    inBorderThickness)
     {
-        UIButtonRust::Call(this, EeUiButtonCall::BlinkInit, (intptr_t)inBlinkRate);
+        this->mControlKind = EeUiControlKind::BlinkingButton; UIButtonRust::Call(this, EeUiButtonCall::BlinkInit, (intptr_t)inBlinkRate);
     }
     // implicit virtual dtor (0x1005e05c: a bare jmp to ~UIButton, no vptr store; exported)
     virtual long CopyData() { return (long)UIButtonRust::Call(this, EeUiButtonCall::BlinkCopyData); }

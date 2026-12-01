@@ -633,7 +633,7 @@ WONLobbyPrv::~WONLobbyPrv() { ee_won_lobbyprv_drop(this); }
 // the error dialog's locals (errscreen.rs builds it over these statements)
 static SmartPtr<Dialog> sErrDialog;
 static SmartPtr<Component> sErrBackground;
-static SmartPtr<Label> sErrLabel;
+static SmartPtr<Component> sErrLabel;
 static GUIString sErrText;
 static GUIString sErrOkText;
 static SmartPtr<Button> sErrButton;
@@ -650,13 +650,13 @@ static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
     case Op::DialogNew: sErrDialog = new Dialog; return 0;
     case Op::DialogNoEscape: sErrDialog->SetEndOnEscape(0); return 0;
     case Op::BackgroundNew: sErrBackground = WONShellNew(EeWonShellKind::MsDlgBack); return 0;
-    case Op::LabelNew: sErrLabel = (Label*)ee_won_label_made_new(); return 0;
-    case Op::LabelWrap: sErrLabel->SetWrap(true); return 0;
-    case Op::LabelCenter: sErrLabel->SetHorzAlign(HorzAlign_Center); return 0;
-    case Op::LabelFit: sErrLabel->SetAdjustHeightToFitText(true); return 0;
+    case Op::LabelNew: sErrLabel = (Component*)ee_won_label_made_new(); return 0;
+    case Op::LabelWrap: WONLabelCall(sErrLabel.get(), EeWonLabelCall::SetWrap, 1); return 0;
+    case Op::LabelCenter: WONLabelCall(sErrLabel.get(), EeWonLabelCall::SetHorzAlign, HorzAlign_Center); return 0;
+    case Op::LabelFit: WONLabelCall(sErrLabel.get(), EeWonLabelCall::SetAdjustHeightToFitText, 1); return 0;
     case Op::TextNew: sErrText = GUIString("Lobby Error\n\n"); return 0;
     case Op::TextAppendError: sErrText.append(gLobbyInitError); return 0;
-    case Op::LabelSetText: sErrLabel->SetText(sErrText, true); return 0;
+    case Op::LabelSetText: WONLabelSetText(sErrLabel.get(), sErrText, true); return 0;
     case Op::OkTextNew: sErrOkText = GUIString("Ok"); return 0;
     case Op::ButtonNew: sErrButton = static_cast<Button*>(WONShellNew(EeWonShellKind::MsButton, (intptr_t)&sErrOkText)); return 0;
     case Op::ButtonFlags: sErrButton->SetButtonFlags(0x100, true); return 0;
@@ -942,9 +942,7 @@ static Window* sRootWindow;
 // the lower bar's parts (the ops on them are rootscreen.rs's in the game, read at these offsets)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
-static_assert(offsetof(RootScreen, mLowerLayoutPoint) == 136 && offsetof(RootScreen, mBackButton) == 176 &&
-              offsetof(RectangleComponent3D, mThickness) == 84 && offsetof(RectangleComponent3D, mSolidColor) == EE_WON_COMPONENT_SIZE &&
-              offsetof(RectangleComponent3D, mUp) == EE_WON_COMPONENT_SIZE + 16, "rootscreen.rs ROOT_PARTS_AT, RECT3D_THICKNESS_AT, compmade.rs Rect3D");
+static_assert(offsetof(RootScreen, mLowerLayoutPoint) == 136 && offsetof(RootScreen, mBackButton) == 176, "rootscreen.rs ROOT_PARTS_AT");
 #pragma clang diagnostic pop
 
 static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, intptr_t b, intptr_t c)
@@ -975,7 +973,7 @@ static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, int
     case RO::FindLowerDivider: SafeGetShell(aConfig, s->mLowerDivider, EeWonShellKind::MsSeperator, "LowerDivider", kRootScreenFile, 81); return 0;
     case RO::FindSierraLogo: SafeGetComponent(aConfig, s->mSierraLogo, "SierraLogo", kRootScreenFile, 82); return 0;
     case RO::FindLowerBanner: SafeGetComponent(aConfig, s->mLowerBanner, "LowerBanner", kRootScreenFile, 83); return 0;
-    case RO::FindLowerBannerFrame: SafeGetComponent(aConfig, s->mLowerBannerFrame, "LowerBannerFrame", kRootScreenFile, 84); return 0;
+    case RO::FindLowerBannerFrame: SafeGetMade(aConfig, s->mLowerBannerFrame, EeWonMadeClass::Rectangle3D, "LowerBannerFrame", kRootScreenFile, 84); return 0;
     case RO::FindBackButton: SafeGetComponent(aConfig, s->mBackButton, "BackButton", kRootScreenFile, 85); return 0;
     case RO::FindHelpTab: SafeGetComponent(aConfig, s->mHelpTab, "HelpTab", kRootScreenFile, 86); return 0;
     case RO::FindGameTab: SafeGetComponent(aConfig, sRootTab, "GameTab", kRootScreenFile, 89); return 0;
@@ -1912,10 +1910,17 @@ static Image* ResImage(intptr_t inRes) { return gLobbyResources[inRes].mImage.ge
 
 // A clickable link in the chat output (a client, friend, room or Accept/Reject). The original's RTTI names it in
 // the global namespace (vtable 0x852df8, 0x8c bytes).
-class ChatLink : public TextLink {
+class ChatLink : public RefCount {
 public:
     explicit ChatLink(const EeWonLobbyCtlLink& l); // the original's five constructors, by kind (chatlink.rs)
-    int mKind; // 0x48: kind (0 room, 1 accept, 2 reject, 3 client, 4 friend, 5 friend's location)
+    // the segment's (TextSegment's and TextLink's, folded in: R6 WON GUI round 50): read in place by the Rust area
+    GUIString mText;
+    int mColor = 0;
+    SmartPtr<Font> mFont;
+    bool mLineBreak = false;
+    alignas(8) bool mPressed = false; // (TextLink's first) red while pressed (0x007114f0)
+    int mDownColor = 0xff0000, mNormalColor;
+    alignas(8) int mKind; // 0x48 (after the folded TextLink): kind (0 room, 1 accept, 2 reject, 3 client, 4 friend, 5 friend's location)
     IPAddr mAddress; // 0x4c..0x74: server or friend's address
     unsigned short mGroupId; // 0x74: room (group) id
     SmartPtr<LobbyClient> mClient; // 0x78
@@ -1968,9 +1973,12 @@ static intptr_t HeldRef(RefCount* inObject)
 // GUI round 40, the text rows' text and colour and the parser's Rust object read in place)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
-static_assert(offsetof(ChatLink, mEnabled) == EE_WON_CHAT_LINK_ENABLED_AT, "the link's IsLink (gamewin.rs SegIsLink)");
+static_assert(offsetof(ChatLink, mEnabled) == EE_WON_CHAT_LINK_ENABLED_AT && offsetof(ChatLink, mText) == EE_WON_SEGMENT_TEXT_AT &&
+              offsetof(ChatLink, mColor) == EE_WON_SEGMENT_TEXT_AT + 8 && offsetof(ChatLink, mFont) == EE_WON_SEGMENT_TEXT_AT + 16 &&
+              offsetof(ChatLink, mLineBreak) == EE_WON_SEGMENT_TEXT_AT + 24 && offsetof(ChatLink, mPressed) == EE_WON_SEGMENT_TEXT_AT + 32 &&
+              offsetof(ChatLink, mDownColor) == EE_WON_SEGMENT_TEXT_AT + 36 && offsetof(ChatLink, mNormalColor) == EE_WON_SEGMENT_TEXT_AT + 40,
+              "the link's IsLink (gamewin.rs SegIsLink), the segment's members (EeWonSegAt)");
 static_assert(offsetof(Image, mRust) == 16, "widgets.rs IMAGE_RUST_AT");
-static_assert(offsetof(Label, mWrappedText) == 72, "widgets.rs LABEL_WRAP_AT");
 static_assert(offsetof(Font, mRust) == 56, "widgets.rs FONT_RUST_AT");
 static_assert(offsetof(ListArea, mFont) == 144 && offsetof(ListArea, mSelColor) == 152 && offsetof(MultiListArea, mFont) == 144,
               "widgets.rs LIST_FONT_AT, LIST_SEL_AT");
@@ -1989,7 +1997,7 @@ static intptr_t ChatOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intpt
     ChatLink* aLink = reinterpret_cast<ChatLink*>(a);
     switch (inOp) {
     // EvGet's chat link of a WONGUI event (lobbyevt.rs reads the lobby events' members; hostops.rs picks the field)
-    case Op::EvTlaLink: return (intptr_t)dynamic_cast<ChatLink*>(reinterpret_cast<ComponentEvent*>(a)->GetItem<TextSegmentBase>());
+    case Op::EvTlaLink: return (intptr_t)dynamic_cast<ChatLink*>(reinterpret_cast<ComponentEvent*>(a)->GetItem<RefCount>());
     case Op::ChatLinkNew: return HeldRef(new ChatLink(*reinterpret_cast<const EeWonLobbyCtlLink*>(a)));
     case Op::LinkGetKind: return aLink->mKind;
     case Op::LinkGetClient: return (intptr_t)aLink->mClient.get();
@@ -2102,21 +2110,30 @@ template <class T> static Component* FindAs(ComponentConfig* inConfig, const EeW
     return aComponent;
 }
 
+// the slot as a Rust-made component of class k (a class without a view)
+template <class S> static Component* FindMade(ComponentConfig* inConfig, const S* inSlot, EeWonMadeClass k)
+{
+    Component* aComponent = WONMadeCast(ComponentConfigGet(inConfig, inSlot->name), k);
+    if (aComponent == NULL)
+        ComponentConfigMissing(inSlot->name, inSlot->file, inSlot->line);
+    return aComponent;
+}
+
 static Component* FindSlot(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
 {
     typedef EeWonLobbyCtlType T;
     switch (inSlot->ty) {
     case T::Button: return FindAs<Button>(inConfig, inSlot);
-    case T::Label: return FindAs<Label>(inConfig, inSlot);
+    case T::Label: return FindMade(inConfig, inSlot, EeWonMadeClass::Label);
     case T::Combo: return FindAs<ComboBox>(inConfig, inSlot);
     case T::Input: return FindAs<InputBox>(inConfig, inSlot);
     case T::Browser: return FindAs<BrowserComponent>(inConfig, inSlot);
     case T::MultiList: return FindAs<MultiListArea>(inConfig, inSlot);
-    case T::Image: return FindAs<ImageComponent>(inConfig, inSlot);
+    case T::Image: return FindMade(inConfig, inSlot, EeWonMadeClass::Image);
     case T::Container: return FindAs<Container>(inConfig, inSlot);
     case T::Component: return FindAs<Component>(inConfig, inSlot);
     case T::ColorButton: return FindAs<EELobbyColorButton>(inConfig, inSlot);
-    case T::TextArea: return FindAs<TextArea>(inConfig, inSlot);
+    case T::TextArea: return FindMade(inConfig, inSlot, EeWonMadeClass::TextArea);
     case T::TreeArea: return FindAs<TreeArea>(inConfig, inSlot);
     case T::ListArea: return FindAs<ListArea>(inConfig, inSlot);
     case T::ScreenContainer: return FindAs<ScreenContainer>(inConfig, inSlot);
@@ -2156,7 +2173,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::OnLoginScreen: return LobbyOnLoginScreen() ? 1 : 0;
     case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
     // IconSetImage: its picture comes as a resource row (rows.rs icon_res)
-    case Op::IconSetRes: reinterpret_cast<ImageComponent*>(a)->SetImage(gLobbyResources[b].mImage.get()); return 0;
+    case Op::IconSetRes: ee_won_image_comp_set(reinterpret_cast<Component*>(a), gLobbyResources[b].mImage.get()); return 0;
     // EELobbyGameOptionsCtrl
     case Op::ReportInvalidType: ComponentConfigMissing(std::string("Invalid type for ") + ee_won_lobbyctl_slot((uint32_t)a)->name, ee_won_lobbyctl_slot((uint32_t)a)->file, 89); return 0;
     // EELobbyPlayerOptionsCtrl
@@ -2353,7 +2370,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     // the dialog itself (the Rust passes the pointer it was made with) or a held control
     Component* aComp = a == (intptr_t)inDialog ? static_cast<Component*>(aDialog) : reinterpret_cast<Component*>(a);
     Button* aButton = reinterpret_cast<Button*>(a);
-    Label* aLabel = reinterpret_cast<Label*>(a);
+    Component* aLabel = reinterpret_cast<Component*>(a);
     ListArea* aList = reinterpret_cast<ListArea*>(a);
     MultiListArea* aMulti = reinterpret_cast<MultiListArea*>(a);
     switch (inOp) {
@@ -2363,7 +2380,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
         switch (aSlot->ty) {
         case EeWonLobbyDlgType::Input: return (intptr_t)FindHeld<InputBox>(aConfig, aSlot);
         case EeWonLobbyDlgType::Button: return (intptr_t)FindHeld<Button>(aConfig, aSlot);
-        case EeWonLobbyDlgType::Label: return (intptr_t)FindHeld<Label>(aConfig, aSlot);
+        case EeWonLobbyDlgType::Label: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::Label));
         case EeWonLobbyDlgType::Combo: return (intptr_t)FindHeld<ComboBox>(aConfig, aSlot);
         case EeWonLobbyDlgType::Component: return (intptr_t)FindHeld<Component>(aConfig, aSlot);
         case EeWonLobbyDlgType::Frame: { // a WONFrameComponent kind
@@ -2388,7 +2405,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     // round 3: TOUDialog, BadUserDialog, ChooseNetworkAdapterDialog
     // as text (WON's HTML rendering is not ported)
     case Op::BrowserShowTou: reinterpret_cast<BrowserComponent*>(a)->ShowFiles(LobbyGetSysTOUPath(), LobbyGetGameTOUPath(), false); return 0;
-    case Op::BrowserTop: reinterpret_cast<BrowserComponent*>(a)->GetHTMLView()->SetOffsets(0, 0); return 0;
+    case Op::BrowserTop: ee_won_text_area_op(reinterpret_cast<BrowserComponent*>(a)->mHTMLView.get(), EeWonTextAreaOp::SetOffsets, 0, 0, 0); return 0;
     case Op::HttpDocType: return ((RustServerOp*)LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Op))->GetNum(EE_WON_HTTPDOC_TYPE);
     case Op::IdsClear: reinterpret_cast<std::list<unsigned long>*>(a)->clear(); return 0;
     case Op::IdsPush: reinterpret_cast<std::list<unsigned long>*>(a)->push_back((unsigned long)b); return 0;

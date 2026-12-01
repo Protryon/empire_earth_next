@@ -1,39 +1,33 @@
-//! `RTSMap`'s own bodies (LLE round 8, from `src/RTS Engine/Map/RTSMap.cpp`): the construction and teardown,
-//! `Create` (the tile table's diamond of tiles and the flat mesh) and `ApplyVertexColors`. Simulation code (the
-//! oracle and the editor). The terrain edits were Rust already (ee_render map_raise.rs); the `EEMap::` members of the
-//! unit are game core's.
+//! `RTSMap`'s own bodies (LLE round 8, from `src/RTS Engine/Map/RTSMap.cpp`): the construction and teardown and
+//! `Create` (the tile table's diamond of tiles and the flat mesh). Simulation code (the oracle and the editor). The
+//! terrain edits were Rust already (ee_render map_raise.rs); the `EEMap::` members of the unit are game core's.
 //!
-//! The class stays C++ (`ee/EEMap.h`); its plain members are the record `EeUnitsRtsMapFields` it derives from, read
-//! and written in place; the tile table, the mesh, the lock and the queued colours through one-statement shims of
-//! `RTSMap.cpp` ([`MapCpp`]), the virtuals by call.
+//! The class stays C++ (`ee/EEMap.h`, RTSMap folded into EEMap); its plain members are the records
+//! `EeUnitsRtsMapFields` and `EeMapObjects` it derives from (the scenario/RTS lane's round 4 moved the lock, the tile
+//! table and the map's pointers into the second), read and written in place at the head's offsets (ee_sim world
+//! heads.rs `MapHead`). The tile table is Rust's (a boxed slice of tile pointers); the tile size is [`tile_size`].
+//! What stays C++ is EEMap's (the tiles, the mesh) through [`MapCpp`]. `ApplyVertexColors` is gone: nothing queued
+//! vertex colours.
 
 use core::ffi::{c_long, c_ulong, c_void};
+use core::sync::atomic::{AtomicU32, Ordering};
 
-use ee_sim::world::map_fields::EeUnitsRtsMapFields;
+use ee_sim::world::heads::MapHead;
+use ee_sim::world::map_fields::{EeMapObjects, EeUnitsRtsMapFields};
+use ee_sim::world::unit_fields::EeCxxRtsTile;
 
 ee_base::cpp_shims! {
     trait MapCpp;
-    fn fields(map: usize) -> *mut EeUnitsRtsMapFields = ee_rtsmapcpp_fields;
-    fn lock_slot(map: usize) -> *mut *mut c_void = ee_rtsmapcpp_lock_slot;
-    fn l1955ec_slot(map: usize) -> *mut c_long = ee_rtsmapcpp_l1955ec_slot;
-    fn set_tile_size(size: f32) = ee_rtsmapcpp_set_tile_size;
-    fn tiles_slot(map: usize) -> *mut *mut usize = ee_rtsmapcpp_tiles_slot;
-    fn tiles_new(count: c_long) -> *mut usize = ee_rtsmapcpp_tiles_new;
-    fn delete_tiles(map: usize) = ee_rtsmapcpp_delete_tiles;
     fn reserve_tiles(map: usize, count: c_ulong) = rust::reserve_tiles;
     fn create_tile(map: usize, height: f32) -> usize = rust::create_tile;
-    fn create_flat_mesh(map: usize, width: c_long, height: c_long) = ee_rtsmapcpp_create_flat_mesh;
-    fn colors_size(map: usize) -> usize = ee_rtsmapcpp_colors_size;
-    fn colors_at(map: usize, index: usize) -> *const EeRtsMapVertexColors = ee_rtsmapcpp_colors_at;
-    fn colors_clear(map: usize) = ee_rtsmapcpp_colors_clear;
-    fn mesh_valid_point(map: usize, x: c_long, y: c_long) -> bool = ee_rtsmapcpp_mesh_valid_point;
-    fn mesh_set_color(map: usize, x: c_long, y: c_long, index: u8) = ee_rtsmapcpp_mesh_set_color;
+    fn create_flat_mesh(map: usize, width: c_long, height: c_long) = rust::create_flat_mesh;
 }
 
-/// The calls [`MapCpp`] answers in Rust: what were the map's pure slots (EEMap's bodies, gamecpp map.rs).
+/// The calls [`MapCpp`] answers in Rust: what were the map's pure slots (EEMap's bodies, gamecpp map.rs) and the
+/// mesh's Rust object.
 #[cfg(not(test))]
 mod rust {
-    use core::ffi::{c_ulong, c_void};
+    use core::ffi::{c_long, c_ulong, c_void};
     /// `ReserveTiles` (the slot +0x1c)
     pub fn reserve_tiles(map: usize, count: c_ulong) {
         crate::gamecpp::map::ee_gamecpp_map_reserve_tiles(map as *mut c_void, count)
@@ -42,89 +36,120 @@ mod rust {
     pub fn create_tile(map: usize, height: f32) -> usize {
         crate::gamecpp::map::ee_gamecpp_map_create_tile(map as *mut c_void, height) as usize
     }
+    /// `mTerrainMesh.CreateFlatMesh(width, height)`
+    pub fn create_flat_mesh(map: usize, width: c_long, height: c_long) {
+        let mesh = crate::gamecpp::rast::mesh_of(map) as *mut ee_render::ge::tmobj::EeGeTerrainMesh;
+        // SAFETY: the live map's mesh
+        unsafe { ee_render::ge::tmobj::ee_ge_tm_create_flat_mesh(mesh, width, height) }
+    }
 }
 
-/// `RTSMapVertexColors`: a rectangle of colour-table indices (x in [left, right), y in [bottom, top), row-major).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeRtsMapVertexColors {
-    pub bottom: c_long,
-    pub left: c_long,
-    pub right: c_long,
-    pub top: c_long,
-    pub indices: *const u8,
+/// `gMapTileSize` (0x52988c: set from `mF1955F4` by the map's ctor, read by EETile::SetTerrainType; was a C++
+/// global).
+static TILE_SIZE: AtomicU32 = AtomicU32::new(0);
+
+/// The map's tile size (`gMapTileSize`).
+pub fn tile_size() -> f32 {
+    f32::from_bits(TILE_SIZE.load(Ordering::Relaxed))
 }
 
-/// `RTSMap::RTSMap`: the members' starting values (the record has no initializers), the coloured rectangles' lock,
-/// the tile size copied to `gMapTileSize`.
+/// The map `map`'s engine record (`static_cast<EeUnitsRtsMapFields*>`).
+pub fn rts_of(map: usize) -> *mut EeUnitsRtsMapFields {
+    (map + core::mem::offset_of!(MapHead, rts)) as *mut EeUnitsRtsMapFields
+}
+
+/// The map `map`'s pointers (`static_cast<EeMapObjects*>`).
+pub fn objects_of(map: usize) -> *mut EeMapObjects {
+    (map + core::mem::offset_of!(MapHead, objects)) as *mut EeMapObjects
+}
+
+/// The tile table freed (`delete[] mTiles`).
+fn delete_tiles(o: &mut EeMapObjects) {
+    if !o.mTiles.is_null() {
+        // SAFETY: `new_tiles`'s boxed slice of `mTileTableLength` pointers
+        drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(o.mTiles, o.mTileTableLength)) });
+    }
+    o.mTiles = core::ptr::null_mut();
+    o.mTileTableLength = 0;
+}
+
+/// A tile table of `count` pointers, all null (`new EEMapTile*[count]`, which left them unset).
+fn new_tiles(o: &mut EeMapObjects, count: usize) {
+    let table = vec![core::ptr::null_mut::<EeCxxRtsTile>(); count].into_boxed_slice();
+    o.mTileTableLength = table.len();
+    o.mTiles = Box::into_raw(table) as *mut *mut EeCxxRtsTile;
+}
+
+/// `RTSMap::RTSMap`: the members' starting values (the records have no initializers), the coloured rectangles'
+/// lock, the tile size copied to `gMapTileSize`.
 ///
 /// # Safety
-/// `map` is the C++ object under construction.
-pub unsafe fn construct<C: MapCpp>(c: &mut C, map: usize, scale: f32, new_lock: &mut dyn FnMut() -> *mut c_void) {
-    let f = c.fields(map);
+/// `r` and `o` are the records of the C++ object under construction (`o` may be unset memory).
+pub unsafe fn construct(r: *mut EeUnitsRtsMapFields, o: *mut EeMapObjects, scale: f32, lock: *mut c_void) {
     unsafe {
-        (*f).mF1955F4 = scale;
-        (*f).mF1955F8 = 0.0;
-        (*f).mF1955FC = 0.0;
-        (*f).mB195620 = false;
-        *c.l1955ec_slot(map) = 0;
-        *c.tiles_slot(map) = core::ptr::null_mut();
-        (*f).mL195600 = 0;
-        (*f).mL195604 = 0;
-        (*f).mL195610 = 0;
-        (*f).mL195614 = 0;
-        (*f).mSize = 0;
-        (*f).mL195608 = 0;
-        (*f).mL19560C = 0;
-        *c.lock_slot(map) = new_lock();
+        o.write(EeMapObjects {
+            mCriticalSectionForColoredRectangles: lock.cast(),
+            mL1955EC: 0,
+            mTiles: core::ptr::null_mut(),
+            mTileTableLength: 0,
+            mUnitRegions: core::ptr::null_mut(),
+            mTileArray: core::ptr::null_mut(),
+            mVisibilityWords: core::ptr::null_mut(),
+        });
+        (*r).mF1955F4 = scale;
+        (*r).mF1955F8 = 0.0;
+        (*r).mF1955FC = 0.0;
+        (*r).mB195620 = false;
+        (*r).mL195600 = 0;
+        (*r).mL195604 = 0;
+        (*r).mL195610 = 0;
+        (*r).mL195614 = 0;
+        (*r).mSize = 0;
+        (*r).mL195608 = 0;
+        (*r).mL19560C = 0;
+        TILE_SIZE.store((*r).mF1955F4.to_bits(), Ordering::Relaxed);
     }
-    c.set_tile_size(unsafe { (*f).mF1955F4 });
 }
 
 /// `RTSMap::Create`: the old tiles deleted, the sizes, the tile table (`size * size`) with the tiles of the
 /// diamond the map's rows cover (a row's span shrinks to the left edge, then grows back; its right end grows to the
 /// edge, then shrinks), then the flat mesh.
-///
-/// # Safety
-/// `map` is the live object.
-pub unsafe fn create<C: MapCpp>(
+#[allow(clippy::too_many_arguments)]
+pub fn create<C: MapCpp>(
     c: &mut C,
     map: usize,
+    f: &mut EeUnitsRtsMapFields,
+    o: &mut EeMapObjects,
     width: c_long,
     height: c_long,
     players: c_ulong,
     create_tiles: bool,
 ) {
-    let f = c.fields(map);
     let mut right = height;
     let mut left = height - 1;
     let mut left_shrinking = true;
     let mut right_growing = true;
-    unsafe {
-        if (*f).mB195620 {
-            c.delete_tiles(map);
-        }
-        (*f).mL195608 = height - 1;
-        (*f).mL195614 = width;
-        (*f).mSize = width + height;
-        (*f).mL195610 = height;
-        (*f).mU19561C = players;
-        (*f).mL19560C = (*f).mSize + width - 1;
-        (*f).mB195620 = true;
-        (*f).mF1955F8 = 84.0;
-        (*f).mF1955FC = 42.0;
-    }
-    let size = unsafe { (*f).mSize };
+    // (the original deleted the table only when `mB195620` said it was made; the table is null otherwise)
+    delete_tiles(o);
+    f.mL195608 = height - 1;
+    f.mL195614 = width;
+    f.mSize = width + height;
+    f.mL195610 = height;
+    f.mU19561C = players;
+    f.mL19560C = f.mSize + width - 1;
+    f.mB195620 = true;
+    f.mF1955F8 = 84.0;
+    f.mF1955FC = 42.0;
+    let size = f.mSize;
     let count = size.wrapping_mul(size);
     c.reserve_tiles(map, count as c_ulong);
-    let tiles = c.tiles_new(count);
-    unsafe { *c.tiles_slot(map) = tiles };
+    new_tiles(o, count as usize);
     for y in 0..size {
         if create_tiles {
             for x in 0..size {
                 let tile = if x >= left && x < right + 1 { c.create_tile(map, 0.0) } else { 0 };
                 // SAFETY: the new table of size * size
-                unsafe { *tiles.add((size * y + x) as usize) = tile };
+                unsafe { *o.mTiles.add((size * y + x) as usize) = tile as *mut EeCxxRtsTile };
             }
         }
         if left_shrinking {
@@ -149,34 +174,20 @@ pub unsafe fn create<C: MapCpp>(
     c.create_flat_mesh(map, width, height);
 }
 
-/// `RTSMap::ApplyVertexColors`: the queued rectangles painted on the mesh (the newest first; valid points only),
-/// then the queue emptied.
-pub fn apply_vertex_colors<C: MapCpp>(c: &mut C, map: usize) {
-    let mut i = c.colors_size(map) as c_long - 1;
-    while i >= 0 {
-        // SAFETY: the queue's element
-        let r = unsafe { *c.colors_at(map, i as usize) };
-        let width = r.right - r.left;
-        let mut offset: c_long = 0;
-        for y in r.bottom..r.top {
-            for (k, x) in (r.left..r.right).enumerate() {
-                if c.mesh_valid_point(map, x, y) {
-                    // SAFETY: the rectangle's indices
-                    let index = unsafe { *r.indices.add(offset as usize + k) };
-                    c.mesh_set_color(map, x, y, index);
-                }
-            }
-            offset += width;
-        }
-        i -= 1;
-    }
-    c.colors_clear(map);
+/// `RTSMap::Create` on the live map `map` (gamecpp map.rs).
+///
+/// # Safety
+/// `map` is a live `EEMap`.
+#[cfg(not(test))]
+pub unsafe fn create_map(map: usize, width: c_long, height: c_long, players: c_ulong, create_tiles: bool) {
+    // SAFETY: the live map's records
+    let (f, o) = unsafe { (&mut *rts_of(map), &mut *objects_of(map)) };
+    create(&mut ee_base::shim::ShimFfi, map, f, o, width, height, players, create_tiles)
 }
 
 #[cfg(not(test))]
 mod ffi {
     use super::*;
-    use ee_base::shim::ShimFfi as Ffi;
 
     /// `RTSMap::RTSMap`.
     ///
@@ -184,8 +195,8 @@ mod ffi {
     /// `map` is the C++ object under construction.
     #[no_mangle]
     pub unsafe extern "C" fn ee_rts_map_construct(map: *mut c_void, scale: f32) {
-        let mut lock = || ee_base::ts::ee_ts_section_new().cast::<c_void>();
-        unsafe { construct(&mut Ffi, map as usize, scale, &mut lock) }
+        let lock = ee_base::ts::ee_ts_section_new().cast::<c_void>();
+        unsafe { construct(rts_of(map as usize), objects_of(map as usize), scale, lock) }
     }
 
     /// `RTSMap::~RTSMap`: the tiles, then the lock.
@@ -194,29 +205,11 @@ mod ffi {
     /// `map` is the C++ object being destroyed.
     #[no_mangle]
     pub unsafe extern "C" fn ee_rts_map_destruct(map: *mut c_void) {
-        Ffi.delete_tiles(map as usize);
-        unsafe { ee_base::ts::ee_ts_section_free((*Ffi.lock_slot(map as usize)).cast()) };
-    }
-
-    /// `RTSMap::Create`.
-    ///
-    /// # Safety
-    /// `map` is the live object.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_map_create(
-        map: *mut c_void,
-        width: c_long,
-        height: c_long,
-        players: c_ulong,
-        create_tiles: bool,
-    ) {
-        unsafe { create(&mut Ffi, map as usize, width, height, players, create_tiles) }
-    }
-
-    /// `RTSMap::ApplyVertexColors`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_map_apply_vertex_colors(map: *mut c_void) {
-        apply_vertex_colors(&mut Ffi, map as usize)
+        // SAFETY: the map's record
+        let o = unsafe { &mut *objects_of(map as usize) };
+        delete_tiles(o);
+        unsafe { ee_base::ts::ee_ts_section_free(o.mCriticalSectionForColoredRectangles.cast()) };
+        o.mCriticalSectionForColoredRectangles = core::ptr::null_mut();
     }
 }
 
@@ -225,51 +218,39 @@ mod tests {
     use super::*;
     use ee_base::shim::ShimFake;
 
-    #[test]
-    fn create_makes_the_diamond_of_tiles() {
-        let mut f = EeUnitsRtsMapFields::default();
-        let mut tiles_slot: *mut usize = core::ptr::null_mut();
-        let mut table = vec![0usize; 25];
-        let mut c = ShimFake::default();
-        c.answer("fields", &[&mut f as *mut _ as i64]);
-        c.answer("tiles_slot", &[&mut tiles_slot as *mut _ as i64]);
-        c.answer("tiles_new", &[table.as_mut_ptr() as i64]);
-        c.answer("create_tile", &[1; 25]);
-        // width 2, height 3: size 5
-        unsafe { create(&mut c, 1, 2, 3, 4, true) };
-        assert_eq!(f.mSize, 5);
-        assert_eq!((f.mL195608, f.mL195614, f.mL195610, f.mU19561C, f.mL19560C), (2, 2, 3, 4, 6));
-        assert!(f.mB195620);
-        let rows: Vec<String> =
-            table.chunks(5).map(|r| r.iter().map(|&t| if t != 0 { '#' } else { '.' }).collect()).collect();
-        assert_eq!(rows, ["..##.", ".####", "#####", "####.", ".##.."]);
-        assert!(c.calls().contains("reserve_tiles(1, 25)"));
-        assert!(c.calls().ends_with("create_flat_mesh(1, 2, 3)"));
+    fn objects() -> EeMapObjects {
+        let mut o = core::mem::MaybeUninit::<EeMapObjects>::uninit();
+        // SAFETY: a record of the test's own
+        unsafe {
+            construct(&mut EeUnitsRtsMapFields::default(), o.as_mut_ptr(), 1.0, core::ptr::null_mut());
+            o.assume_init()
+        }
     }
 
     #[test]
-    fn vertex_colors_paint_newest_first_and_clear() {
-        let a = [10u8, 11, 12, 13];
-        let b = [20u8];
-        let rects = [
-            EeRtsMapVertexColors { top: 2, left: 0, bottom: 0, right: 2, indices: a.as_ptr() },
-            EeRtsMapVertexColors { top: 1, left: 5, bottom: 0, right: 6, indices: b.as_ptr() },
-        ];
+    fn create_makes_the_diamond_of_tiles() {
+        let mut f = EeUnitsRtsMapFields::default();
+        let mut o = objects();
         let mut c = ShimFake::default();
-        c.answer("colors_size", &[2]);
-        c.answer("colors_at", &[&rects[1] as *const _ as i64, &rects[0] as *const _ as i64]);
-        c.answer("mesh_valid_point", &[1, 1, 0, 1, 1]);
-        apply_vertex_colors(&mut c, 1);
-        let sets: Vec<_> = c.log.iter().filter(|l| l.starts_with("mesh_set_color")).cloned().collect();
-        assert_eq!(
-            sets,
-            [
-                "mesh_set_color(1, 5, 0, 20)",
-                "mesh_set_color(1, 0, 0, 10)",
-                "mesh_set_color(1, 0, 1, 12)",
-                "mesh_set_color(1, 1, 1, 13)"
-            ]
-        );
-        assert!(c.calls().ends_with("colors_clear(1)"));
+        c.answer("create_tile", &[1; 25]);
+        // width 2, height 3: size 5
+        create(&mut c, 1, &mut f, &mut o, 2, 3, 4, true);
+        assert_eq!(f.mSize, 5);
+        assert_eq!((f.mL195608, f.mL195614, f.mL195610, f.mU19561C, f.mL19560C), (2, 2, 3, 4, 6));
+        assert!(f.mB195620);
+        assert_eq!(o.mTileTableLength, 25);
+        // SAFETY: the table of 25
+        let table = unsafe { core::slice::from_raw_parts(o.mTiles, 25) };
+        let rows: Vec<String> =
+            table.chunks(5).map(|r| r.iter().map(|&t| if !t.is_null() { '#' } else { '.' }).collect()).collect();
+        assert_eq!(rows, ["..##.", ".####", "#####", "####.", ".##.."]);
+        assert!(c.calls().contains("reserve_tiles(1, 25)"));
+        assert!(c.calls().ends_with("create_flat_mesh(1, 2, 3)"));
+        // a second Create replaces the table
+        create(&mut c, 1, &mut f, &mut o, 1, 1, 4, false);
+        assert_eq!(o.mTileTableLength, 4);
+        delete_tiles(&mut o);
+        assert!(o.mTiles.is_null());
+        assert_eq!(tile_size(), 1.0);
     }
 }

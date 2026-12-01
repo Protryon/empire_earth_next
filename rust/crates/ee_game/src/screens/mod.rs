@@ -352,7 +352,7 @@ pub mod post_game;
 #[cfg(not(test))]
 mod post_game_ffi;
 #[cfg(not(test))]
-mod question_answers_ffi;
+pub(crate) mod question_answers_ffi;
 pub mod save_load;
 #[cfg(not(test))]
 mod save_load_ffi;
@@ -440,6 +440,8 @@ pub(crate) mod command_units_ops;
 pub(crate) mod cpp_direct;
 pub(crate) mod cursor_calls;
 pub(crate) mod dialog_calls;
+#[cfg(not(test))]
+pub(crate) mod es_direct;
 #[cfg(not(test))]
 pub(crate) mod gfx_direct;
 pub(crate) mod icon_bar_ops;

@@ -28,7 +28,7 @@ use crate::screens::main_form::*;
 
 // ------------------------------------------------------------------------------------------------ the strings
 
-/// A C++ `UWideString` in place: its Rust-owned record's pointer (lle/UWideString.h; Graphics Engine.cpp asserts
+/// A C++ `UWideString` in place: its Rust-owned record's pointer (lle/UWideString.h; User Interface.cpp asserts
 /// `sizeof(UWideString) == sizeof(void*)`).
 pub(crate) type CppWide = ee_base::ustring::EeUWideStringObj;
 
