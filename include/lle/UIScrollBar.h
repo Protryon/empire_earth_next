@@ -26,7 +26,7 @@ public:
     UIScrollBar(unsigned long inId, const GE2DPoint& inLocation, float inLength, unsigned long inStyle, UIForm* inForm,
                 unsigned long inIndex, unsigned long inBorderThickness)
         : UIControl(kControlTypeScrollBar, inId, UIControl::AsRect(ee_ui_scroll_bar_layout(EeUiPoint{inLocation.GetX(), inLocation.GetY()}, inLength, inStyle).rect), inForm, inIndex, 0),
-          mRust(ee_ui_scroll_bar_new(this, ee_ui_scroll_bar_host, UIF4(inLocation.GetX(), inLocation.GetY(), inLength), inStyle, inBorderThickness)) {}
+          mRust(ee_ui_scroll_bar_new(this, ee_ui_scroll_bar_host, UIF4(inLocation.GetX(), inLocation.GetY(), inLength), inStyle, inBorderThickness)) { this->mControlKind = EeUiControlKind::ScrollBar; }
     virtual ~UIScrollBar() { ee_ui_scroll_bar_free(this->mRust); }
     virtual long CopyData() { return (long)this->Call(EeUiScrollBarCall::CopyData); }
     virtual long DrawPolygons() { return (long)this->Call(EeUiScrollBarCall::DrawPolygons); }

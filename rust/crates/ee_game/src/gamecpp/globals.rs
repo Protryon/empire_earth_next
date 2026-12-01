@@ -80,7 +80,7 @@ ee_globals! {
     ptr gWonNet = "?gWonNet@@3PEAUEeWonNet@@EA";
     ptr gArtificialIntelligence = "?gArtificialIntelligence@@3PEAVEEArtificialIntelligence@@EA";
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
-    ptr gUIManager = "?gUIManager@@3PEAVEEUIManager@@EA";
+    ptr gUIManager = "?gUIManager@@3PEAVUIManager@@EA";
     ptr gMouse = "?gMouse@@3PEAVEEMouse@@EA";
     ptr gMiniMap = "?gMiniMap@@3PEAVEEMiniMap@@EA";
     ptr gUserInterface = "?gUserInterface@@3PEAVEEUserInterface@@EA";

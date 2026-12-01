@@ -21,7 +21,7 @@ public:
                   UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
         : UITextLabel(inText, inFont, inId, inRectangle, inForm, 1, inIndex, inBorderThickness)
     {
-        Call(EeUiLabelCall::ScrollInit, (intptr_t)inFont);
+        this->mControlKind = EeUiControlKind::TLScrolling; Call(EeUiLabelCall::ScrollInit, (intptr_t)inFont);
     }
     intptr_t Call(EeUiLabelCall inCall, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_label_call(this->mRust, inCall, a, b, f); }
 };

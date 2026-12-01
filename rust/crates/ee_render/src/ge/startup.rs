@@ -1,7 +1,7 @@
-//! The Graphics Engine's start-up (Graphics Engine.cpp's `GEInitialize` and `GEShutdown`, folded into
-//! GERasterizer.cpp): the shutdown hook, the built-in fonts, the instance, and the T&L rasterizer added when it
-//! activates and finds a screen (the original's `PIMIsValid`: activate, count the screens, deactivate). The calls on
-//! the C++ objects are one-statement shims (GERasterizer.cpp, `ee_gecpp_*`).
+//! The Graphics Engine's start-up (Graphics Engine.cpp's `GEInitialize` and `GEShutdown`): the shutdown hook, the
+//! built-in fonts, and the T&L rasterizer added when it activates and finds a screen (the original's `PIMIsValid`:
+//! activate, count the screens, deactivate). The calls are Rust's (`direct`) but the rasterizer itself, a C++ static
+//! (`ee_gecpp_tnl_rasterizer`, lle/GERasterizer.h).
 
 use std::ffi::{c_long, c_ulong, c_void};
 
@@ -9,13 +9,70 @@ use crate::ge::rastobj::ee_ge_rast_list;
 
 ee_base::cpp_shims! {
     trait GeStartCpp;
-    fn fonts_register_builtin() -> bool = ee_gecpp_fonts_register_builtin;
-    fn fonts_missing() = ee_gecpp_fonts_missing;
-    fn set_instance(instance: *mut c_void) = ee_gecpp_set_instance;
+    fn fonts_register_builtin() -> bool = direct::fonts_register_builtin;
+    fn fonts_missing() = direct::fonts_missing;
     fn tnl_rasterizer() -> *mut c_void = ee_gecpp_tnl_rasterizer;
-    fn activate(rasterizer: *mut c_void) -> c_long = ee_gecpp_rast_activate;
-    fn screen_count(rasterizer: *mut c_void) -> c_ulong = ee_gecpp_rast_screen_count;
-    fn deactivate(rasterizer: *mut c_void) = ee_gecpp_rast_deactivate;
+    fn activate(rasterizer: *mut c_void) -> c_long = direct::activate;
+    fn screen_count(rasterizer: *mut c_void) -> c_ulong = direct::screen_count;
+    fn deactivate(rasterizer: *mut c_void) = direct::deactivate;
+}
+
+/// The start-up's calls Rust answers itself. A `GERasterizer` is its record (lle/GERasterizer.h): the Rust
+/// rasterizer, then the DX7 one.
+#[cfg(not(test))]
+mod direct {
+    use std::ffi::{c_long, c_ulong, c_void};
+
+    use crate::dx7::rastobj::{ee_dx7r_deactivate, EeDx7Rasterizer};
+    use crate::ge::rastobj::{ee_ge_rast_activate, ee_ge_rast_get, EeGeRastVal, EeGeRasterizer};
+
+    extern "C" {
+        /// The fonts built into the program (src/Platform/Common/PlatFontData.c).
+        fn PlatFontRegisterBuiltIn() -> i32;
+    }
+
+    /// `GERasterizer`'s members (lle/GERasterizer.h, field for field).
+    #[repr(C)]
+    struct CppRasterizer {
+        rust: *mut EeGeRasterizer,
+        dx7: *mut EeDx7Rasterizer,
+    }
+
+    fn of(rasterizer: *mut c_void) -> &'static CppRasterizer {
+        // SAFETY: the game's rasterizer, a C++ static
+        unsafe { &*(rasterizer as *const CppRasterizer) }
+    }
+
+    pub fn fonts_register_builtin() -> bool {
+        // SAFETY: a C function with no arguments
+        unsafe { PlatFontRegisterBuiltIn() != 0 }
+    }
+
+    pub fn fonts_missing() {
+        // SAFETY: static strings
+        unsafe {
+            ee_base::error::ee_error_verify(
+                c"Graphics Engine.cpp".as_ptr(),
+                0,
+                c"PlatFontRegisterBuiltIn() (the fonts built into the program: PlatFontData.c)".as_ptr(),
+            )
+        }
+    }
+
+    pub fn activate(rasterizer: *mut c_void) -> c_long {
+        // SAFETY: the rasterizer's Rust object
+        unsafe { ee_ge_rast_activate(of(rasterizer).rust) as c_long }
+    }
+
+    pub fn screen_count(rasterizer: *mut c_void) -> c_ulong {
+        // SAFETY: as above
+        unsafe { ee_ge_rast_get(of(rasterizer).rust, EeGeRastVal::ScreenCount) as c_ulong }
+    }
+
+    pub fn deactivate(rasterizer: *mut c_void) {
+        // SAFETY: the rasterizer's DX7 object
+        unsafe { ee_dx7r_deactivate(of(rasterizer).dx7) };
+    }
 }
 
 /// The engine's own lists the start-up changes (Rust's: the shutdown list, the rasterizers).
@@ -45,12 +102,11 @@ unsafe extern "C" fn shutdown(_forced: bool) {
 
 /// `GEInitialize`: always 0 (`kErrorOK`). A built-in font that does not register stops the game (ESVerify): its
 /// fonts would fall back to another face, or with none have no platform font and a height of 0.
-pub fn initialize<C: GeStartCpp, L: GeStartLists>(c: &mut C, lists: &mut L, instance: *mut c_void) -> c_long {
+pub fn initialize<C: GeStartCpp, L: GeStartLists>(c: &mut C, lists: &mut L) -> c_long {
     lists.register_shutdown(shutdown);
     if !c.fonts_register_builtin() {
         c.fonts_missing();
     }
-    c.set_instance(instance);
     lists.rasterizers(0, std::ptr::null_mut());
     let rasterizer = c.tnl_rasterizer();
     let valid = c.activate(rasterizer) == 0 && c.screen_count(rasterizer) > 0;
@@ -61,11 +117,11 @@ pub fn initialize<C: GeStartCpp, L: GeStartLists>(c: &mut C, lists: &mut L, inst
     0
 }
 
-/// `GEInitialize(directory, instance)` (the directory is not read).
+/// `GEInitialize(directory, instance)` (neither is read: the instance went to GEScreen::sInstance, which nothing read).
 #[cfg(not(test))]
 #[no_mangle]
-pub extern "C" fn ee_ge_initialize(instance: *mut c_void) -> c_long {
-    initialize(&mut ee_base::shim::ShimFfi, &mut Lists, instance)
+pub extern "C" fn ee_ge_initialize(_instance: *mut c_void) -> c_long {
+    initialize(&mut ee_base::shim::ShimFfi, &mut Lists)
 }
 
 #[cfg(test)]
@@ -91,10 +147,10 @@ mod tests {
         c.answer("fonts_register_builtin", &[1]).answer("tnl_rasterizer", &[0x40]);
         c.answer("activate", &[0]).answer("screen_count", &[1]);
         let mut l = FakeLists::default();
-        assert_eq!(initialize(&mut c, &mut l, 0x7 as *mut c_void), 0);
+        assert_eq!(initialize(&mut c, &mut l), 0);
         assert_eq!(
             c.calls(),
-            "fonts_register_builtin()\nset_instance(0x7)\ntnl_rasterizer()\nactivate(0x40)\nscreen_count(0x40)\n\
+            "fonts_register_builtin()\ntnl_rasterizer()\nactivate(0x40)\nscreen_count(0x40)\n\
              deactivate(0x40)"
         );
         assert_eq!(l.0, ["shutdown", "list(0, 0x0)", "list(1, 0x40)"]);
@@ -105,10 +161,10 @@ mod tests {
         let mut c = ShimFake::default();
         c.answer("fonts_register_builtin", &[0]).answer("tnl_rasterizer", &[0x40]).answer("activate", &[9]);
         let mut l = FakeLists::default();
-        initialize(&mut c, &mut l, std::ptr::null_mut());
+        initialize(&mut c, &mut l);
         assert_eq!(
             c.calls(),
-            "fonts_register_builtin()\nfonts_missing()\nset_instance(0x0)\ntnl_rasterizer()\nactivate(0x40)\n\
+            "fonts_register_builtin()\nfonts_missing()\ntnl_rasterizer()\nactivate(0x40)\n\
              deactivate(0x40)"
         );
         assert_eq!(l.0, ["shutdown", "list(0, 0x0)"]);
@@ -116,7 +172,7 @@ mod tests {
         c.answer("fonts_register_builtin", &[1]).answer("tnl_rasterizer", &[0x40]);
         c.answer("activate", &[0]).answer("screen_count", &[0]);
         let mut l = FakeLists::default();
-        initialize(&mut c, &mut l, std::ptr::null_mut());
+        initialize(&mut c, &mut l);
         assert_eq!(l.0, ["shutdown", "list(0, 0x0)"]);
     }
 }

@@ -20,7 +20,7 @@ public:
     EEUIRustControl(unsigned long inId, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex,
                     unsigned long inBorderThickness, uint32_t inKind = EE_SCREENS_RC_NONE, void* inFields = NULL)
         : UIControl(kControlTypeCustom, inId, inRectangle, inForm, inIndex, inBorderThickness), mKind(inKind),
-          mOver(ee_screens_rc_mask(inKind)), mFields(inFields) {}
+          mOver(ee_screens_rc_mask(inKind)), mFields(inFields) { this->mControlKind = ee_screens_rc_control_kind(inKind); }
     virtual ~EEUIRustControl() { ee_screens_hud_draw_free(this); }   // its draw objects (ee_screens hud_draw.rs)
     // the host (ee_screenscpp_hud_ctl): EE_SCREENS_HC_* and the editor command control's ops
     static int64_t HostOp(EEUIRustControl* inControl, uint32_t inOp, int64_t inA, int64_t inB, float* ioF);

@@ -2040,7 +2040,6 @@ enum class EeGameCpp : uint32_t {
   PzOrthographic,
   PzShowHidden,
   PzWindowWidth,
-  PzModelTable,
   PzEntries,
   PzPlanesNew,
   PzPlanesDelete,

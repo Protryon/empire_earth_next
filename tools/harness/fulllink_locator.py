@@ -55,7 +55,7 @@ FUNCTION_NAMES = {
 }
 # telemetry/UI globals the session helpers read (original VA -> symbol)
 GLOBAL_NAMES = {
-    0x93191C: '?gUIManager@@3PEAVEEUIManager@@EA',
+    0x93191C: '?gUIManager@@3PEAVUIManager@@EA',
     0x9319C8: '?gCommunications@@3PEAVNESynchronousCommunications@@EA',
     0x930D40: '?gWorld@@3VEEWorld@@A',
     0x931924: '?gMouse@@3PEAVEEMouse@@EA',   # play.py's mouse shim (presentation_bridge.c, EE_MOUSE_VA)
