@@ -65,7 +65,6 @@
 #include <stdlib.h>
 #include "rust/won_lobby/eeresource.h"
 #include "rust/won_gui/listenobj.h" // the color button's listener
-#include "rust/game/gamecpp.h"         // ee_gamecpp_hdr_load_from_file
 #include "ee/wonapi/WONLobbyGuard.h"
 
 using namespace WONAPI;
@@ -174,17 +173,16 @@ static void EELobbySendConnectStatus(int inConnected) { Glue(GL::SendConnectStat
 
 // (the lobby's texts, eeglue.rs's EeWonEeGlueText, are gluesplit.rs's but a map type's name: R6 WON GUI round 40)
 
-// a saved game's header, options and file (EELobbyGetSavedGameInfo's and EELobbyLoadSavedGame's locals)
-struct EELobbySavedGame {
-    EEPSaveGameHeader mHeader;
-    EEGameOptions mOptions;
-    FSFileSpec mSpec;
-};
+// a saved game's options (EELobbySavedGame, a Rust object since R6 WON round 52: ee_game won_glue.rs reads them in its
+// header)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(EEPSaveGameHeader, mGameOptions) == (sizeof(EeGameSaveHeaderFields) + 7) / 8 * 8, "won_glue.rs SAVE_HEADER_OPTIONS_AT");
+#pragma clang diagnostic pop
 
 static EEGameOptionsPlayer sEELobbyPlayer;
 // the locals of the cases gluesplit.rs composes (R6 WON round 32)
 static ResourceConfigTablePtr sEELobbyResources;
-static unsigned long sEELobbySaveLength;
 static intptr_t FindHeldDialog(ComponentConfig* inConfig, EeWonLobbyDlgKind inKind, const char* inName, int inLine)
 {
     SmartPtr<Component> aPtr;
@@ -299,7 +297,6 @@ void EEStartExternalLobby() { Glue(GL::PostAction, (intptr_t)EELobbyOpen); }
 static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d, intptr_t e, intptr_t)
 {
     typedef EeWonEeGlueOp Op;
-    EELobbySavedGame* aSave = reinterpret_cast<EELobbySavedGame*>(a);
     switch (inOp) {
     // the column's handlers are srvlistctl.rs's calls into this glue (LobbyNetCtrlHost.cpp's EeColumn)
     // the SDK's LobbySetProductName (WONLobby::InitAuth when the lobby is running)
@@ -308,11 +305,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::PostSendConnectStatus:
         reinterpret_cast<WindowManager*>(a)->PostEvent(NewUserEvent(EELobbySendConnectStatus, (int)b), true);
         return 0;
-    case Op::SaveOpen: return aSave->mSpec.Open(1) == keseOK ? 1 : 0;
-    case Op::SaveClose: aSave->mSpec.Close(); return 0;
-    case Op::SaveChecksum: return (intptr_t)aSave->mHeader.mChecksum;
-    case Op::SaveOptions: aSave->mOptions = aSave->mHeader.mGameOptions; return (intptr_t)&aSave->mOptions;
-    case Op::SaveFree: delete aSave; return 0;
     case Op::BoxReadError:
         LobbyMessageBox(EE_LOBBY_STRING(gEELobbyInterface_LoadGameError), EE_LOBBY_STRING(gEELobbyInterface_ErrorReadingFile));
         return 0;
@@ -399,14 +391,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::ResDone: sEELobbyResources = NULL; return 0;
     case Op::FindConnectDialog: return FindHeldDialog(reinterpret_cast<ComponentConfig*>(a), EeWonLobbyDlgKind::Connect, "EELobbyConnectDialog", 329);
     case Op::FindFileDialog: return FindHeldDialog(reinterpret_cast<ComponentConfig*>(a), EeWonLobbyDlgKind::File, "EELobbyFileDialog", 328);
-    case Op::SaveAlloc: return (intptr_t)new EELobbySavedGame;
-    case Op::SaveSetFile: aSave->mSpec.SetFile(reinterpret_cast<const char*>(b)); return 0;
-    case Op::SaveLengthClear: sEELobbySaveLength = 0; return 0;
-    case Op::SaveGetLength: aSave->mSpec.GetLength(sEELobbySaveLength); return 0;
-    case Op::SaveLengthValue: return (intptr_t)sEELobbySaveLength;
-    case Op::SaveSetMajor: aSave->mHeader.SetMajorVersion(kSaveGameMajorVersion); return 0;
-    case Op::SaveSetMinor: aSave->mHeader.SetMinorVersion(kSaveGameMinorVersion); return 0;
-    case Op::SaveLoadFile: return ee_gamecpp_hdr_load_from_file(&aSave->mHeader, static_cast<FSFile*>(&aSave->mSpec)) == keseOK ? 1 : 0;
     // StringUnits' (gluesplit.rs composes it, R6 WON round 33)
     case Op::ActionNew: return (intptr_t) new EEALobbyAction(reinterpret_cast<void (*)()>(a));
     case Op::ActionDereference: reinterpret_cast<EEALobbyAction*>(a)->Dereference(); return 0;

@@ -458,6 +458,31 @@ fn shell_open(path: &[u8], directory: &[u8]) -> bool {
     r as isize > 32
 }
 
+/// EELobbySavedGame (EELobbyGlueHost.cpp's struct until R6 WON round 52): a saved game's header (`EEPSaveGameHeader`)
+/// and file (`FSFileSpec`), the game's objects.
+#[cfg(not(test))]
+struct SavedGame {
+    header: usize,
+    spec: usize,
+}
+
+/// A saved game SaveAlloc made.
+#[cfg(not(test))]
+fn save<'a>(s: isize) -> &'a SavedGame {
+    // SAFETY: the glue's live saved game
+    unsafe { &*(s as *const SavedGame) }
+}
+
+/// `sEELobbySaveLength` (the file's length GetLength wrote).
+#[cfg(not(test))]
+static SAVE_LENGTH: AtomicUsize = AtomicUsize::new(0);
+
+/// `offsetof(EEPSaveGameHeader, mGameOptions)`: the options follow the header's record, at their pointer alignment
+/// (EELobbyGlueHost.cpp asserts it).
+#[cfg(not(test))]
+const SAVE_HEADER_OPTIONS_AT: usize =
+    std::mem::size_of::<crate::gamecpp::persist_parts::EeGameSaveHeaderFields>().next_multiple_of(8);
+
 /// `gEELobbyPlatformWindow` (EELobbyGlueHost.cpp's `SmartPtr<Window>` until R6 WON round 52): the lobby's window,
 /// one reference held.
 #[cfg(not(test))]
@@ -598,6 +623,63 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             crate::gamecpp::wstr::assign(to, &lobby_game::my_client_name());
             0
         }
+        // a saved game's header and file (EELobbyGetSavedGameInfo's and EELobbyLoadSavedGame's locals)
+        Op::SaveAlloc => {
+            let header = crate::gamecpp::hp(crate::gamecpp::O::PsHeaderNew, 0, &[]);
+            let spec = crate::gamecpp::hp(crate::gamecpp::O::FileSpecNew, 0, &[]);
+            Box::into_raw(Box::new(SavedGame { header, spec })) as isize
+        }
+        Op::SaveFree => {
+            // SAFETY: a saved game SaveAlloc made, not used again
+            let s = unsafe { Box::from_raw(a as *mut SavedGame) };
+            files::file_free(s.spec);
+            crate::gamecpp::h(crate::gamecpp::O::PsHeaderDelete, s.header, &[]);
+            0
+        }
+        Op::SaveSetFile => {
+            // SAFETY: the glue's NUL-ended path
+            let path = unsafe { std::ffi::CStr::from_ptr(b as *const std::ffi::c_char) }.to_bytes();
+            files::file_set_file(save(a).spec, path);
+            0
+        }
+        Op::SaveOpen => files::file_open(save(a).spec, 1) as isize,
+        Op::SaveClose => {
+            files::file_close(save(a).spec);
+            0
+        }
+        Op::SaveLengthClear => {
+            SAVE_LENGTH.store(0, Ordering::Relaxed);
+            0
+        }
+        Op::SaveGetLength => {
+            let mut length: c_ulong = 0;
+            // SAFETY: the saved game's live spec
+            unsafe { ee_base::fs::cppfile::ee_fs_file_get_length(spec(save(a).spec as isize), &mut length) };
+            SAVE_LENGTH.store(length as usize, Ordering::Relaxed);
+            0
+        }
+        Op::SaveLengthValue => SAVE_LENGTH.load(Ordering::Relaxed) as c_ulong as isize,
+        Op::SaveSetMajor | Op::SaveSetMinor => {
+            let h = crate::gamecpp::persist_parts::hdr(save(a).header);
+            // SAFETY: the saved game's live header
+            unsafe {
+                if op == Op::SaveSetMajor {
+                    (*h).mMajorVersion = gobj::kSaveGameMajorVersion;
+                } else {
+                    (*h).mMinorVersion = gobj::kSaveGameMinorVersion;
+                }
+            }
+            0
+        }
+        Op::SaveLoadFile => {
+            let s = save(a);
+            let r = crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(s.header as _, s.spec as _);
+            (r == 0) as isize
+        }
+        // SAFETY: the saved game's live header
+        Op::SaveChecksum => (unsafe { (*crate::gamecpp::persist_parts::hdr(save(a).header)).mChecksum }) as isize,
+        // the original copied the header's options into the saved game's own; the glue reads them before the free
+        Op::SaveOptions => (save(a).header + SAVE_HEADER_OPTIONS_AT) as isize,
         // the lobby's window (its statements in ee_won_lobby eewindow.rs)
         Op::WindowNew | Op::WindowClear => {
             let new = if op == Op::WindowNew { ee_won_gui::gamewin::ee_won_win_made_new() } else { std::ptr::null_mut() };
