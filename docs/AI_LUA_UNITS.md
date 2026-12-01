@@ -405,7 +405,7 @@ route skips:
 | `ai.rally(building, x, y)` / `ai.rally(building, target)` | SetRallyGoal | | |
 | `ai.pack(ids, on)` | PackUnpack | | |
 | `ai.cast(ids, power, target or x, y)` | CastCalamity | | |
-| `ai.tribute(player, amounts)`, `ai.trade(resource, buy, n)`, `ai.diplomacy(player, stance)` | PayTribute, ExchangeResources, SetDiplomaticStance | | |
+| `ai.tribute(player, amounts)`, `ai.trade(resource, buy, n)`, `ai.request_help(player, n)`, `ai.diplomacy(player, stance)` | PayTribute, ExchangeResources, the `help_request` event, SetDiplomaticStance | | |
 | `ai.air(...)` | the airport messages | stage L6 or later |
 | `ai.llm(config)` / `ai.llm(prompt[, system])` / `ai.llm([seq])` | the AI's voice: a table configures the LLM transport (`url`, `api_key`, `model`, `timeout`, `enabled`, `think`); a string starts one request on a worker thread and returns the sequence to poll with (nil when disabled or busy); a number returns this AI's answer to that request or a later one, once (nil while none), with the answer's sequence as a second result; no argument returns the last answer. Each player has its own answer slot, so AIs never read each other's lines, and a caller that passes its request's sequence reads the answer once instead of at every step. Plain HTTP; never blocks the step (`ee_ai llm.rs`). | this port |
 | `ai.say(text)` | a chat line as the computer player (the game's in-game chat); false in the headless simulation. | this port |
@@ -545,6 +545,8 @@ open question: is rebuilding enough?
   computers at war with it attack it, its allies defend it; the classic's AttackPlayer / DefendPlayer);
 - `research_done` `{tech}`;
 - `epoch` `{epoch}`;
+- `tribute` `{player, amount}` (the sender and the total this step);
+- `help_request` `{player, count}` (another AI asked for up to `count` soldiers);
 - today's `unit_lost`, `production_lost`, `advance_lost`, `no_site`, `group_wants`, until their verbs go.
 
 **Determinism.**

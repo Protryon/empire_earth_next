@@ -23,7 +23,7 @@ Status: started (Phase 1 + first part of Phase 2). This is a non-authoritative l
 - [ ] Dedicated Lua-level tests for voice, personas, flavour, help, tribute, and titles.
 - [x] Optional LLM trading (`llm_trade`): buy one 100-lot when a resource is under its reserve, sell one when gold is low.
 - [x] LLM decisions keep the last `llm_memory` question/answer pairs as context.
-- [ ] A real troop-request verb/protocol beyond the `defend_player` response.
+- [x] A troop-request protocol: `ai.request_help(player, n)` sends a `help_request` event; `flavour.lua` answers it with `help_land`/`help_none`.
 - [x] `llm_constrained`, `llm_fallback`, `llm_chat`, `llm_ai_talk_gap`, `llm_ai_talk_show`, `llm_ai_talk_turns`, and the new-gate half of `llm_ai_decide` are wired.
 - [x] `llm_equal` is wired into the system prompt.
 - [x] `llm_think`: when false the request sends `reasoning_effort: none`; a 400/422 naming reasoning retries without it.
