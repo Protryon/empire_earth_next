@@ -68,9 +68,6 @@ pub enum EePhysCpp {
     UnitOrderReset,
     ServerLockEnter,
     ServerLockLeave,
-    ServerQueueSize,
-    ServerQueueFront,
-    ServerQueuePopFront,
     SaveLockEnter,
     SaveLockLeave,
     LoadSaveCount,
@@ -716,9 +713,9 @@ fn init(p: P) {
 /// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
 fn clear_server_messages(p: P) {
     h(O::ServerLockEnter, p, &[]);
-    while h(O::ServerQueueSize, p, &[]) > 0 {
-        let message = hp(O::ServerQueueFront, p, &[]);
-        h(O::ServerQueuePopFront, p, &[]);
+    while crate::rts::physics::server_queue_len(p) > 0 {
+        let message = crate::rts::physics::server_queue_front(p);
+        crate::rts::physics::server_queue_pop_front(p);
         crate::lle::nemsg::release(message);
     }
     h(O::ServerLockLeave, p, &[]);
@@ -923,7 +920,7 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
         file,
         &format!(
             "OUT OF SYNCH DUMP: ******* Number of Messages in Server Queue: {} *******\n",
-            h(O::ServerQueueSize, p, &[])
+            crate::rts::physics::server_queue_len(p)
         ),
     );
     put(
@@ -1305,17 +1302,17 @@ fn physics_log(message: P, time: c_long, select: u8) {
 /// dropped.
 fn drain_input(p: P) {
     h(O::ServerLockEnter, p, &[]);
-    while h(O::ServerQueueSize, p, &[]) > 0 {
+    while crate::rts::physics::server_queue_len(p) > 0 {
         if get!(rec(p), mTicksToProcess) != 0 && (crate::gamecpp::records::physics_rts(p).mTimerRunning as i64) != 0 {
             break;
         }
-        let message = hp(O::ServerQueueFront, p, &[]);
+        let message = crate::rts::physics::server_queue_front(p);
         if i64::from(crate::lle::nemsg::message_type(message)) != MESSAGE_PHYSICS_TICK {
-            h(O::ServerQueuePopFront, p, &[]);
+            crate::rts::physics::server_queue_pop_front(p);
             crate::lle::nemsg::release(message);
             continue;
         }
-        h(O::ServerQueuePopFront, p, &[]);
+        crate::rts::physics::server_queue_pop_front(p);
         if b(O::RecBool, message, &[2])
             && (gc::h(gc::O::CommIsServer, 0, &[]) != 0 || (gc::net::global().is_client() && !client_has_left()))
         {
@@ -1349,8 +1346,8 @@ fn drain_input(p: P) {
         crate::lle::nemsg::release(message);
         gc::h(gc::O::CommCTsProcessed, 0, &[]);
         while count > 0 {
-            let input = hp(O::ServerQueueFront, p, &[]);
-            h(O::ServerQueuePopFront, p, &[]);
+            let input = crate::rts::physics::server_queue_front(p);
+            crate::rts::physics::server_queue_pop_front(p);
             if i64::from(crate::lle::nemsg::for_specific_slot(input)) == SLOT_NONE {
                 h(O::SetInputMessages, p, &[(h(O::InputMessages, p, &[]) as c_long).wrapping_add(1) as i64]);
             }

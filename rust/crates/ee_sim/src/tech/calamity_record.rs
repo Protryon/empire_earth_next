@@ -70,6 +70,61 @@ pub struct EeCalamityLinks {
     pub mShakeLocation: ee_base::math::types::Ge3DPoint,
 }
 
+/// The tile a calamity remembers (`U2DPoint<unsigned long>`; Load reads a long into a temporary, Save writes a
+/// (long) copy).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EeCalamityTile {
+    pub mX: c_ulong,
+    pub mY: c_ulong,
+}
+
+/// An active calamity's last members (`EECalamity`'s third record base; game core round 25, were a `std::vector` and
+/// a `U2DPoint`): the effect generations (six entries from its construction; a load appends what it reads, as
+/// `FSLoadVector` did), a Rust-owned array (ee_sim world/unit_arrays.rs), and the remembered tile. The calamity itself
+/// is Rust-made (ee_game gamecpp calamity_objects.rs `calamity_new`, `calamity_delete`).
+#[repr(C)]
+#[derive(Debug)]
+pub struct EeCalamityTail {
+    pub mEffectGeneration: crate::world::unit_fields::EeUnitsLongArray,
+    pub mTilePlaceHolder1: EeCalamityTile,
+}
+
+/// `class EECalamity` (C++ only as a type: the Rust makes it, see [`EeCalamityTail`]).
+#[repr(C)]
+pub struct EeCxxCalamity {
+    _opaque: [u8; 0],
+}
+
+/// A Rust-owned array of `EECalamity*` (game core round 25: the calamity manager's `mCalamities`; was a
+/// `std::vector`), as ee_sim world/unit_arrays.rs's.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeCalamityArray {
+    pub mData: *mut *mut EeCxxCalamity,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// A Rust-owned array of `EECalamityClass*` (the manager's classes by enum; was a `std::vector`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeCalamityClassArray {
+    pub mData: *mut *mut EeCxxCalamityClass,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// `EECalamityManager`'s members (its only record base, at its address): the active calamities and the classes
+/// by enum. The manager's constructor zeroes them; the Rust grows and frees them (ee_game gamecpp
+/// calamity_objects.rs).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeCalamityManagerFields {
+    pub mCalamities: EeCalamityArray,
+    pub mCalamityClasses: EeCalamityClassArray,
+}
+
 /// `Reset`'s numbers (the C++ releases the units and sounds, clears the class, the effect generations and the effect
 /// handle).
 pub fn reset(f: &mut EeCalamityFields) {

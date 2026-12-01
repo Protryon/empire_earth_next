@@ -578,8 +578,6 @@ void EEPlayer::RefundTechnology(EETechnology* inTechnology, long inUnitType, flo
 long EEPlayer::ScaleCost(long inCost) { return (long)this->Dispatch(EE_UNITS_PLAYER_SCALE_COST, NULL, inCost, 0); }
 long EEPlayer::GetPopulationLimit(long inArg) { return (long)this->Dispatch(EE_UNITS_PLAYER_POPULATION_LIMIT, NULL, inArg, 0); }
 
-bool EEPlayer::CanAfford(EETechnology* inTechnology, long inUnitType, long inCount) { return this->Dispatch(EE_UNITS_PLAYER_CAN_AFFORD, inTechnology, inUnitType, inCount) != 0; }
-
 int64_t EEPlayer::Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t inB, bool inBase) { return ee_units_player_virtual(EEPlayerRefs(this), inOp, inObject, inA, inB, inBase); }
 
 RTSUnit* EEPlayer::GetUnit(unsigned long inUnitID) { return static_cast<RTSUnit*>(ee_rts_player_unit(this, inUnitID)); }

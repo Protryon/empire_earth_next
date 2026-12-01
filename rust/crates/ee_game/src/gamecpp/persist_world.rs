@@ -31,7 +31,7 @@ use ee_sim::world::layout::EeWorldLayout;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use ee_sim::world::view::{ClassView, MapView, WorldRead};
 
-use super::persistent::{after_load, Longs, Pf, PF_BEYOND_END, PF_OK};
+use super::persistent::{after_load, Pf, PF_BEYOND_END, PF_OK};
 use super::{h, hd, hp, pa, ptr, O, P};
 
 /// `EEPWorldHelper`'s members from `mTimeOfDay` (+0x1c) to `mUsingCarbon` (+0x3b), in the class's order.
@@ -875,11 +875,8 @@ pub extern "C" fn ee_gamecpp_find_loaded_ghost_unit(id: c_ulong) -> *mut c_void 
 /// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree (0 for none).
 fn tree_ids(pl: P) -> (P, Vec<c_long>) {
     let tree = if pl != 0 { crate::tech_tree::objects::player_tree(pl) } else { 0 };
-    let ids = Longs::new();
-    if tree != 0 {
-        crate::tech_tree::host::ee_gamecpp_tech_node_ids(tree as *mut c_void, true, 0, ids.0 as *mut c_void);
-    }
-    (tree, ids.to_vec())
+    let ids = if tree != 0 { crate::tech_tree::host::node_ids(tree) } else { Vec::new() };
+    (tree, ids)
 }
 
 /// 0.282 (EESaveHasTechAllowed): per player, the sorted ids of its tech nodes that are not allowed (EETechTreeNode::

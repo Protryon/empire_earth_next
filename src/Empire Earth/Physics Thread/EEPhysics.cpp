@@ -166,9 +166,6 @@ const char* ee_rtsphyscpp_thread_name() { return gPhysicsThreadName; }
 uint32_t ee_rtsphyscpp_random_seed(EEPhysics* inPhysics) { return inPhysics->mRandom.GetSeed(); }
 void ee_rtsphyscpp_set_random_seed(EEPhysics* inPhysics, uint32_t inSeed) { inPhysics->mRandom.SetSeed(inSeed); }
 float ee_rtsphyscpp_random(EEPhysics* inPhysics) { return inPhysics->mRandom.Generate(); }
-size_t ee_rtsphyscpp_messages_size(EEPhysics* inPhysics) { return inPhysics->mServerMessages.size(); }
-NEMessage* ee_rtsphyscpp_messages_front(EEPhysics* inPhysics) { return inPhysics->mServerMessages.front(); }
-void ee_rtsphyscpp_messages_pop_front(EEPhysics* inPhysics) { inPhysics->mServerMessages.pop_front(); }
 void ee_rtsphyscpp_tick(EEPhysics* inPhysics) { inPhysics->Tick(); }
 void ee_rtsphyscpp_debug_out(const char* inText) { ESDebugOut("%s", inText); }
 
@@ -267,10 +264,6 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::ServerLockEnter: PH->mServerMessageQueueLock->Enter();
         break;
     case O::ServerLockLeave: PH->mServerMessageQueueLock->Leave();
-        break;
-    case O::ServerQueueSize: return (int64_t)PH->mServerMessages.size();
-    case O::ServerQueueFront: return P64(PH->mServerMessages.front());
-    case O::ServerQueuePopFront: PH->mServerMessages.pop_front();
         break;
     case O::SaveLockEnter: PH->mSaveGameLock->Enter();
         break;

@@ -92,7 +92,7 @@ pub unsafe extern "C" fn ee_units_uu_square_ring_tiles(x: i32, y: i32, radius: i
 }
 
 /// `EEGetTilesInRadius` (35): appended to `tiles`.
-pub(crate) fn tiles_in_radius(x: i32, y: i32, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
+pub fn tiles_in_radius(x: i32, y: i32, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
     let n = Note::begin(35);
     n.i(x.into()).i(y.into()).i(radius.into()).b(inclusive).t(tiles);
     uu_tiles::tiles_in_radius(x, y, radius, inclusive, tiles);
@@ -243,7 +243,7 @@ pub extern "C" fn ee_units_uu_is_corner_blocked(x1: i32, y1: i32, x2: i32, y2: i
 
 /// `EEGetBlockRing` (21; `square`: `EEGetSquareBlockRing`, 22) on `tiles` (cleared unless `append`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn block_ring(
+pub fn block_ring(
     corners: i32,
     x: i32,
     y: i32,
@@ -366,14 +366,20 @@ pub unsafe extern "C" fn ee_units_uu_units_on(which: i32, tiles: *const c_void, 
 /// `io` a live `std::vector<EEUnit*>`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_units_on_tile(x: i32, y: i32, io: *mut c_void) -> i32 {
+    let (count, units) = units_on_tile(x, y);
+    // SAFETY: the caller's contract
+    unsafe { set_units(io, &units) };
+    count
+}
+
+/// `EEGetUnitsOnTile` (41): the units on tile (x, y), and the count it answers.
+pub fn units_on_tile(x: i32, y: i32) -> (i32, Vec<u64>) {
     let n = Note::begin(41);
     n.i(x.into()).i(y.into());
     let mut units = Vec::new();
     let count = uu::units_on(&mut Game, &[[x, y]], &mut units);
-    // SAFETY: the caller's contract
-    unsafe { set_units(io, &units) };
     n.i(count.into()).us(&units);
-    count
+    (count, units)
 }
 
 /// `EEGetUnitsInRectangle` (38) over a screen rectangle: the units of its tiles (`UMFloor` of each side, every
@@ -399,7 +405,7 @@ pub unsafe extern "C" fn ee_units_uu_units_in_rectangle(
 }
 
 /// [`ee_units_uu_units_in_rectangle`] into a Rust list (appended).
-pub(crate) fn units_in_rectangle(left: f32, top: f32, right: f32, bottom: f32, units: &mut Vec<u64>) -> i32 {
+pub fn units_in_rectangle(left: f32, top: f32, right: f32, bottom: f32, units: &mut Vec<u64>) -> i32 {
     let n = Note::begin(38);
     n.f(left).f(top).f(right).f(bottom).us(units);
     let floor = ee_base::math::um::floor;
@@ -452,7 +458,7 @@ pub extern "C" fn ee_units_uu_tile_unit_of_type(x: i32, y: i32, unit_type: u32) 
 ///
 /// # Safety
 /// `EEGetPlayerUnitsOfType` (40): appended to `units`; their number.
-pub(crate) fn player_units_of_type(unit_type: i32, index: i32, units: &mut Vec<u64>) -> i32 {
+pub fn player_units_of_type(unit_type: i32, index: i32, units: &mut Vec<u64>) -> i32 {
     let n = Note::begin(40);
     n.i(unit_type.into()).i(index.into()).us(units);
     let count = uu::player_units_of_type(&mut Game, unit_type, index, units);
@@ -505,7 +511,7 @@ pub unsafe extern "C" fn ee_units_uu_unit_tiles(which: i32, unit: u64, io: *mut 
 }
 
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
-pub(crate) fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
+pub fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
     let n = Note::begin(16);
     let mut units = Vec::new();
     n.u(unit).us(&units);
@@ -520,9 +526,9 @@ pub(crate) fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
 /// `unit` a live unit, `io` a live `std::vector<EEUnit*>`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_uu_farm_drop_sites(unit: u64, io: *mut c_void) -> u8 {
-    let n = Note::begin(16);
     // SAFETY: the caller's contract
     unsafe {
+        let n = Note::begin(16);
         let mut units = units_of(io);
         n.u(unit).us(&units);
         let found = uu::farm_drop_sites(&mut Game, unit, &mut units);
@@ -1534,7 +1540,7 @@ pub unsafe extern "C" fn ee_units_uu_collect_units(
 }
 
 /// `EEGetUnitsNear` (the units within `radius` of `center`).
-pub(crate) fn units_near(center: [f32; 3], radius: f32) -> Vec<u64> {
+pub fn units_near(center: [f32; 3], radius: f32) -> Vec<u64> {
     let mut out = Vec::new();
     collect_units(
         uu_reads::near_rect(center, radius),
@@ -1561,7 +1567,7 @@ pub unsafe extern "C" fn ee_units_uu_units_near(center: *const [f32; 3], radius:
 ///
 /// # Safety
 /// `EEGetUnitsInRadius`: the units around (x, y).
-pub(crate) fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
+pub fn units_in_radius(x: f32, y: f32, radius: f32) -> Vec<u64> {
     let mut units = Vec::new();
     if let Some(rect) = uu_reads::radius_rect([x, y], radius) {
         collect_units(rect, |_| true, &mut units);
