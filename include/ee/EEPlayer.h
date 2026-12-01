@@ -14,8 +14,6 @@
 #include "ee/EEResourceType.h"
 #include "rust/sim/records.h"
 class FSFile;
-// the same as a Rust host callback on an FSFile* context (the statistics', events' and queued improvements' saves)
-int32_t EESaveFilePrimitive(void* inFile, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io);
 bool EESaveIsPrimitive(int32_t inOp);   // EEPlayer.cpp
 
 class EEPlayer;
@@ -35,7 +33,6 @@ class EEUnitGoal;
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
 class SESMInstanceNode;                     // lle/SESMInstanceNode.h (EEPPlayerEventList::mSound)
 class EESoundObject;
-class EEComputerPlayer;
 class EEUnit;
 class NEMessage;
 class EEUnit;
@@ -51,7 +48,7 @@ struct EEPUnitSwap;                         // (ee/EEPhysics.h)
 typedef EeUnitsOffMapInfo EEWUnitsOffMapInfo;   // (ee/EEWUnitsOffMapInfo.h)
 class EEMedia;
 class EEGraphicObject;
-class EEHerd;                               // ee/EEHerd.h (mHerds's elements)
+class EEHerd;                               // a herd (a Rust object: ee_sim cp herd.rs EeCpHerdObj)
 class EEUnitSet;                            // ee/EEUnitSetManager.h (mHealedUnitSet)
 class EEButtonObject;
 class EEMap;
@@ -208,8 +205,7 @@ public:
     EEPlayerStatistics();
     EEPlayerStatistics(const EEPlayerStatistics& inOther);
     ~EEPlayerStatistics();
-    // the name, then Rust's (the end time, each series' maximum and points)
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
+    // the name, then Rust's (the end time, each series' maximum and points; the load is Rust's: player_save_members.rs)
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // the series raised (the hot-key group events: (0x14, true)) or lowered by an amount, or set to a value
     void Reset(long inSeries, long inAmount) { this->Record(1, inSeries, inAmount); }
@@ -252,6 +248,7 @@ public:
     // ee_units_player_add_resource, _can_produce, _unit_placed, _pay, _clear, ...), which their callers call
     static EEPlayer* NewHuman();
     static EEPlayer* NewHuman(const UWideString& inName, unsigned long inPlayerID);
+    static EEPlayer* NewComputer(const UWideString* inName = NULL, unsigned long inPlayerID = 0);   // (EEPlayer.cpp)
     static void Delete(EEPlayer* inPlayer);   // as its kind's class
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x18 0x165cfa
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x24 0x169c46

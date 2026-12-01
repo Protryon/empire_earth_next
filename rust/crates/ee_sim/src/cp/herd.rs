@@ -118,9 +118,21 @@ pub struct EeHerdFields {
     pub mID: u16,
     pub mBreeds: bool,
     pub mIsActive: bool,
-    /// the lists (owned; `ee_cp_herd_init` makes them, `ee_cp_herd_free` drops them)
+    /// the lists (owned; herd_game.rs makes them with the herd and drops them with it)
     pub mLists: *mut EeHerdLists,
 }
+
+/// A herd (player/tech round 11: a Rust allocation; was the C++ class `EEHerd : EEAIArea, EeHerdFields`, ee/EEHerd.h):
+/// the area first (the handle is its `EEAIArea*`: the continent manager's areas read the same way, astar objects.rs),
+/// then the herd's record. Made by `ee_cp_herd_new`/`ee_cp_herd_new_default`, freed by `ee_cp_herd_delete`.
+#[repr(C)]
+pub struct EeCpHerdObj {
+    pub area: crate::astar::objects::EeAStarAreaObj,
+    pub herd: EeHerdFields,
+}
+
+/// Where a herd's record is in its object (the layout's `herd_fields`; `herd_area` is 0).
+pub const HERD_FIELDS: usize = std::mem::offset_of!(EeCpHerdObj, herd);
 
 /// A unit as the herd reads it (`EEComplexUnit` and its class; one host call).
 #[repr(C)]

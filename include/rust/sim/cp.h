@@ -284,7 +284,8 @@ constexpr static const int32_t EE_CP_ANIMAL_MEDIA = 2;
 
 constexpr static const int32_t EE_CP_ANIMAL_CLASS = 3;
 
-constexpr static const int32_t EE_CP_ANIMAL_ON_MAP = 4;
+/// `EEAnimal::Find(v)`: the last animal of unit type `v`, or 0
+constexpr static const int32_t EE_CP_ANIMAL_FIND = 4;
 
 /// The table's records (`gCPBehaviors[129]`).
 constexpr static const size_t EE_CP_BEHAVIORS = 129;
@@ -1051,40 +1052,13 @@ int32_t ee_cp_resource_state_load(void *ctx,
 /// `list` is a list of a running operation (a `Vec<[i64; 4]>`).
 void ee_cp_herd_push(void *list, int64_t a, int64_t b, int64_t c, int64_t d);
 
-/// The record's lists made (the constructors, first).
-///
-/// # Safety
-/// `f` is a live record without lists.
-void ee_cp_herd_init(EeHerdFields *f);
-
-/// The record's lists dropped (the destructor, last).
-///
-/// # Safety
-/// `f` is a live record whose lists are not used again.
-void ee_cp_herd_free(EeHerdFields *f);
-
-/// `EEHerd()`: the lists, the area kind; no units, leader, target or path request, then `Clear`.
-///
-/// # Safety
-/// `herd` is the `EEHerd*` being constructed whose record is `f`.
-void ee_cp_herd_construct_default(void *herd, EeHerdFields *f);
-
-/// `EEHerd(player, animal, id)`.
-///
-/// # Safety
-/// As [`ee_cp_herd_construct_default`].
-void ee_cp_herd_construct(void *herd, EeHerdFields *f, uint64_t player, long animal, uint16_t id);
-
-/// `Clear` (the destructor's).
-///
-/// # Safety
-/// As [`ee_cp_herd_construct_default`].
-void ee_cp_herd_clear(void *herd, EeHerdFields *f);
+/// Herd `h`'s record (the C++ reads `mIsActive` and `mAnimal` in place).
+EeHerdFields *ee_cp_herd_record(uint64_t h);
 
 /// `AddUnit`.
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`]; `unit` a live `EEComplexUnit*`.
+/// `herd` a live herd whose record is `f`; `unit` a live `EEComplexUnit*`.
 bool ee_cp_herd_add_unit(void *herd, EeHerdFields *f, uint64_t unit);
 
 /// `RemoveUnit`.
@@ -1105,28 +1079,16 @@ bool ee_cp_herd_has_unit(void *herd, EeHerdFields *f, uint64_t unit);
 /// As [`ee_cp_herd_add_unit`].
 bool ee_cp_herd_can_take(void *herd, EeHerdFields *f, uint64_t unit, bool check_range);
 
-/// `HandleUnitHit`.
-///
-/// # Safety
-/// As [`ee_cp_herd_add_unit`].
-void ee_cp_herd_handle_unit_hit(void *herd, EeHerdFields *f, uint64_t unit);
-
-/// `AttackBack`.
-///
-/// # Safety
-/// As [`ee_cp_herd_add_unit`].
-void ee_cp_herd_attack_back(void *herd, EeHerdFields *f, uint64_t unit, bool all);
-
 /// `Update`.
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`].
+/// `herd` a live herd whose record is `f`.
 void ee_cp_herd_update(void *herd, EeHerdFields *f, unsigned long time);
 
 /// `Load` over the saved game's file (`host` its primitives).
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`]; `host` accepts `ctx`.
+/// `herd` a live herd whose record is `f`; `host` accepts `ctx`.
 int32_t ee_cp_herd_load(void *herd,
                         EeHerdFields *f,
                         uint32_t major,
@@ -1148,11 +1110,15 @@ int32_t ee_cp_herd_save(void *herd,
 /// `RepairPointers`.
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`].
+/// `herd` a live herd whose record is `f`.
 long ee_cp_herd_repair_pointers(void *herd, EeHerdFields *f, uint32_t major, uint32_t minor);
 
 /// The animal table's reads (EEPlayer.cpp; `EEAnimal::sTable` is C++): `EE_CP_ANIMAL_*` of `v`.
 extern uint64_t ee_cp_animal_host(int32_t op, uint64_t v);
+
+/// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type (was
+/// `EEHerd::IsAnimalOnMap`, EEPlayer.cpp; player/tech round 11).
+bool ee_cp_is_animal_on_map(uint64_t unit);
 
 /// The history's length.
 ///
@@ -1492,6 +1458,30 @@ void ee_cp_pl_init(uint64_t player);
 /// # Safety
 /// `player` is the `EEComputerPlayer` being destroyed.
 void ee_cp_pl_destroy(uint64_t player);
+
+/// A computer player's memory (player/tech round 11: the class `EEComputerPlayer` is gone; a computer player is an
+/// `EEPlayer` with the records `EeCpFields` and `EeCpObjects` after it, heads.rs `ComputerPlayerHead`), zeroed. The
+/// C++ constructs the `EEPlayer` in it, then calls [`ee_cp_pl_construct`]; [`ee_cp_pl_free`] releases it.
+void *ee_cp_pl_alloc();
+
+/// The computer player's own part of its construction (was `EEComputerPlayer()`'s): the kind says computer, the
+/// objects as the constructors made them (no placement, the next engine), then `Init`.
+///
+/// # Safety
+/// `player` is from [`ee_cp_pl_alloc`], its `EEPlayer` constructed.
+void ee_cp_pl_construct(uint64_t player);
+
+/// A computer player's `EeCpFields` (the C++ reads its members in place).
+EeCpFields *ee_cp_pl_fields(uint64_t player);
+
+/// A computer player's `EeCpObjects` (the C++ reads its members in place).
+EeCpObjects *ee_cp_pl_objects(uint64_t player);
+
+/// Releases a computer player's memory (the C++ has run `ee_cp_pl_destroy` and the `EEPlayer` destructor).
+///
+/// # Safety
+/// `player` is from [`ee_cp_pl_alloc`], not used after.
+void ee_cp_pl_free(void *player);
 
 /// `SetCombatState`: a new state clears the next enable time.
 ///
