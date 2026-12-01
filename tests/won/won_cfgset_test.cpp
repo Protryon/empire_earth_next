@@ -127,9 +127,7 @@ struct Label : Component {
 };
 static void Mark(Component*) {}
 static void Mark(Button* t) { t->mBtn = (EeWonButton*)Mk(F::Btn); }
-static void Mark(MSButtonBase* t) { t->mMsb = (EeWonMsButton*)Mk(F::MsBtn); }
 static void Mark(Dialog* t) { t->mDlg = (EeWonDialog*)Mk(F::Dlg); }
-static void Mark(WONButton* t) { t->mWb = (EeWonWonButton*)Mk(F::WonBtn); }
 template<class T> static T* Fake()
 {
     alignas(16) static unsigned char sStore[4096];
@@ -228,12 +226,12 @@ static std::string Show(const std::vector<Call>& v)
 int main()
 {
     static const int kTables[] = {
-        OrigNs::kButton, OrigNs::kMSButton, OrigNs::kMSArrow, OrigNs::kMSTabButton, OrigNs::kMS3DFrame, OrigNs::kMSCombo,
+        OrigNs::kButton, OrigNs::kMSArrow, OrigNs::kMSTabButton, OrigNs::kMS3DFrame, OrigNs::kMSCombo,
         OrigNs::kMSScrollbar, OrigNs::kMSEtched, OrigNs::kMSTabCtrl, OrigNs::kMSScrollCont, OrigNs::kMSHeader, OrigNs::kMSListCtrl,
         OrigNs::kPercent, OrigNs::kScheme, OrigNs::kRect, OrigNs::kRect3D, OrigNs::kImageComp, OrigNs::kScreen,
         OrigNs::kBrowser, OrigNs::kDialog,
         OrigNs::kImageButton, OrigNs::kSimple,
-        OrigNs::kWONButton, OrigNs::kWScrollbar, OrigNs::kWHeader, OrigNs::kWListCtrl, OrigNs::kWFrame,
+        OrigNs::kWScrollbar, OrigNs::kWHeader, OrigNs::kWListCtrl, OrigNs::kWFrame,
         OrigNs::kWCombo, OrigNs::kWTabCtrl, OrigNs::kWScrollCont,
         OrigNs::kStretchCenter, OrigNs::kComponent, OrigNs::kSkin, OrigNs::kFont, OrigNs::kImage, OrigNs::kContainer,
         OrigNs::kStretchImage, OrigNs::kImageFilter};

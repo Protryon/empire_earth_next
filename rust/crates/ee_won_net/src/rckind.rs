@@ -65,6 +65,10 @@ pub enum EeWonRcKind {
     /// `ComboBox`, `TabCtrl` (R6 WON GUI round 51)
     ComboBox = 50,
     TabCtrl = 51,
+    /// `MSButtonBase`, `WONButton`, `Dialog` (R6 WON round 52)
+    MsButton = 52,
+    WonButton = 53,
+    Dialog = 54,
     /// a network completion (opobj.rs)
     Completion = 32,
 }

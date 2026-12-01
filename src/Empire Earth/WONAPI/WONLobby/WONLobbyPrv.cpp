@@ -647,7 +647,7 @@ static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
     case Op::InitFailed: return gLobbyInitFailed ? 1 : 0;
     case Op::FailureExists: return gLobbyFailureDialog.get() != NULL ? 1 : 0;
     case Op::FailureGet: return (intptr_t)static_cast<Container*>(gLobbyFailureDialog.get());
-    case Op::DialogNew: sErrDialog = new Dialog; return 0;
+    case Op::DialogNew: sErrDialog = static_cast<Dialog*>((Component*)ee_won_comp_made_new(EeWonMadeClass::Dialog, 0)); return 0;
     case Op::DialogNoEscape: sErrDialog->SetEndOnEscape(0); return 0;
     case Op::BackgroundNew: sErrBackground = WONShellNew(EeWonShellKind::MsDlgBack); return 0;
     case Op::LabelNew: sErrLabel = (Component*)ee_won_label_made_new(); return 0;
