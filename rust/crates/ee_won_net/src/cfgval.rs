@@ -2,8 +2,9 @@
 //! (ConfigValue<T>, SimpleConfigValue<T>, ConfigStringValue<T>, ConfigListValue<T>; the original's ConfigValue.cpp,
 //! then WONConfig/ConfigObject.cpp and ee/wonapi/WONConfigValue.h) whole in Rust. A value is bound to a member of a
 //! C++ config group (`ConfigObject::KeyAdd`, `RegisterIntValue`, `RegisterIntListListValue`) and the group's Rust
-//! object (ee_won_net cfgobject.rs) holds it through its host's value ops (`ValAddRef` .. `ValSetDefault`, which
-//! ConfigObject.cpp's host forwards here). Its references, default flag, kind, target and default are this object's.
+//! object (cfgobject.rs) calls it directly in the game (its host's value ops, `ValAddRef` .. `ValSetDefault`, are the
+//! scripted hosts' and TitleConfig's since R6 WON lobby and network round 46, when this module moved here from
+//! ee_won_lobby). Its references, default flag, kind, target and default are this object's.
 //!
 //! The scalar targets (`bool`, `unsigned short`, `int`) are written in place; the C++ containers (`std::string`,
 //! `std::wstring`, `std::list<std::string>`, `std::list<std::list<int> >`) through one-statement host ops
@@ -18,9 +19,9 @@ use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use ee_won_net::cfgobject::EeWonCfgStringParser;
-use ee_won_net::ffi::EeWonByteSink;
-use ee_won_net::ffi_parse::{
+use crate::cfgobject::EeWonCfgStringParser;
+use crate::ffi::EeWonByteSink;
+use crate::ffi_parse::{
     ee_won_parser_check_next_char, ee_won_parser_format_bool, ee_won_parser_format_i64, ee_won_parser_read_bool,
     ee_won_parser_read_int, ee_won_parser_read_string, ee_won_parser_read_wstring,
 };
@@ -452,7 +453,7 @@ impl EeWonCfgVal {
                 let mut w: Vec<WChar> = Vec::new();
                 h(O::WStrOut, t, sink_units as EeWonCfgValUnits as usize as isize, ctx(&mut w), 0);
                 // `s += WStringToString(v)`
-                out.extend_from_slice(&ee_won_net::titleobj::narrow(&w));
+                out.extend_from_slice(&crate::titleobj::narrow(&w));
             }
             // ", " between the items
             Kind::StrList(t, ..) => {
@@ -484,7 +485,7 @@ impl EeWonCfgVal {
             }
             // SAFETY (the Rust targets): the contract
             Kind::RStr(t, _) => out.extend_from_slice(unsafe { &*t }),
-            Kind::RWStr(t, _) => out.extend_from_slice(&ee_won_net::titleobj::narrow(unsafe { &*t })),
+            Kind::RWStr(t, _) => out.extend_from_slice(&crate::titleobj::narrow(unsafe { &*t })),
             Kind::RStrList(t, ..) => out.extend_from_slice(&unsafe { &*t }.join(&b", "[..])),
         }
     }
@@ -622,7 +623,7 @@ pub unsafe fn rust_string_list(target: *mut Vec<Vec<u8>>, initial: *const u8, ad
 
 /// `StringParser(text).ReadValue(list)` into a Rust list (ReadStrings: an item, then another after each ','), the
 /// lobby's hash file list (lobbyprv.rs). `text` is a NUL-terminated narrow text.
-pub(crate) fn read_string_list(text: *const u8) -> Vec<Vec<u8>> {
+pub fn read_string_list(text: *const u8) -> Vec<Vec<u8>> {
     let mut sp = default_parser(text as *const c_void, false);
     let mut list = Vec::new();
     loop {

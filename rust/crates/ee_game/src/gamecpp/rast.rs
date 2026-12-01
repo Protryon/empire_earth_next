@@ -102,6 +102,11 @@ impl Rast {
         // SAFETY: the live rasterizer's screen record (read before the next state call)
         unsafe { &*ee_ge_rast_screen(self.ge, self.screen) }
     }
+    /// `GetSecondarySurface(screen)`: the screen's secondary `GESurface*`.
+    #[cfg_attr(test, allow(dead_code))] // (won_glue.rs's game host, not built for the tests)
+    pub(crate) fn secondary_surface(self) -> *mut c_void {
+        self.screen_state().secondary_surface
+    }
     fn set(self, which: EeDx7RastSet, value: u32) {
         // SAFETY: the live rasterizer, on the graphics thread
         unsafe { ee_dx7r_set(self.dx7, which, value as c_ulong, self.screen) }

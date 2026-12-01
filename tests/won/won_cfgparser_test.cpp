@@ -18,6 +18,7 @@
 #include "ee/wonapi/WONLobbyResource.h"
 #include "ee/wonapi/WONLobbyConfig.h"
 #include "won_cfgparser_orig.h"
+#include "won_parser_box.h" // a stack ConfigParser (the game's is a view)
 
 using namespace WONAPI;
 
@@ -193,7 +194,9 @@ int main(int argc, char** argv)
     unsigned long aMaster = 777;
     for (int aSeq = 0; aSeq < aSequences; aSeq++) {
         OrigConfigParser o0, o1, o2;
-        ConfigParser n0, n1, n2;
+        WON_STACK_PARSER(n0);
+        WON_STACK_PARSER(n1);
+        WON_STACK_PARSER(n2);
         OrigConfigParser* os[3] = { &o0, &o1, &o2 };
         ConfigParser* ns[3] = { &n0, &n1, &n2 };
         if (aSeq % 3 != 0) { o1.SetParent(&o0); n1.SetParent(&n0); }

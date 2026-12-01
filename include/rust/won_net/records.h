@@ -532,4 +532,7 @@ struct EeWonUdpBody {
   uint32_t timeout;
 };
 
+/// Receives a wide string's `wchar_t` units; valid only during the call.
+using EeWonCfgValUnits = void(*)(void *context, const void *units, size_t count);
+
 #endif  // EE_RUST_WON_NET_RECORDS_H
