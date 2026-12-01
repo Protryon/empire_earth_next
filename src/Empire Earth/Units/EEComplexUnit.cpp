@@ -495,38 +495,6 @@ void EEComplexUnit::Step()
     ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE, this->mUnitClass, this, 0, 0, 0, 0.0f);
 }
 
-// The sight forwarders (were EESightRings.cpp, 0x20834c..0x208c37: the tile sight is Rust, ee_units tile_sight.rs;
-// units round 16 folded the file here)
-// Drops one of the player's sight references on the tile; the last one leaves it explored
-void EETile::RemoveSight(EEPlayer* inPlayer) { ee_units_tile_sight_tile((uintptr_t)&gWorld, kSightTileRemove, 0, (uintptr_t)this, (uintptr_t)inPlayer); }
-
-// Adds a sight reference of the player to the tile; an unexplored tile becomes seen
-void EETile::AddSight(EEPlayer* inPlayer) { ee_units_tile_sight_tile((uintptr_t)&gWorld, kSightTileAdd, 1, (uintptr_t)this, (uintptr_t)inPlayer); }
-
-// Removes the player's sight from a tile, and its allies' sight when line of sight is shared
-void EEPlayer::RemoveSharedSight(EETile* inTile) { ee_units_tile_sight_player((uintptr_t)&gWorld, kSightPlayerRemoveShared, 0, 1, (uintptr_t)this, (uintptr_t)inTile, -1, -1); }
-
-// Removes the player's and its sight-sharing allies' sight from the tile at a location
-void EEPlayer::RemoveSharedSightAt(const EETileLocation& inLocation) { this->RemoveSharedSight(gWorld.mMap->GetTileAtLocation(inLocation)); }
-
-// Removes only the player's own sight from a tile
-void EEPlayer::RemoveOwnSight(EETile* inTile) { ee_units_tile_sight_player((uintptr_t)&gWorld, kSightPlayerRemoveOwn, 0, 0, (uintptr_t)this, (uintptr_t)inTile, -1, -1); }
-
-// Removes only the player's own sight from the tile at a location
-void EEPlayer::RemoveOwnSightAt(const EETileLocation& inLocation) { this->RemoveOwnSight(gWorld.mMap->GetTileAtLocation(inLocation)); }
-
-// Reveals a tile to the player and, with shared line of sight, to every ally that shares it too
-void EEPlayer::AddSharedSight(EETile* inTile, long inX, long inY) { ee_units_tile_sight_player((uintptr_t)&gWorld, kSightPlayerAddShared, 1, 1, (uintptr_t)this, (uintptr_t)inTile, inX, inY); }
-
-// Reveals the tile at a map location to the player and its sight-sharing allies
-void EEPlayer::AddSharedSightAt(const EETileLocation& inLocation) { this->AddSharedSight(gWorld.mMap->GetTileAtLocation(inLocation), inLocation.GetX(), inLocation.GetY()); }
-
-// Reveals a tile to the player only (a first sighting adds to statistics series 0x18)
-void EEPlayer::AddOwnSight(EETile* inTile, long inX, long inY) { ee_units_tile_sight_player((uintptr_t)&gWorld, kSightPlayerAddOwn, 1, 0, (uintptr_t)this, (uintptr_t)inTile, inX, inY); }
-
-// Reveals the tile at a map location to the player only
-void EEPlayer::AddOwnSightAt(const EETileLocation& inLocation) { this->AddOwnSight(gWorld.mMap->GetTileAtLocation(inLocation), inLocation.GetX(), inLocation.GetY()); }
-
 // ---- was EEUnit.cpp (folded, units round 17):
 // C:\EEX\Empire Earth\Units\EEUnit.cpp (file name inferred: no __FILE__; the keys "EEUnit-HitPoints"/"EEUnit-Data").
 // The unit base: 0x228c4c..0x22a509. Unit flags: the exe's module set. Data: the keys 0x963638/0x963620 (one guard

@@ -788,21 +788,12 @@ pub extern "C" fn ee_gamecpp_map_host_tiles_near(tiles: *mut c_void, io: *mut Ee
     io.a = h(O::MpTileVecSize, tiles as P, &[]) as c_long;
 }
 
-/// SIGHT_AT: the player's own or shared sight added at or removed from the tile.
+/// SIGHT_AT: the player's own or shared sight added at or removed from the tile (`a` shared, `flag` added).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_map_host_sight_at(player: *mut c_void, io: *const EeAppMapIo) {
     // SAFETY: the host's io
     let io = unsafe { &*io };
-    let op = if io.a != 0 && io.flag {
-        O::MpAddSharedSight
-    } else if io.a != 0 {
-        O::MpRemoveSharedSight
-    } else if io.flag {
-        O::MpAddOwnSight
-    } else {
-        O::MpRemoveOwnSight
-    };
-    h(op, player as P, &[io.x as i64, io.y as i64]);
+    ee_sim::units::tile_sight_host::player_sight_at(player as u64, io.flag, io.a != 0, io.x as i64, io.y as i64);
 }
 
 /// COUNT_CELL: the mini map's cell counted on or off.

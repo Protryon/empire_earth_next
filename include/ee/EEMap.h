@@ -56,10 +56,6 @@ public:
     void RemoveAllUnits();
     void RemoveUnit(EEUnit* inUnit);
     bool HasUnit(EEUnit* inUnit);
-    // 0x1247ed (counts inPlayer in; a first sighting stores 2) (provisional name). The tile sight, SetVisibility
-    // included, is Rust (ee_units tile_sight.rs; EESightRings.cpp forwards)
-    void AddSight(EEPlayer* inPlayer);
-    void RemoveSight(EEPlayer* inPlayer);   // 0x1246c4 (EEPlayer::RemoveSharedSight/RemoveOwnSight; provisional name)
     // inline (COMDAT 0x2035cf; expanded in EEDoppelgangerManager 0x20266e): player inPlayerID's visibility of the
     // tile, two 16-bit entries per dword (provisional name)
     unsigned long GetVisibility(unsigned long inPlayerID) const

@@ -1120,10 +1120,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PlRefreshTownGroups: ee_units_player_refresh_town_groups(PL);
         break;
-    case O::PlAddOwnSight: PL->AddOwnSight((EEMapTile*)a[0], (long)a[1], (long)a[2]);
-        break;
-    case O::PlRemoveOwnSight: PL->RemoveOwnSight((EEMapTile*)a[0]);
-        break;
     case O::PlRestartTowns: PL->RestartTowns();
         break;
     case O::PlIsHuman: return PL->IsHuman();
