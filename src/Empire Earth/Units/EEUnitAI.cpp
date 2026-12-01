@@ -75,7 +75,6 @@
 extern long gUnitAIWaitScale;
 extern FSPath* gDataPath;
 
-
 // New (R5b.4, the thirty-fourth round): the trigger answers are Rust (ee_units cls_condition.rs: every kind's body and
 // the common one, golden USST kind 2); this switch is their host, each case the original's expression or statement.
 // The units' lane, round 8: the compound cases and EEUnitClass::AttackNearby (0x22d95f) are Rust (uai_cond.rs), each
@@ -223,7 +222,6 @@ inline unsigned short EEAIContinentManager::GetForestIDAt(const EETileLocation& 
     return theForest != NULL ? theForest->GetID() : 0;
 }
 
-
 namespace {
 
 // where a body's file calls and text go: rust_goal.rs EeUnitsGoalContext (the file calls are Rust's, goal_obj.rs
@@ -235,8 +233,6 @@ UWideString& TextOf(void* inContext) { return *static_cast<UWideString*>(static_
 uint64_t Handle(const void* inObject) { return reinterpret_cast<uintptr_t>(inObject); }
 
 template <class T> T* ObjectOf(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
-
-
 
 // FOUNDATION_STARTED's notice of another player's wonder (its chat line)
 void WonderStartedChat(EEComplexUnit* inUnit, EEUnit* inTarget)
@@ -369,19 +365,6 @@ extern "C" int64_t ee_units_gt_host(int32_t inOp, uint64_t inA, uint64_t inB, in
 // out of line from ee/EEUnitGoal.h (its Rust function headers stay out of it)
 void EEUnitGoal::operator delete(void* inGoal) { ee_units_goal_dealloc(static_cast<EeUnitsGoalBase*>(inGoal)); }
 EEUnitGoal::~EEUnitGoal() { this->Call(EE_UNITS_GOAL_DESTROY); }
-void EEUnitGoal::GetDestination(EEComplexUnit* inUnit, GE3DPoint& outLocation) { ee_units_goal_point(EE_UNITS_GOAL_DESTINATION, this->Base(), H(inUnit), (float(*)[3])&outLocation.mX, true); }
-EEUnitGoal* EEUnitGoal::Clone() { return reinterpret_cast<EEUnitGoal*>(static_cast<uintptr_t>(this->Call(EE_UNITS_GOAL_CLONE, 0, this->mB1C))); }
-long EEUnitGoal::GetOutOfSynchChecksum() { return (long)this->Call(EE_UNITS_GOAL_CHECKSUM); }
-void EEUnitGoal::GetGoalLocation(GE3DPoint& outLocation) { ee_units_goal_point(EE_UNITS_GOAL_LOCATION, this->Base(), 0, (float(*)[3])&outLocation.mX, true); }
-long EEUnitGoal::GetStartAction() { return (long)this->Call(EE_UNITS_GOAL_START_ACTION); }
-void EEUnitGoal::SetOwner(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_SET_OWNER, H(inUnit)); }
-void EEUnitGoal::Step(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_STEP, H(inUnit)); }
-void EEUnitGoal::Abandon(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_ABANDON, H(inUnit)); }
-long EEUnitGoal::RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion) { return (long)this->Call(EE_UNITS_GOAL_REPAIR, inMajorVersion, inMinorVersion); }
-void EEUnitGoal::Start(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_START, H(inUnit)); }
-void EEUnitGoal::ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew, EEComplexUnit* inUnit) { ee_units_goal_call3(EE_UNITS_GOAL_REPLACE_UNIT, this->Base(), H(inOld), H(inNew), (int64_t)H(inUnit), 0, 0); }
-bool EEUnitGoal::Suits(EEUnit* inUnit) { return this->Call(EE_UNITS_GOAL_SUITS, H(inUnit)) != 0; }
-void EEUnitGoal::Work(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_WORK, H(inUnit)); }
 int64_t EEUnitGoal::Call(int32_t inOperation, uint64_t inA, uint64_t inB, EeUnitsGoalIo* ioArgs) const { return ee_units_goal_call(inOperation, this->Base(), inA, inB, ioArgs); }
 
 EEUnitGoal* EEUnitGoal::New(unsigned char inKind, bool inArg, int32_t inOperation, uint64_t inA, uint64_t inB,
@@ -399,43 +382,11 @@ EEUnitGoal* EEUnitGoal::NewLocation(float inX, float inY, float inZ, bool inArg,
                                                                     inIsAutoWaypoint, inGroupPathState));
 }
 
-GE3DPoint EEUnitGoal::GetLocation() const { return PointOf(ee_units_location_goal_point(H(this))); }
+GE3DPoint EEUnitGoal::GetLocation() const { EeGe3DPoint p = ee_units_location_goal_point(H(this)); return GE3DPoint(p.mX, p.mY, p.mZ); }
 void EEUnitGoal::SetLocation(const GE3DPoint& inLocation) { ee_units_location_goal_set_point(H(this), inLocation.GetX(), inLocation.GetY(), inLocation.GetZ()); }
-EEComplexUnit* EEUnitGoal::GetPatrolTarget() { return Of<EEComplexUnit>(this->Call(EE_UNITS_GOAL_PATROL_TARGET)); }
 
-
-long EEUnitGoal::GetCalamityType(long* outTileX, long* outTileY, EEUnit** outTarget)
-{
-    return ee_units_goal_calamity_type(EE_UNITS_GOAL_CALAMITY_FIELDS, this->Base(), outTileX, outTileY,
-                                       reinterpret_cast<uint64_t*>(outTarget));
-}
-
-EEUnitGoal* EEUnitGoal::NewUnloadTransport(EEComplexUnit* inTransport, long inX, long inY, bool inArg) { return reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_call(8, inArg, EE_UNITS_GOAL_NEW_UNLOAD, H(inTransport), 0, inX, inY, 0)); }
-
-EEUnitGoal* EEUnitGoal::NewAttackGround(const GE3DPoint& inTarget, bool inArg)
-{
-    return reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_point(kGoalAttackGround, inArg, EE_COMBAT_GOAL_NEW_GROUND,
-                                                                 inTarget.GetX(), inTarget.GetY(), inTarget.GetZ()));
-}
-
-GE3DPoint EEUnitGoal::GetGroundTarget() { return PointOf(ee_combat_ground_target_point(H(this))); }
-
-EEUnitGoal* EEUnitGoal::NewAttackUnit(EEComplexUnit* inAttacker, EEUnit* inTarget, bool inArg3, bool inIsConvert)
-{
-    return reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_call(2, inArg3, EE_COMBAT_GOAL_NEW_ATTACK, H(inAttacker), H(inTarget), inIsConvert ? 1 : 0, 0, 0));
-}
-
-void EEUnitGoal::SetAttackTarget(EEUnit* inTarget) { this->Call(EE_COMBAT_GOAL_SET_TARGET, H(inTarget)); }
-EEComplexUnit* EEUnitGoal::GetHealTarget() const { return Of<EEComplexUnit>(ee_combat_heal_target(H(this))); }
-EEComplexUnit* EEUnitGoal::GetLoadContainer() { return Of<EEComplexUnit>(this->Call(EE_UNITS_GOAL_LOAD_FIELDS)); }
-U2DPoint<long> EEUnitGoal::GetLoadUnitTile() { return U2DPoint<long>((long)this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 2), (long)this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 3)); }
-EEUnit* EEUnitGoal::GetBuildTarget() { return Of<EEUnit>(this->Call(EE_UNITS_GOAL_BUILD_FIELDS)); }
 EEUnitGoal* EEUnitGoal::NewGather(EEUnit* inResource, EEUnit* inStorage, bool inArg) { return New(6, inArg, EE_UNITS_GOAL_NEW_GATHER, H(inResource), H(inStorage)); }
 EEUnit* EEUnitGoal::GetGatherResource() { return Of<EEUnit>(this->Call(EE_UNITS_GOAL_GATHER_FIELDS)); }
-
-
-// out of line from ee/EEUnitGoal.h (its Rust function headers stay out of it)
-bool EEUnitGoal::GetIsAutoWaypoint() const { return ee_units_location_goal_of(H(this)).auto_waypoint; }
 EEUnit* EEUnitGoal::GetAttackTarget() const { return Of<EEUnit>(ee_combat_attack_of(H(this)).target); }
 
 // ---- was EEGroup.cpp (deleted in units round 20; the groups and their bodies are Rust: ee_sim units group_obj.rs,

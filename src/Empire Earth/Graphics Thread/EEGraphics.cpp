@@ -1255,10 +1255,10 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxLoadGarrisonCast: return P64(EELoadGarrisonGoalCast((EEUnitGoal*)p));
     case O::FxAttackUnitCast: return P64(EEAttackUnitCast((EEUnitGoal*)p));
     case O::FxGoalForcedMove: return ee_units_location_goal_of(EEUnitGoal::H((EEUGRust*)p)).forced_move;
-    case O::FxGoalAutoWaypoint: return EELocationGoalCast((EEUnitGoal*)p)->GetIsAutoWaypoint();
-    case O::FxGoalLocation: ((EEUnitGoal*)p)->GetGoalLocation(FXPT(0));
+    case O::FxGoalAutoWaypoint: return ee_units_location_goal_of(EEUnitGoal::H(EELocationGoalCast((EEUnitGoal*)p))).auto_waypoint;
+    case O::FxGoalLocation: ee_units_goal_point(EE_UNITS_GOAL_LOCATION, (EEUnitGoal*)p, 0, (float(*)[3])&FXPT(0).mX, true);
         break;
-    case O::FxGoalLoadContainer: return P64(((EEUGRust*)p)->GetLoadContainer());
+    case O::FxGoalLoadContainer: return ((EEUGRust*)p)->Call(EE_UNITS_GOAL_LOAD_FIELDS);
     case O::FxGoalAttackTarget: return P64(((EEUGRust*)p)->GetAttackTarget());
     case O::FxCxFnE123D: FXCX->FnE123D();
         break;

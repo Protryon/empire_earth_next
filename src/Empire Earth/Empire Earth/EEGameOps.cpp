@@ -159,8 +159,8 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UpdateUnitTile: EEUpdateUnitTile(&TR(0), CX, (long*)a[1], (long*)a[2]);
         break;
     case O::CombatFindDrop: return P64(EECombatFindDropLocation(CX, (EEUnit*)a[0], PT(1)));
-    case O::NewAttackGround: return P64(EEUGRust::NewAttackGround(PT(0), a[1] != 0));
-    case O::NewAttackUnit: return P64(EEUGRust::NewAttackUnit(CX, (EEUnit*)a[0], a[1] != 0, a[2] != 0));
+    case O::NewAttackGround: return P64(ee_units_goal_new_point(kGoalAttackGround, a[1] != 0, EE_COMBAT_GOAL_NEW_GROUND, PT(0).GetX(), PT(0).GetY(), PT(0).GetZ()));
+    case O::NewAttackUnit: return P64(ee_units_goal_new_call(2, a[1] != 0, EE_COMBAT_GOAL_NEW_ATTACK, EEUnitGoal::H(CX), (uint64_t)a[0], a[2] != 0 ? 1 : 0, 0, 0));
     case O::NewCastCalamity: return P64(reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_call(11, a[4] != 0, EE_UNITS_GOAL_NEW_CALAMITY, EEUnitGoal::H(CX), (uint64_t)a[0], (long)a[1], (long)a[2], (long)a[3])));
     case O::NewLocation: return P64(EEUGRust::NewLocation(&PT(0), a[1] != 0, a[2] != 0, a[3] != 0, f[0], a[4] != 0, (unsigned char)a[5]));
     // the unit classes

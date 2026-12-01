@@ -673,7 +673,7 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_SET_GATHER_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)UbObj<EEComplexUnit>(inA), (uint64_t)(uintptr_t)(EEUGRust::NewGather(UbObj<EEComplexUnit>(inB), NULL, false)), 0, (int32_t)0); return 0;
     case EE_UNITS_UB_SET_REPAIR_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)UbObj<EEComplexUnit>(inA), (uint64_t)(uintptr_t)(EEUGRust::New(4, false, EE_UNITS_GOAL_NEW_BUILD, EEUnitGoal::H(UbObj<EEComplexUnit>(inB)->GetPlayer()), inB)), 0, (int32_t)0); return 0;
     case EE_UNITS_UB_ATTACK_TARGET: return UUHandle(static_cast<EEUGRust*>(UbObj<EEUnitGoal>(inA))->GetAttackTarget()->mComplexUnit);
-    case EE_UNITS_UB_GOAL_REPLACE_UNIT: UbObj<EEUnitGoal>(inA)->ReplaceUnit(UbObj<EEComplexUnit>(inB), UbObj<EEComplexUnit>((uint64_t)inC), NULL); return 0;
+    case EE_UNITS_UB_GOAL_REPLACE_UNIT: ee_units_goal_call3(EE_UNITS_GOAL_REPLACE_UNIT, UbObj<EEUnitGoal>(inA), inB, (uint64_t)inC, 0, 0, 0); return 0;
     case EE_UNITS_UB_NO_TARGET_TRACE: EEDebugTrace(">>> SHAWN %d could not find a target.\n", UbObj<EEComplexUnit>(inA)->GetUnitClass()->GetName()); return 0;
     case EE_UNITS_UB_PART_LEFT_OUT: return ee_units_uck_dispatch(EE_UNITS_BODY_IS_PART_LEFT_OUT, (UbObj<EEUnitClass>(inA)), (UbObj<EEComplexUnit>(inB)), 0, 0, 0, NULL) != 0;
     case EE_UNITS_UB_TARGET_IGNORED: return ee_units_cu_small(EE_UNITS_CU_S_DO_IS_TARGET_IGNORED, UbObj<EEComplexUnit>(inA), UbObj<EEComplexUnit>(inB), inC != 0) != 0;
@@ -682,8 +682,8 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_DISTANCE_SQUARED_TO: return (int64_t)UFloatBits(ee_units_cu_distance_squared(&UbObj<EEComplexUnit>(inA)->mPhysicalModel.GetLocation().mMatrix, &UbObj<EEComplexUnit>(inB)->mPhysicalModel.GetLocation().mMatrix));
     // EEGetHelicopterPriestDestination's
     case EE_UNITS_UB_CALAMITY_GOAL: return UUHandle(static_cast<EEUnitGoal*>(EECastCalamityGoalCast(UbObj<EEComplexUnit>(inA)->GetGoal())));
-    case EE_UNITS_UB_GOAL_LOCATION: static_cast<EEUGRust*>(UbObj<EEUnitGoal>(inA))->GetGoalLocation(*reinterpret_cast<GE3DPoint*>((*ioF))); return 0;
-    case EE_UNITS_UB_CALAMITY_TYPE: return static_cast<EEUGRust*>(UbObj<EEUnitGoal>(inA))->GetCalamityType();
+    case EE_UNITS_UB_GOAL_LOCATION: ee_units_goal_point(EE_UNITS_GOAL_LOCATION, UbObj<EEUnitGoal>(inA), 0, (float(*)[3])*ioF, true); return 0;
+    case EE_UNITS_UB_CALAMITY_TYPE: return ee_units_goal_calamity_type(EE_UNITS_GOAL_CALAMITY_FIELDS, UbObj<EEUnitGoal>(inA), NULL, NULL, NULL);
     case EE_UNITS_UB_CALAMITY_RANGE:
         return USingleton<EECalamityManager>::GetInstance()->GetCalamityClass((EECalamityEnum)UbObj<EETechnology>(inA)->mData->mCalamity)->mRange;
     case EE_UNITS_UB_POSITION: UbObj<EEComplexUnit>(inA)->GetPosition(*reinterpret_cast<GE3DPoint*>((*ioF))); return 0;

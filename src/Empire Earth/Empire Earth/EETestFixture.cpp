@@ -214,11 +214,11 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxGoalKind: return As<EEUnitGoal>(c->h)->mKind;
     case EeFixtureOp::FxGoalGatherResource: return Handle(GOAL->GetGatherResource());
     case EeFixtureOp::FxGoalAttackTarget: return Handle(GOAL->GetAttackTarget());
-    case EeFixtureOp::FxGoalPatrolTarget: return Handle(GOAL->GetPatrolTarget());
+    case EeFixtureOp::FxGoalPatrolTarget: return Handle(EEUnitGoal::Of<EEComplexUnit>(GOAL->Call(EE_UNITS_GOAL_PATROL_TARGET)));
     case EeFixtureOp::FxGoalPatrolGroup: return Handle(EEUnitGoal::Of<EEPPatrolGroup>(GOAL->Call(EE_UNITS_GOAL_PATROL_GROUP)));
     case EeFixtureOp::FxGoalLocationAt: c->f[0] = i[0] == 0 ? GOAL->GetLocation().GetX() : GOAL->GetLocation().GetY();
         return 0;
-    case EeFixtureOp::FxGoalGroundAt: c->f[0] = i[0] == 0 ? GOAL->GetGroundTarget().GetX() : GOAL->GetGroundTarget().GetY();
+    case EeFixtureOp::FxGoalGroundAt: c->f[0] = i[0] == 0 ? ee_combat_ground_target_point(EEUnitGoal::H(GOAL)).mX : ee_combat_ground_target_point(EEUnitGoal::H(GOAL)).mY;
         return 0;
     case EeFixtureOp::FxBuildQueueSize: return (int64_t)u->mCitizenBuildQueue.mCount;
     case EeFixtureOp::FxBuildQueueAt: return Handle(u->mCitizenBuildQueue.mData[(size_t)i[0]]);
