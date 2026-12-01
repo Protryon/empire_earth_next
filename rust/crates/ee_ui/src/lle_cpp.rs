@@ -396,15 +396,15 @@ shims! {
     fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = ee_uicpp_bg_texture_load;
     rust:
     // UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs)
-    fn control_translated_key(control: usize, key: usize, repeat: i32) -> c_long = crate::ctlslots::translated_key;
-    fn control_mouse_left_double(control: usize) -> c_long = crate::ctlslots::mouse_left_double;
-    fn control_mouse_left_up(control: usize) -> c_long = crate::ctlslots::mouse_left_up;
-    fn control_mouse_left_down(control: usize) -> c_long = crate::ctlslots::mouse_left_down;
-    fn control_mouse_right_up(control: usize) -> c_long = crate::ctlslots::mouse_right_up;
-    fn control_mouse_right_down(control: usize) -> c_long = crate::ctlslots::mouse_right_down;
-    fn control_mouse_move(control: usize, location: usize) -> c_long = crate::ctlslots::mouse_move;
-    fn control_tabbed_to(control: usize) = crate::ctlslots::tabbed_to;
-    fn control_tabbed_from(control: usize) = crate::ctlslots::tabbed_from;
+    fn control_translated_key(control: usize, key: usize, repeat: i32) -> c_long = crate::ctlslots::cpp::translated_key;
+    fn control_mouse_left_double(control: usize) -> c_long = crate::ctlslots::cpp::mouse_left_double;
+    fn control_mouse_left_up(control: usize) -> c_long = crate::ctlslots::cpp::mouse_left_up;
+    fn control_mouse_left_down(control: usize) -> c_long = crate::ctlslots::cpp::mouse_left_down;
+    fn control_mouse_right_up(control: usize) -> c_long = crate::ctlslots::cpp::mouse_right_up;
+    fn control_mouse_right_down(control: usize) -> c_long = crate::ctlslots::cpp::mouse_right_down;
+    fn control_mouse_move(control: usize, location: usize) -> c_long = crate::ctlslots::cpp::mouse_move;
+    fn control_tabbed_to(control: usize) = crate::ctlslots::cpp::tabbed_to;
+    fn control_tabbed_from(control: usize) = crate::ctlslots::cpp::tabbed_from;
     // the combo box's arrows (LLE/UI round 10: ProcessDown/ProcessUp no longer virtual)
     fn combo_process_down(combo: usize) = crate::direct::combo_process_arrow;
     fn combo_process_up(combo: usize) = crate::direct::combo_process_arrow;

@@ -1472,15 +1472,19 @@ ops! {
 // the virtual call are gone
 
 use crate::controlobj::EeUiControlSlot as Vs;
-use crate::ctlslots::{slot_long, slot_of};
+use crate::ctlslots::{slot_long, slot_of, NO_F};
 
 /// `c->X()` as the C++ member's `long`.
 fn vl(c: Cpp, s: Vs) -> isize {
     slot_long(c, s)
 }
 /// `c->X(point f)` as the C++ member's `long`.
-fn vp(c: Cpp, s: Vs, f: *const f32) -> isize {
-    slot_of(c, s, 0, 0, f) as core::ffi::c_long as isize
+///
+/// # Safety
+/// `f` four floats.
+unsafe fn vp(c: Cpp, s: Vs, f: *const f32) -> isize {
+    // SAFETY: the contract
+    slot_of(c, s, 0, 0, unsafe { &f4(f) }) as core::ffi::c_long as isize
 }
 
 ops! {
@@ -1493,15 +1497,15 @@ ops! {
     /// `s->MouseMove(point f)`.
     obj_mouse_move => |o, a, b, f| { vp(o, Vs::MouseMove, f); 0 };
     /// `ctl->GetTabable()`.
-    obj_tabable => |o, a, b, f| bl(slot_of(o, Vs::GetTabable, 0, 0, core::ptr::null()));
+    obj_tabable => |o, a, b, f| bl(slot_of(o, Vs::GetTabable, 0, 0, &NO_F));
     /// `ctl->SetLocation(point f)`.
-    obj_set_location => |o, a, b, f| { slot_of(o, Vs::SetLocation, 0, 0, f); 0 };
+    obj_set_location => |o, a, b, f| { slot_of(o, Vs::SetLocation, 0, 0, &f4(f)); 0 };
     /// `ctl->TabbedTo()`.
     obj_tabbed_to => |o, a, b, f| { vl(o, Vs::TabbedTo); 0 };
     /// `ctl->MouseLButtonDown()`.
     obj_mouse_down => |o, a, b, f| vl(o, Vs::MouseLButtonDown);
     /// `((UIControl*)a)->GetTabable()`.
-    part_tabable => |o, a, b, f| bl(slot_of(p(a), Vs::GetTabable, 0, 0, core::ptr::null()));
+    part_tabable => |o, a, b, f| bl(slot_of(p(a), Vs::GetTabable, 0, 0, &NO_F));
     /// `((UIControl*)a)->CopyData()`.
     part_copy_data => |o, a, b, f| vl(p(a), Vs::CopyData);
     /// `((UIControl*)a)->DrawPolygons()`.
@@ -1509,7 +1513,7 @@ ops! {
     /// `((UIControl*)a)->DrawTextA()`.
     part_draw_text => |o, a, b, f| vl(p(a), Vs::DrawText);
     /// `((UIControl*)a)->SetLocation(point f)`.
-    part_set_location => |o, a, b, f| { slot_of(p(a), Vs::SetLocation, 0, 0, f); 0 };
+    part_set_location => |o, a, b, f| { slot_of(p(a), Vs::SetLocation, 0, 0, &f4(f)); 0 };
     /// `((UIControl*)a)->TabbedFrom()`.
     part_tabbed_from => |o, a, b, f| { vl(p(a), Vs::TabbedFrom); 0 };
     /// `((UIControl*)a)->TabbedTo()`.
@@ -1533,7 +1537,7 @@ ops! {
     /// `CB->PartOf(b)->UpdateKeyboard()`.
     combo_a_part_update_keyboard => |o, a, b, f| vl(part_of(o, b), Vs::UpdateKeyboard);
     /// `CB->PartOf(b)->SetLocation(point f)`.
-    combo_a_part_set_location => |o, a, b, f| { slot_of(part_of(o, b), Vs::SetLocation, 0, 0, f); 0 };
+    combo_a_part_set_location => |o, a, b, f| { slot_of(part_of(o, b), Vs::SetLocation, 0, 0, &f4(f)); 0 };
     /// `CB->PartOf(b)->CopyData()`.
     combo_a_part_copy_data => |o, a, b, f| vl(part_of(o, b), Vs::CopyData);
 }
@@ -1542,6 +1546,13 @@ ops! {
 ///
 /// # Safety
 /// The host contract.
-pub(crate) unsafe fn combo_a_part_translated_key(o: *mut c_void, _a: isize, b: isize, c: isize, d: isize, _f: *mut f32) -> isize {
-    slot_of(part_of(o, b), Vs::UpdateTranslatedKey, c, d as i16 as isize, core::ptr::null()) as core::ffi::c_long as isize
+pub(crate) unsafe fn combo_a_part_translated_key(
+    o: *mut c_void,
+    _a: isize,
+    b: isize,
+    c: isize,
+    d: isize,
+    _f: *mut f32,
+) -> isize {
+    slot_of(part_of(o, b), Vs::UpdateTranslatedKey, c, d as i16 as isize, &NO_F) as core::ffi::c_long as isize
 }

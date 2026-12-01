@@ -28,9 +28,13 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
         return shell(k, ctl, s, a, f);
     }
     match k {
-        K::RustControl | K::CommandUnits | K::Ping | K::Portrait | K::SelectUnits | K::TriggerSelectUnits | K::MiniMap => {
-            rust_control(k, r, ctl, s, a, x, y)
-        }
+        K::RustControl
+        | K::CommandUnits
+        | K::Ping
+        | K::Portrait
+        | K::SelectUnits
+        | K::TriggerSelectUnits
+        | K::MiniMap => rust_control(k, r, ctl, s, a, x, y),
         K::Upgrade | K::Attribute | K::MgStatusBar => upgrade(k, ctl, s, a, x, y),
         K::StatusButton => status_button(r, ctl, s, a, x, y),
         _ => None,
@@ -155,7 +159,8 @@ fn with_upgrade_call<R>(
         mOut: out,
         mLocation: if location.is_some() { loc.as_ptr() as *const c_void } else { core::ptr::null() },
     };
-    let mut call = UpgradeCall { o, text: CppWide { rec: ee_uwstring_new() }, reason: CppWide { rec: ee_uwstring_new() } };
+    let mut call =
+        UpgradeCall { o, text: CppWide { rec: ee_uwstring_new() }, reason: CppWide { rec: ee_uwstring_new() } };
     if reason {
         call.o.mOut = &mut call.reason as *mut CppWide as *mut c_void;
     }
@@ -330,10 +335,14 @@ pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32;
     let (a, b) = (a as isize, b as isize);
     let got = match v {
         // SAFETY: the live control's record
-        EE_SCREENS_SV_SET_DIRTY => Some(unsafe { ee_ui_control_call(r, C::SetDirty, (a != 0) as isize, 0, f.as_mut_ptr()) }),
+        EE_SCREENS_SV_SET_DIRTY => {
+            Some(unsafe { ee_ui_control_call(r, C::SetDirty, (a != 0) as isize, 0, f.as_mut_ptr()) })
+        }
         EE_SCREENS_SV_CHECK => direct::button_call(ctl, Bt::RadioCheck, 0, 0),
         EE_SCREENS_SV_UNCHECK => direct::button_call(ctl, Bt::RadioUnCheck, 0, 0),
-        EE_SCREENS_SV_CHANGE_SELECTION => direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::ChangeSelection, 0, 0),
+        EE_SCREENS_SV_CHANGE_SELECTION => {
+            direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::ChangeSelection, 0, 0)
+        }
         EE_SCREENS_SV_CHANGE_SELECTION_INDEX => {
             direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, a, b)
         }
@@ -342,7 +351,13 @@ pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32;
         // the string list's ButtonUp: the trigger event (UIListBox's)
         // SAFETY: the live control's record
         EE_SCREENS_SV_BUTTON_UP => Some(unsafe {
-            ee_ui_control_call(r, C::FireTrigger, ee_ui::ids::UIControlTriggerID::kControlTriggerButtonUp as isize, 0, f.as_mut_ptr())
+            ee_ui_control_call(
+                r,
+                C::FireTrigger,
+                ee_ui::ids::UIControlTriggerID::kControlTriggerButtonUp as isize,
+                0,
+                f.as_mut_ptr(),
+            )
         }),
         _ => None,
     };
@@ -374,11 +389,11 @@ pub(crate) fn upx_base_help(call: usize, a: i64, _b: i64) {
     let (btn, text) = up_call(call);
     // SAFETY: the live call record
     let out = if a == 0 { unsafe { (*(call as *const UpgradeCall)).o.mOut } } else { text };
-    ee_ui::ctlslots::base_of(btn, K::Plain, S::GetHelpString, out as isize, 0, core::ptr::null());
+    ee_ui::ctlslots::base_of(btn, K::Plain, S::GetHelpString, out as isize, 0, &ee_ui::ctlslots::NO_F);
 }
 /// `UPX_BUTTON->UIButton::ButtonUp()`.
 pub(crate) fn upx_base_button_up(call: usize, _a: i64, _b: i64) {
-    ee_ui::ctlslots::base_of(up_call(call).0, K::Button, S::ButtonUp, 0, 0, core::ptr::null());
+    ee_ui::ctlslots::base_of(up_call(call).0, K::Button, S::ButtonUp, 0, 0, &ee_ui::ctlslots::NO_F);
 }
 /// `UPX_BUTTON->UIButton::MouseMove(*mLocation)`.
 pub(crate) fn upx_base_move(call: usize, _a: i64, _b: i64) -> i64 {
@@ -386,20 +401,22 @@ pub(crate) fn upx_base_move(call: usize, _a: i64, _b: i64) -> i64 {
     let p = unsafe { (*(call as *const UpgradeCall)).o.mLocation } as *const f32;
     // SAFETY: as above
     let f = unsafe { [*p, *p.add(1), 0.0, 0.0] };
-    ee_ui::ctlslots::base_of(up_call(call).0, K::Button, S::MouseMove, 0, 0, f.as_ptr()) as c_long as i64
+    ee_ui::ctlslots::base_of(up_call(call).0, K::Button, S::MouseMove, 0, 0, &f) as c_long as i64
 }
 /// `UPX_BUTTON->GetHelpString(mText)`.
 pub(crate) fn upx_help_text(call: usize, _a: i64, _b: i64) {
     let (btn, text) = up_call(call);
-    ee_ui::ctlslots::slot_of(btn, S::GetHelpString, text as isize, 0, core::ptr::null());
+    ee_ui::ctlslots::slot_of(btn, S::GetHelpString, text as isize, 0, &ee_ui::ctlslots::NO_F);
 }
 /// `UPX_BUTTON->UIButton::MouseLButtonDown()`.
 pub(crate) fn upx_bar_base_l_down(call: usize) -> i64 {
-    ee_ui::ctlslots::base_of(up_call(call).0, K::Button, S::MouseLButtonDown, 0, 0, core::ptr::null()) as c_long as i64
+    ee_ui::ctlslots::base_of(up_call(call).0, K::Button, S::MouseLButtonDown, 0, 0, &ee_ui::ctlslots::NO_F) as c_long
+        as i64
 }
 /// `UPX_BUTTON->UIButton::MouseLButtonUp()`.
 pub(crate) fn upx_bar_base_l_up(call: usize) -> i64 {
-    ee_ui::ctlslots::base_of(up_call(call).0, K::Button, S::MouseLButtonUp, 0, 0, core::ptr::null()) as c_long as i64
+    ee_ui::ctlslots::base_of(up_call(call).0, K::Button, S::MouseLButtonUp, 0, 0, &ee_ui::ctlslots::NO_F) as c_long
+        as i64
 }
 /// `UPX_BUTTON->EEUIBUpgrade::MouseRButtonDown()`: the improvement button's own press (Fixed: the original's
 /// qualified call still asked the status bar's mask, which sent it back to the bar's handler).
@@ -422,5 +439,5 @@ pub(crate) fn sbt_up(button: usize) {
 }
 /// `((EECBUIListBox*)list)->UIControl::DrawTextA()`.
 pub(crate) fn cbl_draw_base(list: usize) {
-    ee_ui::ctlslots::base_of(list as *mut c_void, K::Plain, S::DrawText, 0, 0, core::ptr::null());
+    ee_ui::ctlslots::base_of(list as *mut c_void, K::Plain, S::DrawText, 0, 0, &ee_ui::ctlslots::NO_F);
 }

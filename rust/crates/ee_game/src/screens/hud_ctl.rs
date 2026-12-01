@@ -181,7 +181,6 @@ pub extern "C" fn ee_screens_upk_control_kind(kind: u32) -> ee_ui::controlobj::E
     }
 }
 
-
 pub const EE_SCREENS_HC_HIDDEN: i64 = 0;
 pub const EE_SCREENS_HC_SHOWN: i64 = 1;
 

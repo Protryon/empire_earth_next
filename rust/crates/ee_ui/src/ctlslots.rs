@@ -74,34 +74,38 @@ pub unsafe fn run(r: *mut EeUiControlFields, slot: S, a: isize, b: isize, f: *co
     unsafe { run_from(r, (*r).mControlKind, slot, a, b, f) }
 }
 
-/// The slot on the C++ control `c` (0 for an unknown control): a Rust caller's virtual call.
-pub fn slot_of(c: Cpp, slot: S, a: isize, b: isize, f: *const f32) -> isize {
+/// No floats (a slot that takes none).
+pub const NO_F: [f32; 4] = [0.0; 4];
+
+/// The slot on the C++ control `c` (0 for an unknown control): a Rust caller's virtual call; `f` the point's x and y
+/// for the mouse move and the location.
+pub fn slot_of(c: Cpp, slot: S, a: isize, b: isize, f: &[f32; 4]) -> isize {
     let r = direct::fields(c);
     if r.is_null() {
         return 0;
     }
-    // SAFETY: a live control's record; f the caller's
-    unsafe { run(r, slot, a, b, f) }
+    // SAFETY: a live control's record; four floats
+    unsafe { run(r, slot, a, b, f.as_ptr()) }
 }
 
 /// [`slot_of`] with no arguments, as the C++ member's `long`.
 pub fn slot_long(c: Cpp, slot: S) -> isize {
-    slot_of(c, slot, 0, 0, core::ptr::null()) as c_long as isize
+    slot_of(c, slot, 0, 0, &NO_F) as c_long as isize
 }
 
 /// [`slot_of`] with a point (the mouse move, the location), as the C++ member's `long`.
 pub fn slot_point(c: Cpp, slot: S, x: f32, y: f32) -> isize {
-    slot_of(c, slot, 0, 0, [x, y, 0.0, 0.0].as_ptr()) as c_long as isize
+    slot_of(c, slot, 0, 0, &[x, y, 0.0, 0.0]) as c_long as isize
 }
 
 /// The base class `base`'s body of the slot on the C++ control `c` (a qualified call: `UIButton::ButtonUp()`).
-pub fn base_of(c: Cpp, base: K, slot: S, a: isize, b: isize, f: *const f32) -> isize {
+pub fn base_of(c: Cpp, base: K, slot: S, a: isize, b: isize, f: &[f32; 4]) -> isize {
     let r = direct::fields(c);
     if r.is_null() {
         return 0;
     }
-    // SAFETY: a live control's record; f the caller's
-    unsafe { run_from(r, base, slot, a, b, f) }
+    // SAFETY: a live control's record; four floats
+    unsafe { run_from(r, base, slot, a, b, f.as_ptr()) }
 }
 
 /// A toolkit kind's own body of the slot (`None`: the kind does not override it, its base's runs).
@@ -429,48 +433,51 @@ pub unsafe extern "C" fn ee_ui_control_base_slot(
     unsafe { run_from(r, base, slot, a, b, f) }
 }
 
-
 // ---- the toolkit's own callers (lle_cpp.rs; once UIControl.cpp's and UIComboBox.cpp's one-statement shims)
+#[cfg_attr(any(test, feature = "no_cpp"), allow(dead_code))]
+pub(crate) mod cpp {
+    use super::*;
 
-fn c(control: usize) -> Cpp {
-    control as Cpp
-}
-/// `CTL(control)->MouseLButtonDoublePressed()`.
-pub(crate) fn mouse_left_double(control: usize) -> c_long {
-    slot_long(c(control), S::MouseLButtonDoublePressed) as c_long
-}
-/// `CTL(control)->MouseLButtonUp()`.
-pub(crate) fn mouse_left_up(control: usize) -> c_long {
-    slot_long(c(control), S::MouseLButtonUp) as c_long
-}
-/// `CTL(control)->MouseLButtonDown()`.
-pub(crate) fn mouse_left_down(control: usize) -> c_long {
-    slot_long(c(control), S::MouseLButtonDown) as c_long
-}
-/// `CTL(control)->MouseRButtonUp()`.
-pub(crate) fn mouse_right_up(control: usize) -> c_long {
-    slot_long(c(control), S::MouseRButtonUp) as c_long
-}
-/// `CTL(control)->MouseRButtonDown()`.
-pub(crate) fn mouse_right_down(control: usize) -> c_long {
-    slot_long(c(control), S::MouseRButtonDown) as c_long
-}
-/// `CTL(control)->MouseMove(*(GE2DPoint*)location)`.
-pub(crate) fn mouse_move(control: usize, location: usize) -> c_long {
-    let p = location as *const f32;
-    // SAFETY: the caller's live point (two floats)
-    let (x, y) = unsafe { (*p, *p.add(1)) };
-    slot_point(c(control), S::MouseMove, x, y) as c_long
-}
-/// `CTL(control)->TabbedTo()`.
-pub(crate) fn tabbed_to(control: usize) {
-    slot_long(c(control), S::TabbedTo);
-}
-/// `CTL(control)->TabbedFrom()`.
-pub(crate) fn tabbed_from(control: usize) {
-    slot_long(c(control), S::TabbedFrom);
-}
-/// `CTL(control)->UpdateTranslatedKey(key, repeat)`.
-pub(crate) fn translated_key(control: usize, key: usize, repeat: i32) -> c_long {
-    slot_of(c(control), S::UpdateTranslatedKey, key as isize, repeat as i16 as isize, core::ptr::null()) as c_long
+    fn c(control: usize) -> Cpp {
+        control as Cpp
+    }
+    /// `CTL(control)->MouseLButtonDoublePressed()`.
+    pub(crate) fn mouse_left_double(control: usize) -> c_long {
+        slot_long(c(control), S::MouseLButtonDoublePressed) as c_long
+    }
+    /// `CTL(control)->MouseLButtonUp()`.
+    pub(crate) fn mouse_left_up(control: usize) -> c_long {
+        slot_long(c(control), S::MouseLButtonUp) as c_long
+    }
+    /// `CTL(control)->MouseLButtonDown()`.
+    pub(crate) fn mouse_left_down(control: usize) -> c_long {
+        slot_long(c(control), S::MouseLButtonDown) as c_long
+    }
+    /// `CTL(control)->MouseRButtonUp()`.
+    pub(crate) fn mouse_right_up(control: usize) -> c_long {
+        slot_long(c(control), S::MouseRButtonUp) as c_long
+    }
+    /// `CTL(control)->MouseRButtonDown()`.
+    pub(crate) fn mouse_right_down(control: usize) -> c_long {
+        slot_long(c(control), S::MouseRButtonDown) as c_long
+    }
+    /// `CTL(control)->MouseMove(*(GE2DPoint*)location)`.
+    pub(crate) fn mouse_move(control: usize, location: usize) -> c_long {
+        let p = location as *const f32;
+        // SAFETY: the caller's live point (two floats)
+        let (x, y) = unsafe { (*p, *p.add(1)) };
+        slot_point(c(control), S::MouseMove, x, y) as c_long
+    }
+    /// `CTL(control)->TabbedTo()`.
+    pub(crate) fn tabbed_to(control: usize) {
+        slot_long(c(control), S::TabbedTo);
+    }
+    /// `CTL(control)->TabbedFrom()`.
+    pub(crate) fn tabbed_from(control: usize) {
+        slot_long(c(control), S::TabbedFrom);
+    }
+    /// `CTL(control)->UpdateTranslatedKey(key, repeat)`.
+    pub(crate) fn translated_key(control: usize, key: usize, repeat: i32) -> c_long {
+        slot_of(c(control), S::UpdateTranslatedKey, key as isize, repeat as i16 as isize, &NO_F) as c_long
+    }
 }

@@ -393,7 +393,6 @@ pub const fn upk_mask(kind: u32) -> u32 {
     }
 }
 
-
 #[cfg(test)]
 mod golden;
 
