@@ -9,17 +9,6 @@ use crate::screens::editor_object::Object;
 use crate::screens::editor_object::*;
 use crate::screens::editor_players::SeplHost;
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        // (the file's statement host answers these ops too since round 6)
-        #[link_name = "ee_screenscpp_seobx"]
-        pub fn ee_screenscpp_seob(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 struct Host;
 
 impl SeplHost for Host {
@@ -33,7 +22,7 @@ impl SeplHost for Host {
                 if let Some(r) = crate::screens::editor_trigx_ffi::seob(op, p.map(|x| x as usize), i, f) {
                     return r;
                 }
-                sys::ee_screenscpp_seob(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                crate::screens::editor_hosts::seobx(op, p.map(|x| x as usize), i, f)
             } else {
                 crate::screens::editor_world::host(op, i, f, |i, f| {
                     crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f)

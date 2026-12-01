@@ -50,7 +50,14 @@ pub struct EeScenarioStreamContext {
     pub minor: std::os::raw::c_ulong,
 }
 
-/// The list host's context record (`EESMListContext`, EEScenarioManager.cpp): the manager, the name list out.
+/// A name list out (`Get*Names`, `EE_SCENARIO_LS_NAMES`): the names' bytes, Rust-owned (was a C++
+/// `std::vector<UWideString>`).
+///
+/// cbindgen:ignore
+pub type EeScenarioNames = Vec<Vec<u8>>;
+
+/// The list host's context record (`EESMListContext`, EEScenarioManager.cpp): the manager, the name list out (an
+/// [`EeScenarioNames`]).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeScenarioListContext {
@@ -972,6 +979,15 @@ mod game {
                 EE_SCENARIO_LIST_OP_INSERT => l.insert(index, e),
                 EE_SCENARIO_LIST_OP_ERASE => drop(l.remove(index)),
                 _ => l.push(e),
+            }
+            return std::ptr::null_mut();
+        }
+        if op == EE_SCENARIO_LIST_OP_OUT_NAME {
+            // the name list out: a Rust-owned [`EeScenarioNames`]
+            // SAFETY: the list host's context record (with_lists); `names` a live name list; `text` a C string
+            unsafe {
+                let names = (*(ctx as *mut EeScenarioListContext)).names as *mut EeScenarioNames;
+                (*names).push(std::ffi::CStr::from_ptr(text).to_bytes().to_vec());
             }
             return std::ptr::null_mut();
         }

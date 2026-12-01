@@ -122,6 +122,8 @@ ee_globals! {
     val gB529066: bool = false => "?gB529066@@3_NA";
     val gB529068: bool = false => "?gB529068@@3_NA";
     val gCameraFollowing: bool = false => "?gCameraFollowing@@3_NA";
+    // the trigger tab's storing flag (.data = 1; was EEUIFScenarioEditor.cpp's: EE_SCREENS_SETS_OP_STORING)
+    val gB4C3220: bool = true => "?gB4C3220@@3_NA";
     // the sight's switch (was EEComplexUnit.cpp's; .data = 1), the herds' unread value (EEHerd.cpp's) and the
     // computer players' deferred restore (EEComputerPlayer.cpp's)
     val gSightUpdatesEnabled: bool = true => "?gSightUpdatesEnabled@@3_NA";
@@ -208,6 +210,7 @@ mod tests {
             let colors = *addr_of!(gDefaultPlayerColors);
             assert_eq!(colors[..6], [0, 1, 4, 9, 2, 15]);
             assert!(!*addr_of!(gCameraFollowing) && !*addr_of!(gLocalPlayerOut));
+            assert!(*addr_of!(gB4C3220));
             assert!((*addr_of!(gPhysics)).is_null());
             assert!((*addr_of!(gFontTahoma72)).is_null());
         }
@@ -215,7 +218,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 93);
+        assert_eq!(NAMES.len(), 94);
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");
         }

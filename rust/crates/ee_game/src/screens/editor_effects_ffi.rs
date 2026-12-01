@@ -9,15 +9,6 @@ use ee_sim::scenario::fields::EeScenarioEffectFields;
 use crate::screens::editor_effects::{EffectTypes, Fx};
 use crate::screens::editor_players::SeplHost;
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_seet(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 struct Host;
 
 impl SeplHost for Host {
@@ -30,8 +21,7 @@ impl SeplHost for Host {
         if let Some(r) = crate::screens::editor_trigx_ffi::seet(false, op, p, i, f) {
             return r;
         }
-        let p = p.map(|x| x as *mut c_void);
-        unsafe { sys::ee_screenscpp_seet(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
+        crate::screens::editor_hosts::seet(false, op, p, i, f)
     }
 }
 

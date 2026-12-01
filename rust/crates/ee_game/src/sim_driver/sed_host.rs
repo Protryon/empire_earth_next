@@ -164,10 +164,6 @@ pub enum EeSimDriverSed {
     SmTimedEffect,
     SmTimedTime,
     SmGetNames,
-    NamesNew,
-    NamesCount,
-    NamesAt,
-    NamesFree,
     SmFindCondition,
     SmFindEffect,
     SmFindObject,
@@ -1051,11 +1047,9 @@ pub fn sm() -> usize {
 
 /// The scenario manager's name list `which` (GetNames).
 pub fn sm_names(which: i64) -> Vec<String> {
-    let names = h(O::NamesNew, 0, &[]) as usize;
-    h(O::SmGetNames, sm(), &[which, names as i64]);
-    let out = (0..h(O::NamesCount, names, &[])).map(|k| ht(O::NamesAt, names, k)).collect();
-    h(O::NamesFree, names, &[]);
-    out
+    let mut names: ee_sim::scenario::entry::EeScenarioNames = Vec::new();
+    h(O::SmGetNames, sm(), &[which, &mut names as *mut _ as usize as i64]);
+    names.iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect()
 }
 
 // ------------------------------------------------------------------------------------------------ the files
