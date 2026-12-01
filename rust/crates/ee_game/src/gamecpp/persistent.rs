@@ -9,6 +9,8 @@
 
 use std::ffi::{c_long, c_ulong, c_void};
 
+use ee_base::fs::cppfile::{ee_fs_read_long, ee_fs_read_ulong, file_close, file_open};
+use ee_base::fs::CppFile;
 use ee_base::math::types::Ge3DPoint;
 use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save};
 use ee_render::gfx::ffi_manager::EeGfxEffectManager;
@@ -30,77 +32,104 @@ pub(super) const PF_BEYOND_END: i64 = 0xa;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pf(pub P);
 
-fn at<T>(v: *const T) -> i64 {
-    v as usize as i64
-}
-
+// (c_long/c_ulong: 32 bits on Windows, 64 on LP64; the reads take the value's address as the C++ `Read(T&)` did:
+// the callers pass a live value, as they did when the host case dereferenced it)
+#[allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref)]
 impl Pf {
+    fn f(self) -> CppFile {
+        CppFile(self.0 as *mut c_void)
+    }
     /// `Read(unsigned long&)`
     pub fn read_ulong(self, v: *mut c_ulong) -> i64 {
-        h(O::PfReadULong, self.0, &[at(v)])
+        // SAFETY: the file is a live C++ `FSFile*` and `v` a valid value (the callers' contract)
+        unsafe { ee_fs_read_ulong(self.0 as *mut c_void, v) as i64 }
     }
     /// `Read(long&)`
     pub fn read_long(self, v: *mut c_long) -> i64 {
-        h(O::PfReadLong, self.0, &[at(v)])
+        // SAFETY: as `read_ulong`
+        unsafe { ee_fs_read_long(self.0 as *mut c_void, v) as i64 }
     }
     /// `Read(unsigned short&)`
     pub fn read_u16(self, v: *mut u16) -> i64 {
-        h(O::PfReadU16, self.0, &[at(v)])
+        // SAFETY: as `read_ulong`
+        self.f().read_u16(unsafe { &mut *v }) as i64
     }
     /// `Read(signed char&)`
     pub fn read_i8(self, v: *mut i8) -> i64 {
-        h(O::PfReadI8, self.0, &[at(v)])
+        // SAFETY: as `read_ulong` (the byte read in place)
+        self.f().read_u8(unsafe { &mut *(v as *mut u8) }) as i64
     }
     /// `Read(unsigned char&)`
     pub fn read_u8(self, v: *mut u8) -> i64 {
-        h(O::PfReadU8, self.0, &[at(v)])
+        // SAFETY: as `read_ulong`
+        self.f().read_u8(unsafe { &mut *v }) as i64
     }
     /// `Read(float&)`
     pub fn read_f32(self, v: *mut f32) -> i64 {
-        h(O::PfReadF32, self.0, &[at(v)])
+        // SAFETY: as `read_ulong`
+        self.f().read_f32(unsafe { &mut *v }) as i64
     }
     /// `Read(bool&)`
     pub fn read_bool(self, v: *mut bool) -> i64 {
-        h(O::PfReadBool, self.0, &[at(v)])
+        // SAFETY: as `read_ulong`
+        self.f().read_bool(unsafe { &mut *v }) as i64
     }
     /// `Read(char*, length, read)`: the result and the count read
     pub fn read_chars(self, out: *mut u8, len: c_ulong) -> (i64, c_ulong) {
-        let mut read: c_ulong = 0;
-        let r = h(O::PfReadChars, self.0, &[at(out), len as i64, at(&mut read as *mut c_ulong)]);
-        (r, read)
+        // SAFETY: `out` is valid for `len` bytes (the callers' contract)
+        let (r, n) = self.f().read_text(unsafe { std::slice::from_raw_parts_mut(out, len as usize) });
+        (r as i64, n)
     }
-    /// `Write(const unsigned long&)`
+    /// `Write(const unsigned long&)` (4 bytes)
     pub fn write_ulong(self, v: c_ulong) -> i64 {
-        h(O::PfWriteULong, self.0, &[at(&v)])
+        self.f().write_i32(v as u32 as i32) as i64
     }
-    /// `Write(const long&)`
+    /// `Write(const long&)` (4 bytes)
     pub fn write_long(self, v: c_long) -> i64 {
-        h(O::PfWriteLong, self.0, &[at(&v)])
+        self.f().write_i32(v as i32) as i64
     }
     /// `Write(const unsigned short&)`
     pub fn write_u16(self, v: u16) -> i64 {
-        h(O::PfWriteU16, self.0, &[at(&v)])
+        self.f().write_u16(v) as i64
     }
     /// `Write(const signed char&)`
     pub fn write_i8(self, v: i8) -> i64 {
-        h(O::PfWriteI8, self.0, &[at(&v)])
+        self.f().write_u8(v as u8) as i64
     }
     /// `Write(const unsigned char&)`
     pub fn write_u8(self, v: u8) -> i64 {
-        h(O::PfWriteU8, self.0, &[at(&v)])
+        self.f().write_u8(v) as i64
     }
     /// `Write(const float&)`
     pub fn write_f32(self, v: f32) -> i64 {
-        h(O::PfWriteF32, self.0, &[at(&v)])
+        self.f().write_f32(v) as i64
     }
     /// `Write(const bool&)`
     pub fn write_bool(self, v: bool) -> i64 {
-        h(O::PfWriteBool, self.0, &[at(&v)])
+        self.f().write_bool(v) as i64
     }
     /// `Write(const char*, length, written)`
     pub fn write_chars(self, data: &[u8]) -> i64 {
-        let mut written: c_ulong = 0;
-        h(O::PfWriteChars, self.0, &[at(data.as_ptr()), data.len() as i64, at(&mut written as *mut c_ulong)])
+        self.f().write_text(data).0 as i64
+    }
+    /// `Write(const char*, length, written)`: the result and the count written
+    pub fn write_chars_count(self, data: &[u8]) -> (i64, c_ulong) {
+        let (r, n) = self.f().write_text(data);
+        (r as i64, n)
+    }
+    /// `Open(access)`
+    pub fn open(self, access: i64) -> i64 {
+        // SAFETY: as `read_ulong`
+        unsafe { file_open(self.0 as *mut c_void, access as c_ulong) as i64 }
+    }
+    /// `Close()`
+    pub fn close(self) -> i64 {
+        // SAFETY: as `read_ulong`
+        unsafe { file_close(self.0 as *mut c_void) as i64 }
+    }
+    /// `GetIsOpen()`
+    pub fn is_open(self) -> bool {
+        self.f().is_open()
     }
 }
 
@@ -159,11 +188,57 @@ struct ObjectChunk {
     owned: bool,
 }
 
+/// `EEPWorldHelper` (ee/EEPWorldHelper.h): the tag, the scenario manager, the plain members (EESaveLoad.cpp's
+/// static_assert pins the offsets).
+#[repr(C)]
+struct WorldChunk {
+    tag: c_long,
+    scenario: P,
+    fields: super::persist_world::EePWorldHelperFields,
+}
+
+/// The chunks Rust allocates (player/tech round 11: were C++ `new`s): the seed (`EEPTGeneric<unsigned long>`), the
+/// camera (`EEPTRestorable<GE3DPoint>`), the world (`EEPWorldHelper`; `from_world`: the game's, else empty) and the
+/// multiplayer (`EEPMultiplayerHelper`: its tag alone).
+pub fn new_seed(value: c_ulong) -> P {
+    Box::into_raw(Box::new(SeedChunk { tag: PS_TAG_SEED as c_long, value })) as P
+}
+pub fn new_camera(value: Ge3DPoint) -> P {
+    Box::into_raw(Box::new(CameraChunk { tag: PS_TAG_CAMERA as c_long, value })) as P
+}
+pub fn new_world(from_world: bool) -> P {
+    let p =
+        Box::into_raw(Box::new(WorldChunk { tag: PS_TAG_WORLD as c_long, scenario: 0, fields: Default::default() }));
+    if from_world {
+        super::persist_world::ee_gamecpp_pwh_from_world(p.cast(), super::records::g_world() as *mut c_void);
+    } else {
+        super::persist_world::ee_gamecpp_pwh_init(p.cast());
+    }
+    p as P
+}
+pub fn new_multiplayer() -> P {
+    Box::into_raw(Box::new(PS_TAG_MULTIPLAYER as c_long)) as P
+}
+
+/// `FSPersistentList::RegisterPersistent` of the prototypes Rust allocates (EERegisterPersistents' seed, camera, world
+/// and multiplayer).
+pub fn register_prototype(tag: i64) {
+    let p = match tag {
+        PS_TAG_SEED => new_seed(0),
+        PS_TAG_CAMERA => new_camera(Ge3DPoint::default()),
+        PS_TAG_WORLD => new_world(false),
+        _ => new_multiplayer(),
+    };
+    h(O::PersistRegister, p, &[]);
+}
+
 const _: () = assert!(
     std::mem::offset_of!(SeedChunk, value) == size_of::<c_long>()
         && std::mem::offset_of!(CameraChunk, value) == size_of::<c_long>()
         && std::mem::offset_of!(ObjectChunk, object) == size_of::<usize>()
         && std::mem::offset_of!(ObjectChunk, owned) == 2 * size_of::<usize>()
+        && std::mem::offset_of!(WorldChunk, scenario) == size_of::<usize>()
+        && std::mem::offset_of!(WorldChunk, fields) == 2 * size_of::<usize>()
 );
 
 /// A template chunk's object (`EEPTPRestorable<T>::mObject`).
@@ -247,15 +322,15 @@ pub unsafe extern "C" fn ee_gamecpp_persistent_create_default(p: *mut c_void) ->
     let op = match unsafe { ee_gamecpp_persistent_tag(p) } as i64 {
         _ if p.is_null() => return std::ptr::null_mut(),
         PS_TAG_CHECKSUM => O::PkNewChecksum,
-        PS_TAG_SEED => O::PkNewSeed,
-        PS_TAG_CAMERA => O::PkNewCamera,
+        PS_TAG_SEED => return new_seed(0) as *mut c_void,
+        PS_TAG_CAMERA => return new_camera(Ge3DPoint::default()) as *mut c_void,
         PS_TAG_MAP => O::PkNewMap,
         PS_TAG_SCENARIO => O::PkNewScenario,
         PS_TAG_EFFECTS => O::PkNewEffects,
         PS_TAG_ENVIRONMENT => O::PkNewEnvironment,
         PS_TAG_PLAYERS => O::PkNewPlayers,
-        PS_TAG_WORLD => O::PkNewWorld,
-        PS_TAG_MULTIPLAYER => O::PsNewMultiplayerHelper,
+        PS_TAG_WORLD => return new_world(false) as *mut c_void,
+        PS_TAG_MULTIPLAYER => return new_multiplayer() as *mut c_void,
         PS_TAG_CALAMITIES => O::PsNewCalamityHelper,
         _ => return std::ptr::null_mut(),
     };
@@ -272,9 +347,7 @@ unsafe fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> c_long {
     let mut bytes = (chunk.value as u32).to_le_bytes();
     let f = Pf(file as P);
     let (r, n) = if save {
-        let mut written: c_ulong = 0;
-        let r = h(O::PfWriteChars, f.0, &[at(bytes.as_ptr()), 4, at(&mut written as *mut c_ulong)]);
-        (r, written)
+        f.write_chars_count(&bytes)
     } else {
         let (r, read) = f.read_chars(bytes.as_mut_ptr(), 4);
         chunk.value = u32::from_le_bytes(bytes) as c_ulong;
@@ -363,22 +436,24 @@ pub unsafe extern "C" fn ee_gamecpp_persistent_save(
 /// `delete` by kind (a template chunk deletes its object when it owns it); nothing for NULL or an unknown tag.
 ///
 /// # Safety
-/// `p` is NULL or a live `EEPersistent` made by C++ `new`; it is gone after the call.
+/// `p` is NULL or a live `EEPersistent` made by C++ `new` (Rust's `Box` for the seed, camera, world and multiplayer
+/// chunks); it is gone after the call.
 #[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_persistent_delete(p: *mut c_void) {
     // SAFETY: the function's contract
     let op = match unsafe { ee_gamecpp_persistent_tag(p) } as i64 {
         _ if p.is_null() => return,
         PS_TAG_CHECKSUM => O::PkDeleteChecksum,
-        PS_TAG_SEED => O::PkDeleteSeed,
-        PS_TAG_CAMERA => O::PkDeleteCamera,
+        // SAFETY (the Rust kinds): made by `new_seed` / `new_camera` / `new_world` / `new_multiplayer`, as the tag says
+        PS_TAG_SEED => return drop(unsafe { Box::from_raw(p as *mut SeedChunk) }),
+        PS_TAG_CAMERA => return drop(unsafe { Box::from_raw(p as *mut CameraChunk) }),
         PS_TAG_MAP => O::PkDeleteMap,
         PS_TAG_SCENARIO => O::PkDeleteScenario,
         PS_TAG_EFFECTS => O::PkDeleteEffects,
         PS_TAG_ENVIRONMENT => O::PkDeleteEnvironment,
         PS_TAG_PLAYERS => O::PkDeletePlayers,
-        PS_TAG_WORLD => O::PkDeleteWorld,
-        PS_TAG_MULTIPLAYER => O::PkDeleteMultiplayer,
+        PS_TAG_WORLD => return drop(unsafe { Box::from_raw(p as *mut WorldChunk) }),
+        PS_TAG_MULTIPLAYER => return drop(unsafe { Box::from_raw(p as *mut c_long) }),
         PS_TAG_CALAMITIES => O::PkDeleteCalamities,
         _ => return,
     };
@@ -392,12 +467,5 @@ mod tests {
     #[test]
     fn the_error_codes_are_the_engines() {
         assert_eq!((PF_OK, PF_FAILED, PF_BEYOND_END), (0, 9, 10));
-    }
-
-    #[test]
-    #[should_panic(expected = "no C++")]
-    fn a_read_is_a_host_call() {
-        let mut v: c_ulong = 0;
-        Pf(1).read_ulong(&mut v);
     }
 }

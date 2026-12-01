@@ -631,13 +631,10 @@ enum class EeGameCpp : uint32_t {
   UStrFromW,
   FontCreate,
   PersistChecksum,
-  PersistGeneric2,
+  PersistRegister,
   PersistMap,
-  PersistPoint3,
   PersistPlayers,
   PersistScenario,
-  PersistWorld,
-  PersistMultiplayer,
   PersistEffects,
   PersistCalamity,
   PersistEnvironment,
@@ -1219,8 +1216,6 @@ enum class EeGameCpp : uint32_t {
   CgSetClass,
   CgTileAddr,
   FxGeffParam2,
-  PsSetLoadingScenario,
-  PsClearLoadingScenario,
   PchClearCalamities,
   PchNewCalamities,
   PchCalamityLoad,
@@ -1239,9 +1234,6 @@ enum class EeGameCpp : uint32_t {
   PchVerifyClassIndex,
   PchGetTarget,
   PchContagionSave,
-  PcUStrText,
-  PcSaveText,
-  PphFields,
   PphPush,
   PphNewComputer,
   PphVerifyType3,
@@ -1252,20 +1244,12 @@ enum class EeGameCpp : uint32_t {
   HdrOptionsSave,
   HdrMediaLoad,
   HdrMediaSave,
-  PwhFields,
   PwMainFormLoad,
   PwMainFormSave,
   PwAreaEffectsLoad,
   PwAreaEffectsSave,
   PwTownsLoad,
   PwTownsSave,
-  PwChainFirst,
-  PwChainHead,
-  PwTileNodeNext,
-  PwNodePrev,
-  PwComplexOfSavedId,
-  PwHandleId,
-  PwComplexOfId,
   PwForestCount,
   PwForestAt,
   PwForestRenewal,
@@ -1277,11 +1261,6 @@ enum class EeGameCpp : uint32_t {
   PwPointsCount,
   PwPointX,
   PwPointY,
-  PwPlayerGetUnit,
-  PwPlayerSetBucketFirst,
-  PwUnitSetPrevious,
-  PwUnitSetNext,
-  PwCxGoalQueueCount,
   PwGatherGoalCast,
   PwGatherResource,
   PwGatherStorage,
@@ -1290,62 +1269,33 @@ enum class EeGameCpp : uint32_t {
   PwCxInitUnit,
   PwUnitCreate,
   PwUnitInit,
-  PwUnitSetTile,
   PwRegisterUnit,
   PwWorldGameSpeed,
-  PfReadULong,
-  PfReadLong,
-  PfReadU16,
-  PfReadI8,
-  PfReadU8,
-  PfReadF32,
-  PfReadBool,
-  PfReadChars,
-  PfWriteULong,
-  PfWriteLong,
-  PfWriteU16,
-  PfWriteI8,
-  PfWriteU8,
-  PfWriteF32,
-  PfWriteBool,
-  PfWriteChars,
   PvAfterLoad,
   PvAfterLoadLast,
   PsNewChecksumChunk,
   PsWorldChecksum,
-  PsNewSeedChunk,
   PsNewMapChunk,
-  PsNewCameraChunk,
   PsNewScenarioChunk,
   PsNewEffectsChunk,
   PsNewEnvironmentChunk,
   PsNewPlayerHelper,
-  PsNewWorldHelper,
-  PsNewMultiplayerHelper,
   PsNewCalamityHelper,
   PkNewChecksum,
-  PkNewSeed,
-  PkNewCamera,
   PkNewMap,
   PkNewScenario,
   PkNewEffects,
   PkNewEnvironment,
   PkNewPlayers,
-  PkNewWorld,
   PkDeleteChecksum,
-  PkDeleteSeed,
-  PkDeleteCamera,
   PkDeleteMap,
   PkDeleteScenario,
   PkDeleteEffects,
   PkDeleteEnvironment,
   PkDeletePlayers,
-  PkDeleteWorld,
-  PkDeleteMultiplayer,
   PkDeleteCalamities,
   PsHeaderNew,
   PsHeaderDelete,
-  PsHdrNamesAppendPlayer,
   PsHdrTagsClear,
   PsHdrTagsPush,
   PsHdrTagsCount,
@@ -1361,19 +1311,6 @@ enum class EeGameCpp : uint32_t {
   PsSpecsEraseFirst,
   PsSpecSetStartupDirectory,
   PsSpecSetFile,
-  PsSpecOpen,
-  PsSpecOpenAny,
-  PsFileIsOpen,
-  PsFileCloseAny,
-  PsChunksNew,
-  PsChunksDelete,
-  PsChunksResize,
-  PsChunksClear,
-  PsChunkSavePersistent,
-  PsChunkSaveToFile,
-  PsChunkNew,
-  PsChunkDelete,
-  PsChunkLoadFromFile,
   PsMemFileNew,
   PsMemFileNew1000,
   PsMemFileDelete,
@@ -1384,7 +1321,6 @@ enum class EeGameCpp : uint32_t {
   PsMessageStringVerify,
   PsResourceString,
   PsResourceStringVerify,
-  PsGameState,
   PsValidateIntoMessage,
   PsSetMasterVolume,
   PsSetMusicVolume,
@@ -1395,9 +1331,6 @@ enum class EeGameCpp : uint32_t {
   PsStWriteUnlock,
   PsStOptionsFromHeader,
   PsStSetChecksum,
-  PsRestorableOfEffects,
-  PsRestorableOfEnvironment,
-  PsDebugCorrupt,
   PsDataPathFind,
   PsPphPlayerCount,
   PsPphPlayerAt,
@@ -2091,7 +2024,6 @@ enum class EeGameCpp : uint32_t {
   EgLobbyOptions,
   EwPhysicsSeed,
   EwRecordStatistics,
-  C11ScenarioExtension,
   C11NmKill,
   C11NmUnitLandBuilding,
   C11NmUnitAsComplex,
@@ -3508,6 +3440,10 @@ long ee_gamecpp_pc_load(void *chunk, void *file);
 /// `EEPChecksum::Save`: the verbose flag and the described checksum entries; the first write error.
 long ee_gamecpp_pc_save(void *chunk, void *file);
 
+/// `GetIsLoadingScenario()`: set while Load reads a scenario file (was EESaveLoad.cpp's byte 0x531a40; the scenario
+/// manager's loader asks).
+bool ee_gamecpp_loading_scenario();
+
 /// `TrimAutoSaves`: the files matching a pattern in a directory deleted, lowest (FSFileSpec order) first, until at
 /// most `max` remain.
 long ee_gamecpp_ps_trim_auto_saves(const void *pattern,
@@ -3561,14 +3497,6 @@ void ee_gamecpp_st_default_map_center(void *state);
 long ee_gamecpp_ps_load_persistent(const void *name,
                                    long tag,
                                    void **out);
-
-/// `EEPWorldHelper()`: no teams, improvements, team lock and cheats allowed.
-void ee_gamecpp_pwh_init(void *helper);
-
-/// `EEPWorldHelper(EEWorld&)`: the world's teams, time of day, zoom, speed, limits, victory and cheat settings and id
-/// counters.
-void ee_gamecpp_pwh_from_world(void *helper,
-                               void *world);
 
 /// `EEPWorldHelper::Load`: the teams, world settings and id counters (the Carbon flag from 0.239 on), the running
 /// state (from 0.254: world_save.rs), then the chat log and the main game form; only the form's error.
@@ -3630,7 +3558,8 @@ long ee_gamecpp_persistent_save(void *p, unsigned long major, unsigned long mino
 /// `delete` by kind (a template chunk deletes its object when it owns it); nothing for NULL or an unknown tag.
 ///
 /// # Safety
-/// `p` is NULL or a live `EEPersistent` made by C++ `new`; it is gone after the call.
+/// `p` is NULL or a live `EEPersistent` made by C++ `new` (Rust's `Box` for the seed, camera, world and multiplayer
+/// chunks); it is gone after the call.
 void ee_gamecpp_persistent_delete(void *p);
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open

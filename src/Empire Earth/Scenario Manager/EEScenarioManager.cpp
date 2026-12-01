@@ -198,7 +198,7 @@ int32_t EESMManagerIO(EESMStream* inStream, uint32_t inOp, uint32_t inSlot, unsi
     switch (inOp) {   // the manager's own (manager_compose.rs element_load, messages), its media strings
     case EE_SCENARIO_IO_MEDIA: return (int32_t)theManager->mMediaStrings.Load(inStream->mMajor, inStream->mMinor, theFile);
     case EE_SCENARIO_IO_MEDIA_SAVE: return (int32_t)theManager->mMediaStrings.Save(inStream->mMajor, inStream->mMinor, theFile);
-    case EE_SCENARIO_IO_LOADING_SCENARIO: return GetIsLoadingScenario();
+    case EE_SCENARIO_IO_LOADING_SCENARIO: return ee_gamecpp_loading_scenario();
     }
     return 0;
 }

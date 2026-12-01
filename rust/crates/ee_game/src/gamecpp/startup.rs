@@ -461,20 +461,27 @@ pub extern "C" fn ee_gamecpp_startup_graphics() {
 /// ...) in their order, and the list's shutdown.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_persistents() {
-    for op in [
-        O::PersistChecksum,
-        O::PersistGeneric2,
-        O::PersistMap,
-        O::PersistPoint3,
-        O::PersistPlayers,
-        O::PersistScenario,
-        O::PersistWorld,
-        O::PersistMultiplayer,
-        O::PersistEffects,
-        O::PersistCalamity,
-        O::PersistEnvironment,
+    use super::persist_save::{PS_TAG_CAMERA, PS_TAG_MULTIPLAYER, PS_TAG_SEED, PS_TAG_WORLD};
+    // (the seed, camera, world and multiplayer prototypes are Rust's: player/tech round 11)
+    for (op, tag) in [
+        (Some(O::PersistChecksum), 0),
+        (None, PS_TAG_SEED),
+        (Some(O::PersistMap), 0),
+        (None, PS_TAG_CAMERA),
+        (Some(O::PersistPlayers), 0),
+        (Some(O::PersistScenario), 0),
+        (None, PS_TAG_WORLD),
+        (None, PS_TAG_MULTIPLAYER),
+        (Some(O::PersistEffects), 0),
+        (Some(O::PersistCalamity), 0),
+        (Some(O::PersistEnvironment), 0),
     ] {
-        h(op, 0, &[]);
+        match op {
+            Some(op) => {
+                h(op, 0, &[]);
+            }
+            None => super::persistent::register_prototype(tag),
+        }
     }
     let r = h(O::RegisterShutdownPersistents, 0, &[]);
     verify(r == KESE_OK, 1863);

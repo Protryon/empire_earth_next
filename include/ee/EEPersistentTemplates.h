@@ -12,21 +12,8 @@
 #include <stdint.h>
 #include "ee/EEPersistentTag.h"
 
-template <class T> class EEPTGeneric : public EEPersistent {
-public:
-    EEPTGeneric(long inTagID) : EEPersistent(inTagID) { this->mValue = 0; }
-    // with a value (EESaveLoad 0x14c81d)
-    EEPTGeneric(const T& inValue, long inTagID) : EEPersistent(inTagID) { this->mValue = inValue; }
-
-    T mValue;                               // +0x08
-};
-
-template <class T> class EEPTRestorable : public EEPersistent {
-public:
-    EEPTRestorable(const T& inValue, long inTagID) : EEPersistent(inTagID) { this->mValue = inValue; }
-
-    T mValue;                               // +0x08
-};
+// Player/tech round 11: EEPTGeneric<unsigned long> and EEPTRestorable<GE3DPoint> are Rust's (persistent.rs SeedChunk,
+// CameraChunk: Rust allocates them).
 
 template <class T> class EEPTPRestorable : public EEPersistent {
 public:

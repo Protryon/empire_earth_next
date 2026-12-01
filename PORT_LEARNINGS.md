@@ -45002,3 +45002,14 @@ On 60261e3c3 (origin/rust f6d283f42 merged): both builds and the test profile 0/
 - `git stash push -- <paths>` during an uncommitted merge resets those paths to HEAD (the pre-merge side): the merge
   commit then silently lacks the other side's changes to them. Commit the merge first, or amend it from a
   `git merge-file` of the three versions (done here for EEScenarioManager.h/.cpp).
+
+## Player/tech round 11, fork A: EESaveLoad.cpp's one-statement cases in Rust
+
+- A C++ `FSFile` (spec or memory file) is read and written from Rust through `ee_base::fs::CppFile` and the
+  `cppfile::file_*` functions (they dispatch on the object's `mKind` as the virtuals did): no host case needed for
+  `Read`/`Write`/`Open`/`Close`/`GetIsOpen`.
+- A chunk kind that becomes a Rust allocation (`Box`) must be one on every path that makes it: the save's chunk
+  list, `CreateDefault`, and the FSPersistentList prototypes EERegisterPersistents registers (FSPersistentList's
+  Shutdown deletes those through the same Rust delete). The prototypes now go through one `PersistRegister` case.
+- `FSChunk` needs no C++ object for a save or load: its state `EeFsChunk` and the `ee_fs_chunk_*` functions are
+  enough (kFSCppCalls is registered by the prototypes' registration at start-up).

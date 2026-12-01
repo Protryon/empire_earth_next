@@ -531,10 +531,4 @@ mod tests {
         assert_eq!(std::mem::size_of::<EeTechTreeRecord>(), 0x10c);
         assert_eq!((TB_FIRST_NODE_ID, TB_PREHISTORIC_AGE), (1000, 30145));
     }
-
-    #[test]
-    #[should_panic(expected = "no C++")]
-    fn a_node_load_is_host_calls() {
-        read_record(1, 2, false);
-    }
 }
