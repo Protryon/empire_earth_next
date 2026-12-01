@@ -21171,6 +21171,11 @@ extern void *ee_units_uu_host_tiles_new();
 
 extern void ee_units_uu_host_tiles_delete(void *v);
 
+/// a fresh `std::vector<EEUnit*>`, and its end
+extern void *ee_units_uu_host_units_new();
+
+extern void ee_units_uu_host_units_delete(void *v);
+
 extern uint64_t ee_units_uu_host_container_continent(uint64_t container, uint64_t unit);
 
 extern void ee_units_uu_host_ground_point(const float *point, float *out);

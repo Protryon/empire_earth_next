@@ -398,6 +398,8 @@ extern "C" int32_t ee_units_uu_host_passable_flags(uint64_t inClass, uint64_t in
 // (the surrounding tiles: uu_host.rs over ucn_noted.rs and uc_rest.rs, into a list of these)
 extern "C" void* ee_units_uu_host_tiles_new() { return new std::vector<U2DPoint<long> >; }
 extern "C" void ee_units_uu_host_tiles_delete(void* inTiles) { delete static_cast<std::vector<U2DPoint<long> >*>(inTiles); }
+extern "C" void* ee_units_uu_host_units_new() { return new std::vector<EEUnit*>; }
+extern "C" void ee_units_uu_host_units_delete(void* inUnits) { delete static_cast<std::vector<EEUnit*>*>(inUnits); }
 extern "C" uint64_t ee_units_uu_host_container_continent(uint64_t inContainer, uint64_t inUnit)
 {
     return UUHandle((EEAIContinent*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_CONTAINER_CONTINENT, (UUUnit(inContainer)->mUnitClass), (UUUnit(inContainer)->GetComplexUnit()), EEUnitClass::H((static_cast<EEComplexUnit*>(UUUnit(inUnit)))), 0, 0, NULL));
@@ -440,7 +442,6 @@ extern "C" uint8_t ee_units_uu_host_tile_test(int32_t inWhich, uint64_t inTile, 
 {
     switch (inWhich) {
     case 0: return ::gWorld.mMap->IsTileFlat(inX, inY);
-    case 1: return UUTile(inTile)->IsVisibleTo((EEPlayer*)(uintptr_t)inPlayer);
     case 2: return ::gWorld.mMap->mTerrainMesh.GetIsValidTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
     case 3: return ::gWorld.mMap->mTerrainMesh.GetIsSpaceTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
     }
@@ -670,7 +671,7 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_LIST_UNIT: return UUHandle(sUbUnits[(size_t)inC]);
     // EEWorkFarm's, EERetargetAttack's, EEFindNewTargetNearOld's
     case EE_UNITS_UB_SET_GATHER_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)UbObj<EEComplexUnit>(inA), (uint64_t)(uintptr_t)(EEUGRust::NewGather(UbObj<EEComplexUnit>(inB), NULL, false)), 0, (int32_t)0); return 0;
-    case EE_UNITS_UB_SET_REPAIR_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)UbObj<EEComplexUnit>(inA), (uint64_t)(uintptr_t)(EEUGRust::NewBuildRepair(UbObj<EEComplexUnit>(inB)->GetPlayer(), UbObj<EEComplexUnit>(inB), false)), 0, (int32_t)0); return 0;
+    case EE_UNITS_UB_SET_REPAIR_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)UbObj<EEComplexUnit>(inA), (uint64_t)(uintptr_t)(EEUGRust::New(4, false, EE_UNITS_GOAL_NEW_BUILD, EEUnitGoal::H(UbObj<EEComplexUnit>(inB)->GetPlayer()), inB)), 0, (int32_t)0); return 0;
     case EE_UNITS_UB_ATTACK_TARGET: return UUHandle(static_cast<EEUGRust*>(UbObj<EEUnitGoal>(inA))->GetAttackTarget()->mComplexUnit);
     case EE_UNITS_UB_GOAL_REPLACE_UNIT: UbObj<EEUnitGoal>(inA)->ReplaceUnit(UbObj<EEComplexUnit>(inB), UbObj<EEComplexUnit>((uint64_t)inC), NULL); return 0;
     case EE_UNITS_UB_NO_TARGET_TRACE: EEDebugTrace(">>> SHAWN %d could not find a target.\n", UbObj<EEComplexUnit>(inA)->GetUnitClass()->GetName()); return 0;

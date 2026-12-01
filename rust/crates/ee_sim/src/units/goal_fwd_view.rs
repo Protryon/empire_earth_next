@@ -307,9 +307,165 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             crate::combat::goal_heal::EE_COMBAT_G_CAN_HEAL => {
                 i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(a, io.i[0] as u64) != 0)
             }
+            // units round 21 (fork E): the shared lists (EEUnitAI.cpp's sGoalUnits, sGoalComplexes, sGoalTiles until
+            // then) and the members handed them
+            gm::EE_UNITS_GOAL_HOST_X_UNITS_CLEAR => {
+                GOAL_UNITS.with_borrow_mut(Vec::clear);
+                0
+            }
+            gm::EE_UNITS_GOAL_HOST_X_UNITS_PUSH => {
+                GOAL_UNITS.with_borrow_mut(|u| u.push(b));
+                0
+            }
+            gm::EE_UNITS_GOAL_HOST_X_COMPLEXES_CLEAR => {
+                GOAL_COMPLEXES.with_borrow_mut(Vec::clear);
+                0
+            }
+            gm::EE_UNITS_GOAL_HOST_X_COMPLEXES_PUSH => {
+                GOAL_COMPLEXES.with_borrow_mut(|u| u.push(b));
+                0
+            }
+            gm::EE_UNITS_GOAL_HOST_X_NEXT_RESOURCE => {
+                let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_FIND_NEXT_RESOURCE;
+                let units = GOAL_UNITS.with_borrow(Vec::clone);
+                let (class, i0) = (p(class_of(a)), io.i[0] as c_long as i64);
+                with_units_vector(&units, |v| {
+                    crate::units::uc_rest::game::ee_units_uc_rest(w, class, p(a), b, i0, v as i64, null_mut())
+                })
+            }
+            gm::EE_UNITS_GOAL_HOST_X_RESOURCE_OF_KIND => {
+                let units = GOAL_UNITS.with_borrow(Vec::clone);
+                let category = (*rec::class(a)).mCategory as u32;
+                let (wanted, range, kind, farms) =
+                    (io.i[3] as u64, io.i[0] as c_long as i32, io.i[1] as u32, io.i[2] != 0);
+                with_units_vector(&units, |v| {
+                    crate::units::ucn_noted::ee_units_ucn_resource_of_kind(
+                        class_of(a),
+                        category,
+                        a,
+                        b,
+                        wanted,
+                        range,
+                        kind,
+                        v,
+                        farms,
+                    )
+                }) as i64
+            }
+            gm::EE_UNITS_GOAL_HOST_X_TILES_CLEAR => {
+                GOAL_TILES.with_borrow_mut(Vec::clear);
+                0
+            }
+            gm::EE_UNITS_GOAL_HOST_X_SURROUNDING_FILL => {
+                GOAL_TILES.set(crate::units::uu_host::surrounding_tiles_of(class_of(a), a, 1));
+                0
+            }
+            gm::EE_UNITS_GOAL_HOST_X_TILES_COUNT => GOAL_TILES.with_borrow(Vec::len) as i64,
+            gm::EE_UNITS_GOAL_HOST_X_TILE_X => GOAL_TILES.with_borrow(|t| t[io.i[0] as usize][0]) as i64,
+            gm::EE_UNITS_GOAL_HOST_X_TILE_Y => GOAL_TILES.with_borrow(|t| t[io.i[0] as usize][1]) as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_FIND_RENDEZVOUS => {
+                let units = GOAL_COMPLEXES.with_borrow(Vec::clone);
+                let tiles = io.text as *mut [c_long; 2];
+                let class = class_of(a);
+                let class =
+                    if kinds::class_kinds_of((*rec::class(a)).mCategory as u32) & kinds::EE_CLASS_KIND_TRANSPORT != 0 {
+                        class
+                    } else {
+                        0
+                    };
+                with_units_vector(&units, |v| {
+                    crate::units::ucn_noted::ee_units_ucn_rendezvous_tiles(class, v, a, tiles, tiles.add(1))
+                });
+                0
+            }
+            // `gWorld.mMap`'s `GetTile(i[0], i[1])`, `IsEdgeTile(i[0], i[1])`, `mL195614`, `mL195610`
+            goal_split::EE_UNITS_GOAL_HOST_X_MAP_TILE => {
+                let (x, y) = (io.i[0] as c_long as i64, io.i[1] as c_long as i64);
+                world_map(|m| m.tile(x, y).map_or(0, |t| t.handle()) as i64)
+            }
+            goal_split::EE_UNITS_GOAL_HOST_X_EDGE_TILE => {
+                let (x, y) = (io.i[0] as c_long, io.i[1] as c_long);
+                map_rts().map_or(0, |m| {
+                    let h = m.mL195610;
+                    i64::from(x + y == m.mL195608 || y - x == h || x + y == m.mL19560C || x - y == h)
+                })
+            }
+            goal_split::EE_UNITS_GOAL_HOST_X_MAP_L195614 => map_rts().map_or(0, |m| m.mL195614 as i64),
+            goal_split::EE_UNITS_GOAL_HOST_X_MAP_L195610 => map_rts().map_or(0, |m| m.mL195610 as i64),
+            rust_goal::EE_UNITS_GOAL_HOST_GATE_SIDE_PART => i64::from(crate::combat::cg_context::side_part(a)?),
+            rust_goal::EE_UNITS_GOAL_HOST_GENERATE => {
+                io.f[0] = crate::units::uc_view::physics_generate();
+                0
+            }
+            // area `a`'s `GetHullBounds()`' sides (its record is its first base); `GetContinentAt(a)` as an area
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_TOP => area_bounds(a).top as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_BOTTOM => area_bounds(a).bottom as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_LEFT => area_bounds(a).left as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_AREA_RIGHT => area_bounds(a).right as i64,
+            goal_split::EE_UNITS_GOAL_HOST_X_CONTINENT_AT => {
+                crate::astar::cm_inline::ee_astar_cm_unit_continent_at(crate::units::host_fwd::cm(), a) as i64
+            }
+            goal_split::EE_UNITS_GOAL_HOST_X_TILE_VISIBLE => {
+                i64::from(tile_visible_to(b, (*crate::units::rec::rts(a)).mPlayer as usize as u64))
+            }
+            goal_split::EE_UNITS_GOAL_HOST_X_MAP_WIDTH => crate::units::host_fwd::map_size(0),
+            goal_split::EE_UNITS_GOAL_HOST_X_MAP_HEIGHT => crate::units::host_fwd::map_size(1),
+            goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST => {
+                crate::units::host_fwd::find_loaded_ghost(a as c_ulong) as i64
+            }
+            goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST_UNIT => {
+                crate::units::host_fwd::sys::gamecpp_find_loaded_ghost_unit(a as c_ulong) as usize as i64
+            }
             _ => return None,
         })
     }
+}
+
+use crate::units::goal_more as gm;
+
+/// An area's hull bounds (`EEAIArea::GetHullBounds`: its record `EeAStarAreaRecord` is the area's first base)
+///
+/// # Safety
+/// `area` a live `EEAIArea`.
+unsafe fn area_bounds(area: u64) -> crate::astar::area_geom::EeHullRect {
+    // SAFETY: the caller's contract
+    unsafe { (*(area as usize as *const crate::astar::area::EeAStarAreaRecord)).hull_bounds }
+}
+
+/// `tile->IsVisibleTo(player)` (EEARust.cpp's body): the player's visibility count of the tile above 0, or the player
+/// sees everything.
+pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
+    // SAFETY: the simulation thread's read of a live tile and player
+    let t = unsafe { crate::world::WorldRead::begin() };
+    // SAFETY: as above
+    let (tile, player) = unsafe { (crate::world::TileView::of(&t, tile), crate::world::PlayerView::of(&t, player)) };
+    let (Some(tile), Some(player)) = (tile, player) else { return false };
+    let id = player.id();
+    let word = tile.visibility_word((id >> 1) as usize).unwrap_or(0);
+    (word >> ((id & 1) << 4)) & 0xff > 0 || player.sees_all()
+}
+
+/// `gWorld.mMap`'s engine record, copied (None: no map)
+fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
+    // SAFETY: the simulation thread's read of the live world
+    let t = unsafe { crate::world::WorldRead::begin() };
+    // SAFETY: the live map's record (plain members)
+    crate::world::WorldView::global(&t).and_then(|w| w.map()).map(|m| unsafe { *m.rts().ptr() })
+}
+
+/// `f` on `gWorld.mMap` (the world's live map: a goal body runs with the world held)
+pub(crate) fn world_map(f: impl FnOnce(crate::world::MapView<'_>) -> i64) -> i64 {
+    // SAFETY: the simulation thread's read of the live world
+    let t = unsafe { crate::world::WorldRead::begin() };
+    crate::world::WorldView::global(&t).and_then(|w| w.map()).map_or(0, f)
+}
+use crate::units::uu_host::with_units_vector;
+
+thread_local! {
+    /// The goals' shared lists (EEUnitAI.cpp's statics until units round 21): the units, the complex units, the tiles.
+    static GOAL_UNITS: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+    static GOAL_COMPLEXES: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+    static GOAL_TILES: std::cell::RefCell<Vec<crate::units::uu_tiles::Tile>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 thread_local! {

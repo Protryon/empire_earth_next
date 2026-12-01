@@ -26,6 +26,9 @@ extern "C" {
     /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
     fn ee_units_uu_host_tiles_new() -> *mut c_void;
     fn ee_units_uu_host_tiles_delete(v: *mut c_void);
+    /// a fresh `std::vector<EEUnit*>`, and its end
+    fn ee_units_uu_host_units_new() -> *mut c_void;
+    fn ee_units_uu_host_units_delete(v: *mut c_void);
     fn ee_units_uu_host_container_continent(container: u64, unit: u64) -> u64;
     fn ee_units_uu_host_ground_point(point: *const f32, out: *mut f32);
     fn ee_units_uu_host_terrain_tilt(m: *const f32, roll: u8) -> f32;
@@ -69,7 +72,6 @@ const PLAYER_GROUP_CONTINENT: i32 = 4;
 const PLAYER_PASSABILITY: i32 = 5;
 /// `ee_units_uu_host_tile_test`'s questions.
 const TILE_FLAT: i32 = 0;
-const TILE_VISIBLE: i32 = 1;
 const TILE_MESH_VALID: i32 = 2;
 
 /// `f` of the world map's unit regions (None before there are any).
@@ -376,8 +378,7 @@ impl UuHost for Game {
         unsafe { ee_units_uu_host_tile_test(TILE_FLAT, 0, 0, x, y) != 0 }
     }
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool {
-        // SAFETY: a live tile and player
-        unsafe { ee_units_uu_host_tile_test(TILE_VISIBLE, tile, player, 0, 0) != 0 }
+        crate::units::goal_fwd_view::tile_visible_to(tile, player)
     }
     fn group_units(&mut self, player: u64) -> i32 {
         // SAFETY: a live player
@@ -791,6 +792,33 @@ pub unsafe fn units_of(v: *const c_void) -> Vec<u64> {
             ee_units_uu_host_units_get(v, out.as_mut_ptr());
         }
         out
+    }
+}
+
+/// A fresh, empty `std::vector<EEUnit*>` (its owner deletes it: [`units_vector_delete`]).
+pub fn units_vector_new() -> u64 {
+    // SAFETY: a plain allocation
+    unsafe { ee_units_uu_host_units_new() as usize as u64 }
+}
+
+/// Deletes a vector of [`units_vector_new`].
+///
+/// # Safety
+/// `v` a vector of [`units_vector_new`], not used after.
+pub unsafe fn units_vector_delete(v: u64) {
+    // SAFETY: the caller's contract
+    unsafe { ee_units_uu_host_units_delete(v as usize as *mut c_void) }
+}
+
+/// `f` on a fresh `std::vector<EEUnit*>` holding `units` (a body's local list; deleted after).
+pub fn with_units_vector<R>(units: &[u64], f: impl FnOnce(u64) -> R) -> R {
+    // SAFETY: a fresh vector, live until its delete below
+    unsafe {
+        let v = units_vector_new();
+        set_units(v as usize as *mut c_void, units);
+        let r = f(v);
+        units_vector_delete(v);
+        r
     }
 }
 

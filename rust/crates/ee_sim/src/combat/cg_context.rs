@@ -71,6 +71,30 @@ fn unit<R>(object: u64, f: impl FnOnce(&UnitView<'_>) -> Option<R>) -> Option<R>
     unsafe { UnitView::of(&t, object) }.and_then(|u| f(&u))
 }
 
+/// The gate class's `IsSidePart(object's complex unit)`: the last part with one before it, or the one before
+/// (None: no unit).
+pub(crate) fn side_part(object: u64) -> Option<bool> {
+    unit(object, |u| {
+        let g = u.complex_unit()?;
+        let (next, previous) = (g.next_part_handle(), g.previous_part_handle());
+        let after_next = if next != 0 { unit(next, |n| Some(n.next_part_handle())).unwrap_or(0) } else { 0 };
+        let middle = next != 0 && after_next == 0 && previous != 0;
+        Some((next == 0 && previous != 0) || middle)
+    })
+}
+
+/// Its behaviour's `CanMoveFreely(object)` (EEUnitBehavior.h; None: no unit or class).
+pub(crate) fn moves_freely(object: u64) -> Option<bool> {
+    unit(object, |u| {
+        let melee: bool = world_field!(u.class()?.fields(), mIsMelee);
+        // SAFETY: a live complex unit's behaviour (its record is its only base)
+        let b = unsafe {
+            &*((*crate::units::rec::complex(object)).mBehavior as *const ee_data::tables::EeDataUnitBehaviorFields)
+        };
+        Some(b.mCanMoveFreely || (melee && b.mMeleeCanMoveFreely) || (!melee && b.mRangedCanMoveFreely))
+    })
+}
+
 /// `EEQueryRead`'s reads left after the views' (reads.rs asks those first).
 unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -> u32 {
     // SAFETY: the host's contract
@@ -85,26 +109,12 @@ unsafe extern "C" fn read(ctx: *mut c_void, code: i32, object: u64, _arg: i32) -
             })
         }
         // the gate class's IsSidePart(object's complex unit): the last part with one before it, or the one before
-        EE_COMBAT_Q_SIDE_PART => unit(object, |u| {
-            let g = u.complex_unit()?;
-            let (next, previous) = (g.next_part_handle(), g.previous_part_handle());
-            let after_next = if next != 0 { unit(next, |n| Some(n.next_part_handle())).unwrap_or(0) } else { 0 };
-            let middle = next != 0 && after_next == 0 && previous != 0;
-            Some(u32::from((next == 0 && previous != 0) || middle))
-        }),
+        EE_COMBAT_Q_SIDE_PART => side_part(object).map(u32::from),
         // SAFETY: the unit's live goal state's record
         EE_COMBAT_Q_GOAL_B1C => {
             unit(object, |u| Some(u32::from(unsafe { (*crate::units::rec::goal(u.goal_handle())).b1c })))
         }
-        // its behaviour's CanMoveFreely(object) (EEUnitBehavior.h)
-        EE_COMBAT_Q_MOVES_FREELY => unit(object, |u| {
-            let melee: bool = world_field!(u.class()?.fields(), mIsMelee);
-            // SAFETY: a live complex unit's behaviour (its record is its only base)
-            let b = unsafe {
-                &*((*crate::units::rec::complex(object)).mBehavior as *const ee_data::tables::EeDataUnitBehaviorFields)
-            };
-            Some(u32::from(b.mCanMoveFreely || (melee && b.mMeleeCanMoveFreely) || (!melee && b.mRangedCanMoveFreely)))
-        }),
+        EE_COMBAT_Q_MOVES_FREELY => moves_freely(object).map(u32::from),
         _ => None,
     };
     // SAFETY: the C++ statements on the live handles
