@@ -22,11 +22,6 @@ mod sys {
     use core::ffi::c_void;
 
     extern "C" {
-        pub fn ee_screenscpp_seetx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_seobx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_setrx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_setsx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_searx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seinx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
     }
 }
@@ -501,8 +496,8 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             // found through the box, the views set in Rust
             EE_SCREENS_SETSX_HIDE_UI_VIEWS => {
                 let mut event = 0usize;
-                let q = [p[0] as *mut c_void, p[1] as *mut c_void, &mut event as *mut usize as *mut c_void];
-                sys::ee_screenscpp_setsx(EE_SCREENS_SETSX_CHECKED_EVENT, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr());
+                let q = [p[0], p[1], &mut event as *mut usize as usize];
+                crate::screens::editor_hosts::setsx(EE_SCREENS_SETSX_CHECKED_EVENT, q, i, f);
                 crate::screens::editor_whole_ffi::ee_screens_see_hide_ui_views(
                     event as *mut crate::screens::editor_whole_ffi::EeScreensSeeEvent,
                     f.as_ptr(),
@@ -517,16 +512,18 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 if let Some(r) = record(op, p) {
                     return r;
                 }
-                let q = p.map(|v| v as *mut c_void);
-                let host = match op {
-                    0..=199 => sys::ee_screenscpp_seetx,
-                    200..=299 => sys::ee_screenscpp_seobx,
-                    300..=399 => sys::ee_screenscpp_setrx,
-                    400..=499 => sys::ee_screenscpp_setsx,
-                    500..=599 => sys::ee_screenscpp_searx,
-                    _ => sys::ee_screenscpp_seinx,
-                };
-                host(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                use crate::screens::editor_hosts as hosts;
+                match op {
+                    0..=199 => hosts::seetx(op, p, i, f),
+                    200..=299 => hosts::seobx(op, p, i, f),
+                    300..=399 => hosts::setrx(op, p, i, f),
+                    400..=499 => hosts::setsx(op, p, i, f),
+                    500..=599 => hosts::searx(op, p, i, f),
+                    _ => {
+                        let q = p.map(|v| v as *mut c_void);
+                        sys::ee_screenscpp_seinx(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                    }
+                }
             }
         }
     }

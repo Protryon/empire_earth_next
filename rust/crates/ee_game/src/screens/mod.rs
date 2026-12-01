@@ -250,6 +250,8 @@ mod editor_trigger_ffi;
 pub mod editor_trigx;
 #[cfg(not(test))]
 mod editor_trigx_ffi;
+#[cfg(not(test))]
+mod editor_hosts;
 pub mod editor_tscreen;
 #[cfg(not(test))]
 mod editor_tscreen_ffi;

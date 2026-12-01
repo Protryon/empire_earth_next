@@ -709,7 +709,7 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
 // slots in source order, the sub-screen factory, then the COMDATs this unit is the first user of: the list and radio
 // button ??_G, EEScenarioManager::GetCondition, the events' ??_G, the hide-UI event's SetRectangles). After the "?" unit
 // 0x17acf6..0x17b0b7 (a globals chain), before EESETSArea.cpp (0x17ccf3). Unit flags: the exe module set.
-bool gB4C3220 = true;
+// (gB4C3220, the storing flag, is Rust's: ee_game gamecpp globals.rs)
 
 // ---- the trigger tab's host (editor_tscreen.rs; EE_SCREENS_SETS_OP_*): its tab and bitmap buttons, the sub-screens,
 // the views, the list
@@ -721,23 +721,12 @@ UWideString SetsBytes(const void* inBytes, int32_t inLength)
     return UWideString(std::string(static_cast<const char*>(inBytes), (size_t)(inLength > 0 ? inLength : 0)).c_str());
 }
 
-std::vector<UWideString> sSetsNames;                           // EE_SCREENS_SETS_OP_NAMES' kept names
 GERectangle sSetsClip;                                          // EE_SCREENS_SETS_OP_DRAW's kept clip
 const GERectangle kSetsPanel(0.0f, 448.0f, 1023.0f, 606.0f);   // the tab's +0x18
 
 }   // namespace
 
-// The ops (editor_tscreen.rs; p: three handles, i: four integers, f: four floats; editor_trigx.rs composes the
-// sequences)
-extern "C" int32_t ee_screenscpp_sets(uint32_t inOp, void* const* p, int32_t* i, float* f)
-{
-    switch (inOp) {
-    case EE_SCREENS_SETS_OP_FONT_HEIGHT: return (int32_t)gU531930->GetHeight();
-    case EE_SCREENS_SETS_OP_REDRAW: gUIManager->RedrawAll(); return 0;
-    case EE_SCREENS_SETS_OP_STORING: gB4C3220 = i[0] != 0; return 0;
-    }
-    return 0;
-}
+// (the ops, editor_tscreen.rs: Rust, ee_game editor_hosts.rs sets)
 
 // the tab's single statements (editor_trigx.rs EE_SCREENS_SETSX_*, 400..: p0 and p1 the objects, p2 the out word of
 // a made or found one, i and f the numbers)
@@ -752,10 +741,6 @@ extern "C" int32_t ee_screenscpp_setsx(uint32_t inOp, void* const* p, int32_t* i
                                     GERectangle(f[0], f[1], f[2], f[3]), theForm, (unsigned long)i[1], 2, true, i[0] == 0,
                                     false);
         return 0;
-    case EE_SCREENS_SETSX_UP_CHECKED_NULL: t->SetUpCheckedBitmap(NULL); return 0;
-    case EE_SCREENS_SETSX_DOWN_CHECKED_NULL: t->SetDownCheckedBitmap(NULL); return 0;
-    case EE_SCREENS_SETSX_DOWN_UNCHECKED_NULL: t->SetDownUncheckedBitmap(NULL); return 0;
-    case EE_SCREENS_SETSX_UP_UNCHECKED_NULL: t->SetUpUncheckedBitmap(NULL); return 0;
     case EE_SCREENS_SETSX_LABEL_RECT: t->GetTextLabel()->SetRectangle(GERectangle(f[0], f[1], f[2], f[3])); return 0;
     case EE_SCREENS_SETSX_BG_OPACITY: t->SetBgOpacity(f[0]); return 0;
     case EE_SCREENS_SETSX_RADIO_GETEXT: *theOut = t->GetTextLabel()->GetGEText(); return 0;
@@ -778,43 +763,7 @@ extern "C" int32_t ee_screenscpp_setsx(uint32_t inOp, void* const* p, int32_t* i
                         (float)(unsigned long)theForm->GetManager()->GetCheckOn()->GetHeight()),
             theForm, (unsigned long)i[0], 0, false));
         return 0;
-    case EE_SCREENS_SETSX_SCREEN_EVENT: *theOut = EECreateScreenEvent((uint32_t)i[0]); return 0;
-    case EE_SCREENS_SETSX_SET_TRIGGER: static_cast<UIControl*>(p[0])->SetTriggerEvent((unsigned long)i[0], static_cast<UIEvent*>(p[1])); return 0;
-    case EE_SCREENS_SETSX_EVENT_RELEASE: static_cast<UIEvent*>(p[0])->Dereference(); return 0;
-    case EE_SCREENS_SETSX_ADD_CONTROL: theForm->AddControl(static_cast<UIControl*>(p[1]), 14); return 0;
-    case EE_SCREENS_SETSX_NAMES_CLEAR: sSetsNames.clear(); return 0;
-    case EE_SCREENS_SETSX_SUB_NAMES + EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER:
-        ee_screens_setr_get_names(static_cast<EeScreensSeTrigger*>(p[1]), &sSetsNames);
-        return 0;
-    case EE_SCREENS_SETSX_SUB_NAMES + EE_SCREENS_SE_TRIGGER_SCREEN_CONDITION:
-        ee_screens_secd_names(static_cast<EeScreensSeConditionScreen*>(p[1]), &sSetsNames);
-        return 0;
-    case EE_SCREENS_SETSX_SUB_NAMES + EE_SCREENS_SE_TRIGGER_SCREEN_EFFECT:
-        ee_screens_sefx_names(static_cast<EeScreensSeEffectScreen*>(p[1]), &sSetsNames);
-        return 0;
-    case EE_SCREENS_SETSX_SUB_NAMES + EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT:
-        ee_screens_seob_get_names(static_cast<EeScreensSeObject*>(p[1]), &sSetsNames);
-        return 0;
-    case EE_SCREENS_SETSX_SUB_NAMES + EE_SCREENS_SE_TRIGGER_SCREEN_AREA: ee_screens_sear_names(static_cast<EeScreensSeArea*>(p[1]), &sSetsNames); return 0;
-    case EE_SCREENS_SETSX_LIST_APPEND_NAMES: static_cast<UILBString*>(p[0])->AppendStringArray(sSetsNames); return 0;
-    case EE_SCREENS_SETSX_EDITOR: *theOut = static_cast<EEUIFScenarioEditor*>(static_cast<UIControl*>(p[0])->GetForm()); return 0;
-    case EE_SCREENS_SETSX_CONTROL_BY_ID: *theOut = static_cast<EEUIFScenarioEditor*>(p[0])->GetControlById((unsigned long)i[0]); return 0;
-    case EE_SCREENS_SETSX_SET_DISPLAY: static_cast<UIControl*>(p[0])->SetDisplayMode((unsigned long)i[0]); return 0;
-    case EE_SCREENS_SETSX_SET_GAME_VIEW: static_cast<EEUIFScenarioEditor*>(p[0])->SetGameView(GERectangle(f[0], f[1], f[2], f[3]), false); return 0;
-    case EE_SCREENS_SETSX_GAME_VIEW_RECT: EESetGameViewRectangle(GERectangle(f[0], f[1], f[2], f[3])); return 0;
-    case EE_SCREENS_SETSX_CHECKED_EVENT:   // (the hide-UI box's event, an EESEERust: its Rust event)
-        *theOut = static_cast<EESEERust*>(t->GetTriggerEvent(kControlTriggerChecked))->mEvent;
-        return 0;
-    case EE_SCREENS_SETSX_SET_CHECKED: static_cast<UICheckBox*>(p[0])->SetChecked(true); return 0;
     case EE_SCREENS_SETSX_GROUP_ENABLE: static_cast<EEUIFScenarioEditor*>(p[0])->GetEntityGroupById((unsigned long)i[0])->Enable(); return 0;
-    case EE_SCREENS_SETSX_CLEAR_529066: gB529066 = false; return 0;
-    case EE_SCREENS_SETSX_CLEAR_FOLLOWING: gCameraFollowing = false; return 0;
-    case EE_SCREENS_SETSX_CLEAR_529068: gB529068 = false; return 0;
-    case EE_SCREENS_SETSX_MINIMAP: return gMiniMap != NULL;
-    case EE_SCREENS_SETSX_MINIMAP_REFRESH: gMiniMap->RefreshView(); return 0;
-    case EE_SCREENS_SETSX_REDRAW_ALL: gUIManager->RedrawAll(); return 0;
-    case EE_SCREENS_SETSX_ALL_DIRTY: gUIManager->GetCurrentForm()->SetAllControlsDirty(); return 0;
-    case EE_SCREENS_SETSX_WAS_UI_HIDDEN: return gUIManager->GetScenarioEditorForm()->GetWasUIHidden();
     case EE_SCREENS_SETSX_CLIP_PANEL: return static_cast<const GERectangle*>(p[0])->And(kSetsPanel, sSetsClip);
     case EE_SCREENS_SETSX_DRAW_PANEL:
         gUIManager->GetScenarioEditorForm()->UIForm::DrawBackground(gUIManager->GetScenarioEditorForm()->GetPanelBackground(),
@@ -843,75 +792,7 @@ extern "C" int32_t ee_screenscpp_setsx(uint32_t inOp, void* const* p, int32_t* i
 // (defined in this unit: every caller calls it out of line)
 void EEUIFScenarioEditor::SetPaintArea(const GERectangle& inRectangle) { this->GetBrushGroup()->mRectangle = inRectangle; }
 
-// ---- the sub-screen's host (editor_area.rs: the ops from 600; editor_trigx.rs composes the sequences)
-
-namespace {
-
-EEUIFScenarioEditor* SearEditor() { return gUIManager->GetScenarioEditorForm(); }
-
-// the point a pick or ground read takes, its tile's coordinates, the screen line and its ground location (the
-// originals' locals)
-GE2DPoint sSearPoint;
-long sSearX = 0;
-long sSearY = 0;
-GE3DLine sSearLine;
-GE3DPoint sSearLocation;
-float sSearT = 0.0f;
-
-}   // namespace
-
-// the sub-screen's single statements (editor_trigx.rs EE_SCREENS_SEARX_*, 500..: p0 the area or the action, p2 the
-// out word of a found or made one or a text's buffer (capacity i3), a text p1's i0 bytes)
-extern "C" int32_t ee_screenscpp_searx(uint32_t inOp, void* const* p, int32_t* i, float* f)
-{
-    void** theOut = static_cast<void**>(p[2]);
-    switch (inOp) {
-    case EE_SCREENS_SEAR_OP_NAMES: ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_NAMES, (unsigned long)(EE_SCENARIO_NAMES_USER_AREAS), 0, 0, &(*static_cast<std::vector<UWideString>*>(p[0]))); return 0;
-    case EE_SCREENS_SEAR_OP_HIGHLIGHT: SearEditor()->GetBrushGroup()->SetIsHighlightShown(i[0] != 0); return 0;
-    case EE_SCREENS_SEAR_OP_PAINT_AREA: SearEditor()->SetPaintArea(GERectangle(f[0], f[1], f[2], f[3])); return 0;
-    case EE_SCREENS_SEAR_OP_UI_HIDDEN: return SearEditor()->GetIsUIHidden();
-    case EE_SCREENS_SEAR_OP_IN_VIEW: return gViewport.GetViewRectangle().Contains(i[0] ? gMouse->mPosition : GE2DPoint(f[0], f[1]));
-    case EE_SCREENS_SEAR_OP_PAINT_CORNER: ee_screens_sew_area_corner(static_cast<EESEARust*>(p[0])->mAction, i[0], i[1]); return 0;
-    case EE_SCREENS_SEAR_OP_PAINT_RELEASE: static_cast<EESEARust*>(p[0])->Dereference(); return 0;
-    case EE_SCREENS_SEARX_GET_SELECTION: static_cast<UIComboBox*>(p[1])->GetCurrentSelection(static_cast<EESMArea*>(p[0])->mFields.mSelectMode); return 0;
-    case EE_SCREENS_SEARX_POINT: sSearPoint = i[0] != 0 ? gMouse->mPosition : GE2DPoint(f[0], f[1]); return 0;
-    case EE_SCREENS_SEARX_XY_RESET: sSearX = sSearY = 0; return 0;
-    case EE_SCREENS_SEARX_LOCATION_RESET: sSearLocation = GE3DPoint(); return 0;
-    case EE_SCREENS_SEARX_PICK: return gWorld.mMap->PickScreenTile(sSearPoint, sSearX, sSearY, true) != NULL;
-    case EE_SCREENS_SEARX_TILE_AT: *theOut = gWorld.mMap->GetTileAt(sSearPoint, sSearX, sSearY); return 0;
-    case EE_SCREENS_SEARX_SCREEN_LINE: gWorld.mMap->GetScreenLine(sSearPoint, sSearLine); return 0;
-    case EE_SCREENS_SEARX_SOLVE: sSearLine.SolveForZ(static_cast<EETile*>(p[0])->GetHeight(), sSearT, sSearLocation); return 0;
-    case EE_SCREENS_SEARX_GROUND_X: sSearX = (long)sSearLocation.GetX(); return 0;
-    case EE_SCREENS_SEARX_GROUND_Y: sSearY = (long)sSearLocation.GetY(); return 0;
-    case EE_SCREENS_SEARX_X: return (int32_t)sSearX;
-    case EE_SCREENS_SEARX_Y: return (int32_t)sSearY;
-    case EE_SCREENS_SEARX_LBUTTON_DOWN: return UIManager::GetLMouseButton()->GetValue() > 0;
-    case EE_SCREENS_SEARX_LBUTTON_PRESSED: return UIManager::GetLMouseButton()->JustPressed();
-    case EE_SCREENS_SEARX_LBUTTON_UNPRESSED: return UIManager::GetLMouseButton()->JustUnpressed();
-    case EE_SCREENS_SEARX_NEW_PAINT: *theOut = new EESEARust(EE_SCREENS_SEW_PAINT_AREA, NULL, i[0], i[1]); return 0;
-    case EE_SCREENS_SEARX_BOUNDS_VIEW: gMouse->SetBounds(gViewport.GetViewRectangle()); return 0;
-    case EE_SCREENS_SEARX_VIEW_LEFT: f[0] = gViewport.GetViewRectangle().GetLeft();
-        return 0;
-    case EE_SCREENS_SEARX_VIEW_TOP: f[0] = gViewport.GetViewRectangle().GetTop();
-        return 0;
-    case EE_SCREENS_SEARX_VIEW_RIGHT: f[0] = gViewport.GetViewRectangle().GetRight();
-        return 0;
-    case EE_SCREENS_SEARX_VIEW_BOTTOM: f[0] = gViewport.GetViewRectangle().GetBottom();
-        return 0;
-    case EE_SCREENS_SEARX_SET_EDGES: SearEditor()->GetEdgeScroll()->mEdges = GERectangle(f[0], f[1], f[2], f[3]);
-        return 0;
-    case EE_SCREENS_SEARX_BOUNDS_WINDOW: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false), (float)ee_ge_win_size(gGameWindow->mRust, true))); return 0;
-    case EE_SCREENS_SEARX_WINDOW_WIDTH: f[0] = (float)ee_ge_win_size(gGameWindow->mRust, false);
-        return 0;
-    case EE_SCREENS_SEARX_WINDOW_HEIGHT: f[0] = (float)ee_ge_win_size(gGameWindow->mRust, true);
-        return 0;
-    case EE_SCREENS_SEARX_PAINT_AREA:   // (left, top, right, bottom)
-        ee_screens_sew_area(static_cast<EESEARust*>(p[0])->mAction, i);
-        return 0;
-    case EE_SCREENS_SEARX_PAINT_RELEASE: static_cast<EESEARust*>(p[0])->Dereference(); return 0;
-    }
-    return 0;
-}
+// ---- the sub-screen's host (editor_area.rs: the ops from 600): Rust (ee_game editor_hosts.rs searx)
 
 // ==== EESETSEffect.cpp ============================================================================================
 // C:\EEX\Empire Earth\Scenario Editor\EESETSEffect.cpp (file name inferred: no __FILE__; RTTI class EESETSEffect). The
@@ -946,7 +827,6 @@ std::map<const void*, unsigned long> gSeetAlignments;
 
 namespace {
 
-std::vector<UWideString> sSeetNames[2];   // the kept names: EE_SCREENS_SEET_OP_NAMES' (0) and the sequences' (1)
 std::vector<long> sSeetTechs;             // EE_SCREENS_SEET_OP_TECHS' kept technologies
 UWideString sSeetText;                    // the kept formatted text (EE_SCREENS_SEETX_FORMAT_*)
 
@@ -956,8 +836,6 @@ UWideString SeetBytes(const void* inBytes, int32_t inLength)
 }
 
 GEFont* SeetFont(int32_t inFont) { return inFont == EE_SCREENS_SEPL_FONT_538 ? gU531938 : gU531934; }
-
-UIControl* SeetControl(const int32_t* i) { return reinterpret_cast<UIControl*>((uintptr_t)((uint64_t)(uint32_t)i[0] | ((uint64_t)(uint32_t)i[1] << 32))); }
 
 // the controls by array (EE_SCREENS_SEET_A_*): the effect screen's and the condition screen's records are Rust's
 // (ee_screens editor_direct.rs: made, freed, their slots and the toolkit's ops); the cases below read a member
@@ -1000,18 +878,11 @@ int32_t SeetOp(uint32_t inOp, const SeetC& c, void* const* p, int32_t* i, float*
     case EE_SCREENS_SEET_OP_SLIDER_MODIFIER:
         ee_ui_slider_change_set(static_cast<UIESliderChange*>(c.Slider(k)->GetTriggerEvent(kControlTriggerRangeChanged))->mRust, 0, f[0], 0);
         return 0;
-    case EE_SCREENS_SEET_OP_EVENT_RELEASE: static_cast<UIEvent*>(p[1])->Dereference(); return 0;
-    case EE_SCREENS_SEET_OP_SET_NAME_BOX: gUIManager->GetScenarioEditorForm()->GetTriggerBox(false)->SetText(SeetBytes(p[2], i[2])); return 0;
-    case EE_SCREENS_SEET_OP_NAME_BOX: return EESEWrite(p[2], k, gUIManager->GetScenarioEditorForm()->GetTriggerBox(false)->GetText(0));
-    case EE_SCREENS_SEET_OP_NAME: return EESEWrite(p[2], k, sSeetNames[0][(size_t)i[2]]);
     case EE_SCREENS_SEET_OP_CALAMITY_COUNT: return (int32_t)EECalamityManager::GetInstance()->GetCalamityClassCount();
     case EE_SCREENS_SEET_OP_GRAPHIC_COUNT: return (int32_t)EEGraphicEffect::GetCount();
     case EE_SCREENS_SEET_OP_BEHAVIOR_COUNT: return (int32_t)(sizeof(gCPBehaviors) / sizeof(EECPBehavior));
     case EE_SCREENS_SEET_OP_UNIT_TYPE_COUNT: return (int32_t)EEUnitClass::GetUnitTypes().size();
     case EE_SCREENS_SEET_OP_TECH: return (int32_t)sSeetTechs[(size_t)i[2]];
-    case EE_SCREENS_SEET_OP_SET_TEXT_BOX: gUIManager->GetScenarioEditorForm()->GetTriggerBox(true)->SetText(SeetBytes(p[2], i[2])); return 0;
-    case EE_SCREENS_SEET_OP_PLAYER_COUNT:
-        return (int32_t)static_cast<EEUIFScenarioEditor*>(c.At(EE_SCREENS_SEET_A_TEXT, 0)->GetForm())->PlayerCall(EE_SCREENS_SEPL_PLAYER_COUNT);
     case EE_SCREENS_SEET_OP_SET_PLAYER_COUNT: EEUIShell::Op(c.At(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SET_PLAYER_COUNT, (uint32_t)i[2]); return 0;
     }
     return 0;
@@ -1023,26 +894,12 @@ int32_t SeetOp(uint32_t inOp, const SeetC& c, void* const* p, int32_t* i, float*
 // screen's controls (editor_direct.rs answers the toolkit's first, editor_trigx.rs composes the sequences); the
 // effect's objects, the effects' names
 extern "C" int32_t ee_screenscpp_seet(uint32_t inOp, void* const* p, int32_t* i, float* f)
-{
-    switch (inOp) {
-    case EE_SCREENS_SEET_OP_GET_NAMES:
-        ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_NAMES, (unsigned long)(EE_SCENARIO_NAMES_USER_EFFECTS), 0, 0, &(*static_cast<std::vector<UWideString>*>(p[1])));
-        return 0;
-    }
-    return SeetOp(inOp, SeetC{p[0], false}, p, i, f);
-}
+{ return SeetOp(inOp, SeetC{p[0], false}, p, i, f); }
 
 // The condition screen's and types' host (editor_subscreens.rs, editor_conditions.rs): the shared ops over the
 // condition screen's controls (as the effect screen's); the conditions' names
 extern "C" int32_t ee_screenscpp_sect(uint32_t inOp, void* const* p, int32_t* i, float* f)
-{
-    switch (inOp) {
-    case EE_SCREENS_SEET_OP_GET_NAMES:
-        ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_NAMES, (unsigned long)(EE_SCENARIO_NAMES_USER_CONDITIONS), 0, 0, &(*static_cast<std::vector<UWideString>*>(p[1])));
-        return 0;
-    }
-    return SeetOp(inOp, SeetC{p[0], true}, p, i, f);
-}
+{ return SeetOp(inOp, SeetC{p[0], true}, p, i, f); }
 
 // The trigger tab family's single statements (editor_trigx.rs EE_SCREENS_SEETX_*, 0..199: the Rust composes the
 // hosts' sequences; p0 and p1 the objects, i and f the numbers, p2 the out word of an object or the buffer of a
@@ -1063,24 +920,9 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_EDIT_FONT_530: static_cast<UIEditBox*>(p[0])->GetGEText()->SetFont(gU531930); return 0;
     case EE_SCREENS_SEETX_COMBO_FONT_530: static_cast<UIComboBox*>(p[0])->GetGEText()->SetFont(gU531930); return 0;
     case EE_SCREENS_SEETX_COMBO_LIST_FONT_530: static_cast<UIComboBox*>(p[0])->GetListBox()->GetGEText()->SetFont(gU531930); return 0;
-    case EE_SCREENS_SEETX_NAMES_CLEAR: sSeetNames[i[0]].clear(); return 0;
-    case EE_SCREENS_SEETX_NAMES_GET: ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_NAMES, (unsigned long)i[1], 0, 0, &(sSeetNames[i[0]])); return 0;
-    case EE_SCREENS_SEETX_NAMES_COUNT: return (int32_t)sSeetNames[i[0]].size();
-    case EE_SCREENS_SEETX_NAMES_AT: return EESEWrite(p[2], i[3], sSeetNames[i[0]][(size_t)i[1]]);
-    case EE_SCREENS_SEETX_COMBO_APPEND_NAMES: static_cast<UIComboBox*>(p[0])->AppendStringArray(sSeetNames[i[0]]); return 0;
     case EE_SCREENS_SEETX_LIST_BG_OPACITY: static_cast<UILBString*>(p[0])->SetBgOpacity(f[0]); return 0;
     case EE_SCREENS_SEETX_LIST_SCROLL_OPACITY: static_cast<UILBString*>(p[0])->SetScrollBarBgOpacity(f[0]); return 0;
-    case EE_SCREENS_SEETX_EV_SCREEN: *theOut = EECreateScreenEvent((uint32_t)i[0]); return 0;
-    case EE_SCREENS_SEETX_EV_SEE: *theOut = static_cast<UIEvent*>(new EESEERust((uint32_t)i[0])); return 0;
     case EE_SCREENS_SEETX_EV_SLIDER: *theOut = static_cast<UIEvent*>(new UIESliderChange(static_cast<UITextLabel*>(p[0]), f[0], (long)i[0])); return 0;
-    case EE_SCREENS_SEETX_EV_SLIDER_FORMAT:
-        *theOut = static_cast<UIEvent*>(EESEENewSliderChange(static_cast<UITextLabel*>(p[0]), static_cast<const char*>(p[1]), f[0], f[1]));
-        return 0;
-    case EE_SCREENS_SEETX_EV_USE_OBJECT_AREA:
-        *theOut = static_cast<UIEvent*>(
-            EESEENewUseObjectArea(static_cast<UITextLabel*>(p[0]), static_cast<UIComboBox*>(p[1]), SeetControl(i)));
-        return 0;
-    case EE_SCREENS_SEETX_EV_OBJECTS: *theOut = static_cast<UIEvent*>(EESEENewObjects((uint32_t)i[0], p[1], p[0])); return 0;
     case EE_SCREENS_SEETX_EVENT_ADD_STRING: static_cast<UIESliderChange*>(static_cast<UIEvent*>(p[1]))->AddString(f[0], SeetBytes(p[0], i[0])); return 0;
     case EE_SCREENS_SEETX_FORMAT_NUMBER: sprintf(sSeetText, SeetBytes(p[1], i[0]), (unsigned long)(uint32_t)i[1]); return 0;
     case EE_SCREENS_SEETX_FORMAT_FLOAT: sprintf(sSeetText, static_cast<const char*>(p[0]), (double)f[0]); return 0;
@@ -1103,9 +945,6 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_TECHS_AT: return (int32_t)sSeetTechs[(size_t)i[0]];
     case EE_SCREENS_SEETX_TECHS_ERASE: sSeetTechs.erase(sSeetTechs.begin() + i[0]); return 0;
     case EE_SCREENS_SEETX_TECHS_SORT: std::sort(sSeetTechs.begin(), sSeetTechs.end(), SeetTechNameLess()); return 0;
-    case EE_SCREENS_SEETX_TRIGGER_CALL: gUIManager->GetScenarioEditorForm()->TriggerCall((uint32_t)i[0]); return 0;
-    case EE_SCREENS_SEETX_TRIGGER_BOX: *theOut = gUIManager->GetScenarioEditorForm()->GetTriggerBox(i[0] != 0); return 0;
-    case EE_SCREENS_SEETX_SHELL_OP: return (int32_t)EEUIShell::Op(static_cast<UIControl*>(p[0]), (uint32_t)i[0], (uint32_t)i[1]);
     case EE_SCREENS_SEETX_CLASS_COUNT: return (int32_t)EEUnitClassCount();
     }
     return 0;
@@ -1137,8 +976,6 @@ struct EESETSOUnitTypeNameLess {
 
 namespace {
 
-EEUIFScenarioEditor* SeobEditor(void* inControl) { return static_cast<EEUIFScenarioEditor*>(static_cast<UIControl*>(inControl)->GetForm()); }
-
 std::vector<unsigned long> sSeobTypes;   // EE_SCREENS_SEOB_OP_UNIT_TYPES' kept unit types
 
 }   // namespace
@@ -1151,13 +988,6 @@ extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i
     switch (inOp) {
     case EE_SCREENS_SEOB_OP_UNIT_SET_COUNT: return (int32_t)gUnitSetManager.GetSize();
     case EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN: return gUnitSetManager.GetSet(i[0]) != NULL && gUnitSetManager.GetSet(i[0])->ShowInEditor() == true;
-    case EE_SCREENS_SEOB_OP_CLEAR_SELECTION: SeobEditor(p[0])->ClearSelection(); return 0;
-    case EE_SCREENS_SEOB_OP_PLAYER_COUNT: return (int32_t)SeobEditor(p[0])->PlayerCall(EE_SCREENS_SEPL_PLAYER_COUNT);
-    case EE_SCREENS_SEOB_OP_GET_NAMES:
-        ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_NAMES, (unsigned long)(EE_SCENARIO_NAMES_USER_OBJECTS), 0, 0, &(*static_cast<std::vector<UWideString>*>(p[0])));
-        return 0;
-    case EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID: return (int32_t) static_cast<EEUIFScenarioEditor*>(static_cast<UIForm*>(p[0]))->GetSelectedUnit(i[0])->mUnitID;
-    case EE_SCREENS_SEOB_OP_SELECTED_COUNT: return (int32_t) (unsigned long)ee_screens_sefm_selected(static_cast<const EEUIFScenarioEditor*>(static_cast<EEUIFScenarioEditor*>(static_cast<UIForm*>(p[0])))->mRust, -1);
     case EE_SCREENS_SEOB_OP_START_SELECTION: static_cast<EEUICSelectUnits*>(p[0])->StartSelection(GE2DPoint(f[0], f[1])); return 0;
     case EE_SCREENS_SEOBX_NEW_CLICK: *theOut = new EESETSAMouseClick; return 0;
     case EE_SCREENS_SEOBX_NEW_LASSO: *theOut = new EESETSALasso; return 0;
@@ -1173,14 +1003,8 @@ extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEOBX_TYPES_SORT: std::sort(sSeobTypes.begin(), sSeobTypes.end(), EESETSOUnitTypeNameLess()); return 0;
     case EE_SCREENS_SEOBX_TYPES_COUNT: return (int32_t)sSeobTypes.size();
     case EE_SCREENS_SEOBX_TYPES_AT: return (int32_t)sSeobTypes[(size_t)i[0]];
-    case EE_SCREENS_SEOBX_WORLD_UNIT: *theOut = static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)(uint32_t)i[0])); return 0;
-    case EE_SCREENS_SEOBX_SELECT_UNIT: SeobEditor(p[0])->SelectUnit(static_cast<EEUnit*>(p[1])); return 0;
-    case EE_SCREENS_SEOBX_SELECTED_COUNT: return (int32_t) (unsigned long)ee_screens_sefm_selected(static_cast<const EEUIFScenarioEditor*>(static_cast<EEUIFScenarioEditor*>(static_cast<UIForm*>(p[0])))->mRust, -1);
     case EE_SCREENS_SEOBX_SELECTED_NAME_ID:
         return (int32_t) static_cast<EEUIFScenarioEditor*>(static_cast<UIForm*>(p[0]))->GetSelectedUnit(i[0])->mUnitClass->mNameStringID;
-    case EE_SCREENS_SEOBX_IN_VIEW: return gViewport.GetViewRectangle().Contains(GE2DPoint(f[0], f[1]));
-    case EE_SCREENS_SEOBX_LBUTTON_JUST: return UIManager::GetLMouseButton()->JustPressed();
-    case EE_SCREENS_SEOBX_RBUTTON_JUST: return UIManager::GetRMouseButton()->JustPressed();
     }
     return 0;
 }
@@ -1198,38 +1022,7 @@ extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i
 // rows' steps are its members; the class forwards. EESETSTriggerUIComboBox stays C++ (above), and this unit is the
 // screen's host (ee_screenscpp_setr).
 
-// ---- the host (editor_trigger.rs: the ops from 200)
-
-namespace {
-
-UWideString SetrBytes(const void* inBytes, int32_t inLength)
-{
-    return UWideString(std::string(static_cast<const char*>(inBytes), (size_t)(inLength > 0 ? inLength : 0)).c_str());
-}
-
-UWideString sSetrText;   // the kept remove button's text (EE_SCREENS_SETRX_FORMAT_REMOVE)
-
-}   // namespace
-
-// the screen's single statements (editor_trigx.rs EE_SCREENS_SETRX_*, 300..: p0 the trigger or a control, p2 the out
-// word of a found object or a text's buffer (capacity i3), a text p1's i0 bytes)
-extern "C" int32_t ee_screenscpp_setrx(uint32_t inOp, void* const* p, int32_t* i, float* f)
-{
-    void** theOut = static_cast<void**>(p[2]);
-    switch (inOp) {
-    case EE_SCREENS_SETR_OP_GET_NAMES: ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_NAMES, (unsigned long)(EE_SCENARIO_NAMES_TRIGGERS), 0, 0, &(*static_cast<std::vector<UWideString>*>(p[0]))); return 0;
-    case EE_SCREENS_SETR_OP_NEW_EVENT: *static_cast<UIEvent**>(p[0]) = EECreateScreenEvent(EE_SCREENS_SE_TRIGGER_OPERATOR); return 0;
-    case EE_SCREENS_SETR_OP_RELEASE_EVENT: static_cast<UIEvent*>(p[0])->Dereference(); return 0;
-    case EE_SCREENS_SETRX_FORMAT_REMOVE:
-        sprintf(sSetrText, "%s %s", (const char*)SetrBytes(p[1], i[0]), (const char*)static_cast<UITextLabel*>(p[0])->GetText(0));
-        return 0;
-    case EE_SCREENS_SETRX_BUTTON_KEPT_TEXT: static_cast<UIButton*>(p[0])->SetText(sSetrText, gU531934); return 0;
-    case EE_SCREENS_SETRX_TRIGGER_TAB: *theOut = gUIManager->GetScenarioEditorForm()->GetTriggerTab(); return 0;
-    case EE_SCREENS_SETRX_RADIO_CHECK: static_cast<UIRadioButton*>(p[0])->Check(); return 0;
-    case EE_SCREENS_SETRX_COMBO_LABEL_TEXT: static_cast<UITextLabel*>(static_cast<UIComboBox*>(p[0])->GetTextLabel())->SetText(SetrBytes(p[1], i[0])); return 0;
-    }
-    return 0;
-}
+// ---- the host (editor_trigger.rs: the ops from 200): Rust (ee_game editor_hosts.rs setrx)
 
 // ==== EESEUnit.cpp ================================================================================================
 // C:\EEX\Empire Earth\Scenario Editor\EESEUnit.cpp (file name inferred: no __FILE__; RTTI class EESEUnit). The scenario

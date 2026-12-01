@@ -222,7 +222,6 @@ extern "C" void* ee_scenariocpp_list_op(EeScenarioListContext* inContext, uint32
     case EE_SCENARIO_LIST_OP_TEXT: return (void*)(const char*)sSMListText;
     case EE_SCENARIO_LIST_OP_MEDIA: gWorld.GetPlayer(inList)->mUnitClassUpgrades[inIndex]->LoadMedia(gWorld.GetPlayer(inList), 0x7f);
         return NULL;
-    case EE_SCENARIO_LIST_OP_OUT_NAME: static_cast<std::vector<UWideString>*>(inContext->names)->push_back(UWideString(inText)); return NULL;
     }
     return NULL;
 }

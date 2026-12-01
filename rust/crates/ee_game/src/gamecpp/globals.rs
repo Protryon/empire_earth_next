@@ -122,6 +122,8 @@ ee_globals! {
     val gB529066: bool = false => "?gB529066@@3_NA";
     val gB529068: bool = false => "?gB529068@@3_NA";
     val gCameraFollowing: bool = false => "?gCameraFollowing@@3_NA";
+    // the trigger tab's storing flag (.data = 1; was EEUIFScenarioEditor.cpp's: EE_SCREENS_SETS_OP_STORING)
+    val gB4C3220: bool = true => "?gB4C3220@@3_NA";
     // the sight's switch (was EEComplexUnit.cpp's; .data = 1), the herds' unread value (EEHerd.cpp's) and the
     // computer players' deferred restore (EEComputerPlayer.cpp's)
     val gSightUpdatesEnabled: bool = true => "?gSightUpdatesEnabled@@3_NA";

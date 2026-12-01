@@ -4549,7 +4549,8 @@ struct EeScenarioStreamContext {
   unsigned long minor;
 };
 
-/// The list host's context record (`EESMListContext`, EEScenarioManager.cpp): the manager, the name list out.
+/// The list host's context record (`EESMListContext`, EEScenarioManager.cpp): the manager, the name list out (an
+/// [`EeScenarioNames`]).
 struct EeScenarioListContext {
   void *manager;
   void *names;
