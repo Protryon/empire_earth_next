@@ -6496,15 +6496,6 @@ constexpr static const int32_t EE_ACTION_DROPOFF_RESOURCE = 4011;
 /// `kActionUnloadTransport` (ee/EEUnitAction.h)
 constexpr static const int32_t EE_ACTION_UNLOAD_TRANSPORT = 12001;
 
-/// `EEFormation::Create(c)`
-constexpr static const int32_t EE_UNITS_GROUP_OP_FORMATION_NEW = 4;
-
-/// formation `a`'s `Reference()`
-constexpr static const int32_t EE_UNITS_GROUP_OP_FORMATION_REFERENCE = 5;
-
-/// formation `a`'s `Dereference()`
-constexpr static const int32_t EE_UNITS_GROUP_OP_FORMATION_DEREFERENCE = 6;
-
 /// `gContinentManager.GetContinentID(a)`
 constexpr static const int32_t EE_UNITS_GROUP_OP_CONTINENT_OF = 14;
 
@@ -14279,14 +14270,8 @@ constexpr static const int32_t EE_UNITS_SWEEP_OP_GROUP_NEW = 24;
 /// group `a`'s `AddMember(b, true)`
 constexpr static const int32_t EE_UNITS_SWEEP_OP_ADD_MEMBER = 25;
 
-/// `EEFormation::Create(a)` (0: none)
-constexpr static const int32_t EE_UNITS_SWEEP_OP_FORMATION_CREATE = 26;
-
 /// group `a`'s `SetFormation(b)`
 constexpr static const int32_t EE_UNITS_SWEEP_OP_SET_FORMATION = 27;
-
-/// formation `a`'s `Dereference()`
-constexpr static const int32_t EE_UNITS_SWEEP_OP_FORMATION_DEREFERENCE = 28;
 
 /// group `a`'s `SetGoal(goal b, c != 0)`
 constexpr static const int32_t EE_UNITS_SWEEP_OP_GROUP_SET_GOAL = 29;

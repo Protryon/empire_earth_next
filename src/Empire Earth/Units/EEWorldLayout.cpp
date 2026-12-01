@@ -32,7 +32,6 @@
 #include "ee/EEAIPathSector.h"
 #include "ee/EEAIPathSubSector.h"
 #include "ee/EEHerd.h"
-#include "ee/EEFormation.h"
 #include "ee/EETown.h"
 #include "ee/EECPPlacement.h"
 #include "ee/EEAreaEffect.h"
@@ -210,12 +209,7 @@ void EEWorldLayoutRegister()
     theLayout.active_group_goal = offsetof(EEActiveGroup, mGoal);
     theLayout.town_fields = EERecordBaseOffset<EETown, EeTownFields>();
     theLayout.world_units_first = offsetof(EEWorld, mUnits) + offsetof(RTSDummyUnit, mFirst);   // units round 14
-    theLayout.formation_fields = offsetof(EEFormation, mOrientation);
     theLayout.graphic_object_fields = EERecordBaseOffset<EEGraphicObject, EeDataGraphicObjectFields>();   // units round 16
-    // EeFormationFields (ee_sim formations units.rs): the members after mOrientation in its order
-    static_assert(offsetof(EEFormation, mCenter) - offsetof(EEFormation, mOrientation) == 64 && offsetof(EEFormation, mHeading) - offsetof(EEFormation, mOrientation) == 76
-                  && offsetof(EEFormation, mType) - offsetof(EEFormation, mOrientation) == 80 && offsetof(EEFormation, mB5C) - offsetof(EEFormation, mType) == sizeof(long)
-                  && offsetof(EEFormation, mMinRadius) - offsetof(EEFormation, mB5C) == 4, "EeFormationFields");
     theLayout.herd_fields = EERecordBaseOffset<EEHerd, EeHerdFields>();
     theLayout.town_area = EERecordBaseOffset<EETown, EEAIArea>();
     theLayout.herd_area = EERecordBaseOffset<EEHerd, EEAIArea>();

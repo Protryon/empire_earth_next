@@ -82,7 +82,6 @@
 #include "ee/EECheatCodes.h"
 #include "ee/EEUnit.h"
 #include "ee/EEGraphics.h"
-#include "ee/EEFormation.h"
 #include "ee/EEScreensShims.h"
 #include "gx/GX.h"   // GXGameSize
 #include "lle/UIBlinkingButton.h"
@@ -543,15 +542,10 @@ extern "C" void ee_screenscpp_send_save_to_all(EeScreensShimText inName)
 { EEServerCast(gCommunications)->SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame, {0, 1, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inName)}), 15000, 12); }
 extern "C" uintptr_t ee_screenscpp_main_group_selected_unit()
 { return (uintptr_t)reinterpret_cast<EEUnit*>(ee_screens_main_group_member(gUIManager->GetMainGameForm()->mMainGroup, EE_SCREENS_MGR_DO_SELECTED_UNIT, NULL, 0)); }
-extern "C" uintptr_t ee_screenscpp_formation_new(int32_t inKind) { return (uintptr_t)EEFormation::Create(inKind); }
 extern "C" void ee_screenscpp_send_change_formation(int32_t inKind)
 { gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageChangeFormation, {(long)inKind, true}), kSlotNone); }
-extern "C" void ee_screenscpp_formation_set_b5c(uintptr_t inFormation)
-{ reinterpret_cast<EEFormation*>(inFormation)->mB5C = true; }
 extern "C" void ee_screenscpp_selected_group_set_formation(uintptr_t inFormation)
-{ ee_units_group_set_formation(gWorld.mPlayers[gWorld.mCurrentPlayer]->mSelectedGroup, reinterpret_cast<EEFormation*>(inFormation)); }
-extern "C" void ee_screenscpp_formation_dereference(uintptr_t inFormation)
-{ reinterpret_cast<EEFormation*>(inFormation)->Dereference(); }
+{ ee_units_group_set_formation(gWorld.mPlayers[gWorld.mCurrentPlayer]->mSelectedGroup, reinterpret_cast<void*>(inFormation)); }
 extern "C" void ee_screenscpp_bitmap_set_corners(uintptr_t inForm, uint32_t inControl, float inTlu, float inTlv, float inTru, float inTrv, float inBru, float inBrv, float inBlu, float inBlv)
 { static_cast<UIBitmap*>(F(inForm)->GetControl(inControl))->GetBitmap()->SetTextureCoordinates(GETextureCoordinate(inTlu, inTlv), GETextureCoordinate(inTru, inTrv), GETextureCoordinate(inBru, inBrv), GETextureCoordinate(inBlu, inBlv)); }
 extern "C" void ee_screenscpp_button_text_player_colour(uintptr_t inForm, uint32_t inControl, uint32_t inPlayer)

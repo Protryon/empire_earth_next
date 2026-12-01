@@ -60,12 +60,7 @@ impl Default for EeUnitsGroupIo {
 }
 
 // ---- the operations (`ee_units_group_host`'s `op`; `a`, `b` objects, `c`, `d` values)
-/// `EEFormation::Create(c)`
-pub const EE_UNITS_GROUP_OP_FORMATION_NEW: i32 = 4;
-/// formation `a`'s `Reference()`
-pub const EE_UNITS_GROUP_OP_FORMATION_REFERENCE: i32 = 5;
-/// formation `a`'s `Dereference()`
-pub const EE_UNITS_GROUP_OP_FORMATION_DEREFERENCE: i32 = 6;
+// (4-6 were the formations' Create, Reference, Dereference: Rust since units round 21)
 // (13 was terrain_flags: Rust since the paths lane's round 2)
 /// `gContinentManager.GetContinentID(a)`
 pub const EE_UNITS_GROUP_OP_CONTINENT_OF: i32 = 14;
@@ -246,13 +241,15 @@ impl GroupHost for GameGroups {
         read(|t| unsafe { UnitView::of(t, unit) }.is_some_and(|v| v.is_complex()))
     }
     fn formation_new(&mut self, kind: i64) -> u64 {
-        self.op(EE_UNITS_GROUP_OP_FORMATION_NEW, 0, 0, kind, 0) as u64
+        crate::formations::units::formation_new(kind as c_long)
     }
     fn formation_reference(&mut self, formation: u64) {
-        self.op(EE_UNITS_GROUP_OP_FORMATION_REFERENCE, formation, 0, 0, 0);
+        // SAFETY: a live formation
+        unsafe { crate::formations::units::formation_reference(formation) };
     }
     fn formation_dereference(&mut self, formation: u64) {
-        self.op(EE_UNITS_GROUP_OP_FORMATION_DEREFERENCE, formation, 0, 0, 0);
+        // SAFETY: a live formation
+        unsafe { crate::formations::units::formation_dereference(formation) };
     }
     // the formation's members: its Rust record (formations/units.rs; units round 14)
     fn formation_kind(&mut self, formation: u64) -> i64 {

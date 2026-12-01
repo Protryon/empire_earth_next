@@ -287,9 +287,6 @@ public:
     float GetGrowth() const { return this->mGrowth; }  // inline (EEHerd::GrowUnit 0xa31fd loads it as a value) (provisional name)
     // inline setters (EEUGBuildRepair::BeginBuilding)
     void SetSight(float inSight) { this->mSight = inSight; }
-    // inline in the real header (out-of-line COMDAT 0x5e407; 54 callers): +0x1c8's value when set, else mStats->mFAC;
-    // body not reconstructed yet, so declared out of line here provisional name (meteor storm)
-    float GetMaxVelocity();
     void SetFlightTime(long inValue) { if (this->mFlightTime != inValue) this->mFlightTime = inValue; }  // inline (meteor storm 0xb29ac)
     // inline (COMDAT 0xb3976, first emitted by EECCTeleport.cpp) (provisional name)
     void Set2DPosition(const U2DPoint<float>& inPoint) { if (this->mU0DC != inPoint) this->mU0DC = inPoint; }

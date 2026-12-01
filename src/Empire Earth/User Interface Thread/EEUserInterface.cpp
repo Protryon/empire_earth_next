@@ -81,7 +81,6 @@
 #include "ee/EEUIFMGAttribute.h"
 #include "lle/UIHotKey.h"
 #include "ee/EEUnitBehavior.h"
-#include "ee/EEFormation.h"
 #include "ee/EECivPowersManager.h"
 #include "ee/EEUIFMGStatusBox.h"
 #include "ee/EEUIFMGStatusButton.h"
@@ -1276,8 +1275,6 @@ extern "C" uintptr_t ee_screenscpp_mg_world_unit(uint32_t inId)
 { return (uintptr_t)gWorld.GetUnit((unsigned long)inId); }
 extern "C" uintptr_t ee_screenscpp_mg_player_unit(uint32_t inId)
 { return (uintptr_t)gWorld.GetCurrentPlayer()->GetUnit((unsigned long)inId); }
-extern "C" int64_t ee_screenscpp_mg_formation_type()
-{ return gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType(); }
 extern "C" void ee_screenscpp_mg_verify(int64_t inLine) { ESVERIFY_AT(false, (long)inLine); }
 extern "C" int64_t ee_screenscpp_mg_time_left(uintptr_t inUnit, int64_t inQueue)
 { return ee_units_gq_timer(MGU(inUnit)->mComplexUnit->mGoalQueues[inQueue].mGoals.mQueue, 0, 0); }

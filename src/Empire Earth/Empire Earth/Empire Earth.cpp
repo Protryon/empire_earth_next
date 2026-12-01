@@ -90,7 +90,6 @@
 #include "ee/EEWorldLayout.h"
 #include "platform/PlatMessage.h"
 #include "ee/EEUIFMainGame.h"
-#include "ee/EEFormation.h"
 #include "ee/EEMessage.h"
 #include "ee/EEUnitBehavior.h"
 #include "ee/EEUGRust.h"
@@ -703,16 +702,13 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::WRemovePlayerFromGame: ((EEWorld*)p)->RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
         break;
-    case O::FormationCreate: return P64(EEFormation::Create((long)a[0]));
-    case O::FormationDereference: ((EEFormation*)p)->Dereference();
-        break;
     case O::CxQueueAddTime: ee_units_gq_timer(((EEComplexUnit*)p)->mGoalQueues[a[0]].mGoals.mQueue, 1, (long)(unsigned long)a[1]);
         break;
     case O::BehaviorAt: return P64(EEUnitBehavior::sTable[a[0]]);
     case O::CxQueueGoal: ee_units_unit_queue_goal((uint64_t)(uintptr_t)((EEComplexUnit*)p), (uint64_t)(uintptr_t)((EEUnitGoal*)a[0]), (uint32_t)((long)a[1]));
         break;
     case O::NewLocationGoal2D: return P64(static_cast<EEUnitGoal*>(EEUGRust::NewLocation(GE2DPoint(long(a[0]), long(a[1])), false, false, false, 0.0f, false, false)));
-    case O::GoalClone: return P64(((EEUnitGoal*)p)->Clone());
+    case O::GoalClone: return ((EEUnitGoal*)p)->Call(EE_UNITS_GOAL_CLONE, 0, ((EEUnitGoal*)p)->mB1C);
     case O::UnloadGoalTransport: return (int64_t)ee_units_goal_unload_transport(EE_UNITS_GOAL_UNLOAD_FIELDS, ((EEUGRust*)p)->Base(), NULL, NULL);
     case O::UcUnloadFailedText: return (long)ee_units_uck_dispatch(EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>((EEUnitClass*)p), NULL, 0, 0, 0, NULL);
     case O::UcAsGate: return P64(EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)p));
