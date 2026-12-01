@@ -548,7 +548,7 @@ extern "C" uint32_t ee_units_pm_host_frame_time(uint64_t inObject, uint32_t inAn
 
 extern "C" uint64_t ee_units_pm_host_tile_of(uint64_t inObject)
 {
-    return PMObject(static_cast<RTSTile*>(PMUnit(inObject)->mTile));
+    return PMObject(PMUnit(inObject)->mTile);
 }
 
 // the goals' reads: pm_host.rs GOAL_* (inGoal the unit's mGoalState, or the cast a case returned)
@@ -658,7 +658,7 @@ extern "C" uint8_t ee_units_pm_host_is_gate_class(uint64_t inObject)
 
 extern "C" uint64_t ee_units_pm_host_tile(int32_t inX, int32_t inY)
 {
-    return PMObject(static_cast<RTSTile*>(::gWorld.mMap->GetTile(inX, inY)));
+    return PMObject(::gWorld.mMap->GetTile(inX, inY));
 }
 
 extern "C" uint8_t ee_units_pm_host_is_edge_tile(int32_t inX, int32_t inY)

@@ -418,8 +418,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsGameState: return P64(&gGameState);
     case O::PsValidateIntoMessage: return ee_gamecpp_ps_validate(&FILE_, &gLoadSaveErrorMessage);
-    case O::PsMapApplyVertexColors: ee_rts_map_apply_vertex_colors(gWorld.GetMap());
-        break;
     case O::PsSetMasterVolume: gSoundManager->SetMasterVolume(f[0]);
         break;
     case O::PsSetMusicVolume: gConductor->GetConductor().SetVolume(f[0]);

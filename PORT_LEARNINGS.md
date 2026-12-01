@@ -44981,3 +44981,24 @@ On 60261e3c3 (origin/rust f6d283f42 merged): both builds and the test profile 0/
 - A shell that overrides a base member without `virtual` in its own declaration still overrides when the base's is virtual: dropping the base's `virtual` silently stops the override. Five such members (Check, UnCheck, ChangeSelection, ChangeRange, ProcessEnterKey) now ask the game's kind match.
 - A fork's Python write with newline='' on an LF file can turn it CRLF (gamecpp/mod.rs, a whole-file conflict on the next merge): check `git diff --stat` for whole-file rewrites before committing; resolve such a conflict by normalising the side to LF and `git merge-file`.
 - Moving a file's C++ is not deleting it: Graphics Engine.cpp's hosts that `new` or `Dereference` GE classes (UReferenceCounter's virtual destructor) moved to User Interface.cpp; they go only with the UReferenceCounter family.
+
+## Scenario/RTS round 4: RTSTile folded, the six EESM* classes Rust records, EEMap and EEScenarioManager without vtables (branch rust-scen4, forks rust-scen4-a .. -d, 2026-11-30)
+
+- A whole C++ class becomes a Rust record with its own name: a `#[repr(C)]` struct named `EESMObject` exported by
+  cbindgen into records.h needs no typedef; C++ keeps `obj->mName` and `obj->mFields.mX`. A record no exported
+  function names must be listed in cbindgen `[export] include`, or `header` fails ("records.rs lists X, which its
+  crate's headers do not declare").
+- Keep the old numbers record as the new record's first member (`mFields`): every Rust cast of the element's address
+  to its `*Fields` stays valid, and the EE_REC table's base offset becomes 0.
+- A record holding `EeUWideStringObj` members can be embedded in a C++ class as `T mData = {};`: C++ constructs and
+  destroys the `UWideString` members, Rust frees only its arrays. Records Rust makes itself build the handles with
+  `ee_uwstring_new` and free them with `EeUWideStringObj::free`.
+- An entry the editor holds across edits (the trigger's condition and effect entries) goes into a Rust array of
+  boxes, not of values, so its address survives a push.
+- A host case over a Rust record goes fastest by answering its op in the Rust adapter before the C++ call: the
+  composers and their mocked-op goldens stay as they are.
+- FSPersistent bases (EEMap, EEScenarioManager) go once the saved-game helpers call by type (player/tech 9's
+  EEPTPRestorable<T> has no vtable): CreateDefault was never called, the template makes its own object.
+- `git stash push -- <paths>` during an uncommitted merge resets those paths to HEAD (the pre-merge side): the merge
+  commit then silently lacks the other side's changes to them. Commit the merge first, or amend it from a
+  `git merge-file` of the three versions (done here for EEScenarioManager.h/.cpp).

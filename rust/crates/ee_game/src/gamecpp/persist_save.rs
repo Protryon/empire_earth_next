@@ -361,11 +361,9 @@ fn open_save_file(file: P, loading: bool, name: P, directory: P) -> i64 {
 }
 
 /// MuteForSaveLoad: the sound and music muted (their volumes kept) and 642 ms waited before a save or a load; before a
-/// save the map's vertex colours applied, before a host's non-quiet load the splash form shown.
+/// host's non-quiet load the splash form shown. (Before a save the original applied the map's queued vertex colours,
+/// which nothing queued: the queue is gone.)
 fn mute(loading: bool, quiet: bool) -> i64 {
-    if !loading {
-        h(O::PsMapApplyVertexColors, 0, &[]);
-    }
     MASTER_VOLUME.store(hd(O::PsMasterVolume, 0, &[], &[]).to_bits(), Ordering::Relaxed);
     MUSIC_VOLUME.store(hd(O::PsMusicVolume, 0, &[], &[]).to_bits(), Ordering::Relaxed);
     hf(O::PsSetMasterVolume, 0, &[], &[0.0]);

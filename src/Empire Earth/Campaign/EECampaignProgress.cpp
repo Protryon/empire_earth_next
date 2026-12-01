@@ -24,7 +24,6 @@
 #include "ee/EEStringIDs.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/EESMEffect.h"
 #include "ee/EEPersistentTemplates.h"
 #include "ee/EECivilizationBuilder.h"   // the civilization helpers (cdecl in the original)
 
@@ -221,9 +220,6 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
         const UString theFile((const char*)a[0]);
         return ee_gamecpp_ps_load_persistent(&theFile, 6, (void**)a[1]);
     }
-    case O::EffectIsSound: return ((EESMEffect*)p)->mType == EE_SCENARIO_SM_EFFECT_MEDIA && (((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND || ((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE);
-    case O::EffectFileName: EECampaignText(a[0], (const char*)((EESMEffect*)p)->mFileName);
-        break;
     case O::PersistentFreeManager: delete std::exchange(static_cast<EEPTPRestorable<EEScenarioManager>*>((EEPersistent*)p)->mObject, nullptr);
         break;
     // EECampaignFormManager (p: the manager)

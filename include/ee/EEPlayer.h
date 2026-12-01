@@ -43,7 +43,7 @@ class EEUnit;
 typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
 typedef U2DPoint<long> EETileLocation;   // ee/EETileLocation.h
-class RTSTile;
+class EETile;
 class EETown;                               // (ee/EETown.h)
 class EETile;
 class EEUnitClass;
