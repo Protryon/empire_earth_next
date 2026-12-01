@@ -126,6 +126,21 @@ pub(crate) fn cc_op(
         // the references (a config, an image, a font, a sound and a component are each a RefCount)
         O::CfgAddRef | O::ImageAddRef | O::FontAddRef | O::SoundAddRef | O::CompAddRef => rf(true)?,
         O::CfgRelease | O::ImageRelease | O::FontRelease | O::SoundRelease | O::CompRelease => rf(false)?,
+        // `CcGive(SmartPtr<Image>(GetRawImage()))` of an image config: an image filter's raw image held, else none;
+        // a Background's `mImage = (Image*)a` (R6 WON round 52)
+        O::RawImageOf => {
+            let at = at()?;
+            let filter = i32_at(c as isize, at.kind) == crate::cfgkind::EeWonCfgKind::ImageFilter as i32;
+            let r = if filter { member(c as isize, at.raw_image) } else { 0 };
+            if r != 0 {
+                crate::gamewin::rf(r, true)?;
+            }
+            r
+        }
+        O::BgImage => {
+            assign_ptr(c as isize, crate::records::EE_WON_BACKGROUND_IMAGE_AT, a);
+            0
+        }
         // `c->mComponent->Left()` .. `Height()`: its bounds
         O::CompLeft => crate::compmem::left(comp_of()) as isize,
         O::CompRight => crate::compmem::right(comp_of()) as isize,

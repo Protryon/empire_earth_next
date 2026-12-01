@@ -237,11 +237,8 @@ static intptr_t CcHost(void* inFrame, EeWonCcOp op, void* c, intptr_t a, intptr_
     case O::FontOf: return (intptr_t)static_cast<FontConfig*>(CcCfg(c))->GetFont();
     case O::IsImageCfg: return WONCfgIs<ImageConfig>(co, EeWonCfgKind::Image);
     case O::ImageOf: return CcGive(SmartPtr<Image>(static_cast<ImageConfig*>(CcCfg(c))->GetImage()));
-    case O::RawImageOf: return CcGive(SmartPtr<Image>(static_cast<Image*>(static_cast<ImageConfig*>(CcCfg(c))->GetRawImage())));
     case O::DecodeRaw: return CC_G(CcGive(Window::GetDefaultWindow()->DecodeImageRaw(CcStr(a, b).c_str())));
     case O::BgReset: *(Background*)c = Background(); return 0;
-    case O::BgImage: ((Background*)c)->mImage = (Image*)a; return 0;
-    // (the background's plain members: compcfg.rs bg_out writes its record EeWonBackgroundRec, R6 WON GUI round 42)
     case O::AllocConfig: return CC_G(CcGive(SmartPtr<ConfigObject>(((ResourceConfigTable::ComponentConfigFactory)a)())));
     case O::AllocComp: return CC_G(CcGive(SmartPtr<Component>(((ResourceConfigTable::ComponentFactory)a)())));
     case O::Glue: return CC_GV(((ResourceConfigTable::GlueResourceFunc)a)((ResourceConfigTable*)c));
