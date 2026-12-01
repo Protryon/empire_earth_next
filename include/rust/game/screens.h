@@ -6291,6 +6291,13 @@ constexpr static const uint32_t EE_SCREENS_SEUNX_NEW_BUTTON = 4002;
 /// The current player's id.
 constexpr static const uint32_t EE_SCREENS_SEUNX_CURRENT_PLAYER = 4003;
 
+/// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
+constexpr static const uint32_t EE_SCREENS_SHELL_TRISTATE = 16;
+
+constexpr static const uint32_t EE_SCREENS_SHELL_COMBO = 17;
+
+constexpr static const uint32_t EE_SCREENS_SHELL_LIST = 18;
+
 constexpr static const uint32_t EE_SCREENS_SESC_SORT = 1;
 
 constexpr static const uint32_t EE_SCREENS_SESC_MOVE_DOWN = 2;
@@ -6329,8 +6336,8 @@ constexpr static const uint32_t EE_SCREENS_SEMPX_TERRAIN_ID = 2;
 
 constexpr static const uint32_t EE_SCREENS_SEMPX_TERRAIN_NAME = 3;
 
-/// `EERMGetNumberOfGenerators()`, `SeplLinePush(EERMGetGeneratorDisplayName(i0))`; the rules' map sizes' count, size
-/// i0's name into `gSefxText`; `SeplLinePush(gSefxText)`.
+/// `EERMGetNumberOfGenerators()`, `ee_screens_sepl_line_push(EERMGetGeneratorDisplayName(i0))`; the rules' map sizes' count, size
+/// i0's name into `gSefxText`; `ee_screens_sepl_line_push(gSefxText)`.
 constexpr static const uint32_t EE_SCREENS_SEMPX_GENERATORS = 4;
 
 constexpr static const uint32_t EE_SCREENS_SEMPX_PUSH_GENERATOR = 5;
@@ -16766,6 +16773,12 @@ void ee_screens_bitmap_uvs(EeGeBitmap *bitmap,
 /// `text` is a live text.
 void ee_screens_sepl_color(EeGeText *text,
                            uint32_t flags);
+
+/// A line for the next combo box made with the pending lines (the map tab's host; was `SeplLinePush`).
+///
+/// # Safety
+/// `text` is NULL or a NUL-terminated text.
+void ee_screens_sepl_line_push(const char *text);
 
 /// `EESETSCondition`'s constructor on the form: its controls from the control index `*index` (advanced; the screen
 /// font is `gSeplScreenFont`). Freed by `ee_screens_secd_free`.

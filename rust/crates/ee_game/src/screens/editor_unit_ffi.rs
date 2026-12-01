@@ -187,7 +187,9 @@ impl SeplHost for Host {
                         if let Some(r) = crate::screens::editor_seunx::ge_op(op, p, f) {
                             return r;
                         }
-                        if let Some(r) = record(op, p, i, f) {
+                        if let Some(r) =
+                            record(op, p, i, f).or_else(|| crate::screens::editor_shells::seunx(op, p, i, f))
+                        {
                             return r;
                         }
                         // player p1's GetTechTree()->Get(i0) into the out slot (the tree is Rust's)

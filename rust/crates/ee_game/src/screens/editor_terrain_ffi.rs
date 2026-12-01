@@ -77,6 +77,9 @@ fn statement(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
         if let Some(r) = crate::screens::editor_setnx::ge_op(op, q, i) {
             return r;
         }
+        if let Some(r) = crate::screens::editor_shells::setnx(op, q, i, f) {
+            return r;
+        }
         // a terrain's record (p1 the terrain)
         use crate::screens::editor_setnx::{
             EE_SCREENS_SETNX_C_BASE_COPY, EE_SCREENS_SETNX_C_BASE_DRAW, EE_SCREENS_SETNX_T_AMBIENTS,

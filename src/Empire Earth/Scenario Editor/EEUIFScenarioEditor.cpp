@@ -92,6 +92,36 @@
 #include "rust/game/app.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/screens.h"
+#include "rust/ui/tableobj.h"
+
+// The editor's control maker (ee_game editor_shells.rs; scenario/RTS round 5): a shell (ee/EEUIShell.h) over the
+// toolkit base inBase of the kind inKind and its inCount arguments, or a tri-state check box, combo box or string
+// list (EE_SCREENS_SHELL_TRISTATE, _COMBO, _LIST: no table maker takes their lines); the constructor's arguments at m
+// (the controls table makers' record: its text the characters), the lines it starts with at inLines
+extern "C" UIControl* ee_screenscpp_shell_new(const EeUiTableMake* m, uint32_t inBase, uint32_t inKind, const int64_t* inArgs,
+                                             uint32_t inCount, const UWideString* inLines, uint32_t inLineCount)
+{
+    const std::vector<int64_t> a(inArgs, inArgs + inCount);
+    const std::vector<UWideString> theLines(inLines, inLines + inLineCount);
+    const GERectangle r(m->rect.left, m->rect.top, m->rect.right, m->rect.bottom);
+    UIForm* theForm = reinterpret_cast<UIForm*>(m->form);
+    GEFont* theFont = reinterpret_cast<GEFont*>(m->font);
+    const UWideString theText(m->chars != NULL ? m->chars : "");
+    GEBitmap* const b[3] = {reinterpret_cast<GEBitmap*>(m->normal), reinterpret_cast<GEBitmap*>(m->focused), reinterpret_cast<GEBitmap*>(m->pressed)};
+    switch (inBase) {
+    case EEUIShell::kButton: return new EEUIShellButton(inKind, a, m->id, b[0], b[1], b[2], r, theForm, m->index, m->border);
+    case EEUIShell::kRadio: return new EEUIShellRadio(inKind, a, m->id, theText, theFont, r, theForm, m->index, m->border, m->flag_a, m->flag_b, m->flag_c);
+    case EEUIShell::kCheck: return new EEUIShellCheck(inKind, a, m->id, theText, theFont, r, theForm, m->index, m->border, m->flag_a);
+    case EEUIShell::kCombo: return new EEUIShellCombo(inKind, a, m->id, (unsigned long)m->style, theLines, theFont, r, (unsigned long)m->list_height, theForm, m->index, (unsigned long)m->max_chars, m->border);
+    case EEUIShell::kList: return new EEUIShellList(inKind, a, m->id, theLines, theFont, m->flag_a, r, theForm, m->index, m->border);
+    case EEUIShell::kEdit: return new EEUIShellEdit(inKind, a, m->id, theFont, (unsigned long)m->max_chars, m->flag_a, r, theForm, m->index, m->border, m->flag_b, m->flag_c);
+    case EEUIShell::kSlider: return new EEUIShellSlider(inKind, a, m->id, r, (unsigned long)m->style, theForm, m->index, m->border);
+    case EEUIShell::kControl: return new EEUIShellControl(inKind, a, m->id, r, theForm, m->index, m->border);
+    case EE_SCREENS_SHELL_TRISTATE: return new UITriStateCheckBox(m->id, theText, theFont, r, theForm, m->index, m->border);
+    case EE_SCREENS_SHELL_COMBO: return new UIComboBox(m->id, (unsigned long)m->style, theLines, theFont, r, (unsigned long)m->list_height, theForm, m->index, (unsigned long)m->max_chars, m->border);
+    default: return new UILBString(m->id, theLines, theFont, m->flag_a, r, theForm, m->index, m->border);
+    }
+}
 
 // ==== EESEInstructions.cpp ========================================================================================
 // C:\EEX\Empire Earth\Scenario Editor\EESEInstructions.cpp (__FILE__ in the ctor's ESVERIFYs). 0x1705a2..0x172125: the text
@@ -361,17 +391,12 @@ GEFont* SeplFont(uint32_t inFont)
 // a text's colour by the record's flags: yellow, white, red (transparent), or none (editor_seunx.rs sepl_color)
 void SeplColor(GEText* inText, uint32_t inFlags) { ee_screens_sepl_color(inText->GetRust(), inFlags); }
 
-std::vector<UWideString> sSeplLines;   // EE_SCREENS_SEPL_OP_LINE_PUSH's lines, for the next combo box
-
 // the civilization combo's fill, pick and apply (EESEPlayerRow::Load 0x579fee, ApplySettings 0x57a53e) and the epochs'
-// combo: ee_game screens editor_seplx.rs over the statements below (EE_SCREENS_SEPX_CIV_* ...)
+// combo: ee_game screens editor_seplx.rs over the statements below (EE_SCREENS_SEPX_CIV_* ...; the maker's text and
+// lines are editor_shells.rs')
 std::set<UString> sSepxFiles;          // EE_SCREENS_SEPX_FILES_LIST's custom civilization files
-std::vector<UWideString> sSepxLines;   // EE_SCREENS_SEPX_LINES_PUSH's lines
 
 }   // namespace
-
-// a line for the next combo box made with pending lines (the map tab's host, EEUIFSEMap.cpp)
-void SeplLinePush(const UWideString& inLine) { sSeplLines.push_back(inLine); }
 
 // The ops (editor_players.rs; p: three handles, i: four integers, f: four floats). The plain world reads (the
 // player count, a player's presence, computer player, enemies and id) are Rust's (ee_game editor_world.rs).
@@ -400,7 +425,6 @@ static UIButton* SepxButton(void* const* p) { return static_cast<UIButton*>(p[0]
 static GETexture* SepxTexture(void* const* p) { return static_cast<EEUIFScenarioEditor*>(p[0])->GetButtonTexture(); }
 static unsigned long SepxScreen(void* const* p) { return static_cast<EEUIFScenarioEditor*>(p[0])->GetManager()->GetScreen(); }
 static GEBitmap*& SepxBitmap(int32_t* i) { return sSeplDiplomacy[i[0]][i[1]]; }
-static UWideString SepxTextIn(void* const* p, int32_t* i) { return UWideString(std::string((const char*)p[1], (size_t)i[2]).c_str()); }
 static const UString& SepxFile(int32_t* i) { return *std::next(sSepxFiles.begin(), i[0]); }
 
 // a text into the caller's buffer (p1, i3 bytes): its whole length
@@ -411,9 +435,6 @@ static int32_t SepxWrite(const UWideString& inText, void* const* p, int32_t* i) 
 static const EeScreensSeplCtl& C(void* const* p) { return *static_cast<const EeScreensSeplCtl*>(p[0]); }
 static UIForm* F(void* const* p) { return static_cast<UIForm*>(p[1]); }
 static UIControl* H(void* const* p) { return static_cast<UIControl*>(p[2]); }
-static GEFont* SepxFont(void* const* p) { return SeplFont(C(p).font); }
-static UWideString sSepxText;   // the maker's text (EE_SCREENS_SEPX_SET_TEXT: SeplText, editor_seplx.rs prestep)
-static UWideString SepxText(void* const* p) { return sSepxText; }
 static GERectangle SepxRect(const float* f) { return GERectangle(f[0], f[1], f[2], f[3]); }
 
 // the shared maker's single statements (editor_sepl.rs EE_SCREENS_SEPX_*: the Rust composes the host's sequences)
@@ -459,106 +480,13 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
         return 0;
     case EE_SCREENS_SEPX_TT_LAND_BUILDING: return gUnitClassTable[i[0]]->IsLandBuilding();
     case EE_SCREENS_SEPX_FONT_HEIGHT: return (int32_t)SeplFont((uint32_t)i[0])->GetHeight();
-    case EE_SCREENS_SEPX_MAKE_LABEL:
-        return EESEOut(i, static_cast<UIControl*>(new UITextLabel(SepxText(p), SepxFont(p), C(p).id, SepxRect(f), F(p), 0, C(p).index, (unsigned long)C(p).extra[0])));
-    case EE_SCREENS_SEPX_MAKE_EDIT:
-        return EESEOut(i, static_cast<UIControl*>(new UIEditBox(C(p).id, SepxFont(p), C(p).extra[0], C(p).extra[1] != 0, SepxRect(f), F(p), C(p).index, 2, C(p).extra[2] != 0, false)));
-    case EE_SCREENS_SEPX_MAKE_COMBO:
-        return EESEOut(i, static_cast<UIControl*>(new UIComboBox(C(p).id, 1, std::vector<UWideString>(), SepxFont(p), SepxRect(f), 400, F(p), C(p).index, 0, 2)));
-    case EE_SCREENS_SEPX_MAKE_COMBO_EPOCHS:
-        return EESEOut(i, static_cast<UIControl*>(new UIComboBox(C(p).id, 1, sSepxLines, SepxFont(p), SepxRect(f), 400, F(p), C(p).index, 0, 2)));
-    case EE_SCREENS_SEPX_MAKE_MAX_PLAYER:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellCombo(EE_SCREENS_SK_MAX_PLAYER, {}, C(p).id, 1, sSepxLines, SepxFont(p), SepxRect(f), SepxFont(p)->GetHeight() << 4, F(p), C(p).index, 0, 2)));
-    case EE_SCREENS_SEPX_MAKE_CHECK:
-        return EESEOut(i, static_cast<UIControl*>(new UICheckBox(C(p).id, SepxText(p), SepxFont(p), SepxRect(f), F(p), C(p).index, 0, false)));
-    case EE_SCREENS_SEPX_MAKE_SLIDER: return EESEOut(i, static_cast<UIControl*>(new UISlider(C(p).id, SepxRect(f), 0, F(p), C(p).index, 2)));
-    case EE_SCREENS_SEPX_MAKE_UNIT_TYPE:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellRadio(EE_SCREENS_SK_UNIT_TYPES, {}, C(p).id, SepxText(p), SepxFont(p), SepxRect(f), F(p), C(p).index, 0, false, C(p).extra[0] != 0, false)));
-    case EE_SCREENS_SEPX_MAKE_TECH_LIST:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellList(EE_SCREENS_SK_TECH_LIST, {}, C(p).id, std::vector<UWideString>(), SepxFont(p), false, SepxRect(f), F(p), C(p).index, 3)));
-    case EE_SCREENS_SEPX_MAKE_SELECT:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellButton(EE_SCREENS_SK_SELECT, {(int64_t)SepxFont(p)}, C(p).id, NULL, NULL, NULL, SepxRect(f), F(p), C(p).index, 3)));
-    case EE_SCREENS_SEPX_MAKE_TAB:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellRadio(EE_SCREENS_SK_TAB, {(int64_t)SepxFont(p)}, C(p).id, UWideString(""), SepxFont(p), SepxRect(f), F(p), C(p).index, 3, true, C(p).extra[0] != 0, false)));
-    case EE_SCREENS_SEPX_MAKE_SET_PLAYERS:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellButton(EE_SCREENS_SK_SET_PLAYERS, {(int64_t)SepxFont(p)}, 0x144, NULL, NULL, NULL, SepxRect(f), F(p), C(p).index, 3)));
-    case EE_SCREENS_SEPX_MAKE_COLOR:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellButton(EE_SCREENS_SK_COLOR, {C(p).extra[0]}, C(p).id, NULL, NULL, NULL, SepxRect(f), F(p), C(p).index, 3)));
     case EE_SCREENS_SEPX_MAKE_DIPLOMACY:
         return EESEOut(i, static_cast<UIControl*>(new EEUIShellButton(EE_SCREENS_SK_DIPLOMACY, {}, C(p).id, sSeplDiplomacy[0][1], sSeplDiplomacy[1][1], sSeplDiplomacy[2][1], SepxRect(f), F(p), C(p).index, 0)));
-    case EE_SCREENS_SEPX_MAKE_RADIO:
-        return EESEOut(i, static_cast<UIControl*>(new UIRadioButton(C(p).id, SepxText(p), SepxFont(p), SepxRect(f), F(p), C(p).index, 0, false, C(p).extra[0] != 0, false)));
-    case EE_SCREENS_SEPX_MAKE_TRISTATE:
-        return EESEOut(i, static_cast<UIControl*>(new UITriStateCheckBox(C(p).id, SepxText(p), SepxFont(p), SepxRect(f), F(p), C(p).index, 0)));
-    case EE_SCREENS_SEPX_MAKE_OBJ_EDIT:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellEdit(EE_SCREENS_SK_OBJECT_EDIT, {}, C(p).id, SepxFont(p), C(p).extra[0], C(p).extra[1] != 0, SepxRect(f), F(p), C(p).index, 2, false, false)));
-    case EE_SCREENS_SEPX_MAKE_SHELL_COMBO:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellCombo((uint32_t)i[0], {}, C(p).id, 1, sSepxLines, SepxFont(p), SepxRect(f), (unsigned long)C(p).list_height, F(p), C(p).index, (unsigned long)C(p).max_chars, (unsigned long)C(p).extra[2])));
-    case EE_SCREENS_SEPX_MAKE_TRIGGER_COMBO:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellCombo((uint32_t)i[0], {(int64_t)(unsigned long)C(p).number}, C(p).id, 1, sSepxLines, SepxFont(p), SepxRect(f), (unsigned long)C(p).list_height, F(p), C(p).index, (unsigned long)C(p).max_chars, (unsigned long)C(p).extra[2])));
-    case EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellCombo((uint32_t)i[0], {(int64_t)C(p).number, (int64_t)(unsigned long)C(p).string}, C(p).id, 1, sSepxLines, SepxFont(p), SepxRect(f), (unsigned long)C(p).list_height, F(p), C(p).index, (unsigned long)C(p).max_chars, (unsigned long)C(p).extra[2])));
-    case EE_SCREENS_SEPX_MAKE_PLAIN_COMBO:
-        return EESEOut(i, static_cast<UIControl*>(new UIComboBox(C(p).id, 1, sSepxLines, SepxFont(p), SepxRect(f), (unsigned long)C(p).list_height, F(p), C(p).index, (unsigned long)C(p).max_chars, (unsigned long)C(p).extra[2])));
-    case EE_SCREENS_SEPX_MAKE_BUTTON:
-        return EESEOut(i, static_cast<UIControl*>(new UIButton(C(p).id, NULL, NULL, NULL, SepxRect(f), F(p), C(p).index, (unsigned long)C(p).extra[0])));
-    case EE_SCREENS_SEPX_MAKE_ARROW:
-        return EESEOut(i, static_cast<UIControl*>(new UIButton(C(p).id, C(p).extra[0] != 0 ? F(p)->GetManager()->GetSBBitmapRightNormal() : F(p)->GetManager()->GetSBBitmapLeftNormal(), NULL, C(p).extra[0] != 0 ? F(p)->GetManager()->GetSBBitmapRightPressed() : F(p)->GetManager()->GetSBBitmapLeftPressed(), SepxRect(f), F(p), C(p).index, 0)));
-    case EE_SCREENS_SEPX_MAKE_LIST_PLAIN:
-        return EESEOut(i, static_cast<UIControl*>(new UILBString(C(p).id, std::vector<UWideString>(), SepxFont(p), false, SepxRect(f), F(p), C(p).index, 3)));
-    case EE_SCREENS_SEPX_MAKE_LIST_EFFECT:
-        return EESEOut(i, static_cast<UIControl*>(new UILBString(C(p).id, std::vector<UWideString>(), SepxFont(p), true, SepxRect(f), F(p), C(p).index, 2)));
-    case EE_SCREENS_SEPX_MAKE_LIST_OBJECT:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellList(EE_SCREENS_SK_UNIT_LIST, {}, C(p).id, std::vector<UWideString>(), SepxFont(p), false, SepxRect(f), F(p), C(p).index, 3)));
-    case EE_SCREENS_SEPX_MAKE_LIST_UNIT:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellList((uint32_t)i[0], {}, C(p).id, std::vector<UWideString>(), SepxFont(p), false, SepxRect(f), F(p), C(p).index, 3)));
-    case EE_SCREENS_SEPX_ALIGN: static_cast<UITextLabel*>(H(p))->SetAlignment((unsigned long)i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_BG: H(p)->SetBgOpacity(f[0]);
-        return 0;
-    case EE_SCREENS_SEPX_RADIO_LABEL_BG: static_cast<UIRadioButton*>(H(p))->GetTextLabel()->SetBgOpacity(f[0]);
-        return 0;
-    case EE_SCREENS_SEPX_COLOR_LABEL: SeplColor(static_cast<UITextLabel*>(H(p))->GetGEText(), (uint32_t)i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_COLOR_EDIT: SeplColor(static_cast<UIEditBox*>(H(p))->GetGEText(), (uint32_t)i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_COLOR_COMBO: SeplColor(static_cast<UIComboBox*>(H(p))->GetGEText(), (uint32_t)i[0]);
-        return 0;
     case EE_SCREENS_SEPX_COLOR_LIST: SeplColor(static_cast<UILBString*>(H(p))->GetGEText(), (uint32_t)i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_COLOR_BUTTON: SeplColor(static_cast<UIButton*>(H(p))->GetGEText(), (uint32_t)i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_COLOR_CHECK: SeplColor(static_cast<UICheckBox*>(H(p))->GetTextLabel()->GetGEText(), (uint32_t)i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_COLOR_RADIO: SeplColor(static_cast<UIRadioButton*>(H(p))->GetTextLabel()->GetGEText(), (uint32_t)i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_COLOR_TRISTATE: SeplColor(static_cast<UITriStateCheckBox*>(H(p))->GetTextLabel()->GetGEText(), (uint32_t)i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_EDIT_TEXT: static_cast<UIEditBox*>(H(p))->SetText(SepxText(p));
-        return 0;
-    case EE_SCREENS_SEPX_COMBO_TEXT_BG: static_cast<UIComboBox*>(H(p))->SetTextBoxBgOpacity(f[0]);
         return 0;
     case EE_SCREENS_SEPX_COMBO_SELECT_BLUE: static_cast<UIComboBox*>(H(p))->SetListBoxSelectedBgColor(GEColor(0.0f, 0.0f, 1.0f));
         return 0;
-    case EE_SCREENS_SEPX_COMBO_SELECT: static_cast<UIComboBox*>(H(p))->SetCurrentSelection((unsigned long)i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_COMBO_ALWAYS_DIRTY: static_cast<UIComboBox*>(H(p))->SetListBoxAlwaysDirty(true);
-        return 0;
-    case EE_SCREENS_SEPX_SLIDER_PAGE: static_cast<UISlider*>(H(p))->SetPageSize(i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_SLIDER_RANGE: static_cast<UISlider*>(H(p))->SetRange(i[0], i[1]);
-        return 0;
-    case EE_SCREENS_SEPX_SLIDER_VALUE: static_cast<UISlider*>(H(p))->SetCurrentRangeValue(i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_LIST_SCROLL_BG: static_cast<UILBString*>(H(p))->SetScrollBarBgOpacity(f[0]);
-        return 0;
     case EE_SCREENS_SEPX_LIST_SELECT_BLUE: static_cast<UILBString*>(H(p))->GetSelectedBackground()->SetColor(GEColor(0.0f, 0.0f, 1.0f));
-        return 0;
-    case EE_SCREENS_SEPX_BUTTON_TEXT: static_cast<UIButton*>(H(p))->SetText(SepxText(p), SepxFont(p));
-        return 0;
-    case EE_SCREENS_SEPX_HIDE: H(p)->SetDisplayMode(kDisplayModeHidden);
-        return 0;
-    case EE_SCREENS_SEPX_ADD_CONTROL: F(p)->AddControl(H(p), (unsigned long)i[0]);
         return 0;
     case EE_SCREENS_SEPX_CIV_COUNT: return (int32_t)(unsigned long)ee_tech_civ_civilization_count();
     case EE_SCREENS_SEPX_CIV_NAME_ID: return gCivilizationManager.GetCivilization((unsigned long)i[0]).mNameID;
@@ -578,12 +506,6 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
         return 0;
     case EE_SCREENS_SEPX_PLAYER_APPLY_CIV: EEApplyCivilizationFile(SepxPlayer(i)->mCivilizationFile, SepxPlayer(i));
         return 0;
-    case EE_SCREENS_SEPX_LINES_CLEAR: sSepxLines.clear();
-        return 0;
-    case EE_SCREENS_SEPX_LINES_PUSH: sSepxLines.push_back(SepxTextIn(p, i));
-        return 0;
-    case EE_SCREENS_SEPX_COMBO_APPEND_LINES: static_cast<UIComboBox*>(c)->AppendStringArray(sSepxLines);
-        return 0;
     case EE_SCREENS_SEPX_DIPLO_WIDTH: return (int32_t)SepxTexture(p)->GetWidth();
     case EE_SCREENS_SEPX_DIPLO_NEW: SepxBitmap(i) = new GEBitmap;
         return 0;
@@ -601,14 +523,6 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_DIPLO_NORMAL: SepxButton(p)->SetNormalBitmap(sSeplDiplomacy[0][i[0]]);
         return 0;
     case EE_SCREENS_SEPX_DIPLO_UPDATE_HELP: SepxButton(p)->GetForm()->UpdateHelpString();
-        return 0;
-    case EE_SCREENS_SEPX_SET_TEXT: sSepxText = SepxTextIn(p, i);
-        return 0;
-    case EE_SCREENS_SEPX_LINES_TAKE_PENDING: sSepxLines.swap(sSeplLines);
-        return 0;
-    case EE_SCREENS_SEPX_PENDING_CLEAR: sSeplLines.clear();
-        return 0;
-    case EE_SCREENS_SEPX_PENDING_PUSH: sSeplLines.push_back(SepxTextIn(p, i));
         return 0;
     case EE_SCREENS_SEPX_SETS_COUNT: return (int32_t)gUnitSetManager.GetSize();
     case EE_SCREENS_SEPX_SET_SHOWN: return gUnitSetManager.GetSet(i[0]) != NULL && gUnitSetManager.GetSet(i[0])->ShowInEditor() == true;
@@ -629,75 +543,8 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
 // 0x17acf6..0x17b0b7 (a globals chain), before EESETSArea.cpp (0x17ccf3). Unit flags: the exe module set.
 // (gB4C3220, the storing flag, is Rust's: ee_game gamecpp globals.rs)
 
-// ---- the trigger tab's host (editor_tscreen.rs; EE_SCREENS_SETS_OP_*): its tab and bitmap buttons, the sub-screens,
-// the views, the list
-
-namespace {
-
-UWideString SetsBytes(const void* inBytes, int32_t inLength)
-{
-    return UWideString(std::string(static_cast<const char*>(inBytes), (size_t)(inLength > 0 ? inLength : 0)).c_str());
-}
-
-GERectangle sSetsClip;                                          // EE_SCREENS_SETS_OP_DRAW's kept clip
-// the editor's width: the game window's, at least the original's 1024 (issue #8; editor_form.rs editor_width)
-float SeWidth()
-{
-    const float theWidth = gGameWindow != NULL ? (float)ee_ge_win_size(gGameWindow->mRust, false) : 0.0f;
-    return theWidth > 1024.0f ? theWidth : 1024.0f;
-}
-// the tab's +0x18 (0, 448, 1023, 606) across the editor's width
-GERectangle SetsPanel() { return GERectangle(0.0f, 448.0f, SeWidth() - 1.0f, 606.0f); }
-
-}   // namespace
-
-// (the ops, editor_tscreen.rs: Rust, ee_game editor_hosts.rs sets)
-
-// the tab's single statements (editor_trigx.rs EE_SCREENS_SETSX_*, 400..: p0 and p1 the objects, p2 the out word of
-// a made or found one, i and f the numbers)
-extern "C" int32_t ee_screenscpp_setsx(uint32_t inOp, void* const* p, int32_t* i, float* f)
-{
-    void** theOut = static_cast<void**>(p[2]);
-    UIForm* theForm = static_cast<UIForm*>(p[0]);
-    UIRadioButton* t = static_cast<UIRadioButton*>(p[0]);
-    switch (inOp) {
-    case EE_SCREENS_SETSX_NEW_TAB:
-        *theOut = new UIRadioButton(2000 + (unsigned long)i[0], SetsBytes(p[1], i[2]), gU531930,
-                                    GERectangle(f[0], f[1], f[2], f[3]), theForm, (unsigned long)i[1], 2, true, i[0] == 0,
-                                    false);
-        return 0;
-    case EE_SCREENS_SETSX_LABEL_RECT: t->GetTextLabel()->SetRectangle(GERectangle(f[0], f[1], f[2], f[3])); return 0;
-    case EE_SCREENS_SETSX_BG_OPACITY: t->SetBgOpacity(f[0]); return 0;
-    case EE_SCREENS_SETSX_RADIO_GETEXT: *theOut = t->GetTextLabel()->GetGEText(); return 0;
-    case EE_SCREENS_SETSX_BITMAP + 0: *theOut = theForm->GetManager()->GetAlphaSortUpBitmap(); return 0;
-    case EE_SCREENS_SETSX_BITMAP + 1: *theOut = theForm->GetManager()->GetAlphaSortDownBitmap(); return 0;
-    case EE_SCREENS_SETSX_BITMAP + 2: *theOut = theForm->GetManager()->GetSBBitmapUpNormal(); return 0;
-    case EE_SCREENS_SETSX_BITMAP + 3: *theOut = theForm->GetManager()->GetSBBitmapUpPressed(); return 0;
-    case EE_SCREENS_SETSX_BITMAP + 4: *theOut = theForm->GetManager()->GetSBBitmapDownNormal(); return 0;
-    case EE_SCREENS_SETSX_BITMAP + 5: *theOut = theForm->GetManager()->GetSBBitmapDownPressed(); return 0;
-    case EE_SCREENS_SETSX_NEW_IMAGE_BUTTON:
-        *theOut = new UIButton(i[0], static_cast<GEBitmap*>(p[1]), NULL, static_cast<GEBitmap*>(*theOut),
-                               GERectangle(GE2DPoint(305.0f, f[0]), static_cast<GEBitmap*>(p[1])->GetWidth(),
-                                           static_cast<GEBitmap*>(p[1])->GetHeight()),
-                               theForm, (unsigned long)i[1], 0);
-        return 0;
-    case EE_SCREENS_SETSX_NEW_SHOW_IDS:
-        *theOut = static_cast<UICheckBox*>(new EEUIShellCheck(
-            EE_SCREENS_SK_SHOW_IDS, {}, 0x7de, gEmptyString, gU531930,
-            GERectangle(GE2DPoint(305.0f, f[0]), (float)(unsigned long)theForm->GetManager()->GetCheckOn()->GetWidth(),
-                        (float)(unsigned long)theForm->GetManager()->GetCheckOn()->GetHeight()),
-            theForm, (unsigned long)i[0], 0, false));
-        return 0;
-    case EE_SCREENS_SETSX_GROUP_ENABLE: static_cast<EEUIFScenarioEditor*>(p[0])->GetEntityGroupById((unsigned long)i[0])->Enable(); return 0;
-    case EE_SCREENS_SETSX_CLIP_PANEL: return static_cast<const GERectangle*>(p[0])->And(SetsPanel(), sSetsClip);
-    case EE_SCREENS_SETSX_DRAW_PANEL:
-        gUIManager->GetScenarioEditorForm()->UIForm::DrawBackground(gUIManager->GetScenarioEditorForm()->GetPanelBackground(),
-                                                                    sSetsClip, GERectangle(0.0f, 0.0f, 256.0f, 256.0f),
-                                                                    SetsPanel());
-        return 0;
-    }
-    return 0;
-}
+// ---- the trigger tab's host and its single statements (editor_tscreen.rs, editor_trigx.rs EE_SCREENS_SETSX_*): Rust
+// (ee_game editor_hosts.rs sets, setsx; editor_shells.rs: its controls, its panel's clip and draw)
 
 // MISSING 0x57cadf: EEScenarioManager::GetCondition's COMDAT (inline, ee/EEScenarioManager.h); no user written in this
 // unit yet, so it is not emitted here
@@ -1040,10 +887,6 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEUNX_BITMAP_RUST: EESEOutSlot(p) = static_cast<GEBitmap*>(p[1])->GetRust(); return 0;
     case EE_SCREENS_SEUNX_BITMAP_SCALE: ee_ge_bmp_set_xy_scale(static_cast<GEBitmap*>(p[1])->mRust, f[0], f[1]); return 0;
-    case EE_SCREENS_SEUNX_TYPE_RADIO:   // i: index, id, checked; f the rectangle
-        EESEOutSlot(p) = static_cast<UIRadioButton*>(new EEUIShellRadio(EE_SCREENS_SK_UNIT_TYPE_BUTTON, {}, i[1], UWideString(""), gU531930,
-                                                                         EESERect(f), EESEForm(p), i[0], 0, true, i[2] != 0, false));
-        return 0;
     case EE_SCREENS_SEUNX_RADIO_UP_CHECKED: static_cast<UIRadioButton*>(p[1])->SetUpCheckedBitmap(static_cast<GEBitmap*>(p[2])); return 0;
     case EE_SCREENS_SEUNX_RADIO_DOWN_CHECKED: static_cast<UIRadioButton*>(p[1])->SetDownCheckedBitmap(static_cast<GEBitmap*>(p[2])); return 0;
     case EE_SCREENS_SEUNX_RADIO_DOWN_UNCHECKED: static_cast<UIRadioButton*>(p[1])->SetDownUncheckedBitmap(static_cast<GEBitmap*>(p[2])); return 0;
@@ -1054,9 +897,6 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_RADIO_STRING_ID: static_cast<UIRadioButton*>(p[1])->SetStringTableID((unsigned long)i[0]); return 0;
     case EE_SCREENS_SEUNX_ADD_RADIO: EESEForm(p)->AddControl(static_cast<UIRadioButton*>(p[2]), (unsigned long)i[0]); return 0;
     case EE_SCREENS_SEUNX_STRING_REMOVE: gResource->GetString(IDS_SE_REMOVE, sSeunxText); return 0;
-    case EE_SCREENS_SEUNX_NEW_BUTTON:   // the remove cargo and rotation buttons: i index, kind, id, border; f the rectangle
-        EESEOutSlot(p) = static_cast<UIButton*>(new EEUIShellButton(i[1], {}, i[2], NULL, NULL, NULL, EESERect(f), EESEForm(p), i[0], i[3]));
-        return 0;
     case EE_SCREENS_SEUNX_BUTTON_SET_TEXT: static_cast<UIButton*>(p[1])->SetText(sSeunxText, gSeplScreenFont); return 0;
     case EE_SCREENS_SEUNX_BUTTON_OPAQUE: static_cast<UIButton*>(p[1])->SetBgOpacity(1.0f); return 0;
     case EE_SCREENS_SEUNX_BUTTON_TEXT_WHITE: static_cast<UIButton*>(p[1])->GetGEText()->SetFgColor(GEColor(1.0f, 1.0f, 1.0f)); return 0;
@@ -1291,7 +1131,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_HIDE: c->SetDisplayMode(kDisplayModeHidden);
         return 0;
-    case EE_SCREENS_SEFMX_NEW_PLAYER_COMBO: return EESEOut(i, static_cast<UIControl*>(new UIComboBox(0x149, 1, std::vector<UWideString>(), gU531938, GERectangle(GE2DPoint(0.0f, 0.0f), 140.0f, 20.0f), 400, theForm, (unsigned long)i[0], 0, 2)));
     case EE_SCREENS_SEFMX_COMBO_TEXTBOX_OPACITY: static_cast<UIComboBox*>(c)->SetTextBoxBgOpacity(f[0]);
         return 0;
     case EE_SCREENS_SEFMX_COMBO_SELECTED_BG: static_cast<UIComboBox*>(c)->SetListBoxSelectedBgColor(GEColor(f[0], f[1], f[2]));
@@ -1319,8 +1158,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_SEE_EVENT: return EESEOut(i, static_cast<UIEvent*>(new EESEERust((uint32_t)i[0], p[2])));
     case EE_SCREENS_SEFMX_EVENT_RELEASE: static_cast<UIEvent*>(p[0])->Dereference();
         return 0;
-    case EE_SCREENS_SEFMX_NEW_LOAD_LABEL: return EESEOut(i, static_cast<UIControl*>(new UITextLabel(UWideString(gEmptyString), gU531930, 9, GERectangle(GE2DPoint(500.0f, 0.0f), 300.0f, (float)gU531930->GetHeight()), theForm, 0, (unsigned long)i[0], 0)));
-    case EE_SCREENS_SEFMX_NEW_HELP_LABEL: return EESEOut(i, static_cast<UIControl*>(new UITextLabel(UWideString(gEmptyString), gU531934, 0x10, GERectangle(GE2DPoint(0.0f, 0.0f), 400.0f, 400.0f), theForm, 1, (unsigned long)i[0], 0)));
     case EE_SCREENS_SEFMX_LABEL_ALIGN: static_cast<UITextLabel*>(c)->SetAlignment((unsigned long)i[0]);
         return 0;
     case EE_SCREENS_SEFMX_LABEL_FIT: static_cast<UITextLabel*>(c)->SetFitRectToText(true);
@@ -1335,7 +1172,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_NEW_BRUSH_GROUP: return EESEOut(i, new EEUIFSEBrushGroup(sSefxIndex, GE2DPoint(f[0], f[1]), theForm, gU531930));
     case EE_SCREENS_SEFMX_NEW_UNDO_ACTION: return EESEOut(i, static_cast<EEAction*>(new EEARust(EE_SCREENS_GA_EDITOR_UNDO)));
     case EE_SCREENS_SEFMX_NEW_REDO_ACTION: return EESEOut(i, static_cast<EEAction*>(new EEARust(EE_SCREENS_GA_EDITOR_REDO)));
-    case EE_SCREENS_SEFMX_NEW_ACTION_BUTTON: return EESEOut(i, static_cast<UIControl*>(new EEUIShellButton(EE_SCREENS_SK_ACTION_BUTTON, {(int64_t)p[0]}, i[0], NULL, NULL, NULL, GERectangle(GE2DPoint(f[0], f[1]), 65.0f, 25.0f), theForm, (unsigned long)i[1], 0)));
     case EE_SCREENS_SEFMX_BASE_COPY_DATA: return (int32_t)(long)theForm->FormBase(EeUiFormSlot::CopyData);
     case EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD: return (int32_t)(long)theForm->FormBase(EeUiFormSlot::UpdateKeyboard);
     case EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE: return (int32_t)(long)theForm->FormBase(EeUiFormSlot::UpdateMouse);
@@ -1355,16 +1191,13 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_NEW_UNIT_PARTS: return EESEOut(i, new EESEUnit(theForm));
     case EE_SCREENS_SEFMX_NEW_TAB_GROUP: return EESEOut(i, ee_screens_segr_new((uint32_t)i[0], theForm, theForm->GetEdgeScroll(), theForm->GetBrushGroup(), theForm->GetPlayerComboBox(), p[0], static_cast<uint32_t*>(p[2])));
-    case EE_SCREENS_SEFMX_NEW_MAIN_RADIO: return EESEOut(i, static_cast<UIControl*>(new EEUIShellRadio(EE_SCREENS_SK_MAIN_BUTTON, {(int64_t)(unsigned char)SefxButton(p).flag, (int64_t)theForm->GetButtonTexture(), (int64_t)SefxButton(p).tab, SefxBits(p)[0], SefxBits(p)[1], SefxBits(p)[2], SefxBits(p)[3]}, SefxButton(p).id, UWideString(""), gU531930, GERectangle(GE2DPoint(SefxButton(p).rect[0], SefxButton(p).rect[1]), 32.0f, 32.0f), theForm, SefxButton(p).index, 0, false, SefxButton(p).checked != 0, false)));
     case EE_SCREENS_SEFMX_FORM_BUTTON_TEXTURE: return EESEOut(i, theForm->GetButtonTexture());
     case EE_SCREENS_SEFMX_FORM_SCREEN: return (int32_t)theForm->GetManager()->GetScreen();
     case EE_SCREENS_SEFMX_BITMAP_STRETCH: static_cast<GEBitmap*>(p[0])->ComputeStretchedCoordsAndScale(SefxRect(p[2], 0), SefxRect(p[2], 0), SefxRect(p[2], 4), (unsigned long)i[0]);
         return 0;
-    case EE_SCREENS_SEFMX_NEW_BUTTON: return EESEOut(i, static_cast<UIControl*>(new UIButton((unsigned long)i[0], static_cast<GEBitmap*>(p[0]), NULL, static_cast<GEBitmap*>(p[2]), GERectangle(f[0], f[1], f[2], f[3]), theForm, (unsigned long)i[1], 0)));
     case EE_SCREENS_SEFMX_BITMAP_RELEASE: static_cast<GEBitmap*>(p[0])->Dereference();
         return 0;
     case EE_SCREENS_SEFMX_NEW_QUICK_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEAQuickSaveLoad(gScenarioExtension)));
-    case EE_SCREENS_SEFMX_NEW_HIDE_UI: return EESEOut(i, static_cast<UIControl*>(new UICheckBox(EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX, UWideString(gEmptyString), gU531934, GERectangle(GE2DPoint(849.0f, 718.0f), 20.0f, 20.0f), theForm, (unsigned long)i[0], 0, false)));
     case EE_SCREENS_SEFMX_HIDE_UI_HELP: c->SetStringTableID(IDS_HIDE_UI);
         return 0;
     case EE_SCREENS_SEFMX_CHECK_SET: static_cast<UICheckBox*>(c)->SetChecked(true);
@@ -1518,9 +1351,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
                                        reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(EE_SCREENS_QA_SE_EXIT, 1))));
         return 0;
     // the elevation tab's statements made in C++ (editor_tabsx.rs seelx; once EEUIFSEElevation.cpp's)
-    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_PAINT: return EESEOut(i, static_cast<UIControl*>(new EEUIShellControl(EE_SCREENS_SK_PAINT_ELEVATION, {(int64_t)static_cast<void* const*>(p[2])[0], (int64_t)static_cast<void* const*>(p[2])[1]}, EE_SCREENS_SE_ELEVATION_PAINT, GERectangle(GE2DPoint(0.0f, 0.0f), SeWidth(), 606.0f), theForm, (unsigned long)i[0], 0)));
-    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER: return EESEOut(i, static_cast<UIControl*>(new EEUIShellSlider(EE_SCREENS_SK_ELEVATION_SLIDER, {}, EE_SCREENS_SE_ELEVATION_ELEVATION_SLIDER, GERectangle(GE2DPoint(f[0], f[1]), 20.0f, (float)(unsigned long)f[2]), 1, theForm, (unsigned long)i[0], 2)));
-    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER: return EESEOut(i, static_cast<UIControl*>(new UISlider(EE_SCREENS_SE_ELEVATION_STRENGTH_SLIDER, GERectangle(GE2DPoint(f[0], f[1]), 20.0f, f[2]), 1, theForm, (unsigned long)i[0], 2)));
     case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_SLIDER_CHANGE: return EESEOut(i, static_cast<UIEvent*>(new UIESliderChange(static_cast<UITextLabel*>(p[2]), -4.0f, 0x28)));
     case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_MOUSE_X: f[0] = gMouse->mPosition.GetX();
         return 0;
@@ -1585,7 +1415,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
 // The tab whole in Rust (ee_screens editor_map.rs; its group editor_groups_ffi.rs holds it: the class EEUIFSEMap is
 // gone). This unit is the tab's host
 // (ee_screenscpp_semp): the controls only the tab makes and the world it reads and posts to.
-void SeplLinePush(const UWideString& inLine);   // a line for the next combo box made with pending lines (the same)
 
 // ---- the tab's host (editor_map.rs: the ops from 500)
 
@@ -1600,18 +1429,17 @@ extern "C" int32_t ee_screenscpp_sempx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEMPX_TERRAIN_ID: return (int32_t)EETerrainTable::Get((unsigned long)i[0])->mID;
     case EE_SCREENS_SEMPX_TERRAIN_NAME: return (int32_t)EETerrainTable::Get((unsigned long)i[0])->mNameID;
     case EE_SCREENS_SEMPX_GENERATORS: return (int32_t)EERMGetNumberOfGenerators();
-    case EE_SCREENS_SEMPX_PUSH_GENERATOR: SeplLinePush(EERMGetGeneratorDisplayName((unsigned long)i[0]));
+    case EE_SCREENS_SEMPX_PUSH_GENERATOR: ee_screens_sepl_line_push(EERMGetGeneratorDisplayName((unsigned long)i[0]));
         return 0;
     case EE_SCREENS_SEMPX_MAP_SIZES: return (int32_t)EEGetRules().mGameOptions.mMapSizes.size();
     case EE_SCREENS_SEMPX_MAP_SIZE_NAME: gResource->GetString(EEGetRules().mGameOptions.mMapSizes[(size_t)i[0]].mNameID, gSefxText);
         return 0;
-    case EE_SCREENS_SEMPX_PUSH_TEXT: SeplLinePush(gSefxText);
+    case EE_SCREENS_SEMPX_PUSH_TEXT: ee_screens_sepl_line_push(gSefxText);
         return 0;
     case EE_SCREENS_SEMPX_RADIO_HEIGHT: return (int32_t)(unsigned long)theForm->GetManager()->GetRadioOn()->GetHeight();
     case EE_SCREENS_SEMPX_FONT_HEIGHT: return (int32_t)(unsigned long)gSeplScreenFont->GetHeight();
     case EE_SCREENS_SEMPX_NEW_RADIO: return EESEOut(i, static_cast<UIControl*>(new EEUIShellRadio(EE_SCREENS_SK_MAP_RADIO, {}, (unsigned long)i[0], gSefxText, gSeplScreenFont, GERectangle(GE2DPoint(f[0], f[1]), 100.0f, (float)(unsigned long)f[2]), theForm, (unsigned long)i[2], 0, false, i[3] != 0, false)));
     case EE_SCREENS_SEMPX_RADIO_LABEL: return EESEOut(i, static_cast<UIControl*>(static_cast<UIRadioButton*>(static_cast<UIControl*>(p[0]))->GetTextLabel()));
-    case EE_SCREENS_SEMPX_NEW_BUTTON: return EESEOut(i, static_cast<UIControl*>(new EEUIShellButton(EE_SCREENS_SK_MAP_BUTTON, {(int64_t)p[2]}, 0x65, NULL, NULL, NULL, GERectangle(GE2DPoint(f[0], f[1]), 260.0f, (float)(unsigned long)(gSeplScreenFont->GetHeight() + 10.0f)), theForm, (unsigned long)i[2], 2)));
     case EE_SCREENS_SEMPX_BUTTON_TEXT: static_cast<UIButton*>(static_cast<UIControl*>(p[0]))->SetText(gSefxText, gSeplScreenFont);
         return 0;
     case EE_SCREENS_SEMPX_ELEVATION_DIRECTORY: static_cast<FSFileSpec*>(p[0])->SetDirectory(gStartupDirectory + "data\\" + "Scenarios\\" + "Elevation Maps\\");
@@ -1830,9 +1658,6 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETNX_COLOR_BG: static_cast<EESEUITerrainColorLB*>(p[1])->SetBgOpacity(0.4f); return 0;
     case EE_SCREENS_SETNX_COLOR_ADD: EESEForm(p)->AddControl(static_cast<EESEUITerrainColorLB*>(p[2]), 3); return 0;
     case EE_SCREENS_SETNX_COLOR_CONTROL: EESEOutSlot(p) = static_cast<UIControl*>(static_cast<EESEUITerrainColorLB*>(p[1])); return 0;
-    case EE_SCREENS_SETNX_PAINT_NEW:
-        EESEOutSlot(p) = new EEUIShellControl(EE_SCREENS_SK_TERRAIN_PAINT, EESEArgs(p[2]), 205, EESERect(f), EESEForm(p), i[0], 0);
-        return 0;
     case EE_SCREENS_SETNX_ADD_CONTROL: EESEForm(p)->AddControl(static_cast<UIControl*>(p[2]), 3); return 0;
     case EE_SCREENS_SETNX_NEW_BITMAP: EESEOutSlot(p) = new GEBitmap; return 0;
     case EE_SCREENS_SETNX_UIBITMAP_NEW:
