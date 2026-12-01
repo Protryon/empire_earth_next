@@ -77,23 +77,23 @@ mod sys {
     }
 }
 
-fn p(h: u64) -> *mut c_void {
+pub(crate) fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
 }
 
-fn at<T>(object: u64, offset: usize) -> *mut T {
+pub(crate) fn at<T>(object: u64, offset: usize) -> *mut T {
     (object as usize + offset) as *mut T
 }
 
-fn rts(unit: u64) -> *mut EeUnitsRtsUnitFields {
+pub(crate) fn rts(unit: u64) -> *mut EeUnitsRtsUnitFields {
     at(unit, RTS_UNIT_FIELDS)
 }
 
-fn uf(unit: u64) -> *mut EeUnitsUnitFields {
+pub(crate) fn uf(unit: u64) -> *mut EeUnitsUnitFields {
     at(unit, UNIT_FIELDS)
 }
 
-fn cx(unit: u64) -> *mut EeUnitsComplexUnitFields {
+pub(crate) fn cx(unit: u64) -> *mut EeUnitsComplexUnitFields {
     at(unit, COMPLEX_UNIT_FIELDS)
 }
 
@@ -106,7 +106,7 @@ const POWER_PARATROOPERS: c_long = 52;
 ///
 /// # Safety
 /// A live unit.
-unsafe fn has_power(unit: u64, id: c_long) -> i64 {
+pub(crate) unsafe fn has_power(unit: u64, id: c_long) -> i64 {
     // SAFETY: the caller's contract
     i64::from(unsafe { sys::screens_civm_has_power((*rts(unit)).mPlayer as usize, id) })
 }
@@ -120,13 +120,13 @@ fn camouflage_set() -> i64 {
 }
 
 /// the world table's row: `GetLongValue`, `GetLongValue2` (`unsigned long`s), `GetFloatValue`, `GetFloatValue2`
-fn world_long(row: u32) -> i64 {
+pub(crate) fn world_long(row: u32) -> i64 {
     ee_data::tables::ee_data_world_entry(row).mLongValue as c_ulong as i64
 }
 fn world_long2(row: u32) -> i64 {
     ee_data::tables::ee_data_world_entry(row).mLongValue2 as c_ulong as i64
 }
-fn world_float(row: u32, second: bool) -> i64 {
+pub(crate) fn world_float(row: u32, second: bool) -> i64 {
     let e = ee_data::tables::ee_data_world_entry(row);
     i64::from(if second { e.mFloatValue2 } else { e.mFloatValue }.to_bits())
 }
@@ -139,14 +139,14 @@ fn physics() -> u64 {
 }
 
 /// `gWorld.mEffectManager->DestroyEffect(handle)` (world effects.rs: the game's registered effects)
-fn destroy_effect(handle: u32) -> i64 {
+pub(crate) fn destroy_effect(handle: u32) -> i64 {
     use crate::world::effects::{effects, EffectHandle};
     effects().destroy(EffectHandle(handle));
     0
 }
 
 /// `&gContinentManager.mRecord` (astar world_view.rs: its registered record)
-fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
+pub(crate) fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
     crate::astar::world_view::cm_ptr()
 }
 
@@ -156,7 +156,7 @@ use crate::astar::cm_unit::PATH_NON_SPACE;
 ///
 /// # Safety
 /// A live complex unit with more than `i` queues.
-unsafe fn queue(unit: u64, i: i64) -> *mut crate::units::goals::EeUnitsGoalQueue {
+pub(crate) unsafe fn queue(unit: u64, i: i64) -> *mut crate::units::goals::EeUnitsGoalQueue {
     let l = crate::world::layout::layout();
     // SAFETY: the caller's contract: the vector's begin, then its element
     unsafe {
@@ -176,7 +176,13 @@ unsafe fn waypoints(unit: u64) -> *mut crate::units::waypoints::EeUnitsWaypoints
 
 /// `gMapWidth` (`inB` 0) or `gMapHeight`: the continent manager's record's
 fn map_size(b: i64) -> i64 {
-    crate::astar::world_view::cm().map_or(0, |r| if b == 0 { r.width as c_ulong as i64 } else { r.height as c_ulong as i64 })
+    crate::astar::world_view::cm().map_or(0, |r| {
+        if b == 0 {
+            r.width as c_ulong as i64
+        } else {
+            r.height as c_ulong as i64
+        }
+    })
 }
 
 /// item `i` of an area-effect list (`mItems[i]`)
@@ -498,12 +504,9 @@ pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32
             }
             // `DestroyEffect` of the handle in c's low 32 bits
             crate::units::uu_cloak::EE_UNITS_CK_DESTROY_EFFECT => destroy_effect(c as u32),
-            crate::units::uu_cloak::EE_UNITS_CK_CONTINENT => i64::from(crate::astar::cm_queries::ee_astar_cmq_region_id(
-                cm(),
-                c as c_long,
-                d as c_long,
-                PATH_NON_SPACE,
-            )),
+            crate::units::uu_cloak::EE_UNITS_CK_CONTINENT => i64::from(
+                crate::astar::cm_queries::ee_astar_cmq_region_id(cm(), c as c_long, d as c_long, PATH_NON_SPACE),
+            ),
             // unit a's AddCenterOffset of f[0], f[1] (cu_more.rs)
             crate::units::sight_host::EE_UNITS_SIGHT_CENTER => {
                 let (x, y) = (f[0], f[1]);
@@ -544,7 +547,11 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, b: i64) -> Option<i64> {
             crate::units::dop_repair::EE_UNITS_DOP_FIND_LOADED_GHOST => {
                 let u = sys::gamecpp_find_loaded_ghost_unit(b as c_ulong) as u64;
                 let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
-                if u != 0 && kinds[(*rts(u)).mObjectKind.mValue as u8 as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
+                if u != 0
+                    && kinds[(*rts(u)).mObjectKind.mValue as u8 as usize]
+                        & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
+                        != 0
+                {
                     u as i64
                 } else {
                     0

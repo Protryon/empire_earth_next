@@ -636,33 +636,6 @@ constexpr static const uint8_t GOAL_LOAD_TRANSPORT = 7;
 /// `kGoalBuildRepair`
 constexpr static const uint8_t GOAL_BUILD_REPAIR = 4;
 
-/// unit `a` into `io.unit`
-constexpr static const int32_t EE_UNITS_CZ_UNIT = 1;
-
-/// `gUnitClassTable[v0]->GetTileSize()`
-constexpr static const int32_t EE_UNITS_CZ_CLASS_TILE_SIZE = 2;
-
-/// `gWorld.mMap->GetTile(v0, v1)`
-constexpr static const int32_t EE_UNITS_CZ_TILE = 12;
-
-/// tile `a`'s units (pushed)
-constexpr static const int32_t EE_UNITS_CZ_TILE_UNITS = 13;
-
-/// tile `a`'s `mTerrainType`
-constexpr static const int32_t EE_UNITS_CZ_TERRAIN = 14;
-
-/// tile `a`'s `GetHeight()` into `f[0]`
-constexpr static const int32_t EE_UNITS_CZ_HEIGHT = 15;
-
-/// unit `a`'s `CanGather(b, v0, v1, false, false)`
-constexpr static const int32_t EE_UNITS_CZ_CAN_GATHER = 16;
-
-/// complex unit `a`'s `CanTake(b, v0)`
-constexpr static const int32_t EE_UNITS_CZ_CAN_TAKE = 27;
-
-/// player `a`'s units from `mFirstUnit` (pushed)
-constexpr static const int32_t EE_UNITS_CZ_PLAYER_UNITS = 31;
-
 /// tag list `d`'s point `c` at plane `b`'s frame in the transformation `io.list` into `io.p`
 constexpr static const int32_t EE_UNITS_CLS_CR_TAG = 73;
 
@@ -14764,10 +14737,6 @@ constexpr static const int32_t EE_UNITS_UPGRADE_OP_MODEL_LOAD = 3;
 
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_MODEL_UNLOAD = 4;
 
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_BUTTON_ACQUIRE = 5;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_BUTTON_RELEASE = 6;
-
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_TEMPLATE_LOAD = 7;
 
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_TEMPLATE_UNLOAD = 8;
@@ -16232,9 +16201,6 @@ constexpr static const int64_t EE_UNITS_WORLD_PART_TILE_TYPES = 11;
 /// The list a host operation fills (pushed one pair at a time).
 struct EeUnitsClsListHandle;
 
-/// The lists a host operation fills.
-struct EeUnitsCzList;
-
 /// `UpdateFanaticismColor`'s function statics: the effect's two colours, the colour, the time last computed
 /// (the original's file static `sU563238`).
 struct FanaticismColors;
@@ -16262,50 +16228,6 @@ using EeUnitsAtcFn = int64_t(*)(void*, int32_t, void*, void*, EeUnitsAtcIo*);
 
 /// A unit's id (`GetUnitID()`).
 using EeUnitsAtcUnitIdFn = unsigned long(*)(void*);
-
-/// A unit as the bodies read it (`ee_units_cz_host`'s `EE_UNITS_CZ_UNIT`).
-struct EeUnitsCzUnit {
-  uint64_t obj;
-  /// `mUnitClass`, `mComplexUnit`, `mPlayer`, `mGoalState` (a complex unit's)
-  uint64_t class_obj;
-  uint64_t complex;
-  uint64_t player;
-  uint64_t goal_state;
-  /// the goal's `mKind` (-1: none)
-  int32_t goal_kind;
-  int32_t tile_x;
-  int32_t tile_y;
-  int32_t hit_points;
-  uint32_t resource_type;
-  /// `mTileNode != NULL`; a complex unit's `mIsDisabled`, `mIsBuilt`, `IsFoundation()`
-  uint8_t on_map;
-  uint8_t disabled;
-  uint8_t built;
-  uint8_t foundation;
-  uint32_t category;
-  uint32_t unit_type;
-  uint32_t family;
-  int32_t tile_size;
-  /// `IsDropSite()`
-  uint8_t drop_site;
-};
-
-/// The tile pairs the unit utilities return (`U2DPoint<long>`).
-using CzTile = int32_t[2];
-
-/// One host operation's values.
-struct EeUnitsCzIo {
-  /// up to five integer arguments
-  int64_t v[5];
-  /// a point in or out
-  float f[3];
-  EeUnitsCzUnit unit;
-  /// the tiles an operation starts from (`tiles_len` of them)
-  const CzTile *tiles;
-  size_t tiles_len;
-  /// the list the operation pushes onto (`ee_units_cz_push_tile`, `ee_units_cz_push_unit`)
-  void *list;
-};
 
 /// One host operation's values.
 struct EeUnitsClsIo {
@@ -17232,20 +17154,6 @@ int32_t ee_units_atc_save(const EeUnitsAtc *p,
                           void *ctx,
                           EeUnitsPlayerSaveFn f,
                           EeUnitsAtcUnitIdFn unit_id);
-
-extern int64_t ee_units_cz_host(int32_t op, uint64_t a, uint64_t b, EeUnitsCzIo *io);
-
-/// Pushes a tile onto a host operation's list.
-///
-/// # Safety
-/// `list` is the `EeUnitsCzIo::list` of a running operation.
-void ee_units_cz_push_tile(EeUnitsCzList *list, int32_t x, int32_t y);
-
-/// Pushes a unit onto a host operation's list.
-///
-/// # Safety
-/// As [`ee_units_cz_push_tile`].
-void ee_units_cz_push_unit(EeUnitsCzList *list, uint64_t unit);
 
 /// `EEUnitClass::FindResourceOfKind` of a class of `category` (its `mCategory`); `taken` the `count` units of
 /// `ioUnits`.
@@ -19952,14 +19860,14 @@ float ee_units_cu_distance_squared(const float (*from)[4][4],
 /// `from` is a live transformation.
 float ee_units_cu_distance_squared_to_tile(const float (*from)[4][4], long tile_x, long tile_y);
 
-/// the class host (EEUnitClass.cpp; uc_class.rs's too)
-extern int64_t ee_units_uc_host(int32_t op,
-                                void *class_,
-                                void *unit,
-                                uint64_t a,
-                                int64_t b,
-                                int64_t c,
-                                float (*f)[4]);
+/// the class host (EEUnitClass.cpp)
+extern int64_t ee_units_uc_host_cpp(int32_t op,
+                                    void *class_,
+                                    void *unit,
+                                    uint64_t a,
+                                    int64_t b,
+                                    int64_t c,
+                                    float (*f)[4]);
 
 /// `EEUnitClass`'s body `what` (`EE_UNITS_UC_DO_*`) of `class` on `unit`.
 ///
