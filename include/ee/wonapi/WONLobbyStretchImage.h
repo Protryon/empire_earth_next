@@ -19,6 +19,9 @@ public:
     void SetTile(bool h,bool v) { this->Call(EeWonImageCall::StretchSetTile,h,v); }
     void SetSkipCenter(bool b) { this->Call(EeWonImageCall::StretchSetSkip,b); }
 };
+// the image as a stretch image, NULL for another kind (the original's dynamic_cast: an image's class is its Rust
+// kind's, WONImageHost's Wrap)
+inline StretchImage* WONStretchOf(Image* i) { return i != NULL && i->GetKind() == EeWonImageKind::Stretch ? static_cast<StretchImage*>(i) : NULL; }
 // a frame of a stretch image: its own borders
 inline WONFrame::WONFrame(StretchImage* i) : mLeft(i->GetLeft()),mTop(i->GetTop()),mRight(i->GetRight()),mBottom(i->GetBottom()) { this->mImage=i; }
 class StretchCenterImage : public Image {

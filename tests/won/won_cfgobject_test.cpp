@@ -21,6 +21,7 @@
 #include "ee/wonapi/WONLobbyConfig.h"
 #include "ee/wonapi/WONConfigObject.h"
 #include "won_cfgobject_orig.h"
+#include "won_parser_box.h" // a stack ConfigParser (the game's is a view)
 
 using namespace WONAPI;
 
@@ -208,7 +209,7 @@ template <class B> static std::string Run(unsigned long inSeed, bool inIgnorePat
     std::string o;
     ConfigParser::ResetLineCount();
     {
-        ConfigParser aParser;
+        WON_STACK_PARSER(aParser);
         aParser.SetIgnorePathOnIncludeFile(inIgnorePath);
         aParser.SetWarningsAsErrors(Rand(8) == 0);
         SmartPtr<B> aRoot = new TGroup<B>;
