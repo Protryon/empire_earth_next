@@ -16,7 +16,7 @@ Status: started (Phase 1 + first part of Phase 2). This is a non-authoritative l
 - [x] LLM chat replies now retain the last `llm_memory` exchanges when `llm_memory_mode` is `pair`.
 - [x] The transport now sends `llm_max_tokens`, `llm_temperature`, and `llm_extra`.
 - [x] `tribute_thanks` / `tribute_small`: the next-engine events now carry a `tribute` event (sender and amount).
-- [x] `help_land`: up to three unheld soldiers move to an ally's seen building on `defend_player`; else `help_none`.
+- [x] `help_land`: up to three unheld soldiers move to an ally's seen building on `defend_player`, then home after a minute; else `help_none`.
 - [x] Dynamic `.eeai` titles: the epoch- and conquest-based title expressions are generated into `personas_data.lua` and applied through `ai.name`, with the `title` line said on a change.
 - [x] HTTPS: the LLM transport now accepts `https://` through `native-tls`.
 - [x] LLM chat history honors `llm_memory_mode` (`pair` / `all`); transport tests cover the request body and URLs.

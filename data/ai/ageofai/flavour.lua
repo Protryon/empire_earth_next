@@ -120,6 +120,21 @@ function M.step(view, memory, events)
     players(memory, f, now)
     balance(view, memory, f, now)
 
+    -- soldiers sent to an ally come home after a minute (or when they are gone)
+    if f.help ~= nil and now - (f.help.t or 0) >= 60000 then
+        local alive = {}
+        for _, id in ipairs(f.help.ids or {}) do
+            if ai.unit ~= nil and ai.unit(id) ~= nil then
+                alive[#alive + 1] = id
+            end
+        end
+        if #alive > 0 and view.town_x >= 0 then
+            ai.move(alive, view.town_x, view.town_y)
+        end
+        f.help = nil
+    end
+
+    local tribute = 0
     for _, e in ipairs(events or {}) do
         if e.kind == "unit_lost" then
             if category(e.type) == "building" then
@@ -142,6 +157,7 @@ function M.step(view, memory, events)
                 local cols = ai.get(seen, {"x", "y"})
                 if cols ~= nil and cols.x ~= nil and cols.x[1] ~= nil then
                     ai.move(soldiers, cols.x[1], cols.y[1])
+                    f.help = {ids = soldiers, t = now}
                     say(memory, f, "help_land", now)
                 else
                     say(memory, f, "help_none", now)
@@ -150,9 +166,11 @@ function M.step(view, memory, events)
                 say(memory, f, "help_none", now)
             end
         elseif e.kind == "tribute" then
-            local amount = e.amount or 0
-            say(memory, f, amount >= 100 and "tribute_thanks" or "tribute_small", now)
+            tribute = tribute + (e.amount or 0)
         end
+    end
+    if tribute > 0 then
+        say(memory, f, tribute >= 100 and "tribute_thanks" or "tribute_small", now)
     end
 end
 
