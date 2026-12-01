@@ -185,6 +185,9 @@ struct EeWonShell;
 
 extern "C" {
 
+/// Registers the game's shell host (WindowManager.cpp at static initialisation; R6 WON round 52).
+void ee_won_shell_host_register(EeWonShellHostFn host);
+
 /// The C++ shell class of `kind`'s widget.
 EeWonShellBase ee_won_shell_base(EeWonShellKind kind);
 

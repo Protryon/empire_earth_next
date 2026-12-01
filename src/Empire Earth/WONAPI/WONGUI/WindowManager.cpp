@@ -367,52 +367,7 @@ void LobbyDraw3DFrame(Graphics &g, int x, int y, int width, int height, bool dow
 void LobbyDrawFrame(Graphics &g, int x, int y, int width, int height, bool down) { WONMsPaint(g,WONMsPaintOf(EeWonMsPaintKind::Frame,width,height,down?EE_WON_MSPAINT_PRESSED:0,x,y)); }
 }
 
-// ---- BackgroundGrabber.cpp until R6 WON GUI round 39
-// BackgroundGrabber (R6 WON round 37): the Rust grabber (rust/crates/ee_won_gui/src/grabobj.rs) holds the captured image's
-// place, its clip, the flags, the translucent colour and level and the capture's order and runs every method (the
-// capture, the debug window, the tint, putting the background back); this is its host (the component, the Graphics,
-// the background image, the debug window) and the constructor and destructor.
-
-typedef EeWonGrab Gb;
-static_assert(offsetof(BackgroundGrabber, mBGImage) == 0 && sizeof(SmartPtr<NativeImage>) == sizeof(void*) &&
-              offsetof(BackgroundGrabber, mRust) == 2 * sizeof(void*), "grabobj.rs reads the image and its grabber");
-static_assert(ComponentFlag_DebugBG == EE_WON_GRAB_FLAG_DEBUG_BG && ComponentFlag_Translucent == EE_WON_GRAB_FLAG_TRANSLUCENT,
-              "grabobj.rs flags");
-
-// the grabber's calls out, each one of the original's statements (R6 WON round 34: their runs are grabobj.rs's; the
-// component's and the background image's are grabobj.rs's own in the game, R6 WON GUI round 39)
-extern "C" intptr_t ee_won_guicpp_grab_call(void* inMe, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    BackgroundGrabber* t = (BackgroundGrabber*)inMe;
-    Component* comp = (Component*)b;
-    if (op != EeWonGuiOp::Grab)
-        return 0;
-    switch ((Gb)a) {
-    case Gb::DebugExists: return t->mDebugWindow.get() != NULL ? 1 : 0;
-    case Gb::DebugNew: t->mDebugWindow = CreateNativeWindow(); return 0;
-    case Gb::DebugParent: t->mDebugWindow->SetParent(comp->GetRoot()); return 0;
-    case Gb::DebugStyle: t->mDebugWindow->SetStyle(0x40); return 0;
-    case Gb::DebugCreateAt: t->mDebugWindow->Create(WONRectangle(0, 0, (int)c, (int)d)); return 0;
-    case Gb::DebugRemoveAll: t->mDebugWindow->mRoot.get()->RemoveAllChildren(); return 0;
-    case Gb::DebugAddImage: t->mDebugWindow->AddComponent((Component*)ee_won_image_comp_new(t->mBGImage.get(), false)); return 0;
-    case Gb::ScreenRect: comp->GetRoot()->GetRect(*(WONRectangle*)c, false); return 0;
-    case Gb::DebugPos: t->mDebugWindow->SetPosSize((int)c, (int)d, -1, -1); return 0;
-    case Gb::DebugInvalidate: t->mDebugWindow->mRoot.get()->Invalidate(); return 0;
-    default: return 0;
-    }
-}
-
-// Creates a grabber with no captured background and a half-strength translucent tint (the Rust grabber's state)
-BackgroundGrabber::BackgroundGrabber()
-{
-    this->mRust = ee_won_grab_new(this, ee_won_guicpp_grab_call);
-}
-
-// Destroys the grabber: the Rust grabber goes, then the image and the debug window
-BackgroundGrabber::~BackgroundGrabber()
-{
-    ee_won_grab_free(this->mRust);
-}
+// (BackgroundGrabber is grabobj.rs's record, its debug window gamewin.rs's: R6 WON round 52)
 
 // ---- ComponentConfigHost.cpp until R6 WON GUI round 43
 // The component configs (R6 WONLobby round 25): ComponentConfig's readers, look-ups, config map and instructions,
@@ -550,29 +505,12 @@ void WONMenuAddSeparator(Component* m)
 // no links, so no history; a web address is shown as text (the WON servers are gone).
 // R6 WON round 34: the class is the Rust record's (rust/crates/ee_won_gui/src/browserobj.rs: its data, Go, ShowFiles,
 // the page reads, Refresh, Reset, SetPageText, SetScroller, AddedToParent, SetTransparent); this is its host, each op
-// one of the original's statements, and the constructor and destructor.
-typedef EeWonBrowserOp Bo;
-
-extern "C" intptr_t ee_won_guicpp_browser_call(void* inMe, EeWonBrowserOp op, intptr_t a, intptr_t b)
-{
-    BrowserComponent* t = (BrowserComponent*)inMe;
-    Component* s = (Component*)a;
-    switch (op) {
-    case Bo::NewView: t->mHTMLView = (Component*)ee_won_text_area_new(); return 0;
-    case Bo::SameSize: t->Fn2F6140(s, 3, t, 0, 0, 0, 0, 0); return 0; // CLI_SameSize = 3
-    case Bo::NewScrollContainer:
-        return (intptr_t)WONShellNew(EeWonShellKind::MsScrollContainer, (intptr_t)t->mHTMLView.get());
-    // (the scroller, the references and Invalidate are browserobj.rs's: R6 WON GUI round 40; the view's and the
-    // scroller's calls, round 41; the base AddedToParent and the view's background, round 43)
-    default: return 0;
-    }
-    return 0;
-}
-
+// one of the original's statements, and the constructor and destructor; its makings are browserobj.rs's in the game
+// (R6 WON round 52: no host).
 namespace WONAPI {
 // Creates the view: an empty, word-wrapped, read-only text area (the Rust record's constructor)
 // where browserobj.rs reads the view (R6 WON GUI round 41)
-BrowserComponent::BrowserComponent() { this->mRust = ee_won_browser_new(this, ee_won_guicpp_browser_call, sizeof(wchar_t)); ee_won_paint_layer_push(this, EeWonPaintLayer::Browser); }
+BrowserComponent::BrowserComponent() { this->mRust = ee_won_browser_new(this, NULL, sizeof(wchar_t)); ee_won_paint_layer_push(this, EeWonPaintLayer::Browser); }
 BrowserComponent::~BrowserComponent() { ee_won_browser_free(this->mRust); }
 }
 
@@ -619,6 +557,9 @@ extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHo
     }
 }
 
+// the host the Rust objects make widgets through (shell.rs game_new; R6 WON round 52)
+[[maybe_unused]] static const bool sShellHost = (ee_won_shell_host_register(WONAPI::ee_won_guicpp_shell_call), true);
+
 Component* WONAPI::WONShellNew(EeWonShellKind k, intptr_t a, intptr_t b, intptr_t c)
 {
     switch (ee_won_shell_base(k)) {
@@ -641,8 +582,8 @@ int WONAPI::MSMessageBoxMsg(Window* inParent, const GUIString& inTitle, const GU
 }
 
 // ---- ComponentLifetime.cpp until R6 WON GUI round 39, Button.cpp until round 46
-// The Rust component's calls out (compobj.rs EeWonComp) that need the C++ objects: a background grabber's making and
-// deletion, a window's popups, scheme and fonts, a control id set's look-up (the others are gamehost.rs's and
+// The Rust component's calls out (compobj.rs EeWonComp) that need the C++ objects: a window's scheme and fonts, a
+// control id set's look-up (the grabber and the tip popup are gamewin.rs's since R6 WON round 52) (the others are gamehost.rs's and
 // gamewin.rs's in the game). Component's constructor, destructor and fonts are WONLobbyGUI.h's.
 static_assert(ComponentFlag_Invisible == EE_WON_COMP_FLAG_INVISIBLE && ComponentFlag_HasFocus == EE_WON_COMP_FLAG_HAS_FOCUS &&
               ComponentFlag_Disabled == EE_WON_COMP_FLAG_DISABLED && ComponentFlag_GrabBG == EE_WON_COMP_FLAG_GRAB_BG &&
@@ -656,15 +597,6 @@ extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, in
     if (op != EeWonGuiOp::Comp)
         return 0;
     switch ((K)k) {
-    case K::GNew: return (intptr_t)new BackgroundGrabber;
-    case K::GDelete: delete (BackgroundGrabber*)b; return 0;
-    case K::WOpenTip: {
-        const intptr_t* a = (const intptr_t*)c;
-        PopupParams params((Component*)a[0], PopupFlag_StandardTip, (Component*)a[1], (int)a[2], (int)a[3]);
-        w->OpenPopup(params);
-        return 0;
-    }
-    case K::WClosePopup: w->ClosePopup((Component*)c); return 0;
     case K::WScheme: return (intptr_t)w->GetWindowManager()->mColorScheme.get();
     case K::WFontMod: {
         FontDescriptor descriptor = ((Font*)c)->mDescriptor;

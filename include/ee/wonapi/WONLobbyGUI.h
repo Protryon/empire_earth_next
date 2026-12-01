@@ -127,7 +127,6 @@ class ChildLayoutInstructionBase;
 class Container;
 class ComponentConfig;
 class ComponentEvent;
-class BackgroundGrabber;
 class LobbyClient;
 class LobbyPlayer;
 class LobbyClientList;
@@ -269,7 +268,6 @@ public:
     bool Contains(int x,int y) { return this->KCall(EeWonCompCall::Contains,x,y)!=0; } // 0x2f5080: in parent coordinates
     bool Intersects(Component* c) { return this->KCall(EeWonCompCall::Intersects,(intptr_t)c)!=0; }
     Cursor* GetDefaultCursor() { return (Cursor*)this->KCall(EeWonCompCall::DefaultCursor); }
-    BackgroundGrabber* GetGrabBG() { return (BackgroundGrabber*)this->KCall(EeWonCompCall::GrabBG); }
     bool CheckGrabBG() { return this->KCall(EeWonCompCall::CheckGrabBG)!=0; }
     void EnsureOnTopOf(Component* c) { this->KCall(EeWonCompCall::EnsureOnTopOf,(intptr_t)c); }
     void SetDefaultCursor(Cursor* c) { this->KCall(EeWonCompCall::SetDefaultCursor,(intptr_t)c); }
@@ -863,32 +861,11 @@ public:
 
 // the root of the lobby's components (runs the popups and modal dialogs; RTTI WONAPI::RootContainer; its base
 // Container)
-// BackgroundGrabber (0x38 bytes in the original); RootContainer keeps a pointer to it. R6 WON round 37: the Rust grabber
-// (rust/crates/ee_won_gui/src/grabobj.rs) holds the captured image's place, its clip, the flags, the translucent colour and
-// level and the capture's order (the original's static counter), and runs every method; the C++ keeps the background
-// image and the debug window (BackgroundGrabber.cpp is the host). The root container reads it with ee_won_grab_read.
-class BackgroundGrabber {
-public:
-    SmartPtr<NativeImage> mBGImage; //00
-    SmartPtr<Window> mDebugWindow; //28
-    EeWonGrabber* mRust;
-    BackgroundGrabber();
-    ~BackgroundGrabber();
-    void PrePaint(Component* c,Graphics& g) { this->GCall(EeWonGrabCall::PrePaint,(intptr_t)c,(intptr_t)&g); } //336070
-    void Paint(Component* c,Graphics& g) { this->GCall(EeWonGrabCall::Paint,(intptr_t)c,(intptr_t)&g); } //3360f0
-    void SetTranslucentColor(int c,int l) { this->GCall(EeWonGrabCall::SetTranslucentColor,c,l); } //3360d0
-    void Clear() { this->GCall(EeWonGrabCall::Clear); } // 0x336060, clears both flags
-    void SizeChanged(Component* c) { this->GCall(EeWonGrabCall::SizeChanged,(intptr_t)c); } // 0x2fa500 (empty, ret 4)
-    void Invalidate(Component* c) { this->GCall(EeWonGrabCall::Invalidate,(intptr_t)c); } // 0x336680: sets need-put-BG when grabbed
-    bool NeedDrawBG() const { return this->GCall(EeWonGrabCall::NeedDrawBG)!=0; }
-private:
-    BackgroundGrabber(const BackgroundGrabber&);
-    BackgroundGrabber& operator=(const BackgroundGrabber&);
-    intptr_t GCall(EeWonGrabCall c,intptr_t a=0,intptr_t b=0) const { return ee_won_grab_call(this->mRust,c,a,b); }
-};
+// BackgroundGrabber (0x38 bytes in the original; R6 WON round 37 the Rust grabber, grabobj.rs): since R6 WON round 52
+// a Rust record (the background image, the debug window, the Rust grabber) a component's extra data owns; no C++ class.
 // RootContainer (R6 WON round 29): the Rust RootContainer (rust/crates/ee_won_gui/src/rootobj.rs) holds the invalid
-// rectangle, the queued backgrounds (their images held), the cursor's component and the window drag; the virtuals and
-// AddBG are forwarders. The window stays a member (Component::GetRoot reads it). The original's keyboard listener (never
+// rectangle, the queued backgrounds (their images held), the cursor's component and the window drag; the virtuals are
+// forwarders. The window stays a member (Component::GetRoot reads it). The original's keyboard listener (never
 // set), popup set and modal component (never read) are gone, and so are its FindChildAt, ChildInvalidated and
 // MouseEnter, which only called the container's.
 class RootContainer : public Container {
@@ -904,7 +881,6 @@ public:
     ~RootContainer() { ee_won_root_free(this->mRootObj); } // the queued backgrounds' images given back
     // (its overrides of Component's virtuals and of RemoveChild are the Rust root's calls: Component's and the
     // container's entries run them through the container's link to it, R6 WON GUI round 38)
-    void AddBG(BackgroundGrabber* g) { ee_won_root_call(this->mRootObj,EeWonRootCall::AddBG,(intptr_t)g,0,0); } //304510
 
     Window* mWindow;
     EeWonRoot* mRootObj;

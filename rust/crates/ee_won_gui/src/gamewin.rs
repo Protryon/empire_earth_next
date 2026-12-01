@@ -612,6 +612,69 @@ pub(crate) fn wm_win_op(call: EeWonWmWin, window: isize, c: isize, d: isize) -> 
     })
 }
 
+/// A game grabber's debug window and root rectangle (BackgroundGrabber.cpp's host until R6 WON round 52): `image`
+/// the grabber's background image, `slot` its debug window member, `comp` the component.
+///
+/// # Safety
+/// `slot` is a live game grabber's debug window member.
+pub(crate) unsafe fn grab_debug_op(
+    w: crate::grabobj::EeWonGrab,
+    image: isize,
+    slot: *mut isize,
+    comp_: isize,
+    c: isize,
+    d: isize,
+) -> Option<isize> {
+    use crate::compobj::EeWonCompCall as K;
+    use crate::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall as T};
+    use crate::grabobj::EeWonGrab as G;
+    // `comp->GetRoot()`: its window
+    let root = || {
+        // SAFETY: the game's live component; the call re-enters through Component's entry
+        unsafe { crate::compobj::ee_won_comp_call(comp_ as *mut c_void, crate::compobj::host(), K::Root, 0, 0, 0) }
+    };
+    // SAFETY: the contract
+    let dw = unsafe { *slot };
+    Some(match w {
+        G::DebugExists => on(dw),
+        // `mDebugWindow = CreateNativeWindow()`
+        G::DebugNew => {
+            let n = crate::guisplit::new_native_window();
+            if n != 0 {
+                rf(n, true);
+            }
+            // SAFETY: the contract
+            let old = unsafe { std::mem::replace(&mut *slot, n) };
+            if old != 0 {
+                rf(old, false);
+            }
+            0
+        }
+        G::DebugParent => z(win(&parts(dw)?, C::SetParent, root(), 0)),
+        G::DebugStyle => z(win(&parts(dw)?, C::SetField, F::Style as isize, 0x40)),
+        G::DebugCreateAt => {
+            let r = [0i32, 0, c as i32, d as i32];
+            z(plat(&parts(dw)?, P::Create, r.as_ptr() as isize, 0, 0, 0))
+        }
+        G::DebugRemoveAll => {
+            let me = parts(dw)?;
+            // SAFETY: the root's live container
+            z(unsafe {
+                ee_won_ct_call(crate::compmem::get(me.root).ct as *const EeWonContainer, T::RemoveAllChildren, 0, 0, 0)
+            })
+        }
+        // `mDebugWindow->AddComponent(new ImageComponent(mBGImage))`
+        G::DebugAddImage => {
+            let i = crate::compmade::ee_won_image_comp_new(image as *mut c_void, false) as isize;
+            z(win(&parts(dw)?, C::AddComponent, i, 0))
+        }
+        G::ScreenRect => z(plat(&parts(root())?, P::GetRect, c, 0, 0, 0)),
+        G::DebugPos => z(plat(&parts(dw)?, P::SetPosSize, c, d, -1, -1)),
+        G::DebugInvalidate => z(comp(&parts(dw)?, K::Invalidate, 0, 0)),
+        _ => return None,
+    })
+}
+
 /// The platform manager's op on the window `window` (platwm.rs's calls out) when the game binds it.
 pub(crate) fn plat_wm_op(op: EeWonPlatWmOp, window: isize, b: isize, c: isize, d: isize) -> Option<isize> {
     use crate::gamehost::plat;
@@ -844,6 +907,35 @@ pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize
         K::WSubscribe => {
             parts(b)?;
             wm(EeWonWmCall::SubscribeToBroadcast, c, on(d)).map(z)
+        }
+        // a background grabber made and deleted (the C++ BackgroundGrabber until R6 WON round 52: grabobj.rs's record)
+        K::GNew if crate::compobj::is_real_game() => Some(crate::grabobj::game_new()),
+        K::GDelete if crate::compobj::is_real_game() => {
+            // SAFETY: a grabber game_new made (the op's contract)
+            unsafe { crate::grabobj::game_free(b) };
+            Some(0)
+        }
+        // `w->OpenPopup(PopupParams(p[0], PopupFlag_StandardTip, p[1], p[2], p[3]))` with `p` the four words at `c`
+        K::WOpenTip => {
+            parts(b)?;
+            // SAFETY: `c` is four words (the op's contract)
+            let a = unsafe { *(c as *const [isize; 4]) };
+            let p = crate::wmobj::EeWonWmPopup {
+                parent: b,
+                popup: a[0],
+                input: 0,
+                owner: a[1],
+                flags: crate::guienum::EeWonGuiPopupFlags::PopupFlag_StandardTip as i32,
+                x: a[2] as i32,
+                y: a[3] as i32,
+                avoid: crate::guictl::EeWonRect4 { x: 0, y: 0, w: 0, h: 0 },
+            };
+            wm(EeWonWmCall::DoPopup, &p as *const crate::wmobj::EeWonWmPopup as isize, 0).map(z)
+        }
+        // `w->ClosePopup(c)`: the manager's EndPopup
+        K::WClosePopup => {
+            parts(b)?;
+            end_popup(c)
         }
         K::WState | K::WParent | K::WRoot | K::WMouse | K::WKeyMod | K::WDoubleClick => {
             let me = parts(b)?;

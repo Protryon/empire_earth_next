@@ -49,6 +49,26 @@ pub extern "C" fn ee_won_gui_split_register(which: EeWonGuiSplitHost, host: EeWo
     HOSTS[which as usize].store(f, Ordering::Relaxed);
 }
 
+/// `CreateNativeWindow()` in the game: a new `Window` with no reference yet (the window manager's C++ host; 0 without
+/// one).
+pub(crate) fn new_native_window() -> isize {
+    let f = HOSTS[EeWonGuiSplitHost::Wm as usize].load(Ordering::Relaxed);
+    if f == 0 {
+        return 0;
+    }
+    // SAFETY: a value ee_won_gui_split_register stored from an `EeWonGuiHostFn`; the op reads no receiver
+    unsafe {
+        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize, isize) -> isize>(f)(
+            std::ptr::null_mut(),
+            Op::WmNativeWindowNew,
+            0,
+            0,
+            0,
+            0,
+        )
+    }
+}
+
 /// # Safety
 /// `comp` is the C++ component of the host `which`.
 unsafe fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
