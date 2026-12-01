@@ -408,6 +408,59 @@ pub unsafe extern "C" fn ee_cp_pl_destroy(player: u64) {
     }
 }
 
+/// A computer player's memory (player/tech round 11: the class `EEComputerPlayer` is gone; a computer player is an
+/// `EEPlayer` with the records `EeCpFields` and `EeCpObjects` after it, heads.rs `ComputerPlayerHead`), zeroed. The
+/// C++ constructs the `EEPlayer` in it, then calls [`ee_cp_pl_construct`]; [`ee_cp_pl_free`] releases it.
+#[no_mangle]
+pub extern "C" fn ee_cp_pl_alloc() -> *mut c_void {
+    let layout = std::alloc::Layout::new::<crate::world::heads::ComputerPlayerHead>();
+    // SAFETY: a non-zero size
+    let p = unsafe { std::alloc::alloc_zeroed(layout) };
+    if p.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
+    p.cast()
+}
+
+/// The computer player's own part of its construction (was `EEComputerPlayer()`'s): the kind says computer, the
+/// objects as the constructors made them (no placement, the next engine), then `Init`.
+///
+/// # Safety
+/// `player` is from [`ee_cp_pl_alloc`], its `EEPlayer` constructed.
+#[no_mangle]
+pub unsafe extern "C" fn ee_cp_pl_construct(player: u64) {
+    // SAFETY: the caller's contract
+    unsafe {
+        (*(player as usize as *mut crate::units::player_kind::EeUnitsPlayerKind)).mKind =
+            crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+        *crate::cp::objects::objects_of(player) = crate::cp::objects::EeCpObjects::default();
+        ee_cp_pl_init(player);
+    }
+}
+
+/// A computer player's `EeCpFields` (the C++ reads its members in place).
+#[no_mangle]
+pub extern "C" fn ee_cp_pl_fields(player: u64) -> *mut EeCpFields {
+    crate::cp::fields::fields_of(player)
+}
+
+/// A computer player's `EeCpObjects` (the C++ reads its members in place).
+#[no_mangle]
+pub extern "C" fn ee_cp_pl_objects(player: u64) -> *mut crate::cp::objects::EeCpObjects {
+    crate::cp::objects::objects_of(player)
+}
+
+/// Releases a computer player's memory (the C++ has run `ee_cp_pl_destroy` and the `EEPlayer` destructor).
+///
+/// # Safety
+/// `player` is from [`ee_cp_pl_alloc`], not used after.
+#[no_mangle]
+pub unsafe extern "C" fn ee_cp_pl_free(player: *mut c_void) {
+    let layout = std::alloc::Layout::new::<crate::world::heads::ComputerPlayerHead>();
+    // SAFETY: the caller's contract: ee_cp_pl_alloc's block of this layout
+    unsafe { std::alloc::dealloc(player.cast(), layout) };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The small members
 

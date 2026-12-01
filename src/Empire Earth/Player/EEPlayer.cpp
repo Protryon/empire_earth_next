@@ -1,7 +1,9 @@
 // C:\EEX\Empire Earth\Player\EEPlayer.cpp (__FILE__ 0x165cfa). The player: 0x161825..0x16d346 (the class static keys'
 // init chains first, then EEWUnitsOffMapInfo, EEPlayer in definition order, the selected-group and functor helpers it
 // defines, and its template COMDATs). Unit flags: the exe's module set. Data: the vtable 0x4429e0.
+#include <new>
 #include <windows.h>
+#include "rust/sim/cp.h"
 #include "rust/game/gamecpp.h"
 #include "platform/PlatSim.h"
 
@@ -22,12 +24,10 @@
 #include "lle/UResourceFile.h"
 #include "ee/EETown.h"
 #include "ee/EESaveGameFiles.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EECivPowersManager.h"
 #include "lle/NEMessage.h"
 #include "ee/EEAirTrafficControl.h"
-#include "ee/EEHerd.h"
 #include "ee/EECPBehavior.h"          // the computer player's host (ee_cp_player_host)
 #include "ee/EEAEManager.h"
 #include "ee/EEUnitSetManager.h"
@@ -64,13 +64,6 @@ static EEComplexUnit* EEPlayerUnitAt(int64_t inUnit)
 
 // the hosts' objects (player_rest.rs, player_split_more.rs): a town, a herd, a point packed (x high)
 static EETown* EEPlayerTownAt(uint64_t inTown) { return reinterpret_cast<EETown*>(static_cast<uintptr_t>(inTown)); }
-static EEHerd* EEPlayerHerdAt(uint64_t inHerd) { return reinterpret_cast<EEHerd*>(static_cast<uintptr_t>(inHerd)); }
-// Returns whether a unit is a placed animal or fish of a known animal type (was EEHerd.cpp's)
-bool EEHerd::IsAnimalOnMap(EEUnit* inUnit)
-{
-    return (inUnit->mUnitClass->mFamily == kUnitFamilyAnimal || inUnit->mUnitClass->mFamily == kUnitFamilyFish) &&
-        EEAnimal::Find(inUnit->mUnitClass->mUnitType) && inUnit->mTileX != -10000 && inUnit->mTileY != -10000;
-}
 
 // The animal table's reads the herd asks (ee_sim::cp herd_world.rs EE_CP_ANIMAL_*; the table is C++)
 extern "C" uint64_t ee_cp_animal_host(int32_t inOp, uint64_t inValue)
@@ -81,7 +74,7 @@ extern "C" uint64_t ee_cp_animal_host(int32_t inOp, uint64_t inValue)
     case EE_CP_ANIMAL_FIELDS: return (uint64_t)(uintptr_t)static_cast<EeDataAnimalFields*>(theAnimal);
     case EE_CP_ANIMAL_MEDIA: return (uint64_t)(uintptr_t)theAnimal->mMedia;
     case EE_CP_ANIMAL_CLASS: return (uint64_t)(uintptr_t)theAnimal->GetUnitClass();
-    case EE_CP_ANIMAL_ON_MAP: return EEHerd::IsAnimalOnMap(reinterpret_cast<EEUnit*>((uintptr_t)inValue)) ? 1 : 0;
+    case EE_CP_ANIMAL_FIND: return (uint64_t)(uintptr_t)EEAnimal::Find((long)(int64_t)inValue);
     }
     return 0;
 }
@@ -90,13 +83,14 @@ extern "C" uint64_t ee_cp_animal_host(int32_t inOp, uint64_t inValue)
 long EEApplyCivilizationFile(UString& ioName, EEPlayer* inPlayer);
 static_assert(sizeof(EeCpBehavior) == sizeof(EECPBehavior), "ee_sim::cp::init reads gCPBehaviors as EeCpBehavior");
 
+extern bool gDeferComputerPlayerRestore;   // (ee_game gamecpp globals.rs: true while EEWorld::CreatePlayers repairs a loaded game's players)
 // The computer player's, the placement's and the centres' operations whose callee is C++ (ee_sim::cp player_world.rs
 // answers the others; were EEComputerPlayer.cpp's three hosts): the civilization file, EEPlayer's own load and save,
 // the map
 extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp, uint64_t inA, uint64_t inB,
     EeCpPlaceIo* io)
 {
-    EEComputerPlayer* thePlayer = static_cast<EEComputerPlayer*>(reinterpret_cast<EEPlayer*>((uintptr_t)inContext->player));
+    EEPlayer* thePlayer = reinterpret_cast<EEPlayer*>((uintptr_t)inContext->player);
     const int64_t* v = io->v;
     switch (inOp) {
     case EE_CP_PLAYER_CIV_APPLY: { UString theName((const char*)(uintptr_t)inA); int64_t r = EEApplyCivilizationFile(theName, thePlayer); thePlayer->mCivilizationFile = theName; return r; }
@@ -177,8 +171,6 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     case EE_UNITS_PLAYER_X_STRING: gResource->GetString((long)a[0], *reinterpret_cast<UWideString*>(a[1]));
         return 0;
     // the towns and herds (ee_units player_areas.rs): list a[0] (0 the towns, 1 the herds), the areas and units by address
-    case EE_UNITS_PLAYER_HERD_ANIMAL: return EEHerd::IsAnimalOnMap(theUnit);
-    case EE_UNITS_PLAYER_AREA_TILES: return a[0] == 0 ? reinterpret_cast<EETown*>(a[1])->GetNumTiles() : reinterpret_cast<EEHerd*>(a[1])->GetNumTiles();
     case EE_UNITS_PLAYER_TOWN_CONTAINS: return reinterpret_cast<EETown*>(a[0])->Contains(U2DPoint<long>((long)a[1], (long)a[2]));
     // the world lane, round 2: the compound operations' statements (ee_units player_split_more.rs)
     case EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS: return (int64_t)(uintptr_t)EEPlayerPtr<EEUnitClass>(a[0])->mImprovements;
@@ -189,10 +181,7 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     case EE_UNITS_PLAYER_X_VARIANT_FACTOR: io->f[0] = gWorld.GetGameVariant()->GetFactor((long)a[0]);
         return 0;
     case EE_UNITS_PLAYER_X_TOWN_NEW: return (int64_t)(uintptr_t)new EETown(thePlayer, ++gWorld.mTownIDCounter);
-    case EE_UNITS_PLAYER_X_HERD_NEW: return (int64_t)(uintptr_t)new EEHerd(thePlayer, theComplex->mUnitClass->mAnimalID, ++gWorld.mHerdIDCounter);
     case EE_UNITS_PLAYER_X_TOWN_DELETE: delete EEPlayerTownAt(a[0]);
-        return 0;
-    case EE_UNITS_PLAYER_X_HERD_DELETE: delete EEPlayerHerdAt(a[0]);
         return 0;
     case EE_UNITS_PLAYER_X_PATROL_GOAL: return (int64_t)(uintptr_t)EEPatrolGoalCast(theComplex->mGoalState);
     case EE_UNITS_PLAYER_X_GOAL_PATROL_GROUP: return (int64_t)(uintptr_t)EEPlayerPtr<EEUGRust>(a[0])->GetPatrolGroup();
@@ -278,10 +267,6 @@ long EEPlayer::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, 
 }
 
 
-int32_t EESaveFilePrimitive(void* inFile, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
-{
-    return ee_units_save_primitive(&(*static_cast<FSFile*>(inFile)), inOp, io);
-}
 
 static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
 {
@@ -296,14 +281,9 @@ static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inI
     // the load
     case EE_UNITS_PLAYER_SAVE_X_DUMMY_DELETE: delete theContext.mDummyUpgrade;
         return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_X_HERD_NEW: io->i = (int64_t)(uintptr_t)new EEHerd;   // (the Rust stores it: player_save.rs)
-        return kErrorOK;
-    case EE_UNITS_PLAYER_SAVE_X_HERD_LOAD: return EEPlayerHerdAt(io->i)->Load(theMajor, theMinor, theFile);
     // the save
     case EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE:
         return thePlayer->mUnitClassUpgrades[inIndex]->Save(theMajor, theMinor, theFile);
-    case EE_UNITS_PLAYER_SAVE_HERD_SAVE:
-        return EEPlayerHerdAt(io->i)->Save(theMajor, theMinor, theFile);
     // the compound operations' statements (ee_units player_save_split.rs)
     case EE_UNITS_PLAYER_SAVE_X_DUMMY_CLEAR: theContext.mDummyUpgrade = NULL;
         return kErrorOK;
@@ -532,8 +512,6 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_UNLOAD_CLASS_MEDIA: thePlayer->UnloadUnitClassMedia((long)inB);
         return 0;
     case EE_UNITS_PLAYER_BODY_CLASS_NAME: return (int64_t)(uintptr_t)(const char*)gUnitClassTable[(size_t)inB]->mName;
-    case EE_UNITS_PLAYER_BODY_HERD_DELETE: delete EEPlayerHerdAt(inA);
-        return 0;
     case EE_UNITS_PLAYER_BODY_DUMP_HEADER: fprintf(*EEPlayerPtr<FSFileSpec>(inA), "Media Information For Player %ld, The Players Name is %s\n\n", thePlayer->mPlayerID, (const char*)thePlayer->mName);
         return 0;
     case EE_UNITS_PLAYER_BODY_DUMP_COUNT: EEPlayerPtr<EEUnitStats>(inB)->DumpMediaCount(*EEPlayerPtr<FSFileSpec>(inA));
@@ -720,7 +698,7 @@ EEPlayerStatistics& EEPlayerStatistics::operator=(const EEPlayerStatistics& inSt
 EEPlayer::EEPlayer() : EeUnitsPlayerObjects()
 { ee_units_player_set_host(&EEPlayerHost); ee_rts_player_reset(this); ee_units_player_body(this, EE_UNITS_PLAYER_DO_CONSTRUCT, 0, 0, 0, 0.0f); }
 
-static_assert(!std::is_polymorphic<EEPlayer>::value && !std::is_polymorphic<EEComputerPlayer>::value,
+static_assert(!std::is_polymorphic<EEPlayer>::value,
               "player/tech round 9: the players have no vtable (the kind is a record)");
 static_assert(offsetof(EEPlayer, mKind) == 0, "ee_sim units player_kind.rs reads the kind at offset 0");
 
@@ -746,10 +724,24 @@ EEPlayer* EEPlayer::NewHuman(const UWideString& inName, unsigned long inPlayerID
 // (the original's virtual destructor)
 void EEPlayer::Delete(EEPlayer* inPlayer)
 {
-    if (inPlayer != NULL && inPlayer->mKind == EeUnitsPlayerKindTag::Computer)
-        delete static_cast<EEComputerPlayer*>(inPlayer);
-    else
+    if (inPlayer != NULL && inPlayer->mKind == EeUnitsPlayerKindTag::Computer) {
+        ee_cp_pl_destroy((uint64_t)(uintptr_t)inPlayer);
+        inPlayer->mKind = EeUnitsPlayerKindTag::Plain;
+        inPlayer->~EEPlayer();
+        ee_cp_pl_free(inPlayer);
+    } else {
         delete inPlayer;
+    }
+}
+
+// A computer player (player/tech round 11: was the class EEComputerPlayer, 0x2d03d/0x2cf7e): an EEPlayer in Rust's
+// memory with the computer player's records after it (ee_sim heads.rs ComputerPlayerHead), made by Rust's construct
+EEPlayer* EEPlayer::NewComputer(const UWideString* inName, unsigned long inPlayerID)
+{
+    void* theMemory = ee_cp_pl_alloc();
+    EEPlayer* thePlayer = inName != NULL ? new (theMemory) EEPlayer(*inName, inPlayerID) : new (theMemory) EEPlayer;
+    ee_cp_pl_construct((uint64_t)(uintptr_t)thePlayer);
+    return thePlayer;
 }
 
 EEPlayer::EEPlayer(const UWideString& inName, unsigned long inPlayerID)

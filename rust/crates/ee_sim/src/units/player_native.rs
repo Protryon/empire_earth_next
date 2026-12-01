@@ -47,7 +47,7 @@ use ee_data::world_constants::EEWorldConstant as W;
 /// `x` a live town or herd; the manager's record registered.
 unsafe fn area_op(x: u64, herd: bool, what: u8) {
     let l = layout();
-    let area = x as usize + if herd { l.herd_area } else { l.town_area } as usize;
+    let area = x as usize + if herd { 0 } else { l.town_area } as usize;
     let r = crate::astar::world_view::cm_ptr();
     // SAFETY: the caller's contract; an EEAIArea is its record (it has no vtable)
     unsafe {
@@ -352,6 +352,9 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 let (t, area, f) = town_parts(a);
                 crate::cp::town_game::ee_cp_town_refresh_patrol_group(t, area, f);
             }
+            // `delete` of herd `a` (player/tech round 11: a Rust object, cp herd_game.rs)
+            #[cfg(not(test))]
+            crate::units::player_rest::EE_UNITS_PLAYER_BODY_HERD_DELETE => crate::cp::herd_game::delete_herd(a),
             EE_UNITS_PLAYER_BODY_HERD_REPAIR => {
                 crate::cp::herd_game::ee_cp_herd_repair_pointers(
                     a as usize as *mut c_void,
@@ -1071,6 +1074,31 @@ pub unsafe fn player(
                 let (t, ar, f) = town_parts(a0 as u64);
                 crate::cp::town_game::ee_cp_town_remove_unit(t, ar, f, io.i[1] as u64);
                 return Some(0);
+            }
+            // a new herd of the unit's animal (the world's next herd id), a herd deleted, an area's tile count (a[0] 0 a
+            // town), whether a unit is a placed animal (player/tech round 11: the herd is a Rust object)
+            #[cfg(not(test))]
+            crate::units::player_split_more::EE_UNITS_PLAYER_X_HERD_NEW => {
+                let animal = (*crate::units::rec::class(a0 as u64)).mAnimalID;
+                let l = layout();
+                let w = (l.world_address as usize + l.world_fields as usize) as *mut crate::records::EeWorldFields;
+                (*w).mHerdIDCounter = (*w).mHerdIDCounter.wrapping_add(1);
+                return Some(crate::cp::herd_game::new_herd(pv as u64, animal, (*w).mHerdIDCounter) as i64);
+            }
+            #[cfg(not(test))]
+            crate::units::player_split_more::EE_UNITS_PLAYER_X_HERD_DELETE => {
+                crate::cp::herd_game::delete_herd(a0 as u64);
+                return Some(0);
+            }
+            #[cfg(not(test))]
+            crate::units::player_areas::EE_UNITS_PLAYER_AREA_TILES => {
+                let area = io.i[1] as usize + if a0 == 0 { layout().town_area as usize } else { 0 };
+                let tiles = (*(area as *const crate::astar::objects::EeAStarAreaObj)).tiles;
+                return Some(ee_base::sparse::ee_sparse_size(tiles) as c_long as i64);
+            }
+            #[cfg(not(test))]
+            crate::units::player_areas::EE_UNITS_PLAYER_HERD_ANIMAL => {
+                return Some(i64::from(crate::cp::herd_world::ee_cp_is_animal_on_map(a0 as u64)));
             }
             EE_UNITS_PLAYER_X_HERD_REMOVE_UNIT => {
                 let h = a0 as u64;

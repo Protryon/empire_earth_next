@@ -12,7 +12,6 @@
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEMedia.h"
 #include "ee/EEGraphicEffect.h"
@@ -31,7 +30,6 @@
 #include "ee/EEAIRectangleArea.h"
 #include "ee/EEAIPathSector.h"
 #include "ee/EEAIPathSubSector.h"
-#include "ee/EEHerd.h"
 #include "ee/EEFormation.h"
 #include "ee/EETown.h"
 #include "ee/EECPPlacement.h"
@@ -69,7 +67,6 @@ static_assert(sizeof(std::vector<EEComplexUnit*>) == 3 * sizeof(void*), "a vecto
 static_assert(sizeof(U2DPoint<long>) == 2 * sizeof(long), "a tile point is two longs");
 static_assert(sizeof(EEEffectHandle) == 4, "an effect handle is its uint32_t");
 static_assert(sizeof(EEUnitVectorItem) == sizeof(void*), "a goal queue container is its Rust queue's pointer");
-static_assert(sizeof(((EEHerd*)0)->mID) == 2, "a herd's id is an unsigned short");
 
 namespace {
 
@@ -86,8 +83,7 @@ void EEWorldLayoutRegister()
     // a handle is the first base's address: RTSUnit, RTSPlayer at offset 0 (a tile and its unit nodes have no base)
     if (EERecordBaseOffset<EEUnit, RTSUnit>() != 0 || EERecordBaseOffset<EEComplexUnit, RTSUnit>() != 0
         || EERecordBaseOffset<EEPlayer, RTSPlayer>() != 0
-        || EERecordBaseOffset<EESelectedGroup, EEGroup>() != 0
-        || EERecordBaseOffset<EEComputerPlayer, EEPlayer>() != 0)
+        || EERecordBaseOffset<EESelectedGroup, EEGroup>() != 0)
         Fail("a first base is not at offset 0");
     // EECPPlacement is its Rust record (cp placement.rs EeCpPlacementObj: Rust reads its members by their offsets)
     static_assert(std::is_standard_layout<EECPPlacement>::value && sizeof(EECPPlacement) == sizeof(EeCpPlacementObj), "EECPPlacement is EeCpPlacementObj");
@@ -112,8 +108,6 @@ void EEWorldLayoutRegister()
         EeRecordBase{"EEPlayer", "EeUnitsPlayerStatistics", offsetof(EEPlayer, mSavedGroups)},
         EeRecordBase{"EEPlayer", "EeUnitsPlayerEventList", offsetof(EEPlayer, mEvents)},
         EeRecordBase{"EEPlayer", "(size)", sizeof(EEPlayer)},
-        EE_RECORD_BASE(EEComputerPlayer, EeCpFields),
-        EE_RECORD_BASE(EEComputerPlayer, EeCpObjects),
         EE_RECORD_BASE(EEMap, EeUnitsRtsMapFields),
         EE_RECORD_BASE(EEMap, EeUnitsMapFields),
         EE_RECORD_BASE(EEMap, EeMapObjects),
@@ -217,9 +211,7 @@ void EEWorldLayoutRegister()
     static_assert(offsetof(EEFormation, mCenter) - offsetof(EEFormation, mOrientation) == 64 && offsetof(EEFormation, mHeading) - offsetof(EEFormation, mOrientation) == 76
                   && offsetof(EEFormation, mType) - offsetof(EEFormation, mOrientation) == 80 && offsetof(EEFormation, mB5C) - offsetof(EEFormation, mType) == sizeof(long)
                   && offsetof(EEFormation, mMinRadius) - offsetof(EEFormation, mB5C) == 4, "EeFormationFields");
-    theLayout.herd_fields = EERecordBaseOffset<EEHerd, EeHerdFields>();
     theLayout.town_area = EERecordBaseOffset<EETown, EEAIArea>();
-    theLayout.herd_area = EERecordBaseOffset<EEHerd, EEAIArea>();
     theLayout.music_fields = EERecordBaseOffset<EEMusicObject, EeDataMusicFields>();   // game core 24
     static_assert(sizeof(((EEUnitClassImprovement*)0)->mLevels) == 16 * sizeof(int32_t), "sixteen int32_t levels");
     theLayout.upgrade_levels = offsetof(EEUnitClassUpgrade, mImprovement) + offsetof(EEUnitClassImprovement, mLevels);

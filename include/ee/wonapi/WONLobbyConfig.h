@@ -14,32 +14,33 @@ namespace WONAPI {
 // the pushback and define scopes, the parent, the texts, the flags; ConfigParser.cpp and ConfigToken.cpp are
 // deleted): these are the inline forwards the game calls, which throw the reader's failures as the original did. The
 // rest (the token reads, the saved position, the define scopes, ...) only the drivers call: R6 WON lobby and network
-// round 38 moved them to tests/won/won_cfgparser_methods.inl (won_cfgparser_driver.h).
+// round 38 moved them to tests/won/won_cfgparser_methods.inl (won_cfgparser_driver.h). R6 WON lobby and network
+// round 46: the class is a view, `this` the Rust parser (New and Free make and free one), so cfgobject.rs makes its
+// include parsers itself.
 class ConfigParser {
 private:
+    ConfigParser();
+    ~ConfigParser();
     ConfigParser(const ConfigParser&);
     ConfigParser& operator=(const ConfigParser&);
     static void Take(void* c, const uint8_t* b, size_t n) { static_cast<std::string*>(c)->assign((const char*)b, n); }
     static const uint8_t* B(const std::string& s) { return (const uint8_t*)s.data(); }
-    EeWonCfgParser* mObj;
-    std::string mAbortCopy; // GetAbortReason's answer
 public:
-    EeWonCfgParser* Obj() { return this->mObj; } // the Rust parser (ConfigObject's host)
-    ConfigParser() : mObj(ee_won_cfgp_new()) {}
-    ~ConfigParser() { ee_won_cfgp_free(this->mObj); }
+    EeWonCfgParser* Obj() const { return reinterpret_cast<EeWonCfgParser*>(const_cast<ConfigParser*>(this)); } // the Rust parser
+    static ConfigParser* New() { return reinterpret_cast<ConfigParser*>(ee_won_cfgp_new()); }
+    static void Free(ConfigParser* p) { ee_won_cfgp_free(p->Obj()); }
     // the process-wide line count (0x966b54) is ee_won's (rust/crates/ee_won_net/src/config.rs)
     static void ResetLineCount() { ee_won_config_reset_line_count(); }
     static int GetLineCount() { return ee_won_config_line_count(); }
-    void SetError(const std::string& e, bool a) { ee_won_cfgp_set_error(this->mObj, B(e), e.length(), a); }
-    void AddWarning(const std::string& w) { ee_won_cfgp_add_warning(this->mObj, B(w), w.length()); }
-    const std::string& GetAbortReason()
-    { this->mAbortCopy.erase(); ee_won_cfgp_abort_reason(this->mObj, Take, &this->mAbortCopy); return this->mAbortCopy; }
-    void SetWarningsAsErrors(bool on) { ee_won_cfgp_set_field(this->mObj, EeWonCfgpField::WarningsAsErrors, on); }
+    void SetError(const std::string& e, bool a) { ee_won_cfgp_set_error(this->Obj(), B(e), e.length(), a); }
+    void AddWarning(const std::string& w) { ee_won_cfgp_add_warning(this->Obj(), B(w), w.length()); }
+    std::string GetAbortReason() { std::string s; ee_won_cfgp_abort_reason(this->Obj(), Take, &s); return s; }
+    void SetWarningsAsErrors(bool on) { ee_won_cfgp_set_field(this->Obj(), EeWonCfgpField::WarningsAsErrors, on); }
     bool OpenFile(const std::string& p)
-    { int32_t s = 0; bool r = ee_won_cfgp_open_file(this->mObj, B(p), p.length(), &s); FileReaderCheck(s); return r; }
-    void CloseFile() { ee_won_cfgp_close_file(this->mObj); }
+    { int32_t s = 0; bool r = ee_won_cfgp_open_file(this->Obj(), B(p), p.length(), &s); FileReaderCheck(s); return r; }
+    void CloseFile() { ee_won_cfgp_close_file(this->Obj()); }
     bool AddDefine(const std::string& n, const std::string& v, bool r)
-    { return ee_won_cfgp_add_define(this->mObj, B(n), n.length(), B(v), v.length(), r); }
+    { return ee_won_cfgp_add_define(this->Obj(), B(n), n.length(), B(v), v.length(), r); }
 #ifdef EE_WON_CFGPARSER_DRIVER
 #include "won_cfgparser_methods.inl" // the methods only the drivers call (tests/won)
 #endif
@@ -96,7 +97,9 @@ public:
 extern SmartPtr<WONLobbyPrv> gLobbyData;     // 0x96630c (an intrusive SmartPtr)
 // LobbyConfig::mDefaultFileName is 0x966310; declared in WONLobbyGUI.h.
 
-// ---- ConfigObject's host (ee_won cfgobject.rs EeWonCfgoOp; AsyncOp.cpp's until R6 WON lobby and network round 44)
+// ---- ConfigObject's host (ee_won cfgobject.rs EeWonCfgoOp; AsyncOp.cpp's until R6 WON lobby and network round 44):
+// the members, new ConfigObject, the exception records and the hooks (the references, the factories, the group
+// pointers and the values are cfgobject.rs's own since round 46)
 static_assert(sizeof(StringParser) == sizeof(EeWonCfgStringParser), "the Rust view of a StringParser");
 static_assert(offsetof(StringParser, mPos) == offsetof(EeWonCfgStringParser, pos), "the cursor");
 static_assert(offsetof(StringParser, mWide) == offsetof(EeWonCfgStringParser, wide), "the unit flag");
@@ -112,29 +115,12 @@ inline intptr_t ConfigObject::Host(EeWonCfgoOp op, void* o, intptr_t a, intptr_t
 {
     typedef EeWonCfgoOp Op;
     ConfigObject* obj = static_cast<ConfigObject*>(o);
-    EeWonCfgVal* v = static_cast<EeWonCfgVal*>(o);
-    typedef EeWonCfgValCall VC;
     CfgExc* e = static_cast<CfgExc*>(x);
     switch (op) {
-    case Op::ObjAddRef: obj->AddRef(); return 0;
-    case Op::ObjRelease: obj->Release(); return 0;
     case Op::ObjNew: return (intptr_t)new ConfigObject;
-    case Op::ObjFactory: return (intptr_t)((ConfigObjectFactory)a)();
     case Op::ObjRust: return (intptr_t)obj->mObj;
     case Op::ObjSetParent: obj->mParent = (ConfigObject*)a; return 0;
     case Op::ObjSetName: (a ? obj->mBaseName : obj->mName).assign((const char*)b, (size_t)c); return 0;
-    case Op::ValAddRef: ee_won_cfgval_call(v, VC::AddRef, 0, 0); return 0;
-    case Op::ValRelease: ee_won_cfgval_call(v, VC::Release, 0, 0); return 0;
-    case Op::ValInit: ee_won_cfgval_call(v, VC::Init, 0, 0); return 0;
-    case Op::ValRead: return ee_won_cfgval_call(v, VC::Read, a, 0);
-    case Op::ValWrite: ee_won_cfgval_call(v, VC::Write, a, b); return 0;
-    case Op::ValCopy: ee_won_cfgval_call(v, VC::Copy, a, 0); return 0;
-    case Op::ValIsDefault: return ee_won_cfgval_call(v, VC::IsDefault, 0, 0);
-    case Op::ValSetDefault: ee_won_cfgval_call(v, VC::SetDefault, a, 0); return 0;
-    case Op::GroupSet: *(SmartPtr<ConfigObject>*)a = (ConfigObject*)b; return 0;
-    case Op::ParserNew: return (intptr_t)new ConfigParser;
-    case Op::ParserFree: delete (ConfigParser*)a; return 0;
-    case Op::ParserRust: return (intptr_t)((ConfigParser*)a)->Obj();
     case Op::SetExc: e->mKind = (int)a; e->mFlag = b != 0; e->mText.assign((const char*)c, (size_t)d); return 0;
     case Op::TakeExc: {
         ((EeWonByteSink)a)((void*)b, B(e->mText), e->mText.length());

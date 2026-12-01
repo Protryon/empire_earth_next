@@ -119,8 +119,8 @@ impl Default for PlayerHead {
 pub const PLAYER_SIZE: usize = std::mem::size_of::<PlayerHead>();
 
 ee_base::record_head! {
-    /// `EEComputerPlayer : EEPlayer, EeCpFields, EeCpObjects` (player/tech round 8: its records' offsets are
-    /// constants, no layout entry).
+    /// A computer player: an `EEPlayer`, then `EeCpFields` and `EeCpObjects` (player/tech round 8: its records'
+    /// offsets are constants, no layout entry; round 11: no C++ class, cp player_game.rs `ee_cp_pl_alloc` makes it).
     pub struct ComputerPlayerHead for "EEComputerPlayer" {
         head { player: PlayerHead }
         records { fields: EeCpFields, objects: EeCpObjects }
@@ -237,7 +237,6 @@ pub const HEADS: &[&[RecordBase]] = &[
     UnitClassUpgradeHead::BASES,
     PlayerHead::BASES,
     &[RecordBase { class: "EEPlayer", record: "(size)", offset: PLAYER_SIZE }],
-    ComputerPlayerHead::BASES,
     MapHead::BASES,
     TechNodeHead::BASES,
     TechTreeHead::BASES,

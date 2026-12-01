@@ -7,6 +7,7 @@
 #include "ee/wonapi/WONLobbyConfig.h"
 #include "won_cfgvalue_orig.h"
 #include "rust/won_net/configobj.h"
+#include "won_parser_box.h" // a stack ConfigParser (the game's is a view)
 namespace WONAPI {
 class OrigConfigObject;
 typedef OrigConfigObject* (*OrigConfigObjectFactory)();
@@ -305,7 +306,7 @@ bool OrigConfigObject::IncludeFile(ConfigParser& parser,const std::string& path,
     std::string file,base=parser.GetFilePath();
     ee_won_cfg_include_path(orig_cfgo::CfgBytes(path),path.length(),parser.GetIgnorePathOnIncludeFile(),orig_cfgo::CfgBytes(base),
                             base.length(),orig_cfgo::CfgSink,&file);
-    ConfigParser included;
+    WON_STACK_PARSER(included);
     included.SetParent(&parser);
     if(included.OpenFile(file)) {
         bool result=this->ParseGroup(included,false,false,false,true);

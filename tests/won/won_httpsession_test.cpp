@@ -5,7 +5,7 @@
 // with rust/crates/ee_won_net/src/golden_httpsession.txt (recorded over HTTPEngine.cpp's hooks before they were answered
 // in Rust: ee_won httpcpp.rs). Waits are on events (pumped until a completion ran), with time limits. `--print`
 // prints the lines instead, `--trace` each line as it is logged. The exit code is the number of failures.
-// R6 WON round 34: the session and its connections are WonRustRef objects (rustref.rs) over the same Rust state; this
+// R6 WON round 34: the session and its connections are Rust-made references (rustref.rs) over the same Rust state; this
 // golden is their check against HTTPEngine.cpp as it was. EE_W34_MUTATE=1 (no kill) or 2 (a get added twice) must fail.
 #include <windows.h>
 #include <stdio.h>
@@ -141,7 +141,7 @@ int main(int argc, char** argv)
         sPortText = N(sListener->GetLocalPort());
         string aHost = "127.0.0.1:" + sPortText;
 
-        SmartPtr<HTTPSession> aSession = HttpSessionNew();
+        SmartPtr<RefCount> aSession = HttpSessionNew();
         Log("session ops " + N(HttpSessionNumOps(aSession.get())));
 
         // a get on a new connection: prepared, sent, its keep-alive reply read
