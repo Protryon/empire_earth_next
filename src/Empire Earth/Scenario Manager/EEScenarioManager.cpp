@@ -176,18 +176,6 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     return 0;
 }
 
-int32_t EESMManagerIO(EESMStream* inStream, uint32_t inOp, uint32_t inSlot, unsigned long inIndex, void* ioValue)
-{
-    EEScenarioManager* theManager = inStream->mManager;
-    FSFile& theFile = *inStream->mFile;
-    switch (inOp) {   // the manager's own (manager_compose.rs element_load, messages), its media strings
-    case EE_SCENARIO_IO_MEDIA: return ee_scenario_en_media_io(&theManager->mMediaStrings, &theFile, false);
-    case EE_SCENARIO_IO_MEDIA_SAVE: return ee_scenario_en_media_io(&theManager->mMediaStrings, &theFile, true);
-    case EE_SCENARIO_IO_LOADING_SCENARIO: return GetIsLoadingScenario();
-    }
-    return 0;
-}
-
 // ------------------------------------------------------------------------------------------------ the lists
 // The editor's list operations, the name lists and the id searches are ee_scenario lists.rs (with the index upkeep
 // each change makes: the Renumber/Remap broadcasts over every element, the elements' own and EERemapID); the vectors
@@ -354,12 +342,6 @@ EEUnit* SMEUnitOf(int64_t inHandle) { return (EEUnit*)(intptr_t)inHandle; }
 extern "C" int64_t ee_scenariocpp_world_class(void*, uint32_t inOp, const int64_t* a)
 {
     switch (inOp) {
-    case EE_SCENARIO_WK_SET_RANGE:
-        SMEUpgradeOf(a[0])->SetRange(ee_scenario_bits_f32(a[1]));
-        return 0;
-    case EE_SCENARIO_WK_SET_VELOCITY:
-        SMEUpgradeOf(a[0])->SetMaxVelocity(ee_scenario_bits_f32(a[1]));
-        return 0;
     case EE_SCENARIO_WK_HERDS_CLEAR:
         sSMEHerds.clear();
         return 0;
@@ -713,7 +695,6 @@ extern "C" int64_t ee_scenariocpp_host_world(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WORLD_GOAL_LOAD_TILE: return SMEPackTile(inRun->mGoal->GetLoadUnitTile());
     case EE_SCENARIO_WORLD_REJECTED_COUNT: return (int64_t)inRun->mRejected.size();
     case EE_SCENARIO_WORLD_UPDATE_ACTIVE: ee_gamecpp_world_update_active(); return 0;
-    case EE_SCENARIO_WORLD_DIALOG_IDLE: return !gWorld.mScenarioManager->mIsShowingDialog && gWorld.mScenarioManager->mMessages.mCount == 0;
 
     case EE_SCENARIO_WORLD_SET_DELETABLE: SMEComplex(a[0])->SetIsDeletable(a[1] != 0); return 0;
     case EE_SCENARIO_WORLD_SET_COMMANDABLE: SMEComplex(a[0])->SetIsCommandable(a[1] != 0); return 0;
@@ -884,9 +865,9 @@ extern "C" int32_t ee_scenariocpp_stream_io(EESMStream* theStream, uint32_t inOp
     case EE_SCENARIO_IO_WRITE_BOOL: return (int32_t)theFile.Write(*static_cast<const bool*>(ioValue));
     case EE_SCENARIO_IO_LOAD_STRING: return (int32_t)theStream->mStrings[inSlot]->Load(theFile);
     case EE_SCENARIO_IO_SAVE_STRING: return (int32_t)theStream->mStrings[inSlot]->Save(theFile);
+    case EE_SCENARIO_IO_LOADING_SCENARIO: return GetIsLoadingScenario();   // the manager's load (manager_compose.rs)
     }
-    // the manager's lists, media strings and dialog messages (EEScenarioManager.cpp)
-    return inOp >= EE_SCENARIO_IO_ELEMENT_SAVE ? EESMManagerIO(theStream, inOp, inSlot, inIndex, ioValue) : 0;
+    return 0;
 }
 
 // the reads' and the pending population write's single statements (ee_scenario read_compose.rs EE_SCENARIO_RX_*:
@@ -921,11 +902,8 @@ extern "C" int64_t ee_scenariocpp_entry(uint32_t inOp, void* p, int64_t a, int64
     case EE_SCENARIO_EN_MANAGER_MEDIA: return ENP(&EN<EEScenarioManager>(p)->mMediaStrings);
     case EE_SCENARIO_EN_MANAGER_MESSAGES: return ENP(&EN<EEScenarioManager>(p)->mMessages);
     case EE_SCENARIO_EN_MANAGER: return ENP(gWorld.mScenarioManager);
-    case EE_SCENARIO_EN_MANAGER_RESET: EN<EEScenarioManager>(p)->Reset();
-        return 0;
     case EE_SCENARIO_EN_SAVE_VERSION: return ((int64_t)kSaveGameMajorVersion << 32) | kSaveGameMinorVersion;
     case EE_SCENARIO_EN_UNIT_BY_ID: return ENP(gWorld.GetUnit((unsigned long)a));
-    case EE_SCENARIO_EN_AREA_AT: return ENP(gWorld.mScenarioManager->GetArea((unsigned long)a));
     case EE_SCENARIO_EN_STRING_TEXT: return ENP((const char*)*EN<UWideString>(p));
     case EE_SCENARIO_EN_STRING_SET_TEXT: *EN<UWideString>(p) = (const char*)(intptr_t)a;
         return 0;

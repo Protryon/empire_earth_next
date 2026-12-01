@@ -1380,6 +1380,16 @@ mod game {
         if let Some(r) = unsafe { record_stream_io(ctx, op, slot, index, value) } {
             return r;
         }
+        {
+            use crate::scenario::stream::{EE_SCENARIO_IO_MEDIA, EE_SCENARIO_IO_MEDIA_SAVE};
+            if op == EE_SCENARIO_IO_MEDIA || op == EE_SCENARIO_IO_MEDIA_SAVE {
+                // the manager's media strings (a Rust record) over the stream's file
+                // SAFETY: the stream's context record naming its manager and file
+                let s = unsafe { &*(ctx as *const EeScenarioStreamContext) };
+                let media = en_ptr(EE_SCENARIO_EN_MANAGER_MEDIA, s.manager, 0);
+                return ee_scenario_en_media_io(media, s.file, op == EE_SCENARIO_IO_MEDIA_SAVE);
+            }
+        }
         // SAFETY: the stream host's contract, passed through
         unsafe { sys::ee_scenariocpp_stream_io(ctx, op, slot, index, value) }
     }
@@ -1838,7 +1848,8 @@ mod game {
         major: c_ulong,
         minor: c_ulong,
     ) -> c_long {
-        en(EE_SCENARIO_EN_MANAGER_RESET, m, 0, 0);
+        // `Reset()`
+        ee_scenario_en_manager(m, EE_SCENARIO_MN_RESET);
         let r = manager_io(m, file, major, minor, false);
         if active() {
             cap::ee_scenario_cap_saved(m, 0, r as c_long, version(major, minor));

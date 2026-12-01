@@ -292,6 +292,22 @@ pub unsafe fn world(
                 sys::ee_cp_pl_set_active(player.map_or(0, |p| p.computer_player_handle()), a[1] != 0);
                 0
             }
+            EE_SCENARIO_WORLD_DIALOG_IDLE => {
+                // `!mIsShowingDialog && mMessages.size() == 0` (the manager's records)
+                let m = manager();
+                let idle = !(*(m as *const EeScenarioManagerFields)).mIsShowingDialog
+                    && crate::scenario::entry::messages_of(m).mCount == 0;
+                idle as i64
+            }
+            // the upgrade's SetRange and SetMaxVelocity (a class attribute's; on handles)
+            crate::scenario::ca_compose::EE_SCENARIO_WK_SET_RANGE => {
+                crate::scenario::event_native::set_range(a[0] as u64, crate::scenario::world_route::ee_scenario_bits_f32(a[1]));
+                0
+            }
+            crate::scenario::ca_compose::EE_SCENARIO_WK_SET_VELOCITY => {
+                crate::scenario::event_native::set_max_velocity(a[0] as u64, crate::scenario::world_route::ee_scenario_bits_f32(a[1]));
+                0
+            }
             // EEPlayer::NoticeTargetPlayer: empty, never overridden
             EE_SCENARIO_WORLD_NOTICE_TARGET => 0,
             EE_SCENARIO_WORLD_ADD_PENDING => {
