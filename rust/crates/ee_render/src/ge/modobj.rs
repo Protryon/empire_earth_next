@@ -29,6 +29,7 @@ use crate::ge::model_ffi::EeGeSharedFrames;
 use crate::ge::model_geom;
 use crate::ge::model_store::CemModel;
 use crate::ge::smallobj::{ee_ge_mat_get, ee_ge_mat_name, ee_ge_mat_set, ee_ge_mat_set_texture, EeGeMat, EeGeMatField};
+use crate::geval::viewport::GeViewport;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
 /// `kErrorOK`.
@@ -1618,6 +1619,34 @@ pub unsafe extern "C" fn ee_ge_pm_assign(p: *mut c_void, from: *const c_void) {
         (*p).location = (*from).location;
         (*p).scale = (*from).scale;
         (*p).frame = (*from).frame;
+    }
+}
+
+/// `GEPhysicalModel::Intersects(viewport, orthographic)`: whether the placed model can be visible in the viewport
+/// (`physical::model_visible`: its bounding sphere against the planes, or its box against the orthographic rectangle),
+/// at its frame's internal transform, bounding radius and box.
+///
+/// # Safety
+/// `p` is a live `GEPhysicalModel` with a model; `viewport` is valid.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ge_pm_visible(p: *const c_void, viewport: *const GeViewport, orthographic: bool) -> bool {
+    // SAFETY: the caller's contract (the model is a live GEModel: its Rust object, cppobj.rs)
+    unsafe {
+        let p = &*(p as *const PlacedModel);
+        let m = &*cppobj::counted::<EeGeModel>(p.model as usize);
+        let f = p.frame as usize;
+        let (internal, boxes, radii) = (m.internal.as_ref(), m.boxes.as_ref(), m.radii.as_ref());
+        let (internal, boxes, radii) = (internal.expect("frames"), boxes.expect("frames"), radii.expect("frames"));
+        crate::ge::physical::model_visible(
+            &p.location,
+            p.scale,
+            &internal[f],
+            m.center,
+            radii[f],
+            &boxes[f],
+            &*viewport,
+            orthographic,
+        )
     }
 }
 

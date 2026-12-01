@@ -300,6 +300,59 @@ struct State {
 pub struct EeUiForm {
     host: Host,
     s: UnsafeCell<State>,
+    /// The C++ class (LLE/UI round 10: UIForm's family has no vtable; [`ee_ui_form_set_kind`]).
+    kind: core::cell::Cell<EeUiFormKind>,
+}
+
+/// A form's class (UIForm's family: the kind its most derived constructor sets).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeUiFormKind {
+    /// `UIForm`.
+    Plain = 0,
+    /// The game's `EEUIFMainGame`.
+    MainGame = 1,
+    /// The game's `EEUIFScenarioEditor`.
+    ScenarioEditor = 2,
+    /// The game's `EEUIShellForm` (a Rust kind's form: its override mask).
+    Shell = 3,
+}
+
+/// The family's once-virtual members ([`ee_ui_form_virtual`], [`ee_ui_form_base`]).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeUiFormSlot {
+    Activate = 0,
+    Deactivate = 1,
+    /// `f` the rectangle (UIF4's order).
+    DrawBackground = 2,
+    /// `f` the rectangle.
+    RelayoutForm = 3,
+    SetHelpTextPopupLocation = 4,
+    UpdateKeyboard = 5,
+    UpdateMouse = 6,
+    /// `a` the key (`const char*`), `b` the repeat count.
+    UpdateTranslatedKey = 7,
+    Close = 8,
+    CopyData = 9,
+    DrawPolygons = 10,
+    DrawText = 11,
+    Open = 12,
+    /// `f` the rectangle.
+    SetRectangle = 13,
+    /// The destructor's own body (before the base's: the game's classes' members).
+    Destroy = 14,
+}
+
+/// The game's kinds' overrides (ee_game registers them at start: ee_ui cannot depend on ee_game): `(kind, the C++
+/// form, slot, a, b, f)` -> `Some(result)` when the kind overrides the slot, `None` for the base's.
+pub type FormKindFn = fn(EeUiFormKind, *mut c_void, EeUiFormSlot, isize, isize, *mut f32) -> Option<isize>;
+
+static FORM_KINDS: std::sync::OnceLock<FormKindFn> = std::sync::OnceLock::new();
+
+/// Registers the game's kinds' overrides (once).
+pub fn register_form_kinds(f: FormKindFn) {
+    let _ = FORM_KINDS.set(f);
 }
 
 fn at(v: &[isize], i: c_long) -> isize {
@@ -368,7 +421,7 @@ impl EeUiForm {
         s.group_count = groups as c_long;
         s.form_id = id;
         s.use_gdi = gdi;
-        let f = EeUiForm { host, s: UnsafeCell::new(s) };
+        let f = EeUiForm { host, s: UnsafeCell::new(s), kind: core::cell::Cell::new(EeUiFormKind::Plain) };
         f.init();
         f
     }
@@ -387,7 +440,7 @@ impl EeUiForm {
         if s.music.last() != Some(&0) {
             s.music.push(0);
         }
-        let f = EeUiForm { host, s: UnsafeCell::new(s) };
+        let f = EeUiForm { host, s: UnsafeCell::new(s), kind: core::cell::Cell::new(EeUiFormKind::Plain) };
         f.init();
         f.with(|s| {
             s.layout.left_type = d.left_offset_type as c_ulong;
@@ -616,13 +669,85 @@ impl EeUiForm {
         result
     }
 
+    /// A once-virtual member by the form's kind: the game's kinds' override (registered), else the base's.
+    ///
+    /// # Safety
+    /// `f` NULL or four live floats; `a`, `b` as the slot says.
+    pub unsafe fn virt(&self, slot: EeUiFormSlot, a: isize, b: isize, f: *mut f32) -> isize {
+        let kind = self.kind.get();
+        if kind != EeUiFormKind::Plain {
+            if let Some(v) = FORM_KINDS.get().and_then(|g| g(kind, self.host.obj, slot, a, b, f)) {
+                return v;
+            }
+        }
+        // SAFETY: the contract
+        unsafe { self.base(slot, a, b, f) }
+    }
+
+    /// The base class's (`UIForm::`) once-virtual member.
+    ///
+    /// # Safety
+    /// As [`EeUiForm::virt`].
+    pub unsafe fn base(&self, slot: EeUiFormSlot, a: isize, b: isize, f: *mut f32) -> isize {
+        use EeUiFormCall as C;
+        use EeUiFormSlot as S;
+        let call = match slot {
+            S::Activate => C::Activate,
+            S::Deactivate => C::Deactivate,
+            S::DrawBackground => C::DrawBackground,
+            S::RelayoutForm => C::RelayoutForm,
+            S::SetHelpTextPopupLocation => C::SetHelpTextPopupLocation,
+            S::UpdateKeyboard => C::UpdateKeyboard,
+            S::UpdateMouse => C::UpdateMouse,
+            S::UpdateTranslatedKey => {
+                #[cfg(not(any(test, feature = "no_cpp")))]
+                // SAFETY: `a` the key (NUL-terminated) or NULL
+                return unsafe {
+                    crate::lle_form::ee_ui_form_pass_to_keyboard(
+                        self.host.obj,
+                        4,
+                        a as *const c_void,
+                        core::ptr::null(),
+                        b as i32 as u32,
+                    )
+                } as isize;
+                #[cfg(any(test, feature = "no_cpp"))]
+                return 0;
+            }
+            S::Close => C::Close,
+            S::CopyData => C::CopyData,
+            S::DrawPolygons => C::DrawPolygons,
+            S::DrawText => C::DrawText,
+            S::Open => C::Open,
+            S::SetRectangle => C::SetRectangle,
+            S::Destroy => return 0,
+        };
+        // SAFETY: f NULL or four live floats (the slots with a rectangle pass one)
+        let r = unsafe { self.call(call, a, b, f) };
+        // the void members answer 0; the long ones their result
+        match slot {
+            S::DrawBackground | S::UpdateKeyboard | S::UpdateMouse | S::CopyData | S::DrawPolygons | S::DrawText => {
+                r as c_long as isize
+            }
+            _ => 0,
+        }
+    }
+
     pub fn draw_polygons(&self) -> isize {
         let mut result = 0;
         let lock = self.with(|s| s.lock);
         self.op(Op::FormLockEnter, lock, 0);
         let mut i = 0;
         while let Some(r) = self.with(|s| s.copies.get(i).copied()) {
+            // (the goldens' test host keeps the op: its drivers' forms answered the virtual themselves)
+            #[cfg(test)]
             self.op_rect(Op::FormVirtDrawBackground, 0, r);
+            #[cfg(not(test))]
+            {
+                let mut f = rect_buf(r);
+                // SAFETY: four live floats
+                unsafe { self.virt(EeUiFormSlot::DrawBackground, 0, 0, f.as_mut_ptr()) };
+            }
             i += 1;
         }
         self.with(|s| s.copies.clear());
@@ -1143,7 +1268,13 @@ impl EeUiForm {
         }
         if self.with(|s| s.use_tool_tips) {
             if self.with(|s| s.popup) == 0 {
+                #[cfg(test)]
                 self.op(Op::FormVirtHelpLocation, 0, 0);
+                #[cfg(not(test))]
+                // SAFETY: no floats read
+                unsafe {
+                    self.virt(EeUiFormSlot::SetHelpTextPopupLocation, 0, 0, core::ptr::null_mut())
+                };
                 let poll = self.with(|s| s.help_poll);
                 self.op(Op::PollStop, poll, 0);
                 let label = self.with(|s| s.help_label);
@@ -1914,6 +2045,66 @@ pub unsafe extern "C" fn ee_ui_form_free(form: *mut EeUiForm) {
     unsafe { (*form).release() };
     // SAFETY: the contract
     drop(unsafe { Box::from_raw(form) });
+}
+
+/// The form's class ([`EeUiFormKind`]: the most derived C++ constructor's).
+///
+/// # Safety
+/// `form` is live.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_form_set_kind(form: *const EeUiForm, kind: EeUiFormKind) {
+    // SAFETY: the contract
+    unsafe { (*form).kind.set(kind) }
+}
+
+/// The form's class.
+///
+/// # Safety
+/// `form` is live.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_form_kind(form: *const EeUiForm) -> EeUiFormKind {
+    // SAFETY: the contract
+    unsafe { (*form).kind.get() }
+}
+
+/// A once-virtual member of the form `cpp` (the C++ `UIForm*`) by its kind ([`EeUiForm::virt`]).
+///
+/// # Safety
+/// `cpp` a live form; `f` NULL or four live floats; `a`, `b` as the slot says.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_form_virtual(
+    cpp: *mut c_void,
+    slot: EeUiFormSlot,
+    a: isize,
+    b: isize,
+    f: *mut f32,
+) -> isize {
+    let o = crate::direct::find(crate::direct::Kind::Form, cpp) as *const EeUiForm;
+    if o.is_null() {
+        return 0;
+    }
+    let mut z = [0.0f32; 4];
+    let f = if f.is_null() { z.as_mut_ptr() } else { f };
+    // SAFETY: a live form (a shared reference: the calls out re-enter)
+    unsafe { (*o).virt(slot, a, b, f) }
+}
+
+/// The base class's once-virtual member (`UIForm::X()`, a kind's base call) of the Rust form `form`.
+///
+/// # Safety
+/// As [`ee_ui_form_virtual`] (`form` the C++ form's `mRust`).
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_form_base(
+    form: *const EeUiForm,
+    slot: EeUiFormSlot,
+    a: isize,
+    b: isize,
+    f: *mut f32,
+) -> isize {
+    let mut z = [0.0f32; 4];
+    let f = if f.is_null() { z.as_mut_ptr() } else { f };
+    // SAFETY: the contract
+    unsafe { (*form).base(slot, a, b, f) }
 }
 
 /// One of UIForm's methods ([`EeUiFormCall`]).

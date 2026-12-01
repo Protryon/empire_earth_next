@@ -16,15 +16,10 @@ public:
                        const UILayoutUtility& inLayout, UIForm* inForm, unsigned long inDrawPriority,
                        unsigned long inColumns, unsigned long inRows, bool inVisible)
         : UIBFull(inBackgroundID, inTextureFileName, inDescription, inTextureRectangle, inLayout, inForm,
-                  inDrawPriority, inColumns, inRows, inVisible) {}
-    virtual ~EEUIBMapBackground() {}
-    // Draws the campaign map background
-    virtual long DrawBackground(const GERectangle& inRectangle) { return UIBFull::DrawBackground(inRectangle); }   // 0x2556d9 (slot 0x14)
-    // Loads the campaign map image (PNG or JPG; the original's were TGA or JPG) and cuts it into 256x256 textures, one
-    // per background cell
-    // The image comes from the saved game/scenario resources, else from the startup path (backgrounds_calls.rs)
-    // (backgrounds_calls.rs)
-    virtual long LoadBackground() { return (long)ee_screens_mb_load((uintptr_t)this); }                                 // 0x2556e6 (slot 0x10)
+                  inDrawPriority, inColumns, inRows, inVisible) { this->mKind = EeUiBgKind::Map; }
+    // LoadBackground (0x2556e6: the campaign map image, PNG or JPG (the original's were TGA or JPG), from the saved
+    // game or scenario resources, else from the startup path, cut into 256x256 textures, one per cell;
+    // backgrounds_calls.rs) is the kind's (ee_screens list_kinds.rs bg_virt); DrawBackground (0x2556d9) was UIBFull's
 };
 
 #endif

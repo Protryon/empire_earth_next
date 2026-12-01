@@ -180,6 +180,10 @@ using EeUiLineEq = bool(*)(const void*, const void*);
 
 extern "C" {
 
+/// The control class of a list box of the kind (`UIListBox`'s constructor sets the control's
+/// `EeUiControlKind`; a file list's constructor its own after).
+EeUiControlKind ee_ui_list_control_kind(EeUiListKind kind);
+
 /// A new Rust list box for the C++ `list` (its `UIControl` part constructed) with a copy of the `count` lines at
 /// `data` (`stride` bytes apart, of the type `ops` makes); the C++ then calls `CheckScrollBar`.
 ///

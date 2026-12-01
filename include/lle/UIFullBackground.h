@@ -18,10 +18,10 @@ public:
     UIFullBackground(const UString& inFileName, unsigned long inColumns, unsigned long inRows, UIForm* inForm, unsigned long inDesignedWidth, unsigned long inDesignedHeight) { ee_ui_bg_full_init(this, static_cast<EeUiBackgroundFields*>(this), ee_ui_background_full_host, inFileName, inColumns, inRows, inForm, inDesignedWidth, inDesignedHeight); }
     UIFullBackground(const UIFullBackground&) = delete;
     UIFullBackground& operator=(const UIFullBackground&) = delete;
-    virtual ~UIFullBackground() { ee_ui_bg_full_free(this); }
-    virtual long LoadBackground(const GETextureDescription& inDescription) { return (long)ee_ui_bg_call(this, EeUiBgCall::FullLoad, (intptr_t)&inDescription, 0, NULL); }
-    virtual long DrawBackground(const GERectangle& inRectangle) { return (long)ee_ui_bg_call(this, EeUiBgCall::FullDraw, 0, 0, UIF4(inRectangle)); }
-    virtual long UnloadBackground() { return (long)ee_ui_bg_call(this, EeUiBgCall::FullUnload, 0, 0, NULL); }
+    ~UIFullBackground() { ee_ui_bg_full_free(this); }
+    long LoadBackground(const GETextureDescription& inDescription) { return (long)ee_ui_bg_call(this, EeUiBgCall::FullLoad, (intptr_t)&inDescription, 0, NULL); }
+    long DrawBackground(const GERectangle& inRectangle) { return (long)ee_ui_bg_call(this, EeUiBgCall::FullDraw, 0, 0, UIF4(inRectangle)); }
+    long UnloadBackground() { return (long)ee_ui_bg_call(this, EeUiBgCall::FullUnload, 0, 0, NULL); }
 };
 
 #endif
