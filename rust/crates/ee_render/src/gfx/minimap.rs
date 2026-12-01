@@ -172,13 +172,27 @@ pub fn view_trapezoid(vp: &GeViewport, orthographic: bool, map_to_pixel: &GeTran
     EeGfxMiniMapView { corners: [c0, c1, c2, c3] }
 }
 
+/// The mini map's scale on a window of `width` x `height` (the UI's logical pixels): the original's window over
+/// 800 x 600 on each axis, which is one scale on a 4:3 window. On any other shape (a wide window: issue #8) both axes
+/// take the smaller, so the map stays square inside its square control instead of stretching past its right edge;
+/// within 0.1% of 4:3 the original's two numbers stand.
+pub fn window_scale(width: u32, height: u32) -> (f32, f32) {
+    let sx = width as f32 * 0.00125;
+    let sy = height as f32 * 0.0016666667;
+    if sx > sy * 1.001 {
+        (sy, sy)
+    } else if sy > sx * 1.001 {
+        (sx, sx)
+    } else {
+        (sx, sy)
+    }
+}
+
 /// `EEUIMiniMap::CenterCamera`'s mini-map point: the mouse from the map's top left (`origin`, in window pixels) in
-/// mini-map units (the window's size over 800 x 600), clamped into the map's bounds (`sBounds`) when outside them.
+/// mini-map units ([`window_scale`]), clamped into the map's bounds (`sBounds`) when outside them.
 pub fn center_point(mouse: Ge2DPoint, origin: Ge2DPoint, width: u32, height: u32, bounds: &GeRectangle) -> Ge2DPoint {
-    let mut p = Ge2DPoint {
-        x: (mouse.x - origin.x) / (width as f32 * 0.00125),
-        y: (mouse.y - origin.y) / (height as f32 * 0.0016666667),
-    };
+    let (sx, sy) = window_scale(width, height);
+    let mut p = Ge2DPoint { x: (mouse.x - origin.x) / sx, y: (mouse.y - origin.y) / sy };
     let inside = p.x >= bounds.left && p.x <= bounds.right && p.y >= bounds.top && p.y <= bounds.bottom;
     if !inside {
         if bounds.left > p.x {
@@ -199,10 +213,8 @@ pub fn center_point(mouse: Ge2DPoint, origin: Ge2DPoint, width: u32, height: u32
 /// makes two separate tests per axis (left then right, top then bottom), not `else if`: with inverted bounds a
 /// point past both ends takes the second.
 pub fn press_point(mouse: Ge2DPoint, origin: Ge2DPoint, width: u32, height: u32, bounds: &GeRectangle) -> Ge2DPoint {
-    let mut p = Ge2DPoint {
-        x: (mouse.x - origin.x) / (width as f32 * 0.00125),
-        y: (mouse.y - origin.y) / (height as f32 * 0.0016666667),
-    };
+    let (sx, sy) = window_scale(width, height);
+    let mut p = Ge2DPoint { x: (mouse.x - origin.x) / sx, y: (mouse.y - origin.y) / sy };
     let inside = p.x >= bounds.left && p.x <= bounds.right && p.y >= bounds.top && p.y <= bounds.bottom;
     if !inside {
         if bounds.left > p.x {
