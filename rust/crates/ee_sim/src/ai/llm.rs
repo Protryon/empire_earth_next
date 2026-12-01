@@ -378,3 +378,32 @@ fn string_at(body: &[u8], mut at: usize) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_body_uses_settings() {
+        let body = build_body(None, b"hello", "m", 123, 75, "");
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains("\"max_tokens\":123"));
+        assert!(text.contains("\"temperature\":0.75"));
+        assert!(text.contains("\"model\":\"m\""));
+    }
+
+    #[test]
+    fn build_body_appends_extra() {
+        let body = build_body(None, b"hello", "", 10, 80, "\"stream\":true");
+        let text = String::from_utf8_lossy(&body);
+        assert!(text.contains(",\"stream\":true}"));
+    }
+
+    #[test]
+    fn parse_url_plain_http() {
+        assert_eq!(parse_url("http://localhost:1234/v1/chat/completions"),
+                   Some(("localhost".to_string(), 1234, "/v1/chat/completions".to_string())));
+        assert_eq!(parse_url("http://example.com"), Some(("example.com".to_string(), 80, "/".to_string())));
+        assert!(parse_url("https://example.com").is_none());
+    }
+}
