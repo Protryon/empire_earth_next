@@ -15,6 +15,7 @@ import argparse
 import json
 import pathlib
 import shutil
+import subprocess
 import sys
 import time
 
@@ -33,8 +34,18 @@ def main():
     a = ap.parse_args()
 
     out = a.out.resolve()
-    if not out.is_dir():
-        sys.exit(f"{out} does not exist")
+    if not out.is_dir() or not (out / "Data").is_dir():
+        # build the play directory from scratch, then update it in place
+        print(f"{out}: not a play directory, building it first", flush=True)
+        cmd = [sys.executable, "-I", str(ROOT / "tools" / "make_play_dir.py"), str(out)]
+        exe_arg = a.exe if a.exe else (ROOT / "build" / "clang" / "exe" / "EE-AOC.exe")
+        cmd += ["--exe", str(exe_arg)]
+        if a.data:
+            for d in a.data:
+                cmd += ["--data", str(d)]
+        r = subprocess.run(cmd)
+        if r.returncode:
+            sys.exit(f"make_play_dir failed (exit {r.returncode})")
     data = out / "Data"
     if not data.is_dir():
         sys.exit(f"{data} does not exist: not a play directory")
