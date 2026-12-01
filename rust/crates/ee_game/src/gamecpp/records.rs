@@ -376,6 +376,12 @@ pub fn settings<'a>() -> &'a mut crate::app::settings::EeAppSettingsFields {
     unsafe { &mut *sys::ee_screenscpp_settings_fields(false) }
 }
 
+/// `EEGamePreferences::sDefaultSettings` (read only).
+pub fn default_settings() -> *mut crate::app::settings::EeAppSettingsFields {
+    // SAFETY: the defaults live for the process
+    unsafe { sys::ee_screenscpp_settings_fields(true) }
+}
+
 /// cbindgen:ignore
 mod sys {
     extern "C" {
