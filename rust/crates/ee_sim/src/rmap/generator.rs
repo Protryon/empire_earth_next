@@ -393,6 +393,28 @@ pub fn aoi_land(map: &mut Map) {
             }
         }
     }
+    // rotation (opts[1]): -1 picks one from the seed; 0..3 rotate the whole land mask that many
+    // quarter turns, so a "two continents" map can run north/south as well (upstream mg_layout)
+    let mut rot = opts[1];
+    if rot < 0 {
+        rot = ((map.s.seed >> 5) & 3) as i32;
+    }
+    rot = rot.clamp(0, 3);
+    if rot != 0 {
+        let n = (extent + 1) as usize;
+        let mut rotated = vec![0u32; stride * stride];
+        for x in 0..=extent {
+            for y in 0..=extent {
+                let (rx, ry) = match rot {
+                    1 => (extent - y as i32, x as i32),
+                    2 => (extent - x as i32, extent - y as i32),
+                    _ => (y as i32, extent - x as i32),
+                };
+                rotated[rx as usize * stride + ry as usize] = owner[x as usize * stride + y as usize];
+            }
+        }
+        owner = rotated;
+    }
     // the mask, and every player's land for its forests and resources
     let mut tiles_by_player: Vec<Vec<Point>> = vec![Vec::new(); map.players.len()];
     for x in 0..=extent {
