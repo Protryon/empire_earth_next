@@ -248,7 +248,7 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::EcRightPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh->GetRightPlane());
         break;
-    case O::EcScreenLine: gWorld.GetMap()->GetScreenLine(GE2DPoint(f[0], f[1]), *(GE3DLine*)a[0]);
+    case O::EcScreenLine: ee_gamecpp_map_screen_line(GERust(GE2DPoint(f[0], f[1])), GERust(*(GE3DLine*)a[0]));
         break;
     case O::EcLocationOnLine: return gWorld.mMap->GetLocationOnLine(*(GE3DLine*)a[0], *(GE3DPoint*)a[1], true) != NULL;
     default: return EECore11OpC7(inOp, p, a, f);
@@ -2106,9 +2106,9 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DuSetLocal: ee_gamecpp_fw_set_local(((EEEffect*)p)->mRecord, (long)(::gWorld.GetCurrentPlayer()->mPlayerID));
         break;
     case O::DuSelectedGroup: return P64(::gWorld.GetCurrentPlayer()->mSelectedGroup);
-    case O::DuPickScreenTile: return P64(::gWorld.mMap->PickScreenTile(SP(0), *(long*)a[1], *(long*)a[2], a[3] != 0));
-    case O::DuTileAt: return P64(::gWorld.mMap->GetTileAt(SP(0), *(long*)a[1], *(long*)a[2]));
-    case O::DuLocationAt: return P64(::gWorld.mMap->GetLocationAt(SP(0), PT(1), a[2] != 0));
+    case O::DuPickScreenTile: return P64(ee_gamecpp_mx_pick_tile(::gWorld.mMap, GERust(SP(0)), (long*)a[1], (long*)a[2], a[3] != 0));
+    case O::DuTileAt: return P64(ee_gamecpp_map_tile_at(::gWorld.mMap, GERust(SP(0)), (long*)a[1], (long*)a[2]));
+    case O::DuLocationAt: return P64(ee_gamecpp_mx_location_at(::gWorld.mMap, GERust(SP(0)), GERust(PT(1)), a[2] != 0));
     // leaving the game
     case O::DuIsClient: return gCommunications->IsClient() == true;
     case O::DuClientConnected: return static_cast<EEClient*>(gCommunications)->GetConnection() != NULL;

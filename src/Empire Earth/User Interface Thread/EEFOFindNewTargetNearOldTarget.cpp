@@ -408,8 +408,8 @@ extern "C" void ee_units_uu_host_ground_point(const float* inPoint, float* outPo
 }
 extern "C" float ee_units_uu_host_terrain_tilt(const float* inMatrix, uint8_t inRoll)
 {
-    return inRoll ? ::gWorld.mMap->GetTerrainRoll(GETransformation((const float(*)[4])inMatrix))
-                  : ::gWorld.mMap->GetTerrainPitch(GETransformation((const float(*)[4])inMatrix));
+    return inRoll ? ee_gamecpp_map_terrain_roll(::gWorld.mMap, GERust(GETransformation((const float(*)[4])inMatrix)))
+                  : ee_gamecpp_map_terrain_pitch(::gWorld.mMap, GERust(GETransformation((const float(*)[4])inMatrix)));
 }
 // a player's questions (uu_host.rs PLAYER_*; the unit set's in the player's place)
 extern "C" int32_t ee_units_uu_host_player(int32_t inWhich, uint64_t inPlayer, int32_t inValue)

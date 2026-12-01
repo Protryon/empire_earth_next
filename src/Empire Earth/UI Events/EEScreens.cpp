@@ -211,9 +211,9 @@ extern "C" void ee_screenscpp_event_unref(void* inEvent) { static_cast<UIEvent*>
 
 extern "C" void ee_screenscpp_hk_target_reset() { EEScratch<GE3DPoint>(kScratchHotKeyTarget) = GE3DPoint(); }
 extern "C" bool ee_screenscpp_hk_location_at()
-{ return gWorld.mMap->GetLocationAt(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter()), EEScratch<GE3DPoint>(kScratchHotKeyTarget), true) != NULL; }
+{ return ee_gamecpp_mx_location_at(gWorld.mMap, GERust(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter())), GERust(EEScratch<GE3DPoint>(kScratchHotKeyTarget)), true) != NULL; }
 extern "C" void ee_screenscpp_hk_tile_at(long* inX, long* inY)
-{ gWorld.mMap->GetTileAt(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter()), *inX, *inY); }
+{ ee_gamecpp_map_tile_at(gWorld.mMap, GERust(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter())), inX, inY); }
 extern "C" float ee_screenscpp_hk_target_x() { return EEScratch<GE3DPoint>(kScratchHotKeyTarget).GetX(); }
 extern "C" float ee_screenscpp_hk_target_y() { return EEScratch<GE3DPoint>(kScratchHotKeyTarget).GetY(); }
 extern "C" void ee_screenscpp_hk_units_clear() { EEScratch<std::vector<EEComplexUnit*>>(kScratchHotKeyUnits).clear(); }

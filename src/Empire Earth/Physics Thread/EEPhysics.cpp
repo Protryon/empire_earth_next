@@ -335,7 +335,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::ContagionDump: ee_contagion_manager_dump(gWorld.GetContagionManager()->mRust, (uint64_t)(uintptr_t)(FP(0)));
         break;
-    case O::MapDump: gWorld.mMap->DumpOutOfSynch(FP(0));
+    case O::MapDump: ee_gamecpp_map_dump(gWorld.mMap, FP(0));
         break;
     case O::CampaignNameLength: return gWorld.mGameOptions.mCampaignName.GetLength();
     case O::CanBuyCivilization: return ee_gamecpp_options_can_buy_civilization(&gWorld.mGameOptions);
@@ -687,7 +687,7 @@ extern "C" void ee_units_pm_host_ground_point(float inX, float inY, float inZ, f
 
 extern "C" float ee_units_pm_host_terrain_tilt(const float* inMatrix, uint8_t inRoll)
 {
-    return inRoll ? ::gWorld.mMap->GetTerrainRoll(PMMatrix(inMatrix)) : ::gWorld.mMap->GetTerrainPitch(PMMatrix(inMatrix));
+    return inRoll ? ee_gamecpp_map_terrain_roll(::gWorld.mMap, GERust(PMMatrix(inMatrix))) : ee_gamecpp_map_terrain_pitch(::gWorld.mMap, GERust(PMMatrix(inMatrix)));
 }
 
 // the terrain mesh's left, right, front and back planes (each its point and normal: six floats)

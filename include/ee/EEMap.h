@@ -161,34 +161,14 @@ public:
     void PlaceUnitOnGround(EEUnit* inUnit);
     // inline: the ground height under inPoint (EEMAttackGround reloads the point's y through the reference)
     float GetHeight(const GE3DPoint& inPoint) { return this->mTerrainMesh->GetMeshZ(inPoint.GetX(), inPoint.GetY()); }
-    // 0x11c5fb: the centre of tile (inX, inY) on the ground; false off the map (the cast-calamity goal) (provisional
-    // name)
-    bool GetTileLocation(long inX, long inY, GE3DPoint& outLocation);
     // 0xc0894 (out of line, first emitted in the AI range; EEUCTorpedo::CheckGroundImpact): inPoint's x/y with the height of
     // the ground at its tile (provisional name)
     void GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint);
-    // 0x11c53d: the tile under the screen point inPoint (provisional name; aircraft hot key)
-    EETile* GetTileAt(const GE2DPoint& inPoint, long& outX, long& outY);
-    // 0x11c96d: the map location under the screen point inPoint; 0 when there is none (provisional name and result)
-    EETile* GetLocationAt(const GE2DPoint& inPoint, GE3DPoint& outLocation, bool inHitWaterSurface);
-    // 0x11c934 (ret 0x10): the tile under the screen point inPoint through the pick line (GetTileOnLine)
-    // (provisional name)
-    EETile* PickScreenTile(const GE2DPoint& inPoint, long& outX, long& outY, bool inHitWaterSurface);
-    // 0x11c665 (ret 8): the pick line through the screen point inPoint (EESETSArea 0x17d0eb solves it for the
-    // tile height; provisional name)
-    void GetScreenLine(const GE2DPoint& inPoint, GE3DLine& outLine);
-    // 0x11c75a (ret 4): a float from the ground under inLocation (the slope: EEPhysicsModel::SpeedMode /
-    // EEPMSeaAnimal::SpeedMode scale it by 1.909859 = 6/pi) (provisional name)
-    float GetTerrainPitch(const GETransformation& inLocation);
-    // 0x11c847 (EEComplexUnit::PlaceOnGround: the roll, with mRollsWithTerrain) (provisional name)
-    float GetTerrainRoll(const GETransformation& inLocation);
+    // GetTileLocation 0x11c5fb, GetTileAt 0x11c53d, GetLocationAt 0x11c96d, PickScreenTile 0x11c934, GetScreenLine
+    // 0x11c665, GetTerrainPitch 0x11c75a, GetTerrainRoll 0x11c847, RemoveSight 0x11c13f, AddSight 0x11d006 and
+    // DumpOutOfSynch 0x11cf60 are gamecpp map.rs / map_more.rs' (ee_gamecpp_map_* / ee_gamecpp_mx_*), called directly
     // 0xc5bb: the tile at inLocation (EEPlayer::RemoveSharedSightAt/RemoveOwnSightAt; provisional name)
     EETile* GetTileAtLocation(const EETileLocation& inLocation) { return this->GetTile(inLocation.GetX(), inLocation.GetY()); }
-    // 0x11c13f / 0x11d006: inPlayer stops / starts seeing the tiles within inRadius of (inX, inY)
-    void RemoveSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared);
-    void AddSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared);
-    // 0x11cf60 (was the vtable's +0x28; ret 4: the out-of-synch dump's file, EEPhysics 0x152311) (provisional name)
-    void DumpOutOfSynch(FILE* inFile);
 
     // RTSMap's members are the records (+0x04 the coloured rectangles, +0x14 their lock, +0x1c the terrain mesh,
     // +0x1955dc the outline runs, +0x1955ec, +0x1955f0 the tile table: EeMapObjects; +0x1955f4 .. +0x195620:
