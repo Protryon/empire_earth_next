@@ -97,10 +97,6 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
         break;
     case O::WorldWriteUnlock: gWorld.mLock->WriteUnlock();
         break;
-    case O::WorldClear: gWorld.Clear();
-        break;
-    case O::StartGame: gWorld.StartGame(&gGameState, false);
-        break;
     case O::IsMultiplayer: return gCommunications->GetIsMultiplayerSession();
     case O::IsClient: return gCommunications->IsClient();
     case O::ProcessLocalInput: gCommunications->ProcessLocalUserInput((NEMessage*)p, kSlotNone);
@@ -416,7 +412,7 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
     case O::SoundUnload: gSoundManager->Unload(SO(p)->mSampleID);
         break;
     case O::SpecNew: return (int64_t)(intptr_t)new FSFileSpec;
-    case O::SpecDelete: delete SPEC(p);
+    case O::SpecDelete: FSDeleteFile(SPEC(p));
         break;
     case O::SpecSetStartupVolume: SPEC(p)->SetVolume(gStartupVolume);
         break;

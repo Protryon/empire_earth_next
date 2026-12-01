@@ -1332,8 +1332,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     }
     info.fighting = 0.0;
     if !free_camera {
-        h(O::RoAmbientFrameCountIncrement, 0, &[]);
-        info.ambient = h(O::RoAmbientUpdateDue, 0, &[]) != 0;
+        info.ambient = super::ambient_io::game_count_frame();
     } else {
         info.ambient = false;
     }
@@ -1480,7 +1479,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
         h(O::MusicSetIntensity, 0, &[ee_render::gfx::walk::music_intensity(current, info.fighting, count) as i64]);
     }
     if info.ambient {
-        h(O::RoAmbientUpdate, 0, &[]);
+        super::ambient_io::game_update();
     }
 }
 

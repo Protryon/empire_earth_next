@@ -165,7 +165,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::CalamityCount: return CALAMITIES != NULL ? (int64_t)CALAMITIES->GetCalamityClassCount() : 0;
     // ---- the compound operations' finer ones (compound.rs)
     case EeFixtureOp::FxMessageType: return As<NEMessage>(c->h)->GetType();
-    case EeFixtureOp::FxMessageLocal: return gWorld.GetCurrentPlayer() != NULL && gWorld.GetPlayerBySlot(As<NEMessage>(c->h)->GetOriginatingSlot()) == gWorld.GetCurrentPlayer();
+    case EeFixtureOp::FxMessageLocal: return gWorld.GetCurrentPlayer() != NULL && ee_gamecpp_world_player_by_slot(&gWorld, As<NEMessage>(c->h)->GetOriginatingSlot()) == gWorld.GetCurrentPlayer();
     case EeFixtureOp::FxScreenCount: return gUIManager->GetRasterizer()->GetScreenCount();
     case EeFixtureOp::FxWindowAt: return Handle(gUIManager->GetRasterizer()->GetWindow((unsigned long)i[0]));
     case EeFixtureOp::FxWindowWidth: return ee_ge_win_size(As<GEWindow>(c->h)->mRust, false);   // the game's (logical) pixels: the pointer's
@@ -258,7 +258,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxCompNextSibling: return Handle(As<WONAPI::Component>(c->h)->GetNextSibling(true));
     case EeFixtureOp::FxAsLabel: return Handle(WONAPI::WONMadeCast(As<WONAPI::Component>(c->h), EeWonMadeClass::Label));
     case EeFixtureOp::FxAsButton: return Handle(WONAPI::WONCompCast<WONAPI::Button>(As<WONAPI::Component>(c->h)));
-    case EeFixtureOp::FxAsListArea: return Handle(WONAPI::WONCompCast<WONAPI::ListArea>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsListArea: return Handle(WONAPI::WONMadeCast(As<WONAPI::Component>(c->h), EeWonMadeClass::ListArea));
     case EeFixtureOp::FxAsContainer: return Handle(WONAPI::WONCompCast<WONAPI::Container>(As<WONAPI::Component>(c->h)));
     case EeFixtureOp::FxContainerFront: return Handle(As<WONAPI::Container>(c->h)->GetFrontChild());
     case EeFixtureOp::FxLabelHasText: return ee_won_label_made_text(As<WONAPI::Component>(c->h)) != NULL;
@@ -268,10 +268,10 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxButtonTextAt: return (unsigned short)As<WONAPI::Button>(c->h)->GetText().at((int)i[0]);
     case EeFixtureOp::FxButtonActivate: As<WONAPI::Button>(c->h)->Fn2F3440();   // Button::Activate
         return 0;
-    case EeFixtureOp::FxListSelItem: return Handle(As<WONAPI::ListArea>(c->h)->GetSelItem());
-    case EeFixtureOp::FxListItemCount: return As<WONAPI::ListArea>(c->h)->GetNumItems();
-    case EeFixtureOp::FxListItemPos: return As<WONAPI::ListArea>(c->h)->GetItemPos(As<WONAPI::ListItem>(c->h2));
-    case EeFixtureOp::FxListSetSel: As<WONAPI::ListArea>(c->h)->SetSelItem((int)i[0], true);
+    case EeFixtureOp::FxListSelItem: return Handle((WONAPI::ListItem*)WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SelItem));
+    case EeFixtureOp::FxListItemCount: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::NumItems);
+    case EeFixtureOp::FxListItemPos: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::GetItemPos, (intptr_t)As<WONAPI::ListItem>(c->h2));
+    case EeFixtureOp::FxListSetSel: WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SetSelItemAt, (int)i[0], true);
         return 0;
     case EeFixtureOp::FxLobbyShown: return EELobbyIsShown() ? 1 : 0;
     case EeFixtureOp::FxLobbyScreenType: return WONAPI::LobbyGetGameScreenType();
@@ -494,7 +494,6 @@ struct CivListAccess : UILBString {
 std::string sText;                          // the last text answered (the UI thread's, while a step runs)
 
 }   // namespace
-
 
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define ED ((EEUIFScenarioEditor*)p)

@@ -53,7 +53,7 @@ inline const EeFsPathCalls FSPath::kCalls = {
     [](const EeFsArchiveObj* a) -> EeFsArchiveObj* { return reinterpret_cast<EeFsArchiveObj*>(&(*new FSArchive = *reinterpret_cast<const FSArchive*>(a))); },
     [](EeFsArchiveObj* a) { delete reinterpret_cast<FSArchive*>(a); },
     [](const EeFsSpec* s) -> EeFsSpec* { return reinterpret_cast<EeFsSpec*>(new FSFileSpec(*reinterpret_cast<const FSFileSpec*>(s))); },
-    [](EeFsSpec* s) { delete reinterpret_cast<FSFileSpec*>(s); },
+    [](EeFsSpec* s) { FSDeleteFile(reinterpret_cast<FSFileSpec*>(s)); },
     [](EeFsMemFile* m) -> EeFsSpec* { return reinterpret_cast<EeFsSpec*>(static_cast<FSFileSpec*>(new FSMemoryFile(m, true))); },
     [](void* set) { static_cast<std::set<UString>*>(set)->clear(); },
     [](void* set, const char* name) { static_cast<std::set<UString>*>(set)->insert(UString(name)); },

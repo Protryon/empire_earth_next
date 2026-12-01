@@ -67,6 +67,8 @@ pub enum EeWonCfgArg {
     StrLen = 9,
     /// The components' count (`nc`).
     CompCount = 10,
+    /// `&bg` (a `Background*`).
+    Background = 11,
 }
 
 /// The Rust function a forward called (its object the registry's of the component).

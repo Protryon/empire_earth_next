@@ -157,7 +157,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     // the current player's technologies
     case GA_K(TECH, K_CAN_PRODUCE): return ee_units_player_can_produce(GA_PL, i[1], 0x20, 1, true, 3, NULL);
     // the calamity class p at the point f0..f2 (in and out)
-    case EE_SCREENS_GAH_A_SCREEN_TO_WORLD: gWorld.ScreenToWorld(GE2DPoint(f[0], f[1]), *reinterpret_cast<GE3DPoint*>(f + 3)); return 0;
+    case EE_SCREENS_GAH_A_SCREEN_TO_WORLD: ee_gamecpp_world_screen_to_world((const float(*)[2])f, (float(*)[3])(f + 3)); return 0;
     case EE_SCREENS_GAH_A_TRANSFORM: GETransformation(gWorld.mTransformation).Apply(*reinterpret_cast<GE3DPoint*>(f + 3), GA_F3); return 0;
     case GA_K(CALAMITY, A_DEFAULT_TARGET): return static_cast<EECalamityClass*>(p)->GetDefaultTarget(GA_F3, i[1], i[2], i[3] != 0);
     case GA_K(CALAMITY, A_ORDER_AT_CURSOR): { const GE2DPoint thePoint(f[0], f[1]); ee_gamecpp_order_at_cursor(&thePoint, reinterpret_cast<EEUnit*>(i[1])); } return 0;
