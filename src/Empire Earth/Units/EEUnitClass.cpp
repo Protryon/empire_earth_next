@@ -95,13 +95,6 @@ EE_CONSTRUCT_GLOBAL_AS(std::vector<unsigned long>, EEUnitClassUnitTypes, EEUnitC
 
 // (FacesPoint and its CBQR record: ucn_noted.rs, inline in ee/EEUnit.h)
 
-// Plays the class's creation effect on the unit
-void EEUnitClass::PlayCreationEffect(EEUnit* inUnit)
-{
-    if (this->mCreationEffect != NULL)
-        gWorld.mEffectManager->CreateUnitEffect(inUnit, this->mCreationEffect, NULL, 0, 0, 0);
-}
-
 // The order sUnitTypes is sorted in: the unit names (gResource strings of the classes' +0x260); its operator() is
 // emitted out of line among the std::sort COMDATs (0x63a19c) (provisional name)
 struct EEUnitClassNameLess {
@@ -141,9 +134,6 @@ int64_t EEUnitClassMoveOp(int32_t inOp, EEComplexUnit* inUnit, uint64_t inB, int
     case EE_UNITS_CLS_LV_MAP_MESH: return EEObj(&::gWorld.mMap->mTerrainMesh);
     case EE_UNITS_CLS_LV_CAMERA_OFF: gCameraFollowing = false; return 0;
     // the status ticks' (cls_status.rs)
-    case EE_UNITS_CLS_ST_MINI_MAP: ee_gamecpp_minimap_move_unit(gMiniMap, inUnit, inUnit->GetTileX(), inUnit->GetTileY(), -10000, -10000); return 0;
-    case EE_UNITS_CLS_ST_MINI_MAP_SHOW: ee_gamecpp_minimap_move_unit(gMiniMap, inUnit, -10000, -10000, inUnit->GetTileX(), inUnit->GetTileY()); return 0;
-    case EE_UNITS_CLS_ST_AREA_CLOAK: ee_screens_ael_apply_modifiers(&inUnit->mAffectingAreaEffects, 3, &static_cast<long*>(io->list)[0], &static_cast<long*>(io->list)[1], inUnit); return 0;
     // round 9 (cls_host.rs EE_UNITS_CLS_R_*: the class bodies' compound reads split; b the object)
     case EE_UNITS_CLS_R_TILE_LOCATION: ::gWorld.mMap->GetTileLocation((long)inC, (long)inD, p); return 0;
     case EE_UNITS_CLS_R_HULL_CENTER: return (int64_t)(uint32_t)((EEAIContinent*)(uintptr_t)inB)->GetHullCenter().mX | ((int64_t)(uint32_t)((EEAIContinent*)(uintptr_t)inB)->GetHullCenter().mY << 32);
@@ -247,8 +237,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     // (the handle: Rust's, at inC)
     // ProduceUnit's (uc_produce.rs; inA a class, a goal or a unit)
     case EE_UNITS_UC_POPULATION_LIMIT: return theUnit->GetPlayer()->GetPopulationLimit(0);
-    case EE_UNITS_UC_TOTAL_POPULATION: return (long)ee_units_player_econ(EEPlayerRefs(theUnit->GetPlayer()), EE_UNITS_ECON_TOTAL_POPULATION, NULL, true, false, 0, 0, 0, 0.0f, NULL);
-    case EE_UNITS_UC_CLASS_IS_AIRCRAFT: return EEUcObject<EEUnitClass>(inA)->IsAircraft();
     // round 9's bodies (uc_rest.rs: EE_UNITS_UC_R_*)
     case EE_UNITS_UC_R_PRIEST_DESTINATION: EEGetHelicopterPriestDestination(theUnit, *reinterpret_cast<GE3DPoint*>(f)); return 0;
     case EE_UNITS_UC_R_ELEVATION_LAUNCHER: return EEGetRules().mCombat.IsElevationLauncher((long)inB);
@@ -268,21 +256,15 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_R_TYPES_PUSH: EEUnitClass::sUnitTypes.push_back((unsigned long)inB); return 0;
     case EE_UNITS_UC_R_SET_GONE_TIME: theClass->mLastUnitGoneTime = TMGetTime(); return 0;
     case EE_UNITS_UC_R_CAN_HEAL: return EECanHeal(theUnit, theOther);
-    case EE_UNITS_UC_R_CONTINENT_AT_TILE: return EEObj(gContinentManager.GetContinentAt((long)inB, (long)inC));
-    case EE_UNITS_UC_R_MAP_TILE_AT_TILE: return EEObj(gWorld.mMap->GetTileAtLocation(EETileCoordinate((long)inB, (long)inC)));
     case EE_UNITS_UC_R_CONTINENT_IS_LAND: return EEUcObject<EEAIContinent>(inA)->GetCategory() == kContinentCategoryLand;
-    case EE_UNITS_UC_R_EDGE_TILE: return ::gWorld.mMap->IsEdgeTile((long)inB, (long)inC);
     case EE_UNITS_UC_R_VEC_TILES_SIZE: return EEUcObject<std::vector<EETileCoordinate> >(inA)->size();
     case EE_UNITS_UC_R_VEC_TILES_CLEAR: EEUcObject<std::vector<EETileCoordinate> >(inA)->clear(); return 0;
-    case EE_UNITS_UC_R_UPGRADE_BUTTON: EEUcObject<EEUnitClassUpgrade>(inA)->mButton = EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mButton; return 0;
     case EE_UNITS_UC_R_UPGRADE_MODEL: EEUcObject<EEUnitClassUpgrade>(inA)->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_MODEL, NULL, EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mModel); return 0;
     case EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE: (EEUcObject<EEUnitClassUpgrade>(inA))->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_ACKNOWLEDGE + ((long)inB), NULL, (EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mAcknowledgeSounds[inB])); return 0;
     case EE_UNITS_UC_R_UPGRADE_CREATION: (EEUcObject<EEUnitClassUpgrade>(inA))->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_CREATION, NULL, (EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mCreationSound)); return 0;
     case EE_UNITS_UC_R_UPGRADE_DEATH: (EEUcObject<EEUnitClassUpgrade>(inA))->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_DEATH, NULL, (EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mDeathSound)); return 0;
     case EE_UNITS_UC_R_UPGRADE_SELECTION: (EEUcObject<EEUnitClassUpgrade>(inA))->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_SELECTION + ((long)inB), NULL, (EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mSelectionSounds[inB])); return 0;
-    case EE_UNITS_UC_R_UPGRADE_RANGE: EEUcObject<EEUnitClassUpgrade>(inA)->SetRange(EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mRange); return 0;
-    case EE_UNITS_UC_R_UPGRADE_REAPPLY: EEUcObject<EEUnitClassUpgrade>(inA)->mImprovement.Reapply(EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass, EEUcObject<EEUnitClassUpgrade>(inA)); return 0;
-    case EE_UNITS_UC_POSITION: EEUcObject<EEUnit>(inA)->GetPosition(*reinterpret_cast<GE3DPoint*>(f)); return 0;
+    case EE_UNITS_UC_R_UPGRADE_REAPPLY: ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_REAPPLY, EEUcObject<EEUnitClassUpgrade>(inA)->mImprovement.mLevels, &EEUcObject<EEUnitClassUpgrade>(inA)->mImprovement.mTotalCost, EEImprovementContext{&EEUcObject<EEUnitClassUpgrade>(inA)->mImprovement, EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass, EEUcObject<EEUnitClassUpgrade>(inA), NULL}, &EEImprovementHost, 0, 0); return 0;
     case EE_UNITS_UC_AREA_EFFECT_AT: return (uint64_t)(uintptr_t)static_cast<EEAreaEffect*>(ee_screens_aem_find(&gAEManager, 8, (float)(theOther->GetTileX()), (float)(theOther->GetTileY()), theOther->GetPlayer()->GetPlayerID(), false, NULL));
     case EE_UNITS_UC_EFFECT_OWNER: return (uint64_t)(uintptr_t)EEUcObject<EEAreaEffect>(inA)->mUnit;
     case EE_UNITS_UC_EFFECT_COVERS: return EEUcObject<EEAreaEffect>(inA)->Covers((unsigned long)inC, EEUcObject<EEComplexUnit>((uint64_t)inB), GE2DPoint(f[0], f[1]));   // (the owner's player id and x, y: Rust's)
@@ -297,7 +279,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     // UpdateBuilding's
     // UpdateAnimal's
     case EE_UNITS_UC_PHYSICS_STEP: theClass->mPhysicsModel->Step(theUnit); return 0;
-    case EE_UNITS_UC_UPDATE_DONE: theClass->UpdateDone(theUnit); return 0;
     // RefreshSound's
     case EE_UNITS_UC_SOUND_NONE: return UIsNone32(gSoundManager->GetInstanceID(theUnit->mSound));
     case EE_UNITS_UC_IN_VIEW: return theUnit->mPhysicalModel.Intersects(gViewport, gOrthographicView);
@@ -317,8 +298,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_COMPLEX_CREATE: return EEObj(static_cast<EEComplexUnit*>(ee_units_cu_create_init(theClass, EEUcObject<GETransformation>(inA), EEUcObject<EEPlayer>((uint64_t)inB), (unsigned long)inC)));
     case EE_UNITS_UC_REFERENCE: EEUcObject<RTSUnit>(inA)->Reference(); return 0;
     case EE_UNITS_UC_DEREFERENCE: EEUcObject<RTSUnit>(inA)->Dereference(); return 0;
-    case EE_UNITS_UC_FREE_CAMERA: return gFreeCamera;
-    case EE_UNITS_UC_FARM_TYPE: return EEGetFarmType(EEUcObject<EEPlayer>(inA));
     case EE_UNITS_UC_LOCATION_MATRIX: *EEUcObject<GETransformation>((uint64_t)inB) = theOther->mPhysicalModel.GetLocation(); return 0;
     case EE_UNITS_UC_SET_PHYSICAL_LOCATION: theOther->mPhysicalModel.SetLocation(*EEUcObject<GETransformation>((uint64_t)inB)); return 0;
     case EE_UNITS_UC_LAUNCH_PROJECTILE: { GE3DPoint theAt(f[0], f[1], f[2]); return ee_units_uck_dispatch(EE_UNITS_BODY_LAUNCH_PROJECTILE, EEUcObject<EEUnitClass>(inA), EEUcObject<EEComplexUnit>((uint64_t)inB), EEUnitClass::H(&theAt), 0, 0, NULL) != 0; }
@@ -330,7 +309,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
         return 0;
     case EE_UNITS_UC_CHAIN_DATA: return EEObj(sUcChain.data());
     case EE_UNITS_UC_CHAIN_CAPTURE: EECombatChainCapture((unsigned int)inA, *EEUcObject<EeCombatLaunchIn>((uint64_t)inB), sUcChain, *EEUcObject<EeCombatLaunchOut>((uint64_t)inC)); return 0;
-    case EE_UNITS_UC_GET_TILE: return EEObj(::gWorld.mMap->GetTile((long)inB, (long)inC));
     case EE_UNITS_UC_CLOSEST_TILE: ::gWorld.mMap->GetClosestTile(reinterpret_cast<GE3DPoint*>(f), &EEUcObject<long>(inA)[0], &EEUcObject<long>(inA)[1]); return 0;   // (the tile: Rust's, at inA)
     case EE_UNITS_UC_CAN_ATTACK_CLASS: return theUnit->CanAttackClass(EEUcObject<EEUnit>(inA)->GetUnitClass());
     case EE_UNITS_UC_MOVE_PASSENGERS: EEMovePassengers(theOther, theUnit, false); return 0;
@@ -358,7 +336,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_PLAY_REFERENCED:
         return EEObj(gSoundManager->PlayAndReturnReferencedNode(EEUcObject<EESoundObject>(inA)->GetSampleID(), f[0], f[1], f[2], EEUcObject<EESoundObject>(inA)->GetLooping(), const_cast<char*>((const char*)theClass->mName)));
     case EE_UNITS_UC_NODE_DEREFERENCE: EEUcObject<SESMInstanceNode>(inA)->Dereference(); return 0;
-    case EE_UNITS_UC_ATTACK_FRAME_SET: return EEGetAttackFrameSet(theUnit);
     case EE_UNITS_UC_TURRET_PART_COUNT: return theUnit->GetModel()->mTurretParts.size();
     case EE_UNITS_UC_TURRET_PART_POSITION: *reinterpret_cast<GE3DPoint*>(f) = theUnit->GetModel()->mTurretParts[(size_t)inB]->mPosition; return 0;
     case EE_UNITS_UC_TURRET_PART_TRANSFORM: *EEUcObject<GETransformation>(inA) = theUnit->GetModel()->mTurretParts[(size_t)inB]->mTransformation; return 0;
@@ -381,16 +358,12 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_SOUND_UNLOAD: EEUcObject<EESoundObject>(inA)->UnloadMedia(); return 0;
     case EE_UNITS_UC_MODEL_LOAD: EEUcObject<EEModel>(inA)->LoadMedia(); return 0;
     case EE_UNITS_UC_MODEL_UNLOAD: EEUcObject<EEModel>(inA)->UnloadMedia(); return 0;
-    case EE_UNITS_UC_BUTTON_ACQUIRE: ee_gamecpp_db_button_acquire(EEUcObject<EEButtonObject>(inA)); return 0;
-    case EE_UNITS_UC_BUTTON_RELEASE: ee_gamecpp_db_button_release(EEUcObject<EEButtonObject>(inA)); return 0;
     case EE_UNITS_UC_RESEARCH_COUNT: return theClass->mResearchTechnologies.size();
     case EE_UNITS_UC_RESEARCH_NODE: return EEObj(EEUcObject<EETechTree>(inA)->Get(theClass->mResearchTechnologies[(size_t)inB]));
     case EE_UNITS_UC_CALAMITY_LOAD: USingleton<EECalamityManager>::GetInstance()->LoadMedia(EEUcObject<EEPlayer>(inA), (EECalamityEnum)inB); return 0;
     case EE_UNITS_UC_CALAMITY_UNLOAD: USingleton<EECalamityManager>::GetInstance()->UnloadMedia(EEUcObject<EEPlayer>(inA), (EECalamityEnum)inB); return 0;
     case EE_UNITS_UC_COMMAND_ACQUIRE: ee_gamecpp_db_button_acquire(EEButtonObject::Get((long)inB)); return 0;
     case EE_UNITS_UC_COMMAND_RELEASE: ee_gamecpp_db_button_release(EEButtonObject::Get((long)inB)); return 0;
-    case EE_UNITS_UC_NODE_BUTTON_ACQUIRE: ee_gamecpp_db_button_acquire(EEUcObject<EETechTreeNode>(inA)->mButton); return 0;
-    case EE_UNITS_UC_NODE_BUTTON_RELEASE: ee_gamecpp_db_button_release(EEUcObject<EETechTreeNode>(inA)->mButton); return 0;
     case EE_UNITS_UC_SET_CLASS_MEDIA: EEUcObject<EEPlayer>(inA)->SetUnitClassMedia((long)inB, 0x7f); return 0;
     case EE_UNITS_UC_UNLOAD_CLASS_MEDIA: EEUcObject<EEPlayer>(inA)->UnloadUnitClassMedia((long)inB); return 0;
     case EE_UNITS_UC_EFFECT_LOAD_ID: EEGraphicEffect::Get((long)inB)->Load(false); return 0;
@@ -409,8 +382,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCG_TERRAIN_Z: f[0] = ::gWorld.mMap->mTerrainMesh.GetZ((unsigned long)inB, (unsigned long)inC); return 0;
     case EE_UNITS_UCG_WHEEL_UPDATE: theUnit->mWheels[inB]->Update(theUnit); return 0;
     // the kind dispatchers' bodies (ee_units uck_kinds.rs, uck_dispatch.rs; EE_UNITS_UCK_*: EEUnitClassKinds.cpp's until units round 14)
-    case EE_UNITS_UCK_ACTION_CHANGED: ee_units_class_action_changed((int32_t)inB, (uint64_t)(uintptr_t)theClass, (uint64_t)(uintptr_t)theUnit); return 0;
-    case EE_UNITS_UCK_UPDATE: ee_units_class_update((int32_t)inB, (uint64_t)(uintptr_t)theClass, (uint64_t)(uintptr_t)theUnit); return 0;
     // the air animal's and the landable's sound parameters: the spaceship's Doppler pitch, but (as their own inline
     // bodies were) without the unit utilities' UUTL note of EEGetDopplerPitch
     case EE_UNITS_UCK_D_AIR_SOUND: {
@@ -421,22 +392,17 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
         ee_units_uu_doppler_pitch_unnoted(*theOut[0], theSounding->mComplexUnit->mVelocity, (const float(*)[4][4])&theSounding->mComplexUnit->mPhysicalModel.GetLocation().mMatrix[0][0], &theCamera, theOut[2]);   // uu_world.rs doppler_pitch
         return 0;
     }
-    case EE_UNITS_UCK_D_IS_SIDE_PART: return theClass->IsSidePart(theUnit);
     case EE_UNITS_UCK_D_FIRST_PART_COMMAND: return ((EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_FIRST_PART, NULL, NULL, EEObj(theUnit), 0, 0, NULL))->GetCommandType();   // uc_rest.rs (a gate's first part)
     // the shots' bodies' (ee_units ucs_shots.rs, ucs_impact.rs; EE_UNITS_UCS_*: EEUnitClassShots.cpp's host until units round 14; BombUpdate's blink colour)
-    case EE_UNITS_UCS_POSITION: theUnit->GetPosition(*reinterpret_cast<GE3DPoint*>(f)); return 0;
     case EE_UNITS_UCS_CAPTURE_IMPACT:
         EECombatCapture(inB != 0 ? EE_COMBAT_TAG('C', 'B', 'W', 'I') : EE_COMBAT_TAG('C', 'B', 'G', 'I'), *EEUcObject<EeCombatImpactIn>(inA), *EEUcObject<EeCombatImpactOut>((uint64_t)inC));
         return 0;
     case EE_UNITS_UCS_DECAL: EEPlaceImpactDecal(theUnit, *reinterpret_cast<GE3DPoint*>(f)); return 0;
     case EE_UNITS_UCS_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(f[0], f[1], f[2]), *reinterpret_cast<GE3DPoint*>(f)); return 0;
-    case EE_UNITS_UCS_TARGET_BUILDING: return EEUcObject<EEUnit>(inA)->GetUnitClass()->IsLandBuilding() || EEUcObject<EEUnit>(inA)->GetUnitClass()->mIsWall;
-    case EE_UNITS_UCS_ON_TARGET_TILES: return ee_units_ucs_call(EE_UNITS_UCS_DO_ON_TARGET_TILES, NULL, static_cast<EEUnit*>(theUnit), EEObj(static_cast<EEUGRust*>(theUnit->GetGoal())->GetAttackTarget()), NULL) != 0;   // EEIsOnTargetTiles
     case EE_UNITS_UCS_BALLISTIC_PITCH: return EEGetBallisticPitch(theUnit->mOwner, theUnit->mPlayer->mUnitClassUpgrades[theUnit->mLauncherClass->mUnitType], EEUcObject<GE3DPoint>(inA), EEUcObject<GE3DPoint>((uint64_t)inB), &f[0]);
     case EE_UNITS_UCS_LAUNCH_SPEED: f[0] = theUnit->mPlayer->mUnitClassUpgrades[theUnit->mLauncherClass->mUnitType]->mLaunchSpeed; return 0;
     case EE_UNITS_UCS_UPGRADE_LAUNCH_SPEED: f[0] = theUnit->mPlayer->GetUpgrade(theUnit->mLauncherClass->mUnitType)->mLaunchSpeed; return 0;
     case EE_UNITS_UCS_SET_BLINK_COLOR: theOther->SetColor(GEColor(0.9f, 0.0f, 0.2f)); return 0;
-    case EE_UNITS_UCS_FIND_DROP: return EEObj(EECombatFindDropLocation(theUnit, NULL, *reinterpret_cast<GE3DPoint*>(f)));
     // the people's bodies' (ee_units ucp_people.rs, ucp_view.rs; EE_UNITS_UCP_*: EEUnitClassPeople.cpp's host until units round 14; the
     // effect handle is Rust's cell, its address in inC; the sound factors 0x446fd8 and 0x446fe4 are 4.0f)
     case EE_UNITS_UCP_RESEARCH: theUnit->mPlayer->mTechnologies->Research((long)inB, theUnit); return 0;
@@ -448,11 +414,9 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCP_SOUND_PLAY: EEUcObject<EESoundObject>(inA)->Play(f[0], f[1], f[2]); return 0;
     case EE_UNITS_UCP_THUNDER_EVERY: return EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalThunderEvery;
     case EE_UNITS_UCP_THUNDER_SOUND: return EEObj(EESoundObject::Get(EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalThunder));
-    case EE_UNITS_UCP_RESEARCH_NODE: return EEObj(theUnit->mPlayer->mTechnologies->Get(theUnit->mCurrentResearch));
     case EE_UNITS_UCP_GET_BUNDESWEHR: return gCivPowersManager.GetPower(kCivPowerBundeswehr, sUcpPower);
     case EE_UNITS_UCP_POWER_IS_PREREQUISITE: return sUcpPower.mTechnology == EEUcObject<EETechTreeNode>(inA)->mData->mPrerequisite1;
     case EE_UNITS_UCP_CONVERSION_EVENT: theOther->mPlayer->mEvents.AddPlayerEvent(EETileLocation(theOther->mTileX, theOther->mTileY), EETileLocation(theUnit->mTileX, theUnit->mTileY), 1, theOther->GetPlayer(), -1, false); return 0;
-    case EE_UNITS_UCP_CONVERSION: *EEUcObject<EeCombatConversionOut>((uint64_t)inB) = ee_combat_conversion_captured(&(*EEUcObject<EeCombatConversionIn>(inA))); return 0;
     case EE_UNITS_UCP_PROTECTED_OF: return theOther->GetComplexUnit()->IsProtected();
     case EE_UNITS_UCP_CONVERT_UNIT: return EEObj(EEConvertUnit(theOther, theUnit->mPlayer->GetPlayerID(), 1));
     case EE_UNITS_UCP_TILE_SEEN: return ((EEMapTile*)EEUcObject<EEUnit>(inA)->mTile)->IsSeenBy(theUnit->GetPlayer()) == true;
@@ -461,7 +425,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCP_PLAY_TOWER_SOUND: gSoundManager->Play(EESoundObject::Get(kSoundPriestTowerConvert)->mSampleID, f[0], f[1], f[2], false, NULL); return 0;
     case EE_UNITS_UCP_CAN_CONVERT_CAPTURE: EECombatCapture(EE_COMBAT_TAG('C', 'B', 'C', 'N'), *EEUcObject<EeCombatCanConvertIn>(inA), *EEUcObject<EeCombatCanConvertOut>((uint64_t)inB)); return 0;
     // the transports' bodies' (ee_units ucx_transports.rs, ucx_view.rs; EE_UNITS_UCX_*: EEUnitClassTransports.cpp's host until units round 14)
-    case EE_UNITS_UCX_TOTAL_POPULATION: return (long)ee_units_player_econ(EEPlayerRefs(theUnit->mPlayer), EE_UNITS_ECON_TOTAL_POPULATION, NULL, false, false, 0, 0, 0, 0.0f, NULL);
     case EE_UNITS_UCX_UNLOAD_COST: return gFortressUnloadCost;
     case EE_UNITS_UCX_UNLOAD_EVENT: theUnit->mPlayer->mEvents.AddEvent(U2DPoint<long>((long)inB, (long)inC), 2, theUnit->GetPlayer(), 0x274e, false); return 0;
     // the buildings' bodies' (ee_units ucb_release.rs, ucb_gate.rs, ucb_view.rs; EE_UNITS_UCB_*: EEUnitClassBuildings.cpp's host until units round 14)
@@ -478,11 +441,8 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCB_TILES_SIZE: return EEUcObject<std::vector<U2DPoint<long> > >(inA)->size();
     case EE_UNITS_UCB_TILE_X: return (*EEUcObject<std::vector<U2DPoint<long> > >(inA))[(size_t)inB].mX;
     case EE_UNITS_UCB_TILE_Y: return (*EEUcObject<std::vector<U2DPoint<long> > >(inA))[(size_t)inB].mY;
-    case EE_UNITS_UCB_TECH_CLASS: return EEObj(gUnitClassTable[EEUcObject<EEPlayer>(inA)->mTechnologies->Get((long)inB)->mData->mUnitClass]);
     case EE_UNITS_UCB_REPLACE_UNIT: return EEObj(EEReplaceUnit(theOther, (long)inB, EEUcObject<EEUnitClass>((uint64_t)inC)));
-    case EE_UNITS_UCB_POSITION_OF: EEUcObject<EEUnit>(inA)->GetComplexUnit()->GetPosition(*reinterpret_cast<GE3DPoint*>(f)); return 0;
     case EE_UNITS_UCB_MESH_Z: f[0] = ::gWorld.GetMap()->mTerrainMesh.GetMeshZ(f[0], f[1]); return 0;
-    case EE_UNITS_UCB_SET_LOCATION_OF: ee_units_cu_set_location(EEUcObject<EEUnit>(inA)->GetComplexUnit(), f[0], f[1], f[2], true); return 0;
     case EE_UNITS_UCB_IN_EDITOR: return gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive;
     case EE_UNITS_UCB_ADD_PENDING: EEUcObject<EEPlayer>(inA)->AddPendingUnits(0, true); return 0;
     case EE_UNITS_UCB_SPACE_GATES:
@@ -490,12 +450,8 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCB_ENERGY_WALL: EECreateSpaceGateEnergyWall(EEUnitCast<EEComplexUnit>(EEUcObject<EEUnit>(inA))); return 0;
     case EE_UNITS_UCB_LOCATION_MATRIX_OF: *EEUcObject<GETransformation>((uint64_t)inB) = theOther->mPhysicalModel.GetLocation(); return 0;
     case EE_UNITS_UCB_SET_COLOR: theOther->SetColor(inB != 0 ? GEColor(0.0f, 1.0f, 0.0f) : GEColor(1.0f, 1.0f, 1.0f)); return 0;
-    case EE_UNITS_UCB_MAP_TILE: return EEObj(::gWorld.GetMap()->GetTile((long)inB, (long)inC));
-    case EE_UNITS_UCB_TARGET_BUILDING:
-        return EEUcObject<EEUnit>(inA)->mUnitClass->IsLandBuilding() && EEUcObject<EEUnit>(inA)->mHitPoints > 0 && ee_units_uu_targetable(0, EEObj(EEUcObject<EEUnit>(inA)->GetUnitClass()), 0);
     case EE_UNITS_UCB_SORT_UNIQUE: EESortUnique(*EEUcObject<std::vector<U2DPoint<long> > >(inA), std::less<U2DPoint<long> >(), std::equal_to<U2DPoint<long> >()); return 0;
     case EE_UNITS_UCB_LOCATION_YAW: theUnit->mPhysicalModel.GetLocation().ConvertToOrientation(*reinterpret_cast<GEOrientation*>(f)); return 0;
-    case EE_UNITS_UCB_QUEUE_FRONT_OF: return EEObj(theOther->mGoalQueues[(size_t)inB].GetFront());
     case EE_UNITS_UCB_TAGS_EMPTY: return EEUcObject<EETagPointList>(inA)->mPoints.empty();
     case EE_UNITS_UCB_TAGS_SCALE_STATS: EEUcObject<EETagPointList>(inA)->Scale(*EEUcObject<GETransformation>((uint64_t)inB), theUnit->mStats->GetScale()); return 0;
     case EE_UNITS_UCB_TAG0_POINT: EEUcObject<EETagPointList>(inA)->mPoints[0]->GetPoint(EEUcObject<EEComplexUnit>((uint64_t)inB)->mPhysicalModel.GetFrame(), *EEUcObject<GETransformation>((uint64_t)inC), *reinterpret_cast<GE3DPoint*>(f)); return 0;
@@ -504,25 +460,17 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
         if (theUnit->GetModel()->GetNumParts() != 0)
             ee_units_uc_call(EE_UNITS_UC_DO_TURN_TURRETS, theUnit->mUnitClass, theUnit, 0, 0, 0, NULL, NULL);
         return 0;
-    case EE_UNITS_UCB_FACING_QUARTER_AT: return (long)ee_units_ucn_facing(2, (int32_t)((long)inB), (int32_t)((long)inC));
     case EE_UNITS_UCB_TILES_CLEAR: EEUcObject<std::vector<EETileCoordinate>>(inA)->clear(); return 0;
     // the air classes' bodies' (ee_units uca_air.rs, uca_view.rs; EE_UNITS_UCA_*: EEUnitClassAir.cpp's host until units round 14; the closest tile is Rust's cell, its address in inA; the fighters' technologies in inC)
-    case EE_UNITS_UCA_FIND_DROP: return EEObj(EECombatFindDropLocation(theUnit, NULL, (*reinterpret_cast<GE3DPoint*>(f))));
-    case EE_UNITS_UCA_GET_TILE: return EEObj(::gWorld.mMap->GetTile((long)inB, (long)inC));
     case EE_UNITS_UCA_CLOSEST_TILE: return EEObj(::gWorld.mMap->GetClosestTile(&(*reinterpret_cast<GE3DPoint*>(f)), EEUcObject<long>(inA), EEUcObject<long>(inA) + 1));
     case EE_UNITS_UCA_TILE_HEIGHT_OF: f[0] = EEUcObject<EEMapTile>(inA)->GetHeight(); return 0;
     case EE_UNITS_UCA_FIND_TARGET_NEAR: return EEObj(EEFindTargetNear(theUnit, (long)inB, (long)inC, f[0]));
-    case EE_UNITS_UCA_HIT_DISTANCE: f[0] = EECombatHitDistanceSquared(theUnit, EEUcObject<EEUnit>(inA), -10000.0f, -10000.0f); return 0;
     case EE_UNITS_UCA_AIRPLANE_MODEL: return theClass->mPhysicsModel != NULL && theClass->mPhysicsModel->IsAirplane();
     case EE_UNITS_UCA_LOCATION_MATRIX: *EEUcObject<GETransformation>(inA) = theUnit->mPhysicalModel.GetLocation(); return 0;
-    case EE_UNITS_UCA_STATS_SCALE: f[0] = theUnit->GetStats()->GetScale(); return 0;
     case EE_UNITS_UCA_TAG_LIST: return EEObj(theUnit->GetModel()->mTagPoints[theUnit->mAnimation]);
     case EE_UNITS_UCA_TAG_COUNT: return EEUcObject<EETagPointList>(inA)->mPoints.size();
     case EE_UNITS_UCA_TAG_OFFSET: EEUcObject<EETagPointList>(inA)->mPoints[theUnit->mWeaponTagPoint]->GetOffset(theUnit->mPhysicalModel.GetFrame(), (*reinterpret_cast<GE3DPoint*>(f))); return 0;
     case EE_UNITS_UCA_FIGHTER_USABLE: return ::gWorld.mPlayers[inB]->mTechnologies->Get(inC)->GetIsAvailable() && ::gWorld.mPlayers[inB]->mTechnologies->Get(inC)->mIsAllowed;
-    case EE_UNITS_UCA_FIGHTER_CLASS: return ::gWorld.mPlayers[inB]->mTechnologies->Get(inC)->mData->mUnitClass;
-    case EE_UNITS_UCA_CLASS_AT: return EEObj(gUnitClassTable[(size_t)inB]);
-    case EE_UNITS_UCA_POSITION: theUnit->GetPosition((*reinterpret_cast<GE3DPoint*>(f))); return 0;
     case EE_UNITS_UCA_CONVERT: return EEObj(EEConvertUnit(theUnit, 0, 0));
     }
     return 0;
@@ -557,29 +505,6 @@ long EEGetConversionCost(EEComplexUnit* inUnit)
                                                            (int32_t)inUnit->mStats->mPower});
 }
 
-// Whether a tile is on the map, not cliff, deep water or space, and not on the map edge
-bool EEIsTileFree(EEComplexUnit* inUnit, unsigned long inX, unsigned long inY)
-{
-    return ee_units_uc_rest(EE_UNITS_UC_DO_R_TILE_FREE, NULL, inUnit, 0, (int64_t)inX, (int64_t)inY, NULL) != 0;
-}
-
-// 0x20ed11: the map quarter (0..3) the unit's tile faces (0x20ebda, any tile's: ee_units_ucn_facing)
-long EEGetUnitFacingQuarter(EEComplexUnit* inUnit) { return (long)ee_units_ucn_facing(2, (int32_t)(inUnit->GetTileX()), (int32_t)(inUnit->GetTileY())); }
-
-// The gates (EEUCGate.cpp 0x21048f..0x212a6f): EEMBuildGate's work, the fit of a gate across a wall unit's tile, the
-// highlighted wall at a tile, the highlights of a player's walls of a type, the level test of the AI's wall manager
-void EEBuildGate(EETileCoordinate& inTile, long inPlayer, long inTechnology, long inDirection)
-{
-    ee_units_ucb_gate(EE_UNITS_UCB_DO_BUILD_GATE, NULL, NULL, (uint64_t)inPlayer, (int64_t)(uint32_t)inTile.mX | (int64_t)((uint64_t)(uint32_t)inTile.mY << 32),
-                      (int64_t)(uint32_t)inTechnology | (int64_t)((uint64_t)(uint32_t)inDirection << 32), 0.0f);
-}
-bool EEFindGateWall(const EETileCoordinate& inTile, long& ioDirection)
-{
-    return ee_units_ucb_gate(EE_UNITS_UCB_DO_FIND_GATE_WALL, NULL, NULL, EEObj(&ioDirection), (int64_t)(uint32_t)inTile.mX | (int64_t)((uint64_t)(uint32_t)inTile.mY << 32), 0, 0.0f) != 0;
-}
-void EEClearGateHighlights(EEPlayer* inPlayer, long inUnitType) { ee_units_ucb_gate(EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS, NULL, NULL, EEObj(inPlayer), inUnitType, 0, 0.0f); }
-void EEHighlightGateWalls(EEPlayer* inPlayer, long inUnitType) { ee_units_ucb_gate(EE_UNITS_UCB_DO_HIGHLIGHT_GATE_WALLS, NULL, NULL, EEObj(inPlayer), inUnitType, 0, 0.0f); }
-
 // The class bodies' host (ee_units cls_host.rs; EE_UNITS_CLS_*): the continent manager's lists, the unit utilities'
 // leaves that keep their records, the path lengths and a unit's reads and trial location (EEUnitClassTransports.cpp's
 // until units round 15; the movement statements: EEUnitClassMoveOp above)
@@ -602,7 +527,6 @@ extern "C" int64_t ee_units_cls_host(int32_t inOp, uint64_t inA, uint64_t inB, i
     }
     case EE_UNITS_CLS_TILES_IN_RADIUS: ee_units_uu_tiles_in_radius((long)inC, (long)inD, (uint32_t)(2), true, &theTiles); break;
     case EE_UNITS_CLS_LINE_TILES: U2DPoint<long>((long)inC, (long)inD).GetLineTiles(U2DPoint<long>((long)ioIo->a, (long)ioIo->b), 1.0f, theTiles); break;
-    case EE_UNITS_CLS_SET_LOCATION: ee_units_cu_set_location(theUnit, ioIo->p[0], ioIo->p[1], ioIo->p[2], false); return 0;
     // the waypoints' operations: Rust (cls_host.rs waypoint_op)
     case EE_UNITS_CLS_TILES_NEAR_POINT: ee_units_uu_get_tiles_near_point((const float(*)[3])ioIo->p, ioIo->f, &theTiles); break;
     case EE_UNITS_CLS_IS_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh.GetIsSpaceMap();
@@ -648,14 +572,12 @@ extern "C" int32_t ee_units_shot_op(void* inContext, int32_t inOp, int32_t inArg
     EEUnitClass* theClass = theContext->mClass;
     switch (inOp) {
     // ---- reads
-    case EE_COMBAT_SHOT_R_FREE_CAMERA: return gFreeCamera;
     // ---- operations
     case EE_COMBAT_SHOT_CREATE_CALAMITY:
         USingleton<EECalamityManager>::GetInstance()->CreateUnitCalamity(
             0x18, -1, static_cast<EEUGRust*>(theUnit->mComplexUnit->mGoalState)->GetAttackTarget()->GetUnitID(),
             theUnit->mPlayer->GetPlayerID());
         break;
-    case EE_COMBAT_SHOT_MINIMAP_OFF: ee_gamecpp_minimap_move_unit(gMiniMap, theUnit, theUnit->mTileX, theUnit->mTileY, (long)(-10000), (long)(-10000)); break;
     case EE_COMBAT_SHOT_STEP_PHYSICS: theClass->mPhysicsModel->Step(theUnit); break;
     }
     return 0;
@@ -672,12 +594,10 @@ extern "C" int64_t ee_units_shot_op64(void* inContext, int32_t inOp, uint64_t in
     switch (inOp) {
     case EE_COMBAT_SHOT_X_FLAMING_CLASS: return USingleton<EECalamityManager>::GetInstance()->GetCalamityClass(0x17, *reinterpret_cast<EECalamityClass**>(inA));
     case EE_COMBAT_SHOT_X_UNIT_SET: return (int64_t)(uintptr_t)gUnitSetManager.GetSet(reinterpret_cast<EECalamityClass*>(inA)->GetUnitSet());
-    case EE_COMBAT_SHOT_X_POSITION: theUnit->GetPosition(p); return 0;
     case EE_COMBAT_SHOT_X_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(p), p); return 0;
     case EE_COMBAT_SHOT_X_SET_LOCATION_XYZ: theUnit->mPhysicalModel.SetLocationXYZ(p); return 0;
     case EE_COMBAT_SHOT_X_SOUND_PARAMETERS: ee_units_uck_sound(theClass, static_cast<EEUnit*>(theUnit), reinterpret_cast<EESoundObject*>(inA), &ioF[0], &ioF[1], &ioF[2]); return 0;
     case EE_COMBAT_SHOT_X_PLAY: gSoundManager->Play(reinterpret_cast<EESoundObject*>(inA)->mSampleID, ioF[0], ioF[1], ioF[2], reinterpret_cast<EESoundObject*>(inA)->mLooping, NULL); return 0;
-    case EE_COMBAT_SHOT_X_MAP_TILE: return (int64_t)(uintptr_t)::gWorld.mMap->GetTile((long)inA, (long)inB);
     case EE_COMBAT_SHOT_X_LOCATION_MATRIX: *reinterpret_cast<GETransformation*>(inA) = theUnit->mPhysicalModel.GetLocation(); return 0;
     }
     return 0;
@@ -738,10 +658,6 @@ extern "C" long ee_units_upgrade_host(int32_t inOp, void* inUpgrade, void* inObj
         return 0;
     case EE_UNITS_UPGRADE_OP_MODEL_UNLOAD: static_cast<EEModel*>(inObject)->UnloadMedia();
         return 0;
-    case EE_UNITS_UPGRADE_OP_TEMPLATE_LOAD: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)(uintptr_t)inObject, true);
-        return 0;
-    case EE_UNITS_UPGRADE_OP_TEMPLATE_UNLOAD: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)(uintptr_t)inObject, false);
-        return 0;
     case EE_UNITS_UPGRADE_OP_DATABASE_ENTER: sDatabaseLock.mLock->Enter();
         return 0;
     case EE_UNITS_UPGRADE_OP_DATABASE_LEAVE: sDatabaseLock.mLock->Leave();
@@ -755,21 +671,6 @@ extern "C" long ee_units_upgrade_host(int32_t inOp, void* inUpgrade, void* inObj
     }
     return 0;
 }
-
-// Writes the class name and media count to the dump file when the copy's media is still loaded
-void EEUnitClassUpgrade::DumpMediaCount(FSFileSpec& inFile)
-{
-    if (this->mMediaCount > 0)
-        fprintf(inFile, "\t%s has a media count of %ld\n", (const char*)this->mUnitClass->mName, this->mMediaCount);
-}
-
-// Sets the top speed and scales acceleration and turn rates (turret too) by its ratio to the class's; updates the
-// inverses
-void EEUnitClassUpgrade::SetMaxVelocity(float inValue) { ee_units_upgrade_set_max_velocity(this, this->mUnitClass, inValue); }  // New (R5b.4, round 28): ee_units stats.rs
-
-// Sets the range and the projectile's launch speed to reach it at 45 degrees (a bomb: its top speed; a Roman
-// Legionnaire aims for its heal range; no projectile: 0)
-void EEUnitClassUpgrade::SetRange(float inValue) { ee_units_upgrade_set_range(this, this->mUnitClass, this->mUnitClass->mProjectileClass, inValue); }  // New (R5b.4, round 28): ee_units improve.rs
 
 // out of line from ee/EEUnitClassImprovement.h (its Rust function headers stay out of it)
 EEUnitClassImprovement::EEUnitClassImprovement() { ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_RESET, this->mLevels, &this->mTotalCost, NULL, &EEImprovementHost, 0, 0); }
@@ -791,7 +692,7 @@ extern "C" uint64_t ee_units_upgrade_call(int32_t inOp, void* inUpgrade, long in
     EEUnitClassUpgrade* theUpgrade = static_cast<EEUnitClassUpgrade*>(inUpgrade);
     switch (inOp) {
     case 0: return theUpgrade->Media(EE_UNITS_UPGRADE_MEDIA_SET, inArg, NULL, inValue);
-    case 1: theUpgrade->CopyUpgradeLevels(static_cast<EEUnitClassUpgrade*>(inValue));
+    case 1: ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_COPY_LEVELS, theUpgrade->mImprovement.mLevels, &theUpgrade->mImprovement.mTotalCost, EEImprovementContext{&static_cast<EEUnitClassUpgrade*>(inValue)->mImprovement, static_cast<EEUnitClassUpgrade*>(inValue)->mUnitClass, static_cast<EEUnitClassUpgrade*>(inValue), NULL}, &EEImprovementHost, 0, 0);
         return 0;
     case 2: theUpgrade->SetName(*static_cast<const UWideString*>(inValue));
         return 0;
@@ -812,21 +713,6 @@ long EEUnitClassUpgrade::Save(unsigned long inMajorVersion, unsigned long inMino
 // records; the step factors are the class's improvement table's, read there)
 
 // Returns whether an improvement applies to a unit class: its upgrade flag, or a base stat above 0 (range above 1)
-
-// Raises another record's improvements by this record's levels above 1, one level at a time, moving its upgrade's stats
-void EEUnitClassImprovement::CopyLevelsTo(EEUnitClassUpgrade* inUpgrade, EEUnitClassImprovement* inTarget)
-{
-    ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_COPY_LEVELS, this->mLevels, &this->mTotalCost,
-                         EEImprovementContext{inTarget, inUpgrade->mUnitClass, inUpgrade, NULL}, &EEImprovementHost, 0, 0);
-}
-
-// Builds the upgrade button's " + n" help text: the stat gain of the improvement's step to level inLevel + 1
-void EEUnitClassImprovement::GetGainText(EEUnitClassUpgrade* inUpgrade, long inLevel, long inImprovement,
-                                      UWideString& outText)
-{
-    outText = (" + " + std::to_string(ee_units_improve_gain_records(inUpgrade->mUnitClass, inUpgrade->mUnitClass->mImprovements, inUpgrade,
-                                                                    this->mLevels, (int32_t)inLevel, (int32_t)inImprovement))).c_str();
-}
 
 // Returns an improvement's display name (flight time or power by the class; empty for unknown kinds)
 void EEUnitClassImprovement::GetName(EEUnitClass* inUnitClass, long inImprovement, UWideString& outName)
@@ -851,14 +737,6 @@ void EEUnitClassImprovement::ChangeLevel(EEUnitClass* inUnitClass, EEUnitClassUp
     ee_units_improve_change_level_records(inUnitClass, inUnitClass->mImprovements, inUpgrade, inUpgrade->mUnitClass,
                                           inUpgrade->mUnitClass->mProjectileClass, this->mLevels, &this->mTotalCost,
                                           (int32_t)inImprovement, (int32_t)inDelta);
-}
-
-// Reapplies every raised improvement to the upgrade's freshly reset stats (levels end unchanged; the points spent
-// are recounted)
-void EEUnitClassImprovement::Reapply(EEUnitClass* inUnitClass, EEUnitClassUpgrade* inUpgrade)
-{
-    ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_REAPPLY, this->mLevels, &this->mTotalCost,
-                         EEImprovementContext{this, inUnitClass, inUpgrade, NULL}, &EEImprovementHost, 0, 0);
 }
 
 static_assert(sizeof(EEUnitClassImprovement::mLevels) == 0x40, "saved levels: 16 4-byte words on every target");

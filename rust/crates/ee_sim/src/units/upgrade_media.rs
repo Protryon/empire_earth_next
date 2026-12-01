@@ -278,8 +278,6 @@ pub const EE_UNITS_UPGRADE_OP_SOUND_LOAD: i32 = 1;
 pub const EE_UNITS_UPGRADE_OP_SOUND_UNLOAD: i32 = 2;
 pub const EE_UNITS_UPGRADE_OP_MODEL_LOAD: i32 = 3;
 pub const EE_UNITS_UPGRADE_OP_MODEL_UNLOAD: i32 = 4;
-pub const EE_UNITS_UPGRADE_OP_TEMPLATE_LOAD: i32 = 7;
-pub const EE_UNITS_UPGRADE_OP_TEMPLATE_UNLOAD: i32 = 8;
 pub const EE_UNITS_UPGRADE_OP_DATABASE_ENTER: i32 = 13;
 pub const EE_UNITS_UPGRADE_OP_DATABASE_LEAVE: i32 = 14;
 pub const EE_UNITS_UPGRADE_OP_UPGRADE_ENTER: i32 = 15;
@@ -304,6 +302,8 @@ mod game {
             pub(super) fn button_acquire(button: *mut c_void) -> c_long;
             #[link_name = "ee_gamecpp_db_button_release"]
             pub(super) fn button_release(button: *mut c_void) -> c_long;
+            #[link_name = "ee_screens_aem_template_media"]
+            pub(super) fn template_media(manager: usize, index: u64, load: bool);
         }
     }
 
@@ -375,10 +375,12 @@ mod game {
             };
         }
         fn templates(&mut self, load: bool) {
+            // `ee_screens_aem_template_media(&gAEManager, t, load)` (units round 21: was the host's case)
+            let manager = std::ptr::addr_of!(crate::units::host_fwd::sys::AE_MANAGER) as usize;
             let templates = self.fields().mAreaEffectTemplates;
             for t in templates {
-                let op = if load { EE_UNITS_UPGRADE_OP_TEMPLATE_LOAD } else { EE_UNITS_UPGRADE_OP_TEMPLATE_UNLOAD };
-                self.op(op, t as c_ulong as u64);
+                // SAFETY: the game's manager, as the C++ case passed it
+                unsafe { sys::template_media(manager, t as c_ulong as u64, load) };
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {

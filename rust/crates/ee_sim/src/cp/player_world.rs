@@ -67,7 +67,7 @@ fn refs(player: u64) -> crate::units::player::EeUnitsPlayerRefs {
 ///
 /// # Safety
 /// `player` a live player.
-unsafe fn total_population(player: u64, a: bool, b: bool) -> i64 {
+pub(crate) unsafe fn total_population(player: u64, a: bool, b: bool) -> i64 {
     let r = refs(player);
     // SAFETY: the caller's contract
     let n = unsafe {

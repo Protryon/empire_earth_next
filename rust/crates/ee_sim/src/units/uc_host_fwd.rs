@@ -22,6 +22,8 @@ use crate::units::goal_calls::{
 use crate::units::goal_obj::{ee_units_goal_call, ee_units_goal_dealloc, EeUnitsGoalBase};
 use crate::units::host_fwd::{cx, destroy_effect, queue, rts, uf, world_float};
 use crate::units::rust_goal::*;
+use crate::units::uu::UuHost;
+use crate::units::uu_host::Game;
 use crate::world::view::{ClassView, StatsView, WorldRead, WorldView};
 
 use crate::units::uc_anim::*;
@@ -153,7 +155,34 @@ mod sys {
         pub(super) fn rts_world_flush_queued_placements(world: *mut c_void);
         #[link_name = "ee_rts_world_add_unit_entry"]
         pub(super) fn rts_world_add_unit_entry(world: *mut c_void, unit: *mut c_void, after: *mut c_void);
+        #[link_name = "ee_gamecpp_db_button_acquire"]
+        pub(super) fn button_acquire(button: *mut c_void) -> std::os::raw::c_long;
+        #[link_name = "ee_gamecpp_db_button_release"]
+        pub(super) fn button_release(button: *mut c_void) -> std::os::raw::c_long;
     }
+}
+
+/// `player->mTechnologies->Get(id)`'s answer `f` (None: no player, tree or node)
+fn tech_node<R>(player: u64, id: i64, f: impl FnOnce(&crate::world::tech_view::NodeView<'_>) -> R) -> Option<R> {
+    // SAFETY: a live player the body hands over (the world held)
+    let t = unsafe { WorldRead::begin() };
+    // SAFETY: as above
+    let n = unsafe { crate::world::view::PlayerView::of(&t, player) }?.tech_tree()?.node(id)?;
+    Some(f(&n))
+}
+
+/// A node's `mData->mUnitClass` (None: no data)
+fn node_unit_class(n: &crate::world::tech_view::NodeView<'_>) -> Option<c_long> {
+    n.data().map(|d| crate::world_field!(d, mUnitClass))
+}
+
+/// The live node `node`'s `mButton`
+fn node_button(node: u64) -> Option<*mut c_void> {
+    // SAFETY: a live node the body hands over (the world held)
+    let t = unsafe { WorldRead::begin() };
+    // SAFETY: as above
+    let n = unsafe { crate::world::tech_view::NodeView::of(&t, node) }?;
+    Some(crate::world_field!(n.fields(), mButton) as *mut c_void)
 }
 
 /// `player->IsHuman()`: its kind tag (player_kind.rs)
@@ -755,6 +784,187 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 sys::rts_world_add_unit_entry(p(crate::world::layout::layout().world_address), p(a), p(b as u64));
                 0
             }
+            // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
+            // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
+            EE_UNITS_UC_TOTAL_POPULATION => {
+                crate::cp::player_world::total_population((*rts(unit)).mPlayer as u64, true, false) as c_long as i64
+            }
+            EE_UNITS_UCX_TOTAL_POPULATION => {
+                crate::cp::player_world::total_population((*rts(unit)).mPlayer as u64, false, false) as c_long as i64
+            }
+            EE_UNITS_UC_FREE_CAMERA => crate::units::host_fwd::free_camera(),
+            EE_UNITS_UC_POSITION | EE_UNITS_UCS_POSITION | EE_UNITS_UCA_POSITION | EE_UNITS_UCB_POSITION_OF => {
+                let of = match op {
+                    EE_UNITS_UC_POSITION => a,
+                    EE_UNITS_UCB_POSITION_OF => (*uf(a)).mComplexUnit as u64,
+                    _ => unit,
+                };
+                f[..3].copy_from_slice(&crate::units::unit_geom::position_of(of));
+                0
+            }
+            EE_UNITS_UC_R_CONTINENT_AT_TILE => Game.continent_at(b as c_long as i32, c as c_long as i32) as i64,
+            EE_UNITS_UC_R_MAP_TILE_AT_TILE | EE_UNITS_UC_GET_TILE | EE_UNITS_UCA_GET_TILE | EE_UNITS_UCB_MAP_TILE => {
+                let map = Game.map();
+                Game.map_tile(map, b as c_long as i32, c as c_long as i32) as i64
+            }
+            EE_UNITS_UC_R_EDGE_TILE => i64::from(Game.is_edge_tile(b as c_long as i32, c as c_long as i32)),
+            crate::units::uck_kinds::EE_UNITS_UCK_ACTION_CHANGED => {
+                crate::units::upd_entry::ee_units_class_action_changed(b as i32, class, unit);
+                0
+            }
+            crate::units::uck_kinds::EE_UNITS_UCK_UPDATE => {
+                crate::units::upd_entry::ee_units_class_update(b as i32, class, unit);
+                0
+            }
+            crate::units::uck_dispatch::EE_UNITS_UCK_D_IS_SIDE_PART => {
+                i64::from(crate::combat::cg_context::side_part(unit)?)
+            }
+            EE_UNITS_UC_CLASS_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
+            EE_UNITS_UC_ATTACK_FRAME_SET => {
+                let k = class_fields((*uf(unit)).mUnitClass as u64)?;
+                let stats = crate::units::host_fwd::at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>(
+                    (*uf(unit)).mStats as u64,
+                    crate::world::layout::layout().stats_fields as usize,
+                );
+                i64::from(crate::units::cu_wheel::ee_units_cu_attack_frame_set(
+                    (*cx(unit)).mIsSpecialAttack,
+                    (*k).mUnitType as u32,
+                    (*stats).mCanFireOverWalls,
+                    (*cx(unit)).mIsFiringHigh,
+                )) as c_long as i64
+            }
+            EE_UNITS_UCS_ON_TARGET_TILES => {
+                use crate::units::ucs_shots::{game::ee_units_ucs_call, EE_UNITS_UCS_DO_ON_TARGET_TILES};
+                let target = attack_of(state()).target;
+                i64::from(
+                    ee_units_ucs_call(EE_UNITS_UCS_DO_ON_TARGET_TILES, null_mut(), p(unit), target, null_mut()) != 0,
+                )
+            }
+            EE_UNITS_UCS_FIND_DROP | EE_UNITS_UCA_FIND_DROP => {
+                let mut at = [f[0], f[1], f[2]];
+                let target = crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut at);
+                f[..3].copy_from_slice(&at);
+                target as i64
+            }
+            EE_UNITS_UCA_HIT_DISTANCE => {
+                f[0] = crate::combat::cg_query::ee_units_cgq_hit_distance_squared(unit, a, -10000.0, -10000.0);
+                0
+            }
+            EE_UNITS_UCA_CLASS_AT => class_at(b as usize) as i64,
+            EE_UNITS_UCP_CONVERSION => {
+                *(b as usize as *mut crate::combat::EeCombatConversionOut) =
+                    crate::combat::captured::ee_combat_conversion_captured(a as usize as *const _);
+                0
+            }
+            EE_UNITS_UCB_FACING_QUARTER_AT => {
+                crate::units::ucn_noted::ee_units_ucn_facing(2, b as c_long as i32, c as c_long as i32) as c_long as i64
+            }
+            EE_UNITS_UCB_SET_LOCATION_OF => {
+                let of = (*uf(a)).mComplexUnit as usize as *mut c_void;
+                crate::units::u12a_small::game::ee_units_cu_set_location(of, f[0], f[1], f[2], true);
+                0
+            }
+            // the upgrade's button and range from its class (Init's)
+            EE_UNITS_UC_R_UPGRADE_BUTTON | EE_UNITS_UC_R_UPGRADE_RANGE => {
+                use crate::world::layout::layout;
+                use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
+                let links =
+                    crate::units::host_fwd::at::<EeUnitsUnitClassUpgradeLinks>(a, layout().stats_links as usize);
+                let own = (*links).mUnitClass as u64;
+                let own_links = class_links(own)?;
+                if op == EE_UNITS_UC_R_UPGRADE_BUTTON {
+                    (*links).mButton = own_links.mButton;
+                } else {
+                    let projectile = own_links.mProjectileClass as u64;
+                    let fields = |k: u64| {
+                        crate::units::host_fwd::at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
+                            k,
+                            layout().unit_class_fields as usize,
+                        )
+                    };
+                    let range = (*fields(own)).mRange;
+                    crate::units::improve::ee_units_upgrade_set_range(
+                        crate::units::host_fwd::at::<EeUnitsUnitClassUpgradeFields>(a, layout().stats_fields as usize),
+                        fields(own),
+                        if projectile == 0 { std::ptr::null() } else { fields(projectile) },
+                        range,
+                    );
+                }
+                0
+            }
+            // the empty UpdateDone, the queue's front, the target tests, the stats' scale
+            EE_UNITS_UC_UPDATE_DONE => 0,
+            EE_UNITS_UCB_QUEUE_FRONT_OF => {
+                crate::units::goals::ee_units_gq_get(queue(other, b as usize as i64), 0) as i64
+            }
+            EE_UNITS_UCS_TARGET_BUILDING => {
+                let k = (*uf(a)).mUnitClass as u64;
+                let land = crate::units::cu_fwd_view::class_test(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                    k,
+                );
+                i64::from(land != 0 || (*class_fields(k)?).mIsWall)
+            }
+            EE_UNITS_UCB_TARGET_BUILDING => {
+                let k = (*uf(a)).mUnitClass as u64;
+                let land = crate::units::cu_fwd_view::class_test(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                    k,
+                );
+                i64::from(
+                    land != 0 && (*uf(a)).mHitPoints > 0 && crate::units::uu_ffi::ee_units_uu_targetable(0, k, 0) != 0,
+                )
+            }
+            EE_UNITS_UCA_STATS_SCALE => {
+                let stats = crate::units::host_fwd::at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>(
+                    (*uf(unit)).mStats as u64,
+                    crate::world::layout::layout().stats_fields as usize,
+                );
+                f[0] = (*stats).mScale;
+                0
+            }
+            // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)
+            EE_UNITS_UC_FARM_TYPE => {
+                let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;
+                if tech_node(a, robotic, |n| n.researched())? {
+                    0x33a
+                } else {
+                    0x2a
+                }
+            }
+            EE_UNITS_UCB_TECH_CLASS => {
+                let class = tech_node(a, b as c_long as i64, node_unit_class)??;
+                class_at(class as usize) as i64
+            }
+            EE_UNITS_UCA_FIGHTER_CLASS => {
+                let player = {
+                    let t = WorldRead::begin();
+                    WorldView::global(&t)?.player(b as usize)?.handle()
+                };
+                tech_node(player, c, node_unit_class)?? as i64
+            }
+            EE_UNITS_UCP_RESEARCH_NODE => {
+                tech_node((*rts(unit)).mPlayer as u64, (*cx(unit)).mCurrentResearch as i64, |n| n.handle()).unwrap_or(0)
+                    as i64
+            }
+            // the buttons' counts (ee_game gamecpp)
+            EE_UNITS_UC_BUTTON_ACQUIRE => {
+                sys::button_acquire(p(a));
+                0
+            }
+            EE_UNITS_UC_BUTTON_RELEASE => {
+                sys::button_release(p(a));
+                0
+            }
+            EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_RELEASE => {
+                let button = node_button(a)?;
+                if op == EE_UNITS_UC_NODE_BUTTON_ACQUIRE {
+                    sys::button_acquire(button);
+                } else {
+                    sys::button_release(button);
+                }
+                0
+            }
             _ => return None,
         })
     }
@@ -841,6 +1051,28 @@ pub(crate) unsafe fn cls(
             EE_UNITS_CLS_R_ATTACK_GOAL => cast(state(), K::kGoalAttackUnit) as i64,
             EE_UNITS_CLS_R_ATTACK_TARGET_OF => attack_of(b).target as i64,
             EE_UNITS_CLS_R_PATROL_TARGET => call(EE_UNITS_GOAL_PATROL_TARGET, b, 0, 0),
+            // round 21, fork H: the minimap's dot, the cloak's area effects, the trial location
+            crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP
+            | crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP_SHOW => {
+                use crate::units::host_fwd::{minimap, sys::gamecpp_minimap_move_unit};
+                let (x, y) = ((*rts(a)).mTileX, (*rts(a)).mTileY);
+                if op == crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP {
+                    gamecpp_minimap_move_unit(minimap(), p(a), x, y, -10000, -10000);
+                } else {
+                    gamecpp_minimap_move_unit(minimap(), p(a), -10000, -10000, x, y);
+                }
+                0
+            }
+            crate::units::cls_status_host::EE_UNITS_CLS_ST_AREA_CLOAK => {
+                let list = std::ptr::addr_of_mut!((*cx(a)).mAffectingAreaEffects);
+                let v = io.list as *mut c_long;
+                crate::units::host_fwd::sys::screens_ael_apply_modifiers(list.cast(), 3, v, v.add(1), p(a));
+                0
+            }
+            crate::units::cls_host::EE_UNITS_CLS_SET_LOCATION => {
+                crate::units::u12a_small::game::ee_units_cu_set_location(p(a), io.p[0], io.p[1], io.p[2], false);
+                0
+            }
             _ => return None,
         })
     }
@@ -864,6 +1096,12 @@ pub(crate) unsafe fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -
             EE_COMBAT_SHOT_R_FLAMING_CHANCE => {
                 let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
                 ((*crate::tech::civ::ee_tech_civ_power_record(power)).mChance as f32).to_bits() as i32
+            }
+            EE_COMBAT_SHOT_R_FREE_CAMERA => crate::units::host_fwd::free_camera() as i32,
+            EE_COMBAT_SHOT_MINIMAP_OFF => {
+                use crate::units::host_fwd::{minimap, sys::gamecpp_minimap_move_unit};
+                gamecpp_minimap_move_unit(minimap(), p(unit), (*rts(unit)).mTileX, (*rts(unit)).mTileY, -10000, -10000);
+                0
             }
             EE_COMBAT_SHOT_R_TARGET_HIT_POINTS => {
                 (*uf(attack_of((*cx(unit)).mGoalState as u64).target)).mHitPoints as i32
@@ -954,6 +1192,15 @@ pub(crate) unsafe fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: *
                 0
             }
             EE_COMBAT_SHOT_X_GOAL_B1C => i64::from((*g(a)).b1c),
+            EE_COMBAT_SHOT_X_POSITION => {
+                let at = crate::units::unit_geom::position_of(unit);
+                std::ptr::copy_nonoverlapping(at.as_ptr(), f, 3);
+                0
+            }
+            EE_COMBAT_SHOT_X_MAP_TILE => {
+                let map = Game.map();
+                Game.map_tile(map, a as c_long as i32, b as c_long as i32) as i64
+            }
             EE_COMBAT_SHOT_X_SPLASH_AT => {
                 use crate::world::effects::{effects, EffectPlace, EffectRequest};
                 let place =

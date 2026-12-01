@@ -24,7 +24,7 @@ use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
 use ee_sim::tech::contagion_save::EeContagionHelperFields;
 use ee_sim::tech::contagion_store_ffi as cs;
 
-use super::{cptr, h, hd, hf, hp, pa, ptr, rec, O, P};
+use super::{h, hd, hp, ptr, rec, O, P};
 
 /// A record (EESimCaptureRecord): the payload's bytes, committed whole.
 #[derive(Default)]
@@ -64,7 +64,7 @@ fn active() -> bool {
 
 fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
     // SAFETY: a live class's record, read before the next C++ call
-    unsafe { &*rec(O::KlFields, kl) }
+    unsafe { &*crate::gamecpp::kl_rec(kl) }
 }
 
 fn effect(r: &mut Record, e: P) {
@@ -385,18 +385,19 @@ pub extern "C" fn ee_gamecpp_capture_calamity_save(k: *mut c_void, index: c_ulon
     if !active() {
         return;
     }
-    let minor = h(O::FwSaveMinor, 0, &[]);
     let mut r = Record::default();
     r.u32(0);
     r.u32(index as u32);
     r.i32(klass(super::records::cal_links(k).mClass as P).mClassEnum as i32);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(k as *mut c_void) as u32);
     let file = hp(O::MemFileNewDefault, 0, &[]);
-    r.i32(h(O::CalSave, k, &[minor, pa(file)]) as i32);
+    // SAFETY: a live calamity and a memory file (an FSFile at its address)
+    r.i32(unsafe { super::calamity_io::ee_gamecpp_calamity_io(k as *mut c_void, file as *mut c_void, false) } as i32);
     file_bytes(&mut r, file);
     h(O::MemFileRewind, file, &[]);
     let copy = hp(O::CalNewEmpty, 0, &[]);
-    r.i32(h(O::CalLoad, copy, &[minor, pa(file)]) as i32);
+    // SAFETY: as above
+    r.i32(unsafe { super::calamity_io::ee_gamecpp_calamity_io(copy as *mut c_void, file as *mut c_void, true) } as i32);
     loaded_state(&mut r, copy);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(copy as *mut c_void) as u32);
     // SAFETY: the copy's record
@@ -600,7 +601,12 @@ pub extern "C" fn ee_gamecpp_capture_calamity_event(op: c_long, a: c_long, b: c_
 pub extern "C" fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_void, elapsed: f32) -> c_long {
     let (kl, k) = (kl as P, k as P);
     if !active() {
-        return hf(O::KlUpdate, kl, &[pa(k)], &[elapsed]) as c_long;
+        return crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(
+            kl as *mut c_void,
+            k as *mut c_void,
+            ee_sim::tech::calamity_class::EE_CALAMITY_RUN_UPDATE,
+            elapsed,
+        );
     }
     let mut r = Record::default();
     r.i32(klass(kl).mClassEnum as i32);
@@ -611,7 +617,12 @@ pub extern "C" fn ee_gamecpp_capture_calamity_update(kl: *mut c_void, k: *mut c_
         e.clear();
         e.collecting += 1;
     }
-    let result = hf(O::KlUpdate, kl, &[pa(k)], &[elapsed]) as c_long;
+    let result = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(
+        kl as *mut c_void,
+        k as *mut c_void,
+        ee_sim::tech::calamity_class::EE_CALAMITY_RUN_UPDATE,
+        elapsed,
+    );
     events(&UPDATE_EVENTS).collecting -= 1;
     calamity_state(&mut r, k);
     r.i32(result as i32);
@@ -746,8 +757,18 @@ pub extern "C" fn ee_gamecpp_capture_calamity_sweep() {
                     let at = Ge3DPoint::new(x as c_long as f32 + 0.5, y as c_long as f32 + 0.5, 0.0);
                     let unit = crate::gamecpp::records::un(caster).mComplexUnit as P;
                     let cast = |unit: P, check: bool, target: P| {
-                        h(O::KlCanCastAt, kl, &[pa(unit), cptr(&at), x as i64, y as i64, check as i64, pa(target)])
-                            as c_long
+                        // SAFETY: the live class, units and a local point
+                        unsafe {
+                            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_can_cast(
+                                kl as *mut c_void,
+                                unit as *mut c_void,
+                                std::ptr::addr_of!(at).cast(),
+                                x,
+                                y,
+                                check,
+                                target as *mut c_void,
+                            )
+                        }
                     };
                     let result = cast(unit, true, target);
                     can_cast_record(1, kl, unit, at, x, y, true, target, result);
@@ -842,10 +863,20 @@ pub extern "C" fn ee_gamecpp_capture_calamity_start(kl: *mut c_void, k: *mut c_v
     let (kl, k) = (kl as P, k as P);
     let run = |kl: P, k: P| -> bool {
         if stop {
-            h(O::KlStop, kl, &[pa(k)]);
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(
+                kl as *mut c_void,
+                k as *mut c_void,
+                ee_sim::tech::calamity_class::EE_CALAMITY_RUN_STOP,
+                0.0,
+            );
             false
         } else {
-            h(O::KlStart, kl, &[pa(k)]) != 0
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_run(
+                kl as *mut c_void,
+                k as *mut c_void,
+                ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START,
+                0.0,
+            ) != 0
         }
     };
     if !active() || events(&START_EVENTS).collecting != 0 {

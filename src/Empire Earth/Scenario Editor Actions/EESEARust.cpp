@@ -89,7 +89,6 @@ static long sSeaxLong[4];                       // Raise's rectangle, GetMapDime
 static std::vector<EEPlayer*> sSeaxPlayers;     // the random map's players
 static GE3DPoint sSeaxPoint;                    // the random map's start location, the camera object's point
 static std::vector<EEUnit*> sSeaxWalls;         // PlanWall's walls (the original's local, dropped)
-static EETileCoordinate sSeaxTile;              // EEBuildGate's tile
 static unsigned long sSeaxSelection;            // the elevation list's selection
 static unsigned long sSeaxRead;                 // a file read's count
 static GETransformation sSeaxT;                 // the rotation's transformation
@@ -301,7 +300,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_GHOST:
         return (intptr_t)(EEGhostUnit*)ee_app_ghost_at((size_t)(i[0]));
     case EE_SCREENS_SEAX_BUILD_GATE:
-        EEBuildGate(sSeaxTile = EETileCoordinate(i[0], i[1]), i[2], i[3], i[4]);
+        ee_units_ucb_gate(EE_UNITS_UCB_DO_BUILD_GATE, NULL, NULL, (uint64_t)(long)i[2], (int64_t)(uint32_t)(long)i[0] | (int64_t)((uint64_t)(uint32_t)(long)i[1] << 32), (int64_t)(uint32_t)(long)i[3] | (int64_t)((uint64_t)(uint32_t)(long)i[4] << 32), 0.0f);
         return 0;
     case EE_SCREENS_SEAX_UNIT_BY_ID:
         return (intptr_t)gWorld.GetUnit((unsigned long)(uint32_t)i[0]);
@@ -359,7 +358,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_COMPLEX_LOAD_COMPLEX: (long)ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, static_cast<EEComplexUnit*>(p), (int64_t)(uintptr_t)(static_cast<EEUnit*>(q)->mComplexUnit), false, 0); return 0;
     case EE_SCREENS_SEAX_COMPLEX_MOVE_TO: static_cast<EEComplexUnit*>(p)->MoveTo(i[0], i[1], true); return 0;
     case EE_SCREENS_SEAX_UNIT_MOVE_TO: static_cast<EEUnit*>(p)->MoveTo(i[0], i[1], true); return 0;
-    case EE_SCREENS_SEAX_FACING_QUARTER: return (intptr_t)EEGetUnitFacingQuarter(static_cast<EEComplexUnit*>(p));
+    case EE_SCREENS_SEAX_FACING_QUARTER: return (intptr_t)ee_units_ucn_facing(2, (int32_t)static_cast<EEComplexUnit*>(p)->GetTileX(), (int32_t)static_cast<EEComplexUnit*>(p)->GetTileY());
     case EE_SCREENS_SEAX_LEVEL_GROUND:
         ee_units_lv_level_ground(EEUnitClass::H((static_cast<EEComplexUnit*>(p)->GetUnitClass())), EEUnitClass::H((&gWorld.mMap->mTerrainMesh)), (static_cast<EEComplexUnit*>(p)->mTileX), (static_cast<EEComplexUnit*>(p)->mTileY), (&f[0]));
         return 0;

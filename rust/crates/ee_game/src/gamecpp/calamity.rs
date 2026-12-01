@@ -150,7 +150,7 @@ fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
 
 fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
     // SAFETY: the run's live class, as rts
-    unsafe { &*rec(O::KlFields, kl) }
+    unsafe { &*crate::gamecpp::kl_rec(kl) }
 }
 
 fn effect_handle<'a>(c: P) -> &'a mut u32 {
@@ -1175,7 +1175,13 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
         }
         C::Sound => {
             let sound = hp(O::HostSound, host, &[(call.index != 0) as i64]);
-            hf(O::KlUpdateSound, kl, &[pa(c), pa(sound), (call.value != 0) as i64], &[call.x, call.y]);
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_update_sound(
+                c as *mut c_void,
+                sound as *mut c_void,
+                call.x,
+                call.y,
+                call.value != 0,
+            );
         }
         C::UnitsNear => {
             let at = [call.x, call.y, call.z];
@@ -1278,7 +1284,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             out.x = x;
         }
         C::PlayClassSound => {
-            h(O::KlPlaySound, kl, &[pa(c)]);
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_play_sound(kl as *mut c_void, c as *mut c_void);
         }
         C::DestroyEffect => {
             let handle = call.value as u32;

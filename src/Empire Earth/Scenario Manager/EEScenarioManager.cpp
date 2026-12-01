@@ -378,10 +378,10 @@ extern "C" int64_t ee_scenariocpp_world_class(void*, uint32_t inOp, const int64_
         ee_scenario_en_cap_unit_change(1, (const long*)(intptr_t)a[0], NULL, SMEPlayerOf(a[1]), SMEUpgradeOf(a[2]), (unsigned int)a[3]);
         return 0;
     case EE_SCENARIO_WK_SET_RANGE:
-        SMEUpgradeOf(a[0])->SetRange(ee_scenario_bits_f32(a[1]));
+        ee_units_upgrade_set_range(SMEUpgradeOf(a[0]), SMEUpgradeOf(a[0])->mUnitClass, SMEUpgradeOf(a[0])->mUnitClass->mProjectileClass, ee_scenario_bits_f32(a[1]));
         return 0;
     case EE_SCENARIO_WK_SET_VELOCITY:
-        SMEUpgradeOf(a[0])->SetMaxVelocity(ee_scenario_bits_f32(a[1]));
+        ee_units_upgrade_set_max_velocity(SMEUpgradeOf(a[0]), SMEUpgradeOf(a[0])->mUnitClass, ee_scenario_bits_f32(a[1]));
         return 0;
     case EE_SCENARIO_WK_SIGHT_OFF:
         ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, SMEUnitOf(a[0])->mComplexUnit, 0, 0, 0, 0);

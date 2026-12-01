@@ -62,11 +62,11 @@ unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_v
         }
         EE_CALAMITY_IO_CLASS => ee_gamecpp_calamity_io_class(c as *mut c_void, f.0 as *mut c_void, l),
         EE_CALAMITY_IO_TARGET_ID => {
-            *(value as *mut c_ulong) = h(O::C11CalTargetId, c, &[]) as c_ulong;
+            *(value as *mut c_ulong) = unit_id(crate::gamecpp::records::cal_links(c).mTargetUnit as P) as c_ulong;
             ERROR_OK
         }
         EE_CALAMITY_IO_CASTER_ID => {
-            *(value as *mut c_ulong) = h(O::C11CalCasterId, c, &[]) as c_ulong;
+            *(value as *mut c_ulong) = unit_id(crate::gamecpp::records::cal_links(c).mCasterUnit as P) as c_ulong;
             ERROR_OK
         }
         EE_CALAMITY_IO_TILE_X => ee_gamecpp_calamity_io_tile(c as *mut c_void, f.0 as *mut c_void, l, false),
@@ -116,6 +116,15 @@ pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, s
         ee_gamecpp_calamity_set_state(&state, calamity as *mut c_void);
         r
     }
+}
+
+/// A unit's `GetUnitID()`, -1 for none (the calamity's target and caster ids)
+fn unit_id(unit: P) -> i64 {
+    if unit == 0 {
+        return -1;
+    }
+    // SAFETY: the calamity's live unit
+    unsafe { (*crate::gamecpp::records::un_rts(unit)).mUnitID as i64 }
 }
 
 /// A float's bits as the world answers it.
@@ -179,10 +188,15 @@ mod world {
             EE_CONTAGION_WORLD_RANDOM => float_bits(hd(O::C11CgRandom, 0, &[], &[])),
             EE_CONTAGION_WORLD_DISTANCE => float_bits(hd(O::C11CgDistance, pa, &[ib], &[])),
             EE_CONTAGION_WORLD_UNIT => crate::gamecpp::map::world_unit(ia) as i64,
-            EE_CONTAGION_WORLD_CALAMITY_CHECKSUM => h(O::C11CgChecksum, pa, &[]),
+            EE_CONTAGION_WORLD_CALAMITY_CHECKSUM => fo::ee_gamecpp_calamity_checksum(pa as *mut c_void) as i64,
             EE_CONTAGION_WORLD_CALAMITY_INDEX => ee_gamecpp_contagion_calamity_index(a),
-            EE_CONTAGION_WORLD_CALAMITY_FUNCTOR => h(O::C11CgFunctor, pa, &[]),
-            EE_CONTAGION_WORLD_CALAMITY_DUMP => h(O::C11CgDump, pa, &[ib]),
+            EE_CONTAGION_WORLD_CALAMITY_FUNCTOR => {
+                (*crate::gamecpp::kl_rec(crate::gamecpp::records::cal_links(pa).mClass as P)).mFunctor as P as i64
+            }
+            EE_CONTAGION_WORLD_CALAMITY_DUMP => {
+                fo::ee_gamecpp_calamity_dump(pa as *mut c_void, b as P as *mut c_void);
+                0
+            }
             EE_CONTAGION_WORLD_TEXT => h(O::C11CgText, b as P, &[io as i64]),
             EE_CONTAGION_WORLD_FILE => contagion_file(Pf(b as P), a, io),
             EE_CONTAGION_WORLD_CAPTURE => {

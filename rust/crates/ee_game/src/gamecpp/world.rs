@@ -458,7 +458,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     h(O::WDeleteScenario, w, &[]);
     wf(w).mScenarioManager = core::ptr::null_mut();
     ee_sim::app::teams_ffi::ee_app_teams_clear();
-    h(O::CalamitiesDestroy, 0, &[]);
+    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_destroy_all(hp(O::CalamityManager, 0, &[]) as *mut c_void);
     let n = num_players(w);
     for i in 1..n {
         let pi = player(w, i);
@@ -971,7 +971,13 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     h(O::WSetCalamityHelper, w, &[pa(sf(st).mCalamityHelper as P)]);
     let calamities = hp(O::WCalamityList, w, &[]);
     if calamities != 0 {
-        h(O::CalamitiesRestore, calamities, &[pa(st)]);
+        let (major, minor) = (sf(st).mMajorVersion as c_ulong, sf(st).mMinorVersion as c_ulong);
+        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_restore(
+            hp(O::CalamityManager, 0, &[]) as *mut c_void,
+            major,
+            minor,
+            calamities as *mut c_void,
+        );
     }
     progress(26);
     h(O::StReadUnlock, st, &[]);
@@ -1352,7 +1358,7 @@ pub extern "C" fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
 pub extern "C" fn ee_gamecpp_world_reset(w: *mut c_void) {
     let w = w as P;
     h(O::EffClearEffects, wf(w).mEffectManager as P, &[]);
-    h(O::CalamitiesDestroy, 0, &[]);
+    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_destroy_all(hp(O::CalamityManager, 0, &[]) as *mut c_void);
     h(O::WSetCalamityHelper, w, &[pa(hp(O::NewCalamityHelper, 0, &[]))]);
     ee_gamecpp_world_remove_all_units(w as *mut c_void);
     h(O::WDeleteScenario, w, &[]);

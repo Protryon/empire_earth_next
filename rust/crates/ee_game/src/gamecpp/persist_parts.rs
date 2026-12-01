@@ -655,7 +655,10 @@ pub extern "C" fn ee_gamecpp_pch_load(
     file.read_long(&mut count);
     for _ in 0..count {
         let calamity = hp(O::CalNewEmpty, 0, &[]);
-        h(O::PchCalamityLoad, calamity, &[major as i64, minor as i64, pa(file.0)]);
+        // SAFETY: the new calamity and the load's file
+        unsafe {
+            crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(calamity as *mut c_void, file.0 as *mut c_void, true)
+        };
         h(O::PchPush, helper, &[pa(calamity)]);
     }
     h(O::PchContagionLoad, helper, &[major as i64, minor as i64, pa(file.0)]) as c_long
@@ -682,12 +685,22 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
         super::calamity_objects::ee_gamecpp_calamity_set_unit(calamity as *mut c_void, caster as *mut c_void, false);
         if caster == 0 {
             if caster_id as u32 == u32::MAX {
-                h(O::KlLoadMedia, class, &[pa(crate::gamecpp::records::g_player(0)), 0]);
+                crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_media_list(
+                    class as *mut c_void,
+                    ee_sim::tech::calamity_class::EE_CALAMITY_MEDIA_LOAD,
+                    crate::gamecpp::records::g_player(0) as *mut c_void,
+                    false,
+                );
             } else {
                 error = 9;
             }
         } else {
-            h(O::KlLoadMedia, class, &[pa(hp(O::UnPlayer, caster, &[])), 0]);
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_media_list(
+                class as *mut c_void,
+                ee_sim::tech::calamity_class::EE_CALAMITY_MEDIA_LOAD,
+                hp(O::UnPlayer, caster, &[]) as *mut c_void,
+                false,
+            );
         }
         if cal(calamity).mHasTargetUnit {
             let target = hp(O::WorldUnit, 0, &[cal(calamity).mTargetUnitID as i64]);
@@ -701,7 +714,7 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
             }
         }
         if error == 0 {
-            h(O::PchPlaySound, calamity, &[]);
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_play_sound(calamity as *mut c_void);
         } else {
             h(O::PchDeleteAt, helper, &[i]);
         }
@@ -724,18 +737,30 @@ pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut
     for i in 0..n {
         let calamity = hp(O::VecCalamityAt, active, &[i]);
         let mut offset: c_long = 0;
-        if h(O::PchClassIndex, calamity, &[&mut offset as *mut c_long as usize as i64]) == 0 {
+        let class = crate::gamecpp::records::cal_links(calamity).mClass as *mut c_void;
+        // SAFETY: the manager, a live calamity's class, a local out
+        if !unsafe {
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_index(
+                hp(O::CalamityManager, 0, &[]) as *mut c_void,
+                class,
+                true,
+                &mut offset,
+            )
+        } {
             h(O::PchVerifyClassIndex, 0, &[]);
         }
-        let mut target: P = 0;
-        let id = if h(O::PchGetTarget, calamity, &[&mut target as *mut P as usize as i64]) != 0 {
+        let target = crate::gamecpp::records::cal_links(calamity).mTargetUnit as P;
+        let id = if target != 0 {
             // SAFETY: the target's record
             unsafe { (*crate::gamecpp::records::un_rts(target)).mUnitID }
         } else {
             c_ulong::MAX
         };
         cal(calamity).mTargetUnitID = id;
-        h(O::PchCalamitySave, calamity, &[major as i64, minor as i64, pa(file.0)]);
+        // SAFETY: a live calamity and the save's file
+        unsafe {
+            crate::gamecpp::calamity_io::ee_gamecpp_calamity_io(calamity as *mut c_void, file.0 as *mut c_void, false)
+        };
     }
     h(O::PchContagionSave, 0, &[major as i64, minor as i64, pa(file.0)]) as c_long
 }

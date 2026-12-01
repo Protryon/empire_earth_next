@@ -210,15 +210,11 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PchNewCalamities: PCH->mCalamities = new std::vector<EECalamity*>;
         break;
-    case O::PchCalamityLoad: return CL->Load((unsigned long)a[0], (unsigned long)a[1], CAFILE);
-    case O::PchCalamitySave: return CL->Save((unsigned long)a[0], (unsigned long)a[1], CAFILE);
     case O::PchPush: PCH->mCalamities->push_back((EECalamity*)a[0]);
         break;
     case O::PchContagionLoad: return PCH->mContagionManager->Load((unsigned long)a[0], (unsigned long)a[1], CAFILE);
     case O::PchCount: return (int64_t)PCH->mCalamities->size();
     case O::PchAt: return P64((*PCH->mCalamities)[a[0]]);
-    case O::PchPlaySound: CL->PlaySound();
-        break;
     case O::PchDeleteAt: delete std::exchange((*PCH->mCalamities)[a[0]], nullptr);
         break;
     case O::PchRestoreContagions: return PCH->mContagionManager->RestorePointers(*PCH->mCalamities);
@@ -226,10 +222,8 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PchVerifyActive: ESVERIFY_AT(a[0] != 0, 334);
         break;
     case O::VecCalamitiesCount: return (int64_t)CALAMITIES.size();
-    case O::PchClassIndex: return USingleton<EECalamityManager>::GetInstance()->GetCalamityClassIndex(CL->mClass, *(long*)a[0]);
     case O::PchVerifyClassIndex: ESVerify(__FILE__, 349, "EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)");   // the original assert text
         break;
-    case O::PchGetTarget: return (*(EEUnit**)a[0] = CL->mTargetUnit) != NULL;
     case O::PchContagionSave: return gWorld.GetContagionManager()->Save((unsigned long)a[0], (unsigned long)a[1], CAFILE);
     // (EECore9OpC) The save and load bodies' C++ calls and members (EEGraphics.cpp's chain: EECore9OpB's default): one statement each
     case O::PvAfterLoad: EEAfterLoad([inRun = (void (*)(uintptr_t))a[0], inData = (uintptr_t)a[1]]() { inRun(inData); });

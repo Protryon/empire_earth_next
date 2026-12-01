@@ -536,7 +536,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_DUMP_HEADER: fprintf(*EEPlayerPtr<FSFileSpec>(inA), "Media Information For Player %ld, The Players Name is %s\n\n", thePlayer->mPlayerID, (const char*)thePlayer->mName);
         return 0;
-    case EE_UNITS_PLAYER_BODY_DUMP_COUNT: EEPlayerPtr<EEUnitStats>(inB)->DumpMediaCount(*EEPlayerPtr<FSFileSpec>(inA));
+    case EE_UNITS_PLAYER_BODY_DUMP_COUNT: if (EEPlayerPtr<EEUnitStats>(inB)->mMediaCount > 0) fprintf(*EEPlayerPtr<FSFileSpec>(inA), "\t%s has a media count of %ld\n", (const char*)EEPlayerPtr<EEUnitStats>(inB)->mUnitClass->mName, EEPlayerPtr<EEUnitStats>(inB)->mMediaCount);
         return 0;
     case EE_UNITS_PLAYER_BODY_DUMP_TEXT: fprintf(*EEPlayerPtr<FSFileSpec>(inA), "%s", EEPlayerPtr<const char>(inB));
         return 0;

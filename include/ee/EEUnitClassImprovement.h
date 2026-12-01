@@ -32,15 +32,11 @@ int32_t EEImprovementHost(void* inContext, int32_t inOp, uint32_t inIndex, EeUni
 class EEUnitClassImprovement {
 public:
     EEUnitClassImprovement();  // 0x23a5bf: every mLevels = 1, mL44 = 0
-    virtual ~EEUnitClassImprovement() {}  // +0x00 dtor 0x23a5f7
 
     long GetLevel(long inIndex) { return this->mLevels[inIndex]; }  // 0x23a89d: mLevels[inIndex] (out of line)
     // EEUnitClassImprovement.cpp's other members (provisional names; the arithmetic is ee_units improve.rs)
-    void CopyLevelsTo(EEUnitClassUpgrade* inUpgrade, EEUnitClassImprovement* inTarget);
-    void GetGainText(EEUnitClassUpgrade* inUpgrade, long inLevel, long inImprovement, UWideString& outText);
     void GetName(EEUnitClass* inUnitClass, long inImprovement, UWideString& outName);
     void ChangeLevel(EEUnitClass* inUnitClass, EEUnitClassUpgrade* inUpgrade, long inImprovement, long inDelta);
-    void Reapply(EEUnitClass* inUnitClass, EEUnitClassUpgrade* inUpgrade);    // 0x23b35b (every level back to 1)
 
     // +0x04 (= 1). int32_t, not long: Load and Save move the array as 0x40 raw bytes (16 4-byte words, as on
     // 32-bit Windows); with an 8-byte long (LP64) only levels 0..7 reached the file and back.

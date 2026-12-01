@@ -62,7 +62,6 @@ class EEUnitClassUpgrade : public EeUnitsUnitClassUpgradeLinks, public EeUnitsUn
 public:
     EEUnitClassUpgrade(EEUnitClass* inUnitClass);   // 0x23b6ae (then Init)
     ~EEUnitClassUpgrade();  // dtor 0x23b729 (??_G 0x23b70d; player/tech round 9: no vtable, nothing overrides it)
-    void CopyUpgradeLevels(EEUnitClassUpgrade* inOther) { this->mImprovement.CopyLevelsTo(inOther, inOther->GetImprovement()); }  // +0x04 0x23b7a4 (forwards to mImprovement)
 
     // the media bodies (ee_units upgrade_media.rs) over the eight media members (mButton .. mSelectionSounds[1],
     // contiguous), the busy flags and the record's counts
@@ -70,11 +69,8 @@ public:
     void SetName(UWideString inName) { this->mName = inName; }  // inline COMDAT 0x1bcb00
     // EEUnitClassUpgrade.cpp (provisional names)
     EEUnitClassImprovement* GetImprovement() { return &this->mImprovement; }  // 0x23b827 (&mImprovement; defined after its first user Virtual04, so called)
-    void DumpMediaCount(FSFileSpec& inFile);  // 0x23b7c1 (the media-count dump line)
     void ChangeLevel(long inImprovement, long inDelta) { this->mImprovement.ChangeLevel(this->mUnitClass, this, inImprovement, inDelta); }  // 0x23b87a (mImprovement.ChangeLevel)
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // 0x23bbf9 (mName, then mImprovement)
-    void SetMaxVelocity(float inValue);    // 0x23c005 (EEUnitClassImprovement::ChangeLevel: improvement 14) (provisional name)
-    void SetRange(float inValue);          // 0x23c101 (EEUnitClassImprovement::ChangeLevel: improvement 11) (provisional name)
     EEUnitClass* GetUnitClass() { return this->mUnitClass; }  // 0x1f1f81 (mUnitClass; ICF-shared; EEScenarioManager::Prepare's trace) (provisional name)
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);   // 0x23be43 (EEPlayer::Save; provisional name)
     // the improvement button's help text (EEUIBUpgrade 0x256c83; provisional names)
@@ -400,7 +396,6 @@ extern EEPhysicsModel* gPhysicsModels[12];
 bool EEIsSeen(EEUnit* inUnit);
 
 // 0x20b687 (cdecl): whether tile (inX, inY) takes a unit (special location; first argument 0) (provisional name)
-bool EEIsTileFree(EEComplexUnit* inUnit, unsigned long inX, unsigned long inY);   // inUnit: the unload goal passes its transport
 
 
 // EEActiveGroup (the group object at EEComplexUnit +0x1c8) is defined in ee/EEPlayer.h after its base EEGroup
@@ -461,7 +456,6 @@ public:
     // chain) (provisional name)
     bool HasRallyPoint() { return (this->IsLandBuilding() && this->mCanSetRallyPoint) || ((this->mCategory == kUnitCategoryNavalBuilding || this->mCategory == kUnitCategorySpaceBuilding) && this->mAirTrafficType != 0) || this->mUnitType == kUnitTypeCpMissileBase; }
     // 0x234084: plays the class's +0x94 effect on inUnit (the meteor storm's new meteor) (provisional name)
-    void PlayCreationEffect(EEUnit* inUnit);
     // 0x211747: the last unit of inUnit's +0x1d0 chain; 0x211723: that unit's +0x1cc (the logic bomb; ecx unused)
     // (provisional names)
     EEComplexUnit* GetLastLinked(EEComplexUnit* inUnit);

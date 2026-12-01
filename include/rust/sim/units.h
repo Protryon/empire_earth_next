@@ -14723,10 +14723,6 @@ constexpr static const int32_t EE_UNITS_UPGRADE_OP_MODEL_LOAD = 3;
 
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_MODEL_UNLOAD = 4;
 
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_TEMPLATE_LOAD = 7;
-
-constexpr static const int32_t EE_UNITS_UPGRADE_OP_TEMPLATE_UNLOAD = 8;
-
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_DATABASE_ENTER = 13;
 
 constexpr static const int32_t EE_UNITS_UPGRADE_OP_DATABASE_LEAVE = 14;
