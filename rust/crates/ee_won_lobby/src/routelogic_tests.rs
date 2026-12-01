@@ -270,8 +270,8 @@ fn replays_the_golden() {
     }
 }
 
-/// won_routeconn_req_test's lines (the original RoutingLogic.cpp cases' requests, recorded over the C++ helpers)
-/// replayed through `conn_request`: the same kind and values, or none for the host's ops.
+/// The original RoutingLogic.cpp cases' requests, recorded over the C++ helpers by won_routeconn_req_test (retired in
+/// R6 WON lobby and network round 46: this replay is their check), replayed through `conn_request`: the same kind and values, or none for the host's ops.
 #[test]
 fn replays_the_connection_requests() {
     let text = include_str!("golden_routeconn.txt");
