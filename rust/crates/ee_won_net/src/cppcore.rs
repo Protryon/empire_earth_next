@@ -228,6 +228,11 @@ pub(crate) fn object_of(object: *mut c_void, kind: EeWonCoreObject) -> *mut c_vo
     if object.is_null() {
         return null_mut();
     }
+    // a Rust-made RefCount (no vtable: an HTTP reference, rustref.rs) entered its objects there, in the drivers too
+    // SAFETY: once the C++ free is bound, `object` is a live RefCount (its first word the vtable pointer)
+    if crate::rc::bound() && unsafe { *(object as *const usize) } == 0 {
+        return crate::objreg::object_of(object, kind);
+    }
     match core().and_then(|c| c.object_of) {
         // SAFETY: the table's contract: a live C++ object of the kind (the drivers' C++ look-up)
         Some(h) => unsafe { h(object, kind) },

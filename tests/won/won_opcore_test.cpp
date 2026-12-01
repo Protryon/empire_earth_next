@@ -567,7 +567,7 @@ int main(int argc, char** argv)
 
         // ---- an HTTP session's AddOp
         {
-            SmartPtr<HTTPSession> aSession = HttpSessionNew();
+            SmartPtr<RefCount> aSession = HttpSessionNew();
             char aHost[64];
             snprintf(aHost, sizeof(aHost), "127.0.0.1:%u", (unsigned)sPort);
             SmartPtr<RustServerOp> aQueued = RustServerOp::NewHttpGet(aHost, "/session");
