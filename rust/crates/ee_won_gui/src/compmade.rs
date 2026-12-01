@@ -1784,6 +1784,57 @@ pub(crate) unsafe fn free_text_item(p: *mut c_void) {
     }
 }
 
+/// The kind of a Rust-made `NetworkAdapterListItem` (the lobby's adapter row, R6 WON round 52).
+pub const EE_WON_RC_ADAPTER_ROW: u32 = ee_won_net::rckind::EeWonRcKind::AdapterRow.raw();
+
+/// A Rust-made `NetworkAdapterListItem` (the choose-adapter dialog's rows; R6 WON round 52: the C++ class and its
+/// base MultiListItem went): RefCount's head, ListItem's record, MultiListItem's Rust row (`mRow`) and the adapter's
+/// host (`EeWonAdapterItemRec`) as the classes laid them out. Its virtuals are its kind's (itemobj.rs `NetAdapter`).
+#[repr(C)]
+struct MadeAdapterRow {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    item: crate::records::EeWonListItemRec,
+    row: *mut crate::multiobj::EeWonMRow,
+    host: crate::records::EeWonAdapterItemRec,
+}
+const _: () = assert!(std::mem::offset_of!(MadeAdapterRow, item) == crate::records::EE_WON_LIST_ITEM_AT);
+const _: () = assert!(std::mem::offset_of!(MadeAdapterRow, host) == crate::records::EE_WON_ADAPTER_ITEM_AT);
+
+/// `new NetworkAdapterListItem(host)`: a selectable multi-column row (its Rust row, no cells) holding the adapter's
+/// host address; no reference to it yet.
+#[no_mangle]
+pub extern "C" fn ee_won_adapter_row_new(host: i32) -> *mut c_void {
+    let item = crate::records::EeWonListItemRec {
+        mSelectable: true,
+        mKind: crate::records::EeWonListItemKind::NetAdapter,
+        ..Default::default()
+    };
+    let p = Box::into_raw(Box::new(MadeAdapterRow {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_ADAPTER_ROW,
+        item,
+        row: std::ptr::null_mut(),
+        host: crate::records::EeWonAdapterItemRec { mHost: host },
+    }));
+    // SAFETY: the new row: its Rust row registered by its address, as the C++ constructor did
+    unsafe { (*p).row = crate::multiobj::ee_won_mrow_new(p as *mut c_void, None) };
+    p as *mut c_void
+}
+
+/// A Rust-made adapter row freed at its last reference: its Rust row (its cells given back).
+///
+/// # Safety
+/// `p` came from `ee_won_adapter_row_new` and is not used again.
+pub(crate) unsafe fn free_adapter_row(p: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let r = unsafe { Box::from_raw(p as *mut MadeAdapterRow) };
+    // SAFETY: its own Rust row, freed once
+    unsafe { crate::multiobj::ee_won_mrow_free(r.row) };
+}
+
 /// The kind of a Rust-made `TextSegment` (R6 WON GUI round 49: a text area's `new TextSegment`).
 pub const EE_WON_RC_SEGMENT: u32 = ee_won_net::rckind::EeWonRcKind::Segment.raw();
 

@@ -1379,18 +1379,8 @@ public:
 // C++ calls their Rust objects by the component (the list, its multi-column list, tree or menu).
 inline intptr_t WONListCall(Component* l,EeWonListCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_list_call(ee_won_list_made_list(l),c,a,b,d); }
 inline intptr_t WONMultiCall(Component* l,EeWonMultiCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_multi_call((EeWonMulti*)ee_won_list_made_sub(l),c,a,b,d); }
-// MultiListItem (R6 WON round 24): its cells are the Rust row of rust/crates/ee_won_gui/src/multiobj.rs
-class MultiListItem : public ListItem {
-public:
-    MultiListItem() { this->mKind=EeWonListItemKind::MultiRow; this->mRow=ee_won_mrow_new(this,NULL); } // 0x3fa110: the Rust row
-    ~MultiListItem() { ee_won_mrow_free(this->mRow); } // 0x00703db0: the Rust row gives its cells back
-    void InsertItem(ListItem* i) { this->RCall(EeWonMRowCall::InsertItem,(intptr_t)i); } // appends a cell
-    void SetItem(ListItem* i,int c) { this->RCall(EeWonMRowCall::SetItem,(intptr_t)i,c); }
-    ListItem* GetItem(int c) const { return (ListItem*)const_cast<MultiListItem*>(this)->RCall(EeWonMRowCall::GetItem,c); }
-    EeWonMRow* mRow;
-private:
-    intptr_t RCall(EeWonMRowCall c,intptr_t a=0,intptr_t b=0) { return ee_won_mrow_call(this->mRow,NULL,c,a,b,0); }
-};
+// MultiListItem (R6 WON round 24): its cells are the Rust row of rust/crates/ee_won_gui/src/multiobj.rs; its one
+// subclass, the lobby's adapter row, is Rust-made since R6 WON round 52 (compmade.rs ee_won_adapter_row_new)
 
 // MultiListHeader (R6 WON GUI round 51: no view) is Rust-made (compmade.rs new_multi_header; a shell kind's over it,
 // ee_won_shell_made_new); the C++ calls its Rust header by the component.

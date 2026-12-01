@@ -276,6 +276,10 @@ ptrdiff_t ee_won_input_made_set(void *c,
                                 EeWonInputSet what,
                                 ptrdiff_t v);
 
+/// `new NetworkAdapterListItem(host)`: a selectable multi-column row (its Rust row, no cells) holding the adapter's
+/// host address; no reference to it yet.
+void *ee_won_adapter_row_new(int32_t host);
+
 }  // extern "C"
 
 #endif  // EE_RUST_WON_GUI_COMPMADE_H

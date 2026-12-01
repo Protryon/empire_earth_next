@@ -71,6 +71,8 @@ pub enum EeWonRcKind {
     Dialog = 54,
     /// `ImageButton` (ee_won_gui compmade.rs; with the lobby's caption and cross-promotion buttons, R6 WON round 52)
     ImageButton = 55,
+    /// the lobby's network adapter row (`NetworkAdapterListItem`: ee_won_gui compmade.rs, R6 WON round 52)
+    AdapterRow = 56,
     /// an image handle (`Image`, `StretchImage`, `StretchCenterImage`: ee_won_gui imgobj.rs, R6 WON round 52)
     ImageHandle = 60,
     /// a font (`Font`: ee_won_gui platfont.rs, R6 WON round 52)
