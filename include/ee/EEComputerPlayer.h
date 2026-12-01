@@ -20,8 +20,6 @@ class EEAIFOUnitsToKillScoringBase;         // ee/EEAIFOUnitsToKillScoringBase.h
 // player/tech round 6: Rust reads it at EeCpFields' offset plus its size, which EEWorldLayout.cpp checks)
 class EEComputerPlayer : public EEPlayer, public EeCpFields, public EeCpObjects {
 public:
-    static const UString sData;             // 0x4e5c70 "EEComputerPlayer-Data" (chain 0x2ce2e; guard 0x4e5c68 bit 1) (provisional name)
-    static const UString sCPUOnlyFlag;      // 0x4e5c58 "EEComputerPlayer-CPU Only Flag" (chain 0x2ce71; bit 2) (provisional name)
     // 0x2d03d (EEPPlayerHelper's CreatePlayer); both ctors: 0x2f1c8, the tuning members from the AI globals, the managers
     // (EeCpObjects: no placement, the next engine, kEECPEngineNext, no engine states until made). Player/tech round 9:
     // no vtable: the kind says computer before the Rust init (the original's vptr store), plain again before

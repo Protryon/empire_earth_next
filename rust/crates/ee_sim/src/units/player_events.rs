@@ -542,6 +542,25 @@ unsafe fn list_call(
     op: i32,
     e: &EeUnitsPlayerEvent,
 ) -> i32 {
+    // the player's shared sight at the event's tile (were EEPlayer's AddSharedSightAt, RemoveSharedSightAt)
+    #[cfg(not(test))]
+    if op == crate::units::player_events_split::EE_UNITS_EVENTS_X_SIGHT_ON
+        || op == crate::units::player_events_split::EE_UNITS_EVENTS_X_SIGHT_OFF
+    {
+        use crate::units::tile_sight_host as ts;
+        let on = op == crate::units::player_events_split::EE_UNITS_EVENTS_X_SIGHT_ON;
+        let scope = if on { ts::EE_UNITS_SIGHT_PLAYER_ADD_SHARED } else { ts::EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED };
+        ts::player_sight_at(scope, player as u64, e.x as i64, e.y as i64);
+        return 0;
+    }
+    // whether the list's player is the local one
+    #[cfg(not(test))]
+    if op == EE_UNITS_EVENTS_IS_LOCAL {
+        // SAFETY: the C++ calls the list on the simulation thread, which owns the world
+        let t = unsafe { crate::world::WorldRead::begin() };
+        let local = crate::world::WorldView::global(&t).and_then(|w| w.current_player()).map_or(0, |c| c.handle());
+        return i32::from(local == player as u64);
+    }
     // SAFETY: the caller's contract
     unsafe { list_op(list, op, e).unwrap_or_else(|| f(list, player, op, e)) }
 }
@@ -605,6 +624,7 @@ unsafe fn sounds(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn, load: bo
 /// `list` is the list being made and `f` its host.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
+    EVENTS_HOST.store(f as usize, std::sync::atomic::Ordering::Relaxed);
     // SAFETY: the caller's contract
     unsafe {
         list.write(EeUnitsPlayerEventList {
@@ -685,6 +705,28 @@ pub unsafe extern "C" fn ee_units_events_call(
         EE_UNITS_EVENTS_REPAIR => events.repair(&mut h),
         _ => events.tick(&mut h, elapsed),
     }
+}
+
+/// The lists' C++ host (`EEPPlayerEventList::Host`), kept by [`ee_units_events_init`]: the player's own calls on
+/// its list ([`player_call`]) need no C++ statement (player/tech round 10).
+static EVENTS_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// `mEvents.Clear(player)` .. `mEvents.TickEvents(elapsed)` (`what` as [`ee_units_events_call`]) of player `p`'s
+/// list (the player's `mEvents`) with `player` the host's player (0: NULL); None before a list was made.
+///
+/// # Safety
+/// `p` is a live `EEPlayer`; `player` 0 or a live player.
+pub unsafe fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Option<()> {
+    let f = EVENTS_HOST.load(std::sync::atomic::Ordering::Relaxed);
+    if f == 0 {
+        return None;
+    }
+    // SAFETY: a non-zero value is the host init stored
+    let f: EeUnitsEventsFn = unsafe { std::mem::transmute::<usize, EeUnitsEventsFn>(f) };
+    let list = (p as usize).wrapping_add(std::mem::offset_of!(crate::world::heads::PlayerHead, events));
+    // SAFETY: the caller's contract: the player's list
+    unsafe { ee_units_events_call(list as *mut _, player as usize as *mut c_void, f, what, elapsed) };
+    Some(())
 }
 
 /// `GetNextEvent`'s source into `out_x`/`out_y` (0, 0 without one, as the C++ caller's start values were); false

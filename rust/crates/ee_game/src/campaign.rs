@@ -123,19 +123,13 @@ pub enum EeCampaignCpp {
     /// `gDataPath->GetFileArchiveStatus(a0, *(bool*)a1)`
     ArchiveStatus,
     /// `new EEPSaveGameHeader`
-    HeaderNew,
     /// `LoadFromFile(*(FSFileSpec*)a0)`
-    HeaderLoad,
     /// a copy of the header's media strings' `ListMediaFiles(a0, list a1, error a2, prefixed a3)`
     HeaderListMedia,
-    HeaderDelete,
     /// `EELoadPersistent(a0, 6, *(FSPersistent**)a1)`
     PersistentLoad,
-    /// the restorable's scenario manager, or 0
-    PersistentManager,
     /// the restorable's manager deleted (its pointer cleared)
     PersistentFreeManager,
-    PersistentDelete,
     // ---- EECampaignFormManager (p: the manager)
     /// `&mCampaignName`
     FormCampaignName,
@@ -901,7 +895,7 @@ fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
     let file = C::new(file);
     let mut persistent: usize = 0;
     if h(O::PersistentLoad, 0, &[file.a(), &mut persistent as *mut usize as usize as i64]) as c_long == ERROR_OK {
-        let manager = h(O::PersistentManager, persistent, &[]) as P;
+        let manager = crate::gamecpp::persistent::scenario_object(persistent);
         if manager != 0 {
             result = true;
             let mut missing = Vec::new();
@@ -918,7 +912,8 @@ fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
             }
             h(O::PersistentFreeManager, persistent, &[]);
         }
-        h(O::PersistentDelete, persistent, &[]);
+        // SAFETY: the loaded persistent, deleted once
+        unsafe { crate::gamecpp::persistent::ee_gamecpp_persistent_delete(persistent as *mut std::ffi::c_void) };
     }
     result
 }
@@ -930,8 +925,10 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
     let mut result = false;
     let mut media_failed = false;
     if let Some(spec) = find_data(file) {
-        let header = h(O::HeaderNew, 0, &[]) as P;
-        if h(O::HeaderLoad, header, &[spec as i64]) as c_long == ERROR_OK {
+        let header = crate::gamecpp::hp(crate::gamecpp::O::PsHeaderNew, 0, &[]);
+        let loaded =
+            crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec as *mut c_void);
+        if loaded == ERROR_OK {
             let media = h(O::WideListNew, 0, &[]) as P;
             let name = C::new(file);
             if h(O::HeaderListMedia, header, &[name.a(), media as i64, media_error as i64, prefixed as i64]) != 0 {
@@ -954,7 +951,7 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
                 media_failed = true;
             }
         }
-        h(O::HeaderDelete, header, &[]);
+        crate::gamecpp::h(crate::gamecpp::O::PsHeaderDelete, header, &[]);
         h(O::SpecDelete, spec, &[]);
     }
     if !result {

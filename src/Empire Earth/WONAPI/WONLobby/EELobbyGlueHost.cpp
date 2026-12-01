@@ -65,6 +65,7 @@
 #include <stdlib.h>
 #include "rust/won_lobby/eeresource.h"
 #include "rust/won_gui/listenobj.h" // the color button's listener
+#include "rust/game/gamecpp.h"         // ee_gamecpp_hdr_load_from_file
 #include "ee/wonapi/WONLobbyGuard.h"
 
 using namespace WONAPI;
@@ -488,7 +489,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::SaveLengthValue: return (intptr_t)sEELobbySaveLength;
     case Op::SaveSetMajor: aSave->mHeader.SetMajorVersion(kSaveGameMajorVersion); return 0;
     case Op::SaveSetMinor: aSave->mHeader.SetMinorVersion(kSaveGameMinorVersion); return 0;
-    case Op::SaveLoadFile: return aSave->mHeader.LoadFromFile(aSave->mSpec) == keseOK ? 1 : 0;
+    case Op::SaveLoadFile: return ee_gamecpp_hdr_load_from_file(&aSave->mHeader, static_cast<FSFile*>(&aSave->mSpec)) == keseOK ? 1 : 0;
     // StringUnits' (gluesplit.rs composes it, R6 WON round 33)
     case Op::ActionNew: return (intptr_t) new EEALobbyAction(reinterpret_cast<void (*)()>(a));
     case Op::ActionDereference: reinterpret_cast<EEALobbyAction*>(a)->Dereference(); return 0;

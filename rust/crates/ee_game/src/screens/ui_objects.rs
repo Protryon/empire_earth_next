@@ -204,6 +204,12 @@ pub(crate) fn in_scenario_editor() -> bool {
     manager().is_some_and(|m| unsafe { (*m).mInScenarioEditor })
 }
 
+/// `gUIManager->mInScenarioEditor` for ee_sim (the statistics' gate: player_stats.rs `ee_units_stats_record`).
+#[no_mangle]
+pub extern "C" fn ee_screens_ui_in_scenario_editor() -> bool {
+    in_scenario_editor()
+}
+
 /// `EEUIManager`'s constructor: its members zeroed (the constructor's own stores come in `EE_SCREENS_UM_OP_FORMS`)
 /// and the record registered.
 ///

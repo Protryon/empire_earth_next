@@ -71,21 +71,23 @@ inline void FSDeleteFile(FSFile* inFile)
         ::delete static_cast<FSFileSpec*>(inFile);
 }
 
-// The saved-game persistents' calls (player/tech round 9): the registered persistents are the game's helpers, with no
-// vtable; EEPersistentCall (EESaveLoad.cpp) matches on the helper's tag (its kind, ee/EEPersistentTag.h)
-enum EEPersistentOp { kPersistentOpCreateDefault, kPersistentOpLoad, kPersistentOpSave, kPersistentOpTag, kPersistentOpDelete };
-int64_t EEPersistentCall(EEPersistentOp inOp, void* inPersistent, unsigned long inMajorVersion = 0,
-                         unsigned long inMinorVersion = 0, FSFile* inFile = NULL);
+// The saved-game persistents' calls (player/tech round 10): the registered persistents are the game's helpers, with no
+// vtable; Rust matches on the helper's tag (its kind, ee/EEPersistentTag.h: ee_game gamecpp persistent.rs)
+extern "C" void* ee_gamecpp_persistent_create_default(void* p);
+extern "C" long ee_gamecpp_persistent_load(void* p, unsigned long major, unsigned long minor, void* file);
+extern "C" long ee_gamecpp_persistent_save(void* p, unsigned long major, unsigned long minor, void* file);
+extern "C" long ee_gamecpp_persistent_tag(void* p);
+extern "C" void ee_gamecpp_persistent_delete(void* p);
 
 // The C++ objects' calls of the moved FSChunk, FSPersistentList and FSArchive bodies (ee_base fs cppobj.rs): the
 // entry points that reach them hand this table over first (ee_fs_cpp_register; File System.cpp's until LLE/UI round 7)
 inline constexpr EeFsCppCalls kFSCppCalls = {
     [](EeFsMemFile* s) { return static_cast<void*>(static_cast<FSFileSpec*>(new FSMemoryFile(s, true))); },
-    [](void* p) { return reinterpret_cast<void*>((intptr_t)EEPersistentCall(kPersistentOpCreateDefault, p)); },
-    [](void* p, unsigned long ma, unsigned long mi, EeFsMemFile* d) { return (long)EEPersistentCall(kPersistentOpLoad, p, ma, mi, std::make_unique<FSMemoryFile>(d, false).get()); },
-    [](void* p, unsigned long ma, unsigned long mi, EeFsMemFile* d) { return (long)EEPersistentCall(kPersistentOpSave, p, ma, mi, std::make_unique<FSMemoryFile>(d, false).get()); },
-    [](void* p) { return (long)EEPersistentCall(kPersistentOpTag, p); },
-    [](void* p) { EEPersistentCall(kPersistentOpDelete, p); },
+    ee_gamecpp_persistent_create_default,
+    [](void* p, unsigned long ma, unsigned long mi, EeFsMemFile* d) { return ee_gamecpp_persistent_load(p, ma, mi, std::make_unique<FSMemoryFile>(d, false).get()); },
+    [](void* p, unsigned long ma, unsigned long mi, EeFsMemFile* d) { return ee_gamecpp_persistent_save(p, ma, mi, std::make_unique<FSMemoryFile>(d, false).get()); },
+    ee_gamecpp_persistent_tag,
+    ee_gamecpp_persistent_delete,
 };
 
 #endif

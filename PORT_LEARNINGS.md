@@ -45179,3 +45179,36 @@ And once more (5037b4b1d: units round 20, EEGroup.cpp deleted): the farm sort fo
 the host case to EEUnitAI.cpp, and the units lane's new calls (the selection sound's Media, the goal queue's timer, the
 gate parts, the farm replant, Kill by kind) went into the cases forks A and E had moved. resurrect_check PASS, both
 builds 0 unresolved / 0 duplicates, oracle seeds 2-7 identical, rust gate PASS.
+
+## Player/tech round 10: EEHerd.cpp and EEComputerPlayer.cpp deleted, the persistents' calls a Rust match, the one-call EEPlayer members inlined (branch rust-playertech10, forks -a, -b, -c, 2026-11-30)
+
+- **A host case is gone only when its Rust caller answers it first.** The herd's, the computer player's and the
+  player's hosts went case by case: the Rust wrapper of each host (herd_world.rs, cp player_world.rs, units
+  player_native.rs) answers the cases whose C++ was a one-line forwarder to a Rust export or a record read, and only
+  falls through to C++ for the rest. The fakes in the tests were untouched.
+- **ee_sim calling an ee_game export: alias it.** A plain `extern "C"` declaration in ee_sim of a function ee_game
+  exports makes the header splitter treat the name as shared and drop it from the module's generated header (the
+  C++ then failed: `ee_screens_ae_radius` undeclared). Declare it in a `/// cbindgen:ignore` module under a
+  `#[link_name]` alias (`g_*`).
+- **kFSCppCalls can point at Rust directly.** Once the persistents are tagged (round 9), the registry's create,
+  load, save, tag and delete are a Rust match on the tag (gamecpp persistent.rs); only `new`/`delete` of the C++
+  objects stay as one-line cases.
+- **Unused includes are lines too.** After a file's bodies leave, half its includes are dead: a loop that drops one
+  `#include` at a time and recompiles the unit alone (`tools/clang_build.py exe --only <file>`) removed them from
+  EEPlayer.cpp and EESaveLoad.cpp. `--only` matches the path text with Windows separators: pass the file name.
+- **A host callback can leave the export once Rust answers every operation** (`ee_units_player_update` lost its
+  C++ tick operation). Then build the `cfg(test)` lib too: imports only the game path used become unused there, and
+  clippy's `-D warnings` rejects them (`rust_build.py gate`, not `build.py`, finds it).
+- **A caller search cut by `head` misses callers.** Grep for a member's callers without truncation before deleting
+  it; three `LoadFromFile` callers showed up only as build errors.
+
+## Player/tech round 11, fork A: EESaveLoad.cpp's one-statement cases in Rust
+
+- A C++ `FSFile` (spec or memory file) is read and written from Rust through `ee_base::fs::CppFile` and the
+  `cppfile::file_*` functions (they dispatch on the object's `mKind` as the virtuals did): no host case needed for
+  `Read`/`Write`/`Open`/`Close`/`GetIsOpen`.
+- A chunk kind that becomes a Rust allocation (`Box`) must be one on every path that makes it: the save's chunk
+  list, `CreateDefault`, and the FSPersistentList prototypes EERegisterPersistents registers (FSPersistentList's
+  Shutdown deletes those through the same Rust delete). The prototypes now go through one `PersistRegister` case.
+- `FSChunk` needs no C++ object for a save or load: its state `EeFsChunk` and the `ee_fs_chunk_*` functions are
+  enough (kFSCppCalls is registered by the prototypes' registration at start-up).

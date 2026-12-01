@@ -160,14 +160,8 @@ impl SightHost for Game {
         with_player(player, |p| p.shared_los())
     }
     fn allied(&mut self, a: u64, b: u64) -> bool {
-        // `a->IsAlliedWith(b)` (units round 20, fork C: was the host's): the same player, or neither the other's enemy
-        use crate::world::player_fields::{rts_of, saved_of};
-        // SAFETY: the body hands in two live players
-        a == b
-            || unsafe {
-                (*saved_of(a)).mEnemies[(*rts_of(b)).mPlayerID as usize] == 0
-                    && (*saved_of(b)).mEnemies[(*rts_of(a)).mPlayerID as usize] == 0
-            }
+        // SAFETY: the sight bodies hand live players
+        unsafe { crate::world::player_fields::allied_with(a, b) }
     }
     fn sharers(&mut self, player: u64) -> Vec<u64> {
         with_player(player, |p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())
