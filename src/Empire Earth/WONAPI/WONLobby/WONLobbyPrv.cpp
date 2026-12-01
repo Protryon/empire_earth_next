@@ -2018,11 +2018,10 @@ static intptr_t ChatOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intpt
 static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intptr_t b, intptr_t c)
 {
     typedef EeWonLobbyCtlOp Op;
-    InputBox* anInput = reinterpret_cast<InputBox*>(a);
     switch (inOp) {
     case Op::AuthContext: return (intptr_t)GetLobbyAuthContext();
     case Op::InputSetAuthName:
-        anInput->SetText(GUIString(reinterpret_cast<AuthContext*>(b)->GetName()), true);
+        WONInputSetText(reinterpret_cast<Component*>(a), GUIString(reinterpret_cast<AuthContext*>(b)->GetName()), true);
         return 0;
     case Op::AuthPassword: return Held(GUIString(reinterpret_cast<AuthContext*>(a)->GetPassword()));
     case Op::HttpDocIsMotd: return reinterpret_cast<RustServerOp*>(a)->GetNum(EE_WON_HTTPDOC_TYPE) == HTTPDocType_MOTD ? 1 : 0;
@@ -2036,7 +2035,7 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
 // CreditsDialogConfig, once nine classes in four units); their bodies are lobbycfgrd.rs's (R6 WON round 33) over
 // these statements. The game list's header and column count are the config's two slots (compcfg.rs).
 
-struct LobbyListCfg { MultiListHeader* mHeader; int mNumColumns; }; // ServerListCtrlConfig's members
+struct LobbyListCfg { Component* mHeader; int mNumColumns; }; // ServerListCtrlConfig's members
 static LobbyListCfg* LobbyListCfgOf(ComponentConfig* c) { return reinterpret_cast<LobbyListCfg*>(ee_won_cc_slots(c->mCfg)); }
 template<class T> static T* LobbyCfgComp(ComponentConfig* inConfig) { return static_cast<T*>(inConfig->mComponent.get()); }
 bool CfgKindV24(ComponentConfig* c, EeWonCfgKind k, const std::string& key); // the base kind's walk (WONCfgTable.inl)
@@ -2073,14 +2072,14 @@ static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intpt
     case Op::ServerAddColumnText: return (intptr_t)(CfgAddColumn(aList, (std::string)Txt(a)));
     case Op::ServerAddGameOption: LobbyAddGameOption(Txt(a), Txt(b), false); return 0;
     case Op::AsMultiList: return (intptr_t)(WONMadeCast((Component*)a, EeWonMadeClass::MultiListArea));
-    case Op::ServerHeaderFrom: return (intptr_t)(sl->mHeader = WONCompCast<MultiListHeader>((Component*)a));
+    case Op::ServerHeaderFrom: return (intptr_t)(sl->mHeader = WONMadeCast((Component*)a, EeWonMadeClass::MultiListHeader));
     case Op::ServerHeaderIsNull: return (sl->mHeader == NULL) ? 1 : 0;
     case Op::ReadCombo: return WON_GUARDED(SafeConfigGetComponent<ComboBox*>(c->ReadComponent(), "ComboBox"));
     case Op::ServerColumnsInc: WONMultiCall((Component*)a, EeWonMultiCall::SetNumColumns, ++sl->mNumColumns); return 0;
     case Op::ServerNumColumns: return (intptr_t)(sl->mNumColumns);
     case Op::ListDynamicColumn: WONMultiCall((Component*)a, EeWonMultiCall::SetDynamicSizeColumn, (int)b); return 0;
     case Op::ListColumnWidth: WONMultiCall((Component*)a, EeWonMultiCall::SetColumnWidth, (int)b, (int)cc, false); return 0;
-    case Op::ServerHeaderSetColumnItem: sl->mHeader->SetColumnItem(sl->mNumColumns - 1, (Component*)a); return 0;
+    case Op::ServerHeaderSetColumnItem: WONHeaderCall(sl->mHeader, EeWonMHeadCall::SetColumnItem, sl->mNumColumns - 1, a); return 0;
     case Op::BrowserPathRead: return WON_GUARDED_V(sCfgRdPath = (std::string)c->ReadString(false));
     case Op::BrowserPathIsFile: return WON_GUARDED(ee_won_url_kind(reinterpret_cast<const uint8_t*>(sCfgRdPath.data()), sCfgRdPath.size()) == EE_WON_URL_FILE); // URL(path).GetType()
     case Op::BrowserPathResolve: return WON_GUARDED_V(sCfgRdPath = ComponentConfig::GetResourceFile(sCfgRdPath));
@@ -2124,7 +2123,7 @@ static Component* FindSlot(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* i
     case T::Button: return FindAs<Button>(inConfig, inSlot);
     case T::Label: return FindMade(inConfig, inSlot, EeWonMadeClass::Label);
     case T::Combo: return FindAs<ComboBox>(inConfig, inSlot);
-    case T::Input: return FindAs<InputBox>(inConfig, inSlot);
+    case T::Input: return FindMade(inConfig, inSlot, EeWonMadeClass::InputBox);
     case T::Browser: return FindAs<BrowserComponent>(inConfig, inSlot);
     case T::MultiList: return FindMade(inConfig, inSlot, EeWonMadeClass::MultiListArea);
     case T::Image: return FindMade(inConfig, inSlot, EeWonMadeClass::Image);
@@ -2322,7 +2321,7 @@ void LobbyRustDialog::HandleComponentEvent(ComponentEvent* inEvent)
 
 const GUIString& LobbyRustDialog::InputText(int inMember)
 {
-    return reinterpret_cast<InputBox*>(this->LCall(EeWonLobbyDlgCall::Slot, inMember))->GetText();
+    return WONInputText(reinterpret_cast<Component*>(this->LCall(EeWonLobbyDlgCall::Slot, inMember)));
 }
 
 SmartPtr<LobbyGame> LobbyRustDialog::GetGame()
@@ -2375,7 +2374,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
         ComponentConfig* aConfig = reinterpret_cast<ComponentConfig*>(a);
         const EeWonLobbyDlgSlot* aSlot = reinterpret_cast<const EeWonLobbyDlgSlot*>(b);
         switch (aSlot->ty) {
-        case EeWonLobbyDlgType::Input: return (intptr_t)FindHeld<InputBox>(aConfig, aSlot);
+        case EeWonLobbyDlgType::Input: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::InputBox));
         case EeWonLobbyDlgType::Button: return (intptr_t)FindHeld<Button>(aConfig, aSlot);
         case EeWonLobbyDlgType::Label: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::Label));
         case EeWonLobbyDlgType::Combo: return (intptr_t)FindHeld<ComboBox>(aConfig, aSlot);

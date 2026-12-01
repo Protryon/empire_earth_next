@@ -121,7 +121,6 @@ class SelectionColor;
 class DisplayContext;
 struct FontDescriptor;
 class Button;
-class InputBox;
 class ListItem;
 class TextListItem;
 class ChildLayoutInstructionBase;
@@ -337,8 +336,6 @@ template<class T> T* WONCompCast(Component* c)
         return NULL;
 }
 template<> struct WONMadeClassOf<Component> { static constexpr EeWonMadeClass k = EeWonMadeClass::Component; };
-#define EE_WON_MADE(T, K) class T; template<> struct WONMadeClassOf<T> { static constexpr EeWonMadeClass k = EeWonMadeClass::K; };
-EE_WON_MADE(MultiListHeader, MultiListHeader)
 // a Rust-made component of class k (or derived from it) by its handle, NULL for any other (the classes without a view)
 inline Component* WONMadeCast(Component* c, EeWonMadeClass k) { return ee_won_comp_made_is(c, k) ? c : NULL; }
 
@@ -654,45 +651,12 @@ struct SelectionColor : EeWonSelColor {
     unsigned long GetForegroundColor(Graphics&, unsigned long o) const { return ee_won_gui_sel_foreground(this->background, this->foreground, this->mode, (uint32_t)o); }
 };
 
-// InputBox (0xec bytes): Background values at +0xc4 and +0xd8
-// Constructor 0x2f7fd0 and destructor 0x2f8270 are out of line.
-// InputBox (R6 WON round 22): its text, selection, scroll, cursor, padding, history and paint are the Rust
-// InputBox (rust/crates/ee_won_gui/src/inputobj.rs); this is the type the lobby holds and what its configs set.
-// Its plain members (mUseDisabledColors, mTextColor, mDisabledTextColor) are the record EeWonInputBoxRec (records.rs);
-// its input filter (only ever NumericFilter, 0x006f7f70) is the Rust box's flag (inputobj.rs set_numeric).
-class InputBox : public Component, public EeWonInputBoxRec {
-public:
-    void SetFont(Font* f) { this->mFont=f; }
-    // 0x006f7fd0: empty, the InputBox font, system colours, the I-beam cursor (the Rust box: the 500 ms blink, the
-    // 100-entry history, the padding)
-    InputBox() : EeWonInputBoxRec{} { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_input_new(this, ee_won_gui_input_game), this, ee_won_gui_input_game, EeWonGuiCtor::InputBox, 0); }
-    ~InputBox() { ee_won_input_free(this->mRust); }
-    const GUIString& GetText() const { return *(const GUIString*)ee_won_input_real_text(this->mRust); } // the Rust box's
-    void SetText(const GUIString& t,bool send) { this->CallText(EeWonInputCall::SetText,t,send); }
-    void Clear(bool send) { this->CallText(EeWonInputCall::SetText,gEmptyGUIString,send); }
-    void AddInputHistory(const GUIString& t,bool clear) { this->CallText(EeWonInputCall::AddInputHistory,t,clear); }
-    void SetInputHistory(const GUIString& t,bool clear=false) { this->CallText(EeWonInputCall::SetInputHistory,t,clear); }
-    void SetAllowSelection(bool allow) { this->Call(EeWonInputCall::SetAllowSelection,allow); }
-    void SelectRange(int start,int end) { this->Call(EeWonInputCall::SelectRange,start,end); }
-    void SetIcon(Image* icon) { this->mIcon=icon; this->Call(EeWonInputCall::IconChanged); }
-    void SetBackground(const Background& b) { this->mBackground=b; }
-    void SetDisabledBackground(const Background& b) { this->mDisabledBackground=b; }
-    void AdjustPosition() { this->Call(EeWonInputCall::AdjustPosition); }
-    void CopySelection() { this->Call(EeWonInputCall::CopySelection); }
-    void SetSelText(const GUIString& t,bool send=true) { this->CallText(EeWonInputCall::SetSelText,t,send); }
-    void SetMaxChars(int n) { this->Call(EeWonInputCall::SetMaxChars,n); }
-    void SetLeftPad(int n) { this->Call(EeWonInputCall::SetLeftPad,n); }
-    GUIString mText; // the shown text (the password characters for a password box): the Rust box's copy
-    SmartPtr<Image> mIcon;
-    SmartPtr<Font> mFont;
-    SelectionColor mSelColor;
-    Background mBackground;
-    Background mDisabledBackground;
-    EeWonInput* mRust;
-private:
-    intptr_t Call(EeWonInputCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_input_call(this->mRust,c,a,b,cc); }
-    void CallText(EeWonInputCall c,const GUIString& t,bool flag) { this->Call(c,(intptr_t)t.mData->mText,t.length(),flag); }
-};
+// InputBox (R6 WON GUI round 51) is Rust-made (compmade.rs new_input_box), its members in the made component as the
+// class laid them out; its text, selection, scroll, cursor, padding, history and paint are its Rust input box
+// (inputobj.rs), which the C++ calls by the component.
+inline EeWonInput* WONInputOf(Component* i) { return (EeWonInput*)ee_won_input_made_set(i,EeWonInputSet::Rust,0); }
+inline const GUIString& WONInputText(Component* i) { return *(const GUIString*)ee_won_input_real_text(WONInputOf(i)); }
+inline void WONInputSetText(Component* i,const GUIString& t,bool send) { ee_won_input_call(WONInputOf(i),EeWonInputCall::SetText,(intptr_t)t.mData->mText,t.length(),send); }
 
 class StretchImage;
 class StretchCenterImage;
@@ -814,7 +778,7 @@ public:
     void SetText(const GUIString& s,bool notify=false) { this->BCall(EeWonComboCall::SetText,(intptr_t)&s,notify); }
     void SetTextAndSel(const GUIString& s,bool notify) { this->BCall(EeWonComboCall::SetTextAndSel,(intptr_t)&s,notify); }
     void ShowList() { this->BCall(EeWonComboCall::ShowList); }
-    SmartPtr<InputBox> mEdit; //84
+    SmartPtr<Component> mEdit; //84 (a Rust-made input box)
     SmartPtr<Button> mButton; //88
     SmartPtr<Scroller> mListBox; //8c
     SmartPtr<Component> mListArea; //90 (a Rust-made list)
@@ -1624,7 +1588,7 @@ public:
 };
 
 // ScrollArea, ListArea, MultiListArea, TreeArea and PopupMenu (R6 WON GUI round 51) are Rust-made (compmade.rs
-// new_list_area: ee_won_list_made_new), their members in the made component as the classes laid them out; the
+// new_list_area: ee_won_comp_made_new), their members in the made component as the classes laid them out; the
 // C++ calls their Rust objects by the component (the list, its multi-column list, tree or menu).
 inline intptr_t WONListCall(Component* l,EeWonListCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_list_call(ee_won_list_made_list(l),c,a,b,d); }
 inline intptr_t WONMultiCall(Component* l,EeWonMultiCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_multi_call((EeWonMulti*)ee_won_list_made_sub(l),c,a,b,d); }
@@ -1641,26 +1605,9 @@ private:
     intptr_t RCall(EeWonMRowCall c,intptr_t a=0,intptr_t b=0) { return ee_won_mrow_call(this->mRow,NULL,c,a,b,0); }
 };
 
-// MultiListHeader (0xac bytes in the original, the 51 vtable slots of Container; ten overrides).
-class MultiListHeader : public Container {
-public:
-    // a clipped header with sort arrows on, no sort column, attached to a list area (the Rust header: no drag; no
-    // host); its buttons are the container's children. A config's is Rust-made (compmade.rs new_multi_header, R6 WON
-    // GUI round 49); this constructor is the shells' base (WONShellHeader)
-    MultiListHeader(Component* area)
-    { ee_won_gui_construct(reinterpret_cast<void**>(&this->mHead), ee_won_mhead_new(this, NULL), this, NULL, EeWonGuiCtor::MultiListHeader, (intptr_t)area); }
-    ~MultiListHeader() { ee_won_mhead_free(this->mHead); }
-    void SetColumnItem(int c,Component* i) { this->HCall(EeWonMHeadCall::SetColumnItem,c,(intptr_t)i); }
-    void SetMultiListArea(Component* a) { this->HCall(EeWonMHeadCall::SetMultiListArea,(intptr_t)a); }
-    void NotifyColumnChange() { this->HCall(EeWonMHeadCall::NotifyColumnChange); }
-    void SetSortColumn(int c,ListSortType t) { this->HCall(EeWonMHeadCall::SetSortColumn,c,t); }
-    int GetColumnIndex(Component* c) { return (int)this->HCall(EeWonMHeadCall::ColumnIndex,(intptr_t)c); }
-    ListSortType GetSortType(int c) { return (ListSortType)this->HCall(EeWonMHeadCall::SortType,c); }
-    bool DrawSortArrow() { return this->HCall(EeWonMHeadCall::DrawSortArrow)!=0; }
-    EeWonMHead* mHead;
-private:
-    intptr_t HCall(EeWonMHeadCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_mhead_call(this->mHead,c,a,b,cc); }
-};
+// MultiListHeader (R6 WON GUI round 51: no view) is Rust-made (compmade.rs new_multi_header; a shell kind's over it,
+// ee_won_shell_made_new); the C++ calls its Rust header by the component.
+inline intptr_t WONHeaderCall(Component* h,EeWonMHeadCall c,intptr_t a=0,intptr_t b=0) { return ee_won_mhead_call((const EeWonMHead*)ee_won_comp_kind_obj(h,EeWonGuiKind::MHead),c,a,b,0); }
 
 // Keyboard.h modifiers; the exe tests bits 1 and 2.
 enum { KEYMOD_SHIFT=0x0001,KEYMOD_ALT=0x0002,KEYMOD_CTRL=0x0004 };
@@ -1723,9 +1670,6 @@ EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem,
 EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)
 EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
 EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, mComponent, EE_WON_BACKGROUND_IMAGE_AT + EE_WON_P)
-EE_WON_AT(InputBox, mText, EE_WON_INPUT_TEXT_AT) EE_WON_AT(InputBox, mIcon, EE_WON_INPUT_TEXT_AT + EE_WON_P)
-EE_WON_AT(InputBox, mFont, EE_WON_INPUT_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(InputBox, mSelColor, EE_WON_INPUT_TEXT_AT + 3 * EE_WON_P)
-EE_WON_AT(InputBox, mBackground, EE_WON_INPUT_TEXT_AT + 5 * EE_WON_P) EE_WON_AT(InputBox, mDisabledBackground, EE_WON_INPUT_TEXT_AT + 9 * EE_WON_P)
 EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT) EE_WON_AT(TabCtrl, mContainerLayout, EE_WON_TAB_CONTAINER_LAYOUT_AT)
 EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT) EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P)
 EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)

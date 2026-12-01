@@ -499,7 +499,6 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     switch (inEntry) {
     case E::Dialog: return (intptr_t)NewComponentOf<Dialog>;
     case E::ImageButton: return (intptr_t)NewComponentOf<ImageButton>;
-    case E::InputBox: return (intptr_t)NewComponentOf<InputBox>;
     case E::TabCtrl: return (intptr_t)NewComponentOf<TabCtrl>;
     case E::ScreenContainer: return (intptr_t)NewComponentOf<ScreenContainer>;
     case E::WONButtonSkin: return (intptr_t)NewComponentOf<WONButton>;
@@ -525,7 +524,7 @@ void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); 
 // compmade.rs new_list_area; their hosts went in round 49)
 namespace WONAPI {
 // 0x2fd150: the Rust-made menu, then its popup background
-Component* WONNewPopupMenu() { return (Component*)ee_won_list_made_new(EeWonMadeClass::PopupMenu, (intptr_t)WONShellNew(EeWonShellKind::MsPopup)); }
+Component* WONNewPopupMenu() { return (Component*)ee_won_comp_made_new(EeWonMadeClass::PopupMenu, (intptr_t)WONShellNew(EeWonShellKind::MsPopup)); }
 // 2fd480: a menu item with text, icon and menu id, the menu resized to fit (the listener went: R6 WON GUI round 43)
 MenuItem* WONMenuAddItem(Component* m, const GUIString& t, NativeImage* icon, int id)
 {
@@ -588,9 +587,9 @@ typedef EeWonShellHostOp SH;
 static Component* NewBase(EeWonShellBaseNew k)
 {
     switch (k) {
-    case EeWonShellBaseNew::InputBox: return new InputBox;
-    case EeWonShellBaseNew::ListArea: return (Component*)ee_won_list_made_new(EeWonMadeClass::ListArea, 0);
-    case EeWonShellBaseNew::MultiListArea: return (Component*)ee_won_list_made_new(EeWonMadeClass::MultiListArea, 0);
+    case EeWonShellBaseNew::InputBox: return (Component*)ee_won_comp_made_new(EeWonMadeClass::InputBox, 0);
+    case EeWonShellBaseNew::ListArea: return (Component*)ee_won_comp_made_new(EeWonMadeClass::ListArea, 0);
+    case EeWonShellBaseNew::MultiListArea: return (Component*)ee_won_comp_made_new(EeWonMadeClass::MultiListArea, 0);
     case EeWonShellBaseNew::Button: return new Button;
     case EeWonShellBaseNew::WonButton: return new WONButton;
     default: return (Component*)ee_won_label_made_new(); // (Rust-made: compmade.rs, R6 WON GUI round 49)
@@ -626,12 +625,11 @@ Component* WONAPI::WONShellNew(EeWonShellKind k, intptr_t a, intptr_t b, intptr_
     switch (ee_won_shell_base(k)) {
     case EeWonShellBase::Button: return new WONShellButton(k, a, b, c);
     case EeWonShellBase::MsButton: return new WONShellMsButton(k, a, b, c);
-    case EeWonShellBase::Input: return new WONShellInput(k, a, b, c);
     case EeWonShellBase::Container: return new WONShellContainer(k, a, b, c);
     case EeWonShellBase::Combo: return new WONShellCombo(k, a, b, c);
     case EeWonShellBase::Scrollbar: return new WONShellBar(k, a, b, c);
     case EeWonShellBase::Scroller: return new WONShellScroller(k, a, b, c);
-    case EeWonShellBase::Header: return new WONShellHeader(k, a, b, c);
+    case EeWonShellBase::Input: case EeWonShellBase::Header: return (Component*)ee_won_shell_made_new(k, ee_won_guicpp_shell_call, a, b, c);
     case EeWonShellBase::Tab: return new WONShellTab(k, a, b, c);
     case EeWonShellBase::Dialog: return new WONShellDialog(k, a, b, c);
     case EeWonShellBase::WonButton: return new WONButton(k);

@@ -14,6 +14,11 @@
     case EE_CFG_KEY(LISTAREA,2): EE_C(ListArea)->SetFont(a.f[0]); break;
     case EE_CFG_KEY(LISTAREA,4): EE_C(ListArea)->mSelColor=a.sel; break;
     case EE_CFG_KEY(SCROLLAREA,0): EE_C(ScrollArea)->SetBackground(a.bg); break;
+    case EE_CFG_KEY(INPUT,5): EE_C(InputBox)->SetBackground(a.bg); break;
+    case EE_CFG_KEY(INPUT,6): EE_C(InputBox)->SetDisabledBackground(a.bg); break;
+    case EE_CFG_KEY(INPUT,7): EE_C(InputBox)->SetIcon(a.m[0].get()); break;
+    case EE_CFG_KEY(INPUT,10): EE_C(InputBox)->mSelColor=a.sel; break;
+    case EE_CFG_KEY(COMBO,7): EE_C(ComboBox)->mEdit.get()->SetMaxChars(i[0]); break;
     case EE_CFG_KEY(INPUT,8): EE_C(InputBox)->mTextColor=i[0]; break;
     case EE_CFG_KEY(INPUT,9): EE_C(InputBox)->mDisabledTextColor=i[0]; break;
     case EE_CFG_KEY(INPUT,13): EE_C(InputBox)->mUseDisabledColors=i[0]!=0; break;

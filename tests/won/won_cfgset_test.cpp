@@ -128,36 +128,14 @@ struct Label : Component {
 struct ScrollbarScroller : Scroller {
     void SetScrollbarConditions(ScrollbarCondition h,ScrollbarCondition v) { this->SCall(EeWonScrollerCall::SetScrollbarConditions,h,v); }
 };
-struct TextArea : ScrollArea { // (and a text area: Rust-made since round 50)
-    EeWonText* mRust;
-    intptr_t Call(EeWonTextCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_text_call(this->mRust,c,a,b,cc); }
-    void SetTextFlags(int flags,bool on) { this->Call(EeWonTextCall::SetTextFlags,flags,on); }
-};
-struct Splitter : Container {
-    enum QuadrantPosition { Position_Left=1,Position_Top=2,Position_Right=4,Position_Bottom=8,
-        Position_TopLeft=3,Position_TopRight=6,Position_BottomLeft=9,Position_BottomRight=12 };
-    enum SplitterType { Splitter_LeftRight=5,Splitter_UpDown=10,Splitter_LeftRight_Top=0x15,
-        Splitter_LeftRight_Bottom=0x25,Splitter_UpDown_Left=0x4a,Splitter_UpDown_Right=0x8a,Splitter_Center=0x10f };
-    EeWonSplitter* mRust;
-    intptr_t Call(EeWonSplitCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_split_call(this->mRust,c,a,b,cc); }
-};
 static void Mark(Component*) {}
 static void Mark(Button* t) { t->mBtn = (EeWonButton*)Mk(F::Btn); }
 static void Mark(MSButtonBase* t) { t->mMsb = (EeWonMsButton*)Mk(F::MsBtn); }
-static void Mark(MultiListArea* t) { t->mMulti = (EeWonMulti*)Mk(F::Multi); }
-static void Mark(MultiListHeader* t) { t->mHead = (EeWonMHead*)Mk(F::MHead); }
 static void Mark(Scrollbar* t) { t->mRust = (EeWonScrollbar*)Mk(F::Bar); }
 static void Mark(TabCtrl* t) { t->mTab = (EeWonTabCtrl*)Mk(F::Tab); }
 static void Mark(ComboBox* t) { t->mCombo = (EeWonComboBox*)Mk(F::Combo); }
 static void Mark(Dialog* t) { t->mDlg = (EeWonDialog*)Mk(F::Dlg); }
-static void Mark(Label* t) { t->mRust = (EeWonLabel*)Mk(F::Label); }
-static void Mark(ListArea* t) { t->mRust = (EeWonList*)Mk(F::List); }
-static void Mark(InputBox* t) { t->mRust = (EeWonInput*)Mk(F::Input); }
-static void Mark(TextArea* t) { t->mRust = (EeWonText*)Mk(F::Text); }
-static void Mark(TreeArea* t) { t->mTree = (EeWonTree*)Mk(F::Tree); }
 static void Mark(WONButton* t) { t->mWb = (EeWonWonButton*)Mk(F::WonBtn); }
-static void Mark(Splitter* t) { t->mRust = (EeWonSplitter*)Mk(F::Split); }
-static void Mark(ScrollArea* t) { t->mPane = (EeWonScrollPane*)Mk(F::Pane); }
 static void Mark(Scroller* t) { t->mRust = (EeWonScroller*)Mk(F::Scroller); }
 template<class T> static T* Fake()
 {
@@ -259,11 +237,11 @@ int main()
     static const int kTables[] = {
         OrigNs::kButton, OrigNs::kMSButton, OrigNs::kMSArrow, OrigNs::kMSTabButton, OrigNs::kMS3DFrame, OrigNs::kMSCombo,
         OrigNs::kMSScrollbar, OrigNs::kMSEtched, OrigNs::kMSTabCtrl, OrigNs::kMSScrollCont, OrigNs::kMSHeader, OrigNs::kMSListCtrl,
-        OrigNs::kPercent, OrigNs::kScheme, OrigNs::kRect, OrigNs::kRect3D, OrigNs::kImageComp, OrigNs::kScreen, OrigNs::kMultiList,
-        OrigNs::kMultiHeader, OrigNs::kScrollbar, OrigNs::kTabCtrl, OrigNs::kBrowser, OrigNs::kCombo, OrigNs::kDialog,
-        OrigNs::kImageButton, OrigNs::kLabel, OrigNs::kListArea, OrigNs::kInput, OrigNs::kTextArea, OrigNs::kTree, OrigNs::kSimple,
-        OrigNs::kWONButton, OrigNs::kSplitter, OrigNs::kWScrollbar, OrigNs::kWHeader, OrigNs::kWListCtrl, OrigNs::kWFrame,
-        OrigNs::kWCombo, OrigNs::kWTabCtrl, OrigNs::kWScrollCont, OrigNs::kScrollArea, OrigNs::kScroller, OrigNs::kSBScroller,
+        OrigNs::kPercent, OrigNs::kScheme, OrigNs::kRect, OrigNs::kRect3D, OrigNs::kImageComp, OrigNs::kScreen,
+        OrigNs::kScrollbar, OrigNs::kTabCtrl, OrigNs::kBrowser, OrigNs::kCombo, OrigNs::kDialog,
+        OrigNs::kImageButton, OrigNs::kSimple,
+        OrigNs::kWONButton, OrigNs::kWScrollbar, OrigNs::kWHeader, OrigNs::kWListCtrl, OrigNs::kWFrame,
+        OrigNs::kWCombo, OrigNs::kWTabCtrl, OrigNs::kWScrollCont, OrigNs::kScroller, OrigNs::kSBScroller,
         OrigNs::kStretchCenter, OrigNs::kComponent, OrigNs::kSkin, OrigNs::kFont, OrigNs::kImage, OrigNs::kContainer,
         OrigNs::kStretchImage, OrigNs::kImageFilter};
     EeWonCfgTabHost host = {NULL, HRead, HYes, HYes, HText, HPush, HApply, HFail, HClear, HPeek, Arg};

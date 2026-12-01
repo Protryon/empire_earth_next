@@ -341,6 +341,7 @@ fn made_class(e: EeWonGuiReg) -> Option<crate::compmade::EeWonMadeClass> {
         EeWonGuiReg::ListArea => M::ListArea,
         EeWonGuiReg::MultiListArea => M::MultiListArea,
         EeWonGuiReg::TreeArea => M::TreeArea,
+        EeWonGuiReg::InputBox => M::InputBox,
         _ => return None,
     })
 }

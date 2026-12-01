@@ -253,6 +253,24 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
             // SAFETY: the configured component; the frame's value the set takes
             unsafe { crate::compmade::ee_won_list_made_set(c as *mut c_void, what, v) };
         }
+        // InputBox's SetBackground, SetDisabledBackground, SetIcon and mSelColor, and the combo box's edit's
+        // SetMaxChars (round 51: the input box's view went)
+        _ if [5, 6, 7, 10].iter().any(|&n| s == key(EE_WON_CFG_T_INPUT, n)) => {
+            use crate::compmade::EeWonInputSet as I;
+            let (what, v) = match s & 0xff {
+                5 => (I::Background, arg(A::Background, 0)),
+                6 => (I::DisabledBackground, arg(A::Background, 0)),
+                7 => (I::Icon, arg(A::Image, 0)),
+                _ => (I::SelColor, host.put.map_or(0, |p| p(host.ctx, EeWonCfgRead::SelColor, 0))),
+            };
+            // SAFETY: the configured component; the frame's value the set takes
+            unsafe { crate::compmade::ee_won_input_made_set(c as *mut c_void, what, v) };
+        }
+        _ if s == key(EE_WON_CFG_T_COMBO, 7) => {
+            let edit = member(c, crate::records::EE_WON_COMBO_PARTS_AT);
+            let Some(e) = obj::<crate::inputobj::EeWonInput>(edit, G::Input) else { return false };
+            e.call(crate::inputobj::EeWonInputCall::SetMaxChars, i(0) as isize, 0, 0);
+        }
         // the text colours and the disabled-colour flag of the list, input box and text area records
         // SAFETY (the three blocks): the configured widget of the kind's class
         _ if s == key(EE_WON_CFG_T_LISTAREA, 3) => unsafe { (*crate::records::list_area(c)).mTextColor = i(0) },

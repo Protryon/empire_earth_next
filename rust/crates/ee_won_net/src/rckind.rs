@@ -58,6 +58,8 @@ pub enum EeWonRcKind {
     MultiListArea = 29,
     TreeArea = 30,
     PopupMenu = 31,
+    /// `InputBox` (R6 WON GUI round 51; clear of the network's kinds)
+    InputBox = 48,
     /// a network completion (opobj.rs)
     Completion = 32,
 }

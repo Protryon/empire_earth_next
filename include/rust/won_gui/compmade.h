@@ -44,6 +44,14 @@ constexpr static const size_t SORT = 12;
 /// the subclass's Rust object (`MultiListArea::mMulti`, `TreeArea::mTree`, `PopupMenu::mMenu`)
 constexpr static const size_t SUB = 13;
 
+/// `mText` (held), `mIcon` (held), `mFont` (held)
+constexpr static const size_t TEXT = 2;
+
+constexpr static const size_t DISABLED_BACKGROUND = 11;
+
+/// the shell kind's Rust shell (NULL for a plain input box)
+constexpr static const size_t SHELL = 16;
+
 /// The class of a Rust-made component (its kind as a Rust RefCount: guistrobj.rs's texts are 0, ..., compobj.rs's
 /// component events 5).
 enum class EeWonMadeClass : uint32_t {
@@ -86,6 +94,8 @@ enum class EeWonMadeClass : uint32_t {
   TreeArea = 30,
   /// `PopupMenu` (round 51): a list, its Rust menu in the tail's `SUB`
   PopupMenu = 31,
+  /// `InputBox` (round 51): its members in the tail (`input_at`), a shell kind's Rust shell after them
+  InputBox = 48,
 };
 
 /// What the C++ asks of a Rust-made text area (R6 WON GUI round 50: TextArea has no view).
@@ -118,6 +128,20 @@ enum class EeWonListSet : uint32_t {
   InsertString,
   /// `SetSortColumnFunc(v, NumberSortFunc)` (a multi-column list's)
   NumberSort,
+};
+
+/// What the C++ asks of or sets on a Rust-made input box (R6 WON GUI round 51: InputBox has no view).
+enum class EeWonInputSet : uint32_t {
+  /// the Rust input box (`mRust`)
+  Rust,
+  /// `SetBackground(*(const Background*)v)`
+  Background,
+  /// `SetDisabledBackground(*(const Background*)v)`
+  DisabledBackground,
+  /// `SetIcon((Image*)v)` (held; the Rust box told)
+  Icon,
+  /// `mSelColor = *(const SelectionColor*)v`
+  SelColor,
 };
 
 extern "C" {
@@ -166,9 +190,9 @@ void *ee_won_label_made_text(void *c);
 void ee_won_image_comp_set(void *c,
                            void *image);
 
-/// `new ListArea`, `new MultiListArea(arg)` (1 column for 0), `new TreeArea` or `new PopupMenu` with the background
-/// component `arg` (NULL: none) for the C++: no reference yet; NULL for another class.
-void *ee_won_list_made_new(EeWonMadeClass class_,
+/// `new ListArea`, `new MultiListArea(arg)` (1 column for 0), `new TreeArea`, `new PopupMenu` with the background
+/// component `arg` (NULL: none) or `new InputBox` for the C++: no reference yet; NULL for another class.
+void *ee_won_comp_made_new(EeWonMadeClass class_,
                            ptrdiff_t arg);
 
 /// A Rust-made list's Rust list (`ListArea::mRust`), NULL for any other component.
@@ -194,6 +218,27 @@ void *ee_won_multi_made_set_string(void *c,
                                    int32_t column,
                                    const void *text,
                                    void *image);
+
+/// A shell kind's widget over a Rust-made base (`WONShellNew` of a kind whose base is an InputBox or a
+/// MultiListHeader; the C++ `WONShellInput` and `WONShellHeader` until R6 WON GUI round 51): the base made (the
+/// header over the list `a`), then the kind's Rust shell over the C++ `host` (no C++ shell object) with its
+/// constructor's arguments. No reference to it yet; NULL for a kind of another base.
+///
+/// # Safety
+/// `host` answers the shells' host ops with no shell object.
+void *ee_won_shell_made_new(EeWonShellKind kind,
+                            EeWonShellHostFn host,
+                            ptrdiff_t a,
+                            ptrdiff_t b,
+                            ptrdiff_t cc);
+
+/// The set `what` on the Rust-made input box `c` (`Rust`: its Rust input box); 0 for another component.
+///
+/// # Safety
+/// `c` NULL or a live component; `v` as `what` says.
+ptrdiff_t ee_won_input_made_set(void *c,
+                                EeWonInputSet what,
+                                ptrdiff_t v);
 
 }  // extern "C"
 

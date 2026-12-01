@@ -57,12 +57,10 @@ inline void SafeGetShell(ComponentConfig* cfg, SmartPtr<Component>& out, EeWonSh
 WON_SHELL_CLASS(WONShellComp,Component,())
 WON_SHELL_CLASS(WONShellButton,Button,())
 WON_SHELL_CLASS(WONShellMsButton,MSButtonBase,())
-WON_SHELL_CLASS(WONShellInput,InputBox,())
 WON_SHELL_CLASS(WONShellContainer,Container,())
 WON_SHELL_CLASS(WONShellCombo,ComboBox,())
 WON_SHELL_CLASS(WONShellBar,Scrollbar,(a != 0))
 WON_SHELL_CLASS(WONShellScroller,Scroller,())
-WON_SHELL_CLASS(WONShellHeader,MultiListHeader,((Component*)a))
 WON_SHELL_CLASS(WONShellTab,TabCtrl,())
 WON_SHELL_CLASS(WONShellDialog,Dialog,())
 // WONButton (R6 WONLobby round 24): the shell kind WonButton over Button (shell_won.rs) and the shell of the

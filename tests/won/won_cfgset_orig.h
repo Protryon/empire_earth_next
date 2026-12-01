@@ -47,14 +47,6 @@ static bool OrigSet(CfgSetFrame& a,int inSetter)
     EE_CFG_SET(kMSButton,5) EE_C(MSButtonBase)->SetAdjustHeightToFitText(i[0]!=0); break;
     EE_CFG_SET(kMSButton,7) EE_C(MSButtonBase)->IncrementHorzTextPad(i[0],i[1]); break;
     EE_CFG_SET(kMSButton,8) EE_C(MSButtonBase)->IncrementVertTextPad(i[0],i[1]); break;
-    EE_CFG_SET(kMultiList,0) EE_C(MultiListArea)->SetSortColumn(i[0],(ListSortType)i[1]); break;
-    EE_CFG_SET(kMultiList,1) EE_C(MultiListArea)->SetColumnWidth(i[0],i[1],false); break;
-    EE_CFG_SET(kMultiList,2) EE_C(MultiListArea)->SetNumColumns(i[0]); break;
-    EE_CFG_SET(kMultiList,3) EE_C(MultiListArea)->SetDynamicSizeColumn(i[0]); break;
-    EE_CFG_SET(kMultiList,5) EE_C(MultiListArea)->SetAutoGrowColumns(i[0]!=0); break;
-    EE_CFG_SET(kMultiList,6) EE_C(MultiListArea)->SetColumnHAlign(i[0],(HorzAlign)i[1]); break;
-    EE_CFG_SET(kMultiHeader,0) EE_C(MultiListHeader)->SetColumnItem(i[0],c[0]); break;
-    EE_CFG_SET(kMultiHeader,1) EE_C(MultiListHeader)->SetMultiListArea(static_cast<MultiListArea*>(c[0])); break;
     EE_CFG_SET(kScrollbar,0) EE_C(Scrollbar)->SetVertical(i[0]!=0); break;
     EE_CFG_SET(kScrollbar,1) EE_C(Scrollbar)->SetResizeThumb(i[0]!=0); break;
     EE_CFG_SET(kScrollbar,2) EE_C(Scrollbar)->SetMinThumbSize((unsigned char)i[0]); break;
@@ -78,27 +70,6 @@ static bool OrigSet(CfgSetFrame& a,int inSetter)
     EE_CFG_SET(kDialog,1) EE_C(Dialog)->SetKeepInRoot(i[0]!=0); break;
     EE_CFG_SET(kDialog,2) EE_C(Dialog)->SetEndOnEscape(i[0]); break;
     EE_CFG_SET(kDialog,3) EE_C(Dialog)->SetDontEndOnEscape(); break;
-    EE_CFG_SET(kLabel,2) EE_C(Label)->SetTextColor(i[0]); break;
-    EE_CFG_SET(kLabel,4) EE_C(Label)->SetVertAlign((VertAlign)i[0]); break;
-    EE_CFG_SET(kLabel,5) EE_C(Label)->SetHorzAlign((HorzAlign)i[0]); break;
-    EE_CFG_SET(kLabel,6) EE_C(Label)->SetWrap(i[0]!=0); break;
-    EE_CFG_SET(kLabel,7) EE_C(Label)->SetAdjustHeightToFitText(i[0]!=0); break;
-    EE_CFG_SET(kListArea,0) EE_C(ListArea)->SetListFlags((unsigned long)i[1],i[0]!=0); break;
-    EE_CFG_SET(kListArea,5) EE_C(ListArea)->SetSortType((ListSortType)i[0]); break;
-    EE_CFG_SET(kInput,0) EE_C(InputBox)->SetText(s[0],true); break;
-    EE_CFG_SET(kInput,1) EE_C(InputBox)->SetPasswordChar(i[0]); break;
-    EE_CFG_SET(kInput,2) EE_C(InputBox)->SetAllowSelection(i[0]!=0); break;
-    EE_CFG_SET(kInput,3) EE_C(InputBox)->SetMaxChars(i[0]); break;
-    EE_CFG_SET(kInput,4) EE_C(InputBox)->SetCharWidth(i[0]); break;
-    EE_CFG_SET(kInput,11) EE_C(InputBox)->SetSelectOnFocus(i[0]!=0); break;
-    EE_CFG_SET(kInput,12) EE_C(InputBox)->SetMaxInputHistory(i[0]); break;
-    EE_CFG_SET(kInput,14) EE_C(InputBox)->SetCursorBlinkRate(i[0],a.ni>1?i[1]:i[0]); break;
-    EE_CFG_SET(kTextArea,0) EE_C(TextArea)->SetTextFlags(i[1],i[0]!=0); break;
-    EE_CFG_SET(kTextArea,7) EE_C(TextArea)->SetMaxChars(i[0]); break;
-    EE_CFG_SET(kTextArea,8) EE_C(TextArea)->SetMaxLines(i[0]); break;
-    EE_CFG_SET(kTextArea,9) EE_C(TextArea)->SetWrapIndentSize(i[0]); break;
-    EE_CFG_SET(kTextArea,10) EE_C(TextArea)->SetLineAlignment((HorzAlign)i[0]); break;
-    EE_CFG_SET(kTree,0) EE_C(TreeArea)->SetSortType((ListSortType)i[0]); break;
     EE_CFG_SET(kWONButton,0) EE_C(WONButton)->SetFont(a.f[0].get()); break;
     EE_CFG_SET(kWONButton,2) EE_C(WONButton)->SetTextColor(i[0]); break;
     EE_CFG_SET(kWONButton,3) EE_C(WONButton)->SetDefaultTextColor(i[0]); break;
@@ -113,19 +84,7 @@ static bool OrigSet(CfgSetFrame& a,int inSetter)
     EE_CFG_SET(kWONButton,15) EE_C(WONButton)->SetButtonState(i[0]&0xff,a.m[0].get(),a.ni>1?i[1]:-1,a.nf>0?a.f[0].get():NULL,(i[0]&0x100)!=0); break;
     EE_CFG_SET(kWONButton,16) EE_C(WONButton)->SetScaleImage(i[0]!=0); break;
     EE_CFG_SET(kWONButton,17) EE_C(WONButton)->SetFocusStyle(i[0]!=0?1:0); break;
-    EE_CFG_SET(kSplitter,0) EE_C(Splitter)->AddQuadrant(c[0],(Splitter::QuadrantPosition)i[0]); break;
-    EE_CFG_SET(kSplitter,1) EE_C(Splitter)->AddSplitter(c[0],(Splitter::SplitterType)i[0]); break;
-    EE_CFG_SET(kSplitter,2) EE_C(Splitter)->AddInvisibleSplitter((Splitter::SplitterType)i[0],a.ni>1?i[1]:10); break;
-    EE_CFG_SET(kSplitter,3) EE_C(Splitter)->AddComplexSplitter(static_cast<Container*>(c[0]),(Splitter::SplitterType)i[0],a.nc>1?c[1]:NULL); break;
-    EE_CFG_SET(kSplitter,4) EE_C(Splitter)->SetMinLeftRight(i[0],i[1]); break;
-    EE_CFG_SET(kSplitter,5) EE_C(Splitter)->SetMinTopBottom(i[0],i[1]); break;
-    EE_CFG_SET(kSplitter,6) EE_C(Splitter)->SetPercentages(i[0],i[1]); break;
-    EE_CFG_SET(kSplitter,7) EE_C(Splitter)->MaxQuadrant((Splitter::QuadrantPosition)i[0]); break;
-    EE_CFG_SET(kSplitter,8) EE_C(Splitter)->UnMaxQuadrant(); break;
-    EE_CFG_SET(kSplitter,9) EE_C(Splitter)->SetSplitterPos(i[0],i[1]); break;
-    EE_CFG_SET(kSplitter,10) EE_C(Splitter)->RegisterMaxButton(static_cast<Button*>(c[0]),(Splitter::QuadrantPosition)i[0]); break;
-    EE_CFG_SET(kScrollArea,1) EE_C(ScrollArea)->SetBorderPadding(i[0],i[1],i[2],i[3]); break;
-    EE_CFG_SET(kScroller,0) EE_C(Scroller)->SetScrollArea(static_cast<ScrollArea*>(c[0])); break;
+    EE_CFG_SET(kScroller,0) EE_C(Scroller)->SetScrollArea(c[0]); break;
     EE_CFG_SET(kSBScroller,0) EE_C(ScrollbarScroller)->SetScrollbarConditions((ScrollbarCondition)i[0],(ScrollbarCondition)i[1]); break;
     default: return false;
     }
@@ -149,12 +108,12 @@ static bool OrigShellSet(CfgSetFrame& a,int inSetter)
     EE_CFG_SET(kMSScrollCont,0) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetDrawFrame,i[0]!=0); break;
     EE_CFG_SET(kMSScrollCont,1) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetDraw3DFrame,i[0]!=0); break;
     EE_CFG_SET(kMSScrollCont,2) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetTransparent,i[0]!=0); break;
-    EE_CFG_SET(kMSHeader,0) WONShell::Op(EE_C(MultiListHeader),EeWonShellOp::SetColumn,i[0],(intptr_t)&s[0]); break;
+    EE_CFG_SET(kMSHeader,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetColumn,i[0],(intptr_t)&s[0]); break;
     EE_CFG_SET(kMSListCtrl,0) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetHeaderHeight,i[0]); break;
     EE_CFG_SET(kSimple,0) WONShell::Op(EE_C(Component),EeWonShellOp::SetScaleImage,i[0]!=0); break;
     EE_CFG_SET(kSimple,2) WONShell::Op(EE_C(Component),EeWonShellOp::SetImage,i[0],(intptr_t)a.m[0].get()); break;
     EE_CFG_SET(kSimple,3) WONShell::Op(EE_C(Component),EeWonShellOp::SetCheckMouseButtonDown,i[0]!=0); break;
-    EE_CFG_SET(kWHeader,0) { intptr_t aCol[2]={(intptr_t)&s[0],0}; WONShell::Op(EE_C(MultiListHeader),EeWonShellOp::WonSetColumn,i[0],(intptr_t)aCol); break; }
+    EE_CFG_SET(kWHeader,0) { intptr_t aCol[2]={(intptr_t)&s[0],0}; WONShell::Op(EE_C(Component),EeWonShellOp::WonSetColumn,i[0],(intptr_t)aCol); break; }
     EE_CFG_SET(kWListCtrl,0) WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetHeaderHeightField,i[0]); break;
     EE_CFG_SET(kWListCtrl,4) { intptr_t aCol[2]={(intptr_t)&s[0],i[1]}; WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetStandardColumnHeader,i[0],(intptr_t)aCol); break; }
     EE_CFG_SET(kWListCtrl,5) { intptr_t aCol[2]={(intptr_t)c[0],i[1]}; WONShell::Op(EE_C(ScrollbarScroller),EeWonShellOp::SetColumnHeader,i[0],(intptr_t)aCol); break; }
