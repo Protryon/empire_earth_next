@@ -77,6 +77,7 @@
 #include "ee/EEMiniMap.h"
 #include "ee/EECPTrace.h"
 #include "ee/EEUIShell.h"
+#include "ee/EEUIFMainGame.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEAreaEffect.h"
 #include "rust/game/sim_driver.h"
@@ -255,14 +256,14 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxCompRootWindow: return Handle(As<WONAPI::Component>(c->h)->GetRootWindow());
     case EeFixtureOp::FxCompNextSibling: return Handle(As<WONAPI::Component>(c->h)->GetNextSibling(true));
-    case EeFixtureOp::FxAsLabel: return Handle(WONAPI::WONCompCast<WONAPI::Label>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsLabel: return Handle(WONAPI::WONMadeCast(As<WONAPI::Component>(c->h), EeWonMadeClass::Label));
     case EeFixtureOp::FxAsButton: return Handle(WONAPI::WONCompCast<WONAPI::Button>(As<WONAPI::Component>(c->h)));
     case EeFixtureOp::FxAsListArea: return Handle(WONAPI::WONCompCast<WONAPI::ListArea>(As<WONAPI::Component>(c->h)));
     case EeFixtureOp::FxAsContainer: return Handle(WONAPI::WONCompCast<WONAPI::Container>(As<WONAPI::Component>(c->h)));
     case EeFixtureOp::FxContainerFront: return Handle(As<WONAPI::Container>(c->h)->GetFrontChild());
-    case EeFixtureOp::FxLabelHasText: return As<WONAPI::Label>(c->h)->mWrappedText.get() != NULL;
-    case EeFixtureOp::FxLabelTextLen: return (int64_t)As<WONAPI::Label>(c->h)->mWrappedText->GetText().length();
-    case EeFixtureOp::FxLabelTextAt: return (unsigned short)As<WONAPI::Label>(c->h)->mWrappedText->GetText().at((int)i[0]);
+    case EeFixtureOp::FxLabelHasText: return ee_won_label_made_text(As<WONAPI::Component>(c->h)) != NULL;
+    case EeFixtureOp::FxLabelTextLen: return (int64_t)((WONAPI::WrappedText*)ee_won_label_made_text(As<WONAPI::Component>(c->h)))->GetText().length();
+    case EeFixtureOp::FxLabelTextAt: return (unsigned short)((WONAPI::WrappedText*)ee_won_label_made_text(As<WONAPI::Component>(c->h)))->GetText().at((int)i[0]);
     case EeFixtureOp::FxButtonTextLen: return (int64_t)As<WONAPI::Button>(c->h)->GetText().length();
     case EeFixtureOp::FxButtonTextAt: return (unsigned short)As<WONAPI::Button>(c->h)->GetText().at((int)i[0]);
     case EeFixtureOp::FxButtonActivate: As<WONAPI::Button>(c->h)->Fn2F3440();   // Button::Activate
@@ -317,6 +318,16 @@ static const bool sEETestFixtureRegistered = (gEETestFixtureConfigure = EETestFi
 // are answered by sim_ops.rs itself (the toolkit's Rust objects, the records, the Rust bodies the C++ forwarded to).
 
 #define P64(x) ((int64_t)(intptr_t)(x))
+// a form's class name as typeid gave it (UIForm's family has no vtable since LLE/UI round 10: its kind)
+static const char* EEFixtureFormTypeName(UIForm* inForm)
+{
+    switch (inForm->GetKind()) {
+    case EeUiFormKind::MainGame: return typeid(EEUIFMainGame).name();
+    case EeUiFormKind::ScenarioEditor: return typeid(EEUIFScenarioEditor).name();
+    case EeUiFormKind::Shell: return typeid(EEUIShellForm).name();
+    default: return typeid(UIForm).name();
+    }
+}
 #define UF ((UIForm*)p)
 #define CTL ((UIControl*)p)
 #define PL ((EEPlayer*)p)
@@ -398,7 +409,7 @@ extern "C" const char* ee_simcpp_sim_text(EeSimDriverSim inOp, uintptr_t p, int6
     static std::string sText;
     switch (inOp) {
     case O::ShellKindName: return (sText = ee_screens_shell_name(((EEUIShell*)p)->mState)).c_str();
-    case O::FormTypeName: return (sText = typeid(*UF).name()).c_str();
+    case O::FormTypeName: return (sText = EEFixtureFormTypeName(UF)).c_str();
     default: break;
     }
     return NULL;
@@ -718,7 +729,7 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     case O::SmMediaSection: return (sText = (const char*)SM->mMediaStrings.GetSection((unsigned long)a)).c_str();
     case O::StartupPath: return (sText = (const char*)(gStartupVolume + gStartupDirectory)).c_str();
     case O::SaveTextName: return (sText = (const char*)GetSaveTextName(UString(s), a != 0)).c_str();
-    case O::UiFormTypeName: return (sText = typeid(*UF).name()).c_str();
+    case O::UiFormTypeName: return (sText = EEFixtureFormTypeName(UF)).c_str();
     case O::WideText: return (sText = (const char*)*(UWideString*)p).c_str();
     case O::EditorSaveName:
         return (sText = (const char*)GetSaveTextName(UString("EEQuickSave") + gScenarioExtension, true)).c_str();

@@ -1619,9 +1619,9 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_NEW_UNDO_ACTION: return EESEOut(i, static_cast<EEAction*>(new EEARust(EE_SCREENS_GA_EDITOR_UNDO)));
     case EE_SCREENS_SEFMX_NEW_REDO_ACTION: return EESEOut(i, static_cast<EEAction*>(new EEARust(EE_SCREENS_GA_EDITOR_REDO)));
     case EE_SCREENS_SEFMX_NEW_ACTION_BUTTON: return EESEOut(i, static_cast<UIControl*>(new EEUIShellButton(EE_SCREENS_SK_ACTION_BUTTON, {(int64_t)p[0]}, i[0], NULL, NULL, NULL, GERectangle(GE2DPoint(f[0], f[1]), 65.0f, 25.0f), theForm, (unsigned long)i[1], 0)));
-    case EE_SCREENS_SEFMX_BASE_COPY_DATA: return (int32_t)theForm->UIForm::CopyData();
-    case EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD: return (int32_t)theForm->UIForm::UpdateKeyboard();
-    case EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE: return (int32_t)theForm->UIForm::UpdateMouse();
+    case EE_SCREENS_SEFMX_BASE_COPY_DATA: return (int32_t)(long)theForm->FormBase(EeUiFormSlot::CopyData);
+    case EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD: return (int32_t)(long)theForm->FormBase(EeUiFormSlot::UpdateKeyboard);
+    case EE_SCREENS_SEFMX_BASE_UPDATE_MOUSE: return (int32_t)(long)theForm->FormBase(EeUiFormSlot::UpdateMouse);
     case EE_SCREENS_SEFMX_SET_RECTANGLE: theForm->SetRectangle(GERectangle(f[0], f[1], f[2], f[3]));
         return 0;
     case EE_SCREENS_SEFMX_CIVILIZATION_POINTS: theForm->mC1A0.SetPointsAndMax(gWorldTable.GetLongValue(kWorldCivilizationBuilderPoints));
@@ -1784,9 +1784,9 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_MINIMAP_REDRAW: ee_gamecpp_minimap_redraw(gMiniMap);
         return 0;
-    case EE_SCREENS_SEFMX_FORM_OPEN: theForm->UIForm::Open();
+    case EE_SCREENS_SEFMX_FORM_OPEN: theForm->FormBase(EeUiFormSlot::Open);
         return 0;
-    case EE_SCREENS_SEFMX_FORM_CLOSE: theForm->UIForm::Close();
+    case EE_SCREENS_SEFMX_FORM_CLOSE: theForm->FormBase(EeUiFormSlot::Close);
         return 0;
     // the editor events' statements made in C++ (editor_tabsx.rs sex; once EESEEvents.cpp's), the civilization builder
     case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_NEW_CENTER: return EESEOut(i, static_cast<EEAction*>(new EEACenterCamera));

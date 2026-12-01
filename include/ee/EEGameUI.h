@@ -12,7 +12,7 @@ class UIForm;
 class UWideString;
 class UString;
 class GERasterizer;
-class EEUIManager;
+typedef UIManager EEUIManager;   // (the one class: lle/UIManager.h)
 class EEUIFMGMainGroup;
 class EEUnit;
 class EEMiniMap;

@@ -44,6 +44,7 @@ namespace Port {
 #include "won_cfgbody34_world.h"
 intptr_t CfgBodyCall(ComponentConfig* inConfig, EeWonCfgBody inBody, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0);
 #include "ee/wonapi/WONCfgBody.inl"
+bool CfgBaseInstruction(ComponentConfig* k, ConfigParser* p, const std::string& t) { return k->ComponentConfig::HandleInstruction(p, t); }
 // the game's forwards (ConfigTableHost.cpp, ContainerConfigGroups.cpp, ComponentLayoutConfigs.cpp, FontConfig.cpp,
 // ImageConfig.cpp)
 void ComponentConfig::HandleFitText() { CfgBodyCall(this, EeWonCfgBody::FitText); }
