@@ -547,24 +547,12 @@ public:
     void SetCheck(bool c, bool n = false) { this->BCall(EeWonBtnCall::SetCheck,c,n); }
     void SetButtonFlags(unsigned long f, bool s) { this->BCall(EeWonBtnCall::SetButtonFlags,(intptr_t)f,s); } // 0x2f3370 (EELobbyColorButton: 0x40, true)
 
-    // the flag tests read one bit through an inline bool getter (shr n; test 1: Button::SetButtonFlags 0x2f3370)
-    bool IsRepeat() { return (GetButtonFlags() & 0x02) != 0; }
+    // the flag tests read one bit through an inline bool getter (shr n; test 1: Button::SetButtonFlags 0x2f3370); the
+    // others had no C++ caller left (R6 WON round 52)
     bool IsChecked() { return (GetButtonFlags() & 0x04) ? true : false; }
-    bool IsRadio() { return (GetButtonFlags() & 0x08) != 0; }
     bool IsPressed() { return (GetButtonFlags() & 0x20) != 0; }
-    bool IsActivateOnPress() { return (GetButtonFlags() & 0x40) != 0; }
-    bool IsNoActivate() { return (GetButtonFlags() & 0x200) != 0; }
-    bool IsDefaultOnFocus() { return (GetButtonFlags() & 0x400) != 0; }
     unsigned long GetButtonFlags() { return (unsigned long)this->BCall(EeWonBtnCall::GetField,(intptr_t)EeWonBtnField::Flags); }
     EeWonButton* mBtn;
-    // 2f3310: the flags and the click sound
-    void CopyAttributes(Button* f) { this->BCall(EeWonBtnCall::CopyAttributes,(intptr_t)f->mBtn); }
-    void ButtonDown() { this->BCall(EeWonBtnCall::ButtonDown); } //2f3660
-    void ButtonUp(bool a) { this->BCall(EeWonBtnCall::ButtonUp,a); } //2f36d0
-    Button* GetNextRadio(bool f) { return static_cast<Button*>((Component*)this->BCall(EeWonBtnCall::GetNextRadio,f)); } //2f34a0
-    Button* GetEndRadio(bool f) { return static_cast<Button*>((Component*)this->BCall(EeWonBtnCall::GetEndRadio,f)); } //2f34e0
-    bool IsMouseOver() { return this->BCall(EeWonBtnCall::IsMouseOver)!=0; } //2f3170
-    bool IsDefaultButton() { return this->BCall(EeWonBtnCall::IsDefaultButton)!=0; } //2f31b0
     void SetClickSound(Sound* s) { this->BCall(EeWonBtnCall::SetClickSound,(intptr_t)s); } //2f3910 (held)
 private:
     intptr_t BCall(EeWonBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_btn_call(this->mBtn,c,a,b,cc); }
