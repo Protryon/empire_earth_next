@@ -458,6 +458,36 @@ fn shell_open(path: &[u8], directory: &[u8]) -> bool {
     r as isize > 32
 }
 
+/// EELobbyJoinGame's locals (`sEELobbyJoinAddress`, `sEELobbyJoinService`, `sEELobbyJoinGameName`,
+/// `sEELobbyJoinName`: EELobbyGlueHost.cpp's statics until R6 WON round 52), the game's UTF-8 texts.
+#[cfg(not(test))]
+struct Join {
+    address: Vec<u8>,
+    service: Vec<u8>,
+    game_name: Vec<u8>,
+    name: Vec<u8>,
+}
+#[cfg(not(test))]
+static JOIN: std::sync::Mutex<Join> =
+    std::sync::Mutex::new(Join { address: Vec::new(), service: Vec::new(), game_name: Vec::new(), name: Vec::new() });
+
+/// `sEELobbyJoinRequest`: the joiner's connection request (the client and the communications own it once sent).
+#[cfg(not(test))]
+static JOIN_REQUEST: AtomicUsize = AtomicUsize::new(0);
+
+/// `new NEMRecord(kNetMessageClientConnectionRequest, {behind_firewall, gBinaryChecksum}, {gGameVersion, name})`.
+#[cfg(not(test))]
+fn connection_request(behind_firewall: bool, name: &[u8]) -> usize {
+    use crate::gamecpp::{server_direct as sd, wstr};
+    let checksum = crate::gamecpp::globals::get!(gBinaryChecksum) as u32;
+    let values = [behind_firewall as u32, checksum];
+    let id = ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8;
+    let m = crate::lle::nemsg::make_fixed(id, values.as_ptr(), values.len());
+    wstr::assign(sd::record_string(m, 2), &sd::game_version());
+    wstr::assign(sd::record_string(m, 3), name);
+    m
+}
+
 /// EELobbySavedGame (EELobbyGlueHost.cpp's struct until R6 WON round 52): a saved game's header (`EEPSaveGameHeader`)
 /// and file (`FSFileSpec`), the game's objects.
 #[cfg(not(test))]
@@ -693,6 +723,54 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::WindowExists => (LOBBY_WINDOW.load(Ordering::Acquire) != 0) as isize,
         Op::WindowForwardKeys | Op::WindowSetStyle | Op::WindowCreate | Op::WindowShow | Op::WindowInvalidateRoot
         | Op::RootLayoutScreen | Op::RootAddScreen => lobby_window(op, a),
+        // the host's and the joiner's connection requests (EELobbyHostGame's, EELobbyJoinGame's)
+        Op::HostRequest => {
+            let me = gobj::opt_player_name(cpp_out(Op::HostMe, 0, 0, 0, 0, 0, 0) as usize);
+            let m = connection_request(a != 0, &crate::gamecpp::wstr::bytes(me));
+            crate::gamecpp::net::global().local_input(m as *mut c_void, 0xff);
+            0
+        }
+        Op::JoinSetService | Op::JoinSetGameName | Op::JoinSetAddress | Op::JoinSetName => {
+            let mut j = JOIN.lock().unwrap_or_else(|e| e.into_inner());
+            match op {
+                Op::JoinSetService => j.service = b"EEService".to_vec(),
+                Op::JoinSetGameName => j.game_name.clear(),
+                Op::JoinSetAddress => j.address = lobby_game::my_game_host(),
+                _ => j.name = lobby_game::my_client_name(),
+            }
+            0
+        }
+        Op::JoinConnect => {
+            let j = JOIN.lock().unwrap_or_else(|e| e.into_inner());
+            let z = |b: &[u8]| b.iter().copied().chain([0]).collect::<Vec<u8>>();
+            let (address, service, game) = (z(&j.address), z(&j.service), z(&j.game_name));
+            let client = crate::gamecpp::net::global().client;
+            // SAFETY: the game's live client; three NUL-ended texts
+            let r = unsafe {
+                ee_net::net::ffi_client::ee_net_cl_connect_text(
+                    client,
+                    address.as_ptr().cast(),
+                    service.as_ptr().cast(),
+                    game.as_ptr().cast(),
+                )
+            };
+            (r == 0) as isize
+        }
+        Op::JoinRequestNew => {
+            let name = JOIN.lock().unwrap_or_else(|e| e.into_inner()).name.clone();
+            JOIN_REQUEST.store(connection_request(a != 0, &name), Ordering::Release);
+            0
+        }
+        Op::JoinSendStart => {
+            let m = JOIN_REQUEST.load(Ordering::Acquire) as *mut c_void;
+            ee_net::net::ffi_client::ee_net_cl_send_start_connect_message(crate::gamecpp::net::global().client, m);
+            0
+        }
+        Op::JoinProcessRequest => {
+            let m = JOIN_REQUEST.load(Ordering::Acquire) as *mut c_void;
+            crate::gamecpp::net::global().local_input(m, 0xff);
+            0
+        }
         // the network objects
         Op::CommDelete => {
             Ffi.delete_communications();

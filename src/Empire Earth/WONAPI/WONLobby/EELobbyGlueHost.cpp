@@ -198,14 +198,9 @@ static WONAPICoreEx* gEELobbyWindowManager;
 // that size and RTSGraphics::RenderLobby shows it letterboxed in the window
 static const int kEELobbySurfaceWidth = 1024;
 static const int kEELobbySurfaceHeight = 768;
-// the network game functions' locals (eegamefn.rs): the host's player, the join's strings and request, the local address
-// handed out (the start's player copy is ee_game won_glue.rs's)
+// the network game functions' locals (eegamefn.rs): the host's player, the local address handed out (the join's strings
+// and request and the start's player copy are ee_game won_glue.rs's)
 static EEGameOptionsPlayer sEELobbyHostMe;
-static UString sEELobbyJoinAddress;
-static UString sEELobbyJoinService;
-static UWideString sEELobbyJoinGameName;
-static UWideString sEELobbyJoinName;
-static NEMessage* sEELobbyJoinRequest;
 static UWideString sEELocalAddress;
 void EELobbyInit();
 
@@ -218,8 +213,6 @@ void EELobbyLock() { gEELobbyCriticalSection.Enter(); }
 // Leaves the lobby's critical section
 void EELobbyUnlock() { gEELobbyCriticalSection.Leave(); }
 
-// Converts a lobby GUI string to a game wide string
-UWideString EELobbyToWideString(const GUIString& inText) { return UWideString(WStringToString(inText, -1).c_str()); }
 
 // Returns the saved games directory (data\Saved Games)
 // port: one text made once (the original's function-local static was emptied and appended to on every call)
@@ -352,23 +345,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     // the statements of the network game functions (R6 WONLobby round 30: eegamefn.rs)
     case Op::HostMe: return (intptr_t)&sEELobbyHostMe;
     case Op::ServerNew: gCommunications = new EEServer(UWideString("TestGame"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, false);
-        return 0;
-    case Op::HostRequest: gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientConnectionRequest, {a != 0, gBinaryChecksum}, {gGameVersion, sEELobbyHostMe.mName}), 0xff);
-        return 0;
-    case Op::JoinSetService: sEELobbyJoinService = "EEService";
-        return 0;
-    case Op::JoinSetGameName: sEELobbyJoinGameName = gEmptyString;
-        return 0;
-    case Op::JoinSetAddress: sEELobbyJoinAddress = static_cast<LobbyGame*>(ee_won_lobbyprv_staging_slot(0))->GetAddress().GetHostString(true).c_str();
-        return 0;
-    case Op::JoinSetName: sEELobbyJoinName = EELobbyToWideString(static_cast<LobbyClient*>(ee_won_lobbyprv_staging_slot(1))->GetName());
-        return 0;
-    case Op::JoinConnect: return static_cast<NESynchronousClient*>(gCommunications)->Connect(sEELobbyJoinAddress, sEELobbyJoinService, sEELobbyJoinGameName) == 0;
-    case Op::JoinRequestNew: sEELobbyJoinRequest = new NEMRecord(kNetMessageClientConnectionRequest, {a != 0, gBinaryChecksum}, {gGameVersion, sEELobbyJoinName});
-        return 0;
-    case Op::JoinSendStart: static_cast<NESynchronousClient*>(gCommunications)->SendStartConnectMessage(sEELobbyJoinRequest);
-        return 0;
-    case Op::JoinProcessRequest: gCommunications->ProcessLocalUserInput(sEELobbyJoinRequest, 0xff);
         return 0;
     case Op::StartLoading: gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {(unsigned char)a, rand()}), 0xff);
         return 0;
