@@ -1058,7 +1058,10 @@ fn free_scroll_area(m: &mut Made) {
 #[no_mangle]
 pub extern "C" fn ee_won_comp_made_new(class: EeWonMadeClass, arg: isize) -> *mut c_void {
     use EeWonMadeClass as M;
-    if matches!(class, M::InputBox | M::ComboBox | M::TabCtrl | M::Button | M::MsButton | M::Dialog | M::Container | M::Component) {
+    if matches!(
+        class,
+        M::InputBox | M::ComboBox | M::TabCtrl | M::Button | M::MsButton | M::Dialog | M::Container | M::Component
+    ) {
         return new_of(class) as *mut c_void;
     }
     if !is_list(class) {

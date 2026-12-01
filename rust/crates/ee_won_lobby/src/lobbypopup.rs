@@ -615,7 +615,9 @@ unsafe extern "C" fn popup_layer(
         *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT) as *const ee_won_gui::compobj::EeWonCompEventRec)
     };
     // SAFETY: the layer's object (the contract)
-    unsafe { ee_won_lobbypopup_call(obj as *const EeWonLobbyPopup, EeWonLobbyPopupCall::RawEvent, a, r.kind as isize, 0) };
+    unsafe {
+        ee_won_lobbypopup_call(obj as *const EeWonLobbyPopup, EeWonLobbyPopupCall::RawEvent, a, r.kind as isize, 0)
+    };
     0
 }
 

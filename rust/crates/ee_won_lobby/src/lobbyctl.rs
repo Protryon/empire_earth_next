@@ -3059,7 +3059,8 @@ unsafe extern "C" fn dlg_ctl_layer(
         K::HandleEvent => {
             // SAFETY: a live ComponentEvent: its record at `mEv`
             let r = unsafe {
-                *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT) as *const ee_won_gui::compobj::EeWonCompEventRec)
+                *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
+                    as *const ee_won_gui::compobj::EeWonCompEventRec)
             };
             // SAFETY: the control live
             unsafe { ee_won_lobbyctl_call(ctl, EeWonLobbyCtlCall::RawEvent, a, r.kind as isize, r.comp) };

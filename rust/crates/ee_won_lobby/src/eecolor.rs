@@ -515,7 +515,8 @@ unsafe extern "C" fn color_layer(
         (true, K::HandleEvent) => {
             // SAFETY: a live ComponentEvent: its record at `mEv`
             let r = unsafe {
-                *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT) as *const ee_won_gui::compobj::EeWonCompEventRec)
+                *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
+                    as *const ee_won_gui::compobj::EeWonCompEventRec)
             };
             // (`ComponentEvent_EndPopup`)
             p.call(C::Event, a, isize::from(r.kind == 30), 0)
