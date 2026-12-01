@@ -1801,11 +1801,15 @@ pub fn new_text_item(text: isize) -> isize {
     Box::into_raw(Box::new(t)) as isize
 }
 
-/// TextListItem's members for `new X(text)` of a text item class (`text` a `const GUIString*`, or 0 for the empty
-/// text): unselected, selectable, the list's colour (-1), the text's data held, no font, no image.
+/// TextListItem's members for `new X(text)` of a text item class (`text` a `const GUIString*`, or 0 for `GUIString()`,
+/// the shared empty text): unselected, selectable, the list's colour (-1), the text's data held, no font, no image.
 fn text_item_of(text: isize, list_kind: crate::records::EeWonListItemKind, rc_kind: u32) -> MadeTextItem {
-    // SAFETY: a live GUIString: its one member, the held data
-    let data = if text == 0 { 0 } else { unsafe { *(text as *const isize) } };
+    let data = if text == 0 {
+        crate::guistrobj::ee_won_gstr_empty() as isize
+    } else {
+        // SAFETY: a live GUIString: its one member, the held data
+        unsafe { *(text as *const isize) }
+    };
     if data != 0 {
         crate::gamewin::rf(data, true);
     }
