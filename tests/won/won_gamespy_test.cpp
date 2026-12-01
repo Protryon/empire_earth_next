@@ -198,7 +198,7 @@ static int SecondPort()
 
 static void Script()
 {
-    SmartPtr<ServerContext> aDirs = new ServerContext; // no directory server: the service lookup fails at once
+    SmartPtr<ServerContext> aDirs = ServerContextNew(); // no directory server: the service lookup fails at once
     SmartPtr<GameSpySupport> a = new GameSpySupport("eetest", "1.00", "s3cr3tKEY", aDirs.get());
     LogState("new", a.get());
     Log("basic gamename " + Key(a.get(), (GameSpyQueryType)0, "gamename") + " gamever "
