@@ -1,3 +1,5 @@
+// won_compcfg_test.cpp's frozen copy of the game's include/ee/wonapi/WONCompCfg.inl as it was at cb8b680fd (R6 WON round 52): the
+// driver compiles these statements line for line; the game's host has since moved on (its cases answered in Rust).
 #include "rust/won_gui/cfgbody.h"
 #include "rust/won_gui/cfgkind.h"
 #include "rust/won_gui/compcfg.h"

@@ -65,6 +65,33 @@ pub enum EeWonRcKind {
     /// `ComboBox`, `TabCtrl` (R6 WON GUI round 51)
     ComboBox = 50,
     TabCtrl = 51,
+    /// `MSButtonBase`, `WONButton`, `Dialog` (R6 WON round 52)
+    MsButton = 52,
+    WonButton = 53,
+    Dialog = 54,
+    /// `ImageButton` (ee_won_gui compmade.rs; with the lobby's caption and cross-promotion buttons, R6 WON round 52)
+    ImageButton = 55,
+    /// the lobby's network adapter row (`NetworkAdapterListItem`: ee_won_gui compmade.rs, R6 WON round 52)
+    AdapterRow = 56,
+    /// an image handle (`Image`, `StretchImage`, `StretchCenterImage`: ee_won_gui imgobj.rs, R6 WON round 52)
+    ImageHandle = 60,
+    /// a font (`Font`: ee_won_gui platfont.rs, R6 WON round 52)
+    Font = 61,
+    /// a colour scheme (`ColorScheme`: ee_won_gui gfxrun.rs, R6 WON round 52)
+    ColorScheme = 62,
+    /// `RootContainer` (ee_won_gui compmade.rs, R6 WON round 52)
+    Root = 63,
+    /// `Window` (ee_won_gui gamewin.rs, R6 WON round 52)
+    Window = 64,
+    /// `MenuItem` (ee_won_gui compmade.rs, R6 WON round 52)
+    MenuItem = 65,
+    /// `ComponentListItem` (ee_won_gui compmade.rs, R6 WON round 52)
+    CompItem = 66,
+    /// `RustRow`, `RustTextRow`: a list row over a Rust row (ee_won_gui compmade.rs, R6 WON round 52)
+    RustRow = 67,
+    RustTextRow = 72,
+    /// `BrowserComponent` (ee_won_gui compmade.rs, R6 WON round 52)
+    Browser = 73,
     /// a network completion (opobj.rs)
     Completion = 32,
     /// an HTTP connection's or session's reference (rustref.rs, R6 WON lobby and network round 46)

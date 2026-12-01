@@ -67,6 +67,16 @@ void ee_won_eexfer_free(EeWonEeXfer *p);
 /// `p` is a live transfer; the host's calls may come back into it (a completion run at once).
 ptrdiff_t ee_won_eexfer_call(const EeWonEeXfer *p, EeWonEeXferCall call, ptrdiff_t a, ptrdiff_t b);
 
+/// `new EELobbyTransferCompletion(transfer, call)` (`LobbyCompletion<EELobbyFileTransfer>`, EELobbyGlueHost.cpp's
+/// class until R6 WON round 52): a Rust-made completion holding the C++ shell `obj` whose call runs the transfer
+/// `p`'s method `call` with the op on the window thread; no reference taken yet.
+///
+/// # Safety
+/// `obj` is the live C++ transfer that owns `p`.
+void *ee_won_eexfer_completion(void *obj,
+                               const EeWonEeXfer *p,
+                               EeWonEeXferCall call);
+
 /// A new send op for the C++ shell `obj`, of the file at `path` (`len` bytes).
 ///
 /// # Safety

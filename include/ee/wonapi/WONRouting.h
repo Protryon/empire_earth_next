@@ -330,18 +330,10 @@ private:
 
 
 
-// a completion calling a member of T (RTTI LobbyCompletion<T> > LobbyCompletionBase > CompletionBase<AsyncOpPtr>;
-// vtables 0x84c49c / 0x84c4ac; provisional member names). The templates LobbyCompletion<T> and LogicCompletion<T>
-// have no game user since R6 WON round 39 (PingLogic's two are the logic shell's: ShellCompletion); their
-// LogicCompletionBase (RTTI 4558cc, the tracker flag +0x08) is ShellCompletion's since round 40
-class LobbyCompletionBase : public CompletionBase<AsyncOpPtr> {
-public:
-    LobbyCompletionBase() throw() {}
-    virtual void Complete(AsyncOpPtr theParam);     // +0x04 0x357d70 (calls +0x08)
-    virtual void Run(AsyncOp* inOp) {}      // +0x08
-};
-
-
+// a Rust-made completion (the lobby's: ee_won_lobby logicshell.rs lobby_completion, run on the window thread; the C++
+// LobbyCompletionBase, LobbyCompletion<T> and their window event went in R6 WON round 52) as the setters take it
+inline CompletionBase<AsyncOpPtr>* WONLobbyCompletion(void* inCompletion)
+{ return static_cast<CompletionBase<AsyncOpPtr>*>(static_cast<RefCount*>(inCompletion)); }
 
 class RoutingConnection;
 
@@ -405,28 +397,15 @@ protected:
 inline ServerContext* ServerContextNew() { return static_cast<RefCount*>(ee_won_ctx_make()); }
 inline EeWonServerList* CtxList(ServerContext* inContext) { return ee_won_ctx_of(inContext); }
 
-// AsyncOpWithTracker's op tracker: a Rust object since round 13 (rust/crates/ee_won_net/src/opobj.rs EeWonOpTracker: the
-// ops tracked by id, a reference each, in id order, the latest first among equal ids; an op tracked once; its lock).
-// The original's two multimaps (AsyncOpTrackerMaps, AsyncOpTrackerEntry) are gone.
-class AsyncOpTracker {
-public:
-    AsyncOpTracker() : mTracker(ee_won_op_tracker_new(AsyncOpHooks())) {}
-    ~AsyncOpTracker() { ee_won_op_tracker_free(this->mTracker); }
-    int GetNumTrack() { return static_cast<int>(ee_won_op_tracker_len(this->mTracker)); }
-    bool IsEmpty() { return this->GetNumTrack()==0; }
-    // the op tracked at inIndex in id order (NULL past the end)
-    AsyncOp* GetTrackedOp(int inIndex)
-    { return static_cast<AsyncOp*>(ee_won_op_tracker_at(this->mTracker,static_cast<size_t>(inIndex))); }
-    // tracks an op under the id (refused when tracked already); returns the op (original 29fc80)
-    AsyncOp* AddOp(AsyncOp* inOp, unsigned long inId)
-    { return static_cast<AsyncOp*>(ee_won_op_tracker_add(this->mTracker,inOp,static_cast<uint32_t>(inId))); }
-    bool RemoveOp(AsyncOp* inOp) { return ee_won_op_tracker_remove(this->mTracker,inOp); } // original29fe50
-    void KillAll() { ee_won_op_tracker_kill_all(this->mTracker); } // each op killed, with completion (29ffa0)
-    EeWonOpTracker* GetTrackerObject() const { return this->mTracker; }
-private:
-    AsyncOpTracker(const AsyncOpTracker&);
-    AsyncOpTracker& operator=(const AsyncOpTracker&);
-    EeWonOpTracker* mTracker;               // owned
+// an op tracker (AsyncOpWithTracker's, a logic's): the Rust object opobj.rs EeWonOpTracker (the ops tracked by id, a
+// reference each, in id order; an op tracked once; its lock) owned by its holder; its calls are ee_won_op_tracker_*
+// (the forwarding class AsyncOpTracker went in R6 WON round 52; the drivers' copy is won_tracker_orig.h's)
+struct WonOpTracker {
+    WonOpTracker() : p(ee_won_op_tracker_new(AsyncOpHooks())) {}
+    ~WonOpTracker() { ee_won_op_tracker_free(this->p); }
+    WonOpTracker(const WonOpTracker&) = delete;
+    WonOpTracker& operator=(const WonOpTracker&) = delete;
+    EeWonOpTracker* p; // owned
 };
 
 }
@@ -449,10 +428,10 @@ public:
     // (its status and the like, ServerOp's members, the tracker, its completions, references: hostbase.rs) are the
     // Rust op's
     explicit RustServerOp(EeWonHostOp* inRustOp) : mRustOp(inRustOp)
-    { ee_won_hostop_bind_native(inRustOp, NULL, this, static_cast<AsyncOp*>(this), this->GetOpObject(), this->mTracker.GetTrackerObject()); }
+    { ee_won_hostop_bind_native(inRustOp, NULL, this, static_cast<AsyncOp*>(this), this->GetOpObject(), this->mTracker.p); }
     // and the init's members (hostbase.rs)
     RustServerOp(EeWonHostOp* inRustOp, EeWonHostInit inInit, RefCount* inObj, RefCount* inObj2 = NULL, int inNum = 0) : mRustOp(inRustOp)
-    { ee_won_hostop_bind_init(inRustOp, static_cast<AsyncOp*>(this), this->GetOpObject(), this->mTracker.GetTrackerObject(), inInit, inObj, inObj2, inNum); }
+    { ee_won_hostop_bind_init(inRustOp, static_cast<AsyncOp*>(this), this->GetOpObject(), this->mTracker.p, inInit, inObj, inObj2, inNum); }
     // GetCertOp(auth) (2e3c30; certhost.rs), PeerAuthOp(addr, auth, type, socket) (2e6a10) and
     // PeerAuthServerOp(auth, socket) (2e8950; peerop.rs): their C++ classes went in round 36. A server op's
     // ClientPermits(community) is GetNum(EE_WON_PEEROP_CLIENT_PERMITS, community), a certificate op's
@@ -509,7 +488,7 @@ public:
     { return static_cast<BlockingSocket*>(reinterpret_cast<RefCount*>((intptr_t)ee_won_hostop_base_get(this->mRustOp, EE_WON_HOSTBASE_SOCKET))); }
     void SetSocket(BlockingSocket* inSocket) { ee_won_hostop_base(this->mRustOp, EE_WON_HOSTBASE_SOCKET, 0, static_cast<RefCount*>(inSocket)); }
     void SetLengthFieldSize(unsigned char inSize) { ee_won_hostop_base(this->mRustOp, EE_WON_HOSTBASE_LFS, inSize, NULL); }
-    AsyncOpTracker mTracker; // its sub-ops (the original's AsyncOpWithTracker, 44..78)
+    WonOpTracker mTracker; // its sub-ops (the original's AsyncOpWithTracker, 44..78)
 protected:
     virtual ~RustServerOp() { ee_won_hostop_free(this->mRustOp); } // its objects released, its file closed
 private:

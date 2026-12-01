@@ -730,6 +730,25 @@ pub unsafe extern "C" fn ee_won_eexfer_call(p: *const EeWonEeXfer, call: EeWonEe
     }
 }
 
+/// `new EELobbyTransferCompletion(transfer, call)` (`LobbyCompletion<EELobbyFileTransfer>`, EELobbyGlueHost.cpp's
+/// class until R6 WON round 52): a Rust-made completion holding the C++ shell `obj` whose call runs the transfer
+/// `p`'s method `call` with the op on the window thread; no reference taken yet.
+///
+/// # Safety
+/// `obj` is the live C++ transfer that owns `p`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_eexfer_completion(
+    obj: *mut c_void,
+    p: *const EeWonEeXfer,
+    call: EeWonEeXferCall,
+) -> *mut c_void {
+    let p = p as usize;
+    crate::logicshell::lobby_completion(obj, move |_, op| {
+        // SAFETY: the transfer lives while its shell (held by the completion) does
+        unsafe { ee_won_eexfer_call(p as *const EeWonEeXfer, call, op as isize, 0) };
+    })
+}
+
 /// A new send op for the C++ shell `obj`, of the file at `path` (`len` bytes).
 ///
 /// # Safety
