@@ -42,8 +42,6 @@ pub enum EePreloadCpp {
     ReleaseScene,
     WorldWriteLock,
     WorldWriteUnlock,
-    WorldClear,
-    StartGame,
     IsMultiplayer,
     IsClient,
     ProcessLocalInput,
@@ -211,14 +209,18 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
             // SAFETY: gGraphics, set for the game's whole run
             crate::gamecpp::render_to::ee_gamecpp_gfx_post_50a_and_wait(unsafe { globals::gGraphics });
             h0(O::WorldWriteLock);
-            h0(O::WorldClear);
+            crate::gamecpp::world::clear_g_world();
             // SAFETY: gPhysics, set for the game's whole run
             crate::physics::ee_physics_clear_server_messages(unsafe { globals::gPhysics });
             h0(O::WorldWriteUnlock);
         }
         crate::screens::ui_objects::ui_set_load_progress(0.6);
         crate::screens::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
-        h0(O::StartGame);
+        crate::gamecpp::world::ee_gamecpp_world_start_game(
+            core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld).cast(),
+            core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gGameState).cast(),
+            false,
+        );
         crate::screens::ui_objects::ui_resume_graphics();
     }
     h0(O::GameStateReset);

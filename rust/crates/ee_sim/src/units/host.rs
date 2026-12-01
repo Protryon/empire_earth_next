@@ -483,32 +483,6 @@ pub mod game {
         Some(f(&u))
     }
 
-    extern "C" {
-        fn ee_units_host_random(low: i32, high: i32) -> i32;
-        fn ee_units_host_play_acknowledgement(player: *mut c_void, group: *mut c_void, index: i32);
-        fn ee_units_host_send_group_command(
-            group: *mut c_void,
-            target: u32,
-            player: *mut c_void,
-            command: i32,
-            queue: i32,
-        );
-        fn ee_units_host_acknowledge_unit(player: *mut c_void, unit: u32);
-        fn ee_units_host_wall_build(group: *mut c_void, pieces: *mut c_void);
-        fn ee_units_host_wall_release(pieces: *mut c_void);
-        fn ee_units_host_unload_warning(player: *mut c_void, x: i64, y: i64);
-        fn ee_units_host_can_produce(player: *mut c_void, technology: i32) -> u8;
-        fn ee_units_host_work_farm(farm: u32, unit: u32);
-        fn ee_units_host_technology_contains(player: *mut c_void, technology: i32, unit_type: i64) -> u8;
-        fn ee_units_host_calamity_cost(class: *mut c_void) -> i64;
-        fn ee_units_host_unit_seen_by(unit: u32, player: *mut c_void) -> u8;
-        fn ee_units_host_unit_can_attack_class(unit: u32, target: u32) -> u8;
-        fn ee_units_host_unit_queue_goal(unit: u32, goal: *mut c_void, queue: i64);
-        fn ee_units_host_player_event(player: *mut c_void, x: i64, y: i64, code: i32);
-        fn ee_units_host_scenario_game() -> u8;
-        fn ee_units_host_player_class_scale(player_id: i64, unit_type: i32) -> f32;
-    }
-
     use crate::units::uh_body::{self as uh, game::UhGame};
 
     pub struct GameHost;
@@ -565,10 +539,13 @@ pub mod game {
             crate::units::ag::plan(&mut AgGame, group.0 as u64)
         }
         fn random(&mut self, low: i32, high: i32) -> i32 {
-            unsafe { ee_units_host_random(low, high) }
+            // `gPhysics->GetRandom((long)low, (long)high)` (units round 20: the C++ shims of this impl went)
+            crate::units::uc_view::physics_random_range(low as _, high as _) as i32
         }
         fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32) {
-            unsafe { ee_units_host_play_acknowledgement(player.0, group.0, index) }
+            // SAFETY: a live group the host handed out
+            let unit = unsafe { go::unit_at(grp(group), index as usize) };
+            crate::units::selection::play_acknowledgement(&mut GameGroups, player.0 as u64, unit)
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
         // resolves through the registry (the units a body names are alive for its call)
@@ -579,10 +556,16 @@ pub mod game {
             unsafe { go::keep(&mut GameGroups, grp(group), 1) }
         }
         fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
-            unsafe { ee_units_host_send_group_command(group.0, target, player.0, command, queue) }
+            crate::world::game_hooks::msg_group_command(
+                group.0 as u64,
+                by_id(target) as u64,
+                player_id(player),
+                command,
+                queue,
+            )
         }
         fn acknowledge_unit(&mut self, player: HostRef, unit: u32) {
-            unsafe { ee_units_host_acknowledge_unit(player.0, unit) }
+            crate::units::selection::play_acknowledgement(&mut GameGroups, player.0 as u64, by_id(unit) as u64)
         }
         fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
             uh::town_patrol_point(&mut UhGame, unit)
@@ -671,10 +654,11 @@ pub mod game {
             (HostRef(pieces as usize as *mut c_void), count)
         }
         fn wall_build(&mut self, group: HostRef, pieces: HostRef) {
-            unsafe { ee_units_host_wall_build(group.0, pieces.0) }
+            // SAFETY: the group's live list of pieces (uu_world.rs build_wall)
+            unsafe { crate::units::uu_ffi::ee_units_uu_build_wall(group.0 as u64, pieces.0) }
         }
         fn wall_release(&mut self, pieces: HostRef) {
-            unsafe { ee_units_host_wall_release(pieces.0) }
+            uh::UhHost::uh(&mut UhGame, uh::EE_UNITS_UH_DELETE_PIECES, 0, pieces.0 as u64, 0, 0, &mut [0.0; 4]);
         }
         fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64) {
             crate::units::ag::spread_around_tile(&mut AgGame, group.0 as u64, x as i32, y as i32, true)
@@ -699,7 +683,7 @@ pub mod game {
             unsafe { crate::units::goal_spec::can_unload(goal.as_ptr() as usize as u64) }
         }
         fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
-            unsafe { ee_units_host_unload_warning(player.0, x, y) }
+            self.player_event(player, x, y, 0x7c3b)
         }
         fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i64> {
             // SAFETY: as view_of's; the player is live
@@ -716,8 +700,22 @@ pub mod game {
             unsafe { crate::world::PlayerView::of(&t, player.0 as u64) }
                 .map_or(0, |p| crate::world_field!(p.saved(), mNumCapitols) as i64)
         }
+        // `c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there
+        #[allow(clippy::unnecessary_cast)]
         fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
-            unsafe { ee_units_host_can_produce(player.0, technology) != 0 }
+            // CanProduce(technology, 0x20, 1, true, 3, NULL): the player's kind's body (player_kind.rs)
+            // SAFETY: a body runs inside the C++ call that holds the world; its players are live
+            unsafe {
+                crate::units::player_kind::ee_units_player_can_produce(
+                    player.0,
+                    technology as std::os::raw::c_long,
+                    0x20,
+                    1,
+                    true,
+                    3,
+                    std::ptr::null_mut(),
+                )
+            }
         }
         fn can_place_on_tile(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> bool {
             // EECanPlaceOnTile(player, type, x, y, false, true) (uu_ffi.rs)
@@ -773,7 +771,18 @@ pub mod game {
             cu_body(crate::units::cu_misc::EE_UNITS_CU_DO_SET_GATHERED_RESOURCE, unit, 0, 0)
         }
         fn work_farm(&mut self, farm: u32, unit: u32) {
-            unsafe { ee_units_host_work_farm(farm, unit) }
+            // `EEWorkFarm(ComplexOf(farm), ComplexOf(unit))` (uu_body.rs)
+            // SAFETY: registered units are live
+            unsafe {
+                crate::units::uu_body::game::ee_units_ub_body(
+                    crate::units::uu_body::EE_UNITS_UB_DO_WORK_FARM,
+                    by_id(farm) as u64,
+                    by_id(unit) as u64,
+                    0,
+                    0,
+                    0,
+                )
+            };
         }
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
             // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
@@ -797,13 +806,23 @@ pub mod game {
             uh::calamity_can_cast_at(&mut UhGame, class.0 as usize as u64, unit, x, y, target)
         }
         fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool {
-            unsafe { ee_units_host_technology_contains(player.0, technology, unit_type) != 0 }
+            // `mTechnologies->Get(technology)->Contains(unit_type)` (nodes.rs)
+            // SAFETY: as view_of's; the player is live
+            let t = unsafe { crate::world::WorldRead::begin() };
+            // SAFETY: as above
+            let Some(p) = (unsafe { crate::world::view::PlayerView::of(&t, player.0 as u64) }) else { return false };
+            p.tech_tree().and_then(|tree| tree.node(i64::from(technology))).and_then(|n| n.data()).is_some_and(|d| {
+                // SAFETY: the node's live data record
+                unsafe { crate::tech::nodes::ee_tech_node_classes_contains(d.ptr(), unit_type as std::os::raw::c_long) }
+            })
         }
         fn unit_power(&mut self, unit: u32) -> i64 {
             view_of(unit, |u| crate::world_field!(u.complex(), mPower) as i64).unwrap_or(0)
         }
         fn calamity_cost(&mut self, class: HostRef) -> i64 {
-            unsafe { ee_units_host_calamity_cost(class.0) }
+            // `GetCost()`: the class's record (at its address: the class has no vtable)
+            // SAFETY: a live calamity class
+            unsafe { (*(class.0 as *const crate::tech::calamity_class::EeCalamityClassFields)).mCost as i64 }
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             // the unit's mPlayer
@@ -852,7 +871,9 @@ pub mod game {
             HostRef(unsafe { (*crate::world::player_fields::objects_of(player.0 as u64)).mActiveGroup }.cast())
         }
         fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
-            unsafe { ee_units_host_unit_seen_by(unit, player.0) != 0 }
+            // `EECombatIsSeenBy(UnitOf(unit), player, true)` (cg_query.rs)
+            // SAFETY: a registered unit and a live player
+            unsafe { crate::combat::cg_query::ee_units_cgq_is_seen_by(by_id(unit) as u64, player.0 as u64, true) }
         }
         fn unit_ghost_seen(&mut self, unit: u32) -> bool {
             uh::unit_ghost_seen(&mut UhGame, unit)
@@ -867,7 +888,8 @@ pub mod game {
             crate::units::uu_ffi::ee_units_uu_targetable(0, class, 0) != 0
         }
         fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
-            unsafe { ee_units_host_unit_can_attack_class(unit, target) != 0 }
+            let class = view_of(target, |u| u.class().map_or(0, |c| c.handle())).unwrap_or(0);
+            crate::units::ag_host::can_attack_class(by_id(unit) as u64, class)
         }
         fn unit_max_hit_points(&mut self, unit: u32) -> i64 {
             view_of(unit, |u| u.stats().map_or(0, |s| s.max_hit_points())).unwrap_or(0)
@@ -914,7 +936,11 @@ pub mod game {
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
             // SAFETY: the unit takes the goal the host created
-            unsafe { ee_units_host_unit_queue_goal(unit, goal.as_ptr(), queue) }
+            crate::units::ag_host::queue_goal(
+                by_id(unit) as u64,
+                goal.as_ptr() as usize as u64,
+                queue as std::os::raw::c_long,
+            )
         }
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
             // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
@@ -1030,7 +1056,15 @@ pub mod game {
             crate::units::goals::set_goal(object, goal.0 as usize as u64, false, 0, &mut crate::units::goals::Goals);
         }
         fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32) {
-            unsafe { ee_units_host_player_event(player.0, x, y, code) }
+            uh::UhHost::uh(
+                &mut UhGame,
+                uh::EE_UNITS_UH_PLAYER_EVENT,
+                code as u64,
+                player.0 as u64,
+                x,
+                y,
+                &mut [0.0; 4],
+            );
         }
         fn group_add_unit(&mut self, group: HostRef, unit: u32) {
             let complex = crate::units::ffi::ee_units_resolve(unit) as u64;
@@ -1060,7 +1094,7 @@ pub mod game {
             })
         }
         fn scenario_game(&mut self) -> bool {
-            unsafe { ee_units_host_scenario_game() != 0 }
+            crate::world::view::world_options(false).mIsScenarioGame
         }
         fn unit_shares_research(&mut self, unit: u32, unit_type: i64) -> bool {
             // SAFETY: as above
@@ -1115,7 +1149,16 @@ pub mod game {
             Some((c.category() as i64, c.land_building()))
         }
         fn player_class_scale(&mut self, player_id: i64, unit_type: i32) -> f32 {
-            unsafe { ee_units_host_player_class_scale(player_id, unit_type) }
+            // `gWorld.mPlayers[player_id]->mUnitClassUpgrades[gUnitClassTable[unit_type]->mUnitType]->mScale`
+            // SAFETY: as above
+            let t = unsafe { crate::world::WorldRead::begin() };
+            let Some(player) = crate::world::WorldView::global(&t).and_then(|w| w.player(player_id as usize)) else {
+                return 0.0;
+            };
+            let Some(class) = crate::world::view::ClassView::by_index(&t, unit_type as usize) else { return 0.0 };
+            let upgrade = crate::units::player_upgrades::at(player.handle(), class.unit_type() as usize);
+            // SAFETY: as above
+            unsafe { crate::world::StatsView::of(&t, upgrade) }.map_or(0.0, |s| s.scale())
         }
         fn map_has_tile(&mut self, x: i64, y: i64) -> bool {
             // SAFETY: as above

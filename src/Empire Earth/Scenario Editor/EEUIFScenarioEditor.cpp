@@ -316,7 +316,7 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
         return 0;
     case EE_SCREENS_SELTX_RELOAD_TECH: ee_units_player_rest(P(p), EE_UNITS_PLAYER_REST_RELOAD_TECH_TREE, 0, a[0] != 0, 0);
         return 0;
-    case EE_SCREENS_SELTX_FLUSH_PLACEMENTS: gWorld.FlushQueuedPlacements();
+    case EE_SCREENS_SELTX_FLUSH_PLACEMENTS: ee_rts_world_flush_queued_placements(&gWorld);
         return 0;
     case EE_SCREENS_SELTX_ADD_PENDING: P(p)->AddPendingUnits(0, 0);
         return 0;
@@ -350,7 +350,7 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
         return 0;
     case EE_SCREENS_SELTX_SPEC_NEW: return H(new FSFileSpec);
     case EE_SCREENS_SELTX_SPEC_COPY: return H(new FSFileSpec(*S(p)));
-    case EE_SCREENS_SELTX_SPEC_DELETE: delete S(p);
+    case EE_SCREENS_SELTX_SPEC_DELETE: FSDeleteFile(S(p));
         return 0;
     case EE_SCREENS_SELTX_SPEC_VOLUME: S(p)->SetVolume(gStartupVolume);
         return 0;
@@ -442,7 +442,7 @@ extern "C" int32_t ee_screenscpp_sepl(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPL_OP_NAME_TO_EDIT: static_cast<UIEditBox*>(SeplControl(p))->SetText(gWorld.mPlayers[i[0]]->mName); return 0;
     case EE_SCREENS_SEPL_OP_NAME_FROM_EDIT: gWorld.mPlayers[i[0]]->mName = UWideString(static_cast<UIEditBox*>(SeplControl(p))->GetText(0)); return 0;
     case EE_SCREENS_SEPL_OP_NAME_TO_LABEL: static_cast<UITextLabel*>(SeplControl(p))->SetText(gWorld.mPlayers[i[0]]->mName); return 0;
-    case EE_SCREENS_SEPL_OP_SET_STANCE: gWorld.SetDiplomaticStance(i[0], i[1], i[2]); return 0;
+    case EE_SCREENS_SEPL_OP_SET_STANCE: ee_gamecpp_world_set_stance(&gWorld, i[0], i[1], i[2]); return 0;
     case EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR: ee_gamecpp_minimap_recolor(gMiniMap); return 0;
     }
     return 0;
@@ -481,7 +481,7 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
 {
     UIControl* c = static_cast<UIControl*>(p[0]);
     switch (inOp) {
-    case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_POPULATION: gWorld.SetPopulationLimit(i[0]);
+    case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_POPULATION: ee_gamecpp_world_set_count(&gWorld, true, i[0]);
         return 0;
     case EE_SCREENS_SEPX_SET_LOS: ee_units_player_diplomacy(EEPlayerRefs(SepxPlayer(i)), 3, NULL, 0, i[3] != 0);
         return 0;
@@ -808,7 +808,7 @@ extern "C" int32_t ee_screenscpp_setsx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETSX_CONTROL_BY_ID: *theOut = static_cast<EEUIFScenarioEditor*>(p[0])->GetControlById((unsigned long)i[0]); return 0;
     case EE_SCREENS_SETSX_SET_DISPLAY: static_cast<UIControl*>(p[0])->SetDisplayMode((unsigned long)i[0]); return 0;
     case EE_SCREENS_SETSX_SET_GAME_VIEW: static_cast<EEUIFScenarioEditor*>(p[0])->SetGameView(GERectangle(f[0], f[1], f[2], f[3]), false); return 0;
-    case EE_SCREENS_SETSX_GAME_VIEW_RECT: EESetGameViewRectangle(GERectangle(f[0], f[1], f[2], f[3])); return 0;
+    case EE_SCREENS_SETSX_GAME_VIEW_RECT: ee_gamecpp_startup_game_view(GERust(GERectangle(f[0], f[1], f[2], f[3]))); return 0;
     case EE_SCREENS_SETSX_CHECKED_EVENT:   // (the hide-UI box's event, an EESEERust: its Rust event)
         *theOut = static_cast<EESEERust*>(t->GetTriggerEvent(kControlTriggerChecked))->mEvent;
         return 0;
@@ -1400,7 +1400,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
         ee_units_ghost_create_gate(0.0f, static_cast<EEUnitClass*>(SeunTab(p[1])->mBuildGate.mUnitClass), gWorld.GetPlayer(SeunTab(p[1])->mBuildGate.mPlayer));
         return 0;
     case EE_SCREENS_SEUNX_PREVIEW_GATE: EEGhostUnit::PreviewGate(gMouse->mPosition, *static_cast<long*>(p[2])); return 0;
-    case EE_SCREENS_SEUNX_GAME_VIEW: EESetGameViewRectangle(GERectangle(f[0], f[1], f[2], f[3])); return 0;
+    case EE_SCREENS_SEUNX_GAME_VIEW: ee_gamecpp_startup_game_view(GERust(GERectangle(f[0], f[1], f[2], f[3]))); return 0;
     case EE_SCREENS_SEUNX_CLEAR_B529066: gB529066 = false; return 0;
     case EE_SCREENS_SEUNX_CLEAR_FOLLOWING: gCameraFollowing = false; return 0;
     case EE_SCREENS_SEUNX_CLEAR_B529068: gB529068 = false; return 0;
@@ -1442,7 +1442,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p[1])->Dereference(); return 0;
     case EE_SCREENS_SEUNX_GET_UNIT: EESEOutSlot(p) = static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)(uint32_t)i[0])); return 0;
     case EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT: SeunTab(p[1])->mBuildGate.mWallType = ee_gamecpp_tech_obj_unit_class(static_cast<EEUnit*>(p[2])->GetTechTreeNode(), 0); return 0;
-    case EE_SCREENS_SEUNX_UNIT_KILL: static_cast<EEUnit*>(p[1])->Kill(0, 0, 0); return 0;
+    case EE_SCREENS_SEUNX_UNIT_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, p[1], 0, 0, 0, 0); return 0;
     case EE_SCREENS_SEUNX_GATE_UPDATE: EEUIBuildGateUpdate(&SeunTab(p[1])->mBuildGate, GE2DPoint(f[0], f[1])); return 0;
     case EE_SCREENS_SEUNX_WALL_UPDATE: EEUIBuildWallUpdate(&SeunTab(p[1])->mBuildWall, GE2DPoint(f[0], f[1])); return 0;
     case EE_SCREENS_SEUNX_KEY_DELETE: gISKeyboard->GetEntity(kKeyDelete, *static_cast<ISEntity**>(p[0])); return 0;
@@ -1717,10 +1717,10 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p[0])->Dereference();
         return 0;
-    case EE_SCREENS_SEFMX_UNIT_PLACED: return static_cast<EEUnit*>(p[0])->GetTileNode() != NULL;
+    case EE_SCREENS_SEFMX_UNIT_PLACED: return static_cast<EEUnit*>(p[0])->mTileNode != NULL;
     case EE_SCREENS_SEFMX_UNIT_CARGO_ROOM: return static_cast<EEUnit*>(p[0])->GetComplexUnit()->mCargoRoom > 0;
     case EE_SCREENS_SEFMX_UNIT_CARGO_COUNT: return static_cast<EEUnit*>(p[0])->GetComplexUnit()->GetNumCargoUnits() > 0;
-    case EE_SCREENS_SEFMX_GAME_VIEW: EESetGameViewRectangle(GERectangle(f[0], f[1], f[2], f[3]));
+    case EE_SCREENS_SEFMX_GAME_VIEW: ee_gamecpp_startup_game_view(GERust(GERectangle(f[0], f[1], f[2], f[3])));
         return 0;
     case EE_SCREENS_SEFMX_NEW_LOAD_THREAD: return EESEOut(i, new EESELoadThread(static_cast<EEUIFScenarioEditor*>(p[2]), 0));
     case EE_SCREENS_SEFMX_POST_401: static_cast<EESELoadThread*>(p[0])->Post401();
@@ -1735,11 +1735,11 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS: ee_gamecpp_world_rebuild_active(&gWorld);
         return 0;
-    case EE_SCREENS_SEFMX_CAMERA_MODE: gWorld.mCameraControl.SetMode(i[0]);
+    case EE_SCREENS_SEFMX_CAMERA_MODE: ee_app_camera_set_mode(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, i[0]);
         return 0;
-    case EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED: gWorld.mCameraControl.SetMode(gGamePreferences.mSettings.mZoomStyle);
+    case EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED: ee_app_camera_set_mode(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, gGamePreferences.mSettings.mZoomStyle);
         return 0;
-    case EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN: gWorld.mCameraControl.SetOffsetTurn(sSefxTurn, i[0] != 0);
+    case EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN: ee_app_camera_set_offset_turn(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, GERust(sSefxTurn), i[0] != 0);
         return 0;
     case EE_SCREENS_SEFMX_CAMERA_CHANGED: ee_app_camera_set_changed(&gWorld.mCameraControl);
         return 0;
@@ -1751,7 +1751,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_TURN_YPR: sSefxTurn.SetOrientationYPR(f[0], f[1], f[2]);
         return 0;
-    case EE_SCREENS_SEFMX_TURN_VIEW: gWorld.mCameraControl.SetViewTurn(sSefxTurn, false);
+    case EE_SCREENS_SEFMX_TURN_VIEW: ee_app_camera_set_view_turn(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, GERust(sSefxTurn), false);
         return 0;
     case EE_SCREENS_SEFMX_LOAD_BACKGROUND: static_cast<UIFullBackground*>(p[0])->LoadBackground(SefmDescription(gTexturePixelDepth, true));
         return 0;
@@ -1759,10 +1759,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_UNLOAD_BACKGROUND: ((UIFullBackground*)theForm->GetSlot(EE_SCREENS_SEFM_FULL_BACKGROUND))->UnloadBackground();
         return 0;
     case EE_SCREENS_SEFMX_MUSIC_PAUSE: gMusicManager->Pause();
-        return 0;
-    case EE_SCREENS_SEFMX_AMBIENT_STOP: gAmbientSoundManager.StopSounds();
-        return 0;
-    case EE_SCREENS_SEFMX_AMBIENT_PAUSE: gAmbientSoundManager.Pause();
         return 0;
     case EE_SCREENS_SEFMX_SCROLL_EDGES: static_cast<EEAScroll*>(p[0])->mEdges = GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false) - 1.0f, (float)ee_ge_win_size(gGameWindow->mRust, true) - 1.0f);
         return 0;
@@ -1852,7 +1848,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_FILE_OPEN_READ: return (int32_t)SefxFile(p)->Open(kFileAccessRead);
     case EE_SCREENS_SEFMX_FILE_CLOSE: SefxFile(p)->Close();
         return 0;
-    case EE_SCREENS_SEFMX_FILE_DELETE: delete SefxFile(p);
+    case EE_SCREENS_SEFMX_FILE_DELETE: FSDeleteFile(SefxFile(p));
         return 0;
     case EE_SCREENS_SEFMX_SM_SAVE: SefxManager()->Save(kSaveGameMajorVersion, kSaveGameMinorVersion, *SefxFile(p));
         return 0;

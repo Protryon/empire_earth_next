@@ -2,6 +2,7 @@
 // each original unit a section under its own comment, in link order, with one include list.
 #include <windows.h>
 #include "rust/game/gamecpp.h"
+#include "rust/sim/units.h"
 #include <stdio.h>
 #include <utility>
 #include <vector>
@@ -131,7 +132,6 @@ std::vector<EECalamity*>* EEActiveCalamities()
 // EESaveLoad 0x14d4fd use it), EELoadPersistent, the scenario flag GetIsLoadingScenario, EEGameState's map/effect/scenario
 // setters and the COMDATs first used here. EEPCalamityHelper.cpp / EEPChecksum.cpp come before it,
 // EEPMultiplayerHelper.cpp after. Unit flags: the exe module set.
-void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);  // 0x148362 (EEWorld.cpp's prototype)
 
 // 0x531a40: set while Load reads a scenario (GetIsLoadingScenario's byte; provisional name)
 bool sLoadingScenario;
@@ -253,7 +253,6 @@ EEComplexUnit* EEFindLoadedGhost(unsigned long inID)
 int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EECommandLine.cpp
 
 #define P64(x) ((int64_t)(intptr_t)(x))
-void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);  // EEWorld.cpp
 extern bool sLoadingScenario;                                     // EEGameStateLoader.cpp
 std::vector<EECalamity*>* EEActiveCalamities();                   // EEPCalamityHelper.cpp
 void EEAfterLoadRust(void (*inRun)(uintptr_t), uintptr_t inData);  // EESaveLoad.cpp
@@ -338,7 +337,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwGatherStorage: return P64(((EEUGRust*)p)->GetGatherStorage());
     case O::PwCxSetPlacement: CX->mPhysicalModel.SetLocation(*(GETransformation*)a[0]);
         break;
-    case O::PwComplexCreate: return P64(EEComplexUnit::Create());
+    case O::PwComplexCreate: return P64(reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f))));
     case O::PwCxInitUnit: CX->EEUnit::Init((EEUnitClass*)a[0], (EEPlayer*)a[1]);
         break;
     case O::PwUnitCreate: return P64(EEUnit::Create());
@@ -371,8 +370,8 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::HdrPlayerNamesSave: return HDR->mPlayerNames.Save(AFILE);
     case O::HdrDateLoad: return HDR->mDate.Load(AFILE);
     case O::HdrDateSave: return HDR->mDate.Save(AFILE);
-    case O::HdrOptionsLoad: return HDR->mGameOptions.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
-    case O::HdrOptionsSave: return HDR->mGameOptions.Save(AFILE);
+    case O::HdrOptionsLoad: return ee_gamecpp_options_load(&HDR->mGameOptions, HDR->mMajorVersion, HDR->mMinorVersion, &AFILE);
+    case O::HdrOptionsSave: return ee_gamecpp_options_save(&HDR->mGameOptions, &AFILE);
     case O::HdrMediaLoad: return HDR->mMediaStrings.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     case O::HdrMediaSave: return HDR->mMediaStrings.Save(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     // (EEPChecksumOp) The checksum's C++ calls and members (EEPCalamityHelper.cpp's EEPCalamityOp default; the end of lane C): one
@@ -599,8 +598,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsStSetEnvironmentManager: ee_gamecpp_state_set_environment(ST, (EEEnvironmentManager*)a[0]);
         break;
-    case O::PsRestorableOfEffects: return P64(static_cast<FSRestorable*>((EEEffectManager*)p));
-    case O::PsRestorableOfEnvironment: return P64(static_cast<FSRestorable*>((EEEnvironmentManager*)p));
     case O::PsDebugCorrupt: ESDebugOut("EE load failure: Load game file is corrupt.\n");
         break;
     case O::PsDataPathFind: return gDataPath->FindFile(*(const UString*)a[0], *(FSFileSpec**)a[1]);
@@ -684,7 +681,6 @@ EEPPlayerHelper::EEPPlayerHelper(EEWorld& inWorld) : EEPersistent(kPersistentPla
 UWideString gLoadSaveErrorMessage;
 
 
-void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);  // 0x148362 (EEWorld.cpp's prototype)
 
 #include "ee/EEStringIDs.h"
 #include "ee/EEPMultiplayerHelper.h"

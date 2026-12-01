@@ -471,7 +471,7 @@ EE_UI_VOID(fl_path_release) { path->Dereference(); }
 extern "C" intptr_t ee_uicpp_fl_find_file(intptr_t inName, intptr_t inPath, FSFileSpec** outFile)
 { return reinterpret_cast<FSPath*>(inPath)->FindFile(UString(reinterpret_cast<const char*>(inName)), *outFile); }
 extern "C" intptr_t ee_uicpp_fl_file_delete(FSFileSpec* inFile) { return inFile->Delete(); }
-extern "C" void ee_uicpp_fl_file_free(FSFileSpec* inFile) { delete inFile; }
+extern "C" void ee_uicpp_fl_file_free(FSFileSpec* inFile) { FSDeleteFile(inFile); }
 #define FILE_LIST static_cast<UIFileListBox*>(inObj)
 #define FILE_COMBO static_cast<UIFileComboBox*>(inObj)
 static UWideString sFileLine;   // the combo box's appended line (its AppendLine takes a reference)
@@ -598,7 +598,8 @@ EE_UI_CASE(form_wheel_event_new) { return (intptr_t) new UIEMouseWheelScroll; }
 EE_UI_CASE(form_window_width) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, false); }
 EE_UI_CASE(form_window_height) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, true); }
 EE_UI_VOID(form_music_start) { theForm->GetManager()->StartMusic(UWideString((const char*)a)); }
-EE_UI_VOID(form_manager_delete) { delete reinterpret_cast<UIFormManager*>(a); }
+void (*gUIFormManagerDelete)(UIFormManager* inManager) = NULL;
+EE_UI_VOID(form_manager_delete) { if (gUIFormManagerDelete) gUIFormManagerDelete(reinterpret_cast<UIFormManager*>(a)); }
 EE_UI_VOID(form_rhombus_label_color) { theRhombus->SetColor(static_cast<UITextLabel*>(reinterpret_cast<UIControl*>(b))->GetGEText()->GetFgColor()); }
 #undef theForm
 #undef theControl
@@ -735,7 +736,7 @@ extern "C" void ee_uicpp_instance_dereference(uintptr_t inInstance)
 { reinterpret_cast<SESMInstanceNode*>(inInstance)->Dereference(); }
 extern "C" long ee_uicpp_db_find(uintptr_t inPath, uintptr_t inDirectory, EeUiShimText inName, uintptr_t* inFile)
 { return EEDbFindFile(reinterpret_cast<FSPath*>(inPath), *reinterpret_cast<const UString*>(inDirectory) + UIShimString(inName), *reinterpret_cast<FSFileSpec**>(inFile)); }
-extern "C" void ee_uicpp_file_delete(uintptr_t inFile) { delete FILE_SPEC(inFile); }
+extern "C" void ee_uicpp_file_delete(uintptr_t inFile) { FSDeleteFile(FILE_SPEC(inFile)); }
 
 // a call with a rectangle (GERectangle is the buffer's order: bottom, left, right, top) or two floats
 #define FORM reinterpret_cast<UIForm*>(a)
@@ -942,7 +943,7 @@ static intptr_t GEOpenFormatsHost(EeOfFileOp inOp, void* inObj, intptr_t a, intp
     case EeOfFileOp::FileRead:
         return ((FSFileSpec*)inObj)->Read((unsigned char*)a, (unsigned long)b, theRead) == kErrorOK ? (intptr_t)theRead : -1;
     case EeOfFileOp::FileClose: return ((FSFileSpec*)inObj)->Close();
-    case EeOfFileOp::FileDelete: delete ((FSFileSpec*)inObj); return 0;
+    case EeOfFileOp::FileDelete: FSDeleteFile((FSFileSpec*)inObj); return 0;
     case EeOfFileOp::Verify: ESVerify(__FILE__, __LINE__, (const char*)a); return 0;   // a file that does not decode
     }
     return 0;

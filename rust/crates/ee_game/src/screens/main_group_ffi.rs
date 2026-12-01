@@ -55,3 +55,10 @@ impl GroupHost for Host {
 pub extern "C" fn ee_screens_main_group_member(group: *mut c_void, which: u32, unit: *mut c_void, b: i64) -> i64 {
     main_group::member(&mut Host(group), which, unit as i64, b)
 }
+
+/// The main group's shown unit (`ee_screens_main_group_member(group, EE_SCREENS_MGR_DO_SELECTED_UNIT, NULL, 0)`, an
+/// `EEUnit*`) for Rust callers.
+pub(crate) fn selected_unit(group: *mut c_void) -> *mut c_void {
+    ee_screens_main_group_member(group, main_group::EE_SCREENS_MGR_DO_SELECTED_UNIT, core::ptr::null_mut(), 0)
+        as *mut c_void
+}

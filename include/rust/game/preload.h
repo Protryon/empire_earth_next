@@ -35,8 +35,6 @@ enum class EePreloadCpp : uint32_t {
   ReleaseScene,
   WorldWriteLock,
   WorldWriteUnlock,
-  WorldClear,
-  StartGame,
   IsMultiplayer,
   IsClient,
   ProcessLocalInput,

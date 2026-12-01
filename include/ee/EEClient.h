@@ -7,16 +7,18 @@
 
 #include "rust/game/records.h"
 #include "rust/sim/records.h"
+#include "rust/game/gamecpp.h"
 #include "lle/NESynchronousClient.h"
 
 // The plain tail (mHasLeftGame .. mWasBooted) is the Rust record EeClientFields (ee_sim records.rs), the second base.
 class EEClient : public NESynchronousClient, public EeClientFields {
 public:
     // Creates the game client: no lobby slot yet, server migration allowed, fast selection reset, its lock created
-    EEClient();
+    // (gamecpp session_objs.rs)
+    EEClient() : NESynchronousClient(ee_gamecpp_client_game_host) { ee_gamecpp_client_init(this); }
     // Destroys the client, stopping its threads and releasing the fast-selection lock
     // 0xb7278 (??_G 0xb725c; port: not virtual: gCommunications is deleted by its kind, ee/EECommunications.h)
-    ~EEClient();
+    ~EEClient() { ee_gamecpp_client_drop(this); }
     // (ExecuteRemovePlayer +0x04 0xb7722 and the engine's calls out to the game, the original's slots +0x24..+0x58:
     // gamecpp session_objs.rs remove_player and ee_gamecpp_client_game_host)
 
