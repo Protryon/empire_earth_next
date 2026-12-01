@@ -152,7 +152,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::Chat: gUserInterface->AddChatLogEntry(UWideString("TEST chat line: the chat display (EEUICChatLine)"), 0);
         return 1;
     case EeFixtureOp::SelectControl:
-        return Handle(kMainGameSelectUnits < FORM->GetControlCount() ? dynamic_cast<EEUICSelectUnits*>(FORM->GetControl(kMainGameSelectUnits)) : NULL);
+        return Handle(kMainGameSelectUnits < FORM->GetControlCount() ? UIControlAs<EEUICSelectUnits>(FORM->GetControl(kMainGameSelectUnits), EeUiControlKind::SelectUnits) : NULL);
     case EeFixtureOp::PlayerUnit: return Handle(As<EEPlayer>(c->h)->GetUnit((unsigned long)i[0]));
     case EeFixtureOp::CanDelete: return ee_units_cu_body(EE_UNITS_CU_DO_CAN_DELETE, u, 0, 0, 0) != 0 ? 1 : 0;
     case EeFixtureOp::Distance: c->f[0] = ee_units_uc_rest_f(EE_UNITS_UC_DO_R_DISTANCE_3D, NULL, u, 0, c->f[0], c->f[1], c->f[2]);
@@ -170,8 +170,6 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxWindowAt: return Handle(gUIManager->GetRasterizer()->GetWindow((unsigned long)i[0]));
     case EeFixtureOp::FxWindowWidth: return ee_ge_win_size(As<GEWindow>(c->h)->mRust, false);   // the game's (logical) pixels: the pointer's
     case EeFixtureOp::FxWindowHeight: return ee_ge_win_size(As<GEWindow>(c->h)->mRust, true);
-    case EeFixtureOp::FxAsCheck: return Handle(dynamic_cast<UICheckBox*>(CONTROL));
-    case EeFixtureOp::FxAsStatusButton: return Handle(dynamic_cast<EEUIFMGStatusButton*>(CONTROL));
     case EeFixtureOp::FxScreenEventOf: return dynamic_cast<EEScreenEvent*>(CONTROL->GetTriggerEvent(kTriggerEvent)) != NULL ? (int64_t)dynamic_cast<EEScreenEvent*>(CONTROL->GetTriggerEvent(kTriggerEvent))->mEvent : -1;
     case EeFixtureOp::FxMouseLock: gMouse->mInputLock->Enter();
         return 0;
@@ -232,9 +230,9 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxCastAtUnit: return CALAMITIES->CreateUnitCalamity((unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[3], (unsigned long)i[2]) ? 1 : 0;
     case EeFixtureOp::FxCastAtLocation: return CALAMITIES->CreateLocationCalamity((unsigned long)i[0], (unsigned long)i[1], (long)i[3], (long)i[4], (unsigned long)i[2]) ? 1 : 0;
     case EeFixtureOp::FxCastGlobal: return CALAMITIES->CreateGlobalCalamity((unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[2]) ? 1 : 0;
-    case EeFixtureOp::FxCalamityCount: return (int64_t)CALAMITIES->mCalamities.size();
-    case EeFixtureOp::FxCalamityEnumAt: return (unsigned long)CALAMITIES->mCalamities[(size_t)i[0]]->mClass->mClassEnum;
-    case EeFixtureOp::FxCalamityTimeAlive: return (long)CALAMITIES->mCalamities[(size_t)i[0]]->GetTimeAlive();
+    case EeFixtureOp::FxCalamityCount: return (int64_t)CALAMITIES->mCalamities.mCount;
+    case EeFixtureOp::FxCalamityEnumAt: return (unsigned long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->mClass->mClassEnum;
+    case EeFixtureOp::FxCalamityTimeAlive: return (long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->GetTimeAlive();
     // ---- the WON lobby's walk (lobby.rs)
     case EeFixtureOp::FxLobbyOpen: return EEIsLobbyOpen() ? 1 : 0;
     case EeFixtureOp::FxLobbyManager: return Handle(WONAPI::GetLobbyWindow());
@@ -343,7 +341,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     // the user interface
     case O::EditorForm: return P64(static_cast<UIForm*>(gUIManager->GetScenarioEditorForm()));
     case O::FormShellOf: return P64(EEUIShell::Of(UF));
-    case O::ListOf: return P64(dynamic_cast<UILBString*>(CTL));
     case O::ScreenEventOf: return P64(dynamic_cast<EEScreenEvent*>((UIEvent*)p));
     case O::ScreenEventCode: return ((EEScreenEvent*)p)->mEvent;
     // the physics and the world
@@ -392,7 +389,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmCxAffectingUnitId: return CX->mAffectingAreaEffects.mItems[a[0]]->mUnit != NULL ? (unsigned long)CX->mAffectingAreaEffects.mItems[a[0]]->mUnit->GetUnitID() : 0UL;
     case O::DmCxSize: return sizeof(EEComplexUnit);
     case O::DmUnitSize: return sizeof(EEUnit);
-    case O::DmCalCount: return ((EECalamityManager*)p)->mCalamities.size();
     case O::DmCalClass: return ((EECalamity*)p)->mClass != NULL ? (long)((EECalamity*)p)->mClass->mClassEnum : -1L;
     case O::DmCalTileX: return (unsigned long)((EECalamity*)p)->mTilePlaceHolder1.mX;
     case O::DmCalTileY: return (unsigned long)((EECalamity*)p)->mTilePlaceHolder1.mY;
@@ -535,8 +531,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::ControlBgColor: CTL->GetBgColor(*(GEColor*)a[0]);
         break;
     case O::ProcessEvent: return ((UIEvent*)p)->ProcessEvent(gUIManager->GetScenarioEditorForm(), (UIControl*)a[0]);
-    case O::IsCheck: return dynamic_cast<UICheckBox*>(CTL) != NULL;
-    case O::IsList: return dynamic_cast<UILBString*>(CTL) != NULL;
     case O::RadioCheck: static_cast<UIRadioButton*>(CTL)->Check();
         break;
     case O::ButtonUp: ButtonAccess::Up(static_cast<UIButton*>(CTL));
@@ -672,7 +666,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::ChunkLoadFromFile: return ((FSChunk*)p)->LoadChunkFromFile(*(FSMemoryFile*)a[0]);
     // the civilization builder (sed_civ.rs)
     case O::UiFormShellOf: return P64(EEUIShell::Of(UF));
-    case O::IsCivList: return dynamic_cast<EECBUIListBox*>(CTL) != NULL;
     case O::CivListReset: CL->ResetSelection();
         break;
     case O::CivListTabbedTo: CL->TabbedTo();

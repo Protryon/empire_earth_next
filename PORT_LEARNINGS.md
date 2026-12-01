@@ -45232,3 +45232,115 @@ The round started from rust-wongui50 (50683310b) by merging origin/rust 44554835
   (holding a harness slot) and its gates.sh ran on, interleaved their output into the next chain's log and deleted
   its `build/rust/debug/incremental` mid-compile (the gate failed on a missing dep-graph). Kill the process tree
   (`taskkill /T`, or by command line) and check `slot.py status` before starting another chain.
+
+## The game core lane, round 25: EEGameOps.cpp deleted; 39 parked cases in Rust; 20 single-class vtables gone (branch rust-core25, 2026-12-01)
+
+The lead and three forks in parallel (A: EEGameOps.cpp's non-calamity cases, B: its calamity cases, C: the 59 cases
+round 24 parked in Empire Earth.cpp's EEGameStateOp); the lead did the file's last cases and its deletion, the
+single-class vtables and the UI controls' dynamic_casts. port_metrics origin/rust 172fac7e2 -> the round: C++ lines
+-792 (50,933 -> 50,141), compiled files 37 -> 36; code -571, shim -461, logic -110, classes -5, extern_c -8, unsafe +49,
+layout +1, Rust +1,747. Short of the brief's -1,500. The vtable census: 32 hierarchies with 24 of one class -> 12 and 4
+(EEButtonObject, GEVertexArray, GEPolygonArray, WriteBuffer left).
+
+| Family / file | Result | Notes |
+|---|---|---|
+| EEGameOps.cpp (203 cases) | deleted | A: 138 cases in gamecpp gameops_direct.rs (hf/hd answer an op in Rust before the C++); B: 77 calamity cases (EEContagionFunctor a Rust struct; EECalamity, EECalamityClass Rust-made; EECalamityManager's vectors Rust arrays; EECalamityUpdateHost a Rust struct; two headers gone); lead: the picker and the class media; VecUnitsNew/Delete moved with the entry (units' wall gate vector) |
+| the 59 parked cases | 39 answered, 20 left | storms (EEEMStorm.h gone), ambient sounds' list, the physics server deque, the id vectors, the unit forwards, TrimAutoSaves, CxQueueGoal |
+| 18 destructor-only classes | devirtualized (no virtual, empty destructors gone) | EETerrainTable's record head and EeFsArchiveObj lost their vtable word; four global storages shrank |
+| EEComputerPlayerBehaviorTable | deleted | an empty class whose global nothing read |
+| UI controls' dynamic_casts | by kind | `UIControlAs<T>(control, kind)` (lle/UIControl.h); the fixture's six kind tests in Rust (ee_ui direct.rs `control_is`) |
+
+What the round learned:
+- **Forks in parallel on one file merge by deletion.** A and B both only deleted cases of EEGameOps.cpp; git saw one
+  conflict over the whole switch. Taking A's file and dropping the base lines B deleted (difflib over base/A/B) merged
+  it in one step. The semantic conflict was elsewhere: A's Rust answered three contagion ops that B had deleted.
+- **A start-up record check catches a dropped vtable at once.** EETerrainTable's head still had a VTablePointer; every
+  EE-SIM seed stopped at EE-RECORD-BASES before the first tick. Grep the `record_head!` heads for each class first.
+- **build.py does not regenerate the FFI headers.** After deleting EeGameCpp variants, a build linked 0/0 against a stale
+  gamecpp.h (the C++ enum values shifted against Rust's). Run `rust_build.py header` before every build that follows an
+  enum or record change.
+- **A constructor that leaves a record base unset needs Rust to zero the new member** (fork C): the storm list's new
+  member held garbage; oracle seeds 2 and 4 crashed until `ee_gamecpp_env_init` zeroed it.
+- **A test record literal names every field**: removing EeFsArchiveObj's vtable word broke a unit test in path_obj.rs that
+  the game build never compiles; only the rust gate found it.
+- **The merge of origin/rust converted files' line endings both ways**: EESaveLoad.cpp, EEPlayer.cpp and
+  EECivilizationBuilder.cpp conflicted as whole files; `git diff --ignore-cr-at-eol` showed the real one-line changes,
+  re-applied on their side's file.
+- **Behaviour**: none intended. The calamity manager's lists free their storage when emptied; the storm's unread name is
+  gone; growing the ambient list no longer unloads old entries' media on reallocation (Load fills it once).
+
+The lane's set on ffb56a975 (the round merged with origin/rust 172fac7e2):
+
+| Check | Result |
+|---|---|
+| rust_build.py header; build.py --sim, --test-profile | current (387); 0 unresolved, 0 duplicates (78 inputs) |
+| resurrect_check | PASS on every merge (forks A, B, C; origin/rust twice) |
+| oracle seeds 2-7 | identical (PASS) |
+| captures oracle, late, app, scenario, calamity | PASS (598, 594, 38, 113, 623 digests equal) |
+| saveload matrix | PASS |
+| scenario_check | 28/28 |
+| sim_editor, --civbuilder | PASS, PASS |
+| won_host_coverage | PASS |
+| wontest | won_userstatus_test failed under load (known flake), passed alone |
+| nettest | 7/7 exit 0, 0 differing sequences, ne_message_test equal to its golden |
+| harness self test | ALL PASS |
+| tours: random-game --box-select --orders --seed 7; editor | BOX SELECT PASS, ORDERS PASS, RESULT PASS; editor: first run timed out at the main menu, the second missed one map-tab click (the frame unchanged), the third (after the next merge) PASS |
+| gates.sh | GATES PASS: tour, ai-game time-cap alive_computers [2, 3] classic_lua x2, lan-game |
+| gates.sh --legacy | STOP `<windowed session complete>` reached |
+| rust_build.py gate | failed twice on tests the game build never compiles (path_obj.rs' archive literal; global_objects.rs' gEEAIRegionSize offset over EEPathManager's old vtable word, a real runtime offset fix), fixed: PASS |
+
+Then origin/rust 762d0e099 (player/tech 11, WON) merged cleanly: resurrect_check PASS, headers current, both builds
+0/0, oracle seeds 2-7 identical, saveload matrix PASS, sim_editor PASS, won_host_coverage PASS, gates.sh GATES PASS,
+the editor tour PASS; after the gEEAIRegionSize fix (7575f8408): both builds 0/0, rust gate PASS, oracle identical.
+
+## Issue #8 again: sky-coloured holes in the editor's test game, the mini map stretched on a wide window, Return to Editor stopped the game (branch fix-issue8b, 2026-12-01)
+
+- **Holes where the sky shows through the terrain** (the reporter's "white blocks on some tiles, explored and
+  unexplored"). The flat colour was exactly the sky's (0.698, 0.894, 0.984): nothing was drawn there, in the light
+  and in the shroud alike. It needs a screen change: the scenario editor runs at the menus' size and its Test switches
+  to the game's (`EEChangeScreen`: the rasterizer deactivated and activated, `GETextureManager::RefreshAllTextures`).
+  The refresh reloads every cached texture with a surface description read back from its surface, which never
+  carried `mNoAlpha` (the original's local left it false). A 32-bit texture is A8R8G8B8 either way and a texture
+  loaded without alpha only has `mNoAlpha` to ignore its file's alpha bytes; after the refresh it took them. Sand -
+  Medium's `rockysand_1_2..4` carry zero alpha (`_1` is opaque), so three of its four tiles vanished; random maps
+  paint it under and around their mines. A latent bug of the original (its 16-bit formats kept alpha in the format),
+  exposed by 32-bit textures and the menus' own size. The surface's own flag is copied now (texobj_tex.rs
+  `surface_description`). In-game display changes refresh the same way.
+- **How it was narrowed.** A random game showed none; an editor random map then Test showed them at once (an
+  `editorstep` script: `tab 0`, `random 0 0`). Probes ruled out the terrain table (no terrain unloaded at the Test), a
+  null texture in the terrain mesh's sets and textures missing from the manager's cache (all 337 refreshed); a
+  per-slot alpha scan of the terrain PNGs (only rockysand has a zero-alpha slot) and the lattice of holes (one tile in
+  four drawn) gave the alpha.
+
+- **The mini map's two scales.** EEUIMiniMap::CopyData scaled the map and units bitmaps by the window over 800 x 600
+  on each axis (`sx = width * 0.00125`, `sy = height / 600`), which is one scale only on a 4:3 window. The UI runs at
+  768 lines with the window's aspect (1364 x 768 on 16:9). The game's panel lays its mini map control out the same
+  way (246 x 185 on a 1536 x 864 window), so there map and control stretch alike; the scenario editor keeps the
+  original's 1024 x 768 places and a square control, and there the map drew 4/3 wider than its frame (the reporter's
+  "right quarter does not render": the frame and the camera outline end where the control ends, the fill goes on).
+  `minimap::map_scale` fills the control: the window's vertical scale, the horizontal one by the control's shape,
+  the original's while they agree within 2% (the game's panel, any 4:3 window). A first try, one uniform scale for
+  every control, left the game's panel a strip of 3D view on its right: check both controls. The camera outline and
+  the clicks' mini-map points (`center_point_scaled`, `press_point_scaled`) use the same scale; the original-signature
+  `center_point` and `press_point` stay for their goldens.
+- **A unit freed while valid on Return to Editor** (`RTSUnit.cpp (119) : Verification failure (this->mIsValid ==
+  false)`). Return to Editor reloads ScenDefault through `ReloadSavedGame`, which loads the save into the game state
+  first and clears the old world after (the original's order: a failed load keeps the old world). The loaded units
+  register under the ids the test game's units still hold, and the registry names the newest unit of an id. The
+  world's active lists (Rust objects since a768b17c3) and the herds' leader and target hold units by id; the clear
+  released their references through the registry, on the loaded units: one hit its last reference while valid. The
+  original held pointers. The registry now keeps the unit whose id a later registration took while it lives
+  (`SHADOWED`, dropped when that unit unregisters), and `EEWorld::Clear` marks the clear
+  (`ee_units_world_clearing`): during it an id resolves to its oldest live unit. Outside a clear nothing changes.
+  Any holder that turned a pointer into an id has this window; a reload of a saved game from the in-game menu goes
+  the same way.
+- **Found by a frame dump, not a debugger.** The harness stops the game at the first "Verification failure" line, so
+  a temporary `RtlCaptureStackBackTrace` print in `ee_error_verify` (symbolised with `llvm-symbolizer --obj` on the
+  exe and its .pdb; `std::backtrace` named every frame wrongly) gave the stack; then a print in the registry's
+  register for the one id showed the second unit taking it during `LoadGameState`.
+- **The editor exercise plays a test.** `fixture_game.py --exercise editor` now builds a scenario through the
+  fixture's new `editorstep` command (one line of tools/sim_editor's language run in the live editor: a blank map,
+  a citizen, Gaia's stone and gold mines picked from the unit tab and placed through its ghosts, as a click does),
+  presses Test, then the in-game menu's Return to Editor, and checks the game lives on ("EDITOR TEST PASS"). A
+  scripted `place` of a class whose media the tab never loaded crashes the renderer (the unit's model is not loaded):
+  pick the class first (`unitpick`), as the tab's list does.

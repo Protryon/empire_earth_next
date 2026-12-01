@@ -324,6 +324,32 @@ fn verdict(verdict: &str, op: &str, control: u64, value: u64, form: u64, seq: u6
     ));
 }
 
+/// `<seq> editorstep <form> 0 <words>` (the 0: a command reads at least four fields): one line of the scripted
+/// editor's language (tools/sim_editor, `sed_steps.rs`: `place`, `tab`, `blank`, ...) run in the live game's
+/// scenario editor, on a thread of its own (the step waits for the UI thread, whose copy lock this poll holds). Its
+/// end goes to stderr: `TEST UI editor-step <done|unknown|unfinished> (seq N)`, then the step's output lines.
+fn editor_step(seq: u64, line: &[u8]) -> &'static str {
+    let words: Vec<String> = String::from_utf8_lossy(line).split_whitespace().skip(4).map(str::to_owned).collect();
+    if words.is_empty() {
+        return "rejected";
+    }
+    std::thread::spawn(move || {
+        use crate::sim_driver::editor::Step;
+        let (end, out) = match crate::sim_driver::sed_steps::step(&words) {
+            Step::Done(out) => ("done", out),
+            Step::Unknown => ("unknown", Vec::new()),
+            Step::Unfinished => ("unfinished", Vec::new()),
+        };
+        let mut text = format!("TEST UI editor-step {end} (seq {seq})\n");
+        for l in out {
+            text.push_str(&l);
+            text.push('\n');
+        }
+        host::stderr(&text);
+    });
+    "editor-step"
+}
+
 /// The newest line of <dir>/test.command, once per sequence number, only while its form is on top (under the UI's
 /// copy lock).
 fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
@@ -418,6 +444,8 @@ fn execute(dir: &str, form: u64, form_id: u64, count: u64, last: &mut u64) {
     } else if op == "order" && on_form {
         hold_release();
         result = super::orders::start(seq, b);
+    } else if op == "editorstep" && on_form {
+        result = editor_step(seq, line);
     } else if has_control && op == "lselect" && five && control_op(Op::ListSelect, c) {
         result = "list-selected";
     } else if has_control && op == "editnum" && five && control_op(Op::EditNumber, c) {

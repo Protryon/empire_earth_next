@@ -280,6 +280,12 @@ pub fn control_virtual(control: Cpp, op: EeUiOp, a: isize, b: isize, f: &mut [f3
 }
 
 /// A field of the control's record (`GetId()`, `GetIndex()`...), read afresh.
+/// `dynamic_cast<T*>(control) != NULL` for `class`'s `T`, by the control's kind (LLE/UI round 10's
+/// [`EeUiControlKind::is_a`]; false for NULL or an unregistered control).
+pub fn control_is(control: Cpp, class: crate::controlobj::EeUiControlKind) -> bool {
+    with_fields(control, |r| r.mControlKind.is_a(class)).unwrap_or(false)
+}
+
 pub fn with_fields<R>(control: Cpp, read: impl FnOnce(&mut EeUiControlFields) -> R) -> Option<R> {
     let r = fields(control);
     if r.is_null() {

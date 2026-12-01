@@ -106,6 +106,12 @@ fn h(op: O, p: P, a: &[i64]) -> i64 {
     hf(op, p, a, &[])
 }
 
+/// `player->SetUnitClassMedia(unit_type, 0x7f)` (every media kind; the pre-loader's own case, which the tech tree's
+/// and the calamities' media loads share).
+pub fn set_unit_class_media(player: P, unit_type: i64) {
+    h(O::SetUnitClassMedia, player, &[unit_type]);
+}
+
 fn h0(op: O) -> i64 {
     hf(op, 0, &[], &[])
 }

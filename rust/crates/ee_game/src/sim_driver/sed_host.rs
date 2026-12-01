@@ -436,6 +436,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         // the kind tests (dynamic_cast, by the control's Rust object)
         O::IsRadio => i64::from(ui::is_radio(cpp)),
         O::IsButton => i64::from(ui::is(ui::Kind::Button, cpp)),
+        O::IsCheck => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::CheckBox)),
+        O::IsList => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::LBString)),
+        O::IsCivList => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::CivList)),
         O::IsCombo => i64::from(ui::is(ui::Kind::Combo, cpp)),
         O::IsEdit => i64::from(ui::is(ui::Kind::Edit, cpp)),
         O::IsSlider => i64::from(ui::is(ui::Kind::Slider, cpp)),
@@ -1102,7 +1105,8 @@ pub fn mem_length(file: usize) -> c_ulong {
 /// A memory file's position.
 pub fn mem_position(file: usize) -> c_long {
     let mut n: c_long = 0;
-    gc::h(gc::O::MemFilePosition, file, &[&mut n as *mut c_long as i64]);
+    // SAFETY: the live memory file (an FSFile)
+    unsafe { ee_base::fs::cppfile::ee_fs_file_get_position(file as *const ee_base::fs::spec::EeFsSpec, &mut n) };
     n
 }
 

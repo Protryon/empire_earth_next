@@ -29,7 +29,6 @@ use ee_base::math::um::{floor, lrintf, um_arctan2, um_cos};
 use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityOp, EeCalamityReply, EeCalamityState};
-use ee_sim::units::uu_host::{tiles_of, units_of};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
@@ -150,7 +149,7 @@ fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
 
 fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
     // SAFETY: the run's live class, as rts
-    unsafe { &*rec(O::KlFields, kl) }
+    unsafe { &*super::records::kl_fields(kl) }
 }
 
 fn effect_handle<'a>(c: P) -> &'a mut u32 {
@@ -333,16 +332,24 @@ fn find_placement(kl: P, cx: P, x: c_ulong, y: c_ulong) -> Option<GeTransformati
     (ok != 0).then_some(t)
 }
 
-fn host_tiles(host: P) -> *mut c_void {
-    let v = hp(O::HostTiles, host, &[]);
-    h(O::MpTileVecClear, v, &[]);
-    v as *mut c_void
+/// The run's host (calamity_io.rs `CalHost`, a Rust object the run's ffi context points at).
+fn ch<'a>(host: P) -> &'a mut super::calamity_io::CalHost {
+    // SAFETY: the live run's host (class_run's), used on the run's thread
+    unsafe { &mut *(host as *mut super::calamity_io::CalHost) }
 }
 
-fn host_scratch(host: P) -> *mut c_void {
-    let v = hp(O::HostScratch, host, &[]);
-    h(O::VecUnitsClear, v, &[]);
-    v as *mut c_void
+/// The host's tile list, emptied for a search.
+fn host_tiles<'a>(host: P) -> &'a mut Vec<ee_sim::units::uu_tiles::Tile> {
+    let t = &mut ch(host).tiles;
+    t.clear();
+    t
+}
+
+/// The host's unit list for a step's own search, emptied.
+fn host_scratch<'a>(host: P) -> &'a mut Vec<u64> {
+    let u = &mut ch(host).scratch;
+    u.clear();
+    u
 }
 
 // ---- the state around each call
@@ -452,17 +459,8 @@ fn create_storm(kl: P, c: P) -> bool {
 fn affected_tiles(host: P, kl: P, c: P, immunity: bool) -> Vec<[i32; 2]> {
     let at = target_location(c);
     let v = host_tiles(host);
-    // SAFETY: the host's tile vector
-    let tiles = unsafe {
-        ee_sim::units::uu_ffi::ee_units_uu_tiles_in_radius(
-            floor(at.x),
-            floor(at.y),
-            klass(kl).mRadiusTiles as u32,
-            1,
-            v,
-        );
-        tiles_of(v)
-    };
+    ee_sim::units::uu_ffi::tiles_in_radius(floor(at.x), floor(at.y), klass(kl).mRadiusTiles as u32, true, v);
+    let tiles = v.clone();
     let mut out = Vec::new();
     for t in tiles {
         if h(O::MapTile, 0, &[t[0] as i64, t[1] as i64]) == 0 {
@@ -487,13 +485,9 @@ fn apply_effect(host: P, kl: P, c: P) {
     let leprosy = klass(kl).mClassEnum as i32 == kind::CAL_K_LEPROSY;
     let at = target_location(c);
     affected_tiles(host, kl, c, !leprosy);
-    let v = host_scratch(host);
-    // SAFETY: the host's unit vector
-    let units = unsafe {
-        ee_sim::units::uu_ffi::ee_units_uu_units_in_radius(at.x, at.y, klass(kl).mRadiusTiles as f32, v);
-        units_of(v)
-    };
-    let helper = hp(O::ContagionHelper, 0, &[cal(c).mIntPlaceHolder1 as i64]);
+    let units = ee_sim::units::uu_ffi::units_in_radius(at.x, at.y, klass(kl).mRadiusTiles as f32);
+    *host_scratch(host) = units.clone();
+    let helper = super::calamity_objects::contagion_helper(cal(c).mIntPlaceHolder1);
     for &u in units.iter().rev() {
         let u = u as P;
         let unit_type = ucf(unit_class(u)).mUnitType as i64;
@@ -554,11 +548,8 @@ fn volcano_clear_area(host: P, uc: P, x: c_long, y: c_long) {
         top: top as f32,
     };
     let v = host_scratch(host);
-    // SAFETY: the host's unit vector
-    let units = unsafe {
-        ee_sim::units::uu_ffi::ee_units_uu_units_in_rectangle(area.left, area.top, area.right, area.bottom, v);
-        units_of(v)
-    };
+    ee_sim::units::uu_ffi::units_in_rectangle(area.left, area.top, area.right, area.bottom, v);
+    let units = v.clone();
     for &u in &units {
         let cx = complex(u as P);
         if cx == 0 || ee_sim::units::uu_ffi::ee_units_uu_is_unit_movable(cx as u64) == 0 {
@@ -586,22 +577,17 @@ fn volcano_clear_area(host: P, uc: P, x: c_long, y: c_long) {
         if moved {
             continue;
         }
-        let tv = hp(O::HostTiles, host, &[]) as *mut c_void;
-        // SAFETY: the host's tile vector (replaced: not appended)
-        let tiles = unsafe {
-            ee_sim::units::uu_ffi::ee_units_uu_block_ring(
-                0,
-                left as i32,
-                top as i32,
-                size as i32,
-                size as i32,
-                tv,
-                0,
-                1,
-            );
-            h(O::SortTilesNear, tv as P, &[left.wrapping_add(size).wrapping_sub(1) as i64, top as i64]);
-            tiles_of(tv)
+        // the host's tile list (replaced: not appended), sorted nearest the corner first by MSVC's std::sort
+        // (EETileDistanceLess: the order of tiles at one distance is the introsort's)
+        let tv = &mut ch(host).tiles;
+        ee_sim::units::uu_ffi::block_ring(0, left as i32, top as i32, size as i32, size as i32, tv, false, true);
+        let (cx0, cy0) = (left.wrapping_add(size).wrapping_sub(1), top);
+        let d = |t: &ee_sim::units::uu_tiles::Tile| {
+            let (dy, dx) = (cy0.wrapping_sub(t[1] as c_long), cx0.wrapping_sub(t[0] as c_long));
+            dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
         };
+        ee_sim::units::msvc_sort::sort_by(tv, |a, b| d(a) < d(b));
+        let tiles = tv.clone();
         for t in tiles {
             let (tx, ty) = (t[0] as i64, t[1] as i64);
             let tile = hp(O::MapTile, 0, &[tx, ty]);
@@ -710,8 +696,7 @@ fn warp_return(kl: P, c: P) {
     }
     let cx = complex(target_unit);
     h(O::CxSetIsTinted, cx, &[1]);
-    // SAFETY: the calamity's U2DPoint<unsigned long> member
-    let tile = unsafe { *rec::<[c_ulong; 2]>(O::CalTile, c) };
+    let tile = super::records::cal_tile(c);
     let Some(mut t) = find_placement(kl, cx, tile[0], tile[1]) else {
         h(O::UnKill, cx, &[1, 0, 0]);
         return;
@@ -945,11 +930,8 @@ fn cloak_unit(c: P, cx: P) {
 fn cloak_group(host: P, c: P, cx: P, area_effect: P) {
     let v = host_scratch(host);
     let player = player_id(unit_player(cx));
-    // SAFETY: the host's unit vector
-    let candidates = unsafe {
-        ee_sim::units::uu_ffi::ee_units_uu_player_units_of_type(k::CAL_C_UNIT_TYPE_CAPITOL as i32, player as i32, v);
-        units_of(v)
-    };
+    ee_sim::units::uu_ffi::player_units_of_type(k::CAL_C_UNIT_TYPE_CAPITOL as i32, player as i32, v);
+    let candidates = v.clone();
     let range = hd(O::AeRadius, area_effect, &[], &[]) * 2.0;
     let mut group: Vec<P> = vec![cx];
     loop {
@@ -1135,11 +1117,11 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         let node = play_node(sound, volume(sound), 0.0, 1.0);
         keep_sound(c, node, false);
         cf(cx).mCloaked = 1;
-        h(O::HostSetPending, r.host, &[pa(area_effect)]);
+        ch(r.host).pending = area_effect;
         out.ok = ucf(unit_class(cx)).mUnitType as u64 == k::CAL_C_UNIT_TYPE_CAPITOL;
     } else if is(kind::CAL_K_CLOAKING, 2) {
         let cx = hp(O::UnCastComplex, caster_unit, &[]);
-        cloak_group(r.host, c, cx, hp(O::HostPending, r.host, &[]));
+        cloak_group(r.host, c, cx, ch(r.host).pending);
     } else if is(kind::CAL_K_CLOAKING, 3) {
         eff_unit(caster_unit, effect(kl, 1), None);
     } else if is(kind::CAL_K_CLOAKING, 4) {
@@ -1153,7 +1135,7 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
 }
 
 fn host_unit(host: P, index: i32) -> P {
-    hp(O::HostUnitAt, host, &[index as i64])
+    ch(host).units[index as usize] as P
 }
 
 /// Every call of the classes' Rust starts, stops and updates; false for one no class answers.
@@ -1167,24 +1149,29 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
         C::CasterHandle => out.key = caster(c) as u64,
         C::WorldHandle => out.key = hp(O::WorldAddr, 0, &[]) as u64,
         C::HelperUpdate => {
-            let helper = hp(O::ContagionHelper, 0, &[call.index as i64]);
+            let helper = super::calamity_objects::contagion_helper(call.index as c_long);
             capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, (helper != 0) as i64, 0.0, 0.0);
             if helper != 0 {
                 crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(helper as *mut c_void, call.x);
             }
         }
         C::Sound => {
-            let sound = hp(O::HostSound, host, &[(call.index != 0) as i64]);
-            hf(O::KlUpdateSound, kl, &[pa(c), pa(sound), (call.value != 0) as i64], &[call.x, call.y]);
+            let sound = ch(host).sounds[(call.index != 0) as usize];
+            super::calamity_objects::ee_gamecpp_calamity_class_update_sound(
+                c as *mut c_void,
+                sound as *mut c_void,
+                call.x,
+                call.y,
+                call.value != 0,
+            );
         }
         C::UnitsNear => {
             let at = [call.x, call.y, call.z];
-            let units = hp(O::HostUnits, host, &[]) as *mut c_void;
-            // SAFETY: the host's unit vector
-            let near = unsafe { ee_sim::units::uu_ffi::ee_units_uu_units_near(&at, call.w, units) };
+            ch(host).units = ee_sim::units::uu_ffi::units_near(at, call.w);
+            let near = ch(host).units.len() as i32;
             capture(cap::CAL_W_UNITS_NEAR, near as i64, 0, 0.0, 0.0);
             out.value = near;
-            out.id = h(O::HostUnitCount, host, &[]) as u32;
+            out.id = near as u32;
         }
         C::CasterContinent => out.value = h(O::ContinentOfUnit, caster(c), &[]) as i32,
         C::QuakeUnit => {
@@ -1278,7 +1265,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             out.x = x;
         }
         C::PlayClassSound => {
-            h(O::KlPlaySound, kl, &[pa(c)]);
+            super::calamity_objects::ee_gamecpp_calamity_class_play_sound(kl as *mut c_void, c as *mut c_void);
         }
         C::DestroyEffect => {
             let handle = call.value as u32;
@@ -1291,16 +1278,23 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             super::calamity_objects::ee_gamecpp_calamity_stop_sound(c as *mut std::ffi::c_void, call.index != 0);
         }
         C::DestroyHelper => {
-            h(O::ContagionDestroyVerify, 0, &[call.index as i64, call.value as i64]);
+            // SAFETY: the world's live manager
+            let done = unsafe {
+                ee_sim::tech::contagion_store_ffi::ee_contagion_manager_destroy(
+                    super::calamity_objects::contagion_rust(),
+                    call.index as c_long,
+                )
+            };
+            h(O::Verify, 0, &[done as i64, call.value as i64]);
         }
         C::StartHelper => {
             let functor = klass(kl).mFunctor as P;
-            let id = h(O::ContagionCreate, functor, &[pa(c), 0]);
-            out.ok = hp(O::ContagionHelper, 0, &[id]) != 0;
+            let id = super::calamity_objects::contagion_create(functor, c, 0);
+            out.ok = super::calamity_objects::contagion_helper(id) != 0;
             out.value = id as i32;
         }
         C::StartSound => {
-            let sound = hp(O::HostSound, host, &[0]);
+            let sound = ch(host).sounds[0];
             let mut vol = volume(sound);
             let mut pan = 0.0f32;
             let mut pitch = 1.0f32;
@@ -1461,8 +1455,8 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             bomb_disable(kl, c);
         }
         C::CreateHelper => {
-            let id = h(O::ContagionCreate, klass(kl).mFunctor as P, &[pa(c), 0]);
-            capture(cap::CAL_W_CREATE_HELPER, id, 0, 0.0, 0.0);
+            let id = super::calamity_objects::contagion_create(klass(kl).mFunctor as P, c, 0);
+            capture(cap::CAL_W_CREATE_HELPER, id as i64, 0, 0.0, 0.0);
             out.value = id as i32;
         }
         C::ApplyEffect => {
@@ -1528,7 +1522,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
 /// as the Rust update has it for the world step, and back after it.
 ///
 /// # Safety
-/// `ctx` is the run's `EECalamityUpdateHost`, the pointers valid for the call (ee/EECalamityUpdate.h).
+/// `ctx` is the run's host (calamity_io.rs `CalHost`), the pointers valid for the call.
 #[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_calamity_call(
     ctx: *mut c_void,
@@ -1537,7 +1531,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_call(
     reply: *mut EeCalamityReply,
 ) {
     let host = ctx as P;
-    let r = Run { host, kl: hp(O::HostClass, host, &[]), c: hp(O::HostCalamity, host, &[]) };
+    let r = Run { host, kl: ch(host).class, c: ch(host).calamity };
     // SAFETY: the caller's contract; the state and call are copied, the reply written once
     unsafe {
         let mut s = *state;

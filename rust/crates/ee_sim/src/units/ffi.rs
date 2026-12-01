@@ -9,21 +9,60 @@ use std::ffi::c_void;
 
 static REGISTRY: Registry<c_void> = Registry::new();
 
-/// Makes `id` resolve to `unit` (`RTSPlayer::InsertUnit`).
+/// The live units whose id a later unit's registration took over, oldest first (id, unit). The registry names the
+/// newest unit of an id; the older one stays here until it is unregistered. It happens when a saved game or the
+/// scenario editor's ScenDefault is loaded while a world is up: `ReloadSavedGame` loads the save, then clears the old
+/// world, and the loaded units take the ids the old world's units still hold.
+static SHADOWED: std::sync::Mutex<Vec<(u32, usize)>> = std::sync::Mutex::new(Vec::new());
+/// The world is being cleared (`EEWorld::Clear`): an id resolves to its oldest live unit.
+static WORLD_CLEARING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn shadowed() -> std::sync::MutexGuard<'static, Vec<(u32, usize)>> {
+    SHADOWED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Makes `id` resolve to `unit` (`RTSPlayer::InsertUnit`); a live unit it replaces is kept as shadowed.
 #[no_mangle]
 pub extern "C" fn ee_units_register(id: u32, unit: *mut c_void) {
+    let old = REGISTRY.resolve(id);
+    if !old.is_null() && old != unit {
+        shadowed().push((id, old as usize));
+    }
     REGISTRY.register(id, unit);
 }
 
-/// Clears `id`'s entry if it still names `unit` (`RTSUnit::FreeNode`); returns whether it did.
+/// Clears `id`'s entry if it still names `unit` (`RTSUnit::FreeNode`); returns whether it did. A shadowed `unit`
+/// of `id` is dropped either way.
 #[no_mangle]
 pub extern "C" fn ee_units_unregister(id: u32, unit: *mut c_void) -> bool {
+    {
+        let mut s = shadowed();
+        if !s.is_empty() {
+            s.retain(|&(i, u)| !(i == id && u == unit as usize));
+        }
+    }
     REGISTRY.unregister(id, unit)
 }
 
-/// The object registered under `id`, or null (`EEUnitHandle<T>::Get`).
+/// The world's clear starts (`on`) or ends (`EEWorld::Clear`). While it runs, an id resolves to the unit that has
+/// held it longest: the old world's, whose holders (the active lists, the herds) release their references by id
+/// while a reload's loaded units already hold the same ids (issue #8: releasing the newest unit of the id freed a
+/// loaded unit that was still valid). The original's holders kept pointers.
+#[no_mangle]
+pub extern "C" fn ee_units_world_clearing(on: bool) {
+    WORLD_CLEARING.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The object registered under `id`, or null (`EEUnitHandle<T>::Get`); while the world is cleared, the oldest live
+/// unit of the id ([`ee_units_world_clearing`]).
 #[no_mangle]
 pub extern "C" fn ee_units_resolve(id: u32) -> *mut c_void {
+    if WORLD_CLEARING.load(std::sync::atomic::Ordering::Relaxed) {
+        let s = shadowed();
+        if let Some(&(_, u)) = s.iter().find(|&&(i, _)| i == id) {
+            return u as *mut c_void;
+        }
+    }
     REGISTRY.resolve(id)
 }
 
@@ -728,6 +767,24 @@ mod tests {
         assert_eq!(ee_units_resolve(id), unit);
         assert!(!ee_units_unregister(id, 0x2000usize as *mut c_void));
         assert!(ee_units_unregister(id, unit));
+        assert!(ee_units_resolve(id).is_null());
+    }
+
+    #[test]
+    fn a_unit_whose_id_is_taken_over_resolves_while_the_world_clears() {
+        // (ids no other test uses; the clearing flag is process-wide: only this test sets it)
+        let id = 0xfe00_0043;
+        let (old, new) = (0x3000usize as *mut c_void, 0x4000usize as *mut c_void);
+        ee_units_register(id, old);
+        ee_units_register(id, new); // a loaded unit takes the id while the old one lives
+        assert_eq!(ee_units_resolve(id), new);
+        ee_units_world_clearing(true);
+        assert_eq!(ee_units_resolve(id), old);
+        ee_units_register(id, new); // the same unit again: nothing new shadowed
+        assert!(!ee_units_unregister(id, old)); // the old one freed: the entry stays the new one's
+        assert_eq!(ee_units_resolve(id), new);
+        ee_units_world_clearing(false);
+        assert!(ee_units_unregister(id, new));
         assert!(ee_units_resolve(id).is_null());
     }
 

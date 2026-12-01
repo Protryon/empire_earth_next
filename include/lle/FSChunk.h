@@ -35,7 +35,7 @@ public:
 class LLE_API FSChunk {                     // sizeof 0x1c
 public:
     FSChunk() { ee_fs_chunk_init(&this->mState); }                // empty: no header or data loaded
-    virtual ~FSChunk() { ee_fs_chunk_free(&this->mState); }
+    ~FSChunk() { ee_fs_chunk_free(&this->mState); }
     // implicit copy ctor (0x41b2) and operator= (0x41f1), emitted with File System.cpp's inlines
 
     // the header if needed, then the chunk data read and decompressed
