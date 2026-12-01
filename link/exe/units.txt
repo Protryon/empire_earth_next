@@ -1,5 +1,3 @@
-2ce2e 412b1 Empire Earth/AI Thread/EEComputerPlayer.cpp
-a1910 a543d Empire Earth/AI Thread/EEHerd.cpp
 b662f b6bd1 Empire Earth/Calamities/EEContagionManager.cpp
 d3ff4 da984 Empire Earth/Data Pre-Loading Thread/EEDataPreLoading.cpp
 d490f dc682 Empire Earth/Database/EETerrainTable.cpp

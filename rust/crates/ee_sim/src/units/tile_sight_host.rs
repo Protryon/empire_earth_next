@@ -190,6 +190,29 @@ pub extern "C" fn ee_units_tile_sight_player(
     unsafe { ee_units_sight_scope_close() };
 }
 
+/// EEPlayer's sight calls (ee/EESightCapture.h's scopes): `AddSharedSight(tile, x, y)`, `RemoveSharedSight(tile)`,
+/// `AddOwnSight(tile, x, y)`, `RemoveOwnSight(tile)`
+pub const EE_UNITS_SIGHT_PLAYER_ADD_SHARED: u32 = 4;
+pub const EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED: u32 = 5;
+pub const EE_UNITS_SIGHT_PLAYER_ADD_OWN: u32 = 6;
+pub const EE_UNITS_SIGHT_PLAYER_REMOVE_OWN: u32 = 7;
+
+/// Player `player`'s sight call `scope` (one of the four above) at tile (`x`, `y`) of the world's map
+/// (`gWorld.mMap->GetTileAtLocation`: none off the map); the removals name no coordinates (were EEPlayer's
+/// `AddSharedSightAt`, `RemoveSharedSightAt`, `AddOwnSightAt`, `RemoveOwnSightAt`, EEComplexUnit.cpp).
+pub fn player_sight_at(scope: u32, player: u64, x: i64, y: i64) {
+    let (world, tile) = {
+        // SAFETY: the sight callers run on the simulation thread, which owns the world
+        let t = unsafe { WorldRead::begin() };
+        let Some(w) = WorldView::global(&t) else { return };
+        (w.handle(), w.map().and_then(|m| m.tile(x, y)).map_or(0, |v| v.handle()))
+    };
+    let on = u8::from(scope == EE_UNITS_SIGHT_PLAYER_ADD_SHARED || scope == EE_UNITS_SIGHT_PLAYER_ADD_OWN);
+    let shared = u8::from(scope == EE_UNITS_SIGHT_PLAYER_ADD_SHARED || scope == EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED);
+    let (x, y) = if on != 0 { (x, y) } else { (-1, -1) };
+    ee_units_tile_sight_player(world, scope, on, shared, player, tile, x, y);
+}
+
 /// `EEAddSightCircle` (kind 0) / `EERemoveSightCircle` (1) of (x0, y0); `EEAddSightRingStep` (2),
 /// `EERemoveSightRingStep` (3), `EEMoveSightCircle` (4) from (x0, y0) to (x1, y1); in the TSGT scope `scope`
 #[no_mangle]

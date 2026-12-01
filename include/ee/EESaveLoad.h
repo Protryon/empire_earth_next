@@ -16,13 +16,7 @@ const long keeCouldntOpenFile = 0x1bf0;     // ESVERIFY text 0x4bfa44 (EEGameSta
 long SaveGame(const UString& inFileName, unsigned long inTime, bool inFlag, UString inDescription);
 // 0x14c741: the save file name for inName (EEAQuickSaveLoad::Virtual4) (provisional name; types inferred)
 UString GetSaveTextName(const UString& inName, bool inFlag);
-// 0x14cbc7: keeps the inMax first files matching inPattern in inDirectory and deletes the rest (EEMLoadOrSaveGame
-// FnC1052's auto-saves) (provisional name; one prototype)
-long TrimAutoSaves(const UString& inPattern, const UString& inDirectory, unsigned long inMax);
-UString GetDateText();                  // 0x14ced5 (asctime of now, or "Date/time failed."; provisional name)
-// 0x14ce06: writes the save header and the game into inFile (EEAQuickSaveLoad::Virtual4 passes its memory file
-// twice) (provisional name; types inferred)
-long WriteSaveGame(const UString& inName, unsigned long inTime, FSFile& inFile, FSFile& inOther);
+// (TrimAutoSaves 0x14cbc7, WriteSaveGame 0x14ce06 and GetDateText 0x14ced5: gamecpp persist_save.rs's and persist_text.rs's)
 // loads a saved game (or scenario) by name from a directory (EESaveLoad.cpp; EEMessage.cpp and EECommandLine.cpp
 // declare it too)
 long EELoadSavedGameFile(const UString& inFileName, bool inFlag1, bool inFlag2, UString inDirectory, bool inArg);

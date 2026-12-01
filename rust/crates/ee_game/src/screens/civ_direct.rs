@@ -651,6 +651,12 @@ pub(crate) fn aem_effect_radius(effect: usize) -> f32 {
     unsafe { (*effect_template(effect)).mRadius }
 }
 
+/// `gAEManager.mTemplates.mItems[index]->mRadius`.
+pub(crate) fn aem_template_radius(index: usize) -> f32 {
+    // SAFETY: a live template of the manager
+    unsafe { (*(Ffi.ae_template_fields(aec_template_at(index)) as *const EeAreaEffectTemplateFields)).mRadius }
+}
+
 /// `effect->mTemplate->mKind`.
 pub(crate) fn aem_effect_kind(effect: usize) -> i64 {
     // SAFETY: a live effect's template
