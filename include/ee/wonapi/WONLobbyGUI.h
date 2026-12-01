@@ -588,7 +588,6 @@ public:
 // its Rust label's calls and its wrapped text by its handle.
 inline void WONLabelSetText(Component* l, const GUIString& t, bool invalidate = true) { ee_won_label_made_set_text(l, &t, invalidate); }
 inline intptr_t WONLabelCall(Component* l, EeWonLabelCall c, intptr_t a = 0, intptr_t b = 0) { return ee_won_label_made_call(l, c, a, b); }
-inline void WONLabelSetBackground(Component* l, const Background& b) { *reinterpret_cast<Background*>(reinterpret_cast<char*>(l) + EE_WON_LABEL_TEXT_AT + sizeof(void*)) = b; }
 
 
 
@@ -615,7 +614,7 @@ class StretchImage;
 class StretchCenterImage;
 // WONFrame (R6 WONLobby round 23): the configs' frame value (four borders and a held image). The skin's widgets hold
 // their frames as Rust records (rust/crates/ee_won_gui/src/shell_won.rs FrameRec) and take this one as an
-// EeWonFrameIn (WONGUIShell.h WONFrameArg). A copy duplicates the image (WONFrame::Copy, 0x3177c0).
+// EeWonFrameIn (the same layout: the config reader hands its frame over as one). A copy duplicates the image (WONFrame::Copy, 0x3177c0).
 class WONFrame {
 public:
     int mLeft,mTop,mRight,mBottom;

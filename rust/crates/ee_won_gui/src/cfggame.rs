@@ -265,6 +265,19 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         _ if s == key(t, 2) => crate::compmem::set_control_id(c, i(0)),
         // `gShowParseTime = i[0] != 0` (R6 WON round 52)
         _ if s == key(t, 21) => SHOW_PARSE_TIME.store(i(0) != 0, Ordering::Relaxed),
+        // `WONLabelSetBackground(c, bg)`: the label's background (after its wrapped text) = the frame's (R6 WON round 52)
+        _ if s == key(EE_WON_CFG_T_LABEL, 3) => {
+            let dst = (c as usize + crate::records::EE_WON_LABEL_TEXT_AT + PTR) as *mut isize;
+            // SAFETY: the Rust-made label's background; the frame's Background
+            unsafe { crate::compmade::set_background(dst, arg(A::Background, 0)) };
+        }
+        // `WONShellFrameOp(c, SetFrame, fr)` of the WON combo box, tab control and scroll container (R6 WON round 52)
+        _ if s == key(EE_WON_CFG_T_WCOMBO, 2)
+            || s == key(EE_WON_CFG_T_WTABCTRL, 2)
+            || s == key(EE_WON_CFG_T_WSCROLLCONT, 2) =>
+        {
+            shell_op(c, crate::shell::EeWonShellOp::SetFrame, arg(A::Frame, 0));
+        }
         // `static_cast<Button*>(c)->SetText(s[0], true)` (R6 WON round 52)
         _ if s == key(EE_WON_CFG_T_BUTTON, 1) => {
             let Some(b) = obj::<crate::btnobj::EeWonButton>(c, G::Button) else { return false };

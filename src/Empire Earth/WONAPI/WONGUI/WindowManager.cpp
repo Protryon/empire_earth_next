@@ -768,6 +768,7 @@ static const void* CfgTabText(void* p,int32_t inSlot,uint16_t* outLen,uint32_t* 
 }
 static void CfgTabPush(void* p,int32_t inValue) { CfgTabFrame& a=*static_cast<CfgTabFrame*>(p); a.i[a.ni++]=inValue; }
 static int32_t CfgTabPeek(void* p,int32_t inSlot) { return static_cast<CfgTabFrame*>(p)->i[inSlot]; }
+static_assert(sizeof(WONFrame) == sizeof(EeWonFrameIn) && offsetof(WONFrame, mImage) == offsetof(EeWonFrameIn, image), "cfggame.rs reads the frame as EeWonFrameIn");
 // the frame's values for the setters made in Rust (ee_won_gui cfgset.rs: those that call a widget's Rust object)
 static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot)
 {
@@ -785,6 +786,7 @@ static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot)
     case EeWonCfgArg::StrLen: return a.s[inSlot].length();
     case EeWonCfgArg::CompCount: return a.nc;
     case EeWonCfgArg::Background: return (intptr_t)&a.bg;
+    case EeWonCfgArg::Frame: return (intptr_t)&a.fr;
     }
     return 0;
 }
@@ -803,10 +805,6 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
     case EE_CFG_KEY(SCHEME,0): EE_CFG(ColorSchemeConfig)->mColorScheme.get()->SetStandardColor(i[0],(DWORD)i[1]); break;
     case EE_CFG_KEY(SCREEN,0): EE_C(ScreenContainer)->AddScreen(c[0]); break;
     case EE_CFG_KEY(SCREEN,1): EE_C(ScreenContainer)->ShowScreen(c[0],true); break;
-    case EE_CFG_KEY(LABEL,3): WONLabelSetBackground(EE_C(Component),a.bg); break;
-    case EE_CFG_KEY(WCOMBO,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
-    case EE_CFG_KEY(WTABCTRL,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
-    case EE_CFG_KEY(WSCROLLCONT,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
     case EE_CFG_KEY(STRETCHCENTER,0): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetStretchImage(a.m[0].get()); break;
     case EE_CFG_KEY(STRETCHCENTER,1): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetCenterImage(a.m[0].get()); break;
     case EE_CFG_KEY(COMPONENT,18): a.mConfig->mComponent->SetDefaultCursor(a.cur); break;

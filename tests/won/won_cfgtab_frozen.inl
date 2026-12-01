@@ -191,6 +191,7 @@ static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot)
     case EeWonCfgArg::StrLen: return a.s[inSlot].length();
     case EeWonCfgArg::CompCount: return a.nc;
     case EeWonCfgArg::Background: return (intptr_t)&a.bg;
+    case EeWonCfgArg::Frame: return (intptr_t)&a.fr;
     }
     return 0;
 }
