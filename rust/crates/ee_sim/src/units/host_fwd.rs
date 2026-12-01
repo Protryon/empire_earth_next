@@ -150,6 +150,9 @@ pub(crate) mod sys {
         #[link_name = "ee_physics_queue_unit_swap"]
         pub(super) fn physics_queue_unit_swap(p: *mut c_void, old: *mut c_void, new: *mut c_void);
         /// `gEEAIRegionSize` (a `long&`: the path manager's member, ee_game global_objects.rs)
+        /// `RTSWorld::FlushQueuedPlacements` (rts world)
+        #[link_name = "ee_rts_world_flush_queued_placements"]
+        pub(super) fn rts_world_flush_queued_placements(world: *mut c_void);
         #[cfg_attr(windows, link_name = "?gEEAIRegionSize@@3AEAJEA")]
         #[cfg_attr(not(windows), link_name = "gEEAIRegionSize")]
         pub(super) static mut REGION_SIZE: *const c_long;
@@ -957,6 +960,29 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             EE_UNITS_EU_INFLUENCE_REMOVE => influence(false, unit, (*rts(unit)).mTileX, (*rts(unit)).mTileY),
             EE_UNITS_EU_INFLUENCE_ADD => influence(true, unit, b as c_long, c as c_long),
             EE_UNITS_EU_CONTINENT_CATEGORY => continent_category(a),
+            // gWorld.mPlayers[b] != NULL && its mComputerPlayer != NULL && that one's mUnitsState != NULL
+            crate::units::eu_hit::EE_UNITS_EU_HAS_UNITS_STATE => {
+                let t = crate::world::WorldRead::begin();
+                let player = crate::world::WorldView::global(&t).and_then(|w| w.player(b as usize));
+                i64::from(player.is_some_and(|pl| {
+                    let cp = (*crate::units::player_objects::objects_of(pl.handle())).mComputerPlayer as u64;
+                    cp != 0 && !(*crate::cp::objects::objects_of(cp)).mUnitsState.is_null()
+                }))
+            }
+            // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
+            crate::units::eu_hit::EE_UNITS_EU_DAMAGE_EFFECT_FORMULA => {
+                let effect = &*at::<ee_data::tables::EeDataGraphicEffectFields>(
+                    a,
+                    crate::world::layout::layout().graphic_effect_fields as usize,
+                );
+                let input = crate::combat::EeCombatDamageEffectIn {
+                    old_hit_points: (*uf(unit)).mHitPoints as i32,
+                    hit_points: b as i32,
+                    max_hit_points: (*crate::units::rec::stats(unit)).mMaxHitPoints as i32,
+                    threshold: effect.mParam2,
+                };
+                crate::combat::captured::ee_combat_damage_effect_captured(&input) as i64
+            }
             // the forests (astar records; cm_world.rs): GetForestAt(this), a's GetNextRenewal() <= the game time
             // (unsigned), RegrowTrees(this's tile, b, c), SetNextRenewal(b)
             EE_UNITS_EUM_FOREST => crate::astar::cm_inline::ee_astar_cmq_unit_area_at(cm(), 1, unit) as i64,
@@ -1250,7 +1276,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
 ///
 /// # Safety
 /// As the host's: the handles live objects of the statement's kinds.
-pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
+pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
     use crate::units::uu_body::*;
     // SAFETY: the host's contract: each statement on live objects, as its C++ did
     unsafe {
@@ -1378,6 +1404,40 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
                 null_mut(),
                 null_mut(),
             ) as i64,
+            // the stats' and the unit's floats (as bits), the containers' counts
+            EE_UNITS_UB_RANGE => i64::from((*crate::units::rec::stats(a)).mRange.to_bits()),
+            EE_UNITS_UB_ATTACK => i64::from((*crate::units::rec::stats(a)).mAttack.to_bits()),
+            // GetLineOfSight(): mStats->mLineOfSight + mSight
+            EE_UNITS_UB_LINE_OF_SIGHT => {
+                i64::from(((*crate::units::rec::stats(a)).mLineOfSight + (*cx(a)).mSight).to_bits())
+            }
+            EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS => (*at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>(
+                a,
+                crate::world::layout::layout().stats_fields as usize,
+            ))
+            .mMaxHitPoints as i64,
+            EE_UNITS_UB_BUILD_QUEUE_SIZE => (*cx(a)).mBuildQueue.mCount as c_ulong as i64,
+            EE_UNITS_UB_NUM_CARGO => (*cx(a)).mCargo.mCount as c_ulong as i64,
+            // an EECivilization is its record: the bought upgrades
+            EE_UNITS_UB_PURCHASED_COUNT => {
+                (*(a as usize as *const crate::units::player_civ::EeGameCivFields)).mPurchasedUpgrades.mCount as i64
+            }
+            EE_UNITS_UB_PURCHASED_AT => {
+                let list = &(*(a as usize as *const crate::units::player_civ::EeGameCivFields)).mPurchasedUpgrades;
+                i64::from(*list.mItems.add(c as usize))
+            }
+            // gWorld.mMap->GetTile(c, d) != NULL
+            EE_UNITS_UB_TILE_EXISTS => {
+                let t = crate::world::WorldRead::begin();
+                let w = crate::world::WorldView::global(&t);
+                i64::from(w.and_then(|w| w.map()).and_then(|m| m.tile(c, d)).is_some())
+            }
+            EE_UNITS_UB_FLUSH_PLACEMENTS => {
+                sys::rts_world_flush_queued_placements(p(crate::world::layout::layout().world_address));
+                0
+            }
+            // gPhysics->mRandom.Generate() as bits
+            EE_UNITS_UB_RANDOM_GENERATE => i64::from(crate::units::uc_view::physics_generate().to_bits()),
             EE_UNITS_UB_HAS_DAMAGE_EFFECT => i64::from(!(*at::<crate::world::unit_class_fields::EeUnitsUnitClassLinks>(a, crate::world::layout::layout().class_links as usize)).mDamageEffect.is_null()),
             _ => return None,
         })
