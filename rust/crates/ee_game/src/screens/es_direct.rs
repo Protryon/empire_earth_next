@@ -1693,3 +1693,144 @@ pub fn cl_write_colour(file: usize) -> i32 {
     // SAFETY: the slot's three floats; the live file
     unsafe { ee_render::geval::values::ee_ge_color_save(colour(), file as *mut c_void) as i32 }
 }
+
+// ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp
+// mrecord.rs, and handed to the communications' input directly)
+
+use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
+use ee_sim::message_ids::EEMessageID as M;
+
+/// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`: the input's result.
+pub fn send_local(message: *mut c_void) -> i64 {
+    i64::from(net::global().local_input(message, SLOT_NONE))
+}
+
+/// `ProcessLocalUserInput(new EEMRecord(kind, {values}), kSlotNone)`.
+fn send_record(kind: M, values: &[V]) {
+    send_local(new_record(kind as u8, values) as *mut c_void);
+}
+
+/// `ProcessGuaranteedLocalUserInput(new EEMRecord(kind, {values}), kSlotNone)`.
+fn send_guaranteed(kind: M, values: &[V]) {
+    guaranteed_local(new_record(kind as u8, values) as *mut c_void);
+}
+
+/// `values` with the text `text` (a `UWideString` temporary alive for the record's making) at the end.
+fn with_text<R>(bytes: &[u8], f: impl FnOnce(V) -> R) -> R {
+    let mut w = crate::screens::hud_direct::CppWide::from_bytes(bytes);
+    let r = f(V::string(&w as *const _ as crate::gamecpp::P));
+    // SAFETY: made here; the record copied it
+    unsafe { w.free() };
+    r
+}
+
+/// `TMGetTime()`.
+fn now() -> V {
+    V::integer(i64::from(ee_base::time::ee_time_get()))
+}
+
+/// `gPhysics->mGameTime`.
+fn game_time_value() -> V {
+    V::integer(records::g_physics_saved().mGameTime as i64)
+}
+
+/// A `(long)` of a 64-bit argument (32 bits on Windows).
+fn long(v: i64) -> V {
+    V::integer(v as c_long as i64)
+}
+
+pub fn send_scenario_start_loading() {
+    send_record(M::kMessageStartLoading, &[V::integer(1), now()]);
+}
+
+pub fn send_cheat(code: i64, parameter: i64) {
+    send_record(M::kMessageCheatCode, &[long(code), long(parameter)]);
+}
+
+pub fn send_enter_shift() {
+    send_record(M::kMessageEnterShiftMode, &[game_time_value()]);
+}
+
+pub fn send_exit_shift() {
+    send_record(M::kMessageExitShiftMode, &[game_time_value()]);
+}
+
+pub fn send_change_formation(kind: i32) {
+    send_record(M::kMessageChangeFormation, &[long(i64::from(kind)), V::integer(1)]);
+}
+
+/// The save message `{0, post, cts processed, TMGetTime(), 0, 0, name}`.
+fn save_record(post: i64, name: EeScreensShimText) -> *mut c_void {
+    let cts = net::global().get(EeNetCommsField::CtsProcessed) as i64;
+    with_text(&str_direct::shim_c_text(name), |t| {
+        let values = [V::integer(0), V::integer(post), V::integer(cts), now(), V::integer(0), V::integer(0), t];
+        new_record(M::kMessageLoadOrSaveGame as u8, &values) as *mut c_void
+    })
+}
+
+/// `EEServerCast(gCommunications)->SendToAllAndWait(message, 15000, 12)`.
+pub fn save_send_wait(message: *mut c_void) {
+    ee_net::net::ffi_server::ee_net_sv_send_to_all_and_wait(net::global().server, message, 15000, 12);
+}
+
+pub fn send_save_to_all(name: EeScreensShimText) {
+    save_send_wait(save_record(1, name));
+}
+
+/// The pending save object (`EEScratch<UIForm*>(kScratchSaveObject)`) = the save message.
+pub fn tp_save_message(text: EeScreensShimText) {
+    let m = save_record(0, text);
+    // SAFETY: the plain pointer slot
+    unsafe { *plain::<usize>(S::kScratchSaveObject) = m as usize };
+}
+
+pub fn sc_send_player_information(a: u32, b: u32, value: i32) {
+    let values = [long(i64::from(value)), long(i64::from(a)), V::float(0.0), long(i64::from(b))];
+    send_guaranteed(M::kMessagePlayerInformation, &values);
+}
+
+pub fn sc_send_game_option(option: i32, value: i32) {
+    with_text(b"", |t| send_guaranteed(M::kMessageGameOptions, &[long(i64::from(option)), long(i64::from(value)), t]));
+}
+
+pub fn sc_send_start_loading(flag: u8, time: i32) {
+    send_guaranteed(M::kMessageStartLoading, &[V::integer(i64::from(flag)), V::integer(i64::from(time))]);
+}
+
+pub fn tp_ch_chat(text: EeScreensShimText) {
+    with_text(&str_direct::shim_c_text(text), |t| send_record(M::kMessageInGameChat, &[t]));
+}
+
+pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
+    let v = long(i64::from(value));
+    with_text(&str_direct::shim_c_text(text), |t| send_guaranteed(M::kMessageGameOptions, &[V::integer(2), v, t]));
+}
+
+pub fn tp_le_chat(text: EeScreensShimText) {
+    with_text(&str_direct::shim_c_text(text), |t| send_guaranteed(M::kMessageChat, &[V::integer(0), t]));
+}
+
+/// `(UIManager*)gUIManager`.
+pub fn tp_ui_manager() -> usize {
+    ee_ui::direct::manager_of(core::ptr::null_mut()) as usize
+}
+
+/// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
+fn pgs_campaign_is(name: *mut c_void) -> bool {
+    // SAFETY: the manager's live name and the global's live record
+    unsafe {
+        let a = ee_base::ustring::ee_uwstring_text(pgs_cfm().campaign_name);
+        let b = ee_base::ustring::ee_uwstring_text(str_direct::g_wide(name));
+        ee_base::plat_core::string::PlatMbsICmp(a as *const u8, b as *const u8) == 0
+    }
+}
+
+/// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.
+pub fn pgs_campaign_is_demo() -> bool {
+    pgs_campaign_is(core::ptr::addr_of_mut!(gobj::gCampaignEEDemo).cast())
+}
+
+/// `->mCampaignName.EqualsIgnoreCase(gCampaignEELearning)`.
+pub fn pgs_campaign_is_learning() -> bool {
+    pgs_campaign_is(core::ptr::addr_of_mut!(gobj::gCampaignEELearning).cast())
+}

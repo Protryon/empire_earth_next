@@ -355,7 +355,7 @@ shims! {
     fn server_stop_ping() = es_direct::server_stop_ping;
     fn server_set_load_state(value: bool) = ee_screenscpp_server_set_load_state;
     fn set_local_player_out(value: bool) = es_direct::set_local_player_out;
-    fn send_scenario_start_loading() = ee_screenscpp_send_scenario_start_loading;
+    fn send_scenario_start_loading() = es_direct::send_scenario_start_loading;
     fn campaign_background_image(out: EeScreensShimOut) = es_direct::campaign_background_image;
     fn scenario_prefix(out: EeScreensShimOut) = str_direct::scenario_prefix;
     fn data_find_file(file: EeScreensShimText, spec: EeScreensShimPtrOut) -> i32 = ee_screenscpp_data_find_file;
@@ -428,7 +428,7 @@ shims! {
     fn intro_prefix_media() = ee_screenscpp_intro_prefix_media;
     fn intro_set_file(spec: usize) = ee_screenscpp_intro_set_file;
     fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, parameter: EeScreensShimLongOut) = ee_screenscpp_parse_cheat;
-    fn send_cheat(code: i64, parameter: i64) = ee_screenscpp_send_cheat;
+    fn send_cheat(code: i64, parameter: i64) = es_direct::send_cheat;
     fn button_font(form: usize, control: u32) -> usize = scr_direct::button_font;
     fn button_set_text(form: usize, control: u32, text: EeScreensShimText, font: usize) = scr_direct::button_set_text;
     fn last_auto_save(out: EeScreensShimOut) = ee_screenscpp_last_auto_save;
@@ -500,8 +500,8 @@ shims! {
     fn spec_fopen_append(spec: usize) -> i32 = ee_screenscpp_spec_fopen_append;
     fn add_chat_log(text: EeScreensShimText, value: i32) = es_direct::add_chat_log;
     fn world_dump_media(spec: usize, leaks: bool) = ee_screenscpp_world_dump_media;
-    fn send_enter_shift() = ee_screenscpp_send_enter_shift;
-    fn send_exit_shift() = ee_screenscpp_send_exit_shift;
+    fn send_enter_shift() = es_direct::send_enter_shift;
+    fn send_exit_shift() = es_direct::send_exit_shift;
     fn protocol_clear() = es_direct::protocol_clear;
     fn protocol_load() = ee_screenscpp_protocol_load;
     fn world_move_player_to_editor() = ee_screenscpp_world_move_player_to_editor;
@@ -509,7 +509,7 @@ shims! {
     fn saved_game_extension(out: EeScreensShimOut) = str_direct::saved_game_extension;
     fn settings_set_last_quick_save(name: EeScreensShimText) = es_direct::settings_set_last_quick_save;
     fn preferences_save() -> bool = ee_screenscpp_preferences_save;
-    fn send_save_to_all(name: EeScreensShimText) = ee_screenscpp_send_save_to_all;
+    fn send_save_to_all(name: EeScreensShimText) = es_direct::send_save_to_all;
     fn current_player() -> usize = es_direct::current_player;
     fn lead_unit_id(player: u64) -> u64 = scr_rec::lead_unit_id;
     fn world_unit(id: u64) -> usize = es_direct::world_unit;
@@ -519,7 +519,7 @@ shims! {
     fn unit_has_class(unit: usize) -> bool = scr_rec::unit_has_class;
     fn unit_class_command(unit: usize, index: u32) -> u32 = scr_rec::unit_class_command;
     fn formation_new(kind: i32) -> usize = ee_screenscpp_formation_new;
-    fn send_change_formation(kind: i32) = ee_screenscpp_send_change_formation;
+    fn send_change_formation(kind: i32) = es_direct::send_change_formation;
     fn main_form_group_disable(group: u32) = scr_direct::main_form_group_disable;
     fn main_form_background_visible(id: u32, visible: bool) = scr_direct::main_form_background_visible;
     fn formation_set_b5c(formation: usize) = ee_screenscpp_formation_set_b5c;
@@ -558,8 +558,8 @@ shims! {
     fn control_delete(control: usize) = ee_screenscpp_control_delete;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
     fn pgs_campaign_description() = es_direct::pgs_campaign_description;
-    fn pgs_campaign_is_demo() -> bool = ee_screenscpp_pgs_campaign_is_demo;
-    fn pgs_campaign_is_learning() -> bool = ee_screenscpp_pgs_campaign_is_learning;
+    fn pgs_campaign_is_demo() -> bool = es_direct::pgs_campaign_is_demo;
+    fn pgs_campaign_is_learning() -> bool = es_direct::pgs_campaign_is_learning;
     fn pgs_campaign_set_all_open(open: bool) = es_direct::pgs_campaign_set_all_open;
     fn pgs_campaign_set_name(name: EeScreensShimText) = es_direct::pgs_campaign_set_name;
     fn pgs_campaign_set_first(name: EeScreensShimText) = es_direct::pgs_campaign_set_first;
@@ -1836,9 +1836,9 @@ shims! {
     fn sc_ce_is_combo(form: usize, control: u32) -> bool = obj_direct::sc_ce_is_combo;
     fn sc_won_net_clear() = es_direct::sc_won_net_clear;
     fn sc_won_net_delete(won: usize) = cpp_direct::sc_won_net_delete;
-    fn sc_send_player_information(a: u32, b: u32, value: i32) = ee_screenscpp_sc_send_player_information;
-    fn sc_send_game_option(option: i32, value: i32) = ee_screenscpp_sc_send_game_option;
-    fn sc_send_start_loading(flag: u8, time: i32) = ee_screenscpp_sc_send_start_loading;
+    fn sc_send_player_information(a: u32, b: u32, value: i32) = es_direct::sc_send_player_information;
+    fn sc_send_game_option(option: i32, value: i32) = es_direct::sc_send_game_option;
+    fn sc_send_start_loading(flag: u8, time: i32) = es_direct::sc_send_start_loading;
     fn sc_game_state_multiplayer(multiplayer: bool) = scr_rec::sc_game_state_multiplayer;
     // EEScreens.cpp's texts (texts_calls.rs)
     fn tp_player(text: EeScreensShimText) = es_direct::tp_player;
@@ -1851,7 +1851,7 @@ shims! {
     fn tp_question(form: usize, text: EeScreensShimText) = ee_screenscpp_tp_question;
     fn tp_message(text: EeScreensShimText, close: bool) = ee_screenscpp_tp_message;
     fn tp_mg_chat_log(text: EeScreensShimText) = es_direct::tp_mg_chat_log;
-    fn tp_ch_chat(text: EeScreensShimText) = ee_screenscpp_tp_ch_chat;
+    fn tp_ch_chat(text: EeScreensShimText) = es_direct::tp_ch_chat;
     fn tp_cl_append(text: EeScreensShimText) = scr_direct::tp_cl_append;
     fn tp_campaign_name(text: EeScreensShimText) = es_direct::tp_campaign_name;
     fn tp_campaign_description(text: EeScreensShimText) = es_direct::tp_campaign_description;
@@ -1859,14 +1859,14 @@ shims! {
     fn tp_load_saved_name(text: EeScreensShimText) = es_direct::tp_load_saved_name;
     fn tp_load_scenario_name(text: EeScreensShimText) = es_direct::tp_load_scenario_name;
     fn tp_question_delete(form: usize, control: u32, text: EeScreensShimText) = ee_screenscpp_tp_question_delete;
-    fn tp_save_message(text: EeScreensShimText) = ee_screenscpp_tp_save_message;
+    fn tp_save_message(text: EeScreensShimText) = es_direct::tp_save_message;
     fn tp_save_action(name: EeScreensShimText, description: EeScreensShimText) = ee_screenscpp_tp_save_action;
     fn tp_save_question(post: u32, text: EeScreensShimText) = ee_screenscpp_tp_save_question;
     fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
-    fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = ee_screenscpp_tp_le_send_map_type;
-    fn tp_le_chat(text: EeScreensShimText) = ee_screenscpp_tp_le_chat;
+    fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
+    fn tp_le_chat(text: EeScreensShimText) = es_direct::tp_le_chat;
     fn tp_le_boot_question(text: EeScreensShimText) = ee_screenscpp_tp_le_boot_question;
-    fn tp_ui_manager() -> usize = ee_screenscpp_tp_ui_manager;
+    fn tp_ui_manager() -> usize = es_direct::tp_ui_manager;
     fn tp_go_question(manager: usize, yes: u32, text: EeScreensShimText) = ee_screenscpp_tp_go_question;
     fn tp_pgs_bar(form: usize, control: u32, text: EeScreensShimText) = scr_direct::tp_pgs_bar;
     fn tp_csel_form() = scr_direct::tp_csel_form;
