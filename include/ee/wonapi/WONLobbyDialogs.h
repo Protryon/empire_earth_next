@@ -62,7 +62,6 @@ private:
 };
 class LobbyGame;
 
-class PopupMenu;
 class LobbyClient;
 class LobbyFriend;
 // The options popups (R6 WONLobby round 3): ClientOptionsPopup, GameOptionsPopup and FriendOptionsPopup are one Rust
