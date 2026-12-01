@@ -53,7 +53,7 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::RightTextPad: return EE_C(WONButton)->GetRightTextPad();
     case O::SetHorzTextPad: EE_C(WONButton)->SetHorzTextPad((int)x,(int)y); return 0;
     case O::NewScrollRect: EE_C(Scrollbar)->SetScrollRect(new Button); return 0;
-    case O::ClearScrollFrame: WONShellFrameOp(EE_C(ScrollbarScroller),EeWonShellOp::SetFrame,WONFrame()); return 0;
+    case O::ClearScrollFrame: WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,WONFrame()); return 0;
     case O::SafeWonButton: return CFG_G(SafeConfigGetComponent<WONButton*>(a.c[0],"WONButton"));
     case O::SkinSetType: ee_won_skin_set_type(WONSkinGlobal(),x!=0,&a.s[0],(Component*)y); return 0;
     case O::SafePart: return CFG_G(SafeConfigGetSkinPart(a.c[0],(const char*)x));
@@ -95,8 +95,8 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::ReadComp: return CFG_G(a.mConfig->ReadComponent());
     case O::PushScrollArea: a.c[a.nc++]=WONCompCast<ScrollArea>((Component*)x); return 0;
     case O::ReadImageHold: return CFG_G(new SmartPtr<Image>(a.mConfig->ReadImage(false)));
-    case O::IsStretch: return dynamic_cast<StretchImage*>(((SmartPtr<Image>*)x)->get())!=NULL;
-    case O::FrameOfStretch: a.fr=dynamic_cast<StretchImage*>(((SmartPtr<Image>*)x)->get()); return 0;
+    case O::IsStretch: return WONStretchOf(((SmartPtr<Image>*)x)->get())!=NULL;
+    case O::FrameOfStretch: a.fr=WONStretchOf(((SmartPtr<Image>*)x)->get()); return 0;
     case O::Comma: return CFG_GV(a.mConfig->EnsureComma());
     case O::ReadInt: return CFG_G(a.mConfig->ReadInt());
     case O::EndOfString: return a.mConfig->EndOfString();
@@ -107,8 +107,8 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::TimerStart: PerfTimer::GlobalStart(NULL); return 0;
     case O::TimerStop: PerfTimer::GlobalStop(NULL); return 0;
     case O::KeepLinesParsed: gLinesParsed=ConfigParser::GetLineCount(); return 0;
-    case O::CursorNew: return (intptr_t)new SmartPtr<Cursor>(new ComponentCursor(WONNewImageComponent(a.m[0].get())));
-    case O::SetStdCursor: Cursor::SetStandardCursor((StandardCursor)a.i[0],((SmartPtr<Cursor>*)x)->get()); return 0;
+    case O::CursorNew: return (intptr_t)new SmartPtr<Cursor>(WONNewComponentCursor(WONNewImageComponent(a.m[0].get())));
+    case O::SetStdCursor: WONSetStandardCursor((StandardCursor)a.i[0],((SmartPtr<Cursor>*)x)->get()); return 0;
     case O::CursorFree: delete (SmartPtr<Cursor>*)x; return 0;
     case O::LaySpaceEvenly: a.lay=WONNewLayout(EeWonLayoutKind::SpaceEvenly,a.c[--a.nc],NULL,a.i[0],a.i[1],0,x!=0); return 0;
     case O::LayClearRight: a.lay=WONNewLayout(EeWonLayoutKind::ClearRight,a.c[--a.nc],NULL,a.i[0]); return 0;
@@ -163,7 +163,7 @@ static intptr_t CfgTabPut(void* p,EeWonCfgRead inKind,intptr_t v)
     case EeWonCfgRead::Word: a.ns=1; return (intptr_t)&a.s[0];
     case EeWonCfgRead::SelColor: return (intptr_t)&a.sel;
     case EeWonCfgRead::RawImage: a.raw=(RawImage*)CcAdopt((Image*)v).get(); return 0;
-    case EeWonCfgRead::Cursor: a.cur=Cursor::GetStandardCursor((StandardCursor)v); return 0;
+    case EeWonCfgRead::Cursor: a.cur=WONStandardCursor((StandardCursor)v); return 0;
     default: return (intptr_t)&a.s[a.ns++]; // Str, Flag
     }
 }
@@ -214,20 +214,12 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
     case EE_CFG_KEY(PERCENT,0): EE_CFG(PercentLayoutConfig)->refs[i[0]]=c[0]; break;
     case EE_CFG_KEY(PERCENT,1): EE_CFG(PercentLayoutConfig)->params[i[0]]=i[1]; break;
     case EE_CFG_KEY(SCHEME,0): EE_CFG(ColorSchemeConfig)->mColorScheme.get()->SetStandardColor(i[0],(DWORD)i[1]); break;
-    case EE_CFG_KEY(RECT3D,0): EE_C(RectangleComponent3D)->SetSolidColor(i[0]); break;
-    case EE_CFG_KEY(RECT3D,1): EE_C(RectangleComponent3D)->SetLightColor(i[0]); break;
-    case EE_CFG_KEY(RECT3D,2): EE_C(RectangleComponent3D)->SetDarkColor(i[0]); break;
-    case EE_CFG_KEY(RECT3D,3): EE_C(RectangleComponent3D)->SetIsUp(i[0]!=0); break;
-    case EE_CFG_KEY(RECT3D,4): EE_C(RectangleComponent3D)->SetThickness(i[0]); break;
-    case EE_CFG_KEY(IMAGECOMP,0): EE_C(ImageComponent)->SetImage(a.m[0]); break;
     case EE_CFG_KEY(SCREEN,0): EE_C(ScreenContainer)->AddScreen(c[0]); break;
     case EE_CFG_KEY(SCREEN,1): EE_C(ScreenContainer)->ShowScreen(c[0],true); break;
     case EE_CFG_KEY(MULTILIST,4): EE_C(MultiListArea)->SetSortColumnFunc(i[0],ListArea::NumberSortFunc); break;
     case EE_CFG_KEY(COMBO,7): EE_C(ComboBox)->mEdit.get()->SetMaxChars(i[0]); break;
     case EE_CFG_KEY(IMAGEBUTTON,0): EE_C(ImageButton)->SetImage((ImageButtonType)i[0],a.m[0].get()); break;
-    case EE_CFG_KEY(LABEL,0): EE_C(Label)->SetText(s[0],true); break;
-    case EE_CFG_KEY(LABEL,1): EE_C(Label)->SetFont(a.f[0]); break;
-    case EE_CFG_KEY(LABEL,3): EE_C(Label)->SetBackground(a.bg); break;
+    case EE_CFG_KEY(LABEL,3): WONLabelSetBackground(EE_C(Component),a.bg); break;
     case EE_CFG_KEY(LISTAREA,1): EE_C(ListArea)->InsertString(s[0],-1); break;
     case EE_CFG_KEY(LISTAREA,2): EE_C(ListArea)->SetFont(a.f[0]); break;
     case EE_CFG_KEY(LISTAREA,4): EE_C(ListArea)->mSelColor=a.sel; break;
@@ -235,14 +227,9 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
     case EE_CFG_KEY(INPUT,6): EE_C(InputBox)->SetDisabledBackground(a.bg); break;
     case EE_CFG_KEY(INPUT,7): EE_C(InputBox)->SetIcon(a.m[0].get()); break;
     case EE_CFG_KEY(INPUT,10): EE_C(InputBox)->mSelColor=a.sel; break;
-    case EE_CFG_KEY(TEXTAREA,1): EE_C(TextArea)->AddSegment(s[0],false); break;
-    case EE_CFG_KEY(TEXTAREA,2): EE_C(TextArea)->AddFormatedText(s[0],false); break;
-    case EE_CFG_KEY(TEXTAREA,3): EE_C(TextArea)->SetFont(a.f[0]); break;
-    case EE_CFG_KEY(TEXTAREA,5): EE_C(TextArea)->mSelColor=a.sel; break;
-    case EE_CFG_KEY(TEXTAREA,6): EE_C(TextArea)->SetLinkFont(a.f[0]); break;
     case EE_CFG_KEY(WCOMBO,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
     case EE_CFG_KEY(WTABCTRL,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
-    case EE_CFG_KEY(WSCROLLCONT,2): WONShellFrameOp(EE_C(ScrollbarScroller),EeWonShellOp::SetFrame,a.fr); break;
+    case EE_CFG_KEY(WSCROLLCONT,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
     case EE_CFG_KEY(SCROLLAREA,0): EE_C(ScrollArea)->SetBackground(a.bg); break;
     case EE_CFG_KEY(STRETCHCENTER,0): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetStretchImage(a.m[0].get()); break;
     case EE_CFG_KEY(STRETCHCENTER,1): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetCenterImage(a.m[0].get()); break;

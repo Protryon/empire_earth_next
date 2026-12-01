@@ -261,14 +261,14 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxCompRootWindow: return Handle(As<WONAPI::Component>(c->h)->GetRootWindow());
     case EeFixtureOp::FxCompNextSibling: return Handle(As<WONAPI::Component>(c->h)->GetNextSibling(true));
-    case EeFixtureOp::FxAsLabel: return Handle(WONAPI::WONCompCast<WONAPI::Label>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsLabel: return Handle(WONAPI::WONMadeCast(As<WONAPI::Component>(c->h), EeWonMadeClass::Label));
     case EeFixtureOp::FxAsButton: return Handle(WONAPI::WONCompCast<WONAPI::Button>(As<WONAPI::Component>(c->h)));
     case EeFixtureOp::FxAsListArea: return Handle(WONAPI::WONCompCast<WONAPI::ListArea>(As<WONAPI::Component>(c->h)));
     case EeFixtureOp::FxAsContainer: return Handle(WONAPI::WONCompCast<WONAPI::Container>(As<WONAPI::Component>(c->h)));
     case EeFixtureOp::FxContainerFront: return Handle(As<WONAPI::Container>(c->h)->GetFrontChild());
-    case EeFixtureOp::FxLabelHasText: return As<WONAPI::Label>(c->h)->mWrappedText.get() != NULL;
-    case EeFixtureOp::FxLabelTextLen: return (int64_t)As<WONAPI::Label>(c->h)->mWrappedText->GetText().length();
-    case EeFixtureOp::FxLabelTextAt: return (unsigned short)As<WONAPI::Label>(c->h)->mWrappedText->GetText().at((int)i[0]);
+    case EeFixtureOp::FxLabelHasText: return ee_won_label_made_text(As<WONAPI::Component>(c->h)) != NULL;
+    case EeFixtureOp::FxLabelTextLen: return (int64_t)((WONAPI::WrappedText*)ee_won_label_made_text(As<WONAPI::Component>(c->h)))->GetText().length();
+    case EeFixtureOp::FxLabelTextAt: return (unsigned short)((WONAPI::WrappedText*)ee_won_label_made_text(As<WONAPI::Component>(c->h)))->GetText().at((int)i[0]);
     case EeFixtureOp::FxButtonTextLen: return (int64_t)As<WONAPI::Button>(c->h)->GetText().length();
     case EeFixtureOp::FxButtonTextAt: return (unsigned short)As<WONAPI::Button>(c->h)->GetText().at((int)i[0]);
     case EeFixtureOp::FxButtonActivate: As<WONAPI::Button>(c->h)->Fn2F3440();   // Button::Activate
