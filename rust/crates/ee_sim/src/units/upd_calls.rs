@@ -263,6 +263,27 @@ pub(crate) unsafe fn upd_call(ctx: *mut c_void, code: i32, a: i64, b: i64) -> Op
                 crate::units::cls_carrier_host::ee_units_cr_holding_pattern(ch, uh);
                 0
             }
+            // units round 20 (fork C): the owner's members (player_kind.rs, group_host.rs) and the unit's Kill
+            EE_UNITS_UPD_ADD_RESOURCE => {
+                let owner = crate::units::cu_fwd_view::owner(uh) as usize as *mut c_void;
+                crate::units::player_kind::ee_units_player_add_resource(owner, a as c_long, b as c_long);
+                0
+            }
+            EE_UNITS_ACT_UNIT_GOAL_DONE => {
+                let owner = crate::units::cu_fwd_view::owner(uh) as usize as *mut c_void;
+                crate::units::player_kind::ee_units_player_unit_goal_done(owner, unit);
+                0
+            }
+            EE_UNITS_ACT_DESELECT => {
+                let owner = crate::units::cu_fwd_view::owner(uh) as usize as *mut c_void;
+                crate::units::group_host::ee_units_selection(owner, 7, unit, 0, null(), 0, false, false);
+                0
+            }
+            EE_UNITS_ACT_KILL => {
+                use crate::units::unit_calls::{game::ee_units_unit_call, EE_UNITS_VC_KILL};
+                ee_units_unit_call(EE_UNITS_VC_KILL, unit, i64::from(a != 0), 0, 0, 0);
+                0
+            }
             _ => return None,
         })
     }

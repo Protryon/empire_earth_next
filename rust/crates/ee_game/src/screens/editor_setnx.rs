@@ -465,7 +465,7 @@ pub unsafe fn compose(x: &mut Setnx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
         EE_SCREENS_SETN_OP_PAINT => {
             // SAFETY: p2 the op's three handles, the shell's arguments
             let args = unsafe { [3, at(p[2], 0) as i64, at(p[2], 1) as i64, at(p[2], 2) as i64] };
-            let rect = sized(0.0, 0.0, 1024.0, 606.0);
+            let rect = sized(0.0, 0.0, crate::screens::editor_form::editor_width(), 606.0);
             let t = mk(x, EE_SCREENS_SETNX_PAINT_NEW, p[1], args.as_ptr() as usize, [i[0], 0, 0, 0], rect);
             on(x, EE_SCREENS_SETNX_ADD_CONTROL, p[1], t, 0);
             // SAFETY: p0 the op's out slot

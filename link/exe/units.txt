@@ -15,7 +15,6 @@ d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 16f892 1afa90 Empire Earth/Scenario Editor/EEUIFScenarioEditor.cpp
 1afa90 1cba2f Empire Earth/Scenario Manager/EEScenarioManager.cpp
 1f1f19 201d85 Empire Earth/Units/EEComplexUnit.cpp
-205eda 20834c Empire Earth/Units/EEGroup.cpp
 22d95f 22f272 Empire Earth/Units/EEUnitAI.cpp
 22f272 23a5bf Empire Earth/Units/EEUnitClass.cpp
 23dd54 2544e9 Empire Earth/User Interface Thread/EEFOFindNewTargetNearOldTarget.cpp

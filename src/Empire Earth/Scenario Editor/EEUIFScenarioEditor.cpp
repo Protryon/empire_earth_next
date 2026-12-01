@@ -640,7 +640,14 @@ UWideString SetsBytes(const void* inBytes, int32_t inLength)
 }
 
 GERectangle sSetsClip;                                          // EE_SCREENS_SETS_OP_DRAW's kept clip
-const GERectangle kSetsPanel(0.0f, 448.0f, 1023.0f, 606.0f);   // the tab's +0x18
+// the editor's width: the game window's, at least the original's 1024 (issue #8; editor_form.rs editor_width)
+float SeWidth()
+{
+    const float theWidth = gGameWindow != NULL ? (float)ee_ge_win_size(gGameWindow->mRust, false) : 0.0f;
+    return theWidth > 1024.0f ? theWidth : 1024.0f;
+}
+// the tab's +0x18 (0, 448, 1023, 606) across the editor's width
+GERectangle SetsPanel() { return GERectangle(0.0f, 448.0f, SeWidth() - 1.0f, 606.0f); }
 
 }   // namespace
 
@@ -682,11 +689,11 @@ extern "C" int32_t ee_screenscpp_setsx(uint32_t inOp, void* const* p, int32_t* i
             theForm, (unsigned long)i[0], 0, false));
         return 0;
     case EE_SCREENS_SETSX_GROUP_ENABLE: static_cast<EEUIFScenarioEditor*>(p[0])->GetEntityGroupById((unsigned long)i[0])->Enable(); return 0;
-    case EE_SCREENS_SETSX_CLIP_PANEL: return static_cast<const GERectangle*>(p[0])->And(kSetsPanel, sSetsClip);
+    case EE_SCREENS_SETSX_CLIP_PANEL: return static_cast<const GERectangle*>(p[0])->And(SetsPanel(), sSetsClip);
     case EE_SCREENS_SETSX_DRAW_PANEL:
         gUIManager->GetScenarioEditorForm()->UIForm::DrawBackground(gUIManager->GetScenarioEditorForm()->GetPanelBackground(),
                                                                     sSetsClip, GERectangle(0.0f, 0.0f, 256.0f, 256.0f),
-                                                                    kSetsPanel);
+                                                                    SetsPanel());
         return 0;
     }
     return 0;
@@ -1146,7 +1153,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p[1])->Dereference(); return 0;
     case EE_SCREENS_SEUNX_GET_UNIT: EESEOutSlot(p) = static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)(uint32_t)i[0])); return 0;
     case EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT: SeunTab(p[1])->mBuildGate.mWallType = ee_gamecpp_tech_obj_unit_class(static_cast<EEUnit*>(p[2])->GetTechTreeNode(), 0); return 0;
-    case EE_SCREENS_SEUNX_UNIT_KILL: static_cast<EEUnit*>(p[1])->Kill(0, 0, 0); return 0;
+    case EE_SCREENS_SEUNX_UNIT_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, p[1], 0, 0, 0, 0); return 0;
     case EE_SCREENS_SEUNX_GATE_UPDATE: EEUIBuildGateUpdate(&SeunTab(p[1])->mBuildGate, GE2DPoint(f[0], f[1])); return 0;
     case EE_SCREENS_SEUNX_WALL_UPDATE: EEUIBuildWallUpdate(&SeunTab(p[1])->mBuildWall, GE2DPoint(f[0], f[1])); return 0;
     case EE_SCREENS_SEUNX_KEY_DELETE: gISKeyboard->GetEntity(kKeyDelete, *static_cast<ISEntity**>(p[0])); return 0;
@@ -1420,7 +1427,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p[0])->Dereference();
         return 0;
-    case EE_SCREENS_SEFMX_UNIT_PLACED: return static_cast<EEUnit*>(p[0])->GetTileNode() != NULL;
+    case EE_SCREENS_SEFMX_UNIT_PLACED: return static_cast<EEUnit*>(p[0])->mTileNode != NULL;
     case EE_SCREENS_SEFMX_UNIT_CARGO_ROOM: return static_cast<EEUnit*>(p[0])->GetComplexUnit()->mCargoRoom > 0;
     case EE_SCREENS_SEFMX_UNIT_CARGO_COUNT: return static_cast<EEUnit*>(p[0])->GetComplexUnit()->GetNumCargoUnits() > 0;
     case EE_SCREENS_SEFMX_GAME_VIEW: EESetGameViewRectangle(GERectangle(f[0], f[1], f[2], f[3]));
@@ -1511,7 +1518,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
                                        reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(EE_SCREENS_QA_SE_EXIT, 1))));
         return 0;
     // the elevation tab's statements made in C++ (editor_tabsx.rs seelx; once EEUIFSEElevation.cpp's)
-    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_PAINT: return EESEOut(i, static_cast<UIControl*>(new EEUIShellControl(EE_SCREENS_SK_PAINT_ELEVATION, {(int64_t)static_cast<void* const*>(p[2])[0], (int64_t)static_cast<void* const*>(p[2])[1]}, EE_SCREENS_SE_ELEVATION_PAINT, GERectangle(GE2DPoint(0.0f, 0.0f), 1024.0f, 606.0f), theForm, (unsigned long)i[0], 0)));
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_PAINT: return EESEOut(i, static_cast<UIControl*>(new EEUIShellControl(EE_SCREENS_SK_PAINT_ELEVATION, {(int64_t)static_cast<void* const*>(p[2])[0], (int64_t)static_cast<void* const*>(p[2])[1]}, EE_SCREENS_SE_ELEVATION_PAINT, GERectangle(GE2DPoint(0.0f, 0.0f), SeWidth(), 606.0f), theForm, (unsigned long)i[0], 0)));
     case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER: return EESEOut(i, static_cast<UIControl*>(new EEUIShellSlider(EE_SCREENS_SK_ELEVATION_SLIDER, {}, EE_SCREENS_SE_ELEVATION_ELEVATION_SLIDER, GERectangle(GE2DPoint(f[0], f[1]), 20.0f, (float)(unsigned long)f[2]), 1, theForm, (unsigned long)i[0], 2)));
     case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER: return EESEOut(i, static_cast<UIControl*>(new UISlider(EE_SCREENS_SE_ELEVATION_STRENGTH_SLIDER, GERectangle(GE2DPoint(f[0], f[1]), 20.0f, f[2]), 1, theForm, (unsigned long)i[0], 2)));
     case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_SLIDER_CHANGE: return EESEOut(i, static_cast<UIEvent*>(new UIESliderChange(static_cast<UITextLabel*>(p[2]), -4.0f, 0x28)));

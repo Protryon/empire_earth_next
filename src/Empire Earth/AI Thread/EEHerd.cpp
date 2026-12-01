@@ -84,13 +84,13 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
         return 0;
     case EE_CP_HERD_DEREF: theUnit->Dereference();
         return 0;
-    case EE_CP_HERD_SET_HERD: theUnit->SetHerd(reinterpret_cast<EEHerd*>((uintptr_t)inB));
+    case EE_CP_HERD_SET_HERD: theUnit->mHerd = reinterpret_cast<EEHerd*>((uintptr_t)inB);
         return 0;
-    case EE_CP_HERD_SET_GRAZE: theUnit->SetGrazeTime((unsigned long)v[0]);
+    case EE_CP_HERD_SET_GRAZE: theUnit->mGrazeTime = (unsigned long)v[0];
         return 0;
-    case EE_CP_HERD_SET_GROWTH: theUnit->SetGrowth(io->f[0]);
+    case EE_CP_HERD_SET_GROWTH: ee_units_cu_body(EE_UNITS_CU_DO_SET_GROWTH, theUnit, UFloatBits(io->f[0]), 0, 0);
         return 0;
-    case EE_CP_HERD_SET_GROW_TIME: theUnit->SetGrowTime((unsigned long)v[0]);
+    case EE_CP_HERD_SET_GROW_TIME: theUnit->mGrowTime = (unsigned long)v[0];
         return 0;
     case EE_CP_HERD_RANDOM_FLOAT: io->f[0] = gPhysics->GetRandom(io->f[0], io->f[1]);
         return 0;
@@ -104,10 +104,10 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
     case EE_CP_HERD_FORM_NEW: return (int64_t)EEHerdHandle(EEFormation::Create(6));
     case EE_CP_HERD_FORM_DEREF: theFormation->Dereference();
         return 0;
-    case EE_CP_HERD_PASSABLE_BY: return reinterpret_cast<EEUnit*>((uintptr_t)inB)->IsPassableBy(theUnit) ? 1 : 0;
-    case EE_CP_HERD_CAN_MOVE_ON: return theUnit->GetUnitClass()->CanMoveOnTerrain(theUnit, (long)v[0]) ? 1 : 0;
+    case EE_CP_HERD_PASSABLE_BY: return ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, (void*)(uintptr_t)inB, (int64_t)(uintptr_t)theUnit, 0, 0, 0) != 0 ? 1 : 0;
+    case EE_CP_HERD_CAN_MOVE_ON: return ee_units_cls_can_move_on_terrain((theUnit->GetUnitClass()), theUnit != NULL ? theUnit->mStats : NULL, (int32_t)((long)v[0])) != 0 ? 1 : 0;
     case EE_CP_HERD_TILE_AT: return (int64_t)EEHerdHandle(gWorld.mMap->GetTileAtLocation(U2DPoint<long>((long)v[0], (long)v[1])));
-    case EE_CP_HERD_RELEASE_HELD: theUnit->mHolder->ReleaseHeld(theUnit);
+    case EE_CP_HERD_RELEASE_HELD: ee_units_cu_body(EE_UNITS_CU_DO_RELEASE_HELD, theUnit->mHolder, (int64_t)(uintptr_t)theUnit, 0, 0);
         return 0;
     case EE_CP_HERD_GOAL_AT: return (int64_t)EEHerdHandle(theUnit->mGoalQueues[0].mGoals[(size_t)v[0]]);
     case EE_CP_HERD_GOAL_IS_LOCATION: return EELocationGoalCast(theGoal) != NULL ? 1 : 0;
@@ -130,9 +130,9 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
     case EE_CP_HERD_NEWBORN_GROWTH: io->f[0] = reinterpret_cast<EEAnimal*>((uintptr_t)inA)->GetNewbornGrowth();
         return 0;
     case EE_CP_HERD_CREATE_UNIT:
-        return (int64_t)EEHerdHandle(reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->CreateUnit((long)v[0], (long)v[1], (unsigned long)v[2], 0, NULL));
+        return (int64_t)EEHerdHandle((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (reinterpret_cast<EEUnitClass*>((uintptr_t)inA)), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)((long)v[0]) | (int64_t)((uint64_t)(uint32_t)((long)v[1]) << 32), (int64_t)((unsigned long)v[2]) * 2 + 0, NULL));
     case EE_CP_HERD_TO_COMPLEX: return (int64_t)EEHerdHandle(EEUnitCast<EEComplexUnit>(reinterpret_cast<EEUnit*>((uintptr_t)inA)));
-    case EE_CP_HERD_SET_TARGET_SEARCH: theUnit->SetTargetSearchTimer((long)v[0]);
+    case EE_CP_HERD_SET_TARGET_SEARCH: theUnit->mTargetSearchTimer = (long)v[0];
         return 0;
     case EE_CP_HERD_HOLD_UNIT: ee_units_cu_small(EE_UNITS_CU_S_DO_HOLD_UNIT, theUnit, EEHerdUnit(inB), 0);
         return 0;
@@ -143,7 +143,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
     case EE_CP_HERD_ANIMAL: return (int64_t)EEHerdHandle(EEAnimal::Get((long)v[0]));
     case EE_CP_HERD_ANIMAL_FIELDS: return (int64_t)EEHerdHandle(static_cast<EeDataAnimalFields*>(reinterpret_cast<EEAnimal*>((uintptr_t)inA)));
     case EE_CP_HERD_ANIMAL_MEDIA: return (int64_t)EEHerdHandle(reinterpret_cast<EEAnimal*>((uintptr_t)inA)->mMedia);
-    case EE_CP_HERD_FLEE: theUnit->mUnitClass->Flee(theUnit);
+    case EE_CP_HERD_FLEE: ee_units_mv_flee(EEUnitClass::H(theUnit->mUnitClass), EEUnitClass::H(theUnit));
         return 0;
     case EE_CP_HERD_DAMAGE_FACTOR: io->f[0] = EEDamageFactor((long)v[0], (long)v[1]);
         return 0;
@@ -152,7 +152,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
         return 0;
     case EE_CP_HERD_POSITION: theUnit->GetPosition(*reinterpret_cast<GE3DPoint*>(io->f));
         return 0;
-    case EE_CP_HERD_DISTANCE: io->f[0] = theUnit->DistanceSquaredTo(EEHerdUnit(inB));
+    case EE_CP_HERD_DISTANCE: io->f[0] = ee_units_cu_distance_squared(&theUnit->mPhysicalModel.GetLocation().mMatrix, &EEHerdUnit(inB)->mPhysicalModel.GetLocation().mMatrix);
         return 0;
     case EE_CP_HERD_MAP_Z: io->f[0] = gWorld.mMap->mTerrainMesh.GetZ((long)v[0], (long)v[1]);
         return 0;

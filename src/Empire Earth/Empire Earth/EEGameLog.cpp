@@ -238,7 +238,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcClosestTile: return gWorld.mMap != NULL && gWorld.mMap->GetClosestTile((GE3DPoint*)a[0], (long*)a[1], (long*)a[2]) != NULL;
     case O::DcIsViewed: return B_PL->mViewedUnit == (EEUnit*)a[0];
     case O::DcActiveContains: return ee_units_group_contains(B_PL->mActiveGroup, (EEComplexUnit*)a[0]);
-    case O::DcCxKill: ((EEComplexUnit*)p)->Kill(0, 0, 0);
+    case O::DcCxKill: ee_units_unit_call(EE_UNITS_VC_KILL, (void*)(uintptr_t)p, 0, 0, 0, 0);
         break;
     case O::DcPlayerKillUnit: ee_rts_player_kill_unit(B_PL, static_cast<RTSUnit*>((EEUnit*)a[0]), false);
         break;

@@ -108,6 +108,18 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         EE_UNITS_ACT_R_AIR_TRAFFIC_TYPE => world_field!(cf, mAirTrafficType) as i64,
         EE_UNITS_ACT_R_CLEARANCE_GRANTED => b(world_field!(c, mIsClearanceGranted)),
         EE_UNITS_ACT_R_COMMANDABLE => b(u.commandable()),
+        // units round 20 (fork C): were the C++ host's
+        EE_UNITS_ACT_R_WORLD_CLEARING => b(world()?.clearing()),
+        EE_UNITS_ACT_R_IS_HUMAN => b(crate::units::player_kind::kind_of(u.player()?.handle())
+            == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
+        EE_UNITS_ACT_R_BUILD_QUEUE_EMPTY => b(u.complex_fields().mCitizenBuildQueue.mCount == 0),
+        // EEGetAttackFrameSet (cu_wheel.rs), as an unsigned long
+        EE_UNITS_ACT_R_ATTACK_FRAME_SET => i64::from(crate::units::cu_wheel::attack_frame_set(
+            world_field!(c, mIsSpecialAttack),
+            class.unit_type() as u32,
+            world_field!(stats()?, mCanFireOverWalls),
+            world_field!(c, mIsFiringHigh),
+        ) as u32),
         _ => return None,
     })
 }
