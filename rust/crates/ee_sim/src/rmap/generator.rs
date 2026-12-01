@@ -401,7 +401,6 @@ pub fn aoi_land(map: &mut Map) {
     }
     rot = rot.clamp(0, 3);
     if rot != 0 {
-        let n = (extent + 1) as usize;
         let mut rotated = vec![0u32; stride * stride];
         for x in 0..=extent {
             for y in 0..=extent {
@@ -1292,6 +1291,24 @@ mod tests {
         }
         // the channel between them is water
         assert_eq!(map.tiles.get(32, 32) & 0x7fff, 0);
+    }
+
+    #[test]
+    fn aoi_rotation_turns_the_channel() {
+        // rotation 1 (a quarter turn) moves the vertical channel to a horizontal one
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.aoi_opts = [0, 1, 1, 1, 0];
+        map.players = vec![
+            Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+            Player { position: Point::new(50.0, 30.0), index: 2, ..Player::default() },
+        ];
+        aoi_land(&mut map);
+        // the centre stays water
+        assert_eq!(map.tiles.get(32, 32) & 0x7fff, 0);
+        // a horizontal band through the middle is mostly water
+        let water: usize = (0..=64).filter(|&x| map.tiles.get(x, 32) & 0x7fff == 0).count();
+        assert!(water > 32, "rotation did not open a horizontal channel: {water}");
     }
 
     #[test]
