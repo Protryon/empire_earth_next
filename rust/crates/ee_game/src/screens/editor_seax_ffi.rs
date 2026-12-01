@@ -42,7 +42,7 @@ pub(crate) unsafe fn host(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, 
     }
     #[cfg(not(test))]
     // SAFETY: the op's operands
-    if let Some(r) = unsafe { crate::screens::editor_seax_native::native(op, p as usize, q as usize, i, f) } {
+    if let Some(r) = unsafe { crate::screens::editor_seax_native::native(op, p as usize, q as usize, t, i, f) } {
         return r;
     }
     if let Some(r) = crate::screens::editor_tech::seax(op, p as usize) {
@@ -158,9 +158,16 @@ impl SeaxHost for Seax {
         }
         #[cfg(not(test))]
         // SAFETY: the statement's operands
-        if let Some(r) =
-            unsafe { crate::screens::editor_seax_native::native(op, a.p, a.q, a.i.as_mut_ptr(), a.f.as_mut_ptr()) }
-        {
+        if let Some(r) = unsafe {
+            crate::screens::editor_seax_native::native(
+                op,
+                a.p,
+                a.q,
+                a.t.as_mut_ptr(),
+                a.i.as_mut_ptr(),
+                a.f.as_mut_ptr(),
+            )
+        } {
             return r;
         }
         if let Some(r) = crate::screens::editor_tech::seax(op, a.p) {
