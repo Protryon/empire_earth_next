@@ -136,7 +136,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_CIV_APPLY: return EEApplyCivilizationFile(sCivName, thePlayer);
     case EE_CP_PLAYER_CIV_STORE: thePlayer->mCivilizationFile = sCivName;
         return 0;
-    case EE_CP_PLAYER_SPACE_MAP: return gWorld.mMap->mTerrainMesh.GetIsSpaceMap() ? 1 : 0;
+    case EE_CP_PLAYER_SPACE_MAP: return gWorld.mMap->mTerrainMesh->GetIsSpaceMap() ? 1 : 0;
     case EE_CP_PLAYER_DEFER_RESTORE: return gDeferComputerPlayerRestore ? 1 : 0;
     case EE_CP_PLAYER_CAN_MOVE_ON: return ee_units_cls_can_move_on_terrain((theUnit->GetUnitClass()), theComplex != NULL ? theComplex->mStats : NULL, (int32_t)((long)v[0])) != 0 ? 1 : 0;
     case EE_CP_PLAYER_ADD_STRANDED: ee_units_lists_add(static_cast<EEPlayer*>(thePlayer)->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)theUnit);

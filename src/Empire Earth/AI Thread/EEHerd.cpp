@@ -154,7 +154,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
         return 0;
     case EE_CP_HERD_DISTANCE: io->f[0] = ee_units_cu_distance_squared(&theUnit->mPhysicalModel.GetLocation().mMatrix, &EEHerdUnit(inB)->mPhysicalModel.GetLocation().mMatrix);
         return 0;
-    case EE_CP_HERD_MAP_Z: io->f[0] = gWorld.mMap->mTerrainMesh.GetZ((long)v[0], (long)v[1]);
+    case EE_CP_HERD_MAP_Z: io->f[0] = gWorld.mMap->mTerrainMesh->GetZ((long)v[0], (long)v[1]);
         return 0;
     case EE_CP_HERD_MAP_SIZE: {
         io->v[0] = (int64_t)gMapWidth;

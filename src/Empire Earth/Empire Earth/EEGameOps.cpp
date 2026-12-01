@@ -192,7 +192,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::WorldCurrentPlayer: return P64(::gWorld.GetCurrentPlayer());
     case O::MapTile: return P64(::gWorld.mMap->GetTile((long)a[0], (long)a[1]));
     case O::TileUnits: return P64(((EEMapTile*)p)->mUnits);
-    case O::MeshValidTile: return ::gWorld.mMap->mTerrainMesh.GetIsValidTile((long)a[0], (long)a[1]);
+    case O::MeshValidTile: return ::gWorld.mMap->mTerrainMesh->GetIsValidTile((long)a[0], (long)a[1]);
     case O::ContagionHelper: return P64(::gWorld.GetContagionManager()->GetContagionHelper((long)a[0]));
     case O::ContagionCreate: return ::gWorld.GetContagionManager()->CreateContagionHelper((EEContagionFunctor*)p, (EECalamity*)a[0], (EEUnit*)a[1]);
     case O::ContagionDestroyVerify: ESVERIFY_AT(::gWorld.GetContagionManager()->DestroyContagionHelper((long)a[0]), a[1]);
@@ -320,7 +320,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::AeHas2: return gAEManager.HasAreaEffect2((long)a[0], (long)a[1], (long)a[2], (long)a[3]);
     case O::MapAreaOnMap: return ::gWorld.mMap->IsAreaOnMap((unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2]);
     case O::MapIsEdgeTile: return ::gWorld.GetMap()->IsEdgeTile((long)a[0], (long)a[1]);
-    case O::MeshIsSpaceMap: return ::gWorld.mMap->mTerrainMesh.GetIsSpaceMap();
+    case O::MeshIsSpaceMap: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceMap();
     case O::ContinentOfTile: return gContinentManager.GetContinent(EETileCoordinate((long)a[0], (long)a[1]), kAIPathNonSpace);
     case O::FileOpenRead: ((FSFileSpec*)p)->Open(kFileAccessRead);
         break;
@@ -358,8 +358,8 @@ extern "C" double ee_gamecpp_f(EeGameCpp inOp, uintptr_t p, const int64_t* a, co
     case O::CxMaxVelocity: return CX->GetMaxVelocity();
     case O::UcHeightAt: return ee_units_ucn_height_at(EEUnitClass::H(UC), EEUnitClass::H(((EEComplexUnit*)a[0])), (PT(1)).mX, (PT(1)).mY, (PT(1)).mZ);
     case O::TileHeight: return ((EEMapTile*)p)->mHeight;
-    case O::MeshZ: return ::gWorld.mMap->mTerrainMesh.GetMeshZ(f[0], f[1]);
-    case O::MeshGetZ: return ::gWorld.mMap->mTerrainMesh.GetZ((long)a[0], (long)a[1]);
+    case O::MeshZ: return ::gWorld.mMap->mTerrainMesh->GetMeshZ(f[0], f[1]);
+    case O::MeshGetZ: return ::gWorld.mMap->mTerrainMesh->GetZ((long)a[0], (long)a[1]);
     case O::PhysGetRandom: return gPhysics->GetRandom();
     case O::PhysRandomRange: return gPhysics->GetRandom(f[0], f[1]);
     case O::AeRadius: return ee_screens_ae_radius((uintptr_t)((EEAreaEffect*)p));

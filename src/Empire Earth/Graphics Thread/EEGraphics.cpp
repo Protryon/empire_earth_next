@@ -206,9 +206,9 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::RtTargetPixelFormat: return gRasterizer->GetRenderTarget((unsigned long)a[0])->GetPixelFormat();
     case O::RtTargetPixelDepth: return gRasterizer->GetRenderTarget((unsigned long)a[0])->GetPixelDepth();
     case O::RtCreateSurface: return gRasterizer->GetScreen((unsigned long)a[2])->CreateSurface(*(GESurfaceDescription*)a[0], (GESurface**)a[1]);
-    case O::RtMeshFrontPlane: *(GE3DPlane*)a[0] = gWorld.mMap->mTerrainMesh.GetFrontPlane();
+    case O::RtMeshFrontPlane: *(GE3DPlane*)a[0] = gWorld.mMap->mTerrainMesh->GetFrontPlane();
         break;
-    case O::RtMeshLeftPlane: *(GE3DPlane*)a[0] = gWorld.mMap->mTerrainMesh.GetLeftPlane();
+    case O::RtMeshLeftPlane: *(GE3DPlane*)a[0] = gWorld.mMap->mTerrainMesh->GetLeftPlane();
         break;
     case O::RtWorldLine: *(GE3DLine*)a[0] = gWorld.mLine;
         break;
@@ -597,7 +597,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoGobjModel: return RO_P64(RO_GOBJ->mModels[a[0]]);
     case O::RoGobjTexture: return RO_P64(RO_GOBJ->mTextures[a[0]]);
     case O::RoGobjShadowTexture: return RO_P64(RO_GOBJ->mShadowTexture);
-    case O::RoMeshWaterTile: return gWorld.mMap->mTerrainMesh.GetIsWaterTile((long)a[0], (long)a[1]);
+    case O::RoMeshWaterTile: return gWorld.mMap->mTerrainMesh->GetIsWaterTile((long)a[0], (long)a[1]);
     case O::RoModelInView: return GEPhysicalModel((GEModel*)p, *(const GETransformation*)a[0], f[0]).Intersects(gViewport, gOrthographicView);
     // the picker, the selection, the ambient sounds
     case O::RoPickerAdd: ee_gamecpp_picker_add_unit(&gUnitPicker, RO_UN, reinterpret_cast<const float*>((const GETransformation*)a[0]), f[0]);
@@ -625,7 +625,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoAmbientUpdate: gAmbientSoundManager.Update();
         break;
     // the terrain, the viewport, the rasterizer
-    case O::RoMeshSetCliffTextures: gWorld.mMap->mTerrainMesh.SetSpaceCliffTextures(gU4E8EF0);
+    case O::RoMeshSetCliffTextures: gWorld.mMap->mTerrainMesh->SetSpaceCliffTextures(gU4E8EF0);
         break;
     case O::RoCliffTexturesCount: return (int64_t)gU4E8EF0.size();
     case O::RoCliffTexturesPush: gU4E8EF0.push_back(RO_TEX);
@@ -775,7 +775,6 @@ void GetScreenPoint(const GE3DPoint& inPoint, GE2DPoint& outPoint)
 // ------------------------------------------------------------------------- round 10, lane A: this file's C++ (gamecpp ro_units.rs)
 
 int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEDataTextFile.cpp
-static_assert(sizeof(RTSColoredRectangle) == 5 * sizeof(long) + 4 * sizeof(float) && sizeof(RTSMapTileRun) == 4 * sizeof(long), "ro_views.rs ColoredRectangle, grid runs");
 
 #define RU_P64(x) ((int64_t)(intptr_t)(x))
 #define RU_TEXT ((GEText*)p)
@@ -866,18 +865,9 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::GsShadowModel: return RU_P64(((EEGraphicObject*)p)->mShadowModel);
     case O::GsShadowTexture: return RU_P64(((EEGraphicObject*)p)->mShadowTexture);
     // the terrain
-    case O::TeMapGridRuns: return (*(const RTSMapTileRun**)a[0] = gWorld.mMap->mU1955DC.data(), (int64_t)gWorld.mMap->mU1955DC.size());
     case O::TeDraw3DLine: gRasterizer->Draw3DLine(gU529050[a[0]].mPoints, gU529050[a[0]].mTexture, gU529050[a[0]].mWidth, gScreenIndex, false);
         break;
     // the snapshot
-    case O::SnMapColoredCount: return (int64_t)RU_MAP->mColoredRectangles.size();
-    case O::SnMapColoredAt: return RU_P64(&RU_MAP->mColoredRectangles[a[0]]);
-    case O::SnMapColoredLock: RU_MAP->mCriticalSectionForColoredRectangles->Enter();
-        break;
-    case O::SnMapColoredUnlock: RU_MAP->mCriticalSectionForColoredRectangles->Leave();
-        break;
-    case O::SnMapColoredErase: RU_MAP->GetColoredRectangles().erase(RU_MAP->GetColoredRectangles().begin() + a[0]);
-        break;
     case O::SnEditorPresent: return gUIManager->GetScenarioEditorForm() != NULL;
     case O::SnBrushRectangle: *(GERectangle*)a[0] = gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mRectangle;
         break;
@@ -1220,11 +1210,11 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxTileTerrainType: return ((EEMapTile*)p)->mTerrainType;
     case O::FxLandRipple: return P64(EEGraphicEffect::Get(kGraphicEffectLandRipple));
     case O::FxWorldPlacedEffect: return gWorld.GetEffectManager()->CreatePlacedEffect(FXPT(0), (EEGraphicEffect*)a[1], NULL);
-    case O::FxTerrainColor: *(GEColor*)a[2] = EETerrainTable::Get(gWorld.mMap->mTerrainMesh.GetTextureSetID((unsigned long)a[0], (unsigned long)a[1]))->mColor;
+    case O::FxTerrainColor: *(GEColor*)a[2] = EETerrainTable::Get(gWorld.mMap->mTerrainMesh->GetTextureSetID((unsigned long)a[0], (unsigned long)a[1]))->mColor;
         break;
     case O::FxVertexColor: *(GEColor*)a[3] = gWorld.mMap->GetVertexColor((long)a[0], (long)a[1], (long)a[2]);
         break;
-    case O::FxVertexNormal: *(GEVector*)a[2] = *gWorld.mMap->mTerrainMesh.GetVertexNormal((unsigned long)a[0], (unsigned long)a[1]);
+    case O::FxVertexNormal: *(GEVector*)a[2] = *gWorld.mMap->mTerrainMesh->GetVertexNormal((unsigned long)a[0], (unsigned long)a[1]);
         break;
     // the sounds
     case O::FxComputeSound: EEComputeSoundParameters(f[0], FXPT(0), *(float*)a[1], *(float*)a[2], *(float*)a[3], f[1]);
@@ -1278,9 +1268,9 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxGroupHasType: return ee_units_group_get((EESelectedGroup*)p, 1, (long)(unsigned long)a[0]) != 0;
     case O::FxGroupUnit: return P64(static_cast<EEComplexUnit*>(ee_units_group_unit(((EESelectedGroup*)p), (unsigned long)a[0])));
     case O::FxGroupNumUnits: return ee_units_group_len((EESelectedGroup*)p);
-    case O::FxVisibleBottomLeft: gWorld.GetMap()->mTerrainMesh.GetTerrainVisibleBottomLeftIndices(*(unsigned long*)a[0], *(unsigned long*)a[1]);
+    case O::FxVisibleBottomLeft: gWorld.GetMap()->mTerrainMesh->GetTerrainVisibleBottomLeftIndices(*(unsigned long*)a[0], *(unsigned long*)a[1]);
         break;
-    case O::FxVisibleDimensions: gWorld.GetMap()->mTerrainMesh.GetTerrainVisibleTileDimensions(*(unsigned long*)a[0], *(unsigned long*)a[1]);
+    case O::FxVisibleDimensions: gWorld.GetMap()->mTerrainMesh->GetTerrainVisibleTileDimensions(*(unsigned long*)a[0], *(unsigned long*)a[1]);
         break;
     // the models, their tag points, the weapon point
     case O::FxTagPoints: return P64(((EEModel*)p)->GetTagPoints((unsigned long)a[0], (long)a[1]));
@@ -1403,7 +1393,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FwUnitDamaged: ee_units_st_unit_damaged(EEUnitClass::H((((EEUnit*)p)->mUnitClass)), EEUnitClass::H((((EEUnit*)p)->mComplexUnit)));
         break;
-    case O::FwMapEffectRegions: return P64(((EEMap*)p)->mEffectRegions);
     case O::FwViewport: return P64(&gViewport);
     case O::FwScreen: return (uint32_t)(a[0] != 0 ? gGamePreferences.mSettings.GetScreenID() : gScreenIndex);
     // the answers of the 3D and 2D kinds
@@ -1412,7 +1401,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FwTileBlocked: return gWorld.IsTileBlocked((int32_t)a[0], (int32_t)a[1]);
     case O::FwAreaEffect: return gAEManager.HasEffect((int32_t)a[0], f[0], f[1], (uint32_t)a[1], false, &((EEComplexUnit*)p)->mAreaEffects);
-    case O::FwGlowRows: return (uint32_t)gWorld.GetMap()->mTerrainMesh.GetNumVisibleTileRows();
+    case O::FwGlowRows: return (uint32_t)gWorld.GetMap()->mTerrainMesh->GetNumVisibleTileRows();
     // the manager's world, the memory files, the effects' file
     case O::FwManagerRust: return P64(gWorld.mEffectManager != NULL ? gWorld.mEffectManager->mRust : (EeGfxEffectManager*)NULL);
     case O::FwMemoryNew: return P64(static_cast<FSFile*>(new FSMemoryFile));
@@ -1443,7 +1432,7 @@ double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwTickTime: return gPhysics->GetTickTime();
     case O::FwWorldSpeed: return gWorld.GetGameSpeed();
     case O::FwGameClock: return gPhysics->GetGameClock();
-    case O::FwMeshGetZ: return ((EEMap*)p)->mTerrainMesh.GetZ((int32_t)a[0], (int32_t)a[1]);
+    case O::FwMeshGetZ: return ((EEMap*)p)->mTerrainMesh->GetZ((int32_t)a[0], (int32_t)a[1]);
     case O::MpViewHalfWidth: return gViewport.GetHalfWidth();
     case O::MpViewXCenter: return gViewport.GetXCenter();
     case O::MpViewYCenter: return gViewport.GetYCenter();

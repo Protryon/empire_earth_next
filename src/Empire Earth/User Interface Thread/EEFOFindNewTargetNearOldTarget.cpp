@@ -379,8 +379,8 @@ extern "C" int32_t ee_units_uu_host_raised_corners(uint64_t inMap, int32_t inX, 
 {
     return (int32_t)((EEMap*)(uintptr_t)inMap)->GetNumRaisedCorners(inX, inY);
 }
-extern "C" float ee_units_uu_host_mesh_z(uint64_t inMap, int32_t inX, int32_t inY) { return ((EEMap*)(uintptr_t)inMap)->mTerrainMesh.GetZ(inX, inY); }
-extern "C" float ee_units_uu_host_mesh_ground(float inX, float inY) { return ::gWorld.GetMap()->mTerrainMesh.GetMeshZ(inX, inY); }
+extern "C" float ee_units_uu_host_mesh_z(uint64_t inMap, int32_t inX, int32_t inY) { return ((EEMap*)(uintptr_t)inMap)->mTerrainMesh->GetZ(inX, inY); }
+extern "C" float ee_units_uu_host_mesh_ground(float inX, float inY) { return ::gWorld.GetMap()->mTerrainMesh->GetMeshZ(inX, inY); }
 
 extern "C" uint8_t ee_units_uu_host_passable_by(uint64_t inUnit, uint64_t inBy)
 {
@@ -441,8 +441,8 @@ extern "C" uint8_t ee_units_uu_host_tile_test(int32_t inWhich, uint64_t inTile, 
     switch (inWhich) {
     case 0: return ::gWorld.mMap->IsTileFlat(inX, inY);
     case 1: return UUTile(inTile)->IsVisibleTo((EEPlayer*)(uintptr_t)inPlayer);
-    case 2: return ::gWorld.mMap->mTerrainMesh.GetIsValidTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
-    case 3: return ::gWorld.mMap->mTerrainMesh.GetIsSpaceTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
+    case 2: return ::gWorld.mMap->mTerrainMesh->GetIsValidTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
+    case 3: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
     }
     return 0;
 }

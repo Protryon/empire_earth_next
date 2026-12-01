@@ -13,6 +13,7 @@ use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
+use ee_render::ge::tmobj::{ee_ge_tm_is_space_tile, ee_ge_tm_is_valid, ee_ge_tm_load, ee_ge_tm_save};
 use ee_sim::units::map_save::{
     ee_units_map_load, ee_units_map_save, EE_UNITS_MAP_SAVE_CLIFF_VALID, EE_UNITS_MAP_SAVE_CREATE,
     EE_UNITS_MAP_SAVE_FINISH, EE_UNITS_MAP_SAVE_FIRST_CLIFF, EE_UNITS_MAP_SAVE_LOAD_TILE, EE_UNITS_MAP_SAVE_MESH_LOAD,
@@ -21,6 +22,8 @@ use ee_sim::units::map_save::{
     EE_UNITS_MAP_SAVE_TERRAIN_TYPE, EE_UNITS_MAP_SAVE_TILE_SAVE, EE_UNITS_MAP_SAVE_VALID,
 };
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
+
+use super::rast::mesh_of;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 use crate::sight_capture::{ee_app_sight_enter, ee_app_sight_leave, EE_APP_SIGHT_CIRCLE};
@@ -31,7 +34,7 @@ use super::map::{
     ee_gamecpp_map_save_tile, ee_gamecpp_map_screen_line, ee_gamecpp_map_set_terrain_type, ee_gamecpp_map_sight,
     ee_gamecpp_map_sight_record,
 };
-use super::{cptr, h, hp, pa, ptr, O, P};
+use super::{cptr, h, hp, ptr, O, P};
 
 /// The MAPC kinds (tools/sim_capture.py reads them as numbers).
 const MX_MAPC_UPDATE_CLIFFS: u32 = 1;
@@ -367,22 +370,27 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
             unsafe { *(*o).mTiles.add(at as usize) = tile as *mut ee_sim::world::unit_fields::EeCxxRtsTile };
             0
         }
-        EE_UNITS_MAP_SAVE_MESH_LOAD => h(O::MxMeshLoad, map, &[c.major as i64, c.minor as i64, pa(c.file)]) as i32,
-        EE_UNITS_MAP_SAVE_MESH_SAVE => h(O::MxMeshSave, map, &[pa(c.file)]) as i32,
+        // SAFETY (both): the map's mesh and the open file
+        EE_UNITS_MAP_SAVE_MESH_LOAD => unsafe { ee_ge_tm_load(mesh_of(map) as *mut _, c.file as *mut c_void) as i32 },
+        EE_UNITS_MAP_SAVE_MESH_SAVE => unsafe { ee_ge_tm_save(mesh_of(map), c.file as *mut c_void) as i32 },
         EE_UNITS_MAP_SAVE_TILE_SAVE => ee_gamecpp_map_save_tile(e, file, x, y),
         EE_UNITS_MAP_SAVE_PICK_DEFAULT => ee_gamecpp_map_pick_default(e, &mut c.default, io.b),
         EE_UNITS_MAP_SAVE_VALID => {
-            io.i = (h(O::MpValidTile, ee, &[x as i64, y as i64]) != 0) as i64;
+            // SAFETY: the map's mesh
+            io.i = unsafe { ee_ge_tm_is_valid(mesh_of(ee), x as c_ulong, y as c_ulong, true) } as i64;
             0
         }
         EE_UNITS_MAP_SAVE_TERRAIN_TYPE => ee_gamecpp_map_save_terrain_type(e, &mut c.terrain, x, y, io),
         EE_UNITS_MAP_SAVE_SPACE => {
-            io.i = (h(O::MxSpaceTile, ee, &[x as i64, y as i64]) != 0) as i64;
+            // SAFETY: the map's mesh
+            io.i = unsafe { ee_ge_tm_is_space_tile(mesh_of(ee), x as c_ulong, y as c_ulong) } as i64;
             0
         }
         EE_UNITS_MAP_SAVE_SET_TYPE => ee_gamecpp_map_set_terrain_type(e, x, y, (io.i >> 32) as c_long),
         EE_UNITS_MAP_SAVE_TERRAIN_LOAD => {
-            h(O::MxTerrainLoadInto, c.terrain, &[pa(ee)]);
+            // SAFETY: the live map's record
+            let mesh = unsafe { (*crate::rts::map::objects_of(ee)).mTerrainMesh };
+            super::db_media::ee_gamecpp_db_terrain_mesh(c.terrain as *mut c_void, mesh.cast(), true);
             0
         }
         EE_UNITS_MAP_SAVE_SET_DEFAULT => ee_gamecpp_map_save_set_default(e, c.default, x, y),

@@ -185,7 +185,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::EaForgetSound: B_SND->mSound = NULL;
         break;
-    case O::EaVisibleTiles: return gWorld.mMap->mTerrainMesh.GetNumVisibleTiles();
+    case O::EaVisibleTiles: return gWorld.mMap->mTerrainMesh->GetNumVisibleTiles();
     case O::EaFileOpen: B_FILE->Open(kFileAccessRead);
         break;
     case O::EaSeed: B_AM->mRandom.SetSeed(TMGetTime());
@@ -274,8 +274,8 @@ double EECore11OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     switch (inOp) {
     case O::EaRandom: return B_AM->Random();
     case O::EaTimeOfDay: return gWorld.GetTimeOfDay();
-    case O::EaVisibleWater: return gWorld.mMap->mTerrainMesh.GetVisibleWaterTilePercentage();
-    case O::EaVisibleSpace: return gWorld.mMap->mTerrainMesh.GetVisibleSpaceTilePercentage();
+    case O::EaVisibleWater: return gWorld.mMap->mTerrainMesh->GetVisibleWaterTilePercentage();
+    case O::EaVisibleSpace: return gWorld.mMap->mTerrainMesh->GetVisibleSpaceTilePercentage();
     case O::EmReverbGain: return ((EEMusicObject*)p)->GetReverbGain();
     case O::EmReverbHighFreqRatio: return ((EEMusicObject*)p)->GetReverbHighFreqRTRatio();
     case O::EmReverbMix: return ((EEMusicObject*)p)->GetReverbMix();

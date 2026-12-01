@@ -7,6 +7,7 @@
 use std::mem::ManuallyDrop;
 use std::ptr::null_mut;
 
+use super::map_fields::{EeMapColoredRectangle, EeMapColoredRectangleArray, EeMapTileRun, EeMapTileRunArray};
 use super::unit_fields::*;
 
 /// An array member's parts.
@@ -109,6 +110,8 @@ raw_array!(EeUnitsLongArray, std::os::raw::c_long);
 raw_array!(EeUnitsTileArray, EeUnitsTilePoint);
 raw_array!(EeUnitsUnitArray, *mut EeCxxUnit);
 raw_array!(EeUnitsIgnoredArray, EeUnitsIgnoredTarget);
+raw_array!(EeMapColoredRectangleArray, EeMapColoredRectangle);
+raw_array!(EeMapTileRunArray, EeMapTileRun);
 
 /// The constructor's: every array zeroed.
 pub fn init(f: &mut EeUnitsComplexUnitFields) {

@@ -247,9 +247,9 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
         return 0;
     case EE_SCREENS_SELTX_TERRAIN: return H(EETerrainTable::Get((unsigned long)a[0]));
     case EE_SCREENS_SELTX_TERRAIN_NAME_ID: return EETerrainTable::Get((unsigned long)a[0])->mNameID;
-    case EE_SCREENS_SELTX_TERRAIN_LOAD: R(p)->Load(gWorld.mMap->mTerrainMesh);
+    case EE_SCREENS_SELTX_TERRAIN_LOAD: R(p)->Load(*gWorld.mMap->mTerrainMesh);
         return 0;
-    case EE_SCREENS_SELTX_TERRAIN_UNLOAD: R(p)->Unload(gWorld.mMap->mTerrainMesh);
+    case EE_SCREENS_SELTX_TERRAIN_UNLOAD: R(p)->Unload(*gWorld.mMap->mTerrainMesh);
         return 0;
     case EE_SCREENS_SELTX_TERRAIN_CLASSES: return (int64_t)R(p)->GetNumUnitClasses();
     case EE_SCREENS_SELTX_TERRAIN_CLASS: return (int64_t)R(p)->GetUnitClass((unsigned long)a[0]);
