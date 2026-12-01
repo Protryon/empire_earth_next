@@ -101,6 +101,20 @@ mod sys {
         );
         #[link_name = "ee_screens_aem_create"]
         pub(super) fn screens_aem_create(manager: usize, index: u64, unit: usize) -> usize;
+        /// the camera's units cleared (gamecpp camera_io.rs), a doppelganger's minimap dot (gamecpp minimap.rs)
+        #[link_name = "ee_screenscpp_camera_clear_unit_a"]
+        pub(super) fn screenscpp_camera_clear_unit_a();
+        #[link_name = "ee_screenscpp_camera_clear_unit_b"]
+        pub(super) fn screenscpp_camera_clear_unit_b();
+        #[link_name = "ee_gamecpp_minimap_doppelganger"]
+        pub(super) fn gamecpp_minimap_doppelganger(
+            mm: *mut c_void,
+            d: *mut c_void,
+            x: c_long,
+            y: c_long,
+            wall: bool,
+            add: bool,
+        );
         /// the game's globals (ee_game gamecpp globals.rs, global_objects.rs: the C++ symbols)
         #[cfg_attr(windows, link_name = "?gFreeCamera@@3_NA")]
         #[cfg_attr(not(windows), link_name = "gFreeCamera")]
@@ -621,6 +635,29 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
             EE_UNITS_CU_GOAL_CHECKSUM => {
                 goal_call(rg::EE_UNITS_GOAL_CHECKSUM, queued(unit, b, c), 0, 0) as c_long as i64
             }
+            // the sight can move: mPlayer != NULL && mPlayer->mSaveVisMap && GetLineOfSight() > 0 && gSightUpdatesEnabled
+            EE_UNITS_CU_SIGHT_READY => {
+                use crate::units::unit_geom::{line_of_sight, with_unit};
+                let ready = with_unit(unit, |u| u.player().is_some_and(|p| p.save_vis_map()) && line_of_sight(u) > 0.0);
+                i64::from(ready == Some(true) && sight_updates() != 0)
+            }
+            // EEMoveSightCircle(f[0], f[1] -> f[2], f[3], GetLineOfSight(), mPlayer) (kSightCircleMove, 4)
+            EE_UNITS_CU_MOVE_SIGHT_CIRCLE => {
+                use crate::units::unit_geom::{line_of_sight, with_unit};
+                let radius = with_unit(unit, line_of_sight).unwrap_or(0.0);
+                let (world, player) =
+                    (crate::world::layout::layout().world_address, (*rts(unit)).mPlayer as usize as u64);
+                crate::units::tile_sight_host::ee_units_tile_sight_circle(
+                    world, 14, 4, f[0], f[1], f[2], f[3], radius, player,
+                );
+                0
+            }
+            // the gate class's IsSidePart(this): the last part with one before it, or the one before the last
+            EE_UNITS_CU_GATE_IS_SIDE_PART => {
+                let (next, previous) = ((*cx(unit)).mNextPart as u64, (*cx(unit)).mPreviousPart as u64);
+                let middle = next != 0 && (*cx(next)).mNextPart.is_null() && previous != 0;
+                i64::from((next == 0 && previous != 0) || middle)
+            }
             // the game's globals and the game's exports on them
             EE_UNITS_CU_FREE_CAMERA => free_camera(),
             EE_UNITS_CU_S_MINIMAP_SHOW | EE_UNITS_CU_MINIMAP_REMOVE => {
@@ -688,6 +725,27 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 let list = std::ptr::addr_of_mut!((*cx(complex)).mAffectingAreaEffects);
                 let v = a as usize as *mut c_long;
                 sys::screens_ael_apply_modifiers(list.cast(), 1, v, v.add(1), p(complex));
+                0
+            }
+            // gDoppelgangerManager.GetDoppelganger(tile a, this, mPlayer->mPlayerID) != NULL (dm_body.rs)
+            EE_UNITS_EU_HAS_DOPPELGANGER => {
+                use crate::units::unit_geom::with_unit;
+                let id = with_unit(unit, |u| u.player().map_or(0, |p| p.id() as c_long)).unwrap_or(0);
+                let d = crate::units::dm_body::game::ee_units_dm_body(
+                    crate::units::dm_body::EE_UNITS_DM_DO_GET,
+                    p(a),
+                    unit as i64,
+                    id as i64,
+                    0,
+                );
+                i64::from(d != 0)
+            }
+            EE_UNITS_EU_CLEAR_CAMERA_UNIT => {
+                sys::screenscpp_camera_clear_unit_a();
+                0
+            }
+            EE_UNITS_EU_CLEAR_CAMERA_UNIT_B => {
+                sys::screenscpp_camera_clear_unit_b();
                 0
             }
             EE_UNITS_EU_MINIMAP_MOVE => {
@@ -800,7 +858,7 @@ pub(crate) unsafe fn dop(op: i32, unit: u64, b: i64) -> Option<i64> {
 ///
 /// # Safety
 /// As the host's: live objects.
-pub(crate) unsafe fn dm(op: i32, a: u64, b: i64) -> Option<i64> {
+pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dm_body::*;
     // SAFETY: the host's contract
     unsafe {
@@ -811,6 +869,18 @@ pub(crate) unsafe fn dm(op: i32, a: u64, b: i64) -> Option<i64> {
             }
             EE_UNITS_DM_TILE_REMOVE => {
                 sys::gamecpp_tile_remove_image(p(a), p(b as u64));
+                0
+            }
+            // the doppelganger's minimap dot: added at unit b's tile (a wall's when c), removed at (b, c)
+            EE_UNITS_DM_MINIMAP_ADD => {
+                let u = b as u64;
+                let (x, y) = ((*rts(u)).mTileX, (*rts(u)).mTileY);
+                sys::gamecpp_minimap_doppelganger(minimap(), p(a), x, y, c != 0, true);
+                0
+            }
+            EE_UNITS_DM_MINIMAP_REMOVE | EE_UNITS_DM_MINIMAP_REMOVE_WALL => {
+                let wall = op == EE_UNITS_DM_MINIMAP_REMOVE_WALL;
+                sys::gamecpp_minimap_doppelganger(minimap(), p(a), b as c_long, c as c_long, wall, false);
                 0
             }
             EE_UNITS_DM_IS_SEEN_BY => i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b as u64, true)),
