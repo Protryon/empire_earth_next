@@ -5516,6 +5516,13 @@ constexpr static const uint32_t EE_SCREENS_SEPX_HIDE = 172;
 
 constexpr static const uint32_t EE_SCREENS_SEPX_ADD_CONTROL = 173;
 
+/// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
+constexpr static const uint32_t EE_SCREENS_SHELL_TRISTATE = 16;
+
+constexpr static const uint32_t EE_SCREENS_SHELL_COMBO = 17;
+
+constexpr static const uint32_t EE_SCREENS_SHELL_LIST = 18;
+
 /// `gCivilizationManager.GetNumCivilizations()`, civilization i0's `mNameID`, its `mFileName` (out).
 constexpr static const uint32_t EE_SCREENS_SEPX_CIV_COUNT = 200;
 
@@ -6329,8 +6336,8 @@ constexpr static const uint32_t EE_SCREENS_SEMPX_TERRAIN_ID = 2;
 
 constexpr static const uint32_t EE_SCREENS_SEMPX_TERRAIN_NAME = 3;
 
-/// `EERMGetNumberOfGenerators()`, `SeplLinePush(EERMGetGeneratorDisplayName(i0))`; the rules' map sizes' count, size
-/// i0's name into `gSefxText`; `SeplLinePush(gSefxText)`.
+/// `EERMGetNumberOfGenerators()`, `ee_screens_sepl_line_push(EERMGetGeneratorDisplayName(i0))`; the rules' map sizes' count, size
+/// i0's name into `gSefxText`; `ee_screens_sepl_line_push(gSefxText)`.
 constexpr static const uint32_t EE_SCREENS_SEMPX_GENERATORS = 4;
 
 constexpr static const uint32_t EE_SCREENS_SEMPX_PUSH_GENERATOR = 5;
@@ -16719,6 +16726,12 @@ void ee_screens_seia_answer(void *p,
 /// false) or the import.
 long ee_screens_seia_event(void *form,
                            bool import_text);
+
+/// A line for the next combo box made with the pending lines (the map tab's host; was `SeplLinePush`).
+///
+/// # Safety
+/// `text` is NULL or a NUL-terminated text.
+void ee_screens_sepl_line_push(const char *text);
 
 /// `EESEDiplomacyShow` (the shell's `gEEUIShellDiplomacyShow`, ee/EEUIShell.h): `button`'s bitmaps and help for
 /// `state`.

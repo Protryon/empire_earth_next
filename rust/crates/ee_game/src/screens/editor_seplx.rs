@@ -709,7 +709,7 @@ fn sepx_statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) ->
     if let Some(r) = record(op, i, f) {
         return r;
     }
-    if let Some(r) = lists(op, p, i) {
+    if let Some(r) = lists(op, p, i).or_else(|| crate::screens::editor_shells::sepx(op, p, i, f)) {
         return r;
     }
     let p = p.map(|v| v as *mut core::ffi::c_void);

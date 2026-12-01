@@ -37,7 +37,6 @@ mod sys {
 
     extern "C" {
         pub fn ee_screenscpp_seobx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_setsx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seetx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seet(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_sect(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
@@ -421,7 +420,7 @@ struct GeFontHead {
 }
 
 /// `font->GetHeight()`.
-fn font_height(font: *mut c_void) -> c_long {
+pub(crate) fn font_height(font: *mut c_void) -> c_long {
     if font.is_null() {
         return 0;
     }
@@ -523,7 +522,7 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SETSX_WAS_UI_HIDDEN => {
                 return (calls::sefm_get(editor(), EE_SCREENS_SEFM_WAS_UI_HIDDEN) != 0) as i32;
             }
-            _ => return cpp(sys::ee_screenscpp_setsx, op, p, i, f),
+            _ => return crate::screens::editor_shells::setsx(op, p, i, f).unwrap_or(0),
         }
     }
     0
