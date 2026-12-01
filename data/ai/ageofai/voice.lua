@@ -180,6 +180,9 @@ function M.step(view, memory)
                 if mem > 0 and #v.history > 0 then
                     prompt = "Recent chat:\n" .. table.concat(v.history, "\n") .. "\n" .. prompt
                 end
+                if S.llm_log then
+                    print(string.format("voice: ask %s", prompt))
+                end
                 v.seq = ai.llm(prompt, system_prompt(memory)) or v.seq
                 if v.seq ~= nil and v.seq ~= 0 then
                     v.pending_human = tostring(text)
@@ -344,6 +347,9 @@ function M.say(memory, situation)
             " Say one short in-character line, at most 20 words, no quotes and no stage directions."
         local seq = ai.llm(prompt, system_prompt(memory))
         if seq ~= nil and seq ~= 0 then
+            if S.llm_log then
+                print(string.format("voice: ask %s", prompt))
+            end
             PENDING[memory] = {seq = seq, situation = situation, t = now}
             return true
         end
