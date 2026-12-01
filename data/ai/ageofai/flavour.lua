@@ -65,6 +65,9 @@ local function players(memory, f, now)
             local was = f.alive[p.id]
             if was == true and not alive and not p.me then
                 say(memory, f, p.ally and "ally_defeated" or "enemy_defeated", now)
+                if not p.ally and memory.persona ~= nil then
+                    memory.persona.conquests = (memory.persona.conquests or 0) + 1
+                end
             end
             f.alive[p.id] = alive
         end

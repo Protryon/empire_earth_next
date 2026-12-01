@@ -378,7 +378,7 @@ function M.step(memory, view)
         if ai ~= nil and ai.name ~= nil and e.name ~= nil then
             local shown = e.name
             if type(e.title) == "function" then
-                local t = e.title((view.epoch or 0) + 1)
+                local t = e.title((view.epoch or 0) + 1, memory.persona.conquests or 0, memory.persona.conquered or 0)
                 if type(t) == "string" and t ~= "" then
                     shown = t .. " " .. tostring(e.name)
                 end
@@ -406,7 +406,7 @@ function M.step(memory, view)
     end
     local e = M.get(id)
     if type(e.title) == "function" and ai ~= nil and ai.name ~= nil then
-        local t = e.title((view.epoch or 0) + 1)
+        local t = e.title((view.epoch or 0) + 1, memory.persona.conquests or 0, memory.persona.conquered or 0)
         if type(t) == "string" and t ~= "" then
             local shown = t .. " " .. tostring(e.name or id)
             if #shown > 40 then
@@ -416,6 +416,17 @@ function M.step(memory, view)
                 memory.persona.fullname = shown
                 ai.name(shown)
                 print(string.format("persona p%d title %s", (ai.me ~= nil and ai.me() or 0), t))
+                local list = M.lines(id, "title")
+                if list ~= nil and #list > 0 then
+                    local k = 1
+                    if ai ~= nil and ai.random ~= nil then k = ai.random(1, #list) end
+                    local text = list[k]
+                    if ai ~= nil and ai.say ~= nil then
+                        ai.say(text)
+                    else
+                        print(string.format("persona: %s", text))
+                    end
+                end
             end
         end
     end

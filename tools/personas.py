@@ -441,8 +441,8 @@ def title_lua(text):
     no = text[colon + 1:].strip()
     cond = cond.replace("epoch.middle", "6").replace("epoch.dark", "5").replace("epoch.industrial", "9")
     cond = re.sub(r"\bepoch\b", "e", cond)
-    cond = re.sub(r"\bconquests\b", "0", cond)
-    cond = re.sub(r"\bconquered\b", "0", cond)
+    cond = re.sub(r"\bconquests\b", "c", cond)
+    cond = re.sub(r"\bconquered\b", "q", cond)
     y = title_lua(yes)
     n = title_lua(no)
     if y is None or n is None:
@@ -624,7 +624,7 @@ def render(personalities):
         out.append("            leanings = {%s}," % leanings)
         out.append("            character = %s," % lua_string(p["character"]))
         if p.get("title"):
-            out.append("            title = function(e) return %s end," % p["title"])
+            out.append("            title = function(e, c, q) return %s end," % p["title"])
         if p.get("civ"):
             out.append("            civ = %s," % lua_string(p["civ"]))
         if p.get("color") is not None:

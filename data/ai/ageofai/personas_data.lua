@@ -21,7 +21,7 @@ return {
             traits = {aggression = 20, loyalty = 70, pride = 50, greed = 40, forgiveness = 60, caution = 90},
             leanings = {air = 40, navy = 50, anti_air = 80, pressure = 35, defences = 85, spread = 30},
             character = "A careful master builder who trusts stone walls more than people; calm, practical, slow to anger, proud of every tower.",
-            title = function(e) return ((e < 6) and "Master Builder" or ((e < 9) and "Grand Architect" or "Chief Engineer")) end,
+            title = function(e, c, q) return ((e < 6) and "Master Builder" or ((e < 9) and "Grand Architect" or "Chief Engineer")) end,
             civ = "Walled Cities",
             color = {230, 120, 40},
             lines = {
@@ -168,7 +168,7 @@ return {
             traits = {aggression = 85, loyalty = 35, pride = 80, greed = 30, forgiveness = 15, caution = 25},
             leanings = {air = 35, navy = 30, anti_air = 30, pressure = 80, defences = 25, spread = 80},
             character = "A steppe conqueror, a warlord of horsemen: blunt, boastful, contemptuous of weakness, respects only strength.",
-            title = function(e) return ((0 >= 5) and "Great Khan" or "Khan") end,
+            title = function(e, c, q) return ((c >= 5) and "Great Khan" or "Khan") end,
             civ = "Golden Horde",
             color = {160, 40, 40},
             lines = {
@@ -322,7 +322,7 @@ return {
             traits = {aggression = 60, loyalty = 15, pride = 40, greed = 60, forgiveness = 50, caution = 45},
             leanings = {air = 70, navy = 50, anti_air = 60, pressure = 45, defences = 55, spread = 45},
             character = "A scheming princess, charming and polite on the surface, cold and calculating beneath; keeps a little book of every slight and every favour; enjoys hints and veiled threats.",
-            title = function(e) return ((0 >= 5) and "Empress" or ((e >= 6) and "Queen" or "Princess")) end,
+            title = function(e, c, q) return ((q >= 5) and "Empress" or ((e >= 6) and "Queen" or "Princess")) end,
             civ = "Silver Court",
             color = {200, 80, 160},
             lines = {
@@ -472,7 +472,7 @@ return {
             traits = {aggression = 25, loyalty = 60, pride = 30, greed = 90, forgiveness = 70, caution = 60},
             leanings = {air = 50, navy = 80, anti_air = 55, pressure = 30, defences = 45, spread = 75},
             character = "A merchant prince who sees everything as a deal: friendly, chatty, always counting, talks of profit, prices and interest.",
-            title = function(e) return ((e < 6) and "Merchant" or ((e < 9) and "Guildmaster" or "Tycoon")) end,
+            title = function(e, c, q) return ((e < 6) and "Merchant" or ((e < 9) and "Guildmaster" or "Tycoon")) end,
             civ = "Merchant Republic",
             color = {200, 200, 60},
             lines = {
@@ -627,7 +627,7 @@ return {
             traits = {aggression = 90, loyalty = 60, pride = 60, greed = 30, forgiveness = 80, caution = 15},
             leanings = {air = 50, navy = 40, anti_air = 20, pressure = 85, defences = 20, spread = 60},
             character = "A loud, hot-headed tribal chieftain who loves a brawl: shouts, laughs, insults, forgets a grudge as fast as he picks one.",
-            title = function(e) return ((e < 5) and "Chieftain" or ((e < 9) and "King" or "General")) end,
+            title = function(e, c, q) return ((e < 5) and "Chieftain" or ((e < 9) and "King" or "General")) end,
             civ = "Clan Legions",
             color = {60, 180, 60},
             lines = {
@@ -782,7 +782,7 @@ return {
             traits = {aggression = 30, loyalty = 70, pride = 60, greed = 35, forgiveness = 55, caution = 85},
             leanings = {air = 40, navy = 50, pressure = 35, defences = 85, spread = 30},
             character = "A siege engineer who trusts stone and machines over men; methodical, patient, proud of every tower and wall.",
-            title = function(e) return ((e < 6) and "Engineer" or ((e < 9) and "Master Engineer" or "Chief Artificer")) end,
+            title = function(e, c, q) return ((e < 6) and "Engineer" or ((e < 9) and "Master Engineer" or "Chief Artificer")) end,
             civ = "Siege Masters",
             color = {130, 130, 130},
             lines = {
@@ -959,7 +959,7 @@ return {
             traits = {aggression = 20, loyalty = 65, pride = 35, greed = 95, forgiveness = 60, caution = 55},
             leanings = {air = 35, navy = 50, pressure = 30, defences = 40, spread = 40},
             character = "A rival merchant prince: oily, smiling, always counting, never forgets a debt.",
-            title = function(e) return ((e < 6) and "Merchant" or ((e < 9) and "Trade Prince" or "Magnate")) end,
+            title = function(e, c, q) return ((e < 6) and "Merchant" or ((e < 9) and "Trade Prince" or "Magnate")) end,
             civ = "Trade League",
             color = {200, 200, 60},
             lines = {
@@ -1134,7 +1134,7 @@ return {
             traits = {aggression = 80, loyalty = 30, pride = 55, greed = 45, forgiveness = 75, caution = 30},
             leanings = {air = 40, navy = 60, pressure = 70, defences = 35, spread = 80},
             character = "A nomad queen of horse archers: restless, fierce, generous to friends, forgets old enemies quickly.",
-            title = function(e) return ((e < 5) and "Khanum" or ((e < 9) and "Queen" or "Empress")) end,
+            title = function(e, c, q) return ((e < 5) and "Khanum" or ((e < 9) and "Queen" or "Empress")) end,
             civ = "Wind Tribes",
             color = {120, 220, 60},
             lines = {
@@ -1307,7 +1307,7 @@ return {
             traits = {aggression = 25, loyalty = 80, pride = 45, greed = 20, forgiveness = 90, caution = 60},
             leanings = {air = 40, navy = 40, pressure = 40, defences = 60, spread = 45},
             character = "A prophet who sees war as a last resort; gentle, forgiving, speaks in omens, keeps faith with allies.",
-            title = function(e) return ((e < 6) and "Brother" or ((e < 9) and "Prophet" or "High Priest")) end,
+            title = function(e, c, q) return ((e < 6) and "Brother" or ((e < 9) and "Prophet" or "High Priest")) end,
             civ = "Holy Order",
             color = {180, 180, 190},
             lines = {
@@ -1480,7 +1480,7 @@ return {
             traits = {aggression = 95, loyalty = 20, pride = 90, greed = 50, forgiveness = 10, caution = 35},
             leanings = {air = 60, navy = 50, pressure = 80, defences = 30, spread = 60},
             character = "A vengeful warlord who remembers every slight; cruel, proud, never forgives, never forgets.",
-            title = function(e) return ((e < 6) and "Warlord" or ((e < 9) and "High Warlord" or "Blood King")) end,
+            title = function(e, c, q) return ((e < 6) and "Warlord" or ((e < 9) and "High Warlord" or "Blood King")) end,
             civ = "Blood Oath",
             color = {160, 40, 40},
             lines = {
@@ -1651,7 +1651,7 @@ return {
             traits = {aggression = 55, loyalty = 95, pride = 75, greed = 20, forgiveness = 40, caution = 50},
             leanings = {air = 40, navy = 40, anti_air = 50, pressure = 60, defences = 70, spread = 50},
             character = "An honourable knight bound by his word: formal, solemn, courteous even to enemies, never breaks an oath.",
-            title = function(e) return ((e < 6) and "Sir" or ((e < 9) and "Grand Master" or "Field Marshal")) end,
+            title = function(e, c, q) return ((e < 6) and "Sir" or ((e < 9) and "Grand Master" or "Field Marshal")) end,
             civ = "Sworn Order",
             color = {120, 160, 220},
             lines = {
@@ -1804,7 +1804,7 @@ return {
             traits = {aggression = 70, loyalty = 50, pride = 60, greed = 40, forgiveness = 50, caution = 40},
             leanings = {air = 40, navy = 80, pressure = 60, defences = 45, spread = 55},
             character = "A sea captain turned admiral: dry humour, proud of her fleet, keeps her word but fights hard for the coast.",
-            title = function(e) return ((e < 6) and "Captain" or ((e < 9) and "Admiral" or "Fleet Lord")) end,
+            title = function(e, c, q) return ((e < 6) and "Captain" or ((e < 9) and "Admiral" or "Fleet Lord")) end,
             civ = "Free Harbours",
             color = {120, 160, 220},
             lines = {
