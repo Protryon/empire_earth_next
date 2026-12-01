@@ -479,7 +479,7 @@ static JOIN_REQUEST: AtomicUsize = AtomicUsize::new(0);
 #[cfg(not(test))]
 fn connection_request(behind_firewall: bool, name: &[u8]) -> usize {
     use crate::gamecpp::{server_direct as sd, wstr};
-    let checksum = crate::gamecpp::globals::get!(gBinaryChecksum) as u32;
+    let checksum: u32 = crate::gamecpp::globals::get!(gBinaryChecksum);
     let values = [behind_firewall as u32, checksum];
     let id = ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8;
     let m = crate::lle::nemsg::make_fixed(id, values.as_ptr(), values.len());
@@ -611,7 +611,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::MessageNew => Box::into_raw(Box::new(Vec::<u8>::new())) as isize,
         Op::SierraFailMessage => {
             let id = 32817; // IDS_UNABLE_TO_LAUNCH_UPDATE_UTILITY
-            // SAFETY: a message MessageNew made
+                            // SAFETY: a message MessageNew made
             unsafe { *message(a) = crate::screens::game_calls::string(id) };
             0
         }
@@ -638,7 +638,9 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         // the names: a saved game's player (`EELobbyToGUIString`), the lobby's map type and the player being made
         // (`EELobbyToWideString`), the game's player name from the staging client
-        Op::OptionsPlayerName => lobby_game::held_utf8(&crate::gamecpp::wstr::bytes(gobj::opt_slot_name(a as usize, b as u32))),
+        Op::OptionsPlayerName => {
+            lobby_game::held_utf8(&crate::gamecpp::wstr::bytes(gobj::opt_slot_name(a as usize, b as u32)))
+        }
         Op::OptionMapTypeName => {
             let to = crate::gamecpp::records::lobby_options_ptr() + gobj::OPT_MAP_TYPE;
             crate::gamecpp::wstr::assign(to, &lobby_game::utf8_of(a));
@@ -713,7 +715,8 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::SaveOptions => (save(a).header + SAVE_HEADER_OPTIONS_AT) as isize,
         // the lobby's window (its statements in ee_won_lobby eewindow.rs)
         Op::WindowNew | Op::WindowClear => {
-            let new = if op == Op::WindowNew { ee_won_gui::gamewin::ee_won_win_made_new() } else { std::ptr::null_mut() };
+            let new =
+                if op == Op::WindowNew { ee_won_gui::gamewin::ee_won_win_made_new() } else { std::ptr::null_mut() };
             // SAFETY: the new window (or none) and the old one's reference
             unsafe { ee_won_net::rc::add(new) };
             let old = LOBBY_WINDOW.swap(new as usize, Ordering::AcqRel);
@@ -722,8 +725,13 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::WindowExists => (LOBBY_WINDOW.load(Ordering::Acquire) != 0) as isize,
-        Op::WindowForwardKeys | Op::WindowSetStyle | Op::WindowCreate | Op::WindowShow | Op::WindowInvalidateRoot
-        | Op::RootLayoutScreen | Op::RootAddScreen => lobby_window(op, a),
+        Op::WindowForwardKeys
+        | Op::WindowSetStyle
+        | Op::WindowCreate
+        | Op::WindowShow
+        | Op::WindowInvalidateRoot
+        | Op::RootLayoutScreen
+        | Op::RootAddScreen => lobby_window(op, a),
         // the host's and the joiner's connection requests (EELobbyHostGame's, EELobbyJoinGame's)
         Op::HostRequest => {
             let me = gobj::opt_player_name(cpp_out(Op::HostMe, 0, 0, 0, 0, 0, 0) as usize);
