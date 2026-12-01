@@ -170,7 +170,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UcGroundLocation: ee_units_uck_dispatch(EE_UNITS_BODY_GROUND_LOCATION, UC, NULL, 0, 0, 0, &(PT(0)).mX);
         break;
     case O::UcCreateUnit: return P64((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, UC, NULL, EEUnitClass::H(((EEUnit*)a[4])), (int64_t)(uint32_t)((long)a[0]) | (int64_t)((uint64_t)(uint32_t)((long)a[1]) << 32), (int64_t)((long)a[2]) * 2 + (a[3] != 0), NULL));
-    case O::UcPlayCreationEffect: UC->PlayCreationEffect((EEComplexUnit*)a[0]);
+    case O::UcPlayCreationEffect: if (UC->mCreationEffect != NULL) gWorld.mEffectManager->CreateUnitEffect((EEComplexUnit*)a[0], UC->mCreationEffect, NULL, 0, 0, 0);
         break;
     case O::UcLastLinkedCarrier: return P64(UC->GetLastLinkedCarrier((EEComplexUnit*)a[0]));
     case O::UcLastLinked: return P64(UC->GetLastLinked((EEComplexUnit*)a[0]));
@@ -314,7 +314,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PickUnitAtMouse: return P64(gUnitPicker.PickUnit(gMouse->mPosition, 0));
     case O::WorldUnit: return P64(::gWorld.GetUnit((unsigned long)a[0]));
     case O::WorldTileBlocked: return ::gWorld.IsTileBlocked((unsigned long)a[0], (unsigned long)a[1]);
-    case O::TileFree: return EEIsTileFree(NULL, (unsigned long)a[0], (unsigned long)a[1]);
+    case O::TileFree: return ee_units_uc_rest(EE_UNITS_UC_DO_R_TILE_FREE, NULL, NULL, 0, (int64_t)(unsigned long)a[0], (int64_t)(unsigned long)a[1], NULL) != 0;
     case O::AeHas2: return gAEManager.HasAreaEffect2((long)a[0], (long)a[1], (long)a[2], (long)a[3]);
     case O::MapAreaOnMap: return ::gWorld.mMap->IsAreaOnMap((unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2]);
     case O::MapIsEdgeTile: return ::gWorld.GetMap()->IsEdgeTile((long)a[0], (long)a[1]);

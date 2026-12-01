@@ -155,7 +155,34 @@ mod sys {
         pub(super) fn rts_world_flush_queued_placements(world: *mut c_void);
         #[link_name = "ee_rts_world_add_unit_entry"]
         pub(super) fn rts_world_add_unit_entry(world: *mut c_void, unit: *mut c_void, after: *mut c_void);
+        #[link_name = "ee_gamecpp_db_button_acquire"]
+        pub(super) fn button_acquire(button: *mut c_void) -> std::os::raw::c_long;
+        #[link_name = "ee_gamecpp_db_button_release"]
+        pub(super) fn button_release(button: *mut c_void) -> std::os::raw::c_long;
     }
+}
+
+/// `player->mTechnologies->Get(id)`'s answer `f` (None: no player, tree or node)
+fn tech_node<R>(player: u64, id: i64, f: impl FnOnce(&crate::world::tech_view::NodeView<'_>) -> R) -> Option<R> {
+    // SAFETY: a live player the body hands over (the world held)
+    let t = unsafe { WorldRead::begin() };
+    // SAFETY: as above
+    let n = unsafe { crate::world::view::PlayerView::of(&t, player) }?.tech_tree()?.node(id)?;
+    Some(f(&n))
+}
+
+/// A node's `mData->mUnitClass` (None: no data)
+fn node_unit_class(n: &crate::world::tech_view::NodeView<'_>) -> Option<c_long> {
+    n.data().map(|d| crate::world_field!(d, mUnitClass))
+}
+
+/// The live node `node`'s `mButton`
+fn node_button(node: u64) -> Option<*mut c_void> {
+    // SAFETY: a live node the body hands over (the world held)
+    let t = unsafe { WorldRead::begin() };
+    // SAFETY: as above
+    let n = unsafe { crate::world::tech_view::NodeView::of(&t, node) }?;
+    Some(crate::world_field!(n.fields(), mButton) as *mut c_void)
 }
 
 /// `player->IsHuman()`: its kind tag (player_kind.rs)
@@ -857,6 +884,64 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                         if projectile == 0 { std::ptr::null() } else { fields(projectile) },
                         range,
                     );
+                }
+                0
+            }
+            // the empty UpdateDone, the queue's front, the target tests, the stats' scale
+            EE_UNITS_UC_UPDATE_DONE => 0,
+            EE_UNITS_UCB_QUEUE_FRONT_OF => crate::units::goals::ee_units_gq_get(queue(other, b as usize as i64), 0) as i64,
+            EE_UNITS_UCS_TARGET_BUILDING => {
+                let k = (*uf(a)).mUnitClass as u64;
+                let land = crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, k);
+                i64::from(land != 0 || (*class_fields(k)?).mIsWall)
+            }
+            EE_UNITS_UCB_TARGET_BUILDING => {
+                let k = (*uf(a)).mUnitClass as u64;
+                let land = crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, k);
+                i64::from(land != 0 && (*uf(a)).mHitPoints > 0 && crate::units::uu_ffi::ee_units_uu_targetable(0, k, 0) != 0)
+            }
+            EE_UNITS_UCA_STATS_SCALE => {
+                let stats = crate::units::host_fwd::at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>(
+                    (*uf(unit)).mStats as u64,
+                    crate::world::layout::layout().stats_fields as usize,
+                );
+                f[0] = (*stats).mScale;
+                0
+            }
+            // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)
+            EE_UNITS_UC_FARM_TYPE => {
+                let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;
+                if tech_node(a, robotic, |n| n.researched())? { 0x33a } else { 0x2a }
+            }
+            EE_UNITS_UCB_TECH_CLASS => {
+                let class = tech_node(a, b as c_long as i64, node_unit_class)??;
+                class_at(class as usize) as i64
+            }
+            EE_UNITS_UCA_FIGHTER_CLASS => {
+                let player = {
+                    let t = WorldRead::begin();
+                    WorldView::global(&t)?.player(b as usize)?.handle()
+                };
+                tech_node(player, c, node_unit_class)?? as i64
+            }
+            EE_UNITS_UCP_RESEARCH_NODE => {
+                tech_node((*rts(unit)).mPlayer as u64, (*cx(unit)).mCurrentResearch as i64, |n| n.handle()).unwrap_or(0) as i64
+            }
+            // the buttons' counts (ee_game gamecpp)
+            EE_UNITS_UC_BUTTON_ACQUIRE => {
+                sys::button_acquire(p(a));
+                0
+            }
+            EE_UNITS_UC_BUTTON_RELEASE => {
+                sys::button_release(p(a));
+                0
+            }
+            EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_RELEASE => {
+                let button = node_button(a)?;
+                if op == EE_UNITS_UC_NODE_BUTTON_ACQUIRE {
+                    sys::button_acquire(button);
+                } else {
+                    sys::button_release(button);
                 }
                 0
             }
