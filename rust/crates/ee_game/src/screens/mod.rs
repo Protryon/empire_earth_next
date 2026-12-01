@@ -414,7 +414,7 @@ mod status_button_ffi;
 pub(crate) mod ae_direct;
 pub(crate) mod area_effect_capture;
 #[cfg(not(test))]
-mod area_effect_ffi;
+pub(crate) mod area_effect_ffi;
 pub(crate) mod area_effect_host;
 pub(crate) mod area_effect_lists;
 pub(crate) mod area_effect_manager;

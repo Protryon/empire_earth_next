@@ -178,7 +178,14 @@ impl PlayerSaveHost for FfiHost {
         let (major, minor) = (self.file.major, self.file.minor);
         // SAFETY: the C++ callback with its own context, the live player
         unsafe {
-            crate::units::player_save::ee_units_player_unit(self.ctx, self.f, self.player as usize as *mut c_void, false, major, minor)
+            crate::units::player_save::ee_units_player_unit(
+                self.ctx,
+                self.f,
+                self.player as usize as *mut c_void,
+                false,
+                major,
+                minor,
+            )
         }
     }
 }

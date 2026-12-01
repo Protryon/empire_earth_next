@@ -32,7 +32,12 @@ mod game_calls {
     // ee_game's and ee_render's bodies (resolved in the game's library: they are above ee_sim)
     extern "C" {
         #[link_name = "ee_gamecpp_civ_load"]
-        pub(super) fn g_civ_load(civilization: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long;
+        pub(super) fn g_civ_load(
+            civilization: *mut c_void,
+            major: c_ulong,
+            minor: c_ulong,
+            file: *mut c_void,
+        ) -> c_long;
         #[link_name = "ee_gamecpp_civ_save"]
         pub(super) fn g_civ_save(civilization: *mut c_void, file: *mut c_void) -> c_long;
         #[link_name = "ee_ge_color_load"]

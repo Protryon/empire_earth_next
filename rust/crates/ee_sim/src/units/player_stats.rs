@@ -362,7 +362,12 @@ pub unsafe extern "C" fn ee_units_stats_set(
 /// `s` is a live statistics object.
 #[cfg(not(test))]
 #[no_mangle]
-pub unsafe extern "C" fn ee_units_stats_record(s: *mut EeUnitsPlayerStatistics, op: u32, series: c_long, value: c_long) {
+pub unsafe extern "C" fn ee_units_stats_record(
+    s: *mut EeUnitsPlayerStatistics,
+    op: u32,
+    series: c_long,
+    value: c_long,
+) {
     extern "C" {
         // ee_game's (screens ui_objects.rs): `gUIManager->mInScenarioEditor`
         #[link_name = "ee_screens_ui_in_scenario_editor"]

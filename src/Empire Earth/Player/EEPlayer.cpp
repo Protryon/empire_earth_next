@@ -652,10 +652,7 @@ double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::TkEpochCostFactor: return gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor);
-    case O::TkCostSetFactor: return TK_VARIANT->GetCostSetFactor();
     case O::TkStatsCostScale: return ((EEUnitStats*)p)->GetCostScale();
-    case O::TkJitFactor: return gWorld.mGameOptions.mResources == 4 ? gWorldTable.GetFloatValue(kWorldJitManufacturingCostFactorDeathmatch) : gWorldTable.GetFloatValue(kWorldJitManufacturingCostFactor);
     default: return EECore10OpAF(inOp, p, a, f);
     }
 }
@@ -684,10 +681,6 @@ int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::TkEvent: return TK_P64(EEEvent::Get((long)a[0]));
     case O::TkEventEffects: return (int64_t)((EEEvent*)p)->GetNumEffects();
     case O::TkEventEffect: return TK_P64((EEEventEffect*)ee_scenario_ev_effect_at((unsigned long)(((EEEvent*)p)->GetEffect((long)a[0]))));
-    case O::TkAeTemplateLoad: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)a[0], true);
-        break;
-    case O::TkAeTemplateUnload: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)a[0], false);
-        break;
     case O::TkFilePosition: return ((FSFileSpec*)p)->GetPosition(*(long*)a[0]);
     default: ESVERIFY_AT(inOp == EeGameCpp::UnGetComplex, 1);   // the end of the chain
     }

@@ -1609,17 +1609,12 @@ pub enum EeGameCpp {
     TkEvent,
     TkEventEffects,
     TkEventEffect,
-    TkAeTemplateLoad,
-    TkAeTemplateUnload,
     TkFilePosition,
     TkInCostSet,
     TkVariant,
     TkClassHasRallyPoint,
     TkPushId,
-    TkEpochCostFactor,
-    TkCostSetFactor,
     TkStatsCostScale,
-    TkJitFactor,
     //
     // ---- round 9, lane E (were EECore9OpE's cases; now EEStartupOp's)
     // the entry wiring (entry.rs; Empire Earth.cpp's EEStartupOp, EECommandLine.cpp's EECommandLineOp)

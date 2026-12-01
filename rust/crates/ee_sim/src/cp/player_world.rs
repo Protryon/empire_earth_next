@@ -580,7 +580,9 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
                 0
             }
             #[cfg(not(test))]
-            EE_CP_PLAYER_SAVE_PRIMITIVE => crate::units::player_save_members::file_primitive as *const () as usize as i64,
+            EE_CP_PLAYER_SAVE_PRIMITIVE => {
+                crate::units::player_save_members::file_primitive as *const () as usize as i64
+            }
             _ => return None,
         })
     }
