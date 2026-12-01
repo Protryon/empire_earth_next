@@ -971,7 +971,7 @@ extern "C" {
 pub(crate) unsafe fn cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsCondIo) -> i64 {
     // SAFETY: the caller's contract
     unsafe {
-        crate::units::uai_fwd_view::cond_fwd(op, a, b, c, io)
+        crate::units::uai_fwd_view::cond_fwd(op, a, b, c, d, io)
             .unwrap_or_else(|| ee_units_cls_cond_host(op, a, b, c, d, io))
     }
 }

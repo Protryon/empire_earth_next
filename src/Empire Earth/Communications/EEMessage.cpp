@@ -298,7 +298,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::GoalIsGather: return EEGatherGoalCast(GOAL) != NULL;
     case O::GoalIsLoadGarrison: return EELoadGarrisonGoalCast(GOAL) != NULL;
     case O::GoalAsUnload: return P64(EEUnloadGoalCast(GOAL));
-    case O::UnloadGoalTransport: return P64(((EEUGRust*)p)->GetUnloadTransport());
+    case O::UnloadGoalTransport: return (int64_t)ee_units_goal_unload_transport(EE_UNITS_GOAL_UNLOAD_FIELDS, ((EEUGRust*)p)->Base(), NULL, NULL);
     case O::UnTreeTechnology: return P64(UN->GetPlayer()->GetTechTree()->Get(UN->GetUnitClass()->GetTechnology()));
     case O::UcUnloadFailedText: return (long)ee_units_uck_dispatch(EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(UC), NULL, 0, 0, 0, NULL);
     case O::UcAsGate: return P64(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(UC));

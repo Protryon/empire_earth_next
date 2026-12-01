@@ -74,8 +74,6 @@ public:
 
     // one body of the goal with the registered world host (ee_units goal_obj.rs), an object's handle
     int64_t Call(int32_t inOperation, uint64_t inA = 0, uint64_t inB = 0, EeUnitsGoalIo* ioArgs = NULL) const;
-    // the same with an answer block of three integers (the bodies' {{x, y, z}} blocks: ee_units goal_calls.rs)
-    int64_t Call3(int32_t inOperation, uint64_t inA, uint64_t inB, int64_t inI0, int64_t inI1 = 0, int64_t inI2 = 0) const;
     const EeUnitsGoalBase* Base() const { return reinterpret_cast<const EeUnitsGoalBase*>(this); }
     static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
     // a Rust point (ee_base math types.rs Ge3DPoint) as a GE3DPoint
@@ -119,9 +117,7 @@ public:
     // to face, the flags and the group path state
     GE3DPoint GetLocation() const;
     void SetLocation(const GE3DPoint& inLocation);
-    bool GetIsForcedMove() const;
     bool GetIsAutoWaypoint() const;
-    void SetUseGroupMovement(bool inValue);
     // whether inUnit faces the goal's yaw (within a degree); if so it is turned to it exactly (EEUGLocation::FaceYaw)
 
     // a patrol (kGoalPatrol): a new empty patrol group, no point (EEUGPatrol(inArg)); or an existing group and the
@@ -141,12 +137,10 @@ public:
     // the cast's technology (its tile and target unit when asked); where the calamity goes (the target, the source
     // for two technologies, else the tile; at the flying source's height)
     long GetCalamityType(long* outTileX = NULL, long* outTileY = NULL, EEUnit** outTarget = NULL);
-    void GetCalamityTargetLocation(GE3DPoint& outLocation);
 
     // an explore goal (kGoalExplore): no tile searched yet (EEUGExplore(inArg)); the tile being explored's centre
     // (x and y only: EEUGExplore's GetTileCenter), the tile set
     static EEUnitGoal* NewExplore(bool inArg);
-    void GetExploreTileCenter(GE3DPoint& outLocation);
 
     // an unload (kGoalUnloadTransport): the transport (referenced) unloads at the tile, its unload tiles found when
     // it carries cargo (EEUGUnloadTransport(...)); or the load's empty goal (EEUGUnloadTransport(inArg))
@@ -154,7 +148,6 @@ public:
     static EEUnitGoal* NewUnloadTransport(bool inArg);
     // the transport (its unload tile when asked); another transport (the reference moved, its range taken); whether
     // the transport can unload at the tile (its class's test, else a free tile)
-    EEComplexUnit* GetUnloadTransport(long* outX = NULL, long* outY = NULL);
     bool CanUnloadAtDestination();
 
     // the combat lane's goals (ee_combat goal_objects.rs, goal_attack.rs; EEUGRust.cpp's GoalOp): an attack on the
@@ -186,10 +179,6 @@ public:
     EEComplexUnit* GetLoadContainer();
     U2DPoint<long> GetLoadContainerTile();
     U2DPoint<long> GetLoadUnitTile();
-    bool IsLoadGarrisonValid();
-    unsigned long GetNumLoadUnits();
-    bool HasLoadUnit(EEComplexUnit* inUnit);
-    void AddLoadUnits(const std::vector<EEComplexUnit*>& inUnits);   // goal_calls.rs
 
     // a build/repair goal (kGoalBuildRepair): the player's goal on the building's first part, referenced
     // (EEUGBuildRepair(inPlayer, inTarget, inArg)); or the load's empty goal (EEUGBuildRepair(inArg))
@@ -206,7 +195,6 @@ public:
     // the resource, the storage, the gathering and waiting flags, the destination; a new resource or storage (the
     // references moved)
     EEUnit* GetGatherResource();
-    EEUnit* GetGatherStorage();
     // a waiting area by the resource (true when found); an unfinished living settlement within twice the
     // gatherer's line of sight (NULL if none)
 

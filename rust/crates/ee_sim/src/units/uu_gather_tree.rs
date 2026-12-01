@@ -156,7 +156,7 @@ pub fn gather_next_tree<H: GtHost + ?Sized>(h: &mut H, unit: u64, resource: u64)
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
 
     extern "C" {
@@ -171,7 +171,7 @@ mod game {
                 return v;
             }
             // SAFETY: the gathering's live units (goal_fwd_view.rs: the members' Rust bodies)
-            if let Some(v) = unsafe { crate::units::goal_fwd_view::gt_fwd(op, a, b) } {
+            if let Some(v) = unsafe { crate::units::goal_fwd_view::gt_fwd(op, a, b, c, d, f) } {
                 return v;
             }
             // SAFETY: the body runs inside the goal host that handed over its live units
