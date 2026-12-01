@@ -514,7 +514,8 @@ inline void Container::Fn2F6140(Component* child,int flags,Component* reference,
 // a modal or popup dialog (0x98 bytes in the original: EELobbyConnectDialog's members start at +0x98).
 // Dialog (R6 WON round 26): its drag, Escape result and default button are the Rust Dialog
 // (rust/crates/ee_won_gui/src/dialogobj.rs) over the container's Rust object; this is the type the lobby's dialogs derive
-// from, with one-line forwarders (DialogBehavior.cpp is its host).
+// from, with one-line forwarders (DialogBehavior.cpp is its host). A plain Dialog is Rust-made since R6 WON round 52
+// (compmade.rs new_dialog); its default button is set by the config (cfggame.rs) and run by the Rust dialog.
 class Dialog : public Container {
 public:
     // 0x2f7910: focusable, draggable, grabbing its background, kept inside the root window, ignoring Escape (the
@@ -522,8 +523,6 @@ public:
     Dialog() : mDlg(ee_won_dlg_make(static_cast<Component*>(this), NULL, this->mCt)) {}
     ~Dialog() { ee_won_dlg_free(this->mDlg); } // the Rust dialog gives the default button back
     void SetEndOnEscape(int id) { this->DCall(EeWonDlgCall::SetEndOnEscape,id); }
-    inline void SetDefaultButton(Button*); // 0x2f79c0: keeps the button (held)
-    bool ActivateDefaultButton() { return this->DCall(EeWonDlgCall::ActivateDefaultButton)!=0; }
     EeWonDialog* mDlg;
 private:
     intptr_t DCall(EeWonDlgCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_dlg_call(this->mDlg,c,a,b,cc); }
@@ -558,7 +557,6 @@ private:
     intptr_t BCall(EeWonBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_btn_call(this->mBtn,c,a,b,cc); }
 };
 template<> struct WONMadeClassOf<Button> { static constexpr EeWonMadeClass k = EeWonMadeClass::Button; };
-inline void Dialog::SetDefaultButton(Button* b) { this->DCall(EeWonDlgCall::SetDefaultButton,(intptr_t)static_cast<Component*>(b)); }
 
 // WrappedText (R6 WON round 38): a whole Rust object since R6 WON GUI round 41 (rust/crates/ee_won_gui/src/wrapobj.rs
 // EeWonWrapRc: the text, the font, the breaks, the size, the maximum width, the wrap and centre settings, CalcWrap
