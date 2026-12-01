@@ -1423,3 +1423,161 @@ pub fn won_info_humans() -> u8 {
     // SAFETY: the slot's live info
     unsafe { (*won_info()).fields.mHumans as u8 }
 }
+
+// ---- the campaign form manager (LLE/UI round 11: its members read and written here, in place)
+
+/// `EECampaign` (ee/EECampaignFormManager.h): the scenario list (a `std::vector<UWideString>`, three pointers),
+/// then its eight texts (`UWideString` handles).
+#[repr(C)]
+struct CampaignCxx {
+    scenarios: [*mut c_void; 3],
+    author_email: *mut EeUWideString,
+    author_name: *mut EeUWideString,
+    background_image: *mut EeUWideString,
+    description: *mut EeUWideString,
+    campaign_name: *mut EeUWideString,
+    directory: *mut EeUWideString,
+    password: *mut EeUWideString,
+    required_civ: *mut EeUWideString,
+}
+
+/// `EECampaignFormManager`: `UIFormManager`'s vtable, the campaign, its four texts and three values.
+#[repr(C)]
+struct CampaignManagerCxx {
+    vtable: *const c_void,
+    campaign: CampaignCxx,
+    description: *mut EeUWideString,
+    campaign_name: *mut EeUWideString,
+    scenario_name: *mut EeUWideString,
+    first_scenario: *mut EeUWideString,
+    difficulty_level: c_long,
+    checksum: c_ulong,
+    all_scenarios_open: bool,
+}
+
+use ee_base::ustring::{ee_uwstring_assign, EeUWideString};
+
+/// `EECampaignFormManager::Get()`.
+fn cfm() -> &'static mut CampaignManagerCxx {
+    // SAFETY: the live manager (made and attached on first use; the form owns it)
+    unsafe { &mut *(crate::campaign::ee_campaign_form_manager() as *mut CampaignManagerCxx) }
+}
+
+/// The post-game summary's campaign manager (`EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)`).
+fn pgs_cfm() -> &'static mut CampaignManagerCxx {
+    // SAFETY: the slot holds the live manager (tp_pgs_campaign_get set it)
+    unsafe { &mut *(*plain::<usize>(S::kScratchPgsCampaign) as *mut CampaignManagerCxx) }
+}
+
+/// `*to = *from` (two live `UWideString`s).
+fn wide_copy(to: *mut EeUWideString, from: *const EeUWideString) {
+    // SAFETY: two live records
+    unsafe { ee_uwstring_assign(to, from) };
+}
+
+/// The lobby options' `UWideString` member at `offset`.
+fn lobby_wide(offset: usize) -> *mut EeUWideString {
+    str_direct::wide_at((records::lobby_options_ptr() + offset) as *const c_void)
+}
+
+pub fn options_campaign_difficulty() {
+    records::lobby_options().mDifficulty = cfm().difficulty_level as c_ulong;
+}
+
+pub fn options_campaign_name() {
+    wide_copy(lobby_wide(gobj::OPT_CAMPAIGN_NAME), cfm().campaign_name);
+}
+
+pub fn options_campaign_checksum() {
+    records::lobby_options().mCampaignChecksum = cfm().checksum;
+}
+
+pub fn options_campaign_scenario() {
+    wide_copy(lobby_wide(gobj::OPT_SCENARIO_NAME), cfm().scenario_name);
+}
+
+pub fn options_campaign_first_map() {
+    wide_copy(lobby_wide(gobj::OPT_MAP_NAME), cfm().first_scenario);
+}
+
+pub fn campaign_background_image(out: EeScreensShimOut) {
+    str_direct::out_wide(out, cfm().campaign.background_image);
+}
+
+pub fn campaign_set_difficulty(level: i32) {
+    cfm().difficulty_level = level as c_long;
+}
+
+pub fn gv_campaign_checksum() -> u32 {
+    cfm().checksum as u32
+}
+
+pub fn gv_all_scenarios_open() -> bool {
+    cfm().all_scenarios_open
+}
+
+pub fn rc_campaign_all_open(open: bool) {
+    cfm().all_scenarios_open = open;
+}
+
+pub fn gt_campaign_description(out: EeScreensShimOut) {
+    str_direct::out_wide(out, cfm().campaign.description);
+}
+
+pub fn gt_campaign_civilization(out: EeScreensShimOut) {
+    str_direct::out_wide(out, cfm().campaign.required_civ);
+}
+
+pub fn gt_campaign_name(out: EeScreensShimOut) {
+    str_direct::out_wide(out, cfm().campaign_name);
+}
+
+pub fn gt_campaign_form_description(out: EeScreensShimOut) {
+    str_direct::out_wide(out, cfm().description);
+}
+
+pub fn tp_cs_scenario_name(text: EeScreensShimText) {
+    str_direct::assign_shim_text(cfm().scenario_name, text);
+}
+
+pub fn tp_campaign_name(text: EeScreensShimText) {
+    str_direct::assign_shim_text(cfm().campaign_name, text);
+}
+
+pub fn tp_campaign_description(text: EeScreensShimText) {
+    str_direct::assign_shim_text(cfm().description, text);
+}
+
+pub fn tp_campaign_first(text: EeScreensShimText) {
+    str_direct::assign_shim_text(cfm().first_scenario, text);
+}
+
+pub fn pgs_campaign_first_from_civ() {
+    let m = pgs_cfm();
+    wide_copy(m.first_scenario, m.campaign.required_civ);
+}
+
+pub fn pgs_campaign_description() {
+    let m = pgs_cfm();
+    wide_copy(m.description, m.campaign.description);
+}
+
+pub fn pgs_campaign_set_all_open(open: bool) {
+    pgs_cfm().all_scenarios_open = open;
+}
+
+pub fn pgs_campaign_set_name(name: EeScreensShimText) {
+    str_direct::assign_shim_text(pgs_cfm().campaign_name, name);
+}
+
+pub fn tp_pgs_campaign_name(name: EeScreensShimText) {
+    str_direct::assign_shim_text(pgs_cfm().campaign_name, name);
+}
+
+pub fn pgs_campaign_set_first(name: EeScreensShimText) {
+    str_direct::assign_shim_text(pgs_cfm().first_scenario, name);
+}
+
+pub fn pgs_campaign_set_description(text: EeScreensShimText) {
+    str_direct::assign_shim_text(pgs_cfm().description, text);
+}

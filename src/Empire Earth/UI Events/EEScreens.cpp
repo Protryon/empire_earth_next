@@ -380,16 +380,6 @@ extern "C" void ee_screenscpp_background_open(uintptr_t inBackground)
 { reinterpret_cast<UIBackground*>(inBackground)->Open(); }
 extern "C" void ee_screenscpp_background_load(uintptr_t inBackground)
 { reinterpret_cast<UIBackground*>(inBackground)->LoadBackground(); }
-extern "C" void ee_screenscpp_options_campaign_difficulty()
-{ gWorld.mLobbyOptions.mDifficulty = EECampaignFormManager::Get()->mDifficultyLevel; }
-extern "C" void ee_screenscpp_options_campaign_name()
-{ gWorld.mLobbyOptions.mCampaignName = EECampaignFormManager::Get()->mCampaignName; }
-extern "C" void ee_screenscpp_options_campaign_checksum()
-{ gWorld.mLobbyOptions.mCampaignChecksum = EECampaignFormManager::Get()->mChecksum; }
-extern "C" void ee_screenscpp_options_campaign_scenario()
-{ gWorld.mLobbyOptions.mScenarioName = EECampaignFormManager::Get()->mScenarioName; }
-extern "C" void ee_screenscpp_options_campaign_first_map()
-{ gWorld.mLobbyOptions.mMapName = EECampaignFormManager::Get()->mFirstScenario; }
 extern "C" void ee_screenscpp_load_scenario_name_from_intro()
 { gLoadScenarioName = EEScreensScenario().GetFile().GetIndexedSubstring(0, EEScreensScenario().GetFile().GetLength() - 5); }
 extern "C" void ee_screenscpp_options_map_type_from_intro()
@@ -403,12 +393,8 @@ extern "C" void ee_screenscpp_server_set_load_state(bool inValue)
 { static_cast<EEServer*>(gCommunications)->mLoadState = inValue; }
 extern "C" void ee_screenscpp_send_scenario_start_loading()
 { gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageStartLoading, {1, TMGetTime()}), kSlotNone); }
-extern "C" void ee_screenscpp_campaign_background_image(void* inOut)
-{ EEShimOut(inOut, EECampaignFormManager::Get()->mCampaign.GetBackgroundImage()); }
 extern "C" int32_t ee_screenscpp_data_find_file(EeScreensShimText inFile, uintptr_t* inSpec)
 { return (int32_t)gDataPath->FindFile(EEShimString(inFile), *reinterpret_cast<FSFileSpec**>(inSpec)); }
-extern "C" void ee_screenscpp_campaign_set_difficulty(int32_t inLevel)
-{ EECampaignFormManager::Get()->mDifficultyLevel = inLevel; }
 extern "C" uintptr_t ee_screenscpp_remove_player_new(uint8_t inSlot)
 { return (uintptr_t)static_cast<EEAction*>(new EEARemovePlayer(inSlot)); }
 extern "C" void ee_screenscpp_action_dereference(uintptr_t inAction)
@@ -528,21 +514,10 @@ extern "C" int32_t ee_screenscpp_spec_first_file(uintptr_t inSearch, EeScreensSh
 extern "C" int32_t ee_screenscpp_spec_next_file(uintptr_t inSearch, uintptr_t inFound)
 { return (int32_t)S(inSearch)->GetNextFile(*S(inFound)); }
 extern "C" void ee_screenscpp_control_delete(uintptr_t inControl) { delete C(inControl); }
-extern "C" void ee_screenscpp_pgs_campaign_first_from_civ()
-{ EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->SetFirstScenario(EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->mCampaign.GetRequiredCiv()); }
-extern "C" void ee_screenscpp_pgs_campaign_description()
-{ EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->SetDescription(EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->mCampaign.GetDescription()); }
 extern "C" bool ee_screenscpp_pgs_campaign_is_demo()
 { return EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo); }
 extern "C" bool ee_screenscpp_pgs_campaign_is_learning()
 { return EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->mCampaignName.EqualsIgnoreCase(gCampaignEELearning); }
-extern "C" void ee_screenscpp_pgs_campaign_set_all_open(bool inOpen) { EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->mAllScenariosOpen = inOpen; }
-extern "C" void ee_screenscpp_pgs_campaign_set_name(EeScreensShimText inName)
-{ EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->SetCampaignName(EEShimText(inName)); }
-extern "C" void ee_screenscpp_pgs_campaign_set_first(EeScreensShimText inName)
-{ EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->SetFirstScenario(EEShimText(inName)); }
-extern "C" void ee_screenscpp_pgs_campaign_set_description(EeScreensShimText inText)
-{ EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->SetDescription(EEShimText(inText)); }
 extern "C" void ee_screenscpp_pdcs_civs_clear() { EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs).clear(); }
 extern "C" void ee_screenscpp_pdcs_civs_get() { ee_screens_civm_civilizations((uintptr_t)&(EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)), 0, true); }
 extern "C" uint32_t ee_screenscpp_pdcs_civs_count() { return (uint32_t)EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs).size(); }
@@ -611,21 +586,11 @@ extern "C" bool ee_screenscpp_gv_client_playback()
 extern "C" float ee_screenscpp_gv_red(uint32_t inPlayer) { return EEGetPlayerColor(inPlayer).mRed; }
 extern "C" float ee_screenscpp_gv_green(uint32_t inPlayer) { return EEGetPlayerColor(inPlayer).mGreen; }
 extern "C" float ee_screenscpp_gv_blue(uint32_t inPlayer) { return EEGetPlayerColor(inPlayer).mBlue; }
-extern "C" uint32_t ee_screenscpp_gv_campaign_checksum() { return (uint32_t)EECampaignFormManager::Get()->mChecksum; }
-extern "C" bool ee_screenscpp_gv_all_scenarios_open() { return EECampaignFormManager::Get()->mAllScenariosOpen; }
 extern "C" void ee_screenscpp_gt_default_rasterizer_name(void* inOut)
 { EEShimOut(inOut, EEGamePreferences::sDefaultSettings.mRasterizerName); }
 extern "C" void ee_screenscpp_gt_default_audio_device(void* inOut)
 { EEShimOut(inOut, UWideString(EEGamePreferences::sDefaultSettings.mAudioDevice)); }
 extern "C" void ee_screenscpp_gt_game_version(void* inOut) { EEShimOutC(inOut, (const char*)gGameVersion); }
-extern "C" void ee_screenscpp_gt_campaign_description(void* inOut)
-{ EEShimOut(inOut, UWideString(EECampaignFormManager::Get()->mCampaign.GetDescription())); }
-extern "C" void ee_screenscpp_gt_campaign_civilization(void* inOut)
-{ EEShimOut(inOut, UWideString(EECampaignFormManager::Get()->mCampaign.GetRequiredCiv())); }
-extern "C" void ee_screenscpp_gt_campaign_name(void* inOut)
-{ EEShimOut(inOut, UWideString(EECampaignFormManager::Get()->mCampaignName)); }
-extern "C" void ee_screenscpp_gt_campaign_form_description(void* inOut)
-{ EEShimOut(inOut, UWideString(EECampaignFormManager::Get()->mDescription)); }
 extern "C" void ee_screenscpp_gt_intro_briefing(void* inOut)
 { EEShimOut(inOut, UWideString(EEUISCIFormManager::Get()->GetBriefing())); }
 extern "C" void ee_screenscpp_gt_intro_hints(void* inOut)
@@ -691,20 +656,12 @@ extern "C" void ee_screenscpp_tp_message_none_found(EeScreensShimText inText)
 { gUIManager->DisplayMessage(EEShimText(inText), true, NULL, EEScreensNoCustomCampaigns, true); }
 extern "C" void ee_screenscpp_tp_message_close_campaign(EeScreensShimText inText)
 { gUIManager->DisplayMessage(EEShimText(inText), true, NULL, EEScreensCloseCampaign, true); }
-extern "C" void ee_screenscpp_tp_cs_scenario_name(EeScreensShimText inText)
-{ EECampaignFormManager::Get()->mScenarioName = EEShimText(inText); }
 extern "C" void ee_screenscpp_tp_question(uintptr_t inForm, EeScreensShimText inText)
 { gUIManager->DisplayQuestion(EEShimText(inText), true, F(inForm), EEScreensRestoreDefaultYes, NULL); }
 extern "C" void ee_screenscpp_tp_message(EeScreensShimText inText, bool inClose)
 { gUIManager->DisplayMessage(EEShimText(inText), true, NULL, 0, inClose); }
 extern "C" void ee_screenscpp_tp_ch_chat(EeScreensShimText inText)
 { gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageInGameChat, {EEShimText(inText)}), kSlotNone); }
-extern "C" void ee_screenscpp_tp_campaign_name(EeScreensShimText inText)
-{ EECampaignFormManager::Get()->SetCampaignName(EEShimText(inText)); }
-extern "C" void ee_screenscpp_tp_campaign_description(EeScreensShimText inText)
-{ EECampaignFormManager::Get()->SetDescription(EEShimText(inText)); }
-extern "C" void ee_screenscpp_tp_campaign_first(EeScreensShimText inText)
-{ EECampaignFormManager::Get()->SetFirstScenario(EEShimText(inText)); }
 // the questions' answers (question_answers_ffi.rs) and the C++ they call
 static EEUIFErrorCallback EEScreensAnswer(uint32_t inTable, uint32_t inIndex)
 { return reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(inTable, inIndex))); }
@@ -732,8 +689,6 @@ extern "C" void ee_screenscpp_tp_go_question(uintptr_t inManager, uint32_t inYes
 { static_cast<EEUIManager*>(reinterpret_cast<UIManager*>(inManager))->DisplayQuestion(EEShimText(inText), true, NULL, EEScreensAnswer(EE_SCREENS_QA_GO_YES, inYes), 0); }
 extern "C" uint32_t ee_screenscpp_tp_pgs_campaign_load()
 { return (uint32_t)EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->mCampaign.Load(EEScratch<UWideString>(kScratchPgsFileName), EEScratch<UWideString>(kScratchPgsError), false); }
-extern "C" void ee_screenscpp_tp_pgs_campaign_name(EeScreensShimText inText)
-{ EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->SetCampaignName(EEShimText(inText)); }
 extern "C" void ee_screenscpp_tp_ce_question(uintptr_t inManager, uintptr_t inForm, uint32_t inIndex, EeScreensShimText inText)
 { static_cast<EEUIManager*>(reinterpret_cast<UIManager*>(inManager))->DisplayQuestion(EEShimText(inText), true, F(inForm), EEScreensAnswer(EE_SCREENS_QA_CE_YES, inIndex), EEScreensAnswer(EE_SCREENS_QA_CE_NO, inIndex)); }
 // the free UI helpers' (ui_helpers.rs): EETranslateString's end, the scenario intro's and the F9 shots' calls
@@ -782,8 +737,6 @@ extern "C" void ee_screenscpp_rc_ambient(bool inEnabled) { gAmbientSoundManager.
 extern "C" void ee_screenscpp_rc_external_lobby() { EEStartExternalLobby(); }
 extern "C" void ee_screenscpp_rc_start_editor(uintptr_t inManager)
 { static_cast<EEUIManager*>(reinterpret_cast<UIManager*>(inManager))->StartScenarioEditor(); }
-extern "C" void ee_screenscpp_rc_campaign_all_open(bool inOpen)
-{ EECampaignFormManager::Get()->mAllScenariosOpen = inOpen; }
 extern "C" uint32_t ee_screenscpp_rc_si_get_scenario()
 { return (uint32_t)ee_screens_sci_get_scenario((uintptr_t)EEUISCIFormManager::Get(), (uintptr_t)&(EEScreensScenario())); }
 extern "C" void ee_screenscpp_rc_si_post_load() { gUserInterface->PostLoadSavedGame(EEScreensScenario()); }
