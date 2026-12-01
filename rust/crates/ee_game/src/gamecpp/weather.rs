@@ -562,6 +562,7 @@ pub extern "C" fn ee_gamecpp_env_init(manager: *mut c_void) {
     ef(m).mMaxStorms = 3;
     ef(m).mF40 = 0.25;
     ef(m).mF44 = 0.75;
+    ef(m).mStorms = 0; // no storm list yet (the C++ constructor leaves the record's members unset)
 }
 
 /// The manager's storms (`mStorms`: a Rust vector, made on first use, freed by [`ee_gamecpp_env_delete_storms`]).
