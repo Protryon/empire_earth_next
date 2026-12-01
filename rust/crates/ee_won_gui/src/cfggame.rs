@@ -880,19 +880,19 @@ pub(crate) fn tab_op(
         T::PushInt => {
             fr.push_int(x as i32);
             0
-        },
+        }
         T::PushComp => {
             fr.push_comp(x);
             0
-        },
+        }
         T::SetIntCount => {
             fr.set(A::IntCountAt, x as i32);
             0
-        },
+        }
         T::SetCompCount => {
             fr.set(A::CompCountAt, x as i32);
             0
-        },
+        }
         // the container config's `mLayoutRef = c[x]`
         T::SetLayoutRef => put(cfg(), at()?.layout_ref, fr.comp(x as i32)),
         T::FrameChild => fr.get(A::ChildAt),
@@ -900,7 +900,7 @@ pub(crate) fn tab_op(
         T::SetFrameChild => {
             fr.hold(A::ChildAt, x);
             0
-        },
+        }
         // the container config's `mContainer->AddLayoutPoint(x->get())` and
         // `mContainer->Fn2F6140(c[0], x[0], c[1], x[1], x[2], x[3], x[4], mCurLayoutId)`
         T::PointAdd => {
@@ -931,7 +931,8 @@ pub(crate) fn tab_op(
         }
         // `c[nc++] = WONMadeCast(x, ScrollArea)`
         T::PushScrollArea => {
-            let made = crate::compmade::ee_won_comp_made_is(x as *const c_void, crate::compmade::EeWonMadeClass::ScrollArea);
+            let made =
+                crate::compmade::ee_won_comp_made_is(x as *const c_void, crate::compmade::EeWonMadeClass::ScrollArea);
             fr.push_comp(if made { x } else { 0 });
             0
         }
