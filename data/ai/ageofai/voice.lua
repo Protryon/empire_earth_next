@@ -115,10 +115,12 @@ function M.step(view, memory)
                 if v.pending_human ~= nil then
                     v.history = v.history or {}
                     local mem = tonumber(S.llm_memory or 0) or 0
+                    local mode = S.llm_memory_mode or "pair"
                     if mem > 0 then
                         v.history[#v.history + 1] = "Human: " .. tostring(v.pending_human)
                         v.history[#v.history + 1] = "AI: " .. tostring(ans)
-                        while #v.history > mem * 2 do
+                        local keep = mode == "all" and mem or mem * 2
+                        while #v.history > keep do
                             table.remove(v.history, 1)
                         end
                     end
