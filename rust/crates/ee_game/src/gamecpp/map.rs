@@ -24,6 +24,7 @@ use ee_render::ge::tmobj::{
 use ee_render::gfx::effect_obj::{ee_gfx_effect_regions_free, ee_gfx_effect_regions_new};
 use ee_sim::app::map::{tile_count, EeAppMapDims};
 use ee_sim::combat::regions::{ee_combat_regions_free, ee_combat_regions_new};
+#[cfg(not(test))]
 use ee_sim::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use ee_sim::units::tile_sight_host::{ee_units_map_words_free, ee_units_map_words_new, ee_units_map_words_resize};
