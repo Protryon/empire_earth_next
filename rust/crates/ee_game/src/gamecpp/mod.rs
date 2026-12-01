@@ -24,9 +24,9 @@
 )]
 
 pub mod calamity;
-mod gameops_direct;
 pub mod calamity_capture;
 pub mod calamity_objects;
+mod gameops_direct;
 pub mod graphics;
 pub mod message;
 pub mod startup;
