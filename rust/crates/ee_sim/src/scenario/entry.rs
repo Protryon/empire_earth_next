@@ -936,6 +936,15 @@ mod game {
     /// One effect run's call `op` (world_route.rs EE_SCENARIO_WORLD_RUN_*) on the run `run`, argument `a`.
     fn run_op(run: *mut c_void, op: u32, a: i64) -> i64 {
         let args = [a, 0, 0, 0, 0, 0];
+        // the run's statements answered in Rust (host_native.rs: RUN_OBJECT) before the C++ host's
+        if !run.is_null() {
+            let unit = |id: i64| en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id, 0) as u64;
+            let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
+            // SAFETY: `run` a live EESMEffectRun (its host context first), as the host table's calls
+            if let Some(value) = unsafe { crate::scenario::host_native::world(run, op, &args, &unit, &manager) } {
+                return value;
+            }
+        }
         // SAFETY: the run host's contract: `run` a live EESMEffectRun (null for RUN_NEW), six arguments
         unsafe { sys::ee_scenariocpp_host_world(run, op, args.as_ptr()) }
     }
