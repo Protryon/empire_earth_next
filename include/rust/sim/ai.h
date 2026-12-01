@@ -7,6 +7,12 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/// A tribute this AI received (the sender in the event's `unit_type`, the amount in `count`).
+constexpr static const int64_t EVENT_TRIBUTE = 5;
+
+/// Another AI asked this one for troops (the sender in `unit_type`, the wanted count in `count`).
+constexpr static const int64_t EVENT_HELP_REQUEST = 6;
+
 /// `EEGameLogOn()`
 constexpr static const int32_t EE_AI_NEXT_HOST_GAME_LOG_ON = 4;
 
@@ -1734,6 +1740,9 @@ int ee_ai_units_lua_gate(void *l);
 
 /// `ai.tribute(player, {food=, wood=, stone=, gold=, iron=})`: the resources given as a human's tribute
 int ee_ai_units_lua_tribute(void *l);
+
+/// `ai.request_help(player, n)`: ask another AI for up to `n` soldiers (the event `help_request`)
+int ee_ai_units_lua_request_help(void *l);
 
 /// `ai.trade(resource, "buy" or "sell", n)`: n lots of 100 bought with gold or sold for it (1 or 5 a call)
 int ee_ai_units_lua_trade(void *l);

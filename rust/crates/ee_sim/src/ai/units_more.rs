@@ -1198,6 +1198,44 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_tribute(l: *mut c_void) -> c_int
     result(l, OK, 1, 0)
 }
 
+/// `ai.request_help(player, n)`: ask another AI for up to `n` soldiers (the event `help_request`)
+#[no_mangle]
+pub unsafe extern "C-unwind" fn ee_ai_units_lua_request_help(l: *mut c_void) -> c_int {
+    let l = l as *mut lua_State;
+    let me_ptr = me_of(l);
+    let s = state_of(me_ptr);
+    charge(l, s, COST_COMMAND);
+    let t = WorldRead::begin();
+    let Some(g) = Game::new(&t, me_ptr) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
+    if other <= 0 || other as u64 >= g.world.num_players() {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let n = if is_int(l, 2) { int_at(l, 2).clamp(1, 20) } else { 3 };
+    let sender = g.me.id() as c_long;
+    let Some(receiver) = g.world.player(other as usize) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let cp = receiver.computer_player_handle();
+    if cp == 0 {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let objects = crate::cp::objects::objects_of(cp);
+    // SAFETY: the receiver's live computer player; its next state may not be made yet
+    let next = unsafe { (*objects).mNextState };
+    if next.is_null() {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    // SAFETY: the receiver's live next-engine state; the event is merged like its others
+    unsafe {
+        crate::ai::next_game::ee_ai_next_event_add(
+            next.cast(),
+            crate::ai::names::EVENT_HELP_REQUEST as c_long,
+            sender,
+            n as c_long,
+        )
+    };
+    result(l, OK, 1, 0)
+}
+
 /// `ai.trade(resource, "buy" or "sell", n)`: n lots of 100 bought with gold or sold for it (1 or 5 a call)
 #[no_mangle]
 pub unsafe extern "C-unwind" fn ee_ai_units_lua_trade(l: *mut c_void) -> c_int {

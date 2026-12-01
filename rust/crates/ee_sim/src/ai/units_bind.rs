@@ -3213,7 +3213,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_shore(l: *mut c_void) -> c_int {
 
 type Binding = unsafe extern "C-unwind" fn(*mut c_void) -> c_int;
 
-const UNITS_FUNCTION_COUNT: usize = 95;
+const UNITS_FUNCTION_COUNT: usize = 96;
 
 static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"me", ee_ai_units_lua_me),
@@ -3296,6 +3296,7 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"lock", ee_ai_units_lua_lock),
     (c"tribute", more::ee_ai_units_lua_tribute),
     (c"trade", more::ee_ai_units_lua_trade),
+    (c"request_help", more::ee_ai_units_lua_request_help),
     (c"diplomacy", more::ee_ai_units_lua_diplomacy),
     (c"patrol", ee_ai_units_lua_patrol),
     (c"tuning", more::ee_ai_units_lua_tuning),
@@ -3418,6 +3419,7 @@ static UNITS_TRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = [
     traced::<92>,
     traced::<93>,
     traced::<94>,
+    traced::<95>,
 ];
 
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the

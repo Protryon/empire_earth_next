@@ -105,6 +105,40 @@ local function balance(view, memory, f, now)
     end
 end
 
+local function ask_allies(f, now)
+    if ai.players == nil or ai.request_help == nil then
+        return
+    end
+    f.asked = f.asked or {}
+    if f.asked.t ~= nil and now - f.asked.t < 300000 then
+        return
+    end
+    f.asked.t = now
+    for _, p in ipairs(ai.players()) do
+        if p.ally and p.alive and not p.me then
+            ai.request_help(p.id, 3)
+        end
+    end
+end
+
+local function help(memory, f, player, now)
+    -- send up to three unheld soldiers to a building of theirs we can see, else say there is nobody to send
+    local soldiers = ai.units ~= nil and ai.units{category = "soldier", held = "engine", limit = 3} or {}
+    local seen = ai.seen ~= nil and ai.seen{player = player, category = "building", limit = 1} or {}
+    if #soldiers > 0 and #seen > 0 then
+        local cols = ai.get(seen, {"x", "y"})
+        if cols ~= nil and cols.x ~= nil and cols.x[1] ~= nil then
+            ai.move(soldiers, cols.x[1], cols.y[1])
+            f.help = {ids = soldiers, t = now}
+            say(memory, f, "help_land", now)
+        else
+            say(memory, f, "help_none", now)
+        end
+    else
+        say(memory, f, "help_none", now)
+    end
+end
+
 function M.step(view, memory, events)
     local f = state(memory)
     local now = view.time or 0
@@ -146,25 +180,11 @@ function M.step(view, memory, events)
                 local c = category(u.type)
                 if c == "building" or c == "citizen" then
                     say(memory, f, "under_attack", now)
+                    ask_allies(f, now)
                 end
             end
-        elseif e.kind == "defend_player" and e.player ~= nil then
-            -- an ally asked for help: send up to three unheld soldiers to a building of theirs we can see,
-            -- else say honestly that there is nobody to send
-            local soldiers = ai.units ~= nil and ai.units{category = "soldier", held = "engine", limit = 3} or {}
-            local seen = ai.seen ~= nil and ai.seen{player = e.player, category = "building", limit = 1} or {}
-            if #soldiers > 0 and #seen > 0 then
-                local cols = ai.get(seen, {"x", "y"})
-                if cols ~= nil and cols.x ~= nil and cols.x[1] ~= nil then
-                    ai.move(soldiers, cols.x[1], cols.y[1])
-                    f.help = {ids = soldiers, t = now}
-                    say(memory, f, "help_land", now)
-                else
-                    say(memory, f, "help_none", now)
-                end
-            else
-                say(memory, f, "help_none", now)
-            end
+        elseif (e.kind == "defend_player" or e.kind == "help_request") and e.player ~= nil then
+            help(memory, f, e.player, now)
         elseif e.kind == "tribute" then
             tribute = tribute + (e.amount or 0)
         end

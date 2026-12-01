@@ -355,6 +355,10 @@ pub fn to_value(view: &View, results: &[OrderResult], class_name: &mut dyn FnMut
             e.text("kind", names::event_name(ev.kind as i64, c"unknown").to_bytes())
                 .int("player", ev.unit_type)
                 .int("amount", ev.count);
+        } else if ev.kind as i64 == names::EVENT_HELP_REQUEST {
+            e.text("kind", names::event_name(ev.kind as i64, c"unknown").to_bytes())
+                .int("player", ev.unit_type)
+                .int("count", ev.count);
         } else {
             e.text("kind", names::event_name(ev.kind as i64, c"unknown").to_bytes())
                 .set("type", Value::Str(class_name(ev.unit_type)))
@@ -459,6 +463,15 @@ mod tests {
         let v = to_value(&view, &[], &mut |t| format!("c{t}").into_bytes());
         let t = text(&v);
         assert!(t.contains("events=[{amount=200,kind=\"tribute\",player=3}]"), "{t}");
+    }
+
+    #[test]
+    fn a_help_request_carries_the_sender_and_count() {
+        let mut view = View::default();
+        view.events.push(ViewEvent { kind: names::EVENT_HELP_REQUEST, unit_type: 2, count: 3 });
+        let v = to_value(&view, &[], &mut |t| format!("c{t}").into_bytes());
+        let t = text(&v);
+        assert!(t.contains("events=[{count=3,kind=\"help_request\",player=2}]"), "{t}");
     }
 
     #[test]
