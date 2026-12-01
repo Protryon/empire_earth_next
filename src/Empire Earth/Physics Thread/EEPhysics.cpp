@@ -501,12 +501,12 @@ extern "C" float ee_units_pm_host_random()
 
 extern "C" void ee_units_pm_host_set_transformation(uint64_t inObject, const float* inMatrix)
 {
-    PMUnit(inObject)->SetTransformation(PMMatrix(inMatrix), true);
+    ee_units_cu_set_transformation(PMUnit(inObject), &static_cast<const GETransformation&>(PMMatrix(inMatrix)), true);
 }
 
 extern "C" void ee_units_pm_host_refresh_transformation(uint64_t inObject)
 {
-    PMUnit(inObject)->SetTransformation(PMUnit(inObject)->mPhysicalModel.GetLocation(), true);
+    ee_units_cu_set_transformation(PMUnit(inObject), &PMUnit(inObject)->mPhysicalModel.GetLocation(), true);
 }
 
 extern "C" void ee_units_pm_host_set_location(uint64_t inObject, const float* inMatrix)
@@ -516,7 +516,7 @@ extern "C" void ee_units_pm_host_set_location(uint64_t inObject, const float* in
 
 extern "C" void ee_units_pm_host_set_location_point(uint64_t inObject, float inX, float inY, float inZ)
 {
-    PMUnit(inObject)->SetLocation(GE3DPoint(inX, inY, inZ), true);
+    ee_units_cu_set_location(PMUnit(inObject), inX, inY, inZ, true);
 }
 
 extern "C" void ee_units_pm_host_set_location_xy(uint64_t inObject, float inX, float inY)

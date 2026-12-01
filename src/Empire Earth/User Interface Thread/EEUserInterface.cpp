@@ -2577,7 +2577,7 @@ extern "C" uintptr_t ee_screenscpp_sh_editor_selected(uintptr_t inControl, uint3
 extern "C" void ee_screenscpp_sh_tr_from_unit(uintptr_t inUnit)
 { EEScratch<GETransformation>(kScratchShTransformation) = reinterpret_cast<EEUnit*>(inUnit)->mComplexUnit->mPhysicalModel.GetLocation(); }
 extern "C" void ee_screenscpp_sh_tr_to_unit(uintptr_t inUnit)
-{ reinterpret_cast<EEUnit*>(inUnit)->mComplexUnit->SetTransformation(EEScratch<GETransformation>(kScratchShTransformation), true); }
+{ ee_units_cu_set_transformation(reinterpret_cast<EEUnit*>(inUnit)->mComplexUnit, &EEScratch<GETransformation>(kScratchShTransformation), true); }
 extern "C" int64_t ee_screenscpp_sh_key_load(uint32_t inWhich)
 { return (int64_t)gISKeyboard->GetEntity(kShKeys[inWhich], EEScratch<ISEntity*>(kScratchShKey)); }
 extern "C" bool ee_screenscpp_sh_key_just_pressed() { return EEScratch<ISEntity*>(kScratchShKey)->JustPressed() != 0; }

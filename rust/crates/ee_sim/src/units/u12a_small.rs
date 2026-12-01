@@ -295,6 +295,37 @@ pub mod game {
         run(&mut Game, what, unit as usize as u64, a as usize as u64, b, c, [x, y, z], heap())
     }
 
+    /// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
+    /// y (its row-major matrix's translation), then its model's transformation.
+    ///
+    /// # Safety
+    /// `unit` is a live `EEComplexUnit`, `transformation` a live `GETransformation`; the simulation thread.
+    #[no_mangle]
+    pub unsafe extern "C" fn ee_units_cu_set_transformation(
+        unit: *mut c_void,
+        transformation: *const c_void,
+        update_tiles: bool,
+    ) {
+        // SAFETY: the caller's contract (the matrix is the transformation's first member)
+        let m = unsafe { &*(transformation as *const [[f32; 4]; 4]) };
+        set_transformation(
+            &mut Game,
+            unit as usize as u64,
+            transformation as usize as u64,
+            [m[0][3], m[1][3]],
+            update_tiles,
+        );
+    }
+
+    /// `EEComplexUnit::SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
+    ///
+    /// # Safety
+    /// `unit` is a live `EEComplexUnit`; the simulation thread.
+    #[no_mangle]
+    pub unsafe extern "C" fn ee_units_cu_set_location(unit: *mut c_void, x: f32, y: f32, z: f32, update_tiles: bool) {
+        set_location(&mut Game, unit as usize as u64, [x, y, z], update_tiles);
+    }
+
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
     ///
     /// # Safety

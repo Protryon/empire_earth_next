@@ -19917,6 +19917,21 @@ int64_t ee_units_cu_tiny(int32_t what,
                          float y,
                          float z);
 
+/// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
+/// y (its row-major matrix's translation), then its model's transformation.
+///
+/// # Safety
+/// `unit` is a live `EEComplexUnit`, `transformation` a live `GETransformation`; the simulation thread.
+void ee_units_cu_set_transformation(void *unit,
+                                    const void *transformation,
+                                    bool update_tiles);
+
+/// `EEComplexUnit::SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
+///
+/// # Safety
+/// `unit` is a live `EEComplexUnit`; the simulation thread.
+void ee_units_cu_set_location(void *unit, float x, float y, float z, bool update_tiles);
+
 /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
 ///
 /// # Safety

@@ -432,7 +432,7 @@ extern "C" void ee_units_uu_host_set_animation(uint64_t inComplex, int32_t inAni
 }
 extern "C" void ee_units_uu_host_set_transformation(uint64_t inComplex, const float* inMatrix)
 {
-    static_cast<EEComplexUnit*>(UUUnit(inComplex))->SetTransformation(GETransformation((const float(*)[4])inMatrix), true);
+    ee_units_cu_set_transformation(static_cast<EEComplexUnit*>(UUUnit(inComplex)), &static_cast<const GETransformation&>(GETransformation((const float(*)[4])inMatrix)), true);
 }
 
 // a tile's questions: flat (the map's), visible to the player, a valid or a space tile of the terrain mesh
