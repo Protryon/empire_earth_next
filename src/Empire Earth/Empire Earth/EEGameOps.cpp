@@ -353,7 +353,7 @@ extern "C" double ee_gamecpp_f(EeGameCpp inOp, uintptr_t p, const int64_t* a, co
     typedef EeGameCpp O;
     switch (inOp) {
     case O::CxEffectHeight: return ee_units_cu_more(EE_UNITS_CUM_DO_EFFECT_HEIGHT, CX, a[0] != 0, 0, 0, 0.0f, 0.0f, 0.0f, NULL, NULL);
-    case O::CxMaxVelocity: return CX->GetMaxVelocity();
+    case O::CxMaxVelocity: return ee_units_pm_unit_rate(CX, EE_UNITS_PM_RATE_MAX_VELOCITY);
     case O::UcHeightAt: return ee_units_ucn_height_at(EEUnitClass::H(UC), EEUnitClass::H(((EEComplexUnit*)a[0])), (PT(1)).mX, (PT(1)).mY, (PT(1)).mZ);
     case O::TileHeight: return ((EEMapTile*)p)->mHeight;
     case O::MeshZ: return ::gWorld.mMap->mTerrainMesh.GetMeshZ(f[0], f[1]);

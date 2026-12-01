@@ -664,7 +664,7 @@ extern "C" uint64_t ee_units_cgq_host(int32_t inCode, bool inRead, uint64_t inUn
         case EE_COMBAT_Q_TAG_COUNT: return theComplex->GetModel()->mTagPoints[theComplex->mAnimation] != NULL ? (uint32_t)theComplex->GetModel()->mTagPoints[theComplex->mAnimation]->GetNumTagPoints() : 0;
         case EE_COMBAT_Q_TURRET_PARTS: return (uint32_t)theComplex->GetModel()->mTurretParts.size();
         case EE_COMBAT_Q_HIGH_TECH_TOOLS: return EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mHighTechTools;   // epochs.yaml
-        case EE_COMBAT_Q_MAX_VELOCITY: return UFloatBits(theComplex->GetMaxVelocity());
+        case EE_COMBAT_Q_MAX_VELOCITY: return UFloatBits(ee_units_pm_unit_rate(theComplex, EE_UNITS_PM_RATE_MAX_VELOCITY));
         }
         return 0;
     }

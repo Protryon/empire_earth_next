@@ -234,6 +234,25 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
                     crate::units::player_kind::ee_units_player_can_produce(owner, tech, 0x20, 1, true, 3, null_mut());
                 i64::from(ok)
             }
+            // units round 21 (fork G): `EEPlayerRefs(a->mPlayer)`'s CAN_AFFORD_REPAIR of target b for unit a
+            rust_goal::EE_UNITS_GOAL_HOST_CAN_AFFORD_REPAIR => {
+                let Some(refs) = crate::units::player::refs_of(cu_fwd_view::owner(a)) else { return Some(0) };
+                let k = crate::units::player_econ::EE_UNITS_ECON_CAN_AFFORD_REPAIR;
+                let i = io.i[0] as c_ulong as i64;
+                let r = crate::units::player_econ::game::ee_units_player_econ(
+                    &refs,
+                    k,
+                    p(b),
+                    a as i64,
+                    i,
+                    0,
+                    0,
+                    0,
+                    0.0,
+                    null_mut(),
+                );
+                i64::from(r != 0)
+            }
             rust_goal::EE_UNITS_GOAL_HOST_PAY => {
                 crate::units::player_kind::ee_units_player_pay(p(a), p(b), 0x20, io.f[0]);
                 0

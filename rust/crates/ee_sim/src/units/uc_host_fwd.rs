@@ -267,7 +267,7 @@ fn class_at(index: usize) -> u64 {
 ///
 /// # Safety
 /// A live unit.
-unsafe fn conversion_cost(unit: u64) -> i64 {
+pub(crate) unsafe fn conversion_cost(unit: u64) -> i64 {
     use ee_data::world_constants::EEWorldConstant as W;
     // SAFETY: the caller's contract: the unit's stats record
     let power = unsafe {

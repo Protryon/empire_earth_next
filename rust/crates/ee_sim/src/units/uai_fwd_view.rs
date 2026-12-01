@@ -191,6 +191,18 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
             crate::units::uai_cond::EE_UNITS_UAI_SPACE_TILE => crate::units::goal_fwd_view::world_map(|m| {
                 i64::from(m.tile(c as c_long as i64, d as c_long as i64).is_some_and(|t| t.terrain_type() == 12))
             }),
+            // units round 21 (fork G): `((EEHerd*)b)->GetAnimal()`'s group attack, parental vengeance, group flee
+            crate::units::uai_cond::EE_UNITS_UAI_HERD_GROUP_ATTACK => {
+                i64::from((*crate::cp::herd_world::herd_animal(b)).mHasGroupAttack)
+            }
+            crate::units::uai_cond::EE_UNITS_UAI_HERD_PARENTAL => {
+                i64::from((*crate::cp::herd_world::herd_animal(b)).mHasParentalVengeance)
+            }
+            crate::units::uai_cond::EE_UNITS_UAI_HERD_GROUP_FLEE => {
+                i64::from((*crate::cp::herd_world::herd_animal(b)).mHasGroupFlee)
+            }
+            // units round 21 (fork G): `EEGetConversionCost(a)` (uc_host_fwd.rs)
+            crate::units::cls_condition::EE_UNITS_COND_CONVERSION_COST => crate::units::uc_host_fwd::conversion_cost(a),
             EE_UNITS_UAI_CONVERT_ATTACK => i64::from(crate::combat::goal_attack::ee_combat_attack_of(b).convert != 0),
             EE_UNITS_UAI_FIND_PASSENGER => find_passenger(a, c as c_ulong),
             EE_UNITS_AI_H_START_ACTION => start_action(a, c),
@@ -367,6 +379,17 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
                 0
             }
             EE_UNITS_ACT_CLASS_ACTION_CHANGED => action_changed(class, unit),
+            // units round 21 (fork G): `mHerd->AttackBack(unit, true)`, `mHerd->HandleUnitHit(unit)` (herd_game.rs)
+            EE_UNITS_ACT_HERD_ATTACK_BACK | EE_UNITS_ACT_HERD_UNIT_HIT => {
+                let herd = (*cx(unit)).mHerd as usize;
+                let f = (herd + crate::world::layout::layout().herd_fields as usize) as *mut _;
+                if code == EE_UNITS_ACT_HERD_ATTACK_BACK {
+                    crate::cp::herd_game::ee_cp_herd_attack_back(herd as *mut c_void, f, unit, true);
+                } else {
+                    crate::cp::herd_game::ee_cp_herd_handle_unit_hit(herd as *mut c_void, f, unit);
+                }
+                0
+            }
             // units round 21 (fork B): the update host's one-call statements
             EE_UNITS_UPD_TURRETS => {
                 if crate::units::pm_host::ee_units_pm_host_model_parts(unit) != 0 {
