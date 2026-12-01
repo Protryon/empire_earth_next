@@ -21180,16 +21180,6 @@ extern float ee_units_uu_host_mesh_z(uint64_t map, int32_t x, int32_t y);
 
 extern float ee_units_uu_host_mesh_ground(float x, float y);
 
-extern uint8_t ee_units_uu_host_passable_by(uint64_t obj, uint64_t by);
-
-extern uint8_t ee_units_uu_host_is_foundation(uint64_t obj);
-
-extern uint8_t ee_units_uu_host_can_move_on_terrain(uint64_t class_obj,
-                                                    uint64_t unit,
-                                                    int32_t terrain);
-
-extern int32_t ee_units_uu_host_passable_flags(uint64_t class_obj, uint64_t unit);
-
 /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
 extern void *ee_units_uu_host_tiles_new();
 
@@ -21200,21 +21190,9 @@ extern void *ee_units_uu_host_units_new();
 
 extern void ee_units_uu_host_units_delete(void *v);
 
-extern uint64_t ee_units_uu_host_container_continent(uint64_t container, uint64_t unit);
-
 extern void ee_units_uu_host_ground_point(const float *point, float *out);
 
 extern float ee_units_uu_host_terrain_tilt(const float *m, uint8_t roll);
-
-extern int32_t ee_units_uu_host_player(int32_t which, uint64_t player, int32_t value);
-
-extern int32_t ee_units_uu_host_resource_users(uint64_t unit);
-
-extern int32_t ee_units_uu_host_random_long(int32_t min, int32_t max);
-
-extern float ee_units_uu_host_random_float(float min, float max);
-
-extern void ee_units_uu_host_set_animation(uint64_t complex, int32_t animation);
 
 extern void ee_units_uu_host_set_transformation(uint64_t complex, const float *m);
 
@@ -21231,8 +21209,6 @@ extern uint8_t ee_units_uu_host_tile_test(int32_t which,
                                           uint64_t player,
                                           int32_t x,
                                           int32_t y);
-
-extern void ee_units_uu_host_center_offset(uint64_t complex, float *io);
 
 extern uint8_t ee_units_uu_host_tiles_test(int32_t which,
                                            const long (*tiles)[2],

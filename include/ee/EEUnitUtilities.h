@@ -30,15 +30,6 @@ inline EEUnit* EEUUUnit(uint64_t inUnit) { return (EEUnit*)(uintptr_t)inUnit; }
 
 // (EEUUTileNearerToUnit, the firing ring's sort order: ee_sim combat cg_world.rs over uu.rs distance_squared_to_tile)
 
-// 0x241bc9 (before the range): inUnit's attack goal moves to inTarget (provisional name)
-// Points a unit's attack goal at a new target and restarts its attack
-// inUnit's attack goal (inGoal is an EEUGAttackUnit: 0x241c2d's dynamic_cast) moves on to inTarget, and the unit starts
-// its attack action (0x7dd) over
-inline void EERetargetAttack(EEComplexUnit* inUnit, EEUnitGoal* inGoal, EEComplexUnit* inTarget)
-{
-    ee_units_ub_body(EE_UNITS_UB_DO_RETARGET_ATTACK, EEUUHandle(inUnit), EEUUHandle(inGoal), (int64_t)EEUUHandle(inTarget), 0, 0);   // uu_body.rs
-}
-
 // Returns the tile of a unit's footprint nearest to a tile's centre and that squared distance
 inline float EEGetFootprintDistance(EEComplexUnit* inUnit, long inX, long inY, long* outX, long* outY)  // 0x246ea2 (names.txt binds it)
 {
@@ -119,6 +110,4 @@ inline void EEMovePassengers(EEComplexUnit* inUnit, EEComplexUnit* inContainer, 
 {
     ee_units_ub_body(EE_UNITS_UB_DO_MOVE_PASSENGERS, EEUUHandle(inUnit), EEUUHandle(inContainer), inIsConversion, 0, 0);   // uu_body.rs
 }
-// Gives a unit another unit's load (as much as its class allows), emptying the other
-inline void EETakeOverLoad(EEComplexUnit* inUnit, EEComplexUnit* inOther) { ee_units_ub_body(EE_UNITS_UB_DO_TAKE_OVER_LOAD, EEUUHandle(inUnit), EEUUHandle(inOther), 0, 0, 0); }  // uu_body.rs
 #endif

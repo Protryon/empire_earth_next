@@ -693,7 +693,7 @@ pub(crate) mod game {
                     )
                 };
             }
-            if let Some(v) = crate::units::host_fwd::ghost(op, b) {
+            if let Some(v) = crate::units::host_fwd::ghost(op, ghost, a, b, c) {
                 return v;
             }
             // SAFETY: the ghosts are the world's, under its ghost lock or the caller's own
