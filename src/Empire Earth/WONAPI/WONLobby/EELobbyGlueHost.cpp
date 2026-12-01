@@ -500,20 +500,11 @@ void EELobbyPostConnectStatus(bool inConnected) { Glue(GL::PostConnectStatus, in
 // the original's statements on a buffer, a client, the file transfer, the lobby or a global, with no decision. A read
 // keeps the ReadBufferException it threw (WON_GUARDED) for the shell to rethrow.
 
-// ---- the saved game's transfer (ee_won eexfer.rs): the shell, a completion running a callback on the window
-// thread (LobbyCompletion's), the host
+// ---- the saved game's transfer (ee_won eexfer.rs): the shell and the host (its completions Rust-made:
+// ee_won_eexfer_completion)
 
 static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a, intptr_t b, intptr_t c);
 
-// LobbyCompletion<EELobbyFileTransfer>: the callback runs on the window thread, the transfer held
-class EELobbyTransferCompletion : public LobbyCompletionBase {
-public:
-    EELobbyTransferCompletion(EELobbyFileTransfer* inTransfer, EeWonEeXferCall inCall)
-        : mTransfer(inTransfer), mCall(inCall) {}
-    virtual void Run(AsyncOp* inOp) { ee_won_eexfer_call(this->mTransfer->mRust, this->mCall, (intptr_t)inOp, 0); }
-    SmartPtr<EELobbyFileTransfer> mTransfer;
-    EeWonEeXferCall mCall;
-};
 
 EELobbyFileTransfer::EELobbyFileTransfer() : mRust(ee_won_eexfer_new(this, EELobbyTransferHost)) {}
 EELobbyFileTransfer::~EELobbyFileTransfer() { ee_won_eexfer_free(this->mRust); }
@@ -530,12 +521,12 @@ static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a,
     // R6 WON round 34: the statements of the compound cases eesplit.rs composes (the sockets, the completions, the
     // receive op and the queued ops)
     case Op::NewQueueSocket: return (intptr_t) static_cast<AsyncSocket*>(new QueueSocket(0));
-    case Op::SetRepeatCompletion: aSocket->SetRepeatCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
+    case Op::SetRepeatCompletion: aSocket->SetRepeatCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b))); return 0;
     case Op::SetRepeatAccept: aSocket->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::Accept)); return 0;
-    case Op::SetCloseCompletion: aSocket->SetCloseCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
-    case Op::OpSetCompletion: anOp->SetCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
+    case Op::SetCloseCompletion: aSocket->SetCloseCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b))); return 0;
+    case Op::OpSetCompletion: anOp->SetCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b))); return 0;
     case Op::OpSetFilePath: static_cast<SocketOp*>(anOp)->SetFilePath(std::string(reinterpret_cast<const char*>(b), (size_t)c)); return 0;
-    case Op::OpSetProgress: static_cast<SocketOp*>(anOp)->SetProgressCompletion(new EELobbyTransferCompletion(aTransfer, EeWonEeXferCall::OnProgress), 10000); return 0;
+    case Op::OpSetProgress: static_cast<SocketOp*>(anOp)->SetProgressCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, EeWonEeXferCall::OnProgress)), 10000); return 0;
     case Op::QueueConnect: aSocket->QueueOp(new SocketOp(EeWonCoreSocketOp::Connect, NULL, NULL, aTransfer->mHost.GetValue()), -1); return 0;
     case Op::QueueOpOn: aSocket->QueueOp(static_cast<SocketOp*>(reinterpret_cast<AsyncOp*>(b)), -1); return 0;
     }

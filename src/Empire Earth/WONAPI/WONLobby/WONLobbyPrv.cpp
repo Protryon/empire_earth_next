@@ -593,36 +593,6 @@ void LobbyOpenPopup(Component* popup,int flags,int x,int y)
     }
 }
 
-// ---- LobbyCompletion.cpp (merged into this unit, R6 WON lobby and network round 38)
-// Runs lobby operation completions on the window thread (file name inferred: no __FILE__)
-// The original object of 0x757d70..0x757f24 is unknown: it may be part of the neighbouring chat or config unit
-class LobbyCompletionEvent : public WindowEventBase {
-public:
-    LobbyCompletionEvent(LobbyCompletionBase* inCompletion, AsyncOp* inOp)
-        : mCompletion(inCompletion), mOp(inOp) {}
-    virtual void Deliver();
-    SmartPtr<LobbyCompletionBase> mCompletion; //10
-    AsyncOpPtr mOp; //14
-};
-// Runs the completion at once on the window thread, else posts it there as a window event
-void LobbyCompletionBase::Complete(AsyncOpPtr theParam)
-{
-    DWORD aThreadId = WONAPI::WindowManager::GetThreadId();
-    if (PlatCurrentThreadId() == aThreadId)
-        this->Run(theParam.get());
-    else {
-        WindowManager* aManager = WONAPI::WindowManager::GetDefaultWindowManager();
-        if (aManager != NULL)
-            aManager->PostEvent(new LobbyCompletionEvent(this, theParam.get()), true);
-    }
-}
-// Runs the posted completion for its operation on the window thread
-void LobbyCompletionEvent::Deliver()
-{
-    this->mCompletion->Run(this->mOp.get());
-}
-// The implicit destructor (0x757ea0) releases mOp, then mCompletion, then the WindowEventBase part
-
 // ---- WONLobbyPrvLifetime.cpp (merged into this unit, R6 WON lobby and network round 38)
 // Destroys the lobby's private state: its members, the plain ones the Rust's
 WONLobbyPrv::~WONLobbyPrv() { ee_won_lobbyprv_drop(this); }
@@ -1138,18 +1108,19 @@ void RustLogic::Kill()
 }
 
 // The shell's completions, tracker and slots for the Rust that runs the kinds' ops (logicshell.rs EeWonLogicShellCpp)
-static void* ShellCompletionNew(void* inLogic, EeWonLogicShellDone inDone, int32_t inCode, bool inTracked)
+// ShellCompletion::Run (the completion is Rust-made: logicshell.rs completion, R6 WON round 52)
+static bool ShellUntrack(void* inLogic, void* inOp) { return static_cast<RustLogic*>(inLogic)->RemoveTrackedOp(static_cast<AsyncOp*>(inOp)); }
+static void ShellDone(void* inLogic, EeWonLogicShellDone inDone, int32_t inCode, bool inTracked, void* inOp)
 {
-    ShellCompletion* aCompletion = new ShellCompletion(static_cast<RustLogic*>(inLogic), inDone, inCode);
-    aCompletion->mCheckTracker = inTracked;
-    return static_cast<RefCount*>(aCompletion);
+    RustLogic* l = static_cast<RustLogic*>(inLogic);
+    ee_won_logicshell_done(l->mKind, l->mRust, inDone, inCode, inOp, l->mKilled, inTracked, &ShellUntrack, l);
 }
 static EeWonOpTracker* ShellTracker(void* inLogic) { return static_cast<RustLogic*>(inLogic)->mTracker.GetTrackerObject(); }
 static void* ShellSlot(void* inLogic, int32_t inSlot) { return static_cast<RustLogic*>(inLogic)->mSlot[inSlot].get(); }
 static void* ShellDialog(void* inLogic, int32_t inSlot, void** outCpp)
 { Component* d = static_cast<RustLogic*>(inLogic)->mDialog[inSlot].get(); *outCpp = d; return ee_won_lobbydlg_of(d); }
 static void ShellSetSlot(void* inLogic, int32_t inSlot, void* inObj) { static_cast<RustLogic*>(inLogic)->mSlot[inSlot] = static_cast<RefCount*>(inObj); }
-static const EeWonLogicShellCpp kShellCpp = {ShellCompletionNew, ShellTracker, ShellSlot, ShellDialog, ShellSetSlot};
+static const EeWonLogicShellCpp kShellCpp = {ShellDone, ShellTracker, ShellSlot, ShellDialog, ShellSetSlot};
 [[maybe_unused]] static const bool sShellBound = (ee_won_logicshell_bind(&kShellCpp), true);
 
 // ---- RustLogic: the shell of the six logics that are Rust objects (logicshell.rs routes its calls)
@@ -1709,7 +1680,7 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::LanClientAlloc: return Held(new LobbyLanClient);
     case EeWonLobbyOp::LanClientSetName: lc->SetName(GUIString(LanWide(inC, inD))); return 0;
     case EeWonLobbyOp::LanTimerAlloc: return Held(new AsyncOp);
-    case EeWonLobbyOp::LanTimerSetCompletion: op->SetCompletion(new ShellCompletion(l, inC == 0 ? EeWonLogicShellDone::LanNetworkTimer : EeWonLogicShellDone::LanDiscoveryTimer)); return 0;
+    case EeWonLobbyOp::LanTimerSetCompletion: op->SetCompletion(WONLobbyCompletion(ee_won_logicshell_completion(l, inC == 0 ? EeWonLogicShellDone::LanNetworkTimer : EeWonLogicShellDone::LanDiscoveryTimer))); return 0;
     case EeWonLobbyOp::LanClientChanged:
         LobbyBroadcastEvent(ClientChangedEvent(cl, 8, (int)inC), true);
         return 0;
@@ -1770,7 +1741,7 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::LanBindLobbyPort: return sock->Fn2B0D90(LobbyGetLobbyPort(), 0);
     case EeWonLobbyOp::ErrorDialogRow: LobbyDoErrorDialog(gLobbyResources[inC].mString, (WONStatus)inD);
         return 0;
-    case EeWonLobbyOp::LanArmAcceptCompletion: sock->SetRepeatCompletion(new ShellCompletion(l, EeWonLogicShellDone::LanAccept));
+    case EeWonLobbyOp::LanArmAcceptCompletion: sock->SetRepeatCompletion(WONLobbyCompletion(ee_won_logicshell_completion(l, EeWonLogicShellDone::LanAccept)));
         return 0;
     case EeWonLobbyOp::LanArmAcceptOp: sock->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::Accept));
         return 0;
@@ -1778,16 +1749,16 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
         return 0;
     case EeWonLobbyOp::LanNewQueueSocket: return Held(new QueueSocket(1));
     case EeWonLobbyOp::LanBindBroadcast: return static_cast<QueueSocket*>(inA)->Fn2B0D90(LobbyGetLanBroadcastPort(), 1);
-    case EeWonLobbyOp::LanArmDiscoveryCompletion: static_cast<QueueSocket*>(inA)->SetRepeatCompletion(new ShellCompletion(l, EeWonLogicShellDone::LanDiscoveryRecv));
+    case EeWonLobbyOp::LanArmDiscoveryCompletion: static_cast<QueueSocket*>(inA)->SetRepeatCompletion(WONLobbyCompletion(ee_won_logicshell_completion(l, EeWonLogicShellDone::LanDiscoveryRecv)));
         return 0;
     case EeWonLobbyOp::LanArmDiscoveryOp: static_cast<QueueSocket*>(inA)->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::RecvFrom, NULL, NULL, NULL, 1024));
         return 0;
     case EeWonLobbyOp::LanNewPeerAuthConnect: return Held(RustServerOp::NewPeerAuth(g->GetAddress(), reinterpret_cast<AuthContext*>(inC), AUTH_TYPE_PERSISTENT, static_cast<LobbyLanSocket*>(inB), true));
     case EeWonLobbyOp::LanNewConnect: return Held(LanNewConnectOp(static_cast<LobbyLanSocket*>(inB), g->GetAddress()));
     case EeWonLobbyOp::LanNewRecvMsg: return Held(new SocketOp(EeWonCoreSocketOp::RecvMsg, sock));
-    case EeWonLobbyOp::LanArmCloseCompletion: sock->SetCloseCompletion(new ShellCompletion(l, EeWonLogicShellDone::LanSocketClosed));
+    case EeWonLobbyOp::LanArmCloseCompletion: sock->SetCloseCompletion(WONLobbyCompletion(ee_won_logicshell_completion(l, EeWonLogicShellDone::LanSocketClosed)));
         return 0;
-    case EeWonLobbyOp::LanArmRecvCompletion: sock->SetRepeatCompletion(new ShellCompletion(l, EeWonLogicShellDone::LanRecvMsg));
+    case EeWonLobbyOp::LanArmRecvCompletion: sock->SetRepeatCompletion(WONLobbyCompletion(ee_won_logicshell_completion(l, EeWonLogicShellDone::LanRecvMsg)));
         return 0;
     case EeWonLobbyOp::LanArmRecvOp: sock->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::RecvMsg));
         return 0;

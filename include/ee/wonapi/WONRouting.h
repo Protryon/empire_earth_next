@@ -330,18 +330,10 @@ private:
 
 
 
-// a completion calling a member of T (RTTI LobbyCompletion<T> > LobbyCompletionBase > CompletionBase<AsyncOpPtr>;
-// vtables 0x84c49c / 0x84c4ac; provisional member names). The templates LobbyCompletion<T> and LogicCompletion<T>
-// have no game user since R6 WON round 39 (PingLogic's two are the logic shell's: ShellCompletion); their
-// LogicCompletionBase (RTTI 4558cc, the tracker flag +0x08) is ShellCompletion's since round 40
-class LobbyCompletionBase : public CompletionBase<AsyncOpPtr> {
-public:
-    LobbyCompletionBase() throw() {}
-    virtual void Complete(AsyncOpPtr theParam);     // +0x04 0x357d70 (calls +0x08)
-    virtual void Run(AsyncOp* inOp) {}      // +0x08
-};
-
-
+// a Rust-made completion (the lobby's: ee_won_lobby logicshell.rs lobby_completion, run on the window thread; the C++
+// LobbyCompletionBase, LobbyCompletion<T> and their window event went in R6 WON round 52) as the setters take it
+inline CompletionBase<AsyncOpPtr>* WONLobbyCompletion(void* inCompletion)
+{ return static_cast<CompletionBase<AsyncOpPtr>*>(static_cast<RefCount*>(inCompletion)); }
 
 class RoutingConnection;
 

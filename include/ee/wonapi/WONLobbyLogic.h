@@ -16,7 +16,6 @@ class ComponentConfig;
 class ComponentEvent;
 class LobbyGame;
 class LobbyClient;
-class ShellCompletion;
 class RustLogic;
 typedef RustLogic LobbyLogic; // the original's base class (vtable 0x855a04: the five empty virtuals), RustLogic's
 // LobbyLogicMgr (0x0c bytes, no vtable): owns the logic modules and dispatches events to them. Its list and every
@@ -121,18 +120,5 @@ void* RoutingLogicMake(RustLogic* inSelf);
 void* StagingLogicMake(RustLogic* inSelf);
 void* LanLogicMake(RustLogic* inSelf);
 void* PingLogicMake(RustLogic* inSelf);
-// A completion of a RustLogic (LogicCompletion<T> with a member of one of the six classes, or RoutingLogic.cpp's
-// RoutingOpCompletion with its code): logicshell.rs runs LogicCompletion's test and the member's call.
-class ShellCompletion : public LobbyCompletionBase {
-public:
-    ShellCompletion(RustLogic* inLogic, EeWonLogicShellDone inDone, int inCode = 0) : mCheckTracker(false), mDone(inDone), mCode(inCode), mLogic(inLogic) {}
-    virtual void Run(AsyncOp* inOp)
-    { ee_won_logicshell_done(this->mLogic->mKind, this->mLogic->mRust, this->mDone, this->mCode, inOp, this->mLogic->mKilled, this->mCheckTracker, &Untrack, this->mLogic.get()); }
-    static bool Untrack(void* inLogic, void* inOp) { return static_cast<RustLogic*>(inLogic)->RemoveTrackedOp(static_cast<AsyncOp*>(inOp)); }
-    bool mCheckTracker; // (the original's LogicCompletionBase +0x08: set when run tracked)
-    EeWonLogicShellDone mDone;
-    int mCode;
-    SmartPtr<RustLogic> mLogic;
-};
 }
 #endif

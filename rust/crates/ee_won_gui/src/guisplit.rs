@@ -531,6 +531,8 @@ fn wm_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
                 crate::wmobj::EE_WON_WM_HANDLER_POPUP => crate::gamewin::deliver_popup(b),
                 // SAFETY: a user event's handler is only in a user event's record (wmobj.rs)
                 crate::wmobj::EE_WON_WM_HANDLER_USER => unsafe { crate::wmobj::deliver_user(b) },
+                // SAFETY: a call event's handler is only in a call event's record (wmobj.rs)
+                crate::wmobj::EE_WON_WM_HANDLER_CALL => unsafe { crate::wmobj::deliver_call(b) },
                 _ => None,
             };
             // (a Rust-made event, only the game's, has no C++ Deliver: one whose window went is dropped)
