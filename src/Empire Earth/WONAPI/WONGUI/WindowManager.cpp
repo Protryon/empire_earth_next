@@ -497,10 +497,9 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
 {
     typedef EeWonGuiReg E;
     switch (inEntry) {
-    case E::Dialog: return (intptr_t)NewComponentOf<Dialog>;
     case E::ImageButton: return (intptr_t)NewComponentOf<ImageButton>;
     case E::ScreenContainer: return (intptr_t)NewComponentOf<ScreenContainer>;
-    case E::WONButtonSkin: return (intptr_t)NewComponentOf<WONButton>;
+    case E::WONButtonSkin: return (intptr_t)NewShellOf<EeWonShellKind::WonButton>; // (Rust-made: R6 WON round 52)
     default: return 0;
     }
 }
@@ -589,16 +588,15 @@ static Component* NewBase(EeWonShellBaseNew k)
     case EeWonShellBaseNew::InputBox: return (Component*)ee_won_comp_made_new(EeWonMadeClass::InputBox, 0);
     case EeWonShellBaseNew::ListArea: return (Component*)ee_won_comp_made_new(EeWonMadeClass::ListArea, 0);
     case EeWonShellBaseNew::MultiListArea: return (Component*)ee_won_comp_made_new(EeWonMadeClass::MultiListArea, 0);
-    case EeWonShellBaseNew::Button: return new Button;
-    case EeWonShellBaseNew::WonButton: return new WONButton;
+    case EeWonShellBaseNew::Button: return (Component*)ee_won_comp_made_new(EeWonMadeClass::Button, 0);
+    case EeWonShellBaseNew::WonButton: return WONShellNew(EeWonShellKind::WonButton); // (Rust-made: R6 WON round 52)
     default: return (Component*)ee_won_label_made_new(); // (Rust-made: compmade.rs, R6 WON GUI round 49)
     }
 }
 
 extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHostOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
 {
-    WONShell* s = (WONShell*)inShell;
-    Component* t = s ? s->mComp : NULL; // (the skin's calls have no shell: skinobj.rs)
+    (void)inShell; // (no C++ shell object: R6 WON GUI rounds 51-52)
     switch (op) {
     // (the MS buttons' wrapped texts are wrapobj.rs's in the game: R6 WON GUI round 40)
     // (the layouts, Component's calls and the buttons' copy and click sound are shell.rs game_host_op's: R6 WON GUI
@@ -621,12 +619,8 @@ extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHo
 
 Component* WONAPI::WONShellNew(EeWonShellKind k, intptr_t a, intptr_t b, intptr_t c)
 {
-    switch (ee_won_shell_base(k)) {
-    case EeWonShellBase::MsButton: return new WONShellMsButton(k, a, b, c);
-    case EeWonShellBase::Dialog: return new WONShellDialog(k, a, b, c);
-    case EeWonShellBase::WonButton: return new WONButton(k);
-    default: return (Component*)ee_won_shell_made_new(k, ee_won_guicpp_shell_call, a, b, c); // (a Rust-made base: R6 WON GUI round 51)
-    }
+    // (a Rust-made base: R6 WON GUI round 51; MSButtonBase, Dialog and WONButton too since R6 WON round 52)
+    return (Component*)ee_won_shell_made_new(k, ee_won_guicpp_shell_call, a, b, c);
 }
 
 // MSMessageBox::Msg, PrepareWindow and DoDialog: the box in a dialog window (style 0x59) titled and sized for it, its

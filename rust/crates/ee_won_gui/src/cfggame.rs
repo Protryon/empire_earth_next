@@ -298,6 +298,17 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
             // SAFETY: the page view's live Rust record
             unsafe { crate::browserobj::ee_won_browser_call(b, call, a, 0, 0, 0, 0) };
         }
+        // MSButtonBase's `SetFont(f[0])` and `SetWrap(i[0] != 0)` on its wrapped text (R6 WON round 52: its view went)
+        _ if s == key(EE_WON_CFG_T_MSBUTTON, 0) || s == key(EE_WON_CFG_T_MSBUTTON, 6) => {
+            let Some(w) = crate::wrapobj::msbtn_text(c).filter(|w| *w != 0) else { return false };
+            let (which, v) = if s & 0xff == 0 {
+                (crate::guihost::EeWonWbText::SetFont, arg(A::Font, 0))
+            } else {
+                (crate::guihost::EeWonWbText::SetWrap, on(0))
+            };
+            // SAFETY: the button's live wrapped text
+            unsafe { crate::wrapobj::ee_won_wrapt_call(w as *mut c_void, which, v) };
+        }
         // `SetDefaultButton(static_cast<Button*>(c[0]))`
         _ if s == key(EE_WON_CFG_T_DIALOG, 4) => {
             let Some(d) = obj::<crate::dialogobj::EeWonDialog>(c, G::Dialog) else { return false };
@@ -387,6 +398,18 @@ pub(crate) fn tab_op(
         T::RadioFlag => {
             obj::<crate::btnobj::EeWonButton>(x, G::Button)?.call(crate::btnobj::EeWonBtnCall::SetButtonFlags, 8, 1, 0);
             0
+        }
+        // the WON button's `GetRightTextPad()` and `SetHorzTextPad(x, y)` (R6 WON round 52: WONButton has no view)
+        T::RightTextPad | T::SetHorzTextPad => {
+            use crate::wonbtnobj::{EeWonWbCall as Wb, EeWonWbField as F};
+            let wb = obj::<crate::wonbtnobj::EeWonWonButton>(comp()?, G::WonButton)?;
+            if op == T::RightTextPad {
+                wb.call(Wb::Get, F::RightTextPad as isize, 0, 0, 0)
+            } else {
+                wb.call(Wb::Set, F::LeftTextPad as isize, x, 0, 0);
+                wb.call(Wb::Set, F::RightTextPad as isize, y, 0, 0);
+                0
+            }
         }
         // `WONShell::Op((Component*)x, SetSkin, 0)`
         T::ShellSetSkin => {

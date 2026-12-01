@@ -8,6 +8,18 @@
 #include <stddef.h>
 #include "rust/won_gui/records.h"
 
+/// `Button::mBtn`
+constexpr static const size_t BTN = 0;
+
+/// `mText` (held)
+constexpr static const size_t TEXT = 1;
+
+/// `mMsb` (the Rust MS button)
+constexpr static const size_t RUST = 2;
+
+/// the shell kind's Rust shell
+constexpr static const size_t SHELL = 3;
+
 /// `ScrollArea::mViewport` (held)
 constexpr static const size_t VIEWPORT = 0;
 
@@ -32,9 +44,6 @@ constexpr static const size_t LINK_FONT = 8;
 /// `mSelColor` (three ints)
 constexpr static const size_t SEL_COLOR = 9;
 
-/// `mRust` (the Rust text area)
-constexpr static const size_t RUST = 11;
-
 /// `mItemToolTip` (held; a Rust-made tip, made on the first item tip)
 constexpr static const size_t TIP = 8;
 
@@ -44,13 +53,7 @@ constexpr static const size_t SORT = 12;
 /// the subclass's Rust object (`MultiListArea::mMulti`, `TreeArea::mTree`, `PopupMenu::mMenu`)
 constexpr static const size_t SUB = 13;
 
-/// `mText` (held), `mIcon` (held), `mFont` (held)
-constexpr static const size_t TEXT = 2;
-
 constexpr static const size_t DISABLED_BACKGROUND = 11;
-
-/// the shell kind's Rust shell (NULL for a plain input box)
-constexpr static const size_t SHELL = 16;
 
 /// The class of a Rust-made component (its kind as a Rust RefCount: guistrobj.rs's texts are 0, ..., compobj.rs's
 /// component events 5).
@@ -104,6 +107,13 @@ enum class EeWonMadeClass : uint32_t {
   /// `TabCtrl` (round 51): a container, `mContainerLayout` (held) and its Rust control in the tail (a shell kind's
   /// Rust shell after them)
   TabCtrl = 51,
+  /// `MSButtonBase` (R6 WON round 52): a button, `mText` (the wrapped text, held) and its Rust MS button in the
+  /// tail after `mBtn` (`ms_at`), a shell kind's Rust shell after them
+  MsButton = 52,
+  /// `WONButton` (round 52): a button, its Rust WONButton after `mBtn`, the kind's Rust shell after it
+  WonButton = 53,
+  /// `Dialog` (round 52): a container, its Rust dialog in the tail's first word (a shell kind's Rust shell after it)
+  Dialog = 54,
 };
 
 /// What the C++ asks of a Rust-made text area (R6 WON GUI round 50: TextArea has no view).

@@ -48,7 +48,6 @@
 #include "rust/won_gui/guictor.h" // the widgets' constructors
 #include "rust/won_gui/guisplit.h" // their game hosts
 #include "rust/won_gui/menuobj.h"
-#include "rust/won_gui/msbtnobj.h"
 #include "rust/won_gui/multiobj.h"
 #include "rust/won_gui/paneobj.h"
 #include "rust/won_gui/rootobj.h"
@@ -515,7 +514,8 @@ inline void Container::Fn2F6140(Component* child,int flags,Component* reference,
 // a modal or popup dialog (0x98 bytes in the original: EELobbyConnectDialog's members start at +0x98).
 // Dialog (R6 WON round 26): its drag, Escape result and default button are the Rust Dialog
 // (rust/crates/ee_won_gui/src/dialogobj.rs) over the container's Rust object; this is the type the lobby's dialogs derive
-// from, with one-line forwarders (DialogBehavior.cpp is its host).
+// from, with one-line forwarders (DialogBehavior.cpp is its host). A plain Dialog is Rust-made since R6 WON round 52
+// (compmade.rs new_dialog); its default button is set by the config (cfggame.rs) and run by the Rust dialog.
 class Dialog : public Container {
 public:
     // 0x2f7910: focusable, draggable, grabbing its background, kept inside the root window, ignoring Escape (the
@@ -523,8 +523,6 @@ public:
     Dialog() : mDlg(ee_won_dlg_make(static_cast<Component*>(this), NULL, this->mCt)) {}
     ~Dialog() { ee_won_dlg_free(this->mDlg); } // the Rust dialog gives the default button back
     void SetEndOnEscape(int id) { this->DCall(EeWonDlgCall::SetEndOnEscape,id); }
-    inline void SetDefaultButton(Button*); // 0x2f79c0: keeps the button (held)
-    bool ActivateDefaultButton() { return this->DCall(EeWonDlgCall::ActivateDefaultButton)!=0; }
     EeWonDialog* mDlg;
 private:
     intptr_t DCall(EeWonDlgCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_dlg_call(this->mDlg,c,a,b,cc); }
@@ -548,30 +546,17 @@ public:
     void SetCheck(bool c, bool n = false) { this->BCall(EeWonBtnCall::SetCheck,c,n); }
     void SetButtonFlags(unsigned long f, bool s) { this->BCall(EeWonBtnCall::SetButtonFlags,(intptr_t)f,s); } // 0x2f3370 (EELobbyColorButton: 0x40, true)
 
-    // the flag tests read one bit through an inline bool getter (shr n; test 1: Button::SetButtonFlags 0x2f3370)
-    bool IsRepeat() { return (GetButtonFlags() & 0x02) != 0; }
+    // the flag tests read one bit through an inline bool getter (shr n; test 1: Button::SetButtonFlags 0x2f3370); the
+    // others had no C++ caller left (R6 WON round 52)
     bool IsChecked() { return (GetButtonFlags() & 0x04) ? true : false; }
-    bool IsRadio() { return (GetButtonFlags() & 0x08) != 0; }
     bool IsPressed() { return (GetButtonFlags() & 0x20) != 0; }
-    bool IsActivateOnPress() { return (GetButtonFlags() & 0x40) != 0; }
-    bool IsNoActivate() { return (GetButtonFlags() & 0x200) != 0; }
-    bool IsDefaultOnFocus() { return (GetButtonFlags() & 0x400) != 0; }
     unsigned long GetButtonFlags() { return (unsigned long)this->BCall(EeWonBtnCall::GetField,(intptr_t)EeWonBtnField::Flags); }
     EeWonButton* mBtn;
-    // 2f3310: the flags and the click sound
-    void CopyAttributes(Button* f) { this->BCall(EeWonBtnCall::CopyAttributes,(intptr_t)f->mBtn); }
-    void ButtonDown() { this->BCall(EeWonBtnCall::ButtonDown); } //2f3660
-    void ButtonUp(bool a) { this->BCall(EeWonBtnCall::ButtonUp,a); } //2f36d0
-    Button* GetNextRadio(bool f) { return static_cast<Button*>((Component*)this->BCall(EeWonBtnCall::GetNextRadio,f)); } //2f34a0
-    Button* GetEndRadio(bool f) { return static_cast<Button*>((Component*)this->BCall(EeWonBtnCall::GetEndRadio,f)); } //2f34e0
-    bool IsMouseOver() { return this->BCall(EeWonBtnCall::IsMouseOver)!=0; } //2f3170
-    bool IsDefaultButton() { return this->BCall(EeWonBtnCall::IsDefaultButton)!=0; } //2f31b0
     void SetClickSound(Sound* s) { this->BCall(EeWonBtnCall::SetClickSound,(intptr_t)s); } //2f3910 (held)
 private:
     intptr_t BCall(EeWonBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_btn_call(this->mBtn,c,a,b,cc); }
 };
 template<> struct WONMadeClassOf<Button> { static constexpr EeWonMadeClass k = EeWonMadeClass::Button; };
-inline void Dialog::SetDefaultButton(Button* b) { this->DCall(EeWonDlgCall::SetDefaultButton,(intptr_t)static_cast<Component*>(b)); }
 
 // WrappedText (R6 WON round 38): a whole Rust object since R6 WON GUI round 41 (rust/crates/ee_won_gui/src/wrapobj.rs
 // EeWonWrapRc: the text, the font, the breaks, the size, the maximum width, the wrap and centre settings, CalcWrap
@@ -592,37 +577,8 @@ public:
     const GUIString& GetText() { return *(const GUIString*)this->W(EeWonWbText::Text); }
 };
 // MSButtonBase (R6 WON round 35): its colours, alignments, focus style, text pads, transparency, fit to text and
-// the text's paint (DrawButtonText) are the Rust MSButtonBase (rust/crates/ee_won_gui/src/msbtnobj.rs); the C++ keeps
-// the wrapped text (GetText, the fixture, the lobby and the header button's paint read it). The derived MS controls
-// are declared separately below.
-class MSButtonBase : public Button {
-public:
-    // 0x2fe6e0: unwrapped centred text in the MSButton font, 2-pixel padding (the Rust button holds the colours,
-    // alignments, focus style and pads)
-    MSButtonBase() : mText(WrappedText::New()), mMsb(ee_won_msbtn_new(this, NULL))
-    { this->mText->SetWrap(false); this->mText->SetFont(this->GetNamedFont("MSButton")); ee_won_paint_layer_push(this, EeWonPaintLayer::MsText); }
-    ~MSButtonBase() { ee_won_msbtn_free(this->mMsb); } // 0x2fe910
-    void SetTextHook(const GUIString& t) { this->mText->SetText(t); this->MCall(EeWonMsBtnCall::TextSet); } //2fe880
-    const GUIString& GetText() { return this->mText->GetText(); } //2fe850
-    void AdjustHeightToFitText() { this->MCall(EeWonMsBtnCall::AdjustHeightToFitText); } //2fe980
-    void DrawButtonText(Graphics& g,int x,int y) { this->MCall(EeWonMsBtnCall::DrawButtonText,(intptr_t)&g,x,y); } //2fea40
-    void SetFont(Font* f) { this->mText->SetFont(f); }
-    void SetStandardTextColor(StandardColor c) { this->MCall(EeWonMsBtnCall::SetStandardTextColor,(intptr_t)c); }
-    void SetWrap(bool b) { this->mText->SetWrap(b); }
-    enum FocusStyle { FocusStyle_None,FocusStyle_AroundWindow,FocusStyle_AroundText };
-    void SetHorzTextPad(int l,int r) { this->MSet(EeWonMsBtnField::LeftTextPad,l); this->MSet(EeWonMsBtnField::RightTextPad,r); }
-    void SetVertTextPad(int t,int b) { this->MSet(EeWonMsBtnField::TopTextPad,t); this->MSet(EeWonMsBtnField::BottomTextPad,b); }
-    // the fields the subclasses and the skins read or set alone (R6 WON round 35's census)
-    bool IsTransparent() { return this->MCall(EeWonMsBtnCall::Get,(intptr_t)EeWonMsBtnField::Transparent)!=0; }
-    void SetTransparentField(bool t) { this->MSet(EeWonMsBtnField::Transparent,t); } // the flag alone (no background grab)
-    int GetLeftTextPad() { return (int)this->MCall(EeWonMsBtnCall::Get,(intptr_t)EeWonMsBtnField::LeftTextPad); }
-    void SetHorzAlignField(HorzAlign h) { this->MSet(EeWonMsBtnField::HAlign,h); } // the field alone (the text's centring kept)
-    SmartPtr<WrappedText> mText;
-    EeWonMsButton* mMsb;
-protected:
-    intptr_t MCall(EeWonMsBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_msbtn_call(this->mMsb,c,a,b,d); }
-    void MSet(EeWonMsBtnField f,int v) { this->MCall(EeWonMsBtnCall::Set,(intptr_t)f,v); }
-};
+// the text's paint are the Rust MSButtonBase (rust/crates/ee_won_gui/src/msbtnobj.rs); since R6 WON round 52 it is
+// Rust-made (compmade.rs new_ms_button: the button, its wrapped text `mText` and its Rust MS button) and has no view.
 // (MSGraphicsUtil, the SDK's static drawing class: its check box and radio circle are mspaint.rs plans the MS button
 // base's host asks for, MSButtonBase.cpp; the frames, arrows, tabs and close X the MS kinds draw too.)
 // The concrete MS controls (MSButton, MSCheckbox, MSRadioButton, MSArrowButton, MaxSplitterButton, MSTabButton,
@@ -1566,7 +1522,6 @@ EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem,
 EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)
 EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
 EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, mComponent, EE_WON_BACKGROUND_IMAGE_AT + EE_WON_P)
-EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT)
 EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT) EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P)
 EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
 static_assert(sizeof(SmartPtr<Font>) == EE_WON_P && sizeof(SelectionColor) == sizeof(EeWonSelColor) && sizeof(Container) == EE_WON_COMPONENT_SIZE,
