@@ -21,7 +21,8 @@ Status: started (Phase 1 + first part of Phase 2). This is a non-authoritative l
 - [x] HTTPS: the LLM transport now accepts `https://` through `native-tls`.
 - [x] LLM chat history honors `llm_memory_mode` (`pair` / `all`); transport tests cover the request body and URLs.
 - [x] `llm_constrained`, `llm_fallback`, `llm_chat`, `llm_ai_talk_gap`, `llm_ai_talk_show`, `llm_ai_talk_turns`, and the new-gate half of `llm_ai_decide` are wired.
-- [ ] `llm_equal` and `llm_think` remain no-ops; the old alliance/betrayal/capitulation gates do not yet take the AI-to-AI switch.
+- [x] `llm_equal` is wired into the system prompt.
+- [ ] `llm_think` remains a no-op; the old alliance/betrayal/capitulation gates do not yet take the AI-to-AI switch.
 
 ## Current state
 
