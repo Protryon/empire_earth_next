@@ -1058,7 +1058,7 @@ fn free_scroll_area(m: &mut Made) {
 #[no_mangle]
 pub extern "C" fn ee_won_comp_made_new(class: EeWonMadeClass, arg: isize) -> *mut c_void {
     use EeWonMadeClass as M;
-    if matches!(class, M::InputBox | M::ComboBox | M::TabCtrl | M::Button | M::MsButton | M::Dialog | M::Container) {
+    if matches!(class, M::InputBox | M::ComboBox | M::TabCtrl | M::Button | M::MsButton | M::Dialog | M::Container | M::Component) {
         return new_of(class) as *mut c_void;
     }
     if !is_list(class) {
@@ -1325,14 +1325,25 @@ fn shell_at(k: EeWonMadeClass) -> Option<usize> {
     }
 }
 
-/// The words of a Rust-made container's or dialog's subclass object and its free (the lobby's dialogs, controls and
-/// popups, R6 WON round 52: a C++ subclass of one Rust object made in Rust), None for a class without them.
+/// The words of a Rust-made component's, container's, button's or dialog's subclass object and its free (the lobby's
+/// dialogs, controls, popups and colour button and chooser, R6 WON round 52: a C++ subclass of one Rust object made in
+/// Rust), None for a class without them.
 fn sub_at(k: EeWonMadeClass) -> Option<usize> {
     match k {
-        EeWonMadeClass::Container => Some(1),
+        EeWonMadeClass::Component | EeWonMadeClass::Container => Some(1),
+        EeWonMadeClass::Button => Some(2),
         EeWonMadeClass::Dialog => Some(DIALOG_SHELL + 1),
         _ => None,
     }
+}
+
+/// A Rust-made plain button's Rust button (`Button::mBtn`), 0 for any other component.
+pub fn button_rust(c: isize) -> isize {
+    if class_of(c) != EeWonMadeClass::Button {
+        return 0;
+    }
+    // SAFETY: a live Rust-made button: its Rust button in the tail's first word
+    unsafe { (*(c as *const Made)).tail[0] }
 }
 
 /// What frees a Rust-made component's subclass object (its family's free: the object, then its layer popped).

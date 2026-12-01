@@ -2100,6 +2100,17 @@ template <class T> static Component* FindAs(ComponentConfig* inConfig, const EeW
     return aComponent;
 }
 
+// the slot as a colour button (a Rust-made button with its colour object: eecolor.rs)
+static Component* FindColorButton(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
+{
+    Component* aComponent = ComponentConfigGet(inConfig, inSlot->name);
+    if (ee_won_eecolor_of(aComponent, EeWonEeColorKind::Button) == NULL) {
+        ComponentConfigMissing(inSlot->name, inSlot->file, inSlot->line);
+        aComponent = NULL;
+    }
+    return aComponent;
+}
+
 // the slot as a Rust-made component of class k (a class without a view)
 template <class S> static Component* FindMade(ComponentConfig* inConfig, const S* inSlot, EeWonMadeClass k)
 {
@@ -2122,7 +2133,7 @@ static Component* FindSlot(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* i
     case T::Image: return FindMade(inConfig, inSlot, EeWonMadeClass::Image);
     case T::Container: return FindAs<Container>(inConfig, inSlot);
     case T::Component: return FindAs<Component>(inConfig, inSlot);
-    case T::ColorButton: return FindAs<EELobbyColorButton>(inConfig, inSlot);
+    case T::ColorButton: return FindColorButton(inConfig, inSlot);
     case T::TextArea: return FindMade(inConfig, inSlot, EeWonMadeClass::TextArea);
     case T::TreeArea: return FindMade(inConfig, inSlot, EeWonMadeClass::TreeArea);
     case T::ListArea: return FindMade(inConfig, inSlot, EeWonMadeClass::ListArea);
@@ -2168,8 +2179,8 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::ReportInvalidType: ComponentConfigMissing(std::string("Invalid type for ") + ee_won_lobbyctl_slot((uint32_t)a)->name, ee_won_lobbyctl_slot((uint32_t)a)->file, 89); return 0;
     // EELobbyPlayerOptionsCtrl
     case Op::MyPlayerReady: return GetMyLobbyPlayer()->GetReady() ? 1 : 0;
-    case Op::ColorSetColor: reinterpret_cast<EELobbyColorButton*>(a)->SetColor((int)b); return 0;
-    case Op::ColorGetColor: return reinterpret_cast<EELobbyColorButton*>(a)->GetColor();
+    case Op::ColorSetColor: ee_won_eecolor_call(ee_won_eecolor_of(aComp, EeWonEeColorKind::Button), EeWonEeColorCall::SetColor, b, 0, 0); return 0;
+    case Op::ColorGetColor: return ee_won_eecolor_call(ee_won_eecolor_of(aComp, EeWonEeColorKind::Button), EeWonEeColorCall::GetColor, 0, 0, 0);
     // the model's ops are answered by its Rust objects (modelobj.rs) before the host
     // the game list's rows are rows.rs's: their control (the list's grandparent) and their game's address text
     // round 16: the lobby's rows (rows.rs; RustRow and RustTextRow over their Rust states)
