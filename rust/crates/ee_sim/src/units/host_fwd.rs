@@ -18,7 +18,6 @@ use crate::units::cu_misc::*;
 use crate::units::cu_small::*;
 use crate::units::cu_world::*;
 use crate::units::eu_body::*;
-use crate::units::eu_hit::*;
 use crate::units::eu_more::*;
 use crate::world::heads::{COMPLEX_UNIT_FIELDS, RTS_UNIT_FIELDS, UNIT_FIELDS};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -69,6 +68,8 @@ mod sys {
         #[link_name = "ee_physics_unit_swap_kind"]
         pub(super) fn physics_unit_swap_kind(p: *mut c_void, unit: *mut c_void) -> c_long;
         /// `RTSUnit::Invalidate`, `RTSPlayer::KillUnit` (rts)
+        #[link_name = "ee_app_camera_unit"]
+        pub(super) fn app_camera_unit(slot: u32) -> u32;
         #[link_name = "ee_rts_unit_invalidate"]
         pub(super) fn rts_unit_invalidate(unit: *mut c_void);
         #[link_name = "ee_rts_player_kill_unit"]
@@ -143,6 +144,14 @@ fn destroy_effect(handle: u32) -> i64 {
     effects().destroy(EffectHandle(handle));
     0
 }
+
+/// `&gContinentManager.mRecord` (astar world_view.rs: its registered record)
+fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
+    crate::astar::world_view::cm_ptr()
+}
+
+/// `kAIPathNonSpace`
+const PATH_NON_SPACE: c_long = 4;
 
 /// item `i` of an area-effect list (`mItems[i]`)
 ///
@@ -313,6 +322,23 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             }
             EE_UNITS_CU_S_WORLD_CAN_REACH => i64::from(world(cw::EE_COMBAT_WORLD_CAN_REACH_UNIT) != 0),
             EE_UNITS_CU_S_WORLD_BORDERING => i64::from(world(cw::EE_COMBAT_WORLD_BORDERING) != 0),
+            // gContinentManager (astar cm_inline.rs, cm_queries.rs, cm_unit.rs)
+            EE_UNITS_CU_CAN_GET_TO => {
+                i64::from(crate::astar::cm_unit::ee_astar_cm_can_get_to(unit, b as c_long, c as c_long))
+            }
+            EE_UNITS_CU_CONTINENT_NON_SPACE => {
+                i64::from(crate::astar::cm_inline::ee_astar_cmq_unit_region_id(cm(), unit, PATH_NON_SPACE))
+            }
+            EE_UNITS_CU_TILE_CONTINENT_NON_SPACE => i64::from(crate::astar::cm_queries::ee_astar_cmq_region_id(
+                cm(),
+                b as c_long,
+                c as c_long,
+                PATH_NON_SPACE,
+            )),
+            EE_UNITS_CU_CONTINENT_AT => crate::astar::cm_inline::ee_astar_cm_unit_continent_at(cm(), a) as i64,
+            EE_UNITS_CU_CONTINENT_ID => {
+                i64::from(crate::astar::cm_inline::ee_astar_cm_continent_id_at(cm(), b as c_long, c as c_long))
+            }
             _ => return None,
         })
     }
@@ -358,6 +384,16 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
                 0
             }
             EE_UNITS_EUM_RANDOM => crate::units::uc_view::physics_random_range(b as c_long, c as c_long) as i64,
+            // gContinentManager (astar cm_inline.rs)
+            EE_UNITS_EU_CONTINENT_AT => crate::astar::cm_inline::ee_astar_cm_unit_continent_at(cm(), unit) as i64,
+            EE_UNITS_EU_CONTINENT_ID => {
+                i64::from(crate::astar::cm_inline::ee_astar_cm_continent_id_at(cm(), b as c_long, c as c_long))
+            }
+            // the camera's unit b (ee_game app camera_ffi.rs) resolved is this unit
+            EE_UNITS_EU_CAMERA_UNIT_IS_THIS => {
+                let id = sys::app_camera_unit(b as u32);
+                i64::from(crate::units::ffi::ee_units_resolve(id) as u64 == unit)
+            }
             _ => return None,
         })
     }
@@ -368,7 +404,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
 ///
 /// # Safety
 /// As the host's: live objects.
-pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
+pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> Option<i64> {
     use crate::units::dm_body::{game::ee_units_dm_body, EE_UNITS_DM_DO_TILE_HIDDEN, EE_UNITS_DM_DO_TILE_SHOWN};
     // SAFETY: the host's contract
     unsafe {
@@ -383,6 +419,30 @@ pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i6
             }
             // `DestroyEffect` of the handle in c's low 32 bits
             crate::units::uu_cloak::EE_UNITS_CK_DESTROY_EFFECT => destroy_effect(c as u32),
+            crate::units::uu_cloak::EE_UNITS_CK_CONTINENT => i64::from(crate::astar::cm_queries::ee_astar_cmq_region_id(
+                cm(),
+                c as c_long,
+                d as c_long,
+                PATH_NON_SPACE,
+            )),
+            // unit a's AddCenterOffset of f[0], f[1] (cu_more.rs)
+            crate::units::sight_host::EE_UNITS_SIGHT_CENTER => {
+                let (x, y) = (f[0], f[1]);
+                let out = f.as_mut_ptr();
+                crate::units::cu_more::game::ee_units_cu_more(
+                    crate::units::cu_more::EE_UNITS_CUM_DO_CENTER_OFFSET,
+                    p(a),
+                    0,
+                    0,
+                    0,
+                    x,
+                    y,
+                    0.0,
+                    out,
+                    out.add(1),
+                );
+                0
+            }
             _ => return None,
         })
     }
