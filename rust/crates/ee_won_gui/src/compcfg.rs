@@ -41,9 +41,9 @@ use crate::guiconf::*;
 use crate::guistring;
 
 #[cfg(windows)]
-type WChar = u16;
+pub(crate) type WChar = u16;
 #[cfg(not(windows))]
-type WChar = u32;
+pub(crate) type WChar = u32;
 pub(crate) const WCHAR_SIZE: u32 = std::mem::size_of::<WChar>() as u32;
 
 /// The host's ops, each one C++ statement (R6 WON round 34: the compound cases' decisions are the Rust's). `c` is a
@@ -297,6 +297,24 @@ pub struct EeWonCfgAt {
     pub layout_ref: usize,
     pub layout_instruction: usize,
     pub layout_params: usize,
+    /// The media kinds' members (R6 WON round 52): `mCurLayoutId` (an int); `mImage` (a SmartPtr),
+    /// `mStretchImage`, `mStretchCenterImage` (borrowed handles), `mImageIsRawImage` (a bool); `mFont` (a SmartPtr),
+    /// `mDescriptor.mStyle`, `mDescriptor.mSize` (ints), `mNeedRecalcFont` (a bool); the percent layout's `refs`
+    /// (four pointers) and `params` (eight ints); `mColorScheme` (a SmartPtr)
+    pub cur_layout_id: usize,
+    pub image: usize,
+    pub stretch: usize,
+    pub stretch_center: usize,
+    pub raw_is: usize,
+    pub font: usize,
+    pub desc_style: usize,
+    pub desc_size: usize,
+    pub need_recalc: usize,
+    pub refs: usize,
+    pub params: usize,
+    pub scheme: usize,
+    /// The image filter's `mRawImage` (a SmartPtr; R6 WON round 52)
+    pub raw_image: usize,
 }
 
 static CFG_AT: std::sync::Mutex<Option<EeWonCfgAt>> = std::sync::Mutex::new(None);
@@ -354,7 +372,7 @@ pub struct Cx {
 impl Cx {
     fn op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> R<isize> {
         // the host's one-statement cases on the game's objects (R6 WON GUI round 48)
-        if let Some(r) = crate::cfggame::cc_op(op, c, a, b, || self.call(EeWonCcOp::CompOf, c, 0, 0, 0, 0)) {
+        if let Some(r) = crate::cfggame::cc_op(op, c, a, b, d, e, || self.call(EeWonCcOp::CompOf, c, 0, 0, 0, 0)) {
             return Ok(r);
         }
         let mut ok = true;
@@ -2280,6 +2298,16 @@ pub extern "C" fn ee_won_cc_record_size(
         3 => size_of::<EeWonCcKey>(),
         4 => size_of::<EeWonCcText>(),
         _ => size_of::<EeWonCcPtrOut>(),
+    }
+}
+
+/// The C++ config (`ConfigObject*`) a config's Rust object belongs to.
+pub(crate) fn this_of(o: *const EeWonCompCfg) -> isize {
+    // SAFETY: a live config's Rust object (or none)
+    if o.is_null() {
+        0
+    } else {
+        unsafe { (*o).this_ as isize }
     }
 }
 

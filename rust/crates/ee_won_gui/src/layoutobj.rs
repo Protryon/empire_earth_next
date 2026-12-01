@@ -680,6 +680,18 @@ pub(crate) unsafe fn rc_lay(p: isize) -> *const EeWonLayout {
     unsafe { (*(p as *const RcLayout)).lay }
 }
 
+/// `container->Fn2F6140(child, 3, container, 0, 0, 0, 0, 0)` on a game container: the child kept the container's
+/// size (a Rust-made instruction of group 0 the container keeps; the lobby window's screen, R6 WON round 52).
+pub fn add_same_size(container: isize, child: isize) {
+    let init = ee_won_layout_init_child(3, child as *mut c_void, container as *mut c_void, 0, 0, 0, 0);
+    // SAFETY: a live record; the container's live Rust container and the new instruction's own
+    unsafe {
+        let l = ee_won_layout_rc(&init) as isize;
+        let ct = mem::get(container).ct as *const crate::ctobj::EeWonContainer;
+        crate::ctobj::ee_won_ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, rc_lay(l) as isize, 0)
+    };
+}
+
 /// Frees a Rust-made layout instruction whose last reference went (`~ChildLayoutInstructionBase`).
 ///
 /// # Safety

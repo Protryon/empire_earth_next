@@ -513,7 +513,13 @@ impl EeGeTexture {
     }
 
     /// The texture manager's surface description of `p` (its host's `TexSurfaceDescription`): `GetSurface()`'s pixel
-    /// format, depth, volatility and 3D and transparency flags into `desc`, the rest as it was.
+    /// format, depth, volatility, 3D and transparency flags and its lack of alpha into `desc`, the rest as it was.
+    ///
+    /// The original's `RefreshAllTextures` left `mNoAlpha` as its local's constructor made it (false), so a 32-bit
+    /// texture loaded without alpha (`A8R8G8B8` with `mNoAlpha`: the file's alpha bytes ignored) came back from a
+    /// screen change with its file's alpha. A terrain whose files carry zero alpha (Sand - Medium's
+    /// `rockysand_1_2..4`) then drew nothing: the sky showed through its tiles once the scenario editor's Test changed
+    /// from the menus' size to the game's (issue #8). The surface's own flag is kept now.
     ///
     /// # Safety
     /// `p` is live with a surface.
@@ -526,6 +532,9 @@ impl EeGeTexture {
             desc.surface_volatility = Self::surf(p, EeGeTexOp::SurfVolatility, s) as c_ulong;
             desc.is_3d_renderable = Self::surf(p, EeGeTexOp::SurfIs3DRenderable, s) != 0;
             desc.is_transparency_enabled = Self::surf(p, EeGeTexOp::SurfIsTransparencyEnabled, s) != 0;
+            let mut own = EeGeSurfaceDescription::default();
+            Self::op(p, EeGeTexOp::SurfDescription, s, &mut own as *mut EeGeSurfaceDescription as isize, 0);
+            desc.no_alpha = own.no_alpha;
         }
     }
 

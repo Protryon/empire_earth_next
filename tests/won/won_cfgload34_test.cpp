@@ -27,7 +27,7 @@ namespace Orig {
 }
 namespace Port {
 #include "won_cfgload34_world.h"
-#include "ee/wonapi/WONCfgLoad.inl"
+#include "won_cfgload34_frozen.inl"
 // the mutation pass: the host behind a wrapper that changes op sMutate (the entry's own statements, as
 // ReadConfig_Unsafe has them, around the call)
 static int sMutate = -1;

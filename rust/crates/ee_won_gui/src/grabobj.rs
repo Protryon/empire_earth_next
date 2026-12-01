@@ -5,10 +5,10 @@
 //! the capture (the offscreen image copied into the background image, a debug window showing it), its tint (one
 //! blended fill, or each pixel scaled to n/8 plus the colour's (8-n)/8), putting it back before a repaint.
 //!
-//! The C++ `BackgroundGrabber` stays the type the components' extra data and the root container hold; it keeps its
-//! C++-object members (the background image, the debug window) and its methods are one-line forwarders. The Rust
-//! object makes the original's calls on the component, the Graphics, the images and the debug window through the
-//! host's `Grab` op (`EeWonGrab`); the root container reads its state with `ee_won_grab_read`.
+//! In the game the grabber is a Rust record (`game_new`: the background image, the debug window and this object; the
+//! C++ class went in R6 WON round 52) that the components' extra data and the root container hold; its calls on the
+//! component, the Graphics, the images and the debug window are answered here and in gamewin.rs. The drivers' worlds
+//! make it with a host answering the original's calls (`EeWonGrab`).
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -279,6 +279,19 @@ impl EeWonGrabber {
                     0
                 }
                 G::Offscreen => crate::gamewin::offscreen(kc(K::Root, 0, 0)),
+                // the debug window (the record's second member) and the root's rectangle: gamewin.rs's
+                G::DebugExists
+                | G::DebugNew
+                | G::DebugParent
+                | G::DebugStyle
+                | G::DebugCreateAt
+                | G::DebugRemoveAll
+                | G::DebugAddImage
+                | G::ScreenRect
+                | G::DebugPos
+                | G::DebugInvalidate => {
+                    return crate::gamewin::grab_debug_op(w, bg, (self.me as *mut isize).add(1), b, c, d)
+                }
                 _ => return None,
             })
         }
@@ -466,35 +479,53 @@ impl EeWonGrabber {
 }
 
 /// A new grabber for the C++ `BackgroundGrabber` `me`.
-#[no_mangle]
-pub extern "C" fn ee_won_grab_new(me: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonGrabber {
-    Box::into_raw(Box::new(EeWonGrabber::new(me, host)))
+/// The game's grabber (the C++ `BackgroundGrabber` until R6 WON round 52): its background image (a held handle),
+/// its debug window (a held `Window*`) and its Rust grabber, in the members' order grabobj.rs, gamehost.rs and the
+/// root container read in place.
+#[repr(C)]
+struct GameGrab {
+    image: isize,
+    debug: isize,
+    rust: *mut EeWonGrabber,
 }
 
+/// `new BackgroundGrabber`: nothing captured, no debug window (a component's extra data owns it).
+pub(crate) fn game_new() -> isize {
+    let rec = Box::into_raw(Box::new(GameGrab { image: 0, debug: 0, rust: std::ptr::null_mut() }));
+    // SAFETY: the new record
+    unsafe { (*rec).rust = Box::into_raw(Box::new(EeWonGrabber::new(rec as *mut c_void, None))) };
+    rec as isize
+}
+
+/// `delete (BackgroundGrabber*)g`: the Rust grabber, then the debug window's and the image's references (the
+/// destructor's body, then its members last to first).
+///
 /// # Safety
-/// `g` is null or from `ee_won_grab_new`, not freed before.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_grab_free(g: *mut EeWonGrabber) {
-    if !g.is_null() {
-        // SAFETY: the contract
-        drop(unsafe { Box::from_raw(g) });
+/// `g` is from `game_new`, not freed before.
+pub(crate) unsafe fn game_free(g: isize) {
+    // SAFETY: the contract
+    let rec = unsafe { Box::from_raw(g as *mut GameGrab) };
+    // SAFETY: the record's own grabber
+    drop(unsafe { Box::from_raw(rec.rust) });
+    for p in [rec.debug, rec.image] {
+        if p != 0 {
+            crate::gamewin::rf(p, false);
+        }
     }
 }
 
-/// One of the shell's methods (`EeWonGrabCall`).
+/// One of the grabber's methods (`EeWonGrabCall`; gamehost.rs's component ops).
 ///
 /// # Safety
 /// `g` is a live grabber.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_grab_call(g: *const EeWonGrabber, c: EeWonGrabCall, a: isize, b: isize) -> isize {
+pub(crate) unsafe fn ee_won_grab_call(g: *const EeWonGrabber, c: EeWonGrabCall, a: isize, b: isize) -> isize {
     // SAFETY: the contract
     unsafe { (*g).call(c, a, b) }
 }
 
 /// The root container's calls on a game grabber `g` (R6 WON GUI round 39; RootContainer.cpp's cases went): its
 /// state with its background image into `*(EeWonRootGrab*)q`, its Clear, and its Clear with the image given back.
-/// The C++ grabber is its image's pointer, its debug window's and its Rust grabber's (checked in
-/// BackgroundGrabber.cpp).
+/// The grabber is its image's pointer, its debug window's and its Rust grabber's (`GameGrab`).
 pub(crate) fn root_grabber_op(op: crate::guihost::EeWonGuiOp, g: isize, q: isize) -> isize {
     use crate::guihost::EeWonGuiOp as Op;
     let p = g as *mut isize;
@@ -517,29 +548,6 @@ pub(crate) fn root_grabber_op(op: crate::guihost::EeWonGuiOp, g: isize, q: isize
         }
     }
     0
-}
-
-/// The root container's read of the grabber's state into `q` (its `image` left as it was).
-///
-/// # Safety
-/// `g` is a live grabber, `q` points at an `EeWonRootGrab`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_grab_read(g: *const EeWonGrabber, q: *mut EeWonRootGrab) {
-    // SAFETY: the contract
-    unsafe { (*g).read(&mut *q) }
-}
-
-/// The translucent pass over `n` pixels at `pixels` (`tint`).
-///
-/// # Safety
-/// `pixels` points at `n` pixels (or `n` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_grab_tint(pixels: *mut u32, n: usize, level: i32, color: i32) {
-    if n == 0 || pixels.is_null() {
-        return;
-    }
-    // SAFETY: the contract
-    tint(unsafe { std::slice::from_raw_parts_mut(pixels, n) }, level, color);
 }
 
 #[cfg(test)]

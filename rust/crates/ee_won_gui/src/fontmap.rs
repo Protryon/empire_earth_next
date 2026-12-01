@@ -84,12 +84,14 @@ pub unsafe extern "C" fn ee_won_fontmap_free(m: *mut EeWonFontMap) {
 }
 
 /// Window::FontMap's destructor (its C++ loop until R6 WON GUI round 36): every font popped in the map's order and
-/// each one not NULL given back through `release`, then the map freed.
+/// each one not NULL given back through `release` (none: `Release()`, the game's fonts: R6 WON round 52), then the map
+/// freed.
 ///
 /// # Safety
-/// `m` is a map from `ee_won_fontmap_new` (or NULL), not used after; `release` takes the fonts the map holds.
+/// `m` is a map from `ee_won_fontmap_new` (or NULL), not used after; `release` takes the fonts the map holds (none:
+/// they are RefCounts).
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_fontmap_free_releasing(m: *mut EeWonFontMap, release: extern "C" fn(isize)) {
+pub unsafe extern "C" fn ee_won_fontmap_free_releasing(m: *mut EeWonFontMap, release: Option<extern "C" fn(isize)>) {
     if m.is_null() {
         return;
     }
@@ -99,8 +101,11 @@ pub unsafe extern "C" fn ee_won_fontmap_free_releasing(m: *mut EeWonFontMap, rel
         if font < 0 {
             break;
         }
-        if font != 0 {
-            release(font);
+        match (font, release) {
+            (0, _) => {}
+            (_, Some(r)) => r(font),
+            // SAFETY: the map's reference to a live RefCount (the contract)
+            (_, None) => unsafe { ee_won_net::rc::release(font as *mut std::ffi::c_void) },
         }
     }
     // SAFETY: the caller's contract
@@ -229,10 +234,10 @@ mod tests {
             mm.store(f, st, 10, v);
         }
         // SAFETY: the map, not used after
-        unsafe { ee_won_fontmap_free_releasing(m, release) };
+        unsafe { ee_won_fontmap_free_releasing(m, Some(release)) };
         RELEASED.with(|r| assert_eq!(*r.borrow(), [0x20, 0x10]));
         // SAFETY: NULL is no map
-        unsafe { ee_won_fontmap_free_releasing(std::ptr::null_mut(), release) };
+        unsafe { ee_won_fontmap_free_releasing(std::ptr::null_mut(), Some(release)) };
     }
 
     #[test]

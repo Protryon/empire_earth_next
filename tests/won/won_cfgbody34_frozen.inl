@@ -1,3 +1,5 @@
+// won_cfgbody34_test.cpp's frozen copy of the game's include/ee/wonapi/WONCfgBody.inl as it was at cb8b680fd (R6 WON round 52): the
+// driver compiles these statements line for line; the game's host has since moved on (its cases answered in Rust).
 #include "rust/won_gui/cfgbody.h"
 #include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 // The config subclasses' bodies (R6 WON round 34): ee_won_gui cfgbody.rs over this host's one-statement ops.

@@ -48,3 +48,5 @@
     case EE_CFG_KEY(TEXTAREA,3): EE_C(TextArea)->SetFont(a.f[0]); break;
     case EE_CFG_KEY(TEXTAREA,5): EE_C(TextArea)->mSelColor=a.sel; break;
     case EE_CFG_KEY(TEXTAREA,6): EE_C(TextArea)->SetLinkFont(a.f[0]); break;
+    case EE_CFG_KEY(MSBUTTON,0): EE_C(MSButtonBase)->SetFont(a.f[0]); break;
+    case EE_CFG_KEY(MSBUTTON,6): EE_C(MSButtonBase)->SetWrap(i[0]!=0); break;
