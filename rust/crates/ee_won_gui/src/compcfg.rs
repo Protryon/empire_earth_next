@@ -297,6 +297,22 @@ pub struct EeWonCfgAt {
     pub layout_ref: usize,
     pub layout_instruction: usize,
     pub layout_params: usize,
+    /// The media kinds' members (R6 WON round 52): `mCurLayoutId` (an int); `mImage` (a SmartPtr),
+    /// `mStretchImage`, `mStretchCenterImage` (borrowed handles), `mImageIsRawImage` (a bool); `mFont` (a SmartPtr),
+    /// `mDescriptor.mStyle`, `mDescriptor.mSize` (ints), `mNeedRecalcFont` (a bool); the percent layout's `refs`
+    /// (four pointers) and `params` (eight ints); `mColorScheme` (a SmartPtr)
+    pub cur_layout_id: usize,
+    pub image: usize,
+    pub stretch: usize,
+    pub stretch_center: usize,
+    pub raw_is: usize,
+    pub font: usize,
+    pub desc_style: usize,
+    pub desc_size: usize,
+    pub need_recalc: usize,
+    pub refs: usize,
+    pub params: usize,
+    pub scheme: usize,
 }
 
 static CFG_AT: std::sync::Mutex<Option<EeWonCfgAt>> = std::sync::Mutex::new(None);
@@ -2281,6 +2297,12 @@ pub extern "C" fn ee_won_cc_record_size(
         4 => size_of::<EeWonCcText>(),
         _ => size_of::<EeWonCcPtrOut>(),
     }
+}
+
+/// The C++ config (`ConfigObject*`) a config's Rust object belongs to.
+pub(crate) fn this_of(o: *const EeWonCompCfg) -> isize {
+    // SAFETY: a live config's Rust object (or none)
+    if o.is_null() { 0 } else { unsafe { (*o).this_ as isize } }
 }
 
 /// A new config's Rust object over the C++ config `this_` (its `ConfigObject*`).

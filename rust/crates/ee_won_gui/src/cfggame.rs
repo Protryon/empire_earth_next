@@ -214,6 +214,96 @@ pub(crate) fn cc_op(
     })
 }
 
+/// A SmartPtr member of the game's object `k` at `at` = `v` (the new one held, the old one given back).
+fn assign_ptr(k: isize, at: usize, v: isize) {
+    if v != 0 {
+        crate::gamewin::rf(v, true);
+    }
+    // SAFETY: the live object's SmartPtr member (one pointer)
+    let old = unsafe { ((k as usize + at) as *mut isize).replace(v) };
+    if old != 0 {
+        crate::gamewin::rf(old, false);
+    }
+}
+
+/// `image_call` with two arguments.
+fn cfg_image_call(h: isize, call: crate::imgobj::EeWonImageCall, a: isize, b: isize) -> isize {
+    image_call(h, call, a, b, 0, 0)
+}
+
+/// The call `call` on the game's image handle `h` (`Image::Call`); 0 without one.
+fn image_call(h: isize, call: crate::imgobj::EeWonImageCall, a: isize, b: isize, c: isize, d: isize) -> isize {
+    if h == 0 {
+        return 0;
+    }
+    // SAFETY: the live handle's Rust image (its `mRust`)
+    unsafe {
+        let o = *((h as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT) as *const *const crate::imgobj::EeWonImage);
+        crate::imgobj::ee_won_image_call(o, call, a, b, c, d)
+    }
+}
+
+/// The setters of the config kinds whose members are the config's own (the colour scheme, the font, the image,
+/// the stretch and stretch-centre images, the percent layout, the container's layout id: WindowManager.cpp's
+/// CfgTabSet cases until R6 WON round 52); false for another setter.
+fn config_set(host: &EeWonCfgTabHost, s: i32, i: &dyn Fn(i32) -> i32, arg: &dyn Fn(A, i32) -> isize) -> bool {
+    use crate::imgobj::EeWonImageCall as IC;
+    let key = |t: i32, n: i32| t << 8 | n;
+    let k = crate::compcfg::this_of(host.cc as *const crate::compcfg::EeWonCompCfg);
+    let Some(at) = at().filter(|_| k != 0) else { return false };
+    let ni = arg(A::IntCount, 0) as i32;
+    let put_bool = |o: usize, v: bool| {
+        // SAFETY: the live config's bool member at its registered offset
+        unsafe { *((k as usize + o) as *mut bool) = v };
+    };
+    match s {
+        // `mColorScheme->SetStandardColor(i[0], i[1])` (ColorScheme's `mColors`)
+        _ if s == key(EE_WON_CFG_T_SCHEME, 0) => {
+            let scheme = member(k, at.scheme);
+            put_i32_at(scheme, crate::records::EE_WON_SCHEME_COLORS_AT + 4 * i(0) as usize, i(1));
+        }
+        _ if s == key(EE_WON_CFG_T_STRETCHCENTER, 0) => {
+            image_call(member(k, at.stretch_center), IC::SetStretchImage, arg(A::Image, 0), 0, 0, 0);
+        }
+        _ if s == key(EE_WON_CFG_T_STRETCHCENTER, 1) => {
+            image_call(member(k, at.stretch_center), IC::SetCenterImage, arg(A::Image, 0), 0, 0, 0);
+        }
+        _ if s == key(EE_WON_CFG_T_FONT, 1) => {
+            put_i32_at(k, at.desc_size, i(0));
+        }
+        _ if s == key(EE_WON_CFG_T_FONT, 5) => put_bool(at.need_recalc, true),
+        _ if s == key(EE_WON_CFG_T_IMAGE, 0) => assign_ptr(k, at.image, arg(A::Image, 0)),
+        _ if s == key(EE_WON_CFG_T_IMAGE, 1) => {
+            image_call(member(k, at.image), IC::SetSize, i(0) as isize, i(1) as isize, 0, 0);
+        }
+        // `refs[i[0]] = c[0]`, `params[i[0]] = i[1]` (the percent layout's)
+        _ if s == key(EE_WON_CFG_T_PERCENT, 0) => {
+            // SAFETY: the live config's pointer array (four)
+            unsafe { *((k as usize + at.refs + 8 * i(0) as usize) as *mut isize) = arg(A::Comp, 0) };
+        }
+        _ if s == key(EE_WON_CFG_T_PERCENT, 1) => {
+            put_i32_at(k, at.params + 4 * i(0) as usize, i(1));
+        }
+        _ if s == key(EE_WON_CFG_T_CONTAINER, 4) => {
+            put_i32_at(k, at.cur_layout_id, i(0));
+        }
+        // the stretch image's tiling (the last two ints), borders and skip-centre
+        _ if s == key(EE_WON_CFG_T_STRETCHIMAGE, 1) => {
+            let (h, v) = (i(ni - 2) != 0, i(ni - 1) != 0);
+            image_call(member(k, at.stretch), IC::StretchSetTile, h as isize, v as isize, 0, 0);
+        }
+        _ if s == key(EE_WON_CFG_T_STRETCHIMAGE, 2) => {
+            let b = [i(0), i(1), i(2), i(3)].map(|x| x as isize);
+            image_call(member(k, at.stretch), IC::StretchSetBorders, b[0], b[1], b[2], b[3]);
+        }
+        _ if s == key(EE_WON_CFG_T_STRETCHIMAGE, 3) => {
+            image_call(member(k, at.stretch), IC::StretchSetSkip, (i(0) != 0) as isize, 0, 0, 0);
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// The game's config member offsets.
 fn at() -> Option<crate::compcfg::EeWonCfgAt> {
     crate::compcfg::cfg_at()
@@ -260,6 +350,10 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
     // `WindowManager::GetDefaultWindowManager()->SetDefaultFont(f[0])` (R6 WON round 52)
     if s == key(EE_WON_CFG_T_FONT, 3) {
         crate::gamewin::wm(crate::wmobj::EeWonWmCall::SetDefaultFont, arg(A::Font, 0), 0);
+        return true;
+    }
+    // the media and container kinds' setters on the config's own members (R6 WON round 52)
+    if config_set(host, s, &|n| i(n), &arg) {
         return true;
     }
     let c = comp();
@@ -528,6 +622,24 @@ pub(crate) fn tab_op(
     let comp = || Some(member(cfg(), at()?.component));
     let zz = |_: isize| 0;
     Some(match op {
+        // a new layout point config's parent = this config; a held raw image's pointer; a stretch image config's
+        // (`x`) attributes copied from this one's and its image set; whether a held image is a stretch image (R6 WON
+        // round 52)
+        T::PointParent => put(member(x, 0), at()?.parent, cfg()),
+        T::HeldRaw => member(x, 0),
+        T::StretchCopy => {
+            let from = member(cfg(), at()?.stretch);
+            cfg_image_call(member(x, at()?.stretch), crate::imgobj::EeWonImageCall::StretchCopy, from, 0)
+        }
+        T::StretchSetImage => cfg_image_call(member(x, at()?.stretch), crate::imgobj::EeWonImageCall::StretchSetImage, y, 0),
+        T::IsStretch => {
+            let h = member(x, 0);
+            // SAFETY: a live handle's Rust image (or none)
+            isize::from(h != 0 && unsafe { crate::imgobj::ee_won_image_kind(*((h as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT) as *const *const crate::imgobj::EeWonImage)) } == crate::imgobj::EeWonImageKind::Stretch)
+        }
+        // the font config's `mDescriptor.mStyle`, read and set (R6 WON round 52)
+        T::FontStyleOf => i32_at(cfg(), at()?.desc_style) as isize,
+        T::SetFontStyle => put_i32_at(cfg(), at()?.desc_style, x as i32),
         T::CompLeft => crate::compmem::left(comp()?) as isize,
         T::CompTop => crate::compmem::top(comp()?) as isize,
         T::CompWidth => crate::compmem::width(comp()?) as isize,
@@ -671,6 +783,53 @@ pub(crate) fn body_op(
         }
         // `((Component*)x)->GetOwnColorScheme()`
         B::OwnScheme => kc(x, K::OwnColorScheme, 0, 0, 0),
+        // the font config's recalculation flag, its font (set: held), its descriptor's size; the filter's raw flag;
+        // the percent layout `x`'s (a `SmartPtr<PercentLayoutConfig>*`) reference `y`, and its first reference =
+        // this config's component (WindowManager.cpp's CfgBodyHost until R6 WON round 52)
+        B::NeedRecalc => {
+            // SAFETY: the live config's bool member
+            isize::from(unsafe { *((k as usize + at()?.need_recalc) as *const bool) })
+        }
+        B::ClearRecalc => {
+            // SAFETY: as above
+            unsafe { *((k as usize + at()?.need_recalc) as *mut bool) = false };
+            0
+        }
+        B::SetFontPtr => {
+            assign_ptr(k, at()?.font, x);
+            0
+        }
+        B::DescSize => i32_at(k, at()?.desc_size) as isize,
+        B::FilterIsRaw => {
+            // SAFETY: the live config's bool member
+            isize::from(unsafe { *((k as usize + at()?.raw_is) as *const bool) })
+        }
+        B::FilterRawDone => {
+            // SAFETY: as above
+            unsafe { *((k as usize + at()?.raw_is) as *mut bool) = false };
+            0
+        }
+        B::PercentRef => member(member(x, 0), at()?.refs + 8 * y as usize),
+        // the scheme config's colours copied from scheme `x`; the container's scheme = the scheme config `x`'s (a
+        // `SmartPtr<ColorSchemeConfig>*`)
+        B::CopyScheme => {
+            let to = member(k, at()?.scheme) as usize + crate::records::EE_WON_SCHEME_COLORS_AT;
+            let from = x as usize + crate::records::EE_WON_SCHEME_COLORS_AT;
+            // SAFETY: two live schemes' 17 colours
+            unsafe { std::ptr::copy(from as *const u32, to as *mut u32, 17) };
+            0
+        }
+        B::SchemeSet => {
+            let scheme = member(member(x, 0), at()?.scheme);
+            kc(member(k, at()?.container), K::SetColorScheme, scheme, 0, 0);
+            0
+        }
+        B::PercentRefSelf => {
+            let comp = member(k, comp_at);
+            // SAFETY: the percent layout config's pointer array
+            unsafe { *((member(x, 0) as usize + at()?.refs) as *mut isize) = comp };
+            0
+        }
         // `WindowManager::GetDefaultWindowManager()->mColorScheme.get()` (R6 WON round 52)
         B::DefaultScheme => crate::gamewin::default_scheme()?,
         // the font config's font's height (its platform font, `Font::mRust`)

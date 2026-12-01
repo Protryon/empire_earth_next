@@ -397,7 +397,11 @@ SmartPtr<ResourceConfigTable> ComponentConfig::mResourceConfigTable;
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static const EeWonCfgAt kCfgAt = {offsetof(ConfigObject, mParent), offsetof(ComponentConfig, mComponent), offsetof(ComponentConfig, mHasSetWidth),
     offsetof(ComponentConfig, mKind), offsetof(ComponentConfig, mContainer), offsetof(ComponentConfig, mLayoutRef),
-    offsetof(ComponentConfig, mLayoutInstruction), offsetof(ComponentConfig, mLayoutParams)};
+    offsetof(ComponentConfig, mLayoutInstruction), offsetof(ComponentConfig, mLayoutParams), offsetof(ComponentConfig, mCurLayoutId),
+    offsetof(ComponentConfig, mImage), offsetof(ComponentConfig, mStretchImage), offsetof(ComponentConfig, mStretchCenterImage),
+    offsetof(ComponentConfig, mImageIsRawImage), offsetof(ComponentConfig, mFont), offsetof(ComponentConfig, mDescriptor.mStyle),
+    offsetof(ComponentConfig, mDescriptor.mSize), offsetof(ComponentConfig, mNeedRecalcFont), offsetof(ComponentConfig, refs),
+    offsetof(ComponentConfig, params), offsetof(ComponentConfig, mColorScheme)};
 static_assert(offsetof(ComponentConfig, mHasSetHeight) == offsetof(ComponentConfig, mHasSetWidth) + 1 &&
               offsetof(ComponentConfig, mHaveInitedComponents) == offsetof(ComponentConfig, mHasSetWidth) + 2 && sizeof(EeWonCfgKind) == 4, "cfggame.rs");
 #pragma clang diagnostic pop
@@ -511,12 +515,9 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::SafeWonButton: return CFG_G(SafeConfigGetMade(a.c[0],EeWonMadeClass::WonButton,"WONButton"));
     case O::SkinSetType: ee_won_skin_set_type(WONSkinGlobal(),x!=0,&a.s[0],(Component*)y); return 0;
     case O::SafePart: return CFG_G(SafeConfigGetSkinPart(a.c[0],(const char*)x));
-    case O::FontStyleOf: return EE_CFG(FontConfig)->mDescriptor.mStyle;
-    case O::SetFontStyle: EE_CFG(FontConfig)->mDescriptor.mStyle=(int)x; return 0;
     case O::PointConfigNew: return (intptr_t)new SmartPtr<ComponentConfig>(new ComponentConfig);
     case O::PointNew: return (intptr_t)new SmartPtr<LayoutPoint>(new LayoutPoint);
     case O::PointBind: return CFG_GV((*(SmartPtr<ComponentConfig>*)x)->SetComponent(((SmartPtr<LayoutPoint>*)y)->get()));
-    case O::PointParent: (*(SmartPtr<ComponentConfig>*)x)->mParent=EE_CFG(ContainerConfig); return 0;
     case O::PointAddConfig: return CFG_GV(EE_CFG(ContainerConfig)->AddChildToConfigMap(a.s[--a.ns],((SmartPtr<ComponentConfig>*)x)->get(),true));
     case O::PointAdd: return CFG_GV(EE_CFG(ContainerConfig)->mContainer->AddLayoutPoint(((SmartPtr<LayoutPoint>*)x)->get()));
     case O::PointFree: delete (SmartPtr<LayoutPoint>*)x; return 0;
@@ -529,13 +530,10 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::RawFromStr: return CFG_G(new SmartPtr<RawImage>(EE_CFG(StretchImageConfig)->GetRawImageFromStr(std::string((const char*)x,(size_t)y))));
     case O::CropRaw: return (intptr_t)new SmartPtr<RawImage>(ImageCrop(a.raw.get(),(int)x,0,(int)y,a.raw->GetHeight()));
     case O::CropFilter: return (intptr_t)new SmartPtr<RawImage>(ImageCrop(EE_CFG(ImageFilterConfig)->mRawImage.get(),(int)x,0,(int)y,EE_CFG(ImageFilterConfig)->mRawImage->GetHeight()));
-    case O::HeldRaw: return (intptr_t)((SmartPtr<RawImage>*)x)->get();
     case O::RawFree: delete (SmartPtr<RawImage>*)x; return 0;
     case O::StretchNew: return (intptr_t)new StretchImageConfig(EeWonCfgKind::StretchImage);
-    case O::StretchCopy: ((StretchImageConfig*)x)->mStretchImage->CopyAttributes(EE_CFG(StretchImageConfig)->mStretchImage); return 0;
     case O::StretchHold: return (intptr_t)new SmartPtr<StretchImageConfig>((StretchImageConfig*)x);
     case O::StretchFree: delete (SmartPtr<StretchImageConfig>*)x; return 0;
-    case O::StretchSetImage: ((StretchImageConfig*)x)->mStretchImage->SetImage((RawImage*)y); return 0;
     case O::StretchToParent: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(GUIString(std::string((const char*)x,(size_t)y)),(StretchImageConfig*)z));
     case O::StretchToParentS0: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(a.s[0],(StretchImageConfig*)z));
     case O::FrameChild: return (intptr_t)a.child.get();
@@ -549,7 +547,6 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::ReadComp: return CFG_G(a.mConfig->ReadComponent());
     case O::PushScrollArea: a.c[a.nc++]=WONMadeCast((Component*)x,EeWonMadeClass::ScrollArea); return 0;
     case O::ReadImageHold: return CFG_G(new SmartPtr<Image>(a.mConfig->ReadImage(false)));
-    case O::IsStretch: return WONStretchOf(((SmartPtr<Image>*)x)->get())!=NULL;
     case O::FrameOfStretch: a.fr=WONStretchOf(((SmartPtr<Image>*)x)->get()); return 0;
     case O::Comma: return CFG_GV(a.mConfig->EnsureComma());
     case O::ReadInt: return CFG_G(a.mConfig->ReadInt());
@@ -657,28 +654,18 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
     switch(inSetter) {
     case EE_CFG_KEY(BUTTON,3): EE_C(Button)->SetClickSound(a.snd.get()); break;
     case EE_CFG_KEY(BUTTON,4): a.mConfig->HandleFitText(); break;
-    case EE_CFG_KEY(PERCENT,0): EE_CFG(PercentLayoutConfig)->refs[i[0]]=c[0]; break;
-    case EE_CFG_KEY(PERCENT,1): EE_CFG(PercentLayoutConfig)->params[i[0]]=i[1]; break;
-    case EE_CFG_KEY(SCHEME,0): EE_CFG(ColorSchemeConfig)->mColorScheme.get()->SetStandardColor(i[0],(DWORD)i[1]); break;
     case EE_CFG_KEY(SCREEN,0): EE_C(ScreenContainer)->AddScreen(c[0]); break;
     case EE_CFG_KEY(SCREEN,1): EE_C(ScreenContainer)->ShowScreen(c[0],true); break;
-    case EE_CFG_KEY(STRETCHCENTER,0): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetStretchImage(a.m[0].get()); break;
-    case EE_CFG_KEY(STRETCHCENTER,1): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetCenterImage(a.m[0].get()); break;
     case EE_CFG_KEY(COMPONENT,18): a.mConfig->mComponent->SetDefaultCursor(a.cur); break;
     case EE_CFG_KEY(COMPONENT,33): a.mConfig->SetDesiredSizeIfNecessary(); break;
     case EE_CFG_KEY(SKIN,20): CfgSkinClickSound(a.mConfig); break;
     case EE_CFG_KEY(FONT,0): EE_CFG(FontConfig)->SetFont(a.f[0].get()); break;
-    case EE_CFG_KEY(FONT,1): EE_CFG(FontConfig)->mDescriptor.mSize=i[0]; break;
     case EE_CFG_KEY(FONT,4): WindowManager::GetDefaultWindowManager()->SetNamedFont(s[0],a.f[0].get()); break;
-    case EE_CFG_KEY(FONT,5): EE_CFG(FontConfig)->mNeedRecalcFont=true; break;
-    case EE_CFG_KEY(IMAGE,0): EE_CFG(ImageConfig)->mImage=a.m[0]; break;
-    case EE_CFG_KEY(IMAGE,1): EE_CFG(ImageConfig)->mImage->SetSize(i[0],i[1]); break;
     default: break;
     // ContainerConfig: the components and layouts read so far taken as each is used (c[--nc], i[--ni]); the
     // layout made by the instruction is the frame's until the container holds it
     case EE_CFG_KEY(CONTAINER,0): EE_CFG(ContainerConfig)->mContainer->AddChild(c[--a.nc]); break;
     case EE_CFG_KEY(CONTAINER,1): EE_CFG(ContainerConfig)->mContainer->AddLayoutPoint(static_cast<LayoutPoint*>(c[--a.nc])); break;
-    case EE_CFG_KEY(CONTAINER,4): EE_CFG(ContainerConfig)->mCurLayoutId=i[0]; break;
     case EE_CFG_KEY(CONTAINER,9): a.lay=WONNewLayout(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,true,true); break;
     case EE_CFG_KEY(CONTAINER,10): a.lay=WONNewLayout(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,true,false); break;
     case EE_CFG_KEY(CONTAINER,11): a.lay=WONNewLayout(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,false,true); break;
@@ -690,9 +677,6 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
     case EE_CFG_KEY(CONTAINER,22): EE_CFG(ContainerConfig)->mContainer->AddChildLayout(a.lay.get()); break;
     // StretchImageConfig (round 41; cfgimg.rs)
     case EE_CFG_KEY(STRETCHIMAGE,0): EE_CFG(StretchImageConfig)->mStretchImage->SetImage(a.raw.get()); break;
-    case EE_CFG_KEY(STRETCHIMAGE,1): EE_CFG(StretchImageConfig)->mStretchImage->SetTile(i[a.ni-2]!=0,i[a.ni-1]!=0); break;
-    case EE_CFG_KEY(STRETCHIMAGE,2): EE_CFG(StretchImageConfig)->mStretchImage->SetBorders(i[0],i[1],i[2],i[3]); break;
-    case EE_CFG_KEY(STRETCHIMAGE,3): EE_CFG(StretchImageConfig)->mStretchImage->SetSkipCenter(i[0]!=0); break;
     case EE_CFG_KEY(STRETCHIMAGE,5): a.i[a.ni++]=a.raw->GetWidth()/i[0]; break;
     // ImageFilterConfig (round 41; cfgimg.rs): the raw image, its copy, the filters by name
     case EE_CFG_KEY(IMAGEFILTER,0): EE_CFG(ImageFilterConfig)->SetRawImage(a.raw.get()); break;
@@ -779,29 +763,19 @@ static intptr_t CfgBodyHost(void* inFrame, EeWonCfgBodyOp op, void* c, intptr_t 
     case O::TextFree: delete (GUIString*)x; return 0;
     case O::PercentNew: return (intptr_t)new SmartPtr<PercentLayoutConfig>(new PercentLayoutConfig(EeWonCfgKind::PercentLayout));
     case O::PercentParse: return CFG_BODY_G(k->ParseChild(*(ConfigParser*)y, CFG_PCT(x).get(), false, true));
-    case O::PercentRef: return (intptr_t)CFG_PCT(x)->refs[y];
-    case O::PercentRefSelf: CFG_PCT(x)->refs[0] = k->mComponent.get(); return 0;
     case O::PercentAdd: return CFG_BODY_GV(static_cast<ContainerConfig*>(k)->mContainer->AddChildLayout(WONNewPercentLayout(CFG_PCT(x)->target, CFG_PCT(x)->refs, CFG_PCT(x)->params), static_cast<ContainerConfig*>(k)->mCurLayoutId));
     case O::PercentFree: delete &CFG_PCT(x); return 0;
     case O::SchemeNew: return (intptr_t)new SmartPtr<ColorSchemeConfig>(new ColorSchemeConfig(EeWonCfgKind::ColorScheme));
     case O::SchemeParse: return CFG_BODY_G(k->ParseChild(*(ConfigParser*)y, ((SmartPtr<ColorSchemeConfig>*)x)->get(), false, true));
-    case O::SchemeSet: static_cast<ContainerConfig*>(k)->mContainer->SetColorScheme((*(SmartPtr<ColorSchemeConfig>*)x)->mColorScheme.get()); return 0;
     case O::SchemeFree: delete (SmartPtr<ColorSchemeConfig>*)x; return 0;
     case O::BaseInstruction: return CFG_BODY_G(CfgBaseInstruction(k, (ConfigParser*)x, std::string((const char*)y, (size_t)z)));
     case O::PercentFind: return CFG_BODY_G(static_cast<PercentLayoutConfig*>(k)->target = static_cast<ComponentConfig*>(k->mParent)->Fn386860(k->mName));
     case O::PercentNotFound: ((ConfigParser*)x)->SetError("Component not found: " + k->mName, false); return 0;
-    case O::CopyScheme: memcpy(static_cast<ColorSchemeConfig*>(k)->mColorScheme->mColors, ((ColorScheme*)x)->mColors, sizeof(static_cast<ColorSchemeConfig*>(k)->mColorScheme->mColors)); return 0;
-    case O::NeedRecalc: return CFG_FONT->mNeedRecalcFont;
     case O::FontPtr: return (intptr_t)CFG_FONT->mFont.get();
     case O::FontStale: return CFG_FONT->mFont->mDescriptor != CFG_FONT->mDescriptor;
     case O::FontFetch: return CFG_BODY_GV(CFG_FONT->mFont = Window::GetDefaultWindow()->GetFont(CFG_FONT->mDescriptor).get());
-    case O::SetFontPtr: CFG_FONT->mFont = (Font*)x; return 0;
     case O::TakeDescriptor: CFG_FONT->mDescriptor = ((Font*)x)->mDescriptor; return 0;
-    case O::ClearRecalc: CFG_FONT->mNeedRecalcFont = false; return 0;
-    case O::DescSize: return CFG_FONT->mDescriptor.mSize;
-    case O::FilterIsRaw: return CFG_FILTER->mImageIsRawImage;
     case O::FilterNative: return CFG_BODY_GV(CFG_FILTER->mImage = CFG_FILTER->mRawImage->GetNative(Window::GetDefaultWindow()->mDisplayContext.get()).get());
-    case O::FilterRawDone: CFG_FILTER->mImageIsRawImage = false; return 0;
     case O::ImagePtr: return (intptr_t)static_cast<ImageConfig*>(k)->mImage.get();
     default: return 0;
     }
