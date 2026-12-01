@@ -518,7 +518,7 @@ inline void Container::Fn2F6140(Component* child,int flags,Component* reference,
 // button is Rust-made (compmade.rs: Button, MSButtonBase, WONButton, ImageButton) and Button has no view: its Rust
 // button by the component, its text through the component's call (a kind's, empty for a plain button).
 inline intptr_t WONBtnCall(Component* b, EeWonBtnCall c, intptr_t x = 0, intptr_t y = 0, intptr_t z = 0) { return ee_won_btn_call(ee_won_btn_made(b), c, x, y, z); }
-inline const GUIString& WONBtnText(Component* b) { const GUIString* s = (const GUIString*)ee_won_comp_call(b, ee_won_guicpp_comp_call, EeWonCompCall::ButtonText, 0, 0, 0); return s ? *s : gEmptyGUIString; }
+inline const GUIString& WONBtnText(Component* b) { const GUIString* s = (const GUIString*)ee_won_comp_call(b, ee_won_comp_game_host, EeWonCompCall::ButtonText, 0, 0, 0); return s ? *s : gEmptyGUIString; }
 
 // WrappedText (R6 WON round 38): a whole Rust object since R6 WON GUI round 41 (rust/crates/ee_won_gui/src/wrapobj.rs
 // EeWonWrapRc: the text, the font, the breaks, the size, the maximum width, the wrap and centre settings, CalcWrap
