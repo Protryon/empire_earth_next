@@ -508,7 +508,9 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 direct::button_call(c, EeUiButtonCall::CheckSetChecked, 1, 0);
             }
             EE_SCREENS_SETSX_CLEAR_529066 => *core::ptr::addr_of_mut!(crate::gamecpp::globals::gB529066) = false,
-            EE_SCREENS_SETSX_CLEAR_FOLLOWING => *core::ptr::addr_of_mut!(crate::gamecpp::globals::gCameraFollowing) = false,
+            EE_SCREENS_SETSX_CLEAR_FOLLOWING => {
+                *core::ptr::addr_of_mut!(crate::gamecpp::globals::gCameraFollowing) = false
+            }
             EE_SCREENS_SETSX_CLEAR_529068 => *core::ptr::addr_of_mut!(crate::gamecpp::globals::gB529068) = false,
             EE_SCREENS_SETSX_MINIMAP => return !minimap().is_null() as i32,
             EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(minimap()),

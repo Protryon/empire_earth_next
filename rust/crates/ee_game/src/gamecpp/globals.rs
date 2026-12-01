@@ -210,6 +210,7 @@ mod tests {
             let colors = *addr_of!(gDefaultPlayerColors);
             assert_eq!(colors[..6], [0, 1, 4, 9, 2, 15]);
             assert!(!*addr_of!(gCameraFollowing) && !*addr_of!(gLocalPlayerOut));
+            assert!(*addr_of!(gB4C3220));
             assert!((*addr_of!(gPhysics)).is_null());
             assert!((*addr_of!(gFontTahoma72)).is_null());
         }
@@ -217,7 +218,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 93);
+        assert_eq!(NAMES.len(), 94);
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");
         }
