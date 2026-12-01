@@ -1224,8 +1224,11 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
         EE_NETMSG_PACT_CHAT_TYPE => psaved(pl).mChatType = i[1] as c_ulong,
         EE_NETMSG_PACT_SEND_CHAT => psaved(pl).mSendChatMessage[i[1] as usize] = i[2] != 0,
         EE_NETMSG_PACT_REPORT => {
-            md::statistics_record(pl, 0, 0x14, i[1] as c_long);
-            md::statistics_record(pl, 0, 0x15, i[2] as c_long);
+            // SAFETY: the live player (`mSavedGroups.Set(0x14, ..)`, `Set(0x15, ..)`)
+            unsafe {
+                ee_sim::units::player_stats::player_record(pl as u64, 0, 0x14, i[1]);
+                ee_sim::units::player_stats::player_record(pl as u64, 0, 0x15, i[2]);
+            }
         }
         EE_NETMSG_PACT_CLEAR_SAVED => {
             // SAFETY: the live player (EEPlayer::ClearSavedGroup)

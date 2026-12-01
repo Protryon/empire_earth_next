@@ -9585,14 +9585,15 @@ constexpr static const int32_t EE_UNITS_TILE_SIGHT_HIDDEN = 14041;
 /// player a's `mSavedGroups.Reset(0x18, 1)`
 constexpr static const int32_t EE_UNITS_TILE_SIGHT_FIRST = 14042;
 
-/// the player sight's TSGT scopes (ee/EESightCapture.h)
-constexpr static const uint32_t SCOPE_PLAYER_ADD_SHARED = 4;
+/// EEPlayer's sight calls (ee/EESightCapture.h's scopes): `AddSharedSight(tile, x, y)`, `RemoveSharedSight(tile)`,
+/// `AddOwnSight(tile, x, y)`, `RemoveOwnSight(tile)`
+constexpr static const uint32_t EE_UNITS_SIGHT_PLAYER_ADD_SHARED = 4;
 
-constexpr static const uint32_t SCOPE_PLAYER_REMOVE_SHARED = 5;
+constexpr static const uint32_t EE_UNITS_SIGHT_PLAYER_REMOVE_SHARED = 5;
 
-constexpr static const uint32_t SCOPE_PLAYER_ADD_OWN = 6;
+constexpr static const uint32_t EE_UNITS_SIGHT_PLAYER_ADD_OWN = 6;
 
-constexpr static const uint32_t SCOPE_PLAYER_REMOVE_OWN = 7;
+constexpr static const uint32_t EE_UNITS_SIGHT_PLAYER_REMOVE_OWN = 7;
 
 /// `kErrorBeyondEnd`: an area read short.
 constexpr static const int32_t EE_UNITS_TOWN_BEYOND_END = 10;
@@ -16451,9 +16452,6 @@ using EeUnitsEventsFn = int32_t(*)(EeUnitsPlayerEventList*,
                                    int32_t,
                                    const EeUnitsPlayerEvent*);
 
-/// The host: `(ctx, op, index, io) -> the operation's result`.
-using EeUnitsPlayerTickFn = int32_t(*)(void*, int32_t, uint32_t, EeUnitsPlayerSaveIo*);
-
 /// The host: `op(context, operation, a, b, io)` (`EE_UNITS_GOAL_HOST_*`).
 struct EeUnitsGoalHost {
   void *context;
@@ -18277,6 +18275,12 @@ uint64_t ee_units_unit_refresh_goals(uint64_t unit);
 /// `RefreshActiveGoal()`.
 void ee_units_unit_refresh_active_goal(uint64_t unit);
 
+/// `QueueGoal(goal, index)` (EEComplexUnit::QueueGoal 0x3d416; player/tech round 10, was EEComputerPlayer.cpp's):
+/// the goal appended to queue `index`, its owner the queue's unit, the goals refreshed, then the active goal.
+void ee_units_unit_queue_goal(uint64_t unit,
+                              uint64_t goal,
+                              uint32_t index);
+
 /// `SetGoal(inGoal, inKeepCurrent, inIndex)`.
 void ee_units_unit_set_goal(uint64_t unit, uint64_t goal, bool keep, int32_t index);
 
@@ -18473,15 +18477,6 @@ void ee_units_player_groups_do(EeUnitsPlayerGroups *p, uint32_t op);
 /// # Safety
 /// `unit` is a live unit; the caller holds the world (the simulation thread, or the renderer's read).
 bool ee_units_update_hidden(uint64_t unit);
-
-/// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to the unit's queue `item`, owned by the queue's unit,
-/// then the unit's goals and active goal refreshed (was EEComputerPlayer.cpp's member).
-///
-/// # Safety
-/// `unit` is a live complex unit with more than `item` queues, `goal` a live goal it does not hold yet.
-void ee_units_cu_queue_goal(void *unit,
-                            void *goal,
-                            long item);
 
 /// `GetCost`
 int32_t ee_units_improve_cost(int32_t improvement);
@@ -19277,6 +19272,15 @@ int32_t ee_units_player_unit(void *ctx,
                              uint32_t major,
                              uint32_t minor);
 
+/// `EEPlayerStatistics::Load` (`save` false) or `Save` of `s` over `file`: the name, then the series and the end
+/// time; the first error.
+///
+/// # Safety
+/// `s` is a live statistics object; `file` an open `FSFile`.
+int32_t ee_units_statistics_file(EeUnitsPlayerStatistics *s,
+                                 void *file,
+                                 bool save);
+
 /// A new player's statistics (cleared).
 EeUnitsPlayerStats *ee_units_stats_new();
 
@@ -19307,6 +19311,17 @@ void ee_units_stats_set(EeUnitsPlayerStats *s,
                         long value,
                         unsigned long time,
                         uint32_t flags);
+
+/// `EEPlayerStatistics::Record` (`Set` 0, `Reset` 1, `Lower` 2 of `series` by `value`) of statistics `s`: Set's gate
+/// (a shutdown, a saved game loading, the scenario editor outside the game screen) and the game time
+/// (`gPhysics->mGameTime`, 0 without the physics), then [`ee_units_stats_set`].
+///
+/// # Safety
+/// `s` is a live statistics object.
+void ee_units_stats_record(EeUnitsPlayerStatistics *s,
+                           uint32_t op,
+                           long series,
+                           long value);
 
 /// A series' number: `what` 0 `GetValue` (its maximum), 1 `GetLastValue`, 2 `CountIncreases`, 3 its points' count,
 /// 4 whether it keeps its history.
@@ -19353,11 +19368,8 @@ int32_t ee_units_stats_save(const EeUnitsPlayerStats *s,
 /// `EEPlayer::UpdatePlayer` (see [`update_player`]).
 ///
 /// # Safety
-/// `rec` is the player's record (as [`update_player`]); `f` handles every operation with `ctx`.
-void ee_units_player_update(void *ctx,
-                            EeUnitsPlayerTickFn f,
-                            EeUnitsPlayerSaved *rec,
-                            EeUnitsPlayerFields *fields);
+/// `rec` is the player's record (as [`update_player`]), `fields` the same player's.
+void ee_units_player_update(EeUnitsPlayerSaved *rec, EeUnitsPlayerFields *fields);
 
 /// `EEPlayer::Reset`'s fields of the record (see [`reset`]).
 ///
@@ -19564,21 +19576,28 @@ extern void ee_units_pm_host_drop_target(uint64_t obj, float *out);
 
 extern uint32_t ee_units_pm_host_blocking_id(uint64_t obj);
 
-/// `RTSPlayer::Load`: the record `rec` (the player's `EeUnitsRtsPlayerFields` base) and its C++ parts through `f`.
+/// `RTSPlayer::Load`: the record `rec` (the player's `EeUnitsRtsPlayerFields` base) and its parts over `file`; a
+/// unit's load through `f` on `ctx` (`EEPlayerUnitOperation`).
 ///
 /// # Safety
-/// `rec` points to the player's live record; `f` is valid with `ctx` for the call.
+/// `rec` points to the player's live record; `file` is its saved game's open `FSFile`; `f` is valid with `ctx`.
 int32_t ee_units_rts_player_load(void *ctx,
                                  EeUnitsPlayerSaveFn f,
                                  EeUnitsRtsPlayerFields *rec,
                                  uint32_t major,
-                                 uint32_t minor);
+                                 uint32_t minor,
+                                 void *file);
 
 /// `RTSPlayer::Save`: as [`ee_units_rts_player_load`].
 ///
 /// # Safety
 /// As [`ee_units_rts_player_load`].
-int32_t ee_units_rts_player_save(void *ctx, EeUnitsPlayerSaveFn f, EeUnitsRtsPlayerFields *rec);
+int32_t ee_units_rts_player_save(void *ctx,
+                                 EeUnitsPlayerSaveFn f,
+                                 EeUnitsRtsPlayerFields *rec,
+                                 uint32_t major,
+                                 uint32_t minor,
+                                 void *file);
 
 /// The host pushes one tile onto a list sink (`io.sink` of the ring tiles' operation).
 ///

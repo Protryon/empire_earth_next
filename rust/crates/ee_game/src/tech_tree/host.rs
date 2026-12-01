@@ -24,6 +24,12 @@ use ee_sim::tech::tree::EeTechCostInput;
 use super::load;
 use super::objects as ob;
 use crate::gamecpp::{h, hd, hp, ptr, O, P};
+use ee_data::world_constants::EEWorldConstant as W;
+
+/// `gWorldTable.GetFloatValue(row)`.
+fn world_float(row: W) -> f32 {
+    ee_data::tables::ee_data_world_entry(row as u32).mFloatValue
+}
 use ee_data::tables::EeDataGameVariantFields;
 use ee_sim::tech::capture_rec::ee_tech_capture_cost;
 use ee_sim::tech::ffi::ee_tech_epoch_cost_scale;
@@ -71,12 +77,14 @@ fn media(player: P, what: i32, id: i32, load: bool) {
             return;
         }
         EE_TECH_MEDIA_AREA_EFFECT => {
-            // (the original's unload called LoadTemplateMedia again)
-            if load {
-                O::TkAeTemplateLoad
-            } else {
-                O::TkAeTemplateUnload
-            }
+            // gAEManager's template media (the original's unload called LoadTemplateMedia again)
+            #[cfg(not(test))]
+            crate::screens::area_effect_ffi::ee_screens_aem_template_media(
+                crate::screens::ae_direct::aem_manager(),
+                id as u64,
+                load,
+            );
+            return;
         }
         EE_TECH_MEDIA_ITEM => {
             // EEMedia::Get(id)->LoadMedia() / UnloadMedia()
@@ -220,17 +228,16 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
                 unsafe {
                     ee_sim::units::player_kind::ee_units_player_epoch_reached(player as *mut c_void, v[0] as c_long)
                 };
-                h(O::TkStatReset, player, &[TK_STAT_EPOCHS]);
+                // SAFETY: as above (`mSavedGroups.Reset(0x13, 1)`)
+                unsafe { ee_sim::units::player_stats::player_record(player as u64, 1, TK_STAT_EPOCHS, 1) };
             }
         }
         EE_TECH_HOST_STATISTIC => {
-            if v[0] == 2 {
-                let player = load::player_pointer(tree);
-                crate::gamecpp::msg_direct::statistics_record(player, 0, v[1] as c_long, v[2] as c_long);
-            } else {
-                let player = if v[0] == 0 { load::player_pointer(tree) } else { tree_player(tree) };
-                h(O::TkStatReset, player, &[v[1] as i64]);
-            }
+            // `mSavedGroups.Set(series, value)` (v[0] 2) or `Reset(series, 1)` of the tree's player
+            let player = if v[0] == 1 { tree_player(tree) } else { load::player_pointer(tree) };
+            let (what, value) = if v[0] == 2 { (0, v[2] as i64) } else { (1, 1) };
+            // SAFETY: the tree's live player
+            unsafe { ee_sim::units::player_stats::player_record(player as u64, what, v[1] as i64, value) };
         }
         EE_TECH_HOST_UNLOAD_UNIT_MEDIA => {
             let player = tree_player(tree);
@@ -437,11 +444,15 @@ pub extern "C" fn ee_gamecpp_tech_node_cost(
         if input.wonder_epoch_scaled {
             // SAFETY: the tree's record
             input.epochs_since = (unsafe { (*tree_fields(tree)).mCurrentEpoch } - epoch) as i32;
-            input.epoch_cost_factor = hd(O::TkEpochCostFactor, 0, &[], &[]);
+            // gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor)
+            input.epoch_cost_factor = world_float(W::kWorldUnitEpochCostFactor);
         }
         input.in_cost_set = h(O::TkInCostSet, 0, &[d.mUnitClass as i64]) != 0;
         if input.in_cost_set {
-            input.cost_set_factor = hd(O::TkCostSetFactor, 0, &[], &[]);
+            // SAFETY: the game variant's record (EEGameVariant's base): GetCostSetFactor()
+            input.cost_set_factor = unsafe {
+                (*crate::gamecpp::rec::<ee_data::tables::EeDataGameVariantFields>(O::TkVariant, 0)).mCostSetFactor
+            };
         }
         input.has_upgrade = stats != 0;
         if stats != 0 {
@@ -449,7 +460,14 @@ pub extern "C" fn ee_gamecpp_tech_node_cost(
         }
         input.jit = player_jit(player) && h(O::TkClassHasRallyPoint, 0, &[unit_class as i64]) != 0;
         if input.jit {
-            input.jit_factor = hd(O::TkJitFactor, 0, &[], &[]);
+            // a deathmatch's (resources 4) or the other games' factor
+            // SAFETY: the world's game options record
+            let deathmatch = unsafe { (*crate::gamecpp::records::world_options()).mResources } == 4;
+            input.jit_factor = world_float(if deathmatch {
+                W::kWorldJitManufacturingCostFactorDeathmatch
+            } else {
+                W::kWorldJitManufacturingCostFactor
+            });
         }
     }
     // SAFETY: the record

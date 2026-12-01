@@ -280,24 +280,6 @@ use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls;
 use crate::units::rust_goal as rg;
 
-/// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to the unit's queue `item`, owned by the queue's unit,
-/// then the unit's goals and active goal refreshed (was EEComputerPlayer.cpp's member).
-///
-/// # Safety
-/// `unit` is a live complex unit with more than `item` queues, `goal` a live goal it does not hold yet.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cu_queue_goal(unit: *mut c_void, goal: *mut c_void, item: c_long) {
-    let (unit, goal) = (unit as usize as u64, goal as usize as u64);
-    // SAFETY: the caller's contract
-    unsafe {
-        let q = queue(unit, item as i64);
-        crate::units::goals::ee_units_gq_edit(q, 0, 0, 0, goal);
-        goal_call(rg::EE_UNITS_GOAL_SET_OWNER, goal, crate::units::goals::ee_units_gq_unit(q), 0);
-    }
-    crate::units::goals::ee_units_unit_refresh_goals(unit);
-    crate::units::goals::ee_units_unit_refresh_active_goal(unit);
-}
-
 /// `mWaypoints`' Rust list (an `EEWaypointList` is its list's pointer: the layout's `complex_waypoints`)
 ///
 /// # Safety
@@ -707,7 +689,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 0
             }
             EE_UNITS_CU_QUEUE_GOAL => {
-                ee_units_cu_queue_goal(p(unit), p(a), b as c_ulong as c_long);
+                crate::units::goals::ee_units_unit_queue_goal(unit, a, b as c_ulong as u32);
                 0
             }
             EE_UNITS_CU_DUMP_GROUP => {

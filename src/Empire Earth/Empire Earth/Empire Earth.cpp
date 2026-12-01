@@ -66,7 +66,6 @@
 #include "ee/EEPCalamityHelper.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
-#include "ee/EEGameStateLoader.h"
 #include "ee/EERandomMapClass.h"
 #include "ee/EEMusicObject.h"
 #include "ee/EEMusicManager.h"
@@ -651,17 +650,13 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::CampaignFileName: *(UWideString*)p = UWideString("Campaigns\\") + ((EEGameOptions*)a[0])->mCampaignName + gCampaignExtension;
         break;
     case O::CampaignLoad: return ((EECampaign*)p)->Load(WSTR(0), WSTR(1), false);
-    case O::ValidateSaveGameFile: return EEValidateSaveGameFile(*(FSFileSpec*)p, WSTR(0));
-    case O::LoaderNew: return P64(new EEGameStateLoader(&gGameState));
-    case O::LoaderDelete: delete (EEGameStateLoader*)p;
-        break;
-    case O::LoaderLoad: return ((EEGameStateLoader*)p)->Load(*(FSFileSpec*)a[0]);
+    case O::ValidateSaveGameFile: return ee_gamecpp_ps_validate(static_cast<FSFile*>((FSFileSpec*)p), &WSTR(0));
     // the players
     case O::PlSetNameFromSlot: PL->mName = ((EEGameOptionsPlayer*)a[0])->mName;
         break;
     case O::NewWorldPlayer: return P64(EEPlayer::NewHuman(UWideString("World"), 0));
     case O::NewHumanPlayerNamed: return P64(EEPlayer::NewHuman(SLOT->mName, (unsigned long)a[0]));
-    case O::PlSetCivilizationPoints: PL->SetCivilizationPoints((long)a[0]);
+    case O::PlSetCivilizationPoints: PL->mCivilization.SetPointsAndMax((long)a[0]);
         break;
     case O::ResourceLevelAmount: return EEGetResourceLevel((long)a[0])->mAmounts[a[1]];
     case O::VecPlayersNew: return P64(new std::vector<EEPlayer*>);
@@ -681,8 +676,11 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     // and event list, the goals' and gates' C++ members, the main game form's main group): one statement each
     case O::MsgLoadSavedGame: return EELoadSavedGameFile(UString(((EEMRecord*)p)->mString), true, a[0] != 0, UString("data\\Saved Games\\"), 1);
     case O::MsgSaveGame: return SaveGame(UString(((EEMRecord*)p)->mString), (unsigned long)a[0], a[1] != 0, UString("data\\Saved Games\\"));
-    case O::TrimAutoSaves: TrimAutoSaves(UString("AutoSave") + UString("*") + gSavedGameExtension, UString("data\\") + UString("Saved Games\\"), gAutoSaveCount);
+    case O::TrimAutoSaves: {
+        const UString thePattern = UString("AutoSave") + UString("*") + gSavedGameExtension, theDirectory = UString("data\\") + UString("Saved Games\\");
+        ee_gamecpp_ps_trim_auto_saves(&thePattern, &theDirectory, gAutoSaveCount);
         break;
+    }
     case O::NewStartGameRecord: return P64(static_cast<NEMessage*>(new NEMRecord(kNetMessageStartGame, {(unsigned long)a[0]})));
     case O::NewChatAction: return P64(static_cast<EEAction*>(new EEAAddChatMessage(((EEMRecord*)p)->mString, a[0] != 0)));
     case O::NewTimerExpiredEvent: return P64(static_cast<UIEvent*>(new EEScreenEvent(EE_SCREENS_EV_TIMER_EXPIRED)));
@@ -711,7 +709,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::CxQueueAddTime: ee_units_gq_timer(((EEComplexUnit*)p)->mGoalQueues[a[0]].mGoals.mQueue, 1, (long)(unsigned long)a[1]);
         break;
     case O::BehaviorAt: return P64(EEUnitBehavior::sTable[a[0]]);
-    case O::CxQueueGoal: ee_units_cu_queue_goal((EEComplexUnit*)p, (EEUnitGoal*)a[0], (long)a[1]);
+    case O::CxQueueGoal: ee_units_unit_queue_goal((uint64_t)(uintptr_t)((EEComplexUnit*)p), (uint64_t)(uintptr_t)((EEUnitGoal*)a[0]), (uint32_t)((long)a[1]));
         break;
     case O::NewLocationGoal2D: return P64(static_cast<EEUnitGoal*>(EEUGRust::NewLocation(GE2DPoint(long(a[0]), long(a[1])), false, false, false, 0.0f, false, false)));
     case O::GoalClone: return P64(((EEUnitGoal*)p)->Clone());
@@ -1021,11 +1019,7 @@ EEUnit* EEWorld::GetUnit(unsigned long inUnitID)
 // The C++ calls of RTSWorld's bodies (ee_game rts world.rs WorldCpp; were RTSWorld.cpp's)
 extern "C" {
 EeRtsWorldFields* ee_rtswcpp_fields(EEWorld* inWorld) { return inWorld; }
-bool ee_rtswcpp_player_is_active(EEPlayer* inPlayer) { return inPlayer->IsActive() == true; }
-void ee_rtswcpp_player_recount(EEPlayer* inPlayer) { inPlayer->RecountPopulation(); }
 void ee_rtswcpp_player_delete(EEPlayer* inPlayer) { EEPlayer::Delete(inPlayer); }
-void ee_rtswcpp_player_checksum(EEPlayer* inPlayer, ESChecksum* ioChecksum) { inPlayer->GetChecksum(*ioChecksum); }
-RTSUnit* ee_rtswcpp_player_unit(EEPlayer* inPlayer, unsigned long inUnitID) { return inPlayer->GetUnit(inUnitID); }
 void ee_rtswcpp_map_delete(EEMap* inMap) { delete inMap; }
 void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlayers) { ioChecksum->AddChecksum("RTSWorld", inPlayers); }
 }
@@ -1121,8 +1115,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::ReportGameLoaded: ee_gamecpp_report_load_failure("Game loaded.", false, &ST->mChecksum);
         break;
     // the players
-    case O::PlReleasePending: PL->ReleasePendingUnits();
-        break;
     case O::PlAddPendingUnits: PL->AddPendingUnits(a[0] != 0, a[1] != 0);
         break;
     case O::PlNumPending: return (unsigned long)ee_units_lists_len(PL->mLists, EE_UNITS_LISTS_PENDING);
@@ -1140,8 +1132,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PlUnloadClassButtons: PL->UnloadUnitClassButtons((unsigned long)a[0]);
         break;
-    case O::PlSetHackClassNone: PL->SetHackUnitClass(kNoUnitClass);
-        break;
     case O::PlSetStance: ee_units_player_diplomacy(EEPlayerRefs(PL), 0, (EEPlayer*)a[0], (unsigned long)(long)a[1], (EEMap*)a[2] != NULL);
         break;
     case O::PlColorIsPlayerColor: return EEGetPlayerColor((unsigned long)a[0]) == PL->mColor;
@@ -1154,8 +1144,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::PlCivSetName: PL->mCivilization.SetName(*(UWideString*)a[0]);
         break;
     case O::PlRefreshTownGroups: ee_units_player_refresh_town_groups(PL);
-        break;
-    case O::PlRestartTowns: PL->RestartTowns();
         break;
     case O::PlIsHuman: return PL->IsHuman();
     case O::HumanGetName: *(UWideString*)a[0] = PL->mHumanName;
@@ -1372,8 +1360,6 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
 #include "lle/FSChunk.h"          // FSPersistentList
 #include "ee/EEPChecksum.h"
 #include "ee/EEPPlayerHelper.h"
-#include "ee/EEPWorldHelper.h"
-#include "ee/EEPMultiplayerHelper.h"
 #include "ee/EEPersistentTemplates.h"
 
 #include "ee/EEGlobalStorage.h"
@@ -1680,19 +1666,13 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PersistChecksum: FSPersistentList::RegisterPersistent(new EEPChecksum(true));
         break;
-    case O::PersistGeneric2: FSPersistentList::RegisterPersistent(new EEPTGeneric<unsigned long>(2));
+    case O::PersistRegister: FSPersistentList::RegisterPersistent((void*)p);   // a prototype Rust allocated (gamecpp persistent.rs)
         break;
     case O::PersistMap: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEMap>(4));
-        break;
-    case O::PersistPoint3: FSPersistentList::RegisterPersistent(new EEPTRestorable<GE3DPoint>(GE3DPoint(), 3));
         break;
     case O::PersistPlayers: FSPersistentList::RegisterPersistent(new EEPPlayerHelper);
         break;
     case O::PersistScenario: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEScenarioManager>(6));
-        break;
-    case O::PersistWorld: FSPersistentList::RegisterPersistent(new EEPWorldHelper);
-        break;
-    case O::PersistMultiplayer: FSPersistentList::RegisterPersistent(new EEPMultiplayerHelper);
         break;
     case O::PersistEffects: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEffectManager>(0xa));
         break;

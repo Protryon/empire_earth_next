@@ -2770,6 +2770,16 @@ struct EeUnitsOffMapInfo {
   long mReason;
 };
 
+/// `EEPlayerStatistics`'s members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
+/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time and the name
+/// (saved; a `UWideString` handle, xtask split.rs `CPP_VALUES`, whose constructor and destructor run as the class's
+/// base does: player/tech round 8).
+struct EeUnitsPlayerStatistics {
+  EeUnitsPlayerStats *mStats;
+  unsigned long mEndTime;
+  UWideString mName;
+};
+
 /// One point (`EEStatisticsPoint`: the value, the game time).
 struct EeUnitsStatPoint {
   unsigned long value;
@@ -3301,16 +3311,6 @@ struct EeAreaEffectTemplateLinks {
   class EEMedia *mMedia;
 };
 
-/// `EEPlayerStatistics`'s members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
-/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time and the name
-/// (saved; a `UWideString` handle, xtask split.rs `CPP_VALUES`, whose constructor and destructor run as the class's
-/// base does: player/tech round 8).
-struct EeUnitsPlayerStatistics {
-  EeUnitsPlayerStats *mStats;
-  unsigned long mEndTime;
-  UWideString mName;
-};
-
 /// `EEPlayer`'s two strings (player/tech round 7; were C++ members after the unit hash and the statistics): the fifth
 /// record base of `class EEPlayer`. records.h declares them as the C++ classes (`UWideString mName`, `UString
 /// mCivilizationFile`: handles over Rust-owned records, xtask split.rs `CPP_VALUES`), whose constructors and
@@ -3322,6 +3322,12 @@ struct EeUnitsPlayerNames {
   UString mCivilizationFile;
   /// a human player's own name ("" as made; was EEHumanPlayer's member: the network's player name)
   UWideString mHumanName;
+};
+
+/// `EEPlayer`'s first record base (player/tech round 9): its kind, in the 8 bytes the vtable pointer had.
+struct EeUnitsPlayerKind {
+  EeUnitsPlayerKindTag mKind;
+  uint32_t mKindPad;
 };
 
 /// The map's plain pointers and their counts (ee/EEMap.h; the scenario/RTS lane's round 4: were `RTSMap`'s +0x14,
@@ -3409,12 +3415,6 @@ struct EESMTrigger {
   UWideString mText;
   EeScenarioConditionEntries mConditions;
   EeScenarioEffectEntries mEffects;
-};
-
-/// `EEPlayer`'s first record base (player/tech round 9): its kind, in the 8 bytes the vtable pointer had.
-struct EeUnitsPlayerKind {
-  EeUnitsPlayerKindTag mKind;
-  uint32_t mKindPad;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H
