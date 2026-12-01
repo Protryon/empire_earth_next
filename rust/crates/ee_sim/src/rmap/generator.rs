@@ -242,11 +242,37 @@ pub fn aoi_land(map: &mut Map) {
         match opts[0].clamp(0, 4) {
             // one continent across the map
             1 => blobs.push(box_blob(&all, e * 0.08, e * 0.92)),
-            // the archipelago: one island round each start, deep water between them
+            // the archipelago: one island round each start, with empty islands between every pair of players
+            // (upstream mg_layout: an empty island between each two player islands, pushed in or out by a hash draw)
             3 => {
                 for p in &all {
                     let r = e * 0.105;
                     blobs.push(AoiBlob { cx: p.x, cy: p.y, rx: r, ry: r });
+                }
+                // empty islands between consecutive players around the map centre
+                if all.len() >= 2 {
+                    let mut angles: Vec<(f32, usize)> =
+                        all.iter().enumerate().map(|(i, p)| ((p.y - e * 0.5).atan2(p.x - e * 0.5), i)).collect();
+                    angles.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+                    let empty_r = e * 0.06;
+                    for k in 0..angles.len() {
+                        let (a0, _) = angles[k];
+                        let (a1, _) = angles[(k + 1) % angles.len()];
+                        let mut mid = (a0 + a1) * 0.5;
+                        if a1 < a0 {
+                            mid = (a0 + (a1 + std::f32::consts::TAU)) * 0.5;
+                            if mid > std::f32::consts::PI {
+                                mid -= std::f32::consts::TAU;
+                            }
+                        }
+                        let radius = e * 0.5;
+                        let cx = e * 0.5 + radius * 0.62 * mid.cos();
+                        let cy = e * 0.5 + radius * 0.62 * mid.sin();
+                        // keep inside the map
+                        if cx > empty_r && cy > empty_r && cx < e - empty_r && cy < e - empty_r {
+                            blobs.push(AoiBlob { cx, cy, rx: empty_r, ry: empty_r });
+                        }
+                    }
                 }
             }
             // the donut: one wide continent round a central sea, the starts kept on the ring
