@@ -161,9 +161,9 @@ unsafe fn set_tree_player(p: u64, with_player: bool) -> Option<()> {
 /// # Safety
 /// `p` is a live `EEPlayer` and `a`, `b`, `c` the operation's live objects and values, as the C++ host takes them.
 pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    let l = crate::world::layout::get()?;
-    // SAFETY (every block below): the caller's contract; the offsets are the build's (EEWorldLayout.cpp), the records
-    // the player's own
+    crate::world::layout::get()?; // (none before the C++ registered it)
+                                  // SAFETY (every block below): the caller's contract; the offsets are the build's (EEWorldLayout.cpp), the records
+                                  // the player's own
     unsafe {
         let o = objects(p);
         let atc = |i: i64| &mut (*o).mAirTraffic[i as usize];
@@ -359,7 +359,8 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             #[cfg(not(test))]
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE => {
                 let mut region = 0;
-                let table = crate::astar::modifier_obj::ee_astar_mod_host_influence(&mut region) as *mut crate::cp::influence::EeCpInfluence;
+                let table = crate::astar::modifier_obj::ee_astar_mod_host_influence(&mut region)
+                    as *mut crate::cp::influence::EeCpInfluence;
                 if !table.is_null() {
                     crate::cp::ffi::ee_cp_influence_unit(table, false, a, b as i32, c as i32);
                 }

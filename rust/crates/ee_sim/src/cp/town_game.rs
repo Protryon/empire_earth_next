@@ -316,8 +316,7 @@ pub unsafe extern "C" fn ee_cp_area_create(area: *mut c_void, tiles: *const EeHe
 /// `new EETown(player, id)` (player/tech round 12: a Rust object, town.rs `EeCpTownObj`): the area as `EEAIArea()`
 /// made it, the record value-initialized with its owner, then the constructor's body. Its handle (the `EEAIArea*`).
 pub fn new_town(player: u64, id: std::os::raw::c_long) -> u64 {
-    let mut town = EeTownFields::default();
-    town.mPlayer = player as usize as *mut _;
+    let town = EeTownFields { mPlayer: player as usize as *mut _, ..EeTownFields::default() };
     let o = Box::into_raw(Box::new(super::town::EeCpTownObj { area: crate::astar::objects::area_base(), town }));
     // SAFETY: the new town, its area and record
     unsafe {

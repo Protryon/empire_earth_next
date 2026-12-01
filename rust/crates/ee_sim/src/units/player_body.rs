@@ -1148,7 +1148,15 @@ pub mod game {
                 // unit a's ReplaceUnits(swaps) (cu_body.rs; player/tech round 12: no C++ case)
                 use crate::units::cu_world::EE_UNITS_CU_DO_REPLACE_UNITS;
                 // SAFETY: the player's live complex unit, the caller's vector
-                unsafe { crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_REPLACE_UNITS, a as *mut c_void, swaps as i64, 0, 0) };
+                unsafe {
+                    crate::units::cu_body::game::ee_units_cu_body(
+                        EE_UNITS_CU_DO_REPLACE_UNITS,
+                        a as *mut c_void,
+                        swaps as i64,
+                        0,
+                        0,
+                    )
+                };
                 return;
             }
             // SAFETY: as above; `swaps` the caller's vector
