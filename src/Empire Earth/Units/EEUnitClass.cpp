@@ -638,8 +638,6 @@ struct EEShotContext {
     int32_t mKind;                          // EE_COMBAT_SHOT_*
 };
 
-EEUGRust* EEShotAttack(EEComplexUnit* inUnit) { return static_cast<EEUGRust*>(inUnit->mGoalState); }
-
 }   // namespace
 
 // (the context: ee_sim combat shots.rs shot_step_of)
