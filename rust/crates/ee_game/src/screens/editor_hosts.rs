@@ -380,6 +380,9 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 calls::sefm_call(editor(), EE_SCREENS_SEFM_SELECT_UNIT, 0, p[1], core::ptr::null());
             }
             EE_SCREENS_SEOBX_IN_VIEW => return Ffi.view_contains(f[0], f[1]) as i32,
+            EE_SCREENS_SEOBX_ADD_CONTROL => {
+                direct::form_call(p[0] as Cpp, EeUiFormCall::AddControl, p[1] as isize, 0);
+            }
             EE_SCREENS_SEOBX_LBUTTON_JUST => return Ffi.mouse_left_just_pressed() as i32,
             EE_SCREENS_SEOBX_RBUTTON_JUST => return Ffi.mouse_right_just_pressed() as i32,
             _ => return cpp(sys::ee_screenscpp_seobx, op, p, i, f),
@@ -632,10 +635,60 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                     core::ptr::null_mut(),
                 ) as i32;
             }
-            _ => return cpp(sys::ee_screenscpp_seetx, op, p, i, f),
+            _ => return seetx_set(op, p, i, f).unwrap_or_else(|| cpp(sys::ee_screenscpp_seetx, op, p, i, f)),
         }
     }
     0
+}
+
+/// `SeetFont`: gU531938 for the record's 538 font, else gU531934.
+fn seet_font(font: i32) -> *mut c_void {
+    use crate::screens::editor_players::EE_SCREENS_SEPL_FONT_538;
+    if font as u32 == EE_SCREENS_SEPL_FONT_538 {
+        crate::gamecpp::globals::get!(gU531938)
+    } else {
+        crate::gamecpp::globals::get!(gU531934)
+    }
+}
+
+/// The trigger tab family's statements on a label, a check box, a radio button, a text or a list p0 (were
+/// `ee_screenscpp_seetx` cases): None for the C++ host's.
+fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+    use crate::screens::editor_sefmx_direct::{ge_text, text_fg};
+    let c = p[0] as Cpp;
+    // the label of the check box or radio button p0 (`GetTextLabel()`), its text
+    let label_text = || {
+        let l = direct::button_call(c, EeUiButtonCall::TextLabel, 0, 0).unwrap_or(0) as Cpp;
+        direct::label_call(l, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize
+    };
+    // SAFETY: (every arm) the statement's contract: live controls and texts, p2 an out word, p1 a text of i0 bytes
+    unsafe {
+        match op {
+            EE_SCREENS_SEETX_ALIGN => {
+                direct::label_call(c, ee_ui::labelobj::EeUiLabelCall::SetAlignment, i[0] as c_ulong as isize, 0);
+            }
+            EE_SCREENS_SEETX_RADIO_TEXT => {
+                button_text(c, EeUiButtonCall::RadioSetText, &bytes(p[1], i[0]), seet_font(i[1]));
+            }
+            EE_SCREENS_SEETX_CHECK_TEXT => {
+                button_text(c, EeUiButtonCall::CheckSetText, &bytes(p[1], i[0]), seet_font(i[1]));
+            }
+            EE_SCREENS_SEETX_CHECK_GETEXT | EE_SCREENS_SEETX_RADIO_GETEXT => {
+                found(p[2], label_text());
+            }
+            EE_SCREENS_SEETX_YELLOW => text_fg(p[0], [254.0 / 255.0, 247.0 / 255.0, 32.0 / 255.0]),
+            EE_SCREENS_SEETX_TRANSPARENT => ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(p[0]), true),
+            EE_SCREENS_SEETX_LIST_BG_OPACITY => direct::control_set_bg(c, false, [f[0], 0.0, 0.0, 0.0]),
+            EE_SCREENS_SEETX_LIST_SCROLL_OPACITY => {
+                let l = direct::find(direct::Kind::List, c) as *const ee_ui::listobj::EeUiList;
+                let mut v = [f[0], 0.0, 0.0, 0.0];
+                let call = ee_ui::listobj::EeUiListCall::SetScrollBarBgOpacity;
+                ee_ui::listobj::ee_ui_list_call(l, call, 0, 0, v.as_mut_ptr());
+            }
+            _ => return None,
+        }
+    }
+    Some(0)
 }
 
 /// The editor's trigger name (false) or description (true) box (`GetTriggerBox`).
@@ -679,10 +732,60 @@ pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                 let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
                 calls::sepl_call(players, crate::screens::editor_players_ffi::EE_SCREENS_SEPL_PLAYER_COUNT) as i32
             }
-            _ => {
+            _ => seet_op(condition, op, p, i).unwrap_or_else(|| {
                 let h = if condition { sys::ee_screenscpp_sect } else { sys::ee_screenscpp_seet };
                 cpp(h, op, p, i, f)
-            }
+            }),
         }
     }
+}
+
+/// `EEUIShell::Op(control, op, a)`.
+fn shell_op(control: Cpp, op: u32, a: i64) -> i64 {
+    // SAFETY: no floats
+    unsafe { crate::screens::shells_ffi::ee_screens_shell_op_at(control, op, a, 0, core::ptr::null_mut()) }
+}
+
+/// The effect (`condition` false) or condition screen's shared ops on its controls p0 by array i0 and index i1 (were
+/// `SeetOp` cases): None for the C++ host's.
+fn seet_op(condition: bool, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
+    use crate::screens::shells::*;
+    // SAFETY: the screen's live record p0 (or NULL)
+    let at = |a: u32, k: i32| unsafe {
+        crate::screens::editor_direct::ee_screens_seet_slot(p[0] as *mut c_void, condition, a, k as u32) as Cpp
+    };
+    let k = i[1];
+    match op {
+        EE_SCREENS_SEET_OP_EVENT_PUSH => {
+            // SAFETY: p1 a live EESEERust, its Rust event
+            unsafe {
+                let e = sys::ee_screenscpp_see_of(p[1] as *mut c_void);
+                crate::screens::editor_whole_ffi::ee_screens_see_push_control(e as *mut _, at(i[0] as u32, k));
+            }
+        }
+        EE_SCREENS_SEET_OP_CHECK => crate::screens::editor_sefmx_direct::radio_check(at(EE_SCREENS_SEET_A_RADIO, k)),
+        EE_SCREENS_SEET_OP_PLAYER => {
+            return Some(shell_op(at(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SELECTED_PLAYER, 0) as i32);
+        }
+        EE_SCREENS_SEET_OP_SET_PLAYER => {
+            shell_op(at(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SET_SELECTED_PLAYER, i[2] as u32 as i64);
+        }
+        EE_SCREENS_SEET_OP_PLAYER_FLAGS => {
+            shell_op(at(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SET_FLAGS, i[2] as i64);
+        }
+        EE_SCREENS_SEET_OP_SCEN_MODE => {
+            shell_op(at(EE_SCREENS_SEET_A_SCEN, k), EE_SCREENS_SKOP_SET_MODE, i[2] as i64);
+        }
+        EE_SCREENS_SEET_OP_SET_PLAYER_COUNT => {
+            shell_op(at(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SET_PLAYER_COUNT, i[2] as u32 as i64);
+        }
+        EE_SCREENS_SEET_OP_FORM_DISPLAY => {
+            // the text control's form's control i2 shown as i3 (`SetDisplayMode`)
+            let form = direct::with_fields(at(EE_SCREENS_SEET_A_TEXT, 0), |r| r.mForm as usize).unwrap_or(0) as Cpp;
+            let c = direct::form_call(form, EeUiFormCall::ControlById, i[2] as c_ulong as isize, 0) as Cpp;
+            direct::control_call(c, EeUiControlCall::SetDisplayMode, i[3] as c_ulong as isize, 0);
+        }
+        _ => return None,
+    }
+    Some(0)
 }

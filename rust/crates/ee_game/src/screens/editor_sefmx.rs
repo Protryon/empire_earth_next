@@ -1109,6 +1109,10 @@ pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     if let Some(r) = crate::screens::editor_shells::sefmx(op, p, i, f) {
         return r;
     }
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_sefmx_direct::answer(op, p, i, f) {
+        return r;
+    }
     let p = p.map(|v| v as *mut c_void);
     // SAFETY: the statement's contract (the composer passes each statement's objects)
     unsafe { sys::ee_screenscpp_sefmx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }

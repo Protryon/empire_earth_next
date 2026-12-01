@@ -233,6 +233,8 @@ mod editor_seax_ffi;
 #[cfg(not(test))]
 mod editor_seax_native;
 pub mod editor_sefmx;
+#[cfg(not(test))]
+mod editor_sefmx_direct;
 pub mod editor_selt;
 #[cfg(not(test))]
 mod editor_selt_ffi;
