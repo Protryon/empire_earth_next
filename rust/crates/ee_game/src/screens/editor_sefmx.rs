@@ -1002,6 +1002,17 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             }
             EE_SCREENS_SEFMX_GRID => crate::rts::render_objects::step_grid_mode(i[0] != 0),
             EE_SCREENS_SEFMX_FADE_IN => crate::rts::render_objects::post_fade_in(0),
+            // the manager saved to or loaded from the file p0 at the game's save version
+            EE_SCREENS_SEFMX_SM_SAVE | EE_SCREENS_SEFMX_SM_LOAD => {
+                use ee_sim::scenario::entry::{ee_scenario_en_manager_load, ee_scenario_en_manager_save};
+                let (major, minor) = crate::tech_tree::objects::save_version();
+                let m = element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void;
+                if op == EE_SCREENS_SEFMX_SM_SAVE {
+                    ee_scenario_en_manager_save(m, p[0] as *mut c_void, major, minor);
+                } else {
+                    ee_scenario_en_manager_load(m, p[0] as *mut c_void, major, minor);
+                }
+            }
             _ => return None,
         }
     }

@@ -1465,7 +1465,6 @@ GERectangle SefxRect(const void* inFloats, int inFirst) { return GERectangle(sta
 const EeScreensSefmButton& SefxButton(void* const* p) { return *static_cast<const EeScreensSefmButton*>(p[2]); }
 const uint32_t* SefxBits(void* const* p) { return static_cast<const uint32_t*>(p[0]); }
 UIEvent* const* SefxEvents(void* const* p) { return static_cast<UIEvent* const*>(p[0]); }
-EEScenarioManager* SefxManager() { return gWorld.mScenarioManager; }
 FSFileSpec* SefxFile(void* const* p) { return static_cast<FSFileSpec*>(p[0]); }
 GETexture* SefxTexture(void* const* p) { return static_cast<GETexture*>(p[0]); }
 unsigned long sSefxIndex;          // EE_SCREENS_SEFMX_NEW_BRUSH_GROUP's index (advanced by the group)
@@ -1794,10 +1793,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_FILE_CLOSE: SefxFile(p)->Close();
         return 0;
     case EE_SCREENS_SEFMX_FILE_DELETE: delete SefxFile(p);
-        return 0;
-    case EE_SCREENS_SEFMX_SM_SAVE: SefxManager()->Save(kSaveGameMajorVersion, kSaveGameMinorVersion, *SefxFile(p));
-        return 0;
-    case EE_SCREENS_SEFMX_SM_LOAD: SefxManager()->Load(kSaveGameMajorVersion, kSaveGameMinorVersion, *SefxFile(p));
         return 0;
     case EE_SCREENS_SEFMX_TEXT_OPEN: return EESEOut(i, PlatFOpen(UString(gStartupVolume + gStartupDirectory + "ScenarioTriggers.txt"), "w"));
     case EE_SCREENS_SEFMX_TEXT_WRITE: fwrite(p[0], 1, (size_t)i[0], static_cast<FILE*>(p[2]));
