@@ -95,6 +95,13 @@ pub extern "C" fn ee_cp_engine_fills_garrison(cp: *mut c_void) -> bool {
 }
 
 /// `EECPEngineSet`: a computer player's AI from a resolved lobby choice (classic or 2 + k; none: the seat stands
+/// idle). Exposed for the scenario editor's player tab.
+#[no_mangle]
+pub extern "C" fn ee_ai_host_engine_set(cp: *mut c_void, choice: u64) {
+    engine_set(cp, choice);
+}
+
+/// `EECPEngineSet`: a computer player's AI from a resolved lobby choice (classic or 2 + k; none: the seat stands
 /// idle, ee_ai_next_prepare logs it).
 pub fn engine_set(cp: *mut c_void, choice: u64) {
     // SAFETY: the live computer player's record
