@@ -136,6 +136,10 @@ and `--branch NAME` to narrow it.
 The game's settings (`config.yaml`) and its logs are written to `build/data-root`.
 `python -I tools/make_play_dir.py C:\EE-play --data build/data-root` makes a stand-alone folder to play from.
 
+`python -I tools/update_play_dir.py C:\EE-play` refreshes an existing play folder with the current build (exe, pdb,
+`Data/db` and `Data/ai`) while preserving its `config.yaml` and `Data/ai/ageofai/settings.lua` (the LLM key). Use
+`--data` to refresh the media too.
+
 ## Modding
 
 Edit the files under `data/db` and `data/ai`; the game reads them directly the next time it starts.
