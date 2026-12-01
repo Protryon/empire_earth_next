@@ -4,8 +4,8 @@
 //! ([`ee_world_record_bases_check`]), so a view may read a record at its head's offset instead of a layout entry.
 
 use ee_base::record_head::{
-    self, EeRecordBase, FSPersistentHead, NESynchronousCommunicationsHead, RecordBase, TSLockableHead,
-    UReferenceCounterHead, VTablePointer,
+    self, EeRecordBase, NESynchronousCommunicationsHead, RecordBase, TSLockableHead, UReferenceCounterHead,
+    VTablePointer,
 };
 
 use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
