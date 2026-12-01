@@ -306,15 +306,15 @@ pub fn aoi_land(map: &mut Map) {
                 let r = (nearest * 0.55).min(e * 0.22);
                 hole = Some(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: r, ry: r, bite: false });
             }
-            // the old world a wide strip, the new world a smaller one
+            // the old world a wide strip, the new world a smaller one (upstream mg_layout MG_L_NEW_WORLD)
             2 => {
                 if west.is_empty() || east.is_empty() {
                     blobs.push(box_blob(&all, e * 0.08, e * 0.92));
                 } else {
-                    let (x0, x1) = half_box(&west, (e * 0.04, e * 0.47), 0.0, e * 0.49);
-                    blobs.push(box_blob(&west, x0, x1));
-                    let (x0, x1) = half_box(&east, (e * 0.63, e * 0.96), e * 0.61, e);
-                    blobs.push(box_blob(&east, x0, x1));
+                    // old world: a strip 0.2 of the half wide, at -0.68 of the half
+                    blobs.push(AoiBlob { cx: e * 0.16, cy: e * 0.5, rx: e * 0.10, ry: e * 0.44, bite: false });
+                    // new world: the rest, to the far side's 0.88
+                    blobs.push(AoiBlob { cx: e * 0.64, cy: e * 0.5, rx: e * 0.30, ry: e * 0.46, bite: false });
                 }
             }
             // two continents, one each side of an open channel (one continent when a side has no player)
