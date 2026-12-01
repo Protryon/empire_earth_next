@@ -18,7 +18,7 @@
 #include "ee/EEPhysics.h"
 #include "ee/EEPhysicsModel.h"
 #include "ee/EEFormation.h"
-#include "ee/EETown.h"
+#include "rust/sim/cp.h"
 #include "rust/sim/units.h"
 #include "rust/game/rts.h"
 
@@ -56,7 +56,7 @@ extern "C" int64_t ee_units_sweep_host(int32_t inOp, uint64_t inA, uint64_t inB,
     case EE_UNITS_SWEEP_OP_GROUP_SET_GOAL: ee_units_group_set_goal(Of<EEActiveGroup>(inA), Of<EEUnitGoal>(inB), inC != 0); return 0;
     case EE_UNITS_SWEEP_OP_ADD_PENDING_GROUP: ee_units_player_groups_push(Of<EEActiveGroup>(inA)->GetPlayer()->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING, Of<EEActiveGroup>(inA)); return 0;
     case EE_UNITS_SWEEP_OP_PLAN: ee_units_ag_plan((uint64_t)(uintptr_t)Of<EEActiveGroup>(inA)); return 0;
-    case EE_UNITS_SWEEP_OP_TOWN_PATROL: return (int64_t)(uintptr_t)Of<EETown>(inA)->mPatrolGroup;
+    case EE_UNITS_SWEEP_OP_TOWN_PATROL: return (int64_t)(uintptr_t)ee_cp_town_record(inA)->mPatrolGroup;
     case EE_UNITS_SWEEP_OP_RANDOM: return gPhysics->GetRandom(0L, 0x3fffffffL);
     case EE_UNITS_SWEEP_OP_GOAL_LOCATION: Of<EEUnitGoal>(inA)->GetGoalLocation(thePoint); return 0;
     case EE_UNITS_SWEEP_OP_GROUP_MOVEMENT: static_cast<EEUGRust*>(Of<EEUnitGoal>(inA))->SetUseGroupMovement(inB != 0); return 0;

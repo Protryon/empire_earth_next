@@ -312,3 +312,42 @@ pub unsafe extern "C" fn ee_cp_area_create(area: *mut c_void, tiles: *const EeHe
         }
     }
 }
+
+/// `new EETown(player, id)` (player/tech round 12: a Rust object, town.rs `EeCpTownObj`): the area as `EEAIArea()`
+/// made it, the record value-initialized with its owner, then the constructor's body. Its handle (the `EEAIArea*`).
+pub fn new_town(player: u64, id: std::os::raw::c_long) -> u64 {
+    let mut town = EeTownFields::default();
+    town.mPlayer = player as usize as *mut _;
+    let o = Box::into_raw(Box::new(super::town::EeCpTownObj { area: crate::astar::objects::area_base(), town }));
+    // SAFETY: the new town, its area and record
+    unsafe {
+        let f = std::ptr::addr_of_mut!((*o).town);
+        super::town_world::ee_cp_town_construct(o.cast(), o.cast(), f, id);
+    }
+    o as u64
+}
+
+/// `delete` of a town (0: nothing): `Reset`, then the area's hull and tile set.
+///
+/// # Safety
+/// `h` 0 or a live town from [`new_town`], not used after.
+pub unsafe fn delete_town(h: u64) {
+    if h == 0 {
+        return;
+    }
+    let o = h as usize as *mut super::town::EeCpTownObj;
+    // SAFETY: the caller's contract; the object is the Box new_town made
+    unsafe {
+        ee_cp_town_reset(o.cast(), o.cast(), std::ptr::addr_of_mut!((*o).town));
+        let mut b = Box::from_raw(o);
+        crate::astar::objects::free_area(&mut b.area);
+    }
+}
+
+/// Town `h`'s record (the C++ reads `mPatrolGroup` in place).
+#[no_mangle]
+pub extern "C" fn ee_cp_town_record(h: u64) -> *mut EeTownFields {
+    let o = h as usize as *mut super::town::EeCpTownObj;
+    // SAFETY: only the address is taken
+    unsafe { std::ptr::addr_of_mut!((*o).town) }
+}
