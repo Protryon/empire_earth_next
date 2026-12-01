@@ -438,7 +438,38 @@ pub unsafe fn world(
                 0
             }
             EE_SCENARIO_WX_HELD_ON_NODE => view(run_state().mHeld as u64).is_some_and(|u| u.has_tile_node()) as i64,
-            _ => return None,
+            // `unit->GetPlayer()->KillUnit(unit, false)` (ee_game's RTSPlayer, through the game hooks)
+            EE_SCENARIO_WX_HELD_PLAYER_KILL | EE_SCENARIO_WY_CU_KILL_UNIT => {
+                let u = if op == EE_SCENARIO_WY_CU_KILL_UNIT { context().unit } else { run_state().mHeld } as u64;
+                crate::world::game_hooks::player_kill_unit(player_of(u), u);
+                0
+            }
+            // the airport's controller: the complex unit's player's `mAirTraffic[class's mAirTrafficType - 1]`
+            EE_SCENARIO_WX_AIRPORT_REMOVE | EE_SCENARIO_WX_AIRPORT_ADD => {
+                let u = unit(a[0]);
+                let c = complex_of(u);
+                let kind = (*crate::units::rec::class(u)).mAirTrafficType as usize;
+                let atc = (*crate::world::player_fields::objects_of(player_of(c))).mAirTraffic[kind - 1];
+                if op == EE_SCENARIO_WX_AIRPORT_REMOVE {
+                    crate::units::atc::ee_units_atc_remove_airport(atc, p(c));
+                } else {
+                    crate::units::atc::ee_units_atc_add_airport(atc, p(c));
+                }
+                0
+            }
+            // the complex unit's off-map record in its player's lists (its reason set to 2)
+            EE_SCENARIO_WX_OFF_MAP_INFO | EE_SCENARIO_WX_OFF_MAP_REASON => {
+                let c = complex_of(unit(a[0]));
+                let lists = (*crate::world::player_fields::objects_of(player_of(c))).mLists;
+                let info = crate::units::player_lists::ee_units_off_map_info(lists, c);
+                if op == EE_SCENARIO_WX_OFF_MAP_INFO {
+                    info as i64
+                } else {
+                    (*info).mReason = 2;
+                    2
+                }
+            }
+            _ => return crate::world::game_hooks::scenario_world(op, a),
         })
     }
 }
