@@ -18,7 +18,8 @@ Status: started (Phase 1 + first part of Phase 2). This is a non-authoritative l
 - [ ] Wire `tribute_thanks` / `tribute_small`: the engine has no "tribute received" event yet.
 - [x] `flavour.lua` says `help_none` on an ally's `defend_player` request when no soldier is free.
 - [ ] Wire `help_land`: the port has no ally troop-request verb that would actually send the troops.
-- [ ] Wire `title`: `tools/personas.py` does not extract the dynamic `.eeai` title expressions yet.
+- [ ] Wire `title`: the `.eeai` title expressions are dynamic and are not evaluated by the port yet.
+- [ ] Add LLM memory/history beyond chat pairs, HTTPS, and dedicated tests.
 
 ## Current state
 
