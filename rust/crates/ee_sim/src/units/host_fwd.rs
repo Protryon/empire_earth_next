@@ -122,6 +122,9 @@ mod sys {
         #[cfg_attr(windows, link_name = "?gSightUpdatesEnabled@@3_NA")]
         #[cfg_attr(not(windows), link_name = "gSightUpdatesEnabled")]
         pub(super) static mut SIGHT_UPDATES: bool;
+        #[cfg_attr(windows, link_name = "?gGhostUnitsChanged@@3_NA")]
+        #[cfg_attr(not(windows), link_name = "gGhostUnitsChanged")]
+        pub(super) static mut GHOST_UNITS_CHANGED: bool;
         #[cfg_attr(windows, link_name = "?gMiniMap@@3PEAVEEMiniMap@@EA")]
         #[cfg_attr(not(windows), link_name = "gMiniMap")]
         pub(super) static mut MINIMAP: *mut c_void;
@@ -966,7 +969,7 @@ pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
 }
 
 /// The answer of `ee_units_ghost_host`'s statement `op` (None: the C++ host answers it).
-pub(crate) fn ghost(op: i32) -> Option<i64> {
+pub(crate) fn ghost(op: i32, b: i64) -> Option<i64> {
     match op {
         crate::units::ghost_make::EE_UNITS_GHOST_CLEAR_GHOSTS => {
             // SAFETY: the one world's address
@@ -974,6 +977,12 @@ pub(crate) fn ghost(op: i32) -> Option<i64> {
             Some(0)
         }
         crate::units::ghost_more::EE_UNITS_GHOST_M_FREE_CAMERA => Some(free_camera()),
+        // gGhostUnitsChanged = b != 0 (its storage: ee_game gamecpp globals.rs)
+        crate::units::ghost_body::EE_UNITS_GHOST_SET_CHANGED => {
+            // SAFETY: a plain global of the game thread
+            unsafe { std::ptr::addr_of_mut!(sys::GHOST_UNITS_CHANGED).write(b != 0) };
+            Some(0)
+        }
         _ => None,
     }
 }

@@ -46,6 +46,6 @@ public:
 };
 
 // 0x563240: cleared by EEGhostUnit::Create once the new ghosts are in the world (provisional name)
-extern bool gGhostUnitsChanged;
+extern bool gGhostUnitsChanged;   // (its storage: ee_game gamecpp globals.rs)
 
 #endif
