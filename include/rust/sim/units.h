@@ -17026,7 +17026,7 @@ struct EeUnitsGoalContext {
 /// handle is its `EEDoppelganger*` (the first base of `EEComplexDoppelganger`).
 struct EeUnitsDopFields {
   /// the tile it stands on
-  class RTSTile *mTile;
+  class EETile *mTile;
   /// referenced; its id between Load and RepairPointers
   class EEUnit *mUnit;
   /// the player who sees it; its index between Load and RepairPointers

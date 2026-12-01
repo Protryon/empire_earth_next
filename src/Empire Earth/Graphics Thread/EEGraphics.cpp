@@ -917,8 +917,7 @@ EEUnit* EEUnitPicker::GetEntryUnit(unsigned long inIndex)
 }
 
 // The picker's walks (ee_gfx pick_walk.rs: FindUnit, the box selection and its frustum test over the entries in
-// place and GEModel.cpp's model table) ask these (EeGfxPickHost; the context: the picker)
-const EeGePhysicalModels* GEPhysicalModelTable();
+// place and the model table, ee_ge_physical_table) ask these (EeGfxPickHost; the context: the picker)
 static_assert(sizeof(EEUnitPickerEntry) == sizeof(EeGfxPickEntry) && offsetof(EEUnitPickerEntry, mUnitID) == offsetof(EeGfxPickEntry, unit_id),
               "EEUnitPickerEntry");
 struct EEPickOps {
@@ -987,7 +986,6 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::PzOrthographic: return PK->mOrthographic;
     case O::PzShowHidden: return PK->mShowHiddenUnits != 0;
     case O::PzWindowWidth: return (uint32_t)gGameWindowWidth;
-    case O::PzModelTable: return PK_P64(GEPhysicalModelTable());
     case O::PzEntries: return PK_P64(PK->mEntries);
     case O::PzPlanesNew: return PK_P64(new std::vector<GE3DPlane>);
     case O::PzPlanesDelete: delete (std::vector<GE3DPlane>*)p;
@@ -1451,9 +1449,6 @@ double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::MpViewYCenter: return gViewport.GetYCenter();
     case O::MpViewFrontClip: return gViewport.GetFrontClippingDistance();
     case O::MpViewRearClip: return gViewport.GetRearClippingDistance();
-    case O::TlHeight: return ((EETile*)p)->GetHeight();
-    case O::TlMapTileSize: return gMapTileSize;
-    case O::TlMeshZ: return ((EEMap*)p)->mTerrainMesh.GetZ((long)a[0], (long)a[1]);
     default: return EEPWorldOpF(inOp, p, a, f);
     }
 }

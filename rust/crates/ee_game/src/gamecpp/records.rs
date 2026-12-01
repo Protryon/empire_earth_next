@@ -142,6 +142,13 @@ pub unsafe fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
     (cx + heads::COMPLEX_UNIT_FIELDS) as *mut _
 }
 
+/// `gUnitClassTable[k]` (0 for an empty slot or past the table).
+pub fn uc_at(k: usize) -> P {
+    // SAFETY: a read of the table (a listed class is live while the world is)
+    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    ee_sim::world::view::ClassView::by_index(&t, k).map_or(0, |c| c.handle() as P)
+}
+
 /// An `EEUnitClass`'s record.
 ///
 /// # Safety

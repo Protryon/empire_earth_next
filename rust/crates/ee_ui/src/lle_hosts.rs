@@ -173,13 +173,13 @@ unsafe fn combo_act(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *
         x if x == A::ListWheel as isize => X(chains::combo_a_list_wheel),
         x if x == A::PartUpdateKeyboard as isize => R(ee_uicpp_combo_a_part_update_keyboard),
         x if x == A::PartTranslatedKey as isize => R(ee_uicpp_combo_a_part_translated_key),
-        x if x == A::PartSetRectangle as isize => V(ee_uicpp_combo_a_part_set_rectangle),
+        x if x == A::PartSetRectangle as isize => X(chains::combo_a_part_set_rectangle),
         x if x == A::PartSetLocation as isize => V(ee_uicpp_combo_a_part_set_location),
         x if x == A::PartCopyData as isize => R(ee_uicpp_combo_a_part_copy_data),
         x if x == A::BaseCopyData as isize => X(chains::combo_a_base_copy_data),
         x if x == A::SetPopup as isize => X(chains::combo_a_set_popup),
-        x if x == A::SetDirty as isize => V(ee_uicpp_combo_a_set_dirty),
-        x if x == A::SetRectangle as isize => V(ee_uicpp_combo_a_set_rectangle),
+        x if x == A::SetDirty as isize => X(chains::combo_a_set_dirty),
+        x if x == A::SetRectangle as isize => X(chains::obj_virt_set_rectangle),
         x if x == A::BaseSetRectangle as isize => X(chains::combo_a_base_set_rectangle),
         x if x == A::BaseSetLocation as isize => X(chains::combo_a_base_set_location),
         x if x == A::SetAlwaysDirty as isize => X(chains::combo_a_set_always_dirty),
@@ -190,8 +190,8 @@ unsafe fn combo_act(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *
         x if x == A::ReleaseKeyboard as isize => X(chains::ctl_release_keyboard),
         x if x == A::OpenList as isize => X(chains::combo_a_open_list),
         x if x == A::CloseList as isize => X(chains::combo_a_close_list),
-        x if x == A::AddString as isize => R(ee_uicpp_combo_a_add_string),
-        x if x == A::ChangeSelection as isize => V(ee_uicpp_combo_a_change_selection),
+        x if x == A::AddString as isize => X(chains::combo_a_add_string),
+        x if x == A::ChangeSelection as isize => X(chains::combo_a_change_selection),
         _ => None,
     };
     // SAFETY: the contract
@@ -281,31 +281,35 @@ unsafe fn combo_shim(
 /// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
 unsafe fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    let r: unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize = match b {
-        6 => ee_uicpp_mgr_form_copy,
-        7 => ee_uicpp_mgr_form_draw_polygons,
-        8 => ee_uicpp_mgr_form_draw_text,
-        9 => ee_uicpp_mgr_form_update_keyboard,
-        10 => ee_uicpp_mgr_form_update_mouse,
+    use crate::formobj::EeUiFormSlot as S;
+    // the form a's once-virtual members by its kind (formobj.rs EeUiForm::virt), its clears, its delete (C++)
+    let slot = match b {
+        0 => S::Open,
+        1 => S::Close,
+        2 => S::Activate,
+        3 => S::Deactivate,
+        // SAFETY: the contract
+        4 => return unsafe { chains::mgr_form_clear_clips(o, a, b, c, d, f) },
+        // SAFETY: the contract
+        5 => return unsafe { chains::mgr_form_all_dirty(o, a, b, c, d, f) },
+        6 => S::CopyData,
+        7 => S::DrawPolygons,
+        8 => S::DrawText,
+        9 => S::UpdateKeyboard,
+        10 => S::UpdateMouse,
         _ => {
-            let v: unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32) = match b {
-                0 => ee_uicpp_mgr_form_open,
-                1 => ee_uicpp_mgr_form_close,
-                2 => ee_uicpp_mgr_form_activate,
-                3 => ee_uicpp_mgr_form_deactivate,
-                // SAFETY: the contract
-                4 => return unsafe { chains::mgr_form_clear_clips(o, a, b, c, d, f) },
-                // SAFETY: the contract
-                5 => return unsafe { chains::mgr_form_all_dirty(o, a, b, c, d, f) },
-                _ => ee_uicpp_mgr_form_delete,
-            };
             // SAFETY: the contract
-            unsafe { v(o, a, b, c, d, f) };
+            unsafe { ee_uicpp_mgr_form_delete(o, a, b, c, d, f) };
             return 0;
         }
     };
-    // SAFETY: the contract
-    unsafe { r(o, a, b, c, d, f) }
+    // SAFETY: the contract: `a` a live form
+    let r = unsafe { crate::formobj::ee_ui_form_virtual(a as *mut c_void, slot, 0, 0, core::ptr::null_mut()) };
+    if b >= 6 {
+        r
+    } else {
+        0
+    }
 }
 
 /// The manager's form calls with a rectangle or a point in `f` (`b`: managerobj.rs R_ADD_DIRTY .. R_MOUSE_LOCATION).
@@ -313,7 +317,7 @@ unsafe fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, 
 /// # Safety
 /// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn mgr_form_rect_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
+unsafe fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
     use crate::formobj::EeUiFormCall as F;
     // the form a's non-virtual calls (chains.rs), its virtual RelayoutForm a shim
     let call = match b {
@@ -321,8 +325,16 @@ unsafe fn mgr_form_rect_call(o: *mut c_void, a: isize, b: isize, c: isize, d: is
         1 => F::RedrawIntersectControls,
         2 => F::AddClipRectangle,
         3 => {
-            // SAFETY: the contract
-            unsafe { ee_uicpp_mgr_form_relayout(o, a, b, c, d, f) };
+            // SAFETY: the contract: `a` a live form, `f` its rectangle
+            unsafe {
+                crate::formobj::ee_ui_form_virtual(
+                    a as *mut c_void,
+                    crate::formobj::EeUiFormSlot::RelayoutForm,
+                    0,
+                    0,
+                    f,
+                )
+            };
             return 0;
         }
         _ => F::UpdateMouseLocation,
@@ -692,7 +704,9 @@ pub unsafe extern "C" fn ee_ui_group_host(
     unsafe { chain(&[group], o, op, a, b, c, d, f) }
 }
 
-/// UIFullBackground's host (the backgrounds' C++ cases without ee_ui_background_host's moved ones).
+/// UIFullBackground's host: the backgrounds' host, its Rust cases (lle_bg_edit.rs: the texture's size and load)
+/// before the C++ ones. (Issue #8: with the C++ cases alone, which lost those two in UI lane round 12, every tile's
+/// load answered NULL and the scenario editor's full-view background, Scenfull, was never drawn.)
 ///
 /// # Safety
 /// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
@@ -708,7 +722,7 @@ pub unsafe extern "C" fn ee_ui_background_full_host(
     f: *mut f32,
 ) -> isize {
     // SAFETY: the contract
-    unsafe { chain(&[background], o, op, a, b, c, d, f) }
+    unsafe { crate::lle_bg_edit::ee_ui_background_host(o, op, a, b, c, d, f) }
 }
 
 /// The file lists' `FlDirFirst`: directory `c` of the path `b` into the search `a`, then its first file.
@@ -1211,7 +1225,7 @@ const SET: [Option<SetFn>; 45] = [
     Some(SetFn::R(chains::part_set_bg_color)),
     Some(SetFn::R(chains::part_set_bg_opacity)),
     Some(SetFn::R(chains::tbl_set_always_dirty)),
-    Some(SetFn::C(ee_uicpp_tbl_set_set_rectangle)),
+    Some(SetFn::R(chains::tbl_set_set_rectangle)),
     Some(SetFn::R(chains::table_change_font)),
     Some(SetFn::R(chains::tbl_set_set_trigger)),
 ];

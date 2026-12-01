@@ -8,7 +8,6 @@
 // A display mode (DX7HRDisplay: DX7Screen::EnumVideoModeCallback 0x1000dc67 fills it from a DDSURFACEDESC2, SetMode
 // 0x1000de5d and the ctor read it back; vector element stride 0x14). Names are provisional.
 typedef EeDx7VideoMode GEVideoMode;          // the record is Rust's (ee_render dx7 screen.rs)
-struct HINSTANCE__;
 
 class GXDirectDraw;
 
@@ -44,7 +43,6 @@ public:
     GETextureManager* mTextureManager = NULL;   // +0x04
     unsigned long mRasterizerIndex = 0;     // +0x08
     EeDx7Screen* mDX7;                      // the screen (ee_render dx7 scrobj.rs)
-    static HINSTANCE__* sInstance;          // (private in the original) GEInitialize sets it (ee_render ge startup.rs)
 };
 
 #endif

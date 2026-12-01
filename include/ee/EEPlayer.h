@@ -42,7 +42,7 @@ class EEUnit;
 typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
 typedef U2DPoint<long> EETileLocation;   // ee/EETileLocation.h
-class RTSTile;
+class EETile;
 class EETown;                               // (ee/EETown.h)
 class EETile;
 class EEUnitClass;
@@ -330,8 +330,8 @@ public:
     void RemoveSharedSightAt(const EETileLocation& inLocation);
     void AddSharedSightAt(const EETileLocation& inLocation);
     // a tile's player references (the doppelganger manager follows them; provisional names)
-    void RemoveSharedSight(RTSTile* inTile);  // 0x164287 (also for the allies that share the line of sight)
-    void RemoveOwnSight(RTSTile* inTile);
+    void RemoveSharedSight(EETile* inTile);  // 0x164287 (also for the allies that share the line of sight)
+    void RemoveOwnSight(EETile* inTile);
     void RemoveOwnSightAt(const EETileLocation& inLocation);
     void AddOffMapUnit(RTSUnit* inUnit);    // 0x162dab (a new EEWUnitsOffMapInfo for inUnit into mUnitsOffMap)
     void AddConstructionSite(EEComplexUnit* inUnit);

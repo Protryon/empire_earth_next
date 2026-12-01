@@ -26,12 +26,12 @@ public:
                UIButtonRust::Rect(ee_ui_button_box_rect(UIButtonRust::Rect(inRectangle), inScaleBitmap)),
                inForm, inIndex, inBorderThickness)
 {
-    this->SubCall(EeUiButtonCall::RadioInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight(), inIsPushButton ? 1.0f : 0.0f,
+    this->mControlKind = EeUiControlKind::RadioButton; this->SubCall(EeUiButtonCall::RadioInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight(), inIsPushButton ? 1.0f : 0.0f,
                 inIsChecked ? 1.0f : 0.0f, inScaleBitmap ? 1.0f : 0.0f);
 }
     // the dtor (0x1005fc41) deleted the label and released the other state's bitmaps: the Rust button's release does
     // Checks the button: unchecks its checked neighbour, swaps to the checked bitmaps and fires the checked trigger
-    virtual void Check() { this->SubCall(EeUiButtonCall::RadioCheck); } // slot 0x94
+    void Check() { this->KindVirt(EeUiControlSlot::Check) || this->SubCall(EeUiButtonCall::RadioCheck); } // slot 0x94
     // Snapshots the button and its label (deleted once its text is cleared); a checked push button loses its border
     virtual long CopyData() { return (long)this->SubCall(EeUiButtonCall::RadioCopyData); }
     // Draws the button (its bitmap scaled to the control height when scaled), then its label
@@ -41,7 +41,6 @@ public:
     bool GetIsChecked() const { return this->SubCall(EeUiButtonCall::RadioIsChecked) != 0; }
     UITextLabel* GetTextLabel() const { return (UITextLabel*)this->SubCall(EeUiButtonCall::TextLabel); }
     virtual bool GetTabable() const { return this->SubCall(EeUiButtonCall::RadioTabable) != 0; } // 0x1005fc88: not a push button
-    virtual unsigned long GetType() const { return kControlTypeRadioButton; }
     // Sets the pressed bitmap shown while checked
     void SetDownCheckedBitmap(GEBitmap* inBitmap) { this->SubCall(EeUiButtonCall::RadioSetDownChecked, (intptr_t)inBitmap); }
     // Sets the pressed bitmap shown while unchecked
@@ -63,7 +62,7 @@ public:
     virtual void TabbedTo() { UIButton::TabbedTo(); }
     virtual void TabbedFrom() { UIButton::TabbedFrom(); }
     // Unchecks the button: swaps to the unchecked bitmaps, restores its border and fires the unchecked trigger
-    virtual void UnCheck() { this->SubCall(EeUiButtonCall::RadioUnCheck); } // slot 0x98
+    void UnCheck() { this->KindVirt(EeUiControlSlot::UnCheck) || this->SubCall(EeUiButtonCall::RadioUnCheck); } // slot 0x98
     // the original's members (+0x104 mOtherNormalBitmap, +0x108 mOtherPressedBitmap, +0x10c mTextLabel, +0x110
     // mIsChecked, +0x111 mHasText, +0x112 mIsPushButton, +0x113 mScaleBitmap; sizeof 0x114) and the private
     // RemoveOtherChecks are the Rust button's (checkobj.rs)

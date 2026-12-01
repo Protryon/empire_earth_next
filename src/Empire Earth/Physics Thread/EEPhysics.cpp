@@ -377,7 +377,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::AiUpdate: gArtificialIntelligence->Update();
         break;
     case O::HasJitPower: return gCivPowersManager.HasPower(gWorld.GetCurrentPlayer(), kCivPowerJustInTimeManufacturing);
-    case O::IsMainGameForm: return dynamic_cast<EEUIFMainGame*>(gUIManager->GetCurrentForm()) != NULL;
+    case O::IsMainGameForm: return gUIManager->GetCurrentForm() != NULL && gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::MainGame;
     case O::OptionsButtonBlink: (static_cast<UIBlinkingButton*>(gUIManager->GetMainGameForm()->GetControl(kMainGameIngameOptions)))->SetIsBlinking(true);
         break;
     case O::ShiftKey: return gISKeyboard != NULL ? gISKeyboard->GetEntity(kKeyShift, *(ISEntity**)a[0]) : -1;
@@ -548,7 +548,7 @@ extern "C" uint32_t ee_units_pm_host_frame_time(uint64_t inObject, uint32_t inAn
 
 extern "C" uint64_t ee_units_pm_host_tile_of(uint64_t inObject)
 {
-    return PMObject(static_cast<RTSTile*>(PMUnit(inObject)->mTile));
+    return PMObject(PMUnit(inObject)->mTile);
 }
 
 // the goals' reads: pm_host.rs GOAL_* (inGoal the unit's mGoalState, or the cast a case returned)
@@ -658,7 +658,7 @@ extern "C" uint8_t ee_units_pm_host_is_gate_class(uint64_t inObject)
 
 extern "C" uint64_t ee_units_pm_host_tile(int32_t inX, int32_t inY)
 {
-    return PMObject(static_cast<RTSTile*>(::gWorld.mMap->GetTile(inX, inY)));
+    return PMObject(::gWorld.mMap->GetTile(inX, inY));
 }
 
 extern "C" uint8_t ee_units_pm_host_is_edge_tile(int32_t inX, int32_t inY)

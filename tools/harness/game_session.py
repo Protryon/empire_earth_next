@@ -159,7 +159,7 @@ def main():
     engine_sha=tcp_sha=default_sha=None
     linkmap0=build.map('exe')
     globals_={n:dict(va=hex(linkmap0.address(n))) for n in ('?gCommunications@@3PEAVNESynchronousCommunications@@EA',
-              '?gWorld@@3VEEWorld@@A','?gUIManager@@3PEAVEEUIManager@@EA','?gMouse@@3PEAVEEMouse@@EA')}
+              '?gWorld@@3VEEWorld@@A','?gUIManager@@3PEAVUIManager@@EA','?gMouse@@3PEAVEEMouse@@EA')}
     located=dict(globals=globals_,audio_entry_rva=hex(linkmap0.rva(AUDIO_SYMBOL)),arch=build.arch,
                  image_base=hex(linkmap0.base))
     (stage/'EE-AOC.windowed.json').write_text(json.dumps(dict(test_only=True,kind='clang-build-v1',build=str(build.dir),

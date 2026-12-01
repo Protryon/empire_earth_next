@@ -291,6 +291,7 @@ template<class T> static bool WONCfgIs(ConfigObject* o, EeWonCfgKind) { return d
 // no lobby game list kind here (its NUMCOLUMNS is the lobby's reader, LobbyNetCtrlHost.cpp)
 static bool LobbyCfgNamed(ComponentConfig*, const std::string&, int&) { return false; }
 #include "ee/wonapi/WONCompCfg.inl"
+int CfgKindHook(ComponentConfig*, EeWonCfgHook, intptr_t, intptr_t) { return -1; } // (the stand-ins' own classes)
 // the readers only the table reader called (R6 WON lobby and network round 39: it reads on the config's compcfg.rs
 // object itself, cfgtab.rs), as the game's forwards were: this golden still drives them through ee_won_cc_call
 int ComponentConfig::ReadChar() { return CcGet<int32_t>(this->mCfg, CcK::ReadChar); }

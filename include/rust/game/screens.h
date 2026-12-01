@@ -10,6 +10,7 @@
 #include "rust/game/records.h"
 #include "rust/render/records.h"
 #include "rust/sim/records.h"
+#include "rust/ui/records.h"
 
 /// The host's ops (`ee_screenscpp_action`): an action's reference taken, released, run (`Virtual4`), undone
 /// (`Virtual8`), asked whether it is undoable; the UI copy lock and the world's write lock taken and released.
@@ -7251,7 +7252,7 @@ constexpr static const uint32_t EE_SCREENS_SETSX_REDRAW_ALL = 439;
 
 constexpr static const uint32_t EE_SCREENS_SETSX_ALL_DIRTY = 440;
 
-/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, 1023, 606) into the kept clip
+/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, width - 1, 606) into the kept clip
 /// (whether they meet); the editor's `UIForm::DrawBackground(its panel background, the clip, 256 x 256, the
 /// panel)`.
 constexpr static const uint32_t EE_SCREENS_SETSX_WAS_UI_HIDDEN = 441;
@@ -17465,6 +17466,13 @@ uint32_t ee_screens_hot_key_unit_selection(int32_t unit_type,
                                            bool idle_workers,
                                            bool idle_military,
                                            bool select_all);
+
+/// The control class of a Rust control of the kind (`EEUIRustControl`'s constructor sets the control's
+/// `EeUiControlKind`, LLE/UI round 10).
+EeUiControlKind ee_screens_rc_control_kind(uint32_t kind);
+
+/// The control class of an upgrade button of the kind (`EEUIBUpgrade`'s constructor).
+EeUiControlKind ee_screens_upk_control_kind(uint32_t kind);
 
 /// `EEUIRustControl`'s override mask for `kind` (its constructor stores it).
 uint32_t ee_screens_rc_mask(uint32_t kind);

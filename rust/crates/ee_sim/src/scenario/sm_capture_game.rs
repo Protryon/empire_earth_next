@@ -83,6 +83,9 @@ impl CaptureWorld for Game {
                     list.get(a as usize).map_or(0, |&e| e as i64)
                 };
             }
+            if let Some(v) = entry::record_capture(op, p, a, b) {
+                return v;
+            }
             world_views::capture(op, p, a, &entry::element_record)
                 .unwrap_or_else(|| ee_scenariocpp_capture(op, p as usize as *const c_void, a, b))
         }

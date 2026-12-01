@@ -232,7 +232,7 @@ Steps:
       cannot go to CI, so CI runs `ee-aoc --smoke-test` (window system, a window, the wgpu device, 30 frames filled,
       read back and presented, then the data root is reported) and the plain start without data, which must stop with
       "game data not found" (exit 3). Linux CI: passes on Xvfb + lavapipe (llvmpipe adapter). Users with the game run
-      `tools/make_play_dir.py OUT --posix-exe ...` and `OUT/run.sh` (README "Linux and macOS"). **Real data on macOS
+      `tools/make_play_dir.py OUT --posix-exe ...` and `OUT/run.sh` (docs/DEVELOPING.md "Linux and macOS"). **Real data on macOS
       (2026-11-05)**: menus, lobby and AI games run (arm64, Metal) after the fixes in PORT_LEARNINGS.md "The POSIX game
       with real data" (unresolved `fopen` paths, CRT text mode, subnormal floats, four run-time LP64 leftovers, two
       undefined behaviours); `tools/harness/posix_game.py` drives it through the game's own UI fixture. Not done: real

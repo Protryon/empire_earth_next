@@ -20,7 +20,7 @@ typedef EEGraphicObject EEModel;   // ee/EEGraphicObject.h (as ee/EEUnit.h)
 class EEPlayer;
 class EEUnit;
 class FSFile;
-class RTSTile;
+class EETile;
 class GETransformation;
 
 class EEDoppelganger : public EeUnitsDopFields {

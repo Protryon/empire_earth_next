@@ -24,7 +24,7 @@ public:
                UIButtonRust::Rect(ee_ui_button_box_rect(UIButtonRust::Rect(inRectangle), inScaleBitmap)),
                inForm, inIndex, inBorderThickness)
 {
-    this->SubCall(EeUiButtonCall::CheckInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight(), inScaleBitmap ? 1.0f : 0.0f);
+    this->mControlKind = EeUiControlKind::CheckBox; this->SubCall(EeUiButtonCall::CheckInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight(), inScaleBitmap ? 1.0f : 0.0f);
 }
     // Copies the button and its label for the draw pass, deleting the label once the text was cleared
     virtual long CopyData() { return (long)this->SubCall(EeUiButtonCall::CheckCopyData); }
@@ -34,7 +34,6 @@ public:
     virtual long DrawTextA() { return (long)this->SubCall(EeUiButtonCall::CheckDrawText); }
     bool GetIsChecked() const { return this->SubCall(EeUiButtonCall::CheckIsChecked) != 0; }
     UITextLabel* GetTextLabel() const { return (UITextLabel*)this->SubCall(EeUiButtonCall::TextLabel); }
-    virtual unsigned long GetType() const { return kControlTypeCheckBox; }
     // Checks or unchecks the box (unless disabled), swapping its bitmaps and firing the checked or unchecked trigger
     void SetChecked(bool inChecked) { this->SubCall(EeUiButtonCall::CheckSetChecked, inChecked); }
     // Moves the check box and its label

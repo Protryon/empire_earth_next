@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "rust/base/records.h"
+#include "rust/sim/records.h"
 
 /// `kDamageDirect`, `kDamageSplash`, `kDamageTrample` (`ee/EERules.h`).
 constexpr static const int32_t EE_COMBAT_DAMAGE_DIRECT = 0;
@@ -1785,9 +1786,6 @@ constexpr static const int32_t EE_COMBAT_WORLD_IN_RANGE_TO_HIT = 9;
 constexpr static const int32_t EE_COMBAT_WORLD_CONTACT_RANGE = 10;
 
 constexpr static const int32_t EE_COMBAT_WORLD_ATTACKED_BY = 11;
-
-/// The unit regions of a map.
-struct EeCombatUnitRegions;
 
 /// One lazy read and its answer.
 struct EeCombatRead {
