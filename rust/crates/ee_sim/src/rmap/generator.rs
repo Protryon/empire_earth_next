@@ -371,11 +371,13 @@ pub fn aoi_land(map: &mut Map) {
         }
     }
     // dry ground under every start (a disc, so the flat area is land)
+    // start safety: a wider flat land disc around every start, so a town and its first
+    // buildings never sit on the water's edge (upstream: a start's yard and the ring round it)
     for (pi, p) in map.players.iter().enumerate() {
         let (px, py) = (p.position.x as i32, p.position.y as i32);
-        for dy in -4..=4 {
-            for dx in -4..=4 {
-                if dx * dx + dy * dy > 18 {
+        for dy in -6..=6 {
+            for dx in -6..=6 {
+                if dx * dx + dy * dy > 36 {
                     continue;
                 }
                 let (x, y) = (px + dx, py + dy);
