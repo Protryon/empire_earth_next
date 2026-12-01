@@ -238,7 +238,8 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         }
         // ListArea's InsertString, SetFont and mSelColor, MultiListArea's number sort and ScrollArea's SetBackground (R6
         // WON GUI round 51: their views went)
-        _ if [key(EE_WON_CFG_T_LISTAREA, 1), key(EE_WON_CFG_T_LISTAREA, 2), key(EE_WON_CFG_T_LISTAREA, 4)].contains(&s)
+        _ if [key(EE_WON_CFG_T_LISTAREA, 1), key(EE_WON_CFG_T_LISTAREA, 2), key(EE_WON_CFG_T_LISTAREA, 4)]
+            .contains(&s)
             || s == key(EE_WON_CFG_T_MULTILIST, 4)
             || s == key(EE_WON_CFG_T_SCROLLAREA, 0) =>
         {
@@ -246,7 +247,9 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
             let (what, v) = match (s >> 8, s & 0xff) {
                 (EE_WON_CFG_T_LISTAREA, 1) => (L::InsertString, arg(A::StrPtr, 0)),
                 (EE_WON_CFG_T_LISTAREA, 2) => (L::Font, arg(A::Font, 0)),
-                (EE_WON_CFG_T_LISTAREA, _) => (L::SelColor, host.put.map_or(0, |p| p(host.ctx, EeWonCfgRead::SelColor, 0))),
+                (EE_WON_CFG_T_LISTAREA, _) => {
+                    (L::SelColor, host.put.map_or(0, |p| p(host.ctx, EeWonCfgRead::SelColor, 0)))
+                }
                 (EE_WON_CFG_T_MULTILIST, _) => (L::NumberSort, i(0) as isize),
                 _ => (L::Background, arg(A::Background, 0)),
             };

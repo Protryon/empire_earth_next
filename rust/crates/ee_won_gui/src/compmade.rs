@@ -849,7 +849,9 @@ pub(crate) fn new_list_area(class: EeWonMadeClass, arg: isize) -> isize {
     // SAFETY: the new component's `mRust` and its Rust list
     unsafe { made_construct_at(c, list_at::RUST, list as *mut c_void, host, Ctor::ListArea) };
     let (sub, ctor): (*mut c_void, Ctor) = match class {
-        EeWonMadeClass::MultiListArea => (crate::multiobj::ee_won_multi_new(comp, host, list).cast(), Ctor::MultiListArea),
+        EeWonMadeClass::MultiListArea => {
+            (crate::multiobj::ee_won_multi_new(comp, host, list).cast(), Ctor::MultiListArea)
+        }
         EeWonMadeClass::TreeArea => (crate::treeobj::ee_won_tree_new(comp, host, list).cast(), Ctor::TreeArea),
         EeWonMadeClass::PopupMenu => (crate::menuobj::ee_won_menu_new(comp, host, list).cast(), Ctor::PopupMenu),
         _ => return c,
@@ -861,8 +863,12 @@ pub(crate) fn new_list_area(class: EeWonMadeClass, arg: isize) -> isize {
     };
     if class == EeWonMadeClass::PopupMenu && arg != 0 {
         // `SetBackground(Background(arg))`: no colour, no border, the component painted
-        let bg =
-            crate::records::EeWonBackgroundRec { mColor: -1, mBorderColor: -1, mUseOffsets: true, ..Default::default() };
+        let bg = crate::records::EeWonBackgroundRec {
+            mColor: -1,
+            mBorderColor: -1,
+            mUseOffsets: true,
+            ..Default::default()
+        };
         crate::gamewin::rf(arg, true);
         // SAFETY: the new component's tail: its background's record and component (none yet)
         unsafe {
@@ -1110,7 +1116,9 @@ const _: () = {
     }
     assert!(w(0) == EE_WON_COMBO_PARTS_AT && w(0) == EE_WON_TAB_CONTAINER_LAYOUT_AT);
     assert!(w(input_at::REC) == EE_WON_INPUT_BOX_AT && w(input_at::TEXT) == EE_WON_INPUT_TEXT_AT);
-    assert!(w(input_at::SEL_COLOR) == EE_WON_INPUT_TEXT_AT + 24 && w(input_at::BACKGROUND) == EE_WON_INPUT_TEXT_AT + 40);
+    assert!(
+        w(input_at::SEL_COLOR) == EE_WON_INPUT_TEXT_AT + 24 && w(input_at::BACKGROUND) == EE_WON_INPUT_TEXT_AT + 40
+    );
     assert!(w(input_at::DISABLED_BACKGROUND) == EE_WON_INPUT_TEXT_AT + 72 && input_at::SHELL < TAIL);
 };
 /// A Rust-made MultiListHeader's, Scroller's or Scrollbar's shell kind's Rust shell (after its Rust object).
@@ -1118,7 +1126,12 @@ const HEADER_SHELL: usize = 1;
 
 /// Background's default record (the standard colour 13, no border, tiled).
 fn default_background() -> crate::records::EeWonBackgroundRec {
-    crate::records::EeWonBackgroundRec { mColor: 0x8000000du32 as i32, mBorderColor: -1, mUseOffsets: true, ..Default::default() }
+    crate::records::EeWonBackgroundRec {
+        mColor: 0x8000000du32 as i32,
+        mBorderColor: -1,
+        mUseOffsets: true,
+        ..Default::default()
+    }
 }
 
 /// `new InputBox` (0x006f7fd0): an empty text, SelectionColor's and Background's defaults, then its Rust input box
