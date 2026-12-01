@@ -335,6 +335,8 @@ def tour(g, a, summary):
     trigger(g, SINGLE, 1, LOBBY, 'random map setup')
     milestone(g, results, 'random-map-setup', LOBBY)
     time.sleep(5)   # local-server readiness and queued lobby updates
+    if a.lobby or a.lobby_check:   # the lobby set up as ai-game's (e.g. --lobby-check 215=1: Reveal Map)
+        summary['lobby'] = fixture_driver.setup_lobby(g, a)
     seq = g.command(f'click {LOBBY} 10')
     g.note('UI ACTION Start Game queued')
     g.wait(lambda s: s['command'] >= seq and s['form'] == GAME, 'the game form', 150)
@@ -853,8 +855,10 @@ def main():
     ap.add_argument('--map-type', default='Continental')
     ap.add_argument('--difficulty', default='Easy')
     ap.add_argument('--game-speed', default='Very Fast')
-    ap.add_argument('--lobby', action='append', default=[], metavar='CONTROL=VALUE', help='ai-game: any lobby combo')
-    ap.add_argument('--lobby-check', action='append', default=[], metavar='CONTROL=0|1', help='ai-game: a check box')
+    ap.add_argument('--lobby', action='append', default=[], metavar='CONTROL=VALUE',
+                    help="ai-game (and tour/random-game: the lobby then set up as ai-game's): any lobby combo")
+    ap.add_argument('--lobby-check', action='append', default=[], metavar='CONTROL=0|1',
+                    help='ai-game (and tour/random-game, as --lobby): a check box (215=1: Reveal Map)')
     ap.add_argument('--max-game-seconds', type=float, default=0, help='ai-game: stop at this game time (time-cap)')
     ap.add_argument('--time-factor', help='the harness clock: the game runs F (N/D, a decimal) x real time')
     ap.add_argument('--no-render', action='store_true', help="GX's null 3D device (EE_GX_NULL3D)")
