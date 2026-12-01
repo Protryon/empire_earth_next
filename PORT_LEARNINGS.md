@@ -45194,3 +45194,17 @@ The round started from rust-wongui50 (50683310b) by merging origin/rust 44554835
   neutral (`0x8000` a moon). The flat-area grower tests exactly those values (`is_tile_of_type`), and the resources
   and forests also need each player's `tiles`, `tile_count` and `clump_centers`: a mask written without them
   leaves players with no resources and no forests.
+
+## The wall button crashed on its own preview: a missing host case (branch rust, 2026-12-01)
+
+- **`EEPreviewWall`'s corner-picker had no host case, so the corner list stayed empty.** `uu_body.rs`'
+  `preview_wall` sends `EE_UNITS_UB_PICK_WALL_PIECES` (one corner per wall tile, which `EEBuildWallGhosts` reads
+  for every tile). The C++ `ee_units_ub_host` had the `CORNERS_CLEAR` and `BUILD_WALL_GHOSTS` cases but not the
+  picker, so `sUbCorners` stayed empty and `EE_UNITS_GHOST_CORNER_AT`'s `(*vector<long>)[i]` read the empty
+  vector's null data pointer: pressing the wall button and moving the mouse over the map crashed. The case calls
+  the Rust `ee_units_uu_pick_wall_pieces(gWorld.mMap, &tiles, sUbCorners.data())` (the original
+  `EEPickWallPieces(tiles, corners, gWorld.mMap)`).
+- **An op implemented in Rust but absent from the C++ switch looks handled.** `uu_body.rs`'s dispatcher falls
+  back to `ee_units_ub_host`, which returns 0 for an unknown case, and the Rust unit tests answer the op on a fake
+  host: only a played game shows the gap. The header's prose (`units.h`, "the tiles at a, the corner list,
+  gWorld.mMap") names the statement the C++ case must run.

@@ -35,7 +35,7 @@ This repository contains no game data from the original release. You need a lega
 
 There is no aim to stay compatible with the original's data files, saved games or online play.
 
-## Where it stands (November 2026)
+## Where it stands (December 2026)
 
 | Platform | State |
 |---|---|
@@ -146,6 +146,21 @@ Edit the files under `data/db` and `data/ai`; the game reads them directly the n
 
 The formats are described in `docs/DATA_FORMATS.md`, `docs/MODEL_FORMATS.md` and `docs/MODDING_PLAN.md`; the Lua
 interface is in `docs/AI_LUA_PLAN.md`.
+
+### LLM (Age of AI)
+
+The "Age of AI" computer player can speak with an LLM. Its transport and persona are configured in
+`data/ai/ageofai/settings.lua` (the `[llm]` block); the per-player persona is dealt in `data/ai/ageofai/personas.lua`.
+To run a local LLM server for it (or point it at a hosted one), use the helpers in `tools/llm/`:
+
+```
+python -I tools/llm/setup_llm.py             # download/configure a local model (see the script's -h)
+python -I tools/llm/run_llm.py              # run the local server the game talks to
+```
+
+`tools/llm/setup_llm.bat` / `setup_llm.ps1` and `run_llm.bat` / `run_llm.ps1` are the Windows wrappers. The game
+itself needs no extra flags; with `ai.scenario_engine: "ageofai"` (or `EE_AI_ENGINE=ageofai` for testing) the
+computer players use it.
 
 ## Reporting bugs and contributing
 

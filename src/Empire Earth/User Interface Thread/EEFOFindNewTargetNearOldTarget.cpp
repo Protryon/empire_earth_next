@@ -737,6 +737,14 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     // EEPreviewWall's
     case EE_UNITS_UB_BUILD_WALL_GHOSTS: EEBuildWallGhosts(*UbObj<std::vector<EETileCoordinate> >(inA), sUbCorners, (long)inC, UbObj<EEPlayer>(inB), 0.0f); return 0;
     case EE_UNITS_UB_CORNERS_CLEAR: sUbCorners.clear(); return 0;
+    // the corner of every wall tile of the previewed line (built_wall_ghosts reads one per tile)
+    case EE_UNITS_UB_PICK_WALL_PIECES:
+    {
+        std::vector<EETileCoordinate>& theTiles = *UbObj<std::vector<EETileCoordinate> >(inA);
+        sUbCorners.resize(theTiles.size());
+        ee_units_uu_pick_wall_pieces((uint64_t)(uintptr_t)gWorld.mMap, &theTiles, sUbCorners.data());
+        return 0;
+    }
     // EEHasCivilizationUpgrade's, EEFn24E68F's
     case EE_UNITS_UB_PURCHASED_COUNT: return (int64_t)UbObj<EECivilization>(inA)->mPurchasedUpgrades.mCount;
     case EE_UNITS_UB_PURCHASED_AT: return (int64_t)UbObj<EECivilization>(inA)->mPurchasedUpgrades.mItems[(size_t)inC];
