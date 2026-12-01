@@ -48,8 +48,6 @@ constexpr static const uint32_t TYPE_PATH_POINT = 223;
 
 constexpr static const long PATH_LAND_MASS = 2;
 
-constexpr static const long PATH_NON_SPACE = 4;
-
 constexpr static const uint8_t MOVEMENT_SEA = 4;
 
 constexpr static const uint8_t MOVEMENT_SEA_OR_SPACE = (4 | 8);

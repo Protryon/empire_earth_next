@@ -51,6 +51,8 @@ constexpr static const long PATH_WATER_BODY = 1;
 
 constexpr static const long PATH_SPACE_REGION = 3;
 
+constexpr static const long PATH_NON_SPACE = 4;
+
 /// tile (`i0`, `i1`) of the map exists (`gWorld.mMap && GetTileAtLocation`)
 constexpr static const int32_t EE_ASTAR_CM_HAS_TILE = 20;
 

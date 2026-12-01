@@ -9615,6 +9615,15 @@ constexpr static const int32_t EE_UNITS_TILE_SIGHT_HIDDEN = 14041;
 /// player a's `mSavedGroups.Reset(0x18, 1)`
 constexpr static const int32_t EE_UNITS_TILE_SIGHT_FIRST = 14042;
 
+/// the player sight's TSGT scopes (ee/EESightCapture.h)
+constexpr static const uint32_t SCOPE_PLAYER_ADD_SHARED = 4;
+
+constexpr static const uint32_t SCOPE_PLAYER_REMOVE_SHARED = 5;
+
+constexpr static const uint32_t SCOPE_PLAYER_ADD_OWN = 6;
+
+constexpr static const uint32_t SCOPE_PLAYER_REMOVE_OWN = 7;
+
 /// `kErrorBeyondEnd`: an area read short.
 constexpr static const int32_t EE_UNITS_TOWN_BEYOND_END = 10;
 
