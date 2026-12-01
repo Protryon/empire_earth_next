@@ -189,8 +189,8 @@ fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong, v: [i64; 2])
         return r;
     }
     let pl = match kind {
-        0 => hp(O::NewHumanPlayer, 0, &[]),
-        1 => hp(O::PphNewComputer, 0, &[]),
+        0 => super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0),
+        1 => super::player_alloc::new(super::player_alloc::NewKind::Computer, 0, 0),
         3 => {
             h(O::PphVerifyType3, 0, &[]);
             0

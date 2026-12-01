@@ -151,9 +151,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwAreaEffectsLoad: return ee_screens_aes_load(&FILE_);
     case O::PwAreaEffectsSave: EEAESaveRunningState(FILE_);
         break;
-    case O::PwTownsLoad: return EELoadTowns(FILE_, a[0] != 0);
-    case O::PwTownsSave: EESaveTowns(FILE_);
-        break;
     case O::PwForestCount: return (int64_t)gContinentManager.GetForests().size();
     case O::PwForestAt: return P64(gContinentManager.GetForests()[a[0]]);
     case O::PwForestRenewal: return (int64_t)FOREST->GetNextRenewal();
@@ -184,7 +181,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // (EEPHelpersOp) The saved players' C++ calls and members (EEGameStateLoader.cpp's EEPLoaderOp default): one statement each
     case O::PphPush: PPH->mPlayers.push_back((EEPlayer*)a[0]);
         break;
-    case O::PphNewComputer: return P64(EEPlayer::NewComputer());
     case O::PphVerifyType3: ESVERIFY_AT(false, 251);
         break;
     case O::PphPlayerLoad: return PL->Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);

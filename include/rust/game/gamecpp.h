@@ -287,8 +287,6 @@ enum class EeGameCpp : uint32_t {
   MusicSetIntensity,
   MusicStart,
   NewCalamityHelper,
-  NewComputerPlayer,
-  NewHumanPlayer,
   OptionsPlayerDelete,
   OptionsPlayerNew,
   PathFreePaths,
@@ -302,7 +300,6 @@ enum class EeGameCpp : uint32_t {
   PlCivApplyLevel21,
   PlCivSetName,
   PlColorIsPlayerColor,
-  PlDelete,
   PlIsHuman,
   PlLoadButtons,
   PlLoadFrom,
@@ -496,8 +493,6 @@ enum class EeGameCpp : uint32_t {
   CampaignLoad,
   ValidateSaveGameFile,
   PlSetNameFromSlot,
-  NewWorldPlayer,
-  NewHumanPlayerNamed,
   PlSetCivilizationPoints,
   ResourceLevelAmount,
   RulesSpeedFactor,
@@ -1136,7 +1131,6 @@ enum class EeGameCpp : uint32_t {
   PchGetTarget,
   PchContagionSave,
   PphPush,
-  PphNewComputer,
   PphVerifyType3,
   PphPlayerLoad,
   PphPlayerSave,
@@ -1149,8 +1143,6 @@ enum class EeGameCpp : uint32_t {
   PwMainFormSave,
   PwAreaEffectsLoad,
   PwAreaEffectsSave,
-  PwTownsLoad,
-  PwTownsSave,
   PwForestCount,
   PwForestAt,
   PwForestRenewal,
@@ -3147,6 +3139,13 @@ long ee_gamecpp_pc_load(void *chunk, void *file);
 
 /// `EEPChecksum::Save`: the verbose flag and the described checksum entries; the first write error.
 long ee_gamecpp_pc_save(void *chunk, void *file);
+
+extern int64_t ee_plcpp_host(void *player, int32_t op, EeUnitsPlayerIo *io);
+
+extern int32_t ee_plcpp_events_host(EeUnitsPlayerEventList *list,
+                                    void *player,
+                                    int32_t op,
+                                    const EeUnitsPlayerEvent *event);
 
 /// `GetIsLoadingScenario()`: set while Load reads a scenario file (was EESaveLoad.cpp's byte 0x531a40; the scenario
 /// manager's loader asks).

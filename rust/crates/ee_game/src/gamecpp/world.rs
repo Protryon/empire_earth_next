@@ -529,7 +529,7 @@ pub extern "C" fn ee_gamecpp_world_replace_player(
     let file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
     let old = player(w, index);
     rts_flush_queued(w);
-    let new = hp(O::NewHumanPlayer, 0, &[]);
+    let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
     h(O::PlSaveTo, old, &[major as i64, minor as i64, pa(file)]);
     h(O::MemFileRewind, file, &[]);
     h(O::PlLoadFrom, new, &[major as i64, minor as i64, pa(file)]);
@@ -739,7 +739,7 @@ pub extern "C" fn ee_gamecpp_world_add_computers(w: *mut c_void, _st: *mut c_voi
             continue;
         }
         h(O::StrComputerName, name, &[]);
-        let pl = hp(O::NewComputerPlayer, name, &[i as i64]);
+        let pl = super::player_alloc::new(super::player_alloc::NewKind::Computer, name, i as u32);
         for c in 0..=16usize {
             if used[c] {
                 continue;
@@ -1167,7 +1167,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
                 minor as c_ulong,
             )
         };
-        h(O::PlDelete, super::state::loaded(i as usize), &[]);
+        super::player_alloc::delete(super::state::loaded(i as usize));
         i += 1;
     }
 }

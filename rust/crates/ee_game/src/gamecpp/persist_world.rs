@@ -362,11 +362,10 @@ fn has_op(which: i64) -> Option<extern "C" fn(c_ulong, c_ulong) -> bool> {
     })
 }
 
-/// The other systems' parts (`PART_*`) as their load and save cases; this file's two parts are Rust.
+/// The other systems' parts (`PART_*`) as their load and save cases; this file's two parts and the towns are Rust.
 fn part_ops(part: i64) -> Option<(O, O)> {
     Some(match part {
         EE_UNITS_WORLD_PART_AREA_EFFECTS => (O::PwAreaEffectsLoad, O::PwAreaEffectsSave),
-        EE_UNITS_WORLD_PART_TOWNS => (O::PwTownsLoad, O::PwTownsSave),
         _ => return None,
     })
 }
@@ -443,6 +442,20 @@ fn part(ctx: &PwCtx, load: bool, which: i64, town_areas: bool) -> i64 {
             save_tile_types(file);
             0
         }
+        // `EELoadTowns` (the pending towns dropped at the loaded game's first tick) / `EESaveTowns` (ee_sim town_save.rs)
+        #[cfg(not(test))]
+        EE_UNITS_WORLD_PART_TOWNS if load => {
+            let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
+            if pending {
+                super::persistent::after_load(towns_clear, 0);
+            }
+            r as i64
+        }
+        #[cfg(not(test))]
+        EE_UNITS_WORLD_PART_TOWNS => {
+            ee_sim::units::town_save::save_file(file.0);
+            0
+        }
         _ => match (rust_part(file.0 as *mut c_void, load, which), part_ops(which)) {
             (Some(r), _) => r,
             (None, Some((l, _))) if load => h(l, file.0, &[town_areas as i64]),
@@ -453,6 +466,12 @@ fn part(ctx: &PwCtx, load: bool, which: i64, town_areas: bool) -> i64 {
             (None, None) => 0,
         },
     }
+}
+
+/// The loaded game's own towns from here on (`EELoadTowns`' after-load).
+#[cfg(not(test))]
+extern "C" fn towns_clear(_: usize) {
+    ee_sim::units::town_save::ee_units_towns_clear();
 }
 
 extern "C" fn restore_at_first_tick(pending: usize) {
@@ -1053,7 +1072,7 @@ mod tests {
         }
         assert!(has_op(17).is_none());
         for p in 1..=9 {
-            let ours = p == EE_UNITS_WORLD_PART_AREA_EFFECTS || p == EE_UNITS_WORLD_PART_TOWNS;
+            let ours = p == EE_UNITS_WORLD_PART_AREA_EFFECTS;
             assert!(part_ops(p).is_some() == ours, "{p}");
         }
         assert!(

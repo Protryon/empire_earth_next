@@ -3,11 +3,11 @@
 //! makes them (`EEMakeSavedTowns`: 0.268 on) or matches the rebuilt towns to them by hull (`EEApplySavedTowns`).
 //!
 //! The pending towns are a Rust state (one per process: a load is one at a time); the towns themselves stay C++
-//! objects (`EETown`), read and made over one host ([`EeUnitsTownFn`]): the file's primitives (player_save.rs's), the
+//! objects (`EETown`), read and made over one host ([`TownHost`]; the game's: town_split.rs): the file's primitives (player_save.rs's), the
 //! towns of a player by slot, a hull vertex, a town's area as bytes, the making and the matching's writes.
 
 use std::collections::BTreeMap;
-use std::os::raw::{c_long, c_void};
+use std::os::raw::c_long;
 use std::sync::Mutex;
 
 use crate::units::player_save::{
@@ -92,32 +92,11 @@ impl Default for EeUnitsTownIo {
     }
 }
 
-/// The host: `(ctx, op, player, index, io) -> result`.
-pub type EeUnitsTownFn = unsafe extern "C" fn(*mut c_void, i32, u32, u32, *mut EeUnitsTownIo) -> i32;
-
 /// The host as the walks call it.
 pub trait TownHost {
     fn call(&mut self, op: i32, player: u32, index: u32, io: &mut EeUnitsTownIo) -> i32;
 }
 
-/// The game's host: EETownSaveHost's operations, the compound ones as their statements (town_split.rs).
-#[cfg(not(test))]
-fn host(ctx: *mut c_void, f: EeUnitsTownFn) -> impl TownHost {
-    crate::units::town_split::game::host(ctx, f)
-}
-
-/// (the unit tests call the walks with their own hosts)
-#[cfg(test)]
-fn host(ctx: *mut c_void, f: EeUnitsTownFn) -> impl TownHost {
-    struct FfiHost(*mut c_void, EeUnitsTownFn);
-    impl TownHost for FfiHost {
-        fn call(&mut self, op: i32, player: u32, index: u32, io: &mut EeUnitsTownIo) -> i32 {
-            // SAFETY: the C++ host's contract (ee_units_towns_*)
-            unsafe { (self.1)(self.0, op, player, index, io) }
-        }
-    }
-    FfiHost(ctx, f)
-}
 
 /// A saved town.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -417,46 +396,36 @@ pub fn apply(host: &mut dyn TownHost, pending: Option<&PendingTowns>, player: u3
     }
 }
 
-/// `EESaveTowns` over the C++ host.
-///
-/// # Safety
-/// `f` is callable with `ctx` as [`EeUnitsTownFn`] documents.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_towns_save(ctx: *mut c_void, f: EeUnitsTownFn) -> i32 {
-    save(&mut host(ctx, f))
+/// `EESaveTowns` on the saved game's `FSFile` (`file`).
+#[cfg(not(test))]
+pub fn save_file(file: usize) -> i32 {
+    save(&mut crate::units::town_split::game::host(file, 0))
 }
 
-/// `EELoadTowns` over the C++ host: on success the towns are pending (returns the read result; `*pending` 1 when
-/// they are).
-///
-/// # Safety
-/// As [`ee_units_towns_save`]; `pending` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_towns_load(ctx: *mut c_void, f: EeUnitsTownFn, areas: bool, pending: *mut u8) -> i32 {
-    let (r, towns) = load(&mut host(ctx, f), areas);
-    // SAFETY: the caller's contract
-    unsafe { *pending = u8::from(towns.is_some()) };
-    if towns.is_some() {
+/// `EELoadTowns` from the saved game's `FSFile` (`file`): on success the towns are pending (true when they are;
+/// the caller drops them at the loaded game's first tick: [`ee_units_towns_clear`]), and the read result.
+#[cfg(not(test))]
+pub fn load_file(file: usize, areas: bool) -> (i32, bool) {
+    let (r, towns) = load(&mut crate::units::town_split::game::host(file, 0), areas);
+    let pending = towns.is_some();
+    if pending {
         *self::pending() = towns;
     }
-    r
+    (r, pending)
 }
 
 /// The loaded game's own towns from here on (the pending towns dropped).
-#[no_mangle]
-pub extern "C" fn ee_units_towns_clear() {
+pub fn ee_units_towns_clear() {
     *pending() = None;
 }
 
-/// `EEMakeSavedTowns` (`apply` false) or `EEApplySavedTowns` (`apply` true) for one player over the C++ host.
-///
-/// # Safety
-/// As [`ee_units_towns_save`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_towns_repair(ctx: *mut c_void, f: EeUnitsTownFn, player: u32, apply: bool) -> bool {
+/// `EEMakeSavedTowns` (`apply` false: the player's towns made from the save, else false) or `EEApplySavedTowns`
+/// (`apply` true: the rebuilt towns take their saved ids and order) for player `p` (its id `player`).
+#[cfg(not(test))]
+pub fn repair(p: u64, player: u32, apply: bool) -> bool {
     // the pending towns are a copy while the host runs (it never comes back here)
     let towns = pending().clone();
-    let mut host = self::host(ctx, f);
+    let mut host = crate::units::town_split::game::host(0, p);
     if apply {
         self::apply(&mut host, towns.as_ref(), player);
         true
