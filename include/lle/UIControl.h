@@ -137,6 +137,10 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     bool KindVirt(EeUiControlSlot inSlot, intptr_t inA = 0) { return ee_ui_control_kind_virt(this, this, inSlot, inA); }
 };
 
+// dynamic_cast<T*>(inControl) by the control's kind (IsA; game core round 25): T is inKind's class
+template <class T> inline T* UIControlAs(UIControl* inControl, EeUiControlKind inKind)
+    { return inControl != NULL && inControl->IsA(inKind) ? static_cast<T*>(inControl) : NULL; }
+
 #include "platform/PlatString.h"   // GetMultiByteChar
 
 #endif

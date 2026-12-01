@@ -440,6 +440,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         // the kind tests (dynamic_cast, by the control's Rust object)
         O::IsRadio => i64::from(ui::is_radio(cpp)),
         O::IsButton => i64::from(ui::is(ui::Kind::Button, cpp)),
+        O::IsCheck => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::CheckBox)),
+        O::IsList => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::LBString)),
+        O::IsCivList => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::CivList)),
         O::IsCombo => i64::from(ui::is(ui::Kind::Combo, cpp)),
         O::IsEdit => i64::from(ui::is(ui::Kind::Edit, cpp)),
         O::IsSlider => i64::from(ui::is(ui::Kind::Slider, cpp)),

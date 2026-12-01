@@ -30,7 +30,6 @@ pub enum EeSimDriverSim {
     ComboList,
     ComboSelection,
     ComboSetSelection,
-    ListOf,
     ListLineCount,
     ListData,
     ListSelection,
