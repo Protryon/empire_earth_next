@@ -491,8 +491,8 @@ static intptr_t CfgLoadHost(void* inFrame, EeWonCfgLoadOp op, void* c, intptr_t 
     case O::TableSet: ComponentConfig::mResourceConfigTable = (ResourceConfigTable*)a; return 0;
     case O::TableRestore: ComponentConfig::mResourceConfigTable = *(SmartPtr<ResourceConfigTable>*)c; return 0;
     case O::TableDrop: delete (SmartPtr<ResourceConfigTable>*)c; return 0;
-    case O::ParserNew: return (intptr_t)new ConfigParser;
-    case O::ParserFree: delete (ConfigParser*)c; return 0;
+    case O::ParserNew: return (intptr_t)ConfigParser::New();
+    case O::ParserFree: ConfigParser::Free((ConfigParser*)c); return 0;
     case O::WarningsAsErrors: ((ConfigParser*)c)->SetWarningsAsErrors(true); return 0;
     case O::ParseTopLevel: return CFG_LOAD_G(k->ParseTopLevel(*(ConfigParser*)a, std::string((const char*)b, (size_t)d).c_str()));
     case O::CloseFile: ((ConfigParser*)c)->CloseFile(); return 0;
