@@ -68,10 +68,15 @@ fn flare_outside(c: &EeScreensMiniMapCopy) -> bool {
 }
 
 /// `EEUIMiniMap::CopyData` (0x675585) after `gMiniMap->UpdateWorldTexture()`: the scales (the window over
-/// 800 x 600, one scale for both axes off 4:3: `window_scale`), the corners in the control, the flare.
+/// 800 x 600, the horizontal one following the control's shape: `map_scale`), the corners in the control, the flare.
 pub fn copy_data(c: &mut EeScreensMiniMapCopy) {
     let (left, top) = (c.rect[0], c.rect[1]);
-    let (sx, sy) = ee_render::gfx::minimap::window_scale(c.window_width, c.window_height);
+    let (sx, sy) = ee_render::gfx::minimap::map_scale(
+        c.window_width,
+        c.window_height,
+        c.rect[2] - c.rect[0],
+        c.rect[3] - c.rect[1],
+    );
     let corner = |p: [f32; 2]| [p[0] * sx + c.origin[0] - left, p[1] * sy + c.origin[1] - top];
     let (c0, c1, c2, c3) = (corner(c.corners[0]), corner(c.corners[1]), corner(c.corners[2]), corner(c.corners[3]));
     c.map_scale = [sx, sy];

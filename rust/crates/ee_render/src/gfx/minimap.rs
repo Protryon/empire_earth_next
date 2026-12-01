@@ -172,27 +172,40 @@ pub fn view_trapezoid(vp: &GeViewport, orthographic: bool, map_to_pixel: &GeTran
     EeGfxMiniMapView { corners: [c0, c1, c2, c3] }
 }
 
-/// The mini map's scale on a window of `width` x `height` (the UI's logical pixels): the original's window over
-/// 800 x 600 on each axis, which is one scale on a 4:3 window. On any other shape (a wide window: issue #8) both axes
-/// take the smaller, so the map stays square inside its square control instead of stretching past its right edge;
-/// within 0.1% of 4:3 the original's two numbers stand.
+/// The original's mini-map scale on a window of `width` x `height` (the UI's logical pixels): the window over
+/// 800 x 600 on each axis (one scale on a 4:3 window).
 pub fn window_scale(width: u32, height: u32) -> (f32, f32) {
-    let sx = width as f32 * 0.00125;
-    let sy = height as f32 * 0.0016666667;
-    if sx > sy * 1.001 {
-        (sy, sy)
-    } else if sy > sx * 1.001 {
-        (sx, sx)
-    } else {
+    (width as f32 * 0.00125, height as f32 * 0.0016666667)
+}
+
+/// The mini map's scale in a control `control_width` x `control_height` (its rectangle) on a window of `width` x
+/// `height`: the map fills the control. The original's [`window_scale`] filled a control laid out for 800 x 600 and
+/// scaled with the window on each axis, as the game's panel is, so on a wide window its map and its control stretch
+/// alike; the scenario editor's control stays square (its layout keeps the original's 1024 x 768 places), and there
+/// the window's scales drew the map 4/3 wider than its frame (issue #8). The vertical scale is the window's; the
+/// horizontal one follows the control's shape, and the original's stands while the two agree within 2%.
+pub fn map_scale(width: u32, height: u32, control_width: f32, control_height: f32) -> (f32, f32) {
+    let (sx, sy) = window_scale(width, height);
+    if !(control_width > 0.0 && control_height > 0.0) {
+        return (sx, sy);
+    }
+    let shaped = sy * (control_width / control_height);
+    if (shaped - sx).abs() <= sx * 0.02 {
         (sx, sy)
+    } else {
+        (shaped, sy)
     }
 }
 
 /// `EEUIMiniMap::CenterCamera`'s mini-map point: the mouse from the map's top left (`origin`, in window pixels) in
-/// mini-map units ([`window_scale`]), clamped into the map's bounds (`sBounds`) when outside them.
+/// mini-map units (the window's size over 800 x 600), clamped into the map's bounds (`sBounds`) when outside them.
 pub fn center_point(mouse: Ge2DPoint, origin: Ge2DPoint, width: u32, height: u32, bounds: &GeRectangle) -> Ge2DPoint {
-    let (sx, sy) = window_scale(width, height);
-    let mut p = Ge2DPoint { x: (mouse.x - origin.x) / sx, y: (mouse.y - origin.y) / sy };
+    center_point_scaled(mouse, origin, window_scale(width, height), bounds)
+}
+
+/// [`center_point`] at the scale `scale` ([`map_scale`]).
+pub fn center_point_scaled(mouse: Ge2DPoint, origin: Ge2DPoint, scale: (f32, f32), bounds: &GeRectangle) -> Ge2DPoint {
+    let mut p = Ge2DPoint { x: (mouse.x - origin.x) / scale.0, y: (mouse.y - origin.y) / scale.1 };
     let inside = p.x >= bounds.left && p.x <= bounds.right && p.y >= bounds.top && p.y <= bounds.bottom;
     if !inside {
         if bounds.left > p.x {
@@ -213,8 +226,12 @@ pub fn center_point(mouse: Ge2DPoint, origin: Ge2DPoint, width: u32, height: u32
 /// makes two separate tests per axis (left then right, top then bottom), not `else if`: with inverted bounds a
 /// point past both ends takes the second.
 pub fn press_point(mouse: Ge2DPoint, origin: Ge2DPoint, width: u32, height: u32, bounds: &GeRectangle) -> Ge2DPoint {
-    let (sx, sy) = window_scale(width, height);
-    let mut p = Ge2DPoint { x: (mouse.x - origin.x) / sx, y: (mouse.y - origin.y) / sy };
+    press_point_scaled(mouse, origin, window_scale(width, height), bounds)
+}
+
+/// [`press_point`] at the scale `scale` ([`map_scale`]).
+pub fn press_point_scaled(mouse: Ge2DPoint, origin: Ge2DPoint, scale: (f32, f32), bounds: &GeRectangle) -> Ge2DPoint {
+    let mut p = Ge2DPoint { x: (mouse.x - origin.x) / scale.0, y: (mouse.y - origin.y) / scale.1 };
     let inside = p.x >= bounds.left && p.x <= bounds.right && p.y >= bounds.top && p.y <= bounds.bottom;
     if !inside {
         if bounds.left > p.x {
@@ -236,6 +253,20 @@ pub fn press_point(mouse: Ge2DPoint, origin: Ge2DPoint, width: u32, height: u32,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_map_fills_its_control() {
+        // 4:3: the original's scales whatever the control
+        assert_eq!(map_scale(1024, 768, 169.84, 169.84), window_scale(1024, 768));
+        // the game's panel on 16:9: a control as stretched as the window keeps the original's scales
+        assert_eq!(map_scale(1536, 864, 246.0, 185.0), window_scale(1536, 864));
+        // the editor's square control on 16:9: one scale, the window's vertical one
+        let (sx, sy) = map_scale(1364, 768, 169.84, 169.84);
+        assert_eq!(sx, sy);
+        assert_eq!(sy, window_scale(1364, 768).1);
+        // no control: the original's
+        assert_eq!(map_scale(1364, 768, 0.0, 0.0), window_scale(1364, 768));
+    }
 
     #[test]
     fn the_pixel_transformation_inverts() {
