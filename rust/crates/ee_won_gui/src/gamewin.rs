@@ -1175,6 +1175,13 @@ pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize
         return Some(r);
     }
     match k {
+        // the ids at `b` (zero-ended in the game: R6 WON round 52) hold `c`
+        K::IdIn if crate::compobj::is_real_game() => {
+            let p = b as *const i32;
+            // SAFETY: the caller's live zero-ended ids
+            let found = (0..).map(|i| unsafe { *p.add(i) }).take_while(|&id| id != 0).any(|id| id as isize == c);
+            Some(isize::from(found))
+        }
         K::RefHold | K::EvHold => rf(b, true),
         K::RefDrop | K::EvRelease => rf(b, false),
         // `new ComponentEvent(t, c)`: a Rust event (R6 WON GUI round 44)

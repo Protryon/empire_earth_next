@@ -856,28 +856,15 @@ int WONAPI::MSMessageBoxMsg(Window* inParent, const GUIString& inTitle, const GU
 }
 
 // ---- ComponentLifetime.cpp until R6 WON GUI round 39, Button.cpp until round 46
-// The Rust component's calls out (compobj.rs EeWonComp) that need the C++ objects: a
-// control id set's look-up (the grabber and the tip popup are gamewin.rs's since R6 WON round 52) (the others are gamehost.rs's and
-// gamewin.rs's in the game). Component's constructor, destructor and fonts are WONLobbyGUI.h's.
+// The one component host every Rust object calls a component through (compobj.rs comp()) is the Rust parts' own in
+// the game (compobj.rs ee_won_comp_game_host: R6 WON round 52, the last C++ case, a control id set's look-up, gone);
+// its registration also hands the C++ members' offsets to the Rust objects (gamehost.rs register_game_layouts)
 static_assert(ComponentFlag_Invisible == EE_WON_COMP_FLAG_INVISIBLE && ComponentFlag_HasFocus == EE_WON_COMP_FLAG_HAS_FOCUS &&
               ComponentFlag_Disabled == EE_WON_COMP_FLAG_DISABLED && ComponentFlag_GrabBG == EE_WON_COMP_FLAG_GRAB_BG &&
               ComponentFlag_Translucent == EE_WON_COMP_FLAG_TRANSLUCENT && ComponentFlag_NoInput == EE_WON_COMP_FLAG_NO_INPUT &&
               ComponentFlag_WantTabFocus == EE_WON_COMP_FLAG_WANT_TAB_FOCUS && ComponentFlag_WantFocus == EE_WON_COMP_FLAG_WANT_FOCUS,
               "compobj.rs flags");
-extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, intptr_t b, intptr_t c, intptr_t d)
-{
-    typedef EeWonComp K;
-    if (op != EeWonGuiOp::Comp)
-        return 0;
-    switch ((K)k) {
-    // (a window's scheme and font in another style are gamewin.rs comp_op's: R6 WON round 52)
-    case K::IdIn: return ((const ControlIdSet*)b)->find((long)c) != ((const ControlIdSet*)b)->end();
-    default: return 0; // (a grabber's methods, the root's: gamehost.rs; the virtuals: gamewin.rs comp_virt)
-    }
-}
-// the one component host every Rust object calls a component through (compobj.rs comp()); its registration also
-// hands the C++ members' offsets to the Rust objects (gamehost.rs register_game_layouts)
-[[maybe_unused]] static const bool sCompHost = (ee_won_comp_host_register(ee_won_guicpp_comp_call), true);
+[[maybe_unused]] static const bool sCompHost = (ee_won_comp_host_register(ee_won_comp_game_host), true);
 // the Rust objects' references to the game's RefCount objects (gamewin.rs rf: every host's Hold and Release)
 static void RefOf(void* p, int32_t hold) { if (hold) ((RefCount*)p)->AddRef(); else ((RefCount*)p)->Release(); }
 [[maybe_unused]] static const bool sRefHost = (ee_won_gui_ref_register(RefOf), true);
