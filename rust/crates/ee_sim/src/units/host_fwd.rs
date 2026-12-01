@@ -277,6 +277,24 @@ use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls;
 use crate::units::rust_goal as rg;
 
+/// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to the unit's queue `item`, owned by the queue's unit,
+/// then the unit's goals and active goal refreshed (was EEComputerPlayer.cpp's member).
+///
+/// # Safety
+/// `unit` is a live complex unit with more than `item` queues, `goal` a live goal it does not hold yet.
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_cu_queue_goal(unit: *mut c_void, goal: *mut c_void, item: c_long) {
+    let (unit, goal) = (unit as usize as u64, goal as usize as u64);
+    // SAFETY: the caller's contract
+    unsafe {
+        let q = queue(unit, item as i64);
+        crate::units::goals::ee_units_gq_edit(q, 0, 0, 0, goal);
+        goal_call(rg::EE_UNITS_GOAL_SET_OWNER, goal, crate::units::goals::ee_units_gq_unit(q), 0);
+    }
+    crate::units::goals::ee_units_unit_refresh_goals(unit);
+    crate::units::goals::ee_units_unit_refresh_active_goal(unit);
+}
+
 /// `mWaypoints`' Rust list (an `EEWaypointList` is its list's pointer: the layout's `complex_waypoints`)
 ///
 /// # Safety
@@ -658,6 +676,53 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
                 let middle = next != 0 && (*cx(next)).mNextPart.is_null() && previous != 0;
                 i64::from((next == 0 && previous != 0) || middle)
             }
+            // Init's flags from the class (a, else the unit's): collidable unless an aircraft that does not fly
+            // over, a projectile or a waypoint; hideable when a mobile ground unit or an anti-air building
+            EE_UNITS_CU_INIT_COLLIDABLE | EE_UNITS_CU_INIT_CAN_BE_HIDDEN => {
+                use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
+                let class = if a != 0 { a } else { (*uf(unit)).mUnitClass as u64 };
+                let layout = crate::world::layout::layout();
+                let k = &*at::<crate::world::unit_class_fields::EeUnitsUnitClassFields>(
+                    class,
+                    layout.unit_class_fields as usize,
+                );
+                let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
+                if op == EE_UNITS_CU_INIT_COLLIDABLE {
+                    let flies_over = || {
+                        let row = crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER;
+                        crate::units::cu_fwd_view::class_test(row, class) != 0
+                    };
+                    let v = k.mIsCollidable
+                        && (!air || flies_over())
+                        && !k.mIsProjectile
+                        && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as c_ulong;
+                    (*cx(unit)).mIsCollidable = c_long::from(v);
+                } else {
+                    (*cx(unit)).mCanBeHidden = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
+                        || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as c_ulong;
+                }
+                0
+            }
+            EE_UNITS_CU_QUEUE_GOAL => {
+                ee_units_cu_queue_goal(p(unit), p(a), b as c_ulong as c_long);
+                0
+            }
+            EE_UNITS_CU_DUMP_GROUP => {
+                let group = (*cx(unit)).mActiveGroup as usize as *const crate::units::group_obj::EeUnitsGroup;
+                let action = (*group).mFields.mAction;
+                let text = format!("OUT OF SYNCH DUMP:  This unit has an active group with an action of {action}\n");
+                crate::units::cu_fwd_view::put(a, &text)
+            }
+            // the path bodies' (waypoints.rs): SetGoal(goal a, true, 0); the goal's location (any kind) into f
+            crate::units::waypoints::EE_UNITS_WP_SET_GOAL => {
+                crate::units::goals::ee_units_unit_set_goal(unit, a, true, 0);
+                0
+            }
+            crate::units::waypoints::EE_UNITS_WP_GOAL_POINT => {
+                let point = goal_calls::ee_units_goal_location_point_any(a as usize as *const _);
+                f[..3].copy_from_slice(&[point.x, point.y, point.z]);
+                0
+            }
             // the game's globals and the game's exports on them
             EE_UNITS_CU_FREE_CAMERA => free_camera(),
             EE_UNITS_CU_S_MINIMAP_SHOW | EE_UNITS_CU_MINIMAP_REMOVE => {
@@ -827,10 +892,21 @@ pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32
 ///
 /// # Safety
 /// As the hosts': live objects.
-pub(crate) unsafe fn dop(op: i32, unit: u64, b: i64) -> Option<i64> {
+pub(crate) unsafe fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // SAFETY: the host's contract
     unsafe {
         Some(match op {
+            // goal a's RepairPointers(b, c), its location goal's auto-waypoint flag (cast: 0 when not a location goal)
+            crate::units::dop_repair::EE_UNITS_DOP_GOAL_REPAIR => {
+                goal_call(rg::EE_UNITS_GOAL_REPAIR, a, b as c_ulong as u64, c as c_ulong as u64) as c_long as i64
+            }
+            crate::units::dop_repair::EE_UNITS_DOP_LOCATION_AUTO => {
+                i64::from(goal_calls::ee_units_location_goal_of(a).auto_waypoint)
+            }
+            crate::units::dop_repair::EE_UNITS_DOP_IS_AUTO_WAYPOINT_GOAL => {
+                let goal = goal_cast(a, K::kGoalLocation);
+                i64::from(goal != 0 && goal_calls::ee_units_location_goal_of(goal).auto_waypoint)
+            }
             crate::units::dop_repair::EE_UNITS_DOP_AREA_EFFECTS_CLEAR => {
                 sys::screens_ael_clear(std::ptr::addr_of_mut!((*cx(unit)).mAreaEffects).cast());
                 0

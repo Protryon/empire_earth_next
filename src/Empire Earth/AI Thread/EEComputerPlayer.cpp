@@ -68,16 +68,6 @@ static_assert(sizeof(EeCpBehavior) == sizeof(EECPBehavior), "ee_sim::cp::init re
 // (gDeferComputerPlayerRestore's storage: ee_game gamecpp globals.rs)
 
 
-// Appends a goal to one of the unit's goal queues and refreshes its goals
-void EEComplexUnit::QueueGoal(EEUnitGoal* inGoal, long inItem)
-{
-    EEUnitGoal* theGoal = inGoal;
-    EEUnitVectorItem& theItem = this->mGoalQueues[inItem];
-    theItem.mGoals.push_back(theGoal);
-    theGoal->SetOwner(reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_gq_unit(theItem.mGoals.mQueue))));
-    ee_units_unit_refresh_goals((uint64_t)(uintptr_t)this);
-    ee_units_unit_refresh_active_goal((uint64_t)(uintptr_t)this);
-}
 
 // the after-load fixups of player_game.rs: inCall(inBox) at the loaded game's first tick
 // the lobby's difficulty (ee_ai personality.rs: the cheats it keeps; was EECPTrace.cpp's)
@@ -141,7 +131,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_CAN_MOVE_ON: return ee_units_cls_can_move_on_terrain((theUnit->GetUnitClass()), theComplex != NULL ? theComplex->mStats : NULL, (int32_t)((long)v[0])) != 0 ? 1 : 0;
     case EE_CP_PLAYER_ADD_STRANDED: ee_units_lists_add(static_cast<EEPlayer*>(thePlayer)->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)theUnit);
         return 0;
-    case EE_CP_PLAYER_QUEUE_LOCATION: theComplex->QueueGoal(EEUGRust::NewLocation(io->f[0], io->f[1], io->f[2], false, true, false, 0.0f, false, false), 0);
+    case EE_CP_PLAYER_QUEUE_LOCATION: ee_units_cu_queue_goal(theComplex, EEUGRust::NewLocation(io->f[0], io->f[1], io->f[2], false, true, false, 0.0f, false, false), 0);
         return 0;
     case EE_CP_PLAYER_RESET_SOL: thePlayer->mTechnologies->Get(thePlayer->mTechnologies->mCurrentEpoch)->mCurrentSOL = 0;
         return 0;
@@ -185,7 +175,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_NEW_UNLOAD: return (int64_t)(uintptr_t)EEUGRust::NewUnloadTransport(theComplex, (long)v[0], (long)v[1], true);
     case EE_CP_PLAYER_CAN_UNLOAD: return theGoal->CanUnloadAtDestination() ? 1 : 0;
-    case EE_CP_PLAYER_QUEUE_GOAL: theComplex->QueueGoal(theGoal, 0);
+    case EE_CP_PLAYER_QUEUE_GOAL: ee_units_cu_queue_goal(theComplex, theGoal, 0);
         return 0;
     case EE_CP_PLAYER_SET_EMPTY: return gUnitSetManager.GetSet((long)v[0])->IsEmpty() ? 1 : 0;
     case EE_CP_PLAYER_SET_HAS: return gUnitSetManager.GetSet((long)v[0])->Contains((long)v[1]) ? 1 : 0;

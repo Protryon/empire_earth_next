@@ -711,7 +711,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::CxQueueAddTime: ee_units_gq_timer(((EEComplexUnit*)p)->mGoalQueues[a[0]].mGoals.mQueue, 1, (long)(unsigned long)a[1]);
         break;
     case O::BehaviorAt: return P64(EEUnitBehavior::sTable[a[0]]);
-    case O::CxQueueGoal: ((EEComplexUnit*)p)->QueueGoal((EEUnitGoal*)a[0], (long)a[1]);
+    case O::CxQueueGoal: ee_units_cu_queue_goal((EEComplexUnit*)p, (EEUnitGoal*)a[0], (long)a[1]);
         break;
     case O::NewLocationGoal2D: return P64(static_cast<EEUnitGoal*>(EEUGRust::NewLocation(GE2DPoint(long(a[0]), long(a[1])), false, false, false, 0.0f, false, false)));
     case O::GoalClone: return P64(((EEUnitGoal*)p)->Clone());
