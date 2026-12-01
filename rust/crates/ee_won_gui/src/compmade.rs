@@ -1407,6 +1407,8 @@ pub const EE_WON_RC_TEXT_ITEM: u32 = ee_won_net::rckind::EeWonRcKind::TextItem.r
 struct MadeTextItem {
     vtable: *const c_void,
     refs: i32,
+    // Windows keeps the C++ ListItem at +16; LP64 reuses RefCount's tail padding and puts it at +12.
+    #[cfg(windows)]
     kind: u32,
     item: crate::records::EeWonListItemRec,
     text_rec: crate::records::EeWonTextListItemRec,
@@ -1434,6 +1436,7 @@ pub fn new_text_item(text: isize) -> isize {
     let t = MadeTextItem {
         vtable: std::ptr::null(),
         refs: 0,
+        #[cfg(windows)]
         kind: EE_WON_RC_TEXT_ITEM,
         item,
         text_rec: crate::records::EeWonTextListItemRec { mColor: -1 },
@@ -1519,6 +1522,7 @@ pub const EE_WON_RC_TREE_ITEM: u32 = ee_won_net::rckind::EeWonRcKind::TreeItem.r
 struct MadeTreeItem {
     vtable: *const c_void,
     refs: i32,
+    #[cfg(windows)]
     kind: u32,
     item: crate::records::EeWonListItemRec,
     node: *mut crate::treeobj::EeWonTNode,
@@ -1536,6 +1540,7 @@ pub(crate) fn new_tree_item() -> isize {
     let t = Box::into_raw(Box::new(MadeTreeItem {
         vtable: std::ptr::null(),
         refs: 0,
+        #[cfg(windows)]
         kind: EE_WON_RC_TREE_ITEM,
         item,
         node: std::ptr::null_mut(),

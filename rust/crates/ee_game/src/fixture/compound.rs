@@ -534,7 +534,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             unsafe {
                 match i[0] {
                     0 => i64::from((*r).mGameTime),
-                    1 => i64::from((*r).mNumTicksDone),
+                    1 => (*r).mNumTicksDone as i64,
                     _ => i64::from((*r).mGameOver),
                 }
             }

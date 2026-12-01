@@ -410,11 +410,7 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
                 // SAFETY: both take a NUL-ended text (the game log's and the AI's chat inbox)
                 crate::game_log::ee_game_log_chat(player, local.as_ptr());
                 ee_sim::ai::chat::ee_ai_chat_push(player as c_int, local.as_ptr());
-                let line = h(O::StrNew1K, 0, &[]) as usize;
-                // SAFETY: the string handle is live until the op frees it
-                ee_base::ustring::ee_uwstring_assign_text(crate::gamecpp::mrecord::wide_state(line), local.as_ptr());
-                h(O::UiAddChatPlayerLine, line, &[crate::gamecpp::pa(me as usize)]);
-                h(O::StrFree, line, &[]);
+                crate::gamecpp::wstr::add_chat_player_line(me as usize, local.as_bytes());
                 1
             }
             EE_AI_UNITS_HOST_NAME => {
