@@ -80,7 +80,7 @@ pub(crate) mod sys {
             -> std::os::raw::c_ulong;
         /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
         #[link_name = "ee_gamecpp_minimap_move_unit"]
-        pub(super) fn gamecpp_minimap_move_unit(
+        pub(crate) fn gamecpp_minimap_move_unit(
             mm: *mut c_void,
             unit: *mut c_void,
             ox: c_long,
@@ -92,7 +92,7 @@ pub(crate) mod sys {
         pub(super) fn gamecpp_minimap_count_cell(mm: *mut c_void, x: c_long, y: c_long, on: bool);
         /// the area-effect list's modifiers, a new area effect of the manager (screens)
         #[link_name = "ee_screens_ael_apply_modifiers"]
-        pub(super) fn screens_ael_apply_modifiers(
+        pub(crate) fn screens_ael_apply_modifiers(
             list: *mut c_void,
             kind: c_long,
             value: *const c_long,
@@ -130,7 +130,7 @@ pub(crate) mod sys {
         pub(super) static mut MINIMAP: *mut c_void;
         #[cfg_attr(windows, link_name = "?gAEManager@@3VEEAEManager@@A")]
         #[cfg_attr(not(windows), link_name = "gAEManager")]
-        pub(super) static mut AE_MANAGER: u8;
+        pub(crate) static mut AE_MANAGER: u8;
     }
 }
 
@@ -139,7 +139,7 @@ pub(crate) fn p(h: u64) -> *mut c_void {
 }
 
 /// `gFreeCamera`, `gSightUpdatesEnabled`, `gMiniMap` (the game's globals)
-fn free_camera() -> i64 {
+pub(crate) fn free_camera() -> i64 {
     // SAFETY: a plain global the game thread writes only between ticks
     i64::from(unsafe { std::ptr::addr_of!(sys::FREE_CAMERA).read() })
 }
@@ -147,7 +147,7 @@ fn sight_updates() -> i64 {
     // SAFETY: as above
     i64::from(unsafe { std::ptr::addr_of!(sys::SIGHT_UPDATES).read() })
 }
-fn minimap() -> *mut c_void {
+pub(crate) fn minimap() -> *mut c_void {
     // SAFETY: as above
     unsafe { std::ptr::addr_of!(sys::MINIMAP).read() }
 }
