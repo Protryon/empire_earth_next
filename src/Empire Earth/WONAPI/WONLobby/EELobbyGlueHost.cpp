@@ -168,7 +168,7 @@ static_assert(offsetof(EEALobbyAction, mFunc) == sizeof(EEAction), "screens acti
 // (the locks are gluesplit.rs's LocksRelease and LocksRetake, one op per lock: R6 WON round 32)
 
 static LobbyPlayer* EELobbyNewPlayer() { return new LobbyPlayer(EeWonModelKind::EePlayer); }
-template <EeWonLobbyCtlKind K> static Component* EELobbyNewCtrl() { return new LobbyRustCtrl(K); } // a control kind's
+template <EeWonLobbyCtlKind K> static Component* EELobbyNewCtrl() { return LobbyNewCtrl(K); } // a control kind's
 static void EELobbyGetComponents(ComponentConfig* inConfig) { Glue(GL::GetComponents, (intptr_t)inConfig); }
 static void EELobbySendConnectStatus(int inConnected) { Glue(GL::SendConnectStatus, inConnected); }
 
