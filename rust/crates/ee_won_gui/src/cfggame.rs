@@ -5,6 +5,7 @@
 //! here answers only in the game itself (`is_real_game`).
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use crate::cfgkind::EeWonCfgPart as P;
 use crate::cfgset::EeWonCfgArg as A;
@@ -15,6 +16,37 @@ use crate::records::{EE_WON_BROWSER_VIEW_AT, EE_WON_COMPONENT_SIZE};
 use crate::registry::{find, EeWonGuiKind as G};
 
 const PTR: usize = std::mem::size_of::<usize>();
+
+/// The original's `gShowParseTime` (SHOWPARSETIME sets it during a parse) and `gLinesParsed` (the table reader
+/// counts the lines; the parse-time report reads it), the game's (WindowManager.cpp's until R6 WON round 52).
+static SHOW_PARSE_TIME: AtomicBool = AtomicBool::new(false);
+static LINES_PARSED: AtomicI32 = AtomicI32::new(0);
+
+/// The config load's ops on the game's statics and the parse timer (WONCfgLoad.inl's CfgLoadHost; R6 WON round 52):
+/// `a` the op's argument (a `double*` for the times); None for the C++ host's.
+pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, a: isize) -> Option<isize> {
+    use crate::cfgload::EeWonCfgLoadOp as L;
+    if !crate::compobj::is_real_game() {
+        return None;
+    }
+    let time = |v: f64| {
+        // SAFETY: the reader's double (cfgload.rs Host::time)
+        unsafe { *(a as *mut f64) = v };
+        0
+    };
+    Some(match op {
+        L::ShowParseTime => isize::from(SHOW_PARSE_TIME.load(Ordering::Relaxed)),
+        L::SetShowParseTime => {
+            SHOW_PARSE_TIME.store(a != 0, Ordering::Relaxed);
+            0
+        }
+        L::LinesParsed => LINES_PARSED.load(Ordering::Relaxed) as isize,
+        L::ElapsedTime => time(ee_won_net::perftimer::ee_won_perf_elapsed_time()),
+        L::CountedTime => time(ee_won_net::perftimer::ee_won_perf_counted_time()),
+        L::PercentTime => time(ee_won_net::perftimer::ee_won_perf_percent_time()),
+        _ => return None,
+    })
+}
 
 /// The call `k` on the game's component `c` (its dispatch).
 fn kc(c: isize, k: K, a: isize, b: isize, cc: isize) -> isize {
@@ -70,7 +102,16 @@ fn part(c: isize, p: P) -> isize {
 
 /// CcHost's op `op` in the game (`c` its object, `a`, `b` its arguments; `comp_of` the config's `mComponent`),
 /// None for an op the C++ host answers.
-pub(crate) fn cc_op(op: O, c: *mut c_void, a: isize, b: isize, comp_of: impl Fn() -> isize) -> Option<isize> {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn cc_op(
+    op: O,
+    c: *mut c_void,
+    a: isize,
+    b: isize,
+    d: isize,
+    e: isize,
+    comp_of: impl Fn() -> isize,
+) -> Option<isize> {
     if !crate::compobj::is_real_game() {
         return None;
     }
@@ -105,6 +146,50 @@ pub(crate) fn cc_op(op: O, c: *mut c_void, a: isize, b: isize, comp_of: impl Fn(
         O::CompOf => member(c as isize, at()?.component),
         // `static_cast<ConfigObject*>((ComponentConfig*)c)`: single inheritance
         O::AsObject => c as isize,
+        // `*(SelectionColor*)c = SelectionColor(a, b)`, `SelectionColor(a, Invert)`, `SelectionColor(a, Original)`
+        // (R6 WON round 52; guidraw.rs's record, ForegroundSelectionMode's numbers)
+        O::SelFore | O::SelInvert | O::SelOriginal => {
+            let (foreground, mode) = match op {
+                O::SelFore => (b as u32, 2),
+                O::SelInvert => (0xffffff, 1),
+                _ => (0xffffff, 0),
+            };
+            let sel = crate::guidraw::EeWonSelColor { background: a as u32, foreground, mode };
+            // SAFETY: the reader's SelectionColor (an EeWonSelColor)
+            unsafe { (c as *mut crate::guidraw::EeWonSelColor).write(sel) };
+            0
+        }
+        // `*(GUIString*)c = GUIString(std::wstring((const wchar_t*)a, b))`: a new text of the units held in the
+        // string's one pointer (a SmartPtr), the old one released
+        O::SetText => {
+            let units: Vec<u32> = if b > 0 {
+                // SAFETY: the reader's `b` wchar_t units at `a` (compcfg.rs set_text)
+                unsafe { std::slice::from_raw_parts(a as *const crate::compcfg::WChar, b as usize) }
+                    .iter()
+                    .map(|&u| u as u32)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let text = crate::guistrobj::gstr_from_units(&units);
+            // SAFETY: the new text; the reader's GUIString (its data pointer, holding one reference)
+            unsafe {
+                crate::guistrobj::gstr_ref(text);
+                let old = (c as *mut *mut crate::guistrobj::EeWonGstr).replace(text);
+                if !old.is_null() {
+                    crate::guistrobj::gstr_release(old);
+                }
+            }
+            0
+        }
+        // `ee_won_skin_ensure(ee_won_guicpp_shell_call)`: the game's skin made when there is none
+        O::SkinEnsure => z(crate::skinobj::ee_won_skin_ensure(crate::shell::game_host()) as isize),
+        // `WONShellNew((EeWonShellKind)a, b, d, e)`
+        O::NewShell => {
+            // SAFETY: a kind the reader names (`EeWonShellKind`, repr(u32))
+            let k = unsafe { std::mem::transmute::<u32, crate::shell::EeWonShellKind>(a as u32) };
+            crate::shell::game_new(k, b, d, e)?
+        }
         _ => return None,
     })
 }
@@ -168,6 +253,68 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
     let t = EE_WON_CFG_T_COMPONENT;
     match s {
         _ if s == key(t, 2) => crate::compmem::set_control_id(c, i(0)),
+        // `gShowParseTime = i[0] != 0` (R6 WON round 52)
+        _ if s == key(t, 21) => SHOW_PARSE_TIME.store(i(0) != 0, Ordering::Relaxed),
+        // `WONLabelSetBackground(c, bg)`: the label's background (after its wrapped text) = the frame's (R6 WON round 52)
+        _ if s == key(EE_WON_CFG_T_LABEL, 3) => {
+            let dst = (c as usize + crate::records::EE_WON_LABEL_TEXT_AT + PTR) as *mut isize;
+            // SAFETY: the Rust-made label's background; the frame's Background
+            unsafe { crate::compmade::set_background(dst, arg(A::Background, 0)) };
+        }
+        // `WONShellFrameOp(c, SetFrame, fr)` of the WON combo box, tab control and scroll container (R6 WON round 52)
+        _ if s == key(EE_WON_CFG_T_WCOMBO, 2)
+            || s == key(EE_WON_CFG_T_WTABCTRL, 2)
+            || s == key(EE_WON_CFG_T_WSCROLLCONT, 2) =>
+        {
+            shell_op(c, crate::shell::EeWonShellOp::SetFrame, arg(A::Frame, 0));
+        }
+        // `static_cast<Button*>(c)->SetText(s[0], true)` (R6 WON round 52)
+        _ if s == key(EE_WON_CFG_T_BUTTON, 1) => {
+            let Some(b) = obj::<crate::btnobj::EeWonButton>(c, G::Button) else { return false };
+            b.call(crate::btnobj::EeWonBtnCall::SetText, arg(A::StrPtr, 0), 1, 0);
+        }
+        // the container config's `mContainer->Relayout()`, `SetIsolateTabFocus(i[0] != 0)`,
+        // `SetOnlyChildInput(i[0] != 0)` (R6 WON round 52)
+        _ if s == key(EE_WON_CFG_T_CONTAINER, 6)
+            || s == key(EE_WON_CFG_T_CONTAINER, 23)
+            || s == key(EE_WON_CFG_T_CONTAINER, 24) =>
+        {
+            use crate::ctobj::{EeWonCtCall as Ct, EeWonCtField as F};
+            let Some(at) = at() else { return false };
+            let ct = crate::compmem::get(member(member((host.ctx) as isize, 0), at.container)).ct
+                as *const crate::ctobj::EeWonContainer;
+            if ct.is_null() {
+                return false;
+            }
+            // SAFETY: the config's container's live Rust container
+            unsafe {
+                match s & 0xff {
+                    6 => crate::ctobj::ee_won_ct_relayout(ct),
+                    n => {
+                        let f = if n == 23 { F::IsolateTabFocus } else { F::OnlyChildInput };
+                        crate::ctobj::ee_won_ct_call(ct, Ct::SetField, f as isize, on(0), 0);
+                    }
+                }
+            }
+        }
+        // `static_cast<ImageButton*>(c)->SetImage((ImageButtonType)i[0], m[0])`: the image held in its slot
+        // (`mImages[i[0]] = m[0]`, a SmartPtr; R6 WON round 52)
+        _ if s == key(EE_WON_CFG_T_IMAGEBUTTON, 0) => {
+            let Ok(n) = usize::try_from(i(0)) else { return false };
+            if n >= 5 {
+                return false;
+            }
+            let slot = (c as usize + crate::records::EE_WON_IMAGE_BUTTON_IMAGES_AT + n * PTR) as *mut isize;
+            let image = arg(A::Image, 0);
+            if image != 0 {
+                crate::gamewin::rf(image, true);
+            }
+            // SAFETY: the image button's live image slot (a SmartPtr<Image>: one pointer)
+            let old = unsafe { slot.replace(image) };
+            if old != 0 {
+                crate::gamewin::rf(old, false);
+            }
+        }
         _ if s == key(t, 9) => {
             let level = if arg(A::IntCount, 0) > 1 { i(1) } else { 4 };
             kc(c, K::SetTranslucentColor, i(0) as isize, level as isize, 0);
@@ -416,6 +563,30 @@ pub(crate) fn tab_op(
             shell_op(x, crate::shell::EeWonShellOp::SetSkin, 0);
             0
         }
+        // `WONShellFrameOp(comp, SetFrame, WONFrame())`: the scroll container's frame none (R6 WON round 52)
+        T::ClearScrollFrame => {
+            let none = crate::shell_won::EeWonFrameIn { left: 0, top: 0, right: 0, bottom: 0, image: 0 };
+            shell_op(comp()?, crate::shell::EeWonShellOp::SetFrame, &none as *const _ as isize);
+            0
+        }
+        // the parse's line count and timer (`ConfigParser::ResetLineCount()`, `PerfTimer::GlobalStart/Stop()`,
+        // `gLinesParsed = ConfigParser::GetLineCount()`: ee_won_net config.rs, perftimer.rs; R6 WON round 52)
+        T::ResetLineCount => {
+            ee_won_net::config::ee_won_config_reset_line_count();
+            0
+        }
+        T::TimerStart => {
+            ee_won_net::perftimer::ee_won_perf_global_start();
+            0
+        }
+        T::TimerStop => {
+            ee_won_net::perftimer::ee_won_perf_global_stop();
+            0
+        }
+        T::KeepLinesParsed => {
+            LINES_PARSED.store(ee_won_net::config::ee_won_config_line_count(), Ordering::Relaxed);
+            0
+        }
         // `WONCompCast<ScrollArea>((Component*)x) != NULL`: every scroll area has its pane
         T::IsScrollArea => isize::from(x != 0 && !find(x, G::Pane).is_null()),
         // `((Scrollbar*)comp)->SetScrollRect(new Button)` (R6 WON GUI round 51: Scrollbar has no view)
@@ -464,6 +635,11 @@ pub(crate) fn body_op(
         }
         B::BtnSetSize => {
             kc(btn(), K::SetSize, x, y, 0);
+            0
+        }
+        // `CFG_BTN->SetText(*(GUIString*)x, true)` (R6 WON round 52)
+        B::BtnSetText => {
+            obj::<crate::btnobj::EeWonButton>(btn(), G::Button)?.call(crate::btnobj::EeWonBtnCall::SetText, x, 1, 0);
             0
         }
         // `((Component*)x)->GetOwnColorScheme()`

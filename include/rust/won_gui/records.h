@@ -1354,6 +1354,8 @@ enum class EeWonCfgArg : int32_t {
   CompCount = 10,
   /// `&bg` (a `Background*`).
   Background = 11,
+  /// `&fr` (a `WONFrame*`, laid out as shell_won.rs's `EeWonFrameIn`: the image borrowed).
+  Frame = 12,
 };
 
 /// A Rust widget object's kind (the module that made it).

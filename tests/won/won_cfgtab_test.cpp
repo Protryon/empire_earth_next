@@ -101,7 +101,7 @@ static int32_t LoggedRun(const EeWonCfgTabHost* h, int32_t t, const uint8_t* k, 
 // no lobby control kinds here (their reader is the lobby's, LobbyNetCtrlHost.cpp)
 static bool LobbyCfgV24(ComponentConfig*, const std::string&) { return false; }
 #define ee_won_cfg_tab_run LoggedRun
-#include "ee/wonapi/WONCfgTable.inl"
+#include "won_cfgtab_frozen.inl"
 #undef ee_won_cfg_tab_run
 // the game's host's read (CfgTabRead) for the kinds it still makes, the world's reads for the rest (above)
 static bool WorldRead(void* p, EeWonCfgRead k)

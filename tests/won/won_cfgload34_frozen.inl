@@ -1,3 +1,5 @@
+// won_cfgload34_test.cpp's frozen copy of the game's include/ee/wonapi/WONCfgLoad.inl as it was at cb8b680fd (R6 WON round 52): the
+// driver compiles these statements line for line; the game's host has since moved on (its cases answered in Rust).
 #include "rust/won_gui/cfgload.h"
 // The load of a config file (R6 WON round 34): ComponentConfig::ReadConfig_Unsafe is ee_won_gui's cfgload.rs over
 // this host's one-statement ops. Included inside a namespace by ComponentConfigHost.cpp (WONAPI) and by

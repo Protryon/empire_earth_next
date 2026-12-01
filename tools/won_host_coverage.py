@@ -76,13 +76,13 @@ CHECKS = [
                (RS / "ee_won_gui" / "src" / "imgobj.rs", "wrap", True),
                (RS / "ee_won_gui" / "src" / "gamewin.rs", "image_game_op", True)], allowed={}),
     # the component configs' calls out (R6 WONLobby round 25: compcfg.rs): every one the configs' host answers
-    dict(enum="EeWonCcOp", header="won_gui/compcfg.h", hosts=[ROOT / "include" / "ee" / "wonapi" / "WONCompCfg.inl"],
+    dict(enum="EeWonCcOp", header="won_gui/compcfg.h", hosts=[GUI / "WindowManager.cpp"],
          # R6 WON GUI round 48: the one-statement cases in the game (cfggame.rs)
          rust=[(RS / "ee_won_gui" / "src" / "cfggame.rs", "cc_op")],
          allowed={v: "R6 WON GUI round 41: the game decodes its sounds in compcfg.rs (soundobj.rs); the drivers' world "
                      "answers it (tests/won/drv/won_drv_CompCfg_Sound.inl)"
                   for v in ("SoundDescNew", "SoundDescFlags", "SoundDescPath", "SoundDecode", "SoundDescFree")}),
-    dict(enum="EeWonCcKind", header="won_gui/compcfg.h", hosts=[ROOT / "include" / "ee" / "wonapi" / "WONCompCfg.inl"],
+    dict(enum="EeWonCcKind", header="won_gui/compcfg.h", hosts=[GUI / "WindowManager.cpp"],
          rust=[], allowed={v: "R6 WON round 34: compcfg.rs's ref_op picks the kind's AddRef / Release op (no C++ case)"
                            for v in ("Config", "Res", "Image", "Font", "Sound", "Component")}),
     # the lobby events' members are read in Rust (R6 WONLobby round 18)

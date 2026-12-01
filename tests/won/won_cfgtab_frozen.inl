@@ -1,3 +1,5 @@
+// won_cfgtab_test.cpp's frozen copy of the game's include/ee/wonapi/WONCfgTable.inl as it was at cb8b680fd (R6 WON round 52): the
+// driver compiles these statements line for line; the game's host has since moved on (its cases answered in Rust).
 #include "rust/won_gui/cfgcomp.h"
 #include "rust/won_gui/cfgset.h"
 #include "rust/won_gui/cfgtab.h"
@@ -189,6 +191,7 @@ static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot)
     case EeWonCfgArg::StrLen: return a.s[inSlot].length();
     case EeWonCfgArg::CompCount: return a.nc;
     case EeWonCfgArg::Background: return (intptr_t)&a.bg;
+    case EeWonCfgArg::Frame: return (intptr_t)&a.fr;
     }
     return 0;
 }

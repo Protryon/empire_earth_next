@@ -69,6 +69,8 @@ pub enum EeWonCfgArg {
     CompCount = 10,
     /// `&bg` (a `Background*`).
     Background = 11,
+    /// `&fr` (a `WONFrame*`, laid out as shell_won.rs's `EeWonFrameIn`: the image borrowed).
+    Frame = 12,
 }
 
 /// The Rust function a forward called (its object the registry's of the component).

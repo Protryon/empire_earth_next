@@ -1436,7 +1436,7 @@ pub unsafe extern "C" fn ee_won_input_made_set(c: *mut c_void, what: EeWonInputS
 ///
 /// # Safety
 /// `dst` a live background's first word; `src` a live `Background*`.
-unsafe fn set_background(dst: *mut isize, src: isize) {
+pub(crate) unsafe fn set_background(dst: *mut isize, src: isize) {
     // SAFETY: the contract
     unsafe {
         *(dst as *mut crate::records::EeWonBackgroundRec) = *(src as *const crate::records::EeWonBackgroundRec);

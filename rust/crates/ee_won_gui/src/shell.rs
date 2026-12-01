@@ -410,6 +410,17 @@ pub extern "C" fn ee_won_shell_host_register(host: EeWonShellHostFn) {
     GAME_HOST.store(host.map_or(0, |h| h as usize), std::sync::atomic::Ordering::Release);
 }
 
+/// The game's shell host (None before WindowManager.cpp registered it).
+pub(crate) fn game_host() -> EeWonShellHostFn {
+    let f = GAME_HOST.load(std::sync::atomic::Ordering::Acquire);
+    if f == 0 {
+        return None;
+    }
+    type F = unsafe extern "C" fn(*mut c_void, EeWonShellHostOp, isize, isize, isize, isize) -> isize;
+    // SAFETY: a value ee_won_shell_host_register stored from the game's host
+    Some(unsafe { std::mem::transmute::<usize, F>(f) })
+}
+
 /// `WONShellNew(k, a, b, c)` in the game: a new widget of the kind (no reference yet); None without the game's host.
 pub(crate) fn game_new(k: EeWonShellKind, a: isize, b: isize, c: isize) -> Option<isize> {
     let f = GAME_HOST.load(std::sync::atomic::Ordering::Acquire);

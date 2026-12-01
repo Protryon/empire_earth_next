@@ -42,20 +42,6 @@ inline void SafeGetShell(ComponentConfig* cfg, SmartPtr<Component>& out, EeWonSh
 
 // (the shells over MSButtonBase and Dialog and WONButton, the kinds WonButton and WonHeaderButton, are Rust-made since R6
 // WON round 52: compmade.rs; the WONButton's state is its Rust WONButton, wonbtnobj.rs, found by the component)
-// a frame value as the WON skin's kinds take it (shell_won.rs EeWonFrameIn: the image borrowed)
-inline EeWonFrameIn WONFrameArg(const WONFrame& f)
-{
-    EeWonFrameIn r;
-    r.left = f.mLeft; r.top = f.mTop; r.right = f.mRight; r.bottom = f.mBottom;
-    r.image = (intptr_t)f.mImage.get();
-    return r;
-}
-// the WON skin's kind's own method with a frame value
-inline intptr_t WONShellFrameOp(Component* c, EeWonShellOp op, const WONFrame& f)
-{
-    EeWonFrameIn a = WONFrameArg(f);
-    return WONShell::Op(c, op, (intptr_t)&a);
-}
 // SafeConfigGetComponent of a WON skin class by its name: the component must be a shell of its kind (or a derived
 // one: a scroll thumb is a simple button, a list control a scroll container)
 inline Component* SafeConfigGetSkinPart(Component* c, const char* name)
