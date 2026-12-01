@@ -912,7 +912,16 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
                     // AddOwnSight(tile, x, y), RemoveOwnSight(tile) (ee_sim tile_sight_host.rs)
                     let (world, pl) = (ee_sim::world::layout::layout().world_address, player(w, p) as u64);
                     let own = |scope, on, x, y| {
-                        ee_sim::units::tile_sight_host::ee_units_tile_sight_player(world, scope, on, 0, pl, tile as u64, x, y)
+                        ee_sim::units::tile_sight_host::ee_units_tile_sight_player(
+                            world,
+                            scope,
+                            on,
+                            0,
+                            pl,
+                            tile as u64,
+                            x,
+                            y,
+                        )
                     };
                     own(ee_sim::units::tile_sight_host::SCOPE_PLAYER_ADD_OWN, 1, x as i64, y as i64);
                     own(ee_sim::units::tile_sight_host::SCOPE_PLAYER_REMOVE_OWN, 0, -1, -1);

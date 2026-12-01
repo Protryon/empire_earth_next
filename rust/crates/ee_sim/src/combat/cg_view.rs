@@ -65,7 +65,8 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             };
             let none = std::ptr::null_mut();
             // SAFETY: the dispatcher's call on the live class `a` and unit
-            let r = unsafe { crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, p(a), p(unit), 0, 0, 0, none) };
+            let r =
+                unsafe { crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, p(a), p(unit), 0, 0, 0, none) };
             i64::from(r != 0)
         }
         EE_UNITS_CG_ATTACK_IMPACT => {
@@ -106,7 +107,9 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             use crate::combat::goal_dispatch::EE_COMBAT_GOAL_RETARGET_GATE;
             let none = std::ptr::null_mut();
             // SAFETY: the live goal `a`
-            unsafe { crate::units::goal_obj::ee_units_goal_call(EE_COMBAT_GOAL_RETARGET_GATE, p(a).cast(), 0, 0, none) };
+            unsafe {
+                crate::units::goal_obj::ee_units_goal_call(EE_COMBAT_GOAL_RETARGET_GATE, p(a).cast(), 0, 0, none)
+            };
             0
         }
         // units round 20 (fork C): the owner's kind tag; EEGetAttackFrameSet over the records

@@ -373,10 +373,27 @@ mod game {
             unsafe {
                 if buttons {
                     let what = if load { EE_UNITS_UC_DO_LOAD_BUTTONS } else { EE_UNITS_UC_DO_UNLOAD_BUTTONS };
-                    crate::units::uc_create::game::ee_units_uc_call(what, class, none, player, 0, 0, std::ptr::null(), std::ptr::null());
+                    crate::units::uc_create::game::ee_units_uc_call(
+                        what,
+                        class,
+                        none,
+                        player,
+                        0,
+                        0,
+                        std::ptr::null(),
+                        std::ptr::null(),
+                    );
                 } else {
                     let row = if load { EE_UNITS_BODY_LOAD_MEDIA } else { EE_UNITS_BODY_UNLOAD_MEDIA };
-                    crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, class, none, player, 0, 0, std::ptr::null_mut());
+                    crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                        row,
+                        class,
+                        none,
+                        player,
+                        0,
+                        0,
+                        std::ptr::null_mut(),
+                    );
                 }
             }
         }
