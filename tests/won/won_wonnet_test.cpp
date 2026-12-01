@@ -230,7 +230,13 @@ EEUICWonNetGamesBox::EEUICWonNetGamesBox(unsigned long inId, GEFont* inFont, con
 {
     ee_won_front_call(EeWonFrontCall::GamesConstruct, this, (intptr_t)inFont);
 }
-EEUICWonNetGamesBox::~EEUICWonNetGamesBox() { ee_won_front_call(EeWonFrontCall::GamesDestruct, this, 0); }
+// (the game deletes the box through UIControl*, so its labels are freed only by the Rust destruct call; this stand-in
+// class still runs its members' destructors after it: the labels are made empty again first, LLE/UI round 11)
+EEUICWonNetGamesBox::~EEUICWonNetGamesBox()
+{
+    ee_won_front_call(EeWonFrontCall::GamesDestruct, this, 0);
+    for (intptr_t i = 0; i < 3; i++) new (&FrontGamesLabel(this, i)) UWideString();
+}
 long EEUICWonNetGamesBox::CopyData() { return (long)ee_won_front_call(EeWonFrontCall::GamesCopyData, this, 0); }
 long EEUICWonNetGamesBox::DrawPolygons() { return UIListBox<EEUICWNGBLine>::DrawPolygons(); }
 long EEUICWonNetGamesBox::DrawTextA() { return (long)ee_won_front_call(EeWonFrontCall::GamesDrawText, this, 0); }
