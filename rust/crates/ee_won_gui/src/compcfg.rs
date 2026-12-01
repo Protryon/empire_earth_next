@@ -41,9 +41,9 @@ use crate::guiconf::*;
 use crate::guistring;
 
 #[cfg(windows)]
-type WChar = u16;
+pub(crate) type WChar = u16;
 #[cfg(not(windows))]
-type WChar = u32;
+pub(crate) type WChar = u32;
 pub(crate) const WCHAR_SIZE: u32 = std::mem::size_of::<WChar>() as u32;
 
 /// The host's ops, each one C++ statement (R6 WON round 34: the compound cases' decisions are the Rust's). `c` is a
@@ -354,7 +354,7 @@ pub struct Cx {
 impl Cx {
     fn op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> R<isize> {
         // the host's one-statement cases on the game's objects (R6 WON GUI round 48)
-        if let Some(r) = crate::cfggame::cc_op(op, c, a, b, || self.call(EeWonCcOp::CompOf, c, 0, 0, 0, 0)) {
+        if let Some(r) = crate::cfggame::cc_op(op, c, a, b, d, e, || self.call(EeWonCcOp::CompOf, c, 0, 0, 0, 0)) {
             return Ok(r);
         }
         let mut ok = true;
