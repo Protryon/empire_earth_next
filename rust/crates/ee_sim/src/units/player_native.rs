@@ -547,6 +547,17 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 let class = class as usize as *mut c_void;
                 crate::units::uc_create::game::ee_units_uc_call(what, class, null(), 0, 0, 0, std::ptr::null(), std::ptr::null());
             }
+            // complex unit `a`'s `mWaypoints.size()` and `GetNextWaypointPoint(b, c)` (its Rust list; player/tech round 12)
+            pr::EE_UNITS_PLAYER_BODY_WAYPOINTS | pr::EE_UNITS_PLAYER_BODY_PATH_START => {
+                let list = crate::units::uc_view::word(a, layout().complex_waypoints);
+                let list = list as usize as *const crate::units::waypoints::EeUnitsWaypoints;
+                return Some(if op == pr::EE_UNITS_PLAYER_BODY_WAYPOINTS {
+                    crate::units::waypoints::ee_units_waypoints_len(list) as i64
+                } else {
+                    crate::units::waypoints::ee_units_waypoints_start(list, b as usize as *mut f32, c as usize as *mut f32)
+                        as c_long as i64
+                });
+            }
             pr::EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT => {
                 let at = a as usize + layout().stats_fields as usize;
                 return Some((*(at as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeFields)).mMediaCount as i64);
@@ -1228,6 +1239,25 @@ pub unsafe fn player(
         EE_UNITS_PLAYER_X_CLASS_FLIGHT_TIME => {
             let v: c_long = crate::world_field!(class()?.fields(), mFlightTime);
             v as i64
+        }
+        // player/tech round 12: were the C++ host's (`ee_plcpp_host`) statements over Rust bodies
+        EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS => {
+            crate::world_field!(crate::units::uc_view::links(&class()?), mImprovements) as usize as i64
+        }
+        EE_UNITS_PLAYER_X_UP_CAN_UPGRADE => {
+            let fields = stats()?.class()?.handle() as usize + layout().unit_class_fields as usize;
+            let class = fields as *const crate::world::unit_class_fields::EeUnitsUnitClassFields;
+            // SAFETY: the upgrade's live class
+            i64::from(unsafe { crate::units::improve::ee_units_improve_can_upgrade_class(class, io.i[1] as c_long as i32) })
+        }
+        EE_UNITS_PLAYER_X_UP_COST => crate::units::improve::ee_units_improve_cost(io.i[1] as c_long as i32) as i64,
+        crate::units::player_units::EE_UNITS_PLAYER_PRODUCE => {
+            let u = unit()?;
+            let class = u.class()?.handle() as usize as *mut c_void;
+            let made = ClassView::by_index(&t, io.i[1] as usize).map_or(0, |c| c.handle()) as usize as *mut c_void;
+            let complex = u.complex_unit_handle() as usize as *mut c_void;
+            // SAFETY: the unit's live class and complex unit, a live class of the table
+            i64::from(unsafe { crate::units::uc_produce::game::ee_units_uc_produce(class, complex, made, false) })
         }
         _ => return None,
     })
