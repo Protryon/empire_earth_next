@@ -282,8 +282,6 @@ public:
     void SetHeight(float inHeight) { if (this->mHeight != inHeight) this->mHeight = inHeight; }  // inline (provisional name)
     void SetIsDeletable(bool inValue) { if (this->mIsDeletable != inValue) this->mIsDeletable = inValue; }  // inline (contagion functors) (provisional name)
     // inline (the fire functor damages a unit only when it is its own outermost carrier) (provisional name)
-    // inline (provisional name; Update 0xb0a60, with GetPlayerNumber)
-    bool IsCarried() const { return this->mPreviousPart != NULL || this->mNextPart != NULL; }
     // inline (EEUCLandTransport::BadlyHurt 0x217017: const operator[], `lea; mov [eax]`) (provisional name)
     EEComplexUnit* GetCargo(unsigned long inIndex) const { return this->mCargo.mData[inIndex]; }
     bool CanTake(EEComplexUnit* inCargo, unsigned long inValue) { return this->mResourceType == kResourceAny || this->mResourceType == inValue ? true : false; }    // 0x1f6a1a (mU38 is 1 or inValue) (provisional name)
@@ -486,8 +484,6 @@ public:
     // inline: its COMDAT 0x1cf0a2 follows its first user EETechTreeNode::GetCost (`push 1; pop eax` of an ||
     // chain) (provisional name)
     bool HasRallyPoint() { return (this->IsLandBuilding() && this->mCanSetRallyPoint) || ((this->mCategory == kUnitCategoryNavalBuilding || this->mCategory == kUnitCategorySpaceBuilding) && this->mAirTrafficType != 0) || this->mUnitType == kUnitTypeCpMissileBase; }
-    // 0x234084: plays the class's +0x94 effect on inUnit (the meteor storm's new meteor) (provisional name)
-    void PlayCreationEffect(EEUnit* inUnit);
     // 0x211747: the last unit of inUnit's +0x1d0 chain; 0x211723: that unit's +0x1cc (the logic bomb; ecx unused)
     // (provisional names)
     EEComplexUnit* GetLastLinked(EEComplexUnit* inUnit);

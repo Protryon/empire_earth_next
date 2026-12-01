@@ -464,12 +464,16 @@ fn dump_unit(o: &mut Out, u: usize) {
 
 /// the active calamities, in order: their checksum's fields (EECalamity::GetOutOfSynchChecksum) and their units
 fn dump_calamities(o: &mut Out) {
-    let manager = gc::h(gc::O::CalamityManager, 0, &[]) as usize;
+    let manager = gc::calamity_objects::calamity_manager();
     if manager == 0 {
         return;
     }
-    for i in 0..h(O::DmCalCount, manager, &[]) {
-        let k = gc::h(gc::O::MgrCalamityAt, manager, &[i]) as usize;
+    let list = {
+        use ee_sim::world::unit_arrays::RawArray;
+        gc::calamity_objects::mgr(manager).mCalamities.as_slice().to_vec()
+    };
+    for (i, k) in list.into_iter().enumerate() {
+        let k = k as usize;
         if k == 0 {
             continue;
         }

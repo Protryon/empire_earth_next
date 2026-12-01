@@ -458,12 +458,6 @@ bool EEMap::IsTileFlat(unsigned long inX, unsigned long inY)
     return ee_ge_map_tile_flat(EEMapRaiseOps::Ptr(EEMapRaiseOps::Of(this)), this->mF1955F4, inX, inY);
 }
 
-// Returns whether the tiles a radius's diagonal away left, right, below and above a tile are all on the map
-bool EEMap::IsAreaOnMap(unsigned long inX, unsigned long inY, unsigned long inRadius)
-{
-    return ee_ge_map_area_on_map(EEMapRaiseOps::Ptr(EEMapRaiseOps::Of(this)), inX, inY, inRadius);
-}
-
 // Returns the tile where a line meets the terrain, or the water surface if asked and it comes first, and stores its
 // coordinates; NULL if nothing is hit (ee_ge map_raise.rs)
 EEMapTile* EEMap::GetTileOnLine(const GE3DLine& inLine, long& outX, long& outY, bool inHitWaterSurface)
