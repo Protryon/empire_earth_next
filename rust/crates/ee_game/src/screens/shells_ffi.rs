@@ -14,8 +14,6 @@ mod sys {
 
     extern "C" {
         pub fn ee_screenscpp_shell(ctl: *mut c_void, op: u32, a: i64, b: i64, f: *mut f32) -> i64;
-        pub fn ee_screenscpp_shell_form_base(form: *mut c_void, v: u32, a: i64, b: i64, f: *mut f32) -> i64;
-        pub fn ee_screenscpp_shell_form_self(form: *mut c_void, v: u32) -> i64;
     }
 }
 
@@ -150,9 +148,9 @@ unsafe fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 
     // SAFETY: the contract
     unsafe {
         if op >= EE_SCREENS_SH_FORM_BASE {
-            sys::ee_screenscpp_shell_form_base(ctl, op - EE_SCREENS_SH_FORM_BASE, a, b, f.as_mut_ptr())
+            crate::screens::list_kinds::shell_form_base(ctl, op - EE_SCREENS_SH_FORM_BASE, a, b, f)
         } else if op == EE_SCREENS_SH_FORM_SELF {
-            sys::ee_screenscpp_shell_form_self(ctl, a as u32)
+            crate::screens::list_kinds::shell_form_self(ctl, a as u32)
         } else if op >= EE_SCREENS_SH_BASE {
             crate::screens::ctl_slots::shell_base(ctl, op - EE_SCREENS_SH_BASE, a, b, f)
         } else if op == crate::screens::shells_unit::EE_SCREENS_SH_SELF {

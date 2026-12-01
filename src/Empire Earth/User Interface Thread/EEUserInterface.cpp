@@ -1626,46 +1626,6 @@ long UIManager::UpdateKeyboard() { return (long)ee_screens_ui_manager_update_key
 long UIManager::UpdateMouse(const GE2DPoint& inMouseLocation)
 { return (long)ee_screens_ui_manager_update_mouse(EEUIManagerCall(this, &inMouseLocation).Ptr()); }
 
-// The game's form kinds' members (UIForm's family has no vtable since LLE/UI round 10: ee_screens list_kinds.rs
-// form_virt picks the slots each kind overrides; ioF a rectangle in UIF4's order)
-extern "C" int64_t ee_screenscpp_form_kind(UIForm* inForm, EeUiFormKind inKind, EeUiFormSlot inSlot, int64_t inA,
-                                           int64_t inB, float* ioF)
-{
-    typedef EeUiFormSlot S;
-    const GERectangle theRect(ioF[1], ioF[3], ioF[2], ioF[0]);
-    // (the main game form's: Rust's, screens list_kinds.rs main_game_slot)
-    if (inKind == EeUiFormKind::ScenarioEditor) {
-        EEUIFScenarioEditor* e = static_cast<EEUIFScenarioEditor*>(inForm);
-        switch (inSlot) {
-        case S::UpdateKeyboard: return e->UpdateKeyboard();
-        case S::Open: e->Open(); return 0;
-        case S::DrawBackground: return e->DrawBackground(theRect);
-        case S::Close: e->Close(); return 0;
-        case S::CopyData: return e->CopyData();
-        case S::UpdateMouse: return e->UpdateMouse();
-        default: e->Destroy(); return 0;
-        }
-    }
-    EEUIShellForm* s = static_cast<EEUIShellForm*>(inForm);
-    switch (inSlot) {
-    case S::Activate: s->Activate(); return 0;
-    case S::Deactivate: s->Deactivate(); return 0;
-    case S::DrawBackground: return s->DrawBackground(theRect);
-    case S::RelayoutForm: s->RelayoutForm(theRect); return 0;
-    case S::SetHelpTextPopupLocation: s->SetHelpTextPopupLocation(); return 0;
-    case S::UpdateKeyboard: return s->UpdateKeyboard();
-    case S::UpdateMouse: return s->UpdateMouse();
-    case S::UpdateTranslatedKey: return s->UpdateTranslatedKey(reinterpret_cast<const char*>(inA), (short)inB);
-    case S::Close: s->Close(); return 0;
-    case S::CopyData: return s->CopyData();
-    case S::DrawPolygons: return s->DrawPolygons();
-    case S::DrawText: return s->DrawTextA();
-    case S::Open: s->Open(); return 0;
-    case S::SetRectangle: s->SetRectangle(theRect); return 0;
-    default: s->Free(); return 0;
-    }
-}
-
 // Creates a game form's event for a control id; NULL for an id no factory knows. The original's factories per form
 // (EECreateGameSettingsEvent, EECreateSaveLoadEvent, EECreateDebugSoundEvent, EECreateCampaignEditorEvent,
 // EECreateChatLogEvent, EECreateCivilizationBuilderEvent, EECreateMainGameEvent, EECreateMainScreenEvent with the
@@ -2347,12 +2307,6 @@ UIComboBox* EEUIShellNewFileCombo(FSPath* inPath, const UString& inPattern, unsi
 }
 
 static EEUIFScenarioEditor* EEShellTriggers() { return gUIManager->GetScenarioEditorForm(); }
-
-// a form shell's base class virtual (its host object is the UIForm*) and its own virtual
-extern "C" int64_t ee_screenscpp_shell_form_base(void* inForm, uint32_t inVirtual, int64_t a, int64_t b, float* f)
-{ return static_cast<EEUIShellForm*>(static_cast<UIForm*>(inForm))->BaseCall(inVirtual, a, b, f); }
-extern "C" int64_t ee_screenscpp_shell_form_self(void* inForm, uint32_t inVirtual)
-{ return static_cast<EEUIShellForm*>(static_cast<UIForm*>(inForm))->SelfCall(inVirtual); }
 
 extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a, int64_t b, float* f)
 {
