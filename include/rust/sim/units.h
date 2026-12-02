@@ -20565,13 +20565,6 @@ int32_t ee_units_unit_save(void *ctx,
                            const EeUnitsComplexUnitFields *complex,
                            const EeUnitsUnitSaveIn *inp);
 
-extern int64_t ee_units_sweep_host(int32_t op,
-                                   uint64_t a,
-                                   uint64_t b,
-                                   int64_t c,
-                                   int64_t d,
-                                   float *f);
-
 /// `EEPhysicsUnitSweep(call)` (EESim.cpp's every five game minutes).
 void ee_units_unit_sweep(int64_t call);
 

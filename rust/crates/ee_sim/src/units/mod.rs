@@ -240,6 +240,7 @@ pub mod unit_geom;
 pub mod unit_load;
 pub mod unit_save;
 pub mod unit_save_views;
+pub mod sweep_game;
 pub mod unit_sweep;
 pub mod unload;
 pub(crate) mod upd_calls;
