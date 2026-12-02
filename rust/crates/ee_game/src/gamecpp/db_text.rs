@@ -74,7 +74,7 @@ fn read_whole_file(spec: P) -> Option<Vec<u8>> {
                 == DX_OK
                 && read == length);
     }
-    h(O::FileClose, spec, &[]);
+    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     ok.then_some(data)
 }
 
@@ -272,7 +272,7 @@ pub extern "C" fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char
 }
 
 fn rules() -> *mut EeDataRules {
-    hp(O::DxRulesHandle, 0, &[]) as *mut EeDataRules
+    ee_data::ffi::ee_data_rules_game()
 }
 
 /// EELoadRules: the rules documents (next to the db tables, db\combat.yaml ...) read into the game's rules through
@@ -283,7 +283,7 @@ pub extern "C" fn ee_gamecpp_db_load_rules(path: *mut c_void) {
     let mut err = EeDataBytes::empty();
     // SAFETY: the rules and the content are live, the error writable
     if unsafe { ee_data_rules_load(rules(), content(), &mut err) } {
-        h(O::DxRulesRefresh, 0, &[]);
+        ee_data::ffi::game_rules_refresh();
         return;
     }
     let mut m = b"db\\".to_vec();

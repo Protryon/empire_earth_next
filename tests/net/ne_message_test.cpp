@@ -103,16 +103,16 @@ static NEMessage* Make(unsigned char inType, const uint32_t* v, const char* s0, 
     }
     NEMRecord* theMessage = NULL;
     switch (theValues * 10 + theStrings) {
-    case 0: theMessage = new NEMRecord(inType); break;
-    case 1: theMessage = new NEMRecord(inType, {}, {s0}); break;
-    case 10: theMessage = new NEMRecord(inType, {v[0]}); break;
-    case 11: theMessage = new NEMRecord(inType, {v[0]}, {s0}); break;
-    case 20: theMessage = new NEMRecord(inType, {v[0], v[1]}); break;
-    case 22: theMessage = new NEMRecord(inType, {v[0], v[1]}, {s0, s1}); break;
-    case 30: theMessage = new NEMRecord(inType, {v[0], v[1], v[2]}); break;
-    case 40: theMessage = new NEMRecord(inType, {v[0], v[1], v[2], v[3]}); break;
-    case 41: theMessage = new NEMRecord(inType, {v[0], v[1], v[2], v[3]}, {s0}); break;
-    case 50: theMessage = new NEMRecord(inType, {v[0], v[1], v[2], v[3], v[4]}); break;
+    case 0: theMessage = EENewNEMRecord(inType); break;
+    case 1: theMessage = EENewNEMRecord(inType, {}, {s0}); break;
+    case 10: theMessage = EENewNEMRecord(inType, {v[0]}); break;
+    case 11: theMessage = EENewNEMRecord(inType, {v[0]}, {s0}); break;
+    case 20: theMessage = EENewNEMRecord(inType, {v[0], v[1]}); break;
+    case 22: theMessage = EENewNEMRecord(inType, {v[0], v[1]}, {s0, s1}); break;
+    case 30: theMessage = EENewNEMRecord(inType, {v[0], v[1], v[2]}); break;
+    case 40: theMessage = EENewNEMRecord(inType, {v[0], v[1], v[2], v[3]}); break;
+    case 41: theMessage = EENewNEMRecord(inType, {v[0], v[1], v[2], v[3]}, {s0}); break;
+    case 50: theMessage = EENewNEMRecord(inType, {v[0], v[1], v[2], v[3], v[4]}); break;
     }
     if (inType == kNetMessageXferMessage)   // the block: the sender's bytes, the rest 0
         memcpy(theMessage->Field(2, 0x400), inBlock, v[1]);
@@ -150,7 +150,10 @@ static void CheckRustApi(unsigned char inType, const uint32_t* v, NEMessage* inS
     }
     if (theStrings)
         return;
-    NEMRecord* theRust = new NEMRecord(inType, v, theValues);
+    int64_t theWide[8] = {};   // the Rust server's and client's fixed members (nemsg.rs make_fixed: each zero-extended)
+    for (size_t i = 0; i < theValues && i < 8; i++)
+        theWide[i] = v[i];
+    NEMRecord* theRust = static_cast<NEMRecord*>(ee_ne_record_new(inType, theWide, theValues, NULL, 0));
     if (inType == kNetMessageXferMessage)
         memcpy(theRust->Field(2, 0x400), theSent->Field(2, 0x400), 0x400);
     theRust->SetForSpecificSlot(theSent->GetForSpecificSlot());

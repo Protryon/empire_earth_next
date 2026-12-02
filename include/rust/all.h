@@ -22,6 +22,7 @@
 #include "rust/base/ustring.h"
 #include "rust/base/util.h"
 #include "rust/common.h"
+#include "rust/data/db_tables.h"
 #include "rust/data/ffi.h"
 #include "rust/data/generated.h"
 #include "rust/data/media.h"

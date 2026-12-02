@@ -549,8 +549,8 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
 /// program: elsewhere it never opens, so it never launches).
 #[cfg(all(not(test), windows))]
 fn shell_open(path: &[u8], directory: &[u8]) -> bool {
-    use windows_sys_059::Win32::UI::Shell::ShellExecuteA;
-    use windows_sys_059::Win32::UI::WindowsAndMessaging::{GetDesktopWindow, SW_SHOWNORMAL};
+    use windows_sys::Win32::UI::Shell::ShellExecuteA;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetDesktopWindow, SW_SHOWNORMAL};
     let z = |b: &[u8]| b.iter().copied().chain([0]).collect::<Vec<u8>>();
     let (path, directory) = (z(path), z(directory));
     // SAFETY: NUL-ended texts for the call

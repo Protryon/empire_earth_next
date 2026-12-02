@@ -43,7 +43,6 @@ class EESoundObject;
 extern unsigned long gCollisionDetectionUnit;   // 0x4c2378 (unsigned: EEPhysics 0x15401e's fidiv) (initialised .data; EEMToggleCollisionDetection sets it)
 class UWideString;
 // 0x280a05 (Civilization Builder; EEMCivUpgradesRequested): requires <vector>
-void EECBRequestUpgrades(unsigned char inPlayer, UWideString& inName, std::vector<EECivUpgrade>& inUpgrades);
 
 class UString;
 // the saved-game / scenario file extensions and the files the lobby's load screens picked (provisional names; init
@@ -134,11 +133,6 @@ class FSPath;
 extern FSPath* gDataPath;
 extern UWideString gU52A280;               // 0x52a280 "een1ve1s_" (prefixed to campaign scenario and media file names)
 extern UWideString gU530BC8;               // 0x530bc8 (Empire Earth.cpp; EEUIESSEOpen appends it to label 0's text)
-
-// 0x4e8708 gDamageTable: a float table indexed [unit class +0x1c8][other unit class +0x1cc]. The rows are
-// ee_combat's (damage_table.rs); EEDamageFactor is the checked read (0 off the table, where an index of -1 read before
-// the array)
-float EEDamageFactor(long inRow, long inColumn);
 
 // (provisional name for the window; the font names are Empire Earth.cpp's assert strings, e.g. "gFontTahoma12"): the
 // game window (EEUIFError: GetWidth +0xc, GetHeight +0x10 scale its layout) and the Tahoma fonts
