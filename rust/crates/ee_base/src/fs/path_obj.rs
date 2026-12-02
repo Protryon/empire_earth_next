@@ -101,6 +101,34 @@ pub unsafe fn path_find_file(path: *mut c_void, name: *const c_char) -> *mut c_v
     }
 }
 
+/// `path->FindFile(UString(name), outFile)`: the search's status, the spec (or what the search left) in `out`.
+///
+/// # Safety
+/// `path` is a live `FSPath`, `name` a C string.
+pub unsafe fn path_find_file_status(path: *mut c_void, name: *const c_char, out: &mut *mut c_void) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        let mut n = EeFsString::blank();
+        ee_ustring_init_text(n.us(), name);
+        let mut found = *out as *mut EeFsSpec;
+        let r = ee_fs_path_find_file((*(path as *mut PathObj)).rust, &n, &mut found, std::ptr::null_mut());
+        n.free();
+        *out = found as *mut c_void;
+        r
+    }
+}
+
+/// `new FSMemoryFile(member, true)` as its `FSFileSpec` (the C++ table's: a path was made before).
+///
+/// # Safety
+/// `member` is a live memory file nothing else owns.
+pub unsafe fn new_memory_file(member: *mut EeFsMemFile) -> *mut c_void {
+    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
+    assert!(!calls.is_null(), "no FSPath made yet");
+    // SAFETY: the function's contract; the table is static (FSPath.h's)
+    unsafe { ((*calls).memory_file_new)(member) as *mut c_void }
+}
+
 /// `delete static_cast<FSFileSpec*>(file)` of a file [`path_find_file`] found (a memory file too).
 ///
 /// # Safety
