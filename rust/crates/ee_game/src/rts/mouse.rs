@@ -93,7 +93,7 @@ ee_base::cpp_shims! {
     fn surf_height(surface: usize) -> c_ulong = ee_rtsgcpp_surf_height;
     fn surf_pixel_width(surface: usize) -> c_ulong = ee_rtsgcpp_surf_pixel_width;
     fn surf_pixel_height(surface: usize) -> c_ulong = ee_rtsgcpp_surf_pixel_height;
-    fn surf_dereference(surface: usize) = ee_rtsgcpp_surf_dereference;
+    fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
     fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long = ee_rtsgcpp_surf_copy;
 }
 

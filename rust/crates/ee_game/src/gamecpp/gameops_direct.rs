@@ -366,6 +366,33 @@ mod imp {
         // SAFETY (every unsafe block): the C++ case's call, over the live objects the caller passed
         Some(unsafe {
             match op {
+                // ---- the counted objects (UReferenceCounter's Reference/Dereference: Rust's, LLE/UI round 12)
+                O::EntryDereferenceEvent
+                | O::EntryDereferenceAction
+                | O::FontDereference
+                | O::RoBitmapDereference
+                | O::FxSurfaceDereference
+                | O::FwGeffDeref => {
+                    ee_render::ge::cppobj::release(p as usize);
+                    0
+                }
+                // a texture's and a model's own Dereference (their managers' counts)
+                O::DtTexDereference => {
+                    ee_render::ge::texobj_tex::ee_ge_tex_dereference(ee_render::ge::cppobj::counted(p as usize));
+                    0
+                }
+                O::FwModelDeref => {
+                    ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(p as usize));
+                    0
+                }
+                O::DataPathDereference => {
+                    ee_render::ge::cppobj::release(crate::gamecpp::globals::get!(gDataPath) as usize);
+                    0
+                }
+                O::CivPathDereference => {
+                    ee_render::ge::cppobj::release(crate::gamecpp::globals::get!(gCivilizationDataPath) as usize);
+                    0
+                }
                 // ---- the units
                 O::UnGetComplex => rec::un(p).mComplexUnit as i64,
                 O::UnPlayer => rec::rts(p).mPlayer as i64,

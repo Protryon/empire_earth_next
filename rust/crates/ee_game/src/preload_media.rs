@@ -314,7 +314,7 @@ pub fn unload_effects() {
     for i in 0..table::ee_gfx_geffect_count() {
         let effect = table::ee_gfx_geffect_get(i) as P;
         if effect != 0 {
-            h(O::EffectDereference, effect, &[]);
+            crate::screens::obj_direct::ref_release(effect);
         }
     }
     // SAFETY: no entries
@@ -417,11 +417,11 @@ pub fn add_epoch_songs(songs: &[P]) {
             }
             let song = songs[row as usize];
             ee_data::tables::ee_data_songs_add(epoch as usize, song as *mut c_void);
-            h(O::SongReference, song, &[]);
+            crate::screens::obj_direct::ref_reference(song);
         }
     }
     for &song in songs {
-        h(O::SongDereference, song, &[]);
+        crate::screens::obj_direct::ref_release(song);
     }
 }
 
@@ -429,9 +429,9 @@ pub fn add_epoch_songs(songs: &[P]) {
 pub fn add_song_to_every_epoch(song: P) {
     for epoch in 0..h(O::EpochCount, 0, &[]) {
         ee_data::tables::ee_data_songs_add(epoch as usize, song as *mut c_void);
-        h(O::SongReference, song, &[]);
+        crate::screens::obj_direct::ref_reference(song);
     }
-    h(O::SongDereference, song, &[]);
+    crate::screens::obj_direct::ref_release(song);
 }
 
 // ---- the tables' loads (EEDbReadLeadRecords' shape: the count, then each record after its lead strings)
