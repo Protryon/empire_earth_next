@@ -14,7 +14,6 @@
 #include "lle/GETextureManager.h"
 #include <stdlib.h>
 #include <stddef.h>
-#include "ee/wonapi/WONGUIDraw.h"
 #include <cstdio>
 #include <exception>
 #include "ee/wonapi/WONLobbyConfig.h"
