@@ -1299,7 +1299,6 @@ extern "C" void ee_screenscpp_sbt_start_wall(uintptr_t inRec) { SBRF(inRec)->Sta
 extern "C" void ee_screenscpp_sbt_start_gate(uintptr_t inRec) { SBRF(inRec)->StartGate(SBRB(inRec)->mTechnology); }
 extern "C" void ee_screenscpp_sbt_start_calamity(uintptr_t inRec)
 { SBRF(inRec)->StartCalamity(SBRB(inRec)->mTechnology); }
-extern "C" float ee_screenscpp_sbt_game_clock() { return gPhysics->GetGameClock(); }
 extern "C" void ee_screenscpp_sbt_chat_add_string() { gUserInterface->AddChatLogEntry(EEScratch<UWideString>(kScratchSBTString), 0); }
 extern "C" uintptr_t ee_screenscpp_sbt_node(uintptr_t inRec)
 { return (uintptr_t)gWorld.GetCurrentPlayer()->GetTechTree()->Get(SBRB(inRec)->mTechnology); }
@@ -1766,10 +1765,6 @@ extern "C" void ee_screenscpp_uim_capture_surface_release(uintptr_t inCapture)
 extern "C" void ee_screenscpp_uim_capture_delete(uintptr_t inCapture) { delete UIM_CAP(inCapture); }
 extern "C" void ee_screenscpp_uim_verify(uint32_t inLine)
 { ESVerify(__FILE__, inLine, "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK"); }
-extern "C" bool ee_screenscpp_uim_error_has_callback(uintptr_t inData)
-{ return reinterpret_cast<EEUIFErrorCallbackData*>(inData)->mCallback != NULL; }
-extern "C" void ee_screenscpp_uim_error_callback(uintptr_t inData)
-{ reinterpret_cast<EEUIFErrorCallbackData*>(inData)->mCallback(static_cast<UIForm*>(reinterpret_cast<EEUIFErrorCallbackData*>(inData)->mData)); }
 extern "C" void ee_screenscpp_uim_delete_form(uintptr_t inForm) { delete (UIForm*)inForm; }
 extern "C" void ee_screenscpp_uim_delete_error_data(uintptr_t inData)
 { delete reinterpret_cast<EEUIFErrorCallbackData*>(inData); }
@@ -2214,6 +2209,8 @@ extern "C" int64_t ee_screenscpp_bars_draw(uintptr_t inControl, uintptr_t inRhom
 // ==== the game classes' Rust records ================================================================================
 // The offset of each class's Rust record (its second base), for uit_direct.rs's reads and writes of the members
 #define EE_REC(C, R) (intptr_t)static_cast<R*>(reinterpret_cast<C*>(0x1000)) - 0x1000
+static_assert(offsetof(EEUIFErrorCallbackData, mData) == sizeof(void*) && sizeof(EEUIFErrorCallbackData) == 2 * sizeof(void*),
+              "screens uit_globals.rs ErrorCallbackData");
 static_assert(sizeof(EEGroup) == sizeof(EeUnitsGroup), "screens uit_world.rs group_count: an EEGroup is its record");
 extern "C" intptr_t ee_screenscpp_rec_offset(uint32_t inKind)
 {

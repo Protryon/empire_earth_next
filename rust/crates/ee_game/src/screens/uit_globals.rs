@@ -110,3 +110,30 @@ pub(crate) fn ug_is_client() -> bool {
     // SAFETY: the live communications' head
     unsafe { !(*c).client.is_null() }
 }
+/// `gPhysics->GetGameClock()` (its saved block's member).
+pub(crate) fn sbt_game_clock() -> f32 {
+    let r = crate::physics::rec(get!(gPhysics) as usize);
+    // SAFETY: the live physics' saved block
+    unsafe { (*r).mGameClock }
+}
+
+/// A message box's callback data (`EEUIFErrorCallbackData`, ee/EEUIManager.h): the callback and its form.
+#[repr(C)]
+struct ErrorCallbackData {
+    callback: Option<unsafe extern "C" fn(form: *mut c_void)>,
+    data: *mut c_void,
+}
+pub(crate) fn uim_error_has_callback(data: usize) -> bool {
+    // SAFETY: the live callback data
+    unsafe { (*(data as *const ErrorCallbackData)).callback.is_some() }
+}
+/// `data->mCallback(data->mData)`.
+pub(crate) fn uim_error_callback(data: usize) {
+    // SAFETY: the live callback data; the callback takes its form
+    unsafe {
+        let d = &*(data as *const ErrorCallbackData);
+        if let Some(f) = d.callback {
+            f(d.data)
+        }
+    }
+}

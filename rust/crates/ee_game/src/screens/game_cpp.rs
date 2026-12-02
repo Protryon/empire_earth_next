@@ -1118,7 +1118,7 @@ shims! {
     fn sbt_start_gate(rec: usize) = ee_screenscpp_sbt_start_gate;
     fn sbt_start_calamity(rec: usize) = ee_screenscpp_sbt_start_calamity;
     fn sbt_game_resources() -> i64 = uit_direct::sbt_game_resources;
-    fn sbt_game_clock() -> f32 = ee_screenscpp_sbt_game_clock;
+    fn sbt_game_clock() -> f32 = uit_globals::sbt_game_clock;
     fn sbt_world_long(constant: i64) -> i64 = uit_lobby::sbt_world_long;
     fn sbt_string_clear() = str_direct::sbt_string_clear;
     fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
@@ -2832,8 +2832,8 @@ shims! {
     fn uim_capture_delete(capture: usize) = ee_screenscpp_uim_capture_delete;
     fn uim_verify(line: u32) = ee_screenscpp_uim_verify;
     fn uim_post_gfx_all() = gfx_direct::post_graphics_all;
-    fn uim_error_has_callback(data: usize) -> bool = ee_screenscpp_uim_error_has_callback;
-    fn uim_error_callback(data: usize) = ee_screenscpp_uim_error_callback;
+    fn uim_error_has_callback(data: usize) -> bool = uit_globals::uim_error_has_callback;
+    fn uim_error_callback(data: usize) = uit_globals::uim_error_callback;
     fn uim_delete_form(form: usize) = ee_screenscpp_uim_delete_form;
     fn uim_delete_error_data(data: usize) = ee_screenscpp_uim_delete_error_data;
     fn uim_chat_show(main: usize, entry: usize) = ee_screenscpp_uim_chat_show;
