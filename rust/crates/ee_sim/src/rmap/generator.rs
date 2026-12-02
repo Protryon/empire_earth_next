@@ -202,6 +202,11 @@ pub fn aoi_land(map: &mut Map) {
     let mut coast = EeUtilFractal::new(dim);
     coast.compute(0.5, 1.0, seed ^ 0xA01F_C0A5);
     let noise_scale = dim as f32 / e;
+    // a finer-scale wobble so coasts are not smooth (upstream: plateau rims and flanks wobble a few tiles)
+    let dim2 = (dim * 2).max(4);
+    let mut coast2 = EeUtilFractal::new(dim2);
+    coast2.compute(0.5, 1.0, seed ^ 0xA01F_C0A6);
+    let noise_scale2 = dim2 as f32 / e;
 
     // the players' starts, split into the west and east halves of the map
     let mut west: Vec<Point> = Vec::new();
@@ -392,7 +397,8 @@ pub fn aoi_land(map: &mut Map) {
                     continue;
                 }
             }
-            let warp = (aoi_noise(&coast, dim, x as f32 * noise_scale, y as f32 * noise_scale) - 0.5) * 0.55;
+            let warp = (aoi_noise(&coast, dim, x as f32 * noise_scale, y as f32 * noise_scale) - 0.5) * 0.55
+                + (aoi_noise(&coast2, dim2, x as f32 * noise_scale2, y as f32 * noise_scale2) - 0.5) * 0.12;
             let mut continent = f32::INFINITY;
             let mut island = f32::INFINITY;
             let mut bitten = false;
