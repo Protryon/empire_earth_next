@@ -397,7 +397,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                 "editor",
                 if editor != 0 { h(O::EditorCivilization, editor, &[]) as usize } else { 0 },
             ));
-            let player = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
+            let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
             out.push(civ_digest(
                 "player",
                 if player != 0 { ee_sim::units::player_objects::civilization_of(player as u64) as usize } else { 0 },
@@ -433,7 +433,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                 );
                 line += &format!(" {read} {}", hexed(&bytes[..read as usize]));
             }
-            gc::h(gc::O::FileClose, spec, &[]);
+            crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
             gc::h(gc::O::DxDelete, spec, &[]);
             out.push(line);
         }
@@ -455,7 +455,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                     &[bytes.as_ptr() as i64, bytes.len() as i64, &mut written as *mut c_ulong as i64],
                 );
             }
-            gc::h(gc::O::FileClose, spec, &[]);
+            crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
             gc::h(gc::O::DxDelete, spec, &[]);
         }
         "save" => {

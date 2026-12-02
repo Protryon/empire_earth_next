@@ -9,7 +9,7 @@ use std::ffi::{c_long, c_void};
 use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
 use ee_sim::netmsg::records::ee_netmsg_record_class;
 
-use super::{hp, O, P};
+use super::P;
 
 /// The capacity of a selection's decoded ids (the C++'s `int32_t theIDs[0x100]`).
 const SELECT_IDS: usize = 0x100;
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_build(memory: *mut c_void) -> *mut c_voi
         verify(841, c"p != 0");
     }
     let message = if builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind)) {
-        hp(O::C11MsgNewRecord, m, &[])
+        super::mrecord::new_record_from(memory as *mut u8)
     } else {
         verify(1275, c"\"Undefined message type\" == NULL");
         0
@@ -85,7 +85,8 @@ pub unsafe extern "C" fn ee_gamecpp_msg_select_units(
     let ids = unsafe {
         super::picker::pick_ids(super::picker::unit_picker(), rectangle, false, current as *mut c_void, unit_type)
     };
-    let owner = super::message::prts(hp(O::WorldCurrentPlayer, 0, &[])).mPlayerID as u32;
+    let owner = super::message::prts(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize)
+        .mPlayerID as u32;
     let mut buffer = [0u8; 0x100];
     let size = ee_netmsg_compress_units(ids.as_ptr(), ids.len(), owner, buffer.as_mut_ptr());
     // the list's size, 0, 0, the unit type (the C++'s `(unsigned char)`, `(long)`)

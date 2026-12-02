@@ -189,10 +189,6 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxViewSide: c->f[0] = i[0] == 0 ? gViewport.GetViewRectangle().GetLeft() : i[0] == 1 ? gViewport.GetViewRectangle().GetTop() : i[0] == 2 ? gViewport.GetViewRectangle().GetRight() : gViewport.GetViewRectangle().GetBottom();
         return 0;
-    case EeFixtureOp::FxMsgSelect: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageSelectTheseUnits, {std::vector<long>(c->ids, c->ids + c->n)})));
-    case EeFixtureOp::FxMsgKill: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageKillUnit, {(unsigned char)0})));   // the first selected unit
-    case EeFixtureOp::FxMsgPath: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessagePathTo, {0.0f, c->f[0], c->f[1], false, true, false, false})));
-    case EeFixtureOp::FxMsgStop: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageStopActiveGroup)));
     case EeFixtureOp::FxNewCenterCamera: return Handle(new EEACenterCamera);
     case EeFixtureOp::FxCenterCameraAt: As<EEACenterCamera>(c->h)->SetLocation(i[0], i[1]);
         return 0;
@@ -220,16 +216,12 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxBuildQueueSize: return (int64_t)u->mCitizenBuildQueue.mCount;
     case EeFixtureOp::FxBuildQueueAt: return Handle(u->mCitizenBuildQueue.mData[(size_t)i[0]]);
-    case EeFixtureOp::FxMessageInt: return (int64_t)As<EEMRecord>(c->h)->Get<int32_t>((unsigned long)i[0]);
-    case EeFixtureOp::FxMessageBool: return As<EEMRecord>(c->h)->Get<bool>((unsigned long)i[0]) ? 1 : 0;
-    case EeFixtureOp::FxMessageFloat: c->f[0] = As<EEMRecord>(c->h)->Get<float>((unsigned long)i[0]);
-        return 0;
-    case EeFixtureOp::FxCalamityClassAt: return Handle(CALAMITIES->GetCalamityClass((unsigned long)i[0]));
+    case EeFixtureOp::FxCalamityClassAt: return Handle(((EECalamityClass*)ee_gamecpp_calamity_class_of(CALAMITIES, (unsigned long)i[0])));
     case EeFixtureOp::FxCalamityClassEnum: return (unsigned long)As<EECalamityClass>(c->h)->mClassEnum;
     case EeFixtureOp::FxCalamityClassTarget: return (long)ee_calamity_class_target_kind((int32_t)As<EECalamityClass>(c->h)->mClassEnum);
-    case EeFixtureOp::FxCastAtUnit: return CALAMITIES->CreateUnitCalamity((unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[3], (unsigned long)i[2]) ? 1 : 0;
-    case EeFixtureOp::FxCastAtLocation: return CALAMITIES->CreateLocationCalamity((unsigned long)i[0], (unsigned long)i[1], (long)i[3], (long)i[4], (unsigned long)i[2]) ? 1 : 0;
-    case EeFixtureOp::FxCastGlobal: return CALAMITIES->CreateGlobalCalamity((unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCastAtUnit: return ee_gamecpp_calamity_create(CALAMITIES, 2, (unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[3], 0, 0, (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCastAtLocation: return ee_gamecpp_calamity_create(CALAMITIES, 1, (unsigned long)i[0], (unsigned long)i[1], 0, (long)i[3], (long)i[4], (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCastGlobal: return ee_gamecpp_calamity_create(CALAMITIES, 0, (unsigned long)i[0], (unsigned long)i[1], 0, 0, 0, (unsigned long)i[2]) ? 1 : 0;
     case EeFixtureOp::FxCalamityCount: return (int64_t)CALAMITIES->mCalamities.mCount;
     case EeFixtureOp::FxCalamityEnumAt: return (unsigned long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->mClass->mClassEnum;
     case EeFixtureOp::FxCalamityTimeAlive: return (long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->GetTimeAlive();
@@ -601,8 +593,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::LassoSelectInRectangle: RUST->SelectInRectangle(GERectangle(f[0], f[1], f[2], f[3]), 0);
         break;
     case O::QuickSaveNew: return P64(static_cast<EEAction*>(new EESEAQuickSaveLoad(UString(s))));
-    case O::MRecord0: return P64(static_cast<EEMessage*>(new EEMRecord((unsigned char)a[0])));
-    case O::MRecord1: return P64(static_cast<EEMessage*>(new EEMRecord((unsigned char)a[0], {(unsigned long)a[1]})));
     case O::MouseSetPosition: gMouse->mPosition = GE2DPoint(f[0], f[1]);
         break;
     // the world

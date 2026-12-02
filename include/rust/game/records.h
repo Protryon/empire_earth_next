@@ -16,6 +16,7 @@
 #include "lle/GETransformation.h"
 #include "lle/GEQuaternion.h"
 #include "lle/UString.h"
+#include "lle/UWideString.h"
 
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
@@ -25,6 +26,10 @@ static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(
 static_assert(sizeof(GEQuaternion) == sizeof(EeGeQuaternion) && alignof(GEQuaternion) == alignof(EeGeQuaternion), "GEQuaternion is its Rust mirror EeGeQuaternion");
 static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
 static_assert(sizeof(UString) == sizeof(EeUStringObj) && alignof(UString) == alignof(EeUStringObj), "UString is its Rust mirror EeUStringObj");
+static_assert(sizeof(UWideString) == sizeof(EeUWideStringObj) && alignof(UWideString) == alignof(EeUWideStringObj), "UWideString is its Rust mirror EeUWideStringObj");
+
+/// The C++ main panel group (`class EEUIFMGMainGroup`, ee/EEUIFMGMainGroup.h), opaque here.
+struct EEUIFMGMainGroup;
 
 /// A paint action's record (opaque to C++; the action's record holds it: `game_actions.rs`).
 struct EeScreensSeaPaint;
@@ -723,7 +728,7 @@ struct EeRtsMouseFields {
 /// `EEUIFMainGame`'s C++ objects (ee/EEUIFMainGame.h; UI lane round 15), as untyped pointers the C++ casts at
 /// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
 /// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity); and its wall and gate
-/// placements (LLE/UI round 4). The panel groups stay the class's (the game's other lanes read them typed).
+/// placements (LLE/UI round 4); the main panel group (game core round 26; the C++ reads it typed).
 struct EeScreensMainFormObjects {
   /// the background 0x64 (Open)
   void *mUnitInfoBackground;
@@ -747,6 +752,9 @@ struct EeScreensMainFormObjects {
   /// `ee_screens_wall_new(false)`, `ee_screens_gate_new(false)`)
   EeScreensBuildWallFields mBuildWall;
   EeScreensBuildGateFields mBuildGate;
+  /// the main panel group (`EEUIFMGMainGroup*`, the C++ class; CreateGroup 0x26522b: the panel groups' first, the
+  /// other five Rust's kinds, panel_groups.rs)
+  EEUIFMGMainGroup *mMainGroup;
 };
 
 /// The improvement button's call record's pointers (the C++ `EEUIBUpgradeCall` derives from it; its held text and
@@ -952,6 +960,25 @@ struct EeGameSaveHeaderFields {
   /// (3)
   unsigned long mNumPlayers;
   unsigned long mChecksum;
+};
+
+/// A game message, `EEMRecord` (ee/EEMessage.h, whose class is a view of this record: no constructor, no
+/// destructor): a Rust allocation since game core round 26. NEMessage's reference count and four header bytes,
+/// EEMessage's selection id and send-when-out flag, the record's members (at a pointer boundary), the type's string
+/// (a `UWideString`: its Rust state's handle) and its list (a Rust byte list, NULL until used). The last
+/// `Dereference` frees it (nemsg.rs `release`, by the kind).
+struct EeGamecppMRecord {
+  unsigned long reference_count;
+  uint8_t message_type;
+  uint8_t for_specific_slot;
+  uint8_t originating_slot;
+  uint8_t reserved;
+  uint8_t fast_selection_id;
+  bool can_send_when_out;
+  /// EE_NETMSG_RECORD_BYTES (as `u64`s: the pointer boundary on every ABI)
+  uint64_t record[8];
+  UWideString string;
+  void *list;
 };
 
 #endif  // EE_RUST_GAME_RECORDS_H

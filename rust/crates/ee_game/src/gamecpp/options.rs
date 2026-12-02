@@ -32,7 +32,7 @@ use crate::app::save_io::{
 use super::global_objects as gobj;
 use super::preferences::set_text;
 use super::wstr::{self, WStr};
-use super::{hp, O, P};
+use super::P;
 
 // ee_app save_io.rs mirrors EESavePrimitive's operations and record (ee_sim units player_save.rs)
 const _: () = assert!(
@@ -70,8 +70,7 @@ fn slot(o: P, i: u32) -> *mut EeAppOptionsPlayerFields {
 /// `EEGetRules().mGameOptions`: gameoptions.yaml's rules (the Rust rules the C++ mirror copies; game core 24, fork
 /// E: were EEGameLog.cpp's `Eo` rule cases).
 pub(crate) fn option_rules() -> &'static ee_data::generated::rules_gen::GameOptionRules {
-    // SAFETY: the game's rules live for the process (EEGetRules' static)
-    unsafe { &(*(hp(O::DxRulesHandle, 0, &[]) as *const ee_data::ffi::EeDataRules)).rules().game_options }
+    &ee_data::ffi::game_rules().game_options
 }
 
 /// `EERuleLong` (ee/EERulesWorld.h): a rule number as an unsigned integer, a constant or a dbworld value.

@@ -6779,28 +6779,6 @@ constexpr static const int32_t EE_UNITS_MAP_SAVE_FIRST_CLIFF = 124;
 /// the region tables made again for `mSize`, then `UpdateCliffs` over the map
 constexpr static const int32_t EE_UNITS_MAP_SAVE_FINISH = 125;
 
-/// The selectors of `ee_units_pg_host_unit` (one unit-side call each).
-constexpr static const int32_t EE_UNITS_PG_SET_GROUP = 0;
-
-constexpr static const int32_t EE_UNITS_PG_GROUP_OF = 1;
-
-constexpr static const int32_t EE_UNITS_PG_KILL = 2;
-
-constexpr static const int32_t EE_UNITS_PG_KILL_UNIT = 3;
-
-constexpr static const int32_t EE_UNITS_PG_REMOVE_GROUP = 4;
-
-constexpr static const int32_t EE_UNITS_PG_FIND_UNIT = 6;
-
-constexpr static const int32_t EE_UNITS_PG_SELECT = 7;
-
-constexpr static const int32_t EE_UNITS_PG_SELECT_FLAG = 8;
-
-/// The selectors of `ee_units_pg_host_write`
-constexpr static const int32_t EE_UNITS_PG_WRITE_U32 = 0;
-
-constexpr static const int32_t EE_UNITS_PG_WRITE_BOOL = 1;
-
 /// The members' operations of [`run`].
 constexpr static const int32_t EE_UNITS_PG_OP_NEW_ID = 0;
 
@@ -17098,8 +17076,11 @@ void ee_units_ag_sweep();
 /// `unit` is a live `EEComplexUnit`, on the simulation thread.
 void ee_units_cu_ai_step(void *unit);
 
-/// A new, empty air traffic control; `f` is the C++ host all controls call (the first one given is kept).
+/// A new, empty air traffic control; `f` is the host all controls call (the first one given is kept).
 EeUnitsAtc *ee_units_atc_new(EeUnitsAtcFn f);
+
+/// A new, empty air traffic control over the game's host (`EEPlayer::Reset`'s four).
+EeUnitsAtc *ee_units_atc_new_game();
 
 /// The destructor's body over the registered host (every queued plane and airport released), then the state
 /// freed. Null does nothing.
@@ -18743,22 +18724,6 @@ void ee_units_order_log(uint64_t player,
                         uint32_t time,
                         uint8_t select);
 
-extern float ee_units_pg_host_distance(uint64_t unit, int32_t x, int32_t y);
-
-extern uint8_t ee_units_pg_host_tile_has(float x, float y, uint64_t probe);
-
-extern uint64_t ee_units_pg_host_create_point(float x, float y, uint32_t player);
-
-extern uint64_t ee_units_pg_host_unit(int32_t which, uint64_t unit, uint64_t other);
-
-extern uint8_t ee_units_pg_host_live_state(uint32_t major, uint32_t minor);
-
-extern int32_t ee_units_pg_host_write(uint64_t file, int32_t which, uint32_t value);
-
-extern int32_t ee_units_pg_host_read_u32(uint64_t file, unsigned long *value);
-
-extern int32_t ee_units_pg_host_read_bool(uint64_t file, bool *value);
-
 /// `SetPatrolPoints`'s tiles (`inPoints`, U2DPoint<long> pairs) for the group of player `player`.
 ///
 /// # Safety
@@ -19614,8 +19579,6 @@ extern void ee_units_pm_host_set_location(uint64_t obj, const float *m);
 
 extern void ee_units_pm_host_set_location_point(uint64_t obj, float x, float y, float z);
 
-extern void ee_units_pm_host_set_location_xy(uint64_t obj, float x, float y);
-
 extern void ee_units_pm_host_update_tile(uint64_t obj, float *m, long *tile);
 
 extern void ee_units_pm_host_set_scale(uint64_t obj, float s);
@@ -19624,45 +19587,11 @@ extern int32_t ee_units_pm_host_model_parts(uint64_t obj);
 
 extern uint32_t ee_units_pm_host_frame_time(uint64_t obj, uint32_t animation);
 
-extern uint64_t ee_units_pm_host_tile_of(uint64_t obj);
-
-extern uint8_t ee_units_pm_host_flies_over(uint64_t unit);
-
-extern uint8_t ee_units_pm_host_has_arrived(uint64_t obj, float distance);
-
 extern uint8_t ee_units_pm_host_is_swimming(uint64_t obj);
-
-extern void ee_units_pm_host_place_on_ground(uint64_t obj, float x, float y, float z);
-
-extern float ee_units_pm_host_height_at(uint64_t obj, float x, float y, float z);
-
-extern void ee_units_pm_host_set_animation(uint64_t obj, int32_t a, int32_t b, uint8_t paused);
-
-extern void ee_units_pm_host_set_blocking_unit(uint64_t obj, uint64_t blocker);
-
-extern void ee_units_pm_host_clear_goal_queue(uint64_t obj);
-
-extern void ee_units_pm_host_start_action(uint64_t obj, int32_t action);
-
-extern void ee_units_pm_host_action_changed(uint64_t obj);
-
-extern uint8_t ee_units_pm_host_can_stand_on(uint64_t obj, int32_t x, int32_t y);
-
-extern uint8_t ee_units_pm_host_friendly(uint64_t obj, uint64_t other);
 
 extern uint8_t ee_units_pm_host_trample_damage(uint64_t obj, uint64_t other, long *amount);
 
-extern void ee_units_pm_host_take_hit(uint64_t obj, uint64_t attacker, long amount);
-
-extern uint64_t ee_units_pm_host_tile(int32_t x, int32_t y);
-
 extern uint8_t ee_units_pm_host_is_edge_tile(int32_t x, int32_t y);
-
-extern uint8_t ee_units_pm_host_can_move_on_terrain(uint64_t obj, int32_t terrain);
-
-extern uint8_t ee_units_pm_host_passable_by(uint64_t unit, uint64_t obj);
-
-extern uint8_t ee_units_pm_host_unbuilt_land_building(uint64_t unit);
 
 extern void ee_units_pm_host_ground_point(float x, float y, float z, float *out);
 
@@ -19674,11 +19603,7 @@ extern uint64_t ee_units_pm_host_carrier(int32_t which,
                                          float *m,
                                          float *out);
 
-extern void ee_units_pm_host_route_dock_waypoint(uint64_t obj);
-
 extern uint64_t ee_units_pm_host_goal(int32_t which, uint64_t goal, float *out);
-
-extern void ee_units_pm_host_path_start(uint64_t obj, float *out, float *length);
 
 extern uint8_t ee_units_pm_host_is_gate_class(uint64_t obj);
 
@@ -19692,11 +19617,7 @@ extern uint64_t ee_units_pm_host_gate_link(int32_t which, uint64_t obj);
 
 extern float ee_units_pm_host_launch_speed(uint64_t obj, uint8_t launcher);
 
-extern void ee_units_pm_host_set_velocity(uint64_t obj, float v);
-
 extern void ee_units_pm_host_drop_target(uint64_t obj, float *out);
-
-extern uint32_t ee_units_pm_host_blocking_id(uint64_t obj);
 
 /// `RTSPlayer::Load`: the record `rec` (the player's `EeUnitsRtsPlayerFields` base) and its parts over `file`; a
 /// unit's load through `f` on `ctx` (`EEPlayerUnitOperation`).
@@ -20564,13 +20485,6 @@ int32_t ee_units_unit_save(void *ctx,
                            const EeUnitsUnitFields *unit,
                            const EeUnitsComplexUnitFields *complex,
                            const EeUnitsUnitSaveIn *inp);
-
-extern int64_t ee_units_sweep_host(int32_t op,
-                                   uint64_t a,
-                                   uint64_t b,
-                                   int64_t c,
-                                   int64_t d,
-                                   float *f);
 
 /// `EEPhysicsUnitSweep(call)` (EESim.cpp's every five game minutes).
 void ee_units_unit_sweep(int64_t call);

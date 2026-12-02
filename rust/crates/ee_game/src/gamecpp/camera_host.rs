@@ -43,7 +43,7 @@ pub extern "C" fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_vo
     } else {
         let x = (crate::gamecpp::records::rts(u).mTileX as i64) as c_long as f32 + 0.5;
         let y = 0.5 + (crate::gamecpp::records::rts(u).mTileY as i64) as c_long as f32;
-        let z = hd(O::MeshZ, 0, &[], &[x, y]) + 0.3;
+        let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32 + 0.3;
         // SAFETY: the caller's GE3DPoint
         unsafe { *(out as *mut Ge3DPoint) = Ge3DPoint::new(x, y, z) };
     }

@@ -28,8 +28,7 @@ public:
         ee_contagion_manager_assign(this->mRust, inOther.mRust);
         return *this;
     }
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
+    // (Load, Save: ee_contagion_manager_load, _save over mRust)
     // the loaded helpers' calamities by index (helpers whose calamity is gone are destroyed)
     long RestorePointers(std::vector<EECalamity*>& inCalamities) { return ee_contagion_manager_restore(this->mRust, reinterpret_cast<const uint64_t*>(inCalamities.data()), inCalamities.size()); }
     // (CreateContagionHelper, DestroyContagionHelper, GetContagionHelper: ee_contagion_manager_create, _destroy,
