@@ -35,7 +35,7 @@ pub fn point_cmp(a: EePoint, b: EePoint) -> Ordering {
 
 /// `std::binary_search` of a point in a vector sorted by `operator<`.
 pub fn contains_point(sorted: &[EePoint], p: EePoint) -> bool {
-    sorted.binary_search_by(|&q| point_cmp(q, p)).is_ok()
+    crate::order::search_by(sorted, |&q| point_cmp(q, p)).is_ok()
 }
 
 /// `std::sort` then `std::unique` + `erase`.

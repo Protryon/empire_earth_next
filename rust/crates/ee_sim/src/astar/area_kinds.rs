@@ -111,9 +111,9 @@ impl EeAStarPathAreaRecord {
     pub fn add_sector_id(&mut self, id: u16) {
         // SAFETY: made by init
         let list = unsafe { &mut (*self.sector_ids).0 };
-        if list.binary_search(&id).is_err() {
+        if crate::order::search(list, &id).is_err() {
             list.push(id);
-            list.sort_unstable();
+            list.sort();
         }
     }
 }

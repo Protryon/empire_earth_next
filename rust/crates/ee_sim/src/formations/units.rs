@@ -268,7 +268,7 @@ mod tests {
             let slots = place(kind, 0.5, &frame(), &radii, &|j, k| j == k).unwrap();
             assert_eq!(slots.len(), radii.len(), "type {kind}");
             let mut seen: Vec<u32> = slots.iter().map(|s| s.unit).collect();
-            seen.sort_unstable();
+            seen.sort();
             assert_eq!(seen, [0, 1, 2, 3, 4], "type {kind}");
         }
     }

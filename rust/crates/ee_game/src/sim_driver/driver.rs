@@ -495,9 +495,27 @@ impl Driver {
         format!("data\\Saved Games\\{name}{}", self.game.extension(0))
     }
 
-    /// --dump-tick: the state dumps after the first physics tick at or after their game ms.
+    /// --assert-finite, or a debug build (MODERNIZATION_PLAN G3).
+    fn assert_finite(&self) -> bool {
+        self.process.assert_finite || cfg!(debug_assertions)
+    }
+
+    /// --dump-tick: the state dumps after the first physics tick at or after their game ms; --assert-finite's check.
     pub fn tick_dump(&self) {
         let ms = self.game.physics().game_ms;
+        if self.assert_finite() {
+            static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+            if FIRST.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                self.note(&format!("FINITE checking every physics tick from game ms {ms}"));
+            }
+            if let Some(what) = self.game.first_non_finite() {
+                let p = self.game.physics();
+                let text = format!("EE-SIM FINITE: a non-finite sim value after PT {} (game ms {ms}): {what}", p.pt);
+                eprintln!("{text}");
+                self.note(&text);
+                panic!("{text}");
+            }
+        }
         loop {
             let path = {
                 let mut ticks = lock(&self.ticks);
@@ -1481,7 +1499,7 @@ impl Driver {
         if o.effect_sweep || o.group_sweep {
             self.game.sweep(EE_SIM_DRIVER_SWEEP_HOLD, 1); // only the end sweep records (FinishGame)
         }
-        if !self.process.tick_dumps.is_empty() {
+        if !self.process.tick_dumps.is_empty() || self.assert_finite() {
             self.game.tick_hook();
         }
         if let Some((ms, path)) = &self.process.rng_trace {
