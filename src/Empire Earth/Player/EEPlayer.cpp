@@ -5,7 +5,6 @@
 #include <windows.h>
 #include "rust/sim/cp.h"
 #include "rust/game/gamecpp.h"
-#include "platform/PlatSim.h"
 
 #include "lle/LowLevelEngine.h"
 #include "lle/GESurface.h"
@@ -45,9 +44,6 @@
 
 // TEST ONLY: the player capture (tools/sim_capture.py): PLST, each player's state at every UpdatePlayer (ee_sim app
 // player_capture.rs); PLEC, the economy and improvement decisions (ee_units player_econ.rs)
-
-// the decisions' record measures a reason text (ee_units player_econ.rs)
-extern "C" uint32_t ee_units_player_wide_length(const void* inText) { return static_cast<const UWideString*>(inText)->GetLength(); }
 
 // a unit as the Rust player's operations take it: its RTSUnit address (0: none)
 static int64_t EEPlayerUnitArg(RTSUnit* inUnit)
@@ -149,8 +145,6 @@ extern "C" int64_t ee_plcpp_host(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* 
         return 0;
     case EE_UNITS_PLAYER_X_MINIMAP: return gMiniMap != NULL;
     case EE_UNITS_PLAYER_X_MINIMAP_REDRAW: ee_gamecpp_minimap_redraw(gMiniMap);
-        return 0;
-    case EE_UNITS_PLAYER_X_STRING: gResource->GetString((long)a[0], *reinterpret_cast<UWideString*>(a[1]));
         return 0;
     // the world lane, round 2: the compound operations' statements (ee_units player_split_more.rs)
     case EE_UNITS_PLAYER_X_UP_TOTAL: return EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mImprovement.mTotalCost;
@@ -332,8 +326,6 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     EEMedia* theMedia = reinterpret_cast<EEMedia*>(static_cast<uintptr_t>(inA));
     std::vector<EEPUnitSwap>* theSwaps = static_cast<std::vector<EEPUnitSwap>*>(inSwaps);
     switch (inOp) {
-    case EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL: gWorld.mExecutingLocalSelection = inB != 0;
-        return 0;
     case EE_UNITS_PLAYER_BODY_EXECUTE: reinterpret_cast<NEMessage*>(static_cast<uintptr_t>(inA))->Execute();
         return 0;
     case EE_UNITS_PLAYER_BODY_ATC_REPLACE: EEATCReplaceUnits(thePlayer->mAirTraffic[inB], *theSwaps);
@@ -362,17 +354,12 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_TECH_CHECKSUM:   // every tech's and epoch's researched/obsolete state, weighted by position (ee_tech tree_checksum)
         reinterpret_cast<ESChecksum*>(static_cast<uintptr_t>(inA))->AddChecksum("EETechTree", (unsigned long)(uint32_t)thePlayer->mTechnologies->Walk(EeTechTreeOp::Checksum));
         return 0;
-    case EE_UNITS_PLAYER_BODY_ADD_CHECKSUM: reinterpret_cast<ESChecksum*>(static_cast<uintptr_t>(inA))->AddChecksum(UString("EEPlayer"), (unsigned long)inB);
-        return 0;
     case EE_UNITS_PLAYER_BODY_ANIMAL_OF_TYPE: return (int64_t)(uintptr_t)EEAnimal::Find((long)inB);
     case EE_UNITS_PLAYER_BODY_ANIMAL_ID: return reinterpret_cast<EEAnimal*>(static_cast<uintptr_t>(inA))->mAnimalID;
     case EE_UNITS_PLAYER_BODY_HERDS_PUSH: reinterpret_cast<std::vector<EEHerd*>*>(static_cast<uintptr_t>(inA))->push_back(reinterpret_cast<EEHerd*>(inB));
         return 0;
     case EE_UNITS_PLAYER_BODY_GOAL_QUEUES: return (int64_t)theComplex->GetNumGoalQueues();
     case EE_UNITS_PLAYER_BODY_GOALS0_SIZE: return (int64_t)theComplex->mGoalQueues[0].mGoals.size();
-    case EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT: return gPlatSimNoHumanDefeat;
-    case EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT: gPlatSimNoHumanDefeatHits++;
-        return 0;
     case EE_UNITS_PLAYER_BODY_CHAT_RESULT: gUserInterface->AddChatLogEntry(GEColor(1.0f, 1.0f, 1.0f), EEPlayerPtr<const char>(inA), EEPlayerPtr<const char>(inB), gWorldTable.GetLongValue(kWorldChatLogDisplayTime) * 2, 0);
         return 0;
     // ReloadTechTree's (player_rest.rs)
@@ -404,8 +391,6 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
 // The shims units.rs calls (UnitsCpp: the player's side)
 extern "C" {
 long ee_rtspcpp_save_unit(RTSPlayer* inPlayer, RTSUnit* inUnit, unsigned long inMajor, unsigned long inMinor, FSFile* inFile) { return ee_units_player_unit(EEPlayerSaveContext{inPlayer, inFile, inMajor, inMinor, inUnit, NULL}.Self(), &EEPlayerUnitOperation, inPlayer, true, (uint32_t)inMajor, (uint32_t)inMinor); }
-void ee_rtspcpp_name_checksum(RTSPlayer* inPlayer, ESChecksum* ioChecksum) { inPlayer->mName.GetChecksum(*ioChecksum); }
-void ee_rtspcpp_checksum_add(ESChecksum* ioChecksum, const char* inName, unsigned long inValue) { ioChecksum->AddChecksum(inName, inValue); }
 }
 
 // ---- EEPPlayerEventList (EEPPlayerEventList.cpp, vtable 0x442b54)

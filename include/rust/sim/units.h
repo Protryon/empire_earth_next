@@ -19023,8 +19023,6 @@ void ee_units_player_diplomacy(const EeUnitsPlayerRefs *refs,
                                unsigned long stance,
                                bool flag);
 
-extern uint32_t ee_units_player_wide_length(const void *text);
-
 /// The member `kind` (`EE_UNITS_ECON_*`) of the player of `refs` with its arguments (see [`decide`]).
 ///
 /// # Safety

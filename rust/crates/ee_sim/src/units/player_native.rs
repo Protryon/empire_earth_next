@@ -8,8 +8,9 @@
 
 use crate::units::player_body::*;
 use crate::units::player_rest::{
-    EE_UNITS_PLAYER_BODY_ATC_UPDATE, EE_UNITS_PLAYER_BODY_CLOAKED, EE_UNITS_PLAYER_BODY_DETACHED,
-    EE_UNITS_PLAYER_BODY_GAME_TIME, EE_UNITS_PLAYER_BODY_SET_CLOAKED, EE_UNITS_PLAYER_BODY_SET_DETACHED,
+    EE_UNITS_PLAYER_BODY_ADD_CHECKSUM, EE_UNITS_PLAYER_BODY_ATC_UPDATE, EE_UNITS_PLAYER_BODY_CLOAKED, EE_UNITS_PLAYER_BODY_DETACHED,
+    EE_UNITS_PLAYER_BODY_GAME_TIME, EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT, EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT,
+    EE_UNITS_PLAYER_BODY_SET_CLOAKED, EE_UNITS_PLAYER_BODY_SET_DETACHED,
     EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, EE_UNITS_PLAYER_BODY_TECH_LOAD, EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE,
     EE_UNITS_PLAYER_BODY_TECH_SAVE, EE_UNITS_PLAYER_BODY_TOWN_CONTINENT,
 };
@@ -195,6 +196,26 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             | EE_UNITS_PLAYER_BODY_TECH_LOAD
             | EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE
             | EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED => return body_tech(op, p, a, b, c),
+            // TEST ONLY: the headless simulation's idle local human (platform/PlatSim.h; player/tech round 12: were
+            // EEPlayer.cpp's cases)
+            EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT => return Some(ee_base::plat_core::sim::gPlatSimNoHumanDefeat.get() as i64),
+            EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT => {
+                let hits = &ee_base::plat_core::sim::gPlatSimNoHumanDefeatHits;
+                hits.set(hits.get().wrapping_add(1))
+            }
+            // `gWorld.mExecutingLocalSelection = b != 0` (player/tech round 12: was EEPlayer.cpp's case)
+            EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL => {
+                let l = layout();
+                let w = (l.world_address as usize + l.world_fields as usize) as *mut crate::records::EeWorldFields;
+                (*w).mExecutingLocalSelection = b != 0
+            }
+            // `((ESChecksum*)a)->AddChecksum("EEPlayer", b)` (lle/LowLevelEngine.h: one pointer to its record;
+            // player/tech round 12: was EEPlayer.cpp's case)
+            EE_UNITS_PLAYER_BODY_ADD_CHECKSUM => ee_base::error::checksum::ee_error_checksum_add(
+                *(a as usize as *const *mut ee_base::error::checksum::EeErrorChecksum),
+                c"EEPlayer".as_ptr(),
+                b as c_ulong,
+            ),
             EE_UNITS_PLAYER_BODY_COMPUTER_CLEAR => (*o).mComputerPlayer = ptr(0),
             EE_UNITS_PLAYER_BODY_HUMAN_CLEAR => (*o).mHumanPlayer = ptr(0),
             EE_UNITS_PLAYER_BODY_QUEUED_NEW => (*fields(p)).mQueued = crate::units::player::ee_units_queued_new(),
@@ -942,6 +963,12 @@ unsafe fn body_tech(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     Some(0)
 }
 
+/// `UWideString::operator=(const char*)` on a live C++ string (lle/UWideString.h: one pointer to its Rust record).
+unsafe extern "C" fn assign_wide(target: *mut c_void, text: *const std::ffi::c_char) {
+    // SAFETY: the caller's live string, a C string
+    unsafe { ee_base::ustring::ee_uwstring_assign_text(*(target as *const *mut ee_base::ustring::EeUWideString), text) }
+}
+
 /// The answer of player host operation `op` (`EEPlayerHost`'s) of player `p` that is a call of another of the
 /// player's Rust bodies, or a read of a unit or a unit class (None: the C++ does it).
 ///
@@ -972,6 +999,11 @@ pub unsafe fn player(
             _ if let Some(r) = player_calls(op, p, io) => return Some(r),
             EE_UNITS_PLAYER_NEXT_COMPLEX => {
                 return Some(game::ee_units_player_body(pv, EE_UNITS_PLAYER_DO_NEXT_COMPLEX, a0 as u64, 0, 0, 0.0))
+            }
+            // `gResource->GetString(a[0], *(UWideString*)a[1])` (player/tech round 12: was EEPlayer.cpp's case)
+            EE_UNITS_PLAYER_X_STRING => {
+                ee_base::util::strings::ee_util_resource_string_get(a0 as u16, assign_wide, io.i[1] as usize as *mut c_void);
+                return Some(0);
             }
             EE_UNITS_PLAYER_X_CAMOUFLAGE_ON | EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF => {
                 let on = i64::from(op == EE_UNITS_PLAYER_X_CAMOUFLAGE_ON);

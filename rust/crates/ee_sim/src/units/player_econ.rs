@@ -213,11 +213,6 @@ pub mod game {
     use crate::world::{ClassView, UnitView, WorldRead};
     use std::ffi::c_void;
 
-    extern "C" {
-        // EEPlayer.cpp
-        fn ee_units_player_wide_length(text: *const c_void) -> u32;
-    }
-
     struct GameEcon {
         refs: *const EeUnitsPlayerRefs,
     }
@@ -261,8 +256,8 @@ pub mod game {
             unsafe { UnitView::of(&t, unit) }.and_then(|u| u.class()).map_or(0, |c| c.unit_type() as c_ulong as i64)
         }
         fn text_length(&mut self, text: u64) -> i32 {
-            // SAFETY: the decision's live UWideString
-            unsafe { ee_units_player_wide_length(text as *const c_void) as i32 }
+            // SAFETY: the decision's live UWideString (lle/UWideString.h: one pointer to its Rust record)
+            unsafe { ee_base::ustring::ee_uwstring_length(*(text as usize as *const *mut ee_base::ustring::EeUWideString)) as i32 }
         }
         fn player_record(&mut self) -> (i32, [i32; 5], i32) {
             // SAFETY: the decision's live player and its record
