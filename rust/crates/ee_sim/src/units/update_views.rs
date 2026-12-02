@@ -158,7 +158,8 @@ impl UpdateHost for ViewUpdateHost<'_> {
     fn act(&mut self, code: i32, a: i64, b: i64) -> i64 {
         #[cfg(not(test))]
         if code == crate::units::update::EE_UNITS_UPD_PHYSICS_STEP {
-            // `EEUpdateClass(ctx)->mPhysicsModel->Step(unit)` (pm.rs)
+            // `EEUpdateClass(ctx)->mPhysicsModel->Step(unit)` (pm.rs), noted first as the C++ act host noted it
+            crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
             // SAFETY: the update's live class and unit
             unsafe { crate::units::pm::step_of_class(self.host.class, self.unit) };
             return 0;
