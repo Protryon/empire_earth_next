@@ -19619,8 +19619,6 @@ extern float ee_units_pm_host_launch_speed(uint64_t obj, uint8_t launcher);
 
 extern void ee_units_pm_host_drop_target(uint64_t obj, float *out);
 
-extern uint32_t ee_units_pm_host_blocking_id(uint64_t obj);
-
 /// `RTSPlayer::Load`: the record `rec` (the player's `EeUnitsRtsPlayerFields` base) and its parts over `file`; a
 /// unit's load through `f` on `ctx` (`EEPlayerUnitOperation`).
 ///
