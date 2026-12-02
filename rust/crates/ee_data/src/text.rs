@@ -114,8 +114,6 @@ pub fn parse_yaml_shared(src: &Rc<[u8]>) -> Res<Node> {
 
 // ------------------------------------------------------------------------------------------------- CSV
 
-const BOM: &[u8] = b"\xEF\xBB\xBF";
-
 pub struct Csv {
     pub directives: BTreeMap<Vec<u8>, Vec<u8>>,
     pub header: Vec<Bytes>,
@@ -127,13 +125,42 @@ pub fn parse_csv(text: &[u8]) -> Res<Csv> {
     parse_csv_shared(&Rc::from(text))
 }
 
-/// A CSV text -> its cells, slices of `src` (a quoted cell with a doubled quote is the only copy).
+/// A record's quoting as RFC 4180 has it (the `csv` crate reads past these): a quoted field closes, and only a
+/// comma or the line's end follows its closing quote. `raw` is the record's text; its errors are "what".
+fn check_quoting(raw: &[u8]) -> Result<(), &'static str> {
+    let mut i = 0;
+    let mut field_start = true;
+    while i < raw.len() {
+        if field_start && raw[i] == b'"' {
+            i += 1;
+            loop {
+                match raw.get(i) {
+                    None => return Err("unterminated quoted field"),
+                    Some(b'"') if raw.get(i + 1) == Some(&b'"') => i += 2,
+                    Some(b'"') => break,
+                    Some(_) => i += 1,
+                }
+            }
+            i += 1;
+            if !matches!(raw.get(i), None | Some(b',' | b'\r' | b'\n')) {
+                return Err("text after a closing quote");
+            }
+            continue;
+        }
+        field_start = raw[i] == b',';
+        i += 1;
+    }
+    Ok(())
+}
+
+/// A CSV text -> its cells: `#name value` directive lines (and `# ` comments, blank lines) before the header, then
+/// RFC 4180 records (the `csv` crate; a quote inside an unquoted field is a character). The cells of a table share
+/// one buffer.
 pub fn parse_csv_shared(src: &Rc<[u8]>) -> Res<Csv> {
     let text: &[u8] = src;
     let mut directives = BTreeMap::new();
-    let mut p = if text.starts_with(BOM) { 3 } else { 0 };
+    let mut p = if text.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 };
     let mut no = 0i64;
-    // directives and blank lines before the header
     while p < text.len() {
         let e = find(&text[p..], b'\n').map_or(text.len(), |x| x + p);
         let s = rtrim(&text[p..e], b"\r");
@@ -153,109 +180,60 @@ pub fn parse_csv_shared(src: &Rc<[u8]>) -> Res<Csv> {
         }
         p = e + 1;
     }
-    // RFC 4180 records (as Python's csv module reads them: a quote inside an unquoted field is a character)
-    let mut rows: Vec<Vec<Bytes>> = Vec::new();
-    let mut starts: Vec<i64> = Vec::new();
-    let mut line = no + 1;
-    let mut width = 0;
-    while p < text.len() {
-        let start = line;
-        let mut row: Vec<Bytes> = Vec::with_capacity(width);
-        let mut any = false;
-        loop {
-            let cell: Bytes;
-            if p < text.len() && text[p] == b'"' {
-                any = true;
-                p += 1;
-                let cell_start = p;
-                let mut owned: Option<Vec<u8>> = None; // after a doubled quote
-                loop {
-                    if p >= text.len() {
-                        fail!("CSV: unterminated quoted field");
-                    }
-                    if text[p] == b'"' {
-                        if p + 1 < text.len() && text[p + 1] == b'"' {
-                            owned.get_or_insert_with(|| text[cell_start..p].to_vec()).push(b'"');
-                            p += 2;
-                            continue;
-                        }
-                        p += 1;
-                        break;
-                    }
-                    if text[p] == b'\n' {
-                        line += 1;
-                    }
-                    if let Some(o) = owned.as_mut() {
-                        o.push(text[p]);
-                    }
-                    p += 1;
-                }
-                cell = match owned {
-                    Some(o) => Bytes::from(o),
-                    None => Bytes::slice(src, cell_start, p - 1),
-                };
-                if p < text.len()
-                    && text[p] != b','
-                    && text[p] != b'\n'
-                    && !(text[p] == b'\r' && p + 1 < text.len() && text[p + 1] == b'\n')
-                    && text[p] != b'\r'
-                {
-                    fail!("CSV: text after a closing quote");
-                }
-            } else {
-                let cell_start = p;
-                while p < text.len()
-                    && text[p] != b','
-                    && text[p] != b'\n'
-                    && !(text[p] == b'\r' && (p + 1 >= text.len() || text[p + 1] == b'\n'))
-                {
-                    p += 1;
-                    any = true;
-                }
-                cell = Bytes::slice(src, cell_start, p);
-            }
-            row.push(cell);
-            if p < text.len() && text[p] == b',' {
-                p += 1;
-                any = true;
-                continue;
-            }
-            if p < text.len() && text[p] == b'\r' {
-                p += 1;
-            }
-            if p < text.len() && text[p] == b'\n' {
-                p += 1;
-                line += 1;
-            }
+    let body = &text[p.min(text.len())..];
+    let mut reader = csv::ReaderBuilder::new().has_headers(false).flexible(true).from_reader(body);
+    let mut record = csv::ByteRecord::new();
+    let mut cells: Vec<u8> = Vec::with_capacity(body.len());
+    let mut ranges: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut lines: Vec<i64> = Vec::new();
+    // the line a record starts on, counted here: the crate's record position is where it began to read (before
+    // the previous line's end and any blank lines), and its line count takes a CR LF for two
+    let (mut counted, mut line) = (0usize, no + 1);
+    loop {
+        let mut at = reader.position().byte() as usize;
+        let more = reader.read_byte_record(&mut record).map_err(|e| Failure::new(msg!("CSV: ", e.to_string())))?;
+        if !more {
             break;
         }
-        if any {
-            width = row.len();
-            rows.push(row);
-            starts.push(start);
+        let end = reader.position().byte() as usize;
+        while at < end && matches!(body[at], b'\r' | b'\n') {
+            at += 1;
         }
+        line += body[counted..at].iter().filter(|&&c| c == b'\n').count() as i64;
+        counted = at;
+        if let Err(what) = check_quoting(&body[at..end]) {
+            fail!("line ", line, ": ", what);
+        }
+        ranges.push(
+            record
+                .iter()
+                .map(|f| {
+                    cells.extend_from_slice(f);
+                    (cells.len() - f.len(), cells.len())
+                })
+                .collect(),
+        );
+        lines.push(line);
     }
-    if rows.is_empty() {
+    if ranges.is_empty() {
         fail!("CSV: no header row");
     }
-    let header = std::mem::take(&mut rows[0]);
+    let cells: Rc<[u8]> = Rc::from(cells);
+    let to_bytes = |r: &[(usize, usize)]| r.iter().map(|&(a, b)| Bytes::slice(&cells, a, b)).collect::<Vec<Bytes>>();
+    let header = to_bytes(&ranges[0]);
     for i in 0..header.len() {
-        for j in 0..i {
-            if header[i] == header[j] {
-                fail!("CSV: duplicate column names");
-            }
+        if header[..i].contains(&header[i]) {
+            fail!("line ", lines[0], ": duplicate column names");
         }
     }
-    let mut out_rows = Vec::with_capacity(rows.len() - 1);
-    let mut row_lines = Vec::with_capacity(rows.len() - 1);
-    for i in 1..rows.len() {
-        if rows[i].len() != header.len() {
-            fail!("line ", starts[i], ": ", rows[i].len(), " cells, the header has ", header.len());
+    let mut rows = Vec::with_capacity(ranges.len() - 1);
+    for (r, &line) in ranges[1..].iter().zip(&lines[1..]) {
+        if r.len() != header.len() {
+            fail!("line ", line, ": ", r.len(), " cells, the header has ", header.len());
         }
-        out_rows.push(std::mem::take(&mut rows[i]));
-        row_lines.push(starts[i]);
+        rows.push(to_bytes(r));
     }
-    Ok(Csv { directives, header, rows: out_rows, row_lines })
+    Ok(Csv { directives, header, rows, row_lines: lines[1..].to_vec() })
 }
 
 fn hex_digit(c: u8) -> i32 {
@@ -790,24 +768,33 @@ b: 'it''s'
         let c = parse_csv(b"#eedata t\n#format 3\n\nid,x\na,\"1,5\"\n,\"q\"\"r\"\n").unwrap();
         assert_eq!(c.directives.get(&b"eedata"[..]).map(Vec::as_slice), Some(&b"t"[..]));
         assert_eq!(c.header, vec![b"id".to_vec(), b"x".to_vec()]);
-        assert_eq!(c.rows[0], vec![b"a".to_vec(), b"1,5".to_vec()]);
-        assert_eq!(c.rows[1], vec![b"".to_vec(), b"q\"r".to_vec()]);
+        assert_eq!(c.rows.len(), 2);
+        assert_eq!(c.rows[0][1], b"1,5".to_vec());
+        assert_eq!(c.rows[1][1], b"q\"r".to_vec());
         assert_eq!(c.row_lines, vec![5, 6]);
+        // a quoted cell over two lines; a quote inside an unquoted cell is a character
+        let c = parse_csv(b"a,b\n\"x\ny\",1\"2\nz,w\n").unwrap();
+        assert_eq!(c.rows[0], vec![b"x\ny".to_vec(), b"1\"2".to_vec()]);
+        assert_eq!(c.row_lines, vec![2, 4]);
     }
 
     #[test]
     fn csv_crlf_and_blank_lines_are_skipped() {
         let c = parse_csv(b"id,x\r\n\r\na,1\r\n").unwrap();
         assert_eq!(c.rows.len(), 1);
-        assert_eq!(c.rows[0][1], b"1");
+        assert_eq!(c.row_lines, vec![3]);
+        assert_eq!(c.rows[0][1], b"1".to_vec());
     }
 
     #[test]
     fn csv_errors() {
         assert_eq!(parse_csv(b"").err().unwrap().text, b"CSV: no header row".to_vec());
-        assert_eq!(parse_csv(b"a,a\n").err().unwrap().text, b"CSV: duplicate column names".to_vec());
+        assert_eq!(parse_csv(b"#d 1\na,a\n").err().unwrap().text, b"line 2: duplicate column names".to_vec());
         assert_eq!(parse_csv(b"a,b\n1\n").err().unwrap().text, b"line 2: 1 cells, the header has 2".to_vec());
-        assert_eq!(parse_csv(b"a\n\"x").err().unwrap().text, b"CSV: unterminated quoted field".to_vec());
+        assert_eq!(parse_csv(b"a,b\n1,2,3\n").err().unwrap().text, b"line 2: 3 cells, the header has 2".to_vec());
+        assert_eq!(parse_csv(b"a\n1\n\"x").err().unwrap().text, b"line 3: unterminated quoted field".to_vec());
+        assert_eq!(parse_csv(b"a,b\n\"x\"y,1\n").err().unwrap().text, b"line 2: text after a closing quote".to_vec());
+        assert_eq!(parse_csv(b"a,b\n1,\"x\" \n").err().unwrap().text, b"line 2: text after a closing quote".to_vec());
         assert_eq!(parse_csv(b"#x 1\n#x 2\na\n").err().unwrap().text, b"line 2: directive #x twice".to_vec());
     }
 
