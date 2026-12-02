@@ -250,6 +250,7 @@ pub mod entry {
         }
     }
     /// `EELobbyLockFrame`: the lobby's composited frame (false while it is not shown or has none yet).
+    #[allow(clippy::not_unsafe_ptr_arg_deref)] // the renderer's frame (graphics.rs's shim)
     pub fn lobby_lock_frame(f: *mut crate::rts::graphics::EeRtsLobbyFrame) -> bool {
         let Some(m) = root().filter(|_| lobby_shown()) else { return false };
         // SAFETY: the live root's manager (the lock held); the caller's frame
