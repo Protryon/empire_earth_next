@@ -486,3 +486,16 @@ message cases, the event-list host, `ee_cp_player_host`, the tech tree op chain 
 header's options and media copies, the data path, the UI calls and the game state lock; fork A's unapplied
 game-speed/sprintf edit (about -15). The civ builder's `std::vector<EECivUpgrade>` as a Rust list frees most of its
 remaining shims.
+
+**Resume (2026-12-01, after the lead stopped):** origin/rust 57c1cc8c0 merged (resurrect check PASS), then two more
+commits: EESaveLoad.cpp 214 -> 184 (target under 200: met) and EEPlayer.cpp 583 -> 568.
+- The saved-game players check (`ee_gamecpp_ps_check_saved_options`) works on Rust lists: the saved and lobby names are
+  `Vec<Vec<u8>>` read from the slots' `mName` (the member after `EeAppOptionsPlayerFields`, a static_assert in
+  EESaveLoad.cpp), the messages are `c_format` texts, and the lobby's missing list (`kScratchLLMissing`, a C++
+  `std::vector<UWideString>` scratch) is a Rust static: the eight PsWStrs cases, the three PsSprintf cases and
+  EEScreens.cpp's three missing-list shims are gone. The world's game speed is read from the RTS world record
+  (EEPWorldOpF gone; EEGraphics.cpp's chain defaults to EECore9OpD7F).
+- Player host cases answered in Rust: the headless defeat flags (gPlatSim, ee_base), the local selection flag (the
+  world record), the "EEPlayer" checksum, the X_STRING resource string; the shims ee_units_player_wide_length,
+  ee_rtspcpp_name_checksum and ee_rtspcpp_checksum_add deleted (their Rust callers read the records).
+- Against origin/rust 57c1cc8c0: cpp_lines -636, logic -135.

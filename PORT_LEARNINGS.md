@@ -45481,3 +45481,15 @@ Each fork ran its own builds, rust gate, won_host_coverage, the wontest programs
 ### Checks
 See docs/progress/player.md "Round 12" and the report; each fork ran both builds, the oracle, the saveload matrix and
 the rust gate; forks B and C ran sim_editor (both modes), fork C scenario_check.
+
+## Player/tech round 12 (resume): a C++ scratch vector read by two sides becomes a Rust static
+
+- The lobby's missing-players list was a `std::vector<UWideString>` scratch filled by Rust (through eight vector ops)
+  and read by three EEScreens.cpp shims. When every reader and writer is Rust, the list is a `Mutex<Vec<Vec<u8>>>`
+  static next to the function that fills it, and the screens' `Cpp` methods bind to Rust functions: the vector ops,
+  the shims and the scratch slot all go at once.
+- A member after a record in a class without a head entry (`EEGameOptionsPlayer::mName` after
+  `EeAppOptionsPlayerFields`): the Rust offset is the record's size rounded to pointer alignment, pinned by a C++
+  static_assert in the file that dropped the accessor.
+- A background build started before further edits links a mix: an unresolved-symbol failure right after deleting
+  shims may be the race, not the change. Rebuild before debugging.
