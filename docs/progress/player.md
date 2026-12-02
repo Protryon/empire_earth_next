@@ -499,3 +499,8 @@ commits: EESaveLoad.cpp 214 -> 184 (target under 200: met) and EEPlayer.cpp 583 
   world record), the "EEPlayer" checksum, the X_STRING resource string; the shims ee_units_player_wide_length,
   ee_rtspcpp_name_checksum and ee_rtspcpp_checksum_add deleted (their Rust callers read the records).
 - Against origin/rust 57c1cc8c0: cpp_lines -636, logic -135.
+- Merges after that: 191a299a7 (LLE/UI 11; its game_cpp.rs had become LF, so the conflict was a whole file: resolved by
+  a three-way merge with the line endings normalized, which a first take-theirs had missed, dropping fork C's civ
+  builder bindings until the link caught it), 55a126e15, 435034e70 (game core 26: EEPlayer.cpp LF the same way,
+  EESaveLoad.cpp's calamity cases stay deleted, EEPhysicsSweep.cpp deleted) and c2af0899d (WON 53). The full lane check
+  set passed on the core 26 merge.
