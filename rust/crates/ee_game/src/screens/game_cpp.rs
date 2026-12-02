@@ -221,6 +221,8 @@ macro_rules! shim_call {
 }
 
 #[cfg(not(test))]
+use crate::gamecpp::persist_save;
+#[cfg(not(test))]
 use crate::rts::mouse_pointer;
 #[cfg(not(test))]
 use crate::screens::ae_direct;
@@ -1721,14 +1723,14 @@ shims! {
     fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> i64 = ee_screenscpp_ll_open_check;
     fn ll_check_file() -> usize = es_direct::ll_check_file;
     fn ll_options_from_header(header: usize) = ee_screenscpp_ll_options_from_header;
-    fn ll_missing_clear() = ee_screenscpp_ll_missing_clear;
+    fn ll_missing_clear() = persist_save::ll_missing_clear;
     fn ll_check_start(header: usize) -> bool = ee_screenscpp_ll_check_start;
     fn ll_current_from_game() = ee_screenscpp_ll_current_from_game;
     fn ll_current_load_type(load_type: u32) = ee_screenscpp_ll_current_load_type;
     fn ll_check_load(header: usize) -> bool = ee_screenscpp_ll_check_load;
     fn lobby_missing_clear() = str_direct::lobby_missing_clear;
-    fn ll_missing_count() -> u32 = ee_screenscpp_ll_missing_count;
-    fn lobby_missing_add(index: u32) = ee_screenscpp_lobby_missing_add;
+    fn ll_missing_count() -> u32 = persist_save::ll_missing_count;
+    fn lobby_missing_add(index: u32) = persist_save::lobby_missing_add;
     fn le_map_display(options: usize, out: EeScreensShimOut) = ee_screenscpp_le_map_display;
     // EEScreens.cpp's post-game summary (post_game_calls.rs)
     fn pgs_records() -> u32 = ee_screenscpp_pgs_records;

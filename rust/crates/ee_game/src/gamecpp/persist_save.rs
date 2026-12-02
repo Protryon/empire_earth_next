@@ -628,31 +628,63 @@ fn reload_saved_game(file: P) -> i64 {
     r
 }
 
+/// The problems the lobby's last saved-game check found (the screens' `kScratchLLMissing`, a C++
+/// `std::vector<UWideString>` until player/tech round 12): their texts, in order.
+static MISSING: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
+
+fn missing() -> std::sync::MutexGuard<'static, Vec<Vec<u8>>> {
+    MISSING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `EEScratch<std::vector<UWideString>>(kScratchLLMissing).clear()`.
+pub(crate) fn ll_missing_clear() {
+    missing().clear();
+}
+
+/// `EEScratch<std::vector<UWideString>>(kScratchLLMissing).size()`.
+pub(crate) fn ll_missing_count() -> u32 {
+    missing().len() as u32
+}
+
+/// `EEScratch<UWideString>(kScratchLobbyMissing) += missing[index] + "\n"`.
+pub(crate) fn lobby_missing_add(index: u32) {
+    let mut line = missing()[index as usize].clone();
+    line.extend_from_slice(b"\n\0");
+    let target = crate::screens::str_direct::scratch(crate::screens::scratch::EeScreensScratch::kScratchLobbyMissing);
+    // SAFETY: the slot's live record, a NUL-terminated text
+    unsafe { ee_base::ustring::ee_uwstring_append(target, line.as_ptr() as *const core::ffi::c_char) };
+}
+
+/// A slot's `mName` (`EEGameOptionsPlayer : EeAppOptionsPlayerFields { UWideString mName; }`: the member after the
+/// record, EESaveLoad.cpp's static_assert) as text.
+fn slot_name(options: P, i: i64) -> Vec<u8> {
+    let at = core::mem::size_of::<EeAppOptionsPlayerFields>().next_multiple_of(core::mem::align_of::<usize>());
+    super::wstr::bytes(hp(O::OptPlayer, options, &[i]) + at)
+}
+
 /// `EECheckSavedGameOptions`: a save's players against the lobby (the scenario slots for a multiplayer scenario, else
-/// every lobby player a saved one and all saved humans present); the problems listed; whether there are none.
+/// every lobby player a saved one and all saved humans present); the problems listed (the lobby's missing list);
+/// whether there are none.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_ps_check_saved_options(
     saved: *mut c_void,
     current: *mut c_void,
     mut all_found: bool,
-    missing: *mut c_void,
     count: c_long,
 ) -> bool {
-    let (saved, current, missing) = (saved as P, current as P, missing as P);
-    let humans = owned(O::PsWStrsNew, O::PsWStrsDelete);
-    let computers = owned(O::PsWStrsNew, O::PsWStrsDelete);
-    let lobby = owned(O::PsWStrsNew, O::PsWStrsDelete);
-    let format = owned(O::StrNew, O::StrFree);
-    let message = owned(O::StrNew, O::StrFree);
+    use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
+    let string = |id: i64| crate::screens::game_calls::string(id as u32);
+    let (saved, current) = (saved as P, current as P);
+    let (mut humans, mut computers, mut lobby) = (Vec::new(), Vec::new(), Vec::new());
+    let mut out: Vec<Vec<u8>> = Vec::new();
     let mut open: c_ulong = 0;
     let mut needed: c_ulong = 1;
-    h(O::PsWStrsClear, missing, &[]);
     for i in 0..16i64 {
         let s = slot(saved, i);
         if s.mType == 1 {
-            h(O::PsWStrsPushSlotName, humans.0, &[pa(saved), i]);
+            humans.push(slot_name(saved, i));
         } else if s.mType == 2 {
-            h(O::PsWStrsPushSlotName, computers.0, &[pa(saved), i]);
+            computers.push(slot_name(saved, i));
         } else if s.mType == 0 {
             open += 1;
             if !s.mB36 && i < count as i64 {
@@ -661,49 +693,41 @@ pub extern "C" fn ee_gamecpp_ps_check_saved_options(
         }
         let c = slot(current, i);
         if c.mType == 1 || c.mType == 2 {
-            h(O::PsWStrsPushSlotName, lobby.0, &[pa(current), i]);
+            lobby.push(slot_name(current, i));
         }
     }
-    let n_humans = h(O::PsWStrsCount, humans.0, &[]) as c_ulong;
-    let n_computers = h(O::PsWStrsCount, computers.0, &[]) as c_ulong;
-    let n_lobby = h(O::PsWStrsCount, lobby.0, &[]) as c_ulong;
+    let n_humans = humans.len() as c_ulong;
+    let n_computers = computers.len() as c_ulong;
+    let n_lobby = lobby.len() as c_ulong;
     // SAFETY: the current options' plain members
     let load_type = unsafe { (*crate::gamecpp::records::opt_fields(current)).mLoadType };
-    let push_string = |id: i64| {
-        super::wstr::resource(message.0, id);
-        h(O::PsWStrsPush, missing, &[pa(message.0)]);
-    };
     if load_type == 1 {
         if n_humans != 1 || open != 15 {
-            push_string(PS_IDS_NOT_VALID_MULTIPLAYER_SCENARIO);
+            out.push(string(PS_IDS_NOT_VALID_MULTIPLAYER_SCENARIO));
         }
         if n_lobby > needed {
-            super::wstr::resource(format.0, PS_IDS_TOO_MANY_PLAYERS_TO_PLAY);
-            h(O::PsSprintfNumber, message.0, &[pa(format.0), needed as i64]);
-            h(O::PsWStrsPush, missing, &[pa(message.0)]);
+            out.push(c_format(&string(PS_IDS_TOO_MANY_PLAYERS_TO_PLAY), &[Arg::Number(needed as i64)]));
         }
     } else if n_lobby <= n_humans + n_computers {
         let mut found: c_ulong = 0;
-        for j in 0..n_lobby as i64 {
-            let name = hp(O::PsWStrsAt, lobby.0, &[j]);
-            if h(O::PsWStrsContains, humans.0, &[pa(name)]) != 0 {
+        for name in &lobby {
+            if humans.contains(name) {
                 found += 1;
-            } else if h(O::PsWStrsContains, computers.0, &[pa(name)]) == 0 {
-                super::wstr::resource(format.0, PS_IDS_PLAYER_NOT_IN_SAVED);
-                h(O::PsSprintfText, message.0, &[pa(format.0), pa(name)]);
-                h(O::PsWStrsPush, missing, &[pa(message.0)]);
+            } else if !computers.contains(name) {
+                out.push(c_format(&string(PS_IDS_PLAYER_NOT_IN_SAVED), &[Arg::Text(name)]));
                 all_found = false;
             }
         }
         if all_found == true && found != n_humans {
-            super::wstr::resource(format.0, PS_IDS_SAVED_GAME_REQUIRES_PLAYERS);
-            h(O::PsSprintfTwoNumbers, message.0, &[pa(format.0), n_humans as i64, found as i64]);
-            h(O::PsWStrsPush, missing, &[pa(message.0)]);
+            let numbers = [Arg::Number(n_humans as i64), Arg::Number(found as i64)];
+            out.push(c_format(&string(PS_IDS_SAVED_GAME_REQUIRES_PLAYERS), &numbers));
         }
     } else {
-        push_string(PS_IDS_TOO_MANY_PLAYERS_IN_LOBBY);
+        out.push(string(PS_IDS_TOO_MANY_PLAYERS_IN_LOBBY));
     }
-    h(O::PsWStrsCount, missing, &[]) == 0
+    let none = out.is_empty();
+    *missing() = out;
+    none
 }
 
 fn slot<'a>(options: P, i: i64) -> &'a EeAppOptionsPlayerFields {

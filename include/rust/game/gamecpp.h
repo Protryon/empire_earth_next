@@ -1028,7 +1028,6 @@ enum class EeGameCpp : uint32_t {
   PwCxInitUnit,
   PwUnitCreate,
   PwUnitInit,
-  PwWorldGameSpeed,
   PvAfterLoad,
   PvAfterLoadLast,
   PsNewChecksumChunk,
@@ -1063,17 +1062,6 @@ enum class EeGameCpp : uint32_t {
   PsStSetEnvironmentManager,
   PsDebugCorrupt,
   PsDataPathFind,
-  PsWStrsNew,
-  PsWStrsDelete,
-  PsWStrsClear,
-  PsWStrsPush,
-  PsWStrsPushSlotName,
-  PsWStrsCount,
-  PsWStrsAt,
-  PsWStrsContains,
-  PsSprintfNumber,
-  PsSprintfText,
-  PsSprintfTwoNumbers,
   SsNewRecord0,
   SsNewRemovePlayer,
   SsNewBootClient,
@@ -2928,11 +2916,11 @@ long ee_gamecpp_ps_save_game(const void *name,
                              const void *directory);
 
 /// `EECheckSavedGameOptions`: a save's players against the lobby (the scenario slots for a multiplayer scenario, else
-/// every lobby player a saved one and all saved humans present); the problems listed; whether there are none.
+/// every lobby player a saved one and all saved humans present); the problems listed (the lobby's missing list);
+/// whether there are none.
 bool ee_gamecpp_ps_check_saved_options(void *saved,
                                        void *current,
                                        bool all_found,
-                                       void *missing,
                                        long count);
 
 /// `EEValidateSaveGameFile`: whether a file holds a save this build can load; on failure the error message set (the

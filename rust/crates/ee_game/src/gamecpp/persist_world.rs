@@ -33,7 +33,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use ee_sim::world::view::{ClassView, MapView, WorldRead};
 
 use super::persistent::{after_load, Pf, PF_BEYOND_END, PF_OK};
-use super::{h, hd, hp, pa, ptr, O, P};
+use super::{h, hp, pa, ptr, O, P};
 
 /// `EEPWorldHelper`'s members from `mTimeOfDay` (+0x1c) to `mUsingCarbon` (+0x3b), in the class's order.
 #[repr(C)]
@@ -185,7 +185,7 @@ pub(super) fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void)
     unsafe {
         (*f).mTimeOfDay = crate::gamecpp::records::world(w).mTimeOfDay;
         (*f).mZoom = super::camera_io::zoom();
-        (*f).mGameSpeed = hd(O::PwWorldGameSpeed, w, &[], &[]);
+        (*f).mGameSpeed = crate::gamecpp::records::world_rts(w).mGameSpeed;
         (*f).mPopulationLimit = crate::gamecpp::records::world_rts(w).mPopulationLimit as c_ulong;
         (*f).mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;
         (*f).mC36 = 0;

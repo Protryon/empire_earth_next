@@ -1427,7 +1427,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     return 0;
 }
 
-double EEPWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPWorldHelper.cpp
+double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPlayer.cpp
 double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
@@ -1444,7 +1444,7 @@ double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::MpViewYCenter: return gViewport.GetYCenter();
     case O::MpViewFrontClip: return gViewport.GetFrontClippingDistance();
     case O::MpViewRearClip: return gViewport.GetRearClippingDistance();
-    default: return EEPWorldOpF(inOp, p, a, f);
+    default: return EECore9OpD7F(inOp, p, a, f);
     }
 }
 

@@ -55,8 +55,6 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
 #define HDR ((EEPSaveGameHeader*)p)
 #define AFILE (*(FSFile*)a[0])
 #define CL ((EECalamity*)p)
-#define WSTRS (*(std::vector<UWideString>*)p)
-#define WSTR (*(UWideString*)p)
 #define ST ((EEGameState*)p)
 #define PERSISTENT ((EEPersistent*)p)
 extern EEGameState gGameState;
@@ -141,38 +139,9 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PsStSetChecksum: ST->mChecksum = *(EEPChecksum*)a[0];
         break;
     case O::PsDataPathFind: return gDataPath->FindFile(*(const UString*)a[0], *(FSFileSpec**)a[1]);
-    case O::PsWStrsNew: return P64(new std::vector<UWideString>);
-    case O::PsWStrsDelete: delete &WSTRS;
-        break;
-    case O::PsWStrsClear: WSTRS.clear();
-        break;
-    case O::PsWStrsPush: WSTRS.push_back(*(UWideString*)a[0]);
-        break;
-    case O::PsWStrsPushSlotName: WSTRS.push_back(((EEGameOptions*)a[0])->mPlayers[a[1]].mName);
-        break;
-    case O::PsWStrsCount: return (int64_t)WSTRS.size();
-    case O::PsWStrsAt: return P64(&WSTRS[a[0]]);
-    case O::PsWStrsContains: return std::find(WSTRS.begin(), WSTRS.end(), *(UWideString*)a[0]) != WSTRS.end();
-    case O::PsSprintfNumber: sprintf(WSTR, *(UWideString*)a[0], (unsigned long)a[1]);
-        break;
-    case O::PsSprintfText: sprintf(WSTR, *(UWideString*)a[0], (const char*)*(UWideString*)a[1]);
-        break;
-    case O::PsSprintfTwoNumbers: sprintf(WSTR, *(UWideString*)a[0], (size_t)a[1], (unsigned long)a[2]);
-        break;
     default: return EECommandLineOp(inOp, p, a, f);
     }
     return 0;
-}
-
-double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EETechTree.cpp
-double EEPWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    case O::PwWorldGameSpeed: return ((EEWorld*)p)->GetGameSpeed();
-    // (EECore9OpCF)
-    default: return EECore9OpD7F(inOp, p, a, f);
-    }
 }
 
 // the last save/load error message (0x531c70; EESaveLoad's functions pass it as their error out-parameter, and the
@@ -210,5 +179,6 @@ static_assert(!std::is_polymorphic<EEPChecksum>::value && !std::is_polymorphic<E
 
 static_assert(offsetof(EEPTPRestorable<EEMap>, mObject) == sizeof(void*) && offsetof(EEPTPRestorable<EEMap>, mOwned) == 2 * sizeof(void*) &&
               offsetof(EEEffectManager, mRust) == 0 && offsetof(EEPChecksum, mRust) == sizeof(void*) &&
-              offsetof(EEPSaveGameHeader, mName) == 0,
+              offsetof(EEPSaveGameHeader, mName) == 0 &&
+              offsetof(EEGameOptionsPlayer, mName) == (sizeof(EeAppOptionsPlayerFields) + 7) / 8 * 8,
               "the chunk records of gamecpp persistent.rs, persist_parts.rs, persist_world.rs, persist_save.rs");

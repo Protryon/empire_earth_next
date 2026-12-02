@@ -1135,7 +1135,6 @@ pub enum EeGameCpp {
     PwCxInitUnit,
     PwUnitCreate,
     PwUnitInit,
-    PwWorldGameSpeed,
     PvAfterLoad,
     PvAfterLoadLast,
     PsNewChecksumChunk,
@@ -1171,17 +1170,6 @@ pub enum EeGameCpp {
     PsStSetEnvironmentManager,
     PsDebugCorrupt,
     PsDataPathFind,
-    PsWStrsNew,
-    PsWStrsDelete,
-    PsWStrsClear,
-    PsWStrsPush,
-    PsWStrsPushSlotName,
-    PsWStrsCount,
-    PsWStrsAt,
-    PsWStrsContains,
-    PsSprintfNumber,
-    PsSprintfText,
-    PsSprintfTwoNumbers,
     //
     //
     //
