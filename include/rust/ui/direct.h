@@ -8,6 +8,9 @@
 #include <stddef.h>
 #include "rust/ui/records.h"
 
+/// `kUIFormManagerPostGame` (lle/UIFormManager.h): the post-game summary's manager, Rust-made (LLE/UI round 12).
+constexpr static const size_t FORM_MANAGER_POST_GAME = 1;
+
 extern "C" {
 
 /// `UIBackground`'s constructor's step: the background `cpp` (the `UIBackground*` the forms hold; its record's own
