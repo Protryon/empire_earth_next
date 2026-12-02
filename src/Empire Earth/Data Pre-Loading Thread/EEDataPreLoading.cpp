@@ -282,22 +282,8 @@ void EEMusicObject::ClearAll()
 // LoadMedia, the two Play overloads, UnloadMedia). EERandomMapTable.cpp ends at 0xda56d, EEStartingResources.cpp
 // starts at 0xda984. Unit flags: the exe's module set.
 
-// A text into the Rust side's sink
-static void EEPreloadMediaText(int64_t inSink, const char* inText)
-{
-    ee_preload_media_text_push((EePreloadMediaText*)inSink, (const uint8_t*)inText, strlen(inText));
-}
-
-
-// The graphic object's name slots in its table's order (preload_media.rs GraphicName)
-static UString** EEGraphicObjectName(EEGraphicObject* inObject, int64_t inSlot)
-{
-    return inSlot == 0 ? &inObject->mFileName : inSlot == 1 ? &inObject->mTextureName : inSlot == 30 ? &inObject->mShadowModelName : inSlot == 31 ? &inObject->mShadowTextureName : (inSlot & 1) == 0 ? &inObject->mTextureNames[(inSlot - 2) / 2] : &inObject->mModelNames[(inSlot - 2) / 2];
-}
-
 #define GO(x) static_cast<EEGraphicObject*>((EEMedia*)(x))
 #define GFX(x) ((EEGraphicEffect*)(x))
-#define SPEC(x) ((FSFileSpec*)(x))
 #define MO(x) ((EEMusicObject*)(x))
 
 // The media objects' calls (ee_game preload_media.rs EePreloadMediaCpp): p the object named, a the integers, f the
@@ -306,51 +292,23 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
 {
     typedef EePreloadMediaCpp O;
     switch (inOp) {
-    case O::FilePrint: fprintf(*SPEC(p), "%s", (const char*)a[0]);
-        break;
     case O::GraphicDelete: delete static_cast<EEGraphicObject*>((EEMedia*)p);
-        break;
-    case O::GraphicFileName: EEPreloadMediaText(a[0], (const char*)*GO(p)->mFileName);
-        break;
-    case O::TurretCount: return (int64_t)((EEGraphicObject*)p)->mTurretParts.size();
-    case O::TurretModel: return (int64_t)(intptr_t)((EEGraphicObject*)p)->mTurretParts[(size_t)a[0]]->mModel;
-    case O::EffectSetLinked: *(a[0] == 0 ? &GFX(p)->mLinkedEffect1 : a[0] == 1 ? &GFX(p)->mLinkedEffect2 : &GFX(p)->mLinkedEffect3) = GFX(a[1]);
         break;
     case O::EffectDereference: GFX(p)->Dereference();
         break;
-    case O::EffectGraphic: return (int64_t)(intptr_t)static_cast<EEMedia*>(GFX(p)->mGraphicObject);
-    case O::EpochCount: return (int64_t)EEGetRules().mEpochs.size();
-    case O::EpochMusicLen: return (int64_t)EEGetRules().mEpochs[(size_t)a[0]].mMusic.size();
-    case O::EpochMusicAt: return EEGetRules().mEpochs[(size_t)a[0]].mMusic[(size_t)a[1]];
     case O::SongReference: ((EEMusicObject*)p)->Reference();
         break;
     case O::SongDereference: ((EEMusicObject*)p)->Dereference();
         break;
     // the tables' loads and the media uses
-    case O::FileOpenRead: return ((FSFile*)p)->Open(kFileAccessRead);
-    case O::NameNew: return (int64_t)(intptr_t)new UString;
-    case O::NameDelete: delete (UString*)p;
-        break;
-    case O::NameLoad: return ((UString*)p)->Load(*(FSFile*)a[0]);
     case O::GraphicNew: return (int64_t)(intptr_t)static_cast<EEMedia*>(new EEGraphicObject);
-    case O::GraphicFields: return (int64_t)(intptr_t)static_cast<EeDataGraphicObjectFields*>(GO(p));
-    case O::GraphicName: *EEGraphicObjectName(GO(p), a[0]) = new UString((const char*)*(UString*)a[1]);
-        break;
-    case O::GraphicSetSound: (a[0] ? GO(p)->mSounds2 : GO(p)->mSounds1)[a[1]] = (EESoundObject*)a[2];
-        break;
-    case O::GraphicNoFrames: (a[0] ? GO(p)->mSound2Frames : GO(p)->mSound1Frames)[a[1]] = -1;
-        break;
     case O::EffectNew: return (int64_t)(intptr_t)new EEGraphicEffect(*(const EeDataGraphicEffectFields*)a[0], static_cast<EEGraphicObject*>(EEMedia::Get((unsigned long)a[1])));
     case O::MusicNew: return (int64_t)(intptr_t)new EEMusicObject((const unsigned char*)a[0]);
-    case O::RulesMusicFromFlags: EEGetRules().SetMusicFromFlags((long)a[0], (bool*)a[1], 14);
-        break;
     case O::MusicUse: return (int64_t)(intptr_t)static_cast<EeDataMediaUse*>(MO(p));
     case O::MusicLoadScore: return gConductor->GetConductor().LoadScore(MO(p)->mFileName, *(long*)a[0]);
     case O::MusicSetScore: MO(p)->mScoreID = (long)a[0];
         break;
     case O::MusicUnloadScore: return gConductor->GetConductor().UnloadScore(MO(p)->mScoreID);
-    case O::GraphicNameDelete: delete *EEGraphicObjectName(GO(p), a[0]);
-        break;
     case O::MediaForceUnload: return GO(p)->mMediaCount = 1, GO(p)->UnloadMedia();
     case O::PartsCount: return a[0] == 0 ? GO(p)->mOrbitals.size() : a[0] == 1 ? GO(p)->mTurretParts.size() : GO(p)->mWheels.size();
     case O::PartDelete: a[0] == 0 ? delete GO(p)->mOrbitals[a[1]] : a[0] == 1 ? delete GO(p)->mTurretParts[a[1]] : delete GO(p)->mWheels[a[1]];

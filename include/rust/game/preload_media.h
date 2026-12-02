@@ -21,57 +21,19 @@ constexpr static const size_t EE_MEDIA_KIND_EFFECT = 3;
 
 /// The media objects' calls (p: the object a call names).
 enum class EePreloadMediaCpp : uint32_t {
-  /// `fprintf(*(FSFileSpec*)p, "%s", a0)`
-  FilePrint = 1,
   /// `delete static_cast<EEGraphicObject*>((EEMedia*)p)`
-  GraphicDelete,
-  /// the graphic object's `*mFileName` into the sink a0
-  GraphicFileName,
-  /// `mTurretParts.size()`
-  TurretCount,
-  /// `mTurretParts[a0]->mModel`
-  TurretModel,
-  /// the effect's linked effect a0 (0..2) = a1
-  EffectSetLinked,
+  GraphicDelete = 1,
   EffectDereference,
-  /// the effect's `mGraphicObject`
-  EffectGraphic,
   EffectKind,
-  /// `EEGetRules().mEpochs.size()`
-  EpochCount,
-  /// `EEGetRules().mEpochs[a0].mMusic.size()`
-  EpochMusicLen,
-  /// `EEGetRules().mEpochs[a0].mMusic[a1]`
-  EpochMusicAt,
   /// `((EEMusicObject*)p)->Reference()`
   SongReference,
   SongDereference,
-  /// `((FSFile*)p)->Open(kFileAccessRead)`
-  FileOpenRead,
-  /// `((FSFile*)p)->Close()`
-  FileClose,
-  /// `new UString` (a scratch name)
-  NameNew,
-  NameDelete,
-  /// `((UString*)p)->Load(*(FSFile*)a0)`
-  NameLoad,
   /// `new EEGraphicObject`
   GraphicNew,
-  /// `static_cast<EeDataGraphicObjectFields*>(p)`
-  GraphicFields,
-  /// the name slot a0 (0 mFileName, 1 mTextureName, 2 + 2j mTextureNames[j], 3 + 2j mModelNames[j], 30
-  /// mShadowModelName, 31 mShadowTextureName) = `new UString(*(UString*)a1)`
-  GraphicName,
-  /// `(a0 ? mSounds2 : mSounds1)[a1] = a2`
-  GraphicSetSound,
-  /// `(a0 ? mSound2Frames : mSound1Frames)[a1] = -1`
-  GraphicNoFrames,
   /// `new EEGraphicEffect(*(EeDataGraphicEffectFields*)a0, EEMedia::Get(a1))`
   EffectNew,
   /// `new EEMusicObject((const unsigned char*)a0)`
   MusicNew,
-  /// `EEGetRules().SetMusicFromFlags(a0, (bool*)a1, 14)`
-  RulesMusicFromFlags,
   /// `static_cast<EeDataMediaUse*>(p)`
   MusicUse,
   /// `gConductor->GetConductor().LoadScore(mFileName, *(long*)a0)`
@@ -80,8 +42,6 @@ enum class EePreloadMediaCpp : uint32_t {
   MusicSetScore,
   /// `gConductor->GetConductor().UnloadScore(mScoreID)`
   MusicUnloadScore,
-  /// `delete *<the name slot a0>` (as GraphicName)
-  GraphicNameDelete,
   /// `mMediaCount = 1`, then the graphic object's `UnloadMedia`
   MediaForceUnload,
   /// the graphic's part lists (a0: 0 mOrbitals, 1 mTurretParts, 2 mWheels): `size()`, `delete [a1]`, `clear()`
@@ -89,9 +49,6 @@ enum class EePreloadMediaCpp : uint32_t {
   PartDelete,
   PartsClear,
 };
-
-/// The text sink the C++ fills (`ee_preload_media_text_push`).
-struct EePreloadMediaText;
 
 /// The media kinds' C++ loads (`EEDataPreLoading.cpp` registers them): each `inLoad ? LoadMedia() : UnloadMedia()`
 /// on the object whose `EEMedia` base `media` is (the C++ cast finds the object).
@@ -102,12 +59,6 @@ struct EeMediaCppCalls {
 };
 
 extern "C" {
-
-/// Appends `length` bytes to a sink.
-///
-/// # Safety
-/// `sink` is a sink the caller handed out; `bytes` holds `length` bytes.
-void ee_preload_media_text_push(EePreloadMediaText *sink, const uint8_t *bytes, size_t length);
 
 /// [`clear_parts`] for the C++ host table.
 void ee_preload_graphic_clear_parts(void *object);
