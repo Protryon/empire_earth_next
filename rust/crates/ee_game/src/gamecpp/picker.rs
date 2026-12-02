@@ -274,7 +274,10 @@ extern "C" fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUn
     let o = outer(unit);
     EeGfxPickBoxUnit {
         complex: crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize != 0,
-        pickable: crate::gamecpp::sim_calls::class_ask(ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_PICKABLE, crate::gamecpp::records::un(unit).mUnitClass as usize) != 0,
+        pickable: crate::gamecpp::sim_calls::class_ask(
+            ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_PICKABLE,
+            crate::gamecpp::records::un(unit).mUnitClass as usize,
+        ) != 0,
         alive: (crate::gamecpp::records::un(unit).mHitPoints as i64) > 0,
         category: rec::category(unit),
         unit_type: rec::unit_type(unit),

@@ -244,6 +244,33 @@ pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
     unsafe { &*un_rts(u) }
 }
 
+/// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
+pub fn unit_next(u: P) -> P {
+    rts(u).mNext as P
+}
+
+/// `unit->mTileNode->mNext` (`which` 0) or `->mPrev` (1): the unit's neighbours in the world's chain.
+fn tile_link(u: P, which: usize) -> P {
+    let node = rts(u).mTileNode as *const P;
+    // SAFETY: a chained unit's live node (RTSUnitLink: mNext, mPrev)
+    unsafe { *node.add(which) }
+}
+
+/// `static_cast<EEUnit*>(unit->mTileNode->mNext)`
+pub fn unit_tile_next(u: P) -> P {
+    tile_link(u, 0)
+}
+
+/// `static_cast<EEUnit*>(unit->mTileNode->mPrev)`
+pub fn unit_tile_prev(u: P) -> P {
+    tile_link(u, 1)
+}
+
+/// `player->IsHuman()` (its kind tag)
+pub fn player_is_human(p: P) -> bool {
+    ee_sim::units::player_kind::kind_of(p as u64) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
+}
+
 /// An `EEUnit`'s record ([`un_fields`]).
 pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
     // SAFETY: the caller's live unit

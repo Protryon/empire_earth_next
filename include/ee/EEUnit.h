@@ -409,8 +409,6 @@ const unsigned long kAnyUnitType = 0xffffffffUL;
 // 0x563a6c is gUnitClassTable[0xf0] (inside the table, not after it): the wall class the ghost of unit type 0x42 adds
 // three of (EEGhostUnit::Create); there is no separate gWallUnitClass extern (the readers index the table)
 
-// 0x12a52e (cdecl): whether inUnit is seen by the current player (the land priest's sounds) (provisional name)
-bool EEIsSeen(EEUnit* inUnit);
 
 // 0x20b687 (cdecl): whether tile (inX, inY) takes a unit (special location; first argument 0) (provisional name)
 bool EEIsTileFree(EEComplexUnit* inUnit, unsigned long inX, unsigned long inY);   // inUnit: the unload goal passes its transport

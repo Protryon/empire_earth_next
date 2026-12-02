@@ -46,7 +46,5 @@ public:
 };
 
 inline EEGameVariant* EEGetGameVariantAt(unsigned long inIndex) { return gGameVariants[inIndex]; }   // inline (lobby 0x5dde02) (provisional name)
-// 0x1304b4: gGameVariants.size() (the lobby's variant box; provisional name)
-unsigned long EEGetNumberOfGameVariants();
 
 #endif

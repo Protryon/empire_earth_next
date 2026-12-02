@@ -616,10 +616,7 @@ pub extern "C" fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
         unsafe { ee_sim::units::group_host::ee_units_group_get(group as *mut _, 1, kind) != 0 }
     };
     let mut selected = if group != 0 { has(kind as i64) } else { false };
-    if group != 0
-        && (kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL)
-        && (has(0x23) || has(0x29))
-    {
+    if group != 0 && (kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL) && (has(0x23) || has(0x29)) {
         selected = true;
     }
     selected

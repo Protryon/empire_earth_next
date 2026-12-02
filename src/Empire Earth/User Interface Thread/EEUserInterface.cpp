@@ -14,6 +14,7 @@
 #include "lle/FSArchive.h"
 #include "lle/UIForm.h"
 #include "lle/UIManager.h"
+#include "ee/EEColorTable.h"
 #include "ee/EmpireEarth.h"
 #include "lle/UIBitmapBackground.h"
 #include "ee/EEUIBGenericBackground.h"
@@ -2300,7 +2301,7 @@ extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a
     switch (inOp) {
     case EE_SCREENS_SH_BG_OPACITY: c->SetBgOpacity(f[0]); break;
     case EE_SCREENS_SH_BG_COLOR: c->SetBgColor(GEColor(f[0], f[1], f[2])); break;
-    case EE_SCREENS_SH_BG_PLAYER_COLOR: c->SetBgColor(EEGetPlayerColor((unsigned long)a)); break;
+    case EE_SCREENS_SH_BG_PLAYER_COLOR: c->SetBgColor(EEColorTable::GetColor((unsigned long)a)); break;
     case EE_SCREENS_SH_SELECTION_INDEX: return (int64_t)(uint32_t)static_cast<EEUIShellCombo*>(c)->Selection();
     case EE_SCREENS_SH_SET_SELECTION: static_cast<UIComboBox*>(c)->SetCurrentSelection((unsigned long)a); break;
     case EE_SCREENS_SH_FILE_PATH_RELEASE: reinterpret_cast<FSPath*>(a)->Dereference(); break;

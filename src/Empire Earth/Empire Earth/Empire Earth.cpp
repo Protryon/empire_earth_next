@@ -193,12 +193,6 @@ void EECameraControl::MoveTo(EEUnit* inUnitA, GE3DPoint inLocationA, bool inFlag
     ee_app_camera_move_to(EE_CAMERA_HOST, &theMove);
 }
 
-// Returns whether the local player can see a unit
-bool EEIsSeen(EEUnit* inUnit)
-{
-    return EECombatIsSeenBy(inUnit, gWorld.GetCurrentPlayer(), true);
-}
-
 // ------------------------------------------------------------------------- round 10, lane D: the camera
 
 int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPlayer.cpp
@@ -223,7 +217,7 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::EcContainerId: return EEUnitHandleID(CX->mContainer);
     case O::EcLocation: *(GETransformation*)a[0] = CX->mPhysicalModel.GetLocation();
         break;
-    case O::EcIsSeen: return EEIsSeen((EEUnit*)p);
+    case O::EcIsSeen: return EECombatIsSeenBy((EEUnit*)p, gWorld.GetCurrentPlayer(), true);
     case O::EcValidTile: return gWorld.GetMap()->mTerrainMesh.GetIsValidTile(UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]));
     case O::EcValidPoint: return gWorld.GetMap()->mTerrainMesh.GetIsValidPoint(UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]));
     case O::EcFrontPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh.GetFrontPlane());
@@ -470,18 +464,6 @@ EEGameOptions& EEGameOptions::operator=(const EEGameOptions& inOther)
     return *this;
 }
 
-// Returns the number of game variants
-unsigned long EEGetNumberOfGameVariants()
-{
-    return gGameVariants.size();
-}
-
-// Returns the number of starting resource levels
-unsigned long EEGetNumberOfResourceLevels()
-{
-    return EEStartingResources::sTable.size();
-}
-
 // out of line from ee/EEGameOptions.h (its Rust function headers stay out of it)
 EEGameOptions::EEGameOptions() { ee_gamecpp_options_init(this); }
 EEGameOptions::EEGameOptions(const EEGameOptions& inOther) { ee_gamecpp_options_copy(this, &inOther); }
@@ -493,18 +475,6 @@ EEGameOptions::EEGameOptions(const EEGameOptions& inOther) { ee_gamecpp_options_
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 extern long gDefaultTerrain;                // EETerrainTable.cpp
 
-
-// Returns the colour of a player colour index (the default colour past the table's end)
-GEColor EEGetPlayerColor(unsigned long inIndex)
-{
-    return EEColorTable::GetColor(inIndex);
-}
-
-// Returns a starting resource level by index
-EEStartingResources* EEGetResourceLevel(long inIndex)
-{
-    return EEStartingResources::sTable[inIndex];
-}
 
 // ------------------------------------------------------------------------- the state bodies' C++ (gamecpp state.rs)
 
@@ -599,7 +569,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::NewHumanPlayerNamed: return P64(EEPlayer::NewHuman(SLOT->mName, (unsigned long)a[0]));
     case O::PlSetCivilizationPoints: PL->mCivilization.SetPointsAndMax((long)a[0]);
         break;
-    case O::ResourceLevelAmount: return EEGetResourceLevel((long)a[0])->mAmounts[a[1]];
+    case O::ResourceLevelAmount: return EEStartingResources::sTable[(long)a[0]]->mAmounts[a[1]];
     case O::VecPlayersNew: return P64(new std::vector<EEPlayer*>);
     case O::VecPlayersDelete: delete (std::vector<EEPlayer*>*)p;
         break;
@@ -738,13 +708,6 @@ EEWorld::~EEWorld()
     ee_rts_world_destruct(this);
 }
 
-// Grants each player the wonder power 4 population share bonus when they hold it with no enemy holder or only allies
-// hold it, and takes it away when only enemies hold it (mixed allies and enemies: no change)
-void EEWorld::ApplyShareBonus()
-{
-    EEPlayerShareBonus(false);   // (ee_units player_units.rs: the player lane, round 2)
-}
-
 // Adds the world's state and the game's random seed to a sync checksum
 void EEWorld::GetChecksum(ESChecksum& ioChecksum)
 {
@@ -753,30 +716,11 @@ void EEWorld::GetChecksum(ESChecksum& ioChecksum)
     ioChecksum.AddChecksum("EEWorld", theSeed);
 }
 
-// Returns the calamity helper's contagion (plague) manager
-EEContagionManager* EEWorld::GetContagionManager()
-{
-    return this->mCalamityHelper->mContagionManager;
-}
-
-// Returns whether a map tile's height is below 0
-bool EEWorld::IsTileBlocked(unsigned long inX, unsigned long inY)
-{
-    return this->mMap->GetTile(inX, inY)->GetHeight() < 0.0f;
-}
-
 // Replaces the world's map, deleting the old one
 void EEWorld::SetMap(EEMap* inMap)
 {
     delete this->mMap;
     this->mMap = inMap;
-}
-
-// Replaces the scenario manager, deleting the old one
-void EEWorld::SetScenarioManager(EEScenarioManager* inManager)
-{
-    delete this->mScenarioManager;
-    this->mScenarioManager = inManager;
 }
 
 // Creates the influence table for a map and the world's player count
@@ -795,12 +739,6 @@ void EEWorld::CreateMiniMap(EEGameState* inState)
     gEEGameUI.mMiniMapUpdate(gMiniMap);   // EEUIMiniMap::Update (ee/EEGameUI.h)
 }
 
-// Undoes the wonder power 4 population share bonus ApplyShareBonus gave or took for every player
-void EEWorld::RemoveShareBonus()
-{
-    EEPlayerShareBonus(true);   // (ee_units player_units.rs)
-}
-
 // Moves the world and viewport camera unless a scenario camera move is running (SetCamera 0x1394b2 unforced): the
 // world's camera (RTSWorld's 0x14810b) takes the transformation, its view line, yaw and pitch
 void EEWorld::SetCameraTransformation(const GETransformation& inTransformation)
@@ -817,13 +755,6 @@ void EEWorld::SetCameraTransformation(const GETransformation& inTransformation)
         this->mCameraPitch = ee_ge_um_arccos(-theDirection.GetZ()) - 1.5707964f;
         gViewport.SetCamera(inTransformation);
     }
-}
-
-// Replaces the environment (weather) manager, deleting the old one
-void EEWorld::SetEnvironmentManager(EEEnvironmentManager* inManager)
-{
-    delete this->mEnvironmentManager;
-    this->mEnvironmentManager = inManager;
 }
 
 // A file-scope global defined mid-file (its init chain sits between MovePlayerToSlot and UnloadMedia; no reader):
@@ -981,12 +912,11 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::PlSetStance: ee_units_player_diplomacy(EEPlayerRefs(PL), 0, (EEPlayer*)a[0], (unsigned long)(long)a[1], (EEMap*)a[2] != NULL);
         break;
-    case O::PlColorIsPlayerColor: return EEGetPlayerColor((unsigned long)a[0]) == PL->mColor;
-    case O::PlSetPlayerColor: PL->SetColor(EEGetPlayerColor((unsigned long)a[0]));
+    case O::PlColorIsPlayerColor: return EEColorTable::GetColor((unsigned long)a[0]) == PL->mColor;
+    case O::PlSetPlayerColor: PL->SetColor(EEColorTable::GetColor((unsigned long)a[0]));
         break;
     case O::PlCivSetName: PL->mCivilization.SetName(*(UWideString*)a[0]);
         break;
-    case O::PlIsHuman: return PL->IsHuman();
     case O::HumanGetName: *(UWideString*)a[0] = PL->mHumanName;
         break;
     case O::HumanSetName: PL->mHumanName = *(UWideString*)a[0];
@@ -1007,9 +937,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::OptionsPlayerDelete: delete (EEGameOptionsPlayer*)p;
         break;
     // the units
-    case O::UnNext: return P64(static_cast<EEUnit*>(UN->mNext));
-    case O::UnTileNext: return P64(static_cast<EEUnit*>(UN->mTileNode->mNext));
-    case O::UnTilePrev: return P64(static_cast<EEUnit*>(UN->mTileNode->mPrev));
     case O::UnIsFoundation: return UN->IsFoundation();
     case O::DummyHead: return P64(RTSDummyHead((RTSUnit*)p));
     case O::RefUnitDereference: ((RTSUnit*)p)->Dereference();
@@ -1110,7 +1037,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::WsPlayer: *(EeAppStatsPlayer*)a[2] = {PL0->GetPlayerID(), PL0->IsHuman(), PlatMbsCmp(reinterpret_cast<const unsigned char*>((const char*)PL0->mName), reinterpret_cast<const unsigned char*>((const char*)*(UWideString*)a[1])) == 0, PL0->mObserverMode, PL0->mDisconnected, PL0->mGameResult, PL0->mSavedGroups.mStats};
         break;
     case O::WsBase: return EEStartingResources::sTable[W->mGameOptions.mResources]->mAmounts[a[0]];
-    case O::WsLevel: return EEGetResourceLevel(W->mGameOptions.mResources)->mAmounts[a[0]];
+    case O::WsLevel: return EEStartingResources::sTable[W->mGameOptions.mResources]->mAmounts[a[0]];
     case O::WsStatsSet: gWorld.mPlayers[a[0]]->mSavedGroups.Set((long)a[1], (long)a[2]);
         break;
     default: return EEGameStateOp(inOp, p, a, f);   // the game state bodies' (EEGameState.cpp)

@@ -372,7 +372,7 @@ pub extern "C" fn ee_gamecpp_tech_needs_unit_media(node: *mut c_void, captured: 
 pub extern "C" fn ee_gamecpp_tech_epoch_build_time(epoch: *mut c_void) -> c_long {
     let e = epoch as P;
     // (TNWK, TEST ONLY: asked once, as the test did)
-    let human = h(O::PlIsHuman, tree_player(ob::tree_of(e)), &[]) as i32;
+    let human = i64::from(crate::gamecpp::records::player_is_human(tree_player(ob::tree_of(e)) as usize)) as i32;
     let build_time = data_of(e).mBuildTime as i32;
     let result = ee_tech_epoch_build_time(human, build_time);
     ee_tech_capture_walk_begin(); // TNMT (TEST ONLY)

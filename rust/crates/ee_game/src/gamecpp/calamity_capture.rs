@@ -719,7 +719,7 @@ fn living_unit(pl: P, skip: i64) -> P {
             }
             skip -= 1;
         }
-        u = hp(O::UnNext, u, &[]);
+        u = crate::gamecpp::records::unit_next(u);
     }
     0
 }

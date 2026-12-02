@@ -161,9 +161,9 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
         return 0;
     // the diplomacy and the shared sight (ee_units player_diplomacy.rs): the players as EEPlayer addresses, 0 this one
     // the compound operations' statements (ee_units player_split.rs): a[0] a unit or a player (0 this one)
-    case EE_UNITS_PLAYER_X_SHARE_REMOVE: gWorld.RemoveShareBonus();
+    case EE_UNITS_PLAYER_X_SHARE_REMOVE: EEPlayerShareBonus(true);
         return 0;
-    case EE_UNITS_PLAYER_X_SHARE_APPLY: gWorld.ApplyShareBonus();
+    case EE_UNITS_PLAYER_X_SHARE_APPLY: EEPlayerShareBonus(false);
         return 0;
     case EE_UNITS_PLAYER_X_MINIMAP: return gMiniMap != NULL;
     case EE_UNITS_PLAYER_X_MINIMAP_REDRAW: ee_gamecpp_minimap_redraw(gMiniMap);
@@ -505,7 +505,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW: return (int64_t)(uintptr_t)new FSMemoryFile(1000, true, 1);
     case EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE: delete EEPlayerPtr<FSMemoryFile>(inA);
         return 0;
-    case EE_UNITS_PLAYER_BODY_SHARE_REMOVE: gWorld.RemoveShareBonus();
+    case EE_UNITS_PLAYER_BODY_SHARE_REMOVE: EEPlayerShareBonus(true);
         return 0;
     case EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND: EEPlayerPtr<FSMemoryFile>(inA)->SetPosition(0, kFileOriginBegin, false);
         return 0;

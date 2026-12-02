@@ -399,7 +399,7 @@ pub fn step(w: &[String]) -> Step {
                         (crate::gamecpp::records::rts(u).mTileX as i64) as c_long,
                         (crate::gamecpp::records::rts(u).mTileY as i64) as c_long
                     ));
-                    u = gc::h(gc::O::UnNext, u, &[]) as usize;
+                    u = crate::gamecpp::records::unit_next(u);
                 }
             }
         }),

@@ -58,7 +58,7 @@ pub fn first_non_finite() -> Option<String> {
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 && s.0.is_none() {
         unit(&mut s, u);
-        u = gc::h(gc::O::UnTileNext, u, &[]) as usize;
+        u = crate::gamecpp::records::unit_tile_next(u);
     }
     s.0
 }

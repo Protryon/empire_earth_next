@@ -85,7 +85,15 @@ pub fn unit_call(what: i32, unit: P, a: i64) {
 pub fn class_dispatch(row: usize, class: P, unit: P) {
     // SAFETY: a live class and unit
     unsafe {
-        sys::ee_units_uck_dispatch(row, class as *mut c_void, std::ptr::null_mut(), unit as u64, 0, 0, std::ptr::null_mut())
+        sys::ee_units_uck_dispatch(
+            row,
+            class as *mut c_void,
+            std::ptr::null_mut(),
+            unit as u64,
+            0,
+            0,
+            std::ptr::null_mut(),
+        )
     };
 }
 
@@ -99,13 +107,23 @@ pub fn cu_set_scaled_model(complex: P, model: P) {
 /// `ee_units_ck_body(EE_UNITS_CK_DO_TRANSLUCENT, complex, opacity, own, 0)` (the unit's translucency)
 pub fn ck_translucent(complex: P, opacity: u64, own: bool) -> i64 {
     // SAFETY: a live complex unit; `opacity` the caller's out value
-    unsafe { sys::ee_units_ck_body(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_TRANSLUCENT, complex as u64, opacity, own as i64, 0) }
+    unsafe {
+        sys::ee_units_ck_body(
+            ee_sim::units::uu_cloak::EE_UNITS_CK_DO_TRANSLUCENT,
+            complex as u64,
+            opacity,
+            own as i64,
+            0,
+        )
+    }
 }
 
 /// `ee_units_uck_dispatch(row, class, NULL, 0, 0, 0, NULL)` (IsPickable)
 pub fn class_ask(row: usize, class: P) -> i64 {
     // SAFETY: a live class
-    unsafe { sys::ee_units_uck_dispatch(row, class as *mut c_void, std::ptr::null_mut(), 0, 0, 0, std::ptr::null_mut()) }
+    unsafe {
+        sys::ee_units_uck_dispatch(row, class as *mut c_void, std::ptr::null_mut(), 0, 0, 0, std::ptr::null_mut())
+    }
 }
 
 /// `ee_units_group_len(group)`

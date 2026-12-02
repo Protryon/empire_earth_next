@@ -1825,7 +1825,8 @@ fn drain_input(p: P) {
             let dump = ne_get(message, 3, 1) != 0;
             let checksum = out_of_synch_checksum(p, dump, 1);
             if !dump {
-                let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
+                let tick =
+                    i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
                 // new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {tick, checksum})
                 let values = [tick as u32, checksum as u32];
                 let response = crate::lle::nemsg::make_fixed(

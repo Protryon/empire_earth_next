@@ -801,7 +801,10 @@ impl FillHost for GameFill {
         [p.x, p.y, p.z]
     }
     fn group_contains(&mut self, player: u64, unit: u64) -> bool {
-        crate::gamecpp::sim_calls::selected_contains(player as P, crate::gamecpp::records::un(unit as P).mComplexUnit as P)
+        crate::gamecpp::sim_calls::selected_contains(
+            player as P,
+            crate::gamecpp::records::un(unit as P).mComplexUnit as P,
+        )
     }
     fn parts(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
         let (ru, un) = (out as P, unit as i64);
@@ -847,7 +850,7 @@ impl FillHost for GameFill {
     fn label(&mut self, out: *mut EeGfxFillUnit, player: u64) {
         let player = player as P;
         h(O::RoSetLabelUnit, out as P, &[]);
-        if h(O::PlIsHuman, player, &[]) == 0 && h(O::RoCivilizationUnchanged, player, &[]) == 0 {
+        if !crate::gamecpp::records::player_is_human(player) && h(O::RoCivilizationUnchanged, player, &[]) == 0 {
             h(O::RoLabelCivilizationName, player, &[]);
         } else {
             h(O::RoLabelPlayerName, player, &[]);

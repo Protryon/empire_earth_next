@@ -370,7 +370,7 @@ fn first_building(player: c_ulong) -> usize {
         {
             return u;
         }
-        u = gc::h(gc::O::UnNext, u, &[]) as usize;
+        u = crate::gamecpp::records::unit_next(u);
     }
     0
 }
@@ -431,7 +431,7 @@ pub fn volcano_boulders() -> Vec<c_ulong> {
             if h(O::UnitType, u, &[]) == boulder {
                 out.push(gc::h(gc::O::RoUnitId, u, &[]) as c_ulong);
             }
-            u = gc::h(gc::O::UnNext, u, &[]) as usize;
+            u = crate::gamecpp::records::unit_next(u);
         }
     }
     out
@@ -639,7 +639,7 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
         {
             all.push(c);
         }
-        u = gc::h(gc::O::UnNext, u, &[]) as usize;
+        u = crate::gamecpp::records::unit_next(u);
     }
     all
 }

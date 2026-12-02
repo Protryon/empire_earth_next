@@ -185,15 +185,15 @@ fn unit_class(u: P) -> P {
 }
 
 fn next_unit(u: P) -> P {
-    hp(O::UnNext, u, &[])
+    crate::gamecpp::records::unit_next(u)
 }
 
 fn tile_next(u: P) -> P {
-    hp(O::UnTileNext, u, &[])
+    crate::gamecpp::records::unit_tile_next(u)
 }
 
 fn tile_prev(u: P) -> P {
-    hp(O::UnTilePrev, u, &[])
+    crate::gamecpp::records::unit_tile_prev(u)
 }
 
 /// EEPlayer's member `what` of player_rest.rs (the C++ member forwarded there).
@@ -342,7 +342,11 @@ fn drop_queued() {
 fn load_unit_media(pl: P, button_player_of_unit: bool) {
     let mut u = pobj(pl).mFirstUnit as P;
     while u != 0 {
-        crate::gamecpp::sim_calls::unit_call(ee_sim::units::unit_calls::EE_UNITS_VC_LOAD_MEDIA, u, i64::from(h(O::UnIsFoundation, u, &[]) != 0));
+        crate::gamecpp::sim_calls::unit_call(
+            ee_sim::units::unit_calls::EE_UNITS_VC_LOAD_MEDIA,
+            u,
+            i64::from(h(O::UnIsFoundation, u, &[]) != 0),
+        );
         let class = unit_class(u);
         if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 && cf(complex(u)).mIsBuilt == true
         {
@@ -522,7 +526,11 @@ pub extern "C" fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
     let mut u = hp(O::WFirstUnit, w, &[]);
     while u != 0 {
         crate::gamecpp::sim_calls::unit_call(
-            if on { ee_sim::units::unit_calls::EE_UNITS_VC_SIGHT_ON_HERE } else { ee_sim::units::unit_calls::EE_UNITS_VC_SIGHT_OFF_HERE },
+            if on {
+                ee_sim::units::unit_calls::EE_UNITS_VC_SIGHT_ON_HERE
+            } else {
+                ee_sim::units::unit_calls::EE_UNITS_VC_SIGHT_OFF_HERE
+            },
             u,
             0,
         );
@@ -866,7 +874,10 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, super::state::players_len() as c_ulong);
     }
     for i in 0..num_players(w) {
-        crate::civilization::ee_gamecpp_civ_apply_deferred(ee_sim::units::player_objects::civilization_of(player(w, i) as u64) as *mut c_void, player(w, i) as *mut c_void);
+        crate::civilization::ee_gamecpp_civ_apply_deferred(
+            ee_sim::units::player_objects::civilization_of(player(w, i) as u64) as *mut c_void,
+            player(w, i) as *mut c_void,
+        );
     }
     ee_sim::ai::next_game::schedule::ee_ai_collect_computer_players();
     progress(22);
@@ -1240,8 +1251,9 @@ pub extern "C" fn ee_gamecpp_world_unload_media(w: *mut c_void) {
 /// when it is already paused.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_pause(pause: bool) -> c_long {
-    let running =
-        crate::gamecpp::net::global().is_server() && i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed)) > 0 && !super::cheats::multiplayer_session();
+    let running = crate::gamecpp::net::global().is_server()
+        && i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed)) > 0
+        && !super::cheats::multiplayer_session();
     if !running {
         return 0;
     }
@@ -1473,7 +1485,10 @@ pub extern "C" fn ee_gamecpp_world_set_count(w: *mut c_void, population: bool, v
         let pl = player(w, i);
         if pl != 0 {
             pfields(pl).mShareBonus = 0;
-            crate::civilization::ee_gamecpp_civ_apply_level21(ee_sim::units::player_objects::civilization_of(player(w, i) as u64) as *mut c_void);
+            crate::civilization::ee_gamecpp_civ_apply_level21(ee_sim::units::player_objects::civilization_of(player(
+                w, i,
+            )
+                as u64) as *mut c_void);
         }
     }
     h(O::PlayerShareBonus, 0, &[0]);
@@ -1537,7 +1552,11 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
             at = 0;
         }
         let x = rts(u).mTileX;
-        crate::gamecpp::sim_calls::class_dispatch(ee_sim::units::cls_dispatch::EE_UNITS_BODY_ADD_TO_TILE, unit_class(u), u);
+        crate::gamecpp::sim_calls::class_dispatch(
+            ee_sim::units::cls_dispatch::EE_UNITS_BODY_ADD_TO_TILE,
+            unit_class(u),
+            u,
+        );
         let (tx, ty) = (rts(u).mTileX, rts(u).mTileY);
         super::minimap::ee_gamecpp_minimap_move_unit(
             super::globals::get!(gMiniMap),
@@ -1551,7 +1570,11 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
             continue;
         }
         if hp(O::FxUnitTile, u, &[]) != 0 {
-            crate::gamecpp::sim_calls::class_dispatch(ee_sim::units::cls_dispatch::EE_UNITS_BODY_ADD_TO_REGION, unit_class(u), u);
+            crate::gamecpp::sim_calls::class_dispatch(
+                ee_sim::units::cls_dispatch::EE_UNITS_BODY_ADD_TO_REGION,
+                unit_class(u),
+                u,
+            );
             if ucf(unit_class(u)).mInfluence != 0 {
                 let (tx, ty) = (rts(u).mTileX, rts(u).mTileY);
                 h(O::InfluenceAddUnit, wf(w).mInfluenceTable as P, &[pa(u), tx as i64, ty as i64]);
@@ -1605,11 +1628,11 @@ pub extern "C" fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_i
     }
     let pl = player(world, index);
     let own_slot = prts(pl).mSlot;
-    if h(O::PlIsHuman, pl, &[]) != 0 {
+    if crate::gamecpp::records::player_is_human(pl) {
         h(O::HumanGetName, pl, &[pa(old_name)]);
     }
     prts(pl).mSlot = new_slot;
-    if h(O::PlIsHuman, pl, &[]) != 0 {
+    if crate::gamecpp::records::player_is_human(pl) {
         h(O::HumanSetName, pl, &[name as i64]);
     }
     if prts(pl).mSlot == prts(super::records::world_current_player(world)).mSlot {
@@ -1644,7 +1667,7 @@ pub extern "C" fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_i
         let t = super::session_objs::client_tail(comms);
         t.mFastSelectionID = t.mFastSelection[id];
     }
-    if h(O::PlIsHuman, old, &[]) != 0 {
+    if crate::gamecpp::records::player_is_human(old) {
         h(O::HumanSetName, old, &[pa(old_name)]);
     }
     h(O::StrFree, old_name, &[]);

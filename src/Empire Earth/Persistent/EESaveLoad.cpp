@@ -227,7 +227,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PchVerifyClassIndex: ESVerify(__FILE__, 349, "EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)");   // the original assert text
         break;
     case O::PchGetTarget: return CL->GetTargetUnit(*(EEUnit**)a[0]);
-    case O::PchContagionSave: return ee_contagion_manager_save((gWorld.GetContagionManager())->mRust, (uint64_t)(uintptr_t)&(CAFILE), EESaveHasContagionCounter((unsigned long)a[0], (unsigned long)a[1]));
+    case O::PchContagionSave: return ee_contagion_manager_save((gWorld.mCalamityHelper->mContagionManager)->mRust, (uint64_t)(uintptr_t)&(CAFILE), EESaveHasContagionCounter((unsigned long)a[0], (unsigned long)a[1]));
     // (EECore9OpC) The save and load bodies' C++ calls and members (EEGraphics.cpp's chain: EECore9OpB's default): one statement each
     case O::PsNewChecksumChunk: return P64(static_cast<EEPersistent*>(new EEPChecksum(false)));
     case O::PsWorldChecksum: gWorld.GetChecksum(*static_cast<EEPChecksum*>(PERSISTENT));
