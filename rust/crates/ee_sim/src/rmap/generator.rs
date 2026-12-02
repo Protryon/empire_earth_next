@@ -1369,6 +1369,31 @@ mod tests {
     }
 
     #[test]
+    fn aoi_layouts_produce_distinct_land_counts() {
+        let run = |layout: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [layout, 0, 1, 1, 0];
+            map.players = vec![
+                Player { position: Point::new(16.0, 20.0), index: 1, ..Player::default() },
+                Player { position: Point::new(48.0, 44.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            (0..64)
+                .flat_map(|x| (0..64).map(move |y| (x, y)))
+                .filter(|&(x, y)| map.tiles.get(x, y) & 0x7fff != 0)
+                .count()
+        };
+        let counts: Vec<usize> = (0..5).map(run).collect();
+        // every layout makes some land
+        assert!(counts.iter().all(|&c| c > 100), "a layout made almost no land: {counts:?}");
+        // the archipelago (islands) is the least land of the set
+        assert_eq!(counts[3], *counts.iter().min().unwrap(), "archipelago is not the least land: {counts:?}");
+        // the one continent and donut are the most
+        assert!(counts[1] > counts[3] && counts[4] > counts[3], "layout land counts: {counts:?}");
+    }
+
+    #[test]
     fn aoi_one_continent_has_no_central_channel() {
         let mut map = test_map(64);
         map.aoi = true;
