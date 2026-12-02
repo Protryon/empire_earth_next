@@ -45526,3 +45526,17 @@ are identical to the shared reference.
   by name: editor only; equal names are ties), `EEComplexUnit.cpp:209` (held units by growth: equal growths are
   ties, platform-dependent). Also UI-only sorts in `EEUIFScenarioEditor.cpp` (1112, 1180, 2071) and
   `Empire Earth.cpp:1795` (the data checksum's file list, summed).
+
+### Checks
+
+On the merged tip (origin/rust dccf21878 merged):
+- `build.py -j 10 --sim` and `--test-profile windowed-software`: EE-AOC.exe, EE-SIM.exe and the test EE-AOC.exe
+  link 0 unresolved, 0 duplicates, no Rust errors; headers current (387); the rust gate PASS (before the merge; the
+  merge brought no ee_sim or ee_base use of a banned call);
+- the oracle, seeds 2-7: identical to the shared reference (`compare`: PASS) and every per-CT checksum line too
+  (`ticks`: PASS, 3,086 ticks a seed), before and after the merge;
+- G3: seeds 2-7 of the oracle's game with `--assert-finite` reach the time cap; nothing fires;
+- G10: `sim_xplat.py run` twice on this machine (seeds 2-3, the released media open-media-38dc66f1e) and
+  `compare`: identical, ticks and final state (`xplat: PASS`); `selftest` ok. The workflow is not run yet (no
+  push; actionlint was not available);
+- gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 32, 32]; LAN game).
