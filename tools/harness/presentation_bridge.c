@@ -82,8 +82,10 @@ static void ui_test(void) {
     GetEvent get=(GetEvent)ee_sym("?GetTriggerEvent@UIControl@@QEAAPEAVUIEvent@@K@Z");
     FireEvent fire=(FireEvent)ee_sym("?FireTriggerEvent@UIControl@@QEAAXK@Z");
     if(!enter || !leave || !get || !fire){OutputDebugStringA("TEST UI API unavailable\n");return;}
-    void* combo_vtbl=(void*)ee_sym("??_7UIComboBox@@6B@");
-    void* check_vtbl=(void*)ee_sym("??_7UICheckBox@@6B@");
+    /* the controls have no vtable since LLE/UI round 11: a control's class is its kind (ee_ui direct.rs EETestUIControlIs) */
+    typedef unsigned char (*ControlIs)(void*,const char*);
+    ControlIs control_is=(ControlIs)ee_sym("EETestUIControlIs");
+    int combo_vtbl=control_is!=0, check_vtbl=control_is!=0;
     SetIndex combo_set=(SetIndex)ee_sym("?SetCurrentSelection@UIComboBox@@QEAAXK@Z");
     GetIndexOut combo_get=(GetIndexOut)ee_sym("?GetCurrentSelection@UIComboBox@@QEBAJAEAK@Z");
     GetPointer combo_list=(GetPointer)ee_sym("?GetListBox@UIComboBox@@QEBAPEBVUILBString@@XZ");
@@ -95,10 +97,9 @@ static void ui_test(void) {
     int combos=combo_vtbl && combo_set && combo_get && combo_list && list_count && list_data && chars;
     int checks=check_vtbl && check_set && check_get;
     /* round 39 saveload: edit boxes (`text`) and file list boxes (`lselect`); the save/load screens */
-    void* edit_vtbl=(void*)ee_sym("??_7UIEditBox@@6B@");
-    void* flist_vtbl=(void*)ee_sym("??_7UIFileListBox@@6B@");
+    int edit_vtbl=control_is!=0, flist_vtbl=control_is!=0;
     /* final validation (lane scen): string list boxes too (the campaign scenario list, form 33 control 2) */
-    void* lbs_vtbl=(void*)ee_sym("??_7UILBString@@6B@");
+    int lbs_vtbl=control_is!=0;
     typedef void (*SetWide)(void*,const void*);
     typedef void (*WideFromChars)(void*,const char*);
     typedef const char* (*EditLine)(void*,unsigned long);
@@ -154,20 +155,19 @@ static void ui_test(void) {
             }
             for(unsigned long i=0;i<count && i<2000;i++)if(controls_at(i)) {
                 BYTE* control=controls_at(i);
-                void* vtbl=*(void**)control;
-                if(combos && vtbl==combo_vtbl) {
+                if(combos && control_is(control,"UIComboBox")) {
                     unsigned long selection=0xffffffff;combo_get(control,&selection);
                     void* list=combo_list(control);unsigned long lines=list?list_count(list):0;
                     fprintf(state,"combo %lu sel %ld lines %lu",i,(long)selection,lines);
                     for(unsigned long k=0;k<lines && k<64;k++){fputc(k?0x7c:' ',state);print_text(state,chars(list_data(list,k)));}
                     fprintf(state,"\n");
-                } else if(checks && vtbl==check_vtbl)
+                } else if(checks && control_is(control,"UICheckBox"))
                     fprintf(state,"check %lu %u\n",i,(unsigned)check_get(control));
-                else if(edits && vtbl==edit_vtbl) {
+                else if(edits && control_is(control,"UIEditBox")) {
                     /* line 0 only (what the save screen reads); an empty box has no line */
                     unsigned long lines=edit_lines(control);
                     fprintf(state,"edit %lu lines %lu ",i,lines);if(lines)print_text(state,edit_get(control,0));fprintf(state,"\n");
-                } else if(flists && (vtbl==flist_vtbl || (lbs_vtbl && vtbl==lbs_vtbl))) {
+                } else if(flists && (control_is(control,"UIFileListBox") || (lbs_vtbl && control_is(control,"UILBString")))) {
                     unsigned long selection=0xffffffff;list_get(control,&selection);
                     unsigned long lines=list_count(control);
                     fprintf(state,"list %lu sel %ld lines %lu",i,(long)selection,lines);
@@ -196,12 +196,12 @@ static void ui_test(void) {
                             if(check)check(control);
                         }
                         fire(control,0x3f0);verdict="triggered";
-                    } else if(!strcmp(op,"select") && fields>=5 && control && combos && *(void**)control==combo_vtbl) {
+                    } else if(!strcmp(op,"select") && fields>=5 && control && combos && control_is(control,"UIComboBox")) {
                         void* list=combo_list(control);
                         if(list && c<list_count(list)){combo_set(control,c);verdict="selected";}
-                    } else if(!strcmp(op,"check") && fields>=5 && control && checks && *(void**)control==check_vtbl) {
+                    } else if(!strcmp(op,"check") && fields>=5 && control && checks && control_is(control,"UICheckBox")) {
                         check_set(control,c?1:0);verdict="checked";
-                    } else if(!strcmp(op,"text") && fields>=4 && control && edits && *(void**)control==edit_vtbl) {
+                    } else if(!strcmp(op,"text") && fields>=4 && control && edits && control_is(control,"UIEditBox")) {
                         /* "<seq> text <form> <index> <word>": UIEditBox::SetText(UWideString(word)) (no event fired;
                            the save screen's Save button reads the box) */
                         char word[64]={0};unsigned long s2,a2,b2;char op2[32];
@@ -209,7 +209,7 @@ static void ui_test(void) {
                             __attribute__((aligned(16))) unsigned char wide[EE_SIZE_UWIDESTRING+0x40];   /* a UWideString */
                             wide_ctor(wide,word);edit_set(control,wide);wide_dtor(wide);verdict="text-set";
                         }
-                    } else if(!strcmp(op,"lselect") && fields>=5 && control && flists && (*(void**)control==flist_vtbl || (lbs_vtbl && *(void**)control==lbs_vtbl))) {
+                    } else if(!strcmp(op,"lselect") && fields>=5 && control && flists && (control_is(control,"UIFileListBox") || (lbs_vtbl && control_is(control,"UILBString")))) {
                         /* UIListBox::ChangeSelectionIndex(k, fire event, no scroll), as the game's own load screen */
                         if(c<list_count(control)){list_change(control,c,1,0);verdict="list-selected";}
                     }

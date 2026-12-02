@@ -633,6 +633,7 @@ EE_UI_VOID(event_bgt_file_close) { ee_uicpp_file_close(inObj); }
 #pragma comment(linker, "/include:EETestUIFormID")
 #pragma comment(linker, "/include:EETestUIFormControlCount")
 #pragma comment(linker, "/include:EETestUIFormControl")
+#pragma comment(linker, "/include:EETestUIControlIs")
 #endif
 
 // C:\EEX\Low-Level Engine\User Interface\UIScrollBar.cpp

@@ -602,6 +602,17 @@ pub extern "C" fn EETestUIFormControlCount(form: *mut c_void) -> c_ulong {
 pub extern "C" fn EETestUIFormControl(form: *mut c_void, index: c_ulong) -> *mut c_void {
     control(form, index)
 }
+/// Whether the control is exactly the class `name` (`EeUiControlKind::class_name`; the bridge compared vtables
+/// before the control family lost them, LLE/UI round 11).
+///
+/// # Safety
+/// `name` a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn EETestUIControlIs(control: *mut c_void, name: *const core::ffi::c_char) -> bool {
+    let f = fields(control);
+    // SAFETY: a live control's record (found by its C++ pointer); the contract's string
+    !f.is_null() && unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() == unsafe { (*f).mControlKind }.class_name().as_bytes()
+}
 
 #[cfg(test)]
 #[path = "direct_tests.rs"]
