@@ -87,7 +87,7 @@ pub struct EeAStarSubSectorRecord {
 impl EeAStarSectorLists {
     /// `mSubSectors.insert((id, sub))`.
     pub fn insert_sub(&mut self, id: u16, sub: u64) {
-        if let Err(at) = self.sub_sectors.binary_search_by(|s| s.id.cmp(&id)) {
+        if let Err(at) = crate::order::search_by(&self.sub_sectors, |s| s.id.cmp(&id)) {
             self.sub_sectors.insert(at, EeAStarSectorSub { id, sub });
         }
     }
@@ -101,9 +101,9 @@ impl EeAStarSectorLists {
 
     /// `AddPathAreaID`.
     pub fn add_path_area_id(&mut self, id: u16) {
-        if self.path_area_ids.binary_search(&id).is_err() {
+        if crate::order::search(&self.path_area_ids, &id).is_err() {
             self.path_area_ids.push(id);
-            self.path_area_ids.sort_unstable();
+            self.path_area_ids.sort();
         }
     }
 

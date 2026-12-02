@@ -387,7 +387,7 @@ impl EeAStarFlood {
 
     /// The choke point's area serials sorted, without repeats (`CreateChokePoint`'s `std::sort` and `std::unique`).
     pub fn unique_serials(&mut self) -> &[u32] {
-        self.serials.sort_unstable();
+        self.serials.sort();
         self.serials.dedup();
         &self.serials
     }

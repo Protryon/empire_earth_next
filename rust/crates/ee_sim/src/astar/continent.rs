@@ -69,7 +69,7 @@ impl EeAStarContinentLists {
     /// `std::sort` after a `push_back` (`AddChokePoint`, `AddForestID`, `AddHillID`).
     fn push_sorted<T: Ord + Copy>(list: &mut Vec<T>, value: T) {
         list.push(value);
-        list.sort_unstable();
+        list.sort();
     }
 
     /// The shore tiles.
@@ -109,7 +109,7 @@ impl EeAStarContinentLists {
         match list {
             EeAStarContinentList::Forests | EeAStarContinentList::Hills => Self::push_sorted(ids, id),
             EeAStarContinentList::PathAreas => {
-                if ids.binary_search(&id).is_err() {
+                if crate::order::search(ids, &id).is_err() {
                     Self::push_sorted(ids, id);
                 }
             }

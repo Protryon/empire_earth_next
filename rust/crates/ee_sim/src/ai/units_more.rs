@@ -1484,7 +1484,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_water_sites(l: *mut c_void) -> c
         }
     }
     (*s).tiles.drain(..n);
-    (*s).tiles.sort_unstable();
+    (*s).tiles.sort();
     (*s).tiles.dedup();
     let (w, h) = map_size();
     (*s).sites.clear();
@@ -1504,7 +1504,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_water_sites(l: *mut c_void) -> c
             (*s).sites.push((d2(tx, ty, x, y), ty, tx));
         }
     }
-    (*s).sites.sort_unstable(); // the distance, then the tile: the same order on every machine
+    (*s).sites.sort(); // the distance, then the tile: the same order on every machine
     let mut pushed: c_long = 0;
     let count = (*s).sites.len();
     for k in 0..count {
