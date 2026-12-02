@@ -14,7 +14,7 @@ use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct;
 
 use crate::gamecpp::globals::get;
-use crate::gamecpp::{hp, O};
+use crate::gamecpp::gameops_direct::sound_object_get;
 
 fn manager() -> *const EeSoundManager {
     get!(gSoundManager) as *const EeSoundManager
@@ -22,7 +22,7 @@ fn manager() -> *const EeSoundManager {
 
 /// `gSoundManager->Play(EESoundObject::Get(id)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
 fn play_object(id: u32) {
-    let object = hp(O::SoundObjectGet, 0, &[id as i64]);
+    let object = sound_object_get(0, &[id as i64], &[]) as usize;
     // SAFETY: a live sound object's member (the world layout's offset)
     let sample = unsafe { *((object + ee_sim::world::layout::layout().sound_sample_id as usize) as *const c_ulong) };
     // SAFETY: the live sound manager
