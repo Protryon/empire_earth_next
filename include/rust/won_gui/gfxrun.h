@@ -19,10 +19,16 @@ struct EeWonDrawSlots {
 
 extern "C" {
 
-/// The game's Graphics host (the image draws and size, the text, the font: `EeWonGfxHook::ImageEntire` ..) and
+/// The game's Graphics host (the hooks the game does not answer here; none in the game since R6 WON round 52) and
 /// `offsetof(ColorScheme, mColors)`.
-void ee_won_graphics_register(EeWonGfxHost host,
+void ee_won_graphics_register(uint32_t (*host)(void *g,
+                                               EeWonGfxHook hook,
+                                               const int32_t *args,
+                                               const void *p),
                               size_t scheme_colors);
+
+/// `new ColorScheme`: its 17 colours zero, no reference yet.
+void *ee_won_scheme_new();
 
 /// `SetFont(f)` on the game's Graphics `g`.
 ///

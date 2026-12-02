@@ -193,6 +193,14 @@ EeWonLobbyPopup *ee_won_lobbypopup_new(void *popup,
 /// `p` came from `ee_won_lobbypopup_new` (or is NULL) and is not used again.
 void ee_won_lobbypopup_free(EeWonLobbyPopup *p);
 
+/// `new LobbyRustPopup(kind)` (R6 WON round 52: no C++ class): a Rust-made Container with the kind's Rust object
+/// over `host` (constructed), its layer. No reference to it yet.
+void *ee_won_lobbypopup_make(EeWonLobbyPopupKind kind,
+                             EeWonLobbyPopupHostFn host);
+
+/// The options popup's Rust object of the component `c`, NULL for any other component.
+EeWonLobbyPopup *ee_won_lobbypopup_of(const void *c);
+
 /// One inward call (`EeWonLobbyPopupCall`).
 ///
 /// # Safety

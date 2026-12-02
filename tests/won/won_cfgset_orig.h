@@ -40,31 +40,10 @@ static bool OrigSet(CfgSetFrame& a,int inSetter)
     switch(inSetter) {
     EE_CFG_SET(kButton,0) EE_C(Button)->SetButtonFlags(i[1],i[0]!=0); break;
     EE_CFG_SET(kButton,2) EE_C(Button)->SetCheck(i[0]!=0,false); break;
-    EE_CFG_SET(kMSButton,1) EE_C(MSButtonBase)->SetTextColor(i[0]); break;
-    EE_CFG_SET(kMSButton,2) EE_C(MSButtonBase)->SetVertAlign((VertAlign)i[0]); break;
-    EE_CFG_SET(kMSButton,3) EE_C(MSButtonBase)->SetHorzAlign((HorzAlign)i[0]); break;
-    EE_CFG_SET(kMSButton,4) EE_C(MSButtonBase)->SetTransparent(i[0]!=0); break;
-    EE_CFG_SET(kMSButton,5) EE_C(MSButtonBase)->SetAdjustHeightToFitText(i[0]!=0); break;
-    EE_CFG_SET(kMSButton,7) EE_C(MSButtonBase)->IncrementHorzTextPad(i[0],i[1]); break;
-    EE_CFG_SET(kMSButton,8) EE_C(MSButtonBase)->IncrementVertTextPad(i[0],i[1]); break;
     EE_CFG_SET(kDialog,0) EE_C(Dialog)->SetAllowDrag(i[0]!=0); break;
     EE_CFG_SET(kDialog,1) EE_C(Dialog)->SetKeepInRoot(i[0]!=0); break;
     EE_CFG_SET(kDialog,2) EE_C(Dialog)->SetEndOnEscape(i[0]); break;
     EE_CFG_SET(kDialog,3) EE_C(Dialog)->SetDontEndOnEscape(); break;
-    EE_CFG_SET(kWONButton,0) EE_C(WONButton)->SetFont(a.f[0].get()); break;
-    EE_CFG_SET(kWONButton,2) EE_C(WONButton)->SetTextColor(i[0]); break;
-    EE_CFG_SET(kWONButton,3) EE_C(WONButton)->SetDefaultTextColor(i[0]); break;
-    EE_CFG_SET(kWONButton,4) EE_C(WONButton)->SetVertAlign((VertAlign)i[0]); break;
-    EE_CFG_SET(kWONButton,5) EE_C(WONButton)->SetHorzAlign((HorzAlign)i[0]); break;
-    EE_CFG_SET(kWONButton,6) EE_C(WONButton)->SetTransparent(i[0]!=0); break;
-    EE_CFG_SET(kWONButton,7) EE_C(WONButton)->SetAdjustHeightToFitText(i[0]!=0); break;
-    EE_CFG_SET(kWONButton,8) EE_C(WONButton)->SetWrapText(i[0]!=0); break;
-    EE_CFG_SET(kWONButton,9) EE_C(WONButton)->SetDrawGrayText(i[0]!=0); break;
-    EE_CFG_SET(kWONButton,10) EE_C(WONButton)->SetTextPadding(i[0],i[1],i[2],i[3]); break;
-    EE_CFG_SET(kWONButton,11) EE_C(WONButton)->SetFocusPadding(i[0],i[1],i[2],i[3]); break;
-    EE_CFG_SET(kWONButton,15) EE_C(WONButton)->SetButtonState(i[0]&0xff,a.m[0].get(),a.ni>1?i[1]:-1,a.nf>0?a.f[0].get():NULL,(i[0]&0x100)!=0); break;
-    EE_CFG_SET(kWONButton,16) EE_C(WONButton)->SetScaleImage(i[0]!=0); break;
-    EE_CFG_SET(kWONButton,17) EE_C(WONButton)->SetFocusStyle(i[0]!=0?1:0); break;
     default: return false;
     }
     return true;

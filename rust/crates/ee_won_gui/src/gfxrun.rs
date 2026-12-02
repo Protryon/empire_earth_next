@@ -70,12 +70,49 @@ impl Default for EeWonDrawSlots {
 static HOST: AtomicUsize = AtomicUsize::new(0);
 static SCHEME_COLORS: AtomicUsize = AtomicUsize::new(0);
 
-/// The game's Graphics host (the image draws and size, the text, the font: `EeWonGfxHook::ImageEntire` ..) and
+/// The game's Graphics host (the hooks the game does not answer here; none in the game since R6 WON round 52) and
 /// `offsetof(ColorScheme, mColors)`.
 #[no_mangle]
-pub extern "C" fn ee_won_graphics_register(host: EeWonGfxHost, scheme_colors: usize) {
+pub extern "C" fn ee_won_graphics_register(
+    host: Option<
+        unsafe extern "C" fn(
+            g: *mut c_void,
+            hook: crate::gfxobj::EeWonGfxHook,
+            args: *const i32,
+            p: *const c_void,
+        ) -> u32,
+    >,
+    scheme_colors: usize,
+) {
     SCHEME_COLORS.store(scheme_colors, Ordering::Release);
-    HOST.store(host as usize, Ordering::Release);
+    HOST.store(host.map_or(1, |h| h as usize), Ordering::Release);
+}
+
+/// The kind of a Rust-made `ColorScheme` (R6 WON round 52).
+pub const EE_WON_RC_SCHEME: u32 = ee_won_net::rckind::EeWonRcKind::ColorScheme.raw();
+/// A Rust-made `ColorScheme`: RefCount's head, then its 17 colours.
+#[repr(C)]
+struct MadeScheme {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    colors: [u32; 17],
+}
+const _: () = assert!(std::mem::offset_of!(MadeScheme, colors) == crate::records::EE_WON_SCHEME_COLORS_AT);
+
+/// `new ColorScheme`: its 17 colours zero, no reference yet.
+#[no_mangle]
+pub extern "C" fn ee_won_scheme_new() -> *mut c_void {
+    let s = MadeScheme { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_SCHEME, colors: [0; 17] };
+    Box::into_raw(Box::new(s)) as *mut c_void
+}
+/// A Rust-made scheme freed at its last reference.
+///
+/// # Safety
+/// `p` came from [`ee_won_scheme_new`] and is not used again.
+pub(crate) unsafe fn free_scheme(p: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    drop(unsafe { Box::from_raw(p as *mut MadeScheme) });
 }
 
 unsafe extern "C" fn no_host(_: *mut c_void, _: H, _: *const i32, _: *const c_void) -> u32 {
@@ -83,7 +120,7 @@ unsafe extern "C" fn no_host(_: *mut c_void, _: H, _: *const i32, _: *const c_vo
 }
 fn registered() -> EeWonGfxHost {
     match HOST.load(Ordering::Acquire) {
-        0 => no_host,
+        0 | 1 => no_host,
         // SAFETY: a value ee_won_graphics_register stored from a host function
         f => unsafe { std::mem::transmute::<usize, EeWonGfxHost>(f) },
     }
@@ -99,6 +136,11 @@ fn host() -> EeWonGfxHost {
 /// 39: the record's context and font, imgobj.rs's images); the text and the wrapped text, and every hook in a
 /// test's world, go to the registered host.
 unsafe extern "C" fn game_hook(gp: *mut c_void, h: H, a: *const i32, p: *const c_void) -> u32 {
+    if h == H::String && crate::compobj::is_real_game() {
+        // SAFETY: the hook's contract: four ints, `p` the text's GUIString, `gp` the live Graphics
+        unsafe { draw_string(gp as *const EeWonGraphics, std::slice::from_raw_parts(a, 4), p) };
+        return 0;
+    }
     if !crate::compobj::is_game() || !matches!(h, H::SetFont | H::ImageEntire | H::ImagePart | H::ImageSize) {
         // SAFETY: the hook's contract, passed on
         return unsafe { registered()(gp, h, a, p) };
@@ -126,6 +168,53 @@ unsafe extern "C" fn game_hook(gp: *mut c_void, h: H, a: *const i32, p: *const c
         }
     }
     0
+}
+
+/// `GetFont()->DrawString(GetContext(), text, a[0], a[1], a[2], a[3])` (Graphics.cpp's host until R6 WON round 52):
+/// the font's text into the context's surface with the context's Graphics' colour and underline; nothing without a
+/// font or a context.
+///
+/// # Safety
+/// `g` is the game's live Graphics; `text` a live `GUIString*` holding at least `a[0] + a[1]` units.
+unsafe fn draw_string(g: *const EeWonGraphics, a: &[i32], text: *const c_void) {
+    // SAFETY: the contract: the game's fonts are Rust-made
+    let (Some(font), ctx) = (unsafe { crate::platfont::made_font((*g).font) }, unsafe { (*g).context }) else {
+        return;
+    };
+    if ctx == 0 {
+        return;
+    }
+    // SAFETY: a live Rust-made context: its record
+    let rec = unsafe {
+        &*((ctx as usize + crate::imgobj::EE_WON_CONTEXT_AT) as *const crate::imgobj::EeWonDisplayContextRec)
+    };
+    let cg = rec.graphics as *const EeWonGraphics;
+    let (st, plat) = if cg.is_null() {
+        (std::ptr::null(), std::ptr::null())
+    } else {
+        // SAFETY: the context's live Graphics
+        unsafe { (&(*cg).st as *const EeWonGfxState, &(*cg).plat as *const EeWonGfxPlat) }
+    };
+    // SAFETY: the text's block (its data pointer, then the block at its offset)
+    let units = unsafe {
+        let data = *(text as *const usize);
+        let b = &*((data + crate::guistrobj::EE_WON_GSTR_DATA_AT) as *const crate::guistrobj::EeWonGuiStrBuf);
+        (b.text as *const u8).add(a[0] as u16 as usize * crate::guistrobj::EE_WON_GSTR_WCHAR)
+    };
+    // SAFETY: the font's platform font, the context's surface and Graphics, the units (the contract)
+    unsafe {
+        crate::gfxplat::ee_won_gfx_font_draw(
+            font.rust,
+            rec.surface,
+            rec.pixel_scale,
+            st,
+            plat,
+            units as *const c_void,
+            a[1] as u16,
+            a[2],
+            a[3],
+        )
+    };
 }
 
 /// A new Graphics' members: no translation, no colour scheme, an empty clip stack, no surface, context or font

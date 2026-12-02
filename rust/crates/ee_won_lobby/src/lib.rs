@@ -25,6 +25,7 @@ pub mod ffi_lan;
 pub mod flow;
 pub mod gluesplit;
 pub mod hostops;
+pub mod imgtext;
 pub mod lan;
 pub mod lanlogic;
 pub mod lanobj;

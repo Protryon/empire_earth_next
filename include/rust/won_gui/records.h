@@ -204,10 +204,10 @@ constexpr static const size_t EE_WON_SCROLL_AREA_VIEWPORT_AT = 72;
 /// `ScrollArea::mPane`.
 constexpr static const size_t EE_WON_SCROLL_AREA_PANE_AT = 112;
 
-/// `Font::mRust`.
-constexpr static const size_t EE_WON_FONT_RUST_AT = 56;
+/// `Font::mRust` (a Rust-made font, platfont.rs EeWonMadeFont: R6 WON round 52).
+constexpr static const size_t EE_WON_FONT_RUST_AT = 40;
 
-/// `Font::mDescriptor.mStyle` (then `mSize`; `mRust` after them).
+/// `Font::mStyle` (then `mSize`; `mRust` after them).
 constexpr static const size_t EE_WON_FONT_STYLE_AT = (EE_WON_FONT_RUST_AT - 8);
 
 /// `ComponentListItem::mComponent`.
@@ -245,6 +245,18 @@ constexpr static const size_t EE_WON_BROWSER_VIEW_AT = 72;
 
 /// `Window::mDisplayContext` (held).
 constexpr static const size_t EE_WON_WINDOW_CONTEXT_AT = 32;
+
+/// `Window::mManager` (then `mRoot`, `mFontMap`).
+constexpr static const size_t EE_WON_WINDOW_MANAGER_AT = (EE_WON_WINDOW_CONTEXT_AT + 8);
+
+/// `Window::mFontMap` (its `EeWonFontMap*`).
+constexpr static const size_t EE_WON_WINDOW_FONT_MAP_AT = (EE_WON_WINDOW_CONTEXT_AT + 24);
+
+/// `WindowManager::mColorScheme`.
+constexpr static const size_t EE_WON_WM_SCHEME_AT = 40;
+
+/// `WindowManager::mImageDecoder` (its `EeWonImgDecoder*` the first word; R6 WON round 52)
+constexpr static const size_t EE_WON_WM_DECODER_AT = 48;
 
 /// `ColorScheme::mColors`.
 constexpr static const size_t EE_WON_SCHEME_COLORS_AT = 16;
@@ -1345,6 +1357,26 @@ enum class EeWonCfgArg : int32_t {
   CompCount = 10,
   /// `&bg` (a `Background*`).
   Background = 11,
+  /// `&fr` (a `WONFrame*`, laid out as shell_won.rs's `EeWonFrameIn`: the image borrowed).
+  Frame = 12,
+  /// `snd.get()` (a `Sound*`; R6 WON round 52: the frame's slots for the setters and ops moved to cfggame.rs).
+  Sound = 13,
+  /// `cur.get()` (a `Cursor*`).
+  Cursor = 14,
+  /// `&i[0]` (twelve ints).
+  IntsAt = 15,
+  /// `&ni`.
+  IntCountAt = 16,
+  /// `&c[0]` (two `Component*`).
+  CompsAt = 17,
+  /// `&nc`.
+  CompCountAt = 18,
+  /// `&lay` (a SmartPtr: one pointer).
+  LayAt = 19,
+  /// `&raw` (a SmartPtr).
+  RawAt = 20,
+  /// `&child` (a SmartPtr).
+  ChildAt = 21,
 };
 
 /// A Rust widget object's kind (the module that made it).
@@ -1881,6 +1913,9 @@ enum class EeWonImageHost : int32_t {
   Decode = 17,
   /// `GETextureManager::GetTexturePackLogicalShift()` when there is a default window manager, else 0.
   PackShift = 18,
+  /// `WONImageThrow(a)`: the FileReaderException of a FileReader status thrown (a decoder's, run from Rust in the
+  /// game: R6 WON round 52).
+  Throw = 19,
 };
 
 /// A virtual the Rust calls on the C++ object (`args` its ints, `p` its object).
@@ -2073,8 +2108,17 @@ enum class EeWonListItemKind : uint8_t {
   NetAdapter,
 };
 
+/// The Rust BrowserComponent.
+struct EeWonBrowser;
+
+/// The Rust Button.
+struct EeWonButton;
+
 /// The Rust Container.
 struct EeWonContainer;
+
+/// The Rust Dialog.
+struct EeWonDialog;
 
 /// The window's fonts.
 struct EeWonFontMap;
@@ -2236,17 +2280,6 @@ struct EeWonRect4 {
   int32_t y;
   int32_t w;
   int32_t h;
-};
-
-/// A grabber's drawing state (`RootGrabberRead`): whether it needs drawing (`NeedDrawBG`), its image order (as the
-/// map's `int` key), its image's place, its clip rectangle and its image.
-struct EeWonRootGrab {
-  int32_t need;
-  int32_t order;
-  int32_t x;
-  int32_t y;
-  EeWonRect4 clip;
-  ptrdiff_t image;
 };
 
 /// One line break of a wrapped text (`WrappedText::BreakInfo`).
