@@ -45541,6 +45541,52 @@ On the merged tip (origin/rust dccf21878 merged):
   push; actionlint was not available);
 - gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 32, 32]; LAN game).
 
+## Network plumbing, round 1: PlatSocket's options, names and adapters on crates, RC4 on RustCrypto, one windows-sys (modernization C1, A8; ee_base plat_sys/socket_shared.rs, socket_win32.rs, socket_posix.rs; ee_net_tcp cipher.rs; branch rust-netc1, 2026-12-01)
+
+docs/MODERNIZATION_PLAN.md's C1 and two A8 swaps; docs/progress/deps.md "Round 2, network plumbing" has the table
+(lines, crates). No golden moved; the sim oracle is identical.
+
+- **A dependency's trait impls reach crates it never touches.** dns-lookup implements `PartialEq` between `c_int`
+  and its own `SockType`/`Protocol`/`AddrFamily`. Added to ee_base, it made `p == POWER_ENEMY_SIGHT as _` (ee_sim
+  `units/player_diplomacy.rs`) and a test's `assert_eq!(.., vec![])` (ee_sim `astar/tests_graph.rs`) ambiguous.
+  Run `cargo check --workspace --all-targets` after adding any crate to ee_base, and prefer one without such impls
+  when the broken code is another lane's (here `getnameinfo` directly: ten lines per system).
+- **A crate's portable view can lose what the old call gave.** if-addrs names a Windows adapter by its friendly
+  name ("Ethernet"); GetAdaptersInfo gave the description ("Red Hat VirtIO Ethernet Adapter"), which the TCP
+  settings' adapter list shows. netdev has the description, but on POSIX it brings netlink (Linux) and
+  objc2/plist (macOS): netdev only on Windows, if-addrs on POSIX. Probe the old code and the new side by side on the
+  machine (the old ee_base from `git archive`, the same test in both) before calling a list "the same".
+- **`getaddrinfo("")` on Windows is this machine.** std's `ToSocketAddrs` gave the local addresses for an empty
+  name where `gethostbyname("")` had failed; WON's `dnstest::an_empty_or_bad_host_is_invalid` caught it in
+  `rust_build.py gate` (no build, LAN game or socket test did). `PlatSocketResolveIPv4` refuses an empty name. Run
+  the whole Rust gate after a platform-layer swap, not only the touched crate's tests.
+- **`ErrorKind` is not a full errno map.** std's stable kinds cover most socket errors, but `EINPROGRESS`
+  (`InProgress` is unstable), `ENOTSOCK`, `EMSGSIZE`, `ENOBUFS`, `EALREADY` and the protocol errors have no stable
+  kind of their own, and WON tells them apart by their Winsock numbers. POSIX's `winsock_of` maps by kind first and
+  by errno for the rest; a test compares it with the old table for every errno 0-255 (it runs only off Windows:
+  run it on the Mac or in CI).
+- **`BorrowedFd::borrow_raw(-1)` panics** (as does `BorrowedSocket::borrow_raw(INVALID_SOCKET)`), and the library
+  is `panic = "abort"`: `socket_shared.rs` fails a `PLAT_SOCKET_INVALID` socket with `ENOTSOCK` before borrowing.
+- **windows-sys 0.61 links through windows-link (raw-dylib)**, which the static `ee_game.lib` already carried for
+  windows-core: the exe links 0/0 with no import library added. The lock lost windows-targets 0.53 and its eight
+  target crates. The build tools' ranged requirements (errno, rustix, tempfile accept `<0.62`) moved with
+  `cargo update -p windows-sys@0.60.2 --precise 0.61.2`.
+- **A file a port lane owns can keep an old crate name through an alias**: gamecpp's `windows_sys_059::` paths
+  compile through `extern crate windows_sys as windows_sys_059;` in ee_game's `lib.rs` until they are renamed.
+- **Gates** (on the round merged with origin/rust dccf21878):
+  - `build.py -j 10 --sim`, `--test-profile windowed-software`: 78 inputs, 0 unresolved, 0 duplicates each;
+    `rust_build.py header` (388 headers current); `rust_build.py gate` PASS;
+  - oracle seeds 2-7 identical to the main checkout's `ref` (oracle: PASS);
+  - the host name, adapter list, host addresses and reverse lookups the same as before on this machine (deps.md);
+  - LAN game RESULT PASS (slot 0); `lan_capture_compare.py` against a test-profile exe of origin/rust dccf21878
+    (slot 0): identical but the 15-pixel caret in three captures and the game frames;
+  - `xbuild.py nettest`: exit 0; `wontest`: all programs pass but won_gamespy_test failed once to bind its fixed
+    port 127.0.0.1:27900 (another checkout's test run held it) and passed alone; `tcptest` does not compile
+    (`tools/tcp_test/tcp_test.cpp` redefines functions the headers now define inline: none of its inputs is this
+    round's);
+  - gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 32, 32]; LAN
+    game).
+
 ## The game core lane, round 26: five whole units deleted; EEMRecord made in Rust; 17 parked cases answered; EEPhysics.cpp 858 -> 486 (branch rust-core26, 2026-12-01)
 
 Five forks (A: the small units, B: EEMRecord/NEMRecord, C: the parked cases and gameops_direct.rs, D: EEPhysics.cpp, E:
@@ -45600,49 +45646,3 @@ The lane's set (the check set on d8ab9134e, origin/rust dccf21878 merged; then o
 What is left (docs/progress/game-leaves.md "Next"): the 5 parked `new`s (EEAction: LLE/UI 12's destructor slot first;
 NewTimerExpiredEvent), EEDataTextFile.cpp (its tables' C++ members as Rust-made records), EEDataPreLoading.cpp (the
 media classes), EEPhysics.cpp's last 486 lines (URandom, two std::vectors, the locks, the model host's C++ calls).
-
-## Network plumbing, round 1: PlatSocket's options, names and adapters on crates, RC4 on RustCrypto, one windows-sys (modernization C1, A8; ee_base plat_sys/socket_shared.rs, socket_win32.rs, socket_posix.rs; ee_net_tcp cipher.rs; branch rust-netc1, 2026-12-01)
-
-docs/MODERNIZATION_PLAN.md's C1 and two A8 swaps; docs/progress/deps.md "Round 2, network plumbing" has the table
-(lines, crates). No golden moved; the sim oracle is identical.
-
-- **A dependency's trait impls reach crates it never touches.** dns-lookup implements `PartialEq` between `c_int`
-  and its own `SockType`/`Protocol`/`AddrFamily`. Added to ee_base, it made `p == POWER_ENEMY_SIGHT as _` (ee_sim
-  `units/player_diplomacy.rs`) and a test's `assert_eq!(.., vec![])` (ee_sim `astar/tests_graph.rs`) ambiguous.
-  Run `cargo check --workspace --all-targets` after adding any crate to ee_base, and prefer one without such impls
-  when the broken code is another lane's (here `getnameinfo` directly: ten lines per system).
-- **A crate's portable view can lose what the old call gave.** if-addrs names a Windows adapter by its friendly
-  name ("Ethernet"); GetAdaptersInfo gave the description ("Red Hat VirtIO Ethernet Adapter"), which the TCP
-  settings' adapter list shows. netdev has the description, but on POSIX it brings netlink (Linux) and
-  objc2/plist (macOS): netdev only on Windows, if-addrs on POSIX. Probe the old code and the new side by side on the
-  machine (the old ee_base from `git archive`, the same test in both) before calling a list "the same".
-- **`getaddrinfo("")` on Windows is this machine.** std's `ToSocketAddrs` gave the local addresses for an empty
-  name where `gethostbyname("")` had failed; WON's `dnstest::an_empty_or_bad_host_is_invalid` caught it in
-  `rust_build.py gate` (no build, LAN game or socket test did). `PlatSocketResolveIPv4` refuses an empty name. Run
-  the whole Rust gate after a platform-layer swap, not only the touched crate's tests.
-- **`ErrorKind` is not a full errno map.** std's stable kinds cover most socket errors, but `EINPROGRESS`
-  (`InProgress` is unstable), `ENOTSOCK`, `EMSGSIZE`, `ENOBUFS`, `EALREADY` and the protocol errors have no stable
-  kind of their own, and WON tells them apart by their Winsock numbers. POSIX's `winsock_of` maps by kind first and
-  by errno for the rest; a test compares it with the old table for every errno 0-255 (it runs only off Windows:
-  run it on the Mac or in CI).
-- **`BorrowedFd::borrow_raw(-1)` panics** (as does `BorrowedSocket::borrow_raw(INVALID_SOCKET)`), and the library
-  is `panic = "abort"`: `socket_shared.rs` fails a `PLAT_SOCKET_INVALID` socket with `ENOTSOCK` before borrowing.
-- **windows-sys 0.61 links through windows-link (raw-dylib)**, which the static `ee_game.lib` already carried for
-  windows-core: the exe links 0/0 with no import library added. The lock lost windows-targets 0.53 and its eight
-  target crates. The build tools' ranged requirements (errno, rustix, tempfile accept `<0.62`) moved with
-  `cargo update -p windows-sys@0.60.2 --precise 0.61.2`.
-- **A file a port lane owns can keep an old crate name through an alias**: gamecpp's `windows_sys_059::` paths
-  compile through `extern crate windows_sys as windows_sys_059;` in ee_game's `lib.rs` until they are renamed.
-- **Gates** (on the round merged with origin/rust dccf21878):
-  - `build.py -j 10 --sim`, `--test-profile windowed-software`: 78 inputs, 0 unresolved, 0 duplicates each;
-    `rust_build.py header` (388 headers current); `rust_build.py gate` PASS;
-  - oracle seeds 2-7 identical to the main checkout's `ref` (oracle: PASS);
-  - the host name, adapter list, host addresses and reverse lookups the same as before on this machine (deps.md);
-  - LAN game RESULT PASS (slot 0); `lan_capture_compare.py` against a test-profile exe of origin/rust dccf21878
-    (slot 0): identical but the 15-pixel caret in three captures and the game frames;
-  - `xbuild.py nettest`: exit 0; `wontest`: all programs pass but won_gamespy_test failed once to bind its fixed
-    port 127.0.0.1:27900 (another checkout's test run held it) and passed alone; `tcptest` does not compile
-    (`tools/tcp_test/tcp_test.cpp` redefines functions the headers now define inline: none of its inputs is this
-    round's);
-  - gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 32, 32]; LAN
-    game).
