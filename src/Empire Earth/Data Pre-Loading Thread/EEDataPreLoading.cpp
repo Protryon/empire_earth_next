@@ -83,7 +83,6 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
 // guard byte 0x4e8418) open the unit. Unit flags: the exe's module set.
 // The tables (sEffects 0x4e8420, the 0x48 per-kind media vectors 0x4e7f98, the id set 0x4e7f88: the unit's three
 // init chains) and the loads are ee_gfx geffect_table.rs'
-extern std::vector<EEMedia*> gMediaTable;   // 0x4e8448 (EEGraphicObject.cpp)
 
 // Reads the graphic effect table from the file (the record and its copy are ee_data tables.rs'; rows whose id is not
 // above 0 stay NULL) and links each effect's three follow-on effects by index; returns the last read result
@@ -106,7 +105,7 @@ unsigned long EEGraphicEffect::GetCount()
 // Files every loaded graphic object under its kind (kinds below 0x48) for kind-only effects
 void EEGraphicEffect::SortMediaByKind()
 {
-    ee_gfx_geffect_sort_media(reinterpret_cast<void* const*>(gMediaTable.data()), gMediaTable.size());
+    ee_gfx_geffect_sort_media(ee_db_media.mData, ee_db_media.mSize);
 }
 
 // The graphics' loads for geffect_table.rs (an effect's EEGraphicObject is its first base, EEMedia, at the same
@@ -127,12 +126,6 @@ void EEGraphicEffect::Load(bool inIsOnDemand)
 void EEGraphicEffect::Unload()
 {
     ee_gfx_geffect_unload(this, &kGeffectHost);
-}
-
-// Returns the number of entries in the media table
-unsigned long EEMedia::GetCount()
-{
-    return gMediaTable.size();
 }
 
 // Loads the effect as preloaded media; always returns 0
@@ -157,7 +150,6 @@ long EEGraphicEffect::UnloadMedia()
 // lookups, the texture helper, the colour setter), then the deferred COMDATs (vector/map members, EEOrbital's ??_G,
 // EETurretPart's ctor). EEGraphicEffect.cpp ends at 0xd72c1, EEMusicObject.cpp starts at 0xd9b2b. Unit flags: the
 // exe's module set.
-std::vector<EEMedia*> gMediaTable;          // 0x4e8448 (EEMedia::Get/GetCount read it)
 
 #include "lle/GEModel.h"
 #include "lle/GEModelManager.h"
@@ -262,8 +254,6 @@ void EETagPoint::GetPoint(unsigned long inFrame, const GETransformation& inTrans
 // "New Music.txt" reader, the class (ctor, ??_G, dtor, LoadTable, ClearAll, GetRandom, LoadScore, UnloadScore) and the
 // EEMedia thunks. The statics are plain globals here (the original's are class statics with guarded destructors).
 // Unit flags: the exe's module set.
-URandomIntegers gMusicRandom;
-
 // Creates an unloaded song from its record (name + ".sgt", reverb, epochs; the space epoch copies nano's flag: the
 // record and its copy are ee_data tables.rs')
 EEMusicObject::EEMusicObject(const unsigned char* inRecord) : EEMedia(EE_MEDIA_KIND_MUSIC), EeDataMediaUse()
@@ -275,24 +265,13 @@ EEMusicObject::EEMusicObject(const unsigned char* inRecord) : EEMedia(EE_MEDIA_K
     this->mScoreID = -1;
 }
 
-// This unit's database lock (the songs' uses: preload_media.rs)
-TSCriticalSection* EEMusicDatabaseLock()
-{
-    return sDatabaseLock.mLock;
-}
-
 // Releases every song and empties all epoch song lists and shuffled lists
 void EEMusicObject::ClearAll()
 {
     ee_data_songs_clear([](void* inSong) { static_cast<EEMusicObject*>(inSong)->Dereference(); });
 }
 
-// Returns the next song of the epoch's shuffled order, reshuffling when it runs out; NULL if the epoch has none
-EEMusicObject* EEMusicObject::GetRandom(long inEpoch)
-{
-    return static_cast<EEMusicObject*>(ee_data_songs_random(inEpoch,
-        [](void*, long inMinimum, long inMaximum) { return gMusicRandom.Generate(inMinimum, inMaximum); }, NULL));
-}
+// (GetRandom 0xda116 and the generator gMusicRandom are preload_media.rs': ee_musiccpp_random_song)
 
 // (0x4da37a: vector<EEMusicObject*>::push_back, ICF-shared)
 
@@ -302,7 +281,6 @@ EEMusicObject* EEMusicObject::GetRandom(long inEpoch)
 // EEDatabase.h's lock chain (0x4e8670) first, then the class (ctor, ??_G, dtor, LoadTable, UnloadTable, Dump,
 // LoadMedia, the two Play overloads, UnloadMedia). EERandomMapTable.cpp ends at 0xda56d, EEStartingResources.cpp
 // starts at 0xda984. Unit flags: the exe's module set.
-std::vector<EESoundObject*> gSoundObjects;
 
 // A text into the Rust side's sink
 static void EEPreloadMediaText(int64_t inSink, const char* inText)
@@ -310,9 +288,6 @@ static void EEPreloadMediaText(int64_t inSink, const char* inText)
     ee_preload_media_text_push((EePreloadMediaText*)inSink, (const uint8_t*)inText, strlen(inText));
 }
 
-extern std::vector<EEMedia*> gMediaTable;   // (EEGraphicObject.cpp)
-extern URandomIntegers gMusicRandom;        // (EEMusicObject.cpp)
-TSCriticalSection* EEMusicDatabaseLock();   // (EEMusicObject.cpp: that unit's sDatabaseLock)
 
 // The graphic object's name slots in its table's order (preload_media.rs GraphicName)
 static UString** EEGraphicObjectName(EEGraphicObject* inObject, int64_t inSlot)
@@ -322,7 +297,6 @@ static UString** EEGraphicObjectName(EEGraphicObject* inObject, int64_t inSlot)
 
 #define GO(x) static_cast<EEGraphicObject*>((EEMedia*)(x))
 #define GFX(x) ((EEGraphicEffect*)(x))
-#define SO(x) ((EESoundObject*)(x))
 #define SPEC(x) ((FSFileSpec*)(x))
 #define MO(x) ((EEMusicObject*)(x))
 
@@ -334,11 +308,7 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
     switch (inOp) {
     case O::FilePrint: fprintf(*SPEC(p), "%s", (const char*)a[0]);
         break;
-    case O::MediaTableLen: return (int64_t)gMediaTable.size();
-    case O::MediaTableAt: return (int64_t)(intptr_t)gMediaTable[(size_t)a[0]];
-    case O::MediaTableDelete: delete static_cast<EEGraphicObject*>(gMediaTable[(size_t)a[0]]);
-        break;
-    case O::MediaTableClear: gMediaTable.resize(0);
+    case O::GraphicDelete: delete static_cast<EEGraphicObject*>((EEMedia*)p);
         break;
     case O::GraphicFileName: EEPreloadMediaText(a[0], (const char*)*GO(p)->mFileName);
         break;
@@ -349,33 +319,6 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
     case O::EffectDereference: GFX(p)->Dereference();
         break;
     case O::EffectGraphic: return (int64_t)(intptr_t)static_cast<EEMedia*>(GFX(p)->mGraphicObject);
-    case O::PhysicsRandom: return gPhysics->GetRandom((long)a[0], (long)a[1]);
-    case O::SoundCount: return (int64_t)gSoundObjects.size();
-    case O::SoundAt: return (int64_t)(intptr_t)gSoundObjects[(size_t)a[0]];
-    case O::SoundDelete: delete gSoundObjects[(size_t)a[0]];
-        break;
-    case O::SoundsClear: gSoundObjects.resize(0, NULL);
-        break;
-    case O::SoundName: EEPreloadMediaText(a[0], (const char*)SO(p)->mName);
-        break;
-    case O::SoundLoad: return (int64_t)(SO(p)->mSampleID = gSoundManager->Load(SO(p)->mName, SO(p)->mCategory, SO(p)->mMaxInstances));
-    case O::SoundPlay: return (int64_t)gSoundManager->Play(SO(p)->mSampleID, f[0], f[1], f[2], false, NULL);
-    case O::SoundRegisterOneShot: gSoundManager->RegisterOneShotSound(SO(p)->mSampleID, (unsigned long)a[0]);
-        break;
-    case O::SoundUnload: gSoundManager->Unload(SO(p)->mSampleID);
-        break;
-    case O::SpecNew: return (int64_t)(intptr_t)new FSFileSpec;
-    case O::SpecDelete: FSDeleteFile(SPEC(p));
-        break;
-    case O::SpecSetStartupVolume: SPEC(p)->SetVolume(gStartupVolume);
-        break;
-    case O::SpecSetMusicDirectory: SPEC(p)->SetDirectory(gStartupDirectory + "Data\Music\\");   // (sic: "\M" is an M)
-        break;
-    case O::SpecGetFirstFile: return SPEC(p)->GetFirstFile((const char*)a[0], *SPEC(a[1]));
-    case O::SpecOpenRead: return SPEC(p)->FOpen("r");
-    case O::SpecClose: return SPEC(p)->Close();
-    case O::ScanName: return fscanf((FILE*)*SPEC(p), "%255s\n", (char*)a[0]);
-    case O::ScanFloat: return fscanf((FILE*)*SPEC(p), "%f\n", (float*)a[0]);
     case O::EpochCount: return (int64_t)EEGetRules().mEpochs.size();
     case O::EpochMusicLen: return (int64_t)EEGetRules().mEpochs[(size_t)a[0]].mMusic.size();
     case O::EpochMusicAt: return EEGetRules().mEpochs[(size_t)a[0]].mMusic[(size_t)a[1]];
@@ -389,38 +332,16 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
     case O::NameDelete: delete (UString*)p;
         break;
     case O::NameLoad: return ((UString*)p)->Load(*(FSFile*)a[0]);
-    case O::SoundsResize: gSoundObjects.resize((size_t)a[0], NULL);
-        break;
-    case O::SoundNew: return (int64_t)(intptr_t)new EESoundObject;
-    case O::SoundFields: return (int64_t)(intptr_t)static_cast<EeDataSoundFields*>(SO(p));
-    case O::SoundNameLoad: return SO(p)->mName.Load(*(FSFile*)a[0]);
-    case O::SoundSet: gSoundObjects[(size_t)a[0]] = SO(a[1]);
-        break;
-    case O::SoundUse: return (int64_t)(intptr_t)static_cast<EeDataMediaUse*>(SO(p));
-    case O::SoundSetSample: SO(p)->mSampleID = (unsigned long)a[0];
-        break;
-    case O::SoundLock: return (int64_t)(intptr_t)sDatabaseLock.mLock;
-    case O::MusicLock: return (int64_t)(intptr_t)EEMusicDatabaseLock();
-    case O::LockEnter: ((TSCriticalSection*)p)->Enter();
-        break;
-    case O::LockLeave: ((TSCriticalSection*)p)->Leave();
-        break;
-    case O::MediaTableResize: gMediaTable.resize((size_t)a[0], NULL);
-        break;
-    case O::MediaTableSet: gMediaTable[(size_t)a[0]] = (EEMedia*)a[1];
-        break;
     case O::GraphicNew: return (int64_t)(intptr_t)static_cast<EEMedia*>(new EEGraphicObject);
     case O::GraphicFields: return (int64_t)(intptr_t)static_cast<EeDataGraphicObjectFields*>(GO(p));
     case O::GraphicName: *EEGraphicObjectName(GO(p), a[0]) = new UString((const char*)*(UString*)a[1]);
         break;
-    case O::GraphicSetSound: (a[0] ? GO(p)->mSounds2 : GO(p)->mSounds1)[a[1]] = SO(a[2]);
+    case O::GraphicSetSound: (a[0] ? GO(p)->mSounds2 : GO(p)->mSounds1)[a[1]] = (EESoundObject*)a[2];
         break;
     case O::GraphicNoFrames: (a[0] ? GO(p)->mSound2Frames : GO(p)->mSound1Frames)[a[1]] = -1;
         break;
     case O::EffectNew: return (int64_t)(intptr_t)new EEGraphicEffect(*(const EeDataGraphicEffectFields*)a[0], static_cast<EEGraphicObject*>(EEMedia::Get((unsigned long)a[1])));
     case O::MusicNew: return (int64_t)(intptr_t)new EEMusicObject((const unsigned char*)a[0]);
-    case O::MusicSeed: gMusicRandom.SetSeed(TMGetTime());
-        break;
     case O::RulesMusicFromFlags: EEGetRules().SetMusicFromFlags((long)a[0], (bool*)a[1], 14);
         break;
     case O::MusicUse: return (int64_t)(intptr_t)static_cast<EeDataMediaUse*>(MO(p));
@@ -430,7 +351,7 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
     case O::MusicUnloadScore: return gConductor->GetConductor().UnloadScore(MO(p)->mScoreID);
     case O::GraphicNameDelete: delete *EEGraphicObjectName(GO(p), a[0]);
         break;
-    case O::MediaForceUnload: return a[0] ? (SO(p)->mMediaCount = 1, SO(p)->UnloadMedia()) : (GO(p)->mMediaCount = 1, GO(p)->UnloadMedia());
+    case O::MediaForceUnload: return GO(p)->mMediaCount = 1, GO(p)->UnloadMedia();
     case O::PartsCount: return a[0] == 0 ? GO(p)->mOrbitals.size() : a[0] == 1 ? GO(p)->mTurretParts.size() : GO(p)->mWheels.size();
     case O::PartDelete: a[0] == 0 ? delete GO(p)->mOrbitals[a[1]] : a[0] == 1 ? delete GO(p)->mTurretParts[a[1]] : delete GO(p)->mWheels[a[1]];
         break;

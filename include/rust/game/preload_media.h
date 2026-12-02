@@ -23,14 +23,8 @@ constexpr static const size_t EE_MEDIA_KIND_EFFECT = 3;
 enum class EePreloadMediaCpp : uint32_t {
   /// `fprintf(*(FSFileSpec*)p, "%s", a0)`
   FilePrint = 1,
-  /// `gMediaTable.size()`
-  MediaTableLen,
-  /// `gMediaTable[a0]`
-  MediaTableAt,
-  /// `delete gMediaTable[a0]`
-  MediaTableDelete,
-  /// `gMediaTable.resize(0)`
-  MediaTableClear,
+  /// `delete static_cast<EEGraphicObject*>((EEMedia*)p)`
+  GraphicDelete,
   /// the graphic object's `*mFileName` into the sink a0
   GraphicFileName,
   /// `mTurretParts.size()`
@@ -43,41 +37,6 @@ enum class EePreloadMediaCpp : uint32_t {
   /// the effect's `mGraphicObject`
   EffectGraphic,
   EffectKind,
-  /// `gPhysics->GetRandom(a0, a1)`
-  PhysicsRandom,
-  /// `gSoundObjects.size()`
-  SoundCount,
-  SoundAt,
-  /// `delete gSoundObjects[a0]`
-  SoundDelete,
-  /// `gSoundObjects.resize(0, NULL)`
-  SoundsClear,
-  /// the sound's `mName` into the sink a0
-  SoundName,
-  /// `mSampleID = gSoundManager->Load(mName, mCategory, mMaxInstances)`
-  SoundLoad,
-  /// `gSoundManager->Play(mSampleID, f0, f1, f2, false, NULL)`
-  SoundPlay,
-  /// `gSoundManager->RegisterOneShotSound(mSampleID, a0)`
-  SoundRegisterOneShot,
-  /// `gSoundManager->Unload(mSampleID)`
-  SoundUnload,
-  /// `new FSFileSpec`
-  SpecNew,
-  SpecDelete,
-  /// `SetVolume(gStartupVolume)`
-  SpecSetStartupVolume,
-  /// the music folder ("<startup volume><startup directory>Data\Music\")
-  SpecSetMusicDirectory,
-  /// `GetFirstFile(a0, *(FSFileSpec*)a1)`
-  SpecGetFirstFile,
-  /// `FOpen("r")`
-  SpecOpenRead,
-  SpecClose,
-  /// `fscanf(file, "%255s\n", (char*)a0)`
-  ScanName,
-  /// `fscanf(file, "%f\n", (float*)a0)`
-  ScanFloat,
   /// `EEGetRules().mEpochs.size()`
   EpochCount,
   /// `EEGetRules().mEpochs[a0].mMusic.size()`
@@ -96,31 +55,6 @@ enum class EePreloadMediaCpp : uint32_t {
   NameDelete,
   /// `((UString*)p)->Load(*(FSFile*)a0)`
   NameLoad,
-  /// `gSoundObjects.resize(a0, NULL)`
-  SoundsResize,
-  /// `new EESoundObject`
-  SoundNew,
-  /// `static_cast<EeDataSoundFields*>(p)`
-  SoundFields,
-  /// `mName.Load(*(FSFile*)a0)`
-  SoundNameLoad,
-  /// `gSoundObjects[a0] = a1`
-  SoundSet,
-  /// `static_cast<EeDataMediaUse*>(p)`
-  SoundUse,
-  /// `mSampleID = a0`
-  SoundSetSample,
-  /// the sound unit's `sDatabaseLock.mLock`
-  SoundLock,
-  /// the music unit's `sDatabaseLock.mLock` (`EEMusicDatabaseLock()`)
-  MusicLock,
-  /// `((TSCriticalSection*)p)->Enter()`
-  LockEnter,
-  LockLeave,
-  /// `gMediaTable.resize(a0, NULL)`
-  MediaTableResize,
-  /// `gMediaTable[a0] = a1`
-  MediaTableSet,
   /// `new EEGraphicObject`
   GraphicNew,
   /// `static_cast<EeDataGraphicObjectFields*>(p)`
@@ -136,8 +70,6 @@ enum class EePreloadMediaCpp : uint32_t {
   EffectNew,
   /// `new EEMusicObject((const unsigned char*)a0)`
   MusicNew,
-  /// `gMusicRandom.SetSeed(TMGetTime())`
-  MusicSeed,
   /// `EEGetRules().SetMusicFromFlags(a0, (bool*)a1, 14)`
   RulesMusicFromFlags,
   /// `static_cast<EeDataMediaUse*>(p)`
@@ -150,7 +82,7 @@ enum class EePreloadMediaCpp : uint32_t {
   MusicUnloadScore,
   /// `delete *<the name slot a0>` (as GraphicName)
   GraphicNameDelete,
-  /// `mMediaCount = 1`, then the `UnloadMedia` virtual (a graphic object, a0 0, or a sound, 1)
+  /// `mMediaCount = 1`, then the graphic object's `UnloadMedia`
   MediaForceUnload,
   /// the graphic's part lists (a0: 0 mOrbitals, 1 mTurretParts, 2 mWheels): `size()`, `delete [a1]`, `clear()`
   PartsCount,
@@ -184,9 +116,9 @@ void ee_preload_graphic_clear_parts(void *object);
 /// `object` is a live `EEGraphicObject` (its `EEMedia` address).
 void ee_preload_graphic_free(void *object);
 
-/// # Safety
-/// `sound` is a live `EESoundObject`.
-void ee_preload_sound_free(void *sound);
+/// `EEMusicObject::GetRandom(epoch)`: the next song of the epoch's shuffled order (reshuffled when it runs out),
+/// NULL when the epoch has none (the music manager's, ee_audio music_ffi.rs).
+void *ee_musiccpp_random_song(int32_t epoch);
 
 void ee_preload_delete_media_table();
 

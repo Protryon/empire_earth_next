@@ -1,5 +1,5 @@
 //! The database's tables of C++ objects (were the `static std::vector<T*>` members of EETerrainTable.cpp's classes:
-//! `EETerrainTable::sTable`, `sCliffTable`, `EEAnimal::sTable`, `EETerrainColorTable::sTable`, and `EEButtonObject::sTable`): Rust owns each
+//! `EETerrainTable::sTable`, `sCliffTable`, `EEAnimal::sTable`, `EETerrainColorTable::sTable`, and `EEButtonObject::sTable`; and EEDataPreLoading.cpp's `gMediaTable` and `gSoundObjects`): Rust owns each
 //! array; C++ reads `mData[i]` and `mSize` through the record (ee/EEDatabaseTables.h, ee/EEAnimal.h,
 //! ee/EETerrainColorTable.h declare the statics `extern "C"`), the loaders (ee_game gamecpp db_media.rs) fill them.
 #![allow(non_upper_case_globals, non_snake_case)]
@@ -117,6 +117,25 @@ pub fn terrain_colors() -> &'static mut EeDbPtrTable {
 pub fn buttons() -> &'static mut EeDbPtrTable {
     // SAFETY: as `terrains`
     unsafe { &mut *addr_of_mut!(ee_db_buttons) }
+}
+
+/// `gMediaTable` (db\dbgraphics.dat's graphic objects by media index, `EEMedia*`s: `EEMedia::Get`).
+#[no_mangle]
+pub static mut ee_db_media: EeDbPtrTable = EeDbPtrTable::new();
+/// `gSoundObjects` (db\dbsounds.dat's sounds by index: `EESoundObject::Get`).
+#[no_mangle]
+pub static mut ee_db_sounds: EeDbPtrTable = EeDbPtrTable::new();
+
+/// The media table.
+pub fn media() -> &'static mut EeDbPtrTable {
+    // SAFETY: as `terrains` (the pre-loading thread's loads run before any reader)
+    unsafe { &mut *addr_of_mut!(ee_db_media) }
+}
+
+/// The sounds' table.
+pub fn sounds() -> &'static mut EeDbPtrTable {
+    // SAFETY: as `media`
+    unsafe { &mut *addr_of_mut!(ee_db_sounds) }
 }
 
 #[cfg(test)]
