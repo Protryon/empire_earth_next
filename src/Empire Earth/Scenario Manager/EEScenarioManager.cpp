@@ -609,7 +609,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_SET_BEHAVIOR: return SMEPtr(SMEComplex(a[0])->mBehavior = EEUnitBehavior::sTable[(size_t)a[1]]);
     case EE_SCENARIO_WX_SET_GAME_RESULT: SMEPlayer(a[0])->SetGameResult((unsigned long)a[1]);
         return 0;
-    case EE_SCENARIO_WX_REMOVE_PLAYER: gWorld.RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
+    case EE_SCENARIO_WX_REMOVE_PLAYER: ee_gamecpp_world_remove_player(&gWorld, a[0] != 0, (unsigned long)a[1]);
         return 0;
     case EE_SCENARIO_WX_FADE_IN: gGraphics->PostFadeIn(3000);
         return 0;

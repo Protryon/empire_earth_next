@@ -254,7 +254,7 @@ pub fn editor_up() -> bool {
 /// computers stay at war with each other; an observer seat, or its units removed, ends the single-player game at
 /// once).
 pub fn prepare_human(human_out: bool) {
-    let human = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
+    let human = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let saved = ee_sim::world::player_fields::saved_of(human as u64);
     // SAFETY: the world's live current player, before the game runs
     unsafe {
@@ -378,7 +378,7 @@ fn first_building(player: c_ulong) -> usize {
 /// --flare: the idle human's flare at the building, told to the human's allies as EEMSendFlare::Execute tells them
 /// (EEPlayer::FlareReceived): the AIs' answer to an ally's flare, which no computer sends.
 pub fn flare(player: c_ulong) -> EeSimDriverSpot {
-    let human = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
+    let human = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let spot = first_building(player);
     if human == 0 || spot == 0 {
         return EeSimDriverSpot::default();
@@ -731,7 +731,7 @@ fn missile_sweep() {
                 {
                     break;
                 }
-                let owner = gc::h(gc::O::UnPlayer, a, &[]) as usize;
+                let owner = crate::gamecpp::gameops_direct::un_player(a, &[], &[]) as usize;
                 let created = h(
                     O::ClassCreateUnit,
                     class,
@@ -742,15 +742,18 @@ fn missile_sweep() {
                         a as i64,
                     ],
                 ) as usize;
-                let m = if created != 0 { gc::h(gc::O::UnGetComplex, created, &[]) as usize } else { 0 };
+                let m = if created != 0 {
+                    crate::gamecpp::gameops_direct::un_get_complex(created, &[], &[]) as usize
+                } else {
+                    0
+                };
                 if m == 0 {
                     continue;
                 }
                 let mut start = super::sim_ops::location(a); // the unit's physical model's location
                 start.m[2][3] += 1.5;
                 h(O::ComplexSetLocation, m, &[&start as *const GeTransformation as i64]);
-                gc::h(
-                    gc::O::CxSetLauncherClass,
+                crate::gamecpp::gameops_direct::cx_set_launcher_class(
                     m,
                     &[
                         if launchers[k] != 0 {
@@ -759,20 +762,21 @@ fn missile_sweep() {
                             (unsafe { (*unit_fields(a)).mUnitClass }) as usize
                         } as i64,
                     ],
+                    &[],
                 );
-                gc::h(gc::O::CxSetOwner, m, &[a as i64]);
+                crate::gamecpp::gameops_direct::cx_set_owner(m, &[a as i64], &[]);
                 let mut at = [0f32; 3];
                 h(O::ComplexPosition, target, &[at.as_mut_ptr() as i64]);
                 let goal = if ((i + k) & 1) == 0 {
-                    h(O::NewAttackUnit, m, &[target as i64])
+                    crate::gamecpp::gameops_direct::new_attack_unit(m, &[target as i64], &[])
                 } else {
-                    hf(O::NewAttackGround, 0, &[], &at)
+                    crate::gamecpp::gameops_direct::new_attack_ground(0, &[], &at)
                 };
                 h(O::ComplexSetGoal, m, &[goal]);
-                gc::hf(gc::O::CxSetVelocity, m, &[], &[gc::hd(gc::O::EcVelocity, a, &[], &[])]);
+                crate::gamecpp::gameops_direct::cx_set_velocity(m, &[], &[gc::hd(gc::O::EcVelocity, a, &[], &[])]);
                 hf(O::ClassLaunchProjectile, class, &[m as i64], &at);
                 if unsafe { (*cx_fields(m)).mFlightTime } == 0 {
-                    gc::h(gc::O::CxSetFlightTime, m, &[300]);
+                    crate::gamecpp::gameops_direct::cx_set_flight_time(m, &[300], &[]);
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
                 let world = core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld);
@@ -789,7 +793,11 @@ fn missile_sweep() {
                     let elapsed = if tick != 0 { tick } else { 1 };
                     let flight = unsafe { (*cx_fields(m)).mFlightTime };
                     if flight != 0 {
-                        gc::h(gc::O::CxSetFlightTime, m, &[if flight > elapsed { flight - elapsed } else { 0 } as i64]);
+                        crate::gamecpp::gameops_direct::cx_set_flight_time(
+                            m,
+                            &[if flight > elapsed { flight - elapsed } else { 0 } as i64],
+                            &[],
+                        );
                     }
                     if h(O::ClassWaterImpact, class, &[m as i64]) != 0
                         || h(O::ClassGroundImpact, class, &[m as i64]) != 0

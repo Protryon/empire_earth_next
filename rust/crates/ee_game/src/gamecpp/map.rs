@@ -380,14 +380,14 @@ pub extern "C" fn ee_gamecpp_map_tile_count(map: *mut c_void) -> c_ulong {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_map_place_on_ground(unit: *mut c_void) {
     let cx = unit as P;
-    if hp(O::UnTileNode, cx, &[]) == 0 {
+    if crate::gamecpp::gameops_direct::un_tile_node(cx, &[], &[]) as usize == 0 {
         return;
     }
     // SAFETY: the class's record
     let kind = unsafe { (*crate::gamecpp::records::uc_fields(super::map::unit_class(cx))).mUnitType };
     if kind != MP_TYPE_CAMERA_OBJECT {
         let mut t = GeTransformation::IDENTITY;
-        h(O::CxLocation, cx, &[ptr(&mut t)]);
+        crate::gamecpp::gameops_direct::cx_location(cx, &[ptr(&mut t)], &[]);
         let mut at = position(&t);
         h(O::MpPlaceOnGround, cx, &[ptr(&mut at)]);
     }

@@ -229,7 +229,7 @@ fn game_ui(slot: usize) {
 }
 
 fn verify(ok: bool, line: i64) {
-    h(O::Verify, 0, &[ok as i64, line]);
+    crate::gamecpp::gameops_direct::verify(0, &[ok as i64, line], &[]);
 }
 
 fn screen() -> i64 {
@@ -308,7 +308,8 @@ pub extern "C" fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
     let mut allies = Vec::new();
     let mut enemies = Vec::new();
     // SAFETY: the world's member
-    let players = crate::gamecpp::records::world_rts(hp(O::WorldAddr, 0, &[])).mNumPlayers;
+    let players = crate::gamecpp::records::world_rts(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize)
+        .mNumPlayers;
     let pid = |p: P| -> c_ulong {
         // SAFETY: a live player's record
         unsafe { (*crate::gamecpp::records::pl_rts(p)).mPlayerID }
@@ -685,7 +686,7 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     if super::net::present() {
         h(O::CommDeleteDetached, 0, &[]);
     }
-    let w = hp(O::WorldAddr, 0, &[]);
+    let w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     h(O::WWriteLock, w, &[]);
     super::world::clear_g_world();
     h(O::GameStateClear, 0, &[]);
@@ -1190,9 +1191,13 @@ pub extern "C" fn ee_gamecpp_startup_database() {
     verify(file != 0, 0x4b4);
     super::ambient_io::game_load(file as P);
     h(O::FxFileSpecDelete, file, &[]);
-    let alarm = hp(O::SoundObjectGet, 0, &[SOUND_HOT_KEY_ALARM]);
+    let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUND_HOT_KEY_ALARM], &[]) as usize;
     if alarm != 0 {
-        h(O::FxSoundObjectLoad, hp(O::SoundObjectGet, 0, &[SOUND_HOT_KEY_ALARM]), &[]);
+        h(
+            O::FxSoundObjectLoad,
+            crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUND_HOT_KEY_ALARM], &[]) as usize,
+            &[],
+        );
     }
     h(O::GfxEffectsSortMedia, 0, &[]);
     // (EEFn0FCA98, which returns 0, is checked here: 0x4c1)
@@ -1290,9 +1295,9 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     h(O::ReportLeakingUnits, 0, &[]);
     ee_sim::units::script::ee_units_script_delete_all();
     h(O::ReleaseUnitClasses, 0, &[]);
-    let alarm = hp(O::SoundObjectGet, 0, &[962]);
+    let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;
     if alarm != 0 {
-        h(O::FxSoundObjectUnload, hp(O::SoundObjectGet, 0, &[962]), &[]);
+        h(O::FxSoundObjectUnload, crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize, &[]);
     }
     super::db_media::ee_gamecpp_db_animal_unload();
     super::ambient_io::game_clear_sounds();
@@ -1355,7 +1360,7 @@ pub unsafe extern "C" fn ee_gamecpp_startup_load_sound(
         if !none(s) {
             i = h(O::SoundPlaySample, 0, &[s as i64]) as c_ulong;
             if none(i) {
-                h(O::SoundUnloadSample, 0, &[s as i64]);
+                crate::gamecpp::gameops_direct::sound_unload_sample(0, &[s as i64], &[]);
                 s = c_ulong::MAX;
             } else if flag as u8 == 1 {
                 h(O::SoundRegisterOneShot, 0, &[s as i64, i as i64]);

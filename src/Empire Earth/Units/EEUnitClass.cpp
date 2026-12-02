@@ -195,7 +195,7 @@ template <class T> static T* EEUcObject(uint64_t inHandle) { return reinterpret_
 
 // the constructor's effects: the record's ids and the class's members, in the original's order (uc_class.rs)
 // the gate bodies' vectors (ucb_gate.rs: one per local of the originals) and EEFindGateWall's direction
-static std::vector<EEUnit*> sUcbUnits[8];
+static std::vector<EEUnit*> sUcbUnits[9];   // [8]: the AI host's wall gate test (ai_host.rs)
 static std::vector<U2DPoint<long> > sUcbTiles[3];
 
 // ReleaseUnit's yaw is the orientation's first float

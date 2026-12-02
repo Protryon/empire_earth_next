@@ -185,7 +185,7 @@ pub extern "C" fn ee_gamecpp_enumerate_display_devices() {
 /// The volume, pan and pitch of a sound at a location (falloff 4).
 fn parameters(sound: P, location: P) -> [f32; 3] {
     let mut out = [0f32; 3];
-    let volume = hd(O::SoVolume, sound, &[], &[]);
+    let volume = crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
     // the falloff: the graphic sounds' 4 (was EEGameUtilities.cpp's kGraphicSoundFalloff)
     hf(O::FxComputeSound, 0, &[pa(location), ptr(&mut out[0]), ptr(&mut out[1]), ptr(&mut out[2])], &[volume, 4.0]);
     out
@@ -205,7 +205,7 @@ pub extern "C" fn ee_gamecpp_play_animation_sound(
     let (loc, go, node) = (location as P, graphic as P, node as P);
     let mut result = node;
     if node != 0 {
-        h(O::NodeReference, node, &[]);
+        crate::gamecpp::gameops_direct::node_reference(node, &[], &[]);
     }
     let anim = animation as i64;
     if start {
@@ -226,17 +226,17 @@ pub extern "C" fn ee_gamecpp_play_animation_sound(
                 return result as *mut c_void;
             }
             if node != 0 {
-                h(O::NodeDereference, node, &[]);
+                crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
             }
-            result = hf(O::SoPlayNode, sound, &[], &[v, pan, pitch]) as P;
+            result = crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[v, pan, pitch]) as P;
         } else {
             h(O::DuNodeStop, node, &[(h(O::DuNodeLooping, node, &[]) == 0) as i64]);
             // the reference taken above dropped, as the same-sample branch does
             if node != 0 {
-                h(O::NodeDereference, node, &[]);
+                crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
             }
             let [v, pan, pitch] = parameters(sound, loc);
-            result = hf(O::SoPlayNode, sound, &[], &[v, pan, pitch]) as P;
+            result = crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[v, pan, pitch]) as P;
         }
     } else if node != 0 {
         let sample = h(O::DuNodeSample, node, &[]);
@@ -297,21 +297,21 @@ pub extern "C" fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *m
     let mut at = unsafe { *(location as *const Ge3DPoint) };
     let u = unit as P;
     let graphic = if u == 0 {
-        let graphic = hp(O::GfxEffectGet, 0, &[EFFECT_CLICK_NO_UNIT]);
-        at.z = hd(O::MeshZ, 0, &[], &[at.x, at.y]);
+        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_NO_UNIT], &[]) as usize;
+        at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
         graphic
     } else {
-        let graphic = hp(O::GfxEffectGet, 0, &[EFFECT_CLICK_UNIT]);
-        if hp(O::UnTileNode, u, &[]) != 0 {
+        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
+        if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
             h(O::DuCxPosition, crate::gamecpp::records::un(u).mComplexUnit as P, &[ptr(&mut at)]);
         } else {
-            h(O::UnPosition, u, &[ptr(&mut at)]);
+            crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
         }
         graphic
     };
     let mut handle: u32 = 0;
-    h(O::EffAt, u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0]);
-    let flare = hp(O::EffGet, 0, &[handle as i64]);
+    crate::gamecpp::gameops_direct::eff_at(u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0], &[]);
+    let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
     h(O::DuSetLocal, flare, &[]);
 }
 

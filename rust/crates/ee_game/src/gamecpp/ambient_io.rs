@@ -24,7 +24,7 @@ use ee_audio::sound::objects::{ee_sound_node_dereference, EeSoundNode};
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read};
 use ee_base::random::EeURandom;
 
-use super::{h, hp, ptr, O, P};
+use super::{h, ptr, O, P};
 
 /// An ambient sound (was the C++ class `EEAmbientSound`, ee/EEAmbientSound.h; game core round 25): its record, the
 /// sound object and its playing instance. A dropped sound unloads its sound object's media (the C++ destructor).
@@ -300,7 +300,7 @@ pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts,
         return;
     }
     let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-    let owner = hp(O::UnPlayer, u, &[]);
+    let owner = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     // SAFETY: the players' records, copied
     let id = unsafe { (*crate::gamecpp::records::pl_rts(owner)).mPlayerID } as usize;
     // SAFETY: as above

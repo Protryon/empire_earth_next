@@ -368,8 +368,6 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CivBuilderBlink: ee_screens_cb_set_blinking(a[0] != 0);
         break;
     case O::FileOpen: return P64(PlatFOpen((const char*)a[0], "w"));
-    case O::FileClose: fclose((FILE*)p);
-        break;
     case O::ContinentChecksum: return gContinentManagerChecksum;
     case O::CampaignText: return snprintf((char*)a[1], (size_t)a[2], "%s", a[0] == 0 ? (const char*)gCampaignUser : a[0] == 1 ? (const char*)gWorld.mGameOptions.mCampaignName : (const char*)gWorld.mGameOptions.mScenarioName);
     case O::Srand: srand((unsigned int)a[0]);

@@ -349,11 +349,11 @@ pub(crate) fn aeh_allied(player: usize, other: usize) -> bool {
 }
 
 pub(crate) fn aeh_set_hit_points(t: usize, v: i32) {
-    h(O::CxSetHitPoints, t, &[v as i64]);
+    crate::gamecpp::gameops_direct::cx_set_hit_points(t, &[v as i64], &[]);
 }
 
 pub(crate) fn aem_unit_protected(unit: usize) -> bool {
-    h(O::CxIsProtected, unit, &[]) != 0
+    crate::gamecpp::gameops_direct::cx_is_protected(unit, &[], &[]) != 0
 }
 
 pub(crate) fn ae_unit_reference(unit: usize) {
@@ -372,11 +372,11 @@ pub(crate) fn ae_morale_bonus() -> i64 {
 
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, NULL, false, 0, 0)`.
 pub(crate) fn ae_create_unit_effect(unit: usize, effect: usize) {
-    h(O::EffUnit, unit, &[effect as i64, 0, 0, 0, 0]);
+    crate::gamecpp::gameops_direct::eff_unit(unit, &[effect as i64, 0, 0, 0, 0], &[]);
 }
 
 pub(crate) fn aes_world_unit(id: u64) -> usize {
-    h(O::WorldUnit, 0, &[id as c_ulong as i64]) as usize
+    crate::gamecpp::gameops_direct::world_unit(0, &[id as c_ulong as i64], &[]) as usize
 }
 
 /// The pass's units (`EEForEachPlayersUnit` with the pass's functor): each player's units in order, each one's
@@ -526,7 +526,7 @@ pub(crate) fn aeh_tile_y(v: i32) {
 /// `gContinentManager.GetContinent(tile, kAIPathNonSpace)` of the host's tile.
 pub(crate) fn aeh_continent() -> i32 {
     let tile = scratch(|s| s.tile);
-    h(O::ContinentOfTile, 0, &[tile[0] as i64, tile[1] as i64]) as i32
+    crate::gamecpp::gameops_direct::continent_of_tile(0, &[tile[0] as i64, tile[1] as i64], &[]) as i32
 }
 
 /// The effect's owner's player (`gWorld.mPlayers[effect->mPlayer]`).
@@ -586,7 +586,7 @@ pub(crate) fn aeh_count_in_range(effect: usize, x: i32, y: i32, range: f32) -> i
 // ---- the graphic effects and media
 
 pub(crate) fn ae_graphic_effect_get(id: i32) -> usize {
-    h(O::GfxEffectGet, 0, &[id as i64]) as usize
+    crate::gamecpp::gameops_direct::gfx_effect_get(0, &[id as i64], &[]) as usize
 }
 
 pub(crate) fn ae_graphic_effect_reference(effect: usize) {
@@ -628,11 +628,11 @@ fn data<R>(f: impl FnOnce(&mut EeAreaEffectData) -> R) -> R {
 }
 
 pub(crate) fn aes_file_open(file: usize) {
-    h(O::FileOpenRead, file, &[]);
+    crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
 }
 
 pub(crate) fn aes_file_close(file: usize) {
-    h(O::FileClose, file, &[]);
+    crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
 }
 
 pub(crate) fn aes_file_read_count(file: usize, count: EeScreensShimULongOut) -> i32 {

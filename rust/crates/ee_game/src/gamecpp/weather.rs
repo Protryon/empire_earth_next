@@ -190,7 +190,7 @@ pub fn ee_gamecpp_storm_begin(storm: *mut c_void) {
     if is_rain(kind) {
         a = hp(O::DsLargestWater, 0, &[]);
     } else if is_snow(kind) {
-        if hd(O::PhysGetRandom, 0, &[], &[]) <= 0.5 {
+        if (crate::gamecpp::gameops_direct::phys_get_random_f(0, &[], &[]) as f32) <= 0.5 {
             a = hp(O::DsRandomCliff, 0, &[]);
         } else {
             a = hp(O::DsRandomHill, 0, &[]);
@@ -214,15 +214,15 @@ pub fn ee_gamecpp_storm_begin(storm: *mut c_void) {
     let from = ptr(&mut sm(s).start) as P;
     h(O::DsFindPath, from, &[ptr(&mut bounds), pa(path.0), shaper as usize as i64, pa(visited.0), goal]);
     let graphic = if is_rain(kind) {
-        hp(O::GfxEffectGet, 0, &[EFFECT_RAIN])
+        crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_RAIN], &[]) as usize
     } else if is_snow(kind) {
-        hp(O::GfxEffectGet, 0, &[EFFECT_SNOW])
+        crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_SNOW], &[]) as usize
     } else {
         0
     };
     let mut handle: u32 = 0;
     h(O::DsCreateWeather, visited.0, &[pa(graphic), ptr(&mut handle)]);
-    *effect(s) = hp(O::EffGet, 0, &[handle as i64]);
+    *effect(s) = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
     h(O::DsEffectReference, *effect(s), &[]);
     effect_bounds(s);
     effect_record(s).storm.sustained = true;
@@ -336,7 +336,7 @@ pub fn ee_gamecpp_storm_restore(storm: *mut c_void) -> c_long {
     let s = storm as P;
     let mut result = 0;
     let handle = *effect(s) as u32;
-    *effect(s) = hp(O::EffGet, 0, &[handle as i64]);
+    *effect(s) = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
     if *effect(s) != 0 {
         h(O::DsEffectReference, *effect(s), &[]);
     } else {
@@ -440,7 +440,7 @@ impl StormHost for Host {
         hd(O::FwWorldSpeed, 0, &[], &[])
     }
     fn random_range(&mut self, min: f32, max: f32) -> f32 {
-        hd(O::PhysRandomRange, 0, &[], &[min, max])
+        crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[min, max]) as f32
     }
     fn random(&mut self) -> f32 {
         crate::gamecpp::physics_random()
@@ -645,9 +645,11 @@ fn update_storms(m: P, time: c_ulong) {
         i -= 1;
     }
     let max = ef(m).mMaxStorms as c_ulong;
-    if (storms(m) as u64) < max as u64 && hd(O::PhysRandomRange, 0, &[], &[0.0001, 1.0]) <= 0.2 {
+    if (storms(m) as u64) < max as u64
+        && (crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[0.0001, 1.0]) as f32) <= 0.2
+    {
         crate::gamecpp::physics_random();
-        h(O::GfxEffectGet, 0, &[EFFECT_RAIN]);
+        crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_RAIN], &[]);
     }
 }
 
@@ -690,7 +692,7 @@ fn update_wind(m: P) {
         let rate = ef(m).mWindRate;
         ef(m).mWind = wind_toward(wind, target, rate);
     } else {
-        let target = hd(O::PhysRandomRange, 0, &[], &[WIND_MINIMUM, WIND_MAXIMUM]);
+        let target = crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[WIND_MINIMUM, WIND_MAXIMUM]) as f32;
         ef(m).mWindTarget = target;
         if wind != target {
             ef(m).mWindRate = wind_rate(wind, target);

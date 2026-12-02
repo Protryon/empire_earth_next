@@ -60,7 +60,7 @@ pub(super) fn read_records(
 ) -> i64 {
     let mut record = vec![0u8; size];
     let mut count: c_ulong = 0;
-    h(O::FileOpenRead, file, &[]);
+    crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
     let mut result = Pf(file).read_ulong(&mut count);
     if result == DB_OK && begin(count) {
         for i in 0..count {
@@ -73,7 +73,7 @@ pub(super) fn read_records(
             }
         }
     }
-    h(O::FileClose, file, &[]);
+    crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result
 }
 

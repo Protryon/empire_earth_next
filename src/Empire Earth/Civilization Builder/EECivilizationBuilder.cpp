@@ -203,7 +203,7 @@ extern "C" bool ee_screenscpp_civc_is_user_directory(EeScreensShimText inDirecto
 // Rust's (ee_screens civ_whole.rs); this unit keeps the simulation's: the civilization timer's limits, the
 // civilizations' directory, a civilization file's load (EELoadCivilization: found and read here, its bytes read by
 // ee_tech civ_file.rs), its application to a player (EEApplyCivilizationFile: the AI's, the campaign's, the player
-// resets') and the server's grant of a player's upgrade request (EECBRequestUpgrades), both Rust's (civ_file.rs)
+// resets'), Rust's (civ_file.rs); the server's grant of an upgrade request is gamecpp message.rs' (game core 26)
 // over this unit's host (EECivFileCall). Unit flags: the exe module set.
 
 // Returns the civilization folder: the user's full path (Users\default\Civilizations\) or the relative one
@@ -287,15 +287,6 @@ long EEApplyCivilizationFile(UString& ioName, EEPlayer* inPlayer)
     long theResult = ee_tech_civ_apply_file(&theHost, (const char*)ioName);
     ee_screens_civc_apply_file((const char*)theName, (uintptr_t)inPlayer, theResult);   // TEST ONLY: CVAF
     return theResult;
-}
-
-// Grants a player's civilization upgrade request when allowed, valid and affordable (broadcast in multiplayer);
-// otherwise posts a chat line naming the refused civilization (ee_tech civ_file.rs request_upgrades)
-void EECBRequestUpgrades(unsigned char inPlayer, UWideString& inName, std::vector<EECivUpgrade>& inUpgrades)
-{
-    EECivFileContext theContext{NULL, ::gWorld.mPlayers[inPlayer], inPlayer, inName, inUpgrades};
-    EeTechCivFileHost theHost{&theContext, &EECivFileCall};
-    ee_tech_civ_request_upgrades(&theHost);
 }
 
 // EELoadCivilization's file, read and results (civ_load.rs, UI lane round 12)

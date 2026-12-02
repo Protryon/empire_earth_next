@@ -139,7 +139,7 @@ pub unsafe extern "C" fn ee_gamecpp_picker_add_unit(
     pixel_size: f32,
 ) {
     let (picker, unit) = (picker as P, unit as P);
-    let complex = hp(O::UnGetComplex, unit, &[]);
+    let complex = crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize;
     let n = count(picker);
     // SAFETY: the picker's count
     let index = unsafe { *n };
@@ -163,7 +163,11 @@ pub unsafe extern "C" fn ee_gamecpp_picker_add_unit(
         h(O::PkEntrySetLocation, entry, &[t]);
     } else {
         h(O::PkEntrySetFrame0, entry, &[]);
-        h(O::PkEntrySetModel, entry, &[pa(hp(O::RoGobjModel, hp(O::UnGetModel, unit, &[]), &[0]))]);
+        h(
+            O::PkEntrySetModel,
+            entry,
+            &[pa(hp(O::RoGobjModel, crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize, &[0]))],
+        );
         let scale = rec::scale(unit);
         h(O::PkEntrySetLocation, entry, &[t]);
         hf(O::PkEntrySetScale, entry, &[], &[scale]);
@@ -209,8 +213,9 @@ extern "C" fn pick_unit(picker: *mut c_void, index: u32) -> *mut c_void {
 /// the facts GetUnitPickPriority reads
 fn facts(unit: P) -> EeGfxPickUnit {
     EeGfxPickUnit {
-        complex: hp(O::UnGetComplex, unit, &[]) != 0,
-        gaia: hp(O::UnPlayer, unit, &[]) == crate::gamecpp::records::g_player(0),
+        complex: crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize != 0,
+        gaia: crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize
+            == crate::gamecpp::records::g_player(0),
         wall: rec::wall(unit),
         hit_points: (crate::gamecpp::records::un(unit).mHitPoints as i64) as i32,
         family: rec::family(unit),
@@ -228,7 +233,11 @@ extern "C" fn pick_find_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickFind
 extern "C" fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool {
     let unit = unit as P;
     if question == 0 {
-        return h(O::UcIsLandBuilding, crate::gamecpp::records::un(unit).mUnitClass as P, &[]) != 0;
+        return crate::gamecpp::gameops_direct::uc_is_land_building(
+            crate::gamecpp::records::un(unit).mUnitClass as P,
+            &[],
+            &[],
+        ) != 0;
     }
     h(O::PkCurrentPlayerAllied, unit, &[]) != 0
 }
@@ -243,7 +252,7 @@ extern "C" fn pick_pixel_size(picker: *mut c_void, index: u32) -> f32 {
 
 /// a part's outermost carrier (the unit itself without a complex unit)
 fn outer(unit: P) -> P {
-    let mut carrier = hp(O::UnGetComplex, unit, &[]);
+    let mut carrier = crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize;
     if carrier == 0 {
         return unit;
     }
@@ -261,14 +270,18 @@ extern "C" fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUn
     let unit = unit as P;
     let o = outer(unit);
     EeGfxPickBoxUnit {
-        complex: hp(O::UnGetComplex, unit, &[]) != 0,
+        complex: crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize != 0,
         pickable: h(O::PkClassPickable, unit, &[]) != 0,
         alive: (crate::gamecpp::records::un(unit).mHitPoints as i64) > 0,
         category: rec::category(unit),
         unit_type: rec::unit_type(unit),
-        player: hp(O::UnPlayer, unit, &[]) as *const c_void,
+        player: crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize as *const c_void,
         outer_id: rec::id(o),
-        outer_land_building: h(O::UcIsLandBuilding, crate::gamecpp::records::un(o).mUnitClass as P, &[]) != 0,
+        outer_land_building: crate::gamecpp::gameops_direct::uc_is_land_building(
+            crate::gamecpp::records::un(o).mUnitClass as P,
+            &[],
+            &[],
+        ) != 0,
     }
 }
 

@@ -432,7 +432,6 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
         break;
     // the tables' loads and the media uses
     case O::FileOpenRead: return ((FSFile*)p)->Open(kFileAccessRead);
-    case O::FileClose: return ((FSFile*)p)->Close();
     case O::NameNew: return (int64_t)(intptr_t)new UString;
     case O::NameDelete: delete (UString*)p;
         break;

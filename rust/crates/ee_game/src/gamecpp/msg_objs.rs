@@ -85,7 +85,8 @@ pub unsafe extern "C" fn ee_gamecpp_msg_select_units(
     let ids = unsafe {
         super::picker::pick_ids(super::picker::unit_picker(), rectangle, false, current as *mut c_void, unit_type)
     };
-    let owner = super::message::prts(hp(O::WorldCurrentPlayer, 0, &[])).mPlayerID as u32;
+    let owner = super::message::prts(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize)
+        .mPlayerID as u32;
     let mut buffer = [0u8; 0x100];
     let size = ee_netmsg_compress_units(ids.as_ptr(), ids.len(), owner, buffer.as_mut_ptr());
     // the list's size, 0, 0, the unit type (the C++'s `(unsigned char)`, `(long)`)
