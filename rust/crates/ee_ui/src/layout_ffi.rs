@@ -26,6 +26,12 @@ pub unsafe extern "C" fn ee_ui_layout_calculate(
     out.write(rect);
 }
 
+/// `UILayoutUtility::OffsetLeft`/`OffsetRight`/`OffsetTop`/`OffsetBottom` (the C++ calls the layout's own; the tests).
+#[cfg(test)]
+unsafe extern "C" fn ee_ui_layout_offset(layout: *mut Layout, edge: Edge, amount: core::ffi::c_long, size: c_ulong) {
+    (*layout).offset(edge, amount, size);
+}
+
 /// `UILayoutUtility::SetLeft`/`SetRight`/`SetTop`/`SetBottom`: an edge's offset type and offset.
 #[no_mangle]
 pub unsafe extern "C" fn ee_ui_layout_set(layout: *mut Layout, edge: Edge, kind: c_ulong, offset: f32) {
