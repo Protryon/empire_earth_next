@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 93);
+        assert_eq!(NAMES.len(), 94);
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");
         }
