@@ -109,6 +109,8 @@ pub enum Exc {
     Config,
     /// `FileReaderException`, recorded by the host (or a reader status this module recorded).
     File,
+    /// Any other C++ exception a hook let through (recorded in the exception channel, exc.rs; never caught here).
+    Cpp,
 }
 
 type R<T> = Result<T, Exc>;
@@ -179,6 +181,26 @@ impl Cx {
     pub(crate) fn op(&self, op: EeWonCfgoOp, o: *mut c_void, a: isize, b: isize, c: isize, d: isize) -> isize {
         if let Some(r) = self.direct(op, o, a, b) {
             return r;
+        }
+        // a C++ entry's record is the exception channel (exc.rs, R6 WON round 54: the entries pass no record)
+        if self.x.is_null() {
+            match op {
+                EeWonCfgoOp::SetExc => {
+                    let kind = if a == 1 { crate::exc::EeWonExcKind::Config } else { crate::exc::EeWonExcKind::File };
+                    // SAFETY: the op's text (c, d bytes)
+                    crate::exc::raise(kind, b != 0, unsafe { text(c as *const u8, d as usize) });
+                    return 0;
+                }
+                EeWonCfgoOp::TakeExc => {
+                    let (_, flag, t) = crate::exc::take();
+                    // SAFETY: the op's sink and context
+                    unsafe {
+                        std::mem::transmute::<isize, crate::ffi::EeWonByteSink>(a)(b as *mut c_void, t.as_ptr(), t.len())
+                    };
+                    return flag as isize;
+                }
+                _ => {}
+            }
         }
         // SAFETY: the C++ host (its contract: every op on live objects)
         unsafe { (self.host)(op, o, a, b, c, d, self.x) }
@@ -252,6 +274,12 @@ impl Cx {
         match self.op(op, o, a, b, c, d) {
             -1 => Err(Exc::Config),
             -2 => Err(Exc::File),
+            // the C++ hook's guard recorded what it caught in the exception channel
+            crate::exc::EE_WON_THROWN => Err(match crate::exc::kind() {
+                crate::exc::EeWonExcKind::Config => Exc::Config,
+                crate::exc::EeWonExcKind::File => Exc::File,
+                _ => Exc::Cpp,
+            }),
             r => Ok(r != 0),
         }
     }
@@ -893,6 +921,7 @@ fn ret(r: R<bool>) -> i32 {
         Ok(b) => b as i32,
         Err(Exc::Config) => -1,
         Err(Exc::File) => -2,
+        Err(Exc::Cpp) => -3,
     }
 }
 

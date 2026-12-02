@@ -686,15 +686,7 @@ template<class T> Component* NewComponentOf() { return new T; }
 template<EeWonMadeClass K> Component* NewMadeOf() { return (Component*)ee_won_comp_made_new(K, 0); }
 
 
-// Exception record (0x1c bytes); the implicit copy and destructor are the original's helpers.
-class ConfigObjectException : public std::exception {
-public:
-    ConfigObjectException(const std::string& inText, bool inFlag = true)
-        : mText(inText), mFlag(inFlag) {}
-    std::string mText;                     // +08
-    bool mFlag;                            // +18
-};
-
+// (ConfigObjectException: WONLobbyGuard.h)
 // Looks up a named component and checks its type
 template<class T>
 T SafeConfigGetComponent(Component *theComponent, const char *theName)

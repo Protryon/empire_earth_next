@@ -161,7 +161,8 @@ impl Ops {
         let mut ok = true;
         // SAFETY: the host's contract
         let r = unsafe { (self.f)(self.frame, op, self.k, x, y, z, &mut ok) };
-        if ok {
+        // (a game op's guard answers EE_WON_THROWN, its exception in the channel: exc.rs)
+        if ok && r != ee_won_net::exc::EE_WON_THROWN {
             Ok(r)
         } else {
             Err(Thrown)

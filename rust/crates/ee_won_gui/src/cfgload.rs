@@ -105,7 +105,8 @@ impl Host {
         let mut ok = true;
         // SAFETY: the host's contract (its objects are the C++ ones handed to us)
         let r = unsafe { (self.f)(self.frame, op, c, a, b, d, &mut ok) };
-        if ok {
+        // (a game op's guard answers EE_WON_THROWN, its exception in the channel: exc.rs)
+        if ok && r != ee_won_net::exc::EE_WON_THROWN {
             Ok(r)
         } else {
             Err(Thrown)
@@ -150,9 +151,21 @@ fn body(
         return Ok(false);
     }
     for step in [O::Glue, O::InitComponents] {
-        if h.op(step, cfg, 0, 0, 0)? == EE_WON_CFG_LOAD_CAUGHT {
-            h.call(O::CaughtError, cfg, 0);
-            return Ok(false);
+        match h.op(step, cfg, 0, 0, 0) {
+            // a driver world's frame caught a ConfigObjectException
+            Ok(EE_WON_CFG_LOAD_CAUGHT) => {
+                h.call(O::CaughtError, cfg, 0);
+                return Ok(false);
+            }
+            // the game's: the exception channel holds it (exc.rs); its text is the config's error
+            Err(Thrown) if ee_won_net::exc::kind() == ee_won_net::exc::EeWonExcKind::Config => {
+                let (_, _, text) = ee_won_net::exc::take();
+                crate::cfggame::set_config_error(cfg, &text);
+                return Ok(false);
+            }
+            r => {
+                r?;
+            }
         }
     }
     if h.call(O::ShowParseTime, null, 0) != 0 {

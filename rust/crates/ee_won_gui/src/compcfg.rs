@@ -441,7 +441,8 @@ impl Cx {
         let f = self.host.expect("compcfg: no host");
         // SAFETY: the host's contract (its objects are the C++ ones handed to us)
         let r = unsafe { f(self.frame, op, c, a, b, d, e, &mut ok) };
-        if ok {
+        // (a game op's guard answers EE_WON_THROWN, its exception in the channel: exc.rs)
+        if ok && r != ee_won_net::exc::EE_WON_THROWN {
             Ok(r)
         } else {
             Err(CcErr::Host)
@@ -2508,6 +2509,8 @@ pub unsafe extern "C" fn ee_won_cc_call(
     match r {
         Ok(()) => 0,
         Err(CcErr::Msg(m)) => {
+            // the message thrown: the game's from the exception channel, a driver world's from its frame
+            ee_won_net::exc::raise_config(&m, true);
             cx.call(EeWonCcOp::SetMessage, std::ptr::null_mut(), m.as_ptr() as isize, m.len() as isize, 0, 0);
             1
         }

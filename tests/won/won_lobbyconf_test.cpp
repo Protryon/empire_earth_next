@@ -103,7 +103,7 @@ std::string LobbyConfig::mDefaultFileName("WONLobby.cfg");
 LobbyConfig::LobbyConfig() : mConf(ee_won_lobbyconf_new(this->mObj)) {}
 LobbyConfig::~LobbyConfig() { ee_won_lobbyconf_free(this->mConf); }
 bool LobbyConfig::HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
-{ CfgExc x; return Ret(ee_won_lobbyconf_handle_value(this->mConf, this->mObj, p, B(k), k.length(), (EeWonCfgStringParser*)&v, &x), x); }
+{ return Ret(ee_won_lobbyconf_handle_value(this->mConf, this->mObj, p, B(k), k.length(), (EeWonCfgStringParser*)&v, NULL)); }
 bool LobbyConfig::PostParse(ConfigParser* p) { return ee_won_lobbyconf_post_parse(this->mConf, p->Obj()); }
 
 static std::string Int(long v) { char b[32]; snprintf(b, sizeof(b), "%ld", v); return b; }

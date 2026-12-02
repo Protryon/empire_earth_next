@@ -104,50 +104,22 @@ static_assert(sizeof(StringParser) == sizeof(EeWonCfgStringParser), "the Rust vi
 static_assert(offsetof(StringParser, mPos) == offsetof(EeWonCfgStringParser, pos), "the cursor");
 static_assert(offsetof(StringParser, mWide) == offsetof(EeWonCfgStringParser, wide), "the unit flag");
 
-inline bool ConfigObject::Ret(int r, CfgExc& x)
-{
-    if (r == -1) throw ConfigObjectException(x.mText, x.mFlag);
-    if (r == -2) throw FileReaderException(x.mText);
-    return r != 0;
-}
-
-inline intptr_t ConfigObject::Host(EeWonCfgoOp op, void* o, intptr_t a, intptr_t b, intptr_t c, intptr_t d, void* x)
+inline intptr_t ConfigObject::Host(EeWonCfgoOp op, void* o, intptr_t a, intptr_t b, intptr_t c, intptr_t d, void*)
 {
     typedef EeWonCfgoOp Op;
     ConfigObject* obj = static_cast<ConfigObject*>(o);
-    CfgExc* e = static_cast<CfgExc*>(x);
     switch (op) {
     case Op::ObjNew: return (intptr_t)new ConfigObject;
     case Op::ObjRust: return (intptr_t)obj->mObj;
     case Op::ObjSetParent: obj->mParent = (ConfigObject*)a; return 0;
     case Op::ObjSetName: (a ? obj->mBaseName : obj->mName).assign((const char*)b, (size_t)c); return 0;
-    case Op::SetExc: e->mKind = (int)a; e->mFlag = b != 0; e->mText.assign((const char*)c, (size_t)d); return 0;
-    case Op::TakeExc: {
-        ((EeWonByteSink)a)((void*)b, B(e->mText), e->mText.length());
-        bool f = e->mFlag;
-        e->mKind = 0;
-        e->mText.erase();
-        return f;
-    }
-    default: break;
-    }
-    // the hooks: what the original's frames let through is recorded for the Rust caller
-    try {
-        switch (op) {
-        case Op::ObjPreParse: return obj->PreParse((ConfigParser*)a);
-        case Op::ObjPostParse: return obj->PostParse((ConfigParser*)a);
-        case Op::ObjHandleInstruction: return obj->HandleInstruction((ConfigParser*)a, std::string((const char*)b, (size_t)c));
-        case Op::ObjHandleValueInstruction:
-            return obj->HandleValueInstruction((ConfigParser*)a, std::string((const char*)b, (size_t)c), *(StringParser*)d);
-        case Op::ObjReset: obj->Reset(a != 0); return 0;
-        default: return 0;
-        }
-    } catch (ConfigObjectException& ex) {
-        e->mKind = 1; e->mFlag = ex.mFlag; e->mText = ex.mText;
-        return -1;
-    } catch (FileReaderException& ex) {
-        e->mKind = 2; e->mFlag = false; e->mText = ex.mDescription;
-        return -2;
+    // the hooks: what the original's frames let through is recorded in the exception channel for the Rust caller
+    case Op::ObjPreParse: return WON_GUARDED(obj->PreParse((ConfigParser*)a));
+    case Op::ObjPostParse: return WON_GUARDED(obj->PostParse((ConfigParser*)a));
+    case Op::ObjHandleInstruction: return WON_GUARDED(obj->HandleInstruction((ConfigParser*)a, std::string((const char*)b, (size_t)c)));
+    case Op::ObjHandleValueInstruction: return WON_GUARDED(obj->HandleValueInstruction((ConfigParser*)a, std::string((const char*)b, (size_t)c), *(StringParser*)d));
+    case Op::ObjReset: return WON_GUARDED_V(obj->Reset(a != 0));
+    default: return 0;
     }
 }
 }

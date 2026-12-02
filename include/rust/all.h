@@ -324,6 +324,7 @@
 #include "rust/won_net/dirops.h"
 #include "rust/won_net/dnstest.h"
 #include "rust/won_net/elgamal.h"
+#include "rust/won_net/exc.h"
 #include "rust/won_net/ffi.h"
 #include "rust/won_net/ffi_net.h"
 #include "rust/won_net/ffi_ops.h"

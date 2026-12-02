@@ -35,6 +35,15 @@ fn set_table(v: isize) {
     crate::cfgtabgame::release(TABLE.swap(v, Ordering::AcqRel));
 }
 
+/// `c->mConfigError = GUIString(text)` on the game's config `c` (the load's abort reason or caught exception).
+pub(crate) fn set_config_error(c: *mut c_void, text: &[u8]) {
+    let Some(at) = at() else { return };
+    let text = crate::cfgtabgame::narrow_text(text);
+    let at = (c as usize + at.config_error) as *mut *mut crate::guistrobj::EeWonGstr;
+    // SAFETY: the config's GUIString (one counted text) takes the new text's reference
+    unsafe { crate::guistrobj::gstr_release(at.replace(text)) };
+}
+
 /// The config load's ops on the game's statics and the parse timer (WONCfgLoad.inl's CfgLoadHost; R6 WON round 52):
 /// `a` the op's argument (a `double*` for the times); None for the C++ host's.
 pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, c: *mut c_void, a: isize, b: isize) -> Option<isize> {
@@ -110,10 +119,7 @@ pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, c: *mut c_void, a: isi
                     &mut reason as *mut Vec<u8> as *mut c_void,
                 )
             };
-            let text = crate::cfgtabgame::narrow_text(&reason);
-            let at = (c as usize + at()?.config_error) as *mut *mut crate::guistrobj::EeWonGstr;
-            // SAFETY: the config's GUIString (one counted text) takes the new text's reference
-            unsafe { crate::guistrobj::gstr_release(at.replace(text)) };
+            set_config_error(c, &reason);
             0
         }
         // `MSMessageBoxMsg(Window::GetDefaultWindow(), "Config Parse Time", the text, "", "", "")` (R6 WON round 53;
