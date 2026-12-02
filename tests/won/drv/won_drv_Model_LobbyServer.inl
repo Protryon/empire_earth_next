@@ -11,3 +11,5 @@
         return LobbyModelHeld<LobbyClient>(this->M(LobbyMC::ServerRemoveClientFromGroup, inId, (intptr_t)inGroup));
     }
     int GetNumClients() { return (int)this->M(LobbyMC::ServerNumClientsNow); }
+    LobbyGroup* GetGroup(int inId) { return (LobbyGroup*)this->M(LobbyMC::ServerGroup, inId); }
+    bool IsConnected() { return this->M(LobbyMC::ServerConnected) != 0; }

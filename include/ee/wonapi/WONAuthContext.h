@@ -30,7 +30,6 @@ public:
     // when absent or invalid; the stores are cdkeystore.rs's
     bool LoadFromRegistry(long inMode = 2, const char* inKey = mCDKeyPath) { return this->Call(EeWonCdKeyCall::LoadRegistry, inKey, inMode); }
     #include EE_WON_DRV(Auth_CDKey) // the drivers' members
-    bool SaveToRegistry(long inMode = 2, const char* inKey = mCDKeyPath) { return this->Call(EeWonCdKeyCall::SaveRegistry, inKey, inMode); }
     void Invalidate() { this->Call(EeWonCdKeyCall::Invalidate, NULL, 0); } //2e30c0
     void SetProductString(const std::string& inProduct) { this->Call(EeWonCdKeyCall::SetProduct, inProduct.data(), inProduct.size()); } //2e30d0
     // 2e3320: the machine's id (Windows: the volume serial number of the Windows drive), a failure without one
@@ -76,7 +75,6 @@ public:
     void SetUserName(const std::wstring& inName) { this->LoginSet(EE_WON_AUTH_LOGIN_NAME, std::wstring(), Utf16(inName)); } //2df620
     void SetPassword(const std::wstring& inPassword) //2df760
     { this->LoginSet(EE_WON_AUTH_LOGIN_PASSWORD, std::wstring(), Utf16(inPassword)); }
-    void AddCommunity(const std::wstring& inCommunity) { this->LoginSet(EE_WON_AUTH_LOGIN_ADD_COMMUNITY, inCommunity); } //2df8a0
     void RemoveCommunity(const std::wstring& inCommunity) //2e02d0
     { this->LoginSet(EE_WON_AUTH_LOGIN_REMOVE_COMMUNITY, inCommunity); }
 

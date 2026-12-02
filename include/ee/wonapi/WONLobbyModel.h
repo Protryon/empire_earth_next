@@ -23,9 +23,7 @@ public:
     {
         this->M(LobbyMC::FriendSetLocation, (intptr_t)inAddress.GetValue(), (intptr_t)inLocation.mData.get(), inFlags);
     }
-    unsigned long GetUserId() { return (unsigned long)this->MGet(LobbyMF::FriendUserId); }
     GUIString GetName() const { return this->MText(LobbyMF::FriendName); }
-    unsigned char GetFlags() const { return (unsigned char)this->MGet(LobbyMF::FriendFlags); }
     IPAddr GetAddress() const { return this->MAddr(LobbyMF::FriendAddress); }
     GUIString GetLocation() const { return this->MText(LobbyMF::FriendLocation); }
 #include EE_WON_DRV(Model_LobbyFriend) // the drivers' members
@@ -42,7 +40,6 @@ public:
     unsigned short GetId() { return (unsigned short)this->MGet(LobbyMF::GroupId); }
     GUIString GetName() const { return this->MText(LobbyMF::GroupName); }
     unsigned short GetCaptainId() const { return (unsigned short)this->MGet(LobbyMF::GroupCaptainId); }
-    unsigned long GetFlags() const { return (unsigned long)this->MGet(LobbyMF::GroupFlags); }
     SmartPtr<LobbyClientList> GetClients() const { return SmartPtr<LobbyClientList>((LobbyClientList*)this->MGet(LobbyMF::GroupClients)); }
 #include EE_WON_DRV(Model_LobbyGroup) // the drivers' members
 };
@@ -58,8 +55,6 @@ public:
     LobbyClient* GetClient(int inId) { return (LobbyClient*)this->M(LobbyMC::ServerGetClient, inId); }
     LobbyClient* FindClientByWONId(unsigned long inId) { return (LobbyClient*)this->M(LobbyMC::ServerFindByWonId, (intptr_t)inId); }
     LobbyClient* GetMyClient() { return (LobbyClient*)this->M(LobbyMC::ServerMyClient); }
-    LobbyGroup* GetGroup(int inId) { return (LobbyGroup*)this->M(LobbyMC::ServerGroup, inId); }
-    bool IsConnected() { return this->M(LobbyMC::ServerConnected) != 0; }
 
     unsigned short GetMyClientId() const { return (unsigned short)this->MGet(LobbyMF::ServerMyClientId); }
     GUIString GetName() const { return this->MText(LobbyMF::ServerName); }

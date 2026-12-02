@@ -4,6 +4,7 @@
 // ee/EEWonNet.h, ee/wonapi/WONLobbyResource.h.
 #ifndef EE_WONAPI_WONLOBBYGUI_H
 #define EE_WONAPI_WONLOBBYGUI_H
+#include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 
 #include "rust/won_gui/records.h"
 #include "rust/won_net/ffi_net.h" // LobbyGetNetAddresses
@@ -107,8 +108,7 @@ class ColorScheme : public RefCount {
 public:
     DWORD mColors[17];
     ColorScheme() = delete;
-    DWORD GetStandardColor(int i) { return this->mColors[i]; }
-    void SetStandardColor(int i,DWORD color) { this->mColors[i]=color; }
+    #include EE_WON_DRV(GUI_ColorScheme) // the drivers' members
 };
 class Font;
 class Image;
@@ -152,7 +152,7 @@ class WONRectangle {
 public:
     WONRectangle() : x(0), y(0), width(0), height(0) {}
     WONRectangle(int inX, int inY, int inWidth, int inHeight) : x(inX), y(inY), width(inWidth), height(inHeight) {}
-    void DoIntersect(const WONRectangle& o) { this->Set(ee_won_gui_rect_intersect(this->Rust(), o.Rust())); }
+    #include EE_WON_DRV(GUI_WONRectangle) // the drivers' members
     bool Intersects(const WONRectangle& o) const { return ee_won_gui_rect_intersects(this->Rust(), o.Rust()); }
     EeWonRect Rust() const { EeWonRect e = { this->x, this->y, this->width, this->height }; return e; }
     void Set(const EeWonRect& e) { this->x = e.x; this->y = e.y; this->width = e.width; this->height = e.height; }
@@ -307,38 +307,11 @@ public: \
     CompHookReg mEeWonHookReg{this, &T::EeWonHook};
 #define EE_WCH_V0(N,K) case EeWonCompCall::K: t->N(); return 0;
 #define EE_WCH_Virtual08 EE_WCH_V0(Virtual08,SizeChanged)
-#define EE_WCH_PositionChanged EE_WCH_V0(PositionChanged,PositionChanged)
-#define EE_WCH_MouseExit EE_WCH_V0(MouseExit,MouseExit)
-#define EE_WCH_GotFocus EE_WCH_V0(GotFocus,GotFocus)
-#define EE_WCH_LostFocus EE_WCH_V0(LostFocus,LostFocus)
-#define EE_WCH_AddedToParent EE_WCH_V0(AddedToParent,AddedToParent)
-#define EE_WCH_GetDesiredSize case EeWonCompCall::DesiredSize: t->GetDesiredSize(*(int*)a,*(int*)b); return 0;
 #define EE_WCH_Paint case EeWonCompCall::Paint: t->Paint(*(Graphics*)a); return 0;
 #define EE_WCH_InitComponent case EeWonCompCall::InitComponent: t->InitComponent(*(ComponentInit*)a); return 0;
-#define EE_WCH_MouseEnter case EeWonCompCall::MouseEnter: t->MouseEnter((int)a,(int)b); return 0;
-#define EE_WCH_MouseMove case EeWonCompCall::MouseMove: t->MouseMove((int)a,(int)b); return 0;
-#define EE_WCH_MouseDrag case EeWonCompCall::MouseDrag: t->MouseDrag((int)a,(int)b); return 0;
-#define EE_WCH_MouseDown case EeWonCompCall::MouseDown: t->MouseDown((int)a,(int)b,(int)c); return 0;
-#define EE_WCH_MouseUp case EeWonCompCall::MouseUp: t->MouseUp((int)a,(int)b,(int)c); return 0;
-#define EE_WCH_MouseHover case EeWonCompCall::MouseHover: t->MouseHover((unsigned long)a); return 0;
 #define EE_WCH_B1(N) case EeWonCompCall::N: return t->N((int)a) ? 1 : 0;
-#define EE_WCH_MouseWheel EE_WCH_B1(MouseWheel)
 #define EE_WCH_TimerEvent EE_WCH_B1(TimerEvent)
-#define EE_WCH_KeyChar EE_WCH_B1(KeyChar)
-#define EE_WCH_KeyDown EE_WCH_B1(KeyDown)
-#define EE_WCH_KeyUp EE_WCH_B1(KeyUp)
-#define EE_WCH_CanClose case EeWonCompCall::CanClose: return t->CanClose() ? 1 : 0;
-#define EE_WCH_TabFocus case EeWonCompCall::TabFocus: return t->TabFocus(a != 0, b != 0) ? 1 : 0;
-#define EE_WCH_SetCursor case EeWonCompCall::SetCursor: t->SetCursor((Cursor*)a); return 0;
 #define EE_WCH_HandleComponentEvent case EeWonCompCall::HandleEvent: t->HandleComponentEvent((ComponentEvent*)a); return 0;
-#define EE_WCH_NotifyRootVisibility case EeWonCompCall::NotifyRootVisibility: t->NotifyRootVisibility(a != 0); return 0;
-#define EE_WCH_SetEnabled case EeWonCompCall::SetEnabled: t->SetEnabled(a != 0); return 0;
-#define EE_WCH_SetVisible case EeWonCompCall::SetVisible: t->SetVisible(a != 0); return 0;
-#define EE_WCH_ChildStateChanged case EeWonCompCall::ChildStateChanged: t->ChildStateChanged((Component*)a); return 0;
-#define EE_WCH_HandleActivate case EeWonCompCall::HandleActivate: return t->HandleActivate() ? 1 : 0;
-#define EE_WCH_SetTextHook case EeWonCompCall::SetTextHook: t->SetTextHook(*(const GUIString*)a); return 0;
-#define EE_WCH_GetText case EeWonCompCall::ButtonText: return (intptr_t)&t->GetText();
-#define EE_WCH_ChildInvalidated case EeWonCompCall::ChildInvalidated: return t->ChildInvalidated((Component*)a) ? 1 : 0;
 
 // SDK function template; the LayoutPoint* instance is at 0x3a1da0.
 // Declared only: the dynamic cast and the typed exception are in the original body.
@@ -377,7 +350,7 @@ public:
     Component* GetFrontChild() { return (Component*)this->CCall(EeWonCtCall::GetField,(intptr_t)EeWonCtField::FrontChild); }
     // Component::GetNextSibling's walk (0x2f5230)
     Component* NextChild(Component* c,bool f,bool w) { return (Component*)this->CCall(EeWonCtCall::NextChild,(intptr_t)c,f,w); }
-    unsigned char GetNextFocusId() { return (unsigned char)this->CCall(EeWonCtCall::NextFocusId); }
+    #include EE_WON_DRV(GUI_Container) // the drivers' members
     void AddChild(Component* c) { this->CCall(EeWonCtCall::AddChild,(intptr_t)c); }
     void ChildStateChanged(Component* c) { this->KCall(EeWonCompCall::ChildStateChanged,(intptr_t)c); }
     bool ChildInvalidated(Component* c) { return this->KCall(EeWonCompCall::ChildInvalidated,(intptr_t)c)!=0; }
@@ -493,9 +466,8 @@ struct SelectionColor : EeWonSelColor {
     SelectionColor() : EeWonSelColor{0x80000007u, 0x80000008u, ForegroundSelectionMode_UseForegroundColor} {}
     SelectionColor(DWORD b, ForegroundSelectionMode m = ForegroundSelectionMode_InvertOriginalColor) : EeWonSelColor{(uint32_t)b, 0xffffffu, m} {}
     SelectionColor(DWORD b, DWORD f) : EeWonSelColor{(uint32_t)b, (uint32_t)f, ForegroundSelectionMode_UseForegroundColor} {}
-    unsigned long GetBackgroundColor(Graphics&) const { return this->background; } //349500 (the graphics unused)
     // 349510: the original colour, its inverse, the set foreground, else white (guidraw.rs sel_foreground)
-    unsigned long GetForegroundColor(Graphics&, unsigned long o) const { return ee_won_gui_sel_foreground(this->background, this->foreground, this->mode, (uint32_t)o); }
+    #include EE_WON_DRV(GUI_SelectionColor) // the drivers' members
 };
 
 // InputBox (R6 WON GUI round 51) is Rust-made (compmade.rs new_input_box), its members in the made component as the
@@ -718,21 +690,11 @@ struct PopupParams {
 class Graphics {
 public:
     void SetColor(DWORD c) { this->GCall(EeWonGfxCall::SetColor, (int)c); } //326ce0
-    DWORD GetStandardColor(int i) { return this->GCall(EeWonGfxCall::StandardColor, i); }
-    void SetSysColor(int i) { this->GCall(EeWonGfxCall::SetSysColor, i); }
     void SetFont(Font* f) { ee_won_graphics_set_font(this->Rec(), f); }
     Font* GetFont() const { return (Font*)this->mG.font; }
-    void Translate(int dx, int dy) { this->GCall(EeWonGfxCall::Translate, dx, dy); }
-    void DrawImage(Image* i, int x, int y) { this->GCall(EeWonGfxCall::DrawImage, x, y, 0, 0, 0, 0, 0, i); }
-    void DrawImage(Image* i, int x, int y, int l, int t, int w, int h) { this->GCall(EeWonGfxCall::DrawImagePart, x, y, l, t, w, h, 0, i); }
-    void DrawLine(int x1, int y1, int x2, int y2) { this->GCall(EeWonGfxCall::DrawLine, x1, y1, x2, y2); }
-    void DrawRect(int x, int y, int w, int h) { this->GCall(EeWonGfxCall::DrawRect, x, y, w, h); }
-    void FillRect(int x, int y, int w, int h) { this->GCall(EeWonGfxCall::FillRect, x, y, w, h); }
-    void FillRectBlend(int x, int y, int w, int h, int n) { this->GCall(EeWonGfxCall::FillRectBlend, x, y, w, h, n); }
     void DrawString(const GUIString& s, int x, int y) { this->GCall(EeWonGfxCall::DrawString, x, y, s.length(), 0, 0, 0, 0, &s); }
     void DrawString(const GUIString& s, unsigned short o, unsigned short n, int x, int y) { this->GCall(EeWonGfxCall::DrawStringPart, o, n, x, y, 0, 0, 0, &s); }
-    void PushClipRect(int x, int y, int w, int h) { this->GCall(EeWonGfxCall::PushClip, x, y, w, h); }
-    void PopClipRect() { this->GCall(EeWonGfxCall::PopClip); }
+    #include EE_WON_DRV(GUI_Graphics) // the drivers' members
     const EeWonGfxState* State() const { return &this->mG.st; }
     EeWonGraphics* Rec() { return &this->mG; }
     EeWonGraphics mG;
@@ -799,7 +761,6 @@ public:
     // the queued events, the paint (platloop.rs)
     void GetNextEvent() { ee_won_plat_wm_next_event(this->mRust, &kLoopFns, this->mWmObj.p, (EeWonPlatForward)this->mEventForward); }
     static const EeWonPlatLoopFns kLoopFns; // the platform's wait, clock and sleep (WindowManager.cpp)
-    void GetSystemColorScheme() { ee_won_plat_wm_classic_colors((uint32_t*)this->mColorScheme->mColors); }
     // the game's interface and the windows' (the surface, the frame, the z order, focus and capture)
     typedef void (*EventForwardFunc)(const PlatInputEvent& inEvent);
     void SetSurfaceSize(int w, int h) { this->Call(EeWonPlatWmCall::SetSurfaceSize, w, h); }
@@ -809,7 +770,7 @@ public:
     void UnlockFrame() { this->Call(EeWonPlatWmCall::UnlockFrame); }
     void SetEventForward(EventForwardFunc f) { this->mEventForward = f; }
     void SetDirty() { this->Call(EeWonPlatWmCall::SetDirty); }
-    void PaintAndComposite() { this->Call(EeWonPlatWmCall::PaintAndComposite); }
+    #include EE_WON_DRV(GUI_WindowManager) // the drivers' members
     intptr_t Call(EeWonPlatWmCall c, intptr_t a = 0, intptr_t b = 0) const { return ee_won_plat_wm(this->mRust, c, a, b); }
     EeWonPlatWm* mRust = NULL; // the platform manager (platwm.rs); none after the destructor's body
     EventForwardFunc mEventForward;
@@ -921,7 +882,7 @@ public:
     // R6 WON round 32: the state is the Rust window (rust/crates/ee_won_gui/src/winobj.rs); these read and set it
     int GetKeyMod() const { return (int)this->WField(EeWonWinField::KeyMod); }
     void SetOneComponentWindow(bool inOne) { this->WSet(EeWonWinField::OneComponent, inOne ? 1 : 0); }
-    int GetStyle() const { return (int)this->WField(EeWonWinField::Style); }
+    #include EE_WON_DRV(GUI_Window) // the drivers' members
     void SetStyle(int inStyle) { this->WSet(EeWonWinField::Style, inStyle); }
     Window* GetParent() const { return (Window*)this->WField(EeWonWinField::Parent); }
     enum WindowState { WindowState_Open, WindowState_Closing, WindowState_Closed };
@@ -1042,14 +1003,11 @@ public:
     // windows make it: gamewin.rs), freed by its kind
     Font() = delete; // 3268a0
     int GetSize() { return this->mDescriptor.mSize; }
-    int GetStyle() { return this->mDescriptor.mStyle; }
     void DrawString(DisplayContext* c, const GUIString& s, unsigned short o, unsigned short n, int x, int y);
     int GetStringWidth(const GUIString& theStr) { return this->GetStringWidth(theStr,0,(unsigned short)theStr.length()); }
     int GetStringWidth(const GUIString& s, unsigned short o, unsigned short n) { return n == 0 ? 0 : ee_won_plat_font_width(this->mRust, s.mData->mText + o, n); }
-    int GetCharacterWidth(int inChar) { return ee_won_plat_font_char_width(this->mRust, inChar); }
     int GetHeight() { return ee_won_plat_font_metric(this->mRust, 0); }
-    int GetAscent() { return ee_won_plat_font_metric(this->mRust, 1); }
-    int GetDescent() { return ee_won_plat_font_metric(this->mRust, 2); }
+    #include EE_WON_DRV(GUI_Font) // the drivers' members
     FontDescriptorView mDescriptor;
     EeWonPlatFont* mRust;                   // the font (platfont.rs)
 };
@@ -1078,7 +1036,6 @@ public:
     EeWonImage* mRust; // owned
     Image() = delete; // (WONImageNew)
     void Draw(DisplayContext* c,int x,int y,int l,int t,int w,int h) { ee_won_image_draw(this->mRust,(intptr_t)c,x,y,l,t,w,h); }
-    void DrawEntire(DisplayContext* c,int x,int y) { this->Draw(c,x,y,0,0,this->GetWidth(),this->GetHeight()); }
     void SetSize(int w,int h) { this->Call(EeWonImageCall::SetSize,w,h); }
     SmartPtr<Image> Duplicate();
     SmartPtr<NativeImage> GetNative(DisplayContext* c);
@@ -1089,17 +1046,14 @@ public:
     intptr_t Call(EeWonImageCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0,intptr_t d=0) { return ee_won_image_call(this->mRust,c,a,b,cc,d); }
     // R6 WON GUI round 38: NativeImage and RawImage are this class (the kind is the Rust image's, imgobj.rs). A
     // native image's: its Graphics, a 32-bit copy, its surface (PlatGUIPixels(size, scale) pixels) and pixel scale
-    Graphics& GetGraphics() { return *(Graphics*)this->Call(EeWonImageCall::Graphics); }
     SmartPtr<Image> GetRaw();
-    uint32_t* GetPixels() { return (uint32_t*)this->Get(EeWonImageField::Pixels); }
-    int GetPitchPixels() { return (int)this->Get(EeWonImageField::PitchPixels); }
     int GetPixelWidth() { return (int)this->Get(EeWonImageField::PixelWidth); }
     int GetPixelHeight() { return (int)this->Get(EeWonImageField::PixelHeight); }
     float GetScale() const { uint32_t s=(uint32_t)this->Get(EeWonImageField::Scale); float f; memcpy(&f,&s,4); return f; }
     EeWonSurface* GetSurface() { return (EeWonSurface*)this->Get(EeWonImageField::Surface); }
     // a raw image's: its type (0 1-bit, 1 8-bit, 2 32-bit) and a 32-bit image's data and transparency
     int GetType() const { return (int)this->Get(EeWonImageField::RawType); }
-    void SetDoTransparency(bool v) { this->Call(EeWonImageCall::SetTransparency,v); }
+    #include EE_WON_DRV(GUI_Image) // the drivers' members
 };
 template <class T> inline SmartPtr<T> WONImageAdopt(intptr_t p) { SmartPtr<T> s; s.mPtr=static_cast<T*>((Image*)p); return s; }
 inline SmartPtr<NativeImage> Window::CreateImage(int w,int h) { return WONImageAdopt<NativeImage>((intptr_t)ee_won_image_offscreen(w,h)); }

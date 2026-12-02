@@ -102,7 +102,6 @@ public:
     unsigned long length() const { return static_cast<unsigned long>(this->mState.length); }
     int pos() { return static_cast<int>(this->mState.pos); }
     void SetPos(int thePos) { this->mState.pos=thePos; }
-    int Available() { return static_cast<int>(this->length())-this->pos(); }
     void Rewind() { this->mState.pos=0; }
     #include EE_WON_DRV(Buffer_ReadBuffer) // the drivers' members
     bool ReadBool() { return this->ReadByte()!=0; }
@@ -165,9 +164,6 @@ public:
     void SetSize(unsigned long inSize) { ee_won_writer_set_size(this->mBuffer,inSize); }
     void AppendBytes(const void* inData, unsigned long inLength)
     { ee_won_writer_append(this->mBuffer,static_cast<const uint8_t*>(inData),inLength); }
-    void AppendByte(unsigned char inByte) { this->AppendBytes(&inByte,1); }
-    void AppendBool(bool inValue) { unsigned char aByte=inValue?1:0; this->AppendBytes(&aByte,1); }
-    void AppendShort(short inValue) { this->AppendBytes(&inValue,2); }
     void AppendLong(int32_t inValue) { this->AppendBytes(&inValue,4); } // 32-bit on every OS
     // a unit count field, then the UTF-16 little-endian units
     void AppendWString(const std::wstring& inText, int inLengthSize)
@@ -177,8 +173,6 @@ public:
     }
     void SetBytes(unsigned long inPos, const void* inData, unsigned long inLength)
     { ee_won_writer_set(this->mBuffer,inPos,static_cast<const uint8_t*>(inData),inLength); }
-    void SetByte(unsigned long inPos, unsigned char inByte) { this->SetBytes(inPos,&inByte,1); }
-    void SetShort(unsigned long inPos, short inValue) { this->SetBytes(inPos,&inValue,2); }
     // the length prefix in front of the data, as a byte buffer; inRelease hands the bytes over and empties this
     ConstSmartPtr<ByteBuffer> ToByteBuffer(bool inRelease)
     { return new ByteBuffer(ee_won_writer_to_bytes(this->mBuffer,inRelease)); }

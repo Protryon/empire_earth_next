@@ -11,3 +11,4 @@ bool IsForceCheck() const { return this->Call(EeWonCdKeyCall::Flag, NULL, 1); }
 // 2e3880: a stored key decrypted with the machine-bound or the old key (the other tried on failure)
 bool InitEncrypted(const void* inData, unsigned long inLength) { return this->Call(EeWonCdKeyCall::InitEncrypted, inData, inLength); }
 bool InitRaw(const void* inRaw) { return this->Call(EeWonCdKeyCall::InitRaw, inRaw, 8); }
+    bool SaveToRegistry(long inMode = 2, const char* inKey = mCDKeyPath) { return this->Call(EeWonCdKeyCall::SaveRegistry, inKey, inMode); }

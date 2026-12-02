@@ -5,3 +5,10 @@
     void HandleHostGame(LobbyClient* inClient) { this->M(LobbyMC::GameHandleHost, (intptr_t)inClient); }
     short GetJoinStatus() { return (short)this->M(LobbyMC::GameJoinStatus); }
     void SetMaxPlayers(long inSlots) { this->MSet(LobbyMF::GameOpenSlots, inSlots); }
+    long GetSkill() const { return (long)this->MGet(LobbyMF::GameSkill); }
+    bool GetAskToJoin() const { return this->MGet(LobbyMF::GameAskToJoin) != 0; }
+    bool IsFull() { return this->M(LobbyMC::GameIsFull) != 0; }
+    bool IsInProgress() const { return this->MGet(LobbyMF::GameInProgress) != 0; }
+    long GetMaxPlayers() { return (long)this->MGet(LobbyMF::GameOpenSlots); }
+    unsigned short GetPing() { return (unsigned short)this->MGet(LobbyMF::GamePing); }
+    bool GetInviteOnly() const { return this->MGet(LobbyMF::GameInviteOnly) != 0; }

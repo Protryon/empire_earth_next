@@ -56,7 +56,6 @@ public:
     static long GetLocalHost() { return ee_won_ipaddr_local_host(); }
     static bool SetLocalHost(long inHost, bool inValidate) { return ee_won_ipaddr_set_local_host(inHost, inValidate); }
     // 2b2500: the chosen local interface address, else this machine's host name resolved, else an invalid address
-    static IPAddr GetLocalAddr() { return IPAddr(ee_won_ipaddr_local_addr(), AdoptTag()); }
     static IPAddr GetBroadcastAddr(int inPort) { return IPAddr(-1, static_cast<unsigned short>(inPort)); } //2b2630
     void SetRememberHostString(bool inRemember) { ee_won_ipaddr_set_remember_host(this->mAddr, inRemember); }
     // 2b31e0: the value's (valid until it is set again)
@@ -80,8 +79,6 @@ public:
     // the remembered host name if asked and known, else the dotted IP
     std::string GetHostString(bool inUseOriginal) const
     { std::string aText; ee_won_ipaddr_host_string(this->mAddr, inUseOriginal, TextSink, &aText); return aText; }
-    void SetPort(unsigned short inPort) { ee_won_ipaddr_set_port(this->mAddr, inPort); }
-    long GetHost() const { return ee_won_ipaddr_host(this->mAddr); } //2b2fb0, host byte order
     bool IsValid() const { return ee_won_ipaddr_valid(this->mAddr); }
     // 0x2b29c0 / 0x2b29d0: the 6-byte wire form (port then IP, network order); setting it forgets the host name
     const char* GetSixByte() const { return ee_won_ipaddr_six(this->mAddr); }
@@ -116,7 +113,7 @@ public:
     void Release()
     { if (PlatAtomicDecrement(&mRefCount) <= 0) { if (*reinterpret_cast<void**>(this) != NULL) delete this; else ee_won_gstr_free(reinterpret_cast<EeWonGstr*>(this)); } }
     //: GUIString::CopyOnWrite 0x29121b compares the count unsigned (`jbe`)
-    unsigned long GetRefCount() const { return mRefCount; }
+    #include EE_WON_DRV(EEWonNet_RefCount) // the drivers' members
 
     mutable volatile int32_t mRefCount;     // +0x04
 };
@@ -258,7 +255,7 @@ public:
     size_t size() const { return ee_won_dirlist_len(this->mList); }
     bool empty() const { return this->size() == 0; }
     void clear() { ee_won_dirlist_clear(this->mList); }
-    void Keep(const DirList& inFrom, size_t inIndex) { ee_won_dirlist_keep(this->mList, inFrom.mList, inIndex); } // push_back
+    #include EE_WON_DRV(EEWonNet_DirList) // the drivers' members
     std::wstring Name(size_t inIndex) const; // mName
     std::wstring DisplayName(size_t inIndex) const; // mDisplayName
     IPAddr Addr(size_t inIndex) const { return IPAddr::FromValue(ee_won_dirlist_addr(this->mList, inIndex)); } // GetNetAddrAsIP()

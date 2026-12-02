@@ -19,3 +19,8 @@ void AppendString(const std::string& inText, unsigned char inSize = 2)
     ee_won_writer_append_field(this->mBuffer,reinterpret_cast<const uint8_t*>(inText.data()),
                                static_cast<unsigned long>(inText.length()),inSize);
 }
+    void AppendByte(unsigned char inByte) { this->AppendBytes(&inByte,1); }
+    void AppendBool(bool inValue) { unsigned char aByte=inValue?1:0; this->AppendBytes(&aByte,1); }
+    void AppendShort(short inValue) { this->AppendBytes(&inValue,2); }
+    void SetByte(unsigned long inPos, unsigned char inByte) { this->SetBytes(inPos,&inByte,1); }
+    void SetShort(unsigned long inPos, short inValue) { this->SetBytes(inPos,&inValue,2); }

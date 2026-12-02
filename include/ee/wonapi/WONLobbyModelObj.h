@@ -76,7 +76,6 @@ public:
     static void SetPlayerFactory(LobbyPlayerFactory factory) { LobbyPlayer::mPlayerFactory=factory; }
     bool GetReady() const { return this->MGet(LobbyMF::PlayerReady) != 0; }
     void SetReady(bool inReady) { this->MSet(LobbyMF::PlayerReady, inReady); }
-    unsigned short GetPing() const { return (unsigned short)this->MGet(LobbyMF::PlayerPing); }
     void SetPing(unsigned short inPing) { this->MSet(LobbyMF::PlayerPing, inPing); }
 #include EE_WON_DRV(Model_LobbyPlayer) // the drivers' members
 };
@@ -88,9 +87,7 @@ public:
     void SetCaptain(bool inCaptain, bool inGame) { this->M(LobbyMC::ClientSetCaptain, inCaptain, inGame); }
     void SetPlayer(LobbyPlayer* inPlayer) { this->MSet(LobbyMF::ClientPlayer, (intptr_t)inPlayer); }
     bool IsReady() { return this->M(LobbyMC::ClientIsReady) != 0; }
-    unsigned short GetPing() { return (unsigned short)this->M(LobbyMC::ClientPing); }
 
-    unsigned short GetClientId() { return (unsigned short)this->MGet(LobbyMF::ClientId); }
     unsigned long GetWONUserId() const { return (unsigned long)this->MGet(LobbyMF::ClientWonUserId); }
     void SetGroupId(unsigned short inId, bool inGame) { this->M(LobbyMC::ClientSetGroupId, inId, inGame); }
     bool IsIgnored() const { return this->MGet(LobbyMF::ClientIgnored) != 0; }
@@ -215,8 +212,6 @@ public:
     void SetName(const GUIString& inName) { this->MSetText(LobbyMF::GameName, inName); }
     void SetPassword(const GUIString& inPassword) { this->MSetText(LobbyMF::GamePassword, inPassword); }
     void SetAddress(const IPAddr& inAddress) { this->MSetAddr(LobbyMF::GameAddress, inAddress); }
-    long GetSkill() const { return (long)this->MGet(LobbyMF::GameSkill); }
-    bool GetAskToJoin() const { return this->MGet(LobbyMF::GameAskToJoin) != 0; }
     bool GetHasPassword() const { return this->MGet(LobbyMF::GameHasPassword) != 0; }
     LobbyClient* FindClient(unsigned short inId) { return (LobbyClient*)this->M(LobbyMC::GameFindClient, inId); }
     bool MatchesRoomSpec(long inFlags) { return this->M(LobbyMC::GameMatchesRoomSpec, inFlags) != 0; }
@@ -235,7 +230,6 @@ public:
     bool TryStartGame() { return this->TryStartGameHook(); }
     void HandlePlayerJoined(LobbyClient* inClient) { this->HandlePlayerJoinedHook(inClient); }
     void HandleGameMessage(unsigned char inType, ReadBuffer& inBuffer, LobbyClient* inFrom) { this->HandleGameMessageHook(inType, inBuffer, inFrom); }
-    bool IsFull() { return this->M(LobbyMC::GameIsFull) != 0; }
     // the listing summary (address or product id, name, skill, join flags, players, slots); read: false for another
     // product or a short buffer (the fields read before the cut kept)
     void WriteSummary(WriteBuffer& outBuffer) { LobbyModelBuf(this, EeWonModelBufCall::WriteSummary, (intptr_t)&outBuffer); }
@@ -244,11 +238,8 @@ public:
     // the game code's details read, the details marked received
     bool ReadDetails(ReadBuffer& inBuffer) { return LobbyModelBuf(this, EeWonModelBufCall::ReadDetails, (intptr_t)&inBuffer) != 0; }
 
-    bool IsInProgress() const { return this->MGet(LobbyMF::GameInProgress) != 0; }
     long GetGameType() { return (long)this->MGet(LobbyMF::GameType); }
     long GetNumPlayers() { return (long)this->MGet(LobbyMF::GameNumPlayers); }
-    long GetMaxPlayers() { return (long)this->MGet(LobbyMF::GameOpenSlots); }
-    unsigned short GetPing() { return (unsigned short)this->MGet(LobbyMF::GamePing); }
     void SetPing(unsigned short inPing) { this->MSet(LobbyMF::GamePing, inPing); }
 protected:
     typedef LobbyGame* (*LobbyGameFactory)();
@@ -267,7 +258,6 @@ public:
     void SetGameType(long inType) { this->MSet(LobbyMF::GameType, inType); }
     void SetGroupId(unsigned short inId) { this->MSet(LobbyMF::GameGroupId, inId); }
     void SetInProgress(bool inValue) { this->MSet(LobbyMF::GameInProgress, inValue); }
-    bool GetInviteOnly() const { return this->MGet(LobbyMF::GameInviteOnly) != 0; }
     bool GetIsHost() const { return this->MGet(LobbyMF::GameIsHost) != 0; }
     void SetShowDetails(bool inValue) { this->MSet(LobbyMF::GameShowDetails, inValue); }
 #include EE_WON_DRV(Model_LobbyGame) // the drivers' members
