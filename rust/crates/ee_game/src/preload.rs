@@ -414,8 +414,11 @@ pub extern "C" fn ee_preload_construct(p: *mut c_void, priority: c_long) {
         )
     };
     verify(made == 0, 65);
+    // `c_long` is `i32` on Windows, `i64` elsewhere
+    #[allow(clippy::unnecessary_cast)]
+    let priority = priority as i32;
     // SAFETY: the thread just made
-    verify(unsafe { ee_ts_thread_set_priority(thread(p), priority as i32) } == 0, 66);
+    verify(unsafe { ee_ts_thread_set_priority(thread(p), priority) } == 0, 66);
     event_wait(p, 0);
     // `mThread->SetName(gDataPreLoadingThreadName)` (a UString global: its handle)
     // SAFETY: the global's storage holds the constructed UString's handle; the thread is live
