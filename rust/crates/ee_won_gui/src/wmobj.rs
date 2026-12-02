@@ -371,14 +371,6 @@ pub(crate) unsafe fn deliver_call(e: isize) -> Option<isize> {
     }
     Some(0)
 }
-/// Whether `e` (a live RefCount) is a Rust-made event.
-///
-/// # Safety
-/// `e` is 0 or a live RefCount object.
-pub(crate) unsafe fn is_rust_event(e: isize) -> bool {
-    // SAFETY: the contract: its vtable slot, then (for one without a vtable) its kind
-    e != 0 && unsafe { *(e as *const usize) == 0 && (*(e as *const EeWonRustEvent)).kind == EE_WON_RC_EVENT }
-}
 /// A Rust-made event freed at its last reference.
 ///
 /// # Safety
