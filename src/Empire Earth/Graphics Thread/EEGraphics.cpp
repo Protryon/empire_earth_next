@@ -268,8 +268,9 @@ EEUnitPicker gUnitPicker(0x600);
 
 EERenderLists EERenderLists::sInstance;
 
-// 0x4e9348 (17 colours) and its init chain: EEInitialiseScene's key frames, ee_gfx scene.rs initial_tables
-GEColor gU4E9338(1.0f, 1.0f, 1.0f);
+// 0x4e9348 (17 colours) and its init chain: EEInitialiseScene's key frames, ee_gfx scene.rs initial_tables; the
+// ambient colour gU4E9338, the fog colour gU4E9220, the sun direction gU4E9210 and the light fade and letterbox
+// (sSceneFade): gamecpp gfxops_direct.rs
 // (0x4e9330, the grid's phase: gU4E9330, gamecpp globals.rs)
 // the three per-time-of-day tables (0x4e92ec, 0x4e92a8, 0x4e9264; 17 entries): ee_gfx scene.rs initial_tables
 // 0x4413ac: EEInitialiseScene's 0.549f is a literal (__real COMDAT; the fst chain of a literal, not a static const reload)
@@ -283,10 +284,6 @@ EERenderUnit* gU529044;                     // 0x529044 (the picked enemy's rend
 // 0x4e9240 (the three fill lights) and its init chain: ee_gfx scene.rs initial_tables
 std::vector<unsigned long> gU4E9230;
 
-GEColor gU4E9220(1.0f, 1.0f, 1.0f);
-
-GEVector gU4E9210;                         // 0x4e9210 (the sun direction: Fn10C036, SetTerrainLighting)
-
 // the scene's one light (0x4e9198) and its index in the rasterizer (0x4e9190): gamecpp gfxops_direct.rs
 
 GEViewport gU4E8F08;
@@ -294,10 +291,6 @@ GEViewport gU4E8F08;
 // the space-cliff textures (0x4e8ef0; loaded once by LoadCliffTextures, handed to the terrain mesh) (provisional name)
 std::vector<GETexture*> gU4E8EF0;
 
-// the light fade (0x4be368 sLightFade, 0x4be36c its start, 0x529070.. its direction, rate and time) and the
-// letterbox (0x4be370 its direction, 0x4be378 its start, 0x52907c.. its rate and time, 0x529088 the bars to clear
-// again): ee_gfx scene.rs (RUST_PLAN R4.4), which steps them; the C++ keeps the storage
-static EeGfxSceneFade sSceneFade = {1.0f, 1.0f, 0, 0.0f, 0.0f, 1, 1.0f, 0.0f, 0.0f, false};
 // the letterbox's zoom gF4BE374 (0x4be374) and the unit's other .bss globals gB529065, gB529066, gCameraFollowing,
 // gB529068 (declared in ee/EEGraphics.h, ee/EmpireEarth.h): gamecpp globals.rs
 
@@ -358,13 +351,8 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     typedef EeGameCpp O;
     switch (inOp) {
     // the render globals
-    case O::RoSceneFade: return RO_P64(&sSceneFade);
-    case O::RoAmbientColor: return RO_P64(&gU4E9338);
-    case O::RoFogColor: return RO_P64(&gU4E9220);
-    case O::RoSunDirection: return RO_P64(&gU4E9210);
     case O::RoMusicFollowsBattle: return gMusicFollowsBattle;
     case O::RoMusicIntensity: return gMusicManager->mIntensity;
-    case O::RoCollisionSphereMode: return gCollisionSphereMode;
     case O::RoNewBitmap: return RO_P64(new GEBitmap);
     // the render lists
     case O::RoUnitCount: return RO_P64(&RS.mRenderUnitCount);
@@ -461,7 +449,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoGhostUnitsChanged: return gGhostUnitsChanged;
     case O::RoGhostModel: return RO_P64(RO_GH->GetModel());
-    case O::RoGhostClass: return RO_P64(RO_GH->mUnitClass);
     case O::RoGhostPlayerColor: *(GEColor*)a[0] = RO_GH->mPlayer->mColor;
         break;
     case O::RoGhostTransformation: *(GETransformation*)a[0] = RO_GH->mTransformation;
@@ -505,7 +492,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoScreenPoint: GetScreenPoint(*(const GE3DPoint*)a[0], *(GE2DPoint*)a[1]);
         break;
     // the textures, the text and the screen line the raster table makes
-    case O::RoLoadTexture: return RO_P64(gTextureManager->LoadTexture(UString((const char*)a[0]), *(const GETextureDescription*)a[1]));
     case O::RoTextNew: return RO_P64(new GEText(gFontTahoma10));
     case O::RoTextDelete: delete RO_TEXT;
         break;
@@ -521,10 +507,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // RFIL's world key (TEST ONLY)
     case O::RoCxCommandType: return ((EEComplexUnit*)p)->mCommand != NULL ? ((EEComplexUnit*)p)->mCommand->mType : 0;
     // round 11, lane A: the raster table and the opacity host (gamecpp ro_raster.rs)
-    case O::RrModelDraw: return (int32_t)gRasterizer->Draw((GEModel*)p, gScreenIndex, f[0], gOrthographicView);
-    case O::RrCreateModel: return RO_P64(gModelManager->CreateModel((uint32_t)a[0], (uint32_t)a[1], 1, 0, 1, (uint32_t)a[2], UString((const char*)a[3]), (uint32_t)a[4]));
-    case O::RrCreateSubModel: return RO_P64((GEModel*)ee_ge_modman_create_sub(gModelManager->mRust, (unsigned long)((uint32_t)a[0]), (unsigned long)((uint32_t)a[1]), 1, 0, 1, 0, 0, 0, (GEModel*)a[2]));
-    case O::RrDrawSky: return (int32_t)gRasterizer->DrawSky((GEModel*)p, gScreenIndex, 1.0f, a[0] != 0);
     case O::RrOpacityOwn: return ee_units_ck_body(EE_UNITS_CK_DO_TRANSLUCENT, (uint64_t)(uintptr_t)(EEComplexUnit*)p, (uint64_t)a[1], a[0] != 0, 0) != 0;
     case O::RrModelCenter: *(GE3DPoint*)a[1] = RO_UN->GetModel()->mModels[a[0]]->GetCenterPoint();
         break;
@@ -574,11 +556,8 @@ double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
 // and keeps the bar rhombi and the line batch (LoadMedia 0x516a97's asserts carry their original __LINE__ 1823/1824).
 extern GEFont* gU531994;                    // 0x531994 (the labels' default font; before gFontTahoma10; provisional name)
 
-// the bars' rhombi (0x529508 the fill, 0x52950c its back) and the line batch (0x529478, new[]) (provisional names)
-static GERhombus* sBars[2];
-static GELine* sLines;
-long gCollisionSphereMode;                  // 0x529510 (ee/EmpireEarth.h; read-only: EERenderObject, EEMessage. .bss after this
-                                            // unit's statics, before EEROUserInterface's gUIViewport 0x529518: either unit)
+// the bars' rhombi (0x529508, 0x52950c) and the line batch (0x529478): gamecpp gfxops_direct.rs; gCollisionSphereMode
+// (0x529510): gamecpp globals.rs
 
 // The GE value classes pass as their #[repr(C)] mirrors (the same storage)
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == sizeof(EeGe3DPoint) &&
@@ -613,36 +592,7 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::RrBarDraw: return gRasterizer->Draw(sBars[a[0]], gScreenIndex);
     case O::RuMainViewport: return RU_P64(&gU4E8F08);
-    case O::RuBarNew: sBars[a[0]] = new GERhombus;
-        break;
-    case O::RuBarPresent: return sBars[a[0]] != NULL;
-    case O::RuBarDelete: delete sBars[a[0]];
-        break;
-    case O::RuBarSetRect: sBars[a[0]]->SetRectangle(*(const GERectangle*)a[1]);
-        break;
-    case O::RuBarSetColors: sBars[a[0]]->SetColorPerVertex(RU_COLOR(0), RU_COLOR(1), RU_COLOR(2), RU_COLOR(3));
-        break;
-    case O::RuLinesNew: sLines = new GELine[a[0]];
-        break;
-    case O::RuLinesDelete: delete[] std::exchange(sLines, nullptr);
-        break;
-    case O::RuLineInitColor: sLines[a[0]].SetColor(GEColor(0.0f, 1.0f, 0.0f));
-        break;
-    case O::RuLineInitTexture: sLines[a[0]].SetTexture((GETexture*)a[1], gScreenIndex);
-        break;
-    case O::RuLineInitCoordinates: sLines[a[0]].SetTextureCoordinates(GETextureCoordinate(), GETextureCoordinate(3.0f, 0.0f));
-        break;
-    case O::RuLineCoordinates: sLines[a[0]].SetTextureCoordinates(GETextureCoordinate(f[0], 0.0f), GETextureCoordinate(f[1], 0.0f));
-        break;
-    case O::RuLineColor: sLines[a[0]].SetColor(*(const GEColor*)a[1]);
-        break;
-    case O::RuLineStart: sLines[a[0]].SetStartPoint(*(const GE2DPoint*)a[1]);
-        break;
-    case O::RuLineEnd: sLines[a[0]].SetEndPoint(*(const GE2DPoint*)a[1]);
-        break;
-    case O::RuLinesDraw: return gRasterizer->Draw(sLines, (unsigned long)a[0], gScreenIndex);
     case O::RuTextNew: return RU_P64(new GEText(gU531994));
     // round 11, lane A: the render lists' view (gamecpp ro_lists.rs)
     case O::RlLayUnitStride: return sizeof(EERenderUnit);
@@ -1071,7 +1021,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FxFileSpecDelete: FSDeleteFile((FSFileSpec*)p);
         break;
-    case O::FxCreateVolcanoModel: return P64(gModelManager->CreateModel((unsigned long)a[0], (unsigned long)a[1], 1, 0, 1, 0, "volcano model", 1));
     case O::FxStoreMesh: EEStoreMesh((GEModel*)p, (const EeGfxMeshVertex*)a[0], (size_t)a[1], (const EeGfxMeshTriangle*)a[2], (size_t)a[3]);
         break;
     // the manager's world, the memory files

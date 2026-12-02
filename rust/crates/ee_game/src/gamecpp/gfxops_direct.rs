@@ -62,6 +62,14 @@ mod imp {
     use ee_render::ge::viewport::GeViewport;
     use ee_render::gfx::effect_reads::{object_layout, Gobj, GraphicEffect};
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
+    use ee_render::gfx::scene::EeGfxSceneFade;
+    use ee_render::dx7::draw_ffi::{ee_dx7r_draw_model, ee_dx7r_draw_rhombus};
+    use ee_render::ge::bmpobj::EeGeBmpOp;
+    use ee_render::ge::game_hosts::ee_ge_game_prim_new;
+    use ee_render::ge::manobj::{ee_ge_modman_create, ee_ge_modman_create_sub};
+    use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_place, ee_ge_prim_set_texture, ee_ge_prim_vertices4, EeGePrim, EeGePrimKind};
+    use ee_render::ge::texobj::{ee_ge_texman_load, EeGeTextureDescription};
+    use ee_base::math::types::{GeColor, GeRectangle, GeVector};
     use ee_ui::direct::manager_call;
     use ee_ui::managerobj::EeUiManagerCall;
     use ee_sim::units::group_host::{ee_units_group_contains, ee_units_group_get, ee_units_group_len, ee_units_group_unit};
@@ -117,6 +125,58 @@ mod imp {
         unsafe { (*LIGHT.0.get()).get_or_insert_with(EeGeLight::new) as *mut EeGeLight }
     }
 
+    /// The render passes' storage (were EERenderObject.cpp's and EEROUnits.cpp's globals; the graphics thread's
+    /// alone): the light fade and letterbox (sSceneFade), the ambient (gU4E9338) and fog (gU4E9220) colours, the sun
+    /// direction (gU4E9210), the health bars' two rhombi (sBars) and the line batch (sLines, new GELine[n]: a GELine
+    /// is its Rust line alone, so the batch is the lines' array the rasterizer draws).
+    struct Scene {
+        fade: EeGfxSceneFade,
+        ambient: GeColor,
+        fog: GeColor,
+        sun: GeVector,
+        bars: [*mut EeGePrim; 2],
+        lines: Vec<*mut EeGePrim>,
+    }
+    struct SceneCell(std::cell::UnsafeCell<Scene>);
+    // SAFETY: the graphics thread alone reads and writes it (the render passes' ops)
+    unsafe impl Sync for SceneCell {}
+    const WHITE: GeColor = GeColor { red: 1.0, green: 1.0, blue: 1.0 };
+    static SCENE: SceneCell = SceneCell(std::cell::UnsafeCell::new(Scene {
+        fade: EeGfxSceneFade {
+            light_fade: 1.0,
+            light_fade_start: 1.0,
+            fade_down: 0,
+            fade_rate: 0.0,
+            fade_time: 0.0,
+            letterbox_direction: 1,
+            letterbox_start: 1.0,
+            letterbox_rate: 0.0,
+            letterbox_time: 0.0,
+            bars_cleared: false,
+        },
+        ambient: WHITE,
+        fog: WHITE,
+        sun: GeVector { x: 0.0, y: 0.0, z: 0.0 },
+        bars: [std::ptr::null_mut(); 2],
+        lines: Vec::new(),
+    }));
+
+    fn scene<'a>() -> &'a mut Scene {
+        // SAFETY: the graphics thread's storage (see SceneCell)
+        unsafe { &mut *SCENE.0.get() }
+    }
+
+    /// `GELine::SetColor`/`SetTextureCoordinates` (both ends) and `GERhombus::SetColorPerVertex`.
+    fn prim_set(prim: *mut EeGePrim, op: EeGeBmpOp, v: [*const c_void; 4]) {
+        // SAFETY: a live line or rhombus; the values the caller holds
+        unsafe { ee_ge_prim_vertices4(prim, op, v[0], v[1], v[2], v[3]) }
+    }
+
+    /// The line batch's line `i`.
+    fn line(i: i64) -> *mut EeGePrim {
+        scene().lines[i as usize]
+    }
+
     /// A complex unit's physical model's scale and frame (the registered object layout's places).
     fn physical_frame(cx: P) -> c_ulong {
         // SAFETY: a live complex unit's member
@@ -131,6 +191,26 @@ mod imp {
     /// `gUIManager`'s Rust manager call.
     fn ui(call: EeUiManagerCall, a: isize) -> isize {
         manager_call(globals::get!(gUIManager) as ee_ui::direct::Cpp, call, a, 0, 0)
+    }
+
+    /// `gCollisionSphereMode`.
+    fn collision_sphere_mode() -> c_long {
+        globals::get!(gCollisionSphereMode)
+    }
+
+    /// `gTextureManager`.
+    fn texture_manager() -> usize {
+        globals::get!(gTextureManager) as usize
+    }
+
+    /// `gModelManager`.
+    fn model_manager() -> usize {
+        globals::get!(gModelManager) as usize
+    }
+
+    /// `gOrthographicView`.
+    fn orthographic() -> bool {
+        pref::<bool>(&gobj::gOrthographicView)
     }
 
     /// `gGameWindow`.
@@ -516,6 +596,116 @@ mod imp {
                     picker(p).show_hidden = a[0] as c_long;
                     0
                 }
+                // ---- the render passes' storage
+                O::RoSceneFade => std::ptr::addr_of_mut!(scene().fade) as i64,
+                O::RoAmbientColor => std::ptr::addr_of_mut!(scene().ambient) as i64,
+                O::RoFogColor => std::ptr::addr_of_mut!(scene().fog) as i64,
+                O::RoSunDirection => std::ptr::addr_of_mut!(scene().sun) as i64,
+                O::RoCollisionSphereMode => collision_sphere_mode() as i64,
+                O::RuBarNew => {
+                    scene().bars[a[0] as usize] = ee_ge_game_prim_new(std::ptr::null_mut(), EeGePrimKind::Rhombus);
+                    0
+                }
+                O::RuBarPresent => (!scene().bars[a[0] as usize].is_null()) as i64,
+                O::RuBarDelete => {
+                    ee_ge_prim_destroy(std::mem::replace(&mut scene().bars[a[0] as usize], std::ptr::null_mut()));
+                    0
+                }
+                O::RuBarSetRect => {
+                    ee_ge_prim_place(scene().bars[a[0] as usize], a[1] as usize as *const GeRectangle, 0.0);
+                    0
+                }
+                O::RuBarSetColors => {
+                    let c = a[1] as usize as *const GeColor;
+                    prim_set(scene().bars[a[0] as usize], EeGeBmpOp::VertexSetColor, [0, 1, 2, 3].map(|k| c.add(k).cast()));
+                    0
+                }
+                O::RrBarDraw => {
+                    let bar = std::ptr::addr_of_mut!(scene().bars[a[0] as usize]);
+                    ee_dx7r_draw_rhombus(ge::dx7r(rasterizer()), screen_index(), bar.cast()) as i64
+                }
+                O::RuLinesNew => {
+                    scene().lines = (0..a[0]).map(|_| ee_ge_game_prim_new(std::ptr::null_mut(), EeGePrimKind::Line)).collect();
+                    0
+                }
+                O::RuLinesDelete => {
+                    for l in std::mem::take(&mut scene().lines) {
+                        ee_ge_prim_destroy(l);
+                    }
+                    0
+                }
+                O::RuLineInitColor | O::RuLineColor => {
+                    const GREEN: GeColor = GeColor { red: 0.0, green: 1.0, blue: 0.0 };
+                    let c: *const GeColor = if op == O::RuLineColor { a[1] as usize as *const GeColor } else { &GREEN };
+                    prim_set(line(a[0]), EeGeBmpOp::VertexSetColor, [c.cast(), c.cast(), std::ptr::null(), std::ptr::null()]);
+                    0
+                }
+                O::RuLineInitTexture => {
+                    ee_ge_prim_set_texture(line(a[0]), a[1] as usize as *mut c_void, screen_index());
+                    0
+                }
+                O::RuLineInitCoordinates | O::RuLineCoordinates => {
+                    let uv = if op == O::RuLineCoordinates { [[f[0], 0.0], [f[1], 0.0]] } else { [[0.0, 0.0], [3.0, 0.0]] };
+                    prim_set(line(a[0]), EeGeBmpOp::VertexSetUv, [uv[0].as_ptr().cast(), uv[1].as_ptr().cast(), std::ptr::null(), std::ptr::null()]);
+                    0
+                }
+                O::RuLineStart | O::RuLineEnd => {
+                    ee_ge_prim_set_xy(line(a[0]), (op == O::RuLineEnd) as c_ulong, a[1] as usize as *const Ge2DPoint);
+                    0
+                }
+                O::RuLinesDraw => {
+                    ee_dx7r_draw_lines(ge::dx7r(rasterizer()), screen_index(), scene().lines.as_mut_ptr().cast(), a[0] as c_ulong)
+                        as i64
+                }
+                // ---- the models and textures the raster table makes and draws
+                O::RoLoadTexture => ee_ge_texman_load(
+                    plain(texture_manager()),
+                    a[0] as usize as *const std::ffi::c_char,
+                    a[1] as usize as *const EeGeTextureDescription,
+                ) as i64,
+                O::RrCreateModel => ee_ge_modman_create(
+                    plain(model_manager()),
+                    a[0] as u32 as c_ulong,
+                    a[1] as u32 as c_ulong,
+                    1,
+                    0,
+                    1,
+                    a[2] as u32 as c_ulong,
+                    a[3] as usize as *const std::ffi::c_char,
+                    a[4] as u32 as c_ulong,
+                ) as i64,
+                O::FxCreateVolcanoModel => ee_ge_modman_create(
+                    plain(model_manager()),
+                    a[0] as c_ulong,
+                    a[1] as c_ulong,
+                    1,
+                    0,
+                    1,
+                    0,
+                    c"volcano model".as_ptr(),
+                    1,
+                ) as i64,
+                O::RrCreateSubModel => ee_ge_modman_create_sub(
+                    plain(model_manager()),
+                    a[0] as u32 as c_ulong,
+                    a[1] as u32 as c_ulong,
+                    1,
+                    0,
+                    1,
+                    0,
+                    0,
+                    0,
+                    a[2] as usize as *mut c_void,
+                ) as i64,
+                O::RrModelDraw => {
+                    ee_dx7r_draw_model(ge::dx7r(rasterizer()), screen_index(), p as *mut c_void, f[0], orthographic()) as i32
+                        as i64
+                }
+                O::RrDrawSky => {
+                    ee_dx7r_draw_model(ge::dx7r(rasterizer()), screen_index(), p as *mut c_void, 1.0, a[0] != 0);
+                    0
+                }
+                O::RoGhostClass => rec::ghost(p).mUnitClass as i64,
                 _ => return None,
             }
         })
