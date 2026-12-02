@@ -1010,8 +1010,9 @@ impl<'a> Game<'a> {
         path.extend_from_slice(b"AgeOfAI Options.txt\0");
         let Some(text) = crate::rmap::object::read_text(&path) else { return opts };
         for line in text.split(|&c| c == b'\n') {
-            let line = line.iter().copied().take_while(|&c| c != b'\r' && c != b';').collect::<Vec<u8>>();
-            let mut it = line.split(|&c| c == b' ' || c == b'=').filter(|s| !s.is_empty());
+            // a comment starts at ; or #, a key and value are split on spaces, tabs and =
+            let line = line.iter().copied().take_while(|&c| c != b'\r' && c != b';' && c != b'#').collect::<Vec<u8>>();
+            let mut it = line.split(|&c| c == b' ' || c == b'\t' || c == b'=').filter(|s| !s.is_empty());
             let Some(key) = it.next() else { continue };
             let Some(val) = it.next() else { continue };
             let value = std::str::from_utf8(val).ok().and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(0);
