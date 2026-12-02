@@ -8,6 +8,11 @@
 
 use std::ffi::c_char;
 
+// gamecpp's files (being ported by the C++ port lanes) still name the crate by its old 0.59 alias; it is the one
+// windows-sys now (0.61). Rename their `windows_sys_059::` paths once the port lanes are off them, then drop this.
+#[cfg(windows)]
+extern crate windows_sys as windows_sys_059;
+
 // the RTS Engine's bodies over one-statement C++ shims (LLE round 8: src/RTS Engine)
 /// The records C++ classes derive from or embed (include/rust/game/records.h, declaring no function).
 pub mod records;
