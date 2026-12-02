@@ -18,8 +18,8 @@ use ee_sim::world::view::{UnitView, WorldRead, WorldView};
 fn unit_call_fact(which: i64, u: P, set: i64) -> Option<i64> {
     let class = uf(u).mUnitClass as P;
     Some(match which {
-        EE_NETMSG_UNIT_LAND_BUILDING => h(O::UcIsLandBuilding, class, &[]),
-        EE_NETMSG_UNIT_AS_COMPLEX => h(O::UnCastComplex, u, &[]),
+        EE_NETMSG_UNIT_LAND_BUILDING => crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]),
+        EE_NETMSG_UNIT_AS_COMPLEX => crate::gamecpp::gameops_direct::un_cast_complex(u, &[], &[]),
         // gUnitSetManager.GetSet(set)->Contains(the unit's type)
         EE_NETMSG_UNIT_IN_SET => {
             ee_sim::app::unit_sets::ee_unit_sets_contains(set as usize, ucf(class).mUnitType as u32) as i64
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
     match op {
         EE_NETMSG_OP_SENDER => player_by_slot(i64::from(crate::lle::nemsg::originating_slot(m as P))) as i64,
         EE_NETMSG_OP_PLAYER => crate::gamecpp::records::g_player(i[0] as usize) as i64,
-        EE_NETMSG_OP_CURRENT => h(O::WorldCurrentPlayer, 0, &[]),
+        EE_NETMSG_OP_CURRENT => crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]),
         // `static_cast<EEGroup*>(mActiveGroup)`: the group base at offset 0 (EEWorldLayout.cpp checks it)
         EE_NETMSG_OP_GROUP => pobj(a as P).mActiveGroup as i64,
         EE_NETMSG_OP_SAVED_GROUP => super::msg_direct::saved_group(a as P, i[0]) as i64,
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
         EE_NETMSG_OP_GROUP_UNIT => group_unit(a as P, i[0] as c_long) as i64,
         EE_NETMSG_OP_GROUP_FIRST => group_unit(a as P, 0) as i64,
         EE_NETMSG_OP_GROUP_CONTAINS => group_contains(a as P, b as P) as i64,
-        EE_NETMSG_OP_UNIT => h(O::WorldUnit, 0, &[i[0]]),
+        EE_NETMSG_OP_UNIT => crate::gamecpp::gameops_direct::world_unit(0, &[i[0]], &[]),
         EE_NETMSG_OP_CLASS_FACT => {
             let class = ucf(a as P);
             if i[0] == EE_NETMSG_CLASS_TYPE {
@@ -232,7 +232,7 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
             0
         }
         EE_NETMSG_OP_KILL => {
-            h(O::UnKill, b as P, &[i[0], 0, 0]);
+            crate::gamecpp::gameops_direct::un_kill(b as P, &[i[0], 0, 0], &[]);
             0
         }
         EE_NETMSG_OP_UNIT_FACT => {

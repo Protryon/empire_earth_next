@@ -97,21 +97,13 @@ struct EEMRecordValue {
 // "R5b.4 game messages, round 3" .. "round 5"): its codec class's fixed members after the selection id, packed in
 // wire order in mRecord, then the type's members that are not on the wire (the box selection's rectangle and unit
 // type); its one string (if any) in mString, its one list or blob (if any) in mList; the layout, flags, rules and
-// label are the Rust's (ee_netmsg records.rs). A sender passes the members in wire order:
-// new EEMRecord(kMessageCheatCode, {theCode, theParameter}); Execute runs the type's body (EEMessage.cpp); a reader
-// reads Get<T>(i) (i: the member's wire index, 1 = the first after the selection id) and says which in a comment.
+// label are the Rust's (ee_netmsg records.rs). Game core round 26: the object is a Rust allocation (gamecpp
+// mrecord.rs EeGamecppMRecord; this class is its view, never constructed in C++). A sender passes the members in
+// wire order (fewer leave the rest 0): EENewMRecord(kMessageCheatCode, {theCode, theParameter}); a reader reads
+// Get<T>(i) (i: the member's wire index, 1 = the first after the selection id) and says which in a comment.
 class EEMRecord : public EEMessage {
 public:
-    // the import constructor: EEMessage's defaults (no send flag), as the old classes' import constructors; the record
-    // zeroed, then the import
-    // the factory's: the type at inData[1], then the import
-    EEMRecord(unsigned char* inData) : EEMessage(inData[1]) { ee_gamecpp_mrecord_import(static_cast<NEMessage*>(this), inData, true); }
-    // a sender's: the members in wire order, then the ones off the wire (fewer leave the rest 0)
-    EEMRecord(unsigned char inType, std::initializer_list<EEMRecordValue> inValues = {})
-        : EEMessage(inType, (ee_netmsg_record_flags(inType) & EE_NETMSG_RECORD_WHEN_OUT) != 0)
-    {
-        ee_gamecpp_mrecord_init(static_cast<NEMessage*>(this), reinterpret_cast<const EeGamecppMrValue*>(inValues.begin()), inValues.size());
-    }
+    EEMRecord() = delete;   // made by EENewMRecord (Rust), freed by the last Dereference
     // (the type's flags, wait member, codec slots, response rule, body and label: NEMessage's members, answered by the
     // kind in Rust: gamecpp mrecord.rs, ee_netmsg records.rs)
 
@@ -135,9 +127,6 @@ public:
     }
     // the list's bytes (NULL when empty) and their count (gamecpp mrecord.rs)
     const unsigned char* ListBytes(size_t& outSize) const { return ee_gamecpp_mrecord_list(static_cast<const NEMessage*>(this), &outSize); }
-    ~EEMRecord() { ee_gamecpp_mrecord_list_free(static_cast<NEMessage*>(this)); }   // the list freed
-    EEMRecord(const EEMRecord&) = delete;
-    EEMRecord& operator=(const EEMRecord&) = delete;
     // member inIndex's place in the record (its kind and size verified)
     unsigned char* Field(uint32_t inIndex, size_t inSize) const { return ee_gamecpp_mrecord_field(static_cast<const NEMessage*>(this), inIndex, inSize); }
 
@@ -146,6 +135,12 @@ public:
     void* mList = nullptr;       // the type's list's records or blob's bytes (EE_NETMSG_RECORD_FIELD_LIST/BLOB): a Rust
                                  // byte list (gamecpp mrecord.rs LIST_AT), NULL until used
 };
+
+// new EEMRecord(type, {values}): a Rust record (the type's send-when-out flag, the members in wire order)
+inline EEMRecord* EENewMRecord(unsigned char inType, std::initializer_list<EEMRecordValue> inValues = {})
+{
+    return static_cast<EEMRecord*>(ee_gamecpp_mrecord_new(inType, reinterpret_cast<const EeGamecppMrValue*>(inValues.begin()), inValues.size()));
+}
 
 // round 5: the box selection (0x4e, 0x4f, 0x50; the old EEMSelectUnits constructor): the local player's units of
 // inUnitType in inRectangle (EEUnitPicker), compressed
@@ -162,11 +157,12 @@ static_assert(sizeof(EEMRecordValue) == sizeof(EeGamecppMrValue) && offsetof(EEM
                   && offsetof(EEMRecordValue, mListElement) == offsetof(EeGamecppMrValue, list_element),
               "gamecpp mrecord.rs EeGamecppMrValue");
 static_assert(sizeof(EEMRecord::mRecord) == 64 && sizeof(EEMessage::mFastSelectionID) == 1, "gamecpp mrecord.rs");
-// the members' places the Rust reads (gamecpp mrecord.rs FAST_ID_AT, RECORD_AT, STRING_AT: no vtable)
-static_assert(offsetof(EEMessage, mFastSelectionID) == offsetof(NEMessage, mType) + 4 && offsetof(EEMessage, mCanSendWhenOut) == offsetof(EEMessage, mFastSelectionID) + 1
-                  && offsetof(EEMRecord, mRecord) == (offsetof(EEMessage, mFastSelectionID) + 2 + 7) / 8 * 8
-                  && offsetof(EEMRecord, mString) == offsetof(EEMRecord, mRecord) + 64 && sizeof(UWideString) == sizeof(void*)
-                  && offsetof(EEMRecord, mList) == offsetof(EEMRecord, mString) + sizeof(void*),
+// the view's members at the Rust record's places (gamecpp mrecord.rs EeGamecppMRecord)
+static_assert(offsetof(EEMessage, mFastSelectionID) == offsetof(EeGamecppMRecord, fast_selection_id)
+                  && offsetof(EEMessage, mCanSendWhenOut) == offsetof(EeGamecppMRecord, can_send_when_out)
+                  && offsetof(EEMRecord, mRecord) == offsetof(EeGamecppMRecord, record)
+                  && offsetof(EEMRecord, mString) == offsetof(EeGamecppMRecord, string) && sizeof(UWideString) == sizeof(EeUWideStringObj)
+                  && offsetof(EEMRecord, mList) == offsetof(EeGamecppMRecord, list) && sizeof(EEMRecord) == sizeof(EeGamecppMRecord),
               "gamecpp mrecord.rs");
 
 // The lobby slot fields EEMPlayerInformation updates (mField; Execute): 0 type, 1 ping, 2 colour, 3 team,

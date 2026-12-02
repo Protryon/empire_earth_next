@@ -5,7 +5,9 @@ row's runtime integer, its key; absent = the next free position above every list
 `id` (the row's identity: unique in the table, lowercase ASCII, ids.ID_RE; required), `label` (display text only,
 the game never reads it), the lead strings, every field the game reads by its spec name, and the trailing list
 (`effects`, `parents`). Arrays are YAML flow sequences (trailing zero elements left out) or CSV columns name[i]
-(pairs: name[i][0], name[i][1]). A missing key or an empty cell is zero (empty string).
+(pairs: name[i][0], name[i][1]; trailing zero elements are empty cells where the table says trim_arrays); the
+trailing list's CSV columns are name[0] .. name[k], as many as the longest list. A missing key or an empty cell is
+zero (empty string): an empty string and no value compile alike, so CSV need not tell them apart.
 
 References (specs.json tables[t].refs): a field (or the list) that holds a row of another table holds that row's
 id; an integer stays only where it names no listed row of the target, or is one of the field's "none" values. On
@@ -25,7 +27,7 @@ import binfmt
 import ids as idsmod
 import scalars
 import techtree
-from binfmt import FormatError, Row, Table, Epoch
+from binfmt import FormatError, Row, Table
 from scalars import ValueError_
 from textio import Scalar, Text, TextError, emit_csv, emit_yaml, parse_csv, parse_yaml
 
@@ -443,38 +445,39 @@ def export_table(name, t, spec, ids):
     fields = st['fields']
     mine = ids.get(name, {})
     only = _row_fields(tspec)
-    head = [('eedata', name), ('format', str(spec['format']))]
-    if t.epochs is None:
-        head.append(('rows', str(len(t.rows))))
-    yaml = tspec['format'] == 'yaml'
+    head = [('eedata', name), ('format', str(spec['format'])), ('rows', str(len(t.rows)))]
     keyf = None if tspec['key'] == 'row' else next(f for f in fields if f['name'] == tspec['key'])
 
     def rid(r, pos):
         return mine[pos if keyf is None else binfmt.field_value(keyf, r.rec)]
 
-    if yaml:
+    if tspec['format'] == 'yaml':
         doc = dict(head)
-        if t.epochs is not None:
-            doc['epochs'] = [{'slots': str(len(e.nodes)),
-                              'epoch': dict(row_items(tspec, fields, e.epoch, True, ids, None, rid(e.epoch, None))),
-                              'nodes': [dict(row_items(tspec, fields, r, True, ids, None, rid(r, i), pos=i))
-                                        for i, r in enumerate(e.nodes) if r is not None]}
-                             for e in t.epochs]
-        else:
-            doc['records'] = [dict(row_items(tspec, fields, r, True, ids, i, rid(r, i), pos=i))
-                              for i, r in enumerate(t.rows) if r is not None]
+        doc['records'] = [dict(row_items(tspec, fields, r, True, ids, i, rid(r, i), pos=i))
+                          for i, r in enumerate(t.rows) if r is not None]
         banner = (f'# {name}: Empire Earth: The Art of Conquest db table (tools/eedata; record layout '
                   f'{tspec["struct"]}, {st["size"]} bytes, in tools/eedata/specs.json)\n')
         return (banner + emit_yaml(doc)).encode('utf-8')
+    trim = bool(tspec.get('trim_arrays'))
+    items = [row_items(tspec, fields, r, trim, ids, i, rid(r, i), pos=i, only=only.get(i))
+             for i, r in enumerate(t.rows) if r is not None]
+    return csv_text(tspec, fields, head, items)
+
+
+def csv_text(tspec, fields, head, items, lead_cols=()):
+    """A CSV table: the directives head [(name, value)] and the rows' items [[(key, value)]] (row_items) flattened
+    into the columns (csv_columns; the trailing list as wide as its longest). lead_cols: columns before row and id
+    (dbtechtree's epoch)."""
     flat_rows = []
-    for i, r in enumerate(t.rows):
-        if r is None:
-            continue
+    for row in items:
         flat = {}
-        for k, v in row_items(tspec, fields, r, False, ids, i, rid(r, i), pos=i, only=only.get(i)):
+        for k, v in row:
             _flatten(k, v, flat)
         flat_rows.append(flat)
-    cols = csv_columns(tspec, fields)
+    width = 0
+    if 'list' in tspec:
+        width = max((len(v) for row in items for k, v in row if k == tspec['list'][0]), default=0)
+    cols = list(lead_cols) + csv_columns(tspec, fields, width)
     return emit_csv(head, cols, [[fr.get(c, '') for c in cols] for fr in flat_rows]).encode('utf-8')
 
 
@@ -484,7 +487,10 @@ def export(name, data, spec, dbs=None):
     dbs = dict(dbs or {})
     dbs[name] = data
     tabs = parse_all(dbs, spec)
-    return export_table(name, tabs[name], spec, idsmod.generate(tabs, spec))
+    ids = idsmod.generate(tabs, spec)
+    if name == 'dbtechtree':
+        return techtree.export_texts(tabs[name], spec, ids, _this(), tabs.get('dbmusic'))[0]
+    return export_table(name, tabs[name], spec, ids)
 
 
 def _flatten(k, v, out):
@@ -495,7 +501,8 @@ def _flatten(k, v, out):
         out[k] = str(v)
 
 
-def csv_columns(tspec, fields):
+def csv_columns(tspec, fields, list_width=0):
+    """The CSV columns of a table in order; list_width: the trailing list's (as many as its longest list)."""
     flags = tspec.get('epoch_flags', [None])[0]
     keyed = tspec.get('keyed_levels', [None])[0]
     fields = [f for f in fields if f['name'] not in (flags, keyed)]   # epochs.yaml's lists; keyed levels
@@ -518,7 +525,40 @@ def csv_columns(tspec, fields):
             cols += [f'{name}[{k}][{j}]' for k in range(n) for j in range(2)]
         else:
             cols += [f'{name}[{k}]' for k in range(n)]
+    if 'list' in tspec:
+        cols += [f'{tspec["list"][0]}[{k}]' for k in range(list_width)]
     return cols
+
+
+def csv_records(name, text, tspec, fields, lead_cols=()):
+    """A CSV table's text (str) -> (directives, [record mapping], [line]): each row a mapping of its non-empty cells
+    (Scalar, quoted), `name[i]` columns as {i: value} (pairs nested). lead_cols: columns allowed besides the table's
+    (dbtechtree's epoch); the trailing list's columns name[k] are allowed for any k."""
+    head, header, body, lines = parse_csv(text)
+    known = set(csv_columns(tspec, fields)) | set(lead_cols)
+    lst = tspec['list'][0] if 'list' in tspec else None
+    cols = []
+    for c in header:
+        m = COLUMN.match(c)
+        listed = lst is not None and m is not None and m.group(1) == lst and m.group(2).count('[') == 1
+        if not m or (c not in known and not listed):
+            raise TextError(f'{name}: unknown column {c!r}')
+        cols.append((m.group(1), [int(x) for x in re.findall(r'\d+', m.group(2))]))
+    records = []
+    for r, line in zip(body, lines):
+        m = {}
+        for (base_, idx), cell in zip(cols, r):
+            if cell == '':
+                continue
+            if not idx:
+                m[base_] = Scalar(cell, True, line)
+                continue
+            node = m.setdefault(base_, {})
+            for j in idx[:-1]:
+                node = node.setdefault(j, {})
+            node[idx[-1]] = Scalar(cell, True, line)
+        records.append(m)
+    return head, records, lines
 
 
 # ---------------------------------------------------------------- import
@@ -531,9 +571,9 @@ def _head_int(v, what, where):
 
 
 class _Doc:
-    """A parsed table text: rows [(pos, mapping, line)] or epochs [(epoch mapping, line, slots, rows)]."""
+    """A parsed table text: rows [(pos, mapping, line)] (dbtechtree and epochs: techtree.Layout)."""
     def __init__(self):
-        self.rows, self.epochs, self.total = None, None, 0
+        self.rows, self.total = None, 0
 
 
 class Content:
@@ -633,62 +673,22 @@ def parse_doc(name, text, spec):
         if not isinstance(doc, dict):
             raise TextError(f'{name}: the document is not a mapping')
         head = doc
-        bad = [k for k in doc if k not in ('eedata', 'format', 'rows', 'records', 'epochs')]
+        bad = [k for k in doc if k not in ('eedata', 'format', 'rows', 'records')]
         if bad:
             raise TextError(f'{name}: unknown top-level key(s) {bad}')
+        records = doc.get('records') or []
+        if not isinstance(records, list):
+            raise TextError(f'{name}: records must be a list')
     else:
-        head, header, body, lines = parse_csv(s)
+        head, records, lines = csv_records(name, s, tspec, fields)
         bad = [k for k in head if k not in ('eedata', 'format', 'rows')]
         if bad:
             raise TextError(f'{name}: unknown directive(s) {bad}')
-        known = set(csv_columns(tspec, fields))
-        cols = []
-        for c in header:
-            m = COLUMN.match(c)
-            if c not in known or not m:
-                raise TextError(f'{name}: unknown column {c!r}')
-            cols.append((m.group(1), [int(x) for x in re.findall(r'\d+', m.group(2))]))
-        records = []
-        for r, line in zip(body, lines):
-            m = {}
-            for (base_, idx), cell in zip(cols, r):
-                if cell == '':
-                    continue
-                if not idx:
-                    m[base_] = Scalar(cell, True, line)
-                    continue
-                node = m.setdefault(base_, {})
-                for j in idx[:-1]:
-                    node = node.setdefault(j, {})
-                node[idx[-1]] = Scalar(cell, True, line)
-            records.append(m)
     if str(head.get('eedata', name)) != name:
         raise TextError(f'{name}: the file says it is {head.get("eedata")!r}')
     if 'format' in head and str(head['format']) != str(spec['format']):
         raise TextError(f'{name}: format {head["format"]}, this tool reads format {spec["format"]}')
     d.total = _head_int(head['rows'], 'rows', name) if head.get('rows') not in (None, '') else 0
-    if tspec['container'] == 'techtree':
-        eps = doc.get('epochs')
-        if not isinstance(eps, list):
-            raise TextError(f'{name}: epochs must be a list')
-        d.epochs = []
-        for k, e in enumerate(eps):
-            where = f'{name} epoch {k}'
-            if not isinstance(e, dict) or not isinstance(e.get('epoch'), dict):
-                raise TextError(f'{where}: needs an epoch: mapping')
-            bad = [x for x in e if x not in ('slots', 'epoch', 'nodes')]
-            if bad:
-                raise TextError(f'{where}: unknown key(s) {bad}')
-            nodes = e.get('nodes') or []
-            if not isinstance(nodes, list):
-                raise TextError(f'{where}: nodes must be a list')
-            slots = _head_int(e['slots'], 'slots', where) if e.get('slots') not in (None, '') else 0
-            d.epochs.append((e['epoch'], _line(e['epoch']), slots, _positions(nodes, slots, where)))
-        return d
-    if tspec['format'] == 'yaml':
-        records = doc.get('records') or []
-        if not isinstance(records, list):
-            raise TextError(f'{name}: records must be a list')
     d.rows = _positions(records, d.total, name, lines)
     return d
 
@@ -705,13 +705,6 @@ def build_table(name, d, spec, content):
         v = m.get('id')
         return f'{name} line {line}' + (f' (id {v})' if isinstance(v, str) and not _missing(v) else '')
 
-    if d.epochs is not None:
-        t.epochs = []
-        for em, eline, slots, rows in d.epochs:
-            ep = build_row(tspec, fields, base, em, where(em, eline), None, content)
-            placed = [(p, build_row(tspec, fields, base, m, where(m, line), None, content)) for p, m, line in rows]
-            t.epochs.append(Epoch(ep, _place(placed, slots)))
-        return binfmt.serialize(t, spec)
     placed = [(p, build_row(tspec, fields, base, m, where(m, line), p, content)) for p, m, line in d.rows]
     if 'epoch_flags' in tspec:
         _epoch_flags(name, tspec, fields, placed, content)

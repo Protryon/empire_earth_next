@@ -13,7 +13,7 @@ class UIHotKey;
 #include "rust/data/records.h"
 #include "rust/game/records.h"
 
-// RTTI, vtable 0x43e4f4 (two slots), ctor 0xd5498. The record's members (mPosition, mHotKeyIndex, mColumn, mRow,
+// RTTI, vtable 0x43e4f4 (two slots; port: none), ctor 0xd5498. The record's members (mPosition, mHotKeyIndex, mColumn, mRow,
 // mID) are EeDataButtonFields (rust/crates/ee_data tables.rs: the record and its copy), the base; the use count
 // (mMediaCount, mIsLoading) is EeDataMediaUse (media.rs).
 class EEButtonObject : public EeDataButtonFields, public EeDataMediaUse {
@@ -21,14 +21,9 @@ public:
     // Creates a button image entry with no texture and no references
     EEButtonObject() : EeDataButtonFields(), EeDataMediaUse(), mTexture(NULL), mCellU(0.0f), mCellV(0.0f) {  }
     // Destroys the button image entry, releasing its texture
-    // +0x00 (??_G 0xd54c3)
-    virtual ~EEButtonObject();
-    // Loads the button image for a user (media interface): adds a reference
-    // +0x04 0xd5cfe (a tail call of Acquire)
-    virtual long LoadMedia();
-    // Unloads the button image for a user (media interface): drops a reference
-    // +0x08 0xd5d03 (a tail call of Release)
-    virtual long UnloadMedia();
+    // +0x00 (??_G 0xd54c3; port: not virtual, no class derives from it. The original's two media slots, LoadMedia
+    // 0xd5cfe and UnloadMedia 0xd5d03, are ee_gamecpp_db_button_acquire/_release, which their callers call)
+    ~EEButtonObject();
     // Loads the button image entries (file name, cell row and column, id, hot key, position) from db\dbButtons.dat;
     // stops at the first read error and returns it
     // 0xd5500 (db\dbButtons.dat)

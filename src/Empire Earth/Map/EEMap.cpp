@@ -89,7 +89,7 @@ static_assert(kSightMapAdd == 8 && kSightMapRemove == 9 && kSightFogSeen == 15 &
 
 // The C++ calls and members of the map's bodies in Rust (gamecpp map.rs; EeGameCpp's lane B section, after
 // EEEffectHost.cpp's EECore9OpB): one statement each
-int64_t EECore9OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
+int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
@@ -112,9 +112,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpDumpNewLine: fprintf((FILE*)p, "\n");
         break;
     // the terrain tables
-    case O::MpTerrainCount: return (int64_t)EETerrainTable::sTable.size();
-    case O::MpTerrainGet: return P64(EETerrainTable::Get((long)a[0]));
-    case O::MpTerrainExists: return EETerrainTable::Get((long)a[0]) != NULL;
     case O::MpTerrainTextureSet: return EETerrainTable::Get((long)a[0])->mTextureSetID;
     case O::MpTerrainTextureSetOf: return ((EETerrainTable*)p)->mTextureSetID;
     case O::MpTerrainAttach: ee_gamecpp_db_terrain_attach(((EETerrainTable*)p), (GETextureSet*)a[0]);
@@ -128,12 +125,8 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpColorSetNew: return P64(new std::vector<unsigned long>);
     case O::MpColorSetDelete: delete (std::vector<unsigned long>*)p;
         break;
-    case O::MpColorCount: return EETerrainColorTable::GetCount();
-    case O::MpColorExists: return EETerrainColorTable::Get((unsigned long)a[0]) != NULL;
     case O::MpColorAt: *(GEColor*)a[1] = EETerrainColorTable::Get((unsigned long)a[0])->mColor;
         break;
-    case O::MpCliffFirst: return EETerrainTable::sCliffTable[a[0]]->mFirstTerrain;
-    case O::MpCliffLast: return EETerrainTable::sCliffTable[a[0]]->mLastTerrain;
     // the units, the players, the mini map
 
     case O::MpTileVecClear: ((std::vector<EETileCoordinate>*)p)->clear();
@@ -150,8 +143,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MpLineSolveForZ: return ((GE3DLine*)a[0])->SolveForZ(f[0], *(float*)a[1], MPPT(2));
     // round 11, lane A (gamecpp map_more.rs)
-    case O::MxCliffCount: return EETerrainTable::GetNumCliffTerrains();
-    case O::MxCliffExists: return EETerrainTable::sCliffTable[(unsigned long)a[0]] != NULL;
     case O::MmUnitLock: (long)ee_dx7sf_lock(MM->mUnitSurface->mDX7);
         break;
     case O::MmUnitUnlock: (long)ee_dx7sf_unlock(MM->mUnitSurface->mDX7);
@@ -186,7 +177,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::TlDumpImage: fprintf((FILE*)p, "Doppelganger %ld has unit id of %ld\n", (unsigned long)a[0], (unsigned long)a[1]);
         break;
     case O::TlWriteUlong: return ((FSFile*)p)->Write((unsigned long)a[0]);
-    default: return EECore9OpB5(inOp, p, a, f);
+    default: return EEPWorldOp(inOp, p, a, f);
     }
     return 0;
 }

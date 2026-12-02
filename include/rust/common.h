@@ -178,8 +178,6 @@ void gx_set_texture_filtering(unsigned long mode);
 
 void gx_set_brightness(float gamma);
 
-extern float ee_units_pm_host_random();
-
 }  // extern "C"
 
 #endif  // EE_RUST_COMMON_H

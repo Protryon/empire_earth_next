@@ -2,8 +2,8 @@
 //! EECalamityUpdate.cpp's `EECalamityRun`, EEContagionManager.cpp's `ee_contagion_world`): the saved game's I/O
 //! switch of a calamity's record, a class's run over its host (the class, the calamity, the two sounds, the searches'
 //! vectors: a C++ `EECalamityUpdateHost` made and deleted around the run, the calamity's members in and out), and
-//! the world under the Rust contagion manager. Each C++ call or member is a one-statement case of
-//! EEContagionManager.cpp's `EECore11OpC5` ([`super::EeGameCpp`]'s `C11Cal` / `C11Cg` ops).
+//! the world under the Rust contagion manager. The calamity's members are its records (game core 26: were
+//! EEContagionManager.cpp's `EECore11OpC5` cases).
 
 use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
@@ -17,7 +17,9 @@ use ee_sim::tech::ffi::{ee_calamity_start, ee_calamity_stop, ee_calamity_update,
 use super::calamity::{ee_gamecpp_calamity_call, ee_gamecpp_calamity_set_state, ee_gamecpp_calamity_state};
 use super::calamity_hosts::*;
 use super::persistent::Pf;
-use super::{h, hd, O, P};
+use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save, ee_ge_rect_load, ee_ge_rect_save};
+
+use super::P;
 
 /// `kErrorOK`, `kErrorFailed` (lle_enums.h).
 const ERROR_OK: c_long = 0;
@@ -30,21 +32,12 @@ struct CalamityIo {
     loading: bool,
 }
 
-/// The loaded or the saved form of a member's Load / Save.
-fn either(loading: bool, load: O, save: O) -> O {
-    if loading {
-        load
-    } else {
-        save
-    }
-}
-
 /// The calamity record's I/O (ee_sim calamity_record.rs `EE_CALAMITY_IO_*`): the numbers through the FSFile overload
 /// the original called, the members by part.
 unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_void) -> c_long {
     let io = &*(ctx as *const CalamityIo);
     let (c, f, l) = (io.calamity, io.file, io.loading);
-    let file = f.0 as i64;
+    let file = f.0 as *mut c_void;
     match op {
         EE_CALAMITY_IO_READ_ULONG => f.read_ulong(value as *mut c_ulong) as c_long,
         EE_CALAMITY_IO_READ_LONG => f.read_long(value as *mut c_long) as c_long,
@@ -54,23 +47,63 @@ unsafe extern "C" fn calamity_io_call(ctx: *mut c_void, op: u32, value: *mut c_v
         EE_CALAMITY_IO_WRITE_LONG => f.write_long(*(value as *const c_long)) as c_long,
         EE_CALAMITY_IO_WRITE_FLOAT => f.write_f32(*(value as *const f32)) as c_long,
         EE_CALAMITY_IO_WRITE_BOOL => f.write_bool(*(value as *const bool)) as c_long,
-        EE_CALAMITY_IO_RECTANGLE => h(either(l, O::C11CalRectLoad, O::C11CalRectSave), c, &[file]) as c_long,
-        EE_CALAMITY_IO_TARGET_LOCATION => h(either(l, O::C11CalTargetLoad, O::C11CalTargetSave), c, &[file]) as c_long,
-        EE_CALAMITY_IO_SHAKE_LOCATION => h(either(l, O::C11CalShakeLoad, O::C11CalShakeSave), c, &[file]) as c_long,
+        EE_CALAMITY_IO_RECTANGLE => {
+            let r = &raw mut crate::gamecpp::records::cal_links(c).mRectangle;
+            if l {
+                ee_ge_rect_load(r, file)
+            } else {
+                ee_ge_rect_save(r, file)
+            }
+        }
+        EE_CALAMITY_IO_TARGET_LOCATION => {
+            point_io(&raw mut crate::gamecpp::records::cal_links(c).mTargetLocation, file, l)
+        }
+        EE_CALAMITY_IO_SHAKE_LOCATION => {
+            point_io(&raw mut crate::gamecpp::records::cal_links(c).mShakeLocation, file, l)
+        }
         EE_CALAMITY_IO_EFFECT_GENERATION => effect_generations(c, f, l),
         EE_CALAMITY_IO_CLASS => ee_gamecpp_calamity_io_class(c as *mut c_void, f.0 as *mut c_void, l),
         EE_CALAMITY_IO_TARGET_ID => {
-            *(value as *mut c_ulong) = h(O::C11CalTargetId, c, &[]) as c_ulong;
+            *(value as *mut c_ulong) = unit_id_or_none(crate::gamecpp::records::cal_links(c).mTargetUnit as P);
             ERROR_OK
         }
         EE_CALAMITY_IO_CASTER_ID => {
-            *(value as *mut c_ulong) = h(O::C11CalCasterId, c, &[]) as c_ulong;
+            *(value as *mut c_ulong) = unit_id_or_none(crate::gamecpp::records::cal_links(c).mCasterUnit as P);
             ERROR_OK
         }
         EE_CALAMITY_IO_TILE_X => ee_gamecpp_calamity_io_tile(c as *mut c_void, f.0 as *mut c_void, l, false),
         EE_CALAMITY_IO_TILE_Y => ee_gamecpp_calamity_io_tile(c as *mut c_void, f.0 as *mut c_void, l, true),
-        EE_CALAMITY_IO_EFFECT_HANDLE => h(either(l, O::C11CalHandleRead, O::C11CalHandleWrite), c, &[file]) as c_long,
+        EE_CALAMITY_IO_EFFECT_HANDLE => {
+            // `Read`/`Write` of the handle's 32-bit value
+            let handle = &mut crate::gamecpp::records::cal_links(c).mEffectHandle;
+            if l {
+                let mut v = handle.mValue as c_ulong;
+                let r = f.read_ulong(&mut v) as c_long;
+                handle.mValue = v as u32;
+                r
+            } else {
+                f.write_ulong(handle.mValue as c_ulong) as c_long
+            }
+        }
         _ => ERROR_FAILED,
+    }
+}
+
+/// A location's `Load` or `Save` (GE3DPoint: three floats).
+unsafe fn point_io(p: *mut ee_base::math::types::Ge3DPoint, file: *mut c_void, loading: bool) -> c_long {
+    if loading {
+        ee_ge_3d_point_load(p, file)
+    } else {
+        ee_ge_3d_point_save(p, file)
+    }
+}
+
+/// `unit != NULL ? unit->GetUnitID() : -1` (an id as unsigned long).
+fn unit_id_or_none(unit: P) -> c_ulong {
+    if unit == 0 {
+        c_ulong::MAX
+    } else {
+        crate::gamecpp::records::rts(unit).mUnitID
     }
 }
 
@@ -155,6 +188,16 @@ pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, s
     }
 }
 
+/// Two complex units' locations' squared distance (`mPhysicalModel.GetLocation().DistanceSquaredTo(..)`).
+fn location_distance_squared(a: u64, b: u64) -> f32 {
+    use ee_base::math::types::GeTransformation;
+    // SAFETY: a read of two live complex units (the contagion's units)
+    let t = unsafe { ee_sim::world::WorldRead::begin() };
+    // SAFETY: as above
+    let at = |u: u64| unsafe { ee_sim::world::view::UnitView::of(&t, u) }.map_or([[0.0; 4]; 4], |v| v.transform());
+    GeTransformation { m: at(a) }.distance_squared_to(&GeTransformation { m: at(b) })
+}
+
 /// A float's bits as the world answers it.
 fn float_bits(v: f32) -> i64 {
     v.to_bits() as i64
@@ -213,14 +256,25 @@ mod world {
             EE_CONTAGION_WORLD_NEAR => ee_gamecpp_contagion_near(a, x, io),
             EE_CONTAGION_WORLD_CAN_INFECT => fo::functor_can_infect(pa, b as P) as i64,
             EE_CONTAGION_WORLD_IMMUNE => ee_gamecpp_contagion_immune(a),
-            EE_CONTAGION_WORLD_RANDOM => float_bits(hd(O::C11CgRandom, 0, &[], &[])),
-            EE_CONTAGION_WORLD_DISTANCE => float_bits(hd(O::C11CgDistance, pa, &[ib], &[])),
+            EE_CONTAGION_WORLD_RANDOM => float_bits(crate::gamecpp::physics_random()),
+            EE_CONTAGION_WORLD_DISTANCE => float_bits(location_distance_squared(a, b)),
             EE_CONTAGION_WORLD_UNIT => crate::gamecpp::map::world_unit(ia) as i64,
-            EE_CONTAGION_WORLD_CALAMITY_CHECKSUM => h(O::C11CgChecksum, pa, &[]),
+            EE_CONTAGION_WORLD_CALAMITY_CHECKSUM => {
+                crate::gamecpp::calamity_objects::ee_gamecpp_calamity_checksum(pa as *mut c_void) as i64
+            }
             EE_CONTAGION_WORLD_CALAMITY_INDEX => ee_gamecpp_contagion_calamity_index(a),
-            EE_CONTAGION_WORLD_CALAMITY_FUNCTOR => h(O::C11CgFunctor, pa, &[]),
-            EE_CONTAGION_WORLD_CALAMITY_DUMP => h(O::C11CgDump, pa, &[ib]),
-            EE_CONTAGION_WORLD_TEXT => h(O::C11CgText, b as P, &[io as i64]),
+            EE_CONTAGION_WORLD_CALAMITY_FUNCTOR => {
+                (*crate::gamecpp::records::kl_fields(crate::gamecpp::records::cal_links(pa).mClass as P)).mFunctor as P
+                    as i64
+            }
+            EE_CONTAGION_WORLD_CALAMITY_DUMP => {
+                crate::gamecpp::calamity_objects::ee_gamecpp_calamity_dump(pa as *mut c_void, ib as P as *mut c_void);
+                0
+            }
+            EE_CONTAGION_WORLD_TEXT => {
+                crate::gamecpp::crt_fputs(b as P, io as *const std::ffi::c_char);
+                0
+            }
             EE_CONTAGION_WORLD_FILE => contagion_file(Pf(b as P), a, io),
             EE_CONTAGION_WORLD_CAPTURE => {
                 // CONT (TEST ONLY)
@@ -233,7 +287,14 @@ mod world {
                 );
                 0
             }
-            _ => h(O::C11CgUnknown, 0, &[]),
+            _ => {
+                ee_base::error::ee_error_verify(
+                    c"C:\\EEX\\Empire Earth\\Calamities\\EEContagionManager.cpp".as_ptr(),
+                    1,
+                    c"false".as_ptr(),
+                );
+                0
+            }
         }
     }
 }
@@ -247,12 +308,6 @@ mod tests {
         assert_eq!(float_bits(1.0), 0x3f80_0000);
         assert_eq!(float_bits(-0.0), 0x8000_0000);
         assert!(float_bits(-1.0) > 0);
-    }
-
-    #[test]
-    fn the_member_io_picks_load_or_save() {
-        assert_eq!(either(true, O::C11CalRectLoad, O::C11CalRectSave), O::C11CalRectLoad);
-        assert_eq!(either(false, O::C11CalRectLoad, O::C11CalRectSave), O::C11CalRectSave);
     }
 
     #[test]

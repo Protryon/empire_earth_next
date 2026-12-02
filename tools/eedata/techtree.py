@@ -1,4 +1,4 @@
-"""The tech tree's two text tables: epochs.yaml (the epoch registry) and dbtechtree.yaml (the techs), which compile
+"""The tech tree's two text tables: epochs.yaml (the epoch registry) and dbtechtree.csv (the techs), which compile
 together into the one binary dbtechtree file (an epoch block per epoch: the epoch record, then its node slots).
 
 epochs.yaml: `records:` in epoch order, one per epoch: `id` (stone_age ...), `label`, `slots` (the node slots of its
@@ -10,8 +10,8 @@ mNextEpoch = position + 1, mFirstNodeID = (position + 1) * 1000). mTitleID is th
 epoch option's label, "Bronze Age"; the original's data has 0 there and the code adds the position to 30145: the
 text writes the string).
 
-dbtechtree.yaml: `records:` of techs, each with `epoch` (the epoch's id: the block it goes in), `row` (its slot in
-that block), `id` and its fields; mID is its key (references name techs by id; an epoch is a tech too, under its own
+dbtechtree.csv: a row per tech, with `epoch` (the epoch's id: the block it goes in; the first column), `row` (its
+slot in that block), `id` and its fields, `parents[k]` its list (as many columns as the longest); mID is its key (references name techs by id; an epoch is a tech too, under its own
 id). A tech without mID gets (position + 1) * 1000 + slot.
 
 The count of epochs is the number of entries (the game has no 15 any more).
@@ -82,7 +82,7 @@ def export_texts(t, spec, ids, tables, music=None):
     fields = spec['structs'][tt['struct']]['fields']
     keyf = next(f for f in fields if f['name'] == 'mID')
     mine = ids['dbtechtree']
-    epochs, nodes = [], []
+    epochs, rows = [], []
     for k, e in enumerate(t.epochs):
         eid = mine[binfmt.field_value(keyf, e.epoch.rec)]
         items = tables.row_items(ep, fields, e.epoch, True, ids, None, eid)
@@ -105,26 +105,33 @@ def export_texts(t, spec, ids, tables, music=None):
         for i, r in enumerate(e.nodes):
             if r is None:
                 continue
-            row = dict(tables.row_items(tt, fields, r, True, ids, None, mine[binfmt.field_value(keyf, r.rec)], pos=i))
-            nodes.append({'epoch': eid, **row})
-    banner = ('# {}: Empire Earth: The Art of Conquest db table (tools/eedata; record layout EETechTreeRecord, '
-              f'{spec["structs"][tt["struct"]]["size"]} bytes, in tools/eedata/specs.json)\n')
+            rows.append([('epoch', eid)] + tables.row_items(tt, fields, r, False, ids, None,
+                                                            mine[binfmt.field_value(keyf, r.rec)], pos=i))
     ep_banner = ('# epochs: Empire Earth: The Art of Conquest: every epoch, in order (tools/eedata/techtree.py; it '
-                 'compiles with dbtechtree.yaml into db\\dbtechtree.dat). `music`: the epoch\'s songs (dbmusic ids);\n'
+                 'compiles with dbtechtree.csv into db\\dbtechtree.dat). `music`: the epoch\'s songs (dbmusic ids);\n'
                  '# `citizen`: its citizen media (high-tech tools from the nano age; the effects, sound and thunder of a unit a\n'
                  '# research removes).\n')
-    tt_doc = {'eedata': 'dbtechtree', 'format': str(spec['format']), 'records': nodes}
     ep_doc = {'eedata': 'epochs', 'format': str(spec['format']), 'records': epochs}
-    return ((banner.format('dbtechtree') + emit_yaml(tt_doc)).encode('utf-8'),
+    head = [('eedata', 'dbtechtree'), ('format', str(spec['format']))]
+    return (tables.csv_text(tt, fields, head, rows, lead_cols=['epoch']),
             (ep_banner + emit_yaml(ep_doc)).encode('utf-8'))
 
 
-def _records(name, text, spec):
+def _records(name, text, spec, tables):
+    """epochs.yaml's or dbtechtree.csv's records: [mapping]."""
     try:
         s = text.decode('utf-8')
     except UnicodeDecodeError as e:
         raise TextError(f'{name}: not UTF-8 ({e})') from None
-    doc = parse_yaml(s)
+    tspec = spec['tables'][name]
+    if tspec['format'] == 'csv':
+        head, recs, _ = tables.csv_records(name, s, tspec, spec['structs'][tspec['struct']]['fields'], ['epoch'])
+        bad = [k for k in head if k not in ('eedata', 'format')]
+        if bad:
+            raise TextError(f'{name}: unknown directive(s) {bad}')
+        doc = dict(head, records=recs)
+    else:
+        doc = parse_yaml(s)
     if not isinstance(doc, dict):
         raise TextError(f'{name}: the document is not a mapping')
     bad = [k for k in doc if k not in ('eedata', 'format', 'records')]
@@ -146,8 +153,8 @@ class Layout:
     def __init__(self, texts, spec, tables):
         if 'epochs' not in texts:
             raise TextError('dbtechtree: needs epochs.yaml (the epochs)')
-        eps = _records('epochs', texts['epochs'], spec)
-        nodes = _records('dbtechtree', texts['dbtechtree'], spec)
+        eps = _records('epochs', texts['epochs'], spec, tables)
+        nodes = _records('dbtechtree', texts['dbtechtree'], spec, tables)
         self.epochs = []
         index = {}
         for k, m in enumerate(eps):

@@ -113,7 +113,8 @@ pub unsafe extern "C" fn host(_context: *mut c_void, op: i32, io: *mut EeAStarCm
             let t = unsafe { WorldRead::begin() };
             let class = ClassView::by_index(&t, TYPE_RES_EAGLE).map_or(0, |c| c.handle());
             drop(t);
-            let unit = h(O::UcCreateUnit, class as usize, &[io.i[0], io.i[1], 0, 0, 0]) as u64;
+            let unit = crate::gamecpp::gameops_direct::uc_create_unit(class as usize, &[io.i[0], io.i[1], 0, 0, 0], &[])
+                as u64;
             // SAFETY: the new unit
             let t = unsafe { WorldRead::begin() };
             return unsafe { UnitView::of(&t, unit) }.map_or(0, |u| u.complex_unit_handle()) as i64;
@@ -136,7 +137,7 @@ pub unsafe extern "C" fn host(_context: *mut c_void, op: i32, io: *mut EeAStarCm
 #[no_mangle]
 pub unsafe extern "C" fn ee_astar_cm_unit_host(what: i32, unit: u64) -> u32 {
     if what == 0 {
-        return h(O::MeshIsSpaceMap, 0, &[]) as u32;
+        return crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) as u32;
     }
     extern "C" {
         fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;

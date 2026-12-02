@@ -14,6 +14,10 @@ libc = "0.2.191"
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 # png.rs: the textures' and pictures' PNG files (inflate, unfiltering, de-interlacing)
 png = "0.18.1"
+# yaml.rs: every YAML document (config.yaml, the db's YAML tables and rules documents), one set of options
+# (docs/MODERNIZATION_PLAN.md A5). 2.2: 3.0 is still a release candidate (3.0.0-rc.1, 2026-11-18)
+serde = "1.0.229"
+serde-saphyr = { version = "2.2.0", default-features = false, features = ["serialize", "deserialize"] }
 # plat_sys/socket_shared.rs (plan item C1): the socket options and the host name
 socket2 = { version = "0.6.5", features = ["all"] }
 gethostname = "1.1.0"

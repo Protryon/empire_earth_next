@@ -118,10 +118,12 @@ fn unit_item(u: P) -> EeAppMiniMapItem {
     // SAFETY: the unit's record
     let resource = unsafe { (*crate::gamecpp::records::un_fields(u)).mResourceType } as c_long;
     let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
-    let pl = hp(O::UnPlayer, u, &[]);
+    let pl = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     let mut item = EeAppMiniMapItem {
         shown: c.mMiniMapColor != MM_NO_COLOR
-            && !(cx != 0 && h(O::FxIsFoundation, cx, &[]) != 0 && pl != hp(O::WorldCurrentPlayer, 0, &[])),
+            && !(cx != 0
+                && h(O::FxIsFoundation, cx, &[]) != 0
+                && pl != crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize),
         ..Default::default()
     };
     if item.shown {
@@ -152,8 +154,12 @@ struct HostContext {
 unsafe extern "C" fn host_op(context: *mut c_void, op: i32, io: *mut EeAppMiniMapIo) {
     // SAFETY: the context of the call (host() below) and the caller's io
     let (ctx, io) = unsafe { (&mut *(context as *mut HostContext), &mut *io) };
-    let player = hp(O::WorldCurrentPlayer, 0, &[]);
-    let tile = if op == EE_APP_MINIMAP_OP_TERRAIN_COLOR { 0 } else { hp(O::MapTile, 0, &[io.x as i64, io.y as i64]) };
+    let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
+    let tile = if op == EE_APP_MINIMAP_OP_TERRAIN_COLOR {
+        0
+    } else {
+        crate::gamecpp::gameops_direct::map_tile(0, &[io.x as i64, io.y as i64], &[]) as usize
+    };
     match op {
         EE_APP_MINIMAP_OP_UNIT_SHOWN => {
             io.flag = tile == 0 || h(O::FxTileSeenBy, tile, &[pa(player)]) != 0 || super::globals::get!(gFreeCamera);
@@ -188,7 +194,7 @@ unsafe extern "C" fn host_op(context: *mut c_void, op: i32, io: *mut EeAppMiniMa
                         ctx.items.push(building_item(d, airport));
                     }
                 }
-                let mut node = hp(O::TileUnits, tile, &[]);
+                let mut node = crate::gamecpp::gameops_direct::tile_units(tile, &[], &[]) as usize;
                 while node != 0 {
                     let unit = super::map::node_unit(node);
                     // SAFETY: the unit's records

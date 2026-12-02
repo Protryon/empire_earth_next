@@ -71,7 +71,7 @@ fn ui_manager(call: ee_ui::managerobj::EeUiManagerCall) {
 pub extern "C" fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
     let _ = ro;
     ui_manager(ee_ui::managerobj::EeUiManagerCall::CopyData);
-    let player = hp(O::WorldCurrentPlayer, 0, &[]);
+    let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let active = player != 0
         && ((hp(O::GuSelectedGroup, player, &[]) != 0
             && hp(O::GuGroupFirstUnit, hp(O::GuSelectedGroup, player, &[]), &[]) != 0)
@@ -271,7 +271,7 @@ pub extern "C" fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     super::render_object::set_cloud_offset(out.cloud_offset);
     super::render_object::ee_gamecpp_ro_fn10e8d1(ro);
     // the fog of war: all seen for see-all or the free camera
-    let current = hp(O::WorldCurrentPlayer, 0, &[]);
+    let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     // SAFETY: the current player's record
     let sees_all = unsafe { (*crate::gamecpp::records::pl_rts(current)).mSeesAll };
     let all_seen = sees_all || globals::get!(gFreeCamera);

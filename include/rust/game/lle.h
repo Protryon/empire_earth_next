@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/base/records.h"
 #include "rust/net/records.h"
 
 /// The codec's slots: the header's 4 and the members'.
@@ -13,12 +14,6 @@ constexpr static const size_t SLOTS = 12;
 
 /// The C++ calls a message needs (lle/NEMessage.h `kNECppCalls`, registered by `NEMessage::RegisterKnownMessages`).
 struct EeNeCppCalls {
-  /// `new NEMRecord(data)` (the factory's)
-  void *(*make_from)(uint8_t *data);
-  /// `new NEMRecord(type, values, count)` (the Rust server's and client's)
-  void *(*make_fixed)(uint8_t message_type, const uint32_t *values, size_t count);
-  /// `delete static_cast<NEMRecord*>(message)` (an engine message's last reference)
-  void (*free_engine)(void *message);
   /// `new unsigned char[size]`
   uint8_t *(*bytes_new)(size_t size);
   /// `delete[] bytes`
@@ -39,6 +34,21 @@ struct EeNeGameCalls {
   void (*free)(void *message);
 };
 
+/// An engine message, `NEMRecord` (lle/NEMessage.h, whose class is a view of this record: no constructor, no
+/// destructor): a Rust allocation since game core round 26. NEMessage's reference count and four header bytes, then
+/// [`Fields`]: the fixed members' block, the two strings (`UWideString`s: their Rust states' handles), the players'
+/// inputs. The last `Dereference` frees it (nemsg.rs `release`, by the kind).
+struct EeNeRecordObj {
+  unsigned long reference_count;
+  uint8_t message_type;
+  uint8_t for_specific_slot;
+  uint8_t originating_slot;
+  uint8_t reserved;
+  uint8_t *record;
+  EeUWideStringObj strings[2];
+  void *player_inputs;
+};
+
 extern "C" {
 
 /// Registers the C++ calls (`NEMessage::RegisterKnownMessages`).
@@ -52,12 +62,6 @@ void ee_ne_cpp_register(const EeNeCppCalls *calls);
 /// # Safety
 /// `calls` lives as long as the program.
 void ee_ne_game_register(const EeNeGameCalls *calls);
-
-/// Registers the game messages' deletion (`delete static_cast<EEMRecord*>(message)`).
-///
-/// # Safety
-/// `free` deletes a game message.
-void ee_ne_game_free_register(void (*free)(void *message));
 
 /// `Reference()`.
 ///
@@ -188,27 +192,15 @@ ptrdiff_t ee_lle_ne_queue_host(void *_owner,
                                size_t c,
                                size_t _d);
 
-/// `NEMRecord(inData)`'s body.
+/// `new NEMRecord(type, {values}, {strings})` (`NEMRecordValue`s: one `long long` each).
 ///
 /// # Safety
-/// `data` holds a received message of an engine type.
-void ee_ne_record_construct_from(void *record, uint8_t *data);
-
-/// `Fill` from the senders' values (`NEMRecordValue`s: one `long long` each) and strings.
-///
-/// # Safety
-/// The arrays hold their counts.
-void ee_ne_record_fill(void *record,
+/// The arrays hold their counts; the strings are C texts.
+void *ee_ne_record_new(uint8_t message_type,
                        const int64_t *values,
                        size_t value_count,
                        const char *const *strings,
                        size_t string_count);
-
-/// `Fill` from the Rust server's and client's fixed members.
-///
-/// # Safety
-/// `values` holds `count`.
-void ee_ne_record_fill_u32(void *record, const uint32_t *values, size_t count);
 
 /// `Field`.
 uint8_t *ee_ne_record_field(const void *record, uint32_t index, size_t size);
@@ -218,9 +210,6 @@ size_t ee_ne_record_value(const void *record, uint32_t index);
 
 /// `GetString` (the `UWideString`'s address).
 const void *ee_ne_record_string(const void *record, uint32_t index);
-
-/// `~NEMRecord`.
-void ee_ne_record_destruct(void *record);
 
 /// `GetSendToAllAndWaitMessageID`.
 ///

@@ -513,7 +513,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_SET_BEHAVIOR: return SMEPtr(SMEComplex(a[0])->mBehavior = EEUnitBehavior::sTable[(size_t)a[1]]);
     case EE_SCENARIO_WX_SET_GAME_RESULT: SMEPlayer(a[0])->SetGameResult((unsigned long)a[1]);
         return 0;
-    case EE_SCENARIO_WX_REMOVE_PLAYER: gWorld.RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
+    case EE_SCENARIO_WX_REMOVE_PLAYER: ee_gamecpp_world_remove_player(&gWorld, a[0] != 0, (unsigned long)a[1]);
         return 0;
     case EE_SCENARIO_WX_FADE_IN: gGraphics->PostFadeIn(3000);
         return 0;
@@ -529,9 +529,9 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_NODE_SEEN: return std::find(inRun->mSeen.begin(), inRun->mSeen.end(), inRun->mNode->mUnit) != inRun->mSeen.end();
     case EE_SCENARIO_WX_NODE_REFUSED:
-        return inRun->mCalamity->CanCastAt(NULL, SMEGe<GE3DPoint>(inRun->mPoint), inRun->mNode->mUnit->mTileX, inRun->mNode->mUnit->mTileY, true, inRun->mNode->mUnit) != 0;
+        return ee_gamecpp_calamity_class_can_cast(inRun->mCalamity, NULL, (const float(*)[3])&(SMEGe<GE3DPoint>(inRun->mPoint)).mX, inRun->mNode->mUnit->mTileX, inRun->mNode->mUnit->mTileY, true, inRun->mNode->mUnit) != 0;
     case EE_SCENARIO_WX_NODE_CREATE:
-        USingleton<EECalamityManager>::GetInstance()->CreateUnitCalamity((unsigned long)a[0], -1, inRun->mNode->mUnit->GetUnitID(), 0);
+        ee_gamecpp_calamity_create(USingleton<EECalamityManager>::GetInstance(), 2, (unsigned long)a[0], -1, inRun->mNode->mUnit->GetUnitID(), 0, 0, 0);
         return 0;
     case EE_SCENARIO_WX_NODE_MARK: inRun->mSeen.push_back(inRun->mNode->mUnit);
         return 0;
@@ -616,8 +616,8 @@ extern "C" int64_t ee_scenariocpp_world_y(EESMHostContext* inContext, uint32_t i
         return 0;
     case EE_SCENARIO_WY_CHAT_BOX: gUIManager->DisplayMessage(sSMEChat, 1, NULL, NULL, true);
         return 0;
-    case EE_SCENARIO_WY_CAL_CLASS: return (SMERunOf(inContext)->mCalamity = USingleton<EECalamityManager>::GetInstance()->GetCalamityClass((EECalamityEnum)a[0])) != NULL;
-    case EE_SCENARIO_WY_CAL_TYPE: return USingleton<EECalamityManager>::GetInstance()->GetCalamityType((EECalamityEnum)a[0], *(long*)(intptr_t)a[1]);
+    case EE_SCENARIO_WY_CAL_CLASS: return (SMERunOf(inContext)->mCalamity = ((EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), (EECalamityEnum)a[0]))) != NULL;
+    case EE_SCENARIO_WY_CAL_TYPE: return ee_gamecpp_calamity_type(USingleton<EECalamityManager>::GetInstance(), (EECalamityEnum)a[0], &(*(long*)(intptr_t)a[1]));
     case EE_SCENARIO_WY_KEY_NEW: return SMEPtr(new EECameraKey);
     case EE_SCENARIO_WY_KEY_OFFSET: SMEKeyOf(a[0])->mOffset = gWorld.mCameraControl.GetEndOffset();
         return 0;
@@ -673,13 +673,13 @@ extern "C" int64_t ee_scenariocpp_host_world(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WORLD_DISPLAY_EMPTY: gUIManager->DisplayMessage(UWideString(), 1, NULL, NULL, true); return 0;
 
     case EE_SCENARIO_WORLD_CAL_CAN_CAST:
-        return inRun->mCalamity->CanCastAt(NULL, SMEGe<GE3DPoint>(inRun->mPoint), (long)a[0], (long)a[1], true, SMEUnitOrNull(a[2])) == 0;
-    case EE_SCENARIO_WORLD_CAL_GLOBAL: USingleton<EECalamityManager>::GetInstance()->CreateGlobalCalamity((unsigned long)a[0], 0, 0); return 0;
+        return ee_gamecpp_calamity_class_can_cast(inRun->mCalamity, NULL, (const float(*)[3])&(SMEGe<GE3DPoint>(inRun->mPoint)).mX, (long)a[0], (long)a[1], true, SMEUnitOrNull(a[2])) == 0;
+    case EE_SCENARIO_WORLD_CAL_GLOBAL: ee_gamecpp_calamity_create(USingleton<EECalamityManager>::GetInstance(), 0, (unsigned long)a[0], 0, 0, 0, 0, 0); return 0;
     case EE_SCENARIO_WORLD_CAL_LOCATION:
-        USingleton<EECalamityManager>::GetInstance()->CreateLocationCalamity((unsigned long)a[0], -1, (long)a[1], (long)a[2], 0);
+        ee_gamecpp_calamity_create(USingleton<EECalamityManager>::GetInstance(), 1, (unsigned long)a[0], -1, 0, (long)a[1], (long)a[2], 0);
         return 0;
     case EE_SCENARIO_WORLD_CAL_UNIT:
-        USingleton<EECalamityManager>::GetInstance()->CreateUnitCalamity((unsigned long)a[0], -1, (unsigned long)a[1], 0);
+        ee_gamecpp_calamity_create(USingleton<EECalamityManager>::GetInstance(), 2, (unsigned long)a[0], -1, (unsigned long)a[1], 0, 0, 0);
         return 0;
     case EE_SCENARIO_WORLD_GFX_BETWEEN: gWorld.mEffectManager->CreateEffectBetweenUnits(SMEUnit(a[0]), SMEUnit(a[1]), inRun->mGraphic, NULL); return 0;
     case EE_SCENARIO_WORLD_GFX_UNIT: gWorld.mEffectManager->CreateUnitEffect(SMEUnit(a[0]), inRun->mGraphic, NULL, false, 0, 0); return 0;

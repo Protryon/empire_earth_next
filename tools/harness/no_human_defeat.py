@@ -16,7 +16,7 @@ checked (length, ret n, the mCurrentPlayer/mPlayers operands, the +0xa28 store) 
 """
 import pathlib
 
-OUT_SYMBOL='?RemovePlayerFromGame@EEWorld@@QEAAX_NK@Z'
+OUT_SYMBOL='ee_gamecpp_world_remove_player'   # EEWorld::RemovePlayerFromGame's body (Rust, #[inline(never)]: gamecpp world.rs; game core round 26)
 RESULT_SYMBOL='?SetGameResult@EEPlayer@@QEAAXJ@Z'
 WORLD_SYMBOL='?gWorld@@3VEEWorld@@A'
 OUT_RVA_ORIGINAL=0x1391f2
@@ -40,7 +40,8 @@ def _first_ret(pe,rva,limit=0x400):
 def locate(image_bytes,linkmap):
     """(out_rva, result_rva, world_va) by map name. ee checks both bodies against VC6's code first; every image this
     fork's harness runs is clang-built (other instructions, same functions), so the guard relies on the map and on
-    the test profile keeping both functions out of line (tools/build.py HARNESS_HOOKS)."""
+    the test profile keeping SetGameResult out of line (tools/build.py HARNESS_HOOKS) and the Rust player-out body
+    #[inline(never)] (its arguments in the member's registers: the world, the bool, the id)."""
     return (linkmap.rva(OUT_SYMBOL),linkmap.rva(RESULT_SYMBOL),linkmap.address(WORLD_SYMBOL))
 
 

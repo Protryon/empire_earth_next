@@ -74,7 +74,7 @@ static EEComplexUnit* AsComplex(void* p, int64_t inComplex)
 // The join's and the migration's connection request (the original's NEMClientConnectionRequest)
 static NEMessage* NewConnectionRequest(EEARust* a, bool inBehindFirewall)
 {
-    return new NEMRecord(kNetMessageClientConnectionRequest, {inBehindFirewall, gBinaryChecksum}, {gGameVersion, a->mPlayerName});
+    return EENewNEMRecord(kNetMessageClientConnectionRequest, {inBehindFirewall, gBinaryChecksum}, {gGameVersion, a->mPlayerName});
 }
 
 // the objects game_actions_host.rs's sequences keep between cases (the UI thread's)
@@ -159,10 +159,10 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     // the calamity class p at the point f0..f2 (in and out)
     case EE_SCREENS_GAH_A_SCREEN_TO_WORLD: ee_gamecpp_world_screen_to_world((const float(*)[2])f, (float(*)[3])(f + 3)); return 0;
     case EE_SCREENS_GAH_A_TRANSFORM: GETransformation(gWorld.mTransformation).Apply(*reinterpret_cast<GE3DPoint*>(f + 3), GA_F3); return 0;
-    case GA_K(CALAMITY, A_DEFAULT_TARGET): return static_cast<EECalamityClass*>(p)->GetDefaultTarget(GA_F3, i[1], i[2], i[3] != 0);
+    case GA_K(CALAMITY, A_DEFAULT_TARGET): return ee_gamecpp_calamity_class_default_target(static_cast<EECalamityClass*>(p));
     case GA_K(CALAMITY, A_ORDER_AT_CURSOR): { const GE2DPoint thePoint(f[0], f[1]); ee_gamecpp_order_at_cursor(&thePoint, reinterpret_cast<EEUnit*>(i[1])); } return 0;
     case GA_K(CALAMITY, A_CAN_CAST):
-        return static_cast<EECalamityClass*>(p)->CanCastAt(reinterpret_cast<EEComplexUnit*>(i[1]), GA_F3, i[2], i[3], i[4] != 0, reinterpret_cast<EEUnit*>(i[5]));
+        return ee_gamecpp_calamity_class_can_cast(static_cast<EECalamityClass*>(p), reinterpret_cast<EEComplexUnit*>(i[1]), (const float(*)[3])&(GA_F3).mX, i[2], i[3], i[4] != 0, reinterpret_cast<EEUnit*>(i[5]));
     // the camera
     case EE_SCREENS_GAH_CAM_MOVE_TO:
         GA_CAM.MoveTo(static_cast<EEUnit*>(p)->mComplexUnit, GE3DPoint(-10000.0f, 0.0f, 0.0f), false, 0.0f, static_cast<EEUnit*>(p)->mComplexUnit, GE3DPoint(-10000.0f, 0.0f, 0.0f), false, 0.0f, 0.0f, 0.0f);
@@ -237,7 +237,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_N_WAIT_START: GA_SERVER->StartWaitingForReconnects(i[1]); return 0;
     case EE_SCREENS_GAH_N_MY_SLOT_NONE: GA_SYNC->SetMySendToSlot(kSlotNone); return 0;
     case EE_SCREENS_GAH_N_NEW_RECONNECT:   // the tick, the player
-        return (intptr_t)static_cast<NEMessage*>(new NEMRecord(kNetMessageClientReconnectionRequest, {gCommunications->GetNumberOfCTsProcessedInPhysics(), gWorld.mCurrentPlayer}));
+        return (intptr_t)static_cast<NEMessage*>(EENewNEMRecord(kNetMessageClientReconnectionRequest, {gCommunications->GetNumberOfCTsProcessedInPhysics(), gWorld.mCurrentPlayer}));
     // the scenario editor's and the saved games'
     case EE_SCREENS_GAH_E_APPLY_IMPROVEMENT:
         ee_units_player_econ(EEPlayerRefs(static_cast<EEUnit*>(p)->GetPlayer()), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, static_cast<EEUnit*>(p)->GetUnitClass()->GetUnitType(), (long)GA_A->mImprovement, i[1] != 0, 0, 0, 0.0f, NULL);

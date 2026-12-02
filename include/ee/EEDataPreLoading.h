@@ -14,7 +14,8 @@ class TSEvent;
 class TSThread;
 class UIForm;
 
-class EEDataPreLoading {
+// the members are the record EePreloadFields (ee_game preload.rs: the thread and its three events, which Rust drives)
+class EEDataPreLoading : public EePreloadFields {
 public:
     EEDataPreLoading(long inThreadPriority) { ee_preload_construct(this, inThreadPriority); }
     // 0xd4121 (??_G 0xd4105; port: not virtual, no class derives from it: mThread at 0)
@@ -33,11 +34,6 @@ public:
     void PostUnloadTechnology(long inPlayer, long inTechnology) { this->mThread->Post(0x40b, reinterpret_cast<void*>(inPlayer), reinterpret_cast<void*>(inTechnology), true); }
     // 0xd4723 (0x409)
     void PostUnloadUnitClass(long inPlayer, long inUnitClass) { this->mThread->Post(0x409, reinterpret_cast<void*>(inPlayer), reinterpret_cast<void*>(inUnitClass), true); }
-
-    TSThread* mThread;                                      // +0x04 (port: 0)
-    TSEvent* mThreadCreated;                                // +0x08
-    TSEvent* mThreadDone;                                   // +0x0c
-    TSEvent* mMessageQueueDone;                             // +0x10
     // (+0x14 mQueue, +0x24 mQuit, +0x25 mQueueing: the Rust pre-loader's, ee_game preload.rs)
 };
 
