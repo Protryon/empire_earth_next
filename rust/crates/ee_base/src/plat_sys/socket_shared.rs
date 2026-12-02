@@ -111,7 +111,13 @@ fn efault() -> i32 {
 /// The host name's IPv4 addresses, network order, each once, at most `max` -> how many. None: `HOST_NOT_FOUND`.
 #[no_mangle]
 pub unsafe extern "C" fn PlatSocketResolveIPv4(name: *const c_char, addresses: *mut u32, max: u32) -> u32 {
-    let found = CStr::from_ptr(name).to_str().ok().and_then(|host| (host, 0u16).to_socket_addrs().ok());
+    // an empty name is no host (Windows' getaddrinfo would give this machine's addresses for it; gethostbyname and
+    // POSIX's getaddrinfo found none)
+    let found = CStr::from_ptr(name)
+        .to_str()
+        .ok()
+        .filter(|host| !host.is_empty())
+        .and_then(|host| (host, 0u16).to_socket_addrs().ok());
     let mut n = 0u32;
     for address in found.into_iter().flatten() {
         let SocketAddr::V4(v4) = address else { continue };

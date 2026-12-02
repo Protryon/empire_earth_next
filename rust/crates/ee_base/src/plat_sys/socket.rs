@@ -461,6 +461,8 @@ mod tests {
             assert_eq!(PlatSocketReverseLookup(0x7F00_0001u32.to_be(), short.as_mut_ptr().cast(), 0), 0);
             assert_eq!(PlatSocketResolveIPv4(c("no-such-host.invalid").as_ptr(), [0u32; 4].as_mut_ptr(), 4), 0);
             assert_eq!(PlatSocketLastError(), PLAT_SOCK_HOST_NOT_FOUND);
+            assert_eq!(PlatSocketResolveIPv4(c("").as_ptr(), [0u32; 4].as_mut_ptr(), 4), 0);
+            // not this machine
         }
     }
 
