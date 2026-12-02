@@ -71,7 +71,6 @@ inline void WONMsPaint(Graphics& g, const EeWonMsPaint& p) { ee_won_graphics_pai
 
 // (the font measures a wrapped text's plan asks for are wrapobj.rs's, over platfont.rs: R6 WON GUI round 36)
 
-inline EeWonSelColor WONDrawSelOf(const SelectionColor& s) { return s; } // (the Rust record itself)
 
 }
 #endif

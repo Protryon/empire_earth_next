@@ -26,7 +26,7 @@ RS = ROOT / "rust" / "crates"
 # without a case and why)
 CHECKS = [
     dict(enum="EeWonLobbyCtlOp", header="won_lobby/lobbyctl.h",
-         hosts=[LOBBY / "WONLobbyPrv.cpp", LOBBY / "EELobbyGlueHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "modelobj.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "persistobj.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "rows.rs", "ctl_op"),
@@ -151,7 +151,7 @@ CHECKS = [
                      "over modelbuf.rs summary_bytes); netlogicops.rs's composition of it reaches the drivers' hosts only"
                   for v in ("BufNew", "GameWriteSummary", "ConnCreateGameObject")}),
     dict(enum="EeWonLobbyDlgOp", header="won_lobby/lobbydlg.h",
-         hosts=[LOBBY / "WONLobbyPrv.cpp", LOBBY / "EELobbyGlueHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[# the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
                (RS / "ee_won_lobby" / "src" / "hostops.rs", "dlg_ref"),
                (RS / "ee_won_lobby" / "src" / "lobbydlg.rs", "game_op"),
@@ -212,7 +212,7 @@ CHECKS = [
          | {"DocBytes": "R6 WON round 40: the game reads the document from the op's Rust op (netlogicops.rs "
                         "game_doc_bytes); the drivers' hosts otherwise"}),
     dict(enum="EeWonEeGameOp", header="won_lobby/eegame.h",
-         hosts=[LOBBY / "EELobbyGlueHost.cpp"],  # (EELobbyGameHost.cpp's until WON lobby/net 43)
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],  # (EELobbyGameHost.cpp's until WON lobby/net 43)
          rust=[(RS / "ee_won_lobby" / "src" / "modelobj.rs", "eegame_op"),
                # the cases on Rust objects (WON lobby/net 43)
                (RS / "ee_won_lobby" / "src" / "eegame.rs", "game_rust_op"),
@@ -229,7 +229,7 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "eegame_op")], allowed={}),
     # the saved game transfer's calls out (R6 WONLobby round 28: its network ops netops.rs's in the game)
     dict(enum="EeWonEeXferOp", header="won_lobby/eexfer.h",
-         hosts=[LOBBY / "EELobbyGlueHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "netops.rs", "xfer_op"),
                (RS / "ee_won_lobby" / "src" / "eesplit.rs", "xfer_op"),
                # the send op a socket op of eexfer.rs's body (R6 WON lobby and network round 41)
@@ -237,7 +237,7 @@ CHECKS = [
          allowed={v: "R6 WON round 41: the send op's body waits and sends on its own socket op in the game "
                      "(eexfer.rs SocketBody); the drivers' hosts otherwise" for v in ("WaitForWrite", "Send", "TimeLeft")}),
     dict(enum="EeWonEeGlueOp", header="won_lobby/eeglue.h",
-         hosts=[LOBBY / "EELobbyGlueHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          # the multi-statement cases composed in Rust over one-statement cases (R6 WON round 32)
          rust=[(RS / "ee_won_lobby" / "src" / "gluesplit.rs", "game_op"),
                # the one-call cases on the game's Rust objects (R6 WON lobby/net round 44)

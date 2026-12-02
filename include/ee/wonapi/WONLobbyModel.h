@@ -53,7 +53,6 @@ class LobbyServer : public LobbyModelObject {
 public:
     LobbyServer() : LobbyModelObject(EeWonModelKind::Server) {}
     void Disconnect() { this->M(LobbyMC::ServerDisconnect, (intptr_t)time(NULL)); }
-    bool HasAddress(const std::string& inName) { return this->M(LobbyMC::ServerHasAddress, (intptr_t)inName.data(), (intptr_t)inName.length()) != 0; }
     SmartPtr<LobbyClient> RemoveClient(unsigned short inId) { return LobbyModelHeld<LobbyClient>(this->M(LobbyMC::ServerRemoveClient, inId)); }
     // 0x7aa370 (int: EELobbyGame at 0x692c7e zero-extends the id it passes)
     LobbyClient* GetClient(int inId) { return (LobbyClient*)this->M(LobbyMC::ServerGetClient, inId); }
@@ -88,16 +87,6 @@ class LobbyGameList : public LobbyModelObject {
 public:
     LobbyGameList(int inType) : LobbyModelObject(EeWonModelKind::GameList) { this->MSet(LobbyMF::GameListType, inType); }
     void Clear() { this->M(LobbyMC::GameListClear); }
-    void AddGame(LobbyGame* inGame) { this->M(LobbyMC::GameListAdd, (intptr_t)inGame); }
-    LobbyGame* GetOrCreateGame(unsigned short inId, bool* outExisted) { return (LobbyGame*)this->M(LobbyMC::GameListGetOrCreateId, inId, (intptr_t)outExisted); }
-    LobbyGame* GetOrCreateGame(const IPAddr& inAddr, bool* outExisted)
-    {
-        return (LobbyGame*)this->M(LobbyMC::GameListGetOrCreateAddr, (intptr_t)inAddr.GetValue(), (intptr_t)outExisted);
-    }
-    LobbyGame* GetGame(unsigned short inId) { return (LobbyGame*)this->M(LobbyMC::GameListGetId, inId); }
-    LobbyGame* GetGame(const IPAddr& inAddr) { return (LobbyGame*)this->M(LobbyMC::GameListGetAddr, (intptr_t)inAddr.GetValue()); }
-    SmartPtr<LobbyGame> RemoveGame(unsigned short inId) { return LobbyModelHeld<LobbyGame>(this->M(LobbyMC::GameListRemoveId, inId)); }
-    SmartPtr<LobbyGame> RemoveGame(const IPAddr& inAddr) { return LobbyModelHeld<LobbyGame>(this->M(LobbyMC::GameListRemoveAddr, (intptr_t)inAddr.GetValue())); }
     void Rewind() { this->M(LobbyMC::GameListRewind); }
     bool HasMore() { return this->M(LobbyMC::GameListHasMore) != 0; }
     LobbyGame* Next() { return (LobbyGame*)this->M(LobbyMC::GameListNext); } // NULL at the end, where the original read past it
