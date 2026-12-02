@@ -433,6 +433,9 @@ dependencies = [
 [[package]]
 name = "ee_data"
 version = "0.1.0"
+dependencies = [
+ "ee_base",
+]
 
 [[package]]
 name = "ee_game"

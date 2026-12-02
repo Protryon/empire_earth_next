@@ -19,3 +19,7 @@ path = "src/bin/ee_data_gate.rs"
 [[bin]]
 name = "ee_data_startup"
 path = "src/bin/ee_data_startup.rs"
+
+[dependencies]
+# ee_base::yaml: the YAML tables and rules documents (text.rs; docs/MODERNIZATION_PLAN.md A5)
+ee_base = { path = "../ee_base" }
