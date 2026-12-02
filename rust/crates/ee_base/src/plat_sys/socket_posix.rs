@@ -1,23 +1,26 @@
-//! PlatSocket on BSD sockets. Errors are errno mapped to Winsock's numbering (per thread). Readiness events emulate
-//! WSAEventSelect with one poll thread, started by the first PlatSocketSelectEvent: each registered socket is "armed"
-//! until the poll finds it ready, then its event is set and it is disarmed until the next receive or accept on it
-//! re-arms it (Winsock's re-enabling rule: a recv that leaves data behind signals again). A self-pipe wakes the poll
-//! when the set changes. Sends never raise SIGPIPE (MSG_NOSIGNAL / SO_NOSIGPIPE). Stream sockets get SO_REUSEADDR: a
-//! listening port whose last connection is in TIME_WAIT binds again at once, as on Windows (Linux refuses it for a
-//! minute without; the headless simulation's benches bind one port pair per slot, game after game). Two live listeners
-//! still cannot share a port.
+//! PlatSocket on BSD sockets. Errors are `io::Error`s, kept in Winsock's numbering per thread (`winsock_of`). Readiness
+//! events emulate WSAEventSelect with one poll thread, started by the first PlatSocketSelectEvent: each registered
+//! socket is "armed" until the poll finds it ready, then its event is set and it is disarmed until the next receive or
+//! accept on it re-arms it (Winsock's re-enabling rule: a recv that leaves data behind signals again). A self-pipe
+//! wakes the poll when the set changes. Sends never raise SIGPIPE (MSG_NOSIGNAL / SO_NOSIGPIPE). Stream sockets get
+//! SO_REUSEADDR: a listening port whose last connection is in TIME_WAIT binds again at once, as on Windows (Linux
+//! refuses it for a minute without; the headless simulation's benches bind one port pair per slot, game after game).
+//! Two live listeners still cannot share a port.
 
 #![allow(clippy::unnecessary_cast)]
 
+pub use super::shared::*;
+
 use crate::plat_sys::constants::*;
-use crate::plat_sys::cstr::cstr_bytes;
 use crate::plat_sys::last_error::errno;
 use crate::plat_sys::thread::imp::{PlatEvent, PlatEventSet};
+use socket2::SockRef;
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_int, c_void};
+use std::io;
 use std::mem::size_of;
-use std::ptr::null_mut;
+use std::os::fd::BorrowedFd;
 use std::sync::Mutex;
 
 #[cfg(target_os = "linux")]
@@ -29,42 +32,54 @@ thread_local! {
     static SOCKET_ERROR: Cell<u32> = const { Cell::new(0) };
 }
 
-fn set_socket_error(error: u32) {
-    SOCKET_ERROR.with(|e| e.set(error));
+/// Makes `code` the thread's socket error (`PlatSocketLastError`).
+pub fn set_last_error(code: u32) {
+    SOCKET_ERROR.with(|e| e.set(code));
 }
 
-/// Winsock's number for an errno value.
-pub fn winsock_error(errno: i32) -> u32 {
+/// Winsock's number for an error: by its `io::ErrorKind`; the errno values std files under no kind of their own (or
+/// under one shared with codes Winsock tells apart) by the table below.
+pub fn winsock_of(error: &io::Error) -> u32 {
+    use io::ErrorKind as K;
+    let by_kind = match error.kind() {
+        K::Interrupted => PLAT_SOCK_EINTR,
+        K::PermissionDenied => PLAT_SOCK_EACCES,
+        K::InvalidInput => PLAT_SOCK_EINVAL,
+        K::WouldBlock => PLAT_SOCK_EWOULDBLOCK,
+        K::AddrInUse => PLAT_SOCK_EADDRINUSE,
+        K::AddrNotAvailable => PLAT_SOCK_EADDRNOTAVAIL,
+        K::NetworkDown => PLAT_SOCK_ENETDOWN,
+        K::NetworkUnreachable => PLAT_SOCK_ENETUNREACH,
+        K::ConnectionAborted => PLAT_SOCK_ECONNABORTED,
+        K::ConnectionReset | K::BrokenPipe => PLAT_SOCK_ECONNRESET,
+        K::OutOfMemory => PLAT_SOCK_ENOBUFS,
+        K::NotConnected => PLAT_SOCK_ENOTCONN,
+        K::TimedOut => PLAT_SOCK_ETIMEDOUT,
+        K::ConnectionRefused => PLAT_SOCK_ECONNREFUSED,
+        K::HostUnreachable => PLAT_SOCK_EHOSTUNREACH,
+        K::InvalidFilename => PLAT_SOCK_ENAMETOOLONG,
+        K::DirectoryNotEmpty => PLAT_SOCK_ENOTEMPTY,
+        K::QuotaExceeded => PLAT_SOCK_EDQUOT,
+        K::StaleNetworkFileHandle => PLAT_SOCK_ESTALE,
+        _ => 0,
+    };
+    if by_kind != 0 {
+        return by_kind;
+    }
     #[rustfmt::skip]
     const TABLE: &[(i32, u32)] = &[
-        (libc::EINTR, PLAT_SOCK_EINTR),
+        (libc::EINPROGRESS, PLAT_SOCK_EWOULDBLOCK), // a non-blocking connect: Winsock says WSAEWOULDBLOCK (its kind,
+                                                    // InProgress, is not stable yet)
         (libc::EBADF, PLAT_SOCK_EBADF),
-        (libc::EACCES, PLAT_SOCK_EACCES),
-        (libc::EPERM, PLAT_SOCK_EACCES),
         (libc::EFAULT, PLAT_SOCK_EFAULT),
-        (libc::EINVAL, PLAT_SOCK_EINVAL),
         (libc::EMFILE, PLAT_SOCK_EMFILE),
         (libc::ENFILE, PLAT_SOCK_EMFILE),
-        (libc::EWOULDBLOCK, PLAT_SOCK_EWOULDBLOCK),
-        (libc::EINPROGRESS, PLAT_SOCK_EWOULDBLOCK), // a non-blocking connect: Winsock says WSAEWOULDBLOCK
         (libc::EALREADY, PLAT_SOCK_EALREADY),
         (libc::ENOTSOCK, PLAT_SOCK_ENOTSOCK),
         (libc::EMSGSIZE, PLAT_SOCK_EMSGSIZE),
         (libc::EOPNOTSUPP, PLAT_SOCK_EOPNOTSUPP),
-        (libc::EADDRINUSE, PLAT_SOCK_EADDRINUSE),
-        (libc::EADDRNOTAVAIL, PLAT_SOCK_EADDRNOTAVAIL),
-        (libc::ENETDOWN, PLAT_SOCK_ENETDOWN),
-        (libc::ENETUNREACH, PLAT_SOCK_ENETUNREACH),
-        (libc::ECONNABORTED, PLAT_SOCK_ECONNABORTED),
-        (libc::ECONNRESET, PLAT_SOCK_ECONNRESET),
-        (libc::EPIPE, PLAT_SOCK_ECONNRESET),
         (libc::ENOBUFS, PLAT_SOCK_ENOBUFS),
-        (libc::ENOMEM, PLAT_SOCK_ENOBUFS),
         (libc::EISCONN, PLAT_SOCK_EISCONN),
-        (libc::ENOTCONN, PLAT_SOCK_ENOTCONN),
-        (libc::ETIMEDOUT, PLAT_SOCK_ETIMEDOUT),
-        (libc::ECONNREFUSED, PLAT_SOCK_ECONNREFUSED),
-        (libc::EHOSTUNREACH, PLAT_SOCK_EHOSTUNREACH),
         (libc::EDESTADDRREQ, PLAT_SOCK_EDESTADDRREQ),
         (libc::EPROTOTYPE, PLAT_SOCK_EPROTOTYPE),
         (libc::ENOPROTOOPT, PLAT_SOCK_ENOPROTOOPT),
@@ -76,21 +91,47 @@ pub fn winsock_error(errno: i32) -> u32 {
         (libc::ESHUTDOWN, PLAT_SOCK_ESHUTDOWN),
         (libc::ETOOMANYREFS, PLAT_SOCK_ETOOMANYREFS),
         (libc::ELOOP, PLAT_SOCK_ELOOP),
-        (libc::ENAMETOOLONG, PLAT_SOCK_ENAMETOOLONG),
         (libc::EHOSTDOWN, PLAT_SOCK_EHOSTDOWN),
-        (libc::ENOTEMPTY, PLAT_SOCK_ENOTEMPTY),
         (libc::EUSERS, PLAT_SOCK_EUSERS),
-        (libc::EDQUOT, PLAT_SOCK_EDQUOT),
-        (libc::ESTALE, PLAT_SOCK_ESTALE),
         (libc::EREMOTE, PLAT_SOCK_EREMOTE),
     ];
+    let errno = error.raw_os_error().unwrap_or(0);
     TABLE.iter().find(|(e, _)| *e == errno).map_or(PLAT_SOCK_OTHER, |(_, w)| *w)
 }
 
-/// Sets the socket error from errno -> 0.
-fn fail_errno() -> i32 {
-    set_socket_error(winsock_error(errno()));
+/// Winsock's number for an errno value ([`winsock_of`]).
+pub fn winsock_error(errno: i32) -> u32 {
+    winsock_of(&io::Error::from_raw_os_error(errno))
+}
+
+/// Records `error` as the thread's socket error -> 0 (a failed call's result).
+pub fn fail(error: &io::Error) -> i32 {
+    set_last_error(winsock_of(error));
     0
+}
+
+/// The name of a network-order address into `host` (`getnameinfo`, a name required) -> false when there is none.
+pub fn name_of(address: u32, host: &mut [u8]) -> bool {
+    let address = PlatSockAddrIn { mFamily: PLAT_AF_INET, mPort: 0, mAddress: address, mZero: [0; 8] };
+    // SAFETY: a valid PlatSockAddrIn
+    let native = unsafe { to_native(&address) };
+    // SAFETY: a sockaddr_in of its size, the host buffer of its length, no service
+    unsafe {
+        libc::getnameinfo(
+            (&raw const native).cast(),
+            SOCKADDR_SIZE,
+            host.as_mut_ptr().cast(),
+            host.len() as _,
+            std::ptr::null_mut(),
+            0,
+            libc::NI_NAMEREQD,
+        ) == 0
+    }
+}
+
+/// Records errno as the thread's socket error -> 0.
+fn fail_errno() -> i32 {
+    fail(&io::Error::from_raw_os_error(errno()))
 }
 
 fn fd(socket: PlatSocket) -> c_int {
@@ -222,21 +263,15 @@ fn rearm(socket: PlatSocket) {
     }
 }
 
-#[cfg(target_vendor = "apple")]
-fn set_no_sigpipe(socket: c_int) {
-    let on: c_int = 1;
-    unsafe {
-        libc::setsockopt(
-            socket,
-            libc::SOL_SOCKET,
-            libc::SO_NOSIGPIPE,
-            (&raw const on).cast(),
-            size_of::<c_int>() as libc::socklen_t,
-        )
-    };
+/// A new or accepted socket: closed on exec, and (Apple) sends never raise SIGPIPE.
+fn prepare(socket: c_int) {
+    // SAFETY: a socket this layer just made, borrowed for the calls
+    let borrowed = unsafe { BorrowedFd::borrow_raw(socket) };
+    let s = SockRef::from(&borrowed);
+    let _ = s.set_cloexec(true);
+    #[cfg(target_vendor = "apple")]
+    let _ = s.set_nosigpipe(true);
 }
-#[cfg(not(target_vendor = "apple"))]
-fn set_no_sigpipe(_socket: c_int) {}
 
 #[no_mangle]
 pub unsafe extern "C" fn PlatSocketStartup() -> i32 {
@@ -261,17 +296,9 @@ pub unsafe extern "C" fn PlatSocketOpen(kind: i32) -> PlatSocket {
         fail_errno();
         return PLAT_SOCKET_INVALID;
     }
-    libc::fcntl(socket, libc::F_SETFD, libc::FD_CLOEXEC);
-    set_no_sigpipe(socket);
+    prepare(socket);
     if kind == PLAT_SOCKET_STREAM {
-        let on: c_int = 1;
-        libc::setsockopt(
-            socket,
-            libc::SOL_SOCKET,
-            libc::SO_REUSEADDR,
-            (&raw const on).cast(),
-            size_of::<c_int>() as libc::socklen_t,
-        );
+        let _ = SockRef::from(&BorrowedFd::borrow_raw(socket)).set_reuse_address(true);
     }
     socket as PlatSocket
 }
@@ -319,16 +346,14 @@ pub unsafe extern "C" fn PlatSocketAccept(socket: PlatSocket, peer: *mut PlatSoc
     let error = errno();
     rearm(socket);
     if accepted < 0 {
-        set_socket_error(winsock_error(error));
+        set_last_error(winsock_error(error));
         return PLAT_SOCKET_INVALID;
     }
-    libc::fcntl(accepted, libc::F_SETFD, libc::FD_CLOEXEC);
-    set_no_sigpipe(accepted);
+    prepare(accepted);
     // Winsock: the accepted socket takes the listening socket's blocking mode (and its event selection, which the
     // game replaces right away; not carried over here)
-    let flags = libc::fcntl(fd(socket), libc::F_GETFL);
-    if flags >= 0 && flags & libc::O_NONBLOCK != 0 {
-        libc::fcntl(accepted, libc::F_SETFL, libc::fcntl(accepted, libc::F_GETFL) | libc::O_NONBLOCK);
+    if SockRef::from(&BorrowedFd::borrow_raw(fd(socket))).nonblocking().unwrap_or(false) {
+        let _ = SockRef::from(&BorrowedFd::borrow_raw(accepted)).set_nonblocking(true);
     }
     from_native(&native, peer);
     accepted as PlatSocket
@@ -356,63 +381,6 @@ pub unsafe extern "C" fn PlatSocketGetName(socket: PlatSocket, out: *mut PlatSoc
     }
     from_native(&native, out);
     1
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetNonBlocking(socket: PlatSocket, non_blocking: i32) -> i32 {
-    let flags = libc::fcntl(fd(socket), libc::F_GETFL);
-    if flags < 0 {
-        return fail_errno();
-    }
-    let flags = if non_blocking != 0 { flags | libc::O_NONBLOCK } else { flags & !libc::O_NONBLOCK };
-    if libc::fcntl(fd(socket), libc::F_SETFL, flags) == 0 {
-        1
-    } else {
-        fail_errno()
-    }
-}
-
-unsafe fn set_int_option(socket: PlatSocket, level: c_int, option: c_int, on: i32) -> i32 {
-    let value: c_int = (on != 0) as c_int;
-    if libc::setsockopt(fd(socket), level, option, (&raw const value).cast(), size_of::<c_int>() as libc::socklen_t)
-        == 0
-    {
-        1
-    } else {
-        fail_errno()
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetBroadcast(socket: PlatSocket, broadcast: i32) -> i32 {
-    set_int_option(socket, libc::SOL_SOCKET, libc::SO_BROADCAST, broadcast)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetLinger(socket: PlatSocket, on: i32, seconds: i32) -> i32 {
-    let value = libc::linger { l_onoff: (on != 0) as c_int, l_linger: seconds };
-    if libc::setsockopt(
-        fd(socket),
-        libc::SOL_SOCKET,
-        libc::SO_LINGER,
-        (&raw const value).cast(),
-        size_of::<libc::linger>() as libc::socklen_t,
-    ) == 0
-    {
-        1
-    } else {
-        fail_errno()
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetReuseAddress(socket: PlatSocket, reuse: i32) -> i32 {
-    set_int_option(socket, libc::SOL_SOCKET, libc::SO_REUSEADDR, reuse)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetNoDelay(socket: PlatSocket, no_delay: i32) -> i32 {
-    set_int_option(socket, libc::IPPROTO_TCP, libc::TCP_NODELAY, no_delay)
 }
 
 #[no_mangle]
@@ -493,24 +461,10 @@ pub unsafe extern "C" fn PlatSocketWait(socket: PlatSocket, mask: u32, timeout_m
         return 0;
     }
     if pollfd.revents & libc::POLLNVAL != 0 {
-        set_socket_error(PLAT_SOCK_ENOTSOCK);
+        set_last_error(PLAT_SOCK_ENOTSOCK);
         return -1;
     }
     ready_of(pollfd.revents, mask) as i32
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketGetError(socket: PlatSocket) -> u32 {
-    let mut error: c_int = 0;
-    let mut length = size_of::<c_int>() as libc::socklen_t;
-    if libc::getsockopt(fd(socket), libc::SOL_SOCKET, libc::SO_ERROR, (&raw mut error).cast(), &mut length) != 0 {
-        error = errno();
-    }
-    if error == 0 {
-        0
-    } else {
-        winsock_error(error)
-    }
 }
 
 #[no_mangle]
@@ -539,7 +493,7 @@ unsafe fn receive(socket: PlatSocket, call: impl Fn() -> isize) -> i32 {
     let error = errno();
     rearm(socket);
     if read < 0 {
-        set_socket_error(winsock_error(error));
+        set_last_error(winsock_error(error));
         return -1;
     }
     read as i32
@@ -603,126 +557,14 @@ pub unsafe extern "C" fn PlatSocketSelectEvent(socket: PlatSocket, event: *mut P
         return 1;
     }
     if !start_poll_thread(&mut state) {
-        set_socket_error(PLAT_SOCK_ENOBUFS);
+        set_last_error(PLAT_SOCK_ENOBUFS);
         return 0;
     }
     // WSAEventSelect makes the socket non-blocking
-    let flags = libc::fcntl(fd(socket), libc::F_GETFL);
-    if flags < 0 || libc::fcntl(fd(socket), libc::F_SETFL, flags | libc::O_NONBLOCK) != 0 {
-        return fail_errno();
+    if PlatSocketSetNonBlocking(socket, 1) == 0 {
+        return 0;
     }
     state.registrations.insert(fd(socket), Registration { event: event as usize, armed: true });
     wake(&state);
     1
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketGetHostName(name: *mut c_char, size: u32) -> i32 {
-    if libc::gethostname(name, size as usize) == 0 {
-        1
-    } else {
-        fail_errno()
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketResolveIPv4(name: *const c_char, addresses: *mut u32, max: u32) -> u32 {
-    let mut hints: libc::addrinfo = std::mem::zeroed();
-    hints.ai_family = libc::AF_INET;
-    hints.ai_socktype = libc::SOCK_STREAM; // one entry per address
-    let mut list: *mut libc::addrinfo = null_mut();
-    if libc::getaddrinfo(name, std::ptr::null(), &hints, &mut list) != 0 || list.is_null() {
-        set_socket_error(PLAT_SOCK_HOST_NOT_FOUND);
-        return 0;
-    }
-    let mut n = 0u32;
-    let mut p = list;
-    while !p.is_null() && n < max {
-        if (*p).ai_family == libc::AF_INET {
-            let address = (*(*p).ai_addr.cast::<libc::sockaddr_in>()).sin_addr.s_addr;
-            let seen = (0..n as usize).any(|i| *addresses.add(i) == address);
-            if !seen {
-                *addresses.add(n as usize) = address;
-                n += 1;
-            }
-        }
-        p = (*p).ai_next;
-    }
-    libc::freeaddrinfo(list);
-    if n == 0 {
-        set_socket_error(PLAT_SOCK_HOST_NOT_FOUND);
-    }
-    n
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketReverseLookup(address: u32, name: *mut c_char, size: u32) -> i32 {
-    let mut native = sockaddr_in_zeroed();
-    #[cfg(target_vendor = "apple")]
-    {
-        native.sin_len = size_of::<libc::sockaddr_in>() as u8;
-    }
-    native.sin_family = libc::AF_INET as libc::sa_family_t;
-    native.sin_addr.s_addr = address;
-    if libc::getnameinfo((&raw const native).cast(), SOCKADDR_SIZE, name, size as _, null_mut(), 0, libc::NI_NAMEREQD)
-        != 0
-    {
-        set_socket_error(PLAT_SOCK_HOST_NOT_FOUND);
-        return 0;
-    }
-    1
-}
-
-extern "C" {
-    // inet_addr: also accepts the short forms ("127.1") and octal/hex parts, as Winsock does
-    fn inet_addr(text: *const c_char) -> u32;
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketParseIPv4(text: *const c_char) -> u32 {
-    inet_addr(text)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketFormatIPv4(address: u32, text: *mut c_char) {
-    let b = address.to_ne_bytes();
-    let formatted = format!("{}.{}.{}.{}", b[0], b[1], b[2], b[3]);
-    std::ptr::copy_nonoverlapping(formatted.as_ptr().cast(), text, formatted.len());
-    *text.add(formatted.len()) = 0;
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketGetAdapters(adapters: *mut PlatNetAdapter, max: u32) -> u32 {
-    let mut list: *mut libc::ifaddrs = null_mut();
-    if libc::getifaddrs(&mut list) != 0 {
-        fail_errno();
-        return 0;
-    }
-    let mut n = 0u32;
-    let mut p = list;
-    while !p.is_null() && n < max {
-        let flags = (*p).ifa_flags as c_int;
-        let address = (*p).ifa_addr;
-        if !address.is_null()
-            && (*address).sa_family as c_int == libc::AF_INET
-            && flags & libc::IFF_LOOPBACK == 0
-            && flags & libc::IFF_UP != 0
-        {
-            // GetAdaptersInfo lists no loopback adapter
-            let out = &mut *adapters.add(n as usize);
-            *out = PlatNetAdapter { mDescription: [0; 132], mAddress: 0, mNetmask: 0 };
-            let name = cstr_bytes((*p).ifa_name);
-            let length = name.len().min(131);
-            out.mDescription[..length].copy_from_slice(&name[..length]);
-            out.mAddress = (*address.cast::<libc::sockaddr_in>()).sin_addr.s_addr;
-            let netmask = (*p).ifa_netmask;
-            if !netmask.is_null() {
-                out.mNetmask = (*netmask.cast::<libc::sockaddr_in>()).sin_addr.s_addr;
-            }
-            n += 1;
-        }
-        p = (*p).ifa_next;
-    }
-    libc::freeifaddrs(list);
-    n
 }
