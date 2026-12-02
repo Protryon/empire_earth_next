@@ -181,6 +181,70 @@ struct AoiBlob {
     bite: bool,
 }
 
+/// "Age of AI": one island's blobs (upstream `mg_small_shape`): a lumpy circle, a long bent shape, a crescent
+/// with a bite, or a chain of islets, picked by a hash draw. The first blob is always the central island.
+fn aoi_small_shape(blobs: &mut Vec<AoiBlob>, cx: f32, cy: f32, r: f32, seed: u32, salt: i32) {
+    let draw = |k: i32| aoi_hash(salt, k, seed);
+    let kind = (draw(0) * 4.0) as i32 & 3;
+    let ang = draw(1) * 6.2831853;
+    let (ax, ay) = (ang.cos(), ang.sin());
+    let (px, py) = (-ay, ax);
+    blobs.push(AoiBlob { cx, cy, rx: r, ry: r, bite: false });
+    match kind {
+        // lumpy: a smaller blob on the rim
+        0 => {
+            let off = r * 0.55;
+            blobs.push(AoiBlob { cx: cx + ax * off, cy: cy + ay * off, rx: r * 0.55, ry: r * 0.45, bite: false });
+        }
+        // long and bent: a second long blob at an angle to the first
+        1 => {
+            let b = draw(2) * 0.8 - 0.4;
+            let (dx, dy) = (ax + px * b, ay + py * b);
+            let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+            blobs.push(AoiBlob {
+                cx: cx + dx / len * r * 0.9,
+                cy: cy + dy / len * r * 0.9,
+                rx: r * 0.7,
+                ry: r * 0.4,
+                bite: false,
+            });
+        }
+        // crescent: a bite out of one side
+        2 => {
+            let side = if draw(3) < 0.5 { -1.0 } else { 1.0 };
+            blobs.push(AoiBlob {
+                cx: cx + px * side * r * 0.7,
+                cy: cy + py * side * r * 0.7,
+                rx: r * 0.6,
+                ry: r * 0.6,
+                bite: true,
+            });
+        }
+        // chain: two smaller islets on a bent line
+        _ => {
+            let b = draw(4) * 0.6 - 0.3;
+            let (dx, dy) = (ax + px * b, ay + py * b);
+            let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+            blobs.push(AoiBlob {
+                cx: cx + dx / len * r * 1.1,
+                cy: cy + dy / len * r * 1.1,
+                rx: r * 0.4,
+                ry: r * 0.4,
+                bite: false,
+            });
+            let (ex, ey) = (ax - px * b, ay + py * b);
+            let elen = (ex * ex + ey * ey).sqrt().max(1e-3);
+            blobs.push(AoiBlob {
+                cx: cx + ex / elen * r * 1.5,
+                cy: cy + ey / elen * r * 1.5,
+                rx: r * 0.32,
+                ry: r * 0.32,
+                bite: false,
+            });
+        }
+    }
+}
+
 /// "Age of AI": the land and the water. Two organic continents, one continent, an old world and a new one, an
 /// archipelago, or a donut (per the options: `[layout, rotation, land, climate, rivers]`) laid out around the players' starts,
 /// an islet around every other start (the borrowed script's neutrals) and dry ground under every player. It replaces
@@ -249,18 +313,8 @@ pub fn aoi_land(map: &mut Map) {
             // (upstream mg_layout: an empty island between each two player islands, pushed in or out by a hash draw)
             3 => {
                 for (i, p) in all.iter().enumerate() {
-                    let r = e * 0.21;
-                    blobs.push(AoiBlob { cx: p.x, cy: p.y, rx: r, ry: r, bite: false });
-                    // lumpy island: a smaller blob on the rim (upstream mg_small_shape kind 0)
-                    let ang = aoi_hash(i as i32, 0, map.s.seed ^ 0xA01F_00AA) * 6.2831853;
-                    let off = r * 0.55;
-                    blobs.push(AoiBlob {
-                        cx: p.x + ang.cos() * off,
-                        cy: p.y + ang.sin() * off,
-                        rx: r * 0.55,
-                        ry: r * 0.45,
-                        bite: false,
-                    });
+                    // one varied island per start (upstream mg_small_shape)
+                    aoi_small_shape(&mut blobs, p.x, p.y, e * 0.21, map.s.seed ^ 0xA01F_00AA, i as i32);
                 }
                 // empty islands between consecutive players around the map centre
                 if all.len() >= 2 {
@@ -1359,6 +1413,19 @@ mod tests {
         }
         // the channel between them is water
         assert_eq!(map.tiles.get(32, 32) & 0x7fff, 0);
+    }
+
+    #[test]
+    fn aoi_small_shape_always_has_a_central_island() {
+        // every kind starts with the central blob; some add more (lump/chain) and crescent adds a bite
+        for salt in 0..8 {
+            let mut blobs = Vec::new();
+            aoi_small_shape(&mut blobs, 10.0, 10.0, 4.0, 1234, salt);
+            assert!(!blobs.is_empty());
+            assert_eq!((blobs[0].cx, blobs[0].cy, blobs[0].rx), (10.0, 10.0, 4.0));
+            assert!(!blobs[0].bite);
+            assert!(blobs.len() >= 2 && blobs.len() <= 3, "kind {}: {} blobs", salt, blobs.len());
+        }
     }
 
     #[test]
