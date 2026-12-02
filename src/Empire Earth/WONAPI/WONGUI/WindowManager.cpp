@@ -34,9 +34,7 @@
 #include <deque>
 #include <algorithm>
 #include <cctype>
-#include "ee/wonapi/WONLobbyRichText.h"
 #include <stdio.h>
-#include "ee/wonapi/WONLobbyMSSkinImage.h"
 using namespace WONAPI;
 // The popup stack, the modal dialog, the message loop, focus and the caches are ee_won's Rust manager (wmobj.rs,
 // wmcache.rs; R6 WON round 33); the window set, the event list, the timers, the broadcasts, the event loop and the

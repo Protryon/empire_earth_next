@@ -227,7 +227,6 @@ public:
     inline Font* GetDefaultFontMod(int inStyle, int inSize);
     // the listener: a Rust one (listenobj.rs ee_won_listener_comp, ee_won_listener_func; R6 WON GUI round 43)
     void AddListener(void* l) { this->KCall(EeWonCompCall::AddListener,(intptr_t)l); }
-    void FireEvent(int t, bool n=false) { this->KCall(EeWonCompCall::FireEvent,t,n); }
     void LocalToRoot(int& x, int& y) { this->KCall(EeWonCompCall::LocalToRoot,(intptr_t)&x,(intptr_t)&y); }
     Component* GetNextSibling(bool f,bool w=false) { return (Component*)this->KCall(EeWonCompCall::NextSibling,f,w); }
     int GetKeyMod() { return (int)this->KCall(EeWonCompCall::KeyMod); }

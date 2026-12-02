@@ -87,10 +87,6 @@ class LobbyGameList : public LobbyModelObject {
 public:
     LobbyGameList(int inType) : LobbyModelObject(EeWonModelKind::GameList) { this->MSet(LobbyMF::GameListType, inType); }
     void Clear() { this->M(LobbyMC::GameListClear); }
-    LobbyGame* GetOrCreateGame(const IPAddr& inAddr, bool* outExisted)
-    {
-        return (LobbyGame*)this->M(LobbyMC::GameListGetOrCreateAddr, (intptr_t)inAddr.GetValue(), (intptr_t)outExisted);
-    }
     void Rewind() { this->M(LobbyMC::GameListRewind); }
     bool HasMore() { return this->M(LobbyMC::GameListHasMore) != 0; }
     LobbyGame* Next() { return (LobbyGame*)this->M(LobbyMC::GameListNext); } // NULL at the end, where the original read past it

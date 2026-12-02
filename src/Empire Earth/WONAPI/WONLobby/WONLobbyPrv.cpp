@@ -1793,47 +1793,21 @@ LobbyPlayer::LobbyPlayerFactory LobbyPlayer::mPlayerFactory = LobbyPlayer::Defau
 // saved game dialogs) are lobbydlg.rs objects and the options popups (ClientOptionsPopup, GameOptionsPopup,
 // FriendOptionsPopup) lobbypopup.rs objects; their C++ shells and hosts and the credits' scrolling text component are
 // at the end of this unit (LobbyDialogHost.cpp's until R6 WON lobby/net round 44).
-#include <windows.h>
 #include <stdio.h>
 #include <string.h>
-#include <string>
-#include <list>
-#include <map>
-#include <vector>
-#include "lle/LowLevelEngine.h"
-#include "ee/EEWonNet.h"
-#include "ee/wonapi/WONLobbyResource.h"
-#include "ee/wonapi/WONLobbyDialogs.h"
-#include "ee/wonapi/WONLobbyGUI.h"
-#include "ee/wonapi/WONLobbyEvents.h"
-#include "ee/wonapi/WONLobbyModel.h"
-#include "ee/wonapi/WONLobbyPersistence.h"
-#include "ee/wonapi/WONLobbyCore.h"
-#include "ee/wonapi/WONLobbyRoomServer.h"
-#include "ee/wonapi/EELobbyGameCode.h"
-#include "ee/wonapi/WONLobbyParser.h"
-#include "ee/wonapi/WONLobbyRichText.h"
-#include "ee/wonapi/WONLobbyChatCommands.h"
-#include "ee/wonapi/WONLobbyScreens.h"
 #include "ee/wonapi/WONAuthContext.h"
-#include "rust/won_net/httpdoc.h"
 #include "rust/won_gui/guiconf.h"
-#include "rust/won_lobby/eeglue.h"
 #include "rust/won_lobby/lobbyctl.h"
 #include "rust/won_lobby/chatlink.h"
 #include "rust/won_lobby/srvlistctl.h"
 #include "rust/won_lobby/chatctl.h"
 #include "rust/won_lobby/rows.h"
-#include "rust/won_net/ipobj.h"
-#include "ee/wonapi/WONLobbyGuard.h"
 #include "rust/won_lobby/lobbycfgrd.h"
 #include "rust/won_gui/compcfg.h"
 #include "rust/won_net/http.h"
-#include <set>
 #include "rust/won_lobby/lobbyids.h"
 #include "rust/won_lobby/resource.h"
 #include "ee/wonapi/WONLobbyResourceGlobals.h"
-#include "ee/wonapi/WONGUIShell.h"
 #include "platform/PlatFile.h"
 #include "ee/wonapi/WONLobbyTextAreaConfig.h"
 #include "rust/won_lobby/dialogs.h"
