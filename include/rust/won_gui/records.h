@@ -178,13 +178,9 @@ constexpr static const size_t EE_WON_IMAGE_BUTTON_IMAGES_AT = 80;
 /// `ComboBox::mEdit` (then `mButton`, `mListBox`, `mListArea`: one SmartPtr each).
 constexpr static const size_t EE_WON_COMBO_PARTS_AT = 72;
 
-#if defined(_WIN32)
-/// `TextListItem::mText` (then `mFont` and `mImage`, one pointer each).
+/// `TextListItem::mText` (then `mFont` and `mImage`, one pointer each). RefCount's kind slot keeps this the same
+/// on MSVC and Itanium.
 constexpr static const size_t EE_WON_TEXT_ITEM_TEXT_AT = 40;
-#endif
-#if !defined(_WIN32)
-constexpr static const size_t EE_WON_TEXT_ITEM_TEXT_AT = 32;
-#endif
 
 /// `MenuItem::mSubMenu`.
 constexpr static const size_t EE_WON_MENU_ITEM_SUB_MENU_AT = 72;
@@ -261,14 +257,9 @@ constexpr static const size_t EE_WON_WM_DECODER_AT = 48;
 /// `ColorScheme::mColors`.
 constexpr static const size_t EE_WON_SCHEME_COLORS_AT = 16;
 
-#if defined(_WIN32)
-/// The offset of ListItem's record ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's vtable pointer and
-/// count).
+/// The offset of ListItem's record ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's vtable pointer,
+/// count, and kind slot).
 constexpr static const size_t EE_WON_LIST_ITEM_AT = 16;
-#endif
-#if !defined(_WIN32)
-constexpr static const size_t EE_WON_LIST_ITEM_AT = 12;
-#endif
 
 /// The size of a C++ `ListItem` (RefCount's 16 bytes and the record): the unit of the pointer difference RustRow's
 /// Compare passes.
@@ -284,30 +275,15 @@ constexpr static const size_t EE_WON_BACKGROUND_AT = 0;
 /// The offset of InputBox's record ([`EeWonInputBoxRec`]) in a C++ `InputBox` (after Component's members).
 constexpr static const size_t EE_WON_INPUT_BOX_AT = 72;
 
-#if defined(_WIN32)
 /// The offset of TextListItem's record ([`EeWonTextListItemRec`]) in a C++ `TextListItem` (after ListItem's).
 constexpr static const size_t EE_WON_TEXT_LIST_ITEM_AT = 32;
-#endif
-#if !defined(_WIN32)
-constexpr static const size_t EE_WON_TEXT_LIST_ITEM_AT = 28;
-#endif
 
-#if defined(_WIN32)
 /// The offset of MenuItem's record ([`EeWonMenuItemRec`]) in a C++ `MenuItem` (after TextListItem's).
 constexpr static const size_t EE_WON_MENU_ITEM_AT = 64;
-#endif
-#if !defined(_WIN32)
-constexpr static const size_t EE_WON_MENU_ITEM_AT = 56;
-#endif
 
-#if defined(_WIN32)
 /// The offset of ComponentListItem's record ([`EeWonCompListItemRec`]) in a C++ `ComponentListItem` (after
 /// ListItem's).
 constexpr static const size_t EE_WON_COMP_LIST_ITEM_AT = 32;
-#endif
-#if !defined(_WIN32)
-constexpr static const size_t EE_WON_COMP_LIST_ITEM_AT = 28;
-#endif
 
 /// The offset of ListArea's record ([`EeWonListAreaRec`]) in a C++ `ListArea` (after ScrollArea's).
 constexpr static const size_t EE_WON_LIST_AREA_AT = 120;

@@ -106,7 +106,7 @@ private:
 // _Construct<SmartPtr> 0x2942a1; Release 0xcd775 is called out of line: it deletes the object)
 class RefCount {
 public:
-    RefCount() : mRefCount(0) {}
+    RefCount() : mRefCount(0), mRustKind(0) {}
     RefCount(const RefCount&) = delete; // no counted object is copied (each subclass said so itself before R6 WON round 37)
     RefCount& operator=(const RefCount&) = delete;
     virtual ~RefCount() {}
@@ -118,7 +118,11 @@ public:
     //: GUIString::CopyOnWrite 0x29121b compares the count unsigned (`jbe`)
     unsigned long GetRefCount() const { return mRefCount; }
 
-    mutable volatile int32_t mRefCount;     // +0x04
+    mutable volatile int32_t mRefCount;     // after the vtable pointer
+    // Rust-made objects store their kind here (a null vtable: guistrobj.rs). Keeping the field on the base
+    // makes a subclass's first member start at the same place on Itanium and MSVC. Without it, clang lays a
+    // byte-aligned member in the tail padding, four bytes earlier than Windows.
+    uint32_t mRustKind;
 };
 // the last reference's free when Rust drops it (ee_won rc.rs: the Rust callers' AddRef and Release, R6 WON lobby
 // and network round 44): Release's tail
