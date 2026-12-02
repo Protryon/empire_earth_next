@@ -835,8 +835,8 @@ struct EeScreensStatusBarFields {
   bool mEnabled;
 };
 
-/// `EEUIMiniMap`'s members but its origin and lines (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view
-/// edges drawn, the flare.
+/// `EEUIMiniMap`'s members but its origin (ee/EEUIMiniMap.h): the `EEAMiniMap*` action, the view edges drawn, the
+/// flare, and the four view edges (`GELine` GE shells the constructor makes and the kind's destructor frees).
 struct EeScreensMiniMapFields {
   void *mAction;
   bool mDrawLine0;
@@ -847,6 +847,7 @@ struct EeScreensMiniMapFields {
   bool mShowFlare;
   /// toggles the flare colour each CopyData
   bool mFlareBlink;
+  void *mLines[4];
 };
 
 /// `EEUISCIFormManager`'s flags and its open files (ee/EEUISCIFormManager.h).
@@ -931,6 +932,8 @@ struct EeScreensCommandUnitsObjects {
   void *mListener;
   void *mModel;
   void *mTexture;
+  /// The editor's rotation action (`EESEARust*`; NULL in the game), dereferenced by the kind's destructor.
+  void *mRotateAction;
 };
 
 /// `EEPSaveGameHeader`'s strings and numbers, its first base (player/tech round 10; the class has no vtable, so the

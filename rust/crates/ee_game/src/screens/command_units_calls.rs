@@ -59,7 +59,7 @@ pub(crate) fn destroy(c: &mut impl Cpp, cu: usize) {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUICCommandUnits`' constructor's body after the record and the display mode.

@@ -24,7 +24,6 @@ public:
     EEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex, EEAMouseClick* inListener,
                       bool inEditor = false);
     // Destroys the command control, its arrow model and texture (and the editor's rotation action)
-    virtual ~EEUICCommandUnits();
     // +0x88 0x25829c: a right button press at inLocation (EEUIFMainGame; the editor's 0x197383)
     void StartCommand(const GE2DPoint& inLocation) { this->Rust(EE_SCREENS_CU_DO_START, &inLocation); }
     // ComputeAngle, CopyData, DrawPolygons, the drag, the release (EEUIRustControl's overrides by the kind) and
@@ -34,7 +33,6 @@ public:
     {
         return (long)ee_screens_command_units(this, this->Host(), inWhich, inLocation ? inLocation->GetX() : 0.0f, inLocation ? inLocation->GetY() : 0.0f);
     }
-    EESEARust* mRotateAction = NULL;        // the editor's: new in the ctor, dereferenced by the dtor
 
 };
 

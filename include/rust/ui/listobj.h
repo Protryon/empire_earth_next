@@ -294,6 +294,13 @@ ptrdiff_t ee_ui_list_virtual(const EeUiList *list,
 /// `list` came from `ee_ui_list_new` (or is NULL) and is not used again.
 void ee_ui_list_free(EeUiList *list);
 
+/// A `GEText` of `font` the list owns (a string list's `mText` and `mCopiedText`, freed with the list).
+///
+/// # Safety
+/// `list` is live.
+void *ee_ui_list_new_text(const EeUiList *list,
+                          void *font);
+
 /// One of UIListBox's methods ([`EeUiListCall`]).
 ///
 /// # Safety

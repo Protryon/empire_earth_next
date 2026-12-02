@@ -318,15 +318,17 @@ pub unsafe extern "C" fn ee_ui_control_construct(
     ee_ui_control_fetch_keys();
 }
 
-/// UIControl's destructor: every trigger event released, then the two rhombi deleted.
+/// UIControl's destructor: each class's part by the control's kind (the most derived first: ctlslots.rs), then every
+/// trigger event released and the two rhombi deleted.
 ///
 /// # Safety
-/// `rec` a live record [`ee_ui_control_construct`] set up.
+/// `rec` a live record [`ee_ui_control_construct`] set up, its control being destroyed.
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[no_mangle]
 pub unsafe extern "C" fn ee_ui_control_destruct(rec: *mut crate::controlobj::EeUiControlFields) {
     // SAFETY: the contract
     unsafe {
+        crate::ctlslots::drop_kinds(rec);
         crate::controlobj::ee_ui_control_release(rec);
         crate::lle_hosts::ge::prim_delete((*rec).mBgRhombus as usize);
         crate::lle_hosts::ge::prim_delete((*rec).mCopiedBgRhombus as usize);
