@@ -4,6 +4,9 @@
 //! build). The C++ kept the computation's values between the calls in scratch slots; they are [`State`] here, the
 //! UI thread's alone. The logic over [`Cpp`](crate::screens::game_cpp::Cpp) and its tests are unchanged.
 
+// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
+#![allow(clippy::unnecessary_cast)]
+
 #![cfg_attr(test, allow(dead_code))]
 
 use core::ffi::{c_ulong, c_void};

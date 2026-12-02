@@ -4,6 +4,9 @@
 //! mouse (`gMouse`: its Rust record), the world's lock, the rasterizer and the UI manager. Each is the shim's
 //! statement; the logic over [`Cpp`](crate::screens::game_cpp::Cpp) is unchanged.
 
+// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
+#![allow(clippy::unnecessary_cast)]
+
 use core::ffi::c_ulong;
 
 use ee_base::input::ffi::{
