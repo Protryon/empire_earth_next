@@ -572,11 +572,7 @@ public:
     static std::string GetResourceFile(const std::string&);
 
     explicit ComponentConfig(EeWonCfgKind inKind = EeWonCfgKind::Component);
-    virtual ~ComponentConfig();
-    virtual bool HandleInstruction(ConfigParser*, const std::string&);
-    virtual bool HandleValueInstruction(ConfigParser*, const std::string&, StringParser&);
-    virtual bool PreParse(ConfigParser*);
-    virtual bool PostParse(ConfigParser*);
+    virtual ~ComponentConfig(); // (its ConfigObject hooks: compcfg.rs game_cfgo_hooks, R6 WON round 54)
     virtual bool Virtual24(const std::string&); // the kind's tables and its bases' (WindowManager.cpp)
     virtual bool GetNamedValue(const std::string&, int&);
     virtual void SetComponent(Component* c) { ee_won_cfg_set_component(this, c); } // (compcfg.rs)
@@ -617,15 +613,7 @@ template<class T> Component* NewComponentOf() { return new T; }
 template<EeWonMadeClass K> Component* NewMadeOf() { return (Component*)ee_won_comp_made_new(K, 0); }
 
 
-// Exception record (0x1c bytes); the implicit copy and destructor are the original's helpers.
-class ConfigObjectException : public std::exception {
-public:
-    ConfigObjectException(const std::string& inText, bool inFlag = true)
-        : mText(inText), mFlag(inFlag) {}
-    std::string mText;                     // +08
-    bool mFlag;                            // +18
-};
-
+// (ConfigObjectException: WONLobbyGuard.h)
 // Looks up a named component and checks its type
 template<class T>
 T SafeConfigGetComponent(Component *theComponent, const char *theName)
@@ -672,15 +660,13 @@ inline void SafeGetMade(ComponentConfig* inConfig, SmartPtr<Component>& outPtr, 
 
 
 // the lobby's configuration (WONLobby.cfg; the game's EELobbyConfig): its values, LOBBYDEFINE lines and checks are
-// ee_won_lobby lobbyconf.rs's record (R6 WON lobby and network round 40), read there; the class keeps the two
-// ConfigObject hooks it overrides (defined in WONLobbyPrv.cpp)
+// ee_won_lobby lobbyconf.rs's record (R6 WON lobby and network round 40), read there; its two ConfigObject hooks are
+// lobbyconf.rs game_hooks (R6 WON round 54)
 class LobbyConfig : public ConfigObject {
 public:
     LobbyConfig();
     ~LobbyConfig();
     static std::string mDefaultFileName;
-    virtual bool HandleValueInstruction(ConfigParser* inParser, const std::string& inKey, StringParser& inValue);
-    virtual bool PostParse(ConfigParser* inParser);
     EeWonLobbyConf* mConf;
 };
 

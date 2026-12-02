@@ -8,6 +8,7 @@
 #include "rust/won_net/cfgobject.h"
 #include "rust/won_net/cfgval.h"
 #include "ee/wonapi/WONDriver.h"
+#include "ee/wonapi/WONLobbyGuard.h" // WonThrow
 namespace WONAPI {
 class ConfigParser;
 class StringParser;
@@ -19,22 +20,21 @@ typedef ConfigObject* (*ConfigObjectFactory)();
 // iteration, registered key values and key groups and every method are ee_won's object (rust/crates/ee_won_net/src/
 // cfgobject.rs; its host is in ee/wonapi/WONLobbyConfig.h): these are the forwards. The class keeps its vtable (the
 // subclasses override the eight hooks), its name, base name and parent (the subclasses read them) and the typed
-// values (cfgval.rs's, bound to the subclasses' members). An exception a hook let through comes back in a
-// CfgExc and is thrown again here, in the caller's frame, as the original's frames passed it on.
+// values (cfgval.rs's, bound to the subclasses' members). An exception a hook let through, or one the Rust threw,
+// waits in the WON exception channel (exc.rs) and is thrown again here, in the caller's frame (WonThrow).
 class ConfigObject : public RefCount {
 public:
-    struct CfgExc { int mKind; bool mFlag; std::string mText; CfgExc() : mKind(0), mFlag(false) {} };
     static void Sink(void* c, const uint8_t* b, size_t n) { static_cast<std::string*>(c)->append((const char*)b, n); }
     static const uint8_t* B(const std::string& s) { return (const uint8_t*)s.data(); }
-    static bool Ret(int r, CfgExc& x); // throws x again (r < 0); defined with the host (ee/wonapi/WONLobbyConfig.h)
+    static bool Ret(int r) { if (r < 0) WonThrow(); return r != 0; }
     static intptr_t Host(EeWonCfgoOp, void*, intptr_t, intptr_t, intptr_t, intptr_t, void*);
     ConfigObject() : mParent(NULL) { this->mObj = ee_won_cfgo_new(this, &ConfigObject::Host); }
     virtual ~ConfigObject() { ee_won_cfgo_free(this->mObj); }
     // The original ConfigObject vtable has these eight slots after its implicit virtual destructor.
     virtual bool HandleInstruction(ConfigParser* p, const std::string& i)
-    { CfgExc x; return Ret(ee_won_cfgo_handle_instruction(this->mObj, p, B(i), i.length(), &x), x); }
+    { return Ret(ee_won_cfgo_handle_instruction(this->mObj, p, B(i), i.length(), NULL)); }
     virtual bool HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
-    { CfgExc x; return Ret(ee_won_cfgo_handle_value_instruction(this->mObj, p, B(k), k.length(), (EeWonCfgStringParser*)&v, &x), x); }
+    { return Ret(ee_won_cfgo_handle_value_instruction(this->mObj, p, B(k), k.length(), (EeWonCfgStringParser*)&v, NULL)); }
     virtual bool PreParse(ConfigParser*) { return true; } // the default hooks share one always-true function (0x7099f0)
     virtual bool PostParse(ConfigParser*) { return true; }
     virtual bool GetKeyValue(const std::string& k, std::string& out) { return ee_won_cfgo_get_key_value(this->mObj, B(k), k.length(), Sink, &out); }
@@ -56,17 +56,17 @@ public:
     bool ReadGroupStart(ConfigParser& p, std::string& n, std::string& b)
     { return ee_won_cfgo_read_group_start(this->mObj, &p, Assign, &n, Assign, &b); }
     bool ParseTopLevel(ConfigParser& p, const char* f)
-    { CfgExc x; return Ret(ee_won_cfgo_parse_top_level(this->mObj, &p, (const uint8_t*)f, f ? strlen(f) : 0, &x), x); }
+    { return Ret(ee_won_cfgo_parse_top_level(this->mObj, &p, (const uint8_t*)f, f ? strlen(f) : 0, NULL)); }
     bool ParseGroup(ConfigParser& p, bool c = true, bool s = false, bool pp = true, bool r = true)
-    { CfgExc x; return Ret(ee_won_cfgo_parse_group(this->mObj, &p, c, s, pp, r, &x), x); }
+    { return Ret(ee_won_cfgo_parse_group(this->mObj, &p, c, s, pp, r, NULL)); }
     bool SkipGroup(ConfigParser& p, bool c = true, bool r = true)
-    { CfgExc x; return Ret(ee_won_cfgo_skip_group(this->mObj, &p, c, r, &x), x); }
+    { return Ret(ee_won_cfgo_skip_group(this->mObj, &p, c, r, NULL)); }
     bool IncludeFile(ConfigParser& p, const std::string& f, bool r = true)
-    { CfgExc x; return Ret(ee_won_cfgo_include(this->mObj, &p, false, B(f), f.length(), r, &x), x); }
+    { return Ret(ee_won_cfgo_include(this->mObj, &p, false, B(f), f.length(), r, NULL)); }
     bool IncludeGroup(ConfigParser& p, const std::string& g, bool r = true)
-    { CfgExc x; return Ret(ee_won_cfgo_include(this->mObj, &p, true, B(g), g.length(), r, &x), x); }
+    { return Ret(ee_won_cfgo_include(this->mObj, &p, true, B(g), g.length(), r, NULL)); }
     bool ParseChild(ConfigParser& p, ConfigObject* c, bool a = true, bool r = true)
-    { CfgExc x; return Ret(ee_won_cfgo_parse_child(this->mObj, &p, c, a, r, &x), x); }
+    { return Ret(ee_won_cfgo_parse_child(this->mObj, &p, c, a, r, NULL)); }
     void RegisterKeyValue(const char* k, EeWonCfgVal* v) { ee_won_cfgo_register_key_value(this->mObj, (const uint8_t*)k, strlen(k), v); }
 
     std::string mName;                      // +0x18

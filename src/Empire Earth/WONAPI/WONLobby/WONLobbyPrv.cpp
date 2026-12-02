@@ -753,9 +753,6 @@ void LobbyContainer::InitComponent(ComponentInit& inInit)
 std::string LobbyConfig::mDefaultFileName("WONLobby.cfg");
 LobbyConfig::LobbyConfig() : mConf(ee_won_lobbyconf_new(this->mObj)) {}
 LobbyConfig::~LobbyConfig() { ee_won_lobbyconf_free(this->mConf); }
-bool LobbyConfig::HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
-{ CfgExc x; return Ret(ee_won_lobbyconf_handle_value(this->mConf, this->mObj, p, B(k), k.length(), (EeWonCfgStringParser*)&v, &x), x); }
-bool LobbyConfig::PostParse(ConfigParser* p) { return ee_won_lobbyconf_post_parse(this->mConf, p->Obj()); }
 
 // ---- LobbyAuthContextAccess.cpp (merged into this unit, R6 WON lobby/net round 40)
 // Returns the login context; with CRC checks on, first gives it the files to hash for the community (once)
@@ -1927,16 +1924,8 @@ static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intpt
     Component* aList = c->mComponent.get(); // the config's control
     switch (inOp) {
     case Op::ReadString: return WON_GUARDED(Held(c->ReadString(false)));
-    case Op::ReadColor: return WON_GUARDED(c->ReadColor());
-    case Op::ReadInt: return WON_GUARDED(c->ReadInt());
-    case Op::EnsureComma: return WON_GUARDED_V(c->EnsureComma());
-    case Op::EndOfString: return WON_GUARDED(c->EndOfString());
-    case Op::FindNamed: return WON_GUARDED(c->Fn386860(std::string((const char*)a)));
-    case Op::FindNamedText: return WON_GUARDED(c->Fn386860((std::string)Txt(a)));
     case Op::TextNameIndex: return (intptr_t)(ee_won_gui_cfg_name((int)b, ((GUIStringData*)a)->mText, ((GUIStringData*)a)->mLength, sizeof(wchar_t)));
     case Op::TextIsNoCase: return (Txt(a).CompareNoCase((const char*)b, 0) == 0) ? 1 : 0;
-    case Op::Throw: return WON_GUARDED_V(throw ConfigObjectException(std::string((const char*)a)));
-    case Op::ThrowWithText: return WON_GUARDED_V(throw ConfigObjectException(std::string((const char*)a) + (std::string)Txt(b)));
     case Op::Base: return WON_GUARDED(CfgKindV24(c, (EeWonCfgKind)b, *(const std::string*)a));
     case Op::ChatSetField: LobbyCtlCall(aList, EeWonLobbyCtlCall::SetField, a, b); return 0;
     case Op::RoomSetPrefixRead: return WON_GUARDED_V(LobbyCtlCall(aList, EeWonLobbyCtlCall::SetField, 0, Dat(c->ReadString(false))));
@@ -1950,7 +1939,6 @@ static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intpt
     case Op::AsMultiList: return (intptr_t)(WONMadeCast((Component*)a, EeWonMadeClass::MultiListArea));
     case Op::ServerHeaderFrom: return (intptr_t)(sl->mHeader = WONMadeCast((Component*)a, EeWonMadeClass::MultiListHeader));
     case Op::ServerHeaderIsNull: return (sl->mHeader == NULL) ? 1 : 0;
-    case Op::ReadCombo: return WON_GUARDED(SafeConfigGetMade(c->ReadComponent(), EeWonMadeClass::ComboBox, "ComboBox"));
     case Op::ServerColumnsInc: WONMultiCall((Component*)a, EeWonMultiCall::SetNumColumns, ++sl->mNumColumns); return 0;
     case Op::ServerNumColumns: return (intptr_t)(sl->mNumColumns);
     case Op::ListDynamicColumn: WONMultiCall((Component*)a, EeWonMultiCall::SetDynamicSizeColumn, (int)b); return 0;

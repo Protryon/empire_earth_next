@@ -102,6 +102,22 @@ pub type EeWonCfgoHost = unsafe extern "C" fn(
     x: *mut c_void,
 ) -> isize;
 
+/// A class's hooks answered in Rust (R6 WON round 54: ConfigObject's dispatch by the object's class, the C++
+/// subclasses' overrides gone): `(op, owner, the owner's Rust group, a, b, c, d)` -> the hook's answer (0/1, or
+/// [`crate::exc::EE_WON_THROWN`] with the exception in the channel), None for an object not of the hooks' classes.
+pub type GameHooks =
+    fn(EeWonCfgoOp, *mut c_void, &dyn Fn() -> *mut EeWonCfgObject, isize, isize, isize, isize) -> Option<isize>;
+
+static GAME_HOOKS: std::sync::Mutex<Vec<GameHooks>> = std::sync::Mutex::new(Vec::new());
+
+/// Adds a crate's class hooks (once each): ee_won_gui's component and resource configs, ee_won_lobby's lobby config.
+pub fn add_game_hooks(f: GameHooks) {
+    let mut v = GAME_HOOKS.lock().unwrap_or_else(|e| e.into_inner());
+    if !v.iter().any(|g| *g as usize == f as usize) {
+        v.push(f);
+    }
+}
+
 /// What a host op or a parse let through.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Exc {
@@ -109,6 +125,8 @@ pub enum Exc {
     Config,
     /// `FileReaderException`, recorded by the host (or a reader status this module recorded).
     File,
+    /// Any other C++ exception a hook let through (recorded in the exception channel, exc.rs; never caught here).
+    Cpp,
 }
 
 type R<T> = Result<T, Exc>;
@@ -179,6 +197,42 @@ impl Cx {
     pub(crate) fn op(&self, op: EeWonCfgoOp, o: *mut c_void, a: isize, b: isize, c: isize, d: isize) -> isize {
         if let Some(r) = self.direct(op, o, a, b) {
             return r;
+        }
+        // a C++ entry's record is the exception channel (exc.rs, R6 WON round 54: the entries pass no record)
+        if self.x.is_null() {
+            match op {
+                EeWonCfgoOp::ObjPreParse
+                | EeWonCfgoOp::ObjPostParse
+                | EeWonCfgoOp::ObjHandleInstruction
+                | EeWonCfgoOp::ObjHandleValueInstruction => {
+                    let hooks: Vec<GameHooks> = GAME_HOOKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let rust = || self.rust(o);
+                    for f in hooks {
+                        if let Some(r) = f(op, o, &rust, a, b, c, d) {
+                            return r;
+                        }
+                    }
+                }
+                EeWonCfgoOp::SetExc => {
+                    let kind = if a == 1 { crate::exc::EeWonExcKind::Config } else { crate::exc::EeWonExcKind::File };
+                    // SAFETY: the op's text (c, d bytes)
+                    crate::exc::raise(kind, b != 0, unsafe { text(c as *const u8, d as usize) });
+                    return 0;
+                }
+                EeWonCfgoOp::TakeExc => {
+                    let (_, flag, t) = crate::exc::take();
+                    // SAFETY: the op's sink and context
+                    unsafe {
+                        std::mem::transmute::<isize, crate::ffi::EeWonByteSink>(a)(
+                            b as *mut c_void,
+                            t.as_ptr(),
+                            t.len(),
+                        )
+                    };
+                    return flag as isize;
+                }
+                _ => {}
+            }
         }
         // SAFETY: the C++ host (its contract: every op on live objects)
         unsafe { (self.host)(op, o, a, b, c, d, self.x) }
@@ -252,6 +306,12 @@ impl Cx {
         match self.op(op, o, a, b, c, d) {
             -1 => Err(Exc::Config),
             -2 => Err(Exc::File),
+            // the C++ hook's guard recorded what it caught in the exception channel
+            crate::exc::EE_WON_THROWN => Err(match crate::exc::kind() {
+                crate::exc::EeWonExcKind::Config => Exc::Config,
+                crate::exc::EeWonExcKind::File => Exc::File,
+                _ => Exc::Cpp,
+            }),
             r => Ok(r != 0),
         }
     }
@@ -893,6 +953,7 @@ fn ret(r: R<bool>) -> i32 {
         Ok(b) => b as i32,
         Err(Exc::Config) => -1,
         Err(Exc::File) => -2,
+        Err(Exc::Cpp) => -3,
     }
 }
 
