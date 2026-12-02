@@ -8,6 +8,18 @@
 #include <stddef.h>
 #include "rust/won_gui/records.h"
 
+/// `Button::mBtn`
+constexpr static const size_t BTN = 0;
+
+/// `mText` (held)
+constexpr static const size_t TEXT = 1;
+
+/// `mMsb` (the Rust MS button)
+constexpr static const size_t RUST = 2;
+
+/// the shell kind's Rust shell
+constexpr static const size_t SHELL = 3;
+
 /// `ScrollArea::mViewport` (held)
 constexpr static const size_t VIEWPORT = 0;
 
@@ -32,9 +44,6 @@ constexpr static const size_t LINK_FONT = 8;
 /// `mSelColor` (three ints)
 constexpr static const size_t SEL_COLOR = 9;
 
-/// `mRust` (the Rust text area)
-constexpr static const size_t RUST = 11;
-
 /// `mItemToolTip` (held; a Rust-made tip, made on the first item tip)
 constexpr static const size_t TIP = 8;
 
@@ -44,13 +53,7 @@ constexpr static const size_t SORT = 12;
 /// the subclass's Rust object (`MultiListArea::mMulti`, `TreeArea::mTree`, `PopupMenu::mMenu`)
 constexpr static const size_t SUB = 13;
 
-/// `mText` (held), `mIcon` (held), `mFont` (held)
-constexpr static const size_t TEXT = 2;
-
 constexpr static const size_t DISABLED_BACKGROUND = 11;
-
-/// the shell kind's Rust shell (NULL for a plain input box)
-constexpr static const size_t SHELL = 16;
 
 /// The class of a Rust-made component (its kind as a Rust RefCount: guistrobj.rs's texts are 0, ..., compobj.rs's
 /// component events 5).
@@ -104,6 +107,22 @@ enum class EeWonMadeClass : uint32_t {
   /// `TabCtrl` (round 51): a container, `mContainerLayout` (held) and its Rust control in the tail (a shell kind's
   /// Rust shell after them)
   TabCtrl = 51,
+  /// `MSButtonBase` (R6 WON round 52): a button, `mText` (the wrapped text, held) and its Rust MS button in the
+  /// tail after `mBtn` (`ms_at`), a shell kind's Rust shell after them
+  MsButton = 52,
+  /// `WONButton` (round 52): a button, its Rust WONButton after `mBtn`, the kind's Rust shell after it
+  WonButton = 53,
+  /// `Dialog` (round 52): a container, its Rust dialog in the tail's first word (a shell kind's Rust shell after it)
+  Dialog = 54,
+  /// `ImageButton` (R6 WON round 52): a button, its five images (held) and the stretch flag after `mBtn` as the
+  /// class laid them out (`EE_WON_IMAGE_BUTTON_IMAGES_AT`), its layer; the lobby's caption and cross-promotion
+  /// buttons are its subclass object (`sub_at`)
+  ImageButton = 55,
+  /// `RootContainer` (R6 WON round 52): a container, `mWindow` and its Rust root (`mRootObj`) in the tail
+  Root = 63,
+  /// `BrowserComponent` (R6 WON round 52): a container, `mHTMLView` (held) and its Rust record (`mRust`) in the
+  /// tail, its layer
+  Browser = 73,
 };
 
 /// What the C++ asks of a Rust-made text area (R6 WON GUI round 50: TextArea has no view).
@@ -158,6 +177,15 @@ extern "C" {
 /// it: a Button and a TabBar are Components, a TabBar a Container, a LayoutPoint a Component).
 bool ee_won_comp_made_is(const void *c,
                          EeWonMadeClass class_);
+
+/// A Rust-made browser's Rust record (NULL for any other component).
+EeWonBrowser *ee_won_browser_made(const void *c);
+
+/// A Rust-made browser's view (`mHTMLView`, a Rust-made text area; NULL for any other component).
+void *ee_won_browser_made_view(const void *c);
+
+/// `new RootContainer(window)` for the game's `Window` (no reference yet).
+void *ee_won_comp_made_root(void *window);
 
 /// `new ImageComponent(image)` for the C++ (the grabber's debug window, a config's cursor): no reference yet.
 void *ee_won_image_comp_new(void *image,
@@ -227,6 +255,14 @@ void *ee_won_multi_made_set_string(void *c,
                                    const void *text,
                                    void *image);
 
+/// A Rust-made dialog's Rust dialog (`Dialog::mDlg`; R6 WON round 52: Dialog has no view), NULL for any other
+/// component.
+EeWonDialog *ee_won_dlg_made(const void *c);
+
+/// A Rust-made button's Rust button by the component (`Button::mBtn`; R6 WON round 52: Button has no view, every
+/// button is Rust-made), NULL for any other component.
+EeWonButton *ee_won_btn_made(const void *c);
+
 /// A shell kind's widget over a Rust-made base (`WONShellNew` of a kind whose base is not MSButtonBase, Dialog or
 /// WONButton; the C++ `WONShellComp`, `WONShellButton`, `WONShellInput`, `WONShellContainer`, `WONShellCombo`,
 /// `WONShellBar`, `WONShellScroller`, `WONShellHeader` and `WONShellTab` until R6 WON GUI round 51): the base made
@@ -248,6 +284,25 @@ void *ee_won_shell_made_new(EeWonShellKind kind,
 ptrdiff_t ee_won_input_made_set(void *c,
                                 EeWonInputSet what,
                                 ptrdiff_t v);
+
+/// `new NetworkAdapterListItem(host)`: a selectable multi-column row (its Rust row, no cells) holding the adapter's
+/// host address; no reference to it yet.
+void *ee_won_adapter_row_new(int32_t host);
+
+/// `WONNewPopupMenu` (0x2fd150): the Rust-made menu over its popup background (the MS popup shell).
+void *ee_won_popup_menu_new();
+
+/// `WONMenuAddItem` (0x2fd480): a menu item with the text (`const GUIString*`), icon and menu id, the menu fitted to
+/// its items; then `mSelectable = selectable` (the lobby's title rows are not). The menu holds the item.
+void ee_won_popup_menu_add_item(const void *menu,
+                                const void *text,
+                                ptrdiff_t icon,
+                                int32_t id,
+                                bool selectable);
+
+/// `WONMenuAddSeparator` (0x2fd8b0): a separator line as a sizable, unselectable component item, the menu fitted to
+/// its items (at least 100 pixels wide).
+void ee_won_popup_menu_add_separator(const void *menu);
 
 }  // extern "C"
 

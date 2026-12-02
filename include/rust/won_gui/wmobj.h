@@ -17,6 +17,9 @@ constexpr static const uint32_t EE_WON_WM_HANDLER_POPUP = 49377;
 /// A user event's handler in its record: `mFunc(mParam)` (deliver_user).
 constexpr static const uint32_t EE_WON_WM_HANDLER_USER = 49378;
 
+/// A call event's handler in its record: its call, once (deliver_call).
+constexpr static const uint32_t EE_WON_WM_HANDLER_CALL = 49379;
+
 /// A component event's handler in its record (R6 WON GUI round 39): its `Deliver` (broadcast through the manager, or
 /// bubbled up from the component) is guisplit.rs's.
 constexpr static const uint32_t EE_WON_WM_HANDLER_COMPONENT = 49376;

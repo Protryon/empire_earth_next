@@ -257,6 +257,17 @@ ptrdiff_t ee_won_img_decoder_run(EeWonImgDecoder *d,
                                  int32_t *wh,
                                  int32_t *thrown);
 
+/// `new Image(o)` (or a `StretchImage`, a `StretchCenterImage`: the kind is the image's): a handle owning the image,
+/// no reference yet.
+///
+/// # Safety
+/// `o` came from a maker here and has no handle.
+void *ee_won_image_handle(EeWonImage *o);
+
+/// `Window::CreateImage(w, h)` in the game: a new offscreen image (one reference; 0 before the window manager).
+void *ee_won_image_offscreen(int32_t w,
+                             int32_t h);
+
 }  // extern "C"
 
 #endif  // EE_RUST_WON_GUI_IMGOBJ_H

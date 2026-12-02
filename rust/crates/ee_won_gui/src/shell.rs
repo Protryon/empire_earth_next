@@ -401,6 +401,82 @@ pub type EeWonShellHostFn = Option<
     unsafe extern "C" fn(shell: *mut c_void, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d: isize) -> isize,
 >;
 
+/// The game's shell host (WindowManager.cpp's `ee_won_guicpp_shell_call` until R6 WON round 52): the makings the
+/// kinds' Rust objects ask for that no Rust object of theirs answers. Every other op answers 0, as the C++ host's
+/// default did (the component's, button's and other widgets' calls are their Rust objects', `Sh::call`).
+///
+/// # Safety
+/// The ops' contracts: `a` a live component for `MsgShellOp`; a kind's or op's own number.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_shell_game_host(
+    _shell: *mut c_void,
+    op: EeWonShellHostOp,
+    a: isize,
+    b: isize,
+    c: isize,
+    d: isize,
+) -> isize {
+    use crate::compmade::EeWonMadeClass as M;
+    use EeWonShellHostOp as H;
+    let made = |m: M| crate::compmade::ee_won_comp_made_new(m, 0) as isize;
+    match op {
+        // `WONShellNew(a, b, c, d)` (a Rust-made base and its kind's shell: R6 WON GUI round 51)
+        // SAFETY: the op passes a kind's own number
+        H::New => shell_new_game(unsafe { std::mem::transmute::<u32, EeWonShellKind>(a as u32) }, b, c, d),
+        // the base classes' `new`: Rust-made (compmade.rs; WindowManager.cpp's NewBase until R6 WON round 52)
+        H::NewBase => match a {
+            x if x == EeWonShellBaseNew::InputBox as isize => made(M::InputBox),
+            x if x == EeWonShellBaseNew::ListArea as isize => made(M::ListArea),
+            x if x == EeWonShellBaseNew::MultiListArea as isize => made(M::MultiListArea),
+            x if x == EeWonShellBaseNew::Button as isize => made(M::Button),
+            x if x == EeWonShellBaseNew::WonButton as isize => shell_new_game(EeWonShellKind::WonButton, 0, 0, 0),
+            _ => crate::compmade::ee_won_label_made_new() as isize,
+        },
+        // `WONNewMsImage(a, b, c, d)`: an MS skin image's handle (no reference)
+        H::NewMsImage => crate::gamewin::image_host().map_or(0, |h| {
+            let i = crate::imgobj::ee_won_image_new_ms(h, a as u8, b as u8, c as i32, d as i32);
+            // SAFETY: the new image, no handle yet
+            unsafe { crate::imgobj::ee_won_image_handle(i) as isize }
+        }),
+        // MSMessageBox::Msg's box (the kind over its buttons' count), its window (`CreateNativeWindow`) and its
+        // kind's op (`WONShell::Op(a, b)`)
+        H::MsgBoxNew => shell_new_game(EeWonShellKind::MsMessageBox, a, 0, 0),
+        H::MsgWinNew => crate::gamewin::new_window(),
+        H::MsgShellOp => {
+            let s = registry::find(a, EeWonGuiKind::Shell) as *const EeWonShell;
+            if s.is_null() {
+                0
+            } else {
+                // SAFETY: the component's live Rust shell; the op passes an op's own number
+                unsafe { ee_won_shell_op(s, std::mem::transmute::<u32, EeWonShellOp>(b as u32), 0, 0) }
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// `WONShellNew(k, a, b, c)` in the game: a new widget of the kind (no reference yet), over the game's host.
+fn shell_new_game(k: EeWonShellKind, a: isize, b: isize, c: isize) -> isize {
+    // SAFETY: the game's host; the kind's own arguments
+    unsafe { crate::compmade::ee_won_shell_made_new(k, Some(ee_won_shell_game_host), a, b, c) as isize }
+}
+
+/// `WONShellNew(k, a, b, c)` for the game's C++ callers (WONGUIShell.h).
+#[no_mangle]
+pub extern "C" fn ee_won_shell_new_game(k: EeWonShellKind, a: isize, b: isize, c: isize) -> *mut c_void {
+    shell_new_game(k, a, b, c) as *mut c_void
+}
+
+/// The game's shell host (None in a driver's world).
+pub(crate) fn game_host() -> EeWonShellHostFn {
+    crate::compobj::is_real_game().then_some(ee_won_shell_game_host as _)
+}
+
+/// `WONShellNew(k, a, b, c)` in the game: a new widget of the kind (no reference yet); None in a driver's world.
+pub(crate) fn game_new(k: EeWonShellKind, a: isize, b: isize, c: isize) -> Option<isize> {
+    crate::compobj::is_real_game().then(|| shell_new_game(k, a, b, c))
+}
+
 /// A kind's view of its shell: the widget (`Component*`), the C++ shell and its host.
 pub struct Sh {
     comp: isize,

@@ -1,6 +1,6 @@
-//! WONCommon's `PerfTimer` (net round 26; PerfTimer.cpp is deleted, WONPerfTimer.h forwards here): a global timing
-//! run (`GlobalStart` 0x2a3940, `GlobalStop` 0x2a3990) and the time the timers counted inside it (`GetCountedTime`
-//! 0x2a3820, `GetElapsedTime` 0x2a3900, `GetPercentTime` 0x2a3910). Unnamed timers nest: the outermost one's start
+//! WONCommon's `PerfTimer` (net round 26; PerfTimer.cpp is deleted, and WONPerfTimer.h since R6 WON round 52: the
+//! config reader's timer calls are ee_won_gui cfggame.rs's): a global timing run (`GlobalStart` 0x2a3940,
+//! `GlobalStop` 0x2a3990) and the time the timers counted inside it (`GetCountedTime` 0x2a3820, `GetElapsedTime` 0x2a3900, `GetPercentTime` 0x2a3910). Unnamed timers nest: the outermost one's start
 //! tick is taken, and only when the last one stops, inside a run, is its time added. The original read the CPU's
 //! time-stamp counter calibrated against a sleep; the port reads the platform's high-resolution counter (its rate
 //! cached once known, as the original's calibration was). Named timers do nothing (the SDK's).
@@ -108,29 +108,24 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 /// `PerfTimer::GetCountedTime()`.
-#[no_mangle]
-pub extern "C" fn ee_won_perf_counted_time() -> f64 {
+pub fn ee_won_perf_counted_time() -> f64 {
     with(|s| s.counted(frequency))
 }
 /// `PerfTimer::GetElapsedTime()`.
-#[no_mangle]
-pub extern "C" fn ee_won_perf_elapsed_time() -> f64 {
+pub fn ee_won_perf_elapsed_time() -> f64 {
     with(|s| s.elapsed)
 }
 /// `PerfTimer::GetPercentTime()`.
-#[no_mangle]
-pub extern "C" fn ee_won_perf_percent_time() -> f64 {
+pub fn ee_won_perf_percent_time() -> f64 {
     with(|s| s.percent(frequency))
 }
 /// `PerfTimer::GlobalStart()`.
-#[no_mangle]
-pub extern "C" fn ee_won_perf_global_start() {
+pub fn ee_won_perf_global_start() {
     let t = ticks();
     with(|s| s.global_start(t))
 }
 /// `PerfTimer::GlobalStop()`.
-#[no_mangle]
-pub extern "C" fn ee_won_perf_global_stop() {
+pub fn ee_won_perf_global_stop() {
     let t = ticks();
     let f = frequency();
     with(|s| s.global_stop(t, f))
@@ -139,8 +134,7 @@ pub extern "C" fn ee_won_perf_global_stop() {
 ///
 /// # Safety
 /// `running` is the timer's flag.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_perf_start(named: bool, running: *mut bool) {
+pub unsafe fn ee_won_perf_start(named: bool, running: *mut bool) {
     // SAFETY: the caller's flag
     with(|s| s.start(named, unsafe { &mut *running }, ticks))
 }
@@ -148,8 +142,7 @@ pub unsafe extern "C" fn ee_won_perf_start(named: bool, running: *mut bool) {
 ///
 /// # Safety
 /// As `ee_won_perf_start`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_perf_stop(named: bool, running: *mut bool) {
+pub unsafe fn ee_won_perf_stop(named: bool, running: *mut bool) {
     // SAFETY: the caller's flag
     with(|s| s.stop(named, unsafe { &mut *running }, ticks))
 }

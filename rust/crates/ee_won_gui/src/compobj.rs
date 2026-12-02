@@ -346,7 +346,7 @@ pub enum EeWonComp {
     GNeedDrawBG,
     /// `((BackgroundGrabber*)b)->SetTranslucentColor(c, d)`.
     GTranslucent,
-    /// `((const ControlIdSet*)b)->find(c) != end()` (0 or 1).
+    /// `((const ControlIdSet*)b)->find(c) != end()` (0 or 1; in the game `b` the ids, zero-ended `int32_t`s: R6 WON round 52).
     IdIn,
     // ---- more of the component `b`'s virtual methods (the Rust objects' calls on another component, round 3)
     /// `SetVisible(c != 0)`.
@@ -550,6 +550,20 @@ static GAME_HOST: AtomicUsize = AtomicUsize::new(0);
 thread_local! {
     /// A world's component host (drivers and tests), ahead of the game's on its thread.
     static WORLD_HOST: Cell<EeWonGuiHostFn> = const { Cell::new(None) };
+}
+
+/// The game's component host (WindowManager.cpp's `ee_won_guicpp_comp_call` until R6 WON round 52): every op is the
+/// Rust parts' (gamewin.rs comp_op), so the host answers 0; its registration marks the game.
+#[no_mangle]
+pub extern "C" fn ee_won_comp_game_host(
+    _: *mut c_void,
+    _: crate::guihost::EeWonGuiOp,
+    _: isize,
+    _: isize,
+    _: isize,
+    _: isize,
+) -> isize {
+    0
 }
 
 /// Registers the game's component host: the one C++ host every Rust object's call on a component goes through

@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/won_gui/records.h"
 
 /// `HTMLFontSize_Medium`, the constructor's font size.
 constexpr static const int32_t EE_WON_BROWSER_FONT_MEDIUM = 2;
@@ -75,9 +76,6 @@ enum class EeWonBrowserCall : uint32_t {
   /// the background flag (`mHaveBackground`, 0 or 1).
   HaveBackground,
 };
-
-/// The Rust BrowserComponent.
-struct EeWonBrowser;
 
 /// The host: `me` the C++ object, `op`, two arguments.
 using EeWonBrowserHostFn = ptrdiff_t(*)(void *me, EeWonBrowserOp op, ptrdiff_t a, ptrdiff_t b);

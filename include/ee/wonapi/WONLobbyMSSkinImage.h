@@ -6,6 +6,6 @@ namespace WONAPI {
 // skin (rust/crates/ee_won_gui/src/skinobj.rs); the Windows look's drawn images are an imgobj.rs kind (MSImage,
 // round 24: WONNewMsImage), their types and flags mspaint.rs's (the class's unused enums went in GUI round 35).
 // new WONMSSkin::MSImage(type, flags, width, height)
-inline Image* WONNewMsImage(unsigned char t,unsigned char f,int w,int h) { return new Image(ee_won_image_new_ms(WONImageHost,t,f,w,h)); }
+inline Image* WONNewMsImage(unsigned char t,unsigned char f,int w,int h) { return WONImageNew(ee_won_image_new_ms(WONImageHost,t,f,w,h)); }
 }
 #endif
