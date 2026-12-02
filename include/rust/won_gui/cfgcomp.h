@@ -198,6 +198,9 @@ enum class EeWonCfgTabOp : int32_t {
   LayNoOverlap,
   /// The components' count = `x`.
   SetCompCount,
+  /// The frame's value `x` (an `EeWonCfgArg`) of slot `y` (the host's `arg`: cfggame.rs's ops read and write the
+  /// frame through it, R6 WON round 52).
+  Arg,
 };
 
 /// A composition (one compound case of the host).

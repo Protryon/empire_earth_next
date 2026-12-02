@@ -6,30 +6,11 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include "rust/won_gui/records.h"
 
 /// `ComponentFlag_DebugBG` and `ComponentFlag_Translucent` (WONComponentFlags.h; the C++ asserts them).
 constexpr static const ptrdiff_t EE_WON_GRAB_FLAG_DEBUG_BG = 131072;
 
 constexpr static const ptrdiff_t EE_WON_GRAB_FLAG_TRANSLUCENT = 512;
-
-/// The inward calls (the C++ shell's methods; `a` the component, `b` the Graphics where they take them).
-enum class EeWonGrabCall : uint32_t {
-  /// `Clear()`.
-  Clear = 1,
-  /// `PrePaint((Component*)a, *(Graphics*)b)`.
-  PrePaint,
-  /// `Paint((Component*)a, *(Graphics*)b)`.
-  Paint,
-  /// `SetTranslucentColor(a, b)`.
-  SetTranslucentColor,
-  /// `Invalidate((Component*)a)`.
-  Invalidate,
-  /// `SizeChanged((Component*)a)` (nothing).
-  SizeChanged,
-  /// `NeedDrawBG()` (0 or 1).
-  NeedDrawBG,
-};
 
 /// The host's calls (`EeWonGuiOp::Grab`; the receiver the C++ `BackgroundGrabber*`; `b`, `c`, `d` the arguments;
 /// R6 WON round 34: each one statement of the original's, the runs of them composed here).
@@ -97,37 +78,5 @@ enum class EeWonGrab : uint32_t {
   /// `((RawImage32*)c)->Release()`.
   RawRelease,
 };
-
-/// The Rust BackgroundGrabber.
-struct EeWonGrabber;
-
-extern "C" {
-
-/// A new grabber for the C++ `BackgroundGrabber` `me`.
-EeWonGrabber *ee_won_grab_new(void *me, EeWonGuiHostFn host);
-
-/// # Safety
-/// `g` is null or from `ee_won_grab_new`, not freed before.
-void ee_won_grab_free(EeWonGrabber *g);
-
-/// One of the shell's methods (`EeWonGrabCall`).
-///
-/// # Safety
-/// `g` is a live grabber.
-ptrdiff_t ee_won_grab_call(const EeWonGrabber *g, EeWonGrabCall c, ptrdiff_t a, ptrdiff_t b);
-
-/// The root container's read of the grabber's state into `q` (its `image` left as it was).
-///
-/// # Safety
-/// `g` is a live grabber, `q` points at an `EeWonRootGrab`.
-void ee_won_grab_read(const EeWonGrabber *g, EeWonRootGrab *q);
-
-/// The translucent pass over `n` pixels at `pixels` (`tint`).
-///
-/// # Safety
-/// `pixels` points at `n` pixels (or `n` is 0).
-void ee_won_grab_tint(uint32_t *pixels, size_t n, int32_t level, int32_t color);
-
-}  // extern "C"
 
 #endif  // EE_RUST_WON_GUI_GRABOBJ_H

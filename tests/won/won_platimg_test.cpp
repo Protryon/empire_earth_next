@@ -181,7 +181,6 @@
 #include "rust/won_net/peerauth.h"
 #include "rust/won_net/peerobj.h"
 #include "rust/won_net/peerop.h"
-#include "rust/won_net/perftimer.h"
 #include "rust/won_net/qsock.h"
 #include "rust/won_net/random.h"
 #include "rust/won_net/regauth.h"

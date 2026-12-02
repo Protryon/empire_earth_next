@@ -872,7 +872,7 @@ impl EeWonWindow {
     ///
     /// # Safety
     /// `map` is the window's live font map; `desc` its `FontDescriptor*`, `face` its face's `n` bytes.
-    unsafe fn get_font(
+    pub(crate) unsafe fn get_font(
         &self,
         map: *mut crate::fontmap::EeWonFontMap,
         desc: isize,
@@ -887,7 +887,9 @@ impl EeWonWindow {
         if found != 0 {
             return found;
         }
-        self.op(Op::WinPlatformFont, desc, 0, 0, 0);
+        // (the face, its length and the style and size packed: the game's answer reads them, R6 WON round 52)
+        let packed = ((size as u32 as u64) << 32 | style as u32 as u64) as isize;
+        self.op(Op::WinPlatformFont, desc, face as isize, n as isize, packed);
         let font = self.op(Op::WinHostFont, 0, 0, 0, 0);
         if font != 0 {
             self.op(Op::WinFontHold, font, 0, 0, 0);

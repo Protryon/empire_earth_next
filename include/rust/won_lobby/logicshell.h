@@ -94,14 +94,14 @@ using EeWonLogicShellFindFn = ptrdiff_t(*)(void *logic,
                                            const char *file,
                                            int32_t line);
 
-/// The shell's C++ (LobbyLogic.cpp binds it at start-up, R6 WON lobby and network round 40): `new
-/// ShellCompletion(logic, done, code)` (its `mCheckTracker` set for a tracked run; no reference taken yet; a
-/// `LobbyCompletionBase`, run on the window thread), the logic's op tracker (`logic->mTracker`'s Rust object), a
+/// The shell's C++ (LobbyLogic.cpp binds it at start-up, R6 WON lobby and network round 40): a completion's run
+/// (`ShellCompletion::Run`'s `ee_won_logicshell_done` over the logic's kind, Rust object and killed flag and its
+/// `RemoveTrackedOp`; the completion itself is Rust-made since R6 WON round 52, [`completion`]), the logic's op tracker (`logic->mTracker`'s Rust object), a
 /// slot's object (`logic->mSlot[slot].get()`, borrowed; R6 WON lobby and network round 41), a dialog slot's
 /// dialog (`logic->mDialog[slot]`: its Rust object, null for none, and its `Component*` into `cpp`; round 41) and
 /// a slot's assignment (`logic->mSlot[slot] = (RefCount*)obj`: the slot takes its own reference; round 42).
 struct EeWonLogicShellCpp {
-  void *(*completion)(void *logic, EeWonLogicShellDone done, int32_t code, bool tracked);
+  void (*done)(void *logic, EeWonLogicShellDone done, int32_t code, bool tracked, void *op);
   EeWonOpTracker *(*tracker)(void *logic);
   void *(*slot)(void *logic, int32_t slot);
   void *(*dialog)(void *logic, int32_t slot, void **cpp);
@@ -154,6 +154,11 @@ void ee_won_logicshell_done(EeWonLogicShellKind kind,
 
 /// Binds the shell's C++ (a static table; null leaves the binding as it is).
 void ee_won_logicshell_bind(const EeWonLogicShellCpp *cpp);
+
+/// `new ShellCompletion(logic, done)` for the LAN kind's C++ host cases (WONLobbyPrv.cpp; the class went in R6 WON
+/// round 52): a Rust-made completion of the shell `logic`, untracked, code 0 (null unbound).
+void *ee_won_logicshell_completion(void *logic,
+                                   EeWonLogicShellDone done);
 
 /// Frees the kind's Rust object (the shell's destructor).
 ///

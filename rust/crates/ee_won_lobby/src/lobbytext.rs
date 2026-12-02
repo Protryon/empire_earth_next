@@ -749,21 +749,18 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
     Some(r)
 }
 
-/// `offsetof(LobbyRustDialog, mLobbyDlg)` (DialogLogic.cpp registers it; 0 in a driver's world).
-static DLG_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-/// `offsetof(RustLogic, mDialog)`, the shell's dialog slots (`SmartPtr<LobbyRustDialog>[6]`).
+/// `offsetof(RustLogic, mDialog)`, the shell's dialog slots (`SmartPtr<Component>[6]`; DialogLogic.cpp registers it,
+/// 0 in a driver's world).
 static LOGIC_DIALOGS_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// `offsetof(ComboBox, mEdit)`, the combo box's input box (`SmartPtr<InputBox>`).
 static COMBO_EDIT_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Registers `offsetof(LobbyRustDialog, mLobbyDlg)`, `offsetof(RustLogic, mDialog)` and `offsetof(ComboBox, mEdit)`
-/// (the game, at static initialisation).
+/// Registers `offsetof(RustLogic, mDialog)` and `offsetof(ComboBox, mEdit)` (the game, at static initialisation).
 #[no_mangle]
-pub extern "C" fn ee_won_lobbytext_dialog_at(at: usize, logic_dialogs: usize, combo_edit: usize) {
+pub extern "C" fn ee_won_lobbytext_dialog_at(logic_dialogs: usize, combo_edit: usize) {
     use std::sync::atomic::Ordering::Release;
-    LOGIC_DIALOGS_AT.store(logic_dialogs, Release);
     COMBO_EDIT_AT.store(combo_edit, Release);
-    DLG_AT.store(at, Release);
+    LOGIC_DIALOGS_AT.store(logic_dialogs, Release);
 }
 
 /// A combo box's `mEdit.get()` (0 outside the game).
@@ -800,14 +797,13 @@ fn dialog_input(logic: isize, k: usize, member: isize) -> Option<isize> {
     Some(input_text(input))
 }
 
-/// `((LobbyRustDialog*)d)->mLobbyDlg`, the game's dialog `d`'s Rust object (`None` outside the game or unregistered).
+/// The game's lobby dialog `d`'s Rust object (`None` outside the game, unregistered or not a lobby dialog).
 pub(crate) fn dialog_rust(d: isize) -> Option<isize> {
-    let at = DLG_AT.load(std::sync::atomic::Ordering::Acquire);
-    if at == 0 || d == 0 || !is_game() {
+    if LOGIC_DIALOGS_AT.load(std::sync::atomic::Ordering::Acquire) == 0 || d == 0 || !is_game() {
         return None;
     }
-    // SAFETY: a live game dialog: its Rust object at the registered offset
-    Some(unsafe { *((d as usize + at) as *const isize) })
+    let r = crate::lobbydlg::ee_won_lobbydlg_of(d as *const std::ffi::c_void) as isize;
+    (r != 0).then_some(r)
 }
 
 /// `((LobbyRustDialog*)d)->LCall(call, a, b, c)` on the game's dialog `d` (`None` outside the game).
@@ -835,7 +831,7 @@ pub(crate) fn dlglogic_op(
         L::StatusSetStartTick => dlg_call(a, C::SetStartTick, ee_won_net::ops::tick() as isize, 0, 0).map(|_| 0),
         // `GUIString aStatus = GetWONStatusString(b); a->SetStatus(aStatus, false)`
         L::StatusSetStatus => {
-            if DLG_AT.load(std::sync::atomic::Ordering::Acquire) == 0 || a == 0 || !is_game() {
+            if LOGIC_DIALOGS_AT.load(std::sync::atomic::Ordering::Acquire) == 0 || a == 0 || !is_game() {
                 return None;
             }
             let status = status_string(b as i32);

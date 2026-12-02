@@ -32,6 +32,8 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "rows.rs", "ctl_op"),
                # R6 WON GUI round 43: a text row's TextListItem virtuals (ee_won_gui itemobj.rs)
                (RS / "ee_won_lobby" / "src" / "rows.rs", "text_row_op"),
+               # the rows' shells, Rust-made (R6 WON round 52)
+               (RS / "ee_won_lobby" / "src" / "rows.rs", "shell_op"),
                (RS / "ee_won_lobby" / "src" / "lobbyevt.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "ctl_op"),
                # the widgets', settings', strings' and events' cases (R6 WON lobby/net 45)
@@ -60,7 +62,9 @@ CHECKS = [
                # R6 WON GUI round 38: the message box's window calls on a game window (gamewin.rs)
                (RS / "ee_won_gui" / "src" / "gamewin.rs", "msgbox_op", True),
                # R6 WON GUI round 48: the layouts, Component calls and button copies in the game (shell.rs)
-               (RS / "ee_won_gui" / "src" / "shell.rs", "game_host_op")],
+               (RS / "ee_won_gui" / "src" / "shell.rs", "game_host_op"),
+               # R6 WON round 52: the makings are the game's Rust host (WindowManager.cpp's C++ host gone)
+               (RS / "ee_won_gui" / "src" / "shell.rs", "ee_won_shell_game_host", True)],
          allowed=dict({v: "a base class's Rust object answers it in the game (shell.rs Sh); a driver's host otherwise"
                        for v in ("Comp", "Btn", "MsBtn", "Call")},
                       # R6 WON GUI round 45: the kind's base call is the layers below the shell's (Sh::base)
@@ -71,15 +75,18 @@ CHECKS = [
     dict(enum="EeWonImageHost", header="won_gui/imgobj.h", hosts=[GUI / "WindowManager.cpp"],
          rust=[(RS / "ee_won_gui" / "src" / "imgobj.rs", "href", True),
                # R6 WON GUI round 39: the Graphics is gfxrun.rs's record, made and run there in the game
-               (RS / "ee_won_gui" / "src" / "gfxrun.rs", "image_host_op")], allowed={}),
+               (RS / "ee_won_gui" / "src" / "gfxrun.rs", "image_host_op"),
+               # R6 WON round 52: a new image's handle Rust-made, the offscreen image and the decode gamewin.rs's
+               (RS / "ee_won_gui" / "src" / "imgobj.rs", "wrap", True),
+               (RS / "ee_won_gui" / "src" / "gamewin.rs", "image_game_op", True)], allowed={}),
     # the component configs' calls out (R6 WONLobby round 25: compcfg.rs): every one the configs' host answers
-    dict(enum="EeWonCcOp", header="won_gui/compcfg.h", hosts=[ROOT / "include" / "ee" / "wonapi" / "WONCompCfg.inl"],
+    dict(enum="EeWonCcOp", header="won_gui/compcfg.h", hosts=[GUI / "WindowManager.cpp"],
          # R6 WON GUI round 48: the one-statement cases in the game (cfggame.rs)
          rust=[(RS / "ee_won_gui" / "src" / "cfggame.rs", "cc_op")],
          allowed={v: "R6 WON GUI round 41: the game decodes its sounds in compcfg.rs (soundobj.rs); the drivers' world "
                      "answers it (tests/won/drv/won_drv_CompCfg_Sound.inl)"
                   for v in ("SoundDescNew", "SoundDescFlags", "SoundDescPath", "SoundDecode", "SoundDescFree")}),
-    dict(enum="EeWonCcKind", header="won_gui/compcfg.h", hosts=[ROOT / "include" / "ee" / "wonapi" / "WONCompCfg.inl"],
+    dict(enum="EeWonCcKind", header="won_gui/compcfg.h", hosts=[GUI / "WindowManager.cpp"],
          rust=[], allowed={v: "R6 WON round 34: compcfg.rs's ref_op picks the kind's AddRef / Release op (no C++ case)"
                            for v in ("Config", "Res", "Image", "Font", "Sound", "Component")}),
     # the lobby events' members are read in Rust (R6 WONLobby round 18)
@@ -240,7 +247,9 @@ CHECKS = [
                # the cases on the game's Rust objects, ahead of the C++ host (R6 WON lobby and network round 45)
                (RS / "ee_game" / "src" / "won_glue.rs", "host"),
                # the options, locks, players, communications, UI thread and surfaces (R6 WON lobby and network round 46)
-               (RS / "ee_game" / "src" / "won_glue.rs", "game_host")],
+               (RS / "ee_game" / "src" / "won_glue.rs", "game_host"),
+               # the files, names, saved game, connection requests, communications and lobby window (R6 WON round 52)
+               (RS / "ee_game" / "src" / "won_glue.rs", "lobby_host")],
          allowed={v: "R6 WON GUI round 40: the game's StringUnits reads the units in place (gluesplit.rs); won_split32's world answers it"
                   for v in ("StringLength", "StringUnitAt")}),
     dict(enum="EeWonDlgLogicOp", header="won_lobby/dlglogic.h",

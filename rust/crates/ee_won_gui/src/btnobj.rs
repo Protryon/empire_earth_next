@@ -660,8 +660,7 @@ pub unsafe extern "C" fn ee_won_btn_make(component: *mut c_void, host: EeWonGuiH
 ///
 /// # Safety
 /// `btn` is the live Rust button of the C++ `component` being constructed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_btn_image_init(btn: *const EeWonButton, component: *mut c_void) {
+pub(crate) unsafe fn btn_image_init(btn: *const EeWonButton, component: *mut c_void) {
     // SAFETY: the contract
     unsafe { (*btn).set_button_flags(1, true) };
     let k = crate::compobj::comp();
@@ -672,8 +671,7 @@ pub unsafe extern "C" fn ee_won_btn_image_init(btn: *const EeWonButton, componen
 }
 
 /// `ImageButton::~ImageButton`: its layer popped (calls made while its bases are destroyed reach theirs).
-#[no_mangle]
-pub extern "C" fn ee_won_btn_image_free(component: *mut c_void) {
+pub(crate) fn btn_image_free(component: *mut c_void) {
     crate::compkind::pop(component as isize, Some(imgbtn_layer));
 }
 
