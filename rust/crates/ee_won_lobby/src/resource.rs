@@ -1238,7 +1238,14 @@ pub(crate) fn game_section(table: *mut std::ffi::c_void, section: &CStr) -> Resu
     let mut g: isize = 0;
     // SAFETY: the game's live table; the section's bytes; the group at `g`
     match unsafe {
-        ee_won_gui::compcfg::game_call(table, C::TableSafeGetConfig, &mut g as *mut isize as isize, s.as_ptr() as isize, s.len() as isize, 0)
+        ee_won_gui::compcfg::game_call(
+            table,
+            C::TableSafeGetConfig,
+            &mut g as *mut isize as isize,
+            s.as_ptr() as isize,
+            s.len() as isize,
+            0,
+        )
     } {
         Some(ee_won_net::exc::EE_WON_THROWN) => Err(ee_won_net::exc::EE_WON_THROWN),
         _ => Ok(ee_won_gui::compcfg::res_of(g as *mut std::ffi::c_void)),
@@ -1250,7 +1257,9 @@ pub(crate) fn game_read_string(res: *mut std::ffi::c_void, key: &CStr, out: isiz
     use ee_won_gui::compcfg::EeWonCcCall as C;
     let k = key.to_bytes();
     // SAFETY: the group's live Rust object; the key's bytes; the GUIString at `out` (its old text released)
-    match unsafe { ee_won_gui::compcfg::game_call(res, C::ResSafeGetString, out, k.as_ptr() as isize, k.len() as isize, 0) } {
+    match unsafe {
+        ee_won_gui::compcfg::game_call(res, C::ResSafeGetString, out, k.as_ptr() as isize, k.len() as isize, 0)
+    } {
         Some(ee_won_net::exc::EE_WON_THROWN) => ee_won_net::exc::EE_WON_THROWN,
         _ => 0,
     }
@@ -1277,7 +1286,14 @@ fn glue(table: *mut std::ffi::c_void) -> isize {
                 let mut p: isize = 0;
                 // SAFETY: the group's live Rust object; the key's bytes; the borrowed pointer at `p`
                 match unsafe {
-                    ee_won_gui::compcfg::game_call(res, C::ResSafeGetPtr, &mut p as *mut isize as isize, k.as_ptr() as isize, k.len() as isize, d)
+                    ee_won_gui::compcfg::game_call(
+                        res,
+                        C::ResSafeGetPtr,
+                        &mut p as *mut isize as isize,
+                        k.as_ptr() as isize,
+                        k.len() as isize,
+                        d,
+                    )
                 } {
                     Some(ee_won_net::exc::EE_WON_THROWN) => ee_won_net::exc::EE_WON_THROWN,
                     _ => {

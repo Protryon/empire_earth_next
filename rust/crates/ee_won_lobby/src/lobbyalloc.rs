@@ -172,7 +172,9 @@ pub(crate) fn prv(op: Op) -> bool {
         Op::AllocRoomDialog => ("RoomDialog", C::Dialog, Mk::Dialog(D::Room)),
         Op::AllocStatusDialog => ("StatusDialog", C::Dialog, Mk::Dialog(D::Status)),
         Op::AllocTOUDialog => ("TOUDialog", C::Dialog, Mk::Dialog(D::Tou)),
-        Op::AllocCrossPromotionButton => ("CrossPromotionButton", C::LobbyCrossPromotion, Mk::ImgText(I::CrossPromotion)),
+        Op::AllocCrossPromotionButton => {
+            ("CrossPromotionButton", C::LobbyCrossPromotion, Mk::ImgText(I::CrossPromotion))
+        }
         Op::AllocImageTextButton => ("ImageTextButton", C::LobbyImageText, Mk::ImgText(I::Text)),
         Op::AllocMaxSplitterButton => (
             "MaxSplitterButton",

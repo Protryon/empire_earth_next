@@ -261,13 +261,9 @@ impl Cx {
         let p = a as *mut c_void;
         let r = match op {
             EeWonCfgoOp::ObjHandleInstruction => ret(handle_instruction(cx_of(g, std::ptr::null_mut()), g, p, &i)),
-            EeWonCfgoOp::ObjHandleValueInstruction => ret(handle_value_instruction(
-                cx_of(g, std::ptr::null_mut()),
-                g,
-                p,
-                &i,
-                d as *mut EeWonCfgStringParser,
-            )),
+            EeWonCfgoOp::ObjHandleValueInstruction => {
+                ret(handle_value_instruction(cx_of(g, std::ptr::null_mut()), g, p, &i, d as *mut EeWonCfgStringParser))
+            }
             _ => 1,
         };
         if r < 0 {

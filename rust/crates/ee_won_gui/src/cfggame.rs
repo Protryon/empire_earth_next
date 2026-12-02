@@ -1375,7 +1375,14 @@ pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y:
             if !cfg().is_null() {
                 // SAFETY: a config call on the config's live Rust object; the held text at `out`
                 let r = unsafe {
-                    crate::compcfg::game_call(cfg(), crate::compcfg::EeWonCcCall::ReadString, &mut out as *mut isize as isize, 0, 0, 0)
+                    crate::compcfg::game_call(
+                        cfg(),
+                        crate::compcfg::EeWonCcCall::ReadString,
+                        &mut out as *mut isize as isize,
+                        0,
+                        0,
+                        0,
+                    )
                 }?;
                 if r == ee_won_net::exc::EE_WON_THROWN {
                     return Some(r);
