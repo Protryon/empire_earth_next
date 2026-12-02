@@ -45698,3 +45698,44 @@ oracle may not, and did not.
 | `eedata.py check`, `cppgate` | PASS; PASS (37/37 tables identical, content dumps identical, 146/146 parity, 104 rules cases) |
 | oracle, seeds 2-7 | identical to the main checkout's `ref` (oracle: PASS) |
 | `gates.sh` (its own open tree) | GATES PASS: tour; ai-game time-cap, PT 11994, units [5, 33, 33], alive_computers [2, 3], engines classic_lua x 2; lan-game |
+
+## The dependencies lane, round 2 continued: dbobjects, dbgraphics and dbtechtree as CSV (the owner's decision; tools/eedata tables.py, techtree.py, overlay.py; ee_data content.rs; data/db; branch rust-deps2, 2026-12-02)
+
+docs/progress/deps.md "Round 2, continued" has the table. serde-saphyr had taken the db's load from about 0.5 s to
+about 2 s, nearly all of it these three tables (9.9 MB of the 10.4 MB of YAML); branch bench-fmt measured CSV at
+about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping YAML for what people edit by hand.
+
+- **CSV cannot tell `""` from no value, and the compilers never could either.** A string field or lead string is
+  written empty for both (`text_value(None)` and `text_value("")` give the same bytes; Python's `_text` too), and
+  every empty value in the three YAML tables was a string (75 in dbobjects, 27,927 in dbgraphics, mostly the
+  `mTextureNames`/`mModelNames` lists; none in dbtechtree). Before deciding a distinction needs encoding, count
+  what the empties are and what the compiler does with each: here nothing needed encoding.
+- **Prove a format change by the outputs, not the texts**: the old converter (`git archive HEAD tools/eedata`)
+  over the old data/db against the new over the new: the 39 db files, the parity cases' outcomes, the `extra` cap
+  content's db files, `doc epochs` and eemodel's texture map, all identical. cppgate's content dump has the same
+  sha256 as every YAML-era worktree's dump on the machine. The C++ golden digests (golden_cpp.json) no longer
+  apply to any current data (the rules documents changed since), so they could not be the proof.
+- **A trailing list in CSV** (dbtechtree `parents`) is `parents[0]` .. `parents[k]`, as many columns as the longest
+  list; the readers accept the list's columns for any k (they are not in `csv_columns`, which is fixed per table).
+  A fixed array keeps all its columns; dbobjects' `mAttributes[200]` writes its trailing zeros as empty cells
+  (`trim_arrays`), as the YAML left them out: written out, the zero is a tech id, 200 cells of it in most rows.
+- **Grep for the readers of a file name before renaming it**: besides the converter, five tools read the YAML text
+  by hand (eemodel's texture map with regexes, so a silent `{}` would have changed the exported models; upscale's
+  inventory; rmap_dump.cpp's unit list; extra.py; docgen.py) and cppgate's parity cases edited it as text.
+- **A CSV row made a record by precomputed column slots**: the old `csv_record` searched the row's keys for each
+  cell, linear in the keys: dbobjects has about 450 columns and 250 keys. Each column's key slot is computed once
+  from the header now (the bench's reader).
+- **Startup** (`ee_data_startup`, release): 0.25-0.33 s on a quiet machine, 1.6-2.9 s before; 77,682 allocations
+  (662,817). With the big tables gone from YAML, ee_base::yaml uses serde-saphyr's default budget again.
+- **The Bash tool's heredocs are not byte-exact**: a `\\n` inside a quoted heredoc reached Python as a newline.
+  Write a patch script with the file tool when it holds backslashes.
+- **Gates** (on the round merged with origin/rust 435034e70):
+
+| Gate | Result |
+|---|---|
+| `build.py -j 10 --sim`, `--test-profile windowed-software` | EE-AOC, EE-SIM, test image: 74 inputs, 0 unresolved, 0 duplicates; no Rust error |
+| `rust_build.py header`, `gate` | 389 headers current; rust gate: PASS |
+| `eedata.py check`, `cppgate` | PASS; PASS (37/37 tables identical, content dumps identical, 146/146 parity, 104 rules cases) |
+| oracle, seeds 2-7 | identical to the main checkout's `ref` (oracle: PASS) |
+| `gates.sh` (its open tree rebuilt: new converter code) | GATES PASS: tour; ai-game time-cap, PT 11684, units [5, 33, 33], alive_computers [2, 3], engines classic_lua x 2; lan-game |
+| `rmap_gate.py check` | not run: its tool does not build on origin/rust (rmap_stubs.cpp redefines `gStartupVolume`/`gStartupDirectory`, now references in the header); rmap_dump.cpp compiles |

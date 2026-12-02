@@ -206,3 +206,32 @@ writer's file and a file that is not YAML; yaml.rs's the options and the budget.
 Left:
 - the lobby's `WONLobby.cfg` and `zzWONVersion.cfg` into `config.yaml` (ee_won_lobby, the WON lane's area);
 - serde-saphyr 3.0 once stable.
+
+### Round 2, continued (2026-12-02): the three big db tables as CSV (the owner's decision)
+
+dbobjects, dbgraphics and dbtechtree move from YAML to the CSV of the other 34 tables; the hand-edited YAML stays
+(the rules documents, dbevents, dbcivilization, epochs.yaml, config.yaml). Measured by branch `bench-fmt`
+(`rust/bench/fmtbench`): CSV reads them in about 0.042x serde-saphyr's time.
+
+| Part | Files | Lines (+ / -) |
+|---|---|---|
+| The converter writes and reads them as CSV | `tools/eedata` tables.py (`csv_records`, `csv_text`; the techtree container's YAML gone), techtree.py (dbtechtree.csv: `epoch` first, `parents[0..3]`), overlay.py (`format='csv'`; dbobjects `trim_arrays`), specs.json, `ee_data/src/generated/specs_gen.rs` | Python +100 / -97 |
+| The compiler | `ee_data/src/content.rs`: dbtechtree's `epoch` column, a trailing list's `name[k]` columns, `#rows` refused there; a CSV row made a record by precomputed column slots; test `techtree_from_csv` | Rust +106 / -48 |
+| ee_base::yaml | the crate's default budget again (the largest YAML is dbevents.yaml, 68 KB) | Rust +3 / -6 |
+| Readers of the old files | extra.py, docgen.py, parity.py, eemodel.py (texture map), upscale inventory.py, rmap_dump.cpp | +110 / -62 |
+| data/db | dbobjects.csv 2.3 MB (YAML 5.4), dbgraphics.csv 0.7 MB (3.7), dbtechtree.csv 0.2 MB (0.8); epochs.yaml's banner | |
+
+No crate added.
+
+- **The empty cells.** CSV cannot tell `""` from no value. The YAML had 75 `""` in dbobjects (all `mAIScriptName`)
+  and 27,927 in dbgraphics (26,639 in the `mTextureNames`/`mModelNames` lead lists, 1,288 single lead strings), and
+  none in dbtechtree; every one is a string, no number was ever empty. Both compilers write an empty string for
+  `""` and for no value alike (a string field zero-filled, a lead string of length 0), so nothing needs encoding:
+  the Python importer's 39 db files are byte-identical before and after, and so are cppgate's content dump
+  (sha256 `b182b205…`, the same as every YAML-era worktree's), the 146 parity cases' outcomes, the `extra` cap
+  content's db files, `doc epochs`, eemodel's texture map (775 entries) and upscale's texture list (934).
+- **Startup** (`ee_data_startup`, release, the whole db): 1.6-2.9 s before, 0.25-0.33 s after on a quiet machine
+  (0.34-1.4 s against 1.75-4.5 s with gates.sh running beside it); 77,682 allocations (662,817 before; 57,000 with
+  the hand-written YAML reader of round 1).
+- **No golden moved.** cppgate's C++ digests already did not apply (the rules documents changed since they were
+  recorded), so its `texts` digest was left as it is.
