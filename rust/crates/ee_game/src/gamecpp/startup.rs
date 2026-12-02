@@ -1116,11 +1116,11 @@ const TABLES_2: [(Load, i64); 4] = [
     (Load::Rust(load_animals), 1006),
     (Host(O::DbLoadColorTable), 1014),
     (Host(O::DbLoadAIUnitTargeting), 1022),
-    (Host(O::DbLoadTerrain), 1030),
+    (Load::Rust(super::db_media::ee_gamecpp_db_terrain_load), 1030),
 ];
 const TABLES_3: [(Load, i64); 12] = [
     (Host(O::DbLoadTerrainType), 1042),
-    (Host(O::DbLoadCliffTerrain), 1050),
+    (Load::Rust(super::db_media::ee_gamecpp_db_cliff_load), 1050),
     (Load::Rust(load_civ_powers), 1058),
     (Load::Rust(load_civilizations), 1066),
     (Host(O::DbLoadWeaponToHit), 1082),
@@ -1309,11 +1309,12 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     crate::preload_media::ee_preload_unload_sounds();
     use ee_data::tables::{ee_data_list_clear, EeDataList};
     ee_data_list_clear(EeDataList::Colors);
-    for op in [O::TargetingTableUnload, O::TerrainTableUnload] {
-        h(op, 0, &[]);
-    }
+    h(O::TargetingTableUnload, 0, &[]);
+    super::db_media::ee_gamecpp_db_terrain_unload();
     super::db_media::ee_gamecpp_db_colors_unload();
-    for op in [O::TerrainTypesUnload, O::CliffTerrainUnload, O::UpgradeTableUnload, O::UnitBehaviorUnload] {
+    h(O::TerrainTypesUnload, 0, &[]);
+    super::db_media::ee_gamecpp_db_cliff_unload();
+    for op in [O::UpgradeTableUnload, O::UnitBehaviorUnload] {
         h(op, 0, &[]);
     }
     h(O::StartingResourcesUnload, 0, &[]);

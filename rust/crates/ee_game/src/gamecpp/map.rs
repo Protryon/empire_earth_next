@@ -35,6 +35,7 @@ use crate::app::map_ffi::{
 use crate::app::world_capture::{ee_app_capture_map_checksum, ee_app_capture_slope};
 use crate::sight_capture::ee_app_sight_record;
 
+use super::db_media;
 use super::{cptr, h, hd, hf, hp, pa, position, ptr, Owned, O, P};
 
 /// `kUnitTypeCameraObject` (static_assert'd in EEEffectHost.cpp).
@@ -316,7 +317,7 @@ pub extern "C" fn ee_gamecpp_map_destroy(map: *mut c_void) {
     for x in 0..n {
         for y in 0..n {
             if h(O::MpValidTile, m, &[x as i64, y as i64]) != 0
-                && h(O::MpTerrainExists, 0, &[h(O::MpTextureSetId, m, &[x as i64, y as i64])]) != 0
+                && db_media::terrain_get((h(O::MpTextureSetId, m, &[x as i64, y as i64])) as c_long) != 0
             {
                 h(O::MpTerrainUnload, m, &[h(O::MpTextureSetId, m, &[x as i64, y as i64])]);
             }
@@ -558,7 +559,7 @@ pub extern "C" fn ee_gamecpp_map_load_tile(
         h(O::MpFileReadUlong, file as P, &[ptr(&mut terrain)]);
         h(O::MpFileReadUlong, file as P, &[ptr(&mut model)]);
         let terrain = terrain as c_long;
-        if h(O::MpTerrainExists, 0, &[terrain as i64]) != 0 {
+        if db_media::terrain_get(terrain as c_long) != 0 {
             let set = h(O::MpTerrainTextureSet, 0, &[terrain as i64]) as c_long;
             ee_gamecpp_map_set_tile_terrain(map, x, y, set, true);
         } else {
@@ -601,9 +602,9 @@ pub extern "C" fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
     let set = Owned::new(O::MpColorSetNew, O::MpColorSetDelete);
     let mut water_set: c_ulong = 0;
     let mut id: c_ulong = 0;
-    let terrains = h(O::MpTerrainCount, 0, &[]) as c_ulong;
+    let terrains = db_media::terrains_len();
     for i in 0..terrains {
-        let terrain = hp(O::MpTerrainGet, 0, &[i as i64]);
+        let terrain = db_media::terrain_get(i as c_long);
         if terrain != 0 {
             let textures = hp(O::MpNewTextureSet, terrain, &[]);
             h(O::MpRegisterTextureSet, m, &[pa(textures), ptr(&mut id)]);
@@ -635,13 +636,13 @@ pub extern "C" fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
         h(O::MpRegisterColorSet, m, &[pa(set.0), ptr(&mut id)]);
         super::records::terrain_type(kind).mColorSetID = id as c_long;
     }
-    let count = h(O::MpColorCount, 0, &[]) as c_ulong;
+    let count = db_media::terrain_color_count();
     for c in 0..count {
-        if h(O::MpColorExists, 0, &[c as i64]) != 0 {
+        if db_media::terrain_color_exists(c) {
             h(O::MpColorsPush, colors.0, &[c as i64]);
         }
     }
-    let water = hp(O::MpTerrainGet, 0, &[water_set as i64]);
+    let water = db_media::terrain_get(water_set as c_long);
     let color_set = h(O::MpTypeColorSet, 0, &[(crate::gamecpp::records::terrain(water).mColorType as i64)]);
     let period = crate::gamecpp::records::terrain(water).mWaterAnimationPeriod as i64;
     let level = -(rts(m).mF1955F4 * (crate::gamecpp::records::terrain(water).mWaterDepth as f64 as f32));
@@ -668,14 +669,14 @@ pub extern "C" fn ee_gamecpp_map_save_tile(map: *mut c_void, file: *mut c_void, 
 pub extern "C" fn ee_gamecpp_map_pick_default(map: *mut c_void, default: *mut usize, saved: u8) -> i32 {
     let m = map as P;
     let d = if saved != 0 {
-        if h(O::MpTerrainExists, 0, &[fields(m).mU195650 as c_long as i64]) == 0 {
-            fields(m).mU195650 = h(O::MpDefaultTerrain, 0, &[]) as c_long as c_ulong;
+        if db_media::terrain_get(fields(m).mU195650 as c_long) == 0 {
+            fields(m).mU195650 = db_media::default_terrain() as c_long as c_ulong;
         }
-        hp(O::MpTerrainGet, 0, &[fields(m).mU195650 as c_long as i64])
+        db_media::terrain_get(fields(m).mU195650 as c_long)
     } else {
-        let t = h(O::MpDefaultTerrain, 0, &[]) as c_long;
+        let t = db_media::default_terrain() as c_long;
         if t != -1 {
-            hp(O::MpTerrainGet, 0, &[t as i64])
+            db_media::terrain_get(t)
         } else {
             0
         }
@@ -695,7 +696,7 @@ pub extern "C" fn ee_gamecpp_map_save_terrain_type(
     io: *mut EeUnitsPlayerSaveIo,
 ) -> i32 {
     let m = map as P;
-    let t = hp(O::MpTerrainGet, 0, &[h(O::MpTextureSetId, m, &[x as i64, y as i64])]);
+    let t = db_media::terrain_get((h(O::MpTextureSetId, m, &[x as i64, y as i64])) as c_long);
     let kind = if t != 0 { crate::gamecpp::records::terrain(t).mTerrainType as i64 } else { 0 };
     // SAFETY: the save context's member and the caller's io
     unsafe {
@@ -744,7 +745,7 @@ pub extern "C" fn ee_gamecpp_map_save_finish(map: *mut c_void) -> i32 {
 pub extern "C" fn ee_gamecpp_map_host_terrain(io: *mut EeAppMapIo) {
     // SAFETY: the host's io
     let io = unsafe { &mut *io };
-    let t = hp(O::MpTerrainGet, 0, &[io.a as i64]);
+    let t = db_media::terrain_get(io.a);
     io.a = h(O::MpTerrainTextureSetOf, t, &[]) as c_long;
     io.b = (crate::gamecpp::records::terrain(t).mTerrainType as i64) as c_long;
     io.c = (crate::gamecpp::records::terrain(t).mColorType as i64) as c_long;
@@ -755,8 +756,9 @@ pub extern "C" fn ee_gamecpp_map_host_terrain(io: *mut EeAppMapIo) {
 pub extern "C" fn ee_gamecpp_map_host_cliff(io: *mut EeAppMapIo) {
     // SAFETY: the host's io
     let io = unsafe { &mut *io };
-    io.b = h(O::MpCliffLast, 0, &[io.a as i64]) as c_long;
-    io.a = h(O::MpCliffFirst, 0, &[io.a as i64]) as c_long;
+    let cliff = db_media::cliff_fields(io.a as c_ulong).unwrap_or_default();
+    io.b = cliff.mLastTerrain;
+    io.a = cliff.mFirstTerrain;
 }
 
 /// LOCAL_SEES: the local player sees through the player (itself, or with shared sight between allies).

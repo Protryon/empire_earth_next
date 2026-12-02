@@ -665,9 +665,7 @@ pub enum EeGameCpp {
     DbLoadTechTree,
     DbLoadColorTable,
     DbLoadAIUnitTargeting,
-    DbLoadTerrain,
     DbLoadTerrainType,
-    DbLoadCliffTerrain,
     DbLoadWeaponToHit,
     DbLoadCalamity,
     DbLoadUnitSet,
@@ -710,9 +708,7 @@ pub enum EeGameCpp {
     DatabaseObjectsClear,
     MusicObjectsClear,
     TargetingTableUnload,
-    TerrainTableUnload,
     TerrainTypesUnload,
-    CliffTerrainUnload,
     UpgradeTableUnload,
     UnitBehaviorUnload,
     StartingResourcesUnload,
@@ -1036,10 +1032,6 @@ pub enum EeGameCpp {
     MpDumpTitle,
     MpDumpTileTitle,
     MpDumpNewLine,
-    MpDefaultTerrain,
-    MpTerrainCount,
-    MpTerrainGet,
-    MpTerrainExists,
     MpTerrainTextureSet,
     MpTerrainLoad,
     MpTerrainUnload,
@@ -1056,15 +1048,11 @@ pub enum EeGameCpp {
     MpColorSetClear,
     MpColorSetPush,
     MpRegisterColorSet,
-    MpColorCount,
-    MpColorExists,
     MpColorsNew,
     MpColorsDelete,
     MpColorsPush,
     MpSetWaterState,
     MpSetColorTable,
-    MpCliffFirst,
-    MpCliffLast,
     MpPlaceOnGround,
     MpTileVecClear,
     MpTileVecData,
@@ -1112,18 +1100,6 @@ pub enum EeGameCpp {
     TlEraseImage,
     TlDumpImage,
     TlWriteUlong,
-    CgUnitReference,
-    CgUnitDereference,
-    CgUnitsNew,
-    CgUnitsDelete,
-    CgUnitsCount,
-    CgUnitsAt,
-    CgUnitsInArea,
-    CgCalamityIndex,
-    CgWriteClassId,
-    CgFileReadLong,
-    CgFileWriteLong,
-    CgSetClass,
     FxGeffParam2,
     //
     //
@@ -1137,7 +1113,6 @@ pub enum EeGameCpp {
     PchContagionLoad,
     PchCount,
     PchAt,
-    PchPlaySound,
     PchDeleteAt,
     PchRestoreContagions,
     PchVerifyActive,
@@ -1400,11 +1375,6 @@ pub enum EeGameCpp {
     DtTerrainLock,
     DtTerrainNew,
     DtTerrainDelete,
-    DtTerrainResize,
-    DtTerrainAt,
-    DtTerrainSet,
-    DtDefaultTerrain,
-    DtFirstCliffTerrain,
     DtTerrainFirstTexture,
     DtTerrainTextures,
     DtTerrainPreview,
@@ -1428,11 +1398,6 @@ pub enum EeGameCpp {
     DtCliffDelete,
     DtCliffFields,
     DtCliffCopyName,
-    DtCliffResize,
-    DtCliffCount,
-    DtCliffAt,
-    DtCliffSet,
-    DtCliffClear,
     DtFileReadRecord,
     DtFilePrint,
     DbtFields,
@@ -1464,11 +1429,6 @@ pub enum EeGameCpp {
     DanFields,
     DanNew,
     DanDelete,
-    DanResize,
-    DanCount,
-    DanAt,
-    DanSet,
-    DanClear,
     DanMedia,
     DanSoundCount,
     DanSoundAt,
@@ -1485,8 +1445,6 @@ pub enum EeGameCpp {
     DxMessage,
     DxVerify,
     DxMemoryFile,
-    DxRulesHandle,
-    DxRulesRefresh,
     TbButtonGet,
     PchClearContagion,
     PchNewContagion,
@@ -1500,10 +1458,6 @@ pub enum EeGameCpp {
     DcNew,
     DcDelete,
     DcSetColor,
-    DcResize,
-    DcCount,
-    DcAt,
-    DcSet,
     //
     // ---- round 10, lane C (EECore10OpC's cases)
     // the captures' C++ reads (civ_capture.rs, msg_capture.rs; EECivCapture.cpp, EEMessageCapture.cpp)
@@ -1681,9 +1635,6 @@ pub enum EeGameCpp {
     FwWorldSpeed,
     FwGameClock,
     FwMeshGetZ,
-    MxCliffCount,
-    MxCliffExists,
-    MxFirstCliff,
     MxTileOnLine,
     MxLocationOnLine,
     MxMeshLoad,
@@ -1776,23 +1727,6 @@ pub enum EeGameCpp {
     // ---- round 11, lane C (EECore11OpC's cases)
     C11ScenarioExtension,
     C11MsgNewRecord,
-    C11CalRectLoad,
-    C11CalRectSave,
-    C11CalTargetLoad,
-    C11CalTargetSave,
-    C11CalShakeLoad,
-    C11CalShakeSave,
-    C11CalTargetId,
-    C11CalCasterId,
-    C11CalHandleRead,
-    C11CalHandleWrite,
-    C11CgChecksum,
-    C11CgFunctor,
-    C11CgDump,
-    C11CgText,
-    C11CgUnknown,
-    C11CgRandom,
-    C11CgDistance,
     //
     // ---- round 11, lane E (EECore11OpE's cases)
     //
@@ -1892,6 +1826,36 @@ fn args(a: &[i64], f: &[f32]) -> ([i64; 8], [f32; 8]) {
 }
 
 /// An operation with integer arguments.
+/// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
+pub(crate) fn unit_reference(u: P) {
+    // SAFETY: the callers hand live units
+    unsafe { ee_sim::units::cu_fwd_view::unit_reference(u as u64) }
+}
+
+/// `EEUnit::Dereference()` on a unit (the count down, or its `LastDereference`; were `CgUnitDereference`).
+pub(crate) fn unit_dereference(u: P) {
+    // SAFETY: as `unit_reference`
+    unsafe { ee_sim::units::cu_fwd_view::unit_dereference(u as u64) }
+}
+
+/// `fputs(text, file)` on a C stream of the dumps (were `C11CgText`).
+pub(crate) fn crt_fputs(file: P, text: *const std::ffi::c_char) {
+    extern "C" {
+        fn fputs(text: *const std::ffi::c_char, file: *mut std::ffi::c_void) -> std::ffi::c_int;
+    }
+    // SAFETY: a NUL-terminated text and the caller's open `FILE*`
+    unsafe { fputs(text, file as *mut std::ffi::c_void) };
+}
+
+/// `gPhysics->mRandom.Generate()` (were `C11CgRandom`): the physics' generator at the layout's offset.
+pub(crate) fn physics_random() -> f32 {
+    let at = ee_sim::world::layout::layout().physics_random as usize;
+    // SAFETY: the live physics (the callers run on the physics thread or under the world) and its URandom member
+    unsafe {
+        ee_base::random::ee_urandom_generate((globals::gPhysics as usize + at) as *mut ee_base::random::EeURandom)
+    }
+}
+
 pub fn h(op: O, p: P, a: &[i64]) -> i64 {
     hf(op, p, a, &[])
 }

@@ -242,7 +242,6 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     return 0;
 }
 
-double EECore11OpC5F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEContagionManager.cpp
 double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
@@ -250,8 +249,9 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DkModelHeight: return CX->mPhysicalModel.GetModel()->GetBoundingBox(0).GetHeight();
     case O::DkCameraFocus: return CX->mStats->mCameraFocus;
     case O::EcVelocity: return CX->mVelocity;
-    default: return EECore11OpC5F(inOp, p, a, f);
+    default: ESVERIFY_AT(inOp == EeGameCpp::CxEffectHeight, 1);   // the end of the chain
     }
+    return 0.0;
 }
 
 
@@ -1685,9 +1685,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DbLoadTechTree: return ee_gamecpp_tech_load_file(&gTechTree, &*SPEC);
     case O::DbLoadColorTable: return EEColorTable::Load(SPEC);
     case O::DbLoadAIUnitTargeting: return EEAIUnitTargetingTable::Load(SPEC);
-    case O::DbLoadTerrain: return EETerrainTable::Load(SPEC);
     case O::DbLoadTerrainType: return EETerrainTypeTable::Load(SPEC);
-    case O::DbLoadCliffTerrain: return EECliffTerrainTable::Load(SPEC);
     case O::DbLoadWeaponToHit: return EEToHitTable::Load(SPEC);
     case O::DbLoadCalamity: return ee_gamecpp_calamity_load_classes(EECalamityManager::GetInstance(), SPEC);
     case O::DbLoadUnitSet: return gUnitSetManager.Load(SPEC);
@@ -1721,11 +1719,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::TargetingTableUnload: EEAIUnitTargetingTable::Unload();
         break;
-    case O::TerrainTableUnload: EETerrainTable::Unload();
-        break;
     case O::TerrainTypesUnload: EETerrainTypeTable::Unload();
-        break;
-    case O::CliffTerrainUnload: EECliffTerrainTable::Unload();
         break;
     case O::UpgradeTableUnload: EEUCUpgradeTable::Unload();
         break;

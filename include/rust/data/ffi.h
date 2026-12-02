@@ -122,10 +122,17 @@ bool ee_data_civ_read(const uint8_t *text_ptr,
                       void *ctx,
                       EeDataBytes *err);
 
+/// `EEAnimal::Find`: the last animal type of a unit type, or null (was EETerrainTable.cpp's).
+void *ee_data_animal_find(long unit_type);
+
 EeDataRules *ee_data_rules_new();
 
+/// The game's rules (`EEGetRules().RustRules()`; were EEDataTextFile.cpp's `DxRulesHandle`): made by the first call
+/// (the C++ singleton's construction), alive to the process end (`ee_data_rules_free` leaves them).
+EeDataRules *ee_data_rules_game();
+
 /// # Safety
-/// `rules` must come from `ee_data_rules_new`, once.
+/// `rules` must come from `ee_data_rules_new`, once (the game's rules are left alone).
 void ee_data_rules_free(EeDataRules *rules);
 
 /// Reads the rules documents through the Content; false with a message on the first problem.
@@ -134,11 +141,14 @@ void ee_data_rules_free(EeDataRules *rules);
 /// `rules` and `content` live, `err` writable or null.
 bool ee_data_rules_load(EeDataRules *rules, EeDataContent *content, EeDataBytes *err);
 
-/// Writes the C++ `EEEpochMedia` of an epoch the rules do not hold (`rules::epoch_none`: the defaults, no lists).
+/// The media of an epoch position in the rules' C++ mirror (was EERules.cpp's `EERules::Epoch`): past the list the
+/// last epoch's, before it the first; with no epochs an epoch the rules do not hold (`rules::epoch_none`: the
+/// defaults, no lists).
 ///
 /// # Safety
-/// `out` an `EEEpochMedia`.
-void ee_data_rules_epoch_none(void *out);
+/// `data` an `EERulesData` written by `ee_data_rules_mirror` (its lists live).
+const void *ee_data_rules_epoch(const void *data,
+                                long epoch);
 
 /// Writes the C++ `EERulesData` (rules_gen.rs's record, which cbindgen emits: the one layout) of the rules in place:
 /// its lists and texts point into storage the rules own until the next call.
@@ -170,11 +180,6 @@ void ee_data_rules_set_music_from_flags(EeDataRules *rules,
 /// `rules` live.
 long ee_data_rules_ai_level(const EeDataRules *rules,
                             unsigned long difficulty);
-
-/// `EERules::Epoch`'s entry: an epoch position's index in a list of `count` epochs (before the list the first, past
-/// it the last; `count` > 0).
-size_t ee_data_rules_epoch_index(long epoch,
-                                 size_t count);
 
 /// The binary load's songs: every row of a dbmusic.dat file's per-epoch flags (the gate's and tools' path).
 ///

@@ -711,7 +711,7 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
             }
         }
         if error == 0 {
-            h(O::PchPlaySound, calamity, &[]);
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_play_sound(calamity as *mut std::ffi::c_void);
         } else {
             h(O::PchDeleteAt, helper, &[i]);
         }

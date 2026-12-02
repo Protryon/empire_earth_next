@@ -44,8 +44,6 @@
 // definition order, then the inline COMDATs first used here: EEPlayer::IsAlliedWith 0x11c10d, vector<GEColor>::
 // push_back, the region tables, the FSPersistent thunks, the database tables' inline statics, EETile's ctor).
 // Unit flags: the exe's module set.
-extern long gDefaultTerrain;                // 0x4e86d0 (EETerrainTable.cpp)
-extern long gFirstCliffTerrain;             // 0x4e86e8 (EETerrainTable.cpp)
 extern bool gSightUpdatesEnabled;           // 0x4c76ec (EEUserInterface.cpp; provisional name)
 
 // unit-local constants (.rdata next to EEMap's vtables)
@@ -99,7 +97,7 @@ static_assert(offsetof(EEMapSaveContext, mDefault) == 2 * sizeof(void*) + 2 * si
 
 // The C++ calls and members of the map's bodies in Rust (gamecpp map.rs; EeGameCpp's lane B section, after
 // EEEffectHost.cpp's EECore9OpB): one statement each
-int64_t EECore9OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
+int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
@@ -139,14 +137,10 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpDumpNewLine: fprintf((FILE*)p, "\n");
         break;
     // the terrain tables
-    case O::MpDefaultTerrain: return gDefaultTerrain;
-    case O::MpTerrainCount: return (int64_t)EETerrainTable::sTable.size();
-    case O::MpTerrainGet: return P64(EETerrainTable::Get((long)a[0]));
-    case O::MpTerrainExists: return EETerrainTable::Get((long)a[0]) != NULL;
     case O::MpTerrainTextureSet: return EETerrainTable::Get((long)a[0])->mTextureSetID;
-    case O::MpTerrainLoad: EETerrainTable::Get((long)a[0])->Load(M->mTerrainMesh);
+    case O::MpTerrainLoad: ee_gamecpp_db_terrain_mesh(EETerrainTable::Get((long)a[0]), &M->mTerrainMesh, true);
         break;
-    case O::MpTerrainUnload: EETerrainTable::Get((long)a[0])->Unload(M->mTerrainMesh);
+    case O::MpTerrainUnload: ee_gamecpp_db_terrain_mesh(EETerrainTable::Get((long)a[0]), &M->mTerrainMesh, false);
         break;
     case O::MpTerrainTextureSetOf: return ((EETerrainTable*)p)->mTextureSetID;
     case O::MpTerrainAttach: ee_gamecpp_db_terrain_attach(((EETerrainTable*)p), (GETextureSet*)a[0]);
@@ -166,8 +160,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpColorSetPush: ((std::vector<unsigned long>*)p)->push_back((unsigned long)a[0]);
         break;
     case O::MpRegisterColorSet: return M->mTerrainMesh.RegisterColorSet(*(std::vector<unsigned long>*)a[0], *(unsigned long*)a[1]);
-    case O::MpColorCount: return EETerrainColorTable::GetCount();
-    case O::MpColorExists: return EETerrainColorTable::Get((unsigned long)a[0]) != NULL;
     case O::MpColorsNew: return P64(new std::vector<GEColor>);
     case O::MpColorsDelete: delete (std::vector<GEColor>*)p;
         break;
@@ -177,8 +169,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MpSetColorTable: M->mTerrainMesh.SetColorTable(*(std::vector<GEColor>*)a[0]);
         break;
-    case O::MpCliffFirst: return EETerrainTable::sCliffTable[a[0]]->mFirstTerrain;
-    case O::MpCliffLast: return EETerrainTable::sCliffTable[a[0]]->mLastTerrain;
     // the units, the players, the mini map
     case O::MpPlaceOnGround: ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, (EEComplexUnit*)p, 0, 0, 0, MPPT(0).GetX(), MPPT(0).GetY(), MPPT(0).GetZ(), NULL, NULL);
         break;
@@ -196,15 +186,12 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MpLineSolveForZ: return ((GE3DLine*)a[0])->SolveForZ(f[0], *(float*)a[1], MPPT(2));
     // round 11, lane A (gamecpp map_more.rs)
-    case O::MxCliffCount: return EETerrainTable::GetNumCliffTerrains();
-    case O::MxCliffExists: return EETerrainTable::sCliffTable[(unsigned long)a[0]] != NULL;
-    case O::MxFirstCliff: return gFirstCliffTerrain;
     case O::MxTileOnLine: return P64(M->GetTileOnLine(*(const GE3DLine*)a[0], *(long*)a[1], *(long*)a[2], a[3] != 0));
     case O::MxLocationOnLine: return P64(M->GetLocationOnLine(*(const GE3DLine*)a[0], *(GE3DPoint*)a[1], a[2] != 0));
     case O::MxMeshLoad: return M->mTerrainMesh.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::MxMeshSave: return M->mTerrainMesh.Save(*(FSFile*)a[0]);
     case O::MxSpaceTile: return M->mTerrainMesh.GetIsSpaceTile((long)a[0], (long)a[1]);
-    case O::MxTerrainLoadInto: ((EETerrainTable*)p)->Load(((EEMap*)a[0])->mTerrainMesh);
+    case O::MxTerrainLoadInto: ee_gamecpp_db_terrain_mesh((EETerrainTable*)p, &((EEMap*)a[0])->mTerrainMesh, true);
         break;
     case O::MxPrimitive: return ee_units_save_primitive((FSFile*)p, (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
     case O::MmTail: return P64(&MM->mL12174);
@@ -256,7 +243,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::TlDumpImage: fprintf((FILE*)p, "Doppelganger %ld has unit id of %ld\n", (unsigned long)a[0], (unsigned long)a[1]);
         break;
     case O::TlWriteUlong: return ((FSFile*)p)->Write((unsigned long)a[0]);
-    default: return EECore9OpB5(inOp, p, a, f);
+    default: return EEPWorldOp(inOp, p, a, f);
     }
     return 0;
 }

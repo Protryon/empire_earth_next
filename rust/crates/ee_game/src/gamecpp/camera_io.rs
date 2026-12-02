@@ -270,10 +270,10 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             set_unit(io.slot, io.id);
         }
         EE_APP_CAMERA_OP_REFERENCE => {
-            h(O::CgUnitReference, unit, &[]);
+            crate::gamecpp::unit_reference(unit);
         }
         EE_APP_CAMERA_OP_DEREFERENCE => {
-            h(O::CgUnitDereference, unit, &[]);
+            crate::gamecpp::unit_dereference(unit);
         }
         EE_APP_CAMERA_OP_UNIT_STATE => {
             io.id = if unit == 0 {

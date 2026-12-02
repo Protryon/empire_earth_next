@@ -918,7 +918,7 @@ uint64_t EEWorldOp(void* inContext, int32_t inCode, uint64_t inObject, uint64_t 
     case EE_COMBAT_W_HELP_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, EEQueryComplex(inObject), EEQueryContextOf(inContext)->mHelpGoal->GetStartAction(), 0, 0); return 0;
     case EE_COMBAT_W_SHOT_EFFECT_AT: gWorld.GetEffectManager()->CreateEffect(EEQueryComplex(inObject), static_cast<const GE3DPoint&>(EEQueryContextOf(inContext)->mPoint), EEQueryContextOf(inContext)->mClass->mShotEffect, NULL, 0); return 0;
     // damage.rs (R5b.2, tenth round): ApplyHit, ApplyAreaDamage, ComputeDamage
-    case EE_COMBAT_W_DI_ATTACK_FACTOR: return UFloatBits(gToHitTable.GetAttackFactor((long)(*ioArgs)[0], EEQueryUnit(inOther)->mUnitClass, EEQueryComplex(inObject)->mPlayer->GetPlayerID(), EEQueryUnit(inOther)->mPlayer->GetPlayerID()));
+    case EE_COMBAT_W_DI_ATTACK_FACTOR: return UFloatBits(ee_combat_attack_factor_of((long)(*ioArgs)[0], (uint64_t)(uintptr_t)EEQueryUnit(inOther)->mUnitClass, EEQueryComplex(inObject)->mPlayer->GetPlayerID(), EEQueryUnit(inOther)->mPlayer->GetPlayerID()));
     case EE_COMBAT_W_DI_WEAPON_FACTOR: return UFloatBits(gWeaponToHitFactors[EEQueryUnit(inOther)->mUnitClass->mWeapon][(*ioArgs)[0]]);
     case EE_COMBAT_W_RULE_FANATIC_FACTOR: return UFloatBits(EERuleFloat(EEGetRules().mCombat.mFanaticFactor));
     case EE_COMBAT_W_ELEVATION: return UFloatBits(ee_units_uc_rest_f(EE_UNITS_UC_DO_R_ELEVATION_FACTOR, (EEQueryContextOf(inContext)->mClass), (EEQueryComplex(inObject)), EEUnitClass::H((EEQueryComplex(inOther))), 0.0f, 0.0f, 0.0f));
@@ -969,7 +969,7 @@ bool EEComplexUnit::CanAttackClass(EEUnitClass* inClass)
     long theTarget;
     unsigned long theAttacker;
     return this->mStats->mAttack > 0.0f && (theTarget = this->mUnitClass->mAmmoType, theAttacker = inClass->mFamily, inClass->CanBeAttacked())
-           && EEDamageFactor(theAttacker, theTarget) > 0.0f;
+           && ee_combat_damage_factor((int32_t)theAttacker, (int32_t)theTarget) > 0.0f;
 }
 
 // ---- was RTSUnit.cpp (RTSUnit folded into EEUnit, units round 19): C:\EEX\RTS Engine\Units\RTSUnit.cpp (__FILE__

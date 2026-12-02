@@ -181,7 +181,7 @@ fn is_none32(id: c_ulong) -> bool {
 /// A file's text (the out-of-sync dumps).
 fn puts(file: P, text: &str) {
     let t = CString::new(text).expect("no NUL");
-    h(O::C11CgText, file, &[t.as_ptr() as usize as i64]);
+    crate::gamecpp::crt_fputs(file, t.as_ptr());
 }
 
 // ---- EECalamity
@@ -398,7 +398,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, i
     }
     *slot(c) = u as *mut _;
     if u != 0 {
-        h(O::CgUnitReference, u, &[]);
+        crate::gamecpp::unit_reference(u);
         let id = rts(u).mUnitID;
         if is_target {
             cal(c).mTargetUnitID = id;
@@ -1354,8 +1354,8 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_random_location(
     let mut o = Ge3DPoint::new(o[0], o[1], o[2]);
     let mut tile;
     loop {
-        let angle = hd(O::C11CgRandom, 0, &[], &[]) * 6.2831855 - 3.1415927;
-        let fraction = hd(O::C11CgRandom, 0, &[], &[]);
+        let angle = crate::gamecpp::physics_random() * 6.2831855 - 3.1415927;
+        let fraction = crate::gamecpp::physics_random();
         let cos = um_cos(angle);
         let sin = um_cos(1.5707964 - angle);
         let f = *klass(kl);

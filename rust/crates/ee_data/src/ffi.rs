@@ -10,6 +10,7 @@ use crate::rules::{self, Rules};
 use crate::spec::{find_table, table};
 use crate::text::{self, Failure};
 use std::ffi::{c_char, c_void, CStr};
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// A byte buffer owned by Rust; free it with `ee_data_bytes_free`.
 #[repr(C)]
@@ -314,6 +315,18 @@ pub unsafe extern "C" fn ee_data_civ_read(
     }
 }
 
+/// `EEAnimal::Find`: the last animal type of a unit type, or null (was EETerrainTable.cpp's).
+#[no_mangle]
+pub extern "C" fn ee_data_animal_find(unit_type: std::ffi::c_long) -> *mut c_void {
+    let t = crate::db_tables::animals();
+    (0..t.len())
+        .rev()
+        .map(|i| t.at(i))
+        // SAFETY: a listed animal's record (EEAnimal's base at offset 0)
+        .find(|&a| !a.is_null() && unsafe { (*(a as *const crate::tables::EeDataAnimalFields)).mUnitType } == unit_type)
+        .unwrap_or(std::ptr::null_mut())
+}
+
 // ------------------------------------------------------------------------------------------------ rules
 
 /// The rules (ee/EERules.h, its `mRust`). Every field starts at its default.
@@ -335,11 +348,51 @@ pub extern "C" fn ee_data_rules_new() -> *mut EeDataRules {
     Box::into_raw(Box::new(EeDataRules { rules: Rules::default(), mirror: rules::MirrorStore::default() }))
 }
 
+/// The game's rules (`EEGetRules()`'s): made by the first call, never freed.
+static GAME_RULES: AtomicPtr<EeDataRules> = AtomicPtr::new(std::ptr::null_mut());
+/// Their C++ mirror (`EEGetRules()` itself: the first `ee_data_rules_mirror` of the game's rules registers it).
+static GAME_MIRROR: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+/// The game's rules (`EEGetRules().RustRules()`; were EEDataTextFile.cpp's `DxRulesHandle`): made by the first call
+/// (the C++ singleton's construction), alive to the process end (`ee_data_rules_free` leaves them).
+#[no_mangle]
+pub extern "C" fn ee_data_rules_game() -> *mut EeDataRules {
+    let p = GAME_RULES.load(Ordering::Acquire);
+    if !p.is_null() {
+        return p;
+    }
+    let new = ee_data_rules_new();
+    match GAME_RULES.compare_exchange(std::ptr::null_mut(), new, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => new,
+        Err(old) => {
+            // SAFETY: the one just made, never shared
+            unsafe { drop(Box::from_raw(new)) };
+            old
+        }
+    }
+}
+
+/// The game's rules as their last load left them.
+pub fn game_rules() -> &'static Rules {
+    // SAFETY: the game's rules live to the process end; written only by the database load
+    unsafe { (*ee_data_rules_game()).rules() }
+}
+
+/// `EEGetRules().Refresh()` (was EEDataTextFile.cpp's `DxRulesRefresh`): the game's rules written into their C++
+/// mirror again (none registered yet: nothing).
+pub fn game_rules_refresh() {
+    let out = GAME_MIRROR.load(Ordering::Acquire);
+    if !out.is_null() {
+        // SAFETY: the registered mirror is the C++ singleton (static storage)
+        unsafe { ee_data_rules_mirror(ee_data_rules_game(), out) };
+    }
+}
+
 /// # Safety
-/// `rules` must come from `ee_data_rules_new`, once.
+/// `rules` must come from `ee_data_rules_new`, once (the game's rules are left alone).
 #[no_mangle]
 pub unsafe extern "C" fn ee_data_rules_free(rules: *mut EeDataRules) {
-    if !rules.is_null() {
+    if !rules.is_null() && rules != GAME_RULES.load(Ordering::Acquire) {
         drop(Box::from_raw(rules));
     }
 }
@@ -363,13 +416,24 @@ pub unsafe extern "C" fn ee_data_rules_load(
     }
 }
 
-/// Writes the C++ `EEEpochMedia` of an epoch the rules do not hold (`rules::epoch_none`: the defaults, no lists).
+/// The media of an epoch position in the rules' C++ mirror (was EERules.cpp's `EERules::Epoch`): past the list the
+/// last epoch's, before it the first; with no epochs an epoch the rules do not hold (`rules::epoch_none`: the
+/// defaults, no lists).
 ///
 /// # Safety
-/// `out` an `EEEpochMedia`.
+/// `data` an `EERulesData` written by `ee_data_rules_mirror` (its lists live).
 #[no_mangle]
-pub unsafe extern "C" fn ee_data_rules_epoch_none(out: *mut c_void) {
-    std::ptr::write(out as *mut rules_gen::EEEpochMedia, rules::epoch_none());
+pub unsafe extern "C" fn ee_data_rules_epoch(data: *const c_void, epoch: std::ffi::c_long) -> *const c_void {
+    struct NoEpoch(rules_gen::EEEpochMedia);
+    // SAFETY: the defaults hold no list (null pointers) and are never written
+    unsafe impl Sync for NoEpoch {}
+    unsafe impl Send for NoEpoch {}
+    static NONE: std::sync::OnceLock<NoEpoch> = std::sync::OnceLock::new();
+    let list = &(*(data as *const rules_gen::EERulesData)).mEpochs;
+    if list.size == 0 || list.data.is_null() {
+        return &NONE.get_or_init(|| NoEpoch(rules::epoch_none())).0 as *const rules_gen::EEEpochMedia as *const c_void;
+    }
+    list.data.add(epoch_index(epoch, list.size)) as *const c_void
 }
 
 /// Writes the C++ `EERulesData` (rules_gen.rs's record, which cbindgen emits: the one layout) of the rules in place:
@@ -379,6 +443,9 @@ pub unsafe extern "C" fn ee_data_rules_epoch_none(out: *mut c_void) {
 /// `rules` live, `out` an `EERulesData` (no list or text of it read across the call).
 #[no_mangle]
 pub unsafe extern "C" fn ee_data_rules_mirror(rules: *mut EeDataRules, out: *mut c_void) {
+    if rules == GAME_RULES.load(Ordering::Acquire) {
+        GAME_MIRROR.store(out, Ordering::Release);
+    }
     let mut store = rules::MirrorStore::default();
     let data = (*rules).rules.mirror(&mut store);
     std::ptr::write(out as *mut rules_gen::EERulesData, data);
@@ -426,10 +493,8 @@ pub unsafe extern "C" fn ee_data_rules_ai_level(
     }
 }
 
-/// `EERules::Epoch`'s entry: an epoch position's index in a list of `count` epochs (before the list the first, past
-/// it the last; `count` > 0).
-#[no_mangle]
-pub extern "C" fn ee_data_rules_epoch_index(epoch: std::ffi::c_long, count: usize) -> usize {
+/// An epoch position clamped to a list of `count` epochs.
+fn epoch_index(epoch: std::ffi::c_long, count: usize) -> usize {
     let k = if epoch < 0 { 0 } else { epoch as usize };
     k.min(count.saturating_sub(1))
 }
@@ -665,10 +730,11 @@ mod tests {
             assert!(take(&mut out).starts_with(b"\"rules.combat\":{\"minimum_damage\":2,"));
             let mut data = std::mem::MaybeUninit::<rules_gen::EERulesData>::uninit();
             ee_data_rules_mirror(r, data.as_mut_ptr() as *mut c_void);
-            assert_eq!(data.assume_init().mCombat.mMinimumDamage, 2);
-            let mut none = std::mem::MaybeUninit::<rules_gen::EEEpochMedia>::uninit();
-            ee_data_rules_epoch_none(none.as_mut_ptr() as *mut c_void);
-            assert_eq!(none.assume_init().mRemovalSound, 374);
+            let mut empty = data.assume_init();
+            assert_eq!(empty.mCombat.mMinimumDamage, 2);
+            empty.mEpochs = rules::RuleListC::empty();
+            let none = ee_data_rules_epoch(&empty as *const _ as *const c_void, 3) as *const rules_gen::EEEpochMedia;
+            assert_eq!((*none).mRemovalSound, 374);
             let flags = [true; 14];
             ee_data_rules_set_music_from_flags(r, 3, flags.as_ptr(), flags.len());
             ee_data_rules_free(r);
@@ -693,8 +759,8 @@ mod tests {
 
     #[test]
     fn an_epoch_position_is_clamped_to_the_list() {
-        assert_eq!([-3, 0, 4, 14, 15, 99].map(|e| ee_data_rules_epoch_index(e, 15)), [0, 0, 4, 14, 14, 14]);
-        assert_eq!(ee_data_rules_epoch_index(2, 1), 0);
+        assert_eq!([-3, 0, 4, 14, 15, 99].map(|e| epoch_index(e, 15)), [0, 0, 4, 14, 14, 14]);
+        assert_eq!(epoch_index(2, 1), 0);
     }
 
     #[test]

@@ -799,7 +799,7 @@ fn end_game(p: P, victory: bool) {
 /// One line of the out-of-synch dump.
 fn put(file: P, line: &str) {
     let text = cstr(line);
-    gc::h(gc::O::C11CgText, file, &[sa(&text)]);
+    gc::crt_fputs(file, text.as_ptr() as *const std::ffi::c_char);
 }
 
 /// `GetOutOfSynchChecksum`'s dump to "OOS <date>.log".
