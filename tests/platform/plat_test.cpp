@@ -566,10 +566,11 @@ static void WriteText(const char* inPath, const char* inText)
 static void TestConfig(const std::string& inPath)
 {
     Section("config");
-    // a hand-written file, read on first use: comments, quotes, CR LF, blank lines, other indents
+    // a hand-written file, read on first use: comments, quotes, CR LF, blank lines, other indents (YAML 1.2: `true`,
+    // not `yes`; a text holding ": " quoted)
     WriteText(inPath.c_str(), "\xef\xbb\xbf# settings\r\n---\r\nhand:   # a block\r\n    a: 1  # one\r\n\r\n"
-                              "    b: 'it''s # here'\r\n    inner:\r\n        c: \"x\\ty\\x41\"\r\n    d: yes\r\n"
-                              "    url: http://x#y\r\n    e: ~\r\nother: plain text: no\r\n");
+                              "    b: 'it''s # here'\r\n    inner:\r\n        c: \"x\\ty\\x41\"\r\n    d: true\r\n"
+                              "    url: http://x#y\r\n    e: ~\r\nother: \"plain text: no\"\r\n");
     char thePath[512];
     CHECK(PlatConfigGetPath(thePath, sizeof(thePath)) && inPath == thePath);   // EE_CONFIG names the file
     int32_t theValue = 0;
@@ -611,15 +612,15 @@ static void TestConfig(const std::string& inPath)
     std::string theText = ReadText(inPath.c_str());
     const char* theHeader = "# Empire Earth AoC settings. The game rewrites this file whenever a setting changes (comments"
                             " are not kept).\n";
-    CHECK(theText == std::string(theHeader) + "display:\n  resolution:\n    width: 1024\n  negative: -7\n\n"
+    CHECK(theText == std::string(theHeader) + "%YAML 1.2\n---\ndisplay:\n  resolution:\n    width: 1024\n  negative: -7\n"
                      "player:\n  path: C:\\Games\\Empire Earth \"AoC\"\n  blank: \" padded\\t\"\n  empty: \"\"\n"
-                     "  number: \"12\"\n  name: Unknown\n\naudio:\n  music: true\ntop: 3\n");
+                     "  number: \"12\"\n  name: Unknown\naudio:\n  music: true\ntop: 3\n");
     CHECK(PlatConfigDelete("display", "negative"));
     CHECK(!PlatConfigDelete("display", "negative"));
     CHECK(PlatConfigDelete("player", NULL));
     CHECK(PlatConfigDelete("audio", "music"));   // an empty block is not written
     CHECK(!PlatConfigGetString("player", "blank", theBuffer, sizeof(theBuffer)));
-    CHECK(ReadText(inPath.c_str()) == std::string(theHeader) + "display:\n  resolution:\n    width: 1024\ntop: 3\n");
+    CHECK(ReadText(inPath.c_str()) == std::string(theHeader) + "%YAML 1.2\n---\ndisplay:\n  resolution:\n    width: 1024\ntop: 3\n");
     remove(inPath.c_str());
 }
 
