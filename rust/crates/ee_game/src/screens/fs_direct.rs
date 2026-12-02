@@ -223,6 +223,14 @@ fn path_slot(slot: S, count: usize, index: usize) -> usize {
     }
 }
 
+/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[index]->Dereference()`.
+pub(crate) fn cem_path_dereference(index: u32) {
+    crate::screens::obj_direct::ref_release(path_slot(S::kScratchCampaignEditorPaths, 2, index as usize));
+}
+/// `EEScratch<FSPath*>(kScratchTextPath)->Dereference()`.
+pub(crate) fn tt_cf_path_dereference() {
+    crate::screens::obj_direct::ref_release(path_slot(S::kScratchTextPath, 1, 0));
+}
 /// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[index]->AddDirectory(EEScratch<FSFileSpec>(kScratchCampaignEditorDirectory), true)`.
 pub(crate) fn cem_path_add(index: u32) {
     let path = path_slot(S::kScratchCampaignEditorPaths, 2, index as usize);
