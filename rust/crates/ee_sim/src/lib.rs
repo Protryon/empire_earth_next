@@ -23,6 +23,8 @@ pub mod game_ids;
 pub mod message_ids;
 /// The crate ee_netmsg before the restructure.
 pub mod netmsg;
+/// Orders the simulation may rely on: only what std documents (MODERNIZATION_PLAN G14).
+pub mod order;
 /// The records C++ classes derive from or embed (include/rust/sim/records.h, declaring no function).
 pub mod records;
 /// The crate ee_rmap before the restructure.
@@ -31,7 +33,11 @@ pub mod rmap;
 pub mod rmap_ids;
 /// The save versions' predicates (EESaveHas*), under their C++ names.
 pub mod save_versions;
+// G14 (docs/MODERNIZATION_PLAN.md, clippy.toml): the units and scenario modules are being rewritten by the port
+// lanes; their uses (units/boarding.rs `sort_unstable` of ids, units/step.rs `partial_cmp`, scenario/lists.rs
+// `binary_search_by_key` on unique ids) move to crate::order when those lanes are done
 /// The crate ee_scenario before the restructure.
+#[allow(clippy::disallowed_methods, clippy::disallowed_types)]
 pub mod scenario;
 /// The crate ee_tech before the restructure.
 pub mod tech;
@@ -41,7 +47,9 @@ pub mod tech_consts;
 pub mod tech_tree_ids;
 /// The units' named constants (unit types, categories, families, class flags, action and trigger ids) for the C++ headers.
 pub mod unit_ids;
+// G14: as scenario's
 /// The crate ee_units before the restructure.
+#[allow(clippy::disallowed_methods, clippy::disallowed_types)]
 pub mod units;
 /// The world's objects as Rust reads them in place: the records, the layout, the views (the world views' lane).
 pub mod world;

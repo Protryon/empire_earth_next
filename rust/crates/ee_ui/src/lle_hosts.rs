@@ -162,20 +162,20 @@ unsafe fn combo_query(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f:
 unsafe fn combo_act(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
     use crate::comboobj::EeUiComboAct as A;
     let shim = match a {
-        x if x == A::ListChangeSelection as isize => V(ee_uicpp_combo_a_list_change_selection),
-        x if x == A::ListInsertLine as isize => V(ee_uicpp_combo_a_list_insert_line),
-        x if x == A::ListDeleteLine as isize => V(ee_uicpp_combo_a_list_delete_line),
-        x if x == A::ListDeleteAll as isize => V(ee_uicpp_combo_a_list_delete_all),
+        x if x == A::ListChangeSelection as isize => X(chains::combo_a_list_change_selection),
+        x if x == A::ListInsertLine as isize => X(chains::combo_a_list_insert_line),
+        x if x == A::ListDeleteLine as isize => X(chains::combo_a_list_delete_line),
+        x if x == A::ListDeleteAll as isize => X(chains::combo_a_list_delete_all),
         x if x == A::ListChangeWidth as isize => X(chains::combo_a_list_change_width),
-        x if x == A::PartMouseDown as isize => R(ee_uicpp_combo_a_part_mouse_down),
-        x if x == A::PartMouseUp as isize => R(ee_uicpp_combo_a_part_mouse_up),
-        x if x == A::PartMouseMove as isize => R(ee_uicpp_combo_a_part_mouse_move),
+        x if x == A::PartMouseDown as isize => X(chains::combo_a_part_mouse_down),
+        x if x == A::PartMouseUp as isize => X(chains::combo_a_part_mouse_up),
+        x if x == A::PartMouseMove as isize => X(chains::combo_a_part_mouse_move),
         x if x == A::ListWheel as isize => X(chains::combo_a_list_wheel),
-        x if x == A::PartUpdateKeyboard as isize => R(ee_uicpp_combo_a_part_update_keyboard),
-        x if x == A::PartTranslatedKey as isize => R(ee_uicpp_combo_a_part_translated_key),
+        x if x == A::PartUpdateKeyboard as isize => X(chains::combo_a_part_update_keyboard),
+        x if x == A::PartTranslatedKey as isize => X(chains::combo_a_part_translated_key),
         x if x == A::PartSetRectangle as isize => X(chains::combo_a_part_set_rectangle),
-        x if x == A::PartSetLocation as isize => V(ee_uicpp_combo_a_part_set_location),
-        x if x == A::PartCopyData as isize => R(ee_uicpp_combo_a_part_copy_data),
+        x if x == A::PartSetLocation as isize => X(chains::combo_a_part_set_location),
+        x if x == A::PartCopyData as isize => X(chains::combo_a_part_copy_data),
         x if x == A::BaseCopyData as isize => X(chains::combo_a_base_copy_data),
         x if x == A::SetPopup as isize => X(chains::combo_a_set_popup),
         x if x == A::SetDirty as isize => X(chains::combo_a_set_dirty),
@@ -205,8 +205,8 @@ fn combo_query_shim(q: isize) -> Option<ComboShim> {
     match q {
         x if x == Q::RectOf as isize => X(chains::combo_q_rect_of),
         x if x == Q::TextBoxBorder as isize => X(chains::combo_q_text_box_border),
-        x if x == Q::LineCount as isize => R(ee_uicpp_combo_q_line_count),
-        x if x == Q::Line as isize => R(ee_uicpp_combo_q_line),
+        x if x == Q::LineCount as isize => X(chains::combo_q_line_count),
+        x if x == Q::Line as isize => X(chains::combo_q_line),
         x if x == Q::LineHeight as isize => X(chains::combo_q_line_height),
         x if x == Q::ListBorder as isize => X(chains::combo_q_list_border),
         x if x == Q::ListScrollBarCaptured as isize => X(chains::combo_q_list_scroll_bar_captured),
@@ -219,12 +219,11 @@ fn combo_query_shim(q: isize) -> Option<ComboShim> {
     }
 }
 
-/// A combo box shim: a number's or a void one.
+/// A combo box shim: a C++ number's or a Rust op.
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[derive(Clone, Copy)]
 enum ComboShim {
     R(unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize),
-    V(unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32)),
     /// A Rust op of [`chains`].
     X(unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize),
 }
@@ -239,12 +238,6 @@ fn X(f: unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize) -
 #[allow(non_snake_case)]
 fn R(f: unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize) -> Option<ComboShim> {
     Some(ComboShim::R(f))
-}
-
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[allow(non_snake_case)]
-fn V(f: unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32)) -> Option<ComboShim> {
-    Some(ComboShim::V(f))
 }
 
 /// Calls the shim (0 for none or a void one).
@@ -266,10 +259,6 @@ unsafe fn combo_shim(
         match s {
             Some(ComboShim::R(r)) => r(o, a, b, c, d, f),
             Some(ComboShim::X(x)) => x(o, a, b, c, d, f),
-            Some(ComboShim::V(v)) => {
-                v(o, a, b, c, d, f);
-                0
-            }
             None => 0,
         }
     }
@@ -588,7 +577,7 @@ pub unsafe extern "C" fn ee_ui_status_bar_host(
     f: *mut f32,
 ) -> isize {
     // SAFETY: the contract
-    unsafe { chain(&[base, media, status], o, op, a, b, c, d, f) }
+    unsafe { chain(&[base, media], o, op, a, b, c, d, f) }
 }
 
 /// UITextLabel's host.
@@ -874,7 +863,7 @@ unsafe fn hotkey_get_entity(key: isize, entity: *mut *mut c_void) -> isize {
 /// classes' only member, `URust`), so the C++ that draws them or calls their members reads them as its classes. Each
 /// is freed by the op that pairs with its maker, never by a C++ `delete`.
 #[cfg(not(any(test, feature = "no_cpp")))]
-pub(crate) mod ge {
+pub mod ge {
     use core::ffi::c_void;
 
     use ee_render::ge::game_hosts::{ee_ge_game_prim_new, ee_ge_game_prim_new_line, ee_ge_game_text_new};
@@ -904,12 +893,12 @@ pub(crate) mod ge {
         }
     }
     /// `new GERhombus`.
-    pub(crate) fn rhombus_new() -> usize {
+    pub fn rhombus_new() -> usize {
         // SAFETY: the game's vertex host; the shell lives until rhombus_delete
         make(|o| unsafe { ee_ge_game_prim_new(o, EeGePrimKind::Rhombus) }) as usize
     }
     /// `new GELine`.
-    pub(crate) fn line_new() -> usize {
+    pub fn line_new() -> usize {
         // SAFETY: as rhombus_new's
         make(|o| unsafe { ee_ge_game_prim_new(o, EeGePrimKind::Line) }) as usize
     }
@@ -932,9 +921,22 @@ pub(crate) mod ge {
     ///
     /// # Safety
     /// As [`free`]'s.
-    pub(crate) unsafe fn prim_delete(p: usize) {
+    pub unsafe fn prim_delete(p: usize) {
         // SAFETY: the contract
         unsafe { free::<EeGePrim>(p as isize, ee_ge_prim_destroy) }
+    }
+    /// `new GEText(font)`.
+    pub fn text_new(font: *mut c_void) -> usize {
+        // SAFETY: the game's text host; the shell lives until text_free
+        make(|o| unsafe { ee_ge_game_text_new(o, font) }) as usize
+    }
+    /// `delete` of a text.
+    ///
+    /// # Safety
+    /// As [`free`]'s.
+    pub unsafe fn text_free(p: usize) {
+        // SAFETY: the contract
+        unsafe { free::<EeGeText>(p as isize, ee_ge_text_destroy) }
     }
     macro_rules! ops {
         ($( $(#[$m:meta])* $name:ident => |$a:ident| $x:expr; )*) => {$(
@@ -965,6 +967,23 @@ pub(crate) mod ge {
         /// `delete` of a text `a`.
         text_delete => |a| { free::<EeGeText>(a, ee_ge_text_destroy); 0 };
     }
+}
+
+/// The GE shells the game's records hold (ee_game: the mini map's lines): [`ge`]'s, none without the C++ game.
+pub mod ge_game {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    pub use super::ge::{line_new, prim_delete};
+    /// No line without the C++ game.
+    #[cfg(any(test, feature = "no_cpp"))]
+    pub fn line_new() -> usize {
+        0
+    }
+    /// Nothing to free without the C++ game.
+    ///
+    /// # Safety
+    /// None (the game's contract: `p` a shell [`line_new`] made).
+    #[cfg(any(test, feature = "no_cpp"))]
+    pub unsafe fn prim_delete(_p: usize) {}
 }
 
 /// The input system's devices and entities (ee_base's: `gISKeyboard`, `gISMouse`, `ISEntity`), which the toolkit's
@@ -1145,15 +1164,11 @@ pub unsafe extern "C" fn ee_ui_bg_table_host(
 /// A shim answering a number.
 #[cfg(not(any(test, feature = "no_cpp")))]
 type Shim = unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize;
-/// A shim answering nothing.
-#[cfg(not(any(test, feature = "no_cpp")))]
-type VoidShim = unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32);
 
-/// A table setter: a C++ shim, or a Rust op of [`chains`] (LLE/UI round 2 pass 2).
+/// A table setter: a Rust op of [`chains`] (LLE/UI round 2 pass 2; the C++ shims Rust since LLE/UI round 11).
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[derive(Clone, Copy)]
 enum SetFn {
-    C(VoidShim),
     R(unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize),
 }
 
@@ -1183,25 +1198,25 @@ const MAKE: [Shim; 18] = [
 /// `TblSet`'s setters by [`Set`] (`None`: Rust's, [`table_set`] and [`table_call`]).
 #[cfg(not(any(test, feature = "no_cpp")))]
 const SET: [Option<SetFn>; 45] = [
-    Some(SetFn::C(ee_uicpp_tbl_set_button_text)),
+    Some(SetFn::R(chains::tbl_set_button_text)),
     Some(SetFn::R(chains::tbl_set_button_focused_color)),
-    Some(SetFn::C(ee_uicpp_tbl_set_button_down_sound)),
-    Some(SetFn::C(ee_uicpp_tbl_set_button_up_sound)),
+    Some(SetFn::R(chains::tbl_set_button_down_sound)),
+    Some(SetFn::R(chains::tbl_set_button_up_sound)),
     None,
     Some(SetFn::R(chains::tbl_set_check_set_checked)),
     Some(SetFn::R(chains::tbl_set_combo_focused_rect)),
-    Some(SetFn::C(ee_uicpp_tbl_set_combo_selected_bg)),
+    Some(SetFn::R(chains::tbl_set_combo_selected_bg)),
     Some(SetFn::R(chains::tbl_set_combo_selection)),
-    Some(SetFn::C(ee_uicpp_tbl_set_combo_text_box_opacity)),
-    Some(SetFn::C(ee_uicpp_tbl_set_combo_text_box_color)),
+    Some(SetFn::R(chains::tbl_set_combo_text_box_opacity)),
+    Some(SetFn::R(chains::tbl_set_combo_text_box_color)),
     Some(SetFn::R(chains::tbl_set_combo_list_always_dirty)),
     Some(SetFn::R(chains::tbl_set_edit_number)),
-    Some(SetFn::C(ee_uicpp_tbl_set_edit_text)),
+    Some(SetFn::R(chains::tbl_set_edit_text)),
     Some(SetFn::R(chains::tbl_set_edit_selected_bg)),
     Some(SetFn::R(chains::tbl_set_list_focused_rect)),
-    Some(SetFn::C(ee_uicpp_tbl_set_list_selected_bg)),
+    Some(SetFn::R(chains::tbl_set_list_selected_bg)),
     Some(SetFn::R(chains::tbl_set_list_scroll_opacity)),
-    Some(SetFn::C(ee_uicpp_tbl_set_list_selection)),
+    Some(SetFn::R(chains::tbl_set_list_selection)),
     None,
     Some(SetFn::R(chains::tbl_set_graph_font)),
     Some(SetFn::R(chains::tbl_set_graph_font_color)),
@@ -1216,7 +1231,7 @@ const SET: [Option<SetFn>; 45] = [
     Some(SetFn::R(chains::tbl_set_status_value)),
     Some(SetFn::R(chains::tbl_set_status_color)),
     Some(SetFn::R(chains::tbl_set_status_opacity)),
-    Some(SetFn::C(ee_uicpp_tbl_set_status_text)),
+    Some(SetFn::R(chains::tbl_set_status_text)),
     Some(SetFn::R(chains::tbl_set_status_focused_color)),
     Some(SetFn::R(chains::tbl_set_label_number)),
     Some(SetFn::R(chains::tbl_set_label_align)),
@@ -1237,21 +1252,11 @@ const TEXT: [unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isi
     chains::tbl_text_check,
     chains::tbl_text_combo,
     chains::tbl_text_edit,
-    tbl_text_list,
+    chains::tbl_text_list,
     chains::tbl_text_check,
     chains::tbl_text_label,
     chains::tbl_text_status,
 ];
-
-/// The list box's text (`UILBString::mText`, a C++ member: its shim).
-///
-/// # Safety
-/// The host contract.
-#[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn tbl_text_list(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    // SAFETY: the contract
-    unsafe { ee_uicpp_tbl_text_list(o, a, b, c, d, f) }
-}
 
 /// `TblMake`: the constructor of the record at `a`'s kind -> the control.
 ///
@@ -1305,7 +1310,6 @@ unsafe fn table_set(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *
         // SAFETY: the contract; the selector's setter
         unsafe {
             match *set {
-                SetFn::C(s) => s(o, a, b, c, d, f),
                 SetFn::R(s) => {
                     s(o, a, b, c, d, f);
                 }

@@ -6,14 +6,6 @@ use std::sync::Mutex;
 use crate::screens::menus_ffi::Form;
 use crate::screens::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, PostGame, PostGameHost};
 
-/// cbindgen:ignore
-mod sys {
-    extern "C" {
-        /// `gPhysics->GetGameTime()`.
-        pub fn ee_screenscpp_game_time() -> u32;
-    }
-}
-
 static POST_GAME: Mutex<PostGame> = Mutex::new(PostGame::new());
 
 /// One of the summary's events and its result; `None` for another form's.
@@ -69,7 +61,7 @@ pub(crate) fn record_colours() -> Vec<[f32; 3]> {
 #[no_mangle]
 pub unsafe extern "C" fn ee_screens_pgs_format(axis: c_int, value: f32, out: *mut u8, capacity: usize) -> usize {
     let text = if axis == 0 {
-        crate::screens::post_game::format_x(value, sys::ee_screenscpp_game_time())
+        crate::screens::post_game::format_x(value, crate::gamecpp::records::g_physics_saved().mGameTime as u32)
     } else {
         crate::screens::post_game::format_y(value)
     };

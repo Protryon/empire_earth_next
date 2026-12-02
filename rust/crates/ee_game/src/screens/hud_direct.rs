@@ -646,6 +646,13 @@ pub(crate) fn control(ctl: Cpp, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
         EE_SCREENS_HC_COPY_BASE => {
             direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::CopyData, 0, 0) as c_long as i64
         }
+        // UIControl::DrawPolygons, UIControl::MouseLButtonDoublePressed (the base's bodies)
+        EE_SCREENS_HC_DRAW_BASE => {
+            direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::DrawPolygons, 0, 0) as c_long as i64
+        }
+        EE_SCREENS_HC_DOUBLE_BASE => {
+            direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::MouseDoublePressed, 0, 0) as c_long as i64
+        }
         EE_SCREENS_HC_TEXT_BASE => {
             // UIControl::DrawTextA: the draw count down, kErrorOK
             direct::with_fields(ctl, |r| r.mDrawCount = r.mDrawCount.wrapping_sub(1));

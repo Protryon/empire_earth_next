@@ -7,13 +7,12 @@
 //! through the world views). Values keep the C++'s `long` (`c_long`: 32 bits on Windows), and the containers keep the
 //! C++'s orders: `std::set`/`std::map` are `BTreeSet`/`BTreeMap` (the same key order), the vectors stay vectors.
 //! The route's open list pops its distinct (cost, cell) pairs in ascending order whatever the heap, so a
-//! `BinaryHeap` pops them as `std::pop_heap` with `std::greater` did.
+//! `MinQueue` (crate::order) pops them as `std::pop_heap` with `std::greater` did.
 
 // c_long is i32 on Windows and i64 on LP64: the casts to i32 are the save's, needed on the one
 #![allow(clippy::unnecessary_cast)]
 
-use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{c_long, CString};
 
 use crate::ai::units_lua::EeAiUnitsSortEntry;
@@ -582,15 +581,15 @@ impl UnitsState {
         self.from.resize(n as usize, -1);
         self.open.clear();
         self.open.resize(n as usize, 0); // 2 closed, 3 blocked
-        let mut heap: BinaryHeap<Reverse<(c_long, c_long)>> = BinaryHeap::new();
+        let mut heap: crate::order::MinQueue<(c_long, c_long)> = crate::order::MinQueue::new();
         self.g[start as usize] = 0;
         let gx = goal % w;
         let gy = goal / w;
-        heap.push(Reverse((0, start)));
+        heap.push((0, start));
         const STEP: [[c_long; 3]; 8] =
             [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
         let mut found = false;
-        while let Some(Reverse((_, c))) = heap.pop() {
+        while let Some((_, c)) = heap.pop() {
             if self.open[c as usize] == 2 {
                 continue;
             }
@@ -628,7 +627,7 @@ impl UnitsState {
                 let dx = if nx > gx { nx - gx } else { gx - nx };
                 let dy = if ny > gy { ny - gy } else { gy - ny };
                 let hh = 10 * if dx > dy { dx } else { dy } + 4 * if dx < dy { dx } else { dy };
-                heap.push(Reverse((g + hh, d)));
+                heap.push((g + hh, d));
             }
         }
         if !found {

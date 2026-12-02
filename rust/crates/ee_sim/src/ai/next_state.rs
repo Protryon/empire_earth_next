@@ -332,7 +332,7 @@ impl NextState {
 
     /// `EECPNextIsHome`: one of the start resources by the town
     pub fn is_home(&self, unit: c_long) -> bool {
-        self.home.binary_search(&unit).is_ok()
+        crate::order::search(&self.home, &unit).is_ok()
     }
 
     /// `EECPNextUpdateHome`'s pick: the nearest of each resource within reach (`found[r]`: (distance, unit id)), as
