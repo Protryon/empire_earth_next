@@ -16,7 +16,7 @@ ee_base::cpp_shims! {
     fn fields(world: usize) -> *mut EeRtsWorldFields = ee_rtswcpp_fields;
     fn player_is_active(player: usize) -> bool = rust::player_is_active;
     fn player_recount(player: usize) = rust::player_recount;
-    fn player_delete(player: usize) = ee_rtswcpp_player_delete;
+    fn player_delete(player: usize) = rust::player_delete;
     fn player_clear(player: usize) = ee_units_player_clear;
     fn player_checksum(player: usize, checksum: usize) = rust::player_checksum;
     fn player_unit(player: usize, id: c_ulong) -> usize = rust::player_unit;
@@ -32,6 +32,10 @@ ee_base::cpp_shims! {
 #[cfg(not(test))]
 mod rust {
     use core::ffi::c_void;
+    /// `EEPlayer::Delete` (gamecpp player_alloc.rs)
+    pub fn player_delete(player: usize) {
+        crate::gamecpp::player_alloc::delete(player)
+    }
     /// `UpdatePlayerPopulationLimit` (EEWorld inherited RTSWorld's)
     pub fn update_population_limit(world: usize, recount: bool) {
         // SAFETY: the live world

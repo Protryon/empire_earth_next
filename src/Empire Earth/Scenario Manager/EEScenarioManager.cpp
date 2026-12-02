@@ -46,7 +46,6 @@
 #include "ee/EEUGRust.h"
 #include "lle/U2DSparseArray.h"
 #include "ee/EEAIArea.h"
-#include "ee/EETown.h"
 #include "ee/EEAIRandom.h"
 #include "ee/EEStringIDs.h"
 #include "ee/EECombatGoals.h"
@@ -291,7 +290,7 @@ struct EESMEffectRun : EESMHostContext, EeScenarioRunState {
     // group and target, the weather's tiles
     EEUGRust* mGroupGoal = NULL;
     EEUGRust* mUnitGoal = NULL;
-    EETown* mTown = NULL;
+    EEAIArea* mTown = NULL;
     EEPPatrolGroup* mPatrol = NULL;
     EEComplexUnit* mPatrolTarget = NULL;
     std::vector<U2DPoint<long> > mTiles;
@@ -505,8 +504,8 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return SMEPtr((EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_SECOND_PART, (EEUnitClassOfKind<EE_CLASS_KIND_GATE>(SMEComplex(a[0])->GetUnitClass())), NULL, EEUnitClass::H((SMEComplex(a[0]))), 0, 0, NULL));
     case EE_SCENARIO_WX_GATE_FOURTH:
         return SMEPtr((EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_FOURTH_PART, (EEUnitClassOfKind<EE_CLASS_KIND_GATE>(SMEComplex(a[0])->GetUnitClass())), NULL, EEUnitClass::H((SMEComplex(a[0]))), 0, 0, NULL));
-    case EE_SCENARIO_WX_TOWN_FIND: return SMEPtr(inRun->mTown = reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, SMEComplex(a[0]), 0, 0, 0))));
-    case EE_SCENARIO_WX_TOWN_PATROL: return SMEPtr(inRun->mPatrol = inRun->mTown->mPatrolGroup);
+    case EE_SCENARIO_WX_TOWN_FIND: return SMEPtr(inRun->mTown = reinterpret_cast<EEAIArea*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, SMEComplex(a[0]), 0, 0, 0))));
+    case EE_SCENARIO_WX_TOWN_PATROL: return SMEPtr(inRun->mPatrol = ee_cp_town_record((uint64_t)(uintptr_t)inRun->mTown)->mPatrolGroup);
     case EE_SCENARIO_WX_PATROL_NEAREST:
         return SMEPtr(inRun->mPatrolTarget = static_cast<EEComplexUnit*>(ee_units_pg_nearest(inRun->mPatrol, SMEComplex(a[0])->GetTileX(), SMEComplex(a[0])->GetTileY())));
     case EE_SCENARIO_WX_BEHAVIOR_IS: return SMEComplex(a[0])->mBehavior == EEUnitBehavior::sTable[(size_t)a[1]];
@@ -745,11 +744,11 @@ extern "C" int64_t ee_scenariocpp_world_object(EESMHostContext* inContext, uint3
     case EE_SCENARIO_WZ_TILE_Y: return sWZTiles[(size_t)a[0]].mY;
     case EE_SCENARIO_WZ_CONTINENT_CENTER: gContinentManager.GetContinentCenter((unsigned short)a[0], sWZPoint);
         return 0;
-    case EE_SCENARIO_WZ_TOWN_CENTER: sWZPoint = reinterpret_cast<EETown*>((uintptr_t)ee_units_lists_at(gWorld.GetPlayer((unsigned long)a[0])->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)a[1]))->GetHullCenter();
+    case EE_SCENARIO_WZ_TOWN_CENTER: sWZPoint = reinterpret_cast<EEAIArea*>((uintptr_t)ee_units_lists_at(gWorld.GetPlayer((unsigned long)a[0])->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)a[1]))->GetHullCenter();
         return 0;
     case EE_SCENARIO_WZ_TILES_CONTINENT: gContinentManager.GetContinentTiles((unsigned short)a[0], sWZTiles);
         return 0;
-    case EE_SCENARIO_WZ_TILES_TOWN: reinterpret_cast<EETown*>((uintptr_t)ee_units_lists_at(gWorld.GetPlayer((unsigned long)a[0])->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)a[1]))->GetTiles(sWZTiles);
+    case EE_SCENARIO_WZ_TILES_TOWN: reinterpret_cast<EEAIArea*>((uintptr_t)ee_units_lists_at(gWorld.GetPlayer((unsigned long)a[0])->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)a[1]))->GetTiles(sWZTiles);
         return 0;
     }
     return 0;
@@ -782,7 +781,7 @@ extern "C" int64_t ee_scenariocpp_host_read(EESMHostContext* theContext, uint32_
     case EE_SCENARIO_READ_TIME_OF_DAY: return ee_scenario_f32_bits(gWorld.GetTimeOfDay());
     case EE_SCENARIO_READ_DIFFICULTY: return gDifficultyLevel;
     case EE_SCENARIO_READ_CONTINENT: return gContinentManager.GetContinentID(inA, inB);
-    case EE_SCENARIO_READ_TOWN_CONTAINS: return reinterpret_cast<EETown*>((uintptr_t)ee_units_lists_at(gWorld.GetPlayer(inA)->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)inB))->HullContains(U2DPoint<long>(inC, inD));
+    case EE_SCENARIO_READ_TOWN_CONTAINS: return reinterpret_cast<EEAIArea*>((uintptr_t)ee_units_lists_at(gWorld.GetPlayer(inA)->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)inB))->HullContains(U2DPoint<long>(inC, inD));
     case EE_SCENARIO_READ_CATEGORY_IN_SET: return gUnitSetManager.Contains((long)inA, (unsigned long)inB);
     case EE_SCENARIO_READ_UNIT_SET_COUNT: return gUnitSetManager.GetSize();
     case EE_SCENARIO_READ_UNIT_SEEN_BY: return EECombatIsSeenBy(SMUnit(inA), gWorld.mPlayers[inB], false);   // objeval.rs

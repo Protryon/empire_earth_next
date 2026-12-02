@@ -1945,10 +1945,7 @@ static const bool sMiniMapRegistered = (gEEGameUI.mMiniMapLoadMedia = EEUIMiniMa
 // HandleMessage (the 0x401..0x443 switch), the Post* members, the window procedure, then the template COMDATs of
 // the message vector. Unit flags: the exe module set. Names are provisional unless the header says otherwise.
 // free functions of other units (declared where they are used, as their own units do) (provisional names)
-bool EEIsLobbyOpen();                       // 0x297eca (the external lobby is running)
-void EESetQuitFlag();
 // CivBuilderEditCivilization 0x280faf, CivBuilderCreateCivilization 0x280ffd: ee/EECivilizationBuilder.h; EESetCivBuilderButtonBlinking 0x27fcf0: ee/EmpireEarth.h
-void EELobbyShutdown();
 extern bool gSightUpdatesEnabled;           // 0x4c76ec (set before the tested scenario starts) (provisional name)
 #include "rust/game/physics.h"
 #include "rust/game/preload.h"
@@ -1992,7 +1989,6 @@ extern "C" bool ee_screenscpp_ug_has_communications() { return gCommunications !
 extern "C" bool ee_screenscpp_ug_is_client() { return gCommunications->IsClient(); }
 extern "C" bool ee_screenscpp_ug_server_lost_after_loading()
 { return static_cast<EEClient*>(gCommunications)->mServerLostAfterLoading; }
-extern "C" bool ee_screenscpp_ug_lobby_open() { return EEIsLobbyOpen(); }
 extern "C" int64_t ee_screenscpp_ug_load_scendefault()
 { return EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\") + UString("Scenarios\\"), 0); }
 extern "C" void ee_screenscpp_ug_stop_one_shots() { gSoundManager->StopAllOneShotSounds(); }
@@ -2066,8 +2062,6 @@ extern "C" void ee_screenscpp_uim_delete_wstring(uintptr_t inText) { delete rein
 extern "C" bool ee_screenscpp_ui_has_keyboard() { return gISKeyboard != NULL; }
 extern "C" bool ee_screenscpp_ui_has_mouse() { return gISMouse != NULL; }
 extern "C" bool ee_screenscpp_ui_has_window_and_mouse() { return gGameWindow != NULL && gMouse != NULL; }
-extern "C" bool ee_screenscpp_ui_lobby_open() { return EEIsLobbyOpen(); }
-extern "C" void ee_screenscpp_ui_lobby_shutdown() { EELobbyShutdown(); }
 extern "C" void ee_screenscpp_ui_set_music_volume(float inVolume) { gConductor->GetConductor().SetVolume(inVolume); }
 extern "C" void ee_screenscpp_ui_set_master_volume(float inVolume) { gSoundManager->SetMasterVolume(inVolume); }
 extern "C" void ee_screenscpp_ui_mute(bool inMuted) { SPIMSetMuted(inMuted); }   // port: "Mute in Background"
@@ -2114,7 +2108,6 @@ extern "C" void ee_screenscpp_mouse_input_lock_enter() { gMouse->mInputLock->Ent
 extern "C" void ee_screenscpp_mouse_refresh() { gISMouse->Refresh(); }
 extern "C" void ee_screenscpp_mouse_update() { gMouse->Update(); }
 extern "C" void ee_screenscpp_mouse_input_lock_leave() { gMouse->mInputLock->Leave(); }
-extern "C" bool ee_screenscpp_lobby_shown() { return EELobbyIsShown(); }
 extern "C" void ee_screenscpp_manager_update_ui() { gUIManager->UpdateUI(gMouse->mPosition); }
 extern "C" void ee_screenscpp_ui_resume_graphics(uintptr_t inUi)
 { reinterpret_cast<EEUserInterface*>(inUi)->ResumeGraphics(); }
@@ -2158,7 +2151,6 @@ extern "C" void ee_screenscpp_civ_builder_button_blinking(bool inBlinking)
 { ee_screens_cb_set_blinking(inBlinking); }
 extern "C" void ee_screenscpp_chat_entry_text_from_dialog(uintptr_t inEntry, uintptr_t inDialog)
 { ee_screens_chat_entry_set_text(inEntry, (const char*)reinterpret_cast<EESMDialogMessage*>(inDialog)->mText); }
-extern "C" void ee_screenscpp_set_quit_flag() { EESetQuitFlag(); }
 extern "C" uintptr_t ee_screenscpp_boot_client_host_gone_new()
 { return (uintptr_t)static_cast<EEAction*>(new EEABootClientFromCanceledGame(IDS_HOST_OF_THIS_GAME_HAS_GONE)); }
 extern "C" void ee_screenscpp_client_disconnect() { static_cast<NESynchronousClient*>(gCommunications)->Disconnect(); }

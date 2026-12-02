@@ -52,9 +52,5 @@ inline Component* SafeConfigGetSkinPart(Component* c, const char* name)
 inline EeWonSkin* WONSkinGlobal() { return ee_won_skin_global(); }
 // a template slot of the game's skin (skinobj.rs EeWonSkinSlot; i the index into its array) = c
 inline void WONSkinSet(EeWonSkinSlot s, int i, Component* c) { ee_won_skin_set(WONSkinGlobal(), s, i, c); }
-// MSMessageBox::Msg (R6 WONLobby round 22: the box is the kind MsMessageBox, shell_msgbox.rs): a modal message box over
-// the parent window; the id (1-3) of the button pressed
-int MSMessageBoxMsg(Window* inParent, const GUIString& inTitle, const GUIString& inMessage, const GUIString& inButton1,
-                    const GUIString& inButton2, const GUIString& inButton3);
 }
 #endif

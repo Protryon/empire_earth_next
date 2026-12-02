@@ -683,6 +683,11 @@ pub fn run(table: i32, prog: &[Op], h: &mut impl CfgHost) -> bool {
 
 struct Ffi<'a>(&'a EeWonCfgTabHost);
 
+/// Runs a program over a host (the game's frame, cfgtabgame.rs).
+pub(crate) fn run_host(table: i32, prog: &[Op], host: &EeWonCfgTabHost) -> bool {
+    run(table, prog, &mut Ffi(host))
+}
+
 impl Ffi<'_> {
     fn units(&mut self, slot: i32) -> (*const c_void, u16, u32) {
         let (mut len, mut unit) = (0u16, 0u32);

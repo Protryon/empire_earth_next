@@ -79,7 +79,7 @@ EE_LOBBYEVT(PlayerChangedEvent, PlayerChanged, (LobbyClient* c, int k), k, Lobby
 EE_LOBBYEVT(PlayerTeamChangedEvent, PlayerTeamChanged, (LobbyClient* c, int k), k, LobbyEvtObj(c))
 EE_LOBBYEVT(ServerChangedEvent, ServerChanged, (LobbyServer* s, int k), k, LobbyEvtObj(s))
 EE_LOBBYEVT(ClientActionEvent, ClientAction, (int a, const int& inRoomSpec, LobbyClient* c), a, inRoomSpec, LobbyEvtObj(c))
-inline LobbyEvent* GotHTTPDocumentEvent(RustServerOp* inOp)
+inline LobbyEvent* GotHTTPDocumentEvent(const void* inOp) // a server op (RustServerOp)
 { const intptr_t v[] = {LobbyEvtObj(inOp)}; return LobbyEvtNew(LobbyEvent_GotHTTPDocument, LobbyEvtKind::GotHttpDocument, v); }
 EE_LOBBYEVT(ChangeDirectConnectEvent, ChangeDirectConnect, (int k, LobbyGame* g), k, LobbyEvtObj(g))
 EE_LOBBYEVT(ClientChangedEvent, ClientChanged, (LobbyClient* c, const int& inRoomSpec, int k), k, LobbyEvtObj(c), inRoomSpec)

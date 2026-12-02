@@ -15,16 +15,6 @@ struct EeWonLanSocket;
 /// `QueueSocket`'s state and steps.
 struct EeWonQueueSocket;
 
-/// A C++ call on one object (an op, a completion or the socket).
-using EeWonQueueFn = void(*)(void *object);
-
-/// What a LAN socket object calls back: the client's references and its back link (`client->mSocket = socket`).
-struct EeWonLanSocketHooks {
-  EeWonQueueFn client_add_ref;
-  EeWonQueueFn client_release;
-  void (*client_set_socket)(void *client, void *socket);
-};
-
 extern "C" {
 
 /// A new queue object for the C++ `socket`, on the socket's lock `lock`; its calls are answered in Rust over the
