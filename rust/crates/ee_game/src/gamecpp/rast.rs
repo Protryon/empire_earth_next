@@ -412,7 +412,9 @@ impl Rast {
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn draw_model(self, model: usize, opacity: f32, orthographic: bool) -> c_long {
         // SAFETY: the live rasterizer and model
-        unsafe { ee_render::dx7::draw_ffi::ee_dx7r_draw_model(self.dx7, self.screen, model as _, opacity, orthographic) }
+        unsafe {
+            ee_render::dx7::draw_ffi::ee_dx7r_draw_model(self.dx7, self.screen, model as _, opacity, orthographic)
+        }
     }
     /// `&GetViewport()`: the screen's viewport.
     pub(crate) fn viewport(self) -> *mut GeViewport {

@@ -10,14 +10,18 @@ use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::rastobj::{
     ee_dx7r_begin_scene, ee_dx7r_clear, ee_dx7r_end_scene, ee_dx7r_set_float, ee_dx7r_show_scene, EeDx7Rasterizer,
 };
-use ee_render::dx7::scrobj::{ee_dx7sc_create_surface, ee_dx7sc_current_mode, ee_dx7sc_flag, ee_dx7sc_restore_all, EeDx7Screen};
+use ee_render::dx7::scrobj::{
+    ee_dx7sc_create_surface, ee_dx7sc_current_mode, ee_dx7sc_flag, ee_dx7sc_restore_all, EeDx7Screen,
+};
 use ee_render::dx7::surfobj::{
     ee_dx7sf_attached, ee_dx7sf_attached_count, ee_dx7sf_bytes_per_row, ee_dx7sf_copy_to, ee_dx7sf_description,
     ee_dx7sf_lock, ee_dx7sf_memory, ee_dx7sf_parent, ee_dx7sf_render_scale, ee_dx7sf_set_transparency_color,
     ee_dx7sf_text_lock, ee_dx7sf_unlock, EeDx7Surface,
 };
 use ee_render::ge::cppobj::{self, CppScreen, CppSurface};
-use ee_render::ge::rastobj::{ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRasterizer};
+use ee_render::ge::rastobj::{
+    ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRasterizer,
+};
 
 use ee_base::math::types::Ge2DPoint;
 use ee_render::gfx::mouse_frame::{ee_gfx_mouse_frame_call, EeGfxMouseSurfaces};
@@ -89,7 +93,9 @@ pub fn raster_debug_mode(_rasterizer: usize, _on: bool, _screen: c_ulong) {}
 pub fn raster_clear_view(rasterizer: usize, screen: c_ulong) {
     let rect = rs(rasterizer, screen).viewport.view_rectangle;
     // SAFETY: a GERectangle's four floats; the live DX7 rasterizer
-    unsafe { ee_dx7r_clear(dx7r(rasterizer), (&rect as *const ee_base::math::types::GeRectangle).cast(), &BLACK, 0.0, screen) };
+    unsafe {
+        ee_dx7r_clear(dx7r(rasterizer), (&rect as *const ee_base::math::types::GeRectangle).cast(), &BLACK, 0.0, screen)
+    };
 }
 /// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
 pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: c_ulong) {
@@ -118,7 +124,12 @@ pub fn raster_alpha_ref_zero(rasterizer: usize, screen: c_ulong) {
     unsafe { ee_dx7r_set_float(dx7r(rasterizer), false, 0.0, screen) }
 }
 /// `GetScreen(inScreen)->CreateSurface(*inDescription, outSurface)`.
-pub fn raster_create_surface(rasterizer: usize, screen: c_ulong, description: *const c_void, slot: *mut *mut c_void) -> c_long {
+pub fn raster_create_surface(
+    rasterizer: usize,
+    screen: c_ulong,
+    description: *const c_void,
+    slot: *mut *mut c_void,
+) -> c_long {
     screen_create_surface(rs(rasterizer, screen).screen as usize, description, slot)
 }
 /// `GetAttachedSurface(inIndex)`.

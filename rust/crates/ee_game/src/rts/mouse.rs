@@ -546,7 +546,9 @@ pub(crate) mod ffi {
         fn entity(&mut self, index: c_ulong) -> usize {
             let mut e: *const ee_base::input::ffi::EeInputEntity = core::ptr::null();
             // SAFETY: the game's mouse
-            unsafe { ee_base::input::ffi::ee_input_mouse_entity(ee_base::input::system::system_mouse(), index, &mut e) };
+            unsafe {
+                ee_base::input::ffi::ee_input_mouse_entity(ee_base::input::system::system_mouse(), index, &mut e)
+            };
             e as usize
         }
         fn normalized(&mut self, entity: usize) -> c_long {

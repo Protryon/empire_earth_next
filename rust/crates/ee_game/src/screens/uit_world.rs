@@ -45,7 +45,11 @@ pub(crate) fn uh_player_skipped(player: i32) -> bool {
 }
 pub(crate) fn player_refresh_town_groups(player: u32) {
     // SAFETY: the world's live player
-    unsafe { ee_sim::units::player_kind::ee_units_player_refresh_town_groups(records::g_player(player as usize) as *mut c_void) }
+    unsafe {
+        ee_sim::units::player_kind::ee_units_player_refresh_town_groups(
+            records::g_player(player as usize) as *mut c_void
+        )
+    }
 }
 /// `gWorld.mUnitImprovementsAllowed == true`.
 pub(crate) fn upx_allowed(_call: usize, _a: i64, _b: i64) -> i64 {
@@ -61,6 +65,6 @@ pub(crate) fn ug_options_defaults() {
 /// `ee_gamecpp_options_can_buy_civilization(&gWorld.mGameOptions)`.
 pub(crate) fn ug_can_buy_civ() -> bool {
     crate::gamecpp::options::ee_gamecpp_options_can_buy_civilization(
-        records::world_options_ptr(records::g_world()) as *mut c_void,
+        records::world_options_ptr(records::g_world()) as *mut c_void
     )
 }
