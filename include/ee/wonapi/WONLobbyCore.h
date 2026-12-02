@@ -17,7 +17,6 @@ ServerContext* LobbyGetPatchServers();
 void LobbyResetRoomDirServers();
 class Container;
 class ChatCommandParser;
-class UDPManager;
 class LobbyGame;
 class LobbyClient;
 Container* GetLobbyRoot();

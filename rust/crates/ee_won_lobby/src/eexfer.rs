@@ -253,8 +253,7 @@ fn game_xfer_op(
             Some(0)
         }
         Op::SetRepeatAccept => {
-            let o = ee_won_net::cppnet::new_socket_op(Kind::Accept, null_mut(), null_mut(), None, 0);
-            ee_won_net::cppnet::queue_set_repeat_op(a as *mut c_void, o);
+            ee_won_net::cppnet::queue_set_repeat_op(a as *mut c_void, Kind::Accept, 0);
             Some(0)
         }
         Op::OpSetFilePath => {
