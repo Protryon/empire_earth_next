@@ -77,7 +77,7 @@ unsafe extern "C" fn make_spec(at: *mut c_void) {
 }
 
 /// The `FSFileSpec` scratch slot (made at its first use, as `EEScratch<FSFileSpec>`).
-fn spec_slot(slot: S) -> *mut EeFsSpec {
+pub(crate) fn spec_slot(slot: S) -> *mut EeFsSpec {
     // SAFETY: the slot holds an FSFileSpec, made by make_spec or C++'s EEScratchMake<FSFileSpec> (the same object)
     unsafe {
         ee_screens_scratch(slot, core::mem::size_of::<EeFsSpec>(), core::mem::align_of::<EeFsSpec>(), Some(make_spec))
