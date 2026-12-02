@@ -14,16 +14,24 @@ use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
 fn tile() -> *mut *mut c_void {
     // SAFETY: a plain pointer slot
     unsafe {
-        ee_screens_scratch(S::kScratchUIShellShimTile, core::mem::size_of::<usize>(), core::mem::align_of::<usize>(), None)
-            as *mut *mut c_void
+        ee_screens_scratch(
+            S::kScratchUIShellShimTile,
+            core::mem::size_of::<usize>(),
+            core::mem::align_of::<usize>(),
+            None,
+        ) as *mut *mut c_void
     }
 }
 /// `EEScratch<GE3DPoint>(kScratchShimPoint)` (its default is the zeros).
 fn point() -> *mut Ge3DPoint {
     // SAFETY: a plain point slot
     unsafe {
-        ee_screens_scratch(S::kScratchShimPoint, core::mem::size_of::<Ge3DPoint>(), core::mem::align_of::<Ge3DPoint>(), None)
-            as *mut Ge3DPoint
+        ee_screens_scratch(
+            S::kScratchShimPoint,
+            core::mem::size_of::<Ge3DPoint>(),
+            core::mem::align_of::<Ge3DPoint>(),
+            None,
+        ) as *mut Ge3DPoint
     }
 }
 
@@ -54,7 +62,12 @@ pub(crate) fn shim_point_z() -> f32 {
 /// `EEPointUnitOrTile(GE2DPoint(x, y), tile, point, false)`.
 pub(crate) fn pick_unit_or_tile(x: f32, y: f32) {
     let at = Ge2DPoint { x, y };
-    crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(&at as *const _ as *const c_void, tile(), point().cast(), false);
+    crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
+        &at as *const _ as *const c_void,
+        tile(),
+        point().cast(),
+        false,
+    );
 }
 /// `EEPointUnitOrTileXY(GE2DPoint(x, y), tile, *tile_x, *tile_y, false)`.
 pub(crate) fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool {

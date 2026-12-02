@@ -259,6 +259,8 @@ use crate::screens::str_direct;
 #[cfg(not(test))]
 use crate::screens::tech_direct;
 #[cfg(not(test))]
+use crate::screens::uit_dialog;
+#[cfg(not(test))]
 use crate::screens::uit_direct;
 #[cfg(not(test))]
 use crate::screens::uit_globals;
@@ -2338,7 +2340,7 @@ shims! {
     fn dlg_data() -> usize = ee_screens_dlg_data;
     fn dlg_message_align(label: usize, alignment: u32) = obj_direct::dlg_message_align;
     fn dlg_message_text(label: usize) = ee_screenscpp_dlg_message_text;
-    fn dlg_rect_side(side: u32) -> f32 = ee_screenscpp_dlg_rect_side;
+    fn dlg_rect_side(side: u32) -> f32 = uit_dialog::dlg_rect_side;
     fn dlg_set_callback(button: usize, callback: usize, data: usize) = ee_screenscpp_dlg_set_callback;
     fn dlg_show_button(button: usize) = obj_direct::dlg_show_button;
     fn dlg_set_close(button: usize) = ee_screenscpp_dlg_set_close;
@@ -2346,12 +2348,12 @@ shims! {
     fn dlg_button_text_transparent(button: usize) = obj_direct::dlg_button_text_transparent;
     fn dlg_window_width() -> f32 = obj_direct::dlg_window_width;
     fn dlg_window_height() -> f32 = obj_direct::dlg_window_height;
-    fn dlg_layout_reset() = ee_screenscpp_dlg_layout_reset;
-    fn dlg_layout_left(v: f32) = ee_screenscpp_dlg_layout_left;
-    fn dlg_layout_right(v: f32) = ee_screenscpp_dlg_layout_right;
-    fn dlg_layout_top(v: f32) = ee_screenscpp_dlg_layout_top;
-    fn dlg_layout_bottom(v: f32) = ee_screenscpp_dlg_layout_bottom;
-    fn dlg_layout_calculate(width: f32, height: f32) = ee_screenscpp_dlg_layout_calculate;
+    fn dlg_layout_reset() = uit_dialog::dlg_layout_reset;
+    fn dlg_layout_left(v: f32) = uit_dialog::dlg_layout_left;
+    fn dlg_layout_right(v: f32) = uit_dialog::dlg_layout_right;
+    fn dlg_layout_top(v: f32) = uit_dialog::dlg_layout_top;
+    fn dlg_layout_bottom(v: f32) = uit_dialog::dlg_layout_bottom;
+    fn dlg_layout_calculate(width: f32, height: f32) = uit_dialog::dlg_layout_calculate;
     fn dlg_font16_height() -> f32 = ee_screenscpp_dlg_font16_height;
     fn dlg_font_create(height: i32) = ee_screenscpp_dlg_font_create;
     fn dlg_font_release() = obj_direct::dlg_font_release;

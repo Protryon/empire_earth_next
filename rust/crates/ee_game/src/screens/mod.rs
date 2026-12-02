@@ -496,6 +496,8 @@ pub(crate) mod ui_message_calls;
 pub mod ui_objects;
 #[cfg(not(test))]
 mod ui_objects_ffi;
+#[cfg(not(test))]
+pub(crate) mod uit_dialog;
 pub(crate) mod uit_direct;
 #[cfg(not(test))]
 pub(crate) mod uit_globals;

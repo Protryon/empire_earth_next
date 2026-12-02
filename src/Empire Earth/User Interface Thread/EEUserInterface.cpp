@@ -498,18 +498,10 @@ extern "C" void ee_screenscpp_dlg_button_set_text(uintptr_t inButton)
 { DLG_BUTTON(inButton)->SetText(EEScratch<UWideString>(kScratchDialogText), gFontTahoma12); }
 extern "C" void ee_screenscpp_dlg_message_text(uintptr_t inLabel)
 { static_cast<UITextLabel*>(DLG_CTL(inLabel))->SetText(*static_cast<const UWideString*>(ee_screens_dlg_message())); }
-extern "C" float ee_screenscpp_dlg_rect_side(uint32_t inSide) { return *kDialogSides[inSide]; }
 extern "C" void ee_screenscpp_dlg_set_callback(uintptr_t inButton, uintptr_t inCallback, uintptr_t inData)
 { EEUIShell::Op(DLG_CTL(inButton), EE_SCREENS_SKOP_DIALOG_SET_CALLBACK, (int64_t)inCallback, (int64_t)inData); }
 extern "C" void ee_screenscpp_dlg_set_close(uintptr_t inButton)
 { EEUIShell::Op(DLG_CTL(inButton), EE_SCREENS_SKOP_DIALOG_SET_CLOSE, (int64_t)ee_screens_dlg_close_form()); }
-extern "C" void ee_screenscpp_dlg_layout_reset() { EEScratch<UILayoutUtility>(kScratchDialogLayout) = UILayoutUtility(); }
-extern "C" void ee_screenscpp_dlg_layout_left(float inV) { EEScratch<UILayoutUtility>(kScratchDialogLayout).SetLeft(4, inV); }
-extern "C" void ee_screenscpp_dlg_layout_right(float inV) { EEScratch<UILayoutUtility>(kScratchDialogLayout).SetRight(4, inV); }
-extern "C" void ee_screenscpp_dlg_layout_top(float inV) { EEScratch<UILayoutUtility>(kScratchDialogLayout).SetTop(4, inV); }
-extern "C" void ee_screenscpp_dlg_layout_bottom(float inV) { EEScratch<UILayoutUtility>(kScratchDialogLayout).SetBottom(4, inV); }
-extern "C" void ee_screenscpp_dlg_layout_calculate(float inWidth, float inHeight)
-{ EEScratch<UILayoutUtility>(kScratchDialogLayout).CalculateRectangle(GERectangle(0.0f, 0.0f, inWidth, inHeight), EEScratch<GERectangle>(kScratchDialogRectangle), true); }
 extern "C" float ee_screenscpp_dlg_font16_height() { return (float)gFontTahoma16->GetHeight(); }
 extern "C" void ee_screenscpp_dlg_font_create(int32_t inHeight)
 { EEScratch<GEFont*>(kScratchDialogFont) = UIFontTable::CreateClosestFont(0x1c, (long)inHeight); }
