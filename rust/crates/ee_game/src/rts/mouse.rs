@@ -68,7 +68,7 @@ ee_base::cpp_shims! {
     fn bounds(mouse: usize) -> *mut GeRectangle = rust::bounds;
     fn frame_call(mouse: usize, op: u32, surface: usize, origin: *const Ge2DPoint, flag: bool) -> c_long = crate::rts::ge_direct::frame_call;
     fn slot(mouse: usize, index: c_ulong) -> *mut *mut c_void = rust::slot;
-    fn display_size(width: ShimOut<i32>, height: ShimOut<i32>) = ee_rtsmcpp_display_size;
+    fn display_size(width: ShimOut<i32>, height: ShimOut<i32>) = crate::rts::ge_direct::display_size;
     fn debug_out_long(format: *const c_char, value: c_long) = ee_rtsmcpp_debug_out_long;
     fn screen_mode(screen: usize, out: *mut EeRtsVideoMode) = crate::rts::ge_direct::screen_mode;
     fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> c_long = crate::rts::ge_direct::screen_create_surface;
@@ -77,7 +77,7 @@ ee_base::cpp_shims! {
     fn text_new() -> usize = crate::rts::ge_direct::text_new;
     fn text_delete(text: usize) = crate::rts::ge_direct::text_delete;
     fn text_chars(text: usize) -> *const c_char = crate::rts::ge_direct::text_chars;
-    fn pack_name(file: *const c_char, out: usize) -> bool = ee_rtsmcpp_pack_name;
+    fn pack_name(file: *const c_char, out: usize) -> bool = crate::rts::ge_direct::pack_name;
     fn find_text(screen: usize, name: usize, out: ShimOut<usize>) -> c_long = ee_rtsmcpp_find_text;
     fn find_file(screen: usize, name: *const c_char, out: ShimOut<usize>) -> c_long = ee_rtsmcpp_find_file;
     fn file_open_read(file: usize) -> c_long = crate::rts::ge_direct::file_open_read;
@@ -540,18 +540,13 @@ pub(crate) mod ffi {
         unsafe { load(&mut Ffi, m, s, &mut one, &mut verify) }
     }
 
-    extern "C" {
-        /// `gISMouse`.
-        fn ee_rtsmcpp_is_mouse() -> *const c_void;
-    }
-
     /// The Rust mouse device.
     struct Input;
     impl MouseInput for Input {
         fn entity(&mut self, index: c_ulong) -> usize {
             let mut e: *const ee_base::input::ffi::EeInputEntity = core::ptr::null();
             // SAFETY: the game's mouse
-            unsafe { ee_base::input::ffi::ee_input_mouse_entity(ee_rtsmcpp_is_mouse().cast(), index, &mut e) };
+            unsafe { ee_base::input::ffi::ee_input_mouse_entity(ee_base::input::system::system_mouse(), index, &mut e) };
             e as usize
         }
         fn normalized(&mut self, entity: usize) -> c_long {

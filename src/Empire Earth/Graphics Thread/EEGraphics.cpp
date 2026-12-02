@@ -109,7 +109,6 @@ bool ee_rtsgcpp_sim_mode() { return gPlatSimMode != 0; }
 bool ee_rtsgcpp_lobby_shown() { return EELobbyIsShown(); }
 void ee_rtsgcpp_lobby_lock() { EELobbyLock(); }
 void ee_rtsgcpp_lobby_unlock() { EELobbyUnlock(); }
-void ee_rtsgcpp_mouse_refresh_xy() { gISMouse->RefreshXY(); }
 void ee_rtsgcpp_lobby_surface_size(int* outWidth, int* outHeight) { EELobbyGetSurfaceSize(*outWidth, *outHeight); }
 void ee_rtsgcpp_lobby_set_presentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight) { EELobbySetPresentation(inScale, inLeft, inTop, inWidth, inHeight); }
 bool ee_rtsgcpp_lobby_lock_frame(EeRtsLobbyFrame* outFrame) { return EELobbyLockFrame(outFrame->pixels, outFrame->width, outFrame->height, outFrame->pitch, outFrame->logical_width, outFrame->logical_height, outFrame->serial); }
@@ -220,10 +219,7 @@ static_assert(sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) && sizeof(GESurfaceD
 static_assert(sizeof(EEMouse) == sizeof(EeRtsMouseFields), "ge_direct.rs: EEMouse is its record alone");
 // The shims mouse.rs calls (MouseCpp)
 extern "C" {
-void ee_rtsmcpp_display_size(int32_t* outWidth, int32_t* outHeight) { PlatWindowGetDisplaySize(NULL, outWidth, outHeight); }
-const void* ee_rtsmcpp_is_mouse() { return gISMouse; }
 void ee_rtsmcpp_debug_out_long(const char* inFormat, long inValue) { ESDebugOut(inFormat, inValue); }
-bool ee_rtsmcpp_pack_name(const char* inFile, UString* outName) { return GETextureManager::GetTexturePackName(UString(inFile), *outName); }
 long ee_rtsmcpp_find_text(GEScreen* inScreen, UString* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(*inName, *outFile); }
 long ee_rtsmcpp_find_file(GEScreen* inScreen, const char* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(UString(inName), *outFile); }
 long ee_rtsmcpp_file_png_attributes(FSFileSpec* inFile, unsigned long* outWidth, unsigned long* outHeight, unsigned long* outDepth) { return GESurface::GetImageFileAttributes(*inFile, kImageFilePNG, *outWidth, *outHeight, *outDepth); }
@@ -236,7 +232,6 @@ long ee_rtsmcpp_surf_load_png(GESurface* inSurface, FSFileSpec* inFile) { return
 extern UString gMousePointerThreadName;    // 0x52a240 (the thread's name; provisional name)
 extern "C" {
 const char* ee_rtsmpcpp_thread_name() { return gMousePointerThreadName; }
-void ee_rtsmpcpp_client_origin(GEWindow* inWindow, EeGe2DPoint* outOrigin) { *reinterpret_cast<GE2DPoint*>(outOrigin) = inWindow->GetClientOrigin(); }
 }
 
 // out of line from ee/EEMouse.h (its Rust function headers stay out of it)
@@ -906,7 +901,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     switch (inOp) {
     // the storms' map, the terrain under a volcano and a farm
     case O::FxTileTerrainType: return ((EEMapTile*)p)->mTerrainType;
-    case O::FxLandRipple: return P64(EEGraphicEffect::Get(kGraphicEffectLandRipple));
     case O::FxWorldPlacedEffect: return gWorld.GetEffectManager()->CreatePlacedEffect(FXPT(0), (EEGraphicEffect*)a[1], NULL);
     case O::FxTerrainColor: *(GEColor*)a[2] = EETerrainTable::Get(gWorld.mMap->mTerrainMesh.GetTextureSetID((unsigned long)a[0], (unsigned long)a[1]))->mColor;
         break;
@@ -952,9 +946,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxVisibleDimensions: gWorld.GetMap()->mTerrainMesh.GetTerrainVisibleTileDimensions(*(unsigned long*)a[0], *(unsigned long*)a[1]);
         break;
     // the models, their tag points, the weapon point
-    case O::FxTagPoints: return P64(((EEModel*)p)->GetTagPoints((unsigned long)a[0], (long)a[1]));
-    case O::FxModelTagList: return P64(((EEModel*)p)->mTagPoints[a[0]]);
-    case O::FxTagCount: return ((EETagPointList*)p)->GetNumTagPoints();
     case O::FxWeaponPoint: EECombatEffectWeaponPoint((long)a[0], FXCX, (EEModel*)a[1], (EETagPointList*)a[2], a[3] != 0, FXPT(4));
         break;
     // the volcano's image and model
@@ -1021,8 +1012,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwGeffUnload: ((EEGraphicEffect*)p)->Unload();
         break;
     case O::FwGeffMedia: return P64(static_cast<EEGraphicObject*>(static_cast<EEMedia*>(ee_preload_effect_media(((EEGraphicEffect*)p)))));
-    case O::FwGeffGet: return P64(EEGraphicEffect::Get((uint32_t)a[0]));
-    case O::FwGeffCount: return (uint32_t)EEGraphicEffect::GetCount();
     case O::FwMediaLoad: return (int32_t)((EEGraphicObject*)p)->LoadMedia();
     case O::FwMediaUnload: ((EEGraphicObject*)p)->UnloadMedia();
         break;

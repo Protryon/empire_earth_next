@@ -114,7 +114,7 @@ ee_base::cpp_shims! {
     fn lobby_unlock() = ee_rtsgcpp_lobby_unlock;
     fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
     fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
-    fn mouse_refresh_xy() = ee_rtsgcpp_mouse_refresh_xy;
+    fn mouse_refresh_xy() = crate::rts::ge_direct::mouse_refresh_xy;
     fn mouse_update() = crate::rts::ge_direct::mouse_update;
     fn ui_current_form(manager: usize) -> usize = rust::ui_current_form;
     fn ui_redraw_all(manager: usize) = rust::ui_redraw_all;

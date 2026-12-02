@@ -377,3 +377,28 @@ pub fn file_close(file: usize) -> c_long {
     // SAFETY: a live file spec
     unsafe { ee_base::fs::cppfile::ee_fs_file_close(file as *mut ee_base::fs::spec::EeFsSpec) }
 }
+
+// ---- the input system, the display and the window (their Rust objects)
+
+/// `PlatWindowGetDisplaySize(NULL, outWidth, outHeight)`.
+pub fn display_size(width: ee_base::shim::ShimOut<i32>, height: ee_base::shim::ShimOut<i32>) {
+    extern "C" {
+        fn PlatWindowGetDisplaySize(window: *mut c_void, width: *mut i32, height: *mut i32) -> core::ffi::c_int;
+    }
+    // SAFETY: the caller's outs (ee_base plat_sdl's export)
+    unsafe { PlatWindowGetDisplaySize(core::ptr::null_mut(), width.0, height.0) };
+}
+/// `gISMouse->RefreshXY()`.
+pub fn mouse_refresh_xy() {
+    ee_base::input::ffi::ee_input_mouse_refresh_xy(ee_base::input::system::system_mouse());
+}
+/// `GETextureManager::GetTexturePackName(UString(inFile), *outName)`.
+pub fn pack_name(file: *const c_char, out: usize) -> bool {
+    // SAFETY: a NUL-terminated name and a live UString
+    unsafe { ee_render::ge::manager_ffi::ee_ge_texpack_name(file, out as *mut c_void) }
+}
+/// `*outOrigin = inWindow->GetClientOrigin()`.
+pub fn client_origin(window: usize, out: *mut Ge2DPoint) {
+    // SAFETY: a live window (its Rust object alone); the caller's out
+    unsafe { *out = *(ee_render::ge::smallobj::ee_ge_win_origin(cppobj::plain(window)) as *const Ge2DPoint) }
+}

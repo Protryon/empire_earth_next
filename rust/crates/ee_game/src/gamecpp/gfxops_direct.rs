@@ -63,6 +63,8 @@ mod imp {
     use ee_render::gfx::effect_reads::{object_layout, Gobj, GraphicEffect};
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
     use ee_render::gfx::scene::EeGfxSceneFade;
+    use ee_render::gfx::geffect_table::{ee_gfx_geffect_count, ee_gfx_geffect_get};
+    use ee_render::gfx::tags::EeGfxTagList;
     use ee_base::fs::cppfile::{
         ee_fs_file_create, ee_fs_file_get_length, ee_fs_file_read, ee_fs_file_set_position, ee_fs_file_write,
     };
@@ -861,6 +863,13 @@ mod imp {
                 O::FwWriteU32 | O::FwWriteI32 => {
                     ee_fs_file_write(p as *mut EeFsSpec, a[0] as usize as *const u8, 4, std::ptr::null_mut()) as i64
                 }
+                // ---- the graphic effects' table and the models' tag points (gfx geffect_table.rs, tags.rs)
+                O::FwGeffGet => ee_gfx_geffect_get(a[0] as u32 as c_ulong) as i64,
+                O::FwGeffCount => ee_gfx_geffect_count() as u32 as i64,
+                O::FxLandRipple => ee_gfx_geffect_get(13) as i64, // kGraphicEffectLandRipple
+                O::FxTagPoints => Gobj(p).tag_points(a[0] as usize, a[1] as c_long).map_or(0, |t| t as *const EeGfxTagList as i64),
+                O::FxModelTagList => Gobj(p).weapon_tags(a[0] as usize).map_or(0, |t| t as *const EeGfxTagList as i64),
+                O::FxTagCount => (*(p as *const EeGfxTagList)).len as c_ulong as i64,
                 O::FxUnMaxHitPoints => rec::stats(rec::un(p).mStats as P).mMaxHitPoints as i64,
                 _ => return None,
             }
