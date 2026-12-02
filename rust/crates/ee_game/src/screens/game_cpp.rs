@@ -265,6 +265,8 @@ use crate::screens::uit_globals;
 #[cfg(not(test))]
 use crate::screens::uit_lobby;
 #[cfg(not(test))]
+use crate::screens::uit_pick;
+#[cfg(not(test))]
 use crate::screens::uit_sound;
 #[cfg(not(test))]
 use crate::screens::uit_world;
@@ -891,11 +893,11 @@ shims! {
     fn shell_combo_line_count(control: usize) -> u32 = obj_direct::shell_combo_line_count;
     fn shell_combo_line_is(control: usize, line: u32, text: usize) -> bool = obj_direct::shell_combo_line_is;
     fn sound_unload_media(sound: usize) = ee_screenscpp_sound_unload_media;
-    fn sound_sample_id(sound: usize) -> u32 = ee_screenscpp_sound_sample_id;
+    fn sound_sample_id(sound: usize) -> u32 = uit_pick::sound_sample_id;
     fn selected_first_unit() -> usize = uit_world::selected_first_unit;
     fn player_group(group: u32) -> usize = ee_screenscpp_player_group;
-    fn group_count(group: usize) -> u32 = ee_screenscpp_group_count;
-    fn group_first_unit(group: usize) -> usize = ee_screenscpp_group_first_unit;
+    fn group_count(group: usize) -> u32 = uit_world::group_count;
+    fn group_first_unit(group: usize) -> usize = uit_world::group_first_unit;
     fn send_saved_group_select(group: u32, add: bool) = ee_screenscpp_send_saved_group_select;
     fn send_saved_group_add_selection(group: u32) = ee_screenscpp_send_saved_group_add_selection;
     fn send_saved_group_create(group: u32) = ee_screenscpp_send_saved_group_create;
@@ -914,16 +916,16 @@ shims! {
     fn text_delete(text: usize) = ee_screenscpp_text_delete;
     fn control_width(control: usize) -> f32 = obj_direct::control_width;
     fn control_height(control: usize) -> f32 = obj_direct::control_height;
-    fn shim_tile_clear() = ee_screenscpp_shim_tile_clear;
-    fn shim_point_clear() = ee_screenscpp_shim_point_clear;
-    fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool = ee_screenscpp_pick_tile_xy;
-    fn shim_tile_exists() -> bool = ee_screenscpp_shim_tile_exists;
+    fn shim_tile_clear() = uit_pick::shim_tile_clear;
+    fn shim_point_clear() = uit_pick::shim_point_clear;
+    fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool = uit_pick::pick_tile_xy;
+    fn shim_tile_exists() -> bool = uit_pick::shim_tile_exists;
     fn shim_tile_height() -> f32 = ee_screenscpp_shim_tile_height;
-    fn pick_map_location(x: f32, y: f32) = ee_screenscpp_pick_map_location;
-    fn pick_unit_or_tile(x: f32, y: f32) = ee_screenscpp_pick_unit_or_tile;
-    fn shim_point_x() -> f32 = ee_screenscpp_shim_point_x;
-    fn shim_point_y() -> f32 = ee_screenscpp_shim_point_y;
-    fn shim_point_z() -> f32 = ee_screenscpp_shim_point_z;
+    fn pick_map_location(x: f32, y: f32) = uit_pick::pick_map_location;
+    fn pick_unit_or_tile(x: f32, y: f32) = uit_pick::pick_unit_or_tile;
+    fn shim_point_x() -> f32 = uit_pick::shim_point_x;
+    fn shim_point_y() -> f32 = uit_pick::shim_point_y;
+    fn shim_point_z() -> f32 = uit_pick::shim_point_z;
     fn map_tile_load(x: u32, y: u32) = ee_screenscpp_map_tile_load;
     fn shim_map_tile_exists() -> bool = ee_screenscpp_shim_map_tile_exists;
     fn shim_map_tile_height() -> f32 = ee_screenscpp_shim_map_tile_height;

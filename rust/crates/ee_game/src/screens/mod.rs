@@ -502,6 +502,8 @@ pub(crate) mod uit_globals;
 #[cfg(not(test))]
 pub(crate) mod uit_lobby;
 #[cfg(not(test))]
+pub(crate) mod uit_pick;
+#[cfg(not(test))]
 pub(crate) mod uit_sound;
 #[cfg(not(test))]
 pub(crate) mod uit_world;

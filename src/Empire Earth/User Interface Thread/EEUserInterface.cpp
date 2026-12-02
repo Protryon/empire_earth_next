@@ -2088,14 +2088,8 @@ extern "C" void ee_screenscpp_shell_combo_append(uintptr_t inControl, EeScreensS
 { static_cast<UIComboBox*>(C(inControl))->AppendLine(EEShimText(inText)); }
 extern "C" void ee_screenscpp_sound_unload_media(uintptr_t inSound)
 { reinterpret_cast<EESoundObject*>(inSound)->UnloadMedia(); }
-extern "C" uint32_t ee_screenscpp_sound_sample_id(uintptr_t inSound)
-{ return (uint32_t)reinterpret_cast<EESoundObject*>(inSound)->GetSampleID(); }
 extern "C" uintptr_t ee_screenscpp_player_group(uint32_t inGroup)
 { return (uintptr_t)gWorld.GetCurrentPlayer()->mGroups[inGroup]; }
-extern "C" uint32_t ee_screenscpp_group_count(uintptr_t inGroup)
-{ return (uint32_t)ee_units_group_len(reinterpret_cast<EEGroup*>(inGroup)); }
-extern "C" uintptr_t ee_screenscpp_group_first_unit(uintptr_t inGroup)
-{ return (uintptr_t)static_cast<EEComplexUnit*>(ee_units_group_unit(reinterpret_cast<EEGroup*>(inGroup), 0)); }
 extern "C" void ee_screenscpp_send_saved_group_select(uint32_t inGroup, bool inAdd)
 { gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageSavedGroupSelect, {(unsigned long)inGroup, inAdd}), kSlotNone); }
 extern "C" void ee_screenscpp_send_saved_group_add_selection(uint32_t inGroup)
@@ -2115,19 +2109,7 @@ extern "C" uintptr_t ee_screenscpp_button_texture(uintptr_t inButton)
 extern "C" void ee_screenscpp_shell_draw_bitmap(uintptr_t inControl, uintptr_t inBitmap)
 { C(inControl)->GetRasterizer()->Draw(reinterpret_cast<GEBitmap*>(inBitmap), C(inControl)->GetScreenIndex()); }
 extern "C" void ee_screenscpp_text_delete(uintptr_t inText) { delete reinterpret_cast<GEText*>(inText); }
-extern "C" void ee_screenscpp_shim_tile_clear() { EEScratch<EETile*>(kScratchUIShellShimTile) = NULL; }
-extern "C" void ee_screenscpp_shim_point_clear() { EEScratch<GE3DPoint>(kScratchShimPoint) = GE3DPoint(); }
-extern "C" bool ee_screenscpp_pick_tile_xy(float inX, float inY, long* inTileX, long* inTileY)
-{ return EEPointUnitOrTileXY(GE2DPoint(inX, inY), EEScratch<EETile*>(kScratchUIShellShimTile), *inTileX, *inTileY, false); }
-extern "C" bool ee_screenscpp_shim_tile_exists() { return EEScratch<EETile*>(kScratchUIShellShimTile) != NULL; }
 extern "C" float ee_screenscpp_shim_tile_height() { return EEScratch<EETile*>(kScratchUIShellShimTile)->GetHeight(); }
-extern "C" void ee_screenscpp_pick_map_location(float inX, float inY)
-{ EEScratch<EETile*>(kScratchUIShellShimTile) = gWorld.GetMap()->GetLocationAt(GE2DPoint(inX, inY), EEScratch<GE3DPoint>(kScratchShimPoint), false); }
-extern "C" void ee_screenscpp_pick_unit_or_tile(float inX, float inY)
-{ EEPointUnitOrTile(GE2DPoint(inX, inY), EEScratch<EETile*>(kScratchUIShellShimTile), EEScratch<GE3DPoint>(kScratchShimPoint), false); }
-extern "C" float ee_screenscpp_shim_point_x() { return EEScratch<GE3DPoint>(kScratchShimPoint).GetX(); }
-extern "C" float ee_screenscpp_shim_point_y() { return EEScratch<GE3DPoint>(kScratchShimPoint).GetY(); }
-extern "C" float ee_screenscpp_shim_point_z() { return EEScratch<GE3DPoint>(kScratchShimPoint).GetZ(); }
 extern "C" void ee_screenscpp_map_tile_load(uint32_t inX, uint32_t inY)
 { EEScratch<EEMapTile*>(kScratchShimMapTile) = gWorld.mMap->GetTile((unsigned long)inX, (unsigned long)inY); }
 extern "C" bool ee_screenscpp_shim_map_tile_exists() { return EEScratch<EEMapTile*>(kScratchShimMapTile) != NULL; }
@@ -2240,6 +2222,7 @@ extern "C" int64_t ee_screenscpp_bars_draw(uintptr_t inControl, uintptr_t inRhom
 // ==== the game classes' Rust records ================================================================================
 // The offset of each class's Rust record (its second base), for uit_direct.rs's reads and writes of the members
 #define EE_REC(C, R) (intptr_t)static_cast<R*>(reinterpret_cast<C*>(0x1000)) - 0x1000
+static_assert(sizeof(EEGroup) == sizeof(EeUnitsGroup), "screens uit_world.rs group_count: an EEGroup is its record");
 extern "C" intptr_t ee_screenscpp_rec_offset(uint32_t inKind)
 {
     static const intptr_t kOffsets[] = {

@@ -68,3 +68,13 @@ pub(crate) fn ug_can_buy_civ() -> bool {
         records::world_options_ptr(records::g_world()) as *mut c_void
     )
 }
+/// `ee_units_group_len((EEGroup*)group)` (an `EEGroup`'s only base is its record).
+pub(crate) fn group_count(group: usize) -> u32 {
+    // SAFETY: a live group
+    unsafe { ee_sim::units::group_host::ee_units_group_len(group as *mut EeUnitsGroup) as u32 }
+}
+/// The group's first unit (its `EEComplexUnit*`).
+pub(crate) fn group_first_unit(group: usize) -> usize {
+    // SAFETY: a live group
+    unsafe { ee_sim::units::group_host::ee_units_group_unit(group as *mut EeUnitsGroup, 0) as usize }
+}
