@@ -194,7 +194,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MxTerrainLoadInto: ee_gamecpp_db_terrain_mesh((EETerrainTable*)p, &((EEMap*)a[0])->mTerrainMesh, true);
         break;
     case O::MxPrimitive: return ee_units_save_primitive((FSFile*)p, (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
-    case O::MmTail: return P64(&MM->mL12174);
+    case O::MmTail: return P64(&MM->mU1216C);
     case O::MmRust: return P64(MM->mRust);
     case O::MmSetRust: MM->mRust = (EeAppMiniMap*)a[0];
         break;
@@ -304,7 +304,8 @@ EEMiniMap::EEMiniMap(GEScreen* inScreen, EEMap* inMap, EEPlayer* inPlayer)
 
 // the Rust's constants and the members it reads in place (gamecpp minimap.rs)
 // (its constants are checked against the headers by gamecpp cpp_consts_tests.rs)
-static_assert(offsetof(EEMiniMap, mL12178) == offsetof(EEMiniMap, mL12174) + sizeof(void*) &&
+static_assert(offsetof(EEMiniMap, mL12174) == offsetof(EEMiniMap, mU1216C) + 2 * sizeof(float) &&
+                  offsetof(EEMiniMap, mL12178) == offsetof(EEMiniMap, mL12174) + sizeof(void*) &&
                   offsetof(EEMiniMap, mL1217C) == offsetof(EEMiniMap, mL12178) + sizeof(long) &&
                   offsetof(EEMiniMap, mL12180) == offsetof(EEMiniMap, mL1217C) + sizeof(long) &&
                   offsetof(EEMiniMap, mB12184) == offsetof(EEMiniMap, mL12180) + sizeof(long) &&

@@ -41,18 +41,19 @@ const MM_RESOURCE_STONE: c_long = 4;
 const MM_RESOURCE_GOLD: c_long = 5;
 const MM_RESOURCE_IRON: c_long = 6;
 
-/// `EEMiniMap`'s members from `mL12174` to `mB12185` (static_assert'd in EEMiniMap.cpp).
+/// `EEMiniMap`'s members from `mU1216C` (the flare's ping point) to `mB12185` (static_assert'd in EEMap.cpp).
 #[repr(C)]
-struct MiniMapTail {
+pub(crate) struct MiniMapTail {
+    pub(crate) ping: [f32; 2],
     map: usize,
     l12178: c_long,
     l1217c: c_long,
     l12180: c_long,
     b12184: bool,
-    b12185: bool,
+    pub(crate) b12185: bool,
 }
 
-fn tail<'a>(mm: P) -> &'a mut MiniMapTail {
+pub(crate) fn tail<'a>(mm: P) -> &'a mut MiniMapTail {
     // SAFETY: the mini map's members
     unsafe { &mut *rec::<MiniMapTail>(O::MmTail, mm) }
 }
@@ -503,8 +504,9 @@ mod tests {
     }
 
     #[test]
-    fn the_tail_is_a_pointer_three_longs_and_two_flags() {
-        assert_eq!(std::mem::offset_of!(MiniMapTail, l12178), std::mem::size_of::<usize>());
+    fn the_tail_is_a_point_a_pointer_three_longs_and_two_flags() {
+        assert_eq!(std::mem::offset_of!(MiniMapTail, map), 8);
+        assert_eq!(std::mem::offset_of!(MiniMapTail, l12178), 8 + std::mem::size_of::<usize>());
         assert_eq!(std::mem::offset_of!(MiniMapTail, b12185), std::mem::offset_of!(MiniMapTail, b12184) + 1);
     }
 }

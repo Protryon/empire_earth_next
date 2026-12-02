@@ -2788,10 +2788,29 @@ void ee_gamecpp_persistent_delete(void *p);
 
 extern int64_t ee_plcpp_host(void *player, int32_t op, EeUnitsPlayerIo *io);
 
-extern int32_t ee_plcpp_events_host(EeUnitsPlayerEventList *list,
-                                    void *player,
-                                    int32_t op,
-                                    const EeUnitsPlayerEvent *event);
+/// The event list's world, one statement an operation (were EEPlayer.cpp's; the compound ones are
+/// player_events_split.rs').
+///
+/// # Safety
+/// `list` is a live player's event list; `event` a live event where the operation reads one.
+int32_t ee_plcpp_events_host(EeUnitsPlayerEventList *list,
+                             void *_player,
+                             int32_t op,
+                             const EeUnitsPlayerEvent *event);
+
+/// `EEPPlayerEventList::AddPlayerEvent(tile, from, type, player, text, force new)` (`AddEvent`: from -10000, -10000).
+///
+/// # Safety
+/// `list` is the live event list of the live player `player`.
+void ee_gamecpp_player_add_event(void *list,
+                                 void *player,
+                                 long x,
+                                 long y,
+                                 long from_x,
+                                 long from_y,
+                                 long kind,
+                                 long text,
+                                 bool force_new);
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.

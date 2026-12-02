@@ -31,12 +31,6 @@ mod game {
     extern "C" {
         // EEPlayer.cpp: the player's C++ host (ee_units_player_set_host's) and the event list's
         fn ee_plcpp_host(player: *mut c_void, op: i32, io: *mut ee_sim::units::player::EeUnitsPlayerIo) -> i64;
-        fn ee_plcpp_events_host(
-            list: *mut EeUnitsPlayerEventList,
-            player: *mut c_void,
-            op: i32,
-            event: *const ee_sim::units::player_events::EeUnitsPlayerEvent,
-        ) -> i32;
     }
 
     fn layout(kind: NewKind) -> Layout {
@@ -77,7 +71,7 @@ mod game {
             let st = statistics_of(pu);
             (*st).mStats = ee_sim::units::player_stats::ee_units_stats_new();
             (*st).mName.rec = ee_uwstring_new();
-            ee_sim::units::player_events::ee_units_events_init(events_of(p), ee_plcpp_events_host);
+            ee_sim::units::player_events::ee_units_events_init(events_of(p), crate::gamecpp::player_hosts::ee_plcpp_events_host);
             // the constructor's body
             ee_sim::units::player::ee_units_player_set_host(ee_plcpp_host);
             crate::rts::units::ffi::ee_rts_player_reset(p as *mut c_void);
@@ -132,7 +126,7 @@ mod game {
                 0.0,
             );
             ee_sim::units::us_fill::game::ee_units_store_clear_player_object(pu);
-            ee_sim::units::player_events::ee_units_events_destroy(events_of(p), ee_plcpp_events_host);
+            ee_sim::units::player_events::ee_units_events_destroy(events_of(p), crate::gamecpp::player_hosts::ee_plcpp_events_host);
             let st = statistics_of(pu);
             ee_uwstring_delete((*st).mName.rec);
             ee_sim::units::player_stats::ee_units_stats_free((*st).mStats);
