@@ -41,9 +41,14 @@ mod sys {
         pub fn ee_screenscpp_seet(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_sect(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
-        pub fn ee_screenscpp_see_of(event: *mut c_void) -> *mut c_void;
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
     }
+}
+
+/// An `EESEERust`'s Rust event (`EESEEOf`: the `UIEvent`'s args[0], LLE/UI round 11's EESEERust kind).
+fn see_of(event: *mut c_void) -> *mut c_void {
+    // SAFETY: a live EESEERust event's record (its maker set args[0])
+    unsafe { (*ee_ui::eventobj::fields_of(event)).mEventArgs[0] as *mut c_void }
 }
 
 thread_local! {
@@ -504,7 +509,7 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SETSX_CHECKED_EVENT => {
                 // (kControlTriggerChecked)
                 let e = direct::control_call(c, EeUiControlCall::TriggerEvent, 1001, 0);
-                found(p[2], sys::ee_screenscpp_see_of(e as *mut c_void) as usize);
+                found(p[2], see_of(e as *mut c_void) as usize);
             }
             EE_SCREENS_SETSX_SET_CHECKED => {
                 direct::button_call(c, EeUiButtonCall::CheckSetChecked, 1, 0);
@@ -759,7 +764,7 @@ fn seet_op(condition: bool, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32>
         EE_SCREENS_SEET_OP_EVENT_PUSH => {
             // SAFETY: p1 a live EESEERust, its Rust event
             unsafe {
-                let e = sys::ee_screenscpp_see_of(p[1] as *mut c_void);
+                let e = see_of(p[1] as *mut c_void);
                 crate::screens::editor_whole_ffi::ee_screens_see_push_control(e as *mut _, at(i[0] as u32, k));
             }
         }
