@@ -23,7 +23,6 @@ public:
     EEUICSelectUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex, EEAMouseClick* inClick,
                      EEALasso* inLasso, bool inTrigger = false);
     // Destroys the selection box, releasing its click and lasso handlers (hud_ctl_ffi.rs)
-    virtual ~EEUICSelectUnits() { ee_screens_su_destroy(this); }
     // the constructor's hiding (StoreDisplayMode is protected)
     static void Hide(EEUICSelectUnits* inBox) { inBox->StoreDisplayMode(kDisplayModeHidden); }
     // 0x259ec5: a left press at inLocation starts a selection (EEUIFMainGame, the scenario editor)

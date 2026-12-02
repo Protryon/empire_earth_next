@@ -77,8 +77,7 @@ pub extern "C" fn ee_screens_upgrade_bar_mouse(call: *mut c_void, which: u32) ->
 /// `EEUIBUpgrade`'s overrides for its subclass kinds (LLE/UI round 8): the virtual `which` (`EE_SCREENS_UPV_*`, one
 /// the kind's mask has) on the button `button` of kind `kind`; `call` (an `EEUIBUpgradeCall`) and `bar` (an
 /// `EE_SCREENS_UP_BAR_*`) for the status bar's mouse; its result.
-#[no_mangle]
-pub extern "C" fn ee_screens_upk_virtual(button: usize, kind: u32, which: u32, call: *mut c_void, bar: u32) -> i64 {
+pub(crate) fn ee_screens_upk_virtual(button: usize, kind: u32, which: u32, call: *mut c_void, bar: u32) -> i64 {
     use crate::screens::hud_more_ffi as att;
     use crate::screens::status_bar_calls::ffi as sba;
     use crate::screens::upgrade::*;

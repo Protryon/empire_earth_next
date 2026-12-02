@@ -17484,9 +17484,6 @@ EeUiControlKind ee_screens_rc_control_kind(uint32_t kind);
 /// The control class of an upgrade button of the kind (`EEUIBUpgrade`'s constructor).
 EeUiControlKind ee_screens_upk_control_kind(uint32_t kind);
 
-/// `EEUIRustControl`'s override mask for `kind` (its constructor stores it).
-uint32_t ee_screens_rc_mask(uint32_t kind);
-
 extern int64_t ee_screenscpp_hud_ctl(void *ctl, uint32_t op, int64_t a, int64_t b, float *f);
 
 /// `EEUICPing`'s constructor part: the bars placed from the location (x, y).
@@ -17523,21 +17520,6 @@ void ee_screens_su_construct(void *box_);
 /// # Safety
 /// `box_` is the box being destroyed.
 void ee_screens_su_destroy(void *box_);
-
-/// `EEUIRustControl`'s overrides (LLE/UI round 8: the subclasses' virtuals, by the control's kind): the toolkit
-/// virtual `which` (`EE_SCREENS_RCV_*`, one the kind's mask has) on the control `ctl` with its record `rec` (the
-/// kind's `EeScreens*Fields`), the help string `a` (a `UWideString*`) or the location (x, y) where one is taken; its
-/// result.
-///
-/// # Safety
-/// `ctl` is the live control of kind `kind`; `rec` its record.
-int64_t ee_screens_rc_virtual(void *ctl,
-                              void *rec,
-                              uint32_t kind,
-                              uint32_t which,
-                              void *a,
-                              float x,
-                              float y);
 
 /// `EEUIRustControl`'s destructor: the control's draw objects freed (nothing for a control with none).
 void ee_screens_hud_draw_free(void *control);
@@ -18036,11 +18018,6 @@ int64_t ee_screens_status_button_op(void *call,
                                     int64_t b,
                                     int64_t c);
 
-/// `EEUIFMGStatusButton`'s member `which` (`EE_SCREENS_SB_DO_*`) over the form's call record: `CopyData`'s
-/// `UIButton::CopyData` result, `GetHelpString`'s true, else 0.
-int64_t ee_screens_status_button_member(void *call,
-                                        uint32_t which);
-
 /// `EEMedia::Get(index)` for the scenario events' media effect (ee_sim scenario event_native.rs: was EEAEManager.cpp's
 /// shim)
 size_t ee_screenscpp_aec_media_at(uint64_t index);
@@ -18453,9 +18430,6 @@ void ee_screens_unit_hack_call(EeScreensUnitHack *hack,
                                float x,
                                float y);
 
-/// `EEUIBUpgrade`'s override mask for `kind` (its constructor stores it).
-uint32_t ee_screens_upk_mask(uint32_t kind);
-
 /// `EEUIBUpgrade::ButtonUp` (the call's out text is the reason's).
 void ee_screens_upgrade_button_up(void *call);
 
@@ -18480,15 +18454,6 @@ void ee_screens_upgrade_update_cost(void *call);
 /// `EEUIFMGStatusBar`'s mouse handler `which` (`EE_SCREENS_UP_BAR_*`; the call's location is `MouseMove`'s).
 int64_t ee_screens_upgrade_bar_mouse(void *call,
                                      uint32_t which);
-
-/// `EEUIBUpgrade`'s overrides for its subclass kinds (LLE/UI round 8): the virtual `which` (`EE_SCREENS_UPV_*`, one
-/// the kind's mask has) on the button `button` of kind `kind`; `call` (an `EEUIBUpgradeCall`) and `bar` (an
-/// `EE_SCREENS_UP_BAR_*`) for the status bar's mouse; its result.
-int64_t ee_screens_upk_virtual(size_t button,
-                               uint32_t kind,
-                               uint32_t which,
-                               void *call,
-                               uint32_t bar);
 
 }  // extern "C"
 

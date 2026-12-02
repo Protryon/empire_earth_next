@@ -103,3 +103,16 @@ one-time re-baseline is cheap.
   the platform objects.
 
 Gates on the merged tip: PORT_LEARNINGS "The dependencies lane, round 1" (all pass; no golden re-baselined).
+
+## Round 2, determinism lane round 1 (branch rust-det1, 2026-12-01)
+
+docs/MODERNIZATION_PLAN.md G10, G1, G3, G14 (and the audits G12, G13, G2). No sim result moved: the oracle
+(seeds 2-7) is identical to the shared reference. Rust: +391 / -75 lines in `.rs` files (a lane of checks, not of
+removals); `rust/Cargo.lock`: one package added (libm).
+
+| Item | Files | Crates added |
+|---|---|---|
+| G1: the `UMCos`/`UMArcCos` tables built at compile time from the pure-Rust libm, no more `f64::cos`/`acos` at startup; clippy bans the platform libm and `powi` in ee_base and ee_sim | ee_base `build.rs`, `math/um.rs` (the `OnceLock` tables gone), `clippy.toml`; ee_sim `rmap/rmv.rs` (`powi` -> an exact `pow2`) | libm 0.2.16 (build-dependency of ee_base only) |
+| G14: unspecified std orders banned in ee_sim | ee_sim `clippy.toml`, new `order.rs` (`search*` over `partition_point`, `MinQueue`), 13 `sort_unstable(_by)` -> `sort(_by)`, 12 `binary_search*` -> `order::search*`, the A* heap -> `MinQueue` | none |
+| G3: EE-SIM `--assert-finite` | ee_game `sim_driver/finite.rs` | none |
+| G10: the cross-platform gate | `tools/sim_xplat.py`, `.github/workflows/sim-xplat.yml` | none |

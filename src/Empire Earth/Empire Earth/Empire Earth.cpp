@@ -623,7 +623,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::MsgSaveGame: return SaveGame(UString(((EEMRecord*)p)->mString), (unsigned long)a[0], a[1] != 0, UString("data\\Saved Games\\"));
     case O::NewStartGameRecord: return P64(static_cast<NEMessage*>(new NEMRecord(kNetMessageStartGame, {(unsigned long)a[0]})));
     case O::NewChatAction: return P64(static_cast<EEAction*>(new EEAAddChatMessage(((EEMRecord*)p)->mString, a[0] != 0)));
-    case O::NewTimerExpiredEvent: return P64(static_cast<UIEvent*>(new EEScreenEvent(EE_SCREENS_EV_TIMER_EXPIRED)));
+    case O::NewTimerExpiredEvent: return P64(static_cast<UIEvent*>(new UIEvent(EeUiEventKind::Screen, EE_SCREENS_EV_TIMER_EXPIRED)));
     case O::VecCivUpgradesOfMsg: return P64(new std::vector<EECivUpgrade>(((EEMRecord*)p)->GetList<EECivUpgrade>()));
     case O::VecCivUpgradesDelete: delete (std::vector<EECivUpgrade>*)p;
         break;
@@ -1391,7 +1391,6 @@ EEGameState::~EEGameState()
 
 // Database shutdown is defined with the startup family below.
 
-#include "ee/EEDisplayDevices.h"
 
 extern std::vector<GETexture*> gU4E8EF0; // defined in EERenderObject.cpp
 
@@ -1844,7 +1843,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 // Unit flags: the exe module set.
 // chain at 0x5482e4 (wrapper)
 //   object 0x5319f8  ctor 0x1482ee, registrar 0x148306, atexit dtor 0x148312
-std::vector<EEDisplayRasterizer> gDisplayRasterizers;
 
 // (the bodies: ee_game gamecpp utilities.rs)
 
@@ -1884,8 +1882,6 @@ static_assert(kGraphicEffectCommandConfirmationMouseClickNoUnit == 0xd1 && kGrap
               "gamecpp utilities.rs");
 
 #define P64(x) ((int64_t)(intptr_t)(x))
-#define RZ ((GERasterizer*)p)
-#define SCR ((GEScreen*)p)
 #define GO ((EEGraphicObject*)p)
 #define NODE ((SESMInstanceNode*)p)
 #define CS ((ESChecksum*)p)
@@ -1918,19 +1914,6 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DuDebugOut: ESDebugOut("%s", (const char*)a[0]);
         break;
     case O::DuSetErrorString: gUIManager->GetMainGameForm()->SetErrorString(UWideString((const char*)a[0]), 0x1c);
-        break;
-    // the display devices
-    case O::DuDevicesClear: gDisplayRasterizers.clear();
-        break;
-    case O::DuPushRasterizer: gDisplayRasterizers.push_back(EEDisplayRasterizer{UWideString(RZ->GetName()), {}, (unsigned long)a[0]});
-        break;
-    case O::DuPushScreen: gDisplayRasterizers.back().mScreens.push_back(EEDisplayScreen{UWideString(SCR->GetName()), {}, (unsigned long)a[0]});
-        break;
-    case O::DuModeCount: return ee_dx7sc_mode_count(static_cast<const GEScreen*>(SCR)->mDX7);
-    case O::DuModeAt: *(GEVideoMode*)a[1] = SCR->GetMode((unsigned long)a[0]);
-        break;
-    case O::Du32Bit: return ee_dx7sc_flag(SCR->mDX7, 5);
-    case O::DuPushMode: gDisplayRasterizers.back().mScreens.back().mModes.push_back(EEDisplayMode{UWideString((const char*)a[0]), *(const GEVideoMode*)a[1], (unsigned long)a[2]});
         break;
     // a graphic object's frame sound
     case O::DuSound1Frame: return GO->mSound1Frames[a[0]];

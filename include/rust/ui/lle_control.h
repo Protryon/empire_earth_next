@@ -119,10 +119,11 @@ void ee_ui_control_construct(EeUiControlFields *rec,
                              unsigned long border_thickness,
                              unsigned long border_type);
 
-/// UIControl's destructor: every trigger event released, then the two rhombi deleted.
+/// UIControl's destructor: each class's part by the control's kind (the most derived first: ctlslots.rs), then every
+/// trigger event released and the two rhombi deleted.
 ///
 /// # Safety
-/// `rec` a live record [`ee_ui_control_construct`] set up.
+/// `rec` a live record [`ee_ui_control_construct`] set up, its control being destroyed.
 void ee_ui_control_destruct(EeUiControlFields *rec);
 
 }  // extern "C"

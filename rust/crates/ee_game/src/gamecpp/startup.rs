@@ -736,7 +736,7 @@ pub extern "C" fn ee_gamecpp_startup_graphics_shutdown() {
         // SAFETY: the font global's storage
         h(O::FontDereference, unsafe { *font_slot(k) } as P, &[]);
     }
-    h(O::DuDevicesClear, 0, &[]);
+    super::utilities::display_clear();
     h(O::DeleteGameWindow, 0, &[]);
     super::effect_host::ee_gamecpp_fx_batch_delete();
     super::rast::rast().deactivate();

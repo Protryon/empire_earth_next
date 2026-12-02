@@ -25,19 +25,11 @@ public:
     {
         this->mControlKind = EeUiControlKind::TriStateCheckBox; Call(EeUiButtonCall::TriInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight());
     }
-    // the dtor (0x100805c4) deleted the label: the Rust button's release does
-    virtual long CopyData() { return (long)Call(EeUiButtonCall::TriCopyData); }
-    virtual long DrawPolygons() { return (long)Call(EeUiButtonCall::TriDrawPolygons); }
-    virtual long DrawTextA() { return (long)Call(EeUiButtonCall::TriDrawText); }
     // ICF-folded (0x100660be)
     unsigned long GetCheckState() const { return (unsigned long)Call(EeUiButtonCall::TriCheckState); }
     // ICF-folded (0x100633b1)
     UITextLabel* GetTextLabel() const { return (UITextLabel*)Call(EeUiButtonCall::TextLabel); }
-    virtual void SetLocation(const GE2DPoint& inLocation) { Call(EeUiButtonCall::TriSetLocation, 0, 0, inLocation.GetX(), inLocation.GetY()); }
     void SetText(const UWideString& inText, GEFont* inFont) { Call(EeUiButtonCall::TriSetText, (intptr_t)&inText, (intptr_t)inFont); }
-    virtual void ButtonUp() { Call(EeUiButtonCall::TriButtonUp); }   // 0x100805ea: the cycle, then UIButton's
-    virtual void TabbedTo() { UIButton::TabbedTo(); }     // ICF-folded (0x1005fcac)
-    virtual void TabbedFrom() { UIButton::TabbedFrom(); } // ICF-folded (0x1005fcb1)
     // the original's members (+0x104 mTextLabel, +0x108 mCheckState 0 off, 1 on, 2 "not", +0x10c mHasText; sizeof
     // 0x110) are the Rust button's record (checkobj.rs)
     intptr_t Call(EeUiButtonCall inCall, intptr_t a = 0, intptr_t b = 0, float f0 = 0.0f, float f1 = 0.0f) const

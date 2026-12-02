@@ -50,7 +50,6 @@ public:
           mText(new GEText(inFont)), mCopyText(new GEText(inFont)), mBitmap(new GEBitmap), mIsSelectionFramed(false) {}
     // inline (COMDAT 0x1ac40d; ??_G 0x1ac3f1): the copied lines' textures released, the bitmap, the texts
     // (editor_setnx.rs type_free)
-    ~EESEUITerrainTypeLB() { ee_screens_setlb_call(EE_SCREENS_SETLB_TYPE_FREE, this); }
     // CopyData (+0x14 0x1aacf2), DrawPolygons (+0x18 0x1aade1: each line's texture) and DrawTextA (+0x1c 0x1ab1a2: the
     // names) are its kind's, EeUiListKind::TerrainType
 

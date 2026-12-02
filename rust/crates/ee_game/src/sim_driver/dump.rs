@@ -317,13 +317,13 @@ fn dump_players(o: &mut Out) {
 }
 
 /// The unit's Rust record (`static_cast<EeUnitsUnitFields*>`).
-fn unit_fields(u: usize) -> *const EeUnitsUnitFields {
+pub(super) fn unit_fields(u: usize) -> *const EeUnitsUnitFields {
     // SAFETY: a live unit of the world (the record's address only)
     unsafe { gc::records::un_fields(u) }
 }
 
 /// The complex unit's Rust record (`static_cast<EeUnitsComplexUnitFields*>`).
-fn cx_fields(c: usize) -> *const EeUnitsComplexUnitFields {
+pub(super) fn cx_fields(c: usize) -> *const EeUnitsComplexUnitFields {
     // SAFETY: as unit_fields
     unsafe { gc::records::cx_fields(c) }
 }

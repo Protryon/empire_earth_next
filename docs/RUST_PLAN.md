@@ -211,13 +211,24 @@ must reproduce:
   ~207 call sites.
 - **Float-to-int conversion** with `UMFloatToLong` = `lrintf` (round half to even), not Rust's `as` (truncating,
   saturating).
-- **libm.** 15 sim files call `sin`/`cos`/`atan2`/`sqrt`. Rust's `f32::sin` lowers to the same CRT/libm call as
-  clang's C++ on the same target; the pure-Rust `libm` crate does not give the same bits. Use std, or call the C
-  functions explicitly, and never the `libm` crate in sim code.
+- **libm (changed 2026-12-01, docs/MODERNIZATION_PLAN.md G1).** The platform libms (UCRT, Apple's, glibc) can
+  differ in the last bit, so lockstep between Windows, macOS and Linux cannot use them. The sim makes no
+  transcendental call of its own: the C++'s `sin`/`cos`/`atan2` became the `UMCos`/`UMArcCos` lookup tables
+  (`ee_base/src/math/um.rs`), which `ee_base/build.rs` computes at compile time with the pure-Rust **`libm` crate**
+  (the same bits everywhere; a test pins them to the C++ tables). Any future need in sim code uses the `libm` crate
+  too, never std's `f32::sin` and friends or `powi` (the toolchain's). `rust/crates/ee_sim/clippy.toml` and
+  `ee_base/clippy.toml` ban them (`disallowed-methods`). `sqrt` and the basic operations are exact (IEEE) and stay.
+  (The rule before was the opposite: std's libm, to match the C++ on the same target.)
 - **Container iteration order.** No `HashMap` iteration in the sim. Address-ordered sets are a hazard; the one in the
   A* code (`EEAIAStarPathAreaGoal.cpp:282`) turned out harmless, since every visiting order gives the same state
   (PORT_LEARNINGS "R5b.1").
 - **Wrapping integer arithmetic** where C++ relies on `-fwrapv`: `wrapping_*`, or `Wrapping<T>`.
+- **Only specified std behaviour** (MODERNIZATION_PLAN G14): stable sorts only, `crate::order::search*`
+  (`partition_point`) for `binary_search*`, `crate::order::MinQueue` (whole-element keys) for `BinaryHeap`, total
+  orders in comparators (`total_cmp`, never `partial_cmp`), no `DefaultHasher`/`RandomState`. ee_sim's clippy.toml
+  bans the rest; the units and scenario modules are exempt until their port lanes finish (`lib.rs`).
+- **Finite state** (G3): no NaN or infinity in the sim's floats (x86 and ARM make different NaNs). EE-SIM
+  `--assert-finite` (on by itself in a debug build) checks the units' and players' floats after every physics tick.
 
 Policy proposal: **bit-exact while porting, divergence only at declared rebaseline points.** CLAUDE.md allows the game
 to diverge from the original, and multiplayer compatibility with retail is gone. But while code moves language, the
