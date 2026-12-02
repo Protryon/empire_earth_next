@@ -46,7 +46,13 @@ pub(crate) fn set_config_error(c: *mut c_void, text: &[u8]) {
 
 /// The config load's ops on the game's statics and the parse timer (WONCfgLoad.inl's CfgLoadHost; R6 WON round 52):
 /// `a` the op's argument (a `double*` for the times); None for the C++ host's.
-pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, c: *mut c_void, a: isize, b: isize, d: isize) -> Option<isize> {
+pub(crate) fn load_op(
+    op: crate::cfgload::EeWonCfgLoadOp,
+    c: *mut c_void,
+    a: isize,
+    b: isize,
+    d: isize,
+) -> Option<isize> {
     use crate::cfgload::EeWonCfgLoadOp as L;
     if !crate::compobj::is_real_game() {
         return None;
@@ -68,7 +74,15 @@ pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, c: *mut c_void, a: isi
         L::ParseTopLevel => {
             let o = crate::compcfg::group_of(c)?;
             // SAFETY: the game's live group and parser; the path's `d` bytes
-            match unsafe { ee_won_net::cfgobject::ee_won_cfgo_parse_top_level(o, a as *mut c_void, b as *const u8, d as usize, std::ptr::null_mut()) } {
+            match unsafe {
+                ee_won_net::cfgobject::ee_won_cfgo_parse_top_level(
+                    o,
+                    a as *mut c_void,
+                    b as *const u8,
+                    d as usize,
+                    std::ptr::null_mut(),
+                )
+            } {
                 r if r < 0 => ee_won_net::exc::EE_WON_THROWN,
                 r => r as isize,
             }
@@ -1332,19 +1346,30 @@ pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y:
     match op {
         B::EnsureComma | B::BaseInstruction if cfg().is_null() => return None,
         // SAFETY: a config call on the config's live Rust object
-        B::EnsureComma => return unsafe { crate::compcfg::game_call(cfg(), crate::compcfg::EeWonCcCall::EnsureComma, 0, 0, 0, 0) },
+        B::EnsureComma => {
+            return unsafe { crate::compcfg::game_call(cfg(), crate::compcfg::EeWonCcCall::EnsureComma, 0, 0, 0, 0) }
+        }
         B::BaseInstruction => {
             let mut out = false;
             let at = &mut out as *mut bool as isize;
             // SAFETY: as above; the text's `z` bytes
-            let r = unsafe { crate::compcfg::game_call(cfg(), crate::compcfg::EeWonCcCall::HandleInstructionBase, at, x, y, z) }?;
+            let r = unsafe {
+                crate::compcfg::game_call(cfg(), crate::compcfg::EeWonCcCall::HandleInstructionBase, at, x, y, z)
+            }?;
             return Some(if r == ee_won_net::exc::EE_WON_THROWN { r } else { isize::from(out) });
         }
         B::PercentParse | B::SchemeParse => {
             let o = crate::compcfg::group_of(k as *mut c_void)?;
             // SAFETY: the box's held config (a SmartPtr: one pointer); the game's live group and parser
             let r = unsafe {
-                ee_won_net::cfgobject::ee_won_cfgo_parse_child(o, y as *mut c_void, *(x as *const *mut c_void), false, true, std::ptr::null_mut())
+                ee_won_net::cfgobject::ee_won_cfgo_parse_child(
+                    o,
+                    y as *mut c_void,
+                    *(x as *const *mut c_void),
+                    false,
+                    true,
+                    std::ptr::null_mut(),
+                )
             };
             return Some(if r < 0 { ee_won_net::exc::EE_WON_THROWN } else { r as isize });
         }

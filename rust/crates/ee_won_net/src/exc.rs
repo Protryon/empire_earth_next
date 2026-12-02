@@ -94,7 +94,11 @@ pub unsafe extern "C" fn ee_won_exc_set(kind: EeWonExcKind, flag: bool, text: *c
 /// # Safety
 /// `sink` is called with `context`; `flag` is a live bool.
 #[no_mangle]
-pub unsafe extern "C" fn ee_won_exc_take(sink: crate::ffi::EeWonByteSink, context: *mut c_void, flag: *mut bool) -> EeWonExcKind {
+pub unsafe extern "C" fn ee_won_exc_take(
+    sink: crate::ffi::EeWonByteSink,
+    context: *mut c_void,
+    flag: *mut bool,
+) -> EeWonExcKind {
     let (kind, f, text) = take();
     // SAFETY: the contract
     unsafe {

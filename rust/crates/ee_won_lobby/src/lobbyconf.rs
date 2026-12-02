@@ -307,7 +307,15 @@ fn game_hooks(
         if op == Op::ObjPostParse {
             isize::from(ee_won_lobbyconf_post_parse(conf, a as *mut EeWonCfgParser))
         } else {
-            match ee_won_lobbyconf_handle_value(conf, group, a as *mut c_void, b as *const u8, c as usize, d as *mut EeWonCfgStringParser, std::ptr::null_mut()) {
+            match ee_won_lobbyconf_handle_value(
+                conf,
+                group,
+                a as *mut c_void,
+                b as *const u8,
+                c as usize,
+                d as *mut EeWonCfgStringParser,
+                std::ptr::null_mut(),
+            ) {
                 r if r < 0 => ee_won_net::exc::EE_WON_THROWN,
                 r => r as isize,
             }

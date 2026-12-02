@@ -266,7 +266,8 @@ pub type EeWonCcHost = Option<
 >;
 
 /// The host's function.
-type CcHostFn = unsafe extern "C" fn(*mut c_void, EeWonCcOp, *mut c_void, isize, isize, isize, isize, *mut bool) -> isize;
+type CcHostFn =
+    unsafe extern "C" fn(*mut c_void, EeWonCcOp, *mut c_void, isize, isize, isize, isize, *mut bool) -> isize;
 
 /// Why a call failed.
 #[derive(Debug, PartialEq, Eq)]
@@ -2435,7 +2436,7 @@ pub(crate) fn game_cx(this_: isize) -> Option<Cx> {
 }
 
 /// The Rust object of the C++ config `this_` (its `ConfigObject*`), NULL for none.
-pub(crate) fn obj_of(this_: isize) -> *mut EeWonCompCfg {
+pub fn obj_of(this_: isize) -> *mut EeWonCompCfg {
     registered(&CONFIGS, this_ as *mut c_void) as *mut EeWonCompCfg
 }
 
@@ -2527,7 +2528,7 @@ fn game_cfgo_hooks(
 ///
 /// # Safety
 /// As `ee_won_cc_call`.
-pub(crate) unsafe fn game_call(o: *mut c_void, call: EeWonCcCall, a: isize, b: isize, c: isize, d: isize) -> Option<isize> {
+pub unsafe fn game_call(o: *mut c_void, call: EeWonCcCall, a: isize, b: isize, c: isize, d: isize) -> Option<isize> {
     let h = GAME_CC_HOST.load(std::sync::atomic::Ordering::Relaxed);
     if h == 0 {
         return None;

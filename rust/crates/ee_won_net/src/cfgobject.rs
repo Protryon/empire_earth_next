@@ -223,7 +223,11 @@ impl Cx {
                     let (_, flag, t) = crate::exc::take();
                     // SAFETY: the op's sink and context
                     unsafe {
-                        std::mem::transmute::<isize, crate::ffi::EeWonByteSink>(a)(b as *mut c_void, t.as_ptr(), t.len())
+                        std::mem::transmute::<isize, crate::ffi::EeWonByteSink>(a)(
+                            b as *mut c_void,
+                            t.as_ptr(),
+                            t.len(),
+                        )
                     };
                     return flag as isize;
                 }

@@ -483,14 +483,89 @@ pub unsafe extern "C" fn ee_won_lobbycfgrd_call(
     key_string: isize,
     d: isize,
 ) -> isize {
-    let o = |op: Op, a: isize, b: isize, c: isize| match host {
-        // a text's release in the game (ee_won_net rc.rs, R6 WON lobby and network round 44)
-        _ if ee_won_gui::compobj::is_game() && crate::hostops::cfgrd_ref(op, a).is_some() => 0,
-        // SAFETY: the contract
-        Some(f) => unsafe { f(config, op, a, b, c) },
-        None => 0,
+    let o = |op: Op, a: isize, b: isize, c: isize| {
+        // the reads and throws on the config's Rust object (R6 WON round 54)
+        if let Some(r) = game_op(config, op, a, b) {
+            return r;
+        }
+        match host {
+            // a text's release in the game (ee_won_net rc.rs, R6 WON lobby and network round 44)
+            _ if ee_won_gui::compobj::is_game() && crate::hostops::cfgrd_ref(op, a).is_some() => 0,
+            // SAFETY: the contract
+            Some(f) => unsafe { f(config, op, a, b, c) },
+            None => 0,
+        }
     };
     read(which, key, len, key_string, d, &o).unwrap_or(THROWN)
+}
+
+/// The game's answers of the reads on the config's own Rust object and of the throws, made into the exception
+/// channel (exc.rs; their C++ host cases until R6 WON round 54). None outside the game or for another op.
+fn game_op(config: *mut c_void, op: Op, a: isize, b: isize) -> Option<isize> {
+    use ee_won_gui::compcfg::EeWonCcCall as C;
+    if !ee_won_gui::compobj::is_real_game() {
+        return None;
+    }
+    let cstr = |p: isize| {
+        // SAFETY: the reader's NUL-terminated message or name
+        unsafe { std::ffi::CStr::from_ptr(p as *const std::ffi::c_char) }.to_bytes().to_vec()
+    };
+    let narrow = |data: isize| {
+        // SAFETY: a live text's data (`Txt(b)`), narrowed as `(std::string)` did
+        let units = unsafe { ee_won_gui::guistrobj::data_units(data as *const c_void) };
+        ee_won_gui::guistring::narrow(&units, ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR as u32)
+    };
+    let throw = |m: Vec<u8>| {
+        ee_won_net::exc::raise_config(&m, true);
+        Some(THROWN)
+    };
+    match op {
+        Op::Throw => return throw(cstr(a)),
+        Op::ThrowWithText => return throw([cstr(a), narrow(b)].concat()),
+        _ => {}
+    }
+    let cfg = ee_won_gui::compcfg::obj_of(config as isize).cast::<c_void>();
+    if cfg.is_null() {
+        return None;
+    }
+    let mut out: isize = 0;
+    let at = &mut out as *mut isize as isize;
+    let name = match op {
+        Op::FindNamed => cstr(a),
+        Op::FindNamedText => narrow(a),
+        _ => Vec::new(),
+    };
+    let (call, x, y) = match op {
+        Op::ReadInt => (C::ReadInt, 0, 0),
+        Op::ReadColor => (C::ReadColor, 0, 0),
+        Op::EnsureComma => (C::EnsureComma, 0, 0),
+        Op::EndOfString => (C::EndOfString, 0, 0),
+        Op::FindNamed | Op::FindNamedText => (C::ChildComponent, name.as_ptr() as isize, name.len() as isize),
+        Op::ReadCombo => (C::ReadComponent, 0, 0),
+        _ => return None,
+    };
+    // SAFETY: a config call on the config's live Rust object; its answer at `out` (an int, a bool or a pointer:
+    // the word zeroed first, read as the C++ type)
+    let r = unsafe { ee_won_gui::compcfg::game_call(cfg, call, at, x, y, 0) }?;
+    if r == ee_won_net::exc::EE_WON_THROWN {
+        return Some(THROWN);
+    }
+    Some(match op {
+        Op::ReadInt | Op::ReadColor => out as i32 as isize,
+        Op::EndOfString => isize::from(out as u8 != 0),
+        Op::EnsureComma => 0,
+        // `SafeConfigGetMade(c->ReadComponent(), ComboBox, "ComboBox")`
+        Op::ReadCombo => {
+            if !ee_won_gui::compmade::ee_won_comp_made_is(
+                out as *const c_void,
+                ee_won_gui::compmade::EeWonMadeClass::ComboBox,
+            ) {
+                return throw(b"Invalid ComboBox".to_vec());
+            }
+            out
+        }
+        _ => out,
+    })
 }
 
 #[cfg(test)]
