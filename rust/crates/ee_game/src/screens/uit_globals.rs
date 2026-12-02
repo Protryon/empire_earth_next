@@ -99,3 +99,41 @@ pub(crate) fn pt_button_acquire(p: usize) {
 pub(crate) fn pt_button_release(p: usize) {
     ib_button_release(with_rec!(p, Portrait, PtF, |r| r.mButton as usize))
 }
+
+/// `gMusicManager->Start()`.
+pub(crate) fn ug_music() {
+    crate::gamecpp::music_io::request_start(get!(gMusicManager))
+}
+/// `gCommunications->IsClient()`: its client member set (the communications' head: no vtable).
+pub(crate) fn ug_is_client() -> bool {
+    let c = get!(gCommunications) as *const ee_base::record_head::NESynchronousCommunicationsHead;
+    // SAFETY: the live communications' head
+    unsafe { !(*c).client.is_null() }
+}
+/// `gPhysics->GetGameClock()` (its saved block's member).
+pub(crate) fn sbt_game_clock() -> f32 {
+    let r = crate::physics::rec(get!(gPhysics) as usize);
+    // SAFETY: the live physics' saved block
+    unsafe { (*r).mGameClock }
+}
+
+/// A message box's callback data (`EEUIFErrorCallbackData`, ee/EEUIManager.h): the callback and its form.
+#[repr(C)]
+struct ErrorCallbackData {
+    callback: Option<unsafe extern "C" fn(form: *mut c_void)>,
+    data: *mut c_void,
+}
+pub(crate) fn uim_error_has_callback(data: usize) -> bool {
+    // SAFETY: the live callback data
+    unsafe { (*(data as *const ErrorCallbackData)).callback.is_some() }
+}
+/// `data->mCallback(data->mData)`.
+pub(crate) fn uim_error_callback(data: usize) {
+    // SAFETY: the live callback data; the callback takes its form
+    unsafe {
+        let d = &*(data as *const ErrorCallbackData);
+        if let Some(f) = d.callback {
+            f(d.data)
+        }
+    }
+}

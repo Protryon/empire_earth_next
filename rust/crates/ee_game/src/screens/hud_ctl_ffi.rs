@@ -308,7 +308,6 @@ mod su_sys {
 
     extern "C" {
         pub fn ee_screenscpp_su_hide(box_: *mut c_void);
-        pub fn ee_screenscpp_su_always_dirty(box_: *mut c_void);
     }
 }
 
@@ -322,7 +321,7 @@ pub unsafe extern "C" fn ee_screens_su_construct(box_: *mut c_void) {
     unsafe {
         su_sys::ee_screenscpp_su_hide(box_);
         su_handlers(box_, crate::screens::obj_direct::ref_reference);
-        su_sys::ee_screenscpp_su_always_dirty(box_);
+        crate::screens::uit_sound::su_always_dirty(box_ as usize);
     }
 }
 
