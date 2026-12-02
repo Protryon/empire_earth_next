@@ -190,7 +190,9 @@ extern "C" fn read(p: *mut c_void, kind: Rd) -> bool {
     let (cx, cc) = unsafe { (fr(p).cx, fr(p).cc) };
     // SAFETY: the config's live Rust object
     let cfg = unsafe { &*cc };
-    let comp = |k: M, ct: bool, name: &[u8]| cfg.read_component(&cx).and_then(|c| checked(c as isize, is_class(c as isize, k, ct), name));
+    let comp = |k: M, ct: bool, name: &[u8]| {
+        cfg.read_component(&cx).and_then(|c| checked(c as isize, is_class(c as isize, k, ct), name))
+    };
     // SAFETY: the frame, after the read's call out
     let a = || unsafe { fr(p) };
     let r: R<()> = match kind {
@@ -480,12 +482,14 @@ unsafe extern "C" fn op(p: *mut c_void, o: T, x: isize, y: isize, z: isize, ok: 
         }
         T::SafeWonButton => {
             let c = a().c[0];
-            let ok = crate::compmade::ee_won_comp_made_is(c as *const c_void, crate::compmade::EeWonMadeClass::WonButton);
+            let ok =
+                crate::compmade::ee_won_comp_made_is(c as *const c_void, crate::compmade::EeWonMadeClass::WonButton);
             checked(c, ok, b"WONButton")
         }
         T::SafePart => {
             let c = a().c[0];
-            let s = if c == 0 { std::ptr::null() } else { crate::registry::find(c, crate::registry::EeWonGuiKind::Shell) };
+            let s =
+                if c == 0 { std::ptr::null() } else { crate::registry::find(c, crate::registry::EeWonGuiKind::Shell) };
             // SAFETY: the component's shell (or none), the NUL-terminated name
             let ok = unsafe { crate::shell::ee_won_shell_skin_part(s as *const _, x as *const std::ffi::c_char) };
             // SAFETY: the NUL-terminated name
@@ -680,8 +684,18 @@ impl Drop for Frame {
             // SAFETY: each slot's reference
             unsafe { gstr_release(t) };
         }
-        for v in [self.f[0], self.m[0], self.lay, self.snd, self.bg.image, self.bg.comp, self.fr.image, self.cur, self.raw, self.child]
-        {
+        for v in [
+            self.f[0],
+            self.m[0],
+            self.lay,
+            self.snd,
+            self.bg.image,
+            self.bg.comp,
+            self.fr.image,
+            self.cur,
+            self.raw,
+            self.child,
+        ] {
             release(v);
         }
     }

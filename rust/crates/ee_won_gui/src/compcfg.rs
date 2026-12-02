@@ -397,20 +397,32 @@ impl Cx {
         let at = &mut out as *mut bool as isize;
         // SAFETY (each arm): the op's arguments (the call arguments at `a`; the name's `b` bytes at `a` and the two
         // out pointers at `d`); the config's live Rust object
-        Some(match op {
-            EeWonCcOp::VCall => unsafe { dispatch(self, o.cast(), EeWonCcCall::CallNamedFunction, at, a, 0, 0) },
-            EeWonCcOp::VPredefined => {
-                let key = EeWonCcKey { key: a as *const u8, len: b as usize };
-                let k = &key as *const EeWonCcKey as isize;
-                unsafe { dispatch(self, o.cast(), EeWonCcCall::Predefined, at, k, d, d + std::mem::size_of::<isize>() as isize) }
+        Some(
+            match op {
+                EeWonCcOp::VCall => unsafe { dispatch(self, o.cast(), EeWonCcCall::CallNamedFunction, at, a, 0, 0) },
+                EeWonCcOp::VPredefined => {
+                    let key = EeWonCcKey { key: a as *const u8, len: b as usize };
+                    let k = &key as *const EeWonCcKey as isize;
+                    unsafe {
+                        dispatch(
+                            self,
+                            o.cast(),
+                            EeWonCcCall::Predefined,
+                            at,
+                            k,
+                            d,
+                            d + std::mem::size_of::<isize>() as isize,
+                        )
+                    }
+                }
+                EeWonCcOp::VSetComponent => {
+                    unsafe { ee_won_cfg_set_component(c, a as *mut c_void) };
+                    Ok(())
+                }
+                _ => return None,
             }
-            EeWonCcOp::VSetComponent => {
-                unsafe { ee_won_cfg_set_component(c, a as *mut c_void) };
-                Ok(())
-            }
-            _ => return None,
-        }
-        .map(|()| isize::from(out)))
+            .map(|()| isize::from(out)),
+        )
     }
     /// The frame of the C++ call (the game's table reader, cfgtabgame.rs).
     pub(crate) fn frame(&self) -> *mut c_void {

@@ -42,7 +42,6 @@ pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, c: *mut c_void, a: isi
     if !crate::compobj::is_real_game() {
         return None;
     }
-    let z = |()| 0;
     let time = |v: f64| {
         // SAFETY: the reader's double (cfgload.rs Host::time)
         unsafe { *(a as *mut f64) = v };
@@ -72,19 +71,35 @@ pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, c: *mut c_void, a: isi
             0
         }
         L::TableHold => crate::cfgtabgame::boxed(TABLE.load(Ordering::Acquire)),
-        L::TableSet => z(set_table(a)),
-        L::TableRestore => z(set_table(crate::cfgtabgame::held(c as isize))),
-        L::TableDrop => z(crate::cfgtabgame::unbox(c as isize)),
+        L::TableSet => {
+            set_table(a);
+            0
+        }
+        L::TableRestore => {
+            set_table(crate::cfgtabgame::held(c as isize));
+            0
+        }
+        L::TableDrop => {
+            crate::cfgtabgame::unbox(c as isize);
+            0
+        }
         L::ParserNew => ee_won_net::cfgparser::ee_won_cfgp_new() as isize,
-        // SAFETY (the parser's ops): the load's live parser
-        L::ParserFree => z(unsafe { ee_won_net::cfgparser::ee_won_cfgp_free(c.cast()) }),
+        L::ParserFree => {
+            // SAFETY: the load's live parser
+            unsafe { ee_won_net::cfgparser::ee_won_cfgp_free(c.cast()) };
+            0
+        }
         L::WarningsAsErrors => {
             use ee_won_net::cfgparser::EeWonCfgpField as F;
             // SAFETY: as above
-            z(unsafe { ee_won_net::cfgparser::ee_won_cfgp_set_field(c.cast(), F::WarningsAsErrors, 1) })
+            unsafe { ee_won_net::cfgparser::ee_won_cfgp_set_field(c.cast(), F::WarningsAsErrors, 1) };
+            0
         }
-        // SAFETY: as above
-        L::CloseFile => z(unsafe { ee_won_net::cfgparser::ee_won_cfgp_close_file(c.cast()) }),
+        L::CloseFile => {
+            // SAFETY: as above
+            unsafe { ee_won_net::cfgparser::ee_won_cfgp_close_file(c.cast()) };
+            0
+        }
         L::AbortReason => {
             let mut reason: Vec<u8> = Vec::new();
             // SAFETY: the parser `a`; the sink appends to the Vec
@@ -109,10 +124,13 @@ pub(crate) fn load_op(op: crate::cfgload::EeWonCfgLoadOp, c: *mut c_void, a: isi
             let text = unsafe { std::slice::from_raw_parts(a as *const u8, b.max(0) as usize) };
             let t = [narrow_text(b"Config Parse Time"), narrow_text(text), narrow_text(b""), narrow_text(b"Ok")];
             let at = |i: usize| std::ptr::addr_of!(t[i]) as isize;
-            let texts = crate::shell_msgbox::EeWonMsgBoxTexts { title: at(0), message: at(1), buttons: [at(2); 3], ok: at(3) };
+            let texts =
+                crate::shell_msgbox::EeWonMsgBoxTexts { title: at(0), message: at(1), buttons: [at(2); 3], ok: at(3) };
             let parent = crate::gamewin::wm_field(crate::wmobj::EeWonWmField::DefaultWindow).unwrap_or(0);
             // SAFETY: the game's shell host; the texts live through the run
-            unsafe { crate::shell_msgbox::ee_won_msgbox_run(Some(crate::shell::ee_won_shell_game_host), parent, &texts) };
+            unsafe {
+                crate::shell_msgbox::ee_won_msgbox_run(Some(crate::shell::ee_won_shell_game_host), parent, &texts)
+            };
             for g in t {
                 // SAFETY: each text's reference
                 unsafe { crate::guistrobj::gstr_release(g) };
@@ -219,10 +237,19 @@ pub(crate) fn cc_op(
             }
         }
         O::IsFontCfg | O::IsImageCfg => {
-            let kind = if op == O::IsFontCfg { crate::cfgkind::EeWonCfgKind::Font } else { crate::cfgkind::EeWonCfgKind::Image };
+            let kind = if op == O::IsFontCfg {
+                crate::cfgkind::EeWonCfgKind::Font
+            } else {
+                crate::cfgkind::EeWonCfgKind::Image
+            };
             let ours = !crate::compcfg::obj_of(c as isize).is_null();
             // SAFETY: a game config's kind (its registered member)
-            isize::from(ours && crate::cfgkind::ee_won_cfg_kind_is(unsafe { std::mem::transmute::<i32, crate::cfgkind::EeWonCfgKind>(i32_at(c as isize, at()?.kind)) }, kind))
+            isize::from(
+                ours && crate::cfgkind::ee_won_cfg_kind_is(
+                    unsafe { std::mem::transmute::<i32, crate::cfgkind::EeWonCfgKind>(i32_at(c as isize, at()?.kind)) },
+                    kind,
+                ),
+            )
         }
         O::BgReset => {
             let bg = c as isize;
@@ -1259,12 +1286,7 @@ pub(crate) fn tab_op(
 
 /// The config bodies' one-statement ops (WONCfgBody.inl's CfgBodyHost) in the game: `k` the config, `member` the
 /// host's member reads (its component, font and image); None for the C++ host's.
-pub(crate) fn body_op(
-    op: crate::cfgbody::EeWonCfgBodyOp,
-    k: isize,
-    x: isize,
-    y: isize,
-) -> Option<isize> {
+pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y: isize) -> Option<isize> {
     use crate::cfgbody::EeWonCfgBodyOp as B;
     if !crate::compobj::is_real_game() {
         return None;
