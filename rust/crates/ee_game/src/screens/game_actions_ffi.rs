@@ -60,7 +60,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     use crate::gamecpp::camera_io as camera;
     use crate::gamecpp::globals::{get, have, set};
     use crate::gamecpp::message::{group_contains, group_do, group_get, group_len, group_unit, group_with, unit_id};
-    use crate::gamecpp::{h, hd, hf, O};
+    use crate::gamecpp::{h, O};
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
     use ee_net::net::ffi_comms::EeNetCommsField;
@@ -413,25 +413,31 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             crate::gamecpp::msg_direct::ui_show_load_save_error();
             0
         }
-        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_DELETE_FILE) => h(O::PsMemFileDelete, p, &[]),
+        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_DELETE_FILE) => {
+            // SAFETY: the quick save's memory file (EE_SCREENS_GAH_E_NEW_MEMORY), freed once
+            unsafe { crate::gamecpp::persistent::MemFile::free(p) };
+            0
+        }
         _ if key == EE_SCREENS_GAH_E_NEW_SPEC => h(O::FileSpecNew, 0, &[]),
         _ if key == EE_SCREENS_GAH_E_DELETE_SPEC => h(O::DxDelete, p, &[]),
-        _ if key == EE_SCREENS_GAH_E_NEW_MEMORY => h(O::PsMemFileNew, 0, &[]),
+        _ if key == EE_SCREENS_GAH_E_NEW_MEMORY => {
+            crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_raw() as i64
+        }
         _ if key == EE_SCREENS_GAH_E_SPEC_VOLUME => h(O::FileSpecSetVolumeStartup, p, &[]),
         _ if key == EE_SCREENS_GAH_E_CREATE => {
             h(O::FileSpecCreate, p, &[]);
             0
         }
         _ if key == EE_SCREENS_GAH_E_MASTER => {
-            f[0] = hd(O::PsMasterVolume, 0, &[], &[]);
+            f[0] = crate::gamecpp::persist_save::volume(false);
             0
         }
         _ if key == EE_SCREENS_GAH_E_MUSIC => {
-            f[0] = hd(O::PsMusicVolume, 0, &[], &[]);
+            f[0] = crate::gamecpp::persist_save::volume(true);
             0
         }
-        _ if key == EE_SCREENS_GAH_E_SET_MASTER => hf(O::PsSetMasterVolume, 0, &[], &[f[0]]),
-        _ if key == EE_SCREENS_GAH_E_SET_MUSIC => hf(O::PsSetMusicVolume, 0, &[], &[f[0]]),
+        _ if key == EE_SCREENS_GAH_E_SET_MASTER => crate::gamecpp::persist_save::set_volume(false, f[0]),
+        _ if key == EE_SCREENS_GAH_E_SET_MUSIC => crate::gamecpp::persist_save::set_volume(true, f[0]),
         _ => return None,
     })
 }

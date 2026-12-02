@@ -221,6 +221,8 @@ macro_rules! shim_call {
 }
 
 #[cfg(not(test))]
+use crate::gamecpp::persist_save;
+#[cfg(not(test))]
 use crate::rts::mouse_pointer;
 #[cfg(not(test))]
 use crate::screens::ae_direct;
@@ -666,8 +668,8 @@ shims! {
     fn mouse_refresh() = input_direct::mouse_refresh;
     fn mouse_update() = input_direct::mouse_update;
     fn mouse_input_lock_leave() = ee_screenscpp_mouse_input_lock_leave;
-    fn lobby_shown() -> bool = ee_screenscpp_lobby_shown;
     fn manager_update_ui() = input_direct::manager_update_ui;
+    fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
     fn actions_process() = uit_direct::actions_process;
     fn ui_resume_graphics(ui: usize) = ee_screenscpp_ui_resume_graphics;
     fn continents_clear() = ee_screenscpp_continents_clear;
@@ -727,7 +729,7 @@ shims! {
     fn chat_entry_set_type(entry: usize, kind: u32) = ee_screens_chat_entry_set_kind;
     fn chat_log_add(entry: usize) = ee_screens_chat_entry_add;
     fn chat_entry_delete(entry: usize) = ee_screens_chat_entry_delete;
-    fn set_quit_flag() = ee_screenscpp_set_quit_flag;
+    fn set_quit_flag() = crate::won_glue::entry::set_quit_flag;
     fn boot_client_host_gone_new() -> usize = ee_screenscpp_boot_client_host_gone_new;
     fn client_disconnect() = ee_screenscpp_client_disconnect;
     fn conductor() -> usize = uit_globals::conductor;
@@ -740,8 +742,8 @@ shims! {
     fn ui_has_window_and_mouse() -> bool = input_direct::ui_has_window_and_mouse;
     fn ui_has_pointer() -> bool = mouse_pointer::exists;
     fn ui_has_window() -> bool = obj_direct::ui_has_window;
-    fn ui_lobby_open() -> bool = ee_screenscpp_ui_lobby_open;
-    fn ui_lobby_shutdown() = ee_screenscpp_ui_lobby_shutdown;
+    fn ui_lobby_open() -> bool = crate::won_glue::entry::lobby_open;
+    fn ui_lobby_shutdown() = crate::won_glue::entry::lobby_shutdown;
     fn ui_set_music_volume(volume: f32) = ee_screenscpp_ui_set_music_volume;
     fn ui_set_master_volume(volume: f32) = uit_sound::ui_set_master_volume;
     fn ui_mute(muted: bool) = ee_screenscpp_ui_mute;
@@ -1745,15 +1747,15 @@ shims! {
     fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> i64 = ee_screenscpp_ll_open_check;
     fn ll_check_file() -> usize = es_direct::ll_check_file;
     fn ll_options_from_header(header: usize) = ee_screenscpp_ll_options_from_header;
-    fn ll_missing_clear() = ee_screenscpp_ll_missing_clear;
+    fn ll_missing_clear() = persist_save::ll_missing_clear;
     fn ll_check_start(header: usize) -> bool = ee_screenscpp_ll_check_start;
     fn ll_current_from_game() = ee_screenscpp_ll_current_from_game;
     fn ll_current_load_type(load_type: u32) = ee_screenscpp_ll_current_load_type;
     fn ll_check_load(header: usize) -> bool = ee_screenscpp_ll_check_load;
     fn lobby_missing_clear() = str_direct::lobby_missing_clear;
-    fn ll_missing_count() -> u32 = ee_screenscpp_ll_missing_count;
-    fn lobby_missing_add(index: u32) = ee_screenscpp_lobby_missing_add;
     fn le_map_display(options: usize, out: EeScreensShimOut) = es_direct::le_map_display;
+    fn ll_missing_count() -> u32 = persist_save::ll_missing_count;
+    fn lobby_missing_add(index: u32) = persist_save::lobby_missing_add;
     // EEScreens.cpp's post-game summary (post_game_calls.rs)
     fn pgs_records() -> u32 = ee_screenscpp_pgs_records;
     fn pgs_start_time() -> i32 = ee_screenscpp_pgs_start_time;
@@ -1958,7 +1960,7 @@ shims! {
     fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::game_set_enabled;
     fn rc_display_rasterizers() -> u32 = es_direct::rc_display_rasterizers;
     fn rc_display_screens(rasterizer: u32) -> u32 = es_direct::rc_display_screens;
-    fn rc_external_lobby() = ee_screenscpp_rc_external_lobby;
+    fn rc_external_lobby() = crate::won_glue::entry::start_external_lobby;
     fn rc_delete_editor(manager: usize) = ee_screens_um_delete_editor;
     fn rc_create_editor(manager: usize) = ee_screens_um_create_editor;
     fn rc_start_editor(manager: usize) = ee_screenscpp_rc_start_editor;
@@ -2562,7 +2564,7 @@ shims! {
     fn civh_sight_on(unit: usize) = civ_direct2::civh_sight_on;
     fn civh_sight_off(unit: usize) = civ_direct2::civh_sight_off;
     fn civh_population_limit(player: i32) -> i64 = ee_screenscpp_civh_population_limit;
-    fn civh_recompute_area_effects(player: i32) = ee_screenscpp_civh_recompute_area_effects;
+    fn civh_recompute_area_effects(player: i32) = civ_direct::civh_recompute_area_effects;
     fn civh_show_selection_areas(player: i32) = civ_direct2::civh_show_selection_areas;
     fn civh_research(player: i32, kind: i64) = civ_direct::civh_research;
     fn civh_node(player: i32, kind: i64) -> usize = civ_direct::civh_node;
@@ -2572,7 +2574,7 @@ shims! {
     fn civh_node_set_obsolete(node: usize) = civ_direct::civh_node_set_obsolete;
     fn civh_sound(kind: i64) -> usize = ee_screenscpp_civh_sound;
     fn civh_sound_load(sound: usize) = ee_screenscpp_civh_sound_load;
-    fn civh_add_sound(player: i32, sound: usize) = ee_screenscpp_civh_add_sound;
+    fn civh_add_sound(player: i32, sound: usize) = civ_direct::civh_add_sound;
     fn civh_effect(kind: i64) -> usize = ee_screenscpp_civh_effect;
     fn civh_effect_load(effect: usize) = ee_screenscpp_civh_effect_load;
     fn civh_add_effect(player: i32, effect: usize) = ee_screenscpp_civh_add_effect;
@@ -2716,15 +2718,15 @@ shims! {
     fn civf_upgrades(ctx: usize) -> usize = ee_screenscpp_civf_upgrades;
     fn civf_upgrade_count(ctx: usize) -> usize = ee_screenscpp_civf_upgrade_count;
     fn civf_name_string(ctx: usize, id: i64) = ee_screenscpp_civf_name_string;
-    fn civf_civ_clear(ctx: usize) = ee_screenscpp_civf_civ_clear;
-    fn civf_civ_points_to_max(ctx: usize) = ee_screenscpp_civf_civ_points_to_max;
-    fn civf_civ_set_points_and_max(ctx: usize, points: u64) = ee_screenscpp_civf_civ_set_points_and_max;
+    fn civf_civ_clear(ctx: usize) = player_direct::civf_civ_clear;
+    fn civf_civ_points_to_max(ctx: usize) = player_direct::civf_civ_points_to_max;
+    fn civf_civ_set_points_and_max(ctx: usize, points: u64) = player_direct::civf_civ_set_points_and_max;
     fn civf_civ_set_name(ctx: usize) = ee_screenscpp_civf_civ_set_name;
-    fn civf_civ_can_afford(ctx: usize, upgrade: u32) = ee_screenscpp_civf_civ_can_afford;
-    fn civf_cost() -> u64 = ee_screenscpp_civf_cost;
-    fn civf_civ_max_points(ctx: usize) -> u64 = ee_screenscpp_civf_civ_max_points;
-    fn civf_civ_buy(ctx: usize, upgrade: u32) = ee_screenscpp_civf_civ_buy;
-    fn civf_civ_set_points(ctx: usize) = ee_screenscpp_civf_civ_set_points;
+    fn civf_civ_can_afford(ctx: usize, upgrade: u32) = player_direct::civf_civ_can_afford;
+    fn civf_cost() -> u64 = player_direct::civf_cost;
+    fn civf_civ_max_points(ctx: usize) -> u64 = player_direct::civf_civ_max_points;
+    fn civf_civ_buy(ctx: usize, upgrade: u32) = player_direct::civf_civ_buy;
+    fn civf_civ_set_points(ctx: usize) = player_direct::civf_civ_set_points;
     fn civf_can_buy() -> bool = civ_direct::civf_can_buy;
     fn civf_purchased(ctx: usize) -> bool = player_direct::civf_purchased;
     fn civf_custom_civs() -> bool = civ_direct::civf_custom_civs;
@@ -2883,7 +2885,7 @@ shims! {
     fn ug_is_client() -> bool = uit_globals::ug_is_client;
     fn ug_server_lost_after_loading() -> bool = ee_screenscpp_ug_server_lost_after_loading;
     fn ug_unload_media() = ee_gamecpp_startup_unload_media;
-    fn ug_lobby_open() -> bool = ee_screenscpp_ug_lobby_open;
+    fn ug_lobby_open() -> bool = crate::won_glue::entry::lobby_open;
     fn ug_create_editor() = cpp_direct::ug_create_editor;
     fn ug_load_scendefault() -> i64 = ee_screenscpp_ug_load_scendefault;
     fn ug_stop_one_shots() = uit_sound::ug_stop_one_shots;

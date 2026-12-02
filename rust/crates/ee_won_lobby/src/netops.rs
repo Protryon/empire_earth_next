@@ -48,6 +48,19 @@ fn sink(to: *mut c_void, buffer: *mut c_void) {
     }
 }
 
+/// An address's subnet as the LAN logic compares it: the third and fourth bytes of its six-byte form (the fourth
+/// times 256).
+fn subnet(addr: &EeWonIpAddr) -> isize {
+    let six = addr.six();
+    (six[2] as u32 | (six[3] as u32) << 8) as isize
+}
+
+/// A new object with one reference for the caller.
+fn held(o: *mut c_void) -> isize {
+    net::ref_add(o);
+    o as isize
+}
+
 /// The op's answer, or none for an op the host keeps (or an unbound table).
 pub fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> Option<isize> {
     if !net::bound() {
@@ -67,6 +80,53 @@ pub fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> O
             a as isize
         }
         Op::LanOpSocket => net::socketop_socket(a) as isize,
+        // the LAN socket's client and time, the queue sockets' repeat ops, the new sockets, ops and timers and the
+        // peer authentication's socket and permits (WONLobbyPrv.cpp's cases on the classes, Rust-made since R6 WON
+        // round 53: ee_won_net netmade.rs)
+        Op::LanSocketClient => net::lan_socket(a).map_or(0, |l| l.client() as isize),
+        Op::LanSocketSetClient => {
+            if let Some(l) = net::lan_socket(a) {
+                l.set_client(b)
+            }
+            0
+        }
+        Op::LanSocketLastTime => net::lan_socket(a).map_or(0, |l| l.last_message_time() as std::ffi::c_long as isize),
+        Op::LanSocketStamp => {
+            if let Some(l) = net::lan_socket(a) {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+                l.set_last_message_time(now.map_or(0, |d| d.as_secs() as i64))
+            }
+            0
+        }
+        Op::LanPeerSubnet => subnet(&net::socket_dest_addr(a)),
+        Op::LanLocalSubnet => subnet(&ee_won_net::ipobj::local_addr()),
+        Op::LanBindLobbyPort => {
+            let port = crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LobbyPort) as u16;
+            net::socket_bind_local(a, port) as isize
+        }
+        Op::LanTimerAlloc => held(net::new_op()),
+        Op::GetCertNew => net::new_get_cert(a) as isize,
+        Op::LanNewQueueSocket => {
+            // SAFETY: the bound table (net::bound above)
+            held(unsafe { ee_won_net::netmade::ee_won_netmade_queue_socket(1, false) })
+        }
+        Op::LanNewRecvMsg => held(net::new_socket_op(EeWonCoreSocketOp::RecvMsg, a, null_mut(), None, 0)),
+        Op::LanArmAcceptOp => {
+            net::queue_set_repeat_op(a, EeWonCoreSocketOp::Accept, 0);
+            0
+        }
+        Op::LanArmRecvOp => {
+            net::queue_set_repeat_op(a, EeWonCoreSocketOp::RecvMsg, 0);
+            0
+        }
+        Op::LanArmDiscoveryOp => {
+            net::queue_set_repeat_op(a, EeWonCoreSocketOp::RecvFrom, 1024);
+            0
+        }
+        Op::PeerAuthSocket => net::hostop_socket(a) as isize,
+        Op::PeerAuthPermits => {
+            (net::hostop_num(a, ee_won_net::peerop::EE_WON_PEEROP_CLIENT_PERMITS, c as u32 as i64) != 0) as isize
+        }
         Op::LanSocketClose => {
             net::queue_close(a, c as _);
             0
@@ -171,6 +231,27 @@ pub fn route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, b: isize, c:
         R::Release => {
             net::ref_release(p);
             0
+        }
+        // `new RoutingConnection`, held; the room directory's `GetDirOp` (WONLobbyPrv.cpp's until R6 WON round 53)
+        R::ConnNew => {
+            // SAFETY: the bound table
+            held(unsafe { ee_won_net::netmade::ee_won_netmade_route_conn() })
+        }
+        R::DirOpNew => {
+            let types = [c"_C".as_ptr(), c"_L".as_ptr()];
+            let wchar = if cfg!(windows) { 2 } else { 4 };
+            // SAFETY: the caller's text (`c` units at `b`); the static entity types
+            let q = unsafe {
+                ee_won_net::reqmake::ee_won_reqmake_get_dir(
+                    0x0400_0622,
+                    b as *const c_void,
+                    c as usize,
+                    wchar,
+                    types.as_ptr(),
+                    2,
+                )
+            };
+            net::new_request(q, p) as isize
         }
         R::OpStatus => net::op_status(p) as isize,
         R::OpKilled => net::op_killed(p) as isize,

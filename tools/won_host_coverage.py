@@ -82,7 +82,8 @@ CHECKS = [
     # the component configs' calls out (R6 WONLobby round 25: compcfg.rs): every one the configs' host answers
     dict(enum="EeWonCcOp", header="won_gui/compcfg.h", hosts=[GUI / "WindowManager.cpp"],
          # R6 WON GUI round 48: the one-statement cases in the game (cfggame.rs)
-         rust=[(RS / "ee_won_gui" / "src" / "cfggame.rs", "cc_op")],
+         # R6 WON round 53: ComponentConfig's hooks (compcfg.rs Cx::game_virtual)
+         rust=[(RS / "ee_won_gui" / "src" / "cfggame.rs", "cc_op"), (RS / "ee_won_gui" / "src" / "compcfg.rs", "game_virtual")],
          allowed={v: "R6 WON GUI round 41: the game decodes its sounds in compcfg.rs (soundobj.rs); the drivers' world "
                      "answers it (tests/won/drv/won_drv_CompCfg_Sound.inl)"
                   for v in ("SoundDescNew", "SoundDescFlags", "SoundDescPath", "SoundDecode", "SoundDescFree")}),
@@ -215,6 +216,8 @@ CHECKS = [
          rust=[(RS / "ee_won_lobby" / "src" / "modelobj.rs", "eegame_op"),
                # the cases on Rust objects (WON lobby/net 43)
                (RS / "ee_won_lobby" / "src" / "eegame.rs", "game_rust_op"),
+               # the game room message's buffer and send, the same-team box (R6 WON round 53)
+               (RS / "ee_won_lobby" / "src" / "eegame.rs", "real_game_op"),
                # the network entry points over the game's NetHost (R6 WON lobby and network round 41)
                (RS / "ee_won_lobby" / "src" / "eegame.rs", "op"),
                # the transfer's file name on its Rust record (R6 WON lobby and network round 41)

@@ -255,14 +255,14 @@ pub extern "C" fn ee_gamecpp_state_clear(st: *mut c_void) {
     tail(st).mScenarioManager = core::ptr::null_mut();
     h(O::StDeleteEffects, st, &[]);
     tail(st).mEffectManager = core::ptr::null_mut();
-    h(O::StDeleteCalamity, st, &[]);
+    super::persist_parts::delete_calamities(tail(st).mCalamityHelper as P);
     tail(st).mCalamityHelper = core::ptr::null_mut();
     h(O::StDeleteEnvironment, st, &[]);
     tail(st).mEnvironmentManager = core::ptr::null_mut();
     lists(|l| l.restorables.clear());
     let mut i: c_ulong = 0;
     while i < player_count(st) {
-        h(O::PlDelete, player_at(st, i), &[]);
+        super::player_alloc::delete(player_at(st, i));
         i += 1;
     }
     lists(|l| l.players.clear());
@@ -315,10 +315,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
     if helper as usize == old {
         return;
     }
-    if old != 0 {
-        h(O::CalamityHelperReset, old, &[]);
-        h(O::StDeleteCalamity, st, &[]);
-    }
+    super::persist_parts::delete_calamities(old);
     tail(st).mCalamityHelper = helper as *mut _;
 }
 
@@ -474,7 +471,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
     }
     players_resize(1);
     tail(st).mNumPlayersMade = 1;
-    player_set(0, hp(O::NewWorldPlayer, 0, &[]));
+    let mut world_name = ee_base::ustring::EeUWideStringObj::from_bytes(b"World");
+    player_set(0, super::player_alloc::new(super::player_alloc::NewKind::Human, &world_name as *const _ as P, 0));
+    // SAFETY: the name Rust made, copied by the player
+    unsafe { world_name.free() };
     let mut player_id: c_ulong = 1;
     let mut color: c_ulong = 0;
     let mut engines = [-1 as c_long; 16];
@@ -492,7 +492,8 @@ fn create_new(st: P, opt: P, l: &Locals) {
             slot_fields(l.slot.0).mColor = color;
             color += 1;
             h(O::ResString, l.computer_name.0, &[IDS_COMPUTER]);
-            let computer = hp(O::NewComputerPlayer, l.computer_name.0, &[player_id as i64]);
+            let computer =
+                super::player_alloc::new(super::player_alloc::NewKind::Computer, l.computer_name.0, player_id as u32);
             let seed = super::records::user_interface().mRandomSeed as i64;
             // (the C++'s `unsigned long` arguments and result)
             let [engine, seed, slot, id] =
@@ -509,7 +510,11 @@ fn create_new(st: P, opt: P, l: &Locals) {
                 slot_fields(l.slot.0).mColor = color;
                 color += 1;
             }
-            pl = hp(O::NewHumanPlayerNamed, l.slot.0, &[player_id as i64]);
+            pl = super::player_alloc::new(
+                super::player_alloc::NewKind::Human,
+                super::global_objects::opt_player_name(l.slot.0),
+                player_id as u32,
+            );
             if slot_fields(l.slot.0).mIsLocal {
                 tail(st).mLocalPlayer = player_id as c_long;
             }
@@ -587,7 +592,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
     h(O::StNewScenarioManager, st, &[]);
     h(O::StNewEffectManager, st, &[]);
-    h(O::StNewCalamityHelper, st, &[]);
+    tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
     h(O::StNewEnvironmentManager, st, &[]);
     let mut i: c_ulong = 0;
     while i < player_count(st) {

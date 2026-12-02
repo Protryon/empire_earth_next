@@ -106,13 +106,6 @@ extern "C" {
 unsigned long ee_rtsgcpp_main(void* inGraphics) { return EEGraphics::Main(inGraphics); }
 const char* ee_rtsgcpp_thread_name() { return gGraphicsThreadName; }
 bool ee_rtsgcpp_sim_mode() { return gPlatSimMode != 0; }
-bool ee_rtsgcpp_lobby_shown() { return EELobbyIsShown(); }
-void ee_rtsgcpp_lobby_lock() { EELobbyLock(); }
-void ee_rtsgcpp_lobby_unlock() { EELobbyUnlock(); }
-void ee_rtsgcpp_lobby_surface_size(int* outWidth, int* outHeight) { EELobbyGetSurfaceSize(*outWidth, *outHeight); }
-void ee_rtsgcpp_lobby_set_presentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight) { EELobbySetPresentation(inScale, inLeft, inTop, inWidth, inHeight); }
-bool ee_rtsgcpp_lobby_lock_frame(EeRtsLobbyFrame* outFrame) { return EELobbyLockFrame(outFrame->pixels, outFrame->width, outFrame->height, outFrame->pitch, outFrame->logical_width, outFrame->logical_height, outFrame->serial); }
-void ee_rtsgcpp_lobby_unlock_frame() { EELobbyUnlockFrame(); }
 }
 
 // ------------------------------------------------------------------------- the graphics bodies' C++ (gamecpp graphics.rs)
@@ -935,14 +928,14 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     return 0;
 }
 
-double EEPWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPWorldHelper.cpp
+double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPlayer.cpp
 double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
     switch (inOp) {
     // round 11, lane A (gamecpp fx_world.rs)
     case O::FwWorldSpeed: return gWorld.GetGameSpeed();
-    default: return EEPWorldOpF(inOp, p, a, f);
+    default: return EECore9OpD7F(inOp, p, a, f);
     }
 }
 

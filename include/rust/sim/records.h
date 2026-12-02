@@ -794,6 +794,39 @@ struct EeUnitsWorldIo {
   size_t cap;
 };
 
+/// One host call's values: the arguments in `i`/`f`, the answers back in them.
+struct EeUnitsPlayerIo {
+  int64_t i[8];
+  float f[2];
+};
+
+/// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
+/// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
+struct EeUnitsPlayerEventList {
+  EeUnitsPlayerEvents *mList;
+  class SESMInstanceNode *mSound;
+  class SESMInstanceNode *mPlayed;
+  class EESoundObject *mSounds[EE_UNITS_EVENTS_SOUNDS];
+};
+
+/// One event (`EEPPlayerEvent`'s members).
+struct EeUnitsPlayerEvent {
+  /// `mSource` (the tile the event is about: the camera jumps there)
+  long source_x;
+  long source_y;
+  /// `mLocation` (an attack: the attacker's tile, where the sight is shared)
+  long x;
+  long y;
+  /// `mType`
+  long kind;
+  /// `mTimeRemaining` (ms)
+  float time;
+  /// `mTextID` (-1 none)
+  long text;
+  /// `mActive`
+  bool active;
+};
+
 /// One member of a message (see the module comment).
 struct EeNetMsgSlot {
   uint8_t *data;
@@ -2633,12 +2666,6 @@ struct EeUnitsPhysicsSaved {
   bool mResourceTimerPending;
 };
 
-/// One host call's values: the arguments in `i`/`f`, the answers back in them.
-struct EeUnitsPlayerIo {
-  int64_t i[8];
-  float f[2];
-};
-
 /// The C++ host: `(player, op, io) -> the answer`.
 using EeUnitsPlayerFn = int64_t(*)(void*, int32_t, EeUnitsPlayerIo*);
 
@@ -2743,33 +2770,6 @@ struct EeGameCivFields {
   unsigned long mMaxPoints;
   bool mNoPointsAdded;
   bool mUnchanged;
-};
-
-/// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
-/// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
-struct EeUnitsPlayerEventList {
-  EeUnitsPlayerEvents *mList;
-  class SESMInstanceNode *mSound;
-  class SESMInstanceNode *mPlayed;
-  class EESoundObject *mSounds[EE_UNITS_EVENTS_SOUNDS];
-};
-
-/// One event (`EEPPlayerEvent`'s members).
-struct EeUnitsPlayerEvent {
-  /// `mSource` (the tile the event is about: the camera jumps there)
-  long source_x;
-  long source_y;
-  /// `mLocation` (an attack: the attacker's tile, where the sight is shared)
-  long x;
-  long y;
-  /// `mType`
-  long kind;
-  /// `mTimeRemaining` (ms)
-  float time;
-  /// `mTextID` (-1 none)
-  long text;
-  /// `mActive`
-  bool active;
 };
 
 /// `EEWUnitsOffMapInfo`: a unit taken off the map (its C++ names and types; the callers set `mReason`).

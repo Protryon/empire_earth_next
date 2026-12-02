@@ -60,8 +60,6 @@ static_assert(sizeof(NESynchronousServer) == 3 * sizeof(void*)
 
 // (CancelGameCallback, the callback after the host left: ee/EEClient.h)
 class NEProtocol;
-// 0x296c89 (User Interface Thread; provisional name): the local address to publish (the protocol's, or WON's)
-UWideString& EEGetLocalAddress(NEProtocol* inProtocol, unsigned long inAdapter);
 
 // 0x4bb878 (.data; EEServer.cpp's; also read by the lobby): the default colour of each player slot
 // {0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15} (provisional name)

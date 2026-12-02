@@ -831,29 +831,44 @@ pub unsafe extern "C" fn ee_won_cfg_v24(
         // SAFETY: the contract
         unsafe { std::slice::from_raw_parts(key, len) }
     };
-    let op = |op: EeWonCfgKeyOp, table: i32| -> Option<bool> {
+    let op = |op: EeWonCfgKeyOp, table: i32| -> Result<bool, ()> {
         let mut ok = true;
         // SAFETY: the host's contract
         let r = unsafe { f(config, op, table, key, len, &mut ok) };
-        ok.then_some(r)
+        if ok {
+            Ok(r)
+        } else {
+            Err(())
+        }
     };
+    match v24_walk(kind, k, op) {
+        Ok(held) => i32::from(held),
+        Err(()) => 2,
+    }
+}
+
+/// The walk of `kind`'s steps for the key `k` over `op` (`Virtual24`'s three ops): whether a step held the key; the
+/// first failure ends it (the game's walk: cfgtabgame.rs `v24`).
+pub(crate) fn v24_walk<E>(
+    kind: EeWonCfgKind,
+    k: &[u8],
+    mut op: impl FnMut(EeWonCfgKeyOp, i32) -> Result<bool, E>,
+) -> Result<bool, E> {
     for step in v24_steps(kind) {
         let held = if step >= 0 {
-            op(EeWonCfgKeyOp::RunTable, step)
+            op(EeWonCfgKeyOp::RunTable, step)?
         } else {
             match key_index(EE_WON_CFG_KEYS_COMPONENTCONFIG_VIRTUAL24_KEY, k) {
-                0 => op(EeWonCfgKeyOp::HandleModify, 0),
-                1 => op(EeWonCfgKeyOp::HandleMapComponent, 0),
-                _ => op(EeWonCfgKeyOp::RunTable, EE_WON_CFG_KEYS_COMPONENTCONFIG_VIRTUAL24_KEY),
+                0 => op(EeWonCfgKeyOp::HandleModify, 0)?,
+                1 => op(EeWonCfgKeyOp::HandleMapComponent, 0)?,
+                _ => op(EeWonCfgKeyOp::RunTable, EE_WON_CFG_KEYS_COMPONENTCONFIG_VIRTUAL24_KEY)?,
             }
         };
-        match held {
-            None => return 2,
-            Some(true) => return 1,
-            Some(false) => {}
+        if held {
+            return Ok(true);
         }
     }
-    0
+    Ok(false)
 }
 
 #[cfg(test)]

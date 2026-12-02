@@ -97,8 +97,6 @@ pub enum EeScreensScratch {
     kScratchLLOptions,
     /// EEScreens `EEGameOptions` (sLLCurrent)
     kScratchLLCurrent,
-    /// EEScreens `std::vector<UWideString>` (sLLMissing)
-    kScratchLLMissing,
     /// EEScreens `std::vector<EEComplexUnit*>` (sHotKeyUnits)
     kScratchHotKeyUnits,
     /// EEScreens `GE3DPoint` (sHotKeyTarget): the aircraft's target (a local of the original)
