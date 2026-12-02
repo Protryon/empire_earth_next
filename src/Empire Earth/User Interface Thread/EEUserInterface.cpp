@@ -368,76 +368,7 @@ EEUICCommandUnits::EEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigne
 }
 
 // The class's own ops (the arrow's draw, the ground point, the pick, the group's centre, the click: the old RustOp)
-// are command_units_ops.rs' over the one-statement shims below (UI lane round 11)
-#define CU(c) static_cast<EEUICCommandUnits*>((EEUIRustControl*)(c))
-
-extern "C" uint32_t ee_screenscpp_cu_screen() { return (uint32_t)gScreenIndex; }
-extern "C" void ee_screenscpp_cu_save_ambient_color() { EEScratch<GEColor>(kScratchCUAmbientColor) = gRasterizer->GetAmbientColor(); }
-extern "C" void ee_screenscpp_cu_save_viewport() { EEScratch<GEViewport>(kScratchCUViewport) = gRasterizer->GetViewport(gScreenIndex); }
-extern "C" float ee_screenscpp_cu_ambient_intensity() { return ee_ge_rast_ambient_intensity(static_cast<const GERasterizer*>(gRasterizer)->mRust); }
-extern "C" uint64_t ee_screenscpp_cu_lighting(uint32_t inScreen)
-{ return (uint64_t)gRasterizer->GetLighting(inScreen); }
-extern "C" uint64_t ee_screenscpp_cu_zbuffer(uint32_t inScreen) { return (uint64_t)gRasterizer->GetZBuffer(inScreen); }
-extern "C" uint64_t ee_screenscpp_cu_zcompare(uint32_t inScreen)
-{ return (uint64_t)gRasterizer->GetZCompare(inScreen); }
-extern "C" void ee_screenscpp_cu_depth_range(float inNear, float inFar) { ee_ge_viewport_set_depth_range(&gU4E8F08, inNear, inFar); }
-extern "C" void ee_screenscpp_cu_set_viewport_view(uint32_t inScreen) { gRasterizer->SetViewport(gU4E8F08, inScreen); }
-extern "C" void ee_screenscpp_cu_set_zbuffer_test_only(uint32_t inScreen)
-{ gRasterizer->SetZBuffer(kZBufferTestOnly, inScreen); }
-extern "C" void ee_screenscpp_cu_set_zcompare_less(uint32_t inScreen)
-{ gRasterizer->SetZCompare(kCompareLess, inScreen); }
-extern "C" void ee_screenscpp_cu_set_ambient_white(uint32_t inScreen)
-{ gRasterizer->SetAmbientColor(GEColor(1.0f, 1.0f, 1.0f), inScreen); }
-extern "C" void ee_screenscpp_cu_set_ambient_intensity(float inV, uint32_t inScreen)
-{ ee_dx7r_set_float(gRasterizer->mDX7, true, inV, (unsigned long)(inScreen)); }
-extern "C" void ee_screenscpp_cu_set_lighting(uint64_t inV, uint32_t inScreen)
-{ gRasterizer->SetLighting((unsigned long)inV, inScreen); }
-extern "C" void ee_screenscpp_cu_set_zbuffer(uint64_t inV, uint32_t inScreen)
-{ gRasterizer->SetZBuffer((unsigned long)inV, inScreen); }
-extern "C" void ee_screenscpp_cu_set_zcompare(uint64_t inV, uint32_t inScreen)
-{ gRasterizer->SetZCompare((unsigned long)inV, inScreen); }
-extern "C" void ee_screenscpp_cu_restore_viewport(uint32_t inScreen)
-{ gRasterizer->SetViewport(EEScratch<GEViewport>(kScratchCUViewport), inScreen); }
-extern "C" void ee_screenscpp_cu_restore_ambient_color(uint32_t inScreen)
-{ gRasterizer->SetAmbientColor(EEScratch<GEColor>(kScratchCUAmbientColor), inScreen); }
-extern "C" void ee_screenscpp_cu_transform_reset() { EEScratch<GETransformation>(kScratchCUTransformation) = GETransformation(); }
-extern "C" void ee_screenscpp_cu_transform_yaw(float inYaw) { EEScratch<GETransformation>(kScratchCUTransformation).SetOrientationYPR(inYaw, 0.0f, 0.0f); }
-extern "C" void ee_screenscpp_cu_transform_position(float inX, float inY, float inZ)
-{ EEScratch<GETransformation>(kScratchCUTransformation).SetPosition(inX, inY, inZ); }
-extern "C" void ee_screenscpp_cu_model_frame(uintptr_t inCtl) { ee_ge_mod_set_current_frame(static_cast<GEModel*>(CU(inCtl)->mModel)->mRust, 0); }
-extern "C" void ee_screenscpp_cu_model_scale(uintptr_t inCtl, float inV) { ee_ge_mod_set_graphics_scale(static_cast<GEModel*>(CU(inCtl)->mModel)->mRust, inV); }
-extern "C" void ee_screenscpp_cu_model_transform(uintptr_t inCtl)
-{ static_cast<GEModel*>(CU(inCtl)->mModel)->SetGraphicsPostModelTransform(EEScratch<GETransformation>(kScratchCUTransformation)); }
-extern "C" void ee_screenscpp_cu_model_prepare(uintptr_t inCtl) { ee_ge_mod_prepare_transforms(static_cast<GEModel*>(CU(inCtl)->mModel)->mRust); }
-extern "C" void ee_screenscpp_cu_model_draw(uintptr_t inCtl, uint32_t inScreen)
-{ gRasterizer->Draw(static_cast<GEModel*>(CU(inCtl)->mModel), inScreen, 1.0f, gOrthographicView); }
-extern "C" float ee_screenscpp_cu_half_width() { return gU4E8F08.GetHalfWidth(); }
-extern "C" float ee_screenscpp_cu_x_center() { return gU4E8F08.GetXCenter(); }
-extern "C" float ee_screenscpp_cu_y_center() { return gU4E8F08.GetYCenter(); }
-extern "C" bool ee_screenscpp_cu_ortho() { return gOrthographicView; }
-extern "C" void ee_screenscpp_cu_near(float inX, float inY, float inZ) { EEScratch<GE3DPoint>(kScratchCUNear) = GE3DPoint(inX, inY, inZ); }
-extern "C" void ee_screenscpp_cu_far(float inX, float inY, float inZ) { EEScratch<GE3DPoint>(kScratchCUFar) = GE3DPoint(inX, inY, inZ); }
-extern "C" void ee_screenscpp_cu_denorm_persp_near()
-{ gU4E8F08.DenormalizePerspectivePoint(EEScratch<GE3DPoint>(kScratchCUNear), gU4E8F08.GetFrontClippingDistance(), EEScratch<GE3DPoint>(kScratchCUNearWorld)); }
-extern "C" void ee_screenscpp_cu_denorm_persp_far()
-{ gU4E8F08.DenormalizePerspectivePoint(EEScratch<GE3DPoint>(kScratchCUFar), gU4E8F08.GetRearClippingDistance(), EEScratch<GE3DPoint>(kScratchCUFarWorld)); }
-extern "C" void ee_screenscpp_cu_denorm_ortho_near() { gU4E8F08.DenormalizeOrthographicPoint(EEScratch<GE3DPoint>(kScratchCUNear), EEScratch<GE3DPoint>(kScratchCUNearWorld)); }
-extern "C" void ee_screenscpp_cu_denorm_ortho_far() { gU4E8F08.DenormalizeOrthographicPoint(EEScratch<GE3DPoint>(kScratchCUFar), EEScratch<GE3DPoint>(kScratchCUFarWorld)); }
-extern "C" void ee_screenscpp_cu_line_define() { EEScratch<GE3DLine>(kScratchCULine).Define(EEScratch<GE3DPoint>(kScratchCUNearWorld), EEScratch<GE3DPoint>(kScratchCUFarWorld)); }
-extern "C" void ee_screenscpp_cu_line_solve(float inZ) { EEScratch<GE3DLine>(kScratchCULine).SolveForZ(inZ, EEScratch<float>(kScratchCUT), EEScratch<GE3DPoint>(kScratchCUTarget)); }
-extern "C" float ee_screenscpp_cu_target_x() { return EEScratch<GE3DPoint>(kScratchCUTarget).GetX(); }
-extern "C" float ee_screenscpp_cu_target_y() { return EEScratch<GE3DPoint>(kScratchCUTarget).GetY(); }
-extern "C" float ee_screenscpp_cu_target_z() { return EEScratch<GE3DPoint>(kScratchCUTarget).GetZ(); }
-extern "C" void ee_screenscpp_cu_point_set(float inX, float inY, float inZ) { EEScratch<GE3DPoint>(kScratchCUTarget) = GE3DPoint(inX, inY, inZ); }
-extern "C" bool ee_screenscpp_cu_point_at(float inX, float inY)
-{ return EEPointUnitOrTile(GE2DPoint(inX, inY), EEScratch<EETile*>(kScratchCUTile), EEScratch<GE3DPoint>(kScratchCUTarget), true); }
-extern "C" void ee_screenscpp_cu_bounds_reset() { EEScratch<GERectangle>(kScratchCUBounds) = GERectangle(); }
-extern "C" void ee_screenscpp_cu_group_bounds() { ee_units_group_bounds(gWorld.GetCurrentPlayer()->mSelectedGroup, reinterpret_cast<float(*)[4]>(&EEScratch<GERectangle>(kScratchCUBounds))); }
-extern "C" void ee_screenscpp_cu_bounds_center() { EEScratch<GERectangle>(kScratchCUBounds).GetCenter(EEScratch<GE2DPoint>(kScratchCUCenter)); }
-extern "C" float ee_screenscpp_cu_center_x() { return EEScratch<GE2DPoint>(kScratchCUCenter).GetX(); }
-extern "C" float ee_screenscpp_cu_center_y() { return EEScratch<GE2DPoint>(kScratchCUCenter).GetY(); }
-extern "C" void ee_screenscpp_cu_execute(uintptr_t inCtl, float inX, float inY, bool inHit, uint64_t inModifiers, bool inFacing, float inAngle, bool inDragged)
-{ static_cast<EEAMouseClick*>(CU(inCtl)->mListener)->Execute(inX, inY, inHit, (unsigned long)inModifiers, inFacing, inAngle, inDragged); }
+// are command_units_ops.rs' over Rust's calls (screens cu_direct.rs, LLE/UI round 12)
 
 // ---- the one-statement shims of ee_screens command_units_calls.rs (UI lane round 8: the constructor's arrow, the
 // destructor): each one call, no logic
@@ -465,7 +396,6 @@ extern "C" void ee_screenscpp_cu_vertex_start(uintptr_t inCu)
 { static_cast<GEModel*>(CU(inCu)->mModel)->GetMaterial(0)->SetVertexStartingIndex(0); }
 extern "C" void ee_screenscpp_cu_vertex_length(uintptr_t inCu)
 { static_cast<GEModel*>(CU(inCu)->mModel)->GetMaterial(0)->SetVertexRangeLength(4); }
-extern "C" void ee_screenscpp_cu_bounds(uintptr_t inCu) { ee_ge_mod_compute_bounding_volumes(static_cast<GEModel*>(CU(inCu)->mModel)->mRust); }
 extern "C" void ee_screenscpp_cu_set_description()
 { EEScratch<GETextureDescription>(kScratchCUDescription) = GETextureDescription{1, 0, gTexturePixelDepth, 0, false, false, true, true}; }
 extern "C" uintptr_t ee_screenscpp_cu_description() { return (uintptr_t)&EEScratch<GETextureDescription>(kScratchCUDescription); }
