@@ -45456,3 +45456,63 @@ changed no WON file):
   the rest the slot's game name and the caret;
 - gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 33, 33]; LAN game).
 Each fork ran its own builds, rust gate, won_host_coverage, the wontest programs over its classes and a LAN game.
+
+## Determinism, round 1: the cross-platform gate, libm, finite state, only specified std orders (MODERNIZATION_PLAN G10, G1, G3, G14; audits G12, G13, G2; branch rust-det1, 2026-12-01)
+
+No sim result moved: the oracle (seeds 2-7) and its per-communications-tick checksum lines (`sim_oracle.py ticks`)
+are identical to the shared reference.
+
+### What changed
+
+- **G10, the gate.** `tools/sim_xplat.py` (`run`, `compare`, `fetch`, `selftest`) and
+  `.github/workflows/sim-xplat.yml`. EE-SIM already wrote what the gate needs: `--checksum-trace` (per CT: the
+  physics random seed, the out-of-synch checksum, the units' count and checksum sum, the AI's checksum) and
+  `--dump-at` (the whole state, item by item). `run` plays the oracle's game with both (the dump at the cap) on the
+  released media; `compare` names the first divergent tick per platform pair and seed, else the first AI decision,
+  else the first final-state line that differs. The dump's `raw`/`rawu` lines (object bytes: pointers) are left out.
+- **G1, libm.** The `UMCos`/`UMArcCos` tables come from `ee_base/build.rs` with the pure-Rust `libm` crate (static
+  arrays of f32 bits, no `OnceLock`); the digest test still pins them to the C++ tables. clippy bans std's
+  transcendental functions and `powi` in ee_base and ee_sim. RUST_PLAN 2.1's libm rule is reversed.
+- **G14.** ee_sim's `clippy.toml` bans the unspecified orders; `ee_sim::order` has `search*` (over
+  `partition_point`) and `MinQueue`. Every existing use outside units and scenario is replaced by a form that gives
+  the same result (unique keys, whole-element keys); units and scenario are exempt by an `#[allow]` in `lib.rs`
+  until their lanes finish (three uses).
+- **G3.** EE-SIM `--assert-finite` (on by itself in a debug build): after every physics tick (the physics'
+  after-tick hook), every float of the units' complex records, their locations, velocities and waypoints, the
+  players' float members and the physics clock must be finite; the first that is not stops the run with
+  `EE-SIM FINITE: ...` naming the unit or player and the field.
+
+### Problems met and their fixes
+
+- **clippy's `disallowed-methods` paths for primitives and slices**: `"f32::sin"`, `"slice::sort_unstable"`,
+  `"core::cmp::PartialOrd::partial_cmp"` all resolve (checked by removing the exemption: each use was named). An
+  `#[allow]` on a struct field and on a `mod` item both take effect.
+- **clippy.toml is per crate** (the manifest's folder): ee_base gets the G1 list only, ee_sim G1 and G14.
+- **`fetch_data.py --root DIR` wants `DIR/data/db`**: sim_xplat makes empty `db` and `ai` folders in its layout
+  (every run stages this checkout's own).
+- **Python on Windows writes CR LF** through `write_text`: most of the repository is LF, some files CR LF
+  (`.gitattributes`: `* -text`, byte for byte). Edit with `read_bytes`/`write_bytes` and check the endings.
+- **GitHub Actions did not start** sim-linux's last run (2026-11-11): "recent account payments have failed or your
+  spending limit needs to be increased". The sim-xplat workflow needs that settled (and macOS minutes cost ten times
+  Linux's).
+
+### Audits (report only)
+
+- **G12, directory order.** POSIX `PlatFindFirst` (ee_base `plat_sys/file_posix.rs`) returns a sorted snapshot
+  (ASCII case-folded to upper, then bytes), which is NTFS's order for ASCII names. Windows `PlatFindFirst` is
+  `FindFirstFileA`: sorted only because NTFS is (FAT/exFAT and some network drives return creation order), and NTFS
+  folds non-ASCII through its upcase table. The sim's listings: the random map scripts (`initialize_generators`,
+  then a stable sort by display name: ties keep the listing order), the AI folder hash (`cp_engine.rs`
+  `hash_order`: sorted), the scenario list (UI; the scenario is chosen by name), the data checksum (a sum: order-free).
+  Unit AI scripts and db tables are opened by name. `path.rs` `find_no_case` (POSIX) takes the last
+  case-insensitive match in readdir order when several spellings exist. Suggested: sort the Windows snapshot like the
+  POSIX one.
+- **G13, name comparisons.** No C runtime locale in the sim: `PlatStrICmp`/`PlatMbsICmp` fold with the platform
+  layer's own table (`plat_core/utf8.rs`), `PlatMbsCmp` (UWideString's `<`) is code point order. `EEUnitClassNameLess`
+  orders `sUnitTypes` by the translated names (bytes), but only the scenario editor reads that list.
+- **G2, the C++ `std::sort` calls.** `EEUnitAI.cpp:523` (load: by unit id, then `unique`: deterministic),
+  `EEUnitAI.cpp:768` (the farm sorts by built/paid/distance: equal distances are ties, platform-dependent),
+  `EEUnitClass.cpp:205` (`EESortUnique` of tile points, whole keys: deterministic), `EEUnitClass.cpp:275` (unit types
+  by name: editor only; equal names are ties), `EEComplexUnit.cpp:209` (held units by growth: equal growths are
+  ties, platform-dependent). Also UI-only sorts in `EEUIFScenarioEditor.cpp` (1112, 1180, 2071) and
+  `Empire Earth.cpp:1795` (the data checksum's file list, summed).
