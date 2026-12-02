@@ -522,12 +522,22 @@ impl EeWonEeGame {
         self.host_op(op, a, b, c, d)
     }
 
+    /// The transfer `a`'s Rust object: a Rust-made RefCount's in the game (R6 WON round 54: no
+    /// EELobbyFileTransfer), the host's elsewhere.
+    fn xfer_rust(&self, a: isize) -> *const crate::eexfer::EeWonEeXfer {
+        if ee_won_gui::compobj::is_real_game() {
+            // SAFETY: the game's transfers are made by TransferNew below
+            return unsafe { ee_won_net::rckind::boxed_data(a as *const c_void) } as *const crate::eexfer::EeWonEeXfer;
+        }
+        self.host_op(Op::TransferRust, a, 0, 0, 0) as *const crate::eexfer::EeWonEeXfer
+    }
+
     /// The transfer `a`'s name, kept in its Rust record in the game (the shell's `mName` until R6 WON lobby and
     /// network round 41; the drivers' hosts still see these ops): `mName = EELobbyStr(b)`, `mName.mData.get()`,
     /// `SetPath(EELobbyFn2988E9() + mName)`.
     fn xfer_name_op(&self, op: Op, a: isize, b: isize) -> Option<isize> {
         let xfer = || {
-            let p = self.host_op(Op::TransferRust, a, 0, 0, 0) as *const crate::eexfer::EeWonEeXfer;
+            let p = self.xfer_rust(a);
             // SAFETY: the transfer's live Rust object (the shell's member)
             unsafe { &*p }
         };
@@ -642,9 +652,8 @@ impl EeWonEeGame {
         let call = match op {
             // the transfer's host address (its Rust record's): `mHost = GetAddress()`, `mHost.SetPort(b)`
             Op::TransferHostFromGame | Op::TransferHostSetPort => {
-                let p = self.host_op(Op::TransferRust, a, 0, 0, 0) as *const crate::eexfer::EeWonEeXfer;
-                // SAFETY: the transfer's live Rust object (the shell's member)
-                let x = unsafe { &*p };
+                // SAFETY: the transfer's live Rust object
+                let x = unsafe { &*self.xfer_rust(a) };
                 if op == Op::TransferHostSetPort {
                     x.set_address_port(b as u16);
                 } else {
@@ -658,6 +667,16 @@ impl EeWonEeGame {
                 }
                 return Some(0);
             }
+            // `new EELobbyFileTransfer` (a Rust-made RefCount over the transfer's Rust object, R6 WON round 54) and
+            // its Rust object
+            Op::TransferNew => {
+                return Some(ee_won_net::rckind::boxed_new(
+                    |rc| crate::eexfer::ee_won_eexfer_new(rc, None).cast(),
+                    // SAFETY: the transfer's object, freed once with its RefCount
+                    |p| unsafe { crate::eexfer::ee_won_eexfer_free(p.cast()) },
+                ) as isize)
+            }
+            Op::TransferRust => return Some(self.xfer_rust(a) as isize),
             Op::NewBuffer => return Some(crate::modelbuf::game_writer_new()),
             Op::FreeBuffer => {
                 crate::modelbuf::game_writer_free(a);

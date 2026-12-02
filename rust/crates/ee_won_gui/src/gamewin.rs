@@ -181,7 +181,7 @@ pub(crate) fn deliver_popup(e: isize) -> Option<isize> {
 }
 /// `c->GetRoot()->OpenPopup(p)` in the game (R6 WON GUI round 41): the parameters' parent the component's window,
 /// then the manager's DoPopup.
-pub(crate) fn open_popup(c: isize, mut p: crate::wmobj::EeWonWmPopup) -> Option<isize> {
+pub fn open_popup(c: isize, mut p: crate::wmobj::EeWonWmPopup) -> Option<isize> {
     // SAFETY: the game's live component; the call re-enters through Component's entry
     p.parent = unsafe {
         crate::compobj::ee_won_comp_call(
@@ -196,7 +196,7 @@ pub(crate) fn open_popup(c: isize, mut p: crate::wmobj::EeWonWmPopup) -> Option<
     wm(EeWonWmCall::DoPopup, &p as *const crate::wmobj::EeWonWmPopup as isize, 0).map(z)
 }
 /// `GetRoot()->ClosePopup(c)` in the game: the manager's EndPopup (every window's manager is the default one).
-pub(crate) fn end_popup(c: isize) -> Option<isize> {
+pub fn end_popup(c: isize) -> Option<isize> {
     wm(EeWonWmCall::EndPopup, c, 0).map(z)
 }
 // QueueSubMenu's popup parameters (the list host's PopupParams local until R6 WON GUI round 40)
@@ -642,6 +642,10 @@ pub fn run_on_window_thread(call: Box<dyn FnOnce() + Send>) {
         let e = crate::wmobj::new_call_event(call);
         wm(EeWonWmCall::PostEvent, e, 1);
     }
+}
+/// `manager->PostEvent(e, true)` on the game's one manager (dropped without one).
+pub fn post_event(e: isize) {
+    wm(EeWonWmCall::PostEvent, e, 1);
 }
 pub(crate) fn wm(c: EeWonWmCall, a: isize, b: isize) -> Option<isize> {
     let (w, _) = manager()?;

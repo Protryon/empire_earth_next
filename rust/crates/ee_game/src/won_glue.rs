@@ -335,6 +335,20 @@ fn glue(call: ee_won_lobby::eeglue::EeWonEeGlueCall, a: isize) -> isize {
     0
 }
 
+/// `EELobbySendConnectStatus` (the user event the lobby posts): the glue's SendConnectStatus.
+#[cfg(not(test))]
+unsafe extern "C" fn send_connect_status(connected: i32) {
+    glue(ee_won_lobby::eeglue::EeWonEeGlueCall::SendConnectStatus, connected as isize);
+}
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+mod crt {
+    extern "C" {
+        pub fn rand() -> core::ffi::c_int;
+    }
+}
+
 /// `EELobbyReturnFromGame` (the action the lobby posts).
 #[cfg(not(test))]
 extern "C" fn return_from_game() {
@@ -1073,7 +1087,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         }
         // the lobby's WONAPI core (apicore.rs; the C++ hands its table)
         Op::CoreNew => {
-            let table = cpp_out(op, 0, 0, 0, 0, 0, 0) as *const ee_won_net::cppcore::EeWonCoreHooks;
+            let table = ee_won_net::cppcore::core().map_or(std::ptr::null(), |c| c as *const ee_won_net::cppcore::EeWonCoreHooks);
             // SAFETY: the library's static table and the socket thread's
             let core = unsafe {
                 ee_won_net::apicore::ee_won_api_new(
@@ -1110,6 +1124,20 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         }
         Op::LobbyUnlock => {
             entry::lobby_unlock();
+            0
+        }
+        // `a->PostEvent(NewUserEvent(EELobbySendConnectStatus, b), true)` (the one manager's; EELobbyGlueHost.cpp's
+        // until R6 WON round 54)
+        Op::PostSendConnectStatus => {
+            ee_won_gui::gamewin::post_event(ee_won_gui::wmobj::ee_won_wm_user_event(Some(send_connect_status), b as i32) as isize);
+            0
+        }
+        // `ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {(unsigned char)a, rand()}), 0xff)`
+        Op::StartLoading => {
+            // SAFETY: the CRT's generator, as the C++ called it
+            let values = [i64::from(a as u8), i64::from(unsafe { crt::rand() })].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
+            let id = ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8;
+            crate::screens::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values) as *mut c_void);
             0
         }
         Op::RootNew => {

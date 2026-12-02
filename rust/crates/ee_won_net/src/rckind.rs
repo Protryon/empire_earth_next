@@ -114,6 +114,9 @@ pub enum EeWonRcKind {
     NetLanSocket = 44,
     NetRouteConn = 45,
     NetUdpManager = 46,
+    /// a Rust object of a higher crate held by a RefCount ([`boxed_new`]; the lobby's saved-game transfer,
+    /// `EELobbyFileTransfer`: R6 WON round 54)
+    Boxed = 47,
 }
 
 impl EeWonRcKind {
@@ -122,6 +125,7 @@ impl EeWonRcKind {
         raw == Self::Completion as u32
             || raw == Self::RustRef as u32
             || raw == Self::ServerContext as u32
+            || raw == Self::Boxed as u32
             || crate::netmade::is_made(raw)
     }
 }
@@ -132,7 +136,12 @@ impl EeWonRcKind {
 /// # Safety
 /// `p` is a Rust-made RefCount of a network kind ([`EeWonRcKind::is_net`]) whose last reference went.
 pub unsafe fn free_net(p: *mut std::ffi::c_void, kind: u32) {
-    if crate::netmade::is_made(kind) {
+    if kind == EeWonRcKind::Boxed as u32 {
+        // SAFETY: the contract: one boxed_new made
+        let b = unsafe { Box::from_raw(p as *mut RcBoxed) };
+        // SAFETY: its object, freed once by the free it was made with
+        unsafe { (b.free)(b.data) };
+    } else if crate::netmade::is_made(kind) {
         // SAFETY: the contract: one netmade.rs made
         unsafe { crate::netmade::free_rc(p) }
     } else if kind == EeWonRcKind::ServerContext as u32 {
@@ -152,4 +161,38 @@ impl EeWonRcKind {
     pub const fn raw(self) -> u32 {
         self as u32
     }
+}
+
+/// A RefCount without a vtable over a Rust object of another crate ([`EeWonRcKind::Boxed`]): freed with its
+/// object at its last reference.
+#[repr(C)]
+struct RcBoxed {
+    vtable: *const std::ffi::c_void,
+    refs: i32,
+    kind: u32,
+    data: *mut std::ffi::c_void,
+    free: unsafe fn(*mut std::ffi::c_void),
+}
+
+/// A new RefCount (no reference yet) whose object `make` makes from the RefCount itself, freed by `free`.
+pub fn boxed_new(make: impl FnOnce(*mut std::ffi::c_void) -> *mut std::ffi::c_void, free: unsafe fn(*mut std::ffi::c_void)) -> *mut std::ffi::c_void {
+    let r = Box::into_raw(Box::new(RcBoxed {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EeWonRcKind::Boxed.raw(),
+        data: std::ptr::null_mut(),
+        free,
+    }));
+    // SAFETY: the new RefCount, its object set once
+    unsafe { (*r).data = make(r.cast()) };
+    r.cast()
+}
+
+/// The object of a RefCount [`boxed_new`] made.
+///
+/// # Safety
+/// `r` is a live RefCount [`boxed_new`] made.
+pub unsafe fn boxed_data(r: *const std::ffi::c_void) -> *mut std::ffi::c_void {
+    // SAFETY: the contract
+    unsafe { (*(r as *const RcBoxed)).data }
 }

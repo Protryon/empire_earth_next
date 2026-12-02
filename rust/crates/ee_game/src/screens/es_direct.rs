@@ -434,7 +434,7 @@ pub fn send_to_server(message: usize) {
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
-fn guaranteed_local(message: *mut c_void) {
+pub(crate) fn guaranteed_local(message: *mut c_void) {
     let n = net::global();
     if n.server.is_null() {
         ee_net::net::ffi_client::ee_net_cl_process_user_input(n.client, message, SLOT_NONE, true);
