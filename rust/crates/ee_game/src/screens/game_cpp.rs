@@ -1123,7 +1123,7 @@ shims! {
     fn sbt_string_clear() = str_direct::sbt_string_clear;
     fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
     fn sbt_chat_add_string() = ee_screenscpp_sbt_chat_add_string;
-    fn sbt_shift() -> bool = uit_sound::sbt_shift;
+    fn sbt_shift() -> bool = ee_screenscpp_sbt_shift;
     fn sbt_is_command(rec: usize) -> bool = uit_direct::sbt_is_command;
     fn sbt_node(rec: usize) -> usize = ee_screenscpp_sbt_node;
     fn sbt_node_kind(node: usize) -> i64 = uit_direct::sbt_node_kind;
@@ -2699,8 +2699,8 @@ shims! {
     fn ib_select_these(ids: usize, count: u64) -> usize = ee_screenscpp_ib_select_these;
     fn ib_send(message: usize) = ee_screenscpp_ib_send;
     fn ib_sound(p: usize, slot: u32) = ee_screenscpp_ib_sound;
-    fn ib_ctrl() -> bool = uit_sound::ib_ctrl;
-    fn ib_shift() -> bool = uit_sound::ib_shift;
+    fn ib_ctrl() -> bool = ee_screenscpp_ib_ctrl;
+    fn ib_shift() -> bool = ee_screenscpp_ib_shift;
     fn ib_mouse_x(p: usize) -> f32 = obj_direct::ib_mouse_x;
     fn ib_contains(p: usize) -> bool = obj_direct::ib_contains;
     fn ib_button_acquire(button: usize) = uit_globals::ib_button_acquire;

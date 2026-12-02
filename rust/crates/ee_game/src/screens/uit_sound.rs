@@ -81,16 +81,6 @@ pub(crate) fn upb_border_thickness(button: usize, thickness: u32) {
 pub(crate) fn sbm_state(button: usize) -> u32 {
     direct::button_call(button as direct::Cpp, EeUiButtonCall::State, 0, 0).unwrap_or(0) as u32
 }
-/// `UIControl::ShiftKeyPressed()` / `ControlKeyPressed()`.
-pub(crate) fn sbt_shift() -> bool {
-    ee_ui::lle_control::ee_ui_key_pressed(ee_ui::lle_control::EeUiKeyPress::Shift)
-}
-pub(crate) fn ib_shift() -> bool {
-    sbt_shift()
-}
-pub(crate) fn ib_ctrl() -> bool {
-    ee_ui::lle_control::ee_ui_key_pressed(ee_ui::lle_control::EeUiKeyPress::Control)
-}
 /// The status button's button object (`SBB(button)->mButtonObject`) released / acquired.
 pub(crate) fn sbt_object_release(button: usize) {
     let o = crate::screens::uit_direct::with_rec!(
