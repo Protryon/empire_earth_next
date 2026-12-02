@@ -12,14 +12,6 @@ use crate::screens::main_game_options::*;
 use crate::screens::menus_ffi::ee_screens_event;
 use crate::screens::save_load::EE_SCREENS_SL_SAVED;
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_save_release(action: *mut c_void);
-    }
-}
 
 /// `((EEAction*)action)->Dereference()`.
 ///
@@ -27,7 +19,7 @@ mod sys {
 /// `action` is a live action.
 pub(crate) unsafe fn save_release(action: *mut c_void) {
     // SAFETY: the caller's contract
-    unsafe { sys::ee_screenscpp_save_release(action) }
+    crate::screens::obj_direct::ref_release(action as usize)
 }
 
 pub(crate) type Answer = unsafe extern "C" fn(*mut c_void);
@@ -106,7 +98,7 @@ pub unsafe extern "C" fn ee_screens_save_post(action: *mut c_void) {
     unsafe {
         #[cfg(not(test))]
         crate::screens::actions_ffi::ee_screens_actions_post(action);
-        sys::ee_screenscpp_save_release(action);
+        save_release(action);
         ee_screens_event(EE_SCREENS_SL_SAVED, core::ptr::null_mut(), core::ptr::null_mut());
     }
 }
