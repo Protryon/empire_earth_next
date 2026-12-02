@@ -1790,3 +1790,29 @@ ops! {
         0
     };
 }
+
+// ---- the forms' managers (LLE/UI round 12): the post-game summary's is Rust-made, its kind word alone
+// (`UIFormManager::mKind`, lle/UIFormManager.h; EEPGSFormManager had no other member); the game's other managers are
+// deleted by the C++ (`gUIFormManagerDelete`, EEScreens.cpp)
+ops! {
+    /// The form's manager `a` deleted by its kind (`UIForm::SetFormManager`'s and the form's destructor's).
+    form_manager_delete => |o, a, b, f| {
+        if a != 0 && *(a as *const usize) == direct::FORM_MANAGER_POST_GAME {
+            drop(Box::from_raw(a as *mut usize));
+        } else {
+            super::sys::ee_uicpp_form_manager_delete(o, a, b, 0, 0, f);
+        }
+        0
+    };
+}
+
+/// `list->GetSelectedBackground()->GetColorPerVertex(rgb, rgb, rgb, rgb)` (the rhombus is its Rust primitive alone).
+pub(crate) fn list_selected_color(list: usize, rgb: crate::lle_cpp::EeUiShimF32Out) {
+    let rhombus = direct::list_call(list as Cpp, crate::listobj::EeUiListCall::SelectedBackground, 0, 0).unwrap_or(0);
+    let out = rgb.0 as *const c_void;
+    // SAFETY: the list's live rhombus (a GERhombus is its primitive's pointer, User Interface.cpp's static_assert)
+    unsafe {
+        let prim = ee_render::ge::cppobj::plain::<ee_render::ge::prim::EeGePrim>(rhombus as usize);
+        ee_render::ge::prim::ee_ge_prim_vertices4(prim, ee_render::ge::bmpobj::EeGeBmpOp::VertexGetColor, out, out, out, out);
+    }
+}

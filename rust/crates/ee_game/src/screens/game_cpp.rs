@@ -1820,7 +1820,7 @@ shims! {
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
     fn sc_pgs_set_r(index: u32, value: f32) = es_direct::sc_pgs_set_r;
     fn sc_pgs_apply_r(form: usize, control: u32) = scr_direct::sc_pgs_apply_r;
-    fn sc_pgs_new_manager(form: usize) = ee_screenscpp_sc_pgs_new_manager;
+    fn sc_pgs_new_manager(form: usize) = scr_direct::pgs_new_manager;
     fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool = obj_direct::sc_pgs_is_bitmap;
     fn sc_pgs_protocol() = ee_screenscpp_sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;

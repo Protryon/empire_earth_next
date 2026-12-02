@@ -245,7 +245,7 @@ tables! {
         FormMusicStop => x chains::form_music_stop,
         FormMusicStart => v ee_uicpp_form_music_start,
         FormCreateFormEvent => x chains::form_create_form_event,
-        FormManagerDelete => v ee_uicpp_form_manager_delete,
+        FormManagerDelete => x chains::form_manager_delete,
         FormNow => x own::now,
         FormLockDelete => x own::lock_delete,
         FormLockEnter => x own::lock_enter,

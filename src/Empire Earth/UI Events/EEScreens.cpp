@@ -77,7 +77,6 @@
 #include "ee/EECivilizationManager.h"
 #include "lle/UIGraph.h"
 #include "lle/UIStatusBar.h"
-#include "ee/EEPGSFormManager.h"
 #include "ee/EECheatCodes.h"
 #include "ee/EEUnit.h"
 #include "ee/EEGraphics.h"
@@ -373,7 +372,6 @@ extern "C" void ee_screenscpp_sc_mouse_entity_load(uint32_t inAxis)
 { gISMouse->GetEntity(kScreensAxes[inAxis & 3], EEScratch<ISEntity*>(kScratchScreensMouse)); }
 extern "C" int64_t ee_screenscpp_sc_mouse_entity_value() { return (int64_t)EEScratch<ISEntity*>(kScratchScreensMouse)->GetValue(); }
 extern "C" int64_t ee_screenscpp_sc_mouse_entity_normalized() { return (int64_t)EEScratch<ISEntity*>(kScratchScreensMouse)->GetNormalizedValue(); }
-extern "C" void ee_screenscpp_sc_pgs_new_manager(uintptr_t inForm) { F(inForm)->SetFormManager(new EEPGSFormManager); }
 extern "C" void ee_screenscpp_sc_pgs_protocol() { NEProtocol::GetProtocol(0, EEScratch<NEProtocol*>(kScratchPgsProtocol)); }
 extern "C" void ee_screenscpp_sc_pdcs_clear_stats() { EEScreensPdcsControl(4)->DeleteAllEntries(); }
 extern "C" void ee_screenscpp_sc_pdcs_set_upgrades()
@@ -482,7 +480,6 @@ static const bool sWonFrontHostSet = (ee_won_front_set_host(WonFrontHost), true)
 static void EEDeleteFormManager(UIFormManager* inManager)
 {
     switch (inManager ? inManager->mKind : 0) {
-    case kUIFormManagerPostGame: delete static_cast<EEPGSFormManager*>(inManager); break;
     case kUIFormManagerScenarioIntro: delete static_cast<EEUISCIFormManager*>(inManager); break;
     case kUIFormManagerCampaign: delete static_cast<EECampaignFormManager*>(inManager); break;
     case kUIFormManagerWonGames: delete static_cast<EEWonNetAvailableGameFormManager*>(inManager); break;

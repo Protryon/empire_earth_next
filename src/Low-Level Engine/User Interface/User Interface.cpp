@@ -186,8 +186,6 @@ EE_UI_VOID(button_label_set_text) { reinterpret_cast<UITextLabel*>(a)->SetText(*
 // constructor's parts are made by the controls table's makers (ee_ui lle_hosts.rs makers).
 // the one-statement shims of the host's moved queries and actions (ee_ui lle_combo.rs)
 #define COMBO(x) reinterpret_cast<UIComboBox*>(x)
-extern "C" void ee_uicpp_list_selected_color(uintptr_t inList, float* inRgb)
-{ reinterpret_cast<UILBString*>(inList)->GetSelectedBackground()->GetColorPerVertex(*reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb)); }
 extern "C" void ee_uicpp_combo_set_rust(uintptr_t inCombo, uintptr_t inRust)
 { COMBO(inCombo)->mRust = reinterpret_cast<EeUiCombo*>(inRust); }
 

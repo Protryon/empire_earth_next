@@ -1074,6 +1074,10 @@ pub(crate) fn sci_form_manager(form: usize) -> usize {
     direct::form_call(ui(form), EeUiFormCall::FormManager, 0, 0) as usize
 }
 
+/// `form->SetFormManager(new EEPGSFormManager)` (a Rust-made manager: ee_ui direct.rs).
+pub(crate) fn pgs_new_manager(form: usize) {
+    direct::form_call(ui(form), EeUiFormCall::SetFormManager, direct::post_game_manager_new() as isize, 0);
+}
 /// `form->SetFormManager(m)`.
 pub(crate) fn sci_form_set_manager(form: usize, m: usize) {
     direct::form_call(ui(form), EeUiFormCall::SetFormManager, m as isize, 0);
