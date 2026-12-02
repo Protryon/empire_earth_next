@@ -48,7 +48,6 @@ void EEDataPreLoading::LoadGameErrorDone(UIForm* inForm)
 }
 
 #define P64(x) ((int64_t)(intptr_t)(x))
-#define DP ((EEDataPreLoading*)p)
 #define PL ((EEPlayer*)p)
 
 // The pre-loader's calls (ee_game preload.rs EePreloadCpp): p the pre-loader or the object named, a the integers, f the
@@ -57,22 +56,6 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
 {
     typedef EePreloadCpp O;
     switch (inOp) {
-    case O::Receive: return DP->mThread->Receive(*(unsigned long*)a[0], *(void**)a[1], *(void**)a[2]);
-    case O::ThreadCreatedSet: DP->mThreadCreated->Set();
-        break;
-    case O::ThreadDoneSet: DP->mThreadDone->Set();
-        break;
-    case O::QueueDoneSet: DP->mMessageQueueDone->Set();
-        break;
-    case O::QueueDoneWait: DP->mMessageQueueDone->Wait(kTSWaitInfinite);
-        break;
-    case O::QueueDoneClear: DP->mMessageQueueDone->Clear();
-        break;
-    case O::ThreadPost: return DP->mThread->Post((unsigned long)a[0], NULL, NULL, true);
-    case O::ThreadPriority: return DP->mThread->GetPriority();
-    case O::SetThreadPriority: DP->mThread->SetPriority((long)a[0]);
-        break;
-    case O::Class: return P64(gUnitClassTable[a[0]]);
     case O::SetUnitClassMedia: PL->SetUnitClassMedia((long)a[0], 0x7f);
         break;
     case O::LoadUnitClassButtons: PL->LoadUnitClassButtons((long)a[0]);
@@ -85,42 +68,12 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
     case O::NewOptions: return P64(new EEGameOptions(gWorld.mLobbyOptions));
     case O::DeleteOptions: delete (EEGameOptions*)p;
         break;
-    case O::NewError: return P64(new UWideString());
-    case O::DeleteError: delete (UWideString*)p;
-        break;
-    case O::GameStateCreate: return ee_gamecpp_state_create(&gGameState, (EEGameOptions*)a[0], (UWideString*)a[1]);
-    case O::GameStateReset: ee_gamecpp_state_reset(&gGameState);
-        break;
-    case O::ReleaseScene: gGraphics->PostReleaseScene();
-        break;
-    case O::WorldWriteLock: gWorld.mLock->WriteLock();
-        break;
-    case O::WorldWriteUnlock: gWorld.mLock->WriteUnlock();
-        break;
-    case O::IsMultiplayer: return gCommunications->GetIsMultiplayerSession();
-    case O::IsClient: return gCommunications->IsClient();
-    case O::ProcessLocalInput: gCommunications->ProcessLocalUserInput((NEMessage*)p, kSlotNone);
-        break;
     case O::DisplayError: gUIManager->DisplayMessage(*(UWideString*)p, true, NULL, EEDataPreLoading::LoadGameErrorDone, true);
-        break;
-    case O::CreateEvent: return TSScheduler::CreateEvent(*(a[0] == 0 ? &DP->mThreadCreated : a[0] == 1 ? &DP->mThreadDone : &DP->mMessageQueueDone)) == keseOK;
-    case O::DestroyEvent: TSScheduler::DestroyEvent(*(a[0] == 0 ? &DP->mThreadCreated : a[0] == 1 ? &DP->mThreadDone : &DP->mMessageQueueDone));
-        break;
-    case O::CreateThread: return TSScheduler::CreateThread(DP->mThread, EEDataPreLoading::Main, (void*)DP) == keseOK;
-    case O::DestroyThread: TSScheduler::DestroyThread(DP->mThread);
-        break;
-    case O::SetThreadPriorityOk: return DP->mThread->SetPriority((long)a[0]) == keseOK;
-    case O::ThreadCreatedWait: DP->mThreadCreated->Wait(kTSWaitInfinite);
-        break;
-    case O::SetThreadName: DP->mThread->SetName(gDataPreLoadingThreadName);
-        break;
-    case O::Verify: ESVERIFY_AT(a[0] != 0, (long)a[1]);
         break;
     }
     return 0;
 }
 #undef P64
-#undef DP
 #undef PL
 
 // ==== EEGraphicEffect.cpp =========================================================================================

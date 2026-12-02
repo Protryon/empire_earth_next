@@ -157,6 +157,16 @@ impl GameGroups {
     }
 }
 
+/// `EEFormation::Create(kind)` (the capture sweeps' formations: sweep_game.rs)
+pub(crate) fn formation_new(kind: i64) -> u64 {
+    GameGroups.op(EE_UNITS_GROUP_OP_FORMATION_NEW, 0, 0, kind, 0) as u64
+}
+
+/// formation `formation`'s `Dereference()` (as above)
+pub(crate) fn formation_dereference(formation: u64) {
+    GameGroups.op(EE_UNITS_GROUP_OP_FORMATION_DEREFERENCE, formation, 0, 0, 0);
+}
+
 fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     // SAFETY: the groups' bodies run inside the C++ call that holds the world
     let t = unsafe { WorldRead::begin() };
