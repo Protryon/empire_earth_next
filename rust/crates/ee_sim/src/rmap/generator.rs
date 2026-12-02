@@ -334,7 +334,9 @@ pub fn aoi_land(map: &mut Map) {
     if !all.is_empty() {
         match opts[0].clamp(0, 4) {
             // one continent across the map (upstream mg_layout MG_L_ONE)
-            1 => blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.40, ry: e * 0.425, bite: false }),
+            1 => {
+                blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.40, ry: e * 0.425 * land_scale, bite: false })
+            }
             // the archipelago: one island round each start, with empty islands between every pair of players
             // (upstream mg_layout: an empty island between each two player islands, pushed in or out by a hash draw)
             3 => {
@@ -402,7 +404,13 @@ pub fn aoi_land(map: &mut Map) {
             // the donut: one wide continent round a central sea (upstream mg_layout MG_L_DONUT:
             // continent 0.85 of the half, hole 0.45 of the half), the starts kept on the ring
             4 => {
-                blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.425, ry: e * 0.425, bite: false });
+                blobs.push(AoiBlob {
+                    cx: e * 0.5,
+                    cy: e * 0.5,
+                    rx: e * 0.425,
+                    ry: e * 0.425 * land_scale,
+                    bite: false,
+                });
                 hole = Some(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.225, ry: e * 0.225, bite: false });
             }
             // the old world a wide strip, the new world a smaller one (upstream mg_layout MG_L_NEW_WORLD)
@@ -411,9 +419,21 @@ pub fn aoi_land(map: &mut Map) {
                     blobs.push(box_blob(&all, e * 0.08, e * 0.92));
                 } else {
                     // old world: a strip 0.2 of the half wide, at -0.68 of the half
-                    blobs.push(AoiBlob { cx: e * 0.16, cy: e * 0.5, rx: e * 0.10, ry: e * 0.44, bite: false });
+                    blobs.push(AoiBlob {
+                        cx: e * 0.16,
+                        cy: e * 0.5,
+                        rx: e * 0.10,
+                        ry: e * 0.44 * land_scale,
+                        bite: false,
+                    });
                     // new world: the rest, to the far side's 0.88
-                    blobs.push(AoiBlob { cx: e * 0.64, cy: e * 0.5, rx: e * 0.30, ry: e * 0.46, bite: false });
+                    blobs.push(AoiBlob {
+                        cx: e * 0.64,
+                        cy: e * 0.5,
+                        rx: e * 0.30,
+                        ry: e * 0.46 * land_scale,
+                        bite: false,
+                    });
                 }
             }
             // two continents, one each side of an open channel (one continent when a side has no player)
@@ -422,8 +442,20 @@ pub fn aoi_land(map: &mut Map) {
                     blobs.push(box_blob(&all, e * 0.08, e * 0.92));
                 } else {
                     // upstream mg_layout: two continents at -0.5 / +0.5 of the half, 0.42 wide, 0.85 long
-                    blobs.push(AoiBlob { cx: e * 0.25, cy: e * 0.5, rx: e * 0.21, ry: e * 0.425, bite: false });
-                    blobs.push(AoiBlob { cx: e * 0.75, cy: e * 0.5, rx: e * 0.21, ry: e * 0.425, bite: false });
+                    blobs.push(AoiBlob {
+                        cx: e * 0.25,
+                        cy: e * 0.5,
+                        rx: e * 0.21,
+                        ry: e * 0.425 * land_scale,
+                        bite: false,
+                    });
+                    blobs.push(AoiBlob {
+                        cx: e * 0.75,
+                        cy: e * 0.5,
+                        rx: e * 0.21,
+                        ry: e * 0.425 * land_scale,
+                        bite: false,
+                    });
                 }
             }
         }
@@ -528,28 +560,6 @@ pub fn aoi_land(map: &mut Map) {
             owner[x as usize * stride + y as usize] = best + 1;
         }
     }
-    // dry ground under every start (a disc, so the flat area is land)
-    // start safety: a wider flat land disc around every start, so a town and its first
-    // buildings never sit on the water's edge (upstream: a start's yard and the ring round it)
-    for (pi, p) in map.players.iter().enumerate() {
-        let (px, py) = (p.position.x as i32, p.position.y as i32);
-        for dy in -6..=6 {
-            for dx in -6..=6 {
-                if dx * dx + dy * dy > 36 {
-                    continue;
-                }
-                let (x, y) = (px + dx, py + dy);
-                if x < 0 || y < 0 || x > extent || y > extent {
-                    continue;
-                }
-                if map.valid_tiles.get(x as u32, y as u32) == 0 {
-                    continue;
-                }
-                owner[x as usize * stride + y as usize] = pi as u32 + 1;
-                map.flat_tiles.set(x as u32, y as u32, 1);
-            }
-        }
-    }
     // rotation (opts[1]): -1 picks one from the seed; 0..3 rotate the whole land mask that many
     // quarter turns, so a "two continents" map can run north/south as well (upstream mg_layout)
     let mut rot = opts[1];
@@ -570,6 +580,27 @@ pub fn aoi_land(map: &mut Map) {
             }
         }
         owner = rotated;
+    }
+    // dry ground under every start (a disc, so the flat area is land): applied AFTER rotation so the
+    // start's land follows the rotated mask and the start stays dry
+    for (pi, p) in map.players.iter().enumerate() {
+        let (px, py) = (p.position.x as i32, p.position.y as i32);
+        for dy in -6..=6 {
+            for dx in -6..=6 {
+                if dx * dx + dy * dy > 36 {
+                    continue;
+                }
+                let (x, y) = (px + dx, py + dy);
+                if x < 0 || y < 0 || x > extent || y > extent {
+                    continue;
+                }
+                if map.valid_tiles.get(x as u32, y as u32) == 0 {
+                    continue;
+                }
+                owner[x as usize * stride + y as usize] = pi as u32 + 1;
+                map.flat_tiles.set(x as u32, y as u32, 1);
+            }
+        }
     }
     // the mask, and every player's land for its forests and resources
     let mut tiles_by_player: Vec<Vec<Point>> = vec![Vec::new(); map.players.len()];
@@ -639,7 +670,8 @@ pub fn aoi_rivers(map: &mut Map) {
     if range <= 0.0 {
         return;
     }
-    let sea = map.s.land_elevation_threshold;
+    // the sea level in height units (0 in elevation units): carve the river below this so it becomes water
+    let sea = -(map.s.min_int_elevation as f32 / range);
     // one elevation unit below the sea: the mesh's water, and deep enough that `ApplyHeights` keeps it
     let deep = sea - 1.0 / range;
     let mut west = Vec::new();
@@ -1549,6 +1581,90 @@ mod tests {
             assert!(f < 0.55, "lake centre {f} is not inside");
             assert!(l.rx > 0.0 && l.ry > 0.0);
         }
+    }
+
+    #[test]
+    fn aoi_rotation_changes_the_land_mask() {
+        let base = |rot: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [0, rot, 1, 1, 0];
+            map.players = vec![
+                Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+                Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            map
+        };
+        let m0 = base(0);
+        let m1 = base(1);
+        // rotation must change at least one tile's land/water status
+        let mut diff = 0;
+        for x in 0..64 {
+            for y in 0..64 {
+                let a = m0.tiles.get(x, y) & 0x7fff != 0;
+                let b = m1.tiles.get(x, y) & 0x7fff != 0;
+                if a != b {
+                    diff += 1;
+                }
+            }
+        }
+        assert!(diff > 100, "rotation 1 changed only {diff} tiles");
+    }
+
+    #[test]
+    fn aoi_land_option_changes_continent_height() {
+        // land_scale (opts[2]) must affect the continent's vertical extent
+        let run = |land: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [0, 0, land, 1, 0];
+            map.players = vec![
+                Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+                Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            map
+        };
+        let a = run(0);
+        let b = run(2);
+        // the number of land tiles should differ
+        let la: usize = (0..64)
+            .flat_map(|x| (0..64).map(move |y| (x, y)))
+            .filter(|&(x, y)| a.tiles.get(x, y) & 0x7fff != 0)
+            .count();
+        let lb: usize = (0..64)
+            .flat_map(|x| (0..64).map(move |y| (x, y)))
+            .filter(|&(x, y)| b.tiles.get(x, y) & 0x7fff != 0)
+            .count();
+        assert!(
+            (la as i32 - lb as i32).abs() > 50,
+            "land option changed land by only {}",
+            (la as i32 - lb as i32).abs()
+        );
+    }
+
+    #[test]
+    fn aoi_rivers_option_carves_water() {
+        let run = |rivers: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [0, 0, 1, 1, rivers];
+            map.s.min_int_elevation = -10;
+            map.s.max_int_elevation = 10;
+            map.s.land_elevation_threshold = 0.5;
+            map.players = vec![Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() }];
+            aoi_land(&mut map);
+            aoi_rivers(&mut map);
+            map
+        };
+        let a = run(0);
+        let b = run(1);
+        // rivers=1 must carve at least one cell below the sea level
+        let carved_a = (0..64).any(|x| (0..64).any(|y| a.heights.get(x, y) < 0.5));
+        let carved_b = (0..64).any(|x| (0..64).any(|y| b.heights.get(x, y) < 0.5));
+        assert!(!carved_a, "rivers=0 carved a river");
+        assert!(carved_b, "rivers=1 carved no river");
     }
 
     #[test]
