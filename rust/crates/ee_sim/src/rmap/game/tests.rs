@@ -434,6 +434,22 @@ fn applying_heights_clamps_flattens_and_sets_the_tiles() {
 }
 
 #[test]
+fn aoi_options_read_layout_and_the_other_keys() {
+    // the games' script directory: the file is built there and read by aoi_options
+    let dir = std::env::temp_dir().join(format!("ee_aoi_opts_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("AgeOfAI Options.txt"), "layout 2\nrotation 3\nland 0\nclimate 2\nrivers 0\n").unwrap();
+    // a trailing '/' so the reader does not append a '\\'
+    let mut path = format!("{}/", dir.display()).into_bytes();
+    let opts = Game::aoi_options(&path);
+    assert_eq!(opts, [2, 3, 0, 2, 0], "options were not read");
+    // an absent file keeps the defaults
+    path = b"/nonexistent-ee-dir/".to_vec();
+    assert_eq!(Game::aoi_options(&path), [0, -1, 1, 1, 1]);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn aoi_biomes_paints_land_with_the_nine_biome_textures() {
     let mut f = Fixture::new(32);
     let mut h = Fake::new(32);
