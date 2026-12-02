@@ -45843,3 +45843,46 @@ about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping Y
   host: only a played game shows the gap. The header's prose (`units.h`, "the tiles at a, the corner list,
   gWorld.mMap") names the statement the C++ case must run.
   ("EDITOR PLAYERS PASS", "EDITOR MAP PASS"). On the old exe it fails at once: 19 of 25,600 view pixels changed.
+
+## A nomad's boat never sailed, and the scenario editor's AI choice never reached the seat (branch rust, 2026-12-02)
+
+- **The nomad bootstrap unloaded at a shore but never ordered the transport there.** `ai.unload` needs the container
+  beside the beach; with `ai.shore(max = 12)` the boat usually was not, so the citizens stayed aboard and the boat
+  stayed still. `nomad_bootstrap` now finds the nearest shore (40 rings), computes a water tile beside it (the shore's
+  own sea, one of the four sides, then a step out), `ai.move`s the transport there and unloads on arrival; an
+  unexplored coast falls back to moving at the beach, and with no shore in sight the transport explores.
+- **A ship could still be left loaded once the first settlement stood.** `nomad_needed` turns false as soon as a
+  settlement foundation exists, so the bootstrap stopped and the normal AI never unloaded the rest; a 2-tile water
+  target also left the boat too far for `ai.unload`. It now keeps unloading while any container has cargo and the
+  seat has no Town Center or Capitol (a settlement, finished or not, is still a nomad town here), chooses the water
+  side **nearest the boat**, and unloads only when orthogonally beside it.
+- **The settlement must become a town centre.** Classic's garrison check first runs before the bootstrap builds the
+  settlement, then only every `town_center_upgrade_timer` (five minutes), and Age of AI's `garrison.c` rules assume a
+  Town Center/Capitol already stands (30 citizens, a nearby mine). Both now treat a settlement as the town while no
+  Town Center or Capitol stands: classic retries every 20 s and skips the queued-citizen/worker gates, Age of AI
+  scores the settlement like its `kick` producer and bypasses the 30-citizen, mine and excess gates. The citizens
+  sent inside fill its garrison; the engine then upgrades it to a Town Center.
+- **Two more ways the bootstrap could stall:** it anchored on the first citizen in `ai.units{category = "citizen"}`,
+  which includes citizens still inside a transport (tile `-10000,-10000`), so `find_site` failed; and it treated any
+  `view.town_x >= 0` as a town, although the placement's tile can be set by a citizen or a boat before a town exists
+  (the `on_water` guard cannot see a tile it has no map for). It now skips units with `u.inside`, gates only on the
+  settlement/town-centre/capitol units (foundations count), and tries every landed citizen's tile and every boat's
+  shore before giving up. A no-capitol start whose citizens are already ashore skips the sailing and builds at once.
+- **The scenario editor's AI box wrote `mGameOptions.mPlayers[slot].mEngine` but the seat kept its old AI.** The
+  options were right (a decompressed `ScenDefault.scn` had slot 1 engine 4, Classic Lua) while every computer
+  player's saved AI id was `ageofai`. `EEWorld::StartGame` now applies each seat's option (scenario, campaign and
+  scenario-editor load types) through `EECPEngineResolve`; the editor's Test/Save-and-Test applies them too
+  (`EE_SCREENS_UG_OP_APPLY_ENGINES`, before the save so the file names them). A saved game (load type 2) keeps the
+  state it loaded; a scenario's seats start their AI fresh, since the file can carry the editor's previous test.
+- **`engine_set` changed the AI id but not the loaded AI's state.** A seat that had already run ageofai kept its
+  `script = ageofai.main` and Lua memory, so selecting another engine still ran ageofai. `engine_set` now frees
+  `mNextState` and `mUnitsState` when the resolved AI id changes, so the new script is chosen at its next prepare.
+- **`voice.lua` called a local before its declaration.** `say_predefined` is declared after `M.step`, so its use in
+  `M.step` resolved to a nil global: with the LLM enabled, an error or timeout raised
+  `attempt to call a nil value (global 'say_predefined')` and the whole AI step aborted. It is forward declared now.
+- **Checked:** `cargo check`/`clippy -D warnings`/`rustfmt`; `build.py -j 10` (both profiles) and `--sim` link
+  0/0; the fixture editor exercise PASS (its Test/Save-and-Test runs the new op), the 2-AI Hard ai-game PASS with
+  `engines ['classic_lua', 'classic_lua']` (no regression in a normal start); EE-SIM on a copy of `ScenDefault.scn`
+  with only slot 1's engine changed to 4 applies `choice=4 picked=4` (the scenario's own file now says 3, the user
+  re-saved it with Age of AI; patch a copy to test the other choices); EE-SIM `--engine classic_lua,ageofai` runs
+  120 s with no `next.error` (both Lua files parse and step).

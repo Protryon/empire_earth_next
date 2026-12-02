@@ -14283,6 +14283,9 @@ constexpr static const uint32_t EE_SCREENS_UG_OP_CIV_EDIT = 89;
 /// `CivBuilderCreateCivilization((EECivilization*)a, b != 0)`.
 constexpr static const uint32_t EE_SCREENS_UG_OP_CIV_CREATE = 90;
 
+/// The computer players' AI from the world's game options' engine choices (a scenario's or the editor's seats).
+constexpr static const uint32_t EE_SCREENS_UG_OP_APPLY_ENGINES = 91;
+
 /// The forms (`kFormSplash`, `kFormPostGameSummary`).
 constexpr static const int64_t EE_SCREENS_UG_FORM_SPLASH = 23;
 

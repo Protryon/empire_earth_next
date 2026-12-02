@@ -196,6 +196,8 @@ pub fn test_scenario(h: &mut impl UiHost) {
     op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1);
     op(h, EE_SCREENS_UG_OP_SCREEN_ACTIVE, 0);
     op(h, EE_SCREENS_UG_OP_CONTINENTS, 0);
+    // the options' AI for the seats (the editor's player tab writes the game options)
+    op(h, EE_SCREENS_UG_OP_APPLY_ENGINES, 0);
     restart_world(h);
     op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 0);
     h.op(EE_SCREENS_UG_OP_RESIZE_GAME, 1, 1, 0);
@@ -215,6 +217,8 @@ pub fn save_and_test_scenario(h: &mut impl UiHost) {
     op(h, EE_SCREENS_UG_OP_SCREEN_ACTIVE, 0);
     op(h, EE_SCREENS_UG_OP_PREPARE_SAVE, 0);
     op(h, EE_SCREENS_UG_OP_CONTINENTS, 0);
+    // the seats' AI applied before the save, so the scenario's computer players name the choices
+    op(h, EE_SCREENS_UG_OP_APPLY_ENGINES, 0);
     if op(h, EE_SCREENS_UG_OP_SAVE_SCENARIO, 0) as i32 != 0 {
         op(h, EE_SCREENS_UG_OP_SAVE_ERROR, 0);
     }
@@ -393,6 +397,8 @@ pub const EE_SCREENS_UG_OP_CIV_CHOOSE: u32 = 88;
 pub const EE_SCREENS_UG_OP_CIV_EDIT: u32 = 89;
 /// `CivBuilderCreateCivilization((EECivilization*)a, b != 0)`.
 pub const EE_SCREENS_UG_OP_CIV_CREATE: u32 = 90;
+/// The computer players' AI from the world's game options' engine choices (a scenario's or the editor's seats).
+pub const EE_SCREENS_UG_OP_APPLY_ENGINES: u32 = 91;
 
 /// The forms (`kFormSplash`, `kFormPostGameSummary`).
 pub const EE_SCREENS_UG_FORM_SPLASH: i64 = 23;
