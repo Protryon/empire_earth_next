@@ -307,11 +307,26 @@ mod answers {
                     }
                 }
             }
-            // player->UpdatePlayer()
+            // player->UpdatePlayer(): the player's state captured (TEST ONLY, PLST), then the update
             O::PlayerUpdate => {
+                use ee_sim::units::player_objects::{statistics_of, EePlayerHead};
                 use ee_sim::world::player_fields::{fields_of, saved_of};
+                let physics = gc::globals::get!(gPhysics) as P;
+                let game_time = if physics == 0 { 0 } else { object(physics).saved.mGameTime as u32 };
+                let events = (p + std::mem::offset_of!(EePlayerHead, events))
+                    as *const ee_sim::units::player_events::EeUnitsPlayerEventList;
                 // SAFETY: a live player's records
-                unsafe { ee_sim::units::player_tick::ee_units_player_update(saved_of(p as u64), fields_of(p as u64)) };
+                unsafe {
+                    let s = statistics_of(p as u64);
+                    ee_sim::app::player_capture::ee_app_capture_player_state(
+                        p as u64,
+                        game_time,
+                        (*s).mStats,
+                        (*s).mEndTime,
+                        (*events).mList,
+                    );
+                    ee_sim::units::player_tick::ee_units_player_update(saved_of(p as u64), fields_of(p as u64))
+                };
                 0
             }
             // (*run)(data): a loaded game's C fixup (ee_physics_after_load_call)
