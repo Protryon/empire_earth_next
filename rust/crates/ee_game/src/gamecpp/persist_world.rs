@@ -260,7 +260,8 @@ fn main_form_io(file: Pf, major: c_ulong, minor: c_ulong, save: bool) -> c_long 
             crate::screens::hud_more_ffi::ee_screens_mff_save(info, button, file.0) as c_long
         } else {
             let (info, button) = (info as usize, button as usize);
-            crate::screens::hud_more_ffi::ee_screens_mff_load(info, button, major as u32, minor as u32, file.0) as c_long
+            crate::screens::hud_more_ffi::ee_screens_mff_load(info, button, major as u32, minor as u32, file.0)
+                as c_long
         }
     }
     #[cfg(test)]
@@ -459,6 +460,8 @@ fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
 }
 
 fn part(ctx: &PwCtx, load: bool, which: i64, town_areas: bool) -> i64 {
+    #[cfg(test)]
+    let _ = town_areas;
     let file = Pf(ctx.file);
     match which {
         EE_UNITS_WORLD_PART_TECH_ALLOWED => {
@@ -1101,10 +1104,10 @@ mod tests {
         assert!(has_op(17).is_none());
         for p in 1..=9 {
             let ours = p == EE_UNITS_WORLD_PART_AREA_EFFECTS;
-            assert!(part_ops(p).is_some() == ours, "{p}");
+            assert!(area_effects_part(std::ptr::null_mut(), true, p).is_some() == ours, "{p}");
         }
-        assert!(
-            part_ops(EE_UNITS_WORLD_PART_TECH_ALLOWED).is_none() && part_ops(EE_UNITS_WORLD_PART_TILE_TYPES).is_none()
-        );
+        for p in [EE_UNITS_WORLD_PART_TECH_ALLOWED, EE_UNITS_WORLD_PART_TILE_TYPES] {
+            assert!(area_effects_part(std::ptr::null_mut(), true, p).is_none());
+        }
     }
 }

@@ -179,7 +179,10 @@ pub extern "C" fn ee_gamecpp_options_init(options: *mut c_void) {
 fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut *mut ee_base::ustring::EeUWideString> {
     (0..EE_APP_OPTIONS_SLOTS)
         .map(move |i| gobj::opt_slot_name(o, i))
-        .chain([gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_TYPE, gobj::OPT_MAP_NAME].map(|off| o + off))
+        .chain(
+            [gobj::OPT_CAMPAIGN_NAME, gobj::OPT_SCENARIO_NAME, gobj::OPT_MAP_TYPE, gobj::OPT_MAP_NAME]
+                .map(|off| o + off),
+        )
         .map(|a| a as *mut *mut ee_base::ustring::EeUWideString)
 }
 

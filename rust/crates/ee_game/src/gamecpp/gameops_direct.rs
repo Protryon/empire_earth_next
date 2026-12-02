@@ -1064,13 +1064,7 @@ mod imp {
     pub(crate) fn pw_cx_init_unit(cx: P, class: P, player: P) {
         // SAFETY: the new complex unit, a live class and player
         unsafe {
-            ee_units_eu_more(
-                ee_sim::units::eu_more::EE_UNITS_EUM_DO_INIT_COMPLEX,
-                v(cx),
-                v(class),
-                0,
-                player as i64,
-            )
+            ee_units_eu_more(ee_sim::units::eu_more::EE_UNITS_EUM_DO_INIT_COMPLEX, v(cx), v(class), 0, player as i64)
         }
     }
 

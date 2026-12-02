@@ -431,12 +431,12 @@ struct HeaderM {
     media: [super::global_objects::UWideStringM; 7],
 }
 
-/// `sizeof(EEPSaveGameHeader)` (global_objects.rs' layout test).
-#[cfg(test)]
-pub(crate) const HDR_SIZE: usize = std::mem::size_of::<HeaderM>();
-/// `offsetof(EEPSaveGameHeader, mGameOptions)`, `mMediaStrings` (the layout test).
-#[cfg(test)]
-pub(crate) const HDR_MEMBERS: [usize; 2] = [std::mem::offset_of!(HeaderM, options), std::mem::offset_of!(HeaderM, media)];
+// the options where the C++ class has them (EELobbyGlueHost.cpp's static_assert, won_glue.rs SAVE_HEADER_OPTIONS_AT)
+const _: () = assert!(
+    std::mem::offset_of!(HeaderM, options) == std::mem::size_of::<EeGameSaveHeaderFields>().div_ceil(8) * 8
+        && std::mem::offset_of!(HeaderM, media)
+            == std::mem::offset_of!(HeaderM, options) + std::mem::size_of::<super::global_objects::GameOptionsM>()
+);
 
 /// `&header->mGameOptions`.
 pub(crate) fn hdr_options(header: P) -> P {
@@ -444,6 +444,7 @@ pub(crate) fn hdr_options(header: P) -> P {
 }
 
 /// `&header->mMediaStrings`.
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn hdr_media(header: P) -> P {
     header + std::mem::offset_of!(HeaderM, media)
 }
@@ -528,11 +529,13 @@ impl Drop for Header {
 }
 
 /// `new EEPSaveGameHeader` (the screens' shim; game_cpp.rs).
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn hdr_new_usize() -> usize {
     ee_gamecpp_hdr_new() as usize
 }
 
 /// `delete header` (the screens' shim; game_cpp.rs).
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn hdr_delete_usize(header: usize) {
     // SAFETY: the screens hand back a header they made with `hdr_new_usize`
     unsafe { ee_gamecpp_hdr_delete(header as *mut c_void) }
@@ -615,8 +618,11 @@ fn load_header(header: P, file: Pf) -> i64 {
 /// `mMediaStrings.Load` / `Save` (ee_scenario entry.rs).
 fn media_io(header: P, file: Pf, save: bool) -> i64 {
     #[cfg(not(test))]
-    return ee_sim::scenario::entry::ee_scenario_en_media_io(hdr_media(header) as *mut c_void, file.0 as *mut c_void, save)
-        as i64;
+    return ee_sim::scenario::entry::ee_scenario_en_media_io(
+        hdr_media(header) as *mut c_void,
+        file.0 as *mut c_void,
+        save,
+    ) as i64;
     #[cfg(test)]
     {
         let _ = (header, file, save);

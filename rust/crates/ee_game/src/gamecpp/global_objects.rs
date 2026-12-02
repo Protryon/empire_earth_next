@@ -589,11 +589,7 @@ mod tests {
         assert_eq!(opt_slot_name(0, 1) - opt_slot(0, 1), 40, "EEGameOptionsPlayer.mName");
         assert_eq!(field("EEGameOptions", "mLock"), Some(OPT_LOCK as u64));
         assert_eq!(field("EEGameState", "mLock"), Some(STATE_LOCK as u64));
-        // the save header (persist_parts.rs HeaderM) and the effect manager (persistent.rs: mRust its one member)
-        use crate::gamecpp::persist_parts::{HDR_MEMBERS, HDR_SIZE};
-        assert_eq!(size("EEPSaveGameHeader"), HDR_SIZE as u64);
-        assert_eq!(field("EEPSaveGameHeader", "mGameOptions"), Some(HDR_MEMBERS[0] as u64));
-        assert_eq!(field("EEPSaveGameHeader", "mMediaStrings"), Some(HDR_MEMBERS[1] as u64));
+        // the effect manager (persistent.rs: mRust its one member)
         assert_eq!(field("EEEffectManager", "mRust"), Some(0));
         assert_eq!(field("EEGameState", "mChecksum"), Some(STATE_CHECKSUM as u64));
         assert_eq!(field("EEGameState", "mGameOptions"), Some(STATE_OPTIONS as u64));

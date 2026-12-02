@@ -94,7 +94,8 @@ pub fn build_chunks() -> Vec<P> {
     super::persistent::chunk_unown(map);
     list.push(map);
     list.push(super::persistent::new_camera(super::camera_io::location()));
-    let scenario = super::persistent::new_object_chunk(PS_TAG_SCENARIO, super::records::g_fields().mScenarioManager as P);
+    let scenario =
+        super::persistent::new_object_chunk(PS_TAG_SCENARIO, super::records::g_fields().mScenarioManager as P);
     super::persistent::chunk_unown(scenario);
     list.push(scenario);
     let effects = super::persistent::new_object_chunk(PS_TAG_EFFECTS, super::records::g_fields().mEffectManager as P);
@@ -990,7 +991,8 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
                 // SAFETY: the state's and the chunk's live sets
                 unsafe {
                     ee_base::error::checksum::ee_error_checksum_assign(
-                        *((st + super::global_objects::STATE_CHECKSUM) as *const *mut ee_base::error::checksum::EeErrorChecksum),
+                        *((st + super::global_objects::STATE_CHECKSUM)
+                            as *const *mut ee_base::error::checksum::EeErrorChecksum),
                         super::persistent::checksum_rust(c),
                     )
                 };
