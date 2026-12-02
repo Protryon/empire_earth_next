@@ -241,7 +241,6 @@ typedef EeWonCcCall CcK;
 #define CC(k, ...) CcRun(this->mCfg, CcK::k, __VA_ARGS__)
 #define CC_GET(T, ...) CcGet<T>(this->mCfg, __VA_ARGS__)
 #define CC_P(s) (intptr_t)(s).data(), (intptr_t)(s).size()
-static EeWonCcText CcText(const GUIString& s) { EeWonCcText t = {s.mData->mText, s.mData->mLength}; return t; }
 static EeWonCcKey CcKey(const std::string& s) { EeWonCcKey k = {(const uint8_t*)s.data(), s.size()}; return k; }
 // a record argument's address (a temporary's lives through the call: the full expression)
 template<class T> static intptr_t CcArg(const T& x) { return (intptr_t)&x; }
@@ -251,14 +250,10 @@ bool ComponentConfig::EndOfString() { return CC_GET(bool, CcK::EndOfString); }
 void ComponentConfig::EnsureComma() { CC(EnsureComma, 0); }
 int ComponentConfig::ReadInt() { return CC_GET(int32_t, CcK::ReadInt); }
 bool ComponentConfig::ReadBool() { return CC_GET(bool, CcK::ReadBool); }
-GUIString ComponentConfig::ReadRawString(bool inStop) { return CC_GET(GUIString, CcK::ReadRawString, inStop); }
 GUIString ComponentConfig::ReadString(bool inStop) { return CC_GET(GUIString, CcK::ReadString, inStop); }
 int ComponentConfig::ReadColor() { return CC_GET(int32_t, CcK::ReadColor); }
-SmartPtr<Sound> ComponentConfig::ReadSound() { return CcAdopt(CC_GET(Sound*, CcK::ReadSound)); }
-Background ComponentConfig::ReadBackground() { return CC_GET(Background, CcK::ReadBackground); }
 SmartPtr<Font> ComponentConfig::ReadFont() { return CcAdopt(CC_GET(Font*, CcK::ReadFont)); }
 SmartPtr<Image> ComponentConfig::ReadImage(bool inRaw) { return CcAdopt(CC_GET(Image*, CcK::ReadImage, inRaw)); }
-SmartPtr<RawImage> ComponentConfig::GetRawImageFromStr(const std::string& s) { return (RawImage*)CcAdopt(CC_GET(Image*, CcK::ImageFromStr, CC_P(s), 1)).get(); }
 // the kind's own named values (the WON frame's paddings: cfgkind.rs; the font's and images' sizes: compcfg.rs
 // kind_body), else the component's edges (compcfg.rs); the lobby game list's NUMCOLUMNS first (its reader, LobbyNetCtrlHost.cpp, asks CfgOwnNamed for the rest)
 bool LobbyCfgNamed(ComponentConfig*, const std::string&, int&);
@@ -269,17 +264,12 @@ bool ComponentConfig::GetNamedValue(const std::string& k, int& v)
 // kind's own PreParse, PostParse and HandleInstruction first: compcfg.rs kind_body)
 bool ComponentConfig::PreParse(ConfigParser* p) { return CC_GET(bool, CcK::PreParse, (intptr_t)p); }
 bool ComponentConfig::PostParse(ConfigParser*) { CC(PostParse, 0); return true; }
-void ComponentConfig::SetDesiredSizeIfNecessary() { CC(SetDesiredSize, 0); }
 bool ComponentConfig::HandleInstruction(ConfigParser* p, const std::string& t)
 { return CC_GET(bool, CcK::HandleInstruction, (intptr_t)p, CC_P(t)); }
 bool ComponentConfig::HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
 { return CC_GET(bool, CcK::HandleValueInstruction, (intptr_t)p, CcArg(CcKey(k)), (intptr_t)&v); }
 Component* ComponentConfig::Fn386860(const std::string& n) { return (Component*)CC_GET(void*, CcK::ChildComponent, CC_P(n)); }
 Component* ComponentConfig::ReadComponent() { return (Component*)CC_GET(void*, CcK::ReadComponent); }
-bool ComponentConfig::HandleMapComponent() { return CC_GET(bool, CcK::HandleMapComponent); }
-void ComponentConfig::AddChildToConfigMap(const GUIString& n, ComponentConfig* c, bool inAlways)
-{ CC(AddChild, CcArg(CcText(n)), (intptr_t)static_cast<ConfigObject*>(c), inAlways); }
-bool ComponentConfig::HandleModify() { return CC_GET(bool, CcK::HandleModify); }
 void ComponentConfig::InitComponents() { CC(InitComponents, 0); }
 static void CcStringSink(void* c, const uint8_t* b, uintptr_t n) { static_cast<std::string*>(c)->assign((const char*)b, n); }
 void ComponentConfig::SetResourceFolder(const std::string& f) { CcRun(NULL, CcK::SetResourceFolder, 0, CC_P(f)); }

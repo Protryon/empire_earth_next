@@ -631,17 +631,9 @@ public:
     bool ReadConfig_Unsafe(Component*,const char*,ResourceConfigTable*,ConfigParser*);
     void InitComponents(); // once, then every child config in name order
     static void SetResourceFolder(const std::string&);
-    SmartPtr<Sound> ReadSound();
     void EnsureComma();
-    GUIString ReadRawString(bool);
     SmartPtr<Font> ReadFont();
     SmartPtr<Image> ReadImage(bool);
-    bool HandleMapComponent();
-    bool HandleModify();
-    void SetDesiredSizeIfNecessary();
-    SmartPtr<RawImage> GetRawImageFromStr(const std::string&);
-    void AddChildToConfigMap(const GUIString&,ComponentConfig*,bool inAlways=false); // an empty name only inAlways
-    Background ReadBackground();
     int ReadInt();
     Component* ReadComponent();
     bool EndOfString();
