@@ -453,10 +453,16 @@ fn aoi_options_read_layout_and_the_other_keys() {
 fn aoi_biomes_paints_land_with_the_nine_biome_textures() {
     let mut f = Fixture::new(32);
     let mut h = Fake::new(32);
-    let tex: Vec<i32> = (10..19).collect();
+    let tex: Vec<Vec<i32>> = (10..19).map(|t| vec![t, t + 100]).collect();
     f.run(&mut h, |g, h| g.aoi_biomes(h, &tex, [0, -1, 1, 1, 1]));
     assert!(!h.painted.is_empty(), "no terrain painted");
-    assert!(h.painted.iter().all(|&(_, _, t)| (10..19).contains(&t)), "a texture outside the biome set");
+    assert!(
+        h.painted.iter().all(|&(_, _, t)| (10..19).contains(&t) || (110..119).contains(&t)),
+        "a texture outside the biome set"
+    );
+    // the plain texture and its variants both appear, so a biome is not one flat colour
+    assert!(h.painted.iter().any(|&(_, _, t)| (10..19).contains(&t)), "no plain biome texture");
+    assert!(h.painted.iter().any(|&(_, _, t)| (110..119).contains(&t)), "no biome texture variant");
 }
 
 #[test]

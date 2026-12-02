@@ -263,7 +263,8 @@ pub struct RandomMap {
     pub aoi_sand: i32,
     pub aoi_desert: i32,
     /// Port: "Age of AI" 9-biome texture indices (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics)
-    pub aoi_biome_tex: Vec<i32>,
+    /// "Age of AI": each of the 9 biomes ground textures (several with shares, the first plain)
+    pub aoi_biome_tex: Vec<Vec<i32>>,
     /// Port: this map is the mod's "Age of AI" type (the default generator's ambient units and walls are off)
     pub aoi: bool,
     /// Port: the "Age of AI" map options ([layout, rotation, land, climate, rivers])
@@ -802,27 +803,32 @@ impl RandomMap {
         self.aoi_grass = find(b"Grass");
         self.aoi_sand = find(b"Sand");
         self.aoi_desert = find(b"Desert");
-        // the first of the names that exists (the scripts' names have their spaces dropped)
-        let pick = |names: &[&[u8]], fallback: i32| -> i32 {
+        // the list of a biome's ground textures that exist (the first plain), deduped, falling back to `fallback`
+        let list = |names: &[&[u8]], fallback: i32| -> Vec<i32> {
+            let mut out = Vec::new();
             for name in names {
                 let texture = find(name);
-                if texture >= 0 {
-                    return texture;
+                if texture >= 0 && !out.contains(&texture) {
+                    out.push(texture);
                 }
             }
-            fallback
+            if out.is_empty() {
+                out.push(fallback);
+            }
+            out
         };
-        // 9 biomes: (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics)
+        // 9 biomes: (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics), each with
+        // several ground textures per upstream's shares (mapgen.c's k_mg_biome.land)
         self.aoi_biome_tex = vec![
-            pick(&[b"Snow"], self.aoi_snow),
-            pick(&[b"Snow-Tufts", b"Snow"], self.aoi_snow),
-            pick(&[b"Snow-GrassPatches", b"Snow"], self.aoi_snow),
-            pick(&[b"Grass-Sparse", b"Grass"], self.aoi_grass),
-            self.aoi_grass,
-            pick(&[b"Grass-Patches", b"Grass"], self.aoi_grass),
-            self.aoi_desert,
-            pick(&[b"Sand-Medium", b"Sand"], self.aoi_sand),
-            pick(&[b"Grass-Overgrown", b"Grass"], self.aoi_grass),
+            list(&[b"Snow", b"Ice", b"Snow-DirtPatches"], self.aoi_snow),
+            list(&[b"Snow", b"Snow-GrassPatches", b"Snow-Tufts"], self.aoi_snow),
+            list(&[b"Snow-Tufts", b"Snow", b"Snow-GrassPatches"], self.aoi_snow),
+            list(&[b"Grass-Sparse", b"Grass", b"Grass-Patches", b"Grass-Tufts"], self.aoi_grass),
+            list(&[b"Grass", b"Grass-Tufts", b"Grass-Tall", b"Grass-Patches"], self.aoi_grass),
+            list(&[b"Grass", b"Grass-Tall", b"Grass-Tufts", b"Grass-Overgrown"], self.aoi_grass),
+            list(&[b"Sand-Fine", b"Sand-Medium", b"Desert", b"Sand-Cracked"], self.aoi_desert),
+            list(&[b"Grass-Patches", b"Grass-Sparse", b"Sand-Medium"], self.aoi_sand),
+            list(&[b"Grass-Overgrown", b"Grass-Tall", b"Grass", b"Grass-Tufts"], self.aoi_grass),
         ];
         self.cliff_names.clear();
         for i in 0..h(O::CliffCount, 0, &[]) {

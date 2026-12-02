@@ -1031,7 +1031,7 @@ impl<'a> Game<'a> {
     /// latitude runs from cold in the north to hot in the south, the noise breaks the bands up and the climate
     /// option biases the temperature. It runs after `PaintTiles` (its fractal terrain) and before the resources
     /// paint their own ground.
-    pub fn aoi_biomes(&self, host: &mut impl GameHost, biome_tex: &[i32], opts: [i32; 5]) {
+    pub fn aoi_biomes(&self, host: &mut impl GameHost, biome_tex: &[Vec<i32>], opts: [i32; 5]) {
         let extent = self.s.maximum_y;
         if extent < 16 {
             return;
@@ -1077,7 +1077,29 @@ impl<'a> Game<'a> {
                     2
                 };
                 // ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics
-                if let Some(&tex) = biome_tex.get(temp_band * 3 + moist_band) {
+                if let Some(texs) = biome_tex.get(temp_band * 3 + moist_band) {
+                    if texs.is_empty() {
+                        continue;
+                    }
+                    // the plain texture half the time, else one of the biome's other ground textures
+                    let tex = if texs.len() == 1 {
+                        texs[0]
+                    } else {
+                        let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed;
+                        h ^= h >> 16;
+                        h = h.wrapping_mul(0x7FEB_352D);
+                        h ^= h >> 15;
+                        h = h.wrapping_mul(0x846C_A68B);
+                        h ^= h >> 16;
+                        let f = (h >> 8) as f32 / 16_777_216.0;
+                        if f < 0.5 {
+                            texs[0]
+                        } else {
+                            // f in [0.5, 1) maps to the 1..len-1 other textures
+                            let k = 1 + ((f * 2.0 - 1.0) * (texs.len() - 1) as f32) as usize;
+                            texs[k.min(texs.len() - 1)]
+                        }
+                    };
                     if tex >= 0 {
                         host.paint_terrain(x as i32, y as i32, tex);
                     }
