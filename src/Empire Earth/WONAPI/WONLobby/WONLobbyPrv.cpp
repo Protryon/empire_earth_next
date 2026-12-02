@@ -1165,7 +1165,6 @@ static intptr_t HeldOp(void* inOp)
     return (intptr_t)inOp;
 }
 static ComponentEvent* E(intptr_t a) { return reinterpret_cast<ComponentEvent*>(a); }
-static const char* const kDirTypes[] = {"_C", "_L"}; // the room directory's entity types
 
 static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d,
                             intptr_t e)
@@ -1208,7 +1207,6 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     case O::GameCreate: return Held(SmartPtr<LobbyGame>(LobbyGame::CreateGame(LobbyGameType_Internet)));
     // ---- the routing ops and connection (the ops' and connections' one-call cases are Rust's: netops.rs route_op)
     case O::RSetText: { std::wstring aText = TX(c); ee_won_routeop_set_text_wide(RtOp(a), (int)b, aText.data(), sizeof(wchar_t), aText.length()); return 0; }
-    case O::ConnNew: return HeldOp(ee_won_netmade_route_conn());
     // (ConnAdvertise, the summary's CreateDataObject, is logicshell.rs's: R6 WON lobby and network round 42)
     // ---- the parser, the events, the dialogs
     case O::EventFindServer: return (intptr_t)L->Slot<LobbyServerList>(kRoutingServerList)->FindServer(LobbyEvtAddr(E(a), LobbyEvtField::Address));
@@ -1263,7 +1261,6 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
         return 0;
     // ---- the friends' searches, the server and room lists
     case O::StatusOpNew: return HeldOp(ee_won_netmade_udp_sendrecvop(ee_won_userstatus_body(), L->Slot<LobbyServerList>(kRoutingServerList)->AddressAt((size_t)a).GetValue(), reinterpret_cast<void*>(b)));
-    case O::DirOpNew: return HeldOp(WonNewRequest(ee_won_reqmake_get_dir(0x04000622, reinterpret_cast<const wchar_t*>(b), (size_t)c, sizeof(wchar_t), kDirTypes, 2), reinterpret_cast<ServerContext*>(a)));
     // (the listing is logicshell.rs's Rust list: R6 WON lobby and network round 42)
     case O::DirUpdate: L->Slot<LobbyServerList>(kRoutingServerList)->UpdateFromDirectory(reinterpret_cast<EeWonDirList*>(a)); return 0;
     }
@@ -1308,10 +1305,6 @@ static intptr_t AccountHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t
     case O::ShowCreateAccount: LobbyShowCreateAccount(); return 0;
     case O::ShowLostPassword: LobbyShowLostPassword(); return 0;
     case O::ShowLostUsername: LobbyShowLostUsername(); return 0;
-    case O::GetCertNew: return HeldOp(WonNewGetCert(A(a)));
-    case O::GetAccountNew: return HeldOp(ee_won_hostop_new_request(ee_won_reqmake_get_account(), true, SC(a), NULL, AUTH_TYPE_SESSION, static_cast<RefCount*>(A(b))));
-    case O::PasswordEmailNew: return HeldOp(WonNewRequest(ee_won_reqop_password_email(reinterpret_cast<const uint8_t*>(a), (size_t)b), SC(c)));
-    case O::InfoEmailNew: return HeldOp(WonNewRequest(ee_won_reqop_info_email(reinterpret_cast<const uint8_t*>(a), (size_t)b), SC(c)));
     case O::UpdateAccountNew: {
         std::wstring aPassword = LobbyEvtText(E(c), EF::NewPassword);
         std::string anEmail = LobbyEvtText(E(c), EF::Email);
@@ -1717,7 +1710,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
         return 0;
     case EeWonLobbyOp::AuthCommunity: return (intptr_t)(DWORD)ee_won_authctx_peer_num(static_cast<AuthContext*>(inA)->Core(), EE_WON_AUTHOBJ_FIRST_COMMUNITY); // GetPeerData()->GetFirstCommunity()
     case EeWonLobbyOp::CdKeyValid: return LobbyIsCDKeyValid() ? 1 : 0;
-    case EeWonLobbyOp::GetCertNew: return Held(WonNewGetCert(static_cast<AuthContext*>(inA)));
     case EeWonLobbyOp::PlayWhisperSound: LobbyPlaySound(LOBBY_SOUND(LobbyGlobal_WhisperRecv_Sound).get());
         return 0;
     case EeWonLobbyOp::LanSetBroadcastPortTo: LobbySetLanBroadcastPort((int)inC);

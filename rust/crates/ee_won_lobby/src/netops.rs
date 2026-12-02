@@ -105,6 +105,7 @@ pub fn lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d: isize) -> O
             net::socket_bind_local(a, port) as isize
         }
         Op::LanTimerAlloc => held(net::new_op()),
+        Op::GetCertNew => net::new_get_cert(a) as isize,
         Op::LanNewQueueSocket => {
             // SAFETY: the bound table (net::bound above)
             held(unsafe { ee_won_net::netmade::ee_won_netmade_queue_socket(1, false) })
@@ -230,6 +231,20 @@ pub fn route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, b: isize, c:
         R::Release => {
             net::ref_release(p);
             0
+        }
+        // `new RoutingConnection`, held; the room directory's `GetDirOp` (WONLobbyPrv.cpp's until R6 WON round 53)
+        R::ConnNew => {
+            // SAFETY: the bound table
+            held(unsafe { ee_won_net::netmade::ee_won_netmade_route_conn() })
+        }
+        R::DirOpNew => {
+            let types = [b"_C ".as_ptr() as *const std::ffi::c_char, b"_L ".as_ptr() as *const std::ffi::c_char];
+            let wchar = if cfg!(windows) { 2 } else { 4 };
+            // SAFETY: the caller's text (`c` units at `b`); the static entity types
+            let q = unsafe {
+                ee_won_net::reqmake::ee_won_reqmake_get_dir(0x0400_0622, b as *const c_void, c as usize, wchar, types.as_ptr(), 2)
+            };
+            net::new_request(q, p) as isize
         }
         R::OpStatus => net::op_status(p) as isize,
         R::OpKilled => net::op_killed(p) as isize,

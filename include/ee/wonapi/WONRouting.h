@@ -11,51 +11,32 @@
 
 #include "rust/won_net/status_codes.h"
 #include "ee/wonapi/WONDriver.h"
-#include <time.h>
-#include <stdlib.h>
 #include <vector>
-#include <list>
+#include <list> // (the lobby's headers' lists: a POSIX unit may not have them otherwise)
 #include "ee/wonapi/WONBuffer.h"
 #include "platform/PlatTime.h"
-#include "rust/won_net/admin.h"
 #include "rust/won_net/certhost.h"
-#include "rust/won_net/debug.h"
 #include "rust/won_net/ffi_net.h"
-#include "rust/won_net/fwhost.h"
-#include "rust/won_net/hostbase.h"
-#include "rust/won_net/hostnative.h"
-#include "rust/won_net/httpcpp.h"
 #include "rust/won_net/httpdoc.h"
-#include "rust/won_net/peerop.h"
 #include "rust/won_net/qsock.h"
 #include "rust/won_net/reqop.h"
-#include "rust/won_net/routeconn.h"
-#include "rust/won_net/routecpp.h"
-#include "rust/won_net/routereq.h"
 #include "rust/won_net/rustref.h"
-#include "rust/won_net/dnstest.h"
-#include "rust/won_net/servconn.h"
-#include "rust/won_net/sockobj.h"
 #include "rust/won_net/sockop.h"
 #include "rust/won_net/sockops.h"
 #include "rust/won_net/sockthread.h"
+#include "rust/won_net/hostnative.h" // (WONAPICore.h's file directory)
+#include "rust/won_net/peerop.h"
 #include "rust/won_net/udpmgr.h"
 #include "rust/won_net/udpops.h"
 #include "rust/won_net/userstatus.h"
 #include "rust/won_net/servctx.h"
 #include "rust/won_net/hostop.h"
-#include "rust/won_net/apicore.h"
-#include "rust/won_net/httpengine.h"
-#include "rust/won_net/routeop.h"
-#include "rust/won_net/smartroute.h"
 #include "rust/won_net/virt.h"
 #include "rust/won_net/netmade.h"
 
 namespace WONAPI {
 
 typedef long WONStatus;
-enum AsyncRunMode { OP_MODE_ASYNC=1, OP_MODE_BLOCK=2 }; //32-bit enum (WON SDK)
-typedef long RoutingOpType;
 enum AuthType { AUTH_TYPE_NONE=0, AUTH_TYPE_SESSION=1, AUTH_TYPE_PERSISTENT=2, AUTH_TYPE_PERSISTENT_NOCRYPT=3 };
 
 inline std::wstring DirList::Name(size_t inIndex) const
@@ -89,9 +70,6 @@ inline void WonStringSink(void* inContext, const uint8_t* inBytes, size_t inLeng
 // a server op's bytes by number and element (RustServerOp::GetBytes)
 inline std::string WonHostBytes(const void* inOp, int inWhich, long long inIndex = 0)
 { std::string aBytes; ee_won_hostop_bytes(WonHostOf(inOp), inWhich, inIndex, WonStringSink, &aBytes); return aBytes; }
-
-#define EE_WON_ROUTE_OPS_RUST 1 // the ops are Rust objects (won_routeops_test reads them so)
-#define EE_WON_USER_STATUS_RUST 1 // the user status map is a Rust object (won_userstatus_test sets it so)
 
 // the WON server list the account ops use (??_G 0xceaec, dtor 0xceb08; sizeof 0x3c): ee_won's (servctx.rs: the
 // addresses, their order, the one-time shuffle and the lock) behind a Rust-made RefCount since R6 WON lobby and

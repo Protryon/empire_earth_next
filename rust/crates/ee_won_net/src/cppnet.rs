@@ -309,6 +309,30 @@ pub fn new_request(op: *mut crate::reqop::EeWonReqOp, context: *mut c_void) -> *
     cppcore::ref_add(cpp);
     cpp
 }
+/// `new RustServerOp(request, context, auth)`: an authenticated request (`AUTH_TYPE_SESSION`) on the context, held.
+pub fn new_auth_request(op: *mut crate::reqop::EeWonReqOp, context: *mut c_void, auth: *mut c_void) -> *mut c_void {
+    // SAFETY: the caller's new request op (taken), live context and auth context
+    let cpp = unsafe { crate::reqhost::ee_won_hostop_new_request(op, true, context, std::ptr::null(), 1, auth) };
+    cppcore::ref_add(cpp);
+    cpp
+}
+/// `GetCertOp(auth)` (certhost.rs): a server op with the auth context's server context and the context, held.
+pub fn new_get_cert(auth: *mut c_void) -> *mut c_void {
+    let Some(c) = cppcore::auth_ctx_of(auth) else { return null_mut() };
+    // SAFETY: the auth context's live Rust context; a new Rust op, taken; the table is bound (the caller's check)
+    let o = unsafe {
+        let servers = crate::authobj::ee_won_authctx_server_context_borrowed(c);
+        crate::netmade::ee_won_netmade_host_op_init(
+            crate::certhost::ee_won_hostop_getcert(),
+            crate::hostbase::EeWonHostInit::GetCert,
+            servers,
+            auth,
+            0,
+        )
+    };
+    cppcore::ref_add(o);
+    o
+}
 /// A Rust op's setter by number (`RustServerOp::Set`, `SetNum`, `SetBytes`): a number, bytes or an object (the op
 /// takes its own reference).
 #[allow(clippy::not_unsafe_ptr_arg_deref)] // the object reaches only the op's member, as the case passed it
