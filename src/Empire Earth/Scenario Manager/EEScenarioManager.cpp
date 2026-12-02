@@ -474,7 +474,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     switch (inOp) {
     case EE_SCENARIO_WX_DETACH: ee_units_player_detach_unit(SMEUnit(a[0])->GetPlayer(), SMEUnit(a[0])->GetComplexUnit());
         return 0;
-    case EE_SCENARIO_WX_GROUP_CREATE: return SMEPtr(inRun->mGroup = EEActiveGroup::New(SMEPlayer(a[0])));
+    case EE_SCENARIO_WX_GROUP_CREATE: return SMEPtr(inRun->mGroup = static_cast<EEActiveGroup*>(static_cast<EEGroup*>(ee_units_group_new(2, SMEPlayer(a[0]), 0))));
     case EE_SCENARIO_WX_GROUP_PEND: ee_units_player_groups_push(SMEPlayer(a[0])->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING, inRun->mGroup);
         return 0;
     case EE_SCENARIO_WX_REFUEL: SMEComplex(a[0])->GetComplexUnit()->SetFlightTime(SMEComplex(a[0])->GetStats()->mFlightTime);
@@ -562,7 +562,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_CAL_CLEAR: inRun->mCalamities.clear();
         return 0;
-    case EE_SCENARIO_WX_NODE_IDS: ee_gamecpp_tech_node_ids(SMEPlayer(a[0])->GetTechTree(), true, 0, &inRun->mNodeIDs);
+    case EE_SCENARIO_WX_NODE_IDS: { size_t n = inRun->mNodeIDs.size(); inRun->mNodeIDs.resize(n + ee_gamecpp_tech_node_ids(SMEPlayer(a[0])->GetTechTree(), true, 0, NULL, 0)); ee_gamecpp_tech_node_ids(SMEPlayer(a[0])->GetTechTree(), true, 0, inRun->mNodeIDs.data() + n, inRun->mNodeIDs.size() - n); }
         return 0;
     case EE_SCENARIO_WX_NODE_COUNT: return (int64_t)inRun->mNodeIDs.size();
     case EE_SCENARIO_WX_NODE_CALAMITY: return (int64_t)SMEPlayer(a[0])->GetTechTree()->Get(inRun->mNodeIDs[(size_t)a[1]])->mData->mCalamity;
@@ -591,7 +591,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_MAIN_FORM: return gUIManager->GetMainGameForm() != NULL;
     case EE_SCENARIO_WX_REFRESH_GROUP: return gUIManager->GetMainGameForm()->mRefreshGroup = true;
-    case EE_SCENARIO_WX_UNIT_GROUP_CREATE: return SMEPtr(inRun->mGroup = EEActiveGroup::New(SMEComplex(a[0])->mPlayer));
+    case EE_SCENARIO_WX_UNIT_GROUP_CREATE: return SMEPtr(inRun->mGroup = static_cast<EEActiveGroup*>(static_cast<EEGroup*>(ee_units_group_new(2, SMEComplex(a[0])->mPlayer, 0))));
     case EE_SCENARIO_WX_UNIT_GROUP_PEND: ee_units_player_groups_push(SMEComplex(a[0])->mPlayer->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING, inRun->mGroup);
         return 0;
     case EE_SCENARIO_WX_GROUP_ADD_COMPLEX: ee_units_group_do(inRun->mGroup, true ? 13 : 14, SMEComplex(a[0]));

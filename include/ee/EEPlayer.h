@@ -102,7 +102,6 @@ class EETechTreeNode;
 class EEActiveGroup : public EEGroup {
 public:
     static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }   // the inline members' handles
-    static EEActiveGroup* New(EEPlayer* inPlayer);
 };
 
 // A player's tech tree (RTTI EETechTree > RTSTechTree, vtable 0x446114, sizeof 0x554, ctor 0x1cbcc2: the player's
@@ -115,8 +114,10 @@ public:
 // UnloadMedia and destructor) dispatch in Rust on whether the node is an epoch (its mLists).
 class EETechTree;
 extern EETechTree gTechTree;                // 0x52fd98 (Empire Earth.cpp: the database's tree)
-// the host of every walk (ctx: the tree; ee_game tech_tree host.rs)
-int32_t EETechHost(void* inTree, int32_t inOp, EeTechHostIo* io);   // EEPlayer.cpp
+// the host of every walk (ctx: the tree), the node by id, the tree's player (ee_game tech_tree host.rs, objects.rs)
+extern "C" int32_t ee_gamecpp_tech_host(void* tree, int32_t op, EeTechHostIo* io);
+extern "C" void* ee_gamecpp_tech_obj_get(void* tree, long id);
+extern "C" void* ee_gamecpp_tech_tree_player(void* tree);
 
 // What a node's mData points to (sizeof 0x84; most fields copied from the 0x10c-byte database record): the Rust
 // record EeTechNodeDataFields (ee_sim tech nodes.rs: the costs, kind, id, events, prerequisites, unit classes and
@@ -124,7 +125,7 @@ int32_t EETechHost(void* inTree, int32_t inOp, EeTechHostIo* io);   // EEPlayer.
 typedef EeTechNodeDataFields RTSTechTreeNodeData;
 
 // A tech tree node (an epoch is one too): EeTechNodeFields' flags, epochs, prerequisites, research delay, an epoch's
-// counters, mData, mTree, mButton and an epoch's mLists. The bodies are Rust over EETechHost
+// counters, mData, mTree, mButton and an epoch's mLists. The bodies are Rust over ee_gamecpp_tech_host
 class EETechTreeNode : public EeTechNodeFields {
 public:
     EETechTreeNode() = delete;   // (Rust makes the nodes)
@@ -159,17 +160,16 @@ public:
 // EeTechTreeFields: mCurrentEpoch (+0x538; EEMusicManager 0x132022 passes it to EEMusicObject's pick), mStartEpoch,
 // mEndEpoch (= 14), mEpochsBeforeWonders (= 1), mMediaID, mEpochNameID (30145 + the epoch), mIsLoaded, mPlayerIndex,
 // mPlayer (+0x534), the saved game's research lists (mSaved) and the epochs (mEpochs: the original's member array of
-// 15). The original's base RTSTechTree is folded in. The bodies are Rust over EETechHost
+// 15). The original's base RTSTechTree is folded in. The bodies are Rust over ee_gamecpp_tech_host
 class EETechTree : public EeTechTreeFields {
 public:
-    EETechTree();   // every epoch, the prehistoric one current
-    ~EETechTree();   // 0x1cbd99: the saved game's lists, the epochs
-    EETechTree(const EETechTree&) = delete;
+    EETechTree() = delete;   // (Rust makes the trees: gTechTree at ee_rust_init, the players' in tech_tree objects.rs)
+    ~EETechTree() = delete;
     // an epoch's id is its position; a node is found in its epoch (EETechTreeEpochOf)
-    EETechTreeNode* Get(long inID);
+    EETechTreeNode* Get(long inID) { return (EETechTreeNode*)ee_gamecpp_tech_obj_get(this, inID); }
     RTSTechTreeNodeData* GetData(long inID) { return this->Get(inID)->mData; }   // inline (editor P7)
     static void BuildUnitClassInfo() { gTechTree.Walk(EeTechTreeOp::BuildUnitClassInfo); }   // 0x1cbe4a (gTechTree's events by unit class)
-    EEPlayer* GetPlayer();   // by index when no player pointer is set
+    EEPlayer* GetPlayer() { return (EEPlayer*)ee_gamecpp_tech_tree_player(this); }   // by index when no player pointer is set
     // a loaded tree's state reapplied: editor-obsoleted techs, the epoch range, research, each epoch's counters, then
     // the interface
     void ApplySavedState(bool inApplyObsoleted, bool inApplyResearch) { this->Walk(EeTechTreeOp::ApplySavedState, inApplyObsoleted ? 1 : 0, inApplyResearch ? 1 : 0); }
@@ -180,15 +180,15 @@ public:
     // forward to an epoch (never back), recorded in statistics series 0xc, researching up to it
     void SetEpoch(long inEpoch) { this->Walk(EeTechTreeOp::SetEpoch, inEpoch); }
     void ResetEpochRange(long inStart, long inEnd) { this->Walk(EeTechTreeOp::ResetEpochRange, inStart, inEnd); }   // the current epoch its start, no research
-    int32_t Walk(EeTechTreeOp inOp, long inA = 0, long inB = 0, EEComplexUnit* inUnit = NULL) { return ee_tech_walk_tree(this, &EETechHost, inOp, this, (int32_t)inA, (int32_t)inB, inUnit); }
+    int32_t Walk(EeTechTreeOp inOp, long inA = 0, long inB = 0, EEComplexUnit* inUnit = NULL) { return ee_tech_walk_tree(this, &ee_gamecpp_tech_host, inOp, this, (int32_t)inA, (int32_t)inB, inUnit); }
 };
 inline int32_t EETechTreeNode::Walk(EeTechNodeOp inOp, long inA, bool inB, EEComplexUnit* inUnit)
 {
-    return ee_tech_walk_node(this->mTree, &EETechHost, inOp, this->mTree, EeTechNodeRef{this, this, this->mData}, (int32_t)inA, inB, inUnit);
+    return ee_tech_walk_node(this->mTree, &ee_gamecpp_tech_host, inOp, this->mTree, EeTechNodeRef{this, this, this->mData}, (int32_t)inA, inB, inUnit);
 }
 inline int32_t EETechTreeEpoch::EpochWalk(EeTechEpochOp inOp, long inA, bool inB, EEComplexUnit* inUnit)
 {
-    return ee_tech_walk_epoch(this->mTree, &EETechHost, inOp, this->mTree, EeTechNodeRef{this, this, this->mData}, (int32_t)inA, inB, inUnit);
+    return ee_tech_walk_epoch(this->mTree, &ee_gamecpp_tech_host, inOp, this->mTree, EeTechNodeRef{this, this, this->mData}, (int32_t)inA, inB, inUnit);
 }
 
 // What the player holds at +0x4a8: RTTI EEPlayerStatistics (vtable 0x442080). Was EEPlayerSavedGroups.
@@ -238,11 +238,8 @@ public:
     bool IsActive() { return !this->mObserverMode || this->mGameResult != 0; }                // +0x14 0x164e0c (!mObserverMode || mGameResult)
     // +0x28 0x162ba8: a unit joins the player (RTSPlayer's add plus the counts, tech nodes and statistics)
     void AddUnit(RTSUnit* inUnit, bool inKeepID) { EEPlayerUnits(this, 0, inUnit, inKeepID); }
-    // +0x44 (EEMDisband: the unit's technology, its type, 0.75 of its hit-point fraction: a refund) (provisional name)
-    void RefundTechnology(EETechnology* inTechnology, long inUnitType, float inFraction);
     // +0x48..+0xa8: inline in the real header (their bodies 0xa5486/0xa549a/0xa54a1/0xa54a7 sit in
     // EEHumanPlayer.cpp, the first unit in link order that emits EEPlayer's vtable without overriding them)
-    long ScaleCost(long inCost);  // +0x6c 0xa549a (its own: the cost)
     bool IsHuman() const { return this->mKind == EeUnitsPlayerKindTag::Human; }   // +0x74 (was EEHumanPlayer's `true`)
     // inline: inPlayer is this player or not at war with it (EECPCombatManager::IsValidTarget 0x473684 compares the
     // result as a byte: `cmp al, bl` for `== false`) (provisional name)
