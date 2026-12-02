@@ -275,7 +275,6 @@ extern "C" void ee_screenscpp_pl_main_build_wall(float inStartX, float inStartY,
 #define UPX_CALL (*static_cast<EEUIBUpgradeCall*>(reinterpret_cast<void*>(inCall)))
 #define UPX_BUTTON static_cast<EEUIBUpgrade*>(UPX_CALL.mButton)
 #define UPX_UNIT reinterpret_cast<EEUnit*>(inA)
-extern "C" int64_t ee_screenscpp_upx_allowed(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)(gWorld.mUnitImprovementsAllowed == true); }
 extern "C" int64_t ee_screenscpp_upx_can_buy(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)(ee_units_player_econ(EEPlayerRefs(UPX_UNIT->mPlayer), EE_UNITS_ECON_CAN_BUY, NULL, UPX_UNIT->mUnitClass->GetUnitType(), (long)UPX_BUTTON->mAttribute, 0, 0, 0, 0.0f, static_cast<UWideString*>(UPX_CALL.mOut)) != 0); }
 extern "C" int64_t ee_screenscpp_upx_editor_unit(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)((int64_t) static_cast<EEUIFScenarioEditor*>(UPX_BUTTON->GetForm())->GetFirstSelectedUnit()); }
 extern "C" int64_t ee_screenscpp_upx_can_raise(uintptr_t inCall, int64_t inA, int64_t inB) { return (int64_t)(ee_units_improve_can_upgrade_class(UPX_UNIT->mStats->mUnitClass, (int32_t)UPX_BUTTON->mAttribute) == true); }
@@ -374,31 +373,9 @@ EEUICCommandUnits::EEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigne
 extern "C" void ee_screenscpp_cu_always_dirty(uintptr_t inCu) { CU(inCu)->SetAlwaysDirty(true); }
 extern "C" void ee_screenscpp_cu_model_new(uintptr_t inCu)
 { CU(inCu)->mModel = gModelManager->CreateModel(2, 4, 1, 0, 1, 0, "Unit Direction Model", 1); }
-extern "C" void ee_screenscpp_cu_point(uintptr_t inCu, uint32_t inIndex, float inX, float inY, float inZ)
-{ static_cast<GEModel*>(CU(inCu)->mModel)->GetVertexArray(0)->SetPoint(GE3DPoint(inX, inY, inZ), inIndex); }
-extern "C" void ee_screenscpp_cu_normal(uintptr_t inCu, uint32_t inIndex)
-{ static_cast<GEModel*>(CU(inCu)->mModel)->GetVertexArray(0)->SetNormal(GEVector(0.0f, 0.0f, 1.0f), inIndex); }
-extern "C" void ee_screenscpp_cu_coordinate(uintptr_t inCu, uint32_t inIndex, float inU, float inV)
-{ static_cast<GEModel*>(CU(inCu)->mModel)->GetVertexArray(0)->SetTextureCoordinate(GETextureCoordinate(inU, inV), inIndex); }
-extern "C" void ee_screenscpp_cu_vertex1(uintptr_t inCu, uint32_t inPolygon, uint32_t inVertex)
-{ static_cast<GEModel*>(CU(inCu)->mModel)->GetPolygonArray(0)->SetVertexIndex1(inPolygon, inVertex); }
-extern "C" void ee_screenscpp_cu_vertex2(uintptr_t inCu, uint32_t inPolygon, uint32_t inVertex)
-{ static_cast<GEModel*>(CU(inCu)->mModel)->GetPolygonArray(0)->SetVertexIndex2(inPolygon, inVertex); }
-extern "C" void ee_screenscpp_cu_vertex3(uintptr_t inCu, uint32_t inPolygon, uint32_t inVertex)
-{ static_cast<GEModel*>(CU(inCu)->mModel)->GetPolygonArray(0)->SetVertexIndex3(inPolygon, inVertex); }
-extern "C" void ee_screenscpp_cu_polygon_start(uintptr_t inCu)
-{ static_cast<GEModel*>(CU(inCu)->mModel)->GetMaterial(0)->SetPolygonStartingIndex(0, 0); }
-extern "C" void ee_screenscpp_cu_polygon_length(uintptr_t inCu)
-{ static_cast<GEModel*>(CU(inCu)->mModel)->GetMaterial(0)->SetPolygonRangeLength(2, 0); }
-extern "C" void ee_screenscpp_cu_vertex_start(uintptr_t inCu)
-{ static_cast<GEModel*>(CU(inCu)->mModel)->GetMaterial(0)->SetVertexStartingIndex(0); }
-extern "C" void ee_screenscpp_cu_vertex_length(uintptr_t inCu)
-{ static_cast<GEModel*>(CU(inCu)->mModel)->GetMaterial(0)->SetVertexRangeLength(4); }
 extern "C" void ee_screenscpp_cu_set_description()
 { EEScratch<GETextureDescription>(kScratchCUDescription) = GETextureDescription{1, 0, gTexturePixelDepth, 0, false, false, true, true}; }
 extern "C" uintptr_t ee_screenscpp_cu_description() { return (uintptr_t)&EEScratch<GETextureDescription>(kScratchCUDescription); }
-extern "C" void ee_screenscpp_cu_material_texture(uintptr_t inCu)
-{ static_cast<GEModel*>(CU(inCu)->mModel)->GetMaterial(0)->SetTexture(static_cast<GETexture*>(CU(inCu)->mTexture), gScreenIndex); }
 #undef CU
 
 // ==== EEUICPortrait.cpp =============================================================================================
@@ -641,8 +618,6 @@ extern "C" void ee_screenscpp_uh_point_reset() { EEScratch<GE3DPoint>(kScratchUH
 extern "C" int32_t ee_screenscpp_uh_class_count() { return (int32_t)EEUnitClassCount(); }
 extern "C" void ee_screenscpp_uh_combo_clear(uintptr_t inForm) { UH_OBJECTS(inForm)->DeleteAllEntries(); }
 extern "C" bool ee_screenscpp_uh_tile(float inX, float inY) { return gWorld.mMap->GetTile((long)inX, (long)inY) != NULL; }
-extern "C" bool ee_screenscpp_uh_player_skipped(int32_t inPlayer)
-{ return gWorld.mPlayers[inPlayer] == NULL || gWorld.mPlayers[inPlayer] == gWorld.GetCurrentPlayer(); }
 extern "C" int32_t ee_screenscpp_uh_local_player() { return (int32_t)gWorld.GetCurrentPlayer()->mPlayerID; }
 extern "C" void ee_screenscpp_uh_send_load(int32_t inUnitType)
 { gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageLoadUnitData, {inUnitType, true}), kSlotNone); }
@@ -697,7 +672,6 @@ extern "C" bool ee_screenscpp_cur_convert(uintptr_t inCtx, uint32_t inIndex)
 { return ee_units_ucp_can_convert(static_cast<EEComplexUnit*>(ee_units_group_unit(static_cast<EESelectedGroup*>(CR(inCtx)->mGroup), inIndex)), static_cast<EEUnit*>(CR(inCtx)->mTarget)->mComplexUnit, &(EEScratch<bool>(kScratchCurShielded))); }
 extern "C" bool ee_screenscpp_cur_shielded() { return EEScratch<bool>(kScratchCurShielded); }
 // UpdateCursorKind's reads (cursor_ffi.rs ee_screens_update_cursor_kind) and its result
-extern "C" EEPlayer* ee_screenscpp_cur_local_player() { return gWorld.GetCurrentPlayer(); }
 extern "C" EEComplexUnit* ee_screenscpp_cur_group_first(EESelectedGroup* inGroup) { return static_cast<EEComplexUnit*>(ee_units_group_unit(inGroup, 0)); }
 // the host's one-call ops (cursor_calls.rs; the host's switch until UI lane round 16)
 #define CRU(x, i) static_cast<EEComplexUnit*>(ee_units_group_unit(static_cast<EESelectedGroup*>(CR(x)->mGroup), i))
@@ -829,8 +803,6 @@ extern "C" void ee_screenscpp_mf_ghost_of_calamity(uintptr_t inRec)
 { EEGhostUnit::Create(static_cast<EEUIFMainGame*>(R(inRec)->mForm)->GetMouseLocation(), static_cast<EECalamityClass*>(R(inRec)->mCalamity)->mUnitClassIndex, gWorld.GetCurrentPlayer(), 0.0f, false); }
 extern "C" void ee_screenscpp_mf_gate_wall_type_from_node(uintptr_t inRec)
 { static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuildGate.mWallType = ee_gamecpp_tech_obj_unit_class(static_cast<EETechTreeNode*>(R(inRec)->mNode), 0); }
-extern "C" uint32_t ee_screenscpp_selected_count()
-{ return (uint32_t)ee_units_group_len(gWorld.GetCurrentPlayer()->mSelectedGroup); }
 extern "C" void ee_screenscpp_mf_caster_first(uintptr_t inRec)
 { R(inRec)->mCaster = static_cast<EEComplexUnit*>(ee_units_group_unit(gWorld.GetCurrentPlayer()->mSelectedGroup, 0)); }
 extern "C" void ee_screenscpp_mf_calamity_set(uintptr_t inRec, int32_t inCalamity)
@@ -897,7 +869,6 @@ extern "C" void ee_screenscpp_mf_text_time(uintptr_t inRec) { R(inRec)->mText = 
 extern "C" bool ee_screenscpp_mf_comms_paused() { return gCommunications->GetIsGamePaused(); }
 extern "C" void ee_screenscpp_mf_pause_text(uintptr_t inRec, int64_t inValue)
 { MF(inRec)->Rust(EE_SCREENS_MF_DO_PAUSE_TEXT, inValue); }
-extern "C" int64_t ee_screenscpp_mf_lag_status() { return (int64_t)gWorld.mLagStatus; }
 extern "C" void ee_screenscpp_mf_lag_color(uintptr_t inRec, int64_t inControl, int64_t inPlayer)
 { static_cast<UIBitmap*>(MF(inRec)->GetControl((unsigned long)inControl))->GetBitmap()->SetColor(gWorld.mPlayers[inPlayer]->mColor); }
 extern "C" bool ee_screenscpp_mf_has_instructions()
@@ -920,8 +891,6 @@ extern "C" void ee_screenscpp_mf_play_sound(int64_t inSound)
 { gSoundManager->Play(EESoundObject::Get((unsigned long)inSound)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL); }
 extern "C" void ee_screenscpp_mf_chat_log_error(uintptr_t inRec)
 { gUserInterface->AddChatLogEntry(R(inRec)->mText, 0); }
-extern "C" int64_t ee_screenscpp_mf_selected_count()
-{ return (int64_t)ee_units_group_len(gWorld.GetCurrentPlayer()->mSelectedGroup); }
 extern "C" void ee_screenscpp_mf_calamity_load(uintptr_t inRec, int64_t inCalamity)
 { R(inRec)->mCalamity = USingleton<EECalamityManager>::GetInstance()->GetCalamityClass((EECalamityEnum)inCalamity); }
 extern "C" void ee_screenscpp_mf_calamity_cast(uintptr_t inRec)
@@ -1044,7 +1013,6 @@ EEUIFMGMainGroup::EEUIFMGMainGroup(EEUIFMainGame* inOwner)
 
 // The panel groups' values (ee_screens panel_groups_ffi.rs, which prints their texts): each one call, no logic
 extern "C" int32_t ee_screenscpp_group_conversions() { return ee_units_stats_value(gWorld.GetCurrentPlayer()->mSavedGroups.mStats, 5, 1); }
-extern "C" bool ee_screenscpp_group_has_player() { return gWorld.GetCurrentPlayer() != NULL; }
 
 // ---- the one-statement shims of ee_screens main_group_calls.rs (UI lane round 8: the group's host, ShowCommands,
 // the status buttons' hot keys): each one call, no logic
@@ -1082,7 +1050,6 @@ extern "C" bool ee_screenscpp_mg_complex_rally(uintptr_t inComplex)
 { return MGC(inComplex)->mUnitClass->HasRallyPoint(); }
 extern "C" bool ee_screenscpp_mg_research_queued(uintptr_t inComplex, uintptr_t inNode)
 { return MGC(inComplex)->IsResearchQueued(SBN(inNode)->mData->mID); }
-extern "C" uintptr_t ee_screenscpp_mg_current_player() { return (uintptr_t)gWorld.GetCurrentPlayer(); }
 extern "C" bool ee_screenscpp_mg_player_human(uintptr_t inPlayer) { return MGP(inPlayer)->IsHuman() == true; }
 extern "C" bool ee_screenscpp_mg_player_fanaticism(uintptr_t inPlayer)
 { return gCivPowersManager.HasPower(MGP(inPlayer), kCivPowerFanaticism); }
@@ -1130,8 +1097,6 @@ extern "C" uintptr_t ee_screenscpp_mg_object_hot_key(uint32_t inIndex)
 { return (uintptr_t)(UIHotKey*)ee_gamecpp_db_hot_key(EEButtonObject::Get(inIndex)->mHotKeyIndex); }
 extern "C" void ee_screenscpp_mg_timer_text(uintptr_t inGroup, uint32_t inControl, EeScreensShimText inText)
 { static_cast<UIButton*>(MG(inGroup)->mOwner->GetControl(inControl))->SetText(EEShimText(inText), gU531930); }
-extern "C" uintptr_t ee_screenscpp_mg_world_unit(uint32_t inId)
-{ return (uintptr_t)gWorld.GetUnit((unsigned long)inId); }
 extern "C" uintptr_t ee_screenscpp_mg_player_unit(uint32_t inId)
 { return (uintptr_t)gWorld.GetCurrentPlayer()->GetUnit((unsigned long)inId); }
 extern "C" int64_t ee_screenscpp_mg_formation_type()
@@ -1332,8 +1297,6 @@ extern "C" void ee_screenscpp_ev_end_cinematic()
 #define SBK(x) reinterpret_cast<EEUnitClass*>(x)
 #define SBM(x) reinterpret_cast<UIManager*>(x)
 #define SBT(x) (*reinterpret_cast<UIControlsTable*>(x))
-extern "C" uintptr_t ee_screenscpp_sbt_unit(int64_t inIndex)
-{ return (uintptr_t)static_cast<EEComplexUnit*>(ee_units_group_unit(gWorld.GetCurrentPlayer()->mSelectedGroup, inIndex)); }
 extern "C" int64_t ee_screenscpp_sbt_unit_get_power(uintptr_t inUnit) { return SBU(inUnit)->GetPower(); }
 extern "C" bool ee_screenscpp_sbt_unit_cloaked(uintptr_t inUnit) { return SBU(inUnit)->IsCloaked(); }
 extern "C" bool ee_screenscpp_sbt_unit_is_priest(uintptr_t inUnit) { return ee_units_uc_is(EEUnitClass::H((SBU(inUnit)->GetUnitClass())), EE_UNITS_UC_IS_PRIEST); }
@@ -1678,24 +1641,13 @@ static GEColor sFlareColor(1.0f, 0.0f, 0.0f);
 #define MM(x) reinterpret_cast<EEUIMiniMap*>(x)
 static GEBitmap** const kMMBitmaps[3] = {&EEScratch<GEBitmap*>(kScratchMapBitmap), &EEScratch<GEBitmap*>(kScratchWorldBitmap), &EEScratch<GEBitmap*>(kScratchFlareBitmap)};
 static const GEColor* const kMMFlareColors[2] = {&sFlareColor, &EEScratch<GEColor>(kScratchFlareBlinkColor)};
-static bool EEUIMiniMap::* const kMMLines[4] = {&EEUIMiniMap::mDrawLine0, &EEUIMiniMap::mDrawLine1,
-                                                &EEUIMiniMap::mDrawLine2, &EEUIMiniMap::mDrawLine3};
 static GE2DPoint EEMiniMap::* const kMMCorners[4] = {&EEMiniMap::mCorner0, &EEMiniMap::mCorner1, &EEMiniMap::mCorner2,
                                                      &EEMiniMap::mCorner3};
-extern "C" float ee_screenscpp_mm_rect_left(uintptr_t inRect)
-{ return reinterpret_cast<const GERectangle*>(inRect)->GetLeft(); }
-extern "C" float ee_screenscpp_mm_rect_top(uintptr_t inRect)
-{ return reinterpret_cast<const GERectangle*>(inRect)->GetTop(); }
 extern "C" void ee_screenscpp_mm_action_new(uintptr_t inMap) { MM(inMap)->mAction = new EEAMiniMap; }
 extern "C" void ee_screenscpp_mm_set_origin(uintptr_t inMap, float inX, float inY)
 { MM(inMap)->mOrigin = GE2DPoint(inX, inY); }
-extern "C" bool ee_screenscpp_mm_line_drawn(uintptr_t inMap, uint32_t inLine) { return MM(inMap)->*kMMLines[inLine]; }
 extern "C" float ee_screenscpp_mm_origin_x(uintptr_t inMap) { return MM(inMap)->mOrigin.GetX(); }
 extern "C" float ee_screenscpp_mm_origin_y(uintptr_t inMap) { return MM(inMap)->mOrigin.GetY(); }
-extern "C" float ee_screenscpp_mm_rect_right(uintptr_t inRect)
-{ return reinterpret_cast<const GERectangle*>(inRect)->GetRight(); }
-extern "C" float ee_screenscpp_mm_rect_bottom(uintptr_t inRect)
-{ return reinterpret_cast<const GERectangle*>(inRect)->GetBottom(); }
 extern "C" bool ee_screenscpp_mm_flare_on() { return gMiniMap->mB12185; }
 extern "C" float ee_screenscpp_mm_corner_x(uint32_t inCorner) { return (gMiniMap->*kMMCorners[inCorner]).GetX(); }
 extern "C" float ee_screenscpp_mm_corner_y(uint32_t inCorner) { return (gMiniMap->*kMMCorners[inCorner]).GetY(); }
@@ -1705,28 +1657,13 @@ extern "C" float ee_screenscpp_mm_map_to_pixel(uint32_t inRow, uint32_t inColumn
 { return gMiniMap->mMapToPixel.mMatrix[inRow][inColumn]; }
 extern "C" float ee_screenscpp_mm_pixel_to_map(uint32_t inRow, uint32_t inColumn)
 { return gMiniMap->mPixelToMap.mMatrix[inRow][inColumn]; }
-extern "C" uintptr_t ee_screenscpp_mm_flare_texture() { return (uintptr_t)EEScratch<GEBitmap*>(kScratchFlareBitmap)->GetTexture(gScreenIndex); }
-extern "C" float ee_screenscpp_mm_flare_location_x() { return EEScratch<GEBitmap*>(kScratchFlareBitmap)->GetLocation().GetX(); }
-extern "C" float ee_screenscpp_mm_flare_location_y() { return EEScratch<GEBitmap*>(kScratchFlareBitmap)->GetLocation().GetY(); }
-extern "C" float ee_screenscpp_mm_flare_width() { return EEScratch<GEBitmap*>(kScratchFlareBitmap)->GetWidth(); }
 extern "C" void ee_screenscpp_mm_bitmap_at_origin(uint32_t inBitmap, uintptr_t inMap)
 { (*kMMBitmaps[inBitmap])->SetLocation(MM(inMap)->mOrigin); }
-extern "C" void ee_screenscpp_mm_bitmap_scale(uint32_t inBitmap, float inX, float inY)
-{ ee_ge_bmp_set_xy_scale((*kMMBitmaps[inBitmap])->mRust, inX, inY); }
 extern "C" void ee_screenscpp_mm_flare_color(bool inBlink) { EEScratch<GEBitmap*>(kScratchFlareBitmap)->SetColor(*kMMFlareColors[inBlink]); }
-extern "C" void ee_screenscpp_mm_flare_at(float inX, float inY) { EEScratch<GEBitmap*>(kScratchFlareBitmap)->SetLocation(GE2DPoint(inX, inY)); }
-extern "C" void ee_screenscpp_mm_line_start(uintptr_t inMap, uint32_t inLine, float inX, float inY)
-{ static_cast<GELine*>(MM(inMap)->mLines[inLine])->SetStartPoint(GE2DPoint(inX, inY)); }
-extern "C" void ee_screenscpp_mm_line_end(uintptr_t inMap, uint32_t inLine, float inX, float inY)
-{ static_cast<GELine*>(MM(inMap)->mLines[inLine])->SetEndPoint(GE2DPoint(inX, inY)); }
 extern "C" uintptr_t ee_screenscpp_mm_description() { return (uintptr_t)&EEScratch<GETextureDescription>(kScratchMMDescription); }
 extern "C" void ee_screenscpp_mm_set_description()
 { EEScratch<GETextureDescription>(kScratchMMDescription) = GETextureDescription{1, 0, gTexturePixelDepth, 0, false, false, true, true}; }
 extern "C" void ee_screenscpp_mm_bitmap_new(uint32_t inBitmap) { *kMMBitmaps[inBitmap] = new GEBitmap; }
-extern "C" uintptr_t ee_screenscpp_mm_bitmap(uint32_t inBitmap) { return (uintptr_t)*kMMBitmaps[inBitmap]; }
-extern "C" void ee_screenscpp_mm_bitmap_clear(uint32_t inBitmap) { *kMMBitmaps[inBitmap] = NULL; }
-extern "C" void ee_screenscpp_mm_flare_texture_set(uintptr_t inTexture)
-{ EEScratch<GEBitmap*>(kScratchFlareBitmap)->SetTexture(reinterpret_cast<GETexture*>(inTexture), gScreenIndex); }
 extern "C" void ee_screenscpp_mm_terrain_enter() { gMiniMap->mTerrainCriticalSection->Enter(); }
 extern "C" void ee_screenscpp_mm_terrain_leave() { gMiniMap->mTerrainCriticalSection->Leave(); }
 extern "C" int64_t ee_screenscpp_mm_draw_bitmap(uintptr_t inMap, uint32_t inBitmap)
@@ -1810,7 +1747,6 @@ extern "C" int64_t ee_screenscpp_ug_save_scenario()
 { return SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\") + UString("Scenarios\\")); }
 extern "C" void ee_screenscpp_ug_save_error()
 { gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true); }
-extern "C" void ee_screenscpp_ug_options_defaults() { ee_gamecpp_options_set_defaults(&gWorld.mLobbyOptions); }
 extern "C" uint64_t ee_screenscpp_ug_file_name_length(uintptr_t inFile)
 { return (uint64_t)reinterpret_cast<FSFile*>(inFile)->GetFile().GetLength(); }
 extern "C" uint64_t ee_screenscpp_ug_file_scenario_at(uintptr_t inFile)
@@ -1826,7 +1762,6 @@ extern "C" bool ee_screenscpp_ug_lobby_open() { return EEIsLobbyOpen(); }
 extern "C" int64_t ee_screenscpp_ug_load_scendefault()
 { return EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\") + UString("Scenarios\\"), 0); }
 extern "C" void ee_screenscpp_ug_stop_one_shots() { gSoundManager->StopAllOneShotSounds(); }
-extern "C" bool ee_screenscpp_ug_can_buy_civ() { return ee_gamecpp_options_can_buy_civilization(&gWorld.mGameOptions); }
 
 // The action queues' host (actions_ffi.rs picks): an action's reference and release (the run and the undoable flag:
 // the Rust's, by the action's class: its head, then the class's members)
@@ -1938,8 +1873,6 @@ extern "C" void ee_screenscpp_player_register_towns(uint32_t inPlayer) { ee_unit
 extern "C" void ee_screenscpp_player_assign_towns(uint32_t inPlayer) { ee_units_player_areas(EEPlayerRefs(gWorld.mPlayers[inPlayer]), 4, NULL); }
 extern "C" void ee_screenscpp_player_refresh_resource_centres(uint32_t inPlayer)
 { ee_cp_pl_refresh_resource_centers((uint64_t)(uintptr_t)gWorld.mPlayers[inPlayer]->mComputerPlayer); }
-extern "C" void ee_screenscpp_player_refresh_town_groups(uint32_t inPlayer)
-{ ee_units_player_refresh_town_groups(gWorld.mPlayers[inPlayer]); }
 extern "C" void ee_screenscpp_world_options_set_map_type(EeScreensShimText inName)
 { gWorld.mGameOptions.mMapType = EEShimText(inName); }
 extern "C" void ee_screenscpp_server_set_humans(uint32_t inHumans)
@@ -2182,8 +2115,6 @@ extern "C" void ee_screenscpp_sound_unload_media(uintptr_t inSound)
 { reinterpret_cast<EESoundObject*>(inSound)->UnloadMedia(); }
 extern "C" uint32_t ee_screenscpp_sound_sample_id(uintptr_t inSound)
 { return (uint32_t)reinterpret_cast<EESoundObject*>(inSound)->GetSampleID(); }
-extern "C" uintptr_t ee_screenscpp_selected_first_unit()
-{ return (uintptr_t)static_cast<EEComplexUnit*>(ee_units_group_unit(gWorld.GetCurrentPlayer()->mSelectedGroup, 0)); }
 extern "C" uintptr_t ee_screenscpp_player_group(uint32_t inGroup)
 { return (uintptr_t)gWorld.GetCurrentPlayer()->mGroups[inGroup]; }
 extern "C" uint32_t ee_screenscpp_group_count(uintptr_t inGroup)

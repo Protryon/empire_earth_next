@@ -70,8 +70,9 @@ pub(crate) fn md_order_at_none(x: f32, y: f32) {
 }
 /// `ee_physics_minutes_and_seconds(gPhysics, minutes, seconds, time)`.
 pub(crate) fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) {
+    let physics = get!(gPhysics);
     // SAFETY: the live physics; the caller's outs
-    unsafe { crate::physics::ee_physics_minutes_and_seconds(get!(gPhysics), minutes.0, seconds.0, time as _) }
+    unsafe { crate::physics::ee_physics_minutes_and_seconds(physics, minutes.0, seconds.0, time as _) }
 }
 pub(crate) fn ug_collect_computers() {
     ee_sim::ai::next_game::schedule::ee_ai_collect_computer_players()

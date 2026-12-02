@@ -11,7 +11,6 @@ use crate::screens::panel_groups::*;
 mod sys {
     extern "C" {
         pub fn ee_screenscpp_group_conversions() -> i32;
-        pub fn ee_screenscpp_group_has_player() -> bool;
     }
 }
 
@@ -30,7 +29,7 @@ impl GroupHost for Host {
                     crate::screens::tech_direct::group_start_epoch(),
                     crate::screens::tech_direct::group_end_epoch(),
                 )),
-                EE_SCREENS_GROUP_VALUE_HAS_PLAYER => sys::ee_screenscpp_group_has_player() as i32,
+                EE_SCREENS_GROUP_VALUE_HAS_PLAYER => (crate::screens::es_direct::current_player() != 0) as i32,
                 _ => 0,
             }
         }

@@ -303,3 +303,70 @@ pub(crate) fn cu_bounds(cu: usize) {
     // SAFETY: the control's live model
     unsafe { ee_ge_mod_compute_bounding_volumes(model(cu)) }
 }
+
+// ---- the arrow model's build (the constructor's quad: four vertices, two triangles, one material)
+
+/// The arrow model's `GetVertexArrays()[0]` / `GetPolygonArrays()[0]` / `GetMaterials()[0]` (C++ objects).
+fn model_part(cu: usize, which: ee_render::ge::modobj::EeGeModPtr) -> usize {
+    // SAFETY: the control's live model's arrays (their first entry live with it)
+    unsafe { *(ee_render::ge::modobj::ee_ge_mod_ptr(model(cu), which) as *const usize) }
+}
+/// An array's Rust object (`GEVertexArray`'s, `GEPolygonArray`'s `mRust`: after the vtable and the data).
+fn array_rust(array: usize) -> *mut c_void {
+    // SAFETY: a live array of that layout (cppobj.rs CppArray, checked by the C++)
+    unsafe { (*(array as *const cppobj::CppArray)).rust }
+}
+fn vertex_set(cu: usize, field: ee_render::geval::vertarr::EeGeVaField, index: u32, value: &[f32]) {
+    let va = array_rust(model_part(cu, ee_render::ge::modobj::EeGeModPtr::VertexArrays));
+    // SAFETY: the model's live vertex array; the value's floats
+    unsafe { ee_render::geval::vertarr::ee_ge_va_set(va.cast(), field, index, value.as_ptr()) }
+}
+pub(crate) fn cu_point(cu: usize, index: u32, x: f32, y: f32, z: f32) {
+    vertex_set(cu, ee_render::geval::vertarr::EeGeVaField::Point, index, &[x, y, z])
+}
+pub(crate) fn cu_normal(cu: usize, index: u32) {
+    vertex_set(cu, ee_render::geval::vertarr::EeGeVaField::Normal, index, &[0.0, 0.0, 1.0])
+}
+pub(crate) fn cu_coordinate(cu: usize, index: u32, u: f32, v: f32) {
+    vertex_set(cu, ee_render::geval::vertarr::EeGeVaField::Uv, index, &[u, v])
+}
+fn polygon_index(cu: usize, polygon: u32, corner: u32, vertex: u32) {
+    let pa = array_rust(model_part(cu, ee_render::ge::modobj::EeGeModPtr::PolygonArrays));
+    // SAFETY: the model's live polygon array
+    unsafe { ee_render::geval::vertarr::ee_ge_pa_set_index(pa.cast(), polygon, corner, vertex as c_ulong) }
+}
+pub(crate) fn cu_vertex1(cu: usize, polygon: u32, vertex: u32) {
+    polygon_index(cu, polygon, 0, vertex)
+}
+pub(crate) fn cu_vertex2(cu: usize, polygon: u32, vertex: u32) {
+    polygon_index(cu, polygon, 1, vertex)
+}
+pub(crate) fn cu_vertex3(cu: usize, polygon: u32, vertex: u32) {
+    polygon_index(cu, polygon, 2, vertex)
+}
+fn material(cu: usize) -> *mut ee_render::ge::smallobj::EeGeMat {
+    // SAFETY: the model's live material
+    unsafe { cppobj::counted(model_part(cu, ee_render::ge::modobj::EeGeModPtr::Materials)) }
+}
+fn material_set(cu: usize, field: ee_render::ge::smallobj::EeGeMatField, value: c_ulong) {
+    // SAFETY: the model's live material
+    unsafe { ee_render::ge::smallobj::ee_ge_mat_set(material(cu), field, 0, value) }
+}
+pub(crate) fn cu_polygon_start(cu: usize) {
+    material_set(cu, ee_render::ge::smallobj::EeGeMatField::PolygonStart, 0)
+}
+pub(crate) fn cu_polygon_length(cu: usize) {
+    material_set(cu, ee_render::ge::smallobj::EeGeMatField::PolygonLength, 2)
+}
+pub(crate) fn cu_vertex_start(cu: usize) {
+    material_set(cu, ee_render::ge::smallobj::EeGeMatField::VertexStart, 0)
+}
+pub(crate) fn cu_vertex_length(cu: usize) {
+    material_set(cu, ee_render::ge::smallobj::EeGeMatField::VertexLength, 4)
+}
+/// `GetMaterial(0)->SetTexture(mTexture, gScreenIndex)`.
+pub(crate) fn cu_material_texture(cu: usize) {
+    let t = with_rec!(cu, CommandUnits, CuO, |r| r.mTexture);
+    // SAFETY: the model's live material and the control's texture
+    unsafe { ee_render::ge::smallobj::ee_ge_mat_set_texture(material(cu), t, rast::screen_index()) }
+}
