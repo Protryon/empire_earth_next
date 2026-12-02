@@ -392,13 +392,9 @@ int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::DsEffectHandle: return ((EEEffect*)p)->GetHandle().mValue;
     case O::DsTileCount: return (int64_t)((EEEffect*)p)->GetTileCount();
-    case O::DsCenter: *(U2DPoint<long>*)a[0] = ((EEEffect*)p)->GetCenterPoint();
-        break;
     case O::DsCancelRequest: gPathManager.CancelAutoPathRequest((EEAutoPathRequest*)p);
         break;
     case O::DsRequestPath: return P64(gPathManager.RequestPath(0, *(U2DPoint<long>*)p, *(U2DPoint<long>*)a[2], (EECPASGFlags*)a[1], 1, 500, (EeAStarModifier*)a[0], 0));
-    case O::DsMove: ((EEEffect*)p)->Move(*(U2DPoint<long>*)a[0], *(U2DRectangle<long>*)a[1]);
-        break;
     case O::DsRectLoad: return ((U2DRectangle<long>*)p)->Load(*(FSFile*)a[0]);
     case O::DsRectSave: return ((U2DRectangle<long>*)p)->Save(*(FSFile*)a[0]);
     case O::DsPointLoad: return ((U2DPoint<long>*)p)->Load(*(FSFile*)a[0]);

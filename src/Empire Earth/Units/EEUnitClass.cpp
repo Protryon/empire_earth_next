@@ -551,7 +551,7 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
         EECombatCapture(inB != 0 ? EE_COMBAT_TAG('C', 'B', 'W', 'I') : EE_COMBAT_TAG('C', 'B', 'G', 'I'), *EEUcObject<EeCombatImpactIn>(inA), *EEUcObject<EeCombatImpactOut>((uint64_t)inC));
         return 0;
     case EE_UNITS_UCS_ATTACK_GROUND: ee_units_unit_set_goal((uint64_t)(uintptr_t)theUnit, (uint64_t)(uintptr_t)EEUGRust::NewAttackGround(GE3DPoint(f[0], f[1], f[2]), false), 0, (int32_t)0); return 0;
-    case EE_UNITS_UCS_DECAL: EEPlaceImpactDecal(theUnit, *reinterpret_cast<GE3DPoint*>(f)); return 0;
+    case EE_UNITS_UCS_DECAL: ee_gamecpp_fx_place_impact_decal(theUnit, reinterpret_cast<const EeGe3DPoint*>(f)); return 0;
     case EE_UNITS_UCS_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(f[0], f[1], f[2]), *reinterpret_cast<GE3DPoint*>(f)); return 0;
     case EE_UNITS_UCS_ATTACK_TARGET: return EEObj(static_cast<EEUGRust*>(theUnit->mGoalState)->GetAttackTarget());
     case EE_UNITS_UCS_TARGET_BUILDING: return EEUcObject<EEUnit>(inA)->GetUnitClass()->IsLandBuilding() || EEUcObject<EEUnit>(inA)->GetUnitClass()->mIsWall;

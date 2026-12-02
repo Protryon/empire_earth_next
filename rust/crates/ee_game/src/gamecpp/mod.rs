@@ -1249,9 +1249,7 @@ pub enum EeGameCpp {
     DsRectSave,
     DsPointSave,
     DsEffectHandle,
-    DsMove,
     DsTileCount,
-    DsCenter,
     // EEEnvironmentManager.cpp (weather.rs)
     // EECheatCodes.cpp (cheats.rs)
     // EECivilization.cpp (civilization.rs)

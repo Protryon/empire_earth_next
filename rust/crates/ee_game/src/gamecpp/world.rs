@@ -1467,7 +1467,7 @@ pub extern "C" fn ee_gamecpp_world_resort(u: *mut c_void) {
             break;
         }
     }
-    crate::rts::units::ffi::ee_rts_unit_link(cx as *mut c_void, at as *mut c_void);
+    crate::gamecpp::sim_calls::unit_link(cx, at);
 }
 
 /// EEWorld::SetPopulationLimit (`limit`) and SetNumPlayers: the RTSWorld's, then every player's share bonus and
@@ -1605,7 +1605,7 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
                 }
             }
         }
-        crate::rts::units::ffi::ee_rts_unit_link(u as *mut c_void, at as *mut c_void);
+        crate::gamecpp::sim_calls::unit_link(u, at);
         if uf(u).mHitPoints > 0 && cf(u).mIsCollidable != 0 {
             direct::cu_body(ee_sim::units::cu_world::EE_UNITS_CU_DO_CLEAR_CONTACTS, u);
             direct::cu_body(ee_sim::units::cu_body::EE_UNITS_CU_DO_FIND_CONTACTS, u);

@@ -26,8 +26,5 @@ public:
     long mKind;                             // the gPhysicsModels[] index
 };
 
-// 0x4de374 (cdecl; the crashing airplane's class +0xcc effect at inLocation) (provisional name; argument types
-// inferred)
-void EEPlaceImpactDecal(EEComplexUnit* inUnit, GE3DPoint& inLocation);
 
 #endif

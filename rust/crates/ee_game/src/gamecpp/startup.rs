@@ -1178,7 +1178,7 @@ pub extern "C" fn ee_gamecpp_startup_database() {
         load_table(k, load, line);
         k += 1;
     }
-    let r = ee_ui::bgtableobj::ee_ui_initialize() as i64;
+    let r = crate::gamecpp::sim_calls::ui_initialize();
     verify(r == KESE_OK, 0x47a);
     let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations

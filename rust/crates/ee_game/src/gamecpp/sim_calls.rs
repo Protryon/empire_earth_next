@@ -31,6 +31,7 @@ mod sys {
             f: *mut [f32; 4],
         ) -> i64;
         pub fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
+        pub fn ee_ui_initialize() -> std::ffi::c_long;
         pub fn ee_units_unit_call(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64, d: i64) -> i64;
         pub fn ee_units_uck_dispatch(
             row: usize,
@@ -156,11 +157,28 @@ pub fn won_call(call: ee_won_lobby::wonnet::EeWonNetCall) {
 /// `ee_screens_aem_clear(&gAEManager)` (`effects` false) or `ee_screens_aem_clear_effects(&gAEManager)` (true)
 pub fn ae_clear(effects: bool) {
     let m = std::ptr::addr_of!(super::global_objects::gAEManager) as usize;
+    #[cfg(not(test))]
     if effects {
         crate::screens::area_effect_ffi::ee_screens_aem_clear_effects(m)
     } else {
         crate::screens::area_effect_ffi::ee_screens_aem_clear(m)
     }
+    #[cfg(test)]
+    panic!("no area effects in the tests ({m}, {effects})")
+}
+
+/// `ee_rts_unit_link(unit, after)`: the unit chained after `after` (rts units.rs)
+pub fn unit_link(unit: P, after: P) {
+    #[cfg(not(test))]
+    crate::rts::units::ffi::ee_rts_unit_link(unit as *mut c_void, after as *mut c_void);
+    #[cfg(test)]
+    panic!("no units in the tests ({unit}, {after})")
+}
+
+/// `UIInitialize()` (ee_ui's export, by symbol: its module is not built under ee_ui's `no_cpp`)
+pub fn ui_initialize() -> i64 {
+    // SAFETY: the start-up's call (main thread)
+    unsafe { sys::ee_ui_initialize() as i64 }
 }
 
 /// `ee_gamecpp_state_clear(&gGameState)`

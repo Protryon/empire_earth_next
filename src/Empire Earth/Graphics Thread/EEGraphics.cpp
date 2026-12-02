@@ -1147,31 +1147,12 @@ namespace {
 const bool kRegistered = (EEGfxObjectLayoutRegister(), true);
 }
 
-// the weather storms' (EEEMStorm's): every tile one step towards its place around the new centre, the storm
-// recentred on the terrain there; the tiles' bounds (gamecpp ro_views.rs over ee_gfx effect_storm.rs)
-void EEEffect::Move(const U2DPoint<long>& inCenter, U2DRectangle<long>& outBounds)
-{
-    ee_gamecpp_fx_storm_move(this, inCenter.mX, inCenter.mY, reinterpret_cast<EeGameCppTileBounds*>(&outBounds));
-}
-
-U2DPoint<long> EEEffect::GetCenterPoint() const
-{
-    return U2DPoint<long>(this->mRecord->storm.center_x, this->mRecord->storm.center_y);
-}
 
 // The quad batches' arrays (the camera batch's vertices 0x4e8db8, the ground batch's 0x4e8da8 and their polygons
 // 0x4e8df0: two triangles a quad); their textures, counts, alpha references, quads, flushes and draws are ee_gfx
 // effect_batch.rs's, the shared plane models (0x4e8df4, 0x4e8df8) too. The GE value classes pass as their mirrors.
 static GEVertexArray* sEffectVertices[2];
 static GEPolygonArray* sEffectPolygons;
-
-// Places up to N shell-hole decals of the unit's class around a point (ambient effects on; ee_gfx
-// effect_placement.rs over the manager's list); the first one renews a decal already on that spot instead, unless
-// its scatter roll moves it
-void EEPlaceImpactDecal(EEComplexUnit* inUnit, GE3DPoint& inLocation)
-{
-    ee_gamecpp_fx_place_impact_decal(inUnit, reinterpret_cast<const EeGe3DPoint*>(&inLocation));
-}
 
 
 // ------------------------------------------------------------------------- round 9, lane B: this file's bodies' C++
