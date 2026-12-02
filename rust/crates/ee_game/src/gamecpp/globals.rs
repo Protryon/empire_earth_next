@@ -122,6 +122,8 @@ ee_globals! {
     val gCameraMaxZoom: f32 = 2.0 => "?gCameraMaxZoom@@3MA";
     val gEEGameUI: [*mut c_void; 9] = [core::ptr::null_mut(); 9] => "?gEEGameUI@@3UEEGameUI@@A";
     val gLocalPlayerOut: bool = false => "?gLocalPlayerOut@@3_NA";
+    // TEST ONLY: EE-SIM shows the scenario dialogs (the fixture sets it; was EEScenarioManager.cpp's)
+    val gScenarioSimDialogs: bool = false => "?gScenarioSimDialogs@@3_NA";
     val gB529065: bool = false => "?gB529065@@3_NA";
     val gB529066: bool = false => "?gB529066@@3_NA";
     val gB529068: bool = false => "?gB529068@@3_NA";

@@ -44,7 +44,6 @@ class EETown;                               // (ee/EETown.h)
 class EETile;
 class EEUnitClass;
 class EEUnitClassUpgrade;                   // (ee/EEUnit.h; was `struct EEUnitStats`)
-struct EEPUnitSwap;                         // (ee/EEPhysics.h)
 typedef EeUnitsOffMapInfo EEWUnitsOffMapInfo;   // (ee/EEWUnitsOffMapInfo.h)
 class EEMedia;
 class EEGraphicObject;

@@ -66,8 +66,6 @@ RUST_FEATURES = {"windowed-software": ["test_profile"]}
 # message.rs.)
 HARNESS_HOOKS = [
     ("Empire Earth/Player/EEPlayer.cpp", "void EEPlayer::SetGameResult(long inState)"),
-    ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::ReportStatistics()"),
-    ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::Tick()"),
     ("Empire Earth/Empire Earth/Empire Earth.cpp",
      "bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)"),
     ("Empire Earth/Graphics Thread/EEGraphics.cpp", "unsigned long EEGraphics::Main(void* inGraphics)"),

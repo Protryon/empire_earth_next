@@ -21,7 +21,6 @@ class GETerrainMesh;
 
 class EEComplexUnit;
 class EEHerd;                               // a herd (a Rust object: ee_sim cp herd.rs EeCpHerdObj)
-struct EEPUnitSwap;                         // ee/EEPhysics.h (ReplaceUnits)
 template <class T> class UMemoryPool;   // lle/UList.h (EEComplexUnit::sMemoryPool)
 class EEGraphicEffect;
 class SESMInstanceNode;                 // lle/SESMInstanceNode.h (EEComplexUnit::SetSound)

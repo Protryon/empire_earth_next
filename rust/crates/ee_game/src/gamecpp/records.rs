@@ -316,8 +316,8 @@ pub fn g_physics_rts<'a>() -> &'a mut EeRtsPhysicsFields {
 
 /// A physics' `RTSPhysics` record.
 pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
-    // SAFETY: the caller's live physics' record (RTSPhysics.cpp's cast)
-    unsafe { &mut *sys::ee_rtsphyscpp_fields(physics) }
+    // SAFETY: the caller's live physics' record
+    unsafe { &mut *crate::rts::physics::fields_of(physics) }
 }
 
 /// `gGraphics`' record (the object is its record since LLE/UI round 8's fold).
@@ -411,8 +411,6 @@ mod sys {
     extern "C" {
         /// `inDefaults ? &EEGamePreferences::sDefaultSettings : &gGamePreferences.GetSettings()` (EEScreens.cpp)
         pub fn ee_screenscpp_settings_fields(defaults: bool) -> *mut crate::app::settings::EeAppSettingsFields;
-        /// `static_cast<EeRtsPhysicsFields*>(physics)` (RTSPhysics.cpp)
-        pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut crate::rts::physics::EeRtsPhysicsFields;
         /// `static_cast<EeRtsMouseFields*>(mouse)` (RTSMouse.cpp)
         pub fn ee_rtsmcpp_fields(mouse: usize) -> *mut crate::rts::mouse::EeRtsMouseFields;
     }

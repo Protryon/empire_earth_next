@@ -600,7 +600,11 @@ pub extern "C" fn ee_gamecpp_startup_threads() {
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
     h(O::NewDataPreLoading, 0, &[]);
     verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);
-    h(O::NewPhysics, GAME_TIMER.load(Ordering::Relaxed) as P, &[]);
+    let physics = crate::physics::ee_physics_new(
+        crate::gamecpp::globals::get!(gGraphics),
+        GAME_TIMER.load(Ordering::Relaxed) as P as *mut c_void,
+    );
+    crate::gamecpp::globals::set!(gPhysics, physics);
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
     let r = register_shutdown(shutdown_threads);
     verify(r == KESE_OK, 2030);
@@ -782,9 +786,15 @@ pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
         ee_base::plat_core::time::PlatSleep(1);
     }
     pause_graphics();
-    for (shutdown, delete) in
-        [(O::PhysShutdown, O::PhysDelete), (O::PreloadShutdown, O::PreloadDelete), (O::GfxShutdown, O::GfxDelete)]
-    {
+    // the physics: its thread quit, then the object freed (gPhysics NULL first)
+    let physics = crate::gamecpp::globals::get!(gPhysics);
+    let rts = crate::rts::physics::fields_of(physics as P);
+    // SAFETY: the live physics' thread and event
+    unsafe { ee_gamecpp_startup_quit_thread((*rts).mThread.cast(), (*rts).mThreadDone.cast()) };
+    crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut());
+    // SAFETY: gPhysics' object, no longer reachable
+    unsafe { crate::physics::ee_physics_delete(physics) };
+    for (shutdown, delete) in [(O::PreloadShutdown, O::PreloadDelete), (O::GfxShutdown, O::GfxDelete)] {
         h(shutdown, 0, &[]);
         h(delete, 0, &[]);
     }

@@ -38,10 +38,97 @@ use crate::gamecpp::message::{group_len, group_unit};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::view::{PlayerView, UnitView, WorldRead, WorldView};
 
-/// The physics' calls (p: the `EEPhysics`, or the object a call names). See EEPhysics.cpp for each exact call.
-#[repr(u32)]
+/// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
+/// [`EePhysicsObject`]; EEPhysics.cpp is gone). `mRandom` follows them in the object.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EePhysicsMembers {
+    /// the save and load requests' lock (an ee_base `EeTsSection`)
+    pub mSaveGameLock: *mut crate::rts::EeCxxTsSection,
+    /// the user-input messages executed (Init clears it; part of the out-of-synch checksum)
+    pub mInputMessagesProcessed: c_long,
+    /// GetOutOfSynchChecksum's last result (written, never read)
+    pub mLastOutOfSynchChecksum: c_ulong,
+    /// the queued save and load requests and unit swaps (Rust's: [`Lists`]; were two `std::vector`s)
+    pub mLists: *mut c_void,
+}
+
+/// An `EEPhysics` (ee/EEPhysics.h is its view: the two records, the members, then the `URandom`).
+#[repr(C)]
+pub struct EePhysicsObject {
+    pub rts: crate::rts::physics::EeRtsPhysicsFields,
+    pub saved: EeUnitsPhysicsSaved,
+    pub members: EePhysicsMembers,
+    /// `mRandom` (a `URandom`: seed, multiplier, modulus, increment)
+    pub random: [u32; 4],
+}
+
+/// The physics' queues: the save and load requests (`NEMessage*`, referenced; under `mSaveGameLock`) and the unit
+/// swaps (old, new).
+#[derive(Default)]
+struct Lists {
+    load_save: Vec<P>,
+    swaps: Vec<[P; 2]>,
+}
+
+/// The swaps as the units' and players' Rust reads them (the `vector` argument of `ee_units_player_units_swapped_kind`:
+/// was a `std::vector<EEPUnitSwap>*`).
+#[repr(C)]
+pub struct EePhysicsSwapList {
+    pub data: *const [usize; 2],
+    pub len: usize,
+}
+
+fn object<'a>(p: P) -> &'a mut EePhysicsObject {
+    // SAFETY: the live physics (a Rust allocation), used on its thread before the next call that could free it
+    unsafe { &mut *(p as *mut EePhysicsObject) }
+}
+
+fn lists<'a>(p: P) -> &'a mut Lists {
+    // SAFETY: the live physics' lists (made by ee_physics_new)
+    unsafe { &mut *(object(p).members.mLists as *mut Lists) }
+}
+
+/// `new EEPhysics(graphics, timer)`: the engine's part first (the thread, its events, the timer: 1 tick a second,
+/// priority 0xf), then the save-game lock, the clocks reset and the thread's main loop started.
+#[cfg(not(test))]
+#[no_mangle]
+pub extern "C" fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *mut c_void {
+    // SAFETY: every member is an integer, a float, a bool or a pointer: zero is a valid value of each
+    let mut o: Box<EePhysicsObject> = Box::new(unsafe { std::mem::zeroed() });
+    o.random = [1, 0x343fd, 0x8000_0000, 0x269ec3];
+    o.members.mLists = Box::into_raw(Box::<Lists>::default()) as *mut c_void;
+    let p = Box::into_raw(o) as *mut c_void;
+    // SAFETY: the new object; the caller's graphics and timer
+    unsafe { crate::rts::physics::ee_rts_physics_construct(p, graphics.cast(), timer.cast(), 1, 0xf) };
+    ee_physics_construct(p);
+    p
+}
+
+/// `delete gPhysics`: the save-game lock, then the engine's part (the thread stopped, its events and lock freed).
+///
+/// # Safety
+/// `p` is from [`ee_physics_new`], not used again.
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_physics_delete(p: *mut c_void) {
+    if p.is_null() {
+        return;
+    }
+    let o = p as *mut EePhysicsObject;
+    // SAFETY: the caller's contract
+    unsafe {
+        ee_base::ts::ee_ts_section_free((*o).members.mSaveGameLock.cast());
+        crate::rts::physics::ee_rts_physics_destruct(p);
+        drop(Box::from_raw((*o).members.mLists as *mut Lists));
+        drop(Box::from_raw(o));
+    }
+}
+
+/// The physics' calls on other objects (p: the `EEPhysics`, or the object a call names), answered in Rust by
+/// [`answers`] (each arm names the C++ statement it was).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EePhysCpp {
+enum EePhysCpp {
     // ---- the physics (p: the EEPhysics)
     /// `static_cast<EeUnitsPhysicsSaved*>(this)`
     Rec = 1,
@@ -55,10 +142,8 @@ pub enum EePhysCpp {
     /// `mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0`
     ThreadPost,
     PlayerUpdate,
-    /// `(*(std::function<void()>*)p)()` (a loaded game's fixup: EEAfterLoad, EEAfterLoadLast)
+    /// `(*p)(a0)` (a loaded game's C fixup: ee_physics_after_load_call)
     FixupRun,
-    /// `delete (std::function<void()>*)p`
-    FixupDelete,
     ServerLockEnter,
     ServerLockLeave,
     SaveLockEnter,
@@ -79,7 +164,6 @@ pub enum EePhysCpp {
     // ---- the communications
     /// `gCommunications != NULL && gCommunications->IsServer()`
     ProcessLocalInput,
-    LogChecksumResponse,
     LogResponse,
     PauseGame,
     // ---- the world
@@ -111,11 +195,7 @@ use EePhysCpp as O;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use super::EePhysCpp;
-    extern "C" {
-        // EEPhysics.cpp
-        pub fn ee_physcpp(op: EePhysCpp, p: usize, a: *const i64, f: *const f32) -> i64;
-    }
+    pub use super::answers::ee_physcpp;
     // the engine's part (rts physics.rs: the original's RTSPhysics bodies)
     pub use crate::rts::physics::{
         ee_rts_physics_handle_message, ee_rts_physics_load, ee_rts_physics_save, ee_rts_physics_set_speed,
@@ -150,6 +230,223 @@ mod sys {
         pub fn srand(seed: core::ffi::c_uint);
         pub fn rand() -> core::ffi::c_int;
         pub fn PlatFOpen(path: *const core::ffi::c_char, mode: *const core::ffi::c_char) -> *mut core::ffi::c_void;
+    }
+}
+
+/// The physics' calls, answered in Rust (game core round 27: were EEPhysics.cpp's `ee_physcpp` cases, one C++
+/// statement each; each arm names the statement it replaces).
+#[cfg(not(test))]
+mod answers {
+    use super::{lists, object, EePhysCpp, EePhysicsSwapList, P};
+    use crate::gamecpp as gc;
+    use ee_base::ts;
+    use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
+
+    fn enter_or_leave(section: *mut ts::EeTsSection, enter: bool) {
+        // SAFETY: a live lock of the physics
+        unsafe {
+            if enter {
+                ts::ee_ts_section_enter(section)
+            } else {
+                ts::ee_ts_section_leave(section)
+            }
+        }
+    }
+
+    /// # Safety
+    /// `a` holds six integers; `p` is the object the call names, live.
+    pub unsafe fn ee_physcpp(op: EePhysCpp, p: usize, a: *const i64, _: *const f32) -> i64 {
+        // SAFETY: the callers pass six integers
+        let a = unsafe { std::slice::from_raw_parts(a, 6) };
+        use EePhysCpp as O;
+        match op {
+            // static_cast<EeUnitsPhysicsSaved*>(this)
+            O::Rec => &mut object(p).saved as *mut _ as i64,
+            // TSScheduler::CreateCriticalSection(mSaveGameLock) == keseOK
+            O::CreateSaveLock => {
+                object(p).members.mSaveGameLock = ts::ee_ts_section_new().cast();
+                1
+            }
+            // mStartThreadMainLoop->Set()
+            O::StartMainLoop => {
+                // SAFETY: the engine's live event
+                unsafe { ts::ee_ts_event_set(object(p).rts.mStartThreadMainLoop.cast()) };
+                0
+            }
+            O::InputMessages => object(p).members.mInputMessagesProcessed as i64,
+            O::SetInputMessages => {
+                object(p).members.mInputMessagesProcessed = a[0] as c_long;
+                0
+            }
+            O::SetLastChecksum => {
+                object(p).members.mLastOutOfSynchChecksum = a[0] as c_ulong;
+                0
+            }
+            // mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0
+            O::ThreadPost => {
+                let thread = object(p).rts.mThread;
+                if thread.is_null() {
+                    0
+                } else {
+                    // SAFETY: the physics' live thread
+                    unsafe {
+                        ts::ee_ts_thread_post(
+                            thread.cast(),
+                            a[0] as c_ulong,
+                            std::ptr::null_mut(),
+                            std::ptr::null_mut(),
+                            true,
+                        ) as i64
+                    }
+                }
+            }
+            // player->UpdatePlayer()
+            O::PlayerUpdate => {
+                use ee_sim::world::player_fields::{fields_of, saved_of};
+                // SAFETY: a live player's records
+                unsafe { ee_sim::units::player_tick::ee_units_player_update(saved_of(p as u64), fields_of(p as u64)) };
+                0
+            }
+            // (*run)(data): a loaded game's C fixup (ee_physics_after_load_call)
+            O::FixupRun => {
+                // SAFETY: the queued C function and its data
+                unsafe { std::mem::transmute::<usize, extern "C" fn(usize)>(p)(a[0] as usize) };
+                0
+            }
+            O::ServerLockEnter | O::ServerLockLeave => {
+                enter_or_leave(object(p).rts.mServerMessageQueueLock.cast(), op == O::ServerLockEnter);
+                0
+            }
+            O::SaveLockEnter | O::SaveLockLeave => {
+                enter_or_leave(object(p).members.mSaveGameLock.cast(), op == O::SaveLockEnter);
+                0
+            }
+            O::LoadSaveCount => lists(p).load_save.len() as i64,
+            O::LoadSaveAt => lists(p).load_save[a[0] as usize] as i64,
+            O::LoadSaveSetNull => {
+                lists(p).load_save[a[0] as usize] = 0;
+                0
+            }
+            O::LoadSaveClear => {
+                lists(p).load_save.clear();
+                0
+            }
+            O::LoadSavePush => {
+                lists(p).load_save.push(a[0] as P);
+                0
+            }
+            O::SwapCount => lists(p).swaps.len() as i64,
+            O::SwapOld => lists(p).swaps[a[0] as usize][0] as i64,
+            O::SwapNew => lists(p).swaps[a[0] as usize][1] as i64,
+            O::SwapPush => {
+                lists(p).swaps.push([a[0] as P, a[1] as P]);
+                0
+            }
+            O::SwapClear => {
+                lists(p).swaps.clear();
+                0
+            }
+            // gEEMessageExecutedTestHook(message, phase) (TEST ONLY)
+            O::TestHookCall => {
+                let hook = gc::globals::get!(gEEMessageExecutedTestHook);
+                // SAFETY: the fixture's hook (the caller checked it is set), on the physics thread
+                unsafe {
+                    std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, i32)>(hook)(
+                        p as *mut c_void,
+                        a[0] as i32,
+                    )
+                };
+                0
+            }
+            // gCommunications->ProcessLocalUserInput(message, slot)
+            O::ProcessLocalInput => i64::from(gc::net::global().local_input(p as *mut c_void, a[0] as u8)),
+            // SERVER->LogResponse(message)
+            O::LogResponse => {
+                i64::from(ee_net::net::ffi_server::ee_net_sv_log_response(gc::net::global().server, p as *mut c_void))
+            }
+            // SERVER->PauseGame()
+            O::PauseGame => {
+                ee_net::net::ffi_server::ee_net_sv_pause_game(gc::net::global().server, true);
+                0
+            }
+            // gWorld.mScenarioManager && !gScenarioSimDialogs
+            O::ScenarioCanShowDialog => i64::from(
+                !crate::screens::editor_trigx_ffi::scenario_manager().is_null()
+                    && !gc::globals::get!(gScenarioSimDialogs),
+            ),
+            // unit->mTileNode->mNext
+            O::UnitNext => {
+                let node = gc::records::rts(p).mTileNode as *const P;
+                // SAFETY: a live chained unit's node
+                unsafe { *node as i64 }
+            }
+            // EE_CHECK_UNIT_LIST(&gWorld.mUnits, "EEPhysics::FlushWorld (start)")
+            O::CheckUnitList => {
+                let l = ee_sim::world::layout::layout();
+                crate::rts::units::ffi::ee_rts_unit_check_list(
+                    (l.world_address + l.world_units_first) as usize as *const c_void,
+                    c"EEPhysics::FlushWorld (start)".as_ptr(),
+                );
+                0
+            }
+            // player->UnitsSwapped(physics->mUnitSwaps)
+            O::PlayerUnitsSwapped => {
+                let swaps = &lists(a[0] as P).swaps;
+                let list = EePhysicsSwapList { data: swaps.as_ptr(), len: swaps.len() };
+                // SAFETY: a live player; the swaps live for the call
+                unsafe {
+                    ee_sim::units::player_kind::ee_units_player_units_swapped_kind(
+                        p as *mut c_void,
+                        list.data.cast(),
+                        list.len,
+                        &list as *const EePhysicsSwapList as *mut c_void,
+                    )
+                };
+                0
+            }
+            // player->mCivilization.GetAvailablePoints()
+            O::PlayerAvailablePoints => {
+                // SAFETY: a live player's civilization record
+                unsafe { (*ee_sim::units::player_objects::civilization_of(p as u64)).mAvailablePoints as c_ulong as i64 }
+            }
+            // ee_units_stats_value(player->mSavedGroups.mStats, series, 1)
+            O::PlayerSavedGroupLast => {
+                // SAFETY: a live player's statistics
+                unsafe {
+                    let stats = (*ee_sim::units::player_objects::statistics_of(p as u64)).mStats;
+                    ee_sim::units::player_stats::ee_units_stats_value(stats, a[0] as c_ulong, 1) as i64
+                }
+            }
+            // gUIManager->GetCurrentForm() != NULL && its kind is the main game form's
+            O::IsMainGameForm => i64::from(crate::screens::civ_direct::current_form_is_main_game()),
+            // ((UIBlinkingButton*)gUIManager->GetMainGameForm()->GetControl(kMainGameIngameOptions))->SetIsBlinking(true)
+            O::OptionsButtonBlink => {
+                crate::screens::ui_direct::options_button_blink();
+                0
+            }
+            // gISKeyboard != NULL ? gISKeyboard->GetEntity(kKeyShift, *(ISEntity**)a0) : -1
+            O::ShiftKey => {
+                let k = ee_base::input::system::system_keyboard();
+                if k.is_null() {
+                    -1
+                } else {
+                    // SAFETY: the live keyboard; the caller's out slot
+                    unsafe { ee_base::input::ffi::ee_input_keyboard_entity(k, 225, a[0] as usize as *mut _) as i64 }
+                }
+            }
+            // entity->GetValue()
+            O::EntityValue => ee_base::input::ffi::ee_input_entity_value(p as *const _) as i64,
+            // gGamePreferences.mSettings.mLastAutoSave = UWideString(text)
+            O::SetLastAutoSave => {
+                // SAFETY: the caller's NUL-terminated text
+                let text = unsafe { CStr::from_ptr(a[0] as usize as *const c_char) };
+                gc::wstr::assign(
+                    gc::global_objects::settings() as usize + gc::global_objects::SET_LAST_AUTO_SAVE,
+                    text.to_bytes(),
+                );
+                0
+            }
+        }
     }
 }
 
@@ -601,11 +898,11 @@ const AREA_EFFECT_INTERVAL: f32 = 2000.0;
 const WIND_DRIFT: f32 = 0.005;
 
 // ---- the loaded game's seed (Load sets it, the first tick spends it: "load equals continue", R5a.2)
-/// A loaded game's fixup: a C++ `std::function<void()>*` (EEAfterLoad's) or a Rust body's (ee_sim's, through
-/// game_hooks.rs), in one queue so they run in the order they were queued.
+/// A loaded game's fixup: a C function and its data (the C++ callers': ee_physics_after_load_call) or a Rust
+/// body's (ee_sim's, through game_hooks.rs), in one queue so they run in the order they were queued.
 #[cfg_attr(test, allow(dead_code))] // (the tests register no Rust fixup)
 enum Fixup {
-    Cpp(P),
+    Cpp(P, P),
     Rust(Box<dyn FnOnce() + Send>),
 }
 
@@ -618,10 +915,11 @@ fn queue_fixup(last: bool, fixup: Fixup) {
     if last { &mut lists.1 } else { &mut lists.0 }.push(fixup);
 }
 
-/// Queues a fixup (`last`: after every EEAfterLoad fixup of that tick).
+/// Queues a C fixup, `run(data)` at the loaded game's first tick (`last`: after every other fixup of that tick; was
+/// EEAfterLoad / EEAfterLoadLast's `std::function`).
 #[no_mangle]
-pub extern "C" fn ee_physics_after_load(last: bool, fixup: *mut c_void) {
-    queue_fixup(last, Fixup::Cpp(fixup as P));
+pub extern "C" fn ee_physics_after_load_call(last: bool, run: extern "C" fn(usize), data: usize) {
+    queue_fixup(last, Fixup::Cpp(run as P, data));
 }
 
 /// Queues a Rust fixup (ee_sim's `game_hooks::after_load`: EEAfterLoad's list).
@@ -631,8 +929,8 @@ pub(crate) fn after_load_rust(fixup: Box<dyn FnOnce() + Send>) {
 }
 
 /// Runs and frees the queued fixups (a fixup may queue more: they run at the next tick); the stepped units reordered
-/// after the first list (R5b.4: as a fixup ordered them). A C++ fixup is deleted after the list ran, a Rust one when
-/// it ran (its captures freed then: only memory).
+/// after the first list (R5b.4: as a fixup ordered them). A Rust fixup is freed when it ran (its captures: only
+/// memory).
 fn run_after_load() {
     for last in [false, true] {
         let fixups = {
@@ -642,21 +940,16 @@ fn run_after_load() {
         if fixups.is_empty() {
             continue;
         }
-        let mut cpp = Vec::new();
         for fixup in fixups {
             match fixup {
-                Fixup::Cpp(f) => {
-                    h(O::FixupRun, f, &[]);
-                    cpp.push(f);
+                Fixup::Cpp(run, data) => {
+                    h(O::FixupRun, run, &[data as i64]);
                 }
                 Fixup::Rust(f) => f(),
             }
         }
         if !last {
             ee_sim::units::us_fill::game::ee_units_order_reset_world();
-        }
-        for f in cpp {
-            h(O::FixupDelete, f, &[]);
         }
     }
 }
@@ -1538,7 +1831,13 @@ fn drain_input(p: P) {
                 if gc::net::global().is_client() {
                     h(O::ProcessLocalInput, response, &[SLOT_NONE]);
                 } else {
-                    h(O::LogChecksumResponse, response, &[]);
+                    // SERVER->LogChecksumResponse(response): its tick, its checksum, its slot
+                    ee_net::net::ffi_server::ee_net_sv_log_checksum_response(
+                        gc::net::global().server,
+                        tick as u32,
+                        checksum as u32,
+                        player_slot(current_player()) as u8,
+                    );
                     crate::lle::nemsg::release(response);
                 }
             }

@@ -135,7 +135,7 @@ impl Pf {
 
 /// A Rust callback the loaded game runs at its first tick (`EEAfterLoad`): `run(data)`, which owns `data`.
 pub fn after_load(run: extern "C" fn(usize), data: usize) {
-    h(O::PvAfterLoad, 0, &[run as usize as i64, data as i64]);
+    crate::physics::ee_physics_after_load_call(false, run, data);
 }
 
 // ------------------------------------------------------------------------- the saved-game persistents by kind

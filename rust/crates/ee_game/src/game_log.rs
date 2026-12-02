@@ -527,6 +527,23 @@ pub unsafe extern "C" fn ee_game_log_line(text: *const c_char) {
     write(&text);
 }
 
+/// The game log's human orders and selections' host (TEST ONLY; ee_sim units order_log.rs; was EEPhysics.cpp's): a
+/// class's (`op` 0) or a technology's (1) name copied into `text` -> its length (ee_sim names_db.rs), or the line
+/// written (2).
+///
+/// # Safety
+/// `text` holds `capacity` bytes (op 0, 1) or a NUL-ended line (op 2).
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_order_log_host(op: u8, key: i64, text: *mut u8, capacity: usize) -> usize {
+    if op == 2 {
+        // SAFETY: the contract
+        unsafe { ee_game_log_line(text as *const c_char) };
+        return 0;
+    }
+    // SAFETY: the contract
+    unsafe { ee_sim::ai::names_db::ee_ai_name_copy(op, key, text, capacity) }
+}
+
 /// `void EEGameLogIncome(EEPlayer*, long, long)` itself, under its C++ symbol (ee/EEPlayer.h's inline AddResource
 /// calls it; game core 24: was EEGameLog.cpp's forwarder): [`ee_game_log_income`].
 /// cbindgen:ignore

@@ -715,7 +715,6 @@ mod imp {
         fn ee_fs_file_open(file: *mut c_void, access: c_ulong) -> c_long;
         fn ee_fs_file_close(file: *mut c_void) -> c_long;
         fn ee_fs_read_ulong(file: *mut c_void, value: *mut c_ulong) -> c_long;
-        fn ee_rtsphyscpp_random(physics: usize) -> f32;
         fn ee_error_verify(file: *const std::ffi::c_char, line: c_ulong, expression: *const std::ffi::c_char);
     }
 
@@ -2537,7 +2536,7 @@ mod imp {
     pub(crate) fn phys_get_random_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(ee_rtsphyscpp_random(physics())) }
+        unsafe { f64::from(crate::rts::physics::random(physics())) }
     }
 
     /// `PhysRandomRange`.
@@ -2545,7 +2544,7 @@ mod imp {
     pub(crate) fn phys_random_range_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
-        unsafe { f64::from(ee_rtsphyscpp_random(physics()) * (f[1] - f[0]) + f[0]) }
+        unsafe { f64::from(crate::rts::physics::random(physics()) * (f[1] - f[0]) + f[0]) }
     }
 
     /// `AeRadius`.

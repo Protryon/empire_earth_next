@@ -1578,12 +1578,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PreloadDelete: delete std::exchange(gDataPreLoading, nullptr);
         break;
-    case O::NewPhysics: gPhysics = new EEPhysics(gGraphics, (EeTimeTimer*)p);
-        break;
-    case O::PhysShutdown: ee_gamecpp_startup_quit_thread(gPhysics->mThread, gPhysics->mThreadDone);
-        break;
-    case O::PhysDelete: delete std::exchange(gPhysics, nullptr);
-        break;
     case O::CommDelete: EEDeleteCommunications(gCommunications);
         break;
     case O::CommDeleteDetached: EEDeleteCommunications(std::exchange(gCommunications, nullptr));

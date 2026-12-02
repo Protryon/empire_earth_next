@@ -326,8 +326,8 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_GROUND_GOAL_OF: return (uint64_t)(uintptr_t)EEAttackGroundCast(theOther->GetGoal());
     case EE_UNITS_CU_GROUND_TARGET: return UFloatBits(inB == 0 ? EECuObject<EEUGRust>(inA)->GetGroundTarget().GetX() : EECuObject<EEUGRust>(inA)->GetGroundTarget().GetY());
     case EE_UNITS_CU_DEACTIVATE_THIS: ee_gamecpp_world_deactivate(theUnit); return 0;
-    case EE_UNITS_CU_PAIRS_SIZE: return (int64_t)EECuObject<const std::vector<EEPUnitSwap> >(inA)->size();
-    case EE_UNITS_CU_PAIR_UNIT: return (uint64_t)(uintptr_t)(inC == 0 ? (*EECuObject<const std::vector<EEPUnitSwap> >(inA))[(size_t)inB].mOld : (*EECuObject<const std::vector<EEPUnitSwap> >(inA))[(size_t)inB].mNew);
+    case EE_UNITS_CU_PAIRS_SIZE: return (int64_t)EECuObject<const EePhysicsSwapList>(inA)->len;
+    case EE_UNITS_CU_PAIR_UNIT: return (uint64_t)EECuObject<const EePhysicsSwapList>(inA)->data[(size_t)inB][inC == 0 ? 0 : 1];
     case EE_UNITS_CU_GOAL_REPLACE: EECuObject<EEUnitGoal>(inA)->ReplaceUnit(EECuObject<EEComplexUnit>((uint64_t)inB), EECuObject<EEComplexUnit>((uint64_t)inC), theUnit); return 0;
     case EE_UNITS_CU_SIGHT_READY: return theUnit->mPlayer != NULL && theUnit->mPlayer->mSaveVisMap == true && theUnit->GetLineOfSight() > 0.0f && gSightUpdatesEnabled;
     case EE_UNITS_CU_MOVE_SIGHT_CIRCLE: ee_units_tile_sight_circle((uintptr_t)&::gWorld, kSightCircleMove, 4, f[0], f[1], f[2], f[3], theUnit->GetLineOfSight(), (uintptr_t)theUnit->mPlayer); return 0;

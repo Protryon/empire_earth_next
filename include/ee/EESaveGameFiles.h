@@ -27,11 +27,7 @@ long EELoadTowns(FSFile& inFile, bool inAreas);
 class EEComplexUnit;
 class EEUnit;
 EEComplexUnit* EEFindLoadedGhost(unsigned long inID);
-// port: a loaded value to put back at the loaded game's first tick, after the load's own rebuilding (which sets some
-// of them again: animations, collision radii, ...); EEPhysics::Tick runs them once (EEPhysics.cpp)
-void EEAfterLoad(std::function<void()> inFixup);
-// the same, run after every EEAfterLoad fix-up of that tick (port, 0.278: the graph searches' owners first)
-void EEAfterLoadLast(std::function<void()> inFixup);
+// (EEAfterLoad, EEAfterLoadLast: ee_physics_after_load_call, rust/game/physics.h)
 
 // 0x14ce98: opens inName in data\inDirectory (the lobby's load checks); keseOK and outFile on success
 // (gDataPath->FindFile(inDirectory + inName, outFile), hence FSFileSpec*&)

@@ -88,7 +88,7 @@ struct EESMStream {
 // ==== EEScenarioManager.cpp =======================================================================================
 // C:\EEX\Empire Earth\Scenario Manager\EEScenarioManager.cpp (file name inferred: no __FILE__): 0x1afa90..0x1ba02f,
 // with the functions of EESMDialogMessage.cpp folded in. Unit flags: the exe module set.
-bool gScenarioSimDialogs = false;
+// (gScenarioSimDialogs: ee_game gamecpp globals.rs)
 
 extern float gF4BE374;                       // 0x4be374 (= 1.0f; Update ends the cinematic when it is 1; provisional name)
 extern float& gSideScrollSpeed;               // 0x530828 (MoveCameraToStart's camera step scale; provisional name)

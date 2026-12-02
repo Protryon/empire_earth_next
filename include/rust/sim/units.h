@@ -18706,13 +18706,6 @@ void ee_units_note_action_end();
 /// that differed from the members stops EE-SIM (exit 3).
 void ee_units_note_step_commit(uint32_t ticks);
 
-/// `EECPNextClassName(key)` (`op` 0) or `EECPNextTechName(key)` (1) into `text` -> its length; `EEGameLogLine`
-/// of the NUL-ended `text` (2) (EEPhysics.cpp)
-extern size_t ee_units_order_log_host(uint8_t op,
-                                      int64_t key,
-                                      uint8_t *text,
-                                      size_t capacity);
-
 /// `EEPhysicsLogOrder` (`select` 0) and `EEPhysicsLogSelection` (1), while a game log is open (the C++ asks): the line
 /// for a human `player`'s message of type
 /// `ty` (its `EEMRecord::mRecord` at `record`, or NULL for a message that is not a record) at game time `time`;

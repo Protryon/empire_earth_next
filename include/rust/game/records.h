@@ -9,6 +9,7 @@
 #include "rust/base/records.h"
 #include "rust/data/records.h"
 #include "rust/render/records.h"
+#include "rust/sim/records.h"
 #include "lle/LowLevelEngineCore.h"
 #include "lle/GE2DPoint.h"
 #include "lle/GE3DPoint.h"
@@ -726,6 +727,28 @@ struct EeRtsMouseFields {
   /// (named by the ctor's asserts)
   class TSCriticalSection *mRenderLock;
   class TSCriticalSection *mInputLock;
+};
+
+/// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
+/// [`EePhysicsObject`]; EEPhysics.cpp is gone). `mRandom` follows them in the object.
+struct EePhysicsMembers {
+  /// the save and load requests' lock (an ee_base `EeTsSection`)
+  class TSCriticalSection *mSaveGameLock;
+  /// the user-input messages executed (Init clears it; part of the out-of-synch checksum)
+  long mInputMessagesProcessed;
+  /// GetOutOfSynchChecksum's last result (written, never read)
+  unsigned long mLastOutOfSynchChecksum;
+  /// the queued save and load requests and unit swaps (Rust's: [`Lists`]; were two `std::vector`s)
+  void *mLists;
+};
+
+/// An `EEPhysics` (ee/EEPhysics.h is its view: the two records, the members, then the `URandom`).
+struct EePhysicsObject {
+  EeRtsPhysicsFields rts;
+  EeUnitsPhysicsSaved saved;
+  EePhysicsMembers members;
+  /// `mRandom` (a `URandom`: seed, multiplier, modulus, increment)
+  uint32_t random[4];
 };
 
 /// `EEUIFMainGame`'s C++ objects (ee/EEUIFMainGame.h; UI lane round 15), as untyped pointers the C++ casts at

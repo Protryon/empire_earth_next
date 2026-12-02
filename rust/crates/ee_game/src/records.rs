@@ -12,6 +12,7 @@ pub use crate::gamecpp::db_media::{
 };
 pub use crate::gamecpp::mrecord::EeGamecppMRecord;
 pub use crate::gamecpp::persist_parts::EeGameSaveHeaderFields;
+pub use crate::physics::{EePhysicsMembers, EePhysicsObject};
 pub use crate::preload_media::{EeGameSound, EeGameSoundMembers};
 pub use crate::rts::graphics::EeRtsGraphicsFields;
 pub use crate::rts::minimap::EeRtsMiniMapFields;

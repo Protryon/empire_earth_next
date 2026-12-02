@@ -382,7 +382,7 @@ long EELoadTowns(FSFile& inFile, bool inAreas)
     uint8_t thePending = 0;
     long theResult = ee_units_towns_load(&theContext, &EETownSaveHost, inAreas, &thePending);
     if (thePending != 0)
-        EEAfterLoad([]() { ee_units_towns_clear(); });   // the loaded game's own towns from here on
+        ee_physics_after_load_call(false, [](uintptr_t) { ee_units_towns_clear(); }, 0);   // the loaded game's own towns from here on
     return theResult;
 }
 
@@ -428,15 +428,15 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     RTSUnit* theUnit = reinterpret_cast<RTSUnit*>(static_cast<uintptr_t>(inA));
     EEComplexUnit* theComplex = static_cast<EEComplexUnit*>(theUnit);
     EEMedia* theMedia = reinterpret_cast<EEMedia*>(static_cast<uintptr_t>(inA));
-    std::vector<EEPUnitSwap>* theSwaps = static_cast<std::vector<EEPUnitSwap>*>(inSwaps);
+    const EePhysicsSwapList* theSwaps = static_cast<const EePhysicsSwapList*>(inSwaps);
     switch (inOp) {
     case EE_UNITS_PLAYER_BODY_EXECUTING_LOCAL: gWorld.mExecutingLocalSelection = inB != 0;
         return 0;
     case EE_UNITS_PLAYER_BODY_EXECUTE: reinterpret_cast<NEMessage*>(static_cast<uintptr_t>(inA))->Execute();
         return 0;
-    case EE_UNITS_PLAYER_BODY_REPLACE_UNITS: ee_units_cu_body(EE_UNITS_CU_DO_REPLACE_UNITS, theComplex, (int64_t)(uintptr_t)&(*theSwaps), 0, 0);
+    case EE_UNITS_PLAYER_BODY_REPLACE_UNITS: ee_units_cu_body(EE_UNITS_CU_DO_REPLACE_UNITS, theComplex, (int64_t)(uintptr_t)theSwaps, 0, 0);
         return 0;
-    case EE_UNITS_PLAYER_BODY_ATC_REPLACE: ee_units_atc_replace(thePlayer->mAirTraffic[inB], reinterpret_cast<const EeAStarUnit*>(theSwaps->data()), theSwaps->size());
+    case EE_UNITS_PLAYER_BODY_ATC_REPLACE: ee_units_atc_replace(thePlayer->mAirTraffic[inB], reinterpret_cast<const EeAStarUnit*>(theSwaps->data), theSwaps->len);
         return 0;
     case EE_UNITS_PLAYER_BODY_STATS_CLEAR: thePlayer->mSavedGroups.Clear();
         return 0;
