@@ -35,12 +35,9 @@ fn options() -> serde_saphyr::Options {
     o.strict_booleans = true;
     o.duplicate_keys = serde_saphyr::DuplicateKeyPolicy::Error;
     o.merge_keys = serde_saphyr::MergeKeyPolicy::Error;
-    // the crate's budget, but room for the db's tables: dbgraphics.yaml and dbobjects.yaml are about 150,000 lines
-    // and 1,000,000 nodes each, past its 250,000 nodes and 1,000,000 events; these leave about eight times that
-    let mut budget = serde_saphyr::Budget::default();
-    budget.max_nodes = 8_000_000;
-    budget.max_events = 20_000_000;
-    o.budget = Some(budget);
+    // the crate's budget (250,000 nodes, 1,000,000 events): the YAML documents are small (the largest, dbevents.yaml,
+    // 68 KB), the big db tables being CSV (docs/MODERNIZATION_PLAN.md A5)
+    o.budget = Some(serde_saphyr::Budget::default());
     // a number with a leading zero ("007") stays a text where the type is open (config.yaml's values)
     o.leading_zero_numbers_as_strings = true;
     // .inf and .nan where the type is open: the reader decides (the db's compiler reads them from the text)
