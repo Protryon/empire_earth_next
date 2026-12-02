@@ -29,12 +29,12 @@ records hold the `0xCC` fill (see section 2.4).
 
 | # | File (inside data.ssa) | Loader | Record type | Record bytes | AoC rows (real) | File bytes | read / label / unused / padding % | Suggested |
 |---|---|---|---|---|---|---|---|---|
-| 3.1 | `db\dbobjects.dat` | `EEUnitClass::CreateUnitClasses` 0x6358b1 -> `EEDatabase::Load` 0x4d60ae / `EEDbObject::Load` 0x4d689b | `EEUnitClassRecord` | 1960 | 848 (738) | 1,662,084 | 80 / 0 / 18 / 2 | YAML |
-| 3.2 | `db\dbgraphics.dat` | `EEGraphicObject::LoadTable` 0x4d7833 + `EELoadGraphicObjectRecord` 0x4d7b37 | `EEGraphicObjectRecord` | 716 | 991 (968) | 936,188 | 68 / 14 / 7 / 12 | YAML |
+| 3.1 | `db\dbobjects.dat` | `EEUnitClass::CreateUnitClasses` 0x6358b1 -> `EEDatabase::Load` 0x4d60ae / `EEDbObject::Load` 0x4d689b | `EEUnitClassRecord` | 1960 | 848 (738) | 1,662,084 | 80 / 0 / 18 / 2 | CSV (YAML until 2026-12-02) |
+| 3.2 | `db\dbgraphics.dat` | `EEGraphicObject::LoadTable` 0x4d7833 + `EELoadGraphicObjectRecord` 0x4d7b37 | `EEGraphicObjectRecord` | 716 | 991 (968) | 936,188 | 68 / 14 / 7 / 12 | CSV (YAML until 2026-12-02) |
 | 3.3 | `db\dbsounds.dat` | `EESoundObject::LoadTable` 0x4da680 | `EESoundRecord` | 132 | 1087 (872) | 166,734 | 10 / 76 / 12 / 2 | CSV |
 | 3.4 | `db\dbgfxeffects.dat` | `EEGraphicEffect::LoadTable` 0x4d6e9e, ctor 0x4d6ceb | `EEGraphicEffectRecord` | 232 | 292 (288) | 67,748 | 54 / 43 / 2 / 1 | CSV |
 | 3.5 | `db\dbmusic.dat` | `EEMusicObject::LoadTable` 0x4d9f6c | `EEMusicRecord` | 196 | 9 (9) | 1,768 | 42 / 51 / 7 / 0 | CSV |
-| 3.6 | `db\dbtechtree.dat` | `EETechTree::Load` 0x5cbdf0 -> `EETechTreeEpoch::Load` 0x5ce10e -> `EETechTreeNode::Load` 0x5cf370 | `EETechTreeRecord` | 268 | 4494 (793) | 1,226,932 | 50 / 39 / 11 / 0 | YAML |
+| 3.6 | `db\dbtechtree.dat` | `EETechTree::Load` 0x5cbdf0 -> `EETechTreeEpoch::Load` 0x5ce10e -> `EETechTreeNode::Load` 0x5cf370 | `EETechTreeRecord` | 268 | 4494 (793) | 1,226,932 | 50 / 39 / 11 / 0 | CSV (YAML until 2026-12-02) |
 | 3.7 | `db\dbevents.dat` | `EEEvent::LoadEvents` 0x5ca63b | `inline` | var | 1500 (317) | 166,680 | 0 / 96 / 4 / 0 | YAML |
 | 3.8 | `db\dbeffects.dat` | same `EEEvent::LoadEvents` | `EEEventEffect` | 88 | 2000 (1193) | 176,000 | 65 / 0 / 35 / 0 | YAML (with events) or CSV |
 | 3.9 | `db\dbbuttons.dat` | `EEButtonObject::Load` 0x4d5500 | `EEButtonRecord` | 224 | 1549 (1138) | 346,980 | 55 / 45 / 0 / 0 | CSV |
@@ -2072,6 +2072,10 @@ and the owner's decision for clean text only (2026-11-04), is section 8.
 
 ### 6.1 CSV or YAML per table
 
+(The first proposal. As built, 8.1: every table is CSV but dbevents and dbcivilization; dbobjects, dbgraphics and
+dbtechtree were YAML until 2026-12-02 and are CSV since, by the owner's decision: nobody edits them by hand, and
+the game reads them about 20 times faster.)
+
 **CSV (flat fixed records, one row per record, header row = field names):**
 
 * Small flat tables: dbaiunittargeting, dbambientsounds, dbanimals, dbareaeffect, dbbuttons, dbcalamity, dbcivpowers,
@@ -2243,11 +2247,19 @@ The text carries what the game reads, and nothing else:
   (no AoC code opens it, 3.39) have a text form since 2026-11-15 all the same, so `Data/db` is text only: every field
   of theirs is carried (overlay `UNREAD_TABLES`). 39 tables have a text form.
 
-Format (`#format 3`; 8.6 adds the ids and references to format 2): one file per db file, named like it with `.csv` or `.yaml` (YAML: dbobjects, dbgraphics,
-dbtechtree, dbevents, dbcivilization). UTF-8, LF. CSV files start with `#eedata <table>`, `#format 3`, `#rows N`;
-YAML files have `eedata`, `format`, `rows` at the top and `records:` (dbtechtree: `epochs: - slots: N, epoch: {...},
-nodes: [...]`). Arrays are YAML flow sequences (trailing zeros left out) or CSV columns `name[i]` (pairs
-`name[i][j]`). A missing key or an empty cell is zero. Values: integers in decimal (0x... accepted as the bit
+Format (`#format 3`; 8.6 adds the ids and references to format 2): one file per db file, named like it with `.csv` or
+`.yaml` (YAML: dbevents and dbcivilization, the small tables people edit by hand; dbobjects, dbgraphics and
+dbtechtree were YAML until 2026-12-02 and are CSV since). UTF-8, LF. CSV files start with `#eedata <table>`,
+`#format 3`, `#rows N` (dbtechtree: no `#rows`; its first column, `epoch`, names the epoch block a tech goes in, 8.7);
+YAML files have `eedata`, `format`, `rows` at the top and `records:`. Arrays are YAML flow sequences (trailing zeros
+left out) or CSV columns `name[i]` (pairs `name[i][j]`; every element has its column, and in dbobjects, whose
+`mAttributes[0..199]` is mostly a few techs, the trailing zero elements are empty cells: `trim_arrays` in
+`overlay.TABLES`). A trailing list (dbtechtree `parents`) is the CSV columns `parents[0]` .. `parents[k]`, as many as
+the longest list; a row's list ends at its first empty cell (an empty cell inside a list is an error). A missing
+key or an empty cell is zero, and for a string the empty string: CSV cannot tell `""` from no value, and it need
+not, since both compile to the same bytes (an empty string field is all zeros; an empty lead string is a zero
+length). The YAML had 75 such `""` in dbobjects (`mAIScriptName`) and 27,927 in dbgraphics (its lead strings: 26,639
+in the `mTextureNames`/`mModelNames` lists, 1,288 single), all strings; no number was ever written empty. Values: integers in decimal (0x... accepted as the bit
 pattern); floats as the shortest decimal that rounds back to the same bits, `.inf`/`-.inf`/`.nan`, other NaNs as
 `0x<8 hex>`; bools 0/1 (true/false accepted); strings as UTF-8 text (retail's CP-1252 converted once, its five undefined bytes as the C1 code points
 of the same value). YAML subset: block mappings and sequences, one-line flow sequences, plain/single/double-quoted
@@ -2282,7 +2294,8 @@ closing quote is an error), its messages naming the line (docs/MODERNIZATION_PLA
   kept their class, 69 provisional became named (50 renamed from their readers, 19 kept as kind-dependent parameter
   names), 25 became the label, 241 became unused (172 provisional, 37 unknown, 20 inferred, 12 named) and 41
   explicit padding bytes of dbobjects became compiler padding; the 10 fields of the two dropped tables are gone.
-  Text size: 10.4 MB for 7.8 MB of binary (dbobjects 5.2 MB, dbgraphics 3.6 MB of YAML).
+  Text size: 10.4 MB for 7.8 MB of binary (dbobjects 5.2 MB, dbgraphics 3.6 MB of YAML); as CSV since 2026-12-02,
+  dbobjects is 2.3 MB, dbgraphics 0.7 MB and dbtechtree 0.2 MB (0.8 MB of YAML).
 
 ### 8.3 dbworld constants
 
@@ -2525,8 +2538,9 @@ the game's `EEDataText::Content`):
   `mPrerequisite1..4`, `mResearchedEvent`, `mButton`, `mHotKey`, `mNameID`, `mRequiredSOL` (techs needed),
   `mDefaultUnitClass`, `parents` ... `mID`, `mEpoch` (= position), `mNextEpoch` (+ 1) and `mFirstNodeID` ((position
   + 1) x 1000) follow from the position and are left out.
-* **`Data\db\dbtechtree.yaml`**: the techs, each with `epoch: <epoch id>` (the block it goes in), `row` (its slot
-  there), `id` and its fields; `mID` is its key (a new tech without one gets (position + 1) x 1000 + slot).
+* **`Data\db\dbtechtree.csv`**: the techs, a row each: `epoch` (the epoch id of the block it goes in), `row` (its
+  slot there), `id` and its fields, then `parents[0..]`; `mID` is its key (a new tech without one gets (position +
+  1) x 1000 + slot). YAML until 2026-12-02 (a record with `epoch: <epoch id>`).
 
 Runtime ids: an epoch's tech id is its position (0..count - 1, as the original's 0..14); techs keep their mID, and
 a tech's epoch is the block it was loaded in (`EETechTreeEpochOf`), no longer `id / 1000 - 1`: an epoch inserted in
@@ -2536,7 +2550,7 @@ keep working. References to a tech may name an epoch (`mPrerequisite1: bronze_ag
 constants (`kTechEpochBronze` ...) are the vanilla positions: an inserted epoch shifts what the code's remaining
 per-epoch rules (the AI's tables) mean for the epochs after it; the epoch media are data (8.8).
 
-`eedata.py doc epochs TEXTDIR [OUT.md]` writes a readable table of it (the YAML is the source of truth);
+`eedata.py doc epochs TEXTDIR [OUT.md]` writes a readable table of it (the tables are the source of truth);
 `eedata.py extra --epoch` inserts a 16th epoch for the tests.
 
 ### 8.8 The rules documents (format 3)
