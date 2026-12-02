@@ -77,7 +77,7 @@ pub(crate) unsafe fn reference_count(unit: u64) -> c_ulong {
 ///
 /// # Safety
 /// A live unit.
-pub(crate) unsafe fn unit_reference(unit: u64) {
+pub unsafe fn unit_reference(unit: u64) {
     // SAFETY: the caller's contract
     unsafe { *count(unit) += 1 };
 }
@@ -87,7 +87,7 @@ pub(crate) unsafe fn unit_reference(unit: u64) {
 ///
 /// # Safety
 /// A live unit.
-pub(crate) unsafe fn unit_dereference(unit: u64) {
+pub unsafe fn unit_dereference(unit: u64) {
     // SAFETY: the caller's contract
     unsafe {
         if *count(unit) > 1 {

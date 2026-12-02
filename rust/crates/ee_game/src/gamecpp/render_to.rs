@@ -103,7 +103,7 @@ pub fn ee_gamecpp_gfx_construct(g: *mut c_void) {
         (*f).mLockMode = 0;
         ee_base::ts::ee_ts_event_new(core::ptr::addr_of_mut!((*f).mMessageQueueDone).cast(), true) == 0
     };
-    h(O::Verify, 0, &[created as i64, 78]);
+    crate::gamecpp::gameops_direct::verify(0, &[created as i64, 78], &[]);
     // SAFETY: gViewport lives as long as the program
     unsafe {
         ee_render::gfx::input_views::ee_gfx_main_viewport_set(
@@ -251,7 +251,7 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
             mNoAlpha: false,
         };
         let result = h(O::RtCreateSurface, 0, &[cptr(&description), pa(surface_slot), screen]);
-        h(O::Verify, 0, &[(result == 0) as i64, 810]);
+        crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 810], &[]);
 
         let fraction_x =
             description.mWidth as f64 / tile_width - (description.mWidth as f64 / tile_width) as c_long as f64;

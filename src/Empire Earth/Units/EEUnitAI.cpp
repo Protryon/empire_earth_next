@@ -142,7 +142,7 @@ extern "C" int64_t ee_units_upd_read(void* inContext, int32_t inCode)
     switch (inCode) {
     case EE_UNITS_UPD_R_ANIMAL_ON_MAP: return ee_cp_is_animal_on_map((uint64_t)(uintptr_t)static_cast<EEUnit*>(EEUpdateUnit(inContext))) ? 1 : 0;
     // (the plain member reads are Rust's: ee_units update_views.rs)
-    case EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE: return USingleton<EECalamityManager>::GetInstance()->IsCalamityActive(0x17) ? 1 : 0;
+    case EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE: return ee_gamecpp_calamity_is_active(USingleton<EECalamityManager>::GetInstance(), 0x17) ? 1 : 0;
     case EE_UNITS_UPD_R_WORK_TIME_FACTOR: return (int64_t)UFloatBits(::gWorld.GetGameVariant()->mWorkTimeFactor);
     // ActionChanged's
     case EE_UNITS_ACT_R_SWIMMING: return EEUpdateUnit(inContext)->IsSwimming() ? 1 : 0;
@@ -236,13 +236,13 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     // the patrol's (the groups' own calls are Rust's: rust_goal.rs)
 
     // the cast calamity's
-    case EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF: return Handle(EECalamityManager::GetInstance()->GetCalamityClass((EECalamityEnum)ioArgs->i[0]));
-    case EE_UNITS_GOAL_HOST_CALAMITY_PLACE: ObjectOf<EECalamityClass>(inA)->Place(ObjectOf<EEComplexUnit>(inB), (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1]); return 0;
-    case EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY: return EECalamityManager::GetInstance()->CreateUnitCalamity((unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], (unsigned long)ioArgs->i[2], (unsigned long)ioArgs->i[3]);
-    case EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY: return EECalamityManager::GetInstance()->CreateLocationCalamity((unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], (long)ioArgs->i[2], (long)ioArgs->i[3], (unsigned long)ioArgs->i[4]);
-    case EE_UNITS_GOAL_HOST_X_CREATE_GLOBAL_CALAMITY: return EECalamityManager::GetInstance()->CreateGlobalCalamity((unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], (unsigned long)ioArgs->i[3]);
+    case EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF: return Handle(((EECalamityClass*)ee_gamecpp_calamity_class_of(EECalamityManager::GetInstance(), (EECalamityEnum)ioArgs->i[0])));
+    case EE_UNITS_GOAL_HOST_CALAMITY_PLACE: ee_gamecpp_calamity_class_place(ObjectOf<EECalamityClass>(inA), ObjectOf<EEComplexUnit>(inB), (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1]); return 0;
+    case EE_UNITS_GOAL_HOST_X_CREATE_UNIT_CALAMITY: return ee_gamecpp_calamity_create(EECalamityManager::GetInstance(), 2, (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], (unsigned long)ioArgs->i[2], 0, 0, (unsigned long)ioArgs->i[3]);
+    case EE_UNITS_GOAL_HOST_X_CREATE_LOCATION_CALAMITY: return ee_gamecpp_calamity_create(EECalamityManager::GetInstance(), 1, (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], 0, (long)ioArgs->i[2], (long)ioArgs->i[3], (unsigned long)ioArgs->i[4]);
+    case EE_UNITS_GOAL_HOST_X_CREATE_GLOBAL_CALAMITY: return ee_gamecpp_calamity_create(EECalamityManager::GetInstance(), 0, (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], 0, 0, 0, (unsigned long)ioArgs->i[3]);
     case EE_UNITS_GOAL_HOST_RESET_SAVED_GROUP: ObjectOf<EEComplexUnit>(inA)->mPlayer->mSavedGroups.Reset(6, 1); return 0;
-    case EE_UNITS_GOAL_HOST_CAN_CAST_AT: return ObjectOf<EECalamityClass>(inA)->EECalamityClass::CanCastAt(ObjectOf<EEComplexUnit>(inB), *ObjectOf<GE3DPoint>((uint64_t)ioArgs->i[7]), (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], true, NULL) == 0;
+    case EE_UNITS_GOAL_HOST_CAN_CAST_AT: return ee_gamecpp_calamity_class_can_cast(ObjectOf<EECalamityClass>(inA), ObjectOf<EEComplexUnit>(inB), (const float(*)[3])&(*ObjectOf<GE3DPoint>((uint64_t)ioArgs->i[7])).mX, (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1], true, NULL) == 0;
     // the explore goal's
     case EE_UNITS_GOAL_HOST_X_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh.GetIsSpaceMap();
     case EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT: return Handle(static_cast<EEAIArea*>(static_cast<EEAIContinent*>(gContinentManager.GetRandomContinent(kContinentCategoryNone, gPhysics->mRandom))));
@@ -438,8 +438,8 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
         });
         return 0;
     }
-    case EE_UNITS_UH_NODE_CALAMITY_CLASS: return EEObj(EECalamityManager::GetInstance()->GetCalamityClass((EECalamityEnum)UhObject<EETechTreeNode>(inB)->mData->mCalamity));
-    case EE_UNITS_UH_CAN_CAST_AT: return (int64_t)UhObject<EECalamityClass>(inB)->CanCastAt(ComplexOf(UhID(inA)), sUhPoint, (unsigned long)(int32_t)inC, (unsigned long)(int32_t)(inC >> 32), true, (uint32_t)inD != 0xffffffffu ? UnitOf((uint32_t)inD) : NULL);
+    case EE_UNITS_UH_NODE_CALAMITY_CLASS: return EEObj(((EECalamityClass*)ee_gamecpp_calamity_class_of(EECalamityManager::GetInstance(), (EECalamityEnum)UhObject<EETechTreeNode>(inB)->mData->mCalamity)));
+    case EE_UNITS_UH_CAN_CAST_AT: return (int64_t)ee_gamecpp_calamity_class_can_cast(UhObject<EECalamityClass>(inB), ComplexOf(UhID(inA)), (const float(*)[3])&(sUhPoint).mX, (unsigned long)(int32_t)inC, (unsigned long)(int32_t)(inC >> 32), true, (uint32_t)inD != 0xffffffffu ? UnitOf((uint32_t)inD) : NULL);
     case EE_UNITS_UH_RESET_POINT: sUhPoint = GE3DPoint(); return 0;
     case EE_UNITS_UH_TILE_DOPPELGANGERS: return (int64_t)UhObject<EETile>(inB)->GetNumDoppelgangers();
     case EE_UNITS_UH_TILE_DOPPELGANGER_UNIT: return EEObj(UhObject<EETile>(inB)->mDoppelgangers[(size_t)inC]->mUnit);

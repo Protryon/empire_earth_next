@@ -11,8 +11,8 @@
 //! its sweep (a group path found at once hands a unit `SetGoal(goal, true)`, whose keep-current branch reads
 //! `mCommand->mType`); its golden is not recorded.
 //!
-//! The units are chosen and the records written over the views; the C++ host (EEPhysicsSweep.cpp
-//! `ee_units_sweep_host`) makes the groups and the goals and answers the members' calls, one call each; the spreads,
+//! The units are chosen and the records written over the views; the host (sweep_game.rs, game core round 26: was
+//! EEPhysicsSweep.cpp's) makes the groups and the goals and answers the members' calls, one call each; the spreads,
 //! keeps and reserved tests are the group's Rust bodies (ag_host.rs).
 
 use crate::app::capture_record;

@@ -721,7 +721,7 @@ extern "C" void ee_screenscpp_uh_combo_selection(uintptr_t inForm, unsigned long
 { UH_OBJECTS(inForm)->GetCurrentSelection(*inSelection); }
 extern "C" int32_t ee_screenscpp_uh_control_value() { return (int32_t)EEKey(kKeyControl)->GetValue(); }
 extern "C" void ee_screenscpp_uh_send_place(int32_t inUnitType, float inX, float inY, int32_t inFlag)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageHackANewUnit, {(long)inUnitType, GE2DPoint(inX, inY), (unsigned char)inFlag}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageHackANewUnit, {(long)inUnitType, GE2DPoint(inX, inY), (unsigned char)inFlag}), kSlotNone); }
 extern "C" bool ee_screenscpp_uh_point(float inX, float inY)
 { return EEPointUnitOrTile(GE2DPoint(inX, inY), EEScratch<EETile*>(kScratchShimTile), EEScratch<GE3DPoint>(kScratchUHPoint), true); }
 extern "C" float ee_screenscpp_uh_point_x() { return EEScratch<GE3DPoint>(kScratchUHPoint).GetX(); }
@@ -735,7 +735,7 @@ extern "C" bool ee_screenscpp_uh_player_skipped(int32_t inPlayer)
 { return gWorld.mPlayers[inPlayer] == NULL || gWorld.mPlayers[inPlayer] == gWorld.GetCurrentPlayer(); }
 extern "C" int32_t ee_screenscpp_uh_local_player() { return (int32_t)gWorld.GetCurrentPlayer()->mPlayerID; }
 extern "C" void ee_screenscpp_uh_send_load(int32_t inUnitType)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageLoadUnitData, {inUnitType, true}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageLoadUnitData, {inUnitType, true}), kSlotNone); }
 
 EEUIFMGUnitHack::EEUIFMGUnitHack(EEUIFMainGame* inForm)
     : EeScreensUnitHackFields{inForm, ee_screens_unit_hack_new(inForm)} {}
@@ -1031,7 +1031,7 @@ extern "C" void ee_screenscpp_mf_chat_log_error(uintptr_t inRec)
 extern "C" int64_t ee_screenscpp_mf_selected_count()
 { return (int64_t)ee_units_group_len(gWorld.GetCurrentPlayer()->mSelectedGroup); }
 extern "C" void ee_screenscpp_mf_calamity_load(uintptr_t inRec, int64_t inCalamity)
-{ R(inRec)->mCalamity = USingleton<EECalamityManager>::GetInstance()->GetCalamityClass((EECalamityEnum)inCalamity); }
+{ R(inRec)->mCalamity = ((EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), (EECalamityEnum)inCalamity)); }
 extern "C" void ee_screenscpp_mf_calamity_cast(uintptr_t inRec)
 { static_cast<EEACalamity*>(MF(inRec)->mCalamity)->Cast(MF(inRec)->GetMouseLocation()); }
 extern "C" void ee_screenscpp_mf_master_volume() { gSoundManager->SetMasterVolume(gMasterVolume); }
@@ -1064,21 +1064,20 @@ extern "C" bool ee_screenscpp_md_can_be_attacked(uintptr_t inRec)
 { return static_cast<EEUnit*>(R(inRec)->mPicked)->GetUnitClass()->CanBeAttacked(); }
 extern "C" bool ee_screenscpp_md_in_wonder_set(uintptr_t inRec)
 { return gUnitSetManager.Contains(static_cast<EEUnit*>(R(inRec)->mPicked)->mComplexUnit->GetUnitClass()->GetUnitType(), static_cast<EEComplexUnit*>(R(inRec)->mFirst)->mStats->mWonderUnitSet); }
-extern "C" float ee_screenscpp_md_damage(int64_t inA, int64_t inB) { return EEDamageFactor((long)inA, (long)inB); }
 extern "C" void ee_screenscpp_md_in_range_set(bool inValue) { EEScratch<bool>(kScratchMFInRange) = inValue; }
 extern "C" bool ee_screenscpp_md_can_convert(uintptr_t inRec, int64_t inUnit)
 { return ee_units_ucp_can_convert(static_cast<EEComplexUnit*>(ee_units_group_unit(gWorld.GetCurrentPlayer()->mSelectedGroup, (unsigned long)inUnit)), static_cast<EEUnit*>(R(inRec)->mPicked)->GetComplexUnit(), &(EEScratch<bool>(kScratchMFInRange))); }
 extern "C" bool ee_screenscpp_md_in_range() { return EEScratch<bool>(kScratchMFInRange); }
 extern "C" void ee_screenscpp_md_send_load_garrison(uintptr_t inRec)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageLoadGarrison, {static_cast<EEUnit*>(R(inRec)->mPicked)->GetUnitID(), static_cast<EEComplexUnit*>(R(inRec)->mFirst)->mComplexUnit->mUnitID, 0}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageLoadGarrison, {static_cast<EEUnit*>(R(inRec)->mPicked)->GetUnitID(), static_cast<EEComplexUnit*>(R(inRec)->mFirst)->mComplexUnit->mUnitID, 0}), kSlotNone); }
 extern "C" void ee_screenscpp_md_send_unload(uintptr_t inRec, int64_t inX, int64_t inY)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageUnloadTransport, {static_cast<EEComplexUnit*>(R(inRec)->mFirst)->GetComplexUnit()->GetUnitID(), (long)inX, (long)inY}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageUnloadTransport, {static_cast<EEComplexUnit*>(R(inRec)->mFirst)->GetComplexUnit()->GetUnitID(), (long)inX, (long)inY}), kSlotNone); }
 extern "C" void ee_screenscpp_md_send_heal(uintptr_t inRec)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageHealUnit, {static_cast<EEUnit*>(R(inRec)->mPicked)->mComplexUnit->mUnitID}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageHealUnit, {static_cast<EEUnit*>(R(inRec)->mPicked)->mComplexUnit->mUnitID}), kSlotNone); }
 extern "C" void ee_screenscpp_md_send_convert(uintptr_t inRec, bool inShielded)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageAttackUnit, {static_cast<EEUnit*>(R(inRec)->mPicked)->mComplexUnit->mUnitID, inShielded, true}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageAttackUnit, {static_cast<EEUnit*>(R(inRec)->mPicked)->mComplexUnit->mUnitID, inShielded, true}), kSlotNone); }
 extern "C" void ee_screenscpp_md_send_rally(uintptr_t inRec, float inX, float inY, int64_t inKind, int64_t inFlag)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageSetRallyGoal, {GE2DPoint(inX, inY), (long)inKind, static_cast<EEComplexUnit*>(R(inRec)->mFirst)->mComplexUnit->GetUnitID(), (unsigned char)inFlag}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageSetRallyGoal, {GE2DPoint(inX, inY), (long)inKind, static_cast<EEComplexUnit*>(R(inRec)->mFirst)->mComplexUnit->GetUnitID(), (unsigned char)inFlag}), kSlotNone); }
 extern "C" void ee_screenscpp_md_order_at_none(float inX, float inY) { const GE2DPoint thePoint(inX, inY); ee_gamecpp_order_at_cursor(&thePoint, NULL); }
 extern "C" void ee_screenscpp_md_order_at_picked(uintptr_t inRec, float inX, float inY)
 { const GE2DPoint thePoint(inX, inY); ee_gamecpp_order_at_cursor(&thePoint, static_cast<EEUnit*>(R(inRec)->mPicked)); }
@@ -1446,7 +1445,7 @@ extern "C" void ee_screenscpp_sbm_base_tabbed_from(uintptr_t inButton) { SBM(inB
 // EEUIEndCinematicModeEvent's body (cpp_events.rs): ends the cinematic at its saved end time (EEMEndCinematic takes the
 // end time as a float)
 extern "C" void ee_screenscpp_ev_end_cinematic()
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageEndCinematic, {gWorld.mSavedGameSpeed}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageEndCinematic, {gWorld.mSavedGameSpeed}), kSlotNone); }
 
 // ---- the one-statement shims of ee_screens status_button_calls.rs (UI lane round 8): each one call, no logic
 #define SBR(x) reinterpret_cast<EEUIFMGFormCall*>(x)
@@ -1471,11 +1470,11 @@ extern "C" int64_t ee_screenscpp_sbt_first_category(uintptr_t inRec)
 extern "C" int64_t ee_screenscpp_sbt_first_type(uintptr_t inRec)
 { return static_cast<EEComplexUnit*>(SBR(inRec)->mFirst)->GetUnitClass()->mUnitType; }
 extern "C" void ee_screenscpp_sbt_send_unload(uintptr_t inRec)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageUnloadTransport, {static_cast<EEComplexUnit*>(SBR(inRec)->mFirst)->mUnitID, static_cast<EEComplexUnit*>(SBR(inRec)->mFirst)->GetTileX(), static_cast<EEComplexUnit*>(SBR(inRec)->mFirst)->GetTileY()}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageUnloadTransport, {static_cast<EEComplexUnit*>(SBR(inRec)->mFirst)->mUnitID, static_cast<EEComplexUnit*>(SBR(inRec)->mFirst)->GetTileX(), static_cast<EEComplexUnit*>(SBR(inRec)->mFirst)->GetTileY()}), kSlotNone); }
 extern "C" void ee_screenscpp_sbt_send_research(uintptr_t inRec, bool inShift)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageResearchTechnology, {SBRB(inRec)->mUnitID, SBRB(inRec)->mTechnology, inShift}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageResearchTechnology, {SBRB(inRec)->mUnitID, SBRB(inRec)->mTechnology, inShift}), kSlotNone); }
 extern "C" void ee_screenscpp_sbt_send_remove(uintptr_t inRec, bool inShift)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageRemoveTechnology, {SBRB(inRec)->mUnitID, SBRB(inRec)->mTechnology, false, inShift}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageRemoveTechnology, {SBRB(inRec)->mUnitID, SBRB(inRec)->mTechnology, false, inShift}), kSlotNone); }
 extern "C" void ee_screenscpp_sbt_start_patrol(uintptr_t inRec) { SBRF(inRec)->StartPatrol(); }
 extern "C" void ee_screenscpp_sbt_start_flare(uintptr_t inRec) { SBRF(inRec)->StartFlare(); }
 extern "C" void ee_screenscpp_sbt_build_unit(uintptr_t inRec)
@@ -1494,9 +1493,9 @@ extern "C" uintptr_t ee_screenscpp_sbt_node(uintptr_t inRec)
 extern "C" bool ee_screenscpp_sbt_node_contains(uintptr_t inNode, int64_t inUnit)
 { return SBN(inNode)->Contains(inUnit); }
 extern "C" uintptr_t ee_screenscpp_sbt_node_calamity_class(uintptr_t inNode)
-{ return (uintptr_t)USingleton<EECalamityManager>::GetInstance()->GetCalamityClass((EECalamityEnum)SBN(inNode)->mData->mCalamity); }
+{ return (uintptr_t)((EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), (EECalamityEnum)SBN(inNode)->mData->mCalamity)); }
 extern "C" uintptr_t ee_screenscpp_sbt_calamity_class(int64_t inCalamity)
-{ return (uintptr_t)USingleton<EECalamityManager>::GetInstance()->GetCalamityClass((EECalamityEnum)inCalamity); }
+{ return (uintptr_t)((EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), (EECalamityEnum)inCalamity)); }
 extern "C" int64_t ee_screenscpp_sbt_calamity_cost(uintptr_t inCalamity)
 { return reinterpret_cast<EECalamityClass*>(inCalamity)->GetCost(); }
 extern "C" uintptr_t ee_screenscpp_sbt_class(int64_t inIndex) { return (uintptr_t)gUnitClassTable[inIndex]; }
@@ -1707,7 +1706,7 @@ extern "C" void ee_screenscpp_lobby_player_set_local(uint32_t inSlot, bool inVal
 extern "C" void ee_screenscpp_lobby_player_set_ready(uint32_t inSlot, bool inValue)
 { gWorld.GetLobbyOptions().mPlayers[inSlot].mIsReady = inValue; }
 extern "C" void ee_screenscpp_comms_start_loading()
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageStartLoading, {1, TMGetTime()}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageStartLoading, {1, TMGetTime()}), kSlotNone); }
 extern "C" void ee_screenscpp_um_key_load(uint32_t inKey) { gISKeyboard->GetEntity(kUMKeys[inKey], EEScratch<ISEntity*>(kScratchUMKey)); }
 extern "C" bool ee_screenscpp_um_key_just_pressed() { return EEScratch<ISEntity*>(kScratchUMKey)->JustPressed(); }
 extern "C" uintptr_t ee_screenscpp_um_new_cancel(uintptr_t inForm)
@@ -1911,7 +1910,7 @@ extern "C" void ee_screenscpp_mm_post_action(uintptr_t inMap) { gUserInterface->
 extern "C" bool ee_screenscpp_mm_tile_exists(int64_t inX, int64_t inY)
 { return ::gWorld.mMap->GetTileAtLocation(U2DPoint<long>((long)inX, (long)inY)) != NULL; }
 extern "C" void ee_screenscpp_mm_send_flare(int64_t inX, int64_t inY)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageSendFlare, {(long)inX, (long)inY}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageSendFlare, {(long)inX, (long)inY}), kSlotNone); }
 extern "C" void ee_screenscpp_mm_release(EEUIMiniMap* inMap) { inMap->ReleaseCapturedMouse(); }
 extern "C" void ee_screenscpp_mm_form_ui_state_clear(uintptr_t inMap)
 { static_cast<EEUIFMainGame*>(MM(inMap)->GetForm())->SetUIState(0); }
@@ -2261,7 +2260,7 @@ extern "C" bool ee_screenscpp_ib_goals_empty(uintptr_t inUnit) { return IB_CU(in
 extern "C" bool ee_screenscpp_ib_goal_front_none(uintptr_t inUnit)
 { return IB_CU(inUnit)->mGoalQueues[1].GetFront() == NULL; }
 extern "C" uintptr_t ee_screenscpp_ib_select_these(uintptr_t inIds, uint64_t inCount)
-{ return (uintptr_t) new EEMRecord(kMessageSelectTheseUnits, {std::vector<long>((const int32_t*)inIds, (const int32_t*)inIds + inCount)}); }
+{ return (uintptr_t) EENewMRecord(kMessageSelectTheseUnits, {std::vector<long>((const int32_t*)inIds, (const int32_t*)inIds + inCount)}); }
 extern "C" void ee_screenscpp_ib_send(uintptr_t inMessage)
 { gCommunications->ProcessLocalUserInput((NEMessage*)inMessage, kSlotNone); }
 extern "C" void ee_screenscpp_ib_sound(uintptr_t inP, uint32_t inSlot)
@@ -2392,13 +2391,13 @@ extern "C" uint32_t ee_screenscpp_group_count(uintptr_t inGroup)
 extern "C" uintptr_t ee_screenscpp_group_first_unit(uintptr_t inGroup)
 { return (uintptr_t)static_cast<EEComplexUnit*>(ee_units_group_unit(reinterpret_cast<EEGroup*>(inGroup), 0)); }
 extern "C" void ee_screenscpp_send_saved_group_select(uint32_t inGroup, bool inAdd)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageSavedGroupSelect, {(unsigned long)inGroup, inAdd}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageSavedGroupSelect, {(unsigned long)inGroup, inAdd}), kSlotNone); }
 extern "C" void ee_screenscpp_send_saved_group_add_selection(uint32_t inGroup)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageSavedGroupAddSelection, {(unsigned long)inGroup}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageSavedGroupAddSelection, {(unsigned long)inGroup}), kSlotNone); }
 extern "C" void ee_screenscpp_send_saved_group_create(uint32_t inGroup)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageSavedGroupCreate, {(unsigned long)inGroup}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageSavedGroupCreate, {(unsigned long)inGroup}), kSlotNone); }
 extern "C" void ee_screenscpp_send_saved_group_clear(uint32_t inGroup)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageSavedGroupClear, {(unsigned long)inGroup}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageSavedGroupClear, {(unsigned long)inGroup}), kSlotNone); }
 extern "C" void ee_screenscpp_button_set_face(uintptr_t inButton, uintptr_t inBitmap, uintptr_t inControl)
 { ee_gamecpp_db_button_bitmap(reinterpret_cast<EEButtonObject*>(inButton), true, reinterpret_cast<GEBitmap*>(inBitmap), &(C(inControl)->GetRectangle()), gScreenIndex); }
 extern "C" float ee_screenscpp_button_cell_u(uintptr_t inButton)

@@ -8,6 +8,7 @@
 #define EE_EEMEDIA_H
 
 #include <stdint.h>
+#include <vector>
 #include "rust/game/preload_media.h"   // ee_media_load, EE_MEDIA_KIND_*
 
 class EEMedia {
@@ -23,5 +24,9 @@ public:
 
     uintptr_t mMediaKind;                   // +0x00 (EE_MEDIA_KIND_*)
 };
+
+// 0x4e8448: the media table (EEDataPreLoading.cpp)
+extern std::vector<EEMedia*> gMediaTable;
+inline EEMedia* EEMedia::Get(unsigned long inIndex) { return inIndex < gMediaTable.size() ? gMediaTable[inIndex] : nullptr; }
 
 #endif

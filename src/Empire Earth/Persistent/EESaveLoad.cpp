@@ -213,7 +213,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PchPush: PCH->mCalamities->push_back((EECalamity*)a[0]);
         break;
-    case O::PchContagionLoad: return PCH->mContagionManager->Load((unsigned long)a[0], (unsigned long)a[1], CAFILE);
+    case O::PchContagionLoad: return ee_contagion_manager_load((PCH->mContagionManager)->mRust, (uint64_t)(uintptr_t)&(CAFILE), (unsigned long)a[0], (unsigned long)a[1], EESaveHasContagionCounter((unsigned long)a[0], (unsigned long)a[1]));
     case O::PchCount: return (int64_t)PCH->mCalamities->size();
     case O::PchAt: return P64((*PCH->mCalamities)[a[0]]);
     case O::PchDeleteAt: ee_gamecpp_calamity_delete(std::exchange((*PCH->mCalamities)[a[0]], nullptr));   // (Rust-made)
@@ -223,7 +223,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PchVerifyClassIndex: ESVerify(__FILE__, 349, "EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)");   // the original assert text
         break;
-    case O::PchContagionSave: return gWorld.GetContagionManager()->Save((unsigned long)a[0], (unsigned long)a[1], CAFILE);
+    case O::PchContagionSave: return ee_contagion_manager_save((gWorld.GetContagionManager())->mRust, (uint64_t)(uintptr_t)&(CAFILE), EESaveHasContagionCounter((unsigned long)a[0], (unsigned long)a[1]));
     // (EECore9OpC) The save and load bodies' C++ calls and members (EEGraphics.cpp's chain: EECore9OpB's default): one statement each
     case O::PvAfterLoad: EEAfterLoad([inRun = (void (*)(uintptr_t))a[0], inData = (uintptr_t)a[1]]() { inRun(inData); });
         break;

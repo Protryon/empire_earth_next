@@ -163,7 +163,7 @@ extern "C" fn opacity_own(_: *mut c_void, complex: u64, translucent: bool, opaci
     h(O::RrOpacityOwn, complex as P, &[translucent as i64, opacity as usize as i64]) != 0
 }
 extern "C" fn opacity_land_building(_: *mut c_void, class: u64) -> bool {
-    h(O::UcIsLandBuilding, class as P, &[]) != 0
+    crate::gamecpp::gameops_direct::uc_is_land_building(class as P, &[], &[]) != 0
 }
 extern "C" fn opacity_model_center(_: *mut c_void, unit: u64, index: c_ulong) -> Ge3DPoint {
     let mut c = Ge3DPoint::default();

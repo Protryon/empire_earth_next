@@ -207,7 +207,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_UI_UPDATE_JIT: gUserInterface->UpdateJITManufacturing(); return 0;
     // SetBuilt's (inA the part)
     case EE_UNITS_CU_PART_REPLANT:
-        gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageReplantFarms, {theOther->mUnitID}), kSlotNone);
+        gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageReplantFarms, {theOther->mUnitID}), kSlotNone);
         return 0;
     case EE_UNITS_CU_PART_LOAD_BUTTONS: theOther->mPlayer->LoadUnitClassButtons(theOther->mUnitClass->GetUnitType()); return 0;
     // SetAnimation's (inA the model)
@@ -395,14 +395,6 @@ void EEComplexUnit::Init(EEUnitClass* inClass, const GETransformation& inPlaceme
 
 
 
-// EEComplexUnit::Step (out of line from ee/EEUnit.h): EEPhysics::UpdateUnits calls it for each unit of gWorld's +0xadc
-// deque (provisional name)
-void EEComplexUnit::Step()
-{
-    if (!this->mIsDisabled)
-        ee_units_cu_ai_step(this);
-    ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE, this->mUnitClass, this, 0, 0, 0, 0.0f);
-}
 
 // ---- was EEUnit.cpp (folded, units round 17):
 // C:\EEX\Empire Earth\Units\EEUnit.cpp (file name inferred: no __FILE__; the keys "EEUnit-HitPoints"/"EEUnit-Data").
@@ -621,7 +613,7 @@ extern "C" uint64_t ee_units_cgq_host(int32_t inCode, bool inRead, uint64_t inUn
     }
     switch (inCode) {
     case EE_COMBAT_W_CAN_ATTACK_CLASS: return theComplex->CanAttackClass(theOther->GetUnitClass());
-    case EE_COMBAT_W_DI_ATTACK_FACTOR: return UFloatBits(gToHitTable.GetAttackFactor((long)(*ioArgs)[0], theOther->mUnitClass, theComplex->mPlayer->GetPlayerID(), theOther->mPlayer->GetPlayerID()));
+    case EE_COMBAT_W_DI_ATTACK_FACTOR: return UFloatBits(ee_combat_attack_factor_of((long)(*ioArgs)[0], (uint64_t)(uintptr_t)theOther->mUnitClass, theComplex->mPlayer->GetPlayerID(), theOther->mPlayer->GetPlayerID()));
     case EE_COMBAT_W_HC_UPGRADE: return (uint64_t)(uintptr_t)theComplex->mPlayer->GetUpgrade(((EEUnitClass*)(uintptr_t)(*ioArgs)[0])->mUnitType);
     case EE_COMBAT_W_TS_TILE_AT_LOCATION: return (uint64_t)(uintptr_t)::gWorld.mMap->GetTileAtLocation(EETileLocation((long)(*ioArgs)[0], (long)(*ioArgs)[1]));
     case EE_COMBAT_W_TS_TILE: return (uint64_t)(uintptr_t)::gWorld.mMap->GetTile((unsigned long)(*ioArgs)[0], (unsigned long)(*ioArgs)[1]);
@@ -654,7 +646,7 @@ bool EEComplexUnit::CanAttackClass(EEUnitClass* inClass)
     long theTarget;
     unsigned long theAttacker;
     return this->mStats->mAttack > 0.0f && (theTarget = this->mUnitClass->mAmmoType, theAttacker = inClass->mFamily, inClass->CanBeAttacked())
-           && EEDamageFactor(theAttacker, theTarget) > 0.0f;
+           && ee_combat_damage_factor((int32_t)theAttacker, (int32_t)theTarget) > 0.0f;
 }
 
 // ---- was RTSUnit.cpp (RTSUnit folded into EEUnit, units round 19): C:\EEX\RTS Engine\Units\RTSUnit.cpp (__FILE__

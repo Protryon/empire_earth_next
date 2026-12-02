@@ -15,6 +15,7 @@ use std::cell::Cell;
 use std::ffi::{c_char, c_long, c_ulong, c_void, CStr, CString};
 
 use ee_base::math::types::GeRectangle;
+use ee_data::db_tables::{animals, cliff_terrains, terrain_colors, terrains};
 use ee_data::media::{self, EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 use ee_data::tables::{
     ee_data_animal_from_record, ee_data_animal_record_size, ee_data_button_cell, ee_data_button_cell_offset,
@@ -59,7 +60,7 @@ pub(super) fn read_records(
 ) -> i64 {
     let mut record = vec![0u8; size];
     let mut count: c_ulong = 0;
-    h(O::FileOpenRead, file, &[]);
+    crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
     let mut result = Pf(file).read_ulong(&mut count);
     if result == DB_OK && begin(count) {
         for i in 0..count {
@@ -72,7 +73,7 @@ pub(super) fn read_records(
             }
         }
     }
-    h(O::FileClose, file, &[]);
+    crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result
 }
 
@@ -148,6 +149,56 @@ fn use_count(usage: *mut EeDataMediaUse) -> c_ulong {
 
 // ---- the terrains
 
+/// `EETerrainTable::Get`: the loaded terrain at an index (`(unsigned long)` of it), 0 past the table or for a negative
+/// id.
+pub(super) fn terrain_get(i: c_long) -> P {
+    let t = terrains().at(i as c_ulong as usize) as P;
+    if t != 0 && terrain_fields(t).mID >= 0 {
+        t
+    } else {
+        0
+    }
+}
+
+/// The terrain colours' count (`EETerrainColorTable::GetCount`).
+pub(super) fn terrain_color_count() -> c_ulong {
+    terrain_colors().len() as c_ulong
+}
+
+/// `EETerrainColorTable::Get(i) != NULL`.
+pub(super) fn terrain_color_exists(i: c_ulong) -> bool {
+    !terrain_colors().at(i as usize).is_null()
+}
+
+/// The terrains' count (`EETerrainTable::GetNumTables`).
+pub(super) fn terrains_len() -> c_ulong {
+    terrains().len() as c_ulong
+}
+
+/// `gDefaultTerrain`, as the host's 64-bit answer.
+pub(super) fn default_terrain() -> i64 {
+    // SAFETY: a read of the global (the database's load writes it)
+    unsafe { super::globals::gDefaultTerrain as i64 }
+}
+
+/// `gFirstCliffTerrain`.
+pub(super) fn first_cliff_terrain() -> c_long {
+    // SAFETY: as default_terrain
+    unsafe { super::globals::gFirstCliffTerrain }
+}
+
+/// The cliff terrains' count (`EETerrainTable::GetNumCliffTerrains`).
+pub(super) fn cliff_count() -> c_ulong {
+    cliff_terrains().len() as c_ulong
+}
+
+/// A cliff terrain's record (`sCliffTable[i]`; None for an empty row or past the table).
+pub(super) fn cliff_fields(i: c_ulong) -> Option<EeDataCliffTerrainFields> {
+    let c = cliff_terrains().at(i as usize);
+    // SAFETY: a listed cliff terrain's record (EECliffTerrainTable's base at offset 0)
+    (!c.is_null()).then(|| unsafe { *(c as *const EeDataCliffTerrainFields) })
+}
+
 fn terrain_fields(t: P) -> EeDataTerrainFields {
     // SAFETY: the terrain's record (EETerrainTable's base), copied out
     unsafe { *rec::<EeDataTerrainFields>(O::DtTerrainFields, t) }
@@ -172,7 +223,7 @@ fn texture_at(array: *mut P, i: c_long) -> P {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> c_long {
     let file = file as P;
-    let default = hp(O::DtDefaultTerrain, 0, &[]) as *mut c_long;
+    let default = std::ptr::addr_of_mut!(super::globals::gDefaultTerrain);
     // SAFETY: gDefaultTerrain's address
     unsafe { *default = -1 };
     let base = Cell::new(0 as c_long);
@@ -181,7 +232,7 @@ pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> c_long {
         file,
         ee_data_terrain_record_size(),
         &mut |count| {
-            h(O::DtTerrainResize, 0, &[count as i64]);
+            terrains().resize(count as usize);
             true
         },
         &mut |_| {
@@ -214,7 +265,7 @@ pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> c_long {
                 // SAFETY: as above
                 unsafe { *default = fields.mID };
             }
-            h(O::DtTerrainSet, 0, &[i as i64, t as i64]);
+            terrains().set(i as usize, t as *mut c_void);
             base.set(base.get().wrapping_add(fields.mNumTextures));
         },
         false,
@@ -226,9 +277,9 @@ pub extern "C" fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> c_long {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_terrain_unload() {
     let mut j: c_ulong = 0;
-    let count = h(O::MpTerrainCount, 0, &[]) as c_ulong;
+    let count = terrains().len() as c_ulong;
     for i in 0..count {
-        let t = hp(O::DtTerrainAt, 0, &[i as i64]);
+        let t = terrains().at(i as usize) as P;
         if t == 0 {
             continue;
         }
@@ -244,7 +295,7 @@ pub extern "C" fn ee_gamecpp_db_terrain_unload() {
         j = 0;
         h(O::DtTerrainDelete, t, &[]);
     }
-    h(O::DtTerrainResize, 0, &[0]);
+    terrains().resize(0);
 }
 
 /// EETerrainTable::DumpAllLoadedMedia: each referenced terrain and each with a list-box preview.
@@ -252,9 +303,9 @@ pub extern "C" fn ee_gamecpp_db_terrain_unload() {
 pub extern "C" fn ee_gamecpp_db_terrain_dump(file: *mut c_void) {
     let file = file as P;
     print(file, b"\n\n**********Terrain Table*********\n\n");
-    let count = h(O::MpTerrainCount, 0, &[]) as c_ulong;
+    let count = terrains().len() as c_ulong;
     for i in 0..count {
-        let t = hp(O::MpTerrainGet, 0, &[i as i64]);
+        let t = terrain_get(i as c_long);
         if t == 0 {
             continue;
         }
@@ -393,9 +444,9 @@ pub extern "C" fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
 /// loaded or released, and its first unit class's button referenced or dereferenced.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_terrain_previews(load: bool) {
-    let count = h(O::MpTerrainCount, 0, &[]) as c_ulong;
+    let count = terrains().len() as c_ulong;
     for i in 0..count {
-        let t = hp(O::MpTerrainGet, 0, &[i as i64]);
+        let t = terrain_get(i as c_long);
         if t == 0 {
             continue;
         }
@@ -426,13 +477,13 @@ pub extern "C" fn ee_gamecpp_db_terrain_previews(load: bool) {
 /// EECliffTerrainTable::Load: the cliff terrains (NULL for a row with a negative index); the first one noted.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> c_long {
-    let first = hp(O::DtFirstCliffTerrain, 0, &[]) as *mut c_long;
+    let first = std::ptr::addr_of_mut!(super::globals::gFirstCliffTerrain);
     let mut found = false;
     read_records(
         file as P,
         ee_data_cliff_terrain_record_size(),
         &mut |count| {
-            h(O::DtCliffResize, 0, &[count as i64]);
+            cliff_terrains().resize(count as usize);
             true
         },
         &mut |_| {},
@@ -457,7 +508,7 @@ pub extern "C" fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> c_long {
                 h(O::DtCliffDelete, cliff, &[]);
                 cliff = 0;
             }
-            h(O::DtCliffSet, 0, &[i as i64, cliff as i64]);
+            cliff_terrains().set(i as usize, cliff as *mut c_void);
         },
         false,
     ) as c_long
@@ -466,11 +517,11 @@ pub extern "C" fn ee_gamecpp_db_cliff_load(file: *mut c_void) -> c_long {
 /// EECliffTerrainTable::Unload: every cliff terrain destroyed, the table emptied; 0.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_cliff_unload() -> c_long {
-    let count = h(O::DtCliffCount, 0, &[]) as c_ulong;
+    let count = cliff_terrains().len() as c_ulong;
     for i in 0..count {
-        h(O::DtCliffDelete, hp(O::DtCliffAt, 0, &[i as i64]), &[]);
+        h(O::DtCliffDelete, cliff_terrains().at(i as usize) as P, &[]);
     }
-    h(O::DtCliffClear, 0, &[]);
+    cliff_terrains().resize(0);
     0
 }
 
@@ -746,14 +797,14 @@ pub extern "C" fn ee_gamecpp_db_animal_free(animal: *mut c_void, with_media: boo
 /// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one's media and up to three sounds loaded.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_animal_load(file: *mut c_void) -> c_long {
-    if h(O::DanCount, 0, &[]) > 0 {
+    if !animals().is_empty() {
         ee_gamecpp_db_animal_unload();
     }
     read_records(
         file as P,
         ee_data_animal_record_size(),
         &mut |count| {
-            h(O::DanResize, 0, &[count as i64]);
+            animals().resize(count as usize);
             true
         },
         &mut |_| {},
@@ -762,7 +813,7 @@ pub extern "C" fn ee_gamecpp_db_animal_load(file: *mut c_void) -> c_long {
             let mut m = EeDataAnimalMedia::default();
             // SAFETY: a whole record; the animal's record and the media are live
             unsafe { ee_data_animal_from_record(record, rec::<EeDataAnimalFields>(O::DanFields, a), &mut m) };
-            h(O::DanSet, 0, &[i as i64, a as i64]);
+            animals().set(i as usize, a as *mut c_void);
             if m.media >= 0 {
                 let media = hp(O::DanMediaGet, 0, &[m.media as i64]);
                 set(slot(O::DanMedia, a), media);
@@ -790,11 +841,11 @@ pub extern "C" fn ee_gamecpp_db_animal_load(file: *mut c_void) -> c_long {
 /// EEAnimal::Unload: every animal type destroyed (last first), the table emptied.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_animal_unload() {
-    let count = h(O::DanCount, 0, &[]) as c_long;
+    let count = animals().len() as c_long;
     for i in (0..count).rev() {
-        h(O::DanDelete, hp(O::DanAt, 0, &[i as i64]), &[]);
+        h(O::DanDelete, animals().at(i as usize) as P, &[]);
     }
-    h(O::DanClear, 0, &[]);
+    animals().resize(0);
 }
 
 // ---- the terrain colours
@@ -861,7 +912,7 @@ pub extern "C" fn ee_gamecpp_db_colors_load() -> c_long {
     let row_length = h(O::DcBytesPerRow, surface, &[]) as c_ulong / 4;
     if result == DB_OK {
         let count = (h(O::DcWidth, surface, &[]) as c_ulong).wrapping_mul(h(O::DcHeight, surface, &[]) as c_ulong);
-        h(O::DcResize, 0, &[count as i64]);
+        terrain_colors().resize(count as usize);
         for i in 0..count {
             let color = hp(O::DcNew, 0, &[]);
             // SAFETY: a pixel of the locked 16-wide surface
@@ -870,7 +921,7 @@ pub extern "C" fn ee_gamecpp_db_colors_load() -> c_long {
             let green = ee_ge_unpack_green(DC_A8R8G8B8, pixel) as f32 * DC_COLOR_SCALE;
             let blue = ee_ge_unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE;
             hf(O::DcSetColor, color, &[], &[red, green, blue]);
-            h(O::DcSet, 0, &[i as i64, color as i64]);
+            terrain_colors().set(i as usize, color as *mut c_void);
         }
     }
     h(O::FxSurfaceUnlock, surface, &[]);
@@ -881,11 +932,11 @@ pub extern "C" fn ee_gamecpp_db_colors_load() -> c_long {
 /// EETerrainColorTable::Unload: every colour destroyed, the table emptied.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_db_colors_unload() {
-    let count = h(O::DcCount, 0, &[]) as c_ulong;
+    let count = terrain_colors().len() as c_ulong;
     for i in 0..count {
-        h(O::DcDelete, hp(O::DcAt, 0, &[i as i64]), &[]);
+        h(O::DcDelete, terrain_colors().at(i as usize) as P, &[]);
     }
-    h(O::DcResize, 0, &[0]);
+    terrain_colors().resize(0);
 }
 
 #[cfg(test)]

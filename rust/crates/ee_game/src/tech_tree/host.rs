@@ -299,7 +299,7 @@ fn effect(node: P, i: i32) -> ee_sim::scenario::event::EeScenarioEvEffect {
 pub extern "C" fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void) -> c_long {
     let (tree, file) = (tree as P, file as P);
     let mut result = TK_OK;
-    h(O::FileOpenRead, file, &[]);
+    crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
     let mut length: std::ffi::c_ulong = 0;
     h(O::DxLength, file, &[ptr(&mut length)]);
     let mut position: c_long = 0;
@@ -325,7 +325,7 @@ pub extern "C" fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void
         (*t).mIsLoaded = false;
         (*t).mEndEpoch = (count - 1) as c_long;
     }
-    h(O::FileClose, file, &[]);
+    crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result as c_long
 }
 
@@ -540,7 +540,8 @@ pub extern "C" fn ee_gamecpp_tech_epoch_get_cost(
 pub extern "C" fn ee_gamecpp_tech_cost_string(node: *mut c_void, unit_class: c_long, scale: f32, out: *mut c_void) {
     let node = node as P;
     // SAFETY: the world's bool member
-    let carbon = crate::gamecpp::records::world(hp(O::WorldAddr, 0, &[])).mUsingCarbon;
+    let carbon =
+        crate::gamecpp::records::world(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize).mUsingCarbon;
     let mut cost =
         |r: i32, s: f32| ob::ee_gamecpp_tech_obj_cost(node as *mut c_void, r as c_long, unit_class, s) as i32;
     let mut text = cost_string(&mut cost, scale, carbon).into_bytes();

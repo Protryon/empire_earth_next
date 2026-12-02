@@ -196,8 +196,8 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_PICK_AT_MOUSE: return (intptr_t)gUnitPicker.PickUnit(gMouse->mPosition, 0);
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_UNIT_RELEASE: static_cast<EEUnit*>(p)->Dereference(); return 0;
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_TOGGLE:
-        return (intptr_t)static_cast<EEMessage*>(new EEMRecord(kMessageAddUnitToSelectedGroup, {static_cast<EEUnit*>(p)->mUnitID}));
-    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_UNSELECT_ALL: return (intptr_t)static_cast<EEMessage*>(new EEMRecord(kMessageUnselectAllUnits));
+        return (intptr_t)static_cast<EEMessage*>(EENewMRecord(kMessageAddUnitToSelectedGroup, {static_cast<EEUnit*>(p)->mUnitID}));
+    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_UNSELECT_ALL: return (intptr_t)static_cast<EEMessage*>(EENewMRecord(kMessageUnselectAllUnits));
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SET_MESSAGE:
         static_cast<EEAMouseClick*>(static_cast<EEAction*>(p))->SetMessage(static_cast<EEMessage*>(q));
         return 0;

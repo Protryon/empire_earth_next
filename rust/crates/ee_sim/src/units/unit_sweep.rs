@@ -17,8 +17,8 @@
 //! carrier every second class; sea units the carrier, else the dock; space units the space carrier), the others move
 //! to it. Everything is in the unit and class tables' order and draws no random number of its own.
 //!
-//! The world is read through the views; the C++ host (EEPhysicsSweep.cpp, `ee_units_sweep_host`) makes the units,
-//! produces them, gives the goals and answers the class's virtual tests.
+//! The world is read through the views; the host (sweep_game.rs, game core round 26: was EEPhysicsSweep.cpp's
+//! `ee_units_sweep_host`) makes the units, produces them, gives the goals and answers the class's virtual tests.
 
 use std::sync::Mutex;
 
@@ -91,7 +91,7 @@ pub const EE_UNITS_SWEEP_OP_GOAL_EXPLORE: i32 = 45;
 pub const EE_UNITS_SWEEP_OP_GOAL_UNLOAD: i32 = 46;
 pub const EE_UNITS_SWEEP_OP_GOAL_PATROL: i32 = 47;
 
-/// The host (`ee_units_sweep_host`).
+/// The host (sweep_game.rs `sweep`).
 pub trait SweepHost {
     fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
 }
@@ -100,9 +100,7 @@ pub trait SweepHost {
 pub struct Game;
 
 #[cfg(not(test))]
-extern "C" {
-    fn ee_units_sweep_host(op: i32, a: u64, b: u64, c: i64, d: i64, f: *mut f32) -> i64;
-}
+use crate::units::sweep_game::sweep as ee_units_sweep_host;
 
 #[cfg(test)]
 unsafe fn ee_units_sweep_host(_op: i32, _a: u64, _b: u64, _c: i64, _d: i64, _f: *mut f32) -> i64 {

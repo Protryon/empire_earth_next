@@ -45615,3 +45615,63 @@ docs/MODERNIZATION_PLAN.md's C1 and two A8 swaps; docs/progress/deps.md "Round 2
     round's);
   - gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 32, 32]; LAN
     game).
+
+## The game core lane, round 26: five whole units deleted; EEMRecord made in Rust; 17 parked cases answered; EEPhysics.cpp 858 -> 486 (branch rust-core26, 2026-12-01)
+
+Five forks (A: the small units, B: EEMRecord/NEMRecord, C: the parked cases and gameops_direct.rs, D: EEPhysics.cpp, E:
+EEPhysicsSweep.cpp and EEDataPreLoading). The first lead merged A, B and C and was stopped with D and E mid-work,
+uncommitted; a second lead built both forks' trees, ran the oracle on each (both identical; E also the units and groups
+captures), committed and merged them, then fixed the rust gate, devirtualized EEButtonObject and merged origin/rust
+(LLE/UI 11). port_metrics origin/rust 191a299a7 -> the round: C++ lines -1,105 (47,403 -> 46,298), compiled files 36 ->
+32; code -614, shim -459, logic -155, extern_c -5, unsafe +230, layout +8, Rust +3,288. Short of the brief's -1,500.
+
+| Family / file | Result | Notes |
+|---|---|---|
+| EERules.cpp, EETerrainTable.cpp, EEContagionManager.cpp, EEPhysicsSweep.cpp | deleted | four of item 1's six; EEDataTextFile.cpp (about 70 cases on C++ members) and EEDataPreLoading.cpp (the media classes) stay |
+| EEMRecord/NEMRecord | Rust-made | 73 sites call EENewMRecord/EENewNEMRecord; the registered deleter is Rust's; mFastSelectionID is 0 at creation |
+| the 22 parked cases | 17 answered, 5 left | left: the four EEAction `new`s (UReferenceCounter's destructor slot: LLE/UI 12) and NewTimerExpiredEvent (UIEvent still made by C++ `new`) |
+| gameops_direct.rs | folded | its arms are functions their callers call; 131 EeGameCpp variants gone |
+| EEPhysics.cpp | 858 -> 486 | the air traffic host (EEAirTrafficControl.h gone), 42 EePhysCpp cases, 22 physics model and 8 patrol group host functions, EEComplexUnit::Step, the PMST blocking id |
+| EEDataPreLoading | its members a record (EePreloadFields) | 24 EePreloadCpp cases: the thread and events through ee_base ts directly |
+| EEButtonObject | devirtualized | destructor not virtual; LoadMedia/UnloadMedia gone (callers already called the Rust acquire/release); every field offset was reached through C++ casts, so no Rust offset moved |
+
+What the round learned:
+- **A stopped fork's uncommitted tree is worth a build before a judgement.** Both D (13 files, 670 lines changed) and E
+  (11 files) were complete in intent: E needed one `i64 -> i32` and a lint allow, D built as it was. Building and an
+  oracle run on each took under an hour, against redoing the work.
+- **build.py builds the library, not its tests.** D's physics.rs called four ee_game exports whose modules are
+  `cfg(not(test))`: the game linked 0/0, only the rust gate's test build failed. The fix routes them through the
+  file's `sys` module, which already had test stubs for its other game calls.
+- **The header constants test reads source text.** A `const X: i64 = Enum::Variant as i64` with a `/// \`kX\`` doc is
+  "not an integer expression" to header_consts.rs: write the literal.
+- **Unused imports left by deleted host ops** (calamity.rs, calamity_objects.rs, calamity_hosts.rs, mrecord.rs,
+  msg_objs.rs) were warnings in the library build only; clippy -D warnings would stop the gate after the tests.
+- **Merging origin/rust over Rust-made records**: two rounds staged meanwhile moved C++ sites that still said `new
+  EEMRecord`/`new NEMRecord` (the lobby glue's start loading, EEScreens.cpp's sends). Their side deleted or moved
+  the sites; where a case stayed, it became EENewMRecord. Grep for `new EEMRecord|new NEMRecord` after every merge.
+- **Behaviour**: none intended. The game's rules and the preloader's events are Rust-owned; EEMap's cliff first/last on
+  an empty row reads 0 instead of dereferencing null; physics.rs closes the out-of-sync dump file.
+
+The lane's set (the check set on d8ab9134e, origin/rust dccf21878 merged; then origin/rust 191a299a7 merged as 8a4398c4c):
+
+| Check | Result |
+|---|---|
+| rust_build.py header; build.py --sim, --test-profile | current (389); 0 unresolved, 0 duplicates (74 inputs), on both merges |
+| resurrect_check | PASS on every merge (origin/rust 57c1cc8c0, forks D and E, origin/rust dccf21878 and 191a299a7) |
+| rust_build.py gate | failed on fork D's test-only build (game-only modules), the header constants test (atc.rs) and clippy (preload.rs' c_long cast), fixed: PASS; PASS again on 8a4398c4c |
+| oracle seeds 2-7 | identical (PASS) on forks D and E, on d8ab9134e and on 8a4398c4c |
+| captures oracle, late, app, scenario, units, groups | PASS (598, 594, 38, 113, 505, 6 digests equal); scenario's first run lost seed 7 (EE-SIM exit 2 at 66 KB, once), seed 7 alone and the whole profile on 8a4398c4c PASS (113) |
+| saveload matrix | `saveload expect: PASS` (exit 0) |
+| scenario_check | 28/28 |
+| sim_editor, --civbuilder | PASS (14448 lines), PASS (4062 lines) |
+| won_host_coverage | PASS |
+| wontest | won_persistobj_test slow under load (killed after 15 min; the known flake), the rest PASS; alone on 8a4398c4c: 4000 sequences, 285432 checks, 0 mismatches |
+| nettest | 7 programs; ne_client_test 1 differing sequence (the transfer file name's bytes past its end: the known flake), alone on 8a4398c4c: 0 differing; the other six 0 differing / equal to their goldens |
+| harness self test | ALL PASS |
+| tours: editor; random-game --box-select --orders --seed 7 | RESULT PASS; BOX SELECT PASS, ORDERS PASS, RESULT PASS |
+| gates.sh | GATES PASS: tour, ai-game time-cap alive_computers [2, 3] units [5, 33, 33] classic_lua x2, lan-game |
+| gates.sh --legacy | fails in the debugger harness's presentation bridge: `??_7UICheckBox@@6B@ is not in EE-AOC.map` (LLE/UI 11 merged with origin/rust dccf21878: UIEntity has no vtable, so UICheckBox has none); not this round's code, for the LLE/UI lane |
+
+What is left (docs/progress/game-leaves.md "Next"): the 5 parked `new`s (EEAction: LLE/UI 12's destructor slot first;
+NewTimerExpiredEvent), EEDataTextFile.cpp (its tables' C++ members as Rust-made records), EEDataPreLoading.cpp (the
+media classes), EEPhysics.cpp's last 486 lines (URandom, two std::vectors, the locks, the model host's C++ calls).

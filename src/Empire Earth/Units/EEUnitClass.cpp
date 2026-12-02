@@ -43,6 +43,7 @@
 #include "ee/EEPhysics.h"
 #include "ee/EEPhysicsModel.h"
 #include "ee/EEAnimal.h"
+#include "rust/data/ffi.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEUnitBehavior.h"
 #include "ee/EEDbObject.h"
@@ -164,7 +165,7 @@ template <class T> static T* EEUcObject(uint64_t inHandle) { return reinterpret_
 
 // the constructor's effects: the record's ids and the class's members, in the original's order (uc_class.rs)
 // the gate bodies' vectors (ucb_gate.rs: one per local of the originals) and EEFindGateWall's direction
-static std::vector<EEUnit*> sUcbUnits[8];
+static std::vector<EEUnit*> sUcbUnits[9];   // [8]: the AI host's wall gate test (ai_host.rs)
 static std::vector<U2DPoint<long> > sUcbTiles[3];
 
 // ReleaseUnit's yaw is the orientation's first float
@@ -211,7 +212,7 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_COPY_NAME:
         theClass->mName.Copy((const char*)static_cast<EEUnitClassRecord*>(inUnit)->mName, 0, strlen((const char*)static_cast<EEUnitClassRecord*>(inUnit)->mName), 0, true);
         return 0;
-    case EE_UNITS_UC_FIND_ANIMAL: return EEObj(EEAnimal::Find(static_cast<EEUnitClassRecord*>(inUnit)->mUnitType));
+    case EE_UNITS_UC_FIND_ANIMAL: return EEObj((EEAnimal*)ee_data_animal_find(static_cast<EEUnitClassRecord*>(inUnit)->mUnitType));
     case EE_UNITS_UC_ANIMAL_ID: return EEUcObject<EEAnimal>(inA)->mAnimalID;
     case EE_UNITS_UC_RECORD_TECH_NODE: return EEObj(gTechTree.Get(static_cast<EEUnitClassRecord*>(inUnit)->mTechnology));
     case EE_UNITS_UC_NUM_RESEARCH: return theClass->GetNumResearchTechnologies();
@@ -360,8 +361,8 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_MODEL_UNLOAD: EEUcObject<EEModel>(inA)->UnloadMedia(); return 0;
     case EE_UNITS_UC_RESEARCH_COUNT: return theClass->mResearchTechnologies.size();
     case EE_UNITS_UC_RESEARCH_NODE: return EEObj(EEUcObject<EETechTree>(inA)->Get(theClass->mResearchTechnologies[(size_t)inB]));
-    case EE_UNITS_UC_CALAMITY_LOAD: USingleton<EECalamityManager>::GetInstance()->LoadMedia(EEUcObject<EEPlayer>(inA), (EECalamityEnum)inB); return 0;
-    case EE_UNITS_UC_CALAMITY_UNLOAD: USingleton<EECalamityManager>::GetInstance()->UnloadMedia(EEUcObject<EEPlayer>(inA), (EECalamityEnum)inB); return 0;
+    case EE_UNITS_UC_CALAMITY_LOAD: ee_gamecpp_calamity_class_media(USingleton<EECalamityManager>::GetInstance(), EEUcObject<EEPlayer>(inA), (EECalamityEnum)inB, true); return 0;
+    case EE_UNITS_UC_CALAMITY_UNLOAD: ee_gamecpp_calamity_class_media(USingleton<EECalamityManager>::GetInstance(), EEUcObject<EEPlayer>(inA), (EECalamityEnum)inB, false); return 0;
     case EE_UNITS_UC_COMMAND_ACQUIRE: ee_gamecpp_db_button_acquire(EEButtonObject::Get((long)inB)); return 0;
     case EE_UNITS_UC_COMMAND_RELEASE: ee_gamecpp_db_button_release(EEButtonObject::Get((long)inB)); return 0;
     case EE_UNITS_UC_SET_CLASS_MEDIA: EEUcObject<EEPlayer>(inA)->SetUnitClassMedia((long)inB, 0x7f); return 0;
@@ -428,9 +429,9 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCX_UNLOAD_COST: return gFortressUnloadCost;
     case EE_UNITS_UCX_UNLOAD_EVENT: theUnit->mPlayer->mEvents.AddEvent(U2DPoint<long>((long)inB, (long)inC), 2, theUnit->GetPlayer(), 0x274e, false); return 0;
     // the buildings' bodies' (ee_units ucb_release.rs, ucb_gate.rs, ucb_view.rs; EE_UNITS_UCB_*: EEUnitClassBuildings.cpp's host until units round 14)
-    case EE_UNITS_UCB_R_VOLCANO_CLASS: return USingleton<EECalamityManager>::GetInstance()->GetCalamityClass(9, *EEUcObject<EECalamityClass*>(inA));   // uc_rest.rs EruptVolcano
+    case EE_UNITS_UCB_R_VOLCANO_CLASS: return ((*EEUcObject<EECalamityClass*>(inA) = (EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), 9)) != NULL);   // uc_rest.rs EruptVolcano
     case EE_UNITS_UCB_R_VOLCANO_VERIFY: ESVerify(__FILE__, 261, "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)"); return 0; // the original assert text (provisional names here)
-    case EE_UNITS_UCB_R_RANDOM_LOCATION: EEUcObject<EECalamityClass>(inA)->GetRandomLocation(GE3DPoint(f[0], f[1], f[2]), *reinterpret_cast<GE3DPoint*>(f)); return 0;
+    case EE_UNITS_UCB_R_RANDOM_LOCATION: { const float theCenter[3] = {f[0], f[1], f[2]}; ee_gamecpp_calamity_class_random_location(EEUcObject<EECalamityClass>(inA), &theCenter, (float(*)[3])f); } return 0;
     // the gates' (ucb_gate.rs)
     case EE_UNITS_UCB_UNITS_VEC: return EEObj(&sUcbUnits[inB]);
     case EE_UNITS_UCB_TILES_VEC: return EEObj(&sUcbTiles[inB]);
@@ -574,9 +575,7 @@ extern "C" int32_t ee_units_shot_op(void* inContext, int32_t inOp, int32_t inArg
     // ---- reads
     // ---- operations
     case EE_COMBAT_SHOT_CREATE_CALAMITY:
-        USingleton<EECalamityManager>::GetInstance()->CreateUnitCalamity(
-            0x18, -1, static_cast<EEUGRust*>(theUnit->mComplexUnit->mGoalState)->GetAttackTarget()->GetUnitID(),
-            theUnit->mPlayer->GetPlayerID());
+        ee_gamecpp_calamity_create(USingleton<EECalamityManager>::GetInstance(), 2, 0x18, -1, static_cast<EEUGRust*>(theUnit->mComplexUnit->mGoalState)->GetAttackTarget()->GetUnitID(), 0, 0, theUnit->mPlayer->GetPlayerID());
         break;
     case EE_COMBAT_SHOT_STEP_PHYSICS: theClass->mPhysicsModel->Step(theUnit); break;
     }
@@ -592,7 +591,7 @@ extern "C" int64_t ee_units_shot_op64(void* inContext, int32_t inOp, uint64_t in
     EEUnitClass* theClass = theContext->mClass;
     GE3DPoint& p = *reinterpret_cast<GE3DPoint*>(ioF);
     switch (inOp) {
-    case EE_COMBAT_SHOT_X_FLAMING_CLASS: return USingleton<EECalamityManager>::GetInstance()->GetCalamityClass(0x17, *reinterpret_cast<EECalamityClass**>(inA));
+    case EE_COMBAT_SHOT_X_FLAMING_CLASS: return ((*reinterpret_cast<EECalamityClass**>(inA) = (EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), 0x17)) != NULL);
     case EE_COMBAT_SHOT_X_UNIT_SET: return (int64_t)(uintptr_t)gUnitSetManager.GetSet(reinterpret_cast<EECalamityClass*>(inA)->GetUnitSet());
     case EE_COMBAT_SHOT_X_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(p), p); return 0;
     case EE_COMBAT_SHOT_X_SET_LOCATION_XYZ: theUnit->mPhysicalModel.SetLocationXYZ(p); return 0;

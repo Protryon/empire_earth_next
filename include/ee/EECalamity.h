@@ -26,9 +26,8 @@ class SESMInstanceNode;
 // destructor's bodies); C++ never news or deletes one.
 class EECalamity : public EeCalamityFields, public EeCalamityLinks, public EeCalamityTail {
 public:
-
-    // 0xad267: stops mSound (provisional name)
-    void Reset();
+    // (+0x04 Load 0xad618, +0x0c Save 0xad85e, +0x14 DumpOutOfSynch 0xad377, +0x1c GetOutOfSynchChecksum 0xad50f, +0x20
+    // PlaySound 0xadaa3, Reset 0xad267: gamecpp ee_gamecpp_calamity_io, _dump, _checksum, _play_sound, _reset)
     // out of line in another unit (0xdfd80; EECalamity.cpp calls it): stops mSecondarySound (provisional name)
     // +0x04 mRectangle, +0x14 mTargetLocation, +0x20 mShakeLocation: the record's (EeCalamityLinks); +0x2c
     // mEffectGeneration (key "EffectGenerationStringID"), +0x3c mTilePlaceHolder1: the record's (EeCalamityTail)

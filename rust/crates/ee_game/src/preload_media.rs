@@ -466,9 +466,9 @@ fn read_table(
     lead: impl FnMut(u32),
     each: impl FnMut(u32, &[u8]),
 ) -> c_long {
-    h(O::FileOpenRead, file, &[]);
+    crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
     let result = read_records(&mut CppFile(file as *mut c_void), size, begin, lead, each);
-    h(O::FileClose, file, &[]);
+    crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result
 }
 
