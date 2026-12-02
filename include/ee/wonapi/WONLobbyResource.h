@@ -131,9 +131,7 @@ class ResourceConfig : public ConfigObject {
 protected:
     virtual ~ResourceConfig();
 public:
-    ResourceConfig();
-    virtual bool HandleValueInstruction(ConfigParser*,const std::string&,StringParser&);
-    virtual bool PreParse(ConfigParser*); // the parse count
+    ResourceConfig(); // (its ConfigObject hooks: compcfg.rs game_cfgo_hooks, R6 WON round 54)
     GUIString SafeGetString(const std::string&); // these three throw when the group lacks the key
     Image* SafeGetImage(const std::string&); // borrowed
     Sound* SafeGetSound(const std::string&); // borrowed

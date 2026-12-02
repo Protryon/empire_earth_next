@@ -265,6 +265,9 @@ pub type EeWonCcHost = Option<
     ) -> isize,
 >;
 
+/// The host's function.
+type CcHostFn = unsafe extern "C" fn(*mut c_void, EeWonCcOp, *mut c_void, isize, isize, isize, isize, *mut bool) -> isize;
+
 /// Why a call failed.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CcErr {
@@ -321,9 +324,21 @@ pub struct EeWonCfgAt {
     /// text; R6 WON round 53: the load's ops in Rust)
     pub table_rust: usize,
     pub config_error: usize,
+    /// `ConfigObject::mObj` (its Rust group; R6 WON round 54: the group's calls made in Rust)
+    pub cfgo: usize,
 }
 
 static CFG_AT: std::sync::Mutex<Option<EeWonCfgAt>> = std::sync::Mutex::new(None);
+
+/// The Rust group of the game's config object `c` (its `ConfigObject::mObj`), None outside the game.
+pub(crate) fn group_of(c: *mut c_void) -> Option<*mut ee_won_net::cfgobject::EeWonCfgObject> {
+    if c.is_null() || !crate::compobj::is_real_game() {
+        return None;
+    }
+    let at = cfg_at()?;
+    // SAFETY: a live game config (a ConfigObject), its group pointer at `cfgo`
+    Some(unsafe { *((c as usize + at.cfgo) as *const *mut ee_won_net::cfgobject::EeWonCfgObject) })
+}
 
 /// The table a parse reads (`ComponentConfig::mResourceConfigTable.get()`: R6 WON round 53, ee_won_gui's), NULL for
 /// none.
@@ -424,6 +439,30 @@ impl Cx {
             .map(|()| isize::from(out)),
         )
     }
+    /// `c->ParseGroup(...)`, `ParseChild`, `IncludeGroup`, `ReadGroupStart` and the base `HandleInstruction` and
+    /// `HandleValueInstruction` of a game's config `c`, on its Rust group (their C++ host cases until R6 WON round
+    /// 54); an exception is the channel's (exc.rs). None outside the game.
+    fn group_op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> Option<R<isize>> {
+        use ee_won_net::cfgobject as g;
+        use EeWonCcOp as O;
+        if !matches!(op, O::ParseGroup | O::ParseChild | O::IncludeGroup | O::CoHandleInstruction | O::CoHandleValue) {
+            return None;
+        }
+        let o = group_of(c)?;
+        let p = a as *mut c_void;
+        let null = std::ptr::null_mut();
+        // SAFETY (each): the game's live group and parser; the op's texts and objects
+        let r = unsafe {
+            match op {
+                O::ParseGroup => g::ee_won_cfgo_parse_group(o, p, b & 1 != 0, b & 2 != 0, b & 4 != 0, b & 8 != 0, null),
+                O::ParseChild => g::ee_won_cfgo_parse_child(o, p, b as *mut c_void, d & 1 != 0, d & 2 != 0, null),
+                O::IncludeGroup => g::ee_won_cfgo_include(o, p, true, b as *const u8, d as usize, true, null),
+                O::CoHandleInstruction => g::ee_won_cfgo_handle_instruction(o, p, b as *const u8, d as usize, null),
+                _ => g::ee_won_cfgo_handle_value_instruction(o, p, b as *const u8, d as usize, e as *mut _, null),
+            }
+        };
+        Some(if r < 0 { Err(CcErr::Host) } else { Ok(r as isize) })
+    }
     /// The frame of the C++ call (the game's table reader, cfgtabgame.rs).
     pub(crate) fn frame(&self) -> *mut c_void {
         self.frame
@@ -431,6 +470,10 @@ impl Cx {
     pub(crate) fn op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> R<isize> {
         // ComponentConfig's hooks, a config's only class (R6 WON round 53: the C++ host's virtual calls)
         if let Some(r) = self.game_virtual(op, c, a, b, d) {
+            return r;
+        }
+        // ConfigObject's calls on the game's configs, made on their Rust groups (R6 WON round 54)
+        if let Some(r) = self.group_op(op, c, a, b, d, e) {
             return r;
         }
         // the host's one-statement cases on the game's objects (R6 WON GUI round 48)
@@ -502,6 +545,23 @@ impl Cx {
     /// `c->ReadGroupStart(*parser, name, inherited)`: whether a group starts, its name and inherited group (the
     /// host's two string locals given back however the read ends).
     fn read_group_start(&self, c: *mut c_void, parser: isize) -> R<(bool, Vec<u8>, Vec<u8>)> {
+        // the game's config: its Rust group's read (R6 WON round 54)
+        if let Some(o) = group_of(c) {
+            let (mut name, mut inherited) = (Vec::new(), Vec::new());
+            let v = |x: &mut Vec<u8>| x as *mut Vec<u8> as *mut c_void;
+            // SAFETY: the game's live group and parser; the sinks append to the Vecs
+            let r = unsafe {
+                ee_won_net::cfgobject::ee_won_cfgo_read_group_start(
+                    o,
+                    parser as *mut c_void,
+                    ee_won_cc_append,
+                    v(&mut name),
+                    ee_won_cc_append,
+                    v(&mut inherited),
+                )
+            };
+            return Ok((r, name, inherited));
+        }
         let n = self.call(EeWonCcOp::StrNew, std::ptr::null_mut(), 0, 0, 0, 0);
         let i = self.call(EeWonCcOp::StrNew, std::ptr::null_mut(), 0, 0, 0, 0);
         let r = self.op(EeWonCcOp::ReadGroupStart, c, parser, n, i, 0);
@@ -2402,7 +2462,87 @@ pub extern "C" fn ee_won_cc_new(this_: *mut c_void, host: EeWonCcHost) -> *mut E
         slots: std::cell::UnsafeCell::new([0; 2]),
     }));
     register(&CONFIGS, this_, o as usize);
+    if let Some(h) = host {
+        GAME_CC_HOST.store(h as usize, std::sync::atomic::Ordering::Relaxed);
+    }
+    ee_won_net::cfgobject::add_game_hooks(game_cfgo_hooks);
     o
+}
+
+/// The configs' host (every config hands the same one; a resource group's calls use it).
+static GAME_CC_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// ComponentConfig's and ResourceConfig's ConfigObject hooks in the game (R6 WON round 54: ConfigObject's dispatch
+/// by class, their C++ overrides gone): a component config's PreParse, PostParse, HandleInstruction and
+/// HandleValueInstruction, a resource group's PreParse and HandleValueInstruction, as the overrides' calls made them.
+/// A message thrown is a `ConfigObjectException` in the channel.
+fn game_cfgo_hooks(
+    op: ee_won_net::cfgobject::EeWonCfgoOp,
+    owner: *mut c_void,
+    _rust: &dyn Fn() -> *mut ee_won_net::cfgobject::EeWonCfgObject,
+    a: isize,
+    b: isize,
+    c: isize,
+    d: isize,
+) -> Option<isize> {
+    use ee_won_net::cfgobject::EeWonCfgoOp as Op;
+    use EeWonCcCall as C;
+    if !crate::compobj::is_real_game() {
+        return None;
+    }
+    let cfg = obj_of(owner as isize) as *mut c_void;
+    let (o, comp) = if !cfg.is_null() {
+        (cfg, true)
+    } else {
+        let r = registered(&GROUPS, owner);
+        if r == 0 {
+            return None;
+        }
+        (r as *mut c_void, false)
+    };
+    let mut out = false;
+    let at = &mut out as *mut bool as isize;
+    let key = EeWonCcKey { key: b as *const u8, len: c as usize };
+    let k = &key as *const EeWonCcKey as isize;
+    let (call, x, y, z, always) = match (op, comp) {
+        (Op::ObjPreParse, true) => (C::PreParse, a, 0, 0, false),
+        (Op::ObjPostParse, true) => (C::PostParse, 0, 0, 0, true),
+        (Op::ObjHandleInstruction, true) => (C::HandleInstruction, a, b, c, false),
+        (Op::ObjHandleValueInstruction, true) => (C::HandleValueInstruction, a, k, d, false),
+        (Op::ObjPreParse, false) => (C::ResPreParse, 0, 0, 0, true),
+        (Op::ObjHandleValueInstruction, false) => (C::ResHandleValue, a, k, d, false),
+        _ => return None,
+    };
+    let at = if always { 0 } else { at };
+    // SAFETY: the hook's arguments as the overrides passed them; the object's live Rust object
+    match unsafe { game_call(o, call, at, x, y, z) }? {
+        ee_won_net::exc::EE_WON_THROWN => Some(ee_won_net::exc::EE_WON_THROWN),
+        _ => Some(isize::from(out || always)),
+    }
+}
+
+/// One call of the game's Rust object `o` (as `ee_won_cc_call` over the configs' host): 0, or
+/// [`ee_won_net::exc::EE_WON_THROWN`] with its message or a host op's exception in the channel. None before a config
+/// was made.
+///
+/// # Safety
+/// As `ee_won_cc_call`.
+pub(crate) unsafe fn game_call(o: *mut c_void, call: EeWonCcCall, a: isize, b: isize, c: isize, d: isize) -> Option<isize> {
+    let h = GAME_CC_HOST.load(std::sync::atomic::Ordering::Relaxed);
+    if h == 0 {
+        return None;
+    }
+    // SAFETY: the host ee_won_cc_new was given
+    let cx = Cx { host: Some(unsafe { std::mem::transmute::<usize, CcHostFn>(h) }), frame: std::ptr::null_mut() };
+    // SAFETY: the contract
+    Some(match unsafe { dispatch(&cx, o, call, a, b, c, d) } {
+        Ok(()) => 0,
+        Err(CcErr::Msg(m)) => {
+            ee_won_net::exc::raise_config(&m, true);
+            ee_won_net::exc::EE_WON_THROWN
+        }
+        Err(CcErr::Host) => ee_won_net::exc::EE_WON_THROWN,
+    })
 }
 
 /// The config's two words of its kind's own (see `EeWonCompCfg::slots`).

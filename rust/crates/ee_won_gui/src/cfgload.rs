@@ -99,8 +99,8 @@ struct Thrown;
 impl Host {
     fn op(&self, op: EeWonCfgLoadOp, c: *mut c_void, a: isize, b: isize, d: isize) -> Result<isize, Thrown> {
         // the game's statics and the parse timer (cfggame.rs, R6 WON round 52)
-        if let Some(r) = crate::cfggame::load_op(op, c, a, b) {
-            return Ok(r);
+        if let Some(r) = crate::cfggame::load_op(op, c, a, b, d) {
+            return if r == ee_won_net::exc::EE_WON_THROWN { Err(Thrown) } else { Ok(r) };
         }
         let mut ok = true;
         // SAFETY: the host's contract (its objects are the C++ ones handed to us)

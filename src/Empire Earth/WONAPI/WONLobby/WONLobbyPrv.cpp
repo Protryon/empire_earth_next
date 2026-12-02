@@ -772,9 +772,6 @@ void LobbyContainer::InitComponent(ComponentInit& inInit)
 std::string LobbyConfig::mDefaultFileName("WONLobby.cfg");
 LobbyConfig::LobbyConfig() : mConf(ee_won_lobbyconf_new(this->mObj)) {}
 LobbyConfig::~LobbyConfig() { ee_won_lobbyconf_free(this->mConf); }
-bool LobbyConfig::HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
-{ return Ret(ee_won_lobbyconf_handle_value(this->mConf, this->mObj, p, B(k), k.length(), (EeWonCfgStringParser*)&v, NULL)); }
-bool LobbyConfig::PostParse(ConfigParser* p) { return ee_won_lobbyconf_post_parse(this->mConf, p->Obj()); }
 
 // ---- LobbyAuthContextAccess.cpp (merged into this unit, R6 WON lobby/net round 40)
 // Returns the login context; with CRC checks on, first gives it the files to hash for the community (once)

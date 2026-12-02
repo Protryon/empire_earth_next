@@ -194,15 +194,6 @@ static intptr_t CcHost(void*, EeWonCcOp op, void* c, intptr_t a, intptr_t b, int
     case O::NewOfKind: return (intptr_t)CfgNewOfKind((EeWonCfgKind)a);
     case O::VNamed: return WON_GUARDED(CcCfg(c)->GetNamedValue(CcStr(a, b), *(int*)d));
     case O::V24: return WON_GUARDED(CcCfg(c)->Virtual24(CcStr(a, b)));
-    case O::CoHandleInstruction: return WON_GUARDED(co->ConfigObject::HandleInstruction((ConfigParser*)a, CcStr(b, d)));
-    case O::CoHandleValue: return WON_GUARDED(co->ConfigObject::HandleValueInstruction((ConfigParser*)a, CcStr(b, d), *(StringParser*)e));
-    case O::StrNew: return (intptr_t)new std::string;
-    case O::StrTake: CcAppend((void*)a, *(std::string*)c); return 0;
-    case O::StrFree: delete (std::string*)c; return 0;
-    case O::ReadGroupStart: return WON_GUARDED(co->ReadGroupStart(*(ConfigParser*)a, *(std::string*)b, *(std::string*)d));
-    case O::ParseGroup: return WON_GUARDED(co->ParseGroup(*(ConfigParser*)a, (b & 1) != 0, (b & 2) != 0, (b & 4) != 0, (b & 8) != 0));
-    case O::ParseChild: return WON_GUARDED(co->ParseChild(*(ConfigParser*)a, (ConfigObject*)b, (d & 1) != 0, (d & 2) != 0));
-    case O::IncludeGroup: return WON_GUARDED(co->IncludeGroup(*(ConfigParser*)a, CcStr(b, d)));
     case O::FontOf: return (intptr_t)static_cast<FontConfig*>(CcCfg(c))->GetFont();
     case O::ImageOf: return CcGive(SmartPtr<Image>(static_cast<ImageConfig*>(CcCfg(c))->GetImage()));
     case O::DecodeRaw: return WON_GUARDED(CcGive(Window::GetDefaultWindow()->DecodeImageRaw(CcStr(a, b).c_str())));
@@ -228,9 +219,6 @@ typedef EeWonCcCall CcK;
 #define CC(k, ...) CcRun(this->mCfg, CcK::k, __VA_ARGS__)
 #define CC_GET(T, ...) CcGet<T>(this->mCfg, __VA_ARGS__)
 #define CC_P(s) (intptr_t)(s).data(), (intptr_t)(s).size()
-static EeWonCcKey CcKey(const std::string& s) { EeWonCcKey k = {(const uint8_t*)s.data(), s.size()}; return k; }
-// a record argument's address (a temporary's lives through the call: the full expression)
-template<class T> static intptr_t CcArg(const T& x) { return (intptr_t)&x; }
 
 ComponentConfig::~ComponentConfig() { ee_won_cc_free(this->mCfg); }
 bool ComponentConfig::EndOfString() { return CC_GET(bool, CcK::EndOfString); }
@@ -247,14 +235,8 @@ bool LobbyCfgNamed(ComponentConfig*, const std::string&, int&);
 bool CfgOwnNamed(ComponentConfig* c, const std::string& k, int& v) { return CcGet<bool>(c->mCfg, CcK::GetNamedValue, CC_P(k), (intptr_t)&v); }
 bool ComponentConfig::GetNamedValue(const std::string& k, int& v)
 { return this->mKind == EeWonCfgKind::LobbyServerList ? LobbyCfgNamed(this, k, v) : CfgOwnNamed(this, k, v); }
-// the base group included; a WON skin's config then makes the game's skin (the Windows look) when there is none (a
-// kind's own PreParse, PostParse and HandleInstruction first: compcfg.rs kind_body)
-bool ComponentConfig::PreParse(ConfigParser* p) { return CC_GET(bool, CcK::PreParse, (intptr_t)p); }
-bool ComponentConfig::PostParse(ConfigParser*) { CC(PostParse, 0); return true; }
-bool ComponentConfig::HandleInstruction(ConfigParser* p, const std::string& t)
-{ return CC_GET(bool, CcK::HandleInstruction, (intptr_t)p, CC_P(t)); }
-bool ComponentConfig::HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
-{ return CC_GET(bool, CcK::HandleValueInstruction, (intptr_t)p, CcArg(CcKey(k)), (intptr_t)&v); }
+// (PreParse, PostParse, HandleInstruction and HandleValueInstruction, and ResourceConfig's: compcfg.rs
+// game_cfgo_hooks, ConfigObject's dispatch by class since R6 WON round 54)
 Component* ComponentConfig::Fn386860(const std::string& n) { return (Component*)CC_GET(void*, CcK::ChildComponent, CC_P(n)); }
 Component* ComponentConfig::ReadComponent() { return (Component*)CC_GET(void*, CcK::ReadComponent); }
 void ComponentConfig::InitComponents() { CC(InitComponents, 0); }
@@ -268,9 +250,6 @@ void ComponentConfigMissing(const std::string& n, const char* f, int l) { CcRun(
 
 ResourceConfig::ResourceConfig() { this->mRes = ee_won_cc_res_new(static_cast<ConfigObject*>(this)); }
 ResourceConfig::~ResourceConfig() { ee_won_cc_res_free(this->mRes, CcHost); }
-bool ResourceConfig::HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
-{ return CcGet<bool>(this->mRes, CcK::ResHandleValue, (intptr_t)p, CcArg(CcKey(k)), (intptr_t)&v); }
-bool ResourceConfig::PreParse(ConfigParser*) { CcRun(this->mRes, CcK::ResPreParse); return true; }
 GUIString ResourceConfig::SafeGetString(const std::string& k) { return CcGet<GUIString>(this->mRes, CcK::ResSafeGetString, CC_P(k)); }
 Image* ResourceConfig::SafeGetImage(const std::string& k) { return (Image*)CcGet<void*>(this->mRes, CcK::ResSafeGetPtr, CC_P(k), 0); }
 Sound* ResourceConfig::SafeGetSound(const std::string& k) { return (Sound*)CcGet<void*>(this->mRes, CcK::ResSafeGetPtr, CC_P(k), 2); }
@@ -299,8 +278,6 @@ ComponentConfig::ComponentConfig(EeWonCfgKind k)
     if (k == EeWonCfgKind::StretchCenterImage) this->mImage = this->mStretchCenterImage = WONNewStretchCenterImage();
     if (k == EeWonCfgKind::ColorScheme) this->mColorScheme = (ColorScheme*)ee_won_scheme_new();
 }
-// the base HandleInstruction of a container's body (the original's qualified call)
-bool CfgBaseInstruction(ComponentConfig* k, ConfigParser* p, const std::string& t) { return CcGet<bool>(k->mCfg, CcK::HandleInstructionBase, (intptr_t)p, (intptr_t)t.data(), (intptr_t)t.size()); }
 
 // where the game's answers read a config's members (compcfg.rs EeWonCfgAt, cfggame.rs; R6 WON GUI round 48)
 #pragma clang diagnostic push
@@ -312,29 +289,17 @@ static const EeWonCfgAt kCfgAt = {offsetof(ConfigObject, mParent), offsetof(Comp
     offsetof(ComponentConfig, mImageIsRawImage), offsetof(ComponentConfig, mFont), offsetof(ComponentConfig, mDescriptor.mStyle),
     offsetof(ComponentConfig, mDescriptor.mSize), offsetof(ComponentConfig, mNeedRecalcFont), offsetof(ComponentConfig, refs),
     offsetof(ComponentConfig, params), offsetof(ComponentConfig, mColorScheme), offsetof(ComponentConfig, mRawImage),
-    offsetof(ScreenContainer, mCurScreen), offsetof(ResourceConfigTable, mTable), offsetof(ComponentConfig, mConfigError)};
+    offsetof(ScreenContainer, mCurScreen), offsetof(ResourceConfigTable, mTable), offsetof(ComponentConfig, mConfigError),
+    offsetof(ConfigObject, mObj)};
 static_assert(offsetof(ComponentConfig, mHasSetHeight) == offsetof(ComponentConfig, mHasSetWidth) + 1 &&
               offsetof(ComponentConfig, mHaveInitedComponents) == offsetof(ComponentConfig, mHasSetWidth) + 2 && sizeof(EeWonCfgKind) == 4, "cfggame.rs");
 #pragma clang diagnostic pop
 [[maybe_unused]] static const bool sCfgAt = (ee_won_cfg_members_register(&kCfgAt), true);
 
 // The load of a config file (R6 WON round 34): ComponentConfig::ReadConfig_Unsafe is ee_won_gui's cfgload.rs over
-// this host's one-statement ops (ee/wonapi/WONCfgLoad.inl until R6 WON round 52; won_cfgload34_test compiles its
-// frozen copy; the statics and the timer are cfggame.rs's). An op that can throw runs under the guard; the glue and
-// the init catch a ConfigObjectException as the original did.
-// an op that can throw runs under WON_GUARDED; the glue's and the init's ConfigObjectException is caught by the Rust
-static intptr_t CfgLoadHost(void*, EeWonCfgLoadOp op, void* c, intptr_t a, intptr_t b, intptr_t d, bool*)
-{
-    typedef EeWonCfgLoadOp O;
-    ComponentConfig* k = (ComponentConfig*)c;
-    switch (op) {
-    case O::TableNew: return (intptr_t)new ResourceConfigTable;
-    case O::ParseTopLevel: return WON_GUARDED(k->ParseTopLevel(*(ConfigParser*)a, std::string((const char*)b, (size_t)d).c_str()));
-    case O::Glue: return WON_GUARDED_V(((ResourceConfigTable*)ee_won_cfg_table())->SafeGlueResources());
-    case O::InitComponents: return WON_GUARDED_V(k->InitComponents());
-    default: return 0;
-    }
-}
+// this host's one statement, the parse's new table (won_cfgload34_test compiles its frozen copy; the other ops are
+// cfggame.rs's since R6 WON rounds 52-54, the glue's and the init's ConfigObjectException caught there)
+static intptr_t CfgLoadHost(void*, EeWonCfgLoadOp op, void*, intptr_t, intptr_t, intptr_t, bool*) { return op == EeWonCfgLoadOp::TableNew ? (intptr_t)new ResourceConfigTable : 0; }
 // Parses the configuration file, glues its resources and initialises every configured component; on failure
 // returns false with the error text, leaving the resource table, parse-time flag and image caching as set
 bool ComponentConfig::ReadConfig_Unsafe(Component* component, const char* fileName, ResourceConfigTable* table, ConfigParser* parser)
@@ -361,7 +326,6 @@ bool ComponentConfig::Virtual24(const std::string& key) { return CfgKindV24(this
 // The config subclasses' bodies (R6 WON round 34): ee_won_gui cfgbody.rs over this host's one-statement ops
 // (ee/wonapi/WONCfgBody.inl until R6 WON round 52; won_cfgbody34_test compiles its frozen copy); the classes'
 // one-statement forwards call CfgBodyCall. An op that can throw runs under the guard; CfgBodyCall rethrows its exception.
-bool CfgBaseInstruction(ComponentConfig* k, ConfigParser* p, const std::string& t); // the base's HandleInstruction
 #define CFG_PCT(h) (*(SmartPtr<PercentLayoutConfig>*)(h))
 #define CFG_FONT static_cast<FontConfig*>(k)
 #define CFG_FILTER static_cast<ImageFilterConfig*>(k)
@@ -372,12 +336,8 @@ static intptr_t CfgBodyHost(void*, EeWonCfgBodyOp op, void* c, intptr_t x, intpt
     switch (op) {
     case O::BtnTextHold: return (intptr_t)new GUIString(WONBtnText(k->mComponent.get()));
     case O::ReadTextHold: return WON_GUARDED(new GUIString(k->ReadString(false)));
-    case O::EnsureComma: return WON_GUARDED_V(k->EnsureComma());
     case O::TextFree: delete (GUIString*)x; return 0;
-    case O::PercentParse: return WON_GUARDED(k->ParseChild(*(ConfigParser*)y, CFG_PCT(x).get(), false, true));
     case O::PercentAdd: return WON_GUARDED_V(static_cast<ContainerConfig*>(k)->mContainer->AddChildLayout(WONNewPercentLayout(CFG_PCT(x)->target, CFG_PCT(x)->refs, CFG_PCT(x)->params), static_cast<ContainerConfig*>(k)->mCurLayoutId));
-    case O::SchemeParse: return WON_GUARDED(k->ParseChild(*(ConfigParser*)y, ((SmartPtr<ColorSchemeConfig>*)x)->get(), false, true));
-    case O::BaseInstruction: return WON_GUARDED(CfgBaseInstruction(k, (ConfigParser*)x, std::string((const char*)y, (size_t)z)));
     case O::PercentFind: return WON_GUARDED(static_cast<PercentLayoutConfig*>(k)->target = static_cast<ComponentConfig*>(k->mParent)->Fn386860(k->mName));
     case O::FontStale: return CFG_FONT->mFont->mDescriptor != CFG_FONT->mDescriptor;
     case O::FontFetch: return WON_GUARDED_V(CFG_FONT->mFont = Window::GetDefaultWindow()->GetFont(CFG_FONT->mDescriptor).get());
