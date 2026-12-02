@@ -1,5 +1,7 @@
-//! The physics models' host in the game: every [`PmHost`] call one C++ function (Physics
-//! Thread/EEPhysicsModel.cpp, `ee_units_pm_host_*`). Absent from a test binary.
+//! The physics models' host in the game. Game core round 27: the unit's, goals', class's and combat's calls are
+//! answered here over ee_sim's own bodies and records (EEPhysics.cpp's `ee_units_pm_host_*` C++ is gone); the map's,
+//! the terrain mesh's, the effects' and the carrier's tag points are ee_game's (`ee_units_pm_host_*` in ee_game
+//! pm_host.rs: ee_sim reaches no render code). Absent from a test binary.
 
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
@@ -33,31 +35,16 @@ use crate::world_field;
 
 extern "C" {
     fn ee_units_pm_host_collision(flags: u8) -> u32;
-    fn ee_units_pm_host_set_transformation(obj: u64, m: *const f32);
-    fn ee_units_pm_host_refresh_transformation(obj: u64);
-    fn ee_units_pm_host_set_location(obj: u64, m: *const f32);
-    fn ee_units_pm_host_set_location_point(obj: u64, x: f32, y: f32, z: f32);
-    fn ee_units_pm_host_update_tile(obj: u64, m: *mut f32, tile: *mut std::ffi::c_long);
-    fn ee_units_pm_host_set_scale(obj: u64, s: f32);
-    fn ee_units_pm_host_model_parts(obj: u64) -> i32;
-    fn ee_units_pm_host_frame_time(obj: u64, animation: u32) -> u32;
-    fn ee_units_pm_host_is_swimming(obj: u64) -> u8;
-    fn ee_units_pm_host_trample_damage(obj: u64, other: u64, amount: *mut std::ffi::c_long) -> u8;
     fn ee_units_pm_host_is_edge_tile(x: i32, y: i32) -> u8;
     fn ee_units_pm_host_ground_point(x: f32, y: f32, z: f32, out: *mut f32);
     fn ee_units_pm_host_terrain_tilt(m: *const f32, roll: u8) -> f32;
     fn ee_units_pm_host_carrier(which: i32, carrier: u64, index: i32, m: *mut f32, out: *mut f32) -> u64;
-    fn ee_units_pm_host_goal(which: i32, goal: u64, out: *mut f32) -> u64;
-    fn ee_units_pm_host_is_gate_class(obj: u64) -> u8;
     fn ee_units_pm_host_edge_plane(which: i32) -> *const f32;
     fn ee_units_pm_host_mesh(which: i32, x: f32, y: f32) -> f32;
     fn ee_units_pm_host_effect(which: i32, obj: u64, point: *mut f32);
-    fn ee_units_pm_host_gate_link(which: i32, obj: u64) -> u64;
-    fn ee_units_pm_host_launch_speed(obj: u64, launcher: u8) -> f32;
-    fn ee_units_pm_host_drop_target(obj: u64, out: *mut f32);
 }
 
-/// `ee_units_pm_host_goal`'s: the attack goal's cast and target, the heal goal's cast and target, the gather goal's
+/// The goal asks ([`goal_ask`]): the attack goal's cast and target, the heal goal's cast and target, the gather goal's
 /// resource, the build goal's target, the cast-calamity goal's cast and target location, the goal's location, whether
 /// it has a location (a location or heal goal) and its yaw
 const ASK_ATTACK_CAST: i32 = 0;
@@ -82,9 +69,6 @@ const EFFECT_RIPPLE: i32 = 3;
 /// `ee_units_pm_host_mesh`'s: the mesh's tile at the point's floors is valid; its height at the point
 const MESH_VALID: i32 = 0;
 const MESH_Z: i32 = 1;
-/// `ee_units_pm_host_gate_link`'s: a gate's last linked carrier, its last linked part
-const GATE_LAST_CARRIER: i32 = 0;
-const GATE_LAST_LINKED: i32 = 1;
 /// a gate's `mCommand->mType` that leaves it open
 const GATE_OPEN_COMMAND: u32 = 0x3a99;
 /// `kUnitCategoryGate`
@@ -99,11 +83,22 @@ fn pointer_at(base: u64, offset: u64) -> u64 {
     unsafe { std::ptr::read_unaligned((base as usize + offset as usize) as *const usize) as u64 }
 }
 
-/// `EEUpdateUnitTile(&matrix, unit, &x, &y)` (the tile ignored)
+/// `EEUpdateUnitTile(&matrix, unit, &x, &y)` (the tile ignored; uu_body.rs)
 fn update_tile(obj: u64, m: &[f32; 16]) {
     let mut m = *m;
     let mut tile: [std::ffi::c_long; 2] = [0; 2];
-    unsafe { ee_units_pm_host_update_tile(obj, m.as_mut_ptr(), tile.as_mut_ptr()) }
+    let [x, y] = &mut tile;
+    // SAFETY: the live unit, this side's matrix and tile
+    unsafe {
+        crate::units::uu_body::game::ee_units_ub_body(
+            crate::units::uu_body::EE_UNITS_UB_DO_UPDATE_UNIT_TILE,
+            m.as_mut_ptr() as usize as u64,
+            obj,
+            x as *mut std::ffi::c_long as usize as i64,
+            y as *mut std::ffi::c_long as usize as i64,
+            0,
+        )
+    };
 }
 
 /// An effect at the point (`EFFECT_*`).
@@ -125,14 +120,128 @@ fn carrier_op(which: i32, of: u64, index: i32, m: Option<&mut [f32; 16]>, out: O
     unsafe { ee_units_pm_host_carrier(which, of, index, m, out) }
 }
 
+/// A goal's kind (`mKind`; the goal is live).
+fn goal_kind_of(goal: u64) -> u8 {
+    // SAFETY: a live goal's head record
+    unsafe { crate::units::goal_obj::base(goal) }.kind
+}
+
+/// The goal ask `which` (`ASK_*`) of `goal` (the unit's `mGoalState`, or a cast an ask answered); a point ask's
+/// point in `out`. The C++ was `EEAttackUnitCast`, `GetAttackTarget()`, `EEHealGoalCast`, `GetHealTarget()`,
+/// `GetGatherResource()`, `GetBuildTarget()`, `EECastCalamityGoalCast`, `GetCalamityTargetLocation`,
+/// `GetGoalLocation`, `EEGoalHasLocation`, the location's yaw.
+fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
+    use crate::unit_ids::EEUnitGoalKind as K;
+    let cast = |kind: K| if goal != 0 && goal_kind_of(goal) == kind as u8 { goal } else { 0 };
+    let g = goal as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
+    let fields = |op: i32| {
+        // SAFETY: a live goal; no answer block
+        unsafe { crate::units::goal_obj::ee_units_goal_call(op, g, 0, 0, std::ptr::null_mut()) as u64 }
+    };
+    // SAFETY (the point asks): a live goal; `out` this side's point
+    match which {
+        ASK_ATTACK_CAST => cast(K::kGoalAttackUnit),
+        ASK_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(goal).target,
+        ASK_HEAL_CAST => cast(K::kGoalHealUnit),
+        ASK_HEAL_TARGET => crate::combat::goal_heal::ee_combat_heal_target(goal),
+        ASK_GATHER_RESOURCE => fields(crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS),
+        ASK_BUILD_TARGET => fields(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS),
+        ASK_CAST_CALAMITY => cast(K::kGoalCastCalamity),
+        ASK_CALAMITY_LOCATION => {
+            let op = crate::units::rust_goal::EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION;
+            unsafe { crate::units::goal_calls::ee_units_goal_point(op, g, 0, out, false) };
+            0
+        }
+        ASK_LOCATION => {
+            let op = crate::units::rust_goal::EE_UNITS_GOAL_LOCATION;
+            unsafe { crate::units::goal_calls::ee_units_goal_point(op, g, 0, out, true) };
+            0
+        }
+        ASK_HAS_LOCATION => {
+            let k = if goal != 0 { goal_kind_of(goal) } else { 0 };
+            u64::from(goal != 0 && (k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8))
+        }
+        _ => {
+            out[0] = unsafe { crate::units::goal_calls::ee_units_goal_location_yaw_any(g) };
+            0
+        }
+    }
+}
+
 fn goal(which: i32, goal: u64) -> u64 {
-    unsafe { ee_units_pm_host_goal(which, goal, std::ptr::null_mut()) }
+    goal_ask(which, goal, &mut [0.0; 3])
 }
 
 fn goal_point(which: i32, goal: u64) -> Ge3DPoint {
     let mut p = [0.0f32; 3];
-    unsafe { ee_units_pm_host_goal(which, goal, p.as_mut_ptr()) };
+    goal_ask(which, goal, &mut p);
     point(p)
+}
+
+/// A complex unit's statement through its C++ host (`EE_UNITS_CU_*`: cu_body.rs' game host).
+fn cu_host(op: i32, obj: u64, a: u64) -> i64 {
+    use crate::units::cu_body::CuHost;
+    crate::units::cu_body::game::Game.cu(op, obj, a, 0, 0, &mut [0.0; 4])
+}
+
+/// The unit's `GetModel()` (an `EEGraphicObject*`: its stats' model, a foundation's player graphic).
+fn model_of(obj: u64) -> u64 {
+    cu_host(crate::units::cu_body::EE_UNITS_CU_MODEL, obj, 0) as u64
+}
+
+/// `SetTransformation(transformation, true)` (`m` a `GETransformation`'s sixteen floats: x, y its last column's).
+fn set_transformation_at(obj: u64, m: *const f32) {
+    // SAFETY: the live complex unit; `m` sixteen floats that live for the call
+    unsafe {
+        let (x, y) = (*m.add(3), *m.add(7));
+        let op = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
+        cu_tiny(op, vp(obj), m.cast(), 1, 0, x, y, 0.0)
+    };
+}
+
+/// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
+pub fn has_swim_animation(obj: u64) -> bool {
+    if !Game.can_move_on_terrain(obj, 1) {
+        return false;
+    }
+    let model = model_of(obj);
+    // SAFETY: the unit's live model's record
+    unsafe { (*crate::units::rec::graphic(model)).mFrameCounts[2] > 1 }
+}
+
+/// `kTerrainDeepWater`
+const TERRAIN_DEEP_WATER: i64 = 1;
+
+/// `IsSwimming()`: it has a swim animation, stands on deep water and cruises above the ground.
+pub fn is_swimming(obj: u64) -> bool {
+    if !has_swim_animation(obj) {
+        return false;
+    }
+    let (deep, cruise, at) = with_unit(obj, |u| {
+        let deep = u.tile().is_some_and(|t| t.terrain_type() == TERRAIN_DEEP_WATER);
+        let cruise: f32 = u.class().map_or(0.0, |c| world_field!(c.fields(), mCruiseAltitude));
+        (deep, cruise, u.location())
+    });
+    // SAFETY: ee_game's mesh read
+    deep && cruise > unsafe { ee_units_pm_host_mesh(MESH_Z, at[0], at[1]) }
+}
+
+/// `IsSwimming()` for the hosts that still ask the C++ (EE_UNITS_CU_IS_SWIMMING, the action's swimming read).
+///
+/// # Safety
+/// `unit` is a live complex unit, on the simulation thread.
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_pm_is_swimming(unit: *mut std::ffi::c_void) -> bool {
+    is_swimming(unit as usize as u64)
+}
+
+/// `HasSwimAnimation()` for the hosts that still ask the C++.
+///
+/// # Safety
+/// As [`ee_units_pm_is_swimming`].
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_pm_has_swim_animation(unit: *mut std::ffi::c_void) -> bool {
+    has_swim_animation(unit as usize as u64)
 }
 
 /// The unit's `mGoalState` (0: none).
@@ -341,17 +450,22 @@ impl PmHost for Game {
     }
     fn set_transformation(&mut self, obj: u64, t: &GeTransformation) {
         let m = flat(t);
-        unsafe { ee_units_pm_host_set_transformation(obj, m.as_ptr()) }
+        set_transformation_at(obj, m.as_ptr())
     }
     fn refresh_transformation(&mut self, obj: u64) {
-        unsafe { ee_units_pm_host_refresh_transformation(obj) }
+        // `SetTransformation(mPhysicalModel.GetLocation(), true)`: the member itself (the body reads it after moving)
+        set_transformation_at(obj, (obj as usize + layout().complex_location as usize) as *const f32)
     }
     fn set_location(&mut self, obj: u64, t: &GeTransformation) {
+        // `mPhysicalModel.SetLocation(transformation)`
         let m = flat(t);
-        unsafe { ee_units_pm_host_set_location(obj, m.as_ptr()) }
+        cu_host(crate::units::u12a_small::EE_UNITS_CU_T_PM_SET_LOCATION, obj, m.as_ptr() as usize as u64);
     }
     fn set_location_point(&mut self, obj: u64, p: Ge3DPoint) {
-        unsafe { ee_units_pm_host_set_location_point(obj, p.x, p.y, p.z) }
+        // `SetLocation(GE3DPoint(x, y, z), true)`
+        let op = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_LOCATION;
+        // SAFETY: the live complex unit
+        unsafe { cu_tiny(op, vp(obj), std::ptr::null(), 1, 0, p.x, p.y, p.z) };
     }
     fn set_location_xy(&mut self, obj: u64, x: f32, y: f32) {
         // SAFETY: the live complex unit
@@ -361,7 +475,9 @@ impl PmHost for Game {
         update_tile(obj, &flat(t))
     }
     fn set_scale(&mut self, obj: u64, s: f32) {
-        unsafe { ee_units_pm_host_set_scale(obj, s) }
+        // `mPhysicalModel.SetScale(s)`
+        // SAFETY: the live complex unit's physical model scale (a float)
+        unsafe { std::ptr::write_unaligned((obj as usize + layout().complex_scale as usize) as *mut f32, s) }
     }
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
         orientation(read_orientation(obj, cx_at!(mAngularVelocity)))
@@ -422,10 +538,17 @@ impl PmHost for Game {
         with_unit(obj, |u| u.command_type())
     }
     fn model_parts(&mut self, obj: u64) -> i32 {
-        unsafe { ee_units_pm_host_model_parts(obj) }
+        // `GetModel()->GetNumParts()`
+        cu_host(crate::units::cu_life::EE_UNITS_CU_UNIT_MODEL_PARTS, obj, obj) as i32
     }
     fn frame_time(&mut self, obj: u64, animation: u32) -> u32 {
-        unsafe { ee_units_pm_host_frame_time(obj, animation) }
+        // `GetModel()->mFrameTimes[animation]`
+        let model = model_of(obj);
+        // SAFETY: the unit's live model's record; the animation is a state index, as the C++ subscript
+        unsafe {
+            let times = std::ptr::addr_of!((*crate::units::rec::graphic(model)).mFrameTimes);
+            crate::units::rec::item(times, animation as i64) as u32
+        }
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         with_unit(obj, |u| u.tile().map_or(0, |t| t.handle()))
@@ -511,7 +634,7 @@ impl PmHost for Game {
         crate::units::ucn_noted::ee_units_ucn_has_arrived(class_of(obj), obj, distance)
     }
     fn is_swimming(&mut self, obj: u64) -> bool {
-        unsafe { ee_units_pm_host_is_swimming(obj) != 0 }
+        is_swimming(obj)
     }
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint) {
         // SAFETY: the live complex unit
@@ -556,7 +679,30 @@ impl PmHost for Game {
     fn trample(&mut self, obj: u64, other: u64) {
         // the shared damage function (ee_combat damage.rs; combat.yaml trample_damage/_threshold), then the hit
         let mut amount: std::ffi::c_long = 0;
-        if unsafe { ee_units_pm_host_trample_damage(obj, other, &mut amount) } != 0 {
+        // `EECombatComputeDamage(kDamageTrample, unit, other, mStats->GetAttack(), mUnitClass->mAmmoType,
+        // mUnitClass->mWeapon, 0.0f, amount)`
+        let (class, attack, ammo, weapon) = with_unit(obj, |u| {
+            let attack: f32 = u.stats().map_or(0.0, |s| world_field!(s.fields(), mAttack));
+            let (ammo, weapon): (std::ffi::c_long, std::ffi::c_long) =
+                u.class().map_or((0, 0), |c| (world_field!(c.fields(), mAmmoType), world_field!(c.fields(), mWeapon)));
+            (u.class().map_or(0, |c| c.handle()), attack, ammo, weapon)
+        });
+        let form = crate::combat::DAMAGE_TRAMPLE;
+        // SAFETY: the live units and class; this side's amount
+        let hit = unsafe {
+            crate::combat::cg_query::ee_units_cgq_compute_damage(
+                form,
+                obj,
+                other,
+                class,
+                attack,
+                ammo,
+                weapon,
+                0.0,
+                &mut amount,
+            )
+        };
+        if hit {
             let player = with_unit(obj, |u| u.player().map_or(0, |p| p.id()));
             // SAFETY: the live units
             unsafe { take_hit(vp(other), vp(obj), amount as i64, player, 1) };
@@ -580,7 +726,16 @@ impl PmHost for Game {
         if category != CATEGORY_GATE {
             return 0;
         }
-        if unsafe { ee_units_pm_host_is_gate_class(obj) } != 0 && command != GATE_OPEN_COMMAND {
+        // `EEUnitClassOfKind<EE_CLASS_KIND_GATE>(mUnitClass)`
+        let gate = with_unit(obj, |u| {
+            // SAFETY: the live class's record
+            u.class().is_some_and(|c| {
+                crate::units::cls_condition::class_kinds(unsafe { &*c.fields().ptr() })
+                    & crate::units::kinds::EE_CLASS_KIND_GATE
+                    != 0
+            })
+        });
+        if gate && command != GATE_OPEN_COMMAND {
             return 2;
         }
         1
@@ -724,8 +879,19 @@ impl PmHost for Game {
         if !(previous == 0 && next != 0) {
             return false;
         }
-        *carrier = unsafe { ee_units_pm_host_gate_link(GATE_LAST_CARRIER, obj) };
-        *last = unsafe { ee_units_pm_host_gate_link(GATE_LAST_LINKED, obj) };
+        // the gate class's `GetLastLinkedCarrier(unit)` (`GetLastLinked(unit)->mPreviousPart`), `GetLastLinked(unit)`
+        let class = class_of(obj);
+        let last_linked = || {
+            let op = crate::units::uc_rest::EE_UNITS_UC_DO_R_LAST_LINKED;
+            // SAFETY: the live gate class and unit
+            unsafe {
+                crate::units::uc_rest::game::ee_units_uc_rest(op, vp(class), null(), obj, 0, 0, std::ptr::null_mut())
+                    as u64
+            }
+        };
+        let first = last_linked();
+        *carrier = with_unit(first, |u| u.previous_part_handle());
+        *last = last_linked();
         true
     }
     fn projectile_step0(&mut self, obj: u64) {
@@ -772,7 +938,17 @@ impl FlightHost for Game {
         unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY) }
     }
     fn launch_speed(&mut self, obj: u64, launcher: bool) -> f32 {
-        unsafe { ee_units_pm_host_launch_speed(obj, u8::from(launcher)) }
+        // `mPlayer->mUnitClassUpgrades[(launcher ? mLauncherClass : mUnitClass)->mUnitType]->mLaunchSpeed`
+        let (player, class) = with_unit(obj, |u| {
+            let class = if launcher { u.launcher_class_handle() } else { u.class().map_or(0, |c| c.handle()) };
+            (u.player().map_or(0, |p| p.handle()), class)
+        });
+        // SAFETY: the physics' caller holds the world; the live class and stats
+        let t = unsafe { WorldRead::begin() };
+        let unit_type = unsafe { crate::world::view::ClassView::of(&t, class) }.map_or(0, |c| c.unit_type());
+        let upgrade = crate::units::player_upgrades::at(player, unit_type as usize);
+        unsafe { crate::world::view::StatsView::of(&t, upgrade) }
+            .map_or(0.0, |s| world_field!(s.fields(), mLaunchSpeed))
     }
     fn projectile_start(&mut self, obj: u64) -> [f32; 3] {
         read_orientation(obj, cx_at!(mProjectileStart))
@@ -793,7 +969,9 @@ impl FlightHost for Game {
     }
     fn drop_target(&mut self, obj: u64) -> [f32; 3] {
         let mut p = [0.0f32; 3];
-        unsafe { ee_units_pm_host_drop_target(obj, p.as_mut_ptr()) };
+        // `EECombatFindDropLocation(unit, NULL, p)`
+        // SAFETY: the live unit; this side's point
+        unsafe { crate::combat::cg_query::ee_units_cgq_find_drop_location(obj, 0, &mut p) };
         p
     }
     fn set_velocity(&mut self, obj: u64, v: f32) {

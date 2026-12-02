@@ -1704,10 +1704,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::NodePoolDumpStats: UList<EEComplexUnit*>::sNodePool.DumpStats(false);
         break;
     // the game objects
-    case O::InitPhysicsModels: EEInitPhysicsModels();
-        break;
-    case O::FreePhysicsModels: EEFreePhysicsModels();
-        break;
     case O::NewMouse: gMouse = new EEMouse;
         break;
     case O::MouseLoad: return gMouse->Load(gRasterizer->GetScreen(SCREEN_ID));

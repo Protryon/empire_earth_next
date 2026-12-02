@@ -134,6 +134,11 @@ pub struct ViewUpdateHost<'h> {
 impl UpdateHost for ViewUpdateHost<'_> {
     fn read(&mut self, code: i32) -> i64 {
         #[cfg(not(test))]
+        if code == crate::units::actions::EE_UNITS_ACT_R_SWIMMING {
+            // `IsSwimming()` (pm_host.rs)
+            return i64::from(crate::units::pm_host::is_swimming(self.unit));
+        }
+        #[cfg(not(test))]
         if code == EE_UNITS_ACT_R_WAYPOINTS {
             // SAFETY: the update's live complex unit (waypoints.rs)
             return unsafe { crate::units::waypoints::list(self.unit) }.len() as i64;
@@ -151,6 +156,13 @@ impl UpdateHost for ViewUpdateHost<'_> {
         (self.host.read)(self.host.ctx, code)
     }
     fn act(&mut self, code: i32, a: i64, b: i64) -> i64 {
+        #[cfg(not(test))]
+        if code == crate::units::update::EE_UNITS_UPD_PHYSICS_STEP {
+            // `EEUpdateClass(ctx)->mPhysicsModel->Step(unit)` (pm.rs)
+            // SAFETY: the update's live class and unit
+            unsafe { crate::units::pm::step_of_class(self.host.class, self.unit) };
+            return 0;
+        }
         #[cfg(not(test))]
         match code {
             // the unit's path (the paths lane's round 1: waypoints.rs), noted first as the C++ act host noted them

@@ -1118,6 +1118,13 @@ pub mod game {
                         };
                         return i64::from(p.to_bits());
                     }
+                    // HasSwimAnimation(), IsSwimming() (pm_host.rs; were EEPhysics.cpp's members)
+                    crate::units::cu_world::EE_UNITS_CU_HAS_SWIM_ANIMATION => {
+                        return i64::from(crate::units::pm_host::has_swim_animation(unit))
+                    }
+                    crate::units::cu_world::EE_UNITS_CU_IS_SWIMMING => {
+                        return i64::from(crate::units::pm_host::is_swimming(unit))
+                    }
                     _ => {}
                 }
                 if let Some(v) = crate::units::cu_fwd_view::cu_fwd(op, unit, a, b, c, f) {
