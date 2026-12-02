@@ -45886,3 +45886,15 @@ about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping Y
   with only slot 1's engine changed to 4 applies `choice=4 picked=4` (the scenario's own file now says 3, the user
   re-saved it with Age of AI; patch a copy to test the other choices); EE-SIM `--engine classic_lua,ageofai` runs
   120 s with no `next.error` (both Lua files parse and step).
+## Alliances & Tributes read the game state's players, not the world's (branch rust, 2026-12-02)
+
+- **The diplomacy form's names, civilizations and colours came from `state::player(index)`.** In a game loaded from a
+  scenario the state's `mPlayers` entries and the world's installed players can diverge (the world's are the live
+  objects the game log and `hud_views::diplomacy_player` use). The form showed its rows with empty name/civilization
+  labels and every icon in the computer grey: `gt_player` returned 0, so the text groups were empty; `player_colour`
+  fell back to white; `player_is_human` found no human. `gt_player`, `player_is_human` and `player_colour` now read
+  `gWorld.GetPlayer(index)` (`records::world_player(records::g_world(), index)`), as the original C++ did. The state
+  list remains the setup/creation source; the views use the world.
+- **Checked:** `cargo test -p ee_game --lib` (1184 pass), `clippy -D warnings`, `rustfmt`; both build profiles link
+  0/0. The UI fixture's tour still passes; the diplomacy capture attempt was aborted before the form (the harness's
+  play loop closes the idle game), so the visual check was left to a played game.
