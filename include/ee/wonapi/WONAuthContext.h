@@ -71,8 +71,6 @@ public:
     void SetUserName(const std::wstring& inName) { this->LoginSet(EE_WON_AUTH_LOGIN_NAME, std::wstring(), Utf16(inName)); } //2df620
     void SetPassword(const std::wstring& inPassword) //2df760
     { this->LoginSet(EE_WON_AUTH_LOGIN_PASSWORD, std::wstring(), Utf16(inPassword)); }
-    void RemoveCommunity(const std::wstring& inCommunity) //2e02d0
-    { this->LoginSet(EE_WON_AUTH_LOGIN_REMOVE_COMMUNITY, inCommunity); }
 
     // inline accessor: one more inline expansion in EEUIEWNAROpenScreen::ProcessEvent makes VC6 refuse the fourth
     // UIEvent ctor as in the original (0x1eb3a2)

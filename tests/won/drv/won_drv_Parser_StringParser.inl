@@ -37,3 +37,5 @@
     bool ReadValue(char &theByte) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theByte = (char)anInt; return aRet; }
     bool ReadValue(unsigned char &theByte) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theByte = (unsigned char)anInt; return aRet; }
     bool ReadValue(bool& outValue) { return ee_won_parser_read_bool(this->Text(), this->Unit(), &this->mPos, &outValue); } //2a5550
+    bool ReadValue(int& outValue) //2a53d0
+    { int32_t v = 0; if (!ee_won_parser_read_int(this->Text(), this->Unit(), &this->mPos, &v)) return false; outValue = v; return true; }

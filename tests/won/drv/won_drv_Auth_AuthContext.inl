@@ -72,3 +72,5 @@ bool SetHashFileList(const std::wstring& inCommunity, const std::list<std::strin
                                         WonBytes(aFiles), aFiles.size());
 }
     void AddCommunity(const std::wstring& inCommunity) { this->LoginSet(EE_WON_AUTH_LOGIN_ADD_COMMUNITY, inCommunity); } //2df8a0
+    void RemoveCommunity(const std::wstring& inCommunity) //2e02d0
+    { this->LoginSet(EE_WON_AUTH_LOGIN_REMOVE_COMMUNITY, inCommunity); }

@@ -27,3 +27,10 @@ void AppendString(const std::string& inText, unsigned char inSize = 2)
     void Release() { ee_won_writer_reset(this->mBuffer); }
     void Reserve(unsigned long inNumBytes) { ee_won_writer_reserve(this->mBuffer,inNumBytes); }
     void AppendLong(int32_t inValue) { this->AppendBytes(&inValue,4); } // 32-bit on every OS
+    void AppendWString(const std::wstring& inText, int inLengthSize)
+    {
+        ee_won_writer_append_wide(this->mBuffer,inText.data(),sizeof(wchar_t),inText.length(),
+                                  static_cast<unsigned char>(inLengthSize));
+    }
+    void SetBytes(unsigned long inPos, const void* inData, unsigned long inLength)
+    { ee_won_writer_set(this->mBuffer,inPos,static_cast<const uint8_t*>(inData),inLength); }

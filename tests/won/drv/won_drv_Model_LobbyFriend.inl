@@ -6,3 +6,7 @@
     void EndLocate(unsigned long inTime) { this->M(LobbyMC::FriendEndLocate, (intptr_t)inTime); }
     unsigned long GetUserId() { return (unsigned long)this->MGet(LobbyMF::FriendUserId); }
     unsigned char GetFlags() const { return (unsigned char)this->MGet(LobbyMF::FriendFlags); }
+    void SetLocation(const IPAddr& inAddress, const GUIString& inLocation, int inFlags)
+    {
+        this->M(LobbyMC::FriendSetLocation, (intptr_t)inAddress.GetValue(), (intptr_t)inLocation.mData.get(), inFlags);
+    }

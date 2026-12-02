@@ -34,8 +34,6 @@ public:
         return true;
     }
     // decimal or 0x hex with an optional '-'; true when the cursor moved (a lone '-' or '0x' too)
-    bool ReadValue(int& outValue) //2a53d0
-    { int32_t v = 0; if (!ee_won_parser_read_int(this->Text(), this->Unit(), &this->mPos, &v)) return false; outValue = v; return true; }
     // the SDK's 64-bit read accumulates in an int, as ReadValue(int&)
     // the sized reads store only on success (the original stored an uninitialised int after a failed read)
     // true/yes/on/y/t/1 or false/no/off/n/f/0; another word is consumed and leaves the value

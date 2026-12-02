@@ -59,8 +59,6 @@ public:
     static IPAddr GetBroadcastAddr(int inPort) { return IPAddr(-1, static_cast<unsigned short>(inPort)); } //2b2630
     void SetRememberHostString(bool inRemember) { ee_won_ipaddr_set_remember_host(this->mAddr, inRemember); }
     // 2b31e0: the value's (valid until it is set again)
-    const PlatSockAddrIn& GetSockAddrIn() const
-    { return *static_cast<const PlatSockAddrIn*>(ee_won_ipaddr_sockaddr(this->mAddr)); }
     // 2b2b00: from a PlatSockAddrIn, forgetting the host name
     void Fn2B2B00(const PlatSockAddrIn& inAddress) { ee_won_ipaddr_set_sockaddr(this->mAddr, &inAddress); }
     // 2b2660: from a dotted IP or host name (resolved by DNS) and a port; false if it does not resolve
@@ -74,8 +72,6 @@ public:
     { ee_won_ipaddr_set_host_order(this->mAddr, static_cast<uint32_t>(inHost), inPort); }
     #include EE_WON_DRV(IPAddr_IPAddr) // the drivers' members
     // 2b3070: "host:port", as formatted into a 50-byte buffer (a long remembered host name is cut short)
-    std::string GetHostAndPortString(bool inUseOriginal = true) const
-    { std::string aText; ee_won_ipaddr_host_and_port_string(this->mAddr, inUseOriginal, TextSink, &aText); return aText; }
     // the remembered host name if asked and known, else the dotted IP
     std::string GetHostString(bool inUseOriginal) const
     { std::string aText; ee_won_ipaddr_host_string(this->mAddr, inUseOriginal, TextSink, &aText); return aText; }
@@ -87,8 +83,6 @@ public:
     bool operator==(const IPAddr& inOther) const { return ee_won_ipaddr_compare(this->mAddr, inOther.mAddr) == 0; }
     bool operator!=(const IPAddr& inOther) const { return !(*this == inOther); }
     // 2b3260: by host-order IP, then by port
-    int StringCompare(const IPAddr& inOther) const
-    { return ee_won_ipaddr_string_compare_values(this->mAddr, inOther.mAddr); }
     // the Rust value, for the Rust objects that copy it (a socket's destination, an op's address)
     const EeWonIpAddr* GetValue() const { return this->mAddr; }
     // an address taking a value a Rust object made (owned from then on)

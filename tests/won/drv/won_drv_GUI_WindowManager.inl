@@ -5,3 +5,7 @@
     void UnlockFrame() { this->Call(EeWonPlatWmCall::UnlockFrame); }
     void SetDirty() { this->Call(EeWonPlatWmCall::SetDirty); }
     void ProcessEvents() { this->WmCall(EeWonWmCall::ProcessEvents); } //32f760
+    SmartPtr<Image> DecodeDelayImage(const char* p)
+    { SmartPtr<Image> i; i.mPtr = (Image*)this->WmCall(EeWonWmCall::DecodeDelayImage, (intptr_t)p, (intptr_t)strlen(p)); return i; } //32ccf0
+    SmartPtr<RawImage> DecodeImageRaw(const char* p)
+    { SmartPtr<RawImage> i; i.mPtr = (RawImage*)this->WmCall(EeWonWmCall::DecodeImageRaw, (intptr_t)p, (intptr_t)strlen(p)); return i; } //32d160

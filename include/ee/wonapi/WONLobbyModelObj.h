@@ -139,8 +139,6 @@ public:
     bool AreAllReady() { return this->M(LobbyMC::GameAllReady) != 0; }
     bool CanStartGame() { return this->M(LobbyMC::GameCanStart) != 0; }
     // a join request admitted (the player count and every player written) or refused: the status
-    short HandleJoinRequest(ReadBuffer& inBuffer, LobbyClient* inClient, WriteBuffer& outBuffer)
-    { return (short)LobbyModelBuf(this, EeWonModelBufCall::HandleJoinRequest, (intptr_t)&inBuffer, (intptr_t)inClient, (intptr_t)&outBuffer); }
     // message 2, the join status and the players
     ConstSmartPtr<ByteBuffer> GetJoinReply(ReadBuffer& inBuffer, LobbyClient* inClient)
     { return LobbyAdoptBuffer(LobbyModelBuf(this, EeWonModelBufCall::JoinReply, (intptr_t)&inBuffer, (intptr_t)inClient)); }

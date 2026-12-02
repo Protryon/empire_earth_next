@@ -12,8 +12,6 @@ namespace WONAPI {
 // core's table (ee_won_api_socket_hooks, sockthread.rs; a driver may hand another table).
 class WONAPICore {
 public:
-    static void AddTimerOp(AsyncOp* op,unsigned long t) //2f2ea0, SDK AddToTimerThread
-    { ee_won_api_add_timer_op(static_cast<void*>(op),static_cast<uint32_t>(t)); }
     // 2f2da0: the directory set on the core, else the data root (a copy per thread, valid until its next call)
     static const std::string& GetDefaultFileDirectory()
     {

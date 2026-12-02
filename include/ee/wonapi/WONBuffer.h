@@ -163,13 +163,6 @@ public:
     void AppendBytes(const void* inData, unsigned long inLength)
     { ee_won_writer_append(this->mBuffer,static_cast<const uint8_t*>(inData),inLength); }
     // a unit count field, then the UTF-16 little-endian units
-    void AppendWString(const std::wstring& inText, int inLengthSize)
-    {
-        ee_won_writer_append_wide(this->mBuffer,inText.data(),sizeof(wchar_t),inText.length(),
-                                  static_cast<unsigned char>(inLengthSize));
-    }
-    void SetBytes(unsigned long inPos, const void* inData, unsigned long inLength)
-    { ee_won_writer_set(this->mBuffer,inPos,static_cast<const uint8_t*>(inData),inLength); }
     // the length prefix in front of the data, as a byte buffer; inRelease hands the bytes over and empties this
     ConstSmartPtr<ByteBuffer> ToByteBuffer(bool inRelease)
     { return new ByteBuffer(ee_won_writer_to_bytes(this->mBuffer,inRelease)); }

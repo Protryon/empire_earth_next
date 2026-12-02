@@ -5,6 +5,7 @@
 // deleted class's own methods are WONShell::Op(control, op); WONShellNew makes a kind's widget. The host is GuiShell.cpp.
 #ifndef EE_WONAPI_WONGUISHELL_H
 #define EE_WONAPI_WONGUISHELL_H
+#include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONComponentFlags.h"
 #include "rust/won_gui/shell.h"
@@ -18,11 +19,7 @@ struct WONShell {
     // the Rust shell of c, NULL for a widget that is not one (its kind test: the registry's, R6 WON GUI round 46)
     static EeWonShell* Of(Component* c) { return c ? (EeWonShell*)ee_won_comp_kind_obj(c, EeWonGuiKind::Shell) : NULL; }
     // the kind's own method op on c (0 for a widget that is not a shell)
-    static intptr_t Op(Component* c, EeWonShellOp op, intptr_t a = 0, intptr_t b = 0)
-    {
-        EeWonShell* s = Of(c);
-        return s ? ee_won_shell_op(s, op, a, b) : 0;
-    }
+    #include EE_WON_DRV(GUIShell_WONShell) // the drivers' members
     static bool IsKind(Component* c, EeWonShellKind k) { EeWonShell* s = Of(c); return s && ee_won_shell_kind(s) == k; }
     // whether c is a shell of the WON skin class name or of one derived from it (shell.rs skin_part_fits)
     static bool IsSkinPart(Component* c, const char* name) { return ee_won_shell_skin_part(Of(c), name); }

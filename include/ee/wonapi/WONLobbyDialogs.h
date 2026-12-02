@@ -40,10 +40,6 @@ public:
     bool TimerEvent(int inDelta) { return this->SCall(EeWonScrollTextCall::Timer, inDelta) != 0; }
     #include EE_WON_DRV(Dialogs_ScrollingTextComponent) // the drivers' members
     void Reset() { this->SCall(EeWonScrollTextCall::Reset); }
-    void AddLine(const GUIString& inText, unsigned long inColor)
-    {
-        this->SCall(EeWonScrollTextCall::AddLine, (intptr_t)&inText, (intptr_t)(uint32_t)inColor);
-    }
     EeWonScrollText* mScroll;
 private:
     intptr_t SCall(EeWonScrollTextCall c, intptr_t a = 0, intptr_t b = 0) { return ee_won_scrolltext_call(this->mScroll, c, a, b); }

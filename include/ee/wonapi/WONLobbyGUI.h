@@ -681,8 +681,7 @@ public:
 private:
     Graphics(); // gfxrun.rs new_graphics, free_graphics
     ~Graphics();
-    DWORD GCall(EeWonGfxCall c, int a = 0, int b = 0, int cc = 0, int d = 0, int e = 0, int f = 0, int g = 0, const void* p = NULL)
-    { return ee_won_graphics_call(this->Rec(), c, a, b, cc, d, e, f, g, p); }
+    #include EE_WON_DRV(GUI_Graphics_private) // the drivers' members
 };
 
 #include "ee/wonapi/WONLobbyModelObj.h" // LobbyPlayer, LobbyClient, LobbyClientList and its iterators, LobbyGame
@@ -759,10 +758,6 @@ public:
     SmartPtr<NativeImage> DecodeImage(DisplayContext* c, const char* p)
     { SmartPtr<NativeImage> i; i.mPtr = (NativeImage*)this->WmCall(EeWonWmCall::DecodeImage, (intptr_t)c, (intptr_t)p, (intptr_t)strlen(p)); return i; } //32c950
     SmartPtr<NativeImage> DecodeImage(const char*); //32ccb0
-    SmartPtr<Image> DecodeDelayImage(const char* p)
-    { SmartPtr<Image> i; i.mPtr = (Image*)this->WmCall(EeWonWmCall::DecodeDelayImage, (intptr_t)p, (intptr_t)strlen(p)); return i; } //32ccf0
-    SmartPtr<RawImage> DecodeImageRaw(const char* p)
-    { SmartPtr<RawImage> i; i.mPtr = (RawImage*)this->WmCall(EeWonWmCall::DecodeImageRaw, (intptr_t)p, (intptr_t)strlen(p)); return i; } //32d160
     void CloseAllWindows() { this->WmCall(EeWonWmCall::CloseAllWindows); }
     // 0x32dbe0 is a separate static SetModal(Component*,bool) helper, not a member.
     int DoDialog(Window* w, Component* c) { return (int)this->WmCall(EeWonWmCall::DoDialog, (intptr_t)w, (intptr_t)c); } //32dc50

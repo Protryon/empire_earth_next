@@ -19,10 +19,6 @@ public:
         this->MSetText(LobbyMF::FriendName, inName);
         this->MSet(LobbyMF::FriendUserId, (intptr_t)inUserId);
     }
-    void SetLocation(const IPAddr& inAddress, const GUIString& inLocation, int inFlags)
-    {
-        this->M(LobbyMC::FriendSetLocation, (intptr_t)inAddress.GetValue(), (intptr_t)inLocation.mData.get(), inFlags);
-    }
     GUIString GetName() const { return this->MText(LobbyMF::FriendName); }
     IPAddr GetAddress() const { return this->MAddr(LobbyMF::FriendAddress); }
 #include EE_WON_DRV(Model_LobbyFriend) // the drivers' members

@@ -15,3 +15,5 @@
     void SetPassword(const GUIString& inPassword) { this->MSetText(LobbyMF::GamePassword, inPassword); }
     bool GetHasPassword() const { return this->MGet(LobbyMF::GameHasPassword) != 0; }
     long GetNumPlayers() { return (long)this->MGet(LobbyMF::GameNumPlayers); }
+    short HandleJoinRequest(ReadBuffer& inBuffer, LobbyClient* inClient, WriteBuffer& outBuffer)
+    { return (short)LobbyModelBuf(this, EeWonModelBufCall::HandleJoinRequest, (intptr_t)&inBuffer, (intptr_t)inClient, (intptr_t)&outBuffer); }
