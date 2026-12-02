@@ -175,7 +175,6 @@ public:
 #include EE_WON_DRV(Resource_WONFile) // the drivers' members
     static const char PATH_SEP = '\\';
     void Reset() { this->Num(EE_WON_FILE_RESET); }
-    bool Exists() { return this->Num(EE_WON_FILE_EXISTS) != 0; }
     std::string GetFilePath() { return this->Text(EE_WON_FILE_PATH); }
     void SetFilePath(const std::string& inPath) { ee_won_file_op(this->mFile, EE_WON_FILE_SET_PATH, 0, B(inPath), inPath.size()); }
     std::string GetFileName() { return this->Text(EE_WON_FILE_NAME); }

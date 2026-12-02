@@ -69,8 +69,6 @@ LobbyGame* EELobbyNewGame();
 // the lobby's glue (R6 WONLobby round 6: ee_won eeglue.rs; the entry points are WONLobby/EELobbyGlueHost.cpp's)
 
 // the strings (eeresource.rs's, each one GUIString): by table index, by the original global's name (its row)
-inline WONAPI::GUIString& EELobbyResource_GetString(int inID) { return *static_cast<WONAPI::GUIString*>(ee_won_eeresource_string((size_t)inID)); }
-inline void EELobbyResource_Destroy() { ee_won_eeresource_destroy(); }
 inline WONAPI::GUIString& EELobbyResource_Named(const char* inName) { return *static_cast<WONAPI::GUIString*>(ee_won_eeresource_named(inName)); }
 #define EE_LOBBY_STRING(name) EELobbyResource_Named(#name)
 

@@ -89,7 +89,6 @@ public:
     void SetPlayer(LobbyPlayer* inPlayer) { this->MSet(LobbyMF::ClientPlayer, (intptr_t)inPlayer); }
     bool IsReady() { return this->M(LobbyMC::ClientIsReady) != 0; }
     unsigned short GetPing() { return (unsigned short)this->M(LobbyMC::ClientPing); }
-    bool IsTeammate(LobbyClient* inOther) { return this->M(LobbyMC::ClientIsTeammate, (intptr_t)inOther) != 0; }
 
     unsigned short GetClientId() { return (unsigned short)this->MGet(LobbyMF::ClientId); }
     unsigned long GetWONUserId() const { return (unsigned long)this->MGet(LobbyMF::ClientWonUserId); }
@@ -215,9 +214,6 @@ public:
     void CopyFrom(LobbyGame* inGame) { this->M(LobbyMC::GameCopyFrom, (intptr_t)inGame); }
     void SetName(const GUIString& inName) { this->MSetText(LobbyMF::GameName, inName); }
     void SetPassword(const GUIString& inPassword) { this->MSetText(LobbyMF::GamePassword, inPassword); }
-    void SetAskToJoin(bool inAsk) { this->MSet(LobbyMF::GameAskToJoin, inAsk); }
-    void SetInviteOnly(bool inInvite) { this->MSet(LobbyMF::GameInviteOnly, inInvite); }
-    void SetSkill(long inSkill) { this->MSet(LobbyMF::GameSkill, inSkill); }
     void SetAddress(const IPAddr& inAddress) { this->MSetAddr(LobbyMF::GameAddress, inAddress); }
     long GetSkill() const { return (long)this->MGet(LobbyMF::GameSkill); }
     bool GetAskToJoin() const { return this->MGet(LobbyMF::GameAskToJoin) != 0; }
@@ -273,7 +269,6 @@ public:
     void SetInProgress(bool inValue) { this->MSet(LobbyMF::GameInProgress, inValue); }
     bool GetInviteOnly() const { return this->MGet(LobbyMF::GameInviteOnly) != 0; }
     bool GetIsHost() const { return this->MGet(LobbyMF::GameIsHost) != 0; }
-    void SetPingReplied(bool inValue) { this->MSet(LobbyMF::GamePingReplied, inValue); }
     void SetShowDetails(bool inValue) { this->MSet(LobbyMF::GameShowDetails, inValue); }
 #include EE_WON_DRV(Model_LobbyGame) // the drivers' members
 };
