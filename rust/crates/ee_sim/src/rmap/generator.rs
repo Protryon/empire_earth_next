@@ -243,9 +243,19 @@ pub fn aoi_land(map: &mut Map) {
             // the archipelago: one island round each start, with empty islands between every pair of players
             // (upstream mg_layout: an empty island between each two player islands, pushed in or out by a hash draw)
             3 => {
-                for p in &all {
+                for (i, p) in all.iter().enumerate() {
                     let r = e * 0.21;
                     blobs.push(AoiBlob { cx: p.x, cy: p.y, rx: r, ry: r, bite: false });
+                    // lumpy island: a smaller blob on the rim (upstream mg_small_shape kind 0)
+                    let ang = aoi_hash(i as i32, 0, map.s.seed ^ 0xA01F_00AA) * 6.2831853;
+                    let off = r * 0.55;
+                    blobs.push(AoiBlob {
+                        cx: p.x + ang.cos() * off,
+                        cy: p.y + ang.sin() * off,
+                        rx: r * 0.55,
+                        ry: r * 0.45,
+                        bite: false,
+                    });
                 }
                 // empty islands between consecutive players around the map centre
                 if all.len() >= 2 {
