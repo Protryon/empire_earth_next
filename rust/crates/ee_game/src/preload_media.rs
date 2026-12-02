@@ -18,7 +18,7 @@ use ee_data::db_tables::{media, sounds};
 use ee_data::media::{EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks};
-use ee_render::gfx::effect_reads::{layout as gfx, GraphicEffect, Gobj};
+use ee_render::gfx::effect_reads::{layout as gfx, Gobj, GraphicEffect};
 use ee_render::gfx::geffect_table as table;
 use ee_sim::world::layout;
 
@@ -173,6 +173,12 @@ fn sound_manager() -> *const managerobj::EeSoundManager {
 #[cfg(test)]
 fn sound_manager() -> *const managerobj::EeSoundManager {
     panic!("no sound manager in the tests")
+}
+
+/// A sample id as the sound manager takes it (its low 32 bits: `(uint32_t)` on LP64).
+#[allow(clippy::unnecessary_cast)]
+fn sample32(id: c_ulong) -> u32 {
+    id as u32
 }
 
 /// `EeSoundWide`: a none (-1) or paused (-2) id keeps all bits set on LP64.
@@ -355,7 +361,7 @@ pub fn play_sound(sound: P, volume: f32, pan: f32, pitch: f32) -> c_long {
     if !named || is_none32(sound_load_sample(sound) as i64) {
         return 9;
     }
-    let sample = sound_obj(sound).members.mSampleID as u32;
+    let sample = sample32(sound_obj(sound).members.mSampleID);
     // SAFETY: the game's live sound manager
     let handle = unsafe { managerobj::ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, false) };
     if is_none32(i64::from(handle)) {
@@ -498,7 +504,7 @@ fn read_table(
 /// `gPhysics->GetRandom(minimum, maximum)`.
 #[cfg(not(test))]
 fn physics_random(minimum: c_long, maximum: c_long) -> c_long {
-    let physics = crate::gamecpp::globals::get!(gPhysics) as *mut c_void;
+    let physics = crate::gamecpp::globals::get!(gPhysics);
     // SAFETY: the game's live physics
     unsafe { crate::rts::physics::ee_rts_physics_random_range(physics, minimum, maximum) }
 }
@@ -671,7 +677,14 @@ pub fn load_music(file: P) -> c_long {
                 unsafe { ee_data::tables::ee_data_music_epoch_flags(row.as_ptr(), flags.as_mut_ptr()) };
                 // EEGetRules().SetMusicFromFlags(index, flags, 14), its mirror refreshed
                 // SAFETY: the game's rules; the 14 flags
-                unsafe { ee_data::ffi::ee_data_rules_set_music_from_flags(ee_data::ffi::ee_data_rules_game(), index as i32, flags.as_ptr(), 14) };
+                unsafe {
+                    ee_data::ffi::ee_data_rules_set_music_from_flags(
+                        ee_data::ffi::ee_data_rules_game(),
+                        index as i32,
+                        flags.as_ptr(),
+                        14,
+                    )
+                };
                 ee_data::ffi::game_rules_refresh();
             },
         );
@@ -769,7 +782,6 @@ pub unsafe extern "C" fn ee_preload_graphic_free(object: *mut c_void) {
     graphic_free(object as P)
 }
 
-
 // ---- the media uses (ee/EEMediaUse.h's acquire and release over the sounds' and songs' Rust lock)
 
 extern "C" fn lock_sleep() {
@@ -805,7 +817,7 @@ extern "C" fn sound_load_step(sound: *mut c_void) -> c_long {
 extern "C" fn sound_unload_step(sound: *mut c_void) -> c_long {
     let s = sound_obj(sound as P);
     // SAFETY: the game's live sound manager
-    unsafe { managerobj::ee_sound_manager_unload(sound_manager(), s.members.mSampleID as u32) };
+    unsafe { managerobj::ee_sound_manager_unload(sound_manager(), sample32(s.members.mSampleID)) };
     s.members.mSampleID = 0;
     1
 }
