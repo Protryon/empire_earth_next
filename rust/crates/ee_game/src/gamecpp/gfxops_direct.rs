@@ -53,7 +53,17 @@ mod imp {
         ee_ge_text_set_alignment, ee_ge_text_set_font, ee_ge_text_set_transparent, ee_ge_win_size, EeGeMat,
         EeGeMatField,
     };
-    use ee_render::gfx::effect_reads::{Gobj, GraphicEffect};
+    use ee_base::ts::{
+        ee_ts_lock_read, ee_ts_lock_read_unlock, ee_ts_lock_write, ee_ts_lock_write_unlock, ee_ts_section_enter,
+        ee_ts_section_leave, EeTsLock, EeTsSection,
+    };
+    use ee_render::dx7::rastobj::{ee_dx7r_add_light, ee_dx7r_update_light};
+    use ee_render::ge::light::{ee_ge_light_set_color, ee_ge_light_set_direction, ee_ge_light_set_intensity, EeGeLight};
+    use ee_render::ge::viewport::GeViewport;
+    use ee_render::gfx::effect_reads::{object_layout, Gobj, GraphicEffect};
+    use ee_render::gfx::pick_walk::EeGfxPickEntry;
+    use ee_ui::direct::manager_call;
+    use ee_ui::managerobj::EeUiManagerCall;
     use ee_sim::units::group_host::{ee_units_group_contains, ee_units_group_get, ee_units_group_len, ee_units_group_unit};
 
     use super::super::global_objects as gobj;
@@ -71,6 +81,56 @@ mod imp {
     /// `gRasterizer`.
     fn rasterizer() -> usize {
         globals::get!(gRasterizer) as usize
+    }
+
+    /// `EEUnitPicker`'s members (no base; EEGraphics.cpp's EEPickOps::Op asserts their places).
+    #[repr(C)]
+    struct PickerFields {
+        viewport: GeViewport,
+        lock: *const EeTsSection,
+        entries: *mut EeGfxPickEntry,
+        capacity: c_ulong,
+        count: c_ulong,
+        show_hidden: c_long,
+        orthographic: bool,
+    }
+
+    fn picker<'a>(p: P) -> &'a mut PickerFields {
+        // SAFETY: a live picker (the callers' contract)
+        unsafe { &mut *(p as *mut PickerFields) }
+    }
+
+    fn entry<'a>(e: P) -> &'a mut EeGfxPickEntry {
+        // SAFETY: a live picker entry
+        unsafe { &mut *(e as *mut EeGfxPickEntry) }
+    }
+
+    /// The scene's one light (was EERenderObject.cpp's gU4E9198, GELight's record, made by `ee_ge_light_init`) and
+    /// its index in the rasterizer (gU4E9190); the DX7 rasterizer keeps the light's address.
+    struct SceneLight(std::cell::UnsafeCell<Option<EeGeLight>>, std::cell::UnsafeCell<c_ulong>);
+    // SAFETY: the graphics thread alone reads and writes it (the render passes' ops)
+    unsafe impl Sync for SceneLight {}
+    static LIGHT: SceneLight = SceneLight(std::cell::UnsafeCell::new(None), std::cell::UnsafeCell::new(0));
+
+    fn light() -> *mut EeGeLight {
+        // SAFETY: the graphics thread's light, made on first use
+        unsafe { (*LIGHT.0.get()).get_or_insert_with(EeGeLight::new) as *mut EeGeLight }
+    }
+
+    /// A complex unit's physical model's scale and frame (the registered object layout's places).
+    fn physical_frame(cx: P) -> c_ulong {
+        // SAFETY: a live complex unit's member
+        unsafe { *((cx + object_layout().complex_frame as usize) as *const c_ulong) }
+    }
+
+    fn physical_scale(cx: P) -> f32 {
+        // SAFETY: a live complex unit's member
+        unsafe { *((cx + object_layout().complex_scale as usize) as *const f32) }
+    }
+
+    /// `gUIManager`'s Rust manager call.
+    fn ui(call: EeUiManagerCall, a: isize) -> isize {
+        manager_call(globals::get!(gUIManager) as ee_ui::direct::Cpp, call, a, 0, 0)
     }
 
     /// `gGameWindow`.
@@ -339,6 +399,123 @@ mod imp {
                     ee_ge_mat_set_texture(material0(p), Gobj(a[0] as usize).texture(0) as *mut c_void, screen_index());
                     0
                 }
+                // ---- the world's and the ghosts' locks
+                O::WorldReadLock => {
+                    ee_ts_lock_read(rec::g_rts().mLock as *const EeTsLock);
+                    0
+                }
+                O::WorldReadUnlock => {
+                    ee_ts_lock_read_unlock(rec::g_rts().mLock as *const EeTsLock);
+                    0
+                }
+                O::WorldWriteLock => {
+                    ee_ts_lock_write(rec::g_rts().mLock as *const EeTsLock);
+                    0
+                }
+                O::WorldWriteUnlock => {
+                    ee_ts_lock_write_unlock(rec::g_rts().mLock as *const EeTsLock);
+                    0
+                }
+                O::RoGhostLock => {
+                    ee_ts_section_enter(rec::g_fields().mGhostUnitsLock as *const EeTsSection);
+                    0
+                }
+                O::RoGhostUnlock => {
+                    ee_ts_section_leave(rec::g_fields().mGhostUnitsLock as *const EeTsSection);
+                    0
+                }
+                // ---- the UI manager (its Rust manager)
+                O::UiCurrentFormPresent => (ui(EeUiManagerCall::CurrentForm, 0) != 0) as i64,
+                O::UiRedrawAll => {
+                    ui(EeUiManagerCall::RedrawAll, 0);
+                    0
+                }
+                O::UiLockForCopy | O::UiUnlockForCopy => {
+                    ui(EeUiManagerCall::LockForCopy, (op == O::UiUnlockForCopy) as isize);
+                    0
+                }
+                O::SnEditorPresent => (!rec::ui_manager().mScenarioEditorForm.is_null()) as i64,
+                // ---- the scene's light
+                O::RoLightAttenuation0 => {
+                    (*light()).attenuation0 = f[0];
+                    0
+                }
+                O::RoLightAttenuation1 => {
+                    (*light()).attenuation1 = f[0];
+                    0
+                }
+                O::RoLightAttenuation2 => {
+                    (*light()).attenuation2 = f[0];
+                    0
+                }
+                O::RoLightStyle => {
+                    (*light()).style = a[0] as c_ulong;
+                    0
+                }
+                O::RoLightColor => {
+                    ee_ge_light_set_color(light(), f.as_ptr() as *const [f32; 3]);
+                    0
+                }
+                O::RoLightIntensity => {
+                    ee_ge_light_set_intensity(light(), f[0]);
+                    0
+                }
+                O::RoLightDirection => {
+                    ee_ge_light_set_direction(light(), f.as_ptr() as *const [f32; 3]);
+                    0
+                }
+                O::RoRastAddLight => {
+                    ee_dx7r_add_light(ge::dx7r(rasterizer()), light().cast(), screen_index(), LIGHT.1.get());
+                    0
+                }
+                O::RoRastUpdateLight => {
+                    ee_dx7r_update_light(ge::dx7r(rasterizer()), *LIGHT.1.get() as u32, light().cast(), screen_index());
+                    0
+                }
+                // ---- the orbitals and the complex units' physical models
+                O::OvSetSpeed => {
+                    *((p + object_layout().orbital_speed as usize) as *mut f32) = f[0];
+                    0
+                }
+                O::OvSetModel => {
+                    *((p + object_layout().orbital_model as usize) as *mut usize) = a[0] as usize;
+                    0
+                }
+                O::RoUnitPhysicalFrame => physical_frame(complex(p)) as i64,
+                O::RrPhysicalFrame | O::RoCxFrame => physical_frame(p) as i64,
+                // ---- the unit picker's members
+                O::PkCount => std::ptr::addr_of_mut!(picker(p).count) as i64,
+                O::PkCapacity => picker(p).capacity as i64,
+                O::PkEntry => picker(p).entries.add(a[0] as usize) as i64,
+                O::PkEntryId => (*picker(p).entries.add(a[0] as usize)).unit_id as i64,
+                O::PkEntrySetId => {
+                    entry(p).unit_id = a[0] as c_ulong;
+                    0
+                }
+                O::PkLock => {
+                    ee_ts_section_enter(picker(p).lock);
+                    0
+                }
+                O::PkUnlock => {
+                    ee_ts_section_leave(picker(p).lock);
+                    0
+                }
+                O::PzViewport => std::ptr::addr_of_mut!(picker(p).viewport) as i64,
+                O::PzOrthographic => picker(p).orthographic as i64,
+                O::PzShowHidden => (picker(p).show_hidden != 0) as i64,
+                O::PzEntries => picker(p).entries as i64,
+                O::PzSetCapacity => {
+                    picker(p).capacity = a[0] as c_ulong;
+                    0
+                }
+                O::PzSetOrthographic => {
+                    picker(p).orthographic = a[0] != 0;
+                    0
+                }
+                O::PzSetShowHidden => {
+                    picker(p).show_hidden = a[0] as c_long;
+                    0
+                }
                 _ => return None,
             }
         })
@@ -352,6 +529,8 @@ mod imp {
             O::RoClassShadowScale => rec::uc(p).mShadowScale as f64,
             O::RoClassF170 => rec::uc(p).mL170 as f64,
             O::FxGeffParam2 => GraphicEffect(p).fields().mParam2 as f64,
+            O::RoUnitPhysicalScale => physical_scale(complex(p)) as f64,
+            O::RrPhysicalScale => physical_scale(p) as f64,
             O::RuTextHeight => {
                 // SAFETY: a live text's extent (GERectangle::GetHeight: bottom - top)
                 let e = unsafe { &*ee_ge_text_extent_of(obj(p)) };

@@ -109,19 +109,11 @@ bool ee_rtsgcpp_sim_mode() { return gPlatSimMode != 0; }
 bool ee_rtsgcpp_lobby_shown() { return EELobbyIsShown(); }
 void ee_rtsgcpp_lobby_lock() { EELobbyLock(); }
 void ee_rtsgcpp_lobby_unlock() { EELobbyUnlock(); }
-void ee_rtsgcpp_mouse_input_enter() { gMouse->mInputLock->Enter(); }
-void ee_rtsgcpp_mouse_input_leave() { gMouse->mInputLock->Leave(); }
 void ee_rtsgcpp_mouse_refresh_xy() { gISMouse->RefreshXY(); }
-void ee_rtsgcpp_mouse_update() { gMouse->Update(); }
 void ee_rtsgcpp_lobby_surface_size(int* outWidth, int* outHeight) { EELobbyGetSurfaceSize(*outWidth, *outHeight); }
 void ee_rtsgcpp_lobby_set_presentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight) { EELobbySetPresentation(inScale, inLeft, inTop, inWidth, inHeight); }
 bool ee_rtsgcpp_lobby_lock_frame(EeRtsLobbyFrame* outFrame) { return EELobbyLockFrame(outFrame->pixels, outFrame->width, outFrame->height, outFrame->pitch, outFrame->logical_width, outFrame->logical_height, outFrame->serial); }
 void ee_rtsgcpp_lobby_unlock_frame() { EELobbyUnlockFrame(); }
-void ee_rtsgcpp_mouse_begin_frame(EEMouse* inMouse) { ee_rts_mouse_begin_frame(inMouse); }
-void ee_rtsgcpp_mouse_save_under(EEMouse* inMouse, GESurface* inSurface) { inMouse->SaveUnder(inSurface, GE2DPoint(0.0f, 0.0f)); }
-void ee_rtsgcpp_mouse_draw(EEMouse* inMouse, GESurface* inSurface) { inMouse->Draw(inSurface, GE2DPoint(0.0f, 0.0f)); }
-void ee_rtsgcpp_mouse_restore_under(EEMouse* inMouse, GESurface* inSurface) { inMouse->RestoreUnder(inSurface, GE2DPoint(0.0f, 0.0f), true); }
-void ee_rtsgcpp_mouse_end_frame(EEMouse* inMouse) { ee_rts_mouse_end_frame(inMouse); }
 }
 
 // ------------------------------------------------------------------------- the graphics bodies' C++ (gamecpp graphics.rs)
@@ -137,21 +129,6 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::UiCurrentFormPresent: return gUIManager->GetCurrentForm() != NULL;
-    case O::UiRedrawAll: gUIManager->RedrawAll();
-        break;
-    case O::UiLockForCopy: gUIManager->LockUIForCopyData();
-        break;
-    case O::UiUnlockForCopy: gUIManager->UnlockUIForCopyData();
-        break;
-    case O::WorldReadLock: gWorld.mLock->ReadLock();
-        break;
-    case O::WorldReadUnlock: gWorld.mLock->ReadUnlock();
-        break;
-    case O::WorldWriteLock: gWorld.mLock->WriteLock();
-        break;
-    case O::WorldWriteUnlock: gWorld.mLock->WriteUnlock();
-        break;
     case O::MouseLoadScreenIndex: gMouse->Load(gRasterizer->GetScreen(gScreenIndex));
         break;
     case O::CaptureIsPostGame: return CAPTURE->mIsPostGame;
@@ -240,26 +217,10 @@ static_assert(sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) && sizeof(GESurfaceD
 
 // (0x5297a8, the pointer textures' transparent colour: rts ge_direct.rs)
 
-// The frame's one surface call of the C++ (ee_gfx mouse_frame.rs: the sizes, copies and references are Rust's)
-static void EEMouseDereference(void* inSurface) { static_cast<GESurface*>(inSurface)->Dereference(); }
-static const EeGfxMouseSurfaces kMouseSurfaces = {EEMouseDereference};
-
-
-void EEMouse::SaveUnder(GESurface* inSurface, const GE2DPoint& inOrigin) { (long)ee_gfx_mouse_frame_call(this->mFrame, &kMouseSurfaces, 1, inSurface,
-                                   reinterpret_cast<const EeGe2DPoint*>((&inOrigin)), (uint32_t)this->mPointer,
-                                   (uint32_t)this->mOverlay, false); }
-long EEMouse::RestoreUnder(GESurface* inSurface, const GE2DPoint& inOrigin, bool inIsWindowed) { return (long)ee_gfx_mouse_frame_call(this->mFrame, &kMouseSurfaces, 3, inSurface,
-                                   reinterpret_cast<const EeGe2DPoint*>((&inOrigin)), (uint32_t)this->mPointer,
-                                   (uint32_t)this->mOverlay, inIsWindowed); }
-void EEMouse::Draw(GESurface* inSurface, const GE2DPoint& inOrigin) { (long)ee_gfx_mouse_frame_call(this->mFrame, &kMouseSurfaces, 2, inSurface,
-                                   reinterpret_cast<const EeGe2DPoint*>((&inOrigin)), (uint32_t)this->mPointer,
-                                   (uint32_t)this->mOverlay, false); }
+// the frame's calls (SaveUnder, Draw, RestoreUnder) and the record's place: rts ge_direct.rs
+static_assert(sizeof(EEMouse) == sizeof(EeRtsMouseFields), "ge_direct.rs: EEMouse is its record alone");
 // The shims mouse.rs calls (MouseCpp)
 extern "C" {
-EeRtsMouseFields* ee_rtsmcpp_fields(EEMouse* inMouse) { return inMouse; }
-long ee_rtsmcpp_frame_call(EEMouse* inMouse, uint32_t inOp, GESurface* inSurface, const GE2DPoint* inOrigin, bool inFlag) { return (long)ee_gfx_mouse_frame_call(inMouse->mFrame, &kMouseSurfaces, inOp, inSurface,
-                                   reinterpret_cast<const EeGe2DPoint*>(inOrigin), (uint32_t)inMouse->mPointer,
-                                   (uint32_t)inMouse->mOverlay, inFlag); }
 void ee_rtsmcpp_display_size(int32_t* outWidth, int32_t* outHeight) { PlatWindowGetDisplaySize(NULL, outWidth, outHeight); }
 const void* ee_rtsmcpp_is_mouse() { return gISMouse; }
 void ee_rtsmcpp_debug_out_long(const char* inFormat, long inValue) { ESDebugOut(inFormat, inValue); }
@@ -279,11 +240,7 @@ long ee_rtsmcpp_surf_load_png(GESurface* inSurface, FSFileSpec* inFile) { return
 extern UString gMousePointerThreadName;    // 0x52a240 (the thread's name; provisional name)
 extern "C" {
 const char* ee_rtsmpcpp_thread_name() { return gMousePointerThreadName; }
-void ee_rtsmpcpp_mouse_position(EEMouse* inMouse, EeGe2DPoint* outPosition) { *reinterpret_cast<GE2DPoint*>(outPosition) = inMouse->mPosition; }
 void ee_rtsmpcpp_client_origin(GEWindow* inWindow, EeGe2DPoint* outOrigin) { *reinterpret_cast<GE2DPoint*>(outOrigin) = inWindow->GetClientOrigin(); }
-void ee_rtsmpcpp_mouse_restore_at(EEMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->RestoreUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin), false); }
-void ee_rtsmpcpp_mouse_save_at(EEMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->SaveUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin)); }
-void ee_rtsmpcpp_mouse_draw_at(EEMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->Draw(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin)); }
 }
 
 // out of line from ee/EEMouse.h (its Rust function headers stay out of it)
@@ -330,9 +287,7 @@ GEColor gU4E9220(1.0f, 1.0f, 1.0f);
 
 GEVector gU4E9210;                         // 0x4e9210 (the sun direction: Fn10C036, SetTerrainLighting)
 
-// the scene's one light (GELight's record, ee_ge light.rs; the DX7 rasterizer reads it directly)
-EeGeLight gU4E9198 = [] { EeGeLight theLight; ee_ge_light_init(&theLight); return theLight; }();
-unsigned long gU4E9190;                     // 0x4e9190 (gU4E9198's index in the rasterizer: AddLight/UpdateLight)
+// the scene's one light (0x4e9198) and its index in the rasterizer (0x4e9190): gamecpp gfxops_direct.rs
 
 GEViewport gU4E8F08;
 
@@ -410,14 +365,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoMusicFollowsBattle: return gMusicFollowsBattle;
     case O::RoMusicIntensity: return gMusicManager->mIntensity;
     case O::RoCollisionSphereMode: return gCollisionSphereMode;
-    case O::RoLightAttenuation0: gU4E9198.attenuation0 = f[0];
-        break;
-    case O::RoLightAttenuation1: gU4E9198.attenuation1 = f[0];
-        break;
-    case O::RoLightAttenuation2: gU4E9198.attenuation2 = f[0];
-        break;
-    case O::RoLightStyle: gU4E9198.style = (unsigned long)a[0];
-        break;
     case O::RoNewBitmap: return RO_P64(new GEBitmap);
     // the render lists
     case O::RoUnitCount: return RO_P64(&RS.mRenderUnitCount);
@@ -485,7 +432,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoLinePointSet: RO_LINE->mPoints[a[0]] = std::pair<GE3DPoint, float>(*(const GE3DPoint*)a[1], f[0]);
         break;
     // the units, classes, players, tiles and graphic objects
-    case O::RoUnitPhysicalFrame: return RO_CX->mPhysicalModel.GetFrame();
     case O::RoUnitTint: *(GEColor*)a[0] = RO_CX->mColor;
         break;
     case O::RoUnitSidePart: return EEUnitClassOfKind<EE_CLASS_KIND_GATE>(RO_CX->mUnitClass)->IsSidePart(RO_CX);
@@ -512,10 +458,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoDoppelModel: return RO_P64(RO_DG->GetModel());
     case O::RoDoppelMaxHitPoints: return RO_DG->GetPlayer()->GetUpgrade(RO_DG->mUnit->mUnitClass->GetUnitType())->mMaxHitPoints;
     case O::RoDoppelPlayerColor: *(GEColor*)a[0] = RO_DG->GetPlayer()->mColor;
-        break;
-    case O::RoGhostLock: gWorld.mGhostUnitsLock->Enter();
-        break;
-    case O::RoGhostUnlock: gWorld.mGhostUnitsLock->Leave();
         break;
     case O::RoGhostUnitsChanged: return gGhostUnitsChanged;
     case O::RoGhostModel: return RO_P64(RO_GH->GetModel());
@@ -562,16 +504,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoScreenPoint: GetScreenPoint(*(const GE3DPoint*)a[0], *(GE2DPoint*)a[1]);
         break;
-    case O::RoLightColor: ee_ge_light_set_color(&gU4E9198, reinterpret_cast<const float(*)[3]>(f));
-        break;
-    case O::RoLightIntensity: ee_ge_light_set_intensity(&gU4E9198, f[0]);
-        break;
-    case O::RoLightDirection: ee_ge_light_set_direction(&gU4E9198, reinterpret_cast<const float(*)[3]>(f));
-        break;
-    case O::RoRastAddLight: ee_dx7r_add_light(gRasterizer->mDX7, &gU4E9198, gScreenIndex, &gU4E9190);
-        break;
-    case O::RoRastUpdateLight: ee_dx7r_update_light(gRasterizer->mDX7, gU4E9190, &gU4E9198, gScreenIndex);
-        break;
     // the textures, the text and the screen line the raster table makes
     case O::RoLoadTexture: return RO_P64(gTextureManager->LoadTexture(UString((const char*)a[0]), *(const GETextureDescription*)a[1]));
     case O::RoTextNew: return RO_P64(new GEText(gFontTahoma10));
@@ -587,7 +519,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoGeLineDelete: delete RO_GELINE;
         break;
     // RFIL's world key (TEST ONLY)
-    case O::RoCxFrame: return ((EEComplexUnit*)p)->mPhysicalModel.GetFrame();
     case O::RoCxCommandType: return ((EEComplexUnit*)p)->mCommand != NULL ? ((EEComplexUnit*)p)->mCommand->mType : 0;
     // round 11, lane A: the raster table and the opacity host (gamecpp ro_raster.rs)
     case O::RrModelDraw: return (int32_t)gRasterizer->Draw((GEModel*)p, gScreenIndex, f[0], gOrthographicView);
@@ -597,12 +528,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RrOpacityOwn: return ee_units_ck_body(EE_UNITS_CK_DO_TRANSLUCENT, (uint64_t)(uintptr_t)(EEComplexUnit*)p, (uint64_t)a[1], a[0] != 0, 0) != 0;
     case O::RrModelCenter: *(GE3DPoint*)a[1] = RO_UN->GetModel()->mModels[a[0]]->GetCenterPoint();
         break;
-    case O::RrPhysicalFrame: return ((EEComplexUnit*)p)->mPhysicalModel.GetFrame();
     // round 11, lane A: EEOrbital::Init (gamecpp ro_misc.rs)
-    case O::OvSetSpeed: ((EEOrbital*)p)->mSpeed = f[0];
-        break;
-    case O::OvSetModel: ((EEOrbital*)p)->mModel = (GEModel*)a[0];
-        break;
     default: return EEPickerOp(inOp, p, a, f);
     }
     return 0;
@@ -613,12 +539,10 @@ double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     typedef EeGameCpp O;
     switch (inOp) {
     case O::RoUnitStatsScale: return RO_UN->mStats->GetScale();
-    case O::RoUnitPhysicalScale: return RO_CX->mPhysicalModel.GetScale();
     case O::RoDoppelScale: return RO_DG->GetScale();
     case O::RoGhostScale: return RO_GH->GetScale();
     // round 11, lane A (gamecpp ro_raster.rs)
     case O::RrModelRadius: return RO_UN->GetModel()->mModels[a[0]]->GetBoundingRadius((unsigned long)a[1]);
-    case O::RrPhysicalScale: return ((EEComplexUnit*)p)->mPhysicalModel.GetScale();
     default: return EEPickerOpF(inOp, p, a, f);
     }
 }
@@ -764,7 +688,6 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::SnMapColoredErase: RU_MAP->GetColoredRectangles().erase(RU_MAP->GetColoredRectangles().begin() + a[0]);
         break;
-    case O::SnEditorPresent: return gUIManager->GetScenarioEditorForm() != NULL;
     case O::SnBrushRectangle: *(GERectangle*)a[0] = gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mRectangle;
         break;
     case O::SnBrushHighlightShown: return gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mIsHighlightShown;
@@ -830,22 +753,17 @@ double EEPickerOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
 // the C++ calls and members of the picker's bodies in Rust (gamecpp picker.rs): one statement each
 int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
+    // gamecpp gfxops_direct.rs PickerFields reads the members in place
+    static_assert(offsetof(EEUnitPicker, mViewport) == 0 && sizeof(GEViewport) == sizeof(EeGeViewport) &&
+                  offsetof(EEUnitPicker, mLock) == (sizeof(GEViewport) + sizeof(void*) - 1) / sizeof(void*) * sizeof(void*) &&
+                  offsetof(EEUnitPicker, mCount) == offsetof(EEUnitPicker, mLock) + 2 * sizeof(void*) + sizeof(long) &&
+                  offsetof(EEUnitPicker, mOrthographic) == offsetof(EEUnitPicker, mCount) + 2 * sizeof(long), "PickerFields");
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::PkCount: return PK_P64(&PK->mCount);
-    case O::PkCapacity: return PK->mCapacity;
-    case O::PkEntry: return PK_P64(&PK->mEntries[a[0]]);
-    case O::PkEntryId: return PK->mEntries[a[0]].mUnitID;
     case O::PkEntryUnit: return PK_P64(PK->GetEntryUnit((unsigned long)a[0]));
     case O::PkEntryReleaseModel: PK->mEntries[a[0]].SetModel(NULL);
         break;
     case O::PkTakeView: PK->mViewport = gU4E8F08, PK->mOrthographic = gOrthographicView, PK->mShowHiddenUnits = gHiddenUnitsMode;
-        break;
-    case O::PkLock: PK->mLock->Enter();
-        break;
-    case O::PkUnlock: PK->mLock->Leave();
-        break;
-    case O::PkEntrySetId: PK_ENTRY->mUnitID = (unsigned long)a[0];
         break;
     case O::PkEntryAssignPhysical: (GEPhysicalModel&)*PK_ENTRY = ((EEComplexUnit*)a[0])->mPhysicalModel;
         break;
@@ -865,10 +783,6 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::PkMainCameraInverse: return PK_P64(&gU4E8F08.GetCameraInverse());
     // round 11, lane A: FindUnit, PickBox, the constructor and destructor (gamecpp picker.rs)
-    case O::PzViewport: return PK_P64(&PK->mViewport);
-    case O::PzOrthographic: return PK->mOrthographic;
-    case O::PzShowHidden: return PK->mShowHiddenUnits != 0;
-    case O::PzEntries: return PK_P64(PK->mEntries);
     case O::PzPlanesNew: return PK_P64(new std::vector<GE3DPlane>);
     case O::PzPlanesDelete: delete (std::vector<GE3DPlane>*)p;
         break;
@@ -881,15 +795,9 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::PzDestroyLock: TSScheduler::DestroyCriticalSection(PK->mLock);
         break;
-    case O::PzSetCapacity: PK->mCapacity = (unsigned long)a[0];
-        break;
     case O::PzNewEntries: PK->mEntries = new EEUnitPickerEntry[a[0]];
         break;
     case O::PzDeleteEntries: delete[] PK->mEntries;
-        break;
-    case O::PzSetOrthographic: PK->mOrthographic = a[0] != 0;
-        break;
-    case O::PzSetShowHidden: PK->mShowHiddenUnits = (long)a[0];
         break;
     default: return EECore9OpB(inOp, p, a, f);
     }

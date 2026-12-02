@@ -61,12 +61,12 @@ pub struct EeRtsVideoMode {
 
 ee_base::cpp_shims! {
     trait MouseCpp;
-    fn fields(mouse: usize) -> *mut EeRtsMouseFields = ee_rtsmcpp_fields;
+    fn fields(mouse: usize) -> *mut EeRtsMouseFields = crate::rts::ge_direct::mouse_fields;
     fn render_lock_slot(mouse: usize) -> *mut *mut c_void = rust::render_lock_slot;
     fn input_lock_slot(mouse: usize) -> *mut *mut c_void = rust::input_lock_slot;
     fn position(mouse: usize) -> *mut Ge2DPoint = rust::position;
     fn bounds(mouse: usize) -> *mut GeRectangle = rust::bounds;
-    fn frame_call(mouse: usize, op: u32, surface: usize, origin: *const Ge2DPoint, flag: bool) -> c_long = ee_rtsmcpp_frame_call;
+    fn frame_call(mouse: usize, op: u32, surface: usize, origin: *const Ge2DPoint, flag: bool) -> c_long = crate::rts::ge_direct::frame_call;
     fn slot(mouse: usize, index: c_ulong) -> *mut *mut c_void = rust::slot;
     fn display_size(width: ShimOut<i32>, height: ShimOut<i32>) = ee_rtsmcpp_display_size;
     fn debug_out_long(format: *const c_char, value: c_long) = ee_rtsmcpp_debug_out_long;

@@ -112,10 +112,10 @@ ee_base::cpp_shims! {
     fn lobby_shown() -> bool = ee_rtsgcpp_lobby_shown;
     fn lobby_lock() = ee_rtsgcpp_lobby_lock;
     fn lobby_unlock() = ee_rtsgcpp_lobby_unlock;
-    fn mouse_input_enter() = ee_rtsgcpp_mouse_input_enter;
-    fn mouse_input_leave() = ee_rtsgcpp_mouse_input_leave;
+    fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
+    fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
     fn mouse_refresh_xy() = ee_rtsgcpp_mouse_refresh_xy;
-    fn mouse_update() = ee_rtsgcpp_mouse_update;
+    fn mouse_update() = crate::rts::ge_direct::mouse_update;
     fn ui_current_form(manager: usize) -> usize = rust::ui_current_form;
     fn ui_redraw_all(manager: usize) = rust::ui_redraw_all;
     fn raster_secondary(rasterizer: usize, screen: c_ulong) -> usize = crate::rts::ge_direct::raster_secondary;
@@ -152,11 +152,11 @@ ee_base::cpp_shims! {
     fn lobby_set_presentation(scale: f32, left: f32, top: f32, width: f32, height: f32) = ee_rtsgcpp_lobby_set_presentation;
     fn lobby_lock_frame(frame: *mut EeRtsLobbyFrame) -> bool = ee_rtsgcpp_lobby_lock_frame;
     fn lobby_unlock_frame() = ee_rtsgcpp_lobby_unlock_frame;
-    fn mouse_begin_frame(mouse: usize) = ee_rtsgcpp_mouse_begin_frame;
-    fn mouse_save_under(mouse: usize, surface: usize) = ee_rtsgcpp_mouse_save_under;
-    fn mouse_draw(mouse: usize, surface: usize) = ee_rtsgcpp_mouse_draw;
-    fn mouse_restore_under(mouse: usize, surface: usize) = ee_rtsgcpp_mouse_restore_under;
-    fn mouse_end_frame(mouse: usize) = ee_rtsgcpp_mouse_end_frame;
+    fn mouse_begin_frame(mouse: usize) = crate::rts::ge_direct::mouse_begin_frame;
+    fn mouse_save_under(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_save_under;
+    fn mouse_draw(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_draw;
+    fn mouse_restore_under(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_restore_under;
+    fn mouse_end_frame(mouse: usize) = crate::rts::ge_direct::mouse_end_frame;
 }
 
 /// `EELobbyLockFrame`'s outputs.

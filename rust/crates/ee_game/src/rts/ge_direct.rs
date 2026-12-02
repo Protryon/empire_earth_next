@@ -19,6 +19,9 @@ use ee_render::dx7::surfobj::{
 use ee_render::ge::cppobj::{self, CppScreen, CppSurface};
 use ee_render::ge::rastobj::{ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRasterizer};
 
+use ee_base::math::types::Ge2DPoint;
+use ee_render::gfx::mouse_frame::{ee_gfx_mouse_frame_call, EeGfxMouseSurfaces};
+
 use super::mouse::EeRtsVideoMode;
 
 /// A `GESurface*`'s object.
@@ -254,4 +257,105 @@ pub fn text_chars(text: usize) -> *const c_char {
 pub fn full_screen(surface: usize) -> bool {
     // SAFETY: a live surface and its parent screen
     unsafe { ee_dx7sc_flag(screen_dx7(ee_dx7sf_parent(sf(surface)) as usize), 1) }
+}
+
+// ---- the mouse (were EEMouse::SaveUnder, Draw and RestoreUnder and the shims over them; EEMouse is its record,
+// EeRtsMouseFields, alone: EEGraphics.cpp asserts it)
+
+/// `static_cast<EeRtsMouseFields*>(mouse)`.
+pub fn mouse_fields(mouse: usize) -> *mut super::mouse::EeRtsMouseFields {
+    mouse as *mut super::mouse::EeRtsMouseFields
+}
+
+fn mouse<'a>(m: usize) -> &'a mut super::mouse::EeRtsMouseFields {
+    // SAFETY: a live mouse (the callers' contract)
+    unsafe { &mut *mouse_fields(m) }
+}
+
+/// `gMouse`.
+fn g_mouse() -> usize {
+    crate::gamecpp::globals::get!(gMouse) as usize
+}
+
+/// The frame's one surface call: a surface's `Dereference()` (UReferenceCounter's).
+extern "C" fn surface_release(surface: *mut c_void) {
+    // SAFETY: a counted surface the frame held a reference to
+    unsafe { ee_base::util::refcount::release(surface) }
+}
+static MOUSE_SURFACES: EeGfxMouseSurfaces = EeGfxMouseSurfaces { dereference: surface_release };
+
+/// The mouse frame's call `op` (1 SaveUnder, 2 Draw, 3 RestoreUnder) on `surface` at `origin`, with the mouse's
+/// pointer and overlay.
+pub fn frame_call(m: usize, op: u32, surface: usize, origin: *const Ge2DPoint, flag: bool) -> c_long {
+    let r = mouse(m);
+    // SAFETY: the mouse's live frame; the surface and origin the caller holds
+    unsafe {
+        ee_gfx_mouse_frame_call(
+            r.mFrame.cast(),
+            &MOUSE_SURFACES,
+            op,
+            surface as *mut c_void,
+            origin,
+            r.mPointer as u32,
+            r.mOverlay as u32,
+            flag,
+        ) as c_long
+    }
+}
+
+const ORIGIN: Ge2DPoint = Ge2DPoint { x: 0.0, y: 0.0 };
+
+/// `inMouse->SaveUnder(inSurface, GE2DPoint(0, 0))`.
+pub fn mouse_save_under(m: usize, surface: usize) {
+    frame_call(m, 1, surface, &ORIGIN, false);
+}
+/// `inMouse->Draw(inSurface, GE2DPoint(0, 0))`.
+pub fn mouse_draw(m: usize, surface: usize) {
+    frame_call(m, 2, surface, &ORIGIN, false);
+}
+/// `inMouse->RestoreUnder(inSurface, GE2DPoint(0, 0), true)`.
+pub fn mouse_restore_under(m: usize, surface: usize) {
+    frame_call(m, 3, surface, &ORIGIN, true);
+}
+/// `inMouse->SaveUnder(inSurface, *inOrigin)`.
+pub fn mouse_save_at(m: usize, surface: usize, origin: *const Ge2DPoint) {
+    frame_call(m, 1, surface, origin, false);
+}
+/// `inMouse->Draw(inSurface, *inOrigin)`.
+pub fn mouse_draw_at(m: usize, surface: usize, origin: *const Ge2DPoint) {
+    frame_call(m, 2, surface, origin, false);
+}
+/// `inMouse->RestoreUnder(inSurface, *inOrigin, false)`.
+pub fn mouse_restore_at(m: usize, surface: usize, origin: *const Ge2DPoint) {
+    frame_call(m, 3, surface, origin, false);
+}
+/// `*outPosition = inMouse->mPosition`.
+pub fn mouse_position(m: usize, out: *mut Ge2DPoint) {
+    // SAFETY: the caller's out
+    unsafe { *out = mouse(m).mPosition }
+}
+/// `ee_rts_mouse_begin_frame(inMouse)`.
+pub fn mouse_begin_frame(m: usize) {
+    // SAFETY: a live mouse
+    unsafe { super::mouse::ffi::ee_rts_mouse_begin_frame(m as *mut c_void) }
+}
+/// `ee_rts_mouse_end_frame(inMouse)`.
+pub fn mouse_end_frame(m: usize) {
+    // SAFETY: a live mouse
+    unsafe { super::mouse::ffi::ee_rts_mouse_end_frame(m as *mut c_void) }
+}
+/// `gMouse->Update()`.
+pub fn mouse_update() {
+    // SAFETY: the game's mouse
+    unsafe { super::mouse::ffi::ee_rts_mouse_update(g_mouse() as *mut c_void) }
+}
+/// `gMouse->mInputLock->Enter()`.
+pub fn mouse_input_enter() {
+    // SAFETY: the game's mouse's lock
+    unsafe { ee_base::ts::ee_ts_section_enter(mouse(g_mouse()).mInputLock.cast()) }
+}
+/// `gMouse->mInputLock->Leave()`.
+pub fn mouse_input_leave() {
+    // SAFETY: as `mouse_input_enter`
+    unsafe { ee_base::ts::ee_ts_section_leave(mouse(g_mouse()).mInputLock.cast()) }
 }
