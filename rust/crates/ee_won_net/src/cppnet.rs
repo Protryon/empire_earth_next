@@ -414,6 +414,34 @@ pub fn routeconn_set_completion(conn: *mut c_void, ty: i32, completion: *mut c_v
         r.set_completion(ty, completion)
     }
 }
+/// `new QueueSocket(kind)` (no reference yet).
+pub fn new_queue_socket(kind: i32) -> *mut c_void {
+    cppcore::new_socket(kind, false)
+}
+/// `((QueueSocket*)socket)->SetRepeatCompletion(completion)`.
+pub fn queue_set_repeat_completion(socket: *mut c_void, completion: *mut c_void) {
+    if let Some(q) = cppcore::queue(socket) {
+        q.set_repeat_completion(completion)
+    }
+}
+/// `((QueueSocket*)socket)->SetRepeatOp(op)`.
+pub fn queue_set_repeat_op(socket: *mut c_void, op: *mut c_void) {
+    if let Some(q) = cppcore::queue(socket) {
+        q.set_repeat_op(op)
+    }
+}
+/// `((SocketOp*)o)->SetFilePath(path)`.
+pub fn socketop_set_path(o: *mut c_void, path: &[u8]) {
+    if let Some(s) = socket_op(o) {
+        s.set_path(path)
+    }
+}
+/// `((SocketOp*)o)->SetProgressCompletion(completion, interval)`.
+pub fn socketop_set_progress(o: *mut c_void, completion: *mut c_void, interval: i32) {
+    if let Some(s) = socket_op(o) {
+        s.set_progress(completion as usize, interval)
+    }
+}
 /// `((QueueSocket*)socket)->SetCloseCompletion(completion)`.
 pub fn queue_set_close_completion(socket: *mut c_void, completion: *mut c_void) {
     if let Some(q) = cppcore::queue(socket) {

@@ -29,16 +29,12 @@ inline GUIString EELobbyStr(intptr_t inData)
 // vtable 0x84c440) (provisional name). R6 WONLobby round 7: a shell over ee_won's eexfer.rs object (the path, the host file's name,
 // local and host file's size and checksum, the listening and clients' sockets, the progress time, every method and
 // completion callback); the host is EELobbyGameHost.cpp. The shell keeps what the lobby game hands it as C++ objects.
-class AsyncSocket;
-class QueueSocket;
-class AsyncOp;
 class EELobbyFileTransfer : public RefCount {
 public:
     EELobbyFileTransfer();
     virtual ~EELobbyFileTransfer();
 
-    EeWonEeXfer* mRust;
-    IPAddr mHost;                           // +0x3c (SetHost: fetch it from the host)
+    EeWonEeXfer* mRust; // (its host's address, +0x3c, is the Rust object's since R6 WON round 53)
 };
 
 // the lobby's game (EELobbyGame, 0x180 bytes; EELobbyGame.cpp 0x29222b..): LobbyGame holding the Rust game

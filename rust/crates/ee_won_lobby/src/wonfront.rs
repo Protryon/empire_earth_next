@@ -125,6 +125,8 @@ pub enum EeWonFrontCall {
     MuaCancel,
     /// EEUIEWNSSCancel::ProcessEvent.
     SsCancel,
+    /// EELobbyGameDoneEvent::ProcessEvent (the lobby's game form open event; R6 WON round 53: the class gone).
+    LobbyGameDone,
 }
 
 /// The host's ops: one C++ statement each. Controls are `UIControl*` (a form's `GetControl`), texts given are
@@ -1292,6 +1294,18 @@ fn call(c: EeWonFrontCall, obj: isize, a: isize) -> isize {
             h(Op::FormPop, obj, 0, 0)
         }
         C::AgCheckPassword => ag_check_password(obj),
+        C::LobbyGameDone => {
+            // SAFETY: the glue's call with the event's count
+            unsafe {
+                crate::eeglue::ee_won_eeglue_call(
+                    crate::eeglue::EeWonEeGlueCall::GameDone,
+                    obj,
+                    GAME_DONE.as_ptr() as isize,
+                    0,
+                )
+            };
+            0
+        }
         C::AgClickGameFilter => {
             if wonnet() {
                 h(Op::UpdateGameList, 0, 0, 0);
@@ -1369,6 +1383,21 @@ fn call(c: EeWonFrontCall, obj: isize, a: isize) -> isize {
         C::FormManagerGet => manager(),
         C::ArBack | C::MuaCancel | C::SsCancel => h(Op::FormPop, obj, 0, 0),
     }
+}
+
+/// The lobby's game-done event's count (`EELobbyGameDoneEvent::mCount`: one event lives at a time, the game form's).
+static GAME_DONE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// `new EELobbyGameDoneEvent` (the lobby's, R6 WON round 53): the event that runs [`EeWonFrontCall::LobbyGameDone`],
+/// its count 0.
+pub fn lobby_game_done_event() -> isize {
+    GAME_DONE.store(0, Ordering::Relaxed);
+    h(Op::EventNew, EeWonFrontCall::LobbyGameDone as isize, 0, 0)
+}
+
+/// `((UIEvent*)e)->Dereference()`.
+pub fn event_deref(e: isize) {
+    h(Op::EventDeref, e, 0, 0);
 }
 
 /// One of the C++ functions [`EeWonFrontCall`] names.
