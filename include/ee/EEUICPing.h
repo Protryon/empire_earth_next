@@ -16,7 +16,7 @@ public:
     EEUICPing(unsigned long inId, const GE2DPoint& inLocation, UIForm* inForm, unsigned long inIndex)
         : EEUIRustControl(inId, GERectangle(inLocation, 60.0f, 10.0f), inForm, inIndex, 0, EE_SCREENS_RC_PING), EeScreensPingFields()
     {
-        this->mFields = static_cast<EeScreensPingFields*>(this);
+        this->mKindRecord = static_cast<EeScreensPingFields*>(this);
         ee_screens_ping_init(this, this->Host(), inLocation.GetX(), inLocation.GetY());
     }
     void SetPing(float inPing) { ee_screens_ping_set(this, this->Host(), inPing); }

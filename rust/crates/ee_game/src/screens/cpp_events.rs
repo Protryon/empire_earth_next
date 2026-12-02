@@ -40,6 +40,9 @@ pub(crate) fn event_args<C: Cpp>(c: &mut C, event: u32, a: usize, b: usize, form
 }
 
 #[cfg(not(test))]
+pub(crate) use ffi::event_kind;
+
+#[cfg(not(test))]
 mod ffi {
     use core::ffi::{c_long, c_void};
 
@@ -59,6 +62,49 @@ mod ffi {
             Some(result) => result,
             // SAFETY: the caller's form and entity
             None => unsafe { crate::screens::menus_ffi::ee_screens_event(event, form, entity) },
+        }
+    }
+
+    /// The game's `UIEvent` kinds (LLE/UI round 11; ee_ui eventobj.rs `EeUiEventKind`, once the subclasses
+    /// `EEScreenEvent`, `EESEERust`, `EEUIEWonNetEvent`, `EELobbyGameDoneEvent` and `EESimEditorDone`): `ProcessEvent`
+    /// on `form` from `entity`, or with `drop` the class's destructor part.
+    pub(crate) fn event_kind(
+        rec: *mut ee_ui::eventobj::EeUiEventFields,
+        form: *mut c_void,
+        entity: *mut c_void,
+        drop: bool,
+    ) -> c_long {
+        use ee_ui::eventobj::EeUiEventKind as K;
+        // SAFETY: a live event's record (ee_ui_event_process's contract)
+        let (kind, args) = unsafe { ((*rec).mEventKind, &mut (*rec).mEventArgs) };
+        // SAFETY: each kind's members, set by its maker
+        unsafe {
+            match kind {
+                K::ScenarioEditor if drop => {
+                    crate::screens::editor_whole_ffi::ee_screens_see_free(args[0] as *mut _);
+                    0
+                }
+                K::ScenarioEditor => {
+                    crate::screens::editor_whole_ffi::ee_screens_see_process(args[0] as *const _, form, entity)
+                        as c_long
+                }
+                _ if drop => 0,
+                K::Screen => ee_screens_event_args(args[0] as u32, args[1], args[2], form, entity),
+                K::WonFront => {
+                    let call: ee_won_lobby::wonfront::EeWonFrontCall = core::mem::transmute(args[0] as u32);
+                    ee_won_lobby::wonfront::ee_won_front_call(call, form, entity as isize) as c_long
+                }
+                K::LobbyGameDone => {
+                    use ee_won_lobby::eeglue::{ee_won_eeglue_call, EeWonEeGlueCall};
+                    let count = args.as_mut_ptr() as isize;
+                    ee_won_eeglue_call(EeWonEeGlueCall::GameDone, form as isize, count, 0);
+                    0
+                }
+                K::SimEditorDone => {
+                    crate::sim_driver::sed_run::ee_sim_driver_sed_done(args[0] as *mut c_void) as c_long
+                }
+                _ => 0,
+            }
         }
     }
 }

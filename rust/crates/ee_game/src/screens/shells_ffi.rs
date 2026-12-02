@@ -14,9 +14,6 @@ mod sys {
 
     extern "C" {
         pub fn ee_screenscpp_shell(ctl: *mut c_void, op: u32, a: i64, b: i64, f: *mut f32) -> i64;
-        pub fn ee_screenscpp_shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: *mut f32) -> i64;
-        pub fn ee_screenscpp_shell_form_base(form: *mut c_void, v: u32, a: i64, b: i64, f: *mut f32) -> i64;
-        pub fn ee_screenscpp_shell_form_self(form: *mut c_void, v: u32) -> i64;
     }
 }
 
@@ -151,11 +148,13 @@ unsafe fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 
     // SAFETY: the contract
     unsafe {
         if op >= EE_SCREENS_SH_FORM_BASE {
-            sys::ee_screenscpp_shell_form_base(ctl, op - EE_SCREENS_SH_FORM_BASE, a, b, f.as_mut_ptr())
+            crate::screens::list_kinds::shell_form_base(ctl, op - EE_SCREENS_SH_FORM_BASE, a, b, f)
         } else if op == EE_SCREENS_SH_FORM_SELF {
-            sys::ee_screenscpp_shell_form_self(ctl, a as u32)
+            crate::screens::list_kinds::shell_form_self(ctl, a as u32)
         } else if op >= EE_SCREENS_SH_BASE {
-            sys::ee_screenscpp_shell_base(ctl, op - EE_SCREENS_SH_BASE, a, b, f.as_mut_ptr())
+            crate::screens::ctl_slots::shell_base(ctl, op - EE_SCREENS_SH_BASE, a, b, f)
+        } else if op == crate::screens::shells_unit::EE_SCREENS_SH_SELF {
+            crate::screens::ctl_slots::shell_self(ctl, a as u32)
         } else {
             sys::ee_screenscpp_shell(ctl, op, a, b, f.as_mut_ptr())
         }
@@ -167,6 +166,15 @@ static SHELLS: Mutex<BTreeMap<usize, usize>> = Mutex::new(BTreeMap::new());
 
 fn shells() -> std::sync::MutexGuard<'static, BTreeMap<usize, usize>> {
     SHELLS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The shell of the control `ctl` freed (its destructor's part; nothing for a control that is not a shell).
+pub(crate) fn free_at(ctl: Cpp) {
+    let s = shells().get(&(ctl as usize)).copied();
+    if let Some(s) = s {
+        // SAFETY: a registered shell lives until this free
+        unsafe { ee_screens_shell_free(s as *mut EeScreensShell) };
+    }
 }
 
 /// The kind's op `op` on the shell control `ctl` (`None` when `ctl` is not a shell). No lock is held across the call.
@@ -182,14 +190,18 @@ pub(crate) fn op_of(ctl: Cpp, op: u32, a: i64, b: i64) -> Option<i64> {
 /// The kind's override of the virtual `v` on the shell control `ctl` (`None`: `ctl` is no shell, or its kind does
 /// not override `v`; the shells' string list's once-virtual members: screens list_kinds.rs).
 pub(crate) fn virt_of(ctl: Cpp, v: u32, a: i64, b: i64) -> Option<i64> {
+    virt_of_f(ctl, v, a, b, &mut [0.0f32; 4])
+}
+
+/// [`virt_of`] with the floats `f` (a point's x and y).
+pub(crate) fn virt_of_f(ctl: Cpp, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     let s = shells().get(&(ctl as usize)).copied()? as *const EeScreensShell;
     // SAFETY: a registered shell lives until its free
     let s = unsafe { &*s };
     if (s.kind.overrides() >> v) & 1 == 0 {
         return None;
     }
-    let mut f = [0.0f32; 4];
-    Some(s.kind.virt(&Ctx { ctl: s.ctl, host: &CppHost }, v, a, b, &mut f))
+    Some(s.kind.virt(&Ctx { ctl: s.ctl, host: &CppHost }, v, a, b, f))
 }
 
 /// A shell's constructor: the kind `kind` of the control `ctl`, made from `args[0..n]`; NULL for an unknown kind.

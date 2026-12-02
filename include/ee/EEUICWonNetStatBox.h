@@ -33,7 +33,6 @@ public:
     {
         ee_won_front_call(EeWonFrontCall::StatConstruct, this, (intptr_t)inFont);
     }
-    ~EEUICWonNetStatBox() { delete this->mText; }
     // CopyData (+0x14 0x25e3f9: the base's; no selection highlight with fewer than two lines) and DrawTextA (+0x1c
     // 0x25e413: twelve blue columns per row: name, the counts, three percentages of games and the average game time)
     // are its kind's, EeUiListKind::WonStat

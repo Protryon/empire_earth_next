@@ -10,6 +10,7 @@
 #define LLE_UIEVENT_H
 
 #include "rust/ui/eventobj.h"
+#include "rust/ui/slider_change.h"
 #include "lle/UIShims.h"
 #include "rust/ui/records.h"
 #include "lle/UIObjHost.h"
@@ -17,13 +18,32 @@
 
 class LLE_API UIEvent : public UReferenceCounter, public EeUiEventFields {
 public:
-    UIEvent() { this->mInitializeCount = 0; }  // body assignment: the store follows the vptr load (exe 0x1aa9ef)
-    virtual ~UIEvent() {}
+    // LLE/UI round 11: the seven subclasses (UIEMouseWheelScroll, UIESliderChange, EEScreenEvent, EESEERust,
+    // EEUIEWonNetEvent, EELobbyGameDoneEvent, EESimEditorDone) are the event's kind and its three arguments;
+    // ProcessEvent and the destructor's part are a match on the kind in Rust (eventobj.rs, the game's cpp_events.rs)
+    explicit UIEvent(EeUiEventKind inKind = EeUiEventKind::Plain, uintptr_t inA = 0, uintptr_t inB = 0, uintptr_t inC = 0)
+    {
+        this->mInitializeCount = 0;
+        this->mEventKind = inKind;
+        this->mEventArgs[0] = inA;
+        this->mEventArgs[1] = inB;
+        this->mEventArgs[2] = inC;
+    }
+    virtual ~UIEvent() { ee_ui_event_drop(this); }
     long Initialize() { return ee_ui_event_call(this, ee_ui_event_host, EeUiEventCall::Initialize); }
-    virtual long ProcessEvent(UIForm* inForm, UIEntity* inEntity) = 0;   // slot 0x04
+    long ProcessEvent(UIForm* inForm, UIEntity* inEntity) { return ee_ui_event_process(this, inForm, inEntity); }
     long Uninitialize() { return ee_ui_event_call(this, ee_ui_event_host, EeUiEventCall::Uninitialize); }
-    // the Rust record's and loaders' calls out that are not Rust's (UIManager.cpp; ee_ui lle_manager.rs:
-    // ee_ui_event_host comes first): the object is the record or the file
+    // a slider change's (once UIESliderChange): its Rust object (slider_change.rs)
+    EeUiSliderChange* SliderChange() const { return reinterpret_cast<EeUiSliderChange*>(this->mEventArgs[0]); }
 };
+
+// the record follows UReferenceCounter's vtable and count (ee_ui eventobj.rs fields_of)
+static_assert(sizeof(UReferenceCounter) == 16 && alignof(EeUiEventFields) == 8, "ee_ui eventobj.rs fields_of");
+
+// A slider change (once UIESliderChange): the label shows the slider's value times the modifier plus the offset
+inline UIEvent* UISliderChangeNew(void* inLabel, float inModifier, long inOffset)
+{
+    return new UIEvent(EeUiEventKind::SliderChange, (uintptr_t)ee_ui_slider_change_new(inLabel, inModifier, inOffset));
+}
 
 #endif
