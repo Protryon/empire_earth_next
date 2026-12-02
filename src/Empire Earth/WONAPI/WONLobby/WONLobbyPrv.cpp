@@ -1539,7 +1539,6 @@ static void LanClientSetSocket(void* inClient, void* inSocket)
     static_cast<LobbyLanClient*>(inClient)->mSocket = static_cast<RefCount*>(inSocket);
 }
 static const EeWonLanSocketHooks kLanSocketHooks = {LanClientAddRef, LanClientRelease, LanClientSetSocket};
-static EeWonLanSocket* Lan(void* inSocket) { return WonPart<EeWonLanSocket>(inSocket, EeWonCoreObject::LanSocket); }
 
 // ---- LanLogic: the RustLogic of kind Lan (its virtuals, completions and its four dialogs' lookup: logicshell.rs)
 
@@ -1553,8 +1552,6 @@ void* LanLogicMake(RustLogic* inSelf)
 
 // ---- the LanLogic ops (lobbyhost.rs documents each)
 
-// the third and fourth bytes of an address's six-byte form (the fourth times 256)
-static intptr_t LanSubnet(const IPAddr& inAddr) { return (intptr_t)((uint32_t)(unsigned char)inAddr.GetSixByte()[2] | (uint32_t)(unsigned char)inAddr.GetSixByte()[3] << 8); }
 static void LanStagingBytes(ReadBuffer inBuffer, LobbyClient* inClient) { LobbyHandleStagingReadBuffer(inBuffer, inClient); }
 static bool LanGameReadSummary(ReadBuffer inBuffer, LobbyGame* inGame) { return inGame->ReadSummary(inBuffer); }
 
@@ -1570,8 +1567,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     ReadBuffer* buf = static_cast<ReadBuffer*>(inB);
     RustLogic* l = st;   // a LanLogic for the Lan ops
     LobbyLanClient* lc = static_cast<LobbyLanClient*>(cl);
-    void* sock = inA; // a LobbyLanSocket or queue socket for the Lan ops, an op for the op ones
-    void* op = inA;
     ByteBufferPtr aHold;
     switch (inOp) {
     // StagingLogic's members
@@ -1667,25 +1662,15 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
         return 0;
     case EeWonLobbyOp::Exit: LobbyExit((int)inC); return 0;
     case EeWonLobbyOp::Now: return (intptr_t)time(NULL);
-    // LanLogic's ops (LanLogicHost.cpp's until WON lobby/net 43; lobbyhost.rs documents each)
-    case EeWonLobbyOp::LanSocketClient: return (intptr_t)static_cast<LobbyClient*>(static_cast<LobbyLanClient*>(ee_won_lansocket_client(Lan(sock))));
-    case EeWonLobbyOp::LanSocketSetClient:
-        ee_won_lansocket_set_client(Lan(sock), static_cast<LobbyLanClient*>(static_cast<LobbyClient*>(inB)));
-        return 0;
-    case EeWonLobbyOp::LanSocketLastTime: return static_cast<long>(ee_won_lansocket_last_message_time(Lan(sock)));
-    // LanSubnets is lobbyops.rs's over these (R6 WON round 36)
-    case EeWonLobbyOp::LanPeerSubnet: return LanSubnet(IPAddr::FromValue(ee_won_asyncsocket_dest_addr(WonPart<EeWonAsyncSocket>(sock, EeWonCoreObject::Socket))));
-    case EeWonLobbyOp::LanLocalSubnet: return LanSubnet(IPAddr::GetLocalAddr());
+    // LanLogic's ops (LanLogicHost.cpp's until WON lobby/net 43; lobbyhost.rs documents each; the sockets', timers'
+    // and subnets' are netops.rs's and logicshell.rs's since R6 WON round 53)
     case EeWonLobbyOp::LanGamePasswordIs: return LanWide(inC, inD) == std::wstring(g->GetPassword());
     // LanNewClient, LanPortDialogRun and LanNewTimer are lobbyops.rs's over these (R6 WON round 32)
     case EeWonLobbyOp::LanClientAlloc: return Held(new LobbyLanClient);
     case EeWonLobbyOp::LanClientSetName: lc->SetName(GUIString(LanWide(inC, inD))); return 0;
-    case EeWonLobbyOp::LanTimerAlloc: return Held(WonRc(ee_won_netmade_op()));
-    case EeWonLobbyOp::LanTimerSetCompletion: ee_won_asyncop_set_completion(WonOpOf(op), ee_won_logicshell_completion(l, inC == 0 ? EeWonLogicShellDone::LanNetworkTimer : EeWonLogicShellDone::LanDiscoveryTimer)); return 0;
     case EeWonLobbyOp::LanClientChanged:
         LobbyBroadcastEvent(ClientChangedEvent(cl, 8, (int)inC), true);
         return 0;
-    case EeWonLobbyOp::LanSocketStamp: ee_won_lansocket_set_last_message_time(Lan(sock), time(NULL)); return 0;
     case EeWonLobbyOp::LanClientSocket: return (intptr_t)lc->mSocket;
     case EeWonLobbyOp::LanClientSocketSend: ee_won_queuesocket_queue_op(WonQueueOf(static_cast<LobbyLanClient*>(static_cast<LobbyClient*>(inB))->mSocket), ee_won_netmade_socketop(EeWonCoreSocketOp::SendMsg, NULL, const_cast<ByteBuffer*>(LobbyHostMessage(inA, inC, inD, aHold)), NULL, 0), -1); return 0;
     case EeWonLobbyOp::LanRecvChat: LobbyBroadcastEvent(RecvChatEvent(8, (unsigned long)(inD >> 32), cl, LanWide(inC, inD & 0xffffffff), static_cast<LobbyClient*>(inB)), true); return 0;
@@ -1733,36 +1718,17 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::AuthCommunity: return (intptr_t)(DWORD)ee_won_authctx_peer_num(static_cast<AuthContext*>(inA)->Core(), EE_WON_AUTHOBJ_FIRST_COMMUNITY); // GetPeerData()->GetFirstCommunity()
     case EeWonLobbyOp::CdKeyValid: return LobbyIsCDKeyValid() ? 1 : 0;
     case EeWonLobbyOp::GetCertNew: return Held(WonNewGetCert(static_cast<AuthContext*>(inA)));
-    case EeWonLobbyOp::PeerAuthSocket: return (intptr_t)ee_won_hostop_base_get(WonHostOf(op), EE_WON_HOSTBASE_SOCKET);
-    case EeWonLobbyOp::PeerAuthPermits: return ee_won_hostop_num(WonHostOf(op), EE_WON_PEEROP_CLIENT_PERMITS, (DWORD)inC) != 0;
     case EeWonLobbyOp::PlayWhisperSound: LobbyPlaySound(LOBBY_SOUND(LobbyGlobal_WhisperRecv_Sound).get());
         return 0;
     case EeWonLobbyOp::LanSetBroadcastPortTo: LobbySetLanBroadcastPort((int)inC);
         return 0;
-    case EeWonLobbyOp::LanBindLobbyPort: return ee_won_netmade_bind_local(sock, LobbyGetLobbyPort(), 0);
     case EeWonLobbyOp::ErrorDialogRow: LobbyDoErrorDialog(gLobbyResources[inC].mString, (WONStatus)inD);
-        return 0;
-    case EeWonLobbyOp::LanArmAcceptCompletion: ee_won_queuesocket_set_repeat_completion(WonQueueOf(sock), ee_won_logicshell_completion(l, EeWonLogicShellDone::LanAccept));
-        return 0;
-    case EeWonLobbyOp::LanArmAcceptOp: ee_won_queuesocket_set_repeat_op(WonQueueOf(sock), ee_won_netmade_socketop(EeWonCoreSocketOp::Accept, NULL, NULL, NULL, 0));
         return 0;
     case EeWonLobbyOp::LanBroadcastAddrAssign: ee_won_ipaddr_assign(static_cast<EeWonIpAddr*>(inA), IPAddr::GetBroadcastAddr(LobbyGetLanBroadcastPort()).GetValue());
         return 0;
-    case EeWonLobbyOp::LanNewQueueSocket: return Held(WonRc(ee_won_netmade_queue_socket(1, false)));
     case EeWonLobbyOp::LanBindBroadcast: return ee_won_netmade_bind_local(inA, LobbyGetLanBroadcastPort(), 1);
-    case EeWonLobbyOp::LanArmDiscoveryCompletion: ee_won_queuesocket_set_repeat_completion(WonQueueOf(inA), ee_won_logicshell_completion(l, EeWonLogicShellDone::LanDiscoveryRecv));
-        return 0;
-    case EeWonLobbyOp::LanArmDiscoveryOp: ee_won_queuesocket_set_repeat_op(WonQueueOf(inA), ee_won_netmade_socketop(EeWonCoreSocketOp::RecvFrom, NULL, NULL, NULL, 1024));
-        return 0;
     case EeWonLobbyOp::LanNewPeerAuthConnect: return Held(WonRc(ee_won_netmade_host_op_init(ee_won_hostop_peerauth(reinterpret_cast<const uint8_t*>(g->GetAddress().GetSixByte()), true), EeWonHostInit::PeerAuth, static_cast<RefCount*>(reinterpret_cast<AuthContext*>(inC)), inB, AUTH_TYPE_PERSISTENT)));
     case EeWonLobbyOp::LanNewConnect: return Held(WonRc(ee_won_netmade_socketop(EeWonCoreSocketOp::Connect, inB, NULL, g->GetAddress().GetValue(), 0)));
-    case EeWonLobbyOp::LanNewRecvMsg: return Held(WonRc(ee_won_netmade_socketop(EeWonCoreSocketOp::RecvMsg, sock, NULL, NULL, 0)));
-    case EeWonLobbyOp::LanArmCloseCompletion: ee_won_queuesocket_set_close_completion(WonQueueOf(sock), ee_won_logicshell_completion(l, EeWonLogicShellDone::LanSocketClosed));
-        return 0;
-    case EeWonLobbyOp::LanArmRecvCompletion: ee_won_queuesocket_set_repeat_completion(WonQueueOf(sock), ee_won_logicshell_completion(l, EeWonLogicShellDone::LanRecvMsg));
-        return 0;
-    case EeWonLobbyOp::LanArmRecvOp: ee_won_queuesocket_set_repeat_op(WonQueueOf(sock), ee_won_netmade_socketop(EeWonCoreSocketOp::RecvMsg, NULL, NULL, NULL, 0));
-        return 0;
     default: return 0;
     }
 }

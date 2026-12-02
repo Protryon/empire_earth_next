@@ -319,6 +319,18 @@ pub fn hostop_set(o: *mut c_void, which: i32, num: i64, bytes: &[u8], obj: *mut 
         unsafe { crate::hostop::ee_won_hostop_set(h, which, num, data, bytes.len(), std::ptr::null(), obj) }
     }
 }
+/// A Rust op's number by number and element (`RustServerOp::GetNum`; 0 for none or another op).
+pub fn hostop_num(o: *mut c_void, which: i32, index: i64) -> i64 {
+    // SAFETY: the op's live Rust op
+    cppcore::host_op_of(o).map_or(0, |h| unsafe { crate::hostop::ee_won_hostop_num(h, which, index) })
+}
+/// A Rust op's socket (`RustServerOp::GetSocket()`; null for none or another op).
+pub fn hostop_socket(o: *mut c_void) -> *mut c_void {
+    // SAFETY: the op's live Rust op
+    cppcore::host_op_of(o).map_or(0, |h| unsafe {
+        crate::hostbase::ee_won_hostop_base_get(h, crate::hostbase::EE_WON_HOSTBASE_SOCKET)
+    }) as isize as *mut c_void
+}
 /// A Rust op's address by number (`RustServerOp::AddrOf`; an invalid address for none or another op).
 pub fn hostop_addr(o: *mut c_void, which: i32) -> EeWonIpAddr {
     let Some(h) = cppcore::host_op_of(o) else { return EeWonIpAddr::default() };
@@ -419,6 +431,23 @@ pub fn queue_set_close_completion(socket: *mut c_void, completion: *mut c_void) 
     if let Some(q) = cppcore::queue(socket) {
         q.set_close_completion(completion)
     }
+}
+/// `((QueueSocket*)socket)->SetRepeatCompletion(completion)`.
+pub fn queue_set_repeat_completion(socket: *mut c_void, completion: *mut c_void) {
+    if let Some(q) = cppcore::queue(socket) {
+        q.set_repeat_completion(completion)
+    }
+}
+/// `((QueueSocket*)socket)->SetRepeatOp(new SocketOp(kind, NULL, NULL, NULL, size))`.
+pub fn queue_set_repeat_op(socket: *mut c_void, kind: EeWonCoreSocketOp, size: u32) {
+    if let Some(q) = cppcore::queue(socket) {
+        q.set_repeat_op(new_socket_op(kind, null_mut(), null_mut(), None, size))
+    }
+}
+/// A LAN socket's own state (`LobbyLanSocket`'s: its client and last message time; none for another object).
+pub fn lan_socket<'a>(socket: *mut c_void) -> Option<&'a crate::qsock::EeWonLanSocket> {
+    // SAFETY: a socket's Rust object lives as long as the socket, which the caller holds
+    unsafe { (cppcore::object_of(socket, EeWonCoreObject::LanSocket) as *const crate::qsock::EeWonLanSocket).as_ref() }
 }
 /// `((UDPManager*)manager)->SetDefaultCompletion(completion)`.
 pub fn udp_set_default_completion(manager: *mut c_void, completion: *mut c_void) {

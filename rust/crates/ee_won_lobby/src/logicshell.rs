@@ -1116,6 +1116,25 @@ pub(crate) fn lobby_op(
         }
         // `((AsyncOp*)a)->IsKilled()`
         L::OpIsKilled => Some(net::op_killed(a) as isize),
+        // the LAN logic's timers' and sockets' completions (WONLobbyPrv.cpp's cases until R6 WON round 53)
+        L::LanTimerSetCompletion => {
+            let done = if c == 0 { EeWonLogicShellDone::LanNetworkTimer } else { EeWonLogicShellDone::LanDiscoveryTimer };
+            net::op_set_completion(a, ee_won_logicshell_completion(logic, done));
+            Some(0)
+        }
+        L::LanArmAcceptCompletion | L::LanArmRecvCompletion | L::LanArmDiscoveryCompletion => {
+            let done = match op {
+                L::LanArmAcceptCompletion => EeWonLogicShellDone::LanAccept,
+                L::LanArmRecvCompletion => EeWonLogicShellDone::LanRecvMsg,
+                _ => EeWonLogicShellDone::LanDiscoveryRecv,
+            };
+            net::queue_set_repeat_completion(a, ee_won_logicshell_completion(logic, done));
+            Some(0)
+        }
+        L::LanArmCloseCompletion => {
+            net::queue_set_close_completion(a, ee_won_logicshell_completion(logic, EeWonLogicShellDone::LanSocketClosed));
+            Some(0)
+        }
         // `*(IPAddr*)a = ((RustServerOp*)b)->AddrOf(EE_WON_DNSTEST_ADDR)`
         L::DnsOpAddrAssign => {
             let v = net::hostop_addr(b, ee_won_net::dnstest::EE_WON_DNSTEST_ADDR);
