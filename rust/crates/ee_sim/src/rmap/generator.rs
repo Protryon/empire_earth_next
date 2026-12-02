@@ -1394,6 +1394,30 @@ mod tests {
     }
 
     #[test]
+    fn aoi_more_rivers_carve_more_water() {
+        let run = |rivers: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [0, 0, 1, 1, rivers];
+            map.s.min_int_elevation = -10;
+            map.s.max_int_elevation = 10;
+            map.s.land_elevation_threshold = 0.5;
+            map.players = vec![
+                Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+                Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            aoi_rivers(&mut map);
+            let sea = -(map.s.min_int_elevation as f32 / 20.0);
+            (0..64).flat_map(|x| (0..64).map(move |y| (x, y))).filter(|&(x, y)| map.heights.get(x, y) < sea).count()
+        };
+        let one = run(1);
+        let two = run(2);
+        assert!(one > 0, "rivers=1 carved nothing");
+        assert!(two > one, "rivers=2 ({two}) did not carve more than rivers=1 ({one})");
+    }
+
+    #[test]
     fn aoi_one_continent_has_no_central_channel() {
         let mut map = test_map(64);
         map.aoi = true;
