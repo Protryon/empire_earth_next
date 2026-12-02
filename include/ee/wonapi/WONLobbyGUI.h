@@ -190,26 +190,14 @@ public:
     }
     // 0x2f4a70: its extra state (compobj.rs's) and the layers its classes left
     virtual ~Component() { ee_won_comp_extra_free(this->mExtraStuff); ee_won_comp_layers_drop(this); }
-    void Virtual08() { this->KCall(EeWonCompCall::SizeChanged); }
-    void GetDesiredSize(int& w, int& h) { this->KCall(EeWonCompCall::DesiredSize,(intptr_t)&w,(intptr_t)&h); }
     void Paint(Graphics& g) { this->KCall(EeWonCompCall::Paint,(intptr_t)&g); } // +0x18 (0x2f5020)
     void InitComponent(ComponentInit& i) { this->KCall(EeWonCompCall::InitComponent,(intptr_t)&i); } // (empty in the base)
-    void MouseEnter(int x, int y) { this->KCall(EeWonCompCall::MouseEnter,x,y); } // +0x24 (0x2f4cc0)
-    void MouseDown(int x, int y, int b) { this->KCall(EeWonCompCall::MouseDown,x,y,b); }
-    void MouseUp(int x, int y, int b) { this->KCall(EeWonCompCall::MouseUp,x,y,b); }
-    void MouseMove(int x, int y) { this->KCall(EeWonCompCall::MouseMove,x,y); }
-    void MouseDrag(int x, int y) { this->KCall(EeWonCompCall::MouseDrag,x,y); }
-    void MouseHover(unsigned long d) { this->KCall(EeWonCompCall::MouseHover,(intptr_t)d); }
     bool TimerEvent(int d) { return this->KCall(EeWonCompCall::TimerEvent,d)!=0; }
     bool CanClose() { return this->KCall(EeWonCompCall::CanClose)!=0; }
     void InvalidateRect(WONRectangle& r) { this->KCall(EeWonCompCall::InvalidateRect,(intptr_t)&r); }
     void Invalidate() { this->KCall(EeWonCompCall::Invalidate); } // +0x64 (0x2f5110)
-    void SetCursor(Cursor* c) { this->KCall(EeWonCompCall::SetCursor,(intptr_t)c); }
     void HandleComponentEvent(ComponentEvent* e) { this->KCall(EeWonCompCall::HandleEvent,(intptr_t)e); } // +0x7c (0x2f5550)
-    void NotifyRootVisibility(bool v) { this->KCall(EeWonCompCall::NotifyRootVisibility,v); }
-    bool TabFocus(bool f, bool i) { return this->KCall(EeWonCompCall::TabFocus,f,i)!=0; }
     void EnableControlsById(const int32_t* ids, bool e) { this->KCall(EeWonCompCall::EnableControlsById,(intptr_t)ids,e); } // the ids (zero-ended) enabled or disabled
-    void SetEnabled(bool e) { this->KCall(EeWonCompCall::SetEnabled,e); } // +0x90 (0x2f5610)
     void SetVisible(bool v) { this->KCall(EeWonCompCall::SetVisible,v); } // +0x94 (0x2f55b0)
 
     void SetColorScheme(ColorScheme* s) { this->KCall(EeWonCompCall::SetColorScheme,(intptr_t)s); }
@@ -230,7 +218,7 @@ public:
     void LocalToRoot(int& x, int& y) { this->KCall(EeWonCompCall::LocalToRoot,(intptr_t)&x,(intptr_t)&y); }
     Component* GetNextSibling(bool f,bool w=false) { return (Component*)this->KCall(EeWonCompCall::NextSibling,f,w); }
     int GetKeyMod() { return (int)this->KCall(EeWonCompCall::KeyMod); }
-    bool Contains(int x,int y) { return this->KCall(EeWonCompCall::Contains,x,y)!=0; } // 0x2f5080: in parent coordinates
+    #include EE_WON_DRV(GUI_Component) // the drivers' members
     bool Intersects(Component* c) { return this->KCall(EeWonCompCall::Intersects,(intptr_t)c)!=0; }
     void SetComponentFlags(int f,bool on) { this->KCall(EeWonCompCall::SetFlags,f,on); }
     void SubscribeToBroadcast(bool on) { this->KCall(EeWonCompCall::Subscribe,on); }
@@ -349,11 +337,8 @@ public:
     // 0x2f6100: keeps the layout point (its parent this container)
     Component* GetFrontChild() { return (Component*)this->CCall(EeWonCtCall::GetField,(intptr_t)EeWonCtField::FrontChild); }
     // Component::GetNextSibling's walk (0x2f5230)
-    Component* NextChild(Component* c,bool f,bool w) { return (Component*)this->CCall(EeWonCtCall::NextChild,(intptr_t)c,f,w); }
     #include EE_WON_DRV(GUI_Container) // the drivers' members
     void AddChild(Component* c) { this->CCall(EeWonCtCall::AddChild,(intptr_t)c); }
-    void ChildStateChanged(Component* c) { this->KCall(EeWonCompCall::ChildStateChanged,(intptr_t)c); }
-    bool ChildInvalidated(Component* c) { return this->KCall(EeWonCompCall::ChildInvalidated,(intptr_t)c)!=0; }
 
     // the Rust container of a component that is a container, else 0 (the hosts' CtContainerOf)
     static intptr_t ObjectOf(Component* c) { return c != NULL ? (intptr_t)c->mCt : 0; }
@@ -433,9 +418,7 @@ class WrappedText : public RefCount {
     WrappedText() = delete;
     intptr_t W(EeWonWbText inWhich, intptr_t c = 0) { return ee_won_wrapt_call(this, inWhich, c); }
 public:
-    static WrappedText* New() { return (WrappedText*)ee_won_wrapt_new(); } //34a7e0
-    void SetText(const GUIString& t) { this->W(EeWonWbText::SetText, (intptr_t)&t); } //34acc0
-    void SetWrap(bool w) { this->W(EeWonWbText::SetWrap, w); } //34ad20
+    #include EE_WON_DRV(GUI_WrappedText) // the drivers' members
     void SetFont(Font* f) { this->W(EeWonWbText::SetFont, (intptr_t)f); } //34ad50
     int GetWidth() { return (int)this->W(EeWonWbText::Width); }
     int GetHeight() { return (int)this->W(EeWonWbText::Height); }
@@ -689,11 +672,8 @@ struct PopupParams {
 // wrapped text.
 class Graphics {
 public:
-    void SetColor(DWORD c) { this->GCall(EeWonGfxCall::SetColor, (int)c); } //326ce0
     void SetFont(Font* f) { ee_won_graphics_set_font(this->Rec(), f); }
     Font* GetFont() const { return (Font*)this->mG.font; }
-    void DrawString(const GUIString& s, int x, int y) { this->GCall(EeWonGfxCall::DrawString, x, y, s.length(), 0, 0, 0, 0, &s); }
-    void DrawString(const GUIString& s, unsigned short o, unsigned short n, int x, int y) { this->GCall(EeWonGfxCall::DrawStringPart, o, n, x, y, 0, 0, 0, &s); }
     #include EE_WON_DRV(GUI_Graphics) // the drivers' members
     const EeWonGfxState* State() const { return &this->mG.st; }
     EeWonGraphics* Rec() { return &this->mG; }
@@ -763,13 +743,10 @@ public:
     static const EeWonPlatLoopFns kLoopFns; // the platform's wait, clock and sleep (WindowManager.cpp)
     // the game's interface and the windows' (the surface, the frame, the z order, focus and capture)
     typedef void (*EventForwardFunc)(const PlatInputEvent& inEvent);
-    void SetSurfaceSize(int w, int h) { this->Call(EeWonPlatWmCall::SetSurfaceSize, w, h); }
     bool LockFrame(const uint32_t*& outPixels, int& outWidth, int& outHeight, int& outPitch, int& outLogicalWidth,
                    int& outLogicalHeight, uint32_t& outSerial)
     { return ee_won_plat_wm_lock_frame_out(this->mRust, &outPixels, &outWidth, &outHeight, &outPitch, &outLogicalWidth, &outLogicalHeight, &outSerial); }
-    void UnlockFrame() { this->Call(EeWonPlatWmCall::UnlockFrame); }
     void SetEventForward(EventForwardFunc f) { this->mEventForward = f; }
-    void SetDirty() { this->Call(EeWonPlatWmCall::SetDirty); }
     #include EE_WON_DRV(GUI_WindowManager) // the drivers' members
     intptr_t Call(EeWonPlatWmCall c, intptr_t a = 0, intptr_t b = 0) const { return ee_won_plat_wm(this->mRust, c, a, b); }
     EeWonPlatWm* mRust = NULL; // the platform manager (platwm.rs); none after the destructor's body
@@ -806,7 +783,6 @@ public:
     void DeliverEvent(WindowEventBase* e) { this->WmCall(EeWonWmCall::DeliverEvent, (intptr_t)e); } //32ef20
     void SubscribeToBroadcast(Component* c, bool s) { this->WmCall(EeWonWmCall::SubscribeToBroadcast, (intptr_t)c, s ? 1 : 0); } //32f3f0
     void ClearSubscriptions() { this->WmCall(EeWonWmCall::ClearSubscriptions); } //32f5d0
-    void ProcessEvents() { this->WmCall(EeWonWmCall::ProcessEvents); } //32f760
     // R6 WON round 33: the popup stack, the modal dialog, the message loop's depths and the focus are the Rust
     // manager (rust/crates/ee_won_gui/src/wmobj.rs); these read and set it
     Component* GetModalComponent() const { return (Component*)this->WmField(EeWonWmField::ModalComponent); }
@@ -930,7 +906,6 @@ public:
     WindowEventBase(long inType = 0, EeWonWinCall inHandler = (EeWonWinCall)0) : mRec{{(int32_t)inType}, 0, (uint32_t)inHandler} {}
     // (its Deliver, +0x04, pure in the original and empty in the port, went in R6 WON round 53: every event's is Rust's,
     // guisplit.rs wm_op)
-    Window* GetWindow() const { return (Window*)this->mRec.window; }
     // the type (+0x08), an input event's fields and handler and the window (+0x0c): wmobj.rs's record, which the
     // Rust manager reads and sets in place (R6 WON GUI round 38)
     EeWonWmEventRec mRec;
@@ -1002,7 +977,6 @@ public:
     // widths, the drawing with its underline). R6 WON round 52: Rust-made (platfont.rs EeWonMadeFont, the game's
     // windows make it: gamewin.rs), freed by its kind
     Font() = delete; // 3268a0
-    int GetSize() { return this->mDescriptor.mSize; }
     void DrawString(DisplayContext* c, const GUIString& s, unsigned short o, unsigned short n, int x, int y);
     int GetStringWidth(const GUIString& theStr) { return this->GetStringWidth(theStr,0,(unsigned short)theStr.length()); }
     int GetStringWidth(const GUIString& s, unsigned short o, unsigned short n) { return n == 0 ? 0 : ee_won_plat_font_width(this->mRust, s.mData->mText + o, n); }
@@ -1035,7 +1009,6 @@ class Image : public RefCount {
 public:
     EeWonImage* mRust; // owned
     Image() = delete; // (WONImageNew)
-    void Draw(DisplayContext* c,int x,int y,int l,int t,int w,int h) { ee_won_image_draw(this->mRust,(intptr_t)c,x,y,l,t,w,h); }
     void SetSize(int w,int h) { this->Call(EeWonImageCall::SetSize,w,h); }
     SmartPtr<Image> Duplicate();
     SmartPtr<NativeImage> GetNative(DisplayContext* c);
@@ -1047,10 +1020,6 @@ public:
     // R6 WON GUI round 38: NativeImage and RawImage are this class (the kind is the Rust image's, imgobj.rs). A
     // native image's: its Graphics, a 32-bit copy, its surface (PlatGUIPixels(size, scale) pixels) and pixel scale
     SmartPtr<Image> GetRaw();
-    int GetPixelWidth() { return (int)this->Get(EeWonImageField::PixelWidth); }
-    int GetPixelHeight() { return (int)this->Get(EeWonImageField::PixelHeight); }
-    float GetScale() const { uint32_t s=(uint32_t)this->Get(EeWonImageField::Scale); float f; memcpy(&f,&s,4); return f; }
-    EeWonSurface* GetSurface() { return (EeWonSurface*)this->Get(EeWonImageField::Surface); }
     // a raw image's: its type (0 1-bit, 1 8-bit, 2 32-bit) and a 32-bit image's data and transparency
     int GetType() const { return (int)this->Get(EeWonImageField::RawType); }
     #include EE_WON_DRV(GUI_Image) // the drivers' members

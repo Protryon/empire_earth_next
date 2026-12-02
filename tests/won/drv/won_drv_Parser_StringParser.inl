@@ -25,3 +25,15 @@
     static void ValueToString(const unsigned short& v, std::string& s) { ee_won_parser_format_i64(v, AppendBytes, &s); } //2a5c40
     static void ValueToString(const std::string& v, std::string& s) { s += v; } //2a5c60
     static void ValueToString(const std::wstring& v, std::string& s) { s += WStringToString(v); } //2a5d70
+    bool Is(const char* theStr) { return ee_won_parser_is(this->Text(), this->Unit(), &this->mPos, theStr); }
+    const char* GetStr() { return mNarrow; }
+    bool EndOfString() { return ee_won_parser_get_wchar(this->Text(), this->Unit(), this->mPos, 0) == 0; } //2a4940
+    bool ReadValue(__int64 &theInt64) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theInt64 = anInt; return aRet; }
+    bool ReadValue(unsigned __int64 &theInt64)  { __int64 anInt64; bool aRet = this->ReadValue(anInt64); if (aRet) theInt64 = anInt64; return aRet; }
+    bool ReadValue(long &theLong) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theLong = anInt; return aRet; }
+    bool ReadValue(unsigned long &theLong) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theLong = anInt; return aRet; }
+    bool ReadValue(short &theShort) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theShort = (short)anInt; return aRet; }
+    bool ReadValue(unsigned short &theShort) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theShort = (unsigned short)anInt; return aRet; }
+    bool ReadValue(char &theByte) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theByte = (char)anInt; return aRet; }
+    bool ReadValue(unsigned char &theByte) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theByte = (unsigned char)anInt; return aRet; }
+    bool ReadValue(bool& outValue) { return ee_won_parser_read_bool(this->Text(), this->Unit(), &this->mPos, &outValue); } //2a5550

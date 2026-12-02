@@ -33,13 +33,9 @@ public:
     void Invalidate() { this->Call(EeWonCdKeyCall::Invalidate, NULL, 0); } //2e30c0
     void SetProductString(const std::string& inProduct) { this->Call(EeWonCdKeyCall::SetProduct, inProduct.data(), inProduct.size()); } //2e30d0
     // 2e3320: the machine's id (Windows: the volume serial number of the Windows drive), a failure without one
-    static DWORD GetMachineId(bool* outSuccess = NULL) { return ee_won_cdkey_machine_id(outSuccess); }
     // the key's text ("XXXX-XXXX-XXXX-XXXX-XXXX", dashes and white space optional); true when its check byte is right
     bool Init(const std::string& inKey) { return this->Call(EeWonCdKeyCall::Init, inKey.data(), inKey.size()); }
-    std::string GetString() const { return this->Bytes(2); } // the key's text; empty without a key
-    bool LoadFromFile(const std::string& inFileName) { return this->Call(EeWonCdKeyCall::LoadFile, inFileName.c_str(), 0); }
     // genuine SDK borrowed key accessor (now a copy: the key's bytes are Rust's); NULL without a key
-    ConstSmartPtr<ByteBuffer> GetRaw() const { ConstSmartPtr<ByteBuffer> r; ee_won_cdkey_obj_bytes(this->mKey, 1, WonByteBufferSink, &r); return r; }
     bool IsValid() const { return this->Call(EeWonCdKeyCall::IsValid, NULL, 0); } //genuine SDK CDKey validity bool18
     bool HasKey() const { return this->Call(EeWonCdKeyCall::HasKey, NULL, 0); } // the SDK's mKey.get() != NULL
     std::string KeyBytes() const { return this->Bytes(1); } // the raw key's bytes (empty without a key)

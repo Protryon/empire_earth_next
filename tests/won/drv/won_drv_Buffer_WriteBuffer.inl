@@ -24,3 +24,6 @@ void AppendString(const std::string& inText, unsigned char inSize = 2)
     void AppendShort(short inValue) { this->AppendBytes(&inValue,2); }
     void SetByte(unsigned long inPos, unsigned char inByte) { this->SetBytes(inPos,&inByte,1); }
     void SetShort(unsigned long inPos, short inValue) { this->SetBytes(inPos,&inValue,2); }
+    void Release() { ee_won_writer_reset(this->mBuffer); }
+    void Reserve(unsigned long inNumBytes) { ee_won_writer_reserve(this->mBuffer,inNumBytes); }
+    void AppendLong(int32_t inValue) { this->AppendBytes(&inValue,4); } // 32-bit on every OS

@@ -158,13 +158,10 @@ public:
     unsigned long length() const { return ee_won_writer_length(this->mBuffer); }
     void Reset() { ee_won_writer_reset(this->mBuffer); }
     // empties the buffer (the original forgot an allocation another owner had taken; ToByteBuffer hands it over now)
-    void Release() { ee_won_writer_reset(this->mBuffer); }
-    void Reserve(unsigned long inNumBytes) { ee_won_writer_reserve(this->mBuffer,inNumBytes); }
     #include EE_WON_DRV(Buffer_WriteBuffer) // the drivers' members
     void SetSize(unsigned long inSize) { ee_won_writer_set_size(this->mBuffer,inSize); }
     void AppendBytes(const void* inData, unsigned long inLength)
     { ee_won_writer_append(this->mBuffer,static_cast<const uint8_t*>(inData),inLength); }
-    void AppendLong(int32_t inValue) { this->AppendBytes(&inValue,4); } // 32-bit on every OS
     // a unit count field, then the UTF-16 little-endian units
     void AppendWString(const std::wstring& inText, int inLengthSize)
     {

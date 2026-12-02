@@ -12,7 +12,6 @@ public:
     int GetRight() { return (int)this->Get(EeWonImageField::Right); }
     int GetTop() { return (int)this->Get(EeWonImageField::Top); }
     int GetBottom() { return (int)this->Get(EeWonImageField::Bottom); }
-    void SetBorders(int l,int t,int r,int b) { this->Call(EeWonImageCall::StretchSetBorders,l,t,r,b); }
     #include EE_WON_DRV(StretchImage_StretchImage) // the drivers' members
 };
 // the image as a stretch image, NULL for another kind (the original's dynamic_cast: an image's class is its Rust

@@ -3,3 +3,4 @@
     int GetCharacterWidth(int inChar) { return ee_won_plat_font_char_width(this->mRust, inChar); }
     int GetAscent() { return ee_won_plat_font_metric(this->mRust, 1); }
     int GetDescent() { return ee_won_plat_font_metric(this->mRust, 2); }
+    int GetSize() { return this->mDescriptor.mSize; }

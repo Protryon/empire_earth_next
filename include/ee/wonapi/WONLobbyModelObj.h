@@ -110,7 +110,6 @@ public:
     SmartPtr<LobbyClient> RemoveClient(unsigned short inId) { return LobbyModelHeld<LobbyClient>(this->M(LobbyMC::ListRemove, inId)); }
     LobbyClient* FindClientByWONId(unsigned long inId) { return (LobbyClient*)this->M(LobbyMC::ListFindByWonId, (intptr_t)inId); }
     size_t GetCount() const { return (size_t)this->M(LobbyMC::ListCount); }
-    LobbyClient* ClientAt(size_t i) const { return (LobbyClient*)this->M(LobbyMC::ListAt, (intptr_t)i); } // in id order
 #include EE_WON_DRV(Model_LobbyClientList) // the drivers' members
 };
 
@@ -199,9 +198,7 @@ public:
     { if (this->mEE) WonRethrow(this->EE(EeWonEeGameCall::HandleGameMessageHook, inType, (intptr_t)&inBuffer, (intptr_t)inFrom)); }
     void CopyFrom(LobbyGame* inGame) { this->M(LobbyMC::GameCopyFrom, (intptr_t)inGame); }
     void SetName(const GUIString& inName) { this->MSetText(LobbyMF::GameName, inName); }
-    void SetPassword(const GUIString& inPassword) { this->MSetText(LobbyMF::GamePassword, inPassword); }
     void SetAddress(const IPAddr& inAddress) { this->MSetAddr(LobbyMF::GameAddress, inAddress); }
-    bool GetHasPassword() const { return this->MGet(LobbyMF::GameHasPassword) != 0; }
     LobbyClient* FindClient(unsigned short inId) { return (LobbyClient*)this->M(LobbyMC::GameFindClient, inId); }
     bool MatchesRoomSpec(long inFlags) { return this->M(LobbyMC::GameMatchesRoomSpec, inFlags) != 0; }
     bool IsPinging() { return this->M(LobbyMC::GamePinging) != 0; }
@@ -228,7 +225,6 @@ public:
     bool ReadDetails(ReadBuffer& inBuffer) { return LobbyModelBuf(this, EeWonModelBufCall::ReadDetails, (intptr_t)&inBuffer) != 0; }
 
     long GetGameType() { return (long)this->MGet(LobbyMF::GameType); }
-    long GetNumPlayers() { return (long)this->MGet(LobbyMF::GameNumPlayers); }
     void SetPing(unsigned short inPing) { this->MSet(LobbyMF::GamePing, inPing); }
 protected:
     typedef LobbyGame* (*LobbyGameFactory)();

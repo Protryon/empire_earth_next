@@ -133,8 +133,7 @@ class CriticalSection {
 public:
     CriticalSection() : mCrit(PlatMutexCreate()) {}
     ~CriticalSection() { PlatMutexDestroy(this->mCrit); }
-    void Enter() { PlatMutexLock(this->mCrit); }
-    void Leave() { PlatMutexUnlock(this->mCrit); }
+    #include EE_WON_DRV(EEWonNet_CriticalSection) // the drivers' members
 
     PlatMutex* mCrit;                       // was a CRITICAL_SECTION (the platform layer's recursive mutex)
 };
@@ -236,13 +235,10 @@ public:
     DirList& operator=(DirList&& inOther) { std::swap(this->mList, inOther.mList); return *this; }
     ~DirList() { ee_won_dirlist_free(this->mList); }
     size_t size() const { return ee_won_dirlist_len(this->mList); }
-    bool empty() const { return this->size() == 0; }
-    void clear() { ee_won_dirlist_clear(this->mList); }
     #include EE_WON_DRV(EEWonNet_DirList) // the drivers' members
     std::wstring Name(size_t inIndex) const; // mName
     std::wstring DisplayName(size_t inIndex) const; // mDisplayName
     IPAddr Addr(size_t inIndex) const { return IPAddr::FromValue(ee_won_dirlist_addr(this->mList, inIndex)); } // GetNetAddrAsIP()
-    EeWonDirList* get() const { return this->mList; }
 private:
     DirList(const DirList&);
     DirList& operator=(const DirList&);

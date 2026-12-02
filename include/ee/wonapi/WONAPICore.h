@@ -24,8 +24,6 @@ public:
     virtual ~WONAPICore() { ee_won_api_free(this->mCore); } //slot 0, 2f2980
     virtual void Startup() { ee_won_api_startup(this->mCore); }   //slot 4, 2f2b50
     virtual void Shutdown() { ee_won_api_shutdown(this->mCore); }  //slot 8, 2f2c80
-    void Pump(unsigned long ms,int maxOps=0) { ee_won_api_pump(this->mCore,static_cast<uint32_t>(ms),maxOps); } //2f2d20
-    static WONAPICore* GetInstance() { return static_cast<WONAPICore*>(ee_won_api_instance()); }
     #include EE_WON_DRV(ApiCore_WONAPICore) // the drivers' members
 protected:
     friend class SocketOp;

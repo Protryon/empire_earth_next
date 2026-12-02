@@ -12,3 +12,6 @@
     long GetMaxPlayers() { return (long)this->MGet(LobbyMF::GameOpenSlots); }
     unsigned short GetPing() { return (unsigned short)this->MGet(LobbyMF::GamePing); }
     bool GetInviteOnly() const { return this->MGet(LobbyMF::GameInviteOnly) != 0; }
+    void SetPassword(const GUIString& inPassword) { this->MSetText(LobbyMF::GamePassword, inPassword); }
+    bool GetHasPassword() const { return this->MGet(LobbyMF::GameHasPassword) != 0; }
+    long GetNumPlayers() { return (long)this->MGet(LobbyMF::GameNumPlayers); }

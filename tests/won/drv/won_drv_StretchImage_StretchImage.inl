@@ -3,3 +3,4 @@
     void CopyAttributes(StretchImage* f) { this->Call(EeWonImageCall::StretchCopy,(intptr_t)f); } // and the size
     void SetTile(bool h,bool v) { this->Call(EeWonImageCall::StretchSetTile,h,v); }
     void SetSkipCenter(bool b) { this->Call(EeWonImageCall::StretchSetSkip,b); }
+    void SetBorders(int l,int t,int r,int b) { this->Call(EeWonImageCall::StretchSetBorders,l,t,r,b); }

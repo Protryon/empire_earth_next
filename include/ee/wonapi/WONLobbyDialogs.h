@@ -1,6 +1,7 @@
 // WONLobby dialogs and popup menus.
 #ifndef EE_WONAPI_WONLOBBYDIALOGS_H
 #define EE_WONAPI_WONLOBBYDIALOGS_H
+#include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 #include "rust/won_lobby/lobbydlg.h"
 #include "rust/won_lobby/lobbypopup.h"
 #include "rust/won_lobby/scrolltext.h"
@@ -37,8 +38,7 @@ public:
     virtual ~ScrollingTextComponent();
     void Paint(Graphics& inGraphics) { this->SCall(EeWonScrollTextCall::Paint, (intptr_t)&inGraphics); }
     bool TimerEvent(int inDelta) { return this->SCall(EeWonScrollTextCall::Timer, inDelta) != 0; }
-    void Start() { this->SCall(EeWonScrollTextCall::Start); }
-    void Stop() { this->SCall(EeWonScrollTextCall::Stop); }
+    #include EE_WON_DRV(Dialogs_ScrollingTextComponent) // the drivers' members
     void Reset() { this->SCall(EeWonScrollTextCall::Reset); }
     void AddLine(const GUIString& inText, unsigned long inColor)
     {
