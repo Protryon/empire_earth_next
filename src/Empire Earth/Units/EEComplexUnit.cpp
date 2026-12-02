@@ -265,7 +265,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_ACTIVATE_UNIT: ee_gamecpp_world_activate(theOther); return 0;
     case EE_UNITS_CU_DEACTIVATE_UNIT: ee_gamecpp_world_deactivate(theOther); return 0;
     case EE_UNITS_CU_UNLOAD_FAILED_TEXT: return (long)ee_units_uck_dispatch(EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(theUnit->GetUnitClass()), NULL, 0, 0, 0, NULL);
-    case EE_UNITS_CU_ADD_EVENT: theUnit->mPlayer->mEvents.AddEvent(U2DPoint<long>(theUnit->GetTileX(), theUnit->GetTileY()), 2, theUnit->mPlayer, (long)inB, false); return 0;
+    case EE_UNITS_CU_ADD_EVENT: ee_gamecpp_player_add_event(&theUnit->mPlayer->mEvents, theUnit->mPlayer, theUnit->GetTileX(), theUnit->GetTileY(), -10000, -10000, 2, (long)inB, false); return 0;
     // the build queue's and contacts'
     case EE_UNITS_CU_BUILD_GOAL_TARGET: return (uint64_t)(uintptr_t)EEBuildRepairGoalCast(theUnit->GetGoal())->GetBuildTarget();
     case EE_UNITS_CU_CONTACT_ADD_HEAD: theUnit->mContacts.AddHead(theOther); return 0;
@@ -617,7 +617,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_APPLY_MODIFIERS: ee_screens_ael_apply_modifiers(&theComplex->mAffectingAreaEffects, 1, &EEEuObject<long>(inA)[0], &EEEuObject<long>(inA)[1], theComplex); return 0;
     case EE_UNITS_EU_SHOOTS_TRACERS: return theOther->mUnitClass->mShotEffect != NULL && theOther->mUnitClass->mShotEffect->mKind == kEffect3DTracers;
     case EE_UNITS_EU_HAS_UNITS_STATE: return gWorld.mPlayers[inB] != NULL && gWorld.mPlayers[inB]->mComputerPlayer != NULL && ee_cp_pl_objects((uint64_t)(uintptr_t)gWorld.mPlayers[inB]->mComputerPlayer)->mUnitsState != NULL;
-    case EE_UNITS_EU_ADD_ATTACK_EVENT: dynamic_cast<EEPlayer*>(theUnit->mPlayer)->mEvents.AddPlayerEvent(EETileLocation(theUnit->mTileX, theUnit->mTileY), EETileLocation((long)inB, (long)inC), 1, dynamic_cast<EEPlayer*>(theUnit->mPlayer), -1, false); return 0;
+    case EE_UNITS_EU_ADD_ATTACK_EVENT: ee_gamecpp_player_add_event(&dynamic_cast<EEPlayer*>(theUnit->mPlayer)->mEvents, dynamic_cast<EEPlayer*>(theUnit->mPlayer), theUnit->mTileX, theUnit->mTileY, (long)inB, (long)inC, 1, -1, false); return 0;
     case EE_UNITS_EU_DAMAGE_EFFECT_FORMULA: return EECombatDamageEffect(EeCombatDamageEffectIn{(int32_t)theUnit->mHitPoints, (int32_t)inB, (int32_t)theUnit->mStats->mMaxHitPoints, EEEuObject<EEGraphicEffect>(inA)->GetParam2()});
     case EE_UNITS_EU_GATE_EFFECT_LINKED: gWorld.mEffectManager->CreateUnitEffect(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(theUnit->mUnitClass)->GetLastLinked(theUnit->mComplexUnit), theUnit->mUnitClass->mDamageEffect, NULL, false, 0, 0); return 0;
     case EE_UNITS_EU_GATE_EFFECT_CARRIER: gWorld.mEffectManager->CreateUnitEffect(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(theUnit->mUnitClass)->GetLastLinkedCarrier(theUnit->mComplexUnit), theUnit->mUnitClass->mDamageEffect, NULL, false, 0, 0); return 0;

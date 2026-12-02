@@ -221,7 +221,7 @@ fn text(op: O, p: P) -> Vec<u8> {
 }
 
 /// `fprintf` of one line the Rust side formatted.
-fn print(file: P, line: &[u8]) {
+pub(crate) fn print(file: P, line: &[u8]) {
     let mut line = line.to_vec();
     line.push(0);
     h(O::FilePrint, file, &[line.as_ptr() as usize as i64]);

@@ -734,13 +734,6 @@ EEWorld::~EEWorld()
     ee_rts_world_destruct(this);
 }
 
-// Grants each player the wonder power 4 population share bonus when they hold it with no enemy holder or only allies
-// hold it, and takes it away when only enemies hold it (mixed allies and enemies: no change)
-void EEWorld::ApplyShareBonus()
-{
-    EEPlayerShareBonus(false);   // (ee_units player_units.rs: the player lane, round 2)
-}
-
 // Adds the world's state and the game's random seed to a sync checksum
 void EEWorld::GetChecksum(ESChecksum& ioChecksum)
 {
@@ -791,11 +784,6 @@ void EEWorld::CreateMiniMap(EEGameState* inState)
     gEEGameUI.mMiniMapUpdate(gMiniMap);   // EEUIMiniMap::Update (ee/EEGameUI.h)
 }
 
-// Undoes the wonder power 4 population share bonus ApplyShareBonus gave or took for every player
-void EEWorld::RemoveShareBonus()
-{
-    EEPlayerShareBonus(true);   // (ee_units player_units.rs)
-}
 
 // Moves the world and viewport camera unless a scenario camera move is running (SetCamera 0x1394b2 unforced): the
 // world's camera (RTSWorld's 0x14810b) takes the transformation, its view line, yaw and pitch
@@ -953,13 +941,22 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PlAddPendingUnits: PL->AddPendingUnits(a[0] != 0, a[1] != 0);
         break;
     case O::PlNumPending: return (unsigned long)ee_units_lists_len(PL->mLists, EE_UNITS_LISTS_PENDING);
-    case O::PlSaveTo: PL->EEPlayer::Save((unsigned long)a[0], (unsigned long)a[1], *(FSMemoryFile*)a[2]);
-        break;
-    case O::PlLoadFrom: PL->EEPlayer::Load((unsigned long)a[0], (unsigned long)a[1], *(FSMemoryFile*)a[2]);
-        break;
     case O::PlUpgradeLoadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_LOAD, (long)a[1], PL, NULL);
         break;
     case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, PL, NULL);
+        break;
+    // the player's C++ callees (gamecpp player_hosts.rs; were EEPlayer.cpp's host cases, player/tech round 13)
+    case O::PlCivApply: return EEApplyCivilizationFile(*(UString*)a[0], PL);
+    case O::PlEffectMedia: return P64(static_cast<EEMedia*>(EEGraphicEffect::Get((unsigned long)a[0])));
+    case O::PlNewPatrolGoal: return P64(static_cast<EEUnitGoal*>(EEUGRust::NewPatrol((EEPPatrolGroup*)a[0], (EEComplexUnit*)p, true)));
+    case O::PlHotKeyRemove: gUIManager->GetMainGameForm()->RemoveHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, 0);
+        break;
+    case O::PlHotKeyAdd: gUIManager->GetMainGameForm()->AddHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, EECreateScreenEvent(ee_screens_hot_key_unit_selection((int32_t)a[0], false, false, false)), NULL, NULL, NULL, 0, false);
+        break;
+    case O::PlHerdsPush: ((std::vector<EEHerd*>*)p)->push_back((EEHerd*)a[0]);
+        break;
+    case O::PlClassName: return P64((const char*)gUnitClassTable[(size_t)a[0]]->mName);
+    case O::PlDumpCount: ((EEUnitStats*)p)->DumpMediaCount(*(FSFileSpec*)a[0]);
         break;
     case O::PlLoadButtons: PL->LoadUnitClassButtons((long)a[0]);
         break;
@@ -988,8 +985,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CpRefreshResourceCenters: ee_cp_pl_refresh_resource_centers((uint64_t)p);
         break;
     case O::SaveHasTowns: return EESaveHasTowns((unsigned long)a[0], (unsigned long)a[1]);
-    case O::PlayerShareBonus: EEPlayerShareBonus(a[0] != 0);
-        break;
     case O::TechApplySaved: ((EETechTree*)p)->ApplySavedState(gWorld.mLoadingSavedGame, true);
         break;
     case O::UpgradeUnitType: return ((EEUnitClassUpgrade*)p)->GetUnitClass()->mUnitType;

@@ -175,17 +175,22 @@ enum class EeGameCpp : uint32_t {
   PlColorIsPlayerColor,
   PlIsHuman,
   PlLoadButtons,
-  PlLoadFrom,
   PlNumPending,
   PlRefreshTownGroups,
-  PlSaveTo,
   PlSetPlayerColor,
   PlSetStance,
   PlUnloadClassButtons,
   PlUnloadClassMedia,
   PlUpgradeLoadMedia,
   PlUpgradeUnloadMedia,
-  PlayerShareBonus,
+  PlCivApply,
+  PlEffectMedia,
+  PlNewPatrolGoal,
+  PlHotKeyRemove,
+  PlHotKeyAdd,
+  PlHerdsPush,
+  PlClassName,
+  PlDumpCount,
   RefUnitDereference,
   ReportGameLoaded,
   SaveHasTowns,
@@ -841,8 +846,6 @@ enum class EeGameCpp : uint32_t {
   TlWriteUlong,
   FxGeffParam2,
   PchClassIndex,
-  PphPlayerLoad,
-  PphPlayerSave,
   HdrOptionsLoad,
   HdrOptionsSave,
   HdrMediaLoad,
@@ -2771,12 +2774,45 @@ long ee_gamecpp_persistent_save(void *p, unsigned long major, unsigned long mino
 /// chunks); it is gone after the call.
 void ee_gamecpp_persistent_delete(void *p);
 
-extern int64_t ee_plcpp_host(void *player, int32_t op, EeUnitsPlayerIo *io);
+/// The event list's world, one statement an operation (were EEPlayer.cpp's; the compound ones are
+/// player_events_split.rs').
+///
+/// # Safety
+/// `list` is a live player's event list; `event` a live event where the operation reads one.
+int32_t ee_plcpp_events_host(EeUnitsPlayerEventList *list,
+                             void *_player,
+                             int32_t op,
+                             const EeUnitsPlayerEvent *event);
 
-extern int32_t ee_plcpp_events_host(EeUnitsPlayerEventList *list,
-                                    void *player,
-                                    int32_t op,
-                                    const EeUnitsPlayerEvent *event);
+/// `EEPPlayerEventList::AddPlayerEvent(tile, from, type, player, text, force new)` (`AddEvent`: from -10000, -10000).
+///
+/// # Safety
+/// `list` is the live event list of the live player `player`.
+void ee_gamecpp_player_add_event(void *list,
+                                 void *player,
+                                 long x,
+                                 long y,
+                                 long from_x,
+                                 long from_y,
+                                 long kind,
+                                 long text,
+                                 bool force_new);
+
+/// The player's host (ee_units_player_set_host's; the economy's and the unit bookkeeping's world).
+///
+/// # Safety
+/// `player` is a live player; `io` a live record.
+int64_t ee_plcpp_host(void *player, int32_t op, EeUnitsPlayerIo *io);
+
+/// LoadUnit's and SaveUnit's parts (ee_units player_save.rs load_unit, save_unit; the base player's load
+/// passes it: player_save_members.rs): the file's primitives, the units' making, load, kill and release.
+///
+/// # Safety
+/// `ctx` is a load's or save's context; `io` a live record.
+int32_t EEPlayerUnitOperation(void *ctx,
+                              int32_t op,
+                              uint32_t _index,
+                              EeUnitsPlayerSaveIo *io);
 
 /// EEClient::HandleSlotUpdate: this client booted from the canceled game when the host's slot (0) has become open
 /// (closed), else the slot's line refreshed.
@@ -3895,6 +3931,13 @@ extern int64_t ee_contagion_world(uint32_t op,
                                   uint64_t c,
                                   float x,
                                   void *io);
+
+extern int64_t ee_units_player_body_host(int32_t op,
+                                         void *player,
+                                         uint64_t a,
+                                         int64_t b,
+                                         int64_t c,
+                                         void *swaps);
 
 }  // extern "C"
 

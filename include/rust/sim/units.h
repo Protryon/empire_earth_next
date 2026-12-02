@@ -18877,6 +18877,18 @@ void ee_units_fill_sweep();
 /// Registers the C++ player host (EEPlayer's constructors).
 void ee_units_player_set_host(EeUnitsPlayerFn host);
 
+/// `EEPlayerRefs(player)` for the C++ (ee/EEPlayer.h's inline constructor; player/tech round 13: was EEPlayer.cpp's):
+/// [`refs_of`] of a made player.
+EeUnitsPlayerRefs ee_units_player_refs(const void *player);
+
+/// `EEPlayer::NoticeForeignUnit(unit)`: the player has met another player when it first sees a unit of a non-gaia
+/// player (player/tech round 13: was EEPlayer.cpp's).
+///
+/// # Safety
+/// `player` is a live player; `unit` a live unit with its player.
+void ee_units_player_notice_foreign(void *player,
+                                    void *unit);
+
 /// The improvement decisions on unit type `unit_type` and improvement `improvement`: `what` 0
 /// `GetImprovementLevel`, 1 `CountQueuedImprovements`, 2 `CanImprove`, 3 `CanBuy(reason)`, 4 `IsImprovementMaxed`,
 /// 5 `QueueImprovement(flag front, flag2 paid)`, 6 `RemoveQueuedImprovement(flag)`, 7 `AdvanceImprovement`, 8
@@ -18939,13 +18951,6 @@ uint64_t ee_units_queued_digest(const EeUnitsQueued *queued);
 bool ee_units_player_areas(const EeUnitsPlayerRefs *refs,
                            uint32_t what,
                            void *unit);
-
-extern int64_t ee_units_player_body_host(int32_t op,
-                                         void *player,
-                                         uint64_t a,
-                                         int64_t b,
-                                         int64_t c,
-                                         void *swaps);
 
 /// The player's members (`what`, `EE_UNITS_PLAYER_DO_*`) over the game; `swaps`/`n` `UnitsSwapped`'s pairs
 /// (`EEPUnitSwap`: old, new), `vector` their `std::vector`.

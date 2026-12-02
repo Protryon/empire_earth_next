@@ -145,7 +145,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_CONVERT_FLAG: return sCondFlag;
     case EE_UNITS_UAI_NEW_ATTACK: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewAttackUnit(theUnit, CondSimple(inB), false, false)));
     case EE_UNITS_UAI_SET_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)theUnit, (uint64_t)(uintptr_t)(CondGoal(inB)), inC != 0, (int32_t)0); return 0;
-    case EE_UNITS_UAI_NOTICE_FOREIGN: theUnit->mPlayer->NoticeForeignUnit(CondSimple(inB)); return 0;
+    case EE_UNITS_UAI_NOTICE_FOREIGN: ee_units_player_notice_foreign(theUnit->mPlayer, CondSimple(inB)); return 0;
     case EE_UNITS_UAI_FIND_DROP: return EEObj(EECombatFindDropLocation(theUnit, NULL, sCondPoint));
     case EE_UNITS_UAI_POINT: CondPoint(ioIo, sCondPoint); return 0;
     case EE_UNITS_UAI_CLEAR_POINT: sCondPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
@@ -400,7 +400,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT: return Handle(static_cast<EEAIArea*>(static_cast<EEAIContinent*>(gContinentManager.GetRandomContinent(kContinentCategoryNone, gPhysics->mRandom))));
     case EE_UNITS_GOAL_HOST_X_AREA_RANDOM_POINT: { EeHerdPoint p = ee_cp_area_random_point(ObjectOf<EEAIArea>(inA)); LongPairOut(ioArgs, U2DPoint<long>(p.mX, p.mY)); return 0; }
     case EE_UNITS_GOAL_HOST_X_FIND_NEARBY_TARGET: return Handle(EEFindNearbyTarget(ObjectOf<EEComplexUnit>(inA)));
-    case EE_UNITS_GOAL_HOST_X_NOTICE_FOREIGN_UNIT: ObjectOf<EEComplexUnit>(inA)->mPlayer->NoticeForeignUnit(ObjectOf<EEUnit>(inB)); return 0;
+    case EE_UNITS_GOAL_HOST_X_NOTICE_FOREIGN_UNIT: ee_units_player_notice_foreign(ObjectOf<EEComplexUnit>(inA)->mPlayer, ObjectOf<EEUnit>(inB)); return 0;
     // the unload transport's
     case EE_UNITS_GOAL_HOST_X_IS_TRANSPORT: return EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass()) != NULL;
     case EE_UNITS_GOAL_HOST_X_TRANSPORT_CAN_UNLOAD_AT: return (bool)(ee_units_ucn_can_unload_at((uint64_t)(uintptr_t)(EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())), (uint64_t)(uintptr_t)(ObjectOf<EEComplexUnit>(inA)), (int32_t)((long)ioArgs->i[0]), (int32_t)((long)ioArgs->i[1])));
@@ -448,7 +448,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_SCALED_COST: return (long)ObjectOf<EEComplexUnit>(inA)->GetPlayer()->Dispatch(EE_UNITS_PLAYER_SCALE_COST, NULL, ee_gamecpp_tech_obj_cost(ObjectOf<EETechTreeNode>(inB), (long)(unsigned long)ioArgs->i[0], 0x20, 1.0f), 0);
     case EE_UNITS_GOAL_HOST_X_ADD_RESOURCE: ee_units_player_add_resource(ObjectOf<EEComplexUnit>(inA)->GetPlayer(), (unsigned long)ioArgs->i[0], (long)ioArgs->i[1]); return 0;
     case EE_UNITS_GOAL_HOST_GATE_SIDE_PART: return EEUnitClassOfKind<EE_CLASS_KIND_GATE>(ObjectOf<EEComplexUnit>(inA)->mUnitClass)->IsSidePart(ObjectOf<EEComplexUnit>(inA));
-    case EE_UNITS_GOAL_HOST_X_ADD_EVENT: ObjectOf<EEPlayer>(inA)->mEvents.AddEvent(U2DPoint<long>(ObjectOf<EEUnit>(inB)->mTileX, ObjectOf<EEUnit>(inB)->mTileY), 2, ObjectOf<EEPlayer>(inA), (long)ioArgs->i[0], false); return 0;
+    case EE_UNITS_GOAL_HOST_X_ADD_EVENT: ee_gamecpp_player_add_event(&ObjectOf<EEPlayer>(inA)->mEvents, ObjectOf<EEPlayer>(inA), ObjectOf<EEUnit>(inB)->mTileX, ObjectOf<EEUnit>(inB)->mTileY, -10000, -10000, 2, (long)ioArgs->i[0], false); return 0;
     case EE_UNITS_GOAL_HOST_NEAREST_SITE: return Handle(reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(ee_units_player_body(ObjectOf<EEComplexUnit>(inA)->mPlayer, EE_UNITS_PLAYER_DO_NEAREST_SITE, (uint64_t)(int64_t)(uintptr_t)(void*)ObjectOf<EEComplexUnit>(inA), 0, 0, 0.0f))));
     case EE_UNITS_GOAL_HOST_CAN_PRODUCE: return ee_units_player_can_produce(ObjectOf<EEUnit>(inA)->mPlayer, ObjectOf<EEUnit>(inB)->mUnitClass->GetTechnology(), 0x20, 1, true, 3, NULL);
     case EE_UNITS_GOAL_HOST_CAN_AFFORD_REPAIR: return ee_units_player_econ(EEPlayerRefs(ObjectOf<EEComplexUnit>(inA)->mPlayer), EE_UNITS_ECON_CAN_AFFORD_REPAIR, ObjectOf<EEUnit>(inB), (int64_t)reinterpret_cast<uintptr_t>(ObjectOf<EEComplexUnit>(inA)), (unsigned long)ioArgs->i[0], 0, 0, 0, 0.0f, NULL) != 0;
@@ -799,7 +799,7 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_UPGRADE_CREATION_SOUND: return EEObj(gWorld.mPlayers[inD]->mUnitClassUpgrades[gUnitClassTable[inC]->mUnitType]->mCreationSound);
     case EE_UNITS_UH_PLAY_SOUND: gSoundManager->Play(UhObject<EESoundObject>(inB)->mSampleID, UhObject<EESoundObject>(inB)->mVolume, 0.0f, 1.0f, false, NULL); return 0;
     // EEGroup.cpp's former `ee_units_host_*` exports (units round 20)
-    case EE_UNITS_UH_PLAYER_EVENT: UhObject<EEPlayer>(inB)->mEvents.AddEvent(U2DPoint<long>((long)inC, (long)inD), 2, UhObject<EEPlayer>(inB), (long)(int32_t)inA, false); return 0;
+    case EE_UNITS_UH_PLAYER_EVENT: ee_gamecpp_player_add_event(&UhObject<EEPlayer>(inB)->mEvents, UhObject<EEPlayer>(inB), (long)inC, (long)inD, -10000, -10000, 2, (long)(int32_t)inA, false); return 0;
     default: return 0;
     }
 }

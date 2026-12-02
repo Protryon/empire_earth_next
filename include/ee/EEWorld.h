@@ -102,10 +102,8 @@ public:
     void SetEnvironmentManager(EEEnvironmentManager* inManager); // 0x13c1e3 (+0xb28; 0x1a596d: a new 0x5c-byte one)
     void CreateInfluenceTable(EEMap* inMap);    // 0x13a255: SetInfluenceTable(new EEInfluenceTable(inMap, mNumPlayers))
     // EEWorld.cpp's other members (provisional names)
-    void ApplyShareBonus();                 // 0x138304 (the +0xb20 population bonus of the players)
     void SetMap(EEMap* inMap);              // 0x13a1fb (deletes the old map through its vtable)
     void CreateMiniMap(EEGameState* inState);
-    void RemoveShareBonus();
 
     // +0x0d8 the statistics history (the end-of-game records): Rust's (ee_game gamecpp stats_history.rs)
     EEGameOptions& GetGameOptions() { return this->mGameOptions; }

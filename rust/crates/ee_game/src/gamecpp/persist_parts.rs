@@ -239,7 +239,7 @@ fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong, v: [i64; 2])
         // SAFETY: a live computer player and the open file
         unsafe { ee_sim::cp::player_game::ee_cp_pl_load(pl as u64, major, minor, file.0 as u64) as i64 }
     } else {
-        h(O::PphPlayerLoad, pl, &[v[0], v[1], pa(file.0)])
+        super::player_hosts::player_load(pl, v[0] as u32, v[1] as u32, file.0) as i64
     };
     let cp = if pl != 0 { pobj(pl).mComputerPlayer as P } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
@@ -345,7 +345,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: c_ulong, minor: c_
                 // SAFETY: a live computer player and the open file
                 unsafe { ee_sim::cp::player_game::ee_cp_pl_save(pl as u64, major, minor, file.0 as u64) as i64 }
             } else {
-                h(O::PphPlayerSave, pl, &[major as i64, minor as i64, pa(file.0)])
+                super::player_hosts::player_save(pl, major as u32, minor as u32, file.0) as i64
             };
         }
         let cp = pobj(pl).mComputerPlayer as P;

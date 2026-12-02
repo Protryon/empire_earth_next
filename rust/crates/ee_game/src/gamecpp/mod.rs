@@ -55,6 +55,7 @@ pub mod persist_save;
 pub mod persist_world;
 pub mod persistent;
 pub mod player_alloc;
+pub mod player_hosts;
 pub mod records;
 //
 //
@@ -262,17 +263,23 @@ pub enum EeGameCpp {
     PlColorIsPlayerColor,
     PlIsHuman,
     PlLoadButtons,
-    PlLoadFrom,
     PlNumPending,
     PlRefreshTownGroups,
-    PlSaveTo,
     PlSetPlayerColor,
     PlSetStance,
     PlUnloadClassButtons,
     PlUnloadClassMedia,
     PlUpgradeLoadMedia,
     PlUpgradeUnloadMedia,
-    PlayerShareBonus,
+    // the player's C++ callees (player_hosts.rs; player/tech round 13)
+    PlCivApply,
+    PlEffectMedia,
+    PlNewPatrolGoal,
+    PlHotKeyRemove,
+    PlHotKeyAdd,
+    PlHerdsPush,
+    PlClassName,
+    PlDumpCount,
     RefUnitDereference,
     ReportGameLoaded,
     SaveHasTowns,
@@ -949,8 +956,6 @@ pub enum EeGameCpp {
     //
     // ---- round 9, lane C (EECore9OpC's cases)
     PchClassIndex,
-    PphPlayerLoad,
-    PphPlayerSave,
     HdrOptionsLoad,
     HdrOptionsSave,
     HdrMediaLoad,

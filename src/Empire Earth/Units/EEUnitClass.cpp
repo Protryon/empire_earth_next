@@ -583,7 +583,7 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCP_CONVERSION_COST: return EEGetConversionCost(theOther);
     case EE_UNITS_UCP_CONVERSION_TARGET: return EEObj(static_cast<EEComplexUnit*>(EEAttackUnitCast(theUnit->GetGoal())->GetAttackTarget()));
     case EE_UNITS_UCP_CREATE_INDICATOR: return gWorld.GetEffectManager()->CreateUnitEffect(theOther, EEGraphicEffect::Get(kGraphicEffectPriestConversionIndiator), EEUcObject<EEEffectHandle>((uint64_t)inC), 0, 0, 0);
-    case EE_UNITS_UCP_CONVERSION_EVENT: theOther->mPlayer->mEvents.AddPlayerEvent(EETileLocation(theOther->mTileX, theOther->mTileY), EETileLocation(theUnit->mTileX, theUnit->mTileY), 1, theOther->GetPlayer(), -1, false); return 0;
+    case EE_UNITS_UCP_CONVERSION_EVENT: ee_gamecpp_player_add_event(&theOther->mPlayer->mEvents, theOther->GetPlayer(), theOther->mTileX, theOther->mTileY, theUnit->mTileX, theUnit->mTileY, 1, -1, false); return 0;
     case EE_UNITS_UCP_HAS_ADAPTATION: return gCivPowersManager.HasPower(theUnit->GetPlayer(), kCivPowerAdaptation);
     case EE_UNITS_UCP_CONVERSION: *EEUcObject<EeCombatConversionOut>((uint64_t)inB) = ee_combat_conversion_captured(&(*EEUcObject<EeCombatConversionIn>(inA))); return 0;
     case EE_UNITS_UCP_PROTECTED_OF: return theOther->GetComplexUnit()->IsProtected();
@@ -601,7 +601,7 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UCX_TOTAL_POPULATION: return (long)ee_units_player_econ(EEPlayerRefs(theUnit->mPlayer), EE_UNITS_ECON_TOTAL_POPULATION, NULL, false, false, 0, 0, 0, 0.0f, NULL);
     case EE_UNITS_UCX_UNLOAD_COST: return gFortressUnloadCost;
     case EE_UNITS_UCX_SET_POWER: theUnit->SetPower((long)inB); return 0;
-    case EE_UNITS_UCX_UNLOAD_EVENT: theUnit->mPlayer->mEvents.AddEvent(U2DPoint<long>((long)inB, (long)inC), 2, theUnit->GetPlayer(), 0x274e, false); return 0;
+    case EE_UNITS_UCX_UNLOAD_EVENT: ee_gamecpp_player_add_event(&theUnit->mPlayer->mEvents, theUnit->GetPlayer(), (long)inB, (long)inC, -10000, -10000, 2, 0x274e, false); return 0;
     case EE_UNITS_UCX_DESTINATION: EEUcObject<EEUnitGoal>(inA)->GetDestination(theUnit, *reinterpret_cast<GE3DPoint*>(f)); return 0;
     // the buildings' bodies' (ee_units ucb_release.rs, ucb_gate.rs, ucb_view.rs; EE_UNITS_UCB_*: EEUnitClassBuildings.cpp's host until units round 14)
     case EE_UNITS_UCB_R_VOLCANO_CLASS: return ((*EEUcObject<EECalamityClass*>(inA) = (EECalamityClass*)ee_gamecpp_calamity_class_of(USingleton<EECalamityManager>::GetInstance(), 9)) != NULL);   // uc_rest.rs EruptVolcano
@@ -1051,6 +1051,15 @@ extern "C" uint64_t ee_units_upgrade_call(int32_t inOp, void* inUpgrade, long in
     case 1: theUpgrade->CopyUpgradeLevels(static_cast<EEUnitClassUpgrade*>(inValue));
         return 0;
     case 2: theUpgrade->SetName(*static_cast<const UWideString*>(inValue));
+        return 0;
+    // player/tech round 13 (were EEPlayer.cpp's host cases; gamecpp player_hosts.rs): 3 Load, 4 Save (inValue: the
+    // file, the major and minor versions), 5 new on the class inValue, 6 delete, 7 ChangeLevel(inArg, inValue)
+    case 3: return theUpgrade->Load((unsigned long)static_cast<uint64_t*>(inValue)[1], (unsigned long)static_cast<uint64_t*>(inValue)[2], *reinterpret_cast<FSFile*>(static_cast<uint64_t*>(inValue)[0]));
+    case 4: return theUpgrade->Save((unsigned long)static_cast<uint64_t*>(inValue)[1], (unsigned long)static_cast<uint64_t*>(inValue)[2], *reinterpret_cast<FSFile*>(static_cast<uint64_t*>(inValue)[0]));
+    case 5: return (uint64_t)(uintptr_t)new EEUnitClassUpgrade(static_cast<EEUnitClass*>(inValue));
+    case 6: delete theUpgrade;
+        return 0;
+    case 7: theUpgrade->ChangeLevel(inArg, (long)(intptr_t)inValue);
         return 0;
     }
     return 0;

@@ -176,8 +176,6 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::SetLastChecksum: PH->mLastOutOfSynchChecksum = (unsigned long)a[0];
         break;
     case O::ThreadPost: return PH->mThread != NULL ? PH->mThread->Post((unsigned long)a[0], NULL, NULL, true) : 0;
-    case O::PlayerUpdate: PL->UpdatePlayer();
-        break;
     case O::FixupRun: (*(std::function<void()>*)p)();
         break;
     case O::FixupDelete: delete (std::function<void()>*)p;

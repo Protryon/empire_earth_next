@@ -14,16 +14,16 @@
 #include "ee/EEResourceType.h"
 #include "rust/sim/records.h"
 class FSFile;
-bool EESaveIsPrimitive(int32_t inOp);   // EEPlayer.cpp
 
 class EEPlayer;
-// the Rust player's view of a player (ee_units player.rs; EEPlayer.cpp), and its unit bookkeeping and wonders
+// the Rust player's view of a player (ee_units player.rs ee_units_player_refs), and its unit bookkeeping and wonders
 // (ee_units player_units.rs ee_units_player_units)
 struct EEPlayerRefs : EeUnitsPlayerRefs {
-    EEPlayerRefs(const EEPlayer* inPlayer);
+    EEPlayerRefs(const EEPlayer* inPlayer) : EeUnitsPlayerRefs(ee_units_player_refs(inPlayer)) {}
     operator const EeUnitsPlayerRefs*() const { return this; }
 };
-long EEPlayerUnits(const EEPlayer* inPlayer, uint32_t inWhat, void* inUnit = NULL, bool inFlag = false, bool inFlag2 = false);
+inline long EEPlayerUnits(const EEPlayer* inPlayer, uint32_t inWhat, void* inUnit = NULL, bool inFlag = false, bool inFlag2 = false)
+{ return ee_units_player_units(EEPlayerRefs(inPlayer), inWhat, inUnit, inFlag, inFlag2); }
 
 class EEComplexUnit;
 class EEAIArea;                             // ee/EEAIArea.h (GetNearestArea)
@@ -31,7 +31,6 @@ class EEFormation;
 class GERectangle;
 class EEUnitGoal;
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
-class SESMInstanceNode;                     // lle/SESMInstanceNode.h (EEPPlayerEventList::mSound)
 class EESoundObject;
 class EEUnit;
 class NEMessage;
@@ -52,21 +51,6 @@ class EEUnitSet;                            // ee/EEUnitSetManager.h (mHealedUni
 class EEButtonObject;
 class EEMap;
 class UIHotKey;
-
-// A player's event list (RTTI EEPPlayerEventList, vtable 0x442b54): the alerts at a map location (1 under attack, 2 a
-// garrison's message, 3 a flare).
-// port (the player lane, round 1): the events (EEPPlayerEvent's members) and every decision on them are a Rust object
-// (mList: ee_units player_events.rs); the C++ answers the world's parts (Host). Round 7: the members (the events, the
-// alert playing and the one just played, the five alert sounds) are the Rust record EeUnitsPlayerEventList; no vtable
-// (the list is a member of EEPlayer, never deleted through a base)
-class EEPPlayerEventList : public EeUnitsPlayerEventList {
-public:
-    EEPPlayerEventList() = delete;   // (made and freed with the player: gamecpp player_alloc.rs)
-    // an event at inTile (EEMSendFlare: (tile, 3, the sender, -1, true)); AddPlayerEvent's with inFrom, the location
-    // whose sight an attack shares (EEUCBasicPriest::UpdateConversion: the conversion, type 1)
-    void AddEvent(const U2DPoint<long>& inTile, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
-    void AddPlayerEvent(const U2DPoint<long>& inTile, const U2DPoint<long>& inFrom, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
-};
 
 // The unit groups (port, the groups lane round 1): Rust objects (ee_units group_obj.rs; were EEGroup.cpp,
 // EESavedGroup.cpp, EESelectedGroup.cpp, EEActiveGroup.cpp 0x1ebc47..0x20a3c0). EEGroup and its kinds (RTTI EEGroup >
@@ -205,7 +189,7 @@ public:
     void Reset(long inSeries, long inAmount) { this->Record(1, inSeries, inAmount); }
     void Lower(long inSeries, long inAmount) { this->Record(2, inSeries, inAmount); }
     void Set(long inIndex, long inValue) { this->Record(0, inIndex, inValue); }
-    void Record(uint32_t inOp, long inSeries, long inValue);   // Set's gate and the game time, then Rust's op
+    void Record(uint32_t inOp, long inSeries, long inValue) { ee_units_stats_record(this, inOp, inSeries, inValue); }   // (player_stats.rs)
 };
 
 // port (R5b.4): the saved numbers (mScenarioVariables, mEnemies, mTributes, mResourceCaps, mPopLimit, ... the 24
@@ -232,8 +216,6 @@ public:
     // overrode are a match on it (ee_sim units player_kind.rs), which their callers call
     EEPlayer() = delete;
     ~EEPlayer() = delete;
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x18 0x165cfa
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x24 0x169c46
     void AddPendingUnits(bool inKeepID, bool inReleasePending);  // +0x04 0x16275a (mPendingGroups into mRunningGroups, then RTSPlayer's)
     bool IsActive() { return !this->mObserverMode || this->mGameResult != 0; }                // +0x14 0x164e0c (!mObserverMode || mGameResult)
     // +0x28 0x162ba8: a unit joins the player (RTSPlayer's add plus the counts, tech nodes and statistics)
@@ -249,7 +231,6 @@ public:
     // GetHeroCount, ScaleCost, GetPopulationLimit, CanAfford: EEComputerPlayer's for a computer player, else (or
     // with inBase: the qualified EEPlayer:: calls) EEPlayer's own (ee_units player_econ.rs ee_units_player_virtual)
     int64_t Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t inB, bool inBase = false);
-    void UpdatePlayer();            // +0x94
 
     // 0x16ae11: with inUnit and inFlag set, calls slot 0x24 of +0x9ac; the hot-key events call it with (0, true)
     // (provisional name)
@@ -271,7 +252,6 @@ public:
         this->mTributes[inDirection * 5 + inResource - 2] += inAmount;
         this->mSavedGroups.Reset((inDirection != 0) + 0x11, inAmount);
     }
-    void NoticeForeignUnit(EEUnit* inUnit);  // 0x16442b (mCombatState = 1 for a unit of a player other than 0)
     // per unit class (mUnitClassUpgrades[inUnitClass] when inUnitClass < EEUnitClassCount(); provisional names)
     EEUnitClassUpgrade* GetUpgrade(long inUnitClass) { return this->mUnitClassUpgrades[inUnitClass]; }  // inline COMDAT 0x1bcae9
 
@@ -319,7 +299,10 @@ public:
     // mGroupLists: the record EeUnitsPlayerObjects
     // +0x884 mUnitClassUpgrades (resized to EEUnitClassCount() by Reset: one per unit class; the forwarders 0x163db9..
     // index it): the record EeUnitsPlayerObjects (a Rust array and its count)
-    EEPPlayerEventList mEvents;             // +0x918 (RTTI EEPPlayerEventList, ctor 0x16e5b9; provisional name)
+    // +0x918: the event list (RTTI EEPPlayerEventList, vtable 0x442b54, ctor 0x16e5b9): the alerts at a map location
+    // (1 under attack, 2 a garrison's message, 3 a flare), a Rust record (ee_units player_events.rs; its world and
+    // AddPlayerEvent: gamecpp player_hosts.rs)
+    EeUnitsPlayerEventList mEvents;
     // +0x954 mGroups[20] (the hot-key groups) .. +0x9d4 mSelectedViewedUnit: the record EeUnitsPlayerObjects (+0x9b4,
     // the third selected group, made and never used, is gone)
     EESelectedGroup* GetSelectedGroup() const { return this->mSelectedGroup; }
@@ -328,8 +311,4 @@ public:
 };
 typedef EEPlayer RTSPlayer;
 
-// EEWorld::ApplyShareBonus (false) and RemoveShareBonus (true): the share bonus of every player by its wonder powers and
-// stances (ee_units player_units.rs; EEPlayer.cpp). The player lane, round 2: EEPlayer's mWonderTypeCounts and
-// mWonderPowers are its Rust wonder state (mWonderState)
-void EEPlayerShareBonus(bool inRemove);
 #endif
