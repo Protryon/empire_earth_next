@@ -420,16 +420,11 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoLinePointSet: RO_LINE->mPoints[a[0]] = std::pair<GE3DPoint, float>(*(const GE3DPoint*)a[1], f[0]);
         break;
     // the units, classes, players, tiles and graphic objects
-    case O::RoUnitTint: *(GEColor*)a[0] = RO_CX->mColor;
-        break;
     case O::RoUnitSidePart: return EEUnitClassOfKind<EE_CLASS_KIND_GATE>(RO_CX->mUnitClass)->IsSidePart(RO_CX);
     case O::RoTurretPartCount: return (int64_t)RO_CX->GetModel()->mTurretParts.size();
-    case O::RoUnitAreaEffectCount: return (int64_t)RO_CX->mAffectingAreaEffects.mCount;
     case O::RoUnitAreaEffectKind: return RO_CX->mAffectingAreaEffects.mItems[a[0]]->mTemplate->mKind;
     case O::RoUnitAreaEffectStrength: return (long)ee_screens_ae_strength((uintptr_t)RO_CX->mAffectingAreaEffects.mItems[a[0]]);
     case O::RoComplexInView: return RO_UN->mComplexUnit->mPhysicalModel.Intersects(gViewport, gOrthographicView);
-    case O::RoComplexLocation: return RO_P64(&((EEComplexUnit*)p)->mPhysicalModel.GetLocation());
-    case O::RoWorldUnit: return RO_P64(static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)a[0])));
     case O::RoFindWaypoint: return ee_units_waypoints_at_tile((uint64_t)(uintptr_t)((EEComplexUnit*)p), (long)a[0], (long)a[1], reinterpret_cast<const EeUnitsWaypoint**>(&(*(const EEComplexUnitWaypoint**)a[2])));
     case O::RoWaypointLocation: *(GE3DPoint*)a[0] = ((const EEComplexUnitWaypoint*)p)->mLocation;
         break;
@@ -507,7 +502,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // RFIL's world key (TEST ONLY)
     case O::RoCxCommandType: return ((EEComplexUnit*)p)->mCommand != NULL ? ((EEComplexUnit*)p)->mCommand->mType : 0;
     // round 11, lane A: the raster table and the opacity host (gamecpp ro_raster.rs)
-    case O::RrOpacityOwn: return ee_units_ck_body(EE_UNITS_CK_DO_TRANSLUCENT, (uint64_t)(uintptr_t)(EEComplexUnit*)p, (uint64_t)a[1], a[0] != 0, 0) != 0;
     case O::RrModelCenter: *(GE3DPoint*)a[1] = RO_UN->GetModel()->mModels[a[0]]->GetCenterPoint();
         break;
     // round 11, lane A: EEOrbital::Init (gamecpp ro_misc.rs)
@@ -978,13 +972,10 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxSoundObjectLoad: ((EESoundObject*)p)->LoadMedia();
         break;
     // the units, their classes, players and goals
-    case O::FxCxGetClass: return P64(FXCX->GetClass());
     case O::FxGatePart: return P64((EEComplexUnit*)(uintptr_t)ee_units_ucn_gate_part(EEUnitClass::H((EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)p))), EEUnitClass::H(((EEComplexUnit*)a[0])), ((long)a[1])));
     case O::FxCxIsSidePart: return FXCX->GetClass()->IsSidePart(FXCX);
     case O::FxDoppelgangerGet: return P64(gDoppelgangerManager.GetDoppelganger(static_cast<EETile*>(((EEUnit*)a[0])->mTile), (EEUnit*)a[0], (unsigned long)a[1]));
     case O::FxHasDoppelganger: return gDoppelgangerManager.HasDoppelganger((EEMapTile*)p, (EEUnit*)a[0], gWorld.mCurrentPlayer);
-    case O::FxUnitOpacity: ee_units_ck_body(EE_UNITS_CK_DO_TRANSLUCENT, (uint64_t)(uintptr_t)FXCX, (uint64_t)a[0], 0, 0);
-        break;
     case O::FxQueueGoalCount: return (int64_t)FXCX->mGoalQueues[a[0]].mGoals.size();
     case O::FxQueueGoalAt: return P64(FXCX->mGoalQueues[a[0]].mGoals[a[1]]);
     case O::FxQueueGoalGetAt: return P64(FXCX->mGoalQueues[a[0]].GetGoalAt((unsigned long)a[1]));
@@ -999,9 +990,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxGoalAttackTarget: return P64(((EEUGRust*)p)->GetAttackTarget());
     case O::FxCxFnE123D: FXCX->FnE123D();
         break;
-    case O::FxCxGetAnimation: return FXCX->GetAnimation();
-    case O::FxCxIsCloaked: return FXCX->GetIsCloaked();
-    case O::FxUnMaxHitPoints: return FXUN->GetStats()->GetMaxHitPoints();
     case O::FxTileVisibleTo: return ((EEMapTile*)p)->IsVisibleTo((EEPlayer*)a[0]);
     case O::FxTileSeenBy: return ((EEMapTile*)p)->IsSeenBy((EEPlayer*)a[0]);
     case O::FxPlIsAlly: return ((EEPlayer*)p)->IsAlly((EEPlayer*)a[0]);
@@ -1090,14 +1078,10 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwMediaLoad: return (int32_t)((EEGraphicObject*)p)->LoadMedia();
     case O::FwMediaUnload: ((EEGraphicObject*)p)->UnloadMedia();
         break;
-    case O::FwUnitDamaged: ee_units_st_unit_damaged(EEUnitClass::H((((EEUnit*)p)->mUnitClass)), EEUnitClass::H((((EEUnit*)p)->mComplexUnit)));
-        break;
     case O::FwMapEffectRegions: return P64(((EEMap*)p)->mEffectRegions);
     case O::FwViewport: return P64(&gViewport);
     // the answers of the 3D and 2D kinds
     case O::FwDoppelgangerAny: return gDoppelgangerManager.HasDoppelganger(static_cast<EETile*>(((EEUnit*)p)->mTile), (EEUnit*)p) == true;
-    case O::FwCxSetScaledModel: ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_SCALED_MODEL, ((EEComplexUnit*)p), (GEModel*)a[0], 0, 0, 0.0f, 0.0f, 0.0f);
-        break;
     case O::FwTileBlocked: return gWorld.IsTileBlocked((int32_t)a[0], (int32_t)a[1]);
     case O::FwAreaEffect: return gAEManager.HasEffect((int32_t)a[0], f[0], f[1], (uint32_t)a[1], false, &((EEComplexUnit*)p)->mAreaEffects);
     case O::FwGlowRows: return (uint32_t)gWorld.GetMap()->mTerrainMesh.GetNumVisibleTileRows();
@@ -1125,10 +1109,7 @@ double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     typedef EeGameCpp O;
     switch (inOp) {
     // round 11, lane A (gamecpp fx_world.rs)
-    case O::FwTickSeconds: return gPhysics->GetTickSeconds();
-    case O::FwTickTime: return gPhysics->GetTickTime();
     case O::FwWorldSpeed: return gWorld.GetGameSpeed();
-    case O::FwGameClock: return gPhysics->GetGameClock();
     case O::FwMeshGetZ: return ((EEMap*)p)->mTerrainMesh.GetZ((int32_t)a[0], (int32_t)a[1]);
     case O::MpViewHalfWidth: return gViewport.GetHalfWidth();
     case O::MpViewXCenter: return gViewport.GetXCenter();

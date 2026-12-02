@@ -193,6 +193,11 @@ mod imp {
         manager_call(globals::get!(gUIManager) as ee_ui::direct::Cpp, call, a, 0, 0)
     }
 
+    extern "C" {
+        fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
+        fn ee_units_cu_tiny(what: i32, unit: *mut c_void, a: *const c_void, b: i64, c: i64, x: f32, y: f32, z: f32) -> i64;
+    }
+
     /// `gCollisionSphereMode`.
     fn collision_sphere_mode() -> c_long {
         globals::get!(gCollisionSphereMode)
@@ -706,6 +711,49 @@ mod imp {
                     0
                 }
                 O::RoGhostClass => rec::ghost(p).mUnitClass as i64,
+                // ---- the complex units' members and bodies
+                O::RoUnitTint => {
+                    *(a[0] as usize as *mut GeColor) = *(std::ptr::addr_of!(rec::cx(complex(p)).mColor) as *const GeColor);
+                    0
+                }
+                O::RoUnitAreaEffectCount => rec::cx(complex(p)).mAffectingAreaEffects.mCount as i64,
+                O::RoComplexLocation => (p + ee_sim::world::layout::layout().complex_location as usize) as i64,
+                O::RoWorldUnit => map::world_unit(a[0] as c_ulong as i64) as i64,
+                O::FxCxGetClass => rec::un(p).mUnitClass as i64,
+                O::FxCxGetAnimation => rec::cx(p).mAnimation as c_ulong as i64,
+                O::FxCxIsCloaked => {
+                    let c = rec::cx(p);
+                    (c.mIsCloakable && c.mIsCloaked) as i64
+                }
+                O::FxUnitOpacity => {
+                    ee_units_ck_body(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_TRANSLUCENT, p as u64, a[0] as u64, 0, 0);
+                    0
+                }
+                O::RrOpacityOwn => (ee_units_ck_body(
+                    ee_sim::units::uu_cloak::EE_UNITS_CK_DO_TRANSLUCENT,
+                    p as u64,
+                    a[1] as u64,
+                    (a[0] != 0) as i64,
+                    0,
+                ) != 0) as i64,
+                O::FwUnitDamaged => {
+                    ee_sim::units::cls_status_host::ee_units_st_unit_damaged(rec::un(p).mUnitClass as u64, complex(p) as u64);
+                    0
+                }
+                O::FwCxSetScaledModel => {
+                    ee_units_cu_tiny(
+                        ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_SET_SCALED_MODEL,
+                        p as *mut c_void,
+                        a[0] as usize as *const c_void,
+                        0,
+                        0,
+                        0.0,
+                        0.0,
+                        0.0,
+                    );
+                    0
+                }
+                O::FxUnMaxHitPoints => rec::stats(rec::un(p).mStats as P).mMaxHitPoints as i64,
                 _ => return None,
             }
         })
@@ -721,6 +769,9 @@ mod imp {
             O::FxGeffParam2 => GraphicEffect(p).fields().mParam2 as f64,
             O::RoUnitPhysicalScale => physical_scale(complex(p)) as f64,
             O::RrPhysicalScale => physical_scale(p) as f64,
+            O::FwTickSeconds => rec::g_physics_saved().mTickSeconds as f64,
+            O::FwTickTime => rec::g_physics_saved().mTickTime as f64,
+            O::FwGameClock => rec::g_physics_saved().mGameClock as f64,
             O::RuTextHeight => {
                 // SAFETY: a live text's extent (GERectangle::GetHeight: bottom - top)
                 let e = unsafe { &*ee_ge_text_extent_of(obj(p)) };
