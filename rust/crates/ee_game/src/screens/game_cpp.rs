@@ -237,6 +237,8 @@ use crate::screens::cu_direct;
 #[cfg(not(test))]
 use crate::screens::input_direct;
 #[cfg(not(test))]
+use crate::screens::lobby_form;
+#[cfg(not(test))]
 use crate::screens::mm_direct;
 #[cfg(not(test))]
 use crate::screens::uit_globals;
@@ -1969,7 +1971,7 @@ shims! {
     fn rc_le_disconnect() = es_direct::rc_le_disconnect;
     fn rc_le_save_last_options() = crate::gamecpp::preferences::set_last_lobby_options;
     fn rc_le_start_ping() = es_direct::rc_le_start_ping;
-    fn rc_le_rule(which: u32, arg: u32) -> u32 = ee_screenscpp_rc_le_rule;
+    fn rc_le_rule(which: u32, arg: u32) -> u32 = lobby_form::le_rule;
     fn rc_go_request_pause() = es_direct::rc_go_request_pause;
     fn rc_go_exit() = cpp_direct::rc_go_exit;
     // EEUIFMainGame.cpp's host whole (main_form_calls.rs)

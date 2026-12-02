@@ -125,11 +125,6 @@ extern float gCameraMaxZoom;   // port: EECameraControl.cpp (the farther zoom-ou
 // constructed here, where its definition was
 EE_CONSTRUCT_GLOBAL(UString, gMultiplayerString, (""));
 
-// (EEScreenEvent::ProcessEvent, EECreateScreenEvent, the event group's ee_screenscpp_event and the grab scroll's
-// events: UI Events/EEScreenEvent.cpp)
-
-// ---- the load and save screens' (save_load.rs): the questions' callbacks get the list or the pending save object
-
 // ---- the campaign scenario select and scenario intro forms' (scenario_screens.rs)
 
 // the intro's scenario file (GetScenario's, for Start's load or game)
@@ -146,14 +141,11 @@ struct EEScreensMedia {
 
 // ---- the lobby's and its load screens' (lobby_form.rs)
 
-#define GOPT(inOptions) reinterpret_cast<EEGameOptions*>(inOptions)
-
-// a value of the rules' tables the lobby lists (EE_SCREENS_LE_RULE_*)
-static uint32_t EEScreensLobbyRule(uint32_t inWhich, uint32_t inArg)
+// a value of the rules' tables the lobby lists (EE_SCREENS_LE_RULE_*; the epochs' and engines' are Rust's, screens_calls.rs)
+extern "C" uint32_t ee_screenscpp_rc_le_rule(uint32_t inWhich, uint32_t inArg)
 {
     const EEGameOptionRules& theRules = EEGetRules().mGameOptions;   // gameoptions.yaml
     switch (inWhich) {
-    case EE_SCREENS_LE_RULE_EPOCHS: return (uint32_t)(long)ee_tech_epoch_count();
     case EE_SCREENS_LE_RULE_UNIT_MINIMUM: return (uint32_t)EERuleLong(theRules.mUnitLimitMinimum);
     case EE_SCREENS_LE_RULE_UNIT_MAXIMUM: return (uint32_t)EERuleLong(theRules.mUnitLimitMaximum);
     case EE_SCREENS_LE_RULE_UNIT_STEP: return (uint32_t)theRules.mUnitLimitStep;
@@ -170,17 +162,14 @@ static uint32_t EEScreensLobbyRule(uint32_t inWhich, uint32_t inArg)
     case EE_SCREENS_LE_RULE_RESOURCE_LEVELS: return (uint32_t)EEGetNumberOfResourceLevels();
     case EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME: return (uint32_t)EEGetResourceLevel((long)inArg)->GetNameID();
     case EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME: return inArg < EEStartingResources::sTable.size() ? (uint32_t)EEStartingResources::Get(inArg)->mNameID : 0;
-    case EE_SCREENS_LE_RULE_EPOCH_TITLE: return (uint32_t)(long)ee_tech_epoch_title_id((int32_t)((long)(int32_t)inArg));
     case EE_SCREENS_LE_RULE_GENERATORS: return (uint32_t)EERMGetNumberOfGenerators();
-    case EE_SCREENS_LE_RULE_ENGINES: return (uint32_t)(unsigned long)ee_cp_engine_choice_count();
     case EE_SCREENS_LE_RULE_DEFAULT_COLOUR: return inArg < 16 ? (uint32_t)gDefaultPlayerColors[inArg] : 0;
     case EE_SCREENS_LE_RULE_STARTING_CITIZENS: return gWorldTable.GetLongValue(kWorldStartingCitizensDefault);
     }
     return 0;
 }
 
-// The screens' events for ee_screens toolkit.rs (its event group): a new event of the code, an event's Dereference
-// (its Reference is EEUserInterface.cpp's ee_screenscpp_event_reference)
+// The screens' events for ee_screens toolkit.rs (its event group): a new event of the code
 extern "C" void* ee_screenscpp_event_new(uint32_t inCode) { return EECreateScreenEvent(inCode); }
 
 // ---- the hot keys' (hot_keys.rs): inForm is the main game form
@@ -432,16 +421,11 @@ extern "C" void ee_screenscpp_rc_external_lobby() { EEStartExternalLobby(); }
 extern "C" void ee_screenscpp_rc_start_editor(uintptr_t inManager)
 { static_cast<EEUIManager*>(reinterpret_cast<UIManager*>(inManager))->StartScenarioEditor(); }
 extern "C" void ee_screenscpp_rc_si_post_load() { gUserInterface->PostLoadSavedGame(EEScreensScenario()); }
-extern "C" uint32_t ee_screenscpp_rc_le_rule(uint32_t inWhich, uint32_t inArg)
-{ return EEScreensLobbyRule(inWhich, inArg); }
 
 // TEST ONLY: the world lock, for the SGVW trace's note of the reading thread's holds (ee_game screens/sgvw.rs)
 extern "C" const void* ee_screenscpp_sgvw_world_lock() { return gWorld.mLock; }
-#undef GOPT
-#undef GOP
 #undef DSUC
 #undef CEC
-#undef PGR
 #undef MGF
 
 // ==== EEUIEScenarioIntroEvents.cpp ==================================================================================
