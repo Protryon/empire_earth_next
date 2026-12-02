@@ -391,7 +391,7 @@ impl EeCampaignProgress {
             self.count = 0;
         }
         h(O::ArchiveDelete, archive, &[]);
-        h(O::PathDereference, path, &[]);
+        crate::screens::obj_direct::ref_release(path);
         result
     }
 
@@ -401,7 +401,7 @@ impl EeCampaignProgress {
         let path = h(O::PathNew, 0, &[]) as P;
         let campaign_c = C::new(campaign);
         if h(O::BuiltInCampaign, 0, &[campaign_c.a()]) as c_ulong != 0 {
-            h(O::PathDereference, path, &[]);
+            crate::screens::obj_direct::ref_release(path);
             return ERROR_OK;
         }
         let mut extracted = false;
@@ -472,7 +472,7 @@ impl EeCampaignProgress {
             }
         }
         // the search path is released on every path (it was released only when a civilization was extracted)
-        h(O::PathDereference, path, &[]);
+        crate::screens::obj_direct::ref_release(path);
         result
     }
 
@@ -545,7 +545,7 @@ impl EeCampaignProgress {
                     h(O::SpecDelete, found, &[]);
                 }
             }
-            h(O::PathDereference, path, &[]);
+            crate::screens::obj_direct::ref_release(path);
             h(O::ArchiveClose, archive, &[]);
             h(O::ArchiveDelete, archive, &[]);
             h(O::NamesDelete, names, &[]);

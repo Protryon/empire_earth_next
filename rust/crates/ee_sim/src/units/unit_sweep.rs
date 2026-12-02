@@ -117,6 +117,13 @@ static POINT: Mutex<[f32; 4]> = Mutex::new([0.0; 4]);
 
 impl SweepHost for Game {
     fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
+        #[cfg(not(test))]
+        if op == EE_UNITS_SWEEP_OP_FORMATION_DEREFERENCE {
+            // the formation's release (UReferenceCounter's: Rust's)
+            // SAFETY: a live formation the sweep holds a reference to
+            unsafe { ee_base::util::refcount::release(a as usize as *mut core::ffi::c_void) };
+            return 0;
+        }
         let mut p = point();
         // SAFETY: the host's contract: live objects of the world, the point four floats
         let r = unsafe { ee_units_sweep_host(op, a, b, c, d, p.as_mut_ptr()) };

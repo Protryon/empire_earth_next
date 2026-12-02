@@ -52,7 +52,6 @@ extern "C" int64_t ee_units_sweep_host(int32_t inOp, uint64_t inA, uint64_t inB,
     case EE_UNITS_SWEEP_OP_ADD_MEMBER: ee_units_group_do(Of<EEActiveGroup>(inA), true ? 13 : 14, Of<EEComplexUnit>(inB)); return 0;
     case EE_UNITS_SWEEP_OP_FORMATION_CREATE: return (int64_t)(uintptr_t)EEFormation::Create((long)inA);
     case EE_UNITS_SWEEP_OP_SET_FORMATION: ee_units_group_set_formation(static_cast<EEGroup*>(Of<EEActiveGroup>(inA)), Of<EEFormation>(inB)); return 0;
-    case EE_UNITS_SWEEP_OP_FORMATION_DEREFERENCE: Of<EEFormation>(inA)->Dereference(); return 0;
     case EE_UNITS_SWEEP_OP_GROUP_SET_GOAL: ee_units_group_set_goal(Of<EEActiveGroup>(inA), Of<EEUnitGoal>(inB), inC != 0); return 0;
     case EE_UNITS_SWEEP_OP_ADD_PENDING_GROUP: ee_units_player_groups_push(Of<EEActiveGroup>(inA)->GetPlayer()->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING, Of<EEActiveGroup>(inA)); return 0;
     case EE_UNITS_SWEEP_OP_PLAN: ee_units_ag_plan((uint64_t)(uintptr_t)Of<EEActiveGroup>(inA)); return 0;

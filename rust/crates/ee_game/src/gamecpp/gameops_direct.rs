@@ -361,11 +361,43 @@ mod imp {
         }
     }
 
+    /// `gDataPath` (`civ`: `gCivilizationDataPath`).
+    fn data_path(civ: bool) -> usize {
+        if civ {
+            crate::gamecpp::globals::get!(gCivilizationDataPath) as usize
+        } else {
+            crate::gamecpp::globals::get!(gDataPath) as usize
+        }
+    }
+
     pub(super) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
         let cx = || rec::cx(p);
         // SAFETY (every unsafe block): the C++ case's call, over the live objects the caller passed
         Some(unsafe {
             match op {
+                // ---- the counted objects (UReferenceCounter's Reference/Dereference: Rust's, LLE/UI round 12)
+                O::EntryDereferenceEvent
+                | O::EntryDereferenceAction
+                | O::FontDereference
+                | O::RoBitmapDereference
+                | O::FxSurfaceDereference
+                | O::FwGeffDeref => {
+                    ee_render::ge::cppobj::release(p as usize);
+                    0
+                }
+                // a texture's and a model's own Dereference (their managers' counts)
+                O::DtTexDereference => {
+                    ee_render::ge::texobj_tex::ee_ge_tex_dereference(ee_render::ge::cppobj::counted(p as usize));
+                    0
+                }
+                O::FwModelDeref => {
+                    ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(p as usize));
+                    0
+                }
+                O::DataPathDereference | O::CivPathDereference => {
+                    ee_render::ge::cppobj::release(data_path(op == O::CivPathDereference));
+                    0
+                }
                 // ---- the units
                 O::UnGetComplex => rec::un(p).mComplexUnit as i64,
                 O::UnPlayer => rec::rts(p).mPlayer as i64,

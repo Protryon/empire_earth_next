@@ -101,8 +101,6 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
     case O::SetFormManager: ((UIForm*)p)->SetFormManager((UIFormManager*)a[0]);
         break;
     case O::NewFormManager: return (int64_t)(intptr_t)static_cast<UIFormManager*>(new EECampaignFormManager);
-    case O::PathDereference: ((FSPath*)p)->Dereference();
-        break;
     case O::PathAddDirectory: ((FSPath*)p)->AddDirectory(*(FSFileSpec*)a[0], true);
         break;
     case O::PathFindFile: return ((FSPath*)p)->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);

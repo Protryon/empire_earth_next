@@ -155,6 +155,16 @@ unsafe fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 
             crate::screens::ctl_slots::shell_base(ctl, op - EE_SCREENS_SH_BASE, a, b, f)
         } else if op == crate::screens::shells_unit::EE_SCREENS_SH_SELF {
             crate::screens::ctl_slots::shell_self(ctl, a as u32)
+        } else if matches!(
+            op,
+            crate::screens::shells_files::EE_SCREENS_SH_FILE_PATH_RELEASE
+                | crate::screens::shells_editor::EE_SCREENS_SH_BITMAP_RELEASE
+                | crate::screens::shells_paint::EE_SCREENS_SH_ACTION_RELEASE
+                | crate::screens::shells_seditor::EE_SCREENS_SH_SE_ACTION_RELEASE
+        ) {
+            // a path's, a bitmap's or an action's release (UReferenceCounter's: Rust's)
+            crate::screens::obj_direct::ref_release(a as usize);
+            0
         } else {
             sys::ee_screenscpp_shell(ctl, op, a, b, f.as_mut_ptr())
         }

@@ -393,8 +393,6 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
     case O::TurretModel: return (int64_t)(intptr_t)((EEGraphicObject*)p)->mTurretParts[(size_t)a[0]]->mModel;
     case O::EffectSetLinked: *(a[0] == 0 ? &GFX(p)->mLinkedEffect1 : a[0] == 1 ? &GFX(p)->mLinkedEffect2 : &GFX(p)->mLinkedEffect3) = GFX(a[1]);
         break;
-    case O::EffectDereference: GFX(p)->Dereference();
-        break;
     case O::EffectGraphic: return (int64_t)(intptr_t)static_cast<EEMedia*>(GFX(p)->mGraphicObject);
     case O::PhysicsRandom: return gPhysics->GetRandom((long)a[0], (long)a[1]);
     case O::SoundCount: return (int64_t)gSoundObjects.size();
@@ -426,10 +424,6 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
     case O::EpochCount: return (int64_t)EEGetRules().mEpochs.size();
     case O::EpochMusicLen: return (int64_t)EEGetRules().mEpochs[(size_t)a[0]].mMusic.size();
     case O::EpochMusicAt: return EEGetRules().mEpochs[(size_t)a[0]].mMusic[(size_t)a[1]];
-    case O::SongReference: ((EEMusicObject*)p)->Reference();
-        break;
-    case O::SongDereference: ((EEMusicObject*)p)->Dereference();
-        break;
     // the tables' loads and the media uses
     case O::FileOpenRead: return ((FSFile*)p)->Open(kFileAccessRead);
     case O::FileClose: return ((FSFile*)p)->Close();

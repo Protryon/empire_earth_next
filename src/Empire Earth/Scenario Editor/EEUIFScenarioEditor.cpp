@@ -154,7 +154,6 @@ int32_t EESEInstructionsHost::Statement(uint32_t inOp, void* const* p, int32_t* 
     case EE_SCREENS_SEINX_ADD_DIRECTORY: static_cast<FSPath*>(p[0])->AddDirectory(sSeinDirectories[i[0]], true); return 0;
     case EE_SCREENS_SEINX_IS_DIRECTORY: return sSeinDirectories[i[0]].IsDirectory();
     case EE_SCREENS_SEINX_CREATE_DIRECTORY: ESVERIFY_AT(sSeinDirectories[i[0]].CreateDirectory() == keseOK, 536 + 3 * i[0]); return 0;
-    case EE_SCREENS_SEINX_PATH_RELEASE: static_cast<FSPath*>(p[0])->Dereference(); return 0;
     case EE_SCREENS_SEINX_NEW_FILE_COMBO:
         *theOut = EEUIShellNewFileCombo(static_cast<FSPath*>(p[0]), SeinPattern(i[0]), kSeinFileIDs[i[0]], gSeplScreenFont,
                                         GE2DPoint(f[0], f[1]), 150, static_cast<UIForm*>(p[1]), (unsigned long)i[1]);
@@ -167,7 +166,6 @@ int32_t EESEInstructionsHost::Statement(uint32_t inOp, void* const* p, int32_t* 
     case EE_SCREENS_SEINX_NEW_IMPORT: *theOut = static_cast<UIEvent*>(EESEENew(EE_SCREENS_SEE_TEXT_IMPORT)); return 0;
     case EE_SCREENS_SEINX_NEW_EXPORT: *theOut = static_cast<UIEvent*>(EESEENew(EE_SCREENS_SEE_TEXT_EXPORT)); return 0;
     case EE_SCREENS_SEINX_SET_BUTTON_UP: static_cast<UIControl*>(p[0])->SetTriggerEvent(kControlTriggerButtonUp, static_cast<UIEvent*>(p[1])); return 0;
-    case EE_SCREENS_SEINX_EVENT_RELEASE: static_cast<UIEvent*>(p[0])->Dereference(); return 0;
     case EE_SCREENS_SEINX_TEXT_MEDIA: sSeinText = Media(i[0]); return 0;
     case EE_SCREENS_SEINX_TEXT_EXPORT: sSeinText = ::gWorld.mScenarioManager->mData.mExportFileName; return 0;
     case EE_SCREENS_SEINX_FILE_SELECT: return EEUIFileComboSelect(static_cast<UIComboBox*>(p[0]), sSeinText);
@@ -271,8 +269,6 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
     case EE_SCREENS_SELTX_START_TEST2: gUserInterface->StartScenarioTest2();
         return 0;
     case EE_SCREENS_SELTX_POST_EVENT: gUserInterface->PostEvent(reinterpret_cast<UIEvent*>(p[1]), NULL);
-        return 0;
-    case EE_SCREENS_SELTX_DEREFERENCE: reinterpret_cast<UReferenceCounter*>(p[1])->Dereference();
         return 0;
     case EE_SCREENS_SELTX_SHOW_LOADED: ee_screens_ui_show_loaded(gUserInterface, reinterpret_cast<UReferenceCounter*>(p[1]));
         return 0;
@@ -499,12 +495,8 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_EVENT_SCREEN: return EESEOut(i, EECreateScreenEvent((uint32_t)i[0]));
     case EE_SCREENS_SEPX_SET_TRIGGER: c->SetTriggerEvent((unsigned long)i[0], static_cast<UIEvent*>(p[1]));
         return 0;
-    case EE_SCREENS_SEPX_EVENT_RELEASE: static_cast<UIEvent*>(p[1])->Dereference();
-        return 0;
     case EE_SCREENS_SEPX_COUNT_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_PLAYER_COUNT, NULL, i[0])));
     case EE_SCREENS_SEPX_POST_ACTION: gUserInterface->PostAction(static_cast<EEAction*>(p[0]));
-        return 0;
-    case EE_SCREENS_SEPX_ACTION_RELEASE: static_cast<EEAction*>(p[0])->Dereference();
         return 0;
     case EE_SCREENS_SEPX_TECH_REBUILD: return (int32_t)EEUIShell::Op(c, EE_SCREENS_SKOP_TECH_REBUILD);
     case EE_SCREENS_SEPX_TECH_CLEAR: return (int32_t)EEUIShell::Op(c, EE_SCREENS_SKOP_TECH_CLEAR);
@@ -786,7 +778,6 @@ extern "C" int32_t ee_screenscpp_setsx(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SETSX_SCREEN_EVENT: *theOut = EECreateScreenEvent((uint32_t)i[0]); return 0;
     case EE_SCREENS_SETSX_SET_TRIGGER: static_cast<UIControl*>(p[0])->SetTriggerEvent((unsigned long)i[0], static_cast<UIEvent*>(p[1])); return 0;
-    case EE_SCREENS_SETSX_EVENT_RELEASE: static_cast<UIEvent*>(p[0])->Dereference(); return 0;
     case EE_SCREENS_SETSX_ADD_CONTROL: theForm->AddControl(static_cast<UIControl*>(p[1]), 14); return 0;
     case EE_SCREENS_SETSX_NAMES_CLEAR: sSetsNames.clear(); return 0;
     case EE_SCREENS_SETSX_SUB_NAMES + EE_SCREENS_SE_TRIGGER_SCREEN_TRIGGER:
@@ -878,7 +869,6 @@ extern "C" int32_t ee_screenscpp_searx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEAR_OP_UI_HIDDEN: return SearEditor()->GetIsUIHidden();
     case EE_SCREENS_SEAR_OP_IN_VIEW: return gViewport.GetViewRectangle().Contains(i[0] ? gMouse->mPosition : GE2DPoint(f[0], f[1]));
     case EE_SCREENS_SEAR_OP_PAINT_CORNER: ee_screens_sew_area_corner(static_cast<EESEARust*>(p[0])->mAction, i[0], i[1]); return 0;
-    case EE_SCREENS_SEAR_OP_PAINT_RELEASE: static_cast<EESEARust*>(p[0])->Dereference(); return 0;
     case EE_SCREENS_SEARX_GET_SELECTION: static_cast<UIComboBox*>(p[1])->GetCurrentSelection(static_cast<EESMArea*>(p[0])->mFields.mSelectMode); return 0;
     case EE_SCREENS_SEARX_POINT: sSearPoint = i[0] != 0 ? gMouse->mPosition : GE2DPoint(f[0], f[1]); return 0;
     case EE_SCREENS_SEARX_XY_RESET: sSearX = sSearY = 0; return 0;
@@ -914,7 +904,6 @@ extern "C" int32_t ee_screenscpp_searx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEARX_PAINT_AREA:   // (left, top, right, bottom)
         ee_screens_sew_area(static_cast<EESEARust*>(p[0])->mAction, i);
         return 0;
-    case EE_SCREENS_SEARX_PAINT_RELEASE: static_cast<EESEARust*>(p[0])->Dereference(); return 0;
     }
     return 0;
 }
@@ -1006,7 +995,6 @@ int32_t SeetOp(uint32_t inOp, const SeetC& c, void* const* p, int32_t* i, float*
     case EE_SCREENS_SEET_OP_SLIDER_MODIFIER:
         ee_ui_slider_change_set(c.Slider(k)->GetTriggerEvent(kControlTriggerRangeChanged)->SliderChange(), 0, f[0], 0);
         return 0;
-    case EE_SCREENS_SEET_OP_EVENT_RELEASE: static_cast<UIEvent*>(p[1])->Dereference(); return 0;
     case EE_SCREENS_SEET_OP_SET_NAME_BOX: gUIManager->GetScenarioEditorForm()->GetTriggerBox(false)->SetText(SeetBytes(p[2], i[2])); return 0;
     case EE_SCREENS_SEET_OP_NAME_BOX: return EESEWrite(p[2], k, gUIManager->GetScenarioEditorForm()->GetTriggerBox(false)->GetText(0));
     case EE_SCREENS_SEET_OP_NAME: return EESEWrite(p[2], k, sSeetNames[0][(size_t)i[2]]);
@@ -1172,7 +1160,6 @@ extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i
                                        static_cast<EESETSAMouseClick*>(p[1]), static_cast<EESETSALasso*>(*theOut), true);
         return 0;
     case EE_SCREENS_SEOBX_ADD_CONTROL: static_cast<UIForm*>(p[0])->AddControl(static_cast<EEUICSelectUnits*>(p[1]), 0); return 0;
-    case EE_SCREENS_SEOBX_LASSO_RELEASE: static_cast<EESETSALasso*>(p[0])->Dereference(); return 0;
     case EE_SCREENS_SEOBX_CLICK_RELEASE: static_cast<EESETSAMouseClick*>(p[0])->Dereference(); return 0;
     case EE_SCREENS_SEOBX_TYPES_CLEAR: sSeobTypes.clear(); return 0;
     case EE_SCREENS_SEOBX_TYPES_PUSH: sSeobTypes.push_back((unsigned long)i[0]); return 0;
@@ -1720,8 +1707,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_POST_404: static_cast<EESELoadThread*>(p[0])->Post404();
         return 0;
     case EE_SCREENS_SEFMX_POST_405: static_cast<EESELoadThread*>(p[0])->Post405();
-        return 0;
-    case EE_SCREENS_SEFMX_REFERENCE: static_cast<UReferenceCounter*>(p[2])->Reference();
         return 0;
     case EE_SCREENS_SEFMX_THREAD_POST: static_cast<EESELoadThread*>(p[0])->mThread->Post((unsigned long)i[0], p[2], NULL, true);
         return 0;

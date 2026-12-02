@@ -6,16 +6,6 @@ use core::ffi::{c_long, c_void};
 
 use crate::screens::actions::{Action, ActionHead, ActionHost, Actions, Queue, RustAction};
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_action_reference(action: *mut c_void);
-        pub fn ee_screenscpp_action_release(action: *mut c_void);
-    }
-}
-
 /// `EEAction::kEEActionRust`, `kEEActionLobbyCall`, `kEEActionSimStep`.
 const CLASS_RUST: u8 = 0;
 const CLASS_LOBBY_CALL: u8 = 1;
@@ -73,8 +63,8 @@ impl ActionHost for Host {
         // SAFETY: the queues' live action
         unsafe {
             match op {
-                EE_SCREENS_ACTION_REFERENCE => sys::ee_screenscpp_action_reference(a),
-                EE_SCREENS_ACTION_DEREFERENCE => sys::ee_screenscpp_action_release(a),
+                EE_SCREENS_ACTION_REFERENCE => crate::screens::obj_direct::ref_reference(a as usize),
+                EE_SCREENS_ACTION_DEREFERENCE => crate::screens::obj_direct::ref_release(a as usize),
                 EE_SCREENS_ACTION_RUN => run(a),
                 // (+0x08, the undo: empty in every action)
                 EE_SCREENS_ACTION_UNDO => {}

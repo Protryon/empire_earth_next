@@ -141,7 +141,6 @@ long ee_rtsgcpp_surf_lock(GESurface* inSurface) { return (long)ee_dx7sf_lock(inS
 void ee_rtsgcpp_surf_unlock(GESurface* inSurface) { (long)ee_dx7sf_unlock(inSurface->mDX7); }
 unsigned char* ee_rtsgcpp_surf_memory(GESurface* inSurface) { return inSurface->GetMemoryAddress(); }
 unsigned long ee_rtsgcpp_surf_bytes_per_row(GESurface* inSurface) { return inSurface->GetBytesPerRow(); }
-void ee_rtsgcpp_surf_dereference(GESurface* inSurface) { inSurface->Dereference(); }
 long ee_rtsgcpp_surf_copy(GESurface* inFrom, GESurface* inTo, float* inSource, float* inDestination) { return (long)ee_dx7sf_copy_to(inFrom->mDX7, inTo, reinterpret_cast<const float*>(&(*reinterpret_cast<GERectangle*>(inSource))), reinterpret_cast<const float*>(&(*reinterpret_cast<GERectangle*>(inDestination))), false); }
 void ee_rtsgcpp_lobby_surface_size(int* outWidth, int* outHeight) { EELobbyGetSurfaceSize(*outWidth, *outHeight); }
 void ee_rtsgcpp_lobby_set_presentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight) { EELobbySetPresentation(inScale, inLeft, inTop, inWidth, inHeight); }
@@ -468,8 +467,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoLightStyle: gU4E9198.style = (unsigned long)a[0];
         break;
     case O::RoNewBitmap: return RO_P64(new GEBitmap);
-    case O::RoBitmapDereference: ((GEBitmap*)p)->Dereference();
-        break;
     // the render lists
     case O::RoUnitCount: return RO_P64(&RS.mRenderUnitCount);
     case O::RoObjectCount: return RO_P64(&RS.mRenderShadowCount);
@@ -1296,8 +1293,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxSurfaceBytesPerRow: return ((GESurface*)p)->GetBytesPerRow();
     case O::FxSurfaceUnlock: (long)ee_dx7sf_unlock(((GESurface*)p)->mDX7);
         break;
-    case O::FxSurfaceDereference: ((GESurface*)p)->Dereference();
-        break;
     case O::FxCreateVolcanoModel: return P64(gModelManager->CreateModel((unsigned long)a[0], (unsigned long)a[1], 1, 0, 1, 0, "volcano model", 1));
     case O::FxModelReference: ((GEModel*)p)->Reference();
         break;
@@ -1382,8 +1377,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FwGeffRef: ((EEGraphicEffect*)p)->Reference();
         break;
-    case O::FwGeffDeref: ((EEGraphicEffect*)p)->Dereference();
-        break;
     case O::FwGeffLoad: ((EEGraphicEffect*)p)->Load(a[0] != 0);
         break;
     case O::FwGeffUnload: ((EEGraphicEffect*)p)->Unload();
@@ -1391,8 +1384,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwGeffMedia: return P64(static_cast<EEGraphicObject*>(static_cast<EEMedia*>(ee_preload_effect_media(((EEGraphicEffect*)p)))));
     case O::FwGeffGet: return P64(EEGraphicEffect::Get((uint32_t)a[0]));
     case O::FwGeffCount: return (uint32_t)EEGraphicEffect::GetCount();
-    case O::FwModelDeref: ((GEModel*)p)->Dereference();
-        break;
     case O::FwMediaLoad: return (int32_t)((EEGraphicObject*)p)->LoadMedia();
     case O::FwMediaUnload: ((EEGraphicObject*)p)->UnloadMedia();
         break;
