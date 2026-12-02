@@ -65,6 +65,7 @@ pub struct EePhysicsObject {
 
 /// The physics' queues: the save and load requests (`NEMessage*`, referenced; under `mSaveGameLock`) and the unit
 /// swaps (old, new).
+#[cfg_attr(test, allow(dead_code))] // (the tests run no physics)
 #[derive(Default)]
 struct Lists {
     load_save: Vec<P>,
@@ -79,11 +80,13 @@ pub struct EePhysicsSwapList {
     pub len: usize,
 }
 
+#[cfg_attr(test, allow(dead_code))] // (the tests run no physics)
 fn object<'a>(p: P) -> &'a mut EePhysicsObject {
     // SAFETY: the live physics (a Rust allocation), used on its thread before the next call that could free it
     unsafe { &mut *(p as *mut EePhysicsObject) }
 }
 
+#[cfg_attr(test, allow(dead_code))] // (the tests run no physics)
 fn lists<'a>(p: P) -> &'a mut Lists {
     // SAFETY: the live physics' lists (made by ee_physics_new)
     unsafe { &mut *(object(p).members.mLists as *mut Lists) }
