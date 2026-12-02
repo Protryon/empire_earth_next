@@ -11,8 +11,6 @@ use crate::screens::panel_groups::*;
 mod sys {
     extern "C" {
         pub fn ee_screenscpp_group_conversions() -> i32;
-        pub fn ee_screenscpp_group_conversions_max() -> i32;
-        pub fn ee_screenscpp_group_epoch_title(epoch: i32) -> i32;
         pub fn ee_screenscpp_group_has_player() -> bool;
     }
 }
@@ -26,9 +24,9 @@ impl GroupHost for Host {
         unsafe {
             match which {
                 EE_SCREENS_GROUP_VALUE_CONVERSIONS => sys::ee_screenscpp_group_conversions(),
-                EE_SCREENS_GROUP_VALUE_CONVERSIONS_MAX => sys::ee_screenscpp_group_conversions_max(),
+                EE_SCREENS_GROUP_VALUE_CONVERSIONS_MAX => crate::screens::uit_lobby::group_conversions_max(),
                 EE_SCREENS_GROUP_VALUE_WONDERS_TO_WIN => crate::screens::uit_direct::group_wonders_to_win(),
-                EE_SCREENS_GROUP_VALUE_EPOCH_TITLE => sys::ee_screenscpp_group_epoch_title(shown_epoch(
+                EE_SCREENS_GROUP_VALUE_EPOCH_TITLE => ee_sim::tech::tech_ids::ee_tech_epoch_title_id(shown_epoch(
                     crate::screens::tech_direct::group_start_epoch(),
                     crate::screens::tech_direct::group_end_epoch(),
                 )),
