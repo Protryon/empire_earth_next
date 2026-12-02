@@ -2063,6 +2063,7 @@ const CAMPAIGN_DIRECTORY: usize = 64;
 const CAMPAIGN_PASSWORD: usize = 72;
 const CAMPAIGN_REQUIRED_CIV: usize = 80;
 
+/// cbindgen:ignore
 mod campaign_sys {
     extern "C" {
         /// `EEScratchMake<EECampaign>(at)` (EEScreens.cpp): the campaign's C++ constructor in place.
