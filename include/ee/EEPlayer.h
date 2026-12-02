@@ -14,16 +14,16 @@
 #include "ee/EEResourceType.h"
 #include "rust/sim/records.h"
 class FSFile;
-bool EESaveIsPrimitive(int32_t inOp);   // EEPlayer.cpp
 
 class EEPlayer;
-// the Rust player's view of a player (ee_units player.rs; EEPlayer.cpp), and its unit bookkeeping and wonders
+// the Rust player's view of a player (ee_units player.rs ee_units_player_refs), and its unit bookkeeping and wonders
 // (ee_units player_units.rs ee_units_player_units)
 struct EEPlayerRefs : EeUnitsPlayerRefs {
-    EEPlayerRefs(const EEPlayer* inPlayer);
+    EEPlayerRefs(const EEPlayer* inPlayer) : EeUnitsPlayerRefs(ee_units_player_refs(inPlayer)) {}
     operator const EeUnitsPlayerRefs*() const { return this; }
 };
-long EEPlayerUnits(const EEPlayer* inPlayer, uint32_t inWhat, void* inUnit = NULL, bool inFlag = false, bool inFlag2 = false);
+inline long EEPlayerUnits(const EEPlayer* inPlayer, uint32_t inWhat, void* inUnit = NULL, bool inFlag = false, bool inFlag2 = false)
+{ return ee_units_player_units(EEPlayerRefs(inPlayer), inWhat, inUnit, inFlag, inFlag2); }
 
 class EEComplexUnit;
 class EEAIArea;                             // ee/EEAIArea.h (GetNearestArea)
@@ -216,8 +216,6 @@ public:
     // overrode are a match on it (ee_sim units player_kind.rs), which their callers call
     EEPlayer() = delete;
     ~EEPlayer() = delete;
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x18 0x165cfa
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x24 0x169c46
     void AddPendingUnits(bool inKeepID, bool inReleasePending);  // +0x04 0x16275a (mPendingGroups into mRunningGroups, then RTSPlayer's)
     bool IsActive() { return !this->mObserverMode || this->mGameResult != 0; }                // +0x14 0x164e0c (!mObserverMode || mGameResult)
     // +0x28 0x162ba8: a unit joins the player (RTSPlayer's add plus the counts, tech nodes and statistics)
@@ -236,7 +234,6 @@ public:
     // GetHeroCount, ScaleCost, GetPopulationLimit, CanAfford: EEComputerPlayer's for a computer player, else (or
     // with inBase: the qualified EEPlayer:: calls) EEPlayer's own (ee_units player_econ.rs ee_units_player_virtual)
     int64_t Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t inB, bool inBase = false);
-    void UpdatePlayer();            // +0x94
 
     // 0x16ae11: with inUnit and inFlag set, calls slot 0x24 of +0x9ac; the hot-key events call it with (0, true)
     // (provisional name)
@@ -258,7 +255,6 @@ public:
         this->mTributes[inDirection * 5 + inResource - 2] += inAmount;
         this->mSavedGroups.Reset((inDirection != 0) + 0x11, inAmount);
     }
-    void NoticeForeignUnit(EEUnit* inUnit);  // 0x16442b (mCombatState = 1 for a unit of a player other than 0)
     // per unit class (mUnitClassUpgrades[inUnitClass] when inUnitClass < EEUnitClassCount(); provisional names)
     EEUnitClassUpgrade* GetUpgrade(long inUnitClass) { return this->mUnitClassUpgrades[inUnitClass]; }  // inline COMDAT 0x1bcae9
 
@@ -318,8 +314,4 @@ public:
 };
 typedef EEPlayer RTSPlayer;
 
-// EEWorld::ApplyShareBonus (false) and RemoveShareBonus (true): the share bonus of every player by its wonder powers and
-// stances (ee_units player_units.rs; EEPlayer.cpp). The player lane, round 2: EEPlayer's mWonderTypeCounts and
-// mWonderPowers are its Rust wonder state (mWonderState)
-void EEPlayerShareBonus(bool inRemove);
 #endif

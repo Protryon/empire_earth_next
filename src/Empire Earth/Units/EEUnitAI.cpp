@@ -145,7 +145,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_CONVERT_FLAG: return sCondFlag;
     case EE_UNITS_UAI_NEW_ATTACK: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewAttackUnit(theUnit, CondSimple(inB), false, false)));
     case EE_UNITS_UAI_SET_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)theUnit, (uint64_t)(uintptr_t)(CondGoal(inB)), inC != 0, (int32_t)0); return 0;
-    case EE_UNITS_UAI_NOTICE_FOREIGN: theUnit->mPlayer->NoticeForeignUnit(CondSimple(inB)); return 0;
+    case EE_UNITS_UAI_NOTICE_FOREIGN: ee_units_player_notice_foreign(theUnit->mPlayer, CondSimple(inB)); return 0;
     case EE_UNITS_UAI_FIND_DROP: return EEObj(EECombatFindDropLocation(theUnit, NULL, sCondPoint));
     case EE_UNITS_UAI_POINT: CondPoint(ioIo, sCondPoint); return 0;
     case EE_UNITS_UAI_CLEAR_POINT: sCondPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
@@ -400,7 +400,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT: return Handle(static_cast<EEAIArea*>(static_cast<EEAIContinent*>(gContinentManager.GetRandomContinent(kContinentCategoryNone, gPhysics->mRandom))));
     case EE_UNITS_GOAL_HOST_X_AREA_RANDOM_POINT: { EeHerdPoint p = ee_cp_area_random_point(ObjectOf<EEAIArea>(inA)); LongPairOut(ioArgs, U2DPoint<long>(p.mX, p.mY)); return 0; }
     case EE_UNITS_GOAL_HOST_X_FIND_NEARBY_TARGET: return Handle(EEFindNearbyTarget(ObjectOf<EEComplexUnit>(inA)));
-    case EE_UNITS_GOAL_HOST_X_NOTICE_FOREIGN_UNIT: ObjectOf<EEComplexUnit>(inA)->mPlayer->NoticeForeignUnit(ObjectOf<EEUnit>(inB)); return 0;
+    case EE_UNITS_GOAL_HOST_X_NOTICE_FOREIGN_UNIT: ee_units_player_notice_foreign(ObjectOf<EEComplexUnit>(inA)->mPlayer, ObjectOf<EEUnit>(inB)); return 0;
     // the unload transport's
     case EE_UNITS_GOAL_HOST_X_IS_TRANSPORT: return EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass()) != NULL;
     case EE_UNITS_GOAL_HOST_X_TRANSPORT_CAN_UNLOAD_AT: return (bool)(ee_units_ucn_can_unload_at((uint64_t)(uintptr_t)(EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())), (uint64_t)(uintptr_t)(ObjectOf<EEComplexUnit>(inA)), (int32_t)((long)ioArgs->i[0]), (int32_t)((long)ioArgs->i[1])));

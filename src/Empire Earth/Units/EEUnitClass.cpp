@@ -1052,6 +1052,15 @@ extern "C" uint64_t ee_units_upgrade_call(int32_t inOp, void* inUpgrade, long in
         return 0;
     case 2: theUpgrade->SetName(*static_cast<const UWideString*>(inValue));
         return 0;
+    // player/tech round 13 (were EEPlayer.cpp's host cases; gamecpp player_hosts.rs): 3 Load, 4 Save (inValue: the
+    // file, the major and minor versions), 5 new on the class inValue, 6 delete, 7 ChangeLevel(inArg, inValue)
+    case 3: return theUpgrade->Load((unsigned long)static_cast<uint64_t*>(inValue)[1], (unsigned long)static_cast<uint64_t*>(inValue)[2], *reinterpret_cast<FSFile*>(static_cast<uint64_t*>(inValue)[0]));
+    case 4: return theUpgrade->Save((unsigned long)static_cast<uint64_t*>(inValue)[1], (unsigned long)static_cast<uint64_t*>(inValue)[2], *reinterpret_cast<FSFile*>(static_cast<uint64_t*>(inValue)[0]));
+    case 5: return (uint64_t)(uintptr_t)new EEUnitClassUpgrade(static_cast<EEUnitClass*>(inValue));
+    case 6: delete theUpgrade;
+        return 0;
+    case 7: theUpgrade->ChangeLevel(inArg, (long)(intptr_t)inValue);
+        return 0;
     }
     return 0;
 }

@@ -794,12 +794,6 @@ struct EeUnitsWorldIo {
   size_t cap;
 };
 
-/// One host call's values: the arguments in `i`/`f`, the answers back in them.
-struct EeUnitsPlayerIo {
-  int64_t i[8];
-  float f[2];
-};
-
 /// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
 /// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
 struct EeUnitsPlayerEventList {
@@ -825,6 +819,12 @@ struct EeUnitsPlayerEvent {
   long text;
   /// `mActive`
   bool active;
+};
+
+/// One host call's values: the arguments in `i`/`f`, the answers back in them.
+struct EeUnitsPlayerIo {
+  int64_t i[8];
+  float f[2];
 };
 
 /// One member of a message (see the module comment).

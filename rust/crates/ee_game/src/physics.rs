@@ -1292,7 +1292,9 @@ impl ee_sim::units::tick::TickHost for UnitTick {
     fn update_player(&mut self, index: u32) {
         let player = player_at(i64::from(index));
         if player != 0 {
-            h(O::PlayerUpdate, player, &[]);
+            let physics = crate::gamecpp::globals::get!(gPhysics) as P;
+            let time = if physics != 0 { get!(rec(physics), mGameTime) as u32 } else { 0 };
+            crate::gamecpp::player_hosts::player_update(player, time);
         }
     }
     fn step(&mut self, _index: u32, id: u32) {
