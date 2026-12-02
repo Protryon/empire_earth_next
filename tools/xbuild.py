@@ -232,7 +232,8 @@ def rust_libs(target):
     """The Rust library (the platform layer lives in it) and what its objects need from the system."""
     lib = str(rust_build.ensure(target.name))
     if target.os == "windows":
-        return [lib]
+        # the platform layer's SDL calls (ee_base plat_sdl): SDL3, static, as the game links it (tools/build.py)
+        return [lib, *map(str, sdl_libs(target))]
     # the sound device (cpal): ALSA on Linux (libasound2-dev to build), Core Audio on macOS
     if target.os == "linux":
         return [lib, "-lasound", "-lpthread", "-ldl", "-lm"]

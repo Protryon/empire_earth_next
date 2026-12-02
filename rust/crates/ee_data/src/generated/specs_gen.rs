@@ -1625,7 +1625,7 @@ pub static TABLES: &[Table] = &[
     Table {
         name: "dbgraphics",
         container: Container::Lead,
-        yaml: true,
+        yaml: false,
         record: &STRUCT_16,
         lead: LEAD_dbgraphics,
         list_name: None,
@@ -1667,7 +1667,7 @@ pub static TABLES: &[Table] = &[
     Table {
         name: "dbobjects",
         container: Container::Count,
-        yaml: true,
+        yaml: false,
         record: &STRUCT_18,
         lead: &[],
         list_name: None,
@@ -1751,7 +1751,7 @@ pub static TABLES: &[Table] = &[
     Table {
         name: "dbtechtree",
         container: Container::Techtree,
-        yaml: true,
+        yaml: false,
         record: &STRUCT_22,
         lead: &[],
         list_name: Some("parents"),
