@@ -143,7 +143,7 @@ struct EeWorldLayout {
   /// `EEUnitGoal*`)
   uint64_t active_group_fields;
   uint64_t active_group_goal;
-  /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
+  /// `EeTownFields` in a town (cp town.rs `TOWN_FIELDS`, filled here; player_native.rs: the towns' save's counters)
   uint64_t town_fields;
   /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`)
   uint64_t world_units_first;
@@ -152,8 +152,6 @@ struct EeWorldLayout {
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
   /// `EeHerdFields` in a herd (cp herd.rs `HERD_FIELDS`, filled here; player_native.rs, player_rest.rs)
   uint64_t herd_fields;
-  /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs; a herd's is at 0)
-  uint64_t town_area;
   /// `EeDataMusicFields` in `EEMusicObject` (a song's reverb) and `EEUnitClassUpgrade::mImprovement.mLevels` (the
   /// upgrade's sixteen `int32_t` improvement levels)
   uint64_t music_fields;

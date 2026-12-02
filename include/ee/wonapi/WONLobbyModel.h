@@ -66,7 +66,6 @@ public:
     GUIString GetName() const { return this->MText(LobbyMF::ServerName); }
     IPAddr GetAddress() const { return this->MAddr(LobbyMF::ServerAddress); }
     SmartPtr<LobbyClientList> GetClients() const { return SmartPtr<LobbyClientList>((LobbyClientList*)this->MGet(LobbyMF::ServerClients)); }
-    SmartPtr<RoutingConnection> GetConnection() const { return SmartPtr<RoutingConnection>((RoutingConnection*)this->MGet(LobbyMF::ServerConnection)); }
 #include EE_WON_DRV(Model_LobbyServer) // the drivers' members
 };
 

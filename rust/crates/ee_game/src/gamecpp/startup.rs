@@ -462,19 +462,21 @@ pub extern "C" fn ee_gamecpp_startup_graphics() {
 /// ...) in their order, and the list's shutdown.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_persistents() {
-    use super::persist_save::{PS_TAG_CAMERA, PS_TAG_MULTIPLAYER, PS_TAG_SEED, PS_TAG_WORLD};
-    // (the seed, camera, world and multiplayer prototypes are Rust's: player/tech round 11)
+    use super::persist_save::{
+        PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SEED, PS_TAG_WORLD,
+    };
+    // (the seed, camera, world, multiplayer, players and calamities prototypes are Rust's: player/tech rounds 11, 12)
     for (op, tag) in [
         (Some(O::PersistChecksum), 0),
         (None, PS_TAG_SEED),
         (Some(O::PersistMap), 0),
         (None, PS_TAG_CAMERA),
-        (Some(O::PersistPlayers), 0),
+        (None, PS_TAG_PLAYERS),
         (Some(O::PersistScenario), 0),
         (None, PS_TAG_WORLD),
         (None, PS_TAG_MULTIPLAYER),
         (Some(O::PersistEffects), 0),
-        (Some(O::PersistCalamity), 0),
+        (None, PS_TAG_CALAMITIES),
         (Some(O::PersistEnvironment), 0),
     ] {
         match op {

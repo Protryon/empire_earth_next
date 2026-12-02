@@ -10,6 +10,7 @@
 use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::fs::cppfile::{ee_fs_read_long, ee_fs_read_ulong, file_close, file_open};
+use ee_base::fs::spec::EeFsMemFileObj;
 use ee_base::fs::CppFile;
 use ee_base::math::types::Ge3DPoint;
 use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save};
@@ -202,6 +203,8 @@ pub fn register_prototype(tag: i64) {
         PS_TAG_SEED => new_seed(0),
         PS_TAG_CAMERA => new_camera(Ge3DPoint::default()),
         PS_TAG_WORLD => new_world(false),
+        PS_TAG_PLAYERS => super::persist_parts::new_players(false),
+        PS_TAG_CALAMITIES => super::persist_parts::new_calamities(),
         _ => new_multiplayer(),
     };
     h(O::PersistRegister, p, &[]);
@@ -303,10 +306,10 @@ pub unsafe extern "C" fn ee_gamecpp_persistent_create_default(p: *mut c_void) ->
         PS_TAG_SCENARIO => O::PkNewScenario,
         PS_TAG_EFFECTS => O::PkNewEffects,
         PS_TAG_ENVIRONMENT => O::PkNewEnvironment,
-        PS_TAG_PLAYERS => O::PkNewPlayers,
+        PS_TAG_PLAYERS => return super::persist_parts::new_players(false) as *mut c_void,
         PS_TAG_WORLD => return new_world(false) as *mut c_void,
         PS_TAG_MULTIPLAYER => return new_multiplayer() as *mut c_void,
-        PS_TAG_CALAMITIES => O::PsNewCalamityHelper,
+        PS_TAG_CALAMITIES => return super::persist_parts::new_calamities() as *mut c_void,
         _ => return std::ptr::null_mut(),
     };
     super::hp(op, 0, &[]) as *mut c_void
@@ -426,13 +429,83 @@ pub unsafe extern "C" fn ee_gamecpp_persistent_delete(p: *mut c_void) {
         PS_TAG_SCENARIO => O::PkDeleteScenario,
         PS_TAG_EFFECTS => O::PkDeleteEffects,
         PS_TAG_ENVIRONMENT => O::PkDeleteEnvironment,
-        PS_TAG_PLAYERS => O::PkDeletePlayers,
+        // SAFETY: made by `new_players`, as the tag says
+        PS_TAG_PLAYERS => return unsafe { super::persist_parts::delete_players(p as P) },
         PS_TAG_WORLD => return drop(unsafe { Box::from_raw(p as *mut WorldChunk) }),
         PS_TAG_MULTIPLAYER => return drop(unsafe { Box::from_raw(p as *mut c_long) }),
-        PS_TAG_CALAMITIES => O::PkDeleteCalamities,
+        PS_TAG_CALAMITIES => return super::persist_parts::delete_calamities(p as P),
         _ => return,
     };
     h(op, p as P, &[]);
+}
+
+// ------------------------------------------------------------------------- the memory files Rust makes
+
+/// A memory file Rust makes and frees (`new FSMemoryFile(block_size, true, block_count)`, an `FSMemoryFile` laid out
+/// as [`EeFsMemFileObj`]; player/tech round 12: were EESaveLoad.cpp's PsMemFileNew/PsMemFileNew1000/PsMemFileDelete):
+/// the startup volume and directory, open and empty. Freed on drop unless [`MemFile::into_raw`] gave it away.
+pub struct MemFile(pub P);
+
+impl MemFile {
+    pub fn new(block_size: usize, block_count: usize) -> MemFile {
+        use ee_base::fs::spec::{ee_fs_spec_init, TempSpec, EE_FS_KIND_MEMORY};
+        use ee_base::ustring::{ee_ustring_new, ee_ustring_startup_path, EeUStringObj};
+        let mut spec = TempSpec::new().into_inner();
+        // SAFETY: the fresh record's strings and the startup paths (FSFileSpec())
+        unsafe { ee_fs_spec_init(&mut spec, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
+        spec.kind = EE_FS_KIND_MEMORY;
+        let state = ee_base::fs::ffi::ee_fs_mem_new(block_size, true, block_count);
+        let temporary_file_name = EeUStringObj { rec: ee_ustring_new() };
+        MemFile(Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: true })) as P)
+    }
+
+    /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
+    pub fn load(&self, file: P) -> i64 {
+        // SAFETY: the live contents and file
+        unsafe {
+            ee_base::fs::ffi::ee_fs_mem_load_prefixed((*(self.0 as *const EeFsMemFileObj)).state, file as *mut c_void)
+                as i64
+        }
+    }
+    /// `Save(outFile)`: the length, then the compacted contents, to `file`.
+    pub fn save(&self, file: P) -> i64 {
+        // SAFETY: the live contents and file
+        unsafe {
+            ee_base::fs::ffi::ee_fs_mem_save_prefixed((*(self.0 as *const EeFsMemFileObj)).state, file as *mut c_void)
+                as i64
+        }
+    }
+
+    /// The file, no longer freed here ([`MemFile::free`] frees it).
+    pub fn into_raw(self) -> P {
+        std::mem::ManuallyDrop::new(self).0
+    }
+
+    /// `delete` of a file [`MemFile::new`] made: its contents and temporary file, then the spec's open file.
+    ///
+    /// # Safety
+    /// `p` came from [`MemFile::into_raw`] and is not used again.
+    pub unsafe fn free(p: P) {
+        if p == 0 {
+            return;
+        }
+        // SAFETY: the function's contract
+        let EeFsMemFileObj { mut spec, mut temporary_file_name, state, owns_state } =
+            *unsafe { Box::from_raw(p as *mut EeFsMemFileObj) };
+        // SAFETY: the file's live parts (~FSMemoryFile, then ~UString, then ~FSFileSpec with ~FSFile's strings)
+        unsafe {
+            ee_base::fs::ffi::ee_fs_mem_finish(state, owns_state, &mut spec.stream, &temporary_file_name);
+            temporary_file_name.free();
+        }
+        drop(ee_base::fs::spec::TempSpec(spec));
+    }
+}
+
+impl Drop for MemFile {
+    fn drop(&mut self) {
+        // SAFETY: made by `new`, freed once
+        unsafe { MemFile::free(self.0) };
+    }
 }
 
 #[cfg(test)]

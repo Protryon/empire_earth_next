@@ -57,13 +57,13 @@
 #include "ee/EEUGRust.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEAIArea.h"
-#include "ee/EETown.h"
 #include "ee/EEUnitPicker.h"
 #include "ee/EEUIFMGStatusButton.h"
 #include "ee/EEUICSelectUnits.h"
 #include "ee/EEScreenEvent.h"
 #include <algorithm>
 #include "rust/game/fixture.h"
+#include "rust/game/won_glue.h" // the lobby's open and shown state
 #include "rust/won_lobby/lobbyprv.h"
 #include "ee/EECombatGoals.h"
 #include "rust/sim/units.h"
@@ -107,7 +107,6 @@
 #include "rust/sim/app.h"
 #include "rust/sim/scenario.h"
 
-bool EEIsLobbyOpen();                        // EELobbyInterface.cpp: the external (WON) lobby is open
 
 // (the WON lobby (TEST ONLY): its walk, commands and snapshot are the Rust fixture's (lobby.rs), run on the lobby's
 // own message loop by a UserEvent: ee_fixture_lobby_work)
@@ -204,7 +203,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxPickUnit: return Handle(gUnitPicker.PickUnitUnreferenced(GE2DPoint(c->f[0], c->f[1]), (long)i[0]));
     case EeFixtureOp::FxPointUnitOrTile: return EEPointUnitOrTile(GE2DPoint(c->f[0], c->f[1]), *(EETile**)&c->h2, *(GE3DPoint*)&c->f[2], true);
     case EeFixtureOp::FxTileSeenByLocal: return As<EETile>(c->h)->IsSeenBy(gWorld.GetCurrentPlayer());
-    case EeFixtureOp::FxNearestTown: return Handle(reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, u, 0, 0, 0))));
+    case EeFixtureOp::FxNearestTown: return Handle(reinterpret_cast<EEAIArea*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, u, 0, 0, 0))));
     case EeFixtureOp::FxGoalKind: return As<EEUnitGoal>(c->h)->mKind;
     case EeFixtureOp::FxGoalGatherResource: return Handle(GOAL->GetGatherResource());
     case EeFixtureOp::FxGoalAttackTarget: return Handle(GOAL->GetAttackTarget());
@@ -226,7 +225,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxCalamityEnumAt: return (unsigned long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->mClass->mClassEnum;
     case EeFixtureOp::FxCalamityTimeAlive: return (long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->mTimeAlive;
     // ---- the WON lobby's walk (lobby.rs)
-    case EeFixtureOp::FxLobbyOpen: return EEIsLobbyOpen() ? 1 : 0;
+    case EeFixtureOp::FxLobbyOpen: return ee_app_won_lobby_state(0) ? 1 : 0;
     case EeFixtureOp::FxLobbyManager: return Handle(WONAPI::GetLobbyWindow());
     case EeFixtureOp::FxLobbyRootWindow: return Handle(WONAPI::LobbyGetRootWindow());
     case EeFixtureOp::FxLobbyPostWork: As<WONAPI::WindowManager>(c->h)->PostEvent(WONAPI::NewUserEvent(ee_fixture_lobby_work, 0));
@@ -263,7 +262,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxListItemPos: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::GetItemPos, (intptr_t)As<void>(c->h2));
     case EeFixtureOp::FxListSetSel: WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SetSelItemAt, (int)i[0], true);
         return 0;
-    case EeFixtureOp::FxLobbyShown: return EELobbyIsShown() ? 1 : 0;
+    case EeFixtureOp::FxLobbyShown: return ee_app_won_lobby_state(1) ? 1 : 0;
     case EeFixtureOp::FxLobbyScreenType: return WONAPI::LobbyGetGameScreenType();
     case EeFixtureOp::FxLobbyOnLan: return WONAPI::LobbyOnLanScreen() ? 1 : 0;
     case EeFixtureOp::FxLobbyOnLogin: return WONAPI::LobbyOnLoginScreen() ? 1 : 0;
@@ -362,9 +361,9 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmPhysSetLastOos: gPhysics->mLastOutOfSynchChecksum = (unsigned long)a[0];
         break;
     case O::DmPhysInputs: return gPhysics->mInputMessagesProcessed;
-    case O::DmTownHullCount: return ((EETown*)p)->GetHullPointCount();
-    case O::DmTownHullX: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetX();
-    case O::DmTownHullY: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetY();
+    case O::DmTownHullCount: return ((EEAIArea*)p)->GetHullPointCount();
+    case O::DmTownHullX: return (long)((EEAIArea*)p)->GetHullPoint((unsigned long)a[0]).GetX();
+    case O::DmTownHullY: return (long)((EEAIArea*)p)->GetHullPoint((unsigned long)a[0]).GetY();
     case O::DmCxCommand: return CX->mCommand ? (long)CX->mCommand->mType : -1L;
     case O::DmCxWpCount: return CX->mWaypoints.size();
     case O::DmCxFrame: return (unsigned long)CX->mPhysicalModel.GetFrame();

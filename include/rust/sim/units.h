@@ -16170,26 +16170,6 @@ struct EeUnitsCamoEvent {
   uint32_t value;
 };
 
-/// One town as the host reads, writes or makes it.
-struct EeUnitsTownIo {
-  /// the file's primitives (player_save.rs's operations)
-  EeUnitsPlayerSaveIo prim;
-  long id;
-  uint32_t points;
-  /// mValue, mNumWalls, mL80, mNumWonders, mNumDocks, mNumAirports, mNumUnits, mReach
-  long counters[8];
-  uint8_t near_water;
-  uint8_t near_map_edge;
-  long continent;
-  long x;
-  long y;
-  uint8_t *bytes;
-  size_t len;
-};
-
-/// The host: `(ctx, op, player, index, io) -> result`.
-using EeUnitsTownFn = int32_t(*)(void*, int32_t, uint32_t, uint32_t, EeUnitsTownIo*);
-
 /// The unit's numbers for the tick.
 struct EeUnitsTurretsIn {
   /// true: the goal is an attack, heal or calamity goal and `target_x`, `target_y` its point; false: turn back
@@ -18586,8 +18566,6 @@ void ee_units_player_diplomacy(const EeUnitsPlayerRefs *refs,
                                unsigned long stance,
                                bool flag);
 
-extern uint32_t ee_units_player_wide_length(const void *text);
-
 /// The member `kind` (`EE_UNITS_ECON_*`) of the player of `refs` with its arguments (see [`decide`]).
 ///
 /// # Safety
@@ -18811,8 +18789,6 @@ void ee_units_player_clear(void *player);
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 long ee_units_player_repair_pointers(void *player, unsigned long major, unsigned long minor);
-
-extern uint64_t ee_units_lists_host(int32_t op, uint64_t value);
 
 /// New, empty lists (the constructors').
 EeUnitsPlayerLists *ee_units_lists_new();
@@ -19426,34 +19402,6 @@ uint32_t *ee_units_map_words_resize(uint64_t map,
                                     uint64_t tiles,
                                     uint64_t old_words,
                                     uint64_t new_words);
-
-/// `EESaveTowns` over the C++ host.
-///
-/// # Safety
-/// `f` is callable with `ctx` as [`EeUnitsTownFn`] documents.
-int32_t ee_units_towns_save(void *ctx, EeUnitsTownFn f);
-
-/// `EELoadTowns` over the C++ host: on success the towns are pending (returns the read result; `*pending` 1 when
-/// they are).
-///
-/// # Safety
-/// As [`ee_units_towns_save`]; `pending` writable.
-int32_t ee_units_towns_load(void *ctx,
-                            EeUnitsTownFn f,
-                            bool areas,
-                            uint8_t *pending);
-
-/// The loaded game's own towns from here on (the pending towns dropped).
-void ee_units_towns_clear();
-
-/// `EEMakeSavedTowns` (`apply` false) or `EEApplySavedTowns` (`apply` true) for one player over the C++ host.
-///
-/// # Safety
-/// As [`ee_units_towns_save`].
-bool ee_units_towns_repair(void *ctx,
-                           EeUnitsTownFn f,
-                           uint32_t player,
-                           bool apply);
 
 /// `TurnTurrets` / `TurnTurretsBack` for one unit (see [`turn_turrets`]).
 ///

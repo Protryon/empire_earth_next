@@ -83,6 +83,8 @@ pub enum EeWonCoreObject {
     Context = 15,
     /// a `SmartRoutingConnection*`'s [`EeWonSmartRoute`](crate::smartroute::EeWonSmartRoute)
     Smart = 16,
+    /// a `LobbyLanSocket`'s [`EeWonLanSocket`](crate::qsock::EeWonLanSocket) (a Rust-made one's: netmade.rs)
+    LanSocket = 17,
 }
 
 /// The socket op classes [`EeWonCoreHooks::new_socket_op`] makes.

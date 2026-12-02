@@ -149,6 +149,46 @@ pub fn forest_resource_kind(h: u64) -> std::ffi::c_long {
     unsafe { forest(h).resource_kind as std::ffi::c_long }
 }
 
+/// The forest `h`'s next renewal (`GetNextRenewal`; player/tech round 12: was EESaveLoad.cpp's case).
+pub fn forest_next_renewal(h: u64) -> c_ulong {
+    // SAFETY: a live forest of the continent manager
+    unsafe { forest(h).next_renewal }
+}
+
+/// `SetNextRenewal`.
+pub fn set_forest_next_renewal(h: u64, time: c_ulong) {
+    // SAFETY: a live forest of the continent manager
+    unsafe { forest(h).next_renewal = time };
+}
+
+/// The area `h`'s tile count (`GetNumTiles`).
+pub fn area_tile_count(h: u64) -> c_long {
+    // SAFETY: a live area of the continent manager
+    unsafe { area_tiles(h).set.size() as c_long }
+}
+
+/// The area `h`'s tiles (`GetTileSet().BuildPointList(list, 1)`).
+pub fn area_tile_points(h: u64) -> Vec<EePoint> {
+    let mut list = Vec::new();
+    // SAFETY: a live area of the continent manager
+    unsafe { area_tiles(h).set.points(crate::astar::sparse::PointList::All(1), &mut list) };
+    list
+}
+
+/// `gContinentManager.GetForests()`: the forests table.
+pub fn forests() -> Vec<u64> {
+    let mut n = 0;
+    // SAFETY: the registered continent manager's record
+    let p = unsafe {
+        crate::astar::cm::ee_astar_cm_table(crate::astar::world_view::cm_ptr(), EeAStarCmTable::Forests, &mut n)
+    };
+    if n == 0 {
+        return Vec::new();
+    }
+    // SAFETY: the table's `n` entries
+    unsafe { std::slice::from_raw_parts(p, n) }.to_vec()
+}
+
 pub(crate) unsafe fn hill<'a>(h: u64) -> &'a mut EeAStarHillRecord {
     rec(h, layout().hill)
 }

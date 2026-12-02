@@ -30,7 +30,6 @@
 #include "ee/EEAIRectangleArea.h"
 #include "ee/EEAIPathSector.h"
 #include "ee/EEAIPathSubSector.h"
-#include "ee/EETown.h"
 #include "ee/EECPPlacement.h"
 #include "ee/EEAreaEffect.h"
 #include "ee/EEAreaEffectTemplate.h"
@@ -202,10 +201,8 @@ void EEWorldLayoutRegister()
     theLayout.class_links = EERecordBaseOffset<EEUnitClass, EeUnitsUnitClassLinks>();
     theLayout.active_group_fields = offsetof(EEActiveGroup, mFields);   // the group objects (group_obj.rs)
     theLayout.active_group_goal = offsetof(EEActiveGroup, mGoal);
-    theLayout.town_fields = EERecordBaseOffset<EETown, EeTownFields>();
     theLayout.world_units_first = offsetof(EEWorld, mUnits) + offsetof(RTSDummyUnit, mFirst);   // units round 14
     theLayout.graphic_object_fields = EERecordBaseOffset<EEGraphicObject, EeDataGraphicObjectFields>();   // units round 16
-    theLayout.town_area = EERecordBaseOffset<EETown, EEAIArea>();
     theLayout.music_fields = EERecordBaseOffset<EEMusicObject, EeDataMusicFields>();   // game core 24
     static_assert(sizeof(((EEUnitClassImprovement*)0)->mLevels) == 16 * sizeof(int32_t), "sixteen int32_t levels");
     theLayout.upgrade_levels = offsetof(EEUnitClassUpgrade, mImprovement) + offsetof(EEUnitClassImprovement, mLevels);

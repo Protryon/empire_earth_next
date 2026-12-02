@@ -151,7 +151,7 @@ pub struct EeWorldLayout {
     /// `EEUnitGoal*`)
     pub active_group_fields: u64,
     pub active_group_goal: u64,
-    /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
+    /// `EeTownFields` in a town (cp town.rs `TOWN_FIELDS`, filled here; player_native.rs: the towns' save's counters)
     pub town_fields: u64,
     // ---- units round 14: the world's unit chain and the store flag (cu_view.rs us_view, ck_view)
     /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`)
@@ -163,8 +163,6 @@ pub struct EeWorldLayout {
     /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
     /// `EeHerdFields` in a herd (cp herd.rs `HERD_FIELDS`, filled here; player_native.rs, player_rest.rs)
     pub herd_fields: u64,
-    /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs; a herd's is at 0)
-    pub town_area: u64,
     // ---- game core round 24 (fork E)
     /// `EeDataMusicFields` in `EEMusicObject` (a song's reverb) and `EEUnitClassUpgrade::mImprovement.mLevels` (the
     /// upgrade's sixteen `int32_t` improvement levels)
@@ -271,6 +269,8 @@ pub fn derive_record_members(l: &mut EeWorldLayout) {
     }
     // a herd is a Rust object, its area first (cp herd.rs EeCpHerdObj; player/tech round 11)
     fill(&mut l.herd_fields, 0, crate::cp::herd::HERD_FIELDS);
+    // a town is a Rust object, its area first (cp town.rs EeCpTownObj; player/tech round 12)
+    fill(&mut l.town_fields, 0, crate::cp::town::TOWN_FIELDS);
     // a build queue entry is the record EeUnitsProductionEntry (units round 11)
     use crate::world::unit_fields::EeUnitsProductionEntry;
     fill(&mut l.build_entry_stride, 0, std::mem::size_of::<EeUnitsProductionEntry>());

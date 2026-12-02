@@ -107,9 +107,6 @@ unsigned long ee_rtsgcpp_main(void* inGraphics) { return EEGraphics::Main(inGrap
 const char* ee_rtsgcpp_thread_name() { return gGraphicsThreadName; }
 long ee_rtsgcpp_raster_restore_all(GERasterizer* inRasterizer, unsigned long inScreen) { return (long)ee_dx7sc_restore_all(inRasterizer->GetScreen(inScreen)->mDX7); }
 bool ee_rtsgcpp_sim_mode() { return gPlatSimMode != 0; }
-bool ee_rtsgcpp_lobby_shown() { return EELobbyIsShown(); }
-void ee_rtsgcpp_lobby_lock() { EELobbyLock(); }
-void ee_rtsgcpp_lobby_unlock() { EELobbyUnlock(); }
 void ee_rtsgcpp_mouse_input_enter() { gMouse->mInputLock->Enter(); }
 void ee_rtsgcpp_mouse_input_leave() { gMouse->mInputLock->Leave(); }
 void ee_rtsgcpp_mouse_refresh_xy() { gISMouse->RefreshXY(); }
@@ -143,10 +140,6 @@ unsigned char* ee_rtsgcpp_surf_memory(GESurface* inSurface) { return inSurface->
 unsigned long ee_rtsgcpp_surf_bytes_per_row(GESurface* inSurface) { return inSurface->GetBytesPerRow(); }
 void ee_rtsgcpp_surf_dereference(GESurface* inSurface) { inSurface->Dereference(); }
 long ee_rtsgcpp_surf_copy(GESurface* inFrom, GESurface* inTo, float* inSource, float* inDestination) { return (long)ee_dx7sf_copy_to(inFrom->mDX7, inTo, reinterpret_cast<const float*>(&(*reinterpret_cast<GERectangle*>(inSource))), reinterpret_cast<const float*>(&(*reinterpret_cast<GERectangle*>(inDestination))), false); }
-void ee_rtsgcpp_lobby_surface_size(int* outWidth, int* outHeight) { EELobbyGetSurfaceSize(*outWidth, *outHeight); }
-void ee_rtsgcpp_lobby_set_presentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight) { EELobbySetPresentation(inScale, inLeft, inTop, inWidth, inHeight); }
-bool ee_rtsgcpp_lobby_lock_frame(EeRtsLobbyFrame* outFrame) { return EELobbyLockFrame(outFrame->pixels, outFrame->width, outFrame->height, outFrame->pitch, outFrame->logical_width, outFrame->logical_height, outFrame->serial); }
-void ee_rtsgcpp_lobby_unlock_frame() { EELobbyUnlockFrame(); }
 void ee_rtsgcpp_mouse_begin_frame(EEMouse* inMouse) { ee_rts_mouse_begin_frame(inMouse); }
 void ee_rtsgcpp_mouse_save_under(EEMouse* inMouse, GESurface* inSurface) { inMouse->SaveUnder(inSurface, GE2DPoint(0.0f, 0.0f)); }
 void ee_rtsgcpp_mouse_draw(EEMouse* inMouse, GESurface* inSurface) { inMouse->Draw(inSurface, GE2DPoint(0.0f, 0.0f)); }
@@ -1427,7 +1420,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     return 0;
 }
 
-double EEPWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPWorldHelper.cpp
+double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPlayer.cpp
 double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
@@ -1444,7 +1437,7 @@ double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::MpViewYCenter: return gViewport.GetYCenter();
     case O::MpViewFrontClip: return gViewport.GetFrontClippingDistance();
     case O::MpViewRearClip: return gViewport.GetRearClippingDistance();
-    default: return EEPWorldOpF(inOp, p, a, f);
+    default: return EECore9OpD7F(inOp, p, a, f);
     }
 }
 

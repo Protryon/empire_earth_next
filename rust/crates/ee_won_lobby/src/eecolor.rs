@@ -686,6 +686,33 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
             kcall(a, K::Invalidate, 0, 0);
             0
         }
+        // the chooser's popup params (`PopupParams`, the window manager's record: EELobbyGlueHost.cpp's cases until
+        // R6 WON round 53): `new PopupParams(b, 0x23e7, a, c, d)`, its avoid rectangle's height and y, its input
+        // component, `delete`
+        Op::PopupNew => {
+            let p = ee_won_gui::wmobj::EeWonWmPopup {
+                popup: b,
+                owner: a,
+                flags: 0x23e7,
+                x: c as i32,
+                y: d as i32,
+                ..Default::default()
+            };
+            Box::into_raw(Box::new(p)) as isize
+        }
+        Op::PopupAvoidHeight | Op::PopupAvoidY | Op::PopupInput | Op::PopupFree => {
+            let p = b as *mut ee_won_gui::wmobj::EeWonWmPopup;
+            // SAFETY: params PopupNew made (freed once, by PopupFree)
+            unsafe {
+                match op {
+                    Op::PopupAvoidHeight => (*p).avoid.h = c as i32,
+                    Op::PopupAvoidY => (*p).avoid.y = c as i32,
+                    Op::PopupInput => (*p).input = a,
+                    _ => drop(Box::from_raw(p)),
+                }
+            }
+            0
+        }
         Op::Draw3DFrame => frame(ee_won_gui::mspaint::EeWonMsPaintKind::Frame3D),
         Op::DrawFrame => frame(ee_won_gui::mspaint::EeWonMsPaintKind::Frame),
         // `((Component*)a)->AddListener(new ComponentListenerComp((Component*)b))` (listenobj.rs's listener)
