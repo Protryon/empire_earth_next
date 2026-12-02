@@ -28,36 +28,36 @@ fn cs<'a>(surface: usize) -> &'a mut CppSurface {
 }
 
 /// A `GESurface*`'s Rust surface (`mDX7`).
-fn sf(surface: usize) -> *mut EeDx7Surface {
+pub(crate) fn sf(surface: usize) -> *mut EeDx7Surface {
     cs(surface).counted.rust.cast()
 }
 
 /// A surface's description (`GetSurfaceDescription()`).
-fn desc<'a>(surface: usize) -> &'a SurfaceDescription {
+pub(crate) fn desc<'a>(surface: usize) -> &'a SurfaceDescription {
     // SAFETY: a live surface's description
     unsafe { &*ee_dx7sf_description(sf(surface)) }
 }
 
 /// A `GEScreen*`'s Rust screen (`mDX7`).
-fn screen_dx7(screen: usize) -> *mut EeDx7Screen {
+pub(crate) fn screen_dx7(screen: usize) -> *mut EeDx7Screen {
     // SAFETY: a live GEScreen
     unsafe { (*(screen as *const CppScreen)).dx7.cast() }
 }
 
 /// A `GERasterizer*`'s Rust rasterizer (`mRust`, its first member).
-fn rast(rasterizer: usize) -> *mut EeGeRasterizer {
+pub(crate) fn rast(rasterizer: usize) -> *mut EeGeRasterizer {
     // SAFETY: a live GERasterizer
     unsafe { cppobj::plain(rasterizer) }
 }
 
 /// A `GERasterizer*`'s DX7 rasterizer (`mDX7`, after `mRust`).
-fn dx7r(rasterizer: usize) -> *mut EeDx7Rasterizer {
+pub(crate) fn dx7r(rasterizer: usize) -> *mut EeDx7Rasterizer {
     // SAFETY: a live GERasterizer
     unsafe { *((rasterizer + core::mem::size_of::<usize>()) as *const *mut EeDx7Rasterizer) }
 }
 
 /// The rasterizer's screen `screen`'s state (`GetScreen`, `GetViewport`, the surfaces).
-fn rs<'a>(rasterizer: usize, screen: c_ulong) -> &'a mut EeGeRastScreen {
+pub(crate) fn rs<'a>(rasterizer: usize, screen: c_ulong) -> &'a mut EeGeRastScreen {
     // SAFETY: a live rasterizer and one of its screens
     unsafe { &mut *ee_ge_rast_screen(rast(rasterizer), screen) }
 }

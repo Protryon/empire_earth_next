@@ -205,6 +205,14 @@ impl Gobj {
     pub fn shared_model(self) -> usize {
         self.at(l().gobj_model)
     }
+    /// `mShadowModel`
+    pub fn shadow_model(self) -> usize {
+        self.at(l().gobj_shadow_model)
+    }
+    /// `mShadowTexture`
+    pub fn shadow_texture(self) -> usize {
+        self.at(l().gobj_shadow_texture)
+    }
     pub fn default_point(self) -> Ge3DPoint {
         self.at(l().gobj_default_point)
     }

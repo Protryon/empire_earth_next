@@ -1,0 +1,363 @@
+//! The Graphics Thread's cases answered in Rust (LLE/UI round 12; were EEGraphics.cpp's EEGraphicsOp, EECore9OpA,
+//! EERoUnitsOp, EEPickOps and EECore9OpB cases): the render passes', the picker's and the effects' questions about the
+//! units, classes, players, groups, graphic objects and effects, the render flags, and their calls on the GE objects
+//! (the window, the rasterizer's screens and surfaces, the texts, lines, models and materials), each the C++
+//! statement it replaced: a record read, a world-layout read or the Rust export the C++ member forwarded to. None: the
+//! C++ answers. The tests run no C++, so there every operation is left to the test's own panic (as
+//! gameops_direct.rs).
+
+#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
+
+use super::{O, P};
+
+/// The integer answer of `op`, None when it is not one of these.
+#[cfg(not(test))]
+pub(super) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
+    imp::int(op, p, a, f)
+}
+
+/// The float answer of `op`.
+#[cfg(not(test))]
+pub(super) fn float(op: O, p: P, a: &[i64; 8]) -> Option<f64> {
+    imp::float(op, p, a)
+}
+
+#[cfg(test)]
+pub(super) fn int(_: O, _: P, _: &[i64; 8], _: &[f32; 8]) -> Option<i64> {
+    None
+}
+
+#[cfg(test)]
+pub(super) fn float(_: O, _: P, _: &[i64; 8]) -> Option<f64> {
+    None
+}
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+mod imp {
+    use std::ffi::{c_long, c_ulong, c_void};
+
+    use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+    use ee_render::dx7::draw_ffi::ee_dx7r_draw_lines;
+    use ee_render::dx7::scrobj::ee_dx7sc_flag;
+    use ee_render::dx7::surfobj::{ee_dx7sf_lock, ee_dx7sf_unlock};
+    use ee_render::ge::cppobj::{self, counted, plain};
+    use ee_render::ge::modobj::{
+        ee_ge_mod_compute_bounding_volumes, ee_ge_mod_compute_normals, ee_ge_mod_get, ee_ge_mod_prepare_transforms,
+        ee_ge_mod_ptr, ee_ge_mod_set_transform, EeGeModPtr, EeGeModVal, EeGeModXf, EeGeModel,
+    };
+    use ee_render::ge::prim::{ee_ge_prim_set_opacities, ee_ge_prim_set_xy};
+    use ee_render::ge::rastobj::EeGeRastFog;
+    use ee_render::ge::smallobj::{
+        ee_ge_mat_set, ee_ge_mat_set_texture, ee_ge_text_color, ee_ge_text_extent_of, ee_ge_text_location,
+        ee_ge_text_set_alignment, ee_ge_text_set_font, ee_ge_text_set_transparent, ee_ge_win_size, EeGeMat,
+        EeGeMatField,
+    };
+    use ee_render::gfx::effect_reads::{Gobj, GraphicEffect};
+    use ee_sim::units::group_host::{ee_units_group_contains, ee_units_group_get, ee_units_group_len, ee_units_group_unit};
+
+    use super::super::global_objects as gobj;
+    use super::super::globals;
+    use super::super::records as rec;
+    use super::super::{map, pobj, O, P};
+    use crate::rts::ge_direct as ge;
+
+    /// A preference global's value (`gOrthographicView`, ...: references into `gGamePreferences`).
+    fn pref<T: Copy>(r: &gobj::EeRef) -> T {
+        // SAFETY: the reference's constant address in the live preferences
+        unsafe { *(r.0 as *const T) }
+    }
+
+    /// `gRasterizer`.
+    fn rasterizer() -> usize {
+        globals::get!(gRasterizer) as usize
+    }
+
+    /// `gGameWindow`.
+    fn game_window() -> usize {
+        globals::get!(gGameWindow) as usize
+    }
+
+    /// `gFontTahoma16` (`big`) or `gFontTahoma12`.
+    fn font(big: bool) -> *mut c_void {
+        if big {
+            globals::get!(gFontTahoma16)
+        } else {
+            globals::get!(gFontTahoma12)
+        }
+    }
+
+    /// `gScreenIndex`.
+    fn screen_index() -> c_ulong {
+        pref::<c_ulong>(&gobj::gScreenIndex)
+    }
+
+    /// `gRasterizer->GetRenderTarget(screen)`.
+    fn render_target(screen: c_ulong) -> usize {
+        ge::rs(rasterizer(), screen).render_target as usize
+    }
+
+    /// A `GEModel*`'s Rust model.
+    fn model(m: P) -> *mut EeGeModel {
+        // SAFETY: a live model (the callers' contract)
+        unsafe { counted(m) }
+    }
+
+    /// `model->GetMaterial(0)`'s Rust material.
+    fn material0(m: P) -> *mut EeGeMat {
+        // SAFETY: a live model's material table
+        unsafe { counted(*(ee_ge_mod_ptr(model(m), EeGeModPtr::Materials) as *const usize)) }
+    }
+
+    /// A `GEText*`'s or a `GELine*`'s Rust object (their only member).
+    fn obj<T>(o: P) -> *mut T {
+        // SAFETY: a live text or line
+        unsafe { plain(o) }
+    }
+
+    /// `unit->mComplexUnit`.
+    fn complex(unit: P) -> P {
+        rec::un(unit).mComplexUnit as P
+    }
+
+    /// `unit->GetUnitClass()`'s record.
+    fn class_of<'a>(unit: P) -> &'a ee_sim::world::unit_class_fields::EeUnitsUnitClassFields {
+        rec::uc(rec::un(unit).mUnitClass as P)
+    }
+
+    /// `unit->GetUnitID()` (0 for no unit, as the callers' `!= NULL ? ... : 0`).
+    fn unit_id(unit: P) -> i64 {
+        if unit == 0 {
+            0
+        } else {
+            rec::rts(unit).mUnitID as i64
+        }
+    }
+
+    /// `EEUnitCast<EEComplexUnit>(unit)`.
+    fn complex_cast(u: P) -> P {
+        if u == 0 {
+            return 0;
+        }
+        let kind = rec::rts(u).mObjectKind.mValue as usize;
+        if ee_sim::units::kinds::EE_UNIT_OBJECT_KINDS[kind] & ee_sim::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
+            u
+        } else {
+            0
+        }
+    }
+
+    fn group(g: P) -> *mut ee_sim::units::group_obj::EeUnitsGroup {
+        g as *mut _
+    }
+
+    fn current_player() -> P {
+        rec::world_current_player(rec::g_world())
+    }
+
+    pub(super) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
+        // SAFETY (every unsafe block): the C++ case's call, over the live objects the caller passed
+        Some(unsafe {
+            match op {
+                // ---- the render flags (gGamePreferences' settings)
+                O::RoOrthographic => pref::<bool>(&gobj::gOrthographicView) as i64,
+                O::RoUnitLighting => pref::<bool>(&gobj::gUnitLighting) as i64,
+                O::RoHiddenUnitsMode => pref::<c_long>(&gobj::gHiddenUnitsMode) as i64,
+                O::PzWindowWidth => pref::<c_ulong>(&gobj::gGameWindowWidth) as u32 as i64,
+                O::FwScreen => screen_index() as u32 as i64,
+                // ---- the units
+                O::RoUnitId => unit_id(p),
+                O::RoUnitIsTree => class_of(p).mIsTree as i64,
+                O::RoUnitTileSize => class_of(p).mTileSize as i64,
+                O::RoUnitIsObstacle => class_of(p).mIsObstacle as i64,
+                O::RoUnitComplexIsFoundation => rec::cx(complex(p)).mIsFoundation as i64,
+                O::RoUnitNextPart => rec::cx(complex(p)).mNextPart as i64,
+                O::RoUnitHitPoints | O::FxUnGetHitPoints => rec::un(p).mHitPoints as i64,
+                O::RoUnitHitPointsIsOne => (rec::un(p).mHitPoints == 1) as i64,
+                O::RoComplexIsFoundation | O::FxIsFoundation => rec::cx(p).mIsFoundation as i64,
+                O::RoClassUnitType => rec::uc(p).mUnitType as c_long as i64,
+                O::RoNodeNext => map::node_next(p) as i64,
+                O::RoNodeUnit => map::node_unit(p) as i64,
+                O::RoNodeUnitIsTree => class_of(map::node_unit(p)).mIsTree as i64,
+                O::FxCxTileX => rec::rts(p).mTileX as i64,
+                O::FxCxTileY => rec::rts(p).mTileY as i64,
+                O::FxUnitTile => rec::rts(p).mTile as i64,
+                O::FxCxGetPlayer => rec::rts(p).mPlayer as i64,
+                O::FxDynComplex => complex_cast(p) as i64,
+                // ---- the players and their groups
+                O::RoPlayerId => (*rec::pl_rts(p)).mPlayerID as i64,
+                O::RoViewedUnitId => unit_id(pobj(p).mViewedUnit as P),
+                O::RoSelectedViewedUnitId => unit_id(pobj(p).mSelectedViewedUnit as P),
+                O::RoGroupContains => {
+                    ee_units_group_contains(group(pobj(p).mSelectedGroup as P), complex(a[0] as P) as *mut c_void) as i64
+                }
+                O::RoGroupContainsComplex => {
+                    ee_units_group_contains(group(pobj(p).mSelectedGroup as P), a[0] as usize as *mut c_void) as i64
+                }
+                O::GuSelectedGroup => pobj(p).mSelectedGroup as i64,
+                O::GuGroupFirstUnit => ee_units_group_unit(group(p), 0) as i64,
+                O::GuCurrentViewedUnit => pobj(current_player()).mSelectedViewedUnit as i64,
+                O::PkGroupNonEmpty => (ee_units_group_len(group(pobj(current_player()).mSelectedGroup as P)) != 0) as i64,
+                O::FxGroupHasType => (ee_units_group_get(group(p), 1, a[0] as c_ulong as c_long as i64) != 0) as i64,
+                O::FxGroupUnit => ee_units_group_unit(group(p), a[0] as c_ulong as c_long) as i64,
+                O::FxGroupNumUnits => ee_units_group_len(group(p)) as i64,
+                O::GuMainUiState => rec::main_form().map_or(0, |m| m.mUIState as i64),
+                // ---- the graphic objects and effects (the registered object layout)
+                O::RoGobjModel => Gobj(p).model(a[0] as usize) as i64,
+                O::RoGobjTexture => Gobj(p).texture(a[0] as usize) as i64,
+                O::RoGobjShadowTexture | O::GsShadowTexture => Gobj(p).shadow_texture() as i64,
+                O::GsShadowModel => Gobj(p).shadow_model() as i64,
+                O::RoGobjFrameCount => {
+                    ee_ge_mod_get(model(Gobj(p).model(a[0] as usize)), EeGeModVal::FrameCount) as c_ulong as i64
+                }
+                O::FxGeffObject => GraphicEffect(p).object().map_or(0, |g| g.0) as i64,
+                O::FxGeffLinked2 => GraphicEffect(p).linked(1) as i64,
+                O::FxGeffLinked1TagKind => {
+                    GraphicEffect(GraphicEffect(p).linked(0) as usize).fields().mTagPointKind as i64
+                }
+                // ---- the counted objects' Reference (UReferenceCounter's, ee_base util refcount.rs)
+                O::FwGeffRef | O::FxModelReference => {
+                    ee_base::util::refcount::reference(p as *mut c_void);
+                    0
+                }
+                // ---- the effects' manager
+                O::FwManagerRust => {
+                    let m = rec::g_fields().mEffectManager;
+                    if m.is_null() {
+                        0
+                    } else {
+                        *(m as *const usize) as i64
+                    }
+                }
+                // ---- the window, the rasterizer's screens and surfaces
+                O::RuWindowWidth | O::RuWindowHeight => {
+                    ee_ge_win_size(plain(game_window()), op == O::RuWindowHeight) as i64
+                }
+                O::GuTargetWidth => cppobj::surface_logical_size(render_target(screen_index()), false) as i64,
+                O::GuTargetHeight => cppobj::surface_logical_size(render_target(screen_index()), true) as i64,
+                O::RtTargetPixelFormat => ge::desc(render_target(a[0] as c_ulong)).mPixelFormat as i64,
+                O::RtTargetPixelDepth => ge::desc(render_target(a[0] as c_ulong)).mPixelDepth as i64,
+                O::RtCreateSurface => ge::raster_create_surface(
+                    rasterizer(),
+                    a[2] as c_ulong,
+                    a[0] as usize as *const c_void,
+                    a[1] as usize as *mut *mut c_void,
+                ) as i64,
+                O::FxCreateSurface => ge::raster_create_surface(
+                    rasterizer(),
+                    screen_index(),
+                    a[0] as usize as *const c_void,
+                    a[1] as usize as *mut *mut c_void,
+                ) as i64,
+                O::RrTexture32 => {
+                    ee_dx7sc_flag(ge::screen_dx7(ge::rs(rasterizer(), screen_index()).screen as usize), 6) as i64
+                }
+                O::PkFogAttributes => {
+                    *(a[0] as usize as *mut EeGeRastFog) = ge::rs(rasterizer(), screen_index()).fog;
+                    0
+                }
+                O::FxSurfaceLock => {
+                    ee_dx7sf_lock(ge::sf(p));
+                    0
+                }
+                O::FxSurfaceUnlock => {
+                    ee_dx7sf_unlock(ge::sf(p));
+                    0
+                }
+                O::FxSurfaceMemory => ge::surf_memory(p) as i64,
+                O::FxSurfaceBytesPerRow => ge::surf_bytes_per_row(p) as i64,
+                // ---- the texts and lines (their Rust objects)
+                O::RoTextSetTransparent => {
+                    ee_ge_text_set_transparent(obj(p), true);
+                    0
+                }
+                O::RoTextSetColor => {
+                    *(ee_ge_text_color(obj(p), true) as *mut [f32; 3]) = [f[0], f[1], f[2]];
+                    0
+                }
+                O::RoTextSetCentred => {
+                    ee_ge_text_set_alignment(obj(p), 1); // kTextAlignCenter
+                    0
+                }
+                O::RoTextSetLocation => {
+                    *ee_ge_text_location(obj(p)) = Ge2DPoint { x: f[0], y: f[1] };
+                    0
+                }
+                O::RuTextFont16 | O::RuTextFont12 => {
+                    ee_ge_text_set_font(obj(p), font(op == O::RuTextFont16));
+                    0
+                }
+                O::RoGeLineStart | O::RoGeLineEnd => {
+                    ee_ge_prim_set_xy(obj(p), (op == O::RoGeLineEnd) as c_ulong, &Ge2DPoint { x: f[0], y: f[1] });
+                    0
+                }
+                O::RoGeLineOpacity => {
+                    ee_ge_prim_set_opacities(obj(p), 2, f[0], f[1], 0.0, 0.0);
+                    0
+                }
+                O::RoGeLineDraw => ee_dx7r_draw_lines(ge::dx7r(rasterizer()), screen_index(), p as *mut c_void, 1) as i64,
+                // ---- the models and their first material
+                O::OvModelName => cppobj::str_text(ee_ge_mod_ptr(model(p), EeGeModPtr::Name) as usize) as i64,
+                O::FxModelComputeNormals => {
+                    ee_ge_mod_compute_normals(model(p));
+                    0
+                }
+                O::FxModelComputeBounds => {
+                    ee_ge_mod_compute_bounding_volumes(model(p));
+                    0
+                }
+                O::FxModelPrepare => {
+                    ee_ge_mod_prepare_transforms(model(p));
+                    0
+                }
+                O::FxModelSetPostTransform => {
+                    ee_ge_mod_set_transform(model(p), EeGeModXf::Post, 0, a[0] as usize as *const GeTransformation);
+                    0
+                }
+                O::FxModelCenter => {
+                    *(a[0] as usize as *mut Ge3DPoint) =
+                        *(ee_ge_mod_ptr(model(p), EeGeModPtr::Center) as *const Ge3DPoint);
+                    0
+                }
+                O::FxMaterialPolygonStart => {
+                    ee_ge_mat_set(material0(p), EeGeMatField::PolygonStart, 0, 0);
+                    0
+                }
+                O::FxMaterialPolygonLength => {
+                    ee_ge_mat_set(material0(p), EeGeMatField::PolygonLength, 0, a[0] as c_ulong);
+                    0
+                }
+                O::FxMaterialVertexStart => {
+                    ee_ge_mat_set(material0(p), EeGeMatField::VertexStart, 0, 0);
+                    0
+                }
+                O::FxMaterialVertexLength => {
+                    ee_ge_mat_set(material0(p), EeGeMatField::VertexLength, 0, a[0] as c_ulong);
+                    0
+                }
+                O::FxModelSetTexture => {
+                    ee_ge_mat_set_texture(material0(p), Gobj(a[0] as usize).texture(0) as *mut c_void, screen_index());
+                    0
+                }
+                _ => return None,
+            }
+        })
+    }
+
+    pub(super) fn float(op: O, p: P, _a: &[i64; 8]) -> Option<f64> {
+        Some(match op {
+            O::RoZoomLock => pref::<f32>(&gobj::gZoomLock) as f64,
+            O::RoSpaceTurretHeight => globals::get!(gSpaceTurretHeight) as f64,
+            O::RoSpaceStationHeight => globals::get!(gSpaceStationHeight) as f64,
+            O::RoClassShadowScale => rec::uc(p).mShadowScale as f64,
+            O::RoClassF170 => rec::uc(p).mL170 as f64,
+            O::FxGeffParam2 => GraphicEffect(p).fields().mParam2 as f64,
+            O::RuTextHeight => {
+                // SAFETY: a live text's extent (GERectangle::GetHeight: bottom - top)
+                let e = unsafe { &*ee_ge_text_extent_of(obj(p)) };
+                (e.bottom - e.top) as f64
+            }
+            _ => return None,
+        })
+    }
+}

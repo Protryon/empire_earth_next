@@ -28,6 +28,7 @@ pub mod calamity;
 pub mod calamity_capture;
 pub mod calamity_objects;
 mod gameops_direct;
+mod gfxops_direct;
 pub mod graphics;
 pub mod message;
 pub mod startup;
@@ -1895,6 +1896,9 @@ pub fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     if let Some(v) = gameops_direct::int(op, p, &ai, &fi) {
         return v;
     }
+    if let Some(v) = gfxops_direct::int(op, p, &ai, &fi) {
+        return v;
+    }
     // SAFETY: the host's operation over the C++ objects the caller holds (on the thread that owns them)
     unsafe { sys::ee_gamecpp(op, p, ai.as_ptr(), fi.as_ptr()) }
 }
@@ -1917,6 +1921,9 @@ pub fn hp(op: O, p: P, a: &[i64]) -> P {
 pub fn hd(op: O, p: P, a: &[i64], f: &[f32]) -> f32 {
     let (ai, fi) = args(a, f);
     if let Some(v) = gameops_direct::float(op, p, &ai, &fi) {
+        return v as f32;
+    }
+    if let Some(v) = gfxops_direct::float(op, p, &ai) {
         return v as f32;
     }
     // SAFETY: as hf
