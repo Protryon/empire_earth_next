@@ -54,12 +54,12 @@ public:
     long Unlock() { return ee_ge_tex_unlock(this->mRust); }
     // ??1GETexture@@MAE@XZ (protected: released through Dereference): its extra animation frames, its rasterizer
     // handle and its surface released
-    virtual ~GETexture() { ee_ge_tex_destroy(this->mRust); }
+    ~GETexture() { ee_ge_tex_destroy(this->mRust); }
     // ??0GETexture@@AAE@PAVGETextureManager@@@Z: an empty single-frame texture for a texture manager, point
     // filtering and clamped addressing (the active rasterizer the textures' handles are made on: texobj_tex.rs)
-    GETexture(GETextureManager* inManager) { this->mRust = ee_ge_tex_new(&GETexture::Host, this, inManager); }
+    GETexture(GETextureManager* inManager) : UReferenceCounter(URefKind<GETexture>(EeRefKind::GeTexture)) { this->mRust = ee_ge_tex_new(&GETexture::Host, this, inManager); }
     // private too (AAE): a texture around an existing surface (referenced), registered with the rasterizer
-    GETexture(GESurface* inSurface, GETextureManager* inManager) { this->mRust = ee_ge_tex_new_on_surface(&GETexture::Host, this, inManager, inSurface); }
+    GETexture(GESurface* inSurface, GETextureManager* inManager) : UReferenceCounter(URefKind<GETexture>(EeRefKind::GeTexture)) { this->mRust = ee_ge_tex_new_on_surface(&GETexture::Host, this, inManager, inSurface); }
     unsigned long GetFrameFormat() const   // ?GetFrameFormat@GETexture@@ABEKXZ
         { return (unsigned long)ee_ge_tex_get(this->mRust, EeGeTexVal::FrameFormat); }
     // port (D9): the frames of a texture's PNG files, decoded by Rust (GEFindTextureFile), in place of a texture file

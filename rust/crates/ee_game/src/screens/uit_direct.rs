@@ -180,6 +180,8 @@ pub(crate) enum Rec {
     SciForm = 18,
     /// `EEUIShellControl`'s slots, from its `UIControl*`
     ShellSlots = 19,
+    /// `EEUICSelectUnits`' handlers
+    SelectUnits = 20,
 }
 
 extern "C" {
@@ -566,13 +568,12 @@ use crate::rts::physics::EeRtsPhysicsFields;
 
 /// cbindgen:ignore
 mod rts_sys {
-    use super::{EeRtsMouseFields, EeRtsPhysicsFields};
+    use super::EeRtsPhysicsFields;
     extern "C" {
-        pub fn ee_rtsmcpp_fields(mouse: usize) -> *mut EeRtsMouseFields;
         pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut EeRtsPhysicsFields;
     }
 }
-use rts_sys::{ee_rtsmcpp_fields, ee_rtsphyscpp_fields};
+use rts_sys::ee_rtsphyscpp_fields;
 
 /// `gGraphics->mIsPaused`, read afresh (the graphics thread writes it; ResumeGraphics polls it).
 fn graphics_paused() -> bool {
@@ -585,11 +586,8 @@ fn graphics_paused() -> bool {
 
 /// `gMouse`'s record `f` over `e`.
 pub(crate) fn with_mouse<R>(e: impl FnOnce(&mut EeRtsMouseFields) -> R) -> R {
-    // SAFETY: the game's mouse (alive while the UI runs); its record
-    unsafe {
-        let m = *core::ptr::addr_of!(crate::gamecpp::globals::gMouse) as usize;
-        e(&mut *ee_rtsmcpp_fields(m))
-    }
+    // SAFETY: the game's mouse (alive while the UI runs): its record alone
+    unsafe { e(&mut *(*core::ptr::addr_of!(crate::gamecpp::globals::gMouse) as *mut EeRtsMouseFields)) }
 }
 
 pub(crate) fn ug_graphics_paused() -> bool {

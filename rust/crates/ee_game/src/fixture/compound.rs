@@ -342,7 +342,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             // posted outside the world's lock, as the mini map's click does
             let action = go(Op::FxNewCenterCamera, 0, &[]) as u64;
             go(Op::FxCenterCameraAt, action, &[i[0], i[1]]);
-            go(Op::FxActionDereference, action, &[]);
+            crate::screens::obj_direct::ref_release(action as usize);
             0
         }
         Op::StatusButton => {

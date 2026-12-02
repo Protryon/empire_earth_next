@@ -987,6 +987,8 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED => {
                 (*crate::gamecpp::records::un_rts(p[0])).mIsEditorSelected = i[0] != 0
             }
+            // a counted object's reference (UReferenceCounter's: Rust's)
+            EE_SCREENS_SEFMX_REFERENCE => crate::screens::obj_direct::ref_reference(p[2]),
             EE_SCREENS_SEFMX_IN_EDITOR => return Some(crate::screens::ui_objects::in_scenario_editor() as i32),
             EE_SCREENS_SEFMX_CAMERA_MOVE_OFF => {
                 let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
@@ -1103,7 +1105,6 @@ pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
 ///
 /// # Safety
 /// `form` is the live editor form.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefm_close(form: *mut c_void) {
     close(&mut cpp, form as usize);
 }

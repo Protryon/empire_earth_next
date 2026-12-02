@@ -187,27 +187,6 @@ struct EeUiCombo;
 
 extern "C" {
 
-/// A new Rust combo box for the C++ `combo` (its parts made; see [`EeUiCombo::new`]).
-///
-/// # Safety
-/// `host` answers the ops for `combo`; `color` is three floats.
-EeUiCombo *ee_ui_combo_new(void *combo,
-                           EeUiHostFn host,
-                           void *label,
-                           void *drop,
-                           void *list,
-                           void *edit,
-                           unsigned long text_box_type,
-                           unsigned long max_list_box_height,
-                           unsigned long selection,
-                           const float *color);
-
-/// The destructor: deletes the parts and the focus highlight and frees the object.
-///
-/// # Safety
-/// `combo` came from `ee_ui_combo_new` (or is NULL) and is not used again.
-void ee_ui_combo_free(EeUiCombo *combo);
-
 /// One of UIComboBox's methods ([`EeUiComboCall`]).
 ///
 /// # Safety
@@ -248,15 +227,6 @@ long ee_ui_combo_current_selection(const EeUiCombo *combo, unsigned long *out);
 /// # Safety
 /// `combo` is live.
 void *ee_ui_combo_ge_text(const EeUiCombo *combo);
-
-/// The constructor's drop button ([`combo::drop_rect`]).
-EeUiRect ee_ui_combo_drop_rect(EeUiRect control, EeUiRect given);
-
-/// The constructor's text box ([`combo::text_rect`]).
-EeUiRect ee_ui_combo_text_rect(EeUiRect control, EeUiRect given, unsigned long drop_width);
-
-/// The constructor's list ([`combo::list_rect`]).
-EeUiRect ee_ui_combo_list_rect(EeUiRect control, float text_bottom, unsigned long max_height);
 
 }  // extern "C"
 

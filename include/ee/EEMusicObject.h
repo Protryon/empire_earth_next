@@ -17,7 +17,7 @@ class EEMusicObject : public UReferenceCounter, public EEMedia, public EeDataMus
 public:
     EEMusicObject(const unsigned char* inRecord);   // a dbmusic record
     // ??_G 0xd9f1c (EEMedia's thunk 0xda3a6), dtor 0xd9f38
-    virtual ~EEMusicObject() {  }
+    ~EEMusicObject() {  }
     // EEMedia +0x04 0xda3ae
     long LoadMedia() { return ee_preload_music_load_score(this); }
     // EEMedia +0x08 0xda3b6

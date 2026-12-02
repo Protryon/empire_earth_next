@@ -185,7 +185,6 @@ pub extern "C" fn ee_ui_file_list_new(obj: *mut c_void, host: EeUiHostFn, full_n
 ///
 /// # Safety
 /// `list` came from `ee_ui_file_list_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_file_list_free(list: *mut EeUiFileList) {
     if list.is_null() {
         return;

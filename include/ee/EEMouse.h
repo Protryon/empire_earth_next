@@ -26,11 +26,7 @@ struct EeGfxMouseFrame;                      // ee_gfx mouse_frame.rs
 // just-loaded flags +0xa1, +0xa3) and +0x78 mRenderLock, +0x7c mInputLock).
 class EEMouse : public EeRtsMouseFields {
 public:
-    // 0x10a9b0: the engine's part (RTSMouse's 0x11ab85: the frame, the locks, the desktop's size, the defaults),
-    // then the members registered for the Rust readers (ee_gfx input_views.rs)
-    EEMouse();
-    // ??_G 0x10aa66 (port: drops the registration), then RTSMouse's 0x11acda (the locks, the frame)
-    ~EEMouse();
+    // Rust-made (rts ge_direct.rs mouse_new, mouse_delete): no constructor or destructor
     // 0x10a9f1: the 14 extra pointer images, then the engine's (RTSMouse's 0x11b02b on inScreen's current mode);
     // the first load error (gamecpp ro_views.rs)
     long Load(GEScreen* inScreen);
@@ -38,9 +34,7 @@ public:
     long Release();
     // 0x11b3cc (under mInputLock after ISMouse::RefreshXY; provisional name)
     void Update() { ee_rts_mouse_update(this); }
-    void SaveUnder(GESurface* inSurface, const GE2DPoint& inOrigin);
-    void Draw(GESurface* inSurface, const GE2DPoint& inOrigin);
-    long RestoreUnder(GESurface* inSurface, const GE2DPoint& inOrigin, bool inIsWindowed);  // 0x11ae5d (the original returns the CopyTo result, 0 on the first call: re-mangle names.txt 11ae5d with any retype)
+    // (SaveUnder 0x10a9f1.., Draw, RestoreUnder 0x11ae5d: the frame's calls, rts ge_direct.rs)
     // inline: the game settings store the mouse sensitivity value first, then load gMouse (0x1d6c80, 0x1d88eb;
     // provisional name)
     void SetSensitivity(float inSensitivity) { this->mSensitivity = inSensitivity; }

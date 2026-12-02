@@ -155,6 +155,16 @@ unsafe fn cpp_shell(ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 
             crate::screens::ctl_slots::shell_base(ctl, op - EE_SCREENS_SH_BASE, a, b, f)
         } else if op == crate::screens::shells_unit::EE_SCREENS_SH_SELF {
             crate::screens::ctl_slots::shell_self(ctl, a as u32)
+        } else if matches!(
+            op,
+            crate::screens::shells_files::EE_SCREENS_SH_FILE_PATH_RELEASE
+                | crate::screens::shells_editor::EE_SCREENS_SH_BITMAP_RELEASE
+                | crate::screens::shells_paint::EE_SCREENS_SH_ACTION_RELEASE
+                | crate::screens::shells_seditor::EE_SCREENS_SH_SE_ACTION_RELEASE
+        ) {
+            // a path's, a bitmap's or an action's release (UReferenceCounter's: Rust's)
+            crate::screens::obj_direct::ref_release(a as usize);
+            0
         } else {
             sys::ee_screenscpp_shell(ctl, op, a, b, f.as_mut_ptr())
         }
@@ -208,7 +218,6 @@ pub(crate) fn virt_of_f(ctl: Cpp, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> O
 ///
 /// # Safety
 /// `args` holds `n` words (or is NULL with `n` 0).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_shell_new(
     kind: u32,
     ctl: *mut c_void,
@@ -271,7 +280,6 @@ pub unsafe extern "C" fn ee_screens_shell_op_at(ctl: *const c_void, op: u32, a: 
 ///
 /// # Safety
 /// `s` is NULL or a live shell.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_shell_overrides(s: *const EeScreensShell) -> u64 {
     // SAFETY: the contract
     unsafe { s.as_ref() }.map_or(0, |s| s.kind.overrides())
@@ -281,7 +289,6 @@ pub unsafe extern "C" fn ee_screens_shell_overrides(s: *const EeScreensShell) ->
 ///
 /// # Safety
 /// `s` is NULL or a live shell.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_shell_init(s: *const EeScreensShell) {
     // SAFETY: the contract
     if let Some(s) = unsafe { s.as_ref() } {
@@ -322,7 +329,6 @@ pub unsafe extern "C" fn ee_screens_shell_virtual(
 ///
 /// # Safety
 /// `s` is NULL or a live shell; `f` is NULL or four floats.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_shell_op(s: *const EeScreensShell, op: u32, a: i64, b: i64, f: *mut f32) -> i64 {
     // SAFETY: the contract
     let Some(s) = (unsafe { s.as_ref() }) else {

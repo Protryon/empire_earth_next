@@ -992,7 +992,6 @@ pub extern "C" fn ee_ui_manager_new(
 /// # Safety
 /// `manager` came from `ee_ui_manager_new` (or is NULL) and is not used after this returns (it is during: the forms'
 /// destructors may call the manager).
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_manager_free(manager: *mut EeUiManager) {
     crate::direct::forget(crate::direct::Kind::Manager, manager as *const core::ffi::c_void);
     if manager.is_null() {
@@ -1046,7 +1045,6 @@ pub unsafe extern "C" fn ee_ui_manager_call(
 }
 
 /// `UIManager::GetMouseWheelScrollAmount`'s step from the wheel's normalized value.
-#[no_mangle]
 pub extern "C" fn ee_ui_manager_wheel_scroll_amount(value: c_long) -> c_long {
     manager::wheel_scroll_amount(value)
 }

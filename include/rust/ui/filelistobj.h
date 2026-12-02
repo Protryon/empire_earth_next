@@ -32,12 +32,6 @@ extern "C" {
 /// A new Rust file list for the C++ list box or combo box `obj` (`full_names`: the combo box's).
 EeUiFileList *ee_ui_file_list_new(void *obj, EeUiHostFn host, bool full_names);
 
-/// The destructor: the path released, the object freed.
-///
-/// # Safety
-/// `list` came from `ee_ui_file_list_new` (or is NULL) and is not used again.
-void ee_ui_file_list_free(EeUiFileList *list);
-
 /// One of the file lists' methods ([`EeUiFileListCall`]).
 ///
 /// # Safety

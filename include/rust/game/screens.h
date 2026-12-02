@@ -15210,32 +15210,6 @@ enum EeScreensScratch : uint32_t {
   kScratchMBSource,
   /// EEUIBGenericBackground `GERectangle` (sMBDestination): a cell's copy
   kScratchMBDestination,
-  /// EEUICCommandUnits `GEColor` (sCUAmbientColor): the arrow's draw: the rasterizer's state put back after it
-  kScratchCUAmbientColor,
-  /// EEUICCommandUnits `GEViewport` (sCUViewport)
-  kScratchCUViewport,
-  /// EEUICCommandUnits `GETransformation` (sCUTransformation)
-  kScratchCUTransformation,
-  /// EEUICCommandUnits `GE3DPoint` (sCUNear): the ground point: the mouse's line
-  kScratchCUNear,
-  /// EEUICCommandUnits `GE3DPoint` (sCUFar)
-  kScratchCUFar,
-  /// EEUICCommandUnits `GE3DPoint` (sCUNearWorld)
-  kScratchCUNearWorld,
-  /// EEUICCommandUnits `GE3DPoint` (sCUFarWorld)
-  kScratchCUFarWorld,
-  /// EEUICCommandUnits `GE3DLine` (sCULine)
-  kScratchCULine,
-  /// EEUICCommandUnits `float` (sCUT)
-  kScratchCUT,
-  /// EEUICCommandUnits `GE3DPoint` (sCUTarget): the ground point, the point at the mouse
-  kScratchCUTarget,
-  /// EEUICCommandUnits `EETile*` (sCUTile)
-  kScratchCUTile,
-  /// EEUICCommandUnits `GERectangle` (sCUBounds): the selected group's bounds and centre
-  kScratchCUBounds,
-  /// EEUICCommandUnits `GE2DPoint` (sCUCenter)
-  kScratchCUCenter,
   /// EEUICCommandUnits `GETextureDescription` (sCUDescription): the arrow texture's description
   kScratchCUDescription,
   /// EEUICPortrait `UWideString*` (sPortraitHelp)
@@ -15654,21 +15628,12 @@ struct EeScreensSeConditionScreen;
 /// The effect screen (opaque to C++).
 struct EeScreensSeEffectScreen;
 
-/// The elevation tab (opaque to C++).
-struct EeScreensSeElevation;
-
 /// The editor form (opaque to C++).
 struct EeScreensSeForm;
 
 /// A tab group (opaque to C++): its tab (`TAB_*`), the tab's FFI object, and the unit tab's C++ parts (its shell:
 /// the build tools, the rhombus, the panel's rectangle), which the C++ frees.
 struct EeScreensSeGroup;
-
-/// The instructions tab (opaque to C++).
-struct EeScreensSeInstructions;
-
-/// The map tab (opaque to C++).
-struct EeScreensSeMap;
 
 /// The object screen (opaque to C++).
 struct EeScreensSeObject;
@@ -15697,9 +15662,6 @@ struct EeScreensShell;
 /// The unit hack's record (opaque to C++).
 struct EeScreensUnitHack;
 
-/// Every effect type (`EESETSEffect::mTypes`): no effect, object, player, trigger, media, game, AI.
-struct EffectTypes;
-
 /// `EEUIFSEBRotation`: the placement rotation (left click one step forward, right click back; comma and period).
 struct EeFormationRotation;
 
@@ -15720,9 +15682,6 @@ struct EeScreensChatEntry {
   char *name;
   char *text;
 };
-
-/// The effect types (opaque to C++; the effect screen's `EffectTypes`, whose address their events carry).
-using EeScreensSeEffects = EffectTypes;
 
 /// `EEUIFSEBrushGroup`'s members (ee/EEUIFSEBrushGroup.h, the layout asserted by EEUIEOpenCivBuilder.cpp): the
 /// highlight square (`mRectangle`'s bottom, left, right, top), the five radios, the title, the brush size, the
@@ -16147,34 +16106,9 @@ extern "C" {
 /// `EEUserInterface::PostAction`: queues the action (`EEAction*`) with a reference of its own.
 void ee_screens_actions_post(void *action);
 
-/// `EEUserInterface::ProcessActions`: runs the queued actions under the UI copy lock and the world's write lock.
-void ee_screens_actions_process();
-
-/// `EEUserInterface::Undo`: 0, or 7 when there is nothing to undo.
-long ee_screens_actions_undo();
-
-/// `EEUserInterface::Redo`: 0, or 7 when there is nothing to redo.
-long ee_screens_actions_redo();
-
-/// `EEUserInterface::ClearQueue`: releases every action of a queue (0 the action queue, 1 the undo list, 2 the redo
-/// list).
-void ee_screens_actions_clear(uint32_t queue);
-
 /// A form's grab scroll (0 the main game form's, 1 the scenario editor's) made anew or released with its form: the
 /// mouse move event it saved released, not grabbing (`EECreateGrabScroll`, `EEReleaseGrabScroll`).
 void ee_screens_camera_grab_reset(uint32_t form);
-
-/// `EEUIECLEFormManager::Clear`.
-void ee_screens_chat_log_clear();
-
-/// `EEUIECLEFormManager::GetEntryCount`.
-uint32_t ee_screens_chat_log_count();
-
-/// `EEUIECLEFormManager::Load` from the saved game `file` (an `FSFile*`).
-long ee_screens_chat_log_load(void *file);
-
-/// `EEUIECLEFormManager::Save` to the saved game `file` (an `FSFile*`).
-long ee_screens_chat_log_save(void *file);
 
 /// `new EEChatLogEntry{colour, name, text, kind, time}` (`EEUserInterface::AddChatLogEntry`) -> the entry.
 EeScreensChatEntry *ee_screens_chat_entry_new(EeScreensChatLogHead head,
@@ -16247,12 +16181,6 @@ void ee_screens_aes_save(void *file);
 /// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
 long ee_screens_aes_load(void *file);
 
-/// The running state's fix-up after a load (`aes_after_load`'s registered call; `state` the record).
-///
-/// # Safety
-/// `state` is a live `EeAreaEffectRunning`.
-void ee_screens_aes_restore(const void *state);
-
 /// `EEUnitAreaEffectList::ApplyModifiers(kind, value, out, unit)` on the list (`value` and `out` the caller's longs).
 void ee_screens_ael_apply_modifiers(void *list,
                                     long kind,
@@ -16260,18 +16188,8 @@ void ee_screens_ael_apply_modifiers(void *list,
                                     long *out,
                                     void *unit);
 
-/// `EEUnitAreaEffectList::Remove(kind)` on the list -> whether one was removed.
-bool ee_screens_ael_remove(void *list, long kind);
-
-/// `EEUnitAreaEffectList::MarkDirty`, `MoveAndUpdate(x, y, value)` and `Tick(unit, elapsed)` on the list.
+/// `EEUnitAreaEffectList::MarkDirty` on the list.
 void ee_screens_ael_mark_dirty(void *list);
-
-void ee_screens_ael_move_and_update(void *list, float x, float y, float value);
-
-void ee_screens_ael_tick(void *list, void *unit, float elapsed);
-
-/// `EECivilizationManager::FillCivilizationList(list)` (`list` the `EECBUIListBox*`).
-void ee_screens_civ_fill_list(void *list);
 
 /// `CivBuilderEditCivilization`.
 long ee_screens_cb_edit_civilization();
@@ -16311,31 +16229,8 @@ size_t ee_screens_cb_civilization_name(uint8_t *out, size_t capacity);
 size_t ee_screens_cb_last_file(uint8_t *out,
                                size_t capacity);
 
-/// `AddLine`.
-void ee_screens_cbl_add_line(void *list, const uint8_t *text, size_t length);
-
-/// `ChangeSelectionIndex`.
-void ee_screens_cbl_change_selection(void *list, uint32_t index, bool fire, bool scroll);
-
-/// `DeleteLine`.
-void ee_screens_cbl_delete_line(void *list, uint32_t index);
-
-/// `DrawTextA` -> its result.
-long ee_screens_cbl_draw_text(void *list);
-
-/// `TabbedTo`.
-void ee_screens_cbl_tabbed_to(void *list);
-
 /// `SetCivilizationUpgrades`.
 void ee_screens_cbl_set_civilization_upgrades(void *list, const uint32_t *ids, size_t count);
-
-/// `EEScreenEvent::ProcessEvent`: the event `event` with its arguments on `form` from `entity`; a screen event's
-/// code without arguments goes on to `ee_screens_event`.
-long ee_screens_event_args(uint32_t event,
-                           size_t a,
-                           size_t b,
-                           void *form,
-                           void *entity);
 
 /// `EEUIFMainGame::UpdateCursorKind`'s cursor kind, read through the host with `ctx`.
 int32_t ee_screens_cursor_kind(void *ctx);
@@ -16353,73 +16248,8 @@ EeScreensSeaPaint *ee_screens_sea_paint_new(uint32_t kind,
                                             int32_t a,
                                             int32_t b);
 
-/// # Safety
-/// `paint` comes from `ee_screens_sea_paint_new` (or is NULL) and is not used after.
-void ee_screens_sea_paint_free(EeScreensSeaPaint *paint);
-
-/// The action's `SetArea`: queues the area when the paint changes anything there; 1 when it queued.
-///
-/// # Safety
-/// `paint` comes from `ee_screens_sea_paint_new`.
-uint8_t ee_screens_sea_paint_set_area(EeScreensSeaPaint *paint,
-                                      int32_t left,
-                                      int32_t top,
-                                      int32_t right,
-                                      int32_t bottom);
-
-/// The action's `Virtual4`: every queued area painted (under the UI copy lock and the world's write lock).
-///
-/// # Safety
-/// `paint` comes from `ee_screens_sea_paint_new`.
-void ee_screens_sea_paint_run(EeScreensSeaPaint *paint);
-
-/// `EESEAMouseClick::Virtual4`: the click's message (an `EEMessage*`, not NULL) applied and released.
-void ee_screens_seu_click(void *message);
-
-/// `EESEAMouseClick::Execute`: the click at the mouse made into the action's message and the action (`action`, an
-/// `EEAction*`: the `EEAMouseClick`) posted; nothing while rotating.
-void ee_screens_seu_click_execute(void *action,
-                                  uint8_t rotating);
-
-/// `EESEALasso::Virtual4`: the lasso's message (an `EEMSelectUnits*`) applied over its rectangle and released.
-void ee_screens_seu_lasso_message(void *message);
-
-/// `EESEALasso::SelectInRectangle`: the selected units in the rectangle (a `GERectangle*`) deselected, the action
-/// (`action`, an `EEAction*`) posted.
-void ee_screens_seu_lasso_in_rectangle(void *action,
-                                       const void *rectangle);
-
 /// `EESEARotateUnits::Virtual4`.
 void ee_screens_seu_rotate(float yaw);
-
-/// `EESETSArea`'s constructor: its controls made on `form` from the control index `*index` (advanced). Freed by
-/// `ee_screens_sear_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-EeScreensSeArea *ee_screens_sear_new(void *form,
-                                     uint32_t *index);
-
-/// The destructor: the controls deleted, a paint action released, the object freed.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_sear_new` (or is NULL) and is not used again.
-void ee_screens_sear_free(EeScreensSeArea *screen);
-
-/// The slot `what` (`EE_SCREENS_SEAR_SORT` ...) with the sub-screen's selection `sel` and the argument `a`.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_sear_new` (or is NULL).
-void ee_screens_sear_call(const EeScreensSeArea *screen,
-                          uint32_t what,
-                          int32_t sel,
-                          int32_t a);
-
-/// `MouseMove` at (`x`, `y`).
-///
-/// # Safety
-/// `screen` comes from `ee_screens_sear_new` (or is NULL).
-void ee_screens_sear_mouse_move(const EeScreensSeArea *screen, float x, float y);
 
 /// `GetCenter`: whether there is one; it into `out[0..2]`.
 ///
@@ -16451,44 +16281,6 @@ void *ee_screens_seet_slot(void *controls,
                            uint32_t a,
                            uint32_t k);
 
-/// The effect types' events (`EESEERust`, made by `EE_SCREENS_SEET_EV_OBJECTS` with these types and the controls):
-/// 0 the military group's object moved in (`a` 1) or out (`a` 0) of the group (`b`: the list's line), 1 the
-/// dialogue's camera scroll speed shown, 2 the AI attribute's ranges shown (`b`: the attribute combo box's line).
-///
-/// # Safety
-/// `types` are an effect screen's types (`ee_screens_sefx_new`; or NULL); `controls` are its controls.
-void ee_screens_seet_event(const EeScreensSeEffects *types,
-                           void *controls,
-                           uint32_t what,
-                           uint32_t a,
-                           uint32_t b);
-
-/// `EEUIFSEElevation`'s constructor: every control made on `form` from the control index `*index` (advanced), the
-/// paint area over the form's edge `scroll` and `brushes`. Freed by `ee_screens_seel_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-EeScreensSeElevation *ee_screens_seel_new(void *form,
-                                          void *scroll,
-                                          void *brushes,
-                                          uint32_t *index);
-
-/// The destructor: every control deleted (the original's order), the object freed.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_seel_new` (or is NULL) and is not used again.
-void ee_screens_seel_free(EeScreensSeElevation *tab);
-
-/// `Update` (`EE_SCREENS_SEEL_UPDATE`) or `MouseMove` at (`x`, `y`).
-///
-/// # Safety
-/// `tab` comes from `ee_screens_seel_new` (or is NULL).
-void ee_screens_seel_call(const EeScreensSeElevation *tab, uint32_t what, float x, float y);
-
-/// The form's object over the C++ `EEUIFScenarioEditor` `shell`, empty until `EE_SCREENS_SEFM_BUILD` (the shell
-/// stores it first: the build's controls call back into it). Freed by `ee_screens_sefm_free`.
-EeScreensSeForm *ee_screens_sefm_new(void *shell);
-
 /// `EEUIFScenarioEditor`'s constructor after `UIForm`'s (`shell` the C++ form): its rectangle (0, 0, 1023, 767),
 /// the form's object made into `*out` (the build's controls call back into it), built, the civilization builder's
 /// points, the music file name `<NONE>`.
@@ -16498,24 +16290,12 @@ EeScreensSeForm *ee_screens_sefm_new(void *shell);
 void ee_screens_sefm_construct(void *shell,
                                EeScreensSeForm **out);
 
-/// The destructor: the events released and the controls deleted (the original's order), the object freed.
-///
-/// # Safety
-/// `form` comes from `ee_screens_sefm_new` (or is NULL) and is not used again.
-void ee_screens_sefm_free(EeScreensSeForm *form);
-
 /// The form's slot `slot` (`EE_SCREENS_SEFM_*`: a control, an event, a flag, the current tab ...); 0 for none.
 ///
 /// # Safety
 /// `form` comes from `ee_screens_sefm_new` (or is NULL).
 size_t ee_screens_sefm_get(const EeScreensSeForm *form,
                            uint32_t slot);
-
-/// The form's slot `slot` set to `value`.
-///
-/// # Safety
-/// `form` comes from `ee_screens_sefm_new` (or is NULL).
-void ee_screens_sefm_set(const EeScreensSeForm *form, uint32_t slot, size_t value);
 
 /// The selection's size (`index` = -1) or its unit `index`'s id (`EEUnitHandle`'s 0xffffffff past the end).
 ///
@@ -16584,104 +16364,11 @@ void ee_screens_segr_call(const EeScreensSeGroup *g,
                           float y,
                           void *p);
 
-/// `EESEInstructions`' constructor: its controls made on `form` from the control index `*index` (advanced). Freed by
-/// `ee_screens_sein_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-EeScreensSeInstructions *ee_screens_sein_new(void *form,
-                                             uint32_t *index);
-
-/// The destructor: every control deleted (the original's order), the object freed.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_sein_new` (or is NULL) and is not used again.
-void ee_screens_sein_free(EeScreensSeInstructions *tab);
-
-/// One of the tab's members (`EE_SCREENS_SEIN_LOAD`, `_ENTER`, `_STORE`).
-///
-/// # Safety
-/// `tab` comes from `ee_screens_sein_new` (or is NULL).
-void ee_screens_sein_call(const EeScreensSeInstructions *tab, uint32_t what);
-
-/// `EEUIFSEMap`'s constructor: every control made on `form` from the control index `*index` (advanced); `shell` is
-/// the C++ `EEUIFSEMap` (the create button's and the elevation file event's). Freed by `ee_screens_semp_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-EeScreensSeMap *ee_screens_semp_new(void *shell,
-                                    void *form,
-                                    uint32_t *index);
-
-/// The destructor: every control deleted (the original's order), the object freed.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_semp_new` (or is NULL) and is not used again.
-void ee_screens_semp_free(EeScreensSeMap *tab);
-
-/// One of the tab's members (`EE_SCREENS_SEMP_ENTER` ...) with its argument `a`.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_semp_new` (or is NULL).
-void ee_screens_semp_call(const EeScreensSeMap *tab, uint32_t what, int32_t a);
-
-/// A kind radio button's `Check` after the radio button's own (`id`: 0x6e blank, 0x6f random, 0x6d seeded) or its
-/// `HideControls` (`id` 0), over the controls of `form` by id.
-///
-/// # Safety
-/// `form` is the editor form.
-void ee_screens_semp_kind(void *form,
-                          uint32_t id);
-
-/// `EESETSObject`'s constructor: every control made on `form` from the control index `*index` (advanced).
-/// Freed by `ee_screens_seob_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-EeScreensSeObject *ee_screens_seob_new(void *form,
-                                       uint32_t *index);
-
-/// The destructor: every control deleted (the original's order), the object freed.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_seob_new` (or is NULL) and is not used again.
-void ee_screens_seob_free(EeScreensSeObject *screen);
-
-/// One of the screen's members (`EE_SCREENS_SEOB_REFRESH` ...) with its arguments; `GetIsSelectOnMap`'s answer.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_seob_new` (or is NULL).
-uint32_t ee_screens_seob_call(const EeScreensSeObject *screen,
-                              uint32_t what,
-                              uint32_t a,
-                              uint32_t b);
-
-/// `MouseMove` at (x, y).
-///
-/// # Safety
-/// `screen` comes from `ee_screens_seob_new` (or is NULL).
-void ee_screens_seob_mouse_move(const EeScreensSeObject *screen, float x, float y);
-
 /// `GetNames`: the user's objects' names into the C++ `std::vector<UWideString>` `out`.
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_seob_new` (or is NULL); `out` is a vector.
 void ee_screens_seob_get_names(const EeScreensSeObject *screen, void *out);
-
-/// `EESEPlayerScreen`'s constructor: every control made on `form` from the control index `*index` (advanced);
-/// `player_selection` is the editor's player combo box. Freed by `ee_screens_sepl_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-EeScreensSePlayers *ee_screens_sepl_new(void *form,
-                                        void *player_selection,
-                                        uint32_t *index);
-
-/// The destructor: every control deleted (the original's order), the object freed.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_sepl_new` (or is NULL) and is not used again.
-void ee_screens_sepl_free(EeScreensSePlayers *screen);
 
 /// One of the tab's members (`EE_SCREENS_SEPL_LEAVE` ...) with its arguments; `GetPlayerCount`'s answer.
 ///
@@ -16700,12 +16387,6 @@ void *ee_screens_sepl_control(const EeScreensSePlayers *screen,
                               uint32_t row,
                               uint32_t which);
 
-/// `EEUIFScenarioEditor::Close` (the C++ member forwards here with the form).
-///
-/// # Safety
-/// `form` is the live editor form.
-void ee_screens_sefm_close(void *form);
-
 /// `EESELoadThread::EESELoadThread(editor, priority)`.
 void ee_screens_selt_construct(void *thread, void *editor, long priority);
 
@@ -16714,19 +16395,6 @@ void ee_screens_selt_destroy(void *thread);
 
 /// `EESELoadThread::Main(thread)` (the thread procedure).
 unsigned long ee_screens_selt_main(void *thread);
-
-/// The text actions' `Virtual4` (`action` its [`EeScreensSeltInfo`]): the export (`import` false) or the import.
-void ee_screens_seia_run(void *action,
-                         bool import_text);
-
-/// The questions' answers: `EESEExportTextAnswer(spec)` (`import` false) or `EESEImportTextAnswer(info)`.
-void ee_screens_seia_answer(void *p,
-                            bool import_text);
-
-/// The buttons' events' `ProcessEvent(form)` (the `EESEERust` kinds `EE_SCREENS_SEE_TEXT_*`): the export (`import`
-/// false) or the import.
-long ee_screens_seia_event(void *form,
-                           bool import_text);
 
 /// `EESEDiplomacyShow` (the shell's `gEEUIShellDiplomacyShow`, ee/EEUIShell.h): `button`'s bitmaps and help for
 /// `state`.
@@ -16775,28 +16443,6 @@ void ee_screens_bitmap_uvs(EeGeBitmap *bitmap,
 void ee_screens_sepl_color(EeGeText *text,
                            uint32_t flags);
 
-/// `EESETSCondition`'s constructor on the form: its controls from the control index `*index` (advanced; the screen
-/// font is `gSeplScreenFont`). Freed by `ee_screens_secd_free`.
-///
-/// # Safety
-/// `form` is the editor form; `index` is valid.
-EeScreensSeConditionScreen *ee_screens_secd_new(void *form,
-                                                uint32_t *index);
-
-/// The destructor: the controls deleted, the types' event released, the object freed.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_secd_new` (or is NULL) and is not used again.
-void ee_screens_secd_free(EeScreensSeConditionScreen *screen);
-
-/// The slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `selection`.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_secd_new` (or is NULL).
-void ee_screens_secd_call(const EeScreensSeConditionScreen *screen,
-                          uint32_t what,
-                          int32_t selection);
-
 /// `GetNames`: the scenario's user conditions' names into the `std::vector<UWideString>` `names`.
 ///
 /// # Safety
@@ -16808,26 +16454,6 @@ void ee_screens_secd_names(const EeScreensSeConditionScreen *screen, void *names
 /// # Safety
 /// `screen` comes from `ee_screens_secd_new` (or is NULL).
 void *ee_screens_secd_handle(const EeScreensSeConditionScreen *screen, uint32_t which);
-
-/// `EESETSEffect`'s constructor on the form: its controls from the control index `*index` (advanced; the screen
-/// font is `gSeplScreenFont`). Freed by `ee_screens_sefx_free`.
-///
-/// # Safety
-/// `form` is the editor form; `index` is valid.
-EeScreensSeEffectScreen *ee_screens_sefx_new(void *form,
-                                             uint32_t *index);
-
-/// The destructor: the controls and the title deleted, the types' events released, the object freed.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_sefx_new` (or is NULL) and is not used again.
-void ee_screens_sefx_free(EeScreensSeEffectScreen *screen);
-
-/// The slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `selection`.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_sefx_new` (or is NULL).
-void ee_screens_sefx_call(const EeScreensSeEffectScreen *screen, uint32_t what, int32_t selection);
 
 /// `GetNames`: the scenario's user effects' names into the `std::vector<UWideString>` `names`.
 ///
@@ -16874,108 +16500,17 @@ int32_t ee_screens_setlb_call(uint32_t which,
 bool ee_screens_setnx_terrain_less(int32_t first,
                                    int32_t second);
 
-/// `EEUIFSETerrain`'s constructor: every control made on `form` from the control index `*index` (advanced), the
-/// lists' events over the C++ `tab`, the paint area over the form's edge `scroll` and `brushes`. Freed by
-/// `ee_screens_setn_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-EeScreensSeTerrain *ee_screens_setn_new(void *tab,
-                                        void *form,
-                                        void *scroll,
-                                        void *brushes,
-                                        uint32_t *index);
-
-/// The destructor: every control deleted (the original's order), the previews released, the object freed.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_setn_new` (or is NULL) and is not used again.
-void ee_screens_setn_free(EeScreensSeTerrain *tab);
-
-/// A member (`EE_SCREENS_SETN_UPDATE`, `_MOUSE_MOVE` at (`x`, `y`), `_ENTER`, `_LEAVE`) or a list's event
-/// (`_TYPE_CHANGE`, `_COLOR_CHANGE` of the list `list`).
-///
-/// # Safety
-/// `tab` comes from `ee_screens_setn_new` (or is NULL).
-void ee_screens_setn_call(const EeScreensSeTerrain *tab,
-                          uint32_t what,
-                          void *list,
-                          float x,
-                          float y);
-
-/// The paint area `paint`'s `CreatePaintAction` -> the new `EESEAPaint` (NULL: none).
-///
-/// # Safety
-/// `tab` comes from `ee_screens_setn_new` (or is NULL).
-void *ee_screens_setn_paint(const EeScreensSeTerrain *tab, void *paint);
-
-/// A paint type radio's `Check` on `form` (after the base's): its id's controls shown or hidden.
-///
-/// # Safety
-/// `form` is the editor form.
-void ee_screens_setn_check(void *form, uint32_t id);
-
 /// The gate's reads (`EE_SCREENS_SETN_GET_*`, `k` an index).
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_setn_new` (or is NULL).
 int32_t ee_screens_setn_get(const EeScreensSeTerrain *tab, uint32_t what, uint32_t k);
 
-/// `EEUIFSEBrushGroup`'s constructor's controls on `form` at (`x`, `y`) from the control index `*index` (advanced),
-/// the radios over the C++ `group`: the title into `out[0]`, the tiny .. huge radios into `out[1..6]`.
-///
-/// # Safety
-/// `index` points at the form's next control index, `out` at six handles.
-void ee_screens_sebr_build(void *group,
-                           void *form,
-                           float x,
-                           float y,
-                           uint32_t *index,
-                           size_t *out);
-
-/// `EESETriggerJump`'s decision ([`trigger_jump`]): -1 for none, else the screen << 32 | the entry.
-int64_t ee_screens_trigger_jump(unsigned long kind,
-                                unsigned long selection,
-                                unsigned long first_object,
-                                unsigned long count);
-
-/// `EESETSTrigger`'s constructor: every control made on `form` from the control index `*index` (advanced).
-/// Freed by `ee_screens_setr_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-EeScreensSeTrigger *ee_screens_setr_new(void *form,
-                                        uint32_t *index);
-
-/// The destructor: every control deleted (the original's order), the object freed.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_setr_new` (or is NULL) and is not used again.
-void ee_screens_setr_free(EeScreensSeTrigger *screen);
-
-/// One of the screen's members (`EE_SCREENS_SETR_LIST_OP` ...) on the trigger `selection` with its argument.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_setr_new` (or is NULL).
-void ee_screens_setr_call(const EeScreensSeTrigger *screen,
-                          uint32_t what,
-                          uint32_t selection,
-                          uint32_t a);
-
 /// `GetNames`: the triggers' names into the C++ `std::vector<UWideString>` `out`.
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_setr_new` (or is NULL); `out` is a vector.
 void ee_screens_setr_get_names(const EeScreensSeTrigger *screen, void *out);
-
-/// `FillPlaceComboBox(areas, label, combo)` ([`fill_place`]).
-void ee_screens_trgx_fill_place(bool areas, void *label, void *combo);
-
-/// `FillScenarioComboBox(combo, label, areas)` ([`fill_scenario`]).
-void ee_screens_trgx_fill_scenario(void *combo, void *label, bool areas);
-
-/// `FillAreaObjectComboBox(label, combo, areas)` ([`fill_area_object`]).
-void ee_screens_trgx_fill_area_object(void *label, void *combo, bool areas);
 
 /// `SeetTechNameLess`'s comparison ([`tech_less`]).
 bool ee_screens_trgx_tech_less(long a, long b);
@@ -16986,22 +16521,6 @@ bool ee_screens_trgx_unit_type_less(unsigned long a, unsigned long b);
 /// `EESETriggerJump(kind, selection)` ([`trigger_jump`]).
 void ee_screens_trgx_trigger_jump(unsigned long kind, unsigned long selection);
 
-/// `EESETriggerScreen`'s constructor: the controls made on `form` from the control index `*index` (advanced), then
-/// the five sub-screens (the factory 0x17c1e5: trigger, condition, effect, object, area; the screen's font is the
-/// tab's), then their groups disabled. Freed by `ee_screens_sets_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-EeScreensSeTriggerTab *ee_screens_sets_new(void *form,
-                                           uint32_t *index);
-
-/// The destructor: the list and the sub-tabs deleted, the five sub-screens (in order), the rest of the controls,
-/// the object freed.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_sets_new` (or is NULL) and is not used again.
-void ee_screens_sets_free(EeScreensSeTriggerTab *tab);
-
 /// The sub-screen `k`'s object (an `EeScreensSeTrigger*` .. `EeScreensSeArea*` by `k`; NULL out of range); its
 /// selection into `selection` and whether it has one into `has`, each unless NULL.
 ///
@@ -17011,12 +16530,6 @@ void *ee_screens_sets_sub(const EeScreensSeTriggerTab *tab,
                           uint32_t k,
                           int32_t *selection,
                           bool *has);
-
-/// The sub-screen `k`'s selection set to `selection` (the trigger jump's entry).
-///
-/// # Safety
-/// `tab` comes from `ee_screens_sets_new` (or is NULL).
-void ee_screens_sets_sub_select(const EeScreensSeTriggerTab *tab, uint32_t k, int32_t selection);
 
 /// The sub-screen `k`'s own call `what` (`EE_SCREENS_SETR_*`, `_SESC_*`, `_SEOB_*`, `_SEAR_*` by `k`) with `a` and `b`
 /// and its selection where its class passed it (`editor_tsubs.rs` `op_args`) -> the call's answer (the object
@@ -17056,23 +16569,6 @@ void ee_screens_sets_call(const EeScreensSeTriggerTab *tab,
 /// # Safety
 /// `tab` comes from `ee_screens_sets_new` (or is NULL).
 void *ee_screens_sets_control(const EeScreensSeTriggerTab *tab, uint32_t what, uint32_t a);
-
-/// `EESEUnit`'s constructor: every control made on `form` from the control index `*index` (advanced); `shell` is
-/// the C++ `EESEUnit` (its build tools), `players` the editor's player combo box. Freed by `ee_screens_seun_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-EeScreensSeUnit *ee_screens_seun_new(void *shell,
-                                     void *form,
-                                     void *players,
-                                     uint32_t *index);
-
-/// The destructor: every control deleted, the actions, bitmaps and event released (the original's order), the
-/// object freed.
-///
-/// # Safety
-/// `tab` comes from `ee_screens_seun_new` (or is NULL) and is not used again.
-void ee_screens_seun_free(EeScreensSeUnit *tab);
 
 /// One of the tab's members (`EE_SCREENS_SEUN_UPDATE` ...) with its arguments (`a`, `x`, `y`, `p`).
 ///
@@ -17126,18 +16622,6 @@ EeScreensSewAction *ee_screens_sew_new(void *owner,
 /// # Safety
 /// `action` comes from `ee_screens_sew_new` (or is NULL).
 void ee_screens_sew_begin(EeScreensSewAction *action);
-
-/// `Virtual4`.
-///
-/// # Safety
-/// `action` comes from `ee_screens_sew_new` (or is NULL).
-void ee_screens_sew_run(EeScreensSewAction *action);
-
-/// The `EESEARust`'s destructor.
-///
-/// # Safety
-/// `action` comes from `ee_screens_sew_new` (or is NULL) and is not used after.
-void ee_screens_sew_free(EeScreensSewAction *action);
 
 /// The rotation's yaw kept and the action posted (`EESEARotateUnits::Rotate`).
 ///
@@ -17204,12 +16688,6 @@ void ee_screens_sew_put_down(EeScreensSewAction *action);
 /// `action` comes from `ee_screens_sew_new` (or is NULL).
 void ee_screens_sew_cancel(EeScreensSewAction *action);
 
-/// The move's `mIsMoving`: 1 while a unit is picked up.
-///
-/// # Safety
-/// `action` comes from `ee_screens_sew_new` (or is NULL).
-uint8_t ee_screens_sew_moving(const EeScreensSewAction *action);
-
 /// A unit queued for the placement without a ghost (the original's `mUnits.push_back`: no transport, not posted);
 /// `t` the unit's transformation (sixteen floats).
 ///
@@ -17226,63 +16704,11 @@ void ee_screens_sew_place_push(EeScreensSewAction *action,
 EeScreensSeeEvent *ee_screens_see_new(uint32_t kind,
                                       void *object);
 
-/// `ProcessEvent`: the event's `form` and control `entity`.
-///
-/// # Safety
-/// `event` comes from `ee_screens_see_new` (or is NULL).
-int32_t ee_screens_see_process(const EeScreensSeeEvent *event, void *form, void *entity);
-
-/// The viewport change's rectangle (four floats: left, top, right, bottom) and whether the UI is hidden.
-///
-/// # Safety
-/// `event` comes from `ee_screens_see_new` (or is NULL); `rectangle` points at four floats.
-void ee_screens_see_viewport(EeScreensSeeEvent *event,
-                             const float *rectangle,
-                             uint8_t hidden);
-
-/// The hide-UI event's views (four floats each: left, top, right, bottom), posted while the box is unchecked and
-/// checked (`EESETriggerScreen::Enter`; the original's inline `SetRectangles` on the event's two rectangles).
-///
-/// # Safety
-/// `event` comes from `ee_screens_see_new` (or is NULL); `unchecked` and `checked` point at four floats.
-void ee_screens_see_hide_ui_views(EeScreensSeeEvent *event,
-                                  const float *unchecked,
-                                  const float *checked);
-
-/// The slider event's label, NUL-terminated format, scale and offset (`EESEESliderChange`'s constructor).
-///
-/// # Safety
-/// `event` comes from `ee_screens_see_new` (or is NULL); `format` is NUL-terminated (or NULL).
-void ee_screens_see_slider(EeScreensSeeEvent *event,
-                           void *label,
-                           const char *format,
-                           float scale,
-                           float offset);
-
 /// A control the check box event shows and hides (`EESEECheckDisplay::mControls.push_back`).
 ///
 /// # Safety
 /// `event` comes from `ee_screens_see_new` (or is NULL).
 void ee_screens_see_push_control(EeScreensSeeEvent *event, void *control);
-
-/// The object/area event's label, scenario combo box and area control (`EESEEUseObjectArea`'s constructor).
-///
-/// # Safety
-/// `event` comes from `ee_screens_see_new` (or is NULL).
-void ee_screens_see_object_area(EeScreensSeeEvent *event,
-                                void *label,
-                                void *combo,
-                                void *area);
-
-/// The effect editors' events' objects (`EESETSETCAMGModifyObject`: the type and its two lists;
-/// `EESETSETMSDCameraScrollChange`, `EESETSETSAAAttributeChange`: the type and the effect's controls, `c` NULL).
-///
-/// # Safety
-/// `event` comes from `ee_screens_see_new` (or is NULL).
-void ee_screens_see_objects(EeScreensSeeEvent *event,
-                            void *a,
-                            void *b,
-                            void *c);
 
 /// A slider event of `kind` (`EE_SCREENS_SEE_SLIDER_CHANGE` or `EE_SCREENS_SEE_UNIT_LIMIT`) made with its label,
 /// format, scale and offset (`EESEENewSliderChange`, `EESEENewUnitLimit`).
@@ -17303,21 +16729,6 @@ EeScreensSeeEvent *ee_screens_see_new_object_area(void *label,
 /// An effect editor's event of `kind` made with its objects (`EESEENewObjects`).
 EeScreensSeeEvent *ee_screens_see_new_objects(uint32_t kind, void *a, void *b, void *c);
 
-/// The `EESEERust`'s destructor.
-///
-/// # Safety
-/// `event` comes from `ee_screens_see_new` (or is NULL) and is not used after.
-void ee_screens_see_free(EeScreensSeeEvent *event);
-
-/// `EEUIBGenericBackground::DrawBackground`: the background (its `GERectangle`, frame scale and flags) drawn within
-/// `clip` (a `GERectangle`); the panel's draw result.
-long ee_screens_frame_draw(void *background,
-                           const void *rectangle,
-                           float scale_x,
-                           float scale_y,
-                           uint32_t flags,
-                           const void *clip);
-
 /// The constructor's members (the record value-initialised): its kind set, then the kind's defaults.
 ///
 /// # Safety
@@ -17330,12 +16741,6 @@ void ee_screens_ga_init(EeScreensGaFields *r,
 /// # Safety
 /// As `ee_screens_ga_init`.
 void ee_screens_ga_free(EeScreensGaFields *r);
-
-/// `Virtual4`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-void ee_screens_ga_run(EeScreensGaFields *r);
 
 /// The mouse click's `Execute`.
 ///
@@ -17449,17 +16854,8 @@ void ee_screens_gb_construct(size_t bg,
                              float sx,
                              float sy);
 
-/// `EEUIBGenericBackground::Open`.
-void ee_screens_gb_open(size_t bg);
-
-/// `EEUIBMapBackground::LoadBackground`.
-int64_t ee_screens_mb_load(size_t bg);
-
 /// `EEUICCommandUnits`' constructor's body after the record and the display mode.
 void ee_screens_cu_construct(size_t cu, size_t listener);
-
-/// `~EEUICCommandUnits`' body.
-void ee_screens_cu_destroy(size_t cu);
 
 /// Appends `length` bytes at `text` to the shim's out text (`EeScreensShimOut`).
 ///
@@ -17519,58 +16915,8 @@ void ee_screens_su_construct(void *box_);
 /// `box_` is the box being destroyed.
 void ee_screens_su_destroy(void *box_);
 
-/// `EEUIRustControl`'s destructor: the control's draw objects freed (nothing for a control with none).
-void ee_screens_hud_draw_free(void *control);
-
-/// `EEUICPortrait`'s constructor's draw objects: its bitmap (`mPortrait`, the class's), the research bar (green),
-/// the improvement bar (yellow) and the background (red, over the portrait's rectangle), all half opaque.
-///
-/// # Safety
-/// `bitmap` is the portrait's live `GEBitmap*`; `rect` four floats (left, top, right, bottom).
-void ee_screens_portrait_draw_init(void *portrait,
-                                   void *bitmap,
-                                   const float *rect);
-
 /// The status box's icon `icon` (0..50).
 EeScreensIconBitmap *ee_screens_icon_bitmap(int64_t icon);
-
-/// The state of a bar `width` x `height`; `icon` (four floats: left, top, right, bottom) gets one icon's rectangle.
-void *ee_screens_icon_bar_new(float width,
-                              float height,
-                              float *icon);
-
-/// The destructor: the snapshot's buttons released, the state freed.
-void ee_screens_icon_bar_free(void *state, void *bar);
-
-/// `CopyData`.
-int64_t ee_screens_icon_bar_copy_data(void *state, void *bar);
-
-/// `DrawPolygons`.
-int64_t ee_screens_icon_bar_draw(void *state, void *bar);
-
-/// `MouseLButtonUp`.
-int64_t ee_screens_icon_bar_mouse_l_up(void *state, void *bar);
-
-/// `MouseRButtonUp`.
-int64_t ee_screens_icon_bar_mouse_r_up(void *state, void *bar);
-
-/// `MouseMove`.
-int64_t ee_screens_icon_bar_mouse_move(void *state, void *bar);
-
-/// `Update`.
-void ee_screens_icon_bar_update(void *state, void *bar);
-
-/// `LobbyUpdatePlayer`: the given parts (`LobbyShowPlayer`'s flags) of one slot's row.
-void ee_screens_lobby_update_player(long slot, long flags);
-
-/// `LobbyUpdateGameOptions`: the lobby's game options redrawn.
-void ee_screens_lobby_update_game_options();
-
-/// `LobbyUpdateForm`: the lobby's end epoch, its events and its controls enabled.
-void ee_screens_lobby_update_form();
-
-/// `LobbyShowTransferProgress`: a client's file transfer on its row.
-void ee_screens_lobby_show_transfer_progress(uint8_t slot, uint8_t progress);
 
 /// An option of the lobby's options (`EEMGameOptions`' numbers, `EE_SCREENS_OPTION_*`; 0 the load type, 17 the
 /// victory flag) set to `value` (the C++ `long`'s: truncated to `c_long`; a flag is set when non-zero).
@@ -17585,9 +16931,6 @@ void ee_screens_main_form_chat_line(void *call);
 
 /// `EEUIFMainGame::ShowInformation` of the host's call record's dialog message.
 void ee_screens_main_form_show_information(void *call);
-
-/// `EEUIFMainGame`'s constructor after `UIForm`'s, over the host's call record (it reads no control).
-void ee_screens_main_form_construct(void *call);
 
 /// `EEUIFMainGame`'s constructor body: the form's record registered (`fields`, its `EeScreensMainFormFields` base),
 /// then the construction (`ee_screens_main_form_construct`; `call`'s first word is the form).
@@ -17660,10 +17003,6 @@ void *ee_screens_status_box_control(const EeScreensStatusBoxFields *record, int6
 /// `EEUIFMGStatusButton`'s constructor: the button `button` and its record `fields`.
 void ee_screens_status_button_fields(void *button, EeScreensStatusButtonFields *fields);
 
-/// `EEUIFMainGame`'s constructor: the form `form` and its record `fields` (the record's offset is the class's).
-void ee_screens_main_form_fields(void *form,
-                                 EeScreensMainFormFields *fields);
-
 /// `EEUIFMGMainGroup`'s constructor: the group `group` and its record `fields`.
 void ee_screens_main_group_fields(void *group, EeScreensMainGroupFields *fields);
 
@@ -17680,34 +17019,14 @@ int64_t ee_screens_main_group_member(void *group,
 /// `EEUIMiniMap`'s constructor's body (`rect` the `GERectangle*`).
 void ee_screens_mm_construct(size_t map, size_t rect, uint32_t border);
 
-/// `~EEUIMiniMap`'s body.
-void ee_screens_mm_destroy(size_t map);
-
-/// `EEUIMiniMap::CopyData`.
-int64_t ee_screens_mm_copy_data(size_t map);
-
 /// `EEUIMiniMap::LoadMedia`.
 void ee_screens_mm_load_media();
 
 /// `EEUIMiniMap::UnloadMedia`.
 void ee_screens_mm_unload_media();
 
-/// `EEUIMiniMap::DrawPolygons`.
-int64_t ee_screens_mm_draw_polygons(size_t map);
-
-/// `EEUIMiniMap::MouseRButtonDown`.
-int64_t ee_screens_mm_mouse_r_down(size_t map);
-
-/// `EEUIMiniMap::SetLocation`.
-void ee_screens_mm_set_location(size_t map, float x, float y);
-
 /// `EEUIMiniMap::Update` (`minimap` the `EEMiniMap*`).
 void ee_screens_mm_update(size_t minimap);
-
-/// `EEScreenEvent::ProcessEvent`: the screen event `event` on `form` (`UIForm*`) from `entity`; `kErrorOK` (0).
-long ee_screens_event(uint32_t event,
-                      void *form,
-                      void *entity);
 
 /// `EEUIMiniMap::MouseLButtonUp` on the control `map`: its result.
 int64_t ee_screens_mini_map_mouse_l_up(void *map);
@@ -17779,41 +17098,8 @@ void ee_screens_gate_build(EeScreensBuildGateFields *gate,
                            float y,
                            int32_t direction);
 
-/// `EEUIBuildWall::Initialize`: starts wall placement for a player: no points yet, the wall class's media loaded.
-void ee_screens_wall_initialize(EeScreensBuildWallFields *wall,
-                                int32_t player);
-
-/// `EEUIBuildWall::Terminate`: ends wall placement: unlocks the cursor and unloads the wall class's media.
-void ee_screens_wall_terminate(EeScreensBuildWallFields *wall);
-
-/// `EEUIBuildGate::ClearGhostUnits`: restores the player's wall colours and removes the gate ghost.
-void ee_screens_gate_clear_ghosts(EeScreensBuildGateFields *gate);
-
-/// `EEUIBuildGate::Initialize`: starts gate placement for a player: highlights the walls a gate can go on and loads
-/// the gate's media.
-void ee_screens_gate_initialize(EeScreensBuildGateFields *gate,
-                                int32_t player);
-
-/// `EEUIBuildGate::Terminate`: ends gate placement: removes highlights and ghosts, unlocks the cursor and unloads the
-/// gate's media.
-void ee_screens_gate_terminate(EeScreensBuildGateFields *gate);
-
 /// `EEUICPortrait::Update`.
 void ee_screens_portrait_update(void *portrait);
-
-/// `EEUICPortrait::DrawPolygons`.
-int64_t ee_screens_portrait_draw(void *portrait);
-
-/// `EEUICPortrait::GetHelpString`: whether there is a tooltip; `out` (a `UWideString*`) emptied, then the host builds
-/// the text there.
-///
-/// # Safety
-/// `out` is the caller's live string.
-bool ee_screens_portrait_help(void *portrait,
-                              void *out);
-
-/// `EEUICPortrait::MouseLButtonDown` (and the right press).
-int64_t ee_screens_portrait_mouse_down(void *portrait);
 
 /// `EEUICPortrait::SetUnit(unit)` (an `EEUnit*`, NULL for none).
 void ee_screens_portrait_set_unit(void *portrait, void *unit);
@@ -17825,15 +17111,6 @@ void ee_screens_portrait_init(void *portrait,
                               float right,
                               float bottom,
                               bool show);
-
-/// The destructor's body (`EEUICPortrait::~EEUICPortrait`).
-void ee_screens_portrait_free(void *portrait);
-
-/// `EEUICPortrait::DrawTextA` -> its result.
-int64_t ee_screens_portrait_draw_text(void *portrait);
-
-/// `EEUICPortrait::MouseMove` -> 0.
-int64_t ee_screens_portrait_mouse_move(void *portrait);
 
 /// The summary's line graph's value format (`EEUIPGSLineGraph::FormatXValues` for `axis` 0, the game's time,
 /// `FormatYValues` for 1) into `out` (`capacity` bytes); its length in bytes (ee_ui graphobj.rs's format).
@@ -17871,33 +17148,9 @@ void ee_screens_mfb_destroy(size_t form);
 
 void ee_screens_upb_construct(size_t button);
 
-void ee_screens_upb_button_down(size_t button);
-
-int64_t ee_screens_upb_copy_data(size_t button);
-
-int64_t ee_screens_upb_draw_text(size_t button);
-
-void ee_screens_upb_mouse_over(size_t button);
-
-int64_t ee_screens_upb_right_down(size_t button);
-
-void ee_screens_upb_set_dirty(size_t button, bool dirty);
-
 void ee_screens_cbb_construct(size_t table, size_t list, bool tabable);
 
-void ee_screens_cbb_append(size_t list, size_t lines);
-
-int64_t ee_screens_cbb_copy_data(size_t list);
-
 void ee_screens_att_construct(size_t attr, size_t font, size_t color);
-
-int64_t ee_screens_att_copy_data(size_t attr);
-
-int64_t ee_screens_att_draw_text(size_t attr);
-
-int64_t ee_screens_sbm_right_down(size_t button);
-
-void ee_screens_sbm_tabbed_from(size_t button);
 
 int64_t ee_screens_mff_load(size_t info,
                             size_t button,
@@ -17908,15 +17161,6 @@ int64_t ee_screens_mff_load(size_t info,
 int64_t ee_screens_mff_save(bool info, bool button, size_t file);
 
 void ee_screens_mff_set_error(size_t form, uint32_t index, size_t text);
-
-/// A shell's constructor: the kind `kind` of the control `ctl`, made from `args[0..n]`; NULL for an unknown kind.
-///
-/// # Safety
-/// `args` holds `n` words (or is NULL with `n` 0).
-EeScreensShell *ee_screens_shell_new(uint32_t kind,
-                                     void *ctl,
-                                     const int64_t *args,
-                                     uint32_t n);
 
 /// A shell's `Make`: the kind made (`ee_screens_shell_new`), stored at `*state` with its override mask at `*over`,
 /// then its constructor body run (`ee_screens_shell_init`: the body may reach the shell through its control, so the
@@ -17942,18 +17186,6 @@ int64_t ee_screens_shell_op_at(const void *ctl,
                                int64_t b,
                                float *f);
 
-/// The kind's override mask (`EE_SCREENS_SV_*` bits).
-///
-/// # Safety
-/// `s` is NULL or a live shell.
-uint64_t ee_screens_shell_overrides(const EeScreensShell *s);
-
-/// The kind's constructor body.
-///
-/// # Safety
-/// `s` is NULL or a live shell.
-void ee_screens_shell_init(const EeScreensShell *s);
-
 /// The kind's override of the virtual `v` (`EE_SCREENS_SV_*`); `f` the virtual's floats (NULL: none).
 ///
 /// # Safety
@@ -17963,12 +17195,6 @@ int64_t ee_screens_shell_virtual(const EeScreensShell *s,
                                  int64_t a,
                                  int64_t b,
                                  float *f);
-
-/// The kind's own method `op` (`EE_SCREENS_SKOP_*`).
-///
-/// # Safety
-/// `s` is NULL or a live shell; `f` is NULL or four floats.
-int64_t ee_screens_shell_op(const EeScreensShell *s, uint32_t op, int64_t a, int64_t b, float *f);
 
 /// The deleted class's name (NUL-terminated, static).
 ///
@@ -18008,13 +17234,6 @@ void ee_screens_status_box_hide_backgrounds(void *call);
 
 /// `EEUIFMGStatusBox::LoadIcons`.
 void ee_screens_status_box_load_icons(void *call);
-
-/// One button op (`EE_SCREENS_SB_OP_*`) over the form's call record, as [`form_op`] sends it to the form's host.
-int64_t ee_screens_status_button_op(void *call,
-                                    uint32_t op,
-                                    int64_t a,
-                                    int64_t b,
-                                    int64_t c);
 
 /// `EEMedia::Get(index)` for the scenario events' media effect (ee_sim scenario event_native.rs: was EEAEManager.cpp's
 /// shim)
@@ -18090,18 +17309,6 @@ bool ee_screens_ae_affects_player(size_t effect,
 /// The same reversed (`aem_affects_player_reversed`).
 bool ee_screens_ae_affects_player_reversed(size_t effect, int64_t player, uint64_t other);
 
-/// `Init(data)` of a template (`data` an `EEAreaEffectData*`, the record's layout).
-bool ee_screens_aet_init(size_t template_, size_t data);
-
-/// `EEAEPassFunctor::Apply(unit)`: one unit of a manager pass.
-void ee_screens_aem_pass(uint32_t which,
-                         size_t arg,
-                         uint64_t player,
-                         float elapsed,
-                         float x,
-                         float y,
-                         size_t unit);
-
 void ee_screens_aem_tick(size_t manager, float elapsed);
 
 void ee_screens_aem_clear(size_t manager);
@@ -18115,9 +17322,6 @@ void ee_screens_aem_template_media(size_t manager, uint64_t index, bool load);
 
 /// `EEUnitAreaEffectList::KeepStrongest`.
 void ee_screens_ael_keep_strongest(size_t list);
-
-/// TEST ONLY: the capture's record after a tick (`EEAECaptureTick`'s target).
-void ee_screens_ae_capture_tick(float elapsed);
 
 /// CVLD (the C strings and the upgrades live for the call).
 void ee_screens_civc_load(const char *name,
@@ -18140,20 +17344,12 @@ int32_t ee_screenscpp_civl_open(size_t s);
 int32_t ee_screenscpp_civl_length(size_t s,
                                   unsigned long *out);
 
-/// `EECBUIListBox::~EECBUIListBox`: the list's state dropped.
-void ee_screens_cbb_destroy(size_t list);
-
-/// `EECBUIListBox::GetTabable` (`mIsTabable`).
-bool ee_screens_cbl_tabable(size_t list);
-
 /// `Load` (0), `LoadPremadeCivilizations` (1), `EECivPowersManager::Load` (2) of `file` (an `FSFile*`).
 long ee_screens_civm_load(size_t file,
                           uint32_t which);
 
 /// `GetCivilizations(out)` (`all`) / `GetCivilizationsOfType(out, era)`.
 void ee_screens_civm_civilizations(size_t out, int32_t era, bool all);
-
-bool ee_screens_civm_apply_upgrade(uint32_t upgrade, long player);
 
 /// `EECivPowersManager::HasPower(player, id)` (`player` an `EEPlayer*`).
 bool ee_screens_civm_has_power(size_t player, long id);
@@ -18180,38 +17376,11 @@ void ee_screens_sci_delete_objects(size_t m);
 /// `EEUISCIFormManager::Get`: the manager (an `EEUISCIFormManager*`).
 size_t ee_screens_sci_get();
 
-/// `EEUISCIFormManager::OpenMap`.
-bool ee_screens_sci_open_map(size_t m);
-
-/// `EEUISCIFormManager::GetMap` (`spec` the `FSFileSpec*` out).
-bool ee_screens_sci_get_map(size_t m, size_t spec);
-
-/// `EEUISCIFormManager::GetScenario`.
-bool ee_screens_sci_get_scenario(size_t m, size_t spec);
-
-/// `EEUISCIFormManager::GetSound`.
-bool ee_screens_sci_get_sound(size_t m, size_t spec);
-
-/// `EEUISCIFormManager::HasMedia`.
-bool ee_screens_sci_has_media(size_t m);
-
 /// `EEUISCIFormManager::SetBlinking`.
 void ee_screens_sci_set_blinking(bool blinking);
 
 /// `EEUIFMGStatusBar`'s constructor's body (`rect` the `GERectangle*`, `form` the `UIForm*`).
 void ee_screens_sba_construct(size_t bar, size_t rect, size_t form, bool editor, bool large_icon);
-
-/// `~EEUIFMGStatusBar`'s body.
-void ee_screens_sba_destroy(size_t bar);
-
-/// `EEUIFMGStatusBar::CopyData`.
-int64_t ee_screens_sba_copy_data(size_t bar);
-
-/// `EEUIFMGStatusBar::DrawPolygons`.
-int64_t ee_screens_sba_draw_polygons(size_t bar);
-
-/// `EEUIFMGStatusBar::DrawTextA`.
-int64_t ee_screens_sba_draw_text(size_t bar);
 
 /// `EEUIFMGStatusBox::UnloadIcons`.
 void ee_screens_sb_unload_icons();
@@ -18222,21 +17391,6 @@ int64_t ee_screens_sb_reload_icons();
 /// `EEUIFMGStatusButton`'s constructor's body (`rectangle` the `GERectangle*`, `table` the
 /// `UIControlsTable*`).
 void ee_screens_sbt_construct(size_t button, size_t manager, size_t rectangle, size_t table);
-
-/// `~EEUIFMGStatusButton`'s body.
-void ee_screens_sbt_destroy(size_t button);
-
-/// `EEUIFMGStatusButton::DrawPolygons`.
-int64_t ee_screens_sbt_draw_polygons(size_t button);
-
-/// `EEUIFMGStatusButton::DrawTextA`.
-int64_t ee_screens_sbt_draw_text(size_t button);
-
-/// `EEUIFMGStatusButton::HotKeyUp`.
-void ee_screens_sbt_hot_key_up(size_t button);
-
-/// `EEUIFMGStatusButton::SetLocation`.
-void ee_screens_sbt_set_location(size_t button, float x, float y);
 
 /// `EEUserInterface::ChangeRasterizer`.
 void ee_screens_ui_change_rasterizer(long rasterizer, long screen);
@@ -18256,15 +17410,6 @@ void ee_screens_ui_pause_graphics();
 /// `EEUserInterface::UpdateInterface`.
 void ee_screens_ui_update_interface();
 
-/// `EEUserInterface::TestScenario` on the UI object `ui`.
-void ee_screens_ui_test_scenario(void *ui);
-
-/// `EEUserInterface::SaveAndTestScenario` on the UI object `ui`.
-void ee_screens_ui_save_and_test_scenario(void *ui);
-
-/// `EEUserInterface::LoadSavedGame(file)` on the UI object `ui` (`file` an `FSFile*`, deleted).
-void ee_screens_ui_load_saved_game(void *ui, void *file);
-
 /// `EEUserInterface::Run` on the UI object `ui`: the UI thread's loop until it quits.
 int64_t ee_screens_ui_run(void *ui);
 
@@ -18276,12 +17421,6 @@ void ee_screens_ui_member(void *ui,
                           int64_t a,
                           int64_t b,
                           int64_t c);
-
-/// `EEUserInterface::ShowLagStatus(player, lagging)` (`ui_game::lag_status`) on the toolkit's Rust objects: under the
-/// manager's copy lock, the current form compared with the main game form (11) and the lobby (26); the waiting
-/// message through the host's string and chat log texts; the lobby's lag button (control 0x111) by index.
-void ee_screens_ui_show_lag_status(uint32_t player,
-                                   bool lagging);
 
 /// `EECreateGameEvent(form, id)`: the event (a `UIEvent*`) or 0.
 size_t ee_screens_um_game_event(size_t form, uint32_t id);
@@ -18340,13 +17479,6 @@ void ee_screens_update_land_continents();
 /// `gUIManager->mInScenarioEditor` for ee_sim (the statistics' gate: player_stats.rs `ee_units_stats_record`).
 bool ee_screens_ui_in_scenario_editor();
 
-/// `EEUIManager`'s constructor: its members zeroed (the constructor's own stores come in `EE_SCREENS_UM_OP_FORMS`)
-/// and the record registered.
-///
-/// # Safety
-/// `rec` is the new manager's record; it lives until `ee_screens_ui_manager_fields_drop`.
-void ee_screens_ui_manager_fields(EeScreensUiManagerFields *rec);
-
 /// `EEUIManager`'s destructor: the record forgotten (the main game form's pointer cleared, as the original's).
 ///
 /// # Safety
@@ -18379,25 +17511,11 @@ long ee_screens_ui_post(const EeScreensUserInterfaceFields *rec,
                         void *p1,
                         void *p2);
 
-/// `EEUserInterface::PostStartLoading` (0x2792c3): 0x407, 0x413 from the scenario editor.
-void ee_screens_ui_post_start_loading(const EeScreensUserInterfaceFields *rec);
-
 /// `EEUserInterface::PostMessage424Once` (0x279756): the icon bar's update, once until it is handled (nothing on a
 /// NULL object, as the original's `this != NULL` test).
 void ee_screens_ui_post_icon_bar_once(EeScreensUserInterfaceFields *rec);
 
-/// `EEUserInterface::SetLoadProgress(fraction)` (0x27965e): the percentage to the UI thread (0x40a); in a game of
-/// several humans also `EEMLoadPercent(mLocalPlayer, percent)` at every new 20 percent step.
-void ee_screens_ui_set_load_progress(const EeScreensUserInterfaceFields *rec,
-                                     float fraction);
-
 extern ptrdiff_t ee_screenscpp_rec_offset(uint32_t kind);
-
-/// `EEUserInterface::HandleMessage`: the thread message `message` with its two parameters, on the UI object `ui`.
-void ee_screens_ui_message(void *ui,
-                           uint32_t message,
-                           int64_t p1,
-                           int64_t p2);
 
 /// `EEUserInterface::HandleEvent`: the window event of type `kind` (its key's `virtual_key`, its zero-terminated
 /// `text`, the composition's `cursor` and `length`).
@@ -18428,30 +17546,14 @@ void ee_screens_unit_hack_call(EeScreensUnitHack *hack,
                                float x,
                                float y);
 
-/// `EEUIBUpgrade::ButtonUp` (the call's out text is the reason's).
-void ee_screens_upgrade_button_up(void *call);
-
 /// `EEUIBUpgrade::GetCanUpgrade`: `unit` gets the unit it stores (left alone when none).
 bool ee_screens_upgrade_can_upgrade(void *call, int64_t *unit);
 
 /// `EEUIBUpgrade::GetDisabled`.
 bool ee_screens_upgrade_disabled(void *call);
 
-/// `EEUIBUpgrade::GetHelpString` (appending to the call's out text).
-bool ee_screens_upgrade_help(void *call);
-
-/// `EEUIBUpgrade::MouseMove` (the call's location).
-int64_t ee_screens_upgrade_mouse_move(void *call);
-
-/// `EEUIBUpgrade::MouseRButtonUp`.
-int64_t ee_screens_upgrade_mouse_r_up(void *call);
-
 /// `EEUIBUpgrade::UpdateCost` (the call's out text is the new cost).
 void ee_screens_upgrade_update_cost(void *call);
-
-/// `EEUIFMGStatusBar`'s mouse handler `which` (`EE_SCREENS_UP_BAR_*`; the call's location is `MouseMove`'s).
-int64_t ee_screens_upgrade_bar_mouse(void *call,
-                                     uint32_t which);
 
 }  // extern "C"
 

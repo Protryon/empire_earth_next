@@ -96,27 +96,6 @@ void ee_ui_control_set_rectangle(EeUiControlFields *fields,
 /// `fields` a live control's record or NULL (false).
 bool ee_ui_control_is(const EeUiControlFields *fields, EeUiControlKind class_);
 
-/// The constructor's state of the record `rec` (the C++ control `cpp`'s base; its rhombi already made), the rectangle
-/// at `rect` (`GERectangle`'s four floats).
-///
-/// # Safety
-/// `rec` is the live base of `cpp`; `rect` four live floats.
-void ee_ui_control_init(EeUiControlFields *rec,
-                        void *cpp,
-                        EeUiHostFn host,
-                        unsigned long control_type,
-                        unsigned long id,
-                        const float *rect,
-                        void *form,
-                        unsigned long index,
-                        unsigned long border_thickness);
-
-/// The destructor's part: the trigger events released and the map freed (the C++ deletes the rhombi).
-///
-/// # Safety
-/// `rec` is a live record [`ee_ui_control_init`] set up.
-void ee_ui_control_release(EeUiControlFields *rec);
-
 /// One of UIControl's methods ([`EeUiControlCall`]).
 ///
 /// # Safety

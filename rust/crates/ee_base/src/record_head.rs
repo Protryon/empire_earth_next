@@ -34,11 +34,12 @@ pub struct EeRecordBase {
 #[derive(Clone, Copy, Debug)]
 pub struct VTablePointer(pub *const core::ffi::c_void);
 
-/// `UReferenceCounter` in a head (`include/lle/UReferenceCounter.h`): its vtable pointer and `mReferenceCount`.
+/// `UReferenceCounter` in a head (`include/lle/UReferenceCounter.h`): its kind word (the original's vtable pointer,
+/// ee_base util refcount.rs) and `mReferenceCount`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct UReferenceCounterHead {
-    pub vptr: VTablePointer,
+    pub kind: usize,
     pub reference_count: core::ffi::c_ulong,
 }
 

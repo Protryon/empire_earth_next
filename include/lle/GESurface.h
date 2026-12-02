@@ -68,7 +68,7 @@ public:
 
     EeDx7Surface* mDX7;                     // the surface (ee_render dx7 surfobj.rs)
 
-    virtual ~GESurface() { ee_dx7sf_destroy(this->mDX7); }   // (exported protected: ??1GESurface@@MAE@XZ)
+    ~GESurface() { ee_dx7sf_destroy(this->mDX7); }   // (exported protected: ??1GESurface@@MAE@XZ)
     unsigned long mLogicalShift = 0;        // port: see GetLogicalShift
     unsigned long mLogicalWidth = 0;        // port: see SetLogicalSize (0: none)
     unsigned long mLogicalHeight = 0;
