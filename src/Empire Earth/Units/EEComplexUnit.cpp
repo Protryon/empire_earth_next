@@ -560,14 +560,6 @@ void EEComplexUnit::Init(EEUnitClass* inClass, const GETransformation& inPlaceme
 
 
 
-// EEComplexUnit::Step (out of line from ee/EEUnit.h): EEPhysics::UpdateUnits calls it for each unit of gWorld's +0xadc
-// deque (provisional name)
-void EEComplexUnit::Step()
-{
-    if (!this->mIsDisabled)
-        ee_units_cu_ai_step(this);
-    ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE, this->mUnitClass, this, 0, 0, 0, 0.0f);
-}
 
 // The sight forwarders (were EESightRings.cpp, 0x20834c..0x208c37: the tile sight is Rust, ee_units tile_sight.rs;
 // units round 16 folded the file here)
