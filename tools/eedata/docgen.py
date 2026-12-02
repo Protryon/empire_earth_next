@@ -1,12 +1,14 @@
-"""Human-readable tables from the text tables (eedata.py doc): the YAML stays the source of truth.
+"""Human-readable tables from the text tables (eedata.py doc): the tables stay the source of truth.
 
   python -I tools/eedata/eedata.py doc epochs TEXTDIR [OUT.md]
 
 epochs: one row per epoch of epochs.yaml, in order: its position (the runtime id), id, label, the title string id,
 the costs and time of the advance into it, its prerequisites, button and hot key, the techs it needs (mRequiredSOL)
-and the node slots of its block, plus the number of techs dbtechtree.yaml puts in it. Written to OUT.md (outside the
+and the node slots of its block, plus the number of techs dbtechtree.csv puts in it. Written to OUT.md (outside the
 repository or under build/: the values are game data) or printed.
 """
+import csv
+import io
 import pathlib
 import sys
 
@@ -21,10 +23,13 @@ COLS = [('#', None), ('id', 'id'), ('label', 'label'), ('title', 'mTitleID'), ('
 def epochs(textdir):
     d = pathlib.Path(textdir)
     eps = parse_yaml((d / 'epochs.yaml').read_bytes().decode('utf-8')).get('records') or []
-    techs = parse_yaml((d / 'dbtechtree.yaml').read_bytes().decode('utf-8')).get('records') or []
+    lines = (d / 'dbtechtree.csv').read_bytes().decode('utf-8').split('\n')
+    rows = list(csv.reader(io.StringIO('\n'.join(ln for ln in lines if not ln.startswith('#')))))
     count = {}
-    for t in techs:
-        count[str(t.get('epoch'))] = count.get(str(t.get('epoch')), 0) + 1
+    for t in rows[1:]:
+        if t:
+            e = t[rows[0].index('epoch')]
+            count[e] = count.get(e, 0) + 1
     out = ['| ' + ' | '.join(c for c, _ in COLS) + ' |', '|' + '---|' * len(COLS)]
     for k, e in enumerate(eps):
         cells = []

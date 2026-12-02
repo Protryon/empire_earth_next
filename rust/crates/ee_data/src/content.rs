@@ -38,7 +38,7 @@ impl Placed {
     }
 }
 
-/// One epoch of the tech tree: the dbtechtree.yaml techs placed in its block's slots (its epochs.yaml entry is item k
+/// One epoch of the tech tree: the dbtechtree.csv techs placed in its block's slots (its epochs.yaml entry is item k
 /// of `Layout::epochs`).
 struct EpochBlock {
     line: i64,
@@ -168,9 +168,14 @@ fn build_lead(t: &Table, g: &mut Getter) -> Res<Vec<Vec<u8>>> {
     Ok(out)
 }
 
-/// CSV columns the exporter can write for a table (tables.csv_columns).
+/// CSV columns the exporter can write for a table (tables.csv_columns; dbtechtree's `epoch` first). The trailing
+/// list's columns, `name[k]` for any k, are not listed: `known_column` takes them.
 fn csv_columns(t: &Table) -> Vec<Vec<u8>> {
-    let mut cols: Vec<Vec<u8>> = vec![b"row".to_vec(), b"id".to_vec()];
+    let mut cols: Vec<Vec<u8>> = Vec::new();
+    if t.container == Container::Techtree {
+        cols.push(b"epoch".to_vec());
+    }
+    cols.extend([b"row".to_vec(), b"id".to_vec()]);
     for s in t.lead {
         let (a, b, n) = lead_spec(s);
         if n == 0 {
@@ -239,37 +244,67 @@ fn split_column(c: &[u8]) -> Option<(Vec<u8>, Vec<usize>)> {
     Some((base.to_vec(), idx))
 }
 
-/// One CSV row -> the same mapping the YAML side gives (arrays as lists with null gaps). `bases` holds `distinct`
-/// different names.
-fn csv_record(bases: &[Bytes], idx: &[Vec<usize>], distinct: usize, cells: &[Bytes], line: i64) -> Node {
-    let mut m = Node::collection(Kind::Map, line);
-    m.keys.reserve_exact(distinct);
-    m.items.reserve_exact(distinct);
-    for c in 0..cells.len() {
-        if cells[c].is_empty() {
-            continue;
-        }
-        let pos = m.keys.iter().position(|k| *k == bases[c]);
-        let at = match pos {
+/// A header column the table has: one of `known` (csv_columns), or the trailing list's `name[k]`.
+fn known_column(t: &Table, known: &[Vec<u8>], c: &[u8]) -> Option<(Vec<u8>, Vec<usize>)> {
+    let split = split_column(c)?;
+    let listed = t.list_name.is_some_and(|l| split.0 == l.as_bytes() && split.1.len() == 1);
+    if listed || known.iter().any(|k| k.as_slice() == c) {
+        Some(split)
+    } else {
+        None
+    }
+}
+
+/// The CSV rows -> the records list: each row the same mapping the YAML side gives (arrays as lists with null gaps;
+/// an empty cell is no value), its keys in the order of their first column. `bases` and `idx`: each column's key
+/// and indices.
+fn csv_records(bases: &[Bytes], idx: &[Vec<usize>], rows: &[Vec<Bytes>], lines: &[i64]) -> Node {
+    // each column's key slot: the keys in the order of their first column
+    let mut keys: Vec<Bytes> = Vec::new();
+    let slot_of: Vec<usize> = bases
+        .iter()
+        .map(|b| match keys.iter().position(|k| k == b) {
             Some(p) => p,
             None => {
-                m.keys.push(bases[c].clone());
-                m.items.push(Node::default());
-                m.keys.len() - 1
+                keys.push(b.clone());
+                keys.len() - 1
             }
-        };
-        // the path down the indices, made a list at each step
-        let mut slot: &mut Node = &mut m.items[at];
-        for &i in &idx[c] {
-            slot.kind = Kind::List;
-            if slot.items.len() <= i {
-                slot.items.resize_with(i + 1, Node::default);
+        })
+        .collect();
+    let mut list = Node::collection(Kind::List, 0);
+    list.items.reserve_exact(rows.len());
+    let mut slots: Vec<Node> = Vec::new();
+    for (cells, &line) in rows.iter().zip(lines) {
+        slots.clear();
+        slots.resize_with(keys.len(), Node::default);
+        for (c, cell) in cells.iter().enumerate() {
+            if cell.is_empty() {
+                continue;
             }
-            slot = &mut slot.items[i];
+            // the path down the indices, made a list at each step
+            let mut slot: &mut Node = &mut slots[slot_of[c]];
+            for &i in &idx[c] {
+                slot.kind = Kind::List;
+                if slot.items.len() <= i {
+                    slot.items.resize_with(i + 1, Node::default);
+                }
+                slot = &mut slot.items[i];
+            }
+            *slot = Node::scalar(cell.clone(), true, line);
         }
-        *slot = Node::scalar(cells[c].clone(), true, line);
+        let present = slots.iter().filter(|n| n.kind != Kind::Null).count();
+        let mut m = Node::collection(Kind::Map, line);
+        m.keys.reserve_exact(present);
+        m.items.reserve_exact(present);
+        for (k, n) in keys.iter().zip(slots.drain(..)) {
+            if n.kind != Kind::Null {
+                m.keys.push(k.clone());
+                m.items.push(n);
+            }
+        }
+        list.items.push(m);
     }
-    m
+    list
 }
 
 /// The records `ats` of a list -> positions in file order: an explicit row must be after the previous explicit one, a
@@ -350,7 +385,7 @@ fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
     const HEAD: [&[u8]; 3] = [b"eedata", b"format", b"rows"];
     let mut csv_lines: Vec<i64> = Vec::new();
     let mut doc = Node::default();
-    let mut csv_records = Node::collection(Kind::List, 0);
+    let mut csv_list = Node::collection(Kind::List, 0);
     if t.yaml {
         doc = parse_yaml_shared(&src)?;
         if doc.kind != Kind::Map {
@@ -381,18 +416,13 @@ fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
         let mut bases: Vec<Bytes> = Vec::with_capacity(csv.header.len());
         let mut idx = Vec::with_capacity(csv.header.len());
         for c in &csv.header {
-            let split = if known.iter().any(|k| k.as_slice() == &c[..]) { split_column(c) } else { None };
-            let Some((b, i)) = split else {
+            let Some((b, i)) = known_column(t, &known, c) else {
                 fail!(name, ": unknown column ", c);
             };
             bases.push(Bytes::from(b));
             idx.push(i);
         }
-        let distinct = (0..bases.len()).filter(|&i| !bases[..i].contains(&bases[i])).count();
-        csv_records.items.reserve_exact(csv.rows.len());
-        for r in 0..csv.rows.len() {
-            csv_records.items.push(csv_record(&bases, &idx, distinct, &csv.rows[r], csv.row_lines[r]));
-        }
+        csv_list = csv_records(&bases, &idx, &csv.rows, &csv.row_lines);
         csv_lines = csv.row_lines;
     }
     if let Some(h) = &head[0] {
@@ -415,24 +445,22 @@ fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
                 fail!(name, ": unknown top-level key ", k);
             }
         }
-        let records = doc.find(b"records");
-        if let Some(r) = records {
+        if !t.yaml && head[2].is_some() {
+            fail!(name, ": unknown directive rows");
+        }
+    }
+    let records = if t.yaml { take_records(&mut doc).map(Rc::new) } else { Some(Rc::new(csv_list)) };
+    if t.container == Container::Techtree || t.container == Container::Epochs {
+        if let Some(r) = &records {
             if !r.is_missing() && r.kind != Kind::List {
                 fail!(name, ": records must be a list");
             }
-            if r.kind == Kind::List {
-                for m in &r.items {
-                    if m.kind != Kind::Map {
-                        fail!(name, ": records must be a list of mappings");
-                    }
-                }
+            if r.kind == Kind::List && r.items.iter().any(|m| m.kind != Kind::Map) {
+                fail!(name, ": records must be a list of mappings");
             }
         }
-        let records = take_records(&mut doc).map(Rc::new);
         return Ok(Doc { records, total, rows: Vec::new() });
     }
-    let records: Option<Rc<Node>> =
-        if t.yaml { take_records(&mut doc).map(Rc::new) } else { Some(Rc::new(csv_records)) };
     let records = records.filter(|r| !r.is_missing());
     let rows = place_records(records.as_ref(), total, name.as_bytes(), if t.yaml { None } else { Some(&csv_lines) })?;
     Ok(Doc { records, total, rows })
@@ -494,7 +522,7 @@ impl Content {
         Ok(bits as i32 as i64)
     }
 
-    /// epochs.yaml and dbtechtree.yaml placed: every epoch (its position is its key) with its techs in its block.
+    /// epochs.yaml and dbtechtree.csv placed: every epoch (its position is its key) with its techs in its block.
     fn get_layout(&mut self) -> Res<Rc<Layout>> {
         if let Some(l) = &self.layout {
             return Ok(l.clone());
@@ -1292,5 +1320,35 @@ mod tests {
         assert!(split_column(b"x[]").is_none());
         assert!(split_column(b"x[a]").is_none());
         assert!(split_column(b"[1]").is_none());
+    }
+
+    #[test]
+    fn techtree_from_csv() {
+        // epochs.yaml's one epoch with two slots; dbtechtree.csv's techs: an epoch column, the list as parents[k]
+        let epochs = "records:\n  - id: stone_age\n    slots: 2\n";
+        let techs = "#eedata dbtechtree\n#format 3\nepoch,row,id,parents[0],parents[1],parents[2]\n\
+                     stone_age,1,t_one,5,6,\nstone_age,,t_two,,,\n";
+        let objects = "row,id\n";
+        let mut c = content_of(&[("epochs", epochs), ("dbtechtree", techs), ("dbobjects", objects)]);
+        let out = c.compile(table("dbtechtree")).unwrap_or_else(|e| panic!("{}", String::from_utf8_lossy(&e.text)));
+        let size = table("dbtechtree").record.size as usize;
+        let u32_at = |at: usize| u32::from_le_bytes(out[at..at + 4].try_into().unwrap());
+        // the block: 3 slots (t_two takes the next free one, 2), the epoch record and its empty list, then the slots
+        assert_eq!(u32_at(0), 3);
+        let slot = |k: usize| 4 + (size + 4) + k * (size + 4);
+        assert_eq!(u32_at(slot(0) + size), 0);
+        assert_eq!((u32_at(slot(1) + size), u32_at(slot(1) + size + 4), u32_at(slot(1) + size + 8)), (2, 5, 6));
+        assert_eq!(u32_at(slot(2) + 8 + size), 0); // after slot 1's two parents
+        assert_eq!(out.len(), slot(3) + 8);
+        let id = table("dbtechtree").find_field("mID").unwrap().offset as usize;
+        assert_eq!(u32_at(slot(1) + id), 1001);
+        assert_eq!(u32_at(slot(2) + 8 + id), 1002);
+        // a #rows directive and a column that is not the list's are refused
+        let rows = techs.replace("#format 3\n", "#format 3\n#rows 4\n");
+        let mut c = content_of(&[("epochs", epochs), ("dbtechtree", &rows), ("dbobjects", objects)]);
+        assert!(err_text(c.compile(table("dbtechtree"))).contains("unknown directive rows"));
+        let pair = techs.replace("parents[2]", "parents[2][0]");
+        let mut c = content_of(&[("epochs", epochs), ("dbtechtree", &pair), ("dbobjects", objects)]);
+        assert!(err_text(c.compile(table("dbtechtree"))).contains("unknown column parents[2][0]"));
     }
 }

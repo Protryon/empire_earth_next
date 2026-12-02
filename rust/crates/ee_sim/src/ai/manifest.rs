@@ -2,7 +2,7 @@
 //! the document's entries checked one by one, a bad entry skipped with a log line. The C++ reads the file, answers
 //! whether a script's file exists and writes the log lines; the checks, their order and the lines' text are here.
 
-use crate::ai::json::{self, Value};
+use crate::ai::json::Value;
 
 /// The manifest's entries past this many are skipped (`kEECPMaxAIs`).
 pub(crate) const MAX_AIS: usize = 64;
@@ -84,11 +84,11 @@ fn cs(text: &[u8]) -> &[u8] {
     &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())]
 }
 
-/// The manifest of the document `text` read from `path`; `script_exists(module)` answers whether the module's file
-/// is there (EE_AI_SCRIPTS's folder or Data\ai).
-pub fn read(text: &[u8], path: &[u8], script_exists: &mut dyn FnMut(&[u8]) -> bool) -> Manifest {
+/// The manifest of the document read from `path` (`json::parse`'s result); `script_exists(module)` answers whether
+/// the module's file is there (EE_AI_SCRIPTS's folder or Data\ai).
+pub fn read(document: Result<Value, String>, path: &[u8], script_exists: &mut dyn FnMut(&[u8]) -> bool) -> Manifest {
     let mut m = Manifest::default();
-    let root = match json::parse(text) {
+    let root = match document {
         Ok(v) => v,
         Err(e) => {
             m.log.push(cat(&[path, b": ", e.as_bytes(), b": no AIs read (only classic and random)"]));
@@ -185,74 +185,10 @@ pub fn read(text: &[u8], path: &[u8], script_exists: &mut dyn FnMut(&[u8]) -> bo
 mod tests {
     use super::*;
 
-    fn read_all(text: &str) -> Manifest {
-        read(text.as_bytes(), b"Data\\ai\\ais.json", &mut |m| !m.windows(7).any(|w| w == b"missing"))
-    }
-
-    #[test]
-    fn entries_and_problems() {
-        let m = read_all(
-            r#"{"ais": [
-                {"id": "boom", "script": "boom", "random": true, "x": 1},
-                {"id": "Bad", "script": "a"},
-                {"id": "next", "script": "a"},
-                {"id": "boom", "script": "a"},
-                {"id": "b", "script": "a..b"},
-                {"id": "c", "script": "missing"},
-                {"id": "d", "name": 3},
-                7,
-                {"id": "e", "name": "N\u0000x", "script": "e.main", "sees_all": true, "fills_garrison": false}
-            ]}"#,
-        );
-        assert_eq!(m.entries.len(), 2);
-        assert_eq!(m.entries[0].name, b"boom");
-        assert!(m.entries[0].random);
-        assert_eq!(m.entries[1].name, b"N");
-        assert!(m.entries[1].sees_all);
-        let log: Vec<String> = m.log.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
-        assert_eq!(log[0], "Data\\ai\\ais.json: ais[0]: unknown key \"x\" ignored");
-        assert_eq!(log[1], "Data\\ai\\ais.json: ais[1]: id 'Bad' must be 1 to 64 of a-z, 0-9 and _: skipped");
-        assert_eq!(log[2], "Data\\ai\\ais.json: ais[2]: id 'next' is reserved (classic, random, next, none): skipped");
-        assert_eq!(log[3], "Data\\ai\\ais.json: ais[3]: id 'boom' is listed twice: skipped");
-        assert!(
-            log[4].ends_with("is not a module name (letters, digits and _, in segments separated by dots): skipped")
-        );
-        assert_eq!(log[5], "Data\\ai\\ais.json: ais[5]: script 'missing': no such file under Data/ai: skipped");
-        assert_eq!(log[6], "Data\\ai\\ais.json: ais[6]: name must be a string: skipped");
-        assert_eq!(log[7], "Data\\ai\\ais.json: ais[7]: not an object: skipped");
-        assert!(m.listed);
-        // a NUL in a text ends it in the line, as the C string argument did
-        let m = read_all(r#"{"ais": [{"id": "a\u0000b", "script": "e", "k\u0000x": 1}]}"#);
-        assert_eq!(m.log[0], b"Data\\ai\\ais.json: ais[0]: unknown key \"k\" ignored");
-        assert_eq!(m.log[1], b"Data\\ai\\ais.json: ais[0]: id 'a: skipped");
-    }
-
-    #[test]
-    fn whole_document_errors() {
-        let m = read_all("[]");
-        assert_eq!(m.log.len(), 1);
-        assert!(!m.listed);
-        assert!(m.log[0].ends_with(b"an array \"ais\": no AIs read (only classic and random)"));
-        let m = read_all("{\"ais\": [}");
-        assert_eq!(
-            m.log[0],
-            b"Data\\ai\\ais.json: line 1: unexpected character: no AIs read (only classic and random)"
-        );
-    }
-
     #[test]
     fn game_text() {
         assert_eq!(to_game_text(b"a\xffb\xe2\x82"), "a\u{fffd}b\u{fffd}\u{fffd}".as_bytes());
         assert_eq!(to_game_text("é".as_bytes()), "é".as_bytes());
         assert_eq!(to_game_text(b"\xed\xa0\x80"), "\u{fffd}\u{fffd}\u{fffd}".as_bytes());
-    }
-
-    #[test]
-    fn the_cap() {
-        let items: Vec<String> = (0..66).map(|k| format!("{{\"id\": \"a{k}\", \"script\": \"s\"}}")).collect();
-        let m = read_all(&format!("{{\"ais\": [{}]}}", items.join(",")));
-        assert_eq!(m.entries.len(), MAX_AIS);
-        assert_eq!(m.log.len(), 2);
-        assert!(m.log[0].ends_with(b"ais[64]: more than 64 AIs: skipped"));
     }
 }

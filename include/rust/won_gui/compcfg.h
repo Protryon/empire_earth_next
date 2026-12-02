@@ -346,6 +346,9 @@ enum class EeWonCcCall : int32_t {
   /// config: `*(bool*)a` = `ComponentConfig::HandleInstruction(b, c, d bytes)`, the base's without the kind's own
   /// (a container body's base call)
   HandleInstructionBase = 81,
+  /// config: `*(int*)a` = `Virtual24(c, d bytes)` of the kind `b` (`CfgKindV24`): 1 held, 0 not, 3 a lobby
+  /// control's kind (the lobby's reader); the walk and the table reader's frame are cfgtabgame.rs's (R6 WON round 53)
+  Virtual24 = 82,
 };
 
 /// A config's members (`mConfigMap`, `mCurResourceConfig`, `mConfigParser`, `mStringParser`).
@@ -391,6 +394,12 @@ struct EeWonCfgAt {
   size_t scheme;
   /// The image filter's `mRawImage` (a SmartPtr; R6 WON round 52)
   size_t raw_image;
+  /// `ScreenContainer::mCurScreen` (borrowed; R6 WON round 53: the table reader's SCREEN setter)
+  size_t cur_screen;
+  /// `ResourceConfigTable::mTable` (its Rust table) and `ComponentConfig::mConfigError` (a GUIString: one counted
+  /// text; R6 WON round 53: the load's ops in Rust)
+  size_t table_rust;
+  size_t config_error;
 };
 
 /// `CallNamedFunction`'s arguments.
@@ -449,6 +458,10 @@ using EeWonCcHost = ptrdiff_t(*)(void *frame,
                                  bool *ok);
 
 extern "C" {
+
+/// The table a parse reads (`ComponentConfig::mResourceConfigTable.get()`: R6 WON round 53, ee_won_gui's), NULL for
+/// none.
+void *ee_won_cfg_table();
 
 /// Registers the game's config member offsets (WindowManager.cpp at static initialisation).
 ///

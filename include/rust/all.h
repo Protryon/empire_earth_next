@@ -350,6 +350,7 @@
 #include "rust/won_net/md5.h"
 #include "rust/won_net/miscops.h"
 #include "rust/won_net/multiping.h"
+#include "rust/won_net/netmade.h"
 #include "rust/won_net/ops.h"
 #include "rust/won_net/patch.h"
 #include "rust/won_net/peerauth.h"

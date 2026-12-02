@@ -111,7 +111,10 @@ VIRTUAL_STRUCTS = {
 #              'techtree' epoch blocks until the end: u32 nodeCount, epoch record + list, nodeCount x (record + list)
 #   lead: names of the leading strings, in file order; 'Name[14]' expands to a list of 14 strings, 'A|B[14]' is a
 #         pair of interleaved lists (A0, B0, A1, B1, ...).
-#   list: name of the trailing u32-counted list (events, techtree) and its element type.
+#   list: name of the trailing u32-counted list (events, techtree) and its element type. In CSV its columns are
+#         name[0] .. name[k], as many as the longest list.
+#   trim_arrays: (CSV) an array's trailing zero elements are empty cells, as YAML leaves them out (dbobjects, YAML
+#         until 2026-12-02: its mAttributes would otherwise be 200 cells of the zero's id in most rows).
 #   fixed_rows: the row count the loader expects (export warns when the file differs; import writes what it has).
 #   retail_header: bytes before the count that only the retail file has (dbrandommap: a u32 10, the group count,
 #         which the original's loader took for the record count and so read ten records four bytes off). A file of
@@ -134,16 +137,16 @@ TABLES = {
     'dbfamily': dict(struct='EEDamageTableRecord', container='count', format='csv'),
     'dbgamevariant': dict(struct='EEGameVariantData', container='count', format='csv'),
     'dbgfxeffects': dict(struct='EEGraphicEffectRecord', container='count', format='csv'),
-    'dbgraphics': dict(struct='EEGraphicObjectRecord', container='lead', format='yaml',
+    'dbgraphics': dict(struct='EEGraphicObjectRecord', container='lead', format='csv',
                        lead=['rowName', 'mFileName', 'mTextureName', 'mTextureNames|mModelNames[14]',
                              'mShadowModelName', 'mShadowTextureName']),
     'dbmusic': dict(struct='EEMusicRecord', container='count', format='csv'),
-    'dbobjects': dict(struct='EEUnitClassRecord', container='count', format='yaml'),
+    'dbobjects': dict(struct='EEUnitClassRecord', container='count', format='csv', trim_arrays=True),
     'dbpremadecivs': dict(struct='EECivilizationEntry', container='count', format='csv'),
     'dbsounds': dict(struct='EESoundRecord', container='lead', format='csv', lead=['mSampleName']),
     'dbstartingresources': dict(struct='EEStartingResourcesRecord', container='count', format='csv'),
-    'dbtechtree': dict(struct='EETechTreeRecord', container='techtree', format='yaml', list=('parents', 'u32')),
-    # the epoch registry: text only (techtree.py); it compiles with dbtechtree.yaml into db\dbtechtree.dat
+    'dbtechtree': dict(struct='EETechTreeRecord', container='techtree', format='csv', list=('parents', 'u32')),
+    # the epoch registry: text only (techtree.py); it compiles with dbtechtree.csv into db\dbtechtree.dat
     'epochs': dict(struct='EETechTreeRecord', container='epochs', format='yaml', list=('parents', 'u32'),
                    text_only=True),
     'dbterrain': dict(struct='EETerrainRecord', container='lead', format='csv', lead=['mTextureName']),
