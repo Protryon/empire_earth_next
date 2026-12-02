@@ -91,7 +91,6 @@ fn lists<'a>(p: P) -> &'a mut Lists {
 
 /// `new EEPhysics(graphics, timer)`: the engine's part first (the thread, its events, the timer: 1 tick a second,
 /// priority 0xf), then the save-game lock, the clocks reset and the thread's main loop started.
-#[cfg(not(test))]
 #[no_mangle]
 pub extern "C" fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *mut c_void {
     // SAFETY: every member is an integer, a float, a bool or a pointer: zero is a valid value of each
@@ -100,7 +99,12 @@ pub extern "C" fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *
     o.members.mLists = Box::into_raw(Box::<Lists>::default()) as *mut c_void;
     let p = Box::into_raw(o) as *mut c_void;
     // SAFETY: the new object; the caller's graphics and timer
-    unsafe { crate::rts::physics::ee_rts_physics_construct(p, graphics.cast(), timer.cast(), 1, 0xf) };
+    #[cfg(not(test))]
+    unsafe {
+        crate::rts::physics::ee_rts_physics_construct(p, graphics.cast(), timer.cast(), 1, 0xf)
+    };
+    #[cfg(test)]
+    let _ = (graphics, timer);
     ee_physics_construct(p);
     p
 }
@@ -109,7 +113,6 @@ pub extern "C" fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *
 ///
 /// # Safety
 /// `p` is from [`ee_physics_new`], not used again.
-#[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn ee_physics_delete(p: *mut c_void) {
     if p.is_null() {
@@ -119,6 +122,7 @@ pub unsafe extern "C" fn ee_physics_delete(p: *mut c_void) {
     // SAFETY: the caller's contract
     unsafe {
         ee_base::ts::ee_ts_section_free((*o).members.mSaveGameLock.cast());
+        #[cfg(not(test))]
         crate::rts::physics::ee_rts_physics_destruct(p);
         drop(Box::from_raw((*o).members.mLists as *mut Lists));
         drop(Box::from_raw(o));
@@ -407,7 +411,9 @@ mod answers {
             // player->mCivilization.GetAvailablePoints()
             O::PlayerAvailablePoints => {
                 // SAFETY: a live player's civilization record
-                unsafe { (*ee_sim::units::player_objects::civilization_of(p as u64)).mAvailablePoints as c_ulong as i64 }
+                unsafe {
+                    (*ee_sim::units::player_objects::civilization_of(p as u64)).mAvailablePoints as c_ulong as i64
+                }
             }
             // ee_units_stats_value(player->mSavedGroups.mStats, series, 1)
             O::PlayerSavedGroupLast => {
