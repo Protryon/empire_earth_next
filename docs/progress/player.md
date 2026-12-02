@@ -504,3 +504,41 @@ commits: EESaveLoad.cpp 214 -> 184 (target under 200: met) and EEPlayer.cpp 583 
   builder bindings until the link caught it), 55a126e15, 435034e70 (game core 26: EEPlayer.cpp LF the same way,
   EESaveLoad.cpp's calamity cases stay deleted, EEPhysicsSweep.cpp deleted) and c2af0899d (WON 53). The full lane check
   set passed on the core 26 merge.
+
+## Round 13 (branch rust-playertech13, forks -a, -b, 2026-12-02): EESaveLoad.cpp deleted, EEPlayer.cpp 568 -> 80
+
+Scored by C++ lines against origin/rust 2f4838e3d: cpp_lines -767, cpp_files -1, logic -150, classes -4, extern_c +9,
+unsafe +80, layout +10 (port_metrics). The target was -1,500: missed. EESaveLoad.cpp: deleted (target met).
+EEPlayer.cpp: 80 lines (target under 150: met). Behaviour unchanged (checks below).
+
+- **EESaveLoad.cpp deleted** (fork A): the save header (EEPSaveGameHeader) is a Rust allocation (persist_parts.rs
+  `ee_gamecpp_hdr_new`/`_delete`, its C++ ctor/dtor deleted), its options and media strings loaded, saved and copied in
+  Rust; the checksum chunk and the template chunks are Rust allocations (persistent.rs), ee/EEPChecksum.h and
+  ee/EEPersistentTemplates.h deleted; every other EEPWorldOp case is a direct Rust call or an existing op. The map and
+  the managers inside the template chunks are still made by C++ constructors (Empire Earth.cpp's St* cases).
+  EESaveLoad.h's three functions are inline forwarders, gLoadSaveErrorMessage an inline variable.
+- **EEPlayer.cpp's hosts in Rust** (fork B, ee_game gamecpp player_hosts.rs): `ee_plcpp_events_host`,
+  `ee_plcpp_host`, `ee_units_player_body_host`, `ee_cp_player_host`, `ee_cp_animal_host` and `EEPlayerUnitOperation`
+  are Rust functions under the same symbols; EEPlayer::Load/Save with EEPlayerSaveOperation, the unit save, the share
+  bonus, UpdatePlayer and NoticeForeignUnit too. EEPPlayerEventList is gone (mEvents is the Rust record; the seven
+  AddEvent callers call `ee_gamecpp_player_add_event`). The callees still C++ are eight one-statement gamecpp ops in
+  Empire Earth.cpp (PlCivApply, PlEffectMedia, PlNewPatrolGoal, PlHotKeyRemove, PlHotKeyAdd, PlHerdsPush, PlClassName,
+  PlDumpCount), the upgrade's load/save/new/delete/change-level cases of `ee_units_upgrade_call`, and PwUnitCreate
+  (`new EEUnit`, a bare unit for a saved player's load).
+- **The tech tree** (lead): the Tk/Tb ops are tech_tree host.rs's own (the variant, the cost set, the rally point, the
+  events and their effects, the assert, the file position, the epoch name's post, the group refresh, the upgrade's
+  cost scale, the button table); EECore11OpC7 and EECore9OpD7F are gone. EETechTree is Rust-made: gTechTree is
+  constructed at ee_rust_init (was EE_CONSTRUCT_GLOBAL), the class's ctor/dtor are deleted, Get/GetPlayer inline over
+  the Rust exports, EETechHost gone (the walks take `ee_gamecpp_tech_host`, now typed). `ee_gamecpp_tech_node_ids`
+  fills a buffer (TkPushId gone). The tech constants' static_assert is a Rust test (cpp_consts_tests.rs).
+- EEPlayer::RefundTechnology (no caller), ScaleCost and EEActiveGroup::New deleted; their callers call Rust.
+
+**EEPlayer.cpp's 80 lines:** the includes and the EeCpBehavior static_assert; SetGameResult (harness-hooked); the four
+class media setters with their helper (35 callers); EETile::IsSeenBy (18 callers) and EEUnit::GetTechTreeNode (4); the
+out-of-line members EEPlayer.h keeps free of Rust headers (EEPlayerStatistics::Save, AddPendingUnits,
+GetPopulationLimit, Dispatch, GetUnit, SetColor) and the layout static_asserts.
+
+**Left:** the civilization builder's `std::vector<EECivUpgrade>` as a Rust list (not started: it crosses
+EEScreens.cpp, EETestFixture.cpp, EEMRecordValue and EECivilization::AddUpgrades); the eight Pl* ops and the
+upgrade's cases go when their callees become Rust; the class media setters need a Rust upgrade Media call; the
+template chunks' objects are made by C++ constructors.

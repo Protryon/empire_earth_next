@@ -45845,3 +45845,24 @@ about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping Y
 | oracle, seeds 2-7 | identical to the main checkout's `ref` (oracle: PASS) |
 | `gates.sh` (its open tree rebuilt: new converter code) | GATES PASS: tour; ai-game time-cap, PT 11684, units [5, 33, 33], alive_computers [2, 3], engines classic_lua x 2; lan-game |
 | `rmap_gate.py check` | not run: its tool does not build on origin/rust (rmap_stubs.cpp redefines `gStartupVolume`/`gStartupDirectory`, now references in the header); rmap_dump.cpp compiles |
+
+## The player/tech lane, round 13: EESaveLoad.cpp deleted, EEPlayer.cpp's hosts and the tech tree's ops in Rust, EETechTree Rust-made (ee_game gamecpp player_hosts.rs, persist_parts.rs, persistent.rs, tech_tree host.rs; branch rust-playertech13, forks -a, -b, 2026-12-02)
+
+- **A C++ host ee_sim calls by symbol can move to ee_game under the same symbol.** ee_sim cannot call ee_game, so
+  its hosts (`ee_plcpp_host`, `ee_cp_player_host`, ...) were C++. Defining the same `#[no_mangle]` function in ee_game
+  satisfies ee_sim's `extern` at link time, and there the host reaches ee_game and ee_render directly. Mark the
+  ee_game definition `/// cbindgen:ignore` when ee_sim's header already declares it, or the header check reports a
+  duplicate.
+- **A Rust host's typed parameter.** `ee_gamecpp_tech_host` took `io: *mut c_void`; once EEPlayer.h declared it for
+  the walks (`&ee_gamecpp_tech_host` in place of the C++ EETechHost), clang refused the generated header's
+  `void *io` as "conflicting types". Give the Rust export the record's type (`*mut EeTechHostIo`).
+- **A global the C++ constructed can be constructed in Rust** when nothing reads it during static initialisation:
+  gTechTree's EE_CONSTRUCT_GLOBAL became one call at `ee_rust_init` (the storage stays global_objects.rs'). Its
+  destructor at exit is dropped: the process ends with it.
+- **std::vector out-parameters.** A Rust export that appended to a C++ `std::vector<long>` through a push op
+  (TkPushId) now fills a caller's buffer and returns the count; the callers resize and call twice.
+- **Two forks, one op.** Fork A answered every EEPWorldOp case in Rust and dropped its ops; fork B still used
+  `O::PwUnitCreate` (`new EEUnit` with no Init) for a saved player's simple units. The merge kept the op (one case in
+  Empire Earth.cpp): fork A's Rust `pw_unit_create` also runs Init, which the player load must not.
+- A `std::vector<EECivUpgrade>` crosses five files of three lanes (the builder, EEScreens.cpp, EETestFixture.cpp,
+  EEMRecordValue, EECivilization): a Rust list for it needs one C++ view type all of them take; not done this round.
