@@ -45540,7 +45540,6 @@ On the merged tip (origin/rust dccf21878 merged):
   `compare`: identical, ticks and final state (`xplat: PASS`); `selftest` ok. The workflow is not run yet (no
   push; actionlint was not available);
 - gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 32, 32]; LAN game).
-<<<<<<< HEAD
 
 ## The game core lane, round 26: five whole units deleted; EEMRecord made in Rust; 17 parked cases answered; EEPhysics.cpp 858 -> 486 (branch rust-core26, 2026-12-01)
 
@@ -45601,8 +45600,6 @@ The lane's set (the check set on d8ab9134e, origin/rust dccf21878 merged; then o
 What is left (docs/progress/game-leaves.md "Next"): the 5 parked `new`s (EEAction: LLE/UI 12's destructor slot first;
 NewTimerExpiredEvent), EEDataTextFile.cpp (its tables' C++ members as Rust-made records), EEDataPreLoading.cpp (the
 media classes), EEPhysics.cpp's last 486 lines (URandom, two std::vectors, the locks, the model host's C++ calls).
-||||||| 191a299a7
-=======
 
 ## Network plumbing, round 1: PlatSocket's options, names and adapters on crates, RC4 on RustCrypto, one windows-sys (modernization C1, A8; ee_base plat_sys/socket_shared.rs, socket_win32.rs, socket_posix.rs; ee_net_tcp cipher.rs; branch rust-netc1, 2026-12-01)
 
@@ -45649,4 +45646,3 @@ docs/MODERNIZATION_PLAN.md's C1 and two A8 swaps; docs/progress/deps.md "Round 2
     round's);
   - gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 32, 32]; LAN
     game).
->>>>>>> refs/heads/rust
