@@ -110,6 +110,15 @@ pub type GameHooks =
 
 static GAME_HOOKS: std::sync::Mutex<Vec<GameHooks>> = std::sync::Mutex::new(Vec::new());
 
+/// The game: a group no class's hooks answer has the base's hooks, here (R6 WON round 54: ConfigObject's virtuals
+/// and its host's hook cases are the drivers'); set when the game registers its component host.
+static GAME_BASE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The game's plain groups' hooks are the base's (`set_game_base` once at start).
+pub fn set_game_base() {
+    GAME_BASE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Adds a crate's class hooks (once each): ee_won_gui's component and resource configs, ee_won_lobby's lobby config.
 pub fn add_game_hooks(f: GameHooks) {
     let mut v = GAME_HOOKS.lock().unwrap_or_else(|e| e.into_inner());
@@ -212,6 +221,13 @@ impl Cx {
                             return r;
                         }
                     }
+                    if GAME_BASE.load(std::sync::atomic::Ordering::Relaxed) {
+                        return self.base_hook(op, rust(), a, b, c, d);
+                    }
+                }
+                EeWonCfgoOp::ObjReset if GAME_BASE.load(std::sync::atomic::Ordering::Relaxed) => {
+                    reset(cx_of(self.rust(o), std::ptr::null_mut()), self.rust(o), a != 0);
+                    return 0;
                 }
                 EeWonCfgoOp::SetExc => {
                     let kind = if a == 1 { crate::exc::EeWonExcKind::Config } else { crate::exc::EeWonExcKind::File };
@@ -236,6 +252,29 @@ impl Cx {
         }
         // SAFETY: the C++ host (its contract: every op on live objects)
         unsafe { (self.host)(op, o, a, b, c, d, self.x) }
+    }
+    /// ConfigObject's own hooks on the group `g` (the original's base virtuals): PreParse and PostParse true, the
+    /// instructions the base's; 0/1, or EE_WON_THROWN with the exception in the channel.
+    fn base_hook(&self, op: EeWonCfgoOp, g: *mut EeWonCfgObject, a: isize, b: isize, c: isize, d: isize) -> isize {
+        // SAFETY: the op's instruction (b, c bytes)
+        let i = unsafe { text(b as *const u8, c as usize) }.to_vec();
+        let p = a as *mut c_void;
+        let r = match op {
+            EeWonCfgoOp::ObjHandleInstruction => ret(handle_instruction(cx_of(g, std::ptr::null_mut()), g, p, &i)),
+            EeWonCfgoOp::ObjHandleValueInstruction => ret(handle_value_instruction(
+                cx_of(g, std::ptr::null_mut()),
+                g,
+                p,
+                &i,
+                d as *mut EeWonCfgStringParser,
+            )),
+            _ => 1,
+        };
+        if r < 0 {
+            crate::exc::EE_WON_THROWN
+        } else {
+            isize::from(r != 0)
+        }
     }
     /// The game's reference, factory and value ops, answered here rather than by the C++ host that only forwarded
     /// them (R6 WON lobby and network round 46): a C++ group's references are its `RefCount`'s (rc.rs), a factory a

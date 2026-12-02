@@ -98,7 +98,7 @@ extern SmartPtr<WONLobbyPrv> gLobbyData;     // 0x96630c (an intrusive SmartPtr)
 // LobbyConfig::mDefaultFileName is 0x966310; declared in WONLobbyGUI.h.
 
 // ---- ConfigObject's host (ee_won cfgobject.rs EeWonCfgoOp; AsyncOp.cpp's until R6 WON lobby and network round 44):
-// the members, new ConfigObject, the exception records and the hooks (the references, the factories, the group
+// the members and new ConfigObject (the references, the factories, the group
 // pointers and the values are cfgobject.rs's own since round 46)
 static_assert(sizeof(StringParser) == sizeof(EeWonCfgStringParser), "the Rust view of a StringParser");
 static_assert(offsetof(StringParser, mPos) == offsetof(EeWonCfgStringParser, pos), "the cursor");
@@ -113,12 +113,7 @@ inline intptr_t ConfigObject::Host(EeWonCfgoOp op, void* o, intptr_t a, intptr_t
     case Op::ObjRust: return (intptr_t)obj->mObj;
     case Op::ObjSetParent: obj->mParent = (ConfigObject*)a; return 0;
     case Op::ObjSetName: (a ? obj->mBaseName : obj->mName).assign((const char*)b, (size_t)c); return 0;
-    // the hooks: what the original's frames let through is recorded in the exception channel for the Rust caller
-    case Op::ObjPreParse: return WON_GUARDED(obj->PreParse((ConfigParser*)a));
-    case Op::ObjPostParse: return WON_GUARDED(obj->PostParse((ConfigParser*)a));
-    case Op::ObjHandleInstruction: return WON_GUARDED(obj->HandleInstruction((ConfigParser*)a, std::string((const char*)b, (size_t)c)));
-    case Op::ObjHandleValueInstruction: return WON_GUARDED(obj->HandleValueInstruction((ConfigParser*)a, std::string((const char*)b, (size_t)c), *(StringParser*)d));
-    case Op::ObjReset: return WON_GUARDED_V(obj->Reset(a != 0));
+    #include EE_WON_DRV(Config_Host) // the hooks (the drivers'; the game's are cfgobject.rs's, R6 WON round 54)
     default: return 0;
     }
 }

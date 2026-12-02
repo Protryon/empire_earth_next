@@ -1,6 +1,18 @@
 // ConfigObject's members only the drivers use, cut from ee/wonapi/WONConfigObject.h and ConfigObject.cpp (WON lobby/net
 // 43: the game binds no C++ member; its configs' typed values are Rust's, ee_won_lobby lobbyconf.rs): included in its
 // class body when EE_WON_DRIVER is defined (tools/xbuild.py build_won_test)
+// the eight hooks (WONConfigObject.h's until R6 WON round 54; the game's are cfgobject.rs's)
+// The original ConfigObject vtable has these eight slots after its implicit virtual destructor.
+virtual bool HandleInstruction(ConfigParser* p, const std::string& i)
+{ return Ret(ee_won_cfgo_handle_instruction(this->mObj, p, B(i), i.length(), NULL)); }
+virtual bool HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
+{ return Ret(ee_won_cfgo_handle_value_instruction(this->mObj, p, B(k), k.length(), (EeWonCfgStringParser*)&v, NULL)); }
+virtual bool PreParse(ConfigParser*) { return true; } // the default hooks share one always-true function (0x7099f0)
+virtual bool PostParse(ConfigParser*) { return true; }
+virtual bool GetKeyValue(const std::string& k, std::string& out) { return ee_won_cfgo_get_key_value(this->mObj, B(k), k.length(), Sink, &out); }
+virtual void Reset(bool inResetName) { ee_won_cfgo_reset(this->mObj, inResetName); }
+virtual void GetAllKeyValues(std::string& out) { ee_won_cfgo_get_all_key_values(this->mObj, Sink, &out); }
+virtual int SetKeyValue(const std::string& k, StringParser& v) { return ee_won_cfgo_set_key_value(this->mObj, B(k), k.length(), (EeWonCfgStringParser*)&v); }
 // Registers a key bound to the given variable with a default (a string list also with an additive flag)
 void KeyAdd(const char* key, bool& value, bool initial) { this->RegisterKeyValue(key, ee_won_cfgval_bool(&value, initial)); }
 void KeyAdd(const char* key, unsigned short& value, unsigned short initial) { this->RegisterKeyValue(key, ee_won_cfgval_u16(&value, initial)); }
