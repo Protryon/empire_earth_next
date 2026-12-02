@@ -351,8 +351,7 @@ pub unsafe extern "C" fn ee_screens_su_destroy(box_: *mut c_void) {
 ///
 /// # Safety
 /// `ctl` is the live control of kind `kind`; `rec` its record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_rc_virtual(
+pub(crate) unsafe fn ee_screens_rc_virtual(
     ctl: *mut c_void,
     rec: *mut c_void,
     kind: u32,

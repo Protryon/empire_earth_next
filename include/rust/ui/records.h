@@ -39,6 +39,8 @@ enum class EeUiControlKind : uint8_t {
   Portrait,
   SelectUnits,
   MiniMap,
+  /// The scenario editor's trigger selection box (`EEUICSelectUnits` of its own kind).
+  TriggerSelectUnits,
   /// `EEUIBUpgrade` and its subclasses.
   Upgrade,
   Attribute,
@@ -995,6 +997,81 @@ enum class EeUiBgKind : uint32_t {
   Map = 5,
 };
 
+/// The once-virtual members a game control's kind may override (LLE/UI round 10): the shells' (`EEUIShell`) and the
+/// game's controls' overrides of toolkit members.
+enum class EeUiControlSlot : uint32_t {
+  /// `UIRadioButton::Check()`.
+  Check = 0,
+  /// `UIRadioButton::UnCheck()`.
+  UnCheck = 1,
+  /// `UIComboBox::ChangeSelection()`.
+  ChangeSelection = 2,
+  /// `UISlider::ChangeRange(a)`.
+  ChangeRange = 3,
+  /// `UIEditBox::ProcessEnterKey()`.
+  ProcessEnterKey = 4,
+  /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
+  SetDirty = 5,
+  /// `MouseLButtonDown()`.
+  MouseLButtonDown = 6,
+  /// `MouseLButtonUp()`.
+  MouseLButtonUp = 7,
+  /// `MouseLButtonDoublePressed()`.
+  MouseLButtonDoublePressed = 8,
+  /// `MouseMove(f[0], f[1])`.
+  MouseMove = 9,
+  /// `MouseRButtonDown()`.
+  MouseRButtonDown = 10,
+  /// `MouseRButtonUp()`.
+  MouseRButtonUp = 11,
+  /// `MouseOver()` (the buttons').
+  MouseOver = 12,
+  /// `ButtonDown()` (the buttons', the edit box's, the slider's, the list boxes').
+  ButtonDown = 13,
+  /// `ButtonUp()`.
+  ButtonUp = 14,
+  /// `TabbedTo()`.
+  TabbedTo = 15,
+  /// `TabbedFrom()`.
+  TabbedFrom = 16,
+  /// `GetTabable()` -> bool.
+  GetTabable = 17,
+  /// `UpdateKeyboard()`.
+  UpdateKeyboard = 18,
+  /// `UpdateTranslatedKey(a, b)` (the key's bytes, the repeat count).
+  UpdateTranslatedKey = 19,
+  /// `SetLocation(f[0], f[1])`.
+  SetLocation = 20,
+  /// `GetHelpString(*(UWideString*)a)` -> bool.
+  GetHelpString = 21,
+  /// `CopyData()`.
+  CopyData = 22,
+  /// `DrawPolygons()`.
+  DrawPolygons = 23,
+  /// `DrawTextA()`.
+  DrawText = 24,
+};
+
+/// A `UIEvent`'s class (LLE/UI round 11: the seven subclasses that only overrode `ProcessEvent` are this kind).
+enum class EeUiEventKind : uint32_t {
+  /// No class (nothing happens).
+  Plain = 0,
+  /// `UIEMouseWheelScroll`: the control under the mouse scrolled by the wheel.
+  WheelScroll = 1,
+  /// `UIESliderChange`: args[0] its `EeUiSliderChange`.
+  SliderChange = 2,
+  /// `EEScreenEvent`: args the code and its two arguments (the game's, ee_game).
+  Screen = 3,
+  /// `EESEERust`: args[0] its `EeScreensSeeEvent` (the game's).
+  ScenarioEditor = 4,
+  /// `EEUIEWonNetEvent`: args[0] its `EeWonFrontCall` (the game's).
+  WonFront = 5,
+  /// `EELobbyGameDoneEvent`: args[0] its count (the game's).
+  LobbyGameDone = 6,
+  /// `EESimEditorDone`: args[0] the driver's state (the game's).
+  SimEditorDone = 7,
+};
+
 /// Which edge `offset` moves (`OffsetLeft`, `OffsetRight`, `OffsetTop`, `OffsetBottom`).
 enum class EeUiEdge {
   Left = 0,
@@ -1165,12 +1242,19 @@ struct EeUiControlFields {
   /// The control's class ([`EeUiControlKind`]: the most derived C++ constructor's; LLE/UI round 10), in the
   /// record's tail padding.
   EeUiControlKind mControlKind;
+  /// The kind's own record where no registered Rust object holds it (LLE/UI round 11: `UIBitmap`'s
+  /// `EeUiBitmapFields`, an `EEUIRustControl` kind's `EeScreens*Fields`), else NULL.
+  void *mKindRecord;
 };
 
 /// `UIEvent`'s member (`include/lle/UIEvent.h`), the C++ class's private base.
 struct EeUiEventFields {
   /// `Initialize`/`Uninitialize`'s nesting: the event is initialised while it is not 0.
   unsigned long mInitializeCount;
+  /// The event's class (LLE/UI round 11: `ProcessEvent` and the destructor are a match on it, [`ee_ui_event_process`]).
+  EeUiEventKind mEventKind;
+  /// The class's members (its code and arguments, its Rust object, its count: by the kind).
+  size_t mEventArgs[3];
 };
 
 /// `UIHotKey`'s members (`include/lle/UIHotKey.h`), the C++ class's base.

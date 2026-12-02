@@ -30,45 +30,39 @@ inline std::vector<int64_t> EESEArgs(const void* p) { return std::vector<int64_t
 // EESEEFaceAreaObject), and the editor tabs' (EEUIFSEEMapType, EEUIFSEESortUnitList, EESEEChangeStartEpoch,
 // EESEEGameUnitLimit). Requires lle/UIEvent.h for EESEERust.
 
-class EESEERust : public UIEvent {
-public:
-    EESEERust(uint32_t inKind, void* inObject = 0) : mEvent(ee_screens_see_new(inKind, inObject)) {}
-    explicit EESEERust(EeScreensSeeEvent* inEvent) : mEvent(inEvent) {}   // an event Rust made with its members
-    virtual ~EESEERust() { ee_screens_see_free(this->mEvent); }
-    virtual long ProcessEvent(UIForm* inForm, UIEntity* inEntity)
-    {
-        return ee_screens_see_process(this->mEvent, inForm, inEntity);
-    }
-    EeScreensSeeEvent* mEvent;
-};
+// An editor event (once the class EESEERust, LLE/UI round 11: the UIEvent kind ScenarioEditor, ee_ui eventobj.rs):
+// its Rust event, made by Rust with its members or by its kind and object
+inline UIEvent* EESEENew(EeScreensSeeEvent* inEvent) { return new UIEvent(EeUiEventKind::ScenarioEditor, (uintptr_t)inEvent); }
+inline UIEvent* EESEENew(uint32_t inKind, void* inObject = 0) { return EESEENew(ee_screens_see_new(inKind, inObject)); }
+inline EeScreensSeeEvent* EESEEOf(UIEvent* inEvent) { return reinterpret_cast<EeScreensSeeEvent*>(inEvent->mEventArgs[0]); }
 
 // EESEESliderChange(label, format, scale, offset): the slider's value * scale + offset printed by the format into the
 // label (the format is copied)
-inline EESEERust* EESEENewSliderChange(void* inLabel, const char* inFormat, float inScale, float inOffset)
+inline UIEvent* EESEENewSliderChange(void* inLabel, const char* inFormat, float inScale, float inOffset)
 {
-    return new EESEERust(ee_screens_see_new_slider(EE_SCREENS_SEE_SLIDER_CHANGE, inLabel, inFormat, inScale, inOffset));
+    return EESEENew(ee_screens_see_new_slider(EE_SCREENS_SEE_SLIDER_CHANGE, inLabel, inFormat, inScale, inOffset));
 }
 
 
 // EESEEUseObjectArea(label, combo box, area control): the combo box refilled with the areas when the area control
 // is the one checked, else with the objects (FillScenarioComboBox), its first line picked
-inline EESEERust* EESEENewUseObjectArea(void* inLabel, void* inComboBox, void* inAreaControl)
+inline UIEvent* EESEENewUseObjectArea(void* inLabel, void* inComboBox, void* inAreaControl)
 {
-    return new EESEERust(ee_screens_see_new_object_area(inLabel, inComboBox, inAreaControl));
+    return EESEENew(ee_screens_see_new_object_area(inLabel, inComboBox, inAreaControl));
 }
 
 // EESEEGameUnitLimit(label, modifier, offset): the unit limit per player into the game page's label 0x162, then
 // UIESliderChange's "%g" of the slider's value * modifier + offset into the label (no value maps to a string)
-inline EESEERust* EESEENewUnitLimit(void* inLabel, float inModifier, long inOffset)
+inline UIEvent* EESEENewUnitLimit(void* inLabel, float inModifier, long inOffset)
 {
-    return new EESEERust(ee_screens_see_new_slider(EE_SCREENS_SEE_UNIT_LIMIT, inLabel, "%g", inModifier, (float)inOffset));
+    return EESEENew(ee_screens_see_new_slider(EE_SCREENS_SEE_UNIT_LIMIT, inLabel, "%g", inModifier, (float)inOffset));
 }
 
 // the effect editors' events: EE_SCREENS_SEE_CAMG_MODIFY_OBJECT, EE_SCREENS_SEE_MSD_CAMERA_SCROLL, EE_SCREENS_SEE_SAA_ATTRIBUTE (the effect types,
 // EeScreensSeEffects of ee_screens editor_effects.rs, and the effect screen's EESETSEffectControls)
-inline EESEERust* EESEENewObjects(uint32_t inKind, void* inA, void* inB, void* inC = 0)
+inline UIEvent* EESEENewObjects(uint32_t inKind, void* inA, void* inB, void* inC = 0)
 {
-    return new EESEERust(ee_screens_see_new_objects(inKind, inA, inB, inC));
+    return EESEENew(ee_screens_see_new_objects(inKind, inA, inB, inC));
 }
 
 #endif

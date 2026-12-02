@@ -89,6 +89,7 @@
 #include "rust/ui/comboobj.h"
 #include "rust/ui/controlobj.h"
 #include "rust/ui/controls_table.h"
+#include "rust/ui/ctlslots.h"
 #include "rust/ui/direct.h"
 #include "rust/ui/draw.h"
 #include "rust/ui/draw2d.h"
