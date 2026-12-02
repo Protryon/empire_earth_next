@@ -77,6 +77,15 @@ def main():
         shutil.copy2(pdb, out / "EE-AOC.pdb")
     print(f"exe: {exe.name} -> {out / 'EE-AOC.exe'}", flush=True)
 
+    # --- AgeOfAI options: seed a default only if the play dir does not already have one, so user edits survive ---
+    opts_dir = data / "Random Map Scripts"
+    opts_file = opts_dir / "AgeOfAI Options.txt"
+    src_opts = ROOT / "tools" / "AgeOfAI Options.txt"
+    if not opts_file.is_file() and src_opts.is_file():
+        opts_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_opts, opts_file)
+        print(f"options: seeded {opts_file} from {src_opts}", flush=True)
+
     # --- db / ai (unlinked-and-rebuilt by open_data, so the backups above are essential) ---
     if not a.no_db:
         open_data.refresh_db(out)
