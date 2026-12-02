@@ -64,11 +64,13 @@ typedef EeWonLobbyPrvField PF;
 namespace WONAPI {
 
 // the methods' statements (lobbyprv.rs composes them, R6 WON round 33); Init's locals are these statics
-static ConfigParser* sPrvParser;
+static EeWonCfgParser* sPrvParser; // (the Rust parser: cfgparser.rs)
 static SmartPtr<ComponentConfig> sPrvComponentConfig;
 static ResourceConfigTablePtr sPrvTable;
 // a text the Rust gives (its bytes and length)
 static std::string PrvText(intptr_t a) { const uintptr_t* t = reinterpret_cast<const uintptr_t*>(a); return std::string((const char*)t[0], (size_t)t[1]); }
+// opens the file on the lobby's parser (the original's ConfigParser::OpenFile: its reader's failure thrown)
+static bool PrvOpen(const std::string& f) { int32_t st = 0; bool r = ee_won_cfgp_open_file(sPrvParser, (const uint8_t*)f.data(), f.size(), &st); FileReaderCheck(st); return r; }
 // Init's try: a config error is the init error (0); 1 when f returned
 template <class F> static intptr_t PrvConfigTry(WONLobbyPrv* p, F f)
 {
@@ -93,25 +95,25 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     WONLobbyPrv* p = static_cast<WONLobbyPrv*>(inPrv);
     switch (inOp) {
     case Op::InitErrorClear: p->mInitError = GetEmptyGUIStringData(); return 0;
-    case Op::ParserNew: sPrvParser = ConfigParser::New(); return 0;
-    case Op::ParserWarningsAsErrors: sPrvParser->SetWarningsAsErrors(true); return 0;
-    case Op::ParserOpenDefault: return WON_GUARDED(sPrvParser->OpenFile(WONAPICore::GetDefaultFileDirectory() + LobbyConfig::mDefaultFileName));
+    case Op::ParserNew: sPrvParser = ee_won_cfgp_new(); return 0;
+    case Op::ParserWarningsAsErrors: ee_won_cfgp_set_field(sPrvParser, EeWonCfgpField::WarningsAsErrors, true); return 0;
+    case Op::ParserOpenDefault: return WON_GUARDED(PrvOpen(WONAPICore::GetDefaultFileDirectory() + LobbyConfig::mDefaultFileName));
     case Op::ErrorNotFound: p->mInitError = GUIString("Couldn't find " + LobbyConfig::mDefaultFileName); return 0;
-    case Op::ParseTopLevel: return WON_GUARDED(p->mConfig->ParseTopLevel(*sPrvParser, NULL));
+    case Op::ParseTopLevel: return WON_GUARDED(p->mConfig->ParseTopLevel(*reinterpret_cast<ConfigParser*>(sPrvParser), NULL));
     case Op::ErrorParseHead: p->mInitError = GUIString(LobbyConfig::mDefaultFileName + " error: "); return 0;
-    case Op::ErrorParseReason: p->mInitError.append(GUIString(sPrvParser->GetAbortReason())); return 0;
+    case Op::ErrorParseReason: { std::string r; ee_won_cfgp_abort_reason(sPrvParser, ConfigObject::Sink, &r); p->mInitError.append(GUIString(r)); } return 0;
     case Op::ComponentConfigNew: sPrvComponentConfig = CfgNewOfKind(EeWonCfgKind::Container); return 0;
     case Op::LobbyContainerNew: p->mLobbyContainer = new LobbyContainer; return 0;
     case Op::SetResourceFolder: ComponentConfig::SetResourceFolder(WONAPICore::GetDefaultFileDirectory() + PrvText(a)); return 0;
-    case Op::DefineAdd: sPrvParser->AddDefine(PrvText(a), PrvText(a + 2 * sizeof(uintptr_t)), false); return 0;
-    case Op::ReadMaster: return WON_GUARDED(sPrvComponentConfig->ReadConfig_Unsafe(p->mLobbyContainer.get(), "_LobbyMaster.cfg", sPrvTable.get(), sPrvParser));
+    case Op::DefineAdd: { const uintptr_t* t = reinterpret_cast<const uintptr_t*>(a); ee_won_cfgp_add_define(sPrvParser, (const uint8_t*)t[0], t[1], (const uint8_t*)t[2], t[3], false); } return 0;
+    case Op::ReadMaster: return WON_GUARDED(sPrvComponentConfig->ReadConfig_Unsafe(p->mLobbyContainer.get(), "_LobbyMaster.cfg", sPrvTable.get(), reinterpret_cast<ConfigParser*>(sPrvParser)));
     case Op::ErrorFromConfig: p->mInitError = sPrvComponentConfig->mConfigError; return 0;
     case Op::LogicMgrInit: return WON_GUARDED(PrvConfigTry(p, [&] { p->mLogicMgr.Init(sPrvComponentConfig.get()); }));
     case Op::InitFuncRun: return WON_GUARDED(PrvConfigTry(p, [&] { reinterpret_cast<void (*)(ComponentConfig*)>(a)(sPrvComponentConfig.get()); }));
     case Op::ChatParserInitCommands: p->mChatCommandParser->InitCommands(); return 0;
     case Op::ResDone: sPrvTable = NULL; return 0;
     case Op::ComponentConfigDone: sPrvComponentConfig = NULL; return 0;
-    case Op::ParserFree: ConfigParser::Free(sPrvParser); return 0;
+    case Op::ParserFree: ee_won_cfgp_free(sPrvParser); return 0;
     case Op::LogicMgrKill: p->mLogicMgr.Kill(); return 0;
     case Op::UdpIs: return (p->mUDPManager.get() != NULL) ? 1 : 0;
     case Op::UdpClose: ee_won_udpmanager_close(WonPart<EeWonUdpManager>(p->mUDPManager.get(), EeWonCoreObject::UdpManager)); return 0;
