@@ -17,11 +17,11 @@ ee_base::cpp_shims! {
     fn thread_name() -> *const c_char = ee_rtsmpcpp_thread_name;
     fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
     fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
-    fn mouse_refresh_xy() = ee_rtsgcpp_mouse_refresh_xy;
+    fn mouse_refresh_xy() = crate::rts::ge_direct::mouse_refresh_xy;
     fn mouse_update() = crate::rts::ge_direct::mouse_update;
     fn mouse_position(mouse: usize, out: *mut Ge2DPoint) = crate::rts::ge_direct::mouse_position;
     fn full_screen(surface: usize) -> bool = crate::rts::ge_direct::full_screen;
-    fn client_origin(window: usize, out: *mut Ge2DPoint) = ee_rtsmpcpp_client_origin;
+    fn client_origin(window: usize, out: *mut Ge2DPoint) = crate::rts::ge_direct::client_origin;
     fn mouse_begin_frame(mouse: usize) = crate::rts::ge_direct::mouse_begin_frame;
     fn mouse_restore_at(mouse: usize, surface: usize, origin: *const Ge2DPoint) = crate::rts::ge_direct::mouse_restore_at;
     fn mouse_save_at(mouse: usize, surface: usize, origin: *const Ge2DPoint) = crate::rts::ge_direct::mouse_save_at;

@@ -370,3 +370,89 @@ pub fn mouse_input_leave() {
     // SAFETY: as `mouse_input_enter`
     unsafe { ee_base::ts::ee_ts_section_leave(mouse(g_mouse()).mInputLock.cast()) }
 }
+
+// ---- the mouse's pointer files (FSFileSpec's members: its record, ee_base fs cppfile.rs)
+
+/// `inFile->Open(kFileAccessRead)`.
+pub fn file_open_read(file: usize) -> c_long {
+    // SAFETY: a live file spec
+    unsafe { ee_base::fs::cppfile::ee_fs_file_open(file as *mut ee_base::fs::spec::EeFsSpec, 1) }
+}
+/// `inFile->SetPosition(0, kFileOriginBegin, true)`.
+pub fn file_rewind(file: usize) -> c_long {
+    // SAFETY: a live file spec
+    unsafe { ee_base::fs::cppfile::ee_fs_file_set_position(file as *mut ee_base::fs::spec::EeFsSpec, 0, 0, true) }
+}
+/// `inFile->Close()`.
+pub fn file_close(file: usize) -> c_long {
+    // SAFETY: a live file spec
+    unsafe { ee_base::fs::cppfile::ee_fs_file_close(file as *mut ee_base::fs::spec::EeFsSpec) }
+}
+
+// ---- the input system, the display and the window (their Rust objects)
+
+/// `PlatWindowGetDisplaySize(NULL, outWidth, outHeight)`.
+pub fn display_size(width: ee_base::shim::ShimOut<i32>, height: ee_base::shim::ShimOut<i32>) {
+    extern "C" {
+        fn PlatWindowGetDisplaySize(window: *mut c_void, width: *mut i32, height: *mut i32) -> core::ffi::c_int;
+    }
+    // SAFETY: the caller's outs (ee_base plat_sdl's export)
+    unsafe { PlatWindowGetDisplaySize(core::ptr::null_mut(), width.0, height.0) };
+}
+/// `gISMouse->RefreshXY()`.
+pub fn mouse_refresh_xy() {
+    ee_base::input::ffi::ee_input_mouse_refresh_xy(ee_base::input::system::system_mouse());
+}
+/// `GETextureManager::GetTexturePackName(UString(inFile), *outName)`.
+pub fn pack_name(file: *const c_char, out: usize) -> bool {
+    // SAFETY: a NUL-terminated name and a live UString
+    unsafe { ee_render::ge::manager_ffi::ee_ge_texpack_name(file, out as *mut c_void) }
+}
+/// `*outOrigin = inWindow->GetClientOrigin()`.
+pub fn client_origin(window: usize, out: *mut Ge2DPoint) {
+    // SAFETY: a live window (its Rust object alone); the caller's out
+    unsafe { *out = *(ee_render::ge::smallobj::ee_ge_win_origin(cppobj::plain(window)) as *const Ge2DPoint) }
+}
+
+// ---- the game's mouse, Rust-made (EEMouse is its record alone; was its C++ constructor and destructor)
+
+/// `gMouse = new EEMouse`: the frame, the engine's part (rts mouse.rs: the locks, the desktop's size, the defaults),
+/// then the members registered for the Rust readers (ee_gfx input_views.rs).
+pub(crate) fn mouse_new() {
+    use ee_render::gfx::input_views::{ee_gfx_input_mouse_set, EeGfxMouseView};
+    // SAFETY: a record of plain members, zero before the construction fills it
+    let m = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<super::mouse::EeRtsMouseFields>() }));
+    // SAFETY: the new mouse, alive until mouse_delete
+    unsafe {
+        (*m).mFrame = ee_render::gfx::mouse_frame::ee_gfx_mouse_frame_new().cast();
+        super::mouse::ffi::ee_rts_mouse_construct(m.cast());
+        let view = EeGfxMouseView {
+            position: core::ptr::addr_of_mut!((*m).mPosition),
+            bounds: core::ptr::addr_of_mut!((*m).mBounds),
+            wheel: core::ptr::addr_of_mut!((*m).mWheel),
+            pointer: core::ptr::addr_of_mut!((*m).mPointer),
+            overlay: core::ptr::addr_of_mut!((*m).mOverlay),
+            frozen: core::ptr::addr_of_mut!((*m).mIsFrozen),
+            shift_mode: core::ptr::addr_of_mut!((*m).mShiftMode),
+            sensitivity: core::ptr::addr_of_mut!((*m).mSensitivity),
+        };
+        ee_gfx_input_mouse_set(&view);
+    }
+    crate::gamecpp::globals::set!(gMouse, m.cast());
+}
+
+/// `delete std::exchange(gMouse, nullptr)`: the registration dropped, then the engine's part (the locks), the frame.
+pub(crate) fn mouse_delete() {
+    let m = g_mouse() as *mut super::mouse::EeRtsMouseFields;
+    crate::gamecpp::globals::set!(gMouse, core::ptr::null_mut());
+    if m.is_null() {
+        return;
+    }
+    // SAFETY: the mouse mouse_new made, no longer the game's
+    unsafe {
+        ee_render::gfx::input_views::ee_gfx_input_mouse_set(core::ptr::null());
+        super::mouse::ffi::ee_rts_mouse_destruct(m.cast());
+        ee_render::gfx::mouse_frame::ee_gfx_mouse_frame_free((*m).mFrame.cast());
+        drop(Box::from_raw(m));
+    }
+}
