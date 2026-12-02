@@ -3,7 +3,6 @@ d3ff4 da984 Empire Earth/Data Pre-Loading Thread/EEDataPreLoading.cpp
 11b844 121c78 Empire Earth/Map/EEMap.cpp
 124ee2 1497f4 Empire Earth/Empire Earth/Empire Earth.cpp
 
-1497f4 14e839 Empire Earth/Persistent/EESaveLoad.cpp
 14e839 16100f Empire Earth/Physics Thread/EEPhysics.cpp
 161825 16d346 Empire Earth/Player/EEPlayer.cpp
 16f892 1afa90 Empire Earth/Scenario Editor/EEUIFScenarioEditor.cpp

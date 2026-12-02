@@ -132,12 +132,13 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
         return;
     }
     let memory = h(O::MemNew, 0, &[1000, 1, 1]) as usize;
-    let header = gc::hp(gc::O::PsHeaderNew, 0, &[]);
+    let header = gc::persist_parts::ee_gamecpp_hdr_new() as usize;
     let result = h(O::MemLoad, memory, &[spec as i64]);
     crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     let done = |out: &mut Vec<String>, line: &str| {
         out.push(line.into());
-        gc::h(gc::O::PsHeaderDelete, header, &[]);
+        // SAFETY: the header ee_gamecpp_hdr_new made, not used after
+        unsafe { gc::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void) };
         h(O::MemFree, memory, &[]);
         gc::h(gc::O::DxDelete, spec, &[]);
     };

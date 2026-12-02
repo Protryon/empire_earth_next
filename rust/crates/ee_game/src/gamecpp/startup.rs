@@ -463,28 +463,24 @@ pub extern "C" fn ee_gamecpp_startup_graphics() {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_persistents() {
     use super::persist_save::{
-        PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SEED, PS_TAG_WORLD,
+        PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_CHECKSUM, PS_TAG_EFFECTS, PS_TAG_ENVIRONMENT, PS_TAG_MAP,
+        PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SCENARIO, PS_TAG_SEED, PS_TAG_WORLD,
     };
-    // (the seed, camera, world, multiplayer, players and calamities prototypes are Rust's: player/tech rounds 11, 12)
-    for (op, tag) in [
-        (Some(O::PersistChecksum), 0),
-        (None, PS_TAG_SEED),
-        (Some(O::PersistMap), 0),
-        (None, PS_TAG_CAMERA),
-        (None, PS_TAG_PLAYERS),
-        (Some(O::PersistScenario), 0),
-        (None, PS_TAG_WORLD),
-        (None, PS_TAG_MULTIPLAYER),
-        (Some(O::PersistEffects), 0),
-        (None, PS_TAG_CALAMITIES),
-        (Some(O::PersistEnvironment), 0),
+    // (every prototype is Rust's: player/tech rounds 11, 12, 13)
+    for tag in [
+        PS_TAG_CHECKSUM,
+        PS_TAG_SEED,
+        PS_TAG_MAP,
+        PS_TAG_CAMERA,
+        PS_TAG_PLAYERS,
+        PS_TAG_SCENARIO,
+        PS_TAG_WORLD,
+        PS_TAG_MULTIPLAYER,
+        PS_TAG_EFFECTS,
+        PS_TAG_CALAMITIES,
+        PS_TAG_ENVIRONMENT,
     ] {
-        match op {
-            Some(op) => {
-                h(op, 0, &[]);
-            }
-            None => super::persistent::register_prototype(tag),
-        }
+        super::persistent::register_prototype(tag);
     }
     let r = h(O::RegisterShutdownPersistents, 0, &[]);
     verify(r == KESE_OK, 1863);

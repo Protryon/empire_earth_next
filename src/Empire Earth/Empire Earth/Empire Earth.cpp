@@ -525,22 +525,20 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     switch (inOp) {
     case O::StChecksumReset: ST->mChecksum = ESChecksum(false);
         break;
-    case O::StDeleteMap: delete ST->mMap;
+    // the game objects a state or a saved-game chunk owns (p the object; gamecpp state.rs, persistent.rs)
+    case O::StDeleteMap: delete (EEMap*)p;
         break;
-    case O::StDeleteScenario: delete ST->mScenarioManager;
+    case O::StDeleteScenario: delete (EEScenarioManager*)p;
         break;
-    case O::StDeleteEffects: delete ST->mEffectManager;
+    case O::StDeleteEffects: delete (EEEffectManager*)p;
         break;
-    case O::StDeleteEnvironment: delete ST->mEnvironmentManager;
+    case O::StDeleteEnvironment: delete (EEEnvironmentManager*)p;
         break;
-    case O::StNewMap: ST->mMap = new EEMap((long)a[0], (long)a[1], (unsigned long)a[2], gDefaultTerrain);
-        break;
-    case O::StNewScenarioManager: ST->mScenarioManager = new EEScenarioManager;
-        break;
-    case O::StNewEffectManager: ST->mEffectManager = new EEEffectManager;
-        break;
-    case O::StNewEnvironmentManager: ST->mEnvironmentManager = new EEEnvironmentManager;
-        break;
+    case O::StNewMap: return P64(new EEMap((long)a[0], (long)a[1], (unsigned long)a[2], gDefaultTerrain));
+    case O::StNewEmptyMap: return P64(new EEMap);
+    case O::StNewScenarioManager: return P64(new EEScenarioManager);
+    case O::StNewEffectManager: return P64(new EEEffectManager);
+    case O::StNewEnvironmentManager: return P64(new EEEnvironmentManager);
     // the options and their slots
     case O::OptPlayer: return P64(&OPT->mPlayers[a[0]]);
     case O::OptPlayerAssign: *SLOT = *(EEGameOptionsPlayer*)a[0];
@@ -1187,8 +1185,6 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
 #include "ee/EEDoppelgangerManager.h"
 #include "ee/EECivPowersManager.h"
 #include "lle/FSChunk.h"          // FSPersistentList
-#include "ee/EEPChecksum.h"
-#include "ee/EEPersistentTemplates.h"
 
 #include "ee/EEGlobalStorage.h"
 
@@ -1490,17 +1486,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::FontCreate: return P64(UIFontTable::FindOrCreateFont(USTR, (unsigned long)a[0], 2, (unsigned long)a[1]));
     case O::FontDereference: ((GEFont*)p)->Dereference();
         break;
-    case O::PersistChecksum: FSPersistentList::RegisterPersistent(new EEPChecksum(true));
-        break;
     case O::PersistRegister: FSPersistentList::RegisterPersistent((void*)p);   // a prototype Rust allocated (gamecpp persistent.rs)
-        break;
-    case O::PersistMap: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEMap>(4));
-        break;
-    case O::PersistScenario: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEScenarioManager>(6));
-        break;
-    case O::PersistEffects: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEffectManager>(0xa));
-        break;
-    case O::PersistEnvironment: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEnvironmentManager>(0xc));
         break;
     // the data paths and folders
     case O::NewFsPath: return P64(new FSPath);

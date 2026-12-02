@@ -105,6 +105,37 @@ fn minimap_map_and_tile_rs_constants() {
     ]);
 }
 
+/// The save's strings and chunk tags (persist_save.rs; once EESaveLoad.cpp's static_assert "gamecpp persist_save.rs").
+#[test]
+fn persist_save_rs_constants() {
+    use super::persist_save::*;
+    check(&[
+        ("IDS_FILE_COULDNT_BE_OPENED", PS_IDS_FILE_COULDNT_BE_OPENED),
+        ("IDS_SAVE_GAME_INCOMPATIBLE_WITH_THIS_VERSION", PS_IDS_SAVE_GAME_INCOMPATIBLE),
+        ("IDS_SAVE_GAME_CONTAINS_INVALID_DATA", PS_IDS_SAVE_GAME_INVALID_DATA),
+        ("IDS_SAVE_GAME_IS_MISSING_DATA_AND_CANNOT", PS_IDS_SAVE_GAME_MISSING_DATA),
+        ("IDS_THERE_ARE_TOO_MANY_PLAYERS_IN_LOBBY", PS_IDS_TOO_MANY_PLAYERS_IN_LOBBY),
+        ("IDS_PLAYER_DOES_NOT_EXIST_IN_SAVED", PS_IDS_PLAYER_NOT_IN_SAVED),
+        ("IDS_THIS_SAVED_GAME_REQUIRES_PLAYERS", PS_IDS_SAVED_GAME_REQUIRES_PLAYERS),
+        ("IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY", PS_IDS_TOO_MANY_PLAYERS_TO_PLAY),
+        ("IDS_THIS_IS_NOT_VALID_MULTIPLAYER_SCENARIO", PS_IDS_NOT_VALID_MULTIPLAYER_SCENARIO),
+        ("IDS_ERROR_CREATING_FILE", PS_IDS_ERROR_CREATING_FILE),
+        ("IDS_ERROR_SAVING_FILE", PS_IDS_ERROR_SAVING_FILE),
+        ("IDS_INVALID_FILE_NAME", PS_IDS_INVALID_FILE_NAME),
+        ("kPersistentChecksum", PS_TAG_CHECKSUM),
+        ("kPersistentSeed", PS_TAG_SEED),
+        ("kPersistentCamera", PS_TAG_CAMERA),
+        ("kPersistentMap", PS_TAG_MAP),
+        ("kPersistentPlayers", PS_TAG_PLAYERS),
+        ("kPersistentScenario", PS_TAG_SCENARIO),
+        ("kPersistentWorld", PS_TAG_WORLD),
+        ("kPersistentEffects", PS_TAG_EFFECTS),
+        ("kPersistentMultiplayer", PS_TAG_MULTIPLAYER),
+        ("kPersistentEnvironment", PS_TAG_ENVIRONMENT),
+        ("kPersistentCalamities", PS_TAG_CALAMITIES),
+    ]);
+}
+
 /// The session's strings (server.rs; once EEServer.cpp's id cases).
 #[test]
 fn server_rs_strings() {

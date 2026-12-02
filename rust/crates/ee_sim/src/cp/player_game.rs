@@ -1680,6 +1680,27 @@ pub unsafe extern "C" fn ee_cp_pl_save(player: u64, major: c_ulong, minor: c_ulo
     }
 }
 
+/// `EEPlayer::Load` (`save` false) or `Save` of any player (the base class's own, the player host's BASE_LOAD /
+/// BASE_SAVE: the save's players chunk, ee_game persist_parts.rs; player/tech round 13: were EESaveLoad.cpp's
+/// PphPlayerLoad and PphPlayerSave).
+///
+/// # Safety
+/// `player` is a live player; `file` a live `FSFile`.
+pub unsafe fn base_player_io(player: u64, save: bool, major: c_ulong, minor: c_ulong, file: u64) -> c_long {
+    let ctx = EeCpPlaceCtx {
+        player,
+        player_id: 0,
+        fields: std::ptr::null_mut(),
+        town: std::ptr::null_mut(),
+        placement: std::ptr::null_mut(),
+        capture: 0,
+    };
+    let mut io = io();
+    io.v[0] = major as i64;
+    io.v[1] = minor as i64;
+    call(&ctx, if save { EE_CP_PLAYER_BASE_SAVE } else { EE_CP_PLAYER_BASE_LOAD }, file, 0, &mut io) as c_long
+}
+
 /// `Load`: the player's, then ee_sim::cp::save's block; the favourites and their history and the running values
 /// put back at the first tick (the load's EnterEpoch picks new favourites after this).
 ///

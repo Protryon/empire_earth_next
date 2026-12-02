@@ -221,6 +221,8 @@ macro_rules! shim_call {
 }
 
 #[cfg(not(test))]
+use crate::gamecpp::persist_parts;
+#[cfg(not(test))]
 use crate::gamecpp::persist_save;
 #[cfg(not(test))]
 use crate::rts::mouse_pointer;
@@ -422,8 +424,8 @@ shims! {
     fn set_data_paths() = cpp_direct::set_data_paths;
     fn archive_delete(archive: usize) = ee_screenscpp_archive_delete;
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
-    fn header_new() -> usize = ee_screenscpp_header_new;
-    fn header_delete(header: usize) = ee_screenscpp_header_delete;
+    fn header_new() -> usize = persist_parts::hdr_new_usize;
+    fn header_delete(header: usize) = persist_parts::hdr_delete_usize;
     fn header_load(header: usize, spec: usize) -> i32 = scr_direct::header_load;
     fn header_set_major(header: usize) = ee_screenscpp_header_set_major;
     fn header_set_minor(header: usize) = ee_screenscpp_header_set_minor;
