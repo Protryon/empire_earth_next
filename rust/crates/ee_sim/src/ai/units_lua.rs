@@ -265,7 +265,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_push_sorted(
 ) {
     let l = state as *mut lua_State;
     if count > 0 {
-        std::slice::from_raw_parts_mut(entries, count).sort_unstable();
+        std::slice::from_raw_parts_mut(entries, count).sort();
     }
     let mut n = count as c_long;
     if limit >= 0 && n > limit {

@@ -1,7 +1,21 @@
-# The simulation's float rule (docs/MODERNIZATION_PLAN.md G1; docs/RUST_PLAN.md 2.1): a sim result does not
-# depend on the platform's libm or the toolchain's powi. clippy -D warnings (tools/rust_build.py gate) makes these
-# errors. An exception is an #[allow] naming the item.
+# The simulation's determinism rules (docs/MODERNIZATION_PLAN.md G1, G14; docs/RUST_PLAN.md 2.1): a sim result
+# depends only on what std documents, never on how the current std, the toolchain or the platform's libm implements
+# it. clippy -D warnings (tools/rust_build.py gate) makes these errors. An exception is an #[allow] naming the item.
 disallowed-methods = [
+    # G14: unspecified orders
+    { path = "slice::sort_unstable", reason = "G14: equal elements come out in an unspecified order; use sort (stable)" },
+    { path = "slice::sort_unstable_by", reason = "G14: equal elements come out in an unspecified order; use sort_by (stable)" },
+    { path = "slice::sort_unstable_by_key", reason = "G14: equal elements come out in an unspecified order; use sort_by_key (stable)" },
+    { path = "slice::select_nth_unstable", reason = "G14: the order of equal elements is unspecified; sort (stable) and index" },
+    { path = "slice::select_nth_unstable_by", reason = "G14: the order of equal elements is unspecified; sort_by (stable) and index" },
+    { path = "slice::select_nth_unstable_by_key", reason = "G14: the order of equal elements is unspecified; sort_by_key (stable) and index" },
+    { path = "slice::binary_search", reason = "G14: which of equal keys it finds is unspecified; use crate::order::search (partition_point)" },
+    { path = "slice::binary_search_by", reason = "G14: which of equal keys it finds is unspecified; use crate::order::search_by (partition_point)" },
+    { path = "slice::binary_search_by_key", reason = "G14: which of equal keys it finds is unspecified; use crate::order::search_by_key (partition_point)" },
+    { path = "std::collections::VecDeque::binary_search", reason = "G14: which of equal keys it finds is unspecified; use partition_point" },
+    { path = "std::collections::VecDeque::binary_search_by", reason = "G14: which of equal keys it finds is unspecified; use partition_point" },
+    { path = "std::collections::VecDeque::binary_search_by_key", reason = "G14: which of equal keys it finds is unspecified; use partition_point" },
+    { path = "core::cmp::PartialOrd::partial_cmp", reason = "G14: comparators are total orders: total_cmp for floats (finite, G3), cmp for the rest" },
     # G1: the platform's libm differs in the last bit between UCRT, Apple and glibc; powi is the toolchain's
     { path = "f32::sin", reason = "G1: the platform libm; use the libm crate or the UM tables" },
     { path = "f32::cos", reason = "G1: the platform libm; use the libm crate or the UM tables" },
@@ -55,4 +69,11 @@ disallowed-methods = [
     { path = "f64::powi", reason = "G1: the toolchain's powi; multiply, or use the libm crate" },
     { path = "f64::cbrt", reason = "G1: the platform libm; use the libm crate" },
     { path = "f64::hypot", reason = "G1: the platform libm; use sqrt of the sum of squares" },
+]
+disallowed-types = [
+    { path = "std::collections::BinaryHeap", reason = "G14: equal priorities pop in an unspecified order; use crate::order::MinQueue (whole-element keys)" },
+    { path = "std::hash::DefaultHasher", reason = "G14: its algorithm is unspecified; use the project's FNV" },
+    { path = "std::collections::hash_map::DefaultHasher", reason = "G14: its algorithm is unspecified; use the project's FNV" },
+    { path = "std::hash::RandomState", reason = "G14: random keys; use the project's FNV" },
+    { path = "std::collections::hash_map::RandomState", reason = "G14: random keys; use the project's FNV" },
 ]
