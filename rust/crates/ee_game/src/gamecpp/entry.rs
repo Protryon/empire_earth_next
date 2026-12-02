@@ -138,7 +138,7 @@ pub unsafe extern "C" fn ee_gamecpp_entry_file_checksum(
             checksum = entry_byte_sum(checksum, &buffer[..read as usize]);
             length -= read;
         }
-        h(O::FileClose, file.0, &[]);
+        crate::gamecpp::gameops_direct::file_close(file.0, &[], &[]);
     }
     checksum
 }
@@ -244,11 +244,11 @@ pub extern "C" fn ee_gamecpp_entry_initialize_network() {
     let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     set_network_folder(directory.0, NET_EXE);
     let result = h(O::EntryNeInitialize, directory.0, &[]);
-    h(O::Verify, 0, &[(result == ENTRY_OK) as i64, 1578]);
+    crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
     h(O::EntryRegisterNeMessages, 0, &[]);
     h(O::EntryRegisterEeMessages, 0, &[]);
     let result = i64::from(ee_base::util::system::ee_util_register_shutdown(empty_shutdown));
-    h(O::Verify, 0, &[(result == ENTRY_OK) as i64, 1586]);
+    crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1586], &[]);
     h(O::FileSpecSetVolumeStartup, file.0, &[]);
     ee_base::time::ee_time_get();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
@@ -568,7 +568,7 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
         }
         super::window_pump::install();
         let com = com_initialize();
-        h(O::Verify, 0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600]);
+        crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
         ee_base::util::fp::ee_util_fp_set_precision(
             ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as c_ulong,
         );
@@ -581,10 +581,10 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
         PlatPathEnterDataRoot();
         h(O::RunFsInitialize, 0, &[]);
         let resource = h(O::RunNewResource, 0, &[pa(instance as P)]);
-        h(O::Verify, 0, &[resource, 3632]);
+        crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
         super::preferences::ee_gamecpp_prefs_init_defaults();
         let loaded = super::preferences::ee_gamecpp_prefs_load(gobj::prefs() as *mut std::ffi::c_void) as i64;
-        h(O::Verify, 0, &[(loaded == ENTRY_OK) as i64, 3637]);
+        crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
         if sim {
             sim_preferences();
         }

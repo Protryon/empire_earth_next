@@ -90,8 +90,6 @@ public:
     EEUnit* GetUnit(unsigned long inUnitID);    // 0x14804f (RTSWorld's): by id (its top byte is the player); 0 if none
     // inline: the chat log evaluates it before the entry it is compared with (0x1d3608)
     EEPlayer* GetCurrentPlayer() { return this->mPlayers[this->mCurrentPlayer]; }
-    // 0x1391f2 (EEMResign: (0, player id); bool: the callee's `cmp byte`; provisional name)
-    void RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID);   // out of line: the test profile's harness hook
     // inline: EEMGameSpeed::Execute (0xbefb9) stores the speed and calls slot +0x2c through the vtable (provisional
     // name)
     void SetGameSpeed(float inSpeed) { this->mGameSpeed = inSpeed; this->GameSpeedChanged(); }

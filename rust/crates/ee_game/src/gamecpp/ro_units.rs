@@ -188,8 +188,8 @@ pub extern "C" fn ee_gamecpp_ru_frame_done() {
 pub extern "C" fn ee_gamecpp_ru_load_media() {
     h(O::RuBarNew, 0, &[1]);
     h(O::RuBarNew, 0, &[0]);
-    h(O::Verify, 0, &[h(O::RuBarPresent, 0, &[1]), 1823]);
-    h(O::Verify, 0, &[h(O::RuBarPresent, 0, &[0]), 1824]);
+    crate::gamecpp::gameops_direct::verify(0, &[h(O::RuBarPresent, 0, &[1]), 1823], &[]);
+    crate::gamecpp::gameops_direct::verify(0, &[h(O::RuBarPresent, 0, &[0]), 1824], &[]);
     // SAFETY: the raster table
     unsafe { ee_gfx_ro_units_load(raster(), super::global_objects::pref().mModelDetail as i32) };
     h(O::RuLinesNew, 0, &[RU_LINES]);

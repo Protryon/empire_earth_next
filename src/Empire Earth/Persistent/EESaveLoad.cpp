@@ -88,7 +88,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::HdrOptionsSave: return ee_gamecpp_options_save(&HDR->mGameOptions, &AFILE);
     case O::HdrMediaLoad: return HDR->mMediaStrings.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     case O::HdrMediaSave: return HDR->mMediaStrings.Save(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
-    case O::PchClassIndex: return USingleton<EECalamityManager>::GetInstance()->GetCalamityClassIndex(CL->mClass, *(long*)a[0]);
+    case O::PchClassIndex: return ee_gamecpp_calamity_index(USingleton<EECalamityManager>::GetInstance(), CL->mClass, true, &(*(long*)a[0]));
     // (EECore9OpC) The save and load bodies' C++ calls and members (EEGraphics.cpp's chain: EECore9OpB's default): one statement each
     case O::PvAfterLoad: EEAfterLoad([inRun = (void (*)(uintptr_t))a[0], inData = (uintptr_t)a[1]]() { inRun(inData); });
         break;

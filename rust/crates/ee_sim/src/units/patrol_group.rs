@@ -370,21 +370,6 @@ pub fn save(group: u64, major: u32, minor: u32, host: &mut dyn PatrolGroupHost) 
     result
 }
 
-// ---- the C++ side (Physics Thread/EEPPatrolGroup.cpp: ee_units_pg_host_*)
-
-/// The selectors of `ee_units_pg_host_unit` (one unit-side call each).
-pub const EE_UNITS_PG_SET_GROUP: i32 = 0;
-pub const EE_UNITS_PG_GROUP_OF: i32 = 1;
-pub const EE_UNITS_PG_KILL: i32 = 2;
-pub const EE_UNITS_PG_KILL_UNIT: i32 = 3;
-pub const EE_UNITS_PG_REMOVE_GROUP: i32 = 4;
-pub const EE_UNITS_PG_FIND_UNIT: i32 = 6;
-pub const EE_UNITS_PG_SELECT: i32 = 7;
-pub const EE_UNITS_PG_SELECT_FLAG: i32 = 8;
-/// The selectors of `ee_units_pg_host_write`
-pub const EE_UNITS_PG_WRITE_U32: i32 = 0;
-pub const EE_UNITS_PG_WRITE_BOOL: i32 = 1;
-
 // ---- the group's state (the units' state lane, round 1: the C++ class is gone; a group is this object)
 
 /// A patrol group: its reference count (`UReferenceCounter`'s, 1 when made), its points (unit handles; between a
@@ -449,17 +434,28 @@ pub fn set_group_fields(group: u64, fields: GroupFields) {
     with_group(group, |g| g.fields = fields);
 }
 
+// ee_game's body the route's unit removal calls (resolved in the game's library: ee_game is above ee_sim)
+/// cbindgen:ignore
 #[cfg(not(test))]
-extern "C" {
-    fn ee_units_pg_host_distance(unit: u64, x: i32, y: i32) -> f32;
-    fn ee_units_pg_host_tile_has(x: f32, y: f32, probe: u64) -> u8;
-    fn ee_units_pg_host_create_point(x: f32, y: f32, player: u32) -> u64;
-    fn ee_units_pg_host_unit(which: i32, unit: u64, other: u64) -> u64;
-    fn ee_units_pg_host_live_state(major: u32, minor: u32) -> u8;
-    fn ee_units_pg_host_write(file: u64, which: i32, value: u32) -> i32;
-    fn ee_units_pg_host_read_u32(file: u64, value: *mut std::ffi::c_ulong) -> i32;
-    fn ee_units_pg_host_read_bool(file: u64, value: *mut bool) -> i32;
+mod game_calls {
+    extern "C" {
+        /// `RTSPlayer::KillUnit(unit, force)` (ee_game rts units.rs)
+        #[link_name = "ee_rts_player_kill_unit"]
+        pub(super) fn g_rts_player_kill_unit(player: *mut std::ffi::c_void, unit: *mut std::ffi::c_void, force: bool);
+    }
 }
+#[cfg(not(test))]
+use game_calls::g_rts_player_kill_unit;
+
+/// The object as the units' C calls take it.
+#[cfg(not(test))]
+fn vp(obj: u64) -> *mut std::ffi::c_void {
+    obj as usize as *mut std::ffi::c_void
+}
+
+/// `kUnitTypePathPoint`
+#[cfg(not(test))]
+const UNIT_TYPE_PATH_POINT: usize = 0xdf;
 
 /// Unit `unit`'s view (`f` over it; the default for none).
 #[cfg(not(test))]
@@ -475,10 +471,18 @@ pub(crate) fn host_points(group: u64) -> Vec<u64> {
     group_points(group)
 }
 
-/// The FFI adapter: the C++ calls, the file the call was handed (an `FSFile*`, 0 when none).
+/// The FFI adapter: the units' bodies, the world's views and the file the call was handed (an `FSFile*`, 0 when
+/// none).
 #[cfg(not(test))]
 struct Ffi {
     file: u64,
+}
+
+#[cfg(not(test))]
+impl Ffi {
+    fn file(&self) -> ee_base::fs::cppfile::CppFile {
+        ee_base::fs::cppfile::CppFile(self.file as usize as *mut std::ffi::c_void)
+    }
 }
 
 #[cfg(not(test))]
@@ -500,45 +504,102 @@ impl PatrolGroupHost for Ffi {
         with_view(unit, |u| u.tile_xy())
     }
     fn distance_squared_to_tile(&mut self, unit: u64, x: i64, y: i64) -> f32 {
-        unsafe { ee_units_pg_host_distance(unit, x as i32, y as i32) }
+        // the unit's location's squared distance to the tile's centre
+        let m = with_view(unit, |u| u.transform());
+        crate::units::u12a_small::distance_squared_to_tile(
+            [m[0][3], m[1][3]],
+            x as i32 as std::ffi::c_long,
+            y as i32 as std::ffi::c_long,
+        )
     }
     fn tile_at(&mut self, x: f32, y: f32, probe: u64) -> (f32, bool) {
         // the map's tile at ((long)x, (long)y): its height; whether it `HasUnit(probe)` (AddPoint's first point)
-        let height = {
-            // SAFETY: as [`with_view`]
-            let t = unsafe { crate::world::WorldRead::begin() };
-            crate::world::WorldView::global(&t)
-                .and_then(|w| w.map())
-                .and_then(|m| m.tile(x as std::ffi::c_long as i64, y as std::ffi::c_long as i64))
-                .map_or(0.0, |tile| tile.height())
-        };
-        (height, probe != 0 && unsafe { ee_units_pg_host_tile_has(x, y, probe) } != 0)
+        // SAFETY: as [`with_view`]
+        let t = unsafe { crate::world::WorldRead::begin() };
+        let tile = crate::world::WorldView::global(&t)
+            .and_then(|w| w.map())
+            .and_then(|m| m.tile(x as std::ffi::c_long as i64, y as std::ffi::c_long as i64));
+        let has =
+            |tile: &crate::world::view::TileView<'_>| tile.units().any(|u| u.is_some_and(|u| u.handle() == probe));
+        (tile.as_ref().map_or(0.0, |tile| tile.height()), probe != 0 && tile.as_ref().is_some_and(has))
     }
     fn create_point(&mut self, group: u64, x: f32, y: f32, player: u32) -> u64 {
         // a path point of the player's at the point (`CreateUnit`), its complex unit, its group set
-        let created = unsafe { ee_units_pg_host_create_point(x, y, player) };
+        // `CreateUnit` of `gUnitClassTable[kUnitTypePathPoint]` at ((long)x, (long)y) for the player
+        let class = {
+            // SAFETY: as [`with_view`]
+            let t = unsafe { crate::world::WorldRead::begin() };
+            crate::world::view::ClassView::by_index(&t, UNIT_TYPE_PATH_POINT).map_or(0, |c| c.handle())
+        };
+        let at = (x as std::ffi::c_long as u32 as u64 | ((y as std::ffi::c_long as u32 as u64) << 32)) as i64;
+        let owner = player as std::ffi::c_long as i64 * 2;
+        // SAFETY: the live class; the body creates the unit
+        let created = unsafe {
+            crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
+                vp(class),
+                std::ptr::null_mut(),
+                0,
+                at,
+                owner,
+                std::ptr::null_mut(),
+            )
+        } as u64;
         let unit = with_view(created, |u| u.complex_unit_handle());
         self.set_patrol_group(unit, group);
         unit
     }
     fn set_patrol_group(&mut self, unit: u64, group: u64) {
-        unsafe { ee_units_pg_host_unit(EE_UNITS_PG_SET_GROUP, unit, group) };
+        // SAFETY: a live complex unit
+        unsafe {
+            crate::units::cu_body::game::ee_units_cu_body(
+                crate::units::cu_world::EE_UNITS_CU_DO_SET_PATROL_GROUP,
+                vp(unit),
+                group as i64,
+                0,
+                0,
+            )
+        };
     }
     fn patrol_group_of(&mut self, unit: u64) -> u64 {
-        unsafe { ee_units_pg_host_unit(EE_UNITS_PG_GROUP_OF, unit, 0) }
+        with_view(unit, |u| u.patrol_group_handle())
     }
     fn kill_unit(&mut self, unit: u64, kill: bool) {
         if kill {
-            unsafe { ee_units_pg_host_unit(EE_UNITS_PG_KILL, unit, 0) };
+            // SAFETY: a live unit's `Kill(true)`
+            unsafe {
+                crate::units::unit_calls::game::ee_units_unit_call(
+                    crate::units::unit_calls::EE_UNITS_VC_KILL,
+                    vp(unit),
+                    1,
+                    0,
+                    0,
+                    0,
+                )
+            };
         }
-        unsafe { ee_units_pg_host_unit(EE_UNITS_PG_KILL_UNIT, unit, 0) };
+        let player = with_view(unit, |u| u.player().map_or(0, |p| p.handle()));
+        // SAFETY: the unit and its owner are live
+        unsafe { g_rts_player_kill_unit(vp(player), vp(unit), false) };
     }
     fn remove_from_player(&mut self, unit: u64, group: u64) {
-        unsafe { ee_units_pg_host_unit(EE_UNITS_PG_REMOVE_GROUP, unit, group) };
+        let player = with_view(unit, |u| u.player().map_or(0, |p| p.handle()));
+        // SAFETY: the unit's live owner
+        unsafe {
+            crate::units::player_rest::game::ee_units_player_rest(
+                vp(player),
+                crate::units::player_rest::EE_UNITS_PLAYER_REST_REMOVE_PATROL,
+                group,
+                0,
+                0,
+            )
+        };
     }
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
-        let which = if flag { EE_UNITS_PG_SELECT_FLAG } else { EE_UNITS_PG_SELECT };
-        unsafe { ee_units_pg_host_unit(which, unit, player) != 0 }
+        // SAFETY: the live player and unit
+        unsafe {
+            crate::units::group_host::ee_units_selection(vp(player), 1, vp(unit), 0, std::ptr::null(), 0, flag, false)
+        }
     }
     // `c_ulong` is 64 bits off Windows: the cast is needed there
     #[allow(clippy::unnecessary_cast)]
@@ -547,25 +608,22 @@ impl PatrolGroupHost for Ffi {
         unsafe { (*crate::units::rec::rts(unit)).mUnitID as u32 }
     }
     fn find_unit(&mut self, id: u32) -> u64 {
-        unsafe { ee_units_pg_host_unit(EE_UNITS_PG_FIND_UNIT, 0, u64::from(id)) }
+        crate::world::game_hooks::world_complex(id)
     }
     fn live_state(&mut self, major: u32, minor: u32) -> bool {
-        unsafe { ee_units_pg_host_live_state(major, minor) != 0 }
+        crate::save_versions::EESaveHasLiveState(major as std::ffi::c_ulong, minor as std::ffi::c_ulong)
     }
     fn write_u32(&mut self, value: u32) -> i32 {
-        unsafe { ee_units_pg_host_write(self.file, EE_UNITS_PG_WRITE_U32, value) }
+        ee_base::fs::FsWrite::write_u32(&mut self.file(), value)
     }
     fn write_bool(&mut self, value: bool) -> i32 {
-        unsafe { ee_units_pg_host_write(self.file, EE_UNITS_PG_WRITE_BOOL, u32::from(value)) }
+        self.file().write_bool(value)
     }
     fn read_u32(&mut self, value: &mut u32) -> i32 {
-        let mut v = *value as std::ffi::c_ulong;
-        let r = unsafe { ee_units_pg_host_read_u32(self.file, &mut v) };
-        *value = v as u32;
-        r
+        ee_base::fs::FsFile::read_u32(&mut self.file(), value)
     }
     fn read_bool(&mut self, value: &mut bool) -> i32 {
-        unsafe { ee_units_pg_host_read_bool(self.file, value) }
+        self.file().read_bool(value)
     }
 }
 

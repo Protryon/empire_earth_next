@@ -75,6 +75,81 @@ struct Fields {
     inputs: *mut Vec<usize>,
 }
 
+/// An engine message, `NEMRecord` (lle/NEMessage.h, whose class is a view of this record: no constructor, no
+/// destructor): a Rust allocation since game core round 26. NEMessage's reference count and four header bytes, then
+/// [`Fields`]: the fixed members' block, the two strings (`UWideString`s: their Rust states' handles), the players'
+/// inputs. The last `Dereference` frees it (nemsg.rs `release`, by the kind).
+#[repr(C)]
+pub struct EeNeRecordObj {
+    pub reference_count: c_ulong,
+    pub message_type: u8,
+    pub for_specific_slot: u8,
+    pub originating_slot: u8,
+    pub reserved: u8,
+    pub record: *mut u8,
+    pub strings: [ee_base::ustring::EeUWideStringObj; 2],
+    pub player_inputs: *mut c_void,
+}
+
+const _: () = assert!(
+    core::mem::offset_of!(EeNeRecordObj, message_type) == super::nemsg::TYPE_AT
+        && core::mem::offset_of!(EeNeRecordObj, record) == super::nemsg::RECORD_FIELDS_AT
+        && core::mem::offset_of!(EeNeRecordObj, player_inputs)
+            == super::nemsg::RECORD_FIELDS_AT + core::mem::offset_of!(Fields, inputs)
+);
+
+/// The bare record (`NEMessage(type)`: one reference, no slots; no block yet, two empty strings, no inputs).
+fn alloc(message_type: u8) -> usize {
+    let s = || ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+    Box::into_raw(Box::new(EeNeRecordObj {
+        reference_count: 1,
+        message_type,
+        for_specific_slot: 0xff,
+        originating_slot: 0xff,
+        reserved: 0,
+        record: core::ptr::null_mut(),
+        strings: [s(), s()],
+        player_inputs: core::ptr::null_mut(),
+    })) as usize
+}
+
+/// `new NEMRecord(data)` (the factory's): the type at `data[1]`, then the import.
+///
+/// # Safety
+/// `data` holds a received message of an engine type.
+pub unsafe fn new_from(data: *mut u8) -> usize {
+    let m = alloc(0xff);
+    // SAFETY: the new record, the caller's bytes
+    unsafe { construct_from(&mut Native, m, data) };
+    m
+}
+
+/// `new NEMRecord(type, {values}, {strings})`.
+///
+/// # Safety
+/// `strings` are C texts.
+pub unsafe fn new_filled(message_type: u8, values: &[i64], strings: &[*const c_char]) -> usize {
+    let m = alloc(message_type);
+    // SAFETY: the new record (its type set)
+    unsafe { fill(&mut Native, m, values, strings) };
+    m
+}
+
+/// `delete` of an engine record (its last reference): `~NEMRecord`, the strings and the record freed.
+///
+/// # Safety
+/// `m` is a record [`alloc`] made, not used again.
+pub unsafe fn free(m: usize) {
+    destruct(&mut Native, m);
+    // SAFETY: the caller's contract
+    unsafe {
+        let mut r = Box::from_raw(m as *mut EeNeRecordObj);
+        for s in r.strings.iter_mut() {
+            s.free();
+        }
+    }
+}
+
 /// The class's members in place and the messages' calls by their kind (nemsg.rs).
 pub struct Native;
 
@@ -205,7 +280,8 @@ impl RecordCpp for Native {
         unsafe { super::nemsg::ee_ne_convert_memory(data as *mut u8) as usize }
     }
     fn record_new(&mut self, data: *mut u8) -> usize {
-        super::nemsg::make_from(data)
+        // SAFETY: received bytes of an engine type
+        unsafe { new_from(data) }
     }
 }
 
@@ -536,44 +612,21 @@ mod ffi {
     use super::Native as Ffi;
     use super::*;
 
-    /// `NEMRecord(inData)`'s body.
+    /// `new NEMRecord(type, {values}, {strings})` (`NEMRecordValue`s: one `long long` each).
     ///
     /// # Safety
-    /// `data` holds a received message of an engine type.
+    /// The arrays hold their counts; the strings are C texts.
     #[no_mangle]
-    pub unsafe extern "C" fn ee_ne_record_construct_from(record: *mut c_void, data: *mut u8) {
-        unsafe { construct_from(&mut Ffi, record as usize, data) }
-    }
-
-    /// `Fill` from the senders' values (`NEMRecordValue`s: one `long long` each) and strings.
-    ///
-    /// # Safety
-    /// The arrays hold their counts.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_ne_record_fill(
-        record: *mut c_void,
+    pub unsafe extern "C" fn ee_ne_record_new(
+        message_type: u8,
         values: *const i64,
         value_count: usize,
         strings: *const *const c_char,
         string_count: usize,
-    ) {
+    ) -> *mut c_void {
         let v = if value_count == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(values, value_count) } };
         let s = if string_count == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(strings, string_count) } };
-        unsafe { fill(&mut Ffi, record as usize, v, s) }
-    }
-
-    /// `Fill` from the Rust server's and client's fixed members.
-    ///
-    /// # Safety
-    /// `values` holds `count`.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_ne_record_fill_u32(record: *mut c_void, values: *const u32, count: usize) {
-        let v: Vec<i64> = if count == 0 {
-            Vec::new()
-        } else {
-            unsafe { core::slice::from_raw_parts(values, count) }.iter().map(|&x| x as i64).collect()
-        };
-        unsafe { fill(&mut Ffi, record as usize, &v, &[]) }
+        unsafe { new_filled(message_type, v, s) as *mut c_void }
     }
 
     /// `Field`.
@@ -592,12 +645,6 @@ mod ffi {
     #[no_mangle]
     pub extern "C" fn ee_ne_record_string(record: *const c_void, index: u32) -> *const c_void {
         string(&mut Ffi, record as usize, index) as *const c_void
-    }
-
-    /// `~NEMRecord`.
-    #[no_mangle]
-    pub extern "C" fn ee_ne_record_destruct(record: *mut c_void) {
-        destruct(&mut Ffi, record as usize)
     }
 
     /// `GetSendToAllAndWaitMessageID`.

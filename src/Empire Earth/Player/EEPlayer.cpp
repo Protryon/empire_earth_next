@@ -25,7 +25,6 @@
 #include "ee/EEDatabaseTables.h"
 #include "ee/EECivPowersManager.h"
 #include "lle/NEMessage.h"
-#include "ee/EEAirTrafficControl.h"
 #include "ee/EECPBehavior.h"          // the computer player's host (ee_cp_player_host)
 #include "ee/EEAEManager.h"
 #include "ee/EEUnitSetManager.h"
@@ -40,6 +39,7 @@
 #include "ee/EEScreenEvent.h"
 #include "rust/game/tech_tree.h"
 #include "ee/EEAnimal.h"
+#include "rust/data/ffi.h"
 #include "ee/EEStringIDs.h"
 
 // TEST ONLY: the player capture (tools/sim_capture.py): PLST, each player's state at every UpdatePlayer (ee_sim app
@@ -66,8 +66,8 @@ extern "C" uint64_t ee_cp_animal_host(int32_t inOp, uint64_t inValue)
     case EE_CP_ANIMAL_GET: return (uint64_t)(uintptr_t)EEAnimal::Get((long)(int64_t)inValue);
     case EE_CP_ANIMAL_FIELDS: return (uint64_t)(uintptr_t)static_cast<EeDataAnimalFields*>(theAnimal);
     case EE_CP_ANIMAL_MEDIA: return (uint64_t)(uintptr_t)theAnimal->mMedia;
-    case EE_CP_ANIMAL_CLASS: return (uint64_t)(uintptr_t)theAnimal->GetUnitClass();
-    case EE_CP_ANIMAL_FIND: return (uint64_t)(uintptr_t)EEAnimal::Find((long)(int64_t)inValue);
+    case EE_CP_ANIMAL_CLASS: return (uint64_t)(uintptr_t)gUnitClassTable[theAnimal->mUnitType];
+    case EE_CP_ANIMAL_FIND: return (uint64_t)(uintptr_t)ee_data_animal_find((long)(int64_t)inValue);
     }
     return 0;
 }
@@ -328,13 +328,13 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     switch (inOp) {
     case EE_UNITS_PLAYER_BODY_EXECUTE: reinterpret_cast<NEMessage*>(static_cast<uintptr_t>(inA))->Execute();
         return 0;
-    case EE_UNITS_PLAYER_BODY_ATC_REPLACE: EEATCReplaceUnits(thePlayer->mAirTraffic[inB], *theSwaps);
+    case EE_UNITS_PLAYER_BODY_ATC_REPLACE: ee_units_atc_replace(thePlayer->mAirTraffic[inB], reinterpret_cast<const EeAStarUnit*>(theSwaps->data()), theSwaps->size());
         return 0;
     case EE_UNITS_PLAYER_BODY_UPGRADE_NEW: thePlayer->mUnitClassUpgrades[inB] = gUnitClassTable[inB] != NULL ? new EEUnitClassUpgrade(gUnitClassTable[inB]) : NULL;
         return 0;
     case EE_UNITS_PLAYER_BODY_UPGRADE_DELETE: delete thePlayer->mUnitClassUpgrades[inB];
         return 0;
-    case EE_UNITS_PLAYER_BODY_ATC_NEW: return (int64_t)(uintptr_t)EEATCNew();
+    case EE_UNITS_PLAYER_BODY_ATC_NEW: return (int64_t)(uintptr_t)ee_units_atc_new_game();
     case EE_UNITS_PLAYER_BODY_EFFECT: return (int64_t)(uintptr_t)static_cast<EEMedia*>(EEGraphicEffect::Get((unsigned long)inB));
     case EE_UNITS_PLAYER_BODY_MEDIA_LOAD: theMedia->LoadMedia();
         return 0;
@@ -354,7 +354,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_TECH_CHECKSUM:   // every tech's and epoch's researched/obsolete state, weighted by position (ee_tech tree_checksum)
         reinterpret_cast<ESChecksum*>(static_cast<uintptr_t>(inA))->AddChecksum("EETechTree", (unsigned long)(uint32_t)thePlayer->mTechnologies->Walk(EeTechTreeOp::Checksum));
         return 0;
-    case EE_UNITS_PLAYER_BODY_ANIMAL_OF_TYPE: return (int64_t)(uintptr_t)EEAnimal::Find((long)inB);
+    case EE_UNITS_PLAYER_BODY_ANIMAL_OF_TYPE: return (int64_t)(uintptr_t)ee_data_animal_find((long)inB);
     case EE_UNITS_PLAYER_BODY_ANIMAL_ID: return reinterpret_cast<EEAnimal*>(static_cast<uintptr_t>(inA))->mAnimalID;
     case EE_UNITS_PLAYER_BODY_HERDS_PUSH: reinterpret_cast<std::vector<EEHerd*>*>(static_cast<uintptr_t>(inA))->push_back(reinterpret_cast<EEHerd*>(inB));
         return 0;
