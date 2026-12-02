@@ -771,7 +771,9 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
         Op::ChooserRust => ee_won_eecolor_of(a as *const c_void, EeWonEeColorKind::Chooser) as isize,
         Op::ChooserAlloc => ee_won_eecolor_make(EeWonEeColorKind::Chooser, None) as isize,
         // SAFETY: the op's live params (OpenPopup's)
-        Op::PopupOpen => return ee_won_gui::gamewin::open_popup(a, unsafe { *(b as *const ee_won_gui::wmobj::EeWonWmPopup) }),
+        Op::PopupOpen => {
+            return ee_won_gui::gamewin::open_popup(a, unsafe { *(b as *const ee_won_gui::wmobj::EeWonWmPopup) })
+        }
         Op::ClosePopup => return ee_won_gui::gamewin::end_popup(b),
         Op::GameRust => crate::modelobj::shell_ee(a) as isize,
         // `GetMyLobbyGame()`

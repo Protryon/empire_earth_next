@@ -674,7 +674,7 @@ impl EeWonEeGame {
                     |rc| crate::eexfer::ee_won_eexfer_new(rc, None).cast(),
                     // SAFETY: the transfer's object, freed once with its RefCount
                     |p| unsafe { crate::eexfer::ee_won_eexfer_free(p.cast()) },
-                ) as isize)
+                ) as isize);
             }
             Op::TransferRust => return Some(self.xfer_rust(a) as isize),
             Op::NewBuffer => return Some(crate::modelbuf::game_writer_new()),

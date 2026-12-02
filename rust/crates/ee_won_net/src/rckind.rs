@@ -175,7 +175,10 @@ struct RcBoxed {
 }
 
 /// A new RefCount (no reference yet) whose object `make` makes from the RefCount itself, freed by `free`.
-pub fn boxed_new(make: impl FnOnce(*mut std::ffi::c_void) -> *mut std::ffi::c_void, free: unsafe fn(*mut std::ffi::c_void)) -> *mut std::ffi::c_void {
+pub fn boxed_new(
+    make: impl FnOnce(*mut std::ffi::c_void) -> *mut std::ffi::c_void,
+    free: unsafe fn(*mut std::ffi::c_void),
+) -> *mut std::ffi::c_void {
     let r = Box::into_raw(Box::new(RcBoxed {
         vtable: std::ptr::null(),
         refs: 0,
