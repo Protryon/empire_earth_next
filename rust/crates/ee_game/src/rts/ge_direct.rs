@@ -359,3 +359,21 @@ pub fn mouse_input_leave() {
     // SAFETY: as `mouse_input_enter`
     unsafe { ee_base::ts::ee_ts_section_leave(mouse(g_mouse()).mInputLock.cast()) }
 }
+
+// ---- the mouse's pointer files (FSFileSpec's members: its record, ee_base fs cppfile.rs)
+
+/// `inFile->Open(kFileAccessRead)`.
+pub fn file_open_read(file: usize) -> c_long {
+    // SAFETY: a live file spec
+    unsafe { ee_base::fs::cppfile::ee_fs_file_open(file as *mut ee_base::fs::spec::EeFsSpec, 1) }
+}
+/// `inFile->SetPosition(0, kFileOriginBegin, true)`.
+pub fn file_rewind(file: usize) -> c_long {
+    // SAFETY: a live file spec
+    unsafe { ee_base::fs::cppfile::ee_fs_file_set_position(file as *mut ee_base::fs::spec::EeFsSpec, 0, 0, true) }
+}
+/// `inFile->Close()`.
+pub fn file_close(file: usize) -> c_long {
+    // SAFETY: a live file spec
+    unsafe { ee_base::fs::cppfile::ee_fs_file_close(file as *mut ee_base::fs::spec::EeFsSpec) }
+}

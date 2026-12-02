@@ -138,7 +138,6 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::FileSpecSetFileC: ((FSFileSpec*)p)->SetFile((const char*)a[0]);
         break;
-    case O::FileSpecCreate: return ((FSFileSpec*)p)->Create();
     // round 10, lane A's: the screen capture (gamecpp render_to.rs)
     case O::RtCaptureWidth: return P64(&CAPTURE->mWidth);
     case O::RtCaptureSurface: return P64(&CAPTURE->mSurface);
@@ -227,10 +226,7 @@ void ee_rtsmcpp_debug_out_long(const char* inFormat, long inValue) { ESDebugOut(
 bool ee_rtsmcpp_pack_name(const char* inFile, UString* outName) { return GETextureManager::GetTexturePackName(UString(inFile), *outName); }
 long ee_rtsmcpp_find_text(GEScreen* inScreen, UString* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(*inName, *outFile); }
 long ee_rtsmcpp_find_file(GEScreen* inScreen, const char* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(UString(inName), *outFile); }
-long ee_rtsmcpp_file_open_read(FSFileSpec* inFile) { return inFile->Open(kFileAccessRead); }
 long ee_rtsmcpp_file_png_attributes(FSFileSpec* inFile, unsigned long* outWidth, unsigned long* outHeight, unsigned long* outDepth) { return GESurface::GetImageFileAttributes(*inFile, kImageFilePNG, *outWidth, *outHeight, *outDepth); }
-long ee_rtsmcpp_file_rewind(FSFileSpec* inFile) { return inFile->SetPosition(0, kFileOriginBegin, true); }
-long ee_rtsmcpp_file_close(FSFileSpec* inFile) { return inFile->Close(); }
 void ee_rtsmcpp_file_delete(FSFileSpec* inFile) { FSDeleteFile(inFile); }
 long ee_rtsmcpp_surf_load_png(GESurface* inSurface, FSFileSpec* inFile) { return inSurface->Load(*inFile, kImageFilePNG); }
 }
@@ -705,19 +701,7 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     typedef EeGameCpp O;
     switch (inOp) {
     case O::PkEntryUnit: return PK_P64(PK->GetEntryUnit((unsigned long)a[0]));
-    case O::PkEntryReleaseModel: PK->mEntries[a[0]].SetModel(NULL);
-        break;
     case O::PkTakeView: PK->mViewport = gU4E8F08, PK->mOrthographic = gOrthographicView, PK->mShowHiddenUnits = gHiddenUnitsMode;
-        break;
-    case O::PkEntryAssignPhysical: (GEPhysicalModel&)*PK_ENTRY = ((EEComplexUnit*)a[0])->mPhysicalModel;
-        break;
-    case O::PkEntrySetLocation: PK_ENTRY->SetLocation(*(const GETransformation*)a[0]);
-        break;
-    case O::PkEntrySetFrame0: PK_ENTRY->SetFrame(0);
-        break;
-    case O::PkEntrySetModel: PK_ENTRY->SetModel((GEModel*)a[0]);
-        break;
-    case O::PkEntrySetScale: PK_ENTRY->SetScale(f[0]);
         break;
     case O::PkUnitReference: PK_UN->Reference();
         break;
@@ -840,37 +824,7 @@ EEGraphics::~EEGraphics() { ee_rts_graphics_destruct(this); }
 #include "ee/EESaveGameFiles.h"
 #include "rust/game/gamecpp.h"
 
-// The effects' meshes built in Rust (rust/crates/ee_render/src/gfx mesh.rs: the farm's, the volcano's) are stored
-// into a model's vertex and polygon arrays. Each record says which values its builder set; only those are stored
-// (the builders' later writes to a slot already won in Rust, as they did in the arrays): the raster table's store_mesh
-// into inModel's first vertex and polygon arrays.
-static void EEStoreMesh(GEModel* inModel, const EeGfxMeshVertex* inVertices, size_t inVertexCount,
-                        const EeGfxMeshTriangle* inTriangles, size_t inTriangleCount)
-{
-    GEVertexArray* theVertices = inModel->GetVertexArray(0);
-    for (unsigned long i = 0; i < inVertexCount; i++) {
-        const EeGfxMeshVertex& v = inVertices[i];
-        if (v.set & EE_GFX_MESH_POINT)
-            theVertices->SetPoint(GE3DPoint(v.point.mX, v.point.mY, v.point.mZ), i);
-        if (v.set & EE_GFX_MESH_NORMAL)
-            theVertices->SetNormal(GEVector(v.normal.mX, v.normal.mY, v.normal.mZ), i);
-        if (v.set & EE_GFX_MESH_COORD)
-            theVertices->SetTextureCoordinate(GETextureCoordinate(v.coord.u, v.coord.v), i);
-        if (v.set & EE_GFX_MESH_COLOR)
-            theVertices->SetColor(GEColor(v.color.red, v.color.green, v.color.blue), i);
-        if (v.set & EE_GFX_MESH_OPACITY)
-            theVertices->SetOpacity(v.opacity, i);
-    }
-    GEPolygonArray* thePolygons = inModel->GetPolygonArray(0);
-    for (unsigned long i = 0; i < inTriangleCount; i++) {
-        const EeGfxMeshTriangle& t = inTriangles[i];
-        if (t.set) {
-            thePolygons->SetVertexIndex1(i, t.v[0]);
-            thePolygons->SetVertexIndex2(i, t.v[1]);
-            thePolygons->SetVertexIndex3(i, t.v[2]);
-        }
-    }
-}
+// (the effects' meshes built in Rust, the farm's and the volcano's, are stored by gamecpp gfxops_direct.rs)
 
 class EEComplexUnit;
 // 0x23cee2 (EERenderLists.h): the unit's draw opacity (the farm's)
@@ -1009,18 +963,12 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FxFileSpecDelete: FSDeleteFile((FSFileSpec*)p);
         break;
-    case O::FxStoreMesh: EEStoreMesh((GEModel*)p, (const EeGfxMeshVertex*)a[0], (size_t)a[1], (const EeGfxMeshTriangle*)a[2], (size_t)a[3]);
-        break;
     // the manager's world, the memory files
-    case O::FxMemoryLength: ((FSMemoryFile*)p)->GetLength(*(unsigned long*)a[0]);
-        break;
     case O::FxMemoryData: return P64(((FSMemoryFile*)p)->GetData());
     // the quad batches' arrays
     case O::FxBatchSetVertex: sEffectVertices[a[0]]->SetVertex(*reinterpret_cast<const GEColor*>(&FXQUAD->color), *reinterpret_cast<const GE3DPoint*>(&FXQUAD->points[a[2]]), *reinterpret_cast<const GEVector*>(&FXQUAD->normal), *reinterpret_cast<const GETextureCoordinate*>(&FXQUAD->coords[a[2]]), FXQUAD->opacities[a[2]], (unsigned long)a[3]);
         break;
     case O::FxBatchPolygonsNew: return P64(sEffectPolygons = gRasterizer->CreatePolygonArray((unsigned long)a[0]));
-    case O::FxPolygonSetIndices: ((GEPolygonArray*)p)->SetVertexIndices((unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2], (unsigned long)a[3]);
-        break;
     case O::FxBatchVerticesNew: sEffectVertices[a[0]] = gRasterizer->CreateVertexArray(1, 0x800);
         break;
     case O::FxBatchPolygonsDelete: delete std::exchange(sEffectPolygons, nullptr);
@@ -1087,16 +1035,10 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwGlowRows: return (uint32_t)gWorld.GetMap()->mTerrainMesh.GetNumVisibleTileRows();
     // the manager's world, the memory files, the effects' file
     case O::FwMemoryNew: return P64(static_cast<FSFile*>(new FSMemoryFile));
-    case O::FwMemoryRewind: static_cast<FSMemoryFile*>((FSFile*)p)->SetPosition(0, kFileOriginBegin, false);
-        break;
     case O::FwMemoryDelete: FSDeleteFile((FSFile*)p);
         break;
     case O::FwSaveMajor: return kSaveGameMajorVersion;
     case O::FwSaveMinor: return kSaveGameMinorVersion;
-    case O::FwReadU32: return ((FSFile*)p)->Read(*(uint32_t*)a[0]);
-    case O::FwReadI32: return ((FSFile*)p)->Read(*(int32_t*)a[0]);
-    case O::FwWriteU32: return ((FSFile*)p)->Write(*(const uint32_t*)a[0]);
-    case O::FwWriteI32: return ((FSFile*)p)->Write(*(const int32_t*)a[0]);
     case O::RrBatchDraw: return (int32_t)gRasterizer->Draw(*sEffectPolygons, (uint32_t)a[1] / 2, *sEffectVertices[a[0]], (uint32_t)a[1], (GETexture*)p, gScreenIndex, gOrthographicView);
     default: return EECore9OpB2(inOp, p, a, f);
     }

@@ -80,10 +80,10 @@ ee_base::cpp_shims! {
     fn pack_name(file: *const c_char, out: usize) -> bool = ee_rtsmcpp_pack_name;
     fn find_text(screen: usize, name: usize, out: ShimOut<usize>) -> c_long = ee_rtsmcpp_find_text;
     fn find_file(screen: usize, name: *const c_char, out: ShimOut<usize>) -> c_long = ee_rtsmcpp_find_file;
-    fn file_open_read(file: usize) -> c_long = ee_rtsmcpp_file_open_read;
+    fn file_open_read(file: usize) -> c_long = crate::rts::ge_direct::file_open_read;
     fn file_png_attributes(file: usize, width: ShimOut<c_ulong>, height: ShimOut<c_ulong>, depth: ShimOut<c_ulong>) -> c_long = ee_rtsmcpp_file_png_attributes;
-    fn file_rewind(file: usize) -> c_long = ee_rtsmcpp_file_rewind;
-    fn file_close(file: usize) -> c_long = ee_rtsmcpp_file_close;
+    fn file_rewind(file: usize) -> c_long = crate::rts::ge_direct::file_rewind;
+    fn file_close(file: usize) -> c_long = crate::rts::ge_direct::file_close;
     fn file_delete(file: usize) = ee_rtsmcpp_file_delete;
     fn surf_load_png(surface: usize, file: usize) -> c_long = ee_rtsmcpp_surf_load_png;
     fn surf_logical_shift(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_logical_shift;

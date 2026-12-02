@@ -63,6 +63,16 @@ mod imp {
     use ee_render::gfx::effect_reads::{object_layout, Gobj, GraphicEffect};
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
     use ee_render::gfx::scene::EeGfxSceneFade;
+    use ee_base::fs::cppfile::{
+        ee_fs_file_create, ee_fs_file_get_length, ee_fs_file_read, ee_fs_file_set_position, ee_fs_file_write,
+    };
+    use ee_base::fs::spec::EeFsSpec;
+    use ee_render::ge::modobj::{ee_ge_pm_assign, ee_ge_pm_set_model};
+    use ee_render::geval::vertarr::{ee_ge_pa_set_index, ee_ge_pa_set_indices, ee_ge_va_set, EeGePolygonArray, EeGeVaField, EeGeVertexArray};
+    use ee_render::gfx::mesh::{
+        EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_NORMAL, EE_GFX_MESH_OPACITY,
+        EE_GFX_MESH_POINT,
+    };
     use ee_render::dx7::draw_ffi::{ee_dx7r_draw_model, ee_dx7r_draw_rhombus};
     use ee_render::ge::bmpobj::EeGeBmpOp;
     use ee_render::ge::game_hosts::ee_ge_game_prim_new;
@@ -196,6 +206,53 @@ mod imp {
     extern "C" {
         fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
         fn ee_units_cu_tiny(what: i32, unit: *mut c_void, a: *const c_void, b: i64, c: i64, x: f32, y: f32, z: f32) -> i64;
+    }
+
+    /// A `GEVertexArray*`'s or `GEPolygonArray*`'s Rust array (cppobj CppArray; the game's arrays are the classes
+    /// themselves, never the store gate's subclass).
+    fn array<T>(a: usize) -> *mut T {
+        // SAFETY: a live array
+        unsafe { (*(a as *const cppobj::CppArray)).rust.cast() }
+    }
+
+    /// `model->GetVertexArray(0)` / `GetPolygonArray(0)`'s Rust arrays.
+    fn model_arrays(m: P) -> (*mut EeGeVertexArray, *mut EeGePolygonArray) {
+        // SAFETY: a live model's tables
+        unsafe {
+            (
+                array(*(ee_ge_mod_ptr(model(m), EeGeModPtr::VertexArrays) as *const usize)),
+                array(*(ee_ge_mod_ptr(model(m), EeGeModPtr::PolygonArrays) as *const usize)),
+            )
+        }
+    }
+
+    /// The effects' meshes built in Rust (gfx mesh.rs: the farm's, the volcano's) stored into the model's first vertex
+    /// and polygon arrays (was EEEffectHost.cpp's EEStoreMesh): only the values each record says its builder set.
+    fn store_mesh(m: P, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
+        let (va, pa) = model_arrays(m);
+        // SAFETY: the model's live arrays; each value's floats
+        unsafe {
+            for (i, v) in vertices.iter().enumerate() {
+                let i = i as u32;
+                let set = |bit: u32, field: EeGeVaField, value: *const f32| {
+                    if v.set & bit != 0 {
+                        ee_ge_va_set(va, field, i, value);
+                    }
+                };
+                set(EE_GFX_MESH_POINT, EeGeVaField::Point, std::ptr::addr_of!(v.point).cast());
+                set(EE_GFX_MESH_NORMAL, EeGeVaField::Normal, std::ptr::addr_of!(v.normal).cast());
+                set(EE_GFX_MESH_COORD, EeGeVaField::Uv, std::ptr::addr_of!(v.coord).cast());
+                set(EE_GFX_MESH_COLOR, EeGeVaField::Color, std::ptr::addr_of!(v.color).cast());
+                set(EE_GFX_MESH_OPACITY, EeGeVaField::Opacity, &v.opacity);
+            }
+            for (i, t) in triangles.iter().enumerate() {
+                if t.set != 0 {
+                    for (corner, &index) in t.v.iter().enumerate() {
+                        ee_ge_pa_set_index(pa, i as u32, corner as u32, index as c_ulong);
+                    }
+                }
+            }
+        }
     }
 
     /// `gCollisionSphereMode`.
@@ -752,6 +809,57 @@ mod imp {
                         0.0,
                     );
                     0
+                }
+                O::FxStoreMesh => {
+                    let v = std::slice::from_raw_parts(a[0] as usize as *const EeGfxMeshVertex, a[1] as usize);
+                    let t = std::slice::from_raw_parts(a[2] as usize as *const EeGfxMeshTriangle, a[3] as usize);
+                    store_mesh(p, v, t);
+                    0
+                }
+                O::FxPolygonSetIndices => {
+                    ee_ge_pa_set_indices(array(p), a[0] as u32, a[1] as c_ulong, a[2] as c_ulong, a[3] as c_ulong);
+                    0
+                }
+                // ---- the picker's entries (GEPhysicalModel's members; the model referenced, ee_ge_pm_set_model)
+                O::PkEntryReleaseModel => {
+                    let e = picker(p).entries.add(a[0] as usize);
+                    ee_ge_pm_set_model(std::ptr::addr_of_mut!((*e).model).cast(), std::ptr::null_mut());
+                    0
+                }
+                O::PkEntrySetModel => {
+                    ee_ge_pm_set_model(std::ptr::addr_of_mut!(entry(p).model).cast(), a[0] as usize as *mut c_void);
+                    0
+                }
+                O::PkEntryAssignPhysical => {
+                    let cx = a[0] as usize + ee_sim::world::layout::layout().complex_location as usize;
+                    ee_ge_pm_assign(p as *mut c_void, cx as *const c_void);
+                    0
+                }
+                O::PkEntrySetLocation => {
+                    entry(p).location = *(a[0] as usize as *const GeTransformation);
+                    0
+                }
+                O::PkEntrySetFrame0 => {
+                    entry(p).frame = 0;
+                    0
+                }
+                O::PkEntrySetScale => {
+                    entry(p).scale = f[0];
+                    0
+                }
+                // ---- the files (FSFile's members: its record, ee_base fs cppfile.rs)
+                O::FileSpecCreate => ee_fs_file_create(p as *mut EeFsSpec) as i64,
+                O::FxMemoryLength => {
+                    ee_fs_file_get_length(p as *const EeFsSpec, a[0] as usize as *mut c_ulong);
+                    0
+                }
+                O::FwMemoryRewind => {
+                    ee_fs_file_set_position(p as *mut EeFsSpec, 0, 0, false); // kFileOriginBegin
+                    0
+                }
+                O::FwReadU32 | O::FwReadI32 => ee_fs_file_read(p as *mut EeFsSpec, a[0] as usize as *mut u8, 4, std::ptr::null_mut()) as i64,
+                O::FwWriteU32 | O::FwWriteI32 => {
+                    ee_fs_file_write(p as *mut EeFsSpec, a[0] as usize as *const u8, 4, std::ptr::null_mut()) as i64
                 }
                 O::FxUnMaxHitPoints => rec::stats(rec::un(p).mStats as P).mMaxHitPoints as i64,
                 _ => return None,
