@@ -192,9 +192,7 @@ static intptr_t CcHost(void*, EeWonCcOp op, void* c, intptr_t a, intptr_t b, int
     case O::FontOf: return (intptr_t)static_cast<FontConfig*>(CcCfg(c))->GetFont();
     case O::ImageOf: return CcGive(SmartPtr<Image>(static_cast<ImageConfig*>(CcCfg(c))->GetImage()));
     case O::DecodeRaw: return WON_GUARDED(CcGive(Window::GetDefaultWindow()->DecodeImageRaw(CcStr(a, b).c_str())));
-    case O::AllocConfig: return WON_GUARDED(CcGive(SmartPtr<ConfigObject>(((ResourceConfigTable::ComponentConfigFactory)a)())));
     case O::AllocComp: return WON_GUARDED(CcGive(SmartPtr<Component>(((ResourceConfigTable::ComponentFactory)a)())));
-    case O::Glue: return WON_GUARDED_V(((ResourceConfigTable::GlueResourceFunc)a)((ResourceConfigTable*)c));
     case O::NewRes: return CcGive(SmartPtr<ConfigObject>(new ResourceConfig));
     case O::Body: return WON_GUARDED(CfgBodyCall(CcCfg(c), (EeWonCfgBody)a, b, d, e));
     default: return 0;

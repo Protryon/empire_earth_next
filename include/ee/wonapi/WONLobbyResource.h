@@ -137,8 +137,6 @@ public:
 };
 class ResourceConfigTable : public RefCount {
 public:
-    typedef void (*GlueResourceFunc)(ResourceConfigTable*);
-    typedef ComponentConfig* (*ComponentConfigFactory)();
     typedef Component* (*ComponentFactory)();
     ResourceConfigTable();
     ResourceConfig* AddConfig(const std::string&,bool* = NULL); // made when missing; whether it existed
