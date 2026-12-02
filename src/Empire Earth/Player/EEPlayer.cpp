@@ -27,7 +27,6 @@
 #include "ee/EEDatabaseTables.h"
 #include "ee/EECivPowersManager.h"
 #include "lle/NEMessage.h"
-#include "ee/EEAirTrafficControl.h"
 #include "ee/EECPBehavior.h"          // the computer player's host (ee_cp_player_host)
 #include "ee/EEAEManager.h"
 #include "ee/EEUnitSetManager.h"
@@ -437,7 +436,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_REPLACE_UNITS: ee_units_cu_body(EE_UNITS_CU_DO_REPLACE_UNITS, theComplex, (int64_t)(uintptr_t)&(*theSwaps), 0, 0);
         return 0;
-    case EE_UNITS_PLAYER_BODY_ATC_REPLACE: EEATCReplaceUnits(thePlayer->mAirTraffic[inB], *theSwaps);
+    case EE_UNITS_PLAYER_BODY_ATC_REPLACE: ee_units_atc_replace(thePlayer->mAirTraffic[inB], reinterpret_cast<const EeAStarUnit*>(theSwaps->data()), theSwaps->size());
         return 0;
     case EE_UNITS_PLAYER_BODY_STATS_CLEAR: thePlayer->mSavedGroups.Clear();
         return 0;
@@ -447,7 +446,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_UPGRADE_DELETE: delete thePlayer->mUnitClassUpgrades[inB];
         return 0;
-    case EE_UNITS_PLAYER_BODY_ATC_NEW: return (int64_t)(uintptr_t)EEATCNew();
+    case EE_UNITS_PLAYER_BODY_ATC_NEW: return (int64_t)(uintptr_t)ee_units_atc_new_game();
     case EE_UNITS_PLAYER_BODY_EFFECT: return (int64_t)(uintptr_t)static_cast<EEMedia*>(EEGraphicEffect::Get((unsigned long)inB));
     case EE_UNITS_PLAYER_BODY_MEDIA_LOAD: theMedia->LoadMedia();
         return 0;
