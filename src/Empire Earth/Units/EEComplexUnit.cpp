@@ -28,7 +28,6 @@
 #include "ee/EEAIContinentManager.h"
 #include "lle/U2DSparseArray.h"
 #include "ee/EEAIContinent.h"
-#include "ee/EETown.h"
 #include "ee/EEMapDimensions.h"
 #include "ee/EECivPowersManager.h"
 #include "ee/EEUnitSetManager.h"
@@ -343,8 +342,8 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_MAP_SIZE: return inB == 0 ? (int64_t)gMapWidth : (int64_t)gMapHeight;
     case EE_UNITS_CU_CONTINENT_ID: return ::gContinentManager.GetContinentID((long)inB, (long)inC);
     case EE_UNITS_CU_CONTINENT_BY_ID: return (uint64_t)(uintptr_t)::gContinentManager.GetContinentByID((unsigned short)inB);
-    case EE_UNITS_CU_TOWN_CONTAINS: return EECuObject<EETown>(inA)->Contains(U2DPoint<long>((long)inB, (long)inC));
-    case EE_UNITS_CU_TOWN_DISTANCE: return U2DPoint<long>((long)inB, (long)inC).DistanceToSquared(EECuObject<EETown>(inA)->GetHullClosestOutlinePoint(U2DPoint<long>((long)inB, (long)inC)));
+    case EE_UNITS_CU_TOWN_CONTAINS: return EECuObject<EEAIArea>(inA)->Contains(U2DPoint<long>((long)inB, (long)inC));
+    case EE_UNITS_CU_TOWN_DISTANCE: return U2DPoint<long>((long)inB, (long)inC).DistanceToSquared(EECuObject<EEAIArea>(inA)->GetHullClosestOutlinePoint(U2DPoint<long>((long)inB, (long)inC)));
     case EE_UNITS_CU_WAYPOINT_COUNT: return (int64_t)theUnit->mWaypoints.size();
     case EE_UNITS_CU_NEXT_WAYPOINT_POINT: (long)ee_units_waypoints_start(theUnit->mWaypoints.mList, &(*reinterpret_cast<GE3DPoint*>(f) = GE3DPoint(0.0f, 0.0f, 0.0f)).mX, NULL); return 0;
     case EE_UNITS_CU_SET_HEIGHT_AT_POINT: theUnit->SetHeight(ee_units_ucn_height_at(EEUnitClass::H((theUnit->GetUnitClass())), EEUnitClass::H(theUnit), (*reinterpret_cast<GE3DPoint*>(f)).mX, (*reinterpret_cast<GE3DPoint*>(f)).mY, (*reinterpret_cast<GE3DPoint*>(f)).mZ)); return 0;
@@ -1020,7 +1019,7 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_GOAL_REPAIR: return theGoal->RepairPointers((unsigned long)inB, (unsigned long)inC);
     case EE_UNITS_DOP_LOCATION_AUTO: return EELocationGoalCast(theGoal)->GetIsAutoWaypoint() == true;
     case EE_UNITS_DOP_BUILD_TECH: return (long)static_cast<EEUGRust*>(theGoal)->Field(EE_UNITS_GOAL_BUILD_FIELDS, 1);
-    case EE_UNITS_DOP_FIND_LOADED_GHOST: return EEDopHandle(EEFindLoadedGhost((unsigned long)inB));
+    case EE_UNITS_DOP_FIND_LOADED_GHOST: return EEDopHandle(EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(ee_gamecpp_find_loaded_ghost_unit((unsigned long)inB))));
     case EE_UNITS_DOP_MODEL_PARTS: return (int64_t)theUnit->GetModel()->GetNumParts();
     case EE_UNITS_DOP_SCRATCH_TURRETS_NEW: sRepairTurrets = inB == 0 ? NULL : new float[(size_t)inB]; return 0;
     case EE_UNITS_DOP_SCRATCH_TURRET_SET: sRepairTurrets[(size_t)inB] = UBitsFloat((uint32_t)(inC)); return 0;

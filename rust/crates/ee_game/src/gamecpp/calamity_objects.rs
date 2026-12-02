@@ -37,7 +37,7 @@ use ee_sim::tech::contagion_functor::{self as cf, EeContagionFunctorFields};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-use super::{cptr, h, hf, hp, pa, ptr, O, P};
+use super::{cptr, h, hf, pa, ptr, O, P};
 use crate::gamecpp::calamity_capture as cap;
 
 /// `kCalamityVolcano`, `kCalamitySpecialAttack`; the effect kind `kEffectDamaged`; the action `kActionIdle`.
@@ -428,9 +428,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_sound(c: *mut c_void, node: *mut c_voi
 /// member).
 pub fn contagion_rust() -> *mut ee_sim::tech::contagion_store::EeContagionManager {
     let helper = super::records::world(super::records::g_world()).mCalamityHelper as P;
-    let manager = super::persist_parts::pch(helper).contagion;
-    // SAFETY: the live manager's first word
-    unsafe { *(manager as *const *mut ee_sim::tech::contagion_store::EeContagionManager) }
+    super::persist_parts::pch(helper).contagion_manager() as *mut _
 }
 
 /// `GetContagionHelper(id)` (NULL for none).
@@ -838,13 +836,12 @@ pub extern "C" fn ee_gamecpp_calamity_class_media(m: *mut c_void, pl: *mut c_voi
     }
 }
 
-/// `Restore`: the loaded calamities replace the active ones; saves before 0.30 drop kinds 7, 8 and 10 (not deleted).
-#[no_mangle]
-pub fn calamity_restore(major: c_ulong, minor: c_ulong, helper: P) {
+/// `Restore`: the loaded calamities (`list`, the calamity chunk's; nulls skipped) replace the active ones; saves
+/// before 0.30 drop kinds 7, 8 and 10 (not deleted).
+pub fn calamity_restore(major: c_ulong, minor: c_ulong, list: &[P]) {
     let m = calamity_manager();
     ee_gamecpp_calamity_destroy_all(m as *mut c_void);
-    for i in 0..h(O::PchCount, helper, &[]) {
-        let c = hp(O::PchAt, helper, &[i]);
+    for &c in list {
         if c != 0 {
             let e = klass(class_of(c)).mClassEnum;
             if (e != 7 && e != 8 && e != 10) || major != 0 || minor >= 30 {

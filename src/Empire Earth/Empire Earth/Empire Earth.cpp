@@ -46,7 +46,6 @@
 #include "rust/base/math.h"
 #include "rust/game/rts.h"
 #include "ee/EEAIHill.h"
-#include "ee/EETown.h"
 #include "ee/EEAIContinent.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEPathManager.h"
@@ -370,7 +369,7 @@ int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     typedef EeGameCpp O;
     switch (inOp) {
     case O::DsRandomPlayer: return P64(gWorld.mPlayers[gPhysics->GetRandom(1L, gWorld.mNumPlayers - 1)]);
-    case O::DsRandomTown: return P64(static_cast<EEAIArea*>(reinterpret_cast<EETown*>((uintptr_t)ee_units_lists_at(PL->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)gPhysics->GetRandom(0L, (long)(unsigned long)ee_units_lists_len(PL->mLists, EE_UNITS_LISTS_TOWNS) - 1)))));
+    case O::DsRandomTown: return P64((reinterpret_cast<EEAIArea*>((uintptr_t)ee_units_lists_at(PL->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)gPhysics->GetRandom(0L, (long)(unsigned long)ee_units_lists_len(PL->mLists, EE_UNITS_LISTS_TOWNS) - 1)))));
     case O::DsLargestLand: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryLand)]));
     case O::DsLargestAny: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryNone)]));
     case O::DsLargestWater: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryWater)]));
@@ -498,8 +497,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::StDeleteEffects: delete ST->mEffectManager;
         break;
-    case O::StDeleteCalamity: delete ST->mCalamityHelper;
-        break;
     case O::StDeleteEnvironment: delete ST->mEnvironmentManager;
         break;
     case O::StNewMap: ST->mMap = new EEMap((long)a[0], (long)a[1], (unsigned long)a[2], gDefaultTerrain);
@@ -507,8 +504,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::StNewScenarioManager: ST->mScenarioManager = new EEScenarioManager;
         break;
     case O::StNewEffectManager: ST->mEffectManager = new EEEffectManager;
-        break;
-    case O::StNewCalamityHelper: ST->mCalamityHelper = new EEPCalamityHelper;
         break;
     case O::StNewEnvironmentManager: ST->mEnvironmentManager = new EEEnvironmentManager;
         break;
@@ -561,8 +556,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     // the players
     case O::PlSetNameFromSlot: PL->mName = ((EEGameOptionsPlayer*)a[0])->mName;
         break;
-    case O::NewWorldPlayer: return P64(EEPlayer::NewHuman(UWideString("World"), 0));
-    case O::NewHumanPlayerNamed: return P64(EEPlayer::NewHuman(SLOT->mName, (unsigned long)a[0]));
     case O::PlSetCivilizationPoints: PL->mCivilization.SetPointsAndMax((long)a[0]);
         break;
     case O::ResourceLevelAmount: return EEStartingResources::sTable[(long)a[0]]->mAmounts[a[1]];
@@ -790,7 +783,6 @@ EEUnit* EEWorld::GetUnit(unsigned long inUnitID)
 // The C++ calls of RTSWorld's bodies (ee_game rts world.rs WorldCpp; were RTSWorld.cpp's)
 extern "C" {
 EeRtsWorldFields* ee_rtswcpp_fields(EEWorld* inWorld) { return inWorld; }
-void ee_rtswcpp_player_delete(EEPlayer* inPlayer) { EEPlayer::Delete(inPlayer); }
 void ee_rtswcpp_map_delete(EEMap* inMap) { delete inMap; }
 void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlayers) { ioChecksum->AddChecksum("RTSWorld", inPlayers); }
 }
@@ -831,8 +823,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::WDeleteScenario: delete W->mScenarioManager;
         break;
-    case O::WDeleteCalamityHelper: delete W->mCalamityHelper;
-        break;
     case O::WDeleteInfluence: delete W->mInfluenceTable;
         break;
     case O::WCreateGhostLock: TSScheduler::CreateCriticalSection(W->mGhostUnitsLock);
@@ -864,11 +854,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::WCreateMiniMap: W->CreateMiniMap((EEGameState*)a[0]);
         break;
     case O::WSetGameSpeed: W->SetGameSpeed(f[0]);
-        break;
-    case O::WSetCalamityHelper: if ((EEPCalamityHelper*)a[0] != W->mCalamityHelper) {   // 0x13c1ad: the same object is kept
-            delete W->mCalamityHelper;
-            W->mCalamityHelper = (EEPCalamityHelper*)a[0];
-        }
         break;
     case O::WOptionsPlayerColorFix: W->mGameOptions.mPlayers[a[0] - 1].mColor = EEColorTable::FindIndex(W->mPlayers[a[0]]->mColor);
         break;
@@ -917,10 +902,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::HumanSetName: PL->mHumanName = *(UWideString*)a[0];
         break;
-    case O::PlDelete: EEPlayer::Delete(PL);
-        break;
-    case O::NewHumanPlayer: return P64(EEPlayer::NewHuman());
-    case O::NewComputerPlayer: return P64(EEPlayer::NewComputer((UWideString*)p, (unsigned long)a[0]));
     case O::SaveHasTowns: return EESaveHasTowns((unsigned long)a[0], (unsigned long)a[1]);
     case O::PlayerShareBonus: EEPlayerShareBonus(a[0] != 0);
         break;
@@ -978,7 +959,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::EffClearEffects: ee_gfx_manager_clear(((EEEffectManager*)p)->mRust);
         break;
-    case O::NewCalamityHelper: return P64(new EEPCalamityHelper);
     case O::SoundSetMuted: gSoundManager->SetIsMuted(a[0] != 0);
         break;
     case O::ScenarioPrepare: gWorld.mScenarioManager->Prepare();
@@ -1087,7 +1067,6 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
 #include "ee/EECivPowersManager.h"
 #include "lle/FSChunk.h"          // FSPersistentList
 #include "ee/EEPChecksum.h"
-#include "ee/EEPPlayerHelper.h"
 #include "ee/EEPersistentTemplates.h"
 
 #include "ee/EEGlobalStorage.h"
@@ -1400,13 +1379,9 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PersistMap: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEMap>(4));
         break;
-    case O::PersistPlayers: FSPersistentList::RegisterPersistent(new EEPPlayerHelper);
-        break;
     case O::PersistScenario: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEScenarioManager>(6));
         break;
     case O::PersistEffects: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEffectManager>(0xa));
-        break;
-    case O::PersistCalamity: FSPersistentList::RegisterPersistent(new EEPCalamityHelper);
         break;
     case O::PersistEnvironment: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEnvironmentManager>(0xc));
         break;

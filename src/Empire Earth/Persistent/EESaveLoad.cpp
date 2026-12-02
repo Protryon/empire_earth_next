@@ -1,10 +1,8 @@
-// The Persistent folder's original units (EEOpenSaveGameFile.cpp stays a leaf) as one unit (game core lane, round 19):
-// each original unit a section under its own comment, in link order, with one include list.
+// The Persistent folder's original units (EEOpenSaveGameFile.cpp stays a leaf) as one unit (game core lane, round 19).
 #include <windows.h>
 
 #include "lle/LowLevelEngine.h"
 #include "ee/EECalamityManager.h"
-#include "ee/EEPCalamityHelper.h"
 #include "ee/EEPChecksum.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
@@ -17,11 +15,8 @@
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEUnit.h"
 #include "ee/EESaveGameFiles.h"
-#include "ee/EEAIContinentManager.h"
-#include "ee/EEAIForest.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEUGRust.h"
-#include "ee/EEPPlayerHelper.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EESaveLoad.h"
 #include "lle/UResourceFile.h"
@@ -33,84 +28,18 @@
 #include "lle/FSPath.h"
 #include "ee/EEPersistentTemplates.h"
 #include "ee/EECalamity.h"
-#include "ee/EEContagionManager.h"
 #include "rust/game/gamecpp.h"
 #include "rust/sim/units.h"
 
-// ==== EEPCalamityHelper.cpp =======================================================================================
-// C:\EEX\Empire Earth\Persistent\EEPCalamityHelper.cpp (__FILE__ 0x4c14d4, Save's ESVERIFYs). The saved calamities
-// and contagion manager: 0x1497f4..0x149c3c. Unit flags: the exe module set. Data: the vtable
-// 0x44220c.
-// Copies another chunk's calamity list and contagion manager into fresh copies of its own
-EEPCalamityHelper& EEPCalamityHelper::operator=(const EEPCalamityHelper& inOther)
-{
-    return *(EEPCalamityHelper*)ee_gamecpp_pch_assign(this, &inOther);   // (gamecpp persist_more.rs)
-}
+// The Persistent folder's original units, all ee_game gamecpp Rust now but for what is below (player/tech round 12
+// folded their section comments): EEPCalamityHelper.cpp 0x1497f4 (__FILE__ 0x4c14d4; persist_parts.rs), EEPChecksum.cpp
+// 0x149c3c (persist_parts.rs), EEGameStateLoader.cpp 0x14a009 (persist_save.rs), EEPPlayerHelper.cpp 0x14b22d
+// (persist_parts.rs), EEPSaveGameHeader.cpp 0x14b7a5 (vtable 0x4422a8; persist_parts.rs), EEPWorldHelper.cpp 0x14bd64
+// (persist_world.rs), EESaveLoad.cpp 0x14c6b1..0x14e839 (__FILE__ 0x4c1b64; persist_save.rs). The chunks are Rust
+// allocations (persistent.rs) but for the checksum, the template chunks and the header.
 
-// Load, RepairPointers and Save are ee_game gamecpp persist_parts.rs (game core lane, round 9); their C++ calls and
-// members are EEPCalamityOp's cases below.
-
-// ==== EEPChecksum.cpp =============================================================================================
-// C:\EEX\Empire Earth\Persistent\EEPChecksum.cpp (file name inferred: no __FILE__; the class family and its keys
-// "EEPChecksum-..."). A saved ESChecksum: 0x149c3c..0x14a009 (where the unit ends is not checked yet).
-// Unit flags: the exe's module set. Data: the vtables 0x442254/0x442234; the keys' guard byte 0x531a28.
-// (GetChecksum, the FSPersistent slot nothing called, went in player/tech round 9.) Load and Save are ee_game
-// gamecpp persist_parts.rs (game core lane, round 9); their C++ calls and members are
-// EEPChecksumOp's cases below.
-
-// ==== EEGameStateLoader.cpp =======================================================================================
-// C:\EEX\Empire Earth\Persistent\EEGameStateLoader.cpp (file name inferred: no __FILE__, no RTTI).
-// 0x14a009..0x14ac35: the saved-game loader (EEGameStateLoader, ee/EEGameStateLoader.h; EEGameState::Create and
-// EESaveLoad 0x14d4fd use it), EELoadPersistent, the scenario flag GetIsLoadingScenario, EEGameState's map/effect/scenario
-// setters and the COMDATs first used here. EEPCalamityHelper.cpp / EEPChecksum.cpp come before it,
-// EEPMultiplayerHelper.cpp after. Unit flags: the exe module set.
-
-// GetIsLoadingScenario (0x14a09e, the byte 0x531a40) is ee_gamecpp_loading_scenario (gamecpp persist_save.rs).
-
-// The loader (EEGameStateLoader: a stack object holding the state it fills) is ee_game gamecpp persist_save.rs
-// (ee_gamecpp_loader_load: the save copied into memory, the header, the chunks' restore in tag order, the players'
-// move into the game state; player/tech round 10 dropped the C++ class).
-
-// ==== EEPSaveGameHeader.cpp =======================================================================================
-// C:\EEX\Empire Earth\Persistent\EEPSaveGameHeader.cpp (file name inferred: no __FILE__; the class family and its
-// keys "EEPSaveGameHeader-..."). The header of a saved game: 0x14b7a5..0x14bd64. Unit flags: the exe's module set.
-// Data: the vtable 0x4422a8; the five class static keys share the guard byte 0x531b58 (bits 1..0x10, `$S`).
-// Creates a save header with placeholder name and description, version 0.1 and three players
-EEPSaveGameHeader::EEPSaveGameHeader()
-{
-    this->mName = "Load game name";
-    this->mDescription = "Load game description";
-    this->mMajorVersion = 0;
-    this->mL4E4 = 0;
-    this->mChecksum = 0;
-    this->mMinorVersion = 1;
-    this->mNumPlayers = 3;
-}
-
-// The header's Load and Save are ee_game gamecpp persist_parts.rs (game core lane, round 9); the methods forward and
-// their C++ calls and members are EEPHeaderOp's cases below.
-
-// ==== EEPWorldHelper.cpp ==========================================================================================
-// C:\EEX\Empire Earth\Persistent\EEPWorldHelper.cpp (file name inferred: no __FILE__; the class family and its keys
-// "EEPWorldHelper-..."). The saved state of the world: 0x14bd64..0x14c6b1. Unit flags: the exe's module set.
-// Data: the vtable 0x4422bc; the 15 class static keys (guard bytes 0x531c58, 0x531bd0).
-// The saved world's bodies are ee_game gamecpp persist_world.rs (game core lane, round 9): the constructors, Load,
-// Save, Restore, the teams' load and save, the host of ee_sim's world_save.rs (the running state from save 0.254 on),
-// its two parts of this file (the tech nodes not allowed, 0.282; the tiles' terrain types, 0.283) and the loaded
-// ghosts' making. Their C++ calls and members are EEPWorldOp's cases below.
-
-// Player/tech round 11: the saved-world chunk (EEPWorldHelper) and the multiplayer chunk (EEPMultiplayerHelper) are
-// Rust records Rust allocates (persistent.rs WorldChunk; the class headers went).
-
-// port (save version 0.262): the dead attackers (and from 0.272/0.275 the units the goals hold out of the world). A
-// unit's mLastAttacker holds a reference, so the running game keeps an attacker that died since as a unit out of the
-// world, and reads it (the triggers, the AI, a predator's strike back); the save wrote its id and the load found no
-// unit. The records are world_save.rs's until the first tick; a load makes a unit from one as its holders repair
-// their pointers (EEComplexUnit::RepairPointers, the goals'), held by world_save.rs until the first tick.
-EEComplexUnit* EEFindLoadedGhost(unsigned long inID)
-{
-    return EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(ee_gamecpp_find_loaded_ghost_unit(inID)));
-}
+EEPSaveGameHeader::EEPSaveGameHeader() { ee_gamecpp_hdr_init(this); }   // (persist_parts.rs)
+EEPSaveGameHeader::~EEPSaveGameHeader() { ee_gamecpp_hdr_free(this); }
 
 // ------------------------------------------------------------------------- the saved world's C++ (gamecpp persist_world.rs)
 
@@ -122,22 +51,11 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
 #define UNIT ((EEUnit*)p)
 #define CX ((EEComplexUnit*)p)
 #define PL ((EEPlayer*)p)
-#define FOREST ((EEAIForest*)p)
-#define POINTS (*(std::vector<U2DPoint<long> >*)p)
 
-#define PPH ((EEPPlayerHelper*)p)
 #define HDR ((EEPSaveGameHeader*)p)
 #define AFILE (*(FSFile*)a[0])
-#define PCH ((EEPCalamityHelper*)p)
 #define CL ((EECalamity*)p)
-#define CALAMITIES (*(std::vector<EECalamity*>*)p)
-#define CAFILE (*(FSFile*)a[2])
-#define SPEC ((FSFileSpec*)p)
-#define SPECS (*(std::vector<FSFileSpec>*)p)
-#define WSTRS (*(std::vector<UWideString>*)p)
-#define WSTR (*(UWideString*)p)
 #define ST ((EEGameState*)p)
-#define MEM ((FSMemoryFile*)p)
 #define PERSISTENT ((EEPersistent*)p)
 extern EEGameState gGameState;
 extern char gEmptyString[];             // 0x4e5b98 (the empty string; EECampaignProgress.cpp's declaration)
@@ -151,23 +69,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwAreaEffectsLoad: return ee_screens_aes_load(&FILE_);
     case O::PwAreaEffectsSave: EEAESaveRunningState(FILE_);
         break;
-    case O::PwTownsLoad: return EELoadTowns(FILE_, a[0] != 0);
-    case O::PwTownsSave: EESaveTowns(FILE_);
-        break;
-    case O::PwForestCount: return (int64_t)gContinentManager.GetForests().size();
-    case O::PwForestAt: return P64(gContinentManager.GetForests()[a[0]]);
-    case O::PwForestRenewal: return (int64_t)FOREST->GetNextRenewal();
-    case O::PwForestSetRenewal: FOREST->SetNextRenewal((unsigned long)a[0]);
-        break;
-    case O::PwForestSize: return (int64_t)(unsigned long)FOREST->GetNumTiles();
-    case O::PwForestTiles: FOREST->GetTileSet().BuildPointList(*(std::vector<U2DPoint<long> >*)a[0], 1);
-        break;
-    case O::PwForestAtTile: return P64(gContinentManager.GetForestAt(U2DPoint<long>((long)a[0], (long)a[1])));
-    case O::PwPointsDelete: delete &POINTS;
-        break;
-    case O::PwPointsCount: return (int64_t)POINTS.size();
-    case O::PwPointX: return POINTS[a[0]].mX;
-    case O::PwPointY: return POINTS[a[0]].mY;
     case O::PwGatherGoalCast: return P64(EEGatherGoalCast((EEUnitGoal*)p));
     case O::PwGatherResource: return P64(((EEUGRust*)p)->GetGatherResource());
     case O::PwGatherStorage: return P64(((EEUGRust*)p)->GetGatherStorage());
@@ -179,55 +80,15 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwUnitCreate: return P64(EEUnit::Create());
     case O::PwUnitInit: UNIT->Init((EEUnitClass*)a[0], (long)a[1], (long)a[2], (EEPlayer*)a[3]);
         break;
-    case O::PwRegisterUnit: ee_rts_unit_registry(static_cast<RTSUnit*>(UNIT), static_cast<RTSUnit*>(UNIT), true);
-        break;
     // (EEPHelpersOp) The saved players' C++ calls and members (EEGameStateLoader.cpp's EEPLoaderOp default): one statement each
-    case O::PphPush: PPH->mPlayers.push_back((EEPlayer*)a[0]);
-        break;
-    case O::PphNewComputer: return P64(EEPlayer::NewComputer());
-    case O::PphVerifyType3: ESVERIFY_AT(false, 251);
-        break;
     case O::PphPlayerLoad: return PL->Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::PphPlayerSave: return PL->Save((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
-    case O::PphVerifyPlayerType: ESVERIFY_AT(a[0] != 0, 274);
-        break;
     // (EEPHeaderOp) The header's C++ calls and members (EEPPlayerHelper.cpp's EEPHelpersOp default): one statement each
     case O::HdrOptionsLoad: return ee_gamecpp_options_load(&HDR->mGameOptions, HDR->mMajorVersion, HDR->mMinorVersion, &AFILE);
     case O::HdrOptionsSave: return ee_gamecpp_options_save(&HDR->mGameOptions, &AFILE);
     case O::HdrMediaLoad: return HDR->mMediaStrings.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     case O::HdrMediaSave: return HDR->mMediaStrings.Save(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
-    // (EECore10OpB8) the chunk's constructor's, destructor's, Reset's and copy's C++ (gamecpp persist_more.rs; p the chunk): one
-    // statement each
-    case O::PchClearContagion: delete std::exchange(PCH->mContagionManager, nullptr);
-        break;
-    case O::PchNewContagion: PCH->mContagionManager = new EEContagionManager;
-        break;
-    case O::PchCopyCalamities: *PCH->mCalamities = *((const EEPCalamityHelper*)a[0])->mCalamities;
-        break;
-    case O::PchCopyContagion: *PCH->mContagionManager = *((const EEPCalamityHelper*)a[0])->mContagionManager;
-        break;
-    // (EEPCalamityOp) The calamities' C++ calls and members (EEPMultiplayerHelper.cpp's EEPMultiplayerOp default): one statement each
-    case O::PchClearCalamities: delete std::exchange(PCH->mCalamities, nullptr);
-        break;
-    case O::PchNewCalamities: PCH->mCalamities = new std::vector<EECalamity*>;
-        break;
-    case O::PchCalamityLoad: return ee_gamecpp_calamity_io(CL, &(CAFILE), true);
-    case O::PchCalamitySave: return ee_gamecpp_calamity_io(CL, &(CAFILE), false);
-    case O::PchPush: PCH->mCalamities->push_back((EECalamity*)a[0]);
-        break;
-    case O::PchContagionLoad: return ee_contagion_manager_load((PCH->mContagionManager)->mRust, (uint64_t)(uintptr_t)&(CAFILE), (unsigned long)a[0], (unsigned long)a[1], EESaveHasContagionCounter((unsigned long)a[0], (unsigned long)a[1]));
-    case O::PchCount: return (int64_t)PCH->mCalamities->size();
-    case O::PchAt: return P64((*PCH->mCalamities)[a[0]]);
-    case O::PchDeleteAt: ee_gamecpp_calamity_delete(std::exchange((*PCH->mCalamities)[a[0]], nullptr));   // (Rust-made)
-        break;
-    case O::PchRestoreContagions: return PCH->mContagionManager->RestorePointers(*PCH->mCalamities);
-    case O::PchVerifyActive: ESVERIFY_AT(a[0] != 0, 334);
-        break;
     case O::PchClassIndex: return ee_gamecpp_calamity_index(USingleton<EECalamityManager>::GetInstance(), CL->mClass, true, &(*(long*)a[0]));
-    case O::PchVerifyClassIndex: ESVerify(__FILE__, 349, "EECalamityManager::Instance()->GetCalamityClassOffsetToSave(theCurrentCalamityClass, theCurrentClassOffset)");   // the original assert text
-        break;
-    case O::PchGetTarget: return CL->GetTargetUnit(*(EEUnit**)a[0]);
-    case O::PchContagionSave: return ee_contagion_manager_save((gWorld.mCalamityHelper->mContagionManager)->mRust, (uint64_t)(uintptr_t)&(CAFILE), EESaveHasContagionCounter((unsigned long)a[0], (unsigned long)a[1]));
     // (EECore9OpC) The save and load bodies' C++ calls and members (EEGraphics.cpp's chain: EECore9OpB's default): one statement each
     case O::PsNewChecksumChunk: return P64(static_cast<EEPersistent*>(new EEPChecksum(false)));
     case O::PsWorldChecksum: gWorld.GetChecksum(*static_cast<EEPChecksum*>(PERSISTENT));
@@ -236,15 +97,12 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PsNewScenarioChunk: return P64(static_cast<EEPersistent*>(new EEPTPRestorable<EEScenarioManager>(gWorld.mScenarioManager, 6)));
     case O::PsNewEffectsChunk: return P64(static_cast<EEPersistent*>(new EEPTPRestorable<EEEffectManager>(gWorld.mEffectManager, 10)));
     case O::PsNewEnvironmentChunk: return P64(static_cast<EEPersistent*>(new EEPTPRestorable<EEEnvironmentManager>(gWorld.mEnvironmentManager, 12)));
-    case O::PsNewPlayerHelper: return P64(static_cast<EEPersistent*>(new EEPPlayerHelper(gWorld)));
-    case O::PsNewCalamityHelper: return P64(static_cast<EEPersistent*>(new EEPCalamityHelper()));
     // the saved-game persistents' C++ by kind (gamecpp persistent.rs's match on the tag: player/tech round 10)
     case O::PkNewChecksum: return P64(static_cast<EEPersistent*>(new EEPChecksum(true)));
     case O::PkNewMap: return P64(static_cast<EEPersistent*>(new EEPTPRestorable<EEMap>(new EEMap, kPersistentMap)));
     case O::PkNewScenario: return P64(static_cast<EEPersistent*>(new EEPTPRestorable<EEScenarioManager>(new EEScenarioManager, kPersistentScenario)));
     case O::PkNewEffects: return P64(static_cast<EEPersistent*>(new EEPTPRestorable<EEEffectManager>(new EEEffectManager, kPersistentEffects)));
     case O::PkNewEnvironment: return P64(static_cast<EEPersistent*>(new EEPTPRestorable<EEEnvironmentManager>(new EEEnvironmentManager, kPersistentEnvironment)));
-    case O::PkNewPlayers: return P64(static_cast<EEPersistent*>(new EEPPlayerHelper));
     case O::PkDeleteChecksum: delete static_cast<EEPChecksum*>(PERSISTENT);
         break;
     case O::PkDeleteMap: delete static_cast<EEPTPRestorable<EEMap>*>(PERSISTENT);
@@ -255,59 +113,12 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PkDeleteEnvironment: delete static_cast<EEPTPRestorable<EEEnvironmentManager>*>(PERSISTENT);
         break;
-    case O::PkDeletePlayers: delete static_cast<EEPPlayerHelper*>(PERSISTENT);
-        break;
-    case O::PkDeleteCalamities: delete static_cast<EEPCalamityHelper*>(PERSISTENT);
-        break;
     case O::PsHeaderNew: return P64(new EEPSaveGameHeader);
     case O::PsHeaderDelete: delete HDR;
         break;
-    case O::PsHdrTagsClear: HDR->mChunkTypes.clear();
-        break;
-    case O::PsHdrTagsPush: HDR->mChunkTypes.push_back((long)a[0]);
-        break;
-    case O::PsHdrTagsCount: return (int64_t)HDR->mChunkTypes.size();
-    case O::PsHdrTagAt: return HDR->mChunkTypes[a[0]];
     case O::PsHdrMediaFromScenario: HDR->mMediaStrings = gWorld.mScenarioManager->mMediaStrings;
         break;
     case O::PsHdrOptionsFromWorld: HDR->mGameOptions = gWorld.mGameOptions;
-        break;
-    case O::PsSpecSetDirectory: SPEC->SetDirectory(*(const UString*)a[0]);
-        break;
-    case O::PsSpecsDelete: delete &SPECS;
-        break;
-    case O::PsSpecsCount: return (int64_t)SPECS.size();
-    case O::PsSpecLess: return *SPEC < (*(std::vector<FSFileSpec>*)a[0])[a[1]];
-    case O::PsSpecsInsert: SPECS.insert(SPECS.begin() + a[0], *(FSFileSpec*)a[1]);
-        break;
-    case O::PsSpecsDeleteFirst: SPECS[0].Delete();
-        break;
-    case O::PsSpecsEraseFirst: SPECS.erase(SPECS.begin());
-        break;
-    case O::PsSpecSetStartupDirectory: SPEC->SetDirectory(gStartupDirectory + *(const UString*)a[0]);
-        break;
-    case O::PsSpecSetFile: SPEC->SetFile(*(const UString*)a[0]);
-        break;
-    case O::PsMemFileNew: return P64(new FSMemoryFile(0x400, true, 1000));
-    case O::PsMemFileNew1000: return P64(new FSMemoryFile(1000, true, 1));
-    case O::PsMemFileDelete: delete MEM;
-        break;
-    case O::PsMemFileSave: return MEM->Save(*(FSFile*)a[0]);
-    case O::PsMemFileLoad: return MEM->Load(*(FSFile*)a[0]);
-    case O::PsSaveTextName: *(UString*)a[0] = GetSaveTextName(SPEC->GetFile(), a[1] != 0);
-        break;
-    case O::PsMessageString: gResource->GetString((long)a[0], gLoadSaveErrorMessage);
-        break;
-    case O::PsMessageStringVerify: ESVERIFY_AT(::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK, 669);
-        break;
-    case O::PsResourceString: gResource->GetString((long)a[0], WSTR);
-        break;
-    case O::PsResourceStringVerify: ESVERIFY_AT(::gResource->GetString((long)a[0], WSTR) == keseOK, 967);
-        break;
-    case O::PsValidateIntoMessage: return ee_gamecpp_ps_validate(&FILE_, &gLoadSaveErrorMessage);
-    case O::PsSetMasterVolume: gSoundManager->SetMasterVolume(f[0]);
-        break;
-    case O::PsSetMusicVolume: gConductor->GetConductor().SetVolume(f[0]);
         break;
     case O::PsShowSplash: gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash));
         break;
@@ -324,65 +135,16 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PsStSetChecksum: ST->mChecksum = *(EEPChecksum*)a[0];
         break;
     case O::PsDataPathFind: return gDataPath->FindFile(*(const UString*)a[0], *(FSFileSpec**)a[1]);
-    case O::PsPphPlayerCount: return (int64_t)((EEPPlayerHelper*)p)->mPlayers.size();
-    case O::PsPphPlayerAt: return P64(((EEPPlayerHelper*)p)->mPlayers[a[0]]);
-    case O::PsWStrsNew: return P64(new std::vector<UWideString>);
-    case O::PsWStrsDelete: delete &WSTRS;
-        break;
-    case O::PsWStrsClear: WSTRS.clear();
-        break;
-    case O::PsWStrsPush: WSTRS.push_back(*(UWideString*)a[0]);
-        break;
-    case O::PsWStrsPushSlotName: WSTRS.push_back(((EEGameOptions*)a[0])->mPlayers[a[1]].mName);
-        break;
-    case O::PsWStrsCount: return (int64_t)WSTRS.size();
-    case O::PsWStrsAt: return P64(&WSTRS[a[0]]);
-    case O::PsWStrsContains: return std::find(WSTRS.begin(), WSTRS.end(), *(UWideString*)a[0]) != WSTRS.end();
-    case O::PsWStrClear: WSTR = gEmptyString;
-        break;
-    case O::PsSprintfNumber: sprintf(WSTR, *(UWideString*)a[0], (unsigned long)a[1]);
-        break;
-    case O::PsSprintfText: sprintf(WSTR, *(UWideString*)a[0], (const char*)*(UWideString*)a[1]);
-        break;
-    case O::PsSprintfTwoNumbers: sprintf(WSTR, *(UWideString*)a[0], (size_t)a[1], (unsigned long)a[2]);
-        break;
     default: return EECommandLineOp(inOp, p, a, f);
     }
     return 0;
 }
 
-double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EETechTree.cpp
-double EEPWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    case O::PwWorldGameSpeed: return ((EEWorld*)p)->GetGameSpeed();
-    // (EECore9OpCF)
-    case O::PsMasterVolume: return gSoundManager->GetMasterVolume();
-    case O::PsMusicVolume: return gConductor->GetConductor().GetVolume();
-    default: return EECore9OpD7F(inOp, p, a, f);
-    }
-}
-
-// out of line from ee/EEPPlayerHelper.h (its Rust function headers stay out of it)
-EEPPlayerHelper::EEPPlayerHelper() : EEPersistent(kPersistentPlayers) { ee_gamecpp_pph_init(this); }
-EEPPlayerHelper::EEPPlayerHelper(EEWorld& inWorld) : EEPersistent(kPersistentPlayers) { ee_gamecpp_pph_from_world(this, &inWorld); }
-
-// ==== EESaveLoad.cpp ==============================================================================================
-// C:\EEX\Empire Earth\Persistent\EESaveLoad.cpp (__FILE__ 0x4c1b64): saving and loading a game, 0x14c6b1..0x14e839.
-// Unit flags: the exe's module set.
 // the last save/load error message (0x531c70; EESaveLoad's functions pass it as their error out-parameter, and the
 // game and the scenario editor read it; provisional name)
 UWideString gLoadSaveErrorMessage;
 
-
 #include "ee/EEStringIDs.h"
-// Saving and loading a game is ee_game gamecpp persist_save.rs (game core lane, round 9): the save's chunk list and
-// header, the chunks' write, the auto-saves' trim, the sound muted around a save or a load (MuteForSaveLoad
-// 0x14d195, UnmuteAfterSaveLoad 0x14d253, their volumes 0x531cac/0x531ca8), the save file's open, the file's
-// validation and header check and the lobby's check of a save's players; the functions below forward, and their C++
-// calls and members are EECore9OpC's cases.
-
 // Returns a save file's name with its last three characters replaced by "txt", or unchanged when asked to keep it
 UString GetSaveTextName(const UString& inName, bool inKeep)
 {
@@ -404,21 +166,15 @@ long SaveGame(const UString& inFileName, unsigned long inTime, bool inFlag, UStr
 
 static_assert(IDS_FILE_COULDNT_BE_OPENED == 7152 && IDS_SAVE_GAME_INCOMPATIBLE_WITH_THIS_VERSION == 7154 && IDS_SAVE_GAME_CONTAINS_INVALID_DATA == 7156 && IDS_SAVE_GAME_IS_MISSING_DATA_AND_CANNOT == 7157 && IDS_THERE_ARE_TOO_MANY_PLAYERS_IN_LOBBY == 10034 && IDS_PLAYER_DOES_NOT_EXIST_IN_SAVED == 10037 && IDS_THIS_SAVED_GAME_REQUIRES_PLAYERS == 10038 && IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY == 10039 && IDS_THIS_IS_NOT_VALID_MULTIPLAYER_SCENARIO == 10040 && IDS_ERROR_CREATING_FILE == 10049 && IDS_ERROR_SAVING_FILE == 10050 && IDS_INVALID_FILE_NAME == 10068 && kPersistentChecksum == 1 && kPersistentSeed == 2 && kPersistentCamera == 3 && kPersistentMap == 4 && kPersistentPlayers == 5 && kPersistentScenario == 6 && kPersistentWorld == 7 && kPersistentEffects == 10 && kPersistentMultiplayer == 8 && kPersistentEnvironment == 12 && kPersistentCalamities == 11, "gamecpp persist_save.rs");
 
-// out of line from ee/EEPCalamityHelper.h (its Rust function headers stay out of it)
-EEPCalamityHelper::EEPCalamityHelper() : EEPersistent(kPersistentCalamities) { ee_gamecpp_pch_reset(this, false, true); }
-EEPCalamityHelper::~EEPCalamityHelper() { ee_gamecpp_pch_reset(this, true, false); }
-
 // ------------------------------------------------------------------------- the saved-game persistents by kind
 // Player/tech round 9: the helpers have no vtable; round 10: FSChunk's and FSPersistentList's calls (kFSCppCalls,
 // lle/FSMemoryFile.h) match on the helper's tag in Rust (gamecpp persistent.rs), over the bodies' Rust and the
 // templates' records; their new and delete are EEPWorldOp's Pk cases.
-static_assert(!std::is_polymorphic<EEPChecksum>::value && !std::is_polymorphic<EEPPlayerHelper>::value &&
-              !std::is_polymorphic<EEPCalamityHelper>::value && !std::is_polymorphic<EEPSaveGameHeader>::value &&
+static_assert(!std::is_polymorphic<EEPChecksum>::value && !std::is_polymorphic<EEPSaveGameHeader>::value &&
               !std::is_polymorphic<EEPTPRestorable<EEMap> >::value, "the saved-game helpers have no vtable: the tag is the kind");
 
 static_assert(offsetof(EEPTPRestorable<EEMap>, mObject) == sizeof(void*) && offsetof(EEPTPRestorable<EEMap>, mOwned) == 2 * sizeof(void*) &&
               offsetof(EEEffectManager, mRust) == 0 && offsetof(EEPChecksum, mRust) == sizeof(void*) &&
-              offsetof(EEPCalamityHelper, mCalamities) == sizeof(void*) && offsetof(EEPCalamityHelper, mContagionManager) == 2 * sizeof(void*) &&
-              offsetof(EEPPlayerHelper, mLocalPlayerIndex) == 4 * sizeof(void*) &&
-              offsetof(EEPSaveGameHeader, mName) == 0,
+              offsetof(EEPSaveGameHeader, mName) == 0 &&
+              offsetof(EEGameOptionsPlayer, mName) == (sizeof(EeAppOptionsPlayerFields) + 7) / 8 * 8,
               "the chunk records of gamecpp persistent.rs, persist_parts.rs, persist_world.rs, persist_save.rs");

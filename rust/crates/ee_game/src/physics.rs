@@ -1,8 +1,8 @@
 //! The physics thread's own bodies (`EEPhysics`, world lane round 1): the tick, the input queue's drain, the
 //! out-of-synch checksum and its dump, the unit swaps, the civilization and resource timers, the weather, the
-//! messages, the autosave and the timing. The C++ class keeps its members, its vtable and its thread; each method is a
-//! one-statement forward to a body here, and each C++ call a body makes is one operation ([`EePhysCpp`]) answered by
-//! a one-statement case of `ee_physcpp` (`src/Empire Earth/Physics Thread/EEPhysics.cpp`).
+//! messages, the autosave and the timing. Game core round 27: the object is Rust's ([`EePhysicsObject`], ee/EEPhysics.h
+//! its view; EEPhysics.cpp is gone), and each call a body makes on another object is one operation ([`EePhysCpp`])
+//! answered in Rust by `answers`.
 //!
 //! The saved block (`EeUnitsPhysicsSaved`, the record `EEPhysics` derives from) is read and written in place; a
 //! read or write is never held across a call back into the C++. Every C++ call that writes a capture record (the

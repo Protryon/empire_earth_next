@@ -1771,6 +1771,9 @@ void ee_cp_area_create(void *area,
                        const EeHerdPoint *tiles,
                        size_t n);
 
+/// Town `h`'s record (the C++ reads `mPatrolGroup` in place).
+EeTownFields *ee_cp_town_record(uint64_t h);
+
 /// `EETown(player, id)`'s body after its members (`mPlayer`, `mPatrolGroup` NULL): the id, the area's kind, `Reset`.
 ///
 /// # Safety

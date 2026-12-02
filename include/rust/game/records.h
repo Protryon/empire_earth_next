@@ -986,6 +986,9 @@ struct EeGameSaveHeaderFields {
   /// (3)
   unsigned long mNumPlayers;
   unsigned long mChecksum;
+  /// the chunks' tags in save order (player/tech round 12: a Rust `Vec<c_long>` (was a C++ `std::vector<long>`),
+  /// made by [`ee_gamecpp_hdr_init`], freed by [`ee_gamecpp_hdr_free`])
+  void *mChunkTypes;
 };
 
 /// A game message, `EEMRecord` (ee/EEMessage.h, whose class is a view of this record: no constructor, no

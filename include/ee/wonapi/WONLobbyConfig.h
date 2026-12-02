@@ -77,7 +77,7 @@ public:
     SmartPtr<RustLogic> mLanLogic; // 0x2c
     SmartPtr<RustLogic> mPingLogic; // 0x30 (a RustLogic of the Ping kind since R6 WON round 39)
     LobbyLogicMgr mLogicMgr; // 0x34..0x40
-    SmartPtr<UDPManager> mUDPManager; // 0x40
+    SmartPtr<RefCount> mUDPManager; // 0x40 (a Rust-made UDPManager: netmade.rs)
     SmartPtr<WindowEventBase> mTimerEvent; // 0x44
     // (mLobbyStatus +0x4c, mRunMode +0x50 and mSuspended +0x54 are lobbyprv.rs's since R6 WON lobby/net round 40)
     SmartPtr<ServerContext> mAccountServers; // 0x58
