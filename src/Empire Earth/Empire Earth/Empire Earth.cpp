@@ -1737,12 +1737,8 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::FreePhysicsModels: EEFreePhysicsModels();
         break;
-    case O::NewMouse: gMouse = new EEMouse;
-        break;
     case O::MouseLoad: return gMouse->Load(gRasterizer->GetScreen(SCREEN_ID));
     case O::MouseRelease: gMouse->Release();
-        break;
-    case O::DeleteMouse: delete std::exchange(gMouse, nullptr);
         break;
     case O::MouseSetWindowBounds: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false), (float)ee_ge_win_size(gGameWindow->mRust, true)));
         break;

@@ -402,3 +402,46 @@ pub fn client_origin(window: usize, out: *mut Ge2DPoint) {
     // SAFETY: a live window (its Rust object alone); the caller's out
     unsafe { *out = *(ee_render::ge::smallobj::ee_ge_win_origin(cppobj::plain(window)) as *const Ge2DPoint) }
 }
+
+// ---- the game's mouse, Rust-made (EEMouse is its record alone; was its C++ constructor and destructor)
+
+/// `gMouse = new EEMouse`: the frame, the engine's part (rts mouse.rs: the locks, the desktop's size, the defaults),
+/// then the members registered for the Rust readers (ee_gfx input_views.rs).
+pub(crate) fn mouse_new() {
+    use ee_render::gfx::input_views::{ee_gfx_input_mouse_set, EeGfxMouseView};
+    // SAFETY: a record of plain members, zero before the construction fills it
+    let m = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<super::mouse::EeRtsMouseFields>() }));
+    // SAFETY: the new mouse, alive until mouse_delete
+    unsafe {
+        (*m).mFrame = ee_render::gfx::mouse_frame::ee_gfx_mouse_frame_new().cast();
+        super::mouse::ffi::ee_rts_mouse_construct(m.cast());
+        let view = EeGfxMouseView {
+            position: core::ptr::addr_of_mut!((*m).mPosition),
+            bounds: core::ptr::addr_of_mut!((*m).mBounds),
+            wheel: core::ptr::addr_of_mut!((*m).mWheel),
+            pointer: core::ptr::addr_of_mut!((*m).mPointer),
+            overlay: core::ptr::addr_of_mut!((*m).mOverlay),
+            frozen: core::ptr::addr_of_mut!((*m).mIsFrozen),
+            shift_mode: core::ptr::addr_of_mut!((*m).mShiftMode),
+            sensitivity: core::ptr::addr_of_mut!((*m).mSensitivity),
+        };
+        ee_gfx_input_mouse_set(&view);
+    }
+    crate::gamecpp::globals::set!(gMouse, m.cast());
+}
+
+/// `delete std::exchange(gMouse, nullptr)`: the registration dropped, then the engine's part (the locks), the frame.
+pub(crate) fn mouse_delete() {
+    let m = g_mouse() as *mut super::mouse::EeRtsMouseFields;
+    crate::gamecpp::globals::set!(gMouse, core::ptr::null_mut());
+    if m.is_null() {
+        return;
+    }
+    // SAFETY: the mouse mouse_new made, no longer the game's
+    unsafe {
+        ee_render::gfx::input_views::ee_gfx_input_mouse_set(core::ptr::null());
+        super::mouse::ffi::ee_rts_mouse_destruct(m.cast());
+        ee_render::gfx::mouse_frame::ee_gfx_mouse_frame_free((*m).mFrame.cast());
+        drop(Box::from_raw(m));
+    }
+}

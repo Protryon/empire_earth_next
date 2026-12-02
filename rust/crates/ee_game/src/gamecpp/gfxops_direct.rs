@@ -63,6 +63,8 @@ mod imp {
     use ee_render::gfx::effect_reads::{object_layout, Gobj, GraphicEffect};
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
     use ee_render::gfx::scene::EeGfxSceneFade;
+    use ee_render::ge::game_hosts::ee_ge_game_text_new;
+    use ee_render::ge::smallobj::{ee_ge_text_destroy, EeGeText};
     use ee_render::gfx::geffect_table::{ee_gfx_geffect_count, ee_gfx_geffect_get};
     use ee_render::gfx::tags::EeGfxTagList;
     use ee_base::fs::cppfile::{
@@ -89,7 +91,10 @@ mod imp {
     use super::super::global_objects as gobj;
     use super::super::globals;
     use super::super::records as rec;
-    use super::super::{map, pobj, O, P};
+    use super::super::{map, pobj, rast, O, P};
+    use ee_base::math::types::Ge3DPlane;
+    use ee_render::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_get_pair, ee_ge_tm_plane, ee_ge_tm_point, ee_ge_tm_tile, EeGeTmVal};
+    use ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle;
     use crate::rts::ge_direct as ge;
 
     /// A preference global's value (`gOrthographicView`, ...: references into `gGamePreferences`).
@@ -260,6 +265,15 @@ mod imp {
     /// `gCollisionSphereMode`.
     fn collision_sphere_mode() -> c_long {
         globals::get!(gCollisionSphereMode)
+    }
+
+    /// `gFontTahoma10` (`tahoma`) or the labels' default font `gU531994`.
+    fn text_font(tahoma: bool) -> *mut c_void {
+        if tahoma {
+            globals::get!(gFontTahoma10)
+        } else {
+            globals::get!(gU531994)
+        }
     }
 
     /// `gTextureManager`.
@@ -870,13 +884,81 @@ mod imp {
                 O::FxTagPoints => Gobj(p).tag_points(a[0] as usize, a[1] as c_long).map_or(0, |t| t as *const EeGfxTagList as i64),
                 O::FxModelTagList => Gobj(p).weapon_tags(a[0] as usize).map_or(0, |t| t as *const EeGfxTagList as i64),
                 O::FxTagCount => (*(p as *const EeGfxTagList)).len as c_ulong as i64,
+                // ---- the game's viewport (its storage is Rust's) and the world's terrain mesh (its Rust object)
+                O::RtViewportViewRectangle => {
+                    *(a[0] as usize as *mut GeRectangle) = (*rast::game_viewport()).view_rectangle;
+                    0
+                }
+                O::RtViewportOrthoRectangle => {
+                    *(a[0] as usize as *mut GeRectangle) = (*rast::game_viewport()).orthographic_rectangle;
+                    0
+                }
+                O::RtSetViewportOrthoRectangle => {
+                    ee_ge_viewport_set_orthographic_rectangle(rast::game_viewport(), a[0] as usize as *const GeRectangle);
+                    0
+                }
+                O::FwViewport => rast::game_viewport() as i64,
+                O::RtMeshFrontPlane | O::RtMeshLeftPlane => {
+                    let which = if op == O::RtMeshFrontPlane { 0 } else { 2 };
+                    *(a[0] as usize as *mut Ge3DPlane) = *ee_ge_tm_plane(rast::world_mesh(), which);
+                    0
+                }
+                O::RoMeshWaterTile => {
+                    ((*ee_ge_tm_tile(rast::world_mesh(), a[0] as c_ulong, a[1] as c_ulong)).water_info & 127 != 0) as i64 // kWaterInfoWaterMask
+                }
+                O::FwGlowRows => ee_ge_tm_get(rast::world_mesh(), EeGeTmVal::VisibleTileRows) as u32 as i64,
+                O::FxVisibleBottomLeft | O::FxVisibleDimensions => {
+                    let (x, y) = if op == O::FxVisibleBottomLeft {
+                        (EeGeTmVal::BottomLeftX, EeGeTmVal::BottomLeftY)
+                    } else {
+                        (EeGeTmVal::VisibleTileWidth, EeGeTmVal::VisibleTileHeight)
+                    };
+                    ee_ge_tm_get_pair(rast::world_mesh(), x, y, a[0] as usize as *mut c_ulong, a[1] as usize as *mut c_ulong);
+                    0
+                }
+                O::FxVertexNormal => {
+                    let point = ee_ge_tm_point(rast::world_mesh(), a[0] as c_ulong, a[1] as c_ulong);
+                    *(a[2] as usize as *mut GeVector) = *(*point).normal;
+                    0
+                }
+                // ---- the passes' texts and lines, Rust-made (a GEText or GELine is its Rust object alone; only these
+                // ops make and free them)
+                O::RoTextNew | O::RuTextNew => {
+                    let font = if op == O::RoTextNew { text_font(true) } else { text_font(false) };
+                    Box::into_raw(Box::new(ee_ge_game_text_new(std::ptr::null_mut(), font))) as i64
+                }
+                O::RoTextDelete => {
+                    let text = Box::from_raw(p as *mut *mut EeGeText);
+                    ee_ge_text_destroy(*text);
+                    0
+                }
+                O::RoGeLineNew => Box::into_raw(Box::new(ee_ge_game_prim_new(std::ptr::null_mut(), EeGePrimKind::Line))) as i64,
+                O::RoGeLineDelete => {
+                    let line = Box::from_raw(p as *mut *mut EeGePrim);
+                    ee_ge_prim_destroy(*line);
+                    0
+                }
+                O::NewMouse => {
+                    ge::mouse_new();
+                    0
+                }
+                O::DeleteMouse => {
+                    ge::mouse_delete();
+                    0
+                }
                 O::FxUnMaxHitPoints => rec::stats(rec::un(p).mStats as P).mMaxHitPoints as i64,
                 _ => return None,
             }
         })
     }
 
-    pub(super) fn float(op: O, p: P, _a: &[i64; 8]) -> Option<f64> {
+    /// `gViewport`.
+    fn viewport<'a>() -> &'a GeViewport {
+        // SAFETY: the game's viewport (Rust's storage)
+        unsafe { &*rast::game_viewport() }
+    }
+
+    pub(super) fn float(op: O, p: P, a: &[i64; 8]) -> Option<f64> {
         Some(match op {
             O::RoZoomLock => pref::<f32>(&gobj::gZoomLock) as f64,
             O::RoSpaceTurretHeight => globals::get!(gSpaceTurretHeight) as f64,
@@ -889,6 +971,16 @@ mod imp {
             O::FwTickSeconds => rec::g_physics_saved().mTickSeconds as f64,
             O::FwTickTime => rec::g_physics_saved().mTickTime as f64,
             O::FwGameClock => rec::g_physics_saved().mGameClock as f64,
+            O::RtViewportYClipping => viewport().y_clipping_plane as f64,
+            O::MpViewHalfWidth => viewport().half_width as f64,
+            O::MpViewXCenter => viewport().x_center as f64,
+            O::MpViewYCenter => viewport().y_center as f64,
+            O::MpViewFrontClip => viewport().front_clipping_distance as f64,
+            O::MpViewRearClip => viewport().rear_clipping_distance as f64,
+            O::FwMeshGetZ => {
+                // SAFETY: the live map's mesh point
+                unsafe { (*ee_ge_tm_point(rast::mesh_of(p), a[0] as i32 as c_ulong, a[1] as i32 as c_ulong)).z as f64 }
+            }
             O::RuTextHeight => {
                 // SAFETY: a live text's extent (GERectangle::GetHeight: bottom - top)
                 let e = unsafe { &*ee_ge_text_extent_of(obj(p)) };

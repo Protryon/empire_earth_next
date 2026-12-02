@@ -142,16 +142,6 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::RtCaptureSurface: return P64(&CAPTURE->mSurface);
     case O::RtCaptureSetRenderTarget: CAPTURE->mSurface = gRasterizer->GetRenderTarget((unsigned long)a[0]);
         break;
-    case O::RtViewportViewRectangle: *(GERectangle*)a[0] = gViewport.GetViewRectangle();
-        break;
-    case O::RtViewportOrthoRectangle: *(GERectangle*)a[0] = gViewport.GetOrthographicRectangle();
-        break;
-    case O::RtSetViewportOrthoRectangle: gViewport.SetOrthographicRectangle(*(const GERectangle*)a[0]);
-        break;
-    case O::RtMeshFrontPlane: *(GE3DPlane*)a[0] = gWorld.mMap->mTerrainMesh.GetFrontPlane();
-        break;
-    case O::RtMeshLeftPlane: *(GE3DPlane*)a[0] = gWorld.mMap->mTerrainMesh.GetLeftPlane();
-        break;
     case O::RtWorldLine: *(GE3DLine*)a[0] = gWorld.mLine;
         break;
     case O::RtCopyTo: (long)ee_dx7sf_copy_to(gRasterizer->GetRenderTarget((unsigned long)a[0])->mDX7, CAPTURE->mSurface, reinterpret_cast<const float*>((GERectangle*)a[1]), reinterpret_cast<const float*>((GERectangle*)a[2]), false);
@@ -170,7 +160,6 @@ double EECore10OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::RtViewportYClipping: return gViewport.GetYClippingPlane();
     case O::GsClassScale: return gUnitClassTable[a[0]]->GetScale();
     case O::SnCameraPitch: return gWorld.GetCameraPitch();
     default: return EECore10OpDF(inOp, p, a, f);
@@ -186,27 +175,8 @@ double EECore10OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 // file table 0x4be124 is this unit's .data. Unit flags: the exe's module set.
 // the extra mouse pointers' file table (0x4be124: 14 pointers in .data): gamecpp ro_views.rs
 
-// Creates the game's mouse: the engine's part (the frame, the locks, the desktop's size, the defaults: the original's
-// RTSMouse ctor, rts mouse.rs), with none of its 14 extra pointer images loaded (the frame's slots 10..23); port: its
-// members are registered for the Rust readers (ee_gfx input_views.rs: the UI's)
-EEMouse::EEMouse()
-{
-    this->mFrame = ee_gfx_mouse_frame_new();
-    ee_rts_mouse_construct(this);
-    EeGfxMouseView theView = {reinterpret_cast<EeGe2DPoint*>(&this->mPosition), reinterpret_cast<EeGeRectangle*>(&this->mBounds),
-                              &this->mWheel, const_cast<long*>(&this->mPointer), const_cast<long*>(&this->mOverlay),
-                              &this->mIsFrozen, const_cast<bool*>(&this->mShiftMode), &this->mSensitivity};
-    ee_gfx_input_mouse_set(&theView);
-}
-
-// Drops the members' registration, then the engine's part (the locks (Rust), then the frame: the original's RTSMouse
-// dtor)
-EEMouse::~EEMouse()
-{
-    ee_gfx_input_mouse_set(NULL);
-    ee_rts_mouse_destruct(this);
-    ee_gfx_mouse_frame_free(this->mFrame);
-}
+// The game's mouse is Rust-made (rts ge_direct.rs mouse_new, mouse_delete: the frame, the engine's part, the
+// members registered for the Rust readers)
 
 // (the pointer loads and the frame's calls are Rust's: ee_game rts mouse.rs; the C++ they need follows, was
 // RTSMouse.cpp's)
@@ -443,7 +413,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::GobjUnloadMedia: RO_GOBJ->UnloadMedia();
         break;
-    case O::RoMeshWaterTile: return gWorld.mMap->mTerrainMesh.GetIsWaterTile((long)a[0], (long)a[1]);
     case O::RoModelInView: return GEPhysicalModel((GEModel*)p, *(const GETransformation*)a[0], f[0]).Intersects(gViewport, gOrthographicView);
     // the picker, the selection, the ambient sounds
     case O::RoPickerAdd: ee_gamecpp_picker_add_unit(&gUnitPicker, RO_UN, reinterpret_cast<const float*>((const GETransformation*)a[0]), f[0]);
@@ -478,17 +447,11 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoScreenPoint: GetScreenPoint(*(const GE3DPoint*)a[0], *(GE2DPoint*)a[1]);
         break;
     // the textures, the text and the screen line the raster table makes
-    case O::RoTextNew: return RO_P64(new GEText(gFontTahoma10));
-    case O::RoTextDelete: delete RO_TEXT;
-        break;
     case O::RoTextSetText: RO_TEXT->SetText(UWideString((const char*)a[0]));
         break;
     case O::RoMainGameDrawText: gUIManager->GetMainGameForm()->DrawClippedText(*(GERectangle*)a[0], RO_TEXT, NULL);
         break;
     case O::RoEditorDrawText: gUIManager->GetScenarioEditorForm()->DrawClippedText(*(GERectangle*)a[0], RO_TEXT, NULL);
-        break;
-    case O::RoGeLineNew: return RO_P64(new GELine);
-    case O::RoGeLineDelete: delete RO_GELINE;
         break;
     // RFIL's world key (TEST ONLY)
     case O::RoCxCommandType: return ((EEComplexUnit*)p)->mCommand != NULL ? ((EEComplexUnit*)p)->mCommand->mType : 0;
@@ -539,7 +502,6 @@ double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
 // The passes (the rings, the models, the placements, the bars, the labels), the media's textures and models and the
 // colour constants are ee_gfx ro_units.rs's (RUST_PLAN R4.4): the C++ hands the frame's render lists over as records
 // and keeps the bar rhombi and the line batch (LoadMedia 0x516a97's asserts carry their original __LINE__ 1823/1824).
-extern GEFont* gU531994;                    // 0x531994 (the labels' default font; before gFontTahoma10; provisional name)
 
 // the bars' rhombi (0x529508, 0x52950c) and the line batch (0x529478): gamecpp gfxops_direct.rs; gCollisionSphereMode
 // (0x529510): gamecpp globals.rs
@@ -578,7 +540,6 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     typedef EeGameCpp O;
     switch (inOp) {
     case O::RuMainViewport: return RU_P64(&gU4E8F08);
-    case O::RuTextNew: return RU_P64(new GEText(gU531994));
     // round 11, lane A: the render lists' view (gamecpp ro_lists.rs)
     case O::RlLayUnitStride: return sizeof(EERenderUnit);
     case O::RlLayUnitHealthBars: return offsetof(EERenderUnit, mHealthBars);
@@ -906,8 +867,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FxVertexColor: *(GEColor*)a[3] = gWorld.mMap->GetVertexColor((long)a[0], (long)a[1], (long)a[2]);
         break;
-    case O::FxVertexNormal: *(GEVector*)a[2] = *gWorld.mMap->mTerrainMesh.GetVertexNormal((unsigned long)a[0], (unsigned long)a[1]);
-        break;
     // the sounds
     case O::FxComputeSound: EEComputeSoundParameters(f[0], FXPT(0), *(float*)a[1], *(float*)a[2], *(float*)a[3], f[1]);
         break;
@@ -941,10 +900,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxTileVisibleTo: return ((EEMapTile*)p)->IsVisibleTo((EEPlayer*)a[0]);
     case O::FxTileSeenBy: return ((EEMapTile*)p)->IsSeenBy((EEPlayer*)a[0]);
     case O::FxPlIsAlly: return ((EEPlayer*)p)->IsAlly((EEPlayer*)a[0]);
-    case O::FxVisibleBottomLeft: gWorld.GetMap()->mTerrainMesh.GetTerrainVisibleBottomLeftIndices(*(unsigned long*)a[0], *(unsigned long*)a[1]);
-        break;
-    case O::FxVisibleDimensions: gWorld.GetMap()->mTerrainMesh.GetTerrainVisibleTileDimensions(*(unsigned long*)a[0], *(unsigned long*)a[1]);
-        break;
     // the models, their tag points, the weapon point
     case O::FxWeaponPoint: EECombatEffectWeaponPoint((long)a[0], FXCX, (EEModel*)a[1], (EETagPointList*)a[2], a[3] != 0, FXPT(4));
         break;
@@ -1016,12 +971,10 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwMediaUnload: ((EEGraphicObject*)p)->UnloadMedia();
         break;
     case O::FwMapEffectRegions: return P64(((EEMap*)p)->mEffectRegions);
-    case O::FwViewport: return P64(&gViewport);
     // the answers of the 3D and 2D kinds
     case O::FwDoppelgangerAny: return gDoppelgangerManager.HasDoppelganger(static_cast<EETile*>(((EEUnit*)p)->mTile), (EEUnit*)p) == true;
     case O::FwTileBlocked: return gWorld.IsTileBlocked((int32_t)a[0], (int32_t)a[1]);
     case O::FwAreaEffect: return gAEManager.HasEffect((int32_t)a[0], f[0], f[1], (uint32_t)a[1], false, &((EEComplexUnit*)p)->mAreaEffects);
-    case O::FwGlowRows: return (uint32_t)gWorld.GetMap()->mTerrainMesh.GetNumVisibleTileRows();
     // the manager's world, the memory files, the effects' file
     case O::FwMemoryNew: return P64(static_cast<FSFile*>(new FSMemoryFile));
     case O::FwMemoryDelete: FSDeleteFile((FSFile*)p);
@@ -1041,12 +994,6 @@ double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     switch (inOp) {
     // round 11, lane A (gamecpp fx_world.rs)
     case O::FwWorldSpeed: return gWorld.GetGameSpeed();
-    case O::FwMeshGetZ: return ((EEMap*)p)->mTerrainMesh.GetZ((int32_t)a[0], (int32_t)a[1]);
-    case O::MpViewHalfWidth: return gViewport.GetHalfWidth();
-    case O::MpViewXCenter: return gViewport.GetXCenter();
-    case O::MpViewYCenter: return gViewport.GetYCenter();
-    case O::MpViewFrontClip: return gViewport.GetFrontClippingDistance();
-    case O::MpViewRearClip: return gViewport.GetRearClippingDistance();
     default: return EEPWorldOpF(inOp, p, a, f);
     }
 }
