@@ -44,7 +44,7 @@ fn gen_key(g: &mut Gen) -> OwnedKey {
 
 /// `EECPLuaValue::Set` on a Rust map: inserts in key order or replaces.
 pub(crate) fn set(m: &mut Vec<(OwnedKey, Value)>, k: OwnedKey, v: Value) {
-    match m.binary_search_by(|(x, _)| x.as_key().cmp(&k.as_key())) {
+    match crate::order::search_by(m, |(x, _)| x.as_key().cmp(&k.as_key())) {
         Ok(i) => m[i].1 = v,
         Err(i) => m.insert(i, (k, v)),
     }

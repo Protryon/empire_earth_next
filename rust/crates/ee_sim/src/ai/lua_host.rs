@@ -601,7 +601,7 @@ unsafe fn push_sorted_keys(l: *mut lua_State, table: c_int) {
         lua_pop(l, 1);
     }
     if count > 0 {
-        std::slice::from_raw_parts_mut(e, count).sort_unstable_by(sort_order);
+        std::slice::from_raw_parts_mut(e, count).sort_by(sort_order);
     }
     lua_createtable(l, n as c_int, 0);
     for i in 0..count {
