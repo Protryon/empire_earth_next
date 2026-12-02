@@ -654,11 +654,9 @@ double EEGameStateOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
 // The decisions (the thread's step, start, pause, stop, the song changes, the fades, the intensity rules, the time
 // to the next song) are Rust: rust/crates/ee_audio/src/sound music.rs (docs/RUST_PLAN.md R3.6); the thread, its events,
 // the wait, the members, the conductor and the trampolines ee_musiccpp_* are ee_game gamecpp music_io.rs. This file
-// keeps the constructor's and destructor's forwarders and the songs' two trampolines.
-extern "C" {
-void* ee_musiccpp_random_song(int32_t inEpoch) { return EEMusicObject::GetRandom(inEpoch); }
-int32_t ee_musiccpp_song_score_id(void* inSong) { return (int32_t)static_cast<EEMusicObject*>(inSong)->mScoreID; }
-}
+// keeps the constructor's and destructor's forwarders and the songs' score trampoline (the random song is
+// preload_media.rs').
+extern "C" int32_t ee_musiccpp_song_score_id(void* inSong) { return (int32_t)static_cast<EEMusicObject*>(inSong)->mScoreID; }
 
 // (the music thread, MusicManagerMain: ee_game gamecpp music_io.rs ee_gamecpp_music_main)
 

@@ -24,7 +24,6 @@ public:
     long UnloadMedia() { return ee_preload_music_unload_score(this); }
     static long LoadTable(FSFile* inFile) { return ee_preload_load_music(inFile); }
     static void ClearAll();
-    static EEMusicObject* GetRandom(long inEpoch);  // 0xda116 (a random song of the epoch's list)
     float GetReverbGain() const { return this->mReverbGain; }
     float GetReverbHighFreqRTRatio() const { return this->mReverbHighFreqRTRatio; }
     float GetReverbMix() const { return this->mReverbMix; }

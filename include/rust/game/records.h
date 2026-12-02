@@ -1057,4 +1057,20 @@ struct EeGameTerrainColor {
   GEColor mColor;
 };
 
+/// `EESoundObject`'s members after its records.
+struct EeGameSoundMembers {
+  /// The sample's file name.
+  UString mName;
+  /// The sound manager's sample (0 while unloaded).
+  unsigned long mSampleID;
+};
+
+/// An `EESoundObject` (db\dbsounds.dat's row): its `EEMedia` kind, the record, the use count, the members.
+struct EeGameSound {
+  size_t kind;
+  EeDataSoundFields fields;
+  EeDataMediaUse usage;
+  EeGameSoundMembers members;
+};
+
 #endif  // EE_RUST_GAME_RECORDS_H
