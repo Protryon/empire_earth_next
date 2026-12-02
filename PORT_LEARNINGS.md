@@ -45456,3 +45456,33 @@ changed no WON file):
   the rest the slot's game name and the caret;
 - gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 33, 33]; LAN game).
 Each fork ran its own builds, rust gate, won_host_coverage, the wontest programs over its classes and a LAN game.
+
+## Scenario/RTS round 5: the editor's containers and shells, the trigger-tab hosts, EEMap's members, RTSMiniMap folded (branch rust-scen5, 2026-12-01)
+
+- **Seven narrow forks beat three broad ones**: wave 1 (five forks, one family each) gave -995 lines; wave 2 (two forks
+  on wave 1's "What's left") another -610. A fork's "What's left" is the best brief for the next one.
+- **A member turned into a pointer breaks every other lane's `.` at the next merge**: fork B made EEMap::mTerrainMesh
+  a `GETerrainMesh*` and fixed 16 files; origin/rust then brought new `mTerrainMesh.` uses (GetGroundPoint) and
+  whole-file rewrites of three files we had touched (EEPlayer, EEComplexUnit, EEFOFindNewTargetNearOldTarget). Take
+  theirs, then re-apply the change as a regex (`mTerrainMesh\.(?=[A-Z])` -> `mTerrainMesh->`) over the tree, and the
+  deleted shims' calls by name, then let the compiler find the rest.
+- **Dropping a destructor-only vtable can make a C++ wrapper exactly one pointer**: GETerrainMesh wrapped its Rust
+  mesh; without the virtual destructor the record holds the C++ object's pointer and Rust reads the mesh through it
+  with no host call (a static_assert checks the size). The ~75 C++ call sites only changed `.` to `->`.
+- **A Rust-owned name list replaces the `std::vector<UWideString>` out-parameter**: the list host's OUT_NAME op
+  pushed into a C++ vector for AppendStringArray; with the names a Rust `Vec<Vec<u8>>` and the toolkit's
+  `combo_append_lines`/`list_append_lines`, every names case of the trigger tab went.
+- **MSVC's std::sort is not stable above 32 elements**: the editor's sorted tech and unit-type lists are longer, so
+  tied names come out in the introsort's partition order; Rust's sort_by is only exact when no two keys tie.
+- **A radio button's Check() runs the kind's override, then the toolkit's**: answering it with the toolkit call alone
+  left two condition-screen radios unchecked (sim_editor caught it).
+- **Regenerate the headers before building after a Rust enum change C++ uses**: an EE-SIM linked with stale fixture
+  op numbers crashed in sim_editor.
+- **ee_sim reaches ee_game through hooks, not declarations**: declaring `ee_rts_player_kill_unit` in ee_sim made
+  cbindgen emit it twice; the kill cases call the `player_kill_unit` game hook instead.
+- **A Rust answer needs every path to the C++ host to ask it first**: fork E answered the effect run's RUN_OBJECT in
+  host_native.rs, reached through the host table's router; entry.rs's `run_op` (Create Units' own run) called the
+  C++ host directly, which no longer had the case, so every Create Units effect made nothing. The oracle, sim_editor,
+  scenario_check and the fork's checks all passed; only the scenario capture (campaign scenarios with triggers)
+  showed it. Run the scenario capture on any scenario manager host change; a capture diff bisects by seed 2 alone on
+  each merge (about 20 minutes a step), and `capdiff.py`-style first-differing-record dumps name the effect.
