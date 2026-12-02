@@ -8,12 +8,6 @@
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation};
 
 use crate::app::capture_record;
-use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
-use crate::units::pm_flight::{self, FlightHost};
-use crate::units::pm_note;
-use crate::world::layout::layout;
-use crate::world::view::{UnitView, WorldRead};
-use crate::world_field;
 use crate::units::cls_dispatch::{EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING};
 use crate::units::cu_body::game::ee_units_cu_body as cu_body;
 use crate::units::cu_body::{EE_UNITS_CU_DO_SET_ANIMATION, EE_UNITS_CU_DO_START_ACTION};
@@ -22,6 +16,9 @@ use crate::units::cu_more::game::ee_units_cu_more as cu_more;
 use crate::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 use crate::units::cu_world::EE_UNITS_CU_DO_SET_BLOCKING_UNIT;
 use crate::units::eu_hit::game::ee_units_eu_take_hit as take_hit;
+use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
+use crate::units::pm_flight::{self, FlightHost};
+use crate::units::pm_note;
 use crate::units::u12a_small::game::ee_units_cu_tiny as cu_tiny;
 use crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_LOCATION_XY;
 use crate::units::uck_dispatch::game::ee_units_uck_dispatch as uck_dispatch;
@@ -29,7 +26,10 @@ use crate::units::uck_kinds::game::ee_units_uck_call as uck_call;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::unit_calls::game::ee_units_unit_call as unit_call;
 use crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY;
+use crate::world::layout::layout;
 use crate::world::view::PlayerView;
+use crate::world::view::{UnitView, WorldRead};
+use crate::world_field;
 
 extern "C" {
     fn ee_units_pm_host_collision(flags: u8) -> u32;
@@ -55,7 +55,6 @@ extern "C" {
     fn ee_units_pm_host_gate_link(which: i32, obj: u64) -> u64;
     fn ee_units_pm_host_launch_speed(obj: u64, launcher: u8) -> f32;
     fn ee_units_pm_host_drop_target(obj: u64, out: *mut f32);
-    fn ee_units_pm_host_blocking_id(obj: u64) -> u32;
 }
 
 /// `ee_units_pm_host_goal`'s: the attack goal's cast and target, the heal goal's cast and target, the gather goal's
@@ -191,7 +190,9 @@ pub(crate) fn physics_random() -> f32 {
     // SAFETY: the registered address of the `gPhysics` pointer variable, the live physics and its URandom member
     unsafe {
         let physics = std::ptr::read_unaligned(layout().physics_pointer as usize as *const usize);
-        ee_base::random::ee_urandom_generate((physics + layout().physics_random as usize) as *mut ee_base::random::EeURandom)
+        ee_base::random::ee_urandom_generate(
+            (physics + layout().physics_random as usize) as *mut ee_base::random::EeURandom,
+        )
     }
 }
 
@@ -620,7 +621,9 @@ impl PmHost for Game {
             let Some(c) = u.class() else { return false };
             let stats = u.stats().map(|s| s.fields());
             // SAFETY: live records of the unit's class and stats
-            unsafe { crate::units::cls_answers::can_move_on_terrain(&*c.fields().ptr(), stats.map(|s| &*s.ptr()), terrain) }
+            unsafe {
+                crate::units::cls_answers::can_move_on_terrain(&*c.fields().ptr(), stats.map(|s| &*s.ptr()), terrain)
+            }
         })
     }
     fn passable_by(&mut self, unit: u64, obj: u64) -> bool {
@@ -825,9 +828,15 @@ pub fn note_step(kind: i32, obj: u64, action: u32) {
     let angular = read_orientation(obj, cx_at!(mAngularVelocity));
     let contact = read_orientation(obj, cx_at!(mInitialContactLocation));
     let orient = read_orientation(obj, cx_at!(mOrientation));
-    let blocker = unsafe { ee_units_pm_host_blocking_id(obj) };
     // SAFETY: the live unit's records (the step's caller holds the world)
     let (rts, fields, c) = unsafe { (&*unit.rts, &*unit.unit, &*unit.cx) };
+    // the blocking unit's id, 0xfffffffe for none (an EEUnit or EEComplexUnit: RTSUnit's record at the same place)
+    let blocker = if c.mBlockingUnit.is_null() {
+        0xffff_fffe
+    } else {
+        // SAFETY: the blocker is a live unit (the world holds it)
+        unsafe { (*Game.view(c.mBlockingUnit as u64).rts).mUnitID as u32 }
+    };
     let floats = [
         c.mVelocity,
         angular[0],

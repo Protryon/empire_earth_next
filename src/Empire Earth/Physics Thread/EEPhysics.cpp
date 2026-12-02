@@ -473,12 +473,6 @@ extern "C" void ee_units_pm_host_drop_target(uint64_t inObject, float* outPoint)
     EECombatFindDropLocation(PMUnit(inObject), NULL, *reinterpret_cast<GE3DPoint*>(outPoint));
 }
 
-// TEST ONLY (PMST): the blocking unit's id, 0xfffffffe for none
-extern "C" uint32_t ee_units_pm_host_blocking_id(uint64_t inObject)
-{
-    return PMUnit(inObject)->mBlockingUnit ? (uint32_t)PMUnit(inObject)->mBlockingUnit->mUnitID : 0xfffffffeu;
-}
-
 // out of line from ee/EEPhysicsModel.h (its Rust function headers stay out of it)
 void EEPhysicsModel::Step(EEComplexUnit* inUnit) { ee_units_pm_step((int32_t)this->mKind, inUnit); }
 
