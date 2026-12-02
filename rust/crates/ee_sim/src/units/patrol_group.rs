@@ -519,7 +519,8 @@ impl PatrolGroupHost for Ffi {
         let tile = crate::world::WorldView::global(&t)
             .and_then(|w| w.map())
             .and_then(|m| m.tile(x as std::ffi::c_long as i64, y as std::ffi::c_long as i64));
-        let has = |tile: &crate::world::view::TileView<'_>| tile.units().any(|u| u.is_some_and(|u| u.handle() == probe));
+        let has =
+            |tile: &crate::world::view::TileView<'_>| tile.units().any(|u| u.is_some_and(|u| u.handle() == probe));
         (tile.as_ref().map_or(0.0, |tile| tile.height()), probe != 0 && tile.as_ref().is_some_and(has))
     }
     fn create_point(&mut self, group: u64, x: f32, y: f32, player: u32) -> u64 {
@@ -597,16 +598,7 @@ impl PatrolGroupHost for Ffi {
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
         // SAFETY: the live player and unit
         unsafe {
-            crate::units::group_host::ee_units_selection(
-                vp(player),
-                1,
-                vp(unit),
-                0,
-                std::ptr::null(),
-                0,
-                flag,
-                false,
-            )
+            crate::units::group_host::ee_units_selection(vp(player), 1, vp(unit), 0, std::ptr::null(), 0, flag, false)
         }
     }
     // `c_ulong` is 64 bits off Windows: the cast is needed there

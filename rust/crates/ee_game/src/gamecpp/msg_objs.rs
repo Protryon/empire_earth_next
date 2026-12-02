@@ -9,7 +9,7 @@ use std::ffi::{c_long, c_void};
 use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
 use ee_sim::netmsg::records::ee_netmsg_record_class;
 
-use super::{hp, O, P};
+use super::P;
 
 /// The capacity of a selection's decoded ids (the C++'s `int32_t theIDs[0x100]`).
 const SELECT_IDS: usize = 0x100;

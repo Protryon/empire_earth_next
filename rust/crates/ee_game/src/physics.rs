@@ -120,6 +120,11 @@ mod sys {
     pub use crate::rts::physics::{
         ee_rts_physics_handle_message, ee_rts_physics_load, ee_rts_physics_save, ee_rts_physics_set_speed,
     };
+    // the game's Rust the C++ cases called (not built in the tests)
+    pub use crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units;
+    pub use crate::screens::area_effect_ffi::ee_screens_aem_tick;
+    pub use crate::screens::civ_manager_ffi::ee_screens_civm_has_power;
+    pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
     // ee_sim's bodies the C++ cases called (their modules are the crate's own), the C runtime's generator
     extern "C" {
         pub fn ee_units_us_check(at: u64) -> u64;
@@ -205,6 +210,23 @@ mod sys {
     ) -> i64 {
         panic!("no world in the tests")
     }
+    pub unsafe fn ee_rts_eeplayer_add_pending_units(
+        _: *mut core::ffi::c_void,
+        _: *mut core::ffi::c_void,
+        _: bool,
+        _: bool,
+    ) {
+        panic!("no world in the tests")
+    }
+    pub fn ee_screens_aem_tick(_: usize, _: f32) {
+        panic!("no world in the tests")
+    }
+    pub fn ee_screens_civm_has_power(_: usize, _: core::ffi::c_long) -> bool {
+        panic!("no world in the tests")
+    }
+    pub fn ee_screens_cb_set_blinking(_: bool) -> core::ffi::c_long {
+        panic!("no UI in the tests")
+    }
     #[allow(non_snake_case)]
     pub unsafe fn PlatFOpen(_: *const core::ffi::c_char, _: *const core::ffi::c_char) -> *mut core::ffi::c_void {
         panic!("no files in the tests")
@@ -228,7 +250,6 @@ fn random_seed(p: P) -> u32 {
     unsafe { (*random_of(p)).seed }
 }
 
-
 /// A live player's pointer members (`EeUnitsPlayerObjects`).
 fn objects<'a>(player: P) -> &'a ee_sim::units::player_objects::EeUnitsPlayerObjects {
     // SAFETY: a live player's record
@@ -245,7 +266,8 @@ const JIT_POWER: c_long = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTime
 fn path_manager() -> *mut ee_sim::astar::pm::EePathManager {
     // SAFETY: the global object's first member
     unsafe {
-        *(std::ptr::addr_of!(crate::gamecpp::global_objects::gPathManager) as *const *mut ee_sim::astar::pm::EePathManager)
+        *(std::ptr::addr_of!(crate::gamecpp::global_objects::gPathManager)
+            as *const *mut ee_sim::astar::pm::EePathManager)
     }
 }
 
@@ -277,7 +299,17 @@ fn unit_step(unit: P) {
     }
     let class = crate::gamecpp::records::un(unit).mUnitClass as *mut c_void;
     // SAFETY: the live unit and its class
-    unsafe { sys::ee_units_uck_call(ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_UPDATE, class, unit as *mut c_void, 0, 0, 0, 0.0) };
+    unsafe {
+        sys::ee_units_uck_call(
+            ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_UPDATE,
+            class,
+            unit as *mut c_void,
+            0,
+            0,
+            0,
+            0.0,
+        )
+    };
 }
 
 /// TEST ONLY: the unit store's check at message `at` (0: the tick's)
@@ -865,7 +897,7 @@ fn flush_world(p: P) {
             // `AddPendingUnits(false, true)`
             // SAFETY: the live player and its group lists
             unsafe {
-                crate::rts::units::ffi::ee_rts_eeplayer_add_pending_units(
+                sys::ee_rts_eeplayer_add_pending_units(
                     player as *mut c_void,
                     objects(player).mGroupLists.cast(),
                     false,
@@ -899,7 +931,7 @@ fn end_game(p: P, victory: bool) {
         campaign_win();
     }
     if player_game_result(current_player()) != 0 {
-        crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(false);
+        sys::ee_screens_cb_set_blinking(false);
         if h0(O::IsMainGameForm) != 0 {
             h0(O::OptionsButtonBlink);
         }
@@ -974,7 +1006,11 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
         for j in 0..running {
             // SAFETY: as above
             let group = unsafe {
-                ee_sim::units::group_obj::ee_units_player_groups_at(objects(player).mGroupLists, RUNNING_GROUPS, j as c_ulong)
+                ee_sim::units::group_obj::ee_units_player_groups_at(
+                    objects(player).mGroupLists,
+                    RUNNING_GROUPS,
+                    j as c_ulong,
+                )
             } as P;
             put(file, "\n");
             let count = group_len(group);
@@ -992,12 +1028,7 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
         }
         for k in 0..4 {
             // SAFETY: the player's live air traffic control, the open dump file
-            unsafe {
-                ee_sim::units::atc::ee_units_atc_dump(
-                    objects(player).mAirTraffic[k],
-                    file as *mut c_void,
-                )
-            };
+            unsafe { ee_sim::units::atc::ee_units_atc_dump(objects(player).mAirTraffic[k], file as *mut c_void) };
         }
     }
     // SAFETY: the live path manager's Rust object, the open dump file
@@ -1023,7 +1054,12 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
     }
     let mut unit = crate::gamecpp::records::world_units_first();
     while unit != 0 {
-        unit_call(ee_sim::units::unit_calls::EE_UNITS_VC_OUT_OF_SYNCH_DUMP, unit, file as i64, flags as i64 as c_ulong as i64);
+        unit_call(
+            ee_sim::units::unit_calls::EE_UNITS_VC_OUT_OF_SYNCH_DUMP,
+            unit,
+            file as i64,
+            flags as i64 as c_ulong as i64,
+        );
         unit = hp(O::UnitNext, unit, &[]);
     }
     let r = rec(p);
@@ -1031,10 +1067,7 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
     put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", get!(r, mCurrentTick) as c_long));
     put(
         file,
-        &format!(
-            "OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n",
-            continent_checksum() as c_long
-        ),
+        &format!("OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n", continent_checksum() as c_long),
     );
     put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0));
     put(
@@ -1091,7 +1124,15 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: c_ulong) -> c_ulong {
     if unit_flags & (0x20 | 8) != 0 {
         let mut unit = crate::gamecpp::records::world_units_first();
         while unit != 0 {
-            add(&mut sum, unit_call(ee_sim::units::unit_calls::EE_UNITS_VC_GET_CHECKSUM, unit, unit_flags as i64 as c_ulong as i64, 0) as c_long as i64);
+            add(
+                &mut sum,
+                unit_call(
+                    ee_sim::units::unit_calls::EE_UNITS_VC_GET_CHECKSUM,
+                    unit,
+                    unit_flags as i64 as c_ulong as i64,
+                    0,
+                ) as c_long as i64,
+            );
             unit = hp(O::UnitNext, unit, &[]);
         }
     }
@@ -1113,15 +1154,17 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: c_ulong) -> c_ulong {
         }
         for k in 0..4 {
             // SAFETY: the player's live air traffic control
-            let atc =
-                unsafe { ee_sim::units::atc::ee_units_atc_checksum(objects(player).mAirTraffic[k]) };
+            let atc = unsafe { ee_sim::units::atc::ee_units_atc_checksum(objects(player).mAirTraffic[k]) };
             add(&mut sum, atc as i64);
         }
     }
     let r = rec(p);
-    let tick_sum = (get!(r, mCurrentTick) as c_ulong)
-        .wrapping_add(random_seed(p) as c_ulong)
-        .wrapping_add(h(O::InputMessages, p, &[]) as c_ulong);
+    let tick_sum = (get!(r, mCurrentTick) as c_ulong).wrapping_add(random_seed(p) as c_ulong).wrapping_add(h(
+        O::InputMessages,
+        p,
+        &[],
+    )
+        as c_ulong);
     sum = sum.wrapping_add(tick_sum);
     add(&mut sum, ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64);
     if flags & 4 != 0 {
@@ -1336,7 +1379,7 @@ fn tick(p: P) {
             .wrapping_mul(1000);
         if resource_time as f32 <= get!(r, mGameClock) {
             set!(r, mResourceTimerPending, false);
-            if options().mResources == 4 && crate::screens::civ_manager_ffi::ee_screens_civm_has_power(current_player(), JIT_POWER) {
+            if options().mResources == 4 && sys::ee_screens_civm_has_power(current_player(), JIT_POWER) {
                 chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
             }
         }
@@ -1360,7 +1403,8 @@ fn tick(p: P) {
     update_units();
     // SAFETY: the world's live effect manager (its Rust object the first member)
     ee_render::gfx::ffi_manager::ee_gfx_manager_update(unsafe {
-        *(crate::gamecpp::records::g_fields().mEffectManager as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager)
+        *(crate::gamecpp::records::g_fields().mEffectManager
+            as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager)
     });
     crate::gamecpp::calamity_objects::ee_gamecpp_calamity_update_all(
         crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void,
@@ -1410,7 +1454,7 @@ fn tick(p: P) {
         set!(r, mGameStarted, false);
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
             if h(O::PlayerAvailablePoints, current_player(), &[]) as c_ulong > 0 {
-                crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);
+                sys::ee_screens_cb_set_blinking(true);
             }
         }
     }
@@ -1647,7 +1691,8 @@ fn swap_unit(old: P, new: P) {
     // SAFETY: the world's live effect manager (its Rust object the first member)
     ee_render::gfx::ffi_manager::ee_gfx_manager_replace_unit(
         unsafe {
-            *(crate::gamecpp::records::g_fields().mEffectManager as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager)
+            *(crate::gamecpp::records::g_fields().mEffectManager
+                as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager)
         },
         old as u64,
         new as u64,
@@ -1705,7 +1750,7 @@ fn update_area_effects_clock(p: P) {
     let r = rec(p);
     set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) + get!(r, mTickTime));
     if get!(r, mAreaEffectsClock) >= AREA_EFFECT_INTERVAL {
-        crate::screens::area_effect_ffi::ee_screens_aem_tick(
+        sys::ee_screens_aem_tick(
             std::ptr::addr_of!(crate::gamecpp::global_objects::gAEManager) as usize,
             AREA_EFFECT_INTERVAL,
         );
@@ -1722,7 +1767,7 @@ fn update_civ_timer(p: P) {
     if gc::net::present() && !gc::net::global().server.is_null() {
         if can_buy_civilization() {
             if get!(r, mTickWorkCount) == 0 && !player_civ_chosen(current()) && !player_observer(current()) {
-                crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);
+                sys::ee_screens_cb_set_blinking(true);
             }
             let game_time = get!(r, mGameTime) as c_ulong;
             let message = if game_time > CIV_TIMER_LIMIT {
@@ -1746,7 +1791,7 @@ fn update_civ_timer(p: P) {
     } else {
         set!(r, mCivTimerRuns, false);
         if can_buy_civilization() && !player_civ_chosen(current()) && !player_observer(current()) {
-            crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);
+            sys::ee_screens_cb_set_blinking(true);
         }
     }
 }

@@ -32,7 +32,7 @@ use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityOp, EeCalamityRepl
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-use super::{cptr, hd, pa, position, ptr, set_position, O, P};
+use super::{cptr, pa, position, ptr, set_position, P};
 
 /// `EEContagionHelperAddUnit(helper, unit, true)`: the unit joins the helper's list, the functors told.
 fn helper_add_unit(helper: P, unit: P) {

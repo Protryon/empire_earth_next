@@ -9,7 +9,9 @@ use std::os::raw::{c_long, c_ulong, c_void};
 use std::ptr::null_mut;
 
 use crate::combat::goal_dispatch::{EE_COMBAT_GOAL_NEW_ATTACK, EE_COMBAT_GOAL_NEW_GROUND, EE_COMBAT_GOAL_NEW_HEAL};
-use crate::units::cls_dispatch::{EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_IS_BUILDING, EE_UNITS_BODY_IS_LAND_BUILDING};
+use crate::units::cls_dispatch::{
+    EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_IS_BUILDING, EE_UNITS_BODY_IS_LAND_BUILDING,
+};
 use crate::units::goal_calls::{
     ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location, ee_units_goal_new_point,
     ee_units_goal_point, ee_units_location_goal_set_group,
@@ -107,7 +109,9 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
     unsafe {
         match op {
             EE_UNITS_SWEEP_OP_IS_BUILDING => i64::from(body(a, EE_UNITS_BODY_IS_BUILDING) == 1),
-            EE_UNITS_SWEEP_OP_IS_LAND_BUILDING => crate::units::cu_fwd_view::class_test(EE_UNITS_BODY_IS_LAND_BUILDING, a),
+            EE_UNITS_SWEEP_OP_IS_LAND_BUILDING => {
+                crate::units::cu_fwd_view::class_test(EE_UNITS_BODY_IS_LAND_BUILDING, a)
+            }
             EE_UNITS_SWEEP_OP_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
             EE_UNITS_SWEEP_OP_MODEL_KIND => {
                 // `mPhysicsModel->mKind` (EEPhysicsModel: its kind, the gPhysicsModels index, is its one member)
@@ -143,7 +147,13 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
             }
             EE_UNITS_SWEEP_OP_SET_BUILT => {
                 let cx = crate::units::rec::complex_unit(a);
-                crate::units::cu_body::game::ee_units_cu_body(crate::units::cu_body::EE_UNITS_CU_DO_SET_BUILT, p(cx), 1, 0, 1);
+                crate::units::cu_body::game::ee_units_cu_body(
+                    crate::units::cu_body::EE_UNITS_CU_DO_SET_BUILT,
+                    p(cx),
+                    1,
+                    0,
+                    1,
+                );
                 0
             }
             EE_UNITS_SWEEP_OP_PLACE_ON_GROUND => {
@@ -233,9 +243,15 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 pt[1],
                 pt[2],
             )),
-            EE_UNITS_SWEEP_OP_GOAL_GATHER => goal(ee_units_goal_new_io(KIND_GATHER, true, EE_UNITS_GOAL_NEW_GATHER, a, b, null_mut())),
-            EE_UNITS_SWEEP_OP_GOAL_HEAL => goal(ee_units_goal_new_io(KIND_HEAL, true, EE_COMBAT_GOAL_NEW_HEAL, a, 0, null_mut())),
-            EE_UNITS_SWEEP_OP_GOAL_EXPLORE => goal(ee_units_goal_new_io(KIND_EXPLORE, true, EE_UNITS_GOAL_NEW_EXPLORE, 0, 0, null_mut())),
+            EE_UNITS_SWEEP_OP_GOAL_GATHER => {
+                goal(ee_units_goal_new_io(KIND_GATHER, true, EE_UNITS_GOAL_NEW_GATHER, a, b, null_mut()))
+            }
+            EE_UNITS_SWEEP_OP_GOAL_HEAL => {
+                goal(ee_units_goal_new_io(KIND_HEAL, true, EE_COMBAT_GOAL_NEW_HEAL, a, 0, null_mut()))
+            }
+            EE_UNITS_SWEEP_OP_GOAL_EXPLORE => {
+                goal(ee_units_goal_new_io(KIND_EXPLORE, true, EE_UNITS_GOAL_NEW_EXPLORE, 0, 0, null_mut()))
+            }
             EE_UNITS_SWEEP_OP_GOAL_UNLOAD => goal(ee_units_goal_new_call(
                 KIND_UNLOAD,
                 true,

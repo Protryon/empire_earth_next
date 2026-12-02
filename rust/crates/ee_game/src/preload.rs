@@ -224,8 +224,8 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
 fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
     let options = h0(O::NewOptions);
     // `new UWideString()` (the error text; freed below)
-    let error = Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() }))
-        as i64;
+    let error =
+        Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() })) as i64;
     // SAFETY: the pre-loader's live thread (this function runs on it)
     let priority = unsafe { ee_ts_thread_priority(thread(p)) };
     // SAFETY: as above

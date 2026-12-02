@@ -16,7 +16,7 @@ use ee_base::math::um;
 use ee_sim::tech::contagion_store::{ee_contagion_unit_list_push, EeContagionUnitList};
 
 use super::persistent::Pf;
-use super::{h, ptr, O, P};
+use super::{ptr, P};
 
 /// `kContagionNew` (static_assert'd in EEContagionManager.cpp).
 const CG_CONTAGION_NEW: i64 = 4;
