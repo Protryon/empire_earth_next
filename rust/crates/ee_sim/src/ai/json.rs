@@ -1,6 +1,10 @@
-//! The AI manifest's JSON, read by serde_json (docs/MODERNIZATION_PLAN.md A4) into a tree that keeps
-//! an object's fields in file order, a repeated key too: the manifest checks the fields in that order. A UTF-8
-//! byte order mark first is skipped. The manifest reads no number, so a number keeps no value.
+//! The AI manifest's JSON (docs/MODERNIZATION_PLAN.md A4): a serde tree that keeps an object's fields in file
+//! order, a repeated key too (the manifest checks the fields in that order), read by serde_json. The manifest reads
+//! no number, so a number keeps no value.
+//!
+//! ee_sim does not depend on serde_json: its `PartialEq<Value>` impls for the integer types would make the crate's
+//! `x == y as _` comparisons ambiguous (PORT_LEARNINGS "The dependencies lane, round 2"). The caller passes its
+//! `serde_json::from_slice` to `parse`.
 
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use std::fmt;
@@ -73,38 +77,11 @@ impl<'de> Deserialize<'de> for Value {
     }
 }
 
-/// A whole document -> its value, or serde_json's error ("... at line N column M").
-pub fn parse(text: &[u8]) -> Result<Value, String> {
-    let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text);
-    serde_json::from_slice(text).map_err(|e| e.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn values() {
-        let v = parse(br#" {"a": [1, -2.5e3, true, false, null, "x\u00e9\ud83d\ude00\n"], "a": {}} "#).unwrap();
-        let Value::Object(fields) = &v else { panic!() };
-        assert_eq!(fields.len(), 2);
-        match v.field(b"a").unwrap() {
-            Value::Array(items) => {
-                assert_eq!(items[1], Value::Number);
-                assert_eq!(items[5], Value::String("x\u{e9}\u{1f600}\n".as_bytes().to_vec()));
-            }
-            _ => panic!(),
-        }
-        assert!(parse(b"\xef\xbb\xbf[]").is_ok());
-    }
-
-    #[test]
-    fn errors_name_the_line() {
-        assert!(parse(b"{\n\"a\": tru}").unwrap_err().ends_with("at line 2 column 9"));
-        assert!(parse(b"[1,\n\n2 3]").unwrap_err().ends_with("at line 3 column 3"));
-        assert!(parse(b"[5.]").is_err());
-        assert!(parse(b"\"a\tb\"").is_err());
-        assert!(parse(b"[] x").unwrap_err().contains("trailing characters"));
-        assert!(parse(b"").is_err());
-    }
+/// A whole document (a UTF-8 byte order mark first is skipped) -> its value, or the reader's error: `read` is
+/// `serde_json::from_slice` ("... at line N column M").
+pub fn parse<'a, E: fmt::Display>(
+    text: &'a [u8],
+    read: impl FnOnce(&'a [u8]) -> Result<Value, E>,
+) -> Result<Value, String> {
+    read(text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text)).map_err(|e| e.to_string())
 }

@@ -475,6 +475,7 @@ dependencies = [
  "ee_won_lobby",
  "ee_won_net",
  "libc",
+ "serde_json",
  "windows-sys 0.59.0",
 ]
 
@@ -527,7 +528,6 @@ dependencies = [
  "libc",
  "mlua-sys",
  "serde",
- "serde_json",
 ]
 
 [[package]]

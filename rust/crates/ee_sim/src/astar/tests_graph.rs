@@ -578,7 +578,7 @@ fn a_cheaper_route_to_an_open_node_refiles_it() {
     assert_eq!(s.node(one).parent, two);
     assert_eq!(s.node(one).path_cost, 15);
     assert_eq!(s.node(one).cost, 25);
-    assert_eq!(indices(&s, GraphList::SortedOpen), Vec::<i32>::new());
+    assert_eq!(indices(&s, GraphList::SortedOpen), vec![]);
     assert_eq!(indices(&s, GraphList::OpenTable), vec![1, 2]); // buckets 26 and 16: re-filed at the head of 26
                                                                // a closed node reached cheaper is removed and reopened (the released node is reused at once)
     assert_eq!(s.remove_nearest_open(1, 0), two);

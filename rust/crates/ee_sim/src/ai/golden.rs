@@ -11,7 +11,8 @@
 //!   the driver wrote (`as_v3`: version 4's reflex words left out);
 //! - `man`: 427 manifest documents (`golden_manifest_cases.txt`, hex): the log lines (the C++ summary line included,
 //!   900 bytes at most) and the entries; `choice`/`seat`: choices by name, EE_AI_ENGINE's lists and a hash of 15,000
-//!   resolves per manifest.
+//!   resolves per manifest. These three are checked by ee_game's tests/ai_manifest.rs (it reads with serde_json,
+//!   which ee_sim may not depend on).
 //!
 //! The `man` lines are no longer the C++'s: the manifest is read by serde_json since the modernization's A4
 //! (2026-12-01), which words its errors differently ("expected value at line 1 column 10"), refuses what is not JSON
@@ -19,14 +20,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ai::manifest;
 use crate::ai::names::{self, Names};
 use crate::ai::next_save;
-use crate::ai::seat;
 use crate::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
 
 const GOLDEN: &str = include_str!("golden_ai.txt");
-const CASES: &str = include_str!("golden_manifest_cases.txt");
 
 fn fnv64(b: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
@@ -41,13 +39,6 @@ fn hex(b: &[u8]) -> String {
         return "-".into();
     }
     b.iter().map(|c| format!("{c:02x}")).collect()
-}
-
-fn unhex(h: &str) -> Vec<u8> {
-    if h == "-" {
-        return Vec::new();
-    }
-    (0..h.len() / 2).map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap()).collect()
 }
 
 /// The driver's generator.
@@ -399,102 +390,6 @@ fn units_block() {
         }
     }
     check("nenu", &got);
-}
-
-// ---- the manifest and the seats
-
-/// A line as EECPEngineLog writes it: "EE-AI engine " and at most 899 bytes of the text, then a line end.
-fn log_line(text: &[u8]) -> Vec<u8> {
-    let text = &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())];
-    [b"EE-AI engine ".as_slice(), &text[..text.len().min(899)], b"\n"].concat()
-}
-
-#[test]
-fn manifest_and_seats() {
-    let path: &[u8] = b"Data\\ai\\ais.json";
-    let mut man = Vec::new();
-    let mut choice = Vec::new();
-    let mut seats = Vec::new();
-    for (case, line) in CASES.lines().filter(|l| !l.is_empty()).enumerate() {
-        let doc = unhex(line);
-        let m = manifest::read(&doc, path, &mut |module| {
-            // EECPAIScriptExists over the driver's files: every path without "missing"
-            let file = [
-                b"Data\\ai\\".as_slice(),
-                &module.iter().map(|&c| if c == b'.' { b'\\' } else { c }).collect::<Vec<_>>(),
-                b".lua",
-            ]
-            .concat();
-            !file.windows(7).any(|w| w == b"missing")
-        });
-        let mut log: Vec<Vec<u8>> = m.log.iter().map(|l| log_line(l)).collect();
-        if m.listed {
-            let ids: Vec<String> = m
-                .entries
-                .iter()
-                .map(|e| format!("{}{}", String::from_utf8_lossy(&e.id), if e.random { "" } else { "(not random)" }))
-                .collect();
-            let ids = if ids.is_empty() { "none".to_string() } else { ids.join(",") };
-            let summary = [path, format!(": {} AIs ({ids}) folder hash 12345678", m.entries.len()).as_bytes()].concat();
-            log.push(log_line(&summary));
-        }
-        for l in &log {
-            man.push(format!("man {case} log {}", hex(l)));
-        }
-        for e in &m.entries {
-            man.push(format!(
-                "man {case} ai {} {} {} {} {}{}{}",
-                hex(&e.id),
-                hex(&e.name),
-                hex(&e.script),
-                hex(&e.description),
-                e.random as i32,
-                e.sees_all as i32,
-                e.fills_garrison as i32
-            ));
-        }
-        man.push(format!("man {case} count {}", 2 + m.entries.len()));
-        if case >= 12 {
-            continue;
-        }
-        let ids: Vec<&[u8]> = m.entries.iter().map(|e| e.id.as_slice()).collect();
-        let random: Vec<bool> = m.entries.iter().map(|e| e.random).collect();
-        for name in ["classic", "random", "next", "", "boom", "rush", "classic_lua", "x", "Boom"] {
-            choice.push(format!(
-                "choice {case} {} {}",
-                hex(name.as_bytes()),
-                seat::choice_by_name(name.as_bytes(), &ids)
-            ));
-        }
-        for env in ["", "classic", "rush,,x,random", "next", "boom,classic_lua,random", "random", ","] {
-            let (overrides, unknown) = seat::overrides(env.as_bytes(), &ids);
-            let mut results = String::new();
-            for c in 0..(2 + ids.len() as u64 + 3) {
-                for s in [0u64, 1, 2, 3, 7, 12345, 0xffff_ffff, 0x8000_0000] {
-                    for slot in 0..16u64 {
-                        for p in [0u64, 1, 2, 5, 9] {
-                            results += &format!("{},", seat::resolve(c, s, slot, p, &overrides, &random));
-                        }
-                    }
-                }
-            }
-            let choices: String = overrides.iter().map(|c| format!("{c},")).collect();
-            let logs: Vec<u8> = unknown
-                .iter()
-                .flat_map(|n| log_line(&[b"EE_AI_ENGINE: unknown engine '".as_slice(), n, b"' ignored"].concat()))
-                .collect();
-            seats.push(format!(
-                "seat {case} {} {} {} {:016x}",
-                hex(env.as_bytes()),
-                if choices.is_empty() { "-" } else { &choices },
-                hex(&logs),
-                fnv64(results.as_bytes())
-            ));
-        }
-    }
-    check("man", &man);
-    check("choice", &choice);
-    check("seat", &seats);
 }
 
 /// The blocks of real saves (TEST ONLY, not in the repository: EE_AI_BLOCKS names a folder of `block-*-EENS.bin` /
