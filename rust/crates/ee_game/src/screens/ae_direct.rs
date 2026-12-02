@@ -607,15 +607,15 @@ pub(crate) fn ael_effect_unload(effect: usize) {
 
 /// `EEMedia::Get(id)` (NULL past the table).
 pub(crate) fn ae_media_get(id: i32) -> usize {
-    h(O::DanMediaGet, 0, &[id as c_ulong as i64]) as usize
+    crate::preload_media::media_get(id as c_ulong as u64)
 }
 
 pub(crate) fn ael_media_load(media: usize) {
-    h(O::DanMediaLoad, media, &[]);
+    crate::preload_media::media_load(media, true);
 }
 
 pub(crate) fn ael_media_unload(media: usize) {
-    h(O::DanMediaUnload, media, &[]);
+    crate::preload_media::media_load(media, false);
 }
 
 // ---- the template file (`EEAEManager::Load`) and the running state
@@ -709,7 +709,7 @@ pub(crate) fn aec_media_count() -> u64 {
 }
 
 pub(crate) fn aec_media_at(index: u64) -> usize {
-    h(O::DanMediaGet, 0, &[index as c_ulong as i64]) as usize
+    crate::preload_media::media_get(index as c_ulong as u64)
 }
 
 /// `EEMedia::Get(index)` for the scenario events' media effect (ee_sim scenario event_native.rs: was EEAEManager.cpp's

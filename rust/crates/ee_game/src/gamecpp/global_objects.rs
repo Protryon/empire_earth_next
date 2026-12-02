@@ -52,8 +52,6 @@ pub const EE_GAME_SIZE_gAIUnitTargetingTable: usize = 1;
 pub const EE_GAME_SIZE_gPathManager: usize = 16;
 pub const EE_GAME_SIZE_gContinentManager: usize = 136;
 pub const EE_GAME_SIZE_gWorldTable: usize = 32;
-pub const EE_GAME_SIZE_gTerrainTable: usize = 176;
-pub const EE_GAME_SIZE_gTerrainColorTable: usize = 12;
 pub const EE_GAME_SIZE_gTerrainTypeTable: usize = 28;
 pub const EE_GAME_SIZE_gGameState: usize = 1688;
 pub const EE_GAME_SIZE_gUnitSetManager: usize = 32;
@@ -123,9 +121,6 @@ ee_objects! {
     gContinentManager: EE_GAME_SIZE_gContinentManager
         => "?gContinentManager@@3VEEAIContinentManager@@A", "gContinentManager";
     gWorldTable: EE_GAME_SIZE_gWorldTable => "?gWorldTable@@3VEEWorldTable@@A", "gWorldTable";
-    gTerrainTable: EE_GAME_SIZE_gTerrainTable => "?gTerrainTable@@3VEETerrainTable@@A", "gTerrainTable";
-    gTerrainColorTable: EE_GAME_SIZE_gTerrainColorTable
-        => "?gTerrainColorTable@@3VEETerrainColorTable@@A", "gTerrainColorTable";
     gTerrainTypeTable: EE_GAME_SIZE_gTerrainTypeTable
         => "?gTerrainTypeTable@@3VEETerrainTypeTable@@A", "gTerrainTypeTable";
     gGameState: EE_GAME_SIZE_gGameState => "?gGameState@@3VEEGameState@@A", "gGameState";
@@ -471,8 +466,6 @@ fn class_of(object: &str) -> &'static str {
         "gToHitTable" => "EEToHitTable",
         "gAIUnitTargetingTable" => "EEAIUnitTargetingTable",
         "gWorldTable" => "EEWorldTable",
-        "gTerrainTable" => "EETerrainTable",
-        "gTerrainColorTable" => "EETerrainColorTable",
         "gTerrainTypeTable" => "EETerrainTypeTable",
         "gUnitSetManager" => "EEUnitSetManager",
         "gAEManager" => "EEAEManager",
@@ -490,7 +483,7 @@ mod tests {
 
     #[test]
     fn symbols_and_counts() {
-        assert_eq!(OBJECTS.len(), 41);
+        assert_eq!(OBJECTS.len(), 39);
         assert_eq!(REFS.len(), 46);
         for (name, _, msvc) in OBJECTS {
             let plain = name.strip_prefix("EEUnitClassUnitTypes").map(|_| "sUnitTypes").unwrap_or(name);

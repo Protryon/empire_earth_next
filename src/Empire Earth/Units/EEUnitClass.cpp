@@ -6,7 +6,6 @@
 #include <windows.h>
 #include "lle/LowLevelEngine.h"
 #include "ee/EEUCUpgradeTable.h"
-#include "EEDataText.h"   // EEDbFindFile: the db tables' text forms
 #include "lle/GETerrainMesh.h"
 #include "lle/GEModel.h"   // the tag points' model chain (EECombatTagPointChain)
 #include "lle/USingleton.h"
@@ -253,7 +252,7 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_SCRIPT_NAME_LENGTH: return theClass->mAIScriptName.GetLength();
     case EE_UNITS_UC_SET_AI_SCRIPT: theClass->mAIScript = (reinterpret_cast<void*>(static_cast<uintptr_t>(ee_units_script_get((const uint8_t*)(const char*)theClass->mAIScriptName, theClass->mAIScriptName.GetLength())))); return 0;
     // CreateUnitClasses' (uc_class.rs)
-    case EE_UNITS_UC_DB_FIND: return EEDbFindFile(gDataPath, kDbObjectsFile, *EEUcObject<FSFileSpec*>(inA) = NULL);   // the file: Rust's cell (uc_scratch_view.rs)
+    case EE_UNITS_UC_DB_FIND: return ee_gamecpp_db_find_file(gDataPath, kDbObjectsFile, (void**)&(*EEUcObject<FSFileSpec*>(inA) = NULL));   // the file: Rust's cell (uc_scratch_view.rs)
     case EE_UNITS_UC_VERIFY: ESVERIFY_AT(inB != 0, (long)inC); return 0;
     case EE_UNITS_UC_DB_LOAD: return gDatabaseObjects.Load(EEUcObject<FSFileSpec>(inA));
     case EE_UNITS_UC_DB_DELETE: FSDeleteFile(EEUcObject<FSFileSpec>(inA)); return 0;

@@ -2,8 +2,9 @@
 //! `.dat` name becomes its text form (`.csv` / `.yaml`) found on the data path, compiled by ee_data into the record
 //! stream the loaders read and served as a C++ `FSMemoryFile`; the row ids the computer players' scripts name
 //! (dbobjects, dbtechtree); the rules documents' load through the same compiler content; the content dump
-//! (`EE_DUMP_CONTENT`). A table that cannot be served stops the game with its name (RUST_PLAN D9). Each C++ call is a
-//! case of EEDataTextFile.cpp's `EECore10OpB5`; the functions forward here (`ee_gamecpp_db_*`).
+//! (`EE_DUMP_CONTENT`). A table that cannot be served stops the game with its name (RUST_PLAN D9). The files are the
+//! C++ `FSFileSpec`s / `FSMemoryFile`s, called through ee_base's fs functions (game core round 27: EEDataTextFile.cpp,
+//! which held their cases, is gone).
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
@@ -18,7 +19,11 @@ use ee_data::ffi::{
     ee_data_rules_load, ee_data_sink_write, EeDataBytes, EeDataContent, EeDataRules, EeDataSink,
 };
 
-use super::{h, hp, ptr, O, P};
+use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_get_length, ee_fs_file_open, ee_fs_file_read};
+use ee_base::fs::path_obj::{delete_found_file, new_memory_file, path_find_file_status};
+use ee_base::fs::spec::EeFsSpec;
+
+use super::P;
 
 /// `kErrorOK`, `kErrorFailed`.
 const DX_OK: i64 = 0;
@@ -48,35 +53,83 @@ fn c_text(bytes: &[u8]) -> CString {
     CString::new(&bytes[..end]).unwrap_or_default()
 }
 
+/// `kFileAccessRead`.
+const DX_READ: c_ulong = 1;
+
+/// `file->Open(kFileAccessRead)`.
+pub(crate) fn file_open_read(file: P) -> i64 {
+    // SAFETY: a live C++ file (the callers' contract)
+    unsafe { ee_fs_file_open(file as *mut EeFsSpec, DX_READ) as i64 }
+}
+
+/// `file->Close()`.
+pub(crate) fn file_close(file: P) -> i64 {
+    // SAFETY: as file_open_read
+    unsafe { ee_fs_file_close(file as *mut EeFsSpec) as i64 }
+}
+
+/// `file->GetLength(length)`.
+pub(crate) fn file_length(file: P, length: &mut c_ulong) -> i64 {
+    // SAFETY: as file_open_read
+    unsafe { ee_fs_file_get_length(file as *const EeFsSpec, length) as i64 }
+}
+
+/// `file->Read(bytes, length, read)` into the buffer's first `length` bytes.
+pub(crate) fn file_read(file: P, bytes: *mut u8, length: c_ulong, read: &mut c_ulong) -> i64 {
+    // SAFETY: as file_open_read; the buffer holds `length` bytes (the callers' contract)
+    unsafe { ee_fs_file_read(file as *mut EeFsSpec, bytes, length, read) as i64 }
+}
+
+/// `FSDeleteFile(file)` of a file a path found (a memory file too).
+pub(crate) fn file_delete(file: P) {
+    // SAFETY: a live file the caller owns (a path was made before it)
+    unsafe { delete_found_file(file as *mut c_void) }
+}
+
 /// A path's file: the `FSFileSpec*` it found, or 0.
 fn find_file(path: P, name: &[u8]) -> P {
     let c = c_text(name);
-    let mut spec: P = 0;
-    if h(O::DxFindFile, path, &[c.as_ptr() as usize as i64, ptr(&mut spec)]) != DX_OK {
+    let mut spec: *mut c_void = std::ptr::null_mut();
+    // SAFETY: the caller's live `FSPath`, a C string
+    if unsafe { path_find_file_status(path as *mut c_void, c.as_ptr(), &mut spec) } as i64 != DX_OK {
         return 0;
     }
-    spec
+    spec as P
 }
 
 /// A whole file's bytes; None when it cannot be read.
 fn read_whole_file(spec: P) -> Option<Vec<u8>> {
-    if h(O::DxOpen, spec, &[]) != DX_OK {
+    if file_open_read(spec) != DX_OK {
         return None;
     }
     let mut length: c_ulong = 0;
-    let mut ok = h(O::DxLength, spec, &[ptr(&mut length)]) == DX_OK;
+    let mut ok = file_length(spec, &mut length) == DX_OK;
     let mut data = Vec::new();
     if ok {
         data.resize(length as usize, 0u8);
         let mut read: c_ulong = 0;
-        ok = length == 0
-            || (h(O::DtFileReadRecord, spec, &[data.as_mut_ptr() as usize as i64, length as i64, ptr(&mut read)])
-                == DX_OK
-                && read == length);
+        ok = length == 0 || (file_read(spec, data.as_mut_ptr(), length, &mut read) == DX_OK && read == length);
     }
-    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+    file_close(spec);
     ok.then_some(data)
 }
+
+/// `PlatMessageShow(title, text, PLAT_MESSAGE_ERROR)` and `ESVerify(<EEDataTextFile.cpp>, line, text)`: a db table
+/// or rules document that cannot be served (the game stops at the verification).
+fn stop(title: &CStr, text: &CStr, line: c_ulong) {
+    // SAFETY: C strings
+    unsafe {
+        ee_base::plat_core::message::PlatMessageShow(title.as_ptr(), text.as_ptr(), DX_MESSAGE_ERROR);
+        ee_base::error::ee_error_verify(DX_FILE.as_ptr(), line, text.as_ptr());
+    }
+}
+
+/// `PLAT_MESSAGE_ERROR` (platform/PlatMessage.h).
+const DX_MESSAGE_ERROR: u32 = 0x10;
+/// The verification's file (the C++ unit's `__FILE__`).
+const DX_FILE: &CStr = c"C:\\EEX\\Empire Earth\\Database\\EEDataTextFile.cpp";
+/// The verification's line (the C++ case's `__LINE__`).
+const DX_LINE: c_ulong = 96;
 
 /// The content's reader: a table's text through the current path and folder.
 unsafe extern "C" fn read_text_table(_: *mut c_void, table: *const c_char, sink: *mut EeDataSink) -> bool {
@@ -97,7 +150,7 @@ unsafe extern "C" fn read_text_table(_: *mut c_void, table: *const c_char, sink:
         return false;
     }
     let text = read_whole_file(spec);
-    h(O::DxDelete, spec, &[]);
+    file_delete(spec);
     match text {
         Some(t) => {
             // SAFETY: the sink the content gave this call
@@ -162,9 +215,7 @@ fn dump_content(table: &[u8], data: &[u8]) {
 
 /// A db table that cannot be served: the message box and the verification failure; NULL and kErrorFailed.
 fn failed(message: &[u8], out: *mut P) -> c_long {
-    let c = c_text(message);
-    h(O::DxMessage, 0, &[c"Empire Earth: db text table".as_ptr() as usize as i64, c.as_ptr() as usize as i64]);
-    h(O::DxVerify, 0, &[c.as_ptr() as usize as i64]);
+    stop(c"Empire Earth: db text table", &c_text(message), DX_LINE);
     // SAFETY: the caller's out pointer
     unsafe { *out = 0 };
     DX_FAILED
@@ -249,7 +300,7 @@ pub extern "C" fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char
         m.extend_from_slice(b": the db table is missing");
         return failed(&m, out);
     }
-    h(O::DxDelete, spec, &[]);
+    file_delete(spec);
     set_text_path(path, &directory);
     let table = c_text(&stem);
     let mut data = EeDataBytes::empty();
@@ -266,8 +317,9 @@ pub extern "C" fn ee_gamecpp_db_find_file(path: *mut c_void, name: *const c_char
     // SAFETY: the content is live, the name NUL-terminated
     unsafe { ee_sim::ai::names_db::ee_ai_names_capture(content() as *mut c_void, table.as_ptr()) };
     dump_content(&stem, &data);
-    // SAFETY: the caller's out pointer
-    unsafe { *out = hp(O::DxMemoryFile, 0, &[data.as_ptr() as usize as i64, data.len() as i64]) };
+    // `new FSMemoryFile(a copy of the data, its length, 1000, true)`
+    // SAFETY: the caller's out pointer; the data is live for the copy
+    unsafe { *out = new_memory_file(ee_base::fs::ffi::ee_fs_mem_new_over(data.as_ptr(), data.len(), 1000, true)) as P };
     DX_OK as c_long
 }
 
@@ -288,9 +340,7 @@ pub extern "C" fn ee_gamecpp_db_load_rules(path: *mut c_void) {
     }
     let mut m = b"db\\".to_vec();
     m.extend(take(&mut err));
-    let c = c_text(&m);
-    h(O::DxMessage, 0, &[c"Empire Earth: db rules".as_ptr() as usize as i64, c.as_ptr() as usize as i64]);
-    h(O::DxVerify, 0, &[c.as_ptr() as usize as i64]);
+    stop(c"Empire Earth: db rules", &c_text(&m), DX_LINE);
 }
 
 /// EEDumpRules: EE_DUMP_CONTENT's rules dump (after the db tables are loaded).

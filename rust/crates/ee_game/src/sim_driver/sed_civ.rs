@@ -419,28 +419,24 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
             let spec = user_spec(arg(2));
             let mut line = format!("  file {}", arg(2));
             let mut size: c_ulong = 0;
-            if gc::h(gc::O::DxOpen, spec, &[]) != 0
-                || gc::h(gc::O::DxLength, spec, &[&mut size as *mut c_ulong as i64]) != 0
+            if crate::gamecpp::db_text::file_open_read(spec) != 0
+                || crate::gamecpp::db_text::file_length(spec, &mut size) != 0
             {
                 line += " missing";
             } else {
                 let mut bytes = vec![0u8; size as usize + 1];
                 let mut read: c_ulong = 0;
-                gc::h(
-                    gc::O::DtFileReadRecord,
-                    spec,
-                    &[bytes.as_mut_ptr() as i64, size as i64, &mut read as *mut c_ulong as i64],
-                );
+                crate::gamecpp::db_text::file_read(spec, bytes.as_mut_ptr(), size, &mut read);
                 line += &format!(" {read} {}", hexed(&bytes[..read as usize]));
             }
             crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
-            gc::h(gc::O::DxDelete, spec, &[]);
+            gc::h(gc::O::FxFileSpecDelete, spec, &[]);
             out.push(line);
         }
         "rm" => {
             let spec = user_spec(arg(2));
             gc::h(gc::O::UsgDelete, spec, &[]);
-            gc::h(gc::O::DxDelete, spec, &[]);
+            gc::h(gc::O::FxFileSpecDelete, spec, &[]);
         }
         "put" => {
             let spec = user_spec(arg(2));
@@ -456,7 +452,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                 );
             }
             crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
-            gc::h(gc::O::DxDelete, spec, &[]);
+            gc::h(gc::O::FxFileSpecDelete, spec, &[]);
         }
         "save" => {
             let result = x::hsa(O::CivSave, 0, &[(number(arg(3)) != 0) as i64], &word(arg(2)));

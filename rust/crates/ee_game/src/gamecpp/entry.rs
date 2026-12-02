@@ -123,15 +123,15 @@ pub unsafe extern "C" fn ee_gamecpp_entry_file_checksum(
             checksum = checksum.wrapping_add(time_and_size(file.0));
             continue;
         }
-        if h(O::DxOpen, file.0, &[]) != ENTRY_OK {
+        if super::db_text::file_open_read(file.0) != ENTRY_OK {
             continue;
         }
         let mut length: c_ulong = 0;
-        h(O::DxLength, file.0, &[ptr(&mut length)]);
+        super::db_text::file_length(file.0, &mut length);
         while length > 0 {
             let amount = length.min(ENTRY_CHUNK as c_ulong);
             let mut read: c_ulong = 0;
-            h(O::DtFileReadRecord, file.0, &[pa(buffer.as_mut_ptr() as P), amount as i64, ptr(&mut read)]);
+            super::db_text::file_read(file.0, buffer.as_mut_ptr(), amount, &mut read);
             if read == 0 || read > amount {
                 break;
             }

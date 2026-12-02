@@ -2,8 +2,8 @@
 // db file bytes the loaders read. The compiler is Rust (rust/crates/ee_data, docs/RUST_PLAN.md R2): the C API in
 // rust/ee_rust.h, wrapped here for C++. Portable C++ (no platform or engine headers). The game's own loads are Rust
 // (ee_game gamecpp db_text.rs); the converter's gate wraps the rest of the C API (tools/eedata/cppgate/eedata_gate_text.h).
-// EEDbFindFile (EEDataTextFile.cpp) is the game's seam: it serves a table's text form, compiled, as an in-memory
-// file in place of the .dat.
+// The game's seam, ee_gamecpp_db_find_file (rust/game/gamecpp.h; was EEDataTextFile.cpp's EEDbFindFile), serves a
+// table's text form, compiled, as an in-memory file in place of the .dat.
 #ifndef EE_DATATEXT_H
 #define EE_DATATEXT_H
 
@@ -32,15 +32,5 @@ inline std::string QuoteText(const std::string& inBytes)
 }
 
 }  // namespace EEDataText
-
-class FSPath;
-class FSFileSpec;
-class UString;
-
-// FSPath::FindFile for a db table ("db\dbworld.dat" names the table dbworld): returns the table's text form (the same
-// name with .csv/.yaml) compiled to the table's record stream as a new FSMemoryFile. No binary db file is read (RUST_PLAN
-// D9): a missing text table, a table with no text form or a text that does not compile stops the game with its message.
-long EEDbFindFile(FSPath* inPath, const UString& inName, FSFileSpec*& outFile);
-
 
 #endif

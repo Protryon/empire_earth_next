@@ -594,7 +594,8 @@ pub extern "C" fn ee_gamecpp_calamity_load_classes(m: *mut c_void, file: *mut c_
             // SAFETY: an all-zero record is a valid EeCalamityData (numbers and bools)
             let mut data: EeCalamityData = unsafe { std::mem::zeroed() };
             let size = std::mem::size_of::<EeCalamityData>() as i64;
-            result = h(O::DtFileReadRecord, file, &[ptr(&mut data), size, ptr(&mut read)]) as c_long;
+            result = super::db_text::file_read(file, ptr(&mut data) as usize as *mut u8, size as c_ulong, &mut read)
+                as c_long;
             // the class of the record's kind (none for kinds 1, 2, 5, 6, 11, 12, unknown ones or a negative id)
             let kl =
                 if data.mID >= 0 && cc::ee_calamity_class_target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE {

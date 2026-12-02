@@ -367,8 +367,7 @@ pub fn world_map_rts<'a>() -> &'a mut ee_sim::world::map_fields::EeUnitsRtsMapFi
 
 /// A terrain's record (`EETerrainTable`'s base: its cast, one case).
 pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
-    // SAFETY: the caller's live terrain
-    unsafe { &mut *super::rec(super::O::DtTerrainFields, t) }
+    super::db_media::terrain_fields(t)
 }
 
 /// A goal's head record (a goal object is headed by it).

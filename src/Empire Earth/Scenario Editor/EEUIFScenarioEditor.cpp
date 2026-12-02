@@ -295,9 +295,9 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
         return 0;
     case EE_SCREENS_SELTX_TERRAIN: return H(EETerrainTable::Get((unsigned long)a[0]));
     case EE_SCREENS_SELTX_TERRAIN_NAME_ID: return EETerrainTable::Get((unsigned long)a[0])->mNameID;
-    case EE_SCREENS_SELTX_TERRAIN_LOAD: ee_gamecpp_db_terrain_mesh(R(p), &gWorld.mMap->mTerrainMesh, true);
+    case EE_SCREENS_SELTX_TERRAIN_LOAD: ee_gamecpp_db_terrain_mesh(R(p), gWorld.mMap->mTerrainMesh.GetRust(), true);
         return 0;
-    case EE_SCREENS_SELTX_TERRAIN_UNLOAD: ee_gamecpp_db_terrain_mesh(R(p), &gWorld.mMap->mTerrainMesh, false);
+    case EE_SCREENS_SELTX_TERRAIN_UNLOAD: ee_gamecpp_db_terrain_mesh(R(p), gWorld.mMap->mTerrainMesh.GetRust(), false);
         return 0;
     case EE_SCREENS_SELTX_TERRAIN_CLASSES: return (int64_t)R(p)->GetNumUnitClasses();
     case EE_SCREENS_SELTX_TERRAIN_CLASS: return (int64_t)R(p)->GetUnitClass((unsigned long)a[0]);
@@ -2062,9 +2062,9 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETNX_T_SIZE: return (int32_t)sSetnxTerrains.size();
     case EE_SCREENS_SETNX_T_SORT: std::sort(sSetnxTerrains.begin(), sSetnxTerrains.end(), EESETerrainNameLess()); return 0;
     case EE_SCREENS_SETNX_T_AT: EESEOutSlot(p) = sSetnxTerrains[(size_t)i[0]]; return 0;
-    case EE_SCREENS_SETNX_T_CLASS_COUNT: return (int32_t)SetnxTerrain(p[1])->mUnitClasses.size();
-    case EE_SCREENS_SETNX_T_PREVIEW: *static_cast<GETexture**>(p[2]) = SetnxTerrain(p[1])->mPreviewTexture; return 0;
-    case EE_SCREENS_SETNX_T_CLASS: return (int32_t)SetnxTerrain(p[1])->mUnitClasses[0];
+    case EE_SCREENS_SETNX_T_CLASS_COUNT: return (int32_t)SetnxTerrain(p[1])->GetNumUnitClasses();
+    case EE_SCREENS_SETNX_T_PREVIEW: *static_cast<GETexture**>(p[2]) = (GETexture*)SetnxTerrain(p[1])->mPreviewTexture; return 0;
+    case EE_SCREENS_SETNX_T_CLASS: return (int32_t)SetnxTerrain(p[1])->GetUnitClass(0);
     case EE_SCREENS_SETNX_STRING: gResource->GetString(i[0], sSetnxText); return 0;
     case EE_SCREENS_SETNX_TEXT: EESEOutSlot(p) = (void*)(const char*)sSetnxText; return 0;
     case EE_SCREENS_SETNX_FONT_HEIGHT: return (int32_t)gSeplScreenFont->GetHeight();

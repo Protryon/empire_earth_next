@@ -769,7 +769,7 @@ void GetScreenPoint(const GE3DPoint& inPoint, GE2DPoint& outPoint)
 
 // ------------------------------------------------------------------------- round 10, lane A: this file's C++ (gamecpp ro_units.rs)
 
-int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEDataTextFile.cpp
+int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // Empire Earth.cpp
 static_assert(sizeof(RTSColoredRectangle) == 5 * sizeof(long) + 4 * sizeof(float) && sizeof(RTSMapTileRun) == 4 * sizeof(long), "ro_views.rs ColoredRectangle, grid runs");
 
 #define RU_P64(x) ((int64_t)(intptr_t)(x))
@@ -878,7 +878,7 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::SnBrushHighlightShown: return gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mIsHighlightShown;
     // RFIL
-    default: return EECore10OpB5(inOp, p, a, f);
+    default: return EECore10OpD(inOp, p, a, f);
     }
     return 0;
 }
@@ -1286,8 +1286,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // the volcano's image and model
     case O::FxCreateSurface: return gRasterizer->GetScreen(gScreenIndex)->CreateSurface(*(GESurfaceDescription*)a[0], (GESurface**)a[1]);
     case O::FxFindTexture: return ((FSPath*)ee_ge_texman_path(gTextureManager->mRust))->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
-    case O::FxSurfaceLoadPng: ((GESurface*)p)->Load(*(FSFileSpec*)a[0], kImageFilePNG);
-        break;
+    case O::FxSurfaceLoadPng: return ((GESurface*)p)->Load(*(FSFileSpec*)a[0], kImageFilePNG);
     case O::FxFileSpecDelete: FSDeleteFile((FSFileSpec*)p);
         break;
     case O::FxSurfaceLock: (long)ee_dx7sf_lock(((GESurface*)p)->mDX7);
@@ -1296,7 +1295,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxSurfaceBytesPerRow: return ((GESurface*)p)->GetBytesPerRow();
     case O::FxSurfaceUnlock: (long)ee_dx7sf_unlock(((GESurface*)p)->mDX7);
         break;
-    case O::FxSurfaceDereference: ((GESurface*)p)->Dereference();
+    case O::FxSurfaceDereference: ((UReferenceCounter*)p)->Dereference();   // a surface or a texture (gamecpp db_media.rs)
         break;
     case O::FxCreateVolcanoModel: return P64(gModelManager->CreateModel((unsigned long)a[0], (unsigned long)a[1], 1, 0, 1, 0, "volcano model", 1));
     case O::FxModelReference: ((GEModel*)p)->Reference();

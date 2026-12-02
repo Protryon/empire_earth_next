@@ -1222,12 +1222,10 @@ extern UString gU530B88, gCampaignExtension, gPhysicsThreadName, gGraphicsThread
 extern EEEvent gEvent;
 extern EEToHitTable gToHitTable;
 extern EEAIUnitTargetingTable gAIUnitTargetingTable;
-extern EETerrainTable gTerrainTable;
-extern EETerrainColorTable gTerrainColorTable;
 extern EETerrainTypeTable gTerrainTypeTable;
 
 // The game's globals (gWorld, gPhysics, gUIManager, the subsystem pointers, the save version, ...) are Rust's
-// storage (ee_game gamecpp global_objects.rs and globals.rs; ee/EEGlobalStorage.h). The 38 global objects are
+// storage (ee_game gamecpp global_objects.rs and globals.rs; ee/EEGlobalStorage.h). The 36 global objects are
 // constructed here, where their definitions were, in the order of the original's init chains (0x53e967..0x53f27c),
 // each registering its destructor with atexit as its definition did.
 // chain at 0x53e999 (wrapper)
@@ -1262,10 +1260,8 @@ EE_CONSTRUCT_GLOBAL(EEPathManager, gPathManager, );
 EE_CONSTRUCT_GLOBAL(EEAIContinentManager, gContinentManager, );
 // chain at 0x53ec86 (wrapper)
 EE_CONSTRUCT_GLOBAL(EEWorldTable, gWorldTable, );
-// chain at 0x53ecc6 (wrapper)
-EE_CONSTRUCT_GLOBAL(EETerrainTable, gTerrainTable, );
-// chain at 0x53ecf0 (wrapper)
-EE_CONSTRUCT_GLOBAL(EETerrainColorTable, gTerrainColorTable, );
+// (chains at 0x53ecc6, 0x53ecf0: gTerrainTable and gTerrainColorTable, objects nothing read; gone, game core round 27:
+// their classes are views of Rust allocations)
 // chain at 0x53ed1b (wrapper)
 EE_CONSTRUCT_GLOBAL(EETerrainTypeTable, gTerrainTypeTable, );
 // chain at 0x53ed71 (wrapper)
@@ -1379,6 +1375,14 @@ extern std::vector<GETexture*> gU4E8EF0; // defined in EERenderObject.cpp
 #include "ee/EEPhysicsModel.h"
 #include "ee/EEArtificialIntelligence.h"
 #include "ee/EECheatCodes.h"
+#include "EEDataTextSpecs.h"
+
+// The generated specs against the record structs the loaders read (the rest are checked by eedata.py check (c)
+// against their sources' static_asserts; were EEDataTextFile.cpp's)
+static_assert(sizeof(EEWorldTableEntry) == kEEDTSize_EEWorldTableEntry, "dbworld record layout");
+static_assert(sizeof(EECPBehavior) == kEEDTSize_EECPBehavior, "dbcpbehavior record layout");
+static_assert(sizeof(EeTechTreeRecord) == kEEDTSize_EETechTreeRecord, "dbtechtree record layout");
+static_assert(sizeof(EEUnitClassRecord) == kEEDTSize_EEUnitClassRecord, "dbobjects record layout");
 
 
 

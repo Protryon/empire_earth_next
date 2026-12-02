@@ -1,5 +1,5 @@
 //! The database's tables of C++ objects (were the `static std::vector<T*>` members of EETerrainTable.cpp's classes:
-//! `EETerrainTable::sTable`, `sCliffTable`, `EEAnimal::sTable`, `EETerrainColorTable::sTable`): Rust owns each
+//! `EETerrainTable::sTable`, `sCliffTable`, `EEAnimal::sTable`, `EETerrainColorTable::sTable`, and `EEButtonObject::sTable`): Rust owns each
 //! array; C++ reads `mData[i]` and `mSize` through the record (ee/EEDatabaseTables.h, ee/EEAnimal.h,
 //! ee/EETerrainColorTable.h declare the statics `extern "C"`), the loaders (ee_game gamecpp db_media.rs) fill them.
 #![allow(non_upper_case_globals, non_snake_case)]
@@ -85,6 +85,9 @@ pub static mut ee_db_animals: EeDbPtrTable = EeDbPtrTable::new();
 /// `EETerrainColorTable::sTable` (the colour palette's entries).
 #[no_mangle]
 pub static mut ee_db_terrain_colors: EeDbPtrTable = EeDbPtrTable::new();
+/// `EEButtonObject::sTable` (db\dbbuttons.dat's button images by index).
+#[no_mangle]
+pub static mut ee_db_buttons: EeDbPtrTable = EeDbPtrTable::new();
 
 /// The terrains' table (the loading thread fills it; the others read it after the load).
 pub fn terrains() -> &'static mut EeDbPtrTable {
@@ -108,6 +111,12 @@ pub fn animals() -> &'static mut EeDbPtrTable {
 pub fn terrain_colors() -> &'static mut EeDbPtrTable {
     // SAFETY: as `terrains`
     unsafe { &mut *addr_of_mut!(ee_db_terrain_colors) }
+}
+
+/// The button images' table.
+pub fn buttons() -> &'static mut EeDbPtrTable {
+    // SAFETY: as `terrains`
+    unsafe { &mut *addr_of_mut!(ee_db_buttons) }
 }
 
 #[cfg(test)]

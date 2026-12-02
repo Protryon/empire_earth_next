@@ -214,8 +214,8 @@ pub extern "C" fn ee_gamecpp_ps_trim_auto_saves(
     max: c_ulong,
 ) -> c_long {
     let files = owned(O::EntrySpecVecNew, O::PsSpecsDelete);
-    let file = owned(O::FileSpecNew, O::DxDelete);
-    let dir = owned(O::FileSpecNew, O::DxDelete);
+    let file = owned(O::FileSpecNew, O::FxFileSpecDelete);
+    let dir = owned(O::FileSpecNew, O::FxFileSpecDelete);
     h(O::PsSpecSetDirectory, dir.0, &[directory as i64]);
     let mut r = h(O::EntrySpecFirstFile, dir.0, &[pattern as i64, pa(file.0)]);
     while r == PF_OK {
@@ -367,7 +367,7 @@ pub extern "C" fn ee_gamecpp_ps_load_from_directory(
     directory: *const c_void,
     resume: bool,
 ) -> c_long {
-    let file = owned(O::FileSpecNew, O::DxDelete);
+    let file = owned(O::FileSpecNew, O::FxFileSpecDelete);
     let mut r = open_save_file(file.0, true, name as P, directory as P);
     if r != PF_OK {
         return r as c_long;
@@ -394,7 +394,7 @@ pub extern "C" fn ee_gamecpp_ps_save_game(
     quiet: bool,
     directory: *const c_void,
 ) -> c_long {
-    let file = owned(O::FileSpecNew, O::DxDelete);
+    let file = owned(O::FileSpecNew, O::FxFileSpecDelete);
     // the original reads the physics CT count into a local it never uses (0x14d080)
     h(O::CommCTsProcessed, 0, &[]);
     let mut r = open_save_file(file.0, false, name as P, directory as P);
@@ -983,7 +983,7 @@ pub extern "C" fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long
             }
             ee_base::ustring::ee_ustring_set_legacy_text_load(false);
         }
-        h(O::DxDelete, found, &[]);
+        h(O::FxFileSpecDelete, found, &[]);
     }
     r as c_long
 }
