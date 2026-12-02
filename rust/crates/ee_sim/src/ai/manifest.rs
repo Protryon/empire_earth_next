@@ -236,7 +236,7 @@ mod tests {
         let m = read_all("{\"ais\": [}");
         assert_eq!(
             m.log[0],
-            b"Data\\ai\\ais.json: line 1: unexpected character: no AIs read (only classic and random)"
+            b"Data\\ai\\ais.json: expected value at line 1 column 10: no AIs read (only classic and random)"
         );
     }
 

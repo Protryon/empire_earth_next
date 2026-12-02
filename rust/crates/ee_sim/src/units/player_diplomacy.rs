@@ -81,7 +81,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     fn enemy_sight_powers(&mut self) -> u32 {
         // SAFETY: the record's wonder state (a read)
-        unsafe { (*(*self.fields).mWonderState).powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT as _).count() as u32 }
+        unsafe { (*(*self.fields).mWonderState).powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT as i32).count() as u32 }
     }
 
     /// `EEPlayer::SetDiplomaticStance(other, stance, map)`.

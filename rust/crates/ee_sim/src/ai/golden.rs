@@ -12,6 +12,10 @@
 //! - `man`: 427 manifest documents (`golden_manifest_cases.txt`, hex): the log lines (the C++ summary line included,
 //!   900 bytes at most) and the entries; `choice`/`seat`: choices by name, EE_AI_ENGINE's lists and a hash of 15,000
 //!   resolves per manifest.
+//!
+//! The `man` lines are no longer the C++'s: the manifest is read by serde_json since the modernization's A4
+//! (2026-12-01), which words its errors differently ("expected value at line 1 column 10"), refuses what is not JSON
+//! (`01`, `5.`, bytes that are not UTF-8, lone surrogate escapes) and nests up to 128 deep (the C++ 32).
 
 use std::collections::{BTreeMap, BTreeSet};
 

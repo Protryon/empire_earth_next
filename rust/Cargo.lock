@@ -464,6 +464,8 @@ dependencies = [
  "ee_data",
  "libc",
  "mlua-sys",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
