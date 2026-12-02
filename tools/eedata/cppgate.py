@@ -58,12 +58,19 @@ def build(out, rust_lib):
             sys.exit(f'{src.name}: {r.stdout}{r.stderr}')
         objs.append(str(obj))
     exe = out / 'eedata_gate.exe'
-    system = ['advapi32.lib', 'ws2_32.lib', 'userenv.lib', 'ntdll.lib', 'bcrypt.lib', 'synchronization.lib']
-    # ee_data reads YAML through ee_base (ee_base::yaml), whose library also holds the game's platform layer: its
-    # calls into SDL and the game's C++ are never made here and stay unresolved, as in the crates' own test programs
-    r = subprocess.run([str(LLD_LINK), '/nologo', '/subsystem:console', '/machine:x64', '/force:unresolved',
-                        f'/out:{exe}', *objs,
-                        str(rust_lib), *system, *lib_paths(), *RUNTIME_LIBS], capture_output=True, text=True)
+    # ee_data reads YAML through ee_base (ee_base::yaml): the objects of ee_base it pulls in also hold parts of the
+    # platform layer, so the link takes what the game's takes for them (tools/build.py static_libs): SDL3, static,
+    # and the system libraries it and the platform layer import
+    from ee import sdl3_dir
+    sdl3 = sdl3_dir() / 'lib' / 'SDL3-static.lib'
+    if not sdl3.exists():
+        sys.exit(f'{sdl3} is missing: build the game once (python -I build.py) or python -I tools/xbuild.py sdl3')
+    system = ['advapi32.lib', 'ws2_32.lib', 'userenv.lib', 'ntdll.lib', 'bcrypt.lib', 'synchronization.lib',
+              'user32.lib', 'gdi32.lib', 'ole32.lib', 'oleaut32.lib', 'winmm.lib', 'imm32.lib', 'setupapi.lib',
+              'version.lib', 'cfgmgr32.lib', 'iphlpapi.lib', 'shell32.lib', 'uuid.lib']
+    r = subprocess.run([str(LLD_LINK), '/nologo', '/subsystem:console', '/machine:x64', f'/out:{exe}', *objs,
+                        str(rust_lib), str(sdl3), *system, *lib_paths(), *RUNTIME_LIBS],
+                       capture_output=True, text=True)
     if r.returncode:
         sys.exit(f'link: {r.stdout}{r.stderr}')
     return exe
