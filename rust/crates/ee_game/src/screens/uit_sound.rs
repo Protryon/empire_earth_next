@@ -13,8 +13,8 @@ use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct;
 
-use crate::gamecpp::globals::get;
 use crate::gamecpp::gameops_direct::sound_object_get;
+use crate::gamecpp::globals::get;
 
 fn manager() -> *const EeSoundManager {
     get!(gSoundManager) as *const EeSoundManager
