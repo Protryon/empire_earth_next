@@ -216,6 +216,8 @@ CHECKS = [
          rust=[(RS / "ee_won_lobby" / "src" / "modelobj.rs", "eegame_op"),
                # the cases on Rust objects (WON lobby/net 43)
                (RS / "ee_won_lobby" / "src" / "eegame.rs", "game_rust_op"),
+               # the game room message's buffer and send, the same-team box (R6 WON round 53)
+               (RS / "ee_won_lobby" / "src" / "eegame.rs", "real_game_op"),
                # the network entry points over the game's NetHost (R6 WON lobby and network round 41)
                (RS / "ee_won_lobby" / "src" / "eegame.rs", "op"),
                # the transfer's file name on its Rust record (R6 WON lobby and network round 41)

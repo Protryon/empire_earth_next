@@ -372,6 +372,38 @@ pub mod game {
         Some(c.call(ee_won_gui::comboobj::EeWonComboCall::AddString, &text as *const isize as isize, -1, 0))
     }
 
+    /// `LobbyMessageBox(title, text)` of two `GUIString`s' addresses (nothing without the lobby).
+    pub fn message_box(title: isize, text: isize) {
+        crate::lobbyprv::dlg_call(crate::dlglogic::EeWonDlgLogicCall::ShowError, title, text, 0);
+    }
+
+    /// `EE_LOBBY_STRING(name)`: the EE lobby string's `GUIString` address.
+    pub fn ee_string(name: &std::ffi::CStr) -> isize {
+        // SAFETY: a NUL-ended name of the table
+        unsafe { crate::eeresource::ee_won_eeresource_named(name.as_ptr()) as isize }
+    }
+
+    /// `LOBBY_STRING(row)`: the lobby resource row's `GUIString` address.
+    pub fn lobby_string(row: crate::resource::EeWonLobbyRes) -> isize {
+        crate::resource::string_slot(row as usize)
+    }
+
+    /// `LobbyFormatString(format, EELobbyStr(data))` (`format` a `GUIString`'s address), one reference.
+    pub fn format_held(format: isize, data: isize) -> isize {
+        let arg = if data == 0 { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize } else { data };
+        // SAFETY: a live GUIString and a GUIString view of a live text
+        let t = unsafe {
+            ee_won_gui::localize::ee_won_gui_localize(
+                format as *const std::ffi::c_void,
+                &arg as *const isize as *const std::ffi::c_void,
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        crate::lobbytext::held(t)
+    }
+
     /// One reference fewer on a text.
     pub fn release(text: isize) {
         crate::lobbytext::release(text);

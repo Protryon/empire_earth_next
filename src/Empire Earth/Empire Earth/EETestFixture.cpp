@@ -64,6 +64,7 @@
 #include "ee/EEScreenEvent.h"
 #include <algorithm>
 #include "rust/game/fixture.h"
+#include "rust/game/won_glue.h" // the lobby's open and shown state
 #include "rust/won_lobby/lobbyprv.h"
 #include "ee/EECombatGoals.h"
 #include "rust/sim/units.h"
@@ -107,7 +108,6 @@
 #include "rust/sim/app.h"
 #include "rust/sim/scenario.h"
 
-bool EEIsLobbyOpen();                        // EELobbyInterface.cpp: the external (WON) lobby is open
 
 // (the WON lobby (TEST ONLY): its walk, commands and snapshot are the Rust fixture's (lobby.rs), run on the lobby's
 // own message loop by a UserEvent: ee_fixture_lobby_work)
@@ -234,7 +234,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxCalamityEnumAt: return (unsigned long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->mClass->mClassEnum;
     case EeFixtureOp::FxCalamityTimeAlive: return (long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->GetTimeAlive();
     // ---- the WON lobby's walk (lobby.rs)
-    case EeFixtureOp::FxLobbyOpen: return EEIsLobbyOpen() ? 1 : 0;
+    case EeFixtureOp::FxLobbyOpen: return ee_app_won_lobby_state(0) ? 1 : 0;
     case EeFixtureOp::FxLobbyManager: return Handle(WONAPI::GetLobbyWindow());
     case EeFixtureOp::FxLobbyRootWindow: return Handle(WONAPI::LobbyGetRootWindow());
     case EeFixtureOp::FxLobbyPostWork: As<WONAPI::WindowManager>(c->h)->PostEvent(WONAPI::NewUserEvent(ee_fixture_lobby_work, 0));
@@ -271,7 +271,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxListItemPos: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::GetItemPos, (intptr_t)As<void>(c->h2));
     case EeFixtureOp::FxListSetSel: WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SetSelItemAt, (int)i[0], true);
         return 0;
-    case EeFixtureOp::FxLobbyShown: return EELobbyIsShown() ? 1 : 0;
+    case EeFixtureOp::FxLobbyShown: return ee_app_won_lobby_state(1) ? 1 : 0;
     case EeFixtureOp::FxLobbyScreenType: return WONAPI::LobbyGetGameScreenType();
     case EeFixtureOp::FxLobbyOnLan: return WONAPI::LobbyOnLanScreen() ? 1 : 0;
     case EeFixtureOp::FxLobbyOnLogin: return WONAPI::LobbyOnLoginScreen() ? 1 : 0;

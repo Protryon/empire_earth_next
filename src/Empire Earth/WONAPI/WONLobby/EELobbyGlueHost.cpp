@@ -1,96 +1,46 @@
-// The Empire Earth lobby's glue (R6 WONLobby round 6). The colour button and its chooser (EELobbyColorButton.cpp)
-// are Rust objects (rust/crates/ee_won_lobby/src/eecolor.rs), as are the glue's decisions (eeglue.rs: the original
-// EELobbyInit.cpp and EELobbyMisc.cpp, and EELobbyInterface.cpp's options, players, adapter, run loop and return
-// from a game). This unit is the classes the lobby's factories make (their virtuals forward), one function per entry
-// point the game and the lobby call, the two hosts (each op the original's statements on a game object, a lobby
-// object, a string or a global, with no decision), and what the game owns: the lobby's window and its frames for the
-// renderer (EELobbyOpen, Show, Hide, Close), the game's network objects (EELobbyHostGame, EELobbyJoinGame,
-// EELobbyStartHostedGame), Sierra Update and the lobby lock.
-// port: the lobby no longer has windows of its own. Its windows are rectangles of one lobby surface
-// (ee/wonapi/WONLobbyPlatform.h) the size of the back buffer; the graphics thread shows its frames in the game's
-// window while the lobby is shown (RTSGraphics::RenderLobby), on every system.
+// The Empire Earth lobby's glue (EELobbyInit.cpp, EELobbyMisc.cpp, EELobbyInterface.cpp, EELobbyGameHost.cpp): its
+// decisions and the game's entry points are Rust (ee_won_lobby eeglue.rs, eewindow.rs, eegamefn.rs, eegame.rs; ee_game
+// won_glue.rs, which answers the hosts' ops on the game's Rust objects first). This unit is the hosts' cases on the
+// C++ objects left (the lobby's window manager, resources, factories, dialogs, game server and events), each op the
+// original's statements with no decision.
 #include <windows.h>
-#include <stdio.h>
+#include <stdlib.h>
 #include <string>
-#include <vector>
 #include <list>
-
 #include "lle/LowLevelEngine.h"
-#include "GEWindow.h"
-#include "lle/FSFileSpec.h"
-#include "lle/UResourceFile.h"
-#include "lle/TSCriticalSection.h"
-#include "lle/TSScheduler.h"
-#include "lle/UIControl.h"
-#include "lle/UIEvent.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 #include "lle/NEMessage.h"
 #include "lle/NEProtocol.h"
 #include "lle/NESynchronousCommunications.h"
 #include "lle/NESynchronousServer.h"
-#include "lle/NESynchronousClient.h"
-
-#include "ee/EmpireEarth.h"
 #include "ee/EECommunications.h"
 #include "ee/EEGameOptions.h"
-#include "ee/EEWorld.h"
 #include "ee/EEGamePreferences.h"
 #include "ee/EEPSaveGameHeader.h"
-#include "ee/EESaveGameFiles.h"
-#include "ee/EEClient.h"
 #include "ee/EEServer.h"
 #include "ee/EEWonNet.h"
-#include "ee/EEUIManager.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEAction.h"
 #include "ee/EEMessage.h"
-#include "ee/EEStringIDs.h"
-#include "ee/wonapi/WONLobbyPersistence.h"
 #include "ee/wonapi/WONLobbyResource.h"
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyPlatform.h"
-#include "platform/PlatWindow.h"
 #include "ee/wonapi/EELobbyGameCode.h"
-#include "ee/wonapi/WONLobbyRoomServer.h"
 #include "ee/wonapi/WONLobbyModel.h"
-#include "ee/wonapi/WONLobbyCore.h"
 #include "ee/wonapi/WONLobbyConfig.h" // gLobbyData (SetProductName)
-#include "platform/PlatFile.h"
+#include "ee/wonapi/WONLobbyGuard.h"
 #include "rust/won_lobby/eecolor.h"
 #include "rust/won_lobby/eeglue.h"
-#include "rust/won_lobby/lobbyprv.h"
 #include "rust/game/won_glue.h"
 #include "rust/won_lobby/eesound.h"
-#include <stdlib.h>
 #include "rust/won_lobby/eeresource.h"
-#include "rust/won_gui/listenobj.h" // the color button's listener
-#include "ee/wonapi/WONLobbyGuard.h"
 
 using namespace WONAPI;
-
-extern char gEmptyString[];                 // 0x8e5b98 (pooled ""; as EEWonNet.cpp declares it)
 
 typedef EeWonEeGlueCall GL;
 static intptr_t Glue(GL inCall, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) { return ee_won_eeglue_call(inCall, a, b, c); }
 
-// ---- EELobbyResource.cpp until R6 WON GUI round 41 (the EE lobby's text resources)
-// C:\EEX\Empire Earth\WONAPI\WONLobby\GameCode\EmpireEarth\EELobbyResource.cpp (file name inferred: no __FILE__;
-// it sorts after EELobbyPlayerOptionsCtrl.cpp and before the sound classes). The game lobby's text resources, in the
-// shape of WONAPI's generated resource units: 73 GUIString globals (init chains 0x69a43d..0x69b1ed, definition order
-// = table order), the loader registration, the section loader and the reset: 0x69a43d..0x69ce06 (the
-// GUIString::operator= COMDAT closes it). Every name here is a provisional name. R6 WONLobby round 5: each string's
-// section and key are ee_won's eeresource.rs rows (in this table's order); the loader and the reset run over them.
-// R6 WONLobby round 6: the 73 globals are one array of the rows' strings (row i the original's table entry i); the
-// lobby's code names a string by its global's name through its row (EE_LOBBY_STRING, EELobbyGameCode.h). Their init
-// chains (0x69a43d..0x69b1ed: four SYNTHETIC functions each) went with them. R6 WON GUI round 40: the strings and
-// the reset are eeresource.rs's (the getters inline in EELobbyGameCode.h).
-
-// 0x8d0ec8: the strings by id (EELobbyResource_GetString), the original's 73 globals in their order
-static const size_t kEELobbyStringCount = 73;
-
-// the loader's and the reset's statements (R6 WON round 34: their loops are ee_won's eeresource.rs; a read that
-// throws is kept and the loader rethrows it, never through a Rust frame)
+// ---- the EE lobby's text resources (EELobbyResource.cpp; its 73 strings are eeresource.rs's rows): the loader's
+// statements (a read that throws is kept and the loader rethrows it, never through a Rust frame)
 static intptr_t EELobbyResourceHost(EeWonEeResOp inOp, void* inTable, intptr_t a, intptr_t b, intptr_t c)
 {
     switch (inOp) {
@@ -99,260 +49,85 @@ static intptr_t EELobbyResourceHost(EeWonEeResOp inOp, void* inTable, intptr_t a
     }
     return 0;
 }
+static void EELobbyResource_Load(ResourceConfigTable* inTable) { WonRethrow(ee_won_eeresource_load(inTable, 73, EELobbyResourceHost)); }
 
-// Loads the game options, player options, connect, file dialog, game status and lobby texts from resources (ee_won's
-// rows in order: a section is looked up where it changes, as the original's statements did)
-static void EELobbyResource_Load(ResourceConfigTable* inTable)
-{
-    WonRethrow(ee_won_eeresource_load(inTable, kEELobbyStringCount, EELobbyResourceHost));
-}
-
-// ---- the colour button and chooser (EELobbyColorButton.cpp's classes; Rust-made since R6 WON round 52): their host
-
-typedef EeWonEeColorCall CC;
-static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d, intptr_t e,
-                          intptr_t f);
-
-// a new colour button (made by the resource table)
-static Component* NewColorButton() { return static_cast<Component*>(ee_won_eecolor_make(EeWonEeColorKind::Button, ColorHost)); }
-
-static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d, intptr_t e,
-                          intptr_t f)
+// ---- the colour button and chooser (Rust-made, eecolor.rs): their host
+static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, intptr_t, intptr_t, intptr_t, intptr_t)
 {
     typedef EeWonEeColorOp Op;
     Component* aComp = reinterpret_cast<Component*>(a);
     switch (inOp) {
     case Op::ChooserRust: return (intptr_t)ee_won_eecolor_of(aComp, EeWonEeColorKind::Chooser);
     case Op::ClosePopup: aComp->GetRoot()->ClosePopup(reinterpret_cast<Component*>(b)); return 0;
-    // the statements of ChooserNew and OpenPopup (eecolor.rs composes them, R6 WON round 35)
     case Op::ChooserAlloc: return (intptr_t)ee_won_eecolor_make(EeWonEeColorKind::Chooser, ColorHost);
-    case Op::PopupNew: return (intptr_t) new PopupParams(reinterpret_cast<Component*>(b), 0x23e7, aComp, (int)c, (int)d);
-    case Op::PopupAvoidHeight: reinterpret_cast<PopupParams*>(b)->mAvoidRect.height = (int)c; return 0;
-    case Op::PopupAvoidY: reinterpret_cast<PopupParams*>(b)->mAvoidRect.y = (int)c; return 0;
-    case Op::PopupInput: reinterpret_cast<PopupParams*>(b)->mInputComponent = aComp; return 0;
     case Op::PopupOpen: aComp->GetRoot()->OpenPopup(*reinterpret_cast<PopupParams*>(b)); return 0;
-    case Op::PopupFree: delete reinterpret_cast<PopupParams*>(b); return 0;
     }
     return 0;
 }
+static Component* NewColorButton() { return static_cast<Component*>(ee_won_eecolor_make(EeWonEeColorKind::Button, ColorHost)); }
 
-// ---- the classes the lobby's factories make
+// ---- the glue's host (eeglue.rs's ops on the game's and the lobby's C++ objects; ee_game won_glue.rs answers the
+// rest first)
 
-// (the lobby's sounds' host, EELobbySound.cpp's ops, is ee_game won_glue.rs's sound_host: R6 WON lobby and
-// network round 45)
-
-// Creates the lobby config with the EEFileTransferPort key (default 8889)
-
-// the game form's open event once a game is done (vtable 0x84c6e8; ??_G ICF-folded 0x5e60e7)
-class EELobbyGameDoneEvent : public UIEvent {
-public:
-    EELobbyGameDoneEvent() : mCount(0) {}
-    virtual ~EELobbyGameDoneEvent() {}
-    virtual long ProcessEvent(UIForm* inForm, UIEntity*) { Glue(GL::GameDone, (intptr_t)inForm, (intptr_t)&this->mCount); return keseOK; }
-    int32_t mCount;                         // +0x0c
-};
-
-// the game's actions the lobby posts to the user interface: one function to call (vtable 0x84c6c4)
+// the game's actions the lobby posts to the user interface: one function to call (vtable 0x84c6c4; the queue's Rust
+// calls it, actions_ffi.rs LobbyAction)
 class EEALobbyAction : public EEAction {
 public:
     EEALobbyAction(void (*inFunc)()) : mFunc(inFunc) { this->mClass = kEEActionLobbyCall; }
-    // (+0x04 0x2972c3 called mFunc: the queue's Rust does, actions_ffi.rs LobbyAction)
     void (*mFunc)();                        // +0x0c
 };
 static_assert(offsetof(EEALobbyAction, mFunc) == sizeof(EEAction), "screens actions_ffi.rs LobbyAction");
-
-// port: EEUserInterface::ProcessActions holds the UI manager's copy lock and the world's write lock around every
-// action, and the lobby runs inside one; the graphics thread presents the lobby (RTSGraphics::RenderLobby), so the run
-// loop releases them while the lobby runs and takes them back, in ProcessActions' order, before the action returns
-// (the locks are gluesplit.rs's LocksRelease and LocksRetake, one op per lock: R6 WON round 32)
 
 static LobbyPlayer* EELobbyNewPlayer() { return new LobbyPlayer(EeWonModelKind::EePlayer); }
 template <EeWonLobbyCtlKind K> static Component* EELobbyNewCtrl() { return LobbyNewCtrl(K); } // a control kind's
 static void EELobbyGetComponents(ComponentConfig* inConfig) { Glue(GL::GetComponents, (intptr_t)inConfig); }
 static void EELobbySendConnectStatus(int inConnected) { Glue(GL::SendConnectStatus, inConnected); }
 
-// (the lobby's texts, eeglue.rs's EeWonEeGlueText, are gluesplit.rs's but a map type's name: R6 WON GUI round 40)
-
-// a saved game's options (EELobbySavedGame, a Rust object since R6 WON round 52: ee_game won_glue.rs reads them in its
-// header)
+// a saved game's options (won_glue.rs reads them in its header)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static_assert(offsetof(EEPSaveGameHeader, mGameOptions) == (sizeof(EeGameSaveHeaderFields) + 7) / 8 * 8, "won_glue.rs SAVE_HEADER_OPTIONS_AT");
 #pragma clang diagnostic pop
 
-static EEGameOptionsPlayer sEELobbyPlayer;
-// the locals of the cases gluesplit.rs composes (R6 WON round 32)
+static EEGameOptionsPlayer sEELobbyPlayer; // the game player being made (EELobbyFillPlayers' local)
+static EEGameOptionsPlayer sEELobbyHostMe; // the host's player
+static UWideString sEELocalAddress; // the local address handed out
 static ResourceConfigTablePtr sEELobbyResources;
+static SmartPtr<PlatWindowManager> gEELobbyRootWindow; // the lobby's window manager (eewindow.rs)
 static intptr_t FindHeldDialog(ComponentConfig* inConfig, EeWonLobbyDlgKind inKind, const char* inName, int inLine)
 {
     SmartPtr<Component> aPtr;
     SafeGetDialog(inConfig, aPtr, inKind, inName, "EELobbyInit.cpp", inLine);
     if (aPtr.get() != NULL) aPtr->AddRef();
     return (intptr_t)aPtr.get();
-}  // the game player being made (EELobbyFillPlayers' local)
-
-// the lobby's window and WONAPI core (the game's; eewindow.rs's functions over them, the renderer under the lock)
-SmartPtr<PlatWindowManager> gEELobbyRootWindow;
-static WONAPICoreEx* gEELobbyWindowManager;
-// port: the lobby's screens are laid out for 1024x768 (the original switched the display mode); its surface keeps
-// that size and RTSGraphics::RenderLobby shows it letterboxed in the window
-static const int kEELobbySurfaceWidth = 1024;
-static const int kEELobbySurfaceHeight = 768;
-// the network game functions' locals (eegamefn.rs): the host's player, the local address handed out (the join's strings
-// and request and the start's player copy are ee_game won_glue.rs's)
-static EEGameOptionsPlayer sEELobbyHostMe;
-static UWideString sEELocalAddress;
-void EELobbyInit();
-
-// ---- what the game owns (EELobbyMisc.cpp's and EELobbyInterface.cpp's)
-
-static CriticalSection gEELobbyCriticalSection;
-
-// Enters the lobby's critical section (shared with the renderer)
-void EELobbyLock() { gEELobbyCriticalSection.Enter(); }
-// Leaves the lobby's critical section
-void EELobbyUnlock() { gEELobbyCriticalSection.Leave(); }
-
-
-// Returns the saved games directory (data\Saved Games)
-// port: one text made once (the original's function-local static was emptied and appended to on every call)
-static const GUIString sEELobbySavedGames("data\\Saved Games\\");
-const GUIString& EELobbyFn2988E9() { return sEELobbySavedGames; }
-
-// Returns whether the game is multiplayer when the flag is set, true otherwise
-bool EEIsMultiplayerGame(bool inFlag) { return inFlag ? gWorld.mLobbyOptions.mIsMultiplayer : true; }
-
-// (EELobbyGetVersion's two statements are the game host's VersionTextNew and VersionChecksum, below: eesplit.rs,
-// R6 WON round 35)
-
-// Returns the lobby game's host address in a multiplayer lobby game, else the protocol's local address
-UWideString& EEGetLocalAddress(NEProtocol* inProtocol, unsigned long inAdapter)
-{
-    return *reinterpret_cast<UWideString*>(Glue(GL::LocalAddress, (intptr_t)inProtocol, (intptr_t)inAdapter));
 }
-
-// Hosts the lobby game: replaces the connection with a new game server and, once the game is published, sends the
-// host's own connection request; returns whether it was published
-
-// port: the game window's events the lobby passes on while it owns the event loop (close, quit, size, focus,
-// exposure, the keys of its main window): handled as the game window's own (EEUserInterface::HandleEvent)
+// port: the game window's events the lobby passes on while it owns the event loop: the game window's own
 static void EELobbyForwardEvent(const PlatInputEvent& inEvent) { EEUserInterface::HandleEvent(inEvent); }
 
-// Opens the external lobby: WONAPI core, window manager, the lobby window and the lobby screen in it; then shows it
-// and runs it until it is left
-// port: the window manager and window are the platform backend's (WONLobbyPlatform.h): the lobby window fills the
-// lobby surface (the back buffer's size), so the original's title, icon and owner window are gone
-void EELobbyOpen() { Glue(GL::Open); }
-
-// port: the lobby's frame for RTSGraphics::RenderLobby (EEGraphics.h). The caller holds EELobbyLock, under which
-// EELobbyShow and EELobbyHide change gEELobbyShown (and EELobbyClose hides before it lets the manager go), so the
-// manager outlives every locked frame.
-bool EELobbyLockFrame(const uint32_t*& outPixels, int& outWidth, int& outHeight, int& outPitch, int& outLogicalWidth,
-                      int& outLogicalHeight, uint32_t& outSerial)
-{
-    if (!ee_app_won_lobby_state(1) || gEELobbyRootWindow.get() == NULL)
-        return false;
-    return gEELobbyRootWindow->LockFrame(outPixels, outWidth, outHeight, outPitch, outLogicalWidth, outLogicalHeight,
-                                         outSerial);
-}
-
-// port: RenderLobby's pixel scale (the lobby at the window's pixels; the caller holds EELobbyLock)
-void EELobbySetPresentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight)
-{
-    if (ee_app_won_lobby_state(1) && gEELobbyRootWindow.get() != NULL) {
-        gEELobbyRootWindow->SetPresentRect(inLeft, inTop, inWidth, inHeight);
-        gEELobbyRootWindow->SetPixelScale(inScale);
-    }
-}
-
-void EELobbyGetSurfaceSize(int& outWidth, int& outHeight)
-{
-    outWidth = kEELobbySurfaceWidth;
-    outHeight = kEELobbySurfaceHeight;
-}
-
-void EELobbyUnlockFrame()
-{
-    if (gEELobbyRootWindow.get() != NULL)
-        gEELobbyRootWindow->UnlockFrame();
-}
-
-// (EELobbyShow, EELobbyHide, EELobbyStartHostedGame, EELobbyJoinGame, EELobbyRunSierraUpdate, EELobbyShowGameScreen,
-// EELobbyReturnFromGame, EELobbyPostReturnFromGame and EELobbyClose, called only by the glue, are its calls: ee_game
-// won_glue.rs host, R6 WON lobby and network round 45; the open and shown flags are its state)
-bool EEIsLobbyOpen() { return ee_app_won_lobby_state(0); }
-bool EELobbyIsShown() { return ee_app_won_lobby_state(1); }
-void EESetQuitFlag() { Glue(GL::SetQuitFlag); }
-
-// Asks the user interface thread to open the external lobby
-void EEStartExternalLobby() { Glue(GL::PostAction, (intptr_t)EELobbyOpen); }
-
-static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d, intptr_t e, intptr_t)
+static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t, intptr_t, intptr_t, intptr_t)
 {
     typedef EeWonEeGlueOp Op;
     switch (inOp) {
-    // the column's handlers are srvlistctl.rs's calls into this glue (LobbyNetCtrlHost.cpp's EeColumn)
-    // the SDK's LobbySetProductName (WONLobby::InitAuth when the lobby is running)
     case Op::SetProductName: if (gLobbyData.get() != NULL) gLobbyData->InitAuth(L"EEAOC", NULL); return 0;
     case Op::LobbyWindow: return (intptr_t)GetLobbyWindow();
-    case Op::PostSendConnectStatus:
-        reinterpret_cast<WindowManager*>(a)->PostEvent(NewUserEvent(EELobbySendConnectStatus, (int)b), true);
-        return 0;
-    case Op::BoxReadError:
-        LobbyMessageBox(EE_LOBBY_STRING(gEELobbyInterface_LoadGameError), EE_LOBBY_STRING(gEELobbyInterface_ErrorReadingFile));
-        return 0;
-    case Op::BoxNotInGame: LobbyMessageBox(EE_LOBBY_STRING(gEELobbyInterface_LoadGameError), LobbyFormatString(EE_LOBBY_STRING(gEELobbyInterface_PlayerNotInGame), EELobbyStr(a)));
-        return 0;
-    // the statements of the lobby window's functions (R6 WONLobby round 29: eewindow.rs)
-    case Op::CoreNew: gEELobbyWindowManager = new WONAPICoreEx;
-        return 0;
-    case Op::CoreSetPumpThread: gEELobbyWindowManager->SetDoPumpThread(true);
-        return 0;
-    case Op::CoreStartup: gEELobbyWindowManager->Startup();
-        return 0;
+    case Op::PostSendConnectStatus: reinterpret_cast<WindowManager*>(a)->PostEvent(NewUserEvent(EELobbySendConnectStatus, (int)b), true); return 0;
+    case Op::CoreNew: return (intptr_t)WonCore(); // (won_glue.rs makes the core on it)
     case Op::RootNew: gEELobbyRootWindow = new PlatWindowManager;
-        return 0;
-    case Op::RootNoPopupWindows: gEELobbyRootWindow->SetPopupsInOwnWindow(false);
-        return 0;
-    case Op::RootAddJpg: JPGDecoder::Add(&gEELobbyRootWindow->mImageDecoder);
-        return 0;
-    case Op::RootAddPng: PNGDecoder::Add(&gEELobbyRootWindow->mImageDecoder);
-        return 0;
-    case Op::RootSetSurfaceSize: gEELobbyRootWindow->SetSurfaceSize(kEELobbySurfaceWidth, kEELobbySurfaceHeight);
-        return 0;
-    case Op::RootSetEventForward: gEELobbyRootWindow->SetEventForward(EELobbyForwardEvent);
-        return 0;
+        return (intptr_t)gEELobbyRootWindow->mRust; // (won_glue.rs keeps it for the renderer)
+    case Op::RootNoPopupWindows: gEELobbyRootWindow->SetPopupsInOwnWindow(false); return 0;
+    case Op::RootAddJpg: JPGDecoder::Add(&gEELobbyRootWindow->mImageDecoder); return 0;
+    case Op::RootAddPng: PNGDecoder::Add(&gEELobbyRootWindow->mImageDecoder); return 0;
+    case Op::RootSetEventForward: gEELobbyRootWindow->SetEventForward(EELobbyForwardEvent); return 0;
     case Op::ScreenHold: return (intptr_t)LobbyGetContainer()->CreateRef();
-    case Op::LobbyLock: EELobbyLock();
-        return 0;
-    case Op::LobbyUnlock: EELobbyUnlock();
-        return 0;
-    case Op::RootCloseAll: gEELobbyRootWindow->CloseAllWindows();
-        return 0;
-    case Op::GlueLobbyShutdown: LobbyShutdown();
-        return 0;
-    case Op::CoreShutdown: gEELobbyWindowManager->Shutdown();
-        return 0;
-    case Op::CoreDelete: delete gEELobbyWindowManager;
-        return 0;
-    case Op::CoreClear: gEELobbyWindowManager = NULL;
-        return 0;
-    case Op::RootClear: gEELobbyRootWindow = NULL;
-        return 0;
-    case Op::GameDoneEventNew: return (intptr_t)new EELobbyGameDoneEvent;
-    case Op::EventDereference: reinterpret_cast<EELobbyGameDoneEvent*>(a)->Dereference();
-        return 0;
-    // the statements of the network game functions (R6 WONLobby round 30: eegamefn.rs)
+    case Op::RootCloseAll: gEELobbyRootWindow->CloseAllWindows(); return 0;
+    case Op::GlueLobbyShutdown: LobbyShutdown(); return 0;
+    case Op::RootClear: gEELobbyRootWindow = NULL; return 0;
     case Op::HostMe: return (intptr_t)&sEELobbyHostMe;
-    case Op::ServerNew: gCommunications = new EEServer(UWideString("TestGame"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, false);
-        return 0;
-    case Op::StartLoading: gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {(unsigned char)a, rand()}), 0xff);
-        return 0;
+    case Op::ServerNew: gCommunications = new EEServer(UWideString("TestGame"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, false); return 0;
+    case Op::StartLoading: gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {(unsigned char)a, rand()}), 0xff); return 0;
     case Op::ProtocolLocalAddress: return (intptr_t)&reinterpret_cast<NEProtocol*>(a)->GetLocalAddress((unsigned long)b);
-    case Op::GameAddressSet: sEELocalAddress = reinterpret_cast<LobbyGame*>(a)->GetAddress().GetHostString(true).c_str();
-        return 0;
+    case Op::GameAddressSet: sEELocalAddress = reinterpret_cast<LobbyGame*>(a)->GetAddress().GetHostString(true).c_str(); return 0;
     case Op::GameAddressRef: return (intptr_t)&sEELocalAddress;
-    // the statements of the cases gluesplit.rs composes (R6 WON round 32)
     case Op::FactoryGame: LobbyGame::SetGameFactory(EELobbyNewGame); return 0;
     case Op::FactoryPlayer: LobbyPlayer::SetPlayerFactory(EELobbyNewPlayer); return 0;
     case Op::ResInit: sEELobbyResources = new ResourceConfigTable; sEELobbyResources->RegisterGlueResourceFunc(EELobbyResource_Load); return 0;
@@ -367,92 +142,29 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::ResDone: sEELobbyResources = NULL; return 0;
     case Op::FindConnectDialog: return FindHeldDialog(reinterpret_cast<ComponentConfig*>(a), EeWonLobbyDlgKind::Connect, "EELobbyConnectDialog", 329);
     case Op::FindFileDialog: return FindHeldDialog(reinterpret_cast<ComponentConfig*>(a), EeWonLobbyDlgKind::File, "EELobbyFileDialog", 328);
-    // StringUnits' (gluesplit.rs composes it, R6 WON round 33)
     case Op::ActionNew: return (intptr_t) new EEALobbyAction(reinterpret_cast<void (*)()>(a));
     case Op::ActionDereference: reinterpret_cast<EEALobbyAction*>(a)->Dereference(); return 0;
-    case Op::BoxDissolved: LobbyMessageBox(LOBBY_STRING(RoutingLogic_GameDissolvedTitle_String), LOBBY_STRING(RoutingLogic_GameDissolvedDetails_String)); return 0;
-    // the fields of the options and players (gluesplit.rs maps the field to its op, R6 WON round 35; the plain
-    // fields' ops are ee_game won_glue.rs's on the records since round 41)
     case Op::PlayerRecord: return (intptr_t)static_cast<EeAppOptionsPlayerFields*>(&sEELobbyPlayer); // (won_glue.rs reads and writes it)
     }
     return 0;
 }
-
-// the host from the start: EELobbyOpen's statements are the Rust's before EELobbyInit sets it again (R6 WONLobby round 29)
+// the host from the start (EELobbyOpen's statements run before the glue's init)
 [[maybe_unused]] static const bool sGlueHostSet = (ee_app_won_glue_set_game_host(GlueHost), true);
 
-// ---- the entry points (EELobbyInit.cpp's and EELobbyMisc.cpp's; the Rust's)
-
-// Sets the lobby up for Empire Earth: the server list's epoch and map type columns, the factories, the game's
-// components, resources, epoch and map type options, player colours and the product name
-void EELobbyInit()
-{
-    ee_app_won_glue_set_game_host(GlueHost);
-    Glue(GL::Init);
-}
-void EELobbyShutdown() { Glue(GL::Shutdown); }
-void EELobbyPostConnectStatus(bool inConnected) { Glue(GL::PostConnectStatus, inConnected); }
-
-// ---- EELobbyGameHost.cpp (merged here in WON lobby/net 43; the cases on Rust objects are eegame.rs game_rust_op's):
-// the EE lobby game's shell and host. EELobbyGame and its player slots are one Rust object (eegame.rs); each op is
-// the original's statements on a buffer, a client, the file transfer, the lobby or a global, with no decision. A read
+// ---- the EE lobby game's host (EELobbyGameHost.cpp; the game and its slots are eegame.rs's Rust object, which
+// answers the rest): each op the original's statements on a buffer, a client, the transfer or the lobby. A read
 // keeps the ReadBufferException it threw (WON_GUARDED) for the shell to rethrow.
 
-// ---- the saved game's transfer (ee_won eexfer.rs): the shell and the host (its completions Rust-made:
-// ee_won_eexfer_completion)
-
-static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a, intptr_t b, intptr_t c);
-
-
-EELobbyFileTransfer::EELobbyFileTransfer() : mRust(ee_won_eexfer_new(this, EELobbyTransferHost)) {}
+// the saved game's transfer (eexfer.rs: its ops the game's Rust)
+EELobbyFileTransfer::EELobbyFileTransfer() : mRust(ee_won_eexfer_new(this, NULL)) {}
 EELobbyFileTransfer::~EELobbyFileTransfer() { ee_won_eexfer_free(this->mRust); }
 
-static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a, intptr_t b, intptr_t c)
-{
-    typedef EeWonEeXferOp Op;
-    EELobbyFileTransfer* aTransfer = static_cast<EELobbyFileTransfer*>(inObj);
-    AsyncOp* anOp = reinterpret_cast<AsyncOp*>(a);
-    QueueSocket* aSocket = static_cast<QueueSocket*>(reinterpret_cast<AsyncSocket*>(a));
-    switch (inOp) {
-    case Op::Bind: return aSocket->Fn2B0D90((unsigned short)b, 0);
-    case Op::HostValid: return aTransfer->mHost.IsValid() ? 1 : 0;
-    // R6 WON round 34: the statements of the compound cases eesplit.rs composes (the sockets, the completions, the
-    // receive op and the queued ops)
-    case Op::NewQueueSocket: return (intptr_t) static_cast<AsyncSocket*>(new QueueSocket(0));
-    case Op::SetRepeatCompletion: aSocket->SetRepeatCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b))); return 0;
-    case Op::SetRepeatAccept: aSocket->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::Accept)); return 0;
-    case Op::SetCloseCompletion: aSocket->SetCloseCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b))); return 0;
-    case Op::OpSetCompletion: anOp->SetCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b))); return 0;
-    case Op::OpSetFilePath: static_cast<SocketOp*>(anOp)->SetFilePath(std::string(reinterpret_cast<const char*>(b), (size_t)c)); return 0;
-    case Op::OpSetProgress: static_cast<SocketOp*>(anOp)->SetProgressCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, EeWonEeXferCall::OnProgress)), 10000); return 0;
-    case Op::QueueConnect: aSocket->QueueOp(new SocketOp(EeWonCoreSocketOp::Connect, NULL, NULL, aTransfer->mHost.GetValue()), -1); return 0;
-    case Op::QueueOpOn: aSocket->QueueOp(static_cast<SocketOp*>(reinterpret_cast<AsyncOp*>(b)), -1); return 0;
-    }
-    return 0;
-}
-
-typedef EeWonEeGameCall GC;
-
-// EELobbyGame's notifications to the lobby's controls: a player slot (type 100063) or a game option (100062)
-// changed, its number in the event's Value (the original's EELobbySyncPlayerEvent / EELobbySyncOptionEvent, mParam
-// +0x20; Rust events since R6 WON lobby and network round 37, lobbyevt.rs)
+// a slot (100063) or option (100062) changed, its number the event's Value (lobbyevt.rs's events)
 static LobbyEvent* EELobbySyncEvent(int inType, LobbyEvtKind inKind, int inValue)
 {
     const intptr_t aArgs[] = {inValue};
     return LobbyEvtNew(inType, inKind, aArgs);
 }
-
-static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d);
-
-
-// ---- the shell (R6 WON lobby and network round 37: EELobbyGame folded into LobbyGame, whose hooks are the Rust
-// game's when it holds one)
-
-// the EE factory's game: every game option 0, its eight slots (the Rust game's) and no saved game file here
-LobbyGame* WONAPI::EELobbyNewGame() { return new LobbyGame(EELobbyGameHost); }
-
-// ---- the host
-
 // a message's text as a new GUIStringData with one reference (ReadWString's; a short buffer throws)
 static GUIStringData* ReadText(ReadBuffer* inBuffer)
 {
@@ -463,36 +175,23 @@ static GUIStringData* ReadText(ReadBuffer* inBuffer)
     return aData;
 }
 
-static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
+static intptr_t EELobbyGameHost(void*, EeWonEeGameOp inOp, intptr_t a, intptr_t b, intptr_t, intptr_t)
 {
     typedef EeWonEeGameOp Op;
-    LobbyGame* aGame = static_cast<LobbyGame*>(inGame);
-    WriteBuffer* aWrite = reinterpret_cast<WriteBuffer*>(a);
-    LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
-    EELobbyFileTransfer* aTransfer = reinterpret_cast<EELobbyFileTransfer*>(a);
     switch (inOp) {
-    // the references (also the Rust game's own answer; this one when the game is not the model's)
-    // a read past the message's end: the exception kept (WonGuard), kWonThrown answered, the shell rethrows it
     case Op::ReadByte: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadByte());
     case Op::ReadShort: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadShort());
     case Op::ReadBool: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadBool() ? 1 : 0);
     case Op::ReadLong: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadLong());
     case Op::ReadWString: return WON_GUARDED(ReadText(reinterpret_cast<ReadBuffer*>(a)));
-    case Op::NewBuffer: return (intptr_t) new WriteBuffer(0, true);
-    case Op::BroadcastToGame: LobbyBroadcastToGame(aWrite->ToByteBuffer(true).get()); return 0;
-    case Op::SendToCaptain: LobbySendToCaptain(aWrite->ToByteBuffer(true).get()); return 0;
-    case Op::SendToClient: LobbySendToClient(reinterpret_cast<LobbyClient*>(b), aWrite->ToByteBuffer(true).get()); return 0;
-    case Op::FreeBuffer: delete aWrite; return 0;
     case Op::SyncPlayer: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncPlayer, LobbyEvtKind::EELobbySyncPlayer, (int)a), true); return 0;
     case Op::SyncOption: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncOption, LobbyEvtKind::EELobbySyncOption, (int)a), true); return 0;
-    case Op::TeamChanged: LobbyBroadcastEvent(PlayerTeamChangedEvent(aClient, b != 0), true); return 0;
+    case Op::TeamChanged: LobbyBroadcastEvent(PlayerTeamChangedEvent(reinterpret_cast<LobbyClient*>(a), b != 0), true); return 0;
     case Op::LobbyEvent: LobbyBroadcastLobbyEvent((int)a, true); return 0;
-    case Op::SameTeamBox: LobbyMessageBox(EE_LOBBY_STRING(gEELobbyGame_StartGameError), EE_LOBBY_STRING(gEELobbyGame_EveryoneOnSameTeam)); return 0;
     case Op::TransferNew: return (intptr_t) new EELobbyFileTransfer;
-    // the transfer's statements eesplit.rs composes
-    case Op::TransferRust: return (intptr_t)aTransfer->mRust;
-    case Op::TransferHostFromGame: aTransfer->mHost = aGame->GetAddress(); return 0;
-    case Op::TransferHostSetPort: aTransfer->mHost.SetPort((unsigned short)b); return 0;
+    case Op::TransferRust: return (intptr_t)reinterpret_cast<EELobbyFileTransfer*>(a)->mRust;
     }
     return 0;
 }
+// the EE factory's game (the Rust game's options and slots)
+LobbyGame* WONAPI::EELobbyNewGame() { return new LobbyGame(EELobbyGameHost); }

@@ -558,6 +558,33 @@ struct GameWriteBuffer {
     writer: *mut EeWonWriteBuffer,
 }
 
+/// `new WriteBuffer(0, true)` as a [`GameWriteBuffer`] (the lobby game's messages too: eegame.rs).
+pub(crate) fn game_writer_new() -> isize {
+    let w = GameWriteBuffer { vtable: 0, writer: ee_won_net::buffer::ee_won_writer_new(0, true) };
+    Box::into_raw(Box::new(w)) as isize
+}
+
+/// `delete wb` of a [`game_writer_new`] buffer.
+pub(crate) fn game_writer_free(wb: isize) {
+    // SAFETY: a buffer game_writer_new made, freed once, with its writer
+    unsafe {
+        let wb = Box::from_raw(wb as *mut GameWriteBuffer);
+        ee_won_net::buffer::ee_won_writer_free(wb.writer);
+    }
+}
+
+/// `new ByteBuffer(wb->ToByteBuffer(true))` with one reference: the bytes copied into the C++ buffer, the writer
+/// emptied.
+pub(crate) fn game_writer_take(wb: isize) -> *mut c_void {
+    // SAFETY: a live writer; the bytes freed after the copy
+    unsafe {
+        let bytes = ee_won_net::buffer::ee_won_writer_to_bytes(writer(wb), true);
+        let held = ee_won_net::cppnet::new_bytes((*bytes).bytes());
+        drop(Box::from_raw(bytes));
+        held
+    }
+}
+
 /// A `WriteBuffer*`'s writer (`wb->mBuffer`, after the vtable pointer).
 fn writer(wb: isize) -> *mut EeWonWriteBuffer {
     // SAFETY: a live WriteBuffer (the C++ class or a GameWriteBuffer)
@@ -653,16 +680,9 @@ fn game_op(obj: isize, op: Op, a: isize, b: isize, c: isize) -> isize {
         Op::ReadShort => read_le(a, 2).map_or(THREW, |v| v as i16 as isize),
         Op::ReadBool => read_le(a, 1).map_or(THREW, |v| ok(v as u8 != 0)),
         Op::ReadByte => read_le(a, 1).map_or(THREW, |v| v as u8 as isize),
-        Op::WriteNew => {
-            let w = GameWriteBuffer { vtable: 0, writer: ee_won_net::buffer::ee_won_writer_new(0, true) };
-            Box::into_raw(Box::new(w)) as isize
-        }
+        Op::WriteNew => game_writer_new(),
         Op::WriteFree => {
-            // SAFETY: a buffer WriteNew made, freed once, with its writer
-            unsafe {
-                let wb = Box::from_raw(a as *mut GameWriteBuffer);
-                ee_won_net::buffer::ee_won_writer_free(wb.writer);
-            }
+            game_writer_free(a);
             0
         }
         Op::AppendBytes => {
@@ -685,15 +705,7 @@ fn game_op(obj: isize, op: Op, a: isize, b: isize, c: isize) -> isize {
             0
         }
         // `new ByteBuffer(wb->ToByteBuffer(true))` held: the bytes copied into the C++ buffer, the writer emptied
-        Op::ToByteBuffer => {
-            // SAFETY: a live writer; the bytes freed after the copy
-            unsafe {
-                let bytes = ee_won_net::buffer::ee_won_writer_to_bytes(writer(a), true);
-                let held = ee_won_net::cppnet::new_bytes((*bytes).bytes());
-                drop(Box::from_raw(bytes));
-                held as isize
-            }
-        }
+        Op::ToByteBuffer => game_writer_take(a) as isize,
         Op::Release => {
             ee_won_net::cppnet::ref_release(a as *mut c_void);
             0
