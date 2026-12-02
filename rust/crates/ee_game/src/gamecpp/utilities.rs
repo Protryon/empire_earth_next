@@ -360,7 +360,7 @@ pub extern "C" fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *m
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_first_selected_unit(out: *mut *mut c_void) -> bool {
     let group = hp(O::DuSelectedGroup, 0, &[]);
-    if h(O::FxGroupNumUnits, group, &[]) == 0 {
+    if crate::gamecpp::sim_calls::group_len(group) == 0 {
         return false;
     }
     // SAFETY: the caller's out pointer

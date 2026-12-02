@@ -546,8 +546,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::StNewEnvironmentManager: ST->mEnvironmentManager = new EEEnvironmentManager;
         break;
-    case O::CalamityHelperReset: ee_gamecpp_pch_reset(((EEPCalamityHelper*)p), true, true);
-        break;
     // the options and their slots
     case O::OptPlayer: return P64(&OPT->mPlayers[a[0]]);
     case O::OptPlayerAssign: *SLOT = *(EEGameOptionsPlayer*)a[0];
@@ -610,8 +608,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::VecPlayersSize: return (int64_t)((std::vector<EEPlayer*>*)p)->size();
     case O::CreateRandomMap: return EERandomMap::CreateRandomMap(OPT, *(std::vector<EEPlayer*>*)a[0], (unsigned long)a[1], OPT->mMapType, (unsigned long)a[2], (EEMap*)a[3], *(GE3DPoint*)a[4]);
     case O::LobbyMapTypeScenDefault: gWorld.mLobbyOptions.mMapType = UWideString(UString("ScenDefault") + gScenarioExtension);
-        break;
-    case O::CxSetPoolSize: ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_POOL_SIZE, NULL, NULL, (unsigned long)a[0], (unsigned long)a[1], 0.0f, 0.0f, 0.0f);
         break;
     // ---- the message bodies' C++ calls and members (gamecpp message.rs, msg_host.rs, msg_objs.rs, persistent.rs; were
     // EEMessage.cpp's EEMessageOp, game core round 24): the C++ objects with no Rust path yet (the saved games' C++
@@ -988,13 +984,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PlColorIsPlayerColor: return EEGetPlayerColor((unsigned long)a[0]) == PL->mColor;
     case O::PlSetPlayerColor: PL->SetColor(EEGetPlayerColor((unsigned long)a[0]));
         break;
-    case O::PlCivApplyDeferred: ee_gamecpp_civ_apply_deferred(&PL->mCivilization, PL);
-        break;
-    case O::PlCivApplyLevel21: ee_gamecpp_civ_apply_level21(&PL->mCivilization);
-        break;
     case O::PlCivSetName: PL->mCivilization.SetName(*(UWideString*)a[0]);
-        break;
-    case O::PlRefreshTownGroups: ee_units_player_refresh_town_groups(PL);
         break;
     case O::PlIsHuman: return PL->IsHuman();
     case O::HumanGetName: *(UWideString*)a[0] = PL->mHumanName;
@@ -1005,8 +995,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::NewHumanPlayer: return P64(EEPlayer::NewHuman());
     case O::NewComputerPlayer: return P64(EEPlayer::NewComputer((UWideString*)p, (unsigned long)a[0]));
-    case O::CpRefreshResourceCenters: ee_cp_pl_refresh_resource_centers((uint64_t)p);
-        break;
     case O::SaveHasTowns: return EESaveHasTowns((unsigned long)a[0], (unsigned long)a[1]);
     case O::PlayerShareBonus: EEPlayerShareBonus(a[0] != 0);
         break;
@@ -1023,20 +1011,8 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UnTileNext: return P64(static_cast<EEUnit*>(UN->mTileNode->mNext));
     case O::UnTilePrev: return P64(static_cast<EEUnit*>(UN->mTileNode->mPrev));
     case O::UnIsFoundation: return UN->IsFoundation();
-    case O::UnLoadMedia: ee_units_unit_call(EE_UNITS_VC_LOAD_MEDIA, UN, a[0] != 0, 0, 0, 0);
-        break;
-    case O::UnSightOnHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, UN, 0, 0, 0, 0);
-        break;
-    case O::UnSightOffHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, UN, 0, 0, 0, 0);
-        break;
-    case O::UnLink: ee_rts_unit_link(((RTSUnit*)p), (RTSUnit*)a[0]);
-        break;
     case O::DummyHead: return P64(RTSDummyHead((RTSUnit*)p));
     case O::RefUnitDereference: ((RTSUnit*)p)->Dereference();
-        break;
-    case O::UcAddToTile: ee_units_uck_dispatch(EE_UNITS_BODY_ADD_TO_TILE, UC, NULL, EEUnitClass::H(((EEUnit*)a[0])), 0, 0, NULL);
-        break;
-    case O::UcAddToRegion: ee_units_uck_dispatch(EE_UNITS_BODY_ADD_TO_REGION, UC, NULL, EEUnitClass::H(((EEUnit*)a[0])), 0, 0, NULL);
         break;
     case O::LogSkipRemoved: fprintf(stderr, "EE-UNITLIST: placement skips a removed unit (id %08lx, %s, tile %ld,%ld)\n", UN->mUnitID, (const char*)UN->mUnitClass->mName, UN->mTileX, UN->mTileY);
         break;
@@ -1060,8 +1036,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::PickerLock: gUnitPicker.GetLock()->Enter();
         break;
-    case O::PickerReset: ee_gamecpp_picker_reset(&gUnitPicker);
-        break;
     case O::PickerUnlock: gUnitPicker.GetLock()->Leave();
         break;
     case O::UiEditorForm: return P64(gUIManager->GetScenarioEditorForm());
@@ -1070,8 +1044,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UiPostUpdateBackground: gUserInterface->PostUpdateBackgroundMedia();
         break;
     case O::UiPostPauseInformation: gUserInterface->PostPauseInformation(a[0] != 0);
-        break;
-    case O::EnvSetEnabled: ee_gamecpp_env_set_enabled(((EEEnvironmentManager*)p), a[0] != 0);
         break;
     case O::EnvFnE123D: ((EEEnvironmentManager*)p)->FnE123D();
         break;
@@ -1083,25 +1055,10 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::EffClearEffects: ee_gfx_manager_clear(((EEEffectManager*)p)->mRust);
         break;
-    case O::AeClearEffects: ee_screens_aem_clear_effects((uintptr_t)&gAEManager);
-        break;
     case O::NewCalamityHelper: return P64(new EEPCalamityHelper);
     case O::SoundSetMuted: gSoundManager->SetIsMuted(a[0] != 0);
         break;
-    case O::WonNetClearGameList: ee_won_wonnet_call(gWonNet, EeWonNetCall::ClearGameList, 0, 0, 0);
-        break;
     case O::ScenarioPrepare: gWorld.mScenarioManager->Prepare();
-        break;
-    case O::CommNumHumanPlayers: return gCommunications->GetNumHumanPlayers();
-    case O::CommSetPlayerNumber: gCommunications->SetPlayerNumber((unsigned long)a[0]);
-        break;
-    case O::CommIsServer: return gCommunications->IsServer();
-    case O::CommCTsProcessed: return gCommunications->GetNumberOfCTsProcessedInPhysics();
-    case O::CommServer: return P64(EEServerCast(gCommunications));
-    case O::ServerIsPaused: return ((EEServer*)p)->GetIsGamePaused();
-    case O::ServerPause: ((EEServer*)p)->PauseGame();
-        break;
-    case O::ServerUnpause: ((EEServer*)p)->UnpauseGame();
         break;
     case O::ContinentRestoreRegions: ee_astar_cm_restore_loaded(&gContinentManager.mRecord);
         break;
@@ -1150,7 +1107,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::DumpLeakTitle: fprintf(FILE_SPEC, "REFERENCE COUNTED MEMORY LEAKS\n\n");   // the reference-leak report: its title (nothing tracks references)
         break;
     // RecordStatistics' C++ calls and members (gamecpp world_stats.rs; p the world)
-    case O::WsTiles: return ee_gamecpp_map_tile_count(W->mMap);
     case O::WsPlayer: *(EeAppStatsPlayer*)a[2] = {PL0->GetPlayerID(), PL0->IsHuman(), PlatMbsCmp(reinterpret_cast<const unsigned char*>((const char*)PL0->mName), reinterpret_cast<const unsigned char*>((const char*)*(UWideString*)a[1])) == 0, PL0->mObserverMode, PL0->mDisconnected, PL0->mGameResult, PL0->mSavedGroups.mStats};
         break;
     case O::WsBase: return EEStartingResources::sTable[W->mGameOptions.mResources]->mAmounts[a[0]];
@@ -1582,11 +1538,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::CommDeleteDetached: EEDeleteCommunications(std::exchange(gCommunications, nullptr));
         break;
-    case O::WonNetDeleteDetached: ee_won_wonnet_free(std::exchange(gWonNet, nullptr));
-        break;
     case O::UserInterfaceDelete: delete std::exchange(gUserInterface, nullptr);
-        break;
-    case O::GameStateClear: ee_gamecpp_state_clear(&gGameState);
         break;
     case O::IsMouseResume: gISMouse->Resume();
         break;
@@ -1654,7 +1606,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DbLoadCPBehavior: return EECPBehavior::Load(SPEC);
     case O::DbLoadGameVariant: return EEGameVariant::Load(SPEC);
     case O::DbLoadPremadeCivs: return ee_screens_civm_load((uintptr_t)static_cast<FSFile*>(SPEC), 1);
-    case O::UiInitialize: return ee_ui_initialize();
     case O::GfxEffectsSortMedia: EEGraphicEffect::SortMediaByKind();
         break;
     case O::TileSetUnitListPool: EETile::SetUnitListPoolSize((unsigned long)a[0], (unsigned long)a[1]);
@@ -1670,8 +1621,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::PathManagerClear: gPathManager.Clear();
         break;
     case O::ReportLeakingUnits: EEReportLeakingUnits();
-        break;
-    case O::ReleaseUnitClasses: ee_units_uc_rest(EE_UNITS_UC_DO_R_RELEASE_CLASSES, NULL, NULL, 0, 0, 0, NULL);
         break;
     case O::DatabaseObjectsClear: gDatabaseObjects.Clear();
         break;
@@ -1693,8 +1642,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DeleteResource: delete gResource;
         break;
-    case O::ComplexUnitReleasePool: ee_units_cu_tiny(EE_UNITS_CU_T_DO_RELEASE_POOL, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f);
-        break;
     case O::NodePoolDumpStats: UList<EEComplexUnit*>::sNodePool.DumpStats(false);
         break;
     // the game objects
@@ -1710,8 +1657,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MouseSetPositionXY: gMouse->SetPosition(GE2DPoint(f[0], f[1]));
         break;
     case O::MouseSetSensitivityPref: gMouse->SetSensitivity(SETTINGS.mMouseSensitivity);
-        break;
-    case O::CreateUnitClasses: ee_units_uc_class(EE_UNITS_UC_DO_CREATE_UNIT_CLASSES, NULL, NULL, 0, NULL);
         break;
     case O::NewUIManager: gUIManager = gEEGameUI.mNewManager(gRasterizer, SETTINGS.GetScreenMode() + 1, SCREEN_ID, "db\\");
         break;
@@ -1730,8 +1675,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DeleteCheatCodes: delete std::exchange(gCheatCodes, nullptr);
         break;
     case O::ContinentsShutdown: EEAIContinentManager::Shutdown();
-        break;
-    case O::AeManagerClear: ee_screens_aem_clear((uintptr_t)&gAEManager);
         break;
     // the entry's bodies (gamecpp entry.rs)
     case O::EntrySpecFirstFile: return SPEC->GetFirstFile(*(const UString*)a[0], *(FSFileSpec*)a[1]);
@@ -1768,10 +1711,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     // round 12, fork D (gamecpp window_pump.rs)
     case O::C12GameWindowSize: return gGameWindow == NULL ? 0 : a[0] == 0 ? ee_ge_win_size(gGameWindow->mRust, false) : ee_ge_win_size(gGameWindow->mRust, true);
-    case O::C12WonNetCffdd: ee_won_wonnet_call((EeWonNet*)p, EeWonNetCall::FnCFFDD, 0, 0, 0);
-        break;
-    case O::C12WonNetCfff2: ee_won_wonnet_call((EeWonNet*)p, EeWonNetCall::FnCFFF2, 0, 0, 0);
-        break;
     case O::RunFsInitialize: FSInitialize("");
         break;
     case O::RunNewResource: return (gResource = new UResourceFile((HINSTANCE)a[0])) != NULL;   // the language resources are linked into the exe

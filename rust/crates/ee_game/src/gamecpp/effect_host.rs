@@ -491,7 +491,7 @@ pub extern "C" fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
 pub extern "C" fn ee_gamecpp_fx_farm_opacity(ask: *mut c_void, opacity: f32) -> f32 {
     let mut o = opacity;
     let cx = crate::gamecpp::records::un(head(eff(ask)).unit as P).mComplexUnit as P;
-    h(O::FxUnitOpacity, cx, &[ptr(&mut o)]);
+    crate::gamecpp::sim_calls::ck_translucent(cx, ptr(&mut o) as u64, false);
     o
 }
 
@@ -611,10 +611,14 @@ pub extern "C" fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
     let cx = crate::gamecpp::records::un(head(eff(ask)).unit as P).mComplexUnit as P;
     let kind = class_fields(crate::gamecpp::records::un(cx).mUnitClass as P).mUnitType;
     let group = pobj(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize).mActiveGroup as P;
-    let mut selected = if group != 0 { h(O::FxGroupHasType, group, &[kind as i64]) != 0 } else { false };
+    let has = |kind: i64| {
+        // SAFETY: a live group
+        unsafe { ee_sim::units::group_host::ee_units_group_get(group as *mut _, 1, kind) != 0 }
+    };
+    let mut selected = if group != 0 { has(kind as i64) } else { false };
     if group != 0
         && (kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL)
-        && (h(O::FxGroupHasType, group, &[0x23]) != 0 || h(O::FxGroupHasType, group, &[0x29]) != 0)
+        && (has(0x23) || has(0x29))
     {
         selected = true;
     }
@@ -722,7 +726,7 @@ pub extern "C" fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGf
         late_epoch: crate::tech_tree::objects::current_epoch(crate::tech_tree::objects::player_tree(pl))
             >= FX_EPOCH_ATOMIC_WW2,
         shift_mode,
-        unit_count: h(O::FxGroupNumUnits, group, &[]) as u32,
+        unit_count: crate::gamecpp::sim_calls::group_len(group) as u32,
     }
 }
 

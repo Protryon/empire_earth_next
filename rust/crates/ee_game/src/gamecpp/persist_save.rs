@@ -396,7 +396,6 @@ pub extern "C" fn ee_gamecpp_ps_save_game(
 ) -> c_long {
     let file = owned(O::FileSpecNew, O::FxFileSpecDelete);
     // the original reads the physics CT count into a local it never uses (0x14d080)
-    h(O::CommCTsProcessed, 0, &[]);
     let mut r = open_save_file(file.0, false, name as P, directory as P);
     if r != PF_OK {
         return r as c_long;
@@ -444,7 +443,7 @@ fn mute(loading: bool, quiet: bool) -> i64 {
     hf(O::PsSetMasterVolume, 0, &[], &[0.0]);
     hf(O::PsSetMusicVolume, 0, &[], &[0.0]);
     ee_base::plat_core::time::PlatSleep(0x282);
-    if quiet || !super::net::present() || h(O::CommIsServer, 0, &[]) == 0 || loading != true {
+    if quiet || !super::net::present() || !crate::gamecpp::net::global().is_server() || loading != true {
         return 0;
     }
     h(O::UiLockForCopy, 0, &[]);
@@ -466,7 +465,7 @@ fn unmute(loading: bool, quiet: bool) -> i64 {
     }
     hf(O::PsSetMasterVolume, 0, &[], &[f32::from_bits(MASTER_VOLUME.load(Ordering::Relaxed))]);
     hf(O::PsSetMusicVolume, 0, &[], &[f32::from_bits(MUSIC_VOLUME.load(Ordering::Relaxed))]);
-    if !quiet && h(O::CommIsServer, 0, &[]) != 0 && loading == true {
+    if !quiet && crate::gamecpp::net::global().is_server() && loading == true {
         h(O::PsOpenMainGameForm, 0, &[]);
         h(O::PsWaitRenderNow, 0, &[]);
     }
@@ -932,7 +931,7 @@ fn restore_players(st: P, helper: P) -> i64 {
         }
     }
     // only with the players read: a failed read left the list empty and the local index unset
-    if r == PF_OK && super::net::present() && h(O::CommIsServer, 0, &[]) != 0 {
+    if r == PF_OK && super::net::present() && crate::gamecpp::net::global().is_server() {
         if players.len() > 1 {
             prts(players[1]).mSlot = PS_SLOT_NONE;
         }

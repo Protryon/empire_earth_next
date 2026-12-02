@@ -693,7 +693,7 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     let w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     h(O::WWriteLock, w, &[]);
     super::world::clear_g_world();
-    h(O::GameStateClear, 0, &[]);
+    crate::gamecpp::sim_calls::game_state_clear();
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
     crate::gamecpp::records::g_fields().mGameScreenActive = false;
     h(O::WWriteUnlock, w, &[]);
@@ -780,7 +780,10 @@ pub unsafe extern "C" fn ee_gamecpp_startup_quit_thread(thread: *mut c_void, don
 pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
     stop_physics_timer();
     h(O::CommDelete, 0, &[]);
-    h(O::WonNetDeleteDetached, 0, &[]);
+    let won = crate::gamecpp::globals::get!(gWonNet);
+    crate::gamecpp::globals::set!(gWonNet, core::ptr::null_mut());
+    // SAFETY: gWonNet's object (or NULL), no longer reachable
+    unsafe { ee_won_lobby::wonnet::ee_won_wonnet_free(won.cast()) };
     crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
     while crate::rts::mouse_pointer::shown() {
         ee_base::plat_core::time::PlatSleep(1);
@@ -802,7 +805,7 @@ pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
     crate::rts::mouse_pointer::delete();
     h(O::MusicManagerDelete, 0, &[]);
     h(O::UserInterfaceDelete, 0, &[]);
-    h(O::PickerReset, 0, &[]);
+    crate::gamecpp::sim_calls::picker_reset();
 }
 
 /// EEChangeGameScreen: the display made again at the new size (full screen or not): the rasterizer reactivated,
@@ -1175,7 +1178,7 @@ pub extern "C" fn ee_gamecpp_startup_database() {
         load_table(k, load, line);
         k += 1;
     }
-    let r = h(O::UiInitialize, 0, &[]);
+    let r = ee_ui::bgtableobj::ee_ui_initialize() as i64;
     verify(r == KESE_OK, 0x47a);
     let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations
@@ -1252,7 +1255,7 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
     hf(O::MouseSetPositionXY, 0, &[], &[512.0, 384.0]);
     h(O::MouseSetSensitivityPref, 0, &[]);
     super::records::g_mouse_rts().mPointer = 0;
-    h(O::CreateUnitClasses, 0, &[]);
+    crate::gamecpp::sim_calls::create_unit_classes();
     crate::tech_tree::objects::tree_walk(
         crate::tech_tree::objects::global_tree(),
         ee_sim::tech::nodes::EeTechTreeOp::BuildUnitClassInfo,
@@ -1293,8 +1296,8 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
         h(O::MiniMapDelete, 0, &[]);
         super::globals::set!(gMiniMap, core::ptr::null_mut());
     }
-    h(O::AeManagerClear, 0, &[]);
-    h(O::GameStateClear, 0, &[]);
+    crate::gamecpp::sim_calls::ae_clear(false);
+    crate::gamecpp::sim_calls::game_state_clear();
     ee_sim::rmap::object::ee_rmap_generators_clear();
 }
 
@@ -1307,7 +1310,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     h(O::DoppelgangerRelease, 0, &[]);
     h(O::ReportLeakingUnits, 0, &[]);
     ee_sim::units::script::ee_units_script_delete_all();
-    h(O::ReleaseUnitClasses, 0, &[]);
+    crate::gamecpp::sim_calls::release_unit_classes();
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;
     if alarm != 0 {
         h(O::FxSoundObjectUnload, crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize, &[]);
@@ -1341,9 +1344,10 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     crate::tech_tree::host::ee_gamecpp_tech_unload_all(
         crate::tech_tree::objects::global_tree() as *mut std::ffi::c_void
     );
-    for op in [O::CalamityManagerDestroy, O::DeleteResource, O::ComplexUnitReleasePool, O::NodePoolDumpStats] {
-        h(op, 0, &[]);
-    }
+    h(O::CalamityManagerDestroy, 0, &[]);
+    h(O::DeleteResource, 0, &[]);
+    crate::gamecpp::sim_calls::cu_release_pool();
+    h(O::NodePoolDumpStats, 0, &[]);
     crate::gamecpp::calamity_objects::calamity_manager_forget();
 }
 

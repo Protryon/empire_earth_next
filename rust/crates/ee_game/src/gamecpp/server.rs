@@ -503,8 +503,8 @@ fn display(text: i64, cancel: bool, flag: bool) {
 }
 
 /// Back to the game list (the lobby service's leave).
-fn won_leave(f: P) {
-    h(O::WonNetClearGameList, f, &[]);
+fn won_leave(_f: P) {
+    crate::gamecpp::sim_calls::won_call(ee_won_lobby::wonnet::EeWonNetCall::ClearGameList);
     sd::won_call(ee_won_lobby::wonnet::EeWonNetCall::RejoinRoom, 0);
 }
 

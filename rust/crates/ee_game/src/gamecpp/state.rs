@@ -316,7 +316,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
         return;
     }
     if old != 0 {
-        h(O::CalamityHelperReset, old, &[]);
+        super::persist_more::ee_gamecpp_pch_reset(old as *mut core::ffi::c_void, true, true);
         h(O::StDeleteCalamity, st, &[]);
     }
     tail(st).mCalamityHelper = helper as *mut _;
@@ -687,7 +687,7 @@ pub extern "C" fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err
     let mut result = true;
     ee_gamecpp_state_init(st as *mut c_void);
     if crate::gamecpp::globals::have!(gPhysics) {
-        h(O::CxSetPoolSize, 0, &[500, 40]);
+        crate::gamecpp::sim_calls::cu_set_pool_size(500, 40);
     }
     if opts(opt).mLoadType == 5 {
         opts(opt).mLoadType = 3;

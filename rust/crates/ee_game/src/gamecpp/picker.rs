@@ -243,7 +243,10 @@ extern "C" fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool
 }
 
 extern "C" fn pick_group_nonempty(_: *mut c_void) -> bool {
-    h(O::PkGroupNonEmpty, 0, &[]) != 0
+    let player = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
+    // SAFETY: the current player's objects
+    let group = unsafe { (*ee_sim::units::player_objects::objects_of(player as u64)).mSelectedGroup };
+    crate::gamecpp::sim_calls::group_len(group as usize) != 0
 }
 
 extern "C" fn pick_pixel_size(picker: *mut c_void, index: u32) -> f32 {
@@ -271,7 +274,7 @@ extern "C" fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUn
     let o = outer(unit);
     EeGfxPickBoxUnit {
         complex: crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize != 0,
-        pickable: h(O::PkClassPickable, unit, &[]) != 0,
+        pickable: crate::gamecpp::sim_calls::class_ask(ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_PICKABLE, crate::gamecpp::records::un(unit).mUnitClass as usize) != 0,
         alive: (crate::gamecpp::records::un(unit).mHitPoints as i64) > 0,
         category: rec::category(unit),
         unit_type: rec::unit_type(unit),

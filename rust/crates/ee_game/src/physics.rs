@@ -1236,7 +1236,7 @@ fn end_game(p: P, victory: bool) {
         }
     }
     ee_sim::app::teams_ffi::ee_app_teams_clear();
-    if gc::h(gc::O::CommIsServer, 0, &[]) != 0 {
+    if crate::gamecpp::net::global().is_server() {
         h0(O::PauseGame);
     }
     set!(rec(p), mGameOver, true);
@@ -1757,7 +1757,7 @@ fn tick(p: P) {
             }
         }
     }
-    if gc::h(gc::O::CommIsServer, 0, &[]) == 0 || !(settings().mAutoSaveInMilliseconds > 0) {
+    if !crate::gamecpp::net::global().is_server() || !(settings().mAutoSaveInMilliseconds > 0) {
         return;
     }
     set!(
@@ -1820,12 +1820,12 @@ fn drain_input(p: P) {
         }
         crate::rts::physics::server_queue_pop_front(p);
         if ne_get(message, 2, 1) != 0
-            && (gc::h(gc::O::CommIsServer, 0, &[]) != 0 || (gc::net::global().is_client() && !client_has_left()))
+            && (crate::gamecpp::net::global().is_server() || (gc::net::global().is_client() && !client_has_left()))
         {
             let dump = ne_get(message, 3, 1) != 0;
             let checksum = out_of_synch_checksum(p, dump, 1);
             if !dump {
-                let tick = gc::h(gc::O::CommCTsProcessed, 0, &[]);
+                let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
                 // new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {tick, checksum})
                 let values = [tick as u32, checksum as u32];
                 let response = crate::lle::nemsg::make_fixed(
@@ -1862,7 +1862,6 @@ fn drain_input(p: P) {
         set_speed(p, 1.0f32 / ne_get(message, 4, 1) as u8 as f32);
         let mut count = ne_get(message, 0, 4) as u32;
         crate::lle::nemsg::release(message);
-        gc::h(gc::O::CommCTsProcessed, 0, &[]);
         while count > 0 {
             let input = crate::rts::physics::server_queue_front(p);
             crate::rts::physics::server_queue_pop_front(p);
@@ -2122,14 +2121,13 @@ fn serve_load_save_requests(p: P) {
                 &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(result as std::ffi::c_long as i64)],
             );
             crate::lle::nemsg::set_originating_slot(response, player_slot(current_player()) as u8);
-            if gc::h(gc::O::CommIsServer, 0, &[]) != 0 {
+            if crate::gamecpp::net::global().is_server() {
                 h(O::LogResponse, response, &[]);
                 crate::lle::nemsg::release(response);
             } else {
                 h(O::ProcessLocalInput, response, &[SLOT_SERVER]);
             }
         } else {
-            gc::h(gc::O::CommCTsProcessed, 0, &[]);
             gc::net::global().current_ct();
         }
     }

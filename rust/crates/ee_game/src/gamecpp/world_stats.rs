@@ -119,7 +119,7 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
     let end_time = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_long;
     let world = crate::gamecpp::records::world(w);
     let (start_time, victory_enabled, teams_locked) = (world.mStartTime, world.mVictoryEnabled, world.mTeamsLocked);
-    let tile_count = h(O::WsTiles, w, &[]) as c_long;
+    let tile_count = crate::gamecpp::map::ee_gamecpp_map_tile_count(crate::gamecpp::records::world_rts(w).mMap.cast()) as c_long;
     let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
     stats_history::with(|s| {
         s.tail.start_time = start_time;

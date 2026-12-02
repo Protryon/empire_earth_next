@@ -342,7 +342,7 @@ fn drop_queued() {
 fn load_unit_media(pl: P, button_player_of_unit: bool) {
     let mut u = pobj(pl).mFirstUnit as P;
     while u != 0 {
-        h(O::UnLoadMedia, u, &[h(O::UnIsFoundation, u, &[])]);
+        crate::gamecpp::sim_calls::unit_call(ee_sim::units::unit_calls::EE_UNITS_VC_LOAD_MEDIA, u, i64::from(h(O::UnIsFoundation, u, &[]) != 0));
         let class = unit_class(u);
         if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 && cf(complex(u)).mIsBuilt == true
         {
@@ -436,7 +436,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(w);
         h(O::PickerLock, 0, &[]);
-        h(O::PickerReset, 0, &[]);
+        crate::gamecpp::sim_calls::picker_reset();
         h(O::PickerUnlock, 0, &[]);
     }
     if crate::gamecpp::globals::have!(gUIManager) && hp(O::UiEditorForm, 0, &[]) != 0 {
@@ -451,7 +451,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     h(O::WGhostUnlock, w, &[]);
     let env = wf(w).mEnvironmentManager as P;
     if env != 0 {
-        h(O::EnvSetEnabled, env, &[0]);
+        super::weather::ee_gamecpp_env_set_enabled(env as *mut c_void, false);
         h(O::WDeleteEnvironment, w, &[]);
         wf(w).mEnvironmentManager = core::ptr::null_mut();
     }
@@ -461,7 +461,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
         h(O::EffClearEffects, effects, &[]);
     }
     ee_gamecpp_world_remove_all_units(w as *mut c_void);
-    h(O::AeClearEffects, 0, &[]);
+    crate::gamecpp::sim_calls::ae_clear(true);
     h(O::WDeleteScenario, w, &[]);
     wf(w).mScenarioManager = core::ptr::null_mut();
     ee_sim::app::teams_ffi::ee_app_teams_clear();
@@ -508,7 +508,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
         h(O::SoundSetMuted, 0, &[0]);
     }
     if crate::gamecpp::globals::have!(gWonNet) {
-        h(O::WonNetClearGameList, 0, &[]);
+        crate::gamecpp::sim_calls::won_call(ee_won_lobby::wonnet::EeWonNetCall::ClearGameList);
     }
     crate::screens::civ_whole::free_editable();
     ee_sim::units::ffi::ee_units_world_clearing(false);
@@ -521,7 +521,11 @@ pub extern "C" fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
     let w = w as P;
     let mut u = hp(O::WFirstUnit, w, &[]);
     while u != 0 {
-        h(if on { O::UnSightOnHere } else { O::UnSightOffHere }, u, &[]);
+        crate::gamecpp::sim_calls::unit_call(
+            if on { ee_sim::units::unit_calls::EE_UNITS_VC_SIGHT_ON_HERE } else { ee_sim::units::unit_calls::EE_UNITS_VC_SIGHT_OFF_HERE },
+            u,
+            0,
+        );
         u = tile_next(u);
     }
     player_body(super::records::world_current_player(w), pb::EE_UNITS_PLAYER_DO_REFRESH_TERRAIN);
@@ -824,7 +828,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     h(O::WCreateInfluenceTable, w, &[pa(map(w))]);
     progress(17);
-    if h(O::CommNumHumanPlayers, 0, &[]) > 1 {
+    if crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) > 1 {
         let won = crate::gamecpp::globals::have!(gWonNet);
         let mut i: c_ulong = 0;
         while (i as usize) < super::state::players_len() {
@@ -842,7 +846,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         local = sf(st).mLocalPlayer as c_ulong;
     }
     wf(w).mCurrentPlayer = local as c_long;
-    h(O::CommSetPlayerNumber, 0, &[local as i64]);
+    crate::gamecpp::net::global().set(ee_net::net::ffi_comms::EeNetCommsField::PlayerNumber, local as u32);
     ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, true, state_options(st).mUnitLimit as c_ulong);
     progress(18);
     h(O::WClearContinents, w, &[]);
@@ -862,7 +866,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, super::state::players_len() as c_ulong);
     }
     for i in 0..num_players(w) {
-        h(O::PlCivApplyDeferred, player(w, i), &[pa(st)]);
+        crate::civilization::ee_gamecpp_civ_apply_deferred(ee_sim::units::player_objects::civilization_of(player(w, i) as u64) as *mut c_void, player(w, i) as *mut c_void);
     }
     ee_sim::ai::next_game::schedule::ee_ai_collect_computer_players();
     progress(22);
@@ -968,7 +972,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     progress(25);
     if (wf(w).mEnvironmentManager as P) != 0 {
         let enabled = super::records::settings().mDisplayWeatherEffects && !super::cheats::multiplayer_session();
-        h(O::EnvSetEnabled, wf(w).mEnvironmentManager as P, &[enabled as i64]);
+        super::weather::ee_gamecpp_env_set_enabled(wf(w).mEnvironmentManager as *mut c_void, enabled);
     }
     if (wf(w).mEnvironmentManager as P) != 0 {
         h(O::EnvFnE123D, wf(w).mEnvironmentManager as P, &[]);
@@ -992,7 +996,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     h(O::GraphicsReleaseScene, 0, &[]);
     h(O::GraphicsInitialiseScene, 0, &[]);
     h(O::PickerLock, 0, &[]);
-    h(O::PickerReset, 0, &[]);
+    crate::gamecpp::sim_calls::picker_reset();
     h(O::PickerUnlock, 0, &[]);
     super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
     h(O::PathRequestPending, 0, &[pa(map(w))]);
@@ -1005,9 +1009,11 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         }
         let cp = pobj(pl).mComputerPlayer as P;
         if cp != 0 {
-            h(O::CpRefreshResourceCenters, cp, &[]);
+            // SAFETY: a live computer player
+            unsafe { ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp as u64) };
         } else {
-            h(O::PlRefreshTownGroups, pl, &[]);
+            // SAFETY: a live player
+            unsafe { ee_sim::units::player_kind::ee_units_player_refresh_town_groups(pl as *mut c_void) };
         }
     }
     let physics = crate::gamecpp::records::g_physics_saved();
@@ -1235,18 +1241,18 @@ pub extern "C" fn ee_gamecpp_world_unload_media(w: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_pause(pause: bool) -> c_long {
     let running =
-        h(O::CommIsServer, 0, &[]) != 0 && h(O::CommCTsProcessed, 0, &[]) > 0 && !super::cheats::multiplayer_session();
+        crate::gamecpp::net::global().is_server() && i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed)) > 0 && !super::cheats::multiplayer_session();
     if !running {
         return 0;
     }
-    let server = hp(O::CommServer, 0, &[]);
+    let net = crate::gamecpp::net::global();
     if !pause {
-        h(O::ServerUnpause, server, &[]);
+        ee_net::net::ffi_server::ee_net_sv_pause_game(net.server, false);
         h(O::UiPostPauseInformation, 0, &[0]);
         return 0;
     }
-    if h(O::ServerIsPaused, server, &[]) == 0 {
-        h(O::ServerPause, server, &[]);
+    if net.get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) == 0 {
+        ee_net::net::ffi_server::ee_net_sv_pause_game(net.server, true);
         h(O::UiPostPauseInformation, 0, &[1]);
         0
     } else {
@@ -1449,7 +1455,7 @@ pub extern "C" fn ee_gamecpp_world_resort(u: *mut c_void) {
             break;
         }
     }
-    h(O::UnLink, cx, &[pa(at)]);
+    crate::rts::units::ffi::ee_rts_unit_link(cx as *mut c_void, at as *mut c_void);
 }
 
 /// EEWorld::SetPopulationLimit (`limit`) and SetNumPlayers: the RTSWorld's, then every player's share bonus and
@@ -1467,7 +1473,7 @@ pub extern "C" fn ee_gamecpp_world_set_count(w: *mut c_void, population: bool, v
         let pl = player(w, i);
         if pl != 0 {
             pfields(pl).mShareBonus = 0;
-            h(O::PlCivApplyLevel21, player(w, i), &[]);
+            crate::civilization::ee_gamecpp_civ_apply_level21(ee_sim::units::player_objects::civilization_of(player(w, i) as u64) as *mut c_void);
         }
     }
     h(O::PlayerShareBonus, 0, &[0]);
@@ -1531,7 +1537,7 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
             at = 0;
         }
         let x = rts(u).mTileX;
-        h(O::UcAddToTile, unit_class(u), &[pa(u)]);
+        crate::gamecpp::sim_calls::class_dispatch(ee_sim::units::cls_dispatch::EE_UNITS_BODY_ADD_TO_TILE, unit_class(u), u);
         let (tx, ty) = (rts(u).mTileX, rts(u).mTileY);
         super::minimap::ee_gamecpp_minimap_move_unit(
             super::globals::get!(gMiniMap),
@@ -1545,7 +1551,7 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
             continue;
         }
         if hp(O::FxUnitTile, u, &[]) != 0 {
-            h(O::UcAddToRegion, unit_class(u), &[pa(u)]);
+            crate::gamecpp::sim_calls::class_dispatch(ee_sim::units::cls_dispatch::EE_UNITS_BODY_ADD_TO_REGION, unit_class(u), u);
             if ucf(unit_class(u)).mInfluence != 0 {
                 let (tx, ty) = (rts(u).mTileX, rts(u).mTileY);
                 h(O::InfluenceAddUnit, wf(w).mInfluenceTable as P, &[pa(u), tx as i64, ty as i64]);
@@ -1576,7 +1582,7 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
                 }
             }
         }
-        h(O::UnLink, u, &[pa(at)]);
+        crate::rts::units::ffi::ee_rts_unit_link(u as *mut c_void, at as *mut c_void);
         if uf(u).mHitPoints > 0 && cf(u).mIsCollidable != 0 {
             direct::cu_body(ee_sim::units::cu_world::EE_UNITS_CU_DO_CLEAR_CONTACTS, u);
             direct::cu_body(ee_sim::units::cu_body::EE_UNITS_CU_DO_FIND_CONTACTS, u);
@@ -1631,7 +1637,7 @@ pub extern "C" fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_i
     prts(old).mSlot = own_slot;
     let id = prts(pl).mPlayerID as u8 as usize;
     let comms = super::globals::get!(gCommunications) as P;
-    if h(O::CommIsServer, 0, &[]) != 0 {
+    if crate::gamecpp::net::global().is_server() {
         let t = super::session_objs::server_tail(comms);
         t.mFastSelectionID = t.mFastSelection[id];
     } else {
