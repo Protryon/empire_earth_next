@@ -139,24 +139,7 @@ public:
     PlatMutex* mCrit;                       // was a CRITICAL_SECTION (the platform layer's recursive mutex)
 };
 
-// Actual nonpolymorphic eight-byte lock guard: critical reference0, unsigned count4.
-// Original34B destructor29f2c0 leaves exactly the entered nesting count.
-// It holds the lock's platform mutex: a CriticalSection's, or one a Rust object owns (a socket's GetDataLock()).
-class AutoCrit {
-    PlatMutex* mCrit;
-    unsigned int mEnterCt;
-    AutoCrit();
-    AutoCrit(const AutoCrit&);
-    AutoCrit& operator=(const AutoCrit&);
-public:
-    explicit AutoCrit(CriticalSection& inCrit,bool inEnterNow=true)
-        : mCrit(inCrit.mCrit),mEnterCt(0) { if (inEnterNow) Enter(); }
-    explicit AutoCrit(PlatMutex* inCrit,bool inEnterNow=true)
-        : mCrit(inCrit),mEnterCt(0) { if (inEnterNow) Enter(); }
-    ~AutoCrit() { while (mEnterCt>0) { PlatMutexUnlock(mCrit); --mEnterCt; } }
-    void Enter() { PlatMutexLock(mCrit); ++mEnterCt; }
-    void Leave() { if (mEnterCt>0) { PlatMutexUnlock(mCrit); --mEnterCt; } }
-};
+#include EE_WON_DRV(EEWonNet_AutoCrit) // the drivers' part
 
 
 // WONAPI's reference-counting pointer (only operator-> is needed here; its out-of-line copy is 0x8306a)
@@ -276,20 +259,7 @@ typedef RefCount ServerContext; // a server list: a Rust-made RefCount (ee_won s
 class AuthContext; // ee/wonapi/WONAuthContext.h (a shim over ee_won authobj.rs)
 } //namespace WONAPI
 
-// The game room's published game information (provisional names): three strings and counts;
-// implicit ctor/dtor out of line 0xcb3cf/0xcb3ea (EEServer's unit), implicit operator= 0xcd9ba (EEWonNet.cpp; it
-// copies the word at +0x4c: sizeof 0x50, as EEWonNet.cpp's 0x50-byte locals). EEWonNet 0xcebbd/0xcece1 memcpy
-// +0x48 (addressable) and clear it whole, the lobby's Start clears bit 0. A plain word, not a bitfield union: the
-// implicit copy ctor 0x4d2258 copies it as one dword (a bitfield member adds xor/and bit merges).
-// (the numbers, the original's +0x3c..+0x4c, are the record EeWonNetInfoFields, its base: rust/won_lobby/records.h)
-struct EEWonNetGameInfo : EeWonNetInfoFields {
-    UWideString mGameName;                  // +0x00
-    UWideString mAddress;                   // +0x14
-    UWideString mPassword;                  // +0x28
-
-    // 0xcd9ba: the implicit member-wise copy (inline in the original; it returned nothing: no `mov eax, this`)
-    EEWonNetGameInfo& operator=(const EEWonNetGameInfo& inInfo) = default;
-};
+#include EE_WON_DRV(EEWonNet_GameInfo) // the drivers' part
 
 struct EeWonNet; // rust/won_lobby/wonnet.h
 
