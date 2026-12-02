@@ -616,7 +616,6 @@ extern "C" void ee_screenscpp_tt_engine_ai_name(uintptr_t inAi, void* inOut)
 extern "C" void ee_screenscpp_rc_music_start() { gMusicManager->Start(); }
 extern "C" void ee_screenscpp_rc_music_stop() { gMusicManager->Stop(); }
 extern "C" void ee_screenscpp_rc_mouse_sensitivity(float inValue) { gMouse->SetSensitivity(inValue); }
-extern "C" void ee_screenscpp_rc_external_lobby() { EEStartExternalLobby(); }
 extern "C" void ee_screenscpp_rc_start_editor(uintptr_t inManager)
 { static_cast<EEUIManager*>(reinterpret_cast<UIManager*>(inManager))->StartScenarioEditor(); }
 extern "C" uint32_t ee_screenscpp_rc_si_get_scenario()

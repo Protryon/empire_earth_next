@@ -631,23 +631,13 @@ public:
     bool ReadConfig_Unsafe(Component*,const char*,ResourceConfigTable*,ConfigParser*);
     void InitComponents(); // once, then every child config in name order
     static void SetResourceFolder(const std::string&);
-    SmartPtr<Sound> ReadSound();
     void EnsureComma();
-    GUIString ReadRawString(bool);
     SmartPtr<Font> ReadFont();
     SmartPtr<Image> ReadImage(bool);
-    bool HandleMapComponent();
-    bool HandleModify();
-    void SetDesiredSizeIfNecessary();
-    static SmartPtr<ResourceConfigTable> mResourceConfigTable; // the table a parse reads (ReadConfig_Unsafe sets it)
-    SmartPtr<RawImage> GetRawImageFromStr(const std::string&);
-    void AddChildToConfigMap(const GUIString&,ComponentConfig*,bool inAlways=false); // an empty name only inAlways
-    Background ReadBackground();
     int ReadInt();
     Component* ReadComponent();
     bool EndOfString();
     static std::string GetResourceFile(const std::string&);
-    void HandleFitText(); // a button kind's FITTEXT
 
     explicit ComponentConfig(EeWonCfgKind inKind = EeWonCfgKind::Component);
     virtual ~ComponentConfig();
@@ -656,15 +646,12 @@ public:
     virtual bool PreParse(ConfigParser*);
     virtual bool PostParse(ConfigParser*);
     virtual bool Virtual24(const std::string&); // the kind's tables and its bases' (WindowManager.cpp)
-    virtual bool GetPredefinedComponent(const std::string&, ComponentConfig*&, Component*&);
     virtual bool GetNamedValue(const std::string&, int&);
-    virtual bool CallNamedFunction(const std::string&, const std::vector<int>&, int&);
     virtual void SetComponent(Component* c) { ee_won_cfg_set_component(this, c); } // (compcfg.rs)
     GUIString ReadString(bool);
     int ReadColor();
     Component* Fn386860(const std::string& inName); // the named child config's component, borrowed
     bool ReadBool();
-    bool RunTable(int,const std::string&); // the table reader (ee_won cfgtab.rs, WindowManager.cpp); false: not its key
     SmartPtr<Component> mComponent;
     GUIString mConfigError;
     bool mHasSetWidth,mHasSetHeight,mHaveInitedComponents;
@@ -1140,7 +1127,8 @@ LobbyPlayer* GetMyLobbyPlayer();
 class WindowEventBase : public RefCount {
 public:
     WindowEventBase(long inType = 0, EeWonWinCall inHandler = (EeWonWinCall)0) : mRec{{(int32_t)inType}, 0, (uint32_t)inHandler} {}
-    virtual void Deliver() {}               // +0x04 (pure in the original); an input event's is Rust's (guisplit.rs wm_op)
+    // (its Deliver, +0x04, pure in the original and empty in the port, went in R6 WON round 53: every event's is Rust's,
+    // guisplit.rs wm_op)
     Window* GetWindow() const { return (Window*)this->mRec.window; }
     // the type (+0x08), an input event's fields and handler and the window (+0x0c): wmobj.rs's record, which the
     // Rust manager reads and sets in place (R6 WON GUI round 38)

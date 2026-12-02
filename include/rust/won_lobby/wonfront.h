@@ -397,6 +397,8 @@ enum class EeWonFrontCall : uint32_t {
   SsCancel,
   /// EEUICWonNetStatBox's destructor body (its text; LLE/UI round 11).
   StatDestruct,
+  /// EELobbyGameDoneEvent::ProcessEvent (the lobby's game form open event; R6 WON round 53: the class gone).
+  LobbyGameDone,
 };
 
 /// The host: `(op, a, b, c) -> result`.
