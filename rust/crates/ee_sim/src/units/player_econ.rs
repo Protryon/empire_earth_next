@@ -257,7 +257,10 @@ pub mod game {
         }
         fn text_length(&mut self, text: u64) -> i32 {
             // SAFETY: the decision's live UWideString (lle/UWideString.h: one pointer to its Rust record)
-            unsafe { ee_base::ustring::ee_uwstring_length(*(text as usize as *const *mut ee_base::ustring::EeUWideString)) as i32 }
+            unsafe {
+                ee_base::ustring::ee_uwstring_length(*(text as usize as *const *mut ee_base::ustring::EeUWideString))
+                    as i32
+            }
         }
         fn player_record(&mut self) -> (i32, [i32; 5], i32) {
             // SAFETY: the decision's live player and its record

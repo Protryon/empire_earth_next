@@ -8,9 +8,9 @@
 
 use crate::units::player_body::*;
 use crate::units::player_rest::{
-    EE_UNITS_PLAYER_BODY_ADD_CHECKSUM, EE_UNITS_PLAYER_BODY_ATC_UPDATE, EE_UNITS_PLAYER_BODY_CLOAKED, EE_UNITS_PLAYER_BODY_DETACHED,
-    EE_UNITS_PLAYER_BODY_GAME_TIME, EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT, EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT,
-    EE_UNITS_PLAYER_BODY_SET_CLOAKED, EE_UNITS_PLAYER_BODY_SET_DETACHED,
+    EE_UNITS_PLAYER_BODY_ADD_CHECKSUM, EE_UNITS_PLAYER_BODY_ATC_UPDATE, EE_UNITS_PLAYER_BODY_CLOAKED,
+    EE_UNITS_PLAYER_BODY_DETACHED, EE_UNITS_PLAYER_BODY_GAME_TIME, EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT,
+    EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT, EE_UNITS_PLAYER_BODY_SET_CLOAKED, EE_UNITS_PLAYER_BODY_SET_DETACHED,
     EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, EE_UNITS_PLAYER_BODY_TECH_LOAD, EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE,
     EE_UNITS_PLAYER_BODY_TECH_SAVE, EE_UNITS_PLAYER_BODY_TOWN_CONTINENT,
 };
@@ -198,7 +198,9 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             | EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED => return body_tech(op, p, a, b, c),
             // TEST ONLY: the headless simulation's idle local human (platform/PlatSim.h; player/tech round 12: were
             // EEPlayer.cpp's cases)
-            EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT => return Some(ee_base::plat_core::sim::gPlatSimNoHumanDefeat.get() as i64),
+            EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT => {
+                return Some(ee_base::plat_core::sim::gPlatSimNoHumanDefeat.get() as i64)
+            }
             EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT => {
                 let hits = &ee_base::plat_core::sim::gPlatSimNoHumanDefeatHits;
                 hits.set(hits.get().wrapping_add(1))
@@ -1002,7 +1004,11 @@ pub unsafe fn player(
             }
             // `gResource->GetString(a[0], *(UWideString*)a[1])` (player/tech round 12: was EEPlayer.cpp's case)
             EE_UNITS_PLAYER_X_STRING => {
-                ee_base::util::strings::ee_util_resource_string_get(a0 as u16, assign_wide, io.i[1] as usize as *mut c_void);
+                ee_base::util::strings::ee_util_resource_string_get(
+                    a0 as u16,
+                    assign_wide,
+                    io.i[1] as usize as *mut c_void,
+                );
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_CAMOUFLAGE_ON | EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF => {

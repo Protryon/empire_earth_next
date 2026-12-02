@@ -756,7 +756,9 @@ pub(crate) mod ffi {
         pub fn name_checksum(player: usize, checksum: usize) {
             let names = ee_sim::units::player_objects::names_of(player as u64);
             // SAFETY: the live player's name record and the live checksum's
-            unsafe { ee_base::error::checksum::ee_error_checksum_add_wide(checksum_record(checksum), (*names).mName.rec) };
+            unsafe {
+                ee_base::error::checksum::ee_error_checksum_add_wide(checksum_record(checksum), (*names).mName.rec)
+            };
         }
 
         /// `checksum->AddChecksum(name, value)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_checksum_add).

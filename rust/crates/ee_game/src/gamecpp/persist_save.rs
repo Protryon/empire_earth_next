@@ -637,16 +637,19 @@ fn missing() -> std::sync::MutexGuard<'static, Vec<Vec<u8>>> {
 }
 
 /// `EEScratch<std::vector<UWideString>>(kScratchLLMissing).clear()`.
+#[cfg_attr(test, allow(dead_code))] // (the screens' tests answer them on their fake)
 pub(crate) fn ll_missing_clear() {
     missing().clear();
 }
 
 /// `EEScratch<std::vector<UWideString>>(kScratchLLMissing).size()`.
+#[cfg_attr(test, allow(dead_code))] // (the screens' tests answer them on their fake)
 pub(crate) fn ll_missing_count() -> u32 {
     missing().len() as u32
 }
 
 /// `EEScratch<UWideString>(kScratchLobbyMissing) += missing[index] + "\n"`.
+#[cfg_attr(test, allow(dead_code))] // (the screens' tests answer them on their fake)
 pub(crate) fn lobby_missing_add(index: u32) {
     let mut line = missing()[index as usize].clone();
     line.extend_from_slice(b"\n\0");
