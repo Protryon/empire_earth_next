@@ -232,8 +232,6 @@ enum class EeSimDriverSed : uint32_t {
   LassoSetSelect,
   LassoSelectInRectangle,
   QuickSaveNew,
-  MRecord0,
-  MRecord1,
   MouseSetPosition,
   MapMesh,
   MapTile,

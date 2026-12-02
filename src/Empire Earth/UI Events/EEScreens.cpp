@@ -409,7 +409,7 @@ extern "C" void ee_screenscpp_server_set_load_responses(bool inValue)
 extern "C" void ee_screenscpp_server_set_load_state(bool inValue)
 { static_cast<EEServer*>(gCommunications)->mLoadState = inValue; }
 extern "C" void ee_screenscpp_send_scenario_start_loading()
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageStartLoading, {1, TMGetTime()}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageStartLoading, {1, TMGetTime()}), kSlotNone); }
 extern "C" void ee_screenscpp_campaign_background_image(void* inOut)
 { EEShimOut(inOut, EECampaignFormManager::Get()->mCampaign.GetBackgroundImage()); }
 extern "C" int32_t ee_screenscpp_data_find_file(EeScreensShimText inFile, uintptr_t* inSpec)
@@ -469,7 +469,7 @@ extern "C" void ee_screenscpp_intro_set_file(uintptr_t inSpec) { EEUISCIFormMana
 extern "C" void ee_screenscpp_parse_cheat(EeScreensShimText inText, long* inCode, long* inParameter)
 { gCheatCodes->ParseCheatCode(EEShimText(inText), *inCode, *inParameter); }
 extern "C" void ee_screenscpp_send_cheat(int64_t inCode, int64_t inParameter)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageCheatCode, {(long)inCode, (long)inParameter}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageCheatCode, {(long)inCode, (long)inParameter}), kSlotNone); }
 extern "C" void ee_screenscpp_button_set_text(uintptr_t inForm, uint32_t inControl, EeScreensShimText inText, uintptr_t inFont)
 { static_cast<UIButton*>(F(inForm)->GetControl(inControl))->SetText(EEShimText(inText), reinterpret_cast<GEFont*>(inFont)); }
 extern "C" void ee_screenscpp_last_auto_save(void* inOut) { EEShimOut(inOut, gGamePreferences.mSettings.mLastAutoSave); }
@@ -484,7 +484,7 @@ extern "C" void ee_screenscpp_display_message(EeScreensShimText inText, bool inF
 extern "C" bool ee_screenscpp_campaign_load(EeScreensShimText inFile)
 { return EECampaignFormManager::Get()->mCampaign.Load(EEShimText(inFile), EEScratch<UWideString>(kScratchCampaignError), false); }
 extern "C" void ee_screenscpp_send_connection_request(EeScreensShimText inName)
-{ gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(inName)}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(inName)}), kSlotNone); }
 extern "C" uintptr_t ee_screenscpp_path_new() { return (uintptr_t)new FSPath; }
 extern "C" void ee_screenscpp_path_dereference(uintptr_t inPath) { reinterpret_cast<FSPath*>(inPath)->Dereference(); }
 extern "C" void ee_screenscpp_spec_set_volume_startup(uintptr_t inSpec) { S(inSpec)->SetVolume(gStartupVolume); }
@@ -532,20 +532,20 @@ extern "C" int32_t ee_screenscpp_spec_fopen_append(uintptr_t inSpec) { return (i
 extern "C" void ee_screenscpp_world_dump_media(uintptr_t inSpec, bool inLeaks)
 { ee_gamecpp_world_dump_media(&gWorld, &(*S(inSpec)), inLeaks); }
 extern "C" void ee_screenscpp_send_enter_shift()
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageEnterShiftMode, {gPhysics->mGameTime}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageEnterShiftMode, {gPhysics->mGameTime}), kSlotNone); }
 extern "C" void ee_screenscpp_send_exit_shift()
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageExitShiftMode, {gPhysics->mGameTime}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageExitShiftMode, {gPhysics->mGameTime}), kSlotNone); }
 extern "C" void ee_screenscpp_protocol_load() { NEProtocol::GetProtocol(0, EEScratch<NEProtocol*>(kScratchShimProtocol)); }
 extern "C" void ee_screenscpp_world_move_player_to_editor()
 { ee_gamecpp_world_move_to_slot(0xfe, (uint8_t)(gWorld.GetCurrentPlayer()->GetSlot()), 1, &(EEScratch<NEProtocol*>(kScratchShimProtocol)->GetLocalAddress(gNetworkAdapter))); }
 extern "C" void ee_screenscpp_time_of_day(uintptr_t inTime) { TMGetTimeOfDay(*reinterpret_cast<TMTime*>(inTime)); }
 extern "C" void ee_screenscpp_send_save_to_all(EeScreensShimText inName)
-{ EEServerCast(gCommunications)->SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame, {0, 1, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inName)}), 15000, 12); }
+{ EEServerCast(gCommunications)->SendToAllAndWait(EENewMRecord(kMessageLoadOrSaveGame, {0, 1, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inName)}), 15000, 12); }
 extern "C" uintptr_t ee_screenscpp_main_group_selected_unit()
 { return (uintptr_t)reinterpret_cast<EEUnit*>(ee_screens_main_group_member(gUIManager->GetMainGameForm()->mMainGroup, EE_SCREENS_MGR_DO_SELECTED_UNIT, NULL, 0)); }
 extern "C" uintptr_t ee_screenscpp_formation_new(int32_t inKind) { return (uintptr_t)EEFormation::Create(inKind); }
 extern "C" void ee_screenscpp_send_change_formation(int32_t inKind)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageChangeFormation, {(long)inKind, true}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageChangeFormation, {(long)inKind, true}), kSlotNone); }
 extern "C" void ee_screenscpp_formation_set_b5c(uintptr_t inFormation)
 { reinterpret_cast<EEFormation*>(inFormation)->mB5C = true; }
 extern "C" void ee_screenscpp_selected_group_set_formation(uintptr_t inFormation)
@@ -591,7 +591,7 @@ extern "C" void ee_screenscpp_pdcs_civs_clear() { EEScratch<std::vector<EECivili
 extern "C" void ee_screenscpp_pdcs_civs_get() { ee_screens_civm_civilizations((uintptr_t)&(EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)), 0, true); }
 extern "C" uint32_t ee_screenscpp_pdcs_civs_count() { return (uint32_t)EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs).size(); }
 extern "C" uintptr_t ee_screenscpp_civ_request_new()
-{ return (uintptr_t)static_cast<NEMessage*>(new EEMRecord(kMessageCivUpgradesRequested, {gWorld.mCurrentPlayer, 0, EEScratch<std::vector<EECivUpgrade>>(kScratchPdcsUpgrades), EEScratch<UWideString>(kScratchPdcsName)})); }
+{ return (uintptr_t)static_cast<NEMessage*>(EENewMRecord(kMessageCivUpgradesRequested, {gWorld.mCurrentPlayer, 0, EEScratch<std::vector<EECivUpgrade>>(kScratchPdcsUpgrades), EEScratch<UWideString>(kScratchPdcsName)})); }
 extern "C" void ee_screenscpp_lobby_copy_new() { EEScratch<EEGameOptions*>(kScratchLobbyCopy) = new EEGameOptions; }
 extern "C" void ee_screenscpp_lobby_copy_from_options() { *EEScratch<EEGameOptions*>(kScratchLobbyCopy) = gWorld.mLobbyOptions; }
 extern "C" void ee_screenscpp_lobby_copy_clear_load_type() { EEScratch<EEGameOptions*>(kScratchLobbyCopy)->mLoadType = 0; }
@@ -754,11 +754,11 @@ extern "C" void ee_screenscpp_sc_dsu_sound9() { EEScratch<EESoundObject*>(kScrat
 extern "C" void ee_screenscpp_sc_dsu_sound10() { EEScratch<EESoundObject*>(kScratchDebugSound) = DSUC()->mModel->mSounds2[13]; }
 extern "C" void ee_screenscpp_sc_dsu_volume(float inVolume) { EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(inVolume); }
 extern "C" void ee_screenscpp_sc_send_player_information(uint32_t inA, uint32_t inB, int32_t inValue)
-{ gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessagePlayerInformation, {(long)inValue, (long)inA, 0.0f, (long)inB}), kSlotNone); }
+{ gCommunications->ProcessGuaranteedLocalUserInput(EENewMRecord(kMessagePlayerInformation, {(long)inValue, (long)inA, 0.0f, (long)inB}), kSlotNone); }
 extern "C" void ee_screenscpp_sc_send_game_option(int32_t inOption, int32_t inValue)
-{ gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageGameOptions, {(long)inOption, (long)inValue, UWideString("")}), kSlotNone); }
+{ gCommunications->ProcessGuaranteedLocalUserInput(EENewMRecord(kMessageGameOptions, {(long)inOption, (long)inValue, UWideString("")}), kSlotNone); }
 extern "C" void ee_screenscpp_sc_send_start_loading(uint8_t inFlag, int32_t inTime)
-{ gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {(unsigned char)inFlag, (int32_t)inTime}), kSlotNone); }
+{ gCommunications->ProcessGuaranteedLocalUserInput(EENewMRecord(kMessageStartLoading, {(unsigned char)inFlag, (int32_t)inTime}), kSlotNone); }
 
 // ---- the original ee_screenscpp_text's and _put_text's cases (texts_calls.rs; each one statement) and their
 // locals
@@ -773,7 +773,7 @@ extern "C" void ee_screenscpp_tp_question(uintptr_t inForm, EeScreensShimText in
 extern "C" void ee_screenscpp_tp_message(EeScreensShimText inText, bool inClose)
 { gUIManager->DisplayMessage(EEShimText(inText), true, NULL, 0, inClose); }
 extern "C" void ee_screenscpp_tp_ch_chat(EeScreensShimText inText)
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageInGameChat, {EEShimText(inText)}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageInGameChat, {EEShimText(inText)}), kSlotNone); }
 extern "C" void ee_screenscpp_tp_campaign_name(EeScreensShimText inText)
 { EECampaignFormManager::Get()->SetCampaignName(EEShimText(inText)); }
 extern "C" void ee_screenscpp_tp_campaign_description(EeScreensShimText inText)
@@ -791,15 +791,15 @@ extern "C" void ee_screenscpp_lobby_boot_set(UIForm* inCopy) { EEScratch<EEGameO
 extern "C" void ee_screenscpp_tp_question_delete(uintptr_t inForm, uint32_t inControl, EeScreensShimText inText)
 { gUIManager->DisplayQuestion(EEShimText(inText), true, reinterpret_cast<UIForm*>(static_cast<UIFileListBox*>(F(inForm)->GetControl(inControl))), EEScreensDeleteSelectedFile, 0); }
 extern "C" void ee_screenscpp_tp_save_message(EeScreensShimText inText)
-{ EEScratch<UIForm*>(kScratchSaveObject) = reinterpret_cast<UIForm*>(static_cast<NEMessage*>(new EEMRecord(kMessageLoadOrSaveGame, {0, 0, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inText)}))); }
+{ EEScratch<UIForm*>(kScratchSaveObject) = reinterpret_cast<UIForm*>(static_cast<NEMessage*>(EENewMRecord(kMessageLoadOrSaveGame, {0, 0, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inText)}))); }
 extern "C" void ee_screenscpp_tp_save_action(EeScreensShimText inName, EeScreensShimText inDescription)
 { EEScratch<UIForm*>(kScratchSaveObject) = reinterpret_cast<UIForm*>(static_cast<EEAction*>(new EEASaveGame(EEShimString(inName), true, EEShimString(inDescription)))); }
 extern "C" void ee_screenscpp_tp_save_question(uint32_t inPost, EeScreensShimText inText)
 { gUIManager->DisplayQuestion(EEShimText(inText), true, EEScratch<UIForm*>(kScratchSaveObject), EEScreensAnswer(EE_SCREENS_QA_SAVE_YES, inPost), EEScreensDropSave); }
 extern "C" void ee_screenscpp_tp_le_send_map_type(uint32_t inValue, EeScreensShimText inText)
-{ gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageGameOptions, {2, (long)inValue, EEShimText(inText)}), kSlotNone); }
+{ gCommunications->ProcessGuaranteedLocalUserInput(EENewMRecord(kMessageGameOptions, {2, (long)inValue, EEShimText(inText)}), kSlotNone); }
 extern "C" void ee_screenscpp_tp_le_chat(EeScreensShimText inText)
-{ gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageChat, {0, EEShimText(inText)}), kSlotNone); }
+{ gCommunications->ProcessGuaranteedLocalUserInput(EENewMRecord(kMessageChat, {0, EEShimText(inText)}), kSlotNone); }
 extern "C" void ee_screenscpp_tp_le_boot_question(EeScreensShimText inText)
 { gUIManager->DisplayQuestion(EEShimText(inText), true, reinterpret_cast<UIForm*>(EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)), EEScreensAnswer(EE_SCREENS_QA_BOOT, 0), EEScreensAnswer(EE_SCREENS_QA_BOOT, 1)); }
 extern "C" uintptr_t ee_screenscpp_tp_ui_manager() { return (uintptr_t)static_cast<UIManager*>(gUIManager); }
@@ -874,11 +874,11 @@ extern "C" void ee_screenscpp_rc_le_bitmap_off(uintptr_t inForm, uint32_t inCont
 extern "C" void ee_screenscpp_rc_le_ping(uintptr_t inForm, uint32_t inControl, float inPing)
 { static_cast<EEUICPing*>(F(inForm)->GetControl(inControl))->SetPing(inPing); }
 extern "C" void ee_screenscpp_rc_le_disconnect()
-{ gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}), kSlotNone); }
+{ gCommunications->ProcessGuaranteedLocalUserInput(EENewNEMRecord(kNetMessageClientDisconnectionNotification, {false}), kSlotNone); }
 extern "C" uint32_t ee_screenscpp_rc_le_rule(uint32_t inWhich, uint32_t inArg)
 { return EEScreensLobbyRule(inWhich, inArg); }
 extern "C" void ee_screenscpp_rc_go_request_pause()
-{ gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientRequestPause), kSlotNone); }
 
 // TEST ONLY: the world lock, for the SGVW trace's note of the reading thread's holds (ee_game screens/sgvw.rs)
 extern "C" const void* ee_screenscpp_sgvw_world_lock() { return gWorld.mLock; }

@@ -46,18 +46,6 @@ enum class EePhysCpp : uint32_t {
   SwapNew,
   SwapPush,
   SwapClear,
-  MsgSetOriginatingSlot,
-  /// `static_cast<NEMRecord*>(p)->Get<bool>(a0)`
-  RecBool,
-  RecU8,
-  RecU32,
-  GameCast,
-  /// `static_cast<EEMRecord*>(p)->mRecord`
-  RecordBytes,
-  NewChecksumResponse,
-  NewReportStatistics,
-  NewExitShiftMode,
-  NewCivTimerExpired,
   CaptureExecuted,
   UnitStoreCheck,
   TestHookCall,

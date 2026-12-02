@@ -982,7 +982,12 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         EE_NETMSG_WACT_START_GAME => {
             // every human has shown the main screen: the start at the offset time
             let time = ee_base::time::ee_time_get() as i64;
-            let message = hp(O::NewStartGameRecord, 0, &[time]);
+            // new NEMRecord(kNetMessageStartGame, {(unsigned long)time})
+            let message = crate::lle::nemsg::make_fixed(
+                ee_net::msgid::NEMessageID::kNetMessageStartGame as u8,
+                &(time as u32),
+                1,
+            );
             host_tail().mLoadState = 0;
             super::net::global().local_input(message as *mut c_void, MSG_SLOT_NONE);
             super::net::global().sv_set(EeNetSvSet::GameState, 2);

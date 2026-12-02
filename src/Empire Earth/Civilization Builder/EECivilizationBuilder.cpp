@@ -119,7 +119,7 @@ extern "C" void ee_screenscpp_cbh_upgrades_push(uint32_t inUpgrade) { EEScratch<
 extern "C" uint32_t ee_screenscpp_cbh_upgrades_count() { return (uint32_t)EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades).size(); }
 extern "C" uint32_t ee_screenscpp_cbh_upgrades_at(uint32_t inIndex) { return EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades)[inIndex]; }
 extern "C" uintptr_t ee_screenscpp_cbh_request_new(uint8_t inPlayer, EeScreensShimText inName)
-{ return (uintptr_t) new EEMRecord(kMessageCivUpgradesRequested, {inPlayer, 0, EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades), EEShimText(inName)}); }
+{ return (uintptr_t) EENewMRecord(kMessageCivUpgradesRequested, {inPlayer, 0, EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades), EEShimText(inName)}); }
 extern "C" bool ee_screenscpp_cbh_campaign_name() { return ee_gamecpp_options_campaign_map_name(&gWorld.mGameOptions, &(EEScratch<UWideString>(kScratchCBString))); }
 extern "C" void ee_screenscpp_cbh_question(EeScreensShimText inText, uintptr_t inForm, uint32_t inAnswer)
 { gUIManager->DisplayQuestion(EEShimText(inText), 1, (UIForm*)inForm, kCBAnswers[inAnswer], NULL); }
@@ -266,15 +266,15 @@ extern "C" void ee_screenscpp_civf_civ_set_points(uintptr_t inCtx) { CF(inCtx)->
 extern "C" bool ee_screenscpp_civf_can_afford_all(uintptr_t inCtx)
 { return ee_gamecpp_civ_can_afford_all(&CF(inCtx)->mPlayer->mCivilization, CF(inCtx)->mUpgrades.data(), CF(inCtx)->mUpgrades.size()); }
 extern "C" uintptr_t ee_screenscpp_civf_grant_new(uintptr_t inCtx, int64_t inPoints)
-{ return (uintptr_t) new EEMRecord(kMessageCivUpgradesPurchased, {CF(inCtx)->mPlayerIndex, (long)inPoints, CF(inCtx)->mUpgrades, CF(inCtx)->mName}); }
+{ return (uintptr_t) EENewMRecord(kMessageCivUpgradesPurchased, {CF(inCtx)->mPlayerIndex, (long)inPoints, CF(inCtx)->mUpgrades, CF(inCtx)->mName}); }
 extern "C" void ee_screenscpp_civf_send(uintptr_t inMessage)
 { gCommunications->ProcessLocalUserInput((NEMessage*)inMessage, kSlotNone); }
 extern "C" void ee_screenscpp_civf_refuse_print(uintptr_t inCtx)
 { sprintf(EEScratch<UWideString>(kScratchCFText), EEScratch<UWideString>(kScratchCFFormat), (const char*)CF(inCtx)->mPlayer->mName, (const char*)CF(inCtx)->mName, (const char*)::gWorld.GetCurrentPlayer()->mName); }
 extern "C" void ee_screenscpp_civf_chat_type()
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageSelectPlayerChatType, {0L}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageSelectPlayerChatType, {0L}), kSlotNone); }
 extern "C" void ee_screenscpp_civf_chat()
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageInGameChat, {EEScratch<UWideString>(kScratchCFText)}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageInGameChat, {EEScratch<UWideString>(kScratchCFText)}), kSlotNone); }
 extern "C" void ee_screenscpp_civf_random() { gPhysics->GetRandom(0L, 1L); }
 
 // Gives a player the civilization from a file (the game's, else the user's), buying its upgrades at no cost;

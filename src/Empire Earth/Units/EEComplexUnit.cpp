@@ -245,7 +245,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_UI_UPDATE_JIT: gUserInterface->UpdateJITManufacturing(); return 0;
     // SetBuilt's (inA the part)
     case EE_UNITS_CU_PART_REPLANT:
-        gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageReplantFarms, {theOther->mUnitID}), kSlotNone);
+        gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageReplantFarms, {theOther->mUnitID}), kSlotNone);
         return 0;
     case EE_UNITS_CU_PART_LOAD_BUTTONS: theOther->mPlayer->LoadUnitClassButtons(theOther->mUnitClass->GetUnitType()); return 0;
     // SetAnimation's (inA the model)

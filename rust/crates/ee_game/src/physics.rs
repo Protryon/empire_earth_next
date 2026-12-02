@@ -81,18 +81,6 @@ pub enum EePhysCpp {
     SwapPush,
     SwapClear,
     // ---- a message (p: an NEMessage*)
-    MsgSetOriginatingSlot,
-    /// `static_cast<NEMRecord*>(p)->Get<bool>(a0)`
-    RecBool,
-    RecU8,
-    RecU32,
-    GameCast,
-    /// `static_cast<EEMRecord*>(p)->mRecord`
-    RecordBytes,
-    NewChecksumResponse,
-    NewReportStatistics,
-    NewExitShiftMode,
-    NewCivTimerExpired,
     // ---- the captures
     CaptureExecuted,
     UnitStoreCheck,
@@ -240,7 +228,7 @@ fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
 
 /// `inMessage->SetOriginatingSlot(slot)` (the per-unit interface's borrowed slot: ai_host.rs)
 pub(crate) fn set_originating_slot(message: P, slot: u8) {
-    h(O::MsgSetOriginatingSlot, message, &[i64::from(slot)]);
+    crate::lle::nemsg::set_originating_slot(message, slot);
 }
 
 fn h(op: O, p: P, a: &[i64]) -> i64 {
@@ -249,6 +237,12 @@ fn h(op: O, p: P, a: &[i64]) -> i64 {
 
 fn h0(op: O) -> i64 {
     hf(op, 0, &[], &[])
+}
+
+/// `new EEMRecord(kind, {values})` (a Rust record: gamecpp mrecord.rs), its members integers.
+fn int_record(kind: ee_sim::message_ids::EEMessageID, values: &[i64]) -> P {
+    let values: Vec<_> = values.iter().map(|&v| crate::gamecpp::mrecord::EeGamecppMrValue::integer(v)).collect();
+    crate::gamecpp::mrecord::new_record(kind as u8, &values)
 }
 
 fn hp(op: O, p: P, a: &[i64]) -> P {
@@ -410,8 +404,14 @@ fn set_game_result(player: P, result: c_long) {
     };
 }
 
-fn b(op: O, p: P, a: &[i64]) -> bool {
-    h(op, p, a) != 0
+/// `static_cast<NEMRecord*>(m)->Get<T>(index)` of a `size`-byte member, zero-extended (netrecord.rs, the size
+/// verified)
+fn ne_get(m: P, index: u32, size: usize) -> u64 {
+    let at = crate::lle::netrecord::field_at(&mut crate::lle::netrecord::Native, m, index, size);
+    let mut v = [0u8; 8];
+    // SAFETY: the member's `size` bytes
+    unsafe { core::ptr::copy_nonoverlapping(at, v.as_mut_ptr(), size) };
+    u64::from_le_bytes(v)
 }
 
 /// A C string the C++ reads for the call.
@@ -1279,9 +1279,9 @@ fn physics_log(message: P, time: c_long, select: u8) {
     } else {
         0
     };
-    let record = if player != 0 { hp(O::GameCast, message, &[]) } else { 0 };
+    let record = if player != 0 && crate::lle::nemsg::is_game(message) { message } else { 0 };
     if player != 0 {
-        let bytes = if record != 0 { h(O::RecordBytes, record, &[]) } else { 0 };
+        let bytes = if record != 0 { crate::gamecpp::mrecord::record(record) as i64 } else { 0 };
         let (group, kind) = (active_group(player) as i64, i64::from(crate::lle::nemsg::message_type(message)));
         // SAFETY: the message's record bytes (or null), the live player and group
         unsafe {
@@ -1313,15 +1313,21 @@ fn drain_input(p: P) {
             continue;
         }
         crate::rts::physics::server_queue_pop_front(p);
-        if b(O::RecBool, message, &[2])
+        if ne_get(message, 2, 1) != 0
             && (gc::h(gc::O::CommIsServer, 0, &[]) != 0 || (gc::net::global().is_client() && !client_has_left()))
         {
-            let dump = b(O::RecBool, message, &[3]);
+            let dump = ne_get(message, 3, 1) != 0;
             let checksum = out_of_synch_checksum(p, dump, 1);
             if !dump {
                 let tick = gc::h(gc::O::CommCTsProcessed, 0, &[]);
-                let response = hp(O::NewChecksumResponse, 0, &[tick, checksum as i64]);
-                h(O::MsgSetOriginatingSlot, response, &[player_slot(current_player())]);
+                // new NEMRecord(kNetMessageWorldDatabaseChecksumResponse, {tick, checksum})
+                let values = [tick as u32, checksum as u32];
+                let response = crate::lle::nemsg::make_fixed(
+                    ee_net::msgid::NEMessageID::kNetMessageWorldDatabaseChecksumResponse as u8,
+                    values.as_ptr(),
+                    values.len(),
+                );
+                crate::lle::nemsg::set_originating_slot(response, player_slot(current_player()) as u8);
                 if gc::net::global().is_client() {
                     h(O::ProcessLocalInput, response, &[SLOT_NONE]);
                 } else {
@@ -1338,11 +1344,11 @@ fn drain_input(p: P) {
             EeNetCommsField::AverageTimeBetweenPhysicsTicks,
             get!(r, mAverageTimeBetweenPhysicsTicks) as c_ulong as u32,
         );
-        let ticks = h(O::RecU8, message, &[1]) as c_ulong;
+        let ticks = ne_get(message, 1, 1) as c_ulong;
         set!(r, mCurrentTick, get!(r, mCurrentTick).wrapping_add(ticks));
-        set!(r, mTicksToProcess, h(O::RecU8, message, &[1]) as c_ulong);
-        set_speed(p, 1.0f32 / h(O::RecU8, message, &[4]) as u8 as f32);
-        let mut count = h(O::RecU32, message, &[0]) as u32;
+        set!(r, mTicksToProcess, ne_get(message, 1, 1) as c_ulong);
+        set_speed(p, 1.0f32 / ne_get(message, 4, 1) as u8 as f32);
+        let mut count = ne_get(message, 0, 4) as u32;
         crate::lle::nemsg::release(message);
         gc::h(gc::O::CommCTsProcessed, 0, &[]);
         while count > 0 {
@@ -1364,10 +1370,10 @@ fn drain_input(p: P) {
             if ty == MESSAGE_REMOVE_PLAYER {
                 // ExecuteRemovePlayer with the record's player, booted (3), out of synch (1) and exiting (2)
                 crate::gamecpp::session_objs::remove_player(
-                    h(O::RecU8, input, &[0]) as u8,
-                    b(O::RecBool, input, &[3]),
-                    b(O::RecBool, input, &[1]),
-                    b(O::RecBool, input, &[2]),
+                    ne_get(input, 0, 1) as u8,
+                    ne_get(input, 3, 1) != 0,
+                    ne_get(input, 1, 1) != 0,
+                    ne_get(input, 2, 1) != 0,
                 );
             } else if SELECTION_MESSAGES.contains(&ty) {
                 // EEGameMessageCast(input)->ExecuteSelectionMessage()
@@ -1432,7 +1438,10 @@ fn report_statistics(_p: P) {
         report.second = second;
         (first, second)
     };
-    let message = hp(O::NewReportStatistics, 0, &[first as i64, second as i64]);
+    let message = int_record(
+        ee_sim::message_ids::EEMessageID::kMessageReportStatistics,
+        &[first as u32 as i64, second as u32 as i64],
+    );
     h(O::ProcessLocalInput, message, &[SLOT_NONE]);
 }
 
@@ -1527,13 +1536,13 @@ fn update_civ_timer(p: P) {
             let game_time = get!(r, mGameTime) as c_ulong;
             let message = if game_time > CIV_TIMER_LIMIT {
                 set!(r, mCivTimerRuns, false);
-                hp(O::NewCivTimerExpired, 0, &[0])
+                int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[0])
             } else if game_time > CIV_TIMER_SECOND_WARNING && !get!(r, mCivTimerSecondWarning) {
                 set!(r, mCivTimerSecondWarning, true);
-                hp(O::NewCivTimerExpired, 0, &[1])
+                int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[1])
             } else if game_time > CIV_TIMER_FIRST_WARNING && !get!(r, mCivTimerFirstWarning) {
                 set!(r, mCivTimerFirstWarning, true);
-                hp(O::NewCivTimerExpired, 0, &[1])
+                int_record(ee_sim::message_ids::EEMessageID::kMessageCivTimerExpired, &[1])
             } else {
                 return;
             };
@@ -1571,7 +1580,7 @@ fn serve_load_save_requests(p: P) {
                 ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGameResponse as u8,
                 &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(result as std::ffi::c_long as i64)],
             );
-            h(O::MsgSetOriginatingSlot, response, &[player_slot(current_player())]);
+            crate::lle::nemsg::set_originating_slot(response, player_slot(current_player()) as u8);
             if gc::h(gc::O::CommIsServer, 0, &[]) != 0 {
                 h(O::LogResponse, response, &[]);
                 crate::lle::nemsg::release(response);
@@ -1598,7 +1607,8 @@ fn check_shift_mode(p: P) {
         return;
     }
     if shift_key_up() {
-        let message = hp(O::NewExitShiftMode, 0, &[get!(r, mGameTime) as i64]);
+        let message =
+            int_record(ee_sim::message_ids::EEMessageID::kMessageExitShiftMode, &[get!(r, mGameTime) as c_long as i64]);
         h(O::ProcessLocalInput, message, &[SLOT_NONE]);
     }
 }

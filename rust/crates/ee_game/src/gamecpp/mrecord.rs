@@ -24,7 +24,7 @@ use ee_sim::netmsg::records::{
 
 use crate::screens::game_actions::{EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_POINT};
 
-use super::{h, hp, O, P};
+use super::{h, O, P};
 
 /// The codec's slots a message hands over (kNetMsgMaxSlots).
 const MR_MAX_SLOTS: usize = 32;
@@ -158,6 +158,93 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_list_free(message: *mut c_void) {
             drop(Box::from_raw(*slot));
             *slot = std::ptr::null_mut();
         }
+    }
+}
+
+/// A game message, `EEMRecord` (ee/EEMessage.h, whose class is a view of this record: no constructor, no
+/// destructor): a Rust allocation since game core round 26. NEMessage's reference count and four header bytes,
+/// EEMessage's selection id and send-when-out flag, the record's members (at a pointer boundary), the type's string
+/// (a `UWideString`: its Rust state's handle) and its list (a Rust byte list, NULL until used). The last
+/// `Dereference` frees it (nemsg.rs `release`, by the kind).
+#[repr(C)]
+pub struct EeGamecppMRecord {
+    pub reference_count: c_ulong,
+    pub message_type: u8,
+    pub for_specific_slot: u8,
+    pub originating_slot: u8,
+    pub reserved: u8,
+    pub fast_selection_id: u8,
+    pub can_send_when_out: bool,
+    /// EE_NETMSG_RECORD_BYTES (as `u64`s: the pointer boundary on every ABI)
+    pub record: [u64; 8],
+    pub string: ee_base::ustring::EeUWideStringObj,
+    pub list: *mut c_void,
+}
+
+const _: () = assert!(
+    std::mem::offset_of!(EeGamecppMRecord, fast_selection_id) == FAST_ID_AT
+        && std::mem::offset_of!(EeGamecppMRecord, record) == RECORD_AT
+        && std::mem::offset_of!(EeGamecppMRecord, string) == STRING_AT
+        && std::mem::offset_of!(EeGamecppMRecord, list) == LIST_AT
+);
+
+/// The bare record of a type (`EEMessage(type, flag)`: one reference, no slots, the rest zero).
+fn alloc_record(kind: u8, can_send_when_out: bool) -> P {
+    Box::into_raw(Box::new(EeGamecppMRecord {
+        reference_count: 1,
+        message_type: kind,
+        for_specific_slot: 0xff,
+        originating_slot: 0xff,
+        reserved: 0,
+        fast_selection_id: 0,
+        can_send_when_out,
+        record: [0; MR_RECORD_BYTES / 8],
+        string: ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        list: std::ptr::null_mut(),
+    })) as P
+}
+
+/// `new EEMRecord(type, {values})`: the sender's record (the send-when-out flag the type's), its members in wire
+/// order (ee_gamecpp_mrecord_init).
+///
+/// # Safety
+/// `values` points at `count` values (their strings and lists alive for the call).
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_mrecord_new(
+    kind: u8,
+    values: *const EeGamecppMrValue,
+    count: usize,
+) -> *mut c_void {
+    let when_out =
+        ee_sim::netmsg::records::ee_netmsg_record_flags(kind) & ee_sim::netmsg::records::EE_NETMSG_RECORD_WHEN_OUT != 0;
+    let m = alloc_record(kind, when_out) as *mut c_void;
+    // SAFETY: the new record; the caller's values
+    unsafe { ee_gamecpp_mrecord_init(m, values, count) };
+    m
+}
+
+/// `new EEMRecord(data)`, the factory's: the type at `data[1]`, no send flag, then the import.
+///
+/// # Safety
+/// `data` holds a received game message.
+pub unsafe fn new_record_from(data: *mut u8) -> P {
+    // SAFETY: the received bytes' type
+    let m = alloc_record(unsafe { *data.add(1) }, false);
+    // SAFETY: the new record, the received bytes
+    unsafe { ee_gamecpp_mrecord_import(m as *mut c_void, data, true) };
+    m
+}
+
+/// `delete` of a game record (its last reference): the list, the string and the record freed.
+///
+/// # Safety
+/// `m` is a record [`alloc_record`] made, not used again.
+pub unsafe fn free_record(m: P) {
+    // SAFETY: the caller's contract
+    unsafe {
+        ee_gamecpp_mrecord_list_free(m as *mut c_void);
+        let mut r = Box::from_raw(m as *mut EeGamecppMRecord);
+        r.string.free();
     }
 }
 
@@ -359,10 +446,8 @@ impl EeGamecppMrValue {
 
 /// `new EEMRecord(kind, {values})` from Rust: the bare record (`EEMRecord(kind)`), then its members in wire order.
 pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
-    let m = hp(O::SsNewRecord0, 0, &[i64::from(kind)]);
-    // SAFETY: the new record; the values and their strings alive for the call
-    unsafe { ee_gamecpp_mrecord_init(m as *mut c_void, values.as_ptr(), values.len()) };
-    m
+    // SAFETY: the values and their strings alive for the call
+    unsafe { ee_gamecpp_mrecord_new(kind, values.as_ptr(), values.len()) as P }
 }
 
 impl EeGamecppMrValue {

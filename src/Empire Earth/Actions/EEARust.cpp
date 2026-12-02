@@ -74,7 +74,7 @@ static EEComplexUnit* AsComplex(void* p, int64_t inComplex)
 // The join's and the migration's connection request (the original's NEMClientConnectionRequest)
 static NEMessage* NewConnectionRequest(EEARust* a, bool inBehindFirewall)
 {
-    return new NEMRecord(kNetMessageClientConnectionRequest, {inBehindFirewall, gBinaryChecksum}, {gGameVersion, a->mPlayerName});
+    return EENewNEMRecord(kNetMessageClientConnectionRequest, {inBehindFirewall, gBinaryChecksum}, {gGameVersion, a->mPlayerName});
 }
 
 // the objects game_actions_host.rs's sequences keep between cases (the UI thread's)
@@ -237,7 +237,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_N_WAIT_START: GA_SERVER->StartWaitingForReconnects(i[1]); return 0;
     case EE_SCREENS_GAH_N_MY_SLOT_NONE: GA_SYNC->SetMySendToSlot(kSlotNone); return 0;
     case EE_SCREENS_GAH_N_NEW_RECONNECT:   // the tick, the player
-        return (intptr_t)static_cast<NEMessage*>(new NEMRecord(kNetMessageClientReconnectionRequest, {gCommunications->GetNumberOfCTsProcessedInPhysics(), gWorld.mCurrentPlayer}));
+        return (intptr_t)static_cast<NEMessage*>(EENewNEMRecord(kNetMessageClientReconnectionRequest, {gCommunications->GetNumberOfCTsProcessedInPhysics(), gWorld.mCurrentPlayer}));
     // the scenario editor's and the saved games'
     case EE_SCREENS_GAH_E_APPLY_IMPROVEMENT:
         ee_units_player_econ(EEPlayerRefs(static_cast<EEUnit*>(p)->GetPlayer()), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, static_cast<EEUnit*>(p)->GetUnitClass()->GetUnitType(), (long)GA_A->mImprovement, i[1] != 0, 0, 0, 0.0f, NULL);

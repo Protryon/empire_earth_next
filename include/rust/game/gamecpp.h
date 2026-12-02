@@ -444,7 +444,6 @@ enum class EeGameCpp : uint32_t {
   MsgSaveGame,
   NewChatAction,
   NewLocationGoal2D,
-  NewStartGameRecord,
   NewTimerExpiredEvent,
   PlAddEvent,
   UnloadGoalTransport,
@@ -1131,7 +1130,6 @@ enum class EeGameCpp : uint32_t {
   PsSprintfTwoNumbers,
   PsMasterVolume,
   PsMusicVolume,
-  SsNewRecord0,
   SsNewRemovePlayer,
   SsNewBootClient,
   SsNewServerMigration,
@@ -1570,7 +1568,6 @@ enum class EeGameCpp : uint32_t {
   EcValidTile,
   EcVelocity,
   C11ScenarioExtension,
-  C11MsgNewRecord,
   C12GameWindowSize,
   C12WonNetCffdd,
   C12WonNetCfff2,
@@ -3317,6 +3314,15 @@ const uint8_t *ee_gamecpp_mrecord_list(const void *message, size_t *size);
 /// # Safety
 /// `message` is a game record being destroyed.
 void ee_gamecpp_mrecord_list_free(void *message);
+
+/// `new EEMRecord(type, {values})`: the sender's record (the send-when-out flag the type's), its members in wire
+/// order (ee_gamecpp_mrecord_init).
+///
+/// # Safety
+/// `values` points at `count` values (their strings and lists alive for the call).
+void *ee_gamecpp_mrecord_new(uint8_t kind,
+                             const EeGamecppMrValue *values,
+                             size_t count);
 
 /// EEMessage::ExportMessage: the codec's bytes in a new[] block (the caller deletes it), and their size.
 ///

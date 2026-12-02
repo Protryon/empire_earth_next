@@ -81,19 +81,14 @@ struct NEMRecordValue {
 // packed in wire order in mRecord (the transfer's 1 KB block among them), then the members that never travel (the
 // physics tick's rate); the strings by ordinal in mStrings; the communications ticks' players' inputs in
 // mPlayerInputs. The layout, the type's flags, its send-to-all-and-wait member, its response rule and its label are
-// the Rust's (ee_netmsg ne_records.rs). A sender passes the fixed members in record order, then the strings:
-// new NEMRecord(kNetMessageClientConnectionRequest, {theFirewall, theChecksum}, {gGameVersion, theName}).
+// the Rust's (ee_netmsg ne_records.rs). Game core round 26: the object is a Rust allocation (ee_game lle
+// netrecord.rs EeNeRecordObj; this class is its view, never constructed in C++). A sender passes the fixed members
+// in record order, then the strings:
+// EENewNEMRecord(kNetMessageClientConnectionRequest, {theFirewall, theChecksum}, {gGameVersion, theName}).
 // Members are numbered from 0 after the header, in the wire order of ee_netmsg engine.rs.
 class LLE_API NEMRecord : public NEMessage {
 public:
-    // the factory's: the type at inData[1], then the import
-    NEMRecord(unsigned char* inData) { ee_ne_record_construct_from(this, inData); }
-    NEMRecord(unsigned char inType, std::initializer_list<NEMRecordValue> inValues = {},
-              std::initializer_list<const char*> inStrings = {}) : NEMessage(inType)
-        { ee_ne_record_fill(this, reinterpret_cast<const int64_t*>(inValues.begin()), inValues.size(), inStrings.begin(), inStrings.size()); }
-    // the Rust's: fixed members only
-    NEMRecord(unsigned char inType, const uint32_t* inValues, size_t inCount) : NEMessage(inType) { ee_ne_record_fill_u32(this, inValues, inCount); }
-    ~NEMRecord() { ee_ne_record_destruct(this); }   // releases the players' inputs (the type's members: NEMessage's, by the kind)
+    NEMRecord() = delete;   // made by EENewNEMRecord (Rust), freed by the last Dereference
 
     // member inIndex as its type (the size is verified)
     template <class T> T Get(uint32_t inIndex) const
@@ -121,20 +116,23 @@ public:
 
 };
 
-// the members' places in the Rust (ee_game lle nemsg.rs: the count at 0, the header bytes after it, the record's
-// members at the next pointer boundary)
-static_assert(offsetof(NEMessage, mReferenceCount) == 0 && offsetof(NEMessage, mType) == sizeof(unsigned long) &&
-                  offsetof(NEMRecord, mRecord) == (offsetof(NEMessage, mType) + 4 + 7) / 8 * 8 &&
-                  offsetof(NEMRecord, mStrings) == offsetof(NEMRecord, mRecord) + sizeof(void*) &&
-                  offsetof(NEMRecord, mPlayerInputs) == offsetof(NEMRecord, mStrings) + 2 * sizeof(void*),
-              "ee_game lle nemsg.rs");
+// the view's members at the Rust record's places (ee_game lle netrecord.rs EeNeRecordObj)
+static_assert(offsetof(NEMessage, mReferenceCount) == offsetof(EeNeRecordObj, reference_count) &&
+                  offsetof(NEMessage, mType) == offsetof(EeNeRecordObj, message_type) &&
+                  offsetof(NEMRecord, mRecord) == offsetof(EeNeRecordObj, record) &&
+                  offsetof(NEMRecord, mStrings) == offsetof(EeNeRecordObj, strings) &&
+                  offsetof(NEMRecord, mPlayerInputs) == offsetof(EeNeRecordObj, player_inputs),
+              "ee_game lle netrecord.rs");
 
-// The C++ calls the Rust messages make (nemsg.rs): the engine record's constructors and deletion, the byte blocks'
-// new[] and delete[]
+// new NEMRecord(type, {values}, {strings}): a Rust record (the values truncated to their members, then the strings)
+inline NEMRecord* EENewNEMRecord(unsigned char inType, std::initializer_list<NEMRecordValue> inValues = {},
+                                 std::initializer_list<const char*> inStrings = {})
+{
+    return static_cast<NEMRecord*>(ee_ne_record_new(inType, reinterpret_cast<const int64_t*>(inValues.begin()), inValues.size(), inStrings.begin(), inStrings.size()));
+}
+
+// The C++ calls the Rust messages make (nemsg.rs): the byte blocks' new[] and delete[]
 inline const EeNeCppCalls kNECppCalls = {
-    [](unsigned char* inData) -> void* { return static_cast<NEMessage*>(new NEMRecord(inData)); },
-    [](unsigned char inType, const uint32_t* inValues, size_t inCount) -> void* { return static_cast<NEMessage*>(new NEMRecord(inType, inValues, inCount)); },
-    [](void* inMessage) { delete static_cast<NEMRecord*>(static_cast<NEMessage*>(inMessage)); },
     [](size_t inSize) { return new unsigned char[inSize]; },
     [](unsigned char* inBytes) { delete[] inBytes; },
 };

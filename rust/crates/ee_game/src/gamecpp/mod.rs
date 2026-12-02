@@ -535,7 +535,6 @@ pub enum EeGameCpp {
     MsgSaveGame,
     NewChatAction,
     NewLocationGoal2D,
-    NewStartGameRecord,
     NewTimerExpiredEvent,
     PlAddEvent,
 
@@ -1244,7 +1243,6 @@ pub enum EeGameCpp {
     //
     // ---- round 9, lane D (EECore9OpD's cases)
     // the session host's C++ objects (server.rs; Empire Earth.cpp's EEGameStateOp since EEServer.cpp went)
-    SsNewRecord0,
     SsNewRemovePlayer,
     SsNewBootClient,
     SsNewServerMigration,
@@ -1726,7 +1724,6 @@ pub enum EeGameCpp {
     //
     // ---- round 11, lane C (EECore11OpC's cases)
     C11ScenarioExtension,
-    C11MsgNewRecord,
     //
     // ---- round 11, lane E (EECore11OpE's cases)
     //

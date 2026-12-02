@@ -16,6 +16,7 @@
 #include "lle/GETransformation.h"
 #include "lle/GEQuaternion.h"
 #include "lle/UString.h"
+#include "lle/UWideString.h"
 
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
@@ -25,6 +26,7 @@ static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(
 static_assert(sizeof(GEQuaternion) == sizeof(EeGeQuaternion) && alignof(GEQuaternion) == alignof(EeGeQuaternion), "GEQuaternion is its Rust mirror EeGeQuaternion");
 static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
 static_assert(sizeof(UString) == sizeof(EeUStringObj) && alignof(UString) == alignof(EeUStringObj), "UString is its Rust mirror EeUStringObj");
+static_assert(sizeof(UWideString) == sizeof(EeUWideStringObj) && alignof(UWideString) == alignof(EeUWideStringObj), "UWideString is its Rust mirror EeUWideStringObj");
 
 /// A paint action's record (opaque to C++; the action's record holds it: `game_actions.rs`).
 struct EeScreensSeaPaint;
@@ -949,6 +951,25 @@ struct EeGameSaveHeaderFields {
   /// (3)
   unsigned long mNumPlayers;
   unsigned long mChecksum;
+};
+
+/// A game message, `EEMRecord` (ee/EEMessage.h, whose class is a view of this record: no constructor, no
+/// destructor): a Rust allocation since game core round 26. NEMessage's reference count and four header bytes,
+/// EEMessage's selection id and send-when-out flag, the record's members (at a pointer boundary), the type's string
+/// (a `UWideString`: its Rust state's handle) and its list (a Rust byte list, NULL until used). The last
+/// `Dereference` frees it (nemsg.rs `release`, by the kind).
+struct EeGamecppMRecord {
+  unsigned long reference_count;
+  uint8_t message_type;
+  uint8_t for_specific_slot;
+  uint8_t originating_slot;
+  uint8_t reserved;
+  uint8_t fast_selection_id;
+  bool can_send_when_out;
+  /// EE_NETMSG_RECORD_BYTES (as `u64`s: the pointer boundary on every ABI)
+  uint64_t record[8];
+  UWideString string;
+  void *list;
 };
 
 #endif  // EE_RUST_GAME_RECORDS_H
