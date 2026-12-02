@@ -438,12 +438,18 @@ pub fn aoi_land(map: &mut Map) {
         let n = blobs.len();
         for bi in 0..n {
             let b = blobs[bi].clone();
-            // offset the bite to the south-east of the continent's centre, half its size
+            // most continents get one inlet, its side and size drawn from the seed
+            if aoi_hash(bi as i32, 30, map.s.seed ^ 0xA01F_00B1) < 0.25 {
+                continue;
+            }
+            let ang = aoi_hash(bi as i32, 31, map.s.seed ^ 0xA01F_00B2) * 6.2831853;
+            let off = 0.30 + 0.20 * aoi_hash(bi as i32, 32, map.s.seed ^ 0xA01F_00B3);
+            let scale = 0.35 + 0.20 * aoi_hash(bi as i32, 33, map.s.seed ^ 0xA01F_00B4);
             blobs.push(AoiBlob {
-                cx: b.cx + b.rx * 0.35,
-                cy: b.cy + b.ry * 0.35,
-                rx: b.rx * 0.45,
-                ry: b.ry * 0.45,
+                cx: b.cx + ang.cos() * b.rx * off,
+                cy: b.cy + ang.sin() * b.ry * off,
+                rx: b.rx * scale,
+                ry: b.ry * scale,
                 bite: true,
             });
         }
