@@ -114,7 +114,7 @@ unsafe extern "C" fn native_hook(window: *mut c_void, message: u32, _: u64, _: i
     match message {
         0x433 => {
             // SAFETY: the game window's handle
-            unsafe { windows_sys_059::Win32::UI::WindowsAndMessaging::PostMessageA(window, 0x434, 0, 0) };
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageA(window, 0x434, 0, 0) };
             if won != 0 {
                 h(O::C12WonNetCffdd, won, &[]);
             }
