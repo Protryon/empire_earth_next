@@ -27,7 +27,7 @@
 pub mod calamity;
 pub mod calamity_capture;
 pub mod calamity_objects;
-mod gameops_direct;
+pub(crate) mod gameops_direct;
 pub mod graphics;
 pub mod message;
 pub mod startup;
@@ -194,116 +194,15 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 pub enum EeGameCpp {
     // ---- the units (p: an EEUnit*, or an EEComplexUnit* for the Cx ops)
     UnGetComplex = 1,
-    UnPlayer,
-    UnTileNode,
-    UnPosition,
-    UnGetModel,
-    UnKill,
-    UnTakeHit,
-    UnTechNode,
-    UnCastComplex,
-    CxLocation,
-    CxSetTransformation,
-    CxClearBuildTargets,
-    CxNumGoalQueues,
-    CxClearGoalQueue,
-    CxClearGoals,
-    CxSetDisabled,
-    CxStartAction,
-    CxHalt,
-    CxSetBuilt,
-    CxSetIsTinted,
-    CxTakeOffMap,
-    CxSetHitPoints,
-    CxSetOpenFraction,
-    CxGetEffect,
-    CxIsCarried,
-    CxOutermostCarrier,
-    CxWaypointCount,
-    CxNextWaypoint,
-    CxGetPathStart,
-    CxDropPath,
-    CxEffectHeight,
-    CxSet2DPosition,
     CxU0DC,
-    GroupTell,
-    CxSetLauncherClass,
-    CxSetOwner,
-    CxSetGoal,
-    CxSetVelocity,
-    CxMaxVelocity,
-    CxSetProjectileStart,
-    CxSetLocation,
-    CxSetHeight,
-    CxSetFlightTime,
-    CxSetOrientation,
-    CxPlayEffect,
-    PlayUnitEffect,
-    CxSightOffHere,
-    CxSightOnHere,
-    CxSetSight,
-    CxIsProtected,
-    CxSetIsDeletable,
-    CxAreaEffectsAdd,
-    CxAreaEffectsRemove,
-    UpdateUnitTile,
-    CombatFindDrop,
-    NewAttackGround,
-    NewAttackUnit,
-    NewCastCalamity,
-    NewLocation,
+    // the C++ chains' end markers (EEPlayer.cpp, EEContagionManager.cpp ESVERIFY_AT: no operation reaches them; UnGetComplex
+    // the first variant)
+    CxEffectHeight,
     // ---- the unit classes (p: an EEUnitClass*)
-    UcActionChanged,
-    UcIsLandBuilding,
-    UcHeightAt,
-    UcGroundLocation,
-    UcCreateUnit,
-    UcPlayCreationEffect,
-    UcLastLinkedCarrier,
-    UcLastLinked,
     // ---- the players (p: an EEPlayer*)
-    PlCanAfford,
-    PlPay,
-    PlAddWonder,
-    PlDeselect,
-    PlOffMapInfo,
-    OffMapSetReason,
     // ---- the world, the map, the physics
-    WorldAddr,
-    WorldCurrentPlayer,
-    MapTile,
-    TileUnits,
-    TileHeight,
-    MeshValidTile,
-    MeshZ,
-    MeshGetZ,
-    PhysGetRandom,
-    PhysRandomRange,
-    AeHas,
-    AeCreate,
-    AeRadius,
-    RefDereference,
-    UnitSetContains,
-    ContinentOfUnit,
-    ViewportInverseApply,
-    Verify,
     // ---- the effects (p: an EEGraphicEffect* where one is passed) and the sounds
-    EffUnit,
-    EffBetweenUnits,
-    EffAt,
-    EffPlaced,
-    EffBetween,
-    EffDestroy,
-    SoVolume,
-    SoPlayNode,
-    SoPlay,
-    NodeDereference,
-    SoCalamityParams,
-    ModelPart0,
-    GeModelRadius,
     // ---- the calamities (p: an EECalamity*, an EECalamityClass* for the Kl ops, the host for the Host ops)
-    CxIsColor,
-    CxSetColor,
     // ---- the world's bodies (world.rs): EEWorld (p the world), the game state (St: p the EEGameState), the
     // players, the units, the managers and globals they call
     AeClearEffects,
@@ -442,33 +341,6 @@ pub enum EeGameCpp {
     WorldLayoutRegister,
     // ---- the calamity objects' bodies (calamity_objects.rs): EECalamity, EECalamityManager (Mgr), EECalamityClass,
     // the contagion functors (Fn), the cast tests' host
-    AeHas2,
-    ContinentOfTile,
-    EffFinishDamaged,
-    EffGet,
-    EffKindOf,
-    FileClose,
-    FileOpenRead,
-    FileReadULong,
-    GfxEffectGet,
-    GfxEffectSize,
-    MapAreaOnMap,
-    MapIsEdgeTile,
-    MeshIsSpaceMap,
-    NodeReference,
-    PlLoadClassMedia,
-    SoPlayOnce,
-    SoSetParams,
-    SoundObjectGet,
-    SoundStop,
-    SoundUnloadSample,
-    TileFree,
-    UcCreateUnitAt,
-    UcInnerSphere,
-    UnStatsAttack,
-    VariantQuakeFactor,
-    WorldTileBlocked,
-    WorldUnit,
     // ---- the calamity capture's (calamity_capture.rs, TEST ONLY)
     // ---- the game state's bodies (state.rs; EEGameState.cpp's EEGameStateOp): St the state, Opt an
     // EEGameOptions*, OptPlayer an EEGameOptionsPlayer*
@@ -528,7 +400,6 @@ pub enum EeGameCpp {
     NewChatAction,
     NewStartGameRecord,
     NewTimerExpiredEvent,
-
 
     // ---- the start-up and shutdown (startup.rs; Empire Earth.cpp's EEStartupOp)
     WindowHide,
@@ -1883,9 +1754,6 @@ pub fn h(op: O, p: P, a: &[i64]) -> i64 {
 /// An operation with integer and float arguments.
 pub fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     let (ai, fi) = args(a, f);
-    if let Some(v) = gameops_direct::int(op, p, &ai, &fi) {
-        return v;
-    }
     // SAFETY: the host's operation over the C++ objects the caller holds (on the thread that owns them)
     unsafe { sys::ee_gamecpp(op, p, ai.as_ptr(), fi.as_ptr()) }
 }
@@ -1907,9 +1775,6 @@ pub fn hp(op: O, p: P, a: &[i64]) -> P {
 /// An operation answering a float (a C++ float, widened).
 pub fn hd(op: O, p: P, a: &[i64], f: &[f32]) -> f32 {
     let (ai, fi) = args(a, f);
-    if let Some(v) = gameops_direct::float(op, p, &ai, &fi) {
-        return v as f32;
-    }
     // SAFETY: as hf
     unsafe { sys::ee_gamecpp_f(op, p, ai.as_ptr(), fi.as_ptr()) as f32 }
 }
@@ -1984,6 +1849,6 @@ mod tests {
     #[test]
     #[should_panic(expected = "no C++")]
     fn a_host_call_in_a_test_is_a_bug() {
-        h(O::WorldAddr, 0, &[]);
+        crate::gamecpp::gameops_direct::world_addr(0, &[], &[]);
     }
 }

@@ -678,7 +678,7 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
             error = 3;
         }
         let caster_id = cal(calamity).mOriginatingUnitID;
-        let caster = hp(O::WorldUnit, 0, &[caster_id as i64]);
+        let caster = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
         super::calamity_objects::ee_gamecpp_calamity_set_unit(calamity as *mut c_void, caster as *mut c_void, false);
         if caster == 0 {
             if caster_id as u32 == u32::MAX {
@@ -695,12 +695,13 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
             crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_media_list(
                 class as *mut c_void,
                 ee_sim::tech::calamity_class::EE_CALAMITY_MEDIA_LOAD,
-                hp(O::UnPlayer, caster, &[]) as *mut c_void,
+                crate::gamecpp::gameops_direct::un_player(caster, &[], &[]) as usize as *mut c_void,
                 false,
             );
         }
         if cal(calamity).mHasTargetUnit {
-            let target = hp(O::WorldUnit, 0, &[cal(calamity).mTargetUnitID as i64]);
+            let target =
+                crate::gamecpp::gameops_direct::world_unit(0, &[cal(calamity).mTargetUnitID as i64], &[]) as usize;
             super::calamity_objects::ee_gamecpp_calamity_set_unit(
                 calamity as *mut std::ffi::c_void,
                 target as *mut std::ffi::c_void,

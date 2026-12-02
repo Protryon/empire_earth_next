@@ -734,7 +734,14 @@ pub unsafe fn player_call(p: u64, player: u64, what: u32, elapsed: f32) -> Optio
 ///
 /// # Safety
 /// As [`player_call`].
-pub unsafe fn player_add(p: u64, tile: (c_long, c_long), kind: c_long, player: u64, text: c_long, force: bool) -> Option<()> {
+pub unsafe fn player_add(
+    p: u64,
+    tile: (c_long, c_long),
+    kind: c_long,
+    player: u64,
+    text: c_long,
+    force: bool,
+) -> Option<()> {
     let f = EVENTS_HOST.load(std::sync::atomic::Ordering::Relaxed);
     if f == 0 {
         return None;

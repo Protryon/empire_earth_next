@@ -268,7 +268,7 @@ fn world() -> P {
     static WORLD: AtomicUsize = AtomicUsize::new(0);
     let mut w = WORLD.load(Ordering::Relaxed);
     if w == 0 {
-        w = crate::gamecpp::hp(crate::gamecpp::O::WorldAddr, 0, &[]);
+        w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
         WORLD.store(w, Ordering::Relaxed);
     }
     w
@@ -578,7 +578,7 @@ fn campaign_win() {
 /// The constructor's body: the save-game lock, the clocks and queues reset (`Init`), the thread's main loop started.
 #[no_mangle]
 pub extern "C" fn ee_physics_construct(p: *mut c_void) {
-    h(O::Verify, 0, &[h(O::CreateSaveLock, this(p), &[]), 281]);
+    crate::gamecpp::gameops_direct::verify(0, &[h(O::CreateSaveLock, this(p), &[]), 281], &[]);
     ee_physics_init(p);
     h(O::StartMainLoop, this(p), &[]);
 }
@@ -816,7 +816,7 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
     );
     let name = cstr(&name);
     let file = hp(O::FileOpen, 0, &[sa(&name)]);
-    h(O::Verify, 0, &[(file != 0) as i64, 544]);
+    crate::gamecpp::gameops_direct::verify(0, &[(file != 0) as i64, 544], &[]);
     for i in 0..num_players() {
         let player = player_at(i);
         put(file, "\n");
@@ -930,7 +930,11 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
             get!(r, mTicksToProcess) as c_long
         ),
     );
-    h(O::FileClose, file, &[]);
+    extern "C" {
+        fn fclose(file: *mut c_void) -> i32;
+    }
+    // SAFETY: the C runtime's file PlatFOpen opened above (FileOpen's FILE*: not an FSFile)
+    unsafe { fclose(file as *mut c_void) };
 }
 
 /// `GetOutOfSynchChecksum`: the world's out-of-synch checksum (`flags` picks the parts: map, calamities, air traffic,

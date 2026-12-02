@@ -74,7 +74,7 @@ fn read_whole_file(spec: P) -> Option<Vec<u8>> {
                 == DX_OK
                 && read == length);
     }
-    h(O::FileClose, spec, &[]);
+    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     ok.then_some(data)
 }
 

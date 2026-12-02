@@ -222,6 +222,25 @@ pub(crate) fn add_chat_player_line(pl: P, text: &[u8]) {
     add_chat_line(super::pcolor(pl), &bytes(super::player_name(pl)), text, chat_time(), 0);
 }
 
+/// `f(UString(a), UString(b))`: two C texts as C++ `UString`s (handles Rust makes and frees around the call).
+pub(crate) fn with_ustrings(
+    a: *const c_char,
+    b: *const c_char,
+    f: impl FnOnce(*const c_void, *const c_void) -> std::ffi::c_long,
+) -> std::ffi::c_long {
+    use ee_base::ustring::{ee_ustring_new_text, EeUStringObj};
+    // SAFETY: NUL-terminated texts (or NULL: an empty string)
+    let (mut a, mut b) =
+        unsafe { (EeUStringObj { rec: ee_ustring_new_text(a) }, EeUStringObj { rec: ee_ustring_new_text(b) }) };
+    let r = f(std::ptr::addr_of!(a) as *const c_void, std::ptr::addr_of!(b) as *const c_void);
+    // SAFETY: the handles made above, used by no one after
+    unsafe {
+        a.free();
+        b.free();
+    }
+    r
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,22 +256,4 @@ mod tests {
         assign_from(t.0, s.0);
         assert_eq!(bytes(t.0), b"Loading x");
     }
-}
-
-/// `f(UString(a), UString(b))`: two C texts as C++ `UString`s (handles Rust makes and frees around the call).
-pub(crate) fn with_ustrings(
-    a: *const c_char,
-    b: *const c_char,
-    f: impl FnOnce(*const c_void, *const c_void) -> std::ffi::c_long,
-) -> std::ffi::c_long {
-    use ee_base::ustring::{ee_ustring_new_text, EeUStringObj};
-    // SAFETY: NUL-terminated texts (or NULL: an empty string)
-    let (mut a, mut b) = unsafe { (EeUStringObj { rec: ee_ustring_new_text(a) }, EeUStringObj { rec: ee_ustring_new_text(b) }) };
-    let r = f(std::ptr::addr_of!(a) as *const c_void, std::ptr::addr_of!(b) as *const c_void);
-    // SAFETY: the handles made above, used by no one after
-    unsafe {
-        a.free();
-        b.free();
-    }
-    r
 }

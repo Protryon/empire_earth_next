@@ -57,7 +57,7 @@ fn near_area(at: Ge3DPoint, radius: f32) -> [c_long; 4] {
 pub extern "C" fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c_void) -> i64 {
     let cx = unit as P;
     let mut at = Ge3DPoint::default();
-    h(O::UnPosition, cx, &[ptr(&mut at)]);
+    crate::gamecpp::gameops_direct::un_position(cx, &[ptr(&mut at)], &[]);
     if !crate::gamecpp::records::cx(cx).mContainer.is_null() {
         return 0;
     }
@@ -78,7 +78,7 @@ pub extern "C" fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c
 pub extern "C" fn ee_gamecpp_contagion_immune(unit: u64) -> i64 {
     let cx = crate::gamecpp::records::un(unit as P).mComplexUnit as P;
     let mut effect: P = 0;
-    if h(O::CxGetEffect, cx, &[3, ptr(&mut effect)]) == 0 {
+    if crate::gamecpp::gameops_direct::cx_get_effect(cx, &[3, ptr(&mut effect)], &[]) == 0 {
         return 0;
     }
     // SAFETY: the unit's record
@@ -91,7 +91,7 @@ pub extern "C" fn ee_gamecpp_contagion_immune(unit: u64) -> i64 {
         0.0,
     ); // CONT (TEST ONLY)
     if effect != 0 {
-        h(O::EffUnit, cx, &[effect as i64, 0, 0, 0, 0]);
+        crate::gamecpp::gameops_direct::eff_unit(cx, &[effect as i64, 0, 0, 0, 0], &[]);
     }
     1
 }

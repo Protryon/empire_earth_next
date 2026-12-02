@@ -14,7 +14,7 @@ use ee_sim::units::player_stats::{
 
 use super::preferences::get_text;
 use super::stats_history::{self, StatsRecord};
-use super::{global_objects as gobj, h, hd, pa, ptr, Owned, O, P};
+use super::{global_objects as gobj, h, pa, ptr, Owned, O, P};
 
 /// The record's name suffix (the C++'s `sprintf(" #%ld")`; none for 0).
 pub fn world_stats_suffix(suffix: c_long) -> String {
@@ -27,7 +27,7 @@ pub fn world_stats_suffix(suffix: c_long) -> String {
 
 // the statistics' C++ calls (statistics.rs's host): the physics random draw, a player's statistics Set and resources
 unsafe extern "C" fn random(_: *mut c_void, low: f32, high: f32) -> f32 {
-    hd(O::PhysRandomRange, 0, &[], &[low, high])
+    crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[low, high]) as f32
 }
 
 unsafe extern "C" fn set(_: *mut c_void, slot: u32, series: c_long, value: c_long) {

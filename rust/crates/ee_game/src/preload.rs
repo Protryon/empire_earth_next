@@ -246,7 +246,7 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
         } else {
             0xfe
         };
-        let player = crate::gamecpp::hp(crate::gamecpp::O::WorldCurrentPlayer, 0, &[]);
+        let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
         let id = crate::gamecpp::h(crate::gamecpp::O::RoPlayerId, player, &[]);
         let values = [slot, id, 0].map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
         let response = crate::gamecpp::mrecord::new_record(
@@ -350,11 +350,11 @@ pub extern "C" fn ee_preload_start_queueing() {
 pub extern "C" fn ee_preload_construct(p: *mut c_void, priority: c_long) {
     let p = p as P;
     for (event, line) in [(0, 55), (1, 56), (2, 57)] {
-        h(O::Verify, 0, &[h(O::CreateEvent, p, &[event]), line]);
+        crate::gamecpp::gameops_direct::verify(0, &[h(O::CreateEvent, p, &[event]), line], &[]);
     }
     ee_preload_reset();
-    h(O::Verify, 0, &[h(O::CreateThread, p, &[]), 65]);
-    h(O::Verify, 0, &[h(O::SetThreadPriorityOk, p, &[i64::from(priority)]), 66]);
+    crate::gamecpp::gameops_direct::verify(0, &[h(O::CreateThread, p, &[]), 65], &[]);
+    crate::gamecpp::gameops_direct::verify(0, &[h(O::SetThreadPriorityOk, p, &[i64::from(priority)]), 66], &[]);
     h(O::ThreadCreatedWait, p, &[]);
     h(O::SetThreadName, p, &[]);
 }

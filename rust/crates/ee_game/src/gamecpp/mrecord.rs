@@ -24,7 +24,7 @@ use ee_sim::netmsg::records::{
 
 use crate::screens::game_actions::{EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_POINT};
 
-use super::{h, hp, O, P};
+use super::{hp, O, P};
 
 /// The codec's slots a message hands over (kNetMsgMaxSlots).
 const MR_MAX_SLOTS: usize = 32;
@@ -50,7 +50,7 @@ fn empty_slots() -> [EeNetMsgSlot; MR_MAX_SLOTS] {
 
 fn verify(ok: bool, line: i64) {
     if !ok {
-        h(O::Verify, 0, &[0, line]);
+        crate::gamecpp::gameops_direct::verify(0, &[0, line], &[]);
     }
 }
 
