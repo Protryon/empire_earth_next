@@ -893,7 +893,7 @@ mod game {
     }
 
     /// `kActionRequestLanding`
-    const ACTION_REQUEST_LANDING: i64 = crate::unit_ids::EEUnitActionID::kActionRequestLanding as i64;
+    const ACTION_REQUEST_LANDING: i64 = 1021;
 
     fn complex(unit: *mut c_void) -> *mut EeUnitsComplexUnitFields {
         (unit as usize + crate::world::heads::COMPLEX_UNIT_FIELDS) as *mut EeUnitsComplexUnitFields
