@@ -466,15 +466,12 @@ extern "C" int64_t ee_screenscpp_ll_open_check(EeScreensShimText inFile, EeScree
 { return EEOpenSaveGameFile(EEShimString(inFile), EEShimString(inDirectory), EEScratch<FSFileSpec*>(kScratchLLCheck)); }
 extern "C" void ee_screenscpp_ll_options_from_header(uintptr_t inHeader)
 { EEScratch<EEGameOptions>(kScratchLLOptions) = reinterpret_cast<EEPSaveGameHeader*>(inHeader)->mGameOptions; }
-extern "C" void ee_screenscpp_ll_missing_clear() { EEScratch<std::vector<UWideString>>(kScratchLLMissing).clear(); }
 extern "C" bool ee_screenscpp_ll_check_start(uintptr_t inHeader)
-{ return ee_gamecpp_ps_check_saved_options(&EEScratch<EEGameOptions>(kScratchLLOptions), &gWorld.mLobbyOptions, true, &EEScratch<std::vector<UWideString>>(kScratchLLMissing), reinterpret_cast<EEPSaveGameHeader*>(inHeader)->mNumPlayers - 1); }
+{ return ee_gamecpp_ps_check_saved_options(&EEScratch<EEGameOptions>(kScratchLLOptions), &gWorld.mLobbyOptions, true, reinterpret_cast<EEPSaveGameHeader*>(inHeader)->mNumPlayers - 1); }
 extern "C" void ee_screenscpp_ll_current_from_game() { EEScratch<EEGameOptions>(kScratchLLCurrent) = gWorld.mLobbyOptions; }
 extern "C" void ee_screenscpp_ll_current_load_type(uint32_t inLoadType) { EEScratch<EEGameOptions>(kScratchLLCurrent).mLoadType = inLoadType; }
 extern "C" bool ee_screenscpp_ll_check_load(uintptr_t inHeader)
-{ return ee_gamecpp_ps_check_saved_options(&EEScratch<EEGameOptions>(kScratchLLOptions), &EEScratch<EEGameOptions>(kScratchLLCurrent), false, &EEScratch<std::vector<UWideString>>(kScratchLLMissing), reinterpret_cast<EEPSaveGameHeader*>(inHeader)->mNumPlayers - 1); }
-extern "C" uint32_t ee_screenscpp_ll_missing_count() { return (uint32_t)EEScratch<std::vector<UWideString>>(kScratchLLMissing).size(); }
-extern "C" void ee_screenscpp_lobby_missing_add(uint32_t inIndex) { EEScratch<UWideString>(kScratchLobbyMissing) += EEScratch<std::vector<UWideString>>(kScratchLLMissing)[inIndex] + "\n"; }
+{ return ee_gamecpp_ps_check_saved_options(&EEScratch<EEGameOptions>(kScratchLLOptions), &EEScratch<EEGameOptions>(kScratchLLCurrent), false, reinterpret_cast<EEPSaveGameHeader*>(inHeader)->mNumPlayers - 1); }
 extern "C" void ee_screenscpp_le_map_display(uintptr_t inOptions, void* inOut)
 { EEShimOut(inOut, UWideString(EERMGetGeneratorDisplayName(GOPT(inOptions)->GetMapType()))); }
 

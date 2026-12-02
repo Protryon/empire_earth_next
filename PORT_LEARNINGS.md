@@ -45467,6 +45467,44 @@ changed no WON file):
 - gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 33, 33]; LAN game).
 Each fork ran its own builds, rust gate, won_host_coverage, the wontest programs over its classes and a LAN game.
 
+## Player/tech round 12: a class with default member initializers as a zeroed Rust allocation
+
+- **A zeroed allocation drops the C++ default member initializers.** EEPlayer's constructors were replaced by
+  `player_alloc::new` (ee_game gamecpp player_alloc.rs), which zeroes the memory and runs the old constructor bodies.
+  The C++ default constructor had also run the members' own initializers (GEColor's 1, 1, 1 for mColor and
+  mShadeColor), which are not in any body: the world player came out black. The oracle did not see it (no capture
+  reads player 0's colour); sim_editor's state dump did. When a class becomes a Rust allocation, list every member
+  initializer and every member constructor (`= {}`, `GEColor()`, `UWideString()`), not only the constructor bodies.
+- **Two lanes converting the same object from both ends.** Game core 25 moved the calamity manager to Rust and wrote
+  `calamity_restore` over the chunk's C++ list ops (PchCount/PchAt); this round's fork A, from an older base, made
+  the chunk's list a Rust Vec and dropped those ops. The merge keeps the newer owner's function and feeds it the
+  other side's data (`&[P]`), and the C++ `delete` of a calamity became core 25's `ee_gamecpp_calamity_delete`
+  (EECalamity is Rust-made now: a stray C++ `delete` would free Rust memory with the wrong allocator). After such a
+  merge grep both sides' removed op names (`O::CalDelete`, `O::NewCalamityHelper`) in the merged Rust: the build
+  catches a missing variant, not an op whose C++ case is gone but whose name survived in another enum list.
+- **A comparison that quietly stopped comparing.** The auto-save trim's sorted insert used `FSFileSpec < FSFileSpec`;
+  since LLE round 13 removed `FSFileSpec::operator<`, the expression compiled through the implicit `FILE*`
+  conversion, both null, so every file went last. The Rust port keeps the behaviour (documented); NTFS lists a
+  directory by name, so the trim order is unchanged in practice. Removing an operator from a class with an implicit
+  conversion can leave its callers compiling against the conversion.
+
+### Checks
+See docs/progress/player.md "Round 12" and the report; each fork ran both builds, the oracle, the saveload matrix and
+the rust gate; forks B and C ran sim_editor (both modes), fork C scenario_check.
+
+## Player/tech round 12 (resume): a C++ scratch vector read by two sides becomes a Rust static
+
+- The lobby's missing-players list was a `std::vector<UWideString>` scratch filled by Rust (through eight vector ops)
+  and read by three EEScreens.cpp shims. When every reader and writer is Rust, the list is a `Mutex<Vec<Vec<u8>>>`
+  static next to the function that fills it, and the screens' `Cpp` methods bind to Rust functions: the vector ops,
+  the shims and the scratch slot all go at once.
+- A member after a record in a class without a head entry (`EEGameOptionsPlayer::mName` after
+  `EeAppOptionsPlayerFields`): the Rust offset is the record's size rounded to pointer alignment, pinned by a C++
+  static_assert in the file that dropped the accessor.
+- A background build started before further edits links a mix: an unresolved-symbol failure right after deleting
+  shims may be the race, not the change. Rebuild before debugging.
+||||||| e163e4f15
+
 ## Determinism, round 1: the cross-platform gate, libm, finite state, only specified std orders (MODERNIZATION_PLAN G10, G1, G3, G14; audits G12, G13, G2; branch rust-det1, 2026-12-01)
 
 No sim result moved: the oracle (seeds 2-7) and its per-communications-tick checksum lines (`sim_oracle.py ticks`)

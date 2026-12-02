@@ -221,6 +221,8 @@ macro_rules! shim_call {
 }
 
 #[cfg(not(test))]
+use crate::gamecpp::persist_save;
+#[cfg(not(test))]
 use crate::rts::mouse_pointer;
 #[cfg(not(test))]
 use crate::screens::ae_direct;
@@ -1723,14 +1725,14 @@ shims! {
     fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> i64 = ee_screenscpp_ll_open_check;
     fn ll_check_file() -> usize = es_direct::ll_check_file;
     fn ll_options_from_header(header: usize) = ee_screenscpp_ll_options_from_header;
-    fn ll_missing_clear() = ee_screenscpp_ll_missing_clear;
+    fn ll_missing_clear() = persist_save::ll_missing_clear;
     fn ll_check_start(header: usize) -> bool = ee_screenscpp_ll_check_start;
     fn ll_current_from_game() = ee_screenscpp_ll_current_from_game;
     fn ll_current_load_type(load_type: u32) = ee_screenscpp_ll_current_load_type;
     fn ll_check_load(header: usize) -> bool = ee_screenscpp_ll_check_load;
     fn lobby_missing_clear() = str_direct::lobby_missing_clear;
-    fn ll_missing_count() -> u32 = ee_screenscpp_ll_missing_count;
-    fn lobby_missing_add(index: u32) = ee_screenscpp_lobby_missing_add;
+    fn ll_missing_count() -> u32 = persist_save::ll_missing_count;
+    fn lobby_missing_add(index: u32) = persist_save::lobby_missing_add;
     fn le_map_display(options: usize, out: EeScreensShimOut) = ee_screenscpp_le_map_display;
     // EEScreens.cpp's post-game summary (post_game_calls.rs)
     fn pgs_records() -> u32 = ee_screenscpp_pgs_records;
@@ -2540,7 +2542,7 @@ shims! {
     fn civh_sight_on(unit: usize) = civ_direct2::civh_sight_on;
     fn civh_sight_off(unit: usize) = civ_direct2::civh_sight_off;
     fn civh_population_limit(player: i32) -> i64 = ee_screenscpp_civh_population_limit;
-    fn civh_recompute_area_effects(player: i32) = ee_screenscpp_civh_recompute_area_effects;
+    fn civh_recompute_area_effects(player: i32) = civ_direct::civh_recompute_area_effects;
     fn civh_show_selection_areas(player: i32) = civ_direct2::civh_show_selection_areas;
     fn civh_research(player: i32, kind: i64) = civ_direct::civh_research;
     fn civh_node(player: i32, kind: i64) -> usize = civ_direct::civh_node;
@@ -2550,7 +2552,7 @@ shims! {
     fn civh_node_set_obsolete(node: usize) = civ_direct::civh_node_set_obsolete;
     fn civh_sound(kind: i64) -> usize = ee_screenscpp_civh_sound;
     fn civh_sound_load(sound: usize) = ee_screenscpp_civh_sound_load;
-    fn civh_add_sound(player: i32, sound: usize) = ee_screenscpp_civh_add_sound;
+    fn civh_add_sound(player: i32, sound: usize) = civ_direct::civh_add_sound;
     fn civh_effect(kind: i64) -> usize = ee_screenscpp_civh_effect;
     fn civh_effect_load(effect: usize) = ee_screenscpp_civh_effect_load;
     fn civh_add_effect(player: i32, effect: usize) = ee_screenscpp_civh_add_effect;
@@ -2694,15 +2696,15 @@ shims! {
     fn civf_upgrades(ctx: usize) -> usize = ee_screenscpp_civf_upgrades;
     fn civf_upgrade_count(ctx: usize) -> usize = ee_screenscpp_civf_upgrade_count;
     fn civf_name_string(ctx: usize, id: i64) = ee_screenscpp_civf_name_string;
-    fn civf_civ_clear(ctx: usize) = ee_screenscpp_civf_civ_clear;
-    fn civf_civ_points_to_max(ctx: usize) = ee_screenscpp_civf_civ_points_to_max;
-    fn civf_civ_set_points_and_max(ctx: usize, points: u64) = ee_screenscpp_civf_civ_set_points_and_max;
+    fn civf_civ_clear(ctx: usize) = player_direct::civf_civ_clear;
+    fn civf_civ_points_to_max(ctx: usize) = player_direct::civf_civ_points_to_max;
+    fn civf_civ_set_points_and_max(ctx: usize, points: u64) = player_direct::civf_civ_set_points_and_max;
     fn civf_civ_set_name(ctx: usize) = ee_screenscpp_civf_civ_set_name;
-    fn civf_civ_can_afford(ctx: usize, upgrade: u32) = ee_screenscpp_civf_civ_can_afford;
-    fn civf_cost() -> u64 = ee_screenscpp_civf_cost;
-    fn civf_civ_max_points(ctx: usize) -> u64 = ee_screenscpp_civf_civ_max_points;
-    fn civf_civ_buy(ctx: usize, upgrade: u32) = ee_screenscpp_civf_civ_buy;
-    fn civf_civ_set_points(ctx: usize) = ee_screenscpp_civf_civ_set_points;
+    fn civf_civ_can_afford(ctx: usize, upgrade: u32) = player_direct::civf_civ_can_afford;
+    fn civf_cost() -> u64 = player_direct::civf_cost;
+    fn civf_civ_max_points(ctx: usize) -> u64 = player_direct::civf_civ_max_points;
+    fn civf_civ_buy(ctx: usize, upgrade: u32) = player_direct::civf_civ_buy;
+    fn civf_civ_set_points(ctx: usize) = player_direct::civf_civ_set_points;
     fn civf_can_buy() -> bool = civ_direct::civf_can_buy;
     fn civf_purchased(ctx: usize) -> bool = player_direct::civf_purchased;
     fn civf_custom_civs() -> bool = civ_direct::civf_custom_civs;
