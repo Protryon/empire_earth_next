@@ -5,8 +5,9 @@
 //
 // New (the physics models' lane, round 1): the models are whole in Rust (ee_units pm.rs, pm_ground.rs, pm_air.rs:
 // every body and each kind's virtual dispatch, as the vtables chose them). The singletons stayed: one EEPhysicsModel
-// per kind, its index (ee_units EE_UNITS_PM_*: 0 land .. 11 spaceship) the only member. Rust calls back into the C++
-// through EEPhysicsModel.cpp's ee_units_pm_host_* functions (the unit's location, path, goals, the map, the effects).
+// per kind, its index (ee_units EE_UNITS_PM_*: 0 land .. 11 spaceship) the only member. Game core round 27: the
+// singletons are Rust's (ee_units_pm_model), the step is ee_units_pm_step(mKind, unit) and the models' host is Rust
+// (ee_sim units pm_host.rs, ee_game gamecpp pm_host.rs).
 #ifndef EE_EEPHYSICSMODEL_H
 #define EE_EEPHYSICSMODEL_H
 
@@ -16,10 +17,8 @@ class GE3DPoint;
 
 class EEPhysicsModel {
 public:
-    explicit EEPhysicsModel(long inKind) : mKind(inKind) {}
+    EEPhysicsModel() = delete;   // the twelve are Rust's (ee_units_pm_model)
 
-    // 0x156897: the step of the unit's physics action (0..5), then the after-step work (the collisions, the push)
-    void Step(EEComplexUnit* inUnit);
     // +0x60 of the airplane models: the displayed bank for the turn rate (the airplane classes' death roll)
     // an EEPMAirplane (the airplane or the air animal model: the classes' dynamic_casts)
     bool IsAirplane() const { return this->mKind == 1 || this->mKind == 10; }
@@ -30,7 +29,5 @@ public:
 // 0x4de374 (cdecl; the crashing airplane's class +0xcc effect at inLocation) (provisional name; argument types
 // inferred)
 void EEPlaceImpactDecal(EEComplexUnit* inUnit, GE3DPoint& inLocation);
-void EEInitPhysicsModels();     // 0x1543b7 (creates the 12 singletons gPhysicsModels[], reads world table entry 79)
-void EEFreePhysicsModels();
 
 #endif

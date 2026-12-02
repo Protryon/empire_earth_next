@@ -1229,7 +1229,11 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
     super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut c_void);
     let world = super::records::world_options_ptr(super::records::g_world());
     super::options::ee_gamecpp_options_set_defaults(world as *mut c_void);
-    h(O::InitPhysicsModels, 0, &[]);
+    // EEInitPhysicsModels: the world table's trample minimum (the models are ee_sim's)
+    let trample = ee_data::tables::ee_data_world_entry(
+        ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32,
+    );
+    ee_sim::units::pm_flight::ee_units_pm_set_trample_min(trample.mFloatValue);
     h(O::NewMouse, 0, &[]);
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
     let r = h(O::MouseLoad, 0, &[]);
@@ -1281,7 +1285,6 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
     }
     h(O::AeManagerClear, 0, &[]);
     h(O::GameStateClear, 0, &[]);
-    h(O::FreePhysicsModels, 0, &[]);
     ee_sim::rmap::object::ee_rmap_generators_clear();
 }
 

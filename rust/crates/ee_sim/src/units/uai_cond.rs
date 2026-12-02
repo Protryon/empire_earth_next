@@ -84,6 +84,8 @@ pub const EE_UNITS_UAI_HAS_BLOCKING: i32 = 134;
 pub const EE_UNITS_UAI_RANDOM: i32 = 135;
 /// `gUnitAIWaitScale`
 pub const EE_UNITS_UAI_WAIT_SCALE: i32 = 136;
+/// `gUnitAIWaitScale` (0x4c2374: 4000, never written; game core round 27: the constant, the game host's answer)
+pub const UNIT_AI_WAIT_SCALE: i64 = 4000;
 /// `mActiveGoal`
 pub const EE_UNITS_UAI_ACTIVE_GOAL: i32 = 137;
 /// `mUnitClass->mIsMelee`

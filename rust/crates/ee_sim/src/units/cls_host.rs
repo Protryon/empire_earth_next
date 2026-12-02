@@ -1107,6 +1107,9 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
 
 impl crate::units::uai_cond::UaiHost for ClsGame {
     fn uai(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsCondIo) -> i64 {
+        if op == crate::units::uai_cond::EE_UNITS_UAI_WAIT_SCALE {
+            return crate::units::uai_cond::UNIT_AI_WAIT_SCALE;
+        }
         // SAFETY: the C++ statement reads live objects the bodies hand it (the plain record reads and stores
         // first: cu_view.rs)
         unsafe {
