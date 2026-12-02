@@ -45466,3 +45466,51 @@ changed no WON file):
   the rest the slot's game name and the caret;
 - gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 33, 33]; LAN game).
 Each fork ran its own builds, rust gate, won_host_coverage, the wontest programs over its classes and a LAN game.
+
+## The dependencies lane, round 2: the AI manifest on serde_json, YAML on serde-saphyr, CSV on the csv crate (modernization A4, A5, A6; ee_sim ai/json.rs, manifest.rs; ee_base yaml.rs, plat_core/config.rs; ee_data text.rs; branch rust-deps2, 2026-12-01)
+
+docs/progress/deps.md "Round 2" has the table (lines, crates). Goldens may move under docs/MODERNIZATION_PLAN.md; the
+oracle may not, and did not.
+
+- **serde_json may not be anywhere in ee_sim's dependency graph**, not as a dev-dependency, not through ee_base.
+  Its `PartialEq<Value>` impls for the integer types make `x == y as _` and `assert_eq!(v, vec![])` ambiguous in
+  every crate that has it in its graph (rustc considers the impls of every crate it loads, an extern crate of a
+  dependency or a dev-dependency included), and the units lanes write such comparisons all the time: the first A4
+  needed a type named in units/player_diplomacy.rs, and the next merge of origin/rust brought another in
+  units/unit_calls.rs. So ee_sim keeps only the manifest's serde tree (`ai::json::Value`, serde alone has no such
+  impls); `json::parse(text, serde_json::from_slice)` takes the reader from its caller (ee_game's cp_engine.rs), the
+  manifest's tests are ee_game's (tests/ai_manifest.rs, reading ee_sim's golden_ai.txt), and the dead C entry
+  `ee_ai_manifest_read` and its family (no C++ caller) went.
+- **A crate's YAML reader must keep the text as written.** The db's compiler types the scalars itself (`0x10`,
+  `1.50`, `.inf`, `007`), and config.yaml's `GetInt` reads `0x10` too, but serde's `deserialize_any` hands over
+  typed values. `ee_base::yaml::tree` reads every value as `Spanned<…>` and takes a typed scalar's text from the
+  document by its span (`Location::span().byte_offset()`; an alias by `defined`, its anchor). A string the crate
+  lends (`visit_borrowed_str`) is kept as its address in the document: no copy.
+- **serde-saphyr is slower than the hand-written subset**: the db's load (`ee_data_startup`, release) went from
+  about 0.5 s to 1.7-2.1 s; the crate alone takes about 0.5 s on each of dbobjects.yaml (5.4 MB) and
+  dbgraphics.yaml (3.7 MB). Lending instead of copying took the allocations from 1.4 million to 660,000 (57,000
+  before). Its default budget (250,000 nodes, 1,000,000 events) refuses dbobjects.yaml: ee_base::yaml allows eight
+  times the db's size.
+- **Strict booleans and duplicate keys have reach.** `yes` is a text, so `PlatConfigGetInt` no longer reads it
+  as 1; config.yaml's keys are case-insensitive to the game but not to YAML, so `Key:` and `key:` are two YAML keys
+  folded into one block; a duplicate key makes the whole file unreadable (it is kept as config.yaml.bad).
+- **The csv crate's record position is where it started to read**: before the previous line's end and any blank
+  lines, and its line count takes a CR LF for two. The record's line is counted from the bytes instead. The crate is
+  lenient where RFC 4180 is not (an unterminated quoted cell runs to the end, `"a"b` is `ab`): those two stay errors
+  through a check of each record's text.
+- **ee_data now links ee_base**: its test programs and the cppgate exe get the platform layer's SDL and C++ calls,
+  never made there; they link with unresolved symbols allowed (ee_data/build.rs as the other crates', cppgate's
+  `/force:unresolved`). Linker warnings list them; they are not errors.
+- **Prove a reader swap old against new, then delete the copy**: a test-only copy of the old text.rs against the
+  new over every table of data/db (trees, kinds, quoted flags, lines; CSV cells and lines) found the CSV line
+  offset at once; cppgate's outcomes per parity and rules case, recorded from both builds (an `EE_OUTCOMES` patch,
+  not committed), showed the 250 cases unchanged but y_anchor.
+- **Gates** (on a57342e62, the round merged with origin/rust dccf21878):
+
+| Gate | Result |
+|---|---|
+| `build.py -j 10 --sim`, `--test-profile windowed-software` | EE-AOC, EE-SIM, test image: 78 inputs, 0 unresolved, 0 duplicates; no Rust error |
+| `rust_build.py header`, `gate` | headers current (388); rust gate: PASS |
+| `eedata.py check`, `cppgate` | PASS; PASS (37/37 tables identical, content dumps identical, 146/146 parity, 104 rules cases) |
+| oracle, seeds 2-7 | identical to the main checkout's `ref` (oracle: PASS) |
+| `gates.sh` (its own open tree) | GATES PASS: tour; ai-game time-cap, PT 11994, units [5, 33, 33], alive_computers [2, 3], engines classic_lua x 2; lan-game |

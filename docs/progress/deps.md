@@ -103,3 +103,39 @@ one-time re-baseline is cheap.
   the platform objects.
 
 Gates on the merged tip: PORT_LEARNINGS "The dependencies lane, round 1" (all pass; no golden re-baselined).
+
+## Round 2 (branch rust-deps2, 2026-12-01): the modernization plan's A4, A5, A6
+
+The rules of docs/MODERNIZATION_PLAN.md: goldens may move (named in each commit), the simulation may not (the
+oracle, seeds 2-7, stays identical).
+
+| Item | Files | Rust lines (+ / -) | Crates added |
+|---|---|---|---|
+| A4: the AI manifest on serde_json | `ee_sim/src/ai/json.rs` 348 -> 87 (a serde tree keeping fields in file order; the reader, serde_json, is the caller's); the manifest's tests moved to ee_game `tests/ai_manifest.rs`; the dead C entries `ee_ai_manifest_*` gone | +325 / -627 | none (serde, serde_json were in the lock) |
+| A5: one YAML crate | new `ee_base/src/yaml.rs` (345, with tests): the options, `tree` (texts as written, lent from the document); `ee_data/src/text.rs`'s YAML half; `ee_base/src/plat_core/config.rs`'s reader and writer | +842 / -806 | serde-saphyr 2.2.0 (3.0 is 3.0.0-rc.1), granit-parser, annotate-snippets, anstyle, arraydeque, base64 0.23, core_detect, encoding_rs, encoding_rs_io, multiversion_no_op, nohash-hasher, unicode-width 0.2.3, zmij; memchr 2.7.4 -> 2.8.3 |
+| A6: CSV on the csv crate | `ee_data/src/text.rs`'s CSV half | +89 / -102 | csv 1.4.0, csv-core |
+
+In all: +1,256 / -1,535 lines of `.rs` (-279). Without the tests: json.rs 312 -> 87, ai/ffi.rs -100, text.rs
+1,119 -> 649, config.rs 849 -> 737, yaml.rs +258: -649. The tests grew: config.rs's cover every setting, an old
+writer's file and a file that is not YAML; yaml.rs's the options and the budget.
+
+- **The A4 golden**: `ai::golden::manifest_and_seats`'s `man` lines (1,813 -> 1,758); 266 of the 427 documents
+  change: 239 in the error text, 21 refused that the C++ reader took (not UTF-8, lone surrogates, `01`, `1.e5`,
+  `5.`), 6 read that it refused (nesting 33 to 128 deep). `choice` and `seat` unchanged; ais.json reads the same.
+  The test is ee_game's now: ee_sim may not have serde_json among its dependencies, not even for its tests, since
+  its `PartialEq<Value>` impls make the units code's `x == y as _` ambiguous (PORT_LEARNINGS).
+- **The db's text**: a test-only copy of the old reader against the new over every table of data/db: identical
+  trees and CSV cells, lines included. `cppgate`: 37/37 tables identical, the content dumps identical, every
+  parity and rules case with the outcome it had (y_anchor now read by the game; Python still refuses it).
+- **config.yaml** is YAML 1.2 (see docs/DATA_FORMATS.md 2.1a); `golden_config.txt` re-baselined (15 of its 29
+  documents are now errors). tests/platform/plat_test.cpp's TestConfig (C++) still expects the old text: left.
+- **Startup**: serde-saphyr reads the 10 MB of YAML more slowly than the hand-written subset did:
+  `ee_data_startup` (release, the db load) about 0.5 s before, 1.7-2.1 s after (660,000 allocations, was 57,000;
+  the crate alone takes about 0.5 s on dbobjects.yaml and on dbgraphics.yaml). Lending texts instead of copying
+  them halved the first version's 1.4 million allocations.
+
+Left:
+- the lobby's `WONLobby.cfg` and `zzWONVersion.cfg` into `config.yaml` (ee_won_lobby, the WON lane's area);
+- tests/platform/plat_test.cpp TestConfig (C++): the hand-written file's `d: yes` -> `true` and
+  `other: "plain text: no"` quoted; the expected file text gains `%YAML 1.2\n---\n` and loses the blank lines;
+- serde-saphyr 3.0 once stable.

@@ -145,10 +145,13 @@ Not loaded although they are present or referenced:
 
 The game's settings live in `config.yaml` in the data root (`EE_CONFIG` names another file; a read-only data root
 moves it to the user's configuration directory). It replaces the original's registry keys and this port's earlier
-`config.ini`; an old `config.ini` is not read. The format is a YAML subset (nested blocks of `key: value`, two-space
-indents; strings, integers, `true`/`false`), specified in `include/platform/PlatConfig.h`. The game writes every
-missing value with its default on start and rewrites the whole file on every change, so comments are lost. The keys
-are the rows of `EESettingRows` (`src/Empire Earth/Empire Earth/EEPreferences.cpp`):
+`config.ini`; an old `config.ini` is not read. The file is YAML 1.2 (nested blocks of `key: value`; strings,
+integers, `true`/`false`), read and written by serde-saphyr through `ee_base::yaml` (docs/MODERNIZATION_PLAN.md A5:
+`yes`/`no`/`on`/`off` are strings, a duplicate or merge key is an error); keys that differ only in case are one key.
+A file that does not read is not used: the game says so on stderr, starts from the defaults and keeps the file as
+`config.yaml.bad` before it first rewrites it. The game writes every missing value with its default on start and
+rewrites the whole file on every change (a header comment, `%YAML 1.2`, `---`, two-space indents), so comments are
+lost. The keys are the rows of `EESettingRows` (`src/Empire Earth/Empire Earth/EEPreferences.cpp`):
 
 | block | keys |
 |---|---|
@@ -2249,7 +2252,10 @@ pattern); floats as the shortest decimal that rounds back to the same bits, `.in
 `0x<8 hex>`; bools 0/1 (true/false accepted); strings as UTF-8 text (retail's CP-1252 converted once, its five undefined bytes as the C1 code points
 of the same value). YAML subset: block mappings and sequences, one-line flow sequences, plain/single/double-quoted
 scalars, comments; no anchors, aliases, tags, block scalars, flow mappings or multi-line scalars; duplicate keys and
-tabs in indentation are errors (`tools/eedata/textio.py`).
+tabs in indentation are errors (`tools/eedata/textio.py`). The subset is what the tools write and check; the game reads
+more: YAML 1.2 through `ee_base::yaml` (serde-saphyr; a duplicate or merge key is an error, scalars keep their text as
+written) and RFC 4180 CSV through the `csv` crate (a wrong cell count, an unterminated quoted cell or text after a
+closing quote is an error), its messages naming the line (docs/MODERNIZATION_PLAN.md A5, A6).
 
 ### 8.2 Gates (AoC retail data)
 
