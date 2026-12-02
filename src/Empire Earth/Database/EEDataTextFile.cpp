@@ -214,7 +214,5 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
 
 // out of line from ee/EEButtonObject.h (its Rust function headers stay out of it)
 EEButtonObject::~EEButtonObject() { ee_gamecpp_db_button_free(this); }
-long EEButtonObject::LoadMedia() { return ee_gamecpp_db_button_acquire(this); }
-long EEButtonObject::UnloadMedia() { return ee_gamecpp_db_button_release(this); }
 long EEButtonObject::Load(FSFileSpec* inFile) { return ee_gamecpp_db_button_load(inFile); }
 void EEButtonObject::Unload() { ee_gamecpp_db_button_unload(); }
