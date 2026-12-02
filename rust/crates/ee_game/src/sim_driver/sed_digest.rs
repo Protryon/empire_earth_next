@@ -706,7 +706,24 @@ pub fn type_name(control: usize) -> String {
     if shell != 0 {
         return super::sim_ops::ht(super::sim_ops::EeSimDriverSim::ShellKindName, shell, 0);
     }
-    strip_class(ht(O::ControlTypeName, control, 0))
+    control_class(control)
+}
+
+/// A control's C++ class by its kind (ee_ui controlobj.rs).
+pub fn control_class(control: usize) -> String {
+    let r = ee_ui::direct::fields(control as ee_ui::direct::Cpp);
+    // SAFETY: a live control's record (or none: NULL)
+    if r.is_null() {
+        "UIControl".into()
+    } else {
+        unsafe { (*r).mControlKind }.class_name().into()
+    }
+}
+
+/// The event `e`'s class name (its kind's: LLE/UI round 11, ee_ui eventobj.rs).
+pub fn event_class(e: usize) -> String {
+    // SAFETY: a live event (a control's trigger)
+    unsafe { (*ee_ui::eventobj::fields_of(e as *mut core::ffi::c_void)).mEventKind }.class_name().into()
 }
 
 /// `typeid(...).name()` without Microsoft's "class " prefix.
@@ -855,7 +872,7 @@ pub fn form_digest(first: c_ulong, last: c_ulong, group: c_long, out: &mut Vec<S
         for t in x::TRIGGER_RANGE_CHANGED..=x::TRIGGER_BUTTON_UP {
             let e = x::trigger_event(c, t);
             if e != 0 {
-                line += &format!(" e{}={}", t - x::TRIGGER_RANGE_CHANGED, strip_class(ht(O::EventTypeName, e, 0)));
+                line += &format!(" e{}={}", t - x::TRIGGER_RANGE_CHANGED, event_class(e));
             }
         }
         out.push(line);

@@ -302,6 +302,8 @@ enum class EeWonFrontOp : uint32_t {
   StatLineSetText,
   /// `AppendLine(the refresh's line)`.
   StatAppendLine,
+  /// The games box's three labels destroyed (`a` the box: the destructor's members; LLE/UI round 11).
+  GamesLabelsFree,
 };
 
 /// The C++ functions whose bodies are here: `ee_won_front_call(call, obj, a)`. `obj` is the form (the events,
@@ -393,6 +395,8 @@ enum class EeWonFrontCall : uint32_t {
   MuaCancel,
   /// EEUIEWNSSCancel::ProcessEvent.
   SsCancel,
+  /// EEUICWonNetStatBox's destructor body (its text; LLE/UI round 11).
+  StatDestruct,
   /// EELobbyGameDoneEvent::ProcessEvent (the lobby's game form open event; R6 WON round 53: the class gone).
   LobbyGameDone,
 };

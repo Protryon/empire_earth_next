@@ -10,22 +10,11 @@
 
 // An event of the game's C++ carries two arguments (UI lane round 16, ee_screens cpp_events.rs EE_SCREENS_EV_*: the
 // original's EEUIECancel (the form to open), EEUIELoadUnit, EEUIEMGHotKeyStatusButton (the button, pressed),
-// EEUIEProcessTimerExpired and EEUIEndCinematicModeEvent)
-class EEScreenEvent : public UIEvent {
-public:
-    explicit EEScreenEvent(unsigned long inEvent, uintptr_t inA = 0, uintptr_t inB = 0) : mEvent(inEvent), mA(inA), mB(inB) {}
-    virtual long ProcessEvent(UIForm* inForm, UIEntity* inEntity)
-    {
-        return ee_screens_event_args(this->mEvent, this->mA, this->mB, inForm, inEntity);
-    }
-
-    unsigned long mEvent;                   // EE_SCREENS_*
-    uintptr_t mA;
-    uintptr_t mB;
-};
+// EEUIEProcessTimerExpired and EEUIEndCinematicModeEvent). Since LLE/UI round 11 the class EEScreenEvent is the
+// UIEvent kind Screen (args: the code, a, b; ee_ui eventobj.rs).
 
 // The event of a code: a new EEScreenEvent; NULL for 0
-inline UIEvent* EECreateScreenEvent(unsigned long inEvent) { return inEvent == 0 ? NULL : new EEScreenEvent(inEvent); }
+inline UIEvent* EECreateScreenEvent(unsigned long inEvent) { return inEvent == 0 ? NULL : new UIEvent(EeUiEventKind::Screen, inEvent); }
 
 // A form's middle-button grab scroll (0 the main game form's, 1 the scenario editor's; ee_screens camera.rs): its event
 // made with the form, its record (not grabbing, no saved mouse move event) fresh; released with the form
