@@ -467,10 +467,10 @@ const REPLACE_TRIES: u32 = 50;
 /// (`write_file` then rewrites the file in place).
 #[cfg(windows)]
 fn replace_file(temporary: &[u8], path: &[u8]) -> bool {
-    use windows_sys_059::Win32::Foundation::{
+    use windows_sys::Win32::Foundation::{
         GetLastError, ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
     };
-    use windows_sys_059::Win32::Storage::FileSystem::{MoveFileExA, MOVEFILE_REPLACE_EXISTING};
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileExA, MOVEFILE_REPLACE_EXISTING};
     let (from, to) = (c_string(temporary), c_string(path));
     for _ in 0..REPLACE_TRIES {
         // SAFETY: both are NUL-terminated.

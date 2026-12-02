@@ -43,10 +43,10 @@ fn report(line: &mut Line, prefix: &str, code: u32, at: usize, thread: u32, fram
 mod win {
     use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
-    use windows_sys_059::Win32::System::Diagnostics::Debug::{
+    use windows_sys::Win32::System::Diagnostics::Debug::{
         AddVectoredExceptionHandler, RtlCaptureStackBackTrace, EXCEPTION_POINTERS,
     };
-    use windows_sys_059::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 
     use super::Line;
 

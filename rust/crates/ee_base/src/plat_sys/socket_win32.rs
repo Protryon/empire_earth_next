@@ -1,23 +1,23 @@
 //! PlatSocket on Winsock 2. A PlatSocket is the SOCKET, a PlatSockAddrIn has sockaddr_in's layout, and the readiness
 //! event is WSAEventSelect on the PlatEvent's handle (a `PlatEvent*` is the event HANDLE). The calls are the Winsock
-//! functions the TCP protocol made itself, so the test harness's socket guards see the same imports.
+//! functions the TCP protocol made itself, so the test harness's socket guards see the same imports. The options,
+//! names and adapters are `socket_shared.rs`'s, on crates.
 
 use crate::plat_sys::constants::*;
-use crate::plat_sys::cstr::{cstr_bytes, strncpy};
 use crate::plat_sys::thread::imp::PlatEvent;
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
+use std::io;
 use std::mem::size_of;
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
-use windows_sys::Win32::NetworkManagement::IpHelper::{GetAdaptersInfo, IP_ADAPTER_INFO};
 use windows_sys::Win32::Networking::WinSock::{
-    __WSAFDIsSet, accept, bind, closesocket, connect, gethostbyaddr, gethostbyname, gethostname, getsockname,
-    getsockopt, inet_addr, inet_ntoa, ioctlsocket, listen, recv, recvfrom, select, send, sendto, setsockopt, shutdown,
-    socket, WSACleanup, WSAEventSelect, WSAGetLastError, WSAStartup, AF_INET, FD_ACCEPT, FD_READ, FD_SET, FIONBIO,
-    INVALID_SOCKET, IN_ADDR, IPPROTO_TCP, LINGER, MSG_PEEK, SD_BOTH, SD_RECEIVE, SD_SEND, SOCKADDR, SOCKADDR_IN,
-    SOCKET, SOCKET_ERROR, SOCK_DGRAM, SOCK_STREAM, SOL_SOCKET, SO_BROADCAST, SO_ERROR, SO_LINGER, SO_REUSEADDR,
-    TCP_NODELAY, TIMEVAL, WSADATA, WSAEWOULDBLOCK, WSAHOST_NOT_FOUND,
+    __WSAFDIsSet, accept, bind, closesocket, connect, getnameinfo, getsockname, listen, recv, recvfrom, select, send,
+    sendto, shutdown, socket, WSACleanup, WSAEventSelect, WSAGetLastError, WSASetLastError, WSAStartup, AF_INET,
+    FD_ACCEPT, FD_READ, FD_SET, INVALID_SOCKET, IN_ADDR, IN_ADDR_0, MSG_PEEK, NI_NAMEREQD, SD_BOTH, SD_RECEIVE,
+    SD_SEND, SOCKADDR, SOCKADDR_IN, SOCKET, SOCKET_ERROR, SOCK_DGRAM, SOCK_STREAM, TIMEVAL, WSADATA, WSAEWOULDBLOCK,
+    WSAHOST_NOT_FOUND,
 };
+
+pub use super::shared::*;
 
 const _: () = assert!(size_of::<PlatSockAddrIn>() == size_of::<SOCKADDR_IN>());
 const _: () = assert!(PLAT_SOCKET_EVENT_READ == FD_READ && PLAT_SOCKET_EVENT_ACCEPT == FD_ACCEPT);
@@ -37,6 +37,38 @@ fn address(addr: *const PlatSockAddrIn) -> *const SOCKADDR {
 
 fn status(result: i32) -> i32 {
     (result == 0) as i32
+}
+
+/// Winsock's number for an error: on Windows the system's own code (a socket call's error is a WSA code already).
+pub fn winsock_of(error: &io::Error) -> u32 {
+    error.raw_os_error().map_or(PLAT_SOCK_OTHER, |code| code as u32)
+}
+
+/// Makes `code` the thread's socket error (`PlatSocketLastError`).
+pub fn set_last_error(code: u32) {
+    unsafe { WSASetLastError(code as i32) };
+}
+
+/// The name of a network-order address into `host` (`getnameinfo`, a name required) -> false when there is none.
+pub fn name_of(address: u32, host: &mut [u8]) -> bool {
+    let native = SOCKADDR_IN {
+        sin_family: AF_INET,
+        sin_port: 0,
+        sin_addr: IN_ADDR { S_un: IN_ADDR_0 { S_addr: address } },
+        sin_zero: [0; 8],
+    };
+    let at: *const SOCKADDR_IN = &native;
+    // SAFETY: a sockaddr_in of its size, the host buffer of its length, no service
+    unsafe {
+        getnameinfo(at.cast(), SOCKADDR_SIZE, host.as_mut_ptr(), host.len() as u32, null_mut(), 0, NI_NAMEREQD as i32)
+            == 0
+    }
+}
+
+/// Records `error` as the thread's socket error -> 0 (a failed call's result).
+pub fn fail(error: &io::Error) -> i32 {
+    set_last_error(winsock_of(error));
+    0
 }
 
 const SOCKADDR_SIZE: i32 = size_of::<SOCKADDR_IN>() as i32;
@@ -107,38 +139,6 @@ pub unsafe extern "C" fn PlatSocketGetName(s: PlatSocket, out: *mut PlatSockAddr
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetNonBlocking(s: PlatSocket, non_blocking: i32) -> i32 {
-    let mut value: u32 = (non_blocking != 0) as u32;
-    status(ioctlsocket(native(s), FIONBIO, &mut value))
-}
-
-unsafe fn set_bool_option(s: PlatSocket, level: i32, option: i32, on: i32) -> i32 {
-    let value: i32 = (on != 0) as i32; // BOOL
-    status(setsockopt(native(s), level, option, (&raw const value).cast(), size_of::<i32>() as i32))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetBroadcast(s: PlatSocket, broadcast: i32) -> i32 {
-    set_bool_option(s, SOL_SOCKET, SO_BROADCAST, broadcast)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetLinger(s: PlatSocket, on: i32, seconds: i32) -> i32 {
-    let value = LINGER { l_onoff: (on != 0) as u16, l_linger: seconds as u16 };
-    status(setsockopt(native(s), SOL_SOCKET, SO_LINGER, (&raw const value).cast(), size_of::<LINGER>() as i32))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetReuseAddress(s: PlatSocket, reuse: i32) -> i32 {
-    set_bool_option(s, SOL_SOCKET, SO_REUSEADDR, reuse)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketSetNoDelay(s: PlatSocket, no_delay: i32) -> i32 {
-    set_bool_option(s, IPPROTO_TCP, TCP_NODELAY, no_delay)
-}
-
-#[no_mangle]
 pub unsafe extern "C" fn PlatSocketShutdown(s: PlatSocket, how: i32) -> i32 {
     status(shutdown(native(s), how))
 }
@@ -174,16 +174,6 @@ pub unsafe extern "C" fn PlatSocketWait(s: PlatSocket, mask: u32, timeout_ms: u3
         ready |= PLAT_SOCKET_WAIT_EXCEPT;
     }
     ready as i32
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketGetError(s: PlatSocket) -> u32 {
-    let mut error = 0i32;
-    let mut length = size_of::<i32>() as i32;
-    if getsockopt(native(s), SOL_SOCKET, SO_ERROR, (&raw mut error).cast(), &mut length) != 0 {
-        return WSAGetLastError() as u32;
-    }
-    error as u32
 }
 
 #[no_mangle]
@@ -226,82 +216,4 @@ pub unsafe extern "C" fn PlatSocketRecvFrom(
 #[no_mangle]
 pub unsafe extern "C" fn PlatSocketSelectEvent(s: PlatSocket, event: *mut PlatEvent, mask: u32) -> i32 {
     status(WSAEventSelect(native(s), event as isize, mask as i32))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketGetHostName(name: *mut c_char, size: u32) -> i32 {
-    status(gethostname(name.cast(), size as i32))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketResolveIPv4(name: *const c_char, addresses: *mut u32, max: u32) -> u32 {
-    let host = gethostbyname(name.cast());
-    if host.is_null() || (*host).h_addrtype != AF_INET as i16 {
-        return 0;
-    }
-    let list = (*host).h_addr_list;
-    let mut n = 0u32;
-    while !(*list.add(n as usize)).is_null() {
-        if n < max {
-            std::ptr::copy_nonoverlapping(
-                (*list.add(n as usize)).cast::<u8>(),
-                addresses.add(n as usize).cast::<u8>(),
-                4,
-            );
-        }
-        n += 1;
-    }
-    n.min(max)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketReverseLookup(address: u32, name: *mut c_char, size: u32) -> i32 {
-    let host = gethostbyaddr((&raw const address).cast(), 4, AF_INET as i32);
-    if host.is_null() || size == 0 {
-        return 0;
-    }
-    let out = std::slice::from_raw_parts_mut(name.cast::<u8>(), size as usize);
-    strncpy(&mut out[..size as usize - 1], cstr_bytes((*host).h_name.cast()));
-    out[size as usize - 1] = 0;
-    1
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketParseIPv4(text: *const c_char) -> u32 {
-    inet_addr(text.cast())
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketFormatIPv4(address: u32, text: *mut c_char) {
-    let value = IN_ADDR { S_un: windows_sys::Win32::Networking::WinSock::IN_ADDR_0 { S_addr: address } };
-    let out = std::slice::from_raw_parts_mut(text.cast::<u8>(), 16);
-    strncpy(&mut out[..15], cstr_bytes(inet_ntoa(value).cast()));
-    out[15] = 0;
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn PlatSocketGetAdapters(adapters: *mut PlatNetAdapter, max: u32) -> u32 {
-    let mut size: u32 = 0x1900;
-    let mut buffer: Vec<u64> = vec![0; (size as usize).div_ceil(8)];
-    let mut error = GetAdaptersInfo(buffer.as_mut_ptr().cast::<IP_ADAPTER_INFO>(), &mut size);
-    if error == ERROR_BUFFER_OVERFLOW {
-        buffer = vec![0; (size as usize).div_ceil(8)];
-        error = GetAdaptersInfo(buffer.as_mut_ptr().cast::<IP_ADAPTER_INFO>(), &mut size);
-    }
-    let mut n = 0u32;
-    if error == ERROR_SUCCESS {
-        let mut adapter = buffer.as_ptr().cast::<IP_ADAPTER_INFO>();
-        while !adapter.is_null() {
-            if n < max {
-                let out = &mut *adapters.add(n as usize);
-                strncpy(&mut out.mDescription[..131], cstr_bytes((&raw const (*adapter).Description).cast()));
-                out.mDescription[131] = 0;
-                out.mAddress = inet_addr((&raw const (*adapter).IpAddressList.IpAddress.String).cast());
-                out.mNetmask = inet_addr((&raw const (*adapter).IpAddressList.IpMask.String).cast());
-            }
-            n += 1;
-            adapter = (*adapter).Next;
-        }
-    }
-    n.min(max)
 }
