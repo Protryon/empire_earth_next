@@ -755,11 +755,17 @@ pub fn aoi_highlands(map: &mut Map) {
             continue;
         }
         let ang = aoi_hash(pi as i32, 60, map.s.seed ^ 0xA01F_00C1) * 6.2831853;
-        let (px, py) = (cx + ang.cos() * off, cy + ang.sin() * off);
-        let x0 = ((px - plate_r - fall) as i32).max(0);
-        let x1 = ((px + plate_r + fall) as i32).min(extent);
-        let y0 = ((py - plate_r - fall) as i32).max(0);
-        let y1 = ((py + plate_r + fall) as i32).min(extent);
+        let (ax, ay) = (ang.cos(), ang.sin());
+        let (px, py) = (cx + ax * off, cy + ay * off);
+        // a long ridge rather than a disc: upstream's ranges (a crest line with flanks)
+        let r_along = plate_r * 1.8;
+        let r_across = plate_r * 0.7;
+        let reach = r_along.max(r_across) + fall;
+        let x0 = ((px - reach) as i32).max(0);
+        let x1 = ((px + reach) as i32).min(extent);
+        let y0 = ((py - reach) as i32).max(0);
+        let y1 = ((py + reach) as i32).min(extent);
+        let band = 0.5f32; // the falloff, in normalized ellipse distance
         for x in x0..=x1 {
             for y in y0..=y1 {
                 let (ux, uy) = (x as u32, y as u32);
@@ -770,14 +776,12 @@ pub fn aoi_highlands(map: &mut Map) {
                 if map.tiles.get(ux, uy) & 0x7fff == 0 {
                     continue;
                 }
-                let d = ((x as f32 - px).powi(2) + (y as f32 - py).powi(2)).sqrt();
-                let t = if d <= plate_r {
-                    1.0
-                } else if d >= plate_r + fall {
-                    0.0
-                } else {
-                    1.0 - (d - plate_r) / fall
-                };
+                let dx = x as f32 - px;
+                let dy = y as f32 - py;
+                let du = dx * ax + dy * ay;
+                let dv = -dx * ay + dy * ax;
+                let d = ((du / r_along).powi(2) + (dv / r_across).powi(2)).sqrt();
+                let t = ((1.0 + band - d) / band).clamp(0.0, 1.0);
                 let t = t * t * (3.0 - 2.0 * t);
                 let h = map.heights.get(ux, uy);
                 if high > h {
