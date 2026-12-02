@@ -66,15 +66,34 @@ local function nomad_needed(view)
     return true
 end
 
-local function nomad_bootstrap(view, memory)
-    -- unload any citizens carried by boats/transports at their current tile
-    for _, id in ipairs(ai.units{category = "boat"}) do
-        local u = ai.unit(id)
-        if u ~= nil then
-            ai.unload({id}, u.x, u.y)
+local function nomad_containers()
+    local ids = {}
+    for _, category in ipairs({"ship", "transport", "boat"}) do
+        for _, id in ipairs(ai.units{category = category}) do
+            ids[#ids + 1] = id
         end
     end
-    -- anchor on the first landed citizen, else the first boat
+    return ids
+end
+
+local function nomad_bootstrap(view, memory)
+    memory.nomad = memory.nomad or {}
+    -- unload any citizens a ship, transport or boat carries onto the nearest shore
+    if view.time >= (memory.nomad.unload_at or 0) then
+        for _, id in ipairs(nomad_containers()) do
+            local u = ai.unit(id)
+            if u ~= nil and (u.cargo or 0) > 0 then
+                local sx, sy = ai.shore(u.x, u.y, {max = 12})
+                if sx ~= nil then
+                    ai.unload({id}, sx, sy)
+                else
+                    ai.unload({id}, u.x, u.y)
+                end
+            end
+        end
+        memory.nomad.unload_at = view.time + 2000
+    end
+    -- anchor on the first landed citizen, else a shore/boat tile
     local ax, ay
     for _, id in ipairs(ai.units{category = "citizen"}) do
         local u = ai.unit(id)
@@ -84,10 +103,15 @@ local function nomad_bootstrap(view, memory)
         end
     end
     if ax == nil then
-        for _, id in ipairs(ai.units{category = "boat"}) do
+        for _, id in ipairs(nomad_containers()) do
             local u = ai.unit(id)
             if u ~= nil then
-                ax, ay = u.x, u.y
+                local sx, sy = ai.shore(u.x, u.y, {max = 12})
+                if sx ~= nil then
+                    ax, ay = sx, sy
+                else
+                    ax, ay = u.x, u.y
+                end
                 break
             end
         end
