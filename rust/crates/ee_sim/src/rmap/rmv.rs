@@ -669,7 +669,21 @@ fn scan_hex(text: &[u8]) -> Option<f32> {
             exponent = exponent.saturating_add(e);
         }
     }
-    Some((mantissa as f64 * 2f64.powi(exponent)) as f32)
+    Some((mantissa as f64 * pow2(exponent)) as f32)
+}
+
+/// 2 to the power `e`, exact (G1: no `powi`). `powi` answered 0 below 2^-1023 (its 2^-e overflowed first), where
+/// this answers the subnormal; times a mantissa below 2^60 both are 0 as an `f32`, so the scan's results are equal.
+fn pow2(e: i32) -> f64 {
+    if e > 1023 {
+        f64::INFINITY
+    } else if e >= -1022 {
+        f64::from_bits(((e + 1023) as u64) << 52)
+    } else if e >= -1074 {
+        f64::from_bits(1u64 << (e + 1074))
+    } else {
+        0.0
+    }
 }
 
 /// `(long)value`: cvttss2si's truncation, `0x80000000` for NaN and values out of range.
@@ -1658,6 +1672,21 @@ mod generator_list_tests {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    /// `pow2` equals the `powi` it replaced wherever that was exact, and the hex scan's `f32` everywhere.
+    #[test]
+    #[allow(clippy::disallowed_methods)] // the comparison with the replaced call
+    fn pow2_equals_the_old_powi() {
+        for e in -1200..1200 {
+            let old = 2f64.powi(e);
+            if e >= -1023 {
+                assert_eq!(pow2(e).to_bits(), old.to_bits(), "{e}");
+            }
+            for m in [1u64, 0xabc, (1 << 60) - 1] {
+                assert_eq!((m as f64 * pow2(e)) as f32, (m as f64 * old) as f32, "{e} {m}");
+            }
+        }
+    }
 
     /// Files by name, and the draws as a log (`draw_float` returns the midpoint).
     #[derive(Default)]
