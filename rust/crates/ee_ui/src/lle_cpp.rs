@@ -324,13 +324,10 @@ shims! {
     fn mgr_blending(m: usize, source: EeUiShimULongOut, destination: EeUiShimULongOut) = ee_uicpp_mgr_blending;
     fn key_copy(key: usize) = ee_uicpp_key_copy;
     fn form_translated_key(form: usize, repeat: i32) -> c_long = ee_uicpp_form_translated_key;
-    fn event_reference(event: usize) = ee_uicpp_event_reference;
-    fn event_dereference(event: usize) = ee_uicpp_event_dereference;
     fn callback_manager(callback: usize, m: usize, id: u32) -> usize = ee_uicpp_callback_manager;
     fn callback_form(callback: usize, form: usize, id: u32) -> usize = ee_uicpp_callback_form;
     fn mgr_texture_manager(m: usize) -> usize = ee_uicpp_mgr_texture_manager;
     fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize = ee_uicpp_texture_load_ui;
-    fn texture_reference(t: usize) = ee_uicpp_texture_reference;
     fn texture_stage_alpha(t: usize, mode: u32) = ee_uicpp_texture_stage_alpha;
     fn texture_stage_color(t: usize, mode: u32) = ee_uicpp_texture_stage_color;
     fn texture_stage_min(t: usize, mode: u32) = ee_uicpp_texture_stage_min;
@@ -375,7 +372,6 @@ shims! {
     fn table_bitmap_normal(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_normal;
     fn table_bitmap_pressed(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_pressed;
     fn table_bitmap_focused(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_focused;
-    fn bitmap_dereference(b: usize) = ee_uicpp_bitmap_dereference;
     fn file_list_add_extension(control: usize, strings: usize, index: u32) = ee_uicpp_file_list_add_extension;
     fn mgr_texture_manager_by_screen(m: usize) -> usize = ee_uicpp_mgr_texture_manager_by_screen;
     fn texture_load_ui_string(manager: usize, name: usize, depth: u32, alpha: bool) -> usize = ee_uicpp_texture_load_ui_string;
@@ -386,6 +382,11 @@ shims! {
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = ee_uicpp_bg_texture_load;
     rust:
+    // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
+    fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;
+    fn event_dereference(event: usize) = crate::lle_hosts::chains::ref_release;
+    fn texture_reference(t: usize) = crate::lle_hosts::chains::ref_reference;
+    fn bitmap_dereference(b: usize) = crate::lle_hosts::chains::ref_release;
     // the combo box constructor's list, label and edit calls (LLE/UI round 11: lle_chains.rs)
     fn label_set_text_line(label: usize, list: usize, line: u32) = crate::lle_hosts::chains::label_set_text_line;
     fn edit_set_text_line(edit: usize, list: usize, line: u32) = crate::lle_hosts::chains::edit_set_text_line;

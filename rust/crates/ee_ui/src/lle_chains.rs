@@ -1757,3 +1757,36 @@ pub(crate) fn list_line_count(list_c: usize) -> u32 {
 pub(crate) fn list_change_selection(list_c: usize, index: u32, fire: bool, scroll_to: bool) {
     on_list(list_c as Cpp, |l| l.change_selection_flags(index as c_ulong, fire as isize | (scroll_to as isize) << 1));
 }
+
+// ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)
+
+/// `object->Reference()` of a counted object (a bitmap, font, event, path or texture).
+pub(crate) fn ref_reference(object: usize) {
+    // SAFETY: a live counted object (the callers' contract)
+    unsafe { ee_base::util::refcount::reference(object as *mut c_void) }
+}
+/// `object->Dereference()` of a counted object (`UReferenceCounter`'s; not a texture's or a model's own).
+pub(crate) fn ref_release(object: usize) {
+    // SAFETY: a live counted object the caller holds a reference to
+    unsafe { ee_base::util::refcount::release(object as *mut c_void) }
+}
+ops! {
+    /// `((UReferenceCounter*)a)->Reference()`.
+    ref_reference_a => |o, a, b, f| { ref_reference(a as usize); 0 };
+    /// `((UReferenceCounter*)a)->Dereference()`.
+    ref_release_a => |o, a, b, f| { ref_release(a as usize); 0 };
+    /// `((GETexture*)a)->Dereference()`: the texture's own (its manager's count, ee_render texobj_tex.rs).
+    texture_release_a => |o, a, b, f| {
+        ee_render::ge::texobj_tex::ee_ge_tex_dereference(ee_render::ge::cppobj::counted(a as usize));
+        0
+    };
+}
+ops! {
+    /// The hot key's event `a`: `ProcessEvent(the form, this hot key)` (`o` its record).
+    hk_process => |o, a, b, f| {
+        let rec = o as *mut crate::hotkeyobj::EeUiHotKeyFields;
+        let hot_key = direct::cpp_of(Kind::HotKey, o);
+        crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), (*rec).mForm, hot_key as *mut c_void);
+        0
+    };
+}
