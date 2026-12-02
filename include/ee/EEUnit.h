@@ -325,7 +325,6 @@ public:
     unsigned long GetNumGoalQueues() { return this->mGoalQueues.size(); }   // inline in the real header (COMDAT 0x41da1)
     // 0x1fa661: +0x347 set and +0x358 is 0x1a or 0x1c (the logic bomb refuses such targets) (provisional name)
     bool IsProtected() { return this->mIsDisabled && (this->mDisabledReason == 0x1a || this->mDisabledReason == 0x1c); }
-    void Step();                            // inline below EEUnitClass (COMDAT 0x1540dc after its first user EEPhysics::UpdateUnits)
     // EEComplexUnit's overrides (vtable 0x446ddc; EEComplexUnit.cpp 0x1f57d3..0x201d85) are the kind's bodies of
     // RTSUnit's and EEUnit's members since units round 19 (ee_sim units unit_calls.rs)
     ~EEComplexUnit();                       // 0x1f5ba7 (??_E 0x201335: the pool's chunks new[] the units)

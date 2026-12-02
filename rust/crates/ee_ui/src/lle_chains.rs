@@ -1813,6 +1813,13 @@ pub(crate) fn list_selected_color(list: usize, rgb: crate::lle_cpp::EeUiShimF32O
     // SAFETY: the list's live rhombus (a GERhombus is its primitive's pointer, User Interface.cpp's static_assert)
     unsafe {
         let prim = ee_render::ge::cppobj::plain::<ee_render::ge::prim::EeGePrim>(rhombus as usize);
-        ee_render::ge::prim::ee_ge_prim_vertices4(prim, ee_render::ge::bmpobj::EeGeBmpOp::VertexGetColor, out, out, out, out);
+        ee_render::ge::prim::ee_ge_prim_vertices4(
+            prim,
+            ee_render::ge::bmpobj::EeGeBmpOp::VertexGetColor,
+            out,
+            out,
+            out,
+            out,
+        );
     }
 }

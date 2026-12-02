@@ -145,18 +145,10 @@ pub extern "C" fn ee_screens_ael_remove(list: *mut c_void, kind: c_long) -> bool
     crate::screens::area_effect_lists::remove(&mut crate::screens::game_cpp::Ffi, list as usize, kind as i64)
 }
 
-/// `EEUnitAreaEffectList::MarkDirty`, `MoveAndUpdate(x, y, value)` and `Tick(unit, elapsed)` on the list.
+/// `EEUnitAreaEffectList::MarkDirty` on the list.
 #[no_mangle]
 pub extern "C" fn ee_screens_ael_mark_dirty(list: *mut c_void) {
     crate::screens::area_effect_lists::mark_dirty(&mut crate::screens::game_cpp::Ffi, list as usize)
-}
-
-pub extern "C" fn ee_screens_ael_move_and_update(list: *mut c_void, x: f32, y: f32, value: f32) {
-    crate::screens::area_effect_lists::move_and_update(&mut crate::screens::game_cpp::Ffi, list as usize, x, y, value)
-}
-
-pub extern "C" fn ee_screens_ael_tick(list: *mut c_void, unit: *mut c_void, elapsed: f32) {
-    crate::screens::area_effect_lists::tick(&mut crate::screens::game_cpp::Ffi, list as usize, unit as usize, elapsed)
 }
 
 /// `EECivilizationManager::FillCivilizationList(list)` (`list` the `EECBUIListBox*`).

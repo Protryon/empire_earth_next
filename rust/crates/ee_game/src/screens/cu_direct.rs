@@ -6,7 +6,6 @@
 
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
-
 #![cfg_attr(test, allow(dead_code))]
 
 use core::ffi::{c_ulong, c_void};
@@ -285,7 +284,16 @@ pub(crate) fn cu_center_y() -> f32 {
 
 /// `static_cast<EEAMouseClick*>(CU(ctl)->mListener)->Execute(...)`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn cu_execute(ctl: usize, x: f32, y: f32, hit: bool, modifiers: u64, facing: bool, angle: f32, dragged: bool) {
+pub(crate) fn cu_execute(
+    ctl: usize,
+    x: f32,
+    y: f32,
+    hit: bool,
+    modifiers: u64,
+    facing: bool,
+    angle: f32,
+    dragged: bool,
+) {
     let listener = with_rec!(ctl, CommandUnits, CuO, |r| r.mListener as usize);
     let r = crate::screens::uit_direct::rec::<crate::screens::game_actions::EeScreensGaFields>(listener, Rec::Action);
     // SAFETY: the control's live click action

@@ -129,8 +129,6 @@ pub enum EeSimDriverSed {
     LassoSetSelect,
     LassoSelectInRectangle,
     QuickSaveNew,
-    MRecord0,
-    MRecord1,
     MouseSetPosition,
     // the world
     MapMesh,
@@ -1032,10 +1030,12 @@ pub fn deref(action: usize) {
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).
+#[allow(clippy::unnecessary_cast)] // (c_ulong is 64-bit on LP64)
 pub fn record(kind: i64, id: Option<c_ulong>) -> usize {
+    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     match id {
-        Some(id) => h(O::MRecord1, 0, &[kind, id as i64]) as usize,
-        None => h(O::MRecord0, 0, &[kind]) as usize,
+        Some(id) => new_record(kind as u8, &[V::integer(id as u32 as i64)]),
+        None => new_record(kind as u8, &[]),
     }
 }
 

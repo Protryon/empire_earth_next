@@ -191,8 +191,8 @@ pub fn quit(code: i32) -> ! {
         ee_sim::app::capture::ee_app_capture_flush();
         crt::fflush(std::ptr::null_mut());
         #[cfg(windows)]
-        windows_sys_059::Win32::System::Threading::TerminateProcess(
-            windows_sys_059::Win32::System::Threading::GetCurrentProcess(),
+        windows_sys::Win32::System::Threading::TerminateProcess(
+            windows_sys::Win32::System::Threading::GetCurrentProcess(),
             code as u32,
         );
         crt::_exit(code)
@@ -264,7 +264,7 @@ fn callers() -> Vec<u64> {
         // SAFETY: a 16-entry buffer; this process's module
         let (count, base) = unsafe {
             (
-                windows_sys_059::Win32::System::Diagnostics::Debug::RtlCaptureStackBackTrace(
+                windows_sys::Win32::System::Diagnostics::Debug::RtlCaptureStackBackTrace(
                     2,
                     16,
                     frames.as_mut_ptr(),

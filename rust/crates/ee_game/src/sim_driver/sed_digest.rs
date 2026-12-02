@@ -134,7 +134,7 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
     let memory = h(O::MemNew, 0, &[1000, 1, 1]) as usize;
     let header = gc::hp(gc::O::PsHeaderNew, 0, &[]);
     let result = h(O::MemLoad, memory, &[spec as i64]);
-    gc::h(gc::O::FileClose, spec, &[]);
+    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     let done = |out: &mut Vec<String>, line: &str| {
         out.push(line.into());
         gc::h(gc::O::PsHeaderDelete, header, &[]);
@@ -467,7 +467,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
         // sm export: ExportText's result and the file's lines
         let spec = x::text_spec(9);
         let result = if x::hs(O::SpecFOpen, spec, "w") == 0 { h(O::SmExportText, m, &[spec as i64]) } else { -1 };
-        gc::h(gc::O::FileClose, spec, &[]);
+        crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
         out.push(format!("  export {result}"));
         if x::hs(O::SpecFOpen, spec, "r") == 0 {
             while let Some(mut line) = x::spec_gets(spec, 0x400) {
@@ -476,7 +476,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
                 }
                 out.push(format!("  | {}", String::from_utf8_lossy(&line)));
             }
-            gc::h(gc::O::FileClose, spec, &[]);
+            crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
         }
         gc::h(gc::O::DxDelete, spec, &[]);
         return;
@@ -486,7 +486,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
     let spec = x::text_spec(index as i64);
     if x::hs(O::SpecFOpen, spec, "w") == 0 {
         x::spec_puts(spec, &text_file_content(index as u64));
-        gc::h(gc::O::FileClose, spec, &[]);
+        crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     }
     h(O::SmClearImportErrors, m, &[]);
     let mut result = -1;
@@ -495,7 +495,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
         let validate = super::options::c_atol(&w[4]) != 0;
         result = h(O::SmImportText, m, &[spec as i64, kind as i64, validate as i64]);
     }
-    gc::h(gc::O::FileClose, spec, &[]);
+    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     gc::h(gc::O::DxDelete, spec, &[]);
     out.push(format!("  import {} {} {} result {result}", w[2], w[3], w[4]));
     for k in 0..h(O::SmImportErrorCount, m, &[]) {

@@ -12,7 +12,6 @@ use crate::screens::main_game_options::*;
 use crate::screens::menus_ffi::ee_screens_event;
 use crate::screens::save_load::EE_SCREENS_SL_SAVED;
 
-
 /// `((EEAction*)action)->Dereference()`.
 ///
 /// # Safety

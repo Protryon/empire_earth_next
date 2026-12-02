@@ -35,7 +35,9 @@ impl UiHost for ManagerHost {
         // SAFETY: the host's live call record (the mouse's location set for the base mouse)
         unsafe {
             match op {
-                ui_manager::EE_SCREENS_UM_OP_ENGINE_COUNT => crate::cp_engine::ee_cp_engine_choice_count() as core::ffi::c_ulong as i64,
+                ui_manager::EE_SCREENS_UM_OP_ENGINE_COUNT => {
+                    crate::cp_engine::ee_cp_engine_choice_count() as core::ffi::c_ulong as i64
+                }
                 ui_manager::EE_SCREENS_UM_OP_MUSIC => {
                     sys::ee_screenscpp_um_music(self.0);
                     0

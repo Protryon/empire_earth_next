@@ -235,23 +235,17 @@ use crate::screens::ctl_slots;
 #[cfg(not(test))]
 use crate::screens::cu_direct;
 #[cfg(not(test))]
-use crate::screens::input_direct;
-#[cfg(not(test))]
-use crate::screens::lobby_form;
-#[cfg(not(test))]
-use crate::screens::mm_direct;
-#[cfg(not(test))]
-use crate::screens::uit_globals;
-#[cfg(not(test))]
-use crate::screens::uit_lobby;
-#[cfg(not(test))]
-use crate::screens::uit_world;
-#[cfg(not(test))]
 use crate::screens::es_direct;
 #[cfg(not(test))]
 use crate::screens::fs_direct;
 #[cfg(not(test))]
 use crate::screens::gfx_direct;
+#[cfg(not(test))]
+use crate::screens::input_direct;
+#[cfg(not(test))]
+use crate::screens::lobby_form;
+#[cfg(not(test))]
+use crate::screens::mm_direct;
 #[cfg(not(test))]
 use crate::screens::obj_direct;
 #[cfg(not(test))]
@@ -266,6 +260,12 @@ use crate::screens::str_direct;
 use crate::screens::tech_direct;
 #[cfg(not(test))]
 use crate::screens::uit_direct;
+#[cfg(not(test))]
+use crate::screens::uit_globals;
+#[cfg(not(test))]
+use crate::screens::uit_lobby;
+#[cfg(not(test))]
+use crate::screens::uit_world;
 
 macro_rules! shims {
     ($( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $($sym:ident)::+ ; )*) => {
@@ -2054,7 +2054,7 @@ shims! {
     fn md_can_be_attacked(rec: usize) -> bool = ee_screenscpp_md_can_be_attacked;
     fn md_has_picked(rec: usize) -> bool = uit_direct::md_has_picked;
     fn md_in_wonder_set(rec: usize) -> bool = ee_screenscpp_md_in_wonder_set;
-    fn md_damage(a: i64, b: i64) -> f32 = ee_screenscpp_md_damage;
+    fn md_damage(a: i64, b: i64) -> f32 = uit_direct::md_damage;
     fn md_is_caster(rec: usize) -> bool = uit_direct::md_is_caster;
     fn md_in_range_set(value: bool) = ee_screenscpp_md_in_range_set;
     fn md_can_convert(rec: usize, unit: i64) -> bool = ee_screenscpp_md_can_convert;

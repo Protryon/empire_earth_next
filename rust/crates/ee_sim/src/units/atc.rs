@@ -855,7 +855,7 @@ fn exiting_unit_id(unit: Unit) -> i64 {
     unsafe { (*(at as *const crate::world::unit_fields::EeUnitsComplexUnitFields)).mExitingUnitID as i64 }
 }
 
-/// The C++ host every control calls (Physics Thread/EEAirTrafficControl.cpp), given by the first `ee_units_atc_new`.
+/// The host every control calls, given by the first `ee_units_atc_new` (the game's: [`ee_units_atc_new_game`]).
 static HOST: std::sync::OnceLock<EeUnitsAtcFn> = std::sync::OnceLock::new();
 
 /// The registered host with a null context.
@@ -863,11 +863,113 @@ fn host() -> FfiHost {
     FfiHost { ctx: std::ptr::null_mut(), f: *HOST.get().expect("ee_units_atc: no host (ee_units_atc_new)") }
 }
 
-/// A new, empty air traffic control; `f` is the C++ host all controls call (the first one given is kept).
+/// A new, empty air traffic control; `f` is the host all controls call (the first one given is kept).
 #[no_mangle]
 pub extern "C" fn ee_units_atc_new(f: EeUnitsAtcFn) -> *mut EeUnitsAtc {
     let _ = HOST.set(f);
     Box::into_raw(Box::default())
+}
+
+/// A new, empty air traffic control over the game's host (`EEPlayer::Reset`'s four).
+#[cfg(not(test))]
+#[no_mangle]
+pub extern "C" fn ee_units_atc_new_game() -> *mut EeUnitsAtc {
+    ee_units_atc_new(game::host)
+}
+
+/// The game's host (were Physics Thread/EEAirTrafficControl.cpp's `EEATCHost`): the units' world calls, each the
+/// original statement. A call may come back into the same control (a plane's Kill takes its weight off the used
+/// cargo; a rerouted plane's ActionChanged queues it at its new airport): the state is borrowed anew around each.
+/// cbindgen:ignore
+#[cfg(not(test))]
+mod game {
+    use super::*;
+    use crate::units::cu_body::game::ee_units_cu_body as cu_body;
+    use crate::units::cu_world::{EE_UNITS_CU_DO_FIND_PASSENGER, EE_UNITS_CU_DO_SET_HOME_BASE};
+    use crate::world::unit_fields::EeUnitsComplexUnitFields;
+
+    extern "C" {
+        fn fputs(text: *const std::ffi::c_char, file: *mut c_void) -> std::ffi::c_int;
+    }
+
+    /// `kActionRequestLanding`
+    const ACTION_REQUEST_LANDING: i64 = 1021;
+
+    fn complex(unit: *mut c_void) -> *mut EeUnitsComplexUnitFields {
+        (unit as usize + crate::world::heads::COMPLEX_UNIT_FIELDS) as *mut EeUnitsComplexUnitFields
+    }
+
+    /// `unit->GetUnitClass()`
+    fn class_of(unit: *mut c_void) -> *mut c_void {
+        // SAFETY: the control's live unit (its caller holds the world)
+        let t = unsafe { crate::world::WorldRead::begin() };
+        unsafe { crate::world::UnitView::of(&t, unit as u64) }
+            .and_then(|u| u.class())
+            .map_or(std::ptr::null_mut(), |c| c.handle() as usize as *mut c_void)
+    }
+
+    /// # Safety
+    /// The control's contract: live units (`unit` the dump's text for `EE_UNITS_ATC_DUMP_LINE`, `ctx` its
+    /// `FILE*`); `io` valid.
+    pub(super) unsafe extern "C" fn host(
+        ctx: *mut c_void,
+        op: i32,
+        unit: *mut c_void,
+        other: *mut c_void,
+        io: *mut EeUnitsAtcIo,
+    ) -> i64 {
+        // SAFETY: the function's contract
+        unsafe {
+            let io = &mut *io;
+            match op {
+                EE_UNITS_ATC_REFERENCE => crate::units::cu_fwd_view::unit_reference(unit as u64),
+                EE_UNITS_ATC_DEREFERENCE => crate::units::cu_fwd_view::unit_dereference(unit as u64),
+                EE_UNITS_ATC_SET_CLEARANCE => (*complex(unit)).mIsClearanceGranted = io.a != 0,
+                EE_UNITS_ATC_FIND_PASSENGER => {
+                    return cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, unit, io.a as c_ulong as i64, 0, 0);
+                }
+                // `SetExitingUnitID(-1)`: written when it differs
+                EE_UNITS_ATC_CLEAR_EXITING => {
+                    if (*complex(unit)).mExitingUnitID != -1 {
+                        (*complex(unit)).mExitingUnitID = -1;
+                    }
+                }
+                EE_UNITS_ATC_KILL => {
+                    crate::units::unit_calls::game::ee_units_unit_call(
+                        crate::units::unit_calls::EE_UNITS_VC_KILL,
+                        unit,
+                        1,
+                        0,
+                        0,
+                        0,
+                    );
+                }
+                EE_UNITS_ATC_SET_HOME_BASE => {
+                    cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, unit, other as usize as i64, 0, 0);
+                }
+                EE_UNITS_ATC_REQUEST_LANDING => {
+                    cu_body(crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION, unit, ACTION_REQUEST_LANDING, 0, 0);
+                }
+                EE_UNITS_ATC_ACTION_CHANGED => {
+                    crate::units::uck_kinds::game::ee_units_uck_call(
+                        crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
+                        class_of(unit),
+                        unit,
+                        0,
+                        0,
+                        0,
+                        0.0,
+                    );
+                }
+                EE_UNITS_ATC_RESOLVE => return crate::world::game_hooks::world_complex(io.a as u32) as i64,
+                EE_UNITS_ATC_DUMP_LINE => {
+                    fputs(unit as *const std::ffi::c_char, ctx);
+                }
+                _ => {}
+            }
+        }
+        0
+    }
 }
 
 /// The destructor's body over the registered host (every queued plane and airport released), then the state

@@ -16190,7 +16190,7 @@ void ee_screens_ael_apply_modifiers(void *list,
                                     long *out,
                                     void *unit);
 
-/// `EEUnitAreaEffectList::MarkDirty`, `MoveAndUpdate(x, y, value)` and `Tick(unit, elapsed)` on the list.
+/// `EEUnitAreaEffectList::MarkDirty` on the list.
 void ee_screens_ael_mark_dirty(void *list);
 
 /// `CivBuilderEditCivilization`.

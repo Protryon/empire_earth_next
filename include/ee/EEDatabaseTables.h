@@ -24,6 +24,9 @@ class GETerrainMesh;
 class GETexture;
 class GETextureSet;
 
+// the terrains' and the cliff terrains' tables (Rust's: ee_data db_tables.rs)
+extern "C" EeDbPtrTable ee_db_terrains, ee_db_cliff_terrains;
+
 // RTTI EEToHitTable (vtable 0x4420c0; ??_G 0x13ebd2 after its global's ctor stub). Inline ctor and dtor.
 class EEToHitTable {
 public:
@@ -34,9 +37,7 @@ public:
         return EEDbReadRecords(inFile, ee_data_to_hit_record_size(), [](unsigned long inCount) { return inCount == 6; },
             [](unsigned long inIndex, const unsigned char* inRecord) { ee_data_to_hit_load(inIndex, inRecord); });
     }
-    // 0xdbe44 (ret 0x10): the chance of weapon kind inKind against inClass (EECPAttackSubGroupUnit 0x63aef)
-    // (provisional name)
-    float GetAttackFactor(long inKind, EEUnitClass* inClass, unsigned long inPlayer, unsigned long inTargetPlayer);
+    // 0xdbe44 GetAttackFactor (ret 0x10): ee_sim combat captured.rs ee_combat_attack_factor_of
 };
 
 // An element of EEWorldTable's vector: one raw 0x1c-byte record of db\dbworld.dat (95 of them; EEWorldTable's loader
@@ -98,16 +99,16 @@ public:
     EETerrainTable() : EeDataMediaUse() { ee_data_terrain_default(this); }
 
     // (from EESELoadThread's Handle408 0x172433; provisional names)
-    // 0xdbc39 (cdecl): the loaded entry inIndex of the static table, 0 past its end or when the entry's id is negative
-    static EETerrainTable* Get(long inIndex);
-    // 0xdb2ce (db\dbterrain.dat)
-    static long Load(FSFileSpec* inFile);
-    static void Unload();
-    // 0xdb5c8 (counted by mLoadCount; sets the mesh's texture sets)
-    void Load(GETerrainMesh& ioMesh);
-    void Unload(GETerrainMesh& ioMesh);
-    static unsigned long GetNumCliffTerrains() { return EETerrainTable::sCliffTable.size(); }
-    static unsigned long GetNumTables() { return EETerrainTable::sTable.size(); }
+    // 0xdbc39 (cdecl): the loaded entry inIndex of the table, 0 past its end or when the entry's id is negative (the
+    // loads, the mesh's texture sets: ee_game gamecpp db_media.rs ee_gamecpp_db_terrain_*)
+    static EETerrainTable* Get(long inIndex)
+    {
+        EETerrainTable* theTable = (unsigned long)inIndex < ee_db_terrains.mSize ? (EETerrainTable*)ee_db_terrains.mData[inIndex] : NULL;
+        return theTable != NULL && theTable->mID >= 0 ? theTable : NULL;
+    }
+    static class EECliffTerrainTable* GetCliff(unsigned long inIndex) { return (EECliffTerrainTable*)ee_db_cliff_terrains.mData[inIndex]; }
+    static unsigned long GetNumCliffTerrains() { return ee_db_cliff_terrains.mSize; }
+    static unsigned long GetNumTables() { return ee_db_terrains.mSize; }
     unsigned long GetNumUnitClasses() const { return this->mUnitClasses.size(); }
     const long& GetUnitClass(unsigned long inIndex) const { return this->mUnitClasses[inIndex]; }
 
@@ -119,8 +120,6 @@ public:
     long mFirstTexture = 0;                 // the textures numbered over the table
     long mTextureSetID;                     // the mesh's texture set index
     std::vector<long> mUnitClasses;         // ambient unit classes (gUnitClassTable indices; Handle408 loads their media)
-    static std::vector<EETerrainTable*> sTable;
-    static std::vector<class EECliffTerrainTable*> sCliffTable;
 };
 
 // RTTI EECliffTerrainTable (vtable 0x43f7f0; ctor 0xdbafe, ??_G 0xdbca2): db\dbcliffterrain.dat. The record's
@@ -128,10 +127,6 @@ public:
 class EECliffTerrainTable : public EeDataCliffTerrainFields {
 public:
     EECliffTerrainTable() : EeDataCliffTerrainFields() {}
-    // 0xdbb22 (records with a negative index stay NULL)
-    static long Load(FSFileSpec* inFile);
-    // 0xdbbfb (returns 0)
-    static long Unload();
 
     UString mName;
 };

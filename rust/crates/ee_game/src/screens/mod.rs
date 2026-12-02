@@ -441,22 +441,22 @@ pub(crate) mod civ_manager_obj;
 pub(crate) mod command_units_ops;
 #[cfg(not(test))]
 pub(crate) mod cpp_direct;
+#[cfg(not(test))]
+pub(crate) mod cu_direct;
 pub(crate) mod cursor_calls;
 pub(crate) mod dialog_calls;
 #[cfg(not(test))]
 pub(crate) mod es_direct;
 #[cfg(not(test))]
-pub(crate) mod cu_direct;
-#[cfg(not(test))]
-pub(crate) mod input_direct;
-#[cfg(not(test))]
-pub(crate) mod mm_direct;
-#[cfg(not(test))]
 pub(crate) mod fs_direct;
 #[cfg(not(test))]
 pub(crate) mod gfx_direct;
 pub(crate) mod icon_bar_ops;
+#[cfg(not(test))]
+pub(crate) mod input_direct;
 pub(crate) mod lobby_calls;
+#[cfg(not(test))]
+pub(crate) mod mm_direct;
 pub(crate) mod obj_direct;
 #[cfg(not(test))]
 pub(crate) mod player_direct;

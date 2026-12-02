@@ -119,7 +119,7 @@ extern "C" void ee_screenscpp_cbh_upgrades_push(uint32_t inUpgrade) { EEScratch<
 extern "C" uint32_t ee_screenscpp_cbh_upgrades_count() { return (uint32_t)EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades).size(); }
 extern "C" uint32_t ee_screenscpp_cbh_upgrades_at(uint32_t inIndex) { return EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades)[inIndex]; }
 extern "C" uintptr_t ee_screenscpp_cbh_request_new(uint8_t inPlayer, EeScreensShimText inName)
-{ return (uintptr_t) new EEMRecord(kMessageCivUpgradesRequested, {inPlayer, 0, EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades), EEShimText(inName)}); }
+{ return (uintptr_t) EENewMRecord(kMessageCivUpgradesRequested, {inPlayer, 0, EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades), EEShimText(inName)}); }
 extern "C" bool ee_screenscpp_cbh_campaign_name() { return ee_gamecpp_options_campaign_map_name(&gWorld.mGameOptions, &(EEScratch<UWideString>(kScratchCBString))); }
 extern "C" void ee_screenscpp_cbh_question(EeScreensShimText inText, uintptr_t inForm, uint32_t inAnswer)
 { gUIManager->DisplayQuestion(EEShimText(inText), 1, (UIForm*)inForm, kCBAnswers[inAnswer], NULL); }
@@ -202,7 +202,7 @@ extern "C" bool ee_screenscpp_civc_is_user_directory(EeScreensShimText inDirecto
 // Rust's (ee_screens civ_whole.rs); this unit keeps the simulation's: the civilization timer's limits, the
 // civilizations' directory, a civilization file's load (EELoadCivilization: found and read here, its bytes read by
 // ee_tech civ_file.rs), its application to a player (EEApplyCivilizationFile: the AI's, the campaign's, the player
-// resets') and the server's grant of a player's upgrade request (EECBRequestUpgrades), both Rust's (civ_file.rs)
+// resets'), Rust's (civ_file.rs); the server's grant of an upgrade request is gamecpp message.rs' (game core 26)
 // over this unit's host (EECivFileCall). Unit flags: the exe module set.
 
 // Returns the civilization folder: the user's full path (Users\default\Civilizations\) or the relative one
@@ -265,15 +265,15 @@ extern "C" void ee_screenscpp_civf_civ_set_points(uintptr_t inCtx) { CF(inCtx)->
 extern "C" bool ee_screenscpp_civf_can_afford_all(uintptr_t inCtx)
 { return ee_gamecpp_civ_can_afford_all(&CF(inCtx)->mPlayer->mCivilization, CF(inCtx)->mUpgrades.data(), CF(inCtx)->mUpgrades.size()); }
 extern "C" uintptr_t ee_screenscpp_civf_grant_new(uintptr_t inCtx, int64_t inPoints)
-{ return (uintptr_t) new EEMRecord(kMessageCivUpgradesPurchased, {CF(inCtx)->mPlayerIndex, (long)inPoints, CF(inCtx)->mUpgrades, CF(inCtx)->mName}); }
+{ return (uintptr_t) EENewMRecord(kMessageCivUpgradesPurchased, {CF(inCtx)->mPlayerIndex, (long)inPoints, CF(inCtx)->mUpgrades, CF(inCtx)->mName}); }
 extern "C" void ee_screenscpp_civf_send(uintptr_t inMessage)
 { gCommunications->ProcessLocalUserInput((NEMessage*)inMessage, kSlotNone); }
 extern "C" void ee_screenscpp_civf_refuse_print(uintptr_t inCtx)
 { sprintf(EEScratch<UWideString>(kScratchCFText), EEScratch<UWideString>(kScratchCFFormat), (const char*)CF(inCtx)->mPlayer->mName, (const char*)CF(inCtx)->mName, (const char*)::gWorld.GetCurrentPlayer()->mName); }
 extern "C" void ee_screenscpp_civf_chat_type()
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageSelectPlayerChatType, {0L}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageSelectPlayerChatType, {0L}), kSlotNone); }
 extern "C" void ee_screenscpp_civf_chat()
-{ gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageInGameChat, {EEScratch<UWideString>(kScratchCFText)}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageInGameChat, {EEScratch<UWideString>(kScratchCFText)}), kSlotNone); }
 extern "C" void ee_screenscpp_civf_random() { gPhysics->GetRandom(0L, 1L); }
 
 // Gives a player the civilization from a file (the game's, else the user's), buying its upgrades at no cost;
@@ -286,15 +286,6 @@ long EEApplyCivilizationFile(UString& ioName, EEPlayer* inPlayer)
     long theResult = ee_tech_civ_apply_file(&theHost, (const char*)ioName);
     ee_screens_civc_apply_file((const char*)theName, (uintptr_t)inPlayer, theResult);   // TEST ONLY: CVAF
     return theResult;
-}
-
-// Grants a player's civilization upgrade request when allowed, valid and affordable (broadcast in multiplayer);
-// otherwise posts a chat line naming the refused civilization (ee_tech civ_file.rs request_upgrades)
-void EECBRequestUpgrades(unsigned char inPlayer, UWideString& inName, std::vector<EECivUpgrade>& inUpgrades)
-{
-    EECivFileContext theContext{NULL, ::gWorld.mPlayers[inPlayer], inPlayer, inName, inUpgrades};
-    EeTechCivFileHost theHost{&theContext, &EECivFileCall};
-    ee_tech_civ_request_upgrades(&theHost);
 }
 
 // EELoadCivilization's file, read and results (civ_load.rs, UI lane round 12)

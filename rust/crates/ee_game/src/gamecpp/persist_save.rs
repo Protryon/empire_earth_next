@@ -457,7 +457,12 @@ fn mute(loading: bool, quiet: bool) -> i64 {
 /// after a host's non-quiet load the main game form opened and the next render waited for.
 fn unmute(loading: bool, quiet: bool) -> i64 {
     if !loading {
-        super::message::group_do(crate::gamecpp::pobj(hp(O::WorldCurrentPlayer, 0, &[])).mActiveGroup as usize, 7, 0);
+        super::message::group_do(
+            crate::gamecpp::pobj(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize)
+                .mActiveGroup as usize,
+            7,
+            0,
+        );
     }
     hf(O::PsSetMasterVolume, 0, &[], &[f32::from_bits(MASTER_VOLUME.load(Ordering::Relaxed))]);
     hf(O::PsSetMusicVolume, 0, &[], &[f32::from_bits(MUSIC_VOLUME.load(Ordering::Relaxed))]);
@@ -524,7 +529,11 @@ fn reload_saved_game(file: P) -> i64 {
         // SAFETY: the game's preloading thread object
         crate::preload::ee_preload_wait_for_queue(unsafe { *std::ptr::addr_of!(super::globals::gDataPreLoading) });
         super::world::clear_g_world();
-        super::world::ee_gamecpp_world_start_game(hp(O::WorldAddr, 0, &[]) as *mut c_void, st as *mut c_void, true);
+        super::world::ee_gamecpp_world_start_game(
+            crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as *mut c_void,
+            st as *mut c_void,
+            true,
+        );
         super::state::ee_gamecpp_state_reset(st as *mut c_void);
     }
     r

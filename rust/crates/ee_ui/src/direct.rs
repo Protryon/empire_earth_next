@@ -619,7 +619,8 @@ pub fn post_game_manager_new() -> usize {
 pub unsafe extern "C" fn EETestUIControlIs(control: *mut c_void, name: *const core::ffi::c_char) -> bool {
     let f = fields(control);
     // SAFETY: a live control's record (found by its C++ pointer); the contract's string
-    !f.is_null() && unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() == unsafe { (*f).mControlKind }.class_name().as_bytes()
+    !f.is_null()
+        && unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() == unsafe { (*f).mControlKind }.class_name().as_bytes()
 }
 
 #[cfg(test)]

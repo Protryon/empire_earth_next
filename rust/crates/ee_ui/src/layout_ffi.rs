@@ -2,7 +2,7 @@
 //! record [`Layout`]), `parent`/`out` are `GERectangle`s.
 #![allow(clippy::missing_safety_doc)]
 
-use core::ffi::{c_long, c_ulong};
+use core::ffi::c_ulong;
 
 use crate::layout::{Edge, Layout};
 use crate::rect::UiRect;
@@ -24,11 +24,6 @@ pub unsafe extern "C" fn ee_ui_layout_calculate(
 ) {
     let rect = (*layout).calculate(&parent.read(), exclusive);
     out.write(rect);
-}
-
-/// `UILayoutUtility::OffsetLeft`/`OffsetRight`/`OffsetTop`/`OffsetBottom`.
-pub unsafe extern "C" fn ee_ui_layout_offset(layout: *mut Layout, edge: Edge, amount: c_long, size: c_ulong) {
-    (*layout).offset(edge, amount, size);
 }
 
 /// `UILayoutUtility::SetLeft`/`SetRight`/`SetTop`/`SetBottom`: an edge's offset type and offset.

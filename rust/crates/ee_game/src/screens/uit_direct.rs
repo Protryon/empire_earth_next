@@ -1028,6 +1028,10 @@ pub(crate) fn mf_has_media_old(rec: usize) -> bool {
 pub(crate) fn mf_has_media(rec: usize) -> bool {
     with_call(rec, |c| !c.mMedia.is_null())
 }
+/// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
+pub(crate) fn md_damage(a: i64, b: i64) -> f32 {
+    ee_sim::combat::damage_table::ee_combat_damage_factor(a as i32, b as i32)
+}
 pub(crate) fn md_has_picked(rec: usize) -> bool {
     with_call(rec, |c| !c.mPicked.is_null())
 }

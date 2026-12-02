@@ -38,13 +38,29 @@ mod imp {
     use std::ffi::{c_long, c_ulong, c_void};
 
     use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+    use ee_base::math::types::{GeColor, GeRectangle, GeVector};
+    use ee_base::ts::{
+        ee_ts_lock_read, ee_ts_lock_read_unlock, ee_ts_lock_write, ee_ts_lock_write_unlock, ee_ts_section_enter,
+        ee_ts_section_leave, EeTsLock, EeTsSection,
+    };
     use ee_render::dx7::draw_ffi::ee_dx7r_draw_lines;
+    use ee_render::dx7::draw_ffi::{ee_dx7r_draw_model, ee_dx7r_draw_rhombus};
+    use ee_render::dx7::rastobj::{ee_dx7r_add_light, ee_dx7r_update_light};
     use ee_render::dx7::scrobj::ee_dx7sc_flag;
     use ee_render::dx7::surfobj::{ee_dx7sf_lock, ee_dx7sf_unlock};
+    use ee_render::ge::bmpobj::EeGeBmpOp;
     use ee_render::ge::cppobj::{self, counted, plain};
+    use ee_render::ge::game_hosts::ee_ge_game_prim_new;
+    use ee_render::ge::light::{
+        ee_ge_light_set_color, ee_ge_light_set_direction, ee_ge_light_set_intensity, EeGeLight,
+    };
+    use ee_render::ge::manobj::{ee_ge_modman_create, ee_ge_modman_create_sub};
     use ee_render::ge::modobj::{
         ee_ge_mod_compute_bounding_volumes, ee_ge_mod_compute_normals, ee_ge_mod_get, ee_ge_mod_prepare_transforms,
         ee_ge_mod_ptr, ee_ge_mod_set_transform, EeGeModPtr, EeGeModVal, EeGeModXf, EeGeModel,
+    };
+    use ee_render::ge::prim::{
+        ee_ge_prim_destroy, ee_ge_prim_place, ee_ge_prim_set_texture, ee_ge_prim_vertices4, EeGePrim, EeGePrimKind,
     };
     use ee_render::ge::prim::{ee_ge_prim_set_opacities, ee_ge_prim_set_xy};
     use ee_render::ge::rastobj::EeGeRastFog;
@@ -53,26 +69,16 @@ mod imp {
         ee_ge_text_set_alignment, ee_ge_text_set_font, ee_ge_text_set_transparent, ee_ge_win_size, EeGeMat,
         EeGeMatField,
     };
-    use ee_base::ts::{
-        ee_ts_lock_read, ee_ts_lock_read_unlock, ee_ts_lock_write, ee_ts_lock_write_unlock, ee_ts_section_enter,
-        ee_ts_section_leave, EeTsLock, EeTsSection,
-    };
-    use ee_render::dx7::rastobj::{ee_dx7r_add_light, ee_dx7r_update_light};
-    use ee_render::ge::light::{ee_ge_light_set_color, ee_ge_light_set_direction, ee_ge_light_set_intensity, EeGeLight};
+    use ee_render::ge::texobj::{ee_ge_texman_load, EeGeTextureDescription};
     use ee_render::ge::viewport::GeViewport;
     use ee_render::gfx::effect_reads::{object_layout, Gobj, GraphicEffect};
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
     use ee_render::gfx::scene::EeGfxSceneFade;
-    use ee_render::dx7::draw_ffi::{ee_dx7r_draw_model, ee_dx7r_draw_rhombus};
-    use ee_render::ge::bmpobj::EeGeBmpOp;
-    use ee_render::ge::game_hosts::ee_ge_game_prim_new;
-    use ee_render::ge::manobj::{ee_ge_modman_create, ee_ge_modman_create_sub};
-    use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_place, ee_ge_prim_set_texture, ee_ge_prim_vertices4, EeGePrim, EeGePrimKind};
-    use ee_render::ge::texobj::{ee_ge_texman_load, EeGeTextureDescription};
-    use ee_base::math::types::{GeColor, GeRectangle, GeVector};
+    use ee_sim::units::group_host::{
+        ee_units_group_contains, ee_units_group_get, ee_units_group_len, ee_units_group_unit,
+    };
     use ee_ui::direct::manager_call;
     use ee_ui::managerobj::EeUiManagerCall;
-    use ee_sim::units::group_host::{ee_units_group_contains, ee_units_group_get, ee_units_group_len, ee_units_group_unit};
 
     use super::super::global_objects as gobj;
     use super::super::globals;
@@ -329,7 +335,8 @@ mod imp {
                 O::RoViewedUnitId => unit_id(pobj(p).mViewedUnit as P),
                 O::RoSelectedViewedUnitId => unit_id(pobj(p).mSelectedViewedUnit as P),
                 O::RoGroupContains => {
-                    ee_units_group_contains(group(pobj(p).mSelectedGroup as P), complex(a[0] as P) as *mut c_void) as i64
+                    ee_units_group_contains(group(pobj(p).mSelectedGroup as P), complex(a[0] as P) as *mut c_void)
+                        as i64
                 }
                 O::RoGroupContainsComplex => {
                     ee_units_group_contains(group(pobj(p).mSelectedGroup as P), a[0] as usize as *mut c_void) as i64
@@ -337,7 +344,9 @@ mod imp {
                 O::GuSelectedGroup => pobj(p).mSelectedGroup as i64,
                 O::GuGroupFirstUnit => ee_units_group_unit(group(p), 0) as i64,
                 O::GuCurrentViewedUnit => pobj(current_player()).mSelectedViewedUnit as i64,
-                O::PkGroupNonEmpty => (ee_units_group_len(group(pobj(current_player()).mSelectedGroup as P)) != 0) as i64,
+                O::PkGroupNonEmpty => {
+                    (ee_units_group_len(group(pobj(current_player()).mSelectedGroup as P)) != 0) as i64
+                }
                 O::FxGroupHasType => (ee_units_group_get(group(p), 1, a[0] as c_ulong as c_long as i64) != 0) as i64,
                 O::FxGroupUnit => ee_units_group_unit(group(p), a[0] as c_ulong as c_long) as i64,
                 O::FxGroupNumUnits => ee_units_group_len(group(p)) as i64,
@@ -435,7 +444,9 @@ mod imp {
                     ee_ge_prim_set_opacities(obj(p), 2, f[0], f[1], 0.0, 0.0);
                     0
                 }
-                O::RoGeLineDraw => ee_dx7r_draw_lines(ge::dx7r(rasterizer()), screen_index(), p as *mut c_void, 1) as i64,
+                O::RoGeLineDraw => {
+                    ee_dx7r_draw_lines(ge::dx7r(rasterizer()), screen_index(), p as *mut c_void, 1) as i64
+                }
                 // ---- the models and their first material
                 O::OvModelName => cppobj::str_text(ee_ge_mod_ptr(model(p), EeGeModPtr::Name) as usize) as i64,
                 O::FxModelComputeNormals => {
@@ -617,7 +628,11 @@ mod imp {
                 }
                 O::RuBarSetColors => {
                     let c = a[1] as usize as *const GeColor;
-                    prim_set(scene().bars[a[0] as usize], EeGeBmpOp::VertexSetColor, [0, 1, 2, 3].map(|k| c.add(k).cast()));
+                    prim_set(
+                        scene().bars[a[0] as usize],
+                        EeGeBmpOp::VertexSetColor,
+                        [0, 1, 2, 3].map(|k| c.add(k).cast()),
+                    );
                     0
                 }
                 O::RrBarDraw => {
@@ -625,7 +640,8 @@ mod imp {
                     ee_dx7r_draw_rhombus(ge::dx7r(rasterizer()), screen_index(), bar.cast()) as i64
                 }
                 O::RuLinesNew => {
-                    scene().lines = (0..a[0]).map(|_| ee_ge_game_prim_new(std::ptr::null_mut(), EeGePrimKind::Line)).collect();
+                    scene().lines =
+                        (0..a[0]).map(|_| ee_ge_game_prim_new(std::ptr::null_mut(), EeGePrimKind::Line)).collect();
                     0
                 }
                 O::RuLinesDelete => {
@@ -637,7 +653,11 @@ mod imp {
                 O::RuLineInitColor | O::RuLineColor => {
                     const GREEN: GeColor = GeColor { red: 0.0, green: 1.0, blue: 0.0 };
                     let c: *const GeColor = if op == O::RuLineColor { a[1] as usize as *const GeColor } else { &GREEN };
-                    prim_set(line(a[0]), EeGeBmpOp::VertexSetColor, [c.cast(), c.cast(), std::ptr::null(), std::ptr::null()]);
+                    prim_set(
+                        line(a[0]),
+                        EeGeBmpOp::VertexSetColor,
+                        [c.cast(), c.cast(), std::ptr::null(), std::ptr::null()],
+                    );
                     0
                 }
                 O::RuLineInitTexture => {
@@ -645,18 +665,25 @@ mod imp {
                     0
                 }
                 O::RuLineInitCoordinates | O::RuLineCoordinates => {
-                    let uv = if op == O::RuLineCoordinates { [[f[0], 0.0], [f[1], 0.0]] } else { [[0.0, 0.0], [3.0, 0.0]] };
-                    prim_set(line(a[0]), EeGeBmpOp::VertexSetUv, [uv[0].as_ptr().cast(), uv[1].as_ptr().cast(), std::ptr::null(), std::ptr::null()]);
+                    let uv =
+                        if op == O::RuLineCoordinates { [[f[0], 0.0], [f[1], 0.0]] } else { [[0.0, 0.0], [3.0, 0.0]] };
+                    prim_set(
+                        line(a[0]),
+                        EeGeBmpOp::VertexSetUv,
+                        [uv[0].as_ptr().cast(), uv[1].as_ptr().cast(), std::ptr::null(), std::ptr::null()],
+                    );
                     0
                 }
                 O::RuLineStart | O::RuLineEnd => {
                     ee_ge_prim_set_xy(line(a[0]), (op == O::RuLineEnd) as c_ulong, a[1] as usize as *const Ge2DPoint);
                     0
                 }
-                O::RuLinesDraw => {
-                    ee_dx7r_draw_lines(ge::dx7r(rasterizer()), screen_index(), scene().lines.as_mut_ptr().cast(), a[0] as c_ulong)
-                        as i64
-                }
+                O::RuLinesDraw => ee_dx7r_draw_lines(
+                    ge::dx7r(rasterizer()),
+                    screen_index(),
+                    scene().lines.as_mut_ptr().cast(),
+                    a[0] as c_ulong,
+                ) as i64,
                 // ---- the models and textures the raster table makes and draws
                 O::RoLoadTexture => ee_ge_texman_load(
                     plain(texture_manager()),
@@ -698,8 +725,8 @@ mod imp {
                     a[2] as usize as *mut c_void,
                 ) as i64,
                 O::RrModelDraw => {
-                    ee_dx7r_draw_model(ge::dx7r(rasterizer()), screen_index(), p as *mut c_void, f[0], orthographic()) as i32
-                        as i64
+                    ee_dx7r_draw_model(ge::dx7r(rasterizer()), screen_index(), p as *mut c_void, f[0], orthographic())
+                        as i32 as i64
                 }
                 O::RrDrawSky => {
                     ee_dx7r_draw_model(ge::dx7r(rasterizer()), screen_index(), p as *mut c_void, 1.0, a[0] != 0);

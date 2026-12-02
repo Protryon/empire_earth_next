@@ -261,13 +261,3 @@ pub unsafe extern "C" fn ee_tech_civ_apply_file(host: *mut EeTechCivFileHost, fi
     let file = unsafe { std::ffi::CStr::from_ptr(file) }.to_bytes().to_vec();
     apply_file(unsafe { &mut *host }, &file)
 }
-
-/// `EECBRequestUpgrades` over the C++ host ([`request_upgrades`]).
-///
-/// # Safety
-/// `host` names a live host.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_request_upgrades(host: *mut EeTechCivFileHost) -> bool {
-    // SAFETY: the caller's contract
-    request_upgrades(unsafe { &mut *host })
-}
