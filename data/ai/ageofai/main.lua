@@ -50,9 +50,74 @@ function M.init(view, memory)
     return {}
 end
 
+local function nomad_needed(view)
+    if view.town_x ~= nil and view.town_x >= 0 then
+        return false
+    end
+    if #ai.units{type = "b_settlement"} > 0 then
+        return false
+    end
+    if #ai.units{type = "b_town_center"} > 0 then
+        return false
+    end
+    if #ai.units{type = "b_capitol"} > 0 then
+        return false
+    end
+    return true
+end
+
+local function nomad_bootstrap(view, memory)
+    -- unload any citizens carried by boats/transports at their current tile
+    for _, id in ipairs(ai.units{category = "boat"}) do
+        local u = ai.unit(id)
+        if u ~= nil then
+            ai.unload({id}, u.x, u.y)
+        end
+    end
+    -- anchor on the first landed citizen, else the first boat
+    local ax, ay
+    for _, id in ipairs(ai.units{category = "citizen"}) do
+        local u = ai.unit(id)
+        if u ~= nil then
+            ax, ay = u.x, u.y
+            break
+        end
+    end
+    if ax == nil then
+        for _, id in ipairs(ai.units{category = "boat"}) do
+            local u = ai.unit(id)
+            if u ~= nil then
+                ax, ay = u.x, u.y
+                break
+            end
+        end
+    end
+    if ax == nil then
+        return
+    end
+    local x, y = ai.find_site("b_settlement", ax, ay, {min = 0, max = 8, margin = true})
+    if x == nil then
+        return
+    end
+    local avail = {}
+    for _, id in ipairs(ai.units{category = "citizen"}) do
+        local u = ai.unit(id)
+        if u ~= nil and u.action ~= "build" then
+            avail[#avail + 1] = id
+        end
+    end
+    if #avail == 0 then
+        return
+    end
+    ai.build({avail[1]}, "b_settlement", x, y)
+end
+
 function M.step(view, memory)
     local orders = {}
-    -- the army's plan from the last step tells the economy what the training wants (the workers gather for it)
+    if nomad_needed(view) then
+        nomad_bootstrap(view, memory)
+        return orders
+    end
     -- the events: the micro step takes them every 250 ms and keeps the attacks for the step (memory.hits)
     local events = memory.hits or {}
     for _, e in ipairs(ai.events()) do

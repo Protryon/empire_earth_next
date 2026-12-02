@@ -67,6 +67,7 @@ pub(crate) mod names {
     pub(crate) const CP_TYPE_ROBOTIC_FARM: i32 = 0x33a;
 
     pub(crate) const CP_CATEGORY_LAND_CITIZEN: i32 = 6;
+    pub(crate) const CP_CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
     pub(crate) const CP_CATEGORY_PROJECTILE: i32 = 9;
     pub(crate) const CP_CATEGORY_BOMB: i32 = 0xb;
     pub(crate) const CP_CATEGORY_MISSILE: i32 = 0xc;
@@ -358,7 +359,8 @@ pub fn unit_added<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacement, unit:
         return;
     }
     let town = h.town();
-    if town[0] == CP_NO_TILE && town[1] == CP_NO_TILE && i.land_building == 0 {
+    if town[0] == CP_NO_TILE && town[1] == CP_NO_TILE && i.land_building == 0 && i.category != CP_CATEGORY_NAVAL_CITIZEN
+    {
         h.set_town(i.tile);
     }
 }

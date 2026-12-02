@@ -285,12 +285,78 @@ local function events(view, memory)
     ARMY.on_events(view, memory, list)
 end
 
+local function nomad_needed(view)
+    if view.town_x ~= nil and view.town_x >= 0 then
+        return false
+    end
+    if #ai.units{type = C.settlement} > 0 then
+        return false
+    end
+    if #ai.units{type = C.town_center} > 0 then
+        return false
+    end
+    if #ai.units{type = C.capitol} > 0 then
+        return false
+    end
+    return true
+end
+
+local function nomad_bootstrap(view, memory)
+    -- unload any citizens carried by boats/transports at their current tile
+    for _, id in ipairs(ai.units{category = "boat"}) do
+        local u = ai.unit(id)
+        if u ~= nil then
+            ai.unload({id}, u.x, u.y)
+        end
+    end
+    -- anchor on the first landed citizen, else the first boat
+    local ax, ay
+    for _, id in ipairs(ai.units{category = "citizen"}) do
+        local u = ai.unit(id)
+        if u ~= nil then
+            ax, ay = u.x, u.y
+            break
+        end
+    end
+    if ax == nil then
+        for _, id in ipairs(ai.units{category = "boat"}) do
+            local u = ai.unit(id)
+            if u ~= nil then
+                ax, ay = u.x, u.y
+                break
+            end
+        end
+    end
+    if ax == nil then
+        return
+    end
+    local x, y = ai.find_site(C.settlement, ax, ay, {min = 0, max = 8, margin = true})
+    if x == nil then
+        return
+    end
+    local avail = {}
+    for _, id in ipairs(ai.units{category = "citizen"}) do
+        local u = ai.unit(id)
+        if u ~= nil and u.action ~= "build" then
+            avail[#avail + 1] = id
+        end
+    end
+    if #avail == 0 then
+        return
+    end
+    ai.build({avail[1]}, C.settlement, x, y)
+end
+
 function M.step(view, memory)
     R.begin_step(view)
     local cp = memory.cp
     local t = T.load(memory)
     R.sees_all = t.sees_all == true and ai.enemy_near ~= nil
     if not cp.started then
+        if nomad_needed(view) then
+            nomad_bootstrap(view, memory)
+            return {}
+        end
         enable_managers(view, memory)
         set_next_attack(view, memory)
         cp.next_expansion = view.time + T.expansion_timer(memory) * 1000
