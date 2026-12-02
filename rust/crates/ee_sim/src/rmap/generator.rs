@@ -181,95 +181,6 @@ struct AoiBlob {
     bite: bool,
 }
 
-/// "Age of AI": one island's blobs (upstream `mg_small_shape`): a lumpy circle, a long bent shape, a crescent
-/// with a bite, or a chain of islets, picked by a hash draw. The first blob is always the central island.
-fn aoi_small_shape(blobs: &mut Vec<AoiBlob>, cx: f32, cy: f32, r: f32, seed: u32, salt: i32) {
-    let draw = |k: i32| aoi_hash(salt, k, seed);
-    let kind = (draw(0) * 4.0) as i32 & 3;
-    let ang = draw(1) * 6.2831853;
-    let (ax, ay) = (ang.cos(), ang.sin());
-    let (px, py) = (-ay, ax);
-    blobs.push(AoiBlob { cx, cy, rx: r, ry: r, bite: false });
-    match kind {
-        // lumpy: a smaller blob on the rim
-        0 => {
-            let off = r * 0.55;
-            blobs.push(AoiBlob { cx: cx + ax * off, cy: cy + ay * off, rx: r * 0.55, ry: r * 0.45, bite: false });
-        }
-        // long and bent: a second long blob at an angle to the first
-        1 => {
-            let b = draw(2) * 0.8 - 0.4;
-            let (dx, dy) = (ax + px * b, ay + py * b);
-            let len = (dx * dx + dy * dy).sqrt().max(1e-3);
-            blobs.push(AoiBlob {
-                cx: cx + dx / len * r * 0.9,
-                cy: cy + dy / len * r * 0.9,
-                rx: r * 0.7,
-                ry: r * 0.4,
-                bite: false,
-            });
-        }
-        // crescent: a bite out of one side
-        2 => {
-            let side = if draw(3) < 0.5 { -1.0 } else { 1.0 };
-            blobs.push(AoiBlob {
-                cx: cx + px * side * r * 0.7,
-                cy: cy + py * side * r * 0.7,
-                rx: r * 0.6,
-                ry: r * 0.6,
-                bite: true,
-            });
-        }
-        // chain: two smaller islets on a bent line
-        _ => {
-            let b = draw(4) * 0.6 - 0.3;
-            let (dx, dy) = (ax + px * b, ay + py * b);
-            let len = (dx * dx + dy * dy).sqrt().max(1e-3);
-            blobs.push(AoiBlob {
-                cx: cx + dx / len * r * 1.1,
-                cy: cy + dy / len * r * 1.1,
-                rx: r * 0.4,
-                ry: r * 0.4,
-                bite: false,
-            });
-            let (ex, ey) = (ax - px * b, ay + py * b);
-            let elen = (ex * ex + ey * ey).sqrt().max(1e-3);
-            blobs.push(AoiBlob {
-                cx: cx + ex / elen * r * 1.5,
-                cy: cy + ey / elen * r * 1.5,
-                rx: r * 0.32,
-                ry: r * 0.32,
-                bite: false,
-            });
-        }
-    }
-}
-
-/// "Age of AI": the inland lakes of a set of continent blobs: one or two small water discs inside each, at a
-/// hash-drawn angle (upstream `mg_small_shape` for lakes). A lake is kept well inside its continent.
-fn aoi_lakes(blobs: &[AoiBlob], seed: u32) -> Vec<AoiBlob> {
-    let mut lakes = Vec::new();
-    for (bi, b) in blobs.iter().enumerate() {
-        if b.bite {
-            continue;
-        }
-        let count = 1 + (aoi_hash(bi as i32, 40, seed ^ 0xA01F_00BB) * 2.0) as i32;
-        for k in 0..count {
-            let a = aoi_hash(bi as i32, 50 + k, seed ^ 0xA01F_00BC) * 6.2831853;
-            let unit = b.rx.min(b.ry);
-            let rad = unit * 0.30;
-            let off = unit * 0.40;
-            let lx = b.cx + a.cos() * off;
-            let ly = b.cy + a.sin() * off;
-            let inside = ((lx - b.cx) / b.rx).powi(2) + ((ly - b.cy) / b.ry).powi(2) < 0.55;
-            if inside {
-                lakes.push(AoiBlob { cx: lx, cy: ly, rx: rad, ry: rad, bite: false });
-            }
-        }
-    }
-    lakes
-}
-
 /// "Age of AI": the land and the water. Two organic continents, one continent, an old world and a new one, an
 /// archipelago, or a donut (per the options: `[layout, rotation, land, climate, rivers]`) laid out around the players' starts,
 /// an islet around every other start (the borrowed script's neutrals) and dry ground under every player. It replaces
@@ -291,11 +202,6 @@ pub fn aoi_land(map: &mut Map) {
     let mut coast = EeUtilFractal::new(dim);
     coast.compute(0.5, 1.0, seed ^ 0xA01F_C0A5);
     let noise_scale = dim as f32 / e;
-    // a finer-scale wobble so coasts are not smooth (upstream: plateau rims and flanks wobble a few tiles)
-    let dim2 = (dim * 2).max(4);
-    let mut coast2 = EeUtilFractal::new(dim2);
-    coast2.compute(0.5, 1.0, seed ^ 0xA01F_C0A6);
-    let noise_scale2 = dim2 as f32 / e;
 
     // the players' starts, split into the west and east halves of the map
     let mut west: Vec<Point> = Vec::new();
@@ -323,7 +229,7 @@ pub fn aoi_land(map: &mut Map) {
             cx: (x0 + x1) * 0.5,
             cy: (lo + hi) * 0.5,
             rx: ((x1 - x0) * 0.5).max(e * 0.04),
-            ry: ((hi - lo) * 0.5 + e * 0.12 * land_scale).max(e * 0.18),
+            ry: ((hi - lo) * 0.5 + e * 0.12).max(e * 0.18) * land_scale,
             bite: false,
         }
     };
@@ -335,110 +241,36 @@ pub fn aoi_land(map: &mut Map) {
     };
     let mut blobs: Vec<AoiBlob> = Vec::new();
     let mut hole: Option<AoiBlob> = None;
-    let mut lakes: Vec<AoiBlob> = Vec::new();
     if !all.is_empty() {
         match opts[0].clamp(0, 4) {
-            // one continent across the map (upstream mg_layout MG_L_ONE)
-            1 => {
-                blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.40, ry: e * 0.425 * land_scale, bite: false })
-            }
-            // the archipelago: one island round each start, with empty islands between every pair of players
-            // (upstream mg_layout: an empty island between each two player islands, pushed in or out by a hash draw)
+            // one continent across the map
+            1 => blobs.push(box_blob(&all, e * 0.08, e * 0.92)),
+            // the archipelago: one island round each start, deep water between them
             3 => {
                 for p in &all {
                     let r = e * 0.105;
                     blobs.push(AoiBlob { cx: p.x, cy: p.y, rx: r, ry: r, bite: false });
                 }
-                // empty islands between consecutive players around the map centre
-                if all.len() >= 2 {
-                    let mut angles: Vec<(f32, usize)> =
-                        all.iter().enumerate().map(|(i, p)| ((p.y - e * 0.5).atan2(p.x - e * 0.5), i)).collect();
-                    angles.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-                    let empty_r = e * 0.06;
-                    for k in 0..angles.len() {
-                        let (a0, _) = angles[k];
-                        let (a1, _) = angles[(k + 1) % angles.len()];
-                        let mut mid = (a0 + a1) * 0.5;
-                        if a1 < a0 {
-                            mid = (a0 + (a1 + std::f32::consts::TAU)) * 0.5;
-                            if mid > std::f32::consts::PI {
-                                mid -= std::f32::consts::TAU;
-                            }
-                        }
-                        let radius = e * 0.5;
-                        let cx = e * 0.5 + radius * 0.62 * mid.cos();
-                        let cy = e * 0.5 + radius * 0.62 * mid.sin();
-                        // keep inside the map
-                        if cx > empty_r && cy > empty_r && cx < e - empty_r && cy < e - empty_r {
-                            blobs.push(AoiBlob { cx, cy, rx: empty_r, ry: empty_r, bite: false });
-                        }
-                    }
-                }
-                // open sea: an inner ring of small islands (upstream mg_layout archipelago)
-                let inner = (all.len() / 6).clamp(1, 4);
-                let small = (e * 0.06).min(e * 0.14);
-                let a0 = 2.1 * aoi_hash(0, 0, map.s.seed ^ 0xA01F_0099);
-                let turn = if inner <= 1 { 0.0 } else { 6.2831853 / inner as f32 };
-                let (tc, ts) = (turn.cos(), turn.sin());
-                let mut ac = a0.cos();
-                let mut asin = a0.sin();
-                for _ in 0..inner {
-                    let ix = e * 0.5 + e * 0.22 * ac;
-                    let iy = e * 0.5 + e * 0.22 * asin;
-                    if ix > small && iy > small && ix < e - small && iy < e - small {
-                        blobs.push(AoiBlob { cx: ix, cy: iy, rx: small, ry: small, bite: false });
-                    }
-                    let nac = ac * tc - asin * ts;
-                    asin = asin * tc + ac * ts;
-                    ac = nac;
-                }
-                // open sea: the four corners, each by a draw (6 in 10 present)
-                for q in 0..4 {
-                    if aoi_hash(q as i32, 200, map.s.seed ^ 0xA01F_009C) >= 0.6 {
-                        continue;
-                    }
-                    let cu: f32 = if q & 1 == 0 { -0.8 } else { 0.8 };
-                    let cv: f32 = if q & 2 == 0 { -0.8 } else { 0.8 };
-                    let cx = e * 0.5 + e * 0.4 * cv;
-                    let cy = e * 0.5 + e * 0.4 * cu;
-                    if cx > small && cy > small && cx < e - small && cy < e - small {
-                        blobs.push(AoiBlob { cx, cy, rx: small, ry: small, bite: false });
-                    }
-                }
             }
-            // the donut: one wide continent round a central sea (upstream mg_layout MG_L_DONUT:
-            // continent 0.85 of the half, hole 0.45 of the half), the starts kept on the ring
+            // the donut: one wide continent round a central sea, the starts kept on the ring
             4 => {
-                blobs.push(AoiBlob {
-                    cx: e * 0.5,
-                    cy: e * 0.5,
-                    rx: e * 0.425,
-                    ry: e * 0.425 * land_scale,
-                    bite: false,
-                });
-                hole = Some(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.225, ry: e * 0.225, bite: false });
+                blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.70, ry: e * 0.70 * land_scale, bite: false });
+                let nearest = all
+                    .iter()
+                    .map(|p| ((p.x - e * 0.5).powi(2) + (p.y - e * 0.5).powi(2)).sqrt())
+                    .fold(f32::INFINITY, f32::min);
+                let r = (nearest * 0.55).min(e * 0.22);
+                hole = Some(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: r, ry: r, bite: false });
             }
-            // the old world a wide strip, the new world a smaller one (upstream mg_layout MG_L_NEW_WORLD)
+            // the old world a wide strip, the new world a smaller one
             2 => {
                 if west.is_empty() || east.is_empty() {
                     blobs.push(box_blob(&all, e * 0.08, e * 0.92));
                 } else {
-                    // old world: a strip 0.2 of the half wide, at -0.68 of the half
-                    blobs.push(AoiBlob {
-                        cx: e * 0.16,
-                        cy: e * 0.5,
-                        rx: e * 0.10,
-                        ry: e * 0.44 * land_scale,
-                        bite: false,
-                    });
-                    // new world: the rest, to the far side's 0.88
-                    blobs.push(AoiBlob {
-                        cx: e * 0.64,
-                        cy: e * 0.5,
-                        rx: e * 0.30,
-                        ry: e * 0.46 * land_scale,
-                        bite: false,
-                    });
+                    let (x0, x1) = half_box(&west, (e * 0.04, e * 0.47), 0.0, e * 0.49);
+                    blobs.push(box_blob(&west, x0, x1));
+                    let (x0, x1) = half_box(&east, (e * 0.63, e * 0.96), e * 0.61, e);
+                    blobs.push(box_blob(&east, x0, x1));
                 }
             }
             // two continents, one each side of an open channel (one continent when a side has no player)
@@ -446,54 +278,18 @@ pub fn aoi_land(map: &mut Map) {
                 if west.is_empty() || east.is_empty() {
                     blobs.push(box_blob(&all, e * 0.08, e * 0.92));
                 } else {
-                    // upstream mg_layout: two continents at -0.5 / +0.5 of the half, 0.42 wide, 0.85 long
-                    blobs.push(AoiBlob {
-                        cx: e * 0.25,
-                        cy: e * 0.5,
-                        rx: e * 0.21,
-                        ry: e * 0.425 * land_scale,
-                        bite: false,
-                    });
-                    blobs.push(AoiBlob {
-                        cx: e * 0.75,
-                        cy: e * 0.5,
-                        rx: e * 0.21,
-                        ry: e * 0.425 * land_scale,
-                        bite: false,
-                    });
+                    // the box edge past which the coast must not reach the channel
+                    let edge = e * (0.5 - 0.075 / land_scale);
+                    let (x0, x1) = half_box(&west, (e * 0.06, edge), 0.0, edge);
+                    blobs.push(box_blob(&west, x0, x1));
+                    let (x0, x1) = half_box(&east, (e - edge, e * 0.94), e - edge, e);
+                    blobs.push(box_blob(&east, x0, x1));
                 }
             }
         }
     }
     if blobs.is_empty() {
         blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.40, ry: e * 0.40, bite: false });
-    }
-    // bites (inlets) on the continents: a smaller ellipse cut out of each continent blob's side, so the coast
-    // is not a smooth oval (upstream mg_blob bite). Only the continent layouts get them.
-    let continent_layout = !matches!(opts[0].clamp(0, 4), 3 | 4);
-    if continent_layout {
-        let n = blobs.len();
-        for bi in 0..n {
-            let b = blobs[bi].clone();
-            // most continents get one inlet, its side and size drawn from the seed
-            if aoi_hash(bi as i32, 30, map.s.seed ^ 0xA01F_00B1) < 0.25 {
-                continue;
-            }
-            let ang = aoi_hash(bi as i32, 31, map.s.seed ^ 0xA01F_00B2) * 6.2831853;
-            let off = 0.30 + 0.20 * aoi_hash(bi as i32, 32, map.s.seed ^ 0xA01F_00B3);
-            let scale = 0.35 + 0.20 * aoi_hash(bi as i32, 33, map.s.seed ^ 0xA01F_00B4);
-            blobs.push(AoiBlob {
-                cx: b.cx + ang.cos() * b.rx * off,
-                cy: b.cy + ang.sin() * b.ry * off,
-                rx: b.rx * scale,
-                ry: b.ry * scale,
-                bite: true,
-            });
-        }
-    }
-    // inland lakes on the continent layouts (upstream mg_small_shape for lakes)
-    if continent_layout {
-        lakes.extend(aoi_lakes(&blobs, map.s.seed));
     }
     // an islet around every other start (the neutral players the borrowed script would have given islands); the
     // archipelago already has a full island round every player's start
@@ -524,11 +320,7 @@ pub fn aoi_land(map: &mut Map) {
                     continue;
                 }
             }
-            if lakes.iter().any(|l| ((x as f32 - l.cx) / l.rx).powi(2) + ((y as f32 - l.cy) / l.ry).powi(2) < 1.0) {
-                continue;
-            }
-            let warp = (aoi_noise(&coast, dim, x as f32 * noise_scale, y as f32 * noise_scale) - 0.5) * 0.55
-                + (aoi_noise(&coast2, dim2, x as f32 * noise_scale2, y as f32 * noise_scale2) - 0.5) * 0.12;
+            let warp = (aoi_noise(&coast, dim, x as f32 * noise_scale, y as f32 * noise_scale) - 0.5) * 0.55;
             let mut continent = f32::INFINITY;
             let mut island = f32::INFINITY;
             let mut bitten = false;
@@ -1577,18 +1369,6 @@ mod tests {
     }
 
     #[test]
-    fn aoi_lakes_sit_inside_a_continent() {
-        let continent = AoiBlob { cx: 32.0, cy: 32.0, rx: 26.0, ry: 27.0, bite: false };
-        let lakes = aoi_lakes(&[continent], 1234);
-        assert!(!lakes.is_empty(), "no lake in a continent");
-        for l in &lakes {
-            let f = ((l.cx - continent.cx) / continent.rx).powi(2) + ((l.cy - continent.cy) / continent.ry).powi(2);
-            assert!(f < 0.55, "lake centre {f} is not inside");
-            assert!(l.rx > 0.0 && l.ry > 0.0);
-        }
-    }
-
-    #[test]
     fn aoi_rotation_keeps_starts_dry() {
         for rot in 0..4 {
             let mut map = test_map(64);
@@ -1688,19 +1468,6 @@ mod tests {
         let carved_b = (0..64).any(|x| (0..64).any(|y| b.heights.get(x, y) < 0.5));
         assert!(!carved_a, "rivers=0 carved a river");
         assert!(carved_b, "rivers=1 carved no river");
-    }
-
-    #[test]
-    fn aoi_small_shape_always_has_a_central_island() {
-        // every kind starts with the central blob; some add more (lump/chain) and crescent adds a bite
-        for salt in 0..8 {
-            let mut blobs = Vec::new();
-            aoi_small_shape(&mut blobs, 10.0, 10.0, 4.0, 1234, salt);
-            assert!(!blobs.is_empty());
-            assert_eq!((blobs[0].cx, blobs[0].cy, blobs[0].rx), (10.0, 10.0, 4.0));
-            assert!(!blobs[0].bite);
-            assert!(blobs.len() >= 2 && blobs.len() <= 3, "kind {}: {} blobs", salt, blobs.len());
-        }
     }
 
     #[test]
