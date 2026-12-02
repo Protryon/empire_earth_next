@@ -1,7 +1,12 @@
-//! `platform/PlatConfig.h`: the configuration file config.yaml, a hand-written strict subset of YAML (no serde_yaml).
-//! One implementation on every system: the C runtime's stdio for the file (its bytes are the path, as the game's
-//! other code opens files), the data root (`path`) for its place. The whole file is kept in memory as a tree of
-//! blocks, loaded on first use and rewritten after every change through "<file>.new", which then replaces it.
+//! `platform/PlatConfig.h`: the configuration file config.yaml, YAML read and written through `crate::yaml`
+//! (serde-saphyr; docs/MODERNIZATION_PLAN.md A5). One implementation on every system: the C runtime's stdio for the
+//! file (its bytes are the path, as the game's other code opens files), the data root (`path`) for its place. The
+//! whole file is kept in memory as a tree of blocks (keys that differ only in ASCII case are one key), loaded on
+//! first use and rewritten after every change through "<file>.new", which then replaces it. Values are texts; one
+//! that is not UTF-8 is written with U+FFFD in place of its bad bytes.
+//!
+//! A file that is not YAML (or not a mapping) is not used: the game says so on stderr, starts from no settings and,
+//! before it first rewrites the file, keeps it as "<file>.bad".
 //!
 //! `parse` and `render` are pure and carry the format; `Store` is the tree and its file, and takes the file's path,
 //! so tests use their own files; the exported functions at the end use one shared `Store` under a lock.
@@ -9,7 +14,10 @@
 use std::ffi::{c_char, c_int, CStr};
 use std::sync::{Mutex, PoisonError};
 
+use serde::ser::{Serialize, SerializeMap, Serializer};
+
 use crate::plat_core::c_text::{bytes, terminated};
+use crate::yaml::{self, Tree};
 
 // ---- the tree
 
@@ -90,247 +98,105 @@ impl Node {
     }
 }
 
-// ---- the text format
+// ---- the text format: YAML through crate::yaml
 
-const TRUE_WORDS: [&[u8]; 3] = [b"true", b"yes", b"on"];
-const FALSE_WORDS: [&[u8]; 3] = [b"false", b"no", b"off"];
-const NULL_WORDS: [&[u8]; 2] = [b"null", b"~"];
-
-fn is_word(text: &[u8], words: &[&[u8]]) -> bool {
-    words.iter().any(|word| text.eq_ignore_ascii_case(word))
+/// A null's spellings (YAML 1.2 core): its value is an empty text.
+fn is_null(text: &[u8]) -> bool {
+    matches!(text, b"" | b"~" | b"null" | b"Null" | b"NULL")
 }
 
-fn trim(text: &[u8]) -> &[u8] {
-    let blank = |c: &u8| *c == b' ' || *c == b'\t';
-    let start = text.iter().position(|c| !blank(c)).unwrap_or(text.len());
-    let end = text.iter().rposition(|c| !blank(c)).map_or(start, |last| last + 1);
-    &text[start..end]
-}
-
-fn find(text: &[u8], pattern: &[u8]) -> Option<usize> {
-    text.windows(pattern.len()).position(|window| window == pattern)
-}
-
-fn hex_digit(c: u8) -> Option<u8> {
-    match c {
-        b'0'..=b'9' => Some(c - b'0'),
-        b'a'..=b'f' => Some(c - b'a' + 10),
-        b'A'..=b'F' => Some(c - b'A' + 10),
-        _ => None,
-    }
-}
-
-/// The text after "key:" -> the value; None for a malformed quoted string. A comment (" #" outside quotes) ends it.
-fn parse_value(raw: &[u8]) -> Option<Vec<u8>> {
-    let text = trim(raw);
-    let mut out = Vec::new();
-    if text.is_empty() {
-        return Some(out);
-    }
-    if text[0] == b'"' || text[0] == b'\'' {
-        let quote = text[0];
-        let mut i = 1;
-        while i < text.len() {
-            let c = text[i];
-            if quote == b'\'' {
-                if c == b'\'' {
-                    if text.get(i + 1) == Some(&b'\'') {
-                        out.push(b'\'');
-                        i += 2;
-                        continue;
-                    }
-                    break;
+/// A document's mapping merged into `block`: keys that differ only in ASCII case are one key (the first spelling
+/// kept, the last value); a list is no setting and is left out.
+fn merge(block: &mut Node, document: &[u8], entries: Vec<(yaml::Scalar, yaml::Item)>) {
+    for (key, item) in entries {
+        let key = key.bytes(document);
+        if key.is_empty() {
+            continue;
+        }
+        match item.value {
+            Tree::Map(inner) => {
+                let node = block.child_or_new(key);
+                if !node.block {
+                    node.block = true;
+                    node.text.clear();
+                    node.plain = false;
                 }
-                out.push(c);
-                i += 1;
-                continue;
+                merge(node, document, inner);
             }
-            if c == b'"' {
-                break;
-            }
-            if c != b'\\' {
-                out.push(c);
-                i += 1;
-                continue;
-            }
-            i += 1;
-            let escaped = *text.get(i)?;
-            match escaped {
-                b'n' => out.push(b'\n'),
-                b'r' => out.push(b'\r'),
-                b't' => out.push(b'\t'),
-                b'0' => out.push(0),
-                b'x' => {
-                    // an "\x" not followed by two hex digits is an x, as C++ wrote it
-                    let digits = (i + 2 < text.len())
-                        .then(|| Some((hex_digit(text[i + 1])?, hex_digit(text[i + 2])?)))
-                        .flatten();
-                    if let Some((high, low)) = digits {
-                        out.push(high * 16 + low);
-                        i += 2;
-                    } else {
-                        out.push(b'x');
-                    }
+            Tree::Scalar(s) => {
+                let text = s.bytes(document);
+                if !s.quoted && s.text.is_none() && is_null(text) {
+                    block.child_or_new(key).set_value(Vec::new(), false);
+                } else {
+                    block.child_or_new(key).set_value(text.to_vec(), !s.quoted);
                 }
-                other => out.push(other), // \" \\ \/ and any other escaped character: itself
             }
-            i += 1;
-        }
-        if i >= text.len() {
-            return None; // no closing quote
-        }
-        let rest = trim(&text[i + 1..]);
-        return (rest.is_empty() || rest[0] == b'#').then_some(out);
-    }
-    let comment = [find(text, b" #"), find(text, b"\t#")].into_iter().flatten().min();
-    let body = comment.map_or(text, |at| trim(&text[..at]));
-    if !is_word(body, &NULL_WORDS) {
-        out = body.to_vec();
-    }
-    Some(out)
-}
-
-/// Whether a string reads back as itself without quotes.
-fn is_plain(value: &[u8]) -> bool {
-    let (Some(&first), Some(&last)) = (value.first(), value.last()) else {
-        return false;
-    };
-    if first == b' ' || first == b'\t' || last == b' ' || last == b'\t' {
-        return false;
-    }
-    // the C++ used strchr, which also finds a NUL first byte
-    if b"-?:,[]{}#&*!|>'\"%@`\0".contains(&first) || first.is_ascii_digit() || first == b'+' || first == b'.' {
-        return false;
-    }
-    if is_word(value, &TRUE_WORDS) || is_word(value, &FALSE_WORDS) || is_word(value, &NULL_WORDS) {
-        return false;
-    }
-    if find(value, b": ").is_some() || find(value, b" #").is_some() || last == b':' {
-        return false;
-    }
-    value.iter().all(|&c| c >= 0x20 && c != 0x7f)
-}
-
-fn quote(value: &[u8]) -> Vec<u8> {
-    if is_plain(value) {
-        return value.to_vec();
-    }
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = vec![b'"'];
-    for &c in value {
-        match c {
-            b'"' | b'\\' => out.extend_from_slice(&[b'\\', c]),
-            b'\n' => out.extend_from_slice(b"\\n"),
-            b'\r' => out.extend_from_slice(b"\\r"),
-            b'\t' => out.extend_from_slice(b"\\t"),
-            0..0x20 | 0x7f => out.extend_from_slice(&[b'\\', b'x', HEX[(c >> 4) as usize], HEX[(c & 15) as usize]]),
-            _ => out.push(c),
+            Tree::List(_) => {}
         }
     }
-    out.push(b'"');
-    out
 }
 
-/// One line -> its indent, key and the text after "key:"; None for a line to skip: blank, comment, a tab indent, a
-/// document marker, no "key:".
-fn split_line(line: &[u8]) -> Option<(i32, Vec<u8>, &[u8])> {
-    let indent = line.iter().position(|&c| c != b' ')?;
-    let tail = &line[indent..];
-    if tail[0] == b'#' || tail[0] == b'\t' || tail.starts_with(b"---") || tail.starts_with(b"...") {
-        return None;
-    }
-    // the key ends at the first ':' followed by a blank or the end of the line
-    let colon = (0..tail.len())
-        .find(|&i| tail[i] == b':' && (i + 1 == tail.len() || tail[i + 1] == b' ' || tail[i + 1] == b'\t'))?;
-    let mut key = trim(&tail[..colon]).to_vec();
-    if key.len() >= 2 && (key[0] == b'"' || key[0] == b'\'') {
-        if let Some(unquoted) = parse_value(&key) {
-            key = unquoted;
-        }
-    }
-    if key.is_empty() {
-        return None;
-    }
-    Some((indent as i32, key, &tail[colon + 1..]))
-}
-
-/// The tree of a file's bytes (a missing file is an empty tree; lines that do not parse are ignored).
-pub(crate) fn parse(data: &[u8]) -> Node {
+/// The tree of a file's bytes (nothing in it: an empty tree); a document that is not YAML, or not a mapping, is an
+/// error with its line.
+pub(crate) fn parse(data: &[u8]) -> Result<Node, yaml::Error> {
     let mut root = Node::root();
-    // the open blocks below the root: their indents and child indices
-    let mut open: Vec<(i32, usize)> = Vec::new();
-    let mut first = true;
-    for line in data.split(|&c| c == b'\n') {
-        let line: Vec<u8> = line.iter().copied().filter(|&c| c != b'\r').collect();
-        let mut text = line.as_slice();
-        if first && text.starts_with(b"\xef\xbb\xbf") {
-            text = &text[3..]; // a UTF-8 byte order mark
+    match yaml::tree(data)? {
+        None => {}
+        Some(yaml::Item { value: Tree::Map(entries), .. }) => merge(&mut root, data, entries),
+        Some(item) => {
+            return Err(yaml::Error { line: item.line, column: 1, message: "the settings must be a mapping".into() });
         }
-        first = false;
-        let Some((indent, key, rest)) = split_line(text) else {
-            continue;
-        };
-        while open.last().is_some_and(|&(open_indent, _)| open_indent >= indent) {
-            open.pop();
-        }
-        let mut block = &mut root;
-        for &(_, index) in &open {
-            block = &mut block.children[index];
-        }
-        let trimmed = trim(rest);
-        if trimmed.first().is_none_or(|&c| c == b'#') {
-            // "key:" opens a block (a value of that name is replaced)
-            let node = block.child_or_new(&key);
-            node.block = true;
-            node.text.clear();
-            let index = block.find_child(&key).expect("just found or added");
-            open.push((indent, index));
-            continue;
-        }
-        let Some(value) = parse_value(rest) else {
-            continue;
-        };
-        let plain = trimmed[0] != b'"' && trimmed[0] != b'\'';
-        block.child_or_new(&key).set_value(value, plain);
     }
-    root
+    Ok(root)
 }
 
-const HEADER: &[u8] =
-    b"# Empire Earth AoC settings. The game rewrites this file whenever a setting changes (comments are not kept).\n";
+const HEADER: &str =
+    "# Empire Earth AoC settings. The game rewrites this file whenever a setting changes (comments are not kept).\n";
 
-fn render_block(out: &mut Vec<u8>, block: &Node, indent: usize) {
-    for (index, child) in block.children.iter().enumerate() {
-        if child.block && child.children.is_empty() {
-            continue; // an empty block: dropped
-        }
-        if indent == 0 && child.block && index != 0 {
-            out.push(b'\n'); // a blank line before every top-level block
-        }
-        out.resize(out.len() + indent, b' ');
-        out.extend_from_slice(&quote(&child.name));
-        out.push(b':');
-        if child.block {
-            out.push(b'\n');
-            render_block(out, child, indent + 2);
-        } else {
-            out.push(b' ');
-            if child.plain {
-                // as written through %s: a NUL ends it (a raw NUL from a hand-edited file)
-                out.extend_from_slice(child.text.split(|&c| c == 0).next().unwrap_or(&[]));
+/// A block as the writer takes it: its keys in their first-written order, an empty block left out.
+struct Block<'a>(&'a Node);
+
+/// A value: a number or a boolean the game set (or a file had) unquoted is written as one; any other text is a
+/// string, quoted when YAML needs it. The text ends at a NUL, as the game reads it.
+struct Value<'a>(&'a Node);
+
+impl Serialize for Block<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let children: Vec<&Node> = self.0.children.iter().filter(|c| !c.block || !c.children.is_empty()).collect();
+        let mut map = s.serialize_map(Some(children.len()))?;
+        for child in children {
+            let key = String::from_utf8_lossy(&child.name);
+            if child.block {
+                map.serialize_entry(&key, &Block(child))?;
             } else {
-                out.extend_from_slice(&quote(&child.text));
+                map.serialize_entry(&key, &Value(child))?;
             }
-            out.push(b'\n');
         }
+        map.end()
     }
 }
 
-/// The file's bytes for a tree.
+impl Serialize for Value<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let text = String::from_utf8_lossy(as_c_text(&self.0.text));
+        if self.0.plain {
+            if let Ok(n) = text.parse::<i64>() {
+                if n.to_string() == text {
+                    return s.serialize_i64(n);
+                }
+            }
+            if text == "true" || text == "false" {
+                return s.serialize_bool(text == "true");
+            }
+        }
+        s.serialize_str(&text)
+    }
+}
+
+/// The file's bytes for a tree: the header line, then the YAML 1.2 document.
 pub(crate) fn render(root: &Node) -> Vec<u8> {
-    let mut out = HEADER.to_vec();
-    render_block(&mut out, root, 0);
-    out
+    let body = yaml::to_string(&Block(root)).expect("a tree of texts always serializes");
+    [HEADER.as_bytes(), body.as_bytes()].concat()
 }
 
 /// A key the game may set: no separator or path dot, no blanks around it, no control characters, not "...:".
@@ -346,6 +212,15 @@ fn valid_key(key: &[u8]) -> bool {
 }
 
 // ---- integers: PlatConfigGetInt reads with strtoll base 0
+
+fn hex_digit(c: u8) -> Option<u8> {
+    match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    }
+}
 
 /// strtoll(text, &end, 0): the value and how many bytes it used; None when there are no digits; `value` saturates and
 /// `overflowed` is set past the range, as strtoll does and as errno would say.
@@ -403,10 +278,10 @@ fn strtoll_base0(text: &[u8]) -> Option<(i64, usize, bool)> {
 /// A value's text as an integer (`PlatConfigGetInt`: true/false as 1/0, decimal, 0x hex, 0 octal; 0x80000000..0xffffffff
 /// are the bit pattern).
 fn parse_int(text: &[u8]) -> Option<i32> {
-    if is_word(text, &TRUE_WORDS) {
+    if text.eq_ignore_ascii_case(b"true") {
         return Some(1);
     }
-    if is_word(text, &FALSE_WORDS) {
+    if text.eq_ignore_ascii_case(b"false") {
         return Some(0);
     }
     let (value, used, overflowed) = strtoll_base0(text)?;
@@ -467,10 +342,10 @@ const REPLACE_TRIES: u32 = 50;
 /// (`write_file` then rewrites the file in place).
 #[cfg(windows)]
 fn replace_file(temporary: &[u8], path: &[u8]) -> bool {
-    use windows_sys_059::Win32::Foundation::{
+    use windows_sys::Win32::Foundation::{
         GetLastError, ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
     };
-    use windows_sys_059::Win32::Storage::FileSystem::{MoveFileExA, MOVEFILE_REPLACE_EXISTING};
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileExA, MOVEFILE_REPLACE_EXISTING};
     let (from, to) = (c_string(temporary), c_string(path));
     for _ in 0..REPLACE_TRIES {
         // SAFETY: both are NUL-terminated.
@@ -670,17 +545,30 @@ fn choose_path() -> Vec<u8> {
 pub(crate) struct Store {
     root: Node,
     path: Vec<u8>,
+    /// The file was not YAML: it is kept as "<file>.bad" before the first rewrite.
+    unreadable: bool,
 }
 
 impl Store {
     pub(crate) fn load(path: Vec<u8>) -> Self {
-        let root = read_file(&path).map_or_else(Node::root, |data| parse(&data));
-        Self { root, path }
+        let parsed = read_file(&path).map(|data| parse(&data));
+        let unreadable = matches!(parsed, Some(Err(_)));
+        if let Some(Err(e)) = &parsed {
+            eprintln!("{}: {e}: the settings in it are not used", String::from_utf8_lossy(&path));
+        }
+        let root = parsed.and_then(Result::ok).unwrap_or_else(Node::root);
+        Self { root, path, unreadable }
     }
 
     /// Rewrites the file; when its directory cannot be written (and EE_CONFIG does not name it), moves to the user's
     /// configuration directory.
     fn save(&mut self) -> bool {
+        if self.unreadable {
+            self.unreadable = false;
+            if let Some(old) = read_file(&self.path) {
+                write_file(&[self.path.as_slice(), b".bad"].concat(), &old);
+            }
+        }
         let data = render(&self.root);
         if write_file(&self.path, &data) {
             return true;
@@ -852,17 +740,17 @@ mod tests {
     use crate::plat_core::{test_dir, test_globals, test_set_env};
 
     fn parsed(text: &[u8]) -> Node {
-        parse(text)
+        parse(text).unwrap()
     }
 
     fn value(root: &mut Node, block: &[u8], key: &[u8]) -> Option<Vec<u8>> {
         root.find_value(block, key).map(|n| n.text.clone())
     }
 
-    /// The hand-written file of tests/platform/plat_test.cpp (TestConfig), which the C++ read this way.
+    /// A hand-written file: a byte order mark, comments, quotes, CR LF, a document marker, other indents.
     const HAND_WRITTEN: &[u8] = b"\xef\xbb\xbf# settings\r\n---\r\nhand:   # a block\r\n    a: 1  # one\r\n\r\n\
           \x20\x20\x20\x20b: 'it''s # here'\r\n    inner:\r\n        c: \"x\\ty\\x41\"\r\n    d: yes\r\n\
-          \x20\x20\x20\x20url: http://x#y\r\n    e: ~\r\nother: plain text: no\r\n";
+          \x20\x20\x20\x20url: http://x#y\r\n    e: ~\r\n    f: 0x10\r\n    g: 007\r\nother: \"plain text: no\"\r\n";
 
     #[test]
     fn a_held_file_is_replaced_on_a_later_try() {
@@ -889,6 +777,9 @@ mod tests {
         assert_eq!(value(&mut root, b"hand", b"d").unwrap(), b"yes");
         assert_eq!(value(&mut root, b"hand", b"url").unwrap(), b"http://x#y");
         assert_eq!(value(&mut root, b"hand", b"e").unwrap(), b"");
+        // numbers keep their text: GetInt reads it
+        assert_eq!(value(&mut root, b"hand", b"f").unwrap(), b"0x10");
+        assert_eq!(value(&mut root, b"hand", b"g").unwrap(), b"007");
         assert_eq!(value(&mut root, b"", b"other").unwrap(), b"plain text: no");
     }
 
@@ -903,67 +794,78 @@ mod tests {
 
     #[test]
     fn a_value_replaces_a_block_of_the_same_name_and_back() {
-        let mut root = parsed(b"a:\n  b: 1\na: 5\n");
+        let mut root = parsed(b"a:\n  b: 1\nA: 5\n");
         assert_eq!(value(&mut root, b"", b"a").unwrap(), b"5");
         assert!(root.find_block(b"a", false).is_none());
-        let mut root = parsed(b"a: 5\na:\n  b: 1\n");
+        let mut root = parsed(b"a: 5\nA:\n  b: 1\n");
         assert_eq!(value(&mut root, b"a", b"b").unwrap(), b"1");
         assert!(value(&mut root, b"", b"a").is_none()); // a block is no value
     }
 
+    /// What YAML refuses is an error with its line: the file's settings are not used.
     #[test]
-    fn malformed_lines_are_skipped() {
-        let mut root = parsed(b"bad: \"no close\nno colon here\n\ttabbed: 1\n: empty key\nok: 1\n---\n...\n");
-        assert!(value(&mut root, b"", b"bad").is_none());
+    fn a_file_that_is_not_yaml_is_an_error_with_its_line() {
+        let line = |text: &[u8]| parse(text).unwrap_err().line;
+        assert_eq!(line(b"a: 1\na: 2\n"), 2); // a duplicate key
+        assert_eq!(line(b"a:\n\tb: 1\n"), 2); // a tab indent
+        assert_eq!(line(b"ok: 1\nbad: \"no close\n"), 2);
+        assert_eq!(line(b"a: 1\nb: x: y\n"), 2);
+        assert_eq!(line(b"b: 1\n<<: {a: 1}\n"), 2); // a merge key
+        assert_eq!(line(b"- a\n- b\n"), 1); // not a mapping
+        assert_eq!(line(b"a: 1\n---\nb: 2\n"), 3); // two documents
+        assert_eq!(line(b"a: \xff\n"), 1);
+        // a list is no setting
+        let mut root = parsed(b"l: [1, 2]\nm:\n  - x\nok: 1\n");
         assert_eq!(value(&mut root, b"", b"ok").unwrap(), b"1");
         assert_eq!(root.children.len(), 1);
     }
 
     #[test]
-    fn escapes_and_null_words() {
-        assert_eq!(parse_value(b" \"a\\n\\r\\t\\0\\\\\\\"\\/\\x41\\xZZ\\q\" ").unwrap(), b"a\n\r\t\0\\\"/AxZZq");
-        assert_eq!(parse_value(b"'it''s'  # comment").unwrap(), b"it's");
-        assert!(parse_value(b"\"x\" tail").is_none());
-        assert!(parse_value(b"\"x\\").is_none());
-        assert_eq!(parse_value(b"~").unwrap(), b"");
-        assert_eq!(parse_value(b"Null").unwrap(), b"");
-        assert_eq!(parse_value(b"value # comment").unwrap(), b"value");
-        assert_eq!(parse_value(b"a\t#b").unwrap(), b"a");
-        assert_eq!(parse_value(b"a#b").unwrap(), b"a#b");
-        assert_eq!(parse_value(b"").unwrap(), b"");
-        // golden from the C++: the trailing "\x" with only one digit left is an x and the digit
-        assert_eq!(parse_value(b"\"\\x4\"").unwrap(), b"x4");
+    fn nulls_and_booleans() {
+        let mut root = parsed(b"a: ~\nb: null\nc:\nd: '~'\ne: no\nf: TRUE\n");
+        assert_eq!(value(&mut root, b"", b"a").unwrap(), b"");
+        assert_eq!(value(&mut root, b"", b"b").unwrap(), b"");
+        assert_eq!(value(&mut root, b"", b"c").unwrap(), b"");
+        assert_eq!(value(&mut root, b"", b"d").unwrap(), b"~");
+        // YAML 1.2: "no" is a text, so no integer; TRUE is a boolean
+        assert_eq!(parse_int(&value(&mut root, b"", b"e").unwrap()), None);
+        assert_eq!(parse_int(&value(&mut root, b"", b"f").unwrap()), Some(1));
     }
 
     #[test]
-    fn quoting_matches_the_writer() {
-        for plain in [&b"Unknown"[..], b"C:\\Games", b"a b", b"x:y", b"tab\xe9"] {
-            assert!(is_plain(plain), "{plain:?}");
-            assert_eq!(quote(plain), plain);
+    fn values_are_written_as_yaml_reads_them_back() {
+        let mut root = Node::root();
+        let texts: [(&[u8], bool); 16] = [
+            (b"Unknown", false),
+            (br#"C:\Games "x""#, false),
+            (b"", false),
+            (b" lead", false),
+            (b"trail\t", false),
+            (b"-dash", false),
+            (b"12", false),
+            (b"12", true),
+            (b"true", false),
+            (b"true", true),
+            (b"no", false),
+            (b"~", false),
+            (b"a: b", false),
+            (b"a #b", false),
+            (b"ctl\x01\x7f\n", false),
+            ("caf\u{e9}".as_bytes(), false),
+        ];
+        for (k, (text, plain)) in texts.iter().enumerate() {
+            root.child_or_new(format!("k{k}").as_bytes()).set_value(text.to_vec(), *plain);
         }
-        for quoted in [
-            &b""[..],
-            b" lead",
-            b"trail ",
-            b"-dash",
-            b"7up",
-            b"+1",
-            b".5",
-            b"true",
-            b"NO",
-            b"~",
-            b"a: b",
-            b"a #b",
-            b"end:",
-            b"ctl\x01",
-            b"\x7f",
-        ] {
-            assert!(!is_plain(quoted), "{quoted:?}");
+        let file = render(&root);
+        let mut again = parse(&file).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&file)));
+        for (k, (text, _)) in texts.iter().enumerate() {
+            assert_eq!(value(&mut again, b"", format!("k{k}").as_bytes()).unwrap(), *text, "k{k}");
         }
-        assert_eq!(quote(b"C:\\G \"x\""), b"C:\\G \"x\"");
-        assert_eq!(quote(b" a\t"), b"\" a\\t\"");
-        assert_eq!(quote(b"\x01\x7f\n"), b"\"\\x01\\x7f\\n\"");
-        assert_eq!(quote(b"\"q\\ "), b"\"\\\"q\\\\ \"");
+        let text = String::from_utf8(file).unwrap();
+        assert!(text.contains("\nk6: '12'\n") || text.contains("\nk6: \"12\"\n"), "{text}");
+        assert!(text.contains("\nk7: 12\n"), "{text}");
+        assert!(text.contains("\nk9: true\n"), "{text}");
+        assert!(text.contains("\nk0: Unknown\n"), "{text}");
     }
 
     #[test]
@@ -1024,8 +926,8 @@ mod tests {
         assert_eq!(parse_int(b"0x10"), Some(16));
         assert_eq!(parse_int(b"010"), Some(8));
         assert_eq!(parse_int(b"true"), Some(1));
-        assert_eq!(parse_int(b"NO"), Some(0));
-        assert_eq!(parse_int(b"on"), Some(1));
+        assert_eq!(parse_int(b"FALSE"), Some(0));
+        assert_eq!(parse_int(b"on"), None); // YAML 1.2: a text
         assert_eq!(parse_int(b"0xffffffff"), Some(-1)); // the bit pattern
         assert_eq!(parse_int(b"4294967295"), Some(-1));
         assert_eq!(parse_int(b"4294967296"), None);
@@ -1053,7 +955,8 @@ mod tests {
         Store::load(dir.join("config.yaml").to_str().unwrap().as_bytes().to_vec())
     }
 
-    /// The sequence and result of tests/platform/plat_test.cpp TestConfig, which the C++ passed byte for byte.
+    /// The sequence of tests/platform/plat_test.cpp TestConfig; the file is serde-saphyr's (modernization A5): as the
+    /// C++ wrote it but for the `%YAML 1.2` directive and the blank lines between top-level blocks.
     #[test]
     fn writes_nested_blocks_in_first_written_order() {
         let dir = test_dir("config_write");
@@ -1070,7 +973,7 @@ mod tests {
         let written = std::fs::read(dir.join("config.yaml")).unwrap();
         let header = "# Empire Earth AoC settings. The game rewrites this file whenever a setting changes (comments are not kept).\n";
         let expected = format!(
-            "{header}display:\n  resolution:\n    width: 1024\n  negative: -7\n\nplayer:\n  path: C:\\Games\\Empire Earth \"AoC\"\n  blank: \" padded\\t\"\n  empty: \"\"\n  number: \"12\"\n  name: Unknown\n\naudio:\n  music: true\ntop: 3\n"
+            "{header}%YAML 1.2\n---\ndisplay:\n  resolution:\n    width: 1024\n  negative: -7\nplayer:\n  path: C:\\Games\\Empire Earth \"AoC\"\n  blank: \" padded\\t\"\n  empty: \"\"\n  number: \"12\"\n  name: Unknown\naudio:\n  music: true\ntop: 3\n"
         );
         assert_eq!(String::from_utf8(written).unwrap(), expected);
 
@@ -1082,7 +985,7 @@ mod tests {
         let written = std::fs::read(dir.join("config.yaml")).unwrap();
         assert_eq!(
             String::from_utf8(written).unwrap(),
-            format!("{header}display:\n  resolution:\n    width: 1024\ntop: 3\n")
+            format!("{header}%YAML 1.2\n---\ndisplay:\n  resolution:\n    width: 1024\ntop: 3\n")
         );
         crate::plat_core::test_remove_dir(dir);
     }
@@ -1173,28 +1076,219 @@ mod tests {
         let mut store = store_in(&dir);
         assert!(store.set(b"", b"new", b"1".to_vec(), true));
         let again = store_in(&dir);
-        assert_eq!(again.root, {
-            let mut root = parse(HAND_WRITTEN);
-            root.child_or_new(b"new").set_value(b"1".to_vec(), true);
-            // a "~" value reads back as a block: "e: " is written with nothing after it (a C++ behaviour kept)
-            let e = root.find_block(b"hand", false).unwrap().child_or_new(b"e");
-            e.block = true;
-            e.plain = false;
-            root
-        });
+        // the same values (a number that is not decimal, 0x10, is written quoted: it reads back as a text)
+        fn texts(n: &Node, out: &mut Vec<(Vec<u8>, bool, Vec<u8>)>) {
+            for c in &n.children {
+                out.push((c.name.clone(), c.block, c.text.clone()));
+                texts(c, out);
+            }
+        }
+        let (mut want, mut got) = (Vec::new(), Vec::new());
+        let mut root = parse(HAND_WRITTEN).unwrap();
+        root.child_or_new(b"new").set_value(b"1".to_vec(), true);
+        texts(&root, &mut want);
+        texts(&again.root, &mut got);
+        assert_eq!(got, want);
+        assert!(!again.unreadable);
         crate::plat_core::test_remove_dir(dir);
     }
 
-    /// Golden values captured by running the deleted C++ (src/Platform/Common/PlatConfig.cpp) over the same inputs.
+    /// Every block and key of the settings (docs/DATA_FORMATS.md 2.1a), hand-written: read, written and read again,
+    /// the same values.
+    const EVERY_SETTING: &str = r#"player:
+  name: Pat O'Brien
+  computer_difficulty: 2
+display:
+  screen: 0
+  window_mode: 1
+  resolution:
+    width: 1920
+    height: 1080
+  ui_scale: 0
+  render_resolution: 75
+  frame_rate_limit: -1
+  brightness: 100
+graphics:
+  texture_resolution: 4
+  texture_filtering: 2
+  trilinear_filter: true
+  mip_levels_to_drop:
+    textures: 0
+    terrain: 1
+  model_detail: 2
+  effect_detail: 1
+  unit_lighting: true
+  animation_smoothing: false
+  shadows: true
+  clouds: false
+  battlefield_ambients: true
+  show_blood: false
+audio:
+  device: ""
+  master_volume: 80
+  sound_volume: 70
+  music:
+    enabled: false
+    volume: 50
+  reverb: true
+  ambient_sounds: true
+  max_sounds: 100
+  mute_in_background: true
+input:
+  mouse_sensitivity: 50
+  right_hand_mouse: true
+  scroll:
+    side_speed: 60
+    grab_speed: 40
+camera:
+  maximum_zoom_out: 300
+  zoom_style: 1
+  zoom_lock: false
+autosave:
+  interval_ms: 300000
+  count: 3
+network:
+  host_game_name: "Pat's game: 2v2 # no rush"
+  adapter: 0
+  pt_rate:
+    min: 40
+    max: 200
+    tuning_threshold: 10
+  ct_send_interval:
+    max: 500
+    step_down: 20
+    step_up: 10
+screenshots:
+  jpg: false
+  end_game: true
+debug:
+  game_log: true
+  oos_handling: 0
+recent:
+  game_file: C:\Users\Pat\Saved Games\my game.eeg
+  scenario_file: 'C:\Scenarios\café.scn'
+  quick_save: ""
+  auto_save: autosave1
+  post_game_stats_page: 3
+game_options:
+  map:
+    size: 2
+    type: 0
+  starting_resources: 1
+  epochs:
+    start: 1
+    end: 15
+  unit_limit: 1200
+  wonders_for_victory: 3
+  variant: 0
+  difficulty: 2
+  speed: 3
+  record_game: false
+  reveal_map: true
+  allow_custom_civs: true
+  lock_teams: false
+  lock_speed: false
+  cheat_codes: false
+  victory_allowed: true
+"#;
+
+    fn values(n: &Node, path: &str, out: &mut Vec<(String, Vec<u8>)>) {
+        for c in &n.children {
+            let name = format!("{path}.{}", String::from_utf8_lossy(&c.name));
+            if c.block {
+                values(c, &name, out);
+            } else {
+                out.push((name, c.text.clone()));
+            }
+        }
+    }
+
+    #[test]
+    fn every_setting_round_trips() {
+        let first = parse(EVERY_SETTING.as_bytes()).unwrap();
+        let (mut want, mut got) = (Vec::new(), Vec::new());
+        values(&first, "", &mut want);
+        assert_eq!(want.len(), 75);
+        let file = render(&first);
+        let again = parse(&file).unwrap();
+        values(&again, "", &mut got);
+        assert_eq!(got, want);
+        assert_eq!(render(&again), file); // and the file is stable
+        let mut first = first;
+        assert_eq!(first.find_value(b"network", b"host_game_name").unwrap().text, b"Pat's game: 2v2 # no rush");
+        assert_eq!(first.find_value(b"recent", b"scenario_file").unwrap().text, r"C:\Scenarios\café.scn".as_bytes());
+        assert_eq!(parse_int(&first.find_value(b"display", b"frame_rate_limit").unwrap().text), Some(-1));
+    }
+
+    /// A file the hand-written writer made (before modernization A5): the same values.
+    #[test]
+    fn a_file_the_old_writer_made_reads_the_same() {
+        let old = r#"# Empire Earth AoC settings. The game rewrites this file whenever a setting changes (comments are not kept).
+display:
+  resolution:
+    width: 1024
+  negative: -7
+
+player:
+  path: C:\Games\Empire Earth "AoC"
+  blank: " padded\t"
+  empty: ""
+  number: "12"
+  name: Unknown
+
+audio:
+  music: true
+top: 3
+"#;
+        let mut root = parse(old.as_bytes()).unwrap();
+        assert_eq!(value(&mut root, b"display.resolution", b"width").unwrap(), b"1024");
+        assert_eq!(value(&mut root, b"player", b"path").unwrap(), br#"C:\Games\Empire Earth "AoC""#);
+        assert_eq!(value(&mut root, b"player", b"blank").unwrap(), b" padded\t");
+        assert_eq!(value(&mut root, b"player", b"number").unwrap(), b"12");
+        assert_eq!(value(&mut root, b"audio", b"music").unwrap(), b"true");
+        let (mut want, mut got) = (Vec::new(), Vec::new());
+        values(&root, "", &mut want);
+        values(&parse(&render(&root)).unwrap(), "", &mut got);
+        assert_eq!(got, want);
+    }
+
+    /// A file that is not YAML: no settings are read from it, and it is kept as "<file>.bad" when the game first
+    /// rewrites it.
+    #[test]
+    fn a_file_that_is_not_yaml_is_kept_aside() {
+        let dir = test_dir("config_bad_file");
+        let path = dir.join("config.yaml");
+        std::fs::write(&path, b"a: 1\na: 2\n").unwrap();
+        let mut store = store_in(&dir);
+        assert!(store.get(b"", b"a").is_none());
+        assert!(store.set(b"", b"b", b"2".to_vec(), true));
+        assert_eq!(std::fs::read(dir.join("config.yaml.bad")).unwrap(), b"a: 1\na: 2\n");
+        let mut again = store_in(&dir);
+        assert_eq!(again.get(b"", b"b").unwrap(), b"2");
+        crate::plat_core::test_remove_dir(dir);
+    }
+
+    /// The documents of the deleted C++'s golden (src/Platform/Common/PlatConfig.cpp), read and written again since
+    /// the move to serde-saphyr (modernization A5): the file the game writes, or the line of the error.
     #[test]
     fn golden_documents() {
         let golden = include_str!("golden_config.txt");
         let mut cases = 0;
+        let mut regen = String::new();
         for case in golden.split("\n@@\n").filter(|c| !c.trim().is_empty()) {
             let (input, output) = case.split_once("\n=>\n").expect("a golden case");
-            let root = parse(&decode(input));
-            assert_eq!(hex(&render(&root)), output.trim(), "case: {input}");
+            let got = match parse(&decode(input)) {
+                Ok(root) => hex(&render(&root)),
+                Err(e) => format!("error: line {}", e.line),
+            };
+            regen += &format!("{input}\n=>\n{got}\n@@\n");
+            if std::env::var_os("EE_CONFIG_GOLDEN_REGEN").is_none() {
+                assert_eq!(got, output.trim(), "case: {input}");
+            }
             cases += 1;
+        }
+        if let Some(out) = std::env::var_os("EE_CONFIG_GOLDEN_REGEN") {
+            std::fs::write(out, regen).unwrap();
         }
         assert!(cases >= 20, "{cases} golden cases");
     }

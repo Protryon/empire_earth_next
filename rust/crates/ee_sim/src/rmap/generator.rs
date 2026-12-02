@@ -1327,7 +1327,8 @@ mod tests {
         spread_teams(&mut teams, &ring, 0.5);
         let a = teams[0].positions[0];
         let b = teams[0].positions[1];
-        assert!((a.distance_to(b) - 2.0 * 10.0 * (0.25f32).sin()).abs() < 0.1, "{a:?} {b:?}");
+        // the chord of 0.5 radians on a ring of radius 10: 2 r sin(0.25)
+        assert!((a.distance_to(b) - 2.0 * 10.0 * 0.247_404).abs() < 0.1, "{a:?} {b:?}");
     }
 
     #[test]

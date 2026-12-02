@@ -197,8 +197,8 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_PICK_AT_MOUSE: return (intptr_t)gUnitPicker.PickUnit(gMouse->mPosition, 0);
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_UNIT_RELEASE: static_cast<EEUnit*>(p)->Dereference(); return 0;
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_TOGGLE:
-        return (intptr_t)static_cast<EEMessage*>(new EEMRecord(kMessageAddUnitToSelectedGroup, {static_cast<EEUnit*>(p)->mUnitID}));
-    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_UNSELECT_ALL: return (intptr_t)static_cast<EEMessage*>(new EEMRecord(kMessageUnselectAllUnits));
+        return (intptr_t)static_cast<EEMessage*>(EENewMRecord(kMessageAddUnitToSelectedGroup, {static_cast<EEUnit*>(p)->mUnitID}));
+    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_UNSELECT_ALL: return (intptr_t)static_cast<EEMessage*>(EENewMRecord(kMessageUnselectAllUnits));
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SET_MESSAGE:
         static_cast<EEAMouseClick*>(static_cast<EEAction*>(p))->SetMessage(static_cast<EEMessage*>(q));
         return 0;
@@ -386,8 +386,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
 
 // The editor's events and actions as Rust makes them (their C++ shells: ee/EESEARust.h): an event over a Rust event,
 // a Rust event's object, an action of a kind
-extern "C" void* ee_screenscpp_see_wrap(EeScreensSeeEvent* inEvent) { return static_cast<UIEvent*>(new EESEERust(inEvent)); }
-extern "C" EeScreensSeeEvent* ee_screenscpp_see_of(void* inEvent) { return static_cast<EESEERust*>(static_cast<UIEvent*>(inEvent))->mEvent; }
+extern "C" void* ee_screenscpp_see_wrap(EeScreensSeeEvent* inEvent) { return static_cast<UIEvent*>(EESEENew(inEvent)); }
 extern "C" void* ee_screenscpp_sea_new(uint32_t inKind, void* inObject, const int32_t* inArgs)
 {
     return static_cast<EEAction*>(new EESEARust(inKind, inObject, inArgs[0], inArgs[1], inArgs[2], inArgs[3]));

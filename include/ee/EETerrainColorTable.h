@@ -6,26 +6,25 @@
 #ifndef EE_EETERRAINCOLORTABLE_H
 #define EE_EETERRAINCOLORTABLE_H
 
+#include "rust/data/records.h"
 #include "rust/game/records.h"
 #include "lle/GEColor.h"
+// the colours' table (0x8e86a8 EETerrainColorTable::sTable; Rust's: ee_data db_tables.rs)
+extern "C" EeDbPtrTable ee_db_terrain_colors;
+
 class EETerrainColorTable {
 public:
     // Creates an empty terrain colour entry
     EETerrainColorTable() {  }
 
-    // Loads the terrain colours from the pixels of textures\ColorPalette.png (16 per row; each component / 255); returns
-    // the texture load status
-    static long Load();
-    // Destroys every terrain colour and empties the table
-    static void Unload();
+    // (the load from textures\ColorPalette.png and the unload: ee_game gamecpp db_media.rs)
 
     GEColor mColor;                                             // +0x04 (the ctor's three fld1 are GEColor's
                                                                 // inline default ctor: the vptr store follows)
 
-    static std::vector<EETerrainColorTable*> sTable;            // 0x8e86a8 (guard byte 0x8e86a0 bit 1)
     // inline (out-of-line COMDATs 0x11e208 / 0x11e1f0 after their first user, EEMap::Fn11DD95) (provisional names)
-    static EETerrainColorTable* Get(unsigned long inIndex) { return inIndex < EETerrainColorTable::sTable.size() ? EETerrainColorTable::sTable[inIndex] : NULL; }
-    static unsigned long GetCount() { return EETerrainColorTable::sTable.size(); }
+    static EETerrainColorTable* Get(unsigned long inIndex) { return inIndex < ee_db_terrain_colors.mSize ? (EETerrainColorTable*)ee_db_terrain_colors.mData[inIndex] : NULL; }
+    static unsigned long GetCount() { return ee_db_terrain_colors.mSize; }
 };
 
 #endif

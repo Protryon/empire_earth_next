@@ -2655,6 +2655,17 @@ int32_t ee_combat_conversion_cost_captured(const EeCombatConversionCostIn *input
 /// `input` must point to a valid record.
 EeCombatConversionOut ee_combat_conversion_captured(const EeCombatConversionIn *input);
 
+/// `EEToHitTable::GetAttackFactor` (0xdbe44; was EETerrainTable.cpp's): the factor of an attack kind against a unit
+/// class (its family row of the damage table), 0 when the class cannot be attacked or a player is missing; scaled by
+/// the game's difficulty rule (gameoptions.yaml) when exactly one side is human (player 0 aside). With its CBAF record.
+///
+/// # Safety
+/// `class` a live `EEUnitClass*`; the world readable (the physics or the UI thread under the world's lock).
+float ee_combat_attack_factor_of(long kind,
+                                 uint64_t class_,
+                                 unsigned long player,
+                                 unsigned long target);
+
 extern int64_t ee_units_cg_host(int32_t op,
                                 uint64_t unit,
                                 uint64_t a,

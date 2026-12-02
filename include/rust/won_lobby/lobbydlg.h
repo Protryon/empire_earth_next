@@ -162,6 +162,20 @@ EeWonLobbyDlg *ee_won_lobbydlg_new_model(void *dialog,
 /// `dlg` came from `ee_won_lobbydlg_new` (or is NULL) and is not used again.
 void ee_won_lobbydlg_free(EeWonLobbyDlg *dlg);
 
+/// `new LobbyRustDialog(kind)` (R6 WON round 52: no C++ class): a Rust-made Dialog with the kind's Rust object over
+/// `host` (its subclass object and its layer). No reference to it yet.
+void *ee_won_lobbydlg_make(EeWonLobbyDlgKind kind,
+                           EeWonLobbyDlgHostFn host);
+
+/// The lobby dialog's Rust object of the component `c`, NULL for any other component.
+EeWonLobbyDlg *ee_won_lobbydlg_of(const void *c);
+
+/// The dialog's kind.
+///
+/// # Safety
+/// `dlg` is live.
+EeWonLobbyDlgKind ee_won_lobbydlg_kind(const EeWonLobbyDlg *dlg);
+
 /// One inward call (`EeWonLobbyDlgCall`).
 ///
 /// # Safety

@@ -65,18 +65,64 @@ pub enum EeWonRcKind {
     /// `ComboBox`, `TabCtrl` (R6 WON GUI round 51)
     ComboBox = 50,
     TabCtrl = 51,
+    /// `MSButtonBase`, `WONButton`, `Dialog` (R6 WON round 52)
+    MsButton = 52,
+    WonButton = 53,
+    Dialog = 54,
+    /// `ImageButton` (ee_won_gui compmade.rs; with the lobby's caption and cross-promotion buttons, R6 WON round 52)
+    ImageButton = 55,
+    /// the lobby's network adapter row (`NetworkAdapterListItem`: ee_won_gui compmade.rs, R6 WON round 52)
+    AdapterRow = 56,
+    /// an image handle (`Image`, `StretchImage`, `StretchCenterImage`: ee_won_gui imgobj.rs, R6 WON round 52)
+    ImageHandle = 60,
+    /// a font (`Font`: ee_won_gui platfont.rs, R6 WON round 52)
+    Font = 61,
+    /// a colour scheme (`ColorScheme`: ee_won_gui gfxrun.rs, R6 WON round 52)
+    ColorScheme = 62,
+    /// `RootContainer` (ee_won_gui compmade.rs, R6 WON round 52)
+    Root = 63,
+    /// `Window` (ee_won_gui gamewin.rs, R6 WON round 52)
+    Window = 64,
+    /// `MenuItem` (ee_won_gui compmade.rs, R6 WON round 52)
+    MenuItem = 65,
+    /// `ComponentListItem` (ee_won_gui compmade.rs, R6 WON round 52)
+    CompItem = 66,
+    /// `RustRow`, `RustTextRow`: a list row over a Rust row (ee_won_gui compmade.rs, R6 WON round 52)
+    RustRow = 67,
+    RustTextRow = 72,
+    /// `BrowserComponent` (ee_won_gui compmade.rs, R6 WON round 52)
+    Browser = 73,
     /// a network completion (opobj.rs)
     Completion = 32,
     /// an HTTP connection's or session's reference (rustref.rs, R6 WON lobby and network round 46)
     RustRef = 33,
     /// a server list's context (servctx.rs, R6 WON lobby and network round 46)
     ServerContext = 34,
+    /// the op, socket and routing classes the game makes (netmade.rs, R6 WON round 53): `AsyncOp`, `SocketOp`,
+    /// `UDPManagerRecvOp`, `UDPManagerSendRecvOp`, `RoutingOp`, `RustServerOp` (the ops, in this order: netmade.rs
+    /// frees by it), `AsyncSocket`, `QueueSocket`, `BlockingSocket`, `LobbyLanSocket`, `RoutingConnection` and
+    /// `UDPManager`
+    NetOp = 35,
+    NetSocketOp = 36,
+    NetUdpRecvOp = 37,
+    NetUdpSendRecvOp = 38,
+    NetRouteOp = 39,
+    NetHostOp = 40,
+    NetSocket = 41,
+    NetQueueSocket = 42,
+    NetBlockingSocket = 43,
+    NetLanSocket = 44,
+    NetRouteConn = 45,
+    NetUdpManager = 46,
 }
 
 impl EeWonRcKind {
     /// Whether a Rust-made RefCount of the kind `raw` is the network's (freed by [`crate::rckind::free_net`]).
     pub const fn is_net(raw: u32) -> bool {
-        raw == Self::Completion as u32 || raw == Self::RustRef as u32 || raw == Self::ServerContext as u32
+        raw == Self::Completion as u32
+            || raw == Self::RustRef as u32
+            || raw == Self::ServerContext as u32
+            || crate::netmade::is_made(raw)
     }
 }
 
@@ -86,7 +132,10 @@ impl EeWonRcKind {
 /// # Safety
 /// `p` is a Rust-made RefCount of a network kind ([`EeWonRcKind::is_net`]) whose last reference went.
 pub unsafe fn free_net(p: *mut std::ffi::c_void, kind: u32) {
-    if kind == EeWonRcKind::ServerContext as u32 {
+    if crate::netmade::is_made(kind) {
+        // SAFETY: the contract: one netmade.rs made
+        unsafe { crate::netmade::free_rc(p) }
+    } else if kind == EeWonRcKind::ServerContext as u32 {
         // SAFETY: the contract: one servctx.rs made
         unsafe { crate::servctx::free_rc(p) }
     } else if kind == EeWonRcKind::RustRef as u32 {

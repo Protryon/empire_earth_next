@@ -56,16 +56,16 @@ mod imp {
     use std::mem::MaybeUninit;
     use std::ptr::{null, null_mut};
     use std::sync::{Mutex, PoisonError};
-    use windows_sys_059::Win32::Foundation::FILETIME;
-    use windows_sys_059::Win32::Foundation::SYSTEMTIME;
-    use windows_sys_059::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
-    use windows_sys_059::Win32::Media::{
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::Foundation::SYSTEMTIME;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::Media::{
         timeBeginPeriod, timeEndPeriod, timeGetTime, timeKillEvent, timeSetEvent, LPTIMECALLBACK, TIMERR_NOERROR,
         TIME_CALLBACK_EVENT_SET, TIME_CALLBACK_FUNCTION, TIME_ONESHOT, TIME_PERIODIC,
     };
-    use windows_sys_059::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-    use windows_sys_059::Win32::System::SystemInformation::{GetLocalTime, GetSystemTimeAsFileTime, GetTickCount64};
-    use windows_sys_059::Win32::System::Threading::{
+    use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+    use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemTimeAsFileTime, GetTickCount64};
+    use windows_sys::Win32::System::Threading::{
         CancelWaitableTimer, CreateEventW, CreateWaitableTimerExW, GetCurrentThread, SetEvent, SetThreadPriority,
         SetWaitableTimer, Sleep, WaitForMultipleObjects, WaitForSingleObject, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
         INFINITE, THREAD_PRIORITY_TIME_CRITICAL, TIMER_ALL_ACCESS,
@@ -869,8 +869,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn scaled_waits_time_out_early_and_still_see_their_events() {
-        use windows_sys_059::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
-        use windows_sys_059::Win32::System::Threading::{CreateEventA, SetEvent};
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
+        use windows_sys::Win32::System::Threading::{CreateEventA, SetEvent};
         {
             // under the lock the factor tests hold: another test's factor would make this wait scaled
             let _guard = crate::plat_core::test_globals();
@@ -997,8 +997,8 @@ mod tests {
     #[cfg(windows)]
     mod windows {
         use super::*;
-        use windows_sys_059::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-        use windows_sys_059::Win32::System::Threading::{CreateEventA, WaitForSingleObject};
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{CreateEventA, WaitForSingleObject};
 
         #[test]
         fn event_timers_signal_the_event_handle() {

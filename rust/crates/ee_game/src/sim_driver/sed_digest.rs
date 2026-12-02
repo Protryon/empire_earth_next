@@ -134,7 +134,7 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
     let memory = h(O::MemNew, 0, &[1000, 1, 1]) as usize;
     let header = gc::hp(gc::O::PsHeaderNew, 0, &[]);
     let result = h(O::MemLoad, memory, &[spec as i64]);
-    gc::h(gc::O::FileClose, spec, &[]);
+    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     let done = |out: &mut Vec<String>, line: &str| {
         out.push(line.into());
         gc::h(gc::O::PsHeaderDelete, header, &[]);
@@ -467,7 +467,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
         // sm export: ExportText's result and the file's lines
         let spec = x::text_spec(9);
         let result = if x::hs(O::SpecFOpen, spec, "w") == 0 { h(O::SmExportText, m, &[spec as i64]) } else { -1 };
-        gc::h(gc::O::FileClose, spec, &[]);
+        crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
         out.push(format!("  export {result}"));
         if x::hs(O::SpecFOpen, spec, "r") == 0 {
             while let Some(mut line) = x::spec_gets(spec, 0x400) {
@@ -476,7 +476,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
                 }
                 out.push(format!("  | {}", String::from_utf8_lossy(&line)));
             }
-            gc::h(gc::O::FileClose, spec, &[]);
+            crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
         }
         gc::h(gc::O::DxDelete, spec, &[]);
         return;
@@ -486,7 +486,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
     let spec = x::text_spec(index as i64);
     if x::hs(O::SpecFOpen, spec, "w") == 0 {
         x::spec_puts(spec, &text_file_content(index as u64));
-        gc::h(gc::O::FileClose, spec, &[]);
+        crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     }
     h(O::SmClearImportErrors, m, &[]);
     let mut result = -1;
@@ -495,7 +495,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
         let validate = super::options::c_atol(&w[4]) != 0;
         result = h(O::SmImportText, m, &[spec as i64, kind as i64, validate as i64]);
     }
-    gc::h(gc::O::FileClose, spec, &[]);
+    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     gc::h(gc::O::DxDelete, spec, &[]);
     out.push(format!("  import {} {} {} result {result}", w[2], w[3], w[4]));
     for k in 0..h(O::SmImportErrorCount, m, &[]) {
@@ -706,7 +706,24 @@ pub fn type_name(control: usize) -> String {
     if shell != 0 {
         return super::sim_ops::ht(super::sim_ops::EeSimDriverSim::ShellKindName, shell, 0);
     }
-    strip_class(ht(O::ControlTypeName, control, 0))
+    control_class(control)
+}
+
+/// A control's C++ class by its kind (ee_ui controlobj.rs).
+pub fn control_class(control: usize) -> String {
+    let r = ee_ui::direct::fields(control as ee_ui::direct::Cpp);
+    // SAFETY: a live control's record (or none: NULL)
+    if r.is_null() {
+        "UIControl".into()
+    } else {
+        unsafe { (*r).mControlKind }.class_name().into()
+    }
+}
+
+/// The event `e`'s class name (its kind's: LLE/UI round 11, ee_ui eventobj.rs).
+pub fn event_class(e: usize) -> String {
+    // SAFETY: a live event (a control's trigger)
+    unsafe { (*ee_ui::eventobj::fields_of(e as *mut core::ffi::c_void)).mEventKind }.class_name().into()
 }
 
 /// `typeid(...).name()` without Microsoft's "class " prefix.
@@ -855,7 +872,7 @@ pub fn form_digest(first: c_ulong, last: c_ulong, group: c_long, out: &mut Vec<S
         for t in x::TRIGGER_RANGE_CHANGED..=x::TRIGGER_BUTTON_UP {
             let e = x::trigger_event(c, t);
             if e != 0 {
-                line += &format!(" e{}={}", t - x::TRIGGER_RANGE_CHANGED, strip_class(ht(O::EventTypeName, e, 0)));
+                line += &format!(" e{}={}", t - x::TRIGGER_RANGE_CHANGED, event_class(e));
             }
         }
         out.push(line);

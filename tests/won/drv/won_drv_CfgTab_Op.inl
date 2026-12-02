@@ -5,6 +5,8 @@
     case O::ShellSetSkin: WONShell::Op((Component*)x,EeWonShellOp::SetSkin,0); return 0;
     case O::IsScrollArea: return WONCompCast<ScrollArea>((Component*)x)!=NULL;
     case O::NewScrollRect: EE_C(Scrollbar)->SetScrollRect(new Button); return 0;
+    case O::RightTextPad: return EE_C(WONButton)->GetRightTextPad();
+    case O::SetHorzTextPad: EE_C(WONButton)->SetHorzTextPad((int)x,(int)y); return 0;
 // the frame config's component and members
     case O::CompLeft: return a.mConfig->mComponent.get()->Left();
     case O::CompTop: return a.mConfig->mComponent.get()->Top();

@@ -79,10 +79,12 @@ def seeds(text):
     return out
 
 
-def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix="", settings=(), unstage=False):
+def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix="", settings=(), unstage=False,
+        game_seconds=2700, out=None):
     """One EE-SIM game -> (seed, exit code, trace size). suffix names a variant's files (e.g. "-load-600"); settings
-    are EE-SIM options after the oracle's (SETTINGS); unstage deletes the game's stage slot when it ends."""
-    d = OUT / name
+    are EE-SIM options after the oracle's (SETTINGS); unstage deletes the game's stage slot when it ends. out (default
+    OUT/name) is the folder of its files (tools/sim_xplat.py's); game_seconds the cap (the oracle's: 2700)."""
+    d = pathlib.Path(out) if out else OUT / name
     d.mkdir(parents=True, exist_ok=True)
     tag = f"{seed}{suffix}"
     trace, report = d / f"trace-{tag}.txt", d / f"report-{tag}.json"
@@ -92,7 +94,7 @@ def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix=
     slot = f"oracle-{name}-{tag}"
     r = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "sim.py"), "--data", data, "--slot",
                         slot, "--exe", str(exe), "--", "--seed", str(seed), "--difficulty", "Hard",
-                        "--game-seconds", "2700", "--cheats", "none", *settings, "--report", str(report), "--ai-trace",
+                        "--game-seconds", str(game_seconds), "--cheats", "none", *settings, "--report", str(report), "--ai-trace",
                         "--trace", str(trace), *extra], cwd=ROOT, capture_output=True, text=True)
     (d / f"log-{tag}.txt").write_text(r.stdout + r.stderr)
     if unstage:

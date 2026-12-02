@@ -328,6 +328,9 @@ fn made_class(e: EeWonGuiReg) -> Option<crate::compmade::EeWonMadeClass> {
         EeWonGuiReg::Component | EeWonGuiReg::WONSkin => M::Component,
         EeWonGuiReg::LayoutPoint => M::LayoutPoint,
         EeWonGuiReg::Container => M::Container,
+        // R6 WON round 52
+        EeWonGuiReg::Dialog => M::Dialog,
+        EeWonGuiReg::ImageButton => M::ImageButton,
         // R6 WON GUI round 49
         EeWonGuiReg::RectangleComponent => M::Rectangle,
         EeWonGuiReg::RectangleComponent3D => M::Rectangle3D,

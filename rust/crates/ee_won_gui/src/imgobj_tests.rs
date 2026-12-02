@@ -133,7 +133,7 @@ extern "C" fn host(op: EeWonImageHost, a: isize, b: isize, c: isize, d: isize) -
             DECODES.with(|d| d.set(d.get() + 1));
             0
         }
-        H::PackShift => 0,
+        H::PackShift | H::Throw => 0,
     }
 }
 

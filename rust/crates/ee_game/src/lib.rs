@@ -8,6 +8,11 @@
 
 use std::ffi::c_char;
 
+// gamecpp's files (being ported by the C++ port lanes) still name the crate by its old 0.59 alias; it is the one
+// windows-sys now (0.61). Rename their `windows_sys_059::` paths once the port lanes are off them, then drop this.
+#[cfg(windows)]
+extern crate windows_sys as windows_sys_059;
+
 // the RTS Engine's bodies over one-statement C++ shims (LLE round 8: src/RTS Engine)
 /// The records C++ classes derive from or embed (include/rust/game/records.h, declaring no function).
 pub mod records;
@@ -338,6 +343,13 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the game's control kinds' overrides (ee_ui controlobj.rs EeUiControlKind: the shells', screens list_kinds.rs)
     #[cfg(not(test))]
     ee_ui::controlobj::register_control_kinds(screens::list_kinds::control_virt);
+    #[cfg(not(test))]
+    ee_ui::ctlslots::register(screens::ctl_slots::slot);
+    #[cfg(not(test))]
+    ee_ui::ctlslots::register_drop(screens::ctl_slots::drop);
+    // the game's UIEvent kinds (ee_ui eventobj.rs EeUiEventKind: screens cpp_events.rs)
+    #[cfg(not(test))]
+    ee_ui::eventobj::register_event_kinds(screens::cpp_events::event_kind);
     // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
     ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
         new: tech_tree::objects::player_tree_new,

@@ -232,7 +232,8 @@ def rust_libs(target):
     """The Rust library (the platform layer lives in it) and what its objects need from the system."""
     lib = str(rust_build.ensure(target.name))
     if target.os == "windows":
-        return [lib]
+        # the platform layer's SDL calls (ee_base plat_sdl): SDL3, static, as the game links it (tools/build.py)
+        return [lib, *map(str, sdl_libs(target))]
     # the sound device (cpal): ALSA on Linux (libasound2-dev to build), Core Audio on macOS
     if target.os == "linux":
         return [lib, "-lasound", "-lpthread", "-ldl", "-lm"]
@@ -610,9 +611,6 @@ WON_TESTS = {
     # the skins' layouts (skinlay.rs: the combo boxes', scroll containers' and list controls' Virtual08, the column
     # headers, three desired sizes) against the original statements (golden: rust/crates/ee_won_gui/src/golden_skinlay.txt)
     "won_skinlay_test": [],
-    # BackgroundGrabber as a whole Rust object (grabobj.rs) against the original statements over a traced world
-    # (golden: rust/crates/ee_won_gui/src/golden_grabobj.txt)
-    "won_grabobj_test": [],
     # Component wholly in Rust (compobj.rs) against the original statements over a traced world of components,
     # windows, events and grabbers (golden: rust/crates/ee_won_gui/src/golden_compobj.txt)
     "won_compobj_test": [],

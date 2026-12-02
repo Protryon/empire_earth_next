@@ -57,3 +57,6 @@ pub mod ts;
 pub mod ustring;
 /// The crate ee_util before the restructure.
 pub mod util;
+/// YAML on serde-saphyr, with the game's options (docs/MODERNIZATION_PLAN.md A5).
+/// cbindgen:ignore
+pub mod yaml;

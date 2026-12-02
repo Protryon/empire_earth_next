@@ -75,6 +75,7 @@ pub mod ipobj;
 pub mod md5;
 pub mod miscops;
 pub mod multiping;
+pub mod netmade;
 /// cbindgen:ignore
 pub mod netstats;
 pub mod objreg;

@@ -155,7 +155,7 @@ fn unit_id(u: P) -> c_ulong {
 }
 
 fn world_unit(id: c_ulong) -> P {
-    hp(O::WorldUnit, 0, &[id as i64])
+    crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as usize
 }
 
 /// `EEPWorldHelper()`: no teams, improvements, team lock and cheats allowed.
@@ -516,7 +516,7 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
         }
         EE_UNITS_WORLD_UNIT => world_unit(io.a as c_ulong) as i64,
         EE_UNITS_WORLD_IN_CHAIN => {
-            let node = hp(O::UnTileNode, u, &[]);
+            let node = crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize;
             // SAFETY: the unit's live tile node (`RTSUnitLink`: mNext, mPrev)
             (node != 0
                 && (unsafe { *(node as *const P).add(1) } != 0 || crate::gamecpp::records::world_units_first() == u))
@@ -578,7 +578,8 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
         EE_UNITS_WORLD_TILE_UNITS | EE_UNITS_WORLD_TILE_SET => {
             let tile = map_tile_at(map(), io.a);
             let mut n: usize = 0;
-            let mut node = if tile != 0 { hp(O::TileUnits, tile, &[]) } else { 0 };
+            let mut node =
+                if tile != 0 { crate::gamecpp::gameops_direct::tile_units(tile, &[], &[]) as usize } else { 0 };
             while node != 0 {
                 if op == EE_UNITS_WORLD_TILE_UNITS {
                     fill(io, n, at::<P>(node, lay().unit_node_unit) as u64);
@@ -621,7 +622,7 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
             0
         }
         EE_UNITS_WORLD_DEREFERENCE => {
-            h(O::CgUnitDereference, u, &[]);
+            crate::gamecpp::unit_dereference(u);
             0
         }
         EE_UNITS_WORLD_PLAYER_COUNT => num_players() as i64,
@@ -660,15 +661,15 @@ fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
         // SAFETY: the ids' copy in
         unsafe { ee_app_active_set_list(which, ids.as_ptr(), ids.len()) };
     } else if op == EE_UNITS_WORLD_STEP_DROP {
-        h(O::CgUnitDereference, cx, &[]);
+        crate::gamecpp::unit_dereference(cx);
         if which == 0 {
-            h(O::CgUnitDereference, cx, &[]);
+            crate::gamecpp::unit_dereference(cx);
             ee_app_active_set(unit_id(cx) as u32, false);
         }
     } else {
-        h(O::CgUnitReference, cx, &[]);
+        crate::gamecpp::unit_reference(cx);
         if which == 0 {
-            h(O::CgUnitReference, cx, &[]);
+            crate::gamecpp::unit_reference(cx);
             ee_app_active_set(unit_id(cx) as u32, true);
         }
     }
@@ -746,7 +747,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
         let mut u = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
-            let queues = if cx != 0 { h(O::CxNumGoalQueues, cx, &[]) } else { 0 };
+            let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) } else { 0 };
             for q in 0..queues {
                 let goals = h(O::FxQueueGoalCount, cx, &[q]);
                 for g in 0..goals {
@@ -775,7 +776,7 @@ fn ghost_fields(u: P, io: &mut EeUnitsWorldIo) {
     let class = crate::gamecpp::records::un(u).mUnitClass as P;
     // SAFETY: the class's record
     io.v[1] = if class != 0 { unsafe { (*crate::gamecpp::records::uc_fields(class)).mUnitType as i64 } } else { -1 };
-    let pl = hp(O::UnPlayer, u, &[]);
+    let pl = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
     // SAFETY: the player's record
     io.v[2] = if pl != 0 { unsafe { (*crate::gamecpp::records::pl_rts(pl)).mPlayerID as i64 } } else { -1 };
     let f = *unf(u);
@@ -839,7 +840,7 @@ pub extern "C" fn ee_gamecpp_find_loaded_ghost_unit(id: c_ulong) -> *mut c_void 
     // a used-up simple resource keeps its tile pointer, off the tile's lists (the gather goal's ResourceAccessible
     // reads its terrain), as MoveTo sets it without adding the unit to the tile
     if !g.is_complex && map() != 0 {
-        let tile = hp(O::MapTile, 0, &[g.tile_x as i64, g.tile_y as i64]);
+        let tile = crate::gamecpp::gameops_direct::map_tile(0, &[g.tile_x as i64, g.tile_y as i64], &[]) as usize;
         rts(unit).mTile = tile as *mut _;
     }
     if g.resource_type != c_ulong::MAX {
@@ -944,7 +945,7 @@ fn apply_tile_types(types: &[c_long]) {
     }
     for y in 0..size {
         for x in 0..size {
-            let tile = hp(O::MapTile, 0, &[x as i64, y as i64]);
+            let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
             let t = types[(y * size + x) as usize];
             if tile != 0 && t >= 0 {
                 put::<c_long>(tile, lay().tile_terrain_type, t);
@@ -962,7 +963,7 @@ fn save_tile_types(file: Pf) -> i64 {
     let mut run_type: c_long = -1;
     let mut i: c_long = 0;
     while i < size * size && r == PF_OK {
-        let tile = hp(O::MapTile, 0, &[(i % size) as i64, (i / size) as i64]);
+        let tile = crate::gamecpp::gameops_direct::map_tile(0, &[(i % size) as i64, (i / size) as i64], &[]) as usize;
         let t: c_long = if tile != 0 { h(O::FxTileTerrainType, tile, &[]) as c_long } else { -1 };
         if run != 0 && t != run_type {
             r = file.write_ulong(run);

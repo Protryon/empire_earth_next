@@ -15,23 +15,16 @@ enum class EePhysCpp : uint32_t {
   CreateSaveLock,
   /// `mStartThreadMainLoop->Set()`
   StartMainLoop,
-  /// `mRandom.Generate()` (float)
-  Random,
-  RandomSeed,
-  SetRandomSeed,
   InputMessages,
   SetInputMessages,
   SetLastChecksum,
   /// `mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0`
   ThreadPost,
-  UnitStep,
   PlayerUpdate,
   /// `(*(std::function<void()>*)p)()` (a loaded game's fixup: EEAfterLoad, EEAfterLoadLast)
   FixupRun,
   /// `delete (std::function<void()>*)p`
   FixupDelete,
-  /// `EEUnitOrderReset()`
-  UnitOrderReset,
   ServerLockEnter,
   ServerLockLeave,
   SaveLockEnter,
@@ -46,64 +39,19 @@ enum class EePhysCpp : uint32_t {
   SwapNew,
   SwapPush,
   SwapClear,
-  MsgSetOriginatingSlot,
-  /// `static_cast<NEMRecord*>(p)->Get<bool>(a0)`
-  RecBool,
-  RecU8,
-  RecU32,
-  GameCast,
-  /// `static_cast<EEMRecord*>(p)->mRecord`
-  RecordBytes,
-  NewChecksumResponse,
-  NewReportStatistics,
-  NewExitShiftMode,
-  NewCivTimerExpired,
-  CaptureExecuted,
-  UnitStoreCheck,
   TestHookCall,
   /// `gCommunications != NULL && gCommunications->IsServer()`
   ProcessLocalInput,
   LogChecksumResponse,
   LogResponse,
   PauseGame,
-  ScenarioUpdate,
   ScenarioCanShowDialog,
-  ScenarioShowDialog,
-  ScenarioReplaceUnit,
-  /// `gWorld.GetGameSpeed()` (float)
-  /// `gWorld.mGameSpeed` (float)
-  /// (float)
-  TimeOfDay,
   UnitNext,
-  UnitChecksum,
-  UnitDump,
-  ContagionSwapUnit,
-  ContagionDump,
-  MapDump,
-  CampaignNameLength,
-  CanBuyCivilization,
   CheckUnitList,
-  PlayerAddPendingUnits,
   /// `UnitsSwapped(((EEPhysics*)a0)->mUnitSwaps)`
   PlayerUnitsSwapped,
   PlayerAvailablePoints,
   PlayerSavedGroupLast,
-  CivBuilderBlink,
-  PlayerRunningGroups,
-  PlayerRunningGroup,
-  PlayerAirTraffic,
-  UnitReference,
-  UnitDereference,
-  PathManagerUpdate,
-  PathManagerDump,
-  AreaEffectsTick,
-  EffectManagerUpdate,
-  EffectReplaceUnit,
-  CalamityUpdate,
-  CalamityDump,
-  CalamityChecksum,
-  AiUpdate,
-  HasJitPower,
   /// `new UWideString`
   /// `gResource->GetString(a0, *(UWideString*)p)`
   /// `gUserInterface->AddChatLogEntry(*(UWideString*)p, 0)`
@@ -114,16 +62,6 @@ enum class EePhysCpp : uint32_t {
   /// `((ISEntity*)p)->GetValue()`
   EntityValue,
   SetLastAutoSave,
-  /// `gSavedGameExtension` into the buffer a0 (room a1)
-  SavedGameExtension,
-  FileOpen,
-  FileClose,
-  ContinentChecksum,
-  /// the campaign user (a0 0), the game's campaign (1) or scenario (2) into the buffer a1 (room a2): its length
-  CampaignText,
-  Srand,
-  Rand,
-  Verify,
 };
 
 extern "C" {

@@ -278,6 +278,8 @@ pub struct EeWonRustEvent {
     /// a user event's function and its argument (UserEvent's `mFunc` and `mParam`)
     user: Option<unsafe extern "C" fn(i32)>,
     param: i32,
+    /// a call event's call (the lobby's completions run on the window thread: gamewin.rs run_on_window_thread)
+    call: Option<Box<dyn FnOnce() + Send>>,
 }
 /// A popup event's handler in its record: `GetWindow()->OpenPopup(mParams)` (gamewin.rs deliver_popup).
 pub const EE_WON_WM_HANDLER_POPUP: u32 = 0xC0E1;
@@ -297,8 +299,16 @@ pub(crate) fn new_popup_event(popup: EeWonWmPopup) -> isize {
     new_event(EeWonWmEventRec { handler: EE_WON_WM_HANDLER_POPUP, ..EeWonWmEventRec::default() }, popup)
 }
 fn new_event(rec: EeWonWmEventRec, popup: EeWonWmPopup) -> isize {
-    let e =
-        EeWonRustEvent { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_EVENT, rec, popup, user: None, param: 0 };
+    let e = EeWonRustEvent {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_EVENT,
+        rec,
+        popup,
+        user: None,
+        param: 0,
+        call: None,
+    };
     Box::into_raw(Box::new(e)) as isize
 }
 /// A user event's handler in its record: `mFunc(mParam)` (deliver_user).
@@ -316,6 +326,7 @@ pub extern "C" fn ee_won_wm_user_event(func: Option<unsafe extern "C" fn(i32)>, 
         popup: EeWonWmPopup::default(),
         user: func,
         param,
+        call: None,
     };
     Box::into_raw(Box::new(e)) as *mut c_void
 }
@@ -330,13 +341,35 @@ pub(crate) unsafe fn deliver_user(e: isize) -> Option<isize> {
     unsafe { f?(p) };
     Some(0)
 }
-/// Whether `e` (a live RefCount) is a Rust-made event.
+/// A call event's handler in its record: its call, once (deliver_call).
+pub const EE_WON_WM_HANDLER_CALL: u32 = 0xC0E3;
+/// A call event (R6 WON round 52: LobbyCompletionEvent, WONLobbyPrv.cpp's, went): an event of type 0 for no window
+/// whose delivery runs `call`, with no reference yet.
+pub(crate) fn new_call_event(call: Box<dyn FnOnce() + Send>) -> isize {
+    let rec = EeWonWmEventRec { handler: EE_WON_WM_HANDLER_CALL, ..EeWonWmEventRec::default() };
+    let e = EeWonRustEvent {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_EVENT,
+        rec,
+        popup: EeWonWmPopup::default(),
+        user: None,
+        param: 0,
+        call: Some(call),
+    };
+    Box::into_raw(Box::new(e)) as isize
+}
+/// A call event's delivery: its call (taken: a second delivery does nothing).
 ///
 /// # Safety
-/// `e` is 0 or a live RefCount object.
-pub(crate) unsafe fn is_rust_event(e: isize) -> bool {
-    // SAFETY: the contract: its vtable slot, then (for one without a vtable) its kind
-    e != 0 && unsafe { *(e as *const usize) == 0 && (*(e as *const EeWonRustEvent)).kind == EE_WON_RC_EVENT }
+/// `e` is a live event `new_call_event` made, delivered on the window thread.
+pub(crate) unsafe fn deliver_call(e: isize) -> Option<isize> {
+    // SAFETY: the contract (the window thread alone delivers it)
+    let call = unsafe { (*(e as *mut EeWonRustEvent)).call.take() };
+    if let Some(f) = call {
+        f();
+    }
+    Some(0)
 }
 /// A Rust-made event freed at its last reference.
 ///

@@ -420,16 +420,16 @@ pub unsafe extern "C" fn ee_won_logicshell_done(
     unsafe { run(rust, r) };
 }
 
-/// The shell's C++ (LobbyLogic.cpp binds it at start-up, R6 WON lobby and network round 40): `new
-/// ShellCompletion(logic, done, code)` (its `mCheckTracker` set for a tracked run; no reference taken yet; a
-/// `LobbyCompletionBase`, run on the window thread), the logic's op tracker (`logic->mTracker`'s Rust object), a
+/// The shell's C++ (LobbyLogic.cpp binds it at start-up, R6 WON lobby and network round 40): a completion's run
+/// (`ShellCompletion::Run`'s `ee_won_logicshell_done` over the logic's kind, Rust object and killed flag and its
+/// `RemoveTrackedOp`; the completion itself is Rust-made since R6 WON round 52, [`completion`]), the logic's op tracker (`logic->mTracker`'s Rust object), a
 /// slot's object (`logic->mSlot[slot].get()`, borrowed; R6 WON lobby and network round 41), a dialog slot's
 /// dialog (`logic->mDialog[slot]`: its Rust object, null for none, and its `Component*` into `cpp`; round 41) and
 /// a slot's assignment (`logic->mSlot[slot] = (RefCount*)obj`: the slot takes its own reference; round 42).
 #[repr(C)]
 pub struct EeWonLogicShellCpp {
-    pub completion: Option<
-        unsafe extern "C" fn(logic: *mut c_void, done: EeWonLogicShellDone, code: i32, tracked: bool) -> *mut c_void,
+    pub done: Option<
+        unsafe extern "C" fn(logic: *mut c_void, done: EeWonLogicShellDone, code: i32, tracked: bool, op: *mut c_void),
     >,
     pub tracker: Option<unsafe extern "C" fn(logic: *mut c_void) -> *mut EeWonOpTracker>,
     pub slot: Option<unsafe extern "C" fn(logic: *mut c_void, slot: i32) -> *mut c_void>,
@@ -456,10 +456,60 @@ fn shell_cpp() -> Option<&'static EeWonLogicShellCpp> {
     unsafe { SHELL_CPP.load(Ordering::Acquire).as_ref() }
 }
 
-/// A new completion of `logic` (null unbound).
+/// A new completion of `logic` (null unbound): `ShellCompletion(logic, done, code)` with its `mCheckTracker` set
+/// for a tracked run (a Rust-made completion since R6 WON round 52, holding the logic, run on the window thread:
+/// [`lobby_completion`]; no reference taken yet).
 fn completion(logic: *mut c_void, done: EeWonLogicShellDone, code: i32, tracked: bool) -> *mut c_void {
-    // SAFETY: the table's contract: `logic` is the live shell the caller's object belongs to
-    shell_cpp().and_then(|c| c.completion).map_or(std::ptr::null_mut(), |f| unsafe { f(logic, done, code, tracked) })
+    let Some(f) = shell_cpp().and_then(|c| c.done) else {
+        return std::ptr::null_mut();
+    };
+    lobby_completion(logic, move |l, op| {
+        // SAFETY: the table's contract: `l` the live shell the completion holds, `op` the caller's live op
+        unsafe { f(l, done, code, tracked, op) }
+    })
+}
+
+/// A reference held on a C++ RefCount (a `SmartPtr` member of the completion classes that went).
+struct HeldCpp(usize);
+impl HeldCpp {
+    fn new(o: *mut c_void) -> HeldCpp {
+        // SAFETY: the caller's live RefCount
+        unsafe { ee_won_net::rc::add(o) };
+        HeldCpp(o as usize)
+    }
+}
+impl Drop for HeldCpp {
+    fn drop(&mut self) {
+        // SAFETY: the reference `new` took
+        unsafe { ee_won_net::rc::release(self.0 as *mut c_void) };
+    }
+}
+
+/// `LobbyCompletion<T>` (`LobbyCompletionBase` and its `LobbyCompletionEvent`, WONLobbyPrv.cpp's until R6 WON round
+/// 52): a Rust-made completion holding the C++ object `held` whose call runs `run(held, op)` on the window thread,
+/// at once there or posted as a window event holding the op (ee_won_gui gamewin.rs run_on_window_thread); no
+/// reference taken yet.
+pub(crate) fn lobby_completion(
+    held: *mut c_void,
+    run: impl Fn(*mut c_void, *mut c_void) + Send + Sync + 'static,
+) -> *mut c_void {
+    let body = std::sync::Arc::new((HeldCpp::new(held), run));
+    ee_won_net::opobj::EeWonCompletion::make_with(Some(ee_won_net::opobj::ee_won_completion_new_rc), move |op| {
+        let body = body.clone();
+        let op = HeldCpp::new(op);
+        ee_won_gui::gamewin::run_on_window_thread(Box::new(move || {
+            (body.1)(body.0 .0 as *mut c_void, op.0 as *mut c_void);
+            drop(op);
+            drop(body);
+        }));
+    })
+}
+
+/// `new ShellCompletion(logic, done)` for the LAN kind's C++ host cases (WONLobbyPrv.cpp; the class went in R6 WON
+/// round 52): a Rust-made completion of the shell `logic`, untracked, code 0 (null unbound).
+#[no_mangle]
+pub extern "C" fn ee_won_logicshell_completion(logic: *mut c_void, done: EeWonLogicShellDone) -> *mut c_void {
+    completion(logic, done, 0, false)
 }
 
 /// `logic->mTracker`'s Rust object (null unbound).
@@ -747,6 +797,24 @@ pub(crate) fn logic_op(
     // and staging logics (LobbyServiceSupport.cpp's forwards until
     // R6 WON lobby and network round 41; the texts resource rows)
     match op {
+        // AccountLogic's ops (WONLobbyPrv.cpp's until R6 WON round 53): the certificate, the account query and the
+        // password and info e-mails, held
+        O::GetCertNew => return Some(net::new_get_cert(a as *mut c_void) as isize),
+        O::GetAccountNew => {
+            let q = ee_won_net::reqmake::ee_won_reqmake_get_account();
+            return Some(net::new_auth_request(q, a as *mut c_void, b as *mut c_void) as isize);
+        }
+        O::PasswordEmailNew | O::InfoEmailNew => {
+            // SAFETY: the caller's bytes (`b` at `a`)
+            let q = unsafe {
+                if op == O::PasswordEmailNew {
+                    ee_won_net::adminop::ee_won_reqop_password_email(a as *const u8, b as usize)
+                } else {
+                    ee_won_net::adminop::ee_won_reqop_info_email(a as *const u8, b as usize)
+                }
+            };
+            return Some(net::new_request(q, c as *mut c_void) as isize);
+        }
         O::YesNoRes => {
             return dlg_call(DC::ShowOkCancel, res(a as usize), res(b as usize), 1).map(|r| r as i32 as isize)
         }
@@ -1066,6 +1134,29 @@ pub(crate) fn lobby_op(
         }
         // `((AsyncOp*)a)->IsKilled()`
         L::OpIsKilled => Some(net::op_killed(a) as isize),
+        // the LAN logic's timers' and sockets' completions (WONLobbyPrv.cpp's cases until R6 WON round 53)
+        L::LanTimerSetCompletion => {
+            let done =
+                if c == 0 { EeWonLogicShellDone::LanNetworkTimer } else { EeWonLogicShellDone::LanDiscoveryTimer };
+            net::op_set_completion(a, ee_won_logicshell_completion(logic, done));
+            Some(0)
+        }
+        L::LanArmAcceptCompletion | L::LanArmRecvCompletion | L::LanArmDiscoveryCompletion => {
+            let done = match op {
+                L::LanArmAcceptCompletion => EeWonLogicShellDone::LanAccept,
+                L::LanArmRecvCompletion => EeWonLogicShellDone::LanRecvMsg,
+                _ => EeWonLogicShellDone::LanDiscoveryRecv,
+            };
+            net::queue_set_repeat_completion(a, ee_won_logicshell_completion(logic, done));
+            Some(0)
+        }
+        L::LanArmCloseCompletion => {
+            net::queue_set_close_completion(
+                a,
+                ee_won_logicshell_completion(logic, EeWonLogicShellDone::LanSocketClosed),
+            );
+            Some(0)
+        }
         // `*(IPAddr*)a = ((RustServerOp*)b)->AddrOf(EE_WON_DNSTEST_ADDR)`
         L::DnsOpAddrAssign => {
             let v = net::hostop_addr(b, ee_won_net::dnstest::EE_WON_DNSTEST_ADDR);

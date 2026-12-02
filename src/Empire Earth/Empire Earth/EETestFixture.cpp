@@ -64,6 +64,7 @@
 #include "ee/EEScreenEvent.h"
 #include <algorithm>
 #include "rust/game/fixture.h"
+#include "rust/game/won_glue.h" // the lobby's open and shown state
 #include "rust/won_lobby/lobbyprv.h"
 #include "ee/EECombatGoals.h"
 #include "rust/sim/units.h"
@@ -107,7 +108,6 @@
 #include "rust/sim/app.h"
 #include "rust/sim/scenario.h"
 
-bool EEIsLobbyOpen();                        // EELobbyInterface.cpp: the external (WON) lobby is open
 
 // (the WON lobby (TEST ONLY): its walk, commands and snapshot are the Rust fixture's (lobby.rs), run on the lobby's
 // own message loop by a UserEvent: ee_fixture_lobby_work)
@@ -170,7 +170,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxWindowAt: return Handle(gUIManager->GetRasterizer()->GetWindow((unsigned long)i[0]));
     case EeFixtureOp::FxWindowWidth: return ee_ge_win_size(As<GEWindow>(c->h)->mRust, false);   // the game's (logical) pixels: the pointer's
     case EeFixtureOp::FxWindowHeight: return ee_ge_win_size(As<GEWindow>(c->h)->mRust, true);
-    case EeFixtureOp::FxScreenEventOf: return dynamic_cast<EEScreenEvent*>(CONTROL->GetTriggerEvent(kTriggerEvent)) != NULL ? (int64_t)dynamic_cast<EEScreenEvent*>(CONTROL->GetTriggerEvent(kTriggerEvent))->mEvent : -1;
+    case EeFixtureOp::FxScreenEventOf: return CONTROL->GetTriggerEvent(kTriggerEvent) != NULL && CONTROL->GetTriggerEvent(kTriggerEvent)->mEventKind == EeUiEventKind::Screen ? (int64_t)CONTROL->GetTriggerEvent(kTriggerEvent)->mEventArgs[0] : -1;
     case EeFixtureOp::FxMouseLock: gMouse->mInputLock->Enter();
         return 0;
     case EeFixtureOp::FxMouseUnlock: gMouse->mInputLock->Leave();
@@ -189,10 +189,6 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxViewSide: c->f[0] = i[0] == 0 ? gViewport.GetViewRectangle().GetLeft() : i[0] == 1 ? gViewport.GetViewRectangle().GetTop() : i[0] == 2 ? gViewport.GetViewRectangle().GetRight() : gViewport.GetViewRectangle().GetBottom();
         return 0;
-    case EeFixtureOp::FxMsgSelect: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageSelectTheseUnits, {std::vector<long>(c->ids, c->ids + c->n)})));
-    case EeFixtureOp::FxMsgKill: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageKillUnit, {(unsigned char)0})));   // the first selected unit
-    case EeFixtureOp::FxMsgPath: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessagePathTo, {0.0f, c->f[0], c->f[1], false, true, false, false})));
-    case EeFixtureOp::FxMsgStop: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageStopActiveGroup)));
     case EeFixtureOp::FxNewCenterCamera: return Handle(new EEACenterCamera);
     case EeFixtureOp::FxCenterCameraAt: As<EEACenterCamera>(c->h)->SetLocation(i[0], i[1]);
         return 0;
@@ -220,21 +216,17 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxBuildQueueSize: return (int64_t)u->mCitizenBuildQueue.mCount;
     case EeFixtureOp::FxBuildQueueAt: return Handle(u->mCitizenBuildQueue.mData[(size_t)i[0]]);
-    case EeFixtureOp::FxMessageInt: return (int64_t)As<EEMRecord>(c->h)->Get<int32_t>((unsigned long)i[0]);
-    case EeFixtureOp::FxMessageBool: return As<EEMRecord>(c->h)->Get<bool>((unsigned long)i[0]) ? 1 : 0;
-    case EeFixtureOp::FxMessageFloat: c->f[0] = As<EEMRecord>(c->h)->Get<float>((unsigned long)i[0]);
-        return 0;
-    case EeFixtureOp::FxCalamityClassAt: return Handle(CALAMITIES->GetCalamityClass((unsigned long)i[0]));
+    case EeFixtureOp::FxCalamityClassAt: return Handle(((EECalamityClass*)ee_gamecpp_calamity_class_of(CALAMITIES, (unsigned long)i[0])));
     case EeFixtureOp::FxCalamityClassEnum: return (unsigned long)As<EECalamityClass>(c->h)->mClassEnum;
     case EeFixtureOp::FxCalamityClassTarget: return (long)ee_calamity_class_target_kind((int32_t)As<EECalamityClass>(c->h)->mClassEnum);
-    case EeFixtureOp::FxCastAtUnit: return CALAMITIES->CreateUnitCalamity((unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[3], (unsigned long)i[2]) ? 1 : 0;
-    case EeFixtureOp::FxCastAtLocation: return CALAMITIES->CreateLocationCalamity((unsigned long)i[0], (unsigned long)i[1], (long)i[3], (long)i[4], (unsigned long)i[2]) ? 1 : 0;
-    case EeFixtureOp::FxCastGlobal: return CALAMITIES->CreateGlobalCalamity((unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCastAtUnit: return ee_gamecpp_calamity_create(CALAMITIES, 2, (unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[3], 0, 0, (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCastAtLocation: return ee_gamecpp_calamity_create(CALAMITIES, 1, (unsigned long)i[0], (unsigned long)i[1], 0, (long)i[3], (long)i[4], (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCastGlobal: return ee_gamecpp_calamity_create(CALAMITIES, 0, (unsigned long)i[0], (unsigned long)i[1], 0, 0, 0, (unsigned long)i[2]) ? 1 : 0;
     case EeFixtureOp::FxCalamityCount: return (int64_t)CALAMITIES->mCalamities.mCount;
     case EeFixtureOp::FxCalamityEnumAt: return (unsigned long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->mClass->mClassEnum;
     case EeFixtureOp::FxCalamityTimeAlive: return (long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->GetTimeAlive();
     // ---- the WON lobby's walk (lobby.rs)
-    case EeFixtureOp::FxLobbyOpen: return EEIsLobbyOpen() ? 1 : 0;
+    case EeFixtureOp::FxLobbyOpen: return ee_app_won_lobby_state(0) ? 1 : 0;
     case EeFixtureOp::FxLobbyManager: return Handle(WONAPI::GetLobbyWindow());
     case EeFixtureOp::FxLobbyRootWindow: return Handle(WONAPI::LobbyGetRootWindow());
     case EeFixtureOp::FxLobbyPostWork: As<WONAPI::WindowManager>(c->h)->PostEvent(WONAPI::NewUserEvent(ee_fixture_lobby_work, 0));
@@ -255,23 +247,23 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxCompRootWindow: return Handle(As<WONAPI::Component>(c->h)->GetRootWindow());
     case EeFixtureOp::FxCompNextSibling: return Handle(As<WONAPI::Component>(c->h)->GetNextSibling(true));
     case EeFixtureOp::FxAsLabel: return Handle(WONAPI::WONMadeCast(As<WONAPI::Component>(c->h), EeWonMadeClass::Label));
-    case EeFixtureOp::FxAsButton: return Handle(WONAPI::WONCompCast<WONAPI::Button>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsButton: return Handle(WONAPI::WONMadeCast(As<WONAPI::Component>(c->h), EeWonMadeClass::Button));
     case EeFixtureOp::FxAsListArea: return Handle(WONAPI::WONMadeCast(As<WONAPI::Component>(c->h), EeWonMadeClass::ListArea));
     case EeFixtureOp::FxAsContainer: return Handle(WONAPI::WONCompCast<WONAPI::Container>(As<WONAPI::Component>(c->h)));
     case EeFixtureOp::FxContainerFront: return Handle(As<WONAPI::Container>(c->h)->GetFrontChild());
     case EeFixtureOp::FxLabelHasText: return ee_won_label_made_text(As<WONAPI::Component>(c->h)) != NULL;
     case EeFixtureOp::FxLabelTextLen: return (int64_t)((WONAPI::WrappedText*)ee_won_label_made_text(As<WONAPI::Component>(c->h)))->GetText().length();
     case EeFixtureOp::FxLabelTextAt: return (unsigned short)((WONAPI::WrappedText*)ee_won_label_made_text(As<WONAPI::Component>(c->h)))->GetText().at((int)i[0]);
-    case EeFixtureOp::FxButtonTextLen: return (int64_t)As<WONAPI::Button>(c->h)->GetText().length();
-    case EeFixtureOp::FxButtonTextAt: return (unsigned short)As<WONAPI::Button>(c->h)->GetText().at((int)i[0]);
-    case EeFixtureOp::FxButtonActivate: As<WONAPI::Button>(c->h)->Fn2F3440();   // Button::Activate
+    case EeFixtureOp::FxButtonTextLen: return (int64_t)WONAPI::WONBtnText(As<WONAPI::Component>(c->h)).length();
+    case EeFixtureOp::FxButtonTextAt: return (unsigned short)WONAPI::WONBtnText(As<WONAPI::Component>(c->h)).at((int)i[0]);
+    case EeFixtureOp::FxButtonActivate: WONAPI::WONBtnCall(As<WONAPI::Component>(c->h), EeWonBtnCall::Click);   // Button::Activate
         return 0;
-    case EeFixtureOp::FxListSelItem: return Handle((WONAPI::ListItem*)WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SelItem));
+    case EeFixtureOp::FxListSelItem: return Handle((const void*)WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SelItem));
     case EeFixtureOp::FxListItemCount: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::NumItems);
-    case EeFixtureOp::FxListItemPos: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::GetItemPos, (intptr_t)As<WONAPI::ListItem>(c->h2));
+    case EeFixtureOp::FxListItemPos: return WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::GetItemPos, (intptr_t)As<void>(c->h2));
     case EeFixtureOp::FxListSetSel: WONAPI::WONListCall(As<WONAPI::Component>(c->h), EeWonListCall::SetSelItemAt, (int)i[0], true);
         return 0;
-    case EeFixtureOp::FxLobbyShown: return EELobbyIsShown() ? 1 : 0;
+    case EeFixtureOp::FxLobbyShown: return ee_app_won_lobby_state(1) ? 1 : 0;
     case EeFixtureOp::FxLobbyScreenType: return WONAPI::LobbyGetGameScreenType();
     case EeFixtureOp::FxLobbyOnLan: return WONAPI::LobbyOnLanScreen() ? 1 : 0;
     case EeFixtureOp::FxLobbyOnLogin: return WONAPI::LobbyOnLoginScreen() ? 1 : 0;
@@ -341,8 +333,8 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     // the user interface
     case O::EditorForm: return P64(static_cast<UIForm*>(gUIManager->GetScenarioEditorForm()));
     case O::FormShellOf: return P64(EEUIShell::Of(UF));
-    case O::ScreenEventOf: return P64(dynamic_cast<EEScreenEvent*>((UIEvent*)p));
-    case O::ScreenEventCode: return ((EEScreenEvent*)p)->mEvent;
+    case O::ScreenEventOf: return P64(p != NULL && ((UIEvent*)p)->mEventKind == EeUiEventKind::Screen ? p : NULL);
+    case O::ScreenEventCode: return ((UIEvent*)p)->mEventArgs[0];
     // the physics and the world
     case O::PlayerSetStance: ee_units_player_diplomacy(EEPlayerRefs(PL), 0, (EEPlayer*)a[0], 0, gWorld.GetMap() != NULL);
         break;
@@ -463,12 +455,6 @@ public:
 };
 static_assert(offsetof(EESimEditorAction, mState) == sizeof(EEAction), "screens actions_ffi.rs StepAction");
 
-class EESimEditorDone : public UIEvent {
-public:
-    explicit EESimEditorDone(void* inState) : mState(inState) {}
-    virtual long ProcessEvent(UIForm* inForm, UIEntity* inEntity) { return (long)ee_sim_driver_sed_done(this->mState); }
-    void* mState;
-};
 
 // the protected virtuals a person's mouse reaches: a button's release, a combo box's chosen line, an edit box's Enter
 struct ButtonAccess : UIButton {
@@ -585,7 +571,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::UnitBuildGate: return P64(&SU->mBuildGate);
     // the actions and messages
     case O::C12ActionNew: return P64(static_cast<EEAction*>(new EESimEditorAction((void*)p)));
-    case O::C12DoneNew: return P64(static_cast<UIEvent*>(new EESimEditorDone((void*)p)));
+    case O::C12DoneNew: return P64(static_cast<UIEvent*>(new UIEvent(EeUiEventKind::SimEditorDone, (uintptr_t)p)));
     case O::C12Dereference: a[0] ? ((UIEvent*)p)->Dereference() : ((EEAction*)p)->Dereference();
         break;
     case O::SeaNew:
@@ -607,8 +593,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::LassoSelectInRectangle: RUST->SelectInRectangle(GERectangle(f[0], f[1], f[2], f[3]), 0);
         break;
     case O::QuickSaveNew: return P64(static_cast<EEAction*>(new EESEAQuickSaveLoad(UString(s))));
-    case O::MRecord0: return P64(static_cast<EEMessage*>(new EEMRecord((unsigned char)a[0])));
-    case O::MRecord1: return P64(static_cast<EEMessage*>(new EEMRecord((unsigned char)a[0], {(unsigned long)a[1]})));
     case O::MouseSetPosition: gMouse->mPosition = GE2DPoint(f[0], f[1]);
         break;
     // the world
@@ -702,8 +686,6 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
 {
     typedef EeSimDriverSed O;
     switch (inOp) {
-    case O::ControlTypeName: return (sText = typeid(*CTL).name()).c_str();
-    case O::EventTypeName: return (sText = typeid(*(UIEvent*)p).name()).c_str();
     case O::ListData: return (sText = (const char*)LBS->GetData((unsigned long)a)).c_str();
     case O::EditText: return (sText = static_cast<UIEditBox*>(CTL)->GetText((unsigned long)a)).c_str();
     case O::LabelText: return (sText = (const char*)static_cast<UITextLabel*>(CTL)->GetText((unsigned long)a)).c_str();

@@ -185,7 +185,7 @@ impl MapBuilder {
     }
     pub fn set(&mut self, key: &str, v: Value) -> &mut Self {
         let k = OwnedKey::Str(key.as_bytes().to_vec());
-        match self.0.binary_search_by(|(x, _)| x.as_key().cmp(&k.as_key())) {
+        match crate::order::search_by(&self.0, |(x, _)| x.as_key().cmp(&k.as_key())) {
             Ok(i) => self.0[i].1 = v,
             Err(i) => self.0.insert(i, (k, v)),
         }

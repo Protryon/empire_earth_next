@@ -8,6 +8,7 @@
 use std::ffi::{c_char, CStr};
 use std::sync::OnceLock;
 
+use ee_sim::ai::json;
 use ee_sim::ai::manifest::{self, Entry};
 use ee_sim::ai::seat;
 
@@ -255,7 +256,7 @@ fn read_manifest() -> Vec<Entry> {
             }
         },
     };
-    let m = manifest::read(&text, &path, &mut |module| script_exists(module));
+    let m = manifest::read(json::parse(&text, serde_json::from_slice), &path, &mut |module| script_exists(module));
     for l in &m.log {
         log(l);
     }

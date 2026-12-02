@@ -1,3 +1,5 @@
+// won_cfgtab_test.cpp's frozen copy of the game's include/ee/wonapi/WONCfgTable.inl as it was at cb8b680fd (R6 WON round 52): the
+// driver compiles these statements line for line; the game's host has since moved on (its cases answered in Rust).
 #include "rust/won_gui/cfgcomp.h"
 #include "rust/won_gui/cfgset.h"
 #include "rust/won_gui/cfgtab.h"
@@ -49,11 +51,9 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::PushComp: a.c[a.nc++]=(Component*)x; return 0;
     case O::Fail: CfgTabFail(&a,(const uint8_t*)x,(uintptr_t)y,(int32_t)z); return 0;
     case O::SkinCopySimple: return CFG_G(ee_won_skin_copy_type(WONSkinGlobal(),true,&a.s[0],EE_C(Component)));
-    case O::SkinCopyButton: return CFG_G(ee_won_skin_copy_type(WONSkinGlobal(),false,&a.s[0],static_cast<Component*>(EE_C(WONButton))));
-    case O::RightTextPad: return EE_C(WONButton)->GetRightTextPad();
-    case O::SetHorzTextPad: EE_C(WONButton)->SetHorzTextPad((int)x,(int)y); return 0;
+    case O::SkinCopyButton: return CFG_G(ee_won_skin_copy_type(WONSkinGlobal(),false,&a.s[0],EE_C(Component)));
     case O::ClearScrollFrame: WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,WONFrame()); return 0;
-    case O::SafeWonButton: return CFG_G(SafeConfigGetComponent<WONButton*>(a.c[0],"WONButton"));
+    case O::SafeWonButton: return CFG_G(SafeConfigGetMade(a.c[0],EeWonMadeClass::WonButton,"WONButton"));
     case O::SkinSetType: ee_won_skin_set_type(WONSkinGlobal(),x!=0,&a.s[0],(Component*)y); return 0;
     case O::SafePart: return CFG_G(SafeConfigGetSkinPart(a.c[0],(const char*)x));
     case O::FontStyleOf: return EE_CFG(FontConfig)->mDescriptor.mStyle;
@@ -191,6 +191,7 @@ static intptr_t CfgTabArg(void* p,EeWonCfgArg inWhat,int32_t inSlot)
     case EeWonCfgArg::StrLen: return a.s[inSlot].length();
     case EeWonCfgArg::CompCount: return a.nc;
     case EeWonCfgArg::Background: return (intptr_t)&a.bg;
+    case EeWonCfgArg::Frame: return (intptr_t)&a.fr;
     }
     return 0;
 }
@@ -209,8 +210,6 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
     case EE_CFG_KEY(BUTTON,1): EE_C(Button)->SetText(s[0],true); break;
     case EE_CFG_KEY(BUTTON,3): EE_C(Button)->SetClickSound(a.snd.get()); break;
     case EE_CFG_KEY(BUTTON,4): a.mConfig->HandleFitText(); break;
-    case EE_CFG_KEY(MSBUTTON,0): EE_C(MSButtonBase)->SetFont(a.f[0]); break;
-    case EE_CFG_KEY(MSBUTTON,6): EE_C(MSButtonBase)->SetWrap(i[0]!=0); break;
     case EE_CFG_KEY(PERCENT,0): EE_CFG(PercentLayoutConfig)->refs[i[0]]=c[0]; break;
     case EE_CFG_KEY(PERCENT,1): EE_CFG(PercentLayoutConfig)->params[i[0]]=i[1]; break;
     case EE_CFG_KEY(SCHEME,0): EE_CFG(ColorSchemeConfig)->mColorScheme.get()->SetStandardColor(i[0],(DWORD)i[1]); break;

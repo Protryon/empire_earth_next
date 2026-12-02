@@ -707,6 +707,13 @@ struct EEUnitClassRecord {
   uint8_t mHasSpecialAttack;
 };
 
+/// A table of object pointers Rust owns: the elements, their count and the allocation's capacity.
+struct EeDbPtrTable {
+  void **mData;
+  size_t mSize;
+  size_t mCapacity;
+};
+
 /// `EEGameVariant`'s members (`include/ee/EEGameVariant.h`: the class's base).
 struct EeDataGameVariantFields {
   /// The (set, factor) pairs' factors.

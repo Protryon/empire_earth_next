@@ -37,7 +37,7 @@ use ee_sim::tech::contagion_functor::{self as cf, EeContagionFunctorFields};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-use super::{cptr, h, hd, hf, hp, pa, ptr, O, P};
+use super::{cptr, h, hf, hp, pa, ptr, O, P};
 use crate::gamecpp::calamity_capture as cap;
 
 /// `kCalamityVolcano`, `kCalamitySpecialAttack`; the effect kind `kEffectDamaged`; the action `kActionIdle`.
@@ -122,7 +122,7 @@ fn unit_class(u: P) -> P {
 }
 
 fn unit_player(u: P) -> P {
-    hp(O::UnPlayer, u, &[])
+    crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize
 }
 
 fn target(c: P) -> P {
@@ -181,7 +181,7 @@ fn is_none32(id: c_ulong) -> bool {
 /// A file's text (the out-of-sync dumps).
 fn puts(file: P, text: &str) {
     let t = CString::new(text).expect("no NUL");
-    h(O::C11CgText, file, &[t.as_ptr() as usize as i64]);
+    crate::gamecpp::crt_fputs(file, t.as_ptr());
 }
 
 // ---- EECalamity
@@ -274,7 +274,7 @@ pub extern "C" fn ee_gamecpp_calamity_stop_sound(c: *mut c_void, secondary: bool
     let c = c as P;
     let node = *sound_slot(c, secondary) as P;
     if node != 0 {
-        h(O::SoundStop, node, &[0]);
+        crate::gamecpp::gameops_direct::sound_stop(node, &[0], &[]);
         ee_gamecpp_calamity_release_sound(c as *mut c_void, secondary);
     }
 }
@@ -285,7 +285,7 @@ pub extern "C" fn ee_gamecpp_calamity_release_sound(c: *mut c_void, secondary: b
     let c = c as P;
     let node = *sound_slot(c, secondary) as P;
     if node != 0 {
-        h(O::NodeDereference, node, &[]);
+        crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
     }
     *sound_slot(c, secondary) = core::ptr::null_mut();
 }
@@ -398,7 +398,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, i
     }
     *slot(c) = u as *mut _;
     if u != 0 {
-        h(O::CgUnitReference, u, &[]);
+        crate::gamecpp::unit_reference(u);
         let id = rts(u).mUnitID;
         if is_target {
             cal(c).mTargetUnitID = id;
@@ -418,7 +418,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_sound(c: *mut c_void, node: *mut c_voi
     ee_gamecpp_calamity_stop_sound(c as *mut c_void, secondary);
     *sound_slot(c, secondary) = node as *mut _;
     if node != 0 {
-        h(O::NodeReference, node, &[]);
+        crate::gamecpp::gameops_direct::node_reference(node, &[], &[]);
     }
 }
 
@@ -572,7 +572,7 @@ pub extern "C" fn ee_gamecpp_calamity_destroy_all(m: *mut c_void) {
         use ee_sim::world::unit_arrays::RawArray;
         mgr(m).mCalamities.free();
     }
-    h(O::Verify, 0, &[(list.len() == n) as i64, 77]);
+    crate::gamecpp::gameops_direct::verify(0, &[(list.len() == n) as i64, 77], &[]);
 }
 
 /// `LoadCalamityClasses`: the class records read, each record's class (when its kind has one) created and
@@ -582,8 +582,8 @@ pub extern "C" fn ee_gamecpp_calamity_load_classes(m: *mut c_void, file: *mut c_
     let (m, file) = (m as P, file as P);
     keep_manager(m);
     let mut count: c_ulong = 0;
-    h(O::FileOpenRead, file, &[]);
-    let mut result = h(O::FileReadULong, file, &[ptr(&mut count)]) as c_long;
+    crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
+    let mut result = crate::gamecpp::gameops_direct::file_read_u_long(file, &[ptr(&mut count)], &[]) as c_long;
     if result == 0 {
         {
             use ee_sim::world::unit_arrays::RawArray;
@@ -611,7 +611,7 @@ pub extern "C" fn ee_gamecpp_calamity_load_classes(m: *mut c_void, file: *mut c_
             }
         }
     }
-    h(O::FileClose, file, &[]);
+    crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result
 }
 
@@ -689,7 +689,7 @@ pub extern "C" fn ee_gamecpp_calamity_create(
         0 => {
             let kl = class_of_kind(m, class_enum, cc::EE_CALAMITY_TARGET_GLOBAL);
             if kl != 0 {
-                let caster_unit = hp(O::WorldUnit, 0, &[caster_id as i64]);
+                let caster_unit = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
                 if caster_unit != 0 {
                     let c = new_calamity(kl, caster_unit, None, 0);
                     cal(c).mPlayerNumber = player;
@@ -702,10 +702,10 @@ pub extern "C" fn ee_gamecpp_calamity_create(
         1 => {
             let kl = class_of_kind(m, class_enum, cc::EE_CALAMITY_TARGET_LOCATION);
             if kl != 0 {
-                let tile = hp(O::MapTile, 0, &[x as i64, y as i64]);
-                let caster_unit = hp(O::WorldUnit, 0, &[caster_id as i64]);
+                let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
+                let caster_unit = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
                 if tile != 0 && (caster_unit != 0 || is_none32(caster_id)) {
-                    let z = hd(O::TileHeight, tile, &[], &[]);
+                    let z = crate::gamecpp::gameops_direct::tile_height_f(tile, &[], &[]) as f32;
                     let at = Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, z);
                     let c = new_calamity(kl, caster_unit, Some(at), 0);
                     cal(c).mPlayerNumber = player;
@@ -718,8 +718,8 @@ pub extern "C" fn ee_gamecpp_calamity_create(
         _ => {
             let kl = class_of_kind(m, class_enum, cc::EE_CALAMITY_TARGET_UNIT);
             if kl != 0 {
-                let target_unit = hp(O::WorldUnit, 0, &[target_id as i64]);
-                let caster_unit = hp(O::WorldUnit, 0, &[caster_id as i64]);
+                let target_unit = crate::gamecpp::gameops_direct::world_unit(0, &[target_id as i64], &[]) as usize;
+                let caster_unit = crate::gamecpp::gameops_direct::world_unit(0, &[caster_id as i64], &[]) as usize;
                 if target_unit != 0 && (caster_unit != 0 || is_none32(caster_id)) {
                     let c = new_calamity(kl, caster_unit, None, target_unit);
                     cal(c).mPlayerNumber = player;
@@ -891,7 +891,7 @@ pub extern "C" fn ee_gamecpp_calamity_destroy_classes(m: *mut c_void) {
         use ee_sim::world::unit_arrays::RawArray;
         mgr(m).mCalamityClasses.free();
     }
-    h(O::Verify, 0, &[(list.len() as c_ulong == n) as i64, 690]);
+    crate::gamecpp::gameops_direct::verify(0, &[(list.len() as c_ulong == n) as i64, 690], &[]);
 }
 
 /// `Update`: every player's earthquake-shaken flag cleared, each active calamity updated (CALW, CALU, CALK) and the
@@ -900,7 +900,7 @@ pub extern "C" fn ee_gamecpp_calamity_destroy_classes(m: *mut c_void) {
 pub extern "C" fn ee_gamecpp_calamity_update_all(m: *mut c_void, elapsed: f32) {
     let m = m as P;
     keep_manager(m);
-    let world = hp(O::WorldAddr, 0, &[]);
+    let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     // SAFETY: the world's mNumPlayers
     let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
     for i in 1..n {
@@ -952,7 +952,7 @@ pub(crate) fn create_unit(c: P, unit_class_index: c_long, t: P, player: c_long) 
     if class == 0 {
         return 0;
     }
-    hp(O::UcCreateUnitAt, class, &[t as i64, number as i64])
+    crate::gamecpp::gameops_direct::uc_create_unit_at(class, &[t as i64, number as i64], &[]) as usize
 }
 
 // ---- EECalamityClass
@@ -1029,7 +1029,7 @@ fn media_steps(kl: P, list: u32, pl: P, on_demand: bool) {
                 functor_delete(klass(kl).mFunctor as P);
                 klass(kl).mFunctor = std::ptr::null_mut();
             } else if step == cc::EE_CALAMITY_STEP_SAMPLE && klass(kl).mSound as P != 0 {
-                h(O::SoundUnloadSample, klass(kl).mSound as P, &[]);
+                crate::gamecpp::gameops_direct::sound_unload_sample(klass(kl).mSound as P, &[], &[]);
             }
         } else if step == cc::EE_CALAMITY_STEP_SOUND || step == cc::EE_CALAMITY_STEP_SECONDARY_SOUND {
             let k = klass(kl);
@@ -1041,7 +1041,7 @@ fn media_steps(kl: P, list: u32, pl: P, on_demand: bool) {
             }
         } else if step == cc::EE_CALAMITY_STEP_UNIT_MEDIA && load {
             if on_demand == true {
-                h(O::PlLoadClassMedia, pl, &[index]);
+                crate::gamecpp::gameops_direct::pl_load_class_media(pl, &[index], &[]);
             }
             crate::preload::set_unit_class_media(pl, index);
         } else if step == cc::EE_CALAMITY_STEP_UNIT_MEDIA {
@@ -1069,7 +1069,7 @@ fn media(kl: P) -> EeCalamityClassMedia {
         }
         m.present |= cc::EE_CALAMITY_MEDIA_EFFECT1 << i;
         m.duration[i] = super::calamity_capture::gfx_effect(e).mDuration as u32;
-        m.size[i] = hd(O::GfxEffectSize, e, &[], &[]);
+        m.size[i] = crate::gamecpp::gameops_direct::gfx_effect_size_f(e, &[], &[]) as f32;
         m.time1[i] = super::calamity_capture::gfx_effect(e).mTime1 as u32;
     }
     if klass(kl).mSound as P != 0 {
@@ -1106,7 +1106,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, d
             continue;
         }
         if i < 4 {
-            let e = hp(O::GfxEffectGet, 0, &[id as i64]);
+            let e = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[id as i64], &[]) as usize;
             let k = klass(kl);
             *[&mut k.mGraphicEffect1, &mut k.mGraphicEffect2, &mut k.mGraphicEffect3, &mut k.mGraphicEffect4][i] =
                 e as *mut _;
@@ -1114,9 +1114,11 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, d
                 h(O::FwGeffRef, e, &[]);
             }
         } else if i == 4 {
-            klass(kl).mSound = hp(O::SoundObjectGet, 0, &[id as i64]) as *mut _;
+            klass(kl).mSound =
+                crate::gamecpp::gameops_direct::sound_object_get(0, &[id as i64], &[]) as usize as *mut _;
         } else {
-            klass(kl).mSecondarySound = hp(O::SoundObjectGet, 0, &[id as i64]) as *mut _;
+            klass(kl).mSecondarySound =
+                crate::gamecpp::gameops_direct::sound_object_get(0, &[id as i64], &[]) as usize as *mut _;
         }
     }
     let m = media(kl);
@@ -1136,7 +1138,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void,
     let mut m = media(kl);
     if which == cc::EE_CALAMITY_RUN_UPDATE {
         let variant = options_variant();
-        m.quake_damage_factor = hd(O::VariantQuakeFactor, 0, &[variant], &[]);
+        m.quake_damage_factor = crate::gamecpp::gameops_direct::variant_quake_factor_f(0, &[variant], &[]) as f32;
     }
     // SAFETY: the class's live record
     let run = unsafe { cc::ee_calamity_class_run(super::records::kl_fields(kl), &m, which) };
@@ -1151,7 +1153,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void,
 
 /// The world's game variant (`mGameOptions.mVariant`).
 fn options_variant() -> i64 {
-    let world = hp(O::WorldAddr, 0, &[]);
+    let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     // SAFETY: the world's options record
     unsafe { (*crate::gamecpp::records::world_options_at(world)).mVariant as i64 }
 }
@@ -1221,12 +1223,12 @@ pub extern "C" fn ee_gamecpp_calamity_class_update_sound(
         return;
     }
     let (mut vol, mut pan, mut pitch) = (0f32, 0f32, 0f32);
-    let base = hd(O::SoVolume, sound, &[], &[]);
+    let base = crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
     hf(O::FxComputeSound, 0, &[cptr(&at), ptr(&mut vol), ptr(&mut pan), ptr(&mut pitch)], &[base, falloff]);
     if volume != -1.0 {
         vol = if 1.0 < volume { 1.0 } else { wmax(0.0, volume) };
     }
-    hf(O::SoSetParams, node, &[], &[vol, pan, pitch]);
+    crate::gamecpp::gameops_direct::so_set_params(node, &[], &[vol, pan, pitch]);
 }
 
 /// `PlaySound`: the earthquake's, hurricane's and volcano's looping main sound, the meteor storm's once at the
@@ -1237,22 +1239,25 @@ pub extern "C" fn ee_gamecpp_calamity_class_play_sound(kl: *mut c_void, c: *mut 
     let mode = cc::ee_calamity_class_sound_mode(klass(kl).mClassEnum as i32);
     let sound = klass(kl).mSound as P;
     if mode == cc::EE_CALAMITY_PLAY_NODE {
-        let node = hf(O::SoPlayNode, sound, &[], &[hd(O::SoVolume, sound, &[], &[]), 0.0, 1.0]) as P;
+        let node = crate::gamecpp::gameops_direct::so_play_node(
+            sound,
+            &[],
+            &[crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32, 0.0, 1.0],
+        ) as P;
         ee_gamecpp_calamity_set_sound(c as *mut c_void, node as *mut c_void, false);
         let n = super::records::cal_links(c).mSound as P;
         if n != 0 {
-            h(O::NodeDereference, n, &[]);
+            crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
         }
     } else if mode == cc::EE_CALAMITY_PLAY_AT_TARGET {
         let at = target_location(c);
         let (mut vol, mut pan, mut pitch) = (0f32, 0f32, 0f32);
-        hf(
-            O::SoCalamityParams,
+        crate::gamecpp::gameops_direct::so_calamity_params(
             0,
             &[cptr(&at), ptr(&mut vol), ptr(&mut pan), ptr(&mut pitch)],
-            &[hd(O::SoVolume, sound, &[], &[])],
+            &[crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32],
         );
-        hf(O::SoPlayOnce, sound, &[], &[vol, pan, pitch]);
+        crate::gamecpp::gameops_direct::so_play_once(sound, &[], &[vol, pan, pitch]);
     }
 }
 
@@ -1354,8 +1359,8 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_random_location(
     let mut o = Ge3DPoint::new(o[0], o[1], o[2]);
     let mut tile;
     loop {
-        let angle = hd(O::C11CgRandom, 0, &[], &[]) * 6.2831855 - 3.1415927;
-        let fraction = hd(O::C11CgRandom, 0, &[], &[]);
+        let angle = crate::gamecpp::physics_random() * 6.2831855 - 3.1415927;
+        let fraction = crate::gamecpp::physics_random();
         let cos = um_cos(angle);
         let sin = um_cos(1.5707964 - angle);
         let f = *klass(kl);
@@ -1365,12 +1370,12 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_random_location(
         o.x += center.x;
         o.y += center.y;
         o.z += center.z;
-        tile = hp(O::MapTile, 0, &[floor(o.x) as i64, floor(o.y) as i64]);
+        tile = crate::gamecpp::gameops_direct::map_tile(0, &[floor(o.x) as i64, floor(o.y) as i64], &[]) as usize;
         if tile != 0 {
             break;
         }
     }
-    o.z = hd(O::TileHeight, tile, &[], &[]);
+    o.z = crate::gamecpp::gameops_direct::tile_height_f(tile, &[], &[]) as f32;
     // SAFETY: the caller's contract
     unsafe { *out = [o.x, o.y, o.z] };
 }
@@ -1461,17 +1466,25 @@ pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: 
             let max_hit_points = super::records::stats(crate::gamecpp::records::un(u).mStats as P).mMaxHitPoints as i32;
             let damage = ee_sim::tech::ffi::ee_contagion_fire_burn(functor(fu).mBurn as i32, max_hit_points);
             if cx != 0 {
-                h(O::CxSetIsDeletable, cx, &[0]);
+                crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[0], &[]);
             }
             if crate::gamecpp::records::cx(cx).mFireEffect.mValue == 0 {
                 let mut handle = 0u32;
-                h(O::EffUnit, cx, &[pa(functor_effect(fu, 0)), ptr(&mut handle), 0, 0, 0]);
+                crate::gamecpp::gameops_direct::eff_unit(
+                    cx,
+                    &[pa(functor_effect(fu, 0)), ptr(&mut handle), 0, 0, 0],
+                    &[],
+                );
                 crate::gamecpp::records::cx(cx).mFireEffect.mValue = handle;
             }
-            if cx == 0 || hp(O::CxOutermostCarrier, cx, &[]) == cx {
+            if cx == 0 || crate::gamecpp::gameops_direct::cx_outermost_carrier(cx, &[], &[]) as usize == cx {
                 contagion_event(CONT_DAMAGE, rts(u).mUnitID as i64, damage as i64);
                 let mode = functor(fu).mMode as i64;
-                h(O::UnTakeHit, u, &[pa(caster(c)), damage as i64, cal(c).mPlayerNumber as i64, mode]);
+                crate::gamecpp::gameops_direct::un_take_hit(
+                    u,
+                    &[pa(caster(c)), damage as i64, cal(c).mPlayerNumber as i64, mode],
+                    &[],
+                );
             }
         }
         cc::EE_CALAMITY_FUNCTOR_LEPROSY | cc::EE_CALAMITY_FUNCTOR_PLAGUE => {
@@ -1480,25 +1493,26 @@ pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: 
             let e =
                 if kind == cc::EE_CALAMITY_FUNCTOR_LEPROSY { links.mLeprosyEffect } else { links.mPlagueEffect } as P;
             if e != 0 {
-                h(O::EffUnit, u, &[pa(e), 0, 0, 0, 0]);
+                crate::gamecpp::gameops_direct::eff_unit(u, &[pa(e), 0, 0, 0, 0], &[]);
             }
             if kind == cc::EE_CALAMITY_FUNCTOR_PLAGUE && cx != 0 {
-                h(O::CxSetIsDeletable, cx, &[0]);
+                crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[0], &[]);
             }
         }
         cc::EE_CALAMITY_FUNCTOR_AREA => {
             // the target effect at the calamity's target on the ground (at height 0 on water terrain types 1 and 10)
             let mut at = target_location(c);
-            let tile = hp(O::MapTile, 0, &[floor(at.x) as i64, floor(at.y) as i64]);
+            let tile =
+                crate::gamecpp::gameops_direct::map_tile(0, &[floor(at.x) as i64, floor(at.y) as i64], &[]) as usize;
             let terrain = h(O::FxTileTerrainType, tile, &[]);
             if terrain != 1 && terrain != 10 {
-                at.z = hd(O::MeshZ, 0, &[], &[at.x, at.y]);
+                at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
             } else {
                 at.z = 0.0;
             }
             let e = functor_effect(fu, 1);
             if e != 0 {
-                h(O::EffAt, u, &[cptr(&at), pa(e), 0, 0]);
+                crate::gamecpp::gameops_direct::eff_at(u, &[cptr(&at), pa(e), 0, 0], &[]);
             }
         }
         cc::EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE => {
@@ -1514,7 +1528,7 @@ pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: 
             let links = crate::gamecpp::records::uc_links(unit_class(u));
             let e = if functor(fu).mFlag { links.mPulseCannonEffect } else { links.mBattleCryEffect } as P;
             if e != 0 {
-                h(O::EffUnit, u, &[pa(e), 0, 0, 0, 0]);
+                crate::gamecpp::gameops_direct::eff_unit(u, &[pa(e), 0, 0, 0, 0], &[]);
             }
             let f = cxf(cx);
             f.mNegativeMorale = f.mNegativeMorale.wrapping_add(1);
@@ -1523,10 +1537,10 @@ pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: 
             // the effect on a caught unit, disabled (reason 0x1a) and halted
             let e = functor_effect(fu, 0);
             if e != 0 {
-                h(O::EffUnit, u, &[pa(e), 0, 0, 0, 0]);
+                crate::gamecpp::gameops_direct::eff_unit(u, &[pa(e), 0, 0, 0, 0], &[]);
             }
-            h(O::CxSetDisabled, cx, &[1, 0x1a]);
-            h(O::CxHalt, cx, &[]);
+            crate::gamecpp::gameops_direct::cx_set_disabled(cx, &[1, 0x1a], &[]);
+            crate::gamecpp::gameops_direct::cx_halt(cx, &[], &[]);
         }
         _ => {}
     }
@@ -1550,24 +1564,25 @@ pub extern "C" fn ee_gamecpp_functor_cure(fu: *mut c_void, u: *mut c_void, c: *m
             if cx == 0 {
                 return;
             }
-            h(O::CxSetIsDeletable, cx, &[ucf(unit_class(u)).mIsDeletable as i64]);
+            crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[ucf(unit_class(u)).mIsDeletable as i64], &[]);
             let handle = crate::gamecpp::records::cx(cx).mFireEffect.mValue as i64;
             if handle == 0 {
                 return;
             }
-            let e = hp(O::EffGet, 0, &[handle]);
+            let e = crate::gamecpp::gameops_direct::eff_get(0, &[handle], &[]) as usize;
             if e != 0 {
-                if h(O::EffKindOf, e, &[]) == CAL_O_EFFECT_DAMAGED {
-                    h(O::EffFinishDamaged, e, &[]); // the damage controller (0x3e, on EEE2DRust)
+                if crate::gamecpp::gameops_direct::eff_kind_of(e, &[], &[]) == CAL_O_EFFECT_DAMAGED {
+                    crate::gamecpp::gameops_direct::eff_finish_damaged(e, &[], &[]);
+                // the damage controller (0x3e, on EEE2DRust)
                 } else {
-                    h(O::EffDestroy, 0, &[handle]);
+                    crate::gamecpp::gameops_direct::eff_destroy(0, &[handle], &[]);
                 }
             }
             crate::gamecpp::records::cx(cx).mFireEffect.mValue = 0;
         }
         cc::EE_CALAMITY_FUNCTOR_PLAGUE => {
             if cx != 0 {
-                h(O::CxSetIsDeletable, cx, &[ucf(unit_class(u)).mIsDeletable as i64]);
+                crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[ucf(unit_class(u)).mIsDeletable as i64], &[]);
             }
         }
         cc::EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE => {
@@ -1581,18 +1596,18 @@ pub extern "C" fn ee_gamecpp_functor_cure(fu: *mut c_void, u: *mut c_void, c: *m
                 return;
             }
             if uf(cx).mHitPoints > 0 {
-                h(O::CxClearBuildTargets, cx, &[]);
+                crate::gamecpp::gameops_direct::cx_clear_build_targets(cx, &[], &[]);
                 let mut i: c_ulong = 0;
-                while i < h(O::CxNumGoalQueues, cx, &[]) as c_ulong {
-                    h(O::CxClearGoalQueue, cx, &[i as i64]);
+                while i < crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) as c_ulong {
+                    crate::gamecpp::gameops_direct::cx_clear_goal_queue(cx, &[i as i64], &[]);
                     i += 1;
                 }
-                h(O::CxClearGoals, cx, &[0]);
-                h(O::CxSetDisabled, cx, &[0, 0]);
-                h(O::CxStartAction, cx, &[CAL_O_ACTION_IDLE]);
-                h(O::UcActionChanged, unit_class(u), &[pa(cx)]);
+                crate::gamecpp::gameops_direct::cx_clear_goals(cx, &[0], &[]);
+                crate::gamecpp::gameops_direct::cx_set_disabled(cx, &[0, 0], &[]);
+                crate::gamecpp::gameops_direct::cx_start_action(cx, &[CAL_O_ACTION_IDLE], &[]);
+                crate::gamecpp::gameops_direct::uc_action_changed(unit_class(u), &[pa(cx)], &[]);
             } else {
-                h(O::CxSetDisabled, cx, &[0, 0]);
+                crate::gamecpp::gameops_direct::cx_set_disabled(cx, &[0, 0], &[]);
             }
         }
         _ => {}
@@ -1609,22 +1624,34 @@ pub extern "C" fn ee_gamecpp_functor_apply(fu: *mut c_void, u: *mut c_void, elap
     let cx = complex(u);
     let kind = functor(fu).mKind;
     if kind == cc::EE_CALAMITY_FUNCTOR_FIRE && cx != 0 {
-        h(O::CxSetIsDeletable, cx, &[0]);
+        crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[0], &[]);
     }
-    let attack = if kind == cc::EE_CALAMITY_FUNCTOR_AREA { hd(O::UnStatsAttack, u, &[], &[]) } else { 0.0 };
+    let attack = if kind == cc::EE_CALAMITY_FUNCTOR_AREA {
+        crate::gamecpp::gameops_direct::un_stats_attack_f(u, &[], &[]) as f32
+    } else {
+        0.0
+    };
     // SAFETY: the live functor's record
     let hit = unsafe { cf::ee_contagion_functor_apply_damage(functor(fu), uf(u).mHitPoints as i32, attack) };
-    if hit.hits && (kind != cc::EE_CALAMITY_FUNCTOR_FIRE || cx == 0 || hp(O::CxOutermostCarrier, cx, &[]) == cx) {
+    if hit.hits
+        && (kind != cc::EE_CALAMITY_FUNCTOR_FIRE
+            || cx == 0
+            || crate::gamecpp::gameops_direct::cx_outermost_carrier(cx, &[], &[]) as usize == cx)
+    {
         let e = functor_effect(fu, 2);
         if kind == cc::EE_CALAMITY_FUNCTOR_AREA && e != 0 {
-            h(O::EffUnit, u, &[pa(e), 0, 0, 0, 0]);
+            crate::gamecpp::gameops_direct::eff_unit(u, &[pa(e), 0, 0, 0, 0], &[]);
         }
         contagion_event(CONT_DAMAGE, rts(u).mUnitID as i64, hit.damage as i64);
         let mode = functor(fu).mMode as i64;
-        h(O::UnTakeHit, u, &[pa(caster(c)), hit.damage as i64, cal(c).mPlayerNumber as i64, mode]);
+        crate::gamecpp::gameops_direct::un_take_hit(
+            u,
+            &[pa(caster(c)), hit.damage as i64, cal(c).mPlayerNumber as i64, mode],
+            &[],
+        );
     }
     if kind == cc::EE_CALAMITY_FUNCTOR_PLAGUE && cx != 0 {
-        h(O::CxSetIsDeletable, cx, &[0]);
+        crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[0], &[]);
     }
 }
 
@@ -1649,7 +1676,7 @@ fn target_view(host: &CastHost) -> u32 {
     let cx = complex(t);
     let tp = unit_player(t);
     let mut flags = 0;
-    if hp(O::UnTileNode, t, &[]) != 0 {
+    if crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0 {
         flags |= k::EE_CALAMITY_TARGET_ON_MAP;
     }
     if t == unit {
@@ -1662,7 +1689,7 @@ fn target_view(host: &CastHost) -> u32 {
         flags |= k::EE_CALAMITY_TARGET_ENEMY;
     }
     let unit_type = ucf(unit_class(t)).mUnitType as i64;
-    if h(O::UnitSetContains, 0, &[unit_type, klass(host.class).mUnitSet as i64]) != 0 {
+    if crate::gamecpp::gameops_direct::unit_set_contains(0, &[unit_type, klass(host.class).mUnitSet as i64], &[]) != 0 {
         flags |= k::EE_CALAMITY_TARGET_IN_SET;
     }
     if h(O::UnIsFoundation, t, &[]) != 0 {
@@ -1701,21 +1728,27 @@ unsafe extern "C" fn cast_call(
     match c.op {
         // the handles the world views read through (calamity_views.rs: the caster's hit points and power, the tiles)
         C::CasterHandle => r.key = unit as u64,
-        C::WorldHandle => r.key = hp(O::WorldAddr, 0, &[]) as u64,
+        C::WorldHandle => r.key = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as u64,
         C::CasterPlayerIndex => {
-            let world = hp(O::WorldAddr, 0, &[]);
+            let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
             r.value = crate::gamecpp::world::ee_gamecpp_world_player_index(
                 world as *mut c_void,
                 unit_player(unit) as *mut c_void,
             ) as i32;
         }
         C::TileVisible => {
-            r.ok = h(O::FxTileVisibleTo, hp(O::MapTile, 0, &[x as i64, y as i64]), &[pa(unit_player(unit))]) != 0
+            r.ok = h(
+                O::FxTileVisibleTo,
+                crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize,
+                &[pa(unit_player(unit))],
+            ) != 0
         }
-        C::AreaEffect => r.ok = h(O::AeHas2, 0, &[3, x as i64, y as i64, c.value as i64]) != 0,
+        C::AreaEffect => {
+            r.ok = crate::gamecpp::gameops_direct::ae_has2(0, &[3, x as i64, y as i64, c.value as i64], &[]) != 0
+        }
         C::TargetLookup => {
             let id: c_ulong = if host.target_unit != 0 { rts(host.target_unit).mUnitID } else { !0 };
-            host.target = hp(O::WorldUnit, 0, &[id as i64]);
+            host.target = crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as usize;
             r.ok = host.target != 0;
         }
         C::ValidLocation => {
@@ -1734,14 +1767,23 @@ unsafe extern "C" fn cast_call(
             )
         }
         C::TargetView => r.flags = target_view(host),
-        C::AreaOnMap => r.ok = h(O::MapAreaOnMap, 0, &[x as i64, y as i64, c.value as u32 as i64]) != 0,
-        C::ValidTile => r.ok = h(O::MeshValidTile, 0, &[x as i64, y as i64]) != 0,
-        C::SpaceMap => r.ok = h(O::MeshIsSpaceMap, 0, &[]) != 0,
-        C::CasterContinent => r.value = h(O::ContinentOfUnit, unit, &[]) as i32,
-        C::TileContinent => r.value = h(O::ContinentOfTile, 0, &[x as i64, y as i64]) as i32,
-        C::TileBlocked => r.ok = h(O::WorldTileBlocked, 0, &[x as i64, y as i64]) != 0,
+        C::AreaOnMap => {
+            r.ok = crate::gamecpp::gameops_direct::map_area_on_map(0, &[x as i64, y as i64, c.value as u32 as i64], &[])
+                != 0
+        }
+        C::ValidTile => r.ok = crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0,
+        C::SpaceMap => r.ok = crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0,
+        C::CasterContinent => r.value = crate::gamecpp::gameops_direct::continent_of_unit(unit, &[], &[]) as i32,
+        C::TileContinent => {
+            r.value = crate::gamecpp::gameops_direct::continent_of_tile(0, &[x as i64, y as i64], &[]) as i32
+        }
+        C::TileBlocked => r.ok = crate::gamecpp::gameops_direct::world_tile_blocked(0, &[x as i64, y as i64], &[]) != 0,
         C::InnerSphere => {
-            r.x = hd(O::UcInnerSphere, crate::tech_tree::objects::class_at(host.unit_class_index as i64), &[], &[])
+            r.x = crate::gamecpp::gameops_direct::uc_inner_sphere_f(
+                crate::tech_tree::objects::class_at(host.unit_class_index as i64),
+                &[],
+                &[],
+            ) as f32
         }
         C::UnitsNear => {
             let at = [c.x, c.y, c.z];
@@ -1757,10 +1799,12 @@ unsafe extern "C" fn cast_call(
         C::TileSize => {
             r.value = ucf(crate::tech_tree::objects::class_at(host.unit_class_index as i64)).mTileSize as i32
         }
-        C::EdgeTile => r.ok = h(O::MapIsEdgeTile, 0, &[c.index as i64, c.index2 as i64]) != 0,
+        C::EdgeTile => {
+            r.ok = crate::gamecpp::gameops_direct::map_is_edge_tile(0, &[c.index as i64, c.index2 as i64], &[]) != 0
+        }
         C::TileUnblocked => {
             let player = if unit != 0 { unit_player(unit) } else { crate::gamecpp::records::g_player(0) };
-            let tile = hp(O::MapTile, 0, &[x as i64, y as i64]);
+            let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
             r.ok = ee_sim::units::uu_ffi::ee_units_uu_is_tile_unblocked(
                 player as u64,
                 host.unit_class_index as i32,
@@ -1768,9 +1812,9 @@ unsafe extern "C" fn cast_call(
             ) != 0;
         }
         C::CasterIsRadioMan => r.ok = ucf(unit_class(unit)).mUnitType == UNIT_TYPE_RADIO_MAN,
-        C::TileFree => r.ok = h(O::TileFree, 0, &[x as i64, y as i64]) != 0,
+        C::TileFree => r.ok = crate::gamecpp::gameops_direct::tile_free(0, &[x as i64, y as i64], &[]) != 0,
         _ => {
-            h(O::Verify, 0, &[0, 1]);
+            crate::gamecpp::gameops_direct::verify(0, &[0, 1], &[]);
         }
     }
     // SAFETY: the caller's reply

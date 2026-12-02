@@ -35,7 +35,6 @@ public:
     {
         ee_won_front_call(EeWonFrontCall::RoomsConstruct, this, (intptr_t)inFont);
     }
-    ~EEUICWonNetRoomsBox() { ee_won_front_call(EeWonFrontCall::RoomsDestruct, this, 0); }
     // CopyData (+0x14 0x25d023: the base's, then mCopiedText = *mText) and DrawTextA (+0x1c 0x25d045: four columns per
     // visible line: name, description, number of games and number of players) are its kind's, EeUiListKind::WonRooms
     // sizeof 0x13c (its `new`); the ctor 0x25cead news both texts (GEText(font), 0x50 bytes each; the second one's

@@ -29,16 +29,12 @@ inline GUIString EELobbyStr(intptr_t inData)
 // vtable 0x84c440) (provisional name). R6 WONLobby round 7: a shell over ee_won's eexfer.rs object (the path, the host file's name,
 // local and host file's size and checksum, the listening and clients' sockets, the progress time, every method and
 // completion callback); the host is EELobbyGameHost.cpp. The shell keeps what the lobby game hands it as C++ objects.
-class AsyncSocket;
-class QueueSocket;
-class AsyncOp;
 class EELobbyFileTransfer : public RefCount {
 public:
     EELobbyFileTransfer();
     virtual ~EELobbyFileTransfer();
 
-    EeWonEeXfer* mRust;
-    IPAddr mHost;                           // +0x3c (SetHost: fetch it from the host)
+    EeWonEeXfer* mRust; // (its host's address, +0x3c, is the Rust object's since R6 WON round 53)
 };
 
 // the lobby's game (EELobbyGame, 0x180 bytes; EELobbyGame.cpp 0x29222b..): LobbyGame holding the Rust game
@@ -52,35 +48,9 @@ LobbyGame* EELobbyNewGame();
 // a player's colour button (EELobbyColorButton.cpp; 0x4c bytes; vtable 0x84c074): a click opens the colour
 // chooser popup, 4 x 4 swatches of the colours no other player uses (0x48 bytes; vtable 0x84c140) (provisional names).
 // R6 WONLobby round 6: Rust objects (ee_won eecolor.rs: the colour, the held chooser, the hover, the choice, the taken
-// colours, the sixteen player colours, every method); the virtuals forward (WONLobby/EELobbyGlueHost.cpp)
-class EELobbyColorButton : public Button {
-public:
-    EELobbyColorButton();                   // 0x290578 (0x4c bytes)
-    virtual ~EELobbyColorButton();
-    bool SetColor(int inColor);             // 0x2905e8 (0..15)
-    int GetColor();                         // mColor (+0x44)
-    void Paint(Graphics& inGraphics);                  // +0x18 0x29060b
-    bool HandleActivate();          // +0xac 0x290669 (opens or closes the chooser)
-    void HandleComponentEvent(ComponentEvent* inEvent);    // +0x7c 0x290751
-
-    EeWonEeColor* mRust;
-    EE_WON_COMP_HOOKS(EELobbyColorButton, EE_WCH_Paint EE_WCH_HandleComponentEvent EE_WCH_HandleActivate)
-};
-
-class EELobbyColorChooser : public Component {
-public:
-    EELobbyColorChooser();
-    virtual ~EELobbyColorChooser();
-    void GetDesiredSize(int& outWidth, int& outHeight);   // 0x2908af (120 x 120)
-    void Paint(Graphics& inGraphics);
-    void MouseExit();
-    void MouseDown(int inA, int inB, int inC);
-    void MouseMove(int inX, int inY);
-    void AddedToParent();
-
-    EeWonEeColor* mRust;
-    EE_WON_COMP_HOOKS(EELobbyColorChooser, EE_WCH_GetDesiredSize EE_WCH_Paint EE_WCH_MouseExit EE_WCH_MouseDown EE_WCH_MouseMove EE_WCH_AddedToParent)
-};
+// colours, the sixteen player colours, every method). Since R6 WON round 52 both are Rust-made (a Button and a
+// Component with the object and its layer: eecolor.rs ee_won_eecolor_make; the C++ classes gone); the host is
+// WONLobby/EELobbyGlueHost.cpp's ColorHost.
 
 // R6 WON lobby and network round 37: the EE dialogs and controls are plain shells of their Rust kinds (the factories
 // in EELobbyGlueHost.cpp):
@@ -109,8 +79,6 @@ class EEGameOptions;
 class EEGameOptionsPlayer;
 class EEPSaveGameHeader;
 class UWideString;
-WONAPI::GUIString EELobbyToGUIString(const UWideString& inText);
-const WONAPI::GUIString& EELobbyFn2988E9();                 // 0x2988e9 (a function-local static GUIString)
 // the 0x296aaa unit
 
 // WONAPI lobby functions the init calls (provisional names)

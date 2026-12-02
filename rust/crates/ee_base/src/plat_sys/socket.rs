@@ -1,5 +1,9 @@
 //! PlatSocket (`include/platform/PlatSocket.h`): IPv4 sockets, the subset of Winsock the TCP protocol plug-in and the
-//! WON library use, with errors in Winsock's numbering on every system.
+//! WON library use, with errors in Winsock's numbering on every system. The calls that are the same everywhere
+//! (options, names, addresses, adapters) are `socket_shared.rs`, on crates; `imp` re-exports them.
+
+#[path = "socket_shared.rs"]
+mod shared;
 
 #[cfg(unix)]
 #[path = "socket_posix.rs"]
@@ -355,6 +359,119 @@ mod tests {
             (9999, PLAT_SOCK_OTHER),
         ] {
             assert_eq!(winsock_error(errno), wsa, "errno {errno}");
+        }
+    }
+
+    /// The ErrorKind mapping (`winsock_of`) gives the old errno table's number for every errno (the table as it was
+    /// before the platform layer moved to `io::ErrorKind`, plan item C1).
+    #[cfg(unix)]
+    #[test]
+    fn error_kinds_give_the_old_errno_tables_numbers() {
+        use super::imp::winsock_error;
+        #[rustfmt::skip]
+        const ERRNO_TABLE: &[(i32, u32)] = &[
+            (libc::EINTR, PLAT_SOCK_EINTR),
+            (libc::EBADF, PLAT_SOCK_EBADF),
+            (libc::EACCES, PLAT_SOCK_EACCES),
+            (libc::EPERM, PLAT_SOCK_EACCES),
+            (libc::EFAULT, PLAT_SOCK_EFAULT),
+            (libc::EINVAL, PLAT_SOCK_EINVAL),
+            (libc::EMFILE, PLAT_SOCK_EMFILE),
+            (libc::ENFILE, PLAT_SOCK_EMFILE),
+            (libc::EWOULDBLOCK, PLAT_SOCK_EWOULDBLOCK),
+            (libc::EINPROGRESS, PLAT_SOCK_EWOULDBLOCK), // a non-blocking connect: Winsock says WSAEWOULDBLOCK
+            (libc::EALREADY, PLAT_SOCK_EALREADY),
+            (libc::ENOTSOCK, PLAT_SOCK_ENOTSOCK),
+            (libc::EMSGSIZE, PLAT_SOCK_EMSGSIZE),
+            (libc::EOPNOTSUPP, PLAT_SOCK_EOPNOTSUPP),
+            (libc::EADDRINUSE, PLAT_SOCK_EADDRINUSE),
+            (libc::EADDRNOTAVAIL, PLAT_SOCK_EADDRNOTAVAIL),
+            (libc::ENETDOWN, PLAT_SOCK_ENETDOWN),
+            (libc::ENETUNREACH, PLAT_SOCK_ENETUNREACH),
+            (libc::ECONNABORTED, PLAT_SOCK_ECONNABORTED),
+            (libc::ECONNRESET, PLAT_SOCK_ECONNRESET),
+            (libc::EPIPE, PLAT_SOCK_ECONNRESET),
+            (libc::ENOBUFS, PLAT_SOCK_ENOBUFS),
+            (libc::ENOMEM, PLAT_SOCK_ENOBUFS),
+            (libc::EISCONN, PLAT_SOCK_EISCONN),
+            (libc::ENOTCONN, PLAT_SOCK_ENOTCONN),
+            (libc::ETIMEDOUT, PLAT_SOCK_ETIMEDOUT),
+            (libc::ECONNREFUSED, PLAT_SOCK_ECONNREFUSED),
+            (libc::EHOSTUNREACH, PLAT_SOCK_EHOSTUNREACH),
+            (libc::EDESTADDRREQ, PLAT_SOCK_EDESTADDRREQ),
+            (libc::EPROTOTYPE, PLAT_SOCK_EPROTOTYPE),
+            (libc::ENOPROTOOPT, PLAT_SOCK_ENOPROTOOPT),
+            (libc::EPROTONOSUPPORT, PLAT_SOCK_EPROTONOSUPPORT),
+            (libc::ESOCKTNOSUPPORT, PLAT_SOCK_ESOCKTNOSUPPORT),
+            (libc::EPFNOSUPPORT, PLAT_SOCK_EPFNOSUPPORT),
+            (libc::EAFNOSUPPORT, PLAT_SOCK_EAFNOSUPPORT),
+            (libc::ENETRESET, PLAT_SOCK_ENETRESET),
+            (libc::ESHUTDOWN, PLAT_SOCK_ESHUTDOWN),
+            (libc::ETOOMANYREFS, PLAT_SOCK_ETOOMANYREFS),
+            (libc::ELOOP, PLAT_SOCK_ELOOP),
+            (libc::ENAMETOOLONG, PLAT_SOCK_ENAMETOOLONG),
+            (libc::EHOSTDOWN, PLAT_SOCK_EHOSTDOWN),
+            (libc::ENOTEMPTY, PLAT_SOCK_ENOTEMPTY),
+            (libc::EUSERS, PLAT_SOCK_EUSERS),
+            (libc::EDQUOT, PLAT_SOCK_EDQUOT),
+            (libc::ESTALE, PLAT_SOCK_ESTALE),
+            (libc::EREMOTE, PLAT_SOCK_EREMOTE),
+        ];
+        for errno in 0..256 {
+            let old = ERRNO_TABLE.iter().find(|(e, _)| *e == errno).map_or(PLAT_SOCK_OTHER, |(_, w)| *w);
+            assert_eq!(winsock_error(errno), old, "errno {errno}");
+        }
+    }
+
+    #[test]
+    fn ipv4_text_is_std_s_dotted_form() {
+        assert_eq!(parse_ipv4(b" 10.0.0.1	"), 0x0A00_0001u32.to_be()); // surrounding blanks
+        assert_eq!(parse_ipv4(b"0.0.0.0"), 0);
+        for bad in [&b"127.1"[..], b"0x7f.0.0.1", b"256.1.1.1", b"1.2.3.4.5", b"1.2.3", b"", b"1.2.3.4:80"] {
+            assert_eq!(parse_ipv4(bad), PLAT_INADDR_NONE, "{}", String::from_utf8_lossy(bad));
+        }
+    }
+
+    #[test]
+    fn options_on_no_socket_fail_as_enotsock() {
+        let _serial = startup();
+        unsafe {
+            assert_eq!(PlatSocketSetBroadcast(PLAT_SOCKET_INVALID, 1), 0);
+            assert_eq!(PlatSocketLastError(), PLAT_SOCK_ENOTSOCK);
+            assert_eq!(PlatSocketSetLinger(PLAT_SOCKET_INVALID, 1, 2), 0);
+            assert_eq!(PlatSocketGetError(PLAT_SOCKET_INVALID), PLAT_SOCK_ENOTSOCK);
+        }
+    }
+
+    #[test]
+    fn host_name_must_fit_and_lookups_give_names() {
+        let _serial = startup();
+        unsafe {
+            let mut name = [0xAAu8; 256];
+            assert_eq!(PlatSocketGetHostName(name.as_mut_ptr().cast(), 256), 1);
+            let length = name.iter().position(|&b| b == 0).unwrap();
+            assert!(length > 0);
+            assert_eq!(PlatSocketGetHostName(name.as_mut_ptr().cast(), length as u32), 0); // no room for the NUL
+            assert_eq!(PlatSocketLastError(), PLAT_SOCK_EFAULT);
+            // the loopback address has a name everywhere (localhost, or the machine's own on Windows), cut to the
+            // buffer
+            let mut short = [0xAAu8; 4];
+            assert_eq!(PlatSocketReverseLookup(0x7F00_0001u32.to_be(), short.as_mut_ptr().cast(), 4), 1);
+            assert_eq!(short[3], 0);
+            assert_eq!(PlatSocketReverseLookup(0x7F00_0001u32.to_be(), short.as_mut_ptr().cast(), 0), 0);
+            assert_eq!(PlatSocketResolveIPv4(c("no-such-host.invalid").as_ptr(), [0u32; 4].as_mut_ptr(), 4), 0);
+            assert_eq!(PlatSocketLastError(), PLAT_SOCK_HOST_NOT_FOUND);
+            assert_eq!(PlatSocketResolveIPv4(c("").as_ptr(), [0u32; 4].as_mut_ptr(), 4), 0);
+            // not this machine
+        }
+    }
+
+    /// The adapters with an IPv4 address: no loopback, each with an address.
+    #[test]
+    fn adapters_are_not_loopback() {
+        for (description, address, _) in adapters().unwrap() {
+            assert!(!description.is_empty());
+            assert!(!address.is_loopback(), "{description}");
         }
     }
 

@@ -109,9 +109,9 @@ ee_base::cpp_shims! {
     fn object_pass(object: usize, which: u32) = rust::object_pass;
     fn raster_restore_all(rasterizer: usize, screen: c_ulong) -> c_long = ee_rtsgcpp_raster_restore_all;
     fn sim_mode() -> bool = ee_rtsgcpp_sim_mode;
-    fn lobby_shown() -> bool = ee_rtsgcpp_lobby_shown;
-    fn lobby_lock() = ee_rtsgcpp_lobby_lock;
-    fn lobby_unlock() = ee_rtsgcpp_lobby_unlock;
+    fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
+    fn lobby_lock() = crate::won_glue::entry::lobby_lock;
+    fn lobby_unlock() = crate::won_glue::entry::lobby_unlock;
     fn mouse_input_enter() = ee_rtsgcpp_mouse_input_enter;
     fn mouse_input_leave() = ee_rtsgcpp_mouse_input_leave;
     fn mouse_refresh_xy() = ee_rtsgcpp_mouse_refresh_xy;
@@ -148,10 +148,10 @@ ee_base::cpp_shims! {
     fn surf_dereference(surface: usize) = ee_rtsgcpp_surf_dereference;
     fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long = ee_rtsgcpp_surf_copy;
     fn pack_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) = ee_ge_pack_bgrx_row;
-    fn lobby_surface_size(width: ShimOut<c_int>, height: ShimOut<c_int>) = ee_rtsgcpp_lobby_surface_size;
-    fn lobby_set_presentation(scale: f32, left: f32, top: f32, width: f32, height: f32) = ee_rtsgcpp_lobby_set_presentation;
-    fn lobby_lock_frame(frame: *mut EeRtsLobbyFrame) -> bool = ee_rtsgcpp_lobby_lock_frame;
-    fn lobby_unlock_frame() = ee_rtsgcpp_lobby_unlock_frame;
+    fn lobby_surface_size(width: ShimOut<c_int>, height: ShimOut<c_int>) = crate::won_glue::entry::lobby_surface_size;
+    fn lobby_set_presentation(scale: f32, left: f32, top: f32, width: f32, height: f32) = crate::won_glue::entry::lobby_set_presentation;
+    fn lobby_lock_frame(frame: *mut EeRtsLobbyFrame) -> bool = crate::won_glue::entry::lobby_lock_frame;
+    fn lobby_unlock_frame() = crate::won_glue::entry::lobby_unlock_frame;
     fn mouse_begin_frame(mouse: usize) = ee_rtsgcpp_mouse_begin_frame;
     fn mouse_save_under(mouse: usize, surface: usize) = ee_rtsgcpp_mouse_save_under;
     fn mouse_draw(mouse: usize, surface: usize) = ee_rtsgcpp_mouse_draw;

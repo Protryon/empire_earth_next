@@ -1,11 +1,13 @@
-//! The text forms' grammar (tools/eedata textio.py, scalars.py; the C++ `EEDataText.cpp` before it): the strict YAML
-//! subset, CSV and the scalars, all over raw bytes. Every rule and message is the C++ compiler's, checked byte for
-//! byte by `eedata.py cppgate` and pinned by this module's tests.
+//! The text forms (tools/eedata textio.py, scalars.py; the C++ `EEDataText.cpp` before it): YAML through
+//! `ee_base::yaml` (serde-saphyr) and CSV through the `csv` crate (docs/MODERNIZATION_PLAN.md A5, A6), each into
+//! nodes whose scalars keep their text as written, and the scalars' rules over raw bytes (the C++ compiler's, checked
+//! by `eedata.py cppgate`). A text's errors name its line; their wording is the crates'.
 
 use crate::msg;
 use crate::msg::Part;
 use crate::node::{Bytes, Kind, Node};
 use crate::spec::Type;
+use ee_base::yaml::{self, Tree};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -26,12 +28,6 @@ pub type Res<T> = Result<T, Failure>;
 #[macro_export]
 macro_rules! fail {
     ($($part:expr),+ $(,)?) => { return Err($crate::text::Failure::new($crate::msg!($($part),+))) };
-}
-
-/// `strchr(set, c)` for a NUL-terminated `set`: a NUL byte matches the terminator (`s[i-1]` of a text with embedded
-/// NUL behaves as the C++ does).
-fn strchr_set(set: &[u8], c: u8) -> bool {
-    c == 0 || set.contains(&c)
 }
 
 // -------------------------------------------------------------------------------------------- helpers
@@ -65,490 +61,40 @@ fn find(s: &[u8], b: u8) -> Option<usize> {
     s.iter().position(|&x| x == b)
 }
 
-// ------------------------------------------------------------------------------------------- YAML subset
+// -------------------------------------------------------------------------------------------------- YAML
 
-/// A line of a YAML text: its content is `src[start..end]` (no copy).
-struct Line {
-    indent: i64,
-    start: usize,
-    end: usize,
-    number: i64,
-}
-
-fn strip_comment(s: &[u8]) -> &[u8] {
-    if s.first() == Some(&b'#') {
-        return &[];
-    }
-    let mut q = 0u8;
-    let mut i = 0;
-    while i < s.len() {
-        let c = s[i];
-        if q == b'"' {
-            if c == b'\\' {
-                i += 1;
-            } else if c == b'"' {
-                q = 0;
-            }
-        } else if q == b'\'' {
-            if c == b'\'' {
-                q = 0;
-            }
-        } else if (c == b'"' || c == b'\'') && (i == 0 || strchr_set(b" [,:-", s[i - 1])) {
-            q = c;
-        } else if c == b'#' && i > 0 && (s[i - 1] == b' ' || s[i - 1] == b'\t') {
-            return &s[..i];
-        }
-        i += 1;
-    }
-    s
-}
-
-const BOM: &[u8] = b"\xEF\xBB\xBF";
-
-fn split_lines(text: &[u8]) -> Res<Vec<Line>> {
-    let mut out: Vec<Line> = Vec::with_capacity(text.iter().filter(|&&c| c == b'\n').count() + 1);
-    let mut p = if text.starts_with(BOM) { 3 } else { 0 };
-    let mut no = 0i64;
-    while p <= text.len() {
-        let e = find(&text[p..], b'\n').map_or(text.len(), |x| x + p);
-        let mut raw = &text[p..e];
-        let line_start = p;
-        p = e + 1;
-        no += 1;
-        if raw.last() == Some(&b'\r') {
-            raw = &raw[..raw.len() - 1];
-        }
-        let Some(ind) = raw.iter().position(|&x| x != b' ') else { continue };
-        if raw[ind] == b'\t' {
-            fail!("line ", no, ": tab in indentation");
-        }
-        let content = rtrim(strip_comment(&raw[ind..]), b" \t");
-        if content.is_empty() {
-            continue;
-        }
-        if content == b"---" && out.is_empty() {
-            continue;
-        }
-        if content == b"---" || content == b"..." {
-            fail!("line ", no, ": only one document per file");
-        }
-        let start = line_start + ind;
-        out.push(Line { indent: ind as i64, start, end: start + content.len(), number: no });
-        if e == text.len() {
-            break;
-        }
-    }
-    Ok(out)
-}
-
-fn append_utf8(out: &mut Vec<u8>, cp: u32) {
-    if cp < 0x80 {
-        out.push(cp as u8);
-    } else if cp < 0x800 {
-        out.push((0xc0 | (cp >> 6)) as u8);
-        out.push((0x80 | (cp & 0x3f)) as u8);
-    } else if cp < 0x10000 {
-        out.push((0xe0 | (cp >> 12)) as u8);
-        out.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
-        out.push((0x80 | (cp & 0x3f)) as u8);
-    } else {
-        out.push((0xf0 | (cp >> 18)) as u8);
-        out.push((0x80 | ((cp >> 12) & 0x3f)) as u8);
-        out.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
-        out.push((0x80 | (cp & 0x3f)) as u8);
+/// A scalar's or key's text: a slice of `src` when it is the source's bytes (no copy).
+fn bytes(src: &Rc<[u8]>, s: yaml::Scalar) -> Bytes {
+    match s.text {
+        None => Bytes::slice(src, s.source.start, s.source.end),
+        Some(t) => Bytes::from(t.into_bytes()),
     }
 }
 
-fn hex_digit(c: u8) -> i32 {
-    match c {
-        b'0'..=b'9' => (c - b'0') as i32,
-        b'a'..=b'f' => (c - b'a' + 10) as i32,
-        b'A'..=b'F' => (c - b'A' + 10) as i32,
-        _ => -1,
-    }
-}
-
-/// s[*i] is a quote -> the text: a slice of `s` when it has no escape (nothing to copy), else the unescaped bytes
-/// (`parse_quoted`, which also gives every error); *i is left after the closing quote.
-/// The unescaped text goes to `scratch` (a buffer reused for every quoted scalar), and the result is None.
-fn quoted<'s>(s: &'s [u8], i: &mut usize, no: i64, scratch: &mut Vec<u8>) -> Res<Option<&'s [u8]>> {
-    let q = s[*i];
-    let start = *i + 1;
-    let mut j = start;
-    while j < s.len() {
-        let c = s[j];
-        if c == q {
-            if q == b'\'' && j + 1 < s.len() && s[j + 1] == b'\'' {
-                break; // a doubled quote: unescape
+/// A read value -> its node; a scalar whose text is its source is a slice of `src` (no copy).
+fn to_node(src: &Rc<[u8]>, item: yaml::Item) -> Node {
+    let line = item.line as i64;
+    match item.value {
+        Tree::Scalar(s) => {
+            let quoted = s.quoted;
+            Node::scalar(bytes(src, s), quoted, line)
+        }
+        Tree::Map(entries) => {
+            let mut out = Node::collection(Kind::Map, line);
+            out.keys.reserve_exact(entries.len());
+            out.items.reserve_exact(entries.len());
+            for (k, v) in entries {
+                out.keys.push(bytes(src, k));
+                out.items.push(to_node(src, v));
             }
-            *i = j + 1;
-            return Ok(Some(&s[start..j]));
+            out
         }
-        if q == b'"' && c == b'\\' {
-            break; // an escape
-        }
-        j += 1;
-    }
-    parse_quoted(s, i, no, scratch).map(|()| None)
-}
-
-/// s[*i] is a quote -> the text in `out` (cleared first); *i is left after the closing quote.
-fn parse_quoted(s: &[u8], i: &mut usize, no: i64, out: &mut Vec<u8>) -> Res<()> {
-    let q = s[*i];
-    *i += 1;
-    out.clear();
-    loop {
-        if *i >= s.len() {
-            fail!("line ", no, ": unterminated string");
-        }
-        let c = s[*i];
-        if q == b'\'' {
-            if c == b'\'' {
-                if *i + 1 < s.len() && s[*i + 1] == b'\'' {
-                    out.push(b'\'');
-                    *i += 2;
-                    continue;
-                }
-                *i += 1;
-                return Ok(());
-            }
-            out.push(c);
-            *i += 1;
-            continue;
-        }
-        if c == b'"' {
-            *i += 1;
-            return Ok(());
-        }
-        if c == b'\\' {
-            let e = if *i + 1 < s.len() { s[*i + 1] } else { 0 };
-            const SIMPLE: &[u8] = b"\\\"/0abtnvfre ";
-            const VALUE: &[u8] = b"\\\"/\0\x07\x08\t\n\x0b\x0c\r\x1b ";
-            if e != 0 && SIMPLE.contains(&e) {
-                let k = SIMPLE.iter().position(|&x| x == e).unwrap();
-                out.push(VALUE[k]);
-                *i += 2;
-            } else if e == b'x' || e == b'u' || e == b'U' {
-                let n: usize = if e == b'x' {
-                    2
-                } else if e == b'u' {
-                    4
-                } else {
-                    8
-                };
-                if *i + 2 + n > s.len() {
-                    fail!("line ", no, ": bad \\", e, " escape");
-                }
-                let mut cp: u64 = 0;
-                for k in 0..n {
-                    let d = hex_digit(s[*i + 2 + k]);
-                    if d < 0 {
-                        fail!("line ", no, ": bad \\", e, " escape");
-                    }
-                    cp = cp * 16 + d as u64;
-                }
-                if cp > 0x10ffff {
-                    fail!("line ", no, ": escape out of range");
-                }
-                append_utf8(out, cp as u32);
-                *i += 2 + n;
-            } else {
-                fail!("line ", no, ": unknown escape \\", e);
-            }
-            continue;
-        }
-        out.push(c);
-        *i += 1;
-    }
-}
-
-fn truncated(t: &[u8], n: usize) -> &[u8] {
-    &t[..t.len().min(n)]
-}
-
-fn check_plain(t: &[u8], no: i64) -> Res<()> {
-    if t.is_empty() {
-        return Ok(());
-    }
-    if strchr_set(b"&*!|>%@`{}", t[0]) {
-        fail!(
-            "line ",
-            no,
-            ": ",
-            truncated(t, 20),
-            ": anchors, aliases, tags, block scalars and flow mappings are not allowed"
-        );
-    }
-    if t.windows(2).any(|w| w == b": ") || t.last() == Some(&b':') {
-        fail!("line ", no, ": ", truncated(t, 30), ": a mapping inside a value (quote the string)");
-    }
-    Ok(())
-}
-
-/// The parser's state: the source (scalars and keys are slices of it) and the stacks the collections are built on
-/// (a collection's keys and items are moved off them into vectors of their exact size: one allocation each).
-struct Yaml<'a> {
-    src: &'a Rc<[u8]>,
-    lines: &'a [Line],
-    keys: Vec<Bytes>,
-    items: Vec<Node>,
-    scratch: Vec<u8>, // an unescaped quoted scalar
-}
-
-impl<'a> Yaml<'a> {
-    fn content(&self, k: usize) -> &'a [u8] {
-        let l = &self.lines[k];
-        &self.src[l.start..l.end]
-    }
-
-    /// A slice of the source, or (None) the unescaped text in `scratch`, copied once.
-    fn bytes(&self, part: Option<&[u8]>) -> Bytes {
-        match part {
-            Some(b) => Bytes::within(self.src, b),
-            None => Bytes::copy_of(&self.scratch),
+        Tree::List(items) => {
+            let mut out = Node::collection(Kind::List, line);
+            out.items = items.into_iter().map(|v| to_node(src, v)).collect();
+            out
         }
     }
-
-    fn take_items(&mut self, mark: usize) -> Vec<Node> {
-        self.items.drain(mark..).collect()
-    }
-
-    fn parse_flow(&mut self, s: &'a [u8], i: &mut usize, no: i64) -> Res<Node> {
-        let mut out = Node::collection(Kind::List, no);
-        let mark = self.items.len();
-        let r = self.flow_items(s, i, no, mark);
-        let items = self.take_items(mark);
-        r?;
-        out.items = items;
-        Ok(out)
-    }
-
-    fn flow_items(&mut self, s: &'a [u8], i: &mut usize, no: i64, mark: usize) -> Res<()> {
-        *i += 1;
-        let mut expect_item = true;
-        loop {
-            while *i < s.len() && s[*i] == b' ' {
-                *i += 1;
-            }
-            if *i >= s.len() {
-                fail!("line ", no, ": unterminated [ (flow sequences must close on their line)");
-            }
-            let c = s[*i];
-            if c == b']' {
-                if expect_item && self.items.len() > mark {
-                    fail!("line ", no, ": trailing comma in a flow sequence");
-                }
-                *i += 1;
-                return Ok(());
-            }
-            if !expect_item {
-                if c != b',' {
-                    fail!("line ", no, ": expected , or ] in a flow sequence");
-                }
-                *i += 1;
-                expect_item = true;
-                continue;
-            }
-            if c == b'[' {
-                let n = self.parse_flow(s, i, no)?;
-                self.items.push(n);
-            } else if c == b'"' || c == b'\'' {
-                let t = quoted(s, i, no, &mut self.scratch)?;
-                let t = self.bytes(t);
-                self.items.push(Node::scalar(t, true, no));
-            } else {
-                let mut j = *i;
-                while j < s.len() && s[j] != b',' && s[j] != b']' {
-                    j += 1;
-                }
-                let t = trim(&s[*i..j]);
-                if t.is_empty() {
-                    fail!("line ", no, ": empty item in a flow sequence");
-                }
-                if t[0] == b'{' || t[0] == b'[' {
-                    fail!("line ", no, ": flow mappings are not allowed");
-                }
-                check_plain(t, no)?;
-                let t = Bytes::within(self.src, t);
-                self.items.push(Node::scalar(t, false, no));
-                *i = j;
-            }
-            expect_item = false;
-        }
-    }
-
-    fn parse_value(&mut self, s: &'a [u8], no: i64) -> Res<Node> {
-        if s == b"{}" {
-            return Ok(Node::collection(Kind::Map, no));
-        }
-        let mut i = 0;
-        if s[0] == b'[' {
-            let v = self.parse_flow(s, &mut i, no)?;
-            if !trim(&s[i..]).is_empty() {
-                fail!("line ", no, ": text after ]");
-            }
-            return Ok(v);
-        }
-        if s[0] == b'"' || s[0] == b'\'' {
-            let t = quoted(s, &mut i, no, &mut self.scratch)?;
-            if !trim(&s[i..]).is_empty() {
-                fail!("line ", no, ": text after the closing quote");
-            }
-            return Ok(Node::scalar(self.bytes(t), true, no));
-        }
-        check_plain(s, no)?;
-        Ok(Node::scalar(Bytes::within(self.src, s), false, no))
-    }
-
-    fn block(&mut self, i: &mut usize, indent: i64) -> Res<Node> {
-        if is_seq(self.content(*i)) {
-            return self.seq(i, indent);
-        }
-        self.map(i, indent, None)
-    }
-
-    fn map(&mut self, i: &mut usize, indent: i64, first: Option<&'a [u8]>) -> Res<Node> {
-        let mut out = Node::collection(Kind::Map, self.lines.get(*i).map_or(0, |l| l.number));
-        let (kmark, imark) = (self.keys.len(), self.items.len());
-        let r = self.map_entries(i, indent, first, kmark);
-        out.keys = self.keys.drain(kmark..).collect();
-        out.items = self.take_items(imark);
-        r?;
-        Ok(out)
-    }
-
-    fn map_entries(&mut self, i: &mut usize, indent: i64, first: Option<&'a [u8]>, kmark: usize) -> Res<()> {
-        let mut first = first;
-        while *i < self.lines.len() {
-            let ln = &self.lines[*i];
-            let ind = if first.is_some() { indent } else { ln.indent };
-            let content: &'a [u8] = first.unwrap_or(self.content(*i));
-            let no = ln.number;
-            if first.is_none() && ind < indent {
-                break;
-            }
-            if ind != indent {
-                fail!("line ", no, ": unexpected indentation");
-            }
-            if first.is_none() && is_seq(content) {
-                break;
-            }
-            first = None;
-            let Some((k, rest)) = split_key(content, no, &mut self.scratch)? else {
-                fail!("line ", no, ": expected \"key: value\"");
-            };
-            let key: &[u8] = k.unwrap_or(&self.scratch);
-            if self.keys[kmark..].iter().any(|x| *x == key) {
-                fail!("line ", no, ": duplicate key '", key, "'");
-            }
-            *i += 1;
-            let k = self.bytes(k);
-            self.keys.push(k);
-            if !rest.is_empty() {
-                let v = self.parse_value(rest, no)?;
-                self.items.push(v);
-            } else if *i < self.lines.len()
-                && (self.lines[*i].indent > indent || (self.lines[*i].indent == indent && is_seq(self.content(*i))))
-            {
-                let sub = self.lines[*i].indent;
-                let v = self.block(i, sub)?;
-                self.items.push(v);
-            } else {
-                self.items.push(Node::scalar(Bytes::default(), false, no));
-            }
-        }
-        Ok(())
-    }
-
-    fn seq(&mut self, i: &mut usize, indent: i64) -> Res<Node> {
-        let mut out = Node::collection(Kind::List, self.lines[*i].number);
-        let mark = self.items.len();
-        let r = self.seq_items(i, indent);
-        out.items = self.take_items(mark);
-        r?;
-        Ok(out)
-    }
-
-    fn seq_items(&mut self, i: &mut usize, indent: i64) -> Res<()> {
-        while *i < self.lines.len() {
-            let ln = &self.lines[*i];
-            let c = self.content(*i);
-            if ln.indent < indent || (ln.indent == indent && !is_seq(c)) {
-                break;
-            }
-            if ln.indent != indent {
-                fail!("line ", ln.number, ": unexpected indentation");
-            }
-            let number = ln.number;
-            let rest: &'a [u8] = match c.iter().skip(1).position(|&x| x != b' ') {
-                Some(r) => &c[r + 1..],
-                None => &[],
-            };
-            if rest.is_empty() {
-                *i += 1;
-                if *i < self.lines.len() && self.lines[*i].indent > indent {
-                    let sub = self.lines[*i].indent;
-                    let v = self.block(i, sub)?;
-                    self.items.push(v);
-                } else {
-                    self.items.push(Node::scalar(Bytes::default(), false, number));
-                }
-                continue;
-            }
-            let sub = indent + (c.len() - rest.len()) as i64;
-            if is_seq(rest) {
-                fail!("line ", number, ": nested \"- -\" sequences are not allowed");
-            }
-            if split_key(rest, number, &mut self.scratch)?.is_some() {
-                let v = self.map(i, sub, Some(rest))?;
-                self.items.push(v);
-                continue;
-            }
-            let v = self.parse_value(rest, number)?;
-            self.items.push(v);
-            *i += 1;
-        }
-        Ok(())
-    }
-}
-
-/// A mapping entry's key (None: in the scratch buffer) and the rest of its line.
-type KeyRest<'s> = (Option<&'s [u8]>, &'s [u8]);
-
-/// "key: rest" / "key:" -> the key (None: unescaped into `scratch`) and the rest; None when s is not a mapping
-/// entry.
-fn split_key<'s>(s: &'s [u8], no: i64, scratch: &mut Vec<u8>) -> Res<Option<KeyRest<'s>>> {
-    if s[0] == b'"' || s[0] == b'\'' {
-        let mut i = 0;
-        let k = quoted(s, &mut i, no, scratch)?;
-        if i >= s.len() || s[i] != b':' || (i + 1 < s.len() && s[i + 1] != b' ') {
-            return Ok(None);
-        }
-        return Ok(Some((k, trim(&s[i + 1..]))));
-    }
-    if s[0] == b'[' || s[0] == b'{' || (s[0] == b'-' && !(s.len() > 1 && s[1] != b' ')) {
-        return Ok(None);
-    }
-    // ^([^:#]*?):(?: (.*))?$
-    let Some(c) = find(s, b':') else { return Ok(None) };
-    if let Some(h) = find(s, b'#') {
-        if h < c {
-            return Ok(None);
-        }
-    }
-    if c + 1 < s.len() && s[c + 1] != b' ' {
-        return Ok(None);
-    }
-    let k = trim(&s[..c]);
-    if k.is_empty() {
-        return Ok(None);
-    }
-    let rest: &[u8] = if c + 1 < s.len() { trim(&s[c + 2..]) } else { &[] };
-    Ok(Some((Some(k), rest)))
-}
-
-fn is_seq(c: &[u8]) -> bool {
-    c == b"-" || c.starts_with(b"- ")
 }
 
 /// A whole YAML text -> its tree.
@@ -556,19 +102,14 @@ pub fn parse_yaml(text: &[u8]) -> Res<Node> {
     parse_yaml_shared(&Rc::from(text))
 }
 
-/// A whole YAML text -> its tree, whose scalars and keys are slices of `src` (no copies).
+/// A whole YAML text (YAML 1.2, read by `ee_base::yaml`) -> its tree, whose plain scalars are slices of `src`. An
+/// empty document is an empty mapping; an error is "line N: what".
 pub fn parse_yaml_shared(src: &Rc<[u8]>) -> Res<Node> {
-    let lines = split_lines(src)?;
-    if lines.is_empty() {
-        return Ok(Node::collection(Kind::Map, 0));
+    match yaml::tree(src) {
+        Ok(Some(item)) => Ok(to_node(src, item)),
+        Ok(None) => Ok(Node::collection(Kind::Map, 0)),
+        Err(e) => Err(Failure::new(e.to_string().into_bytes())),
     }
-    let mut p = Yaml { src, lines: &lines, keys: Vec::new(), items: Vec::new(), scratch: Vec::new() };
-    let mut i = 0;
-    let n = p.block(&mut i, lines[0].indent)?;
-    if i != lines.len() {
-        fail!("line ", lines[i].number, ": unexpected indentation");
-    }
-    Ok(n)
 }
 
 // ------------------------------------------------------------------------------------------------- CSV
@@ -584,13 +125,42 @@ pub fn parse_csv(text: &[u8]) -> Res<Csv> {
     parse_csv_shared(&Rc::from(text))
 }
 
-/// A CSV text -> its cells, slices of `src` (a quoted cell with a doubled quote is the only copy).
+/// A record's quoting as RFC 4180 has it (the `csv` crate reads past these): a quoted field closes, and only a
+/// comma or the line's end follows its closing quote. `raw` is the record's text; its errors are "what".
+fn check_quoting(raw: &[u8]) -> Result<(), &'static str> {
+    let mut i = 0;
+    let mut field_start = true;
+    while i < raw.len() {
+        if field_start && raw[i] == b'"' {
+            i += 1;
+            loop {
+                match raw.get(i) {
+                    None => return Err("unterminated quoted field"),
+                    Some(b'"') if raw.get(i + 1) == Some(&b'"') => i += 2,
+                    Some(b'"') => break,
+                    Some(_) => i += 1,
+                }
+            }
+            i += 1;
+            if !matches!(raw.get(i), None | Some(b',' | b'\r' | b'\n')) {
+                return Err("text after a closing quote");
+            }
+            continue;
+        }
+        field_start = raw[i] == b',';
+        i += 1;
+    }
+    Ok(())
+}
+
+/// A CSV text -> its cells: `#name value` directive lines (and `# ` comments, blank lines) before the header, then
+/// RFC 4180 records (the `csv` crate; a quote inside an unquoted field is a character). The cells of a table share
+/// one buffer.
 pub fn parse_csv_shared(src: &Rc<[u8]>) -> Res<Csv> {
     let text: &[u8] = src;
     let mut directives = BTreeMap::new();
-    let mut p = if text.starts_with(BOM) { 3 } else { 0 };
+    let mut p = if text.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 };
     let mut no = 0i64;
-    // directives and blank lines before the header
     while p < text.len() {
         let e = find(&text[p..], b'\n').map_or(text.len(), |x| x + p);
         let s = rtrim(&text[p..e], b"\r");
@@ -610,109 +180,69 @@ pub fn parse_csv_shared(src: &Rc<[u8]>) -> Res<Csv> {
         }
         p = e + 1;
     }
-    // RFC 4180 records (as Python's csv module reads them: a quote inside an unquoted field is a character)
-    let mut rows: Vec<Vec<Bytes>> = Vec::new();
-    let mut starts: Vec<i64> = Vec::new();
-    let mut line = no + 1;
-    let mut width = 0;
-    while p < text.len() {
-        let start = line;
-        let mut row: Vec<Bytes> = Vec::with_capacity(width);
-        let mut any = false;
-        loop {
-            let cell: Bytes;
-            if p < text.len() && text[p] == b'"' {
-                any = true;
-                p += 1;
-                let cell_start = p;
-                let mut owned: Option<Vec<u8>> = None; // after a doubled quote
-                loop {
-                    if p >= text.len() {
-                        fail!("CSV: unterminated quoted field");
-                    }
-                    if text[p] == b'"' {
-                        if p + 1 < text.len() && text[p + 1] == b'"' {
-                            owned.get_or_insert_with(|| text[cell_start..p].to_vec()).push(b'"');
-                            p += 2;
-                            continue;
-                        }
-                        p += 1;
-                        break;
-                    }
-                    if text[p] == b'\n' {
-                        line += 1;
-                    }
-                    if let Some(o) = owned.as_mut() {
-                        o.push(text[p]);
-                    }
-                    p += 1;
-                }
-                cell = match owned {
-                    Some(o) => Bytes::from(o),
-                    None => Bytes::slice(src, cell_start, p - 1),
-                };
-                if p < text.len()
-                    && text[p] != b','
-                    && text[p] != b'\n'
-                    && !(text[p] == b'\r' && p + 1 < text.len() && text[p + 1] == b'\n')
-                    && text[p] != b'\r'
-                {
-                    fail!("CSV: text after a closing quote");
-                }
-            } else {
-                let cell_start = p;
-                while p < text.len()
-                    && text[p] != b','
-                    && text[p] != b'\n'
-                    && !(text[p] == b'\r' && (p + 1 >= text.len() || text[p + 1] == b'\n'))
-                {
-                    p += 1;
-                    any = true;
-                }
-                cell = Bytes::slice(src, cell_start, p);
-            }
-            row.push(cell);
-            if p < text.len() && text[p] == b',' {
-                p += 1;
-                any = true;
-                continue;
-            }
-            if p < text.len() && text[p] == b'\r' {
-                p += 1;
-            }
-            if p < text.len() && text[p] == b'\n' {
-                p += 1;
-                line += 1;
-            }
+    let body = &text[p.min(text.len())..];
+    let mut reader = csv::ReaderBuilder::new().has_headers(false).flexible(true).from_reader(body);
+    let mut record = csv::ByteRecord::new();
+    let mut cells: Vec<u8> = Vec::with_capacity(body.len());
+    let mut ranges: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut lines: Vec<i64> = Vec::new();
+    // the line a record starts on, counted here: the crate's record position is where it began to read (before
+    // the previous line's end and any blank lines), and its line count takes a CR LF for two
+    let (mut counted, mut line) = (0usize, no + 1);
+    loop {
+        let mut at = reader.position().byte() as usize;
+        let more = reader.read_byte_record(&mut record).map_err(|e| Failure::new(msg!("CSV: ", e.to_string())))?;
+        if !more {
             break;
         }
-        if any {
-            width = row.len();
-            rows.push(row);
-            starts.push(start);
+        let end = reader.position().byte() as usize;
+        while at < end && matches!(body[at], b'\r' | b'\n') {
+            at += 1;
         }
+        line += body[counted..at].iter().filter(|&&c| c == b'\n').count() as i64;
+        counted = at;
+        if let Err(what) = check_quoting(&body[at..end]) {
+            fail!("line ", line, ": ", what);
+        }
+        ranges.push(
+            record
+                .iter()
+                .map(|f| {
+                    cells.extend_from_slice(f);
+                    (cells.len() - f.len(), cells.len())
+                })
+                .collect(),
+        );
+        lines.push(line);
     }
-    if rows.is_empty() {
+    if ranges.is_empty() {
         fail!("CSV: no header row");
     }
-    let header = std::mem::take(&mut rows[0]);
+    let cells: Rc<[u8]> = Rc::from(cells);
+    let to_bytes = |r: &[(usize, usize)]| r.iter().map(|&(a, b)| Bytes::slice(&cells, a, b)).collect::<Vec<Bytes>>();
+    let header = to_bytes(&ranges[0]);
     for i in 0..header.len() {
-        for j in 0..i {
-            if header[i] == header[j] {
-                fail!("CSV: duplicate column names");
-            }
+        if header[..i].contains(&header[i]) {
+            fail!("line ", lines[0], ": duplicate column names");
         }
     }
-    let mut out_rows = Vec::with_capacity(rows.len() - 1);
-    let mut row_lines = Vec::with_capacity(rows.len() - 1);
-    for i in 1..rows.len() {
-        if rows[i].len() != header.len() {
-            fail!("line ", starts[i], ": ", rows[i].len(), " cells, the header has ", header.len());
+    let mut rows = Vec::with_capacity(ranges.len() - 1);
+    for (r, &line) in ranges[1..].iter().zip(&lines[1..]) {
+        if r.len() != header.len() {
+            fail!("line ", line, ": ", r.len(), " cells, the header has ", header.len());
         }
-        out_rows.push(std::mem::take(&mut rows[i]));
-        row_lines.push(starts[i]);
+        rows.push(to_bytes(r));
     }
-    Ok(Csv { directives, header, rows: out_rows, row_lines })
+    Ok(Csv { directives, header, rows, row_lines: lines[1..].to_vec() })
+}
+
+fn hex_digit(c: u8) -> i32 {
+    match c {
+        b'0'..=b'9' => (c - b'0') as i32,
+        b'a'..=b'f' => (c - b'a' + 10) as i32,
+        b'A'..=b'F' => (c - b'A' + 10) as i32,
+        _ => -1,
+    }
 }
 
 // ----------------------------------------------------------------------------------------------- scalars
@@ -901,7 +431,7 @@ pub fn quote_text(bytes: &[u8]) -> Vec<u8> {
             out.push(HEX[(cp >> 4) as usize]);
             out.push(HEX[(cp & 15) as usize]);
         } else {
-            append_utf8(&mut out, cp);
+            out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
         }
     }
     out.push(b'"');
@@ -1136,14 +666,13 @@ mod tests {
     }
 
     #[test]
-    fn comments_stop_at_blank_hash_and_respect_quotes() {
-        assert_eq!(strip_comment(b"a: 1 # no"), b"a: 1 ");
-        assert_eq!(strip_comment(b"# no"), b"");
-        assert_eq!(strip_comment(b"a#b"), b"a#b");
-        assert_eq!(strip_comment(b"x: \"a # b\" # c"), b"x: \"a # b\" ");
-        assert_eq!(strip_comment(b"x: 'a # b' # c"), b"x: 'a # b' ");
-        // a quote only opens after one of " [,:-" (or a NUL, as strchr matches the terminator)
-        assert_eq!(strip_comment(b"it's # c"), b"it's ");
+    fn yaml_comments_end_at_a_blank_hash_and_respect_quotes() {
+        let n = yaml("a: 1 # no\n# no\nb: a#b\nc: \"a # b\" # c\nd: 'a # b' # c\n").unwrap();
+        assert_eq!(n.find(b"a").unwrap().text, b"1");
+        assert_eq!(n.find(b"b").unwrap().text, b"a#b");
+        assert_eq!(n.find(b"c").unwrap().text, b"a # b");
+        assert_eq!(n.find(b"d").unwrap().text, b"a # b");
+        assert_eq!(n.keys.len(), 4);
     }
 
     #[test]
@@ -1163,6 +692,28 @@ mod tests {
     }
 
     #[test]
+    fn yaml_scalars_keep_their_text() {
+        // the crate types these; the node keeps what the file says (the compiler reads it by the field's type)
+        let n = yaml("a: 0x10\nb: 1.50\nc: TRUE\nd: ~\ne:\nf: '0x10'\ng: yes\nh: [007, -0.0]\n").unwrap();
+        let text = |k: &[u8]| n.find(k).unwrap().text.to_vec();
+        assert_eq!(text(b"a"), b"0x10");
+        assert_eq!(text(b"b"), b"1.50");
+        assert_eq!(text(b"c"), b"TRUE");
+        assert_eq!(text(b"d"), b"~");
+        assert!(n.find(b"d").unwrap().is_missing());
+        assert_eq!(text(b"e"), b"");
+        assert!(n.find(b"e").unwrap().is_missing());
+        assert_eq!(text(b"f"), b"0x10");
+        assert!(n.find(b"f").unwrap().quoted);
+        assert_eq!(text(b"g"), b"yes");
+        let h = n.find(b"h").unwrap();
+        assert_eq!((h.items[0].text.to_vec(), h.items[1].text.to_vec()), (b"007".to_vec(), b"-0.0".to_vec()));
+        // an alias is its anchor's value
+        let n = yaml("a: &x 5\nb: *x\n").unwrap();
+        assert_eq!(n.find(b"b").unwrap().text, b"5");
+    }
+
+    #[test]
     fn yaml_quoting_and_escapes() {
         let n = yaml(
             r#"a: "x\t\u00e9\x41\"\\"
@@ -1176,21 +727,24 @@ b: 'it''s'
 
     #[test]
     fn yaml_errors_name_the_line() {
-        assert_eq!(err(yaml("a: 1\n\tb: 2\n")), b"line 2: tab in indentation".to_vec());
-        assert_eq!(err(yaml("a: 1\na: 2\n")), b"line 2: duplicate key 'a'".to_vec());
-        assert_eq!(err(yaml("a: 1\n b: 2\n")), b"line 2: unexpected indentation".to_vec());
-        assert_eq!(
-            err(yaml("a: [1, 2\n")),
-            b"line 1: unterminated [ (flow sequences must close on their line)".to_vec()
-        );
-        assert_eq!(err(yaml("a: [1,]\n")), b"line 1: trailing comma in a flow sequence".to_vec());
-        assert_eq!(err(yaml("a: \"x\n")), b"line 1: unterminated string".to_vec());
-        assert_eq!(err(yaml("a: \"\\q\"\n")), b"line 1: unknown escape \\q".to_vec());
-        assert!(err(yaml("a: &b 3\n")).starts_with(b"line 1: &b 3: anchors"));
-        assert!(err(yaml("a: x: y\n")).starts_with(b"line 1: x: y: a mapping inside a value"));
-        assert!(err(yaml("- - a\n")).starts_with(b"line 1: nested"));
-        assert!(err(yaml("a: {b: 1}\n")).starts_with(b"line 1: {b: 1}: anchors"));
-        assert_eq!(err(yaml("---\na: 1\n---\nb: 2\n")), b"line 3: only one document per file".to_vec());
+        // what the hand-written subset refused and YAML refuses too, still with its line
+        let starts = |text: &str, line: &str| {
+            let e = String::from_utf8(err(yaml(text))).unwrap();
+            assert!(e.starts_with(line), "{text:?}: {e}");
+            e
+        };
+        assert!(starts("a:\n\tb: 2\n", "line 2: ").contains("tab"));
+        assert!(starts("a: 1\nb: 2\na: 3\n", "line 3: ").contains("duplicate"));
+        starts("a: 1\n b: 2\n", "line 2: ");
+        starts("a: [1, 2\n", "line 1: ");
+        starts("a: \"x\n", "line 1: ");
+        starts(r#"a: "\q""#, "line 1: ");
+        starts("a: x: y\n", "line 1: ");
+        assert!(starts("a: 1\n---\nb: 2\n", "line 3: ").contains("multiple"));
+        assert!(starts("b: 1\n<<: {a: 1}\n", "line 2: ").contains("merge"));
+        assert!(err(parse_yaml(b"a: 1\nb: \xff\n")).starts_with(b"line 2: "));
+        // a YAML 1.1 boolean is a text: the compiler then says it is no boolean
+        assert!(node_bool(yaml("a: yes\n").unwrap().find(b"a"), "t", "a").is_err());
     }
 
     #[test]
@@ -1198,6 +752,7 @@ b: 'it''s'
         let n = yaml("# nothing\n\n").unwrap();
         assert_eq!(n.kind, Kind::Map);
         assert!(n.keys.is_empty());
+        assert_eq!(yaml("").unwrap().kind, Kind::Map);
         assert_eq!(yaml("---\na: 1\n").unwrap().keys.len(), 1);
     }
 
@@ -1213,24 +768,33 @@ b: 'it''s'
         let c = parse_csv(b"#eedata t\n#format 3\n\nid,x\na,\"1,5\"\n,\"q\"\"r\"\n").unwrap();
         assert_eq!(c.directives.get(&b"eedata"[..]).map(Vec::as_slice), Some(&b"t"[..]));
         assert_eq!(c.header, vec![b"id".to_vec(), b"x".to_vec()]);
-        assert_eq!(c.rows[0], vec![b"a".to_vec(), b"1,5".to_vec()]);
-        assert_eq!(c.rows[1], vec![b"".to_vec(), b"q\"r".to_vec()]);
+        assert_eq!(c.rows.len(), 2);
+        assert_eq!(c.rows[0][1], b"1,5".to_vec());
+        assert_eq!(c.rows[1][1], b"q\"r".to_vec());
         assert_eq!(c.row_lines, vec![5, 6]);
+        // a quoted cell over two lines; a quote inside an unquoted cell is a character
+        let c = parse_csv(b"a,b\n\"x\ny\",1\"2\nz,w\n").unwrap();
+        assert_eq!(c.rows[0], vec![b"x\ny".to_vec(), b"1\"2".to_vec()]);
+        assert_eq!(c.row_lines, vec![2, 4]);
     }
 
     #[test]
     fn csv_crlf_and_blank_lines_are_skipped() {
         let c = parse_csv(b"id,x\r\n\r\na,1\r\n").unwrap();
         assert_eq!(c.rows.len(), 1);
-        assert_eq!(c.rows[0][1], b"1");
+        assert_eq!(c.row_lines, vec![3]);
+        assert_eq!(c.rows[0][1], b"1".to_vec());
     }
 
     #[test]
     fn csv_errors() {
         assert_eq!(parse_csv(b"").err().unwrap().text, b"CSV: no header row".to_vec());
-        assert_eq!(parse_csv(b"a,a\n").err().unwrap().text, b"CSV: duplicate column names".to_vec());
+        assert_eq!(parse_csv(b"#d 1\na,a\n").err().unwrap().text, b"line 2: duplicate column names".to_vec());
         assert_eq!(parse_csv(b"a,b\n1\n").err().unwrap().text, b"line 2: 1 cells, the header has 2".to_vec());
-        assert_eq!(parse_csv(b"a\n\"x").err().unwrap().text, b"CSV: unterminated quoted field".to_vec());
+        assert_eq!(parse_csv(b"a,b\n1,2,3\n").err().unwrap().text, b"line 2: 3 cells, the header has 2".to_vec());
+        assert_eq!(parse_csv(b"a\n1\n\"x").err().unwrap().text, b"line 3: unterminated quoted field".to_vec());
+        assert_eq!(parse_csv(b"a,b\n\"x\"y,1\n").err().unwrap().text, b"line 2: text after a closing quote".to_vec());
+        assert_eq!(parse_csv(b"a,b\n1,\"x\" \n").err().unwrap().text, b"line 2: text after a closing quote".to_vec());
         assert_eq!(parse_csv(b"#x 1\n#x 2\na\n").err().unwrap().text, b"line 2: directive #x twice".to_vec());
     }
 

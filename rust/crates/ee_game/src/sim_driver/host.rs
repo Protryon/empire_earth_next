@@ -85,6 +85,10 @@ pub trait Game: Send + Sync {
     fn prepare_human(&self, human_out: bool);
     fn dump_after_load(&self, path: &str);
     fn checksum_fields(&self) -> String;
+    /// --assert-finite (G3): the first non-finite float of the sim state, named; None when all are finite
+    fn first_non_finite(&self) -> Option<String> {
+        None
+    }
     fn dump_state(&self, path: &str);
     fn request_save(&self, name: &str);
     fn extension(&self, which: i32) -> String;
@@ -163,6 +167,9 @@ impl Game for CppGame {
     }
     fn checksum_fields(&self) -> String {
         super::dump::checksum_text()
+    }
+    fn first_non_finite(&self) -> Option<String> {
+        super::finite::first_non_finite()
     }
     fn dump_state(&self, path: &str) {
         super::dump::dump_state(path)

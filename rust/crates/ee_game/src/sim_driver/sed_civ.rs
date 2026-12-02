@@ -35,7 +35,7 @@ use std::ffi::{c_long, c_ulong};
 
 use ee_render::gx::cformat::strtoul_0;
 
-use super::sed_digest::{colour, strip_class};
+use super::sed_digest::{colour, event_class, strip_class};
 use super::sed_host::{self as x, h, hs, ht, sel, EeSimDriverSed as O};
 
 /// The bytes as lower-case hex.
@@ -121,7 +121,7 @@ fn form_digest(form: usize, out: &mut Vec<String>) {
         }
         let mut line = format!(
             "  c{i} {} id={} m={}",
-            class_of(h(O::ShellOf, c, &[]) as usize, O::ControlTypeName, c),
+            super::sed_digest::type_name(c),
             h(O::ControlId, c, &[]) as c_ulong,
             x::display_mode(c)
         );
@@ -172,7 +172,7 @@ fn form_digest(form: usize, out: &mut Vec<String>) {
         for t in x::TRIGGER_RANGE_CHANGED..=x::TRIGGER_RANGE_CHANGED + 14 {
             let e = x::trigger_event(c, t);
             if e != 0 {
-                line += &format!(" e{}={}", t - x::TRIGGER_RANGE_CHANGED, strip_class(ht(O::EventTypeName, e, 0)));
+                line += &format!(" e{}={}", t - x::TRIGGER_RANGE_CHANGED, event_class(e));
             }
         }
         out.push(line);
@@ -397,7 +397,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                 "editor",
                 if editor != 0 { h(O::EditorCivilization, editor, &[]) as usize } else { 0 },
             ));
-            let player = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
+            let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
             out.push(civ_digest(
                 "player",
                 if player != 0 { ee_sim::units::player_objects::civilization_of(player as u64) as usize } else { 0 },
@@ -433,7 +433,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                 );
                 line += &format!(" {read} {}", hexed(&bytes[..read as usize]));
             }
-            gc::h(gc::O::FileClose, spec, &[]);
+            crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
             gc::h(gc::O::DxDelete, spec, &[]);
             out.push(line);
         }
@@ -455,7 +455,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                     &[bytes.as_ptr() as i64, bytes.len() as i64, &mut written as *mut c_ulong as i64],
                 );
             }
-            gc::h(gc::O::FileClose, spec, &[]);
+            crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
             gc::h(gc::O::DxDelete, spec, &[]);
         }
         "save" => {

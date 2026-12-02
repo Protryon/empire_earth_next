@@ -77,7 +77,7 @@ pub(crate) unsafe fn reference_count(unit: u64) -> c_ulong {
 ///
 /// # Safety
 /// A live unit.
-pub(crate) unsafe fn unit_reference(unit: u64) {
+pub unsafe fn unit_reference(unit: u64) {
     // SAFETY: the caller's contract
     unsafe { *count(unit) += 1 };
 }
@@ -87,7 +87,7 @@ pub(crate) unsafe fn unit_reference(unit: u64) {
 ///
 /// # Safety
 /// A live unit.
-pub(crate) unsafe fn unit_dereference(unit: u64) {
+pub unsafe fn unit_dereference(unit: u64) {
     // SAFETY: the caller's contract
     unsafe {
         if *count(unit) > 1 {
@@ -298,7 +298,7 @@ pub(crate) unsafe fn class_test(row: usize, class: u64) -> i64 {
 ///
 /// # Safety
 /// A live unit class.
-unsafe fn is_aircraft(class: u64) -> i64 {
+pub(crate) unsafe fn is_aircraft(class: u64) -> i64 {
     use crate::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
     let f = at::<EeUnitsUnitClassFields>(class, layout().unit_class_fields as usize);
     // SAFETY: the caller's contract

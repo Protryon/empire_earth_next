@@ -143,7 +143,7 @@ fn now() -> c_ulong {
 }
 
 fn world() -> P {
-    hp(O::WorldAddr, 0, &[])
+    crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize
 }
 
 /// `gRenderEnvironment` (0x528ce0; its ctor 0x111722): the graphics thread's lighting and sky state, Rust's since
@@ -507,7 +507,8 @@ pub extern "C" fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
     let elapsed = now.wrapping_sub(last);
     if !super::globals::get!(gCameraFollowing) {
         ee_gamecpp_ro_fn10c036(ro);
-        if h(O::MeshIsSpaceMap, 0, &[]) != 0 && mesh_cliff_textures(world_mesh()) < 1 {
+        if crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0 && mesh_cliff_textures(world_mesh()) < 1
+        {
             if h(O::RoCliffTexturesCount, 0, &[]) == 0 {
                 load_cliff_textures();
             }
@@ -763,7 +764,7 @@ struct GameFill;
 
 impl FillHost for GameFill {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        hd(O::MeshZ, 0, &[], &[x, y])
+        crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
     }
     fn model_frames(&mut self, object: u64, index: u64) -> u64 {
         h(O::RoGobjFrameCount, object as P, &[index as i64]) as u64
@@ -772,7 +773,7 @@ impl FillHost for GameFill {
         h(O::RoMeshWaterTile, 0, &[x as i64, y as i64]) != 0
     }
     fn valid_tile(&mut self, x: c_long, y: c_long) -> bool {
-        h(O::MeshValidTile, 0, &[x as i64, y as i64]) != 0
+        crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0
     }
     fn ground_z(&mut self, point: [f32; 3]) -> f32 {
         ground_z(point)
@@ -792,11 +793,11 @@ impl FillHost for GameFill {
         h(O::RoUnitSidePart, unit as P, &[]) != 0
     }
     fn land_building(&mut self, class: u64) -> bool {
-        h(O::UcIsLandBuilding, class as P, &[]) != 0
+        crate::gamecpp::gameops_direct::uc_is_land_building(class as P, &[], &[]) != 0
     }
     fn ground_location(&mut self, class: u64, point: [f32; 3]) -> [f32; 3] {
         let mut p = Ge3DPoint::new(point[0], point[1], point[2]);
-        h(O::UcGroundLocation, class as P, &[ptr(&mut p)]);
+        crate::gamecpp::gameops_direct::uc_ground_location(class as P, &[ptr(&mut p)], &[]);
         [p.x, p.y, p.z]
     }
     fn group_contains(&mut self, player: u64, unit: u64) -> bool {
@@ -899,7 +900,7 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
         yaw: info.yaw,
         free_camera: crate::gamecpp::globals::get!(gFreeCamera),
         sway_clock: SWAY_CLOCK.load(Relaxed),
-        player: h(O::WorldCurrentPlayer, 0, &[]) as u64,
+        player: crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64,
         map: crate::gamecpp::records::world_rts(world()).mMap as u64,
         picked: if picked_count == 0 { std::ptr::null() } else { picked },
         picked_count,
@@ -929,7 +930,7 @@ fn insert(objects: bool, k: i64, texture: P, item: P) {
 /// counters, the media, the priest tower's circle in the original's order; ee_gfx fill.rs makes every read and field
 /// write between).
 fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
-    let complex = hp(O::UnGetComplex, unit, &[]);
+    let complex = crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize;
     if complex != 0 {
         if info.ambient {
             h(O::RoAmbientCountUnit, complex, &[]);
@@ -938,7 +939,7 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
         h(O::RoAmbientCountTree, unit, &[]);
     }
     let head = out as *mut EeGfxFillUnit;
-    let source = hp(O::UnGetModel, unit, &[]);
+    let source = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
     // SAFETY: the render unit's head
     unsafe { (*head).source = source as u64 };
     h(O::GobjLoadMedia, source, &[]);
@@ -980,7 +981,7 @@ fn fill_object(unit: P, out: P, map: i64, info: &mut FrameInfo) {
         h(O::RoAmbientCountTree, unit, &[]);
     }
     let head = out as *mut EeGfxFillObject;
-    let object = hp(O::UnGetModel, unit, &[]);
+    let object = crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize;
     // SAFETY: the render object
     unsafe { (*head).object = object as u64 };
     h(O::GobjLoadMedia, object, &[]);
@@ -1024,7 +1025,7 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_l
     let id = h(O::RoUnitId, unit, &[]) as i32;
     let size = (crate::gamecpp::records::uc(class).mTileSize as i64) as i32;
     let place = capture::object_place(id, size, x as i32, y as i32);
-    let z = hd(O::MeshZ, 0, &[], &[place.0, place.1]);
+    let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[place.0, place.1]) as f32;
     let t = placed(info.yaw, place.0, place.1, z);
     let model =
         hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
@@ -1046,8 +1047,9 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_l
         (*head).object = object as u64;
     }
     h(O::GobjLoadMedia, object, &[]);
-    let shadowed = !tile_has_tree(hp(O::MapTile, 0, &[x as i64 - 1, y as i64 - 1]))
-        || !tile_has_tree(hp(O::MapTile, 0, &[x as i64 + 1, y as i64 + 1]));
+    let shadowed =
+        !tile_has_tree(crate::gamecpp::gameops_direct::map_tile(0, &[x as i64 - 1, y as i64 - 1], &[]) as usize)
+            || !tile_has_tree(crate::gamecpp::gameops_direct::map_tile(0, &[x as i64 + 1, y as i64 + 1], &[]) as usize);
     let (shadow_scale, f1c) = if shadowed {
         (hd(O::RoClassShadowScale, class, &[], &[]), hd(O::RoClassF170, class, &[], &[]))
     } else {
@@ -1097,7 +1099,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
         let size = (crate::gamecpp::records::uc(class).mTileSize as i64) as c_long as f32;
         let px = size * 0.5 + x as f32;
         let py = size * 0.5 + y as f32;
-        let pz = hd(O::MeshZ, 0, &[], &[px, py]);
+        let pz = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[px, py]) as f32;
         set_position(&mut t, px, py, pz);
     }
     if (crate::gamecpp::records::uc(class).mFacesCamera as i64) != 0 {
@@ -1250,11 +1252,11 @@ extern "C" fn drawn_complex(ask: *mut c_void) -> bool {
 extern "C" fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {
     // SAFETY: as drawn_first
     let unit = unsafe { (*(ask as *mut DrawnAsk)).unit };
-    let z = hd(O::MeshZ, 0, &[], &[x, y]);
+    let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32;
     // SAFETY: gRenderEnvironment
     let yaw = unsafe { (*env()).camera_yaw };
     let t = placed(yaw, x, y, z);
-    let model = hp(O::RoGobjModel, hp(O::UnGetModel, unit, &[]), &[0]);
+    let model = hp(O::RoGobjModel, crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize, &[0]);
     model_in_view(model, &t, hd(O::RoUnitStatsScale, unit, &[], &[]))
 }
 
@@ -1288,7 +1290,7 @@ fn is_unit_drawn(unit: P, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
 pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<P> = BTreeSet::new();
-    let player = hp(O::WorldCurrentPlayer, 0, &[]);
+    let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let selection = hp(O::RoMainSelectUnits, 0, &[]);
     let mut info = FrameInfo { picked_unit: 0, yaw: 0.0, fighting: 0.0, frame: 0, ambient: false };
     let mut count = 0.0f32;
@@ -1360,7 +1362,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     for row in 0..mesh_visible_rows(mesh) {
         let [y, first, last] = mesh_visible_row(mesh, row);
         for x in first..=last {
-            let tile = hp(O::MapTile, 0, &[x as i64, y as i64]);
+            let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
             if h(O::FxTileVisibleTo, tile, &[pa(player)]) == 0 && !free_camera {
                 continue;
             }
@@ -1418,7 +1420,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                         continue;
                     }
                     let unit = crate::gamecpp::records::dop::unit(d);
-                    if hp(O::UnTileNode, unit, &[]) != 0
+                    if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0
                         && h(O::RoUnitComplexIsFoundation, unit, &[]) != 0
                         && crate::gamecpp::records::dop::player(d) != player
                     {
@@ -1521,7 +1523,7 @@ fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: c_long) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_ro_world_key() -> u64 {
     let mut key = Fnv::new();
-    let player = hp(O::WorldCurrentPlayer, 0, &[]);
+    let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     key.add(h(O::RoPlayerId, player, &[]) as u32);
     key.add(h(O::RoViewedUnitId, player, &[]) as u32);
     key.add(h(O::RoSelectedViewedUnitId, player, &[]) as u32);
@@ -1529,7 +1531,7 @@ pub extern "C" fn ee_gamecpp_ro_world_key() -> u64 {
     for row in 0..mesh_visible_rows(mesh) {
         let [y, first, last] = mesh_visible_row(mesh, row);
         for x in first..=last {
-            let tile = hp(O::MapTile, 0, &[x as i64, y as i64]);
+            let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
             key.add(x as u32);
             key.add(y as u32);
             let visible = h(O::FxTileVisibleTo, tile, &[pa(player)]) != 0;
