@@ -615,11 +615,7 @@ static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == s
 
 // (GetUnitPickPriority 0x118xxx: its only caller was the picker's walk; ee_gfx pick.rs priority answers it there)
 
-// port (R5a.3): an entry's unit by its id; NULL once the unit has left the world (the original's reference kept it)
-EEUnit* EEUnitPicker::GetEntryUnit(unsigned long inIndex)
-{
-    return static_cast<EEUnit*>(gWorld.GetUnit(this->mEntries[inIndex].mUnitID));
-}
+// (port, R5a.3: an entry's unit by its id, NULL once the unit has left the world: gamecpp gfxops_direct.rs)
 
 // The picker's walks (ee_gfx pick_walk.rs: FindUnit, the box selection and its frustum test over the entries in
 // place and the model table, ee_ge_physical_table) ask these (EeGfxPickHost; the context: the picker)
@@ -656,28 +652,13 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
                   offsetof(EEUnitPicker, mOrthographic) == offsetof(EEUnitPicker, mCount) + 2 * sizeof(long), "PickerFields");
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::PkEntryUnit: return PK_P64(PK->GetEntryUnit((unsigned long)a[0]));
-    case O::PkTakeView: PK->mViewport = gU4E8F08, PK->mOrthographic = gOrthographicView, PK->mShowHiddenUnits = gHiddenUnitsMode;
-        break;
     case O::PkUnitReference: PK_UN->Reference();
         break;
-    case O::PkClassPickable: return ee_units_uck_dispatch(EE_UNITS_BODY_IS_PICKABLE, PK_UN->mUnitClass, NULL, 0, 0, 0, NULL) != 0;
     case O::PkCurrentPlayerAllied: return gWorld.GetCurrentPlayer()->IsAlly(PK_UN->GetPlayer());
     case O::PkPushId: ((std::vector<unsigned long>*)p)->push_back((unsigned long)a[0]);
         break;
-    case O::PkMainCameraInverse: return PK_P64(&gU4E8F08.GetCameraInverse());
     // round 11, lane A: FindUnit, PickBox, the constructor and destructor (gamecpp picker.rs)
-    case O::PzPlanesNew: return PK_P64(new std::vector<GE3DPlane>);
-    case O::PzPlanesDelete: delete (std::vector<GE3DPlane>*)p;
-        break;
-    case O::PzPlanesData: return PK_P64(((std::vector<GE3DPlane>*)p)->data());
     case O::PzIdsClear: ((std::vector<unsigned long>*)p)->clear();
-        break;
-    case O::PzFrustumPlanes: PK->mViewport.GetFrustrumWorldPlanes(*(const GERectangle*)a[0], *(std::vector<GE3DPlane>*)a[1], gOrthographicView);
-        break;
-    case O::PzCreateLock: ESVERIFY_AT(TSScheduler::CreateCriticalSection(PK->mLock) == keseOK, 340);
-        break;
-    case O::PzDestroyLock: TSScheduler::DestroyCriticalSection(PK->mLock);
         break;
     case O::PzNewEntries: PK->mEntries = new EEUnitPickerEntry[a[0]];
         break;
@@ -692,7 +673,6 @@ double EEPickOps::OpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::PkPixelSize: return gRasterizer->GetPixelSize(PK->mEntries[a[0]], PK->mViewport, PK->mOrthographic);
     default: return EECore9OpBF(inOp, p, a, f);
     }
 }
@@ -790,17 +770,6 @@ class EEComplexUnit;
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 #endif
 
-// The effects' layout, world and manager world: gamecpp fx_world.rs (EECore9OpB's round 11 cases below) registers them before
-// main; the physical model's scale and frame are GEPhysicalModel's friend's (here)
-void EEGfxObjectLayoutRegister()
-{
-    ee_gamecpp_fw_register(offsetof(EEComplexUnit, mPhysicalModel) + offsetof(GEPhysicalModel, mScale), offsetof(EEComplexUnit, mPhysicalModel) + offsetof(GEPhysicalModel, mFrame));
-}
-
-namespace {
-const bool kRegistered = (EEGfxObjectLayoutRegister(), true);
-}
-
 // the weather storms' (EEEMStorm's): every tile one step towards its place around the new centre, the storm
 // recentred on the terrain there; the tiles' bounds (gamecpp ro_views.rs over ee_gfx effect_storm.rs)
 void EEEffect::Move(const U2DPoint<long>& inCenter, U2DRectangle<long>& outBounds)
@@ -850,8 +819,30 @@ static_assert(sizeof(GEColor) == sizeof(EeGfxColor) && sizeof(GEVector) == sizeo
 // round 11, lane A: the effects' world tables' layout (gamecpp fx_world.rs)
 
 // where Base sits in a Derived object (a cast of a made-up address: nothing is read)
-#define FW_BASE(D, B) ((int64_t)(reinterpret_cast<uintptr_t>(static_cast<B*>(reinterpret_cast<D*>((uintptr_t)0x10000))) - 0x10000))
+#define FW_BASE(D, B) ((uint64_t)(reinterpret_cast<uintptr_t>(static_cast<B*>(reinterpret_cast<D*>((uintptr_t)0x10000))) - 0x10000))
 #define FW_GOBJ(m) offsetof(EEGraphicObject, m)
+#define FW_PHYSICAL(m) (offsetof(EEComplexUnit, mPhysicalModel) + offsetof(GEPhysicalModel, m))
+
+// The effects' layout (ee_gfx effect_reads.rs EeGfxObjectLayout, in its order), world and manager world: gamecpp
+// fx_world.rs registers them before main; the physical model's scale and frame are GEPhysicalModel's friend's (here)
+void EEGfxObjectLayoutRegister()
+{
+    const EeGfxObjectLayout theLayout = {
+        sizeof(EeGfxObjectLayout), FW_BASE(EEGraphicObject, EeDataGraphicObjectFields), FW_GOBJ(mModels), FW_GOBJ(mTextures),
+        FW_GOBJ(mTagPoints), FW_GOBJ(mTags), FW_GOBJ(mModel), FW_GOBJ(mDefaultPoint), FW_GOBJ(mTopPoint),
+        FW_GOBJ(mTurretParts), FW_GOBJ(mOrbitals), offsetof(EETurretPart, mModel), offsetof(EEOrbital, mModel),
+        offsetof(EEOrbital, mSpeed), offsetof(EEOrbital, mAngle), FW_BASE(EEGraphicEffect, EeDataGraphicEffectFields),
+        offsetof(EEGraphicEffect, mGraphicObject), FW_PHYSICAL(mScale), FW_PHYSICAL(mFrame), offsetof(EEComplexUnit, mTurretAngles),
+        offsetof(EEUnitClassUpgrade, mModel), offsetof(EEGraphicEffect, mLinkedEffect1), FW_GOBJ(mFileName), FW_GOBJ(mTextureName),
+        FW_GOBJ(mShadowModelName), FW_GOBJ(mShadowTextureName), FW_GOBJ(mModelNames), FW_GOBJ(mTextureNames), FW_GOBJ(mTexture),
+        FW_GOBJ(mShadowModel), FW_GOBJ(mShadowTexture), FW_GOBJ(mSounds1), FW_GOBJ(mSounds2), FW_GOBJ(mBar),
+        FW_BASE(EEGraphicObject, EeDataMediaUse), offsetof(EEGraphicEffect, mNumLoads)};
+    ee_gamecpp_fw_register(&theLayout);
+}
+
+namespace {
+const bool kRegistered = (EEGfxObjectLayoutRegister(), true);
+}
 static_assert(sizeof(std::vector<EETurretPart*>) == 3 * sizeof(void*), "fx_world.rs: a vector is three words");
 static_assert(offsetof(EEGraphicEffect, mLinkedEffect3) == offsetof(EEGraphicEffect, mLinkedEffect1) + 2 * sizeof(void*), "the links in order");
 static_assert(sizeof(EEEffectHandle) == sizeof(uint32_t) && sizeof(U2DPoint<long>) == 2 * sizeof(long), "fx_world.rs: the handles and tiles");
@@ -924,39 +915,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // the decals
     // round 11, lane A: the effects' world tables (gamecpp fx_world.rs)
     // the layout ee_gfx effect_reads.rs and gobj_media.rs read
-    case O::FwLayGobjFields: return FW_BASE(EEGraphicObject, EeDataGraphicObjectFields);
-    case O::FwLayGobjModels: return FW_GOBJ(mModels);
-    case O::FwLayGobjTextures: return FW_GOBJ(mTextures);
-    case O::FwLayGobjTagPoints: return FW_GOBJ(mTagPoints);
-    case O::FwLayGobjTags: return FW_GOBJ(mTags);
-    case O::FwLayGobjModel: return FW_GOBJ(mModel);
-    case O::FwLayGobjDefaultPoint: return FW_GOBJ(mDefaultPoint);
-    case O::FwLayGobjTopPoint: return FW_GOBJ(mTopPoint);
-    case O::FwLayGobjTurretParts: return FW_GOBJ(mTurretParts);
-    case O::FwLayGobjOrbitals: return FW_GOBJ(mOrbitals);
-    case O::FwLayTurretPartModel: return offsetof(EETurretPart, mModel);
-    case O::FwLayOrbitalModel: return offsetof(EEOrbital, mModel);
-    case O::FwLayOrbitalSpeed: return offsetof(EEOrbital, mSpeed);
-    case O::FwLayOrbitalAngle: return offsetof(EEOrbital, mAngle);
-    case O::FwLayGeffectFields: return FW_BASE(EEGraphicEffect, EeDataGraphicEffectFields);
-    case O::FwLayGeffectObject: return offsetof(EEGraphicEffect, mGraphicObject);
-    case O::FwLayGeffectLinked: return offsetof(EEGraphicEffect, mLinkedEffect1);
-    case O::FwLayComplexTurretAngles: return offsetof(EEComplexUnit, mTurretAngles);
-    case O::FwLayStatsModel: return offsetof(EEUnitClassUpgrade, mModel);
-    case O::FwLayGobjFileName: return FW_GOBJ(mFileName);
-    case O::FwLayGobjTextureName: return FW_GOBJ(mTextureName);
-    case O::FwLayGobjShadowModelName: return FW_GOBJ(mShadowModelName);
-    case O::FwLayGobjShadowTextureName: return FW_GOBJ(mShadowTextureName);
-    case O::FwLayGobjModelNames: return FW_GOBJ(mModelNames);
-    case O::FwLayGobjTextureNames: return FW_GOBJ(mTextureNames);
-    case O::FwLayGobjTexture: return FW_GOBJ(mTexture);
-    case O::FwLayGobjShadowModel: return FW_GOBJ(mShadowModel);
-    case O::FwLayGobjShadowTexture: return FW_GOBJ(mShadowTexture);
-    case O::FwLayGobjSounds1: return FW_GOBJ(mSounds1);
-    case O::FwLayGobjSounds2: return FW_GOBJ(mSounds2);
-    case O::FwLayGobjBar: return FW_GOBJ(mBar);
-    case O::FwLayGobjMediaUse: return FW_BASE(EEGraphicObject, EeDataMediaUse);
-    case O::FwLayGeffectNumLoads: return offsetof(EEGraphicEffect, mNumLoads);
     // the effects' world: the units, graphic effects, models and media
     case O::FwUnitRef: ((EEUnit*)p)->Reference();
         break;

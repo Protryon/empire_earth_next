@@ -63,6 +63,9 @@ mod imp {
     use ee_render::gfx::effect_reads::{object_layout, Gobj, GraphicEffect};
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
     use ee_render::gfx::scene::EeGfxSceneFade;
+    use ee_base::ts::{ee_ts_section_free, ee_ts_section_new};
+    use ee_render::ge::rastobj::ee_ge_rast_placed_pixel_size;
+    use ee_render::geval::viewport_ffi::ee_ge_viewport_frustum_planes;
     use ee_render::ge::game_hosts::ee_ge_game_text_new;
     use ee_render::ge::smallobj::{ee_ge_text_destroy, EeGeText};
     use ee_render::gfx::geffect_table::{ee_gfx_geffect_count, ee_gfx_geffect_get};
@@ -211,6 +214,7 @@ mod imp {
     }
 
     extern "C" {
+        fn ee_units_uck_dispatch(row: usize, class: *mut c_void, unit: *mut c_void, a: u64, b: i64, c: i64, f: *mut f32) -> i64;
         fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
         fn ee_units_cu_tiny(what: i32, unit: *mut c_void, a: *const c_void, b: i64, c: i64, x: f32, y: f32, z: f32) -> i64;
     }
@@ -946,6 +950,43 @@ mod imp {
                     ge::mouse_delete();
                     0
                 }
+                // ---- the picker's view, lock, frustum planes and entries' units
+                O::PkEntryUnit => map::world_unit((*picker(p).entries.add(a[0] as usize)).unit_id as i64) as i64,
+                O::PkTakeView => {
+                    let k = picker(p);
+                    k.viewport = *rast::frame_viewport();
+                    k.orthographic = orthographic();
+                    k.show_hidden = pref::<c_long>(&gobj::gHiddenUnitsMode);
+                    0
+                }
+                O::PkMainCameraInverse => std::ptr::addr_of!((*rast::frame_viewport()).camera_inverse) as i64,
+                O::PkClassPickable => {
+                    (ee_units_uck_dispatch(23, rec::un(p).mUnitClass.cast(), std::ptr::null_mut(), 0, 0, 0, std::ptr::null_mut())
+                        != 0) as i64 // EE_UNITS_BODY_IS_PICKABLE
+                }
+                O::PzCreateLock => {
+                    picker(p).lock = ee_ts_section_new();
+                    0
+                }
+                O::PzDestroyLock => {
+                    ee_ts_section_free(picker(p).lock as *mut EeTsSection);
+                    0
+                }
+                O::PzPlanesNew => Box::into_raw(Box::new([Ge3DPlane::default(); 6])) as i64,
+                O::PzPlanesDelete => {
+                    drop(Box::from_raw(p as *mut [Ge3DPlane; 6]));
+                    0
+                }
+                O::PzPlanesData => p as i64,
+                O::PzFrustumPlanes => {
+                    ee_ge_viewport_frustum_planes(
+                        std::ptr::addr_of!(picker(p).viewport),
+                        a[0] as usize as *const GeRectangle,
+                        orthographic(),
+                        a[1] as usize as *mut Ge3DPlane,
+                    );
+                    0
+                }
                 O::FxUnMaxHitPoints => rec::stats(rec::un(p).mStats as P).mMaxHitPoints as i64,
                 _ => return None,
             }
@@ -980,6 +1021,18 @@ mod imp {
             O::FwMeshGetZ => {
                 // SAFETY: the live map's mesh point
                 unsafe { (*ee_ge_tm_point(rast::mesh_of(p), a[0] as i32 as c_ulong, a[1] as i32 as c_ulong)).z as f64 }
+            }
+            O::PkPixelSize => {
+                // SAFETY: the picker's entry and viewport; the game's rasterizer
+                unsafe {
+                    let k = picker(p);
+                    ee_ge_rast_placed_pixel_size(
+                        plain(rasterizer()),
+                        k.entries.add(a[0] as usize) as *const c_void,
+                        &k.viewport,
+                        k.orthographic,
+                    ) as f64
+                }
             }
             O::RuTextHeight => {
                 // SAFETY: a live text's extent (GERectangle::GetHeight: bottom - top)
