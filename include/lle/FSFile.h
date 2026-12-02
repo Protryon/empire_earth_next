@@ -114,8 +114,14 @@ protected:
     // the names copied; access, version and the open flag reset; no handle or stream
     FSFile(const FSFile& inFile) : mHandle(NULL), mStream(NULL) { ee_fs_basic_init_copy(Rec(), inFile.Rec()); }
     ~FSFile() {}   // (never deleted as an FSFile: FSDeleteFile)
-    // a delete through an FSFile* or FSFileSpec*, which may be either class, does not compile: FSDeleteFile
+    // a delete through an FSFile* or FSFileSpec*, which may be either class, does not compile on MSVC: FSDeleteFile.
+    // Clang rejects `new` when operator delete is deleted, because a throwing constructor has to be able to free
+    // the memory. The body is the global deallocation, which is what FSDeleteFile's `::delete` already uses.
+#if defined(__clang__)
+    static void operator delete(void* inObject) { ::operator delete(inObject); }
+#else
     static void operator delete(void*) = delete;
+#endif
 
 public:
     void* mReserved = nullptr;                        // +0x00: the original's vtable pointer's word, kept so that
