@@ -99,3 +99,14 @@ pub(crate) fn pt_button_acquire(p: usize) {
 pub(crate) fn pt_button_release(p: usize) {
     ib_button_release(with_rec!(p, Portrait, PtF, |r| r.mButton as usize))
 }
+
+/// `gMusicManager->Start()`.
+pub(crate) fn ug_music() {
+    crate::gamecpp::music_io::request_start(get!(gMusicManager))
+}
+/// `gCommunications->IsClient()`: its client member set (the communications' head: no vtable).
+pub(crate) fn ug_is_client() -> bool {
+    let c = get!(gCommunications) as *const ee_base::record_head::NESynchronousCommunicationsHead;
+    // SAFETY: the live communications' head
+    unsafe { !(*c).client.is_null() }
+}

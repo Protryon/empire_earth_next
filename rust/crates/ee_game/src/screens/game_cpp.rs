@@ -235,23 +235,17 @@ use crate::screens::ctl_slots;
 #[cfg(not(test))]
 use crate::screens::cu_direct;
 #[cfg(not(test))]
-use crate::screens::input_direct;
-#[cfg(not(test))]
-use crate::screens::lobby_form;
-#[cfg(not(test))]
-use crate::screens::mm_direct;
-#[cfg(not(test))]
-use crate::screens::uit_globals;
-#[cfg(not(test))]
-use crate::screens::uit_lobby;
-#[cfg(not(test))]
-use crate::screens::uit_world;
-#[cfg(not(test))]
 use crate::screens::es_direct;
 #[cfg(not(test))]
 use crate::screens::fs_direct;
 #[cfg(not(test))]
 use crate::screens::gfx_direct;
+#[cfg(not(test))]
+use crate::screens::input_direct;
+#[cfg(not(test))]
+use crate::screens::lobby_form;
+#[cfg(not(test))]
+use crate::screens::mm_direct;
 #[cfg(not(test))]
 use crate::screens::obj_direct;
 #[cfg(not(test))]
@@ -266,6 +260,14 @@ use crate::screens::str_direct;
 use crate::screens::tech_direct;
 #[cfg(not(test))]
 use crate::screens::uit_direct;
+#[cfg(not(test))]
+use crate::screens::uit_globals;
+#[cfg(not(test))]
+use crate::screens::uit_lobby;
+#[cfg(not(test))]
+use crate::screens::uit_sound;
+#[cfg(not(test))]
+use crate::screens::uit_world;
 
 macro_rules! shims {
     ($( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $($sym:ident)::+ ; )*) => {
@@ -727,7 +729,7 @@ shims! {
     fn conductor() -> usize = uit_globals::conductor;
     fn conductor_volume() -> f32 = ee_screenscpp_conductor_volume;
     fn sound_manager() -> usize = uit_globals::sound_manager;
-    fn master_volume() -> f32 = ee_screenscpp_master_volume;
+    fn master_volume() -> f32 = uit_sound::master_volume;
     // the window events' one-call ops (ui_calls.rs ui_event; the C++ switch until UI lane round 16)
     fn ui_has_keyboard() -> bool = input_direct::ui_has_keyboard;
     fn ui_has_mouse() -> bool = input_direct::ui_has_mouse;
@@ -737,7 +739,7 @@ shims! {
     fn ui_lobby_open() -> bool = ee_screenscpp_ui_lobby_open;
     fn ui_lobby_shutdown() = ee_screenscpp_ui_lobby_shutdown;
     fn ui_set_music_volume(volume: f32) = ee_screenscpp_ui_set_music_volume;
-    fn ui_set_master_volume(volume: f32) = ee_screenscpp_ui_set_master_volume;
+    fn ui_set_master_volume(volume: f32) = uit_sound::ui_set_master_volume;
     fn ui_mute(muted: bool) = ee_screenscpp_ui_mute;
     fn ui_center_mouse() = ee_screenscpp_ui_center_mouse;
     fn ui_pointer_post(message: u32) = mouse_pointer::post_message;
@@ -1117,7 +1119,7 @@ shims! {
     fn sbt_string_clear() = str_direct::sbt_string_clear;
     fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
     fn sbt_chat_add_string() = ee_screenscpp_sbt_chat_add_string;
-    fn sbt_shift() -> bool = ee_screenscpp_sbt_shift;
+    fn sbt_shift() -> bool = uit_sound::sbt_shift;
     fn sbt_is_command(rec: usize) -> bool = uit_direct::sbt_is_command;
     fn sbt_node(rec: usize) -> usize = ee_screenscpp_sbt_node;
     fn sbt_node_kind(node: usize) -> i64 = uit_direct::sbt_node_kind;
@@ -1156,9 +1158,9 @@ shims! {
     fn sbt_main_group_l1c(value: i64) = ee_screenscpp_sbt_main_group_l1c;
     fn sbt_main_group_reset() = ee_screenscpp_sbt_main_group_reset;
     fn sbt_object(button: usize) -> usize = uit_direct::sbt_object;
-    fn sbt_object_release(button: usize) = ee_screenscpp_sbt_object_release;
+    fn sbt_object_release(button: usize) = uit_sound::sbt_object_release;
     fn sbt_object_clear(button: usize) = uit_direct::sbt_object_clear;
-    fn sbt_object_acquire(button: usize) = ee_screenscpp_sbt_object_acquire;
+    fn sbt_object_acquire(button: usize) = uit_sound::sbt_object_acquire;
     fn sbt_set_object(button: usize, index: u32) = ee_screenscpp_sbt_set_object;
     fn sbt_set_node_object(button: usize, technology: i64) = ee_screenscpp_sbt_set_node_object;
     fn sbt_set_count(button: usize, count: i64) = uit_direct::sbt_set_count;
@@ -1653,7 +1655,7 @@ shims! {
     // EEUICCommandUnits.cpp's (command_units_calls.rs)
     fn cu_set_listener(cu: usize, listener: usize) = uit_direct::cu_set_listener;
     fn cu_listener_reference(cu: usize) = obj_direct::cu_listener_reference;
-    fn cu_always_dirty(cu: usize) = ee_screenscpp_cu_always_dirty;
+    fn cu_always_dirty(cu: usize) = uit_sound::cu_always_dirty;
     fn cu_model_new(cu: usize) = ee_screenscpp_cu_model_new;
     fn cu_model_reference(cu: usize) = obj_direct::cu_model_reference;
     fn cu_point(cu: usize, index: u32, x: f32, y: f32, z: f32) = cu_direct::cu_point;
@@ -2021,7 +2023,7 @@ shims! {
     fn mf_has_node(rec: usize) -> bool = uit_direct::mf_has_node;
     fn mf_node_class_exists(rec: usize) -> bool = uit_direct::mf_node_class_exists;
     fn mf_can_produce(rec: usize, technology: i64) -> i64 = ee_screenscpp_mf_can_produce;
-    fn mf_play_sound(sound: i64) = ee_screenscpp_mf_play_sound;
+    fn mf_play_sound(sound: i64) = uit_sound::mf_play_sound;
     fn mf_chat_log_error(rec: usize) = ee_screenscpp_mf_chat_log_error;
     fn mf_selected_count() -> i64 = uit_world::mf_selected_count;
     fn mf_node_calamity(rec: usize) -> i64 = uit_direct::mf_node_calamity;
@@ -2029,7 +2031,7 @@ shims! {
     fn mf_has_calamity(rec: usize) -> bool = uit_direct::mf_has_calamity;
     fn mf_calamity_cast(rec: usize) = ee_screenscpp_mf_calamity_cast;
     fn mf_user_paused() -> bool = uit_direct::mf_user_paused;
-    fn mf_master_volume() = ee_screenscpp_mf_master_volume;
+    fn mf_master_volume() = uit_sound::mf_master_volume;
     fn mf_mouse_position(x: f32, y: f32) = input_direct::mf_mouse_position;
     fn mf_fill_hack(rec: usize) = ee_screenscpp_mf_fill_hack;
     fn mf_has_techs() -> bool = tech_direct::mf_has_techs;
@@ -2210,7 +2212,7 @@ shims! {
     fn up_class_technology(unit_type: i64) -> i64 = ee_screenscpp_up_class_technology;
     fn up_node(technology: i64) -> usize = tech_direct::up_node;
     fn up_text_cost(call: usize, node: usize, unit: usize, factor: f32) = ee_screenscpp_up_text_cost;
-    fn up_sound(which: u32) = ee_screenscpp_up_sound;
+    fn up_sound(which: u32) = uit_sound::up_sound;
     fn up_help_label(call: usize) -> usize = ee_screenscpp_up_help_label;
     fn up_help_label_set(label: usize, call: usize) = ee_screenscpp_up_help_label_set;
     fn up_bg_opacity(call: usize, opacity: f32) = obj_direct::up_bg_opacity;
@@ -2618,7 +2620,7 @@ shims! {
     fn pt_unit_hp_positive(p: usize) -> bool = uit_direct::pt_unit_hp_positive;
     fn pt_unit_on_tile(p: usize) -> bool = uit_direct::pt_unit_on_tile;
     fn pt_unit_complex_field(p: usize) -> usize = uit_direct::pt_unit_complex_field;
-    fn pt_sound() = ee_screenscpp_pt_sound;
+    fn pt_sound() = uit_sound::pt_sound;
     fn pt_new_bitmap(p: usize) = ee_screenscpp_pt_new_bitmap;
     fn pt_bitmap_location(p: usize, x: f32, y: f32) = obj_direct::pt_bitmap_location;
     fn pt_draw_init(p: usize, rect: EeScreensShimF32Out) = uit_direct::pt_draw_init;
@@ -2693,8 +2695,8 @@ shims! {
     fn ib_select_these(ids: usize, count: u64) -> usize = ee_screenscpp_ib_select_these;
     fn ib_send(message: usize) = ee_screenscpp_ib_send;
     fn ib_sound(p: usize, slot: u32) = ee_screenscpp_ib_sound;
-    fn ib_ctrl() -> bool = ee_screenscpp_ib_ctrl;
-    fn ib_shift() -> bool = ee_screenscpp_ib_shift;
+    fn ib_ctrl() -> bool = uit_sound::ib_ctrl;
+    fn ib_shift() -> bool = uit_sound::ib_shift;
     fn ib_mouse_x(p: usize) -> f32 = obj_direct::ib_mouse_x;
     fn ib_contains(p: usize) -> bool = obj_direct::ib_contains;
     fn ib_button_acquire(button: usize) = uit_globals::ib_button_acquire;
@@ -2853,7 +2855,7 @@ shims! {
     fn ug_resize_game(ui: usize, a: bool, b: bool) = ee_screenscpp_ug_resize_game;
     fn ug_resize_menu(ui: usize, a: bool, b: bool) = ee_screenscpp_ug_resize_menu;
     fn ug_physics_post(message: u64) = ee_screenscpp_ug_physics_post;
-    fn ug_music() = ee_screenscpp_ug_music;
+    fn ug_music() = uit_globals::ug_music;
     fn ug_prepare_save() = ee_screenscpp_ug_prepare_save;
     fn ug_save_scenario() -> i64 = ee_screenscpp_ug_save_scenario;
     fn ug_save_error() = ee_screenscpp_ug_save_error;
@@ -2874,13 +2876,13 @@ shims! {
     fn ug_world_clear() = cpp_direct::ug_world_clear;
     fn ug_one_record() -> bool = ee_screenscpp_ug_one_record;
     fn ug_has_communications() -> bool = uit_globals::ug_has_communications;
-    fn ug_is_client() -> bool = ee_screenscpp_ug_is_client;
+    fn ug_is_client() -> bool = uit_globals::ug_is_client;
     fn ug_server_lost_after_loading() -> bool = ee_screenscpp_ug_server_lost_after_loading;
     fn ug_unload_media() = ee_gamecpp_startup_unload_media;
     fn ug_lobby_open() -> bool = ee_screenscpp_ug_lobby_open;
     fn ug_create_editor() = cpp_direct::ug_create_editor;
     fn ug_load_scendefault() -> i64 = ee_screenscpp_ug_load_scendefault;
-    fn ug_stop_one_shots() = ee_screenscpp_ug_stop_one_shots;
+    fn ug_stop_one_shots() = uit_sound::ug_stop_one_shots;
     fn ug_graphics_paused() -> bool = uit_direct::ug_graphics_paused;
     fn ug_can_buy_civ() -> bool = uit_world::ug_can_buy_civ;
     fn ug_custom_civs() -> bool = uit_direct::ug_custom_civs;
@@ -3066,8 +3068,8 @@ shims! {
     fn upb_set_last_message(button: usize, value: u64) = uit_direct::upb_set_last_message;
     fn upb_set_cost_label(button: usize, label: usize) = uit_direct::upb_set_cost_label;
     fn upb_bg_opacity(button: usize, opacity: f32) = obj_direct::upb_bg_opacity;
-    fn upb_border_opacity(button: usize, opacity: f32) = ee_screenscpp_upb_border_opacity;
-    fn upb_border_thickness(button: usize, thickness: u32) = ee_screenscpp_upb_border_thickness;
+    fn upb_border_opacity(button: usize, opacity: f32) = uit_sound::upb_border_opacity;
+    fn upb_border_thickness(button: usize, thickness: u32) = uit_sound::upb_border_thickness;
     fn upb_set_disabled(button: usize, value: bool) = uit_direct::upb_set_disabled;
     fn upb_disabled(button: usize) -> bool = ee_screenscpp_upb_disabled;
     fn upb_base_button_down(button: usize) = ee_screenscpp_upb_base_button_down;
@@ -3168,7 +3170,7 @@ shims! {
     fn sbm_is_command(button: usize) -> bool = uit_direct::sbm_is_command;
     fn sbm_capture_mouse(button: usize) = ee_screenscpp_sbm_capture_mouse;
     fn sbm_base_button_down(button: usize) = ee_screenscpp_sbm_base_button_down;
-    fn sbm_state(button: usize) -> u32 = ee_screenscpp_sbm_state;
+    fn sbm_state(button: usize) -> u32 = uit_sound::sbm_state;
     fn sbm_hot_key_up(button: usize) = uit_globals::sbm_hot_key_up;
     fn sbm_base_tabbed_from(button: usize) = ee_screenscpp_sbm_base_tabbed_from;
     fn mff_read_bool(file: usize, field: usize) -> i64 = ee_screenscpp_mff_read_bool;
