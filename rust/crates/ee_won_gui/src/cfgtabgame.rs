@@ -62,18 +62,18 @@ struct Frame {
 }
 
 /// Holds `p` (a RefCount object; none for 0).
-fn hold(p: isize) {
+pub(crate) fn hold(p: isize) {
     if p != 0 {
         crate::gamewin::rf(p, true);
     }
 }
-fn release(p: isize) {
+pub(crate) fn release(p: isize) {
     if p != 0 {
         crate::gamewin::rf(p, false);
     }
 }
 /// A SmartPtr slot = `v` (held), the old one given back.
-fn assign(slot: &mut isize, v: isize) {
+pub(crate) fn assign(slot: &mut isize, v: isize) {
     hold(v);
     release(std::mem::replace(slot, v));
 }
@@ -83,7 +83,7 @@ fn adopt(slot: &mut isize, v: isize) {
 }
 
 /// A held `SmartPtr<T>` box (the compositions read its first word): `v` held.
-fn boxed(v: isize) -> isize {
+pub(crate) fn boxed(v: isize) -> isize {
     hold(v);
     boxed_adopt(v)
 }
@@ -92,14 +92,14 @@ fn boxed_adopt(v: isize) -> isize {
     Box::into_raw(Box::new(v)) as isize
 }
 /// A box freed, its object given back.
-fn unbox(b: isize) {
+pub(crate) fn unbox(b: isize) {
     if b != 0 {
         // SAFETY: a box `boxed` made
         release(*unsafe { Box::from_raw(b as *mut isize) });
     }
 }
 /// A box's object.
-fn held(b: isize) -> isize {
+pub(crate) fn held(b: isize) -> isize {
     // SAFETY: a box `boxed` made
     unsafe { *(b as *const isize) }
 }
@@ -578,9 +578,29 @@ unsafe extern "C" fn op(p: *mut c_void, o: T, x: isize, y: isize, z: isize, ok: 
     }
 }
 
+/// `CfgKindV24(config, kind, key)` of the config whose Rust object is `o`: its kind's tables and its bases' walked
+/// (cfgcomp.rs), MODIFY and MAPCOMPONENT through their handlers; 1 when a step held the key, 0 when none did, 3 for a
+/// lobby control's kind (the lobby's reader).
+pub(crate) fn v24(cx: &Cx, o: *mut c_void, kind: i32, key: &[u8]) -> R<i32> {
+    use crate::cfgcomp::EeWonCfgKeyOp as Op;
+    // SAFETY: a config kind the C++ passed
+    let kind = unsafe { std::mem::transmute::<i32, crate::cfgkind::EeWonCfgKind>(kind) };
+    if crate::cfgkind::class(kind).order == crate::cfgkind::Order::Lobby {
+        return Ok(3);
+    }
+    // SAFETY: the config's live Rust object
+    let cfg = unsafe { &*(o as *const EeWonCompCfg) };
+    let held = crate::cfgcomp::v24_walk(kind, key, |op, table| match op {
+        Op::RunTable => run(cx, o, table, key),
+        Op::HandleModify => cfg.handle_modify(cx),
+        Op::HandleMapComponent => cfg.handle_map_component(cx),
+    })?;
+    Ok(i32::from(held))
+}
+
 /// `ComponentConfig::RunTable(table, key)` of the config whose Rust object is `o`: true when the table holds the key
 /// and it was handled, false for a key it does not hold; a read's, a setter's or a composition's failure.
-pub(crate) fn run(cx: &Cx, o: *mut c_void, table: i32, key: &[u8]) -> R<bool> {
+fn run(cx: &Cx, o: *mut c_void, table: i32, key: &[u8]) -> R<bool> {
     let Some(prog) = crate::cfgtab::program(table, key) else { return Ok(false) };
     let cc = o as *mut EeWonCompCfg;
     // SAFETY: the shared empty text (each slot holds one reference)
