@@ -434,6 +434,16 @@ fn applying_heights_clamps_flattens_and_sets_the_tiles() {
 }
 
 #[test]
+fn aoi_biomes_paints_land_with_the_nine_biome_textures() {
+    let mut f = Fixture::new(32);
+    let mut h = Fake::new(32);
+    let tex: Vec<i32> = (10..19).collect();
+    f.run(&mut h, |g, h| g.aoi_biomes(h, &tex, [0, -1, 1, 1, 1]));
+    assert!(!h.painted.is_empty(), "no terrain painted");
+    assert!(h.painted.iter().all(|&(_, _, t)| (10..19).contains(&t)), "a texture outside the biome set");
+}
+
+#[test]
 fn players_must_stand_on_dry_land_and_apart() {
     let mut f = Fixture::new(16);
     let mut h = Fake::new(16);
