@@ -583,7 +583,7 @@ fn ambient_units_go_on_unclaimed_cells_away_from_the_edge() {
 }
 
 #[test]
-fn age_of_ai_maps_place_no_ambient_units_or_inherited_walls() {
+fn age_of_ai_maps_skip_ambient_units_and_space_map_walls() {
     let mut f = Fixture::new(8);
     let mut h = Fake::new(8);
     one_terrain(&mut f);
@@ -595,13 +595,17 @@ fn age_of_ai_maps_place_no_ambient_units_or_inherited_walls() {
     assert_eq!(h.painted.len(), 64);
     assert!(h.at_tile.is_empty());
     assert!(f.claimed.rows.iter().all(|row| row.iter().all(|&cell| cell == 0)));
-    // a wall from the borrowed script is not placed either
+    // a wall from the borrowed script is placed on a normal map, but not on a space map (it can be a space wall)
     f.players = vec![EeRmapGamePlayer { position: Point::new(4.0, 4.0), index: 2, is_neutral: 0 }];
     f.unit_names = vec![EeRmapGameUnitName { unit_class: 2, size: 1 }];
     f.walls = vec![EeRmapGameWall { start_x: 1, start_y: 1, end_x: 3, end_y: 1, unit_type: 0 }];
     h.classes[2] = Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 0, is_wall: 1 });
     f.run(&mut h, |g, h| g.place_features(h));
-    assert!(h.walls.is_empty());
+    assert_eq!(h.walls.len(), 1, "a normal map places the script's wall");
+    h.walls.clear();
+    f.state.is_space_map = 1;
+    f.run(&mut h, |g, h| g.place_features(h));
+    assert!(h.walls.is_empty(), "a space map skips a possible space wall");
 }
 
 #[test]

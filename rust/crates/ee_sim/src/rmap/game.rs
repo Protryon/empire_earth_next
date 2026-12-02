@@ -1168,8 +1168,9 @@ impl<'a> Game<'a> {
                 let owner = if f.is_world_unit != 0 { 0 } else { player };
                 self.create_feature_unit(host, owner, class_index, x, y, f.angle);
             }
-            // the borrowed script's start walls are not part of an "Age of AI" map (they can be space walls)
-            if !self.aoi {
+            // the borrowed script's start walls are placed on a normal "Age of AI" map; on a space map they can
+            // be space walls (buildings), so they are skipped there
+            if !self.aoi || !self.is_space_map() {
                 for w in self.walls {
                     let Some(entry) = self.unit_name(w.unit_type) else { continue };
                     if entry.unit_class as u32 >= class_count {
