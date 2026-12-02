@@ -107,7 +107,7 @@ extern "C" fn unit_release(u: u64) {
     h(O::FwUnitDeref, u as P, &[]);
 }
 extern "C" fn unit_by_id(id: u32) -> u64 {
-    h(O::WorldUnit, 0, &[id as i64]) as u64
+    crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as u64
 }
 extern "C" fn graphic_effect_reference(e: u64) {
     h(O::FwGeffRef, e as P, &[]);
@@ -195,12 +195,12 @@ extern "C" fn mesh() -> *const EeGeTerrainMesh {
     hp(O::MpMeshRust, super::map::world_map(), &[]) as *const EeGeTerrainMesh
 }
 extern "C" fn unit_graphic(_: *mut c_void, u: u64) -> u64 {
-    h(O::UnGetModel, u as P, &[]) as u64
+    crate::gamecpp::gameops_direct::un_get_model(u as P, &[], &[]) as u64
 }
 
 // the weather storms' map
 extern "C" fn storm_on_map(_: *mut c_void, x: i32, y: i32) -> bool {
-    hp(O::MapTile, 0, &[x as i64, y as i64]) != 0
+    crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize != 0
 }
 extern "C" fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
     hd(O::FwMeshGetZ, super::map::world_map(), &[x as i64, y as i64], &[])

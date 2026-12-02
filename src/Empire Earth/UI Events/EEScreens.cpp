@@ -383,7 +383,7 @@ extern "C" void ee_screenscpp_display_message(EeScreensShimText inText, bool inF
 extern "C" bool ee_screenscpp_campaign_load(EeScreensShimText inFile)
 { return EECampaignFormManager::Get()->mCampaign.Load(EEShimText(inFile), EEScratch<UWideString>(kScratchCampaignError), false); }
 extern "C" void ee_screenscpp_send_connection_request(EeScreensShimText inName)
-{ gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(inName)}), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(inName)}), kSlotNone); }
 extern "C" uintptr_t ee_screenscpp_path_new() { return (uintptr_t)new FSPath; }
 extern "C" void ee_screenscpp_path_dereference(uintptr_t inPath) { reinterpret_cast<FSPath*>(inPath)->Dereference(); }
 extern "C" void ee_screenscpp_spec_set_volume_startup(uintptr_t inSpec) { S(inSpec)->SetVolume(gStartupVolume); }
@@ -447,7 +447,7 @@ extern "C" void ee_screenscpp_pdcs_civs_clear() { EEScratch<std::vector<EECivili
 extern "C" void ee_screenscpp_pdcs_civs_get() { ee_screens_civm_civilizations((uintptr_t)&(EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)), 0, true); }
 extern "C" uint32_t ee_screenscpp_pdcs_civs_count() { return (uint32_t)EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs).size(); }
 extern "C" uintptr_t ee_screenscpp_civ_request_new()
-{ return (uintptr_t)static_cast<NEMessage*>(new EEMRecord(kMessageCivUpgradesRequested, {gWorld.mCurrentPlayer, 0, EEScratch<std::vector<EECivUpgrade>>(kScratchPdcsUpgrades), EEScratch<UWideString>(kScratchPdcsName)})); }
+{ return (uintptr_t)static_cast<NEMessage*>(EENewMRecord(kMessageCivUpgradesRequested, {gWorld.mCurrentPlayer, 0, EEScratch<std::vector<EECivUpgrade>>(kScratchPdcsUpgrades), EEScratch<UWideString>(kScratchPdcsName)})); }
 extern "C" void ee_screenscpp_lobby_copy_new() { EEScratch<EEGameOptions*>(kScratchLobbyCopy) = new EEGameOptions; }
 extern "C" void ee_screenscpp_lobby_copy_from_options() { *EEScratch<EEGameOptions*>(kScratchLobbyCopy) = gWorld.mLobbyOptions; }
 extern "C" void ee_screenscpp_lobby_copy_clear_load_type() { EEScratch<EEGameOptions*>(kScratchLobbyCopy)->mLoadType = 0; }
@@ -629,11 +629,11 @@ extern "C" void ee_screenscpp_rc_le_bitmap_off(uintptr_t inForm, uint32_t inCont
 extern "C" void ee_screenscpp_rc_le_ping(uintptr_t inForm, uint32_t inControl, float inPing)
 { static_cast<EEUICPing*>(F(inForm)->GetControl(inControl))->SetPing(inPing); }
 extern "C" void ee_screenscpp_rc_le_disconnect()
-{ gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}), kSlotNone); }
+{ gCommunications->ProcessGuaranteedLocalUserInput(EENewNEMRecord(kNetMessageClientDisconnectionNotification, {false}), kSlotNone); }
 extern "C" uint32_t ee_screenscpp_rc_le_rule(uint32_t inWhich, uint32_t inArg)
 { return EEScreensLobbyRule(inWhich, inArg); }
 extern "C" void ee_screenscpp_rc_go_request_pause()
-{ gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone); }
+{ gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientRequestPause), kSlotNone); }
 
 // TEST ONLY: the world lock, for the SGVW trace's note of the reading thread's holds (ee_game screens/sgvw.rs)
 extern "C" const void* ee_screenscpp_sgvw_world_lock() { return gWorld.mLock; }

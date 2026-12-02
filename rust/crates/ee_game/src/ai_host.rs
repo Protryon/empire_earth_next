@@ -361,13 +361,13 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
                 crate::gamecpp::world::ee_gamecpp_world_set_stance(world, id, a as c_long, b as c_long);
                 0
             }
-            // EEDoesWallGateFitOnUnit(a, b, c, units): the units into a fresh vector (read by no one)
+            // EEDoesWallGateFitOnUnit(a, b, c, units): the units into a fresh vector (the host's scratch vector, read by no one)
             EE_AI_UNITS_HOST_GATE_FITS => {
                 let (x, y) = {
                     let t = ee_sim::world::WorldRead::begin();
                     ee_sim::world::UnitView::of(&t, a as u64).map_or((0, 0), |u| u.tile_xy())
                 };
-                let units = crate::gamecpp::hp(O::VecUnitsNew, 0, &[]);
+                let units = ee_sim::units::ucb_gate::game::ai_gate_units();
                 let fits = ee_sim::units::ucn_noted::ee_units_ucn_wall_gate_fit(
                     x as i32,
                     y as i32,
@@ -375,7 +375,6 @@ pub unsafe extern "C" fn ee_ai_units_host_cpp(
                     c as c_long as u32,
                     units as u64,
                 );
-                h(O::VecUnitsDelete, units, &[]);
                 i64::from(fits)
             }
             EE_AI_UNITS_HOST_TAKE_RESOURCE => {

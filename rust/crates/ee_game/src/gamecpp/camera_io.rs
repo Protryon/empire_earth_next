@@ -20,7 +20,7 @@ use crate::app::camera::{
 use crate::app::camera_ffi::*;
 
 use super::camera_host::ee_gamecpp_camera_unit_point;
-use super::{cptr, h, hd, hf, hp, ptr, O, P};
+use super::{cptr, h, hd, hf, ptr, O, P};
 
 /// The tile coordinate of a unit off the map.
 const OFF_MAP: c_long = -10000;
@@ -270,10 +270,10 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             set_unit(io.slot, io.id);
         }
         EE_APP_CAMERA_OP_REFERENCE => {
-            h(O::CgUnitReference, unit, &[]);
+            crate::gamecpp::unit_reference(unit);
         }
         EE_APP_CAMERA_OP_DEREFERENCE => {
-            h(O::CgUnitDereference, unit, &[]);
+            crate::gamecpp::unit_dereference(unit);
         }
         EE_APP_CAMERA_OP_UNIT_STATE => {
             io.id = if unit == 0 {
@@ -312,7 +312,8 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
         }
         EE_APP_CAMERA_OP_HIDDEN => {
             io.flag = unit != 0
-                && hp(O::UnPlayer, unit, &[]) != hp(O::WorldCurrentPlayer, 0, &[])
+                && crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize
+                    != crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize
                 && h(O::EcIsSeen, unit, &[]) == 0;
         }
         EE_APP_CAMERA_OP_KEY_COUNT => io.id = keys().len() as u32,
@@ -337,7 +338,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
         EE_APP_CAMERA_OP_WORLD_CAMERA_YAW => io.x = super::records::g_rts().mCameraYaw,
         EE_APP_CAMERA_OP_VALID_TILE => io.flag = hf(O::EcValidTile, 0, &[], &[io.x, io.y]) != 0,
         EE_APP_CAMERA_OP_VALID_POINT => io.flag = hf(O::EcValidPoint, 0, &[], &[io.x, io.y]) != 0,
-        EE_APP_CAMERA_OP_MESH_Z => io.z = hd(O::MeshZ, 0, &[], &[io.x, io.y]),
+        EE_APP_CAMERA_OP_MESH_Z => io.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[io.x, io.y]) as f32,
         EE_APP_CAMERA_OP_EDGE_PLANES => {
             h(O::EcFrontPlane, 0, &[ptr(&mut io.planes.front)]);
             h(O::EcBackPlane, 0, &[ptr(&mut io.planes.back)]);

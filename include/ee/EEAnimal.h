@@ -15,25 +15,23 @@ class EEMedia;
 class EEUnitClass;
 class FSFileSpec;
 
+// the animal types' table (0x8e60d0 EEAnimal::sTable; Rust's: ee_data db_tables.rs)
+extern "C" EeDbPtrTable ee_db_animals;
+
 class EEAnimal : public EeDataAnimalFields {
 public:
     EEAnimal() : EeDataAnimalFields() {  }
     // +0x00 0xd49f6 (??_G 0xd49da)
-    ~EEAnimal();
-    static long Load(FSFileSpec* inFile);
-    static void Unload();
-    EEUnitClass* GetUnitClass();
-    static EEAnimal* Find(long inUnitType); // 0xd5301 (the last record of that unit type)
+    // (the load, the unload, the media and the destruction: ee_game gamecpp db_media.rs; Find: ee_data_animal_find)
     // inline (out of line COMDAT 0xa53da after its first user EEHerd.cpp: cdecl, sTable[inIndex]) (provisional name)
-    static EEAnimal* Get(long inIndex) { return EEAnimal::sTable[inIndex]; }
+    static EEAnimal* Get(long inIndex) { return (EEAnimal*)ee_db_animals.mData[inIndex]; }
 
     std::vector<long> mL04;                 // +0x04 (record +0x88..+0x94, the positive ones)
     std::vector<EEMedia*> mSounds;          // +0x14 (record +0xe8..+0xf0; LoadMedia'd)
     EEMedia* mMedia = nullptr;              // +0x24 (record +0xe4)
     // inline (EEHerd's GetRandom(min, max) calls load both before pushing: 0x4a475f) (provisional names)
     float GetNewbornGrowth() const { return this->mNewbornGrowth; }
-
-    static std::vector<EEAnimal*> sTable;   // 0x8e60d0 (guard byte 0x8e60c8 bit 1)
 };
+
 
 #endif

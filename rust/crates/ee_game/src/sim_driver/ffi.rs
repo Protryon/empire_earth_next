@@ -108,7 +108,7 @@ pub unsafe fn sim_main(argc: c_int, argv: *const *const c_char) -> c_int {
     }
     #[cfg(windows)]
     {
-        use windows_sys_059::Win32::System::LibraryLoader::GetModuleHandleA;
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleA;
         const SW_HIDE: i32 = 0;
         let empty: [c_char; 1] = [0];
         // SAFETY: this module's handle; an empty command line
