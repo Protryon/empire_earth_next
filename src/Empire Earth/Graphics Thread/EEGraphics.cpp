@@ -541,24 +541,14 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     switch (inOp) {
     case O::RuMainViewport: return RU_P64(&gU4E8F08);
     // round 11, lane A: the render lists' view (gamecpp ro_lists.rs)
-    case O::RlLayUnitStride: return sizeof(EERenderUnit);
-    case O::RlLayUnitHealthBars: return offsetof(EERenderUnit, mHealthBars);
-    case O::RlLayUnitTurretAngles: return offsetof(EERenderUnit, mTurretAngles);
-    case O::RlLayUnitTurretModels: return offsetof(EERenderUnit, mTurretModels);
-    case O::RlLayUnitOrbitalAngles: return offsetof(EERenderUnit, mOrbitalAngles);
-    case O::RlLayUnitOrbitalModels: return offsetof(EERenderUnit, mOrbitalModels);
-    case O::RlLayUnitWheelAngles: return offsetof(EERenderUnit, mWheelAngles);
-    case O::RlLayUnitWheelModels: return offsetof(EERenderUnit, mWheelModels);
-    case O::RlLayUnitName: return offsetof(EERenderUnit, mName);
-    case O::RlLayRecordStride: return sizeof(EERenderUnitRecord);
-    case O::RlLayRecordHeights: return offsetof(EERenderUnitRecord, mHeights);
-    case O::RlLayRecordCells: return offsetof(EERenderUnitRecord, mCells);
-    case O::RlLayRecordTileX: return offsetof(EERenderUnitRecord, mTileX);
-    case O::RlLayRecordTileY: return offsetof(EERenderUnitRecord, mTileY);
-    case O::RlLayLineStride: return sizeof(EERenderLine);
-    case O::RlLayLinePoints: return offsetof(EERenderLine, mPoints);
-    case O::RlLayLineTexture: return offsetof(EERenderLine, mTexture);
-    case O::RlLayLineWidth: return offsetof(EERenderLine, mWidth);
+    case O::RlLayout: *(EeGfxRfilLayout*)a[0] = EeGfxRfilLayout{sizeof(EeGfxRfilLayout), sizeof(EERenderUnit),
+            offsetof(EERenderUnit, mHealthBars), offsetof(EERenderUnit, mTurretAngles), offsetof(EERenderUnit, mTurretModels),
+            offsetof(EERenderUnit, mOrbitalAngles), offsetof(EERenderUnit, mOrbitalModels), offsetof(EERenderUnit, mWheelAngles),
+            offsetof(EERenderUnit, mWheelModels), offsetof(EERenderUnit, mName), sizeof(EERenderUnitRecord),
+            offsetof(EERenderUnitRecord, mHeights), offsetof(EERenderUnitRecord, mCells), offsetof(EERenderUnitRecord, mTileX),
+            offsetof(EERenderUnitRecord, mTileY), sizeof(EERenderLine), offsetof(EERenderLine, mPoints),
+            offsetof(EERenderLine, mTexture), offsetof(EERenderLine, mWidth)};
+        break;
     case O::RlUnits: return RU_P64(EERenderLists::sInstance.mRenderUnits);
     case O::RlShadows: return RU_P64(EERenderLists::sInstance.mRenderShadows);
     case O::RlLabelUnit: return RU_P64(gU529044);
