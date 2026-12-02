@@ -310,6 +310,7 @@ pub fn new_request(op: *mut crate::reqop::EeWonReqOp, context: *mut c_void) -> *
     cpp
 }
 /// `new RustServerOp(request, context, auth)`: an authenticated request (`AUTH_TYPE_SESSION`) on the context, held.
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the objects reach only the new op's members, as the case passed them
 pub fn new_auth_request(op: *mut crate::reqop::EeWonReqOp, context: *mut c_void, auth: *mut c_void) -> *mut c_void {
     // SAFETY: the caller's new request op (taken), live context and auth context
     let cpp = unsafe { crate::reqhost::ee_won_hostop_new_request(op, true, context, std::ptr::null(), 1, auth) };
@@ -317,6 +318,7 @@ pub fn new_auth_request(op: *mut crate::reqop::EeWonReqOp, context: *mut c_void,
     cpp
 }
 /// `GetCertOp(auth)` (certhost.rs): a server op with the auth context's server context and the context, held.
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the objects reach only the new op's members, as the case passed them
 pub fn new_get_cert(auth: *mut c_void) -> *mut c_void {
     let Some(c) = cppcore::auth_ctx_of(auth) else { return null_mut() };
     // SAFETY: the auth context's live Rust context; a new Rust op, taken; the table is bound (the caller's check)
@@ -351,9 +353,9 @@ pub fn hostop_num(o: *mut c_void, which: i32, index: i64) -> i64 {
 /// A Rust op's socket (`RustServerOp::GetSocket()`; null for none or another op).
 pub fn hostop_socket(o: *mut c_void) -> *mut c_void {
     // SAFETY: the op's live Rust op
-    cppcore::host_op_of(o).map_or(0, |h| unsafe {
-        crate::hostbase::ee_won_hostop_base_get(h, crate::hostbase::EE_WON_HOSTBASE_SOCKET)
-    }) as isize as *mut c_void
+    cppcore::host_op_of(o)
+        .map_or(0, |h| unsafe { crate::hostbase::ee_won_hostop_base_get(h, crate::hostbase::EE_WON_HOSTBASE_SOCKET) })
+        as isize as *mut c_void
 }
 /// A Rust op's address by number (`RustServerOp::AddrOf`; an invalid address for none or another op).
 pub fn hostop_addr(o: *mut c_void, which: i32) -> EeWonIpAddr {

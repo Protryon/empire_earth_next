@@ -191,7 +191,9 @@ fn make_host(op: *mut EeWonHostOp) -> *mut NetRc {
 pub unsafe extern "C" fn ee_won_netmade_host_op(op: *mut EeWonHostOp) -> *mut c_void {
     let r = make_host(op);
     // SAFETY: the new op's objects
-    unsafe { crate::hostop::ee_won_hostop_bind_native(op, None, r.cast(), r.cast(), (*r).parts[0].cast(), (*r).tracker) };
+    unsafe {
+        crate::hostop::ee_won_hostop_bind_native(op, None, r.cast(), r.cast(), (*r).parts[0].cast(), (*r).tracker)
+    };
     r.cast()
 }
 

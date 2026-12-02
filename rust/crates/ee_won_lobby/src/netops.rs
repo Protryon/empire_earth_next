@@ -238,11 +238,18 @@ pub fn route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, b: isize, c:
             held(unsafe { ee_won_net::netmade::ee_won_netmade_route_conn() })
         }
         R::DirOpNew => {
-            let types = [b"_C ".as_ptr() as *const std::ffi::c_char, b"_L ".as_ptr() as *const std::ffi::c_char];
+            let types = [c"_C".as_ptr(), c"_L".as_ptr()];
             let wchar = if cfg!(windows) { 2 } else { 4 };
             // SAFETY: the caller's text (`c` units at `b`); the static entity types
             let q = unsafe {
-                ee_won_net::reqmake::ee_won_reqmake_get_dir(0x0400_0622, b as *const c_void, c as usize, wchar, types.as_ptr(), 2)
+                ee_won_net::reqmake::ee_won_reqmake_get_dir(
+                    0x0400_0622,
+                    b as *const c_void,
+                    c as usize,
+                    wchar,
+                    types.as_ptr(),
+                    2,
+                )
             };
             net::new_request(q, p) as isize
         }
