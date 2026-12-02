@@ -179,7 +179,9 @@ pub fn area_tile_points(h: u64) -> Vec<EePoint> {
 pub fn forests() -> Vec<u64> {
     let mut n = 0;
     // SAFETY: the registered continent manager's record
-    let p = unsafe { crate::astar::cm::ee_astar_cm_table(crate::astar::world_view::cm_ptr(), EeAStarCmTable::Forests, &mut n) };
+    let p = unsafe {
+        crate::astar::cm::ee_astar_cm_table(crate::astar::world_view::cm_ptr(), EeAStarCmTable::Forests, &mut n)
+    };
     if n == 0 {
         return Vec::new();
     }

@@ -174,12 +174,7 @@ fn read_block(file: Pf, limit: c_ulong, zero_fails: bool, fill: u8) -> (i64, Vec
 
 /// `EEPPlayerHelper::Load`: the slot count, the local player index and each player (human or computer), then each
 /// player's ally list filled with the allies that share line of sight; the first read error.
-pub(super) fn ee_gamecpp_pph_load(
-    helper: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
-    file: *mut c_void,
-) -> c_long {
+pub(super) fn ee_gamecpp_pph_load(helper: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let (helper, file) = (helper as P, Pf(file as P));
     let v = ver(major, minor);
     let mut r = PF_OK;
@@ -321,12 +316,7 @@ fn write_block(file: Pf, bytes: &[u8]) -> i64 {
 /// `EEPPlayerHelper::Save`: the player count, slot count, local player index and each player with its type (and a
 /// computer player's engine, AI id, next engine's state and per-unit Lua state); fails for a loading chunk or no
 /// players.
-pub(super) fn ee_gamecpp_pph_save(
-    helper: *mut c_void,
-    major: c_ulong,
-    minor: c_ulong,
-    file: *mut c_void,
-) -> c_long {
+pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let (helper, file) = (helper as P, Pf(file as P));
     let count = players(helper).len() as c_ulong;
     let f = *fields(helper);

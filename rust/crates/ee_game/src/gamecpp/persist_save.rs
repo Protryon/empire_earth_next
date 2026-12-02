@@ -241,7 +241,9 @@ fn new_spec() -> ee_base::fs::spec::TempSpec {
     use ee_base::ustring::ee_ustring_startup_path;
     let mut s = ee_base::fs::spec::TempSpec::new();
     // SAFETY: the fresh record's strings and the startup paths
-    unsafe { ee_base::fs::spec::ee_fs_spec_init(&mut s.0, ee_ustring_startup_path(false), ee_ustring_startup_path(true)) };
+    unsafe {
+        ee_base::fs::spec::ee_fs_spec_init(&mut s.0, ee_ustring_startup_path(false), ee_ustring_startup_path(true))
+    };
     s
 }
 
@@ -560,7 +562,11 @@ fn load_into_game(file: P, reload: bool, state: P) -> i64 {
     super::records::g_fields().mLoadingSavedGame = true;
     let r = if !reload { load_game_state(state, file) } else { reload_saved_game(file) };
     if r != PF_OK {
-        verify(super::wstr::resource(error_message(), PS_KEESL_SAVE_GAME_INVALID) == PF_OK, 669, c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK");
+        verify(
+            super::wstr::resource(error_message(), PS_KEESL_SAVE_GAME_INVALID) == PF_OK,
+            669,
+            c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK",
+        );
     }
     super::records::g_fields().mLoadingSavedGame = false;
     r
@@ -714,7 +720,12 @@ pub extern "C" fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void
     let memory = super::persistent::MemFile::new(1000, 1);
     let mut result = false;
     // SAFETY: the caller's live UWideString (its state pointer first)
-    unsafe { ee_base::ustring::ee_uwstring_assign_text(*(message as *const *mut ee_base::ustring::EeUWideString), c"".as_ptr()) };
+    unsafe {
+        ee_base::ustring::ee_uwstring_assign_text(
+            *(message as *const *mut ee_base::ustring::EeUWideString),
+            c"".as_ptr(),
+        )
+    };
     Pf(file).close();
     if Pf(file).open(PS_READ) == PF_OK {
         if memory.load(file) == PF_OK
@@ -726,7 +737,11 @@ pub extern "C" fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void
             Pf(file).open(PS_READ);
         } else if super::wstr::len(message) == 0 {
             // the generic text only when the header check left no specific one
-            verify(super::wstr::resource(message, PS_KEESL_SAVE_GAME_INVALID) == PF_OK, 967, c"::gResource->GetString((long)a[0], WSTR) == keseOK");
+            verify(
+                super::wstr::resource(message, PS_KEESL_SAVE_GAME_INVALID) == PF_OK,
+                967,
+                c"::gResource->GetString((long)a[0], WSTR) == keseOK",
+            );
         }
     } else {
         super::wstr::resource(message, PS_IDS_FILE_COULDNT_BE_OPENED);

@@ -462,12 +462,18 @@ impl MemFile {
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
     pub fn load(&self, file: P) -> i64 {
         // SAFETY: the live contents and file
-        unsafe { ee_base::fs::ffi::ee_fs_mem_load_prefixed((*(self.0 as *const EeFsMemFileObj)).state, file as *mut c_void) as i64 }
+        unsafe {
+            ee_base::fs::ffi::ee_fs_mem_load_prefixed((*(self.0 as *const EeFsMemFileObj)).state, file as *mut c_void)
+                as i64
+        }
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
     pub fn save(&self, file: P) -> i64 {
         // SAFETY: the live contents and file
-        unsafe { ee_base::fs::ffi::ee_fs_mem_save_prefixed((*(self.0 as *const EeFsMemFileObj)).state, file as *mut c_void) as i64 }
+        unsafe {
+            ee_base::fs::ffi::ee_fs_mem_save_prefixed((*(self.0 as *const EeFsMemFileObj)).state, file as *mut c_void)
+                as i64
+        }
     }
 
     /// The file, no longer freed here ([`MemFile::free`] frees it).

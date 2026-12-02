@@ -412,7 +412,9 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         }
         _ if key == EE_SCREENS_GAH_E_NEW_SPEC => h(O::FileSpecNew, 0, &[]),
         _ if key == EE_SCREENS_GAH_E_DELETE_SPEC => h(O::DxDelete, p, &[]),
-        _ if key == EE_SCREENS_GAH_E_NEW_MEMORY => crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_raw() as i64,
+        _ if key == EE_SCREENS_GAH_E_NEW_MEMORY => {
+            crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_raw() as i64
+        }
         _ if key == EE_SCREENS_GAH_E_SPEC_VOLUME => h(O::FileSpecSetVolumeStartup, p, &[]),
         _ if key == EE_SCREENS_GAH_E_CREATE => {
             h(O::FileSpecCreate, p, &[]);
