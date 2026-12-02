@@ -87,6 +87,61 @@ State: done. Rust: +1,775 / -5,718 lines in `.rs` files, **3,943 removed**. `rus
 - **`util/pool.rs` -> Vec or slab**: the pool reproduces the C++ chunk and free-index order, so objects land where
   the C++ put them, and the units' and contact lists' orders follow those addresses: a slab could move the oracle.
 
+## Round 2, network plumbing (plan items C1, A8's RC4 and windows-sys; branch rust-netc1, 2026-12-01)
+
+docs/MODERNIZATION_PLAN.md's rules: goldens may move when a swap says so, but this round, run beside the C++ port
+lanes, moved none and kept the sim oracle identical. Rust: +542 / -456 lines in `.rs` files (of the +542, 117 are
+new socket tests); `rust/Cargo.lock` 258 -> 274 packages (16 of them netdev's netlink and plist dependencies for
+Linux and macOS, which are locked but not built: netdev is a Windows-only dependency).
+
+| Item | Files | Rust lines (+ / -) | Crates |
+|---|---|---|---|
+| A8 RC4 (ee_net_tcp) | `cipher.rs`: the key schedule and keystream are `Rc4<U7>` | +13 / -29 | rc4 0.1.0 (on cipher 0.4, already locked by blowfish; 0.2 would bring cipher 0.5 and hybrid-array) |
+| A8 one windows-sys | ee_base, ee_game: `windows_sys_059` paths -> `windows_sys` (gamecpp through an `extern crate` alias in ee_game's `lib.rs`) | +39 / -34 | windows-sys 0.59 and 0.60 -> 0.61 (the version socket2 and netdev bring); winapi-util 0.1.11, errno 0.3.15, rustix 1.1.6 for the build tools; windows-targets 0.53 and its eight target crates left the lock |
+| C1 sockets (ee_base) | new `plat_sys/socket_shared.rs` (226 lines: the calls both systems had, written once), `socket_win32.rs` 307 -> 219, `socket_posix.rs` 728 -> 570, `socket.rs` tests +117 | +490 / -393 | socket2 0.6.5 (`all`), gethostname 1.1.0, netdev 0.48.1 (Windows, no default features), if-addrs 0.15.0 (POSIX) |
+
+### C1
+
+- **Options** (non-blocking, broadcast, linger, reuse-address, `TCP_NODELAY`, `SO_ERROR`): socket2's `SockRef` over
+  the borrowed descriptor. POSIX stream sockets keep `SO_REUSEADDR` (sim_bench's repeated binds), with CLOEXEC and
+  Apple's `SO_NOSIGPIPE`, through socket2 too. A `PLAT_SOCKET_INVALID` socket fails with `ENOTSOCK` before
+  `BorrowedFd::borrow_raw` (which asserts on -1).
+- **Host name**: gethostname (Windows: `GetComputerNameExW`, the same DNS name Winsock's `gethostname` gave). A
+  name that does not fit fails with Winsock's `EFAULT` on both systems.
+- **Lookups**: `ResolveIPv4` through std's `ToSocketAddrs` (IPv4 only, each address once, as the POSIX one did;
+  an empty name finds nothing, as before: Windows' getaddrinfo would give this machine's addresses);
+  `ReverseLookup` through `getnameinfo` with a name required, on both systems (Windows used `gethostbyaddr`).
+- **Adapters**: netdev on Windows, because it gives the adapter's *description* ("Red Hat VirtIO Ethernet
+  Adapter"), the text GetAdaptersInfo gave and the TCP settings list shows; if-addrs has only the friendly name
+  ("Ethernet"). On POSIX netdev would bring netlink (Linux) and objc2/plist (macOS), so if-addrs (getifaddrs, libc
+  only) there.
+- **IPv4 text**: `std::net::Ipv4Addr`.
+- **Errors**: `io::Error` at the platform layer. POSIX's `winsock_of` maps by `io::ErrorKind` and keeps an errno
+  table only for the codes std gives no stable kind of their own (`EINPROGRESS`: `ErrorKind::InProgress` is still
+  unstable; `ENOTSOCK`, `EMSGSIZE`, `ENOBUFS` and the like); a test checks it against the old table for every errno
+  0-255. On Windows the error is the WSA code itself. `PlatSocketLastError` still answers in Winsock's numbering,
+  so the C++ and WON see the numbers they did.
+- **Not used: dns-lookup.** Its `PartialEq` impls between `c_int` and its own types make two ee_sim expressions
+  ambiguous (`p == POWER_ENEMY_SIGHT as _` in `units/player_diplomacy.rs`, `vec![]` in `astar/tests_graph.rs`),
+  and ee_sim's units module is the port lanes'. `getnameinfo` is ten lines per system.
+- Behaviour changes (no golden moved): `ParseIPv4` takes only the dotted form (no `inet_addr` short forms "127.1"
+  or octal/hex parts; blanks around it are allowed); adapters that are down are left out on Windows (GetAdaptersInfo
+  listed them, with 0.0.0.0 when disconnected), and on POSIX an interface must be running, not only up; a reverse
+  lookup's name is cut to the caller's buffer.
+- On this machine the host name, the adapter list, the host name's addresses and three reverse lookups are the same
+  as before (the old ee_base and the new one, the same probe): `WIN-GEJF8BNRNKT`; one adapter, "Red Hat VirtIO
+  Ethernet Adapter" 172.30.0.2 / 255.255.255.0; the host resolves to 172.30.0.2; 127.0.0.1 and 172.30.0.2 ->
+  WIN-GEJF8BNRNKT, 8.8.8.8 -> dns.google.
+
+### Left
+
+- **WON's `status_codes.rs`** maps Winsock numbers; mapping it from `io::ErrorKind` is the WON lane's (its files
+  are being ported). The platform layer's `winsock_of` is the seam: WON can take the `io::Error` once it calls the
+  sockets through Rust.
+- **gamecpp's `windows_sys_059::` paths** (entry.rs, start_screen.rs, window_pump.rs): renamed to `windows_sys`
+  once the port lanes are off those files; then ee_game's `extern crate windows_sys as windows_sys_059` goes.
+- **The readiness model** (`WSAEventSelect` and its POSIX poll thread) and the raw socket calls stay for C2 (tokio).
+
 ## Deferred until the port is done
 
 Each of these changes a golden, a capture or behaviour on some platform, so it waits until the C++ is gone and a
