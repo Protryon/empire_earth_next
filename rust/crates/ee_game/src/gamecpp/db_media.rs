@@ -26,7 +26,9 @@ use ee_data::tables::{
     ee_data_terrain_record_size, terrain_texture_file, EeDataAnimalFields, EeDataAnimalMedia, EeDataButtonFields,
     EeDataButtonTexture, EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
-use ee_render::ge::bmpobj::{ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_xy_scale, EeGeBitmap, EeGeBmpQuadCall};
+use ee_render::ge::bmpobj::{
+    ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_xy_scale, EeGeBitmap, EeGeBmpQuadCall,
+};
 use ee_render::ge::cppobj::{counted, plain, surface_logical_size};
 use ee_render::ge::texobj::{ee_ge_texman_load, ee_ge_texman_reload, EeGeTextureDescription, EeGeTextureManager};
 use ee_render::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_set_frame, EeGeTexVal, EeGeTexture};
@@ -1021,9 +1023,9 @@ pub extern "C" fn ee_gamecpp_db_button_reload() -> c_long {
         if b != 0 && use_count(button_use(b)) > 0 {
             description.has_alpha = button_obj(b).fields.mID < 50;
             // SAFETY: the live manager; the button's name; a description
-            result = unsafe {
-                ee_ge_texman_reload(texture_manager(), button_obj(b).members.mName.string(), &description)
-            } as i64;
+            result =
+                unsafe { ee_ge_texman_reload(texture_manager(), button_obj(b).members.mName.string(), &description) }
+                    as i64;
         }
         i += 1;
     }
