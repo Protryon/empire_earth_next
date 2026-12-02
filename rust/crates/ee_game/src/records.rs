@@ -6,6 +6,10 @@
 pub use crate::app::ambient::{EeAppAmbientCounts, EeAppAmbientFields, EeAppAmbientSoundFields};
 pub use crate::app::camera::EeAppCameraFields;
 pub use crate::app::settings::EeAppSettingsFields;
+pub use crate::gamecpp::db_media::{
+    EeGameAnimal, EeGameAnimalMembers, EeGameButton, EeGameButtonMembers, EeGameCliff, EeGameCliffMembers,
+    EeGameTerrain, EeGameTerrainColor, EeGameTerrainMembers,
+};
 pub use crate::gamecpp::mrecord::EeGamecppMRecord;
 pub use crate::gamecpp::persist_parts::EeGameSaveHeaderFields;
 pub use crate::rts::graphics::EeRtsGraphicsFields;

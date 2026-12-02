@@ -383,7 +383,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
         h(O::FileSpecSetFileW, *file, &[pa(hp(O::OptMapType, opt, &[]))]);
     }
     let mut result = false;
-    let error = if *file != 0 { h(O::DxOpen, *file, &[]) as c_long } else { 9 };
+    let error = if *file != 0 { super::db_text::file_open_read(*file) as c_long } else { 9 };
     if error == 0 {
         if h(O::ValidateSaveGameFile, *file, &[pa(err)]) != 0 {
             // (EEGameStateLoader(&gGameState).Load(*file))

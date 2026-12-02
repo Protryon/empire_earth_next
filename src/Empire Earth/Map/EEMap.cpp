@@ -138,9 +138,9 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     // the terrain tables
     case O::MpTerrainTextureSet: return EETerrainTable::Get((long)a[0])->mTextureSetID;
-    case O::MpTerrainLoad: ee_gamecpp_db_terrain_mesh(EETerrainTable::Get((long)a[0]), &M->mTerrainMesh, true);
+    case O::MpTerrainLoad: ee_gamecpp_db_terrain_mesh(EETerrainTable::Get((long)a[0]), M->mTerrainMesh.GetRust(), true);
         break;
-    case O::MpTerrainUnload: ee_gamecpp_db_terrain_mesh(EETerrainTable::Get((long)a[0]), &M->mTerrainMesh, false);
+    case O::MpTerrainUnload: ee_gamecpp_db_terrain_mesh(EETerrainTable::Get((long)a[0]), M->mTerrainMesh.GetRust(), false);
         break;
     case O::MpTerrainTextureSetOf: return ((EETerrainTable*)p)->mTextureSetID;
     case O::MpTerrainAttach: ee_gamecpp_db_terrain_attach(((EETerrainTable*)p), (GETextureSet*)a[0]);
@@ -191,7 +191,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MxMeshLoad: return M->mTerrainMesh.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::MxMeshSave: return M->mTerrainMesh.Save(*(FSFile*)a[0]);
     case O::MxSpaceTile: return M->mTerrainMesh.GetIsSpaceTile((long)a[0], (long)a[1]);
-    case O::MxTerrainLoadInto: ee_gamecpp_db_terrain_mesh((EETerrainTable*)p, &((EEMap*)a[0])->mTerrainMesh, true);
+    case O::MxTerrainLoadInto: ee_gamecpp_db_terrain_mesh((EETerrainTable*)p, ((EEMap*)a[0])->mTerrainMesh.GetRust(), true);
         break;
     case O::MxPrimitive: return ee_units_save_primitive((FSFile*)p, (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
     case O::MmTail: return P64(&MM->mL12174);

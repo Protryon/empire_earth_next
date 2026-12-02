@@ -199,6 +199,21 @@ pub(crate) fn media_count() -> u64 {
     h(O::MediaTableLen, 0, &[]) as u64
 }
 
+/// `EEMedia::Get(index)`: the media table's entry, NULL past its end.
+pub(crate) fn media_get(index: u64) -> P {
+    if index < h(O::MediaTableLen, 0, &[]) as u64 {
+        h(O::MediaTableAt, 0, &[index as i64]) as P
+    } else {
+        0
+    }
+}
+
+/// `media->LoadMedia()` (`load`) or `UnloadMedia()`: the kind's body.
+pub(crate) fn media_load(media: P, load: bool) {
+    // SAFETY: a live media object (its kind first)
+    unsafe { ee_media_load(media as *mut c_void, load) };
+}
+
 /// The text sink the C++ fills (`ee_preload_media_text_push`).
 pub struct EePreloadMediaText(Vec<u8>);
 

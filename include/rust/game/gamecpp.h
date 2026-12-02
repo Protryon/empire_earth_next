@@ -63,10 +63,6 @@ constexpr static const size_t EE_GAME_SIZE_gContinentManager = 136;
 
 constexpr static const size_t EE_GAME_SIZE_gWorldTable = 32;
 
-constexpr static const size_t EE_GAME_SIZE_gTerrainTable = 176;
-
-constexpr static const size_t EE_GAME_SIZE_gTerrainColorTable = 12;
-
 constexpr static const size_t EE_GAME_SIZE_gTerrainTypeTable = 28;
 
 constexpr static const size_t EE_GAME_SIZE_gGameState = 1688;
@@ -1100,94 +1096,11 @@ enum class EeGameCpp : uint32_t {
   SnMapColoredLock,
   SnMapColoredUnlock,
   TeDraw3DLine,
-  DtTerrainFields,
-  DtTerrainUse,
-  DtTerrainLock,
-  DtTerrainNew,
-  DtTerrainDelete,
-  DtTerrainFirstTexture,
-  DtTerrainTextures,
-  DtTerrainPreview,
-  DtTerrainLoadTextureName,
-  DtTerrainTextureName,
-  DtTerrainCopyName,
-  DtTerrainName,
-  DtTerrainNameLength,
-  DtTerrainPushClass,
-  DtTerrainClassCount,
-  DtTerrainClass0,
-  DtTerrainColor,
-  DtTerrainNewTextures,
-  DtTerrainDeleteTextures,
-  DtTerrainLoadTexture,
-  DtTexSetFrame,
-  DtTexDereference,
-  DtMeshTextureSet,
-  DtSetTexture,
-  DtCliffNew,
-  DtCliffDelete,
-  DtCliffFields,
-  DtCliffCopyName,
-  DtFileReadRecord,
-  DtFilePrint,
-  DbtFields,
-  DbtUse,
-  DbtNew,
-  DbtDelete,
-  DbtResize,
-  DbtCount,
-  DbtAt,
-  DbtSet,
-  DbtCopyName,
-  DbtName,
-  DbtTexture,
-  DbtCellU,
-  DbtCellV,
-  DbtLoadTexture,
-  DbtReloadTexture,
-  DbtPixelDepth,
-  DbtScreenWidth,
-  DbtTexWidth,
-  DbtTexHeight,
-  DbtTexMipDrop,
-  DbtTexSurface,
-  DbtTexSurfaceHeight,
-  DbtBitmapTexture,
-  DbtBitmapCoordinates,
-  DbtBitmapScale,
-  DbtHotKey,
-  DanFields,
-  DanNew,
-  DanDelete,
-  DanMedia,
-  DanSoundCount,
-  DanSoundAt,
-  DanSoundPush,
-  DanSoundsClear,
-  DanListPush,
-  DanMediaGet,
-  DanMediaLoad,
-  DanMediaUnload,
-  DxFindFile,
-  DxOpen,
-  DxLength,
-  DxDelete,
-  DxMessage,
-  DxVerify,
-  DxMemoryFile,
   TbButtonGet,
   PchClearContagion,
   PchNewContagion,
   PchCopyCalamities,
   PchCopyContagion,
-  DcVerify,
-  DcSurfaceLoad,
-  DcBytesPerRow,
-  DcWidth,
-  DcHeight,
-  DcNew,
-  DcDelete,
-  DcSetColor,
   DuPlaySound,
   DuNewChecksum,
   DuWorldChecksum,
@@ -3043,9 +2956,9 @@ void ee_gamecpp_db_terrain_unload();
 void ee_gamecpp_db_terrain_dump(void *file);
 
 /// EETerrainTable::Load(GETerrainMesh&) (`load`) and Unload(GETerrainMesh&): the first reference loads the textures
-/// and attaches them to the mesh's texture set; the last detaches and releases them.
+/// and attaches them to the mesh's texture set; the last detaches and releases them. `mesh` is the mesh's Rust object.
 void ee_gamecpp_db_terrain_mesh(void *terrain,
-                                void *mesh,
+                                const void *mesh,
                                 bool load);
 
 /// EETerrainTable::AttachTextures: the loaded textures (columns mirrored) into a texture set, once any load is done.
@@ -3069,9 +2982,6 @@ long ee_gamecpp_db_cliff_load(void *file);
 
 /// EECliffTerrainTable::Unload: every cliff terrain destroyed, the table emptied; 0.
 long ee_gamecpp_db_cliff_unload();
-
-/// The button's destructor: its texture released.
-void ee_gamecpp_db_button_free(void *button);
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
 long ee_gamecpp_db_button_load(void *file);
@@ -3104,7 +3014,7 @@ void ee_gamecpp_db_button_bitmap(void *button,
 /// the first error.
 long ee_gamecpp_db_button_reload();
 
-/// EEButtonObject::GetHotKey (and the node's): the hot key of an index, NULL out of range.
+/// EEButtonObject::GetHotKey (and the node's): the hot key of an index (its `UIHotKey*`), NULL out of range.
 void *ee_gamecpp_db_hot_key(long index);
 
 /// The animal type's destructor (`with_media`: its sounds and then its media released) and ClearSounds (its sounds
