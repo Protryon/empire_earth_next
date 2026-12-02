@@ -290,3 +290,20 @@ frames as `ee-sim(+0xOFFSET)` in the run's err.txt: `addr2line -f -C -e build/xb
 python -I tools/sim_bench.py --name xplat --data DATA --ai-scripts data/ai --seeds 2-9 --difficulty Medium   # each machine
 python -I tools/sim_compare.py WINDOWS_BENCH LINUX_BENCH     # build/sim/bench/xplat of each; exit 0: identical
 ```
+
+The cross-platform determinism gate (docs/MODERNIZATION_PLAN.md G10, `tools/sim_xplat.py`) compares tick by tick: the
+oracle's game (2 AIs, Hard) per seed with EE-SIM's per-communications-tick checksum lines and the final state dump.
+`.github/workflows/sim-xplat.yml` (dispatch it, or push the `sim-xplat` branch) plays seeds 2-3 on Linux x86_64 and
+macOS arm64 on the released media, uploads each run (`xplat-<platform>`) and compares the two (`xplat-compare`, the
+job summary). Set a Windows run beside them:
+
+```
+python -I tools/sim_xplat.py run                          # build/sim_xplat/windows-x86_64 (the released media)
+python -I tools/sim_xplat.py fetch [RUN_ID]               # build/sim_xplat/ci-RUN_ID/{linux-x86_64,macos-arm64}
+python -I tools/sim_xplat.py compare build/sim_xplat/windows-x86_64 build/sim_xplat/ci-RUN_ID
+```
+
+`compare` prints, per pair and seed, the first divergent tick and the fields that differ there (the random seed,
+the out-of-synch checksum, the units' sums, the AI's), the first differing AI decision, or the first differing line
+of the final state, then one line per pair (`identical` or the first divergence) and `xplat: PASS`/`FAIL`. Compare
+only runs of the same commit and data (it warns otherwise).

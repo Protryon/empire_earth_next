@@ -129,7 +129,8 @@ fn a_circle_places_the_last_unit_first_and_faces_by_mode() {
     let slots = circle_place(&frame(0.0), &circle, &[1.0; 4]);
     assert_eq!(slots.iter().map(|s| s.unit).collect::<Vec<_>>(), vec![3, 2, 1, 0]);
     for s in &slots {
-        let d = ((s.position[0] - 50.0).powi(2) + (s.position[1] - 60.0).powi(2)).sqrt();
+        let (dx, dy) = (s.position[0] - 50.0, s.position[1] - 60.0);
+        let d = (dx * dx + dy * dy).sqrt();
         assert!((d - 0.63661975).abs() < 1e-4, "{d}");
         assert_eq!(s.heading, heading_between(s.position, [50.0, 60.0, 2.0]));
     }
