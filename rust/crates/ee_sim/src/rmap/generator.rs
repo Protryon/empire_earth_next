@@ -245,6 +245,31 @@ fn aoi_small_shape(blobs: &mut Vec<AoiBlob>, cx: f32, cy: f32, r: f32, seed: u32
     }
 }
 
+/// "Age of AI": the inland lakes of a set of continent blobs: one or two small water discs inside each, at a
+/// hash-drawn angle (upstream `mg_small_shape` for lakes). A lake is kept well inside its continent.
+fn aoi_lakes(blobs: &[AoiBlob], seed: u32) -> Vec<AoiBlob> {
+    let mut lakes = Vec::new();
+    for (bi, b) in blobs.iter().enumerate() {
+        if b.bite {
+            continue;
+        }
+        let count = 1 + (aoi_hash(bi as i32, 40, seed ^ 0xA01F_00BB) * 2.0) as i32;
+        for k in 0..count {
+            let a = aoi_hash(bi as i32, 50 + k, seed ^ 0xA01F_00BC) * 6.2831853;
+            let unit = b.rx.min(b.ry);
+            let rad = unit * 0.30;
+            let off = unit * 0.40;
+            let lx = b.cx + a.cos() * off;
+            let ly = b.cy + a.sin() * off;
+            let inside = ((lx - b.cx) / b.rx).powi(2) + ((ly - b.cy) / b.ry).powi(2) < 0.55;
+            if inside {
+                lakes.push(AoiBlob { cx: lx, cy: ly, rx: rad, ry: rad, bite: false });
+            }
+        }
+    }
+    lakes
+}
+
 /// "Age of AI": the land and the water. Two organic continents, one continent, an old world and a new one, an
 /// archipelago, or a donut (per the options: `[layout, rotation, land, climate, rivers]`) laid out around the players' starts,
 /// an islet around every other start (the borrowed script's neutrals) and dry ground under every player. It replaces
@@ -305,6 +330,7 @@ pub fn aoi_land(map: &mut Map) {
     // the box of one half, widened to hold every start of it (and never past the channel)
     let mut blobs: Vec<AoiBlob> = Vec::new();
     let mut hole: Option<AoiBlob> = None;
+    let mut lakes: Vec<AoiBlob> = Vec::new();
     if !all.is_empty() {
         match opts[0].clamp(0, 4) {
             // one continent across the map (upstream mg_layout MG_L_ONE)
@@ -422,6 +448,10 @@ pub fn aoi_land(map: &mut Map) {
             });
         }
     }
+    // inland lakes on the continent layouts (upstream mg_small_shape for lakes)
+    if continent_layout {
+        lakes.extend(aoi_lakes(&blobs, map.s.seed));
+    }
     // an islet around every other start (the neutral players the borrowed script would have given islands); the
     // archipelago already has a full island round every player's start
     let ring_layout = matches!(opts[0].clamp(0, 4), 3 | 4);
@@ -450,6 +480,9 @@ pub fn aoi_land(map: &mut Map) {
                 if f < 1.0 {
                     continue;
                 }
+            }
+            if lakes.iter().any(|l| ((x as f32 - l.cx) / l.rx).powi(2) + ((y as f32 - l.cy) / l.ry).powi(2) < 1.0) {
+                continue;
             }
             let warp = (aoi_noise(&coast, dim, x as f32 * noise_scale, y as f32 * noise_scale) - 0.5) * 0.55
                 + (aoi_noise(&coast2, dim2, x as f32 * noise_scale2, y as f32 * noise_scale2) - 0.5) * 0.12;
@@ -1413,6 +1446,18 @@ mod tests {
         }
         // the channel between them is water
         assert_eq!(map.tiles.get(32, 32) & 0x7fff, 0);
+    }
+
+    #[test]
+    fn aoi_lakes_sit_inside_a_continent() {
+        let continent = AoiBlob { cx: 32.0, cy: 32.0, rx: 26.0, ry: 27.0, bite: false };
+        let lakes = aoi_lakes(&[continent], 1234);
+        assert!(!lakes.is_empty(), "no lake in a continent");
+        for l in &lakes {
+            let f = ((l.cx - continent.cx) / continent.rx).powi(2) + ((l.cy - continent.cy) / continent.ry).powi(2);
+            assert!(f < 0.55, "lake centre {f} is not inside");
+            assert!(l.rx > 0.0 && l.ry > 0.0);
+        }
     }
 
     #[test]
