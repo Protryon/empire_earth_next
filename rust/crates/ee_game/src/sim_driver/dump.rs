@@ -108,7 +108,7 @@ pub fn checksum_text() -> String {
     while u != 0 {
         units = units.wrapping_add(h(O::DmUnitChecksum, u as usize, &[3]) as u32);
         count = count.wrapping_add(1);
-        u = gc::h(gc::O::UnTileNext, u as usize, &[]);
+        u = crate::gamecpp::records::unit_tile_next(u as usize) as i64;
     }
     let physics = super::sim_host::physics_record();
     format!(
@@ -209,7 +209,7 @@ pub fn dump_state(path: &str) {
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 {
         dump_unit(&mut o, u);
-        u = gc::h(gc::O::UnTileNext, u, &[]) as usize;
+        u = crate::gamecpp::records::unit_tile_next(u);
     }
     dump_calamities(&mut o);
     dump_regions(&mut o);
@@ -309,7 +309,7 @@ fn dump_players(o: &mut Out) {
         let mut u = gc::pobj(p).mFirstUnit as usize;
         while u != 0 {
             s.push_str(&format!(" {}", lu(gc::h(gc::O::RoUnitId, u, &[]))));
-            u = gc::h(gc::O::UnNext, u, &[]) as usize;
+            u = crate::gamecpp::records::unit_next(u);
         }
         s.push('\n');
         o.push(&s);

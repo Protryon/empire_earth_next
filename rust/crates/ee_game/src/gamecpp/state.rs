@@ -316,7 +316,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
         return;
     }
     if old != 0 {
-        h(O::CalamityHelperReset, old, &[]);
+        super::persist_more::ee_gamecpp_pch_reset(old as *mut core::ffi::c_void, true, true);
         h(O::StDeleteCalamity, st, &[]);
     }
     tail(st).mCalamityHelper = helper as *mut _;
@@ -443,7 +443,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             }
             player_index = k + 1;
             let pl = player_at(st, player_index);
-            if h(O::PlIsHuman, pl, &[]) != 0 {
+            if crate::gamecpp::records::player_is_human(pl) {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
             } else {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
@@ -567,7 +567,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
         let pl = player_at(st, i);
         psaved(pl).mChatType = 0;
         for ally in player_list(pl as u64, EE_UNITS_LISTS_ALLIES) {
-            if h(O::PlIsHuman, ally as P, &[]) != 0 {
+            if crate::gamecpp::records::player_is_human(ally as P) {
                 psaved(pl).mChatType = 1;
                 break;
             }
@@ -687,7 +687,7 @@ pub extern "C" fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err
     let mut result = true;
     ee_gamecpp_state_init(st as *mut c_void);
     if crate::gamecpp::globals::have!(gPhysics) {
-        h(O::CxSetPoolSize, 0, &[500, 40]);
+        crate::gamecpp::sim_calls::cu_set_pool_size(500, 40);
     }
     if opts(opt).mLoadType == 5 {
         opts(opt).mLoadType = 3;

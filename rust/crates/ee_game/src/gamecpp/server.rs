@@ -503,8 +503,8 @@ fn display(text: i64, cancel: bool, flag: bool) {
 }
 
 /// Back to the game list (the lobby service's leave).
-fn won_leave(f: P) {
-    h(O::WonNetClearGameList, f, &[]);
+fn won_leave(_f: P) {
+    crate::gamecpp::sim_calls::won_call(ee_won_lobby::wonnet::EeWonNetCall::ClearGameList);
     sd::won_call(ee_won_lobby::wonnet::EeWonNetCall::RejoinRoom, 0);
 }
 
@@ -621,7 +621,7 @@ fn world(v: &[i64; 8]) -> i64 {
     match v[0] {
         EE_NETMSG_SESS_WORLD_PLAYER => crate::gamecpp::records::g_player(v[1] as usize) as i64,
         EE_NETMSG_SESS_WORLD_PLAYER_BY_SLOT => super::message::player_by_slot(v[1]) as i64,
-        EE_NETMSG_SESS_WORLD_IS_HUMAN => h(O::PlIsHuman, pl, &[]),
+        EE_NETMSG_SESS_WORLD_IS_HUMAN => i64::from(crate::gamecpp::records::player_is_human(pl)),
         EE_NETMSG_SESS_WORLD_SLOT => prts(pl).mSlot as i64,
         EE_NETMSG_SESS_WORLD_HAS_HUMAN => (!pobj(pl).mHumanPlayer.is_null()) as i64,
         EE_NETMSG_SESS_WORLD_ID => prts(pl).mPlayerID as i64,

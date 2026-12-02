@@ -699,7 +699,7 @@ fn load_or_save_game(m: P) {
     let text = new_str();
     let format = new_str();
     let result;
-    if get::<u8>(m, 1) != 0 && h(O::CommIsServer, 0, &[]) != 0 && !super::cheats::multiplayer_session() {
+    if get::<u8>(m, 1) != 0 && crate::gamecpp::net::global().is_server() && !super::cheats::multiplayer_session() {
         res(&format, IDS_LOADING);
         format_s(text.0, format.0, super::mrecord::string(m));
         chat(text.0, 0);
@@ -1020,7 +1020,7 @@ pub extern "C" fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> c_long {
     if get::<u8>(m, 5) == 1 {
         super::persist_save::trim_auto_saves_now();
     }
-    if h(O::CommIsServer, 0, &[]) != 0 && !get_bool(m, 2) && result == 0 {
+    if crate::gamecpp::net::global().is_server() && !get_bool(m, 2) && result == 0 {
         md::ui_close_form();
     }
     md::system_mouse_refresh();
@@ -1732,7 +1732,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_selection(i: *const i64, pl: *mut c_void
     let pl = pl as P;
     // SAFETY: the host's integers
     let i = unsafe { std::slice::from_raw_parts(i, 2) };
-    let server = h(O::CommIsServer, 0, &[]) != 0;
+    let server = crate::gamecpp::net::global().is_server();
     match i[0] {
         EE_NETMSG_SEL_LOCK => {
             if i[1] != 0 {

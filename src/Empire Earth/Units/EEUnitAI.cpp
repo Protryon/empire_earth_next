@@ -37,7 +37,6 @@
 #include "ee/EECalamityManager.h"
 #include "ee/EESoundObject.h"
 #include "ee/EEGameSound.h"
-#include "ee/EEE2DBattlefieldAmbient.h"
 #include "rust/sim/cp.h"
 #include "rust/sim/units.h"
 #include "rust/game/gamecpp.h"

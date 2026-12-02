@@ -301,7 +301,7 @@ pub extern "C" fn ee_gamecpp_ro_release_scene() {
     }
     unload_ghost_records();
     h(O::RoBitmapDereference, SCENE_BITMAP.load(Relaxed), &[]);
-    h(O::PickerReset, 0, &[]);
+    crate::gamecpp::sim_calls::picker_reset();
     SCENE_INITIALISED.store(false, Relaxed);
 }
 
@@ -801,7 +801,10 @@ impl FillHost for GameFill {
         [p.x, p.y, p.z]
     }
     fn group_contains(&mut self, player: u64, unit: u64) -> bool {
-        h(O::RoGroupContains, player as P, &[unit as i64]) != 0
+        crate::gamecpp::sim_calls::selected_contains(
+            player as P,
+            crate::gamecpp::records::un(unit as P).mComplexUnit as P,
+        )
     }
     fn parts(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
         let (ru, un) = (out as P, unit as i64);
@@ -847,7 +850,7 @@ impl FillHost for GameFill {
     fn label(&mut self, out: *mut EeGfxFillUnit, player: u64) {
         let player = player as P;
         h(O::RoSetLabelUnit, out as P, &[]);
-        if h(O::PlIsHuman, player, &[]) == 0 && h(O::RoCivilizationUnchanged, player, &[]) == 0 {
+        if !crate::gamecpp::records::player_is_human(player) && h(O::RoCivilizationUnchanged, player, &[]) == 0 {
             h(O::RoLabelCivilizationName, player, &[]);
         } else {
             h(O::RoLabelPlayerName, player, &[]);
@@ -1356,7 +1359,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
         info.picked_unit = 0;
     }
     h(O::PickerLock, 0, &[]);
-    h(O::PickerReset, 0, &[]);
+    crate::gamecpp::sim_calls::picker_reset();
     let (units, objects) = (unit_count(), object_count());
     let mesh = world_mesh();
     for row in 0..mesh_visible_rows(mesh) {
@@ -1559,7 +1562,7 @@ pub extern "C" fn ee_gamecpp_ro_world_key() -> u64 {
                     key.add((crate::gamecpp::records::cx(complex).mAnimation as i64) as u32);
                     key.add(h(O::RoCxCommandType, complex, &[]) as u32);
                     let built = (crate::gamecpp::records::cx(complex).mIsBuilt as i64) != 0;
-                    let selected = h(O::RoGroupContainsComplex, player, &[pa(complex)]) != 0;
+                    let selected = crate::gamecpp::sim_calls::selected_contains(player, complex as P);
                     key.add(built as u32 | (selected as u32) << 1);
                 }
                 node = hp(O::RoNodeNext, node, &[]);

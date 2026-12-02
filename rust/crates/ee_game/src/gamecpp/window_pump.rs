@@ -116,13 +116,29 @@ unsafe extern "C" fn native_hook(window: *mut c_void, message: u32, _: u64, _: i
             // SAFETY: the game window's handle
             unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageA(window, 0x434, 0, 0) };
             if won != 0 {
-                h(O::C12WonNetCffdd, won, &[]);
+                unsafe {
+                    ee_won_lobby::wonnet::ee_won_wonnet_call(
+                        won as *const _,
+                        ee_won_lobby::wonnet::EeWonNetCall::FnCFFDD,
+                        0,
+                        0,
+                        0,
+                    )
+                };
             }
             1
         }
         0x434 => {
             if won != 0 {
-                h(O::C12WonNetCfff2, won, &[]);
+                unsafe {
+                    ee_won_lobby::wonnet::ee_won_wonnet_call(
+                        won as *const _,
+                        ee_won_lobby::wonnet::EeWonNetCall::FnCFFF2,
+                        0,
+                        0,
+                        0,
+                    )
+                };
             }
             1
         }

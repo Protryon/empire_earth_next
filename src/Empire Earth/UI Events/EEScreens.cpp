@@ -182,8 +182,8 @@ static uint32_t EEScreensLobbyRule(uint32_t inWhich, uint32_t inArg)
     case EE_SCREENS_LE_RULE_VARIANTS: return (uint32_t)gGameVariants.size();
     case EE_SCREENS_LE_RULE_VARIANT_SELECTABLE: return inArg < gGameVariants.size() && gGameVariants[inArg]->mSelectable == true;
     case EE_SCREENS_LE_RULE_VARIANT_NAME: return inArg < gGameVariants.size() ? (uint32_t)EEGetGameVariantAt(inArg)->mNameID : 0;
-    case EE_SCREENS_LE_RULE_RESOURCE_LEVELS: return (uint32_t)EEGetNumberOfResourceLevels();
-    case EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME: return (uint32_t)EEGetResourceLevel((long)inArg)->GetNameID();
+    case EE_SCREENS_LE_RULE_RESOURCE_LEVELS: return (uint32_t)EEStartingResources::sTable.size();
+    case EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME: return (uint32_t)EEStartingResources::sTable[(long)inArg]->GetNameID();
     case EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME: return inArg < EEStartingResources::sTable.size() ? (uint32_t)EEStartingResources::Get(inArg)->mNameID : 0;
     case EE_SCREENS_LE_RULE_EPOCH_TITLE: return (uint32_t)(long)ee_tech_epoch_title_id((int32_t)((long)(int32_t)inArg));
     case EE_SCREENS_LE_RULE_GENERATORS: return (uint32_t)EERMGetNumberOfGenerators();

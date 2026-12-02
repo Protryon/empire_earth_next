@@ -21,7 +21,7 @@ use std::sync::Mutex;
 use ee_sim::world::{PlayerView, UnitView, WorldRead, WorldView};
 
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::{h, O, P};
+use crate::gamecpp::P;
 
 /// A `UWideString` member's text (its UTF-8 bytes).
 fn wide_text(member: P) -> String {
@@ -258,7 +258,7 @@ fn open(l: &mut Log) {
         let Some(p) = world.player(i) else { continue };
         let pl = p.handle() as P;
         let ai = pobj(pl).mComputerPlayer as P;
-        let kind = if h(O::PlIsHuman, pl, &[]) != 0 {
+        let kind = if crate::gamecpp::records::player_is_human(pl) {
             "human"
         } else if ai != 0 {
             "computer"
@@ -457,7 +457,7 @@ fn killer(unit: P) -> usize {
     let owner = if attacker != 0 { crate::gamecpp::gameops_direct::un_player(attacker, &[], &[]) as usize } else { 0 };
     if owner == 0 || player_id(owner) == 0 {
         2
-    } else if h(O::PlIsHuman, owner, &[]) != 0 {
+    } else if crate::gamecpp::records::player_is_human(owner) {
         0
     } else {
         1
