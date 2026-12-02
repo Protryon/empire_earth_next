@@ -68,6 +68,11 @@ dependency. Re-baseline `ai::golden::manifest_and_seats` (round 1's diff:
 - `config.yaml`: `ee_base/src/plat_core/config.rs` (1,264 lines, a hand-written subset of YAML). It already drops
   comments when it rewrites the file, so nothing is lost.
 - The rules documents and the YAML tables in `data/db`: the YAML half of `ee_data/src/text.rs` (1,411 lines).
+  - **The three big tables, dbobjects, dbgraphics and dbtechtree, are CSV** (the owner's decision, 2026-12-02),
+    like the other 34; YAML stays for the hand-edited documents (the rules, dbevents, dbcivilization,
+    `config.yaml`). Nobody edits those three by hand, and serde-saphyr had taken the db's load from about 0.5 s
+    to about 2 s. A benchmark (branch `bench-fmt`, `rust/bench/fmtbench`) read them as CSV in about 0.042x
+    serde-saphyr's time; `ee_data_startup` now loads the whole db in about 0.3 s.
 - `WONLobby.cfg` + `zzWONVersion.cfg`: flat settings, folded into a `lobby:` block of `config.yaml`, or a
   `Data/lobby.yaml`. Drop the dead `*.sierra.com` directory servers. `ee_won_lobby/src/lobbyconf.rs` reads it.
 - **Not** the WON GUI resource files (`Data/WONLobby Resources/*.cfg`, 63 files): they die with the UI rewrite (E).

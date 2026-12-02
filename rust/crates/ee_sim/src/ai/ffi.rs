@@ -1,11 +1,10 @@
 //! The C ABI (`EECPNextLua.cpp`, `EECPNextUnits.cpp`, `EECPEngine.cpp`, `EECPNext.cpp`). The C++ keeps its objects
 //! and hands plain records over: a save block's state as a view of its fields (pointers to its own lists, valid
 //! during the call), a decode as a Rust object whose view the C++ copies back and then frees. No Rust reference
-//! outlives a call; the one callback (a script's file exists) runs inside `ee_ai_manifest_read`.
+//! outlives a call.
 
-use std::ffi::{c_char, c_void};
+use std::ffi::c_char;
 
-use crate::ai::manifest::{self, Manifest};
 use crate::ai::names::{self, Names};
 use crate::ai::next_save::{self, EeAiNextEvent, EeAiNextSpot, NextSave, OrderResult, RESOURCES, RING};
 use crate::ai::seat;
@@ -20,7 +19,6 @@ pub struct EeAiBytes {
 }
 
 impl EeAiBytes {
-    const EMPTY: EeAiBytes = EeAiBytes { data: std::ptr::null(), len: 0 };
     fn of(b: &[u8]) -> EeAiBytes {
         EeAiBytes { data: b.as_ptr(), len: b.len() }
     }
@@ -372,104 +370,6 @@ pub unsafe extern "C" fn ee_ai_units_decoded_free(d: *mut EeAiUnitsDecoded) {
 // ---------------------------------------------------------------------------------------------------------------
 // The manifest and the seats
 
-/// An AI of a manifest read (the bytes are the manifest's, valid until it is freed).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeAiManifestEntry {
-    pub id: EeAiBytes,
-    pub name: EeAiBytes,
-    pub script: EeAiBytes,
-    pub description: EeAiBytes,
-    pub random: bool,
-    pub sees_all: bool,
-    pub fills_garrison: bool,
-    pub classic: bool,
-}
-
-/// A manifest read: its entries and log lines.
-pub struct EeAiManifest(Manifest);
-
-/// Whether a script module's file exists (`ctx` is the caller's).
-pub type EeAiScriptExists = unsafe extern "C" fn(ctx: *mut c_void, module: *const u8, len: usize) -> bool;
-
-/// Reads the manifest document `text` of the file `path` (manifest.rs) -> the entries and log lines, freed with
-/// `ee_ai_manifest_free`. `exists` is called for each entry that gets that far, inside this call.
-///
-/// # Safety
-/// `text` and `path` point to their lengths of bytes; `exists` is callable with `ctx`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_manifest_read(
-    text: EeAiBytes,
-    path: EeAiBytes,
-    exists: EeAiScriptExists,
-    ctx: *mut c_void,
-) -> *mut EeAiManifest {
-    let m = manifest::read(text.get(), path.get(), &mut |module| exists(ctx, module.as_ptr(), module.len()));
-    Box::into_raw(Box::new(EeAiManifest(m)))
-}
-
-/// The entries of a manifest read.
-///
-/// # Safety
-/// `m` is a live manifest.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_manifest_count(m: *const EeAiManifest) -> usize {
-    (*m).0.entries.len()
-}
-
-/// Entry `k` of a manifest read (false: none).
-///
-/// # Safety
-/// `m` is a live manifest; `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_manifest_entry(m: *const EeAiManifest, k: usize, out: *mut EeAiManifestEntry) -> bool {
-    let m = &*m;
-    let Some(e) = m.0.entries.get(k) else {
-        return false;
-    };
-    *out = EeAiManifestEntry {
-        id: EeAiBytes::of(&e.id),
-        name: EeAiBytes::of(&e.name),
-        script: EeAiBytes::of(&e.script),
-        description: EeAiBytes::of(&e.description),
-        random: e.random,
-        sees_all: e.sees_all,
-        fills_garrison: e.fills_garrison,
-        classic: e.classic,
-    };
-    true
-}
-
-/// The log lines of a manifest read.
-///
-/// # Safety
-/// `m` is a live manifest.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_manifest_log_count(m: *const EeAiManifest) -> usize {
-    (*m).0.log.len()
-}
-
-/// Log line `k` of a manifest read (empty: none).
-///
-/// # Safety
-/// `m` is a live manifest.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_manifest_log(m: *const EeAiManifest, k: usize) -> EeAiBytes {
-    let m = &*m;
-    m.0.log.get(k).map_or(EeAiBytes::EMPTY, |l| EeAiBytes::of(l))
-}
-
-/// Frees a manifest read (NULL: nothing).
-///
-/// # Safety
-/// `m` is NULL or a live manifest, not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_manifest_free(m: *mut EeAiManifest) {
-    if !m.is_null() {
-        drop(Box::from_raw(m));
-    }
-}
-
 /// `EECPChoiceByName` over the manifest's ids (seat.rs) -> the choice, -1 for none.
 ///
 /// # Safety
@@ -644,24 +544,9 @@ mod tests {
         }
     }
 
-    unsafe extern "C" fn all_exist(_: *mut c_void, _: *const u8, _: usize) -> bool {
-        true
-    }
-
     #[test]
-    fn manifest_and_names() {
-        let text = br#"{"ais": [{"id": "boom", "script": "boom", "random": true}, {"id": "x"}]}"#;
+    fn seats_and_names() {
         unsafe {
-            let m = ee_ai_manifest_read(EeAiBytes::of(text), EeAiBytes::of(b"p"), all_exist, std::ptr::null_mut());
-            assert_eq!(ee_ai_manifest_count(m), 1);
-            let mut e: EeAiManifestEntry = std::mem::zeroed();
-            assert!(ee_ai_manifest_entry(m, 0, &mut e));
-            assert_eq!(e.name.get(), b"boom");
-            assert!(e.random);
-            assert!(!ee_ai_manifest_entry(m, 1, &mut e));
-            assert_eq!(ee_ai_manifest_log_count(m), 1);
-            assert!(ee_ai_manifest_log(m, 0).get().starts_with(b"p: ais[1]: script '' is not a module name"));
-            ee_ai_manifest_free(m);
             let ids = [EeAiBytes::of(b"boom")];
             assert_eq!(ee_ai_choice_by_name(EeAiBytes::of(b"boom"), ids.as_ptr(), 1), 2);
             assert_eq!(ee_ai_engine_resolve(2, 0, 0, 1, std::ptr::null(), 0, [true].as_ptr(), 1), 2);
