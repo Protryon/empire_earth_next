@@ -22,7 +22,7 @@ use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
-use super::{h, hp, pa, Owned, O, P};
+use super::{h, pa, Owned, O, P};
 use crate::physics;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};

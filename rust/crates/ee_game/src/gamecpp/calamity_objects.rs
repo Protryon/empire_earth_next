@@ -37,7 +37,7 @@ use ee_sim::tech::contagion_functor::{self as cf, EeContagionFunctorFields};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-use super::{cptr, h, hf, hp, pa, ptr, O, P};
+use super::{cptr, h, hf, pa, ptr, O, P};
 use crate::gamecpp::calamity_capture as cap;
 
 /// `kCalamityVolcano`, `kCalamitySpecialAttack`; the effect kind `kEffectDamaged`; the action `kActionIdle`.
