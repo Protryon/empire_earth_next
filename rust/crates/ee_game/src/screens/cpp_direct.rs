@@ -132,3 +132,25 @@ pub fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) {
     // SAFETY: a live rectangle for the call
     unsafe { crate::gamecpp::startup::ee_gamecpp_startup_game_view(&r) };
 }
+
+/// `gMusicManager->Start()` (LLE/UI round 12: was EEScreens.cpp's shim).
+pub fn rc_music_start() {
+    crate::gamecpp::music_io::request_start(get!(gMusicManager));
+}
+
+/// `gMusicManager->Stop()`.
+pub fn rc_music_stop() {
+    let manager = get!(gMusicManager);
+    // SAFETY: the live music manager
+    unsafe { crate::gamecpp::music_io::ee_musiccpp_request_stop(manager) };
+}
+
+/// `gMouse->SetSensitivity(value)` (its RTSMouse record's member).
+pub fn rc_mouse_sensitivity(value: f32) {
+    crate::gamecpp::records::g_mouse_rts().mSensitivity = value;
+}
+
+/// `EECreateScreenEvent(event)` (EEScreens.cpp's event maker, shared with the toolkit's).
+pub fn screen_event_new(event: u32) -> usize {
+    crate::gamecpp::server_direct::new_screen_event(event)
+}

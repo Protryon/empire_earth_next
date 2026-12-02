@@ -446,6 +446,8 @@ pub(crate) mod dialog_calls;
 #[cfg(not(test))]
 pub(crate) mod es_direct;
 #[cfg(not(test))]
+pub(crate) mod fs_direct;
+#[cfg(not(test))]
 pub(crate) mod gfx_direct;
 pub(crate) mod icon_bar_ops;
 pub(crate) mod lobby_calls;
