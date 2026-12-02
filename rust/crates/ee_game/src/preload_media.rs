@@ -20,6 +20,7 @@ use ee_data::media::{EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks};
 use ee_render::gfx::effect_reads::{layout as gfx, GraphicEffect, Gobj};
 use ee_render::gfx::geffect_table as table;
+use ee_sim::world::layout;
 
 /// The media objects' calls (p: the object a call names).
 #[repr(u32)]
@@ -1013,8 +1014,6 @@ pub const EE_MEDIA_KIND_EFFECT: usize = 3;
 #[repr(C)]
 pub struct EeMediaCppCalls {
     pub graphic: unsafe extern "C" fn(media: *mut c_void, load: bool) -> c_long,
-    pub music: unsafe extern "C" fn(media: *mut c_void, load: bool) -> c_long,
-    pub effect: unsafe extern "C" fn(media: *mut c_void, load: bool) -> c_long,
 }
 
 static MEDIA_CALLS: std::sync::atomic::AtomicPtr<EeMediaCppCalls> =
@@ -1030,7 +1029,9 @@ pub unsafe extern "C" fn ee_media_register(calls: *const EeMediaCppCalls) {
 }
 
 /// `EEMedia::LoadMedia` (`load`) / `UnloadMedia`: the object's own by its kind (`mMediaKind`, the base's first
-/// member); a sound's is Rust (its `EEMedia` is its first base: the same address), the others the registered C++.
+/// member); a sound's, a song's and an effect's are Rust (a sound's `EEMedia` is its first base: the same address; a
+/// song's and an effect's follows their `UReferenceCounter`, just before their record), a graphic object's the
+/// registered C++.
 ///
 /// # Safety
 /// `media` is a live `EEMedia` of a registered kind.
@@ -1045,11 +1046,70 @@ pub unsafe extern "C" fn ee_media_load(media: *mut c_void, load: bool) -> c_long
             EE_MEDIA_KIND_SOUND if load => sound_load_media(media as P),
             EE_MEDIA_KIND_SOUND => sound_unload_media(media as P),
             EE_MEDIA_KIND_GRAPHIC => ((*calls).graphic)(media, load),
-            EE_MEDIA_KIND_MUSIC => ((*calls).music)(media, load),
-            EE_MEDIA_KIND_EFFECT => ((*calls).effect)(media, load),
+            EE_MEDIA_KIND_MUSIC if load => music_load_score(record_owner(media, layout::layout().music_fields)),
+            EE_MEDIA_KIND_MUSIC => music_unload_score(record_owner(media, layout::layout().music_fields)),
+            EE_MEDIA_KIND_EFFECT if load => {
+                effect_load(record_owner(media, layout::layout().graphic_effect_fields), false);
+                0
+            }
+            EE_MEDIA_KIND_EFFECT => {
+                effect_unload(record_owner(media, layout::layout().graphic_effect_fields));
+                0
+            }
             _ => 0,
         }
     }
+}
+
+/// The object whose `EEMedia` base is `media`, that base being just before its record at `record` (`EEMedia` is
+/// one pointer-sized word).
+fn record_owner(media: *mut c_void, record: u64) -> P {
+    media as P + std::mem::size_of::<usize>() - record as usize
+}
+
+extern "C" fn geffect_media_load(media: *mut c_void) {
+    // SAFETY: a live graphic object of the effect (its kind first)
+    unsafe { ee_media_load(media, true) };
+}
+
+extern "C" fn geffect_media_unload(media: *mut c_void) {
+    // SAFETY: as geffect_media_load
+    unsafe { ee_media_load(media, false) };
+}
+
+/// The graphics' loads for geffect_table.rs (by the media kind, as `EEGraphicObject::LoadMedia`/`UnloadMedia`).
+const GEFFECT_HOST: table::EeGfxGeffectHost =
+    table::EeGfxGeffectHost { media_load: geffect_media_load, media_unload: geffect_media_unload };
+
+/// `EEGraphicEffect::Load(on_demand)`: the effect's graphic (or every graphic of its kind) and its linked effects
+/// loaded; on demand, the effect recorded as not preloaded.
+pub fn effect_load(effect: P, on_demand: bool) {
+    // SAFETY: a live effect; the host lives as long as the program
+    unsafe { table::ee_gfx_geffect_load(effect as *mut c_void, on_demand, &GEFFECT_HOST) };
+}
+
+/// `EEGraphicEffect::Unload()`: the effect's graphic (or every graphic of its kind) and its linked effects unloaded.
+pub fn effect_unload(effect: P) {
+    // SAFETY: as effect_load
+    unsafe { table::ee_gfx_geffect_unload(effect as *mut c_void, &GEFFECT_HOST) };
+}
+
+/// [`effect_load`] for C++ (`EEGraphicEffect::Load`).
+///
+/// # Safety
+/// `effect` is a live `EEGraphicEffect`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_preload_effect_load(effect: *mut c_void, on_demand: bool) {
+    effect_load(effect as P, on_demand)
+}
+
+/// [`effect_unload`] for C++ (`EEGraphicEffect::Unload`).
+///
+/// # Safety
+/// `effect` is a live `EEGraphicEffect`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_preload_effect_unload(effect: *mut c_void) {
+    effect_unload(effect as P)
 }
 
 #[cfg(test)]

@@ -54,8 +54,6 @@ enum class EePreloadMediaCpp : uint32_t {
 /// on the object whose `EEMedia` base `media` is (the C++ cast finds the object).
 struct EeMediaCppCalls {
   long (*graphic)(void *media, bool load);
-  long (*music)(void *media, bool load);
-  long (*effect)(void *media, bool load);
 };
 
 extern "C" {
@@ -128,12 +126,26 @@ long ee_preload_music_unload_score(void *song);
 void ee_media_register(const EeMediaCppCalls *calls);
 
 /// `EEMedia::LoadMedia` (`load`) / `UnloadMedia`: the object's own by its kind (`mMediaKind`, the base's first
-/// member); a sound's is Rust (its `EEMedia` is its first base: the same address), the others the registered C++.
+/// member); a sound's, a song's and an effect's are Rust (a sound's `EEMedia` is its first base: the same address; a
+/// song's and an effect's follows their `UReferenceCounter`, just before their record), a graphic object's the
+/// registered C++.
 ///
 /// # Safety
 /// `media` is a live `EEMedia` of a registered kind.
 long ee_media_load(void *media,
                    bool load);
+
+/// [`effect_load`] for C++ (`EEGraphicEffect::Load`).
+///
+/// # Safety
+/// `effect` is a live `EEGraphicEffect`.
+void ee_preload_effect_load(void *effect, bool on_demand);
+
+/// [`effect_unload`] for C++ (`EEGraphicEffect::Unload`).
+///
+/// # Safety
+/// `effect` is a live `EEGraphicEffect`.
+void ee_preload_effect_unload(void *effect);
 
 }  // extern "C"
 

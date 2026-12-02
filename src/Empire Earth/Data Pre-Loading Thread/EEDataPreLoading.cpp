@@ -108,39 +108,7 @@ void EEGraphicEffect::SortMediaByKind()
     ee_gfx_geffect_sort_media(ee_db_media.mData, ee_db_media.mSize);
 }
 
-// The graphics' loads for geffect_table.rs (an effect's EEGraphicObject is its first base, EEMedia, at the same
-// address)
-static const EeGfxGeffectHost kGeffectHost = {
-    [](void* inMedia) { static_cast<EEGraphicObject*>(static_cast<EEMedia*>(inMedia))->LoadMedia(); },
-    [](void* inMedia) { static_cast<EEGraphicObject*>(static_cast<EEMedia*>(inMedia))->UnloadMedia(); },
-};
-
-// Loads the effect's graphic (or every graphic of its kind) and its linked effects; on demand, records it as
-// not preloaded
-void EEGraphicEffect::Load(bool inIsOnDemand)
-{
-    ee_gfx_geffect_load(this, inIsOnDemand, &kGeffectHost);
-}
-
-// Unloads the effect's graphic (or every graphic of its kind) and its linked effects
-void EEGraphicEffect::Unload()
-{
-    ee_gfx_geffect_unload(this, &kGeffectHost);
-}
-
-// Loads the effect as preloaded media; always returns 0
-long EEGraphicEffect::LoadMedia()
-{
-    this->Load(false);
-    return 0;
-}
-
-// Unloads the effect's media; always returns 0
-long EEGraphicEffect::UnloadMedia()
-{
-    this->Unload();
-    return 0;
-}
+// (Load, Unload and the graphics' loads they make: preload_media.rs effect_load / effect_unload)
 
 // ==== EEGraphicObject.cpp =========================================================================================
 // C:\EEX\Empire Earth\Data Pre-Loading Thread\EEGraphicObject.cpp (name from RTTI EEGraphicObject; no __FILE__).
@@ -230,11 +198,9 @@ long EEGraphicObject::UnloadMedia()
     return 0;
 }
 
-// EEMedia's kinds' C++ bodies (preload_media.rs ee_media_load matches the kind; a sound's is Rust)
+// EEMedia's graphic objects' C++ bodies (preload_media.rs ee_media_load matches the kind; the other kinds' are Rust)
 static const EeMediaCppCalls kMediaCppCalls = {
     [](void* inMedia, bool inLoad) -> long { EEGraphicObject* theObject = static_cast<EEGraphicObject*>(static_cast<EEMedia*>(inMedia)); return inLoad ? theObject->LoadMedia() : theObject->UnloadMedia(); },
-    [](void* inMedia, bool inLoad) -> long { EEMusicObject* theSong = static_cast<EEMusicObject*>(static_cast<EEMedia*>(inMedia)); return inLoad ? theSong->LoadMedia() : theSong->UnloadMedia(); },
-    [](void* inMedia, bool inLoad) -> long { EEGraphicEffect* theEffect = static_cast<EEGraphicEffect*>(static_cast<EEMedia*>(inMedia)); return inLoad ? theEffect->LoadMedia() : theEffect->UnloadMedia(); },
 };
 static const bool kMediaCppCallsRegistered = (ee_media_register(&kMediaCppCalls), true);
 
