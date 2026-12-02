@@ -411,22 +411,21 @@ static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a,
 {
     typedef EeWonEeXferOp Op;
     EELobbyFileTransfer* aTransfer = static_cast<EELobbyFileTransfer*>(inObj);
-    AsyncOp* anOp = reinterpret_cast<AsyncOp*>(a);
-    QueueSocket* aSocket = static_cast<QueueSocket*>(reinterpret_cast<AsyncSocket*>(a));
+    void* anOp = reinterpret_cast<void*>(a); // an op, or a queue socket (Rust-made: netmade.rs)
     switch (inOp) {
-    case Op::Bind: return aSocket->Fn2B0D90((unsigned short)b, 0);
+    case Op::Bind: return ee_won_netmade_bind_local(anOp, (unsigned short)b, 0);
     case Op::HostValid: return aTransfer->mHost.IsValid() ? 1 : 0;
     // R6 WON round 34: the statements of the compound cases eesplit.rs composes (the sockets, the completions, the
     // receive op and the queued ops)
-    case Op::NewQueueSocket: return (intptr_t) static_cast<AsyncSocket*>(new QueueSocket(0));
-    case Op::SetRepeatCompletion: aSocket->SetRepeatCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b))); return 0;
-    case Op::SetRepeatAccept: aSocket->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::Accept)); return 0;
-    case Op::SetCloseCompletion: aSocket->SetCloseCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b))); return 0;
-    case Op::OpSetCompletion: anOp->SetCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b))); return 0;
-    case Op::OpSetFilePath: static_cast<SocketOp*>(anOp)->SetFilePath(std::string(reinterpret_cast<const char*>(b), (size_t)c)); return 0;
-    case Op::OpSetProgress: static_cast<SocketOp*>(anOp)->SetProgressCompletion(WONLobbyCompletion(ee_won_eexfer_completion(aTransfer, aTransfer->mRust, EeWonEeXferCall::OnProgress)), 10000); return 0;
-    case Op::QueueConnect: aSocket->QueueOp(new SocketOp(EeWonCoreSocketOp::Connect, NULL, NULL, aTransfer->mHost.GetValue()), -1); return 0;
-    case Op::QueueOpOn: aSocket->QueueOp(static_cast<SocketOp*>(reinterpret_cast<AsyncOp*>(b)), -1); return 0;
+    case Op::NewQueueSocket: return (intptr_t)ee_won_netmade_queue_socket(0, false);
+    case Op::SetRepeatCompletion: ee_won_queuesocket_set_repeat_completion(WonQueueOf(anOp), ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b)); return 0;
+    case Op::SetRepeatAccept: ee_won_queuesocket_set_repeat_op(WonQueueOf(anOp), ee_won_netmade_socketop(EeWonCoreSocketOp::Accept, NULL, NULL, NULL, 0)); return 0;
+    case Op::SetCloseCompletion: ee_won_queuesocket_set_close_completion(WonQueueOf(anOp), ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b)); return 0;
+    case Op::OpSetCompletion: ee_won_asyncop_set_completion(WonOpOf(anOp), ee_won_eexfer_completion(aTransfer, aTransfer->mRust, (EeWonEeXferCall)b)); return 0;
+    case Op::OpSetFilePath: ee_won_socketop_set_path(WonPart<EeWonSocketOp>(anOp, EeWonCoreObject::SocketOp), reinterpret_cast<const uint8_t*>(b), (size_t)c); return 0;
+    case Op::OpSetProgress: ee_won_socketop_set_progress(WonPart<EeWonSocketOp>(anOp, EeWonCoreObject::SocketOp), ee_won_eexfer_completion(aTransfer, aTransfer->mRust, EeWonEeXferCall::OnProgress), 10000); return 0;
+    case Op::QueueConnect: ee_won_queuesocket_queue_op(WonQueueOf(anOp), ee_won_netmade_socketop(EeWonCoreSocketOp::Connect, NULL, NULL, aTransfer->mHost.GetValue(), 0), -1); return 0;
+    case Op::QueueOpOn: ee_won_queuesocket_queue_op(WonQueueOf(anOp), reinterpret_cast<void*>(b), -1); return 0;
     }
     return 0;
 }

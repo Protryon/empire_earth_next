@@ -471,43 +471,6 @@ struct EeWonHostCall {
 /// The C++ side's one function: `host` is the `RustServerOp` (or a driver's stand-in).
 using EeWonHostFn = void(*)(void *host, EeWonHostCall *call);
 
-/// A C++ call on an op (`AsyncOp*`).
-using EeWonAsyncOpFn = void(*)(void *op);
-
-/// A C++ call on a completion (`CompletionBase<AsyncOpPtr>*`).
-using EeWonAsyncOpCompletionFn = void(*)(void *completion);
-
-/// What the op object calls back in the C++. One static table serves every op.
-struct EeWonAsyncOpHooks {
-  /// the virtual `RunHook`
-  EeWonAsyncOpFn run_hook;
-  /// the virtual `CleanupHook`
-  EeWonAsyncOpFn cleanup_hook;
-  /// `WONAPICore::QueueOp` (an op without a container)
-  EeWonAsyncOpFn core_queue;
-  /// `WONAPICore::AddTimerOp(op, timeout)`
-  void (*timer_add)(void *op, uint32_t timeout);
-  /// `WONAPICore::RemoveTimerOp(op)`
-  EeWonAsyncOpFn timer_remove;
-  /// `completion->AddRef()`, `completion->Release()`
-  EeWonAsyncOpCompletionFn completion_add_ref;
-  EeWonAsyncOpCompletionFn completion_release;
-  /// `completion->Complete(op)` (the C++ makes the `AsyncOpPtr`)
-  void (*completion_call)(void *completion, void *op);
-  /// `op->AddRef()`, `op->Release()`, `op->Kill(true)` (the tracker's)
-  EeWonAsyncOpFn op_add_ref;
-  EeWonAsyncOpFn op_release;
-  EeWonAsyncOpFn op_kill;
-  /// `object->AddRef()`, `object->Release()` on any `RefCount*` (the op base's objects: sockets, contexts)
-  EeWonAsyncOpFn ref_add;
-  EeWonAsyncOpFn ref_release;
-  /// `new RustCompletion(body)`: a C++ completion (no reference taken yet, as a `new` one) whose `Complete` runs
-  /// [`ee_won_completion_run`] and whose deletion frees the body ([`ee_won_completion_free`])
-  void *(*new_completion)(EeWonCompletion *body);
-  /// the virtual `AsyncOpWithTracker::CallbackHook(child, param)` of `op`
-  bool (*callback_hook)(void *op, void *child, int32_t param);
-};
-
 /// What a thread runs: `run(context)` once (the C++ calls its virtual `ThreadFunc`), then, when the thread was set
 /// to auto-delete, `destroy(context)` (the C++ deletes the object, and with it this one).
 struct EeWonThreadBody {
