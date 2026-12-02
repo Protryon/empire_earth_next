@@ -121,7 +121,7 @@ def build(data_root):
         take(stems)
 
     # --- the rest: single images, @N frames grouped with their base
-    graphics = _referenced(db, "dbgraphics.yaml")
+    graphics = _referenced(db, "dbgraphics.csv")
     buttons = _referenced(db, "dbbuttons.csv")
     ui = _referenced(db, "dbuicontrols.csv") | _referenced(db, "dbuiback.csv") | _referenced(db, "dbuicontrolevents.csv")
     frames = {}

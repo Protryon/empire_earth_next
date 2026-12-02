@@ -152,11 +152,13 @@ def cases(texts):
     add('m_ok', 'dbmusic', mu)
     add('m_flag_column', 'dbmusic', _sub(mu, 'mReverbTime\n', 'mReverbTime,mInEpoch[0]\n'))
     add('t_never_bad', 'epochs', _sub(ep, 'mObsoleteEpoch: never', 'mObsoleteEpoch: nevermore'))
-    add('t_badepoch', 'dbtechtree', _sub(tt, '  - epoch: prehistoric_age\n', '  - epoch: no_such_age\n'))
-    first = tt.decode('utf-8').split('\n  - epoch: ')[1]
-    node = '  - epoch: stone_age\n' + '\n'.join(ln for ln in first.split('\n')[1:]
-                                                if not ln.startswith(('    row:', '    mID:', '    id:')))
-    add('t_newnode', 'dbtechtree', tt.rstrip(b'\n') + b'\n' + node.replace('\n    label:', '\n    id: new_tech\n    label:', 1).encode())
+    lines = _csv_lines(tt)
+    hdr = next(i for i, l in enumerate(lines) if not l.startswith('#'))
+    add('t_badepoch', 'dbtechtree', _join(lines[:hdr + 1] + [_row_with(lines, 0, {'epoch': 'no_such_age'})]
+                                          + lines[hdr + 2:]))
+    # the first tech again, in the stone age, without its row and mID: new_tech
+    node = _row_with(lines, 0, {'epoch': 'stone_age', 'row': '', 'mID': '', 'id': 'new_tech'})
+    add('t_newnode', 'dbtechtree', tt.rstrip(b'\n') + b'\n' + node.encode() + b'\n')
     # a 16th epoch in the middle: a copy of the bronze age after the copper age (its techs follow with ids kept)
     s = ep.decode('utf-8')
     a = s.index('  - id: bronze_age\n')
@@ -188,6 +190,20 @@ def _cell_value(text, row, col):
     lines = _csv_lines(text)
     hdr = next(i for i, l in enumerate(lines) if not l.startswith('#'))
     return lines[hdr + 1 + row].split(',')[lines[hdr].split(',').index(col)]
+
+
+def _row_with(lines, row, values):
+    """Data row `row` of a CSV table's lines (cells may be quoted) with the cells {column: value} replaced."""
+    import csv
+    import io
+    hdr = next(i for i, l in enumerate(lines) if not l.startswith('#'))
+    cols = lines[hdr].split(',')
+    cells = next(csv.reader([lines[hdr + 1 + row]]))
+    for c, v in values.items():
+        cells[cols.index(c)] = v
+    b = io.StringIO()
+    csv.writer(b, lineterminator='').writerow(cells)
+    return b.getvalue()
 
 
 def _cell_first_name(snd, value):
