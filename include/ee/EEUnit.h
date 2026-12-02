@@ -31,7 +31,6 @@ class EEActiveGroup;
 class EETechTreeNode;
 class EEUnit;
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
-class EETown;
 #include "ee/EEUnitAction.h"             // EEComplexUnit::mCommand (+0x1e8; GetCommandType reads its mType inline)
 class EEUnitBehavior;                      // ee/EEUnitBehavior.h (EEComplexUnit+0x208, EEUnitClass+0x118)
 #include "ee/EEUnitVectorItem.h"        // the element of EEComplexUnit::mGoalQueues (inline GetQueueGoals, the destructor)

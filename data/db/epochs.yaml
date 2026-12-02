@@ -1,4 +1,4 @@
-# epochs: Empire Earth: The Art of Conquest: every epoch, in order (tools/eedata/techtree.py; it compiles with dbtechtree.yaml into db\dbtechtree.dat). `music`: the epoch's songs (dbmusic ids);
+# epochs: Empire Earth: The Art of Conquest: every epoch, in order (tools/eedata/techtree.py; it compiles with dbtechtree.csv into db\dbtechtree.dat). `music`: the epoch's songs (dbmusic ids);
 # `citizen`: its citizen media (high-tech tools from the nano age; the effects, sound and thunder of a unit a
 # research removes).
 eedata: epochs
