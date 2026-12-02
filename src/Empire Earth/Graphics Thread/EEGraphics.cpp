@@ -105,7 +105,6 @@ unsigned long EEGraphics::Main(void* inGraphics)
 extern "C" {
 unsigned long ee_rtsgcpp_main(void* inGraphics) { return EEGraphics::Main(inGraphics); }
 const char* ee_rtsgcpp_thread_name() { return gGraphicsThreadName; }
-long ee_rtsgcpp_raster_restore_all(GERasterizer* inRasterizer, unsigned long inScreen) { return (long)ee_dx7sc_restore_all(inRasterizer->GetScreen(inScreen)->mDX7); }
 bool ee_rtsgcpp_sim_mode() { return gPlatSimMode != 0; }
 bool ee_rtsgcpp_lobby_shown() { return EELobbyIsShown(); }
 void ee_rtsgcpp_lobby_lock() { EELobbyLock(); }
@@ -114,34 +113,6 @@ void ee_rtsgcpp_mouse_input_enter() { gMouse->mInputLock->Enter(); }
 void ee_rtsgcpp_mouse_input_leave() { gMouse->mInputLock->Leave(); }
 void ee_rtsgcpp_mouse_refresh_xy() { gISMouse->RefreshXY(); }
 void ee_rtsgcpp_mouse_update() { gMouse->Update(); }
-GESurface* ee_rtsgcpp_raster_secondary(GERasterizer* inRasterizer, unsigned long inScreen) { return inRasterizer->GetSecondarySurface(inScreen); }
-void ee_rtsgcpp_raster_vsync(GERasterizer* inRasterizer, bool inOn, unsigned long inScreen) { inRasterizer->SetWaitForVSync(inOn, inScreen); }
-void ee_rtsgcpp_raster_overdraw(GERasterizer* inRasterizer, bool inOn, unsigned long inScreen) { inRasterizer->SetDisplayOverdrawMode(inOn, inScreen); }
-void ee_rtsgcpp_raster_no_texture(GERasterizer* inRasterizer, bool inOn, unsigned long inScreen) { inRasterizer->SetDisplayNoTextureMode(inOn, inScreen); }
-void ee_rtsgcpp_raster_clear_view(GERasterizer* inRasterizer, unsigned long inScreen) { inRasterizer->Clear(GEColor(0.0f, 0.0f, 0.0f), inRasterizer->GetViewport(inScreen).GetViewRectangle(), inScreen); }
-void ee_rtsgcpp_raster_clear_rect(GERasterizer* inRasterizer, float inRight, float inBottom, unsigned long inScreen) { inRasterizer->Clear(GEColor(0.0f, 0.0f, 0.0f), GERectangle(0.0f, 0.0f, inRight, inBottom), inScreen); }
-long ee_rtsgcpp_raster_begin(GERasterizer* inRasterizer, GESurface* inSurface, unsigned long inScreen) { return (long)ee_dx7r_begin_scene(inRasterizer->mDX7, inSurface, inScreen); }
-long ee_rtsgcpp_raster_end(GERasterizer* inRasterizer, unsigned long inScreen) { return (long)ee_dx7r_end_scene(inRasterizer->mDX7, inScreen); }
-long ee_rtsgcpp_raster_show(GERasterizer* inRasterizer, unsigned long inScreen) { return inRasterizer->ShowScene(inScreen); }
-void ee_rtsgcpp_raster_alpha_ref_zero(GERasterizer* inRasterizer, unsigned long inScreen) { ee_dx7r_set_float(inRasterizer->mDX7, false, 0.0f, inScreen); }
-long ee_rtsgcpp_raster_create_surface(GERasterizer* inRasterizer, unsigned long inScreen, GESurfaceDescription* inDescription, GESurface** outSurface) { return inRasterizer->GetScreen(inScreen)->CreateSurface(*inDescription, outSurface); }
-GESurface* ee_rtsgcpp_surf_attached(GESurface* inSurface, unsigned long inIndex) { return inSurface->GetAttachedSurface(inIndex); }
-unsigned long ee_rtsgcpp_surf_attached_count(GESurface* inSurface) { return inSurface->GetAttachedSurfaceCount(); }
-unsigned long ee_rtsgcpp_surf_type(GESurface* inSurface) { return inSurface->GetType(); }
-void ee_rtsgcpp_surf_text_unlock(GESurface* inSurface) { (long)ee_dx7sf_text_lock(inSurface->mDX7, false); }
-unsigned long ee_rtsgcpp_surf_width(GESurface* inSurface) { return inSurface->GetWidth(); }
-unsigned long ee_rtsgcpp_surf_height(GESurface* inSurface) { return inSurface->GetHeight(); }
-unsigned long ee_rtsgcpp_surf_pixel_width(GESurface* inSurface) { return inSurface->GetPixelWidth(); }
-unsigned long ee_rtsgcpp_surf_pixel_height(GESurface* inSurface) { return inSurface->GetPixelHeight(); }
-float ee_rtsgcpp_surf_render_scale(GESurface* inSurface) { return ee_dx7sf_render_scale(static_cast<const GESurface*>(inSurface)->mDX7); }
-unsigned long ee_rtsgcpp_surf_pixel_format(GESurface* inSurface) { return inSurface->GetPixelFormat(); }
-unsigned long ee_rtsgcpp_surf_pixel_depth(GESurface* inSurface) { return inSurface->GetPixelDepth(); }
-void ee_rtsgcpp_surf_set_logical_size(GESurface* inSurface, unsigned long inWidth, unsigned long inHeight) { inSurface->SetLogicalSize(inWidth, inHeight); }
-long ee_rtsgcpp_surf_lock(GESurface* inSurface) { return (long)ee_dx7sf_lock(inSurface->mDX7); }
-void ee_rtsgcpp_surf_unlock(GESurface* inSurface) { (long)ee_dx7sf_unlock(inSurface->mDX7); }
-unsigned char* ee_rtsgcpp_surf_memory(GESurface* inSurface) { return inSurface->GetMemoryAddress(); }
-unsigned long ee_rtsgcpp_surf_bytes_per_row(GESurface* inSurface) { return inSurface->GetBytesPerRow(); }
-long ee_rtsgcpp_surf_copy(GESurface* inFrom, GESurface* inTo, float* inSource, float* inDestination) { return (long)ee_dx7sf_copy_to(inFrom->mDX7, inTo, reinterpret_cast<const float*>(&(*reinterpret_cast<GERectangle*>(inSource))), reinterpret_cast<const float*>(&(*reinterpret_cast<GERectangle*>(inDestination))), false); }
 void ee_rtsgcpp_lobby_surface_size(int* outWidth, int* outHeight) { EELobbyGetSurfaceSize(*outWidth, *outHeight); }
 void ee_rtsgcpp_lobby_set_presentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight) { EELobbySetPresentation(inScale, inLeft, inTop, inWidth, inHeight); }
 bool ee_rtsgcpp_lobby_lock_frame(EeRtsLobbyFrame* outFrame) { return EELobbyLockFrame(outFrame->pixels, outFrame->width, outFrame->height, outFrame->pitch, outFrame->logical_width, outFrame->logical_height, outFrame->serial); }
@@ -271,8 +242,7 @@ EEMouse::~EEMouse()
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GERectangle) == sizeof(EeGeRectangle), "GE mirrors");
 static_assert(sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) && sizeof(GESurfaceDescription) == sizeof(EeGeSurfaceDescription), "mirrors");
 
-// 0x5297a8: the pointer textures' transparent colour (blue)
-static GEColor sTransparencyColor(0.0f, 0.0f, 1.0f);
+// (0x5297a8, the pointer textures' transparent colour: rts ge_direct.rs)
 
 // The frame's one surface call of the C++ (ee_gfx mouse_frame.rs: the sizes, copies and references are Rust's)
 static void EEMouseDereference(void* inSurface) { static_cast<GESurface*>(inSurface)->Dereference(); }
@@ -297,13 +267,6 @@ long ee_rtsmcpp_frame_call(EEMouse* inMouse, uint32_t inOp, GESurface* inSurface
 void ee_rtsmcpp_display_size(int32_t* outWidth, int32_t* outHeight) { PlatWindowGetDisplaySize(NULL, outWidth, outHeight); }
 const void* ee_rtsmcpp_is_mouse() { return gISMouse; }
 void ee_rtsmcpp_debug_out_long(const char* inFormat, long inValue) { ESDebugOut(inFormat, inValue); }
-void ee_rtsmcpp_screen_mode(GEScreen* inScreen, EeRtsVideoMode* outMode) { *reinterpret_cast<GEVideoMode*>(outMode) = inScreen->GetCurrentMode(); }
-long ee_rtsmcpp_screen_create_surface(GEScreen* inScreen, GESurfaceDescription* inDescription, GESurface** ioSurface) { return inScreen->CreateSurface(*inDescription, ioSurface); }
-long ee_rtsmcpp_pack_shift() { return GETextureManager::GetTexturePackLogicalShift(); }
-long ee_rtsmcpp_pack_drop() { return ee_ge_texpack_mip_levels_to_drop(); }
-UString* ee_rtsmcpp_text_new() { return new UString; }
-void ee_rtsmcpp_text_delete(UString* inText) { delete inText; }
-const char* ee_rtsmcpp_text_chars(UString* inText) { return *inText; }
 bool ee_rtsmcpp_pack_name(const char* inFile, UString* outName) { return GETextureManager::GetTexturePackName(UString(inFile), *outName); }
 long ee_rtsmcpp_find_text(GEScreen* inScreen, UString* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(*inName, *outFile); }
 long ee_rtsmcpp_find_file(GEScreen* inScreen, const char* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(UString(inName), *outFile); }
@@ -313,9 +276,6 @@ long ee_rtsmcpp_file_rewind(FSFileSpec* inFile) { return inFile->SetPosition(0, 
 long ee_rtsmcpp_file_close(FSFileSpec* inFile) { return inFile->Close(); }
 void ee_rtsmcpp_file_delete(FSFileSpec* inFile) { FSDeleteFile(inFile); }
 long ee_rtsmcpp_surf_load_png(GESurface* inSurface, FSFileSpec* inFile) { return inSurface->Load(*inFile, kImageFilePNG); }
-unsigned long ee_rtsmcpp_surf_logical_shift(GESurface* inSurface) { return inSurface->GetLogicalShift(); }
-void ee_rtsmcpp_surf_set_logical_shift(GESurface* inSurface, unsigned long inShift) { inSurface->SetLogicalShift(inShift); }
-void ee_rtsmcpp_surf_set_transparency(GESurface* inSurface) { ee_dx7sf_set_transparency_color(inSurface->mDX7, reinterpret_cast<const float*>(&sTransparencyColor)); }
 }
 
 // The mouse pointer thread's C++ calls (ee_game rts mouse_pointer.rs PointerCpp; the thread was RTSMousePointer.cpp's
@@ -324,7 +284,6 @@ extern UString gMousePointerThreadName;    // 0x52a240 (the thread's name; provi
 extern "C" {
 const char* ee_rtsmpcpp_thread_name() { return gMousePointerThreadName; }
 void ee_rtsmpcpp_mouse_position(EEMouse* inMouse, EeGe2DPoint* outPosition) { *reinterpret_cast<GE2DPoint*>(outPosition) = inMouse->mPosition; }
-bool ee_rtsmpcpp_full_screen(GESurface* inSurface) { return ee_dx7sc_flag(static_cast<const GEScreen*>(inSurface->GetParentScreen())->mDX7, 1); }
 void ee_rtsmpcpp_client_origin(GEWindow* inWindow, EeGe2DPoint* outOrigin) { *reinterpret_cast<GE2DPoint*>(outOrigin) = inWindow->GetClientOrigin(); }
 void ee_rtsmpcpp_mouse_restore_at(EEMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->RestoreUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin), false); }
 void ee_rtsmpcpp_mouse_save_at(EEMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->SaveUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin)); }

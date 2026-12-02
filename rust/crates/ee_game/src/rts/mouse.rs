@@ -70,13 +70,13 @@ ee_base::cpp_shims! {
     fn slot(mouse: usize, index: c_ulong) -> *mut *mut c_void = rust::slot;
     fn display_size(width: ShimOut<i32>, height: ShimOut<i32>) = ee_rtsmcpp_display_size;
     fn debug_out_long(format: *const c_char, value: c_long) = ee_rtsmcpp_debug_out_long;
-    fn screen_mode(screen: usize, out: *mut EeRtsVideoMode) = ee_rtsmcpp_screen_mode;
-    fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> c_long = ee_rtsmcpp_screen_create_surface;
-    fn pack_shift() -> c_long = ee_rtsmcpp_pack_shift;
-    fn pack_drop() -> c_long = ee_rtsmcpp_pack_drop;
-    fn text_new() -> usize = ee_rtsmcpp_text_new;
-    fn text_delete(text: usize) = ee_rtsmcpp_text_delete;
-    fn text_chars(text: usize) -> *const c_char = ee_rtsmcpp_text_chars;
+    fn screen_mode(screen: usize, out: *mut EeRtsVideoMode) = crate::rts::ge_direct::screen_mode;
+    fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> c_long = crate::rts::ge_direct::screen_create_surface;
+    fn pack_shift() -> c_long = ee_render::ge::manager_ffi::ee_ge_texpack_logical_shift;
+    fn pack_drop() -> c_long = ee_render::ge::manager_ffi::ee_ge_texpack_mip_levels_to_drop;
+    fn text_new() -> usize = crate::rts::ge_direct::text_new;
+    fn text_delete(text: usize) = crate::rts::ge_direct::text_delete;
+    fn text_chars(text: usize) -> *const c_char = crate::rts::ge_direct::text_chars;
     fn pack_name(file: *const c_char, out: usize) -> bool = ee_rtsmcpp_pack_name;
     fn find_text(screen: usize, name: usize, out: ShimOut<usize>) -> c_long = ee_rtsmcpp_find_text;
     fn find_file(screen: usize, name: *const c_char, out: ShimOut<usize>) -> c_long = ee_rtsmcpp_find_file;
@@ -86,15 +86,15 @@ ee_base::cpp_shims! {
     fn file_close(file: usize) -> c_long = ee_rtsmcpp_file_close;
     fn file_delete(file: usize) = ee_rtsmcpp_file_delete;
     fn surf_load_png(surface: usize, file: usize) -> c_long = ee_rtsmcpp_surf_load_png;
-    fn surf_logical_shift(surface: usize) -> c_ulong = ee_rtsmcpp_surf_logical_shift;
-    fn surf_set_logical_shift(surface: usize, shift: c_ulong) = ee_rtsmcpp_surf_set_logical_shift;
-    fn surf_set_transparency(surface: usize) = ee_rtsmcpp_surf_set_transparency;
-    fn surf_width(surface: usize) -> c_ulong = ee_rtsgcpp_surf_width;
-    fn surf_height(surface: usize) -> c_ulong = ee_rtsgcpp_surf_height;
-    fn surf_pixel_width(surface: usize) -> c_ulong = ee_rtsgcpp_surf_pixel_width;
-    fn surf_pixel_height(surface: usize) -> c_ulong = ee_rtsgcpp_surf_pixel_height;
+    fn surf_logical_shift(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_logical_shift;
+    fn surf_set_logical_shift(surface: usize, shift: c_ulong) = crate::rts::ge_direct::surf_set_logical_shift;
+    fn surf_set_transparency(surface: usize) = crate::rts::ge_direct::surf_set_transparency;
+    fn surf_width(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_width;
+    fn surf_height(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_height;
+    fn surf_pixel_width(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_width;
+    fn surf_pixel_height(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_height;
     fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
-    fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long = ee_rtsgcpp_surf_copy;
+    fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long = crate::rts::ge_direct::surf_copy;
 }
 
 /// The calls [`MouseCpp`] answers in Rust: the record's members (through the one C++ call, `fields`, that finds the

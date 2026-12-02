@@ -1,0 +1,257 @@
+//! The graphics thread's and the mouse's calls on the GE objects, answered in Rust (LLE/UI round 12; were
+//! EEGraphics.cpp's `ee_rtsgcpp_*`, `ee_rtsmcpp_*` and `ee_rtsmpcpp_*` shims, one statement each). Every one of those
+//! objects forwards to its Rust object: a `GESurface` is `cppobj::CppSurface` (its `EeDx7Surface` and logical
+//! members), a `GERasterizer` its `EeGeRasterizer` and `EeDx7Rasterizer` (`mRust`, `mDX7`: User Interface.cpp
+//! asserts them), a `GEScreen` `cppobj::CppScreen`; the C++ inline member each shim called is the statement here.
+
+use core::ffi::{c_char, c_long, c_ulong, c_void};
+
+use ee_render::dx7::api::SurfaceDescription;
+use ee_render::dx7::rastobj::{
+    ee_dx7r_begin_scene, ee_dx7r_clear, ee_dx7r_end_scene, ee_dx7r_set_float, ee_dx7r_show_scene, EeDx7Rasterizer,
+};
+use ee_render::dx7::scrobj::{ee_dx7sc_create_surface, ee_dx7sc_current_mode, ee_dx7sc_flag, ee_dx7sc_restore_all, EeDx7Screen};
+use ee_render::dx7::surfobj::{
+    ee_dx7sf_attached, ee_dx7sf_attached_count, ee_dx7sf_bytes_per_row, ee_dx7sf_copy_to, ee_dx7sf_description,
+    ee_dx7sf_lock, ee_dx7sf_memory, ee_dx7sf_parent, ee_dx7sf_render_scale, ee_dx7sf_set_transparency_color,
+    ee_dx7sf_text_lock, ee_dx7sf_unlock, EeDx7Surface,
+};
+use ee_render::ge::cppobj::{self, CppScreen, CppSurface};
+use ee_render::ge::rastobj::{ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRasterizer};
+
+use super::mouse::EeRtsVideoMode;
+
+/// A `GESurface*`'s object.
+fn cs<'a>(surface: usize) -> &'a mut CppSurface {
+    // SAFETY: a live GESurface (the callers' contract)
+    unsafe { &mut *(surface as *mut CppSurface) }
+}
+
+/// A `GESurface*`'s Rust surface (`mDX7`).
+fn sf(surface: usize) -> *mut EeDx7Surface {
+    cs(surface).counted.rust.cast()
+}
+
+/// A surface's description (`GetSurfaceDescription()`).
+fn desc<'a>(surface: usize) -> &'a SurfaceDescription {
+    // SAFETY: a live surface's description
+    unsafe { &*ee_dx7sf_description(sf(surface)) }
+}
+
+/// A `GEScreen*`'s Rust screen (`mDX7`).
+fn screen_dx7(screen: usize) -> *mut EeDx7Screen {
+    // SAFETY: a live GEScreen
+    unsafe { (*(screen as *const CppScreen)).dx7.cast() }
+}
+
+/// A `GERasterizer*`'s Rust rasterizer (`mRust`, its first member).
+fn rast(rasterizer: usize) -> *mut EeGeRasterizer {
+    // SAFETY: a live GERasterizer
+    unsafe { cppobj::plain(rasterizer) }
+}
+
+/// A `GERasterizer*`'s DX7 rasterizer (`mDX7`, after `mRust`).
+fn dx7r(rasterizer: usize) -> *mut EeDx7Rasterizer {
+    // SAFETY: a live GERasterizer
+    unsafe { *((rasterizer + core::mem::size_of::<usize>()) as *const *mut EeDx7Rasterizer) }
+}
+
+/// The rasterizer's screen `screen`'s state (`GetScreen`, `GetViewport`, the surfaces).
+fn rs<'a>(rasterizer: usize, screen: c_ulong) -> &'a mut EeGeRastScreen {
+    // SAFETY: a live rasterizer and one of its screens
+    unsafe { &mut *ee_ge_rast_screen(rast(rasterizer), screen) }
+}
+
+const BLACK: EeGeRastColor = EeGeRastColor { red: 0.0, green: 0.0, blue: 0.0 };
+
+// ---- the graphics thread's (rts graphics.rs GraphicsCpp)
+
+/// `inRasterizer->GetScreen(inScreen)` restored (`ee_dx7sc_restore_all`).
+pub fn raster_restore_all(rasterizer: usize, screen: c_ulong) -> c_long {
+    // SAFETY: the screen's live Rust screen
+    unsafe { ee_dx7sc_restore_all(screen_dx7(rs(rasterizer, screen).screen as usize)) as c_long }
+}
+/// `GetSecondarySurface(inScreen)`.
+pub fn raster_secondary(rasterizer: usize, screen: c_ulong) -> usize {
+    rs(rasterizer, screen).secondary_surface as usize
+}
+/// `SetWaitForVSync(inOn, inScreen)`.
+pub fn raster_vsync(rasterizer: usize, on: bool, screen: c_ulong) {
+    // SAFETY: a live rasterizer
+    unsafe { ee_ge_rast_screen_set(rast(rasterizer), screen, EeGeRastState::WaitForVSync, on as isize) }
+}
+/// `SetDisplayOverdrawMode` and `SetDisplayNoTextureMode`: empty in the renderer.
+pub fn raster_debug_mode(_rasterizer: usize, _on: bool, _screen: c_ulong) {}
+/// `Clear(black, GetViewport(inScreen).GetViewRectangle(), inScreen)`.
+pub fn raster_clear_view(rasterizer: usize, screen: c_ulong) {
+    let rect = rs(rasterizer, screen).viewport.view_rectangle;
+    // SAFETY: a GERectangle's four floats; the live DX7 rasterizer
+    unsafe { ee_dx7r_clear(dx7r(rasterizer), (&rect as *const ee_base::math::types::GeRectangle).cast(), &BLACK, 0.0, screen) };
+}
+/// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
+pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: c_ulong) {
+    let rect = [bottom, 0.0f32, right, 0.0];
+    // SAFETY: the live DX7 rasterizer
+    unsafe { ee_dx7r_clear(dx7r(rasterizer), &rect, &BLACK, 0.0, screen) };
+}
+/// `ee_dx7r_begin_scene(mDX7, inSurface, inScreen)`.
+pub fn raster_begin(rasterizer: usize, surface: usize, screen: c_ulong) -> c_long {
+    // SAFETY: the live DX7 rasterizer and target
+    unsafe { ee_dx7r_begin_scene(dx7r(rasterizer), surface as *mut c_void, screen) as c_long }
+}
+/// `ee_dx7r_end_scene(mDX7, inScreen)`.
+pub fn raster_end(rasterizer: usize, screen: c_ulong) -> c_long {
+    // SAFETY: the live DX7 rasterizer
+    unsafe { ee_dx7r_end_scene(dx7r(rasterizer), screen) as c_long }
+}
+/// `ShowScene(inScreen)`.
+pub fn raster_show(rasterizer: usize, screen: c_ulong) -> c_long {
+    // SAFETY: the live DX7 rasterizer
+    unsafe { ee_dx7r_show_scene(dx7r(rasterizer), screen) as c_long }
+}
+/// The alpha reference 0 (`ee_dx7r_set_float(mDX7, false, 0, inScreen)`).
+pub fn raster_alpha_ref_zero(rasterizer: usize, screen: c_ulong) {
+    // SAFETY: the live DX7 rasterizer
+    unsafe { ee_dx7r_set_float(dx7r(rasterizer), false, 0.0, screen) }
+}
+/// `GetScreen(inScreen)->CreateSurface(*inDescription, outSurface)`.
+pub fn raster_create_surface(rasterizer: usize, screen: c_ulong, description: *const c_void, slot: *mut *mut c_void) -> c_long {
+    screen_create_surface(rs(rasterizer, screen).screen as usize, description, slot)
+}
+/// `GetAttachedSurface(inIndex)`.
+pub fn surf_attached(surface: usize, index: c_ulong) -> usize {
+    // SAFETY: a live surface
+    unsafe { ee_dx7sf_attached(sf(surface), index) as usize }
+}
+/// `GetAttachedSurfaceCount()`.
+pub fn surf_attached_count(surface: usize) -> c_ulong {
+    // SAFETY: a live surface
+    unsafe { ee_dx7sf_attached_count(sf(surface)) }
+}
+/// `GetType()`.
+pub fn surf_type(surface: usize) -> c_ulong {
+    desc(surface).mType
+}
+/// The text lock released (`ee_dx7sf_text_lock(mDX7, false)`).
+pub fn surf_text_unlock(surface: usize) {
+    // SAFETY: a live surface
+    unsafe { ee_dx7sf_text_lock(sf(surface), false) };
+}
+/// `GetWidth()` (logical).
+pub fn surf_width(surface: usize) -> c_ulong {
+    // SAFETY: a live surface
+    unsafe { cppobj::surface_logical_size(surface, false) }
+}
+/// `GetHeight()` (logical).
+pub fn surf_height(surface: usize) -> c_ulong {
+    // SAFETY: a live surface
+    unsafe { cppobj::surface_logical_size(surface, true) }
+}
+/// `GetPixelWidth()`.
+pub fn surf_pixel_width(surface: usize) -> c_ulong {
+    desc(surface).mWidth
+}
+/// `GetPixelHeight()`.
+pub fn surf_pixel_height(surface: usize) -> c_ulong {
+    desc(surface).mHeight
+}
+/// `ee_dx7sf_render_scale(mDX7)`.
+pub fn surf_render_scale(surface: usize) -> f32 {
+    // SAFETY: a live surface
+    unsafe { ee_dx7sf_render_scale(sf(surface)) }
+}
+/// `GetPixelFormat()`.
+pub fn surf_pixel_format(surface: usize) -> c_ulong {
+    desc(surface).mPixelFormat
+}
+/// `GetPixelDepth()`.
+pub fn surf_pixel_depth(surface: usize) -> c_ulong {
+    desc(surface).mPixelDepth
+}
+/// `SetLogicalSize(inWidth, inHeight)`.
+pub fn surf_set_logical_size(surface: usize, width: c_ulong, height: c_ulong) {
+    let s = cs(surface);
+    s.logical_width = width;
+    s.logical_height = height;
+}
+/// `ee_dx7sf_lock(mDX7)`.
+pub fn surf_lock(surface: usize) -> c_long {
+    // SAFETY: a live surface
+    unsafe { ee_dx7sf_lock(sf(surface)) as c_long }
+}
+/// `ee_dx7sf_unlock(mDX7)`.
+pub fn surf_unlock(surface: usize) {
+    // SAFETY: a live surface
+    unsafe { ee_dx7sf_unlock(sf(surface)) };
+}
+/// `GetMemoryAddress()`.
+pub fn surf_memory(surface: usize) -> *mut u8 {
+    // SAFETY: a live surface
+    unsafe { ee_dx7sf_memory(sf(surface)) }
+}
+/// `GetBytesPerRow()`.
+pub fn surf_bytes_per_row(surface: usize) -> c_ulong {
+    // SAFETY: a live surface
+    unsafe { ee_dx7sf_bytes_per_row(sf(surface)) }
+}
+/// `ee_dx7sf_copy_to(inFrom->mDX7, inTo, source, destination, false)` (two GERectangles).
+pub fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long {
+    // SAFETY: live surfaces, the rectangles the caller holds
+    unsafe { ee_dx7sf_copy_to(sf(from), to as *mut c_void, source, destination, false) as c_long }
+}
+
+// ---- the mouse's (rts mouse.rs MouseCpp, mouse_pointer.rs PointerCpp)
+
+/// `*outMode = inScreen->GetCurrentMode()`.
+pub fn screen_mode(screen: usize, out: *mut EeRtsVideoMode) {
+    // SAFETY: a live screen's mode (the same five unsigned longs); the caller's out
+    unsafe {
+        let m = &*ee_dx7sc_current_mode(screen_dx7(screen));
+        *out = EeRtsVideoMode {
+            width: m.mWidth,
+            height: m.mHeight,
+            refresh_rate: m.mRefreshRate,
+            bit_count: m.mBitCount,
+            pixel_format: m.mPixelFormat,
+        };
+    }
+}
+/// `inScreen->CreateSurface(*inDescription, ioSurface)`.
+pub fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> c_long {
+    // SAFETY: a live screen; the description the caller holds (its updates kept, as the C++ reference had them)
+    unsafe { ee_dx7sc_create_surface(screen_dx7(screen), description as *mut SurfaceDescription, slot) as c_long }
+}
+/// `GetLogicalShift()`.
+pub fn surf_logical_shift(surface: usize) -> c_ulong {
+    cs(surface).logical_shift
+}
+/// `SetLogicalShift(inShift)`.
+pub fn surf_set_logical_shift(surface: usize, shift: c_ulong) {
+    cs(surface).logical_shift = shift;
+}
+/// The pointer textures' transparent colour, blue (0x5297a8).
+const TRANSPARENCY: [f32; 3] = [0.0, 0.0, 1.0];
+/// `ee_dx7sf_set_transparency_color(mDX7, blue)`.
+pub fn surf_set_transparency(surface: usize) {
+    // SAFETY: a live surface
+    unsafe { ee_dx7sf_set_transparency_color(sf(surface), TRANSPARENCY.as_ptr()) }
+}
+/// `new UString`.
+pub fn text_new() -> usize {
+    cppobj::owned::str_new()
+}
+/// `delete inText`.
+pub fn text_delete(text: usize) {
+    // SAFETY: a UString text_new made
+    unsafe { cppobj::owned::str_delete(text) }
+}
+/// `(const char*)*inText`.
+pub fn text_chars(text: usize) -> *const c_char {
+    // SAFETY: a live UString
+    unsafe { cppobj::str_text(text) }
+}
+/// The parent screen of `inSurface` is full screen (`ee_dx7sc_flag(..., 1)`).
+pub fn full_screen(surface: usize) -> bool {
+    // SAFETY: a live surface and its parent screen
+    unsafe { ee_dx7sc_flag(screen_dx7(ee_dx7sf_parent(sf(surface)) as usize), 1) }
+}
