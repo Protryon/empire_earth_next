@@ -273,6 +273,20 @@ constexpr static const int32_t EE_CP_HERD_SET_TARGET_SEARCH = 93;
 
 constexpr static const int32_t EE_CP_HERD_HOLD_UNIT = 94;
 
+/// The animal table's reads `ee_cp_animal_host` answers (EEPlayer.cpp; the table is C++): `EEAnimal::Get(v)`, the
+/// animal `v`'s record (`EeDataAnimalFields`), its `mMedia`, its `GetUnitClass()`; whether the unit `v` is an animal
+/// on the map (`EEHerd::IsAnimalOnMap`)
+constexpr static const int32_t EE_CP_ANIMAL_GET = 0;
+
+constexpr static const int32_t EE_CP_ANIMAL_FIELDS = 1;
+
+constexpr static const int32_t EE_CP_ANIMAL_MEDIA = 2;
+
+constexpr static const int32_t EE_CP_ANIMAL_CLASS = 3;
+
+/// `EEAnimal::Find(v)`: the last animal of unit type `v`, or 0
+constexpr static const int32_t EE_CP_ANIMAL_FIND = 4;
+
 /// The table's records (`gCPBehaviors[129]`).
 constexpr static const size_t EE_CP_BEHAVIORS = 129;
 
@@ -501,12 +515,8 @@ constexpr static const int32_t EE_CP_PLAYER_EPOCH_MEDIA = 354;
 /// the epoch `v0`'s `ResearchKind(7, true)` (an epoch node)
 constexpr static const int32_t EE_CP_PLAYER_EPOCH_RESEARCH = 357;
 
-/// the scratch name set to `(const char*)a`, applied (`EEApplyCivilizationFile`), stored
-constexpr static const int32_t EE_CP_PLAYER_CIV_SET_NAME = 359;
-
+/// the name `(const char*)a` applied (`EEApplyCivilizationFile`), then stored as `mCivilizationFile`
 constexpr static const int32_t EE_CP_PLAYER_CIV_APPLY = 360;
-
-constexpr static const int32_t EE_CP_PLAYER_CIV_STORE = 361;
 
 /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
 constexpr static const int32_t EE_CP_PLAYER_SPACE_MAP = 362;
@@ -773,62 +783,6 @@ struct EeCpRect {
   int32_t top;
   int32_t right;
   int32_t bottom;
-};
-
-/// A unit as the herd reads it (`EEComplexUnit` and its class; one host call).
-struct EeHerdUnit {
-  /// `mUnitID`
-  unsigned long unit_id;
-  /// `EEUnitHandleID`: what a handle to it holds
-  uint32_t handle;
-  long tile_x;
-  long tile_y;
-  long hit_points;
-  float growth;
-  unsigned long graze_time;
-  unsigned long grow_time;
-  /// `mCommand ? mCommand->mType : 0`
-  long command;
-  /// `mWaypoints.size()`
-  int64_t waypoints;
-  /// `mHeldUnits.size()`
-  int64_t held;
-  /// `mHolder`
-  uint64_t holder;
-  /// `mHerd` (`EEHerd*`)
-  uint64_t herd;
-  /// `mPlayer`
-  uint64_t player;
-  uint64_t last_attacker;
-  /// `mStats->mModel` (its `EEMedia`)
-  uint64_t model;
-  /// the class's `mAttack`, `mAmmoType`, `mFamily`, `mAnimalID`
-  long attack;
-  long ammo_type;
-  unsigned long family;
-  long animal_id;
-  bool disabled;
-  /// `mStats->mIsInitialized`
-  bool initialized;
-  /// `GetGoal() != NULL`
-  bool has_goal;
-  bool regrowing;
-  bool b34f;
-  /// the class's `CanBeAttacked()`
-  bool can_be_attacked;
-};
-
-/// One host operation's values.
-struct EeHerdIo {
-  int64_t v[6];
-  float f[4];
-  EeHerdUnit unit;
-  /// the units an operation reads (`EEComplexUnit*`)
-  const uint64_t *input;
-  size_t input_len;
-  /// the lists an operation pushes onto (`ee_cp_herd_push`: four values a row)
-  void *list;
-  void *list2;
 };
 
 /// A favourite types' history entry: (unit type, epoch).
@@ -1098,43 +1052,13 @@ int32_t ee_cp_resource_state_load(void *ctx,
 /// `list` is a list of a running operation (a `Vec<[i64; 4]>`).
 void ee_cp_herd_push(void *list, int64_t a, int64_t b, int64_t c, int64_t d);
 
-/// The herd's world (EEHerd.cpp): `herd` the `EEHerd*`.
-extern int64_t ee_cp_herd_host(void *herd, int32_t op, uint64_t a, uint64_t b, EeHerdIo *io);
-
-/// The record's lists made (the constructors, first).
-///
-/// # Safety
-/// `f` is a live record without lists.
-void ee_cp_herd_init(EeHerdFields *f);
-
-/// The record's lists dropped (the destructor, last).
-///
-/// # Safety
-/// `f` is a live record whose lists are not used again.
-void ee_cp_herd_free(EeHerdFields *f);
-
-/// `EEHerd()`: the lists, the area kind; no units, leader, target or path request, then `Clear`.
-///
-/// # Safety
-/// `herd` is the `EEHerd*` being constructed whose record is `f`.
-void ee_cp_herd_construct_default(void *herd, EeHerdFields *f);
-
-/// `EEHerd(player, animal, id)`.
-///
-/// # Safety
-/// As [`ee_cp_herd_construct_default`].
-void ee_cp_herd_construct(void *herd, EeHerdFields *f, uint64_t player, long animal, uint16_t id);
-
-/// `Clear` (the destructor's).
-///
-/// # Safety
-/// As [`ee_cp_herd_construct_default`].
-void ee_cp_herd_clear(void *herd, EeHerdFields *f);
+/// Herd `h`'s record (the C++ reads `mIsActive` and `mAnimal` in place).
+EeHerdFields *ee_cp_herd_record(uint64_t h);
 
 /// `AddUnit`.
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`]; `unit` a live `EEComplexUnit*`.
+/// `herd` a live herd whose record is `f`; `unit` a live `EEComplexUnit*`.
 bool ee_cp_herd_add_unit(void *herd, EeHerdFields *f, uint64_t unit);
 
 /// `RemoveUnit`.
@@ -1155,28 +1079,16 @@ bool ee_cp_herd_has_unit(void *herd, EeHerdFields *f, uint64_t unit);
 /// As [`ee_cp_herd_add_unit`].
 bool ee_cp_herd_can_take(void *herd, EeHerdFields *f, uint64_t unit, bool check_range);
 
-/// `HandleUnitHit`.
-///
-/// # Safety
-/// As [`ee_cp_herd_add_unit`].
-void ee_cp_herd_handle_unit_hit(void *herd, EeHerdFields *f, uint64_t unit);
-
-/// `AttackBack`.
-///
-/// # Safety
-/// As [`ee_cp_herd_add_unit`].
-void ee_cp_herd_attack_back(void *herd, EeHerdFields *f, uint64_t unit, bool all);
-
 /// `Update`.
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`].
+/// `herd` a live herd whose record is `f`.
 void ee_cp_herd_update(void *herd, EeHerdFields *f, unsigned long time);
 
 /// `Load` over the saved game's file (`host` its primitives).
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`]; `host` accepts `ctx`.
+/// `herd` a live herd whose record is `f`; `host` accepts `ctx`.
 int32_t ee_cp_herd_load(void *herd,
                         EeHerdFields *f,
                         uint32_t major,
@@ -1198,8 +1110,15 @@ int32_t ee_cp_herd_save(void *herd,
 /// `RepairPointers`.
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`].
+/// `herd` a live herd whose record is `f`.
 long ee_cp_herd_repair_pointers(void *herd, EeHerdFields *f, uint32_t major, uint32_t minor);
+
+/// The animal table's reads (EEPlayer.cpp; `EEAnimal::sTable` is C++): `EE_CP_ANIMAL_*` of `v`.
+extern uint64_t ee_cp_animal_host(int32_t op, uint64_t v);
+
+/// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type (was
+/// `EEHerd::IsAnimalOnMap`, EEPlayer.cpp; player/tech round 11).
+bool ee_cp_is_animal_on_map(uint64_t unit);
 
 /// The history's length.
 ///
@@ -1308,19 +1227,8 @@ void ee_cp_scope_centers(EeCpPlaceScope *scope,
 /// capture is on.
 void ee_cp_capture_thread();
 
+/// The operations whose callee is still C++ (EEPlayer.cpp; the player's, the placement's and the centres' left)
 extern int64_t ee_cp_player_host(const EeCpPlaceCtx *ctx,
-                                 int32_t op,
-                                 uint64_t a,
-                                 uint64_t b,
-                                 EeCpPlaceIo *io);
-
-extern int64_t ee_cp_place_host(const EeCpPlaceCtx *ctx,
-                                int32_t op,
-                                uint64_t a,
-                                uint64_t b,
-                                EeCpPlaceIo *io);
-
-extern int64_t ee_cp_center_host(const EeCpPlaceCtx *ctx,
                                  int32_t op,
                                  uint64_t a,
                                  uint64_t b,
@@ -1550,6 +1458,30 @@ void ee_cp_pl_init(uint64_t player);
 /// # Safety
 /// `player` is the `EEComputerPlayer` being destroyed.
 void ee_cp_pl_destroy(uint64_t player);
+
+/// A computer player's memory (player/tech round 11: the class `EEComputerPlayer` is gone; a computer player is an
+/// `EEPlayer` with the records `EeCpFields` and `EeCpObjects` after it, heads.rs `ComputerPlayerHead`), zeroed. The
+/// C++ constructs the `EEPlayer` in it, then calls [`ee_cp_pl_construct`]; [`ee_cp_pl_free`] releases it.
+void *ee_cp_pl_alloc();
+
+/// The computer player's own part of its construction (was `EEComputerPlayer()`'s): the kind says computer, the
+/// objects as the constructors made them (no placement, the next engine), then `Init`.
+///
+/// # Safety
+/// `player` is from [`ee_cp_pl_alloc`], its `EEPlayer` constructed.
+void ee_cp_pl_construct(uint64_t player);
+
+/// A computer player's `EeCpFields` (the C++ reads its members in place).
+EeCpFields *ee_cp_pl_fields(uint64_t player);
+
+/// A computer player's `EeCpObjects` (the C++ reads its members in place).
+EeCpObjects *ee_cp_pl_objects(uint64_t player);
+
+/// Releases a computer player's memory (the C++ has run `ee_cp_pl_destroy` and the `EEPlayer` destructor).
+///
+/// # Safety
+/// `player` is from [`ee_cp_pl_alloc`], not used after.
+void ee_cp_pl_free(void *player);
 
 /// `SetCombatState`: a new state clears the next enable time.
 ///
@@ -1786,12 +1718,6 @@ long ee_cp_pl_state_block(uint64_t file,
                           uint32_t what,
                           EeUnitsPlayerSaveFn primitive);
 
-/// `EEAfterLoad([f, b]() { f(b); })` (EEComputerPlayer.cpp)
-extern void ee_cp_after_load(void (*f)(uint64_t), uint64_t b);
-
-/// `gWorld.mPlayers[id]`'s `mComputerPlayer` (0: none or past the players)
-extern uint64_t ee_cp_computer_at(uint32_t id);
-
 /// `GetHeroCount`: the player's heroes by class (`by_class`) plus what its land buildings make (`requests`).
 ///
 /// # Safety
@@ -1799,9 +1725,6 @@ extern uint64_t ee_cp_computer_at(uint32_t id);
 long ee_cp_pl_hero_count(uint64_t player,
                          bool by_class,
                          bool requests);
-
-/// An area's operations the random point asks (EEHerd.cpp): `area` the `EEAIArea*`.
-extern int64_t ee_cp_area_host(void *area, int32_t op, EeHerdIo *io);
 
 /// `EETown::AddUnit`.
 ///

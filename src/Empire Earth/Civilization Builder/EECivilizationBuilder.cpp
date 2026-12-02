@@ -126,7 +126,7 @@ extern "C" void ee_screenscpp_cbh_question(EeScreensShimText inText, uintptr_t i
 extern "C" void ee_screenscpp_cbh_set_blink_flag(bool inValue)
 { gUIManager->GetMainGameForm()->mIsButtonBlinking = inValue; }
 extern "C" uintptr_t ee_screenscpp_cbh_main_builder_button(uintptr_t inForm)
-{ return (uintptr_t)static_cast<UIControl*>(dynamic_cast<UIBlinkingButton*>(((UIForm*)inForm)->GetControl(kMainGameCivSelectorBuilder))); }
+{ return (uintptr_t)static_cast<UIControl*>(UIControlAs<UIBlinkingButton>(((UIForm*)inForm)->GetControl(kMainGameCivSelectorBuilder), EeUiControlKind::BlinkingButton)); }
 extern "C" void ee_screenscpp_cbh_players_clear() { EEScratch<std::vector<unsigned long>>(kScratchCBPlayers).clear(); }
 extern "C" void ee_screenscpp_cbh_players_push(uint32_t inPlayer) { EEScratch<std::vector<unsigned long>>(kScratchCBPlayers).push_back(inPlayer); }
 extern "C" uintptr_t ee_screenscpp_cbh_reset_players_new() { return (uintptr_t) new EEAResetAllPlayerInfo(EEScratch<std::vector<unsigned long>>(kScratchCBPlayers)); }
@@ -325,7 +325,7 @@ extern "C" void ee_screenscpp_civh_hit_points(int32_t inPlayer, int64_t inKind, 
 extern "C" int64_t ee_screenscpp_civh_population_limit(int32_t inPlayer)
 { return CIVH_P(inPlayer)->GetPopulationLimit(0); }
 extern "C" void ee_screenscpp_civh_recompute_area_effects(int32_t inPlayer)
-{ CIVH_P(inPlayer)->SuggestRecomputeAllAreaEffects(); }
+{ ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, (uint64_t)(uintptr_t)CIVH_P(inPlayer), 0, 0, 0, 0); }
 extern "C" uintptr_t ee_screenscpp_civh_sound(int64_t inKind) { return (uintptr_t)EESoundObject::Get((long)inKind); }
 extern "C" void ee_screenscpp_civh_sound_load(uintptr_t inSound) { ((EESoundObject*)inSound)->LoadMedia(); }
 extern "C" void ee_screenscpp_civh_add_sound(int32_t inPlayer, uintptr_t inSound)

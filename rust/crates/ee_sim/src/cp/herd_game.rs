@@ -1,5 +1,5 @@
-//! The herd's game host (`ee_cp_herd_host`, EEHerd.cpp) and the entry points `EEHerd`'s members forward to. Absent
-//! from a test binary.
+//! The herd's game host (Rust's whole since player/tech round 10: herd_world.rs; was `ee_cp_herd_host`, EEHerd.cpp)
+//! and the entry points `EEHerd`'s members forward to. Absent from a test binary.
 
 #![cfg(not(test))]
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
@@ -11,11 +11,6 @@ use std::os::raw::{c_long, c_ulong};
 use super::file::SaveFile;
 use super::herd::{self, EeHerdFields, EeHerdIo, EeHerdPoint, Herd, HerdHost};
 use crate::units::player_save::EeUnitsPlayerSaveFn;
-
-extern "C" {
-    /// The herd's world (EEHerd.cpp): `herd` the `EEHerd*`.
-    pub(crate) fn ee_cp_herd_host(herd: *mut c_void, op: i32, a: u64, b: u64, io: *mut EeHerdIo) -> i64;
-}
 
 struct Game {
     herd: *mut c_void,
@@ -31,12 +26,12 @@ impl HerdHost for Game {
             return r;
         }
         // SAFETY: as above
-        unsafe { ee_cp_herd_host(self.herd, op, a, b, io) }
+        unsafe { super::herd_world::cpp(self.herd as u64, op, a, b, io) }
     }
 }
 
 /// The herd's operations on its area, the continent manager and the unit registry, over their Rust records (AI
-/// Thread cluster round 6; once `ee_cp_herd_host`'s). `None` for the C++ host's.
+/// Thread cluster round 6). `None` for the herd's other operations (herd_world.rs).
 ///
 /// # Safety
 /// `herd` the live `EEHerd*` (its `EEAIArea*`: the first base, no vtable); `a`, `b` live units or herds as the
@@ -164,93 +159,95 @@ unsafe fn with<R>(herd: *mut c_void, f: *mut EeHerdFields, body: impl FnOnce(&mu
     body(&mut h)
 }
 
-/// The record's lists made (the constructors, first).
-///
-/// # Safety
-/// `f` is a live record without lists.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_init(f: *mut EeHerdFields) {
-    // SAFETY: the caller's contract
-    unsafe { (*f).mLists = herd::new_lists() };
-}
-
-/// The record's lists dropped (the destructor, last).
-///
-/// # Safety
-/// `f` is a live record whose lists are not used again.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_free(f: *mut EeHerdFields) {
-    // SAFETY: the caller's contract
-    unsafe {
-        herd::free_lists((*f).mLists);
-        (*f).mLists = std::ptr::null_mut();
-    }
-}
-
-/// The constructors' start: the record's lists made, the area's type the herd kind (`kAIAreaHerd`).
-///
-/// # Safety
-/// `herd` is the `EEHerd*` being constructed (its `EEAIArea` base, the area record at offset 0, made); `f` its record.
-unsafe fn herd_begin(herd: *mut c_void, f: *mut EeHerdFields) {
-    // SAFETY: the caller's contract
-    unsafe {
-        ee_cp_herd_init(f);
-        (*(herd as *mut crate::astar::area::EeAStarAreaRecord)).area_type = AREA_KIND_HERD;
-    }
-}
-
 /// `kAIAreaHerd` (ee/EEAIKindIDs.h)
 const AREA_KIND_HERD: c_long = 9;
 
-/// `EEHerd()`: the lists, the area kind; no units, leader, target or path request, then `Clear`.
-///
-/// # Safety
-/// `herd` is the `EEHerd*` being constructed whose record is `f`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_construct_default(herd: *mut c_void, f: *mut EeHerdFields) {
-    // SAFETY: the caller's contract
+/// A new herd's object (player/tech round 11: was `new EEHerd`): the area as `EEAIArea()` made it, of the herd kind,
+/// the record's lists made, the other members zero until the constructor's body sets them.
+fn new_object() -> *mut super::herd::EeCpHerdObj {
+    let mut area = crate::astar::objects::area_base();
+    area.area.area_type = AREA_KIND_HERD;
+    // SAFETY: the record is plain integers, pointers and flags: all zero is a valid value
+    let mut herd: EeHerdFields = unsafe { std::mem::zeroed() };
+    herd.mLists = herd::new_lists();
+    Box::into_raw(Box::new(super::herd::EeCpHerdObj { area, herd }))
+}
+
+/// A herd's object and record (`h` its handle, the `EEAIArea*`).
+fn parts(h: u64) -> (*mut c_void, *mut EeHerdFields) {
+    let o = h as usize as *mut super::herd::EeCpHerdObj;
+    // SAFETY: only the address is taken
+    (o.cast(), unsafe { std::ptr::addr_of_mut!((*o).herd) })
+}
+
+/// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
+pub fn new_default() -> u64 {
+    let (o, f) = parts(new_object() as u64);
+    // SAFETY: the new herd, its record
     unsafe {
-        herd_begin(herd, f);
         (*f).mLeader = herd::EE_CP_HERD_NONE;
         (*f).mTarget = herd::EE_CP_HERD_NONE;
-        (*f).mPathRequest = 0;
-        with(herd, f, |h| h.clear());
+        with(o, f, |h| h.clear());
     }
+    o as u64
 }
 
-/// `EEHerd(player, animal, id)`.
+/// `new EEHerd(player, animal, id)`: its handle.
+pub fn new_herd(player: u64, animal: c_long, id: u16) -> u64 {
+    let (o, f) = parts(new_object() as u64);
+    // SAFETY: the new herd, its record
+    unsafe { with(o, f, |h| h.construct(player, animal, id)) };
+    o as u64
+}
+
+/// `delete` of a herd (0: nothing): `Clear`, the lists, then the area's hull and tile set.
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_construct(
-    herd: *mut c_void,
-    f: *mut EeHerdFields,
-    player: u64,
-    animal: c_long,
-    id: u16,
-) {
-    // SAFETY: the caller's contract
+/// `h` 0 or a live herd from [`new_herd`]/[`new_default`], not used after.
+pub unsafe fn delete_herd(h: u64) {
+    if h == 0 {
+        return;
+    }
+    let (o, f) = parts(h);
+    // SAFETY: the caller's contract; the object is the Box new_object made
     unsafe {
-        herd_begin(herd, f);
-        with(herd, f, |h| h.construct(player, animal, id))
+        with(o, f, |h| h.clear());
+        herd::free_lists((*f).mLists);
+        (*f).mLists = std::ptr::null_mut();
+        let mut b = Box::from_raw(o as *mut super::herd::EeCpHerdObj);
+        crate::astar::objects::free_area(&mut b.area);
     }
 }
 
-/// `Clear` (the destructor's).
+/// Herd `h`'s record (the C++ reads `mIsActive` and `mAnimal` in place).
+#[no_mangle]
+pub extern "C" fn ee_cp_herd_record(h: u64) -> *mut EeHerdFields {
+    parts(h).1
+}
+
+/// The unit's herd's `AttackBack(unit, true)` (`inAll`) or `HandleUnitHit(unit)` (ActionChanged's; was the update
+/// host's, EEUnitAI.cpp).
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_clear(herd: *mut c_void, f: *mut EeHerdFields) {
+/// `unit` a live complex unit with a herd.
+pub unsafe fn unit_herd_act(unit: u64, attack_back: bool) {
     // SAFETY: the caller's contract
-    unsafe { with(herd, f, |h| h.clear()) }
+    let h = unsafe { (*crate::units::rec::complex(unit)).mHerd } as usize as u64;
+    let (o, f) = parts(h);
+    // SAFETY: the unit's live herd
+    unsafe {
+        if attack_back {
+            with(o, f, |x| x.attack_back(unit, true));
+        } else {
+            with(o, f, |x| x.handle_unit_hit(unit));
+        }
+    }
 }
 
 /// `AddUnit`.
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`]; `unit` a live `EEComplexUnit*`.
+/// `herd` a live herd whose record is `f`; `unit` a live `EEComplexUnit*`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_cp_herd_add_unit(herd: *mut c_void, f: *mut EeHerdFields, unit: u64) -> bool {
     // SAFETY: the caller's contract
@@ -292,30 +289,10 @@ pub unsafe extern "C" fn ee_cp_herd_can_take(
     unsafe { with(herd, f, |h| h.can_take(unit, check_range)) }
 }
 
-/// `HandleUnitHit`.
-///
-/// # Safety
-/// As [`ee_cp_herd_add_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_handle_unit_hit(herd: *mut c_void, f: *mut EeHerdFields, unit: u64) {
-    // SAFETY: the caller's contract
-    unsafe { with(herd, f, |h| h.handle_unit_hit(unit)) }
-}
-
-/// `AttackBack`.
-///
-/// # Safety
-/// As [`ee_cp_herd_add_unit`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_attack_back(herd: *mut c_void, f: *mut EeHerdFields, unit: u64, all: bool) {
-    // SAFETY: the caller's contract
-    unsafe { with(herd, f, |h| h.attack_back(unit, all)) }
-}
-
 /// `Update`.
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`].
+/// `herd` a live herd whose record is `f`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_cp_herd_update(herd: *mut c_void, f: *mut EeHerdFields, time: c_ulong) {
     // SAFETY: the caller's contract
@@ -325,7 +302,7 @@ pub unsafe extern "C" fn ee_cp_herd_update(herd: *mut c_void, f: *mut EeHerdFiel
 /// `Create` (the area's override) over `count` tiles.
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`]; `tiles` holds `count` points.
+/// `herd` a live herd whose record is `f`; `tiles` holds `count` points.
 pub(crate) unsafe fn ee_cp_herd_create(
     herd: *mut c_void,
     f: *mut EeHerdFields,
@@ -342,7 +319,7 @@ pub(crate) unsafe fn ee_cp_herd_create(
 /// `GetRandomPoint` (the area's override).
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`].
+/// `herd` a live herd whose record is `f`.
 pub(crate) unsafe fn ee_cp_herd_random_point(herd: *mut c_void, f: *mut EeHerdFields) -> EeHerdPoint {
     // SAFETY: the caller's contract
     unsafe { with(herd, f, |h| h.random_point()) }
@@ -351,7 +328,7 @@ pub(crate) unsafe fn ee_cp_herd_random_point(herd: *mut c_void, f: *mut EeHerdFi
 /// `Load` over the saved game's file (`host` its primitives).
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`]; `host` accepts `ctx`.
+/// `herd` a live herd whose record is `f`; `host` accepts `ctx`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_cp_herd_load(
     herd: *mut c_void,
@@ -389,7 +366,7 @@ pub unsafe extern "C" fn ee_cp_herd_save(
 /// `RepairPointers`.
 ///
 /// # Safety
-/// As [`ee_cp_herd_construct_default`].
+/// `herd` a live herd whose record is `f`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_cp_herd_repair_pointers(
     herd: *mut c_void,

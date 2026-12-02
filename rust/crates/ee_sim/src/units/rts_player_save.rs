@@ -158,20 +158,48 @@ pub fn save<H: PlayerSaveHost + ?Sized>(h: &mut H, rec: *mut EeUnitsRtsPlayerFie
 
 struct FfiHost {
     ctx: *mut c_void,
+    /// a unit's load (`EEPlayerUnitOperation`, for `ee_units_player_unit`)
     f: EeUnitsPlayerSaveFn,
+    /// the player
+    player: u64,
+    /// the saved game's `FSFile` and version
+    file: crate::units::player_save::SaveFile,
 }
 
 impl PlayerSaveHost for FfiHost {
-    fn call(&mut self, op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        // SAFETY: the C++ callback with its own context; io lives for the call
-        unsafe { (self.f)(self.ctx, op, index, io) }
+    fn call(&mut self, op: i32, _: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
+        // the player's parts and the file's primitives (player_save_members.rs); a unit's load through the C++'s
+        // SAFETY: the live player's load or save over its open file
+        #[cfg(not(test))]
+        if let Some(r) = unsafe { crate::units::player_save_members::rts_answer(op, self.player, io, self.file) } {
+            return r;
+        }
+        let _ = (op, io);
+        let (major, minor) = (self.file.major, self.file.minor);
+        // SAFETY: the C++ callback with its own context, the live player
+        unsafe {
+            crate::units::player_save::ee_units_player_unit(
+                self.ctx,
+                self.f,
+                self.player as usize as *mut c_void,
+                false,
+                major,
+                minor,
+            )
+        }
     }
 }
 
-/// `RTSPlayer::Load`: the record `rec` (the player's `EeUnitsRtsPlayerFields` base) and its C++ parts through `f`.
+/// The player whose record (its `EeUnitsRtsPlayerFields` base) is `rec`.
+fn player_of(rec: *mut EeUnitsRtsPlayerFields) -> u64 {
+    (rec as usize).wrapping_sub(std::mem::offset_of!(crate::world::player_fields::EePlayerHead, rts)) as u64
+}
+
+/// `RTSPlayer::Load`: the record `rec` (the player's `EeUnitsRtsPlayerFields` base) and its parts over `file`; a
+/// unit's load through `f` on `ctx` (`EEPlayerUnitOperation`).
 ///
 /// # Safety
-/// `rec` points to the player's live record; `f` is valid with `ctx` for the call.
+/// `rec` points to the player's live record; `file` is its saved game's open `FSFile`; `f` is valid with `ctx`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_rts_player_load(
     ctx: *mut c_void,
@@ -179,8 +207,10 @@ pub unsafe extern "C" fn ee_units_rts_player_load(
     rec: *mut EeUnitsRtsPlayerFields,
     major: u32,
     minor: u32,
+    file: *mut c_void,
 ) -> i32 {
-    load(&mut FfiHost { ctx, f }, rec, major, minor)
+    let file = crate::units::player_save::SaveFile { file: file as usize, major, minor };
+    load(&mut FfiHost { ctx, f, player: player_of(rec), file }, rec, major, minor)
 }
 
 /// `RTSPlayer::Save`: as [`ee_units_rts_player_load`].
@@ -192,8 +222,12 @@ pub unsafe extern "C" fn ee_units_rts_player_save(
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     rec: *mut EeUnitsRtsPlayerFields,
+    major: u32,
+    minor: u32,
+    file: *mut c_void,
 ) -> i32 {
-    save(&mut FfiHost { ctx, f }, rec)
+    let file = crate::units::player_save::SaveFile { file: file as usize, major, minor };
+    save(&mut FfiHost { ctx, f, player: player_of(rec), file }, rec)
 }
 
 #[cfg(test)]

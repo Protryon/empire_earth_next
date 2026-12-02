@@ -123,23 +123,13 @@ pub enum EeCampaignCpp {
     /// `gDataPath->GetFileArchiveStatus(a0, *(bool*)a1)`
     ArchiveStatus,
     /// `new EEPSaveGameHeader`
-    HeaderNew,
     /// `LoadFromFile(*(FSFileSpec*)a0)`
-    HeaderLoad,
     /// a copy of the header's media strings' `ListMediaFiles(a0, list a1, error a2, prefixed a3)`
     HeaderListMedia,
-    HeaderDelete,
     /// `EELoadPersistent(a0, 6, *(FSPersistent**)a1)`
     PersistentLoad,
-    /// the restorable's scenario manager, or 0
-    PersistentManager,
-    /// a media effect that plays a sound or sends a dialogue
-    EffectIsSound,
-    /// the effect's file name into the sink a0
-    EffectFileName,
     /// the restorable's manager deleted (its pointer cleared)
     PersistentFreeManager,
-    PersistentDelete,
     // ---- EECampaignFormManager (p: the manager)
     /// `&mCampaignName`
     FormCampaignName,
@@ -866,10 +856,18 @@ pub fn prefixed_at(file: &[u8], name: &[u8], prefix: &[u8]) -> Vec<u8> {
 /// `ListEffectSound`: a play-sound or dialogue effect's sound (.wav or .mp3, optionally prefixed) into the list
 /// unless archived or listed; false with its name as the error when the sound is missing.
 fn list_effect_sound(effect: P, files: P, error: &mut Vec<u8>, prefixed: bool) -> bool {
-    if h(O::EffectIsSound, effect, &[]) == 0 {
+    use ee_sim::scenario::ids::{
+        EE_SCENARIO_SM_EFFECT_MEDIA, EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND, EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE,
+    };
+    // SAFETY: a live effect of the loaded manager (a Rust record), read at once
+    let e = unsafe { &*(effect as *const ee_sim::scenario::elements::EESMEffect) };
+    let action = e.mFields.mMediaAction as i32;
+    if e.mFields.mType as i32 != EE_SCENARIO_SM_EFFECT_MEDIA
+        || (action != EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND && action != EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE)
+    {
         return true;
     }
-    let sound = text(O::EffectFileName, effect, &[]);
+    let sound = e.mFileName.bytes().to_vec();
     if sound.is_empty() {
         return true;
     }
@@ -897,7 +895,7 @@ fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
     let file = C::new(file);
     let mut persistent: usize = 0;
     if h(O::PersistentLoad, 0, &[file.a(), &mut persistent as *mut usize as usize as i64]) as c_long == ERROR_OK {
-        let manager = h(O::PersistentManager, persistent, &[]) as P;
+        let manager = crate::gamecpp::persistent::scenario_object(persistent);
         if manager != 0 {
             result = true;
             let mut missing = Vec::new();
@@ -914,7 +912,8 @@ fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
             }
             h(O::PersistentFreeManager, persistent, &[]);
         }
-        h(O::PersistentDelete, persistent, &[]);
+        // SAFETY: the loaded persistent, deleted once
+        unsafe { crate::gamecpp::persistent::ee_gamecpp_persistent_delete(persistent as *mut std::ffi::c_void) };
     }
     result
 }
@@ -926,8 +925,10 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
     let mut result = false;
     let mut media_failed = false;
     if let Some(spec) = find_data(file) {
-        let header = h(O::HeaderNew, 0, &[]) as P;
-        if h(O::HeaderLoad, header, &[spec as i64]) as c_long == ERROR_OK {
+        let header = crate::gamecpp::hp(crate::gamecpp::O::PsHeaderNew, 0, &[]);
+        let loaded =
+            crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec as *mut c_void);
+        if loaded == ERROR_OK {
             let media = h(O::WideListNew, 0, &[]) as P;
             let name = C::new(file);
             if h(O::HeaderListMedia, header, &[name.a(), media as i64, media_error as i64, prefixed as i64]) != 0 {
@@ -950,7 +951,7 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
                 media_failed = true;
             }
         }
-        h(O::HeaderDelete, header, &[]);
+        crate::gamecpp::h(crate::gamecpp::O::PsHeaderDelete, header, &[]);
         h(O::SpecDelete, spec, &[]);
     }
     if !result {

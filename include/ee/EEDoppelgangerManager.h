@@ -19,7 +19,7 @@ class EEPlayer;
 class EETile;
 class EEUnit;
 class FSFile;
-class RTSTile;
+class EETile;
 
 class EEDoppelgangerManager {
 public:

@@ -1,9 +1,8 @@
 //! `EESMTrigger`'s members (Scenario Manager/EESMObject.cpp; the scenario editor lane's round 4): the constructor and
 //! destructor's entry lists, `Copy`, the condition and effect entries' `Delete*`, `Set*`, `Set*Operator`, `Copy*`,
-//! `Get*`, and `EvaluateUncaptured`'s entries and state around trigger.rs `evaluate`. The C++ class keeps its strings
-//! and its two vectors of wrapper pointers; each touch of them is one C++ statement (`EE_SCENARIO_TR_*`,
-//! `ee_scenariocpp_trigger`), in the C++'s order; the trigger's numbers are the record it derives from
-//! (`EeScenarioTriggerFields`).
+//! `Get*`, and `EvaluateUncaptured`'s entries and state around trigger.rs `evaluate`. Each touch of the trigger is one
+//! statement (`EE_SCENARIO_TR_*`), in the C++'s order: on the Rust record (elements.rs `EESMTrigger`, since
+//! scenario/RTS round 4) in [`game`], on fakes in the tests.
 
 // c_long/c_ulong are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -245,13 +244,6 @@ pub fn member(x: &mut TrX, t: i64, member: u32, k: i64, i: i64, a: i64, b: i64) 
     0
 }
 
-#[cfg(not(test))]
-mod sys {
-    extern "C" {
-        pub fn ee_scenariocpp_trigger(op: u32, trigger: *mut core::ffi::c_void, i: i64, v: i64) -> i64;
-    }
-}
-
 /// An entry's member statement (`EE_SCENARIO_TR_FIRST` .. `_SET_OPERATOR` of the conditions' or effects' list) on the
 /// entry's record (fields.rs `EeScenarioTConditionWrapper`, `EeScenarioTEffectWrapper`) found by `at(list + TR_AT)`;
 /// None for another statement. A condition's first is `mIsNot`, its second `mValue`; an effect's `mDelay` and
@@ -313,28 +305,98 @@ fn entry_field(op: u32, v: i64, at: &mut dyn FnMut(u32) -> i64) -> Option<i64> {
     })
 }
 
-/// The C++ statements (`ee_scenariocpp_trigger`, EESMObject.cpp).
+/// A statement on the trigger record `t` (elements.rs `EESMTrigger`), entry `i`, value `v`; None for the world's
+/// (`EE_SCENARIO_TR_ADD_TIMED`, `EE_SCENARIO_TR_WORLD_CINEMATIC`).
+fn record(op: u32, t: i64, i: i64, v: i64) -> Option<i64> {
+    use crate::scenario::elements::EESMTrigger;
+    use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
+    use crate::world::unit_arrays::RawArray;
+    use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_assign_text};
+    // SAFETY: the statements' contract: `t` a live trigger record (and `i` another for the copies)
+    let tr = unsafe { &mut *(t as usize as *mut EESMTrigger) };
+    if let Some(r) = entry_field(op, v, &mut |at| {
+        if at == EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_AT {
+            tr.mConditions.as_slice()[i as usize] as usize as i64
+        } else {
+            tr.mEffects.as_slice()[i as usize] as usize as i64
+        }
+    }) {
+        return Some(r);
+    }
+    /// One list's statement (its boxed entries).
+    fn on<L: RawArray<T = *mut W>, W: Default>(l: &mut L, n: u32, i: usize) -> i64 {
+        match n {
+            EE_SCENARIO_TR_COUNT => return l.len() as i64,
+            EE_SCENARIO_TR_PUSH_NEW => l.push(Box::into_raw(Box::<W>::default())),
+            EE_SCENARIO_TR_BACK_EXISTS => return !l.as_slice()[l.len() - 1].is_null() as i64,
+            // SAFETY: the list's own boxed entry, freed once (the pop or erase follows)
+            EE_SCENARIO_TR_DELETE_BACK => drop(unsafe { Box::from_raw(l.as_slice()[l.len() - 1]) }),
+            EE_SCENARIO_TR_POP => drop(l.with(|v| v.pop())),
+            // SAFETY: as above
+            EE_SCENARIO_TR_DELETE_AT => drop(unsafe { Box::from_raw(l.as_slice()[i]) }),
+            EE_SCENARIO_TR_ERASE => drop(l.with(|v| v.remove(i))),
+            _ => return l.as_slice()[i] as usize as i64,
+        }
+        0
+    }
+    let other = || i as usize as *const EESMTrigger;
+    // SAFETY: as above; the strings are live
+    Some(unsafe {
+        match op {
+            EE_SCENARIO_TR_FIELDS => &mut tr.mFields as *mut EeScenarioTriggerFields as usize as i64,
+            EE_SCENARIO_TR_NAME_EMPTY => {
+                ee_uwstring_assign_text(tr.mName.rec, c"".as_ptr());
+                0
+            }
+            EE_SCENARIO_TR_TEXT_EMPTY => {
+                ee_uwstring_assign_text(tr.mText.rec, c"".as_ptr());
+                0
+            }
+            EE_SCENARIO_TR_COPY_NAME => {
+                ee_uwstring_assign(tr.mName.rec, (*other()).mName.rec);
+                0
+            }
+            EE_SCENARIO_TR_COPY_TEXT => {
+                ee_uwstring_assign(tr.mText.rec, (*other()).mText.rec);
+                0
+            }
+            EE_SCENARIO_TR_ADD_TIMED | EE_SCENARIO_TR_WORLD_CINEMATIC => return None,
+            _ if op < EE_SCENARIO_TR_EFFECTS => {
+                on::<_, EeScenarioTConditionWrapper>(&mut tr.mConditions, op - EE_SCENARIO_TR_CONDITIONS, i as usize)
+            }
+            _ => on::<_, EeScenarioTEffectWrapper>(&mut tr.mEffects, op - EE_SCENARIO_TR_EFFECTS, i as usize),
+        }
+    })
+}
+
+/// The statements on the trigger records (elements.rs) and the world.
 pub fn game(op: u32, t: i64, i: i64, v: i64) -> i64 {
+    if let Some(r) = record(op, t, i, v) {
+        return r;
+    }
     #[cfg(not(test))]
     {
-        // SAFETY: the statement host's contract: `t` a live trigger, `i` and `v` as its op names
-        unsafe {
-            match op {
-                // the trigger's record and the world's flag (entry.rs, world_views.rs)
-                EE_SCENARIO_TR_FIELDS => crate::scenario::entry::element_record(
-                    crate::scenario::entry::EE_SCENARIO_EN_TRIGGER_FIELDS,
-                    t as u64,
-                ) as i64,
-                EE_SCENARIO_TR_WORLD_CINEMATIC => crate::scenario::world_views::in_cinematic() as i64,
-                _ => entry_field(op, v, &mut |at| sys::ee_scenariocpp_trigger(at, t as usize as *mut c_void, i, 0))
-                    .unwrap_or_else(|| sys::ee_scenariocpp_trigger(op, t as usize as *mut c_void, i, v)),
+        use crate::scenario::elements::EESMTrigger;
+        use crate::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_MANAGER_TIMED};
+        match op {
+            // `gWorld.mScenarioManager->AddTimedEffect(i, v, mIsInCinematic)`
+            EE_SCENARIO_TR_ADD_TIMED => {
+                let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
+                let queue = element_record(EE_SCENARIO_EN_MANAGER_TIMED, m) as usize as *mut _;
+                // SAFETY: the live trigger record and the manager's queue
+                unsafe {
+                    let cinematic = (*(t as usize as *const EESMTrigger)).mFields.mIsInCinematic;
+                    crate::scenario::ffi::ee_scenario_timed_add(queue, i as c_long, v as c_ulong, cinematic);
+                }
+                0
             }
+            // the world's flag (world_views.rs)
+            _ => crate::scenario::world_views::in_cinematic() as i64,
         }
     }
     #[cfg(test)]
     {
-        let _ = (op, t, i, v);
-        unreachable!("the trigger's game statements")
+        unreachable!("the trigger's world statements ({op})")
     }
 }
 

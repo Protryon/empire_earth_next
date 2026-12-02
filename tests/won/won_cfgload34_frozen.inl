@@ -1,3 +1,5 @@
+// won_cfgload34_test.cpp's frozen copy of the game's include/ee/wonapi/WONCfgLoad.inl as it was at cb8b680fd (R6 WON round 52): the
+// driver compiles these statements line for line; the game's host has since moved on (its cases answered in Rust).
 #include "rust/won_gui/cfgload.h"
 // The load of a config file (R6 WON round 34): ComponentConfig::ReadConfig_Unsafe is ee_won_gui's cfgload.rs over
 // this host's one-statement ops. Included inside a namespace by ComponentConfigHost.cpp (WONAPI) and by
@@ -33,8 +35,8 @@ static intptr_t CfgLoadHost(void* inFrame, EeWonCfgLoadOp op, void* c, intptr_t 
     case O::TableDrop: delete (SmartPtr<ResourceConfigTable>*)c; return 0;
     case O::ShowParseTime: return gShowParseTime;
     case O::SetShowParseTime: gShowParseTime = a != 0; return 0;
-    case O::ParserNew: return (intptr_t)new ConfigParser;
-    case O::ParserFree: delete (ConfigParser*)c; return 0;
+    case O::ParserNew: return (intptr_t)ConfigParser::New();
+    case O::ParserFree: ConfigParser::Free((ConfigParser*)c); return 0;
     case O::WarningsAsErrors: ((ConfigParser*)c)->SetWarningsAsErrors(true); return 0;
     case O::ParseTopLevel: return CFG_LOAD_G(k->ParseTopLevel(*(ConfigParser*)a, std::string((const char*)b, (size_t)d).c_str()));
     case O::CloseFile: ((ConfigParser*)c)->CloseFile(); return 0;

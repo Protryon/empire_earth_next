@@ -1018,7 +1018,7 @@ fn tile_has_tree(tile: P) -> bool {
 /// cannot see, when the pool has room and the model is in the view.
 fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_long, info: &FrameInfo) {
     let head = out as *mut EeGfxFillObject;
-    let unit = hp(O::RoDoppelUnit, d, &[]);
+    let unit = crate::gamecpp::records::dop::unit(d);
     let class = crate::gamecpp::records::un(unit).mUnitClass as P;
     let scale = crate::gamecpp::records::uc(class).mScale;
     let id = h(O::RoUnitId, unit, &[]) as i32;
@@ -1026,13 +1026,14 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_l
     let place = capture::object_place(id, size, x as i32, y as i32);
     let z = hd(O::MeshZ, 0, &[], &[place.0, place.1]);
     let t = placed(info.yaw, place.0, place.1, z);
-    let model = hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[h(O::RoDoppelAnimation, d, &[])]);
+    let model =
+        hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
     // SAFETY: the pool's count
     if unsafe { *count } >= RO_OBJECT_POOL || !model_in_view(model, &t, scale) {
         return;
     }
     let maximum = h(O::RoDoppelMaxHitPoints, d, &[]) as c_long;
-    let hit_points = h(O::RoDoppelHitPoints, d, &[]) as c_long;
+    let hit_points = crate::gamecpp::records::dop::hit_points(d);
     let object = hp(O::RoDoppelModel, d, &[]);
     // SAFETY: the render object
     unsafe {
@@ -1052,8 +1053,8 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_l
     } else {
         (0.0, 0.0)
     };
-    let index = h(O::RoDoppelAnimation, d, &[]) as c_ulong;
-    let frame = h(O::RoDoppelFrame, d, &[]) as c_ulong;
+    let index = i64::from(crate::gamecpp::records::dop::animation(d)) as c_ulong;
+    let frame = crate::gamecpp::records::dop::frame(d) as c_ulong;
     let frames = h(O::RoGobjFrameCount, object, &[index as i64]) as c_ulong;
     // SAFETY: the render object
     unsafe {
@@ -1085,12 +1086,12 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_l
 /// the build progress scale.
 fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long, y: c_long, info: &FrameInfo) {
     let head = out as *mut EeGfxFillUnit;
-    let unit = hp(O::RoDoppelUnit, d, &[]);
+    let unit = crate::gamecpp::records::dop::unit(d);
     let class = crate::gamecpp::records::un(unit).mUnitClass as P;
     let scale = hd(O::RoDoppelScale, d, &[], &[]);
     let mut t = GeTransformation::default();
-    if h(O::RoDoppelIsComplex, d, &[]) != 0 {
-        h(O::RoDoppelTransformation, d, &[ptr(&mut t)]);
+    if crate::gamecpp::records::dop::is_complex(d) {
+        crate::gamecpp::records::dop::transformation(d, &mut t);
     } else {
         t = GeTransformation::IDENTITY;
         let size = (crate::gamecpp::records::uc(class).mTileSize as i64) as c_long as f32;
@@ -1105,12 +1106,13 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
     if (crate::gamecpp::records::uc(class).mFacesCamera as i64) != 0 {
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
-    let model = hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[h(O::RoDoppelAnimation, d, &[])]);
+    let model =
+        hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
     // SAFETY: the pool's count
     if unsafe { *count } >= RO_UNIT_POOL || !model_in_view(model, &t, scale) {
         return;
     }
-    let foundation = h(O::RoDoppelIsFoundation, d, &[]) != 0;
+    let foundation = crate::gamecpp::records::dop::is_foundation(d);
     let shadow_scale = if !foundation { hd(O::RoClassShadowScale, class, &[], &[]) } else { 0.0 };
     let ff4 = hd(O::RoClassF170, class, &[], &[]);
     // SAFETY: the render unit's head
@@ -1139,7 +1141,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
         (*head).is_fogged = true;
         (*head).source = source as u64;
     }
-    if h(O::RoDoppelIsBuilt, d, &[]) == 0 && h(O::RoDoppelHitPoints, d, &[]) as c_long > 1 {
+    if !crate::gamecpp::records::dop::is_built(d) && crate::gamecpp::records::dop::hit_points(d) > 1 {
         // SAFETY: as above (the pool slot's player id, as the original)
         let player_id = unsafe { (*head).player_id };
         let source2 = hp(O::RoScaffoldingModel, class, &[player_id as i64]);
@@ -1152,13 +1154,13 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
     h(O::GobjLoadMedia, source, &[]);
     let water = h(O::RoMeshWaterTile, 0, &[um::floor(t.x()) as i64, um::floor(t.y()) as i64]) != 0;
     let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z([t.x(), t.y(), t.z()]) };
-    if h(O::RoDoppelIsBuilt, d, &[]) == 0 && h(O::RoDoppelHitPoints, d, &[]) as c_long != 1 {
+    if !crate::gamecpp::records::dop::is_built(d) && crate::gamecpp::records::dop::hit_points(d) != 1 {
         let maximum = h(O::RoDoppelMaxHitPoints, d, &[]) as c_long;
-        let hit_points = h(O::RoDoppelHitPoints, d, &[]) as c_long;
+        let hit_points = crate::gamecpp::records::dop::hit_points(d);
         t.scale(1.0, 1.0, hit_points as f32 / maximum as f32);
     }
-    let frame = h(O::RoDoppelFrame, d, &[]) as c_ulong;
-    let animation = h(O::RoDoppelAnimation, d, &[]) as c_long;
+    let frame = crate::gamecpp::records::dop::frame(d) as c_ulong;
+    let animation = i64::from(crate::gamecpp::records::dop::animation(d)) as c_long;
     // SAFETY: as above
     unsafe {
         (*head).transformation = t;
@@ -1330,8 +1332,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     }
     info.fighting = 0.0;
     if !free_camera {
-        h(O::RoAmbientFrameCountIncrement, 0, &[]);
-        info.ambient = h(O::RoAmbientUpdateDue, 0, &[]) != 0;
+        info.ambient = super::ambient_io::game_count_frame();
     } else {
         info.ambient = false;
     }
@@ -1413,13 +1414,13 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             if h(O::RoTileSeenBy, tile, &[pa(player)]) == 0 && !free_camera {
                 for k in 0..h(O::RoTileDoppelgangerCount, tile, &[]) {
                     let d = hp(O::RoTileDoppelganger, tile, &[k]);
-                    if hp(O::RoDoppelPlayerMember, d, &[]) != player {
+                    if crate::gamecpp::records::dop::viewer(d) != player {
                         continue;
                     }
-                    let unit = hp(O::RoDoppelUnit, d, &[]);
+                    let unit = crate::gamecpp::records::dop::unit(d);
                     if hp(O::UnTileNode, unit, &[]) != 0
                         && h(O::RoUnitComplexIsFoundation, unit, &[]) != 0
-                        && hp(O::RoDoppelPlayer, d, &[]) != player
+                        && crate::gamecpp::records::dop::player(d) != player
                     {
                         continue;
                     }
@@ -1478,7 +1479,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
         h(O::MusicSetIntensity, 0, &[ee_render::gfx::walk::music_intensity(current, info.fighting, count) as i64]);
     }
     if info.ambient {
-        h(O::RoAmbientUpdate, 0, &[]);
+        super::ambient_io::game_update();
     }
 }
 

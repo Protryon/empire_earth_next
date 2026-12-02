@@ -6,7 +6,7 @@
 #include <map>
 #include "ee/EEWonNet.h"
 #include "rust/won_net/cfgobject.h"
-#include "rust/won_lobby/cfgval.h"
+#include "rust/won_net/cfgval.h"
 #include "ee/wonapi/WONDriver.h"
 namespace WONAPI {
 class ConfigParser;
@@ -14,7 +14,7 @@ class StringParser;
 class ConfigObject;
 typedef ConfigObject* (*ConfigObjectFactory)();
 // the typed values (ConfigValueBase and its templates, 12 to 24 bytes in the original) are Rust objects since R6 WON
-// lobby and network round 35 (rust/crates/ee_won_lobby/src/cfgval.rs EeWonCfgVal, bound to the subclasses' members)
+// lobby and network round 35 (rust/crates/ee_won_net/src/cfgval.rs EeWonCfgVal, bound to the subclasses' members)
 // a configuration object (0x54 bytes in the original: LobbyConfig's members started at +0x54). Its children, child
 // iteration, registered key values and key groups and every method are ee_won's object (rust/crates/ee_won_net/src/
 // cfgobject.rs; its host is in ee/wonapi/WONLobbyConfig.h): these are the forwards. The class keeps its vtable (the

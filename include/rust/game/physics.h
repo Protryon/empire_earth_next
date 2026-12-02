@@ -34,9 +34,6 @@ enum class EePhysCpp : uint32_t {
   UnitOrderReset,
   ServerLockEnter,
   ServerLockLeave,
-  ServerQueueSize,
-  ServerQueueFront,
-  ServerQueuePopFront,
   SaveLockEnter,
   SaveLockLeave,
   LoadSaveCount,
@@ -77,8 +74,6 @@ enum class EePhysCpp : uint32_t {
   /// `gWorld.mGameSpeed` (float)
   /// (float)
   TimeOfDay,
-  /// (float)
-  EnvironmentTick,
   UnitNext,
   UnitChecksum,
   UnitDump,

@@ -5,11 +5,9 @@
 #ifndef EE_EEAMBIENTSOUNDMANAGER_H
 #define EE_EEAMBIENTSOUNDMANAGER_H
 
-#include <vector>
 #include "rust/game/records.h"
 #include "rust/game/app.h"
 
-class EEAmbientSound;
 class FSFile;
 
 class EEUnit;
@@ -32,24 +30,17 @@ public:
     // port: not virtual (no class derives from it): the record at 0, the analyzer's counts next (ee_game gamecpp
     // ambient_io.rs EeGamecppAmbientHead)
     ~EEAmbientSoundManager();
-    // 0x12572e: stores inEnabled at +0x64 and starts or stops the sounds when it changes (the settings pass the
-    // "Ambient Sounds" check box; provisional name)
-    void SetEnabled(bool inEnabled);
-    void StopSounds();                      // 0x1257bc (walks its 0x4c-byte sound entries; EEStopAllSounds 0x140ceb calls it first; provisional name)
-    void Restart();                         // 0x125800 (after SetEnabled; provisional name)
-    void Pause();                           // 0x1252b4 (after StopSounds; provisional name)
-    // EERenderObject::FillRenderLists's per-frame calls (provisional names and layout)
-    // inline: its COMDAT 0x111709 follows its first user's unit (EERenderObject.cpp); true: the sounds may be updated
-    bool IsUpdateDue() { return this->mFrameCount >= this->mNextUpdateFrame && this->mIsEnabled == true && !this->mIsPaused; }
-    void Update();                          // 0x125685 (when IsUpdateDue was true)
-    // 0x125012 (the 0x98-byte sound records)
-    long Load(FSFile& inFile);
-    void ClearSounds();
+    // (SetEnabled 0x12572e, StopSounds 0x1257bc, Restart 0x125800, Pause 0x1252b4, the inline IsUpdateDue (COMDAT
+    // 0x111709) and Update 0x125685, EERenderObject::FillRenderLists's per-frame calls: Rust's, ee_game gamecpp
+    // ambient_io.rs game_set_enabled, game_stop_sounds, game_restart, game_pause, game_count_frame, game_update)
+    // (Load 0x125012, the 0x98-byte sound records: ee_game gamecpp ambient_io.rs ee_gamecpp_ambient_load; ClearSounds:
+    // ee_gamecpp_ambient_clear)
     float Random() { return this->mRandom.Generate(); }   // inline (COMDAT 0x12737c)
 
     EEAmbientWorldAnalyzer mAnalyzer;       // +0x04 (the ctor stored its vtable)
     URandom mRandom;                        // +0x34 (seed 1)
-    std::vector<EEAmbientSound> mSounds;    // +0x44 (0x4c-byte entries)
+    void* mSounds[3] = {};                  // +0x44 the sounds (was std::vector<EEAmbientSound>, 0x4c-byte entries): a Rust
+                                            // vector's pointer, length and capacity (gamecpp ambient_io.rs SoundM)
 };
 
 extern EEAmbientSoundManager gAmbientSoundManager;

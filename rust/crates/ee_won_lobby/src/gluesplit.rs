@@ -360,6 +360,12 @@ pub mod game {
         crate::lobbytext::held_units(&units)
     }
 
+    /// A new text of the UTF-8 bytes as [`held_utf8`] makes it, with no reference yet (`NewGUIStringData`).
+    pub fn new_utf8(bytes: &[u8]) -> isize {
+        let units: Vec<u32> = String::from_utf8_lossy(bytes).chars().map(|c| c as u32).collect();
+        ee_won_gui::guistrobj::gstr_from_units(&units) as isize
+    }
+
     /// `((ComboBox*)combo)->AddString(text)` (`text` a live text; None for another component).
     pub fn combo_add(combo: isize, text: isize) -> Option<isize> {
         let c = crate::widgets::combo(combo)?;
@@ -369,6 +375,30 @@ pub mod game {
     /// One reference fewer on a text.
     pub fn release(text: isize) {
         crate::lobbytext::release(text);
+    }
+
+    /// A text's UTF-8 bytes (`WStringToString(GUIString(data), -1)`; 0 is the empty text).
+    pub fn utf8_of(data: isize) -> Vec<u8> {
+        let ws = ee_won_gui::guistrobj::EE_WON_GSTR_WCHAR as u32;
+        ee_won_gui::guistring::narrow(&crate::lobbytext::units(data), ws)
+    }
+
+    /// `GetMyLobbyGame()->GetAddress().GetHostString(true)` (empty without a staging game).
+    pub fn my_game_host() -> Vec<u8> {
+        let Some(g) = crate::lobbyprv::my_game() else { return Vec::new() };
+        let m = crate::modelobj::shell_model(g) as *const crate::modelobj::EeWonModel;
+        // SAFETY: the live game's model; its address is borrowed for the read
+        let a = unsafe { crate::modelobj::ee_won_model_get(m, crate::modelobj::EeWonModelField::GameAddress) };
+        // SAFETY: the model's live address
+        unsafe { (*(a as *const ee_won_net::ipobj::EeWonIpAddr)).host_string(true) }
+    }
+
+    /// `GetMyLobbyClient()->GetName()`'s UTF-8 bytes (empty without a staging client).
+    pub fn my_client_name() -> Vec<u8> {
+        let Some(c) = crate::lobbyprv::my_client() else { return Vec::new() };
+        let m = crate::modelobj::shell_model(c) as *const crate::modelobj::EeWonModel;
+        // SAFETY: the live client's model; its name is borrowed for the read
+        utf8_of(unsafe { crate::modelobj::ee_won_model_get(m, crate::modelobj::EeWonModelField::ClientName) })
     }
 }
 

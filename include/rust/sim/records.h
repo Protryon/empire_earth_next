@@ -476,6 +476,9 @@ struct EeAStarSubSectorLists;
 /// The cheat table (`mCodes`, `mIsSinglePlayerOnly`).
 struct EeAppCheats;
 
+/// The unit regions of a map.
+struct EeCombatUnitRegions;
+
 /// The herd's lists (Rust's): the units (`mUnits`, unit handles in the original's order), the looks by unit id
 /// (`mMedia`, `EEMedia*`), a loaded game's area tiles (from Load to RepairPointers; the original's side table).
 struct EeHerdLists;
@@ -538,7 +541,7 @@ struct EeUnitsRtsUnitFields {
   class EEUnit *mNext;
   class EEUnit *mPrevious;
   /// +0x14 its tile (0: not selectable by the hot keys)
-  class RTSTile *mTile;
+  class EETile *mTile;
   /// +0x18 its owner
   class EEPlayer *mPlayer;
   /// the unit's tile (-10000: off the map)
@@ -1395,8 +1398,22 @@ struct EeHerdFields {
   uint16_t mID;
   bool mBreeds;
   bool mIsActive;
-  /// the lists (owned; `ee_cp_herd_init` makes them, `ee_cp_herd_free` drops them)
+  /// the lists (owned; herd_game.rs makes them with the herd and drops them with it)
   EeHerdLists *mLists;
+};
+
+/// `EEComputerPlayer`'s own plain members (their C++ names, types and order).
+struct EeCpObjects {
+  /// the placement searches (with the town centre tile; made by `Init`, deleted by the destructor)
+  struct EECPPlacement *mPlacement;
+  /// the engine (`EECPEngineKind`: always kEECPEngineNext, 1, since the C++ classic's decisions were deleted;
+  /// EEGameState::Create sets the AI from the lobby, EEPPlayerHelper saves it)
+  uint8_t mEngine;
+  char _gapF57[1];
+  /// the next engine's state (ee/EECPNext.h; null until made)
+  struct EECPNextState *mNextState;
+  /// the per-unit Lua interface's state (ee_ai units_state.rs; null until used)
+  void *mUnitsState;
 };
 
 /// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original), then its owner and patrol group
@@ -1454,6 +1471,94 @@ struct EeScenarioManagerFields {
   bool mIsEndingCinematic;
 };
 
+/// `EESMEffect`'s numbers, in the class's order.
+struct EeScenarioEffectFields {
+  unsigned long mPlayerAttribute;
+  unsigned long mDiplomacy;
+  unsigned long mULD0;
+  unsigned long mMessagePlayer;
+  unsigned long mNewOwner;
+  unsigned long mPlayer;
+  unsigned long mDiplomacyPlayer;
+  unsigned long mAIAction;
+  unsigned long mAIAttribute;
+  unsigned long mAIToggle;
+  unsigned long mMediaAction;
+  unsigned long mULF4;
+  unsigned long mPlayerAction;
+  unsigned long mTriggerState;
+  unsigned long mType;
+  unsigned long mObjectAction;
+  unsigned long mAttributeMode;
+  long mTechnology;
+  float mFloatValue;
+  long mIntValue1;
+  long mIntValue2;
+  long mAttributePlayer;
+  unsigned long mTargetArea;
+  unsigned long mTargetObject;
+  unsigned long mPlacedEffect;
+  unsigned long mPlaceArea;
+  unsigned long mPlaceObject;
+  unsigned long mDaylightHour;
+  unsigned long mCycleTime;
+  unsigned long mGameAction;
+  unsigned long mDuration;
+  unsigned long mTextObject;
+  unsigned long mAttribute;
+  unsigned long mAttributeAmount;
+  unsigned long mAttributeUnitType;
+  unsigned long mAttributeUnit;
+  unsigned long mObject;
+  unsigned long mStance;
+  unsigned long mTaskAction;
+  unsigned long mTaskArea;
+  unsigned long mTaskObject;
+  unsigned long mCivPoints;
+  unsigned long mPlayerAttributeMode;
+  unsigned long mPlayerAttributeAmount;
+  unsigned long mLocationArea;
+  unsigned long mLocationObject;
+  unsigned long mTrigger;
+  unsigned long mID;
+  bool mIsOn;
+  bool mUsesTargetArea;
+  bool mIsAttack;
+  bool mUsesFavorites;
+  bool mIsAddTarget;
+  bool mB18D;
+  bool mIsClearText;
+  bool mUsesLocationArea;
+  bool mUsesPercent;
+  bool mIsAddTechnology;
+  bool mUsesPlaceArea;
+  bool mB193;
+};
+
+/// An object's unit ids (`std::vector<unsigned long>` until scenario/RTS round 4): a Rust-owned array.
+struct EeScenarioObjectUnits {
+  unsigned long *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// One trigger effect of the scenario (`EESMEffect`; the original's sizeof 0x194): its numbers, its object list
+/// (the ids of the scenario objects it acts on), and its nine strings (`mS3C` is neither saved, copied nor reset).
+struct EESMEffect {
+  EeScenarioEffectFields mFields;
+  /// the object ids (Load/Save: unsigned long elements)
+  EeScenarioObjectUnits mObjects;
+  UWideString mName;
+  UWideString mText;
+  UWideString mS3C;
+  UWideString mMessage;
+  UWideString mS64;
+  UWideString mS78;
+  UWideString mNewName;
+  UWideString mFileName;
+  UWideString mDescription;
+};
+
 /// `EESMDialogMessage`'s numbers, in the class's order (the text and the sound stay members of the C++ class).
 struct EeScenarioMessageFields {
   long mScrollSpeed;
@@ -1461,6 +1566,59 @@ struct EeScenarioMessageFields {
   unsigned long mDuration;
   unsigned long mUnitID;
   bool mIsCinematic;
+};
+
+/// One dialog message of the scenario (`EESMDialogMessage`; the original's 0x40-byte element of the manager's
+/// `mMessages`): its numbers (scroll speed, unit type, duration, unit id, cinematic flag), its text and its sound.
+struct EESMDialogMessage {
+  EeScenarioMessageFields mFields;
+  UWideString mText;
+  UWideString mSound;
+};
+
+/// The manager's dialog messages (`std::vector<EESMDialogMessage>` until scenario/RTS round 4), by value: a
+/// Rust-owned array (zeroed by the manager's constructor, freed by [`ee_scenario_messages_free`]).
+struct EeScenarioMessages {
+  EESMDialogMessage *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// A list of strings (`std::vector<UWideString>` until scenario/RTS round 4): a Rust-owned array of Rust-made
+/// string handles.
+struct EeScenarioStrings {
+  UWideString *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EEScenarioManager`'s numbers, in the class's order.
+/// One unit class whose media the scenario loaded (`EESMUnitClassMedia`, ee/EEScenarioManager.h's typedef of this
+/// record; the manager's `mUnitClassMedia`): the player and the unit class type.
+struct EeScenarioUnitClassMedia {
+  long mPlayer;
+  long mUnitClass;
+};
+
+/// The manager's unit classes whose media the scenario loaded (`std::vector<EESMUnitClassMedia>` until scenario/RTS
+/// round 4): a Rust-owned array.
+struct EeScenarioMediaList {
+  EeScenarioUnitClassMedia *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// The scenario manager's strings and lists (were `EEScenarioManager`'s members until scenario/RTS round 4): the
+/// export file name and the last chat line (C++-made `UWideString`s: the manager's member constructs and destroys
+/// them), the unit classes whose media `Prepare` loaded, the trigger text import's errors (Rust arrays, freed by
+/// [`ee_scenario_manager_data_free`]).
+struct EeScenarioManagerData {
+  /// the editor's trigger text file name (the manager's save, string 0)
+  UWideString mExportFileName;
+  /// the last chat line (the Chat Contains condition's; the manager's save, string 1)
+  UWideString mLastChatText;
+  EeScenarioMediaList mUnitClassMedia;
+  EeScenarioStrings mImportErrors;
 };
 
 /// `U2DPoint<long>`.
@@ -1543,70 +1701,6 @@ struct EeScenarioConditionFields {
   bool mUsesElapsedTime;
   bool mUsesHour;
   bool mUsesPlayerAttribute;
-};
-
-/// `EESMEffect`'s numbers, in the class's order.
-struct EeScenarioEffectFields {
-  unsigned long mPlayerAttribute;
-  unsigned long mDiplomacy;
-  unsigned long mULD0;
-  unsigned long mMessagePlayer;
-  unsigned long mNewOwner;
-  unsigned long mPlayer;
-  unsigned long mDiplomacyPlayer;
-  unsigned long mAIAction;
-  unsigned long mAIAttribute;
-  unsigned long mAIToggle;
-  unsigned long mMediaAction;
-  unsigned long mULF4;
-  unsigned long mPlayerAction;
-  unsigned long mTriggerState;
-  unsigned long mType;
-  unsigned long mObjectAction;
-  unsigned long mAttributeMode;
-  long mTechnology;
-  float mFloatValue;
-  long mIntValue1;
-  long mIntValue2;
-  long mAttributePlayer;
-  unsigned long mTargetArea;
-  unsigned long mTargetObject;
-  unsigned long mPlacedEffect;
-  unsigned long mPlaceArea;
-  unsigned long mPlaceObject;
-  unsigned long mDaylightHour;
-  unsigned long mCycleTime;
-  unsigned long mGameAction;
-  unsigned long mDuration;
-  unsigned long mTextObject;
-  unsigned long mAttribute;
-  unsigned long mAttributeAmount;
-  unsigned long mAttributeUnitType;
-  unsigned long mAttributeUnit;
-  unsigned long mObject;
-  unsigned long mStance;
-  unsigned long mTaskAction;
-  unsigned long mTaskArea;
-  unsigned long mTaskObject;
-  unsigned long mCivPoints;
-  unsigned long mPlayerAttributeMode;
-  unsigned long mPlayerAttributeAmount;
-  unsigned long mLocationArea;
-  unsigned long mLocationObject;
-  unsigned long mTrigger;
-  unsigned long mID;
-  bool mIsOn;
-  bool mUsesTargetArea;
-  bool mIsAttack;
-  bool mUsesFavorites;
-  bool mIsAddTarget;
-  bool mB18D;
-  bool mIsClearText;
-  bool mUsesLocationArea;
-  bool mUsesPercent;
-  bool mIsAddTechnology;
-  bool mUsesPlaceArea;
-  bool mB193;
 };
 
 /// `EESMTrigger`'s numbers, in the class's order (its condition and effect entries stay the C++'s).
@@ -2690,6 +2784,16 @@ struct EeUnitsOffMapInfo {
   long mReason;
 };
 
+/// `EEPlayerStatistics`'s members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
+/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time and the name
+/// (saved; a `UWideString` handle, xtask split.rs `CPP_VALUES`, whose constructor and destructor run as the class's
+/// base does: player/tech round 8).
+struct EeUnitsPlayerStatistics {
+  EeUnitsPlayerStats *mStats;
+  unsigned long mEndTime;
+  UWideString mName;
+};
+
 /// One point (`EEStatisticsPoint`: the value, the game time).
 struct EeUnitsStatPoint {
   unsigned long value;
@@ -2816,6 +2920,23 @@ struct EeAStarRectRecord {
 struct EeRtsUnitBucket {
   size_t first;
   unsigned long count;
+};
+
+/// One condition entry of a trigger (`EESMTConditionWrapper`; elements.rs `EESMTrigger` boxes it
+/// value-initialized: every field 0, the operator `EE_SCENARIO_SM_TRIGGER_OPERATOR_END`): the condition's index,
+/// the operator to the next entry, the negation.
+struct EeScenarioTConditionWrapper {
+  unsigned long mValue;
+  long mOperator;
+  bool mIsNot;
+};
+
+/// One effect entry of a trigger (`EESMTEffectWrapper`; boxed value-initialized
+/// as the condition's): the operator to the next entry, the delay, the effect's index.
+struct EeScenarioTEffectWrapper {
+  long mOperator;
+  unsigned long mDelay;
+  unsigned long mEffectIndex;
 };
 
 /// `EEGhostUnit`'s plain members (its first base, at offset 0 since units round 19; its `mTransformation` follows the
@@ -3062,6 +3183,45 @@ struct EeCalamityLinks {
   GE3DPoint mShakeLocation;
 };
 
+/// The tile a calamity remembers (`U2DPoint<unsigned long>`; Load reads a long into a temporary, Save writes a
+/// (long) copy).
+struct EeCalamityTile {
+  unsigned long mX;
+  unsigned long mY;
+};
+
+/// An active calamity's last members (`EECalamity`'s third record base; game core round 25, were a `std::vector` and
+/// a `U2DPoint`): the effect generations (six entries from its construction; a load appends what it reads, as
+/// `FSLoadVector` did), a Rust-owned array (ee_sim world/unit_arrays.rs), and the remembered tile. The calamity itself
+/// is Rust-made (ee_game gamecpp calamity_objects.rs `calamity_new`, `calamity_delete`).
+struct EeCalamityTail {
+  EeUnitsLongArray mEffectGeneration;
+  EeCalamityTile mTilePlaceHolder1;
+};
+
+/// A Rust-owned array of `EECalamity*` (game core round 25: the calamity manager's `mCalamities`; was a
+/// `std::vector`), as ee_sim world/unit_arrays.rs's.
+struct EeCalamityArray {
+  class EECalamity **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// A Rust-owned array of `EECalamityClass*` (the manager's classes by enum; was a `std::vector`).
+struct EeCalamityClassArray {
+  class EECalamityClass **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EECalamityManager`'s members (its only record base, at its address): the active calamities and the classes
+/// by enum. The manager's constructor zeroes them; the Rust grows and frees them (ee_game gamecpp
+/// calamity_objects.rs).
+struct EeCalamityManagerFields {
+  EeCalamityArray mCalamities;
+  EeCalamityClassArray mCalamityClasses;
+};
+
 /// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
 /// loads, the lag mask, the fast selection ids and the session flags (the server's second base, after
 /// `NESynchronousServer`; gamecpp session_objs.rs `server_tail`).
@@ -3136,6 +3296,9 @@ struct EeEnvironmentFields {
   /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
   GEColor mC18;
   GEColor mC24;
+  /// the storms (was `std::vector<EEEMStorm*> mStorms`): a `Box<Vec<_>>` of ee_game gamecpp weather.rs' storms,
+  /// 0 until the first one (game core round 25)
+  size_t mStorms;
 };
 
 /// `EEPlayer`'s plain pointer members (their C++ names, types and order).
@@ -3174,20 +3337,6 @@ struct EeUnitsPlayerObjects {
   size_t mUnitClassUpgradeCount;
 };
 
-/// `EEComputerPlayer`'s own plain members (their C++ names, types and order).
-struct EeCpObjects {
-  /// the placement searches (with the town centre tile; made by `Init`, deleted by the destructor)
-  struct EECPPlacement *mPlacement;
-  /// the engine (`EECPEngineKind`: always kEECPEngineNext, 1, since the C++ classic's decisions were deleted;
-  /// EEGameState::Create sets the AI from the lobby, EEPPlayerHelper saves it)
-  uint8_t mEngine;
-  char _gapF57[1];
-  /// the next engine's state (ee/EECPNext.h; null until made)
-  struct EECPNextState *mNextState;
-  /// the per-unit Lua interface's state (ee_ai units_state.rs; null until used)
-  void *mUnitsState;
-};
-
 /// The reference count of an area effect or a template, their first base (player/tech round 8: both are
 /// Rust-owned objects, made and freed by ee_game's area_effect_store.rs; no vtable).
 struct EeAreaEffectCount {
@@ -3204,16 +3353,6 @@ struct EeAreaEffectTemplateLinks {
   class EEMedia *mMedia;
 };
 
-/// `EEPlayerStatistics`'s members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
-/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time and the name
-/// (saved; a `UWideString` handle, xtask split.rs `CPP_VALUES`, whose constructor and destructor run as the class's
-/// base does: player/tech round 8).
-struct EeUnitsPlayerStatistics {
-  EeUnitsPlayerStats *mStats;
-  unsigned long mEndTime;
-  UWideString mName;
-};
-
 /// `EEPlayer`'s two strings (player/tech round 7; were C++ members after the unit hash and the statistics): the fifth
 /// record base of `class EEPlayer`. records.h declares them as the C++ classes (`UWideString mName`, `UString
 /// mCivilizationFile`: handles over Rust-owned records, xtask split.rs `CPP_VALUES`), whose constructors and
@@ -3225,6 +3364,93 @@ struct EeUnitsPlayerNames {
   UString mCivilizationFile;
   /// a human player's own name ("" as made; was EEHumanPlayer's member: the network's player name)
   UWideString mHumanName;
+};
+
+/// The map's plain pointers and their counts (ee/EEMap.h; the scenario/RTS lane's round 4: were `RTSMap`'s +0x14,
+/// +0x1955ec, +0x1955f0 and `EEMap`'s +0x195640 .. +0x195648 members), the last record base. Not saved.
+struct EeMapObjects {
+  /// the coloured rectangles' lock (named by the original ctor's assert; ee_base ts's section, made by
+  /// ee_game rts map.rs `construct`)
+  class TSCriticalSection *mCriticalSectionForColoredRectangles;
+  /// (+0x1955ec; = 0 by the ctor)
+  long mL1955EC;
+  /// the tile table, row-major `mSize` x `mSize` (0 where the map's diamond has no tile): Rust's
+  /// (ee_game rts map.rs `create`), `mTileTableLength` pointers
+  class EETile **mTiles;
+  size_t mTileTableLength;
+  /// the units per region (ee_sim combat regions.rs; null before the map has them)
+  EeCombatUnitRegions *mUnitRegions;
+  /// the tiles (C++'s `new EETile[n]`: ReserveTiles; CreateTile hands them out)
+  class EETile *mTileArray;
+  /// the tiles' visibility words, (players + 1) / 2 per tile (ee_sim units tile_sight_host.rs)
+  uint32_t *mVisibilityWords;
+};
+
+/// One trigger condition of the scenario (`EESMCondition`; the original's sizeof 0x88): its numbers, its name, text
+/// and chat text (the editor's condition screen, the Chat Contains test).
+struct EESMCondition {
+  EeScenarioConditionFields mFields;
+  /// the condition screen's name edit box
+  UWideString mName;
+  /// the condition screen's text edit box
+  UWideString mText;
+  /// EESETSCTChatMessage's chat text
+  UWideString mChatText;
+};
+
+/// An area's tile cache (`std::vector<U2DPoint<long>>` until scenario/RTS round 4): a Rust-owned array, grown
+/// through a `Vec` made of its parts ([`RawArray`]).
+struct EeScenarioAreaTiles {
+  EeScenarioAreaPoint *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// One scenario area (`EESMArea`): its numbers (the anchor, the rectangle, the cached centre tile, the select mode,
+/// the tile time, the id, the two flags), its name and text, and its tile cache.
+struct EESMArea {
+  EeScenarioAreaFields mFields;
+  /// the area screen's name
+  UWideString mName;
+  /// the area screen's text
+  UWideString mText;
+  /// the tile cache (`GetTiles`, rebuilt when empty or unread for 3000 ticks)
+  EeScenarioAreaTiles mTiles;
+};
+
+/// One scenario object (`EESMObject`; the original's sizeof 0x84): its numbers (the filters, the parent, the id
+/// `mL64`), its name and its unit ids.
+struct EESMObject {
+  EeScenarioObjectFields mFields;
+  /// the object's name (the constructor's: the language's "<NONE>")
+  UWideString mName;
+  /// the unit ids (Load reads them as unsigned long)
+  EeScenarioObjectUnits mUnits;
+};
+
+/// A trigger's condition entries (`std::vector<EESMTConditionWrapper*>` until scenario/RTS round 4): a Rust-owned
+/// array of boxed entries (an entry's address stays the same while the editor holds it).
+struct EeScenarioConditionEntries {
+  EeScenarioTConditionWrapper **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// A trigger's effect entries (`std::vector<EESMTEffectWrapper*>` until scenario/RTS round 4), as the conditions'.
+struct EeScenarioEffectEntries {
+  EeScenarioTEffectWrapper **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// One trigger of the scenario (`EESMTrigger`): its numbers, its name and text, and its condition and effect entries
+/// (trigger_members.rs works on them).
+struct EESMTrigger {
+  EeScenarioTriggerFields mFields;
+  UWideString mName;
+  UWideString mText;
+  EeScenarioConditionEntries mConditions;
+  EeScenarioEffectEntries mEffects;
 };
 
 /// `EEPlayer`'s first record base (player/tech round 9): its kind, in the 8 bytes the vtable pointer had.

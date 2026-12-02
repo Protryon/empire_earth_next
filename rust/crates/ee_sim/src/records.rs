@@ -20,6 +20,10 @@ pub use crate::cp::herd::EeHerdFields;
 pub use crate::cp::objects::EeCpObjects;
 pub use crate::cp::town::EeTownFields;
 pub use crate::scenario::area_fields::EeScenarioAreaFields;
+pub use crate::scenario::elements::{
+    EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger, EeScenarioManagerData,
+    EeScenarioMessages,
+};
 pub use crate::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioMessageFields, EeScenarioObjectFields,
     EeScenarioTriggerFields,
@@ -30,7 +34,9 @@ pub use crate::tech::area_effect::{
     EeAreaEffectTemplateLinks, EeAreaEffectTemplateList,
 };
 pub use crate::tech::calamity_class::EeCalamityClassFields;
-pub use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks};
+pub use crate::tech::calamity_record::{
+    EeCalamityFields, EeCalamityLinks, EeCalamityManagerFields, EeCalamityTail, EeCalamityTile,
+};
 pub use crate::tech::contagion_functor::EeContagionFunctorFields;
 pub use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 pub use crate::units::goal_obj::EeUnitsGoalBase;
@@ -40,7 +46,7 @@ pub use crate::units::physics_save::EeUnitsPhysicsSaved;
 pub use crate::units::player_civ::{EeCivUpgradeList, EeGameCivFields};
 pub use crate::units::player_kind::EeUnitsPlayerKind;
 pub use crate::units::player_objects::{EeRtsUnitBucket, EeUnitsPlayerNames, EeUnitsPlayerObjects};
-pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
+pub use crate::world::map_fields::{EeMapObjects, EeUnitsMapFields, EeUnitsRtsMapFields};
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 pub use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 pub use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
@@ -103,7 +109,7 @@ pub use crate::units::kinds::{
 // - [`EeGameStateFields`]: `EEGameState`'s plain members (its second base, after `TSLockable`); the options, the map
 //   centre last; the checksum and the file spec stay C++ members;
 // - [`EeServerFields`], [`EeClientFields`]: the session objects' plain tails (votes, loads, selection ids, flags);
-// - [`EeEnvironmentFields`]: the weather manager's numbers (its storms' vector stays C++).
+// - [`EeEnvironmentFields`]: the weather manager's numbers and its storms (a Rust vector, gamecpp weather.rs).
 
 use crate::world::cxx as x;
 use core::ffi::{c_long, c_ulong};
@@ -326,6 +332,9 @@ pub struct EeEnvironmentFields {
     /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
     pub mC18: m::GeColor,
     pub mC24: m::GeColor,
+    /// the storms (was `std::vector<EEEMStorm*> mStorms`): a `Box<Vec<_>>` of ee_game gamecpp weather.rs' storms,
+    /// 0 until the first one (game core round 25)
+    pub mStorms: usize,
 }
 
 impl Default for EeGameStateFields {

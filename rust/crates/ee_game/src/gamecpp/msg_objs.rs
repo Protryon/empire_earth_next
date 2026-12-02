@@ -9,7 +9,7 @@ use std::ffi::{c_long, c_void};
 use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
 use ee_sim::netmsg::records::ee_netmsg_record_class;
 
-use super::{h, hp, pa, Owned, O, P};
+use super::{hp, O, P};
 
 /// The capacity of a selection's decoded ids (the C++'s `int32_t theIDs[0x100]`).
 const SELECT_IDS: usize = 0x100;
@@ -33,6 +33,18 @@ unsafe fn select_ids(data: *const u8, size: usize) -> Vec<i32> {
     ids[..n.min(SELECT_IDS)].to_vec()
 }
 
+/// `ESVERIFY_AT(expression, line)`'s failure, at the file it was EEMessage.cpp's.
+fn verify(line: std::ffi::c_ulong, expression: &std::ffi::CStr) {
+    // SAFETY: C strings
+    unsafe {
+        ee_base::error::ee_error_verify(
+            c"C:\\EEX\\Empire Earth\\Communications\\EEMessage.cpp".as_ptr(),
+            line,
+            expression.as_ptr(),
+        )
+    };
+}
+
 /// EEMessage::BuildEEMessage: the game message object of a received buffer from its type byte (a record; NULL and
 /// an assert for an unknown type), then the capture's NMIM record (TEST ONLY).
 ///
@@ -42,11 +54,13 @@ unsafe fn select_ids(data: *const u8, size: usize) -> Vec<i32> {
 pub unsafe extern "C" fn ee_gamecpp_msg_build(memory: *mut c_void) -> *mut c_void {
     let m = memory as P;
     let kind = *(memory as *const u8).add(1);
-    h(O::C11MsgBuildVerify, m, &[]);
+    if m == 0 {
+        verify(841, c"p != 0");
+    }
     let message = if builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind)) {
         hp(O::C11MsgNewRecord, m, &[])
     } else {
-        h(O::C11MsgBuildUndefined, m, &[]);
+        verify(1275, c"\"Undefined message type\" == NULL");
         0
     };
     // TEST ONLY: NMIM
@@ -65,11 +79,12 @@ pub unsafe extern "C" fn ee_gamecpp_msg_select_units(
     unit_type: c_long,
     kind: u8,
 ) -> *mut c_void {
-    let picked = Owned::new(O::MpColorSetNew, O::MpColorSetDelete);
-    h(O::C11PickUnits, picked.0, &[pa(rectangle as P), unit_type as i64]);
-    // only the low 32 (24) bits count
-    let ids: Vec<u32> =
-        (0..h(O::C11UlongsCount, picked.0, &[])).map(|i| h(O::C11UlongsAt, picked.0, &[i]) as u32).collect();
+    let current = super::records::world_current_player(super::records::g_world());
+    // the local player's units of the type (only the low 32 (24) bits of an id count)
+    // SAFETY: the caller's rectangle, the live picker and player
+    let ids = unsafe {
+        super::picker::pick_ids(super::picker::unit_picker(), rectangle, false, current as *mut c_void, unit_type)
+    };
     let owner = super::message::prts(hp(O::WorldCurrentPlayer, 0, &[])).mPlayerID as u32;
     let mut buffer = [0u8; 0x100];
     let size = ee_netmsg_compress_units(ids.as_ptr(), ids.len(), owner, buffer.as_mut_ptr());

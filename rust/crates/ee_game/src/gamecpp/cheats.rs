@@ -19,7 +19,8 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::app::cheat_capture::{ee_app_capture_cheat_sweep, EeAppCheatSweepHost};
 use crate::app::world_capture::ee_app_capture_cheat_list;
 
-use super::{cptr, h, hp, pa, ptr, Owned, O, P};
+use super::{h, hp, Owned, O, P};
+use ee_sim::units::player_econ::{EE_UNITS_ECON_APPLY_IMPROVEMENT, EE_UNITS_ECON_CAN_IMPROVE};
 
 /// `kUnitCategoryResource`, `kTechEpochPrehistoric`.
 const CATEGORY_RESOURCE: c_ulong = 1;
@@ -55,12 +56,43 @@ fn each_unit(pl: P, mut body: impl FnMut(P)) {
 
 /// The C++ string's bytes.
 fn text(s: &Owned) -> Vec<u8> {
-    let t = hp(O::DcStrBytes, s.0, &[]) as *const c_char;
-    if t.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: the string's C text, read before the string goes
-    unsafe { CStr::from_ptr(t) }.to_bytes().to_vec()
+    super::wstr::bytes(s.0)
+}
+
+/// `RTSPlayer::KillUnit(unit, false)`.
+fn player_kill_unit(pl: P, u: P) {
+    #[cfg(not(test))]
+    crate::rts::units::ffi::ee_rts_player_kill_unit(pl as *mut c_void, u as *mut c_void, false);
+    #[cfg(test)]
+    let _ = (pl, u);
+}
+
+/// `kSightExploreUnseen` (ee/EESightCapture.h).
+const SIGHT_EXPLORE_UNSEEN: u32 = 16;
+
+/// `gWorld.mMap->ExploreUnseen(pl)`: the map's unseen tiles explored (TSGT's whole-map scope around it).
+pub(crate) fn explore_unseen(pl: P) {
+    crate::sight_capture::ee_app_sight_open_whole(SIGHT_EXPLORE_UNSEEN, pl as *const c_void);
+    ee_sim::units::tile_sight_host::ee_units_tile_sight_map(
+        super::records::g_world() as u64,
+        super::map::world_map() as u64,
+        1,
+        pl as u64,
+    );
+    crate::sight_capture::ee_app_sight_close();
+}
+
+/// `gCommunications->GetIsMultiplayerSession()`.
+pub(crate) fn multiplayer_session() -> bool {
+    super::net::present()
+        && super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsMultiplayerSession) != 0
+}
+
+/// `upgrade->mImprovement.GetLevel(j)` (the levels at the world layout's offset).
+pub(crate) fn upgrade_level(upgrade: P, j: usize) -> i32 {
+    let at = upgrade + ee_sim::world::layout::layout().upgrade_levels as usize;
+    // SAFETY: a live upgrade's sixteen levels
+    unsafe { *(at as *const i32).add(j) }
 }
 
 /// A C string of the bytes up to the first NUL (what the C++'s `std::string(...).c_str()` passed on).
@@ -75,12 +107,12 @@ fn kill(pl: P, all: bool) {
     let current = hp(O::WorldCurrentPlayer, 0, &[]);
     each_unit(pl, |u| {
         let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
-        if !all && h(O::DcIsViewed, current, &[pa(u)]) != 0 {
+        if !all && pobj(current).mViewedUnit as P == u {
             return;
         }
         if cx != 0 {
-            if all || h(O::DcActiveContains, current, &[pa(cx)]) == 0 {
-                h(O::DcCxKill, cx, &[]);
+            if all || !super::message::group_contains(pobj(current).mActiveGroup as P, cx) {
+                h(O::UnKill, cx, &[0, 0, 0]);
             }
         } else {
             if uf(u).mResourceAmount != 0 {
@@ -88,7 +120,7 @@ fn kill(pl: P, all: bool) {
             }
             h(O::UnKill, u, &[0, 0, 0]);
             if class_of(u).mCategory == CATEGORY_RESOURCE {
-                h(O::DcPlayerKillUnit, hp(O::UnPlayer, u, &[]), &[pa(u)]);
+                player_kill_unit(hp(O::UnPlayer, u, &[]), u);
             }
         }
     });
@@ -96,7 +128,7 @@ fn kill(pl: P, all: bool) {
 
 /// `ResearchAll`: every improvement the player can still get, to the class's highest level; the queued ones dropped.
 fn research_all(pl: P) {
-    let classes = h(O::DcClassCount, 0, &[]) as c_long;
+    let classes = crate::tech_tree::objects::class_count() as c_long;
     for i in 0..classes {
         let class = crate::tech_tree::objects::class_at(i as i64);
         if class == 0 {
@@ -105,18 +137,21 @@ fn research_all(pl: P) {
         let upgrade = ee_sim::units::player_upgrades::at(pl as u64, i as usize) as P;
         if upgrade != 0 {
             for j in 0..0x10i64 {
-                if h(O::DcCanImprove, pl, &[i as i64, j]) == 0 {
+                if super::msg_direct::player_econ(pl, EE_UNITS_ECON_CAN_IMPROVE, 0, i as i64, j, 0, 0.0, 0) == 0 {
                     continue;
                 }
                 let max = (crate::gamecpp::records::improvements(class).mMaxLevel as i64) as c_long;
-                let mut n = max.wrapping_sub(h(O::DcUpgradeLevel, upgrade, &[j]) as c_long).wrapping_add(1);
+                let mut n = max.wrapping_sub(upgrade_level(upgrade, j as usize) as c_long).wrapping_add(1);
                 while n != 0 {
-                    h(O::DcApplyImprovement, pl, &[i as i64, j]);
+                    super::msg_direct::player_econ(pl, EE_UNITS_ECON_APPLY_IMPROVEMENT, 0, i as i64, j, 0, 0.0, 0);
                     n = n.wrapping_sub(1);
                 }
             }
         }
-        h(O::DcEraseQueued, pl, &[i as i64]);
+        // SAFETY: the player's live queued improvements
+        unsafe {
+            ee_sim::units::player::ee_units_queued_op((*super::records::pl_fields(pl)).mQueued, 0, i as c_ulong, 0)
+        };
     }
 }
 
@@ -125,16 +160,15 @@ fn action(action: CheatAction, player: c_ulong) {
     let pl = crate::gamecpp::records::g_player(player as usize);
     match action {
         CheatAction::Kill { all } => kill(pl, all),
-        CheatAction::Explore => {
-            h(O::DcExplore, pl, &[]);
-        }
+        CheatAction::Explore => explore_unseen(pl),
         CheatAction::MakeVisible => {
             // the message that makes the whole world visible, from the local player only
             if pl == hp(O::WorldCurrentPlayer, 0, &[]) {
                 let message =
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
-                h(O::DcSetOriginatingSlot, message, &[pa(pl)]);
-                h(O::DcProcessInput, message, &[]);
+                // SAFETY: the player's record
+                crate::lle::nemsg::set_originating_slot(message, unsafe { (*super::records::pl_rts(pl)).mSlot });
+                super::net::global().local_input(message as *mut c_void, 0xff);
             }
         }
         CheatAction::ResearchAll => research_all(pl),
@@ -144,7 +178,12 @@ fn action(action: CheatAction, player: c_ulong) {
                 && epoch
                     > crate::tech_tree::objects::current_epoch(crate::tech_tree::objects::player_tree(pl)) as c_long
             {
-                h(O::DcSetEpoch, pl, &[epoch as i64]);
+                crate::tech_tree::objects::tree_walk(
+                    crate::tech_tree::objects::player_tree(pl),
+                    ee_sim::tech::nodes::EeTechTreeOp::SetEpoch,
+                    epoch as i32,
+                    0,
+                );
             }
         }
         CheatAction::RestorePower => each_unit(pl, |u| {
@@ -155,7 +194,16 @@ fn action(action: CheatAction, player: c_ulong) {
         }),
         CheatAction::Heal => each_unit(pl, |u| {
             if uf(u).mHitPoints > 0 {
-                h(O::DcSetHitPoints, u, &[stats(u).mMaxHitPoints as i64]);
+                // SAFETY: a live unit
+                unsafe {
+                    ee_sim::units::eu_body::game::ee_units_eu_body(
+                        ee_sim::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
+                        u as *mut c_void,
+                        stats(u).mMaxHitPoints as i64,
+                        0,
+                        0,
+                    )
+                };
             }
         }),
         CheatAction::Refuel => each_unit(pl, |u| {
@@ -191,7 +239,14 @@ fn action(action: CheatAction, player: c_ulong) {
             );
         }
         CheatAction::AddResource(resource, amount) => {
-            h(O::PlAddResource, pl, &[resource as i64, amount as i64]);
+            // SAFETY: a live player
+            unsafe {
+                ee_sim::units::player_kind::ee_units_player_add_resource(
+                    pl as *mut std::ffi::c_void,
+                    resource as std::ffi::c_long,
+                    amount as std::ffi::c_long,
+                )
+            };
         }
         CheatAction::ClearResource(resource) => {
             // SAFETY: the player's record
@@ -219,7 +274,7 @@ impl CheatHost for Host {
         text(&s)
     }
     fn multiplayer(&mut self) -> bool {
-        h(O::DcMultiplayer, 0, &[]) != 0
+        multiplayer_session()
     }
     fn cheats_enabled(&mut self) -> bool {
         super::records::g_fields().mCheatsEnabled
@@ -229,7 +284,7 @@ impl CheatHost for Host {
     }
     fn chat(&mut self, line: &[u8]) {
         let line = c_line(line);
-        h(O::DcChatLog, 0, &[line.as_ptr() as usize as i64]);
+        super::wstr::add_chat_text(line.as_bytes());
         // SAFETY: our C string (CHLS, TEST ONLY: ee_game app world_capture.rs)
         unsafe { ee_app_capture_cheat_list(line.as_ptr()) };
     }
@@ -237,7 +292,14 @@ impl CheatHost for Host {
         // the camera to the map's closest tile of the point
         let point = Ge3DPoint::new(x, y, 0.0);
         let (mut tx, mut ty): (c_long, c_long) = (0, 0);
-        if h(O::DcClosestTile, 0, &[cptr(&point), ptr(&mut tx), ptr(&mut ty)]) != 0 {
+        let map = super::map::world_map();
+        if map != 0 && {
+            // SAFETY: the live map's mesh; our outputs
+            unsafe {
+                ee_render::ge::tmobj::ee_ge_tm_closest_tile_point(super::rast::mesh_of(map), &point, &mut tx, &mut ty)
+            };
+            super::map::map_tile(map, tx as i64, ty as i64) != 0
+        } {
             camera_to(tx as f32, ty as f32);
         }
     }
@@ -313,7 +375,7 @@ unsafe extern "C" fn sweep_apply(_: *mut c_void, code: c_long, player: c_long, p
 }
 
 unsafe extern "C" fn sweep_set_enabled(_: *mut c_void, on: bool) -> bool {
-    h(O::DcSwapCheatsEnabled, 0, &[on as i64]) != 0
+    std::mem::replace(&mut super::records::g_fields().mCheatsEnabled, on)
 }
 
 unsafe extern "C" fn sweep_levels(_: *mut c_void, player: u64, index: u32, out: *mut i32) -> i32 {
@@ -327,7 +389,7 @@ unsafe extern "C" fn sweep_levels(_: *mut c_void, player: u64, index: u32, out: 
     }
     for j in 0..0x10 {
         // SAFETY: the sweep's 16 levels
-        unsafe { *out.add(j) = h(O::DcUpgradeLevel, upgrade, &[j as i64]) as i32 };
+        unsafe { *out.add(j) = upgrade_level(upgrade, j) };
     }
     1
 }
@@ -370,6 +432,11 @@ mod tests {
     #[test]
     #[should_panic(expected = "no C++")]
     fn the_host_is_the_cpp() {
-        Host.multiplayer();
+        Host.string(1);
+    }
+
+    #[test]
+    fn no_communications_is_no_multiplayer_session() {
+        assert!(!Host.multiplayer());
     }
 }

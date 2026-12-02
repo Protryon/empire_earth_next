@@ -59,7 +59,7 @@ pub mod commands;
 pub mod cu_body;
 pub mod cu_cargo;
 pub mod cu_dump;
-mod cu_fwd_view;
+pub(crate) mod cu_fwd_view;
 pub mod cu_inline;
 pub mod cu_life;
 pub mod cu_misc;
@@ -152,6 +152,8 @@ pub mod player_native;
 pub mod player_objects;
 pub mod player_rest;
 pub mod player_save;
+#[cfg(not(test))]
+pub mod player_save_members;
 pub mod player_save_split;
 pub mod player_split;
 pub mod player_split_more;

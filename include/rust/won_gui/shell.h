@@ -36,83 +36,6 @@ enum class EeWonShellBase : uint32_t {
   WonButton,
 };
 
-/// A deleted widget class: the kind a shell runs.
-enum class EeWonShellKind : uint32_t {
-  /// `MSButton` (`a` the text, a `GUIString*`, or 0 for the default constructor).
-  MsButton = 1,
-  /// `MSHeaderButton` (`a` the text).
-  MsHeaderButton,
-  /// `MSCheckbox`.
-  MsCheckbox,
-  /// `MSRadioButton`.
-  MsRadioButton,
-  /// `MSLabel` (`a` the text, or 0 for the default constructor).
-  MsLabel,
-  /// `MSTabButton` (`a` the text or 0 for "", `b` fill the whole tab, `c` the lower amount).
-  MsTabButton,
-  /// `MSArrowButton` (`a` the direction).
-  MsArrowButton,
-  /// `MaxSplitterButton` (`a` the direction).
-  MaxSplitterButton,
-  /// `MSCloseButton`.
-  MsCloseButton,
-  /// `MS3DFrame` (`a` the type, `b` raised).
-  Ms3DFrame,
-  /// `MSSeperator` (`a` the height).
-  MsSeperator,
-  /// `MSEtchedFrame`.
-  MsEtchedFrame,
-  /// `MSScrollThumb`.
-  MsScrollThumb,
-  /// `MSPopup`.
-  MsPopup,
-  /// `MSDlgBack`.
-  MsDlgBack,
-  /// `MSInputBox`.
-  MsInputBox,
-  /// `MSComboBox`.
-  MsComboBox,
-  /// `MSScrollbar` (`a` vertical).
-  MsScrollbar,
-  /// `MSScrollContainer` (`a` the scroll area, a `ScrollArea*`, or 0).
-  MsScrollContainer,
-  /// `MSListCtrl` (`a` the list, a `MultiListArea*`, or 0 for a new one).
-  MsListCtrl,
-  /// `MSHeaderControl` (`a` the list, a `MultiListArea*`, or 0).
-  MsHeaderControl,
-  /// `MSTabCtrl`.
-  MsTabCtrl,
-  /// `MSEtchedFrameGroup`.
-  MsEtchedFrameGroup,
-  /// `MSMessageBox` over `MSDialog` (`a` its texts, an `EeWonMsgBoxTexts*`, or 0 for the dialog alone).
-  MsMessageBox,
-  /// `WONSimpleButton` (the WON skin's kinds: shell_won.rs).
-  WonSimpleButton,
-  /// `WONScrollThumb`.
-  WonScrollThumb,
-  /// `WONHeaderButton` (over `WONButton`).
-  WonHeaderButton,
-  /// `WONInputBox`.
-  WonInputBox,
-  /// `WONScrollbar` (`a` vertical).
-  WonScrollbar,
-  /// `WONComboBox`.
-  WonComboBox,
-  /// `WONScrollContainer`.
-  WonScrollContainer,
-  /// `WONListCtrl`.
-  WonListCtrl,
-  /// `WONHeaderControl` (`a` 0, `b` the skin, an `EeWonSkin*`).
-  WonHeaderControl,
-  /// `WONTabCtrl` (`a` the skin, an `EeWonSkin*`, or 0).
-  WonTabCtrl,
-  /// `WONFrameComponent` (`a` the frame to copy, an `EeWonFrameIn*`, or 0 for none).
-  WonFrameComponent,
-  /// `WONButton` (R6 WONLobby round 24): the C++ shell `WONButton` itself, its own state the Rust WONButton
-  /// (wonbtnobj.rs) the shell runs; the kind overrides nothing.
-  WonButton,
-};
-
 /// A virtual a shell overrides (its bit in the kind's mask). The arguments are the C++ ones as `isize` (a pointer
 /// for a reference).
 enum class EeWonShellVirt : uint32_t {
@@ -261,6 +184,22 @@ enum class EeWonShellComboPart : uint32_t {
 struct EeWonShell;
 
 extern "C" {
+
+/// The game's shell host (WindowManager.cpp's `ee_won_guicpp_shell_call` until R6 WON round 52): the makings the
+/// kinds' Rust objects ask for that no Rust object of theirs answers. Every other op answers 0, as the C++ host's
+/// default did (the component's, button's and other widgets' calls are their Rust objects', `Sh::call`).
+///
+/// # Safety
+/// The ops' contracts: `a` a live component for `MsgShellOp`; a kind's or op's own number.
+ptrdiff_t ee_won_shell_game_host(void *_shell,
+                                 EeWonShellHostOp op,
+                                 ptrdiff_t a,
+                                 ptrdiff_t b,
+                                 ptrdiff_t c,
+                                 ptrdiff_t d);
+
+/// `WONShellNew(k, a, b, c)` for the game's C++ callers (WONGUIShell.h).
+void *ee_won_shell_new_game(EeWonShellKind k, ptrdiff_t a, ptrdiff_t b, ptrdiff_t c);
 
 /// The C++ shell class of `kind`'s widget.
 EeWonShellBase ee_won_shell_base(EeWonShellKind kind);

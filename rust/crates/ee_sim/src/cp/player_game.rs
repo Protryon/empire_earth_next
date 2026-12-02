@@ -41,10 +41,8 @@ pub const EE_CP_PLAYER_IS_ALLY: i32 = 353;
 pub const EE_CP_PLAYER_EPOCH_MEDIA: i32 = 354;
 /// the epoch `v0`'s `ResearchKind(7, true)` (an epoch node)
 pub const EE_CP_PLAYER_EPOCH_RESEARCH: i32 = 357;
-/// the scratch name set to `(const char*)a`, applied (`EEApplyCivilizationFile`), stored
-pub const EE_CP_PLAYER_CIV_SET_NAME: i32 = 359;
+/// the name `(const char*)a` applied (`EEApplyCivilizationFile`), then stored as `mCivilizationFile`
 pub const EE_CP_PLAYER_CIV_APPLY: i32 = 360;
-pub const EE_CP_PLAYER_CIV_STORE: i32 = 361;
 /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
 pub const EE_CP_PLAYER_SPACE_MAP: i32 = 362;
 /// `gDeferComputerPlayerRestore`
@@ -408,6 +406,59 @@ pub unsafe extern "C" fn ee_cp_pl_destroy(player: u64) {
         );
         crate::ai::units_bind::ee_ai_units_state_free(std::mem::replace(&mut (*o).mUnitsState, std::ptr::null_mut()));
     }
+}
+
+/// A computer player's memory (player/tech round 11: the class `EEComputerPlayer` is gone; a computer player is an
+/// `EEPlayer` with the records `EeCpFields` and `EeCpObjects` after it, heads.rs `ComputerPlayerHead`), zeroed. The
+/// C++ constructs the `EEPlayer` in it, then calls [`ee_cp_pl_construct`]; [`ee_cp_pl_free`] releases it.
+#[no_mangle]
+pub extern "C" fn ee_cp_pl_alloc() -> *mut c_void {
+    let layout = std::alloc::Layout::new::<crate::world::heads::ComputerPlayerHead>();
+    // SAFETY: a non-zero size
+    let p = unsafe { std::alloc::alloc_zeroed(layout) };
+    if p.is_null() {
+        std::alloc::handle_alloc_error(layout);
+    }
+    p.cast()
+}
+
+/// The computer player's own part of its construction (was `EEComputerPlayer()`'s): the kind says computer, the
+/// objects as the constructors made them (no placement, the next engine), then `Init`.
+///
+/// # Safety
+/// `player` is from [`ee_cp_pl_alloc`], its `EEPlayer` constructed.
+#[no_mangle]
+pub unsafe extern "C" fn ee_cp_pl_construct(player: u64) {
+    // SAFETY: the caller's contract
+    unsafe {
+        (*(player as usize as *mut crate::units::player_kind::EeUnitsPlayerKind)).mKind =
+            crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+        *crate::cp::objects::objects_of(player) = crate::cp::objects::EeCpObjects::default();
+        ee_cp_pl_init(player);
+    }
+}
+
+/// A computer player's `EeCpFields` (the C++ reads its members in place).
+#[no_mangle]
+pub extern "C" fn ee_cp_pl_fields(player: u64) -> *mut EeCpFields {
+    crate::cp::fields::fields_of(player)
+}
+
+/// A computer player's `EeCpObjects` (the C++ reads its members in place).
+#[no_mangle]
+pub extern "C" fn ee_cp_pl_objects(player: u64) -> *mut crate::cp::objects::EeCpObjects {
+    crate::cp::objects::objects_of(player)
+}
+
+/// Releases a computer player's memory (the C++ has run `ee_cp_pl_destroy` and the `EEPlayer` destructor).
+///
+/// # Safety
+/// `player` is from [`ee_cp_pl_alloc`], not used after.
+#[no_mangle]
+pub unsafe extern "C" fn ee_cp_pl_free(player: *mut c_void) {
+    let layout = std::alloc::Layout::new::<crate::world::heads::ComputerPlayerHead>();
+    // SAFETY: the caller's contract: ee_cp_pl_alloc's block of this layout
+    unsafe { std::alloc::dealloc(player.cast(), layout) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1240,9 +1291,7 @@ fn choose_civilization(cp: &Cp) {
     // SAFETY: the player's context
     let name = unsafe { pg::ee_cp_choose_civilization(&cp.ctx, epoch, waterless, space) };
     if !name.is_null() {
-        cp.q(EE_CP_PLAYER_CIV_SET_NAME, name as u64, 0, &[]);
-        cp.q(EE_CP_PLAYER_CIV_APPLY, 0, 0, &[]);
-        cp.q(EE_CP_PLAYER_CIV_STORE, 0, 0, &[]);
+        cp.q(EE_CP_PLAYER_CIV_APPLY, name as u64, 0, &[]);
     }
     s.i(ops::civ_hash(&civ_name(cp)) as c_long as i64);
 }
@@ -1746,21 +1795,33 @@ pub unsafe extern "C" fn ee_cp_pl_state_block(file: u64, what: u32, primitive: E
     }
 }
 
-extern "C" {
-    /// `EEAfterLoad([f, b]() { f(b); })` (EEComputerPlayer.cpp)
-    fn ee_cp_after_load(f: unsafe extern "C" fn(u64), b: u64);
-    /// `gWorld.mPlayers[id]`'s `mComputerPlayer` (0: none or past the players)
-    fn ee_cp_computer_at(id: u32) -> u64;
+/// `gWorld.mPlayers[id]`'s `mComputerPlayer` (0: none or past the players; was EEComputerPlayer.cpp's)
+///
+/// # Safety
+/// On the simulation thread.
+unsafe fn ee_cp_computer_at(id: u32) -> u64 {
+    // SAFETY: the caller's contract: a read of the live world
+    let t = unsafe { crate::world::WorldRead::begin() };
+    crate::world::WorldView::global(&t)
+        .filter(|w| u64::from(id) < w.num_players())
+        .and_then(|w| w.player(id as usize))
+        .map_or(0, |p| p.computer_player_handle())
 }
 
-fn world_after_load(f: Box<dyn FnOnce()>) {
-    unsafe extern "C" fn run(f: u64) {
-        // SAFETY: the box world_after_load made, run once
-        let f = unsafe { Box::from_raw(f as usize as *mut Box<dyn FnOnce()>) };
-        f()
+/// A fixup the game's after-load queue runs on the simulation thread (it only crosses to that queue).
+struct Fixup(Box<dyn FnOnce()>);
+// SAFETY: queued and run on the simulation thread only (EEAfterLoad's list, run at the loaded game's first tick)
+unsafe impl Send for Fixup {}
+impl Fixup {
+    fn run(self) {
+        (self.0)()
     }
-    // SAFETY: the C++ queue keeps the box until the first tick
-    unsafe { ee_cp_after_load(run, Box::into_raw(Box::new(f)) as usize as u64) }
+}
+
+/// `EEAfterLoad(f)`: the game's first after-load list (ee_game physics.rs, the C++ fixups' list too)
+fn world_after_load(f: Box<dyn FnOnce()>) {
+    let f = Fixup(f);
+    crate::world::game_hooks::after_load(Box::new(move || f.run()));
 }
 
 /// The world's computer player `id` (its `EEPlayer*`; 0: none or past the players).

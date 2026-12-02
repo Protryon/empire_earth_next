@@ -29,8 +29,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        "Empire Earth/WONAPI/WONLobby/EELobbyGlueHost.cpp",
                        # EESaveLoad.cpp's data path lookup, a leaf (PORT_LEARNINGS "Cycle cuts"; ee/EESaveGameFiles.h)
                        "Empire Earth/Persistent/EEOpenSaveGameFile.cpp",
-                       # the game log: every game, human and computer players (ee/EEGameLog.h)
-                       "Empire Earth/Empire Earth/EEGameLog.cpp",
                        # the hosts of the scenario editor's actions whole in Rust (EEARust kinds, ee/EEARust.h): the
                        # paints' ranges 0x1a830a..0x1a9112 (EESEAPaintRust; ee_screens editor_actions.rs), the
                        # deletion's 0x1a6b45..0x1a7331, the lasso's and the click's 0x1a7358..0x1a75e0 (the editor's
@@ -47,8 +45,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        "Empire Earth/Units/EEWorldLayout.cpp",
                        # TEST ONLY: the POSIX test driver's in-process UI fixture (EE_TEST_UI; tools/harness/posix_game.py)
                        "Empire Earth/Empire Earth/EETestFixture.cpp",
-                       # the C++ calls and members of the game's bodies in Rust (ee_game gamecpp; game core round 7)
-                       "Empire Earth/Empire Earth/EEGameOps.cpp",
                        # the host of the screens that are Rust's whole: their event class and toolkit and game calls
                        # (ee/EEScreenEvent.h; ee_screens menus.rs: the main menu, the editors' menu, single player, play campaign;
                        # settings_form.rs: the game settings; custom_campaign.rs: the custom campaign form)

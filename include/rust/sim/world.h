@@ -59,6 +59,10 @@ struct EeWorldLayout {
   uint64_t world_game_options;
   /// `EEWorld::mLobbyOptions` (its address: an `EEGameOptions`, the lobby's)
   uint64_t world_lobby_options;
+  /// `EEWorld::mVoting` (its address: the record `EeAppVoting`) and `EEScenarioManager::mLastChatText` (a
+  /// `UWideString`; game core round 24)
+  uint64_t world_voting;
+  uint64_t scenario_last_chat;
   /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
   /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
   uint64_t world_address;
@@ -148,11 +152,16 @@ struct EeWorldLayout {
   /// `EeDataGraphicObjectFields` in `EEGraphicObject` (an `EEModel`)
   uint64_t graphic_object_fields;
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
-  /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
+  /// `EeHerdFields` in a herd (cp herd.rs `HERD_FIELDS`, filled here; player_native.rs, player_rest.rs)
   uint64_t herd_fields;
-  /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
+  /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs; a herd's is at 0)
   uint64_t town_area;
-  uint64_t herd_area;
+  /// `EeDataMusicFields` in `EEMusicObject` (a song's reverb) and `EEUnitClassUpgrade::mImprovement.mLevels` (the
+  /// upgrade's sixteen `int32_t` improvement levels)
+  uint64_t music_fields;
+  uint64_t upgrade_levels;
+  /// `EESoundObject::mSampleID` (an `unsigned long`: the ambient sounds' plays)
+  uint64_t sound_sample_id;
 };
 
 extern "C" {

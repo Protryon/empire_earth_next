@@ -1,8 +1,8 @@
 //! The player's tick and reset over its saved record: `EEPlayer::UpdatePlayer` (0x56be3f) and the record's part of
 //! `EEPlayer::Reset` (0x565813).
 //!
-//! `UpdatePlayer` ([`update_player`]) is one sequence over a host callback ([`EeUnitsPlayerTickFn`], its own
-//! operation numbers): the selections' validation (one C++ operation: no decision in it), the herds' updates and
+//! `UpdatePlayer` ([`update_player`]) is one sequence over a host ([`PlayerTickHost`], its own operation numbers;
+//! in the game every operation is Rust's: player_native.rs `tick`, player/tech round 10): the selections' validation (one C++ operation: no decision in it), the herds' updates and
 //! the end of a herd in state 0xb, the air traffic and the events (one operation), the queued improvements' timers
 //! (each entry's count down, the instant build's cap, the improvement applied when it runs out, the next one
 //! started or the entry erased) and the wonders' healing (the timer in the record, the heal amount from the world
@@ -21,16 +21,12 @@
 // `c_ulong` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::os::raw::c_ulong;
 
 use crate::units::player::EeUnitsPlayerFields;
 
 use crate::units::player_save::{EeUnitsPlayerSaveIo, EeUnitsPlayerSaved};
-
-/// The host: `(ctx, op, index, io) -> the operation's result`.
-pub type EeUnitsPlayerTickFn = unsafe extern "C" fn(*mut c_void, i32, u32, *mut EeUnitsPlayerSaveIo) -> i32;
 
 /// the viewed units released when only the player holds them, the active, selected, saved and running groups
 /// validated
@@ -360,8 +356,6 @@ pub fn reset(r: &mut EeUnitsPlayerSaved, player_id: u32, part: u32) {
 }
 
 struct FnHost {
-    ctx: *mut c_void,
-    f: EeUnitsPlayerTickFn,
     /// the player: its herds' count and a herd's kill answered here (player_lists.rs, player_rest.rs)
     #[cfg_attr(test, allow(dead_code))]
     player: u64,
@@ -389,7 +383,7 @@ impl PlayerTickHost for FnHost {
                 }
                 EE_UNITS_PLAYER_TICK_HERD_KILL => {
                     let herd = player_op(self.player, EE_UNITS_LISTS_HERDS, ListOp::At(index as usize));
-                    let player = self.player as usize as *mut c_void;
+                    let player = self.player as usize as *mut std::ffi::c_void;
                     // SAFETY: the live player and its herd
                     unsafe { ee_units_player_rest(player, EE_UNITS_PLAYER_REST_KILL_HERD_UNITS, herd, 0, 0) };
                     return 0;
@@ -397,17 +391,17 @@ impl PlayerTickHost for FnHost {
                 _ => {}
             }
         }
-        let (ctx, f) = (self.ctx, self.f);
-        // SAFETY (both): the C++ callback's contract
         #[cfg_attr(test, allow(unused_variables))]
         let player = self.player;
-        let mut call = |op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo| unsafe {
-            // the player's own Rust bodies and plain reads first (player_native.rs)
+        // the player's own Rust bodies and plain reads (player_native.rs); another operation was the C++'s default: 0
+        #[cfg_attr(test, allow(unused_variables))]
+        let mut call = |op: i32, index: u32, io: &mut EeUnitsPlayerSaveIo| {
             #[cfg(not(test))]
-            if let Some(r) = crate::units::player_native::tick(op, player, index, io) {
+            // SAFETY: the C++ hands the live player, and holds the world while the tick runs
+            if let Some(r) = unsafe { crate::units::player_native::tick(op, player, index, io) } {
                 return r;
             }
-            f(ctx, op, index, io)
+            0
         };
         // the compound operations as the C++'s one-statement ones ([`split`])
         if let Some(r) = split(op, index, io, &mut call) {
@@ -420,18 +414,13 @@ impl PlayerTickHost for FnHost {
 /// `EEPlayer::UpdatePlayer` (see [`update_player`]).
 ///
 /// # Safety
-/// `rec` is the player's record (as [`update_player`]); `f` handles every operation with `ctx`.
+/// `rec` is the player's record (as [`update_player`]), `fields` the same player's.
 #[no_mangle]
-pub unsafe extern "C" fn ee_units_player_update(
-    ctx: *mut c_void,
-    f: EeUnitsPlayerTickFn,
-    rec: *mut EeUnitsPlayerSaved,
-    fields: *mut EeUnitsPlayerFields,
-) {
+pub unsafe extern "C" fn ee_units_player_update(rec: *mut EeUnitsPlayerSaved, fields: *mut EeUnitsPlayerFields) {
     let at = std::mem::offset_of!(crate::world::player_fields::EePlayerHead, fields);
     let player = (fields as usize).wrapping_sub(at) as u64;
     // SAFETY: the caller's contract
-    unsafe { update_player(&mut FnHost { ctx, f, player }, rec, fields) };
+    unsafe { update_player(&mut FnHost { player }, rec, fields) };
 }
 
 /// `EEPlayer::Reset`'s fields of the record (see [`reset`]).

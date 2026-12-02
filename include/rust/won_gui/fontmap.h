@@ -20,10 +20,12 @@ EeWonFontMap *ee_won_fontmap_new();
 void ee_won_fontmap_free(EeWonFontMap *m);
 
 /// Window::FontMap's destructor (its C++ loop until R6 WON GUI round 36): every font popped in the map's order and
-/// each one not NULL given back through `release`, then the map freed.
+/// each one not NULL given back through `release` (none: `Release()`, the game's fonts: R6 WON round 52), then the map
+/// freed.
 ///
 /// # Safety
-/// `m` is a map from `ee_won_fontmap_new` (or NULL), not used after; `release` takes the fonts the map holds.
+/// `m` is a map from `ee_won_fontmap_new` (or NULL), not used after; `release` takes the fonts the map holds (none:
+/// they are RefCounts).
 void ee_won_fontmap_free_releasing(EeWonFontMap *m,
                                    void (*release)(ptrdiff_t));
 

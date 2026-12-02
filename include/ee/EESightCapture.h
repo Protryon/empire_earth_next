@@ -7,14 +7,14 @@
 #define EE_EESIGHTCAPTURE_H
 
 class EEPlayer;
-class RTSTile;
+class EETile;
 
 #include "rust/game/sight_capture.h"   // ee_app_sight_* (ee_game sight_capture.rs)
 
 enum {
-    kSightTileAdd = 1,          // RTSTile::AddSight(player)
-    kSightTileRemove,           // RTSTile::RemoveSight(player)
-    kSightTileSet,              // RTSTile::SetVisibility(value, player)
+    kSightTileAdd = 1,          // EETile::AddSight(player)
+    kSightTileRemove,           // EETile::RemoveSight(player)
+    kSightTileSet,              // EETile::SetVisibility(value, player)
     kSightPlayerAddShared,      // EEPlayer::AddSharedSight(tile, x, y)
     kSightPlayerRemoveShared,   // EEPlayer::RemoveSharedSight(tile)
     kSightPlayerAddOwn,         // EEPlayer::AddOwnSight(tile, x, y)
@@ -38,7 +38,7 @@ enum {
 class EESightScope {
 public:
     // a tile's call (inX, inY: the coordinates the call takes, -1 when it takes none; inValue SetVisibility's)
-    EESightScope(unsigned int inKind, EEPlayer* inPlayer, const RTSTile* inTile, long inX = -1, long inY = -1,
+    EESightScope(unsigned int inKind, EEPlayer* inPlayer, const EETile* inTile, long inX = -1, long inY = -1,
                  unsigned long inValue = 0)
         { ee_app_sight_open_tile(inKind, inPlayer, inTile, inX, inY, inValue); }
     // a circle around (inX0, inY0), or a step from it to (inX1, inY1); inValue the map sight's shared flag

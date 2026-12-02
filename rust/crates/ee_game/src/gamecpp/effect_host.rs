@@ -40,13 +40,11 @@ use ee_sim::app::capture::{
     ee_app_capture_active, ee_app_capture_commit, ee_app_capture_exclusive, ee_app_capture_keeps, ee_app_capture_only,
 };
 use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
-use ee_sim::units::uu_ffi::{
-    ee_units_uu_can_stand_on, ee_units_uu_farm_drop_sites, ee_units_uu_tile_direction, ee_units_uu_units_on_tile,
-};
+use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-use super::{cptr, h, hd, hf, hp, pa, position, ptr, set_position, Owned, O, P};
+use super::{cptr, h, hd, hf, hp, pa, position, ptr, set_position, O, P};
 
 // ---- the constants the C++ cases name (static_assert'd in EEEffectHost.cpp)
 
@@ -310,12 +308,9 @@ pub extern "C" fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: 
     let cx = crate::gamecpp::records::un(head(eff(ask)).unit as P).mComplexUnit as P;
     let owner = player_id(hp(O::UnPlayer, cx, &[]));
     let mut found = false;
-    let units = Owned::new(O::VecUnitsNew, O::VecUnitsDelete);
-    // SAFETY: a live std::vector<EEUnit*>
-    unsafe { ee_units_uu_units_on_tile(x, y, units.0 as *mut c_void) };
-    let count = h(O::VecUnitsCount, units.0, &[]);
-    for j in 0..count {
-        let other = hp(O::FxDynComplex, hp(O::VecUnitsAt, units.0, &[j]), &[]);
+    let (_, units) = ee_sim::units::uu_ffi::units_on_tile(x, y);
+    for &u in &units {
+        let other = hp(O::FxDynComplex, u as P, &[]);
         if other == 0
             || player_id(hp(O::UnPlayer, other, &[])) != owner
             || unit_fields(other).mHitPoints <= 0
@@ -457,13 +452,12 @@ pub extern "C" fn ee_gamecpp_fx_farm_terrain(_: *mut c_void) -> EeGfxFarmTerrain
 /// The farm's drop site: the first drop site's tile.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_farm_drop_site(ask: *mut c_void, x: *mut i32, y: *mut i32) -> bool {
-    let units = Owned::new(O::VecUnitsNew, O::VecUnitsDelete);
     let cx = crate::gamecpp::records::un(head(eff(ask)).unit as P).mComplexUnit as P;
-    // SAFETY: a live std::vector<EEUnit*>
-    if unsafe { ee_units_uu_farm_drop_sites(cx as u64, units.0 as *mut c_void) } == 0 {
+    let (found, units) = ee_sim::units::uu_ffi::farm_drop_sites(cx as u64);
+    if !found {
         return false;
     }
-    let first = crate::gamecpp::records::un(hp(O::VecUnitsAt, units.0, &[0])).mComplexUnit as P;
+    let first = crate::gamecpp::records::un(units[0] as P).mComplexUnit as P;
     let (tx, ty) = (h(O::FxCxTileX, first, &[]), h(O::FxCxTileY, first, &[]));
     // SAFETY: the caller's ints
     unsafe {
@@ -487,7 +481,7 @@ pub extern "C" fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
     // SAFETY: the current player's record
     let sees_all = unsafe { (*crate::gamecpp::records::pl_rts(current)).mSeesAll };
     if d != 0 && !super::globals::get!(gFreeCamera) && !sees_all {
-        return if h(O::FxDoppelgangerIsBuilt, d, &[]) != 0 { 1 } else { 0 };
+        return if crate::gamecpp::records::dop::is_built(d as P) { 1 } else { 0 };
     }
     -1
 }

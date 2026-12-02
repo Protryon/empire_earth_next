@@ -18,7 +18,10 @@ use crate::units::ai::{EE_UNITS_AI_H_ACTION_CHANGED, EE_UNITS_AI_H_START_ACTION}
 use crate::units::cls_condition::{EeUnitsCondIo, EE_UNITS_COND_DISTANCE_3D};
 use crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION;
 use crate::units::cu_world::EE_UNITS_CU_DO_FIND_PASSENGER;
-use crate::units::uai_cond::{EE_UNITS_UAI_CONVERT_ATTACK, EE_UNITS_UAI_FIND_PASSENGER};
+use crate::units::uai_cond::{
+    EE_UNITS_UAI_CITIZEN_QUEUE_SIZE, EE_UNITS_UAI_CONVERT_ATTACK, EE_UNITS_UAI_FIND_PASSENGER,
+    EE_UNITS_UAI_IS_LAND_BUILDING,
+};
 use crate::units::upd_entry::EeUnitsUpdateContext;
 use crate::units::upd_split::*;
 use crate::units::update::{EE_UNITS_UPD_REGENERATE_POWER, EE_UNITS_UPD_R_IS_PRIEST};
@@ -121,6 +124,15 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, io: *mut EeUnitsC
             EE_UNITS_UAI_FIND_PASSENGER => find_passenger(a, c as c_ulong),
             EE_UNITS_AI_H_START_ACTION => start_action(a, c),
             EE_UNITS_AI_H_ACTION_CHANGED => action_changed(class_of(a), a),
+            // units round 20 (fork C): the target's class's IsLandBuilding (uck_dispatch.rs); the record's queue
+            EE_UNITS_UAI_IS_LAND_BUILDING => crate::units::cu_fwd_view::class_test(
+                crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                class_of(b),
+            ),
+            EE_UNITS_UAI_CITIZEN_QUEUE_SIZE => {
+                (*((a as usize + COMPLEX_UNIT_FIELDS) as *const EeUnitsComplexUnitFields)).mCitizenBuildQueue.mCount
+                    as i64
+            }
             _ => return None,
         })
     }

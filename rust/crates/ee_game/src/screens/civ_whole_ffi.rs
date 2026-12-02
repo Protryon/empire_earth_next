@@ -43,6 +43,20 @@ pub extern "C" fn ee_screens_aem_collect(
     crate::screens::area_effect_manager::collect_effects(ffi, radius, x, y, player as u64, list as usize, unit as usize)
 }
 
+/// `gAEManager.HasAreaEffect(kind, x, y, player)`: an effect of the kind covers the tile and affects the player (the
+/// computer player's centres, ee_sim cp player_world.rs).
+#[no_mangle]
+pub extern "C" fn ee_screens_aem_has_area_effect(kind: c_long, x: c_long, y: c_long, player: c_long) -> bool {
+    let m = crate::screens::ae_direct::aem_manager() as *mut c_void;
+    !ee_screens_aem_find(m, kind, x as f32, y as f32, player as c_ulong, false, core::ptr::null_mut()).is_null()
+}
+
+/// `gAEManager.mTemplates.mItems[index]->mRadius` (ee_sim cp player_world.rs).
+#[no_mangle]
+pub extern "C" fn ee_screens_aem_template_radius(index: c_ulong) -> f32 {
+    crate::screens::civ_direct::aem_template_radius(index as usize)
+}
+
 /// `EEAEManager::FindEffect(kind, x, y, player, mode, exclude)` on the manager -> the `EEAreaEffect*` or NULL.
 #[no_mangle]
 pub extern "C" fn ee_screens_aem_find(

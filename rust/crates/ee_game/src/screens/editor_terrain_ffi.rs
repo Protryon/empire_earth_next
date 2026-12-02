@@ -90,6 +90,9 @@ fn statement(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             EE_SCREENS_SETNX_C_BASE_COPY | EE_SCREENS_SETNX_T_BASE_COPY => return base(L::CopyData),
             EE_SCREENS_SETNX_C_BASE_DRAW | EE_SCREENS_SETNX_T_BASE_DRAW => return base(L::DrawPolygons),
             EE_SCREENS_SETNX_T_ID => return crate::gamecpp::records::terrain(q[1]).mID as i32,
+            crate::screens::editor_setnx::EE_SCREENS_SETNX_CLASS_EXISTS => {
+                return (crate::gamecpp::records::uc_at(i[0] as usize) != 0) as i32
+            }
             EE_SCREENS_SETNX_T_COLOR_TYPE => return crate::gamecpp::records::terrain(q[1]).mColorType as i32,
             EE_SCREENS_SETNX_T_AMBIENTS => return crate::gamecpp::records::terrain(q[1]).mIsAmbientsOnly as i32,
             _ => {}

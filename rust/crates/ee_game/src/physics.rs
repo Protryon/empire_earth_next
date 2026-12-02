@@ -68,9 +68,6 @@ pub enum EePhysCpp {
     UnitOrderReset,
     ServerLockEnter,
     ServerLockLeave,
-    ServerQueueSize,
-    ServerQueueFront,
-    ServerQueuePopFront,
     SaveLockEnter,
     SaveLockLeave,
     LoadSaveCount,
@@ -115,8 +112,6 @@ pub enum EePhysCpp {
     /// `gWorld.mGameSpeed` (float)
     /// (float)
     TimeOfDay,
-    /// (float)
-    EnvironmentTick,
     UnitNext,
     UnitChecksum,
     UnitDump,
@@ -372,7 +367,7 @@ fn send_auto_save(name: &[u8]) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let net = gc::net::global();
     let text = gc::hp(gc::O::StrNew, 0, &[]);
-    gc::h(gc::O::StrAppendC, text, &[sa(name)]);
+    gc::wstr::append(text, name);
     let cts = net.get(EeNetCommsField::CtsProcessed) as i64;
     let values = [
         V::integer(0),
@@ -428,6 +423,11 @@ fn cstr(text: &str) -> Vec<u8> {
 
 fn sa(bytes: &[u8]) -> i64 {
     bytes.as_ptr() as usize as i64
+}
+
+/// `physics->mRandom.SetSeed(seed)`.
+pub(crate) fn set_random_seed(physics: *mut c_void, seed: c_ulong) {
+    h(O::SetRandomSeed, physics as P, &[seed as i64]);
 }
 
 /// The physics' saved block. Each use reads or writes one field; none is held across a C++ call.
@@ -542,7 +542,7 @@ const IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW: i64 = 31891;
 fn chat(id: i64) {
     let text = gc::hp(gc::O::StrNew, 0, &[]);
     gc::h(gc::O::ResString, text, &[id]);
-    gc::h(gc::O::UiAddChat, text, &[0]);
+    gc::wstr::add_chat(text);
     gc::h(gc::O::StrFree, text, &[]);
 }
 
@@ -713,9 +713,9 @@ fn init(p: P) {
 /// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
 fn clear_server_messages(p: P) {
     h(O::ServerLockEnter, p, &[]);
-    while h(O::ServerQueueSize, p, &[]) > 0 {
-        let message = hp(O::ServerQueueFront, p, &[]);
-        h(O::ServerQueuePopFront, p, &[]);
+    while crate::rts::physics::server_queue_len(p) > 0 {
+        let message = crate::rts::physics::server_queue_front(p);
+        crate::rts::physics::server_queue_pop_front(p);
         crate::lle::nemsg::release(message);
     }
     h(O::ServerLockLeave, p, &[]);
@@ -742,7 +742,7 @@ fn auto_save(_p: P) {
         );
         let name = cstr(&name);
         h(O::SetLastAutoSave, 0, &[sa(&name)]);
-        gc::h(gc::O::PrefSave, 0, &[]);
+        crate::gamecpp::preferences::save_g_prefs();
         send_auto_save(&name);
     }
 }
@@ -886,7 +886,7 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
         h(O::CalamityDump, 0, &[file as i64]);
         h(O::ContagionDump, 0, &[file as i64]);
     }
-    let mut unit = gc::hp(gc::O::PwChainFirst, 0, &[]);
+    let mut unit = crate::gamecpp::records::world_units_first();
     while unit != 0 {
         h(O::UnitDump, unit, &[file as i64, flags as i64]);
         unit = hp(O::UnitNext, unit, &[]);
@@ -920,7 +920,7 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
         file,
         &format!(
             "OUT OF SYNCH DUMP: ******* Number of Messages in Server Queue: {} *******\n",
-            h(O::ServerQueueSize, p, &[])
+            crate::rts::physics::server_queue_len(p)
         ),
     );
     put(
@@ -950,7 +950,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: c_ulong) -> c_ulong {
     }
     let unit_flags = flags & !3;
     if unit_flags & (0x20 | 8) != 0 {
-        let mut unit = gc::hp(gc::O::PwChainFirst, 0, &[]);
+        let mut unit = crate::gamecpp::records::world_units_first();
         while unit != 0 {
             add(&mut sum, h(O::UnitChecksum, unit, &[unit_flags as i64]));
             unit = hp(O::UnitNext, unit, &[]);
@@ -1109,7 +1109,7 @@ impl ee_sim::units::tick::TickHost for UnitTick {
         }
     }
     fn step(&mut self, _index: u32, id: u32) {
-        let unit = gc::hp(gc::O::PwComplexOfSavedId, 0, &[i64::from(id)]); // the stepped list's unit
+        let unit = crate::rts::units::ee_rts_unit_resolve(id) as gc::P; // the stepped list's unit
         crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
         h(O::UnitStep, unit, &[]);
         ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
@@ -1302,17 +1302,17 @@ fn physics_log(message: P, time: c_long, select: u8) {
 /// dropped.
 fn drain_input(p: P) {
     h(O::ServerLockEnter, p, &[]);
-    while h(O::ServerQueueSize, p, &[]) > 0 {
+    while crate::rts::physics::server_queue_len(p) > 0 {
         if get!(rec(p), mTicksToProcess) != 0 && (crate::gamecpp::records::physics_rts(p).mTimerRunning as i64) != 0 {
             break;
         }
-        let message = hp(O::ServerQueueFront, p, &[]);
+        let message = crate::rts::physics::server_queue_front(p);
         if i64::from(crate::lle::nemsg::message_type(message)) != MESSAGE_PHYSICS_TICK {
-            h(O::ServerQueuePopFront, p, &[]);
+            crate::rts::physics::server_queue_pop_front(p);
             crate::lle::nemsg::release(message);
             continue;
         }
-        h(O::ServerQueuePopFront, p, &[]);
+        crate::rts::physics::server_queue_pop_front(p);
         if b(O::RecBool, message, &[2])
             && (gc::h(gc::O::CommIsServer, 0, &[]) != 0 || (gc::net::global().is_client() && !client_has_left()))
         {
@@ -1346,8 +1346,8 @@ fn drain_input(p: P) {
         crate::lle::nemsg::release(message);
         gc::h(gc::O::CommCTsProcessed, 0, &[]);
         while count > 0 {
-            let input = hp(O::ServerQueueFront, p, &[]);
-            h(O::ServerQueuePopFront, p, &[]);
+            let input = crate::rts::physics::server_queue_front(p);
+            crate::rts::physics::server_queue_pop_front(p);
             if i64::from(crate::lle::nemsg::for_specific_slot(input)) == SLOT_NONE {
                 h(O::SetInputMessages, p, &[(h(O::InputMessages, p, &[]) as c_long).wrapping_add(1) as i64]);
             }
@@ -1627,7 +1627,14 @@ fn update_weather(p: P) {
     transformation.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
     let wind = transformation.apply_vector(GeVector::new(0.0, 0.001, 0.0));
     crate::gamecpp::records::g_fields().mWindDirection = wind;
-    h(O::EnvironmentTick, 0, &[get!(r, mGameTime) as i64]);
+    // the environment manager's Tick (game core 24: was its C++ forwarder): a step when one is due and it is enabled
+    let manager = crate::gamecpp::records::g_fields().mEnvironmentManager as P;
+    let time = get!(r, mGameTime) as c_ulong;
+    // SAFETY: the world's live environment manager (set for every game)
+    let env = unsafe { &*crate::gamecpp::records::env_fields(manager) };
+    if env.mNextStep <= time && env.mIsEnabled {
+        crate::gamecpp::weather::ee_gamecpp_env_step(manager as *mut c_void, time);
+    }
 }
 
 // ---- the C++ class's forwards (EEPhysics.cpp)

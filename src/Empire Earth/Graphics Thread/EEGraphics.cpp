@@ -2,6 +2,7 @@
 // comment, in link order, with one include list.
 #include <windows.h>
 #include "rust/game/gamecpp.h"
+#include "rust/sim/units.h"
 #include <deque>
 #include <vector>
 #include <utility>
@@ -311,7 +312,7 @@ long ee_rtsmcpp_file_open_read(FSFileSpec* inFile) { return inFile->Open(kFileAc
 long ee_rtsmcpp_file_png_attributes(FSFileSpec* inFile, unsigned long* outWidth, unsigned long* outHeight, unsigned long* outDepth) { return GESurface::GetImageFileAttributes(*inFile, kImageFilePNG, *outWidth, *outHeight, *outDepth); }
 long ee_rtsmcpp_file_rewind(FSFileSpec* inFile) { return inFile->SetPosition(0, kFileOriginBegin, true); }
 long ee_rtsmcpp_file_close(FSFileSpec* inFile) { return inFile->Close(); }
-void ee_rtsmcpp_file_delete(FSFileSpec* inFile) { delete inFile; }
+void ee_rtsmcpp_file_delete(FSFileSpec* inFile) { FSDeleteFile(inFile); }
 long ee_rtsmcpp_surf_load_png(GESurface* inSurface, FSFileSpec* inFile) { return inSurface->Load(*inFile, kImageFilePNG); }
 unsigned long ee_rtsmcpp_surf_logical_shift(GESurface* inSurface) { return inSurface->GetLogicalShift(); }
 void ee_rtsmcpp_surf_set_logical_shift(GESurface* inSurface, unsigned long inShift) { inSurface->SetLogicalShift(inShift); }
@@ -573,21 +574,10 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoNodeNext: return RO_P64(((RTSTileUnitNode*)p)->mNext);
     case O::RoNodeUnit: return RO_P64(((RTSTileUnitNode*)p)->mUnit);
     case O::RoNodeUnitIsTree: return ((RTSTileUnitNode*)p)->mUnit->mUnitClass->mIsTree;
-    case O::RoDoppelUnit: return RO_P64(RO_DG->mUnit);
     case O::RoDoppelModel: return RO_P64(RO_DG->GetModel());
-    case O::RoDoppelAnimation: return RO_DG->GetAnimation();
-    case O::RoDoppelFrame: return RO_DG->GetFrame();
-    case O::RoDoppelHitPoints: return RO_DG->GetHitPoints();
     case O::RoDoppelMaxHitPoints: return RO_DG->GetPlayer()->GetUpgrade(RO_DG->mUnit->mUnitClass->GetUnitType())->mMaxHitPoints;
-    case O::RoDoppelIsBuilt: return RO_DG->IsBuilt();
-    case O::RoDoppelIsComplex: return RO_DG->IsComplex() == true;
-    case O::RoDoppelIsFoundation: return RO_DG->IsFoundation();
-    case O::RoDoppelTransformation: RO_DG->GetTransformation(*(GETransformation*)a[0]);
-        break;
     case O::RoDoppelPlayerColor: *(GEColor*)a[0] = RO_DG->GetPlayer()->mColor;
         break;
-    case O::RoDoppelPlayer: return RO_P64(RO_DG->GetPlayer());
-    case O::RoDoppelPlayerMember: return RO_P64(RO_DG->mPlayer);
     case O::RoGhostLock: gWorld.mGhostUnitsLock->Enter();
         break;
     case O::RoGhostUnlock: gWorld.mGhostUnitsLock->Leave();
@@ -614,9 +604,9 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoPickerContains: return ee_gamecpp_picker_contains(&gUnitPicker, RO_UN);
     case O::RoPickUnitUnreferenced: return RO_P64(gUnitPicker.PickUnitUnreferenced(gMouse->mPosition, 1));
-    case O::RoMainSelectUnits: return RO_P64(dynamic_cast<EEUICSelectUnits*>(gUIManager->GetMainGameForm()->GetControl(kMainGameSelectUnits)));
+    case O::RoMainSelectUnits: return RO_P64(UIControlAs<EEUICSelectUnits>(gUIManager->GetMainGameForm()->GetControl(kMainGameSelectUnits), EeUiControlKind::SelectUnits));
     case O::RoEditorSelectUnits: return RO_P64(gUIManager->GetScenarioEditorForm() != NULL ? gUIManager->GetScenarioEditorForm()->GetSelectUnits() : NULL);
-    case O::RoTriggerSelectUnits: return RO_P64(dynamic_cast<EEUICSelectUnits*>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS)));
+    case O::RoTriggerSelectUnits: return RO_P64(UIControlAs<EEUICSelectUnits>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS), EeUiControlKind::SelectUnits));
     case O::RoSelectionIsDrawn: return ((EEUICSelectUnits*)p)->GetIsDrawn();
     case O::RoTriggerSelectionIsDrawn: return ((EEUICSelectUnits*)p)->GetIsDrawn();
     case O::RoPickUnits: ee_gamecpp_pz_box(&gUnitPicker, &(((EEUICSelectUnits*)p)->GetSelectionRectangle()), false, (EEPlayer*)a[0], 0, &gU4E9230);
@@ -628,11 +618,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoAmbientCountUnit: ee_gamecpp_ambient_count_unit(&gAmbientSoundManager.mAnalyzer, (EEComplexUnit*)p);
         break;
     case O::RoAmbientCountTree: ee_gamecpp_ambient_count_tree(&gAmbientSoundManager.mAnalyzer, RO_UN);
-        break;
-    case O::RoAmbientFrameCountIncrement: gAmbientSoundManager.mFrameCount++;
-        break;
-    case O::RoAmbientUpdateDue: return gAmbientSoundManager.IsUpdateDue();
-    case O::RoAmbientUpdate: gAmbientSoundManager.Update();
         break;
     // the terrain, the viewport, the rasterizer
     case O::RoMeshSetCliffTextures: gWorld.mMap->mTerrainMesh.SetSpaceCliffTextures(gU4E8EF0);
@@ -722,8 +707,8 @@ double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoSpaceStationHeight: return gSpaceStationHeight;
     case O::RoUnitStatsScale: return RO_UN->mStats->GetScale();
     case O::RoUnitPhysicalScale: return RO_CX->mPhysicalModel.GetScale();
-    case O::RoClassShadowScale: return RO_UC->GetShadowScale();
-    case O::RoClassF170: return RO_UC->GetF170();
+    case O::RoClassShadowScale: return RO_UC->mShadowScale;
+    case O::RoClassF170: return RO_UC->mL170;
     case O::RoDoppelScale: return RO_DG->GetScale();
     case O::RoGhostScale: return RO_GH->GetScale();
     // round 11, lane A (gamecpp ro_raster.rs)
@@ -983,7 +968,7 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::PkUnitReference: PK_UN->Reference();
         break;
-    case O::PkClassPickable: return PK_UN->mUnitClass->IsPickable();
+    case O::PkClassPickable: return ee_units_uck_dispatch(EE_UNITS_BODY_IS_PICKABLE, PK_UN->mUnitClass, NULL, 0, 0, 0, NULL) != 0;
     case O::PkCurrentPlayerAllied: return gWorld.GetCurrentPlayer()->IsAlly(PK_UN->GetPlayer());
     case O::PkGroupNonEmpty: return ee_units_group_len(gWorld.GetCurrentPlayer()->mSelectedGroup) != 0;
     case O::PkPushId: ((std::vector<unsigned long>*)p)->push_back((unsigned long)a[0]);
@@ -1249,7 +1234,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     // the units, their classes, players and goals
     case O::FxCxGetClass: return P64(FXCX->GetClass());
-    case O::FxGatePart: return P64(EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)p)->GetPart((EEComplexUnit*)a[0], (long)a[1]));
+    case O::FxGatePart: return P64((EEComplexUnit*)(uintptr_t)ee_units_ucn_gate_part(EEUnitClass::H((EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)p))), EEUnitClass::H(((EEComplexUnit*)a[0])), ((long)a[1])));
     case O::FxDynComplex: return P64(EEUnitCast<EEComplexUnit>(FXUN));
     case O::FxIsFoundation: return FXCX->IsFoundation();
     case O::FxCxIsSidePart: return FXCX->GetClass()->IsSidePart(FXCX);
@@ -1257,7 +1242,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxCxTileY: return FXCX->GetTileY();
     case O::FxUnitTile: return P64(FXUN->mTile);
     case O::FxDoppelgangerGet: return P64(gDoppelgangerManager.GetDoppelganger(static_cast<EETile*>(((EEUnit*)a[0])->mTile), (EEUnit*)a[0], (unsigned long)a[1]));
-    case O::FxDoppelgangerIsBuilt: return ((EEDoppelganger*)p)->IsBuilt();
     case O::FxHasDoppelganger: return gDoppelgangerManager.HasDoppelganger((EEMapTile*)p, (EEUnit*)a[0], gWorld.mCurrentPlayer);
     case O::FxUnitOpacity: ee_units_ck_body(EE_UNITS_CK_DO_TRANSLUCENT, (uint64_t)(uintptr_t)FXCX, (uint64_t)a[0], 0, 0);
         break;
@@ -1304,7 +1288,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxFindTexture: return ((FSPath*)ee_ge_texman_path(gTextureManager->mRust))->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
     case O::FxSurfaceLoadPng: ((GESurface*)p)->Load(*(FSFileSpec*)a[0], kImageFilePNG);
         break;
-    case O::FxFileSpecDelete: delete (FSFileSpec*)p;
+    case O::FxFileSpecDelete: FSDeleteFile((FSFileSpec*)p);
         break;
     case O::FxSurfaceLock: (long)ee_dx7sf_lock(((GESurface*)p)->mDX7);
         break;
@@ -1412,7 +1396,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwMediaLoad: return (int32_t)((EEGraphicObject*)p)->LoadMedia();
     case O::FwMediaUnload: ((EEGraphicObject*)p)->UnloadMedia();
         break;
-    case O::FwUnitDamaged: ((EEUnit*)p)->mUnitClass->UnitDamaged(((EEUnit*)p)->mComplexUnit, NULL, 0);
+    case O::FwUnitDamaged: ee_units_st_unit_damaged(EEUnitClass::H((((EEUnit*)p)->mUnitClass)), EEUnitClass::H((((EEUnit*)p)->mComplexUnit)));
         break;
     case O::FwMapEffectRegions: return P64(((EEMap*)p)->mEffectRegions);
     case O::FwViewport: return P64(&gViewport);
@@ -1429,7 +1413,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwMemoryNew: return P64(static_cast<FSFile*>(new FSMemoryFile));
     case O::FwMemoryRewind: static_cast<FSMemoryFile*>((FSFile*)p)->SetPosition(0, kFileOriginBegin, false);
         break;
-    case O::FwMemoryDelete: delete static_cast<FSMemoryFile*>((FSFile*)p);
+    case O::FwMemoryDelete: FSDeleteFile((FSFile*)p);
         break;
     case O::FwSaveMajor: return kSaveGameMajorVersion;
     case O::FwSaveMinor: return kSaveGameMinorVersion;
@@ -1460,9 +1444,6 @@ double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::MpViewYCenter: return gViewport.GetYCenter();
     case O::MpViewFrontClip: return gViewport.GetFrontClippingDistance();
     case O::MpViewRearClip: return gViewport.GetRearClippingDistance();
-    case O::TlHeight: return ((EETile*)p)->GetHeight();
-    case O::TlMapTileSize: return gMapTileSize;
-    case O::TlMeshZ: return ((EEMap*)p)->mTerrainMesh.GetZ((long)a[0], (long)a[1]);
     default: return EEPWorldOpF(inOp, p, a, f);
     }
 }

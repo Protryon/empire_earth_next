@@ -29,18 +29,8 @@ class EEGameState : public TSLockable, public EeGameStateFields {
 public:
     EEGameState();                          // 0x14013d (members, then Init)
     virtual ~EEGameState();                 // 0x1401da (Clear, then the members; ??_G 0x140ccf)
-    // 0x14aa24: deletes the old one (virtual dtor), then stores (EEPWorldHelper::Restore; provisional name)
-    void SetScenarioManager(EEScenarioManager* inManager);
-    // the loader unit's (Persistent/EEGameStateLoader.cpp 0x14a9ac..0x14aa24; provisional names)
-    // Centres the camera on the middle of the map, if there is one
-    // 0x14a9ac: mMapCenter = the map's (height + width) * 0.5 + 0.5 in x and y, z 0
-    void SetEffectManager(EEEffectManager* inManager);   // 0x14a9e8 (deletes the old one)
-    void SetMap(EEMap* inMap);              // 0x14aa06 (deletes the old one)
-    // empty (ret 8), ICF-folded at 0x163d6f; the loader 0x14a5ba calls it with the save's versions (provisional name)
-    // Does nothing after a game is loaded (no address: empty, ICF-folded into 0x163d6f; EEGameStateLoader::LoadGame
-    // 0x14a5ba calls it with the save's versions: `push hdr.mMinorVersion; mov ecx, [esi] (the EEGameState*); push
-    // hdr.mMajorVersion; call 0x163d6f`, a direct thiscall on the state; provisional name)
-    void FinishLoad(unsigned long inMajorVersion, unsigned long inMinorVersion) {  }
+    // (the loader's setters SetScenarioManager 0x14aa24, SetEffectManager 0x14a9e8, SetMap 0x14aa06 and the empty
+    // FinishLoad are gamecpp persist_save.rs's: player/tech round 10)
 
     EEGameOptions mGameOptions;             // +0x008
     // +0x414 mMapCenter: the record's (EeGameStateFields)

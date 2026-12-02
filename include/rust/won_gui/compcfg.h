@@ -172,6 +172,9 @@ enum class EeWonCcOp : int32_t {
   SelOriginal,
   /// `WONShellNew(a, b, d, e)`: a new shell of kind `a` (no reference).
   NewShell,
+  /// `CfgBodyCall(c, a, b, d, e)`: the config's body `a` (a container kind's or a media kind's own hook,
+  /// cfgbody.rs; the game's only: [`kind_body`])
+  Body,
 };
 
 /// What `ee_won_cc_call` answers; `o` is the Rust object named, the arguments `a`..`d` as each says.
@@ -338,6 +341,11 @@ enum class EeWonCcCall : int32_t {
   /// `ComponentConfigMissing(b, c bytes, the file a, the line d)`: the message "InitComponent error: name
   /// (file:line)" (the original's 512-byte snprintf) thrown as the original's ConfigObjectException
   Missing = 79,
+  /// config: `PostParse(a)`: the desired size set unless its kind is a media kind (the game's: [`kind_body`])
+  PostParse = 80,
+  /// config: `*(bool*)a` = `ComponentConfig::HandleInstruction(b, c, d bytes)`, the base's without the kind's own
+  /// (a container body's base call)
+  HandleInstructionBase = 81,
 };
 
 /// A config's members (`mConfigMap`, `mCurResourceConfig`, `mConfigParser`, `mStringParser`).
@@ -365,6 +373,24 @@ struct EeWonCfgAt {
   size_t layout_ref;
   size_t layout_instruction;
   size_t layout_params;
+  /// The media kinds' members (R6 WON round 52): `mCurLayoutId` (an int); `mImage` (a SmartPtr),
+  /// `mStretchImage`, `mStretchCenterImage` (borrowed handles), `mImageIsRawImage` (a bool); `mFont` (a SmartPtr),
+  /// `mDescriptor.mStyle`, `mDescriptor.mSize` (ints), `mNeedRecalcFont` (a bool); the percent layout's `refs`
+  /// (four pointers) and `params` (eight ints); `mColorScheme` (a SmartPtr)
+  size_t cur_layout_id;
+  size_t image;
+  size_t stretch;
+  size_t stretch_center;
+  size_t raw_is;
+  size_t font;
+  size_t desc_style;
+  size_t desc_size;
+  size_t need_recalc;
+  size_t refs;
+  size_t params;
+  size_t scheme;
+  /// The image filter's `mRawImage` (a SmartPtr; R6 WON round 52)
+  size_t raw_image;
 };
 
 /// `CallNamedFunction`'s arguments.
@@ -429,6 +455,15 @@ extern "C" {
 /// # Safety
 /// `at` points at the offsets.
 void ee_won_cfg_members_register(const EeWonCfgAt *at);
+
+/// `ComponentConfig::SetComponent(component)` in the game: the component the config reads its settings into (held,
+/// the previous one given back); a container kind's is its container too (the original's ScreenContainerConfig bound
+/// the component's base alone: no container).
+///
+/// # Safety
+/// `config` a live game config, `component` a live component or NULL.
+void ee_won_cfg_set_component(void *config,
+                              void *component);
 
 /// Appends bytes to the `Vec<u8>` at `v` (the host's way to hand back a name).
 ///

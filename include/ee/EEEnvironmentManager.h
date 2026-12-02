@@ -8,39 +8,34 @@
 
 #include "rust/game/records.h"
 #include "rust/sim/records.h"
-#include "lle/FSPersistent.h"
+#include "lle/LLEForward.h"
 #include "lle/GEColor.h"
-class EEEMStorm;
 template <class T> class U2DPoint;
 
-// The numbers (mState .. mIsEnabled) are the Rust record EeEnvironmentFields (ee_sim records.rs), the second base.
-class EEEnvironmentManager : public FSPersistent, public EeEnvironmentFields {
+// The numbers (mState .. mIsEnabled) and the storms (mStorms: a Rust vector of ee_game gamecpp weather.rs' storms, the
+// class EEEMStorm before game core round 25) are the Rust record EeEnvironmentFields (ee_sim records.rs).
+// No vtable since game core round 24 (FSPersistent's base went: EEPTPRestorable<EEEnvironmentManager> calls Load and Save
+// by type, gamecpp state.rs RepairPointers' body), so the record is at offset 0.
+class EEEnvironmentManager : public EeEnvironmentFields {
 public:
     EEEnvironmentManager();                 // 0x12ed4e (tag 0xc)
     // (ICF-folded into 0xe123d: an empty body)
     void FnE123D() {  }
     // Reads the storms, state, wind and timing from a saved game; returns the first read error
     // +0x04 0x12ef75
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    // Reconnects the loaded storms after a load, deleting the ones that fail to restore; returns 0
-    // +0x08 0x12f083
-    virtual long RepairPointers(unsigned long inFirst, unsigned long inSecond);
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
+    // (+0x08 0x12f083 RepairPointers: ee_gamecpp_env_repair, gamecpp state.rs' repair)
     // Writes the storms, state, wind and timing to a saved game; returns the first write error
     // +0x0c 0x12f0ff
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // Destroys the weather manager, releasing and deleting every storm
     // +0x10 (??_G 0x12ede0)
-    virtual ~EEEnvironmentManager();
-    // Creates a new default weather manager (the persistent-object factory)
-    // +0x14 0x12ef03
-    virtual FSPersistent* CreateDefault() const { return new EEEnvironmentManager; }
+    ~EEEnvironmentManager();
+    // (+0x14 0x12ef03 CreateDefault: EEPTPRestorable's own makes the manager)
 
-    std::vector<EEEMStorm*> mStorms;        // +0x08 (Load news EEEMStorm(0, this) per element)
     // +0x18 mC18, +0x24 mC24 (the storm colours): the record's (EeEnvironmentFields)
     // (DeleteStorms, UpdateStorms, UpdateWind: ee_game gamecpp weather.rs)
-    // inline (out-of-line COMDAT 0x15439f at the end of EEPhysics.cpp, its first user UpdateWeather passes mLD0; unsigned: ja)
-    // Provisional name
-    void Tick(unsigned long inTime);
+    // (Tick, the inline COMDAT 0x15439f its one user UpdateWeather calls: Rust's, ee_game physics.rs)
 };
 
 #endif

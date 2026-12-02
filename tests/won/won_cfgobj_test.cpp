@@ -20,6 +20,7 @@
 #include "ee/wonapi/WONConfigObject.h"
 #include "ee/wonapi/WONLobbyPersistence.h"
 #include "platform/PlatFile.h"
+#include "won_parser_box.h" // a stack ConfigParser (the game's is a view)
 
 using namespace WONAPI;
 
@@ -146,7 +147,7 @@ static void RunSnippet(int inIndex, const char* inText, bool inIgnorePath)
     fprintf(stderr, "snippet %d\n", inIndex);
     fflush(stderr);
     TestGroup aRoot;
-    ConfigParser aParser;
+    WON_STACK_PARSER(aParser);
     aParser.SetIgnorePathOnIncludeFile(inIgnorePath);
     bool r = false;
     std::string aThrown;
@@ -191,7 +192,7 @@ int main(int argc, char** argv)
         do {
             std::string aPath = std::string(argv[2]) + "\\" + aData.cFileName;
             ConfigObject aRoot;
-            ConfigParser aParser;
+            WON_STACK_PARSER(aParser);
             bool r = aRoot.ParseTopLevel(aParser, aPath.c_str());
             std::string aValues;
             aRoot.GetAllKeyValues(aValues);

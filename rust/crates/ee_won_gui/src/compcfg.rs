@@ -34,15 +34,16 @@ use ee_won_net::ffi_parse::{
 };
 use ee_won_net::strcase::compare_no_case;
 
+use crate::cfgbody::EeWonCfgBody;
 use crate::cfgkind::{self, EeWonCfgKind};
 use crate::guicfg::{self, ExprSource};
 use crate::guiconf::*;
 use crate::guistring;
 
 #[cfg(windows)]
-type WChar = u16;
+pub(crate) type WChar = u16;
 #[cfg(not(windows))]
-type WChar = u32;
+pub(crate) type WChar = u32;
 pub(crate) const WCHAR_SIZE: u32 = std::mem::size_of::<WChar>() as u32;
 
 /// The host's ops, each one C++ statement (R6 WON round 34: the compound cases' decisions are the Rust's). `c` is a
@@ -202,6 +203,9 @@ pub enum EeWonCcOp {
     SelOriginal,
     /// `WONShellNew(a, b, d, e)`: a new shell of kind `a` (no reference).
     NewShell,
+    /// `CfgBodyCall(c, a, b, d, e)`: the config's body `a` (a container kind's or a media kind's own hook,
+    /// cfgbody.rs; the game's only: [`kind_body`])
+    Body,
 }
 
 /// What a `Ref` op counts.
@@ -293,6 +297,24 @@ pub struct EeWonCfgAt {
     pub layout_ref: usize,
     pub layout_instruction: usize,
     pub layout_params: usize,
+    /// The media kinds' members (R6 WON round 52): `mCurLayoutId` (an int); `mImage` (a SmartPtr),
+    /// `mStretchImage`, `mStretchCenterImage` (borrowed handles), `mImageIsRawImage` (a bool); `mFont` (a SmartPtr),
+    /// `mDescriptor.mStyle`, `mDescriptor.mSize` (ints), `mNeedRecalcFont` (a bool); the percent layout's `refs`
+    /// (four pointers) and `params` (eight ints); `mColorScheme` (a SmartPtr)
+    pub cur_layout_id: usize,
+    pub image: usize,
+    pub stretch: usize,
+    pub stretch_center: usize,
+    pub raw_is: usize,
+    pub font: usize,
+    pub desc_style: usize,
+    pub desc_size: usize,
+    pub need_recalc: usize,
+    pub refs: usize,
+    pub params: usize,
+    pub scheme: usize,
+    /// The image filter's `mRawImage` (a SmartPtr; R6 WON round 52)
+    pub raw_image: usize,
 }
 
 static CFG_AT: std::sync::Mutex<Option<EeWonCfgAt>> = std::sync::Mutex::new(None);
@@ -314,6 +336,32 @@ pub(crate) fn cfg_at() -> Option<EeWonCfgAt> {
     *CFG_AT.lock().ok()?
 }
 
+/// `ComponentConfig::SetComponent(component)` in the game: the component the config reads its settings into (held,
+/// the previous one given back); a container kind's is its container too (the original's ScreenContainerConfig bound
+/// the component's base alone: no container).
+///
+/// # Safety
+/// `config` a live game config, `component` a live component or NULL.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_cfg_set_component(config: *mut c_void, component: *mut c_void) {
+    let Some(at) = cfg_at() else { return };
+    let (c, p) = (config as usize, component as isize);
+    if p != 0 {
+        crate::gamewin::rf(p, true);
+    }
+    // SAFETY: the config's `mComponent` (a SmartPtr: one pointer) and `mKind` at their registered offsets
+    let old = unsafe { std::ptr::replace((c + at.component) as *mut isize, p) };
+    if old != 0 {
+        crate::gamewin::rf(old, false);
+    }
+    // SAFETY: as above
+    let k = unsafe { *((c + at.kind) as *const EeWonCfgKind) };
+    if cfgkind::is_a(k, EeWonCfgKind::Container) && k != EeWonCfgKind::ScreenContainer {
+        // SAFETY: its `mContainer` (borrowed)
+        unsafe { *((c + at.container) as *mut isize) = p };
+    }
+}
+
 /// A host and the frame of the C++ call being answered.
 #[derive(Clone, Copy)]
 pub struct Cx {
@@ -324,7 +372,7 @@ pub struct Cx {
 impl Cx {
     fn op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> R<isize> {
         // the host's one-statement cases on the game's objects (R6 WON GUI round 48)
-        if let Some(r) = crate::cfggame::cc_op(op, c, a, b, || self.call(EeWonCcOp::CompOf, c, 0, 0, 0, 0)) {
+        if let Some(r) = crate::cfggame::cc_op(op, c, a, b, d, e, || self.call(EeWonCcOp::CompOf, c, 0, 0, 0, 0)) {
             return Ok(r);
         }
         let mut ok = true;
@@ -2166,6 +2214,48 @@ pub enum EeWonCcCall {
     /// `ComponentConfigMissing(b, c bytes, the file a, the line d)`: the message "InitComponent error: name
     /// (file:line)" (the original's 512-byte snprintf) thrown as the original's ConfigObjectException
     Missing = 79,
+    /// config: `PostParse(a)`: the desired size set unless its kind is a media kind (the game's: [`kind_body`])
+    PostParse = 80,
+    /// config: `*(bool*)a` = `ComponentConfig::HandleInstruction(b, c, d bytes)`, the base's without the kind's own
+    /// (a container body's base call)
+    HandleInstructionBase = 81,
+}
+
+/// Where a config kind runs its own hook in the game (the original's container and media config classes'
+/// overrides, R6 WON GUI round 50's kinds of ComponentConfig; WindowManager.cpp's CfgKindHook until round 51).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hook {
+    PreParse,
+    PostParse,
+    Named,
+    Instruction,
+}
+
+/// The body config `c`'s kind runs for `hook` in the game (PostParse: any, no body; its media kinds set no desired
+/// size), None for the base's statements (and in the drivers' worlds, whose stand-ins are classes).
+fn kind_body(cx: &Cx, c: &EeWonCompCfg, hook: Hook) -> Option<EeWonCfgBody> {
+    use EeWonCfgKind as K;
+    if !crate::compobj::is_real_game() {
+        return None;
+    }
+    let k = c.kind(cx);
+    let image = cfgkind::is_a(k, K::Image);
+    match hook {
+        // the percent layout's and the scheme's own
+        Hook::PreParse if k == K::PercentLayout => Some(EeWonCfgBody::PercentPreParse),
+        Hook::PreParse if k == K::ColorScheme => Some(EeWonCfgBody::SchemePreParse),
+        // the media kinds: no desired size (0x3099f0, 0x7099f0, 0x787ff0)
+        // (a placeholder: PostParse runs no body)
+        Hook::PostParse if image || matches!(k, K::Font | K::PercentLayout | K::ColorScheme) => {
+            Some(EeWonCfgBody::FitText)
+        }
+        // the font's SIZE or HEIGHT (0x38a580), the images' WIDTH or HEIGHT (0x38b370)
+        Hook::Named if k == K::Font => Some(EeWonCfgBody::FontNamed),
+        Hook::Named if image => Some(EeWonCfgBody::ImageNamed),
+        // a container's PERCENTLAYOUT and COLORSCHEME groups, else the base's
+        Hook::Instruction if cfgkind::is_a(k, K::Container) => Some(EeWonCfgBody::ContainerInstruction),
+        _ => None,
+    }
 }
 
 /// A key and the value parser of an instruction.
@@ -2208,6 +2298,16 @@ pub extern "C" fn ee_won_cc_record_size(
         3 => size_of::<EeWonCcKey>(),
         4 => size_of::<EeWonCcText>(),
         _ => size_of::<EeWonCcPtrOut>(),
+    }
+}
+
+/// The C++ config (`ConfigObject*`) a config's Rust object belongs to.
+pub(crate) fn this_of(o: *const EeWonCompCfg) -> isize {
+    // SAFETY: a live config's Rust object (or none)
+    if o.is_null() {
+        0
+    } else {
+        unsafe { (*o).this_ as isize }
     }
 }
 
@@ -2492,6 +2592,22 @@ unsafe fn dispatch(cx: &Cx, o: *mut c_void, call: EeWonCcCall, a: isize, b: isiz
         // SAFETY: the EeWonCcKey at `c`
         unsafe { key_at(c) }
     };
+    // a config kind's own hook (its body's answer; PostParse: none)
+    let hook = match call {
+        C::PreParse => Some(Hook::PreParse),
+        C::PostParse => Some(Hook::PostParse),
+        C::GetNamedValue => Some(Hook::Named),
+        C::HandleInstruction => Some(Hook::Instruction),
+        _ => None,
+    };
+    if let Some(body) = hook.and_then(|h| kind_body(cx, cfg(), h)) {
+        if !matches!(call, C::PostParse) {
+            let r = cx.op(EeWonCcOp::Body, o_this(cfg()), body as isize, b, c, d)?;
+            // SAFETY: the call's out bool
+            unsafe { put(a, r != 0) };
+        }
+        return Ok(());
+    }
     // SAFETY (every `put`): the out pointers of the call
     unsafe {
         match call {
@@ -2580,7 +2696,8 @@ unsafe fn dispatch(cx: &Cx, o: *mut c_void, call: EeWonCcCall, a: isize, b: isiz
                 put(a, r);
             }
             C::SetDesiredSize => cfg().set_desired_size(cx),
-            C::HandleInstruction => put(a, cfg().handle_instruction(cx, b, bytes(c, d))?),
+            C::PostParse => cfg().set_desired_size(cx),
+            C::HandleInstruction | C::HandleInstructionBase => put(a, cfg().handle_instruction(cx, b, bytes(c, d))?),
             C::GetComponentConfig => put(a, cfg().component_config(cx, &text_units(b), c != 0)?),
             C::ChildComponent => put(a, cfg().child_component(cx, txt())),
             C::ReadComponentConfig => put(a, cfg().read_component_config(cx)?),

@@ -7,7 +7,8 @@
 
 use std::ffi::c_void;
 
-use super::{h, hp, pa, O, P};
+use super::persist_parts::pch;
+use super::{h, pa, O, P};
 
 /// The chunk's constructor (`fresh` only: a new contagion manager), destructor (`clear` only: the calamity list and
 /// the contagion manager deleted) and Reset (both).
@@ -28,17 +29,17 @@ pub extern "C" fn ee_gamecpp_pch_reset(helper: *mut c_void, clear: bool, fresh: 
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_pch_assign(helper: *mut c_void, other: *const c_void) -> *mut c_void {
     let (c, o) = (helper as P, other as P);
-    if hp(O::PchCalamities, c, &[]) != hp(O::PchCalamities, o, &[]) {
+    if pch(c).calamities != pch(o).calamities {
         h(O::PchClearCalamities, c, &[]);
         h(O::PchNewCalamities, c, &[]);
-        if hp(O::PchCalamities, o, &[]) != 0 {
+        if pch(o).calamities != 0 {
             h(O::PchCopyCalamities, c, &[pa(o)]);
         }
     }
-    if hp(O::PchContagion, c, &[]) != hp(O::PchContagion, o, &[]) {
+    if pch(c).contagion != pch(o).contagion {
         h(O::PchClearContagion, c, &[]);
         h(O::PchNewContagion, c, &[]);
-        if hp(O::PchContagion, o, &[]) != 0 {
+        if pch(o).contagion != 0 {
             h(O::PchCopyContagion, c, &[pa(o)]);
         }
     }

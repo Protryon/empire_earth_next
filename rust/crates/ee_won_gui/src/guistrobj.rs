@@ -601,6 +601,19 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one compmade.rs made
         return unsafe { crate::compmade::free_text_item(p as *mut c_void) };
     }
+    // a menu item, component item or lobby row (R6 WON round 52)
+    // SAFETY: as above
+    let k = unsafe { (*p).kind };
+    if crate::compmade::is_list_item_kind(k) {
+        // SAFETY: one compmade.rs made, of that kind
+        return unsafe { crate::compmade::free_list_item(p as *mut c_void, k) };
+    }
+    // a lobby adapter row (R6 WON round 52)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::compmade::EE_WON_RC_ADAPTER_ROW {
+        // SAFETY: one compmade.rs made
+        return unsafe { crate::compmade::free_adapter_row(p as *mut c_void) };
+    }
     // a text segment (R6 WON GUI round 49)
     // SAFETY: as above
     if unsafe { (*p).kind } == crate::compmade::EE_WON_RC_SEGMENT {
@@ -618,6 +631,30 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
     if unsafe { (*p).kind } == crate::cursorobj::EE_WON_RC_CURSOR {
         // SAFETY: one cursorobj.rs made
         return unsafe { crate::cursorobj::free_made(p as *mut c_void) };
+    }
+    // an image handle (R6 WON round 52)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::imgobj::EE_WON_RC_IMAGE {
+        // SAFETY: one imgobj.rs made
+        return unsafe { crate::imgobj::free_handle(p as *mut c_void) };
+    }
+    // a window (R6 WON round 52)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::gamewin::EE_WON_RC_WINDOW {
+        // SAFETY: one gamewin.rs made
+        return unsafe { crate::gamewin::free_window(p as *mut c_void) };
+    }
+    // a colour scheme (R6 WON round 52)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::gfxrun::EE_WON_RC_SCHEME {
+        // SAFETY: one gfxrun.rs made
+        return unsafe { crate::gfxrun::free_scheme(p as *mut c_void) };
+    }
+    // a font (R6 WON round 52)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::platfont::EE_WON_RC_FONT {
+        // SAFETY: one platfont.rs made
+        return unsafe { crate::platfont::free_font(p as *mut c_void) };
     }
     // a display context (R6 WON GUI round 49)
     // SAFETY: as above
@@ -643,12 +680,13 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one compobj.rs made
         return unsafe { crate::compobj::free_comp_event(p as *mut c_void) };
     }
-    // a network completion (ee_won_net opobj.rs, R6 WON lobby and network round 44; every kind is numbered once in
-    // ee_won_net rckind.rs)
+    // a network kind (a completion, ee_won_net opobj.rs, R6 WON lobby and network round 44; an HTTP reference,
+    // rustref.rs, round 46; every kind is numbered once in ee_won_net rckind.rs)
     // SAFETY: as above
-    if unsafe { (*p).kind } == ee_won_net::opobj::EE_WON_RC_COMPLETION {
-        // SAFETY: one opobj.rs made
-        return unsafe { ee_won_net::opobj::ee_won_completion_free_rc(p as *mut c_void) };
+    let kind = unsafe { (*p).kind };
+    if ee_won_net::rckind::EeWonRcKind::is_net(kind) {
+        // SAFETY: one of ee_won_net's makers made it (a completion, an HTTP reference)
+        return unsafe { ee_won_net::rckind::free_net(p as *mut c_void, kind) };
     }
     // SAFETY: the contract: made by Box
     let mut b = unsafe { Box::from_raw(p) };

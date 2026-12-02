@@ -52,9 +52,6 @@ enum class EeWonDlgField : uint32_t {
   DefaultButton,
 };
 
-/// The Rust Dialog.
-struct EeWonDialog;
-
 extern "C" {
 
 /// A new Rust Dialog for the C++ `component` over its container's Rust object `ct`, its calls out through `host`.

@@ -86,10 +86,8 @@ struct EETileDistanceLess {
     }
     bool operator()(const EETileCoordinate& inFirst, const EETileCoordinate& inSecond) const
         { return this->DistanceSquared(inFirst) < this->DistanceSquared(inSecond); }
-    // 0xc995c (an inline COMDAT among EEMessage.cpp's sort COMDATs, after its first user _Insertion_sort_1 0xc98ab):
-    // units with +0x34c set first, then +0x344, then the nearer; it builds the second unit's tile through the
-    // 2-reference ctor 0xaa817. Body not written (provisional name)
-    bool operator()(EEComplexUnit* inFirst, EEComplexUnit* inSecond) const;
+    // (0xc995c, the farms' order: units with +0x34c set first, then +0x344, then the nearer: gamecpp msg_objs.rs
+    // ee_gamecpp_farm_order, sorted by EEGroup.cpp's host)
 
     EETileCoordinate mCenter;
 };

@@ -4,15 +4,14 @@
 //! ([`ee_world_record_bases_check`]), so a view may read a record at its head's offset instead of a layout entry.
 
 use ee_base::record_head::{
-    self, EeRecordBase, FSPersistentHead, NESynchronousCommunicationsHead, RecordBase, TSLockableHead,
-    UReferenceCounterHead, VTablePointer,
+    self, EeRecordBase, NESynchronousCommunicationsHead, RecordBase, TSLockableHead, UReferenceCounterHead,
 };
 
 use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::cp::fields::EeCpFields;
 use crate::cp::objects::EeCpObjects;
 use crate::records::{EeClientFields, EeEnvironmentFields, EeGameStateFields, EeServerFields};
-use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks};
+use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks, EeCalamityTail};
 use ee_data::tables::EeDataTerrainFields;
 
 use crate::tech::area_effect::{
@@ -24,7 +23,7 @@ use crate::units::player_events::EeUnitsPlayerEventList;
 use crate::units::player_kind::EeUnitsPlayerKind;
 use crate::units::player_objects::{EePlayerUnitBuckets, EeUnitsPlayerNames, EeUnitsPlayerObjects};
 use crate::units::player_stats::EeUnitsPlayerStatistics;
-use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
+use crate::world::map_fields::{EeMapObjects, EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
@@ -120,8 +119,8 @@ impl Default for PlayerHead {
 pub const PLAYER_SIZE: usize = std::mem::size_of::<PlayerHead>();
 
 ee_base::record_head! {
-    /// `EEComputerPlayer : EEPlayer, EeCpFields, EeCpObjects` (player/tech round 8: its records' offsets are
-    /// constants, no layout entry).
+    /// A computer player: an `EEPlayer`, then `EeCpFields` and `EeCpObjects` (player/tech round 8: its records'
+    /// offsets are constants, no layout entry; round 11: no C++ class, cp player_game.rs `ee_cp_pl_alloc` makes it).
     pub struct ComputerPlayerHead for "EEComputerPlayer" {
         head { player: PlayerHead }
         records { fields: EeCpFields, objects: EeCpObjects }
@@ -134,11 +133,10 @@ pub const CP_FIELDS: usize = std::mem::offset_of!(ComputerPlayerHead, fields);
 pub const CP_OBJECTS: usize = std::mem::offset_of!(ComputerPlayerHead, objects);
 
 ee_base::record_head! {
-    /// `EEMap : FSPersistent, EeUnitsRtsMapFields, EeUnitsMapFields` (the original's RTSMap folded in). The views read
-    /// a map's records at these offsets (`MapView`).
+    /// `EEMap : EeUnitsRtsMapFields, EeUnitsMapFields, EeMapObjects` (the original's RTSMap folded in; no vtable since
+    /// FSPersistent left it). The views read a map's records at these offsets (`MapView`).
     pub struct MapHead for "EEMap" {
-        head { persistent: FSPersistentHead }
-        records { rts: EeUnitsRtsMapFields, fields: EeUnitsMapFields }
+        records { rts: EeUnitsRtsMapFields, fields: EeUnitsMapFields, objects: EeMapObjects }
     }
 }
 
@@ -157,16 +155,16 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EECalamity : EeCalamityFields, EeCalamityLinks` (no vtable since units round 19).
+    /// `EECalamity : EeCalamityFields, EeCalamityLinks, EeCalamityTail` (no vtable since units round 19; the whole
+    /// object since game core round 25: the Rust allocates it as this head).
     pub struct CalamityHead for "EECalamity" {
-        records { fields: EeCalamityFields, links: EeCalamityLinks }
+        records { fields: EeCalamityFields, links: EeCalamityLinks, tail: EeCalamityTail }
     }
 }
 
 ee_base::record_head! {
-    /// `EEEnvironmentManager : FSPersistent, EeEnvironmentFields`.
+    /// `EEEnvironmentManager : EeEnvironmentFields` (no vtable since game core round 24).
     pub struct EnvironmentManagerHead for "EEEnvironmentManager" {
-        head { persistent: FSPersistentHead }
         records { fields: EeEnvironmentFields }
     }
 }
@@ -194,9 +192,8 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EETerrainTable : EeDataTerrainFields, EeDataMediaUse` (virtual: a vtable first).
+    /// `EETerrainTable : EeDataTerrainFields, EeDataMediaUse` (no vtable since game core round 25).
     pub struct TerrainTableHead for "EETerrainTable" {
-        head { vptr: VTablePointer }
         records { fields: EeDataTerrainFields }
     }
 }
@@ -240,7 +237,6 @@ pub const HEADS: &[&[RecordBase]] = &[
     UnitClassUpgradeHead::BASES,
     PlayerHead::BASES,
     &[RecordBase { class: "EEPlayer", record: "(size)", offset: PLAYER_SIZE }],
-    ComputerPlayerHead::BASES,
     MapHead::BASES,
     TechNodeHead::BASES,
     TechTreeHead::BASES,

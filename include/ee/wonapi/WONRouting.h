@@ -330,38 +330,10 @@ private:
 
 
 
-// a completion calling a member of T (RTTI LobbyCompletion<T> > LobbyCompletionBase > CompletionBase<AsyncOpPtr>;
-// vtables 0x84c49c / 0x84c4ac; provisional member names). The templates LobbyCompletion<T> and LogicCompletion<T>
-// have no game user since R6 WON round 39 (PingLogic's two are the logic shell's: ShellCompletion); their
-// LogicCompletionBase (RTTI 4558cc, the tracker flag +0x08) is ShellCompletion's since round 40
-class LobbyCompletionBase : public CompletionBase<AsyncOpPtr> {
-public:
-    LobbyCompletionBase() throw() {}
-    virtual void Complete(AsyncOpPtr theParam);     // +0x04 0x357d70 (calls +0x08)
-    virtual void Run(AsyncOp* inOp) {}      // +0x08
-};
-
-// A Rust object a C++ reference holds (R6 WON round 34): HTTPConnection (RTTI 44d3a4 > RefCount; ctor 2d2c80, dtor
-// 2d2d50: a host's keep-alive connection, its socket, queues, running ops, pipelining and retry) and HTTPSession (0x2c
-// bytes; ctor 2d27b0, dtor 2d2870: the connections by host) are wholly ee_won's (httpengine.rs EeWonHttpConn and
-// EeWonHttpSession, their calls httpcpp.rs, made and freed by rustref.rs). This is the RefCount the ops' completions
-// and the session hold, of one kind (EeWonCoreObject::HttpConn or HttpSession), with the lock the Rust takes; the
-// library's core table finds both (AsyncOp.cpp CoreObjectOf).
-class WonRustRef : public RefCount {
-public:
-    explicit WonRustRef(EeWonCoreObject inKind)
-        : mKind(inKind), mImpl(ee_won_rustref_new(inKind, static_cast<RefCount*>(this), this->mDataCrit.mCrit, WonCore())) {}
-    virtual ~WonRustRef() { ee_won_rustref_free(this->mKind, this->mImpl); }
-    // the kind's Rust object, or the lock (NULL for another kind)
-    void* Get(EeWonCoreObject inKind) const
-    { return inKind == this->mKind ? this->mImpl : inKind == EeWonCoreObject::Lock ? static_cast<void*>(this->mDataCrit.mCrit) : NULL; }
-private:
-    CriticalSection mDataCrit; // before the Rust object, which may lock it
-    EeWonCoreObject mKind;
-    void* mImpl; // owned
-};
-typedef WonRustRef HTTPSession; // of the kind EeWonCoreObject::HttpSession (HttpSessionNew)
-
+// a Rust-made completion (the lobby's: ee_won_lobby logicshell.rs lobby_completion, run on the window thread; the C++
+// LobbyCompletionBase, LobbyCompletion<T> and their window event went in R6 WON round 52) as the setters take it
+inline CompletionBase<AsyncOpPtr>* WONLobbyCompletion(void* inCompletion)
+{ return static_cast<CompletionBase<AsyncOpPtr>*>(static_cast<RefCount*>(inCompletion)); }
 
 class RoutingConnection;
 
@@ -419,50 +391,21 @@ protected:
 // UDPManagerSendRecvOp(ee_won_userstatus_body(), addr, manager); its map (AddWONUserId: ee_won_userstatus_add)
 #define EE_WON_USER_STATUS_RUST 1 // the map is a Rust object (won_userstatus_test sets it so)
 
-// the WON server list the account ops use (??_G 0xceaec, dtor 0xceb08; sizeof 0x3c): a shim over ee_won's
-// (servctx.rs: the addresses, their order, the one-time shuffle and the lock) converting IPAddr values
-class ServerContext : public RefCount {
-public:
-    EeWonServerList* GetListObject() const { return this->mList; }
-    ServerContext() : mList(ee_won_ctx_new_for(static_cast<RefCount*>(this))) {}
-    virtual ~ServerContext() { ee_won_ctx_free(this->mList); }
-    // a valid address not yet in the list appended; whether it was
-    bool AddAddress(const IPAddr& inAddress) { return ee_won_ctx_ip(this->mList, 0, inAddress.GetValue()); } //2ac4b0
-    void Clear() { ee_won_ctx_clear(this->mList); } //2ac390: the one-time shuffle re-enabled
-    // the directory's services' addresses (only those of the name when one is given)
-    bool AddAddressesFromDir(const DirList& inDir, const wchar_t* inNameFilter=NULL) //2acab0/332
-    { return ee_won_ctx_add_from_dir(this->mList, inDir.get(), inNameFilter, WideLength(inNameFilter), sizeof(wchar_t)); }
-    void RemoveAllAddresses() { this->Clear(); } //2acc00
-    unsigned long GetNumAddresses() { return (unsigned long)ee_won_ctx_len(this->mList); }
-    #include EE_WON_DRV(Routing_ServerContext) // the drivers' members
+// the WON server list the account ops use (??_G 0xceaec, dtor 0xceb08; sizeof 0x3c): ee_won's (servctx.rs: the
+// addresses, their order, the one-time shuffle and the lock) behind a Rust-made RefCount since R6 WON lobby and
+// network round 46 (the C++ class is gone); its calls are ee_won_ctx_* on CtxList(context)
+inline ServerContext* ServerContextNew() { return static_cast<RefCount*>(ee_won_ctx_make()); }
+inline EeWonServerList* CtxList(ServerContext* inContext) { return ee_won_ctx_of(inContext); }
 
-private:
-    static size_t WideLength(const wchar_t* inText) { return inText != NULL ? wcslen(inText) : 0; }
-    EeWonServerList* mList;
-};
-
-// AsyncOpWithTracker's op tracker: a Rust object since round 13 (rust/crates/ee_won_net/src/opobj.rs EeWonOpTracker: the
-// ops tracked by id, a reference each, in id order, the latest first among equal ids; an op tracked once; its lock).
-// The original's two multimaps (AsyncOpTrackerMaps, AsyncOpTrackerEntry) are gone.
-class AsyncOpTracker {
-public:
-    AsyncOpTracker() : mTracker(ee_won_op_tracker_new(AsyncOpHooks())) {}
-    ~AsyncOpTracker() { ee_won_op_tracker_free(this->mTracker); }
-    int GetNumTrack() { return static_cast<int>(ee_won_op_tracker_len(this->mTracker)); }
-    bool IsEmpty() { return this->GetNumTrack()==0; }
-    // the op tracked at inIndex in id order (NULL past the end)
-    AsyncOp* GetTrackedOp(int inIndex)
-    { return static_cast<AsyncOp*>(ee_won_op_tracker_at(this->mTracker,static_cast<size_t>(inIndex))); }
-    // tracks an op under the id (refused when tracked already); returns the op (original 29fc80)
-    AsyncOp* AddOp(AsyncOp* inOp, unsigned long inId)
-    { return static_cast<AsyncOp*>(ee_won_op_tracker_add(this->mTracker,inOp,static_cast<uint32_t>(inId))); }
-    bool RemoveOp(AsyncOp* inOp) { return ee_won_op_tracker_remove(this->mTracker,inOp); } // original29fe50
-    void KillAll() { ee_won_op_tracker_kill_all(this->mTracker); } // each op killed, with completion (29ffa0)
-    EeWonOpTracker* GetTrackerObject() const { return this->mTracker; }
-private:
-    AsyncOpTracker(const AsyncOpTracker&);
-    AsyncOpTracker& operator=(const AsyncOpTracker&);
-    EeWonOpTracker* mTracker;               // owned
+// an op tracker (AsyncOpWithTracker's, a logic's): the Rust object opobj.rs EeWonOpTracker (the ops tracked by id, a
+// reference each, in id order; an op tracked once; its lock) owned by its holder; its calls are ee_won_op_tracker_*
+// (the forwarding class AsyncOpTracker went in R6 WON round 52; the drivers' copy is won_tracker_orig.h's)
+struct WonOpTracker {
+    WonOpTracker() : p(ee_won_op_tracker_new(AsyncOpHooks())) {}
+    ~WonOpTracker() { ee_won_op_tracker_free(this->p); }
+    WonOpTracker(const WonOpTracker&) = delete;
+    WonOpTracker& operator=(const WonOpTracker&) = delete;
+    EeWonOpTracker* p; // owned
 };
 
 }
@@ -485,10 +428,10 @@ public:
     // (its status and the like, ServerOp's members, the tracker, its completions, references: hostbase.rs) are the
     // Rust op's
     explicit RustServerOp(EeWonHostOp* inRustOp) : mRustOp(inRustOp)
-    { ee_won_hostop_bind_native(inRustOp, NULL, this, static_cast<AsyncOp*>(this), this->GetOpObject(), this->mTracker.GetTrackerObject()); }
+    { ee_won_hostop_bind_native(inRustOp, NULL, this, static_cast<AsyncOp*>(this), this->GetOpObject(), this->mTracker.p); }
     // and the init's members (hostbase.rs)
     RustServerOp(EeWonHostOp* inRustOp, EeWonHostInit inInit, RefCount* inObj, RefCount* inObj2 = NULL, int inNum = 0) : mRustOp(inRustOp)
-    { ee_won_hostop_bind_init(inRustOp, static_cast<AsyncOp*>(this), this->GetOpObject(), this->mTracker.GetTrackerObject(), inInit, inObj, inObj2, inNum); }
+    { ee_won_hostop_bind_init(inRustOp, static_cast<AsyncOp*>(this), this->GetOpObject(), this->mTracker.p, inInit, inObj, inObj2, inNum); }
     // GetCertOp(auth) (2e3c30; certhost.rs), PeerAuthOp(addr, auth, type, socket) (2e6a10) and
     // PeerAuthServerOp(auth, socket) (2e8950; peerop.rs): their C++ classes went in round 36. A server op's
     // ClientPermits(community) is GetNum(EE_WON_PEEROP_CLIENT_PERMITS, community), a certificate op's
@@ -545,7 +488,7 @@ public:
     { return static_cast<BlockingSocket*>(reinterpret_cast<RefCount*>((intptr_t)ee_won_hostop_base_get(this->mRustOp, EE_WON_HOSTBASE_SOCKET))); }
     void SetSocket(BlockingSocket* inSocket) { ee_won_hostop_base(this->mRustOp, EE_WON_HOSTBASE_SOCKET, 0, static_cast<RefCount*>(inSocket)); }
     void SetLengthFieldSize(unsigned char inSize) { ee_won_hostop_base(this->mRustOp, EE_WON_HOSTBASE_LFS, inSize, NULL); }
-    AsyncOpTracker mTracker; // its sub-ops (the original's AsyncOpWithTracker, 44..78)
+    WonOpTracker mTracker; // its sub-ops (the original's AsyncOpWithTracker, 44..78)
 protected:
     virtual ~RustServerOp() { ee_won_hostop_free(this->mRustOp); } // its objects released, its file closed
 private:
@@ -555,12 +498,13 @@ typedef SmartPtr<RustServerOp> RustServerOpPtr;
 inline void* AuthContext::NewCertOp(void* inContext) // the certificate op the auth flow makes (authcpp.rs)
 { return static_cast<RefCount*>(static_cast<AsyncOp*>(RustServerOp::NewGetCert(static_cast<AuthContext*>(static_cast<RefCount*>(inContext))))); }
 inline void AuthContext::Init()
-{ this->mCore = ee_won_authctx_new_default(static_cast<RefCount*>(this), WonCore(), NewCertOp, static_cast<RefCount*>(new ServerContext)); }
-// HTTPSession's calls (2d27b0, 2d28f0: an HTTP get op on its host's connection, made at the first use; 2d2bc0: every
-// connection's requests killed); a connection's are the Rust's own (httpcpp.rs)
-inline HTTPSession* HttpSessionNew() { return new WonRustRef(EeWonCoreObject::HttpSession); }
-inline EeWonHttpSession* HttpSessionOf(HTTPSession* inSession)
-{ return static_cast<EeWonHttpSession*>(inSession->Get(EeWonCoreObject::HttpSession)); }
+{ this->mCore = ee_won_authctx_new_default(static_cast<RefCount*>(this), WonCore(), NewCertOp, static_cast<RefCount*>(ServerContextNew())); }
+// HTTPConnection (RTTI 44d3a4; ctor 2d2c80, dtor 2d2d50) and HTTPSession (ctor 2d27b0, dtor 2d2870) are wholly
+// ee_won's (httpengine.rs, their calls httpcpp.rs) behind a Rust-made RefCount (rustref.rs, R6 WON lobby and network
+// round 46: the C++ WonRustRef is gone); a session's calls (2d28f0: an HTTP get op on its host's connection, made at
+// the first use; 2d2bc0: every connection's requests killed) are the Rust's
+inline RefCount* HttpSessionNew()
+{ return static_cast<RefCount*>(ee_won_rustref_make(EeWonCoreObject::HttpSession, WonCore())); }
 
 // The WON SDK's other classes have no C++ left (ee_won_net): AuthSession (hostauth.rs), the directory parsers and ops
 // (dir.rs, dirlist.rs, reqdir.rs), PeerAuthOp and PeerAuthServerOp (peerop.rs), HTTPCache (httpcache.rs), HTTPGetOp
@@ -689,7 +633,6 @@ inline void* CoreSocketDuplicate(void* inSocket)
 {
     return static_cast<RefCount*>(static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket))->Duplicate());
 }
-inline void* CoreNewHttpConn() { return static_cast<RefCount*>(new WonRustRef(EeWonCoreObject::HttpConn)); }
 // the routing classes' (ee_won routecpp.rs): a new op on a connection
 inline RoutingConnection* RouteConn(void* inConn)
 { return static_cast<RoutingConnection*>(static_cast<AsyncSocket*>(static_cast<RefCount*>(inConn))); }
@@ -705,7 +648,8 @@ inline const EeWonCoreHooks* Core()
                                         EE_WON_DRV_FN(reinterpret_cast<void*>(&UDPManagerSendRecvOp::StaticCheckResponse)),
                                         CoreBindLocal,CoreBytesOf,EE_WON_VIRT(socketop_continue),EE_WON_VIRT(socketop_start),
                                         ee_won_cpp_socket_thread_add,CoreBytesAdopt,NULL /* the transform: cppcore.rs n_transform */,
-                                        CoreSocketDuplicate,EE_WON_VIRT(socket_hook),CoreNewRouteOp,EE_WON_VIRT(route),CoreNewHttpConn};
+                                        CoreSocketDuplicate,EE_WON_VIRT(socket_hook),CoreNewRouteOp,EE_WON_VIRT(route),
+                                        ee_won_rustref_new_conn};
     return &k;
 }
 // the Rust objects' maker of a Rust op's C++ op (cppcore.rs new_host_op: the peer auth and HTTP get ops a Rust op

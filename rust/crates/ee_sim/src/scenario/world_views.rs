@@ -458,6 +458,45 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
         }
         EE_SCENARIO_WX_TILE_EXISTS => b(tile(a[0], a[1]).is_some()),
         EE_SCENARIO_WX_ENV_EXISTS => b(!get!(w.fields(), mEnvironmentManager).is_null()),
+        // computer player a[0]'s record (player/tech round 11: EEComputerPlayer is a player with the cp records
+        // after it, cp fields.rs): the scenario's AI writes, toggles and favourite types, its next attack now
+        crate::scenario::ai_store::EE_SCENARIO_WK_AI_FIELDS => {
+            Some(crate::cp::fields::fields_of(player(a[0])?.handle()) as usize as i64)
+        }
+        #[cfg(not(test))]
+        crate::scenario::ai_store::EE_SCENARIO_WK_AI_NEXT_ATTACK_NOW => {
+            let (p, now) = (player(a[0])?.handle(), w.game_time() as c_ulong);
+            // SAFETY: a live computer player
+            unsafe { crate::cp::player_game::ee_cp_pl_set_next_attack_time(p, now) };
+            Some(0)
+        }
+        f if (EE_SCENARIO_WX_AI_TOGGLE..=EE_SCENARIO_WX_AI_FAVORITE_SEA).contains(&f) => {
+            let p = player(a[0])?.handle();
+            let on = a[1] != 0;
+            // SAFETY: a live computer player's record, written on the simulation thread as the C++ did
+            let c = unsafe { &mut *crate::cp::fields::fields_of(p) };
+            match f - EE_SCENARIO_WX_AI_TOGGLE {
+                #[cfg(not(test))]
+                // SAFETY: as above
+                0 => unsafe { crate::cp::player_game::ee_cp_pl_set_active(p, on) },
+                1 => c.mIsCheating = on,
+                2 => c.mCanAttack = on,
+                3 => c.mCanDefend = on,
+                4 => c.mCanBuild = on,
+                5 => c.mCanExplore = on,
+                6 => c.mIgnoreOthers = on,
+                7 => c.mCanGather = on,
+                _ => {
+                    let v = a[1] as c_ulong;
+                    match f {
+                        EE_SCENARIO_WX_AI_FAVORITE_AIR => c.mFavoriteAirType = v,
+                        EE_SCENARIO_WX_AI_FAVORITE_LAND => c.mFavoriteLandType = v,
+                        _ => c.mFavoriteSeaType = v,
+                    }
+                }
+            }
+            Some(0)
+        }
         EE_SCENARIO_WX_TILE_HEIGHT | EE_SCENARIO_WX_TILE_GET_HEIGHT => Some(bits(tile(a[0], a[1])?.height())),
         EE_SCENARIO_WX_TILE_WATER => {
             let terrain = tile(a[0], a[1])?.terrain_type();

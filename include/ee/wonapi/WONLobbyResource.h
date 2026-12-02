@@ -126,7 +126,7 @@ inline GUIStringData* NewGUIStringData(const GUIString& inText) { return (GUIStr
 
 // A resource group (a ConfigObject: STRING, IMAGE, SOUND, FONT, COLOR and BACKGROUND lines) and the table of groups.
 // Since R6 WONLobby round 25 both are ee_won_gui compcfg.rs objects (the maps, the handlers, the reads, the look-ups,
-// the glue functions; the control ids and allocators its globals); these are the forwards (WONCompCfg.inl).
+// the glue functions; the control ids and allocators its globals); these are the forwards (WindowManager.cpp).
 class ResourceConfig : public ConfigObject {
 protected:
     virtual ~ResourceConfig();

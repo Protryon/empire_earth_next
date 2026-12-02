@@ -362,7 +362,9 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
             let tile =
                 if io.b != 0 { super::map::ee_gamecpp_map_load_tile(e, c.major, c.minor, file, x, y) as P } else { 0 };
             let at = (rts(ee).mSize as i64).wrapping_mul(y as i64).wrapping_add(x as i64);
-            h(O::MxSetRtsTile, map, &[at, pa(tile)]);
+            let o = crate::rts::map::objects_of(map);
+            // SAFETY: the map's tile table (`mTiles[at]`, at below mSize * mSize)
+            unsafe { *(*o).mTiles.add(at as usize) = tile as *mut ee_sim::world::unit_fields::EeCxxRtsTile };
             0
         }
         EE_UNITS_MAP_SAVE_MESH_LOAD => h(O::MxMeshLoad, map, &[c.major as i64, c.minor as i64, pa(c.file)]) as i32,

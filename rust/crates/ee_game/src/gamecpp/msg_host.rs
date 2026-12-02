@@ -14,20 +14,24 @@ use crate::app::game_options::EeAppOptionsFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks;
 use ee_sim::world::view::{UnitView, WorldRead, WorldView};
 
-/// A unit's fact (`EE_NETMSG_UNIT_*`) as its op; None for another.
-fn unit_fact(which: i64) -> Option<O> {
+/// A unit's fact (`EE_NETMSG_UNIT_*`) its class or the engine answers (`set` the unit set's index); None for another.
+fn unit_call_fact(which: i64, u: P, set: i64) -> Option<i64> {
+    let class = uf(u).mUnitClass as P;
     Some(match which {
-        EE_NETMSG_UNIT_LAND_BUILDING => O::C11NmUnitLandBuilding,
-        EE_NETMSG_UNIT_AS_COMPLEX => O::C11NmUnitAsComplex,
-        EE_NETMSG_UNIT_IN_SET => O::C11NmUnitInSet,
+        EE_NETMSG_UNIT_LAND_BUILDING => h(O::UcIsLandBuilding, class, &[]),
+        EE_NETMSG_UNIT_AS_COMPLEX => h(O::UnCastComplex, u, &[]),
+        // gUnitSetManager.GetSet(set)->Contains(the unit's type)
+        EE_NETMSG_UNIT_IN_SET => {
+            ee_sim::app::unit_sets::ee_unit_sets_contains(set as usize, ucf(class).mUnitType as u32) as i64
+        }
         _ => return None,
     })
 }
 
-/// A player's fact (`EE_NETMSG_PLAYER_*`).
-fn player_fact(which: i64) -> Option<O> {
+/// A player's fact (`EE_NETMSG_PLAYER_*`) the C++ answered.
+fn player_call_fact(which: i64, pl: P, i: &[i64]) -> Option<i64> {
     Some(match which {
-        EE_NETMSG_PLAYER_TRADE_PRICE => O::C11NmPlayerTradePrice,
+        EE_NETMSG_PLAYER_TRADE_PRICE => super::msg_direct::trade_price(pl, i[1] as std::ffi::c_long, i[2] as u8),
         _ => return None,
     })
 }
@@ -153,7 +157,7 @@ fn world_record_fact(which: i64, message: P) -> Option<i64> {
         EE_NETMSG_WORLD_NUM_PLAYERS => w.num_players() as c_ulong as i64,
         EE_NETMSG_WORLD_CURRENT_INDEX => w.current_player_index(),
         // the message's string's length (`mString.GetLength()`)
-        EE_NETMSG_WORLD_STRING_LENGTH => h(O::StrLength, super::mrecord::string(message), &[]),
+        EE_NETMSG_WORLD_STRING_LENGTH => super::wstr::len(super::mrecord::string(message)),
         _ => return None,
     })
 }
@@ -205,7 +209,7 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
         EE_NETMSG_OP_CURRENT => h(O::WorldCurrentPlayer, 0, &[]),
         // `static_cast<EEGroup*>(mActiveGroup)`: the group base at offset 0 (EEWorldLayout.cpp checks it)
         EE_NETMSG_OP_GROUP => pobj(a as P).mActiveGroup as i64,
-        EE_NETMSG_OP_SAVED_GROUP => h(O::PlSavedGroupAt, a as P, &[i[0]]),
+        EE_NETMSG_OP_SAVED_GROUP => super::msg_direct::saved_group(a as P, i[0]) as i64,
         EE_NETMSG_OP_GROUP_COUNT => group_len(a as P) as i64,
         EE_NETMSG_OP_GROUP_UNIT => group_unit(a as P, i[0] as c_long) as i64,
         EE_NETMSG_OP_GROUP_FIRST => group_unit(a as P, 0) as i64,
@@ -228,12 +232,14 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
             0
         }
         EE_NETMSG_OP_KILL => {
-            h(O::C11NmKill, call, &[]);
+            h(O::UnKill, b as P, &[i[0], 0, 0]);
             0
         }
-        EE_NETMSG_OP_UNIT_FACT => unit_record_fact(i[0], b as P).unwrap_or_else(|| fact(unit_fact(i[0]), call)),
+        EE_NETMSG_OP_UNIT_FACT => {
+            unit_record_fact(i[0], b as P).or_else(|| unit_call_fact(i[0], b as P, i[1])).unwrap_or(0)
+        }
         EE_NETMSG_OP_PLAYER_FACT => {
-            player_record_fact(i[0], a as P, i[1]).unwrap_or_else(|| fact(player_fact(i[0]), call))
+            player_record_fact(i[0], a as P, i[1]).or_else(|| player_call_fact(i[0], a as P, &i)).unwrap_or(0)
         }
         EE_NETMSG_OP_WORLD_FACT => {
             world_record_fact(i[0], m as P).or_else(|| net_fact(i[0])).unwrap_or_else(|| fact(world_fact(i[0]), call))
@@ -288,7 +294,9 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
         }
         EE_NETMSG_OP_OPTION => {
             if i[0] == 2 {
-                h(O::C11NmMapType, call, &[]);
+                // gWorld.mLobbyOptions.mMapType = the message's string
+                let map_type = super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE;
+                super::wstr::assign_from(map_type, super::mrecord::string(m as P));
             } else {
                 option(super::records::lobby_options(), i[0], i[1]);
             }
@@ -306,8 +314,6 @@ mod tests {
 
     #[test]
     fn the_facts_map_to_their_ops() {
-        assert_eq!(unit_fact(EE_NETMSG_UNIT_IN_SET), Some(O::C11NmUnitInSet));
-        assert_eq!(player_fact(EE_NETMSG_PLAYER_TRADE_PRICE), Some(O::C11NmPlayerTradePrice));
         assert_eq!(world_fact(EE_NETMSG_WORLD_COLLISION_SPHERE_MODE), Some(O::RoCollisionSphereMode));
         assert_eq!(world_fact(EE_NETMSG_WORLD_HUMANS), None);
         assert_eq!(world_fact(EE_NETMSG_WORLD_OPTIONS_LOCK), None);

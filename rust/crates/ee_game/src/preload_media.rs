@@ -473,12 +473,19 @@ fn read_table(
 }
 
 /// `EESoundObject::Get`: the sound at a table index, NULL past the end.
-fn sound_get(index: c_ulong) -> P {
+pub(crate) fn sound_get(index: c_ulong) -> P {
     if (index as u64) < h(O::SoundCount, 0, &[]) as u64 {
         h(O::SoundAt, 0, &[index as i64]) as P
     } else {
         0
     }
+}
+
+/// `std::find(gSoundObjects.begin(), gSoundObjects.end(), sound) - gSoundObjects.begin()`: the sound's index, the
+/// table's size when it is not in it (the calamity capture's).
+pub(crate) fn sound_object_index(sound: P) -> i64 {
+    let n = h(O::SoundCount, 0, &[]);
+    (0..n).find(|&i| h(O::SoundAt, 0, &[i]) as P == sound).unwrap_or(n)
 }
 
 /// `EESoundObject::LoadTable`: each sound record after its sample's name.
@@ -629,6 +636,11 @@ pub fn graphic_free(object: P) {
     for slot in 0..GRAPHIC_NAMES {
         h(O::GraphicNameDelete, object, &[slot]);
     }
+}
+
+/// A sound's record (`static_cast<EeDataSoundFields*>`, its cast case).
+pub(crate) fn sound_fields(sound: P) -> *mut ee_data::tables::EeDataSoundFields {
+    h(O::SoundFields, sound, &[]) as *mut ee_data::tables::EeDataSoundFields
 }
 
 /// A sound's media use (`static_cast<EeDataMediaUse*>`, its cast case).

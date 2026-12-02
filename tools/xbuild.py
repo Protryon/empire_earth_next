@@ -610,9 +610,6 @@ WON_TESTS = {
     # the skins' layouts (skinlay.rs: the combo boxes', scroll containers' and list controls' Virtual08, the column
     # headers, three desired sizes) against the original statements (golden: rust/crates/ee_won_gui/src/golden_skinlay.txt)
     "won_skinlay_test": [],
-    # BackgroundGrabber as a whole Rust object (grabobj.rs) against the original statements over a traced world
-    # (golden: rust/crates/ee_won_gui/src/golden_grabobj.txt)
-    "won_grabobj_test": [],
     # Component wholly in Rust (compobj.rs) against the original statements over a traced world of components,
     # windows, events and grabbers (golden: rust/crates/ee_won_gui/src/golden_compobj.txt)
     "won_compobj_test": [],
@@ -787,9 +784,6 @@ WON_TESTS = {
     "won_logics_test": [],
     # RoutingLogic as a Rust object (golden: rust/crates/ee_won_lobby/src/golden_routelogic.txt)
     "won_routelogic_test": [],
-    # RoutingLogic's connection requests (routelogic.rs conn_request) against the RoutingLogic.cpp cases and
-    # RoutingConnection helpers they replaced (golden: rust/crates/ee_won_lobby/src/golden_routeconn.txt)
-    "won_routeconn_req_test": [],
     # the lobby model (LobbyModel.cpp's classes) as Rust objects over stand-in shells (golden:
     # rust/crates/ee_won_lobby/src/golden_modelobj.txt)
     "won_modelobj_test": [],

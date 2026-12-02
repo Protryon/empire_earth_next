@@ -60,6 +60,10 @@ pub struct EeWorldLayout {
     pub world_game_options: u64,
     /// `EEWorld::mLobbyOptions` (its address: an `EEGameOptions`, the lobby's)
     pub world_lobby_options: u64,
+    /// `EEWorld::mVoting` (its address: the record `EeAppVoting`) and `EEScenarioManager::mLastChatText` (a
+    /// `UWideString`; game core round 24)
+    pub world_voting: u64,
+    pub scenario_last_chat: u64,
     /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
     /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
     pub world_address: u64,
@@ -72,7 +76,7 @@ pub struct EeWorldLayout {
     pub map_visibility_words: u64,
     /// the unit utilities lane: `EEMap::mUnitRegions` (the `EeCombatUnitRegions*`)
     pub map_unit_regions: u64,
-    // ---- RTSTile / EETile
+    // ---- EETile (RTSTile folded in)
     /// `sizeof(EETile)` (`EEMap::mTileArray`'s element)
     pub tile_stride: u64,
     /// `mTerrainType` (a `long`), `mUnits` (the first node), `mVisibility` (`uint32_t*`), `mHeight`, `mAIValue` (a
@@ -82,7 +86,7 @@ pub struct EeWorldLayout {
     pub tile_visibility: u64,
     pub tile_height: u64,
     pub tile_ai_value: u64,
-    // ---- RTSTUnitList (a tile's unit node)
+    // ---- EETUnitList (a tile's unit node)
     /// `mUnit` (an `EEUnit*`), `mNext`
     pub unit_node_unit: u64,
     pub unit_node_next: u64,
@@ -159,11 +163,17 @@ pub struct EeWorldLayout {
     pub graphic_object_fields: u64,
     // ---- the player/tech lane, round 4
     /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
-    /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
+    /// `EeHerdFields` in a herd (cp herd.rs `HERD_FIELDS`, filled here; player_native.rs, player_rest.rs)
     pub herd_fields: u64,
-    /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
+    /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs; a herd's is at 0)
     pub town_area: u64,
-    pub herd_area: u64,
+    // ---- game core round 24 (fork E)
+    /// `EeDataMusicFields` in `EEMusicObject` (a song's reverb) and `EEUnitClassUpgrade::mImprovement.mLevels` (the
+    /// upgrade's sixteen `int32_t` improvement levels)
+    pub music_fields: u64,
+    pub upgrade_levels: u64,
+    /// `EESoundObject::mSampleID` (an `unsigned long`: the ambient sounds' plays)
+    pub sound_sample_id: u64,
 }
 
 /// `RTSUnit`'s members in a unit object: the record's base (its head's) plus the member's place in
@@ -261,6 +271,8 @@ pub fn derive_record_members(l: &mut EeWorldLayout) {
         fill(&mut l.stats_unit_class, l.stats_links, offset_of!(S, mUnitClass));
         fill(&mut l.stats_button, l.stats_links, offset_of!(S, mButton));
     }
+    // a herd is a Rust object, its area first (cp herd.rs EeCpHerdObj; player/tech round 11)
+    fill(&mut l.herd_fields, 0, crate::cp::herd::HERD_FIELDS);
     // a build queue entry is the record EeUnitsProductionEntry (units round 11)
     use crate::world::unit_fields::EeUnitsProductionEntry;
     fill(&mut l.build_entry_stride, 0, std::mem::size_of::<EeUnitsProductionEntry>());

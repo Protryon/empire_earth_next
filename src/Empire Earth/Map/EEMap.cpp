@@ -53,7 +53,7 @@ const float kMapTileSize = 0.40824828f;     // 0x441ce8 (RTSMap's ctor argument;
 
 // Creates an empty map on the default terrain (the engine's members first: rts map.rs)
 EEMap::EEMap()
-    : FSPersistent(kPersistentMap), mRandom(1)
+    : mRandom(1)
 {
     ee_rts_map_construct(this, kMapTileSize);
     ee_gamecpp_mx_construct_empty(this);
@@ -61,7 +61,7 @@ EEMap::EEMap()
 
 // Creates a map of the given size and player count, filled with the given terrain
 EEMap::EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain)
-    : FSPersistent(kPersistentMap), mRandom(1)
+    : mRandom(1)
 {
     ee_rts_map_construct(this, kMapTileSize);
     ee_gamecpp_mx_construct(this, inWidth, inHeight, inPlayerCount, inTerrain);
@@ -78,13 +78,6 @@ void EEMap::PlaceUnitOnGround(EEUnit* inUnit)
 int32_t EEMapSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
 {
     return ee_gamecpp_mx_save_op(inContext, inOp, inIndex, io);
-}
-
-// Returns whether the other player is this player or neither of the two is at war with the other
-// (out of line after its first user here)
-bool EEPlayer::IsAlliedWith(EEPlayer* inPlayer)
-{
-    return inPlayer == this || this->mEnemies[inPlayer->mPlayerID] == 0 && inPlayer->mEnemies[this->mPlayerID] == 0;
 }
 
 // ------------------------------------------------------------------------- round 9, lane B: the map's bodies' C++
@@ -112,21 +105,13 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     typedef EeGameCpp O;
     switch (inOp) {
     // the map's records, members and mesh
-    case O::MpUnitRegionsFree: ee_combat_regions_free(M->mUnitRegions);
-        break;
     case O::MpEffectRegionsFree: ee_gfx_effect_regions_free(M->mEffectRegions);
-        break;
-    case O::MpSetUnitRegions: M->mUnitRegions = (EeCombatUnitRegions*)a[0];
         break;
     case O::MpSetEffectRegions: M->mEffectRegions = (EeGfxEffectRegions*)a[0];
         break;
     case O::MpDeleteTiles: delete[] M->mTileArray;
         break;
-    case O::MpSetTiles: M->mTileArray = (EETile*)a[0];
-        break;
     case O::MpNewTiles: M->mTileArray = new EETile[a[0]];
-        break;
-    case O::MpSetWords: M->mVisibilityWords = (uint32_t*)a[0];
         break;
     case O::MpSightEnabled: return gSightUpdatesEnabled == true;
     case O::MpTileVecNew: return P64(new std::vector<EETileCoordinate>);
@@ -145,11 +130,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpClosestTileToLine: M->mTerrainMesh.GetClosestTile(*(GE3DLine*)a[0], *(long*)a[1], *(long*)a[2]);
         break;
     // the tiles
-    case O::MpTileLoad: ((EETile*)p)->Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2], (unsigned long)a[3]);
-        break;
-    case O::MpTileSave: return ((EETile*)p)->Save(*(FSFile*)a[0], (unsigned long)a[1]);
-    case O::MpTileSetTerrainType: M->GetTile((unsigned long)a[0], (unsigned long)a[1])->SetTerrainType((long)a[2], EETileLocation((long)a[0], (long)a[1]), M);
-        break;
     case O::MpFileReadUlong: return ((FSFile*)p)->Read(*(unsigned long*)a[0]);
     case O::MpDumpTitle: fprintf((FILE*)p, "OUT OF SYNCH DUMP: ************************************************* MAP "
                                            "*********************************\n\n");
@@ -200,16 +180,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpCliffFirst: return EETerrainTable::sCliffTable[a[0]]->mFirstTerrain;
     case O::MpCliffLast: return EETerrainTable::sCliffTable[a[0]]->mLastTerrain;
     // the units, the players, the mini map
-    case O::MpPlaceOnGround: ((EEComplexUnit*)p)->PlaceOnGround(MPPT(0));
-        break;
-    case O::MpPlAlliedWith: return ((EEPlayer*)p)->IsAlliedWith((EEPlayer*)a[0]);
-    case O::MpAddSharedSight: ((EEPlayer*)p)->AddSharedSightAt(EETileLocation((long)a[0], (long)a[1]));
-        break;
-    case O::MpRemoveSharedSight: ((EEPlayer*)p)->RemoveSharedSightAt(EETileLocation((long)a[0], (long)a[1]));
-        break;
-    case O::MpAddOwnSight: ((EEPlayer*)p)->AddOwnSightAt(EETileLocation((long)a[0], (long)a[1]));
-        break;
-    case O::MpRemoveOwnSight: ((EEPlayer*)p)->RemoveOwnSightAt(EETileLocation((long)a[0], (long)a[1]));
+    case O::MpPlaceOnGround: ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, (EEComplexUnit*)p, 0, 0, 0, MPPT(0).GetX(), MPPT(0).GetY(), MPPT(0).GetZ(), NULL, NULL);
         break;
     case O::MpTileVecClear: ((std::vector<EETileCoordinate>*)p)->clear();
         break;
@@ -230,8 +201,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MxFirstCliff: return gFirstCliffTerrain;
     case O::MxTileOnLine: return P64(M->GetTileOnLine(*(const GE3DLine*)a[0], *(long*)a[1], *(long*)a[2], a[3] != 0));
     case O::MxLocationOnLine: return P64(M->GetLocationOnLine(*(const GE3DLine*)a[0], *(GE3DPoint*)a[1], a[2] != 0));
-    case O::MxSetRtsTile: M->mTiles[a[0]] = (EEMapTile*)a[1];
-        break;
     case O::MxMeshLoad: return M->mTerrainMesh.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::MxMeshSave: return M->mTerrainMesh.Save(*(FSFile*)a[0]);
     case O::MxSpaceTile: return M->mTerrainMesh.GetIsSpaceTile((long)a[0], (long)a[1]);
@@ -270,11 +239,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MmTerrainBytesPerRow: return MM->mTerrainTexture->GetSurface()->GetBytesPerRow();
     case O::MmUiUpdate: gEEGameUI.mMiniMapUpdate(MM);   // EEUIMiniMap::Update (ee/EEGameUI.h)
         break;
-    case O::MmDoppUnit: return P64(((EEDoppelganger*)p)->mUnit);
-    case O::MmDoppPlayer: return P64(((EEDoppelganger*)p)->GetPlayer());
-    case O::MmDoppPlayerField: return P64(((EEDoppelganger*)p)->mPlayer);
-    case O::MmDoppIsComplex: return ((EEDoppelganger*)p)->IsComplex();
-    case O::MmDoppOnTile: return ((EEDoppelganger*)p)->GetTile() == (EETile*)a[0];
     case O::MmPackDark: return GEPackColor(kPixelFormatA4R4G4B4, EEColorTable::GetDarkColor((unsigned long)a[0]), 1.0f);
     case O::MmPackColor2: return GEPackColor(kPixelFormatA4R4G4B4, EEColorTable::GetColor2((unsigned long)a[0]), 1.0f);
     case O::MmPackShade: return GEPackColor(kPixelFormatA4R4G4B4, ((EEPlayer*)p)->mShadeColor, 1.0f);
@@ -286,17 +250,12 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::TlLoadImage: return P64(gDoppelgangerManager.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]));
     case O::TlImageSetTile: ((EEDoppelganger*)p)->mTile = (EETile*)a[0];
         break;
-    case O::TlImageValid: return ((EEDoppelganger*)p)->GetIsValid();
-    case O::TlImageTileNull: return ((EEDoppelganger*)p)->GetTile() == NULL;
-    case O::TlImageSave: return ((EEDoppelganger*)p)->Save(0, 0, *(FSFile*)a[0]);
+    case O::TlImageSave: return ee_units_dop_call(EE_UNITS_DC_SAVE, (void*)p, (void*)a[0], 0, 0);
     case O::TlEraseImage: ((EETile*)p)->mDoppelgangers.erase(((EETile*)p)->mDoppelgangers.begin() + a[0]);
         break;
     case O::TlDumpImage: fprintf((FILE*)p, "Doppelganger %ld has unit id of %ld\n", (unsigned long)a[0], (unsigned long)a[1]);
         break;
     case O::TlWriteUlong: return ((FSFile*)p)->Write((unsigned long)a[0]);
-    case O::TlSetIsSpace: ((EEMap*)p)->mTerrainMesh.SetIsSpace((unsigned long)a[0], (unsigned long)a[1], a[2] != 0);
-        break;
-    case O::TlValidPoint: return ((EEMap*)p)->mTerrainMesh.GetIsValidPoint((unsigned long)a[0], (unsigned long)a[1]);
     default: return EECore9OpB5(inOp, p, a, f);
     }
     return 0;
@@ -405,13 +364,21 @@ void EETile::ReleaseUnitListPool()
     gTileUnitListPool.Release();
 }
 
-// Releases a unit list node's unit reference and returns the node to the pool
-void EETile::FreeUnitNode(RTSTileUnitNode* inNode)
+// (RTSTUnitList's inline dtor, ??_G 0x121c4f)
+EETUnitList::~EETUnitList()
+{
+    if (this->mUnit)
+        this->mUnit->Dereference();
+}
+
+// EETile::FreeUnitNode 0x12122a (was the virtual +0x1c; ee_game rts tile.rs frees a tile's nodes through it):
+// releases a unit list node's unit reference and returns the node to the pool
+extern "C" void ee_rtstcpp_free_node(EETUnitList* inNode)
 {
     inNode->mUnit->Dereference();
     inNode->mUnit = NULL;
     inNode->mNext = NULL;
-    gTileUnitListPool.Delete((EETUnitList*)inNode);
+    gTileUnitListPool.Delete(inNode);
 }
 
 // Sizes the tile unit list pool (chunk size and chunk limit)
@@ -420,24 +387,12 @@ void EETile::SetUnitListPoolSize(unsigned long inChunkSize, unsigned long inMaxC
     gTileUnitListPool.SetSize(inChunkSize, inMaxChunks, 1);
 }
 
-// ------------------------------------------------------------------------- round 9, lane B: the tile's bodies' C++
-
-// (their cases: EEMap.cpp's EECore9OpB2)
-// (its constants are checked against the headers by gamecpp cpp_consts_tests.rs)
-
-// out of line from ee/EEMap.h (its Rust function headers stay out of it)
-long EETile::GetChecksum(unsigned long inPlayerCount) const { return ee_gamecpp_tile_checksum(this, inPlayerCount); }
-long EETile::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile, unsigned long inPlayerCount) { return ee_gamecpp_tile_load(this, inMajorVersion, inMinorVersion, &inFile, inPlayerCount); }
-void EETile::Dump(FILE* inFile, unsigned long inPlayerCount) const { ee_gamecpp_tile_dump(this, inFile, inPlayerCount); }
-long EETile::Save(FSFile& outFile, unsigned long inPlayerCount) { return ee_gamecpp_tile_save(this, &outFile, inPlayerCount); }
-void EETile::SetTerrainType(long inTerrainType, const EETileLocation& inLocation, EEMap* inMap) { ee_gamecpp_tile_set_terrain_type(this, inTerrainType, inLocation.mX, inLocation.mY, inMap); }
-
 
 // ==== RTSMap.cpp ==================================================================================================
 // C:\EEX\RTS Engine\Map\RTSMap.cpp (__FILE__ 0x4befc8). The engine-side map, folded into EEMap (scenario/RTS lane
 // round 3): 0x121c78..0x1240b3 (the three "RTSMap-..." key chains, the ctor, ??_G, the dtor and the members in
 // definition order, then the template COMDATs of vector<RTSMapVertexColors> and RTSTile::SetVisibility's out-of-line
-// copy). The construction, teardown, Create and ApplyVertexColors are ee_game rts map.rs'.
+// copy). The construction, teardown and Create are ee_game rts map.rs'; ApplyVertexColors is gone (nothing queued).
 
 // chain at 0x521c78 (wrapper)
 //   object 0x929840  ctor __imp_??0UString@@QAE@PBD@Z  dtor __imp_??1UString@@UAE@XZ (guard 0x929838 bit 1)
@@ -501,12 +456,6 @@ EEMapTile* EEMap::GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY)
 bool EEMap::IsTileFlat(unsigned long inX, unsigned long inY)
 {
     return ee_ge_map_tile_flat(EEMapRaiseOps::Ptr(EEMapRaiseOps::Of(this)), this->mF1955F4, inX, inY);
-}
-
-// Returns whether the tiles a radius's diagonal away left, right, below and above a tile are all on the map
-bool EEMap::IsAreaOnMap(unsigned long inX, unsigned long inY, unsigned long inRadius)
-{
-    return ee_ge_map_area_on_map(EEMapRaiseOps::Ptr(EEMapRaiseOps::Of(this)), inX, inY, inRadius);
 }
 
 // Returns the tile where a line meets the terrain, or the water surface if asked and it comes first, and stores its
@@ -573,29 +522,15 @@ void EEMap::BuildAreaOutlines(std::vector<U2DRectangle<long> >& inAreas, std::ve
                             inAreas.size(), this->mTerrainMesh.GetIsSpaceMap(), Ops::Continent, Ops::Run);
 }
 
-// 0x52988c: the map's tile size (written by the ctor, read by EETile::Virtual14; was RTSVisibleMap.cpp's .bss)
-float gMapTileSize;
+// RTSTile.cpp's (0x1245bb..0x1248f6, after RTSMiniMap.cpp; its bodies are ee_game rts tile.rs'): the unit list's
+// members, out of line from ee/EEMap.h
+void EETile::RemoveAllUnits() { ee_rts_tile_remove_all_units(this); }
+void EETile::RemoveUnit(EEUnit* inUnit) { ee_rts_tile_remove_unit(this, inUnit); }
+bool EETile::HasUnit(EEUnit* inUnit) { return ee_rts_tile_has_unit(this, inUnit); }
 
-// The shims rts map.rs calls (MapCpp; LLE round 8): the engine half's members
-extern "C" {
-EeUnitsRtsMapFields* ee_rtsmapcpp_fields(EEMap* inMap) { return inMap; }
-void** ee_rtsmapcpp_lock_slot(EEMap* inMap) { return reinterpret_cast<void**>(&inMap->mCriticalSectionForColoredRectangles); }
-long* ee_rtsmapcpp_l1955ec_slot(EEMap* inMap) { return &inMap->mL1955EC; }
-void ee_rtsmapcpp_set_tile_size(float inSize) { gMapTileSize = inSize; }
-EEMapTile*** ee_rtsmapcpp_tiles_slot(EEMap* inMap) { return &inMap->mTiles; }
-EEMapTile** ee_rtsmapcpp_tiles_new(long inCount) { return new EEMapTile*[inCount]; }
-void ee_rtsmapcpp_delete_tiles(EEMap* inMap) { delete[] inMap->mTiles; }
-void ee_rtsmapcpp_create_flat_mesh(EEMap* inMap, long inWidth, long inHeight) { inMap->mTerrainMesh.CreateFlatMesh(inWidth, inHeight); }
-size_t ee_rtsmapcpp_colors_size(EEMap* inMap) { return inMap->mVertexColors.size(); }
-const RTSMapVertexColors* ee_rtsmapcpp_colors_at(EEMap* inMap, size_t inIndex) { return &inMap->mVertexColors[inIndex]; }
-void ee_rtsmapcpp_colors_clear(EEMap* inMap) { inMap->mVertexColors.clear(); }
-bool ee_rtsmapcpp_mesh_valid_point(EEMap* inMap, long inX, long inY) { return inMap->mTerrainMesh.GetIsValidPoint(inX, inY); }
-void ee_rtsmapcpp_mesh_set_color(EEMap* inMap, long inX, long inY, unsigned char inIndex) { inMap->mTerrainMesh.SetColorFromColorTableIndex(inX, inY, inIndex); }
+// inline (header-declared; the COMDAT 0x4c0894 sat in EEMessage.cpp's range): inPoint on the terrain, its own z off the
+// mesh (gamecpp map.rs); not inline: other units call it
+void EEMap::GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint)
+{
+    ee_gamecpp_map_ground_point(this->mTerrainMesh.GetRust(), reinterpret_cast<const EeGe3DPoint*>(&inPoint), reinterpret_cast<EeGe3DPoint*>(&outPoint));
 }
-
-// RTSTile.cpp's (0x1245bb..0x1248f6, after RTSMiniMap.cpp; its bodies are ee_game rts tile.rs'): the node's free
-// (a virtual: EETile returns it to its pool) and the unit list's members, out of line from ee/EEMap.h
-extern "C" void ee_rtstcpp_free_node(RTSTile* inTile, RTSTileUnitNode* inNode) { inTile->FreeUnitNode(inNode); }
-void RTSTile::RemoveAllUnits() { ee_rts_tile_remove_all_units(this); }
-void RTSTile::RemoveUnit(EEUnit* inUnit) { ee_rts_tile_remove_unit(this, inUnit); }
-bool RTSTile::HasUnit(EEUnit* inUnit) { return ee_rts_tile_has_unit(this, inUnit); }
