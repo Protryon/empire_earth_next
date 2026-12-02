@@ -134,7 +134,6 @@ extern "C" int32_t ee_screenscpp_cbh_load_civilization(EeScreensShimText inName,
 { return EELoadCivilization(EEShimString(inName), EEGetCivilizationDirectory(inUser), EEScratch<UWideString>(kScratchCBString), EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades)); }
 extern "C" void ee_screenscpp_cbl_set_line(uintptr_t inList, uint32_t inLine, EeScreensShimText inText)
 { ((EECBUIListBox*)inList)->mData[inLine] = EEShimText(inText); }
-extern "C" void ee_screenscpp_cbl_draw_base(uintptr_t inList) { ((EECBUIListBox*)inList)->UIControl::DrawTextA(); }
 extern "C" void ee_screenscpp_cbl_copy_line(uintptr_t inList, uint32_t inLine, void* inOut)
 { EEShimOut(inOut, ((EECBUIListBox*)inList)->mCopyLineArray[inLine]); }
 extern "C" void ee_screenscpp_cbl_rect_copy(uintptr_t inList)

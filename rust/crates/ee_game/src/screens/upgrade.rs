@@ -393,12 +393,6 @@ pub const fn upk_mask(kind: u32) -> u32 {
     }
 }
 
-/// `EEUIBUpgrade`'s override mask for `kind` (its constructor stores it).
-#[no_mangle]
-pub extern "C" fn ee_screens_upk_mask(kind: u32) -> u32 {
-    upk_mask(kind)
-}
-
 #[cfg(test)]
 mod golden;
 

@@ -4,14 +4,16 @@
 //!
 //! The C++ `UIStatusBar` stays the type the loading screen and the controls table hold: its methods are one-line
 //! forwarders to [`ee_ui_status_bar_call`], its constructor and destructor make and free this object, and every call
-//! out is an [`EeUiOp`] through its host. The bar's two rhombi (the bar and its copy for drawing) stay C++ members,
-//! reached by the rhombus ops (0 the bar, 1 the copy).
+//! out is an [`EeUiOp`] through its host. The bar's two rhombi (the bar and its copy for drawing) are this object's
+//! (LLE/UI round 11: once C++ members): GE shells drawn and set directly (draw2d.rs); a replay's rhombus ops name
+//! them 0 (the bar) and 1 (the copy).
 //!
 //! The arithmetic is round 7's (`status.rs`, pinned by its golden).
 
 use core::cell::RefCell;
 use core::ffi::{c_long, c_ulong, c_void};
 
+use crate::draw2d;
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::UiRect;
 use crate::status;
@@ -67,10 +69,40 @@ struct State {
     has_copied_text: bool,
 }
 
+/// The bar's two rhombi: GE shells in the game, the replays' 0 and 1.
+#[derive(Clone, Copy, Debug)]
+struct Rhombi {
+    bar: isize,
+    copy: isize,
+}
+
+impl Rhombi {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    fn new() -> Self {
+        let n = || crate::lle_hosts::ge::rhombus_new() as isize;
+        Rhombi { bar: n(), copy: n() }
+    }
+    #[cfg(any(test, feature = "no_cpp"))]
+    fn new() -> Self {
+        Rhombi { bar: BAR, copy: COPY }
+    }
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    fn free(self) {
+        // SAFETY: made by new, freed once (the object's release)
+        unsafe {
+            crate::lle_hosts::ge::prim_delete(self.bar as usize);
+            crate::lle_hosts::ge::prim_delete(self.copy as usize);
+        }
+    }
+    #[cfg(any(test, feature = "no_cpp"))]
+    fn free(self) {}
+}
+
 /// The Rust UIStatusBar.
 pub struct EeUiStatusBar {
     host: Host,
     s: RefCell<State>,
+    rh: Rhombi,
 }
 
 const BAR: isize = 0;
@@ -82,11 +114,10 @@ impl EeUiStatusBar {
     pub fn new(host: Host, border: c_ulong) -> Self {
         let rect = host.rect();
         let bar = UiRect::new(rect.left - 0.5, rect.top - 0.5, rect.right + 0.5, rect.bottom + 0.5);
-        host.op_rect(Op::RhombusSetRect, BAR, 0, bar);
-        host.op_f(Op::RhombusSetOpacity, BAR, 0, 0, 0, &mut [1.0, 0.0, 0.0, 0.0]);
-        host.op_f(Op::RhombusSetColor, BAR, 0, 0, 0, &mut [0.0; 4]);
-        EeUiStatusBar {
+        let rh = Rhombi::new();
+        let o = EeUiStatusBar {
             host,
+            rh,
             s: RefCell::new(State {
                 text_rect: status::inset(rect, border),
                 copied_text_rect: UiRect::default(),
@@ -98,15 +129,49 @@ impl EeUiStatusBar {
                 max: 0,
                 has_copied_text: false,
             }),
+        };
+        o.set_rect(BAR, bar);
+        o.set_opacity(1.0);
+        o.set_color([0.0; 3]);
+        o
+    }
+
+    /// The rhombus `which` (BAR, COPY) as the GE shell (the replay's index).
+    fn rh(&self, which: isize) -> isize {
+        if which == BAR {
+            self.rh.bar
+        } else {
+            self.rh.copy
         }
+    }
+    fn set_rect(&self, which: isize, r: UiRect) {
+        let p = self.rh(which);
+        draw2d::rhombus_set_rect(p, r, || self.host.op_rect(Op::RhombusSetRect, p, 0, r));
+    }
+    fn rect(&self, which: isize) -> UiRect {
+        let p = self.rh(which);
+        draw2d::rhombus_rect(p, || self.host.get_rect(Op::RhombusRect, p))
+    }
+    fn set_opacity(&self, o: f32) {
+        let p = self.rh.bar;
+        draw2d::rhombus_set_opacity(p, o, || {
+            self.host.op_f(Op::RhombusSetOpacity, p, 0, 0, 0, &mut [o, 0.0, 0.0, 0.0])
+        });
+    }
+    fn set_color(&self, c: [f32; 3]) {
+        let p = self.rh.bar;
+        draw2d::rhombus_set_color(p, c, || {
+            self.host.op_f(Op::RhombusSetColor, p, 0, 0, 0, &mut [c[0], c[1], c[2], 0.0])
+        });
     }
 
     fn st(&self) -> State {
         *self.s.borrow()
     }
 
-    /// The destructor: the two texts, when made.
+    /// The destructor: the two texts, when made, and the rhombi.
     pub fn release(&self) {
+        self.rh.free();
         let s = self.st();
         if s.text != 0 {
             self.host.op(Op::TextDelete, s.text, 0, 0, 0);
@@ -118,9 +183,9 @@ impl EeUiStatusBar {
         let h = &self.host;
         let border = h.op(Op::BorderThickness, 0, 0, 0, 0) as c_ulong;
         let r = h.op(Op::BaseCopyData, 0, 0, 0, 0);
-        h.op(Op::RhombusCopy, 0, 0, 0, 0);
-        if let Some(fill) = status::copy_fill(h.get_rect(Op::RhombusRect, COPY), border) {
-            h.op_rect(Op::RhombusSetRect, COPY, 0, fill);
+        draw2d::rhombus_assign(self.rh.copy, self.rh.bar, || h.op(Op::RhombusCopy, 0, 0, 0, 0));
+        if let Some(fill) = status::copy_fill(self.rect(COPY), border) {
+            self.set_rect(COPY, fill);
         }
         let s = self.st();
         if s.text != 0 && h.op(Op::TextLength, s.text, 0, 0, 0) > 0 {
@@ -137,8 +202,9 @@ impl EeUiStatusBar {
 
     pub fn draw_polygons(&self) -> isize {
         let mut r = self.host.op(Op::BaseDrawPolygons, 0, 0, 0, 0);
-        if self.host.get_rect(Op::RhombusRect, COPY).width() > 0.0 {
-            r = self.host.op(Op::RhombusDraw, COPY, 0, 0, 0);
+        if self.rect(COPY).width() > 0.0 {
+            let p = self.rh.copy;
+            r = draw2d::rhombus(p, || self.host.op(Op::RhombusDraw, p, 0, 0, 0));
         }
         r
     }
@@ -156,8 +222,8 @@ impl EeUiStatusBar {
     pub fn set_current_range_value(&self, value: c_long) {
         let s = self.st();
         let width = self.host.op(Op::Width, 0, 0, 0, 0) as c_ulong;
-        let (value, fill) = status::fill(value, s.min, s.max, width, self.host.get_rect(Op::RhombusRect, BAR));
-        self.host.op_rect(Op::RhombusSetRect, BAR, 0, fill);
+        let (value, fill) = status::fill(value, s.min, s.max, width, self.rect(BAR));
+        self.set_rect(BAR, fill);
         if self.st().current != value {
             self.s.borrow_mut().current = value;
             self.host.op(Op::SetDirty, 1, 0, 0, 0);
@@ -169,7 +235,7 @@ impl EeUiStatusBar {
         h.op_f(Op::BaseSetLocation, 0, 0, 0, 0, &mut [x, y, 0.0, 0.0]);
         let border = h.op(Op::BorderThickness, 0, 0, 0, 0) as c_ulong;
         let (fill, text) = status::location(h.rect(), border);
-        h.op_rect(Op::RhombusSetRect, BAR, 0, fill);
+        self.set_rect(BAR, fill);
         self.set_current_range_value(self.st().current);
         self.s.borrow_mut().text_rect = text;
     }
@@ -213,12 +279,8 @@ impl EeUiStatusBar {
                 }
                 self.set_current_range_value(a as c_ulong as c_long);
             }
-            C::SetStatusBarOpacity => {
-                h.op_f(Op::RhombusSetOpacity, BAR, 0, 0, 0, &mut [buf[0], 0.0, 0.0, 0.0]);
-            }
-            C::SetStatusBarColor => {
-                h.op_f(Op::RhombusSetColor, BAR, 0, 0, 0, &mut [buf[0], buf[1], buf[2], 0.0]);
-            }
+            C::SetStatusBarOpacity => self.set_opacity(buf[0]),
+            C::SetStatusBarColor => self.set_color([buf[0], buf[1], buf[2]]),
             C::SetText => {
                 if self.st().text == 0 {
                     let t = h.op(Op::TextCreate, b, 0, 0, 0);

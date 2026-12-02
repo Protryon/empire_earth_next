@@ -133,8 +133,6 @@ enum class EeSimDriverSed : uint32_t {
   GroupEntity,
   ShellOp,
   ShellOf,
-  ControlTypeName,
-  EventTypeName,
   DisplayMode,
   ControlId,
   ControlIndex,

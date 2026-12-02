@@ -30,7 +30,6 @@ public:
     {
         ee_won_front_call(EeWonFrontCall::GamesConstruct, this, (intptr_t)inFont);
     }
-    ~EEUICWonNetGamesBox() { ee_won_front_call(EeWonFrontCall::GamesDestruct, this, 0); }
     // CopyData (+0x14 0x25b68e) and DrawTextA (+0x1c 0x25b6b5: six columns per line; joinable games, not in progress
     // and not full, in bold black, the others in grey) are its kind's, EeUiListKind::WonGames (ee_game screens
     // list_kinds.rs over wonfront.rs; DrawPolygons, +0x18 0x25b6b0, is the base's)

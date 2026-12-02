@@ -6,15 +6,6 @@ use crate::screens::diplomacy::{DiplomacyHost, EeScreensDiplomacyPlayer};
 use crate::screens::menus::EE_SCREENS_TEXT_STRING;
 use crate::screens::menus_ffi::Form;
 
-/// cbindgen:ignore
-mod sys {
-
-    extern "C" {
-        /// `gWorld.GetPlayer(index)->IsHuman()` (a virtual).
-        pub fn ee_screenscpp_player_is_human(index: u32) -> bool;
-    }
-}
-
 /// One of the diplomacy form's events and its result; `None` for another form's.
 pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<c_long> {
     crate::screens::diplomacy::dispatch(host, event)
@@ -28,7 +19,7 @@ impl DiplomacyHost for Form {
         let begun = crate::screens::sgvw::begin();
         // SAFETY: a player of the world (the fill found it)
         let r =
-            crate::screens::hud_views::diplomacy_player(index, || unsafe { sys::ee_screenscpp_player_is_human(index) });
+            crate::screens::hud_views::diplomacy_player(index, || crate::screens::es_direct::player_is_human(index));
         if let Some(g) = begun {
             crate::screens::sgvw::record(g, &format!("DP {index} {r:?}"));
         }

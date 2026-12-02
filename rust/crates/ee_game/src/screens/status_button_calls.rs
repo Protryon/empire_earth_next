@@ -288,7 +288,7 @@ pub(crate) fn set_location(c: &mut impl Cpp, button: usize, x: f32, y: f32) {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIFMGStatusButton`'s constructor's body (`rectangle` the `GERectangle*`, `table` the
