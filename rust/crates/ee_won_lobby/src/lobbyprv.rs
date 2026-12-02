@@ -780,10 +780,14 @@ fn init(input: isize, init_func: isize, op: &dyn Fn(Op, isize) -> isize) -> isiz
     let resource_directory = conf.map(|c| c.resource_directory.clone()).unwrap_or_default();
     op(Op::SetResourceFolder, text(&resource_directory).as_ptr() as isize);
     // GetLobbyResourceConfigTable(input)
-    op(Op::ResInit, input);
+    // (in the game the table's Rust object: its loader and control ids registered here, R6 WON round 54)
+    crate::resource::game_init(op(Op::ResInit, input));
     on(Op::ResGuiInit);
     for &a in ALLOCATORS {
-        on(a);
+        // the allocators Rust adds in the game (lobbyalloc.rs, R6 WON round 54)
+        if !crate::lobbyalloc::prv(a) {
+            on(a);
+        }
     }
     crate::srvlistctl::ee_won_lobbyctl_init_columns();
     for (name, value) in conf.map(|c| c.defines.clone()).unwrap_or_default() {

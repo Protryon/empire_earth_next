@@ -4176,6 +4176,9 @@ using EeWonLobbyCtlHostFn = ptrdiff_t(*)(void *ctl,
                                          ptrdiff_t b,
                                          ptrdiff_t c);
 
+/// The host: `Browse(std::string(GUIString(text)))` (the platform's URL opener) for the held text `text`.
+using EeWonImgTextHostFn = ptrdiff_t(*)(void *text);
+
 /// The host: `(logic, op, a, b, c, d) -> result`. `logic` is the C++ object the Rust one belongs to.
 using EeWonLobbyHostFn = ptrdiff_t(*)(void *logic,
                                       EeWonLobbyOp op,

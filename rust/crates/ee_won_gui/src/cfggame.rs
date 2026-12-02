@@ -1343,7 +1343,59 @@ pub(crate) fn body_op(op: crate::cfgbody::EeWonCfgBodyOp, k: isize, x: isize, y:
     // and the scheme's) and the base `HandleInstruction(parser x, the text y, z bytes)` on the Rust objects (R6 WON
     // round 54; an exception is the channel's)
     let cfg = || crate::compcfg::obj_of(k).cast::<c_void>();
+    // a held text in a box (the original's `new GUIString(...)`, its one pointer), freed by TextFree: the button's
+    // text and `k->ReadString(false)` (R6 WON round 54: their C++ cases went)
+    let boxed = |data: isize| Box::into_raw(Box::new(data)) as isize;
     match op {
+        B::BtnTextHold => {
+            let comp = crate::compcfg::game_component(k);
+            // SAFETY: the config's live button; its text (a `const GUIString*`, NULL for none)
+            let s = unsafe {
+                crate::compobj::ee_won_comp_call(
+                    comp as *mut c_void,
+                    Some(crate::compobj::ee_won_comp_game_host),
+                    crate::compobj::EeWonCompCall::ButtonText,
+                    0,
+                    0,
+                    0,
+                )
+            };
+            let data = if s == 0 {
+                crate::guistrobj::gstr_from_units(&[]) as isize
+            } else {
+                // SAFETY: a live GUIString: its data pointer
+                unsafe { *(s as *const isize) }
+            };
+            // SAFETY: a live text
+            unsafe { crate::guistrobj::gstr_ref(data as *const crate::guistrobj::EeWonGstr) };
+            return Some(boxed(data));
+        }
+        B::ReadTextHold => {
+            let mut out: isize = 0;
+            if !cfg().is_null() {
+                // SAFETY: a config call on the config's live Rust object; the held text at `out`
+                let r = unsafe {
+                    crate::compcfg::game_call(cfg(), crate::compcfg::EeWonCcCall::ReadString, &mut out as *mut isize as isize, 0, 0, 0)
+                }?;
+                if r == ee_won_net::exc::EE_WON_THROWN {
+                    return Some(r);
+                }
+            }
+            if out == 0 {
+                out = crate::guistrobj::gstr_from_units(&[]) as isize;
+                // SAFETY: the new text
+                unsafe { crate::guistrobj::gstr_ref(out as *const crate::guistrobj::EeWonGstr) };
+            }
+            return Some(boxed(out));
+        }
+        B::TextFree => {
+            // SAFETY: a box BtnTextHold or ReadTextHold made; its held text
+            let data = *unsafe { Box::from_raw(x as *mut isize) };
+            if data != 0 {
+                unsafe { crate::guistrobj::gstr_release(data as *const crate::guistrobj::EeWonGstr) };
+            }
+            return Some(0);
+        }
         B::EnsureComma | B::BaseInstruction if cfg().is_null() => return None,
         // SAFETY: a config call on the config's live Rust object
         B::EnsureComma => {

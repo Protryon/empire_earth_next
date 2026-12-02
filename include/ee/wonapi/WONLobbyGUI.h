@@ -561,23 +561,12 @@ struct FontDescriptor {
 class ComponentConfig : public ConfigObject {
 public:
     bool ReadConfig_Unsafe(Component*,const char*,ResourceConfigTable*,ConfigParser*);
-    void InitComponents(); // once, then every child config in name order
     static void SetResourceFolder(const std::string&);
-    void EnsureComma();
-    SmartPtr<Font> ReadFont();
-    SmartPtr<Image> ReadImage(bool);
-    int ReadInt();
-    Component* ReadComponent();
-    bool EndOfString();
-    static std::string GetResourceFile(const std::string&);
 
     explicit ComponentConfig(EeWonCfgKind inKind = EeWonCfgKind::Component);
     virtual ~ComponentConfig(); // (its ConfigObject hooks, Virtual24 and GetNamedValue: compcfg.rs, R6 WON round 54)
     virtual void SetComponent(Component* c) { ee_won_cfg_set_component(this, c); } // (compcfg.rs)
-    GUIString ReadString(bool);
-    int ReadColor();
     Component* Fn386860(const std::string& inName); // the named child config's component, borrowed
-    bool ReadBool();
     SmartPtr<Component> mComponent;
     GUIString mConfigError;
     bool mHasSetWidth,mHasSetHeight,mHaveInitedComponents;
@@ -594,21 +583,15 @@ public:
     Component* target = NULL; Component* refs[4] = {}; int params[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
     SmartPtr<ColorScheme> mColorScheme;
     Image* GetImage(); // an image kind's (the filter's 0x38cc80 builds its native image)
-    void SetRawImage(RawImage*); //38c6e0 (the filter)
     Font* GetFont(); // 0x38a300; recalculates the font on demand
     void SetFont(Font*); //38a3e0
 };
 // the original config classes' names (kinds of ComponentConfig: a container's is CfgNewOfKind(EeWonCfgKind::Container))
 typedef ComponentConfig ContainerConfig, ImageConfig, StretchImageConfig, StretchCenterImageConfig, ImageFilterConfig,
     FontConfig, PercentLayoutConfig, ColorSchemeConfig;
-// a config or a component of a type for the resource table's allocators (the original's one-line CfgFactory and
-// CompFactory statics, one template each since R6 WONLobby round 25); a config of a kind (round 26)
-template<class C> ComponentConfig* NewConfigOf() { return new C; }
 ComponentConfig* CfgNewOfKind(EeWonCfgKind); // a config of a kind (WindowManager.cpp)
-template<EeWonCfgKind K> ComponentConfig* NewConfigOf() { return CfgNewOfKind(K); }
+// a component of a type for the resource table's allocators (the original's one-line CompFactory statics)
 template<class T> Component* NewComponentOf() { return new T; }
-// a Rust-made class's allocator (its config's factory)
-template<EeWonMadeClass K> Component* NewMadeOf() { return (Component*)ee_won_comp_made_new(K, 0); }
 
 
 // (ConfigObjectException: WONLobbyGuard.h)

@@ -253,6 +253,7 @@
 #include "rust/won_lobby/imgtext.h"
 #include "rust/won_lobby/lanlogic.h"
 #include "rust/won_lobby/lanobj.h"
+#include "rust/won_lobby/lobbyalloc.h"
 #include "rust/won_lobby/lobbycfgrd.h"
 #include "rust/won_lobby/lobbyconf.h"
 #include "rust/won_lobby/lobbyctl.h"
