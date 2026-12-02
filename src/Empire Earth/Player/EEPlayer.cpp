@@ -462,12 +462,6 @@ void EEPPlayerEventList::AddPlayerEvent(const EETileLocation& inTile, const EETi
 // the statistics' op behind Set's gate (ee_units player_stats.rs; EEPlayerStatistics, ee/EEPlayer.h)
 void EEPlayerStatistics::Record(uint32_t inOp, long inSeries, long inValue) { ee_units_stats_record(this, inOp, inSeries, inValue); }
 
-// ---- the tech tree's C++ calls for Rust (were EETechTree.cpp's; ee_game tech_tree host.rs, load.rs)
-#include "ee/EEEvent.h"
-
-static_assert(kTechEpochPrehistoric == 0 && kTechNone == 100000 && kTechFirstNodeID == 1000 &&
-              IDS_PREHISTORIC_AGE == 30145, "ee_game tech_tree load.rs");
-
 // Returns true when the player has explored the tile (visibility above 1) or sees the whole map
 bool EETile::IsSeenBy(EEPlayer* inPlayer)
 {

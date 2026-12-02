@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// The headers the C++ names come from.
-const HEADERS: [&str; 8] = [
+const HEADERS: [&str; 9] = [
     "include/rust/sim/unit_ids.h",
     "include/rust/sim/game_ids.h",
     "include/rust/sim/tech_consts.h",
@@ -15,6 +15,7 @@ const HEADERS: [&str; 8] = [
     "include/ee/EEUnitGoal.h",
     "include/rust/sim/tech_tree_ids.h",
     "include/ee/EEStringIDs.h",
+    "include/ee/EETechTreeTechID.h",
 ];
 
 /// A C++ constant's value: `#define NAME value` or an enumerator `NAME = value,` of the headers.
@@ -30,6 +31,7 @@ fn c(name: &str) -> i64 {
                 let (n, v) = match words.as_slice() {
                     ["#define", n, v, ..] => (*n, *v),
                     [n, "=", v, ..] => (*n, v.trim_end_matches(',')),
+                    ["const", _, n, "=", v, ..] => (*n, v.trim_end_matches(';')),
                     _ => continue,
                 };
                 let v = match v.strip_prefix("0x") {
@@ -113,5 +115,16 @@ fn server_rs_strings() {
         ("IDS_MSG_GAME", SS_IDS_MSG_GAME),
         ("IDS_HOST_IS_NOT_RESPONDING_PLEASE_WAIT", SS_IDS_HOST_IS_NOT_RESPONDING),
         ("IDS_SECONDS", SS_IDS_SECONDS),
+    ]);
+}
+
+/// Once EEPlayer.cpp's static_assert "ee_game tech_tree load.rs".
+#[test]
+fn tech_tree_load_rs_constants() {
+    check(&[
+        ("kTechEpochPrehistoric", 0),
+        ("kTechNone", 100000),
+        ("kTechFirstNodeID", 1000),
+        ("IDS_PREHISTORIC_AGE", 30145),
     ]);
 }
