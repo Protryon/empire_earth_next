@@ -1156,7 +1156,9 @@ impl RandomMap {
         progress(0.38);
         self.pass(world, |g, host| g.smooth_heights(host));
         if self.aoi {
-            // "Age of AI": the rivers, after the smoothing (which would fill a one-tile channel) and before the mesh
+            // "Age of AI": the plateaus and rivers, after the smoothing (which would fill a one-tile channel) and
+            // before the mesh. The rivers carve through the plateaus.
+            self.run_step(Step::AoiHighlands);
             self.run_step(Step::AoiRivers);
         }
         h(O::MapSetCliffTexture, c, &[self.sc.cliff_texture as i64]);

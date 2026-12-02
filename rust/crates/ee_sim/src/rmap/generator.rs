@@ -726,6 +726,68 @@ fn aoi_carve_river(map: &mut Map, start: f32, extent: i32, seed: u32, deep: f32)
     }
 }
 
+/// "Age of AI": a plateau on each player's land, away from the start: a raised disc whose edge falls off
+/// smoothly (upstream `mg_heights`' plateau fade), so a continent has high ground and cliffs. Only the
+/// continent layouts get one (the islands are too small), and it never rises over the start's flat disc.
+pub fn aoi_highlands(map: &mut Map) {
+    let opts = map.aoi_opts;
+    if matches!(opts[0].clamp(0, 4), 3 | 4) {
+        return;
+    }
+    let extent = map.s.maximum_x as i32;
+    if extent < 32 {
+        return;
+    }
+    let sea = map.s.land_elevation_threshold;
+    // a raise of a tenth of the way to the top of the height range
+    let high = sea + 0.10 * (1.0 - sea).max(0.05);
+    for (pi, p) in map.players.iter().enumerate() {
+        if p.is_neutral || p.tiles.is_empty() {
+            continue;
+        }
+        let (cx, cy) = (p.position.x, p.position.y);
+        let radius = p.radius.max(6.0);
+        let plate_r = (radius * 0.30).max(2.0);
+        let fall = (plate_r * 0.6).max(1.0);
+        let off = radius * 0.75;
+        // keep the whole plateau clear of the start's flat disc
+        if off - plate_r - fall < 7.0 {
+            continue;
+        }
+        let ang = aoi_hash(pi as i32, 60, map.s.seed ^ 0xA01F_00C1) * 6.2831853;
+        let (px, py) = (cx + ang.cos() * off, cy + ang.sin() * off);
+        let x0 = ((px - plate_r - fall) as i32).max(0);
+        let x1 = ((px + plate_r + fall) as i32).min(extent);
+        let y0 = ((py - plate_r - fall) as i32).max(0);
+        let y1 = ((py + plate_r + fall) as i32).min(extent);
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                let (ux, uy) = (x as u32, y as u32);
+                if map.valid_tiles.get(ux, uy) == 0 || map.flat_tiles.get(ux, uy) != 0 {
+                    continue;
+                }
+                // only raise land, never the sea
+                if map.tiles.get(ux, uy) & 0x7fff == 0 {
+                    continue;
+                }
+                let d = ((x as f32 - px).powi(2) + (y as f32 - py).powi(2)).sqrt();
+                let t = if d <= plate_r {
+                    1.0
+                } else if d >= plate_r + fall {
+                    0.0
+                } else {
+                    1.0 - (d - plate_r) / fall
+                };
+                let t = t * t * (3.0 - 2.0 * t);
+                let h = map.heights.get(ux, uy);
+                if high > h {
+                    map.heights.set(ux, uy, h + (high - h) * t);
+                }
+            }
+        }
+    }
+}
+
 /// `CMUCreateTrees`: each owner's forests, a centre on a ring around one of its clump centres, then a forest grower.
 pub fn create_trees(map: &mut Map) {
     if map.tree_types.is_empty() || map.s.max_clumps_per_forest.wrapping_mul(map.s.forests_per_player) == 0 {
@@ -1271,6 +1333,7 @@ pub enum Step {
     FilterHeightMap,
     Shallows,
     AoiRivers,
+    AoiHighlands,
     Resources,
     Trees,
 }
@@ -1286,6 +1349,7 @@ pub fn run_step(map: &mut Map, step: Step) {
         Step::FilterHeightMap => fractal::filter_height_map(map),
         Step::Shallows => generate_shallows(map),
         Step::AoiRivers => aoi_rivers(map),
+        Step::AoiHighlands => aoi_highlands(map),
         Step::Resources => generate_resources(map),
         Step::Trees => create_trees(map),
     }
@@ -1452,6 +1516,23 @@ mod tests {
         }
         // the channel between them is water
         assert_eq!(map.tiles.get(32, 32) & 0x7fff, 0);
+    }
+
+    #[test]
+    fn aoi_highlands_raise_land_but_not_the_start_disc() {
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.aoi_opts = [1, 0, 1, 1, 0];
+        map.s.land_elevation_threshold = 0.5;
+        map.players = vec![Player { position: Point::new(32.0, 32.0), index: 1, ..Player::default() }];
+        aoi_land(&mut map);
+        let before = map.heights.clone();
+        aoi_highlands(&mut map);
+        let raised = (0..64).any(|x| (0..64).any(|y| map.heights.get(x, y) > before.get(x, y) + 1e-6));
+        assert!(raised, "a continent got no high ground");
+        // the start's flat disc is untouched
+        assert_eq!(map.heights.get(32, 32), before.get(32, 32));
+        assert_eq!(map.flat_tiles.get(32, 32), 1);
     }
 
     #[test]
