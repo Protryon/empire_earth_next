@@ -205,7 +205,6 @@ pub extern "C" fn ee_screens_ae_affects_player_reversed(effect: usize, player: i
 }
 
 /// `Init(data)` of a template (`data` an `EEAreaEffectData*`, the record's layout).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_aet_init(template: usize, data: usize) -> bool {
     // SAFETY: the caller's record, the same layout
     let d = unsafe { *(data as *const EeAreaEffectData) };
@@ -213,7 +212,6 @@ pub unsafe extern "C" fn ee_screens_aet_init(template: usize, data: usize) -> bo
 }
 
 /// `EEAEPassFunctor::Apply(unit)`: one unit of a manager pass.
-#[no_mangle]
 pub extern "C" fn ee_screens_aem_pass(which: u32, arg: usize, player: u64, elapsed: f32, x: f32, y: f32, unit: usize) {
     obj::pass(&mut Ffi, which, arg, player, elapsed, x, y, unit)
 }
@@ -251,7 +249,6 @@ pub extern "C" fn ee_screens_ael_keep_strongest(list: usize) {
 }
 
 /// TEST ONLY: the capture's record after a tick (`EEAECaptureTick`'s target).
-#[no_mangle]
 pub extern "C" fn ee_screens_ae_capture_tick(elapsed: f32) {
     static TEMPLATES: AtomicBool = AtomicBool::new(false);
     crate::screens::area_effect_capture::tick(&mut Ffi, elapsed, &TEMPLATES, &mut ee_sim::app::capture::commit)

@@ -81,28 +81,11 @@ void **ee_ui_key_slot(EeUiKey key);
 /// `UIControl::<which>KeyPressed()`.
 bool ee_ui_key_pressed(EeUiKeyPress which);
 
-/// `EeUiOp::ManagerBitmap`'s `a` as the manager's bitmap index.
-uint32_t ee_ui_obj_manager_bitmap(ptrdiff_t a);
-
-/// The constructor's key lookup.
-void ee_ui_control_fetch_keys();
-
 /// `UIControl::SetBorderColors(dark, light)`.
 ///
 /// # Safety
 /// `dark` and `light` three live floats each.
 void ee_ui_set_border_colors(const float *dark, const float *light);
-
-/// `UIControl::DrawBorder`: [`crate::draw2d::ee_ui_draw_border`] in the border colours.
-///
-/// # Safety
-/// As `ee_ui_draw_border`.
-long ee_ui_control_draw_border(void *rasterizer,
-                               unsigned long screen,
-                               EeUiRect rect,
-                               unsigned long thickness,
-                               float opacity,
-                               unsigned long border_type);
 
 /// UIControl's constructor: its two background rhombi made (UIControl.cpp's shims), the record's state
 /// ([`crate::controlobj::ee_ui_control_init`] over [`ee_ui_control_host`]) with the border type, the shared keys looked up.

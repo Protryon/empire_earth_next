@@ -153,7 +153,6 @@ pub extern "C" fn ee_screens_selt_main(thread: *mut c_void) -> c_ulong {
 }
 
 /// The text actions' `Virtual4` (`action` its [`EeScreensSeltInfo`]): the export (`import` false) or the import.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_run(action: *mut c_void, import_text: bool) {
     if import_text {
         import(&mut host(), action as usize);
@@ -163,7 +162,6 @@ pub extern "C" fn ee_screens_seia_run(action: *mut c_void, import_text: bool) {
 }
 
 /// The questions' answers: `EESEExportTextAnswer(spec)` (`import` false) or `EESEImportTextAnswer(info)`.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
     if import_text {
         import_answer(&mut host(), p as usize);
@@ -174,7 +172,6 @@ pub extern "C" fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
 
 /// The buttons' events' `ProcessEvent(form)` (the `EESEERust` kinds `EE_SCREENS_SEE_TEXT_*`): the export (`import`
 /// false) or the import.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_event(form: *mut c_void, import_text: bool) -> c_long {
     (if import_text { import_event(&mut host(), form as usize) } else { export_event(&mut host(), form as usize) })
         as c_long

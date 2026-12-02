@@ -83,26 +83,22 @@ pub extern "C" fn ee_screens_actions_post(action: *mut c_void) {
 }
 
 /// `EEUserInterface::ProcessActions`: runs the queued actions under the UI copy lock and the world's write lock.
-#[no_mangle]
 pub extern "C" fn ee_screens_actions_process() {
     ACTIONS.process(&mut Host);
 }
 
 /// `EEUserInterface::Undo`: 0, or 7 when there is nothing to undo.
-#[no_mangle]
 pub extern "C" fn ee_screens_actions_undo() -> c_long {
     ACTIONS.undo(&mut Host) as c_long
 }
 
 /// `EEUserInterface::Redo`: 0, or 7 when there is nothing to redo.
-#[no_mangle]
 pub extern "C" fn ee_screens_actions_redo() -> c_long {
     ACTIONS.redo(&mut Host) as c_long
 }
 
 /// `EEUserInterface::ClearQueue`: releases every action of a queue (0 the action queue, 1 the undo list, 2 the redo
 /// list).
-#[no_mangle]
 pub extern "C" fn ee_screens_actions_clear(queue: u32) {
     let queue = match queue {
         0 => Queue::Actions,

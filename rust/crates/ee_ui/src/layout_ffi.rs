@@ -27,7 +27,6 @@ pub unsafe extern "C" fn ee_ui_layout_calculate(
 }
 
 /// `UILayoutUtility::OffsetLeft`/`OffsetRight`/`OffsetTop`/`OffsetBottom`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_layout_offset(layout: *mut Layout, edge: Edge, amount: c_long, size: c_ulong) {
     (*layout).offset(edge, amount, size);
 }

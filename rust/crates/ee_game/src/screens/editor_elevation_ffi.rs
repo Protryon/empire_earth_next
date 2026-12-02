@@ -33,7 +33,6 @@ pub struct EeScreensSeElevation(ElevationTab);
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seel_new(
     form: *mut c_void,
     scroll: *mut c_void,
@@ -50,7 +49,6 @@ pub unsafe extern "C" fn ee_screens_seel_new(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_seel_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seel_free(tab: *mut EeScreensSeElevation) {
     if tab.is_null() {
         return;
@@ -63,7 +61,6 @@ pub unsafe extern "C" fn ee_screens_seel_free(tab: *mut EeScreensSeElevation) {
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_seel_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seel_call(tab: *const EeScreensSeElevation, what: u32, x: f32, y: f32) {
     if tab.is_null() {
         return;

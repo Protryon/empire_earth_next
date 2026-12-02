@@ -223,14 +223,12 @@ pub(crate) fn handler<C: Cpp + ?Sized>(
 const OBJ_MANAGER_BITMAPS: [u32; 18] = [2, 8, 3, 9, 6, 4, 7, 5, 11, 13, 12, 14, 15, 16, 17, 19, 18, 20];
 
 /// `EeUiOp::ManagerBitmap`'s `a` as the manager's bitmap index.
-#[no_mangle]
 pub extern "C" fn ee_ui_obj_manager_bitmap(a: isize) -> u32 {
     OBJ_MANAGER_BITMAPS[a as usize]
 }
 
 /// The constructor's key lookup.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
 pub extern "C" fn ee_ui_control_fetch_keys() {
     fetch_keys(&mut crate::lle_cpp::Ffi);
 }
@@ -254,7 +252,6 @@ pub unsafe extern "C" fn ee_ui_set_border_colors(dark: *const f32, light: *const
 ///
 /// # Safety
 /// As `ee_ui_draw_border`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_control_draw_border(
     rasterizer: *mut c_void,
     screen: core::ffi::c_ulong,

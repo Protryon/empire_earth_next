@@ -87,7 +87,6 @@ pub unsafe extern "C" fn ee_screens_ui_post(
 }
 
 /// `EEUserInterface::PostStartLoading` (0x2792c3): 0x407, 0x413 from the scenario editor.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_ui_post_start_loading(rec: *const EeScreensUserInterfaceFields) {
     let message = ui_objects::start_loading_message(ui_objects::in_scenario_editor());
     post(&*rec, message, core::ptr::null_mut(), core::ptr::null_mut());
@@ -105,7 +104,6 @@ pub unsafe extern "C" fn ee_screens_ui_post_icon_bar_once(rec: *mut EeScreensUse
 
 /// `EEUserInterface::SetLoadProgress(fraction)` (0x27965e): the percentage to the UI thread (0x40a); in a game of
 /// several humans also `EEMLoadPercent(mLocalPlayer, percent)` at every new 20 percent step.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_ui_set_load_progress(rec: *const EeScreensUserInterfaceFields, fraction: f32) {
     /// cbindgen:ignore
     mod sys {

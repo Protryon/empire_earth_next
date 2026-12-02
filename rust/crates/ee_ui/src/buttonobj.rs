@@ -694,7 +694,6 @@ pub extern "C" fn ee_ui_button_new(
 ///
 /// # Safety
 /// `button` came from `ee_ui_button_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_button_free(button: *mut EeUiButton) {
     crate::direct::forget(crate::direct::Kind::Button, button as *const core::ffi::c_void);
     if button.is_null() {

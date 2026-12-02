@@ -35,7 +35,6 @@ pub struct EeScreensSeMap(MapTab);
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_semp_new(
     shell: *mut c_void,
     form: *mut c_void,
@@ -51,7 +50,6 @@ pub unsafe extern "C" fn ee_screens_semp_new(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_semp_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_semp_free(tab: *mut EeScreensSeMap) {
     if tab.is_null() {
         return;
@@ -64,7 +62,6 @@ pub unsafe extern "C" fn ee_screens_semp_free(tab: *mut EeScreensSeMap) {
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_semp_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_semp_call(tab: *const EeScreensSeMap, what: u32, a: i32) {
     if tab.is_null() {
         return;
@@ -84,7 +81,6 @@ pub unsafe extern "C" fn ee_screens_semp_call(tab: *const EeScreensSeMap, what: 
 ///
 /// # Safety
 /// `form` is the editor form.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_semp_kind(form: *mut c_void, id: u32) {
     kind_check(&mut Host, form as usize, id);
 }

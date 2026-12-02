@@ -69,12 +69,6 @@ EeUiScrollBar *ee_ui_scroll_bar_new(void *bar,
                                     unsigned long style,
                                     unsigned long border);
 
-/// The destructor: deletes the parts and frees the object.
-///
-/// # Safety
-/// `bar` came from `ee_ui_scroll_bar_new` (or is NULL) and is not used again.
-void ee_ui_scroll_bar_free(EeUiScrollBar *bar);
-
 /// One of UIScrollBar's methods ([`EeUiScrollBarCall`]).
 ///
 /// # Safety

@@ -1105,7 +1105,6 @@ pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
 ///
 /// # Safety
 /// `form` is the live editor form.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefm_close(form: *mut c_void) {
     close(&mut cpp, form as usize);
 }
