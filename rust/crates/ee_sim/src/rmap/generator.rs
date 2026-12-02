@@ -328,6 +328,11 @@ pub fn aoi_land(map: &mut Map) {
         }
     };
     // the box of one half, widened to hold every start of it (and never past the channel)
+    let half_box = |pts: &[Point], plain: (f32, f32), low: f32, high: f32| -> (f32, f32) {
+        let a = pts.iter().map(|p| p.x).fold(f32::INFINITY, f32::min) - e * 0.04;
+        let b = pts.iter().map(|p| p.x).fold(0.0f32, f32::max) + e * 0.04;
+        (a.min(plain.0).max(low), b.max(plain.1).min(high))
+    };
     let mut blobs: Vec<AoiBlob> = Vec::new();
     let mut hole: Option<AoiBlob> = None;
     let mut lakes: Vec<AoiBlob> = Vec::new();
@@ -340,9 +345,9 @@ pub fn aoi_land(map: &mut Map) {
             // the archipelago: one island round each start, with empty islands between every pair of players
             // (upstream mg_layout: an empty island between each two player islands, pushed in or out by a hash draw)
             3 => {
-                for (i, p) in all.iter().enumerate() {
-                    // one varied island per start (upstream mg_small_shape)
-                    aoi_small_shape(&mut blobs, p.x, p.y, e * 0.21, map.s.seed ^ 0xA01F_00AA, i as i32);
+                for p in &all {
+                    let r = e * 0.105;
+                    blobs.push(AoiBlob { cx: p.x, cy: p.y, rx: r, ry: r, bite: false });
                 }
                 // empty islands between consecutive players around the map centre
                 if all.len() >= 2 {
@@ -1580,6 +1585,24 @@ mod tests {
             let f = ((l.cx - continent.cx) / continent.rx).powi(2) + ((l.cy - continent.cy) / continent.ry).powi(2);
             assert!(f < 0.55, "lake centre {f} is not inside");
             assert!(l.rx > 0.0 && l.ry > 0.0);
+        }
+    }
+
+    #[test]
+    fn aoi_rotation_keeps_starts_dry() {
+        for rot in 0..4 {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [0, rot, 1, 1, 0];
+            map.players = vec![
+                Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+                Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            for p in &map.players {
+                let (x, y) = (p.position.x as u32, p.position.y as u32);
+                assert_ne!(map.tiles.get(x, y) & 0x7fff, 0, "rot {rot}: start in sea");
+            }
         }
     }
 
