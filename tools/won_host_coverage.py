@@ -83,10 +83,17 @@ CHECKS = [
     dict(enum="EeWonCcOp", header="won_gui/compcfg.h", hosts=[GUI / "WindowManager.cpp"],
          # R6 WON GUI round 48: the one-statement cases in the game (cfggame.rs)
          # R6 WON round 53: ComponentConfig's hooks (compcfg.rs Cx::game_virtual)
-         rust=[(RS / "ee_won_gui" / "src" / "cfggame.rs", "cc_op"), (RS / "ee_won_gui" / "src" / "compcfg.rs", "game_virtual")],
-         allowed={v: "R6 WON GUI round 41: the game decodes its sounds in compcfg.rs (soundobj.rs); the drivers' world "
+         # R6 WON round 54: ConfigObject's group calls on the Rust groups (compcfg.rs Cx::group_op)
+         rust=[(RS / "ee_won_gui" / "src" / "cfggame.rs", "cc_op"), (RS / "ee_won_gui" / "src" / "compcfg.rs", "game_virtual"),
+               (RS / "ee_won_gui" / "src" / "compcfg.rs", "group_op")],
+         allowed={**{v: "R6 WON GUI round 41: the game decodes its sounds in compcfg.rs (soundobj.rs); the drivers' world "
                      "answers it (tests/won/drv/won_drv_CompCfg_Sound.inl)"
-                  for v in ("SoundDescNew", "SoundDescFlags", "SoundDescPath", "SoundDecode", "SoundDescFree")}),
+                  for v in ("SoundDescNew", "SoundDescFlags", "SoundDescPath", "SoundDecode", "SoundDescFree")},
+                  **{v: "R6 WON round 54: the game reads a group start on its Rust group (compcfg.rs read_group_start, no "
+                        "string locals); the drivers' worlds answer it"
+                     for v in ("StrNew", "StrTake", "StrFree", "ReadGroupStart")},
+                  "SetMessage": "R6 WON round 54: the game's message is the exception channel's (exc.rs); the drivers' "
+                                "frames take it"}),
     dict(enum="EeWonCcKind", header="won_gui/compcfg.h", hosts=[GUI / "WindowManager.cpp"],
          rust=[], allowed={v: "R6 WON round 34: compcfg.rs's ref_op picks the kind's AddRef / Release op (no C++ case)"
                            for v in ("Config", "Res", "Image", "Font", "Sound", "Component")}),
@@ -334,7 +341,8 @@ CHECKS = [
     dict(enum="EeWonChatLinkOp", header="won_lobby/chatlink.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
     dict(enum="EeWonLobbyCfgRdOp", header="won_lobby/lobbycfgrd.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],
-         rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "cfgrd_ref")], allowed={}),
+         # R6 WON round 54: the reads and throws on the config's Rust object (lobbycfgrd.rs game_op)
+         rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "cfgrd_ref"), (RS / "ee_won_lobby" / "src" / "lobbycfgrd.rs", "game_op")], allowed={}),
     # R6 WON round 34 (net): the model's directory reads (dirread.rs)
     dict(enum="EeWonDirReadOp", header="won_lobby/dirread.h", hosts=[],
          rust=[(RS / "ee_won_lobby" / "src" / "dirread.rs", "game_op")], allowed={}),

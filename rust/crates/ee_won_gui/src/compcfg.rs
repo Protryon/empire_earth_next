@@ -459,7 +459,10 @@ impl Cx {
                 O::ParseChild => g::ee_won_cfgo_parse_child(o, p, b as *mut c_void, d & 1 != 0, d & 2 != 0, null),
                 O::IncludeGroup => g::ee_won_cfgo_include(o, p, true, b as *const u8, d as usize, true, null),
                 O::CoHandleInstruction => g::ee_won_cfgo_handle_instruction(o, p, b as *const u8, d as usize, null),
-                _ => g::ee_won_cfgo_handle_value_instruction(o, p, b as *const u8, d as usize, e as *mut _, null),
+                O::CoHandleValue => {
+                    g::ee_won_cfgo_handle_value_instruction(o, p, b as *const u8, d as usize, e as *mut _, null)
+                }
+                _ => return None,
             }
         };
         Some(if r < 0 { Err(CcErr::Host) } else { Ok(r as isize) })
