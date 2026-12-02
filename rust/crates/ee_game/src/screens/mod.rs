@@ -446,6 +446,12 @@ pub(crate) mod dialog_calls;
 #[cfg(not(test))]
 pub(crate) mod es_direct;
 #[cfg(not(test))]
+pub(crate) mod cu_direct;
+#[cfg(not(test))]
+pub(crate) mod input_direct;
+#[cfg(not(test))]
+pub(crate) mod mm_direct;
+#[cfg(not(test))]
 pub(crate) mod fs_direct;
 #[cfg(not(test))]
 pub(crate) mod gfx_direct;
@@ -491,6 +497,12 @@ pub mod ui_objects;
 #[cfg(not(test))]
 mod ui_objects_ffi;
 pub(crate) mod uit_direct;
+#[cfg(not(test))]
+pub(crate) mod uit_globals;
+#[cfg(not(test))]
+pub(crate) mod uit_lobby;
+#[cfg(not(test))]
+pub(crate) mod uit_world;
 #[cfg(not(test))]
 pub(crate) use ui_objects_ffi::post_if_ui;
 pub mod ui_thread;

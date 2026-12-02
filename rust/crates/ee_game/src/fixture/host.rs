@@ -471,13 +471,9 @@ pub fn state() -> i64 {
     #[cfg(not(test))]
     {
         use crate::gamecpp::globals::have;
-        extern "C" {
-            fn ee_screenscpp_ui_has_keyboard() -> bool;
-        }
         let bit = |on: bool, b: i64| if on { b } else { 0 };
         let (map, lock) = crate::sim_driver::sim_host::world_map_and_lock();
-        // SAFETY: the C++ global's read
-        let keyboard = unsafe { ee_screenscpp_ui_has_keyboard() };
+        let keyboard = crate::screens::input_direct::ui_has_keyboard();
         bit(have!(gPhysics), EE_FIXTURE_STATE_PHYSICS)
             | bit(map != 0, EE_FIXTURE_STATE_MAP)
             | bit(!lock.is_null(), EE_FIXTURE_STATE_LOCK)
