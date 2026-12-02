@@ -361,6 +361,15 @@ mod imp {
         }
     }
 
+    /// `gDataPath` (`civ`: `gCivilizationDataPath`).
+    fn data_path(civ: bool) -> usize {
+        if civ {
+            crate::gamecpp::globals::get!(gCivilizationDataPath) as usize
+        } else {
+            crate::gamecpp::globals::get!(gDataPath) as usize
+        }
+    }
+
     pub(super) fn int(op: O, p: P, a: &[i64; 8], f: &[f32; 8]) -> Option<i64> {
         let cx = || rec::cx(p);
         // SAFETY (every unsafe block): the C++ case's call, over the live objects the caller passed
@@ -385,12 +394,8 @@ mod imp {
                     ee_render::ge::modobj::ee_ge_mod_dereference(ee_render::ge::cppobj::counted(p as usize));
                     0
                 }
-                O::DataPathDereference => {
-                    ee_render::ge::cppobj::release(crate::gamecpp::globals::get!(gDataPath) as usize);
-                    0
-                }
-                O::CivPathDereference => {
-                    ee_render::ge::cppobj::release(crate::gamecpp::globals::get!(gCivilizationDataPath) as usize);
+                O::DataPathDereference | O::CivPathDereference => {
+                    ee_render::ge::cppobj::release(data_path(op == O::CivPathDereference));
                     0
                 }
                 // ---- the units

@@ -1587,8 +1587,11 @@ pub(crate) fn dlg_font_release() {
 }
 /// The mini map's bitmap `i` (map, world, flare) released.
 pub(crate) fn mm_bitmap_dereference(i: u32) {
-    const SLOTS: [EeScreensScratch; 3] =
-        [EeScreensScratch::kScratchMapBitmap, EeScreensScratch::kScratchWorldBitmap, EeScreensScratch::kScratchFlareBitmap];
+    const SLOTS: [EeScreensScratch; 3] = [
+        EeScreensScratch::kScratchMapBitmap,
+        EeScreensScratch::kScratchWorldBitmap,
+        EeScreensScratch::kScratchFlareBitmap,
+    ];
     scratch_release(SLOTS[i as usize])
 }
 /// The status box icon's bitmap released.
@@ -1615,10 +1618,14 @@ pub(crate) fn pt_bitmap_release(p: usize) {
 }
 /// The status bar's two bitmaps.
 pub(crate) fn sba_bitmap140_dereference(bar: usize) {
-    ref_release(with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |r| r.mBitmap140) as usize)
+    ref_release(
+        with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |r| r.mBitmap140) as usize
+    )
 }
 pub(crate) fn sba_bitmap144_dereference(bar: usize) {
-    ref_release(with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |r| r.mBitmap144) as usize)
+    ref_release(
+        with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |r| r.mBitmap144) as usize
+    )
 }
 /// The status button's icon and dither bitmaps.
 pub(crate) fn sbt_icon_dereference(button: usize) {

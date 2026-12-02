@@ -338,7 +338,8 @@ pub unsafe extern "C" fn ee_screens_su_destroy(box_: *mut c_void) {
 /// The box's click and lasso handlers (counted actions), each handed to `f`.
 fn su_handlers(box_: *mut c_void, f: fn(usize)) {
     use crate::screens::hud_fields::EeScreensSelectUnitsObjects as SuO;
-    let (click, lasso) = crate::screens::uit_direct::with_rec!(box_ as usize, SelectUnits, SuO, |r| (r.mClick, r.mLasso));
+    let (click, lasso) =
+        crate::screens::uit_direct::with_rec!(box_ as usize, SelectUnits, SuO, |r| (r.mClick, r.mLasso));
     f(click as usize);
     f(lasso as usize);
 }
