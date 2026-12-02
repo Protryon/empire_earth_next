@@ -1210,24 +1210,6 @@ struct EeTechTreeRecord {
   int32_t mDefaultUnitClass;
 };
 
-/// A node as the host hands it: the C++ object (for the host's calls) and its two records.
-struct EeTechNodeRef {
-  void *obj;
-  EeTechNodeFields *node;
-  EeTechNodeDataFields *data;
-};
-
-/// One host call's values.
-struct EeTechHostIo {
-  EeTechNodeRef node;
-  /// the researching unit (`EEComplexUnit*`, may be null)
-  void *unit;
-  int32_t v[5];
-  /// a buffer of `count` refs (`EPOCH_NODES`)
-  EeTechNodeRef *nodes;
-  uint32_t count;
-};
-
 /// The host: `(ctx, op, io) -> the operation's result`; `ctx` is the tree (`EETechTree*`).
 using EeTechHostFn = int32_t(*)(void*, int32_t, EeTechHostIo*);
 

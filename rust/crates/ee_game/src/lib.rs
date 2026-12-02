@@ -350,6 +350,9 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the game's UIEvent kinds (ee_ui eventobj.rs EeUiEventKind: screens cpp_events.rs)
     #[cfg(not(test))]
     ee_ui::eventobj::register_event_kinds(screens::cpp_events::event_kind);
+    // gTechTree, the database's tree: constructed here (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; its storage is
+    // global_objects.rs'; never freed, as the process ends with it)
+    tech_tree::load::ee_gamecpp_tech_tree_init(tech_tree::objects::global_tree() as *mut core::ffi::c_void);
     // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
     ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
         new: tech_tree::objects::player_tree_new,

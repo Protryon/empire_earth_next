@@ -200,7 +200,6 @@ bool EEIsSeen(EEUnit* inUnit)
 
 // ------------------------------------------------------------------------- round 10, lane D: the camera
 
-int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPlayer.cpp
 
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define CAM ((EECameraControl*)p)
@@ -236,7 +235,7 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::EcScreenLine: gWorld.GetMap()->GetScreenLine(GE2DPoint(f[0], f[1]), *(GE3DLine*)a[0]);
         break;
     case O::EcLocationOnLine: return gWorld.mMap->GetLocationOnLine(*(GE3DLine*)a[0], *(GE3DPoint*)a[1], true) != NULL;
-    default: return EECore11OpC7(inOp, p, a, f);
+    default: ESVERIFY_AT(inOp == EeGameCpp::UnGetComplex, 1);   // the end of the chain
     }
     return 0;
 }
@@ -1227,8 +1226,6 @@ EE_CONSTRUCT_GLOBAL(EEWorld, gWorld, );
 EE_CONSTRUCT_GLOBAL(EEEvent, gEvent, );
 // chain at 0x53eb69 (wrapper)
 EE_CONSTRUCT_GLOBAL(EEDatabase, gDatabaseObjects, );
-// chain at 0x53eb93 (wrapper)
-EE_CONSTRUCT_GLOBAL(EETechTree, gTechTree, );
 // chain at 0x53ebbd (wrapper)
 EE_CONSTRUCT_GLOBAL(EEToHitTable, gToHitTable, );
 // chain at 0x53ec06 (wrapper)

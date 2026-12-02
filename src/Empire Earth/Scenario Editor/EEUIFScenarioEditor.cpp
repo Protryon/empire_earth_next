@@ -527,7 +527,7 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
         return 0;
     case EE_SCREENS_SEPX_TT_IDS_CLEAR: sSepxIDs.clear();
         return 0;
-    case EE_SCREENS_SEPX_TT_IDS: ee_gamecpp_tech_node_ids(&gTechTree, true, 0, &sSepxIDs);
+    case EE_SCREENS_SEPX_TT_IDS: { size_t n = sSepxIDs.size(); sSepxIDs.resize(n + ee_gamecpp_tech_node_ids(&gTechTree, true, 0, NULL, 0)); ee_gamecpp_tech_node_ids(&gTechTree, true, 0, sSepxIDs.data() + n, sSepxIDs.size() - n); }
         return 0;
     case EE_SCREENS_SEPX_TT_COUNT: return (int32_t)sSepxIDs.size();
     case EE_SCREENS_SEPX_TT_CLEAR: SepxTechs(i[0])->clear();
@@ -1103,7 +1103,7 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_SCALE: return gCPBehaviors[i[0]].mFloatSliderScale;
     case EE_SCREENS_SEETX_UNIT_TYPE_CLASS: *theOut = gUnitClassTable[EEUnitClass::GetUnitTypes()[(size_t)i[0]]]; return 0;
     case EE_SCREENS_SEETX_TECHS_CLEAR: sSeetTechs.clear(); return 0;
-    case EE_SCREENS_SEETX_TECHS_NODE_IDS: ee_gamecpp_tech_node_ids(&gTechTree, true, 0, &sSeetTechs); return 0;
+    case EE_SCREENS_SEETX_TECHS_NODE_IDS: { size_t n = sSeetTechs.size(); sSeetTechs.resize(n + ee_gamecpp_tech_node_ids(&gTechTree, true, 0, NULL, 0)); ee_gamecpp_tech_node_ids(&gTechTree, true, 0, sSeetTechs.data() + n, sSeetTechs.size() - n); } return 0;
     case EE_SCREENS_SEETX_TECHS_PUSH: sSeetTechs.push_back((long)(unsigned long)(uint32_t)i[0]); return 0;
     case EE_SCREENS_SEETX_TECHS_COUNT: return (int32_t)sSeetTechs.size();
     case EE_SCREENS_SEETX_TECHS_AT: return (int32_t)sSeetTechs[(size_t)i[0]];

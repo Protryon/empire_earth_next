@@ -11,13 +11,11 @@ use std::sync::{Mutex, OnceLock};
 use ee_base::fs::cppfile::{self, CppFile};
 use ee_base::fs::spec::{self, EeFsSpec};
 use ee_base::ustring::{ee_ustring_assign, ee_ustring_assign_text, ee_ustring_startup_path};
-use ee_data::tables::EeDataGameVariantFields;
 use ee_sim::app::unit_sets::ee_unit_sets_contains;
 use ee_sim::units::player_objects::objects_of;
 use ee_sim::world::layout::layout;
 use ee_sim::world::{StatsView, WorldRead, WorldView};
 
-use crate::gamecpp::{rec, O};
 use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
 };
@@ -75,7 +73,7 @@ pub(crate) fn civh_put_max_velocity(up: usize, v: f32) {
 /// type, else 0.
 pub(crate) fn civh_variant_factor(kind: i64) -> f32 {
     // SAFETY: the world's game variant record
-    let v = unsafe { &*rec::<EeDataGameVariantFields>(O::TkVariant, 0) };
+    let v = unsafe { &*crate::tech_tree::host::world_variant() };
     for i in 0..10 {
         if v.mSets[i] > 0 && ee_unit_sets_contains(v.mSets[i] as usize, kind as c_long as u32) {
             return v.mFactors[i];

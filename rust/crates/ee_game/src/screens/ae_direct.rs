@@ -367,7 +367,7 @@ pub(crate) fn ae_unit_dereference(unit: usize) {
 /// `gWorld.GetGameVariant()->mMoraleBonus`.
 pub(crate) fn ae_morale_bonus() -> i64 {
     // SAFETY: the world's game variant record (the tech host's)
-    unsafe { (*crate::gamecpp::rec::<ee_data::tables::EeDataGameVariantFields>(O::TkVariant, 0)).mMoraleBonus as i64 }
+    unsafe { (*crate::tech_tree::host::world_variant()).mMoraleBonus as i64 }
 }
 
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, NULL, false, 0, 0)`.

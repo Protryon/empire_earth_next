@@ -1014,20 +1014,6 @@ pub enum EeGameCpp {
     //
     // the client's bodies (server.rs; EEClient.cpp's EECore9OpD3)
     // the tech tree's host (tech_tree host.rs; EETechTree.cpp's EECore9OpD6, EETechTreeNode.cpp's EECore9OpD7)
-    TkPostShowEpochName,
-    TkMainGameForm,
-    TkRefreshGroup,
-    TkEventsEnabled,
-    TkAssert,
-    TkEvent,
-    TkEventEffects,
-    TkEventEffect,
-    TkFilePosition,
-    TkInCostSet,
-    TkVariant,
-    TkClassHasRallyPoint,
-    TkPushId,
-    TkStatsCostScale,
     //
     // ---- round 9, lane E (were EECore9OpE's cases; now EEStartupOp's)
     // the entry wiring (entry.rs; Empire Earth.cpp's EEStartupOp, EECommandLine.cpp's EECommandLineOp)
@@ -1207,7 +1193,6 @@ pub enum EeGameCpp {
     DxMessage,
     DxVerify,
     DxMemoryFile,
-    TbButtonGet,
     DcVerify,
     DcSurfaceLoad,
     DcBytesPerRow,
