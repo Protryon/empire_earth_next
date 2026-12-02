@@ -1496,7 +1496,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_memory(l: *mut c_void) -> c_int 
         }
         st.sorted.push(EeAiUnitsSortEntry { key, id });
     }
-    st.sorted.sort_unstable();
+    st.sorted.sort();
     let mut n = st.sorted.len() as c_long;
     if f.limit >= 0 && n > f.limit {
         n = f.limit;

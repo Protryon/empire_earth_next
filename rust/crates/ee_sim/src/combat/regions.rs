@@ -132,7 +132,7 @@ impl EeCombatUnitRegions {
     /// without duplicates.
     pub fn collect(&self, left: i32, top: i32, right: i32, bottom: i32) -> Vec<EeCombatHandle> {
         let mut v = self.values(left, top, right, bottom);
-        v.sort_unstable();
+        v.sort();
         v.dedup();
         v
     }

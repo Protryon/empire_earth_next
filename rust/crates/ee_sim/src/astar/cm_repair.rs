@@ -310,7 +310,7 @@ pub fn repair_path_area(r: &mut EeAStarCmRecord, x: c_long, y: c_long) {
             join(r, s);
         }
     }
-    sector_ids.sort_unstable();
+    sector_ids.sort();
     sector_ids.dedup();
     for &id in sector_ids.iter().rev() {
         let s = table(r, EeAStarCmTable::PathSectors, id as usize);
