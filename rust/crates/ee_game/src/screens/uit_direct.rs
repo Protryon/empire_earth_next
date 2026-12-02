@@ -180,6 +180,8 @@ pub(crate) enum Rec {
     SciForm = 18,
     /// `EEUIShellControl`'s slots, from its `UIControl*`
     ShellSlots = 19,
+    /// `EEUICSelectUnits`' handlers
+    SelectUnits = 20,
 }
 
 extern "C" {

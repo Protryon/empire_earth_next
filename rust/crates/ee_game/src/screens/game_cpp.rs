@@ -1002,7 +1002,7 @@ shims! {
     fn ct_pressed_bitmap(table: usize, form: usize) -> usize = ee_screenscpp_ct_pressed_bitmap;
     fn um_button_set_normal(button: usize, bitmap: usize) = obj_direct::um_button_set_normal;
     fn um_button_set_pressed(button: usize, bitmap: usize) = obj_direct::um_button_set_pressed;
-    fn um_bitmap_dereference(bitmap: usize) = ee_screenscpp_um_bitmap_dereference;
+    fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
     fn ct_new_pgs_graph(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_pgs_graph;
     fn ct_graph_font(graph: usize, table: usize) = ee_screenscpp_ct_graph_font;
     fn ct_graph_font_color(graph: usize, table: usize) = ee_screenscpp_ct_graph_font_color;
@@ -1069,7 +1069,7 @@ shims! {
     fn sb_bitmap_scale(icon: i64, x: f32, y: f32) = obj_direct::sb_bitmap_scale;
     fn sb_icons_set_loaded(loaded: bool) = ee_screenscpp_sb_icons_set_loaded;
     fn sb_bitmap(icon: i64) -> usize = uit_direct::sb_bitmap;
-    fn sb_bitmap_dereference(icon: i64) = ee_screenscpp_sb_bitmap_dereference;
+    fn sb_bitmap_dereference(icon: i64) = obj_direct::sb_bitmap_dereference;
     fn sb_bitmap_clear(icon: i64) = uit_direct::sb_bitmap_clear;
     fn sb_set_reload_description(drop: i32) = ee_screenscpp_sb_set_reload_description;
     fn sb_reload(index: i64) -> i64 = ee_screenscpp_sb_reload;
@@ -1151,9 +1151,9 @@ shims! {
     fn sbt_set_technology(button: usize, technology: i64) = uit_direct::sbt_set_technology;
     fn sbt_set_unit_type(button: usize, kind: u32) = uit_direct::sbt_set_unit_type;
     fn sbt_set_unit_id(button: usize, id: u32) = uit_direct::sbt_set_unit_id;
-    fn sbt_icon_dereference(button: usize) = ee_screenscpp_sbt_icon_dereference;
+    fn sbt_icon_dereference(button: usize) = obj_direct::sbt_icon_dereference;
     fn sbt_queue_delete(button: usize) = ee_screenscpp_sbt_queue_delete;
-    fn sbt_dither_dereference(button: usize) = ee_screenscpp_sbt_dither_dereference;
+    fn sbt_dither_dereference(button: usize) = obj_direct::sbt_dither_dereference;
     fn sbt_draw_icon(button: usize) -> bool = uit_direct::sbt_draw_icon;
     fn sbt_icon_white(button: usize) = obj_direct::sbt_icon_white;
     fn sbt_draw_icon_bitmap(button: usize) = ee_screenscpp_sbt_draw_icon_bitmap;
@@ -1271,7 +1271,7 @@ shims! {
     fn mm_show_flare(map: usize) -> bool = uit_direct::mm_show_flare;
     fn mm_flare_blink(map: usize) -> bool = uit_direct::mm_flare_blink;
     fn mm_action(map: usize) -> usize = uit_direct::mm_action;
-    fn mm_action_dereference(map: usize) = ee_screenscpp_mm_action_dereference;
+    fn mm_action_dereference(map: usize) = obj_direct::mm_action_dereference;
     fn mm_origin_x(map: usize) -> f32 = ee_screenscpp_mm_origin_x;
     fn mm_origin_y(map: usize) -> f32 = ee_screenscpp_mm_origin_y;
     fn mm_map_rect(map: usize) -> usize = obj_direct::mm_map_rect;
@@ -1307,7 +1307,7 @@ shims! {
     fn mm_set_description() = ee_screenscpp_mm_set_description;
     fn mm_bitmap_new(bitmap: u32) = ee_screenscpp_mm_bitmap_new;
     fn mm_bitmap(bitmap: u32) -> usize = ee_screenscpp_mm_bitmap;
-    fn mm_bitmap_dereference(bitmap: u32) = ee_screenscpp_mm_bitmap_dereference;
+    fn mm_bitmap_dereference(bitmap: u32) = obj_direct::mm_bitmap_dereference;
     fn mm_bitmap_clear(bitmap: u32) = ee_screenscpp_mm_bitmap_clear;
     fn texture_wrap(texture: usize) = obj_direct::texture_wrap;
     fn mm_flare_texture_set(texture: usize) = ee_screenscpp_mm_flare_texture_set;
@@ -1392,7 +1392,7 @@ shims! {
     fn mb_path_new() -> usize = ee_screenscpp_mb_path_new;
     fn mb_path_add(path: usize) = ee_screenscpp_mb_path_add;
     fn mb_path_find(path: usize, bg: usize) -> i64 = ee_screenscpp_mb_path_find;
-    fn mb_path_dereference(path: usize) = ee_screenscpp_mb_path_dereference;
+    fn mb_path_dereference(path: usize) = obj_direct::ref_release;
     fn mb_is_png() -> bool = ee_screenscpp_mb_is_png;
     fn mb_attributes_png() -> i64 = ee_screenscpp_mb_attributes_png;
     fn mb_attributes_jpg() -> i64 = ee_screenscpp_mb_attributes_jpg;
@@ -1414,9 +1414,9 @@ shims! {
     fn mb_copy() -> i64 = ee_screenscpp_mb_copy;
     fn mb_make_texture(screen: usize) -> usize = ee_screenscpp_mb_make_texture;
     fn mb_cell_texture_set(bg: usize, texture: usize, column: u32, row: u32) = ee_screenscpp_mb_cell_texture_set;
-    fn mb_cell_dereference() = ee_screenscpp_mb_cell_dereference;
+    fn mb_cell_dereference() = obj_direct::mb_cell_dereference;
     fn mb_image() -> bool = ee_screenscpp_mb_image;
-    fn mb_image_dereference() = ee_screenscpp_mb_image_dereference;
+    fn mb_image_dereference() = obj_direct::mb_image_dereference;
     fn mb_file() -> bool = ee_screenscpp_mb_file;
     fn mb_file_delete() = ee_screenscpp_mb_file_delete;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
@@ -1588,7 +1588,7 @@ shims! {
     fn sba_font_has_bitmap(font: usize) -> bool = ee_screenscpp_sba_font_has_bitmap;
     fn sba_form_gdi(form: usize) -> bool = obj_direct::sba_form_gdi;
     fn sba_font_bitmap_new(font: usize, form: usize) = ee_screenscpp_sba_font_bitmap_new;
-    fn sba_font_dereference(font: usize) = ee_screenscpp_sba_font_dereference;
+    fn sba_font_dereference(font: usize) = obj_direct::ref_release;
     fn sba_value_new(bar: usize, which: u32, font: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sba_value_new;
     fn sba_value_verify(bar: usize) = ee_screenscpp_sba_value_verify;
     fn sba_value_right(bar: usize, which: u32) = obj_direct::sba_value_right;
@@ -1608,8 +1608,8 @@ shims! {
     fn sba_bar_delete(bar: usize) = ee_screenscpp_sba_bar_delete;
     fn sba_icon_delete(bar: usize) = ee_screenscpp_sba_icon_delete;
     fn sba_value_delete(bar: usize, which: u32) = ee_screenscpp_sba_value_delete;
-    fn sba_bitmap140_dereference(bar: usize) = ee_screenscpp_sba_bitmap140_dereference;
-    fn sba_bitmap144_dereference(bar: usize) = ee_screenscpp_sba_bitmap144_dereference;
+    fn sba_bitmap140_dereference(bar: usize) = obj_direct::sba_bitmap140_dereference;
+    fn sba_bitmap144_dereference(bar: usize) = obj_direct::sba_bitmap144_dereference;
     fn sba_count_delete(bar: usize) = ee_screenscpp_sba_count_delete;
     fn sba_base_copy_data(bar: usize) -> i64 = obj_direct::sba_base_copy_data;
     fn sba_bar_copy_data(bar: usize) -> i64 = obj_direct::sba_bar_copy_data;
@@ -1636,10 +1636,10 @@ shims! {
     fn sba_draw_count(bar: usize, left: f32, top: f32, right: f32, bottom: f32) -> i64 = obj_direct::sba_draw_count;
     // EEUICCommandUnits.cpp's (command_units_calls.rs)
     fn cu_set_listener(cu: usize, listener: usize) = uit_direct::cu_set_listener;
-    fn cu_listener_reference(cu: usize) = ee_screenscpp_cu_listener_reference;
+    fn cu_listener_reference(cu: usize) = obj_direct::cu_listener_reference;
     fn cu_always_dirty(cu: usize) = ee_screenscpp_cu_always_dirty;
     fn cu_model_new(cu: usize) = ee_screenscpp_cu_model_new;
-    fn cu_model_reference(cu: usize) = ee_screenscpp_cu_model_reference;
+    fn cu_model_reference(cu: usize) = obj_direct::cu_model_reference;
     fn cu_point(cu: usize, index: u32, x: f32, y: f32, z: f32) = ee_screenscpp_cu_point;
     fn cu_normal(cu: usize, index: u32) = ee_screenscpp_cu_normal;
     fn cu_coordinate(cu: usize, index: u32, u: f32, v: f32) = ee_screenscpp_cu_coordinate;
@@ -1657,8 +1657,8 @@ shims! {
     fn texture_alpha_texture(texture: usize) = obj_direct::texture_alpha_texture;
     fn texture_color_texture(texture: usize) = obj_direct::texture_color_texture;
     fn cu_material_texture(cu: usize) = ee_screenscpp_cu_material_texture;
-    fn cu_listener_dereference(cu: usize) = ee_screenscpp_cu_listener_dereference;
-    fn cu_model_dereference(cu: usize) = ee_screenscpp_cu_model_dereference;
+    fn cu_listener_dereference(cu: usize) = obj_direct::cu_listener_dereference;
+    fn cu_model_dereference(cu: usize) = obj_direct::cu_model_dereference;
     fn cu_texture_dereference(cu: usize) = obj_direct::cu_texture_dereference;
     // EEScreens.cpp's lobby (lobby_calls.rs)
     fn lobby_header() -> usize = es_direct::lobby_header;
@@ -2216,7 +2216,7 @@ shims! {
     fn uh_combo_trigger(form: usize) -> usize = ee_screenscpp_uh_combo_trigger;
     fn uh_combo_set_trigger(form: usize, event: usize) = ee_screenscpp_uh_combo_set_trigger;
     fn uh_combo_select_first(form: usize) = ee_screenscpp_uh_combo_select_first;
-    fn event_reference(event: usize) = ee_screenscpp_event_reference;
+    fn event_reference(event: usize) = obj_direct::ref_reference;
     fn uh_combo_selection(form: usize, selection: EeScreensShimULongOut) = ee_screenscpp_uh_combo_selection;
     fn uh_object_list_selection(form: usize, selection: EeScreensShimULongOut) -> i32 = obj_direct::uh_object_list_selection;
     fn uh_player_list_selection(form: usize, selection: EeScreensShimULongOut) -> i32 = obj_direct::uh_player_list_selection;
@@ -2334,7 +2334,7 @@ shims! {
     fn dlg_layout_calculate(width: f32, height: f32) = ee_screenscpp_dlg_layout_calculate;
     fn dlg_font16_height() -> f32 = ee_screenscpp_dlg_font16_height;
     fn dlg_font_create(height: i32) = ee_screenscpp_dlg_font_create;
-    fn dlg_font_release() = ee_screenscpp_dlg_font_release;
+    fn dlg_font_release() = obj_direct::dlg_font_release;
     fn dlg_button_font(button: usize) = ee_screenscpp_dlg_button_font;
     fn dlg_new_label(dialog: usize) -> usize = obj_direct::dlg_new_label;
     fn dlg_new_edit(dialog: usize) -> usize = obj_direct::dlg_new_edit;
@@ -2612,7 +2612,7 @@ shims! {
     fn pt_text_color(p: usize) = obj_direct::pt_text_color;
     fn pt_text_location(p: usize, x: f32, y: f32) = obj_direct::pt_text_location;
     fn pt_delete_text(p: usize) = ee_screenscpp_pt_delete_text;
-    fn pt_bitmap_release(p: usize) = ee_screenscpp_pt_bitmap_release;
+    fn pt_bitmap_release(p: usize) = obj_direct::pt_bitmap_release;
     fn pt_draw_text_base(p: usize) = obj_direct::pt_draw_text_base;
     fn pt_draw_level(p: usize) -> i32 = obj_direct::pt_draw_level;
     // EEUICCommandUnits.cpp's (command_units_ops.rs)
@@ -3033,17 +3033,17 @@ shims! {
     fn mfb_background_visible(background: usize) -> bool = ee_screenscpp_mfb_background_visible;
     fn mfb_background_contains(background: usize, x: f32, y: f32) -> bool = ee_screenscpp_mfb_background_contains;
     fn mfb_view_contains(x: f32, y: f32) -> bool = obj_direct::mfb_view_contains;
-    fn mfb_grab_scroll_dereference(form: usize) = ee_screenscpp_mfb_grab_scroll_dereference;
+    fn mfb_grab_scroll_dereference(form: usize) = obj_direct::mfb_grab_scroll_dereference;
     fn mfb_release_grab_scroll() = cpp_direct::mfb_release_grab_scroll;
-    fn mfb_wheel_zoom_dereference(form: usize) = ee_screenscpp_mfb_wheel_zoom_dereference;
-    fn mfb_scroll_dereference(form: usize) = ee_screenscpp_mfb_scroll_dereference;
-    fn mfb_mouse_click_dereference(form: usize) = ee_screenscpp_mfb_mouse_click_dereference;
-    fn mfb_lasso_dereference(form: usize) = ee_screenscpp_mfb_lasso_dereference;
+    fn mfb_wheel_zoom_dereference(form: usize) = obj_direct::mfb_wheel_zoom_dereference;
+    fn mfb_scroll_dereference(form: usize) = obj_direct::mfb_scroll_dereference;
+    fn mfb_mouse_click_dereference(form: usize) = obj_direct::mfb_mouse_click_dereference;
+    fn mfb_lasso_dereference(form: usize) = obj_direct::mfb_lasso_dereference;
     fn mfb_destroy_error_section(form: usize) = ee_screenscpp_mfb_destroy_error_section;
     fn mfb_group_delete(form: usize) = ee_screenscpp_mfb_group_delete;
     fn mfb_poll_delete(form: usize) = ee_screenscpp_mfb_poll_delete;
-    fn mfb_build_dereference(form: usize) = ee_screenscpp_mfb_build_dereference;
-    fn mfb_calamity_dereference(form: usize) = ee_screenscpp_mfb_calamity_dereference;
+    fn mfb_build_dereference(form: usize) = obj_direct::mfb_build_dereference;
+    fn mfb_calamity_dereference(form: usize) = obj_direct::mfb_calamity_dereference;
     fn mfb_unit_hack_delete(form: usize) = ee_screenscpp_mfb_unit_hack_delete;
     fn upb_set_num_queued(button: usize, value: i64) = uit_direct::upb_set_num_queued;
     fn upb_set_level(button: usize, value: i64) = uit_direct::upb_set_level;

@@ -30,6 +30,10 @@ impl SeplHost for Host {
                 f[0] = x;
                 f[1] = y;
                 0
+            } else if op == crate::screens::editor_area::EE_SCREENS_SEAR_OP_PAINT_RELEASE {
+                // the paint action's release (UReferenceCounter's: Rust's)
+                crate::screens::obj_direct::ref_release(p[0] as usize);
+                0
             } else if op >= 600 {
                 if let Some(r) = crate::screens::editor_trigx_ffi::sear(op, p.map(|x| x as usize), i, f) {
                     return r;

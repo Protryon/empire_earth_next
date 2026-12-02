@@ -726,7 +726,7 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
             return unsafe { sepl_direct(EE_SCREENS_SEPL_OP_COMBO_SELECTION, p, i, f) }.unwrap_or(-1);
         }
         let mut cpp = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-            if let Some(r) = crate::screens::editor_seplx::record(op, i, f) {
+            if let Some(r) = crate::screens::editor_seplx::record(op, i, f).or_else(|| crate::screens::editor_seplx::counted(op, p)) {
                 return r;
             }
             if let Some(r) = crate::screens::editor_tech::sepx(op, i, f) {

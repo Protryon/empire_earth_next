@@ -39,6 +39,11 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
             fp::ee_util_fp_set_rounding(0);
             0
         }
+        // a loaded object's release (UReferenceCounter's: Rust's)
+        EE_SCREENS_SELTX_DEREFERENCE => {
+            crate::screens::obj_direct::ref_release(p[1]);
+            0
+        }
         EE_SCREENS_SELTX_MAP_EXISTS => !crate::gamecpp::records::g_rts().mMap.is_null() as i64,
         EE_SCREENS_SELTX_R_SLEEP => {
             ee_base::plat_core::time::PlatSleep(1);
