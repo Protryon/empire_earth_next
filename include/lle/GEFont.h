@@ -21,13 +21,13 @@ public:
     // renders every glyph of the font into 256x256 alpha textures and records each glyph's cell (ee_ge fbobj.rs;
     // the object is NULL while it is made)
     GEFontBitmap(GERasterizer* inRasterizer, GEFont* inFont, unsigned long inScreen)
-        : mRust(NULL) { this->mRust = ee_ge_fb_new(&GEFontBitmap::Host, this, inRasterizer, inFont, inScreen); }
+        : UReferenceCounter(URefKind<GEFontBitmap>(EeRefKind::GeFontBitmap)), mRust(NULL) { this->mRust = ee_ge_fb_new(&GEFontBitmap::Host, this, inRasterizer, inFont, inScreen); }
     bool operator==(GEFont* inFont) { return true; }
     long Draw(GEText* inText, GERasterizer* inRasterizer, unsigned long inScreen) { return ee_ge_fb_draw(this->mRust, inText, NULL, inRasterizer, inScreen); }
     long Draw(GEText* inText, const GERectangle& inRectangle, GERasterizer* inRasterizer, unsigned long inScreen)
         { return ee_ge_fb_draw(this->mRust, inText, GERust(inRectangle), inRasterizer, inScreen); }
     // 0x159ac (protected: released through Dereference): its drawing bitmap released
-    virtual ~GEFontBitmap() { ee_ge_fb_destroy(this->mRust); }
+    ~GEFontBitmap() { ee_ge_fb_destroy(this->mRust); }
     // (CreateNewFontTexture 0x100159cd and CreateSurfaceAlpha 0x10015ac5 are the Rust object's)
     // The calls the font bitmap makes on other objects (EeGeFbOp), in the original's statements
     static intptr_t Host(void* inOwner, EeGeFbOp inOp, void* inObj, intptr_t a, intptr_t b);
@@ -42,8 +42,8 @@ public:
     // a font as CreateFont made one (name, pixel size, bold/italic/underline style, quality: only the antialiased
     // quality is antialiased) and its height (tmHeight)
     GEFont(const UString& inName, unsigned long inSize, unsigned long inStyle, unsigned long inQuality)
-        : mRust(ee_ge_game_font_new(this, &inName, inSize, inStyle, inQuality)) {}
-    virtual ~GEFont() { ee_ge_font_destroy(this->mRust); }
+        : UReferenceCounter(URefKind<GEFont>(EeRefKind::GeFont)), mRust(ee_ge_game_font_new(this, &inName, inSize, inStyle, inQuality)) {}
+    ~GEFont() { ee_ge_font_destroy(this->mRust); }
     const UString& GetFontName() const { return *static_cast<const UString*>(ee_ge_font_name(this->mRust)); }
     unsigned long GetFontQuality() const { return (unsigned long)ee_ge_font_value(this->mRust, EeGeFontValue::Quality); }
     unsigned long GetFontSize() const { return (unsigned long)ee_ge_font_value(this->mRust, EeGeFontValue::Size); }

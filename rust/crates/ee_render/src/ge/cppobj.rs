@@ -20,8 +20,8 @@ use ee_base::ustring::{EeUString, EeUWideString};
 /// A `UReferenceCounter`-derived C++ object whose only member is its Rust object.
 #[repr(C)]
 pub struct CppCounted {
-    /// The C++ vtable (never called from Rust).
-    pub vtable: *const c_void,
+    /// The class's kind (`UReferenceCounter::mKind`, ee_base util refcount.rs).
+    pub kind: usize,
     /// `mReferenceCount`.
     pub count: c_ulong,
     /// The Rust object (`mRust`).
@@ -75,6 +75,15 @@ pub unsafe fn reference(cpp: usize) {
         let count = &mut (*(cpp as *mut CppCounted)).count;
         *count = count.wrapping_add(1);
     }
+}
+
+/// `obj->UReferenceCounter::Dereference()`: the last reference deletes the object by its kind.
+///
+/// # Safety
+/// `cpp` is a live reference-counted object the caller holds a reference to.
+pub unsafe fn release(cpp: usize) {
+    // SAFETY: the caller's contract
+    unsafe { ee_base::util::refcount::release(cpp as *mut c_void) }
 }
 
 /// `obj->mReferenceCount`.
@@ -531,7 +540,7 @@ pub mod testing {
 
     /// A C++-layout reference-counted object around a Rust object (count 1).
     pub fn new_counted(rust: *mut c_void) -> usize {
-        Box::into_raw(Box::new(CppCounted { vtable: std::ptr::null(), count: 1, rust })) as usize
+        Box::into_raw(Box::new(CppCounted { kind: 0, count: 1, rust })) as usize
     }
 
     /// Frees an object from [`new_counted`] (not its Rust object).

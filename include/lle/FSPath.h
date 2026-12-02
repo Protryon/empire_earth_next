@@ -13,8 +13,8 @@
 
 class LLE_API FSPath : public UReferenceCounter {
 public:
-    FSPath() { this->mRust = ee_fs_path_new(&kCalls); }
-    FSPath(const FSPath& inPath) { this->mRust = ee_fs_path_new_copy(inPath.mRust); }
+    FSPath() : UReferenceCounter(URefKind<FSPath>(EeRefKind::FsPath)) { this->mRust = ee_fs_path_new(&kCalls); }
+    FSPath(const FSPath& inPath) : UReferenceCounter(URefKind<FSPath>(EeRefKind::FsPath)) { this->mRust = ee_fs_path_new_copy(inPath.mRust); }
     FSPath& operator=(const FSPath& inPath) { ee_fs_path_assign(this->mRust, inPath.mRust); return *this; }
 
     void AddArchive(const FSArchive& inArchive, bool inAppend)
@@ -39,7 +39,7 @@ public:
     bool GetFileArchiveStatus(const UWideString& inName, bool& outArchived) { return ee_fs_path_archive_status(this->mRust, inName, &outArchived); }
     long ListFiles(const UString& inPattern, std::set<UString>& outFiles) { return ee_fs_path_list_files(this->mRust, inPattern, &outFiles); }
 
-    virtual ~FSPath() { ee_fs_path_free(this->mRust); }
+    ~FSPath() { ee_fs_path_free(this->mRust); }
 
     static const EeFsString* Text(const UString* inText) { return reinterpret_cast<const EeFsString*>(inText); }
     static const EeFsPathCalls kCalls;      // (below)

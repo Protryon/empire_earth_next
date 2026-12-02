@@ -15,11 +15,10 @@ public:
     static EEFormation* Create(long inType) { return inType >= 0 && inType < 8 ? new EEFormation(inType) : NULL; }
 
     explicit EEFormation(long inType)
-        : mHeading(0.0f), mType(inType), mB5C(true), mMinRadius(0.5f)
+        : UReferenceCounter(URefKind<EEFormation>(EeRefKind::Formation)), mHeading(0.0f), mType(inType), mB5C(true), mMinRadius(0.5f)
     {
     }
-    virtual ~EEFormation() {}
-    // (Arrange and Place, the slots of a group's or a list's units: ee_sim formations units.rs over the members from
+        // (Arrange and Place, the slots of a group's or a list's units: ee_sim formations units.rs over the members from
     // mOrientation on, its EeFormationFields; EEWorldLayout.cpp registers and checks their place)
 
     long GetType() const { return this->mType; }

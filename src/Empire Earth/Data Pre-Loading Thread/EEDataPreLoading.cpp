@@ -313,7 +313,7 @@ URandomIntegers gMusicRandom;
 
 // Creates an unloaded song from its record (name + ".sgt", reverb, epochs; the space epoch copies nano's flag: the
 // record and its copy are ee_data tables.rs')
-EEMusicObject::EEMusicObject(const unsigned char* inRecord) : EEMedia(EE_MEDIA_KIND_MUSIC), EeDataMediaUse()
+EEMusicObject::EEMusicObject(const unsigned char* inRecord) : UReferenceCounter(URefKind<EEMusicObject>(EeRefKind::MusicObject)), EEMedia(EE_MEDIA_KIND_MUSIC), EeDataMediaUse()
 {
     UString theName;
     EEDbCopyName(theName, ee_data_music_from_record(inRecord, this));

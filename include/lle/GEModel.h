@@ -87,13 +87,13 @@ public:
     void SetTexture(GETexture* inTexture, unsigned long inIndex) { ee_ge_mod_set_texture(this->mRust, inTexture, inIndex); }
     unsigned long SizeOf() { return ee_ge_mod_size_of(this->mRust); }
     // an empty model owned by a model manager, with one LOD and no data allocated
-    GEModel(GEModelManager* inManager) { this->mRust = ee_ge_mod_new(&GEModel::Host, this, inManager); }
+    GEModel(GEModelManager* inManager) : UReferenceCounter(URefKind<GEModel>(EeRefKind::GeModel)) { this->mRust = ee_ge_mod_new(&GEModel::Host, this, inManager); }
     // a named model with the counts and flags of CreateModel or CreateSubModel (EeGeManOp::ModelNew), its data
     // allocated (no shared frames)
     GEModel(const EeGeModelCreate& inArgs, const UString& inName, GEModelManager* inManager)
-        { this->mRust = ee_ge_mod_new_with_counts(&GEModel::Host, this, inArgs.counts, &inName, inArgs.flags, inManager); }
+        : UReferenceCounter(URefKind<GEModel>(EeRefKind::GeModel)) { this->mRust = ee_ge_mod_new_with_counts(&GEModel::Host, this, inArgs.counts, &inName, inArgs.flags, inManager); }
     // frees the vertex, polygon and tag point arrays (shared frames once), releases the materials and sub-models
-    virtual ~GEModel() { ee_ge_mod_destroy(this->mRust); }
+    ~GEModel() { ee_ge_mod_destroy(this->mRust); }
     // what the friends read (the store gate's digest), as accessors
     unsigned long GetVertexCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::VertexCount); }
     unsigned long GetSharedFrameCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::SharedFrameCount); }

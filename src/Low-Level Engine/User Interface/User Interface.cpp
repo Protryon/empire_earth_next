@@ -999,6 +999,7 @@ long GEScreen::CreateAWindow(const GE2DPoint& inOrigin, unsigned long inWidth, u
 
 // a GX surface with its description and parent screen, unlocked, no attachments (0x1000eced)
 GESurface::GESurface(GXSurface* inSurface, const GESurfaceDescription& inDescription, GEScreen* inParentScreen)
+    : UReferenceCounter(URefKind<GESurface>(EeRefKind::GeSurface))
 {
     this->mDX7 = ee_dx7sf_new(DX7ObjectHost, static_cast<GESurface*>(this), inSurface,
                               reinterpret_cast<const EeDx7SurfaceDescription*>(&inDescription), inParentScreen);

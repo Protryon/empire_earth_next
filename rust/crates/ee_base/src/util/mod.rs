@@ -16,6 +16,7 @@ mod golden;
 pub mod graph;
 mod language_strings;
 pub mod pool;
+pub mod refcount;
 pub mod strings;
 pub mod system;
 
@@ -23,5 +24,6 @@ pub use fp::*;
 pub use fractal::*;
 pub use graph::*;
 pub use pool::*;
+pub use refcount::*;
 pub use strings::*;
 pub use system::*;
