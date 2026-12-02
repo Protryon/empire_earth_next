@@ -859,6 +859,8 @@ fn call(prv: usize, call: EeWonLobbyPrvCall, a: isize, b: isize, op: &dyn Fn(Op,
     let on = |o: Op| op(o, 0);
     match call {
         EeWonLobbyPrvCall::Construct => {
+            // the lobby controls' config readers for the game's configs (R6 WON round 54)
+            crate::lobbycfgrd::register_reader();
             // the plain members first (the original's constructor set them first)
             *vals() = Some(Vals::new(prv));
             for &o in CONSTRUCT {

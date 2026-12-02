@@ -572,9 +572,7 @@ public:
     static std::string GetResourceFile(const std::string&);
 
     explicit ComponentConfig(EeWonCfgKind inKind = EeWonCfgKind::Component);
-    virtual ~ComponentConfig(); // (its ConfigObject hooks: compcfg.rs game_cfgo_hooks, R6 WON round 54)
-    virtual bool Virtual24(const std::string&); // the kind's tables and its bases' (WindowManager.cpp)
-    virtual bool GetNamedValue(const std::string&, int&);
+    virtual ~ComponentConfig(); // (its ConfigObject hooks, Virtual24 and GetNamedValue: compcfg.rs, R6 WON round 54)
     virtual void SetComponent(Component* c) { ee_won_cfg_set_component(this, c); } // (compcfg.rs)
     GUIString ReadString(bool);
     int ReadColor();

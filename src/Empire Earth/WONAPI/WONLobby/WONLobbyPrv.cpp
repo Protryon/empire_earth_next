@@ -1903,63 +1903,8 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
 }
 
 // ---- the config readers: the lobby controls' config kinds (R6 WON lobby/net round 40: ChatCtrlConfig ..
-// CreditsDialogConfig, once nine classes in four units); their bodies are lobbycfgrd.rs's (R6 WON round 33) over
-// these statements. The game list's header and column count are the config's two slots (compcfg.rs).
-
-struct LobbyListCfg { Component* mHeader; int mNumColumns; }; // ServerListCtrlConfig's members
-static LobbyListCfg* LobbyListCfgOf(ComponentConfig* c) { return reinterpret_cast<LobbyListCfg*>(ee_won_cc_slots(c->mCfg)); }
-template<class T> static T* LobbyCfgComp(ComponentConfig* inConfig) { return static_cast<T*>(inConfig->mComponent.get()); }
-bool CfgKindV24(ComponentConfig* c, EeWonCfgKind k, const std::string& key); // the base kind's walk (WONCfgTable.inl)
-bool CfgOwnNamed(ComponentConfig* c, const std::string& k, int& v);           // the base's named values (WONCompCfg.inl)
-static intptr_t CfgAddColumn(Component* inList, const std::string& inName) { return LobbyCtlCall(inList, EeWonLobbyCtlCall::Cfg, (intptr_t)EeWonLobbyCtlCfg::AddColumn, (intptr_t)inName.data(), (intptr_t)inName.size()); }
-static intptr_t CreditsAddLine(Component* inCredits, const GUIString& inLine, Component* inComponent, intptr_t inColor) { return LobbyDlgCall(inCredits, EeWonLobbyDlgCall::AddLine, (intptr_t)&inLine, (intptr_t)inComponent, (intptr_t)(uint32_t)inColor); }
-static std::string sCfgRdPath; // HOMELOCATION's path
-// a member of the config's caption button (imgtext.rs: the value held there)
-static void ImgTextSet(ComponentConfig* c, EeWonImgTextField f, void* v) { ee_won_imgtext_set(c->mComponent.get(), f, v); }
-static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intptr_t b, intptr_t cc)
-{
-    typedef EeWonLobbyCfgRdOp Op;
-    ComponentConfig* c = static_cast<ComponentConfig*>(inCfg);
-    LobbyListCfg* sl = LobbyListCfgOf(c);
-    Component* aList = c->mComponent.get(); // the config's control
-    switch (inOp) {
-    case Op::ReadString: return WON_GUARDED(Held(c->ReadString(false)));
-    case Op::TextNameIndex: return (intptr_t)(ee_won_gui_cfg_name((int)b, ((GUIStringData*)a)->mText, ((GUIStringData*)a)->mLength, sizeof(wchar_t)));
-    case Op::TextIsNoCase: return (Txt(a).CompareNoCase((const char*)b, 0) == 0) ? 1 : 0;
-    case Op::Base: return WON_GUARDED(CfgKindV24(c, (EeWonCfgKind)b, *(const std::string*)a));
-    case Op::ChatSetField: LobbyCtlCall(aList, EeWonLobbyCtlCall::SetField, a, b); return 0;
-    case Op::RoomSetPrefixRead: return WON_GUARDED_V(LobbyCtlCall(aList, EeWonLobbyCtlCall::SetField, 0, Dat(c->ReadString(false))));
-    case Op::RoomSetField: LobbyCtlCall(aList, EeWonLobbyCtlCall::SetField, a, b); return 0;
-    case Op::RoomSetFieldBoolRead: return WON_GUARDED_V(LobbyCtlCall(aList, EeWonLobbyCtlCall::SetField, a, c->ReadBool()));
-    case Op::ServerNamedBase: return WON_GUARDED(CfgOwnNamed(c, *(const std::string*)a, *(int*)b));
-    case Op::ServerCfg: return LobbyCtlCall(aList, EeWonLobbyCtlCall::Cfg, a, b);
-    case Op::ServerPushColumn: return LobbyCtlCall(aList, EeWonLobbyCtlCall::Cfg, (intptr_t)EeWonLobbyCtlCfg::PushColumn, a, b);
-    case Op::ServerAddColumnText: return (intptr_t)(CfgAddColumn(aList, (std::string)Txt(a)));
-    case Op::ServerAddGameOption: LobbyAddGameOption(Txt(a), Txt(b), false); return 0;
-    case Op::AsMultiList: return (intptr_t)(WONMadeCast((Component*)a, EeWonMadeClass::MultiListArea));
-    case Op::ServerHeaderFrom: return (intptr_t)(sl->mHeader = WONMadeCast((Component*)a, EeWonMadeClass::MultiListHeader));
-    case Op::ServerHeaderIsNull: return (sl->mHeader == NULL) ? 1 : 0;
-    case Op::ServerColumnsInc: WONMultiCall((Component*)a, EeWonMultiCall::SetNumColumns, ++sl->mNumColumns); return 0;
-    case Op::ServerNumColumns: return (intptr_t)(sl->mNumColumns);
-    case Op::ListDynamicColumn: WONMultiCall((Component*)a, EeWonMultiCall::SetDynamicSizeColumn, (int)b); return 0;
-    case Op::ListColumnWidth: WONMultiCall((Component*)a, EeWonMultiCall::SetColumnWidth, (int)b, (int)cc, false); return 0;
-    case Op::ServerHeaderSetColumnItem: WONHeaderCall(sl->mHeader, EeWonMHeadCall::SetColumnItem, sl->mNumColumns - 1, a); return 0;
-    case Op::BrowserPathRead: return WON_GUARDED_V(sCfgRdPath = (std::string)c->ReadString(false));
-    case Op::BrowserPathIsFile: return WON_GUARDED(ee_won_url_kind(reinterpret_cast<const uint8_t*>(sCfgRdPath.data()), sCfgRdPath.size()) == EE_WON_URL_FILE); // URL(path).GetType()
-    case Op::BrowserPathResolve: return WON_GUARDED_V(sCfgRdPath = ComponentConfig::GetResourceFile(sCfgRdPath));
-    case Op::BrowserSetHome: return WON_GUARDED_V(LobbyCtlCall(aList, EeWonLobbyCtlCall::SetHome, (intptr_t)GUIString(sCfgRdPath).mData.get()));
-    case Op::CrossDefaultImageRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::DefaultImage, c->ReadImage(false).get()));
-    case Op::CrossDefaultBrowseRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::DefaultBrowse, c->ReadString(false).mData.get()));
-    case Op::ImageTextFontRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::Font, c->ReadFont().get()));
-    case Op::ImageTextTextRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::Text, c->ReadString(false).mData.get()));
-    case Op::ImageTextBrowseRead: return WON_GUARDED_V(ImgTextSet(c, EeWonImgTextField::Browse, c->ReadString(false).mData.get()));
-    case Op::CreditsAddLine: return WON_GUARDED(CreditsAddLine(c->mComponent.get(), GUIString((GUIStringData*)a), c->Fn386860(std::string("DialogComponent")), b));
-    }
-    return 0;
-}
-// a lobby control kind's Virtual24 (WONCfgTable.inl) and the game list kind's GetNamedValue (WONCompCfg.inl)
-bool LobbyCfgV24(ComponentConfig* c, const std::string& k) { return WonRethrow(ee_won_lobbycfgrd_call(c, CfgRdHost, EeWonLobbyCfgRdCall::OfKind, (intptr_t)k.data(), (intptr_t)k.size(), (intptr_t)&k, (intptr_t)c->mKind)) != 0; }
-bool LobbyCfgNamed(ComponentConfig* c, const std::string& k, int& v) { return WonRethrow(ee_won_lobbycfgrd_call(c, CfgRdHost, EeWonLobbyCfgRdCall::ServerListNamed, (intptr_t)k.data(), (intptr_t)k.size(), (intptr_t)&k, (intptr_t)&v)) != 0; }
+// CreditsDialogConfig, once nine classes in four units) are lobbycfgrd.rs's whole since R6 WON round 54 (its C++
+// host gone: the game's configs ask it through compcfg.rs set_lobby_reader)
 
 
 // a control's slot looked up in its config as its type (the original's lookups)

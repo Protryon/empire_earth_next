@@ -190,8 +190,6 @@ static intptr_t CcHost(void*, EeWonCcOp op, void* c, intptr_t a, intptr_t b, int
     case O::BaseName: CcAppend((void*)a, co->mBaseName); return 0;
     case O::CompInit: return WON_GUARDED_V(ComponentConfigInit anInit(CcCfg(c)); CcCfg(c)->mComponent->InitComponent(anInit));
     case O::NewOfKind: return (intptr_t)CfgNewOfKind((EeWonCfgKind)a);
-    case O::VNamed: return WON_GUARDED(CcCfg(c)->GetNamedValue(CcStr(a, b), *(int*)d));
-    case O::V24: return WON_GUARDED(CcCfg(c)->Virtual24(CcStr(a, b)));
     case O::FontOf: return (intptr_t)static_cast<FontConfig*>(CcCfg(c))->GetFont();
     case O::ImageOf: return CcGive(SmartPtr<Image>(static_cast<ImageConfig*>(CcCfg(c))->GetImage()));
     case O::DecodeRaw: return WON_GUARDED(CcGive(Window::GetDefaultWindow()->DecodeImageRaw(CcStr(a, b).c_str())));
@@ -227,12 +225,6 @@ GUIString ComponentConfig::ReadString(bool inStop) { return CC_GET(GUIString, Cc
 int ComponentConfig::ReadColor() { return CC_GET(int32_t, CcK::ReadColor); }
 SmartPtr<Font> ComponentConfig::ReadFont() { return CcAdopt(CC_GET(Font*, CcK::ReadFont)); }
 SmartPtr<Image> ComponentConfig::ReadImage(bool inRaw) { return CcAdopt(CC_GET(Image*, CcK::ReadImage, inRaw)); }
-// the kind's own named values (the WON frame's paddings: cfgkind.rs; the font's and images' sizes: compcfg.rs
-// kind_body), else the component's edges (compcfg.rs); the lobby game list's NUMCOLUMNS first (its reader, LobbyNetCtrlHost.cpp, asks CfgOwnNamed for the rest)
-bool LobbyCfgNamed(ComponentConfig*, const std::string&, int&);
-bool CfgOwnNamed(ComponentConfig* c, const std::string& k, int& v) { return CcGet<bool>(c->mCfg, CcK::GetNamedValue, CC_P(k), (intptr_t)&v); }
-bool ComponentConfig::GetNamedValue(const std::string& k, int& v)
-{ return this->mKind == EeWonCfgKind::LobbyServerList ? LobbyCfgNamed(this, k, v) : CfgOwnNamed(this, k, v); }
 // (PreParse, PostParse, HandleInstruction and HandleValueInstruction, and ResourceConfig's: compcfg.rs
 // game_cfgo_hooks, ConfigObject's dispatch by class since R6 WON round 54)
 Component* ComponentConfig::Fn386860(const std::string& n) { return (Component*)CC_GET(void*, CcK::ChildComponent, CC_P(n)); }
@@ -310,17 +302,6 @@ bool ComponentConfig::ReadConfig_Unsafe(Component* component, const char* fileNa
 // The init record (type 2) that hands the configuration to InitComponent
 ComponentConfigInit::ComponentConfigInit(ComponentConfig* theConfig) : ComponentInit{2}, mConfig(theConfig) {}
 
-// A config's instructions (R6 WONLobby round 26): its kind's tables (the 49 table-shaped handlers: cfgtab.rs) and its
-// bases' in the original's order (cfgkind.rs), walked over the game's table frame (ee_won_gui cfgtabgame.rs; this
-// unit's CfgTabFrame and CfgKeyHost until R6 WON round 53). A lobby control's kind (R6 WON lobby/net round 40) is the
-// lobby's reader (lobbycfgrd.rs, LobbyNetCtrlHost.cpp), which walks its base kind through here for the keys it lacks.
-bool LobbyCfgV24(ComponentConfig*,const std::string&);
-bool CfgKindV24(ComponentConfig* c,EeWonCfgKind k,const std::string& key)
-{
-    int r=CcGet<int32_t>(c->mCfg, CcK::Virtual24, (intptr_t)k, (intptr_t)key.data(), (intptr_t)key.size());
-    return r==3 ? LobbyCfgV24(c,key) : r!=0;
-}
-bool ComponentConfig::Virtual24(const std::string& key) { return CfgKindV24(this,this->mKind,key); }
 // The config subclasses' bodies (R6 WON round 34): ee_won_gui cfgbody.rs over this host's one-statement ops
 // (ee/wonapi/WONCfgBody.inl until R6 WON round 52; won_cfgbody34_test compiles its frozen copy); the classes'
 // one-statement forwards call CfgBodyCall. An op that can throw runs under the guard; CfgBodyCall rethrows its exception.

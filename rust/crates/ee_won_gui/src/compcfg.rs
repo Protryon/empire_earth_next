@@ -360,9 +360,32 @@ pub unsafe extern "C" fn ee_won_cfg_members_register(at: *const EeWonCfgAt) {
     }
 }
 
+/// A lobby control kind's reader: `(config, named, key bytes, their length, the out int of GetNamedValue)` -> 1, 0
+/// or EE_WON_THROWN (its exception in the channel).
+pub type LobbyReader = fn(*mut c_void, bool, isize, isize, isize) -> isize;
+static LOBBY_READER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The lobby gives its readers (lobbycfgrd.rs, R6 WON round 54: the C++ `LobbyCfgV24` and `LobbyCfgNamed` went).
+pub fn set_lobby_reader(f: LobbyReader) {
+    LOBBY_READER.store(f as usize, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The game's config member offsets, None before the registration (the drivers register none).
 pub(crate) fn cfg_at() -> Option<EeWonCfgAt> {
     *CFG_AT.lock().ok()?
+}
+
+/// The game's config `config`'s component (`mComponent`, borrowed); 0 before the registration (R6 WON round 54:
+/// the lobby readers' C++ host went).
+pub fn game_component(config: isize) -> isize {
+    // SAFETY: a live config's pointer member at its registered offset
+    cfg_at().map_or(0, |at| unsafe { *((config as usize + at.component) as *const isize) })
+}
+
+/// The game's config `config`'s kind (`mKind`, an `EeWonCfgKind`); 0 before the registration.
+pub fn game_kind(config: isize) -> isize {
+    // SAFETY: a live config's int member at its registered offset
+    cfg_at().map_or(0, |at| unsafe { *((config as usize + at.kind) as *const i32) } as isize)
 }
 
 /// `ComponentConfig::SetComponent(component)` in the game: the component the config reads its settings into (held,
@@ -408,6 +431,36 @@ impl Cx {
         let o = obj_of(c as isize);
         if o.is_null() {
             return None;
+        }
+        // ComponentConfig's Virtual24 and GetNamedValue (their C++ overrides until R6 WON round 54): the kind's walk
+        // and named values; a lobby control kind's are the lobby's readers (ee_won_lobby lobbycfgrd.rs)
+        if matches!(op, EeWonCcOp::V24 | EeWonCcOp::VNamed) {
+            let kind = game_kind(c as isize);
+            let lobby = |named: bool| {
+                let f = LOBBY_READER.load(std::sync::atomic::Ordering::Relaxed);
+                if f == 0 {
+                    return Ok(0);
+                }
+                // SAFETY: the reader the lobby gave (set_lobby_reader); the op's key and out int
+                let f = unsafe { std::mem::transmute::<usize, LobbyReader>(f) };
+                match f(c, named, a, b, d) {
+                    ee_won_net::exc::EE_WON_THROWN => Err(CcErr::Host),
+                    r => Ok(r),
+                }
+            };
+            if op == EeWonCcOp::VNamed && kind == crate::cfgkind::EeWonCfgKind::LobbyServerList as isize {
+                return Some(lobby(true));
+            }
+            let mut w: isize = 0;
+            let call = if op == EeWonCcOp::V24 { EeWonCcCall::Virtual24 } else { EeWonCcCall::GetNamedValue };
+            let (x, y, z) = if op == EeWonCcOp::V24 { (kind, a, b) } else { (a, b, d) };
+            // SAFETY: the config's live Rust object; the op's key and out int
+            let r = unsafe { dispatch(self, o.cast(), call, &mut w as *mut isize as isize, x, y, z) };
+            return Some(r.and_then(|()| match op {
+                EeWonCcOp::V24 if w as i32 == 3 => lobby(false),
+                EeWonCcOp::V24 => Ok(isize::from(w as i32 != 0)),
+                _ => Ok(isize::from(w as u8 != 0)),
+            }));
         }
         let mut out = false;
         let at = &mut out as *mut bool as isize;
