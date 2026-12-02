@@ -45572,9 +45572,13 @@ oracle may not, and did not.
   lines, and its line count takes a CR LF for two. The record's line is counted from the bytes instead. The crate is
   lenient where RFC 4180 is not (an unterminated quoted cell runs to the end, `"a"b` is `ab`): those two stay errors
   through a check of each record's text.
-- **ee_data now links ee_base**: its test programs and the cppgate exe get the platform layer's SDL and C++ calls,
-  never made there; they link with unresolved symbols allowed (ee_data/build.rs as the other crates', cppgate's
-  `/force:unresolved`). Linker warnings list them; they are not errors.
+- **ee_data now links ee_base**: the ee_base objects it pulls in hold parts of the platform layer too (Rust puts
+  a module's functions in shared codegen units), so their SDL, user32, winmm, ole32 and iphlpapi calls come along.
+  The cppgate exe links them as the game does (SDL3-static.lib and the system libraries; it says to build SDL3 when
+  it is missing); ee_data's own cargo test programs allow unresolved symbols like the other crates'
+  (ee_data/build.rs). The same codegen-unit sharing was why `xbuild.py test`'s Windows plat_test did not link
+  ("LLE round 8" above: 20 undefined SDL symbols): `rust_libs` now adds SDL3 on Windows, and plat_test runs
+  (224 checks, 0 failed).
 - **Prove a reader swap old against new, then delete the copy**: a test-only copy of the old text.rs against the
   new over every table of data/db (trees, kinds, quoted flags, lines; CSV cells and lines) found the CSV line
   offset at once; cppgate's outcomes per parity and rules case, recorded from both builds (an `EE_OUTCOMES` patch,
@@ -45588,4 +45592,3 @@ oracle may not, and did not.
 | `eedata.py check`, `cppgate` | PASS; PASS (37/37 tables identical, content dumps identical, 146/146 parity, 104 rules cases) |
 | oracle, seeds 2-7 | identical to the main checkout's `ref` (oracle: PASS) |
 | `gates.sh` (its own open tree) | GATES PASS: tour; ai-game time-cap, PT 11994, units [5, 33, 33], alive_computers [2, 3], engines classic_lua x 2; lan-game |
-||||||| dccf21878

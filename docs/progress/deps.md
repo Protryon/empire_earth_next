@@ -141,7 +141,8 @@ writer's file and a file that is not YAML; yaml.rs's the options and the budget.
   trees and CSV cells, lines included. `cppgate`: 37/37 tables identical, the content dumps identical, every
   parity and rules case with the outcome it had (y_anchor now read by the game; Python still refuses it).
 - **config.yaml** is YAML 1.2 (see docs/DATA_FORMATS.md 2.1a); `golden_config.txt` re-baselined (15 of its 29
-  documents are now errors). tests/platform/plat_test.cpp's TestConfig (C++) still expects the old text: left.
+  documents are now errors); tests/platform/plat_test.cpp's TestConfig follows (`xbuild.py test` on Windows: 224
+  checks, 0 failed, once `rust_libs` links SDL3 there).
 - **Startup**: serde-saphyr reads the 10 MB of YAML more slowly than the hand-written subset did:
   `ee_data_startup` (release, the db load) about 0.5 s before, 1.7-2.1 s after (660,000 allocations, was 57,000;
   the crate alone takes about 0.5 s on dbobjects.yaml and on dbgraphics.yaml). Lending texts instead of copying
@@ -149,7 +150,4 @@ writer's file and a file that is not YAML; yaml.rs's the options and the budget.
 
 Left:
 - the lobby's `WONLobby.cfg` and `zzWONVersion.cfg` into `config.yaml` (ee_won_lobby, the WON lane's area);
-- tests/platform/plat_test.cpp TestConfig (C++): the hand-written file's `d: yes` -> `true` and
-  `other: "plain text: no"` quoted; the expected file text gains `%YAML 1.2\n---\n` and loses the blank lines;
 - serde-saphyr 3.0 once stable.
-||||||| dccf21878
