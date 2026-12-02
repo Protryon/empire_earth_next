@@ -394,6 +394,11 @@ pub(crate) fn sba_button_draw_polygons(bar: usize) -> i64 {
 pub(crate) fn sba_bar_draw_polygons(bar: usize) -> i64 {
     long(direct::status_call(ui(sba_bar(bar)), S::DrawPolygons, 0, 0, &mut [0.0; 4]))
 }
+/// `mIcon->DrawPolygons()` (the bitmap's slot by its kind).
+pub(crate) fn sba_icon_draw_polygons(bar: usize) -> i64 {
+    let icon = ui(sba!(bar, |r| r.mIcon) as usize);
+    ee_ui::ctlslots::slot_long(icon, ee_ui::controlobj::EeUiControlSlot::DrawPolygons) as c_long as i64
+}
 pub(crate) fn sba_value_draw_polygons(bar: usize, which: u32) -> i64 {
     long(direct::label_call(ui(sba_value(bar, which)), L::DrawPolygons, 0, 0))
 }

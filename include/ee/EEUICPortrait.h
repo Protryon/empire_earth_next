@@ -24,7 +24,6 @@ public:
                                  inRectangle.GetBottom(), inShowLevel);
     }
     // Destroys the portrait, releasing its unit and button
-    virtual ~EEUICPortrait() { ee_screens_portrait_free(this); }
     // The bars' rectangles, the drawing (+0x18 0x258987), the level text (+0x1c), the tooltip (+0x20), the click (+0x34,
     // and the right press +0x44), the help text while the mouse moves (+0x40) and the update from the unit:
     // ee_screens portrait.rs, by the kind (EEUIRustControl's overrides)

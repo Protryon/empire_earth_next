@@ -54,20 +54,8 @@ public:
         ee_screens_sefm_construct(this, &this->mRust);
         ee_ui_form_set_kind(this->UIForm::mRust, EeUiFormKind::ScenarioEditor);
     }
-    // (the kind's destructor body: ~UIForm runs it)
-    void Destroy() { ee_screens_sefm_free(this->mRust); }
-    // slot 0x2c 0x19fdc8
-    long UpdateKeyboard() { return ee_screens_sefm_call(this->mRust, EE_SCREENS_SEFM_UPDATE_KEYBOARD_WHOLE, 0, NULL, NULL); }
-    // slot 0x48 0x19f794
-    void Open() { ee_screens_sefm_call(this->mRust, EE_SCREENS_SEFM_OPEN, 0, NULL, NULL); }
-    long DrawBackground(const GERectangle& inRectangle);   // slot 0x18 0x19f501
-    // slot 0x38 0x19e68a
-    void Close() { ee_screens_sefm_close(this); }
-    // slot 0x3c 0x19e72c
-    long CopyData() { return ee_screens_sefm_call(this->mRust, EE_SCREENS_SEFM_COPY_DATA_WHOLE, 0, NULL, NULL); }
-    // slot 0x30 0x1a0083
-    long UpdateMouse() { return ee_screens_sefm_call(this->mRust, EE_SCREENS_SEFM_UPDATE_MOUSE_WHOLE, 0, NULL, NULL); }
-    // (DrawPolygons, slot 0x40 0x19f5b3, was UIForm's alone: no override)
+    // its once-virtual members (UpdateKeyboard, Open, DrawBackground, Close, CopyData, UpdateMouse, the destructor
+    // body) are its Rust object's by the form's kind (ee_screens editor_form_ffi.rs editor_slot)
     // the form's members (editor_form.rs EE_SCREENS_SEFM_*): one call each
     int32_t Call(uint32_t inWhat, int32_t inA = 0, void* inP = NULL, const float* inR = NULL) const
     {

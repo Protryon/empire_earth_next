@@ -24,7 +24,6 @@ public:
     {
         ee_screens_cbb_construct((uintptr_t)&inTable, (uintptr_t)static_cast<UIControl*>(this), inIsTabable);
     }
-    ~EECBUIListBox() { ee_screens_cbb_destroy((uintptr_t)static_cast<UIControl*>(this)); }
 
     // the civilization's own upgrades at their refunds (the predefined civilizations' form's statistics)
     void SetCivilizationUpgrades(std::vector<EECivUpgrade>& inUpgrades)

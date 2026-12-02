@@ -279,6 +279,10 @@ pub(crate) mod ffi {
     /// `EEUIMiniMap`'s constructor's body (`rect` the `GERectangle*`).
     #[no_mangle]
     pub extern "C" fn ee_screens_mm_construct(map: usize, rect: usize, border: u32) {
+        use crate::screens::hud_fields::EeScreensMiniMapFields as MmF;
+        // the four view edges (once GELine members; the kind's destructor frees them, ctl_slots.rs)
+        crate::screens::uit_direct::with_rec!(map, MiniMap, MmF, |r| r.mLines =
+            core::array::from_fn(|_| ee_ui::lle_hosts::ge_game::line_new() as *mut core::ffi::c_void));
         super::construct(&mut Ffi, map, rect, border)
     }
     /// `~EEUIMiniMap`'s body.
