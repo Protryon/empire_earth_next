@@ -691,6 +691,12 @@ pub fn lobby_boot() -> usize {
     ptr_slot(S::kScratchLobbyBoot)
 }
 
+/// `EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot) = copy` (the boot question's answers).
+pub fn lobby_boot_set(copy: usize) {
+    // SAFETY: the plain slot
+    unsafe { *plain::<usize>(S::kScratchLobbyBoot) = copy }
+}
+
 pub fn lobby_boot_clear() {
     clear_slot(S::kScratchLobbyBoot)
 }
@@ -1849,4 +1855,136 @@ pub fn pgs_campaign_is_demo() -> bool {
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEELearning)`.
 pub fn pgs_campaign_is_learning() -> bool {
     pgs_campaign_is(core::ptr::addr_of_mut!(gobj::gCampaignEELearning).cast())
+}
+
+// ---- the session's server and client members and requests (LLE/UI round 12: were EEScreens.cpp's shims)
+
+fn comms() -> crate::gamecpp::P {
+    get!(gCommunications) as crate::gamecpp::P
+}
+
+/// `static_cast<EEServer*>(gCommunications)->mNumLoadResponses = value`.
+pub fn server_set_load_responses(value: bool) {
+    crate::gamecpp::session_objs::server_tail(comms()).mNumLoadResponses = value as u8;
+}
+
+/// `static_cast<EEServer*>(gCommunications)->mLoadState = value`.
+pub fn server_set_load_state(value: bool) {
+    crate::gamecpp::session_objs::server_tail(comms()).mLoadState = value as u8;
+}
+
+/// `static_cast<EEServer*>(gCommunications)->mIsMigrating`.
+pub fn gv_server_migrating() -> bool {
+    crate::gamecpp::session_objs::server_tail(comms()).mIsMigrating
+}
+
+/// `static_cast<EEClient*>(gCommunications)->mIsMigrating`.
+pub fn gv_client_playback() -> bool {
+    crate::gamecpp::session_objs::client_tail(comms()).mIsMigrating
+}
+
+/// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone)`.
+pub fn rc_go_request_pause() {
+    let message = crate::lle::nemsg::make_fixed(
+        ee_net::msgid::NEMessageID::kNetMessageClientRequestPause as u8,
+        core::ptr::null(),
+        0,
+    );
+    net::global().local_input(message as *mut c_void, SLOT_NONE);
+}
+
+/// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}), kSlotNone)`.
+pub fn rc_le_disconnect() {
+    let values = [0u32];
+    let message = crate::lle::nemsg::make_fixed(
+        ee_net::msgid::NEMessageID::kNetMessageClientDisconnectionNotification as u8,
+        values.as_ptr(),
+        values.len(),
+    );
+    guaranteed_local(message as *mut c_void);
+}
+
+/// The game settings' member at `offset` (`gGamePreferences.mSettings`).
+fn settings_member(offset: usize) -> *const c_void {
+    (gobj::prefs() + gobj::PREFS_SETTINGS + offset) as *const c_void
+}
+
+/// `EEShimOut(out, gGamePreferences.mSettings.mLastAutoSave)`.
+pub fn last_auto_save(o: EeScreensShimOut) {
+    str_direct::out_wide(o, str_direct::wide_at(settings_member(gobj::SET_LAST_AUTO_SAVE)));
+}
+
+/// `EEShimOut(out, gGamePreferences.mSettings.mLastQuickSave)`.
+pub fn last_quick_save(o: EeScreensShimOut) {
+    str_direct::out_wide(o, str_direct::wide_at(settings_member(gobj::SET_LAST_QUICK_SAVE)));
+}
+
+/// `spec->SetDirectory(gGamePreferences.GetSettings().mInstalledFromDirectory)`.
+pub fn tt_spec_installed_directory(spec: usize) {
+    let d = str_direct::ustring_at(settings_member(gobj::SET_INSTALLED_DIRECTORY));
+    let s = spec as *mut ee_base::fs::spec::EeFsSpec;
+    // SAFETY: a live spec and the settings' live string
+    unsafe { ee_base::ustring::ee_ustring_assign((*s).directory.us(), d) };
+}
+
+/// `EEScreensMedia::Prefix(EEUISCIFormManager::Get()->mMediaStrings)` (the same shim as the UI helpers').
+pub fn intro_prefix_media() {
+    #[cfg(not(test))]
+    crate::screens::game_cpp::Cpp::uh_intro_media_prefix(&mut crate::screens::game_cpp::Ffi);
+}
+
+// ---- the random map generators, the save checks and the world's media dump (LLE/UI round 12: were EEScreens.cpp's
+// shims): ee_sim rmap's and gamecpp's own exports
+
+/// The text of the options' map type (`GOPT(options)->GetMapType()`).
+fn map_type_text(options: usize) -> *const core::ffi::c_char {
+    let w = str_direct::wide_at((options + gobj::OPT_MAP_TYPE) as *const c_void);
+    // SAFETY: the options' live string
+    let t = unsafe { ee_base::ustring::ee_uwstring_text(w) };
+    if t.is_null() {
+        c"".as_ptr()
+    } else {
+        t
+    }
+}
+
+/// `EERMFindGenerator(GOPT(options)->GetMapType(), *line)`.
+pub fn find_generator(options: usize, line: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
+    // SAFETY: a C string; the out number of the call
+    unsafe { ee_sim::rmap::object::ee_rmap_find_generator(map_type_text(options), line.0) as i32 }
+}
+
+/// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(GOPT(options)->GetMapType())))`.
+pub fn le_map_display(options: usize, o: EeScreensShimOut) {
+    // SAFETY: a C string
+    str_direct::out_wide_of_text(o, unsafe { ee_sim::rmap::object::ee_rmap_generator_display(map_type_text(options)) });
+}
+
+/// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(index)))`.
+pub fn tt_generator_display(index: u32, o: EeScreensShimOut) {
+    str_direct::out_wide_of_text(o, ee_sim::rmap::object::ee_rmap_generator_text(index as c_ulong, true));
+}
+
+/// `EEShimOut(out, UWideString(EERMGetGeneratorName(index)))`.
+pub fn tt_generator_name(index: u32, o: EeScreensShimOut) {
+    str_direct::out_wide_of_text(o, ee_sim::rmap::object::ee_rmap_generator_text(index as c_ulong, false));
+}
+
+/// `ee_gamecpp_server_refuse(server, EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot))`.
+pub fn server_refuse_boot(server: usize) {
+    let boot = lobby_boot();
+    // SAFETY: the live server and the boot question's slot copy
+    unsafe { crate::gamecpp::session_objs::ee_gamecpp_server_refuse(server as *mut c_void, boot as *mut c_void) };
+}
+
+/// `ee_gamecpp_ps_validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.
+pub fn validate_save_game(spec: usize) -> bool {
+    let message = str_direct::scratch_handle(S::kScratchShimMessage);
+    crate::gamecpp::persist_save::ee_gamecpp_ps_validate(spec as *mut c_void, message as *mut c_void)
+}
+
+/// `ee_gamecpp_world_dump_media(&gWorld, spec, leaks)`.
+pub fn world_dump_media(spec: usize, leaks: bool) {
+    let world = core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld).cast();
+    crate::gamecpp::world::ee_gamecpp_world_dump_media(world, spec as *mut c_void, leaks);
 }

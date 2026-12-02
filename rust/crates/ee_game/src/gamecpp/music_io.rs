@@ -250,6 +250,13 @@ pub unsafe extern "C" fn ee_musiccpp_random(manager: *mut c_void) -> f32 {
     unsafe { ee_base::random::ee_urandom_generate(addr_of_mut!((*members(manager)).mRandom)) }
 }
 
+/// `Start()`: `mStart->Set()` (LLE/UI round 12: was EEScreens.cpp's shim).
+#[cfg(not(test))]
+pub(crate) fn request_start(manager: *mut c_void) {
+    // SAFETY: the live manager's events
+    unsafe { ts::ee_ts_event_set((*members(manager)).mEvents[STOP - 1]) };
+}
+
 /// `Stop()`: `mStop->Set()`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_musiccpp_request_stop(manager: *mut c_void) {
