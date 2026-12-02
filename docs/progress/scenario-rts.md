@@ -328,7 +328,8 @@ asked); -1,500 lines not met (-1,015).
 Base: rust-scen4 (74e029bc2) with origin/rust 48686e851 merged (5dac23319); origin/rust merged three more times
 (aac337ec8: 5037b4b1d, scenario/RTS 4 and units 20; b6c863875: 74b4a2766, the main merge; 007b497b3: 172fac7e2,
 player/tech 10; 061f9224a: 762d0e099, player/tech 11; 02cf5e427: 249e16b79, game core 25; 200c30f7c: 57c1cc8c0, the second main merge with the issue #8 round 2
-fixes; resurrect_check PASS on each). One fix after the forks: c3b6a71db (the effect run's RUN_OBJECT, below). Seven forks in two waves, merged --no-ff and removed; their reports are
+fixes; f050415f7: 191a299a7, LLE/UI 11 and determinism 1; the network plumbing 1 merge after it; resurrect_check PASS on each). Two fixes after the forks: c3b6a71db (the effect run's RUN_OBJECT, below) and ca3d8074b (LLE/UI 11 deleted
+`ee_screenscpp_see_of`, which the trigger tab's Rust called: it reads the EESEERust's event from the UIEvent record now). Seven forks in two waves, merged --no-ff and removed; their reports are
 build/scen5/FORK_{A..G}_REPORT.md.
 
 ### Families and items
@@ -352,8 +353,8 @@ build/scen5/FORK_{A..G}_REPORT.md.
 
 ### Measures
 
-port_metrics origin/rust (57c1cc8c0) -> 200c30f7c: cpp_lines **-1,567**, cpp_files 0, code -1,323, shim -1,067,
-logic **-256**, classes -10, extern_c +18, rust_hdrs 0, unsafe +169, layout -8, Rust +4,254 (against 172fac7e2
+port_metrics origin/rust (191a299a7) -> ca3d8074b: cpp_lines **-1,567**, cpp_files 0, code -1,323, shim -1,067,
+logic **-256**, classes -10, extern_c +18, rust_hdrs 0, unsafe +170, layout -8, Rust +4,259 (against 172fac7e2
 before the last two merges: -1,603, logic -258; game core 25 deleted some of the same EEMap shims). Census
 (vtable_census.py) on the base 5dac23319 -> the tip: classes 606 -> 567, polymorphic 250 -> 204 (all lanes); this
 lane's gone: RTSMiniMap, EEMiniMap, GETerrainMesh (plus the non-polymorphic EEMapRaiseOps, EESEInstructionsHost,
@@ -375,20 +376,21 @@ std::sort'ed vectors (5 of 6 groups).
 
 ### Checks
 
-On 02cf5e427 (build/scen5/check.log) and again on the final merge 200c30f7c (check2.log: builds, rust gate, oracle,
-the oracle/scenario/units captures, sim_editor, scenario_check, won_host_coverage, wontest, the editor tour, gates.sh):
+On 02cf5e427 (build/scen5/check.log), on the merge 200c30f7c (check2.log: builds, rust gate, oracle, the
+oracle/scenario/units captures, sim_editor, scenario_check, won_host_coverage, wontest, the editor tour, gates.sh) and on
+ca3d8074b after the LLE/UI 11 merge (check3.log: the same with the oracle/scenario captures):
 
 | Check | Result |
 |---|---|
-| build.py --sim, --test-profile windowed-software | 0 unresolved, 0 duplicates (both tips) |
-| rust_build.py header / gate | 387 current / PASS |
+| build.py --sim, --test-profile windowed-software | 0 unresolved, 0 duplicates (every tip) |
+| rust_build.py header / gate | current / PASS |
 | resurrect_check | PASS on every merge |
-| oracle seeds 2-7 | PASS (both tips) |
-| captures | oracle, late, scenario, units, app, calamity PASS on 02cf5e427; oracle, scenario, units PASS on 200c30f7c |
+| oracle seeds 2-7 | PASS (every tip) |
+| captures | oracle, late, scenario, units, app, calamity PASS on 02cf5e427; oracle, scenario, units PASS on 200c30f7c; oracle, scenario PASS on ca3d8074b |
 | saveload matrix | saveload expect: PASS (02cf5e427) |
-| sim_editor, --civbuilder | PASS (14448 / 4062 lines, both tips) |
-| scenario_check | 28/28 on 02cf5e427; on 200c30f7c 26/28 under load (two AOC Asian scenarios timed out waiting for the lobby form), 28/28 alone |
+| sim_editor, --civbuilder | PASS (14448 / 4062 lines, every tip) |
+| scenario_check | 28/28 on 02cf5e427; on 200c30f7c 26/28 under load (two AOC Asian scenarios timed out waiting for the lobby form), 28/28 alone; 28/28 on ca3d8074b |
 | won_host_coverage | PASS |
-| wontest | base: run 1 won_persistobj_test failed, run 2 (idle) all pass; 02cf5e427 184 drivers exit 0; 200c30f7c won_persistobj_test killed at 1200 s under load, passes alone (4000 sequences, 0 mismatches) |
-| editor tour | RESULT PASS editor (EDITOR TEST PASS, sky holes 0) |
-| gates.sh | GATES PASS (tour, AI game [5, 33, 32], LAN game) |
+| wontest | base: run 1 won_persistobj_test failed, run 2 (idle) all pass; 02cf5e427 184 drivers exit 0; 200c30f7c won_persistobj_test killed at 1200 s under load, passes alone (4000 sequences, 0 mismatches); ca3d8074b exit 0 |
+| editor tour | RESULT PASS editor (EDITOR TEST PASS, sky holes 0), every tip |
+| gates.sh | GATES PASS on every tip (tour, AI game [5, 33, 32] / [5, 36, 37], LAN game) |
