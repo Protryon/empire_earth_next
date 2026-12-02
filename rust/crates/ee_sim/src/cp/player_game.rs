@@ -2015,7 +2015,7 @@ pub unsafe extern "C" fn ee_cp_pl_hero_count(player: u64, by_class: bool, reques
                 .then_some(c.unit_type() as c_ulong)
             })
             .collect();
-        types.sort_unstable();
+        types.sort();
         // each class's units counted as one list (CountUnits)
         let mut i = 0;
         while i < types.len() {

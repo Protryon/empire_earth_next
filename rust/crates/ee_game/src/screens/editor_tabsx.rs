@@ -934,8 +934,6 @@ mod sys {
         #[cfg(not(test))]
         pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
         #[cfg(not(test))]
-        pub fn ee_screenscpp_see_of(event: *mut c_void) -> *mut c_void;
-        #[cfg(not(test))]
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
     }
 }
@@ -1179,7 +1177,11 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
                 );
                 out(i, sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize)
             }
-            EE_SCREENS_SEEX_EVENT_RUST => out(i, sys::ee_screenscpp_see_of(p[0] as *mut c_void) as usize),
+            // the editor event's Rust event (its record's first argument, ee_ui eventobj.rs)
+            EE_SCREENS_SEEX_EVENT_RUST => {
+                // (p[0] a live editor event)
+                out(i, (*ee_ui::eventobj::fields_of(p[0] as *mut c_void)).mEventArgs[0])
+            }
             EE_SCREENS_SEEX_POST_EVENT => match crate::screens::ui_objects::ui() {
                 Some(ui) => crate::screens::ui_objects_ffi::ee_screens_ui_post_event(
                     ui,

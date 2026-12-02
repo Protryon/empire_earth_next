@@ -25,7 +25,6 @@ public:
 {
     this->mControlKind = EeUiControlKind::FileComboBox; this->mRust = ee_ui_file_list_new(this, ee_ui_file_combo_host, true);
 }
-    virtual ~UIFileComboBox() { ee_ui_file_list_free(this->mRust); }
     EeUiFileList* mRust;                    // the valid extensions (".xxx") and the path (referenced)
 };
 

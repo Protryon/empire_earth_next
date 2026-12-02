@@ -435,7 +435,7 @@ mod tests {
             assert_eq!(record_field(r.class, c.fields.len() as u32).kind, EE_NETMSG_RECORD_FIELD_NONE);
         }
         let mut types: Vec<(u32, u8)> = RECORD_TYPES.iter().map(|r| (r.class, r.message_type)).collect();
-        types.sort_unstable();
+        types.sort();
         types.dedup();
         assert_eq!(types.len(), RECORD_TYPES.len());
     }

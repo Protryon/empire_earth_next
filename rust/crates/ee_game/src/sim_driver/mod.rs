@@ -23,6 +23,7 @@ pub mod dump;
 pub mod editor;
 pub mod fault;
 pub mod ffi;
+pub mod finite;
 pub mod host;
 pub mod lobby;
 pub mod options;

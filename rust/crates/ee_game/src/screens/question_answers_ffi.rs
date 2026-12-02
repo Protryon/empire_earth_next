@@ -17,7 +17,6 @@ mod sys {
     use core::ffi::c_void;
 
     extern "C" {
-        pub fn ee_screenscpp_save_send_wait(message: *mut c_void);
         pub fn ee_screenscpp_save_post(action: *mut c_void);
         pub fn ee_screenscpp_save_release(action: *mut c_void);
         pub fn ee_screenscpp_lobby_boot_set(copy: *mut c_void);
@@ -88,7 +87,7 @@ unsafe extern "C" fn seia_import(info: *mut c_void) {
 pub unsafe extern "C" fn ee_screens_save_send(message: *mut c_void) {
     // SAFETY: the pending save message
     unsafe {
-        sys::ee_screenscpp_save_send_wait(message);
+        crate::screens::es_direct::save_send_wait(message);
         ee_screens_event(EE_SCREENS_SL_SAVED, core::ptr::null_mut(), core::ptr::null_mut());
     }
 }

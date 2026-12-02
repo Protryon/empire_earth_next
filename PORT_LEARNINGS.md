@@ -45175,6 +45175,16 @@ The round started from rust-wongui50 (50683310b) by merging origin/rust 44554835
 - **A driver over the game's own views** (won_cfgset_test, round 27's forward golden) retires the tables of each class whose view goes, with its `Orig*` forwards and marks (lists, input box, header, label, text area, splitter, scroll bar, scroller, combo box, tab control): its census only walks the tables it lists, and the Rust side of those setters runs in every LAN game and tour.
 - **A fork can hold the lead**: fork A, started with `run_in_background`, returned only at its end (3.5 hours) and the lead did nothing meanwhile. Start a fork only with the lead's own next step already clear, and check that the call came back before planning around it.
 
+## LLE/UI round 11: UIEntity without a vtable, UIEvent's ProcessEvent by kind, EEScreens.cpp and User Interface.cpp shims (branch rust-lleui11, forks rust-lleui11-u, -s, -d, -i, 2026-12-01)
+
+- One Rust match for all of a family's slots beats one slot at a time: `ee_ui_control_slot` walks the control's kind up its base chain and answers the first class that overrides the slot, so the 19 members went in one commit and the toolkit's, the game's and the shells' overrides all went with it.
+- A C++ "call the base class's body" (`UIControl::DrawTextA()` inside an override) re-enters the dispatcher once the member is no longer virtual: such calls must name the base kind (`BaseSlot(EeUiControlKind::Plain, EeUiControlSlot::DrawText)`), or they recurse.
+- The last virtual of a family is the destructor: deleting through a base pointer needs the most derived destructor. Move the members that need a C++ destructor (GEText, GERhombus, actions) into Rust first, then destroy by kind in Rust and give the base a class `operator delete` (unsized), so `delete` through any pointer type frees the whole object. Writing one C++ deleter per class raises logic instead.
+- A golden driver's stand-in classes compile the game's host include (ee/EEWonFrontHost.inl): a new member or enum the host calls (BaseSlot, EeUiControlKind) must be added to the stand-in world too (tests/won/won_wonnet_world.h), or wontest fails to compile while both game builds link. Run wontest whenever a host include changes.
+- A stand-in class with its own virtual destructor still runs its members' destructors after the Rust destruct call that now frees them (the game deletes through UIControl*, so it never runs them): the driver's destructor must leave the members re-made empty, or the heap breaks (0xC0000374 in won_wonnet_test).
+- The LAN lobby captures differ by 15 pixels (one 1 x 15 column at x 190) on the staging screens: the chat box's blinking caret, not a change.
+- Both sides of a merge can turn a CRLF file LF; git then reports one whole-file conflict. Normalise the base to LF and `git merge-file` the three versions.
+
 ## Player/tech round 11: a C++ class becomes a Rust allocation
 
 - **An AI area kind as a Rust object**: the continent manager's areas were already `#[repr(C)]` objects whose handle
@@ -45486,3 +45496,78 @@ Each fork ran its own builds, rust gate, won_host_coverage, the wontest programs
   scenario_check and the fork's checks all passed; only the scenario capture (campaign scenarios with triggers)
   showed it. Run the scenario capture on any scenario manager host change; a capture diff bisects by seed 2 alone on
   each merge (about 20 minutes a step), and `capdiff.py`-style first-differing-record dumps name the effect.
+
+
+## Determinism, round 1: the cross-platform gate, libm, finite state, only specified std orders (MODERNIZATION_PLAN G10, G1, G3, G14; audits G12, G13, G2; branch rust-det1, 2026-12-01)
+
+No sim result moved: the oracle (seeds 2-7) and its per-communications-tick checksum lines (`sim_oracle.py ticks`)
+are identical to the shared reference.
+
+### What changed
+
+- **G10, the gate.** `tools/sim_xplat.py` (`run`, `compare`, `fetch`, `selftest`) and
+  `.github/workflows/sim-xplat.yml`. EE-SIM already wrote what the gate needs: `--checksum-trace` (per CT: the
+  physics random seed, the out-of-synch checksum, the units' count and checksum sum, the AI's checksum) and
+  `--dump-at` (the whole state, item by item). `run` plays the oracle's game with both (the dump at the cap) on the
+  released media; `compare` names the first divergent tick per platform pair and seed, else the first AI decision,
+  else the first final-state line that differs. The dump's `raw`/`rawu` lines (object bytes: pointers) are left out.
+- **G1, libm.** The `UMCos`/`UMArcCos` tables come from `ee_base/build.rs` with the pure-Rust `libm` crate (static
+  arrays of f32 bits, no `OnceLock`); the digest test still pins them to the C++ tables. clippy bans std's
+  transcendental functions and `powi` in ee_base and ee_sim. RUST_PLAN 2.1's libm rule is reversed.
+- **G14.** ee_sim's `clippy.toml` bans the unspecified orders; `ee_sim::order` has `search*` (over
+  `partition_point`) and `MinQueue`. Every existing use outside units and scenario is replaced by a form that gives
+  the same result (unique keys, whole-element keys); units and scenario are exempt by an `#[allow]` in `lib.rs`
+  until their lanes finish (three uses).
+- **G3.** EE-SIM `--assert-finite` (on by itself in a debug build): after every physics tick (the physics'
+  after-tick hook), every float of the units' complex records, their locations, velocities and waypoints, the
+  players' float members and the physics clock must be finite; the first that is not stops the run with
+  `EE-SIM FINITE: ...` naming the unit or player and the field.
+
+### Problems met and their fixes
+
+- **clippy's `disallowed-methods` paths for primitives and slices**: `"f32::sin"`, `"slice::sort_unstable"`,
+  `"core::cmp::PartialOrd::partial_cmp"` all resolve (checked by removing the exemption: each use was named). An
+  `#[allow]` on a struct field and on a `mod` item both take effect.
+- **clippy.toml is per crate** (the manifest's folder): ee_base gets the G1 list only, ee_sim G1 and G14.
+- **`fetch_data.py --root DIR` wants `DIR/data/db`**: sim_xplat makes empty `db` and `ai` folders in its layout
+  (every run stages this checkout's own).
+- **Python on Windows writes CR LF** through `write_text`: most of the repository is LF, some files CR LF
+  (`.gitattributes`: `* -text`, byte for byte). Edit with `read_bytes`/`write_bytes` and check the endings.
+- **GitHub Actions did not start** sim-linux's last run (2026-11-11): "recent account payments have failed or your
+  spending limit needs to be increased". The sim-xplat workflow needs that settled (and macOS minutes cost ten times
+  Linux's).
+
+### Audits (report only)
+
+- **G12, directory order.** POSIX `PlatFindFirst` (ee_base `plat_sys/file_posix.rs`) returns a sorted snapshot
+  (ASCII case-folded to upper, then bytes), which is NTFS's order for ASCII names. Windows `PlatFindFirst` is
+  `FindFirstFileA`: sorted only because NTFS is (FAT/exFAT and some network drives return creation order), and NTFS
+  folds non-ASCII through its upcase table. The sim's listings: the random map scripts (`initialize_generators`,
+  then a stable sort by display name: ties keep the listing order), the AI folder hash (`cp_engine.rs`
+  `hash_order`: sorted), the scenario list (UI; the scenario is chosen by name), the data checksum (a sum: order-free).
+  Unit AI scripts and db tables are opened by name. `path.rs` `find_no_case` (POSIX) takes the last
+  case-insensitive match in readdir order when several spellings exist. Suggested: sort the Windows snapshot like the
+  POSIX one.
+- **G13, name comparisons.** No C runtime locale in the sim: `PlatStrICmp`/`PlatMbsICmp` fold with the platform
+  layer's own table (`plat_core/utf8.rs`), `PlatMbsCmp` (UWideString's `<`) is code point order. `EEUnitClassNameLess`
+  orders `sUnitTypes` by the translated names (bytes), but only the scenario editor reads that list.
+- **G2, the C++ `std::sort` calls.** `EEUnitAI.cpp:523` (load: by unit id, then `unique`: deterministic),
+  `EEUnitAI.cpp:768` (the farm sorts by built/paid/distance: equal distances are ties, platform-dependent),
+  `EEUnitClass.cpp:205` (`EESortUnique` of tile points, whole keys: deterministic), `EEUnitClass.cpp:275` (unit types
+  by name: editor only; equal names are ties), `EEComplexUnit.cpp:209` (held units by growth: equal growths are
+  ties, platform-dependent). Also UI-only sorts in `EEUIFScenarioEditor.cpp` (1112, 1180, 2071) and
+  `Empire Earth.cpp:1795` (the data checksum's file list, summed).
+
+### Checks
+
+On the merged tip (origin/rust dccf21878 merged):
+- `build.py -j 10 --sim` and `--test-profile windowed-software`: EE-AOC.exe, EE-SIM.exe and the test EE-AOC.exe
+  link 0 unresolved, 0 duplicates, no Rust errors; headers current (387); the rust gate PASS (before the merge; the
+  merge brought no ee_sim or ee_base use of a banned call);
+- the oracle, seeds 2-7: identical to the shared reference (`compare`: PASS) and every per-CT checksum line too
+  (`ticks`: PASS, 3,086 ticks a seed), before and after the merge;
+- G3: seeds 2-7 of the oracle's game with `--assert-finite` reach the time cap; nothing fires;
+- G10: `sim_xplat.py run` twice on this machine (seeds 2-3, the released media open-media-38dc66f1e) and
+  `compare`: identical, ticks and final state (`xplat: PASS`); `selftest` ok. The workflow is not run yet (no
+  push; actionlint was not available);
+- gates.sh GATES PASS (tour; AI game time-cap, alive_computers [2, 3], classic_lua x2, units [5, 32, 32]; LAN game).

@@ -266,8 +266,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
 
 // The editor's events and actions as Rust makes them (their C++ shells: ee/EESEARust.h): an event over a Rust event,
 // a Rust event's object, an action of a kind
-extern "C" void* ee_screenscpp_see_wrap(EeScreensSeeEvent* inEvent) { return static_cast<UIEvent*>(new EESEERust(inEvent)); }
-extern "C" EeScreensSeeEvent* ee_screenscpp_see_of(void* inEvent) { return static_cast<EESEERust*>(static_cast<UIEvent*>(inEvent))->mEvent; }
+extern "C" void* ee_screenscpp_see_wrap(EeScreensSeeEvent* inEvent) { return static_cast<UIEvent*>(EESEENew(inEvent)); }
 extern "C" void* ee_screenscpp_sea_new(uint32_t inKind, void* inObject, const int32_t* inArgs)
 {
     return static_cast<EEAction*>(new EESEARust(inKind, inObject, inArgs[0], inArgs[1], inArgs[2], inArgs[3]));
