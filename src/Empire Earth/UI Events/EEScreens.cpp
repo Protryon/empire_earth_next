@@ -358,9 +358,6 @@ extern "C" void ee_screenscpp_archive_set(uintptr_t inArchive, uintptr_t inSpec)
 extern "C" void ee_screenscpp_data_add_archive(uintptr_t inArchive)
 { gDataPath->AddArchive(*reinterpret_cast<FSArchive*>(inArchive), true); }
 extern "C" void ee_screenscpp_archive_delete(uintptr_t inArchive) { delete reinterpret_cast<FSArchive*>(inArchive); }
-extern "C" uintptr_t ee_screenscpp_header_new() { return (uintptr_t)new EEPSaveGameHeader; }
-extern "C" void ee_screenscpp_header_delete(uintptr_t inHeader)
-{ delete reinterpret_cast<EEPSaveGameHeader*>(inHeader); }
 extern "C" void ee_screenscpp_header_set_major(uintptr_t inHeader)
 { reinterpret_cast<EEPSaveGameHeader*>(inHeader)->SetMajorVersion(kSaveGameMajorVersion); }
 extern "C" void ee_screenscpp_header_set_minor(uintptr_t inHeader)
@@ -402,8 +399,8 @@ extern "C" void ee_screenscpp_load_saved_game_name_from_spec(uintptr_t inSpec)
 { gLoadSavedGameName = S(inSpec)->GetFile().GetIndexedSubstring(0, S(inSpec)->GetFile().GetLength() - 5); }
 extern "C" void ee_screenscpp_load_scenario_name_from_spec(uintptr_t inSpec)
 { gLoadScenarioName = S(inSpec)->GetFile().GetIndexedSubstring(0, S(inSpec)->GetFile().GetLength() - 5); }
-extern "C" void ee_screenscpp_lobby_header_delete() { delete EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader); }
-extern "C" void ee_screenscpp_lobby_header_new() { EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) = new EEPSaveGameHeader; }
+extern "C" void ee_screenscpp_lobby_header_delete() { ee_gamecpp_hdr_delete(EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)); }
+extern "C" void ee_screenscpp_lobby_header_new() { EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) = (EEPSaveGameHeader*)ee_gamecpp_hdr_new(); }
 extern "C" void ee_screenscpp_pgs_send(EeScreensShimText inHost, uint32_t inPort, EeScreensShimText inPayload)
 { EEScratch<NEProtocol*>(kScratchPgsProtocol)->SendSingle(EEShimString(inHost), (unsigned short)inPort, inPayload.ptr, (unsigned long)inPayload.len); }
 extern "C" void ee_screenscpp_pdcs_upgrades_clear() { EEScratch<std::vector<EECivUpgrade>>(kScratchPdcsUpgrades).clear(); }

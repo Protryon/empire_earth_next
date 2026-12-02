@@ -257,6 +257,7 @@ enum class EeGameCpp : uint32_t {
   StDeleteEffects,
   StDeleteEnvironment,
   StNewMap,
+  StNewEmptyMap,
   StNewScenarioManager,
   StNewEffectManager,
   StNewEnvironmentManager,
@@ -311,12 +312,7 @@ enum class EeGameCpp : uint32_t {
   RastActivateScreen,
   UStrFromW,
   FontCreate,
-  PersistChecksum,
   PersistRegister,
-  PersistMap,
-  PersistScenario,
-  PersistEffects,
-  PersistEnvironment,
   RegisterShutdownPersistents,
   NewFsPath,
   FileSpecSetArchiveName,
@@ -845,57 +841,7 @@ enum class EeGameCpp : uint32_t {
   TlDumpImage,
   TlWriteUlong,
   FxGeffParam2,
-  PchClassIndex,
-  HdrOptionsLoad,
-  HdrOptionsSave,
-  HdrMediaLoad,
-  HdrMediaSave,
-  PwMainFormLoad,
-  PwMainFormSave,
-  PwAreaEffectsLoad,
-  PwAreaEffectsSave,
-  PwGatherGoalCast,
-  PwGatherResource,
-  PwGatherStorage,
-  PwCxSetPlacement,
-  PwComplexCreate,
-  PwCxInitUnit,
   PwUnitCreate,
-  PwUnitInit,
-  PvAfterLoad,
-  PvAfterLoadLast,
-  PsNewChecksumChunk,
-  PsWorldChecksum,
-  PsNewMapChunk,
-  PsNewScenarioChunk,
-  PsNewEffectsChunk,
-  PsNewEnvironmentChunk,
-  PkNewChecksum,
-  PkNewMap,
-  PkNewScenario,
-  PkNewEffects,
-  PkNewEnvironment,
-  PkDeleteChecksum,
-  PkDeleteMap,
-  PkDeleteScenario,
-  PkDeleteEffects,
-  PkDeleteEnvironment,
-  PsHeaderNew,
-  PsHeaderDelete,
-  PsHdrMediaFromScenario,
-  PsHdrOptionsFromWorld,
-  PsShowSplash,
-  PsOpenMainGameForm,
-  PsWaitRenderNow,
-  PsStWriteLock,
-  PsStWriteUnlock,
-  PsStOptionsFromHeader,
-  PsStSetChecksum,
-  PsStSetEffectManager,
-  PsStSetMap,
-  PsStSetEnvironmentManager,
-  PsDebugCorrupt,
-  PsDataPathFind,
   SsNewRemovePlayer,
   SsNewBootClient,
   SsNewServerMigration,
@@ -2593,18 +2539,16 @@ void ee_gamecpp_minimap_redraw_pixels(void *mm,
 /// EETile::RemoveDoppelganger: the image removed from the tile, if it is there.
 void ee_gamecpp_tile_remove_image(void *tile, void *image);
 
-/// `~EEPSaveGameHeader()`'s part: the chunk tags freed.
-///
-/// # Safety
-/// `header` is a header [`ee_gamecpp_hdr_init`] made, not used after.
-void ee_gamecpp_hdr_free(void *header);
+/// `new EEPSaveGameHeader`: the members made in order (the strings, the options, the media strings), then the
+/// constructor's body ([`hdr_init`]).
+void *ee_gamecpp_hdr_new();
 
-/// `EEPSaveGameHeader()`'s body (player/tech round 12: was EESaveLoad.cpp's): a placeholder name and description,
-/// version 0.1, three players (the strings constructed by the C++ members).
+/// `delete header` of a header [`ee_gamecpp_hdr_new`] made (NULL: nothing): the chunk tags, then the members in
+/// reverse order.
 ///
 /// # Safety
-/// `header` is a live header.
-void ee_gamecpp_hdr_init(void *header);
+/// `header` is NULL or a header [`ee_gamecpp_hdr_new`] made, not used after.
+void ee_gamecpp_hdr_delete(void *header);
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
 /// text, converted as it loads); the first read error.
@@ -2770,8 +2714,8 @@ long ee_gamecpp_persistent_save(void *p, unsigned long major, unsigned long mino
 /// `delete` by kind (a template chunk deletes its object when it owns it); nothing for NULL or an unknown tag.
 ///
 /// # Safety
-/// `p` is NULL or a live `EEPersistent` made by C++ `new` (Rust's `Box` for the seed, camera, world and multiplayer
-/// chunks); it is gone after the call.
+/// `p` is NULL or a live `EEPersistent` made by this module's `new_*` (or persist_parts.rs'); it is gone after the
+/// call.
 void ee_gamecpp_persistent_delete(void *p);
 
 /// The event list's world, one statement an operation (were EEPlayer.cpp's; the compound ones are

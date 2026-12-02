@@ -97,7 +97,7 @@ static_assert(offsetof(EEMapSaveContext, mDefault) == 2 * sizeof(void*) + 2 * si
 
 // The C++ calls and members of the map's bodies in Rust (gamecpp map.rs; EeGameCpp's lane B section, after
 // EEEffectHost.cpp's EECore9OpB): one statement each
-int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
+int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // Empire Earth.cpp
 int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
@@ -243,7 +243,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::TlDumpImage: fprintf((FILE*)p, "Doppelganger %ld has unit id of %ld\n", (unsigned long)a[0], (unsigned long)a[1]);
         break;
     case O::TlWriteUlong: return ((FSFile*)p)->Write((unsigned long)a[0]);
-    default: return EEPWorldOp(inOp, p, a, f);
+    default: return EECommandLineOp(inOp, p, a, f);
     }
     return 0;
 }

@@ -24,7 +24,6 @@
 #include "ee/EEStringIDs.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/EEPersistentTemplates.h"
 #include "ee/EECivilizationBuilder.h"   // the civilization helpers (cdecl in the original)
 
 // ==== EECampaignFormManager.cpp ===================================================================================
@@ -220,8 +219,6 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
         const UString theFile((const char*)a[0]);
         return ee_gamecpp_ps_load_persistent(&theFile, 6, (void**)a[1]);
     }
-    case O::PersistentFreeManager: delete std::exchange(static_cast<EEPTPRestorable<EEScenarioManager>*>((EEPersistent*)p)->mObject, nullptr);
-        break;
     // EECampaignFormManager (p: the manager)
     case O::FormCampaignName: return (int64_t)(intptr_t)&((EECampaignFormManager*)p)->mCampaignName;
     case O::FormSetChecksum: ((EECampaignFormManager*)p)->mChecksum = (unsigned long)a[0];

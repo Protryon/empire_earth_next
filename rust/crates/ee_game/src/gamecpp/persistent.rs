@@ -136,7 +136,7 @@ impl Pf {
 
 /// A Rust callback the loaded game runs at its first tick (`EEAfterLoad`): `run(data)`, which owns `data`.
 pub fn after_load(run: extern "C" fn(usize), data: usize) {
-    h(O::PvAfterLoad, 0, &[run as usize as i64, data as i64]);
+    crate::physics::after_load_call(false, run, data);
 }
 
 // ------------------------------------------------------------------------- the saved-game persistents by kind
@@ -156,7 +156,15 @@ struct CameraChunk {
     value: Ge3DPoint,
 }
 
-/// `EEPTPRestorable<T>`: a chunk holding a restorable game object (the map, scenario, effects, environment).
+/// `EEPChecksum` (EEPersistent, ESChecksum; player/tech round 13: a Rust allocation): the tag, the Rust set.
+#[repr(C)]
+struct ChecksumChunk {
+    tag: c_long,
+    rust: *mut ee_base::error::checksum::EeErrorChecksum,
+}
+
+/// `EEPTPRestorable<T>`: a chunk holding a restorable game object (the map, scenario, effects, environment; player/
+/// tech round 13: a Rust allocation, the object made and deleted by its C++ class: Empire Earth.cpp's St cases).
 #[repr(C)]
 struct ObjectChunk {
     tag: c_long,
@@ -196,6 +204,39 @@ pub fn new_multiplayer() -> P {
     Box::into_raw(Box::new(PS_TAG_MULTIPLAYER as c_long)) as P
 }
 
+/// `new EEPChecksum(verbose)`: an empty checksum chunk.
+pub fn new_checksum(verbose: bool) -> P {
+    let rust = ee_base::error::checksum::ee_error_checksum_new(verbose);
+    Box::into_raw(Box::new(ChecksumChunk { tag: PS_TAG_CHECKSUM as c_long, rust })) as P
+}
+
+/// A checksum chunk's set (`static_cast<ESChecksum*>(chunk)->mRust`).
+pub fn checksum_rust(p: P) -> *mut ee_base::error::checksum::EeErrorChecksum {
+    // SAFETY: a live checksum chunk (the caller matched its tag)
+    unsafe { (*(p as *const ChecksumChunk)).rust }
+}
+
+/// A checksum chunk as an `ESChecksum*` (for the C++ calls that take one: the address of its set's pointer).
+pub fn checksum_object(p: P) -> P {
+    p + std::mem::offset_of!(ChecksumChunk, rust)
+}
+
+/// The C++ class of the object a template chunk of tag `tag` holds: its new and delete (Empire Earth.cpp).
+fn object_ops(tag: i64) -> Option<(O, O)> {
+    Some(match tag {
+        PS_TAG_MAP => (O::StNewEmptyMap, O::StDeleteMap),
+        PS_TAG_SCENARIO => (O::StNewScenarioManager, O::StDeleteScenario),
+        PS_TAG_EFFECTS => (O::StNewEffectManager, O::StDeleteEffects),
+        PS_TAG_ENVIRONMENT => (O::StNewEnvironmentManager, O::StDeleteEnvironment),
+        _ => return None,
+    })
+}
+
+/// `new EEPTPRestorable<T>(object, tag)`: a template chunk holding (and owning) `object`.
+pub fn new_object_chunk(tag: i64, object: P) -> P {
+    Box::into_raw(Box::new(ObjectChunk { tag: tag as c_long, object: object as *mut c_void, owned: true })) as P
+}
+
 /// `FSPersistentList::RegisterPersistent` of the prototypes Rust allocates (EERegisterPersistents' seed, camera, world
 /// and multiplayer).
 pub fn register_prototype(tag: i64) {
@@ -205,6 +246,8 @@ pub fn register_prototype(tag: i64) {
         PS_TAG_WORLD => new_world(false),
         PS_TAG_PLAYERS => super::persist_parts::new_players(false),
         PS_TAG_CALAMITIES => super::persist_parts::new_calamities(),
+        PS_TAG_CHECKSUM => new_checksum(true),
+        PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => new_object_chunk(tag, 0),
         _ => new_multiplayer(),
     };
     h(O::PersistRegister, p, &[]);
@@ -297,22 +340,22 @@ pub fn chunk_unown(p: P) {
 #[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_persistent_create_default(p: *mut c_void) -> *mut c_void {
     // SAFETY: the function's contract
-    let op = match unsafe { ee_gamecpp_persistent_tag(p) } as i64 {
-        _ if p.is_null() => return std::ptr::null_mut(),
-        PS_TAG_CHECKSUM => O::PkNewChecksum,
-        PS_TAG_SEED => return new_seed(0) as *mut c_void,
-        PS_TAG_CAMERA => return new_camera(Ge3DPoint::default()) as *mut c_void,
-        PS_TAG_MAP => O::PkNewMap,
-        PS_TAG_SCENARIO => O::PkNewScenario,
-        PS_TAG_EFFECTS => O::PkNewEffects,
-        PS_TAG_ENVIRONMENT => O::PkNewEnvironment,
-        PS_TAG_PLAYERS => return super::persist_parts::new_players(false) as *mut c_void,
-        PS_TAG_WORLD => return new_world(false) as *mut c_void,
-        PS_TAG_MULTIPLAYER => return new_multiplayer() as *mut c_void,
-        PS_TAG_CALAMITIES => return super::persist_parts::new_calamities() as *mut c_void,
-        _ => return std::ptr::null_mut(),
-    };
-    super::hp(op, 0, &[]) as *mut c_void
+    let tag = unsafe { ee_gamecpp_persistent_tag(p) } as i64;
+    (match tag {
+        _ if p.is_null() => 0,
+        PS_TAG_CHECKSUM => new_checksum(true),
+        PS_TAG_SEED => new_seed(0),
+        PS_TAG_CAMERA => new_camera(Ge3DPoint::default()),
+        PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => match object_ops(tag) {
+            Some((make, _)) => new_object_chunk(tag, super::hp(make, 0, &[])),
+            None => 0,
+        },
+        PS_TAG_PLAYERS => super::persist_parts::new_players(false),
+        PS_TAG_WORLD => new_world(false),
+        PS_TAG_MULTIPLAYER => new_multiplayer(),
+        PS_TAG_CALAMITIES => super::persist_parts::new_calamities(),
+        _ => 0,
+    }) as *mut c_void
 }
 
 /// `EEPTGeneric<unsigned long>`'s Load or Save: the value as 4 bytes; 0xe for a short read or write.
@@ -414,29 +457,36 @@ pub unsafe extern "C" fn ee_gamecpp_persistent_save(
 /// `delete` by kind (a template chunk deletes its object when it owns it); nothing for NULL or an unknown tag.
 ///
 /// # Safety
-/// `p` is NULL or a live `EEPersistent` made by C++ `new` (Rust's `Box` for the seed, camera, world and multiplayer
-/// chunks); it is gone after the call.
+/// `p` is NULL or a live `EEPersistent` made by this module's `new_*` (or persist_parts.rs'); it is gone after the
+/// call.
 #[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_persistent_delete(p: *mut c_void) {
     // SAFETY: the function's contract
-    let op = match unsafe { ee_gamecpp_persistent_tag(p) } as i64 {
-        _ if p.is_null() => return,
-        PS_TAG_CHECKSUM => O::PkDeleteChecksum,
-        // SAFETY (the Rust kinds): made by `new_seed` / `new_camera` / `new_world` / `new_multiplayer`, as the tag says
-        PS_TAG_SEED => return drop(unsafe { Box::from_raw(p as *mut SeedChunk) }),
-        PS_TAG_CAMERA => return drop(unsafe { Box::from_raw(p as *mut CameraChunk) }),
-        PS_TAG_MAP => O::PkDeleteMap,
-        PS_TAG_SCENARIO => O::PkDeleteScenario,
-        PS_TAG_EFFECTS => O::PkDeleteEffects,
-        PS_TAG_ENVIRONMENT => O::PkDeleteEnvironment,
-        // SAFETY: made by `new_players`, as the tag says
-        PS_TAG_PLAYERS => return unsafe { super::persist_parts::delete_players(p as P) },
-        PS_TAG_WORLD => return drop(unsafe { Box::from_raw(p as *mut WorldChunk) }),
-        PS_TAG_MULTIPLAYER => return drop(unsafe { Box::from_raw(p as *mut c_long) }),
-        PS_TAG_CALAMITIES => return super::persist_parts::delete_calamities(p as P),
-        _ => return,
-    };
-    h(op, p as P, &[]);
+    let tag = unsafe { ee_gamecpp_persistent_tag(p) } as i64;
+    // SAFETY (each kind): made by its `new_*`, as the tag says
+    unsafe {
+        match tag {
+            _ if p.is_null() => {}
+            PS_TAG_CHECKSUM => {
+                let chunk = Box::from_raw(p as *mut ChecksumChunk);
+                ee_base::error::checksum::ee_error_checksum_free(chunk.rust);
+            }
+            PS_TAG_SEED => drop(Box::from_raw(p as *mut SeedChunk)),
+            PS_TAG_CAMERA => drop(Box::from_raw(p as *mut CameraChunk)),
+            PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => {
+                // `~EEPTPRestorable`: the object deleted when the chunk owns it
+                let chunk = Box::from_raw(p as *mut ObjectChunk);
+                if let (true, Some((_, delete))) = (chunk.owned && !chunk.object.is_null(), object_ops(tag)) {
+                    h(delete, chunk.object as P, &[]);
+                }
+            }
+            PS_TAG_PLAYERS => super::persist_parts::delete_players(p as P),
+            PS_TAG_WORLD => drop(Box::from_raw(p as *mut WorldChunk)),
+            PS_TAG_MULTIPLAYER => drop(Box::from_raw(p as *mut c_long)),
+            PS_TAG_CALAMITIES => super::persist_parts::delete_calamities(p as P),
+            _ => {}
+        }
+    }
 }
 
 // ------------------------------------------------------------------------- the memory files Rust makes

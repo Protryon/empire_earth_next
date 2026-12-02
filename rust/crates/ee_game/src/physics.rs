@@ -630,6 +630,12 @@ pub(crate) fn after_load_rust(fixup: Box<dyn FnOnce() + Send>) {
     queue_fixup(false, Fixup::Rust(fixup));
 }
 
+/// Queues `run(data)` (EEAfterLoad's list, or `last` EEAfterLoadLast's; player/tech round 13: was EESaveLoad.cpp's
+/// C++ `std::function` around it).
+pub(crate) fn after_load_call(last: bool, run: extern "C" fn(usize), data: usize) {
+    queue_fixup(last, Fixup::Rust(Box::new(move || run(data))));
+}
+
 /// Runs and frees the queued fixups (a fixup may queue more: they run at the next tick); the stepped units reordered
 /// after the first list (R5b.4: as a fixup ordered them). A C++ fixup is deleted after the list ran, a Rust one when
 /// it ran (its captures freed then: only memory).

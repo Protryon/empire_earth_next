@@ -58,6 +58,30 @@ mod stubs {
         unreachable!("CxLocation: no C++ in the tests")
     }
 
+    pub(crate) fn pw_complex_create() -> P {
+        unreachable!("the loaded ghost's complex unit: no C++ in the tests")
+    }
+
+    pub(crate) fn pw_cx_init_unit(_: P, _: P, _: P) {
+        unreachable!("EEUnit::Init: no C++ in the tests")
+    }
+
+    pub(crate) fn pw_cx_set_placement(_: P, _: &ee_base::math::types::GeTransformation) {
+        unreachable!("SetLocation: no C++ in the tests")
+    }
+
+    pub(crate) fn pw_unit_create(_: P, _: i64, _: i64, _: P) -> P {
+        unreachable!("EEUnit::Create: no C++ in the tests")
+    }
+
+    pub(crate) fn pw_gather_goal(_: P) -> P {
+        unreachable!("EEGatherGoalCast: no C++ in the tests")
+    }
+
+    pub(crate) fn pw_gather_units(_: P) -> (P, P) {
+        unreachable!("the gather goal's units: no C++ in the tests")
+    }
+
     pub(crate) fn cx_set_transformation(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetTransformation: no C++ in the tests")
     }
@@ -576,6 +600,16 @@ mod imp {
         fn ee_units_eu_take_hit(unit: *mut c_void, attacker: *mut c_void, damage: i64, player: u32, mode: i64);
         fn ee_units_eu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
         fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
+        fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64);
+        fn ee_units_uc_host(
+            op: i32,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: *mut [f32; 4],
+        ) -> i64;
         fn ee_units_cu_tiny(
             what: i32,
             unit: *mut c_void,
@@ -1004,6 +1038,78 @@ mod imp {
                 *at::<GeTransformation>(a[0]) = *location(p);
                 0
             }
+        }
+    }
+
+    // ---- the loaded ghosts' units and the gather goals' units (player/tech round 13: were EESaveLoad.cpp's Pw cases)
+
+    /// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, ...)`: a new complex unit (one reference).
+    pub(crate) fn pw_complex_create() -> P {
+        // SAFETY: the units' own constructor (no unit, no arguments)
+        unsafe {
+            ee_units_cu_tiny(
+                ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_CREATE,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                0,
+                0,
+                0.0,
+                0.0,
+                0.0,
+            ) as P
+        }
+    }
+
+    /// `cx->EEUnit::Init(class, player)`.
+    pub(crate) fn pw_cx_init_unit(cx: P, class: P, player: P) {
+        // SAFETY: the new complex unit, a live class and player
+        unsafe {
+            ee_units_eu_more(ee_sim::units::eu_more::EE_UNITS_EUM_DO_INIT_COMPLEX, v(cx), v(class), 0, player as i64)
+        }
+    }
+
+    /// `cx->mPhysicalModel.SetLocation(t)`.
+    pub(crate) fn pw_cx_set_placement(cx: P, t: &GeTransformation) {
+        *location(cx) = *t;
+    }
+
+    /// `EEUnit::Create(class, x, y, player)`: a new simple unit (`new EEUnit`, then its Init; the class host's case).
+    pub(crate) fn pw_unit_create(class: P, x: i64, y: i64, player: P) -> P {
+        let mut f = [0.0f32; 4];
+        // SAFETY: a live class and player; the host's float slot
+        unsafe {
+            ee_units_uc_host(
+                ee_sim::units::uc_create::EE_UNITS_UC_SIMPLE_CREATE,
+                v(class),
+                std::ptr::null_mut(),
+                player as u64,
+                x,
+                y,
+                &mut f,
+            ) as P
+        }
+    }
+
+    /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
+    pub(crate) fn pw_gather_goal(goal: P) -> P {
+        // SAFETY: a live goal's base record (EEUnitGoal's first base)
+        if goal != 0 && unsafe { (*(goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase)).kind } == 6 {
+            goal
+        } else {
+            0
+        }
+    }
+
+    /// A gather goal's resource and storage (`GetGatherResource()`, `GetGatherStorage()`).
+    pub(crate) fn pw_gather_units(goal: P) -> (P, P) {
+        let base = goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
+        let op = ee_sim::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS;
+        // SAFETY: a live gather goal's base
+        unsafe {
+            (
+                ee_sim::units::goal_obj::ee_units_goal_call(op, base, 0, 0, std::ptr::null_mut()) as P,
+                ee_sim::units::goal_calls::ee_units_goal_field(op, base, 0) as P,
+            )
         }
     }
 
