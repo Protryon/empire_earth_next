@@ -29,7 +29,7 @@ BRIDGE_NAMES = {
     "?TryEnter@TSCriticalSection@@QEAA_NXZ": "selftest_try_enter",
     "?GetTriggerEvent@UIControl@@QEAAPEAVUIEvent@@K@Z": "selftest_get_trigger",
     "?FireTriggerEvent@UIControl@@QEAAXK@Z": "selftest_fire_trigger",
-    "??_7UICheckBox@@6B@": "selftest_checkbox_vtbl",
+    "EETestUIControlIs": "selftest_control_is",
     "?SetChecked@UICheckBox@@QEAAX_N@Z": "selftest_set_checked",
     "?GetIsChecked@UICheckBox@@QEBA_NXZ": "selftest_get_checked",
     "GXTestSetPresentHook": "selftest_set_present_hook",

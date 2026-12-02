@@ -22,7 +22,7 @@ static void event_slot0(void) {}
 HOOK void event_process(void) {}
 static void *event_vtbl[2] = { (void *)event_slot0, (void *)event_process };
 static Event trigger_event = { event_vtbl };
-void *selftest_checkbox_vtbl[4];   /* ??_7UICheckBox@@6B@ */
+void *selftest_checkbox_vtbl[4];   /* the check box's class (EETestUIControlIs answers by it) */
 void *selftest_control_vtbl[4];
 void *selftest_unused[4];         /* every bridge name the host does not implement (data: a call would crash) */
 static int critical_object, critical_depth, fired, fired_id;
@@ -40,6 +40,9 @@ HOOK void *selftest_get_trigger(Control *self, unsigned long id) { return self->
 HOOK void selftest_fire_trigger(Control *self, unsigned long id) { fired = (int)(self - controls) + 1; fired_id = (int)id; }
 HOOK void selftest_set_checked(Control *self, unsigned char on) { self->checked = on; }
 HOOK unsigned char selftest_get_checked(Control *self) { return (unsigned char)self->checked; }
+/* ee_ui direct.rs EETestUIControlIs: the control's class by name (the controls have no vtable since LLE/UI round 11) */
+HOOK unsigned char selftest_control_is(Control *self, const char *name)
+{ return self->vtbl == selftest_checkbox_vtbl && !strcmp(name, "UICheckBox"); }
 /* UIManager.cpp's EETestUI* (the manager's and forms' state is not at offsets) */
 HOOK void *selftest_ui_lock(Manager *m) { return m->critical; }
 HOOK unsigned long selftest_ui_form_count(Manager *m) { return (unsigned long)(m->forms_last - m->forms_first); }
