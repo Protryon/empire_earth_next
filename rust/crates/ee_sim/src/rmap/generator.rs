@@ -229,7 +229,7 @@ pub fn aoi_land(map: &mut Map) {
             cx: (x0 + x1) * 0.5,
             cy: (lo + hi) * 0.5,
             rx: ((x1 - x0) * 0.5).max(e * 0.04),
-            ry: ((hi - lo) * 0.5 + e * 0.12).max(e * 0.18) * land_scale,
+            ry: ((hi - lo) * 0.5 + e * 0.18).max(e * 0.30) * land_scale,
             bite: false,
         }
     };
@@ -1367,6 +1367,85 @@ mod tests {
         // the start's flat disc is untouched
         assert_eq!(map.heights.get(32, 32), before.get(32, 32));
         assert_eq!(map.flat_tiles.get(32, 32), 1);
+    }
+
+    #[test]
+    fn aoi_layouts_produce_distinct_land_counts() {
+        let run = |layout: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [layout, 0, 1, 1, 0];
+            map.players = vec![
+                Player { position: Point::new(16.0, 20.0), index: 1, ..Player::default() },
+                Player { position: Point::new(48.0, 44.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            (0..64)
+                .flat_map(|x| (0..64).map(move |y| (x, y)))
+                .filter(|&(x, y)| map.tiles.get(x, y) & 0x7fff != 0)
+                .count()
+        };
+        let counts: Vec<usize> = (0..5).map(run).collect();
+        // every layout makes some land
+        assert!(counts.iter().all(|&c| c > 100), "a layout made almost no land: {counts:?}");
+        // the archipelago (islands) is the least land of the set
+        assert_eq!(counts[3], *counts.iter().min().unwrap(), "archipelago is not the least land: {counts:?}");
+        // the one continent and donut are the most
+        assert!(counts[1] > counts[3] && counts[4] > counts[3], "layout land counts: {counts:?}");
+    }
+
+    #[test]
+    fn aoi_more_rivers_carve_more_water() {
+        let run = |rivers: i32| {
+            let mut map = test_map(64);
+            map.aoi = true;
+            map.aoi_opts = [0, 0, 1, 1, rivers];
+            map.s.min_int_elevation = -10;
+            map.s.max_int_elevation = 10;
+            map.s.land_elevation_threshold = 0.5;
+            map.players = vec![
+                Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+                Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+            ];
+            aoi_land(&mut map);
+            aoi_rivers(&mut map);
+            let sea = -(map.s.min_int_elevation as f32 / 20.0);
+            (0..64).flat_map(|x| (0..64).map(move |y| (x, y))).filter(|&(x, y)| map.heights.get(x, y) < sea).count()
+        };
+        let one = run(1);
+        let two = run(2);
+        assert!(one > 0, "rivers=1 carved nothing");
+        assert!(two > one, "rivers=2 ({two}) did not carve more than rivers=1 ({one})");
+    }
+
+    #[test]
+    fn aoi_one_continent_has_no_central_channel() {
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.aoi_opts = [1, 0, 1, 1, 0];
+        map.players = vec![
+            Player { position: Point::new(20.0, 32.0), index: 1, ..Player::default() },
+            Player { position: Point::new(44.0, 32.0), index: 2, ..Player::default() },
+        ];
+        aoi_land(&mut map);
+        // one continent: the middle column is mostly dry (no north-south channel)
+        let dry = (4..60).filter(|&y| map.tiles.get(32, y) & 0x7fff != 0).count();
+        assert!(dry > 40, "one-continent map has a channel: only {dry} dry of 56");
+    }
+
+    #[test]
+    fn aoi_two_continents_are_split_by_a_channel() {
+        let mut map = test_map(64);
+        map.aoi = true;
+        map.aoi_opts = [0, 0, 1, 1, 0];
+        map.players = vec![
+            Player { position: Point::new(14.0, 32.0), index: 1, ..Player::default() },
+            Player { position: Point::new(50.0, 32.0), index: 2, ..Player::default() },
+        ];
+        aoi_land(&mut map);
+        // the middle column is mostly water (the channel)
+        let water = (4..60).filter(|&y| map.tiles.get(32, y) & 0x7fff == 0).count();
+        assert!(water > 30, "two-continent map has no channel: only {water} water of 56");
     }
 
     #[test]
