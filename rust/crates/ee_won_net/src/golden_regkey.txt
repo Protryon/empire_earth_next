@@ -95,5 +95,7 @@ child open=0 block=776f6e2e574f4e4c6f6262792e537562 path=574f4e4c6f6262795c53756
 deletesub lobby=1
 after delete 5573654c6f63616c4950 dword=1/0 value=1/- binary=1/none
 closed deletesub=0
+yaml %YAML 1.2
+yaml ---
 yaml won:
-yaml   SOFTWARE:
+yaml   SOFTWARE: {}
