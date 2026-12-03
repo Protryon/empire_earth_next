@@ -29,8 +29,6 @@ use ee_render::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_mesh_z, ee_ge_tm_visible_row_p
 use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
 use ee_render::geval::viewport::GeViewport;
 
-use super::{hp, O};
-
 /// `kZBufferDisabled`.
 pub(crate) const Z_BUFFER_DISABLED: u32 = GEZBufferMode::kZBufferDisabled as u32;
 /// `kZBufferTestOnly`.
@@ -494,7 +492,8 @@ pub(crate) fn tex_reference(texture: usize) {
 
 /// A map's terrain mesh (`map->mTerrainMesh`'s Rust object).
 pub(crate) fn mesh_of(map: usize) -> *const EeGeTerrainMesh {
-    hp(O::MpMeshRust, map, &[]) as *const EeGeTerrainMesh
+    // SAFETY: a live map's record; its GETerrainMesh (no vtable) is the one pointer to its Rust object
+    unsafe { *((*crate::rts::map::objects_of(map)).mTerrainMesh as *const *const EeGeTerrainMesh) }
 }
 
 /// The world's terrain mesh (`gWorld.mMap->mTerrainMesh`).

@@ -333,7 +333,7 @@ fn world_map() -> u64 {
 ///
 /// # Safety
 /// The physics exists.
-unsafe fn game_time() -> i64 {
+pub(crate) unsafe fn game_time() -> i64 {
     let l = layout();
     // SAFETY: the caller's contract
     unsafe {

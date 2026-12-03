@@ -212,6 +212,8 @@ mod editor_form_ffi;
 pub mod editor_groups;
 #[cfg(not(test))]
 mod editor_groups_ffi;
+#[cfg(not(test))]
+mod editor_hosts;
 pub mod editor_ids;
 pub mod editor_instructions;
 #[cfg(not(test))]
@@ -229,7 +231,11 @@ mod editor_players_ffi;
 pub mod editor_seax;
 #[cfg(not(test))]
 mod editor_seax_ffi;
+#[cfg(not(test))]
+mod editor_seax_native;
 pub mod editor_sefmx;
+#[cfg(not(test))]
+mod editor_sefmx_direct;
 pub mod editor_selt;
 #[cfg(not(test))]
 mod editor_selt_ffi;
@@ -237,6 +243,8 @@ pub mod editor_sepl;
 pub mod editor_seplx;
 pub mod editor_setnx;
 pub mod editor_seunx;
+#[cfg(not(test))]
+mod editor_shells;
 pub mod editor_subscreens;
 #[cfg(not(test))]
 mod editor_subscreens_ffi;

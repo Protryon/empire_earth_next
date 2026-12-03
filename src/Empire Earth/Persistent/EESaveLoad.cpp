@@ -71,7 +71,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PwGatherGoalCast: return P64(EEGatherGoalCast((EEUnitGoal*)p));
     case O::PwGatherResource: return P64(((EEUGRust*)p)->GetGatherResource());
-    case O::PwGatherStorage: return P64(((EEUGRust*)p)->GetGatherStorage());
+    case O::PwGatherStorage: return ((EEUGRust*)p)->Field(EE_UNITS_GOAL_GATHER_FIELDS, 0);
     case O::PwCxSetPlacement: CX->mPhysicalModel.SetLocation(*(GETransformation*)a[0]);
         break;
     case O::PwComplexCreate: return P64(reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f))));
@@ -86,9 +86,8 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // (EEPHeaderOp) The header's C++ calls and members (EEPPlayerHelper.cpp's EEPHelpersOp default): one statement each
     case O::HdrOptionsLoad: return ee_gamecpp_options_load(&HDR->mGameOptions, HDR->mMajorVersion, HDR->mMinorVersion, &AFILE);
     case O::HdrOptionsSave: return ee_gamecpp_options_save(&HDR->mGameOptions, &AFILE);
-    case O::HdrMediaLoad: return HDR->mMediaStrings.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
-    case O::HdrMediaSave: return HDR->mMediaStrings.Save(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
-    case O::PchClassIndex: return ee_gamecpp_calamity_index(USingleton<EECalamityManager>::GetInstance(), CL->mClass, true, &(*(long*)a[0]));
+    case O::HdrMediaLoad: return ee_scenario_en_media_io(&HDR->mMediaStrings, &AFILE, false);
+    case O::HdrMediaSave: return ee_scenario_en_media_io(&HDR->mMediaStrings, &AFILE, true);
     // (EECore9OpC) The save and load bodies' C++ calls and members (EEGraphics.cpp's chain: EECore9OpB's default): one statement each
     case O::PvAfterLoad: EEAfterLoad([inRun = (void (*)(uintptr_t))a[0], inData = (uintptr_t)a[1]]() { inRun(inData); });
         break;

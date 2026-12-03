@@ -50,7 +50,6 @@
 #include "ee/EEMessage.h"
 #include "ee/EEARust.h"
 #include "ee/EESaveGameFiles.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EECampaignProgress.h"
@@ -77,7 +76,6 @@
 #include "ee/EECheatCodes.h"
 #include "ee/EEUnit.h"
 #include "ee/EEGraphics.h"
-#include "ee/EEFormation.h"
 #include "ee/EEScreensShims.h"
 #include "gx/GX.h"   // GXGameSize
 #include "lle/UIBlinkingButton.h"
@@ -162,9 +160,9 @@ extern "C" void* ee_screenscpp_event_new(uint32_t inCode) { return EECreateScree
 // ---- the hot keys' (hot_keys.rs): inForm is the main game form
 
 extern "C" bool ee_screenscpp_hk_location_at()
-{ return gWorld.mMap->GetLocationAt(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter()), EEScratch<GE3DPoint>(kScratchHotKeyTarget), true) != NULL; }
+{ return ee_gamecpp_mx_location_at(gWorld.mMap, GERust(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter())), GERust(EEScratch<GE3DPoint>(kScratchHotKeyTarget)), true) != NULL; }
 extern "C" void ee_screenscpp_hk_tile_at(long* inX, long* inY)
-{ gWorld.mMap->GetTileAt(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter()), *inX, *inY); }
+{ ee_gamecpp_map_tile_at(gWorld.mMap, GERust(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter())), inX, inY); }
 
 // ---- the civilization choice form's (civ_choice.rs): the form 35 by the manager, or the event's form
 
@@ -263,11 +261,8 @@ extern "C" void ee_screenscpp_world_move_player_to_editor()
 extern "C" void ee_screenscpp_time_of_day(uintptr_t inTime) { TMGetTimeOfDay(*reinterpret_cast<TMTime*>(inTime)); }
 extern "C" uintptr_t ee_screenscpp_main_group_selected_unit()
 { return (uintptr_t)reinterpret_cast<EEUnit*>(ee_screens_main_group_member(gUIManager->GetMainGameForm()->mMainGroup, EE_SCREENS_MGR_DO_SELECTED_UNIT, NULL, 0)); }
-extern "C" uintptr_t ee_screenscpp_formation_new(int32_t inKind) { return (uintptr_t)EEFormation::Create(inKind); }
-extern "C" void ee_screenscpp_formation_set_b5c(uintptr_t inFormation)
-{ reinterpret_cast<EEFormation*>(inFormation)->mB5C = true; }
 extern "C" void ee_screenscpp_selected_group_set_formation(uintptr_t inFormation)
-{ ee_units_group_set_formation(gWorld.mPlayers[gWorld.mCurrentPlayer]->mSelectedGroup, reinterpret_cast<EEFormation*>(inFormation)); }
+{ ee_units_group_set_formation(gWorld.mPlayers[gWorld.mCurrentPlayer]->mSelectedGroup, reinterpret_cast<void*>(inFormation)); }
 extern "C" uintptr_t ee_screenscpp_texture_load(EeScreensShimText inName, uintptr_t inDescription)
 { return (uintptr_t)gTextureManager->LoadTexture(EEShimString(inName), *reinterpret_cast<const GETextureDescription*>(inDescription)); }
 extern "C" void ee_screenscpp_pdcs_civs_clear() { EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs).clear(); }

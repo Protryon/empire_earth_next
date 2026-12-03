@@ -33,8 +33,6 @@ enum class EeRefKind : uint32_t {
   ActionRust,
   /// `EEUnitClass`
   UnitClass,
-  /// `EEFormation`
-  Formation,
   /// `EEGraphicEffect`
   GraphicEffect,
   /// `EEMusicObject`

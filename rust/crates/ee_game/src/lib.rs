@@ -330,6 +330,14 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
                 queue as core::ffi::c_long,
             )
         },
+        player_kill_unit: |player, unit| {
+            rts::units::ffi::ee_rts_player_kill_unit(
+                player as usize as *mut core::ffi::c_void,
+                unit as usize as *mut core::ffi::c_void,
+                false,
+            )
+        },
+        scenario_world: gamecpp::scenario_world::answer,
     });
     // the game's list box classes' overrides (ee_ui listobj.rs EeUiListKind: screens list_kinds.rs)
     #[cfg(not(test))]

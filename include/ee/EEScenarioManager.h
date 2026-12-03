@@ -2,13 +2,12 @@
 // manager the world owns (gWorld.mScenarioManager, +0xb24; new 0x23c bytes, ctor 0x1afa90 at 0x1a5940). Only
 // what decompiled units call so far; provisional names. Layout not decoded yet: no
 // members declared. Layout
-// below. Requires <vector>, lle/UWideString.h, ee/EECameraKey.h, ee/EEAreaUtilities.h, ee/EESMMediaStrings.h.
+// below. Requires <vector>, lle/UWideString.h, ee/EECameraKey.h, ee/EEAreaUtilities.h.
 #ifndef EE_EESCENARIOMANAGER_H
 #define EE_EESCENARIOMANAGER_H
 
 #include "lle/FSFile.h"
 #include "ee/EECameraKey.h"          // (the layout below needs the complete types)
-#include "ee/EESMMediaStrings.h"
 
 #include "rust/sim/records.h"
 #include "rust/sim/scenario.h"
@@ -21,8 +20,8 @@ class FSFileSpec;
 // scenario's dialogs, and the cinematics that wait for them, then follow the game's ticks, not the wall clock
 extern bool gScenarioSimDialogs;
 
-// The numbers (+0x200..+0x238: the clocks, id counters, cinematic and dialog flags) are the Rust record
-// EeScenarioManagerFields (ee_scenario manager.rs), with the members' names and C++ types
+// The numbers (+0x200..+0x238: the clocks, id counters, cinematic and dialog flags) and the timed effects (+0x164)
+// are the Rust record EeScenarioManagerFields (ee_scenario manager.rs), with the members' names and C++ types
 // No vtable (scenario/RTS round 4): the original's FSPersistent base (vtable 0x445fd8) and its own slots were only
 // ever called through EEScenarioManager* (EEPTPRestorable<EEScenarioManager>, the world, the physics), so they are
 // plain members; the original's sizeof 0x23c
@@ -98,7 +97,6 @@ public:
     // (+0x0d4) and the trigger text import's errors (+0x154): a Rust record (ee_scenario elements.rs)
     EeScenarioManagerData mData = {};
     EeScenarioMessages mMessages = {};      // +0x144 (0x40-byte elements by value; a Rust array, ee_scenario elements.rs)
-    EeScenarioTimedQueue* mTimedEffects;    // +0x164 (the timed effects, sorted by time: owned by the Rust queue)
     EESMMediaStrings mMediaStrings;         // +0x174 (sizeof 0x8c)
     // +0x200..+0x238: EeScenarioManagerFields (mGameResult, mSavedZoom, mStartX, mStartY, mTime, mTriggerTimer,
     // mCinematicStartTime, mSavedCameraMode, mNext{Trigger,Condition,Effect,Object,Area}ID, mB234, mIsMovingCamera,

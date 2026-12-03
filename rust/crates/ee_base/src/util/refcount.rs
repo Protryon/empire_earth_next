@@ -35,8 +35,6 @@ pub enum EeRefKind {
     ActionRust,
     /// `EEUnitClass`
     UnitClass,
-    /// `EEFormation`
-    Formation,
     /// `EEGraphicEffect`
     GraphicEffect,
     /// `EEMusicObject`

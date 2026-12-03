@@ -205,11 +205,11 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxGoalKind: return As<EEUnitGoal>(c->h)->mKind;
     case EeFixtureOp::FxGoalGatherResource: return Handle(GOAL->GetGatherResource());
     case EeFixtureOp::FxGoalAttackTarget: return Handle(GOAL->GetAttackTarget());
-    case EeFixtureOp::FxGoalPatrolTarget: return Handle(GOAL->GetPatrolTarget());
-    case EeFixtureOp::FxGoalPatrolGroup: return Handle(GOAL->GetPatrolGroup());
+    case EeFixtureOp::FxGoalPatrolTarget: return Handle(EEUnitGoal::Of<EEComplexUnit>(GOAL->Call(EE_UNITS_GOAL_PATROL_TARGET)));
+    case EeFixtureOp::FxGoalPatrolGroup: return Handle(EEUnitGoal::Of<EEPPatrolGroup>(GOAL->Call(EE_UNITS_GOAL_PATROL_GROUP)));
     case EeFixtureOp::FxGoalLocationAt: c->f[0] = i[0] == 0 ? GOAL->GetLocation().GetX() : GOAL->GetLocation().GetY();
         return 0;
-    case EeFixtureOp::FxGoalGroundAt: c->f[0] = i[0] == 0 ? GOAL->GetGroundTarget().GetX() : GOAL->GetGroundTarget().GetY();
+    case EeFixtureOp::FxGoalGroundAt: c->f[0] = i[0] == 0 ? ee_combat_ground_target_point(EEUnitGoal::H(GOAL)).mX : ee_combat_ground_target_point(EEUnitGoal::H(GOAL)).mY;
         return 0;
     case EeFixtureOp::FxBuildQueueSize: return (int64_t)u->mCitizenBuildQueue.mCount;
     case EeFixtureOp::FxBuildQueueAt: return Handle(u->mCitizenBuildQueue.mData[(size_t)i[0]]);
@@ -221,7 +221,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxCastGlobal: return ee_gamecpp_calamity_create(CALAMITIES, 0, (unsigned long)i[0], (unsigned long)i[1], 0, 0, 0, (unsigned long)i[2]) ? 1 : 0;
     case EeFixtureOp::FxCalamityCount: return (int64_t)CALAMITIES->mCalamities.mCount;
     case EeFixtureOp::FxCalamityEnumAt: return (unsigned long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->mClass->mClassEnum;
-    case EeFixtureOp::FxCalamityTimeAlive: return (long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->GetTimeAlive();
+    case EeFixtureOp::FxCalamityTimeAlive: return (long)CALAMITIES->mCalamities.mData[(size_t)i[0]]->mTimeAlive;
     // ---- the WON lobby's walk (lobby.rs)
     case EeFixtureOp::FxLobbyOpen: return ee_app_won_lobby_state(0) ? 1 : 0;
     case EeFixtureOp::FxLobbyManager: return Handle(WONAPI::GetLobbyWindow());
@@ -489,7 +489,6 @@ std::string sText;                          // the last text answered (the UI th
 #define GH ((EEGhostUnit*)p)
 #define SP ((FSFileSpec*)p)
 #define MF ((FSMemoryFile*)p)
-#define NM ((std::vector<UWideString>*)p)
 #define SU ((EESEUnit*)p)
 #define UF ((UIForm*)p)
 #define CL static_cast<EECBUIListBox*>(CTL)
@@ -606,7 +605,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::GhostUnitType: return GH->mUnitClass->GetUnitType();
     case O::GhostTileSize: return GH->mUnitClass->GetTileSize();
-    case O::GhostSetFarmSlot: EEGhostUnit::SetFarmSlotTile(GH, (long)a[0]);
+    case O::GhostSetFarmSlot: ee_units_ghost_more(EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE, GH, NULL, (long)a[0], 0);
         break;
     case O::GhostSetPosition: GH->mTransformation.SetPosition(GE3DPoint(f[0], f[1], f[2]));
         break;
@@ -615,10 +614,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::GhostLocationToTile: { GE3DPoint theAt(f[0], f[1], f[2]); ee_units_uck_dispatch(EE_UNITS_BODY_LOCATION_TO_TILE, GH->mUnitClass, NULL, EEUnitClass::H(&theAt), (int64_t)EEUnitClass::H(&GH->mTileX), (int64_t)EEUnitClass::H(&GH->mTileY), NULL); }
         break;
     // the scenario manager
-    case O::NamesNew: return P64(new std::vector<UWideString>());
-    case O::NamesCount: return NM->size();
-    case O::NamesFree: delete NM;
-        break;
     // the files and the save
     case O::SpecNew: return P64(new FSFileSpec());
     case O::SpecSetDirectoryStartup: SP->SetDirectory(gStartupDirectory + s);
@@ -688,8 +683,7 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     case O::TerrainTypeName: return (sText = (const char*)TTL->GetData((unsigned long)a).mName).c_str();
     case O::PlayerName: return (sText = (const char*)PL->mName).c_str();
     case O::PlayerCivilizationFile: return (sText = (const char*)PL->mCivilizationFile).c_str();
-    case O::NamesAt: return (sText = (const char*)(*NM)[a]).c_str();
-    case O::SmMediaSection: return (sText = (const char*)SM->mMediaStrings.GetSection((unsigned long)a)).c_str();
+    case O::SmMediaSection: return (sText = (const char*)*(UWideString*)ee_scenario_media_section(&SM->mMediaStrings, (unsigned long)a)).c_str();
     case O::StartupPath: return (sText = (const char*)(gStartupVolume + gStartupDirectory)).c_str();
     case O::SaveTextName: return (sText = (const char*)GetSaveTextName(UString(s), a != 0)).c_str();
     case O::UiFormTypeName: return (sText = EEFixtureFormTypeName(UF)).c_str();

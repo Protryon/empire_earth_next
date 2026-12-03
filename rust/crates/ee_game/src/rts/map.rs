@@ -13,7 +13,9 @@ use core::ffi::{c_long, c_ulong, c_void};
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use ee_sim::world::heads::MapHead;
-use ee_sim::world::map_fields::{EeMapObjects, EeUnitsRtsMapFields};
+use ee_sim::world::map_fields::{EeMapColoredRectangleArray, EeMapObjects, EeMapTileRunArray, EeUnitsRtsMapFields};
+#[cfg(not(test))]
+use ee_sim::world::unit_arrays::RawArray;
 use ee_sim::world::unit_fields::EeCxxRtsTile;
 
 ee_base::cpp_shims! {
@@ -95,6 +97,10 @@ pub unsafe fn construct(r: *mut EeUnitsRtsMapFields, o: *mut EeMapObjects, scale
             mUnitRegions: core::ptr::null_mut(),
             mTileArray: core::ptr::null_mut(),
             mVisibilityWords: core::ptr::null_mut(),
+            mEffectRegions: core::ptr::null_mut(),
+            mColoredRectangles: EeMapColoredRectangleArray { mData: core::ptr::null_mut(), mCount: 0, mCapacity: 0 },
+            mTileRuns: EeMapTileRunArray { mData: core::ptr::null_mut(), mCount: 0, mCapacity: 0 },
+            mTerrainMesh: core::ptr::null_mut(),
         });
         (*r).mF1955F4 = scale;
         (*r).mF1955F8 = 0.0;
@@ -199,7 +205,7 @@ mod ffi {
         unsafe { construct(rts_of(map as usize), objects_of(map as usize), scale, lock) }
     }
 
-    /// `RTSMap::~RTSMap`: the tiles, then the lock.
+    /// `RTSMap::~RTSMap`: the tiles, the rectangles and runs, then the lock.
     ///
     /// # Safety
     /// `map` is the C++ object being destroyed.
@@ -208,6 +214,8 @@ mod ffi {
         // SAFETY: the map's record
         let o = unsafe { &mut *objects_of(map as usize) };
         delete_tiles(o);
+        o.mColoredRectangles.free();
+        o.mTileRuns.free();
         unsafe { ee_base::ts::ee_ts_section_free(o.mCriticalSectionForColoredRectangles.cast()) };
         o.mCriticalSectionForColoredRectangles = core::ptr::null_mut();
     }

@@ -193,7 +193,6 @@ pub const EE_UNITS_UCP_UNITS_LEN: i32 = 1482;
 
 // the can-convert reads (`EE_UNITS_UCP_CAN_CONVERT_READ`'s `b`)
 pub const EE_UNITS_UCP_CC_CRUSADER: i64 = 0;
-pub const EE_UNITS_UCP_CC_BUILDING_PRIEST: i64 = 1;
 pub const EE_UNITS_UCP_CC_ADAPTATION: i64 = 2;
 pub const EE_UNITS_UCP_CC_SAME_PLAYER: i64 = 3;
 pub const EE_UNITS_UCP_CC_ENEMY: i64 = 4;

@@ -695,7 +695,7 @@ pub(crate) mod game {
                 _ => {}
             }
             // SAFETY: the manager's objects, live for the body (the C++ member's caller holds them)
-            unsafe { ee_units_dm_host(op, a, b, c) }
+            unsafe { crate::units::host_fwd::dm(op, a, b, c).unwrap_or_else(|| ee_units_dm_host(op, a, b, c)) }
         }
     }
 

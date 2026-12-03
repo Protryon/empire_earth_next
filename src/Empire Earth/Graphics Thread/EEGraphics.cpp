@@ -231,7 +231,6 @@ static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GE3DPoint) == s
 // ------------------------------------------------------------------------- round 10, lane A: this file's C++ (gamecpp ro_units.rs)
 
 int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEDataTextFile.cpp
-static_assert(sizeof(RTSColoredRectangle) == 5 * sizeof(long) + 4 * sizeof(float) && sizeof(RTSMapTileRun) == 4 * sizeof(long), "ro_views.rs ColoredRectangle, grid runs");
 
 #define RU_P64(x) ((int64_t)(intptr_t)(x))
 #define RU_TEXT ((GEText*)p)
@@ -244,16 +243,7 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     typedef EeGameCpp O;
     switch (inOp) {
     // the other render objects (gamecpp ro_views.rs)
-    case O::TeMapGridRuns: return (*(const RTSMapTileRun**)a[0] = gWorld.mMap->mU1955DC.data(), (int64_t)gWorld.mMap->mU1955DC.size());
     // the snapshot
-    case O::SnMapColoredCount: return (int64_t)RU_MAP->mColoredRectangles.size();
-    case O::SnMapColoredAt: return RU_P64(&RU_MAP->mColoredRectangles[a[0]]);
-    case O::SnMapColoredLock: RU_MAP->mCriticalSectionForColoredRectangles->Enter();
-        break;
-    case O::SnMapColoredUnlock: RU_MAP->mCriticalSectionForColoredRectangles->Leave();
-        break;
-    case O::SnMapColoredErase: RU_MAP->GetColoredRectangles().erase(RU_MAP->GetColoredRectangles().begin() + a[0]);
-        break;
     case O::SnBrushRectangle: *(GERectangle*)a[0] = gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mRectangle;
         break;
     case O::SnBrushHighlightShown: return gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mIsHighlightShown;
@@ -446,7 +436,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     typedef EeGameCpp O;
     switch (inOp) {
     // the storms' map, the terrain under a volcano and a farm
-    case O::FxTerrainColor: *(GEColor*)a[2] = EETerrainTable::Get(gWorld.mMap->mTerrainMesh.GetTextureSetID((unsigned long)a[0], (unsigned long)a[1]))->mColor;
+    case O::FxTerrainColor: *(GEColor*)a[2] = EETerrainTable::Get(gWorld.mMap->mTerrainMesh->GetTextureSetID((unsigned long)a[0], (unsigned long)a[1]))->mColor;
         break;
     // the sounds
     case O::FxComputeSound: EEComputeSoundParameters(f[0], FXPT(0), *(float*)a[1], *(float*)a[2], *(float*)a[3], f[1]);
@@ -459,11 +449,11 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxLocationGoalCast: return P64(EELocationGoalCast((EEUnitGoal*)p));
     case O::FxLoadGarrisonCast: return P64(EELoadGarrisonGoalCast((EEUnitGoal*)p));
     case O::FxAttackUnitCast: return P64(EEAttackUnitCast((EEUnitGoal*)p));
-    case O::FxGoalForcedMove: return ((EEUGRust*)p)->GetIsForcedMove();
-    case O::FxGoalAutoWaypoint: return EELocationGoalCast((EEUnitGoal*)p)->GetIsAutoWaypoint();
-    case O::FxGoalLocation: ((EEUnitGoal*)p)->GetGoalLocation(FXPT(0));
+    case O::FxGoalForcedMove: return ee_units_location_goal_of(EEUnitGoal::H((EEUGRust*)p)).forced_move;
+    case O::FxGoalAutoWaypoint: return ee_units_location_goal_of(EEUnitGoal::H(EELocationGoalCast((EEUnitGoal*)p))).auto_waypoint;
+    case O::FxGoalLocation: ee_units_goal_point(EE_UNITS_GOAL_LOCATION, (EEUnitGoal*)p, 0, (float(*)[3])&FXPT(0).mX, true);
         break;
-    case O::FxGoalLoadContainer: return P64(((EEUGRust*)p)->GetLoadContainer());
+    case O::FxGoalLoadContainer: return ((EEUGRust*)p)->Call(EE_UNITS_GOAL_LOAD_FIELDS);
     case O::FxGoalAttackTarget: return P64(((EEUGRust*)p)->GetAttackTarget());
     case O::FxCxFnE123D: FXCX->FnE123D();
         break;
@@ -482,7 +472,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FwGeffUnload: ((EEGraphicEffect*)p)->Unload();
         break;
-    case O::FwMapEffectRegions: return P64(((EEMap*)p)->mEffectRegions);
     // the answers of the 3D and 2D kinds
     // the manager's world, the memory files, the effects' file
     case O::FwMemoryNew: return P64(static_cast<FSFile*>(new FSMemoryFile));

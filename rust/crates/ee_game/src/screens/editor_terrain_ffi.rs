@@ -45,7 +45,11 @@ impl SeplHost for Host {
                         &mut *(i as *mut [i32; 4]),
                         &mut *(f as *mut [f32; 4]),
                     )
-                    .unwrap_or_else(|| sys::ee_screenscpp_setnx(op, p, i, f))
+                    .unwrap_or_else(|| {
+                        let (i, f) = (&mut *(i as *mut [i32; 4]), &mut *(f as *mut [f32; 4]));
+                        crate::screens::editor_sefmx_direct::setnx(op, q, i, f)
+                            .unwrap_or_else(|| sys::ee_screenscpp_setnx(op, p, i.as_mut_ptr(), f.as_mut_ptr()))
+                    })
                 }
                 900.. => crate::screens::editor_tabsx::seel_host(op, p, i, f),
                 500.. => crate::screens::editor_direct::semp(op, p, i, f),
@@ -75,6 +79,12 @@ fn statement(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
     // SAFETY: the statements take the objects and the handles the composition passes
     unsafe {
         if let Some(r) = crate::screens::editor_setnx::ge_op(op, q, i) {
+            return r;
+        }
+        if let Some(r) = crate::screens::editor_shells::setnx(op, q, i, f) {
+            return r;
+        }
+        if let Some(r) = crate::screens::editor_sefmx_direct::setnx(op, q, i, f) {
             return r;
         }
         // a terrain's record (p1 the terrain)

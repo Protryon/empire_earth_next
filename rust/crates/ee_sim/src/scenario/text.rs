@@ -56,7 +56,7 @@ pub const EE_SCENARIO_TEXT_OP_EOF: u32 = 6;
 /// The next line, 511 bytes at most (`fgets` into 0x200 bytes): NULL at the end.
 pub const EE_SCENARIO_TEXT_OP_READ: u32 = 7;
 /// `mImportErrors.clear()`.
-pub const EE_SCENARIO_TEXT_OP_CLEAR_ERRORS: u32 = 8;
+pub(crate) const EE_SCENARIO_TEXT_OP_CLEAR_ERRORS: u32 = 8;
 /// Error `slot` (`EE_SCENARIO_TEXT_ERROR_*`) formatted with `value` (an id) or `text2`, and `text` (the line).
 pub const EE_SCENARIO_TEXT_OP_ERROR: u32 = 9;
 /// The media strings' section `slot` ([`MEDIA_TAGS`]) as a C string.
