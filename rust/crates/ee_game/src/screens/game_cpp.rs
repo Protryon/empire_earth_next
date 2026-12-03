@@ -623,7 +623,7 @@ shims! {
     // EEUserInterface.cpp's (ui_calls.rs)
     fn gfx_post_pause() = gfx_direct::post_pause;
     fn gfx_paused() -> bool = uit_direct::gfx_paused;
-    fn sleep(milliseconds: u32) = ee_screenscpp_sleep;
+    fn sleep(milliseconds: u32) = obj_direct::sleep;
     fn pointer_shown() -> bool = mouse_pointer::shown;
     fn game_window_width() -> u32 = obj_direct::game_window_width;
     fn game_window_height() -> u32 = obj_direct::game_window_height;
@@ -646,7 +646,7 @@ shims! {
     fn rasterizer_select(index: i32) = ee_screenscpp_rasterizer_select;
     fn gfx_post_set_rasterizer(screen: i32) = gfx_direct::post_set_rasterizer;
     fn manager_change_rasterizer() = input_direct::manager_change_rasterizer;
-    fn menu_width() -> u32 = ee_screenscpp_menu_width;
+    fn menu_width() -> u32 = obj_direct::menu_width;
     fn menu_height() -> u32 = ee_screenscpp_menu_height;
     fn manager_lock_for_copy() = uit_direct::manager_lock_for_copy;
     fn manager_unlock_for_copy() = uit_direct::manager_unlock_for_copy;
@@ -751,7 +751,7 @@ shims! {
     fn ui_pointer_post(message: u32) = mouse_pointer::post_message;
     fn ui_pointer_shown() -> bool = mouse_pointer::shown;
     fn ui_mute_in_background() -> bool = uit_direct::ui_mute_in_background;
-    fn ui_full_screen() -> bool = ee_screenscpp_ui_full_screen;
+    fn ui_full_screen() -> bool = obj_direct::ui_full_screen;
     fn ui_minimize() = ee_screenscpp_ui_minimize;
     fn ui_ime_result(text: usize) = ee_screenscpp_ui_ime_result;
     fn ui_translated_key(text: usize) = ee_screenscpp_ui_translated_key;
@@ -999,12 +999,12 @@ shims! {
     fn bt_attribute3(table: usize) -> bool = uit_lobby::bt_attribute3;
     fn um_form_by_id(manager: usize, id: u32) -> usize = uit_direct::um_form_by_id;
     fn um_new_generic_background(manager: usize, table: usize, form: usize, flags: u32) -> usize = ee_screenscpp_um_new_generic_background;
-    fn ct_form_id(table: usize) -> u32 = ee_screenscpp_ct_form_id;
+    fn ct_form_id(table: usize) -> u32 = obj_direct::ct_form_id;
     fn ct_type(table: usize) -> u32 = ee_screenscpp_ct_type;
     fn um_window_width(manager: usize) -> u32 = ee_screenscpp_um_window_width;
     fn um_window_height(manager: usize) -> u32 = ee_screenscpp_um_window_height;
     fn form_exclusive_coords(form: usize) -> bool = obj_direct::form_exclusive_coords;
-    fn um_parent_set(left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_um_parent_set;
+    fn um_parent_set(left: f32, top: f32, right: f32, bottom: f32) = obj_direct::um_parent_set;
     fn ct_layout_rectangle(table: usize, form: usize) = ee_screenscpp_ct_layout_rectangle;
     fn ct_strings(manager: usize, table: usize) = ee_screenscpp_ct_strings;
     fn um_strings_clear() = ee_screenscpp_um_strings_clear;
@@ -1080,7 +1080,7 @@ shims! {
     fn sb_stats_armor(call: usize, index: i64) -> f32 = uit_direct::sb_stats_armor;
     fn sb_complex_unit_type(call: usize) -> i64 = ee_screenscpp_sb_complex_unit_type;
     fn sb_count_queued(call: usize, improvement: i64, kind: i64) -> i64 = ee_screenscpp_sb_count_queued;
-    fn sb_new_bitmap(icon: i64) = ee_screenscpp_sb_new_bitmap;
+    fn sb_new_bitmap(icon: i64) = obj_direct::sb_new_bitmap;
     fn sb_primary_width() -> u32 = ee_screenscpp_sb_primary_width;
     fn sb_set_description(call: usize, drop: i32) = ee_screenscpp_sb_set_description;
     fn sb_description(call: usize) -> usize = ee_screenscpp_sb_description;
@@ -1125,7 +1125,7 @@ shims! {
     fn sbt_string_clear() = str_direct::sbt_string_clear;
     fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
     fn sbt_chat_add_string() = ee_screenscpp_sbt_chat_add_string;
-    fn sbt_shift() -> bool = ee_screenscpp_sbt_shift;
+    fn sbt_shift() -> bool = obj_direct::sbt_shift;
     fn sbt_is_command(rec: usize) -> bool = uit_direct::sbt_is_command;
     fn sbt_node(rec: usize) -> usize = ee_screenscpp_sbt_node;
     fn sbt_node_kind(node: usize) -> i64 = uit_direct::sbt_node_kind;
@@ -1327,8 +1327,8 @@ shims! {
     fn mm_line_start(map: usize, line: u32, x: f32, y: f32) = mm_direct::mm_line_start;
     fn mm_line_end(map: usize, line: u32, x: f32, y: f32) = mm_direct::mm_line_end;
     fn mm_base_copy_data(map: usize) -> i64 = obj_direct::mm_base_copy_data;
-    fn mm_description() -> usize = ee_screenscpp_mm_description;
-    fn mm_set_description() = ee_screenscpp_mm_set_description;
+    fn mm_description() -> usize = obj_direct::mm_description;
+    fn mm_set_description() = obj_direct::mm_set_description;
     fn mm_bitmap_new(bitmap: u32) = mm_direct::mm_bitmap_new;
     fn mm_bitmap(bitmap: u32) -> usize = mm_direct::mm_bitmap;
     fn mm_bitmap_dereference(bitmap: u32) = obj_direct::mm_bitmap_dereference;
@@ -1349,7 +1349,7 @@ shims! {
     fn mm_mouse_y(map: usize) -> f32 = obj_direct::mm_mouse_y;
     fn mm_form_mouse_x(map: usize) -> f32 = uit_direct::mm_form_mouse_x;
     fn mm_form_mouse_y(map: usize) -> f32 = uit_direct::mm_form_mouse_y;
-    fn mm_bounds() -> usize = ee_screenscpp_mm_bounds;
+    fn mm_bounds() -> usize = mm_direct::mm_bounds;
     fn mm_modifiers() -> u32 = input_direct::mm_modifiers;
     fn mm_action_mode(map: usize, mode: i64) = uit_direct::mm_action_mode;
     fn mm_action_point(map: usize, x: f32, y: f32) = ee_screenscpp_mm_action_point;
@@ -1370,7 +1370,7 @@ shims! {
     fn mm_map_size() -> i32 = uit_direct::mm_map_size;
     fn mm_update_map_to_pixel(minimap: usize, row: u32, column: u32) -> f32 = mm_direct::mm_update_map_to_pixel;
     fn mm_world_coordinates(extent: f32) = mm_direct::mm_world_coordinates;
-    fn mm_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_mm_set_bounds;
+    fn mm_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = mm_direct::mm_set_bounds;
     fn mm_set_transformation(minimap: usize) = ee_screenscpp_mm_set_transformation;
     fn mm_terrain_texture_set(minimap: usize) = mm_direct::mm_terrain_texture_set;
     fn mm_world_texture_set(minimap: usize) = mm_direct::mm_world_texture_set;
@@ -1675,8 +1675,8 @@ shims! {
     fn cu_vertex_start(cu: usize) = cu_direct::cu_vertex_start;
     fn cu_vertex_length(cu: usize) = cu_direct::cu_vertex_length;
     fn cu_bounds(cu: usize) = cu_direct::cu_bounds;
-    fn cu_set_description() = ee_screenscpp_cu_set_description;
-    fn cu_description() -> usize = ee_screenscpp_cu_description;
+    fn cu_set_description() = obj_direct::cu_set_description;
+    fn cu_description() -> usize = obj_direct::cu_description;
     fn cu_set_texture(cu: usize, texture: usize) = uit_direct::cu_set_texture;
     fn texture_alpha_texture(texture: usize) = obj_direct::texture_alpha_texture;
     fn texture_color_texture(texture: usize) = obj_direct::texture_color_texture;
@@ -1994,8 +1994,8 @@ shims! {
     fn mf_log_line(rec: usize, index: i64) = ee_screenscpp_mf_log_line;
     fn mf_poll(rec: usize) -> i64 = ee_screenscpp_mf_poll;
     fn mf_scroll(rec: usize) = ee_screenscpp_mf_scroll;
-    fn mf_tile_x(x: i64) = ee_screenscpp_mf_tile_x;
-    fn mf_tile_y(y: i64) = ee_screenscpp_mf_tile_y;
+    fn mf_tile_x(x: i64) = obj_direct::mf_tile_x;
+    fn mf_tile_y(y: i64) = obj_direct::mf_tile_y;
     fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool = ee_screenscpp_mf_find_gate_wall;
     fn mf_clear_ghosts() = cpp_direct::world_clear_ghosts;
     fn mf_tiles_clear() = ee_screenscpp_mf_tiles_clear;
@@ -2051,11 +2051,11 @@ shims! {
     fn mf_has_media(rec: usize) -> bool = uit_direct::mf_has_media;
     fn mf_bg_texture(rec: usize, background: i64, texture: i64) = ee_screenscpp_mf_bg_texture;
     fn md_captured(rec: usize) -> bool = ee_screenscpp_md_captured;
-    fn md_point_reset() = ee_screenscpp_md_point_reset;
+    fn md_point_reset() = obj_direct::md_point_reset;
     fn md_point(rec: usize, x: f32, y: f32) -> bool = ee_screenscpp_md_point;
-    fn md_point_x() -> f32 = ee_screenscpp_md_point_x;
-    fn md_point_y() -> f32 = ee_screenscpp_md_point_y;
-    fn md_point_z() -> f32 = ee_screenscpp_md_point_z;
+    fn md_point_x() -> f32 = obj_direct::md_point_x;
+    fn md_point_y() -> f32 = obj_direct::md_point_y;
+    fn md_point_z() -> f32 = obj_direct::md_point_z;
     fn md_point_xy(rec: usize, x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool = ee_screenscpp_md_point_xy;
     fn md_tile_seen(rec: usize) -> bool = ee_screenscpp_md_tile_seen;
     fn md_pick(rec: usize, x: f32, y: f32) -> bool = ee_screenscpp_md_pick;
@@ -2064,9 +2064,9 @@ shims! {
     fn md_in_wonder_set(rec: usize) -> bool = ee_screenscpp_md_in_wonder_set;
     fn md_damage(a: i64, b: i64) -> f32 = uit_direct::md_damage;
     fn md_is_caster(rec: usize) -> bool = uit_direct::md_is_caster;
-    fn md_in_range_set(value: bool) = ee_screenscpp_md_in_range_set;
+    fn md_in_range_set(value: bool) = obj_direct::md_in_range_set;
     fn md_can_convert(rec: usize, unit: i64) -> bool = ee_screenscpp_md_can_convert;
-    fn md_in_range() -> bool = ee_screenscpp_md_in_range;
+    fn md_in_range() -> bool = obj_direct::md_in_range;
     fn md_send_load_garrison(rec: usize) = ee_screenscpp_md_send_load_garrison;
     fn md_send_unload(rec: usize, x: i64, y: i64) = ee_screenscpp_md_send_unload;
     fn md_send_heal(rec: usize) = ee_screenscpp_md_send_heal;
@@ -2161,7 +2161,7 @@ shims! {
     fn sh_slider_current(control: usize, id: i64) -> u32 = obj_direct::sh_slider_current;
     fn sh_rasterizer(control: usize) -> usize = obj_direct::sh_rasterizer;
     fn sh_screen_index(control: usize) -> u32 = obj_direct::sh_screen_index;
-    fn sh_copied_draw_rectangle(control: usize) -> usize = ee_screenscpp_sh_copied_draw_rectangle;
+    fn sh_copied_draw_rectangle(control: usize) -> usize = obj_direct::sh_copied_draw_rectangle;
     // EEUIEScenarioIntroEvents.cpp's (sci_calls.rs)
     fn sci_clear_loading(m: usize) = scr_rec::sci_clear_loading;
     fn sci_clear_in_game(m: usize) = scr_rec::sci_clear_in_game;
@@ -2701,8 +2701,8 @@ shims! {
     fn ib_select_these(ids: usize, count: u64) -> usize = ee_screenscpp_ib_select_these;
     fn ib_send(message: usize) = ee_screenscpp_ib_send;
     fn ib_sound(p: usize, slot: u32) = ee_screenscpp_ib_sound;
-    fn ib_ctrl() -> bool = ee_screenscpp_ib_ctrl;
-    fn ib_shift() -> bool = ee_screenscpp_ib_shift;
+    fn ib_ctrl() -> bool = obj_direct::ib_ctrl;
+    fn ib_shift() -> bool = obj_direct::ib_shift;
     fn ib_mouse_x(p: usize) -> f32 = obj_direct::ib_mouse_x;
     fn ib_contains(p: usize) -> bool = obj_direct::ib_contains;
     fn ib_button_acquire(button: usize) = uit_globals::ib_button_acquire;
@@ -3036,7 +3036,7 @@ shims! {
     fn sf_table_always_dirty(table: usize) -> bool = obj_direct::sf_table_always_dirty;
     fn sf_table_font(table: usize) -> usize = obj_direct::sf_table_font;
     fn sf_set_always_dirty(control: usize, on: bool) = obj_direct::sf_set_always_dirty;
-    fn sf_bg_color_of_table(control: usize, table: usize) = ee_screenscpp_sf_bg_color_of_table;
+    fn sf_bg_color_of_table(control: usize, table: usize) = obj_direct::sf_bg_color_of_table;
     fn sf_bg_opacity(control: usize, opacity: f32) = obj_direct::sf_bg_opacity;
     fn sf_bold_font(font: usize) -> usize = ee_screenscpp_sf_bold_font;
     fn sf_text_new(font: usize) -> usize = obj_direct::text_new;

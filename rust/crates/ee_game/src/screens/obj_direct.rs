@@ -2069,3 +2069,114 @@ pub(crate) fn mb_copy() -> i64 {
     let r = |g: &mut GeRectangle| g as *mut GeRectangle as *mut f32;
     crate::rts::ge_direct::surf_copy(image, cell, r(&mut source), r(&mut destination)) as i64
 }
+
+// ---- more scratch values: the mouse modes' point, tile and range flag, the layout's parent rectangle, the texture
+// descriptions the command units' arrow and the mini map load with (LLE/UI round 13)
+
+/// The mouse modes' point (a `GE3DPoint`).
+fn md_point() -> &'static mut [f32; 3] {
+    scratch_mut::<[f32; 3]>(EeScreensScratch::kScratchMFPoint)
+}
+pub(crate) fn md_point_reset() {
+    *md_point() = [0.0; 3];
+}
+pub(crate) fn md_point_x() -> f32 {
+    md_point()[0]
+}
+pub(crate) fn md_point_y() -> f32 {
+    md_point()[1]
+}
+pub(crate) fn md_point_z() -> f32 {
+    md_point()[2]
+}
+pub(crate) fn md_in_range_set(value: bool) {
+    *scratch_mut::<bool>(EeScreensScratch::kScratchMFInRange) = value;
+}
+pub(crate) fn md_in_range() -> bool {
+    scratch::<bool>(EeScreensScratch::kScratchMFInRange)
+}
+/// The wall placement's tile (an `EETileCoordinate`, two `long`s).
+pub(crate) fn mf_tile_x(x: i64) {
+    scratch_mut::<[c_long; 2]>(EeScreensScratch::kScratchMFTile)[0] = x as c_long;
+}
+pub(crate) fn mf_tile_y(y: i64) {
+    scratch_mut::<[c_long; 2]>(EeScreensScratch::kScratchMFTile)[1] = y as c_long;
+}
+pub(crate) fn um_parent_set(left: f32, top: f32, right: f32, bottom: f32) {
+    *scratch_mut::<GeRectangle>(EeScreensScratch::kScratchUMParent) = GeRectangle { left, top, right, bottom };
+}
+/// `GETextureDescription{1, 0, gTexturePixelDepth, 0, false, false, true, true}`.
+fn plain_texture_description() -> ee_render::ge::texobj::EeGeTextureDescription {
+    // SAFETY: the reference global's settings member
+    let depth = unsafe { *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const c_ulong) };
+    ee_render::ge::texobj::EeGeTextureDescription {
+        surface_volatility: 1,
+        pixel_depth: depth,
+        has_alpha: true,
+        create_mipmaps: true,
+        ..Default::default()
+    }
+}
+fn texture_description_slot(slot: EeScreensScratch) -> &'static mut ee_render::ge::texobj::EeGeTextureDescription {
+    scratch_mut(slot)
+}
+pub(crate) fn cu_set_description() {
+    *texture_description_slot(EeScreensScratch::kScratchCUDescription) = plain_texture_description();
+}
+pub(crate) fn cu_description() -> usize {
+    texture_description_slot(EeScreensScratch::kScratchCUDescription) as *mut _ as usize
+}
+pub(crate) fn mm_set_description() {
+    *texture_description_slot(EeScreensScratch::kScratchMMDescription) = plain_texture_description();
+}
+pub(crate) fn mm_description() -> usize {
+    texture_description_slot(EeScreensScratch::kScratchMMDescription) as *mut _ as usize
+}
+
+// ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)
+
+fn key_pressed(which: ee_ui::lle_control::EeUiKeyPress) -> bool {
+    ee_ui::lle_control::ee_ui_key_pressed(which)
+}
+/// `UIControl::ControlKeyPressed()`.
+pub(crate) fn ib_ctrl() -> bool {
+    key_pressed(ee_ui::lle_control::EeUiKeyPress::Control)
+}
+/// `UIControl::ShiftKeyPressed()`.
+pub(crate) fn ib_shift() -> bool {
+    key_pressed(ee_ui::lle_control::EeUiKeyPress::Shift)
+}
+pub(crate) fn sbt_shift() -> bool {
+    ib_shift()
+}
+pub(crate) fn sleep(milliseconds: u32) {
+    ee_base::plat_core::time::PlatSleep(milliseconds)
+}
+/// `ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight)`.
+pub(crate) fn menu_width() -> u32 {
+    crate::gamecpp::posix_main::ee_gamecpp_menu_width(game_size_width() as c_ulong, game_size_height() as c_ulong) as u32
+}
+/// `gGamePreferences.mSettings.GetFullScreen()`.
+pub(crate) fn ui_full_screen() -> bool {
+    crate::gamecpp::records::settings().mFullScreen
+}
+pub(crate) fn ct_form_id(table: usize) -> u32 {
+    table_data(table).fields.form_id as u32
+}
+/// `SetBgColor(table->GetBackground())`.
+pub(crate) fn sf_bg_color_of_table(c: usize, table: usize) {
+    let b = table_data(table).background;
+    direct::control_set_bg(ui(c), true, [b.red, b.green, b.blue, 0.0]);
+}
+/// `&GetCopiedDrawRectangle()`.
+pub(crate) fn sh_copied_draw_rectangle(c: usize) -> usize {
+    rect_address(c, true)
+}
+/// The status box's icon `icon`'s new bitmap.
+pub(crate) fn sb_new_bitmap(icon: i64) {
+    let i = crate::screens::hud_fields::ee_screens_icon_bitmap(icon);
+    if !i.is_null() {
+        // SAFETY: the icon's live record
+        unsafe { (*i).mBitmap = bitmap_new() as *mut c_void }
+    }
+}

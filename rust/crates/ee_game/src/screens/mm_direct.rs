@@ -196,3 +196,14 @@ pub(crate) fn mm_terrain_leave() {
     // SAFETY: as mm_terrain_enter
     unsafe { ee_base::ts::ee_ts_section_leave(terrain_section()) }
 }
+
+/// The mini map's bounds (`EEUIMiniMap::sBounds` of old: the last update's, read by the next).
+static mut BOUNDS: GeRectangle = GeRectangle { bottom: 0.0, left: 0.0, right: 0.0, top: 0.0 };
+/// `&EEUIMiniMap::sBounds`.
+pub(crate) fn mm_bounds() -> usize {
+    core::ptr::addr_of!(BOUNDS) as usize
+}
+pub(crate) fn mm_set_bounds(left: f32, top: f32, right: f32, bottom: f32) {
+    // SAFETY: the UI thread's (the mini map's update)
+    unsafe { core::ptr::addr_of_mut!(BOUNDS).write(GeRectangle { left, top, right, bottom }) }
+}
