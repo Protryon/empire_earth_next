@@ -187,7 +187,8 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
                 0
             }
             crate::units::uai_cond::EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE => {
-                let behaviors = std::ptr::addr_of!(ee_data::tables::gCPBehaviors) as *const crate::cp::init::EeCpBehavior;
+                let behaviors =
+                    std::ptr::addr_of!(ee_data::tables::gCPBehaviors) as *const crate::cp::init::EeCpBehavior;
                 // gCPBehaviors' 129 records (cp/init.rs's layout)
                 io.as_mut()?.f = (*behaviors.add(48)).fv;
                 0

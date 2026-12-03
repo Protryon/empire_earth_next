@@ -841,7 +841,8 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_CU_SCRATCH_ANGLES_NEW => turret_angles_new(b as usize) as usize as i64,
             EE_UNITS_CU_SCRATCH_ANGLE_COPY => {
                 let keep = (b as c_ulong) < (c as c_ulong);
-                *(a as usize as *mut f32).add(b as usize) = if keep { *(*u.cx()).mTurretAngles.add(b as usize) } else { 0.0 };
+                *(a as usize as *mut f32).add(b as usize) =
+                    if keep { *(*u.cx()).mTurretAngles.add(b as usize) } else { 0.0 };
                 0
             }
             EE_UNITS_CUM_TURRET_ZERO => {
@@ -1175,7 +1176,9 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             // units round 22 (G2: was the C++'s std::sort): MSVC's order of the held units by growth, ties included
             EE_UNITS_CU_S_HELD_SORT => {
                 let growth = |h: u64| (*U(h, l).cx()).mGrowth;
-                crate::units::msvc_sort::sort_by((*u.cx()).mHeldUnits.as_mut_slice(), |x, y| growth(*x as usize as u64) < growth(*y as usize as u64));
+                crate::units::msvc_sort::sort_by((*u.cx()).mHeldUnits.as_mut_slice(), |x, y| {
+                    growth(*x as usize as u64) < growth(*y as usize as u64)
+                });
                 0
             }
             EE_UNITS_CU_HELD_ERASE => {
@@ -1523,7 +1526,9 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 let w = a as usize as *const usize;
                 ((*w.add(1) - *w) / (2 * std::mem::size_of::<usize>())) as i64
             }
-            EE_UNITS_CU_PAIR_UNIT => *(*(a as usize as *const *const u64)).add(2 * b as usize + (c != 0) as usize) as i64,
+            EE_UNITS_CU_PAIR_UNIT => {
+                *(*(a as usize as *const *const u64)).add(2 * b as usize + (c != 0) as usize) as i64
+            }
             EE_UNITS_CU_COPY_TURRET_ANGLE => {
                 *(*u.cx()).mTurretAngles.add(b as usize) = *(*o.cx()).mTurretAngles.add(b as usize);
                 0

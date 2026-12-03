@@ -761,7 +761,8 @@ pub(crate) mod game {
             let class = unsafe {
                 let class = (*crate::units::rec::unit(transport)).mUnitClass as usize as u64;
                 let transporting = class != 0
-                    && Cls(crate::units::rec::class(transport)).kinds() & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0;
+                    && Cls(crate::units::rec::class(transport)).kinds() & crate::units::kinds::EE_CLASS_KIND_TRANSPORT
+                        != 0;
                 if transporting {
                     class
                 } else {
