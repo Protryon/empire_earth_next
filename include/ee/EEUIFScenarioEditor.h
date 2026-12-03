@@ -27,7 +27,6 @@ class EEUICSelectUnits;
 // and the writing-back flag (0x4c3220, = true; set while an entry is written back; provisional name)
 // the globals the editor's C++ shares (Empire Earth.cpp's fonts and render objects, EEGlobals.cpp's screen font)
 extern GEFont* gSeplScreenFont;   // the screen's font while a tab makes its controls
-extern UWideString gSefxText;     // EE_SCREENS_SEFMX_STRING's (the other editor statement hosts' texts too)
 extern GEFont* gU531930;          // 0x531930 .. 0x531938 (Empire Earth.cpp's fonts)
 extern GEFont* gU531934;
 extern GEFont* gU531938;
@@ -80,8 +79,6 @@ public:
     {
         this->Call(EE_SCREENS_SEFM_SET_LOAD_TEXT, inText.GetLength() > 0 ? 1 : 0, const_cast<UWideString*>(&inText));
     }
-    // 0x19fcb4: the game view rectangle, the current group disabled while the UI is hidden (EESETriggerScreen)
-    void SetGameView(const GERectangle& inRectangle, bool inIsUIHidden);
 
     EEUnit* GetSelectedUnit(unsigned long inIndex) const
     {
@@ -126,9 +123,6 @@ public:
     UIComboBox* GetPlayerComboBox() const { return (UIComboBox*)this->GetSlot(EE_SCREENS_SEFM_PLAYER_COMBO); }
     bool GetIsUIHidden() const { return this->GetSlot(EE_SCREENS_SEFM_UI_HIDDEN) != 0; }
     bool GetWasUIHidden() const { return this->GetSlot(EE_SCREENS_SEFM_WAS_UI_HIDDEN) != 0; }
-
-    // the single statements of the form's host (ee_screenscpp_sefmx; a member for UIForm's protected calls)
-    static int32_t Statement(uint32_t inOp, void* const* p, int32_t* i, float* f);   // editor_sefmx.rs's statements
 
     EECivilization mC1A0;                   // +0x1a0 (the civilization builder's)
     EeScreensSeForm* mRust;                 // the form (editor_form.rs)

@@ -942,16 +942,6 @@ pub unsafe fn semp_direct(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]
 /// As `ee_screenscpp_semp`: `p` points at the three handles of the op, `i` and `f` at four values each.
 #[cfg(not(test))]
 pub(crate) unsafe fn semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32 {
-    /// cbindgen:ignore
-    mod sys {
-        use core::ffi::c_void;
-
-        extern "C" {
-            // (the file's statement host answers these ops too since round 6)
-            #[link_name = "ee_screenscpp_sempx"]
-            pub fn ee_screenscpp_semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        }
-    }
     // SAFETY: the contract
     unsafe {
         let q = [*p as usize, *p.add(1) as usize, *p.add(2) as usize];
@@ -970,7 +960,8 @@ pub(crate) unsafe fn semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f
         if let Some(r) = composed {
             return r;
         }
-        sys::ee_screenscpp_semp(op, p, i, f)
+        // the file's statements answer the other ops (Rust's first, then the C++ host's)
+        tabsx::sempx(op, q, &mut *(i as *mut [i32; 4]), &mut *(f as *mut [f32; 4]))
     }
 }
 

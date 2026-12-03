@@ -1380,7 +1380,7 @@ pub(crate) fn texture_mip_bias(t: usize, bias: f32) {
 }
 
 /// `texture->GetWidth()` (`height` false) / `GetHeight()`: its surface's logical size (`GESurface::GetWidth`).
-fn texture_size(t: usize, height: bool) -> c_ulong {
+pub(crate) fn texture_size(t: usize, height: bool) -> c_ulong {
     let p = texture(t);
     if p.is_null() {
         return 0;
