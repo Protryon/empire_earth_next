@@ -1313,15 +1313,13 @@ struct EEFileNameSorter {
 EEGameState::EEGameState()
     : mChecksum(true)
 {
-    ESVERIFY_AT(TSScheduler::CreateReadWriteLock(reinterpret_cast<TSReadWriteLock*&>(this->mLock)) == keseOK, 30);
     ee_gamecpp_state_init(this);
 }
 
 // Destroys the game state, clearing it
 EEGameState::~EEGameState()
 {
-    ee_gamecpp_state_clear(this);
-    TSScheduler::DestroyReadWriteLock(reinterpret_cast<TSReadWriteLock*>(this->mLock));
+    ee_gamecpp_state_destroy(this);
 }
 
 // the game view in 1600 x 1200 layout units -> the window (reloaded at each use: named consts; 0x44217c, 0x4413bc)
