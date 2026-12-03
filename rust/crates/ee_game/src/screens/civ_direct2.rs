@@ -600,3 +600,47 @@ pub(crate) fn civf_load(ctx: usize, user: bool) -> i64 {
     let name = &x.name as *const ee_base::ustring::EeUWideStringObj as usize;
     load_civilization(&mut Ffi, &x.file, user, name, &mut x.upgrades) as i64
 }
+
+// ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's
+// map name (player/tech round 13: were EECivilizationBuilder.cpp's one-statement shims)
+
+/// `EEScratch<GERectangle>(kScratchCBRect)` (its default is the zeros).
+fn cb_rect<'a>() -> &'a mut ee_ui::rect::UiRect {
+    use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
+    use ee_ui::rect::UiRect;
+    // SAFETY: a plain rectangle slot
+    unsafe {
+        let (size, align) = (core::mem::size_of::<UiRect>(), core::mem::align_of::<UiRect>());
+        &mut *(ee_screens_scratch(S::kScratchCBRect, size, align, None) as *mut UiRect)
+    }
+}
+
+pub(crate) fn cbl_rect_left() -> f32 {
+    cb_rect().left
+}
+
+pub(crate) fn cbl_rect_right() -> f32 {
+    cb_rect().right
+}
+
+pub(crate) fn cbl_rect_set_left(value: f32) {
+    cb_rect().left = value;
+}
+
+pub(crate) fn cbl_rect_set_right(value: f32) {
+    cb_rect().right = value;
+}
+
+pub(crate) fn cbl_rect_set_top(value: f32) {
+    cb_rect().top = value;
+}
+
+pub(crate) fn cbl_rect_set_bottom(value: f32) {
+    cb_rect().bottom = value;
+}
+
+/// `ee_gamecpp_options_campaign_map_name(&gWorld.mGameOptions, &EEScratch<UWideString>(kScratchCBString))`.
+pub(crate) fn cbh_campaign_name() -> bool {
+    let name = crate::screens::str_direct::cbh_string_at() as *mut c_void;
+    crate::gamecpp::options::ee_gamecpp_options_campaign_map_name(crate::screens::civ_direct::game_options(), name)
+}

@@ -749,6 +749,11 @@ pub(crate) fn aec_template_at(index: usize) -> usize {
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
 
+/// `&gWorld.mGameOptions` for a callee that takes the `EEGameOptions*`.
+pub(crate) fn game_options() -> *mut core::ffi::c_void {
+    options().cast()
+}
+
 /// `gWorld.mGameOptions` (NULL without a world).
 fn options() -> *mut EeAppOptionsFields {
     let t = token();

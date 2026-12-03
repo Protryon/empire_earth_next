@@ -2467,7 +2467,7 @@ shims! {
     fn cbh_set_civ_locked(value: bool) = civ_direct::cbh_set_civ_locked;
     fn cbh_free_camera() -> bool = civ_direct::cbh_free_camera;
     fn cbh_can_buy() -> bool = civ_direct::cbh_can_buy;
-    fn cbh_campaign_name() -> bool = ee_screenscpp_cbh_campaign_name;
+    fn cbh_campaign_name() -> bool = civ_direct2::cbh_campaign_name;
     fn cbh_custom_civs() -> bool = civ_direct::cbh_custom_civs;
     fn cbh_sound_load(name: EeScreensShimText) -> u32 = civ_direct::cbh_sound_load;
     fn cbh_sound_unload(sound: u32) = civ_direct::cbh_sound_unload;
@@ -2523,12 +2523,12 @@ shims! {
     fn cbl_draw_count(list: usize) -> u32 = civ_direct::cbl_draw_count;
     fn cbl_copy_line(list: usize, line: u32, out: EeScreensShimOut) = ee_screenscpp_cbl_copy_line;
     fn cbl_rect_copy(list: usize) = ee_screenscpp_cbl_rect_copy;
-    fn cbl_rect_left() -> f32 = ee_screenscpp_cbl_rect_left;
-    fn cbl_rect_right() -> f32 = ee_screenscpp_cbl_rect_right;
-    fn cbl_rect_set_left(value: f32) = ee_screenscpp_cbl_rect_set_left;
-    fn cbl_rect_set_right(value: f32) = ee_screenscpp_cbl_rect_set_right;
-    fn cbl_rect_set_top(value: f32) = ee_screenscpp_cbl_rect_set_top;
-    fn cbl_rect_set_bottom(value: f32) = ee_screenscpp_cbl_rect_set_bottom;
+    fn cbl_rect_left() -> f32 = civ_direct2::cbl_rect_left;
+    fn cbl_rect_right() -> f32 = civ_direct2::cbl_rect_right;
+    fn cbl_rect_set_left(value: f32) = civ_direct2::cbl_rect_set_left;
+    fn cbl_rect_set_right(value: f32) = civ_direct2::cbl_rect_set_right;
+    fn cbl_rect_set_top(value: f32) = civ_direct2::cbl_rect_set_top;
+    fn cbl_rect_set_bottom(value: f32) = civ_direct2::cbl_rect_set_bottom;
     fn cbl_line_height(list: usize) -> u32 = civ_direct::cbl_line_height;
     fn cbl_copy_top(list: usize) -> f32 = ee_screenscpp_cbl_copy_top;
     fn cbl_text(list: usize) -> usize = ee_screenscpp_cbl_text;
