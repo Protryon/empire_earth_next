@@ -173,7 +173,6 @@ extern "C" int64_t ee_units_sr_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
     case EE_UNITS_SR_LINE_OF_SIGHT: (*ioF)[0] = EESrComplex(inUnit)->GetLineOfSight(); return 0;
     case EE_UNITS_SR_POSITION_X: (*ioF)[0] = EESrComplex(inUnit)->mPhysicalModel.GetLocation().GetX(); return 0;
     case EE_UNITS_SR_POSITION_Y: (*ioF)[0] = EESrComplex(inUnit)->mPhysicalModel.GetLocation().GetY(); return 0;
-    case EE_UNITS_SR_UNIT_REGIONS: return UUHandle(gWorld.mMap->mUnitRegions);
     }
     return 0;
 }
@@ -338,44 +337,18 @@ bool EECanPlace(EEPlayer* inPlayer, long inType, GE3DPoint* inLocation, long inX
 // ---- the unit utilities' world (ee_units uu.rs over uu_host.rs): units, classes, players, tiles, maps and continents
 // cross as their objects' addresses (a unit as its EEUnit*), the vectors as the C++ objects ----
 
-extern "C" uint8_t ee_units_uu_host_is_edge_tile(int32_t inX, int32_t inY) { return ::gWorld.mMap->IsEdgeTile((long)inX, (long)inY); }
-extern "C" int32_t ee_units_uu_host_raised_corners(uint64_t inMap, int32_t inX, int32_t inY)
-{
-    return (int32_t)ee_gamecpp_map_raised_corners(((EEMap*)(uintptr_t)inMap), inX, inY);
-}
-extern "C" float ee_units_uu_host_mesh_z(uint64_t inMap, int32_t inX, int32_t inY) { return ((EEMap*)(uintptr_t)inMap)->mTerrainMesh->GetZ(inX, inY); }
-extern "C" float ee_units_uu_host_mesh_ground(float inX, float inY) { return ::gWorld.GetMap()->mTerrainMesh->GetMeshZ(inX, inY); }
 
 // (the surrounding tiles: uu_host.rs over ucn_noted.rs and uc_rest.rs, into a list of these)
 extern "C" void* ee_units_uu_host_tiles_new() { return new std::vector<U2DPoint<long> >; }
 extern "C" void ee_units_uu_host_tiles_delete(void* inTiles) { delete static_cast<std::vector<U2DPoint<long> >*>(inTiles); }
 extern "C" void* ee_units_uu_host_units_new() { return new std::vector<EEUnit*>; }
 extern "C" void ee_units_uu_host_units_delete(void* inUnits) { delete static_cast<std::vector<EEUnit*>*>(inUnits); }
-extern "C" void ee_units_uu_host_ground_point(const float* inPoint, float* outPoint)
-{
-    ::gWorld.mMap->GetGroundPoint(GE3DPoint(inPoint[0], inPoint[1], inPoint[2]), *reinterpret_cast<GE3DPoint*>(outPoint));
-}
-extern "C" float ee_units_uu_host_terrain_tilt(const float* inMatrix, uint8_t inRoll)
-{
-    return inRoll ? ee_gamecpp_map_terrain_roll(::gWorld.mMap, GERust(GETransformation((const float(*)[4])inMatrix)))
-                  : ee_gamecpp_map_terrain_pitch(::gWorld.mMap, GERust(GETransformation((const float(*)[4])inMatrix)));
-}
 // a player's questions (uu_host.rs PLAYER_*; the unit set's in the player's place)
 extern "C" void ee_units_uu_host_set_transformation(uint64_t inComplex, const float* inMatrix)
 {
     ee_units_cu_set_transformation(static_cast<EEComplexUnit*>(UUUnit(inComplex)), &static_cast<const GETransformation&>(GETransformation((const float(*)[4])inMatrix)), true);
 }
 
-// a tile's questions: flat (the map's), visible to the player, a valid or a space tile of the terrain mesh
-extern "C" uint8_t ee_units_uu_host_tile_test(int32_t inWhich, uint64_t inTile, uint64_t inPlayer, int32_t inX, int32_t inY)
-{
-    switch (inWhich) {
-    case 0: return ee_gamecpp_map_tile_flat(::gWorld.mMap, inX, inY);
-    case 2: return ::gWorld.mMap->mTerrainMesh->GetIsValidTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
-    case 3: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
-    }
-    return 0;
-}
 // a tile list's questions: all in one area of the kind (inWhich 0), any shore tile
 extern "C" uint8_t ee_units_uu_host_tiles_test(int32_t inWhich, const long (*inTiles)[2], uint32_t inCount, int32_t inKind)
 {
@@ -450,7 +423,6 @@ extern "C" uint64_t ee_units_uu_host_world(int32_t inWhich, uint64_t inA, uint64
     case 36: return UUHandle(static_cast<EEUnit*>(::gWorld.GetUnit(inX)));
     case 42: return ee_units_cls_can_enter((gUnitClassTable[inX]), (static_cast<EEComplexUnit*>(UUUnit(inA))->mUnitClass)) != 0;
     case 43: return UUHandle((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (((EEUnitClass*)(uintptr_t)inA)), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)(((EEPlayer*)(uintptr_t)inB)->GetPlayerID()) * 2 + (inF != 0.0f), NULL));
-    case 44: return (uint64_t)(int64_t)ee_gamecpp_map_raised_corners(::gWorld.GetMap(), inX, inY);
     case 46: return (uint64_t)UUUnit(inA)->mTile->GetVisibility(((EEPlayer*)(uintptr_t)inB)->GetPlayerID());
     case 48: ee_units_player_pay(((EEPlayer*)(uintptr_t)inB), ((EEPlayer*)(uintptr_t)inB)->GetTechTree()->Get(((EEUnitClass*)(uintptr_t)inA)->GetTechnology()), 0x20, 1.0f); return 0;
     case 59: return UUHandle(gContinentManager.GetPathAreaAt(U2DPoint<long>(inX, inY)));
@@ -580,7 +552,6 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_TRANSFORMATION_POSITION: UbObj<GETransformation>(inA)->GetPosition(*reinterpret_cast<GE3DPoint*>((*ioF))); return 0;
     case EE_UNITS_UB_TRANSFORMATION_MATRIX: memcpy((void*)(uintptr_t)inC, UbObj<GETransformation>(inA)->mMatrix, sizeof(UbObj<GETransformation>(inA)->mMatrix)); return 0;
     case EE_UNITS_UB_LOCATION_MATRIX: memcpy((void*)(uintptr_t)inC, UbObj<EEComplexUnit>(inA)->mPhysicalModel.GetLocation().mMatrix, 64); return 0;
-    case EE_UNITS_UB_CLOSEST_TILE: ::gWorld.mMap->GetClosestTile(reinterpret_cast<GE3DPoint*>((*ioF)), UbObj<long>((uint64_t)inC), UbObj<long>((uint64_t)inD)); return 0;
     case EE_UNITS_UB_SET_LOCATION: UbObj<EEComplexUnit>(inA)->mPhysicalModel.SetLocation(*UbObj<GETransformation>(inB)); return 0;
     case EE_UNITS_UB_NEXT_WAYPOINT_POINT: (long)ee_units_waypoints_start(UbObj<EEComplexUnit>(inA)->mWaypoints, &sUbPoint.mX, NULL); return 0;
     case EE_UNITS_UB_HEIGHT_AT: return (int64_t)UFloatBits(ee_units_ucn_height_at(EEUnitClass::H((UbObj<EEComplexUnit>(inA)->mUnitClass)), EEUnitClass::H((UbObj<EEComplexUnit>(inA))), sUbPoint.mX, sUbPoint.mY, sUbPoint.mZ));

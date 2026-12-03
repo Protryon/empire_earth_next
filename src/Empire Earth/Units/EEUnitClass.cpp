@@ -98,7 +98,6 @@ int64_t EEUnitClassMoveOp(int32_t inOp, EEComplexUnit* inUnit, uint64_t inB, int
     EEComplexUnit* theOther = (EEComplexUnit*)(uintptr_t)inB;
     GE3DPoint& p = *reinterpret_cast<GE3DPoint*>(io->p);
     switch (inOp) {
-    case EE_UNITS_CLS_MV_CLOSEST_TILE: return EEObj(::gWorld.mMap->GetClosestTile(&p, &static_cast<long*>(io->list)[0], &static_cast<long*>(io->list)[1]));
     // the waypoints' operations: Rust (cls_host.rs waypoint_op)
     // PathToGoal's request: Rust (cls_move_host.rs) but the player's virtual
     // the carrier inUnit's tag point inC at the plane's frame (cls_carrier.rs)
@@ -107,13 +106,9 @@ int64_t EEUnitClassMoveOp(int32_t inOp, EEComplexUnit* inUnit, uint64_t inB, int
     case EE_UNITS_CLS_CR_TAG: ((EETagPointList*)(uintptr_t)inD)->mPoints[(size_t)inC]->GetPoint(theOther->mPhysicalModel.GetFrame(), *static_cast<GETransformation*>(io->list), p); return 0;
     case EE_UNITS_CLS_CR_SET_SCALE: inUnit->mPhysicalModel.SetScale(io->f); return 0;
     // the ground levelling's (cls_level.rs): the mesh and the tile are the handle a
-    case EE_UNITS_CLS_LV_MESH_Z: io->f = ((GETerrainMesh*)(uintptr_t)inUnit)->GetZ((unsigned long)inC, (unsigned long)inD); return 0;
-    case EE_UNITS_CLS_LV_SET_MESH_Z: ((GETerrainMesh*)(uintptr_t)inUnit)->SetZ((unsigned long)inC, (unsigned long)inD, io->f); return 0;
-    case EE_UNITS_CLS_LV_MAP_MESH: return EEObj(::gWorld.mMap->mTerrainMesh);
     case EE_UNITS_CLS_LV_CAMERA_OFF: gCameraFollowing = false; return 0;
     // the status ticks' (cls_status.rs)
     // round 9 (cls_host.rs EE_UNITS_CLS_R_*: the class bodies' compound reads split; b the object)
-    case EE_UNITS_CLS_R_TILE_LOCATION: ee_gamecpp_map_tile_location(::gWorld.mMap, (long)inC, (long)inD, GERust(p)); return 0;
     case EE_UNITS_CLS_R_HULL_CENTER: return (int64_t)(uint32_t)((EEAIContinent*)(uintptr_t)inB)->GetHullCenter().mX | ((int64_t)(uint32_t)((EEAIContinent*)(uintptr_t)inB)->GetHullCenter().mY << 32);
     }
     return 0;
@@ -234,10 +229,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     // CreateDeathUnit's
     // the creations', launches' and deaths' (uc_create.rs; inA an object, a transformation's address or a player)
     case EE_UNITS_UC_SIMPLE_CREATE: return EEObj(EEUnit::Create(theClass, (long)inB, (long)inC, EEUcObject<EEPlayer>(inA)));
-    case EE_UNITS_UC_GROUND_POINT: EEUcObject<EEMap>(inA)->GetGroundPoint(GE3DPoint(f[0], f[1], f[2]), *reinterpret_cast<GE3DPoint*>(f)); return 0;
-    case EE_UNITS_UC_TERRAIN_PITCH: f[0] = ee_gamecpp_map_terrain_pitch(EEUcObject<EEMap>(inA), GERust(*EEUcObject<GETransformation>((uint64_t)inB))); return 0;
-    case EE_UNITS_UC_TERRAIN_ROLL: f[0] = ee_gamecpp_map_terrain_roll(EEUcObject<EEMap>(inA), GERust(*EEUcObject<GETransformation>((uint64_t)inB))); return 0;
-    case EE_UNITS_UC_LEVEL_GROUND: ee_units_lv_level_ground(EEUnitClass::H(theClass), EEUnitClass::H((EEUcObject<EEMap>(inA)->mTerrainMesh)), ((unsigned long)inB), ((unsigned long)inC), (&f[0])); return 0;
     case EE_UNITS_UC_COMPLEX_CREATE: return EEObj(static_cast<EEComplexUnit*>(ee_units_cu_create_init(theClass, EEUcObject<GETransformation>(inA), EEUcObject<EEPlayer>((uint64_t)inB), (unsigned long)inC)));
     case EE_UNITS_UC_SET_PHYSICAL_LOCATION: theOther->mPhysicalModel.SetLocation(*EEUcObject<GETransformation>((uint64_t)inB)); return 0;
     case EE_UNITS_UC_LAUNCH_PROJECTILE: { GE3DPoint theAt(f[0], f[1], f[2]); return ee_units_uck_dispatch(EE_UNITS_BODY_LAUNCH_PROJECTILE, EEUcObject<EEUnitClass>(inA), EEUcObject<EEComplexUnit>((uint64_t)inB), EEUnitClass::H(&theAt), 0, 0, NULL) != 0; }
@@ -249,7 +240,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
         return 0;
     case EE_UNITS_UC_CHAIN_DATA: return EEObj(sUcChain.data());
     case EE_UNITS_UC_CHAIN_CAPTURE: EECombatChainCapture((unsigned int)inA, *EEUcObject<EeCombatLaunchIn>((uint64_t)inB), sUcChain, *EEUcObject<EeCombatLaunchOut>((uint64_t)inC)); return 0;
-    case EE_UNITS_UC_CLOSEST_TILE: ::gWorld.mMap->GetClosestTile(reinterpret_cast<GE3DPoint*>(f), &EEUcObject<long>(inA)[0], &EEUcObject<long>(inA)[1]); return 0;   // (the tile: Rust's, at inA)
     case EE_UNITS_UC_CAN_ATTACK_CLASS: return theUnit->CanAttackClass(EEUcObject<EEUnit>(inA)->GetUnitClass());
     case EE_UNITS_UC_FIND_TURRET_PART: return ee_preload_find_turret_part(theUnit->GetModel(), theUnit->GetModel()->mTagPoints[theUnit->GetAnimation()]->GetTagPoint(theUnit->mWeaponTagPoint)->mModel, EEUcObject<unsigned long>(inA));
     case EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT: (EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, theClass->mDeathClass, NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)(theUnit->GetTileX()) | (int64_t)((uint64_t)(uint32_t)(theUnit->GetTileY()) << 32), (int64_t)(::gWorld.mPlayers[0]->GetPlayerID()) * 2 + 0, NULL); return 0;
@@ -351,7 +341,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
             ee_units_uc_call(EE_UNITS_UC_DO_TURN_TURRETS, theUnit->mUnitClass, theUnit, 0, 0, 0, NULL, NULL);
         return 0;
     // the air classes' bodies' (ee_units uca_air.rs, uca_view.rs; EE_UNITS_UCA_*: EEUnitClassAir.cpp's host until units round 14; the closest tile is Rust's cell, its address in inA; the fighters' technologies in inC)
-    case EE_UNITS_UCA_CLOSEST_TILE: return EEObj(::gWorld.mMap->GetClosestTile(&(*reinterpret_cast<GE3DPoint*>(f)), EEUcObject<long>(inA), EEUcObject<long>(inA) + 1));
     case EE_UNITS_UCA_AIRPLANE_MODEL: return theClass->mPhysicsModel != NULL && theClass->mPhysicsModel->IsAirplane();
     case EE_UNITS_UCA_TAG_LIST: return EEObj(theUnit->GetModel()->mTagPoints[theUnit->mAnimation]);
     case EE_UNITS_UCA_TAG_COUNT: return EEUcObject<EETagPointList>(inA)->mPoints.size();
@@ -407,7 +396,6 @@ extern "C" int64_t ee_units_cls_host(int32_t inOp, uint64_t inA, uint64_t inB, i
         break;
     }
     // the waypoints' operations: Rust (cls_host.rs waypoint_op)
-    case EE_UNITS_CLS_IS_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceMap();
     }
     for (size_t i = 0; i < theTiles.size(); i++)
         ee_units_cls_push((EeUnitsClsListHandle*)ioIo->list, (int32_t)theTiles[i].mX, (int32_t)theTiles[i].mY);

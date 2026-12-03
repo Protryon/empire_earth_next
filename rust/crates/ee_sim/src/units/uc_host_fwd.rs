@@ -325,6 +325,39 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
         let state = || (*cx(unit)).mGoalState as u64;
         let other = a;
         Some(match op {
+            // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
+            EE_UNITS_UC_GROUND_POINT => {
+                crate::units::host_fwd::sys::map_ground_point(a, f.as_ptr(), f.as_mut_ptr());
+                0
+            }
+            EE_UNITS_UC_TERRAIN_PITCH => {
+                f[0] = crate::units::host_fwd::sys::gamecpp_map_terrain_pitch(p(a), b as usize as *const [[f32; 4]; 4]);
+                0
+            }
+            EE_UNITS_UC_TERRAIN_ROLL => {
+                f[0] = crate::units::host_fwd::sys::gamecpp_map_terrain_roll(p(a), b as usize as *const [[f32; 4]; 4]);
+                0
+            }
+            EE_UNITS_UC_LEVEL_GROUND => {
+                let mesh = crate::units::host_fwd::sys::map_mesh_handle(a);
+                crate::units::cls_level_host::ee_units_lv_level_ground(
+                    class,
+                    mesh,
+                    b as c_ulong as u64,
+                    c as c_ulong as u64,
+                    f.as_mut_ptr(),
+                );
+                0
+            }
+            EE_UNITS_UC_CLOSEST_TILE => {
+                let xy = a as usize as *mut c_long;
+                crate::units::host_fwd::sys::map_closest_tile(0, f.as_ptr(), xy, xy.add(1));
+                0
+            }
+            crate::units::uca_air::EE_UNITS_UCA_CLOSEST_TILE => {
+                let xy = a as usize as *mut c_long;
+                crate::units::host_fwd::sys::map_closest_tile(0, f.as_ptr(), xy, xy.add(1)) as i64
+            }
             // the goals' members (EEUnitAI.cpp's one-call bodies)
             EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
             EE_UNITS_UC_GOAL_LOCATION | EE_UNITS_UCA_GOAL_LOCATION => point(EE_UNITS_GOAL_LOCATION, a, 0, f),
@@ -986,9 +1019,11 @@ pub(crate) unsafe fn cls(
     a: u64,
     b: u64,
     c: i64,
+    d: i64,
     io: &mut crate::units::cls_host::EeUnitsClsIo,
 ) -> Option<i64> {
     use crate::units::cls_carrier_host::*;
+    use crate::units::host_fwd::sys as game;
     use crate::units::cls_host::{
         EE_UNITS_CLS_GOAL_HAS_LOCATION, EE_UNITS_CLS_QUEUE_GOALS, EE_UNITS_CLS_R_ATTACK_GOAL,
         EE_UNITS_CLS_R_ATTACK_TARGET_OF, EE_UNITS_CLS_R_LOAD_GOAL, EE_UNITS_CLS_R_LOAD_GOAL_TILE,
@@ -1001,6 +1036,25 @@ pub(crate) unsafe fn cls(
     unsafe {
         let state = || (*cx(a)).mGoalState as u64;
         Some(match op {
+            // the world's map and mesh (ee_game gamecpp unit_map.rs; sim round 1)
+            crate::units::cls_host::EE_UNITS_CLS_IS_SPACE_MAP => crate::units::host_fwd::is_space_map(),
+            EE_UNITS_CLS_MV_CLOSEST_TILE => {
+                let xy = io.list.cast::<c_long>();
+                game::map_closest_tile(0, io.p.as_ptr(), xy, xy.add(1)) as i64
+            }
+            crate::units::cls_level_host::EE_UNITS_CLS_LV_MESH_Z => {
+                io.f = game::mesh_handle_z(a, c as c_ulong, d as c_ulong, false, 0.0);
+                0
+            }
+            crate::units::cls_level_host::EE_UNITS_CLS_LV_SET_MESH_Z => {
+                game::mesh_handle_z(a, c as c_ulong, d as c_ulong, true, io.f);
+                0
+            }
+            crate::units::cls_level_host::EE_UNITS_CLS_LV_MAP_MESH => game::map_mesh_handle(0) as i64,
+            crate::units::cls_host::EE_UNITS_CLS_R_TILE_LOCATION => {
+                game::gamecpp_map_tile_location(p(crate::units::host_fwd::world_map()), c as c_long, d as c_long, io.p.as_mut_ptr());
+                0
+            }
             EE_UNITS_CLS_GOAL_HAS_LOCATION => has_location(state()),
             EE_UNITS_CLS_QUEUE_GOALS => crate::units::goals::ee_units_gq_len(queue(a, c as c_ulong as i64)) as i64,
             EE_UNITS_CLS_MV_GOAL_LOCATION => {

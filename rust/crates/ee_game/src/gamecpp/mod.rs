@@ -115,6 +115,7 @@ pub mod world_stats;
 // ---- round 11, lane A: the Graphics Thread and the Map
 pub mod fx_world;
 pub mod map_more;
+pub mod unit_map;
 pub mod ro_lists;
 pub mod ro_misc;
 pub mod ro_raster;

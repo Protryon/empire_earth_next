@@ -25,6 +25,24 @@ constexpr static const int64_t SS_IDS_HOST_IS_NOT_RESPONDING = 30621;
 
 constexpr static const int64_t SS_IDS_SECONDS = 30379;
 
+/// `GetIsSpaceMap()`.
+constexpr static const uint32_t EE_UNITS_MAP_Q_SPACE_MAP = 0;
+
+/// `GetIsValidTile(x, y)`.
+constexpr static const uint32_t EE_UNITS_MAP_Q_VALID_TILE = 1;
+
+/// `GetIsSpaceTile(x, y)`.
+constexpr static const uint32_t EE_UNITS_MAP_Q_SPACE_TILE = 2;
+
+/// `ReferenceTile(x, y)`.
+constexpr static const uint32_t EE_UNITS_MAP_Q_REFERENCE_TILE = 3;
+
+/// `DereferenceTile(x, y)`.
+constexpr static const uint32_t EE_UNITS_MAP_Q_DEREFERENCE_TILE = 4;
+
+/// `GetZ(x, y)`, as float bits.
+constexpr static const uint32_t EE_UNITS_MAP_Q_Z_BITS = 5;
+
 /// `kSlotServer`.
 constexpr static const uint8_t SLOT_SERVER = 254;
 
@@ -3054,6 +3072,38 @@ int32_t ee_gamecpp_mx_save_op(void *ctx,
                               int32_t op,
                               uint32_t index,
                               EeUnitsPlayerSaveIo *io);
+
+/// One of the mesh's inline members (`EE_UNITS_MAP_Q_*`), as GETerrainMesh.h forwards it.
+int64_t ee_units_map_mesh_q(uint64_t map, uint32_t what, unsigned long x, unsigned long y);
+
+/// `mTerrainMesh->GetMeshZ(x, y)` (`EEMap::GetHeight` of the point).
+float ee_units_map_mesh_z(uint64_t map, float x, float y);
+
+/// `EEMap::GetGroundPoint(point, out)` (`out` may be `point`).
+///
+/// # Safety
+/// `point` and `out` are three floats each.
+void ee_units_map_ground_point(uint64_t map, const float *point, float *out);
+
+/// `EEMap::GetClosestTile(point, x, y)`: the mesh's closest tile into the coordinates, and the map's tile there (0:
+/// none).
+///
+/// # Safety
+/// `point` is three floats; `x` and `y` are valid.
+uint64_t ee_units_map_closest_tile(uint64_t map,
+                                   const float *point,
+                                   long *x,
+                                   long *y);
+
+/// The map's `mTerrainMesh` (its `GETerrainMesh*`: the levelling's mesh handle).
+uint64_t ee_units_map_mesh_handle(uint64_t map);
+
+/// `GETerrainMesh::GetZ(x, y)` of the mesh handle, or `SetZ(x, y, z)` (`set`; the answer is then `z`).
+float ee_units_mesh_handle_z(uint64_t mesh,
+                             unsigned long x,
+                             unsigned long y,
+                             bool set,
+                             float z);
 
 /// EEOrbital::Init: attached to `model`, its speed from the model's name (degrees per second; 0 first, as the C++).
 void ee_gamecpp_ov_orbital_init(void *orbital,

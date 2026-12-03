@@ -427,6 +427,7 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
             goal_split::EE_UNITS_GOAL_HOST_X_TILE_VISIBLE => {
                 i64::from(tile_visible_to(b, (*crate::units::rec::rts(a)).mPlayer as usize as u64))
             }
+            goal_split::EE_UNITS_GOAL_HOST_X_SPACE_MAP => crate::units::host_fwd::is_space_map(),
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_WIDTH => crate::units::host_fwd::map_size(0),
             goal_split::EE_UNITS_GOAL_HOST_X_MAP_HEIGHT => crate::units::host_fwd::map_size(1),
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_LOADED_GHOST => {

@@ -1516,6 +1516,16 @@ pub(crate) mod game {
                         if let Some(v) = crate::units::host_fwd::ub(op, a, b, c, d) {
                             return v;
                         }
+                        // the world map's closest tile to the point f, into the longs at c and d
+                        if op == EE_UNITS_UB_CLOSEST_TILE {
+                            crate::units::host_fwd::sys::map_closest_tile(
+                                0,
+                                f.as_ptr(),
+                                c as usize as *mut std::os::raw::c_long,
+                                d as usize as *mut std::os::raw::c_long,
+                            );
+                            return 0;
+                        }
                         crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e)
                             .unwrap_or_else(|| ee_units_ub_host(op, a, b, c, d, e, f))
                     }

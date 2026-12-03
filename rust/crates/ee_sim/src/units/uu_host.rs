@@ -5,7 +5,7 @@
 #![cfg(not(test))]
 
 use crate::units::uu_world_ops;
-use std::ffi::{c_long, c_void};
+use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::math::types::GeTransformation;
 
@@ -15,24 +15,17 @@ use crate::units::uu_world::UuWorld;
 use crate::world::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 
 extern "C" {
-    fn ee_units_uu_host_is_edge_tile(x: i32, y: i32) -> u8;
-    fn ee_units_uu_host_raised_corners(map: u64, x: i32, y: i32) -> i32;
-    pub(crate) fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32;
-    fn ee_units_uu_host_mesh_ground(x: f32, y: f32) -> f32;
     /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
     fn ee_units_uu_host_tiles_new() -> *mut c_void;
     fn ee_units_uu_host_tiles_delete(v: *mut c_void);
     /// a fresh `std::vector<EEUnit*>`, and its end
     fn ee_units_uu_host_units_new() -> *mut c_void;
     fn ee_units_uu_host_units_delete(v: *mut c_void);
-    fn ee_units_uu_host_ground_point(point: *const f32, out: *mut f32);
-    fn ee_units_uu_host_terrain_tilt(m: *const f32, roll: u8) -> f32;
     fn ee_units_uu_host_set_transformation(complex: u64, m: *const f32);
     fn ee_units_uu_host_tiles_set(v: *mut c_void, tiles: *const [c_long; 2], count: u32);
     fn ee_units_uu_host_units_len(v: *const c_void) -> u32;
     fn ee_units_uu_host_units_get(v: *const c_void, out: *mut u64);
     fn ee_units_uu_host_units_set(v: *mut c_void, units: *const u64, count: u32);
-    fn ee_units_uu_host_tile_test(which: i32, tile: u64, player: u64, x: i32, y: i32) -> u8;
     fn ee_units_uu_host_tiles_test(which: i32, tiles: *const [c_long; 2], count: u32, kind: i32) -> u8;
     fn ee_units_uu_host_spot(which: i32, unit: u64, x: i32, y: i32, out: *mut f32) -> i32;
     fn ee_units_uu_host_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64;
@@ -74,9 +67,25 @@ fn stats_of(unit: u64) -> *const crate::world::stats_fields::EeUnitsUnitClassUpg
 fn class_fields(class_obj: u64) -> *const crate::world::unit_class_fields::EeUnitsUnitClassFields {
     (class_obj as usize + crate::world::layout::layout().unit_class_fields as usize) as *const _
 }
-/// `ee_units_uu_host_tile_test`'s questions.
-const TILE_FLAT: i32 = 0;
-const TILE_MESH_VALID: i32 = 2;
+use crate::units::host_fwd::sys as fwd;
+
+/// The mesh question of `mesh_tile_is`'s `which` (0: a valid tile, 1: a space tile)
+fn fwd_q(which: i32) -> u32 {
+    if which == 0 {
+        crate::units::host_fwd::MAP_Q_VALID_TILE
+    } else {
+        crate::units::host_fwd::MAP_Q_SPACE_TILE
+    }
+}
+
+/// `map->mTerrainMesh->GetZ(x, y)` (the map's mesh point's height; was EEFOFindNewTargetNearOldTarget.cpp's)
+///
+/// # Safety
+/// A live map; the point exists.
+pub(crate) unsafe fn ee_units_uu_host_mesh_z(map: u64, x: i32, y: i32) -> f32 {
+    // SAFETY: the caller's contract
+    f32::from_bits(unsafe { fwd::map_mesh_q(map, crate::units::host_fwd::MAP_Q_Z_BITS, x as c_ulong, y as c_ulong) } as u32)
+}
 
 /// `f` of the world map's unit regions (None before there are any).
 fn with_regions<R>(f: impl FnOnce(&crate::combat::regions::EeCombatUnitRegions) -> R) -> Option<R> {
@@ -181,12 +190,11 @@ impl UuHost for Game {
         .unwrap_or_default();
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        // SAFETY: a C++ read of the map
-        unsafe { ee_units_uu_host_is_edge_tile(x, y) != 0 }
+        crate::units::host_fwd::is_edge_tile(x as c_long, y as c_long)
     }
     fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32 {
         // SAFETY: as map_tile
-        unsafe { ee_units_uu_host_raised_corners(map, x, y) }
+        unsafe { fwd::gamecpp_map_raised_corners(map as usize as *mut c_void, x as c_ulong, y as c_ulong) as i32 }
     }
     fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32 {
         // SAFETY: as map_tile
@@ -194,7 +202,7 @@ impl UuHost for Game {
     }
     fn mesh_ground(&mut self, x: f32, y: f32) -> f32 {
         // SAFETY: a C++ read of the map
-        unsafe { ee_units_uu_host_mesh_ground(x, y) }
+        unsafe { fwd::map_mesh_z(0, x, y) }
     }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         // SAFETY: a live unit the utilities were given (0 gives the default)
@@ -337,12 +345,19 @@ impl UuHost for Game {
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
         let mut out = [0.0; 3];
         // SAFETY: three floats each way
-        unsafe { ee_units_uu_host_ground_point(point.as_ptr(), out.as_mut_ptr()) };
+        unsafe { fwd::map_ground_point(0, point.as_ptr(), out.as_mut_ptr()) };
         out
     }
     fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32 {
         // SAFETY: sixteen floats
-        unsafe { ee_units_uu_host_terrain_tilt(m.m.as_ptr().cast(), u8::from(roll)) }
+        unsafe {
+            let map = crate::units::host_fwd::world_map() as usize as *mut c_void;
+            if roll {
+                fwd::gamecpp_map_terrain_roll(map, &m.m)
+            } else {
+                fwd::gamecpp_map_terrain_pitch(map, &m.m)
+            }
+        }
     }
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         // SAFETY: a live player
@@ -412,7 +427,13 @@ impl UuHost for Game {
     }
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool {
         // SAFETY: a C++ read of the map
-        unsafe { ee_units_uu_host_tile_test(TILE_FLAT, 0, 0, x, y) != 0 }
+        unsafe {
+            fwd::gamecpp_map_tile_flat(
+                crate::units::host_fwd::world_map() as usize as *mut c_void,
+                x as c_ulong,
+                y as c_ulong,
+            )
+        }
     }
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool {
         crate::units::goal_fwd_view::tile_visible_to(tile, player)
@@ -487,7 +508,7 @@ impl UuHost for Game {
     }
     fn mesh_tile_is(&mut self, which: i32, x: u32, y: u32) -> bool {
         // SAFETY: a C++ read of the terrain mesh
-        unsafe { ee_units_uu_host_tile_test(TILE_MESH_VALID + which, 0, 0, x as i32, y as i32) != 0 }
+        unsafe { fwd::map_mesh_q(0, fwd_q(which), x as c_ulong, y as c_ulong) != 0 }
     }
     fn shore_tile(&mut self, x: i32, y: i32) -> bool {
         // SAFETY: the registered record

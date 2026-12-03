@@ -173,6 +173,10 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
         Some(match op {
+            // `gWorld.mMap->mTerrainMesh->GetIsValidTile(c, d)` (sim round 1)
+            crate::units::uai_cond::EE_UNITS_UAI_VALID_TILE => {
+                crate::units::host_fwd::world_mesh_q(crate::units::host_fwd::MAP_Q_VALID_TILE, c, d)
+            }
             EE_UNITS_COND_DISTANCE_3D => {
                 let io = io.as_mut()?;
                 io.f = distance_3d(a, io.p);
