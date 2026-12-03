@@ -35,6 +35,9 @@ use super::{hp, O};
 pub(crate) const Z_BUFFER_DISABLED: u32 = GEZBufferMode::kZBufferDisabled as u32;
 /// `kZBufferTestOnly`.
 pub(crate) const Z_BUFFER_TEST_ONLY: u32 = GEZBufferMode::kZBufferTestOnly as u32;
+/// `kCompareLess`.
+#[cfg_attr(test, allow(dead_code))] // (the command units' arrow, screens cu_direct.rs, not built for the tests)
+pub(crate) const COMPARE_LESS: u32 = GECompareFunction::kCompareLess as u32;
 /// `kCompareLessEqual`.
 pub(crate) const COMPARE_LESS_EQUAL: u32 = GECompareFunction::kCompareLessEqual as u32;
 /// `kCullNone`.
@@ -382,6 +385,40 @@ impl Rast {
     pub(crate) fn set_viewport(self, viewport: *const GeViewport) {
         // SAFETY: the live rasterizer and viewport
         unsafe { ee_dx7r_set_viewport(self.dx7, viewport.cast(), self.screen) }
+    }
+    /// `GetLighting(screen)`, `GetZBuffer(screen)`, `GetZCompare(screen)`.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn lighting(self) -> c_ulong {
+        self.screen_state().lighting
+    }
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn z_buffer(self) -> c_ulong {
+        self.screen_state().z_buffer
+    }
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn z_compare(self) -> c_ulong {
+        self.screen_state().z_compare
+    }
+    /// `GetAmbientColor()` (the set colour, not the computed one).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn ambient_color(self) -> [f32; 3] {
+        // SAFETY: the live rasterizer's colour
+        let c = unsafe { &*ee_render::ge::rastobj::ee_ge_rast_color(self.ge, false) };
+        [c.red, c.green, c.blue]
+    }
+    /// `GetAmbientIntensity()`.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn ambient_intensity(self) -> f32 {
+        // SAFETY: the live rasterizer
+        unsafe { ee_render::ge::rastobj::ee_ge_rast_ambient_intensity(self.ge) }
+    }
+    /// `Draw(model, screen, opacity, orthographic)`.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn draw_model(self, model: usize, opacity: f32, orthographic: bool) -> c_long {
+        // SAFETY: the live rasterizer and model
+        unsafe {
+            ee_render::dx7::draw_ffi::ee_dx7r_draw_model(self.dx7, self.screen, model as _, opacity, orthographic)
+        }
     }
     /// `&GetViewport()`: the screen's viewport.
     pub(crate) fn viewport(self) -> *mut GeViewport {

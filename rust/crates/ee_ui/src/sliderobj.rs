@@ -262,7 +262,6 @@ pub extern "C" fn ee_ui_slider_new(slider: *mut c_void, host: EeUiHostFn, style:
 ///
 /// # Safety
 /// `slider` came from `ee_ui_slider_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_slider_free(slider: *mut EeUiSlider) {
     crate::direct::forget(crate::direct::Kind::Slider, slider as *const core::ffi::c_void);
     if slider.is_null() {

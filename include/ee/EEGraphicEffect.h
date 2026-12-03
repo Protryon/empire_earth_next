@@ -28,9 +28,9 @@ public:
     // inline: the 3D effects load the parameters as values (provisional name)
     float GetParam2() const { return this->mParam2; }
     // the unit EEGraphicEffect.cpp (0xd6bed..0xd72c1); the ctor copies a database record
-    EEGraphicEffect(const EeDataGraphicEffectFields& inFields, EEGraphicObject* inGraphicObject) : EEMedia(EE_MEDIA_KIND_EFFECT), EeDataGraphicEffectFields(inFields), mGraphicObject(inGraphicObject) {  }
+    EEGraphicEffect(const EeDataGraphicEffectFields& inFields, EEGraphicObject* inGraphicObject) : UReferenceCounter(URefKind<EEGraphicEffect>(EeRefKind::GraphicEffect)), EEMedia(EE_MEDIA_KIND_EFFECT), EeDataGraphicEffectFields(inFields), mGraphicObject(inGraphicObject) {  }
     // ??_G 0xd6e5d (EEMedia's adjusting thunk 0xd726c), dtor 0xd6e79
-    virtual ~EEGraphicEffect() {  }
+    ~EEGraphicEffect() {  }
     long LoadMedia() { this->Load(false); return 0; }   // EEMedia +0x04 0xd72a9 (as preloaded media)
     long UnloadMedia() { this->Unload(); return 0; }    // EEMedia +0x08 0xd72b6
     static long LoadTable(FSFile* inFile);  // 0xd6e9e (db\dbgfxeffects.dat)

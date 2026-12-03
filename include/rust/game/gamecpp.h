@@ -1032,39 +1032,6 @@ enum class EeGameCpp : uint32_t {
   WsBase,
   WsLevel,
   WsStatsSet,
-  FwLayGobjFields,
-  FwLayGobjModels,
-  FwLayGobjTextures,
-  FwLayGobjTagPoints,
-  FwLayGobjTags,
-  FwLayGobjModel,
-  FwLayGobjDefaultPoint,
-  FwLayGobjTopPoint,
-  FwLayGobjTurretParts,
-  FwLayGobjOrbitals,
-  FwLayTurretPartModel,
-  FwLayOrbitalModel,
-  FwLayOrbitalSpeed,
-  FwLayOrbitalAngle,
-  FwLayGeffectFields,
-  FwLayGeffectObject,
-  FwLayGeffectLinked,
-  FwLayComplexTurretAngles,
-  FwLayStatsModel,
-  FwLayGobjFileName,
-  FwLayGobjTextureName,
-  FwLayGobjShadowModelName,
-  FwLayGobjShadowTextureName,
-  FwLayGobjModelNames,
-  FwLayGobjTextureNames,
-  FwLayGobjTexture,
-  FwLayGobjShadowModel,
-  FwLayGobjShadowTexture,
-  FwLayGobjSounds1,
-  FwLayGobjSounds2,
-  FwLayGobjBar,
-  FwLayGobjMediaUse,
-  FwLayGeffectNumLoads,
   FwUnitRef,
   FwUnitDeref,
   FwGeffRef,
@@ -1106,24 +1073,8 @@ enum class EeGameCpp : uint32_t {
   MxSpaceTile,
   MxTerrainLoadInto,
   MxPrimitive,
-  RlLayUnitStride,
-  RlLayUnitHealthBars,
-  RlLayUnitTurretAngles,
-  RlLayUnitTurretModels,
-  RlLayUnitOrbitalAngles,
-  RlLayUnitOrbitalModels,
-  RlLayUnitWheelAngles,
-  RlLayUnitWheelModels,
-  RlLayUnitName,
-  RlLayRecordStride,
-  RlLayRecordHeights,
-  RlLayRecordCells,
-  RlLayRecordTileX,
-  RlLayRecordTileY,
-  RlLayLineStride,
-  RlLayLinePoints,
-  RlLayLineTexture,
-  RlLayLineWidth,
+  /// `*(EeGfxRfilLayout*)a[0]`: the render lists' members' places (ro_lists.rs)
+  RlLayout,
   RlUnits,
   RlShadows,
   RlLabelUnit,
@@ -3130,10 +3081,12 @@ void ee_gamecpp_env_set_enabled(void *manager, bool enabled);
 /// this; a later storm makes a new one).
 void ee_gamecpp_env_delete_storms(void *manager);
 
-/// Registers the effects' layout, world and manager world (EEEffectHost.cpp's `EEGfxObjectLayoutRegister`, before
-/// `main`); `complex_scale` and `complex_frame` are the complex unit's physical model's scale and frame offsets.
-void ee_gamecpp_fw_register(uint64_t complex_scale,
-                            uint64_t complex_frame);
+/// Registers the effects' layout (the C++ fills it), world and manager world (EEEffectHost.cpp's
+/// `EEGfxObjectLayoutRegister`, before `main`).
+///
+/// # Safety
+/// `layout` is a filled layout.
+void ee_gamecpp_fw_register(const EeGfxObjectLayout *layout);
 
 /// EEEffectManager::Load: the manager's effects from the file.
 long ee_gamecpp_fw_load(EeGfxEffectManager *m,

@@ -102,7 +102,6 @@ pub unsafe extern "C" fn ee_screens_gate_build(gate: *mut EeScreensBuildGateFiel
 const NO_POINT: EeScreensPoint = EeScreensPoint { x: -99.0, y: -99.0 };
 
 /// `EEUIBuildWall::Initialize`: starts wall placement for a player: no points yet, the wall class's media loaded.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_wall_initialize(wall: *mut EeScreensBuildWallFields, player: i32) {
     // SAFETY: the placement's live record
     unsafe {
@@ -116,7 +115,6 @@ pub unsafe extern "C" fn ee_screens_wall_initialize(wall: *mut EeScreensBuildWal
 }
 
 /// `EEUIBuildWall::Terminate`: ends wall placement: unlocks the cursor and unloads the wall class's media.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_wall_terminate(wall: *mut EeScreensBuildWallFields) {
     // SAFETY: the placement's live record
     unsafe {
@@ -126,7 +124,6 @@ pub unsafe extern "C" fn ee_screens_wall_terminate(wall: *mut EeScreensBuildWall
 }
 
 /// `EEUIBuildGate::ClearGhostUnits`: restores the player's wall colours and removes the gate ghost.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_gate_clear_ghosts(gate: *mut EeScreensBuildGateFields) {
     // SAFETY: the placement's live record
     unsafe {
@@ -139,7 +136,6 @@ pub unsafe extern "C" fn ee_screens_gate_clear_ghosts(gate: *mut EeScreensBuildG
 
 /// `EEUIBuildGate::Initialize`: starts gate placement for a player: highlights the walls a gate can go on and loads
 /// the gate's media.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_gate_initialize(gate: *mut EeScreensBuildGateFields, player: i32) {
     // SAFETY: the placement's live record
     unsafe {
@@ -155,7 +151,6 @@ pub unsafe extern "C" fn ee_screens_gate_initialize(gate: *mut EeScreensBuildGat
 
 /// `EEUIBuildGate::Terminate`: ends gate placement: removes highlights and ghosts, unlocks the cursor and unloads the
 /// gate's media.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_gate_terminate(gate: *mut EeScreensBuildGateFields) {
     // SAFETY: the placement's live record
     unsafe {

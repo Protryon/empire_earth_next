@@ -42,7 +42,6 @@ impl UiHost for EventHost {
 }
 
 /// `EEUserInterface::HandleMessage`: the thread message `message` with its two parameters, on the UI object `ui`.
-#[no_mangle]
 pub extern "C" fn ee_screens_ui_message(ui: *mut c_void, message: u32, p1: i64, p2: i64) {
     handle_message(&mut MessageHost(ui), message, p1, p2);
 }

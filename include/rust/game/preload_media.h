@@ -23,11 +23,7 @@ constexpr static const size_t EE_MEDIA_KIND_EFFECT = 3;
 enum class EePreloadMediaCpp : uint32_t {
   /// `delete static_cast<EEGraphicObject*>((EEMedia*)p)`
   GraphicDelete = 1,
-  EffectDereference,
   EffectKind,
-  /// `((EEMusicObject*)p)->Reference()`
-  SongReference,
-  SongDereference,
   /// `new EEGraphicObject`
   GraphicNew,
   /// `new EEGraphicEffect(*(EeDataGraphicEffectFields*)a0, EEMedia::Get(a1))`

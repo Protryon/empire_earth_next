@@ -357,8 +357,8 @@ pub fn g_graphics_rts<'a>() -> &'a mut crate::rts::graphics::EeRtsGraphicsFields
 /// `gMouse`'s `RTSMouse` record.
 pub fn g_mouse_rts<'a>() -> &'a mut crate::rts::mouse::EeRtsMouseFields {
     let mouse = super::globals::get!(gMouse) as P;
-    // SAFETY: the live mouse's record (RTSMouse.cpp's cast)
-    unsafe { &mut *sys::ee_rtsmcpp_fields(mouse) }
+    // SAFETY: the live mouse's record (EEMouse is its record alone)
+    unsafe { &mut *(mouse as *mut crate::rts::mouse::EeRtsMouseFields) }
 }
 
 /// The main game form's record (`gUIManager->GetMainGameForm()`; None without the form or its registered offset).
@@ -438,8 +438,6 @@ mod sys {
     extern "C" {
         /// `inDefaults ? &EEGamePreferences::sDefaultSettings : &gGamePreferences.GetSettings()` (EEScreens.cpp)
         pub fn ee_screenscpp_settings_fields(defaults: bool) -> *mut crate::app::settings::EeAppSettingsFields;
-        /// `static_cast<EeRtsMouseFields*>(mouse)` (RTSMouse.cpp)
-        pub fn ee_rtsmcpp_fields(mouse: usize) -> *mut crate::rts::mouse::EeRtsMouseFields;
     }
 }
 

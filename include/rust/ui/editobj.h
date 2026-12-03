@@ -128,12 +128,6 @@ EeUiEdit *ee_ui_edit_new(void *edit,
                          uint32_t flags,
                          unsigned long border);
 
-/// The destructor: deletes the polls, lines, texts and scroll bar and frees the object.
-///
-/// # Safety
-/// `edit` came from `ee_ui_edit_new` (or is NULL) and is not used again.
-void ee_ui_edit_free(EeUiEdit *edit);
-
 /// One of UIEditBox's methods ([`EeUiEditCall`]).
 ///
 /// # Safety

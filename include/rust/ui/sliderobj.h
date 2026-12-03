@@ -72,12 +72,6 @@ EeUiSlider *ee_ui_slider_new(void *slider,
                              EeUiHostFn host,
                              unsigned long style);
 
-/// The destructor: releases the thumb bitmap and frees the object.
-///
-/// # Safety
-/// `slider` came from `ee_ui_slider_new` (or is NULL) and is not used again.
-void ee_ui_slider_free(EeUiSlider *slider);
-
 /// One of UISlider's methods ([`EeUiSliderCall`]).
 ///
 /// # Safety

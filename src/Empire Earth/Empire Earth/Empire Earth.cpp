@@ -297,12 +297,8 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
     case O::EntryNewMultiPlayerEvent: return P64(EECreateScreenEvent(EE_SCREENS_MAIN_MULTI_PLAYER));
     case O::EntryProcessOnMainMenu: ((UIEvent*)p)->ProcessEvent(gUIManager->GetFormByID(kFormMainMenu), NULL);
         break;
-    case O::EntryDereferenceEvent: ((UIEvent*)p)->Dereference();
-        break;
     case O::EntryNewJoinOrHost: return P64(static_cast<EEAction*>(new EEAJoinOrHostAGame((long)a[0], UWideString((const char*)a[1]), UWideString((const char*)a[2]))));
     case O::EntryPostAction: gUserInterface->PostAction((EEAction*)p);
-        break;
-    case O::EntryDereferenceAction: ((EEAction*)p)->Dereference();
         break;
     case O::EntryOpenSavedGame: return EEOpenSaveGameFile(UString((const char*)a[0]), "Saved Games\\", *(FSFileSpec**)a[1]);
     case O::EntryOptionsWriteLock: gWorld.mLobbyOptions.mLock->WriteLock();
@@ -1371,8 +1367,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::UStrFromW: USTR = (const char*)*(UWideString*)a[0];
         break;
     case O::FontCreate: return P64(UIFontTable::FindOrCreateFont(USTR, (unsigned long)a[0], 2, (unsigned long)a[1]));
-    case O::FontDereference: ((GEFont*)p)->Dereference();
-        break;
     case O::PersistChecksum: FSPersistentList::RegisterPersistent(new EEPChecksum(true));
         break;
     case O::PersistRegister: FSPersistentList::RegisterPersistent((void*)p);   // a prototype Rust allocated (gamecpp persistent.rs)
@@ -1401,10 +1395,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::FileSpecCreateDirectory: SPEC->CreateDirectory();
         break;
     case O::DataArchivePresent: return PlatPathGetAttributes(gStartupVolume + gStartupDirectory + "data\\data" + gU530B88) != PLAT_ATTR_INVALID;
-    case O::DataPathDereference: gDataPath->Dereference();
-        break;
-    case O::CivPathDereference: gCivilizationDataPath->Dereference();
-        break;
     case O::SetDataPath: gDataPath = (FSPath*)p;
         break;
     case O::SetCivPath: gCivilizationDataPath = (FSPath*)p;
@@ -1543,12 +1533,9 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::NodePoolDumpStats: UList<EEComplexUnit*>::sNodePool.DumpStats(false);
         break;
     // the game objects
-    case O::NewMouse: gMouse = new EEMouse;
         break;
     case O::MouseLoad: return gMouse->Load(gRasterizer->GetScreen(SCREEN_ID));
     case O::MouseRelease: gMouse->Release();
-        break;
-    case O::DeleteMouse: delete std::exchange(gMouse, nullptr);
         break;
     case O::MouseSetWindowBounds: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false), (float)ee_ge_win_size(gGameWindow->mRust, true)));
         break;

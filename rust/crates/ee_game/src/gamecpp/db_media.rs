@@ -273,9 +273,10 @@ fn use_count(usage: *const EeDataMediaUse) -> c_ulong {
 
 // ---- the textures, bitmaps and surfaces (their C++ objects' Rust parts)
 
-/// `texture->Dereference()` (the last reference deletes the C++ texture).
+/// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
 fn tex_dereference(texture: P) {
-    h(O::FxSurfaceDereference, texture, &[]);
+    // SAFETY: a live texture of the manager
+    unsafe { ee_render::ge::texobj_tex::ee_ge_tex_dereference(ee_render::ge::cppobj::counted(texture as usize)) };
 }
 
 /// A texture's Rust object.

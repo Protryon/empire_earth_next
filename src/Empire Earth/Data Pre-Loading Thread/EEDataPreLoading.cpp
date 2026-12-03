@@ -217,7 +217,7 @@ static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && sizeof(G
 // Unit flags: the exe's module set.
 // Creates an unloaded song from its record (name + ".sgt", reverb, epochs; the space epoch copies nano's flag: the
 // record and its copy are ee_data tables.rs')
-EEMusicObject::EEMusicObject(const unsigned char* inRecord) : EEMedia(EE_MEDIA_KIND_MUSIC), EeDataMediaUse()
+EEMusicObject::EEMusicObject(const unsigned char* inRecord) : UReferenceCounter(URefKind<EEMusicObject>(EeRefKind::MusicObject)), EEMedia(EE_MEDIA_KIND_MUSIC), EeDataMediaUse()
 {
     UString theName;
     EEDbCopyName(theName, ee_data_music_from_record(inRecord, this));
@@ -254,12 +254,6 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
     typedef EePreloadMediaCpp O;
     switch (inOp) {
     case O::GraphicDelete: delete static_cast<EEGraphicObject*>((EEMedia*)p);
-        break;
-    case O::EffectDereference: GFX(p)->Dereference();
-        break;
-    case O::SongReference: ((EEMusicObject*)p)->Reference();
-        break;
-    case O::SongDereference: ((EEMusicObject*)p)->Dereference();
         break;
     // the tables' loads and the media uses
     case O::GraphicNew: return (int64_t)(intptr_t)static_cast<EEMedia*>(new EEGraphicObject);

@@ -52,7 +52,6 @@ pub extern "C" fn ee_screens_sea_paint_new(kind: u32, a: i32, b: i32) -> *mut Ee
 
 /// # Safety
 /// `paint` comes from `ee_screens_sea_paint_new` (or is NULL) and is not used after.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sea_paint_free(paint: *mut EeScreensSeaPaint) {
     if !paint.is_null() {
         drop(unsafe { Box::from_raw(paint) });
@@ -63,7 +62,6 @@ pub unsafe extern "C" fn ee_screens_sea_paint_free(paint: *mut EeScreensSeaPaint
 ///
 /// # Safety
 /// `paint` comes from `ee_screens_sea_paint_new`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sea_paint_set_area(
     paint: *mut EeScreensSeaPaint,
     left: i32,
@@ -78,7 +76,6 @@ pub unsafe extern "C" fn ee_screens_sea_paint_set_area(
 ///
 /// # Safety
 /// `paint` comes from `ee_screens_sea_paint_new`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sea_paint_run(paint: *mut EeScreensSeaPaint) {
     unsafe { with_record(paint, |record| record.run(&mut Host)) }
 }
@@ -105,20 +102,17 @@ impl SeuHost for Selection {
 }
 
 /// `EESEAMouseClick::Virtual4`: the click's message (an `EEMessage*`, not NULL) applied and released.
-#[no_mangle]
 pub extern "C" fn ee_screens_seu_click(message: *mut c_void) {
     apply_click(&mut Selection, message as usize);
 }
 
 /// `EESEAMouseClick::Execute`: the click at the mouse made into the action's message and the action (`action`, an
 /// `EEAction*`: the `EEAMouseClick`) posted; nothing while rotating.
-#[no_mangle]
 pub extern "C" fn ee_screens_seu_click_execute(action: *mut c_void, rotating: u8) {
     click_execute(&mut Selection, action as usize, rotating != 0);
 }
 
 /// `EESEALasso::Virtual4`: the lasso's message (an `EEMSelectUnits*`) applied over its rectangle and released.
-#[no_mangle]
 pub extern "C" fn ee_screens_seu_lasso_message(message: *mut c_void) {
     if message.is_null() {
         return;
@@ -129,7 +123,6 @@ pub extern "C" fn ee_screens_seu_lasso_message(message: *mut c_void) {
 
 /// `EESEALasso::SelectInRectangle`: the selected units in the rectangle (a `GERectangle*`) deselected, the action
 /// (`action`, an `EEAction*`) posted.
-#[no_mangle]
 pub extern "C" fn ee_screens_seu_lasso_in_rectangle(action: *mut c_void, rectangle: *const c_void) {
     lasso_in_rectangle(&mut Selection, action as usize, rectangle as usize);
 }

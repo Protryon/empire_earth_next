@@ -45861,7 +45861,7 @@ brief's -1,500.
 | EEDataPreLoading.cpp | 441 -> 281 | the media tables, the sounds, the songs, the music and effect loads Rust; EEGraphicObject and the UReferenceCounter classes left |
 | Empire Earth.cpp | 60 cases | answered in Rust (sim_calls.rs); one-line forwarders deleted |
 | the EEMedia family | no vtable already (a kind tag) | EESoundObject Rust-made; EEMusicObject and EEGraphicEffect wait for UReferenceCounter's slot |
-| NewTimerExpiredEvent, the four EEAction `new`s | parked | UIEvent and EEARust still derive from UReferenceCounter's vtable: LLE/UI round 12 has not landed |
+| NewTimerExpiredEvent, the four EEAction `new`s | parked | LLE/UI round 12 (UReferenceCounter by kind) reached origin/rust only at the round's last merge: still C++ `new`s of kind-counted classes; next round's first item |
 
 What the round learned:
 - **A class whose members are all records, pointers and a URandom is a Rust allocation with a C++ view.** EEPhysics
@@ -45919,3 +45919,13 @@ The lane's set (on ded8eca91, origin/rust 2f4838e3d merged):
 | gates.sh | GATES PASS: tour, ai-game time-cap PT 11802 units [5, 33, 33] alive [2, 3] classic_lua x2, lan-game |
 | gates.sh --legacy | not run: LLE/UI 12's UICheckBox fix is not on origin/rust |
 
+
+## LLE/UI round 12: UReferenceCounter without a vtable, the counted objects' Reference/Dereference in Rust, EEScreens.cpp under 500, the legacy bridge by kind (branch rust-lleui12, forks rust-lleui12-s, -d, -u, -g, 2026-12-02)
+
+- A family whose only virtual is the root's destructor keeps its layout when the vtable word becomes a kind word: `UReferenceCounter::mRefKind` sits where the vptr was, so no record offset, head or `static_assert` moved (UReferenceCounterHead and cppobj.rs CppCounted renamed the field only). The last Dereference matches the kind in Rust (ee_base util refcount.rs `ee_ref_delete`).
+- Registering each kind's deletion in its constructors (`URefKind<T>(kind)`: one atomic store per object) makes the deleters exist exactly when an object of the kind can: no start-up order, and the test drivers that make GE objects need nothing new. A kind never constructed has no deleter, and its delete panics with the kind's number.
+- A member called `mKind` in the base collides with the subclasses' own `mKind` (EEARust's record, EEUnitClass's): name the base's word `mRefKind`.
+- `GETexture::Dereference` and `GEModel::Dereference` hide the base's (the manager-aware release through their Rust object): a Rust caller replacing `->Dereference()` must follow the C++ static type, `ee_ge_tex_dereference(mRust)` for a texture, the base release for `->UReferenceCounter::Dereference()`.
+- The GE hosts' Dereference ops stay C++ cases: ee_render's golden replays record every host op, so answering them in Rust would change the goldens for no line gain.
+- The debugger harness compared controls' and events' vtables with map symbols (`??_7UICheckBox@@6B@`, `?ProcessEvent@EEScreenEvent@@...`): when a family loses its vtable, `gates.sh --legacy` breaks while every other gate passes. The bridge now asks the game (`EETestUIControlIs(control, "UICheckBox")`, ee_ui direct.rs) and reads an event's kind word (EeUiEventKind; a screen event's code is mEventArgs[0], 0x18). Run `gates.sh --legacy` and the harness self test after taking a vtable.
+- Two sim_editor runs at once (a `timeout`ed one left running) make the second exit -1: kill the first before reading a failure.

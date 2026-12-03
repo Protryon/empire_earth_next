@@ -162,7 +162,6 @@ pub(crate) fn pass_to_keyboard<C: Cpp + ?Sized>(
 /// # Safety
 /// `file` (an `FSFileSpec*`) and `manager` are the C++ caller's live objects.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_form_create(file: *mut core::ffi::c_void, manager: *mut core::ffi::c_void) -> c_long {
     create_forms(&mut crate::lle_cpp::Ffi, file as usize, manager as usize)
 }

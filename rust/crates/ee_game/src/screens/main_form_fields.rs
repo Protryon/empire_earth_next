@@ -234,7 +234,6 @@ pub(crate) fn button_record(button: *mut c_void) -> Option<*mut EeScreensStatusB
 static OFFSET: AtomicUsize = AtomicUsize::new(usize::MAX);
 
 /// `EEUIFMainGame`'s constructor: the form `form` and its record `fields` (the record's offset is the class's).
-#[no_mangle]
 pub extern "C" fn ee_screens_main_form_fields(form: *mut c_void, fields: *mut EeScreensMainFormFields) {
     OFFSET.store(fields as usize - form as usize, Ordering::Relaxed);
 }

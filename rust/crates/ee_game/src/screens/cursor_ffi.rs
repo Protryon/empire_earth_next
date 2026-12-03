@@ -10,7 +10,6 @@ mod sys {
     use core::ffi::c_void;
 
     extern "C" {
-        pub fn ee_screenscpp_cur_local_player() -> *mut c_void;
         pub fn ee_screenscpp_cur_group_first(group: *mut c_void) -> *mut c_void;
     }
 }
@@ -43,7 +42,7 @@ pub extern "C" fn ee_screens_cursor_kind(ctx: *mut c_void) -> i32 {
 pub unsafe extern "C" fn ee_screens_update_cursor_kind(form: *mut c_void) {
     // SAFETY: the contract
     unsafe {
-        let player = sys::ee_screenscpp_cur_local_player();
+        let player = crate::screens::es_direct::current_player() as *mut c_void;
         // `player->mSelectedGroup`
         let group = (*ee_sim::world::player_fields::objects_of(player as u64)).mSelectedGroup as *mut c_void;
         let mut read = crate::screens::hud_direct::EeScreensCursorRead::new(

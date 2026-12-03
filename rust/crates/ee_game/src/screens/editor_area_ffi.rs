@@ -30,6 +30,10 @@ impl SeplHost for Host {
                 f[0] = x;
                 f[1] = y;
                 0
+            } else if op == crate::screens::editor_area::EE_SCREENS_SEAR_OP_PAINT_RELEASE {
+                // the paint action's release (UReferenceCounter's: Rust's)
+                crate::screens::obj_direct::ref_release(p[0] as usize);
+                0
             } else if op >= 600 {
                 if let Some(r) = crate::screens::editor_trigx_ffi::sear(op, p.map(|x| x as usize), i, f) {
                     return r;
@@ -52,7 +56,6 @@ pub struct EeScreensSeArea(AreaScreen);
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sear_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeArea {
     let mut next = unsafe { *index };
     let s = AreaScreen::new(&mut Host, form as usize, &mut next);
@@ -64,7 +67,6 @@ pub unsafe extern "C" fn ee_screens_sear_new(form: *mut c_void, index: *mut u32)
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sear_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sear_free(screen: *mut EeScreensSeArea) {
     if screen.is_null() {
         return;
@@ -77,7 +79,6 @@ pub unsafe extern "C" fn ee_screens_sear_free(screen: *mut EeScreensSeArea) {
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sear_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sear_call(screen: *const EeScreensSeArea, what: u32, sel: i32, a: i32) {
     if !screen.is_null() {
         unsafe { &(*screen).0 }.call(&mut Host, what, sel, a);
@@ -88,7 +89,6 @@ pub unsafe extern "C" fn ee_screens_sear_call(screen: *const EeScreensSeArea, wh
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sear_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sear_mouse_move(screen: *const EeScreensSeArea, x: f32, y: f32) {
     if !screen.is_null() {
         unsafe { &(*screen).0 }.mouse_move(&mut Host, x, y);
