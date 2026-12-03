@@ -45928,3 +45928,34 @@ about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping Y
   scenario_check and the fork's checks all passed; only the scenario capture (campaign scenarios with triggers)
   showed it. Run the scenario capture on any scenario manager host change; a capture diff bisects by seed 2 alone on
   each merge (about 20 minutes a step), and `capdiff.py`-style first-differing-record dumps name the effect.
+
+## Scenario/RTS round 6: the editor's makers, texts and files in Rust; the three sorted editor lists have tied keys and stay in C++ (branch rust-scen6, forks rust-scen6-a, -b, 2026-12-03)
+
+docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would have:
+
+- **The three `std::sort`ed editor lists tie, so none could be ported as is.** The brief allowed a plain port only
+  if every key was distinct. Checked on the data (dbobjects, dbtechtree, the terrain table and every
+  Language*.rc): `sSeobTypes` (unit type names) has 11 tied names in English ("Stone Mine" x7, "Gold Mine" x6,
+  "Gate" x7, "Carbon Deposit" x12); `sSeetTechs` (tech names) ties too, by a rougher check; `sSetnxTerrains`
+  (terrain names without case) has no tie in English but ties in German, Italian and Polish. MSVC's `std::sort`
+  is an introsort above 32 elements, so tied entries come out in the partition's order, which a stable Rust sort
+  does not give. They stay in C++ until a re-baseline window or a port of MSVC's algorithm with a golden over the
+  real lists. **Check every language's strings, not only English, before calling a name sort tie-free.**
+- **A Rust answer is not asked while a caller still names the C++ host** (round 5's RUN_OBJECT lesson again):
+  `editor_direct::semp` declared `ee_screenscpp_sempx` itself and called it, so fork B's new sempx answers in
+  Rust were skipped and the C++ host, which no longer had the cases, returned nothing; sim_editor crashed at once.
+  `semp` now calls `tabsx::sempx` (Rust first, then C++). When moving cases out of a C++ host, grep the Rust for
+  every `link_name`/declaration of that host, not only its router.
+- **Two forks, one new export.** Both forks needed `new EEARust(kind)` from Rust and each added
+  `ee_screenscpp_ga_new`, in different C++ files; the texts merged cleanly and only the link would have reported
+  the duplicate. Fork briefs should name any shared C++ export up front, or have the lead add it first.
+- **A method used only by non-test code fails the gate's clippy, not the build.** `Rast::is_screen_activated`
+  (fork B) is called from `cfg(not(test))` code; `build.py` and sim_editor passed, `rust_build.py gate` failed on
+  dead code in the lib test build. The file's convention is `#[cfg_attr(test, allow(dead_code))]`. A fork that
+  stops before its gate leaves this for the merge: run the gate after every fork merge.
+- **Another lane rewriting a case you deleted conflicts, and the right side is yours only if your Rust already
+  does the new thing.** Units 21 changed the seunx gate cases to `ee_units_ucb_gate`; fork A had moved those cases
+  to Rust calling the same export with the same packing (the tile as two 32-bit halves, the direction's `long*`
+  in `a`). Compare the argument packing before keeping the deletion.
+- **Stale watchers pile up.** 48 `tail -f` processes and one `until grep` loop from rounds 1 to 5 were still
+  alive on this worktree's logs at the start of the close. Wait with a bounded `until` loop rather than `tail -f`.
