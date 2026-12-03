@@ -52,7 +52,6 @@
 #include "ee/EEMessage.h"
 #include "ee/EEARust.h"
 #include "ee/EESaveGameFiles.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEUISCIFormManager.h"
 #include "ee/EEUIFMainGame.h"
@@ -174,9 +173,9 @@ extern "C" void* ee_screenscpp_event_new(uint32_t inCode) { return EECreateScree
 // ---- the hot keys' (hot_keys.rs): inForm is the main game form
 
 extern "C" bool ee_screenscpp_hk_location_at()
-{ return gWorld.mMap->GetLocationAt(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter()), EEScratch<GE3DPoint>(kScratchHotKeyTarget), true) != NULL; }
+{ return ee_gamecpp_mx_location_at(gWorld.mMap, GERust(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter())), GERust(EEScratch<GE3DPoint>(kScratchHotKeyTarget)), true) != NULL; }
 extern "C" void ee_screenscpp_hk_tile_at(long* inX, long* inY)
-{ gWorld.mMap->GetTileAt(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter()), *inX, *inY); }
+{ ee_gamecpp_map_tile_at(gWorld.mMap, GERust(GE2DPoint(gU4E8F08.GetXCenter(), gU4E8F08.GetYCenter())), inX, inY); }
 
 // ---- the civilization choice form's (civ_choice.rs): the form 35 by the manager, or the event's form
 
@@ -451,10 +450,10 @@ extern "C" int64_t ee_screenscpp_sci_open_file(uintptr_t inM, EeScreensShimText 
 extern "C" int64_t ee_screenscpp_sci_open_sound(uintptr_t inM, EeScreensShimText inName)
 { return (int64_t)EEOpenSaveGameFile(EEShimString(inName), "Sounds\\", reinterpret_cast<FSFileSpec*&>(SCI(inM)->mSound)); }
 extern "C" bool ee_screenscpp_sci_has_instructions(uintptr_t inM)
-{ return SCI(inM)->mMediaStrings.GetSection(3).GetLength() > 0; }
-extern "C" bool ee_screenscpp_sci_has_hints(uintptr_t inM) { return SCI(inM)->mMediaStrings.GetSection(0).GetLength() > 0; }
+{ return SCI(inM)->mMediaStrings.mInstructions.GetLength() > 0; }
+extern "C" bool ee_screenscpp_sci_has_hints(uintptr_t inM) { return SCI(inM)->mMediaStrings.mHints.GetLength() > 0; }
 extern "C" bool ee_screenscpp_sci_has_history(uintptr_t inM)
-{ return SCI(inM)->mMediaStrings.GetSection(2).GetLength() > 0; }
+{ return SCI(inM)->mMediaStrings.mHistory.GetLength() > 0; }
 #undef SCI
 
 // ==== EEUIEWonNetArenaGameEvents.cpp ================================================================================

@@ -3,14 +3,14 @@
 // creates it on first use (EESMMediaStrings at +0x04; the inline ctor calls Clear 0x1e71cc). Its members are defined
 // at the top of EEUIEScenarioIntroEvents.cpp (0x1e71cc..0x1e76c1; the ??_G 0x1e83cb closes that unit). The four
 // files are FSFileSpec* (gDataPath->FindFile's out type; Get* copy them through FSFileSpec::operator=). Member names
-// are provisional. Requires lle/UIFormManager.h, ee/EESMMediaStrings.h.
+// are provisional. Requires lle/UIFormManager.h.
 #ifndef EE_EEUISCIFORMMANAGER_H
 #define EE_EEUISCIFORMMANAGER_H
 #include "rust/game/records.h"
 #include "rust/game/screens.h"
 
 #include "lle/UIFormManager.h"
-#include "ee/EESMMediaStrings.h"
+#include "rust/sim/records.h"   // EESMMediaStrings
 
 class EEUISCIFormManager : public UIFormManager, public EeScreensSciFormFields {
 public:
@@ -21,7 +21,7 @@ public:
     static EEUISCIFormManager* Get() { return reinterpret_cast<EEUISCIFormManager*>(ee_screens_sci_get()); }
     // Returns the scenario's briefing text
     UWideString GetBriefing() { return this->mMediaStrings.mInstructions; }              // 0x1e72cf (mMediaStrings.mInstructions)
-    // the map's and the sound's file names (sci_calls.rs' shims: the strings are private to the friends)
+    // the map's and the sound's file names (sci_calls.rs' shims)
     const UWideString& MapFileName() const { return this->mMediaStrings.mMapFile; }
     const UWideString& SoundFileName() const { return this->mMediaStrings.mSoundFile; }
     // Returns the scenario's history text

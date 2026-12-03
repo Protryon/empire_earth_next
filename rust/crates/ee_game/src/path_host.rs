@@ -48,7 +48,15 @@ pub unsafe extern "C" fn ee_game_path_host(_context: *mut c_void, op: i32, io: *
         EE_PATH_CLOSEST_TILE => {
             // ClampTile's (pm_apply.rs): map h1's tile closest to the GE3DPoint at i2, as longs at the start of i0, i1
             let (point, x, y) = (io.i[2..].as_ptr() as i64, ptr(&mut io.i[0]), ptr(&mut io.i[1]));
-            h(O::MpClosestTileToPoint, io.h[1] as P, &[point, x, y]);
+            // SAFETY: the map's mesh, the caller's point and coordinates
+            unsafe {
+                ee_render::ge::tmobj::ee_ge_tm_closest_tile_point(
+                    crate::gamecpp::rast::mesh_of(io.h[1] as P),
+                    point as *const _,
+                    x as *mut _,
+                    y as *mut _,
+                )
+            };
             0
         }
         EE_PATH_UNIT_STRANDED => {

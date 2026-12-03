@@ -108,7 +108,8 @@ extern "C" fn regions() -> *mut EeGfxEffectRegions {
     if map == 0 {
         return std::ptr::null_mut();
     }
-    hp(O::FwMapEffectRegions, map, &[]) as *mut EeGfxEffectRegions
+    // SAFETY: the live map's record
+    unsafe { (*crate::rts::map::objects_of(map)).mEffectRegions as *mut EeGfxEffectRegions }
 }
 extern "C" fn in_view(point: *const Ge3DPoint, radius: f32) -> bool {
     let viewport = hp(O::FwViewport, 0, &[]) as *const GeViewport;
@@ -147,7 +148,7 @@ extern "C" fn height(point: *const Ge3DPoint) -> f32 {
     super::rast::mesh_z(super::rast::world_mesh(), at.x, at.y)
 }
 extern "C" fn mesh() -> *const EeGeTerrainMesh {
-    hp(O::MpMeshRust, super::map::world_map(), &[]) as *const EeGeTerrainMesh
+    super::rast::world_mesh()
 }
 extern "C" fn unit_graphic(_: *mut c_void, u: u64) -> u64 {
     crate::gamecpp::gameops_direct::un_get_model(u as P, &[], &[]) as u64

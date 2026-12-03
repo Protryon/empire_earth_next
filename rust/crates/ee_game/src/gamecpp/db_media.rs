@@ -570,11 +570,13 @@ fn attach(t: P, set: P) {
 }
 
 /// EETerrainTable::Load(GETerrainMesh&) (`load`) and Unload(GETerrainMesh&): the first reference loads the textures
-/// and attaches them to the mesh's texture set; the last detaches and releases them. `mesh` is the mesh's Rust object.
+/// and attaches them to the mesh's texture set; the last detaches and releases them. `mesh` is the map's
+/// `GETerrainMesh*` (no vtable: its one member is the pointer to its Rust object).
 #[no_mangle]
-pub extern "C" fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *const c_void, load: bool) {
+pub extern "C" fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, mesh: *mut c_void, load: bool) {
     let t = terrain as P;
-    let mesh = mesh as *const EeGeTerrainMesh;
+    // SAFETY: the caller's live GETerrainMesh
+    let mesh = unsafe { *(mesh as *const *const EeGeTerrainMesh) };
     let lock = media_lock();
     let usage = &mut terrain_obj(t).usage as *mut EeDataMediaUse;
     // SAFETY: the live mesh

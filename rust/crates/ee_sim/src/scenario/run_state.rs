@@ -6,7 +6,13 @@
 // the record keeps the C++ member names
 #![allow(non_snake_case)]
 
+use std::ffi::c_void;
+
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
+
+use crate::tech::calamity_record::EeCxxCalamityClass;
+use crate::units::group_obj::EeUnitsGroup;
+use crate::world::unit_fields::{EeCxxRtsTile, EeCxxTileUnitNode};
 
 use crate::scenario::effect::EE_SCENARIO_WORLD_CAMERA_POINT;
 use crate::scenario::world_compose::*;
@@ -14,7 +20,7 @@ use crate::scenario::world_route::{ee_scenario_bits_f32 as float, ee_scenario_f3
 
 /// The run's values (`EESMEffectRun`'s second base): the calamity's point, the camera move's end and start, the task
 /// placement's point, the unit's transformation and the terrain's roll and pitch, the facing's transformation and
-/// point, the ground's transformation, Create Units' location and transformation.
+/// point, the ground's transformation, Create Units' location and transformation; the group, found units and held unit.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScenarioRunState {
@@ -30,6 +36,17 @@ pub struct EeScenarioRunState {
     pub mGround: GeTransformation,
     pub mCreateLocation: Ge2DPoint,
     pub mCreateTransform: GeTransformation,
+    /// the run's active group (an `EEActiveGroup*`: the record is its head), the citizen and the naval citizen its
+    /// search found (`EEComplexUnit*`s), the unit a kill holds (an `EEUnit*`); scenario/RTS round 5: their
+    /// statements are host_native.rs's
+    pub mGroup: *mut EeUnitsGroup,
+    pub mFound: [*mut c_void; 2],
+    pub mHeld: *mut c_void,
+    /// the calamity's class (`EECalamityClass*`), the tile and the tile's unit node its walk is at (scenario/RTS round
+    /// 5, fork G: were EESMEffectRun's own members; their statements are host_native.rs's)
+    pub mCalamity: *mut EeCxxCalamityClass,
+    pub mMapTile: *mut EeCxxRtsTile,
+    pub mNode: *mut EeCxxTileUnitNode,
 }
 
 impl Default for EeScenarioRunState {
@@ -50,6 +67,12 @@ impl Default for EeScenarioRunState {
             mGround: i,
             mCreateLocation: Ge2DPoint::default(),
             mCreateTransform: i,
+            mGroup: std::ptr::null_mut(),
+            mFound: [std::ptr::null_mut(); 2],
+            mHeld: std::ptr::null_mut(),
+            mCalamity: std::ptr::null_mut(),
+            mMapTile: std::ptr::null_mut(),
+            mNode: std::ptr::null_mut(),
         }
     }
 }
