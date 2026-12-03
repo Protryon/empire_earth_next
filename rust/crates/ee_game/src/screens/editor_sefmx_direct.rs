@@ -1000,9 +1000,46 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             use crate::screens::shells_paint::EE_SCREENS_SKOP_PAINT_SET_CENTERED;
             shell_op(p[1], EE_SCREENS_SKOP_PAINT_SET_CENTERED, (i[0] != 0) as i64);
         }
+        // ---- the terrain types and terrains (ee_data's tables)
+        EE_SCREENS_SETN_OP_TYPE_TABLE | EE_SCREENS_SETNX_TT_GET => slot(terrain_type(i[0]) as usize),
+        EE_SCREENS_SETNX_TT_COUNT => {
+            return Some(ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::TerrainTypes) as i32)
+        }
+        EE_SCREENS_SETNX_TT_IN_EDITOR => {
+            let t = terrain_type(i[0]);
+            // SAFETY: a loaded terrain type's record
+            return Some((!t.is_null() && unsafe { (*t).mIsInEditor }) as i32);
+        }
+        EE_SCREENS_SETNX_T_COUNT => return Some(ee_data::db_tables::terrains().len() as i32),
+        EE_SCREENS_SETNX_T_IN_EDITOR => {
+            let t = terrain(i[0]);
+            // SAFETY: a loaded terrain's record
+            return Some((!t.is_null() && unsafe { (*t).mIsInEditor }) as i32);
+        }
+        EE_SCREENS_SETNX_TYPE_FIRST_COLOR | EE_SCREENS_SETNX_TYPE_LAST_COLOR => {
+            // SAFETY: p1 the composer's array of the in-editor types' records, entry i0
+            let t = unsafe { &**(p[1] as *const *const ee_data::tables::EeDataTerrainTypeFields).add(i[0] as usize) };
+            return Some(if op == EE_SCREENS_SETNX_TYPE_FIRST_COLOR { t.mFirstColor } else { t.mLastColor } as i32);
+        }
+        // ---- the bitmaps and textures
+        EE_SCREENS_SETNX_NEW_BITMAP => slot(Ffi.bitmap_new()),
+        EE_SCREENS_SETNX_BITMAP_RELEASE => Ffi.bitmap_dereference(p[1]),
+        EE_SCREENS_SETNX_TEXTURE_WIDTH => return Some(crate::screens::obj_direct::texture_size(p[1], false) as i32),
+        EE_SCREENS_SETNX_TEXTURE_HEIGHT => return Some(crate::screens::obj_direct::texture_size(p[1], true) as i32),
         _ => return None,
     }
     Some(0)
+}
+
+/// `EETerrainTypeTable::Get(index)`: the terrain type `index`, NULL past the list.
+fn terrain_type(index: i32) -> *const ee_data::tables::EeDataTerrainTypeFields {
+    use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList};
+    let k = index as c_ulong as usize;
+    if k < ee_data_list_count(EeDataList::TerrainTypes) {
+        ee_data_list_get(EeDataList::TerrainTypes, k) as *const ee_data::tables::EeDataTerrainTypeFields
+    } else {
+        core::ptr::null()
+    }
 }
 
 /// The map tab's statements answered in Rust (were `ee_screenscpp_sempx` cases: p0 the control, p1 the form; a made
