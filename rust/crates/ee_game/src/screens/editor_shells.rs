@@ -177,7 +177,8 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             if let Some(r) = set(op, p, i, f).or_else(|| make(op, p, i, f).map(|c| out(i, c))) {
                 return Some(r);
             }
-            return crate::screens::editor_sefmx_direct::sepx(op, p, i);
+            return crate::screens::editor_sefmx_direct::sepx(op, p, i)
+                .or_else(|| crate::screens::editor_seunx_direct::sepx(op, p, i, f));
         }
     }
     Some(0)

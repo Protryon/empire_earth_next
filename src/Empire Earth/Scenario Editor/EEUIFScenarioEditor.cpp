@@ -343,12 +343,6 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
 // EESEUIBDiplomacy and the player-count action: 0x573218..0x57acf6. The player tab, its player rows and its game
 // options page are whole in Rust (ee_screens editor_players.rs; the class EESEPlayerScreen is gone: its group,
 // editor_groups_ffi.rs, holds the object), and this unit is its host (ee_screenscpp_sepl). Unit flags: the exe module set.
-// the diplomacy buttons' shared bitmaps (once EESEUIBDiplomacy's statics 0x531fc0/0x531fc8/0x531fd0): normal,
-// focused, pressed, each for allies (0) and enemies (1)
-static GEBitmap* sSeplDiplomacy[3][2];
-
-extern FSPath* gCivilizationDataPath;
-UString gSECivilizationExtension(".civ");   // (once EESESCComboBox.cpp's unit global)
 
 // The player tab whole in Rust (ee_screens editor_players.rs): EESEPlayerScreen's constructor (0x573313), CreatePlayerControls (0x5737f9), CreateTechControls (0x57509c), the
 // destructor (0x5733bf), SetPlayerCount (0x573653), Leave (0x5737ac), GetPlayerCount (0x575a1f), Refresh
@@ -375,11 +369,6 @@ namespace {
 // a text's colour by the record's flags: yellow, white, red (transparent), or none (editor_seunx.rs sepl_color)
 void SeplColor(GEText* inText, uint32_t inFlags) { ee_screens_sepl_color(inText->GetRust(), inFlags); }
 
-// the civilization combo's fill, pick and apply (EESEPlayerRow::Load 0x579fee, ApplySettings 0x57a53e) and the epochs'
-// combo: ee_game screens editor_seplx.rs over the statements below (EE_SCREENS_SEPX_CIV_* ...; the maker's text and
-// lines are editor_shells.rs')
-std::set<UString> sSepxFiles;          // EE_SCREENS_SEPX_FILES_LIST's custom civilization files
-
 }   // namespace
 
 // The ops (editor_players.rs; p: three handles, i: four integers, f: four floats). The plain world reads (the
@@ -404,37 +393,20 @@ extern "C" int32_t ee_screenscpp_sepl(uint32_t inOp, void* const* p, int32_t* i,
 }
 
 static EEPlayer* SepxPlayer(int32_t* i) { return gWorld.mPlayers[i[0]]; }
-static EEPlayer* SepxAI(int32_t* i) { return reinterpret_cast<EEPlayer*>(gWorld.mPlayers[i[0]]->mComputerPlayer); }
-static UIButton* SepxButton(void* const* p) { return static_cast<UIButton*>(p[0]); }
-static GETexture* SepxTexture(void* const* p) { return static_cast<EEUIFScenarioEditor*>(p[0])->GetButtonTexture(); }
-static unsigned long SepxScreen(void* const* p) { return static_cast<EEUIFScenarioEditor*>(p[0])->GetManager()->GetScreen(); }
-static GEBitmap*& SepxBitmap(int32_t* i) { return sSeplDiplomacy[i[0]][i[1]]; }
-static const UString& SepxFile(int32_t* i) { return *std::next(sSepxFiles.begin(), i[0]); }
 
 // a text into the caller's buffer (p1, i3 bytes): its whole length
 static int32_t SepxWrite(const UWideString& inText, void* const* p, int32_t* i) { return EESEWrite(p[1], i[3], inText); }
 
-// the maker's statements' arguments (editor_sepl.rs make): the record p0, the form p1, the made control p2, the
-// rectangle f (left, top, right, bottom)
-static const EeScreensSeplCtl& C(void* const* p) { return *static_cast<const EeScreensSeplCtl*>(p[0]); }
-static UIForm* F(void* const* p) { return static_cast<UIForm*>(p[1]); }
+// the maker's statements' made control p2 (editor_sepl.rs make)
 static UIControl* H(void* const* p) { return static_cast<UIControl*>(p[2]); }
-static GERectangle SepxRect(const float* f) { return GERectangle(f[0], f[1], f[2], f[3]); }
 
 // the shared maker's single statements (editor_sepl.rs EE_SCREENS_SEPX_*: the Rust composes the host's sequences)
 extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i, float* f)
 {
     UIControl* c = static_cast<UIControl*>(p[0]);
     switch (inOp) {
-    case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_POPULATION: ee_gamecpp_world_set_count(&gWorld, true, i[0]);
-        return 0;
-    case EE_SCREENS_SEPX_SET_CITIZENS: ee_cp_pl_set_citizen_percentage((uint64_t)(uintptr_t)static_cast<EEPlayer*>(SepxAI(i)), (float)i[3] * kHeightEpsilon);
-        return 0;
-    case EE_SCREENS_SEPX_AI_SET + 0: ee_cp_pl_set_active((uint64_t)(uintptr_t)static_cast<EEPlayer*>(SepxAI(i)), i[3] != 0);
-        return 0;
     case EE_SCREENS_SEPX_EVENT_SLIDER: return EESEOut(i, static_cast<UIEvent*>(UISliderChangeNew(p[1], 1.0f, 0)));
     case EE_SCREENS_SEPX_EVENT_UNIT_LIMIT: return EESEOut(i, static_cast<UIEvent*>(EESEENewUnitLimit(static_cast<UITextLabel*>(p[1]), 1.0f, 0)));
-    case EE_SCREENS_SEPX_COUNT_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_PLAYER_COUNT, NULL, i[0])));
     case EE_SCREENS_SEPX_UNIT_LIMIT_MIN: return (int32_t)EERuleLong(EEGetRules().mGameOptions.mUnitLimitMinimum);
     case EE_SCREENS_SEPX_UNIT_LIMIT_MAX: return (int32_t)EERuleLong(EEGetRules().mGameOptions.mUnitLimitMaximum);
     case EE_SCREENS_SEPX_UNIT_LIMIT_DEFAULT: return (int32_t)EERuleLong(EEGetRules().mGameOptions.mUnitLimitDefault);
@@ -449,8 +421,6 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
         gUIManager->GetScenarioEditorForm()->GetLoadThread()->Post407(reinterpret_cast<void*>((uintptr_t)i[0]), reinterpret_cast<void*>((intptr_t)gWorld.GetPlayer(i[0])->GetTechTree()->mStartEpoch));
         return 0;
     case EE_SCREENS_SEPX_TT_LAND_BUILDING: return gUnitClassTable[i[0]]->IsLandBuilding();
-    case EE_SCREENS_SEPX_MAKE_DIPLOMACY:
-        return EESEOut(i, static_cast<UIControl*>(new EEUIShellButton(EE_SCREENS_SK_DIPLOMACY, {}, C(p).id, sSeplDiplomacy[0][1], sSeplDiplomacy[1][1], sSeplDiplomacy[2][1], SepxRect(f), F(p), C(p).index, 0)));
     case EE_SCREENS_SEPX_COLOR_LIST: SeplColor(static_cast<UILBString*>(H(p))->GetGEText(), (uint32_t)i[0]);
         return 0;
     case EE_SCREENS_SEPX_COMBO_SELECT_BLUE: static_cast<UIComboBox*>(H(p))->SetListBoxSelectedBgColor(GEColor(0.0f, 0.0f, 1.0f));
@@ -459,38 +429,7 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
         return 0;
     case EE_SCREENS_SEPX_CIV_NAME_ID: return gCivilizationManager.GetCivilization((unsigned long)i[0]).mNameID;
     case EE_SCREENS_SEPX_CIV_FILE: return SepxWrite(UWideString(gCivilizationManager.GetCivilization((unsigned long)i[0]).mFileName), p, i);
-    case EE_SCREENS_SEPX_FILES_CLEAR: sSepxFiles.clear();
-        return 0;
-    case EE_SCREENS_SEPX_FILES_LIST: gCivilizationDataPath->ListFiles(UString("*") + gSECivilizationExtension, sSepxFiles);
-        return 0;
-    case EE_SCREENS_SEPX_FILES_COUNT: return (int32_t)sSepxFiles.size();
-    case EE_SCREENS_SEPX_FILE_STEM: return SepxWrite(UWideString(SepxFile(i).GetIndexedSubstring(0, SepxFile(i).GetLength() - 5)), p, i);
-    case EE_SCREENS_SEPX_PLAYER_CIV: return SepxWrite(UWideString((const char*)SepxPlayer(i)->mCivilizationFile), p, i);
-    case EE_SCREENS_SEPX_PLAYER_CIV_CLEAR: ee_civ_upgrades_clear(&SepxPlayer(i)->mCivilization.mPurchasedUpgrades);
-        return 0;
-    case EE_SCREENS_SEPX_PLAYER_CIV_POINTS: SepxPlayer(i)->mCivilization.mAvailablePoints = SepxPlayer(i)->mCivilization.mMaxPoints;
-        return 0;
-    case EE_SCREENS_SEPX_PLAYER_SET_CIV: SepxPlayer(i)->mCivilizationFile = UString(std::string((const char*)p[1], (size_t)i[2]).c_str());
-        return 0;
     case EE_SCREENS_SEPX_PLAYER_APPLY_CIV: EEApplyCivilizationFile(SepxPlayer(i)->mCivilizationFile, SepxPlayer(i));
-        return 0;
-    case EE_SCREENS_SEPX_DIPLO_WIDTH: return (int32_t)SepxTexture(p)->GetWidth();
-    case EE_SCREENS_SEPX_DIPLO_NEW: SepxBitmap(i) = new GEBitmap;
-        return 0;
-    case EE_SCREENS_SEPX_DIPLO_TEXTURE: SepxBitmap(i)->SetTexture(SepxTexture(p), SepxScreen(p));
-        return 0;
-    case EE_SCREENS_SEPX_DIPLO_COORDS: ee_screens_bitmap_uvs(SepxBitmap(i)->GetRust(), f[0], f[2], f[1], f[3]); return 0;
-    case EE_SCREENS_SEPX_DIPLO_SCALE: ee_ge_bmp_set_xy_scale(SepxBitmap(i)->mRust, f[0], f[0]);
-        return 0;
-    case EE_SCREENS_SEPX_DIPLO_RELEASE: SepxBitmap(i)->Dereference();
-        return 0;
-    case EE_SCREENS_SEPX_DIPLO_PRESSED: SepxButton(p)->SetPressedBitmap(sSeplDiplomacy[2][i[0]]);
-        return 0;
-    case EE_SCREENS_SEPX_DIPLO_FOCUSED: SepxButton(p)->SetFocusedBitmap(sSeplDiplomacy[1][i[0]]);
-        return 0;
-    case EE_SCREENS_SEPX_DIPLO_NORMAL: SepxButton(p)->SetNormalBitmap(sSeplDiplomacy[0][i[0]]);
-        return 0;
-    case EE_SCREENS_SEPX_DIPLO_UPDATE_HELP: SepxButton(p)->GetForm()->UpdateHelpString();
         return 0;
     case EE_SCREENS_SEPX_SETS_COUNT: return (int32_t)gUnitSetManager.GetSize();
     case EE_SCREENS_SEPX_SET_SHOWN: return gUnitSetManager.GetSet(i[0]) != NULL && gUnitSetManager.GetSet(i[0])->ShowInEditor() == true;
@@ -703,21 +642,15 @@ extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i
     switch (inOp) {
     case EE_SCREENS_SEOB_OP_UNIT_SET_COUNT: return (int32_t)gUnitSetManager.GetSize();
     case EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN: return gUnitSetManager.GetSet(i[0]) != NULL && gUnitSetManager.GetSet(i[0])->ShowInEditor() == true;
-    case EE_SCREENS_SEOB_OP_START_SELECTION: static_cast<EEUICSelectUnits*>(p[0])->StartSelection(GE2DPoint(f[0], f[1])); return 0;
-    case EE_SCREENS_SEOBX_NEW_CLICK: *theOut = new EESETSAMouseClick; return 0;
-    case EE_SCREENS_SEOBX_NEW_LASSO: *theOut = new EESETSALasso; return 0;
     case EE_SCREENS_SEOBX_NEW_SELECT:
         *theOut = new EEUICSelectUnits(static_cast<UIForm*>(p[0]), EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS, (unsigned long)i[0],
                                        static_cast<EESETSAMouseClick*>(p[1]), static_cast<EESETSALasso*>(*theOut), true);
         return 0;
-    case EE_SCREENS_SEOBX_CLICK_RELEASE: static_cast<EESETSAMouseClick*>(p[0])->Dereference(); return 0;
     case EE_SCREENS_SEOBX_TYPES_CLEAR: sSeobTypes.clear(); return 0;
     case EE_SCREENS_SEOBX_TYPES_PUSH: sSeobTypes.push_back((unsigned long)i[0]); return 0;
     case EE_SCREENS_SEOBX_TYPES_SORT: std::sort(sSeobTypes.begin(), sSeobTypes.end(), EESETSOUnitTypeNameLess()); return 0;
     case EE_SCREENS_SEOBX_TYPES_COUNT: return (int32_t)sSeobTypes.size();
     case EE_SCREENS_SEOBX_TYPES_AT: return (int32_t)sSeobTypes[(size_t)i[0]];
-    case EE_SCREENS_SEOBX_SELECTED_NAME_ID:
-        return (int32_t) static_cast<EEUIFScenarioEditor*>(static_cast<UIForm*>(p[0]))->GetSelectedUnit(i[0])->mUnitClass->mNameStringID;
     }
     return 0;
 }
@@ -746,12 +679,6 @@ extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i
 // flags: the exe module set.
 // cdecl helpers of other units (provisional names; types inferred)
 void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, long inPlayer);  // 0x23eb4c (wall ghosts)
-void EEClearGateHighlights(EEPlayer* inPlayer, long inUnitType);  // 0x21176e: restores the colour of inPlayer's walls
-bool EEFindGateWall(const EETileCoordinate& inTile, long& ioDirection);  // 0x2116a2: a gate fits on inTile's wall
-
-// The upgrade panel is a real 0x60-byte class (new at 0x59b976 in the tab's ctor); both its ctor counters
-// are mutable
-#include "ee/EEStringIDs.h"
 
 // The sort radio buttons' event (RTTI EEUIFSEESortUnitList > UIEvent; vtable 0x444e88; new 0xc): an EESEERust
 // (ee_screens editor_events.rs)
@@ -776,8 +703,7 @@ EESEALasso* SeunLasso(void* inAction) { return static_cast<EESEALasso*>(static_c
 
 void* const* SeunPair(void* inPair) { return static_cast<void* const*>(inPair); }
 
-// the statements' locals (editor_seunx.rs): a string, the wall's tiles
-UWideString sSeunxText;
+// the statements' locals (editor_seunx.rs): the wall's tiles
 std::vector<EETileCoordinate> sSeunxTiles;
 
 }   // namespace
@@ -789,51 +715,10 @@ std::vector<EETileCoordinate> sSeunxTiles;
 extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i, float* f)
 {
     switch (inOp) {
-    case EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS:
-        EEClearGateHighlights(gWorld.GetPlayer(SeunTab(p[0])->mBuildGate.mPlayer), SeunTab(p[0])->mBuildGate.mWallType);
-        return 0;
-    case EE_SCREENS_SEUN_OP_CARGO_ADD:
-        EEUIShell::Op(static_cast<UIControl*>(p[0]), EE_SCREENS_SKOP_CARGO_ADD, (int64_t)SeunEditor(p[1])->GetSelectedUnit((unsigned long)i[0])->mComplexUnit->mCargo.mData[(unsigned long)i[1]]);
-        return 0;
-    case EE_SCREENS_SEUN_OP_GATE_PLAYER:   // (the build tools' Cancel: editor_unit.rs cancel_gate, cancel_wall)
-        EESEOutSlot(p) = gWorld.mPlayers[static_cast<EEUIBuildGate*>(p[1])->mPlayer];
-        return 0;
-    case EE_SCREENS_SEUN_OP_WALL_PLAYER: EESEOutSlot(p) = gWorld.mPlayers[static_cast<EEUIBuildWall*>(p[1])->mPlayer]; return 0;
-    case EE_SCREENS_SEUN_OP_UNLOAD_GATE:
-        static_cast<EEPlayer*>(p[1])->UnloadUnitClassMedia(static_cast<EEUnitClass*>(static_cast<EEUIBuildGate*>(p[2])->mUnitClass)->mUnitType);
-        return 0;
-    case EE_SCREENS_SEUN_OP_UNLOAD_WALL:
-        static_cast<EEPlayer*>(p[1])->UnloadUnitClassMedia(static_cast<EEPlayer*>(p[1])->mTechnologies->GetData(static_cast<EEUIBuildWall*>(p[2])->mTechnology)->mUnitClass);
-        return 0;
-    case EE_SCREENS_SEUN_OP_START_SELECTION: static_cast<EEUICSelectUnits*>(p[0])->StartSelection(GE2DPoint(f[0], f[1])); return 0;
-    case EE_SCREENS_SEUN_OP_START_COMMAND: static_cast<EEUICCommandUnits*>(p[0])->StartCommand(GE2DPoint(f[0], f[1])); return 0;
-    case EE_SCREENS_SEUN_OP_ROTATION_KEYS: static_cast<UIControl*>(p[0])->UpdateKeyboard(); return 0;
-    case EE_SCREENS_SEUNX_NEW_BITMAP: EESEOutSlot(p) = new GEBitmap; return 0;
-    case EE_SCREENS_SEUNX_TEXTURE_WIDTH: return (int32_t)static_cast<GETexture*>(p[1])->GetWidth();
-    case EE_SCREENS_SEUNX_BITMAP_TEXTURE_FORM:
-        static_cast<GEBitmap*>(p[0])->SetTexture(static_cast<GETexture*>(p[1]), static_cast<UIForm*>(p[2])->GetManager()->GetScreen());
-        return 0;
-    case EE_SCREENS_SEUNX_STRING_REMOVE: gResource->GetString(IDS_SE_REMOVE, sSeunxText); return 0;
-    case EE_SCREENS_SEUNX_BUTTON_SET_TEXT: static_cast<UIButton*>(p[1])->SetText(sSeunxText, gSeplScreenFont); return 0;
-    case EE_SCREENS_SEUNX_ACTION_CLICK: EESEOutSlot(p) = static_cast<EEAction*>(new EESEAMouseClick); return 0;
-    case EE_SCREENS_SEUNX_ACTION_LASSO: EESEOutSlot(p) = static_cast<EEAction*>(new EESEALasso); return 0;
-    case EE_SCREENS_SEUNX_ACTION_PLACE_UNIT: EESEOutSlot(p) = static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_PLACE_UNIT)); return 0;
-    case EE_SCREENS_SEUNX_ACTION_PLACE_GATE: EESEOutSlot(p) = static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_PLACE_GATE)); return 0;
-    case EE_SCREENS_SEUNX_ACTION_PLACE_WALL: EESEOutSlot(p) = static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_PLACE_WALL)); return 0;
-    case EE_SCREENS_SEUNX_ACTION_MOVE_UNIT: EESEOutSlot(p) = static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_MOVE_UNIT)); return 0;
     case EE_SCREENS_SEUNX_SELECT_UNITS:   // p2 the click and the lasso
         EESEOutSlot(p) = new EEUICSelectUnits(EESEForm(p), 0x3f6, i[0], SeunClick(SeunPair(p[2])[0]), SeunLasso(SeunPair(p[2])[1]));
         return 0;
     case EE_SCREENS_SEUNX_COMMAND_UNITS: EESEOutSlot(p) = new EEUICCommandUnits(EESEForm(p), 0x3f7, i[0], SeunClick(p[2]), true); return 0;
-    case EE_SCREENS_SEUNX_LOAD_SCENUNIT:
-        EESEOutSlot(p) = gTextureManager->LoadTexture("textures\\scenunit",
-                                               GETextureDescription{1, 0, gTexturePixelDepth, 0, false, false, true, false});
-        return 0;
-    case EE_SCREENS_SEUNX_BITMAP_TEXTURE_SCREEN: static_cast<GEBitmap*>(p[1])->SetTexture(static_cast<GETexture*>(p[2]), gScreenIndex); return 0;
-    case EE_SCREENS_SEUNX_RELEASE_BITMAP: static_cast<GEBitmap*>(p[1])->Dereference(); return 0;
-    case EE_SCREENS_SEUNX_LOCK_ENTER: gWorld.mGhostUnitsLock->Enter(); return 0;
-    case EE_SCREENS_SEUNX_LOCK_LEAVE: gWorld.mGhostUnitsLock->Leave(); return 0;
-    case EE_SCREENS_SEUNX_PREVIEW_PLACEMENT: EEPreviewPlacement(gMouse->mPosition); return 0;
     case EE_SCREENS_SEUNX_MOUSE_TILE:
         EEPointUnitOrTileXY(gMouse->mPosition, *static_cast<EETile**>(p[0]), *static_cast<long*>(p[1]),
                             *static_cast<long*>(p[2]), true);
@@ -841,11 +726,6 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_TILES_CLEAR: sSeunxTiles.clear(); return 0;
     case EE_SCREENS_SEUNX_TILES_PUSH: sSeunxTiles.push_back(EETileCoordinate((long)i[0], (long)i[1])); return 0;
     case EE_SCREENS_SEUNX_PREVIEW_WALL: EEPreviewWall(sSeunxTiles, SeunTab(p[1])->mBuildWall.mTechnology, SeunTab(p[1])->mBuildWall.mPlayer); return 0;
-    case EE_SCREENS_SEUNX_FIND_GATE_WALL: return EEFindGateWall(EETileCoordinate((long)i[0], (long)i[1]), *static_cast<long*>(p[2]));
-    case EE_SCREENS_SEUNX_CREATE_GATE:
-        ee_units_ghost_create_gate(0.0f, static_cast<EEUnitClass*>(SeunTab(p[1])->mBuildGate.mUnitClass), gWorld.GetPlayer(SeunTab(p[1])->mBuildGate.mPlayer));
-        return 0;
-    case EE_SCREENS_SEUNX_PREVIEW_GATE: EEGhostUnit::PreviewGate(gMouse->mPosition, *static_cast<long*>(p[2])); return 0;
     case EE_SCREENS_SEUNX_PANEL_AND:   // the clipped panel into *p0
         return SeunTab(p[1])->mPanelRectangle.And(*static_cast<const GERectangle*>(p[2]), *static_cast<GERectangle*>(p[0]));
     case EE_SCREENS_SEUNX_DRAW_PANEL:   // p0 the clipped panel
@@ -865,23 +745,9 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_POST_402:
         SeunEditor(p[1])->GetLoadThread()->Post402(reinterpret_cast<void*>((long)i[0]), reinterpret_cast<void*>((long)i[1]));
         return 0;
-    case EE_SCREENS_SEUNX_SELECTED_COMPLEX: EESEOutSlot(p) = SeunEditor(p[1])->GetSelectedUnit((unsigned long)i[0])->mComplexUnit; return 0;
-    case EE_SCREENS_SEUNX_CARGO_UNITS: return (int32_t)static_cast<EEComplexUnit*>(p[1])->GetNumCargoUnits();
-    case EE_SCREENS_SEUNX_L_DOUBLE: return UIManager::GetLMouseButton()->JustDoublePressed();
-    case EE_SCREENS_SEUNX_PICK_UNIT: EESEOutSlot(p) = gUnitPicker.PickUnit(GE2DPoint(f[0], f[1]), 0); return 0;
-    case EE_SCREENS_SEUNX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p[1])->Dereference(); return 0;
     case EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT: SeunTab(p[1])->mBuildGate.mWallType = ee_gamecpp_tech_obj_unit_class(static_cast<EEUnit*>(p[2])->GetTechTreeNode(), 0); return 0;
-    case EE_SCREENS_SEUNX_UNIT_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, p[1], 0, 0, 0, 0); return 0;
     case EE_SCREENS_SEUNX_GATE_UPDATE: EEUIBuildGateUpdate(&SeunTab(p[1])->mBuildGate, GE2DPoint(f[0], f[1])); return 0;
     case EE_SCREENS_SEUNX_WALL_UPDATE: EEUIBuildWallUpdate(&SeunTab(p[1])->mBuildWall, GE2DPoint(f[0], f[1])); return 0;
-    case EE_SCREENS_SEUNX_KEY_DELETE: gISKeyboard->GetEntity(kKeyDelete, *static_cast<ISEntity**>(p[0])); return 0;
-    case EE_SCREENS_SEUNX_KEY_SHIFT: gISKeyboard->GetEntity(kKeyShift, *static_cast<ISEntity**>(p[0])); return 0;
-    case EE_SCREENS_SEUNX_KEY_PRESSED: return static_cast<ISEntity*>(p[1])->JustPressed();
-    case EE_SCREENS_SEUNX_KEY_DOWN: return static_cast<ISEntity*>(p[1])->GetValue() != 0;
-    case EE_SCREENS_SEUNX_CURRENT_PLAYER: return (int32_t)gWorld.GetCurrentPlayer()->GetPlayerID();
-    case EE_SCREENS_SEUNX_DELETE_ACTION:   // i: the shift flag, the player
-        EESEOutSlot(p) = static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, -1, i[1], i[0] != 0));
-        return 0;
     }
     return 0;
 }

@@ -390,7 +390,10 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEOBX_LBUTTON_JUST => return Ffi.mouse_left_just_pressed() as i32,
             EE_SCREENS_SEOBX_RBUTTON_JUST => return Ffi.mouse_right_just_pressed() as i32,
-            _ => return cpp(sys::ee_screenscpp_seobx, op, p, i, f),
+            _ => {
+                return crate::screens::editor_seunx_direct::seobx(op, p, i, f)
+                    .unwrap_or_else(|| cpp(sys::ee_screenscpp_seobx, op, p, i, f))
+            }
         }
     }
     0

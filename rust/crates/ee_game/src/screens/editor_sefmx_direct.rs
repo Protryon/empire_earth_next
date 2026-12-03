@@ -490,7 +490,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEUNX_R_RELEASED => return Some(Ffi.mouse_right_just_unpressed() as i32),
         EE_SCREENS_SEUNX_GET_UNIT => slot(Ffi.world_unit(i[0] as u32 as u64)),
         EE_SCREENS_SEUNX_PLAYER => slot(crate::gamecpp::records::g_player(i[0] as c_ulong as usize) as usize),
-        _ => return None,
+        _ => return crate::screens::editor_seunx_direct::seunx(op, p, i, f),
     }
     Some(0)
 }
