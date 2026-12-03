@@ -45850,8 +45850,8 @@ about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping Y
 
 Four forks (DTF: EEDataTextFile.cpp, PRE: EEDataPreLoading.cpp's media classes, PM: EEPhysics.cpp's physics model
 host, EC: Empire Earth.cpp's host cases) and the lead (EEPhysics.cpp's class half, the tests' builds, the
-windows_sys rename). port_metrics origin/rust 2f4838e3d -> the round: C++ lines -1,180 (44,424 -> 43,244), compiled
-files 32 -> 30; code -666, shim -511, logic -155, extern_c +17, unsafe +148, layout +6, Rust +1,595. Short of the
+windows_sys rename). port_metrics origin/rust 3810adf0a -> the round: C++ lines -1,164 (43,277 -> 42,113), compiled
+files 32 -> 30; code -650, shim -496, logic -154, extern_c +17, unsafe +149, layout +6, Rust +1,501. Short of the
 brief's -1,500.
 
 | Family / file | Result | Notes |
@@ -45917,7 +45917,14 @@ The lane's set (on ded8eca91, origin/rust 2f4838e3d merged):
 | harness self test | ALL PASS |
 | tours: editor; random-game --box-select --orders --seed 7 | RESULT PASS; BOX SELECT PASS, ORDERS PASS, RESULT PASS |
 | gates.sh | GATES PASS: tour, ai-game time-cap PT 11802 units [5, 33, 33] alive [2, 3] classic_lua x2, lan-game |
-| gates.sh --legacy | not run: LLE/UI 12's UICheckBox fix is not on origin/rust |
+| gates.sh --legacy | not run on that tip (LLE/UI 12 not yet merged) |
+
+Then origin/rust 3810adf0a (LLE/UI 12, PR #10) merged as 5bdba075d (conflicts: above's merge commit message; the
+ten gfxops_direct.rs arms of the ops fork EC answered removed; the globals test's count, 69ed73576): both builds 0/0,
+headers current (389), resurrect_check PASS, rust gate PASS, oracle seeds 2-7 identical, captures late (594), app
+(38), units (505) PASS, saveload matrix PASS, scenario_check 28/28 (the first run timed out once waiting for a form in AOCAsian "things to come"; alone 28/28), won_host_coverage PASS, tours editor and
+random-game PASS, gates.sh GATES PASS (ai-game PT 11598 units [5, 33, 33] alive [2, 3] classic_lua x2; lan-game),
+and `gates.sh --legacy` (now runnable): `STOP <windowed session complete> reached`, ai open time-cap 9764 [5, 28, 27].
 
 
 ## LLE/UI round 12: UReferenceCounter without a vtable, the counted objects' Reference/Dereference in Rust, EEScreens.cpp under 500, the legacy bridge by kind (branch rust-lleui12, forks rust-lleui12-s, -d, -u, -g, 2026-12-02)
