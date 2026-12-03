@@ -40,6 +40,7 @@ local SV = require("ageofai.savings")  -- [savings.c] SAVING FIRST: a type the b
 local FR = require("ageofai.fronts")   -- [fronts.c] the front station
 local TV = require("ageofai.territories")   -- [territories.c] the front's station (AR_FRONT_TER)
 local TW = require("ageofai.towns")     -- [expand.c expand_front_guard] a front island's soldiers are its guard's
+local VC = require("ageofai.voice")     -- the persona's line when the force sets out
 local M = {}
 
 local SG_FOE = 20                   -- tiles round the target the enemy there is counted in
@@ -808,6 +809,11 @@ local function force_step(view, memory, mem, order)
             end
             return
         end
+        -- [llm_decide] the model may hold the push back
+        if VC.decide(memory, "attack_" .. tostring(target.player), "Attack this player now?", true) ~= true then
+            mem.next_attack = now + 30000
+            return
+        end
         -- [attack.c] the entry point (hook_asg_route): the weak spot of the target, the breach through a wall on the
         -- way; the breach segment is the force's focus, the leash holds its members out of known defences
         local entry = AT.entry(mem, force.cx or hx, force.cy or hy, target)
@@ -828,6 +834,7 @@ local function force_step(view, memory, mem, order)
         print(string.format("force push to=%d,%d player=%d own=%d foe=%d units=%d legs=%d stage=%d,%d weak=%s breach=%s",
             entry.x, entry.y, target.player, own, foe, #force.units, legs, mem.stage_x or -1, mem.stage_y or -1,
             tostring(entry.weak), tostring(entry.breach)))
+        VC.say(memory, "push")
     end
 end
 

@@ -237,7 +237,7 @@ pub const EE_SCREENS_SETRX_SET: u32 = 336;
 pub const EE_SCREENS_SETRX_SET_CONDITION: u32 = 340;
 pub const EE_SCREENS_SETRX_SET_EFFECT: u32 = 341;
 
-// ---------------------------------------------------------------- the statements: ee_screenscpp_setsx (400..)
+// ------------------------------------------ the statements (400..): Rust, editor_hosts.rs setsx, editor_shells.rs
 /// `new UIRadioButton(2000 + i0, the text p1, gU531930, (f0, f1, f2, f3), form p0, i1, 2, true, i0 == 0, false)`
 /// (made); a radio p0's four bitmaps set to NULL (up checked, down checked, down unchecked, up unchecked), its text
 /// label's `SetRectangle(f)`, its `SetBgOpacity(f0)`, its text label's GEText (found).
@@ -293,7 +293,7 @@ pub const EE_SCREENS_SETSX_MINIMAP: u32 = 437;
 pub const EE_SCREENS_SETSX_MINIMAP_REFRESH: u32 = 438;
 pub const EE_SCREENS_SETSX_REDRAW_ALL: u32 = 439;
 pub const EE_SCREENS_SETSX_ALL_DIRTY: u32 = 440;
-/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, 1023, 606) into the kept clip
+/// The editor form's `GetWasUIHidden()`; the rectangle p0 `And` the panel (0, 448, width - 1, 606) into the kept clip
 /// (whether they meet); the editor's `UIForm::DrawBackground(its panel background, the clip, 256 x 256, the
 /// panel)`.
 pub const EE_SCREENS_SETSX_WAS_UI_HIDDEN: u32 = 441;
@@ -1558,16 +1558,17 @@ pub fn sets(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
 /// `SetsView`: Leave's and Enter's views (the hide-UI box, the game view, the camera flags, the mini map, the
 /// redraw).
 fn sets_view(x: &mut Trgx, editor: usize, enter: bool) {
+    let width = crate::screens::editor_form::editor_width();
     let hide = find(x, EE_SCREENS_SETSX_CONTROL_BY_ID, editor, 0, [HIDE_UI_CHECK_BOX, 0, 0, 0]);
     if !enter {
         st(x, EE_SCREENS_SETSX_SET_DISPLAY, [hide, 0, 0], [DISPLAY_HIDDEN, 0, 0, 0]);
-        stf(x, EE_SCREENS_SETSX_SET_GAME_VIEW, [editor, 0, 0], [0; 4], [0.0, 0.0, 1024.0, 606.0]);
+        stf(x, EE_SCREENS_SETSX_SET_GAME_VIEW, [editor, 0, 0], [0; 4], [0.0, 0.0, width, 606.0]);
     } else {
-        let view = [0.0, 0.0, 1024.0, 447.0];
+        let view = [0.0, 0.0, width, 447.0];
         stf(x, EE_SCREENS_SETSX_GAME_VIEW_RECT, [0; 3], [0; 4], view);
         st(x, EE_SCREENS_SETSX_SET_DISPLAY, [hide, 0, 0], [DISPLAY_SHOWN, 0, 0, 0]);
         // the hide-UI event's two views (the original's inline SetRectangles; the event is an EESEERust)
-        stf(x, EE_SCREENS_SETSX_HIDE_UI_VIEWS, [hide, view.as_ptr() as usize, 0], [0; 4], [0.0, 0.0, 1024.0, 606.0]);
+        stf(x, EE_SCREENS_SETSX_HIDE_UI_VIEWS, [hide, view.as_ptr() as usize, 0], [0; 4], [0.0, 0.0, width, 606.0]);
         stf(x, EE_SCREENS_SETSX_SET_GAME_VIEW, [editor, 0, 0], [0; 4], view);
         let hide = find(x, EE_SCREENS_SETSX_CONTROL_BY_ID, editor, 0, [HIDE_UI_CHECK_BOX, 0, 0, 0]);
         st(x, EE_SCREENS_SETSX_SET_CHECKED, [hide, 0, 0], [0; 4]);

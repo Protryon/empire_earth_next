@@ -547,6 +547,8 @@ pub fn run<H: DmHost + ?Sized>(h: &mut H, what: i32, a: u64, b: i64, c: i64, d: 
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
+    #[allow(unused_imports)] // the file's reads and writes (CppFile's trait methods)
+    use ee_base::fs::{FsFile, FsWrite};
     use std::os::raw::c_void;
 
     extern "C" {
@@ -563,6 +565,8 @@ pub(crate) mod game {
         static COORDINATE: std::cell::Cell<std::os::raw::c_long> = const { std::cell::Cell::new(0) };
         /// a byte: the C++ `Read(bool&)` stores the file's byte as it is
         static FLAG: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+        /// the saved game's file (`EE_UNITS_DM_SET_FILE`: Load's)
+        static FILE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
 
     impl DmHost for Game {
@@ -570,22 +574,128 @@ pub(crate) mod game {
             if let Some(v) = crate::units::dm_group_view::dm_plain(op, a, b, c) {
                 return v;
             }
+            // units round 20 (fork C): the unit's class's IsLandBuilding (uck_dispatch.rs)
+            if op == EE_UNITS_DM_IS_LAND_BUILDING {
+                // SAFETY: a live unit and its class
+                return unsafe {
+                    let class = (*crate::units::rec::unit(a)).mUnitClass as u64;
+                    crate::units::cu_fwd_view::class_test(
+                        crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                        class,
+                    )
+                };
+            }
+            use crate::units::dm_dop::*;
             use crate::units::dm_dop::{EE_UNITS_DM_DG_COORDINATE, EE_UNITS_DM_DG_VALUE};
-            let read = |op: i32, at: usize| {
-                // SAFETY: the saved game's open file reads into the cell
-                unsafe { ee_units_dm_host(op, at as u64, b, c) }
-            };
+            // units round 18 (fork B): the saved game's file is a Rust cell, read and written through ee_base
+            let mut file = ee_base::fs::CppFile(FILE.get() as *mut c_void);
             match op {
-                EE_UNITS_DM_READ_ULONG => return read(op, VALUE.with(|v| v.as_ptr() as usize)),
-                EE_UNITS_DM_READ_LONG => return read(op, COORDINATE.with(|v| v.as_ptr() as usize)),
-                EE_UNITS_DM_READ_BOOL => return read(op, FLAG.with(|v| v.as_ptr() as usize)),
+                // units round 19: the doppelganger's kind tag (was the virtual IsComplex) and the calls by kind
+                // (dop_calls.rs; were the hosts' virtual calls)
+                // SAFETY: (these four) a live doppelganger
+                EE_UNITS_DM_IS_COMPLEX => return i64::from(unsafe { crate::units::dop_calls::is_complex(a) }),
+                EE_UNITS_DM_COMPLEX_OF => {
+                    return if unsafe { crate::units::dop_calls::is_complex(a) } { a as i64 } else { 0 };
+                }
+                EE_UNITS_DM_CLEAR | EE_UNITS_DM_COMPLEX_CLEAR => {
+                    let d = a as usize as *mut c_void;
+                    unsafe {
+                        crate::units::dop_calls::ee_units_dop_call(
+                            crate::units::dop_calls::EE_UNITS_DC_CLEAR,
+                            d,
+                            std::ptr::null_mut(),
+                            0,
+                            0,
+                        )
+                    };
+                    return 0;
+                }
+                EE_UNITS_DM_INITIALIZE => {
+                    // Initialize(unit b, player c, b's tile)
+                    let tile = unsafe { (*crate::units::rec::rts(b as u64)).mTile } as usize as i64;
+                    let d = a as usize as *mut c_void;
+                    unsafe {
+                        crate::units::dop_calls::ee_units_dop_call(
+                            crate::units::dop_calls::EE_UNITS_DC_INITIALIZE,
+                            d,
+                            b as usize as *mut c_void,
+                            c,
+                            tile,
+                        )
+                    };
+                    return 0;
+                }
+                EE_UNITS_DM_SET_FILE => {
+                    FILE.set(a as usize);
+                    return 0;
+                }
+                EE_UNITS_DM_READ_ULONG => {
+                    let mut v = VALUE.get() as u32;
+                    let r = file.read_u32(&mut v);
+                    VALUE.set(v as std::os::raw::c_ulong);
+                    return i64::from(r);
+                }
+                EE_UNITS_DM_READ_LONG => {
+                    let mut v = COORDINATE.get() as i32;
+                    let r = file.read_i32(&mut v);
+                    COORDINATE.set(v as std::os::raw::c_long);
+                    return i64::from(r);
+                }
+                EE_UNITS_DM_READ_BOOL => {
+                    let mut v = FLAG.get() != 0;
+                    let r = file.read_bool(&mut v);
+                    FLAG.set(u8::from(v));
+                    return i64::from(r);
+                }
+                EE_UNITS_DM_LOAD => {
+                    // the doppelganger's Load by its kind (dop_calls.rs)
+                    // SAFETY: the new doppelganger and the saved game's open file
+                    unsafe {
+                        crate::units::dop_calls::ee_units_dop_call(
+                            crate::units::dop_calls::EE_UNITS_DC_LOAD,
+                            a as usize as *mut c_void,
+                            file.0,
+                            b,
+                            c,
+                        )
+                    };
+                    return 0;
+                }
+                EE_UNITS_DM_IS_FOUNDATION => {
+                    // SAFETY: a live unit's complex unit's virtual IsFoundation
+                    let complex = unsafe { (*crate::units::rec::unit(a)).mComplexUnit } as usize as u64;
+                    return unsafe { crate::units::cu_fwd_view::is_foundation(complex) };
+                }
+                EE_UNITS_DM_DG_WRITE_BOOL => return i64::from(file.write_bool(b != 0)),
+                EE_UNITS_DM_DG_WRITE_ULONG => return i64::from(file.write_u32(b as std::os::raw::c_ulong as u32)),
+                EE_UNITS_DM_DG_REFERENCE => {
+                    // SAFETY: a live unit
+                    unsafe { crate::units::cu_fwd_view::unit_reference(a) };
+                    return 0;
+                }
+                EE_UNITS_DM_DG_DEREFERENCE => {
+                    // SAFETY: a live unit
+                    unsafe { crate::units::cu_fwd_view::unit_dereference(a) };
+                    return 0;
+                }
+                EE_UNITS_DM_DG_SAVED_PLAYER => {
+                    // SAFETY: a live doppelganger's record
+                    return i64::from(
+                        unsafe { (*crate::units::obj_fields::EeUnitsDopFields::of(a)).mPlayer } as usize as u32 as i32
+                    );
+                }
+                EE_UNITS_DM_DG_SAVED_UNIT => {
+                    // SAFETY: as above
+                    let id = unsafe { (*crate::units::obj_fields::EeUnitsDopFields::of(a)).mUnit } as usize as u32;
+                    return crate::world::game_hooks::world_unit(id) as i64;
+                }
                 EE_UNITS_DM_FLAG => return i64::from(FLAG.get() != 0),
                 EE_UNITS_DM_DG_VALUE => return VALUE.get() as i64,
                 EE_UNITS_DM_DG_COORDINATE => return COORDINATE.get() as i64,
                 _ => {}
             }
             // SAFETY: the manager's objects, live for the body (the C++ member's caller holds them)
-            unsafe { ee_units_dm_host(op, a, b, c) }
+            unsafe { crate::units::host_fwd::dm(op, a, b, c).unwrap_or_else(|| ee_units_dm_host(op, a, b, c)) }
         }
     }
 

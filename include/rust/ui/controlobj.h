@@ -64,26 +64,37 @@ enum class EeUiControlCall : uint32_t {
 
 extern "C" {
 
-/// The constructor's state of the record `rec` (the C++ control `cpp`'s base; its rhombi already made), the rectangle
-/// at `rect` (`GERectangle`'s four floats).
+/// A once-virtual member of the control `control` (its record `fields`) by its kind: whether the kind's override ran
+/// (false: the caller runs the toolkit class's body).
 ///
 /// # Safety
-/// `rec` is the live base of `cpp`; `rect` four live floats.
-void ee_ui_control_init(EeUiControlFields *rec,
-                        void *cpp,
-                        EeUiHostFn host,
-                        unsigned long control_type,
-                        unsigned long id,
-                        const float *rect,
-                        void *form,
-                        unsigned long index,
-                        unsigned long border_thickness);
+/// `fields` the live control's record, `control` the control (`UIControl*`).
+bool ee_ui_control_kind_virt(const EeUiControlFields *fields,
+                             void *control,
+                             EeUiControlSlot slot,
+                             ptrdiff_t a);
 
-/// The destructor's part: the trigger events released and the map freed (the C++ deletes the rhombi).
+/// `UIControl::GetType()` by the kind (once a virtual: the check boxes and the radio button answered their own type;
+/// LLE/UI round 10).
 ///
 /// # Safety
-/// `rec` is a live record [`ee_ui_control_init`] set up.
-void ee_ui_control_release(EeUiControlFields *rec);
+/// `fields` a live control's record.
+unsigned long ee_ui_control_type(const EeUiControlFields *fields);
+
+/// `UIControl::SetRectangle(f)` by the kind (once a virtual: the text label's sets its own; LLE/UI round 10). `f` the
+/// rectangle in `UIF4`'s order.
+///
+/// # Safety
+/// `fields` the live control's record, `control` the control (`UIControl*`), `f` four floats.
+void ee_ui_control_set_rectangle(EeUiControlFields *fields,
+                                 void *control,
+                                 float *f);
+
+/// Whether the control (its record) is a `class` (`dynamic_cast`'s answer, by the kind).
+///
+/// # Safety
+/// `fields` a live control's record or NULL (false).
+bool ee_ui_control_is(const EeUiControlFields *fields, EeUiControlKind class_);
 
 /// One of UIControl's methods ([`EeUiControlCall`]).
 ///

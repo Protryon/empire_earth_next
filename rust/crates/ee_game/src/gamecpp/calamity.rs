@@ -29,11 +29,10 @@ use ee_base::math::um::{floor, lrintf, um_arctan2, um_cos};
 use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityOp, EeCalamityReply, EeCalamityState};
-use ee_sim::units::uu_host::{tiles_of, units_of};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-use super::{cptr, h, hd, hf, hp, pa, position, ptr, rec, set_position, O, P};
+use super::{cptr, pa, position, ptr, set_position, P};
 
 /// `EEContagionHelperAddUnit(helper, unit, true)`: the unit joins the helper's list, the functors told.
 fn helper_add_unit(helper: P, unit: P) {
@@ -150,7 +149,7 @@ fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
 
 fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
     // SAFETY: the run's live class, as rts
-    unsafe { &*rec(O::KlFields, kl) }
+    unsafe { &*super::records::kl_fields(kl) }
 }
 
 fn effect_handle<'a>(c: P) -> &'a mut u32 {
@@ -162,7 +161,7 @@ fn complex(u: P) -> P {
 }
 
 fn unit_player(u: P) -> P {
-    hp(O::UnPlayer, u, &[])
+    crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize
 }
 
 fn unit_class(u: P) -> P {
@@ -183,18 +182,18 @@ fn target_location(c: P) -> Ge3DPoint {
 
 fn unit_position(u: P) -> Ge3DPoint {
     let mut p = Ge3DPoint::default();
-    h(O::UnPosition, u, &[ptr(&mut p)]);
+    crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut p)], &[]);
     p
 }
 
 fn location(cx: P) -> GeTransformation {
     let mut t = GeTransformation::IDENTITY;
-    h(O::CxLocation, cx, &[ptr(&mut t)]);
+    crate::gamecpp::gameops_direct::cx_location(cx, &[ptr(&mut t)], &[]);
     t
 }
 
 fn set_transformation(cx: P, t: &GeTransformation) {
-    h(O::CxSetTransformation, cx, &[cptr(t), 1]);
+    crate::gamecpp::gameops_direct::cx_set_transformation(cx, &[cptr(t), 1], &[]);
 }
 
 fn effect(kl: P, n: u32) -> P {
@@ -208,19 +207,19 @@ fn effect(kl: P, n: u32) -> P {
 }
 
 fn random() -> f32 {
-    hd(O::PhysGetRandom, 0, &[], &[])
+    crate::gamecpp::gameops_direct::phys_get_random_f(0, &[], &[]) as f32
 }
 
 fn generate() -> f32 {
-    hd(O::C11CgRandom, 0, &[], &[])
+    crate::gamecpp::physics_random()
 }
 
 fn mesh_valid(x: i64, y: i64) -> bool {
-    h(O::MeshValidTile, 0, &[x, y]) != 0
+    crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x, y], &[]) != 0
 }
 
 fn mesh_z(x: f32, y: f32) -> f32 {
-    hd(O::MeshZ, 0, &[], &[x, y])
+    crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32
 }
 
 fn capture(op: i64, a: i64, b: i64, c: f32, d: f32) {
@@ -233,32 +232,32 @@ fn start_point(p: &Ge3DPoint) {
 
 // the effect manager's calls (a handle out when asked for)
 fn eff_unit(u: P, effect: P, handle: Option<&mut u32>) -> i64 {
-    h(O::EffUnit, u, &[pa(effect), handle.map_or(0, ptr), 0, 0, 0])
+    crate::gamecpp::gameops_direct::eff_unit(u, &[pa(effect), handle.map_or(0, ptr), 0, 0, 0], &[])
 }
 
 fn eff_between_units(from: P, to: P, effect: P, handle: Option<&mut u32>) -> i64 {
-    h(O::EffBetweenUnits, from, &[pa(to), pa(effect), handle.map_or(0, ptr)])
+    crate::gamecpp::gameops_direct::eff_between_units(from, &[pa(to), pa(effect), handle.map_or(0, ptr)], &[])
 }
 
 fn eff_at(u: P, at: &Ge3DPoint, effect: P, handle: Option<&mut u32>) -> i64 {
-    h(O::EffAt, u, &[cptr(at), pa(effect), handle.map_or(0, ptr), 0])
+    crate::gamecpp::gameops_direct::eff_at(u, &[cptr(at), pa(effect), handle.map_or(0, ptr), 0], &[])
 }
 
 fn eff_placed(at: &Ge3DPoint, effect: P, handle: Option<&mut u32>) -> i64 {
-    h(O::EffPlaced, 0, &[cptr(at), pa(effect), handle.map_or(0, ptr)])
+    crate::gamecpp::gameops_direct::eff_placed(0, &[cptr(at), pa(effect), handle.map_or(0, ptr)], &[])
 }
 
 fn eff_between(from: &Ge3DPoint, to: &Ge3DPoint, effect: P) -> i64 {
-    h(O::EffBetween, 0, &[cptr(from), cptr(to), pa(effect), 0])
+    crate::gamecpp::gameops_direct::eff_between(0, &[cptr(from), cptr(to), pa(effect), 0], &[])
 }
 
 /// `gSoundManager->PlayAndReturnReferencedNode(sound's sample, volume, pan, pitch, sound's looping, NULL)`.
 fn play_node(sound: P, volume: f32, pan: f32, pitch: f32) -> P {
-    hf(O::SoPlayNode, sound, &[], &[volume, pan, pitch]) as P
+    crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[volume, pan, pitch]) as P
 }
 
 fn volume(sound: P) -> f32 {
-    hd(O::SoVolume, sound, &[], &[])
+    crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32
 }
 
 /// `SetSound(node)` and the node's own reference dropped (the calamity keeps one).
@@ -271,7 +270,7 @@ fn keep_sound(c: P, node: P, secondary: bool) {
         );
         let n = super::records::cal_links(c).mSecondarySound as P;
         if n != 0 {
-            h(O::NodeDereference, n, &[]);
+            crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
         }
     } else {
         super::calamity_objects::ee_gamecpp_calamity_set_sound(
@@ -281,18 +280,18 @@ fn keep_sound(c: P, node: P, secondary: bool) {
         );
         let n = super::records::cal_links(c).mSound as P;
         if n != 0 {
-            h(O::NodeDereference, n, &[]);
+            crate::gamecpp::gameops_direct::node_dereference(n, &[], &[]);
         }
     }
 }
 
 fn start_action(cx: P, action: i64) {
-    h(O::CxStartAction, cx, &[action]);
-    h(O::UcActionChanged, unit_class(cx), &[pa(cx)]);
+    crate::gamecpp::gameops_direct::cx_start_action(cx, &[action], &[]);
+    crate::gamecpp::gameops_direct::uc_action_changed(unit_class(cx), &[pa(cx)], &[]);
 }
 
 fn set_disabled(cx: P, disabled: bool, reason: i64) {
-    h(O::CxSetDisabled, cx, &[disabled as i64, reason]);
+    crate::gamecpp::gameops_direct::cx_set_disabled(cx, &[disabled as i64, reason], &[]);
 }
 
 fn set_target(c: P, u: P) {
@@ -300,10 +299,10 @@ fn set_target(c: P, u: P) {
 }
 
 fn off_map(cx: P, reason: i64) {
-    h(O::CxTakeOffMap, cx, &[]);
-    let info = hp(O::PlOffMapInfo, unit_player(cx), &[pa(cx)]);
+    crate::gamecpp::gameops_direct::cx_take_off_map(cx, &[], &[]);
+    let info = crate::gamecpp::gameops_direct::pl_off_map_info(unit_player(cx), &[pa(cx)], &[]) as usize;
     if info != 0 {
-        h(O::OffMapSetReason, info, &[reason]);
+        crate::gamecpp::gameops_direct::off_map_set_reason(info, &[reason], &[]);
     }
 }
 
@@ -333,16 +332,24 @@ fn find_placement(kl: P, cx: P, x: c_ulong, y: c_ulong) -> Option<GeTransformati
     (ok != 0).then_some(t)
 }
 
-fn host_tiles(host: P) -> *mut c_void {
-    let v = hp(O::HostTiles, host, &[]);
-    h(O::MpTileVecClear, v, &[]);
-    v as *mut c_void
+/// The run's host (calamity_io.rs `CalHost`, a Rust object the run's ffi context points at).
+fn ch<'a>(host: P) -> &'a mut super::calamity_io::CalHost {
+    // SAFETY: the live run's host (class_run's), used on the run's thread
+    unsafe { &mut *(host as *mut super::calamity_io::CalHost) }
 }
 
-fn host_scratch(host: P) -> *mut c_void {
-    let v = hp(O::HostScratch, host, &[]);
-    h(O::VecUnitsClear, v, &[]);
-    v as *mut c_void
+/// The host's tile list, emptied for a search.
+fn host_tiles<'a>(host: P) -> &'a mut Vec<ee_sim::units::uu_tiles::Tile> {
+    let t = &mut ch(host).tiles;
+    t.clear();
+    t
+}
+
+/// The host's unit list for a step's own search, emptied.
+fn host_scratch<'a>(host: P) -> &'a mut Vec<u64> {
+    let u = &mut ch(host).scratch;
+    u.clear();
+    u
 }
 
 // ---- the state around each call
@@ -389,13 +396,13 @@ fn caster_effect(kl: P, c: P, call: &EeCalamityCall, with_handle: bool) -> u32 {
 
 /// A unit's orders cleared and the unit enabled (the time warp's start, the mind control's cure).
 fn clear_orders(cx: P) {
-    h(O::CxClearBuildTargets, cx, &[]);
+    crate::gamecpp::gameops_direct::cx_clear_build_targets(cx, &[], &[]);
     let mut i: c_ulong = 0;
-    while i < h(O::CxNumGoalQueues, cx, &[]) as c_ulong {
-        h(O::CxClearGoalQueue, cx, &[i as i64]);
+    while i < crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) as c_ulong {
+        crate::gamecpp::gameops_direct::cx_clear_goal_queue(cx, &[i as i64], &[]);
         i = i.wrapping_add(1);
     }
-    h(O::CxClearGoals, cx, &[0]);
+    crate::gamecpp::gameops_direct::cx_clear_goals(cx, &[0], &[]);
     set_disabled(cx, false, 0);
 }
 
@@ -442,7 +449,7 @@ fn create_storm(kl: P, c: P) -> bool {
         return false;
     }
     eff_unit(u, effect(kl, 2), None);
-    h(O::CxSetBuilt, complex(u), &[1, 0, 1]);
+    crate::gamecpp::gameops_direct::cx_set_built(complex(u), &[1, 0, 1], &[]);
     set_target(c, u);
     true
 }
@@ -452,25 +459,20 @@ fn create_storm(kl: P, c: P) -> bool {
 fn affected_tiles(host: P, kl: P, c: P, immunity: bool) -> Vec<[i32; 2]> {
     let at = target_location(c);
     let v = host_tiles(host);
-    // SAFETY: the host's tile vector
-    let tiles = unsafe {
-        ee_sim::units::uu_ffi::ee_units_uu_tiles_in_radius(
-            floor(at.x),
-            floor(at.y),
-            klass(kl).mRadiusTiles as u32,
-            1,
-            v,
-        );
-        tiles_of(v)
-    };
+    ee_sim::units::uu_ffi::tiles_in_radius(floor(at.x), floor(at.y), klass(kl).mRadiusTiles as u32, true, v);
+    let tiles = v.clone();
     let mut out = Vec::new();
     for t in tiles {
-        if h(O::MapTile, 0, &[t[0] as i64, t[1] as i64]) == 0 {
+        if crate::gamecpp::gameops_direct::map_tile(0, &[t[0] as i64, t[1] as i64], &[]) == 0 {
             continue;
         }
         if !immunity
             || !klass(kl).mIsBlockedByImmunity
-            || h(O::AeHas, 0, &[3, t[0] as i64, t[1] as i64, cal(c).mPlayerNumber as i64]) == 0
+            || crate::gamecpp::gameops_direct::ae_has(
+                0,
+                &[3, t[0] as i64, t[1] as i64, cal(c).mPlayerNumber as i64],
+                &[],
+            ) == 0
         {
             out.push(t);
         }
@@ -487,21 +489,19 @@ fn apply_effect(host: P, kl: P, c: P) {
     let leprosy = klass(kl).mClassEnum as i32 == kind::CAL_K_LEPROSY;
     let at = target_location(c);
     affected_tiles(host, kl, c, !leprosy);
-    let v = host_scratch(host);
-    // SAFETY: the host's unit vector
-    let units = unsafe {
-        ee_sim::units::uu_ffi::ee_units_uu_units_in_radius(at.x, at.y, klass(kl).mRadiusTiles as f32, v);
-        units_of(v)
-    };
-    let helper = hp(O::ContagionHelper, 0, &[cal(c).mIntPlaceHolder1 as i64]);
+    let units = ee_sim::units::uu_ffi::units_in_radius(at.x, at.y, klass(kl).mRadiusTiles as f32);
+    *host_scratch(host) = units.clone();
+    let helper = super::calamity_objects::contagion_helper(cal(c).mIntPlaceHolder1);
     for &u in units.iter().rev() {
         let u = u as P;
         let unit_type = ucf(unit_class(u)).mUnitType as i64;
-        if h(O::UnitSetContains, 0, &[unit_type, klass(kl).mUnitSet as i64]) == 0 {
+        if crate::gamecpp::gameops_direct::unit_set_contains(0, &[unit_type, klass(kl).mUnitSet as i64], &[]) == 0 {
             continue;
         }
         if leprosy {
-            if klass(kl).mIsBlockedByImmunity && h(O::CxGetEffect, u, &[3, ptr(&mut effect_out)]) != 0 {
+            if klass(kl).mIsBlockedByImmunity
+                && crate::gamecpp::gameops_direct::cx_get_effect(u, &[3, ptr(&mut effect_out)], &[]) != 0
+            {
                 if effect_out != 0 {
                     eff_unit(u, effect_out, None);
                 }
@@ -534,7 +534,11 @@ fn leprosy_effects(host: P, kl: P, c: P) {
     for t in tiles {
         let x = t[0] as f32 + (random() - 0.5) + 0.5;
         let y = t[1] as f32 + (generate() - 0.5) + 0.5;
-        let z = hd(O::TileHeight, hp(O::MapTile, 0, &[t[0] as i64, t[1] as i64]), &[], &[]);
+        let z = crate::gamecpp::gameops_direct::tile_height_f(
+            crate::gamecpp::gameops_direct::map_tile(0, &[t[0] as i64, t[1] as i64], &[]) as usize,
+            &[],
+            &[],
+        ) as f32;
         eff_between(&source, &Ge3DPoint::new(x, y, z), effect(kl, 1));
     }
 }
@@ -554,22 +558,21 @@ fn volcano_clear_area(host: P, uc: P, x: c_long, y: c_long) {
         top: top as f32,
     };
     let v = host_scratch(host);
-    // SAFETY: the host's unit vector
-    let units = unsafe {
-        ee_sim::units::uu_ffi::ee_units_uu_units_in_rectangle(area.left, area.top, area.right, area.bottom, v);
-        units_of(v)
-    };
+    ee_sim::units::uu_ffi::units_in_rectangle(area.left, area.top, area.right, area.bottom, v);
+    let units = v.clone();
     for &u in &units {
         let cx = complex(u as P);
         if cx == 0 || ee_sim::units::uu_ffi::ee_units_uu_is_unit_movable(cx as u64) == 0 {
             continue;
         }
         let mut moved = false;
-        if h(O::CxWaypointCount, cx, &[]) > 0 {
-            while h(O::CxNextWaypoint, cx, &[]) == 0 {
+        if crate::gamecpp::gameops_direct::cx_waypoint_count(cx, &[], &[]) > 0 {
+            while crate::gamecpp::gameops_direct::cx_next_waypoint(cx, &[], &[]) == 0 {
                 let mut waypoint = Ge3DPoint::default();
                 let mut length = 0f32;
-                if h(O::CxGetPathStart, cx, &[ptr(&mut waypoint), ptr(&mut length)]) != 0 {
+                if crate::gamecpp::gameops_direct::cx_get_path_start(cx, &[ptr(&mut waypoint), ptr(&mut length)], &[])
+                    != 0
+                {
                     continue;
                 }
                 let (wx, wy) = (waypoint.x, waypoint.y);
@@ -586,27 +589,22 @@ fn volcano_clear_area(host: P, uc: P, x: c_long, y: c_long) {
         if moved {
             continue;
         }
-        let tv = hp(O::HostTiles, host, &[]) as *mut c_void;
-        // SAFETY: the host's tile vector (replaced: not appended)
-        let tiles = unsafe {
-            ee_sim::units::uu_ffi::ee_units_uu_block_ring(
-                0,
-                left as i32,
-                top as i32,
-                size as i32,
-                size as i32,
-                tv,
-                0,
-                1,
-            );
-            h(O::SortTilesNear, tv as P, &[left.wrapping_add(size).wrapping_sub(1) as i64, top as i64]);
-            tiles_of(tv)
+        // the host's tile list (replaced: not appended), sorted nearest the corner first by MSVC's std::sort
+        // (EETileDistanceLess: the order of tiles at one distance is the introsort's)
+        let tv = &mut ch(host).tiles;
+        ee_sim::units::uu_ffi::block_ring(0, left as i32, top as i32, size as i32, size as i32, tv, false, true);
+        let (cx0, cy0) = (left.wrapping_add(size).wrapping_sub(1), top);
+        let d = |t: &ee_sim::units::uu_tiles::Tile| {
+            let (dy, dx) = (cy0.wrapping_sub(t[1] as c_long), cx0.wrapping_sub(t[0] as c_long));
+            dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
         };
+        ee_sim::units::msvc_sort::sort_by(tv, |a, b| d(a) < d(b));
+        let tiles = tv.clone();
         for t in tiles {
             let (tx, ty) = (t[0] as i64, t[1] as i64);
-            let tile = hp(O::MapTile, 0, &[tx, ty]);
+            let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx, ty], &[]) as usize;
             if tile == 0
-                || h(O::TileUnits, tile, &[]) != 0
+                || crate::gamecpp::gameops_direct::tile_units(tile, &[], &[]) != 0
                 || ee_sim::units::uu_ffi::ee_units_uu_can_stand_on(t[0], t[1], cx as u64) == 0
             {
                 continue;
@@ -615,13 +613,13 @@ fn volcano_clear_area(host: P, uc: P, x: c_long, y: c_long) {
             let mut at = Ge3DPoint::new(t[0] as f32 + 0.5, t[1] as f32 + 0.5, tr.z());
             let class = unit_class(cx);
             if ucf(class).mDomains & k::CAL_C_MOVEMENT_AIR != 0 {
-                at.z = hd(O::UcHeightAt, class, &[pa(cx), cptr(&at)], &[]);
+                at.z = crate::gamecpp::gameops_direct::uc_height_at_f(class, &[pa(cx), cptr(&at)], &[]) as f32;
             } else if mesh_valid(tx, ty) {
                 at.z = mesh_z(at.x, at.y);
             }
             set_position(&mut tr, at.x, at.y, at.z);
             set_transformation(cx, &tr);
-            h(O::CxDropPath, cx, &[]);
+            crate::gamecpp::gameops_direct::cx_drop_path(cx, &[], &[]);
             start_action(cx, k::CAL_C_ACTION_IDLE);
             break;
         }
@@ -640,7 +638,7 @@ fn wmax(a: f32, b: f32) -> f32 {
 /// EECCVolcano::GetMaximumHeight 0xb4b62: the highest terrain mesh height in the 7 by 7 tile block around the
 /// location.
 fn volcano_maximum_height(at: &Ge3DPoint) -> f32 {
-    let z = |x: i32, y: i32| hd(O::MeshGetZ, 0, &[x as i64, y as i64], &[]);
+    let z = |x: i32, y: i32| crate::gamecpp::gameops_direct::mesh_get_z_f(0, &[x as i64, y as i64], &[]) as f32;
     let mut maximum = -3.4028235e38f32;
     let radius = floor(3.5);
     let end_x = floor(at.x).wrapping_add(radius);
@@ -673,7 +671,7 @@ fn create_volcano(host: P, kl: P, c: P) {
     let u =
         super::calamity_objects::create_unit(c, index as c_long, &mut t as *mut _ as P, cal(c).mPlayerNumber as c_long);
     if u != 0 {
-        h(O::CxSetBuilt, complex(u), &[1, 0, 1]);
+        crate::gamecpp::gameops_direct::cx_set_built(complex(u), &[1, 0, 1], &[]);
         volcano_clear_area(host, uc, floor(at.x - 0.5) as c_long, floor(at.y - 0.5) as c_long);
         set_target(c, u);
     }
@@ -709,11 +707,10 @@ fn warp_return(kl: P, c: P) {
         return;
     }
     let cx = complex(target_unit);
-    h(O::CxSetIsTinted, cx, &[1]);
-    // SAFETY: the calamity's U2DPoint<unsigned long> member
-    let tile = unsafe { *rec::<[c_ulong; 2]>(O::CalTile, c) };
+    crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[1], &[]);
+    let tile = super::records::cal_tile(c);
     let Some(mut t) = find_placement(kl, cx, tile[0], tile[1]) else {
-        h(O::UnKill, cx, &[1, 0, 0]);
+        crate::gamecpp::gameops_direct::un_kill(cx, &[1, 0, 0], &[]);
         return;
     };
     let (ground, valid) = ground_at(t.x(), t.y());
@@ -724,14 +721,14 @@ fn warp_return(kl: P, c: P) {
     } else if domains & k::CAL_C_MOVEMENT_SEA != 0 && valid {
         // put the ship back on the water surface
         let mut g = position(&t);
-        h(O::UcGroundLocation, class, &[ptr(&mut g)]);
+        crate::gamecpp::gameops_direct::uc_ground_location(class, &[ptr(&mut g)], &[]);
         t.m[2][3] = g.z;
     }
     let mut at = position(&t);
-    at.z = hd(O::CxEffectHeight, cx, &[1], &[]) * 0.5 + at.z;
+    at.z = crate::gamecpp::gameops_direct::cx_effect_height_f(cx, &[1], &[]) as f32 * 0.5 + at.z;
     eff_placed(&at, effect(kl, 4), None);
     let mut at = position(&t);
-    at.z = hd(O::CxEffectHeight, cx, &[1], &[]) + at.z + 0.2;
+    at.z = crate::gamecpp::gameops_direct::cx_effect_height_f(cx, &[1], &[]) as f32 + at.z + 0.2;
     warp_effect(kl, &at, c, false);
     t.set_orientation(RotationOrder::Ypr, cal(c).mFloatPlaceHolder2, 0.0, 0.0);
     set_transformation(cx, &t);
@@ -752,7 +749,7 @@ fn warp_depart(c: P) {
         f.mBoolPlaceHolder2 = true;
         return;
     }
-    h(O::CxSetIsTinted, cx, &[0]);
+    crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[0], &[]);
     let p = unit_position(cx);
     let (ground, _) = ground_at(p.x, p.y);
     cal(c).mFloatPlaceHolder1 = p.z - ground;
@@ -771,11 +768,11 @@ fn teleport_to(kl: P, caster_unit: P, x: c_long, y: c_long) -> bool {
     let group = crate::gamecpp::records::cx(cx).mActiveGroup as P;
     if group != 0 {
         let at = position(&t);
-        h(O::GroupTell, group, &[pa(cx), cptr(&at)]);
+        crate::gamecpp::gameops_direct::group_tell(group, &[pa(cx), cptr(&at)], &[]);
     }
     eff_unit(caster_unit, effect(kl, 2), None);
     let hit_points = lrintf(uf(cx).mHitPoints as f32 * klass(kl).mDamageShare);
-    h(O::CxSetHitPoints, cx, &[if 1 > hit_points { 1 } else { hit_points as i64 }]);
+    crate::gamecpp::gameops_direct::cx_set_hit_points(cx, &[if 1 > hit_points { 1 } else { hit_points as i64 }], &[]);
     set_disabled(cx, false, 0);
     true
 }
@@ -793,11 +790,11 @@ fn teleport(kl: P, c: P) {
     let cx = complex(caster_unit);
     let at = target_location(c);
     // SAFETY: the unit's U2DPoint<float> member
-    let left = unsafe { *rec::<[f32; 2]>(O::CxU0DC, cx) };
+    let left = unsafe { *(crate::gamecpp::gameops_direct::cx_u0_dc(cx, &[], &[]) as usize as *const [f32; 2]) };
     if !teleport_to(kl, caster_unit, floor(at.x) as c_long, floor(at.y) as c_long)
         && !teleport_to(kl, caster_unit, floor(left[0]) as c_long, floor(left[1]) as c_long)
     {
-        h(O::UnKill, cx, &[1, 0, 0]);
+        crate::gamecpp::gameops_direct::un_kill(cx, &[1, 0, 0], &[]);
     }
 }
 
@@ -811,21 +808,21 @@ fn teleport_hold(c: P) {
     set_disabled(cx, true, 0);
     let t = location(cx);
     let p = [t.x(), t.y()];
-    h(O::CxSet2DPosition, cx, &[cptr(&p)]);
+    crate::gamecpp::gameops_direct::cx_set2_d_position(cx, &[cptr(&p)], &[]);
     off_map(cx, 4);
 }
 
 /// The first part of a unit's model, LOD 0's bounding radius (None without a model or part).
 fn model_radius(u: P) -> Option<f32> {
-    let model = hp(O::UnGetModel, u, &[]);
+    let model = crate::gamecpp::gameops_direct::un_get_model(u, &[], &[]) as usize;
     if model == 0 {
         return None;
     }
-    let part = hp(O::ModelPart0, model, &[]);
+    let part = crate::gamecpp::gameops_direct::model_part0(model, &[], &[]) as usize;
     if part == 0 {
         return None;
     }
-    Some(hd(O::GeModelRadius, part, &[0], &[]))
+    Some(crate::gamecpp::gameops_direct::ge_model_radius_f(part, &[0], &[]) as f32)
 }
 
 /// EECCLogicBomb's AdjustLocation 0xb21c2: the location raised by the target model's first part's LOD-0 bounding
@@ -847,33 +844,50 @@ fn bomb_disable(kl: P, c: P) {
     if target_unit == 0 {
         return;
     }
-    let cx = hp(O::UnGetComplex, target_unit, &[]);
+    let cx = crate::gamecpp::gameops_direct::un_get_complex(target_unit, &[], &[]) as usize;
     if !(uf(cx).mHitPoints > 0) {
         return;
     }
     let e = effect(kl, 3);
     if e != 0 {
         let mut handle = 0u32;
-        let model = hp(O::UnGetModel, cx, &[]);
-        let height = hd(O::GeModelRadius, hp(O::ModelPart0, model, &[]), &[0], &[]);
+        let model = crate::gamecpp::gameops_direct::un_get_model(cx, &[], &[]) as usize;
+        let height = crate::gamecpp::gameops_direct::ge_model_radius_f(
+            crate::gamecpp::gameops_direct::model_part0(model, &[], &[]) as usize,
+            &[0],
+            &[],
+        ) as f32;
         let mut p = unit_position(cx);
         p.z = p.z + height * 1.5;
         eff_placed(&p, e, Some(&mut handle));
         *effect_handle(c) = handle;
     }
     set_disabled(cx, true, 0x1c);
-    let node = hp(O::UnTechNode, cx, &[]);
+    let node = crate::gamecpp::gameops_direct::un_tech_node(cx, &[], &[]) as usize;
     if node != 0 && crate::tech_tree::objects::data_kind(node) == 4 {
-        h(O::PlRemoveWonder, unit_player(cx), &[pa(cx)]);
+        if let Some(refs) = ee_sim::units::player::refs_of(unit_player(cx) as u64) {
+            // SAFETY: the unit's live owner (EEPlayer::RemoveWonder)
+            unsafe {
+                ee_sim::units::player_units::ee_units_player_units(&refs, 8, cx as *mut core::ffi::c_void, false, false)
+            };
+        }
     }
     if ucf(unit_class(target_unit)).mCategory as u64 != k::CAL_C_UNIT_CATEGORY_GATE {
-        h(O::CxHalt, cx, &[]);
+        crate::gamecpp::gameops_direct::cx_halt(cx, &[], &[]);
     } else {
         start_action(cx, k::CAL_C_ACTION_OPEN);
         let class = unit_class(target_unit);
-        hf(O::CxSetOpenFraction, cx, &[], &[1.0]);
-        hf(O::CxSetOpenFraction, hp(O::UcLastLinkedCarrier, class, &[pa(cx)]), &[], &[1.0]);
-        hf(O::CxSetOpenFraction, hp(O::UcLastLinked, class, &[pa(cx)]), &[], &[1.0]);
+        crate::gamecpp::gameops_direct::cx_set_open_fraction(cx, &[], &[1.0]);
+        crate::gamecpp::gameops_direct::cx_set_open_fraction(
+            crate::gamecpp::gameops_direct::uc_last_linked_carrier(class, &[pa(cx)], &[]) as usize,
+            &[],
+            &[1.0],
+        );
+        crate::gamecpp::gameops_direct::cx_set_open_fraction(
+            crate::gamecpp::gameops_direct::uc_last_linked(class, &[pa(cx)], &[]) as usize,
+            &[],
+            &[1.0],
+        );
     }
 }
 
@@ -887,33 +901,41 @@ fn launch_meteor(kl: P, c: P) {
     let start = Ge3DPoint::new(at.x + offset_x, offset_y + (at.y + 7.0), at.z + 7.0);
     let goal_at = Ge3DPoint::new(start.x, at.y + offset_y, at.z);
     let gaia = crate::gamecpp::records::g_player(0);
-    let u = hp(
-        O::UcCreateUnit,
+    let u = crate::gamecpp::gameops_direct::uc_create_unit(
         class,
         &[floor(start.x) as i64, floor(start.y) as i64, player_id(gaia) as i64, 0, pa(caster(c))],
-    );
+        &[],
+    ) as usize;
     let meteor = complex(u);
-    h(O::UcPlayCreationEffect, class, &[pa(meteor)]);
-    h(O::CxSetLauncherClass, meteor, &[pa(class)]);
-    h(O::CxSetOwner, meteor, &[pa(meteor)]);
-    let goal = hp(O::NewAttackGround, 0, &[cptr(&goal_at), 0]);
-    h(O::CxSetGoal, meteor, &[pa(goal), 0, 0]);
-    hf(O::CxSetVelocity, meteor, &[], &[hd(O::CxMaxVelocity, meteor, &[], &[])]);
-    h(O::CxSetProjectileStart, meteor, &[cptr(&start)]);
-    h(O::CxSetLocation, meteor, &[cptr(&start), 1]);
-    hf(O::CxSetHeight, meteor, &[], &[start.z]);
+    crate::gamecpp::gameops_direct::uc_play_creation_effect(class, &[pa(meteor)], &[]);
+    crate::gamecpp::gameops_direct::cx_set_launcher_class(meteor, &[pa(class)], &[]);
+    crate::gamecpp::gameops_direct::cx_set_owner(meteor, &[pa(meteor)], &[]);
+    let goal = crate::gamecpp::gameops_direct::new_attack_ground(0, &[cptr(&goal_at), 0], &[]) as usize;
+    crate::gamecpp::gameops_direct::cx_set_goal(meteor, &[pa(goal), 0, 0], &[]);
+    crate::gamecpp::gameops_direct::cx_set_velocity(
+        meteor,
+        &[],
+        &[crate::gamecpp::gameops_direct::cx_max_velocity_f(meteor, &[], &[]) as f32],
+    );
+    crate::gamecpp::gameops_direct::cx_set_projectile_start(meteor, &[cptr(&start)], &[]);
+    crate::gamecpp::gameops_direct::cx_set_location(meteor, &[cptr(&start), 1], &[]);
+    crate::gamecpp::gameops_direct::cx_set_height(meteor, &[], &[start.z]);
     let mut t = location(meteor);
     let p = position(&t);
     let direction = t.apply_vector(GeVector::new(0.0, 1.0, 0.0));
     let yaw = um_arctan2(-direction.x, direction.y);
-    h(O::CxSetFlightTime, meteor, &[0]);
-    hf(O::CxSetOrientation, meteor, &[], &[yaw, -0.707, 0.0]);
-    h(O::CxSetProjectileStart, meteor, &[cptr(&p)]);
-    hf(O::CxSetVelocity, meteor, &[], &[um_cos(-0.707) * hd(O::CxMaxVelocity, meteor, &[], &[])]);
+    crate::gamecpp::gameops_direct::cx_set_flight_time(meteor, &[0], &[]);
+    crate::gamecpp::gameops_direct::cx_set_orientation(meteor, &[], &[yaw, -0.707, 0.0]);
+    crate::gamecpp::gameops_direct::cx_set_projectile_start(meteor, &[cptr(&p)], &[]);
+    crate::gamecpp::gameops_direct::cx_set_velocity(
+        meteor,
+        &[],
+        &[um_cos(-0.707) * crate::gamecpp::gameops_direct::cx_max_velocity_f(meteor, &[], &[]) as f32],
+    );
     t.set_orientation(RotationOrder::Ypr, yaw, -0.707, 0.0);
     let mut tile_x: c_long = 0;
     let mut tile_y: c_long = 0;
-    h(O::UpdateUnitTile, meteor, &[ptr(&mut t), ptr(&mut tile_x), ptr(&mut tile_y)]);
+    crate::gamecpp::gameops_direct::update_unit_tile(meteor, &[ptr(&mut t), ptr(&mut tile_x), ptr(&mut tile_y)], &[]);
 }
 
 /// EECCCloaking::CloakUnit 0xafd37: a living capitol that is not already casting casts cloaking on itself, its power
@@ -930,8 +952,8 @@ fn cloak_unit(c: P, cx: P) {
         cf(cx).mPower = cost;
     }
     let (x, y) = (rts(cx).mTileX, rts(cx).mTileY);
-    let goal = hp(O::NewCastCalamity, cx, &[0, x as i64, y as i64, 0x43d, 1]);
-    h(O::CxSetGoal, cx, &[pa(goal), 0, 0]);
+    let goal = crate::gamecpp::gameops_direct::new_cast_calamity(cx, &[0, x as i64, y as i64, 0x43d, 1], &[]) as usize;
+    crate::gamecpp::gameops_direct::cx_set_goal(cx, &[pa(goal), 0, 0], &[]);
     start_action(cx, k::CAL_C_ACTION_CALAMITY_PRE_CAST);
 }
 
@@ -940,17 +962,14 @@ fn cloak_unit(c: P, cx: P) {
 fn cloak_group(host: P, c: P, cx: P, area_effect: P) {
     let v = host_scratch(host);
     let player = player_id(unit_player(cx));
-    // SAFETY: the host's unit vector
-    let candidates = unsafe {
-        ee_sim::units::uu_ffi::ee_units_uu_player_units_of_type(k::CAL_C_UNIT_TYPE_CAPITOL as i32, player as i32, v);
-        units_of(v)
-    };
-    let range = hd(O::AeRadius, area_effect, &[], &[]) * 2.0;
+    ee_sim::units::uu_ffi::player_units_of_type(k::CAL_C_UNIT_TYPE_CAPITOL as i32, player as i32, v);
+    let candidates = v.clone();
+    let range = crate::gamecpp::gameops_direct::ae_radius_f(area_effect, &[], &[]) as f32 * 2.0;
     let mut group: Vec<P> = vec![cx];
     loop {
         let mut added = false;
         for &cand in &candidates {
-            let cand = hp(O::UnCastComplex, cand as P, &[]);
+            let cand = crate::gamecpp::gameops_direct::un_cast_complex(cand as P, &[], &[]) as usize;
             if group.contains(&cand) {
                 continue;
             }
@@ -969,7 +988,7 @@ fn cloak_group(host: P, c: P, cx: P, area_effect: P) {
         }
     }
     for &m in &group {
-        let m = hp(O::UnCastComplex, m, &[]);
+        let m = crate::gamecpp::gameops_direct::un_cast_complex(m, &[], &[]) as usize;
         if m != cx {
             cloak_unit(c, m);
         }
@@ -1047,20 +1066,20 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
     } else if is(kind::CAL_K_TIME_WARP, 1) {
         let cx = complex(target_unit);
         set_disabled(cx, true, 0xf);
-        h(O::CxHalt, complex(target_unit), &[]);
+        crate::gamecpp::gameops_direct::cx_halt(complex(target_unit), &[], &[]);
     } else if is(kind::CAL_K_TIME_WARP, 2) {
         // the warp's effect above the unit
         let cx = complex(target_unit);
         let mut handle = 0u32;
         let mut at = unit_position(cx);
-        at.z = hd(O::CxEffectHeight, cx, &[1], &[]) + at.z + 0.2;
+        at.z = crate::gamecpp::gameops_direct::cx_effect_height_f(cx, &[1], &[]) as f32 + at.z + 0.2;
         start_point(&at);
         eff_at(caster_unit, &at, effect(kl, 1), Some(&mut handle));
         out.id = handle;
     } else if is(kind::CAL_K_TIME_WARP, 3) {
         // untinted, its orders cleared, enabled; its category
         let cx = complex(target_unit);
-        h(O::CxSetIsTinted, cx, &[0]);
+        crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[0], &[]);
         clear_orders(cx);
         out.value = ucf(unit_class(cx)).mCategory as i32;
     } else if is(kind::CAL_K_TIME_WARP, 4) {
@@ -1077,7 +1096,7 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             k::CAL_C_TECH_CONSCRIPTION_SPELL as std::ffi::c_long,
         );
         let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
-        out.ok = h(O::PlCanAfford, player, &[pa(tech), unit_type, 1]) != 0;
+        out.ok = crate::gamecpp::gameops_direct::pl_can_afford(player, &[pa(tech), unit_type, 1], &[]) != 0;
     } else if is(kind::CAL_K_CONSCRIPTION, 2) {
         let target_cx = complex(target_unit);
         let player = unit_player(caster_unit);
@@ -1086,9 +1105,9 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             k::CAL_C_TECH_CONSCRIPTION_SPELL as std::ffi::c_long,
         );
         let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
-        hf(O::PlPay, player, &[pa(tech), unit_type], &[1.0]);
-        h(O::CxPlayEffect, target_cx, &[0x138d]);
-        h(O::PlayUnitEffect, target_cx, &[0x138d]);
+        crate::gamecpp::gameops_direct::pl_pay(player, &[pa(tech), unit_type], &[1.0]);
+        crate::gamecpp::gameops_direct::cx_play_effect(target_cx, &[0x138d], &[]);
+        crate::gamecpp::gameops_direct::play_unit_effect(target_cx, &[0x138d], &[]);
     } else if is(kind::CAL_K_LOGIC_BOMB, 1) {
         let mut at = Ge3DPoint::new(call.x, call.y, call.z);
         bomb_adjust(c, &mut at);
@@ -1098,49 +1117,62 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
     } else if is(kind::CAL_K_LOGIC_BOMB, 2) {
         // the target enabled again; its node's kind (-1 without one)
         set_disabled(complex(target_unit), false, 0);
-        h(O::UcActionChanged, unit_class(target_unit), &[pa(complex(target_unit))]);
-        let node = hp(O::UnTechNode, target_unit, &[]);
+        crate::gamecpp::gameops_direct::uc_action_changed(unit_class(target_unit), &[pa(complex(target_unit))], &[]);
+        let node = crate::gamecpp::gameops_direct::un_tech_node(target_unit, &[], &[]) as usize;
         out.value = if node != 0 { crate::tech_tree::objects::data_kind(node) as i32 } else { -1 };
     } else if is(kind::CAL_K_LOGIC_BOMB, 3) {
-        h(O::PlAddWonder, unit_player(target_unit), &[pa(complex(target_unit)), 0]);
+        crate::gamecpp::gameops_direct::pl_add_wonder(unit_player(target_unit), &[pa(complex(target_unit)), 0], &[]);
     } else if is(kind::CAL_K_DROP_OBJECT, 1) {
         // the dropped unit next to the target, attacking it
         let dropper = complex(caster_unit);
         let mut at = Ge3DPoint::default();
-        let drop_target = hp(O::CombatFindDrop, dropper, &[pa(target_unit), ptr(&mut at)]);
+        let drop_target =
+            crate::gamecpp::gameops_direct::combat_find_drop(dropper, &[pa(target_unit), ptr(&mut at)], &[]) as usize;
         let class = crate::tech_tree::objects::class_at(klass(kl).mUnitClassIndex as i64);
         let player = player_id(unit_player(dropper));
-        let u = hp(O::UcCreateUnit, class, &[floor(at.x) as i64, floor(at.y) as i64, player as i64, 0, pa(dropper)]);
-        h(O::CxSetLauncherClass, complex(u), &[pa(class)]);
-        h(O::CxSetOwner, complex(u), &[pa(complex(u))]);
-        let goal = hp(O::NewAttackUnit, hp(O::UnGetComplex, u, &[]), &[pa(drop_target), 0, 0]);
-        h(O::CxSetGoal, complex(u), &[pa(goal), 0, 0]);
-        hf(O::CxSetVelocity, complex(u), &[], &[0.0]);
-        h(O::CxSetProjectileStart, complex(u), &[cptr(&at)]);
-        hf(O::CxSetHeight, complex(u), &[], &[at.z]);
+        let u = crate::gamecpp::gameops_direct::uc_create_unit(
+            class,
+            &[floor(at.x) as i64, floor(at.y) as i64, player as i64, 0, pa(dropper)],
+            &[],
+        ) as usize;
+        crate::gamecpp::gameops_direct::cx_set_launcher_class(complex(u), &[pa(class)], &[]);
+        crate::gamecpp::gameops_direct::cx_set_owner(complex(u), &[pa(complex(u))], &[]);
+        let goal = crate::gamecpp::gameops_direct::new_attack_unit(
+            crate::gamecpp::gameops_direct::un_get_complex(u, &[], &[]) as usize,
+            &[pa(drop_target), 0, 0],
+            &[],
+        ) as usize;
+        crate::gamecpp::gameops_direct::cx_set_goal(complex(u), &[pa(goal), 0, 0], &[]);
+        crate::gamecpp::gameops_direct::cx_set_velocity(complex(u), &[], &[0.0]);
+        crate::gamecpp::gameops_direct::cx_set_projectile_start(complex(u), &[cptr(&at)], &[]);
+        crate::gamecpp::gameops_direct::cx_set_height(complex(u), &[], &[at.z]);
     } else if is(kind::CAL_K_CLOAKING, 1) {
         // the cloak's area effect on the caster, the target its position, the sound, the cloak flag; a capitol's
         // group
-        let cx = hp(O::UnCastComplex, caster_unit, &[]);
-        let area_effect = hp(O::AeCreate, 0, &[0x2e, pa(cx)]);
-        h(O::CxAreaEffectsAdd, cx, &[pa(area_effect)]);
-        h(O::RefDereference, area_effect, &[]);
+        let cx = crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize;
+        let area_effect = crate::gamecpp::gameops_direct::ae_create(0, &[0x2e, pa(cx)], &[]) as usize;
+        crate::gamecpp::gameops_direct::cx_area_effects_add(cx, &[pa(area_effect)], &[]);
+        crate::gamecpp::gameops_direct::ref_dereference(area_effect, &[], &[]);
         super::records::cal_links(c).mTargetLocation = unit_position(cx);
         let sound = klass(kl).mSound as P;
         let node = play_node(sound, volume(sound), 0.0, 1.0);
         keep_sound(c, node, false);
         cf(cx).mCloaked = 1;
-        h(O::HostSetPending, r.host, &[pa(area_effect)]);
+        ch(r.host).pending = area_effect;
         out.ok = ucf(unit_class(cx)).mUnitType as u64 == k::CAL_C_UNIT_TYPE_CAPITOL;
     } else if is(kind::CAL_K_CLOAKING, 2) {
-        let cx = hp(O::UnCastComplex, caster_unit, &[]);
-        cloak_group(r.host, c, cx, hp(O::HostPending, r.host, &[]));
+        let cx = crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize;
+        cloak_group(r.host, c, cx, ch(r.host).pending);
     } else if is(kind::CAL_K_CLOAKING, 3) {
         eff_unit(caster_unit, effect(kl, 1), None);
     } else if is(kind::CAL_K_CLOAKING, 4) {
-        h(O::CxAreaEffectsRemove, hp(O::UnCastComplex, caster_unit, &[]), &[8]);
+        crate::gamecpp::gameops_direct::cx_area_effects_remove(
+            crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize,
+            &[8],
+            &[],
+        );
     } else if is(kind::CAL_K_CLOAKING, 5) {
-        cf(hp(O::UnCastComplex, caster_unit, &[])).mCloaked = 0;
+        cf(crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize).mCloaked = 0;
     } else {
         return false;
     }
@@ -1148,7 +1180,7 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
 }
 
 fn host_unit(host: P, index: i32) -> P {
-    hp(O::HostUnitAt, host, &[index as i64])
+    ch(host).units[index as usize] as P
 }
 
 /// Every call of the classes' Rust starts, stops and updates; false for one no class answers.
@@ -1160,44 +1192,49 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
         // plain members never reach this host)
         C::TargetHandle => out.key = target(c) as u64,
         C::CasterHandle => out.key = caster(c) as u64,
-        C::WorldHandle => out.key = hp(O::WorldAddr, 0, &[]) as u64,
+        C::WorldHandle => out.key = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as u64,
         C::HelperUpdate => {
-            let helper = hp(O::ContagionHelper, 0, &[call.index as i64]);
+            let helper = super::calamity_objects::contagion_helper(call.index as c_long);
             capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, (helper != 0) as i64, 0.0, 0.0);
             if helper != 0 {
                 crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(helper as *mut c_void, call.x);
             }
         }
         C::Sound => {
-            let sound = hp(O::HostSound, host, &[(call.index != 0) as i64]);
-            hf(O::KlUpdateSound, kl, &[pa(c), pa(sound), (call.value != 0) as i64], &[call.x, call.y]);
+            let sound = ch(host).sounds[(call.index != 0) as usize];
+            super::calamity_objects::ee_gamecpp_calamity_class_update_sound(
+                c as *mut c_void,
+                sound as *mut c_void,
+                call.x,
+                call.y,
+                call.value != 0,
+            );
         }
         C::UnitsNear => {
             let at = [call.x, call.y, call.z];
-            let units = hp(O::HostUnits, host, &[]) as *mut c_void;
-            // SAFETY: the host's unit vector
-            let near = unsafe { ee_sim::units::uu_ffi::ee_units_uu_units_near(&at, call.w, units) };
+            ch(host).units = ee_sim::units::uu_ffi::units_near(at, call.w);
+            let near = ch(host).units.len() as i32;
             capture(cap::CAL_W_UNITS_NEAR, near as i64, 0, 0.0, 0.0);
             out.value = near;
-            out.id = h(O::HostUnitCount, host, &[]) as u32;
+            out.id = near as u32;
         }
-        C::CasterContinent => out.value = h(O::ContinentOfUnit, caster(c), &[]) as i32,
+        C::CasterContinent => out.value = crate::gamecpp::gameops_direct::continent_of_unit(caster(c), &[], &[]) as i32,
         C::QuakeUnit => {
             // the earthquake's tests in its order: a land building, alive, then the continent
             let u = host_unit(host, call.index);
             out.id = rts(u).mUnitID as u32;
-            if h(O::UcIsLandBuilding, unit_class(u), &[]) != 0 {
+            if crate::gamecpp::gameops_direct::uc_is_land_building(unit_class(u), &[], &[]) != 0 {
                 out.flags |= 1;
                 if uf(u).mHitPoints > 0 {
                     out.flags |= 2;
-                    out.value = h(O::ContinentOfUnit, u, &[]) as i32;
+                    out.value = crate::gamecpp::gameops_direct::continent_of_unit(u, &[], &[]) as i32;
                 }
             }
         }
         C::Immune => {
             let u = host_unit(host, call.index);
             let mut e: P = 0;
-            if h(O::CxGetEffect, u, &[3, ptr(&mut e)]) != 0 {
+            if crate::gamecpp::gameops_direct::cx_get_effect(u, &[3, ptr(&mut e)], &[]) != 0 {
                 capture(cap::CAL_W_IMMUNE, rts(u).mUnitID as i64, 0, 0.0, 0.0);
                 if e != 0 {
                     eff_unit(u, e, None);
@@ -1207,9 +1244,9 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
         }
         C::Carried => {
             let u = host_unit(host, call.index);
-            if h(O::CxIsCarried, u, &[]) != 0 {
+            if crate::gamecpp::gameops_direct::cx_is_carried(u, &[], &[]) != 0 {
                 out.ok = true;
-                out.key = hp(O::CxOutermostCarrier, u, &[]) as u64;
+                out.key = crate::gamecpp::gameops_direct::cx_outermost_carrier(u, &[], &[]) as usize as u64;
             }
         }
         C::TakeHit => {
@@ -1218,7 +1255,11 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             let mode: i64 = if klass(kl).mIsBlockedByImmunity { 2 } else { 3 };
             let player = cal(c).mPlayerNumber;
             capture(cap::CAL_W_TAKE_HIT, rts(u).mUnitID as i64, call.value as i64, player as f32, mode as f32);
-            h(O::UnTakeHit, u, &[pa(attacker), call.value as i64, player as i64, mode]);
+            crate::gamecpp::gameops_direct::un_take_hit(
+                u,
+                &[pa(attacker), call.value as i64, player as i64, mode],
+                &[],
+            );
         }
         C::StormUnit => {
             // the hurricane's tests in its order, stopping at the first that skips the unit
@@ -1235,7 +1276,9 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             } else if enemy(storm_player, player_id(player)) != 0 {
                 out.flags |= 4;
                 let unit_type = ucf(unit_class(u)).mUnitType as i64;
-                if h(O::UnitSetContains, 0, &[unit_type, klass(kl).mUnitSet as i64]) != 0 {
+                if crate::gamecpp::gameops_direct::unit_set_contains(0, &[unit_type, klass(kl).mUnitSet as i64], &[])
+                    != 0
+                {
                     out.flags |= 8;
                     if uf(u).mHitPoints > 0 {
                         out.flags |= 16;
@@ -1268,17 +1311,17 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             out.x = x;
         }
         C::RandomRange => {
-            let x = hd(O::PhysRandomRange, 0, &[], &[call.x, call.y]);
+            let x = crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[call.x, call.y]) as f32;
             capture(cap::CAL_W_RANDOM, 1, 0, x, 0.0);
             out.x = x;
         }
         C::PlayClassSound => {
-            h(O::KlPlaySound, kl, &[pa(c)]);
+            super::calamity_objects::ee_gamecpp_calamity_class_play_sound(kl as *mut c_void, c as *mut c_void);
         }
         C::DestroyEffect => {
             let handle = call.value as u32;
             capture(cap::CAL_W_DESTROY_EFFECT, handle as c_long as i64, 0, 0.0, 0.0);
-            h(O::EffDestroy, 0, &[handle as i64]);
+            crate::gamecpp::gameops_direct::eff_destroy(0, &[handle as i64], &[]);
         }
         C::MeshZ => out.x = mesh_z(call.x, call.y),
         // the starts' and stops' (calamity_start.rs)
@@ -1286,23 +1329,29 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             super::calamity_objects::ee_gamecpp_calamity_stop_sound(c as *mut std::ffi::c_void, call.index != 0);
         }
         C::DestroyHelper => {
-            h(O::ContagionDestroyVerify, 0, &[call.index as i64, call.value as i64]);
+            // SAFETY: the world's live manager
+            let done = unsafe {
+                ee_sim::tech::contagion_store_ffi::ee_contagion_manager_destroy(
+                    super::calamity_objects::contagion_rust(),
+                    call.index as c_long,
+                )
+            };
+            crate::gamecpp::gameops_direct::verify(0, &[done as i64, call.value as i64], &[]);
         }
         C::StartHelper => {
             let functor = klass(kl).mFunctor as P;
-            let id = h(O::ContagionCreate, functor, &[pa(c), 0]);
-            out.ok = hp(O::ContagionHelper, 0, &[id]) != 0;
+            let id = super::calamity_objects::contagion_create(functor, c, 0);
+            out.ok = super::calamity_objects::contagion_helper(id) != 0;
             out.value = id as i32;
         }
         C::StartSound => {
-            let sound = hp(O::HostSound, host, &[0]);
+            let sound = ch(host).sounds[0];
             let mut vol = volume(sound);
             let mut pan = 0.0f32;
             let mut pitch = 1.0f32;
             if call.value != 0 {
                 let at = Ge3DPoint::new(call.x, call.y, call.z);
-                hf(
-                    O::SoCalamityParams,
+                crate::gamecpp::gameops_direct::so_calamity_params(
                     0,
                     &[cptr(&at), ptr(&mut vol), ptr(&mut pan), ptr(&mut pitch)],
                     &[volume(sound)],
@@ -1321,20 +1370,22 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
         C::SetHeight => cal(c).mHeight = call.x,
         C::KillTarget => {
             let u = target(c);
-            h(O::UnKill, u, &[0, 0, 0]);
-            h(O::PlDeselect, unit_player(u), &[pa(u)]);
+            crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
+            crate::gamecpp::gameops_direct::pl_deselect(unit_player(u), &[pa(u)], &[]);
             set_target(c, 0);
         }
         C::CasterSightOff => {
-            h(O::CxSightOffHere, complex(caster(c)), &[]);
+            crate::gamecpp::gameops_direct::cx_sight_off_here(complex(caster(c)), &[], &[]);
         }
         C::CasterSight => out.x = cf(complex(caster(c))).mSight,
         C::CasterSightOn => {
             let cx = complex(caster(c));
-            hf(O::CxSetSight, cx, &[], &[call.x]);
-            h(O::CxSightOnHere, cx, &[]);
+            crate::gamecpp::gameops_direct::cx_set_sight(cx, &[], &[call.x]);
+            crate::gamecpp::gameops_direct::cx_sight_on_here(cx, &[], &[]);
         }
-        C::TargetProtected => out.ok = h(O::CxIsProtected, complex(target(c)), &[]) != 0,
+        C::TargetProtected => {
+            out.ok = crate::gamecpp::gameops_direct::cx_is_protected(complex(target(c)), &[], &[]) != 0
+        }
         // the classes' own (each answered for the classes whose runs send it)
         C::ClassStep => return class_step(r, call, out),
         C::Cracks => {
@@ -1345,13 +1396,13 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             // the earthquake's UpdateEpicenterFactor: the distance from the camera to the target, in the view plane
             let at = target_location(c);
             let mut view = Ge3DPoint::default();
-            h(O::ViewportInverseApply, 0, &[cptr(&at), ptr(&mut view)]);
+            crate::gamecpp::gameops_direct::viewport_inverse_apply(0, &[cptr(&at), ptr(&mut view)], &[]);
             view.y = 0.0;
             out.x = view.distance_to(Ge3DPoint::default());
         }
         C::Shake => {
             // the earthquake's ShakeCamera: the local player's camera (once per player and manager update)
-            let player = hp(O::WorldCurrentPlayer, 0, &[]);
+            let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
             // SAFETY: the live player's record
             let shaken = unsafe { &mut (*crate::gamecpp::records::pl_fields(player)).mEarthquakeShaken };
             if !*shaken {
@@ -1371,7 +1422,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
         }
         C::StormPrepare => {
             let storm_unit = complex(target(c));
-            h(O::CxSetIsDeletable, storm_unit, &[0]);
+            crate::gamecpp::gameops_direct::cx_set_is_deletable(storm_unit, &[0], &[]);
             let p = position(&location(storm_unit));
             out.x = p.x;
             out.y = p.y;
@@ -1406,13 +1457,13 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             let cx = complex(target(c));
             let mut at = unit_position(cx);
             if call.op == C::WarpAwayEffect {
-                at.z = hd(O::CxEffectHeight, cx, &[1], &[]) * 0.5 + at.z;
+                at.z = crate::gamecpp::gameops_direct::cx_effect_height_f(cx, &[1], &[]) as f32 * 0.5 + at.z;
                 eff_placed(&at, effect(kl, 4), None);
                 return true;
             }
-            at.z = hd(O::CxEffectHeight, cx, &[1], &[]) + at.z + 0.2;
+            at.z = crate::gamecpp::gameops_direct::cx_effect_height_f(cx, &[1], &[]) as f32 + at.z + 0.2;
             capture(cap::CAL_W_WARP_TINT, 0, 0, 0.0, 0.0);
-            h(O::CxSetIsTinted, cx, &[1]);
+            crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[1], &[]);
             warp_effect(kl, &at, c, true);
         }
         C::WarpDepart => {
@@ -1430,10 +1481,10 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             // EECCTimeWarp's two .bss colours 0x4e5fb8/0x4e5fc8)
             const WARP: [f32; 3] = [0.484375, 0.0, 0.734375];
             const BLACK: [f32; 3] = [0.0, 0.0, 0.0];
-            if hf(O::CxIsColor, cx, &[], &WARP) != 0 {
-                hf(O::CxSetColor, cx, &[], &BLACK);
+            if crate::gamecpp::gameops_direct::cx_is_color(cx, &[], &WARP) != 0 {
+                crate::gamecpp::gameops_direct::cx_set_color(cx, &[], &BLACK);
             } else {
-                hf(O::CxSetColor, cx, &[], &WARP);
+                crate::gamecpp::gameops_direct::cx_set_color(cx, &[], &WARP);
             }
         }
         C::Hold => {
@@ -1456,8 +1507,8 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             bomb_disable(kl, c);
         }
         C::CreateHelper => {
-            let id = h(O::ContagionCreate, klass(kl).mFunctor as P, &[pa(c), 0]);
-            capture(cap::CAL_W_CREATE_HELPER, id, 0, 0.0, 0.0);
+            let id = super::calamity_objects::contagion_create(klass(kl).mFunctor as P, c, 0);
+            capture(cap::CAL_W_CREATE_HELPER, id as i64, 0, 0.0, 0.0);
             out.value = id as i32;
         }
         C::ApplyEffect => {
@@ -1479,7 +1530,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
                 let mut handle = 0u32;
                 eff_unit(t, e, Some(&mut handle));
                 if *effect_handle(c) != 0 {
-                    h(O::EffDestroy, 0, &[*effect_handle(c) as i64]);
+                    crate::gamecpp::gameops_direct::eff_destroy(0, &[*effect_handle(c) as i64], &[]);
                 }
                 *effect_handle(c) = handle;
             }
@@ -1491,7 +1542,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             }
             let sound = klass(kl).mSecondarySound as P;
             if sound != 0 {
-                hf(O::SoPlay, sound, &[], &[volume(sound), 0.0, 1.0]);
+                crate::gamecpp::gameops_direct::so_play(sound, &[], &[volume(sound), 0.0, 1.0]);
             }
         }
         C::SpecialAttack | C::SpecialLocation => {
@@ -1500,17 +1551,17 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             if call.op == C::SpecialAttack {
                 let t = target(c);
                 capture(cap::CAL_W_SPECIAL_ATTACK, rts(t).mUnitID as i64, 0, 0.0, 0.0);
-                h(O::CxClearGoals, cx, &[0]);
-                let goal = hp(O::NewAttackUnit, cx, &[pa(t), 1, 0]);
-                h(O::CxSetGoal, cx, &[pa(goal), 0, 0]);
+                crate::gamecpp::gameops_direct::cx_clear_goals(cx, &[0], &[]);
+                let goal = crate::gamecpp::gameops_direct::new_attack_unit(cx, &[pa(t), 1, 0], &[]) as usize;
+                crate::gamecpp::gameops_direct::cx_set_goal(cx, &[pa(goal), 0, 0], &[]);
                 cf(cx).mIsSpecialAttack = true;
                 start_action(cx, k::CAL_C_ACTION_ATTACK_ENEMY_UNIT);
             } else {
                 let at = target_location(c);
                 capture(cap::CAL_W_SPECIAL_LOCATION, 0, 0, 0.0, 0.0);
-                h(O::CxClearGoals, cx, &[0]);
-                let goal = hf(O::NewLocation, 0, &[cptr(&at), 1, 1, 0, 0, 0], &[0.0]) as P;
-                h(O::CxSetGoal, cx, &[pa(goal), 0, 0]);
+                crate::gamecpp::gameops_direct::cx_clear_goals(cx, &[0], &[]);
+                let goal = crate::gamecpp::gameops_direct::new_location(0, &[cptr(&at), 1, 1, 0, 0, 0], &[0.0]) as P;
+                crate::gamecpp::gameops_direct::cx_set_goal(cx, &[pa(goal), 0, 0], &[]);
                 start_action(cx, k::CAL_C_ACTION_SPECIAL_LOCATION);
             }
         }
@@ -1523,7 +1574,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
 /// as the Rust update has it for the world step, and back after it.
 ///
 /// # Safety
-/// `ctx` is the run's `EECalamityUpdateHost`, the pointers valid for the call (ee/EECalamityUpdate.h).
+/// `ctx` is the run's host (calamity_io.rs `CalHost`), the pointers valid for the call.
 #[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_calamity_call(
     ctx: *mut c_void,
@@ -1532,7 +1583,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_call(
     reply: *mut EeCalamityReply,
 ) {
     let host = ctx as P;
-    let r = Run { host, kl: hp(O::HostClass, host, &[]), c: hp(O::HostCalamity, host, &[]) };
+    let r = Run { host, kl: ch(host).class, c: ch(host).calamity };
     // SAFETY: the caller's contract; the state and call are copied, the reply written once
     unsafe {
         let mut s = *state;
@@ -1540,7 +1591,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_call(
         state_to(&s, r.c);
         let mut out = EeCalamityReply::default();
         let answered = answer(&r, &call, &mut out);
-        h(O::Verify, 0, &[answered as i64, 1]);
+        crate::gamecpp::gameops_direct::verify(0, &[answered as i64, 1], &[]);
         state_from(r.c, &mut s);
         *state = s;
         *reply = out;

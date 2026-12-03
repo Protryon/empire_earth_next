@@ -28,15 +28,17 @@ public:
     // inline: the 3D effects load the parameters as values (provisional name)
     float GetParam2() const { return this->mParam2; }
     // the unit EEGraphicEffect.cpp (0xd6bed..0xd72c1); the ctor copies a database record
-    EEGraphicEffect(const EeDataGraphicEffectFields& inFields, EEGraphicObject* inGraphicObject) : EeDataGraphicEffectFields(inFields), mGraphicObject(inGraphicObject) {  }
+    EEGraphicEffect(const EeDataGraphicEffectFields& inFields, EEGraphicObject* inGraphicObject) : UReferenceCounter(URefKind<EEGraphicEffect>(EeRefKind::GraphicEffect)), EEMedia(EE_MEDIA_KIND_EFFECT), EeDataGraphicEffectFields(inFields), mGraphicObject(inGraphicObject) {  }
     // ??_G 0xd6e5d (EEMedia's adjusting thunk 0xd726c), dtor 0xd6e79
-    virtual ~EEGraphicEffect() {  }
-    virtual long LoadMedia();               // EEMedia +0x04 0xd72a9
-    virtual long UnloadMedia();             // EEMedia +0x08 0xd72b6
+    ~EEGraphicEffect() {  }
+    long LoadMedia() { this->Load(false); return 0; }   // EEMedia +0x04 0xd72a9 (as preloaded media)
+    long UnloadMedia() { this->Unload(); return 0; }    // EEMedia +0x08 0xd72b6
     static long LoadTable(FSFile* inFile);  // 0xd6e9e (db\dbgfxeffects.dat)
     static void SortMediaByKind();
-    void Load(bool inIsOnDemand);           // 0xd7100 (counts a use at +0x80) (provisional name)
-    void Unload();
+    // 0xd7100 (counts a use at +0x80; on demand, records it as not preloaded) (provisional name): the effect's graphic (or
+    // every graphic of its kind) and its linked effects (preload_media.rs)
+    void Load(bool inIsOnDemand) { ee_preload_effect_load(this, inIsOnDemand); }
+    void Unload() { ee_preload_effect_unload(this); }
 
     // members (the ctor 0xd6ceb's stores, a database record copied field by field; types by width only,
     // provisional names; sizeof 0x90)

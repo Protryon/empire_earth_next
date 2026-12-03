@@ -19,12 +19,8 @@ public:
         : UIButton(inId, inNormalBitmap, inFocusedBitmap, inPressedBitmap, inRectangle, inForm, inIndex,
                    inBorderThickness)
     {
-        UIButtonRust::Call(this, EeUiButtonCall::BlinkInit, (intptr_t)inBlinkRate);
+        this->mControlKind = EeUiControlKind::BlinkingButton; UIButtonRust::Call(this, EeUiButtonCall::BlinkInit, (intptr_t)inBlinkRate);
     }
-    // implicit virtual dtor (0x1005e05c: a bare jmp to ~UIButton, no vptr store; exported)
-    virtual long CopyData() { return (long)UIButtonRust::Call(this, EeUiButtonCall::BlinkCopyData); }
-    virtual long DrawPolygons() { return UIButton::DrawPolygons(); }   // ICF-folded with UIButton's (0x1005eb30)
-    virtual long DrawTextA() { return UIButton::DrawTextA(); }
     void SetIsBlinking(bool inBlinking) { UIButtonRust::Call(this, EeUiButtonCall::BlinkSetIsBlinking, inBlinking); }
     // the original's members (+0x108 TMPoll mPoll: one blink phase, +0x128 mBlinkPhase, +0x12c mBlinkRate, the full
     // opacities +0x130..+0x13c, +0x140 mSavedAlwaysDirty, +0x141 mNeedsOpacities, +0x142 mIsBlinking; sizeof 0x148)

@@ -49,16 +49,44 @@ pub extern "C" fn ee_won_gui_split_register(which: EeWonGuiSplitHost, host: EeWo
     HOSTS[which as usize].store(f, Ordering::Relaxed);
 }
 
+/// `CreateNativeWindow()` in the game: a new `Window` with no reference yet (the window manager's C++ host; 0 without
+/// one).
+pub(crate) fn new_native_window() -> isize {
+    let f = HOSTS[EeWonGuiSplitHost::Wm as usize].load(Ordering::Relaxed);
+    if f == 0 {
+        return 0;
+    }
+    // SAFETY: a value ee_won_gui_split_register stored from an `EeWonGuiHostFn`; the op reads no receiver
+    unsafe {
+        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize, isize) -> isize>(f)(
+            std::ptr::null_mut(),
+            Op::WmNativeWindowNew,
+            0,
+            0,
+            0,
+            0,
+        )
+    }
+}
+
 /// # Safety
 /// `comp` is the C++ component of the host `which`.
 unsafe fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let f = HOSTS[which as usize].load(Ordering::Relaxed);
-    if f == 0 {
+    // (a host with no C++ cases left registers none in the game: R6 WON GUI round 47, the input box's and label's)
+    if f == 0 && !crate::compobj::is_real_game() {
         return 0;
     }
-    // SAFETY: a value ee_won_gui_split_register stored from an `EeWonGuiHostFn`
-    let host = unsafe {
-        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize, isize) -> isize>(f)
+    let host = |comp: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize| -> isize {
+        if f == 0 {
+            return 0;
+        }
+        // SAFETY: a value ee_won_gui_split_register stored from an `EeWonGuiHostFn`, called with its component
+        unsafe {
+            std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize, isize) -> isize>(f)(
+                comp, op, a, b, c, d,
+            )
+        }
     };
     // SAFETY: the C++ host of this component
     let out = |op: Op, a: isize, b: isize, c: isize, d: isize| {
@@ -114,8 +142,9 @@ unsafe fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b:
         }
         if which == EeWonGuiSplitHost::Text {
             // (the segments' members, the link and the copy: R6 WON GUI round 40; the clipboard the C++ host's)
-            // SAFETY: as above
-            let area = |op: Op, a: isize| unsafe { host(comp, op, a, 0, 0, 0) };
+            let area = |op: Op, a: isize| {
+                crate::gamehost::gui_op(comp as isize, op, a, 0, 0, 0).unwrap_or_else(|| host(comp, op, a, 0, 0, 0))
+            };
             if let Some(r) = crate::gamewin::text_host_op(op, a, b, c, &area) {
                 return r;
             }
@@ -125,8 +154,7 @@ unsafe fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b:
                 return r;
             }
         }
-        // SAFETY: as above
-        unsafe { host(comp, op, a, b, c, d) }
+        host(comp, op, a, b, c, d)
     };
     let answer = match which {
         EeWonGuiSplitHost::Text => text_op(op, a, b, c, &out),
@@ -503,11 +531,13 @@ fn wm_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
                 crate::wmobj::EE_WON_WM_HANDLER_POPUP => crate::gamewin::deliver_popup(b),
                 // SAFETY: a user event's handler is only in a user event's record (wmobj.rs)
                 crate::wmobj::EE_WON_WM_HANDLER_USER => unsafe { crate::wmobj::deliver_user(b) },
+                // SAFETY: a call event's handler is only in a call event's record (wmobj.rs)
+                crate::wmobj::EE_WON_WM_HANDLER_CALL => unsafe { crate::wmobj::deliver_call(b) },
                 _ => None,
             };
-            // (a Rust-made event, only the game's, has no C++ Deliver: one whose window went is dropped)
-            // SAFETY: the game's live event
-            r.or_else(|| (crate::compobj::is_game() && unsafe { crate::wmobj::is_rust_event(b) }).then_some(0))
+            // (in the game any other event delivers nothing: a Rust-made one whose window went is dropped, and a C++
+            // one's Deliver was WindowEventBase's empty virtual, gone in R6 WON round 53)
+            r.or_else(|| crate::compobj::is_game().then_some(0))
         }
         Op::WmWin if a == EeWonWmWin::HandleMouse as isize => handle(b, C::HandleMouseEvent, c),
         Op::WmWin if a == EeWonWmWin::HandleKey as isize => handle(b, C::HandleKeyEvent, c),

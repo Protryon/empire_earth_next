@@ -18,6 +18,18 @@ enum class EeUiEventCall : uint32_t {
 
 extern "C" {
 
+/// `UIEvent::ProcessEvent(form, entity)` by the event's kind (once its subclasses' virtual).
+///
+/// # Safety
+/// `rec` a live event's record; `form` and `entity` the event's form and control (or NULL).
+long ee_ui_event_process(EeUiEventFields *rec, void *form, void *entity);
+
+/// `UIEvent`'s destructor part by the kind (the subclasses' members freed).
+///
+/// # Safety
+/// `rec` a live event's record, not processed again.
+void ee_ui_event_drop(EeUiEventFields *rec);
+
 /// One of UIEvent's methods on an event's record ([`EeUiEventCall`]); the host's object is the record.
 ///
 /// # Safety
@@ -25,16 +37,6 @@ extern "C" {
 long ee_ui_event_call(EeUiEventFields *rec,
                       EeUiHostFn host,
                       EeUiEventCall call);
-
-/// `UIEvent::CreateControlEvents` (`kind` 0, no manager) and `CreateFormEvents` (`kind` 1): the host's object is the
-/// file.
-///
-/// # Safety
-/// `file` is the C++ caller's live file; the host answers the file's and owners' ops.
-long ee_ui_event_create(void *file,
-                        EeUiHostFn host,
-                        int kind,
-                        void *manager);
 
 }  // extern "C"
 

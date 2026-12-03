@@ -17,13 +17,13 @@ pub struct Net {
     pub client: *const EeNetClient,
 }
 
-/// The handles of a live communications object (an `NESynchronousCommunications*`). Its members after the vtable
-/// pointer are `mComms`, `mServer`, `mClient` (NESynchronousCommunications.h; the subclasses add no member before
-/// them: single inheritance, the base first); the fixture's EETestCommsRefresh reads `mComms` the same way.
+/// The handles of a live communications object (an `NESynchronousCommunications*`). Its members are `mComms`,
+/// `mServer`, `mClient`, from its address (NESynchronousCommunications.h: no vtable; the subclasses add no member
+/// before them: single inheritance, the base first); the fixture's EETestCommsRefresh reads `mComms` the same way.
 pub fn net(communications: *const c_void) -> Net {
     let at = communications as *const *const c_void;
-    // SAFETY: the caller's live communications object: three pointers after its vtable pointer
-    unsafe { Net { comms: (*at.add(1)).cast(), server: (*at.add(2)).cast(), client: (*at.add(3)).cast() } }
+    // SAFETY: the caller's live communications object: its three pointers
+    unsafe { Net { comms: (*at).cast(), server: (*at.add(1)).cast(), client: (*at.add(2)).cast() } }
 }
 
 /// Whether `gCommunications` is set.
@@ -44,6 +44,10 @@ impl Net {
     /// `IsClient`.
     pub fn is_client(self) -> bool {
         !self.client.is_null()
+    }
+    /// `IsServer`.
+    pub fn is_server(self) -> bool {
+        !self.server.is_null()
     }
     /// `NESynchronousCommunications`'s field getters (GetPlayerNumber, GetNumHumanPlayers, ...).
     pub fn get(self, f: EeNetCommsField) -> u32 {

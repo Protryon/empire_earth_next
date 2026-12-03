@@ -7,33 +7,33 @@
 #include "rust/base/records.h"
 #include "rust/base/fs.h"                   // EeFsChunk (rust/crates/ee_base/src/fs/chunk.rs), embedded below
 #include "lle/FSMemoryFile.h"
-#include "lle/FSRestorable.h"
-#include "lle/FSPersistent.h"
 
 // C:\EEX\Low-Level Engine\File System\FSPersistentList.h (file name inferred): the registry of FSPersistent
 // prototypes by tag. The registry is Rust's (rust/crates/ee_base/src/fs persistent_list.rs, LLE lane round 2; a lazily
-// created singleton holding a std::map before): these inline static members make the prototypes' virtual calls.
+// created singleton holding a std::map before): these inline static members make the prototypes' calls (the game's
+// helpers by kind: ee_gamecpp_persistent_*, lle/FSMemoryFile.h; player/tech round 10).
 // (Folded here in LLE/UI round 2.)
 class LLE_API FSPersistentList {
 public:
     // URegisterShutdown hook: deletes every registered prototype, the lowest tag first (inForced is not used)
     static void Shutdown(bool inForced)
     {
-        while (FSPersistent* thePrototype = static_cast<FSPersistent*>(ee_fs_persistent_take()))
-            delete thePrototype;
+        while (void* thePrototype = ee_fs_persistent_take())
+            ee_gamecpp_persistent_delete(thePrototype);
     }
     // registers a prototype under its tag; for a tag already taken deletes it and returns kErrorAlreadyExists
-    static long RegisterPersistent(FSPersistent* inPersistent) { return ee_fs_persistent_register_object(inPersistent); }
+    static long RegisterPersistent(void* inPersistent)
+        { return ee_fs_cpp_register(&kFSCppCalls), ee_fs_persistent_register_object(inPersistent); }
 
     FSPersistentList() = delete;
 };
 
-// The class forwards to Rust (rust/crates/ee_base/src/fs/chunk.rs, cppobj.rs: the persistent's virtual calls through
-// File System.cpp's table).
+// The class forwards to Rust (rust/crates/ee_base/src/fs/chunk.rs, cppobj.rs: the persistent's calls through
+// kFSCppCalls, lle/FSMemoryFile.h).
 class LLE_API FSChunk {                     // sizeof 0x1c
 public:
     FSChunk() { ee_fs_chunk_init(&this->mState); }                // empty: no header or data loaded
-    virtual ~FSChunk() { ee_fs_chunk_free(&this->mState); }
+    ~FSChunk() { ee_fs_chunk_free(&this->mState); }
     // implicit copy ctor (0x41b2) and operator= (0x41f1), emitted with File System.cpp's inlines
 
     // the header if needed, then the chunk data read and decompressed
@@ -41,8 +41,8 @@ public:
     // the header and the data
     long SaveChunkToFile(FSFile& outFile) { return ee_fs_chunk_save_to_file(&this->mState, &outFile); }
     // saves a persistent object into new compressed chunk data; the save's error when it fails
-    long SavePersistentToChunk(unsigned long inMajorVersion, unsigned long inMinorVersion, FSPersistent* inPersistent)
-        { return ee_fs_chunk_save_persistent(&this->mState, inMajorVersion, inMinorVersion, inPersistent); }
+    long SavePersistentToChunk(unsigned long inMajorVersion, unsigned long inMinorVersion, void* inPersistent)
+        { return ee_fs_cpp_register(&kFSCppCalls), ee_fs_chunk_save_persistent(&this->mState, inMajorVersion, inMinorVersion, inPersistent); }
 
     // The debug-file hooks (a never-set static text mirror, FSDebugFile) and the four static UString labels only it
     // wrote are gone (LLE lane round 1)

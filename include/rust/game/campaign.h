@@ -41,7 +41,6 @@ enum class EeCampaignCpp : uint32_t {
   /// `((std::vector<UWideString>*)p)->push_back(a0)`
   WidePush,
   WideClear,
-  BuiltInCampaign,
   AvailablePoints,
   AddPoints,
   CivBuilderEdit,
@@ -120,29 +119,11 @@ enum class EeCampaignCpp : uint32_t {
   /// `gDataPath->GetFileArchiveStatus(a0, *(bool*)a1)`
   ArchiveStatus,
   /// `new EEPSaveGameHeader`
-  HeaderNew,
   /// `LoadFromFile(*(FSFileSpec*)a0)`
-  HeaderLoad,
   /// a copy of the header's media strings' `ListMediaFiles(a0, list a1, error a2, prefixed a3)`
   HeaderListMedia,
-  HeaderDelete,
   /// `EELoadPersistent(a0, 6, *(FSPersistent**)a1)`
   PersistentLoad,
-  /// the restorable's scenario manager, or 0
-  PersistentManager,
-  ManagerEffects,
-  ManagerEffect,
-  /// a media effect that plays a sound or sends a dialogue
-  EffectIsSound,
-  /// the effect's file name into the sink a0
-  EffectFileName,
-  /// the restorable's manager deleted (its pointer cleared)
-  PersistentFreeManager,
-  PersistentDelete,
-  /// `&mCampaignName`
-  FormCampaignName,
-  /// `mChecksum = a0`
-  FormSetChecksum,
   /// `EEGetFileChecksum(*(FSFileSpec*)p, UString(a0), 0)`
   FileChecksum,
   /// built-in campaign a1's name (gCampaignAOCRoman .. gCampaignEELearning) into the sink a0
@@ -151,12 +132,6 @@ enum class EeCampaignCpp : uint32_t {
   BuiltInChecksum,
   /// `gUIManager->GetFormByID(kFormCampaignScenarioSelect)`
   SelectForm,
-  /// `((UIForm*)p)->GetFormManager()`
-  FormManager,
-  /// `((UIForm*)p)->SetFormManager((UIFormManager*)a0)`
-  SetFormManager,
-  /// `static_cast<UIFormManager*>(new EECampaignFormManager)`
-  NewFormManager,
 };
 
 /// `EECampaignProgress`' lists (the C++ class's handle).
@@ -186,10 +161,6 @@ void *ee_campaign_form_manager();
 /// # Safety
 /// `manager` is a live `EECampaignFormManager`.
 void ee_campaign_update_checksum(void *manager);
-
-/// # Safety
-/// `name` is a C string or null.
-unsigned long ee_campaign_built_in(const char *name);
 
 /// `EECampaign::Save` (`campaign` the C++ object, `error` its `UWideString&`).
 ///

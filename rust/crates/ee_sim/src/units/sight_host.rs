@@ -8,50 +8,16 @@ use crate::units::tile_sight_host::{ee_units_tile_sight_circle, ee_units_tile_si
 use crate::world::view::{PlayerView, UnitView, WorldRead, WorldView};
 use std::os::raw::c_long;
 
-/// unit `a`'s `GetLineOfSight()` into `f[0]` (the reads of [`EeUnitsSightUnit`], one statement each)
-pub const EE_UNITS_SIGHT_U_LINE_OF_SIGHT: i32 = 4000;
-/// unit `a`'s `mPlayer`
-pub const EE_UNITS_SIGHT_U_PLAYER: i32 = 4001;
-/// unit `a`'s `mPlayer != NULL && mPlayer->mSaveVisMap`
-pub const EE_UNITS_SIGHT_U_SAVE_VIS_MAP: i32 = 4002;
-/// unit `a`'s `mHitPoints`
-pub const EE_UNITS_SIGHT_U_HIT_POINTS: i32 = 4003;
-/// unit `a`'s `mIsBuilt`
-pub const EE_UNITS_SIGHT_U_IS_BUILT: i32 = 4004;
-/// unit `a`'s `GetUnitClass()->IsLandBuilding()`
-pub const EE_UNITS_SIGHT_U_LAND_BUILDING: i32 = 4005;
-/// unit `a`'s `GetUnitClass()->mTileSize`
-pub const EE_UNITS_SIGHT_U_TILE_SIZE: i32 = 4006;
-/// unit `a`'s `GetUnitClass()->mWonderBonus`
-pub const EE_UNITS_SIGHT_U_WONDER_BONUS: i32 = 4007;
 /// unit `a`'s `GetTechTreeNode() != NULL ? GetTechTreeNode()->mData->mKind : -1`
 pub const EE_UNITS_SIGHT_U_NODE_KIND: i32 = 4008;
 /// `gSightUpdatesEnabled`
 pub const EE_UNITS_SIGHT_ENABLED: i32 = 2;
-/// unit `a`'s `IsFoundation()`
-pub const EE_UNITS_SIGHT_FOUNDATION: i32 = 3;
 /// unit `a`'s `AddCenterOffset(f[0], f[1])`
 pub const EE_UNITS_SIGHT_CENTER: i32 = 4;
-/// `gWorld.GetCurrentPlayer()`
-pub const EE_UNITS_SIGHT_CURRENT: i32 = 5;
-/// player `a`'s `mSharedLOS`
-pub const EE_UNITS_SIGHT_SHARED_LOS: i32 = 6;
-/// player `a`'s `IsAlliedWith(b)`
-pub const EE_UNITS_SIGHT_ALLIED: i32 = 7;
-/// player `a`'s `mSightSharers.size()`
-pub const EE_UNITS_SIGHT_SHARERS: i32 = 8;
-/// player `a`'s `mSightSharers[c]`
-pub const EE_UNITS_SIGHT_SHARER: i32 = 9;
-/// `gWorld.mMap->GetTile(c, d)`
-pub const EE_UNITS_SIGHT_TILE: i32 = 11;
 /// `gMiniMap->CountCellOn/Off(c, d)`, the terrain mesh's `ReferenceTile/DereferenceTile(c, d)`
 pub const EE_UNITS_SIGHT_SHOW: i32 = 14;
 /// `gWorld.mMap->AddSight/RemoveSight(player a, f[0], f[1], the wonder sight radius, false)`
 pub const EE_UNITS_SIGHT_WONDER: i32 = 15;
-/// `gWorld.mNumPlayers`
-pub const EE_UNITS_SIGHT_NUM_PLAYERS: i32 = 16;
-/// `gWorld.mPlayers[c]`
-pub const EE_UNITS_SIGHT_PLAYER: i32 = 17;
 /// the terrain mesh's `ReferenceTile(c, d)` (`EE_UNITS_SIGHT_SHOW` is the minimap's `CountCellOn`)
 pub const EE_UNITS_SIGHT_SHOW_TILE: i32 = 23;
 /// `gMiniMap->CountCellOff(c, d)`
@@ -107,8 +73,13 @@ impl Game {
     #[allow(clippy::too_many_arguments)] // the switch's operands
     fn op(&mut self, op: i32, on: bool, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -> i64 {
         let mut unit = EeUnitsSightUnit::default();
-        // SAFETY: the C++ switch reads live objects the body hands it
-        unsafe { ee_units_sight_host(op, on as u8, a, b, c, d, f, &mut unit) }
+        // SAFETY: the C++ switch reads live objects the body hands it (units round 21: the Rust callees first)
+        unsafe {
+            if let Some(v) = crate::units::host_fwd::sight(op, a, b, c, d, f) {
+                return v;
+            }
+            ee_units_sight_host(op, on as u8, a, b, c, d, f, &mut unit)
+        }
     }
     fn q(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
         self.op(op, false, a, b, c, d, &mut [0.0; 3])
@@ -133,7 +104,13 @@ impl SightHost for Game {
             save_vis_map: u8::from(player.is_some_and(|p| p.save_vis_map())),
             hit_points: hit_points as i32,
             is_built: u8::from(view.is_built()),
-            land_building: self.q(EE_UNITS_SIGHT_U_LAND_BUILDING, u, 0, 0, 0) as u8,
+            // SAFETY: the unit's live class (units round 20, fork C: was the host's IsLandBuilding call)
+            land_building: unsafe {
+                crate::units::cu_fwd_view::class_test(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                    class.handle(),
+                )
+            } as u8,
             tile_size: class.tile_size() as i32,
             wonder_bonus: wonder_bonus as i32,
             node_kind: self.q(EE_UNITS_SIGHT_U_NODE_KIND, u, 0, 0, 0) as i32,
@@ -143,7 +120,8 @@ impl SightHost for Game {
         self.q(EE_UNITS_SIGHT_ENABLED, 0, 0, 0, 0) != 0
     }
     fn is_foundation(&mut self, u: u64) -> bool {
-        self.q(EE_UNITS_SIGHT_FOUNDATION, u, 0, 0, 0) != 0
+        // SAFETY: the body hands in a live unit (units round 20: was the host's IsFoundation call)
+        unsafe { crate::units::cu_fwd_view::is_foundation(u) != 0 }
     }
     fn center_offset(&mut self, u: u64, x: f32, y: f32) -> (f32, f32) {
         let mut f = [x, y, 0.0];
@@ -157,7 +135,8 @@ impl SightHost for Game {
         with_player(player, |p| p.shared_los())
     }
     fn allied(&mut self, a: u64, b: u64) -> bool {
-        self.q(EE_UNITS_SIGHT_ALLIED, a, b, 0, 0) != 0
+        // SAFETY: the sight bodies hand live players
+        unsafe { crate::world::player_fields::allied_with(a, b) }
     }
     fn sharers(&mut self, player: u64) -> Vec<u64> {
         with_player(player, |p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())

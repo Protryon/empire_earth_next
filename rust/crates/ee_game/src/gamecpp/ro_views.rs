@@ -22,12 +22,14 @@ use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
 use ee_render::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
 use ee_render::gfx::lighting::EeGfxLighting;
-use ee_render::gfx::rfil::{ee_gfx_rfil_active, ee_gfx_rfil_write, EeGfxRfilPairs};
+use ee_render::gfx::rfil::{self, EeGfxRfilPairs};
 use ee_render::gfx::ro_terrain::{
     ee_gfx_ro_terrain_create, ee_gfx_ro_terrain_frame, ee_gfx_ro_terrain_release, ee_gfx_ro_terrain_render,
     EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene,
 };
 use ee_render::gfx::shadows::{ee_gfx_ground_shadows_render, EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
+use ee_sim::world::map_fields::EeMapColoredRectangle;
+use ee_sim::world::unit_arrays::RawArray;
 
 use super::globals;
 use super::rast::{
@@ -36,7 +38,7 @@ use super::rast::{
 };
 use super::render_object::ee_gamecpp_ro_lighting;
 use super::ro_units::{lists_view, raster, RU_UNIT_PANEL_ACTIVE};
-use super::{h, hd, hp, ptr, O, P};
+use super::{h, hp, ptr, O, P};
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
 /// right panel's left, as fractions of the game window).
@@ -59,12 +61,17 @@ fn pairs(p: &EeGfxRfilPairs) -> &[ee_render::gfx::rfil::EeGfxRfilPair] {
 
 // ---- EEROUserInterface
 
+/// One call on the user interface's render object's UI manager (rts render_objects.rs).
+fn ui_manager(call: ee_ui::managerobj::EeUiManagerCall) {
+    ee_ui::direct::manager_call(crate::rts::render_objects::ui_manager().cast(), call, 0, 0, 0);
+}
+
 /// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
 /// player has a selected unit or a viewed unit).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
-    h(O::GuCopyData, ro as P, &[]);
-    let player = hp(O::WorldCurrentPlayer, 0, &[]);
+    let _ = ro;
+    ui_manager(ee_ui::managerobj::EeUiManagerCall::CopyData);
+    let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let active = player != 0
         && ((hp(O::GuSelectedGroup, player, &[]) != 0
             && hp(O::GuGroupFirstUnit, hp(O::GuSelectedGroup, player, &[]), &[]) != 0)
@@ -74,14 +81,13 @@ pub extern "C" fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
 
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
 /// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_gu_scene_starting() {
     let zero = view_rectangle(frame_viewport());
     if crate::gamecpp::globals::get!(gFreeCamera) || h(O::GuMainUiState, 0, &[]) == GU_STATE_NO_PANELS {
         return;
     }
-    let width = h(O::GameWindowWidth, 0, &[]) as u32 as f32;
-    let height = h(O::GameWindowHeight, 0, &[]) as u32 as f32;
+    let width = (super::records::settings().mGameWindowWidth as i64) as u32 as f32;
+    let height = (super::records::settings().mGameWindowHeight as i64) as u32 as f32;
     let mut rectangle = GeRectangle {
         left: width * GU_RIGHT_PANEL_LEFT,
         top: height * GU_PANEL_TOP,
@@ -101,7 +107,6 @@ pub extern "C" fn ee_gamecpp_gu_scene_starting() {
 
 /// EEROUserInterface::RenderScene: the UI's polygons over the whole render target with fog, lighting, alpha test and
 /// z buffer off, the fog and alpha reference restored (lighting stays off).
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
     let r = rast();
     let fog = r.fog();
@@ -122,7 +127,8 @@ pub extern "C" fn ee_gamecpp_gu_render_scene(ro: *mut c_void) {
     // SAFETY: the UI's viewport (graphics thread only); the rectangle outlives the call
     unsafe { ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(viewport, &rectangle) };
     r.set_viewport(viewport);
-    h(O::GuDrawPolygons, ro as P, &[]);
+    let _ = ro;
+    ui_manager(ee_ui::managerobj::EeUiManagerCall::DrawPolygons);
     r.set_fog(fog);
     r.set_alpha_ref(alpha_ref);
 }
@@ -142,7 +148,6 @@ fn ui_viewport() -> *mut GeViewport {
 
 /// EEROWater::RenderScene: the water over the terrain (alpha-blended, z test only, no culling, no lighting, the
 /// scene's fog), then the effects' water pass (queue 4); the alpha reference restored.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_wa_render_scene() {
     let r = rast();
     let alpha_ref = r.alpha_ref();
@@ -185,11 +190,10 @@ extern "C" fn gs_effects(_: *mut c_void) {
 /// frame's lists (`mShadows2`, `mUnits2` in their order).
 // `!(x > 0.0)`: a NaN shadow scale casts no shadow, as the C++'s test
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_gs_render_scene() {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
-    let draw = h(O::GsDrawGroundShadows, 0, &[]) != 0;
+    let draw = super::global_objects::pref().mDisplayShadows;
     if draw {
         let frame = lists_view();
         for pair in pairs(&frame.maps[5]) {
@@ -217,7 +221,7 @@ pub extern "C" fn ee_gamecpp_gs_render_scene() {
                 shadow_scale: u.shadow_scale,
                 ground_z: u.ground_z,
                 scale: u.scale,
-                class_scale: hd(O::GsClassScale, 0, &[u.unit_class_index as i64], &[]),
+                class_scale: super::records::uc(super::records::uc_at(u.unit_class_index as usize)).mScale,
                 opacity: u.opacity,
             });
         }
@@ -241,15 +245,14 @@ pub extern "C" fn ee_gamecpp_gs_render_scene() {
 
 fn te_media() -> EeGfxTerrainMedia {
     EeGfxTerrainMedia {
-        mip_levels_to_drop: h(O::TeMipLevelsToDrop, 0, &[]) as u32,
-        trilinear: h(O::TeTrilinear, 0, &[]) != 0,
-        draw_clouds: h(O::TeDrawClouds, 0, &[]) != 0,
+        mip_levels_to_drop: super::global_objects::pref().mMIPLevelsToDrop as u32,
+        trilinear: super::global_objects::pref().mTrilinearFilter,
+        draw_clouds: super::global_objects::pref().mDisplayClouds,
     }
 }
 
 /// EEROTerrain::FrameStarting: the sky colours and models, the clouds (a black fog on space maps instead), the fog
 /// of war (all seen for see-all or the free camera), the map's grid runs and the terrain's snapshot.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     super::render_object::ee_gamecpp_ro_fn10c036(ro);
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
@@ -268,21 +271,18 @@ pub extern "C" fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     super::render_object::set_cloud_offset(out.cloud_offset);
     super::render_object::ee_gamecpp_ro_fn10e8d1(ro);
     // the fog of war: all seen for see-all or the free camera
-    let current = hp(O::WorldCurrentPlayer, 0, &[]);
+    let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     // SAFETY: the current player's record
     let sees_all = unsafe { (*crate::gamecpp::records::pl_rts(current)).mSeesAll };
     let all_seen = sees_all || globals::get!(gFreeCamera);
     // SAFETY: the world's map's mesh
     unsafe { ee_ge_tm_update_fog_of_war(world_mesh().cast_mut(), all_seen) };
     // the map's tile runs as of this frame, drawn as grid lines (gGridRuns 0x5290a0)
-    let mut runs: *const [c_long; 4] = std::ptr::null();
-    let count = h(O::TeMapGridRuns, 0, &[ptr(&mut runs)]) as usize;
-    let runs = if count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: the map's vector of runs (four longs each), copied under the world's lock
-        unsafe { std::slice::from_raw_parts(runs, count) }.to_vec()
-    };
+    // SAFETY: the world's map's runs, copied under the world's lock
+    let runs = unsafe { (*crate::rts::map::objects_of(super::map::world_map())).mTileRuns.as_slice() }
+        .iter()
+        .map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY])
+        .collect();
     snapshot().grid_runs = runs;
     ee_gamecpp_sn_take_terrain();
 }
@@ -337,7 +337,7 @@ extern "C" fn te_highlights(_: *mut c_void, opacity: f32) {
         r.draw_terrain_highlight(mesh, &tiles, &TE_BRUSH_COLOR, opacity, ortho);
     }
     for c in &colored {
-        r.draw_terrain_highlight(mesh, &c.rect, &c.color, c.opacity, ortho);
+        r.draw_terrain_highlight(mesh, &c.mRect, &c.mColor, c.mOpacity, ortho);
     }
 }
 
@@ -359,9 +359,7 @@ extern "C" fn te_grid_lines(_: *mut c_void) {
 
 /// The frame's textured 3D lines (`gU529050`).
 extern "C" fn te_lines(_: *mut c_void) {
-    for i in 0..h(O::RoLinesCount, 0, &[]) {
-        h(O::TeDraw3DLine, 0, &[i]);
-    }
+    super::ro_lists::draw_lines();
 }
 
 extern "C" fn te_effects(_: *mut c_void) {
@@ -371,7 +369,6 @@ extern "C" fn te_effects(_: *mut c_void) {
 
 /// EEROTerrain::RenderScene: the sky, the terrain, the highlights, the grid, the lines and the ground effects (ee_gfx
 /// ro_terrain.rs), from the frame's snapshot.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
     let (space_map, grid_runs) = {
         let s = snapshot();
@@ -380,9 +377,12 @@ pub extern "C" fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
     let scene = EeGfxTerrainScene {
         context: std::ptr::null_mut(),
         space_map,
-        draw_clouds: h(O::TeDrawClouds, 0, &[]) != 0,
+        draw_clouds: super::global_objects::pref().mDisplayClouds,
         orthographic: orthographic(),
-        grid: h(O::TeGridMode, ro as P, &[]) != 0,
+        grid: {
+            let _ = ro;
+            crate::rts::render_objects::grid_mode() != 0
+        },
         grid_runs,
         draw_terrain: te_draw,
         draw_highlights: te_highlights,
@@ -396,17 +396,6 @@ pub extern "C" fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
 }
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)
-
-/// `RTSColoredRectangle` (ee/EEMap.h): a tile rectangle (a `U2DRectangle<long>`'s bottom, left, right, top), its
-/// colour and opacity (0: erase) and a long.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct ColoredRectangle {
-    rect: [c_long; 4],
-    color: [f32; 3],
-    opacity: f32,
-    l20: c_long,
-}
 
 /// The render phase's view of the world: plain data taken under the world's lock at the start of every frame (the
 /// world-wide part by `ee_gamecpp_sn_take` in EEGraphics::FrameStarting, the terrain's in EEROTerrain's
@@ -424,7 +413,7 @@ pub(crate) struct Snapshot {
     mesh: usize,
     pub(crate) space_map: bool,
     /// the map's coloured rectangles with an opacity, back to front
-    colored: Vec<ColoredRectangle>,
+    colored: Vec<EeMapColoredRectangle>,
     /// the scenario editor's brush highlight, in whole tiles (bottom, left, right, top)
     brush_shown: bool,
     brush_tiles: [c_long; 4],
@@ -465,7 +454,7 @@ pub extern "C" fn ee_gamecpp_sn_take() {
     // the world's camera, read under the world's lock
     let camera = super::records::g_rts().mTransformation;
     let yaw = super::records::g_rts().mCameraYaw;
-    let pitch = hd(O::SnCameraPitch, 0, &[], &[]);
+    let pitch = super::records::g_rts().mCameraPitch;
     let cinematic = super::records::g_fields().mInCinematic;
     let map = super::map::world_map();
     let mesh = if map != 0 { mesh_of(map) } else { std::ptr::null() };
@@ -484,19 +473,22 @@ pub extern "C" fn ee_gamecpp_sn_take() {
 pub extern "C" fn ee_gamecpp_sn_take_terrain() {
     let map = super::map::world_map();
     let mut colored = Vec::new();
-    let count = h(O::SnMapColoredCount, map, &[]);
-    if count > 0 {
-        h(O::SnMapColoredLock, map, &[]);
-        for i in (0..count).rev() {
-            // SAFETY: the map's element i (an RTSColoredRectangle), under its lock
-            let c = unsafe { *(hp(O::SnMapColoredAt, map, &[i]) as *const ColoredRectangle) };
-            if c.opacity != 0.0 {
+    // SAFETY: the world's map's record
+    let o = (map != 0).then(|| unsafe { &mut *crate::rts::map::objects_of(map) });
+    if let Some(o) = o.filter(|o| !o.mColoredRectangles.is_empty()) {
+        let lock = o.mCriticalSectionForColoredRectangles as *const ee_base::ts::EeTsSection;
+        // SAFETY: the map's lock (an ee_base ts section)
+        unsafe { ee_base::ts::ee_ts_section_enter(lock) };
+        for i in (0..o.mColoredRectangles.len()).rev() {
+            let c = o.mColoredRectangles.as_slice()[i];
+            if c.mOpacity != 0.0 {
                 colored.push(c);
             } else {
-                h(O::SnMapColoredErase, map, &[i]);
+                o.mColoredRectangles.remove(i);
             }
         }
-        h(O::SnMapColoredUnlock, map, &[]);
+        // SAFETY: as above
+        unsafe { ee_base::ts::ee_ts_section_leave(lock) };
     }
     let mut brush = None;
     if h(O::SnEditorPresent, 0, &[]) != 0 {
@@ -575,12 +567,12 @@ pub extern "C" fn ee_gamecpp_mo_release(mouse: *mut c_void) -> c_long {
 /// RFIL's fill record of the frame (EERenderObject::FillRenderLists, under the world's read lock): the render lists'
 /// view and the world's key. `info` is FillRenderLists' frame state (EERenderFrameInfo).
 pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: bool, sway: u32, unit_count: f32) {
-    if !ee_gfx_rfil_active() {
+    if !rfil::active() {
         return;
     }
     let mut f = lists_view();
     f.frame = frame;
-    f.ticks = if h(O::RcPhysicsPresent, 0, &[]) != 0 {
+    f.ticks = if super::globals::have!(gPhysics) {
         (crate::gamecpp::records::g_physics_rts().mTicksRun as i64) as u32
     } else {
         0
@@ -596,7 +588,7 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     f.fighting = fighting;
     f.unit_count = unit_count;
     // SAFETY: the record lives through the call
-    unsafe { ee_gfx_rfil_write(&f) };
+    unsafe { rfil::write(&f) };
 }
 
 // ---- EEEffect's storm bounds (EEEffectHost.cpp)

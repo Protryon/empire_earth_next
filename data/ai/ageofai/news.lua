@@ -39,6 +39,9 @@ function M.step(view, memory)
         VC.say(memory, "capture")
     elseif held < n.held then
         VC.say(memory, "loss")
+        if memory.persona ~= nil then
+            memory.persona.conquered = (memory.persona.conquered or 0) + 1
+        end
     end
     n.held, n.t = held, view.time
 end

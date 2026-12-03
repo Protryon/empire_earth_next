@@ -14,9 +14,11 @@ use std::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 use ee_base::random::EeURandom;
 use ee_base::ts::{self, EeTsEvent, EeTsThread, EE_TS_OK, EE_TS_WAIT_INFINITE};
 
-use super::{h, hd, hp, O, P};
+use ee_audio::sound::conductorobj::{self, EeSoundConductor};
 
-/// `EEMusicManager`'s members after its vtable (ee/EEMusicManager.h), in order.
+use super::P;
+
+/// `EEMusicManager`'s members (ee/EEMusicManager.h, no vtable), in order: the manager's address is the record's.
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGamecppMusicMembers {
@@ -39,13 +41,14 @@ const CREATED: usize = 0;
 const DONE: usize = 1;
 /// the thread's five wake-ups, in WaitAny's order: exit, pause, intensity, start, stop
 const EXIT: usize = 2;
+const STOP: usize = 6;
 const WAKE_UPS: usize = 5;
 
 /// `kFPPrecision53`.
 const PRECISION_53: c_ulong = 0x10000;
 
 fn members(m: *mut c_void) -> *mut EeGamecppMusicMembers {
-    hp(O::EmMembers, m as P, &[]) as *mut EeGamecppMusicMembers
+    m as *mut EeGamecppMusicMembers
 }
 
 fn verify(ok: bool, line: c_ulong, expression: &'static [u8]) {
@@ -103,7 +106,7 @@ pub unsafe extern "C" fn ee_gamecpp_music_init(manager: *mut c_void, priority: c
         verify(r == EE_TS_OK, 134, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
         ts::ee_ts_event_wait((*m).mEvents[CREATED], EE_TS_WAIT_INFINITE);
         ts::ee_ts_thread_set_name((*m).mThread, c"MusicManager".as_ptr());
-        h(O::EmConductorIntensity, manager as P, &[(*m).mIntensity as i64]);
+        conductorobj::ee_sound_conductor_set_intensity(conductor(manager), (*m).mIntensity as u32, true);
     }
 }
 
@@ -192,7 +195,7 @@ pub unsafe extern "C" fn ee_musiccpp_set(manager: *mut c_void, field: u32, value
 /// The local player's current epoch (false with no player or tech tree).
 #[no_mangle]
 pub unsafe extern "C" fn ee_musiccpp_current_epoch(epoch: *mut i32) -> bool {
-    let player = hp(O::WorldCurrentPlayer, 0, &[]);
+    let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let tree = if player != 0 { crate::tech_tree::objects::player_tree(player) } else { 0 };
     if tree == 0 {
         return false;
@@ -206,9 +209,161 @@ pub unsafe extern "C" fn ee_musiccpp_current_epoch(epoch: *mut i32) -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn ee_musiccpp_song_reverb(song: *mut c_void, out: *mut f32) {
     let s = song as P;
-    let r = [O::EmReverbGain, O::EmReverbHighFreqRatio, O::EmReverbMix, O::EmReverbTime].map(|op| hd(op, s, &[], &[]));
+    // the song's record (`EeDataMusicFields` at the world layout's offset)
+    // SAFETY: a live song's record, copied
+    let f = unsafe {
+        &*((s + ee_sim::world::layout::layout().music_fields as usize) as *const ee_data::tables::EeDataMusicFields)
+    };
+    let r = [f.mReverbGain, f.mReverbHighFreqRTRatio, f.mReverbMix, f.mReverbTime];
     // SAFETY: the caller's four floats
     unsafe { std::ptr::copy_nonoverlapping(r.as_ptr(), out, 4) };
+}
+
+// ---- the trampolines ee_audio music_ffi.rs calls (were Empire Earth.cpp's `ee_musiccpp_*`): the members, the
+// conductor (whole in Rust: an `SEConductor*` is an `EeSoundConductor*`), the preferences and the platform
+
+fn conductor(manager: *mut c_void) -> *const EeSoundConductor {
+    // SAFETY: the manager's members
+    unsafe { (*members(manager)).mConductor as *const EeSoundConductor }
+}
+
+extern "C" {
+    fn PlatGetLastError() -> u32;
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_music(manager: *mut c_void) -> *mut c_void {
+    // SAFETY: the manager's members
+    unsafe { (*members(manager)).mMusic }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_set_music(manager: *mut c_void, song: *mut c_void) {
+    // SAFETY: the manager's members
+    unsafe { (*members(manager)).mMusic = song };
+}
+
+/// `mRandom.Generate()`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_random(manager: *mut c_void) -> f32 {
+    // SAFETY: the manager's generator
+    unsafe { ee_base::random::ee_urandom_generate(addr_of_mut!((*members(manager)).mRandom)) }
+}
+
+/// `Start()`: `mStart->Set()` (LLE/UI round 12: was EEScreens.cpp's shim).
+#[cfg(not(test))]
+pub(crate) fn request_start(manager: *mut c_void) {
+    // SAFETY: the live manager's events
+    unsafe { ts::ee_ts_event_set((*members(manager)).mEvents[STOP - 1]) };
+}
+
+/// `Stop()`: `mStop->Set()`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_request_stop(manager: *mut c_void) {
+    // SAFETY: the manager's events
+    unsafe { ts::ee_ts_event_set((*members(manager)).mEvents[STOP]) };
+}
+
+#[no_mangle]
+pub extern "C" fn ee_musiccpp_last_error() {
+    // SAFETY: the platform's error read (its value unused, as the C++'s)
+    unsafe { PlatGetLastError() };
+}
+
+/// `gGamePreferences.mSettings.GetMusicVolume()`.
+#[no_mangle]
+pub extern "C" fn ee_musiccpp_music_volume() -> f32 {
+    let settings = super::global_objects::prefs() + super::global_objects::PREFS_SETTINGS;
+    // SAFETY: gGamePreferences.mSettings' plain members (ee_game app settings.rs)
+    unsafe { (*(settings as *const crate::app::settings::EeAppSettingsFields)).mMusicVolume }
+}
+
+#[no_mangle]
+pub extern "C" fn ee_musiccpp_sleep(ms: u32) {
+    ee_base::plat_core::time::PlatSleep(ms);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_song_load(song: *mut c_void) {
+    // SAFETY: a live song
+    unsafe { crate::preload_media::ee_preload_music_load_score(song) };
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_song_unload(song: *mut c_void) -> i32 {
+    // SAFETY: a live song
+    unsafe { crate::preload_media::ee_preload_music_unload_score(song) as i32 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_volume(manager: *mut c_void) -> f32 {
+    // SAFETY: the manager's live conductor
+    unsafe { conductorobj::ee_sound_conductor_fields(conductor(manager)).volume }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_set_volume(manager: *mut c_void, volume: f32) {
+    // SAFETY: as ee_musiccpp_volume
+    unsafe { conductorobj::ee_sound_conductor_set_volume(conductor(manager), volume) };
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_stop(manager: *mut c_void) {
+    // SAFETY: as ee_musiccpp_volume
+    unsafe { conductorobj::ee_sound_conductor_stop(conductor(manager)) };
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_score(manager: *mut c_void, id: i32) -> *mut c_void {
+    // SAFETY: as ee_musiccpp_volume
+    unsafe { conductorobj::ee_sound_conductor_score(conductor(manager), id).cast() }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_set_repeat_count(score: *mut c_void, count: u32) {
+    // SAFETY: a live score of the conductor
+    unsafe { ee_audio::sound::objects::ee_sound_score_set_repeat_count(score as *const _, count) };
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_set_intensity(manager: *mut c_void, intensity: u32, immediate: bool) {
+    // SAFETY: as ee_musiccpp_volume
+    unsafe { conductorobj::ee_sound_conductor_set_intensity(conductor(manager), intensity, immediate) };
+}
+
+/// The song's reverb style: gain, high-frequency ratio, mix, time.
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_set_reverb_style(manager: *mut c_void, reverb: *const f32) {
+    // SAFETY: as ee_musiccpp_volume; the caller's four floats
+    unsafe {
+        let r = std::slice::from_raw_parts(reverb, 4);
+        conductorobj::ee_sound_conductor_set_reverb_style(conductor(manager), r[0], r[1], r[2], r[3])
+    };
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_play(manager: *mut c_void, id: i32) {
+    // SAFETY: as ee_musiccpp_volume
+    unsafe { conductorobj::ee_sound_conductor_play(conductor(manager), id) };
+}
+
+/// `TransitionTo(id, command, flags)` (the conductor ignores the flags).
+#[no_mangle]
+pub unsafe extern "C" fn ee_musiccpp_transition_to(manager: *mut c_void, id: i32, command: u32, _flags: u32) {
+    // SAFETY: as ee_musiccpp_volume
+    unsafe { conductorobj::ee_sound_conductor_transition_to(conductor(manager), id, command) };
+}
+
+/// `gConductor->GetConductor().SetIntensity(intensity, immediate)`: the global mixer's conductor.
+#[no_mangle]
+pub extern "C" fn ee_musiccpp_global_set_intensity(intensity: u32, immediate: bool) {
+    // SAFETY: the conductor global (the mixer start-up stored)
+    unsafe {
+        let mixer =
+            *core::ptr::addr_of!(super::globals::gConductor).cast::<*mut ee_audio::sound::mixerobj::EeSoundMixer>();
+        let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer);
+        conductorobj::ee_sound_conductor_set_intensity(c, intensity, immediate);
+    }
 }
 
 #[cfg(test)]

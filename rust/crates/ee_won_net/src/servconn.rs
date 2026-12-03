@@ -265,7 +265,11 @@ impl EeWonServerConn {
         let completion = self.copy(Slot::ConnectCompletion);
         self.assign(Slot::PeerOp, 0);
         held.leave();
-        if completion.ptr != 0 {
+        // (a Rust-made completion runs here: opobj.rs)
+        // SAFETY: the local reference keeps the completion alive
+        if completion.ptr != 0
+            && !unsafe { crate::opobj::run_rust_completion(completion.ptr as *mut c_void, op as *mut c_void) }
+        {
             if let Some(h) = self.hooks.complete {
                 // SAFETY: the hooks' contract: a live completion and op
                 unsafe { h(completion.ptr as *mut c_void, op as *mut c_void) };
@@ -413,7 +417,9 @@ pub unsafe extern "C" fn ee_won_servconn_new(
 ) -> *mut EeWonServerConn {
     crate::cppcore::bind(core);
     crate::cppcore::bind_servconn(cpp);
-    Box::into_raw(Box::new(EeWonServerConn::new(conn, &crate::cppcore::NATIVE_SERVCONN, lock.cast())))
+    let c = Box::into_raw(Box::new(EeWonServerConn::new(conn, &crate::cppcore::NATIVE_SERVCONN, lock.cast())));
+    crate::objreg::enter(conn, crate::cppcore::EeWonCoreObject::ServerConn, c.cast());
+    c
 }
 
 /// Frees the connection object (its references go).
@@ -423,6 +429,7 @@ pub unsafe extern "C" fn ee_won_servconn_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_servconn_free(c: *mut EeWonServerConn) {
     if !c.is_null() {
+        crate::objreg::leave(c as *const std::ffi::c_void);
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(c) });
     }

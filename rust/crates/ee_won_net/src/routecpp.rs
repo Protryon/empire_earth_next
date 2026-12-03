@@ -361,6 +361,14 @@ pub extern "C" fn ee_won_routeop_new_on(ty: i32, conn: *mut c_void) -> *mut EeWo
     Box::into_raw(Box::new(EeWonRouteOp(RouteOp::new(ty), conn as usize, std::cell::Cell::new(0))))
 }
 
+/// [`ee_won_routeop_new_on`] for the C++ op `cpp` (its `RefCount*`), which the look-up finds it by (objreg.rs).
+#[no_mangle]
+pub extern "C" fn ee_won_routeop_new_for(ty: i32, conn: *mut c_void, cpp: *mut c_void) -> *mut EeWonRouteOp {
+    let o = ee_won_routeop_new_on(ty, conn);
+    crate::objreg::enter(cpp, EeWonCoreObject::RouteOp, o.cast());
+    o
+}
+
 /// `RoutingDetectFirewallOp::SendRequest`'s start (the C++ class went in R6 WON lobby and network round 36): when
 /// asked to listen, a new blocking TCP socket bound to the listen port and listening (backlog 1000), a failure
 /// finishing the op `cpp` with its status (false: nothing is sent); the listen port becomes the socket's; then the
@@ -582,7 +590,9 @@ pub unsafe extern "C" fn ee_won_routeconn_new_core(
     lock: *mut c_void,
 ) -> *mut EeWonRouteConn {
     crate::cppcore::bind(core);
-    Box::into_raw(Box::new(EeWonRouteConn::new(conn, &NATIVE_ROUTECONN, lock.cast())))
+    let r = Box::into_raw(Box::new(EeWonRouteConn::new(conn, &NATIVE_ROUTECONN, lock.cast())));
+    crate::objreg::enter(conn, crate::cppcore::EeWonCoreObject::RouteConn, r.cast());
+    r
 }
 
 // ---- the smart connection's chat input

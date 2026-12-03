@@ -37,9 +37,9 @@ constexpr static const uint32_t EE_WON_COMP_TIP_END = 5000;
 /// WONLobbyGUI.h checks it), the same in the Rust-made event.
 constexpr static const size_t EE_WON_COMP_EVENT_AT = 64;
 
-/// The kind of a Rust-made RefCount that is a component event (guistrobj.rs's texts are 0, wmobj.rs's window events
-/// 1, soundobj.rs's sounds 2, wrapobj.rs's wrapped texts 3, listenobj.rs's listeners 4).
-constexpr static const uint32_t EE_WON_RC_COMP_EVENT = 5;
+/// Where a Rust-made event keeps its subclass's member (the C++ subclass's first member after ComponentEvent's).
+/// (WONLobbyEvents.h checks `LobbyRustEvent::mEvt` there.)
+constexpr static const size_t EE_WON_COMP_EVENT_EXT_AT = 104;
 
 /// The host's calls (`EeWonGuiOp::Comp`; `b` the receiver, `c`, `d` the arguments; a component as `Component*`).
 enum class EeWonComp : uint32_t {
@@ -157,7 +157,7 @@ enum class EeWonComp : uint32_t {
   GNeedDrawBG,
   /// `((BackgroundGrabber*)b)->SetTranslucentColor(c, d)`.
   GTranslucent,
-  /// `((const ControlIdSet*)b)->find(c) != end()` (0 or 1).
+  /// `((const ControlIdSet*)b)->find(c) != end()` (0 or 1; in the game `b` the ids, zero-ended `int32_t`s: R6 WON round 52).
   IdIn,
   /// `SetVisible(c != 0)`.
   VSetVisible,
@@ -210,6 +210,15 @@ extern "C" {
 /// # Safety
 /// `x` is NULL or a component's extra data, not freed before; the game's host is registered.
 void ee_won_comp_extra_free(EeWonCompExtraData *x);
+
+/// The game's component host (WindowManager.cpp's `ee_won_guicpp_comp_call` until R6 WON round 52): every op is the
+/// Rust parts' (gamewin.rs comp_op), so the host answers 0; its registration marks the game.
+ptrdiff_t ee_won_comp_game_host(void*,
+                                EeWonGuiOp,
+                                ptrdiff_t,
+                                ptrdiff_t,
+                                ptrdiff_t,
+                                ptrdiff_t);
 
 /// Registers the game's component host: the one C++ host every Rust object's call on a component goes through
 /// (its virtuals, its parent, window, events and extra data).

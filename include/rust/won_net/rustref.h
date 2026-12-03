@@ -17,6 +17,7 @@ extern "C" {
 /// `core` is the library's static table; `obj` outlives the object.
 void *ee_won_rustref_new(EeWonCoreObject kind,
                          void *obj,
+                         void *lock,
                          const EeWonCoreHooks *core);
 
 /// The reference's destructor: the connection's socket, queues and completions, or the session's map.
@@ -25,6 +26,27 @@ void *ee_won_rustref_new(EeWonCoreObject kind,
 /// `p` is null or the object `ee_won_rustref_new` made for `kind`, not used again.
 void ee_won_rustref_free(EeWonCoreObject kind,
                          void *p);
+
+/// A new Rust-made reference owning a new object of the kind `which` (`HttpConn` or `HttpSession`), its calls over
+/// the core table; no reference taken yet (a `new` one).
+///
+/// # Safety
+/// `core` is the library's static table.
+void *ee_won_rustref_make(EeWonCoreObject which,
+                          const EeWonCoreHooks *core);
+
+/// The core table's `new_http_conn`: a new connection's reference (no reference taken yet).
+///
+/// # Safety
+/// The core table is bound.
+void *ee_won_rustref_new_conn();
+
+/// The Rust object of the kind `which` a reference made by [`ee_won_rustref_make`] owns (null for another kind).
+///
+/// # Safety
+/// `r` is a live reference [`ee_won_rustref_make`] made.
+void *ee_won_rustref_get(void *r,
+                         EeWonCoreObject which);
 
 }  // extern "C"
 

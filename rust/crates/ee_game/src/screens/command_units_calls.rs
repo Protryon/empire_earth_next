@@ -59,7 +59,7 @@ pub(crate) fn destroy(c: &mut impl Cpp, cu: usize) {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUICCommandUnits`' constructor's body after the record and the display mode.
@@ -68,7 +68,6 @@ mod ffi {
         super::construct(&mut Ffi, cu, listener)
     }
     /// `~EEUICCommandUnits`' body.
-    #[no_mangle]
     pub extern "C" fn ee_screens_cu_destroy(cu: usize) {
         super::destroy(&mut Ffi, cu)
     }

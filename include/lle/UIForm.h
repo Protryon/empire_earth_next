@@ -33,8 +33,8 @@
 // backgrounds, hot keys, database records, events, the dirty-rectangle lists, the captures, the popup, the help text,
 // the layout, the counts) and every method are the Rust object mRust; UIForm.cpp holds the forwarders, the ctors and
 // the dtor, the database's Create and the host (the op switch, HostOp: a member, so that it has the friendship
-// UIControl, UIHotKey, UIEntityGroup and UITextLabel give UIForm). The game's forms derive from it and override its
-// virtuals; the Rust form calls the two it calls itself (SetHelpTextPopupLocation, DrawBackground) through the C++
+// UIControl, UIHotKey, UIEntityGroup and UITextLabel give UIForm). The game's forms derive from it and are kinds of it
+// (no vtable since LLE/UI round 10: Virtual); the Rust form calls the two it calls itself (SetHelpTextPopupLocation, DrawBackground) through the C++
 // object. GetRectangle and GetMouseLocation answer the address of the Rust object's members (GERectangle's and
 // GE2DPoint's layouts). The IME passes to the control holding the keyboard are the
 // Rust form's (ee_ui lle_form.rs ee_ui_form_pass_to_keyboard), called by the Rust manager.
@@ -49,39 +49,39 @@ public:
     UIForm(UIManager* inManager, const UIDbDataForms& inData, bool inUseGDIForText)
         : mRust(ee_ui_form_new_db(this, ee_ui_form_host, inManager, &inData, inUseGDIForText)) {}
     // Destroys the form, releasing its events, hot keys, groups, backgrounds, database-created controls and draw lock
-    virtual ~UIForm() { ee_ui_form_free(this->mRust); }
+    ~UIForm() { this->Virtual(EeUiFormSlot::Destroy); ee_ui_form_free(this->mRust); }
     // Starts the form's music (or stops the music for "none"), restores the tab stop and fires the activate event
-    virtual void Activate() { this->Call(EeUiFormCall::Activate); }                // slot 0x04
+    void Activate() { this->Virtual(EeUiFormSlot::Activate); }                // slot 0x04
     // Fires the deactivate event, hides the popup and help text, and releases the captured mouse and keyboard
-    virtual void Deactivate() { this->Call(EeUiFormCall::Deactivate); }
+    void Deactivate() { this->Virtual(EeUiFormSlot::Deactivate); }
     // Redraws every visible background that overlaps the rectangle; returns the last draw result
-    virtual long DrawBackground(const GERectangle& inRectangle) { return (long)this->CallRect(EeUiFormCall::DrawBackground, 0, 0, inRectangle); } // slot 0x18
+    long DrawBackground(const GERectangle& inRectangle) { return (long)this->Virtual(EeUiFormSlot::DrawBackground, 0, 0, UIF4(inRectangle)); } // slot 0x18
     // Lays the form out again inside a new rectangle, with its backgrounds and database controls
-    virtual void RelayoutForm(const GERectangle& inRectangle) { this->CallRect(EeUiFormCall::RelayoutForm, 0, 0, inRectangle); }
+    void RelayoutForm(const GERectangle& inRectangle) { this->Virtual(EeUiFormSlot::RelayoutForm, 0, 0, UIF4(inRectangle)); }
     // Places the tool tip by the mouse inside the form: shifted left at the right edge, above the cursor near the bottom
-    virtual void SetHelpTextPopupLocation() { this->Call(EeUiFormCall::SetHelpTextPopupLocation); }
+    void SetHelpTextPopupLocation() { this->Virtual(EeUiFormSlot::SetHelpTextPopupLocation); }
     // Fires hot keys (higher groups first; one non-always-fire key per frame), then Tab/Shift+Tab, else passes the
     // keyboard to the capturing control or the tab stop
-    virtual long UpdateKeyboard() { return (long)this->Call(EeUiFormCall::UpdateKeyboard); }
+    long UpdateKeyboard() { return (long)this->Virtual(EeUiFormSlot::UpdateKeyboard); }
     // Passes the mouse to the captured or mouse-over control (wheel included), then fires the form's own mouse events
-    virtual long UpdateMouse() { return (long)this->Call(EeUiFormCall::UpdateMouse); }
+    long UpdateMouse() { return (long)this->Virtual(EeUiFormSlot::UpdateMouse); }
     // Passes a typed character to the control holding the keyboard
-    virtual long UpdateTranslatedKey(const char* inKey, short inRepeat) { return ee_ui_form_pass_to_keyboard(this, 4, inKey, NULL, (uint32_t)(int)inRepeat); }
+    long UpdateTranslatedKey(const char* inKey, short inRepeat) { return (long)this->Virtual(EeUiFormSlot::UpdateTranslatedKey, (intptr_t)inKey, inRepeat); }
     // Closes the form: fires the close event, clears the draw list and popup, closes the backgrounds, flushes its events
     // and deletes the controls created from the database
-    virtual void Close() { this->Call(EeUiFormCall::Close); }                   // slot 0x38
+    void Close() { this->Virtual(EeUiFormSlot::Close); }                   // slot 0x38
     // Snapshots the form for drawing: fires the update event, copies every dirty shown control, lists the controls to draw,
     // ages the dirty rectangles and updates the help text
-    virtual long CopyData() { return (long)this->Call(EeUiFormCall::CopyData); }
+    long CopyData() { return (long)this->Virtual(EeUiFormSlot::CopyData); }
     // Redraws the queued background rectangles, then every listed control and the popup (with a shadow under a tool tip)
-    virtual long DrawPolygons() { return (long)this->Call(EeUiFormCall::DrawPolygons); }
+    long DrawPolygons() { return (long)this->Virtual(EeUiFormSlot::DrawPolygons); }
     // Draws the text of every listed control, then the popup's, and empties the draw list
-    virtual long DrawTextA() { return (long)this->Call(EeUiFormCall::DrawText); }
+    long DrawTextA() { return (long)this->Virtual(EeUiFormSlot::DrawText); }
     // Opens the form: lays it out on the screen, opens the backgrounds, creates the database controls and their events,
     // fires the open event and marks every control dirty
-    virtual void Open() { this->Call(EeUiFormCall::Open); }
+    void Open() { this->Virtual(EeUiFormSlot::Open); }
     // The header's members (inline in the original, emitted first by UIBackground.cpp 0x10059559..0x10059795)
-    virtual void SetRectangle(const GERectangle& inRectangle) { this->CallRect(EeUiFormCall::SetRectangle, 0, 0, inRectangle); } // slot 0x4c
+    void SetRectangle(const GERectangle& inRectangle) { this->Virtual(EeUiFormSlot::SetRectangle, 0, 0, UIF4(inRectangle)); } // slot 0x4c
     // Puts a control into its form slot (when the slot is empty) and adds it to the given group
     void AddControl(UIControl* inControl, unsigned long inGroup) { this->Call(EeUiFormCall::AddControl, (intptr_t)inControl, (intptr_t)inGroup); }
     // Copies a hot key into the given group and the form's list, keeping both sorted by key count, always-fire keys last
@@ -110,9 +110,7 @@ public:
     // Returns the control with the given ID (NULL: none)
     UIControl* GetControlById(unsigned long inId) { return reinterpret_cast<UIControl*>(this->Call(EeUiFormCall::ControlById, (intptr_t)inId)); }
     unsigned long GetControlCount() const { return (unsigned long)this->Call(EeUiFormCall::ControlCount); }
-    unsigned long GetControlGroupCount() const { return (unsigned long)this->Call(EeUiFormCall::ControlGroupCount); }
     unsigned long GetDesignedHeight() const { return (unsigned long)this->Call(EeUiFormCall::DesignedHeight); }
-    unsigned long GetDesignedWidth() const { return (unsigned long)this->Call(EeUiFormCall::DesignedWidth); }
     UIEntityGroup* GetEntityGroup(unsigned long inIndex) const { return reinterpret_cast<UIEntityGroup*>(this->Call(EeUiFormCall::EntityGroup, (intptr_t)inIndex)); }
     // Returns the group holding the control with the given ID; falls back to group 0 when no group holds it
     UIEntityGroup* GetEntityGroupById(unsigned long inId) const { return reinterpret_cast<UIEntityGroup*>(this->Call(EeUiFormCall::EntityGroupById, (intptr_t)inId)); }
@@ -166,6 +164,12 @@ public:
     // the Rust form's calls out that are not Rust's (ee_ui lle_form.rs: ee_ui_form_host comes first)
     // Queues a dirty rectangle for every drawing surface, dropping queued ones it covers; marks an overlapped popup dirty
     void AddDirtyRectangle(const GERectangle& inRectangle) { this->CallRect(EeUiFormCall::AddDirtyRectangle, 0, 0, inRectangle); }
+    // The once-virtual members (LLE/UI round 10: the family has no vtable): by the form's kind (EeUiFormKind, set by the
+    // most derived constructor; ee_ui formobj.rs EeUiForm::virt, the game's kinds registered by ee_game), and the base
+    // class's (UIForm::X(), a kind's base call)
+    intptr_t Virtual(EeUiFormSlot inSlot, intptr_t inA = 0, intptr_t inB = 0, float* ioF = NULL) { return ee_ui_form_virtual(this, inSlot, inA, inB, ioF); }
+    intptr_t FormBase(EeUiFormSlot inSlot, intptr_t inA = 0, intptr_t inB = 0, float* ioF = NULL) { return ee_ui_form_base(this->mRust, inSlot, inA, inB, ioF); }
+    EeUiFormKind GetKind() const { return ee_ui_form_kind(this->mRust); }
     // the forwarders' one call into the Rust form (with a rectangle)
     intptr_t Call(EeUiFormCall inCall, intptr_t inA = 0, intptr_t inB = 0, float* ioF = NULL) const { return ee_ui_form_call(this->mRust, inCall, inA, inB, ioF); }
     intptr_t CallRect(EeUiFormCall inCall, intptr_t inA, intptr_t inB, const GERectangle& inRectangle) const { return this->Call(inCall, inA, inB, UIF4(inRectangle)); }

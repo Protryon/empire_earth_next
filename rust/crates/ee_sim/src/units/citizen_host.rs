@@ -1,101 +1,11 @@
-//! The citizens' searches' host in the game (`ee_units_cz_host`, EEUnitClassPeople.cpp) and the entry points the
-//! `EEUnitClass` members call (citizen.rs). Absent from a test binary.
+//! The citizens' searches' host in the game (units round 21: its last C++ statements, `ee_units_cz_host`'s, are
+//! Rust's) and the entry points the `EEUnitClass` members call (citizen.rs). Absent from a test binary.
 
 #![cfg(not(test))]
 
 use std::ffi::c_void;
 
 use crate::units::citizen::{self, CzHost, CzTile, EeUnitsCzUnit};
-
-/// One host operation's values.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeUnitsCzIo {
-    /// up to five integer arguments
-    pub v: [i64; 5],
-    /// a point in or out
-    pub f: [f32; 3],
-    pub unit: EeUnitsCzUnit,
-    /// the tiles an operation starts from (`tiles_len` of them)
-    pub tiles: *const CzTile,
-    pub tiles_len: usize,
-    /// the list the operation pushes onto (`ee_units_cz_push_tile`, `ee_units_cz_push_unit`)
-    pub list: *mut c_void,
-}
-
-impl Default for EeUnitsCzIo {
-    fn default() -> Self {
-        EeUnitsCzIo {
-            v: [0; 5],
-            f: [0.0; 3],
-            unit: EeUnitsCzUnit::default(),
-            tiles: std::ptr::null(),
-            tiles_len: 0,
-            list: std::ptr::null_mut(),
-        }
-    }
-}
-
-/// The lists a host operation fills.
-#[derive(Default)]
-pub struct EeUnitsCzList {
-    tiles: Vec<CzTile>,
-    units: Vec<u64>,
-}
-
-// ---- the host operations (`ee_units_cz_host`'s `op`; `a`, `b` objects, `io.v` values)
-/// unit `a` into `io.unit`
-pub const EE_UNITS_CZ_UNIT: i32 = 1;
-/// `gUnitClassTable[v0]->GetTileSize()`
-pub const EE_UNITS_CZ_CLASS_TILE_SIZE: i32 = 2;
-/// `gMapWidth` into `v0`, `gMapHeight` into `v1`
-pub const EE_UNITS_CZ_MAP_SIZE: i32 = 3;
-/// `gContinentManager.GetContinent(U2DPoint(v0, v1), kAIPathLandMass)`
-pub const EE_UNITS_CZ_TILE_CONTINENT: i32 = 9;
-/// `gContinentManager.GetContinent(unit a, kAIPathLandMass)`
-pub const EE_UNITS_CZ_UNIT_CONTINENT: i32 = 10;
-/// `gWorld.mMap->GetTile(v0, v1)`
-pub const EE_UNITS_CZ_TILE: i32 = 12;
-/// tile `a`'s units (pushed)
-pub const EE_UNITS_CZ_TILE_UNITS: i32 = 13;
-/// tile `a`'s `mTerrainType`
-pub const EE_UNITS_CZ_TERRAIN: i32 = 14;
-/// tile `a`'s `GetHeight()` into `f[0]`
-pub const EE_UNITS_CZ_HEIGHT: i32 = 15;
-/// unit `a`'s `CanGather(b, v0, v1, false, false)`
-pub const EE_UNITS_CZ_CAN_GATHER: i32 = 16;
-/// `gContinentManager.CanGetToUnit(a, b)`
-pub const EE_UNITS_CZ_CAN_GET_TO_UNIT: i32 = 17;
-/// `gContinentManager.GetPathAreaIDAt(EETileLocation(v0, v1))`
-pub const EE_UNITS_CZ_PATH_AREA: i32 = 20;
-/// complex unit `a`'s `CanTake(b, v0)`
-pub const EE_UNITS_CZ_CAN_TAKE: i32 = 27;
-/// player `a`'s units from `mFirstUnit` (pushed)
-pub const EE_UNITS_CZ_PLAYER_UNITS: i32 = 31;
-
-extern "C" {
-    fn ee_units_cz_host(op: i32, a: u64, b: u64, io: *mut EeUnitsCzIo) -> i64;
-}
-
-/// Pushes a tile onto a host operation's list.
-///
-/// # Safety
-/// `list` is the `EeUnitsCzIo::list` of a running operation.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cz_push_tile(list: *mut EeUnitsCzList, x: i32, y: i32) {
-    // SAFETY: the caller's contract
-    unsafe { (*list).tiles.push([x, y]) }
-}
-
-/// Pushes a unit onto a host operation's list.
-///
-/// # Safety
-/// As [`ee_units_cz_push_tile`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cz_push_unit(list: *mut EeUnitsCzList, unit: u64) {
-    // SAFETY: the caller's contract
-    unsafe { (*list).units.push(unit) }
-}
 
 use crate::units::{unit_geom, uu_direct};
 
@@ -106,29 +16,6 @@ fn tile_of(u: u64) -> (i32, i32) {
 }
 
 struct Game;
-
-impl Game {
-    fn run(&mut self, op: i32, a: u64, b: u64, v: [i64; 5], tiles: &[CzTile]) -> (i64, EeUnitsCzIo, EeUnitsCzList) {
-        let mut list = EeUnitsCzList::default();
-        let mut io = EeUnitsCzIo {
-            v,
-            tiles: tiles.as_ptr(),
-            tiles_len: tiles.len(),
-            list: std::ptr::addr_of_mut!(list).cast(),
-            ..Default::default()
-        };
-        // SAFETY: the C++ switch reads live objects the bodies hand it and the tiles for the call
-        let r = unsafe { ee_units_cz_host(op, a, b, &mut io) };
-        (r, io, list)
-    }
-    fn q(&mut self, op: i32, a: u64, b: u64, v: [i64; 5]) -> i64 {
-        self.run(op, a, b, v, &[]).0
-    }
-}
-
-fn v2(a: i32, b: i32) -> [i64; 5] {
-    [a as i64, b as i64, 0, 0, 0]
-}
 
 impl CzHost for Game {
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
@@ -142,8 +29,9 @@ impl CzHost for Game {
         crate::world::view::ClassView::by_index(&t, unit_type as usize).map_or(0, |c| c.tile_size() as i32)
     }
     fn map_size(&mut self) -> (u32, u32) {
-        let io = self.run(EE_UNITS_CZ_MAP_SIZE, 0, 0, [0; 5], &[]).1;
-        (io.v[0] as u32, io.v[1] as u32)
+        // `gMapWidth`, `gMapHeight` (units round 20: the C++ cases of the continent manager went)
+        let (w, h) = crate::units::group_host::map_dimensions();
+        (w as u32, h as u32)
     }
     // the tile rings: the unit utilities' noted entry points (the C++ forwarders' replaced the list)
     fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile> {
@@ -162,10 +50,13 @@ impl CzHost for Game {
         uu_direct::ai_random_shuffle(tiles, |lo, hi| uu_direct::with_game(|g| g.random_long(lo, hi)));
     }
     fn tile_continent(&mut self, x: i32, y: i32) -> u16 {
-        self.q(EE_UNITS_CZ_TILE_CONTINENT, 0, 0, v2(x, y)) as u16
+        // `gContinentManager.GetContinent(U2DPoint(x, y), kAIPathLandMass)` (cm_queries.rs)
+        // SAFETY: the registered manager's record
+        unsafe { crate::astar::cm_queries::ee_astar_cmq_region_id(crate::units::group_host::cm(), x as _, y as _, 2) }
     }
     fn unit_continent(&mut self, u: u64) -> u16 {
-        self.q(EE_UNITS_CZ_UNIT_CONTINENT, u, 0, [0; 5]) as u16
+        // SAFETY: as above; a live unit
+        unsafe { crate::astar::cm_inline::ee_astar_cmq_unit_region_id(crate::units::group_host::cm(), u, 2) }
     }
     fn block_takes(&mut self, u: u64, unit_type: i32, x: i32, y: i32, size: i32) -> bool {
         crate::units::uu_ffi::ee_units_uu_unit_block_takes(u, unit_type, x, y, size, size, 0) != 0
@@ -195,10 +86,14 @@ impl CzHost for Game {
         unsafe { crate::world::TileView::of(&t, tile) }.map_or(0.0, |v| v.height())
     }
     fn can_gather(&mut self, u: u64, target: u64, x: i32, y: i32) -> bool {
-        self.q(EE_UNITS_CZ_CAN_GATHER, u, target, v2(x, y)) != 0
+        // `((EEComplexUnit*)u)->CanGather(target, x, y, false, false)` (eu_body.rs)
+        let (u, target) = (u as usize as *mut c_void, target as usize as *mut c_void);
+        // SAFETY: two live units
+        unsafe { crate::units::eu_body::game::ee_units_eu_can_gather(u, target, x as i64, y as i64, 0, 0) != 0 }
     }
     fn can_get_to_unit(&mut self, a: u64, b: u64) -> bool {
-        self.q(EE_UNITS_CZ_CAN_GET_TO_UNIT, a, b, [0; 5]) != 0
+        // SAFETY: two live units
+        unsafe { crate::astar::cm_inline::ee_astar_cm_can_get_to_unit(a, b) }
     }
     fn distance_2d(&mut self, u: u64, x: f32, y: f32) -> f32 {
         // the unit's complex unit's DistanceSquared2D
@@ -216,7 +111,7 @@ impl CzHost for Game {
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f32
     }
     fn path_area(&mut self, x: i32, y: i32) -> u16 {
-        self.q(EE_UNITS_CZ_PATH_AREA, 0, 0, v2(x, y)) as u16
+        crate::units::group_host::path_area_id_at(x as _, y as _)
     }
     // the goals' fields: their Rust records (the C++ accessors' answers)
     fn gather_storage(&mut self, goal: u64) -> u64 {
@@ -241,7 +136,11 @@ impl CzHost for Game {
         uu_direct::farm_drop_sites(farm).1
     }
     fn can_take(&mut self, storage: u64, u: u64, resource_type: u32) -> bool {
-        self.q(EE_UNITS_CZ_CAN_TAKE, storage, u, [resource_type as i64, 0, 0, 0, 0]) != 0
+        // `storage->CanTake(u, type)` (ee/EEUnit.h): a storage of any resource, or of this one
+        let _ = u;
+        // SAFETY: the live storage's unit record
+        let held = unsafe { (*crate::units::host_fwd::uf(storage)).mResourceType };
+        held == 1 || held as std::os::raw::c_ulong == resource_type as std::os::raw::c_ulong
     }
     fn empty_load(&mut self, u: u64, resource_type: u32) {
         // SetResourceAmount(0), SetResourceType(type): the unit record's member stores

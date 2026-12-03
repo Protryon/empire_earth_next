@@ -62,6 +62,30 @@ impl Default for Series {
     }
 }
 
+/// `EEPlayerStatistics`'s members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
+/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time and the name
+/// (saved; a `UWideString` handle, xtask split.rs `CPP_VALUES`, whose constructor and destructor run as the class's
+/// base does: player/tech round 8).
+#[repr(C)]
+#[allow(non_snake_case)]
+#[derive(Debug)]
+pub struct EeUnitsPlayerStatistics {
+    pub mStats: *mut EeUnitsPlayerStats,
+    pub mEndTime: c_ulong,
+    pub mName: ee_base::ustring::EeUWideStringObj,
+}
+
+impl Default for EeUnitsPlayerStatistics {
+    /// no series, a null name handle (the test fakes' state; the C++ constructor makes them)
+    fn default() -> Self {
+        EeUnitsPlayerStatistics {
+            mStats: std::ptr::null_mut(),
+            mEndTime: 0,
+            mName: ee_base::ustring::EeUWideStringObj { rec: std::ptr::null_mut() },
+        }
+    }
+}
+
 /// The 31 series (the C++ `mStats`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EeUnitsPlayerStats {
@@ -328,6 +352,59 @@ pub unsafe extern "C" fn ee_units_stats_set(
         1 => s.raise(i, value as c_ulong, time, flags),
         _ => s.lower(i, value as c_ulong, time, flags),
     }
+}
+
+/// `EEPlayerStatistics::Record` (`Set` 0, `Reset` 1, `Lower` 2 of `series` by `value`) of statistics `s`: Set's gate
+/// (a shutdown, a saved game loading, the scenario editor outside the game screen) and the game time
+/// (`gPhysics->mGameTime`, 0 without the physics), then [`ee_units_stats_set`].
+///
+/// # Safety
+/// `s` is a live statistics object.
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_stats_record(
+    s: *mut EeUnitsPlayerStatistics,
+    op: u32,
+    series: c_long,
+    value: c_long,
+) {
+    extern "C" {
+        // ee_game's (screens ui_objects.rs): `gUIManager->mInScenarioEditor`
+        #[link_name = "ee_screens_ui_in_scenario_editor"]
+        fn g_in_scenario_editor() -> bool;
+    }
+    // SAFETY: ee_game's read of the UI manager's record (false without one)
+    let in_editor = || unsafe { g_in_scenario_editor() };
+    let (time, loading, active) = if crate::world::layout::get().is_some() {
+        // SAFETY: the statistics are recorded on the thread that holds the world
+        let t = unsafe { crate::world::WorldRead::begin() };
+        crate::world::WorldView::global(&t)
+            .map_or((0, false, false), |w| (w.game_time(), w.loading_saved_game(), w.game_screen_active()))
+    } else {
+        (0, false, false)
+    };
+    let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
+        EE_UNITS_STATS_SHUTDOWN
+    } else if loading {
+        EE_UNITS_STATS_LOADING
+    } else if in_editor() && !active {
+        EE_UNITS_STATS_EDITOR
+    } else {
+        0
+    };
+    // SAFETY: the caller's contract
+    unsafe { ee_units_stats_set((*s).mStats, op, series, value, time as c_long as c_ulong, flags) };
+}
+
+/// [`ee_units_stats_record`] on player `player`'s statistics (`mSavedGroups`).
+///
+/// # Safety
+/// `player` is a live `EEPlayer`.
+#[cfg(not(test))]
+pub unsafe fn player_record(player: u64, op: u32, series: i64, value: i64) {
+    let stats = crate::units::player_objects::statistics_of(player);
+    // SAFETY: the caller's contract
+    unsafe { ee_units_stats_record(stats, op, series as c_long, value as c_long) };
 }
 
 /// A series' number: `what` 0 `GetValue` (its maximum), 1 `GetLastValue`, 2 `CountIncreases`, 3 its points' count,

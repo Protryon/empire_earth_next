@@ -49,312 +49,194 @@ old_bond => me.alliance_minutes(them) > 30
 
 lines = {
     greeting => [
-        players == 2 && chance(50%) ? "Just the two of us, {them}? A private market. How exclusive.",
-        players > 5 && chance(50%) ? "So many customers. Business is good - and about to get better.",
-        allied && chance(50%) ? "A pleasure doing business, {them}. May our accounts grow together.",
+        players == 2 && chance(50%) ? "Just us two, {them}? A private market, then. I like an audience of one.",
+        players > 5 && chance(50%) ? "Six customers at once. This will be a very good year.",
+        allied && chance(50%) ? "My favourite partner returns. The books are open, {them}.",
     ] ?? [
-        "Greetings, {them}. Shall we trade?",
-        "Good day, {them}. What is your price?",
-        "Cosimo. Merchant. Everything has a price - even you.",
+        "Cosimo, at your service. Everything has a price, {them} - shall we name yours?",
+        "Ah, {them}. I was just calculating what you are worth to me.",
+        "A new customer, or a competitor? Either way, welcome.",
     ],
     war_declared => [
         them.tribute(me, 20) > 0 ? [
-            "First you pay me {them.tribute(me, 20)}, now you declare war, {them}? I am keeping the money, of course.",
-            "My best customer, now my enemy? {them.tribute(me, 20)} under your name in my ledger, {them} - I had you down as a regular.",
+            "You paid me {them.tribute(me, 20)} last season and now you buy a war? My best customer, {them} - I am touched.",
         ],
         i_paid ? [
-            "I paid you {me.tribute(them)}, {them}, and this is my receipt? Outrageous.",
-            "{me.tribute(them)} I invested in you, {them}, and the return is a war. The worst deal of my career.",
+            "I lent you {me.tribute(them)} in good faith, {them}, and this is the interest? I want it back.",
         ],
-        weakling && chance(50%) ? "War against me, {them}? On your budget? A very poor investment.",
-        worthy && chance(50%) ? "You can outspend me, {them}. But every war ends at the negotiating table - and there I am the stronger.",
+        weakling && chance(50%) ? "War against me, {them}? You cannot afford the first week, let alone the last.",
+        worthy && chance(50%) ? "Your army is bigger, {them}. My accountants are better. We shall see which wins.",
     ] ?? [
-        "War? That is bad for business, {them}.",
-        "You attack me? I hope you can afford the losses, {them}.",
-        "A declaration of war? How ... unprofitable of you, {them}.",
+        "War? Against me? You have just made the worst purchase of your life, {them}.",
+        "A declaration of war, {them}? I will invoice you for every soldier you lose.",
+        "You attack me? I hope your treasury can absorb the losses, {them}.",
     ],
     betrayed => [
         i_paid ? [
-            "I paid you {me.tribute(them)}, {them}, and THIS is what I bought? I want a refund - with interest.",
-            "{me.tribute(them)} paid in advance, {them}, and you deliver a knife in the back. I shall be collecting.",
+            "I lent you {me.tribute(them)}, {them}, and you repay me with a blade. The debt is now double.",
         ],
-        them.betrayals(me) > 0 ? [
-            "Twice, {them}? I do not extend credit a third time. Not to you, not at any rate.",
-            "A second broken contract, {them}. Your name goes on my list of bad debtors - in red ink.",
+        good_customer ? [
+            "We had a contract, {them}. Signed and sealed. I have a copy, and I have lawyers.",
         ],
-        old_bond && chance(60%) ? "We had a long and profitable partnership, {them}. You have just written off the goodwill.",
     ] ?? [
-        "You broke our deal, {them}. I will remember the cost.",
-        "We had a deal, {them}! I should have put it in writing.",
-        "Betrayal, {them}? That will cost you more than you think.",
+        "You broke our contract, {them}. My lawyers will have words - my soldiers will have the rest.",
+        "I trusted you with a discount, {them}. You repaid me with a knife.",
     ],
     peace_accept => [
-        them.betrayals(me) > 0 ? [
-            "Peace, {them}. But this time I want a deposit - I know your record.",
-            "Peace, {them}. I sign - but after your last contract I read every line twice.",
-        ],
-        good_customer && chance(60%) ? "You have paid me {them.tribute(me)} so far, {them}. A good customer deserves peace.",
-        them.kills(me, this_war, units) > many_dead && them.kills(me, this_war, units) > me.kills(them, this_war, units) && chance(60%) ? "Agreed, {them}. {them.kills(me, this_war, units)} of my people - this war has cost me far too much already.",
-    ] ?? [
-        "Peace, {them}. Now we can trade again.",
-        "Peace! Sensible again at last, {them}. Let us trade.",
-        "Agreed, {them}. War is far too expensive anyway.",
+        "Peace, then. I will have the contract drawn up - in triplicate.",
+        "Sensible, {them}. War is a bad investment for both of us.",
+        "Agreed. The ink is barely dry on the peace, {them}; do not make me regret it.",
     ],
     peace_refuse => [
-        them.betrayals(me) > 0 ? [
-            "Peace with you, {them}? Your credit with me is used up. No.",
-            "You broke our last contract, {them}. Why would I sign another with the same customer?",
-        ],
-        deep_pockets && chance(50%) ? "My informants count {them.gold} gold in your treasury, {them}. Peace has a price - and you can clearly afford it.",
-        them.refusals(me, 30) > 0 && chance(70%) ? "You turned down my offer once, {them}. Prices have gone up since.",
-        my_returns && me.kills(them, this_war, units) > them.kills(me, this_war, units) && chance(50%) ? "{me.kills(them, this_war, units)} of yours so far, {them}. This war is finally paying off - I do not sell a rising stock.",
-    ] ?? [
-        "Not at that price, {them}.",
-        "Peace has its price, {them}. And you have not paid it yet.",
-        "You come to me empty-handed, {them}? No, thank you.",
+        "Peace? Not until the debt is settled, {them}.",
+        "You want peace, {them}? Then pay what you owe.",
+        "A treaty without a settlement? My ledger does not work that way, {them}.",
     ],
     block_refuse => [
-        enemy.betrayals(me) > 0 ? [
-            "{enemy} cheated me once, {them}. I do no business with their partners.",
-            "Partners of {enemy} share their books, {them} - and {enemy}'s books show a cheat. No deal.",
-        ],
-    ] ?? [
-        "No deal while {enemy} sits in your alliance, {them}.",
-        "{enemy} would spoil every bargain, {them}. Not with them.",
+        "I will not sign while {enemy} holds a share of your house, {them}.",
+        "Your partner {enemy} is a known cheat, {them}. Find another merchant.",
     ],
     block_refuse_own => [
-        "My partner {enemy} would end our business, {them}. Too expensive.",
-        "{enemy} would not like this deal, {them}. And {enemy} pays well.",
+        "My house is bound to {enemy}, {them}. I do not break contracts - I honour them.",
+        "Take it up with {enemy}. My signature is already given, {them}.",
     ],
-    vassal_grumble => "Peace with {enemy} costs me dearly, {them}. But a contract is a contract.",
+    vassal_grumble => [
+        "A junior partner who complains is a junior partner who costs me money. Hush, {them}.",
+    ],
     ask_lord => [
-        "My contracts are signed by {enemy} now, {them}. Kindly take it up with them.",
-        "Not my department any more, {them}. Talk to {enemy}.",
+        "I kneel to no one, {them}. I merely buy shares in their success.",
     ],
     alliance_offer => [
-        them.betrayals(me) > 0 ? [
-            "{them}, you broke our contract once. But {enemy} is the greater liability. One more deal - and this time I write the terms.",
-            "I have not forgotten your last betrayal, {them}. I am simply offering you a chance to settle it against {enemy}.",
-        ],
-        deep_pockets && chance(50%) ? "{them.gold} gold in your treasury, {them} - my informants are thorough. Invest it with me: against {enemy}, it pays twice.",
-        enemy.strength > me.strength + them.strength && chance(60%) ? "{enemy}'s firm is bigger than both of ours, {them}. A merger is our only chance.",
-        good_customer && chance(60%) ? "You have always paid your bills, {them}. Let us go into business together - against {enemy}.",
-    ] ?? [
-        "{them}, {enemy} is ruining us both. A partnership would be ... most lucrative.",
-        "A business proposal, {them}: we share the costs - and {enemy}'s treasures.",
+        "A merger, {them}: your army, my money, and {enemy}'s markets split between us.",
+        "Two houses trade better than one. Shall we sign, {them}?",
+        "I propose a partnership, {them} - the paperwork is already drawn up.",
     ],
     offer_accepted => [
-        them.betrayals(me) > 0 ? [
-            "Partners again, {them}. This time I keep the receipts.",
-            "Partners again, {them}. Your last contract with me still hangs on my wall - in two halves.",
-        ],
-        enemy && chance(50%) ? "Partners! {enemy} will not enjoy the new competition.",
-    ] ?? [
-        "An excellent deal, {them}!",
-        "Partners! To good returns.",
-        "Signed, {them}. I shall have the papers drawn up.",
+        "Signed. A pleasure, {them}.",
+        "The ink is dry and the profit is ours, {them}.",
+        "Excellent. I shall have the wine brought out - the cheap one, for celebration.",
     ],
-    offer_withdrawn => them.ignored(me) > 0 ? [
-        "No answer again, {them}? Then I shall stop sending you my catalogue.",
-        "Another offer unanswered, {them}. I do not waste good paper on a customer who never writes back.",
-    ] : [
-        "A pity, {them}. The offer has expired.",
-        "You are letting a good deal slip away, {them}.",
+    offer_withdrawn => [
+        "You hesitated, {them}. The offer is on the fire with the rest of my failed deals.",
+        "Too slow, {them}. My caravans have moved on.",
+        "A closed door is a lost sale. Remember that, {them}.",
     ],
     betray => [
-        weakling && chance(60%) ? "You have become a bad investment, {them}. I am selling.",
-        them.tribute(me, 30) > 0 && chance(50%) ? "Thank you for the {them.tribute(me, 30)}, {them}. The partnership is hereby dissolved.",
-        i_paid && chance(50%) ? "I paid you {me.tribute(them)}, {them}. Consider this war the collection of that debt.",
-        old_bond && chance(50%) ? "We had a good run, {them}. But sentiment is a cost I can no longer carry.",
-    ] ?? [
-        "Nothing personal, {them}. Just business.",
-        "Our partnership no longer pays, {them}. I am cancelling it.",
-        "I have found a better use for you, {them}. It is called a war.",
+        "I have bought your enemies, {them}. The bill is yours.",
+        "Consider this a hostile takeover, {them} - in the old sense of the word.",
+        "My accountants found a loophole in our peace, {them}. I am using it.",
     ],
     tribute_thanks => [
-        at_war ? [
-            "A payment in the middle of a war, {them}? Now we can talk terms.",
-            "Gold from my enemy, {them}? This war is going better for my accounts than I thought.",
-        ],
-        big_spender && chance(60%) ? "That makes {them.tribute(me) + tribute_total} in all, {them}. You are my favourite customer.",
-        i_paid && chance(60%) ? "I paid you {me.tribute(them)}, you have paid me {them.tribute(me) + tribute_total} - a sound trading relationship, {them}.",
-    ] ?? [
-        "A fine payment, {them}. I will put it to work.",
-        "Oh, how generous, {them}! Now we can talk.",
-        "Most pleasing, {them}. Most pleasing indeed.",
+        "The payment has cleared, {them}. A pleasure, as always.",
+        "Thank you for the {them.tribute(me, 30)}, {them}. It will buy a very fine caravan.",
+        "Received and counted. You remain my favourite client, {them}.",
     ],
     tribute_small => [
-        them.stock > me.stock * 2 && chance(60%) ? "{them.stock} in your storehouses, {them}, and this is what you send me? My spies are embarrassed for you.",
-        at_war ? [
-            "A down payment, {them}? This war costs a great deal more than that.",
-            "My enemy pays in coppers, {them}? Come back when you mean to buy peace.",
-        ],
-        big_spender && chance(60%) ? "{tribute}? Small - but it brings you to {them.tribute(me) + tribute_total} in all, {them}. I keep count.",
-    ] ?? [
-        "A small sum, {them}. But I take what I can get.",
-        "A tip, {them}? Well, it's something.",
-        "Small change, {them}. Still - every coin counts.",
+        "A few coins, {them}? I have spent more on ink.",
+        "A token payment. Generous of you - in the way a beggar is generous.",
+        "Keep the change, {them}. It will not buy you a war.",
     ],
     attack => [
-        them.kills(me, 20, buildings) > 0 && chance(60%) ? "{them} destroyed {them.kills(me, 20, buildings)} of my buildings. Time to deliver the invoice!",
-        them.kills(me, 20, units) > many_dead / 2 && them.kills(me, 20, units) > me.kills(them, 20, units) && chance(60%) ? "{them.kills(me, 20, units)} of my people, {them}. Now I collect - with interest!",
-    ] ?? [
-        "My mercenaries are paid - time they earned it. Against {them}!",
-        "An investment in {them}'s downfall.",
-        "Send the bill to {them}. In soldiers.",
+        "My mercenaries have your address, {them}. They are on their way.",
+        "The bill for this campaign goes to you, {them}.",
+        "I have hired every blade in the province, {them}. You are outbid.",
     ],
     attack_threat => [
-        them.betrayals(me) > 0 && chance(70%) ? "{them}, the bill for your betrayal is due. Payment on delivery.",
-        my_returns && chance(50%) ? "My ledger shows {me.kills(them, units)} of your men so far, {them}. Shall I keep adding?",
-    ] ?? [
-        "{them}, my mercenaries send their regards.",
-        "Consider this a hostile takeover, {them}.",
-        "{them}, your debts are due. I am coming to collect.",
+        "Your debts are due, {them}. I have sent collectors - with swords.",
+        "Pay me, {them}, or my mercenaries will collect in person.",
     ],
     under_attack => [
-        me.soldiers < 10 ? [
-            "Hardly a guard left! Hire anyone who can hold a spear - whatever it costs!",
-            "My guards would not fill a counting-house! Every porter gets a spear - and a bonus!",
-        ],
-        full_coffers && chance(50%) ? "{round(me.gold)} gold in my vaults - and bandits at the gate! Guards!",
-    ] ?? [
-        "Guards! They are plundering my warehouses!",
-        "Double pay to whoever drives off these bandits!",
-        "Who is attacking? Do they know what this costs?",
+        "The warehouses! Every guard to the warehouses!",
+        "Hire the porters, hire the cooks - anyone who can hold a spear!",
+        "Double wages to whoever holds the gate!",
     ],
     building_lost => [
-        me.wood + me.stone < 200 && chance(60%) ? "And not even the wood and stone to rebuild it. Who will sell me some?",
-        them.kills(me, buildings) > 10 && chance(50%) ? "{them.kills(me, buildings)} buildings gone, {them}. That is not a loss, that is a hostile audit.",
-    ] ?? [
-        "That was a trading post! Do you know what that cost?",
-        "Losses, nothing but losses ...",
-        "Put it on the account, {them}. With interest.",
+        "A trading post, {them}. Do you know what that cost to build?",
+        "That was my best warehouse. I will rebuild it - and send you the bill.",
+        "The timber alone was worth a fortune, {them}.",
     ],
     landing => [
-        "Delivery to your shore, {them} - and you will be paying the freight.",
-        "We have opened a branch office on your coast, {them}.",
+        "My ships have docked on your coast, {them}. The goods are already selling.",
+        "A new branch, {them} - and you will pay the shipping.",
     ],
     territory_taken => [
-        weakling && chance(50%) ? "Your land was overpriced, {them}. I have acquired it at a discount.",
-        my_returns && chance(50%) ? "A fine acquisition, {them}. The price was paid in full - by you.",
-    ] ?? [
-        "Under new management, {them}. The old owners are no longer with us.",
-        "A fine acquisition, {them}. I shall add it to the ledger.",
+        "A new market, {them}. I shall have a shop built on it.",
+        "This land is now part of the firm, {them}. Sign here.",
     ],
     territory_lost => [
-        full_coffers && chance(50%) ? "A write-off, {them}, nothing more. I have the gold to buy it back - with soldiers.",
-    ] ?? [
-        "That was prime property, {them}! Do you have any idea what it cost me?",
-        "Mark my words, {them}: I will take it back, and charge you rent for the time you held it.",
+        "You have taken a market from me, {them}. I will buy it back - with interest.",
     ],
     territory_held => [
-        "My investment holds, {them}. Yours, I think, does not.",
-        "Thank you for the visit, {them}. Do leave your weapons at the door next time.",
+        "My shares in this land are holding, {them}. Yours are not.",
+        "The market is mine, {them}. Your stock is falling.",
     ],
     title => [
-        "They call me {me}. The ledger grows.",
-        "{me}, if you please. The title is new; the debts are old.",
-        "Cosimo, {me} of the Trade League. Everything is for sale.",
+        "Cosimo. Merchant Prince.",
     ],
     epoch_up => [
-        epoch >= epoch.industrial && chance(50%) ? "{epoch}! Factories, railways - mass production at last.",
-        full_coffers && chance(50%) ? "{epoch} - and {round(me.gold)} gold in the treasury. Business is booming.",
-    ] ?? [
-        "{epoch}. New goods, new profits.",
-        "{epoch}! New markets, new opportunities.",
-        "Progress is good for business: {epoch}.",
+        "{epoch}, {them}. New goods, new customers.",
+        "{epoch}. The caravans grow faster than the roads.",
+        "{epoch}. Factories, railways - I can sell to a thousand towns at once.",
     ],
     enemy_ahead => [
-        "{them} is ahead of us? I shall have to correct my books.",
-        "Let {them} invest in the future. I will buy it from them later.",
+        "My spies say {them} has {them.gold} gold. Peace is cheap at that price, {them}.",
+        "{them} is ahead? I shall have to adjust my prices.",
     ],
     winning => [
-        my_returns && me.kills(them, units) > them.kills(me, units) && chance(50%) ? "{me.kills(them, units)} on your side, {them.kills(me, units)} on mine, {them}. The balance is in my favour.",
-    ] ?? [
-        "The balance sheet looks good. Very good indeed.",
-        "{them}, you should consider a settlement.",
-        "I am winning, {them}. That makes peace cheaper for me and dearer for you.",
+        "The profits are rolling in, {them}. Yours are not.",
+        "My shares are up, {them}. Yours are down.",
     ],
     losing => [
-        my_costs && them.kills(me, units) > me.kills(them, units) && chance(60%) ? "{them.kills(me, units)} of my people lost to {them}. This war is eating my capital.",
-        full_coffers && chance(50%) ? "Still {round(me.gold)} gold in the vaults, {them}. Enough to hire a great many mercenaries.",
-    ] ?? [
-        "I do not like these numbers.",
-        "Perhaps now would be a good moment to negotiate, {them}?",
-        "This war is a bad investment. I am looking for an exit.",
+        "My shares are falling, {them}. I do not enjoy this market.",
+        "The numbers are bad. Very bad.",
     ],
     desperate => [
-        me.gold > 500 && chance(60%) ? "{round(me.gold)} gold left - take it all, only hold the walls!",
-    ] ?? [
-        "I will pay any price! Any!",
-        "Save the treasury!",
-        "There must be a deal to be made. There is always a deal.",
+        "Take the gold - take everything - only hold the gate!",
+        "I will pay any price. Any.",
+        "The vaults are empty and the guards are gone. Hold!",
     ],
     enemy_defeated => [
-        them.betrayals(me) > 0 ? [
-            "{them} is bankrupt. Cheating never pays in the long run.",
-            "{them} broke our contract - and now has nothing left to break. The books are closed.",
-        ],
-        good_customer && chance(60%) ? "{them} is gone. A pity about such a reliable customer: {them.tribute(me)} in tribute.",
-    ] ?? [
-        "{them} is bankrupt. How unfortunate. For {them}.",
-        "One competitor fewer. The market is looking up.",
+        "A hostile takeover, well played, {them}. The firm is yours.",
+        "The firm is yours, {them}. I shall open a new one.",
     ],
     ally_defeated => [
-        good_customer && chance(50%) ? "We have lost a partner - and {them} still owed me {them.tribute(me)}.",
-    ] ?? "We have lost a partner. {them} will be missed.",
+        "{them} is gone. A partner lost - and a market with them.",
+    ],
     defeated => [
-        "All ... lost ... and no buyer in sight.",
-        "I declare bankruptcy.",
-        "There is no deal that saves me now.",
+        "I sell the firm, {them}. Everything must go.",
+        "A bankrupt, {them}. Take the ledger - it is all I have left.",
     ],
     surrender => [
-        "This venture no longer pays. I withdraw.",
-        "I close my books. Congratulations, {them}.",
-        "I cannot afford to fight on. You win, {them}.",
+        "I surrender the ledgers, {them}. The debts are yours.",
+        "The firm is yours. I withdraw from the market.",
     ],
     capitulate => [
-        them.kills(me, buildings) > 5 ? [
-            "{them}, you have destroyed {them.kills(me, buildings)} of my holdings. {tribute} for peace - do we have a deal?",
-            "Enough, {them}. {them.kills(me, buildings)} of my buildings are rubble. {tribute} - and we call it even.",
-        ],
-    ] ?? "{them}, business is business. {tribute} for peace.",
+        "Enough. I will sign whatever you put in front of me.",
+    ],
     capitulate_accepted => [
-        "A pleasure doing business. {tribute}, as agreed.",
-        "Paid in full, {them}. I am yours - at a discount.",
+        "Peace. Sensible. Let us trade again, {them}.",
     ],
     capitulate_refused => [
-        "No deal? A pity. For both of us.",
-        "You refuse? Then the war continues - and so does the expense.",
+        "No? Then you will get nothing but a bonfire of my ledgers, {them}.",
     ],
     all_submitted => [
-        "The market is yours, {them} - every competitor pays you tribute.",
-        "A monopoly, {them}. I admire the efficiency.",
+        "Every market pays you tribute, {them}. You own the trade.",
     ],
-    other_victory => lord == them ? [
-        "A hostile takeover, well executed. Congratulations, {them}.",
-        "The books are closed. Your profit, {them}.",
-    ] : [
-        old_bond && chance(60%) ? "A profitable partnership, {them}. The dividends are ours.",
-        "We closed the deal together, {them}. Splendid.",
-    ],
-    wonder_threat => [
-        "A wonder? Priceless - which means someone will try to take it.",
-        "What a magnificent asset. I wonder what it is insured for.",
+    other_victory => [
+        "{them} has won the market. I shall have to find a new one.",
     ],
     wonder_help => [
-        "A wonder! That draws traders from all over the world. I am sending guards.",
-        "Protect it, {them}. It is worth more standing than in ruins - to both of us.",
+        "A wonder! The pilgrims will spend a fortune. I am sending guards.",
     ],
-    wonder_nohelp => "A splendid wonder! Sadly my troops are ... otherwise engaged at the moment.",
+    wonder_nohelp => [
+        "A wonder, {them}? Beautiful. My mercenaries are busy elsewhere.",
+    ],
     help_land => [
-        "My mercenaries are on their way. The bill comes later.",
-        "Help is coming - at a friendly price.",
+        "A loan, {them}, on generous terms - for now.",
+        "My caravans are coming, {them}. The invoice follows.",
     ],
-    help_air => "Air support is on its way, {them}. The invoice will follow.",
-    help_naval => "My ships are sailing to your aid. Freight is included.",
     help_none => [
-        "Sorry, all my mercenaries are fully booked.",
-        "No troops to spare, {them}. My own defences come first.",
+        "I have no mercenaries to spare, {them}. My prices are steep.",
+        "My guards are all hired out, {them}. Buy your own.",
     ],
 }

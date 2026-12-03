@@ -155,6 +155,15 @@ pub(crate) fn cbh_current_form() -> usize {
     direct::manager_call(manager(), EeUiManagerCall::CurrentForm, 0, 0, 0) as usize
 }
 
+/// `gUIManager->GetCurrentForm() != NULL && gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::MainGame` (the
+/// physics' options blink).
+pub(crate) fn current_form_is_main_game() -> bool {
+    let form = direct::find(direct::Kind::Form, cbh_current_form() as *const core::ffi::c_void)
+        as *const ee_ui::formobj::EeUiForm;
+    // SAFETY: the current form's live Rust object
+    !form.is_null() && unsafe { ee_ui::formobj::ee_ui_form_kind(form) } == ee_ui::formobj::EeUiFormKind::MainGame
+}
+
 /// `form->SetFormOpenEvent(event)`.
 pub(crate) fn cbh_form_set_open_event(form: usize, event: usize) {
     direct::form_call(ui(form), EeUiFormCall::SetEvent, 0, event as isize);
@@ -471,6 +480,25 @@ pub(crate) fn civh_first_unit(player: i32) -> usize {
     aec_first_unit(player_handle(player as i64))
 }
 
+/// `ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, gWorld.mPlayers[player])` (player/tech round 12: was
+/// EECivilizationBuilder.cpp's shim)
+pub(crate) fn civh_recompute_area_effects(player: i32) {
+    extern "C" {
+        fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
+    }
+    use ee_sim::units::uu_body::EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS;
+    // SAFETY: the world's live player, on the simulation thread
+    unsafe { ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, player_handle(player as i64) as u64, 0, 0, 0, 0) };
+}
+
+/// `ee_units_lists_add(gWorld.mPlayers[player]->mLists, EE_UNITS_LISTS_MEDIA, sound)` (an `EESoundObject*` is its
+/// `EEMedia*`: its first base; player/tech round 12: was EECivilizationBuilder.cpp's shim)
+pub(crate) fn civh_add_sound(player: i32, sound: usize) {
+    let lists = player_lists::player_lists(player_handle(player as i64) as u64);
+    // SAFETY: the live player's lists
+    unsafe { player_lists::ee_units_lists_add(lists, player_lists::EE_UNITS_LISTS_MEDIA, sound as u64) };
+}
+
 /// `unit->mNext`.
 pub(crate) fn civh_next_unit(unit: usize) -> usize {
     aec_next_unit(unit)
@@ -651,6 +679,12 @@ pub(crate) fn aem_effect_radius(effect: usize) -> f32 {
     unsafe { (*effect_template(effect)).mRadius }
 }
 
+/// `gAEManager.mTemplates.mItems[index]->mRadius`.
+pub(crate) fn aem_template_radius(index: usize) -> f32 {
+    // SAFETY: a live template of the manager
+    unsafe { (*(Ffi.ae_template_fields(aec_template_at(index)) as *const EeAreaEffectTemplateFields)).mRadius }
+}
+
 /// `effect->mTemplate->mKind`.
 pub(crate) fn aem_effect_kind(effect: usize) -> i64 {
     // SAFETY: a live effect's template
@@ -723,6 +757,11 @@ pub(crate) fn aec_template_at(index: usize) -> usize {
 }
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
+
+/// `&gWorld.mGameOptions` for a callee that takes the `EEGameOptions*`.
+pub(crate) fn game_options() -> *mut core::ffi::c_void {
+    options().cast()
+}
 
 /// `gWorld.mGameOptions` (NULL without a world).
 fn options() -> *mut EeAppOptionsFields {
@@ -1073,46 +1112,46 @@ pub(crate) fn cb_list_set_colour(list: usize, red: f32, green: f32, blue: f32) {
 
 // ---- a civilization's plain members (its Rust base: ee_game civilization.rs)
 
-fn civ(c: usize) -> EeGameCivFields {
+fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -> R {
     if c == 0 {
-        return EeGameCivFields::default();
+        return R::default();
     }
-    *crate::civilization::fields(c as crate::gamecpp::P)
+    f(crate::civilization::fields(c as crate::gamecpp::P))
 }
 
 /// `civ->GetAvailablePoints()`.
 pub(crate) fn cbh_civ_available(c: usize) -> i32 {
-    civ(c).mAvailablePoints as c_long as i32
+    civ(c, |v| v.mAvailablePoints as c_long as i32)
 }
 
 /// `civ->GetUnchanged()`.
 pub(crate) fn cbh_civ_unchanged(c: usize) -> i32 {
-    civ(c).mUnchanged as i32
+    civ(c, |v| v.mUnchanged as i32)
 }
 
 /// `civ->GetMaxPoints()`.
 pub(crate) fn cbh_civ_max(c: usize) -> i32 {
-    civ(c).mMaxPoints as c_long as i32
+    civ(c, |v| v.mMaxPoints as c_long as i32)
 }
 
 /// `civ->mAvailablePoints` (the civilization capture's).
 pub(crate) fn civc_civ_available(c: usize) -> u32 {
-    civ(c).mAvailablePoints as u32
+    civ(c, |v| v.mAvailablePoints as u32)
 }
 
 /// `civ->mMaxPoints`.
 pub(crate) fn civc_civ_max(c: usize) -> u32 {
-    civ(c).mMaxPoints as u32
+    civ(c, |v| v.mMaxPoints as u32)
 }
 
 /// `civ->mNoPointsAdded`.
 pub(crate) fn civc_civ_no_points(c: usize) -> bool {
-    civ(c).mNoPointsAdded
+    civ(c, |v| v.mNoPointsAdded)
 }
 
 /// `civ->mUnchanged`.
 pub(crate) fn civc_civ_unchanged(c: usize) -> bool {
-    civ(c).mUnchanged
+    civ(c, |v| v.mUnchanged)
 }
 
 // ---- player/tech lane, round 4: the class upgrades, the tech trees, the player's powers and the civilization's
@@ -1230,7 +1269,7 @@ pub(crate) fn cbh_player_civ(player: usize) -> usize {
     if player == 0 {
         return 0;
     }
-    player + layout().player_civilization as usize
+    player + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, civilization)
 }
 
 /// `&player->mCivilization` (the civilization capture's).
@@ -1238,24 +1277,22 @@ pub(crate) fn civc_civ(player: usize) -> usize {
     cbh_player_civ(player)
 }
 
-/// The civilization's `std::vector<EECivUpgrade>` `which` (0 `mPurchasedUpgrades`, 1 `mDeferredUpgrades`, after
-/// its base `EeGameCivFields`): its begin and end.
-fn civ_list(c: usize, which: usize) -> (usize, usize) {
-    let word = core::mem::size_of::<usize>();
-    let at = c + core::mem::size_of::<EeGameCivFields>().next_multiple_of(word) + which * 3 * word;
-    // SAFETY: a live civilization's vector: its begin and end pointers are its first two words (MSVC, libstdc++,
-    // libc++)
-    unsafe { (*(at as *const usize), *((at + word) as *const usize)) }
+/// The civilization's upgrade list `which` (0 `mPurchasedUpgrades`, 1 `mDeferredUpgrades`: Rust-owned arrays).
+fn civ_list<'a>(c: usize, which: usize) -> &'a [u32] {
+    let v = crate::civilization::fields(c as crate::gamecpp::P);
+    if which == 0 {
+        v.mPurchasedUpgrades.as_slice()
+    } else {
+        v.mDeferredUpgrades.as_slice()
+    }
 }
 
 fn civ_list_len(c: usize, which: usize) -> usize {
-    let (begin, end) = civ_list(c, which);
-    (end - begin) / core::mem::size_of::<u32>()
+    civ_list(c, which).len()
 }
 
 fn civ_list_at(c: usize, which: usize, i: usize) -> u32 {
-    // SAFETY: the vector's element i (the caller's index is in range, as the C++'s was)
-    unsafe { *((civ_list(c, which).0 + i * core::mem::size_of::<u32>()) as *const u32) }
+    civ_list(c, which)[i]
 }
 
 /// `civ->GetPurchasedUpgrades().size()`.
@@ -1295,5 +1332,5 @@ pub(crate) fn civm_purchased_count(player: usize) -> usize {
 
 /// `player->mCivilization.GetPurchasedUpgrades().data()`.
 pub(crate) fn civm_purchased_data(player: usize) -> usize {
-    civ_list(cbh_player_civ(player), 0).0
+    civ_list(cbh_player_civ(player), 0).as_ptr() as usize
 }

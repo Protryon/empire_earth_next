@@ -242,6 +242,11 @@ impl EeWonEeColor {
 
     #[allow(clippy::too_many_arguments)]
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize {
+        if ee_won_gui::compobj::is_game() {
+            if let Some(r) = game_op(op, a, b, [c, d, e, f]) {
+                return r;
+            }
+        }
         match self.host {
             // SAFETY: the C++ object's host (or a test's), called with the object it was given for
             Some(h) => unsafe { h(self.obj, op, a, b, c, d, e, f) },
@@ -484,6 +489,103 @@ pub unsafe extern "C" fn ee_won_eecolor_call(
     unsafe { (*p).call(call, a, b, c) }
 }
 
+/// The colour button's and chooser's layer on their Rust-made Button and Component (R6 WON round 52: the C++
+/// `EELobbyColorButton` and `EELobbyColorChooser` shells' overrides): the button's paint, event and activation; the
+/// chooser's size (120 x 120), paint, mouse and parenting.
+///
+/// # Safety
+/// `obj` the live Rust object; `a`..`c` as the call says.
+unsafe extern "C" fn color_layer(
+    _me: *mut c_void,
+    obj: *mut c_void,
+    k: ee_won_gui::compobj::EeWonCompCall,
+    a: isize,
+    b: isize,
+    c: isize,
+    done: *mut bool,
+) -> isize {
+    use ee_won_gui::compobj::EeWonCompCall as K;
+    use EeWonEeColorCall as C;
+    // SAFETY: the layer's object (the contract)
+    let p = unsafe { &*(obj as *const EeWonEeColor) };
+    let button = p.kind == EeWonEeColorKind::Button;
+    match (button, k) {
+        (_, K::Paint) => p.call(C::Paint, a, 0, 0),
+        (true, K::HandleActivate) => isize::from(p.call(C::Activate, 0, 0, 0) != 0),
+        (true, K::HandleEvent) => {
+            // SAFETY: a live ComponentEvent: its record at `mEv`
+            let r = unsafe {
+                *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
+                    as *const ee_won_gui::compobj::EeWonCompEventRec)
+            };
+            // (`ComponentEvent_EndPopup`)
+            p.call(C::Event, a, isize::from(r.kind == 30), 0)
+        }
+        (false, K::DesiredSize) => {
+            // SAFETY: the call's two `int&`
+            unsafe {
+                *(a as *mut i32) = 120;
+                *(b as *mut i32) = 120;
+            }
+            0
+        }
+        (false, K::MouseExit) => p.call(C::MouseExit, 0, 0, 0),
+        (false, K::MouseDown) => p.call(C::MouseDown, a, b, c),
+        (false, K::MouseMove) => p.call(C::MouseMove, a, b, 0),
+        (false, K::AddedToParent) => p.call(C::AddedToParent, 0, 0, 0),
+        _ => {
+            // SAFETY: the dispatch's flag
+            unsafe { *done = false };
+            0
+        }
+    }
+}
+
+/// The colour object's free at its component's end: its layer popped, then the object (the chooser given back).
+///
+/// # Safety
+/// `obj` the Rust object, freed once.
+unsafe fn color_sub_free(c: isize, obj: isize) {
+    ee_won_gui::compkind::pop(c, Some(color_layer));
+    // SAFETY: the contract
+    unsafe { ee_won_eecolor_free(obj as *mut EeWonEeColor) };
+}
+
+/// `new EELobbyColorButton` (a Rust-made Button, activated on press: flags 0x40) or `new EELobbyColorChooser` (a
+/// Rust-made Component) with its Rust object over `host` and its layer (R6 WON round 52: no C++ classes). No
+/// reference to it yet.
+#[no_mangle]
+pub extern "C" fn ee_won_eecolor_make(kind: EeWonEeColorKind, host: EeWonEeColorHostFn) -> *mut c_void {
+    use ee_won_gui::compmade::{ee_won_comp_made_new, EeWonMadeClass as M};
+    let c = ee_won_comp_made_new(if kind == EeWonEeColorKind::Button { M::Button } else { M::Component }, 0);
+    if kind == EeWonEeColorKind::Button {
+        let b = ee_won_gui::compmade::button_rust(c as isize) as *const ee_won_gui::btnobj::EeWonButton;
+        // SAFETY: the new button's Rust button
+        unsafe { ee_won_gui::btnobj::ee_won_btn_call(b, ee_won_gui::btnobj::EeWonBtnCall::SetButtonFlags, 0x40, 1, 0) };
+    }
+    let p = ee_won_eecolor_new(c, kind, host);
+    ee_won_gui::compmade::set_sub(c as isize, p as isize, color_sub_free);
+    ee_won_gui::compkind::push(c as isize, Some(color_layer), p as isize);
+    c
+}
+
+/// `new EELobbyColorButton` for the resource table's allocator (the game's: every op answered in Rust).
+#[no_mangle]
+pub extern "C" fn ee_won_eecolor_new_button() -> *mut c_void {
+    ee_won_eecolor_make(EeWonEeColorKind::Button, None)
+}
+
+/// The colour button's or chooser's Rust object of the component `c` when it is one of `kind`, NULL otherwise.
+#[no_mangle]
+pub extern "C" fn ee_won_eecolor_of(c: *const c_void, kind: EeWonEeColorKind) -> *mut EeWonEeColor {
+    let p = ee_won_gui::compmade::sub_of(c as isize, color_sub_free) as *mut EeWonEeColor;
+    // SAFETY: a live colour object
+    if p.is_null() || unsafe { (*p).kind } != kind {
+        return std::ptr::null_mut();
+    }
+    p
+}
+
 /// The palette's colour `i` (0..15).
 #[no_mangle]
 pub extern "C" fn ee_won_eecolor_palette(i: u32) -> u32 {
@@ -544,3 +646,138 @@ pub unsafe extern "C" fn ee_won_eecolor_split_op(
 #[cfg(test)]
 #[path = "eecolor_tests.rs"]
 mod tests;
+
+/// The ops answered in the game (R6 WON lobby/net round 44; EELobbyGlueHost.cpp's ColorHost cases): the component's
+/// members and calls, the paint's Graphics calls and the game's Rust object, as the C++ host made them.
+fn game_op(op: Op, a: isize, b: isize, r: [isize; 4]) -> Option<isize> {
+    use crate::widgets::{gcall, kcall};
+    use ee_won_gui::compmem as m;
+    use ee_won_gui::compobj::EeWonCompCall as K;
+    use ee_won_gui::gfxobj::EeWonGfxCall as G;
+    /// `StandardColor_MenuBack`
+    const MENU_BACK: i32 = 11;
+    let base = |k: K, x: isize| {
+        // SAFETY: the live component (the op's); `x` the call's argument
+        unsafe { ee_won_gui::compobj::ee_won_comp_base(a as *mut c_void, k, x, 0, 0) };
+        0
+    };
+    let [c, d, e, f] = r;
+    // `LobbyDraw3DFrame` / `LobbyDrawFrame(*(Graphics*)a, b, c, d, e, f != 0)`: the Windows skin's paint (mspaint.rs)
+    // on the game's Graphics (its record first; EELobbyGlueHost.cpp's cases until R6 WON lobby and network round 45)
+    let frame = |kind: ee_won_gui::mspaint::EeWonMsPaintKind| {
+        let flags = if f != 0 { ee_won_gui::mspaint::EE_WON_MSPAINT_PRESSED } else { 0 };
+        let p = ee_won_gui::mspaint::EeWonMsPaint {
+            kind,
+            flags,
+            width: d as i32,
+            height: e as i32,
+            a: b as i32,
+            b: c as i32,
+            c: 0,
+            d: 0,
+            e: 0,
+        };
+        // SAFETY: the live Graphics (the op's) and the paint
+        unsafe { ee_won_gui::gfxrun::ee_won_graphics_paint(a as *mut ee_won_gui::gfxrun::EeWonGraphics, &p) };
+        0
+    };
+    let rect = |call: G| {
+        gcall(a, call, b as i32, c as i32, d as i32, e as i32, 0);
+        0
+    };
+    Some(match op {
+        // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
+        Op::Release | Op::ChooserAddRef => return crate::hostops::rc(op == Op::ChooserAddRef, a),
+        Op::Invalidate => {
+            kcall(a, K::Invalidate, 0, 0);
+            0
+        }
+        // the chooser's popup params (`PopupParams`, the window manager's record: EELobbyGlueHost.cpp's cases until
+        // R6 WON round 53): `new PopupParams(b, 0x23e7, a, c, d)`, its avoid rectangle's height and y, its input
+        // component, `delete`
+        Op::PopupNew => {
+            let p = ee_won_gui::wmobj::EeWonWmPopup {
+                popup: b,
+                owner: a,
+                flags: 0x23e7,
+                x: c as i32,
+                y: d as i32,
+                ..Default::default()
+            };
+            Box::into_raw(Box::new(p)) as isize
+        }
+        Op::PopupAvoidHeight | Op::PopupAvoidY | Op::PopupInput | Op::PopupFree => {
+            let p = b as *mut ee_won_gui::wmobj::EeWonWmPopup;
+            // SAFETY: params PopupNew made (freed once, by PopupFree)
+            unsafe {
+                match op {
+                    Op::PopupAvoidHeight => (*p).avoid.h = c as i32,
+                    Op::PopupAvoidY => (*p).avoid.y = c as i32,
+                    Op::PopupInput => (*p).input = a,
+                    _ => drop(Box::from_raw(p)),
+                }
+            }
+            0
+        }
+        Op::Draw3DFrame => frame(ee_won_gui::mspaint::EeWonMsPaintKind::Frame3D),
+        Op::DrawFrame => frame(ee_won_gui::mspaint::EeWonMsPaintKind::Frame),
+        // `((Component*)a)->AddListener(new ComponentListenerComp((Component*)b))` (listenobj.rs's listener)
+        Op::AddListener => {
+            kcall(a, K::AddListener, ee_won_gui::listenobj::ee_won_listener_comp(b as *mut c_void) as isize, 0);
+            0
+        }
+        Op::Width => m::width(a) as isize,
+        Op::Height => m::height(a) as isize,
+        Op::IsDisabled => m::is_disabled(a) as isize,
+        // `((Button*)a)->IsPressed()`: the Rust button's flag 0x20
+        Op::IsPressed => {
+            use ee_won_gui::btnobj::{EeWonBtnCall, EeWonBtnField, EeWonButton};
+            use ee_won_gui::registry::{get, EeWonGuiKind};
+            // SAFETY: the kind's type; the op's live button
+            let btn = unsafe { get::<EeWonButton>(a, EeWonGuiKind::Button) }?;
+            ((btn.call(EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) & 0x20) != 0) as isize
+        }
+        Op::BasePaint => base(K::Paint, b),
+        Op::BaseEvent => base(K::HandleEvent, b),
+        Op::BaseAddedToParent => base(K::AddedToParent, 0),
+        Op::BaseMouseExit => base(K::MouseExit, 0),
+        Op::SetColor => {
+            gcall(a, G::SetColor, b as i32, 0, 0, 0, 0);
+            0
+        }
+        Op::SetMenuBackColor => {
+            gcall(a, G::SetSysColor, MENU_BACK, 0, 0, 0, 0);
+            0
+        }
+        Op::FillRect => rect(G::FillRect),
+        Op::DrawRect => rect(G::DrawRect),
+        Op::SetDesiredSize => {
+            kcall(a, K::SetDesiredSize, b as i32 as isize, c as i32 as isize);
+            0
+        }
+        Op::Parent => m::parent(a),
+        Op::LocalToRoot => {
+            kcall(a, K::LocalToRoot, b, c);
+            0
+        }
+        // `Fn2F5380(100064, 0)`: `FireEvent(100064, false)`
+        Op::FireColorChanged => {
+            kcall(a, K::FireEvent, 100064, 0);
+            0
+        }
+        // the chooser's Rust object, its making and the popup's open and close (EELobbyGlueHost.cpp's ColorHost
+        // until R6 WON round 54): `ee_won_eecolor_of(a, Chooser)`, `new EELobbyColorChooser`,
+        // `a->GetRoot()->OpenPopup(*(PopupParams*)b)` and `a->GetRoot()->ClosePopup(b)`
+        Op::ChooserRust => ee_won_eecolor_of(a as *const c_void, EeWonEeColorKind::Chooser) as isize,
+        Op::ChooserAlloc => ee_won_eecolor_make(EeWonEeColorKind::Chooser, None) as isize,
+        // SAFETY: the op's live params (OpenPopup's)
+        Op::PopupOpen => {
+            return ee_won_gui::gamewin::open_popup(a, unsafe { *(b as *const ee_won_gui::wmobj::EeWonWmPopup) })
+        }
+        Op::ClosePopup => return ee_won_gui::gamewin::end_popup(b),
+        Op::GameRust => crate::modelobj::shell_ee(a) as isize,
+        // `GetMyLobbyGame()`
+        Op::MyGame => crate::lobbyprv::ee_won_lobbyprv_staging_slot(0) as isize,
+        _ => return None,
+    })
+}

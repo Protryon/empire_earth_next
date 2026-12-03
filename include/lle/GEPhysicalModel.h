@@ -41,7 +41,10 @@ public:
         return this->Intersects(inLocation, inModel, inFrame, inLine, inExact, inLOD, inScale * inX, inScale * inY,
                           inScale * inZ);
     }
-    bool Intersects(const GEViewport& inViewport, bool inOrthographic) const;
+    // whether the model can be visible in a viewport: bounding sphere against the four planes and the clip distances,
+    // or its box against the orthographic rectangle (ee_ge modobj.rs)
+    bool Intersects(const GEViewport& inViewport, bool inOrthographic) const
+        { return ee_ge_pm_visible(this, GERust(inViewport), inOrthographic); }
     void SetFrame(unsigned long inFrame) { this->mFrame = inFrame; }
     void SetLocation(const GETransformation& inLocation) { this->mLocation = inLocation; }
     void SetLocationXY(float inX, float inY) { this->mLocation.SetPosition(inX, inY, this->mLocation.GetZ()); }

@@ -181,6 +181,15 @@ pub const EE_SCREENS_SEFMX_POST_405: u32 = 114;
 /// the thread p0's `mThread->Post(i0, p2, NULL, true)`.
 pub const EE_SCREENS_SEFMX_REFERENCE: u32 = 5000;
 pub const EE_SCREENS_SEFMX_THREAD_POST: u32 = 5001;
+/// The editor events' statements made in C++ (editor_tabsx.rs `sex`: this plus the `EE_SCREENS_SEX_*` op, p0 the
+/// object, p1 the form): `new EEACenterCamera`, its unit and location, the save and test actions, the exit question.
+pub const EE_SCREENS_SEFMX_SEX: u32 = 6000;
+/// The elevation tab's statements made in C++ (editor_tabsx.rs `seelx`: this plus the `EE_SCREENS_SEELX_*` op, p1 the
+/// form): its paint control, its two sliders and the slider's label event, the mouse's x and y, the font's height.
+pub const EE_SCREENS_SEFMX_SEELX: u32 = 6200;
+/// `gUserInterface->OpenCivilizationBuilder(&the form p1's mC1A0, true)` (the editor event's
+/// `EE_SCREENS_SE_OP_OPEN_CIV_BUILDER`).
+pub const EE_SCREENS_SEFMX_OPEN_CIV_BUILDER: u32 = 6100;
 /// `gWorld.RebuildActiveUnits()`; `gUIManager->mInScenarioEditor == true`.
 pub const EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS: u32 = 117;
 pub const EE_SCREENS_SEFMX_IN_EDITOR: u32 = 118;
@@ -755,7 +764,7 @@ pub unsafe fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f
             st(x, EE_SCREENS_SEFMX_FREE_CAMERA, [0; 3], [1, 0, 0, 0], none);
             st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [1, 0, 0, 0], none);
             *f = view(x);
-            st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, 1024.0, 606.0]);
+            st(x, EE_SCREENS_SEFMX_GAME_VIEW, [0; 3], [0; 4], [0.0, 0.0, editor_width(), 606.0]);
             on(x, EE_SCREENS_SEFMX_B529066_OFF, 0, 0);
             on(x, EE_SCREENS_SEFMX_FOLLOWING_OFF, 0, 0);
             on(x, EE_SCREENS_SEFMX_B529068_OFF, 0, 0);
@@ -964,9 +973,10 @@ mod sys {
     }
 }
 
-/// A statement that only reads or stores a member of a Rust record (were `ee_screenscpp_sefmx` cases): the unit
-/// p0's editor selection (set to i0 != 0), `gUIManager->mInScenarioEditor`, the scenario's camera move flag
-/// (cleared); None for the C++'s.
+/// A statement that only reads or stores a member of a Rust record or calls Rust (were `ee_screenscpp_sefmx` cases):
+/// the unit p0's editor selection (set to i0 != 0), `gUIManager->mInScenarioEditor`, the scenario's camera move flag
+/// (cleared), the graphics thread's render objects (cleared, the UI's pushed, all posted; the terrain's grid mode
+/// stepped, backwards for i0 != 0), the fade in, the ambient sounds stopped or paused; None for the C++'s.
 #[cfg(not(test))]
 fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_MANAGER_FIELDS};
@@ -977,22 +987,132 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED => {
                 (*crate::gamecpp::records::un_rts(p[0])).mIsEditorSelected = i[0] != 0
             }
+            // a counted object's reference (UReferenceCounter's: Rust's)
+            EE_SCREENS_SEFMX_REFERENCE => crate::screens::obj_direct::ref_reference(p[2]),
             EE_SCREENS_SEFMX_IN_EDITOR => return Some(crate::screens::ui_objects::in_scenario_editor() as i32),
             EE_SCREENS_SEFMX_CAMERA_MOVE_OFF => {
                 let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
                 (*(element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize as *mut EeScenarioManagerFields))
                     .mIsMovingCamera = false;
             }
+            EE_SCREENS_SEFMX_CLEAR_RENDER => crate::rts::render_objects::post_clear(),
+            EE_SCREENS_SEFMX_PUSH_BASE_RENDER => {
+                crate::rts::render_objects::post_push(crate::rts::render_objects::USER_INTERFACE)
+            }
+            EE_SCREENS_SEFMX_POST_GRAPHICS_ALL => {
+                crate::gamecpp::render_object::ee_gamecpp_ro_post_render_objects(true)
+            }
+            EE_SCREENS_SEFMX_GRID => crate::rts::render_objects::step_grid_mode(i[0] != 0),
+            EE_SCREENS_SEFMX_FADE_IN => crate::rts::render_objects::post_fade_in(0),
+            // the manager saved to or loaded from the file p0 at the game's save version
+            EE_SCREENS_SEFMX_SM_SAVE | EE_SCREENS_SEFMX_SM_LOAD => {
+                use ee_sim::scenario::entry::{ee_scenario_en_manager_load, ee_scenario_en_manager_save};
+                let (major, minor) = crate::tech_tree::objects::save_version();
+                let m = element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void;
+                if op == EE_SCREENS_SEFMX_SM_SAVE {
+                    ee_scenario_en_manager_save(m, p[0] as *mut c_void, major, minor);
+                } else {
+                    ee_scenario_en_manager_load(m, p[0] as *mut c_void, major, minor);
+                }
+            }
+            EE_SCREENS_SEFMX_AMBIENT_STOP => crate::gamecpp::ambient_io::game_stop_sounds(),
+            EE_SCREENS_SEFMX_AMBIENT_PAUSE => crate::gamecpp::ambient_io::game_pause(),
             _ => return None,
         }
     }
     Some(0)
 }
 
+/// The scenario manager's lists' statements (were `ee_screenscpp_sefmx` cases): the lists' sizes, their records,
+/// names and texts (handles into i0, i1, as `EESEOut`), an effect's objects and a trigger's entries, read on the
+/// records; None for the C++'s.
+#[cfg(not(test))]
+fn scenario(op: u32, i: &mut [i32; 4]) -> Option<i32> {
+    use ee_sim::scenario::elements::{of, EESMArea, EESMCondition, EESMEffect, EESMObject, EESMTrigger};
+    use ee_sim::scenario::entry::{element_record, manager_lists, EE_SCENARIO_EN_MANAGER};
+    const COUNT_END: u32 = EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_AREAS as u32;
+    const RECORD_END: u32 = EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_OBJECTS as u32;
+    const EXISTS_FIRST: u32 = EE_SCREENS_SEFMX_SM_EXISTS + EE_SCREENS_SEFM_LIST_CONDITIONS as u32;
+    const EXISTS_END: u32 = EE_SCREENS_SEFMX_SM_EXISTS + EE_SCREENS_SEFM_LIST_AREAS as u32;
+    const NAME_END: u32 = EE_SCREENS_SEFMX_SM_NAME + EE_SCREENS_SEFM_LIST_AREAS as u32;
+    let lists = || manager_lists(element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void);
+    // `GetEntry(list, (unsigned long)i[1])` (0 past the end) and the C++'s `(unsigned long)i[2]` index
+    let at = |l: u32| lists().list(l).get(i[1] as core::ffi::c_ulong as usize).copied().unwrap_or(0) as *mut c_void;
+    let k = i[2] as core::ffi::c_ulong as usize;
+    // `EESEOut(i, v)`: the handle into i0 (low) and i1 (high)
+    let handle = |i: &mut [i32; 4], v: usize| {
+        i[0] = v as u32 as i32;
+        i[1] = ((v as u64) >> 32) as u32 as i32;
+        0
+    };
+    // SAFETY: (every read) the scenario's live records, as the C++ statements read them (a missing one is the
+    // caller's to rule out, as before)
+    unsafe {
+        Some(match op {
+            EE_SCREENS_SEFMX_SM_COUNT..=COUNT_END => lists().list(op - EE_SCREENS_SEFMX_SM_COUNT).len() as i32,
+            EE_SCREENS_SEFMX_SM_RECORD..=RECORD_END => {
+                // each record's `mFields` is its first member: the element's own address
+                let l = op - EE_SCREENS_SEFMX_SM_RECORD;
+                handle(i, at(l) as usize)
+            }
+            EXISTS_FIRST..=EXISTS_END => !at(op - EE_SCREENS_SEFMX_SM_EXISTS).is_null() as i32,
+            EE_SCREENS_SEFMX_SM_NAME..=NAME_END => {
+                let e = at(op - EE_SCREENS_SEFMX_SM_NAME);
+                let name = match (op - EE_SCREENS_SEFMX_SM_NAME) as i32 {
+                    EE_SCREENS_SEFM_LIST_TRIGGERS => &mut of::<EESMTrigger>(e).mName,
+                    EE_SCREENS_SEFM_LIST_CONDITIONS => &mut of::<EESMCondition>(e).mName,
+                    EE_SCREENS_SEFM_LIST_EFFECTS => &mut of::<EESMEffect>(e).mName,
+                    EE_SCREENS_SEFM_LIST_OBJECTS => &mut of::<EESMObject>(e).mName,
+                    _ => &mut of::<EESMArea>(e).mName,
+                };
+                handle(i, name as *mut _ as usize)
+            }
+            EE_SCREENS_SEFMX_SM_TRIGGER_TEXT => {
+                let t = &mut of::<EESMTrigger>(at(EE_SCREENS_SEFM_LIST_TRIGGERS as u32)).mText;
+                handle(i, t as *mut _ as usize)
+            }
+            EE_SCREENS_SEFMX_SM_EFFECT_OBJECTS => {
+                of::<EESMEffect>(at(EE_SCREENS_SEFM_LIST_EFFECTS as u32)).mObjects.mCount as i32
+            }
+            EE_SCREENS_SEFMX_SM_EFFECT_OBJECT => {
+                *of::<EESMEffect>(at(EE_SCREENS_SEFM_LIST_EFFECTS as u32)).mObjects.mData.add(k) as i32
+            }
+            _ => {
+                let t = || of::<EESMTrigger>(at(EE_SCREENS_SEFM_LIST_TRIGGERS as u32));
+                let c = || &**t().mConditions.mData.add(k);
+                let e = || &**t().mEffects.mData.add(k);
+                match op {
+                    EE_SCREENS_SEFMX_SM_TRIGGER_CONDITIONS => t().mConditions.mCount as i32,
+                    EE_SCREENS_SEFMX_SM_TRIGGER_EFFECTS => t().mEffects.mCount as i32,
+                    EE_SCREENS_SEFMX_SM_CONDITION_NOT => c().mIsNot as i32,
+                    EE_SCREENS_SEFMX_SM_CONDITION_VALUE => c().mValue as i32,
+                    EE_SCREENS_SEFMX_SM_CONDITION_OPERATOR => c().mOperator as i32,
+                    EE_SCREENS_SEFMX_SM_EFFECT_DELAY => e().mDelay as i32,
+                    EE_SCREENS_SEFMX_SM_EFFECT_INDEX => e().mEffectIndex as i32,
+                    EE_SCREENS_SEFMX_SM_EFFECT_OPERATOR => e().mOperator as i32,
+                    _ => return None,
+                }
+            }
+        })
+    }
+}
+
 /// The C++ statement host (`ee_screenscpp_sefmx`).
 pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     #[cfg(not(test))]
     if let Some(r) = record(op, p, i) {
+        return r;
+    }
+    #[cfg(not(test))]
+    if let Some(r) = scenario(op, i) {
+        return r;
+    }
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_shells::sefmx(op, p, i, f) {
+        return r;
+    }
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_sefmx_direct::answer(op, p, i, f) {
         return r;
     }
     let p = p.map(|v| v as *mut c_void);
@@ -1004,7 +1124,6 @@ pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
 ///
 /// # Safety
 /// `form` is the live editor form.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefm_close(form: *mut c_void) {
     close(&mut cpp, form as usize);
 }

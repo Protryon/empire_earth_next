@@ -52,12 +52,8 @@ public:
     EEGameOptions(const EEGameOptions& inOther);
     ~EEGameOptions();                       // 0x12f892 (out of line: the lobby's GameType calls it)
     EEGameOptions& operator=(const EEGameOptions& inOther);
-    // Reads the game options and the sixteen slots from a saved game (ee_app game_options.rs load); returns the first
-    // read error
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    // Writes the sixteen player slots and the game options to a saved game (ee_app game_options.rs save); returns the
-    // first write error
-    long Save(FSFile& outFile);
+    // (Load and Save, the options and the sixteen slots of a saved game: ee_game gamecpp ee_gamecpp_options_load and
+    // ee_gamecpp_options_save, called directly)
     // inline const accessors (EEMFullGameOptions 0xbe6c6 expands all 19; provisional names)
     const UWideString& GetMapType() const { return this->mMapType; }
     long GetGameSpeed() const { return this->mGameSpeed; }
@@ -98,8 +94,5 @@ public:
 
 
 class GEColor;
-// 0x1318bd (another unit; provisional name): the colour of player colour inIndex (a vector<...*> at 0x4e610c, the
-// colour at +4 of each entry), or the default colour 0x4e60f8 when out of range
-GEColor EEGetPlayerColor(unsigned long inIndex);
 
 #endif

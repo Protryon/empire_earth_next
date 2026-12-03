@@ -2,7 +2,7 @@
 //! script's language. EE-SIM opens the scenario editor as a person does (main menu -> Editors -> Scenario Editor: a
 //! local server, load type 3, the editor form over a default map), then this runs a script: one editor action per
 //! line, built and posted as the editor's tabs build and post them, and digests of the world in between. Each line is
-//! a step, run by the host (EESimEditor.cpp `EESimEditorStep`: an action of its own in the UI thread's action queue,
+//! a step, run by the host (sed_run.rs and EETestFixture.cpp's `EESimEditorAction`: an action of its own in the UI thread's action queue,
 //! then a marker; the clock pinned by step). The physics never runs: the editor's actions are its only writes to the
 //! world. The output is "step <n> <the line>" and the step's own lines.
 //!

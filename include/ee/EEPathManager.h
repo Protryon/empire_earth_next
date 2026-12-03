@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include "ee/EEAIListView.h"      // EEAIClearList
 #include "rust/sim/astar.h"         // the manager (pm.rs)
+#include "rust/game/path_host.h"     // its host
 #include <stdio.h>                      // FILE
 
 class UReferenceCounter;
@@ -22,7 +23,6 @@ struct EECPASGFlags;
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
 class EEAutoPathRequest;                    // ee/EEAutoPathRequest.h
 class EEComplexUnit;
-struct EEComplexUnitWaypoint;                // ee/EEUnit.h
 class EEMap;
 template <class T> class U2DRectangle;
 typedef U2DRectangle<long> EEAIAStarBounds;   // ee/EEAreaUtilities.h
@@ -37,8 +37,11 @@ inline void EEPathPushTile(void* inList, int32_t inX, int32_t inY)
 
 class EEPathManager {
 public:
-    EEPathManager();
-    virtual ~EEPathManager();
+    // Creates the path manager with no bounded machine, nothing queued and region updates off (its host: ee_game
+    // path_host.rs)
+    EEPathManager() : mRust(ee_path_manager_new(ee_game_path_host, this)), mLC8(5) {}
+    // Destroys the path manager (Clear, then the Rust manager freed)
+    ~EEPathManager() { this->mRust = ee_path_manager_destroy(this->mRust); }
     void CancelAutoPathRequest(EEAutoPathRequest* inRequest) { this->Call(8, H(inRequest)); }
     // FILE*: 0xa639b (ret 4; EEPhysics's out-of-synch dump) (provisional name); the text is pm.rs's
     void DumpOutOfSynch(FILE* inFile) { ee_path_manager_dump_file(this->mRust, 1, inFile); }

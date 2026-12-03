@@ -116,6 +116,11 @@ extern "C" {
 EeWonRouteOp *ee_won_routeop_new_on(int32_t ty,
                                     void *conn);
 
+/// [`ee_won_routeop_new_on`] for the C++ op `cpp` (its `RefCount*`), which the look-up finds it by (objreg.rs).
+EeWonRouteOp *ee_won_routeop_new_for(int32_t ty,
+                                     void *conn,
+                                     void *cpp);
+
 /// `RoutingOp::RunHook` (2c7d20): refused in blocking mode (`WS_BlockMode_NotSupported`), else the request sent (a
 /// firewall check listening first).
 ///

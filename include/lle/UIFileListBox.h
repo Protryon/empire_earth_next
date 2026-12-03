@@ -20,9 +20,8 @@ public:
         : UILBString(inId, std::vector<UWideString>(), inFont, inAutoSelect, inRectangle, inForm, inIndex,
                  inBorderThickness)
 {
-    this->mRust = ee_ui_file_list_new(this, ee_ui_file_list_host, false);
+    this->mControlKind = EeUiControlKind::FileListBox; this->mRust = ee_ui_file_list_new(this, ee_ui_file_list_host, false);
 }
-    virtual ~UIFileListBox() { ee_ui_file_list_free(this->mRust); }
     void AddValidExtension(const UString& inExtension) { ee_ui_file_list_call(this->mRust, EeUiFileListCall::AddExtension, (intptr_t)(const char*)inExtension); }
     long DeleteSelectedFile() { return (long)ee_ui_file_list_call(this->mRust, EeUiFileListCall::DeleteSelected, 0); }
     void SetSearchPaths(FSPath* inPath) { ee_ui_file_list_call(this->mRust, EeUiFileListCall::SetSearchPaths, (intptr_t)inPath); }

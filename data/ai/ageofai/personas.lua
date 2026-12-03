@@ -68,6 +68,34 @@ M.LINES = {
         capture = {"The ground is ours. Hold it.", "Another territory taken."},
         loss = {"We lost ground today.", "They took a territory from us."},
         greeting = {"Well met. Let us see who builds better.", "A new world. Let us begin."},
+        tribute_thanks = {"A generous gift. It will be remembered.", "You have my thanks."},
+        tribute_small = {"A small gift, but noted.", "Every coin helps."},
+        under_attack = {"They are at our gates. Hold fast!", "The town is under attack!"},
+        building_lost = {"We have lost a building. Rebuild, and hold.", "That will be rebuilt."},
+        epoch_up = {"A new age begins.", "We have entered a new epoch."},
+        enemy_ahead = {"Our enemy is ahead of us. We must catch up.", "They have advanced further."},
+        winning = {"The war goes our way.", "We are winning. Keep the pressure on."},
+        losing = {"The war is costly. We must be careful.", "We are losing ground."},
+        desperate = {"We are close to defeat. Everything must go to the defence.", "Hold, or lose everything."},
+        enemy_defeated = {"An enemy has fallen.", "One rival is out of the game."},
+        ally_defeated = {"We have lost an ally.", "An ally has fallen."},
+        defeated = {"We are beaten. The game is over.", "We have lost."},
+        surrender = {"I yield.", "The fight is over for us."},
+        landing = {"Our troops have landed.", "The shore is ours."},
+        territory_held = {"They attacked, but the ground holds.", "The territory is still ours."},
+        help_land = {"Help is on the way.", "Our troops march to your aid."},
+        help_none = {"We have no troops to spare.", "We cannot help you now."},
+        title = {"A new title, a new duty.", "You may address me by my new title."},
+        peace_refuse = {"Peace? Not yet.", "The war goes on."},
+        offer_accepted = {"An agreement, then. Good.", "Then it is settled."},
+        offer_withdrawn = {"The offer is withdrawn.", "You had your chance."},
+        betray = {"You should have seen this coming.", "This is how it ends."},
+        capitulate_accepted = {"The tribute is yours. The war is over.", "I pay, and I yield."},
+        capitulate_refused = {"You refuse? Then we fight on.", "The war continues, then."},
+        block_refuse = {"Your allies stand in the way of peace.", "No peace while your alliance holds."},
+        block_refuse_own = {"My own allies will not agree to peace.", "I cannot make peace alone."},
+        vassal_grumble = {"I make peace because I must, not because I forgive.", "My lord has spoken."},
+        ask_lord = {"That is for my lord to decide.", "You must speak to my lord."},
     },
     aggressive = {
         war = {"Good. I was getting bored.", "Your lands are already mine."},
@@ -140,6 +168,9 @@ local function persona_add(id, p)
     end
     if type(p.character) == "string" and p.character ~= "" then
         e.character = p.character      -- for voice.lua (upstream voice/prompt: who this is, in a few words)
+    end
+    if type(p.title) == "function" then
+        e.title = p.title               -- upstream's title => expression (the 1-based epoch)
     end
     if type(p.civ) == "string" and p.civ ~= "" then
         e.civ = p.civ                   -- the civilization name shown for this AI (upstream persona.c civilization =>;
@@ -345,7 +376,18 @@ function M.step(memory, view)
         memory.persona.applied = true
         local e = M.get(id)
         if ai ~= nil and ai.name ~= nil and e.name ~= nil then
-            ai.name(e.name)
+            local shown = e.name
+            if type(e.title) == "function" then
+                local t = e.title((view.epoch or 0) + 1, memory.persona.conquests or 0, memory.persona.conquered or 0)
+                if type(t) == "string" and t ~= "" then
+                    shown = t .. " " .. tostring(e.name)
+                end
+            end
+            if #shown > 40 then
+                shown = string.sub(shown, 1, 40)
+            end
+            ai.name(shown)
+            memory.persona.fullname = shown
         end
         if ai ~= nil and ai.color ~= nil then
             local c = M.colour(memory, view) or e.color
@@ -359,6 +401,32 @@ function M.step(memory, view)
         if S.persona_civ ~= false and ai ~= nil and ai.civ ~= nil and e.civ ~= nil then
             if ai.civ(e.civ) ~= false then
                 print(string.format("persona p%d civ %s", (ai.me ~= nil and ai.me() or 0), e.civ))
+            end
+        end
+    end
+    local e = M.get(id)
+    if type(e.title) == "function" and ai ~= nil and ai.name ~= nil then
+        local t = e.title((view.epoch or 0) + 1, memory.persona.conquests or 0, memory.persona.conquered or 0)
+        if type(t) == "string" and t ~= "" then
+            local shown = t .. " " .. tostring(e.name or id)
+            if #shown > 40 then
+                shown = string.sub(shown, 1, 40)
+            end
+            if memory.persona.fullname ~= shown then
+                memory.persona.fullname = shown
+                ai.name(shown)
+                print(string.format("persona p%d title %s", (ai.me ~= nil and ai.me() or 0), t))
+                local list = M.lines(id, "title")
+                if list ~= nil and #list > 0 then
+                    local k = 1
+                    if ai ~= nil and ai.random ~= nil then k = ai.random(1, #list) end
+                    local text = list[k]
+                    if ai ~= nil and ai.say ~= nil then
+                        ai.say(text)
+                    else
+                        print(string.format("persona: %s", text))
+                    end
+                end
             end
         end
     end

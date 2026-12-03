@@ -16,6 +16,7 @@
 
 use core::ffi::{c_long, c_ulong, c_void};
 
+use ee_sim::scenario::elements::EESMEffect;
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
@@ -202,6 +203,32 @@ pub(crate) fn combo_append(c: Cpp, text: &[u8]) {
     direct::combo_call(c, EeUiComboCall::Reopen, 0, 0);
 }
 
+/// `UIComboBox::AppendStringArray(lines)`: dirty, the lines appended to the list (one scroll bar check), an open
+/// list reopened.
+pub(crate) fn combo_append_lines(c: Cpp, lines: &[Vec<u8>]) {
+    use ee_base::ustring::EeUWideStringObj;
+    let list = direct::find(direct::Kind::List, direct::combo_list(c)) as *const ee_ui::listobj::EeUiList;
+    if list.is_null() {
+        return;
+    }
+    direct::control_virtual(c, EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
+    // (a `std::vector<UWideString>`'s data: one record handle per line)
+    let mut v: Vec<EeUWideStringObj> = lines.iter().map(|l| EeUWideStringObj::from_bytes(l)).collect();
+    // SAFETY: the live list; `v` holds live strings one handle apart (the list copies them)
+    unsafe {
+        ee_ui::listobj::ee_ui_list_append_n(
+            list,
+            v.as_ptr() as *const c_void,
+            v.len(),
+            core::mem::size_of::<EeUWideStringObj>(),
+        );
+        for s in v.iter_mut() {
+            s.free();
+        }
+    }
+    direct::combo_call(c, EeUiComboCall::Reopen, 0, 0);
+}
+
 /// The list box's virtual `AppendLine(text)`.
 pub(crate) fn list_append(c: Cpp, text: &[u8]) {
     let t = direct::c_text(text);
@@ -259,6 +286,24 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                 }
             }
             0
+        }
+        // class i2's name string (`gUnitClassTable[i2]`'s record)
+        EE_SCREENS_SEET_OP_UNIT_NAME => {
+            let c = crate::gamecpp::records::uc_at(i[2] as usize);
+            // SAFETY: a listed class's record
+            unsafe { (*crate::gamecpp::records::uc_fields(c)).mNameStringID as i32 }
+        }
+        // the effect's objects (the effect screen's only: its record's list)
+        EE_SCREENS_SEET_OP_OBJECT_COUNT if !condition => {
+            // SAFETY: p1 is the live effect
+            unsafe { ee_sim::scenario::elements::of::<EESMEffect>(p[1] as *mut c_void) }.mObjects.mCount as i32
+        }
+        EE_SCREENS_SEET_OP_OBJECT if !condition => {
+            // SAFETY: p1 is the live effect; i2 indexes its objects
+            unsafe {
+                *ee_sim::scenario::elements::of::<EESMEffect>(p[1] as *mut c_void).mObjects.mData.add(i[2] as usize)
+                    as i32
+            }
         }
         EE_SCREENS_SEET_OP_DISPLAY => {
             direct::control_virtual(at(), EeUiOp::SetDisplayMode, i[2] as c_ulong as isize, 0, &mut [0.0; 4]);
@@ -694,7 +739,15 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
             return unsafe { sepl_direct(EE_SCREENS_SEPL_OP_COMBO_SELECTION, p, i, f) }.unwrap_or(-1);
         }
         let mut cpp = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-            if let Some(r) = crate::screens::editor_seplx::record(op, i, f) {
+            if let Some(r) =
+                crate::screens::editor_seplx::record(op, i, f).or_else(|| crate::screens::editor_seplx::counted(op, p))
+            {
+                return r;
+            }
+            if let Some(r) = crate::screens::editor_seplx::lists(op, p, i) {
+                return r;
+            }
+            if let Some(r) = crate::screens::editor_shells::sepx(op, p, i, f) {
                 return r;
             }
             if let Some(r) = crate::screens::editor_tech::sepx(op, i, f) {
@@ -902,16 +955,6 @@ pub unsafe fn semp_direct(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]
 /// As `ee_screenscpp_semp`: `p` points at the three handles of the op, `i` and `f` at four values each.
 #[cfg(not(test))]
 pub(crate) unsafe fn semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32 {
-    /// cbindgen:ignore
-    mod sys {
-        use core::ffi::c_void;
-
-        extern "C" {
-            // (the file's statement host answers these ops too since round 6)
-            #[link_name = "ee_screenscpp_sempx"]
-            pub fn ee_screenscpp_semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        }
-    }
     // SAFETY: the contract
     unsafe {
         let q = [*p as usize, *p.add(1) as usize, *p.add(2) as usize];
@@ -930,7 +973,8 @@ pub(crate) unsafe fn semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f
         if let Some(r) = composed {
             return r;
         }
-        sys::ee_screenscpp_semp(op, p, i, f)
+        // the file's statements answer the other ops (Rust's first, then the C++ host's)
+        tabsx::sempx(op, q, &mut *(i as *mut [i32; 4]), &mut *(f as *mut [f32; 4]))
     }
 }
 

@@ -135,6 +135,40 @@ pub(crate) fn ui_set_loading_text(id: c_long) {
     let _ = id;
 }
 
+/// `gUserInterface->Post(message, p1, p2)` -> Post's result (0 without the UI object; nothing in a test).
+pub(crate) fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> c_long {
+    #[cfg(not(test))]
+    if let Some(rec) = ui() {
+        // SAFETY: the registered live UI object's record
+        return unsafe { super::ui_objects_ffi::ee_screens_ui_post(rec, message, p1, p2) };
+    }
+    let _ = (message, p1, p2);
+    0
+}
+
+/// `gUserInterface->Post(message, make(), NULL)`: the parameter made only when there is the UI object to take it.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn ui_post_with(message: u32, make: impl FnOnce() -> *mut c_void) -> c_long {
+    #[cfg(not(test))]
+    if let Some(rec) = ui() {
+        // SAFETY: as above
+        return unsafe { super::ui_objects_ffi::ee_screens_ui_post(rec, message, make(), core::ptr::null_mut()) };
+    }
+    let _ = (message, make);
+    0
+}
+
+/// `gUserInterface->PostEvent(event, NULL)` (0x40e: the event referenced, then posted).
+pub(crate) fn ui_post_event(event: *mut c_void) -> c_long {
+    #[cfg(not(test))]
+    if let Some(rec) = ui() {
+        // SAFETY: as above; a live event
+        return unsafe { super::ui_objects_ffi::ee_screens_ui_post_event(rec, event, core::ptr::null_mut()) };
+    }
+    let _ = event;
+    0
+}
+
 /// `gUserInterface->PostStartLoading()`.
 pub(crate) fn ui_post_start_loading() {
     #[cfg(not(test))]
@@ -170,12 +204,17 @@ pub(crate) fn in_scenario_editor() -> bool {
     manager().is_some_and(|m| unsafe { (*m).mInScenarioEditor })
 }
 
+/// `gUIManager->mInScenarioEditor` for ee_sim (the statistics' gate: player_stats.rs `ee_units_stats_record`).
+#[no_mangle]
+pub extern "C" fn ee_screens_ui_in_scenario_editor() -> bool {
+    in_scenario_editor()
+}
+
 /// `EEUIManager`'s constructor: its members zeroed (the constructor's own stores come in `EE_SCREENS_UM_OP_FORMS`)
 /// and the record registered.
 ///
 /// # Safety
 /// `rec` is the new manager's record; it lives until `ee_screens_ui_manager_fields_drop`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_ui_manager_fields(rec: *mut EeScreensUiManagerFields) {
     *rec = EeScreensUiManagerFields::default();
     MANAGER.store(rec, Ordering::Release);

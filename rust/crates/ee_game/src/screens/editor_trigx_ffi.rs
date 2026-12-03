@@ -6,6 +6,7 @@
 
 use core::ffi::{c_long, c_ulong, c_void};
 
+use ee_base::ustring::{ee_uwstring_assign, EeUWideStringObj};
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
@@ -21,11 +22,6 @@ mod sys {
     use core::ffi::c_void;
 
     extern "C" {
-        pub fn ee_screenscpp_seetx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_seobx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_setrx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_setsx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_searx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seinx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
     }
 }
@@ -88,12 +84,7 @@ unsafe fn record(op: u32, p: [usize; 3]) -> Option<i32> {
         let trigger = || {
             &*(element_record(EE_SCENARIO_EN_TRIGGER_FIELDS, p[0] as u64) as usize as *const EeScenarioTriggerFields)
         };
-        let calamity = || {
-            &*crate::gamecpp::rec::<ee_sim::tech::calamity_class::EeCalamityClassFields>(
-                crate::gamecpp::O::KlFields,
-                p[0],
-            )
-        };
+        let calamity = || &*crate::gamecpp::records::kl_fields(p[0]);
         let graphic = || ee_render::gfx::effect_reads::GraphicEffect(p[0]).fields();
         Some(match op {
             EE_SCREENS_SEETX_CLASS_SELECTABLE => class().mIsScenarioSelectable as i32,
@@ -114,6 +105,292 @@ unsafe fn record(op: u32, p: [usize; 3]) -> Option<i32> {
             EE_SCREENS_SEETX_GRAPHIC_LISTED => graphic().mIsScenarioListed as i32,
             EE_SCREENS_SEETX_GRAPHIC_ID => graphic().mID as i32,
             EE_SCREENS_SEETX_GRAPHIC_NAME => graphic().mNameStringId as i32,
+            _ => return None,
+        })
+    }
+}
+
+/// `s = UWideString(text)`: the text up to a NUL made a string, then assigned (`operator=(const UWideString&)`).
+///
+/// # Safety
+/// `s` is a live string.
+pub(crate) unsafe fn wide_set(s: &mut EeUWideStringObj, text: &[u8]) {
+    let mut t = EeUWideStringObj::from_bytes(text);
+    // SAFETY: both live; the temporary freed once
+    unsafe {
+        ee_uwstring_assign(s.rec, t.rec);
+        t.free();
+    }
+}
+
+/// `gWorld.mScenarioManager`.
+pub(crate) fn scenario_manager() -> *mut c_void {
+    use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
+    element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void
+}
+
+/// `gWorld.mScenarioManager->GetEntry(list, index)` (0 past the end).
+pub(crate) fn scenario_entry(list: u32, index: c_ulong) -> usize {
+    let m = scenario_manager();
+    ee_sim::scenario::entry::manager_lists(m).list(list).get(index as usize).copied().unwrap_or(0)
+}
+
+/// The ids `p` holds (`n` `uint32_t`s) as the C++ widened them (`std::vector<unsigned long>(p, p + n)`).
+///
+/// # Safety
+/// `p` holds `n` ids (or `n` is not positive).
+unsafe fn ids_in(p: usize, n: i32) -> Vec<c_ulong> {
+    if n <= 0 {
+        return Vec::new();
+    }
+    // SAFETY: the contract
+    unsafe { core::slice::from_raw_parts(p as *const u32, n as usize) }.iter().map(|&v| v as c_ulong).collect()
+}
+
+thread_local! {
+    /// `sSeobUnits`: the object's units `EE_SCREENS_SEOBX_UNITS_GET` keeps.
+    static SEOB_UNITS: core::cell::RefCell<Vec<c_ulong>> = const { core::cell::RefCell::new(Vec::new()) };
+}
+
+/// The statements on the scenario's records (were the statement hosts' cases: the elements' texts, numbers and
+/// lists, the manager's lists), answered on the records; None for the C++'s.
+///
+/// # Safety
+/// p0 is the live element the statement names; p1 i0 bytes of a text; p2 the out word or a buffer of i3 bytes.
+unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+    use crate::screens::editor_trigger::*;
+    use ee_sim::scenario::elements::EESMTrigger;
+    use ee_sim::scenario::elements::{ee_scenario_ids_assign, of, EESMArea, EESMCondition, EESMEffect, EESMObject};
+    use ee_sim::scenario::entry::*;
+    use ee_sim::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
+    use ee_sim::scenario::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
+    use ee_sim::scenario::lists::*;
+    use ee_sim::scenario::trigger_members::*;
+    const GET_CONDITIONS: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CONDITIONS as u32;
+    const GET_EFFECTS: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_EFFECTS as u32;
+    const SET_ON: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_ON as u32;
+    const SET_DURATION: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_DURATION as u32;
+    const SET_LOOPING: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_LOOPING as u32;
+    const SET_CINEMATIC: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_CINEMATIC as u32;
+    const EFFECT_TEXT_END: u32 = EE_SCREENS_SEETX_EFFECT_TEXT + 5;
+    const SET_EFFECT_TEXT_END: u32 = EE_SCREENS_SEETX_SET_EFFECT_TEXT + 5;
+    const CONDITION_TEXT_END: u32 = EE_SCREENS_SEETX_CONDITION_TEXT + 2;
+    const SET_CONDITION_TEXT_END: u32 = EE_SCREENS_SEETX_SET_CONDITION_TEXT + 2;
+    const RECT_END: u32 = EE_SCREENS_SEARX_RECT + 3;
+    let e = p[0] as *mut c_void;
+    // a text passed in (p1's i0 bytes), an index as the C++'s `(unsigned long)(uint32_t)i[k]`, and the C++'s
+    // `(int64_t)(unsigned long)i[k]` as the trigger's members take it
+    // SAFETY: the statement's contract
+    let text_in = || unsafe { bytes(p[1], i[0]) };
+    let index = |v: i32| v as u32 as c_ulong;
+    let ul = |v: i32| v as c_ulong as i64;
+    let none = core::ptr::null_mut();
+    // SAFETY: (every read and write) the live element or manager the statement names, as the C++ statements did
+    unsafe {
+        let effect_text = |k: u32| -> &mut EeUWideStringObj {
+            let r = of::<EESMEffect>(e);
+            match k {
+                0 => &mut r.mNewName,
+                1 => &mut r.mMessage,
+                2 => &mut r.mFileName,
+                3 => &mut r.mDescription,
+                4 => &mut r.mText,
+                _ => &mut r.mName,
+            }
+        };
+        let condition_text = |k: u32| -> &mut EeUWideStringObj {
+            let r = of::<EESMCondition>(e);
+            match k {
+                0 => &mut r.mChatText,
+                1 => &mut r.mText,
+                _ => &mut r.mName,
+            }
+        };
+        let trigger = || of::<EESMTrigger>(e);
+        let area = || of::<EESMArea>(e);
+        let member = |m: u32, k: i64, a: i64, b: i64, c: i64| ee_scenario_trigger_member(e, m, k, a, b, c);
+        let manager = scenario_manager;
+        use crate::tech_tree::objects::{get, global_tree, node_data};
+        let tech = |id: i32| get(global_tree(), id as c_long);
+        let class = |k: i32| &*crate::gamecpp::records::uc_fields(crate::gamecpp::records::uc_at(k as usize));
+        Some(match op {
+            // ee_screenscpp_seetx: the elements and their texts
+            EE_SCREENS_SEETX_OBJECT => found(p, scenario_entry(EE_SCENARIO_LIST_OBJECTS, index(i[0]))),
+            EE_SCREENS_SEETX_OBJECT_NAME => out(p, i, of::<EESMObject>(e).mName.bytes()),
+            EE_SCREENS_SEETX_TRIGGER => found(p, scenario_entry(EE_SCENARIO_LIST_TRIGGERS, index(i[0]))),
+            EE_SCREENS_SEETX_TRIGGER_NAME => out(p, i, trigger().mName.bytes()),
+            EE_SCREENS_SEETX_EFFECT_ENTRY => found(p, scenario_entry(EE_SCENARIO_LIST_EFFECTS, index(i[0]))),
+            EE_SCREENS_SEETX_CONDITION_ENTRY => found(p, scenario_entry(EE_SCENARIO_LIST_CONDITIONS, index(i[0]))),
+            EE_SCREENS_SEETX_EFFECT_FIELDS => found(p, &mut of::<EESMEffect>(e).mFields as *mut _ as usize),
+            EE_SCREENS_SEETX_CONDITION_FIELDS => found(p, &mut of::<EESMCondition>(e).mFields as *mut _ as usize),
+            EE_SCREENS_SEETX_EFFECT_TEXT..=EFFECT_TEXT_END => {
+                out(p, i, effect_text(op - EE_SCREENS_SEETX_EFFECT_TEXT).bytes())
+            }
+            EE_SCREENS_SEETX_SET_EFFECT_TEXT..=SET_EFFECT_TEXT_END => {
+                wide_set(effect_text(op - EE_SCREENS_SEETX_SET_EFFECT_TEXT), &text_in());
+                0
+            }
+            EE_SCREENS_SEETX_CONDITION_TEXT..=CONDITION_TEXT_END => {
+                out(p, i, condition_text(op - EE_SCREENS_SEETX_CONDITION_TEXT).bytes())
+            }
+            EE_SCREENS_SEETX_SET_CONDITION_TEXT..=SET_CONDITION_TEXT_END => {
+                wide_set(condition_text(op - EE_SCREENS_SEETX_SET_CONDITION_TEXT), &text_in());
+                0
+            }
+            EE_SCREENS_SEETX_SET_OBJECTS => {
+                let ids = ids_in(p[1], i[0]);
+                ee_scenario_ids_assign(&mut of::<EESMEffect>(e).mObjects, ids.as_ptr(), ids.len());
+                0
+            }
+            // the manager's lists
+            EE_SCREENS_SEETX_SM_SORT => {
+                ee_scenario_en_list(manager(), EE_SCENARIO_LS_SORT, i[0] as u32, 0, 0, none);
+                0
+            }
+            EE_SCREENS_SEETX_SM_MOVE => {
+                let (a, b) = (index(i[1]) as i64, (i[2] != 0) as i64);
+                ee_scenario_en_list(manager(), EE_SCENARIO_LS_MOVE, i[0] as u32, a, b, none);
+                0
+            }
+            EE_SCREENS_SEETX_SM_DELETE => {
+                ee_scenario_en_list(manager(), EE_SCENARIO_LS_DELETE, i[0] as u32, index(i[1]) as i64, 0, none);
+                0
+            }
+            EE_SCREENS_SEETX_SM_DUPLICATE => {
+                ee_scenario_en_list(manager(), EE_SCENARIO_LS_DUPLICATE, i[0] as u32, index(i[1]) as i64, 0, none);
+                0
+            }
+            EE_SCREENS_SEETX_SM_NEW => {
+                ee_scenario_en_list(manager(), EE_SCENARIO_LS_NEW, i[0] as u32, 0, 0, none);
+                0
+            }
+            // the unit class table (`gUnitClassTable[i0]`'s presence and record)
+            EE_SCREENS_SEETX_CLASS_EXISTS => (crate::gamecpp::records::uc_at(i[0] as usize) != 0) as i32,
+            EE_SCREENS_SEETX_CLASS_NAME_ID => class(i[0]).mNameStringID as i32,
+            EE_SCREENS_SEETX_CLASS_CATEGORY => class(i[0]).mCategory as i32,
+            EE_SCREENS_SEETX_CLASS_SELECTABLE_AT => class(i[0]).mIsScenarioSelectable as i32,
+            // the database tree (`gTechTree`, Rust's): node i0, its data's editor flags; the epochs
+            EE_SCREENS_SEETX_TECH_NODE => found(p, tech(i[0])),
+            EE_SCREENS_SEETX_TECH_SHOWN => (*node_data(tech(i[0]))).mShowInEditor as i32,
+            EE_SCREENS_SEETX_TECH_NO_UNIT => !(*node_data(tech(i[0]))).mMakesUnit as i32,
+            EE_SCREENS_SEETX_EPOCH_COUNT => ee_sim::tech::tech_ids::ee_tech_epoch_count() as c_long as i32,
+            // ee_screenscpp_seobx: the object
+            EE_SCREENS_SEOBX_SET_PARENT => {
+                ee_scenario_en_object_set_parent(e, i[1] as c_long);
+                0
+            }
+            EE_SCREENS_SEOBX_SET_NAME => {
+                let mut name = EeUWideStringObj::from_bytes(&text_in());
+                ee_scenario_en_object_set_name(e, &name as *const EeUWideStringObj as *const c_void);
+                name.free();
+                0
+            }
+            EE_SCREENS_SEOBX_SET_UNITS => {
+                let ids = ids_in(p[1], i[0]);
+                ee_scenario_ids_assign(&mut of::<EESMObject>(e).mUnits, ids.as_ptr(), ids.len());
+                0
+            }
+            EE_SCREENS_SEOBX_UNITS_GET => {
+                let u = &of::<EESMObject>(e).mUnits;
+                let v =
+                    if u.mCount == 0 { Vec::new() } else { core::slice::from_raw_parts(u.mData, u.mCount).to_vec() };
+                SEOB_UNITS.with(|s| *s.borrow_mut() = v);
+                0
+            }
+            EE_SCREENS_SEOBX_UNITS_COUNT => SEOB_UNITS.with(|s| s.borrow().len() as i32),
+            EE_SCREENS_SEOBX_UNITS_AT => SEOB_UNITS.with(|s| s.borrow()[i[0] as usize] as i32),
+            // ee_screenscpp_setrx: the trigger and its entries
+            EE_SCREENS_SETRX_SET_NAME => {
+                wide_set(&mut trigger().mName, &text_in());
+                0
+            }
+            EE_SCREENS_SETRX_SET_TEXT => {
+                wide_set(&mut trigger().mText, &text_in());
+                0
+            }
+            EE_SCREENS_SETRX_NAME => out(p, i, trigger().mName.bytes()),
+            EE_SCREENS_SETRX_TEXT => out(p, i, trigger().mText.bytes()),
+            EE_SCREENS_SETRX_CONDITION => found(p, member(EE_SCENARIO_TRM_GET, 0, ul(i[0]), 0, 0) as usize),
+            EE_SCREENS_SETRX_EFFECT => found(p, member(EE_SCENARIO_TRM_GET, 1, ul(i[0]), 0, 0) as usize),
+            EE_SCREENS_SETRX_CONDITION_VALUE => (*(p[0] as *const EeScenarioTConditionWrapper)).mValue as i32,
+            EE_SCREENS_SETRX_CONDITION_OPERATOR => (*(p[0] as *const EeScenarioTConditionWrapper)).mOperator as i32,
+            EE_SCREENS_SETRX_EFFECT_INDEX => (*(p[0] as *const EeScenarioTEffectWrapper)).mEffectIndex as i32,
+            EE_SCREENS_SETRX_EFFECT_OPERATOR => (*(p[0] as *const EeScenarioTEffectWrapper)).mOperator as i32,
+            EE_SCREENS_SETRX_SET_CONDITION_OPERATOR | EE_SCREENS_SETRX_SET_EFFECT_OPERATOR => {
+                let k = (op == EE_SCREENS_SETRX_SET_EFFECT_OPERATOR) as i64;
+                member(EE_SCENARIO_TRM_SET_OPERATOR, k, ul(i[0]), i[1] as c_long as i64, 0);
+                0
+            }
+            EE_SCREENS_SETRX_DELETE_CONDITION | EE_SCREENS_SETRX_DELETE_EFFECT => {
+                let k = (op == EE_SCREENS_SETRX_DELETE_EFFECT) as i64;
+                member(EE_SCENARIO_TRM_DELETE, k, ul(i[0]), 0, 0);
+                0
+            }
+            EE_SCREENS_SETRX_CONDITION_IS_OBJECT => {
+                let c = scenario_entry(EE_SCENARIO_LIST_CONDITIONS, index(i[0])) as *mut c_void;
+                (of::<EESMCondition>(c).mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as c_ulong) as i32
+            }
+            EE_SCREENS_SETRX_CONDITION_COUNT => {
+                manager_lists(manager()).list(EE_SCENARIO_LIST_CONDITIONS).len() as c_ulong as i32
+            }
+            GET_CONDITIONS => trigger().mConditions.mCount as i32,
+            GET_EFFECTS => trigger().mEffects.mCount as i32,
+            SET_ON => {
+                trigger().mFields.mIsOn = i[0] != 0;
+                0
+            }
+            SET_DURATION => {
+                trigger().mFields.mConditionDuration = i[0] as c_long as c_ulong;
+                0
+            }
+            SET_LOOPING => {
+                trigger().mFields.mIsLooping = i[0] != 0;
+                0
+            }
+            SET_CINEMATIC => {
+                trigger().mFields.mIsInCinematic = i[0] != 0;
+                0
+            }
+            EE_SCREENS_SETRX_SET_CONDITION => {
+                member(EE_SCENARIO_TRM_SET, 0, ul(i[0]), (i[1] != 0) as i64, ul(i[2]));
+                0
+            }
+            EE_SCREENS_SETRX_SET_EFFECT => {
+                member(EE_SCENARIO_TRM_SET, 1, ul(i[0]), i[1] as c_long as c_ulong as i64, ul(i[2]));
+                0
+            }
+            // ee_screenscpp_searx: the area
+            EE_SCREENS_SEARX_AREA => found(p, scenario_entry(EE_SCENARIO_LIST_AREAS, i[0] as c_ulong)),
+            EE_SCREENS_SEARX_NAME => out(p, i, area().mName.bytes()),
+            EE_SCREENS_SEARX_TEXT => out(p, i, area().mText.bytes()),
+            EE_SCREENS_SEARX_RECT..=RECT_END => {
+                let r = &area().mFields.mRect;
+                f[0] = [r.mLeft, r.mTop, r.mRight, r.mBottom][(op - EE_SCREENS_SEARX_RECT) as usize];
+                0
+            }
+            EE_SCREENS_SEARX_ANCHOR_X => area().mFields.mAnchor.mX as i32,
+            EE_SCREENS_SEARX_ANCHOR_Y => area().mFields.mAnchor.mY as i32,
+            EE_SCREENS_SEARX_HAS => {
+                let a = &area().mFields;
+                (a.mHasRectangle as i32) | ((a.mHasAnchor as i32) << 1)
+            }
+            EE_SCREENS_SEARX_SELECT_MODE => area().mFields.mSelectMode as i32,
+            EE_SCREENS_SEARX_SET_NAME => {
+                wide_set(&mut area().mName, &text_in());
+                0
+            }
+            EE_SCREENS_SEARX_SET_TEXT => {
+                wide_set(&mut area().mText, &text_in());
+                0
+            }
+            EE_SCREENS_SEARX_SET_RECT => {
+                ee_scenario_en_area_set_rectangle(e, f[0], f[1], f[2], f[3]);
+                0
+            }
+            EE_SCREENS_SEARX_SET_ANCHOR => {
+                ee_scenario_en_area_set_anchor(e, i[0] as c_long, i[1] as c_long);
+                0
+            }
             _ => return None,
         })
     }
@@ -214,8 +491,8 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             // found through the box, the views set in Rust
             EE_SCREENS_SETSX_HIDE_UI_VIEWS => {
                 let mut event = 0usize;
-                let q = [p[0] as *mut c_void, p[1] as *mut c_void, &mut event as *mut usize as *mut c_void];
-                sys::ee_screenscpp_setsx(EE_SCREENS_SETSX_CHECKED_EVENT, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr());
+                let q = [p[0], p[1], &mut event as *mut usize as usize];
+                crate::screens::editor_hosts::setsx(EE_SCREENS_SETSX_CHECKED_EVENT, q, i, f);
                 crate::screens::editor_whole_ffi::ee_screens_see_hide_ui_views(
                     event as *mut crate::screens::editor_whole_ffi::EeScreensSeeEvent,
                     f.as_ptr(),
@@ -223,20 +500,37 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 );
                 0
             }
+            // the counted objects' releases (a path, an event, a paint action, a lasso: UReferenceCounter's, Rust's)
+            EE_SCREENS_SEINX_PATH_RELEASE
+            | EE_SCREENS_SEINX_EVENT_RELEASE
+            | EE_SCREENS_SETSX_EVENT_RELEASE
+            | EE_SCREENS_SEARX_PAINT_RELEASE
+            | EE_SCREENS_SEOBX_LASSO_RELEASE => {
+                crate::screens::obj_direct::ref_release(p[0]);
+                0
+            }
             _ => {
+                if let Some(r) = scenario(op, p, i, f) {
+                    return r;
+                }
                 if let Some(r) = record(op, p) {
                     return r;
                 }
-                let q = p.map(|v| v as *mut c_void);
-                let host = match op {
-                    0..=199 => sys::ee_screenscpp_seetx,
-                    200..=299 => sys::ee_screenscpp_seobx,
-                    300..=399 => sys::ee_screenscpp_setrx,
-                    400..=499 => sys::ee_screenscpp_setsx,
-                    500..=599 => sys::ee_screenscpp_searx,
-                    _ => sys::ee_screenscpp_seinx,
-                };
-                host(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                if let Some(r) = crate::screens::editor_instructions_ffi::seinx(op, p, i) {
+                    return r;
+                }
+                use crate::screens::editor_hosts as hosts;
+                match op {
+                    0..=199 => hosts::seetx(op, p, i, f),
+                    200..=299 => hosts::seobx(op, p, i, f),
+                    300..=399 => hosts::setrx(op, p, i, f),
+                    400..=499 => hosts::setsx(op, p, i, f),
+                    500..=599 => hosts::searx(op, p, i, f),
+                    _ => {
+                        let q = p.map(|v| v as *mut c_void);
+                        sys::ee_screenscpp_seinx(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                    }
+                }
             }
         }
     }
@@ -251,6 +545,11 @@ fn live() -> impl FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 {
 
 /// The effect (`condition` false) or condition screen's generic host.
 pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+    if op == crate::screens::editor_effects::EE_SCREENS_SEET_OP_EVENT_RELEASE {
+        // the event's release (UReferenceCounter's: Rust's)
+        crate::screens::obj_direct::ref_release(p[1]);
+        return Some(0);
+    }
     trgx::seet(&mut live(), condition, op, p, i, f)
 }
 
@@ -282,19 +581,16 @@ pub(crate) fn sein(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
 // ---- the C ABI (the C++ that still calls these by name forwards here)
 
 /// `FillPlaceComboBox(areas, label, combo)` ([`fill_place`]).
-#[no_mangle]
 pub extern "C" fn ee_screens_trgx_fill_place(areas: bool, label: *mut c_void, combo: *mut c_void) {
     trgx::fill_place(&mut live(), areas, label as usize, combo as usize);
 }
 
 /// `FillScenarioComboBox(combo, label, areas)` ([`fill_scenario`]).
-#[no_mangle]
 pub extern "C" fn ee_screens_trgx_fill_scenario(combo: *mut c_void, label: *mut c_void, areas: bool) {
     trgx::fill_scenario(&mut live(), combo as usize, label as usize, areas);
 }
 
 /// `FillAreaObjectComboBox(label, combo, areas)` ([`fill_area_object`]).
-#[no_mangle]
 pub extern "C" fn ee_screens_trgx_fill_area_object(label: *mut c_void, combo: *mut c_void, areas: bool) {
     trgx::fill_area_object(&mut live(), label as usize, combo as usize, areas);
 }

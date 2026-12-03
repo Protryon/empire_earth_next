@@ -223,14 +223,12 @@ pub(crate) fn handler<C: Cpp + ?Sized>(
 const OBJ_MANAGER_BITMAPS: [u32; 18] = [2, 8, 3, 9, 6, 4, 7, 5, 11, 13, 12, 14, 15, 16, 17, 19, 18, 20];
 
 /// `EeUiOp::ManagerBitmap`'s `a` as the manager's bitmap index.
-#[no_mangle]
 pub extern "C" fn ee_ui_obj_manager_bitmap(a: isize) -> u32 {
     OBJ_MANAGER_BITMAPS[a as usize]
 }
 
 /// The constructor's key lookup.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
 pub extern "C" fn ee_ui_control_fetch_keys() {
     fetch_keys(&mut crate::lle_cpp::Ffi);
 }
@@ -254,7 +252,6 @@ pub unsafe extern "C" fn ee_ui_set_border_colors(dark: *const f32, light: *const
 ///
 /// # Safety
 /// As `ee_ui_draw_border`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_control_draw_border(
     rasterizer: *mut c_void,
     screen: core::ffi::c_ulong,
@@ -318,15 +315,17 @@ pub unsafe extern "C" fn ee_ui_control_construct(
     ee_ui_control_fetch_keys();
 }
 
-/// UIControl's destructor: every trigger event released, then the two rhombi deleted.
+/// UIControl's destructor: each class's part by the control's kind (the most derived first: ctlslots.rs), then every
+/// trigger event released and the two rhombi deleted.
 ///
 /// # Safety
-/// `rec` a live record [`ee_ui_control_construct`] set up.
+/// `rec` a live record [`ee_ui_control_construct`] set up, its control being destroyed.
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[no_mangle]
 pub unsafe extern "C" fn ee_ui_control_destruct(rec: *mut crate::controlobj::EeUiControlFields) {
     // SAFETY: the contract
     unsafe {
+        crate::ctlslots::drop_kinds(rec);
         crate::controlobj::ee_ui_control_release(rec);
         crate::lle_hosts::ge::prim_delete((*rec).mBgRhombus as usize);
         crate::lle_hosts::ge::prim_delete((*rec).mCopiedBgRhombus as usize);

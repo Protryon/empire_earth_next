@@ -12,30 +12,32 @@ use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 #[repr(C)]
 #[derive(Default)]
 struct Fake {
+    /// laid out as `ComplexUnitHead` (world heads.rs): the reference count, then the three records
+    counter: usize,
     rts: EeUnitsRtsUnitFields,
+    unit: EeUnitsUnitFields,
+    complex: EeUnitsComplexUnitFields,
     class: usize,
     stats: usize,
-    unit: EeUnitsUnitFields,
     container: usize,
     command: usize,
     herd: usize,
-    cargo: [usize; 3],
     previous_part: usize,
     next_part: usize,
-    build_queue: [usize; 3],
     ptrs: [usize; 10],
-    held: [usize; 3],
-    vars: [usize; 3],
-    tiles: [usize; 3],
     contacts_head: usize,
     contacts_count: c_ulong,
     collision: [c_long; 2],
-    contact: [f32; 3],
     scale: f32,
     frame: c_ulong,
     effects: [u32; 2],
-    complex: EeUnitsComplexUnitFields,
 }
+
+const _: () = assert!(
+    std::mem::offset_of!(Fake, rts) == crate::world::heads::RTS_UNIT_FIELDS
+        && std::mem::offset_of!(Fake, unit) == crate::world::heads::UNIT_FIELDS
+        && std::mem::offset_of!(Fake, complex) == crate::world::heads::COMPLEX_UNIT_FIELDS
+);
 
 #[repr(C)]
 #[derive(Default)]
@@ -67,9 +69,6 @@ fn layout() -> EeWorldLayout {
     let w = std::mem::size_of::<usize>() as u64;
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
-        rts_unit_fields: offset_of!(Fake, rts) as u64,
-        unit_fields: offset_of!(Fake, unit) as u64,
-        complex_unit_fields: offset_of!(Fake, complex) as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
         unit_class: offset_of!(Fake, class) as u64,
@@ -77,15 +76,12 @@ fn layout() -> EeWorldLayout {
         complex_container: offset_of!(Fake, container) as u64,
         complex_command: offset_of!(Fake, command) as u64,
         complex_herd: offset_of!(Fake, herd) as u64,
-        complex_cargo: offset_of!(Fake, cargo) as u64,
         complex_previous_part: offset_of!(Fake, previous_part) as u64,
         complex_next_part: offset_of!(Fake, next_part) as u64,
-        complex_build_queue: offset_of!(Fake, build_queue) as u64,
         build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
         build_entry_technology: 0,
         build_entry_flag: std::mem::size_of::<c_long>() as u64,
         complex_launcher_class: p,
-        complex_patrol_group: p + w,
         complex_home_base: p + 2 * w,
         complex_gathered_resource: p + 3 * w,
         complex_last_attacker: p + 4 * w,
@@ -94,15 +90,11 @@ fn layout() -> EeWorldLayout {
         complex_holder: p + 7 * w,
         complex_behavior: p + 8 * w,
         complex_last_resource: p + 9 * w,
-        complex_held_units: offset_of!(Fake, held) as u64,
-        complex_unit_variables: offset_of!(Fake, vars) as u64,
-        complex_bounded_path_tiles: offset_of!(Fake, tiles) as u64,
         complex_contacts_head: offset_of!(Fake, contacts_head) as u64,
         complex_contacts_count: offset_of!(Fake, contacts_count) as u64,
         contact_node_data: offset_of!(Node, data) as u64,
         contact_node_next: offset_of!(Node, next) as u64,
         complex_collision_tile: offset_of!(Fake, collision) as u64,
-        complex_contact_location: offset_of!(Fake, contact) as u64,
         complex_scale: offset_of!(Fake, scale) as u64,
         complex_frame: offset_of!(Fake, frame) as u64,
         complex_conversion_effect: offset_of!(Fake, effects) as u64,
@@ -194,7 +186,7 @@ fn queries_and_fallbacks() {
     stats.fields.mPower = 12;
     u.stats = addr(&*stats);
     u.collision = [3, -4];
-    u.contact = [1.0, 2.0, 3.5];
+    u.complex.mInitialContactLocation = ee_base::math::types::Ge3DPoint { x: 1.0, y: 2.0, z: 3.5 };
     u.scale = 1.25;
     assert_eq!(ask(&u, EE_UNITS_UNIT_SAVE_MAX, EE_UNITS_UNIT_SAVE_MAX_HIT_POINTS).0, 250);
     assert_eq!(ask(&u, EE_UNITS_UNIT_SAVE_MAX, EE_UNITS_UNIT_SAVE_MAX_POWER).0, 12);
@@ -225,9 +217,11 @@ fn sections_write_with_the_original_overloads() {
     let a = fake(21, 2);
     let b = fake(22, 2);
     let held = Box::new([addr(&*a), addr(&*b)]);
-    u.held = [addr(&held[0]), addr(&held[0]) + 2 * std::mem::size_of::<usize>(), 0];
+    u.complex.mHeldUnits =
+        crate::world::unit_fields::EeUnitsComplexUnitArray { mData: addr(&held[0]) as *mut _, mCount: 2, mCapacity: 0 };
     let queue: Box<[c_long; 4]> = Box::new([7, 1, 8, 0]);
-    u.build_queue = [addr(&queue[0]), addr(&queue[0]) + 4 * std::mem::size_of::<c_long>(), 0];
+    u.complex.mBuildQueue =
+        crate::world::unit_fields::EeUnitsProductionArray { mData: addr(&queue[0]) as *mut _, mCount: 2, mCapacity: 0 };
     let n2 = Box::new(Node { data: addr(&*b), prev: 0, next: 0 });
     let n1 = Box::new(Node { data: addr(&*a), prev: 0, next: addr(&*n2) });
     u.contacts_head = addr(&*n1);
@@ -262,7 +256,8 @@ fn a_failed_write_stops_the_loop() {
     let _l = with_test_layout(layout());
     let mut u = fake(5, 2);
     let vars: Box<[c_long; 3]> = Box::new([1, 2, 3]);
-    u.vars = [addr(&vars[0]), addr(&vars[0]) + 3 * std::mem::size_of::<c_long>(), 0];
+    u.complex.mUnitVariables =
+        crate::world::unit_fields::EeUnitsLongArray { mData: addr(&vars[0]) as *mut _, mCount: 3, mCapacity: 0 };
     let mut f = Fail(Vec::new());
     let r = ViewSaveHost { inner: &mut f, unit: addr(&*u) as u64 }.op(
         EE_UNITS_UNIT_SAVE_SECTION,

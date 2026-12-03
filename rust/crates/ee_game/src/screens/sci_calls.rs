@@ -134,7 +134,7 @@ pub(crate) fn set_blinking<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUISCIFormManager::Clear`.
@@ -153,27 +153,22 @@ mod ffi {
         super::get(&mut Ffi)
     }
     /// `EEUISCIFormManager::OpenMap`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sci_open_map(m: usize) -> bool {
         super::open_map(&mut Ffi, m)
     }
     /// `EEUISCIFormManager::GetMap` (`spec` the `FSFileSpec*` out).
-    #[no_mangle]
     pub extern "C" fn ee_screens_sci_get_map(m: usize, spec: usize) -> bool {
         super::get_map(&mut Ffi, m, spec)
     }
     /// `EEUISCIFormManager::GetScenario`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sci_get_scenario(m: usize, spec: usize) -> bool {
         super::get_scenario(&mut Ffi, m, spec)
     }
     /// `EEUISCIFormManager::GetSound`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sci_get_sound(m: usize, spec: usize) -> bool {
         super::get_sound(&mut Ffi, m, spec)
     }
     /// `EEUISCIFormManager::HasMedia`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sci_has_media(m: usize) -> bool {
         super::has_media(&mut Ffi, m)
     }

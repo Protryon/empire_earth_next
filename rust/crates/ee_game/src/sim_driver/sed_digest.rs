@@ -6,7 +6,13 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
-use std::ffi::{c_long, c_ulong};
+use std::ffi::{c_long, c_ulong, c_void};
+
+use ee_sim::scenario::lists::{
+    EE_SCENARIO_LIST_AREAS as L_AREAS, EE_SCENARIO_LIST_CONDITIONS as L_CONDITIONS,
+    EE_SCENARIO_LIST_EFFECTS as L_EFFECTS, EE_SCENARIO_LIST_OBJECTS as L_OBJECTS,
+    EE_SCENARIO_LIST_PENDING as L_PENDING, EE_SCENARIO_LIST_TRIGGERS as L_TRIGGERS,
+};
 
 use ee_render::gx::cformat::format_g;
 use ee_sim::scenario::entry::{
@@ -108,8 +114,9 @@ pub fn save_digest(out: &mut Vec<String>) {
             result = h(O::ChunkSaveToFile, chunk, &[file as i64]);
         }
         let data = x::mem_bytes(file, 0, x::mem_length(file));
-        out.push(format!("  chunk {}", chunk_text(h(O::PersistentTag, persistent, &[]), result, &data)));
-        h(O::PersistentFree, persistent, &[]);
+        out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, result, &data)));
+        // SAFETY: the chunk list's own persistent, deleted once
+        unsafe { gc::persistent::ee_gamecpp_persistent_delete(persistent as *mut c_void) };
         h(O::MemFree, file, &[]);
         h(O::ChunkFree, chunk, &[]);
     }
@@ -119,22 +126,24 @@ pub fn save_digest(out: &mut Vec<String>) {
 /// the save's list).
 pub fn file_digest(name: &str, out: &mut Vec<String>) {
     let spec = x::scenario_spec(name);
-    if gc::h(gc::O::DxOpen, spec, &[]) != 0 {
+    if crate::gamecpp::db_text::file_open_read(spec) != 0 {
         out.push("  missing".into());
-        gc::h(gc::O::DxDelete, spec, &[]);
+        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
         return;
     }
     let memory = h(O::MemNew, 0, &[1000, 1, 1]) as usize;
-    let header = h(O::HeaderNew, 0, &[]) as usize;
+    let header = gc::persist_parts::ee_gamecpp_hdr_new() as usize;
     let result = h(O::MemLoad, memory, &[spec as i64]);
-    gc::h(gc::O::FileClose, spec, &[]);
+    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     let done = |out: &mut Vec<String>, line: &str| {
         out.push(line.into());
-        gc::h(gc::O::PsHeaderDelete, header, &[]);
+        // SAFETY: the header ee_gamecpp_hdr_new made, not used after
+        unsafe { gc::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void) };
         h(O::MemFree, memory, &[]);
-        gc::h(gc::O::DxDelete, spec, &[]);
+        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
     };
-    if result != 0 || h(O::HeaderLoad, header, &[memory as i64]) != 0 {
+    if result != 0 || gc::persist_parts::ee_gamecpp_hdr_load(header as *mut c_void, memory as usize as *mut c_void) != 0
+    {
         done(out, "  unreadable");
         return;
     }
@@ -145,8 +154,9 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
         let read = if (start as c_ulong) < length { h(O::ChunkLoadFromFile, chunk, &[memory as i64]) } else { 9 };
         let end = x::mem_position(memory);
         let data = x::mem_bytes(memory, start as usize, end.wrapping_sub(start) as c_ulong);
-        out.push(format!("  chunk {}", chunk_text(h(O::PersistentTag, persistent, &[]), read, &data)));
-        h(O::PersistentFree, persistent, &[]);
+        out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, read, &data)));
+        // SAFETY: the chunk list's own persistent, deleted once
+        unsafe { gc::persistent::ee_gamecpp_persistent_delete(persistent as *mut c_void) };
         h(O::ChunkFree, chunk, &[]);
     }
     let end = x::mem_position(memory);
@@ -172,9 +182,8 @@ pub fn digest(label: &str, out: &mut Vec<String>) {
 
 /// The scenario manager's list in `kind` (triggers, conditions, effects, pending effects, objects, areas): its
 /// elements.
-pub fn sm_list(count: O, at: O) -> Vec<usize> {
-    let m = x::sm();
-    (0..h(count, m, &[])).map(|i| h(at, m, &[i]) as usize).collect()
+pub fn sm_list(list: u32) -> Vec<usize> {
+    ee_sim::scenario::entry::manager_list(x::sm() as *mut c_void, list)
 }
 
 /// The scenario element `element`'s record (its base class; `op` an `EE_SCENARIO_EN_*_FIELDS`).
@@ -229,7 +238,7 @@ fn effect_objects(e: usize) -> Vec<c_ulong> {
 /// and the name lists the screens show.
 pub fn scenario_list_state(out: &mut Vec<String>) {
     let m = x::sm();
-    for (i, &t) in sm_list(O::SmTriggerCount, O::SmTriggerAt).iter().enumerate() {
+    for (i, &t) in sm_list(L_TRIGGERS).iter().enumerate() {
         let mut s = format!("  trigger {i} {} id {} c", ht(O::TriggerName, t, 0), num(trigger_fields(t).mID));
         for k in 0..h(O::TriggerConditionCount, t, &[]) {
             s += &format!(" {}", num(condition_entry(h(O::TriggerConditionAt, t, &[k]) as usize).mValue));
@@ -240,7 +249,7 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
         }
         out.push(s);
     }
-    for (i, &c) in sm_list(O::SmConditionCount, O::SmConditionAt).iter().enumerate() {
+    for (i, &c) in sm_list(L_CONDITIONS).iter().enumerate() {
         let f = condition_fields(c);
         out.push(format!(
             "  condition {i} {} id {} type {} object {} trigger {}",
@@ -251,9 +260,9 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
             num(f.mTrigger)
         ));
     }
-    let effects = sm_list(O::SmEffectCount, O::SmEffectAt);
+    let effects = sm_list(L_EFFECTS);
     let mut all = effects.clone();
-    all.extend(sm_list(O::SmPendingCount, O::SmPendingAt));
+    all.extend(sm_list(L_PENDING));
     for (i, &e) in all.iter().enumerate() {
         let f = effect_fields(e);
         let mut s = format!(
@@ -277,7 +286,7 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
         }
         out.push(s);
     }
-    for (i, &o) in sm_list(O::SmObjectCount, O::SmObjectAt).iter().enumerate() {
+    for (i, &o) in sm_list(L_OBJECTS).iter().enumerate() {
         let f = object_fields(o);
         out.push(format!(
             "  object {i} {} id {} area {} parent {} near {}",
@@ -288,7 +297,7 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
             num(f.mNearObject)
         ));
     }
-    for (i, &a) in sm_list(O::SmAreaCount, O::SmAreaAt).iter().enumerate() {
+    for (i, &a) in sm_list(L_AREAS).iter().enumerate() {
         let id = record::<ee_sim::scenario::area_fields::EeScenarioAreaFields>(EE_SCENARIO_EN_AREA_FIELDS, a).mID;
         out.push(format!("  area {i} {} id {}", ht(O::AreaName, a, 0), num(id)));
     }
@@ -354,7 +363,7 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
 
 /// Every effect's and condition's name and texts, every player's name.
 pub fn text_elements(out: &mut Vec<String>) {
-    for e in sm_list(O::SmEffectCount, O::SmEffectAt) {
+    for e in sm_list(L_EFFECTS) {
         out.push(format!(
             "  effect {} {} |{}|{}|{}|",
             num(effect_fields(e).mID),
@@ -364,7 +373,7 @@ pub fn text_elements(out: &mut Vec<String>) {
             ht(O::EffectNewName, e, 0)
         ));
     }
-    for c in sm_list(O::SmConditionCount, O::SmConditionAt) {
+    for c in sm_list(L_CONDITIONS) {
         out.push(format!(
             "  condition {} {} |{}|",
             num(condition_fields(c).mID),
@@ -423,7 +432,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
             (OBJECT, 10, "Class X"),              // kSMObjectActionClassName
             (MEDIA, 3, "chat msg"),               // kSMMediaActionSendChatMessage
         ];
-        let list = sm_list(O::SmEffectCount, O::SmEffectAt);
+        let list = sm_list(L_EFFECTS);
         for i in 1..list.len().min(5) {
             let e = list[i];
             let f = effect_fields(e);
@@ -446,7 +455,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
             }
         }
         let chats = ["gg", "multi\nline", "not exported", ""];
-        let list = sm_list(O::SmConditionCount, O::SmConditionAt);
+        let list = sm_list(L_CONDITIONS);
         for i in 1..list.len().min(5) {
             let c = list[i];
             condition_fields(c).mType = if i == 3 { 2 } else { 7 }; // kSMConditionChatMessageContains
@@ -459,7 +468,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
         // sm export: ExportText's result and the file's lines
         let spec = x::text_spec(9);
         let result = if x::hs(O::SpecFOpen, spec, "w") == 0 { h(O::SmExportText, m, &[spec as i64]) } else { -1 };
-        gc::h(gc::O::FileClose, spec, &[]);
+        crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
         out.push(format!("  export {result}"));
         if x::hs(O::SpecFOpen, spec, "r") == 0 {
             while let Some(mut line) = x::spec_gets(spec, 0x400) {
@@ -468,9 +477,9 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
                 }
                 out.push(format!("  | {}", String::from_utf8_lossy(&line)));
             }
-            gc::h(gc::O::FileClose, spec, &[]);
+            crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
         }
-        gc::h(gc::O::DxDelete, spec, &[]);
+        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
         return;
     }
     // sm import FILE KIND VALIDATE: ImportTriggerText over file FILE; its result, the errors, the texts
@@ -478,7 +487,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
     let spec = x::text_spec(index as i64);
     if x::hs(O::SpecFOpen, spec, "w") == 0 {
         x::spec_puts(spec, &text_file_content(index as u64));
-        gc::h(gc::O::FileClose, spec, &[]);
+        crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     }
     h(O::SmClearImportErrors, m, &[]);
     let mut result = -1;
@@ -487,8 +496,8 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
         let validate = super::options::c_atol(&w[4]) != 0;
         result = h(O::SmImportText, m, &[spec as i64, kind as i64, validate as i64]);
     }
-    gc::h(gc::O::FileClose, spec, &[]);
-    gc::h(gc::O::DxDelete, spec, &[]);
+    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+    gc::h(gc::O::FxFileSpecDelete, spec, &[]);
     out.push(format!("  import {} {} {} result {result}", w[2], w[3], w[4]));
     for k in 0..h(O::SmImportErrorCount, m, &[]) {
         out.push(format!("  error {}", ht(O::SmImportError, m, k)));
@@ -513,12 +522,12 @@ pub fn scenario_list_step(w: &[String], out: &mut Vec<String>) {
         return;
     }
     if op == "fill" {
-        let triggers = sm_list(O::SmTriggerCount, O::SmTriggerAt);
-        let conditions = sm_list(O::SmConditionCount, O::SmConditionAt);
-        let effects = sm_list(O::SmEffectCount, O::SmEffectAt);
-        let objects = sm_list(O::SmObjectCount, O::SmObjectAt);
+        let triggers = sm_list(L_TRIGGERS);
+        let conditions = sm_list(L_CONDITIONS);
+        let effects = sm_list(L_EFFECTS);
+        let objects = sm_list(L_OBJECTS);
         let (nt, nc, ne) = (triggers.len() as c_ulong, conditions.len() as c_ulong, effects.len() as c_ulong);
-        let (no, na) = (objects.len() as c_ulong, h(O::SmAreaCount, m, &[]) as c_ulong);
+        let (no, na) = (objects.len() as c_ulong, sm_list(L_AREAS).len() as c_ulong);
         for (j, &t) in triggers.iter().enumerate() {
             let j = j as c_ulong;
             trigger_set(t, 0, [0, 0, ((j + 1) % nc) as i64]);
@@ -612,7 +621,7 @@ pub fn area_digest(out: &mut Vec<String>) {
         h(O::BrushHighlight, b, &[]),
         rect_text(x::rect(h(O::BrushRect, b, &[]) as usize))
     ));
-    for (i, &a) in sm_list(O::SmAreaCount, O::SmAreaAt).iter().enumerate() {
+    for (i, &a) in sm_list(L_AREAS).iter().enumerate() {
         out.push(format!(
             "  area {i} mode={} rect={} {} anchor={} {},{} '{}' '{}'",
             h(O::AreaSelectMode, a, &[]) as c_ulong,
@@ -698,7 +707,24 @@ pub fn type_name(control: usize) -> String {
     if shell != 0 {
         return super::sim_ops::ht(super::sim_ops::EeSimDriverSim::ShellKindName, shell, 0);
     }
-    strip_class(ht(O::ControlTypeName, control, 0))
+    control_class(control)
+}
+
+/// A control's C++ class by its kind (ee_ui controlobj.rs).
+pub fn control_class(control: usize) -> String {
+    let r = ee_ui::direct::fields(control as ee_ui::direct::Cpp);
+    // SAFETY: a live control's record (or none: NULL)
+    if r.is_null() {
+        "UIControl".into()
+    } else {
+        unsafe { (*r).mControlKind }.class_name().into()
+    }
+}
+
+/// The event `e`'s class name (its kind's: LLE/UI round 11, ee_ui eventobj.rs).
+pub fn event_class(e: usize) -> String {
+    // SAFETY: a live event (a control's trigger)
+    unsafe { (*ee_ui::eventobj::fields_of(e as *mut core::ffi::c_void)).mEventKind }.class_name().into()
 }
 
 /// `typeid(...).name()` without Microsoft's "class " prefix.
@@ -847,7 +873,7 @@ pub fn form_digest(first: c_ulong, last: c_ulong, group: c_long, out: &mut Vec<S
         for t in x::TRIGGER_RANGE_CHANGED..=x::TRIGGER_BUTTON_UP {
             let e = x::trigger_event(c, t);
             if e != 0 {
-                line += &format!(" e{}={}", t - x::TRIGGER_RANGE_CHANGED, strip_class(ht(O::EventTypeName, e, 0)));
+                line += &format!(" e{}={}", t - x::TRIGGER_RANGE_CHANGED, event_class(e));
             }
         }
         out.push(line);
@@ -878,8 +904,8 @@ pub fn players_digest(out: &mut Vec<String>) {
             t.mEndEpoch,
             caps.join(","),
             (gc::map::shared_los(q) as i64),
-            h(O::PlayerPurchasedUpgrades, q, &[]) as u64,
-            format_g(crate::civilization::fields(h(O::PlayerCivilization, q, &[]) as usize).mAvailablePoints as f64)
+            crate::civilization::fields(ee_sim::units::player_objects::civilization_of(q as u64) as usize).mPurchasedUpgrades.mCount as u64,
+            format_g(crate::civilization::fields(ee_sim::units::player_objects::civilization_of(q as u64) as usize).mAvailablePoints as f64)
         );
         if p > 0 {
             line += &format!(
@@ -1106,9 +1132,9 @@ pub fn form_state(out: &mut Vec<String>) {
 /// naming the class; an effect of no type; an object in an effect's list, one a parent, an area an object's and one
 /// an effect's), then the save's result and ScenarioTriggers.txt's lines.
 pub fn trigger_report(setup: bool, out: &mut Vec<String>) {
-    let triggers = sm_list(O::SmTriggerCount, O::SmTriggerAt);
-    let effects = sm_list(O::SmEffectCount, O::SmEffectAt);
-    let conditions = sm_list(O::SmConditionCount, O::SmConditionAt);
+    let triggers = sm_list(L_TRIGGERS);
+    let effects = sm_list(L_EFFECTS);
+    let conditions = sm_list(L_CONDITIONS);
     if setup && triggers.len() >= 2 && effects.len() >= 3 && conditions.len() >= 2 {
         let t = triggers[0];
         h(O::TriggerSetIsOn, t, &[0]);
@@ -1128,8 +1154,8 @@ pub fn trigger_report(setup: bool, out: &mut Vec<String>) {
         let u = triggers[1];
         h(O::TriggerSetIsLooping, u, &[1]);
         trigger_set(u, 1, [0, 0, 2]);
-        let objects = sm_list(O::SmObjectCount, O::SmObjectAt);
-        if objects.len() >= 4 && h(O::SmAreaCount, x::sm(), &[]) >= 4 {
+        let objects = sm_list(L_OBJECTS);
+        if objects.len() >= 4 && sm_list(L_AREAS).len() >= 4 {
             h(O::EffectPushObject, effects[1], &[1]);
             object_fields(objects[3]).mParent = 2;
             object_fields(objects[1]).mArea = 2;
@@ -1254,7 +1280,7 @@ pub fn object_digest(out: &mut Vec<String>) {
 
 /// Every condition: its numbers (EeScenarioConditionFields' words, then its six flags) and texts.
 pub fn condition_state(out: &mut Vec<String>) {
-    for (i, &c) in sm_list(O::SmConditionCount, O::SmConditionAt).iter().enumerate() {
+    for (i, &c) in sm_list(L_CONDITIONS).iter().enumerate() {
         let f = *condition_fields(c);
         let words = std::mem::offset_of!(EeScenarioConditionFields, mIsTriggerOn);
         // SAFETY: the fields' bytes (a plain repr(C) struct)
@@ -1274,7 +1300,7 @@ pub fn condition_state(out: &mut Vec<String>) {
 
 /// Every effect: its numbers (EeScenarioEffectFields' words), texts and objects.
 pub fn effect_state(out: &mut Vec<String>) {
-    for (i, &e) in sm_list(O::SmEffectCount, O::SmEffectAt).iter().enumerate() {
+    for (i, &e) in sm_list(L_EFFECTS).iter().enumerate() {
         let f = *effect_fields(e);
         // SAFETY: as condition_state
         let bytes = unsafe {

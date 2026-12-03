@@ -71,7 +71,7 @@ fn steps(kind: EeWonGuiCtor) -> &'static [(Op, isize)] {
         EeWonGuiCtor::PopupMenu => &[
             (Op::CtorMenuFont, 0),
             (Op::CtorMenuListFlags, 0),
-            (Op::CtorMenuBackground, 0),
+            // (the popup background: the C++ constructor's, after these, R6 WON GUI round 49)
             (Op::CtorMenuTextColor, 0),
             (Op::CtorMenuBorderPadding, 0),
         ],
@@ -93,12 +93,15 @@ fn construct(made: *mut c_void, component: *mut c_void, host: EeWonGuiHostFn, ki
             )
         };
     }
-    let Some(h) = host else { return };
+    // (a class with no C++ case left has no host in the game: R6 WON GUI round 48, the list header's)
+    if host.is_none() && !crate::compobj::is_real_game() {
+        return;
+    }
     // SAFETY: the component's own host, called as its Rust object calls it
     let op = |op: Op, a: isize| match crate::gamewin::common_op(component as isize, op, a, 0, 0) {
         Some(r) => r,
         // SAFETY: as above
-        None => unsafe { h(component, op, a, 0, 0, 0) },
+        None => host.map_or(0, |h| unsafe { h(component, op, a, 0, 0, 0) }),
     };
     for &(o, a) in steps(kind) {
         // the constructor's argument where the statement takes it (the columns, the list area)

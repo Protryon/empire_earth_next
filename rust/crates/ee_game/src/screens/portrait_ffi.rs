@@ -46,7 +46,6 @@ pub extern "C" fn ee_screens_portrait_update(portrait: *mut c_void) {
 }
 
 /// `EEUICPortrait::DrawPolygons`.
-#[no_mangle]
 pub extern "C" fn ee_screens_portrait_draw(portrait: *mut c_void) -> i64 {
     portrait::draw(&mut Portrait(portrait))
 }
@@ -56,7 +55,6 @@ pub extern "C" fn ee_screens_portrait_draw(portrait: *mut c_void) -> i64 {
 ///
 /// # Safety
 /// `out` is the caller's live string.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_portrait_help(portrait: *mut c_void, out: *mut c_void) -> bool {
     // (the contract: `out` is live while the host's shims print into it)
     crate::screens::str_direct::pt_help_target(out);
@@ -65,7 +63,6 @@ pub unsafe extern "C" fn ee_screens_portrait_help(portrait: *mut c_void, out: *m
 }
 
 /// `EEUICPortrait::MouseLButtonDown` (and the right press).
-#[no_mangle]
 pub extern "C" fn ee_screens_portrait_mouse_down(portrait: *mut c_void) -> i64 {
     portrait::mouse_down(&mut Portrait(portrait))
 }
@@ -95,19 +92,16 @@ pub extern "C" fn ee_screens_portrait_init(
 }
 
 /// The destructor's body (`EEUICPortrait::~EEUICPortrait`).
-#[no_mangle]
 pub extern "C" fn ee_screens_portrait_free(portrait: *mut c_void) {
     crate::screens::portrait_calls::free(&mut crate::screens::game_cpp::Ffi, portrait as usize)
 }
 
 /// `EEUICPortrait::DrawTextA` -> its result.
-#[no_mangle]
 pub extern "C" fn ee_screens_portrait_draw_text(portrait: *mut c_void) -> i64 {
     crate::screens::portrait_calls::draw_text(&mut crate::screens::game_cpp::Ffi, portrait as usize)
 }
 
 /// `EEUICPortrait::MouseMove` -> 0.
-#[no_mangle]
 pub extern "C" fn ee_screens_portrait_mouse_move(portrait: *mut c_void) -> i64 {
     crate::screens::portrait_calls::mouse_move(&mut crate::screens::game_cpp::Ffi, portrait as usize)
 }

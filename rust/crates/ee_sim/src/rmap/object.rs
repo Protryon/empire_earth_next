@@ -263,7 +263,12 @@ pub struct RandomMap {
     pub aoi_sand: i32,
     pub aoi_desert: i32,
     /// Port: "Age of AI" 9-biome texture indices (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics)
-    pub aoi_biome_tex: Vec<i32>,
+    /// "Age of AI": each of the 9 biomes ground textures (several with shares, the first plain)
+    pub aoi_biome_tex: Vec<Vec<i32>>,
+    /// Port: this map is the mod's "Age of AI" type (the default generator's ambient units and walls are off)
+    pub aoi: bool,
+    /// Port: the "Age of AI" map options ([layout, rotation, land, climate, rivers])
+    pub aoi_opts: [i32; 5],
     pub features: Vec<Feature>,
     pub walls: Vec<EeRmapScriptWall>,
     pub terrains: Vec<EeRmapScriptTerrain>,
@@ -404,6 +409,8 @@ impl RandomMap {
             resource_slots: self.resource_slots.clone(),
             spacing_rules: self.spacing_rules.clone(),
             player_order: std::mem::take(&mut self.player_order),
+            aoi: self.aoi,
+            aoi_opts: self.aoi_opts,
         };
         run_step(&mut map, step);
         self.random = map.random;
@@ -472,7 +479,7 @@ impl GameHost for PassHost<'_> {
         let table = h(O::Terrain, 0, &[texture as i64]) as usize;
         (table != 0).then(|| EeRmapGameTerrainInfo {
             unit_count: h(O::TerrainUnitCount, table, &[]) as u32,
-            // SAFETY: a live terrain table's record (`EETerrainTable`'s first base, after its vtable pointer)
+            // SAFETY: a live terrain table's record (`EETerrainTable`'s first base)
             ambient_chance: unsafe {
                 (*((table + offset_of!(TerrainTableHead, fields)) as *const EeDataTerrainFields)).mAmbientUnitChance
             } as i32,
@@ -550,7 +557,7 @@ impl GameHost for PassHost<'_> {
                 unsafe {
                     (*record::<crate::world::unit_fields::EeUnitsComplexUnitFields>(
                         complex,
-                        layout().complex_unit_fields,
+                        crate::world::heads::COMPLEX_UNIT_FIELDS as u64,
                     ))
                     .mIsPaidFor = true
                 };
@@ -796,17 +803,32 @@ impl RandomMap {
         self.aoi_grass = find(b"Grass");
         self.aoi_sand = find(b"Sand");
         self.aoi_desert = find(b"Desert");
-        // 9 biomes: (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics)
+        // the list of a biome's ground textures that exist (the first plain), deduped, falling back to `fallback`
+        let list = |names: &[&[u8]], fallback: i32| -> Vec<i32> {
+            let mut out = Vec::new();
+            for name in names {
+                let texture = find(name);
+                if texture >= 0 && !out.contains(&texture) {
+                    out.push(texture);
+                }
+            }
+            if out.is_empty() {
+                out.push(fallback);
+            }
+            out
+        };
+        // 9 biomes: (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics), each with
+        // several ground textures per upstream's shares (mapgen.c's k_mg_biome.land)
         self.aoi_biome_tex = vec![
-            find(b"Snow"),   // 0: ice desert -> snow
-            find(b"Snow"),   // 1: tundra -> snow tufts (fallback snow)
-            find(b"Snow"),   // 2: taiga -> snow tufts (fallback snow)
-            find(b"Grass"),  // 3: steppe -> grass sparse (fallback grass)
-            find(b"Grass"),  // 4: grassland -> grass
-            find(b"Grass"),  // 5: woodland -> grass overgrown (fallback grass)
-            find(b"Desert"), // 6: desert -> desert
-            find(b"Sand"),   // 7: savanna -> sand
-            find(b"Grass"),  // 8: tropics -> grass overgrown (fallback grass)
+            list(&[b"Snow", b"Ice", b"Snow-DirtPatches"], self.aoi_snow),
+            list(&[b"Snow", b"Snow-GrassPatches", b"Snow-Tufts"], self.aoi_snow),
+            list(&[b"Snow-Tufts", b"Snow", b"Snow-GrassPatches"], self.aoi_snow),
+            list(&[b"Grass-Sparse", b"Grass", b"Grass-Patches", b"Grass-Tufts"], self.aoi_grass),
+            list(&[b"Grass", b"Grass-Tufts", b"Grass-Tall", b"Grass-Patches"], self.aoi_grass),
+            list(&[b"Grass", b"Grass-Tall", b"Grass-Tufts", b"Grass-Overgrown"], self.aoi_grass),
+            list(&[b"Sand-Fine", b"Sand-Medium", b"Desert", b"Sand-Cracked"], self.aoi_desert),
+            list(&[b"Grass-Patches", b"Grass-Sparse", b"Sand-Medium"], self.aoi_sand),
+            list(&[b"Grass-Overgrown", b"Grass-Tall", b"Grass", b"Grass-Tufts"], self.aoi_grass),
         ];
         self.cliff_names.clear();
         for i in 0..h(O::CliffCount, 0, &[]) {
@@ -959,10 +981,13 @@ impl RandomMap {
     /// `SetUp`: the state from the game, the script's values, then the grids, the valid map and the teams.
     pub fn set_up(&mut self, world: World, script: &[u8], seed: u32) {
         self.initialize_values(world, seed);
-        // Port: "Age of AI" (mapgen.c) has no .rmv of its own yet (stage 1): it runs the Default generator
-        // with Continental's parameters so a game loads and plays, while the type stays "Age of AI" in the
-        // log and the lobby. Stage 2 replaces this with the real generator.
-        let effective = if script == b"Age of AI" { b"Continental" } else { script };
+        // Port: "Age of AI" (Grille's mapgen) has no .rmv of its own: it borrows the Default generator's script
+        // for the settings (Continental) and shapes its own map inside the pipeline (land at `PlayerLandWater`,
+        // rivers after `SmoothHeights`, biomes after `PaintTiles`).
+        self.aoi = script == b"Age of AI";
+        self.aoi_opts =
+            if self.aoi { crate::rmap::game::Game::aoi_options(&self.script_directory) } else { [0, -1, 1, 1, 1] };
+        let effective = if self.aoi { b"Continental" } else { script };
         self.set_random_map_values(effective);
         self.create_grids(world);
         self.create_valid_map(world);
@@ -1069,6 +1094,7 @@ impl RandomMap {
             forest_tree_types_len: forest_tree_types.len() as u32,
             available_animals: animals.as_ptr(),
             available_animals_len: animals.len() as u32,
+            aoi: self.aoi as u8,
         };
         let mut host = PassHost { world, water_points: &mut self.water_points };
         // SAFETY: the state's pointers are the buffers above and the object's grids and lists, alive and otherwise
@@ -1135,6 +1161,12 @@ impl RandomMap {
         }
         progress(0.38);
         self.pass(world, |g, host| g.smooth_heights(host));
+        if self.aoi {
+            // "Age of AI": the plateaus and rivers, after the smoothing (which would fill a one-tile channel) and
+            // before the mesh. The rivers carve through the plateaus.
+            self.run_step(Step::AoiHighlands);
+            self.run_step(Step::AoiRivers);
+        }
         h(O::MapSetCliffTexture, c, &[self.sc.cliff_texture as i64]);
         self.pass(world, |g, host| g.apply_heights(host));
         if !self.players_connected(world) {
@@ -1142,6 +1174,12 @@ impl RandomMap {
         }
         let start = ee_base::time::ee_time_get();
         self.pass(world, |g, host| g.paint_tiles(host));
+        if self.aoi {
+            // "Age of AI": the biomes over the painted land, before the resources paint their own ground
+            let biome_tex = self.aoi_biome_tex.clone();
+            let opts = self.aoi_opts;
+            self.pass(world, |g, host| g.aoi_biomes(host, &biome_tex, opts));
+        }
         let elapsed = (ee_base::time::ee_time_get()).wrapping_sub(start) as f32 * 0.001f32;
         debug_out(&format!("EERandomMap::PaintTiles Processing completed in {:6.2} s\n", elapsed as f64));
         h(O::MapUpdateCliffs, c, &[]);
@@ -1154,8 +1192,11 @@ impl RandomMap {
         self.pass(world, |g, host| g.place_objects(host));
         // SAFETY: the world's live map's record (`(unsigned long)` of the 32-bit value)
         unsafe {
-            (*record::<crate::world::map_fields::EeUnitsMapFields>(world.map, layout().map_fields))
-                .mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as c_ulong
+            (*record::<crate::world::map_fields::EeUnitsMapFields>(
+                world.map,
+                std::mem::offset_of!(crate::world::heads::MapHead, fields) as u64,
+            ))
+            .mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as c_ulong
         };
         true
     }
@@ -1181,18 +1222,9 @@ impl RandomMap {
             let tile = views::tile(world.map, (size / 2) as i64, (size / 2) as i64);
             [middle, middle, views::tile_state(tile).1]
         };
-        // Port: "Age of AI" (mapgen.c) stage 3 slice: proper biomes with 9 biome types (temp x moist), trees/animals
-        // come in stage 5. The real generator (blob-shaped continents, rivers, islands, starts, resources) replaces
-        // this in later stages.
-        if script == b"Age of AI" {
-            let (snow, grass, sand, desert) = (self.aoi_snow, self.aoi_grass, self.aoi_sand, self.aoi_desert);
-            let biome_tex = self.aoi_biome_tex.clone();
-            let opts = crate::rmap::game::Game::aoi_options(&self.script_directory);
-            self.pass(world, |g, host| g.aoi_stage2(host, snow, grass, sand, desert, &biome_tex, opts));
-            // stage 5+6: resource units near starts + a meandering river
-            let resource_types: Vec<i32> = self.resource_kinds.iter().map(|k| k.unit_type).collect();
-            self.pass(world, |g, host| g.aoi_stage5_6(host, &resource_types));
-        }
+        // Port: an "Age of AI" map is shaped inside the pipeline (land at `PlayerLandWater`, rivers after
+        // `SmoothHeights`, biomes after `PaintTiles`): all of the generator's own work (shorelines, cliffs, tile
+        // heights, trees, resources, features) is already built on that shape, so nothing is done after it here.
         let elapsed = (ee_base::time::ee_time_get()).wrapping_sub(start) as f32 * 0.001f32;
         debug_out(&format!("EERandomMap::CreateRandomMap processing completed in {:6.2} s\n", elapsed as f64));
         location

@@ -29,32 +29,26 @@ pub extern "C" fn ee_screens_upb_construct(button: usize) {
     b::upgrade_construct(&mut Ffi, button)
 }
 
-#[no_mangle]
 pub extern "C" fn ee_screens_upb_button_down(button: usize) {
     b::upgrade_button_down(&mut Ffi, button)
 }
 
-#[no_mangle]
 pub extern "C" fn ee_screens_upb_copy_data(button: usize) -> i64 {
     b::upgrade_copy_data(&mut Ffi, button)
 }
 
-#[no_mangle]
 pub extern "C" fn ee_screens_upb_draw_text(button: usize) -> i64 {
     b::upgrade_draw_text(&mut Ffi, button)
 }
 
-#[no_mangle]
 pub extern "C" fn ee_screens_upb_mouse_over(button: usize) {
     b::upgrade_mouse_over(&mut Ffi, button)
 }
 
-#[no_mangle]
 pub extern "C" fn ee_screens_upb_right_down(button: usize) -> i64 {
     b::upgrade_right_down(&mut Ffi, button)
 }
 
-#[no_mangle]
 pub extern "C" fn ee_screens_upb_set_dirty(button: usize, dirty: bool) {
     b::upgrade_set_dirty(&mut Ffi, button, dirty)
 }
@@ -66,7 +60,6 @@ pub extern "C" fn ee_screens_cbb_construct(table: usize, list: usize, tabable: b
     })
 }
 
-#[no_mangle]
 pub extern "C" fn ee_screens_cbb_append(list: usize, lines: usize) {
     // SAFETY: the line's bytes live for the call
     b::cb_list_append(&mut Ffi, list, lines, |l, t| unsafe {
@@ -74,7 +67,6 @@ pub extern "C" fn ee_screens_cbb_append(list: usize, lines: usize) {
     })
 }
 
-#[no_mangle]
 pub extern "C" fn ee_screens_cbb_copy_data(list: usize) -> i64 {
     b::cb_list_copy_data(&mut Ffi, list)
 }

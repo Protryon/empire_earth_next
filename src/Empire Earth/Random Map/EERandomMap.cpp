@@ -16,12 +16,12 @@
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnitClassKinds.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"                // EEGameOptions
 #include "ee/EEDatabaseTables.h"
 #include "ee/EERandomMapClass.h"
 #include "ee/EERules.h"
 #include "rust/game/gamecpp.h"
+#include "rust/sim/units.h"
 
 // The world a random map is made in (ee_rmap_cpp's p)
 struct EERMWorld {
@@ -73,18 +73,18 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
         break;
     case O::MapUpdateCliffs: ee_gamecpp_mx_update_cliffs(W->mMap, 0, W->mMap->mSize, 0, W->mMap->mSize);
         break;
-    case O::MapRaisedCorners: return W->mMap->GetNumRaisedCorners((unsigned long)a[0], (unsigned long)a[1]);
-    case O::MeshSetZ: W->mMap->mTerrainMesh.SetZ((unsigned long)a[0], (unsigned long)a[1], f[0]);
+    case O::MapRaisedCorners: return ee_gamecpp_map_raised_corners(W->mMap, (unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshSetZ: W->mMap->mTerrainMesh->SetZ((unsigned long)a[0], (unsigned long)a[1], f[0]);
         break;
-    case O::MeshValidPoint: return W->mMap->mTerrainMesh.GetIsValidPoint((unsigned long)a[0], (unsigned long)a[1]);
-    case O::MeshValidTile: return W->mMap->mTerrainMesh.GetIsValidTile((unsigned long)a[0], (unsigned long)a[1]);
-    case O::MeshWaterColorSet: W->mMap->mTerrainMesh.SetWaterColorSet((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshValidPoint: return W->mMap->mTerrainMesh->GetIsValidPoint((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshValidTile: return W->mMap->mTerrainMesh->GetIsValidTile((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshWaterColorSet: W->mMap->mTerrainMesh->SetWaterColorSet((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::MeshVertexNormal: W->mMap->mTerrainMesh.ComputeVertexNormal((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshVertexNormal: W->mMap->mTerrainMesh->ComputeVertexNormal((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::MeshSetIsWater: W->mMap->mTerrainMesh.SetIsWater((unsigned long)a[0], (unsigned long)a[1], a[2] != 0);
+    case O::MeshSetIsWater: W->mMap->mTerrainMesh->SetIsWater((unsigned long)a[0], (unsigned long)a[1], a[2] != 0);
         break;
-    case O::MeshShorelines: W->mMap->mTerrainMesh.ComputeShorelines((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshShorelines: W->mMap->mTerrainMesh->ComputeShorelines((unsigned long)a[0], (unsigned long)a[1]);
         break;
     case O::PlayerCount: return (int64_t)W->mPlayers->size();
     case O::Player: return P64((*W->mPlayers)[(size_t)a[0]]);
@@ -94,8 +94,8 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
     case O::ClassName: EERMText(a[0], UC->mName);
         break;
     case O::ClassIsLandCitizen: return EEUnitClassOfKind<EE_CLASS_KIND_LAND_CITIZEN>(UC) != NULL;
-    case O::ClassCreateAtPoint: return P64(UC->CreateUnitAtPoint((EEPlayer*)a[0], f[0], f[1], (EEMap*)a[1], f[2]));
-    case O::ClassCreateAtTile: return P64(UC->CreateUnitAtTile((EEPlayer*)a[0], (long)a[1], (long)a[2], (EEMap*)a[3], f[0]));
+    case O::ClassCreateAtPoint: return P64((EEUnit*)ee_units_uc_create_at(UC, ((EEPlayer*)a[0]), f[0], f[1], UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]), ((EEMap*)a[1]), f[2]));
+    case O::ClassCreateAtTile: return P64((EEUnit*)ee_units_uc_create_at(UC, ((EEPlayer*)a[0]), (float)(unsigned long)((long)a[1]) + 0.5f, (float)(unsigned long)((long)a[2]) + 0.5f, (uint32_t)((long)a[1]), (uint32_t)((long)a[2]), ((EEMap*)a[3]), f[0]));
     case O::TerrainCount: return EETerrainTable::GetNumTables();
     case O::Terrain: return P64(EETerrainTable::Get((unsigned long)a[0]));
     case O::TerrainName: EERMText(a[0], TT->mName);
@@ -103,10 +103,10 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
     case O::TerrainUnitCount: return TT->GetNumUnitClasses();
     case O::TerrainUnitClass: return TT->GetUnitClass((unsigned long)a[0]);
     case O::CliffCount: return EETerrainTable::GetNumCliffTerrains();
-    case O::Cliff: return P64(EETerrainTable::sCliffTable[a[0]]);
+    case O::Cliff: return P64(EETerrainTable::GetCliff((unsigned long)a[0]));
     case O::CliffName: EERMText(a[0], ((EECliffTerrainTable*)p)->mName);
         break;
-    case O::CxSetBuilt: CX->SetBuilt((long)a[0], (long)a[1], (long)a[2]);
+    case O::CxSetBuilt: ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, CX, ((long)a[0]), ((long)a[1]), ((long)a[2]));
         break;
     case O::CxAnimation: return CX->GetAnimation();
     case O::ScriptDirectory: EERMText(a[0], gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\");
@@ -135,7 +135,7 @@ extern "C" double ee_rmap_cpp_f(EeRmapCpp inOp, uintptr_t p, const int64_t* a, c
     typedef EeRmapCpp O;
     switch (inOp) {
     case O::MapTileUnit: return W->mMap->GetF1955F4();
-    case O::MeshZ: return W->mMap->mTerrainMesh.GetZ((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshZ: return W->mMap->mTerrainMesh->GetZ((unsigned long)a[0], (unsigned long)a[1]);
     default: ESVERIFY_AT(false, 1);
     }
     return 0.0;

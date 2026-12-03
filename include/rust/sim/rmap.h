@@ -622,6 +622,8 @@ struct EeRmapGameState {
   uint32_t forest_tree_types_len;
   const uint32_t *available_animals;
   uint32_t available_animals_len;
+  /// Port: the "Age of AI" map type: no ambient units and no inherited script walls from the generator it borrows.
+  uint8_t aoi;
 };
 
 /// A map tile as the passes read it (`EETile`).

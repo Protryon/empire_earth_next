@@ -19,7 +19,6 @@ pub extern "C" fn ee_screens_civm_civilizations(out: usize, era: i32, all: bool)
     m::civilizations(&mut Ffi, out, if all { None } else { Some(era) })
 }
 
-#[no_mangle]
 pub extern "C" fn ee_screens_civm_apply_upgrade(upgrade: u32, player: c_long) -> bool {
     m::apply_upgrade(&mut Ffi, upgrade, player)
 }
@@ -55,11 +54,4 @@ pub unsafe extern "C" fn ee_screens_civm_category_name_id(category: u32, out: *m
     // SAFETY: a category in place; the caller's out
     unsafe { *out = (*entry).mNameID as c_long };
     true
-}
-
-/// `EELoadCivilization(name, directory, out name, out upgrades)` (`civ_load.rs`; the `UString*`s, the
-/// `UWideString*` and the `std::vector<EECivUpgrade>*`) -> its result.
-#[no_mangle]
-pub extern "C" fn ee_screens_civl_load(name: usize, directory: usize, out_name: usize, out_upgrades: usize) -> c_long {
-    crate::screens::civ_load::load_civilization(&mut Ffi, name, directory, out_name, out_upgrades)
 }

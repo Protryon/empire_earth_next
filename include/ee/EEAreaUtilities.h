@@ -36,7 +36,6 @@ template <class T> class U2DRectangle;
 typedef U2DRectangle<long> EEAIAStarBounds;   // ee/EEAIAStarStorage.h
 bool EEIsEnemyWithinRange(EEComplexUnit* inUnit);
 class GERectangle;
-long EEGetAttackFrameSet(EEComplexUnit* inUnit);
 
 class EEComplexUnit;
 class FSFile;
@@ -46,15 +45,6 @@ class FSFile;
 // EECPBuildManager::FindTowerSite grows one with Grow 0x19f9d) (typedef; provisional name)
 typedef U2DRectangle<long> EETileArea;
 
-// The unit collector's predicate that takes every unit (1 byte; the callers pass a local's address and the template's
-// test compiles away) and the collector itself (cdecl template, defined in ee/EEUnitCollector.h; EEContagionHelper.cpp
-// only declares it: its $E numbering has none of the map headers). Instances: 0x250d71 (EEGetUnitsInRadius;
-// EEContagionHelper::GetUnitsInArea and EECPBuildManager call the EEComplexUnit* copy, ICF-folded) (provisional names)
-struct EEAnyUnit {
-    bool operator()(EEComplexUnit* inUnit) const { return true; }
-};
-template <class Pred, class V>
-long EEGetUnitsInRectangle(const U2DRectangle<long>& inRectangle, V& outUnits, const Pred& inPredicate, bool inUnique);
 
 class GERectangle;
 class EEPlayer;
@@ -66,7 +56,6 @@ class EETile;
 // range). Provisional name; layout inferred (8 bytes, passed by value).
 class EEAIContinent;
 class EEAIChokePoint;
-class EETown;
 #include <utility>   // std::pair (a forward declaration names another class under libc++'s std::__1)
 template <class T> class U2DPoint;
 struct EETileDistanceLess {
@@ -77,13 +66,17 @@ struct EETileDistanceLess {
     // ClearArea 0xb4899, EEMBuildUnit::Execute 0xbbe73 build it in place at esp)
     ~EETileDistanceLess() {}
     EETileDistanceLess(const EETileCoordinate& inCenter) : mCenter(inCenter) {}
-    long DistanceSquared(const EETileCoordinate& inTile) const;
+    // the squared tile distance from the centre tile to inTile
+    long DistanceSquared(const EETileCoordinate& inTile) const
+    {
+        long theDY = this->mCenter.mY - inTile.mY;
+        long theDX = this->mCenter.mX - inTile.mX;
+        return theDX * theDX + theDY * theDY;
+    }
     bool operator()(const EETileCoordinate& inFirst, const EETileCoordinate& inSecond) const
         { return this->DistanceSquared(inFirst) < this->DistanceSquared(inSecond); }
-    // 0xc995c (an inline COMDAT among EEMessage.cpp's sort COMDATs, after its first user _Insertion_sort_1 0xc98ab):
-    // units with +0x34c set first, then +0x344, then the nearer; it builds the second unit's tile through the
-    // 2-reference ctor 0xaa817. Body not written (provisional name)
-    bool operator()(EEComplexUnit* inFirst, EEComplexUnit* inSecond) const;
+    // (0xc995c, the farms' order: units with +0x34c set first, then +0x344, then the nearer: gamecpp msg_objs.rs
+    // ee_gamecpp_farm_order, sorted by EEGroup.cpp's host)
 
     EETileCoordinate mCenter;
 };

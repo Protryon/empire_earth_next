@@ -56,9 +56,6 @@ public:
 };
 
 
-// port: puts a settings' modern display and audio settings into effect (camera, GX, mixer; EEPreferences.cpp)
-void EEApplyPortSettings(const EEGameSettings& inSettings);
-
 class EEGamePreferences {
 public:
     // out of line (Empire Earth.cpp's chain 0x13eaeb jumps to them; the vptr is URegistry's, not modelled)
@@ -70,15 +67,11 @@ public:
     // never inlined: every caller (game settings 0x1d71c9.., 0x9b0db, 0x113685) calls the COMDAT 0x1d99fb
     // `lea eax, [ecx+4]` (provisional name)
     EEGameSettings& GetSettings() { return this->mSettings; }
-    // Remembers the options of a new random-map game as the last game options, then saves the preferences
-    void SetLastGameOptions(const EEGameOptions& inOptions);
-    // Writes every game setting to config.yaml, then the game options; returns the first failure (0 when every value
-    // was written)
-    // 0x135943: writes the settings to config.yaml (the settings' Ok
-    long Save();
-                                            // returns its result)
+    // (SetLastGameOptions, the options of a new random-map game kept as the last game options, then the save; Save
+    // 0x135943, every game setting to config.yaml, then the game options: ee_game gamecpp preferences.rs
+    // ee_gamecpp_prefs_set_last_options, ee_gamecpp_prefs_save, called directly)
     // (provisional names)
-    long Load();                            // 0x1328dd: reads the settings from config.yaml (defaults where missing)
+    // (Load, 0x1328dd: ee_game gamecpp preferences.rs ee_gamecpp_prefs_load)
 
     // (+0x000 in the original: a URegistry member, not a base; the ctor 0x13281e and dtor 0x132834 store only its
     // vptr. Its port, UConfig, had no data and no caller: the settings file is the Rust's, ee_game app settings.rs.)

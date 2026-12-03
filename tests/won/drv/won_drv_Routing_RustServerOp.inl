@@ -20,3 +20,9 @@ static RustServerOp* NewHttpGet(const std::string& inHost, const std::string& in
 static RustServerOp* NewHttpGet(const std::string& inURL) { return new RustServerOp(ee_won_httpget_open_url(WonBytes(inURL), inURL.size())); }
 static RustServerOp* NewHttpDocument(const std::string& inProduct, int inType)
 { return new RustServerOp(ee_won_httpdoc_new(inType, WonBytes(inProduct), inProduct.size(), NULL, 0)); }
+// the virtual hooks the drivers' subclasses override, cut from ee/wonapi/WONRouting.h in R6 WON lobby and network
+// round 45: the game's classes override none, and its tables run them as a Rust match over the classes
+// (ee_won_net virt.rs); the drivers' tables call these (won_drv_Routing_hooks.inl)
+    virtual void RunHook() { ee_won_hostop_run(this->mRustOp); }
+    virtual void CleanupHook() { ee_won_hostop_cleanup(this->mRustOp); }
+    virtual bool CallbackHook(AsyncOp* inOp, int inParam) { return ee_won_hostop_callback(this->mRustOp, inParam, inOp); }

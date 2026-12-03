@@ -24,9 +24,9 @@ use crate::lobbyctl::EeWonLobbyCtlOp as Op;
 use crate::resource::EeWonLobbyRes as R;
 use ee_won_gui::soundobj::EeWonSoundCall as SC;
 
-/// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
-/// record, ee_won_gui records.rs).
-pub const EE_WON_TEXT_ITEM_TEXT_AT: usize = 40;
+// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
+// record): ee_won_gui records.rs's, one per platform.
+use ee_won_gui::records::EE_WON_TEXT_ITEM_TEXT_AT;
 /// `offsetof(ChatCommandParser, mParser)` (LobbyNetCtrlHost.cpp asserts it): the parser's Rust object.
 pub const EE_WON_CHAT_PARSER_AT: usize = 16;
 
@@ -60,6 +60,11 @@ pub(crate) fn len(p: isize) -> isize {
 fn read(op: GRead, a: isize, other: isize, x: i32, y: i32) -> isize {
     // SAFETY: live texts (NULL reads as empty)
     unsafe { ee_won_gstr_read(op, a as *const EeWonGstr, other as *const c_void, x, y) as isize }
+}
+
+/// `GUIString(a) == GUIString(b)` of two texts.
+pub(crate) fn equal(a: isize, b: isize) -> bool {
+    read(GRead::Compare, a, b, 0, 0) == 0
 }
 
 /// `a.findNoCase(b, 0)` of two texts.
@@ -111,6 +116,15 @@ unsafe fn append(slot: *mut *mut EeWonGstr, text: isize) {
     let other: *const EeWonGstr = t(text);
     // SAFETY: the contract; `other` a live text
     unsafe { ee_won_gstr_edit(GOp::Append, slot, (&other as *const *const EeWonGstr).cast(), 0, len(text) as i32, 0) };
+}
+
+/// [`append`] for the lobby's other modules (errscreen.rs).
+///
+/// # Safety
+/// As [`append`].
+pub(crate) unsafe fn append_text(slot: *mut *mut EeWonGstr, text: isize) {
+    // SAFETY: the contract
+    unsafe { append(slot, text) }
 }
 
 /// `slot->append(ch)`.
@@ -255,6 +269,25 @@ fn ev(e: isize) -> Option<EeWonCompEventRec> {
 /// `((ComponentEvent*)e)->GetControlId()`: the event's component's control id (compmem.rs, read in place).
 pub(crate) fn event_control_id(e: isize) -> Option<isize> {
     Some(ee_won_gui::compmem::control_id(ev(e)?.comp) as isize)
+}
+
+/// The logic manager's reads of a click and its item (WONLobbyPrv.cpp's LogicMgrHost until R6 WON round 54; `None`:
+/// the host's): the clicked item and button, whether the item is a menu item (its kind: a Rust-made item has no
+/// vtable) and its menu id, the event's control id.
+pub(crate) fn logicmgr_op(op: crate::logicmgr::EeWonLogicMgrOp, a: isize) -> Option<isize> {
+    use crate::logicmgr::EeWonLogicMgrOp as M;
+    if !is_game() {
+        return None;
+    }
+    Some(match op {
+        M::ClickItem => ev(a)?.item,
+        M::ClickButton => ev(a)?.button as isize,
+        M::IsMenuItem => (a != 0 && item_rec(a).mKind == ee_won_gui::records::EeWonListItemKind::Menu) as isize,
+        // SAFETY: a live menu item (the op's contract)
+        M::MenuId => (unsafe { (*ee_won_gui::records::menu_item(a)).mMenuId }) as isize,
+        M::ControlId => event_control_id(a)?,
+        _ => return None,
+    })
 }
 
 // ---- the list items (TextListItem's text and colour, ListItem's members: read in place)
@@ -565,6 +598,14 @@ pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -
             unsafe { append_str(a as *mut *mut EeWonGstr, " ") };
             0
         }
+        // `((GUIString*)a)->append(((LobbyClient*)b)->GetName())` (WONLobbyPrv.cpp's until R6 WON round 54)
+        D::TitleAppendName => {
+            let n = crate::modelobj::name_of(b, true, false);
+            let n = if n == 0 { gs::ee_won_gstr_empty() as isize } else { n };
+            // SAFETY: a GUIString TitleNew made; the client's live name
+            unsafe { append(a as *mut *mut EeWonGstr, n) };
+            0
+        }
         D::TitleFree => {
             gstring_free(a);
             0
@@ -744,25 +785,22 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
     Some(r)
 }
 
-/// `offsetof(LobbyRustDialog, mLobbyDlg)` (DialogLogic.cpp registers it; 0 in a driver's world).
-static DLG_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-/// `offsetof(RustLogic, mDialog)`, the shell's dialog slots (`SmartPtr<LobbyRustDialog>[6]`).
+/// `offsetof(RustLogic, mDialog)`, the shell's dialog slots (`SmartPtr<Component>[6]`; DialogLogic.cpp registers it,
+/// 0 in a driver's world).
 static LOGIC_DIALOGS_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// `offsetof(ComboBox, mEdit)`, the combo box's input box (`SmartPtr<InputBox>`).
 static COMBO_EDIT_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Registers `offsetof(LobbyRustDialog, mLobbyDlg)`, `offsetof(RustLogic, mDialog)` and `offsetof(ComboBox, mEdit)`
-/// (the game, at static initialisation).
+/// Registers `offsetof(RustLogic, mDialog)` and `offsetof(ComboBox, mEdit)` (the game, at static initialisation).
 #[no_mangle]
-pub extern "C" fn ee_won_lobbytext_dialog_at(at: usize, logic_dialogs: usize, combo_edit: usize) {
+pub extern "C" fn ee_won_lobbytext_dialog_at(logic_dialogs: usize, combo_edit: usize) {
     use std::sync::atomic::Ordering::Release;
-    LOGIC_DIALOGS_AT.store(logic_dialogs, Release);
     COMBO_EDIT_AT.store(combo_edit, Release);
-    DLG_AT.store(at, Release);
+    LOGIC_DIALOGS_AT.store(logic_dialogs, Release);
 }
 
 /// A combo box's `mEdit.get()` (0 outside the game).
-fn combo_edit(combo: isize) -> isize {
+pub(crate) fn combo_edit(combo: isize) -> isize {
     let at = COMBO_EDIT_AT.load(std::sync::atomic::Ordering::Acquire);
     if at == 0 || combo == 0 {
         return 0;
@@ -795,14 +833,18 @@ fn dialog_input(logic: isize, k: usize, member: isize) -> Option<isize> {
     Some(input_text(input))
 }
 
-/// `((LobbyRustDialog*)d)->LCall(call, a, b, c)` on the game's dialog `d` (`None` outside the game).
-fn dlg_call(d: isize, call: crate::lobbydlg::EeWonLobbyDlgCall, a: isize, b: isize, c: isize) -> Option<isize> {
-    let at = DLG_AT.load(std::sync::atomic::Ordering::Acquire);
-    if at == 0 || d == 0 || !is_game() {
+/// The game's lobby dialog `d`'s Rust object (`None` outside the game, unregistered or not a lobby dialog).
+pub(crate) fn dialog_rust(d: isize) -> Option<isize> {
+    if LOGIC_DIALOGS_AT.load(std::sync::atomic::Ordering::Acquire) == 0 || d == 0 || !is_game() {
         return None;
     }
-    // SAFETY: a live game dialog: its Rust object at the registered offset
-    let dlg = unsafe { *((d as usize + at) as *const *const crate::lobbydlg::EeWonLobbyDlg) };
+    let r = crate::lobbydlg::ee_won_lobbydlg_of(d as *const std::ffi::c_void) as isize;
+    (r != 0).then_some(r)
+}
+
+/// `((LobbyRustDialog*)d)->LCall(call, a, b, c)` on the game's dialog `d` (`None` outside the game).
+fn dlg_call(d: isize, call: crate::lobbydlg::EeWonLobbyDlgCall, a: isize, b: isize, c: isize) -> Option<isize> {
+    let dlg = dialog_rust(d)? as *const crate::lobbydlg::EeWonLobbyDlg;
     // SAFETY: the dialog's live Rust object
     Some(unsafe { crate::lobbydlg::ee_won_lobbydlg_call(dlg, call, a, b, c) })
 }
@@ -821,9 +863,11 @@ pub(crate) fn dlglogic_op(
     use crate::resource::EeWonLobbyRes as Res;
     match op {
         L::StatusSetText => dlg_call(a, C::SetText, b, c, isize::from(d != 0)).map(|_| 0),
+        // `((LobbyRustDialog*)a)->LCall(SetStartTick, WONTickCount())`
+        L::StatusSetStartTick => dlg_call(a, C::SetStartTick, ee_won_net::ops::tick() as isize, 0, 0).map(|_| 0),
         // `GUIString aStatus = GetWONStatusString(b); a->SetStatus(aStatus, false)`
         L::StatusSetStatus => {
-            if DLG_AT.load(std::sync::atomic::Ordering::Acquire) == 0 || a == 0 || !is_game() {
+            if LOGIC_DIALOGS_AT.load(std::sync::atomic::Ordering::Acquire) == 0 || a == 0 || !is_game() {
                 return None;
             }
             let status = status_string(b as i32);

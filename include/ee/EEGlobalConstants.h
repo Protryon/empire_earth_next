@@ -6,7 +6,8 @@
 #define EE_EEGLOBALCONSTANTS_H
 
 // 0x43bf0c: 0.01f, distinct from the pooled __real 0x43a688; read by 30 sites in 14 units (RTSMap::SmoothVertex,
-// EEE3DEarthquake, EEHerd, EECPAttackSubGroup, EEPMLand, ...)
-extern const float kHeightEpsilon;
+// EEE3DEarthquake, EEHerd, EECPAttackSubGroup, EEPMLand, ...). Port: a header constant (its defining unit,
+// EECPEngineHelpers.cpp, went in player/tech round 7)
+const float kHeightEpsilon = 0.01f;
 
 #endif

@@ -3,9 +3,10 @@
 //! follows each change: the `Renumber*` (a swap or a delete) and `Remap*` (an old-to-new map) broadcasts over every
 //! element that refers to the list, the element classes' own `Renumber*`/`Remap*` and `EERemapID` included.
 //!
-//! The lists stay the C++ vectors of the C++ objects (the capture, the saves, the trigger round and the editor's
-//! screens read them); the logic reaches them through [`Lists`], one operation each, and holds no reference to an
-//! element across a call (an element is an opaque pointer, its numbers a record borrowed for one statement).
+//! The lists are Rust's (manager.rs `EeScenarioLists`, behind the manager record's `mLists`; once six C++ vectors)
+//! of the C++ objects; the logic reaches them through [`Lists`], one operation each (entry.rs answers the list's own
+//! operations, the C++ the elements' typed ones), and holds no reference to an element across a call (an element
+//! is an opaque pointer, its numbers a record borrowed for one statement).
 
 use std::ffi::{c_void, CStr};
 use std::os::raw::{c_char, c_long, c_ulong};
@@ -69,15 +70,8 @@ pub const EE_SCENARIO_LIST_OP_ID: u32 = 11;
 pub const EE_SCENARIO_LIST_OP_SET_ID: u32 = 12;
 /// The element's numbers (the condition's, effect's, object's or trigger's fields record; NULL for an area).
 pub const EE_SCENARIO_LIST_OP_FIELDS: u32 = 13;
-/// An effect's `mObjects.size()`.
-pub const EE_SCENARIO_LIST_OP_OBJECT_COUNT: u32 = 14;
-/// An effect's `mObjects.data()`.
-pub const EE_SCENARIO_LIST_OP_OBJECTS: u32 = 15;
-/// A trigger's entry count: `list` 0 its condition entries, 1 its effect entries.
-pub const EE_SCENARIO_LIST_OP_ENTRY_COUNT: u32 = 16;
-/// The index in a trigger's entry: `index` the entry, `list` 0 a condition entry's `mValue`, 1 an effect entry's
-/// `mEffectIndex` (a pointer to the `unsigned long`).
-pub const EE_SCENARIO_LIST_OP_ENTRY: u32 = 17;
+// (14 and 15, an effect's object count and ids, went: the effect is a Rust record, elements.rs)
+// (16 and 17, a trigger's entry count and entry, went: the trigger is a Rust record, elements.rs)
 /// `gResource->GetString(index, the host's text)` (`index` a string id: [`EE_SCENARIO_STRING_IDS`]).
 pub const EE_SCENARIO_LIST_OP_RESOURCE: u32 = 18;
 /// `text` appended to the caller's name list.
@@ -831,21 +825,33 @@ impl Lists for HostLists<'_> {
         unsafe { &mut *(p as *mut EeScenarioObjectFields) }
     }
     fn effect_objects(&mut self, element: Element) -> &mut [c_ulong] {
-        let n = self.call(EE_SCENARIO_LIST_OP_OBJECT_COUNT, EE_SCENARIO_LIST_EFFECTS, 0, element) as usize;
-        if n == 0 {
-            return &mut [];
-        }
-        let p = self.call(EE_SCENARIO_LIST_OP_OBJECTS, EE_SCENARIO_LIST_EFFECTS, 0, element);
-        // SAFETY: the effect's `mObjects` storage, `n` elements, borrowed until the next operation
-        unsafe { std::slice::from_raw_parts_mut(p as *mut c_ulong, n) }
+        use crate::world::unit_arrays::RawArray;
+        // SAFETY: a live effect (a Rust record, elements.rs), borrowed until the next operation
+        unsafe { crate::scenario::elements::of::<crate::scenario::elements::EESMEffect>(element) }
+            .mObjects
+            .as_mut_slice()
     }
     fn entry_count(&mut self, trigger: Element, effects: bool) -> usize {
-        self.call(EE_SCENARIO_LIST_OP_ENTRY_COUNT, effects as u32, 0, trigger) as usize
+        use crate::world::unit_arrays::RawArray;
+        // SAFETY: a live trigger (a Rust record, elements.rs)
+        let t = unsafe { crate::scenario::elements::of::<crate::scenario::elements::EESMTrigger>(trigger) };
+        if effects {
+            t.mEffects.len()
+        } else {
+            t.mConditions.len()
+        }
     }
     fn entry(&mut self, trigger: Element, effects: bool, index: usize) -> &mut c_ulong {
-        let p = self.call(EE_SCENARIO_LIST_OP_ENTRY, effects as u32, index, trigger);
-        // SAFETY: the entry's index member, borrowed until the next operation
-        unsafe { &mut *(p as *mut c_ulong) }
+        use crate::world::unit_arrays::RawArray;
+        // SAFETY: a live trigger and its boxed entry, borrowed until the next operation
+        unsafe {
+            let t = crate::scenario::elements::of::<crate::scenario::elements::EESMTrigger>(trigger);
+            if effects {
+                &mut (*t.mEffects.as_slice()[index]).mEffectIndex
+            } else {
+                &mut (*t.mConditions.as_slice()[index]).mValue
+            }
+        }
     }
     fn resource(&mut self, which: usize) -> Vec<u8> {
         self.call(EE_SCENARIO_LIST_OP_RESOURCE, 0, EE_SCENARIO_STRING_IDS[which], std::ptr::null_mut());

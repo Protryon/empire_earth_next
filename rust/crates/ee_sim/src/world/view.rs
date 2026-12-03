@@ -32,6 +32,7 @@ use crate::world::layout::{layout, EeWorldLayout};
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
+use crate::world::unit_arrays::RawArray;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::unit_fields::{
     bool_byte, EeCxxComputerPlayer, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeUnitsComplexUnitFields,
@@ -205,6 +206,17 @@ fn class_table() -> (usize, usize) {
     unsafe { (pointer(at, 0), pointer(at, w)) }
 }
 
+/// `gUnitClassTable[index] = class` (CreateUnitClasses' registration; the C++ subscript had no check).
+///
+/// # Safety
+/// `index` is inside the table, on the thread that holds the world.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) unsafe fn class_table_set(index: usize, class: u64) {
+    let (begin, _) = class_table();
+    // SAFETY: the caller's contract
+    unsafe { *((begin + index * std::mem::size_of::<usize>()) as *mut usize) = class as usize };
+}
+
 /// The value of type `T` at `object + offset`.
 ///
 /// # Safety
@@ -305,17 +317,17 @@ impl<'t> UnitView<'t> {
     // -- the records
     /// `RTSUnit`'s record (`EeUnitsRtsUnitFields`).
     pub fn rts(&self) -> Record<'t, EeUnitsRtsUnitFields> {
-        Record::at(self.object, self.l().rts_unit_fields)
+        Record::at(self.object, crate::world::heads::RTS_UNIT_FIELDS as u64)
     }
     /// `EEUnit`'s record (`EeUnitsUnitFields`): an `EEUnit`'s only.
     pub fn fields(&self) -> Record<'t, EeUnitsUnitFields> {
         self.need_unit();
-        Record::at(self.object, self.l().unit_fields)
+        Record::at(self.object, crate::world::heads::UNIT_FIELDS as u64)
     }
     /// `EEComplexUnit`'s record (`EeUnitsComplexUnitFields`): an `EEComplexUnit`'s only.
     pub fn complex(&self) -> Record<'t, EeUnitsComplexUnitFields> {
         self.need_complex();
-        Record::at(self.object, self.l().complex_unit_fields)
+        Record::at(self.object, crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
     }
 
     // -- RTSUnit
@@ -536,11 +548,9 @@ impl<'t> UnitView<'t> {
         v as i64
     }
     fn build_queue_range(&self) -> (usize, usize) {
-        self.need_complex();
-        let at = self.l().complex_build_queue;
-        let w = std::mem::size_of::<usize>() as u64;
-        // SAFETY: an EEComplexUnit's vector member (begin and end its first two words)
-        unsafe { (pointer(self.object, at), pointer(self.object, at + w)) }
+        let q = &self.complex_fields().mBuildQueue;
+        let begin = q.mData as usize;
+        (begin, begin + q.mCount * std::mem::size_of::<crate::world::unit_fields::EeUnitsProductionEntry>())
     }
     /// `GetBuildQueueSize()`
     pub fn build_queue_len(&self) -> usize {
@@ -558,27 +568,18 @@ impl<'t> UnitView<'t> {
         let v: c_long = unsafe { member(entry, l.build_entry_technology) };
         Some(v as i64)
     }
-    /// `mCargo`'s begin and end pointers.
-    fn cargo_range(&self) -> (usize, usize) {
-        self.need_complex();
-        let at = self.l().complex_cargo;
-        let w = std::mem::size_of::<usize>() as u64;
-        // SAFETY: an EEComplexUnit's vector member: its first two words are its begin and end (EEWorldLayout.cpp
-        // checks the library's layout)
-        unsafe { (pointer(self.object, at), pointer(self.object, at + w)) }
+    /// The complex unit's record (its containers: units round 18).
+    pub fn complex_fields(&self) -> &'t EeUnitsComplexUnitFields {
+        // SAFETY: a view's record is a live object's while its token lives (the view's contract)
+        unsafe { &*self.complex().ptr() }
     }
     /// `mCargo.size()`
     pub fn cargo_len(&self) -> usize {
-        let (begin, end) = self.cargo_range();
-        (end - begin) / std::mem::size_of::<usize>()
+        self.complex_fields().mCargo.len()
     }
     /// `mCargo[i]`'s handle (0 past the end or for a NULL entry)
     pub fn cargo_handle(&self, i: usize) -> u64 {
-        if i >= self.cargo_len() {
-            return 0;
-        }
-        // SAFETY: an element of the vector
-        unsafe { pointer(self.cargo_range().0, (i * std::mem::size_of::<usize>()) as u64) as u64 }
+        self.complex_fields().mCargo.as_slice().get(i).map_or(0, |&c| c as u64)
     }
     /// `mCargo[i]`
     pub fn cargo(&self, i: usize) -> Option<UnitView<'t>> {
@@ -594,18 +595,16 @@ impl<'t> UnitView<'t> {
         // SAFETY: an EEComplexUnit's pointer member (the layout's offset of one)
         unsafe { pointer(self.object, offset) }
     }
-    /// A `std::vector<T>` member's begin and end (its first two words) at `offset`.
-    fn complex_vector(&self, offset: u64) -> (usize, usize) {
-        let w = std::mem::size_of::<usize>() as u64;
-        (self.complex_pointer(offset), self.complex_pointer(offset + w))
-    }
     /// `mLauncherClass`, `mPatrolGroup`, `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`,
     /// `mHolder`, `mBehavior`, `mLastResource` (0: none)
     pub fn launcher_class_handle(&self) -> u64 {
         self.complex_pointer(self.l().complex_launcher_class) as u64
     }
     pub fn patrol_group_handle(&self) -> u64 {
-        self.complex_pointer(self.l().complex_patrol_group) as u64
+        self.complex_pointer(crate::world::heads::complex_member(std::mem::offset_of!(
+            crate::world::unit_fields::EeUnitsComplexUnitFields,
+            mPatrolGroup
+        ))) as u64
     }
     pub fn home_base_handle(&self) -> u64 {
         self.complex_pointer(self.l().complex_home_base) as u64
@@ -637,27 +636,15 @@ impl<'t> UnitView<'t> {
     }
     /// `mHeldUnits`' handles
     pub fn held_unit_handles(&self) -> Vec<u64> {
-        let (begin, end) = self.complex_vector(self.l().complex_held_units);
-        let w = std::mem::size_of::<usize>();
-        // SAFETY: the vector's elements
-        (begin..end).step_by(w).map(|e| unsafe { pointer(e, 0) as u64 }).collect()
+        self.complex_fields().mHeldUnits.as_slice().iter().map(|&h| h as u64).collect()
     }
     /// `mUnitVariables` (`long`s)
     pub fn unit_variables(&self) -> Vec<i64> {
-        let (begin, end) = self.complex_vector(self.l().complex_unit_variables);
-        let w = std::mem::size_of::<c_long>();
-        // SAFETY: the vector's elements
-        (begin..end).step_by(w).map(|e| unsafe { member::<c_long>(e, 0) as i64 }).collect()
+        self.complex_fields().mUnitVariables.as_slice().iter().map(|&v| v as i64).collect()
     }
     /// `mBoundedPathTiles` (`U2DPoint<long>`s: x, y)
     pub fn bounded_path_tiles(&self) -> Vec<(i64, i64)> {
-        let (begin, end) = self.complex_vector(self.l().complex_bounded_path_tiles);
-        let w = std::mem::size_of::<c_long>();
-        (begin..end)
-            .step_by(2 * w)
-            // SAFETY: the vector's elements, two longs each
-            .map(|e| unsafe { (member::<c_long>(e, 0) as i64, member::<c_long>(e, w as u64) as i64) })
-            .collect()
+        self.complex_fields().mBoundedPathTiles.as_slice().iter().map(|t| (t.mX as i64, t.mY as i64)).collect()
     }
     /// `mContacts.mCount` and the nodes' `mData` handles in list order
     pub fn contacts(&self) -> (u64, Vec<u64>) {
@@ -689,7 +676,10 @@ impl<'t> UnitView<'t> {
     /// `mInitialContactLocation`'s x, y, z
     pub fn contact_location(&self) -> [f32; 3] {
         self.need_complex();
-        let at = self.l().complex_contact_location;
+        let at = crate::world::heads::complex_member(std::mem::offset_of!(
+            crate::world::unit_fields::EeUnitsComplexUnitFields,
+            mInitialContactLocation
+        ));
         // SAFETY: an EEComplexUnit's GE3DPoint member (three floats)
         unsafe { [member(self.object, at), member(self.object, at + 4), member(self.object, at + 8)] }
     }
@@ -1216,6 +1206,13 @@ impl<'t> WorldView<'t> {
             core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64,
         )
     }
+    /// `mLobbyOptions`' plain members (`gGameOptions`, the lobby's: as [`WorldView::game_options`])
+    pub fn lobby_options(&self) -> Record<'t, EeAppOptionsFields> {
+        Record::at(
+            self.object + layout().world_lobby_options as usize,
+            core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64,
+        )
+    }
     /// The ghost units' count and the ghost `i` (an `EEGhostUnit*`, 0 past the end): the list is Rust's
     /// (ee_sim app ghosts.rs); the ghosts' own lock (`mGhostUnitsLock`) is the caller's to hold
     pub fn ghost_units_len(&self) -> usize {
@@ -1247,6 +1244,10 @@ impl<'t> WorldView<'t> {
     }
     pub fn teams_locked(&self) -> bool {
         crate::world_field!(self.fields(), mTeamsLocked)
+    }
+    /// `mClearing`
+    pub fn clearing(&self) -> bool {
+        crate::world_field!(self.fields(), mClearing)
     }
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`, a base of `EEPhysics`; None before the physics exists)
     pub fn physics(&self) -> Option<Record<'t, EeUnitsPhysicsSaved>> {
@@ -1284,6 +1285,36 @@ impl<'t> WorldView<'t> {
     }
 }
 
+/// `gWorld.mGameOptions`' plain members (`lobby`: `gWorld.mLobbyOptions`'), copied: the AI's and the player's
+/// reads (player/tech round 8; were host cases). All zeroes without a registered layout or world (the test fakes').
+pub fn world_options(lobby: bool) -> EeAppOptionsFields {
+    #[cfg(test)]
+    if let Some(o) = TEST_OPTIONS.with(|t| t.get()) {
+        return o;
+    }
+    if crate::world::layout::get().is_none() {
+        return EeAppOptionsFields::default();
+    }
+    // SAFETY: a read of the one live world's members
+    let t = unsafe { WorldRead::begin() };
+    WorldView::global(&t).map_or_else(EeAppOptionsFields::default, |w| {
+        let r = if lobby { w.lobby_options() } else { w.game_options() };
+        // SAFETY: the live world's options record (plain members)
+        unsafe { *r.ptr() }
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_OPTIONS: std::cell::Cell<Option<EeAppOptionsFields>> = const { std::cell::Cell::new(None) };
+}
+
+/// The options [`world_options`] answers on this test thread (`None`: the world's again).
+#[cfg(test)]
+pub fn set_test_options(options: Option<EeAppOptionsFields>) {
+    TEST_OPTIONS.with(|t| t.set(options));
+}
+
 /// The map (`EEMap`; its handle is the `RTSMap*`'s address, which is the `EEMap*`'s).
 #[derive(Clone, Copy)]
 pub struct MapView<'t> {
@@ -1303,13 +1334,13 @@ impl<'t> MapView<'t> {
     pub fn handle(&self) -> u64 {
         self.object as u64
     }
-    /// `RTSMap`'s record (`EeUnitsRtsMapFields`)
+    /// The engine half's record (`EeUnitsRtsMapFields`, the original's RTSMap)
     pub fn rts(&self) -> Record<'t, EeUnitsRtsMapFields> {
-        Record::at(self.object, std::mem::offset_of!(crate::world::heads::RtsMapHead, fields) as u64)
+        Record::at(self.object, std::mem::offset_of!(crate::world::heads::MapHead, rts) as u64)
     }
     /// `EEMap`'s record (`EeUnitsMapFields`)
     pub fn fields(&self) -> Record<'t, EeUnitsMapFields> {
-        Record::at(self.object, layout().map_fields)
+        Record::at(self.object, std::mem::offset_of!(crate::world::heads::MapHead, fields) as u64)
     }
     /// `mSize` (tiles per side)
     pub fn size(&self) -> i64 {

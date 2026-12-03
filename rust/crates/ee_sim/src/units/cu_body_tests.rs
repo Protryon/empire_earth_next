@@ -250,10 +250,8 @@ fn insurance_notices_pass_the_thresholds() {
         // food 90 -> 150 (passes 100: shown 100), wood 0 -> 10 (under 20: shown as is), the rest unchanged
         .sequence(EE_UNITS_CU_REFUND_TOTAL, 60, &[90, 0, 0, 0, 0, 90, 0, 0, 0, 0, 150, 10, 0, 0, 0]);
     pay_insurance(&mut h, 1, 0.5);
-    use crate::units::cu_small::EE_UNITS_CU_S_INSURANCE_RESOURCE_NAME;
-    let resources: Vec<i64> =
-        h.log.iter().filter(|e| e.0 == EE_UNITS_CU_S_INSURANCE_RESOURCE_NAME).map(|e| e.2).collect();
-    assert_eq!(resources, vec![2, 3]);
+    // one notice each for food and wood (units round 22: the text is cu_small.rs insurance_text's)
+    assert_eq!(h.count(crate::units::cu_small::EE_UNITS_CU_S_INSURANCE_CHAT_LINE), 2);
     assert!(h.log.contains(&(EE_UNITS_CU_PLAYER_REFUND_TECHNOLOGY, 40, bits(0.5), 0)));
     assert_eq!(h.count(EE_UNITS_CU_DISBAND_EFFECT), 1);
 }

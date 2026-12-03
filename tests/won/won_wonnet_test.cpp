@@ -99,7 +99,7 @@ static bool KeyValid()
     CDKey theKey(kWonProductName);
     return theKey.LoadFromRegistry() && theKey.mValid;
 }
-#include "ee/EEWonNetHost.inl"
+#include "won_wonnet_host.inl" // (ee/EEWonNetHost.inl until R6 WON lobby and network round 44: the driver's only)
 static int sOpHits[512];   // the host's ops the sequences reached
 // the routing connection's cases the game answers in Rust (wonnet.rs game_routing_op; EEWonNetHost.inl's until R6
 // WON lobby and network round 41), kept here as the driver's host
@@ -186,6 +186,7 @@ public:
     virtual long ProcessEvent(UIForm* inForm, UIEntity* inEntity) { return (long)ee_won_front_call(this->mCall, inForm, (intptr_t)inEntity); }
     EeWonFrontCall mCall;
 };
+static UIEvent* EEWonFrontEventNew(EeWonFrontCall inCall) { return new EEUIEWonNetEvent(inCall); }
 #include "ee/EEWonFrontHost.inl"
 static int sFrontHits[256];   // the host's ops the sequences reached
 static intptr_t FrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t c) { sFrontHits[(int)inOp & 255]++; return WonFrontHost(inOp, a, b, c); }
@@ -229,7 +230,13 @@ EEUICWonNetGamesBox::EEUICWonNetGamesBox(unsigned long inId, GEFont* inFont, con
 {
     ee_won_front_call(EeWonFrontCall::GamesConstruct, this, (intptr_t)inFont);
 }
-EEUICWonNetGamesBox::~EEUICWonNetGamesBox() { ee_won_front_call(EeWonFrontCall::GamesDestruct, this, 0); }
+// (the game deletes the box through UIControl*, so its labels are freed only by the Rust destruct call; this stand-in
+// class still runs its members' destructors after it: the labels are made empty again first, LLE/UI round 11)
+EEUICWonNetGamesBox::~EEUICWonNetGamesBox()
+{
+    ee_won_front_call(EeWonFrontCall::GamesDestruct, this, 0);
+    for (intptr_t i = 0; i < 3; i++) new (&FrontGamesLabel(this, i)) UWideString();
+}
 long EEUICWonNetGamesBox::CopyData() { return (long)ee_won_front_call(EeWonFrontCall::GamesCopyData, this, 0); }
 long EEUICWonNetGamesBox::DrawPolygons() { return UIListBox<EEUICWNGBLine>::DrawPolygons(); }
 long EEUICWonNetGamesBox::DrawTextA() { return (long)ee_won_front_call(EeWonFrontCall::GamesDrawText, this, 0); }
@@ -398,7 +405,10 @@ template <class G, class Rm, class S, class M> struct SideWorld {
         if (m) Log("manager poll running " + N(static_cast<M*>(m)->mPoll->mRunning));
         for (UIControl* c : mOwned) delete c;
         mOwned.clear();
-        delete static_cast<M*>(m);
+        if (m && *reinterpret_cast<uintptr_t*>(m) == 4)   // the Rust-made manager (its kind word, kUIFormManagerWonGames)
+            ee_won_front_games_manager_free(m);
+        else
+            delete static_cast<M*>(m);
         for (auto& f : sForms) delete f.second;
         sForms.clear();
         delete sButtonText;

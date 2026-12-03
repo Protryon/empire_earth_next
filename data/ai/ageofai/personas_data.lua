@@ -21,6 +21,7 @@ return {
             traits = {aggression = 20, loyalty = 70, pride = 50, greed = 40, forgiveness = 60, caution = 90},
             leanings = {air = 40, navy = 50, anti_air = 80, pressure = 35, defences = 85, spread = 30},
             character = "A careful master builder who trusts stone walls more than people; calm, practical, slow to anger, proud of every tower.",
+            title = function(e, c, q) return ((e < 6) and "Master Builder" or ((e < 9) and "Grand Architect" or "Chief Engineer")) end,
             civ = "Walled Cities",
             color = {230, 120, 40},
             lines = {
@@ -61,6 +62,105 @@ return {
                     "You have torn down what held that ground. I will build it again - stronger.",
                     "Enjoy the rubble. I know the price of every stone in it.",
                 },
+                peace_refuse = {
+                    "Not until I am sure you mean it.",
+                    "No. I do not trust you yet.",
+                },
+                offer_accepted = {
+                    "Good. Together we stand firm.",
+                    "A solid alliance.",
+                },
+                offer_withdrawn = {
+                    "Not interested? Then I will just build higher.",
+                    "No answer? A pity. The stone I set aside for us goes into my own walls.",
+                },
+                betray = {
+                    "I am sorry. You have become a burden.",
+                },
+                capitulate_accepted = {
+                    "Paid. Now let me rebuild in peace.",
+                },
+                capitulate_refused = {
+                    "Then I build until the last stone falls.",
+                },
+                block_refuse = {
+                    "I would gladly, but not while stands at your side.",
+                    "Your alliance includes. I cannot build on that.",
+                },
+                block_refuse_own = {
+                    "My ally has not forgiven you. I will not build on sand.",
+                    "Stands with me and will not have you.",
+                },
+                vassal_grumble = {
+                    "Peace? As you command. My walls stay high all the same.",
+                },
+                ask_lord = {
+                    "I build. Treaties are made by now.",
+                    "Talk. I only lay the stones.",
+                },
+                tribute_thanks = {
+                    "Thank you. That pays for a new tower.",
+                    "Very welcome. Building material is always short.",
+                },
+                tribute_small = {
+                    "That is enough for one brick.",
+                    "Half a stone. Still - every wall starts somewhere.",
+                },
+                under_attack = {
+                    "Everyone behind the walls!",
+                    "Man the towers! We are under attack!",
+                },
+                building_lost = {
+                    "It will be rebuilt. Better than before.",
+                    "One more reason for thicker walls.",
+                },
+                epoch_up = {
+                    "New materials, new possibilities.",
+                    "A new age. Something can be built with that.",
+                },
+                enemy_ahead = {
+                    "Is further along. We build more thoroughly instead.",
+                },
+                winning = {
+                    "Our walls hold. Their armies do not.",
+                },
+                losing = {
+                    "We must strengthen the defences.",
+                    "The walls are crumbling...",
+                },
+                desperate = {
+                    "Hold the last wall!",
+                    "To the last stone!",
+                },
+                enemy_defeated = {
+                    "Has fallen. I hope the land will be built on well.",
+                },
+                ally_defeated = {
+                    "We have lost. A hard blow.",
+                },
+                defeated = {
+                    "Everything I built...",
+                    "The walls have fallen.",
+                },
+                surrender = {
+                    "Nothing left to build with. I give up.",
+                    "You win. Build something good here.",
+                },
+                landing = {
+                    "We have crossed the water. The first stones are already being laid on your shore.",
+                    "Your shore. Not for long - I have brought masons.",
+                },
+                territory_held = {
+                    "The walls held. They always do.",
+                    "Did you think I build for show?",
+                },
+                help_none = {
+                    "I cannot leave my walls unmanned.",
+                },
+                title = {
+                    "If you please. The plans have grown, and so has the title.",
+                    "They call me now. I still check every stone myself.",
+                },
             },
         },
         eroberer = {
@@ -68,6 +168,7 @@ return {
             traits = {aggression = 85, loyalty = 35, pride = 80, greed = 30, forgiveness = 15, caution = 25},
             leanings = {air = 35, navy = 30, anti_air = 30, pressure = 80, defences = 25, spread = 80},
             character = "A steppe conqueror, a warlord of horsemen: blunt, boastful, contemptuous of weakness, respects only strength.",
+            title = function(e, c, q) return ((c >= 5) and "Great Khan" or "Khan") end,
             civ = "Golden Horde",
             color = {160, 40, 40},
             lines = {
@@ -108,6 +209,112 @@ return {
                     "Keep that patch of dirt warm for me. I am coming back for it.",
                     "You took my land. I will take your head.",
                 },
+                peace_refuse = {
+                    "Peace? Not until your cities burn.",
+                    "All I hear is the whimpering of the beaten.",
+                    "No. The steppe does not forget so quickly.",
+                },
+                offer_accepted = {
+                    "An alliance of the strong. So be it.",
+                },
+                offer_withdrawn = {
+                    "You hesitate? Then I ride alone - and past you.",
+                    "No alliance, then. Remember this day.",
+                },
+                betray = {
+                    "Our alliance ends here. I take what I need.",
+                    "The steppe has no friends. Only riders and prey.",
+                },
+                capitulate_accepted = {
+                    "The Khan keeps his word. Take your - and do not get used to it.",
+                },
+                capitulate_refused = {
+                    "So be it. Then we ride to the end!",
+                },
+                block_refuse = {
+                    "Peace with you means peace. Never.",
+                    "You keep bad company. First.",
+                },
+                block_refuse_own = {
+                    "Rides with me and wants your head.",
+                    "Ask first. The answer is no.",
+                },
+                vassal_grumble = {
+                    "Peace... The Khan obeys. The Khan does not forget.",
+                },
+                ask_lord = {
+                    "The Khan rides for now. Speak to them.",
+                    "Not my word to give. Go.",
+                },
+                tribute_thanks = {
+                    "A gift for the Khan? You learn fast.",
+                    "I like that. Perhaps I will spare your city.",
+                },
+                tribute_small = {
+                    "You call that tribute? My horses eat more.",
+                    "So little? Even a beggar on the steppe gives the Khan more.",
+                },
+                under_attack = {
+                    "They dare attack my camp? Every man to arms!",
+                    "Enemies at the camp! None of them go home alive!",
+                },
+                building_lost = {
+                    "Stones can be stacked again. Heads cannot - remember that.",
+                    "That will be paid for dearly.",
+                },
+                epoch_up = {
+                    "New weapons for old targets.",
+                    "A new age. The world grows smaller for my enemies.",
+                },
+                enemy_ahead = {
+                    "Is ahead of us? We catch up - and then we ride them down.",
+                },
+                winning = {
+                    "Do you see waver? One more push!",
+                    "Your end is near.",
+                },
+                losing = {
+                    "A wolf is most dangerous when wounded.",
+                    "Laugh while you can. I am not finished.",
+                },
+                desperate = {
+                    "If I fall, I take you with me!",
+                    "To the last ride, men!",
+                },
+                enemy_defeated = {
+                    "Is no more. So ends everyone who stands against me.",
+                    "One fewer.",
+                },
+                ally_defeated = {
+                    "Has fallen. Someone will bleed for this.",
+                },
+                defeated = {
+                    "The steppe... will... remember...",
+                    "You have won. This time.",
+                },
+                surrender = {
+                    "Enough. Keep this land, - for now.",
+                    "The Khan withdraws. But the steppe never forgets.",
+                },
+                landing = {
+                    "The sea did not stop us. Nothing will.",
+                    "My riders have wet hooves now. Soon they will have red ones.",
+                },
+                territory_held = {
+                    "You came. You ran. As it should be.",
+                    "Is that all your army? My riders are not even tired.",
+                },
+                help_land = {
+                    "My riders are coming!",
+                    "Hold on, the horde is on its way!",
+                },
+                help_none = {
+                    "I can spare no one. Fight for yourself.",
+                },
+                title = {
+                    "Five lands bow to the horde. Kneel before!",
+                    "The steppe was too small. I am now - and the world is next.",
+                },
             },
         },
         fuchs = {
@@ -115,6 +322,7 @@ return {
             traits = {aggression = 60, loyalty = 15, pride = 40, greed = 60, forgiveness = 50, caution = 45},
             leanings = {air = 70, navy = 50, anti_air = 60, pressure = 45, defences = 55, spread = 45},
             character = "A scheming princess, charming and polite on the surface, cold and calculating beneath; keeps a little book of every slight and every favour; enjoys hints and veiled threats.",
+            title = function(e, c, q) return ((q >= 5) and "Empress" or ((e >= 6) and "Queen" or "Princess")) end,
             civ = "Silver Court",
             color = {200, 80, 160},
             lines = {
@@ -154,6 +362,109 @@ return {
                     "My land? How bold. I shall write that down.",
                     "Enjoy it while you can. I always collect what is owed.",
                 },
+                peace_refuse = {
+                    "Why should I? What is in it for me?",
+                    "Later perhaps. It does not suit me now.",
+                    "Convince me. With gold, perhaps?",
+                },
+                offer_accepted = {
+                    "How nice, we understand each other.",
+                },
+                offer_withdrawn = {
+                    "You hesitated too long. Such a pity.",
+                    "Never mind. I will remember this. I have a little book for such things.",
+                },
+                betray = {
+                    "I am so sorry. No, not really.",
+                    "You were useful. Now you are not.",
+                    "Did you really think I was your friend?",
+                },
+                capitulate_accepted = {
+                    "A small price for such good company.",
+                },
+                capitulate_refused = {
+                    "Pity. I would have made such a charming ally.",
+                },
+                block_refuse = {
+                    "An alliance with in it? I am not that foolish.",
+                    "At your table? Then I dine elsewhere.",
+                },
+                block_refuse_own = {
+                    "And upset? My ally would never forgive me.",
+                    "Would be most displeased. Another time.",
+                },
+                vassal_grumble = {
+                    "Peace? If you insist. I shall keep an eye on them.",
+                },
+                ask_lord = {
+                    "Oh, I would love to. But holds my leash now.",
+                    "Ask. I am merely the humble servant.",
+                },
+                tribute_thanks = {
+                    "For me? How thoughtful.",
+                    "You know how to treat a lady.",
+                },
+                tribute_small = {
+                    "Is that all?",
+                    "How... modest. I shall find a small drawer for it.",
+                },
+                under_attack = {
+                    "How rude, to turn up unannounced!",
+                    "Guards! Throw these people out!",
+                },
+                building_lost = {
+                    "Annoying.",
+                    "That was my favourite building.",
+                },
+                epoch_up = {
+                    "New toys.",
+                    "A new age - how exciting.",
+                },
+                enemy_ahead = {
+                    "Is in a hurry? Those who run fast stumble easily.",
+                },
+                winning = {
+                    "You should start begging for mercy.",
+                    "Everything is going to plan.",
+                },
+                losing = {
+                    "Hm. That was not the plan.",
+                    "Perhaps we should talk?",
+                },
+                desperate = {
+                    "I am not giving up - I am merely changing tactics!",
+                    "This is not over yet!",
+                },
+                enemy_defeated = {
+                    "Poor.",
+                    "And just like that, is history.",
+                },
+                ally_defeated = {
+                    "Is gone. Oh well, one finds new friends.",
+                },
+                defeated = {
+                    "That... was not... the plan.",
+                    "Very well. A game is a game.",
+                },
+                surrender = {
+                    "I know when a game is lost. Well played.",
+                    "Time for a graceful exit.",
+                },
+                landing = {
+                    "Did you think the water would keep me away? How quaint.",
+                    "I do so love the seaside. Especially yours.",
+                },
+                territory_held = {
+                    "Leaving so soon? You only just arrived.",
+                    "Was that an attack? I hardly noticed.",
+                },
+                help_none = {
+                    "Help? Me? Whatever gave you that idea?",
+                },
+                title = {
+                    "The court has finally come of age - and so have I.",
+                    "You may call me now. I always knew the title would suit me.",
+                },
             },
         },
         haendler = {
@@ -161,6 +472,7 @@ return {
             traits = {aggression = 25, loyalty = 60, pride = 30, greed = 90, forgiveness = 70, caution = 60},
             leanings = {air = 50, navy = 80, anti_air = 55, pressure = 30, defences = 45, spread = 75},
             character = "A merchant prince who sees everything as a deal: friendly, chatty, always counting, talks of profit, prices and interest.",
+            title = function(e, c, q) return ((e < 6) and "Merchant" or ((e < 9) and "Guildmaster" or "Tycoon")) end,
             civ = "Merchant Republic",
             color = {200, 200, 60},
             lines = {
@@ -201,6 +513,113 @@ return {
                     "That was prime property! Do you have any idea what it cost me?",
                     "Mark my words: I will take it back, and charge you rent for the time you held it.",
                 },
+                peace_refuse = {
+                    "Peace has its price. And you have not paid it yet.",
+                    "You come to me empty-handed? No, thank you.",
+                    "An offer with nothing in return? Not with me.",
+                },
+                offer_accepted = {
+                    "An excellent deal!",
+                    "Partners! To good returns.",
+                },
+                offer_withdrawn = {
+                    "A pity. The offer has expired.",
+                    "You are letting a good deal slip away.",
+                },
+                betray = {
+                    "Nothing personal. Just business.",
+                    "Our partnership no longer pays. I am cancelling it.",
+                },
+                capitulate_accepted = {
+                    "A pleasure doing business., as agreed.",
+                },
+                capitulate_refused = {
+                    "No deal? A pity. For both of us.",
+                },
+                block_refuse = {
+                    "No deal while sits in your alliance.",
+                    "Would spoil every bargain. Not with them.",
+                },
+                block_refuse_own = {
+                    "My partner would end our business. Too expensive.",
+                    "Would not like this deal. And pays well.",
+                },
+                vassal_grumble = {
+                    "Peace with costs me dearly. But a contract is a contract.",
+                },
+                ask_lord = {
+                    "My contracts are signed by now. Kindly take it up with them.",
+                    "Not my department any more. Talk.",
+                },
+                tribute_thanks = {
+                    "Oh, how generous! Now we can talk.",
+                    "I knew you had taste.",
+                    "Most pleasing. Most pleasing indeed.",
+                },
+                tribute_small = {
+                    "A tip? Well, it's something.",
+                    "Small change. Still - every coin counts.",
+                },
+                under_attack = {
+                    "Guards! They are plundering my warehouses!",
+                    "Double pay to whoever drives off these bandits!",
+                },
+                building_lost = {
+                    "That was a trading post! Do you know what that cost?",
+                    "Losses, nothing but losses...",
+                },
+                epoch_up = {
+                    "New markets, new opportunities.",
+                    "Progress is good for business.",
+                },
+                enemy_ahead = {
+                    "Is ahead of us? I shall have to correct my books.",
+                },
+                winning = {
+                    "The balance sheet looks good. Very good indeed.",
+                    "You should consider a settlement.",
+                },
+                losing = {
+                    "I do not like these numbers.",
+                    "Perhaps now would be a good moment to negotiate?",
+                },
+                desperate = {
+                    "I will pay any price! Any!",
+                    "Save the treasury!",
+                },
+                enemy_defeated = {
+                    "Is bankrupt. How unfortunate.",
+                },
+                ally_defeated = {
+                    "We have lost a partner. Will be missed.",
+                },
+                defeated = {
+                    "All... lost... and no buyer in sight.",
+                    "I declare bankruptcy.",
+                },
+                surrender = {
+                    "This venture no longer pays. I withdraw.",
+                    "I close my books. Congratulations.",
+                },
+                landing = {
+                    "Delivery to your shore, - and you will be paying the freight.",
+                    "We have opened a branch office on your coast.",
+                },
+                territory_held = {
+                    "My investment holds. Yours, I think, does not.",
+                    "Thank you for the visit. Do leave your weapons at the door next time.",
+                },
+                help_land = {
+                    "My mercenaries are on their way. The bill comes later.",
+                    "Help is coming - at a friendly price.",
+                },
+                help_none = {
+                    "Sorry, all my mercenaries are fully booked.",
+                },
+                title = {
+                    "At your service - the new title costs nothing, my prices stay the same.",
+                    "Business is good: you speak to now. Shall we talk terms?",
+                },
             },
         },
         hitzkopf = {
@@ -208,6 +627,7 @@ return {
             traits = {aggression = 90, loyalty = 60, pride = 60, greed = 30, forgiveness = 80, caution = 15},
             leanings = {air = 50, navy = 40, anti_air = 20, pressure = 85, defences = 20, spread = 60},
             character = "A loud, hot-headed tribal chieftain who loves a brawl: shouts, laughs, insults, forgets a grudge as fast as he picks one.",
+            title = function(e, c, q) return ((e < 5) and "Chieftain" or ((e < 9) and "King" or "General")) end,
             civ = "Clan Legions",
             color = {60, 180, 60},
             lines = {
@@ -249,6 +669,112 @@ return {
                     "HEY! That was MINE!",
                     "You took my land? Right. Lads, we're going back there!",
                 },
+                peace_refuse = {
+                    "Peace? I've only just warmed up!",
+                    "NO! Keep fighting!",
+                    "Haha, peace! Good joke!",
+                },
+                offer_accepted = {
+                    "Haha! This is going to be fun!",
+                },
+                offer_withdrawn = {
+                    "Bore! Fine, then not!",
+                    "Not a word? Fine! Then somebody else gets the fun!",
+                },
+                betray = {
+                    "Sorry, I was bored!",
+                    "I'm itching for trouble. And you're the closest!",
+                },
+                capitulate_accepted = {
+                    "Here! Now we smash the others together!",
+                },
+                capitulate_refused = {
+                    "No? NO?! Then come on, all of you!",
+                },
+                block_refuse = {
+                    "With? Are you mad?",
+                    "Get rid, then we talk.",
+                },
+                block_refuse_own = {
+                    "Would smash my skull! No!",
+                    "You and? You two would be at each other's throats!",
+                },
+                vassal_grumble = {
+                    "Peace?! Grr... fine. But I don't like it!",
+                },
+                ask_lord = {
+                    "Don't ask me! Is the boss now!",
+                    "Ask. I'm not allowed to decide anything any more!",
+                },
+                tribute_thanks = {
+                    "Ha! Thanks! I'll buy new clubs with that!",
+                    "Presents! I love presents!",
+                },
+                tribute_small = {
+                    "Is that all? Cheapskate!",
+                    "That's not a present, that's a crumb! I'm no sparrow!",
+                },
+                under_attack = {
+                    "HA! They come to US! How handy!",
+                    "Visitors at last! Get the clubs!",
+                },
+                building_lost = {
+                    "My house! Someone's getting a beating for that!",
+                    "So what? We'll build a new one!",
+                },
+                epoch_up = {
+                    "Bigger weapons! HA!",
+                    "Now it gets fun!",
+                },
+                enemy_ahead = {
+                    "Has new toys? I'll take them!",
+                },
+                winning = {
+                    "Hahaha! Run, run!",
+                    "Is that all?",
+                },
+                losing = {
+                    "That was just the warm-up!",
+                    "I haven't even started properly!",
+                },
+                desperate = {
+                    "Now I'm really angry!",
+                    "EVERYONE! EVERYONE! NOW!",
+                },
+                enemy_defeated = {
+                    "Is flattened! Who's next?",
+                    "Bye! Hahaha!",
+                },
+                ally_defeated = {
+                    "NO! I'll smash everything for this!",
+                },
+                defeated = {
+                    "That... was... great fun...",
+                    "Rematch! I want a rematch!",
+                },
+                surrender = {
+                    "Fine! FINE! I give up! Next time!",
+                    "Bah! Nobody left to smash with. I'm out!",
+                },
+                landing = {
+                    "Everybody off the boats! Their right there - GET THEM!",
+                    "Wet boots! But we're HERE!",
+                },
+                territory_held = {
+                    "And STAY out!",
+                    "Is that all? I was just warming up!",
+                },
+                help_land = {
+                    "I'm coming! Nobody starts without me!",
+                    "Haha! Be right there!",
+                },
+                help_none = {
+                    "I'm busy myself! Hit them yourself!",
+                },
+                title = {
+                    "Call me now! HA! Same fists, bigger hat!",
+                    "Say it loud - and bow, or I knock you over!",
+                },
             },
         },
         ingenieur = {
@@ -256,49 +782,149 @@ return {
             traits = {aggression = 30, loyalty = 70, pride = 60, greed = 35, forgiveness = 55, caution = 85},
             leanings = {air = 40, navy = 50, pressure = 35, defences = 85, spread = 30},
             character = "A siege engineer who trusts stone and machines over men; methodical, patient, proud of every tower and wall.",
+            title = function(e, c, q) return ((e < 6) and "Engineer" or ((e < 9) and "Master Engineer" or "Chief Artificer")) end,
             civ = "Siege Masters",
             color = {130, 130, 130},
             lines = {
                 greeting = {
-                    "Good walls make good neighbours.",
-                    "I build. Leave me in peace and you have nothing to fear.",
-                    "I am Vitruvius. Show me your plans, and I will show you your mistakes.",
+                    "Vitruvius. Siege engineer. I build walls and I break them - the first is harder.",
+                    "Greetings. Mind the mortar - it is still wet.",
+                    "You have my attention. Speak quickly; the foundation is setting.",
                 },
                 war = {
-                    "You want war? Then run into my walls.",
-                    "I did not build towers for nothing.",
-                    "As you wish. My walls are looking forward to you.",
+                    "War? Good. My towers have been idle too long.",
+                    "You attack me? Bring a ladder. Bring two.",
+                    "A declaration of war? Then I shall build higher.",
                 },
                 peace = {
-                    "Quiet at last. I have building to do.",
-                    "Peace. Good. The stones are waiting.",
-                    "Peace. I will have the plans redrawn.",
+                    "Peace. Good - now I can finish the ramparts in quiet.",
+                    "Agreed. The war was a poor use of good stone.",
+                    "Peace, then. I will keep the plans for the walls I did not need.",
                 },
                 alliance = {
-                    "Is becoming a danger to us all. Shall we build a bulwark together?",
-                    "Together? Two walls hold better than one.",
+                    "Two walls guard a valley better than one. Shall we build together?",
+                    "An alliance? I will draw the plans - you bring the stone.",
                 },
                 betrayal = {
-                    "I trusted you. That was a design flaw.",
-                    "An alliance is like a foundation. You destroyed it.",
-                    "A crack I did not see. I will inspect more carefully next time.",
+                    "You broke faith. The crack is in the foundation now - I will not build over it.",
+                    "An oath is a load-bearing wall. You brought it down on yourself.",
                 },
                 capitulation = {
-                    "Stop. Everything you burn has to be rebuilt. If you leave the rest standing.",
-                    "I would rather pay than rebuild. And my walls stay as they are.",
+                    "Stop. I will not pull down what I built.",
                 },
                 push = {
-                    "We must go out.",
-                    "Our troops are marching.",
-                    "The plans are drawn. We move.",
+                    "The engines are moving. Check your footings.",
+                    "We march. I have surveyed your walls already.",
                 },
                 capture = {
-                    "This ground was yours. Now I build on it.",
-                    "Your buildings are rubble. Mine will stand longer.",
+                    "This ground was yours. Now the foundations are mine.",
                 },
                 loss = {
-                    "You have torn down what held that ground. I will build it again - stronger.",
-                    "Enjoy the rubble. I know the price of every stone in it.",
+                    "You have taken a foothold. I will survey a new line.",
+                },
+                peace_refuse = {
+                    "Not while your camp sits within sight of my gate.",
+                    "Peace? When the last of your siege towers is still standing? No.",
+                },
+                offer_accepted = {
+                    "Agreed. The foundation is laid.",
+                    "A sound alliance. Let us build something worth defending.",
+                },
+                offer_withdrawn = {
+                    "You set the mortar aside. It will have hardened by morning.",
+                    "No answer? Then the gate is closed.",
+                },
+                betray = {
+                    "You want war? Then you will have to climb it.",
+                    "I have brought my engines. The walls will not save you.",
+                },
+                capitulate_accepted = {
+                    "Peace. Good. The masons can rest.",
+                },
+                capitulate_refused = {
+                    "Then I will pull it down myself.",
+                },
+                block_refuse = {
+                    "I do not build on their ground. Find another engineer.",
+                },
+                block_refuse_own = {
+                    "My contract with holds me. Take it up with them.",
+                },
+                vassal_grumble = {
+                    "A beam that creaks does not hold. Be quiet.",
+                },
+                ask_lord = {
+                    "I serve no lord. I serve the wall, and the wall serves whoever stands behind it.",
+                },
+                tribute_thanks = {
+                    "Good stone. It will go into the next tower.",
+                    "Received. The masons thank you.",
+                },
+                tribute_small = {
+                    "A single block. It is a start.",
+                    "A pebble. The wall will need more.",
+                },
+                under_attack = {
+                    "To the parapet! Every hand to the stone!",
+                    "Man the towers! They are at the gate!",
+                    "No masons left? Then take up a spear and hold the breach!",
+                },
+                building_lost = {
+                    "A cracked wall. Nothing I cannot repair.",
+                    "Rubble. I have built from worse.",
+                },
+                epoch_up = {
+                    "New material, new methods.",
+                    "Steel and concrete - walls that will outlast us both.",
+                    "I can build what my grandfather only drew.",
+                },
+                enemy_ahead = {
+                    "Builds faster. We must build better.",
+                    "Is ahead? Then our walls need another course.",
+                },
+                winning = {
+                    "The walls held. As designed.",
+                    "They broke on my stone. I will send the masons a bonus.",
+                },
+                losing = {
+                    "The wall is failing. Fall back to the inner ring.",
+                    "A crack I missed. I will find it after the battle.",
+                },
+                desperate = {
+                    "Everyone behind the wall! Hold the breach!",
+                    "The last wall. It must hold.",
+                },
+                enemy_defeated = {
+                    "Is undone. I will rebuild what the war broke.",
+                    "The field is clear. Now let us build.",
+                },
+                ally_defeated = {
+                    "We lost. The line has a gap in it now.",
+                },
+                defeated = {
+                    "The last stone has fallen. The ground is yours.",
+                    "It was a good wall. It deserved better soldiers.",
+                },
+                surrender = {
+                    "I yield the city. The plans go with me.",
+                    "Take the walls. I will draw new ones.",
+                },
+                landing = {
+                    "The first stones are on your shore. The harbour will follow.",
+                },
+                territory_held = {
+                    "The line holds. Every wall along it is mine.",
+                },
+                help_land = {
+                    "The masons are coming. They bring their own stone.",
+                    "Two walls hold better than one.",
+                },
+                help_none = {
+                    "My masons are on the walls. They cannot leave them.",
+                    "I have no stone to spare. Hold with what you have.",
+                },
+                title = {
+                    "Vitruvius. Master Builder.",
                 },
             },
         },
@@ -307,48 +933,164 @@ return {
             traits = {aggression = 20, loyalty = 65, pride = 35, greed = 95, forgiveness = 60, caution = 55},
             leanings = {air = 35, navy = 50, pressure = 30, defences = 40, spread = 40},
             character = "A rival merchant prince: oily, smiling, always counting, never forgets a debt.",
+            title = function(e, c, q) return ((e < 6) and "Merchant" or ((e < 9) and "Trade Prince" or "Magnate")) end,
             civ = "Trade League",
             color = {200, 200, 60},
             lines = {
                 greeting = {
-                    "Greetings. Shall we trade?",
-                    "Good day. What is your price?",
-                    "Cosimo. Merchant. Everything has a price - even you.",
+                    "Cosimo, at your service. Everything has a price, - shall we name yours?",
+                    "Ah. I was just calculating what you are worth to me.",
+                    "A new customer, or a competitor? Either way, welcome.",
                 },
                 war = {
-                    "War? That is bad for business.",
-                    "You attack me? I hope you can afford the losses.",
-                    "A declaration of war? How... unprofitable of you.",
+                    "War? Against me? You have just made the worst purchase of your life.",
+                    "A declaration of war? I will invoice you for every soldier you lose.",
+                    "You attack me? I hope your treasury can absorb the losses.",
                 },
                 peace = {
-                    "Peace. Now we can trade again.",
-                    "Peace! Sensible again at last. Let us trade.",
-                    "Agreed. War is far too expensive anyway.",
+                    "Peace, then. I will have the contract drawn up - in triplicate.",
+                    "Sensible. War is a bad investment for both of us.",
+                    "Agreed. The ink is barely dry on the peace, do not make me regret it.",
                 },
                 alliance = {
-                    "Is ruining us both. A partnership would be... most lucrative.",
-                    "A business proposal: we share the costs - and their treasures.",
+                    "A merger: your army, my money, and their markets split between us.",
+                    "Two houses trade better than one. Shall we sign?",
+                    "I propose a partnership, - the paperwork is already drawn up.",
                 },
                 betrayal = {
-                    "You broke our deal. I will remember the cost.",
-                    "We had a deal! I should have put it in writing.",
-                    "Betrayal? That will cost you more than you think.",
+                    "You broke our contract. My lawyers will have words - my soldiers will have the rest.",
+                    "I trusted you with a discount. You repaid me with a knife.",
                 },
                 capitulation = {
-                    "Business is business. For peace.",
+                    "Enough. I will sign whatever you put in front of me.",
                 },
                 push = {
-                    "My mercenaries are paid - time they earned it.",
-                    "An investment in their downfall.",
-                    "Send the bill. In soldiers.",
+                    "My mercenaries have your address. They are on their way.",
+                    "The bill for this campaign goes to you.",
+                    "I have hired every blade in the province. You are outbid.",
                 },
                 capture = {
-                    "Under new management. The old owners are no longer with us.",
-                    "A fine acquisition. I shall add it to the ledger.",
+                    "A new market. I shall have a shop built on it.",
+                    "This land is now part of the firm. Sign here.",
                 },
                 loss = {
-                    "That was prime property! Do you have any idea what it cost me?",
-                    "Mark my words: I will take it back, and charge you rent for the time you held it.",
+                    "You have taken a market from me. I will buy it back - with interest.",
+                },
+                peace_refuse = {
+                    "Peace? Not until the debt is settled.",
+                    "You want peace? Then pay what you owe.",
+                    "A treaty without a settlement? My ledger does not work that way.",
+                },
+                offer_accepted = {
+                    "Signed. A pleasure.",
+                    "The ink is dry and the profit is ours.",
+                    "Excellent. I shall have the wine brought out - the cheap one, for celebration.",
+                },
+                offer_withdrawn = {
+                    "You hesitated. The offer is on the fire with the rest of my failed deals.",
+                    "Too slow. My caravans have moved on.",
+                    "A closed door is a lost sale. Remember that.",
+                },
+                betray = {
+                    "I have bought your enemies. The bill is yours.",
+                    "Consider this a hostile takeover, - in the old sense of the word.",
+                    "My accountants found a loophole in our peace. I am using it.",
+                },
+                capitulate_accepted = {
+                    "Peace. Sensible. Let us trade again.",
+                },
+                capitulate_refused = {
+                    "No? Then you will get nothing but a bonfire of my ledgers.",
+                },
+                block_refuse = {
+                    "I will not sign while holds a share of your house.",
+                    "Your partner is a known cheat. Find another merchant.",
+                },
+                block_refuse_own = {
+                    "My house is bound. I do not break contracts - I honour them.",
+                    "Take it up. My signature is already given.",
+                },
+                vassal_grumble = {
+                    "A junior partner who complains is a junior partner who costs me money. Hush.",
+                },
+                ask_lord = {
+                    "I kneel to no one. I merely buy shares in their success.",
+                },
+                tribute_thanks = {
+                    "The payment has cleared. A pleasure, as always.",
+                    "Thank you for the. It will buy a very fine caravan.",
+                    "Received and counted. You remain my favourite client.",
+                },
+                tribute_small = {
+                    "A few coins? I have spent more on ink.",
+                    "A token payment. Generous of you - in the way a beggar is generous.",
+                    "Keep the change. It will not buy you a war.",
+                },
+                under_attack = {
+                    "The warehouses! Every guard to the warehouses!",
+                    "Hire the porters, hire the cooks - anyone who can hold a spear!",
+                    "Double wages to whoever holds the gate!",
+                },
+                building_lost = {
+                    "A trading post. Do you know what that cost to build?",
+                    "That was my best warehouse. I will rebuild it - and send you the bill.",
+                    "The timber alone was worth a fortune.",
+                },
+                epoch_up = {
+                    "New goods, new customers.",
+                    "The caravans grow faster than the roads.",
+                    "Factories, railways - I can sell to a thousand towns at once.",
+                },
+                enemy_ahead = {
+                    "My spies say has gold. Peace is cheap at that price.",
+                    "Is ahead? I shall have to adjust my prices.",
+                },
+                winning = {
+                    "The profits are rolling in. Yours are not.",
+                    "My shares are up. Yours are down.",
+                },
+                losing = {
+                    "My shares are falling. I do not enjoy this market.",
+                    "The numbers are bad. Very bad.",
+                },
+                desperate = {
+                    "Take the gold - take everything - only hold the gate!",
+                    "I will pay any price. Any.",
+                    "The vaults are empty and the guards are gone. Hold!",
+                },
+                enemy_defeated = {
+                    "A hostile takeover, well played. The firm is yours.",
+                    "The firm is yours. I shall open a new one.",
+                },
+                ally_defeated = {
+                    "Is gone. A partner lost - and a market with them.",
+                },
+                defeated = {
+                    "I sell the firm. Everything must go.",
+                    "A bankrupt. Take the ledger - it is all I have left.",
+                },
+                surrender = {
+                    "I surrender the ledgers. The debts are yours.",
+                    "The firm is yours. I withdraw from the market.",
+                },
+                landing = {
+                    "My ships have docked on your coast. The goods are already selling.",
+                    "A new branch, - and you will pay the shipping.",
+                },
+                territory_held = {
+                    "My shares in this land are holding. Yours are not.",
+                    "The market is mine. Your stock is falling.",
+                },
+                help_land = {
+                    "A loan, on generous terms - for now.",
+                    "My caravans are coming. The invoice follows.",
+                },
+                help_none = {
+                    "I have no mercenaries to spare. My prices are steep.",
+                    "My guards are all hired out. Buy your own.",
+                },
+                title = {
+                    "Cosimo. Merchant Prince.",
                 },
             },
         },
@@ -357,49 +1099,149 @@ return {
             traits = {aggression = 80, loyalty = 30, pride = 55, greed = 45, forgiveness = 75, caution = 30},
             leanings = {air = 40, navy = 60, pressure = 70, defences = 35, spread = 80},
             character = "A nomad queen of horse archers: restless, fierce, generous to friends, forgets old enemies quickly.",
+            title = function(e, c, q) return ((e < 5) and "Khanum" or ((e < 9) and "Queen" or "Empress")) end,
             civ = "Wind Tribes",
             color = {120, 220, 60},
             lines = {
                 greeting = {
-                    "Greetings.",
-                    "The wind is with us today.",
-                    "I am Tomyris. My people follow the wind - and today it points at you.",
+                    "I am Tomyris. The steppe is my house, the horse my door.",
+                    "Greetings. You stand on open ground. My riders have already counted you.",
+                    "Say what you came to say. The herds are moving.",
                 },
                 war = {
-                    "You challenge me? Brave - and foolish.",
-                    "Then we ride.",
-                    "The plain is mine. You are welcome to try to take it.",
+                    "War? Good. My riders have grown fat and lazy on the plains.",
+                    "You declare war? Then pray your walls are tall and your horses fast.",
+                    "So it is war. Then we ride.",
                 },
                 peace = {
-                    "Peace. I keep my word - for now.",
-                    "Peace. The wind is turning anyway.",
-                    "Then we rest. The plain is still wide.",
+                    "Peace. Good. The herds can cross your land again.",
+                    "Agreed. I am tired of burying riders.",
+                    "Peace, then. But my riders will watch the horizon.",
                 },
                 alliance = {
-                    "Is growing too strong for one tribe. Ride with me against them.",
-                    "A common enemy makes good companions. What do you say?",
+                    "Ride with me. Two hordes can take more than one.",
+                    "An alliance? I will bring the horses - you bring the ground.",
                 },
                 betrayal = {
-                    "You broke your oath. I remember - but I will not brood on it.",
-                    "A knife from a riding companion. The plain has no room for that.",
-                    "You have made this a matter of honour.",
+                    "You broke your oath to me. My riders remember every promise you made and broke.",
+                    "An oath on the steppe is a rope. You frayed it.",
                 },
                 capitulation = {
-                    "Enough., and I ride for you instead.",
-                    "The plain is yours. If you leave my people in peace.",
+                    "Enough. The riding is done.",
                 },
                 push = {
-                    "Riders, gather! We ride!",
-                    "The wind is at our backs. Ride!",
-                    "Today learns how fast the plain can move.",
+                    "My riders are riding. Listen for the hooves.",
+                    "We come across the grass. Your walls will not stop a horse.",
                 },
                 capture = {
-                    "Your pastures are mine now. My horses thank you.",
-                    "Where your town stood, my riders camp tonight.",
+                    "This grass is good. My herd will winter here.",
                 },
                 loss = {
-                    "Keep that patch of grass warm for me. I am coming back for it.",
-                    "You took my land. I will take your horses.",
+                    "You have taken a pasture. There are others.",
+                },
+                peace_refuse = {
+                    "Peace while your horses graze my pastures? No.",
+                    "Not until your riders have gone back across the river.",
+                },
+                offer_accepted = {
+                    "Agreed. Our riders will ride together.",
+                    "A good bond. The wind will carry it.",
+                },
+                offer_withdrawn = {
+                    "You hesitated. The horde does not wait for the cautious.",
+                    "No answer? Then my riders ride on without you.",
+                },
+                betray = {
+                    "The horde rides for you. Do not look for a tent.",
+                    "You thought the steppe was far away. Look again.",
+                },
+                capitulate_accepted = {
+                    "Peace. Good. The herd can rest.",
+                },
+                capitulate_refused = {
+                    "Then we ride.",
+                },
+                block_refuse = {
+                    "I do not treat with the friends. Their horses drink from my wells.",
+                },
+                block_refuse_own = {
+                    "My riders are bound. Ask them.",
+                },
+                vassal_grumble = {
+                    "A rider who complains about the saddle should walk. Walk.",
+                },
+                ask_lord = {
+                    "I bow to no one. The steppe has no throne.",
+                },
+                tribute_thanks = {
+                    "The horses will eat well this winter.",
+                    "Received. It buys grain for the herd.",
+                },
+                tribute_small = {
+                    "A handful of grain. The herd will need more.",
+                    "A thin gift. The steppe is a hard host.",
+                },
+                under_attack = {
+                    "To horse! The camp is attacked!",
+                    "Break camp! Ride to the river!",
+                    "Bring the bows - every rider to the ridge!",
+                },
+                building_lost = {
+                    "They burned the tents. We will raise new ones.",
+                    "A tent is nothing. The herd is everything.",
+                },
+                epoch_up = {
+                    "The world grows smaller - the horse will outrun it.",
+                    "Iron for the riders, more grass for the herd.",
+                    "Even the steppe must change, it seems.",
+                },
+                enemy_ahead = {
+                    "Grows fat. The wolves should visit.",
+                    "Is ahead? A rider does not envy the plow.",
+                },
+                winning = {
+                    "The steppe is ours. It always was.",
+                    "Your army is footsore. Mine is not.",
+                },
+                losing = {
+                    "The herd is scattered. Gather them and ride.",
+                    "A bad day on the grass. We will ride again.",
+                },
+                desperate = {
+                    "The last riders form the line. Hold!",
+                    "Break the camp - ride for the passes!",
+                },
+                enemy_defeated = {
+                    "Is gone. The grass will grow over their walls.",
+                    "The steppe has taken another city.",
+                },
+                ally_defeated = {
+                    "Has fallen. The horde is smaller now.",
+                },
+                defeated = {
+                    "The steppe is wide enough for you. We will ride elsewhere.",
+                    "You have won the ground. You will never win the grass.",
+                },
+                surrender = {
+                    "I yield the camp. The horses stay mine.",
+                    "Take the tents. I will ride.",
+                },
+                landing = {
+                    "We have crossed the river. The horses are already grazing on your side.",
+                },
+                territory_held = {
+                    "The pasture is mine. My riders water there.",
+                },
+                help_land = {
+                    "My riders are coming. Hold the line.",
+                    "Two hordes ride faster than one.",
+                },
+                help_none = {
+                    "I cannot spare a rider. The herd is on the move.",
+                    "Ride your own horses.",
+                },
+                title = {
+                    "Tomyris. Nomad Queen.",
                 },
             },
         },
@@ -408,49 +1250,149 @@ return {
             traits = {aggression = 25, loyalty = 80, pride = 45, greed = 20, forgiveness = 90, caution = 60},
             leanings = {air = 40, navy = 40, pressure = 40, defences = 60, spread = 45},
             character = "A prophet who sees war as a last resort; gentle, forgiving, speaks in omens, keeps faith with allies.",
+            title = function(e, c, q) return ((e < 6) and "Brother" or ((e < 9) and "Prophet" or "High Priest")) end,
             civ = "Holy Order",
             color = {180, 180, 190},
             lines = {
                 greeting = {
-                    "Greetings.",
-                    "May your path be straight.",
-                    "I am Malachi. I carry a message, not a sword - though I have learned to carry both.",
+                    "I am Malachi. I speak what is given to me. Listen.",
+                    "Greetings. The visions named you before you arrived.",
+                    "You have my attention. Speak - the hour is short.",
                 },
                 war = {
-                    "You have chosen the sword. I will not.",
-                    "Blood again. How weary I am of it.",
-                    "Then we shall see what your war costs you, - and what it costs me.",
+                    "So it comes to war. I saw this. I hoped I was wrong.",
+                    "You declare war? Then the judgment is yours, not mine.",
+                    "Then let the fire decide.",
                 },
                 peace = {
-                    "Peace. Let us not waste another life.",
-                    "Peace. The light is better than the fire.",
-                    "I accept. May this peace outlast our anger.",
+                    "Peace. Good. It was foretold, and I am glad of it.",
+                    "Agreed. The fire burns low tonight.",
+                    "Peace, then. Let the ashes cool.",
                 },
                 alliance = {
-                    "Threatens us all. Shall we stand together?",
-                    "I offer you my hand. Will you take it?",
+                    "A covenant? Two lights burn brighter than one.",
+                    "Stand with me. It is written that we should.",
                 },
                 betrayal = {
-                    "You broke your word. I forgive you - but I remember.",
-                    "A betrayal? I had hoped you were better than this.",
-                    "I will pray for you. And I will watch you.",
+                    "You broke an oath. The heavens heard it, and they do not forget.",
+                    "You swore on what you hold sacred. That was a lie, and lies have weight.",
                 },
                 capitulation = {
-                    "Enough blood. For peace, and my people live.",
-                    "I would rather pay than bury. And let this end.",
+                    "Enough. The fire has spoken.",
                 },
                 push = {
-                    "We march. May it be swift, and may it be just.",
-                    "The time for words is over. Forward.",
-                    "We go to with heavy hearts.",
+                    "The faithful march. Repent while there is time.",
+                    "We come. The hour is at hand.",
                 },
                 capture = {
-                    "This ground is ours now. No one will be harmed in it.",
-                    "We have taken the field. Yield the rest, and spare your people.",
+                    "This land is sanctified now. You may not stay.",
                 },
                 loss = {
-                    "You have taken our land. We will not let it rest so.",
-                    "That ground is yours for now. Only for now.",
+                    "You have taken holy ground. That will be answered.",
+                },
+                peace_refuse = {
+                    "Not while you carry a blade to the altar.",
+                    "Peace? The vision has not reached that hour yet.",
+                },
+                offer_accepted = {
+                    "Agreed. Let the covenant be sealed.",
+                    "A holy bond. Do not let it become a chain.",
+                },
+                offer_withdrawn = {
+                    "You turned from the path. The light moves on.",
+                    "No answer? Then the hour has passed.",
+                },
+                betray = {
+                    "The judgment has come. I am only its instrument.",
+                    "You wanted a war. The fire has given you one.",
+                },
+                capitulate_accepted = {
+                    "Peace. Good. The altar is cold but standing.",
+                },
+                capitulate_refused = {
+                    "Then let the fire judge between us.",
+                },
+                block_refuse = {
+                    "I cannot treat. Their hands are stained.",
+                },
+                block_refuse_own = {
+                    "My vow binds me. I will not break it.",
+                },
+                vassal_grumble = {
+                    "A doubter in the congregation weakens the whole. Be still.",
+                },
+                ask_lord = {
+                    "I kneel only to the fire. But I will hear your counsel.",
+                },
+                tribute_thanks = {
+                    "A gift for the temple. The fire is pleased.",
+                    "Received. Alms are never wasted.",
+                },
+                tribute_small = {
+                    "A coin for the poor box. It is a beginning.",
+                    "A small offering. The temple needs more.",
+                },
+                under_attack = {
+                    "To the walls! The hour has come!",
+                    "Defend the temple! Every hand!",
+                    "Stand firm - the fire is with us!",
+                },
+                building_lost = {
+                    "The temple is cracked. It can be rebuilt.",
+                    "Ashes. From ashes we raise it again.",
+                },
+                epoch_up = {
+                    "The fire shows me more each age.",
+                    "New tools, old sins.",
+                    "Even the sacred must change its vessel.",
+                },
+                enemy_ahead = {
+                    "Grows powerful. The fire has a word for that.",
+                    "Is ahead? Pride goes before the fall.",
+                },
+                winning = {
+                    "The light prevails. It always does - in the end.",
+                    "The fire is with us. Hold the faith.",
+                },
+                losing = {
+                    "The fire burns low. We must endure.",
+                    "A dark hour. But dark hours pass.",
+                },
+                desperate = {
+                    "The last candle! Hold it high!",
+                    "Into the fire, - all of us!",
+                },
+                enemy_defeated = {
+                    "Has fallen. May the fire be merciful.",
+                    "The judgment is complete.",
+                },
+                ally_defeated = {
+                    "Has gone to the fire. We mourn.",
+                },
+                defeated = {
+                    "The fire is cold. But it is not out.",
+                    "You have won this hour. The next belongs to the fire.",
+                },
+                surrender = {
+                    "I lay down the staff. The temple is yours.",
+                    "Take the city. The faith walks on.",
+                },
+                landing = {
+                    "The faithful have crossed the water. Your shore is a new congregation.",
+                },
+                territory_held = {
+                    "The ground is blessed. It will hold.",
+                },
+                help_land = {
+                    "The faithful are coming. Hold the line.",
+                    "Two prayers are stronger than one.",
+                },
+                help_none = {
+                    "I cannot leave the temple. Endure.",
+                    "The faithful are scattered. Pray alone.",
+                },
+                title = {
+                    "Malachi. Prophet of the Fire.",
                 },
             },
         },
@@ -459,48 +1401,149 @@ return {
             traits = {aggression = 95, loyalty = 20, pride = 90, greed = 50, forgiveness = 10, caution = 35},
             leanings = {air = 60, navy = 50, pressure = 80, defences = 30, spread = 60},
             character = "A vengeful warlord who remembers every slight; cruel, proud, never forgives, never forgets.",
+            title = function(e, c, q) return ((e < 6) and "Warlord" or ((e < 9) and "High Warlord" or "Blood King")) end,
             civ = "Blood Oath",
             color = {160, 40, 40},
             lines = {
                 greeting = {
-                    "Greetings.",
-                    "I am Ragnar. Remember that.",
-                    "Greet me with steel or with silence. Both suit me.",
+                    "Ragnar. You have heard the name. Now you see the man.",
+                    "Greetings. I hope your shield arm is strong.",
+                    "Speak. The wolves are restless.",
                 },
                 war = {
-                    "You dare? I will burn your lands to ash.",
-                    "War. Finally.",
-                    "You have chosen the wrong enemy. I will make an example of you.",
+                    "War! At last. The gods will drink well tonight.",
+                    "You attack me? I was just coming for you.",
+                    "A declaration of war? You have saved me the trouble.",
                 },
                 peace = {
-                    "Peace. Do not make me regret it.",
-                    "Peace. For now.",
-                    "I accept. But the account stays open.",
+                    "Peace, then. But the axe stays sharp.",
+                    "Agreed. I am tired of feeding the ravens - for now.",
+                    "Peace. The gods are patient. I am not.",
                 },
                 alliance = {
-                    "Has grown fat. Help me bleed them, and I will remember the favour.",
-                    "Ride with me. Or be ridden down after.",
+                    "An alliance? Two axes cut deeper than one.",
+                    "Fight beside me. We will split the plunder and the glory.",
                 },
                 betrayal = {
-                    "You broke your oath. I will not forget. Ever.",
-                    "A traitor's blood is the sweetest.",
-                    "You have made this personal. That was a mistake.",
+                    "You broke your oath. I will carve the debt from your ribs.",
+                    "A traitor in the hall. The door was never locked. That was my mistake.",
                 },
                 capitulation = {
-                    "Enough. And I serve. For now.",
+                    "Enough. Even a wolf lies down when it is gorged.",
                 },
                 push = {
-                    "Riders! We ride!",
-                    "Today their land burns.",
-                    "Sharpen your blades. We are going.",
+                    "The ravens are flying. They know where you live.",
+                    "We come. Your gates will not hold.",
                 },
                 capture = {
-                    "Your pastures are mine now. My ravens thank you.",
-                    "Where your town stood, my riders camp tonight.",
+                    "This land is mine now. The wolves have marked it.",
                 },
                 loss = {
-                    "Keep that patch of dirt warm for me. I am coming back for it.",
-                    "You took my land. I will take your head.",
+                    "You took a hall from me. I will take two of yours.",
+                },
+                peace_refuse = {
+                    "Peace while your ships still float? No.",
+                    "Not until I have taken something of yours in return.",
+                },
+                offer_accepted = {
+                    "Agreed. Seal it with mead.",
+                    "A good bond. Do not test it.",
+                },
+                offer_withdrawn = {
+                    "You hesitated. The ravens noticed.",
+                    "No answer? Then I ride with someone less cowardly.",
+                },
+                betray = {
+                    "You wanted war. I have brought it to your door.",
+                    "The gods demanded a sacrifice. They chose you.",
+                },
+                capitulate_accepted = {
+                    "Peace. The mead is better than the blood.",
+                },
+                capitulate_refused = {
+                    "Then we feast on iron.",
+                },
+                block_refuse = {
+                    "I do not make peace with their dogs.",
+                },
+                block_refuse_own = {
+                    "My oath to is old. Older than your offer.",
+                },
+                vassal_grumble = {
+                    "A grumbling dog is still a dog. Sit.",
+                },
+                ask_lord = {
+                    "I kneel to no king. Only to the gods - and they are not here.",
+                },
+                tribute_thanks = {
+                    "Gold. It will buy a new axe.",
+                    "Received. Your name goes in the mead hall.",
+                },
+                tribute_small = {
+                    "A ring? It will fit a finger, not an arm.",
+                    "A small tribute. The wolves are not impressed.",
+                },
+                under_attack = {
+                    "To the axes! They are at the gate!",
+                    "Shield wall! Hold the hall!",
+                    "Every man to the door! They will not take the mead!",
+                },
+                building_lost = {
+                    "They burned the hall. I will build a bigger one on their ashes.",
+                    "The mead is spilled. The debt is greater.",
+                },
+                epoch_up = {
+                    "Sharper iron, same hunger.",
+                    "The gods give us new ways to kill.",
+                    "The ravens grow fat on the times.",
+                },
+                enemy_ahead = {
+                    "Grows rich. A wolf knows what to do with a fat herd.",
+                    "Is ahead? Good. It is lonely at the top.",
+                },
+                winning = {
+                    "The ravens are feasting. They know who won.",
+                    "Your shield wall is broken. Mine is not.",
+                },
+                losing = {
+                    "The shield wall bends. Hold, or die well.",
+                    "A bad day. The gods will send another.",
+                },
+                desperate = {
+                    "The last shield! Hold it or fall on it!",
+                    "To the gate, all of you - this is the last stand!",
+                },
+                enemy_defeated = {
+                    "Is gone. The ravens have their fill.",
+                    "The saga is written. It ends with your name.",
+                },
+                ally_defeated = {
+                    "Has fallen. I will remember who let it happen.",
+                },
+                defeated = {
+                    "You win this saga. Another one is being written.",
+                    "The ravens are patient. So am I.",
+                },
+                surrender = {
+                    "I lay down the axe. I keep the saga.",
+                    "Take the hall. I will take the sea.",
+                },
+                landing = {
+                    "Our longships are on your beach. The ravens led the way.",
+                },
+                territory_held = {
+                    "The ground is mine. My shield wall stands on it.",
+                },
+                help_land = {
+                    "The wolves are coming. Hold the line.",
+                    "Two shield walls hold better than one.",
+                },
+                help_none = {
+                    "I have no wolves to spare. Hold alone.",
+                    "My axes are busy. Your saga is yours.",
+                },
+                title = {
+                    "Ragnar. Blood-Wolf.",
                 },
             },
         },
@@ -509,6 +1552,7 @@ return {
             traits = {aggression = 55, loyalty = 95, pride = 75, greed = 20, forgiveness = 40, caution = 50},
             leanings = {air = 40, navy = 40, anti_air = 50, pressure = 60, defences = 70, spread = 50},
             character = "An honourable knight bound by his word: formal, solemn, courteous even to enemies, never breaks an oath.",
+            title = function(e, c, q) return ((e < 6) and "Sir" or ((e < 9) and "Grand Master" or "Field Marshal")) end,
             civ = "Sworn Order",
             color = {120, 160, 220},
             lines = {
@@ -550,6 +1594,110 @@ return {
                     "You have taken our land. We will not let it rest so.",
                     "That ground is yours for now. Only for now.",
                 },
+                peace_refuse = {
+                    "The insult is not yet avenged.",
+                    "Your word means nothing to me any more.",
+                    "First the battle, then the peace.",
+                },
+                offer_accepted = {
+                    "My sword is your sword.",
+                },
+                offer_withdrawn = {
+                    "You are silent? Then I fight alone.",
+                    "Your silence is answer enough.",
+                },
+                betray = {
+                    "Forgive me. These times demand hardness.",
+                },
+                capitulate_accepted = {
+                    "As sworn. My word is my bond.",
+                },
+                capitulate_refused = {
+                    "You refuse my oath? Then I fall with honour.",
+                },
+                block_refuse = {
+                    "My honour forbids me to stand beside.",
+                    "As long as is your ally, my sword stays drawn.",
+                },
+                block_refuse_own = {
+                    "I am sworn, and has not forgiven you.",
+                    "My oath binds me. Make your peace there first.",
+                },
+                vassal_grumble = {
+                    "I gave you my word. I lower my sword before - with a heavy heart.",
+                },
+                ask_lord = {
+                    "I am sworn. Bring your offer before my liege.",
+                    "My word belongs. Speak with them.",
+                },
+                tribute_thanks = {
+                    "A generous gift. I shall not forget it.",
+                    "My thanks.",
+                },
+                tribute_small = {
+                    "A small gesture. Noted.",
+                },
+                under_attack = {
+                    "To arms! The enemy is at the gates!",
+                    "Defend the walls!",
+                },
+                building_lost = {
+                    "A heavy loss. But we still stand.",
+                },
+                epoch_up = {
+                    "A new age dawns.",
+                    "New armour, old virtues.",
+                },
+                enemy_ahead = {
+                    "Is further along than we are. Courage makes up for much.",
+                },
+                winning = {
+                    "Victory is near. Stand firm!",
+                    "Surrender with honour.",
+                },
+                losing = {
+                    "We do not yield!",
+                    "There is honour even in defeat.",
+                },
+                desperate = {
+                    "To the last man!",
+                    "For the crown - to the end!",
+                },
+                enemy_defeated = {
+                    "Has fallen. A brave opponent.",
+                    "Rest in peace.",
+                },
+                ally_defeated = {
+                    "Has fallen. I will avenge you, friend.",
+                    "My ally is no more. The sacrifice was not in vain.",
+                },
+                defeated = {
+                    "I... yield. Treat my people well.",
+                    "It was... a good fight.",
+                },
+                surrender = {
+                    "I yield. You fought with honour.",
+                    "My sword is lowered. I surrender.",
+                },
+                landing = {
+                    "We have landed on your shore. Prepare to meet us in open field.",
+                    "Across the sea we came, to answer for what you have done.",
+                },
+                territory_held = {
+                    "Our line held. Withdraw with honour - we will not pursue the beaten.",
+                    "You found our borders well guarded. As they always will be.",
+                },
+                help_land = {
+                    "My knights are on their way. Hold on!",
+                    "I am coming, friend!",
+                },
+                help_none = {
+                    "It shames me, but I can send no one.",
+                },
+                title = {
+                    "The order has raised me: I am. My oath stands as it stood.",
+                    "A heavier charge - and every word I gave still holds.",
+                },
             },
         },
         seefahrer = {
@@ -557,49 +1705,149 @@ return {
             traits = {aggression = 70, loyalty = 50, pride = 60, greed = 40, forgiveness = 50, caution = 40},
             leanings = {air = 40, navy = 80, pressure = 60, defences = 45, spread = 55},
             character = "A sea captain turned admiral: dry humour, proud of her fleet, keeps her word but fights hard for the coast.",
+            title = function(e, c, q) return ((e < 6) and "Captain" or ((e < 9) and "Admiral" or "Fleet Lord")) end,
             civ = "Free Harbours",
             color = {120, 160, 220},
             lines = {
                 greeting = {
-                    "Fair winds.",
-                    "The tide is with us today.",
-                    "I am Artemisia. My fleet is small - for now.",
+                    "Artemisia. Captain of the fleet. The sea is my road and my weapon.",
+                    "Greetings. You are standing on my coast.",
+                    "Speak. The wind is turning.",
                 },
                 war = {
-                    "So be it. My fleet is ready.",
-                    "You want war? Then we will have it - on my water.",
-                    "A war at sea. I hope you can swim.",
+                    "War? Then I will teach you what the sea can do.",
+                    "You declare war? I hope you have a good harbour.",
+                    "So be it. The tide is already turning.",
                 },
                 peace = {
-                    "Peace. I keep my word on land and sea.",
-                    "Peace. The tide is turning anyway.",
-                    "Then we drop anchor. For now.",
+                    "Peace. Good. The sea is calmer already.",
+                    "Agreed. Let us trade across the water instead.",
+                    "Peace, then. I will pull the fleet into harbour.",
                 },
                 alliance = {
-                    "Is becoming a danger to every harbour. Shall we sail together?",
-                    "A common enemy makes good shipmates. What do you say?",
+                    "An alliance? Two fleets can close a strait.",
+                    "Sail with me. The sea is wide enough for both of us.",
                 },
                 betrayal = {
-                    "You broke your oath. I will hunt you to the last harbour.",
-                    "A knife from a shipmate. There is no harbour for that.",
-                    "You have made this personal.",
+                    "You broke faith. The sea remembers every oath - it keeps them in salt.",
+                    "I gave you passage, and you burned my harbour. The wind will bring me back.",
                 },
                 capitulation = {
-                    "The sea is yours. If you leave my fleet intact.",
-                    "I would rather pay than sink. And we call it peace.",
+                    "Enough. The fleet has done what it can.",
                 },
                 push = {
-                    "Fleet, weigh anchor! We sail!",
-                    "The wind is at our backs. Sail!",
-                    "Today learns what the sea can do.",
+                    "The fleet is sailing. Watch your horizon.",
+                    "We come by water. Your walls will not stop a landing.",
                 },
                 capture = {
-                    "This coast is ours now. The harbour is open for business.",
-                    "Where your town stood, my fleet anchors tonight.",
+                    "This coast is mine now. The fleet will winter here.",
                 },
                 loss = {
-                    "Keep that harbour warm for me. I am coming back for it.",
-                    "You took my coast. I will take your fleet.",
+                    "You have taken a harbour. I know a better one.",
+                },
+                peace_refuse = {
+                    "Peace while your ships still raid my coast? No.",
+                    "Not until my harbour is rebuilt.",
+                },
+                offer_accepted = {
+                    "Agreed. The fleets will sail together.",
+                    "A good bond. Let us raise the sails.",
+                },
+                offer_withdrawn = {
+                    "You let the tide turn. The harbour is closed.",
+                    "No answer? Then I sail without you.",
+                },
+                betray = {
+                    "My fleet is at your harbour mouth. Surrender or swim.",
+                    "You thought the sea was far. It is at your door.",
+                },
+                capitulate_accepted = {
+                    "Peace. Good. The harbours can open again.",
+                },
+                capitulate_refused = {
+                    "Then we sail into the storm together.",
+                },
+                block_refuse = {
+                    "I will not sail. Their flag is a stain on the water.",
+                },
+                block_refuse_own = {
+                    "My fleet is pledged. Ask them.",
+                },
+                vassal_grumble = {
+                    "A sailor who complains about the rope should learn to swim. Swim.",
+                },
+                ask_lord = {
+                    "I answer to the sea. No one owns the horizon.",
+                },
+                tribute_thanks = {
+                    "The fleet will be provisioned.",
+                    "Received. It buys rope and tar.",
+                },
+                tribute_small = {
+                    "A barrel of water. The fleet needs more.",
+                    "A small gift. The sea does not accept small gifts for long.",
+                },
+                under_attack = {
+                    "To the ships! They come from the sea!",
+                    "Man the harbour! Cut the moorings!",
+                    "Every hand to the docks - they must not land!",
+                },
+                building_lost = {
+                    "The docks are burning. We will rebuild them - further out.",
+                    "A harbour lost. The sea gives and takes.",
+                },
+                epoch_up = {
+                    "New sails, new horizons.",
+                    "Iron ships - finally, a fleet that fears no wind.",
+                    "The sea grows smaller and my reach grows longer.",
+                },
+                enemy_ahead = {
+                    "Grows rich on land. A raid would balance the ledgers.",
+                    "Is ahead? Let them build. The sea is patient.",
+                },
+                winning = {
+                    "The sea is mine. It always was.",
+                    "Your fleet is at the bottom. Mine is at anchor.",
+                },
+                losing = {
+                    "The fleet is scattered. Fall back to the harbour.",
+                    "A squall. We will ride it out.",
+                },
+                desperate = {
+                    "The last ship! Hold the harbour!",
+                    "Burn the docks - they must not take the fleet!",
+                },
+                enemy_defeated = {
+                    "Is gone. The sea has claimed another captain.",
+                    "Their harbour is empty. The sea keeps its own.",
+                },
+                ally_defeated = {
+                    "Has gone under. The fleet is smaller now.",
+                },
+                defeated = {
+                    "You have won the coast. The sea is still mine.",
+                    "A good fight on the water. I will sail again.",
+                },
+                surrender = {
+                    "I yield the harbour. The ships stay mine.",
+                    "Take the port. I will take the open sea.",
+                },
+                landing = {
+                    "We have landed. The beach is ours.",
+                },
+                territory_held = {
+                    "The coast is mine. My ships water here.",
+                },
+                help_land = {
+                    "The fleet is coming. Hold the beach.",
+                    "Two fleets can hold a strait.",
+                },
+                help_none = {
+                    "I cannot leave the harbour. Hold the coast alone.",
+                    "The wind is against me. No help today.",
+                },
+                title = {
+                    "Artemisia. Sea Captain.",
                 },
             },
         },

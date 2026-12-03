@@ -681,6 +681,21 @@ pub(crate) mod game {
             if let Some(v) = crate::units::ghost_view::ghost_view(op, ghost, a, b, c) {
                 return v;
             }
+            // units round 20 (fork C): the ghost's class's IsLandBuilding (uck_dispatch.rs)
+            if op == EE_UNITS_GHOST_IS_LAND_BUILDING {
+                // SAFETY: a live ghost (its record at its address) and its class
+                return unsafe {
+                    let class =
+                        (*(ghost as usize as *const crate::units::obj_fields::EeUnitsGhostFields)).mUnitClass as u64;
+                    crate::units::cu_fwd_view::class_test(
+                        crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                        class,
+                    )
+                };
+            }
+            if let Some(v) = crate::units::host_fwd::ghost(op, ghost, a, b, c) {
+                return v;
+            }
             // SAFETY: the ghosts are the world's, under its ghost lock or the caller's own
             unsafe { ee_units_ghost_host(op, ghost as usize as *mut c_void, a, b, c) }
         }

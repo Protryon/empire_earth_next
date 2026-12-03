@@ -19,6 +19,15 @@ extern "C" {
 /// A new, empty list (shuffling on).
 EeWonServerList *ee_won_ctx_new();
 
+/// `new ServerContext`: a new, empty list's RefCount (no reference taken yet).
+void *ee_won_ctx_make();
+
+/// The list of a `ServerContext` [`ee_won_ctx_make`] made (null for null).
+///
+/// # Safety
+/// `r` is null or a live context [`ee_won_ctx_make`] made.
+EeWonServerList *ee_won_ctx_of(void *r);
+
 /// # Safety
 /// `c` came from [`ee_won_ctx_new`] (or is NULL) and is not used after.
 void ee_won_ctx_free(EeWonServerList *c);

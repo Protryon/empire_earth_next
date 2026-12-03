@@ -472,9 +472,14 @@ static std::vector<std::string> SplitCsv(const std::string& inLine)
     bool theQuoted = false;
     for (size_t i = 0; i < inLine.size(); i++) {
         char c = inLine[i];
-        if (c == '"')
-            theQuoted = !theQuoted;
-        else if (c == ',' && !theQuoted) {
+        if (c == '"') {
+            // a doubled quote inside a quoted field is one quote (dbobjects' x04 Persian Infantry "Immortal")
+            if (theQuoted && i + 1 < inLine.size() && inLine[i + 1] == '"') {
+                theField += '"';
+                i++;
+            } else
+                theQuoted = !theQuoted;
+        } else if (c == ',' && !theQuoted) {
             theFields.push_back(theField);
             theField.clear();
         } else if (c != '\r')
@@ -516,44 +521,51 @@ static bool ReadCsvNames(const std::string& inPath, const char* inColumn, std::v
     return true;
 }
 
-// dbobjects.yaml's rows: name, enabled, tile size (the game's unit classes, in row order)
+// dbobjects.csv's rows: name, enabled, tile size (the game's unit classes, in row order; an empty cell is 0)
 static bool ReadUnits(const std::string& inPath, std::vector<EERMNamedEntry>& outTable)
 {
     std::ifstream theFile(inPath);
     if (!theFile)
         return false;
     std::string theLine;
-    long theRow = -1;
-    std::string theName;
-    long theEnabled = 0, theTileSize = 1;
-    auto theFlush = [&]() {
-        if (theRow >= 0 && theEnabled && !theName.empty()) {
-            EERMNamedEntry theEntry;
-            theEntry.mName = Join(theName).c_str();
-            theEntry.mUnitClass = theRow;
-            theEntry.mSize = theTileSize <= 1 ? 1 : theTileSize;
-            outTable.push_back(theEntry);
-        }
-    };
+    const char* theNames[4] = {"row", "mName", "mIsEnabled", "mTileSize"};
+    int theColumns[4] = {-1, -1, -1, -1};
     while (std::getline(theFile, theLine)) {
-        size_t thePos;
-        if ((thePos = theLine.find("- row: ")) != std::string::npos) {
-            theFlush();
-            theRow = atol(theLine.c_str() + thePos + 7);
-            theName.clear();
-            theEnabled = 0;
-            theTileSize = 1;
-        } else if ((thePos = theLine.find("mName: ")) != std::string::npos && theName.empty()) {
-            size_t theOpen = theLine.find('"', thePos);
-            size_t theClose = theLine.rfind('"');
-            if (theOpen != std::string::npos && theClose > theOpen)
-                theName = theLine.substr(theOpen + 1, theClose - theOpen - 1);
-        } else if ((thePos = theLine.find("mIsEnabled: ")) != std::string::npos)
-            theEnabled = atol(theLine.c_str() + thePos + 12);
-        else if ((thePos = theLine.find("mTileSize: ")) != std::string::npos)
-            theTileSize = atol(theLine.c_str() + thePos + 11);
+        if (theLine.empty() || theLine[0] == '#')
+            continue;
+        std::vector<std::string> theFields = SplitCsv(theLine);
+        if (theColumns[0] < 0) {
+            for (size_t i = 0; i < theFields.size(); i++)
+                for (int k = 0; k < 4; k++)
+                    if (theFields[i] == theNames[k])
+                        theColumns[k] = (int)i;
+            for (int k = 0; k < 4; k++)
+                if (theColumns[k] < 0)
+                    return false;
+            continue;
+        }
+        bool theShort = false;
+        for (int k = 0; k < 4; k++)
+            theShort |= (int)theFields.size() <= theColumns[k];
+        if (theShort)
+            continue;
+        // the golden digests hold the names as dbobjects.yaml spelled them (the reader then took the text between the
+        // line's first and last quote, escapes included): x04PersianInfantry\"Immortal\", backslashes and all
+        std::string theName;
+        for (char c : theFields[theColumns[1]]) {
+            if (c == '"' || c == '\\')
+                theName += '\\';
+            theName += c;
+        }
+        long theTileSize = atol(theFields[theColumns[3]].c_str());
+        if (!atol(theFields[theColumns[2]].c_str()) || theName.empty())
+            continue;
+        EERMNamedEntry theEntry;
+        theEntry.mName = Join(theName).c_str();
+        theEntry.mUnitClass = atol(theFields[theColumns[0]].c_str());
+        theEntry.mSize = theTileSize <= 1 ? 1 : theTileSize;
+        outTable.push_back(theEntry);
     }
-    theFlush();
     return !outTable.empty();
 }
 
@@ -1091,6 +1103,7 @@ int main(int argc, char** argv)
     bool theStages = false;
     int theShard = 0, theShards = 1;
     std::string theOnly;
+    std::string theDb;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--stages")
@@ -1102,11 +1115,13 @@ int main(int argc, char** argv)
             theShards = atoi(argv[++i]);
         } else if (a == "--only" && i + 1 < argc)
             theOnly = argv[++i];
+        else if (a == "--db" && i + 1 < argc)
+            theDb = argv[++i];
         else
             theData = a;
     }
     if (theData.empty()) {
-        fprintf(stderr, "usage: rmap_dump <data tree> [--stages | --script-only] [--shard K N] [--only key]\n");
+        fprintf(stderr, "usage: rmap_dump <data tree> [--db DIR] [--stages | --script-only] [--shard K N] [--only key]\n");
         return 2;
     }
     if (theData.back() != '\\' && theData.back() != '/')
@@ -1118,10 +1133,15 @@ int main(int argc, char** argv)
         gTrace = fopen(getenv("EE_RMAP_TRACE"), "w");
     gScale = 2.0f;   // RTSMap's mF1955F4 (world units per elevation step) is set by EEMap; only SmoothHeights reads it
 
-    if (!ReadUnits(theData + "Data\\db\\dbobjects.yaml", gTables.mUnits) ||
-        !ReadCsvNames(theData + "Data\\db\\dbterrain.csv", "mName", gTables.mTerrains) ||
-        !ReadCsvNames(theData + "Data\\db\\dbcliffterrain.csv", "mName", gTables.mCliffs)) {
-        fprintf(stderr, "rmap_dump: cannot read the unit/terrain tables under %s\n", theData.c_str());
+    // the tables: --db names their folder (the checkout's data/db; a media tree's own Data/db is as old as the tree)
+    if (theDb.empty())
+        theDb = theData + "Data\\db";
+    if (theDb.back() != '\\' && theDb.back() != '/')
+        theDb += '\\';
+    if (!ReadUnits(theDb + "dbobjects.csv", gTables.mUnits) ||
+        !ReadCsvNames(theDb + "dbterrain.csv", "mName", gTables.mTerrains) ||
+        !ReadCsvNames(theDb + "dbcliffterrain.csv", "mName", gTables.mCliffs)) {
+        fprintf(stderr, "rmap_dump: cannot read the unit/terrain tables under %s\n", theDb.c_str());
         return 2;
     }
     std::string theScripts = theData + "Data\\Random Map Scripts\\";

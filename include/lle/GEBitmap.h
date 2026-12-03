@@ -18,7 +18,9 @@
 
 class LLE_API GEBitmap : public UReferenceCounter {   // sizeof 0x30 (vector deleting dtor 0xf923)
 public:
-    GEBitmap() : mRust(ee_ge_game_bmp_new(this)) {}   // white, unscaled, one texture slot per screen
+    // `GEBitmap::Make()` (LLE/UI round 13: Rust-made, cppobj.rs `made`; white, unscaled, one texture slot per screen,
+    // one reference). Its last Dereference frees it in Rust (its kind's deletion): no C++ constructor or destructor.
+    static GEBitmap* Make() { return static_cast<GEBitmap*>(ee_ge_bitmap_make()); }
     void ComputeStretchedCoordsAndScale(const GERectangle& inTextureRectangle, const GERectangle& inSourceRectangle,
                                         const GERectangle& inDestinationRectangle, unsigned long inScreen)
         { ee_ge_bmp_stretch(this->mRust, R(inTextureRectangle), R(inSourceRectangle), R(inDestinationRectangle), inScreen); }
@@ -52,11 +54,13 @@ public:
         { SetTextureCoordinates(const_cast<GETextureCoordinate&>(inTopLeft), const_cast<GETextureCoordinate&>(inTopRight), const_cast<GETextureCoordinate&>(inBottomRight), const_cast<GETextureCoordinate&>(inBottomLeft)); }
 #endif
     EeGeBitmap* GetRust() const { return this->mRust; }
-    virtual ~GEBitmap() { ee_ge_bmp_destroy(this->mRust); }   // the vertex array deleted, every screen's texture released
     static const EeGeRectangle* R(const GERectangle& inRectangle) { return reinterpret_cast<const EeGeRectangle*>(&inRectangle); }
     // (ComputeRotation 0x1000fbb9 is the Rust object's; the calls on other objects are GEVertexHost's, lle/GELine.h)
 
     URust<EeGeBitmap> mRust;                      // the bitmap (ee_ge bmpobj.rs)
+
+    GEBitmap() = delete;
+    ~GEBitmap() = delete;
 };
 
 #endif

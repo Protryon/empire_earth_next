@@ -8,6 +8,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 
 use crate::scenario::stream::{
@@ -30,8 +31,14 @@ pub struct EeScenarioUnitClassMedia {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScenarioManagerFields {
+    /// The element lists (`mTriggers` .. `mPendingEffects`), Rust-owned ([`EeScenarioLists`]; the constructor makes
+    /// them, the destructor frees them).
+    pub mLists: *mut EeScenarioLists,
+    /// The timed effects, sorted by time ([`EeScenarioTimedQueue`]; the constructor makes it; was the class's member
+    /// at +0x164 until scenario/RTS round 5).
+    pub mTimedEffects: *mut EeScenarioTimedQueue,
     pub mGameResult: c_long,
     /// The camera zoom `StartCinematic` saves.
     pub mSavedZoom: f32,
@@ -54,6 +61,109 @@ pub struct EeScenarioManagerFields {
     pub mShowDebugIDs: bool,
     pub mIsShowingDialog: bool,
     pub mIsEndingCinematic: bool,
+}
+
+impl Default for EeScenarioManagerFields {
+    fn default() -> Self {
+        EeScenarioManagerFields {
+            mLists: std::ptr::null_mut(),
+            mTimedEffects: std::ptr::null_mut(),
+            mGameResult: 0,
+            mSavedZoom: 0.0,
+            mStartX: 0.0,
+            mStartY: 0.0,
+            mTime: 0.0,
+            mTriggerTimer: 0.0,
+            mCinematicStartTime: 0.0,
+            mSavedCameraMode: 0,
+            mNextTriggerID: 0,
+            mNextConditionID: 0,
+            mNextEffectID: 0,
+            mNextObjectID: 0,
+            mNextAreaID: 0,
+            mB234: false,
+            mIsMovingCamera: false,
+            mShowDebugIDs: false,
+            mIsShowingDialog: false,
+            mIsEndingCinematic: false,
+        }
+    }
+}
+
+/// The manager's element lists (once its six `std::vector`s of C++ objects): by `EE_SCENARIO_LIST_*`
+/// (lists.rs), the elements' addresses in order. Opaque to C++, which reaches them through
+/// `ee_scenario_lists_*`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EeScenarioLists {
+    pub lists: [Vec<usize>; 6],
+}
+
+impl EeScenarioLists {
+    /// List `list` (`EE_SCENARIO_LIST_*`; an unknown one is the pending effects', never reached).
+    pub fn list(&self, list: u32) -> &Vec<usize> {
+        &self.lists[(list as usize).min(5)]
+    }
+    pub fn list_mut(&mut self, list: u32) -> &mut Vec<usize> {
+        &mut self.lists[(list as usize).min(5)]
+    }
+}
+
+/// `new EEScenarioManager`'s lists (empty).
+#[no_mangle]
+pub extern "C" fn ee_scenario_lists_new() -> *mut EeScenarioLists {
+    Box::into_raw(Box::default())
+}
+
+/// The lists freed (the elements are the C++'s to delete first).
+///
+/// # Safety
+/// `lists` is NULL or from [`ee_scenario_lists_new`], not used again.
+#[no_mangle]
+pub unsafe extern "C" fn ee_scenario_lists_free(lists: *mut EeScenarioLists) {
+    if !lists.is_null() {
+        // SAFETY: the caller's contract
+        drop(unsafe { Box::from_raw(lists) });
+    }
+}
+
+/// `mList.size()`.
+///
+/// # Safety
+/// `lists` is live.
+#[no_mangle]
+pub unsafe extern "C" fn ee_scenario_lists_len(lists: *const EeScenarioLists, list: u32) -> usize {
+    // SAFETY: the caller's contract
+    unsafe { &*lists }.list(list).len()
+}
+
+/// Element `index` of list `list`, NULL past the end (the getters' `EESMAt`).
+///
+/// # Safety
+/// `lists` is live.
+#[no_mangle]
+pub unsafe extern "C" fn ee_scenario_lists_at(lists: *const EeScenarioLists, list: u32, index: usize) -> *mut c_void {
+    // SAFETY: the caller's contract
+    unsafe { &*lists }.list(list).get(index).map_or(std::ptr::null_mut(), |&e| e as *mut c_void)
+}
+
+/// `mList.push_back(element)`.
+///
+/// # Safety
+/// `lists` is live.
+#[no_mangle]
+pub unsafe extern "C" fn ee_scenario_lists_push(lists: *mut EeScenarioLists, list: u32, element: *mut c_void) {
+    // SAFETY: the caller's contract
+    unsafe { &mut *lists }.list_mut(list).push(element as usize);
+}
+
+/// `mList.clear()` (after the C++ deleted its elements).
+///
+/// # Safety
+/// `lists` is live.
+#[no_mangle]
+pub unsafe extern "C" fn ee_scenario_lists_clear(lists: *mut EeScenarioLists, list: u32) {
+    // SAFETY: the caller's contract
+    unsafe { &mut *lists }.list_mut(list).clear();
 }
 
 /// One timed effect (`EESMTimedEffect`): an `mEffects` index, the scenario time it is due, the cinematic flag, and

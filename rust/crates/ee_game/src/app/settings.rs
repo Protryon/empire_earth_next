@@ -180,7 +180,8 @@ impl Default for EeAppSettingsFields {
             mB5CC: true,
             mEnableAnimalHerds: true,
             mTrilinearFilter: true,
-            mFullScreen: true,
+            // TEST ONLY: the test profile's build (the `test_profile` feature) is windowed
+            mFullScreen: !cfg!(feature = "test_profile"),
             mReverbEnabled: true,
             mWaitForVSync: true,
             mAmbientSounds: true,
@@ -674,7 +675,8 @@ pub fn after_load(s: &mut EeAppSettingsFields, d: &EeAppSettingsFields, korean: 
     s.mB5C4 = false;
     s.mB5C6 = false;
     s.mAntiAliasing = false;
-    s.mFullScreen = s.mWindowMode == 0;
+    // full screen is window mode 0 (TEST ONLY: never in the test profile's build, the `test_profile` feature)
+    s.mFullScreen = !cfg!(feature = "test_profile") && s.mWindowMode == 0;
     s.mWaitForVSync = s.mFrameRateLimit == 0;
     rewrite
 }

@@ -471,43 +471,6 @@ struct EeWonHostCall {
 /// The C++ side's one function: `host` is the `RustServerOp` (or a driver's stand-in).
 using EeWonHostFn = void(*)(void *host, EeWonHostCall *call);
 
-/// A C++ call on an op (`AsyncOp*`).
-using EeWonAsyncOpFn = void(*)(void *op);
-
-/// A C++ call on a completion (`CompletionBase<AsyncOpPtr>*`).
-using EeWonAsyncOpCompletionFn = void(*)(void *completion);
-
-/// What the op object calls back in the C++. One static table serves every op.
-struct EeWonAsyncOpHooks {
-  /// the virtual `RunHook`
-  EeWonAsyncOpFn run_hook;
-  /// the virtual `CleanupHook`
-  EeWonAsyncOpFn cleanup_hook;
-  /// `WONAPICore::QueueOp` (an op without a container)
-  EeWonAsyncOpFn core_queue;
-  /// `WONAPICore::AddTimerOp(op, timeout)`
-  void (*timer_add)(void *op, uint32_t timeout);
-  /// `WONAPICore::RemoveTimerOp(op)`
-  EeWonAsyncOpFn timer_remove;
-  /// `completion->AddRef()`, `completion->Release()`
-  EeWonAsyncOpCompletionFn completion_add_ref;
-  EeWonAsyncOpCompletionFn completion_release;
-  /// `completion->Complete(op)` (the C++ makes the `AsyncOpPtr`)
-  void (*completion_call)(void *completion, void *op);
-  /// `op->AddRef()`, `op->Release()`, `op->Kill(true)` (the tracker's)
-  EeWonAsyncOpFn op_add_ref;
-  EeWonAsyncOpFn op_release;
-  EeWonAsyncOpFn op_kill;
-  /// `object->AddRef()`, `object->Release()` on any `RefCount*` (the op base's objects: sockets, contexts)
-  EeWonAsyncOpFn ref_add;
-  EeWonAsyncOpFn ref_release;
-  /// `new RustCompletion(body)`: a C++ completion (no reference taken yet, as a `new` one) whose `Complete` runs
-  /// [`ee_won_completion_run`] and whose deletion frees the body ([`ee_won_completion_free`])
-  void *(*new_completion)(EeWonCompletion *body);
-  /// the virtual `AsyncOpWithTracker::CallbackHook(child, param)` of `op`
-  bool (*callback_hook)(void *op, void *child, int32_t param);
-};
-
 /// What a thread runs: `run(context)` once (the C++ calls its virtual `ThreadFunc`), then, when the thread was set
 /// to auto-delete, `destroy(context)` (the C++ deletes the object, and with it this one).
 struct EeWonThreadBody {
@@ -520,6 +483,19 @@ extern "C" {
 
 /// Sets the maker of a Rust op's C++ op.
 void ee_won_core_set_new_host_op(EeWonNewHostOp maker);
+
+/// `op->Kill(true)` for the op table (AsyncOp.cpp's HookOpKill until R6 WON lobby and network round 44).
+///
+/// # Safety
+/// `o` is a live C++ op.
+void ee_won_cpp_op_kill(void *o);
+
+/// `WONAPICore::AddToSocketThread(op)` for the core table (AsyncOp.cpp's CoreAddToSocketThread until R6 WON lobby
+/// and network round 44).
+///
+/// # Safety
+/// `o` is a live C++ socket op.
+void ee_won_cpp_socket_thread_add(void *o);
 
 /// `socket->Accept(out)` for the C++ callers (the drivers): the accepted socket handed to `sink` (which assigns
 /// the caller's `SmartPtr`), on success only.
@@ -899,6 +875,18 @@ void *ee_won_asyncop_track(const EeWonAsyncOp *o,
 /// # Safety
 /// `c` is a live body (a `RustCompletion`'s); `op` the op it completes.
 void ee_won_completion_run(const EeWonCompletion *c, void *op);
+
+/// A new Rust-made completion owning `body`, no reference yet (the tables' `new_completion`).
+///
+/// # Safety
+/// `body` came from [`EeWonCompletion::make_with`]'s box (it is taken).
+void *ee_won_completion_new_rc(EeWonCompletion *body);
+
+/// A Rust-made completion freed at its last reference (its body and the references the body holds).
+///
+/// # Safety
+/// `c` came from [`ee_won_completion_new_rc`], not used after.
+void ee_won_completion_free_rc(void *c);
 
 /// A `RustCompletion`'s deletion: its body (and the references the body holds) freed.
 ///

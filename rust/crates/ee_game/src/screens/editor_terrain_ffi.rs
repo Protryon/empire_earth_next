@@ -45,7 +45,11 @@ impl SeplHost for Host {
                         &mut *(i as *mut [i32; 4]),
                         &mut *(f as *mut [f32; 4]),
                     )
-                    .unwrap_or_else(|| sys::ee_screenscpp_setnx(op, p, i, f))
+                    .unwrap_or_else(|| {
+                        let (i, f) = (&mut *(i as *mut [i32; 4]), &mut *(f as *mut [f32; 4]));
+                        crate::screens::editor_sefmx_direct::setnx(op, q, i, f)
+                            .unwrap_or_else(|| sys::ee_screenscpp_setnx(op, p, i.as_mut_ptr(), f.as_mut_ptr()))
+                    })
                 }
                 900.. => crate::screens::editor_tabsx::seel_host(op, p, i, f),
                 500.. => crate::screens::editor_direct::semp(op, p, i, f),
@@ -77,12 +81,28 @@ fn statement(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
         if let Some(r) = crate::screens::editor_setnx::ge_op(op, q, i) {
             return r;
         }
+        if let Some(r) = crate::screens::editor_shells::setnx(op, q, i, f) {
+            return r;
+        }
+        if let Some(r) = crate::screens::editor_sefmx_direct::setnx(op, q, i, f) {
+            return r;
+        }
         // a terrain's record (p1 the terrain)
         use crate::screens::editor_setnx::{
-            EE_SCREENS_SETNX_T_AMBIENTS, EE_SCREENS_SETNX_T_COLOR_TYPE, EE_SCREENS_SETNX_T_ID,
+            EE_SCREENS_SETNX_C_BASE_COPY, EE_SCREENS_SETNX_C_BASE_DRAW, EE_SCREENS_SETNX_T_AMBIENTS,
+            EE_SCREENS_SETNX_T_BASE_COPY, EE_SCREENS_SETNX_T_BASE_DRAW, EE_SCREENS_SETNX_T_COLOR_TYPE,
+            EE_SCREENS_SETNX_T_ID,
         };
+        use ee_ui::listobj::EeUiListCall as L;
+        // the list boxes' base members (p1 the list): the Rust list's
+        let base = |call: L| ee_ui::direct::list_call(q[1] as *mut c_void, call, 0, 0).unwrap_or(0) as i32;
         match op {
+            EE_SCREENS_SETNX_C_BASE_COPY | EE_SCREENS_SETNX_T_BASE_COPY => return base(L::CopyData),
+            EE_SCREENS_SETNX_C_BASE_DRAW | EE_SCREENS_SETNX_T_BASE_DRAW => return base(L::DrawPolygons),
             EE_SCREENS_SETNX_T_ID => return crate::gamecpp::records::terrain(q[1]).mID as i32,
+            crate::screens::editor_setnx::EE_SCREENS_SETNX_CLASS_EXISTS => {
+                return (crate::gamecpp::records::uc_at(i[0] as usize) != 0) as i32
+            }
             EE_SCREENS_SETNX_T_COLOR_TYPE => return crate::gamecpp::records::terrain(q[1]).mColorType as i32,
             EE_SCREENS_SETNX_T_AMBIENTS => return crate::gamecpp::records::terrain(q[1]).mIsAmbientsOnly as i32,
             _ => {}
@@ -107,7 +127,6 @@ pub struct EeScreensSeTerrain(TerrainTab);
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setn_new(
     tab: *mut c_void,
     form: *mut c_void,
@@ -125,7 +144,6 @@ pub unsafe extern "C" fn ee_screens_setn_new(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_setn_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setn_free(tab: *mut EeScreensSeTerrain) {
     if tab.is_null() {
         return;
@@ -139,7 +157,6 @@ pub unsafe extern "C" fn ee_screens_setn_free(tab: *mut EeScreensSeTerrain) {
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_setn_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setn_call(
     tab: *const EeScreensSeTerrain,
     what: u32,
@@ -166,7 +183,6 @@ pub unsafe extern "C" fn ee_screens_setn_call(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_setn_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setn_paint(tab: *const EeScreensSeTerrain, paint: *mut c_void) -> *mut c_void {
     if tab.is_null() {
         return core::ptr::null_mut();
@@ -178,7 +194,6 @@ pub unsafe extern "C" fn ee_screens_setn_paint(tab: *const EeScreensSeTerrain, p
 ///
 /// # Safety
 /// `form` is the editor form.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setn_check(form: *mut c_void, id: u32) {
     paint_type_check(&mut Host, form as usize, id);
 }
@@ -200,7 +215,6 @@ pub unsafe extern "C" fn ee_screens_setn_get(tab: *const EeScreensSeTerrain, wha
 ///
 /// # Safety
 /// `index` points at the form's next control index, `out` at six handles.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sebr_build(
     group: *mut c_void,
     form: *mut c_void,

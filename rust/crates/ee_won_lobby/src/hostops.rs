@@ -15,6 +15,61 @@ pub(crate) type Out<'a> = &'a dyn Fn(Op, isize, isize, isize) -> isize;
 /// `DrawLobbyPing`'s ping ceiling (0x8df4cc): 5000 until the lobby config's is read, while it is still 5000.
 static PING_CEILING: AtomicU32 = AtomicU32::new(5000);
 
+/// A host's reference op answered in Rust in the game (ee_won_net rc.rs, R6 WON lobby and network round 44):
+/// `p->AddRef()` (`hold`) or `p->Release()` on a `RefCount*`, the C++ hosts' one-statement cases gone.
+pub(crate) fn rc(hold: bool, p: isize) -> Option<isize> {
+    // SAFETY: the hosts' contract: a live RefCount (a reference held for a release)
+    unsafe { ee_won_net::rc::hold(p as *mut std::ffi::c_void, hold) };
+    Some(0)
+}
+
+/// The dialogs' references (lobbydlg.rs in the game).
+pub(crate) fn dlg_ref(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize) -> Option<isize> {
+    use crate::lobbydlg::EeWonLobbyDlgOp as O;
+    match op {
+        O::AddRef => rc(true, a),
+        O::Release => rc(false, a),
+        _ => None,
+    }
+}
+
+/// A logic's game given back (lobbyhost.rs in the game).
+pub(crate) fn lobby_ref(op: crate::lobbyhost::EeWonLobbyOp, a: isize) -> Option<isize> {
+    use crate::lobbyhost::EeWonLobbyOp as O;
+    match op {
+        O::GameRelease => rc(false, a),
+        _ => None,
+    }
+}
+
+/// A screen given back (lobbyscreens.rs in the game).
+pub(crate) fn screens_ref(op: crate::lobbyscreens::EeWonLobbyScreensOp, a: isize) -> Option<isize> {
+    use crate::lobbyscreens::EeWonLobbyScreensOp as O;
+    match op {
+        O::Release => rc(false, a),
+        _ => None,
+    }
+}
+
+/// A config text given back (lobbycfgrd.rs in the game).
+pub(crate) fn cfgrd_ref(op: crate::lobbycfgrd::EeWonLobbyCfgRdOp, a: isize) -> Option<isize> {
+    use crate::lobbycfgrd::EeWonLobbyCfgRdOp as O;
+    match op {
+        O::TextRelease => rc(false, a),
+        _ => None,
+    }
+}
+
+/// The logics' references (logicmgr.rs in the game).
+pub(crate) fn logicmgr_ref(op: crate::logicmgr::EeWonLogicMgrOp, a: isize) -> Option<isize> {
+    use crate::logicmgr::EeWonLogicMgrOp as O;
+    match op {
+        O::AddRef => rc(true, a),
+        O::Release => rc(false, a),
+        _ => None,
+    }
+}
+
 /// [`ctl_op`] in the game only: while the network core is bound (the game binds it with the lobby's WONAPICore,
 /// before any control exists; the model-mode tests and the drivers' worlds never do).
 pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Option<isize> {
@@ -28,6 +83,8 @@ pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Opt
     use crate::routelogic::EeWonRouteLogicCall as RC;
     use crate::stagingobj::EeWonStagingCall as SC;
     match op {
+        // the controls' and the rows' references (the rows' went to the C++ host alone: WON lobby/net 43's crash)
+        Op::AddRef | Op::Release => return rc(op == Op::AddRef, a),
         Op::LobbyConfigGet => return Some(crate::lobbyconf::ee_won_lobbyconf_current() as isize),
         Op::FirewallTestDone => return Some(crate::lobbyprv::firewall_flag(false)),
         Op::BehindFirewall => return Some(crate::lobbyprv::firewall_flag(true)),

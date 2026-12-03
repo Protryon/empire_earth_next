@@ -73,6 +73,22 @@ impl CaptureWorld for Game {
             if op == crate::scenario::sm_capture::EE_SCENARIO_CAP_UNIT {
                 return entry::unit_by_id(a) as i64;
             }
+            // the manager's lists (Rust's): EE_SCENARIO_CAP_TRIGGERS .. _PENDING_AT, a count and an element a list
+            use crate::scenario::sm_capture::{EE_SCENARIO_CAP_PENDING_AT, EE_SCENARIO_CAP_TRIGGERS};
+            if (EE_SCENARIO_CAP_TRIGGERS..=EE_SCENARIO_CAP_PENDING_AT).contains(&op) {
+                let list = entry::manager_lists(p as usize as *mut c_void).list((op - EE_SCENARIO_CAP_TRIGGERS) / 2);
+                return if (op - EE_SCENARIO_CAP_TRIGGERS).is_multiple_of(2) {
+                    list.len() as i64
+                } else {
+                    list.get(a as usize).map_or(0, |&e| e as i64)
+                };
+            }
+            if let Some(v) = entry::record_capture(op, p, a, b) {
+                return v;
+            }
+            if let Some(v) = crate::scenario::host_native::capture(op, p) {
+                return v;
+            }
             world_views::capture(op, p, a, &entry::element_record)
                 .unwrap_or_else(|| ee_scenariocpp_capture(op, p as usize as *const c_void, a, b))
         }

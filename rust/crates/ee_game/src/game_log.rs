@@ -21,15 +21,7 @@ use std::sync::Mutex;
 use ee_sim::world::{PlayerView, UnitView, WorldRead, WorldView};
 
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::{h, hp, O, P};
-
-/// A text from a C++ call that writes it into a buffer of 1024 bytes (`snprintf`).
-fn text_from(op: O, p: P) -> String {
-    let mut buffer = [0u8; 1024];
-    h(op, p, &[buffer.as_mut_ptr() as usize as i64, buffer.len() as i64]);
-    let n = buffer.iter().position(|&b| b == 0).unwrap_or(buffer.len());
-    String::from_utf8_lossy(&buffer[..n]).into_owned()
-}
+use crate::gamecpp::P;
 
 /// A `UWideString` member's text (its UTF-8 bytes).
 fn wide_text(member: P) -> String {
@@ -205,8 +197,15 @@ fn epoch_of(p: &PlayerView) -> i64 {
     p.tech_tree().map_or(-1, |t| t.current_epoch())
 }
 
+/// The player's civilization's name (`mCivilization.GetName()`).
+fn civ_name(pl: P) -> String {
+    let civ = ee_sim::units::player_objects::civilization_of(pl as u64) as P;
+    let name = std::ptr::addr_of!(crate::civilization::fields(civ).mName) as P;
+    String::from_utf8_lossy(&crate::gamecpp::wstr::bytes(name)).into_owned()
+}
+
 fn civilization(p: &PlayerView) -> String {
-    narrow(&text_from(O::EgCivilizationName, p.handle() as P))
+    narrow(&civ_name(p.handle() as P))
 }
 
 fn open(l: &mut Log) {
@@ -244,7 +243,7 @@ fn open(l: &mut Log) {
     // SAFETY: the physics thread reads the world it steps
     let t = unsafe { WorldRead::begin() };
     let Some(world) = WorldView::global(&t) else { return };
-    let lobby = hp(O::EgLobbyOptions, 0, &[]);
+    let lobby = crate::gamecpp::records::lobby_options_ptr();
     // SAFETY: the lobby options' plain members, copied
     let o = unsafe { *(lobby as *const crate::app::game_options::EeAppOptionsFields) };
     write(&format!(
@@ -259,33 +258,52 @@ fn open(l: &mut Log) {
         let Some(p) = world.player(i) else { continue };
         let pl = p.handle() as P;
         let ai = pobj(pl).mComputerPlayer as P;
-        let kind = if h(O::PlIsHuman, pl, &[]) != 0 {
+        let kind = if crate::gamecpp::records::player_is_human(pl) {
             "human"
         } else if ai != 0 {
             "computer"
         } else {
             "other"
         };
-        let of_ai = |op: O| if ai != 0 { text_from(op, ai) } else { "-".to_string() };
-        let civ = text_from(O::EgCivilizationName, pl);
+        // what it plays (EECPEngineName: its AI's id, "none" for a seat without one)
+        let engine = if ai != 0 {
+            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name(ai as usize as *mut std::ffi::c_void))
+                .into_owned()
+        } else {
+            "-".to_string()
+        };
+        // the computer player's personality and cheats (ee_sim ai personality.rs)
+        let (personality, cheats) = if ai != 0 {
+            let id = u64::from(p.id());
+            let rule = ee_sim::ai::personality::rule(id);
+            let name = rule.id.split(|&b| b == 0).next().unwrap_or(&[]);
+            (String::from_utf8_lossy(name).into_owned(), ee_sim::ai::personality::cheat_names(id))
+        } else {
+            ("-".to_string(), "-".to_string())
+        };
+        let civ = civ_name(pl);
         // color: the dbcolortable row (tools/game_log.py names it from the data); rgb its colour
         write(&format!(
             "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={}\n",
-            narrow(&wide_text(hp(O::PlName, pl, &[]))),
-            h(O::EgColorIndex, pl, &[]) as c_ulong,
+            narrow(&wide_text(crate::gamecpp::player_name(pl))),
+            ee_data::tables::ee_data_player_color_find(
+                crate::gamecpp::pcolor(pl)[0],
+                crate::gamecpp::pcolor(pl)[1],
+                crate::gamecpp::pcolor(pl)[2]
+            ) as c_ulong,
             crate::gamecpp::pcolor(pl)[0],
             crate::gamecpp::pcolor(pl)[1],
             crate::gamecpp::pcolor(pl)[2],
             narrow(&civ),
-            of_ai(O::EgPersonality),
-            of_ai(O::EgCheatNames),
-            of_ai(O::EgEngineName)
+            personality,
+            cheats,
+            engine
         ));
         if i < EE_GAME_LOG_MAX_PLAYERS {
             l.civ[i] = narrow(&civ);
         }
     }
-    h(O::EgTraceOn, 0, &[]);
+    ee_sim::ai::personality::set_trace_on();
 }
 
 /// A player's sample's counts (the units in its list).
@@ -415,7 +433,16 @@ fn player_id(pl: P) -> c_ulong {
 
 /// A gather goal's resource's type (0: none).
 fn gather_type(goal: P) -> u64 {
-    let r = hp(O::EgGatherResource, goal, &[]);
+    // SAFETY: a live gather goal (`GetGatherResource()`: its fields' call)
+    let r = unsafe {
+        ee_sim::units::goal_obj::call(
+            ee_sim::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS,
+            goal as u64,
+            0,
+            0,
+            std::ptr::null_mut(),
+        )
+    } as P;
     if r == 0 {
         return 0;
     }
@@ -427,10 +454,10 @@ fn gather_type(goal: P) -> u64 {
 fn killer(unit: P) -> usize {
     let attacker =
         crate::gamecpp::records::cx(crate::gamecpp::records::un(unit).mComplexUnit as usize).mLastAttacker as usize;
-    let owner = if attacker != 0 { hp(O::UnPlayer, attacker, &[]) } else { 0 };
+    let owner = if attacker != 0 { crate::gamecpp::gameops_direct::un_player(attacker, &[], &[]) as usize } else { 0 };
     if owner == 0 || player_id(owner) == 0 {
         2
-    } else if h(O::PlIsHuman, owner, &[]) != 0 {
+    } else if crate::gamecpp::records::player_is_human(owner) {
         0
     } else {
         1
@@ -498,6 +525,32 @@ pub unsafe extern "C" fn ee_game_log_line(text: *const c_char) {
     // SAFETY: the contract
     let text = unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy();
     write(&text);
+}
+
+/// The game log's human orders and selections' host (TEST ONLY; ee_sim units order_log.rs; was EEPhysics.cpp's): a
+/// class's (`op` 0) or a technology's (1) name copied into `text` -> its length (ee_sim names_db.rs), or the line
+/// written (2).
+///
+/// # Safety
+/// `text` holds `capacity` bytes (op 0, 1) or a NUL-ended line (op 2).
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_order_log_host(op: u8, key: i64, text: *mut u8, capacity: usize) -> usize {
+    if op == 2 {
+        // SAFETY: the contract
+        unsafe { ee_game_log_line(text as *const c_char) };
+        return 0;
+    }
+    // SAFETY: the contract
+    unsafe { ee_sim::ai::names_db::ee_ai_name_copy(op, key, text, capacity) }
+}
+
+/// `void EEGameLogIncome(EEPlayer*, long, long)` itself, under its C++ symbol (ee/EEPlayer.h's inline AddResource
+/// calls it; game core 24: was EEGameLog.cpp's forwarder): [`ee_game_log_income`].
+/// cbindgen:ignore
+#[cfg_attr(windows, export_name = "?EEGameLogIncome@@YAXPEAVEEPlayer@@JJ@Z")]
+#[cfg_attr(not(windows), export_name = "_Z15EEGameLogIncomeP8EEPlayerll")]
+pub extern "C" fn ee_game_log_income_cpp(player: *mut std::ffi::c_void, resource: c_long, amount: c_long) {
+    ee_game_log_income(player as usize as u64, resource, amount);
 }
 
 /// `EEGameLogIncome`: EEPlayer::AddResource's amount for `player` (NULL: none).

@@ -2,14 +2,14 @@
 //! files, `archive.rs`) opened and mapped, its members found and decompressed, built from a directory walk or a
 //! list of files, extracted.
 //!
-//! The C++ class keeps its vtable (a destructor only) and its members (`FSFileSpec mArchiveFile`, the tables, the
-//! mapping); each member forwards this record (`EeFsArchiveObj`, the object from its vtable pointer on) here. The
+//! The C++ class keeps its members (`FSFileSpec mArchiveFile`, the tables, the mapping; no vtable since game core
+//! round 25); each member forwards this record (`EeFsArchiveObj`, the whole object) here. The
 //! archive file is a by-value `FSFileSpec`, so its calls are `spec.rs`'s directly (the original's calls on it
 //! dispatched to `FSFileSpec` too). The memory files the original built for compression are Rust's `EeFsMemFile`s;
 //! a member found for a caller is handed back as one for the C++ to wrap in an `FSMemoryFile`.
 //!
 //! What stays C++: `GetTag`, `SetTag` and `ListFiles` (they fill a `UWideString` and a `std::set`) and `FindFile`'s
-//! `new FSMemoryFile` (a call of File System.cpp's table: cppobj.rs `ee_fs_arch_find_file`).
+//! `new FSMemoryFile` (a call of the C++ table, cppobj.rs `ee_fs_arch_find_file`).
 
 #![allow(clippy::unnecessary_cast)]
 
@@ -53,10 +53,9 @@ fn verify(condition: bool, line: c_ulong, expression: &CStr) {
     }
 }
 
-/// `FSArchive` from its vtable pointer on, as the C++ object lays it out.
+/// `FSArchive` as the C++ object lays it out (no vtable since game core round 25).
 #[repr(C)]
 pub struct EeFsArchiveObj {
-    pub vtable: *const c_void,
     /// `mArchiveFile` (an `FSFileSpec` by value)
     pub archive_file: EeFsSpec,
     /// `mTable`: the file and tag tables
@@ -733,7 +732,6 @@ mod tests {
 
     fn archive(file: &EeFsSpec) -> Box<EeFsArchiveObj> {
         let mut a = Box::new(EeFsArchiveObj {
-            vtable: ptr::null(),
             archive_file: TempSpec::new().into_inner(),
             table: ptr::null_mut(),
             mapping: ptr::null_mut(),

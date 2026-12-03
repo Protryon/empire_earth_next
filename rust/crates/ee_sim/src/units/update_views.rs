@@ -42,6 +42,9 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
     let world = || WorldView::global(t);
     Some(match code {
         EE_UNITS_UPD_R_MEDIC => b(world_field!(hf()?, mIsMedic)),
+        // units round 22 (was the C++ host's): `EEHerd::IsAnimalOnMap(theUnit)` (cp herd_world.rs)
+        #[cfg(not(test))]
+        EE_UNITS_UPD_R_ANIMAL_ON_MAP => b(crate::cp::herd_world::game::ee_cp_is_animal_on_map(unit)),
         // theUnit->GetPosition(): the complex unit's location's z
         EE_UNITS_UPD_R_POSITION_Z => bits(crate::units::unit_geom::position(&u)[2]),
         // (unsigned long)mGoalState->mPathAttempts > (unsigned long)mGoalState->GetMaxPathAttempts()
@@ -108,6 +111,18 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         EE_UNITS_ACT_R_AIR_TRAFFIC_TYPE => world_field!(cf, mAirTrafficType) as i64,
         EE_UNITS_ACT_R_CLEARANCE_GRANTED => b(world_field!(c, mIsClearanceGranted)),
         EE_UNITS_ACT_R_COMMANDABLE => b(u.commandable()),
+        // units round 20 (fork C): were the C++ host's
+        EE_UNITS_ACT_R_WORLD_CLEARING => b(world()?.clearing()),
+        EE_UNITS_ACT_R_IS_HUMAN => b(crate::units::player_kind::kind_of(u.player()?.handle())
+            == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
+        EE_UNITS_ACT_R_BUILD_QUEUE_EMPTY => b(u.complex_fields().mCitizenBuildQueue.mCount == 0),
+        // EEGetAttackFrameSet (cu_wheel.rs), as an unsigned long
+        EE_UNITS_ACT_R_ATTACK_FRAME_SET => i64::from(crate::units::cu_wheel::attack_frame_set(
+            world_field!(c, mIsSpecialAttack),
+            class.unit_type() as u32,
+            world_field!(stats()?, mCanFireOverWalls),
+            world_field!(c, mIsFiringHigh),
+        ) as u32),
         _ => return None,
     })
 }
@@ -121,6 +136,11 @@ pub struct ViewUpdateHost<'h> {
 
 impl UpdateHost for ViewUpdateHost<'_> {
     fn read(&mut self, code: i32) -> i64 {
+        #[cfg(not(test))]
+        if code == crate::units::actions::EE_UNITS_ACT_R_SWIMMING {
+            // `IsSwimming()` (pm_host.rs)
+            return i64::from(crate::units::pm_host::is_swimming(self.unit));
+        }
         #[cfg(not(test))]
         if code == EE_UNITS_ACT_R_WAYPOINTS {
             // SAFETY: the update's live complex unit (waypoints.rs)
@@ -140,11 +160,26 @@ impl UpdateHost for ViewUpdateHost<'_> {
     }
     fn act(&mut self, code: i32, a: i64, b: i64) -> i64 {
         #[cfg(not(test))]
+        if code == crate::units::update::EE_UNITS_UPD_PHYSICS_STEP {
+            // `EEUpdateClass(ctx)->mPhysicsModel->Step(unit)` (pm.rs), noted first as the C++ act host noted it
+            crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
+            // SAFETY: the update's live class and unit
+            unsafe { crate::units::pm::step_of_class(self.host.class, self.unit) };
+            return 0;
+        }
+        #[cfg(not(test))]
         match code {
             // the unit's path (the paths lane's round 1: waypoints.rs), noted first as the C++ act host noted them
             EE_UNITS_ACT_CANCEL_PATHS | EE_UNITS_ACT_FLY_CHECK_PATH | EE_UNITS_ACT_UNIT_NEXT_WAYPOINT => {
                 crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
                 path_act(self.unit, code);
+                return 0;
+            }
+            // the unit's herd's AttackBack(unit, true) / HandleUnitHit(unit) (ee_cp herd_game.rs; player/tech round 11)
+            EE_UNITS_ACT_HERD_ATTACK_BACK | EE_UNITS_ACT_HERD_UNIT_HIT => {
+                crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
+                // SAFETY: the update's live complex unit, in a herd (actions.rs `base`)
+                unsafe { crate::cp::herd_game::unit_herd_act(self.unit, code == EE_UNITS_ACT_HERD_ATTACK_BACK) };
                 return 0;
             }
             _ => {}
@@ -200,7 +235,11 @@ fn path_act(unit: u64, code: i32) {
 pub fn halt(u: &UnitView<'_>, action: Option<std::os::raw::c_ulong>) {
     let bc = u.stats().map_or(0.0, |s| world_field!(s.fields(), mBC));
     let cx = u.complex().ptr() as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-    let at = (u.handle() as usize + crate::world::layout::layout().complex_angular_velocity as usize) as *mut [f32; 3];
+    let at = (u.handle() as usize
+        + crate::world::heads::complex_member(std::mem::offset_of!(
+            crate::world::unit_fields::EeUnitsComplexUnitFields,
+            mAngularVelocity
+        )) as usize) as *mut [f32; 3];
     // SAFETY: the live unit's record and member; no other reference to them is held across the stores
     unsafe {
         if let Some(a) = action {

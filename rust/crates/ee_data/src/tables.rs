@@ -333,6 +333,12 @@ unsafe impl Sync for EeDataToHitTable {}
 #[allow(non_upper_case_globals)]
 pub static gWeaponToHitFactors: EeDataToHitTable = EeDataToHitTable(std::cell::UnsafeCell::new([[0.0; 6]; 6]));
 
+/// `gWeaponToHitFactors[weapon][kind]` (the table loaded before any game reads it).
+pub fn weapon_to_hit_factor(weapon: usize, kind: usize) -> f32 {
+    // SAFETY: as the C++ global: written only while the database loads
+    unsafe { (*gWeaponToHitFactors.0.get())[weapon][kind] }
+}
+
 /// `EEToHitTable::Load`'s row `index` (below 6) of `gWeaponToHitFactors` from one record.
 ///
 /// # Safety

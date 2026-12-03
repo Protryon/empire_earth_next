@@ -19,7 +19,7 @@ use crate::fs::spec::{ee_fs_spec_assign, ee_fs_spec_init, EeFsSpec, EeFsString, 
 use crate::fs::status;
 use crate::ustring::{ee_ustring_change_case, ee_ustring_compare, ee_ustring_init_copy, ee_ustring_init_text};
 
-/// The C++ objects an `FSPath` holds, made and deleted on the C++ side (FSPath.cpp), and the startup volume and
+/// The C++ objects an `FSPath` holds, made and deleted on the C++ side (`FSPath::kCalls`, lle/FSPath.h), and the startup volume and
 /// directory its searches start from.
 #[repr(C)]
 pub struct EeFsPathCalls {
@@ -37,9 +37,146 @@ pub struct EeFsPathCalls {
     pub set_clear: unsafe extern "C" fn(set: *mut c_void),
     /// `static_cast<std::set<UString>*>(set)->insert(UString(name))`.
     pub set_insert: EeFsPathNameSink,
+    /// `delete path` (the `FSPath` object whose last reference went: [`path_dereference`]).
+    pub path_delete: unsafe extern "C" fn(path: *mut c_void),
     /// `&gStartupVolume`, `&gStartupDirectory`.
     pub startup_volume: *const EeFsString,
     pub startup_directory: *const EeFsString,
+}
+
+/// The C++ calls of the last path made (every path has FSPath.h's table): [`delete_found_file`]'s.
+static CALLS: std::sync::atomic::AtomicPtr<EeFsPathCalls> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+/// An `FSPath` object (lle/FSPath.h): `UReferenceCounter`'s vtable pointer and count, then its Rust path.
+#[repr(C)]
+struct PathObj {
+    vtable: *const c_void,
+    count: c_ulong,
+    rust: *mut EeFsPath,
+}
+
+// ---- the sound manager's calls on its C++ path (LLE/UI round 7: were File System.cpp's ee_soundcpp_* shims)
+
+/// `path->Reference()`.
+///
+/// # Safety
+/// `path` is a live `FSPath`.
+pub unsafe fn path_reference(path: *mut c_void) {
+    // SAFETY: the function's contract
+    unsafe { (*(path as *mut PathObj)).count += 1 };
+}
+
+/// `path->Dereference()`: the last reference deletes the path by its kind (a C++-made `FSPath` or a Rust-made one,
+/// [`path_object_new`]).
+///
+/// # Safety
+/// `path` is a live `FSPath`, not used again if this was its last reference.
+pub unsafe fn path_dereference(path: *mut c_void) {
+    // SAFETY: the function's contract
+    unsafe { crate::util::refcount::release(path) }
+}
+
+/// `new FSPath` made in Rust (LLE/UI round 13): the counted object (`UReferenceCounter`'s kind word and count, then
+/// its Rust path, as lle/FSPath.h's class) over the C++ calls table every path has; one reference. Its last
+/// `Dereference` frees it by its kind ([`EeRefKind::FsPathRust`](crate::util::refcount::EeRefKind)). A path was
+/// made in C++ before (the data path: the table).
+pub fn path_object_new() -> *mut c_void {
+    unsafe extern "C" fn delete(object: *mut c_void) {
+        // SAFETY: a Rust-made path object whose last reference went
+        unsafe {
+            let o = Box::from_raw(object as *mut PathObj);
+            ee_fs_path_free(o.rust);
+        }
+    }
+    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
+    assert!(!calls.is_null(), "no FSPath made yet");
+    // SAFETY: the deletion frees exactly this kind's objects; the table is static (FSPath.h's)
+    let kind = unsafe { crate::util::refcount::ee_ref_kind(crate::util::refcount::EeRefKind::FsPathRust, delete) };
+    // SAFETY: the table is static
+    let rust = unsafe { ee_fs_path_new(calls) };
+    Box::into_raw(Box::new(PathObj { vtable: kind as *const c_void, count: 1, rust })) as *mut c_void
+}
+
+/// `new FSFileSpec` through the C++ calls table (a copy of a fresh spec: the startup volume and directory, no file,
+/// closed). A path was made in C++ before.
+pub fn spec_object_new() -> *mut EeFsSpec {
+    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
+    assert!(!calls.is_null(), "no FSPath made yet");
+    // SAFETY: the table is static; a temporary record initialised as FSFileSpec() does, copied by the C++
+    unsafe {
+        let mut fresh = TempSpec::new();
+        crate::fs::spec::ee_fs_basic_init(&mut fresh.0);
+        ee_fs_spec_init(&mut fresh.0, (*calls).startup_volume, (*calls).startup_directory);
+        ((*calls).spec_new)(&fresh.0)
+    }
+}
+
+/// `path->FindFile(UString(name), theFileSpec)`: the spec, or NULL when the search failed (a spec the path returned
+/// with an error leaks, as before).
+///
+/// # Safety
+/// `path` is a live `FSPath`, `name` a C string.
+pub unsafe fn path_find_file(path: *mut c_void, name: *const c_char) -> *mut c_void {
+    // SAFETY: the function's contract
+    unsafe {
+        let mut n = EeFsString::blank();
+        ee_ustring_init_text(n.us(), name);
+        let mut found: *mut EeFsSpec = std::ptr::null_mut();
+        let r = ee_fs_path_find_file((*(path as *mut PathObj)).rust, &n, &mut found, std::ptr::null_mut());
+        n.free();
+        if r != status::OK as c_long {
+            return std::ptr::null_mut();
+        }
+        found as *mut c_void
+    }
+}
+
+/// `path->FindFile(UString(name), outFile)`: the search's status, the spec (or what the search left) in `out`.
+///
+/// # Safety
+/// `path` is a live `FSPath`, `name` a C string.
+pub unsafe fn path_find_file_status(path: *mut c_void, name: *const c_char, out: &mut *mut c_void) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        let mut n = EeFsString::blank();
+        ee_ustring_init_text(n.us(), name);
+        let mut found = *out as *mut EeFsSpec;
+        let r = ee_fs_path_find_file((*(path as *mut PathObj)).rust, &n, &mut found, std::ptr::null_mut());
+        n.free();
+        *out = found as *mut c_void;
+        r
+    }
+}
+
+/// `new FSMemoryFile(member, true)` as its `FSFileSpec` (the C++ table's: a path was made before).
+///
+/// # Safety
+/// `member` is a live memory file nothing else owns.
+pub unsafe fn new_memory_file(member: *mut EeFsMemFile) -> *mut c_void {
+    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
+    assert!(!calls.is_null(), "no FSPath made yet");
+    // SAFETY: the function's contract; the table is static (FSPath.h's)
+    unsafe { ((*calls).memory_file_new)(member) as *mut c_void }
+}
+
+/// `path->FindFile(*name, *out)`: the search's status, `out` as the search left it.
+///
+/// # Safety
+/// `path` is a live `FSPath`, `name` a live `UString`, `out` writable.
+pub unsafe fn path_find_status(path: *mut c_void, name: *const EeFsString, out: *mut *mut EeFsSpec) -> c_long {
+    // SAFETY: the function's contract
+    unsafe { ee_fs_path_find_file((*(path as *mut PathObj)).rust, name, out, std::ptr::null_mut()) }
+}
+
+/// `delete static_cast<FSFileSpec*>(file)` of a file [`path_find_file`] found (a memory file too).
+///
+/// # Safety
+/// `file` is a live `FSFileSpec` the caller owns; a path was made before.
+pub unsafe fn delete_found_file(file: *mut c_void) {
+    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
+    assert!(!calls.is_null(), "no FSPath made yet");
+    // SAFETY: the function's contract; the table is static (FSPath.h's)
+    unsafe { ((*calls).spec_delete)(file as *mut EeFsSpec) };
 }
 
 /// The search path.
@@ -227,20 +364,33 @@ impl EeFsPath {
     /// `pattern` is a C string, `set` the C++ set.
     pub unsafe fn list_files(&self, pattern: *const c_char, set: *mut c_void) -> c_long {
         let calls = self.calls();
-        // SAFETY: the caller's contract; the lists hold live records
+        // SAFETY: the caller's contract
         unsafe {
             (calls.set_clear)(set);
+            self.list_into(pattern, calls.set_insert, set)
+        }
+    }
+
+    /// `ListFiles`' searches into `sink` (the list already cleared): every archive's matching members, then the
+    /// files of each directory; the directories' last search result (the archives' when there is no directory).
+    ///
+    /// # Safety
+    /// `pattern` is a C string; `sink` takes `context`.
+    unsafe fn list_into(&self, pattern: *const c_char, sink: EeFsPathNameSink, context: *mut c_void) -> c_long {
+        let calls = self.calls();
+        // SAFETY: the caller's contract; the lists hold live records
+        unsafe {
             let mut result = status::OK as c_long;
             for &a in &self.archives {
-                ee_fs_archive_list((*a).table, pattern, calls.set_insert, set);
+                ee_fs_archive_list((*a).table, pattern, sink, context);
                 result = status::OK as c_long;
             }
             path_list_directories(
                 &self.directories,
                 pattern,
                 result,
-                calls.set_insert,
-                set,
+                sink,
+                context,
                 calls.startup_volume,
                 calls.startup_directory,
             )
@@ -254,6 +404,7 @@ impl EeFsPath {
 /// `calls` is static.
 #[no_mangle]
 pub unsafe extern "C" fn ee_fs_path_new(calls: *const EeFsPathCalls) -> *mut EeFsPath {
+    CALLS.store(calls as *mut EeFsPathCalls, std::sync::atomic::Ordering::Release);
     Box::into_raw(Box::new(EeFsPath { calls, archives: Vec::new(), directories: Vec::new() }))
 }
 
@@ -386,6 +537,70 @@ pub unsafe extern "C" fn ee_fs_path_list_files(p: *const EeFsPath, pattern: *con
     unsafe { (*p).list_files(pattern, set) }
 }
 
+/// A list of file names in `std::set<UString>` order (`UString`'s `operator<`: [`ee_ustring_compare`]), each once:
+/// what the screens' file lists (`ListFiles` into a `std::set<UString>`, then copied to a vector and read by index)
+/// keep, as a Rust list (LLE/UI round 7). Zeroed, it is the empty list; [`EeFsNameList::clear`] frees it.
+#[repr(C)]
+#[derive(Debug)]
+pub struct EeFsNameList {
+    /// a `Box<Vec<CString>>`, or NULL while empty
+    pub names: *mut c_void,
+}
+
+impl EeFsNameList {
+    /// The names.
+    pub fn names(&self) -> &[std::ffi::CString] {
+        if self.names.is_null() {
+            &[]
+        } else {
+            // SAFETY: the list's own box
+            unsafe { &*(self.names as *const Vec<std::ffi::CString>) }
+        }
+    }
+    /// `clear()` (the list freed).
+    pub fn clear(&mut self) {
+        if !self.names.is_null() {
+            // SAFETY: the list's own box, freed once
+            drop(unsafe { Box::from_raw(self.names as *mut Vec<std::ffi::CString>) });
+            self.names = std::ptr::null_mut();
+        }
+    }
+    /// `insert(UString(name))`: in order, unless it is there.
+    pub fn insert(&mut self, name: &std::ffi::CStr) {
+        if self.names.is_null() {
+            self.names = Box::into_raw(Box::<Vec<std::ffi::CString>>::default()) as *mut c_void;
+        }
+        // SAFETY: the list's own box
+        let v = unsafe { &mut *(self.names as *mut Vec<std::ffi::CString>) };
+        // SAFETY: C strings
+        let at = v.binary_search_by(|n| unsafe { ee_ustring_compare(n.as_ptr(), name.as_ptr()) }.cmp(&0));
+        if let Err(i) = at {
+            v.insert(i, name.to_owned());
+        }
+    }
+}
+
+unsafe extern "C" fn name_list_insert(list: *mut c_void, name: *const c_char) {
+    // SAFETY: the list handed to the search, a C string
+    unsafe { (*(list as *mut EeFsNameList)).insert(std::ffi::CStr::from_ptr(name)) }
+}
+
+/// `path->ListFiles(pattern, out)` on a C++ `FSPath*` into a Rust list (cleared first).
+///
+/// # Safety
+/// `path` is a live C++ `FSPath`, `pattern` a C string.
+pub unsafe fn list_names_of(path: *const c_void, pattern: *const c_char, out: &mut EeFsNameList) -> c_long {
+    out.clear();
+    // SAFETY: the caller's contract: the object's Rust path
+    unsafe {
+        (*(*(path as *const PathObj)).rust).list_into(
+            pattern,
+            name_list_insert,
+            out as *mut EeFsNameList as *mut c_void,
+        )
+    }
+}
+
 /// `GetArchive(inIndex)`: the archive (null past the end).
 ///
 /// # Safety
@@ -503,11 +718,11 @@ mod tests {
         log("set_clear".into());
     }
     unsafe extern "C" fn set_insert(_: *mut c_void, _: *const c_char) {}
+    unsafe extern "C" fn path_delete(_: *mut c_void) {}
 
     /// An `FSArchive()` record: its file spec, then the archive's own fields.
     fn new_archive() -> EeFsArchiveObj {
         let mut a = EeFsArchiveObj {
-            vtable: std::ptr::null(),
             archive_file: TempSpec::new().into_inner(),
             table: std::ptr::null_mut(),
             mapping: std::ptr::null_mut(),
@@ -544,6 +759,7 @@ mod tests {
             memory_file_new,
             set_clear,
             set_insert,
+            path_delete,
             startup_volume: &volume,
             startup_directory: &directory,
         }));
@@ -583,5 +799,18 @@ mod tests {
         assert_eq!(log.iter().filter(|l| l.starts_with("archive_new")).count(), 2);
         assert_eq!(log.iter().filter(|l| l.starts_with("archive_delete")).count(), 2);
         assert_eq!(log.last().map(String::as_str), Some("spec_delete b"));
+    }
+
+    #[test]
+    fn a_name_list_keeps_the_sets_order_once_each() {
+        let mut l = EeFsNameList { names: std::ptr::null_mut() };
+        assert!(l.names().is_empty());
+        for n in [c"b.cpn", c"A.cpn", c"a.cpn", c"b.cpn"] {
+            l.insert(n);
+        }
+        let got: Vec<&[u8]> = l.names().iter().map(|n| n.as_bytes()).collect();
+        assert_eq!(got, [&b"A.cpn"[..], b"a.cpn", b"b.cpn"]);
+        l.clear();
+        assert!(l.names.is_null());
     }
 }

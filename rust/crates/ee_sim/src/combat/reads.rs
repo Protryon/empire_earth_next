@@ -844,6 +844,11 @@ impl QueryHost for EeCombatQueryHost {
         if crate::combat::cg_view::query_plain_act(code, object, arg).is_some() {
             return;
         }
+        // SAFETY: the table's contract (`ctx` the C++ query context)
+        #[cfg(not(test))]
+        if unsafe { crate::combat::cg_view::query_context_act(self.ctx, code, object) }.is_some() {
+            return;
+        }
         unsafe { (self.act)(self.ctx, code, object, arg) }
     }
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {

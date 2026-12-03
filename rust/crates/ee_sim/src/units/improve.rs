@@ -14,17 +14,7 @@ use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use std::os::raw::c_long;
 
-/// The improvement kinds (ee/EEImprovementIDs.h): 0 area effect, 1 attack, 2..7 the armours, 8 flight time or power,
-/// 9 hit points, 10 leadership, 11 range, 12 repair, 14 speed, 15 transport; 13 unused.
-pub const EE_UNITS_IMPROVEMENT_AREA_EFFECT: i32 = 0;
-pub const EE_UNITS_IMPROVEMENT_ATTACK: i32 = 1;
-pub const EE_UNITS_IMPROVEMENT_FLIGHT_TIME_OR_POWER: i32 = 8;
-pub const EE_UNITS_IMPROVEMENT_HIT_POINTS: i32 = 9;
-pub const EE_UNITS_IMPROVEMENT_LEADERSHIP: i32 = 10;
-pub const EE_UNITS_IMPROVEMENT_RANGE: i32 = 11;
 pub const EE_UNITS_IMPROVEMENT_REPAIR: i32 = 12;
-pub const EE_UNITS_IMPROVEMENT_SPEED: i32 = 14;
-pub const EE_UNITS_IMPROVEMENT_TRANSPORT: i32 = 15;
 
 /// The armour index (`mArmor[k]`) of the armour kinds 2..7: arrow, gun, laser, missile, pierce, shock.
 const ARMOR_INDEX: [usize; 6] = [1, 3, 4, 5, 2, 0];
@@ -448,6 +438,58 @@ pub unsafe extern "C" fn ee_units_upgrade_set_range(
 unsafe fn step_factors(table: *const ee_data::tables::EeDataUpgradeFields) -> Option<[f32; 16]> {
     // SAFETY: the caller's contract
     unsafe { table.as_ref() }.map(|t| t.mFactors.map(|f| f.mOffset))
+}
+
+/// `EEUnitClassImprovement::GetName(class, improvement, name)` (units round 22: was EEUnitClass.cpp's): the
+/// improvement's language string handed to `assign` (`UResourceFile::Assign` on the C++ `UWideString` `name`, as
+/// `gResource->GetString` did); flight time or power by the class's flight time; an empty name for unknown kinds.
+///
+/// # Safety
+/// `class` is a live class record; `assign` takes `name` and a NUL-terminated text.
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_improvement_name(
+    class: *const EeUnitsUnitClassFields,
+    improvement: std::ffi::c_long,
+    assign: unsafe extern "C" fn(*mut std::ffi::c_void, *const std::ffi::c_char),
+    name: *mut std::ffi::c_void,
+) {
+    use ee_base::string_ids::*;
+    const NAMES: [u32; 16] = [
+        IDS_AREA_EFFECT,
+        IDS_IMPROVEMENT_ATTACK,
+        IDS_ARROW,
+        IDS_GUN,
+        IDS_LASER,
+        IDS_MISSILE,
+        IDS_PIERCE,
+        IDS_SHOCK,
+        0,
+        IDS_IMPROVEMENT_HIT_POINTS,
+        IDS_LEADERSHIP,
+        IDS_IMPROVEMENT_RANGE,
+        IDS_IMPROVEMENT_REPAIR,
+        0,
+        IDS_IMPROVEMENT_SPEED,
+        IDS_TRANSPORT,
+    ];
+    let id = if improvement == 8 {
+        // SAFETY: the caller's contract
+        if unsafe { (*class).mFlightTime } > 0 {
+            IDS_IMPROVEMENT_FLIGHT_TIME
+        } else {
+            IDS_IMPROVEMENT_POWER
+        }
+    } else {
+        NAMES.get(improvement as u32 as usize).copied().unwrap_or(0)
+    };
+    // SAFETY: the caller's contract
+    unsafe {
+        if id == 0 {
+            assign(name, c"".as_ptr());
+        } else {
+            ee_base::util::strings::ee_util_resource_string_get(id as u16, assign, name);
+        }
+    }
 }
 
 /// `ChangeLevel` over the records ([`change_level_records`]); `table` the class's improvement table (null: none; its

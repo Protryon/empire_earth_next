@@ -401,6 +401,82 @@ pub type EeWonShellHostFn = Option<
     unsafe extern "C" fn(shell: *mut c_void, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d: isize) -> isize,
 >;
 
+/// The game's shell host (WindowManager.cpp's `ee_won_guicpp_shell_call` until R6 WON round 52): the makings the
+/// kinds' Rust objects ask for that no Rust object of theirs answers. Every other op answers 0, as the C++ host's
+/// default did (the component's, button's and other widgets' calls are their Rust objects', `Sh::call`).
+///
+/// # Safety
+/// The ops' contracts: `a` a live component for `MsgShellOp`; a kind's or op's own number.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_shell_game_host(
+    _shell: *mut c_void,
+    op: EeWonShellHostOp,
+    a: isize,
+    b: isize,
+    c: isize,
+    d: isize,
+) -> isize {
+    use crate::compmade::EeWonMadeClass as M;
+    use EeWonShellHostOp as H;
+    let made = |m: M| crate::compmade::ee_won_comp_made_new(m, 0) as isize;
+    match op {
+        // `WONShellNew(a, b, c, d)` (a Rust-made base and its kind's shell: R6 WON GUI round 51)
+        // SAFETY: the op passes a kind's own number
+        H::New => shell_new_game(unsafe { std::mem::transmute::<u32, EeWonShellKind>(a as u32) }, b, c, d),
+        // the base classes' `new`: Rust-made (compmade.rs; WindowManager.cpp's NewBase until R6 WON round 52)
+        H::NewBase => match a {
+            x if x == EeWonShellBaseNew::InputBox as isize => made(M::InputBox),
+            x if x == EeWonShellBaseNew::ListArea as isize => made(M::ListArea),
+            x if x == EeWonShellBaseNew::MultiListArea as isize => made(M::MultiListArea),
+            x if x == EeWonShellBaseNew::Button as isize => made(M::Button),
+            x if x == EeWonShellBaseNew::WonButton as isize => shell_new_game(EeWonShellKind::WonButton, 0, 0, 0),
+            _ => crate::compmade::ee_won_label_made_new() as isize,
+        },
+        // `WONNewMsImage(a, b, c, d)`: an MS skin image's handle (no reference)
+        H::NewMsImage => crate::gamewin::image_host().map_or(0, |h| {
+            let i = crate::imgobj::ee_won_image_new_ms(h, a as u8, b as u8, c as i32, d as i32);
+            // SAFETY: the new image, no handle yet
+            unsafe { crate::imgobj::ee_won_image_handle(i) as isize }
+        }),
+        // MSMessageBox::Msg's box (the kind over its buttons' count), its window (`CreateNativeWindow`) and its
+        // kind's op (`WONShell::Op(a, b)`)
+        H::MsgBoxNew => shell_new_game(EeWonShellKind::MsMessageBox, a, 0, 0),
+        H::MsgWinNew => crate::gamewin::new_window(),
+        H::MsgShellOp => {
+            let s = registry::find(a, EeWonGuiKind::Shell) as *const EeWonShell;
+            if s.is_null() {
+                0
+            } else {
+                // SAFETY: the component's live Rust shell; the op passes an op's own number
+                unsafe { ee_won_shell_op(s, std::mem::transmute::<u32, EeWonShellOp>(b as u32), 0, 0) }
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// `WONShellNew(k, a, b, c)` in the game: a new widget of the kind (no reference yet), over the game's host.
+fn shell_new_game(k: EeWonShellKind, a: isize, b: isize, c: isize) -> isize {
+    // SAFETY: the game's host; the kind's own arguments
+    unsafe { crate::compmade::ee_won_shell_made_new(k, Some(ee_won_shell_game_host), a, b, c) as isize }
+}
+
+/// `WONShellNew(k, a, b, c)` for the game's C++ callers (WONGUIShell.h).
+#[no_mangle]
+pub extern "C" fn ee_won_shell_new_game(k: EeWonShellKind, a: isize, b: isize, c: isize) -> *mut c_void {
+    shell_new_game(k, a, b, c) as *mut c_void
+}
+
+/// The game's shell host (None in a driver's world).
+pub(crate) fn game_host() -> EeWonShellHostFn {
+    crate::compobj::is_real_game().then_some(ee_won_shell_game_host as _)
+}
+
+/// `WONShellNew(k, a, b, c)` in the game: a new widget of the kind (no reference yet); None in a driver's world.
+pub(crate) fn game_new(k: EeWonShellKind, a: isize, b: isize, c: isize) -> Option<isize> {
+    crate::compobj::is_real_game().then(|| shell_new_game(k, a, b, c))
+}
+
 /// A kind's view of its shell: the widget (`Component*`), the C++ shell and its host.
 pub struct Sh {
     comp: isize,
@@ -508,6 +584,7 @@ impl Sh {
                     crate::gamefwd::list_set_named_font(a, "MSButton")
                 }
             }
+            _ if crate::compobj::is_real_game() => game_host_op(self.comp, op, a, b, c, d),
             _ => crate::gamewin::msgbox_op(op, a, b, c),
         };
         if let Some(r) = r {
@@ -920,6 +997,10 @@ unsafe extern "C" fn shell_skin_host(
             return r;
         }
     }
+    // the game's own (R6 WON GUI round 46: the skin layouts' host went)
+    if let Some(r) = crate::gamehost::skin_op(me as isize, a, b, c, d) {
+        return r;
+    }
     s.sh.host(EeWonShellHostOp::SkinCall, a, b, c, d)
 }
 
@@ -1199,3 +1280,89 @@ pub unsafe extern "C" fn ee_won_shell_free(s: *mut EeWonShell) {
 #[cfg(test)]
 #[path = "shell_tests.rs"]
 pub(crate) mod tests;
+
+/// The game's answers to GuiShell.cpp's one-statement cases (WindowManager.cpp until R6 WON GUI round 48): the
+/// layouts a kind makes on its widget `t`, Component's calls, the button's copy and click sound, a kind's own method;
+/// the rest is gamewin.rs msgbox_op's.
+fn game_host_op(t: isize, op: EeWonShellHostOp, a: isize, b: isize, c: isize, d: isize) -> Option<isize> {
+    use crate::compobj::EeWonCompCall as K;
+    use crate::layoutobj::{EeWonLayoutCall as L, EeWonLayoutKind as LK};
+    // SAFETY: the game's live components (the ops' contracts); the call re-enters through Component's entry
+    let kc = |x: isize, k: K, p: isize, q: isize| unsafe {
+        crate::compobj::ee_won_comp_call(x as *mut c_void, crate::compobj::host(), k, p, q, 0)
+    };
+    // `t->AddChildLayout(l, group)` (the container keeps the Rust-made instruction)
+    let add_layout = |l: *mut c_void, group: isize| {
+        let ct = crate::compmem::get(t).ct as *const crate::ctobj::EeWonContainer;
+        let call = crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout;
+        // SAFETY: the widget's live container and the new instruction's own
+        unsafe {
+            let lay = crate::layoutobj::rc_lay(l as isize);
+            crate::ctobj::ee_won_ct_layout_call(ct, call, l as isize, lay as isize, group)
+        };
+    };
+    Some(match op {
+        // `ImageComponent* i = new ImageComponent; i->mStretch = true; i->SetImage((Image*)a)` (R6 WON GUI round 49:
+        // Rust-made, compmade.rs)
+        EeWonShellHostOp::NewStretchImage => {
+            let i = crate::compmade::new_image_component(0, false);
+            // SAFETY: the new image component's stretch flag
+            unsafe { *((i as usize + crate::records::EE_WON_COMPONENT_SIZE + 9) as *mut bool) = true };
+            crate::compmade::image_set(i, a, None);
+            i
+        }
+        // a same-size layout over a, b and c run once on the widget
+        EeWonShellHostOp::SameSize => {
+            let init = crate::layoutobj::basic_init(LK::SameSize, 0, 0, 0, 0, 0, true, true);
+            let lay = crate::layoutobj::EeWonLayout::new(std::ptr::null_mut(), None, &init);
+            for x in [a, b, c] {
+                lay.call(L::Add, x, 0);
+            }
+            lay.call(L::Execute, t, 0);
+            0
+        }
+        // a centre layout of a (and b and c when given) horizontally in the widget, kept by it
+        EeWonShellHostOp::CenterLayout => {
+            let null = std::ptr::null_mut();
+            let l = crate::layoutobj::ee_won_layout_rc_basic(LK::Center, t as _, null, 0, 0, 0, true, false);
+            // SAFETY: the new instruction's own
+            let lay = unsafe { &*crate::layoutobj::rc_lay(l as isize) };
+            lay.call(L::Add, a, 0);
+            for x in [b, c].into_iter().filter(|&x| x != 0) {
+                lay.call(L::Add, x, 0);
+            }
+            add_layout(l, 0);
+            0
+        }
+        // `t->Fn2F6140(a, b, c, r[0], .., r[4])`: a child laid out against a reference
+        EeWonShellHostOp::Layout => {
+            // SAFETY: `d` five ints (the op's contract)
+            let r = unsafe { *(d as *const [i32; 5]) };
+            let init = crate::layoutobj::ee_won_layout_init_child(b as i32, a as _, c as _, r[0], r[1], r[2], r[3]);
+            // SAFETY: a live record
+            add_layout(unsafe { crate::layoutobj::ee_won_layout_rc(&init) }, r[4] as isize);
+            0
+        }
+        // `t->Virtual08()`, `a->GetDesiredSize(wh[0], wh[1])`
+        EeWonShellHostOp::SelfVirt => {
+            kc(t, K::SizeChanged, 0, 0);
+            0
+        }
+        EeWonShellHostOp::VDesiredSize => {
+            kc(a, K::DesiredSize, b, b + 4);
+            0
+        }
+        // `((Button*)a)->CopyAttributes((Button*)b)`, `((Button*)a)->SetClickSound((Sound*)b)`
+        EeWonShellHostOp::BtnCopy | EeWonShellHostOp::ClickSound => {
+            // SAFETY: the game's live button holds its Rust button
+            let btn = unsafe { registry::get::<EeWonButton>(a, EeWonGuiKind::Button) }?;
+            if op == EeWonShellHostOp::BtnCopy {
+                btn.call(EeWonBtnCall::CopyAttributes, registry::find(b, EeWonGuiKind::Button) as isize, 0, 0);
+            } else {
+                btn.call(EeWonBtnCall::SetClickSound, b, 0, 0);
+            }
+            0
+        }
+        _ => return crate::gamewin::msgbox_op(op, a, b, c),
+    })
+}

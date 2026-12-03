@@ -15,7 +15,6 @@ public:
     EEWheel(const EEWheel& inWheel);        // 0x23c8b1 (out of line: EEComplexUnit's wheel vector copies through it)
     // Destroys the wheel (nothing to release)
     // +0x00 0x23c8d2 (??_G 0x23c895)
-    virtual ~EEWheel() {  }
     void Update(EEComplexUnit* inUnit);     // 0x23c8ff: turns the wheel by the distance the unit moved
 
     GEModel* mModel;                        // +0x04
@@ -25,6 +24,5 @@ public:
 
 // EEWheel.cpp's cdecl helpers (provisional names; types inferred)
 bool EEIsWheelModel(GEModel* inModel);      // 0x23c8d9: the model's name starts with "wheel" (case-insensitive)
-long EEGetFarmType(EEPlayer* inPlayer);     // 0x23cea6: 0x33a once tech 0x3abc is researched, else 0x2a
 
 #endif

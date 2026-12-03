@@ -15,20 +15,26 @@ use super::*;
 #[repr(C)]
 #[derive(Default)]
 struct FakeUnit {
+    /// laid out as `ComplexUnitHead` (world heads.rs): the reference count, then the three records
+    counter: usize,
+    rts: EeUnitsRtsUnitFields,
+    unit: EeUnitsUnitFields,
+    complex: EeUnitsComplexUnitFields,
     class: usize,
     complex_unit: usize,
     stats: usize,
-    cargo: [usize; 3],
-    build_queue: [usize; 3],
     container: usize,
     previous_part: usize,
     goal: usize,
     command: usize,
     location: [[f32; 4]; 4],
-    rts: EeUnitsRtsUnitFields,
-    unit: EeUnitsUnitFields,
-    complex: EeUnitsComplexUnitFields,
 }
+
+const _: () = assert!(
+    std::mem::offset_of!(FakeUnit, rts) == ee_sim::world::heads::RTS_UNIT_FIELDS
+        && std::mem::offset_of!(FakeUnit, unit) == ee_sim::world::heads::UNIT_FIELDS
+        && std::mem::offset_of!(FakeUnit, complex) == ee_sim::world::heads::COMPLEX_UNIT_FIELDS
+);
 
 #[repr(C)]
 #[derive(Default)]
@@ -68,16 +74,11 @@ fn addr<T>(v: &T) -> usize {
 fn fake_layout(world: usize) -> EeWorldLayout {
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
-        rts_unit_fields: offset_of!(FakeUnit, rts) as u64,
-        unit_fields: offset_of!(FakeUnit, unit) as u64,
-        complex_unit_fields: offset_of!(FakeUnit, complex) as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
         unit_class: offset_of!(FakeUnit, class) as u64,
         unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
         unit_stats: offset_of!(FakeUnit, stats) as u64,
-        complex_cargo: offset_of!(FakeUnit, cargo) as u64,
-        complex_build_queue: offset_of!(FakeUnit, build_queue) as u64,
         complex_container: offset_of!(FakeUnit, container) as u64,
         complex_previous_part: offset_of!(FakeUnit, previous_part) as u64,
         complex_goal_state: offset_of!(FakeUnit, goal) as u64,
@@ -153,9 +154,11 @@ fn hud_reads_over_the_views() {
     citizen.complex.mCurrentResearch = -1;
     citizen.complex.mPower = 6;
     let cb = cargo_list.as_ptr() as usize;
-    citizen.cargo = [cb, cb + std::mem::size_of::<usize>(), 0];
+    citizen.complex.mCargo =
+        ee_sim::world::unit_fields::EeUnitsComplexUnitArray { mData: cb as *mut _, mCount: 1, mCapacity: 0 };
     let qb = queue.as_ptr() as usize;
-    citizen.build_queue = [qb, qb + 2 * 2 * std::mem::size_of::<c_long>(), 0];
+    citizen.complex.mBuildQueue =
+        ee_sim::world::unit_fields::EeUnitsProductionArray { mData: qb as *mut _, mCount: 2, mCapacity: 0 };
     citizen.complex_unit = addr(&*citizen);
     let mut airport = Box::<FakeUnit>::default();
     airport.rts.mObjectKind.mValue = 1;

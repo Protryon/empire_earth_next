@@ -281,7 +281,7 @@ static int RI(int lo, int hi) { return lo + R(hi - lo + 1); }
 static char sImageStore[3][sizeof(Image)];
 
 static GUIString sTexts[2] = {GUIString("ab"), GUIString("hello")};
-static ColorScheme sSchemes[2];
+static ColorScheme* sSchemes[2] = {(ColorScheme*)ee_won_scheme_new(), (ColorScheme*)ee_won_scheme_new()}; // Rust-made (R6 WON round 52)
 static int IdOf(const void* p)
 {
     for (int i = 0; i < 3; i++) if (p == (const void*)sImageStore[i]) return i;
@@ -302,7 +302,7 @@ static DWORD RColor()
 int main(int argc, char** argv)
 {
     const char* aPrint = argc > 2 && strcmp(argv[1], "--print") == 0 ? argv[2] : NULL;
-    for (int k = 0; k < 2; k++) for (int i = 0; i < 17; i++) sSchemes[k].mColors[i] = SchemeColor(k, i);
+    for (int k = 0; k < 2; k++) for (int i = 0; i < 17; i++) sSchemes[k]->mColors[i] = SchemeColor(k, i);
     gWONGfxImageLog = PortLog;
     SmartPtr<Font> aFonts[2] = {new Font(NULL, FontDescriptor("A", 0, 7)), new Font(NULL, FontDescriptor("B", 0, 9))};
     const int kSeqs = 20000, kSteps = 40, kGolden = 300;
@@ -315,7 +315,7 @@ int main(int argc, char** argv)
     // WindowManager::InitColorScheme's statements (WindowManager.cpp at HEAD 6d0c36ca, on a scheme) against wmobj.rs's
     // table
     {
-        ColorScheme aScheme;
+        ColorScheme& aScheme = *(ColorScheme*)ee_won_scheme_new(); // Rust-made (R6 WON round 52; kept to the end)
         ColorScheme* mColorScheme = &aScheme;
 	mColorScheme->SetStandardColor(StandardColor_3DDarkShadow,0x000000);
 	mColorScheme->SetStandardColor(StandardColor_3DFace,0xD0D0D0);
@@ -379,7 +379,7 @@ int main(int argc, char** argv)
                     case 17: g.PerformClip(); break;
                     case 18: g.PushClipRect(x0, x1, x2, x3); break;
                     case 19: g.PopClipRect(); break;
-                    case 20: g.mColorScheme = (x2 & 3) == 0 ? NULL : &sSchemes[x2 & 1]; break;
+                    case 20: g.mColorScheme = (x2 & 3) == 0 ? NULL : sSchemes[x2 & 1]; break;
                     case 21: g.SetFont(aFonts[x2 & 1].get()); break;
                     }
                 } else {
@@ -405,7 +405,7 @@ int main(int argc, char** argv)
                     case 17: g.PerformClip(); break;
                     case 18: g.PushClipRect(x0, x1, x2, x3); break;
                     case 19: g.PopClipRect(); break;
-                    case 20: g.mColorScheme = (x2 & 3) == 0 ? NULL : &sSchemes[x2 & 1]; break;
+                    case 20: g.mColorScheme = (x2 & 3) == 0 ? NULL : sSchemes[x2 & 1]; break;
                     case 21: g.SetFont(aFonts[x2 & 1].get()); break;
                     }
                 }

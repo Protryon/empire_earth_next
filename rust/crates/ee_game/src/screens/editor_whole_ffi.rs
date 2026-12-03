@@ -16,15 +16,6 @@ use crate::screens::editor_whole::{
     EE_SCREENS_SEW_OP_TEXT_FREE, EE_SCREENS_SEW_OP_TEXT_RUN,
 };
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_seex(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 struct Host;
 
 impl SepHost for Host {
@@ -131,7 +122,6 @@ pub unsafe extern "C" fn ee_screens_sew_begin(action: *mut EeScreensSewAction) {
 ///
 /// # Safety
 /// `action` comes from `ee_screens_sew_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sew_run(action: *mut EeScreensSewAction) {
     if !action.is_null() {
         unsafe { with_action(action, |a| a.run(&mut Host)) }
@@ -142,7 +132,6 @@ pub unsafe extern "C" fn ee_screens_sew_run(action: *mut EeScreensSewAction) {
 ///
 /// # Safety
 /// `action` comes from `ee_screens_sew_new` (or is NULL) and is not used after.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sew_free(action: *mut EeScreensSewAction) {
     if !action.is_null() {
         let action = unsafe { Box::from_raw(action) };
@@ -271,7 +260,6 @@ pub unsafe extern "C" fn ee_screens_sew_cancel(action: *mut EeScreensSewAction) 
 ///
 /// # Safety
 /// `action` comes from `ee_screens_sew_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sew_moving(action: *const EeScreensSewAction) -> u8 {
     if action.is_null() {
         return 0;
@@ -338,8 +326,7 @@ impl SeeHost for Host {
             ev::EE_SCREENS_SEE_OP_EPOCH_COUNT => tabsx::EE_SCREENS_SEEX_EPOCH_COUNT,
             _ => return 0,
         };
-        let p = p.map(|x| x as *mut c_void);
-        unsafe { sys::ee_screenscpp_seex(statement, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
+        tabsx::seex(statement, p, i, f)
     }
 }
 
@@ -360,7 +347,6 @@ pub extern "C" fn ee_screens_see_new(kind: u32, object: *mut c_void) -> *mut EeS
 ///
 /// # Safety
 /// `event` comes from `ee_screens_see_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_see_process(
     event: *const EeScreensSeeEvent,
     form: *mut c_void,
@@ -384,7 +370,6 @@ pub unsafe extern "C" fn ee_screens_see_process(
 ///
 /// # Safety
 /// `event` comes from `ee_screens_see_new` (or is NULL); `rectangle` points at four floats.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_see_viewport(event: *mut EeScreensSeeEvent, rectangle: *const f32, hidden: u8) {
     if !event.is_null() {
         let r = unsafe { core::slice::from_raw_parts(rectangle, 4) };
@@ -397,7 +382,6 @@ pub unsafe extern "C" fn ee_screens_see_viewport(event: *mut EeScreensSeeEvent, 
 ///
 /// # Safety
 /// `event` comes from `ee_screens_see_new` (or is NULL); `unchecked` and `checked` point at four floats.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_see_hide_ui_views(
     event: *mut EeScreensSeeEvent,
     unchecked: *const f32,
@@ -413,7 +397,6 @@ pub unsafe extern "C" fn ee_screens_see_hide_ui_views(
 ///
 /// # Safety
 /// `event` comes from `ee_screens_see_new` (or is NULL); `format` is NUL-terminated (or NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_see_slider(
     event: *mut EeScreensSeeEvent,
     label: *mut c_void,
@@ -442,7 +425,6 @@ pub unsafe extern "C" fn ee_screens_see_push_control(event: *mut EeScreensSeeEve
 ///
 /// # Safety
 /// `event` comes from `ee_screens_see_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_see_object_area(
     event: *mut EeScreensSeeEvent,
     label: *mut c_void,
@@ -459,7 +441,6 @@ pub unsafe extern "C" fn ee_screens_see_object_area(
 ///
 /// # Safety
 /// `event` comes from `ee_screens_see_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_see_objects(
     event: *mut EeScreensSeeEvent,
     a: *mut c_void,
@@ -521,7 +502,6 @@ pub extern "C" fn ee_screens_see_new_objects(
 ///
 /// # Safety
 /// `event` comes from `ee_screens_see_new` (or is NULL) and is not used after.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_see_free(event: *mut EeScreensSeeEvent) {
     if !event.is_null() {
         let e = unsafe { Box::from_raw(event) };

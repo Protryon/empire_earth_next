@@ -1049,7 +1049,16 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_llm(l: *mut c_void) -> c_int {
         lua_getfield(l, 1, c"think".as_ptr());
         let think = lua_toboolean(l, -1) != 0;
         lua_pop(l, 1);
-        crate::ai::llm::configure(&url, &key, &model, enabled, timeout, think);
+        lua_getfield(l, 1, c"max_tokens".as_ptr());
+        let max_tokens =
+            if matches!(lua_type(l, -1), LUA_TNUMBER | LUA_TSTRING) { lua_tointeger(l, -1) as i32 } else { 300 };
+        lua_pop(l, 1);
+        lua_getfield(l, 1, c"temperature".as_ptr());
+        let temperature =
+            if matches!(lua_type(l, -1), LUA_TNUMBER | LUA_TSTRING) { lua_tointeger(l, -1) as i32 } else { 80 };
+        lua_pop(l, 1);
+        let extra = table_text(l, 1, c"extra");
+        crate::ai::llm::configure(&url, &key, &model, enabled, timeout, think, max_tokens, temperature, &extra);
         lua_pushboolean(l, 1);
         return 1;
     }
@@ -1186,6 +1195,44 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_tribute(l: *mut c_void) -> c_int
         }
     }
     trace_cmd(&g, &*s, "tribute", OK, 1, other, total);
+    result(l, OK, 1, 0)
+}
+
+/// `ai.request_help(player, n)`: ask another AI for up to `n` soldiers (the event `help_request`)
+#[no_mangle]
+pub unsafe extern "C-unwind" fn ee_ai_units_lua_request_help(l: *mut c_void) -> c_int {
+    let l = l as *mut lua_State;
+    let me_ptr = me_of(l);
+    let s = state_of(me_ptr);
+    charge(l, s, COST_COMMAND);
+    let t = WorldRead::begin();
+    let Some(g) = Game::new(&t, me_ptr) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
+    if other <= 0 || other as u64 >= g.world.num_players() {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let n = if is_int(l, 2) { int_at(l, 2).clamp(1, 20) } else { 3 };
+    let sender = g.me.id() as c_long;
+    let Some(receiver) = g.world.player(other as usize) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let cp = receiver.computer_player_handle();
+    if cp == 0 {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    let objects = crate::cp::objects::objects_of(cp);
+    // SAFETY: the receiver's live computer player; its next state may not be made yet
+    let next = unsafe { (*objects).mNextState };
+    if next.is_null() {
+        return result(l, BAD_ARGUMENT, 0, 0);
+    }
+    // SAFETY: the receiver's live next-engine state; the event is merged like its others
+    unsafe {
+        crate::ai::next_game::ee_ai_next_event_add(
+            next.cast(),
+            crate::ai::names::EVENT_HELP_REQUEST as c_long,
+            sender,
+            n as c_long,
+        )
+    };
     result(l, OK, 1, 0)
 }
 
@@ -1649,7 +1696,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_water_sites(l: *mut c_void) -> c
         }
     }
     (*s).tiles.drain(..n);
-    (*s).tiles.sort_unstable();
+    (*s).tiles.sort();
     (*s).tiles.dedup();
     let (w, h) = map_size();
     (*s).sites.clear();
@@ -1669,7 +1716,7 @@ pub unsafe extern "C-unwind" fn ee_ai_units_lua_water_sites(l: *mut c_void) -> c
             (*s).sites.push((d2(tx, ty, x, y), ty, tx));
         }
     }
-    (*s).sites.sort_unstable(); // the distance, then the tile: the same order on every machine
+    (*s).sites.sort(); // the distance, then the tile: the same order on every machine
     let mut pushed: c_long = 0;
     let count = (*s).sites.len();
     for k in 0..count {

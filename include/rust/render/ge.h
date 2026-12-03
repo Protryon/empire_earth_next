@@ -1363,6 +1363,21 @@ void *ee_ge_bmp_texture(EeGeBitmap *p, unsigned long screen);
 /// `p` is live.
 void *ee_ge_bmp_vertices(EeGeBitmap *p);
 
+/// `new GEBitmap`: white, unscaled, one texture slot per screen, one reference.
+void *ee_ge_bitmap_make();
+
+/// `new GEText(font)`.
+///
+/// # Safety
+/// `font` is NULL or a live `GEFont`.
+void *ee_ge_text_make(void *font);
+
+/// `delete text` (NULL: nothing).
+///
+/// # Safety
+/// `text` is NULL or from [`ee_ge_text_make`], not used again.
+void ee_ge_text_free(void *text);
+
 /// `new GEFontBitmap(rasterizer, font, screen)`'s object (the glyphs rendered; the font holds `owner`).
 ///
 /// # Safety
@@ -1807,6 +1822,16 @@ void ee_ge_pm_set_model(void **slot,
 /// `p` and `from` are live `GEPhysicalModel`s.
 void ee_ge_pm_assign(void *p,
                      const void *from);
+
+/// `GEPhysicalModel::Intersects(viewport, orthographic)`: whether the placed model can be visible in the viewport
+/// (`physical::model_visible`: its bounding sphere against the planes, or its box against the orthographic rectangle),
+/// at its frame's internal transform, bounding radius and box.
+///
+/// # Safety
+/// `p` is a live `GEPhysicalModel` with a model; `viewport` is valid.
+bool ee_ge_pm_visible(const void *p,
+                      const EeGeViewport *viewport,
+                      bool orthographic);
 
 /// `GetPolygonCount(lod)`.
 ///
@@ -2600,8 +2625,11 @@ void *ee_ge_win_os(const EeGeWin *p);
 /// `p` is live.
 void ee_ge_win_resize(EeGeWin *p, unsigned long width, unsigned long height);
 
-/// `GEInitialize(directory, instance)` (the directory is not read).
-long ee_ge_initialize(void *instance);
+/// `GEInitialize(directory, instance)` (neither is read: the instance went to GEScreen::sInstance, which nothing read).
+long ee_ge_initialize(void *_instance);
+
+/// The fonts built into the program (src/Platform/Common/PlatFontData.c).
+extern int32_t PlatFontRegisterBuiltIn();
 
 /// Turns the arrays' capture and the memory surfaces (`dx7::surfstore`: the surfaces and screens made from now on)
 /// on or off.
@@ -3303,19 +3331,6 @@ EeGeTmRenderVertex *const *ee_ge_tm_edge_vertices(const EeGeTerrainMesh *p, bool
 /// # Safety
 /// `p` is live.
 const EeGe3DPoint *ee_ge_tm_edge_points(const EeGeTerrainMesh *p, bool cliff);
-
-/// `GEPhysicalModel::Intersects(viewport, orthographic)` with the placed model's values.
-///
-/// # Safety
-/// The pointers are valid.
-bool ee_ge_physical_visible(const EeGeTransformation *location,
-                            float scale,
-                            const EeGeTransformation *internal,
-                            const EeGe3DPoint *center,
-                            float radius,
-                            const EeGeBoundingBox *bbox,
-                            const EeGeViewport *viewport,
-                            bool orthographic);
 
 }  // extern "C"
 

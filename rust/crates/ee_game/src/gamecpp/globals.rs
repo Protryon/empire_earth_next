@@ -1,6 +1,6 @@
 //! The game's plain global pointers and scalars, stored by Rust (were EEGlobals.cpp's definitions; the C++ headers
 //! keep declaring them `extern`, so every C++ user reads the same symbol as before): the subsystem, manager, font
-//! and render object pointers, the TEST ONLY hooks, the campaigns' network checksums, the install checksum, the
+//! pointers, the TEST ONLY hooks, the campaigns' network checksums, the install checksum, the
 //! space units' heights, the collision period and its unit (were EEPhysicsModel.cpp's), gFreeCamera, sIconsLoaded, gEmptyString, gLocalPlayerOut (was EEMessage.cpp's), the default player colours (EEServer.cpp's) and the render flags, the grid phase and the letterbox zoom (were EERenderObject.cpp's),
 //! and the game's UI table (gEEGameUI: ee/EEGameUI.h; its members are function
 //! pointers, so the storage is the C++ struct's on every platform; the UI's units fill it at static initialization). Each is exported under the C++ symbol: MSVC's
@@ -35,11 +35,6 @@ macro_rules! ee_globals {
 ee_globals! {
     ptr gTextureManager = "?gTextureManager@@3PEAVGETextureManager@@EA";
     ptr gModelManager = "?gModelManager@@3PEAVGEModelManager@@EA";
-    ptr gU56535C = "?gU56535C@@3PEAVRTSRenderObject@@EA";
-    ptr gU565358 = "?gU565358@@3PEAVRTSRenderObject@@EA";
-    ptr gU565354 = "?gU565354@@3PEAVRTSRenderObject@@EA";
-    ptr gU565350 = "?gU565350@@3PEAVRTSRenderObject@@EA";
-    ptr gU565360 = "?gU565360@@3PEAVRTSRenderObject@@EA";
     ptr gFontArial8 = "?gFontArial8@@3PEAVGEFont@@EA";
     ptr gFontArial9 = "?gFontArial9@@3PEAVGEFont@@EA";
     ptr gU531930 = "?gU531930@@3PEAVGEFont@@EA";
@@ -82,13 +77,12 @@ ee_globals! {
     ptr gConductor = "?gConductor@@3PEAVSEMixer@@EA";
     ptr gSoundManager = "?gSoundManager@@3PEAVSESoundManager@@EA";
     ptr gCommunications = "?gCommunications@@3PEAVNESynchronousCommunications@@EA";
-    ptr gWonNet = "?gWonNet@@3PEAVEEWonNet@@EA";
+    ptr gWonNet = "?gWonNet@@3PEAUEeWonNet@@EA";
     ptr gArtificialIntelligence = "?gArtificialIntelligence@@3PEAVEEArtificialIntelligence@@EA";
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
-    ptr gUIManager = "?gUIManager@@3PEAVEEUIManager@@EA";
+    ptr gUIManager = "?gUIManager@@3PEAVUIManager@@EA";
     ptr gMouse = "?gMouse@@3PEAVEEMouse@@EA";
     ptr gMiniMap = "?gMiniMap@@3PEAVEEMiniMap@@EA";
-    ptr gU56534C = "?gU56534C@@3PEAVRTSRenderObject@@EA";
     ptr gUserInterface = "?gUserInterface@@3PEAVEEUserInterface@@EA";
     ptr gMusicManager = "?gMusicManager@@3PEAVEEMusicManager@@EA";
     ptr gMousePointer = "?gMousePointer@@3PEAVRTSMousePointer@@EA";
@@ -98,6 +92,7 @@ ee_globals! {
     ptr gDataPath = "?gDataPath@@3PEAVFSPath@@EA";
     ptr gCivilizationDataPath = "?gCivilizationDataPath@@3PEAVFSPath@@EA";
     ptr gRasterizer = "?gRasterizer@@3PEAVGERasterizer@@EA";
+    ptr gInstance = "?gInstance@@3PEAUHINSTANCE__@@EA";
     ptr gGameWindow = "?gGameWindow@@3PEAVGEWindow@@EA";
     ptr gResource = "?gResource@@3PEAVUResourceFile@@EA";
     ptr gPhysicsSteppingUnit = "?gPhysicsSteppingUnit@@3PEAVEEComplexUnit@@EA";
@@ -116,6 +111,7 @@ ee_globals! {
     val gCollisionDetectionUnit: c_ulong = 2000 => "?gCollisionDetectionUnit@@3KA";
     val gCollisionPeriod: c_ulong = 1 => "?gCollisionPeriod@@3KA";
     val gFreeCamera: bool = false => "?gFreeCamera@@3_NA";
+    val gGhostUnitsChanged: bool = false => "?gGhostUnitsChanged@@3_NA";
     val sIconsLoaded: bool = false => "?sIconsLoaded@@3_NA";
     val gEmptyString: [c_char; 4] = [0; 4] => "?gEmptyString@@3PADA";
     // port: the farthest zoom (1.0 in the original; the camera's distance grows linearly past it, its pitch stays at
@@ -123,12 +119,26 @@ ee_globals! {
     val gCameraMaxZoom: f32 = 2.0 => "?gCameraMaxZoom@@3MA";
     val gEEGameUI: [*mut c_void; 9] = [core::ptr::null_mut(); 9] => "?gEEGameUI@@3UEEGameUI@@A";
     val gLocalPlayerOut: bool = false => "?gLocalPlayerOut@@3_NA";
+    // TEST ONLY: EE-SIM shows the scenario dialogs (the fixture sets it; was EEScenarioManager.cpp's)
+    val gScenarioSimDialogs: bool = false => "?gScenarioSimDialogs@@3_NA";
     val gB529065: bool = false => "?gB529065@@3_NA";
     val gB529066: bool = false => "?gB529066@@3_NA";
     val gB529068: bool = false => "?gB529068@@3_NA";
     val gCameraFollowing: bool = false => "?gCameraFollowing@@3_NA";
+    // the trigger tab's storing flag (.data = 1; was EEUIFScenarioEditor.cpp's: EE_SCREENS_SETS_OP_STORING)
+    val gB4C3220: bool = true => "?gB4C3220@@3_NA";
+    // the sight's switch (was EEComplexUnit.cpp's; .data = 1), the herds' unread value (EEHerd.cpp's) and the
+    // computer players' deferred restore (EEComputerPlayer.cpp's)
+    val gSightUpdatesEnabled: bool = true => "?gSightUpdatesEnabled@@3_NA";
+    val gHerdUnreadValue: c_long = 0 => "?gHerdUnreadValue@@3JA";
+    val gDeferComputerPlayerRestore: bool = false => "?gDeferComputerPlayerRestore@@3_NA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
+    // the collision spheres' debug mode (was EEROUnits.cpp's; read-only: the render passes, EEMessage)
+    val gCollisionSphereMode: c_long = 0 => "?gCollisionSphereMode@@3JA";
     val gF4BE374: f32 = 1.0 => "?gF4BE374@@3MA";
+    // the default and first cliff terrains (were EETerrainTable.cpp's; the terrain table's load sets them)
+    val gDefaultTerrain: c_long = 0 => "?gDefaultTerrain@@3JA";
+    val gFirstCliffTerrain: c_long = 0 => "?gFirstCliffTerrain@@3JA";
     val gDefaultPlayerColors: [c_long; 16] = [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15]
         => "?gDefaultPlayerColors@@3PAJA";
 }
@@ -208,6 +218,7 @@ mod tests {
             let colors = *addr_of!(gDefaultPlayerColors);
             assert_eq!(colors[..6], [0, 1, 4, 9, 2, 15]);
             assert!(!*addr_of!(gCameraFollowing) && !*addr_of!(gLocalPlayerOut));
+            assert!(*addr_of!(gB4C3220));
             assert!((*addr_of!(gPhysics)).is_null());
             assert!((*addr_of!(gFontTahoma72)).is_null());
         }
@@ -215,7 +226,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 95);
+        assert_eq!(NAMES.len(), 99);
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");
         }

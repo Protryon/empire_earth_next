@@ -16,17 +16,15 @@ class EEALasso;
 
 class EEUICSelectUnits : public EEUIRustControl, protected EeScreensSelectUnitsFields, public EeScreensSelectUnitsObjects {
 public:
-    virtual bool GetTabable() const { return false; }
     // 0x25958f (the user-defined control factory 0x2748f7; EESEUICTriggerSelectUnits 0x1973a8): a 2x2 rectangle at
     // gViewport's view rectangle top-left; references inClick and inLasso
+    // (inTrigger: the scenario editor's trigger tab's, whose right button drives the left-button handlers with
+    // mRightButton set: the original's EESEUICTriggerSelectUnits)
     EEUICSelectUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex, EEAMouseClick* inClick,
-                     EEALasso* inLasso);
+                     EEALasso* inLasso, bool inTrigger = false);
     // Destroys the selection box, releasing its click and lasso handlers (hud_ctl_ffi.rs)
-    virtual ~EEUICSelectUnits() { ee_screens_su_destroy(this); }
     // the constructor's hiding (StoreDisplayMode is protected)
     static void Hide(EEUICSelectUnits* inBox) { inBox->StoreDisplayMode(kDisplayModeHidden); }
-    virtual long CopyData() { return this->Rust(EE_SCREENS_SU_DO_COPY_DATA); }
-    virtual long DrawPolygons() { return this->Rust(EE_SCREENS_SU_DO_DRAW); }
     // 0x259ec5: a left press at inLocation starts a selection (EEUIFMainGame, the scenario editor)
     void StartSelection(const GE2DPoint& inLocation) { this->Rust(EE_SCREENS_SU_DO_START, &inLocation); }
     // inline accessors (EERenderObject::FillRenderLists picks the units in the drawn box; provisional names)
@@ -35,11 +33,9 @@ public:
     // New (port), TEST ONLY readers for the UI fixture's box selection (EETestFixture.cpp)
     bool GetIsDragging() const { return this->mDragging; }
     const GE2DPoint& GetDragEnd() const { return *reinterpret_cast<const GE2DPoint*>(&this->mDragEnd); }
-    virtual long MouseLButtonUp() { return this->Rust(EE_SCREENS_SU_DO_MOUSE_L_UP); }
-    virtual long MouseLButtonDoublePressed() { return this->Rust(EE_SCREENS_SU_DO_DOUBLE_CLICK); }
-    virtual long MouseMove(const GE2DPoint& inLocation) { return this->Rust(EE_SCREENS_SU_DO_MOUSE_MOVE, &inLocation); }
-    // CopyData, DrawPolygons, the double click, the release, the drag and StartSelection: ee_screens select_units.rs
-    // (EE_SCREENS_SU_DO_*) over the picker's and actions' ops below (the lines and the unit's reads: hud_ctl_ffi.rs)
+    // CopyData, DrawPolygons, the double click, the release, the drag (EEUIRustControl's overrides by the kind) and
+    // StartSelection: ee_screens select_units.rs (EE_SCREENS_SU_DO_*) over the picker's and actions' ops below (the
+    // lines and the unit's reads: hud_ctl_ffi.rs)
     long Rust(uint32_t inWhich, const GE2DPoint* inLocation = NULL)
     {
         return (long)ee_screens_select_units(this, this->Host(), inWhich, inLocation ? inLocation->GetX() : 0.0f, inLocation ? inLocation->GetY() : 0.0f);

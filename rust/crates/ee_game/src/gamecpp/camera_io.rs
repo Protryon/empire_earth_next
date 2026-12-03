@@ -20,7 +20,7 @@ use crate::app::camera::{
 use crate::app::camera_ffi::*;
 
 use super::camera_host::ee_gamecpp_camera_unit_point;
-use super::{cptr, h, hd, hf, hp, ptr, O, P};
+use super::{cptr, h, hd, hf, ptr, O, P};
 
 /// The tile coordinate of a unit off the map.
 const OFF_MAP: c_long = -10000;
@@ -127,6 +127,16 @@ pub fn set_zoom(zoom: f32) {
 /// `SetMode`.
 pub fn set_mode(mode: c_long) {
     unsafe { ee_app_camera_set_mode(fields(), cam(), ee_gamecpp_camera_host, mode) }
+}
+
+/// `Revolve(GE3DPoint(yaw, pitch, 0))`.
+pub fn revolve(yaw: f32, pitch: f32) {
+    unsafe { ee_app_camera_revolve(fields(), cam(), ee_gamecpp_camera_host, yaw, pitch) }
+}
+
+/// `Rotate(GE3DPoint(yaw, pitch, 0))`.
+pub fn rotate(yaw: f32, pitch: f32) {
+    unsafe { ee_app_camera_rotate(fields(), cam(), ee_gamecpp_camera_host, yaw, pitch) }
 }
 
 /// `Scroll`.
@@ -260,10 +270,10 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             set_unit(io.slot, io.id);
         }
         EE_APP_CAMERA_OP_REFERENCE => {
-            h(O::CgUnitReference, unit, &[]);
+            crate::gamecpp::unit_reference(unit);
         }
         EE_APP_CAMERA_OP_DEREFERENCE => {
-            h(O::CgUnitDereference, unit, &[]);
+            crate::gamecpp::unit_dereference(unit);
         }
         EE_APP_CAMERA_OP_UNIT_STATE => {
             io.id = if unit == 0 {
@@ -273,7 +283,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
                     true,
                     (crate::gamecpp::records::un(unit).mHitPoints as i64) as c_long,
                     (crate::gamecpp::records::rts(unit).mTileX as i64) as c_long,
-                    h(O::DkTileY, unit, &[]) as c_long,
+                    (crate::gamecpp::records::rts(unit).mTileY as i64) as c_long,
                 )
             };
         }
@@ -297,12 +307,13 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
         EE_APP_CAMERA_OP_FOLLOW_RATE => {
             io.flag = complex != 0 && !super::records::g_fields().mInCinematic;
             if io.flag {
-                io.x = hd(O::EcVelocity, complex, &[], &[]) * hd(O::FwWorldSpeed, 0, &[], &[]);
+                io.x = hd(O::EcVelocity, complex, &[], &[]) * super::records::g_rts().mGameSpeed;
             }
         }
         EE_APP_CAMERA_OP_HIDDEN => {
             io.flag = unit != 0
-                && hp(O::UnPlayer, unit, &[]) != hp(O::WorldCurrentPlayer, 0, &[])
+                && crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize
+                    != crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize
                 && h(O::EcIsSeen, unit, &[]) == 0;
         }
         EE_APP_CAMERA_OP_KEY_COUNT => io.id = keys().len() as u32,
@@ -315,7 +326,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
         EE_APP_CAMERA_OP_FLAGS => {
             io.id = switches(
                 crate::gamecpp::globals::get!(gFreeCamera),
-                on(O::EcFarRearClipping),
+                super::records::settings().mB5C6, // gFarRearClipping
                 super::records::g_fields().mInCinematic,
                 on(O::RoOrthographic),
                 !super::records::g_rts().mMap.is_null(),
@@ -327,7 +338,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
         EE_APP_CAMERA_OP_WORLD_CAMERA_YAW => io.x = super::records::g_rts().mCameraYaw,
         EE_APP_CAMERA_OP_VALID_TILE => io.flag = hf(O::EcValidTile, 0, &[], &[io.x, io.y]) != 0,
         EE_APP_CAMERA_OP_VALID_POINT => io.flag = hf(O::EcValidPoint, 0, &[], &[io.x, io.y]) != 0,
-        EE_APP_CAMERA_OP_MESH_Z => io.z = hd(O::MeshZ, 0, &[], &[io.x, io.y]),
+        EE_APP_CAMERA_OP_MESH_Z => io.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[io.x, io.y]) as f32,
         EE_APP_CAMERA_OP_EDGE_PLANES => {
             h(O::EcFrontPlane, 0, &[ptr(&mut io.planes.front)]);
             h(O::EcBackPlane, 0, &[ptr(&mut io.planes.back)]);
@@ -343,17 +354,24 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
         EE_APP_CAMERA_OP_VIEWPORT => {
             io.x = hd(O::MpViewXCenter, 0, &[], &[]);
             io.y = hd(O::MpViewYCenter, 0, &[], &[]);
-            io.z = hd(O::EcViewportHalfHeight, 0, &[], &[]);
+            // SAFETY: the game's viewport (Rust's storage, for the program's life)
+            io.z = unsafe { (*super::rast::game_viewport()).half_height };
         }
         EE_APP_CAMERA_OP_VIEWPORT_CAMERA => {
-            io.point.x = hd(O::EcViewportCameraX, 0, &[], &[]);
-            io.point.y = hd(O::EcViewportCameraY, 0, &[], &[]);
-            io.point.z = hd(O::EcViewportCameraZ, 0, &[], &[]);
+            // SAFETY: as above (the camera's translation: GETransformation's GetX, GetY, GetZ)
+            let camera = unsafe { (*super::rast::game_viewport()).camera.m };
+            io.point.x = camera[0][3];
+            io.point.y = camera[1][3];
+            io.point.z = camera[2][3];
         }
         EE_APP_CAMERA_OP_FRONT_CLIPPING => io.x = hd(O::MpViewFrontClip, 0, &[], &[]),
         EE_APP_CAMERA_OP_SET_CLIPPING => {
-            hf(O::EcSetFrontClipping, 0, &[], &[io.x]);
-            hf(O::EcSetRearClipping, 0, &[], &[io.y]);
+            let viewport = super::rast::game_viewport();
+            // SAFETY: the game's viewport (Rust's storage, for the program's life)
+            unsafe {
+                ee_render::geval::viewport_ffi::ee_ge_viewport_set_front(viewport, io.x);
+                ee_render::geval::viewport_ffi::ee_ge_viewport_set_rear(viewport, io.y);
+            }
         }
         _ => {}
     }

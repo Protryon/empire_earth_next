@@ -338,11 +338,6 @@ pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn ListsHost, f: &mut dyn Pl
 
 // ---- FFI
 
-#[cfg(not(test))]
-extern "C" {
-    fn ee_units_lists_host(op: i32, value: u64) -> u64;
-}
-
 struct Ffi;
 
 impl ListsHost for Ffi {
@@ -351,22 +346,26 @@ impl ListsHost for Ffi {
     }
 }
 
-/// The units' counts through the C++ host, the patrol groups' (patrol_group.rs) here.
+/// The units' and the patrol groups' (patrol_group.rs) counts, the units' ids and lookup (player/tech round 12: was
+/// EEPlayer.cpp's `ee_units_lists_host`).
 #[cfg(not(test))]
 fn ffi_call(op: i32, value: u64) -> u64 {
     use crate::units::patrol_group::{ee_units_pg_dereference, ee_units_pg_reference, EeUnitsPatrolGroup};
     let g = value as usize as *mut EeUnitsPatrolGroup;
-    // SAFETY: a live patrol group of the player's list; live units through the C++ host (the callers' contract)
+    // SAFETY: a live patrol group of the player's list; live units (the callers' contract)
     unsafe {
         match op {
             EE_UNITS_LISTS_HOST_PG_REFERENCE => ee_units_pg_reference(g),
             EE_UNITS_LISTS_HOST_PG_DEREFERENCE => ee_units_pg_dereference(g),
             // the unit's `GetUnitID()` (its record's `mUnitID`)
             EE_UNITS_LISTS_HOST_UNIT_ID => {
-                let at = value as usize + crate::world::layout::layout().rts_unit_fields as usize;
+                let at = value as usize + crate::world::heads::RTS_UNIT_FIELDS;
                 return (*(at as *const crate::world::unit_fields::EeUnitsRtsUnitFields)).mUnitID as u64;
             }
-            _ => return ee_units_lists_host(op, value),
+            EE_UNITS_LISTS_HOST_REFERENCE => crate::units::cu_fwd_view::unit_reference(value),
+            EE_UNITS_LISTS_HOST_DEREFERENCE => crate::units::cu_fwd_view::unit_dereference(value),
+            EE_UNITS_LISTS_HOST_UNIT_BY_ID => return crate::world::game_hooks::world_unit(value as u32),
+            _ => {}
         }
     }
     0

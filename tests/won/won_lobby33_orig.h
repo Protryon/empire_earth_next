@@ -1,4 +1,4 @@
-// the bodies R6 WON round 33 moved to Rust, as they were at fb32b70d8 (by tests/won/won_lobby33_gen.py),
+// the bodies R6 WON round 33 moved to Rust, as they were at fb32b70d8 (by tests/won/won_lobby33_gen.py, retired in R6 WON lobby and network round 44: frozen),
 // over won_lobby33_world.h's stand-ins: a member function as a free function of `self`
 #ifndef WON_LOBBY33_ORIG_H
 #define WON_LOBBY33_ORIG_H

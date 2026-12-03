@@ -9,52 +9,22 @@
 
 /// The pre-loader's calls (p: the `EEDataPreLoading`, or the object a call names).
 enum class EePreloadCpp : uint32_t {
-  /// `mThread->Receive(*a0, *a1, *a2)`
-  Receive = 1,
-  ThreadCreatedSet,
-  ThreadDoneSet,
-  QueueDoneSet,
-  QueueDoneWait,
-  QueueDoneClear,
-  ThreadPost,
-  ThreadPriority,
-  SetThreadPriority,
-  /// `gWorld.mPlayers[a0]`
-  /// `gUnitClassTable[a0]`
-  Class,
-  SetUnitClassMedia,
+  /// `player->SetUnitClassMedia(a0, 0x7f)`
+  SetUnitClassMedia = 1,
   LoadUnitClassButtons,
   UnloadUnitClassMedia,
   UnloadUnitClassButtons,
   NewOptions,
   DeleteOptions,
-  NewError,
-  DeleteError,
-  GameStateCreate,
-  GameStateReset,
-  ReleaseScene,
-  WorldWriteLock,
-  WorldWriteUnlock,
-  WorldClear,
-  StartGame,
-  IsMultiplayer,
-  IsClient,
-  ProcessLocalInput,
   DisplayError,
-  /// `TSScheduler::CreateEvent(<a0: 0 mThreadCreated, 1 mThreadDone, 2 mMessageQueueDone>) == keseOK`
-  CreateEvent,
-  /// `TSScheduler::DestroyEvent(<a0 as CreateEvent>)`
-  DestroyEvent,
-  /// `TSScheduler::CreateThread(mThread, EEDataPreLoading::Main, p) == keseOK`
-  CreateThread,
-  DestroyThread,
-  /// `mThread->SetPriority(a0) == keseOK`
-  SetThreadPriorityOk,
-  ThreadCreatedWait,
-  /// `mThread->SetName(gDataPreLoadingThreadName)`
-  SetThreadName,
-  /// `ESVERIFY_AT(a0 != 0, a1)`
-  Verify,
+};
+
+/// `EEDataPreLoading`'s members (the class's record base since game core round 26): the thread and its three events.
+struct EePreloadFields {
+  class TSThread *mThread;
+  class TSEvent *mThreadCreated;
+  class TSEvent *mThreadDone;
+  class TSEvent *mMessageQueueDone;
 };
 
 extern "C" {

@@ -18,23 +18,15 @@ constexpr static const size_t EE_UNIT_CLASS_EFFECTS = 29;
 constexpr static const size_t EE_WORLD_PLAYER_SLOTS = 17;
 
 /// The byte offsets of the records and members the views read, from the start of their object (an `RTSUnit*`,
-/// `EEUnitClass*`, `EEUnitClassUpgrade*`, `RTSPlayer*` (= `EEPlayer*`), `RTSWorld*` (= `EEWorld*`), `RTSMap*`
-/// (= `EEMap*`), `RTSTile*` (= `EETile*`), `RTSTUnitList*`, `EEUnitGoal*` or `EEUnitAction*` address).
+/// `EEUnitClass*`, `EEUnitClassUpgrade*`, `RTSPlayer*` (= `EEPlayer*`), `RTSWorld*` (= `EEWorld*`), `EEMap*`,
+/// `RTSTile*` (= `EETile*`), `RTSTUnitList*`, `EEUnitGoal*` or `EEUnitAction*` address).
 struct EeWorldLayout {
   /// `sizeof(EeWorldLayout)` as the C++ compiled it (a stale header is refused)
   uint64_t size;
-  /// `EeUnitsRtsUnitFields` in `RTSUnit`
-  uint64_t rts_unit_fields;
-  /// `EeUnitsUnitFields` in `EEUnit`
-  uint64_t unit_fields;
-  /// `EeUnitsComplexUnitFields` in `EEComplexUnit`
-  uint64_t complex_unit_fields;
   /// `EeUnitsUnitClassFields` in `EEUnitClass`
   uint64_t unit_class_fields;
   /// `EeUnitsUnitClassUpgradeFields` in `EEUnitClassUpgrade` (the stats)
   uint64_t stats_fields;
-  /// `EeUnitsMapFields` in `EEMap` (its `EeUnitsRtsMapFields`: heads.rs `RtsMapHead`, RTSMap being EEMap's first base)
-  uint64_t map_fields;
   /// `EeRtsWorldFields` and `EeWorldFields` in `EEWorld` (ee_sim records.rs)
   uint64_t rts_world_fields;
   uint64_t world_fields;
@@ -53,21 +45,24 @@ struct EeWorldLayout {
   uint64_t complex_goal_queues;
   uint64_t complex_active_goal;
   uint64_t complex_herd;
-  /// `mCargo`: a `std::vector<EEComplexUnit*>`, whose first two words are its begin and end (the C++ checks it)
-  uint64_t complex_cargo;
   /// `mPreviousPart`, `mNextPart` (a linked group's parts)
   uint64_t complex_previous_part;
   uint64_t complex_next_part;
-  /// `mBuildQueue`: a `std::vector<EEProductionEntry>` (begin and end its first two words); an entry's size and its
-  /// `mTechnology` (a `long`)
-  uint64_t complex_build_queue;
+  /// `mBuildQueue`'s entry's size and its `mTechnology` (a `long`; the queue is the record's array)
   uint64_t build_entry_stride;
   uint64_t build_entry_technology;
   /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs
   /// `goal_kind_at`)
   uint64_t action_type;
-  /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`)
+  /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`) and `EEWorld::mLobbyOptions` (`gGameOptions`: the
+  /// lobby's; player/tech round 8)
   uint64_t world_game_options;
+  /// `EEWorld::mLobbyOptions` (its address: an `EEGameOptions`, the lobby's)
+  uint64_t world_lobby_options;
+  /// `EEWorld::mVoting` (its address: the record `EeAppVoting`) and `EEScenarioManager::mLastChatText` (a
+  /// `UWideString`; game core round 24)
+  uint64_t world_voting;
+  uint64_t scenario_last_chat;
   /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
   /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
   uint64_t world_address;
@@ -93,8 +88,6 @@ struct EeWorldLayout {
   uint64_t unit_node_next;
   /// `&EETechHost` (an address: the tree walks' host, whose lookups the tree view makes)
   uint64_t tech_host;
-  /// `EeCpFields` in `EEComputerPlayer`
-  uint64_t cp_fields;
   /// `EEUnitClassUpgrade::mUnitClass` (an `EEUnitClass*`: the stats' own class) and `mButton` (an
   /// `EEButtonObject*`)
   uint64_t stats_unit_class;
@@ -107,13 +100,13 @@ struct EeWorldLayout {
   /// `EEPhysics::mRandom` (an `EeURandom`; units round 14: the class hosts' draws), `&gEffectDetail` (an
   /// `unsigned long`) and `EeDataGraphicEffectFields` in `EEGraphicEffect` (the ripple and trail detail tests)
   uint64_t physics_random;
+  /// `EEPhysics::mInputMessagesProcessed` (a `long`: the next engine's sim hash; player/tech round 8)
+  uint64_t physics_inputs;
   uint64_t effect_detail;
   uint64_t graphic_effect_fields;
-  /// `EEComplexUnit`'s pointer members `mLauncherClass` (an `EEUnitClass*`), `mPatrolGroup` (an
-  /// `EEPPatrolGroup*`), `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`, `mHolder`,
+  /// `EEComplexUnit`'s pointer members `mLauncherClass` (an `EEUnitClass*`), `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`, `mHolder`,
   /// `mBehavior` (an `EEUnitBehavior*`), `mLastResource` (units: `RTSUnit*` addresses)
   uint64_t complex_launcher_class;
-  uint64_t complex_patrol_group;
   uint64_t complex_home_base;
   uint64_t complex_gathered_resource;
   uint64_t complex_last_attacker;
@@ -122,11 +115,6 @@ struct EeWorldLayout {
   uint64_t complex_holder;
   uint64_t complex_behavior;
   uint64_t complex_last_resource;
-  /// the vectors `mHeldUnits` (`EEComplexUnit*`), `mUnitVariables` (`long`), `mBoundedPathTiles`
-  /// (`U2DPoint<long>`: two `long`s); begin and end their first two words
-  uint64_t complex_held_units;
-  uint64_t complex_unit_variables;
-  uint64_t complex_bounded_path_tiles;
   /// `mWaypoints` (an `EEWaypointList`: its first word the Rust list's handle, ee_sim::units waypoints.rs)
   uint64_t complex_waypoints;
   /// `mContacts` (a `UList<EEComplexUnit*>`): its `mHead` and `mCount` (an `unsigned long`); a node's `mData` and
@@ -135,18 +123,14 @@ struct EeWorldLayout {
   uint64_t complex_contacts_count;
   uint64_t contact_node_data;
   uint64_t contact_node_next;
-  /// `mCollisionTile` (two `long`s), `mInitialContactLocation` (three floats)
+  /// `mCollisionTile` (two `long`s)
   uint64_t complex_collision_tile;
-  uint64_t complex_contact_location;
   /// `mPhysicalModel`'s scale (a float) and frame (an `unsigned long`)
   uint64_t complex_scale;
   uint64_t complex_frame;
   /// the effect handles `mConversionEffect`, `mHealEffect` (`uint32_t` values)
   uint64_t complex_conversion_effect;
   uint64_t complex_heal_effect;
-  /// `mAngularVelocity`, `mOrientation` (`GEOrientation`s: yaw, pitch, roll)
-  uint64_t complex_angular_velocity;
-  uint64_t complex_orientation;
   /// `EEProductionEntry::mFlag` (a `long`)
   uint64_t build_entry_flag;
   /// `EEUnitClass::mProjectileClass` (an `EEUnitClass*`) and `mAttachedEffect` (the first of the class's 29
@@ -159,25 +143,21 @@ struct EeWorldLayout {
   /// `EEUnitGoal*`)
   uint64_t active_group_fields;
   uint64_t active_group_goal;
-  /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
+  /// `EeTownFields` in a town (cp town.rs `TOWN_FIELDS`, filled here; player_native.rs: the towns' save's counters)
   uint64_t town_fields;
   /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`)
   uint64_t world_units_first;
-  /// `EEFormation::mOrientation`: where the formation's `EeFormationFields` start (formations/units.rs; units round 14)
-  uint64_t formation_fields;
   /// `EeDataGraphicObjectFields` in `EEGraphicObject` (an `EEModel`)
   uint64_t graphic_object_fields;
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
-  /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
+  /// `EeHerdFields` in a herd (cp herd.rs `HERD_FIELDS`, filled here; player_native.rs, player_rest.rs)
   uint64_t herd_fields;
-  /// `EEPlayer::mName` and `mCivilization.mName` (`UWideString` handles: player_rest.rs's result line)
-  uint64_t player_name_text;
-  uint64_t player_civ_name_text;
-  /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
-  uint64_t town_area;
-  uint64_t herd_area;
-  /// `EEPlayer::mCivilization` (an `EECivilization`: `EeGameCivFields`, then its two `std::vector<EECivUpgrade>`)
-  uint64_t player_civilization;
+  /// `EeDataMusicFields` in `EEMusicObject` (a song's reverb) and `EEUnitClassUpgrade::mImprovement.mLevels` (the
+  /// upgrade's sixteen `int32_t` improvement levels)
+  uint64_t music_fields;
+  uint64_t upgrade_levels;
+  /// `EESoundObject::mSampleID` (an `unsigned long`: the ambient sounds' plays)
+  uint64_t sound_sample_id;
 };
 
 extern "C" {
@@ -211,6 +191,12 @@ void ee_world_view_check(uint64_t world,
 /// `bases` points to `count` records with NUL-terminated names.
 bool ee_world_record_bases_check(const EeRecordBase *bases,
                                  size_t count);
+
+/// `EEComplexUnit::~EEComplexUnit`'s (after its FreeNode): the containers' storage freed.
+///
+/// # Safety
+/// `unit` is a live `EEComplexUnit` (as `RTSUnit*`).
+void ee_units_cu_arrays_free(void *unit);
 
 /// `&class->` related class `k`.
 ///

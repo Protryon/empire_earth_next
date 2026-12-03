@@ -96,7 +96,8 @@ fn class_ai_kind(c: usize) -> Option<u64> {
 
 /// A complex unit's `mCurrentResearch`.
 fn current_research(u: u64) -> Option<i64> {
-    let at = u as usize + l()?.complex_unit_fields as usize;
+    l()?;
+    let at = u as usize + crate::world::heads::COMPLEX_UNIT_FIELDS;
     // SAFETY: a live complex unit's record
     Some(unsafe { (*(at as *const crate::world::unit_fields::EeUnitsComplexUnitFields)).mCurrentResearch } as i64)
 }
@@ -122,6 +123,11 @@ fn node_of(player: usize, id: i64) -> usize {
 fn data<'a>(n: usize) -> &'a EeTechNodeDataFields {
     // SAFETY: a live node with its data
     unsafe { &*(*to::node(n)).mData }
+}
+
+/// `node->mData->mPrerequisite1`.
+pub(crate) fn node_prerequisite1(n: usize) -> c_long {
+    data(n).mPrerequisite1
 }
 
 /// `node->GetIsAvailable()`.

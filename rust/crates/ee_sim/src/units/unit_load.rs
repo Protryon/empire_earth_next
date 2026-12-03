@@ -36,16 +36,9 @@ pub const EE_UNITS_UNIT_LOAD_READ_USHORT: i32 = crate::units::player_save::EE_UN
 /// `LoadLateVersions`; io.i carries the original's `theValue` (the citizen queue, the cargo, the held units) or
 /// `theState` (the unit variables) in and out
 pub const EE_UNITS_UNIT_LOAD_SECTION: i32 = 110;
-pub const EE_UNITS_UNIT_LOAD_SECTION_BUILD_QUEUE: u32 = 0;
-pub const EE_UNITS_UNIT_LOAD_SECTION_CITIZEN_QUEUE: u32 = 1;
-pub const EE_UNITS_UNIT_LOAD_SECTION_CARGO: u32 = 2;
 pub const EE_UNITS_UNIT_LOAD_SECTION_WAYPOINTS: u32 = 3;
 /// the goal queues, then the conversion and heal effects' handles (the original's chain)
 pub const EE_UNITS_UNIT_LOAD_SECTION_GOAL_QUEUES: u32 = 4;
-pub const EE_UNITS_UNIT_LOAD_SECTION_HELD_UNITS: u32 = 5;
-pub const EE_UNITS_UNIT_LOAD_SECTION_UNIT_VARIABLES: u32 = 6;
-/// the port's live state (0.254) and running state (0.256), put back at the first tick
-pub const EE_UNITS_UNIT_LOAD_SECTION_LIVE_STATE: u32 = 7;
 /// a composite member's read (`index`: `EE_UNITS_UNIT_LOAD_PART_*`), the result
 pub const EE_UNITS_UNIT_LOAD_PART: i32 = 111;
 pub const EE_UNITS_UNIT_LOAD_PART_PROJECTILE_START: u32 = 0;
@@ -679,7 +672,7 @@ pub unsafe extern "C" fn ee_units_unit_load(
     // the plain stores in place once the layout is registered (unit_save_views.rs); the unit's handle is its
     // RTSUnit*, the record's address less the record's base
     let unit_handle = match crate::world::layout::get() {
-        Some(l) if !rts.is_null() => (rts as usize as u64).wrapping_sub(l.rts_unit_fields),
+        Some(_) if !rts.is_null() => (rts as usize as u64).wrapping_sub(crate::world::heads::RTS_UNIT_FIELDS as u64),
         _ => 0,
     };
     if unit_handle == 0 {

@@ -54,7 +54,6 @@ bool Secrets(int inWhich, const void* inKey = NULL, time_t inT0 = 0, time_t inT1
                                      (int64_t)inT0, (int64_t)inT1);
 }
 ConstSmartPtr<AuthPeerData> GetPeerData() { return AuthPeerData::Adopt(ee_won_authctx_peer_data(this->mCore)); } //2e19e0
-bool RemoveAddress(const IPAddr& inAddr) { return this->GetServerContext()->RemoveAddress(inAddr); }
 bool SetHashFile(const std::wstring& inCommunity, const std::string& inFile) //2e07f0
 { return this->SetHashFileList(inCommunity, std::list<std::string>(1, inFile)); }
 // (R6 WON round 39: the lobby's CRC check is lobbyprv.rs's ee_won_lobbyprv_hash_login)
@@ -72,3 +71,6 @@ bool SetHashFileList(const std::wstring& inCommunity, const std::list<std::strin
     return ee_won_auth_login_hash_files(ee_won_authctx_login(this->mCore), WonBytes(aCommunity), aCommunity.size(),
                                         WonBytes(aFiles), aFiles.size());
 }
+    void AddCommunity(const std::wstring& inCommunity) { this->LoginSet(EE_WON_AUTH_LOGIN_ADD_COMMUNITY, inCommunity); } //2df8a0
+    void RemoveCommunity(const std::wstring& inCommunity) //2e02d0
+    { this->LoginSet(EE_WON_AUTH_LOGIN_REMOVE_COMMUNITY, inCommunity); }

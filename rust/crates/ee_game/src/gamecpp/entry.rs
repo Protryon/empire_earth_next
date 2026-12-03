@@ -26,6 +26,24 @@ const NET_EXE: &CStr = c"";
 const NET_DB: &CStr = c"Data\\Db\\";
 const NET_TAI: &CStr = c"Data\\Unit AI Scripts\\";
 const NET_MODELS: &CStr = c"Data\\Models\\";
+/// The commit this game was built from (build.rs: `git rev-parse HEAD`, or `unknown` without a checkout).
+const ENTRY_COMMIT: &str = env!("EE_GIT_COMMIT");
+
+/// Stands in for the executable in the lobby checksum: the build's commit folded to 32 bits (FNV-1a over its
+/// text). The executable's bytes differ by architecture and by link, so an arm64 build and an x86_64 build of one
+/// source could never join; the commit is the same on every platform, and builds of different commits refuse each
+/// other with no constant to bump. Uncommitted changes do not change it.
+const fn entry_lobby_code(commit: &str) -> u32 {
+    let bytes = commit.as_bytes();
+    let mut hash: u32 = 0x811c_9dc5;
+    let mut i = 0;
+    while i < bytes.len() {
+        hash ^= bytes[i] as u32;
+        hash = hash.wrapping_mul(0x0100_0193);
+        i += 1;
+    }
+    hash
+}
 /// The file name the checksum skips, encrypted (was Empire Earth.cpp's `gU530BE0`, 0x530be0).
 const ENTRY_EXCLUDED: &[u8] = b"B7B226DDB7B226DDBCD9344624C93DE6C4A90DD4B7B20375";
 
@@ -105,22 +123,22 @@ pub unsafe extern "C" fn ee_gamecpp_entry_file_checksum(
             checksum = checksum.wrapping_add(time_and_size(file.0));
             continue;
         }
-        if h(O::DxOpen, file.0, &[]) != ENTRY_OK {
+        if super::db_text::file_open_read(file.0) != ENTRY_OK {
             continue;
         }
         let mut length: c_ulong = 0;
-        h(O::DxLength, file.0, &[ptr(&mut length)]);
+        super::db_text::file_length(file.0, &mut length);
         while length > 0 {
             let amount = length.min(ENTRY_CHUNK as c_ulong);
             let mut read: c_ulong = 0;
-            h(O::DtFileReadRecord, file.0, &[pa(buffer.as_mut_ptr() as P), amount as i64, ptr(&mut read)]);
+            super::db_text::file_read(file.0, buffer.as_mut_ptr(), amount, &mut read);
             if read == 0 || read > amount {
                 break;
             }
             checksum = entry_byte_sum(checksum, &buffer[..read as usize]);
             length -= read;
         }
-        h(O::FileClose, file.0, &[]);
+        crate::gamecpp::gameops_direct::file_close(file.0, &[], &[]);
     }
     checksum
 }
@@ -217,33 +235,26 @@ fn folder_checksum(file: P, folder: &CStr, pattern: &[u8]) -> u32 {
     unsafe { ee_gamecpp_entry_file_checksum(file as *mut _, text.0 as *const _, 0) as u32 }
 }
 
-/// EEInitializeNetwork: the network engine started and its message types registered, then the checksum of the exe,
-/// the db tables, the unit AI scripts, the models, the computer players' AIs and the archives' timestamps, its low 13
-/// bits appended to the game version.
+/// EEInitializeNetwork: the network engine started and its message types registered, then the lobby checksum (the
+/// build's commit, the db tables, the unit AI scripts, the models, the computer players' AIs and the archives'
+/// timestamps), its low 13 bits appended to the game version. The executable is not summed.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_entry_initialize_network() {
     let file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     set_network_folder(directory.0, NET_EXE);
     let result = h(O::EntryNeInitialize, directory.0, &[]);
-    h(O::Verify, 0, &[(result == ENTRY_OK) as i64, 1578]);
+    crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
     h(O::EntryRegisterNeMessages, 0, &[]);
     h(O::EntryRegisterEeMessages, 0, &[]);
     let result = i64::from(ee_base::util::system::ee_util_register_shutdown(empty_shutdown));
-    h(O::Verify, 0, &[(result == ENTRY_OK) as i64, 1586]);
+    crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1586], &[]);
     h(O::FileSpecSetVolumeStartup, file.0, &[]);
     ee_base::time::ee_time_get();
-    // the game's code is all in its exe (the original summed the engine, Dinkum and TCP Protocol DLLs)
-    let mut exe = [0u8; 4096];
-    // SAFETY: the buffer and its size
-    let named = unsafe { ee_base::plat_core::path::PlatPathGetExecutableName(exe.as_mut_ptr().cast(), 260) };
-    let exe_name: &[u8] = if named != 0 {
-        // SAFETY: the platform wrote a terminated name
-        unsafe { CStr::from_ptr(exe.as_ptr() as *const c_char) }.to_bytes()
-    } else {
-        b""
-    };
-    let mut checksum = folder_checksum(file.0, NET_EXE, exe_name);
+    // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
+    // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
+    // the same on every platform. The data files below are what still have to match.
+    let mut checksum = entry_lobby_code(ENTRY_COMMIT);
     // the db tables, which the game reads only as text (EEDbFindFile; the original summed the .dat files here)
     checksum = checksum.wrapping_add(folder_checksum(file.0, NET_DB, b"*.csv"));
     checksum = checksum.wrapping_add(folder_checksum(file.0, NET_DB, b"*.yaml"));
@@ -380,16 +391,16 @@ fn load_game(name: &[u8]) {
     let mut file: P = 0;
     if h(O::EntryOpenSavedGame, 0, &[pa(name.as_ptr() as P), ptr(&mut file)]) == ENTRY_OK {
         h(O::EntryOptionsWriteLock, 0, &[]);
-        h(O::LobbyOptionsSetDefaults, 0, &[]);
+        super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut std::ffi::c_void);
         super::records::lobby_options().mLoadType = 2;
         h(O::EntryOptionsMapTypeOf, file, &[]);
         h(O::EntryOptionsWriteUnlock, 0, &[]);
         h(O::FxFileSpecDelete, file, &[]);
-        h(O::EntryNotMultiplayer, 0, &[]);
+        super::records::g_state_options().mIsMultiplayer = false;
         h(O::EntryNewServer, 0, &[]);
         h(O::EntryServerStartThreads, 0, &[]);
         super::session_objs::server_tail(super::globals::get!(gCommunications) as P).mNumLoadResponses = 0;
-        h(O::EntrySetGameStateLoadType, 0, &[2]);
+        super::records::g_state_options().mLoadType = 2;
         h(O::EntryServerStopPing, 0, &[]);
         super::session_objs::server_tail(super::globals::get!(gCommunications) as P).mLoadState = 1;
         super::records::ui_manager().mInScenarioEditor = false;
@@ -483,6 +494,24 @@ const ENTRY_MESSAGE_ERROR: u32 = 0x10;
 const ENTRY_S_OK: i64 = 0;
 const ENTRY_S_FALSE: i64 = 1;
 
+/// `CoInitialize(NULL)` on Windows (S_OK elsewhere).
+fn com_initialize() -> i64 {
+    #[cfg(all(windows, not(test)))]
+    // SAFETY: this thread's COM start, as the original's
+    return i64::from(unsafe { windows_sys::Win32::System::Com::CoInitialize(std::ptr::null()) });
+    #[allow(unreachable_code)]
+    ENTRY_S_OK
+}
+
+/// `CoUninitialize()` on Windows.
+fn com_uninitialize() {
+    #[cfg(all(windows, not(test)))]
+    // SAFETY: after com_initialize, on the same thread
+    unsafe {
+        windows_sys::Win32::System::Com::CoUninitialize()
+    };
+}
+
 /// EEEmptyShutdown: the network's shutdown routine does nothing.
 extern "C" fn empty_shutdown(_shutdown: bool) {}
 
@@ -529,7 +558,7 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
     let mut splash = super::start_screen::StartScreen::new(instance as usize);
     let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;
     // the simulation: any number of copies at once
-    if sim || h(O::RunInstanceMutex, 0, &[]) != 0 {
+    if sim || EECreateInstanceMutex() {
         // the window system: the window class "Empire Earth Expansion" with the game's icon, its events pumped by the
         // UI thread's TSThread::Receive (this thread: EEUserInterface::Run runs on it)
         PlatWindowSetAppName(c"Empire Earth Expansion".as_ptr(), 0x66);
@@ -538,24 +567,24 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
             return 1;
         }
         super::window_pump::install();
-        let com = h(O::RunComInit, 0, &[]);
-        h(O::Verify, 0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600]);
+        let com = com_initialize();
+        crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
         ee_base::util::fp::ee_util_fp_set_precision(
             ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as c_ulong,
         );
         // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
         // (the original's first command-line pass here only chose whether to play the intro movies)
-        h(O::RunSetInstance, 0, &[pa(instance as P)]);
+        super::globals::set!(gInstance, instance); // WinMain's instance (the original's 0x5319d8)
         ee_base::error::ee_error_initialize();
         // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was started
         // from: its Data, Users and config.yaml are found relative to it (the original used the current directory)
         PlatPathEnterDataRoot();
         h(O::RunFsInitialize, 0, &[]);
         let resource = h(O::RunNewResource, 0, &[pa(instance as P)]);
-        h(O::Verify, 0, &[resource, 3632]);
+        crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
         super::preferences::ee_gamecpp_prefs_init_defaults();
-        let loaded = h(O::RunPreferencesLoad, 0, &[]);
-        h(O::Verify, 0, &[(loaded == ENTRY_OK) as i64, 3637]);
+        let loaded = super::preferences::ee_gamecpp_prefs_load(gobj::prefs() as *mut std::ffi::c_void) as i64;
+        crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
         if sim {
             sim_preferences();
         }
@@ -588,11 +617,108 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
             h(O::DataPathDereference, 0, &[]);
             h(O::CivPathDereference, 0, &[]);
         }
-        h(O::RunComUninit, 0, &[]);
+        com_uninitialize();
         PlatWindowSystemStop();
     }
     drop(splash);
     0
+}
+
+/// WinMain (was Empire Earth.cpp's): the Windows entry point, EE-AOC.exe's (the C library's WinMainCRTStartup calls
+/// it) and EE-SIM.exe's run of the game ([`crate::sim_driver::ffi::ee_sim_exe_main`]); the previous instance and
+/// show command arguments are unused. TEST ONLY: the test profile's build (the `test_profile` feature,
+/// tools/build.py --test-profile) first loads the harness's presentation bridge when it is staged (the DLL builds'
+/// plug-in scan loaded every DLL of the folder); the default exe has no such load.
+///
+/// # Safety
+/// `command_line` is a terminated C string; `instance` the module's.
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn WinMain(
+    instance: *mut std::ffi::c_void,
+    _previous: *mut std::ffi::c_void,
+    command_line: *const c_char,
+    _show: i32,
+) -> i32 {
+    #[cfg(feature = "test_profile")]
+    // SAFETY: a terminated name; a missing DLL is no error
+    unsafe {
+        windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
+    }
+    // SAFETY: the caller's contract
+    unsafe { ee_gamecpp_entry_run(instance, command_line) }
+}
+
+/// The single-instance mutex's handle (was Empire Earth.cpp's sInstanceMutex).
+#[cfg(all(windows, not(test)))]
+static INSTANCE_MUTEX: std::sync::atomic::AtomicPtr<std::ffi::c_void> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+/// The single-instance mutex's name. TEST ONLY: under the UI fixture (EE_TEST_UI), EE_TEST_INSTANCE=<name> names
+/// the mutex per instance, so that a two-instance test (tools/harness/lan_game.py) can run both games on one
+/// machine. (Out of line: the environment's reads keep their own GetLastError calls out of
+/// [`EECreateInstanceMutex`]'s body, where the harness finds its one.)
+#[inline(never)]
+pub fn instance_mutex_name(test_ui: bool, instance: Option<&[u8]>) -> CString {
+    let mut name = b"MadDocSoftwarePresentsEmpireEarthExpansion".to_vec();
+    if let Some(instance) = instance.filter(|i| test_ui && !i.is_empty()) {
+        name.push(b'-');
+        name.extend_from_slice(instance);
+    }
+    CString::new(name).unwrap_or_default()
+}
+
+#[cfg(all(windows, not(test)))]
+#[inline(never)]
+fn instance_mutex_name_of_environment() -> CString {
+    let instance = std::env::var_os("EE_TEST_INSTANCE");
+    let instance = instance.as_ref().and_then(|i| i.to_str()).map(str::as_bytes);
+    instance_mutex_name(std::env::var_os("EE_TEST_UI").is_some(), instance)
+}
+
+/// EECreateInstanceMutex (was Empire Earth.cpp's; called by the start-up, the original's 0x540d73): the
+/// single-instance mutex created; false when another copy of the game already holds it. Kept under its name and out
+/// of line: the legacy harness hooks it by map name (tools/harness/game_session.py MUTEX_SYMBOL).
+#[no_mangle]
+#[inline(never)]
+pub extern "C" fn EECreateInstanceMutex() -> bool {
+    #[cfg(all(windows, not(test)))]
+    {
+        let name = instance_mutex_name_of_environment();
+        use windows_sys::Win32::{Foundation::GetLastError, System::Threading::CreateMutexA};
+        // SAFETY: a terminated name; GetLastError right after the call (one `call [__imp_GetLastError]`: the legacy
+        // harness finds that instruction, tools/harness/game_session.py mutex_bypass_rva)
+        let (handle, error) = unsafe {
+            let handle = CreateMutexA(std::ptr::null(), 0, name.as_ptr().cast());
+            (handle, if handle.is_null() { 0 } else { GetLastError() })
+        };
+        INSTANCE_MUTEX.store(handle, std::sync::atomic::Ordering::Relaxed);
+        !handle.is_null() && error == 0
+    }
+    #[cfg(all(windows, test))]
+    {
+        panic!("no platform in the tests")
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: a terminated name (the POSIX platform's lock file; one name: a POSIX test runs one game per user)
+        unsafe {
+            ee_base::plat_core::message::PlatSystemSingleInstance(
+                c"MadDocSoftwarePresentsEmpireEarthExpansion".as_ptr(),
+            ) != 0
+        }
+    }
+}
+
+/// EEReleaseInstanceMutex (was Empire Earth.cpp's; a shutdown routine, registered by the start-up): the
+/// single-instance mutex closed and the preferences saved.
+pub(super) extern "C" fn release_instance_mutex(_shutdown: bool) {
+    #[cfg(all(windows, not(test)))]
+    // SAFETY: the mutex's handle (or null: CloseHandle fails)
+    unsafe {
+        windows_sys::Win32::Foundation::CloseHandle(INSTANCE_MUTEX.load(std::sync::atomic::Ordering::Relaxed));
+    }
+    super::preferences::ee_gamecpp_prefs_save(gobj::prefs() as *mut std::ffi::c_void);
 }
 
 #[cfg(test)]
@@ -623,6 +749,21 @@ mod tests {
         assert_eq!(entry_scan_long(b"-12", 7), -12);
         assert_eq!(entry_scan_long(b"abc", 7), 7);
         assert_eq!(entry_scan_long(b"", 9), 9);
+    }
+
+    #[test]
+    fn the_lobby_code_is_fnv1a_of_the_commit() {
+        // The published FNV-1a 32-bit values: the same on every platform, not std's seeded hasher.
+        assert_eq!(entry_lobby_code(""), 0x811c_9dc5);
+        assert_eq!(entry_lobby_code("a"), 0xe40c_292c);
+        assert_eq!(entry_lobby_code("foobar"), 0xbf9c_f968);
+        // commits that differ in one digit start different checksums
+        let a = "f6d283f42b8a0e1c3d5f7a9b2c4e6f8a0b1c2d3e";
+        let b = "f6d283f42b8a0e1c3d5f7a9b2c4e6f8a0b1c2d3f";
+        assert_ne!(entry_lobby_code(a), entry_lobby_code(b));
+        // build.rs sets the commit: 40 hex digits in a checkout, `unknown` without one
+        let hex = ENTRY_COMMIT.len() >= 40 && ENTRY_COMMIT.bytes().all(|c| c.is_ascii_hexdigit());
+        assert!(ENTRY_COMMIT == "unknown" || hex);
     }
 
     #[test]

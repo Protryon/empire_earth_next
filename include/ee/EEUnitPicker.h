@@ -27,10 +27,10 @@ struct EEUnitPickerEntry : public GEPhysicalModel {
 
 #endif
 
-class EEUnitPicker {                        // RTTI, vtable 0x441c48 (one slot)
+class EEUnitPicker {                        // RTTI, vtable 0x441c48 (one slot: the destructor; units round 19: no vtable)
 public:
     EEUnitPicker(unsigned long inCapacity);
-    virtual ~EEUnitPicker();  // +0x00 (??_G 0x118dbb; dtor 0x118e35)
+    ~EEUnitPicker();  // (??_G 0x118dbb; dtor 0x118e35)
     // 0x119540: the unit under inPoint (referenced; 0 if none) (provisional name). The caller holds the world's lock
     EEUnit* PickUnit(const GE2DPoint& inPoint, long inPreferResources);
     // port (R5a.3): PickUnit without the reference, for the frame's capture (the world's lock is held throughout)
@@ -39,12 +39,10 @@ public:
     // the picker's lock (the original addressed mLock as a global, gUnitPickerLock 0x529014)
     TSCriticalSection* GetLock() const { return this->mLock; }
 #endif
-private:
-    friend struct EEPickOps;                // the walks' host (EEUnitPicker.cpp)
+    // the members (public: gamecpp gfxops_direct.rs reads them in place and makes the entries)
     // port (R4.4, twenty-sixth round; round 11): PickUnits (with its worker PickUnitsOfType 0x118eaf) and
     // PickUnitsInRectangle's walk, PickUnit's search FindUnit: gamecpp picker.rs over ee_gfx pick_walk.rs. ReferenceCarriers
     // 0x119faa is gone with the references (R5a.3)
-    EEUnit* GetEntryUnit(unsigned long inIndex);   // an entry's unit, or NULL once it has left the world
 #ifdef LLE_GEVIEWPORT_H
     GEViewport mViewport;                   // +0x14 (Reset copies the main viewport 0x4e8f08)
     TSCriticalSection* mLock;               // +0x29c (named by the ctor's assert)

@@ -24,6 +24,14 @@ public:
     virtual ~LobbyRustEvent() { ee_won_lobbyevt_free(this->mEvt); }
     EeWonLobbyEvt* mEvt;
 };
+#ifndef EE_LOBBYEVT_STANDIN
+// the controls' events are Rust-made in the game (ctlgame.rs, lobbyevt.rs new_event: R6 WON lobby/net 45), their mEvt
+// where the Rust-made component event keeps its subclass member
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(LobbyRustEvent, mEvt) == EE_WON_COMP_EVENT_EXT_AT, "compobj.rs EeWonCompEvent ext");
+#pragma clang diagnostic pop
+#endif
 // a member's value: a number, an object (no reference added), an address's value
 inline intptr_t LobbyEvtGet(const ComponentEvent* e, LobbyEvtField f)
 { return ee_won_lobbyevt_get(static_cast<const LobbyRustEvent*>(e)->mEvt, f); }
@@ -71,7 +79,7 @@ EE_LOBBYEVT(PlayerChangedEvent, PlayerChanged, (LobbyClient* c, int k), k, Lobby
 EE_LOBBYEVT(PlayerTeamChangedEvent, PlayerTeamChanged, (LobbyClient* c, int k), k, LobbyEvtObj(c))
 EE_LOBBYEVT(ServerChangedEvent, ServerChanged, (LobbyServer* s, int k), k, LobbyEvtObj(s))
 EE_LOBBYEVT(ClientActionEvent, ClientAction, (int a, const int& inRoomSpec, LobbyClient* c), a, inRoomSpec, LobbyEvtObj(c))
-inline LobbyEvent* GotHTTPDocumentEvent(RustServerOp* inOp)
+inline LobbyEvent* GotHTTPDocumentEvent(const void* inOp) // a server op (RustServerOp)
 { const intptr_t v[] = {LobbyEvtObj(inOp)}; return LobbyEvtNew(LobbyEvent_GotHTTPDocument, LobbyEvtKind::GotHttpDocument, v); }
 EE_LOBBYEVT(ChangeDirectConnectEvent, ChangeDirectConnect, (int k, LobbyGame* g), k, LobbyEvtObj(g))
 EE_LOBBYEVT(ClientChangedEvent, ClientChanged, (LobbyClient* c, const int& inRoomSpec, int k), k, LobbyEvtObj(c), inRoomSpec)

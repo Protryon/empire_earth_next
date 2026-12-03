@@ -12,11 +12,15 @@
 #include "lle/UWideString.h"
 #include "lle/GEFont.h"
 #include "rust/render/gestate.h"
+#include "rust/render/ge.h"      // ee_ge_text_make, ee_ge_text_free
 
 class LLE_API GEText {
 public:
-    GEText(GEFont* inFont) : mRust(ee_ge_game_text_new(this, inFont)) {}
-    ~GEText() { ee_ge_text_destroy(this->mRust); }
+    // `GEText::Make(font)` and its `delete` (LLE/UI round 13: Rust-made and freed, cppobj.rs `made`)
+    static GEText* Make(GEFont* inFont) { return static_cast<GEText*>(ee_ge_text_make(inFont)); }
+    static void Free(GEText* inText) { ee_ge_text_free(inText); }
+    GEText() = delete;
+    ~GEText() = delete;
     void operator=(const GEText& inText) { ee_ge_text_assign(this->mRust, inText.mRust); }
     const GEColor& GetBgColor() const { return *reinterpret_cast<const GEColor*>(ee_ge_text_color(this->mRust, false)); }
     const GEColor& GetFgColor() const { return *reinterpret_cast<const GEColor*>(ee_ge_text_color(this->mRust, true)); }

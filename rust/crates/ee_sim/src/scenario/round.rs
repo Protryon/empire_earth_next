@@ -33,7 +33,7 @@ pub const EE_SCENARIO_ROUND_EFFECT_EXISTS: u32 = 9;
 /// `mEffects[a]->Execute(b != 0)`.
 pub const EE_SCENARIO_ROUND_EXECUTE: u32 = 10;
 /// `mLastChatText.Clear()`.
-pub const EE_SCENARIO_ROUND_CLEAR_CHAT: u32 = 11;
+pub(crate) const EE_SCENARIO_ROUND_CLEAR_CHAT: u32 = 11;
 /// TEST ONLY: the SMUP record (`a`: the human flag) while the capture is on.
 pub const EE_SCENARIO_ROUND_CAPTURE: u32 = 12;
 /// The letterbox's state `gF4BE374`'s bits (an `f32`; 1 once it is gone).
@@ -42,8 +42,7 @@ pub const EE_SCENARIO_ROUND_LETTERBOX: u32 = 13;
 pub const EE_SCENARIO_ROUND_EXIT_CINEMATIC: u32 = 14;
 /// `mMessages[a].mIsCinematic` (1/0).
 pub const EE_SCENARIO_ROUND_MESSAGE_CINEMATIC: u32 = 15;
-/// `&mMessages[a]`'s record (`static_cast<EeScenarioMessageFields*>`: EESMDialogMessage has a vtable, so the record
-/// is not at the message's address).
+/// `&mMessages[a]` (its record is its first base: no vtable since scenario/RTS round 3).
 pub const EE_SCENARIO_ROUND_MESSAGE_AT: u32 = 95;
 /// Dialog message a shown and erased: the one-shot sounds stopped for a voiced one, posted to the interface, the
 /// camera moved to its unit (when it exists and the scroll speed is not negative).

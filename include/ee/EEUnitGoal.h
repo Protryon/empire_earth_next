@@ -36,8 +36,6 @@ class GE2DPoint;
 class GE3DPoint;
 class UWideString;
 struct EeUnitsGoalIo;
-struct EeUnitsLocationGoal;                 // rust/sim/units.h (Location)
-struct EeCombatAttackGoal;                  // rust/sim/combat.h (Attack)
 
 class EEUnitGoal : public EeUnitsGoalBase {
 public:
@@ -49,170 +47,25 @@ public:
     static void operator delete(void* inGoal);
     ~EEUnitGoal();
 
-    // the original's virtuals (vtable 0x43cc64, by slot), each one call of the kind's body
-    void GetDestination(EEComplexUnit* inUnit, GE3DPoint& outLocation);
-    // +0x0c (the gather goal reports 5000 while not active)
-    bool IsActive(unsigned long* outValue);   // goal_calls.rs
-    EEUnitGoal* Clone();  // +0x10
-    void DumpOutOfSynch(FILE* inFile);                         // +0x14
-    long GetOutOfSynchChecksum();   // +0x18
-    void GetDebugLine(UWideString& ioText);                    // +0x1c
-    // +0x24 (kGoalLoadTransport, kGoalLoadGarrison)
-    void GetGoalLocation(GE3DPoint& outLocation);
-    long GetStartAction();            // +0x30
-    unsigned long GetCreationTime() { return this->mCreationTime; }   // +0x38
-    void SetOwner(EEComplexUnit* inUnit);   // +0x3c
-    void Step(EEComplexUnit* inUnit);            // +0x40
-    void Abandon(EEComplexUnit* inUnit);        // +0x4c
-    long RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion);  // +0x50
-    void Start(EEComplexUnit* inUnit);          // +0x54
-    // +0x5c: the base goal's count, then the kind's (the attack unit's: 0 also clears the sidestep count)
-    bool EvaluateCondition(EEComplexUnit* inUnit, unsigned long inEvent);  // +0x64
-    void ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew, EEComplexUnit* inUnit);  // +0x6c
-    bool Suits(EEUnit* inUnit);    // +0x70
-    void Work(EEComplexUnit* inUnit);           // +0x74
+    // two of the original's virtuals (vtable 0x43cc64: +0x14, +0x1c) that write a file or a text
+    void DumpOutOfSynch(FILE* inFile);
+    void GetDebugLine(UWideString& ioText);
 
     // one body of the goal with the registered world host (ee_units goal_obj.rs), an object's handle
     int64_t Call(int32_t inOperation, uint64_t inA = 0, uint64_t inB = 0, EeUnitsGoalIo* ioArgs = NULL) const;
-    // the same with an answer block of three integers (the bodies' {{x, y, z}} blocks: ee_units goal_calls.rs)
-    int64_t Call3(int32_t inOperation, uint64_t inA, uint64_t inB, int64_t inI0, int64_t inI1 = 0, int64_t inI2 = 0) const;
     const EeUnitsGoalBase* Base() const { return reinterpret_cast<const EeUnitsGoalBase*>(this); }
     static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
-    // a Rust point (ee_base math types.rs Ge3DPoint) as a GE3DPoint
-    static GE3DPoint PointOf(const EeGe3DPoint& inPoint) { return GE3DPoint(inPoint.mX, inPoint.mY, inPoint.mZ); }
     // the object of a handle a body answers
     template <class T> static T* Of(int64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
-    // a new goal of a kind made by its body's operation (the New functions)
-    static EEUnitGoal* New(unsigned char inKind, bool inArg, int32_t inOperation, uint64_t inA = 0, uint64_t inB = 0,
-                           EeUnitsGoalIo* ioArgs = NULL);
-    // one field of a body's answer block
-    int64_t Field(int32_t inOperation, int inIndex) const;
-    EeUnitsLocationGoal Location() const;
-    EeCombatAttackGoal Attack() const;
 
-    // the copies pass it through a byte temporary, the other bools straight (provisional name)
-    bool GetB1C() const { return this->mB1C; }
-    unsigned char GetKind() const { return this->mKind; }
+    // (a new location goal: ee_units_goal_new_location, a gather goal: ee_units_goal_new_io(kGoalGather, ...))
 
-    // a location goal (kGoalLocation; ee_units location.rs; the four EEUGLocation constructors): at the point (x, y, z;
-    // a map position at height 0; a 3D point) with the forced-move, facing (its yaw), auto-waypoint flags and the
-    // group path state; or the load's empty goal (at 0, 0, 0, yaw 0, no facing). None uses group movement.
-    static EEUnitGoal* NewLocation(float inX, float inY, float inZ, bool inArg, bool inIsForcedMove, bool inShouldFace,
-                                   float inYaw, bool inIsAutoWaypoint, unsigned char inGroupPathState);
-    static EEUnitGoal* NewLocation(const GE2DPoint& inLocation, bool inArg, bool inIsForcedMove, bool inShouldFace,
-                                   float inYaw, bool inIsAutoWaypoint, unsigned char inGroupPathState)
-    {
-        return NewLocation(inLocation.GetX(), inLocation.GetY(), 0.0f, inArg, inIsForcedMove, inShouldFace, inYaw,
-                           inIsAutoWaypoint, inGroupPathState);
-    }
-    static EEUnitGoal* NewLocation(const GE3DPoint* inLocation, bool inArg, bool inIsForcedMove, bool inShouldFace,
-                                   float inYaw, bool inIsAutoWaypoint, unsigned char inGroupPathState)
-    {
-        return NewLocation(inLocation->GetX(), inLocation->GetY(), inLocation->GetZ(), inArg, inIsForcedMove, inShouldFace,
-                           inYaw, inIsAutoWaypoint, inGroupPathState);
-    }
-    static EEUnitGoal* NewLocation(bool inArg, bool inIsForcedMove, bool inIsAutoWaypoint, unsigned char inGroupPathState)
-    {
-        return NewLocation(0.0f, 0.0f, 0.0f, inArg, inIsForcedMove, false, 0.0f, inIsAutoWaypoint, inGroupPathState);
-    }
-    // the location goal's members (EEUGLocation's accessors; the record's fields, no host call): its point, the yaw
-    // to face, the flags and the group path state
-    GE3DPoint GetLocation() const;
-    void SetLocation(const GE3DPoint& inLocation);
-    bool GetIsForcedMove() const;
-    bool GetIsAutoWaypoint() const;
-    void SetUseGroupMovement(bool inValue);
-    // whether inUnit faces the goal's yaw (within a degree); if so it is turned to it exactly (EEUGLocation::FaceYaw)
-
-    // a patrol (kGoalPatrol): a new empty patrol group, no point (EEUGPatrol(inArg)); or an existing group and the
-    // point to start at, both referenced (EEUGPatrol(inGroup, inTarget, inArg))
-    static EEUnitGoal* NewPatrol(bool inArg);
-    static EEUnitGoal* NewPatrol(EEPPatrolGroup* inGroup, EEComplexUnit* inTarget, bool inArg);
-    // the patrol's group, its current point, the group moved to inGroup (the references moved)
-    EEPPatrolGroup* GetPatrolGroup();
-    EEComplexUnit* GetPatrolTarget();
-    void SetPatrolGroup(EEPPatrolGroup* inGroup);
-
-    // a cast (kGoalCastCalamity): the source casts the calamity of technology inCalamityType on the target unit or
-    // at the tile, both units referenced (EEUGCastCalamity(...)); or the load's empty goal (EEUGCastCalamity(inArg))
-    static EEUnitGoal* NewCastCalamity(EEComplexUnit* inSource, EEUnit* inTarget, long inTileX, long inTileY,
-                                       long inCalamityType, bool inArg);
-    static EEUnitGoal* NewCastCalamity(bool inArg);
-    // the cast's technology (its tile and target unit when asked); where the calamity goes (the target, the source
-    // for two technologies, else the tile; at the flying source's height)
-    long GetCalamityType(long* outTileX = NULL, long* outTileY = NULL, EEUnit** outTarget = NULL);
-    void GetCalamityTargetLocation(GE3DPoint& outLocation);
-
-    // an explore goal (kGoalExplore): no tile searched yet (EEUGExplore(inArg)); the tile being explored's centre
-    // (x and y only: EEUGExplore's GetTileCenter), the tile set
-    static EEUnitGoal* NewExplore(bool inArg);
-    void GetExploreTileCenter(GE3DPoint& outLocation);
-
-    // an unload (kGoalUnloadTransport): the transport (referenced) unloads at the tile, its unload tiles found when
-    // it carries cargo (EEUGUnloadTransport(...)); or the load's empty goal (EEUGUnloadTransport(inArg))
-    static EEUnitGoal* NewUnloadTransport(EEComplexUnit* inTransport, long inX, long inY, bool inArg);
-    static EEUnitGoal* NewUnloadTransport(bool inArg);
-    // the transport (its unload tile when asked); another transport (the reference moved, its range taken); whether
-    // the transport can unload at the tile (its class's test, else a free tile)
-    EEComplexUnit* GetUnloadTransport(long* outX = NULL, long* outY = NULL);
-    bool CanUnloadAtDestination();
-
-    // the combat lane's goals (ee_combat goal_objects.rs, goal_attack.rs; EEUGRust.cpp's GoalOp): an attack on the
-    // ground at inTarget (kGoalAttackGround; EEUGAttackGround(inTarget, inArg), the load's at 0, 0, 0) and its point
-    static EEUnitGoal* NewAttackGround(const GE3DPoint& inTarget, bool inArg);
-    GE3DPoint GetGroundTarget();
-    // an attack on a unit (kGoalAttackUnit; EEUGAttackUnit(inAttacker, inTarget, inArg3, inIsConvert): a multi-part
-    // target's attack part, the target referenced, the attack counts; the load's EEUGAttackUnit(inArg) empty), its
-    // target, attacker, last known target tile, convert flag, destination and sidestep count
-    static EEUnitGoal* NewAttackUnit(EEComplexUnit* inAttacker, EEUnit* inTarget, bool inArg3, bool inIsConvert);
+    // an attack on a unit's target (kGoalAttackUnit; ee_combat goal_objects.rs)
     EEUnit* GetAttackTarget() const;
-    // the old SetTarget (the reference moved, the tile)
-    void SetAttackTarget(EEUnit* inTarget);
-    // a gate target becomes the part EEGetAttackPart gives
-    // a heal (kGoalHealUnit; EEUGHealUnit(inTarget, inArg): the location goal at the healee's position, the healee
-    // referenced; the load's EEUGHealUnit(inArg): no healee, at 0, 0, 0), its healee, and the location it was made at
-    // (the heal goal derived from EEUGLocation until it moved: ee_units_goal_location_point_any reads it)
-    static EEUnitGoal* NewHealUnit(EEComplexUnit* inTarget, bool inArg);
-    static EEUnitGoal* NewHealUnit(bool inArg);
-    EEComplexUnit* GetHealTarget() const;
-    // a load goal (kGoalLoadTransport, kGoalLoadGarrison): the container and the units, all referenced; inUnits is
-    // sorted by id and loses its duplicates, as the original constructors did to the caller's list
-    // (EEUGLoadTransport/EEUGLoadGarrison(inContainer, inUnits, inArg)); or the load's empty goal
-    static EEUnitGoal* NewLoad(unsigned char inKind, EEComplexUnit* inContainer, std::vector<EEComplexUnit*>& inUnits,
-                               bool inArg);
-    static EEUnitGoal* NewLoad(unsigned char inKind, bool inArg);
-    // the container, its and the units' rendezvous tiles, the garrison's valid flag (a building it can upgrade or a
-    // capitol); the units to load (each added unless listed)
-    EEComplexUnit* GetLoadContainer();
-    U2DPoint<long> GetLoadContainerTile();
-    U2DPoint<long> GetLoadUnitTile();
-    bool IsLoadGarrisonValid();
-    unsigned long GetNumLoadUnits();
-    bool HasLoadUnit(EEComplexUnit* inUnit);
-    void AddLoadUnits(const std::vector<EEComplexUnit*>& inUnits);   // goal_calls.rs
+    // (a load goal: ee_units_goal_new_load, goal_calls.rs)
 
-    // a build/repair goal (kGoalBuildRepair): the player's goal on the building's first part, referenced
-    // (EEUGBuildRepair(inPlayer, inTarget, inArg)); or the load's empty goal (EEUGBuildRepair(inArg))
-    static EEUnitGoal* NewBuildRepair(EEPlayer* inPlayer, EEUnit* inTarget, bool inArg);
-    static EEUnitGoal* NewBuildRepair(bool inArg);
-    // the building (NULL once dropped), its class's type, technology, tech tree node and class as the goal took
-    // them; whether units other than the building block its footprint
-    EEUnit* GetBuildTarget();
-
-    // a gather goal (kGoalGather): the resource and the storage, both referenced (EEUGGather(inResource, inStorage,
-    // inArg)); or the load's empty goal (EEUGGather(inArg))
-    static EEUnitGoal* NewGather(EEUnit* inResource, EEUnit* inStorage, bool inArg);
-    static EEUnitGoal* NewGather(bool inArg);
-    // the resource, the storage, the gathering and waiting flags, the destination; a new resource or storage (the
-    // references moved)
-    EEUnit* GetGatherResource();
-    EEUnit* GetGatherStorage();
-    // a waiting area by the resource (true when found); an unfinished living settlement within twice the
-    // gatherer's line of sight (NULL if none)
-
-    // the members (mIsActive +0x04 of the original, mKind, mAction, mStartTime (saved from minor version 0x9d),
-    // mCreationTime (from 0xa4), mID the goal's number (from 0x64), mPathAttempts, mB1C (from 0xf), mB1D (from 0x87)):
-    // the Rust record EeUnitsGoalBase, the base above (ee_sim units goal_obj.rs)
+    // the members (mIsActive +0x04 of the original, mKind, mAction, mStartTime, mCreationTime, mID, mPathAttempts,
+    // mB1C, mB1D): the Rust record EeUnitsGoalBase, the base above (ee_sim units goal_obj.rs)
 };
 
 // EEUnitGoal::mKind's kinds: Rust's enum (ee_sim unit_ids.rs, rust/sim/unit_ids.h).

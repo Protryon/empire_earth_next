@@ -436,7 +436,7 @@ static void ServerOpPhase(int inCases)
         std::string anEmail = "e" + N(R(1000)) + "@x.org";
         for (int side = 0; side < 2; side++) {
             sRand = seed;
-            Objects s = {new ServerContext, new AuthContext, new BlockingSocket(0)};
+            Objects s = {ServerContextNew(), new AuthContext, new BlockingSocket(0)};
             s.mContext->AddRef(); s.mAuth->AddRef(); s.mSocket->AddRef();
             ServerContext* ctx = nullContext ? NULL : s.mContext;
             AuthContext* auth = nullAuth ? NULL : s.mAuth;

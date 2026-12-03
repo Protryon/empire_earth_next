@@ -19,7 +19,6 @@ mod sys {
         pub fn ee_screenscpp_pl_gate_unhighlight(player: i32, wall_type: i32);
         pub fn ee_screenscpp_pl_ghosts_enter();
         pub fn ee_screenscpp_pl_ghosts_leave();
-        pub fn ee_screenscpp_pl_ghosts_clear();
         pub fn ee_screenscpp_pl_gate_load_media(player: i32, unit_class: *mut c_void);
         pub fn ee_screenscpp_pl_gate_unload_media(player: i32, unit_class: *mut c_void);
         // the main game form's Cancel and Build (EEUIBuildWall.cpp), the scenario editor's (EESEUnit.cpp)
@@ -103,7 +102,6 @@ pub unsafe extern "C" fn ee_screens_gate_build(gate: *mut EeScreensBuildGateFiel
 const NO_POINT: EeScreensPoint = EeScreensPoint { x: -99.0, y: -99.0 };
 
 /// `EEUIBuildWall::Initialize`: starts wall placement for a player: no points yet, the wall class's media loaded.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_wall_initialize(wall: *mut EeScreensBuildWallFields, player: i32) {
     // SAFETY: the placement's live record
     unsafe {
@@ -117,7 +115,6 @@ pub unsafe extern "C" fn ee_screens_wall_initialize(wall: *mut EeScreensBuildWal
 }
 
 /// `EEUIBuildWall::Terminate`: ends wall placement: unlocks the cursor and unloads the wall class's media.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_wall_terminate(wall: *mut EeScreensBuildWallFields) {
     // SAFETY: the placement's live record
     unsafe {
@@ -127,20 +124,18 @@ pub unsafe extern "C" fn ee_screens_wall_terminate(wall: *mut EeScreensBuildWall
 }
 
 /// `EEUIBuildGate::ClearGhostUnits`: restores the player's wall colours and removes the gate ghost.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_gate_clear_ghosts(gate: *mut EeScreensBuildGateFields) {
     // SAFETY: the placement's live record
     unsafe {
         sys::ee_screenscpp_pl_gate_unhighlight((*gate).player, (*gate).wall_type);
         sys::ee_screenscpp_pl_ghosts_enter();
-        sys::ee_screenscpp_pl_ghosts_clear();
+        crate::screens::cpp_direct::world_clear_ghosts();
         sys::ee_screenscpp_pl_ghosts_leave();
     }
 }
 
 /// `EEUIBuildGate::Initialize`: starts gate placement for a player: highlights the walls a gate can go on and loads
 /// the gate's media.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_gate_initialize(gate: *mut EeScreensBuildGateFields, player: i32) {
     // SAFETY: the placement's live record
     unsafe {
@@ -156,7 +151,6 @@ pub unsafe extern "C" fn ee_screens_gate_initialize(gate: *mut EeScreensBuildGat
 
 /// `EEUIBuildGate::Terminate`: ends gate placement: removes highlights and ghosts, unlocks the cursor and unloads the
 /// gate's media.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_gate_terminate(gate: *mut EeScreensBuildGateFields) {
     // SAFETY: the placement's live record
     unsafe {

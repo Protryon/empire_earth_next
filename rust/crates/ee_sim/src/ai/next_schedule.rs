@@ -6,9 +6,8 @@
 
 use super::*;
 
-/// `EEGameLogTick(a)`; `gCPTraceHashOn`
+/// `EEGameLogTick(a)`
 pub const EE_AI_NEXT_HOST_GAME_LOG_TICK: i32 = 66;
-pub const EE_AI_NEXT_HOST_TRACE_HASH_ON: i32 = 67;
 
 /// `EEArtificialIntelligence`'s members: the players (`EEComputerPlayer*`), the interval, the next time and player.
 struct Schedule {
@@ -61,7 +60,7 @@ pub unsafe extern "C" fn ee_ai_update() {
     let time = now();
     host(EE_AI_NEXT_HOST_GAME_LOG_TICK, std::ptr::null_mut(), time as i64, 0, 0);
     let count = schedule().players.len();
-    if host(EE_AI_NEXT_HOST_TRACE_HASH_ON, std::ptr::null_mut(), 0, 0, 0) != 0 && count > 0 {
+    if crate::ai::personality::trace_hash_on() && count > 0 {
         trace::ee_ai_trace_hash(time);
     }
     // SAFETY: the caller's contract

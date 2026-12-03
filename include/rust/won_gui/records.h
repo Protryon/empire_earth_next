@@ -163,8 +163,102 @@ constexpr static const int32_t EE_WON_CFG_KEYS_WONLISTCTRLCONFIG_VIRTUAL24_KEY =
 /// WONSkinConfig::Virtual24(theInstruction) in WONSkinConfig.cpp: instruction keys (exact).
 constexpr static const int32_t EE_WON_CFG_KEYS_WONSKINCONFIG_VIRTUAL24_THEINSTRUCTION = 90;
 
-/// The offset of ListItem's record ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's vtable pointer and
-/// count).
+/// The size of a C++ `Component` (RefCount's head and compmem.rs's block), which is also a `Container`'s and a
+/// `LayoutPoint`'s (no members of their own): where a subclass's first member is.
+constexpr static const size_t EE_WON_COMPONENT_SIZE = 72;
+
+/// The offset of `RootContainer::mWindow` (its first member).
+constexpr static const size_t EE_WON_ROOT_WINDOW_AT = 72;
+
+/// Where the game's C++ classes keep the members Rust reads in place (R6 WON GUI round 46: the C++ registrations at
+/// static initialisation went; the class headers assert each; gamehost.rs hands them to the objects in the game).
+/// `ImageButton::mImages` (five `SmartPtr<Image>`, then `mStretch`).
+constexpr static const size_t EE_WON_IMAGE_BUTTON_IMAGES_AT = 80;
+
+/// `ComboBox::mEdit` (then `mButton`, `mListBox`, `mListArea`: one SmartPtr each).
+constexpr static const size_t EE_WON_COMBO_PARTS_AT = 72;
+
+/// `TextListItem::mText` (then `mFont` and `mImage`, one pointer each). RefCount's kind slot keeps this the same
+/// on MSVC and Itanium.
+constexpr static const size_t EE_WON_TEXT_ITEM_TEXT_AT = 40;
+
+/// `MenuItem::mSubMenu`.
+constexpr static const size_t EE_WON_MENU_ITEM_SUB_MENU_AT = 72;
+
+/// `ListArea::mFont` (then `mSelColor`; `mSortFunc` at `EE_WON_LIST_AREA_SORT_FUNC_AT`).
+constexpr static const size_t EE_WON_LIST_AREA_FONT_AT = 144;
+
+/// `ListArea::mItemToolTip` (held; made on the first item tip).
+constexpr static const size_t EE_WON_LIST_AREA_TIP_AT = 136;
+
+/// `ListArea::mSortFunc`.
+constexpr static const size_t EE_WON_LIST_AREA_SORT_FUNC_AT = 168;
+
+/// `ScrollArea::mViewport` (then `mBackground`).
+constexpr static const size_t EE_WON_SCROLL_AREA_VIEWPORT_AT = 72;
+
+/// `ScrollArea::mPane`.
+constexpr static const size_t EE_WON_SCROLL_AREA_PANE_AT = 112;
+
+/// `Font::mRust` (a Rust-made font, platfont.rs EeWonMadeFont: R6 WON round 52).
+constexpr static const size_t EE_WON_FONT_RUST_AT = 40;
+
+/// `Font::mStyle` (then `mSize`; `mRust` after them).
+constexpr static const size_t EE_WON_FONT_STYLE_AT = (EE_WON_FONT_RUST_AT - 8);
+
+/// `ComponentListItem::mComponent`.
+constexpr static const size_t EE_WON_COMP_ITEM_COMPONENT_AT = 40;
+
+/// `Background::mImage` (then `mComponent`).
+constexpr static const size_t EE_WON_BACKGROUND_IMAGE_AT = 16;
+
+/// `ListAreaToolTip::mListArea` (then `mItem`).
+constexpr static const size_t EE_WON_TIP_LIST_AREA_AT = 72;
+
+/// `InputBox::mText` (then `mIcon`, `mFont`, `mSelColor`, `mBackground` at +40, `mDisabledBackground` at +72).
+constexpr static const size_t EE_WON_INPUT_TEXT_AT = 88;
+
+/// `Label::mWrappedText` (then `mBackground`).
+constexpr static const size_t EE_WON_LABEL_TEXT_AT = 72;
+
+/// `MSButtonBase::mText`.
+constexpr static const size_t EE_WON_MS_BUTTON_TEXT_AT = 80;
+
+/// `TextSegment::mText` (then `mColor`, `mFont`, `mLineBreak`; TextLink's `mPressed` at +32, `mDownColor` +36, `mNormalColor` +40).
+constexpr static const size_t EE_WON_SEGMENT_TEXT_AT = 16;
+
+/// The chat's `ChatLink::mEnabled` (the lobby's TextLink: whether it can still be clicked, its `IsLink`).
+constexpr static const size_t EE_WON_CHAT_LINK_ENABLED_AT = 104;
+
+/// `TextArea::mFont` (then `mLinkFont`, `mSelColor`).
+constexpr static const size_t EE_WON_TEXT_AREA_FONT_AT = 128;
+
+/// `TabCtrl::mContainerLayout`.
+constexpr static const size_t EE_WON_TAB_CONTAINER_LAYOUT_AT = 72;
+
+/// `BrowserComponent::mHTMLView`.
+constexpr static const size_t EE_WON_BROWSER_VIEW_AT = 72;
+
+/// `Window::mDisplayContext` (held).
+constexpr static const size_t EE_WON_WINDOW_CONTEXT_AT = 32;
+
+/// `Window::mManager` (then `mRoot`, `mFontMap`).
+constexpr static const size_t EE_WON_WINDOW_MANAGER_AT = (EE_WON_WINDOW_CONTEXT_AT + 8);
+
+/// `Window::mFontMap` (its `EeWonFontMap*`).
+constexpr static const size_t EE_WON_WINDOW_FONT_MAP_AT = (EE_WON_WINDOW_CONTEXT_AT + 24);
+
+/// `WindowManager::mColorScheme`.
+constexpr static const size_t EE_WON_WM_SCHEME_AT = 40;
+
+/// `WindowManager::mImageDecoder` (its `EeWonImgDecoder*` the first word; R6 WON round 52)
+constexpr static const size_t EE_WON_WM_DECODER_AT = 48;
+
+/// `ColorScheme::mColors`.
+constexpr static const size_t EE_WON_SCHEME_COLORS_AT = 16;
+
+/// The offset of ListItem's record ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's vtable pointer,
+/// count, and kind slot).
 constexpr static const size_t EE_WON_LIST_ITEM_AT = 16;
 
 /// The size of a C++ `ListItem` (RefCount's 16 bytes and the record): the unit of the pointer difference RustRow's
@@ -948,7 +1042,7 @@ enum class EeWonGuiOp : uint32_t {
   CtorMenuFont,
   /// `SetListFlags(0x806, true)`.
   CtorMenuListFlags,
-  /// `SetBackground(WONShellNew(EeWonShellKind::MsPopup))`.
+  /// `SetBackground(WONShellNew(EeWonShellKind::MsPopup))` (no step since R6 WON GUI round 49: PopupMenu's C++ constructor's).
   CtorMenuBackground,
   /// `mTextColor = 0x8000000c`.
   CtorMenuTextColor,
@@ -1237,6 +1331,76 @@ enum class EeWonCfgArg : int32_t {
   StrLen = 9,
   /// The components' count (`nc`).
   CompCount = 10,
+  /// `&bg` (a `Background*`).
+  Background = 11,
+  /// `&fr` (a `WONFrame*`, laid out as shell_won.rs's `EeWonFrameIn`: the image borrowed).
+  Frame = 12,
+  /// `snd.get()` (a `Sound*`; R6 WON round 52: the frame's slots for the setters and ops moved to cfggame.rs).
+  Sound = 13,
+  /// `cur.get()` (a `Cursor*`).
+  Cursor = 14,
+  /// `&i[0]` (twelve ints).
+  IntsAt = 15,
+  /// `&ni`.
+  IntCountAt = 16,
+  /// `&c[0]` (two `Component*`).
+  CompsAt = 17,
+  /// `&nc`.
+  CompCountAt = 18,
+  /// `&lay` (a SmartPtr: one pointer).
+  LayAt = 19,
+  /// `&raw` (a SmartPtr).
+  RawAt = 20,
+  /// `&child` (a SmartPtr).
+  ChildAt = 21,
+};
+
+/// A Rust widget object's kind (the module that made it).
+enum class EeWonGuiKind : uint8_t {
+  /// inputobj.rs `EeWonInput`
+  Input = 1,
+  /// labelobj.rs `EeWonLabel`
+  Label,
+  /// btnobj.rs `EeWonButton`
+  Button,
+  /// msbtnobj.rs `EeWonMsButton`
+  MsButton,
+  /// comboobj.rs `EeWonComboBox`
+  Combo,
+  /// listobj.rs `EeWonList`
+  List,
+  /// multiobj.rs `EeWonMulti`
+  Multi,
+  /// treeobj.rs `EeWonTree`
+  Tree,
+  /// ctobj.rs `EeWonContainer`
+  Container,
+  /// dialogobj.rs `EeWonDialog`
+  Dialog,
+  /// textobj.rs `EeWonText`
+  Text,
+  /// menuobj.rs `EeWonMenu`
+  Menu,
+  /// wonbtnobj.rs `EeWonWonButton`
+  WonButton,
+  /// paneobj.rs `EeWonScrollPane`
+  Pane,
+  /// treeobj.rs `EeWonTNode` (a tree row, by its `TreeItem`)
+  TreeNode,
+  /// scrollerobj.rs `EeWonScroller`
+  Scroller,
+  /// barobj.rs `EeWonScrollbar`
+  Bar,
+  /// multiobj.rs `EeWonMHead`
+  MHead,
+  /// tabobj.rs `EeWonTabCtrl`
+  Tab,
+  /// shell.rs `EeWonShell` (a generic widget shell's kind)
+  Shell,
+  /// splitobj.rs `EeWonSplitter`
+  Splitter,
+  /// multiobj.rs `EeWonMRow` (a multi-column row, by its `MultiListItem`)
+  MRow,
 };
 
 /// The inward calls: Component's methods (`a`, `b`, `c` the arguments; pointers as `intptr_t`).
@@ -1419,6 +1583,212 @@ enum class EeWonCompCall : uint32_t {
   ButtonText,
 };
 
+/// The inward calls (the C++ shell's virtuals and methods).
+enum class EeWonLabelCall : uint32_t {
+  /// `Virtual08` (SizeChanged).
+  SizeChanged = 1,
+  /// `GetDesiredSize(*a, *b)` (`a`, `b` point at i32s).
+  DesiredSize,
+  /// `Paint(*a)` (`a` the Graphics).
+  Paint,
+  /// `SetText`'s steps after the C++ set the wrapped text: refit, and repaint when `a != 0`.
+  TextSet,
+  /// `SetHorzAlign(a)`.
+  SetHorzAlign,
+  /// `SetVertAlign(a)`.
+  SetVertAlign,
+  /// `SetWrap(a != 0)`.
+  SetWrap,
+  /// `SetAdjustHeightToFitText(a != 0)`.
+  SetAdjustHeightToFitText,
+  /// `SetVertPad(a, b)`.
+  SetVertPad,
+  /// `SetTextColor(a)`.
+  SetTextColor,
+  /// `mColor`.
+  TextColor,
+};
+
+/// A deleted widget class: the kind a shell runs.
+enum class EeWonShellKind : uint32_t {
+  /// `MSButton` (`a` the text, a `GUIString*`, or 0 for the default constructor).
+  MsButton = 1,
+  /// `MSHeaderButton` (`a` the text).
+  MsHeaderButton,
+  /// `MSCheckbox`.
+  MsCheckbox,
+  /// `MSRadioButton`.
+  MsRadioButton,
+  /// `MSLabel` (`a` the text, or 0 for the default constructor).
+  MsLabel,
+  /// `MSTabButton` (`a` the text or 0 for "", `b` fill the whole tab, `c` the lower amount).
+  MsTabButton,
+  /// `MSArrowButton` (`a` the direction).
+  MsArrowButton,
+  /// `MaxSplitterButton` (`a` the direction).
+  MaxSplitterButton,
+  /// `MSCloseButton`.
+  MsCloseButton,
+  /// `MS3DFrame` (`a` the type, `b` raised).
+  Ms3DFrame,
+  /// `MSSeperator` (`a` the height).
+  MsSeperator,
+  /// `MSEtchedFrame`.
+  MsEtchedFrame,
+  /// `MSScrollThumb`.
+  MsScrollThumb,
+  /// `MSPopup`.
+  MsPopup,
+  /// `MSDlgBack`.
+  MsDlgBack,
+  /// `MSInputBox`.
+  MsInputBox,
+  /// `MSComboBox`.
+  MsComboBox,
+  /// `MSScrollbar` (`a` vertical).
+  MsScrollbar,
+  /// `MSScrollContainer` (`a` the scroll area, a `ScrollArea*`, or 0).
+  MsScrollContainer,
+  /// `MSListCtrl` (`a` the list, a `MultiListArea*`, or 0 for a new one).
+  MsListCtrl,
+  /// `MSHeaderControl` (`a` the list, a `MultiListArea*`, or 0).
+  MsHeaderControl,
+  /// `MSTabCtrl`.
+  MsTabCtrl,
+  /// `MSEtchedFrameGroup`.
+  MsEtchedFrameGroup,
+  /// `MSMessageBox` over `MSDialog` (`a` its texts, an `EeWonMsgBoxTexts*`, or 0 for the dialog alone).
+  MsMessageBox,
+  /// `WONSimpleButton` (the WON skin's kinds: shell_won.rs).
+  WonSimpleButton,
+  /// `WONScrollThumb`.
+  WonScrollThumb,
+  /// `WONHeaderButton` (over `WONButton`).
+  WonHeaderButton,
+  /// `WONInputBox`.
+  WonInputBox,
+  /// `WONScrollbar` (`a` vertical).
+  WonScrollbar,
+  /// `WONComboBox`.
+  WonComboBox,
+  /// `WONScrollContainer`.
+  WonScrollContainer,
+  /// `WONListCtrl`.
+  WonListCtrl,
+  /// `WONHeaderControl` (`a` 0, `b` the skin, an `EeWonSkin*`).
+  WonHeaderControl,
+  /// `WONTabCtrl` (`a` the skin, an `EeWonSkin*`, or 0).
+  WonTabCtrl,
+  /// `WONFrameComponent` (`a` the frame to copy, an `EeWonFrameIn*`, or 0 for none).
+  WonFrameComponent,
+  /// `WONButton` (R6 WONLobby round 24): the C++ shell `WONButton` itself, its own state the Rust WONButton
+  /// (wonbtnobj.rs) the shell runs; the kind overrides nothing.
+  WonButton,
+};
+
+/// A call out of a kind (the C++ host's op).
+enum class EeWonShellHostOp : uint32_t {
+  /// the base class's virtual `a` (`EeWonShellVirt`) with `b`, `c`, `d` (the shell's `BaseCall`).
+  Base = 1,
+  /// `WONDrawPlain(*(Graphics*)a, *(const EeWonDrawOp*)b)`.
+  Draw,
+  /// Component's call `a` (`EeWonCompCall`) with `b`, `c`, `d` (the game: compobj.rs).
+  Comp,
+  /// Button's call `a` (`EeWonBtnCall`) with `b`, `c`, `d` (the game: the registered btnobj.rs object).
+  Btn,
+  /// MSButtonBase's call `a` (`EeWonMsBtnCall`) with `b`, `c`, `d` (the game: the registered msbtnobj.rs object).
+  MsBtn,
+  /// MSButtonBase's `mText->SetText(*(const GUIString*)a)`.
+  WrapSetText,
+  /// MSButtonBase's `mText->GetWidth()`.
+  WrapWidth,
+  /// `MultiListHeader::GetSortTypeForButton(this)`.
+  SortType,
+  /// a Rust widget object's call on another component (`a` it; `b` the object's kind << 16 | the call; `c`, `d`)
+  /// (the game: the registered object).
+  Call,
+  /// `WONShellNew(a, b, c, d)`: a new widget of the kind `a` (a `Component*`, not yet held).
+  New,
+  /// a new widget of the base class `a` (`EeWonShellBaseNew`).
+  NewBase,
+  /// `((Component*)a)->AddRef()` when `b` > 0, else its `Release()`.
+  Ref,
+  /// the shell's own `Virtual08()` (through its vtable).
+  SelfVirt,
+  /// the skin layout host's op `a` with `b`, `c`, `d` (`ee_won_guicpp_skin_call`).
+  SkinCall,
+  /// `Fn2F6140((Component*)a, b, (Component*)c, d[0..5])`: the child's layout against a reference.
+  Layout,
+  /// a tab control's `mContainerLayout`.
+  TabLayoutPoint,
+  /// `((Label*)a)->SetText(*(const GUIString*)b)`.
+  LabelSetText,
+  /// `a`'s `SetFont(GetNamedFont("MSButton"))`, `b` its class (`EeWonShellBaseNew`: an input box or a list).
+  NamedFont,
+  /// a combo box's part `a` (`EeWonShellComboPart`) = `(Component*)b`.
+  ComboPart,
+  /// `((MSButtonBase*)a)->mText->GetWidth()`.
+  WrapWidthOf,
+  /// `((MSButtonBase*)a)->SetWrap(b != 0)`.
+  SetWrap,
+  /// `(new SameSizeLayout(a, true, true))->Add(b)->Add(c)`, executed on the shell's container.
+  SameSize,
+  /// `CenterLayout(this, a, true, false)` with `b` and `c` (when not 0) added, added to the shell's child layouts.
+  CenterLayout,
+  /// an image's method `a` (`EeWonWbImage`) on `(Image*)b` (a duplicate comes back held).
+  Img,
+  /// `WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b)` with the four images at `c` as the slots.
+  DrawImages,
+  /// WONButton's call: `ee_won_wonbtn_call(((WONButton*)a)->mWb, b, c[0..4])`.
+  WonBtn,
+  /// `((WONButton*)a)->SetButtonState(c[0], (Image*)c[1], c[2], (Font*)c[3], c[4] != 0)`.
+  WonBtnState,
+  /// `((WONButton*)a)->CopyAttributes((WONButton*)b)`.
+  WonBtnCopy,
+  /// `((Button*)a)->CopyAttributes((Button*)b)`.
+  BtnCopy,
+  /// `((Button*)a)->SetClickSound((Sound*)b)`.
+  ClickSound,
+  /// `((WrappedText*)a)->GetWidth()`.
+  TextWidth,
+  /// the shell's combo box part `a` (`EeWonShellComboPart`).
+  ComboGet,
+  /// the combo box `a`'s part `b` = `(Component*)c`.
+  ComboPartOn,
+  /// `((Component*)a)->GetDesiredSize(w, h)` (virtual) into the two ints at `b`.
+  VDesiredSize,
+  /// a new `ImageComponent` stretching `(Image*)a` (not held).
+  NewStretchImage,
+  /// `new WONMSSkin::MSImage(a, b, c, d)` (not held).
+  NewMsImage,
+  /// `GetNamedFont(a)` (a NUL-terminated name), held.
+  GetNamedFont,
+  /// `((RefCount*)a)->AddRef()` when `b` > 0, else its `Release()` (an image or a font).
+  RefObj,
+  /// `WONShellNew(EeWonShellKind::MsMessageBox, a)` (not held).
+  MsgBoxNew,
+  /// `CreateNativeWindow()` (not held).
+  MsgWinNew,
+  /// `((Window*)a)->SetParent((Window*)b)`.
+  MsgWinParent,
+  /// `((Window*)a)->SetTitle(*(const GUIString*)b)`.
+  MsgWinTitle,
+  /// `((Window*)a)->SetStyle(b)`.
+  MsgWinStyle,
+  /// `((Window*)a)->Create(WONRectangle(0, 0, b, c))`.
+  MsgWinCreate,
+  /// `((Window*)a)->AddComponent((Component*)b)`.
+  MsgWinAdd,
+  /// `WONShell::Op((Component*)a, (EeWonShellOp)b)`.
+  MsgShellOp,
+  /// `((Component*)a)->RequestFocus()`.
+  MsgFocus,
+  /// `((Window*)a)->RunDialog((Component*)b)`.
+  MsgRunDialog,
+  /// `((Window*)a)->Close()`.
+  MsgWinClose,
+};
+
 /// The manager's inward calls.
 enum class EeWonLayoutMgrCall : uint32_t {
   /// `ExecuteInstructions((Component*)a)` (the container).
@@ -1519,6 +1889,9 @@ enum class EeWonImageHost : int32_t {
   Decode = 17,
   /// `GETextureManager::GetTexturePackLogicalShift()` when there is a default window manager, else 0.
   PackShift = 18,
+  /// `WONImageThrow(a)`: the FileReaderException of a FileReader status thrown (a decoder's, run from Rust in the
+  /// game: R6 WON round 52).
+  Throw = 19,
 };
 
 /// A virtual the Rust calls on the C++ object (`args` its ints, `p` its object).
@@ -1660,109 +2033,6 @@ enum class EeWonImgKind : int32_t {
   Jpg = 1,
 };
 
-/// A call out of a kind (the C++ host's op).
-enum class EeWonShellHostOp : uint32_t {
-  /// the base class's virtual `a` (`EeWonShellVirt`) with `b`, `c`, `d` (the shell's `BaseCall`).
-  Base = 1,
-  /// `WONDrawPlain(*(Graphics*)a, *(const EeWonDrawOp*)b)`.
-  Draw,
-  /// Component's call `a` (`EeWonCompCall`) with `b`, `c`, `d` (the game: compobj.rs).
-  Comp,
-  /// Button's call `a` (`EeWonBtnCall`) with `b`, `c`, `d` (the game: the registered btnobj.rs object).
-  Btn,
-  /// MSButtonBase's call `a` (`EeWonMsBtnCall`) with `b`, `c`, `d` (the game: the registered msbtnobj.rs object).
-  MsBtn,
-  /// MSButtonBase's `mText->SetText(*(const GUIString*)a)`.
-  WrapSetText,
-  /// MSButtonBase's `mText->GetWidth()`.
-  WrapWidth,
-  /// `MultiListHeader::GetSortTypeForButton(this)`.
-  SortType,
-  /// a Rust widget object's call on another component (`a` it; `b` the object's kind << 16 | the call; `c`, `d`)
-  /// (the game: the registered object).
-  Call,
-  /// `WONShellNew(a, b, c, d)`: a new widget of the kind `a` (a `Component*`, not yet held).
-  New,
-  /// a new widget of the base class `a` (`EeWonShellBaseNew`).
-  NewBase,
-  /// `((Component*)a)->AddRef()` when `b` > 0, else its `Release()`.
-  Ref,
-  /// the shell's own `Virtual08()` (through its vtable).
-  SelfVirt,
-  /// the skin layout host's op `a` with `b`, `c`, `d` (`ee_won_guicpp_skin_call`).
-  SkinCall,
-  /// `Fn2F6140((Component*)a, b, (Component*)c, d[0..5])`: the child's layout against a reference.
-  Layout,
-  /// a tab control's `mContainerLayout`.
-  TabLayoutPoint,
-  /// `((Label*)a)->SetText(*(const GUIString*)b)`.
-  LabelSetText,
-  /// `a`'s `SetFont(GetNamedFont("MSButton"))`, `b` its class (`EeWonShellBaseNew`: an input box or a list).
-  NamedFont,
-  /// a combo box's part `a` (`EeWonShellComboPart`) = `(Component*)b`.
-  ComboPart,
-  /// `((MSButtonBase*)a)->mText->GetWidth()`.
-  WrapWidthOf,
-  /// `((MSButtonBase*)a)->SetWrap(b != 0)`.
-  SetWrap,
-  /// `(new SameSizeLayout(a, true, true))->Add(b)->Add(c)`, executed on the shell's container.
-  SameSize,
-  /// `CenterLayout(this, a, true, false)` with `b` and `c` (when not 0) added, added to the shell's child layouts.
-  CenterLayout,
-  /// an image's method `a` (`EeWonWbImage`) on `(Image*)b` (a duplicate comes back held).
-  Img,
-  /// `WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b)` with the four images at `c` as the slots.
-  DrawImages,
-  /// WONButton's call: `ee_won_wonbtn_call(((WONButton*)a)->mWb, b, c[0..4])`.
-  WonBtn,
-  /// `((WONButton*)a)->SetButtonState(c[0], (Image*)c[1], c[2], (Font*)c[3], c[4] != 0)`.
-  WonBtnState,
-  /// `((WONButton*)a)->CopyAttributes((WONButton*)b)`.
-  WonBtnCopy,
-  /// `((Button*)a)->CopyAttributes((Button*)b)`.
-  BtnCopy,
-  /// `((Button*)a)->SetClickSound((Sound*)b)`.
-  ClickSound,
-  /// `((WrappedText*)a)->GetWidth()`.
-  TextWidth,
-  /// the shell's combo box part `a` (`EeWonShellComboPart`).
-  ComboGet,
-  /// the combo box `a`'s part `b` = `(Component*)c`.
-  ComboPartOn,
-  /// `((Component*)a)->GetDesiredSize(w, h)` (virtual) into the two ints at `b`.
-  VDesiredSize,
-  /// a new `ImageComponent` stretching `(Image*)a` (not held).
-  NewStretchImage,
-  /// `new WONMSSkin::MSImage(a, b, c, d)` (not held).
-  NewMsImage,
-  /// `GetNamedFont(a)` (a NUL-terminated name), held.
-  GetNamedFont,
-  /// `((RefCount*)a)->AddRef()` when `b` > 0, else its `Release()` (an image or a font).
-  RefObj,
-  /// `WONShellNew(EeWonShellKind::MsMessageBox, a)` (not held).
-  MsgBoxNew,
-  /// `CreateNativeWindow()` (not held).
-  MsgWinNew,
-  /// `((Window*)a)->SetParent((Window*)b)`.
-  MsgWinParent,
-  /// `((Window*)a)->SetTitle(*(const GUIString*)b)`.
-  MsgWinTitle,
-  /// `((Window*)a)->SetStyle(b)`.
-  MsgWinStyle,
-  /// `((Window*)a)->Create(WONRectangle(0, 0, b, c))`.
-  MsgWinCreate,
-  /// `((Window*)a)->AddComponent((Component*)b)`.
-  MsgWinAdd,
-  /// `WONShell::Op((Component*)a, (EeWonShellOp)b)`.
-  MsgShellOp,
-  /// `((Component*)a)->RequestFocus()`.
-  MsgFocus,
-  /// `((Window*)a)->RunDialog((Component*)b)`.
-  MsgRunDialog,
-  /// `((Window*)a)->Close()`.
-  MsgWinClose,
-};
-
 /// A wrapped text's method (`WbText`; `b` the text).
 enum class EeWonWbText : uint32_t {
   /// `new WrappedText`, answered with one reference (the Rust's).
@@ -1814,8 +2084,17 @@ enum class EeWonListItemKind : uint8_t {
   NetAdapter,
 };
 
+/// The Rust BrowserComponent.
+struct EeWonBrowser;
+
+/// The Rust Button.
+struct EeWonButton;
+
 /// The Rust Container.
 struct EeWonContainer;
+
+/// The Rust Dialog.
+struct EeWonDialog;
 
 /// The window's fonts.
 struct EeWonFontMap;
@@ -1859,6 +2138,14 @@ using EeWonGuiHostFn = ptrdiff_t(*)(void *component,
                                     ptrdiff_t b,
                                     ptrdiff_t c,
                                     ptrdiff_t d);
+
+/// The C++ host: `(shell, op, a, b, c, d) -> result`, `shell` the C++ `WONShell*` the kind belongs to.
+using EeWonShellHostFn = ptrdiff_t(*)(void *shell,
+                                      EeWonShellHostOp op,
+                                      ptrdiff_t a,
+                                      ptrdiff_t b,
+                                      ptrdiff_t c,
+                                      ptrdiff_t d);
 
 /// A `WONRectangle` (x, y, width, height).
 struct EeWonRect {
@@ -1971,17 +2258,6 @@ struct EeWonRect4 {
   int32_t h;
 };
 
-/// A grabber's drawing state (`RootGrabberRead`): whether it needs drawing (`NeedDrawBG`), its image order (as the
-/// map's `int` key), its image's place, its clip rectangle and its image.
-struct EeWonRootGrab {
-  int32_t need;
-  int32_t order;
-  int32_t x;
-  int32_t y;
-  EeWonRect4 clip;
-  ptrdiff_t image;
-};
-
 /// One line break of a wrapped text (`WrappedText::BreakInfo`).
 struct EeWonLineBreak {
   uint16_t break_pos;
@@ -2025,14 +2301,6 @@ struct EeWonRawPixels {
   int32_t height;
   int32_t pitch;
 };
-
-/// The C++ host: `(shell, op, a, b, c, d) -> result`, `shell` the C++ `WONShell*` the kind belongs to.
-using EeWonShellHostFn = ptrdiff_t(*)(void *shell,
-                                      EeWonShellHostOp op,
-                                      ptrdiff_t a,
-                                      ptrdiff_t b,
-                                      ptrdiff_t c,
-                                      ptrdiff_t d);
 
 /// A window event's record (the C++ `WindowEventBase::mRec`, R6 WON GUI round 38): the input record first (its kind
 /// the event's type; the rest an input event's), the window the event is for, and an input event's handler (the

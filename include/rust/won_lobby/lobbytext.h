@@ -8,10 +8,6 @@
 #include <stddef.h>
 #include "rust/won_gui/records.h"
 
-/// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
-/// record, ee_won_gui records.rs).
-constexpr static const size_t EE_WON_TEXT_ITEM_TEXT_AT = 40;
-
 /// `offsetof(ChatCommandParser, mParser)` (LobbyNetCtrlHost.cpp asserts it): the parser's Rust object.
 constexpr static const size_t EE_WON_CHAT_PARSER_AT = 16;
 
@@ -20,10 +16,8 @@ extern "C" {
 /// `GetWONStatusString` for the C++ (WONLobbyCore.h's inline): a text with one reference.
 EeWonGstr *ee_won_lobby_status_string(int32_t status);
 
-/// Registers `offsetof(LobbyRustDialog, mLobbyDlg)`, `offsetof(RustLogic, mDialog)` and `offsetof(ComboBox, mEdit)`
-/// (the game, at static initialisation).
-void ee_won_lobbytext_dialog_at(size_t at,
-                                size_t logic_dialogs,
+/// Registers `offsetof(RustLogic, mDialog)` and `offsetof(ComboBox, mEdit)` (the game, at static initialisation).
+void ee_won_lobbytext_dialog_at(size_t logic_dialogs,
                                 size_t combo_edit);
 
 }  // extern "C"

@@ -13,24 +13,22 @@
 #include "rust/game/records.h"
 
 class EEAMouseClick;
+class EESEARust;
 
 class EEUICCommandUnits : public EEUIRustControl, protected EeScreensCommandUnitsFields, public EeScreensCommandUnitsObjects {
 public:
-    virtual bool GetTabable() const { return false; }
     // 0x257881 (the user-defined control factory 0x274931; EESEUICCommandUnits 0x197274): a 2x2 rectangle at
     // gViewport's view rectangle top-left; references inListener
-    EEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex, EEAMouseClick* inListener);
-    // Destroys the command control, its arrow model and texture
-    virtual ~EEUICCommandUnits() { ee_screens_cu_destroy((uintptr_t)this); }
-    virtual long CopyData() { return this->Rust(EE_SCREENS_CU_DO_COPY_DATA); }
-    virtual long DrawPolygons() { return this->Rust(EE_SCREENS_CU_DO_DRAW); }
-    // +0x88 0x25829c: a right button press at inLocation (EEUIFMainGame; EESEUICCommandUnits 0x197383)
-    virtual void StartCommand(const GE2DPoint& inLocation) { this->Rust(EE_SCREENS_CU_DO_START, &inLocation); }
-    virtual long MouseLButtonDoublePressed() { return 0; }
-    virtual long MouseMove(const GE2DPoint& inLocation) { return this->Rust(EE_SCREENS_CU_DO_MOUSE_MOVE, &inLocation); }
-    virtual long MouseRButtonUp() { return this->Rust(EE_SCREENS_CU_DO_MOUSE_R_UP); }
-    // ComputeAngle, CopyData, DrawPolygons, the drag, the release and StartCommand: ee_screens command_units.rs
-    // (EE_SCREENS_CU_DO_*) over the arrow's, the view's, the selection's and the action's ops below
+    // (inEditor: the scenario editor's, the original's EESEUICCommandUnits: a drag rotates the selected units through
+    // its rotation action, a right click without a drag deletes the unit under the mouse; its ops are HostOp's)
+    EEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex, EEAMouseClick* inListener,
+                      bool inEditor = false);
+    // Destroys the command control, its arrow model and texture (and the editor's rotation action)
+    // +0x88 0x25829c: a right button press at inLocation (EEUIFMainGame; the editor's 0x197383)
+    void StartCommand(const GE2DPoint& inLocation) { this->Rust(EE_SCREENS_CU_DO_START, &inLocation); }
+    // ComputeAngle, CopyData, DrawPolygons, the drag, the release (EEUIRustControl's overrides by the kind) and
+    // StartCommand: ee_screens command_units.rs (EE_SCREENS_CU_DO_*) over the arrow's, the view's, the selection's
+    // and the action's ops below
     long Rust(uint32_t inWhich, const GE2DPoint* inLocation = NULL)
     {
         return (long)ee_screens_command_units(this, this->Host(), inWhich, inLocation ? inLocation->GetX() : 0.0f, inLocation ? inLocation->GetY() : 0.0f);

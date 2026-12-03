@@ -3,7 +3,7 @@
 //! public EEAIArea, public EeTownFields`, ee/EETown.h, the original's names and meanings); the owner and the patrol
 //! group stay the class's typed members, reached through the host. Every body is here over the town's world
 //! ([`TownHost`]: the units, the area the town is, the continent manager, the patrol groups; the game's host is
-//! `ee_cp_town_host`, EETown.cpp), in the original's order of calls.
+//! town_game.rs over town_world.rs, Rust's whole), in the original's order of calls.
 
 #![allow(non_snake_case)]
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
@@ -63,6 +63,18 @@ impl Default for EeTownFields {
         }
     }
 }
+
+/// A town (player/tech round 12: a Rust allocation; was the C++ class `EETown : EEAIArea, EeTownFields`, ee/EETown.h):
+/// the area first (the handle is its `EEAIArea*`, as a herd's is: herd.rs `EeCpHerdObj`), then the town's record.
+/// Made by town_game.rs `new_town`, freed by `delete_town`.
+#[repr(C)]
+pub struct EeCpTownObj {
+    pub area: crate::astar::objects::EeAStarAreaObj,
+    pub town: EeTownFields,
+}
+
+/// Where a town's record is in its object (the layout's `town_fields`; the area is at 0).
+pub const TOWN_FIELDS: usize = std::mem::offset_of!(EeCpTownObj, town);
 
 /// A building as the town reads it (`EEUnit` and its class; one host call).
 #[repr(C)]

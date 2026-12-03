@@ -154,10 +154,15 @@ struct Ops {
 
 impl Ops {
     fn op3(&self, op: EeWonCfgBodyOp, x: isize, y: isize, z: isize) -> R<isize> {
+        // the one-statement ops on the game's objects (cfggame.rs, R6 WON GUI round 48)
+        if let Some(r) = crate::cfggame::body_op(op, self.k as isize, x, y, z) {
+            return if r == ee_won_net::exc::EE_WON_THROWN { Err(Thrown) } else { Ok(r) };
+        }
         let mut ok = true;
         // SAFETY: the host's contract
         let r = unsafe { (self.f)(self.frame, op, self.k, x, y, z, &mut ok) };
-        if ok {
+        // (a game op's guard answers EE_WON_THROWN, its exception in the channel: exc.rs)
+        if ok && r != ee_won_net::exc::EE_WON_THROWN {
             Ok(r)
         } else {
             Err(Thrown)

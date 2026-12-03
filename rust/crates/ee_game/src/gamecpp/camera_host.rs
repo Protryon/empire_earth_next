@@ -16,7 +16,7 @@ use ee_sim::app::capture_record::{self, Record};
 use crate::app::camera::{EeAppCameraFields, EE_APP_CAMERA_UPDATE_DONE, EE_APP_CAMERA_UPDATE_ORTHO};
 use crate::app::camera_ffi::{ee_app_camera_set_clipping_distances, ee_app_camera_update, EeAppCameraFn};
 
-use super::{cptr, h, hd, hf, ptr, O, P};
+use super::{cptr, h, hd, ptr, O, P};
 
 /// The camera's field of view, 30 degrees in radians (was EECameraControl.cpp's `sCameraFieldOfView`, computed in
 /// float as the C++ did).
@@ -41,9 +41,9 @@ pub extern "C" fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_vo
         offset.z = hd(O::DkModelHeight, cx, &[], &[]) * hd(O::DkCameraFocus, cx, &[], &[]) * scale;
         h(O::DkLocationApply, cx, &[cptr(&offset), out as usize as i64]);
     } else {
-        let x = h(O::PkUnitTileX, u, &[]) as c_long as f32 + 0.5;
-        let y = 0.5 + h(O::DkTileY, u, &[]) as c_long as f32;
-        let z = hd(O::MeshZ, 0, &[], &[x, y]) + 0.3;
+        let x = (crate::gamecpp::records::rts(u).mTileX as i64) as c_long as f32 + 0.5;
+        let y = 0.5 + (crate::gamecpp::records::rts(u).mTileY as i64) as c_long as f32;
+        let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32 + 0.3;
         // SAFETY: the caller's GE3DPoint
         unsafe { *(out as *mut Ge3DPoint) = Ge3DPoint::new(x, y, z) };
     }
@@ -65,18 +65,32 @@ pub unsafe extern "C" fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: 
     let action = unsafe { ee_app_camera_update(fields(c), camera, call, elapsed, &mut size) };
     if action != EE_APP_CAMERA_UPDATE_DONE {
         if action == EE_APP_CAMERA_UPDATE_ORTHO {
-            hf(O::DkSetOrtho, 0, &[], &[-size, -size, size, size]);
+            // GERectangle(-size, -size, size, size): left, top, right, bottom
+            let r = ee_base::math::types::GeRectangle { bottom: size, left: -size, right: size, top: -size };
+            // SAFETY: the game's viewport (Rust's storage, for the program's life); a rectangle of this call
+            unsafe {
+                ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle(
+                    super::rast::game_viewport(),
+                    &r,
+                )
+            };
         }
         h(O::DkSetWorldCamera, c, &[]);
-        hf(O::DkSetFieldOfView, 0, &[], &[CAMERA_FIELD_OF_VIEW]);
+        // SAFETY: the game's viewport (Rust's storage, for the program's life)
+        unsafe {
+            ee_render::geval::viewport_ffi::ee_ge_viewport_set_field_of_view(
+                super::rast::game_viewport(),
+                CAMERA_FIELD_OF_VIEW,
+            )
+        };
         // SAFETY: as above
         unsafe { ee_app_camera_set_clipping_distances(fields(c), camera, call) };
         if crate::gamecpp::globals::have!(gMiniMap) {
             super::minimap::refresh_view(crate::gamecpp::globals::get!(gMiniMap) as *mut c_void);
         }
-        h(O::DkClearB529066, 0, &[]);
-        h(O::DkClearFollowing, 0, &[]);
-        h(O::DkClearB529068, 0, &[]);
+        super::globals::set!(gB529066, false);
+        super::globals::set!(gCameraFollowing, false);
+        super::globals::set!(gB529068, false);
     }
     ee_gamecpp_capture_camera(camera, 1, elapsed);
 }

@@ -4,24 +4,28 @@
 #ifndef EE_EECIVILIZATION_H
 #define EE_EECIVILIZATION_H
 #include "ee/EECivUpgrade.h"
-#include "rust/game/records.h"
+#include "rust/sim/records.h"
 #include "rust/sim/tech.h"             // ee_tech_civ_base_cost, _extra_cost, _count_in_category
 #include "rust/game/civilization.h"     // ee_gamecpp_civ_*: the bodies (ee_game civilization.rs)
+#include "rust/sim/units.h"             // ee_civ_free, ee_civ_upgrades_clear (ee_sim player_civ.rs)
 
 #include <vector>
 
 class UString;
 
-// the plain members (mAvailablePoints, mMaxPoints, mNoPointsAdded, mUnchanged) are the Rust base's
-// (ee_game civilization.rs EeGameCivFields)
+// every member is the Rust base's (ee_sim player_civ.rs EeGameCivFields; player/tech round 8): the two upgrade lists
+// (Rust-owned arrays: mItems, mCount; were std::vector<EECivUpgrade>), the name (a UWideString handle) and the points
+// and flags
 class EECivilization : public EeGameCivFields {
 public:
     // an unnamed civilization with no points or upgrades, marked unchanged
-    EECivilization() { ee_gamecpp_civ_init(this); }
+    EECivilization() : EeGameCivFields{} { ee_gamecpp_civ_init(this); }
     // the save keys (EECivilization.cpp's guarded chains 0x12c3eb..0x12c57d, guard byte 0x529a88). EEPlayer holds an
     // EECivilization by value, so the original EEPlayer.h included this header and every includer saw these statics:
     // the $E/$S renumbering they cause is names.txt metadata (tools/rebind.py), not a source shape
-    ~EECivilization() {}
+    ~EECivilization() { ee_civ_free(this); }
+    EECivilization(const EECivilization&) = delete;
+    EECivilization& operator=(const EECivilization&) = delete;
     void SetPoints(long inPoints) { this->mAvailablePoints = inPoints; }   // 0x12ca99
     void AddPoints(long inAmount) { ee_gamecpp_civ_add_points(this, inAmount); }   // 0x12c73b: adds to both epoch fields and clears mB3C
     void SetPointsAndMax(long inEpoch) { this->mMaxPoints = this->mAvailablePoints = inEpoch; }   // 0x12caa3 (sets +0x38 and +0x34)
@@ -31,12 +35,6 @@ public:
         this->mName = inName;
         this->mUnchanged = false;
     }
-    // 0x12c898: 0x12c847(id, inPlayer, inFlag) for every id of inUpgrades (EEMCivUpgradesPurchased; provisional name)
-    void AddUpgrades(std::vector<EECivUpgrade>& inUpgrades, long inPlayer, bool inFlag)   // stops at the first that fails
-    {
-        ee_gamecpp_civ_add_upgrades(this, &inUpgrades, inPlayer, inFlag);
-    }
-
     // 0x12c74c, ret12/status: the purchased upgrades, points, flags and name (old versions: a narrow name); the first
     // read error
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
@@ -48,11 +46,7 @@ public:
     bool GetUnchanged() { return this->mUnchanged; }
     long GetAvailablePoints() { return this->mAvailablePoints; }   // the points left to spend
     long GetMaxPoints() { return this->mMaxPoints; }
-    std::vector<EECivUpgrade>& GetPurchasedUpgrades() { return this->mPurchasedUpgrades; }  // 0x12c738 (returns this)
-
-    std::vector<EECivUpgrade> mPurchasedUpgrades;  // +0x00 (clear() is 0x2987d, an ICF-shared COMDAT)
-    std::vector<EECivUpgrade> mDeferredUpgrades;  // +0x10
-    UWideString mName;                      // +0x20
+    // (the original's +0x00 mPurchasedUpgrades, +0x10 mDeferredUpgrades, +0x20 mName: the record's)
 };
 
 #endif

@@ -431,6 +431,8 @@ pub struct Process {
     pub tick_dumps: Vec<(c_long, String)>,
     /// `--rng-trace MS=FILE`
     pub rng_trace: Option<(c_long, String)>,
+    /// `--assert-finite` (G3): stop at the first physics tick that leaves a non-finite float in the sim state
+    pub assert_finite: bool,
 }
 
 /// What the command line asks for.
@@ -519,6 +521,7 @@ pub fn parse_command_line(
             "--config" => p.config = absolute(&v),
             "--games" => p.games = if v == "-" { v } else { absolute(&v) },
             "--ai-trace" => p.ai_trace = true,
+            "--assert-finite" => p.assert_finite = true,
             "--checksum-trace" => o.checksum_trace = absolute(&v),
             "--quiet" => o.quiet = true,
             "--calamities" => o.calamities = true,
@@ -618,6 +621,8 @@ own code without window, rendering or sound, as fast as the CPU allows, and writ
                          the single-player scenarios the lobby refuses, the Learning Campaign's)
   --scenario-index K     with --campaign: the scenario list line (default: the screen's preselection; every
                          Learning Campaign scenario is open, of the others only the first)
+  --assert-finite        after every physics tick, check that the sim's float state (units, players) is finite;
+                         stop at the first value that is not (MODERNIZATION_PLAN G3; on by itself in a debug build)
   --dump-at MS=FILE      write the units' and players' state at the first tick at or after game ms MS (repeatable)
   --dump-load FILE       with --load-save: the same of the loaded state (at its first tick, before it runs)
   --dump-tick MS=FILE    the same after the first physics tick at or after game ms MS (repeatable; --dump-at
@@ -640,7 +645,7 @@ own code without window, rendering or sound, as fast as the CPU allows, and writ
   --group-sweep          TEST ONLY: with EE_SIM_CAPTURE, only the end of the game records: every player's units
                          get real group commands, each one's outcome recorded (the capture's groups game: AGPL)
   --editor-script FILE   TEST ONLY: instead of a game, the scenario editor (main menu -> Editors -> Scenario
-                         Editor) and this script of its actions and digests (EESimEditor.cpp names the commands)
+                         Editor) and this script of its actions and digests (sed_steps.rs names the commands)
   --editor-out FILE      the script's steps and digests (default stdout)
   --quiet                no progress on stderr
   --games FILE           several games in a row in this process, one a line: the line's game options over the

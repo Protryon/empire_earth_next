@@ -148,6 +148,19 @@ ptrdiff_t ee_won_eecolor_call(const EeWonEeColor *p,
                               ptrdiff_t b,
                               ptrdiff_t c);
 
+/// `new EELobbyColorButton` (a Rust-made Button, activated on press: flags 0x40) or `new EELobbyColorChooser` (a
+/// Rust-made Component) with its Rust object over `host` and its layer (R6 WON round 52: no C++ classes). No
+/// reference to it yet.
+void *ee_won_eecolor_make(EeWonEeColorKind kind,
+                          EeWonEeColorHostFn host);
+
+/// `new EELobbyColorButton` for the resource table's allocator (the game's: every op answered in Rust).
+void *ee_won_eecolor_new_button();
+
+/// The colour button's or chooser's Rust object of the component `c` when it is one of `kind`, NULL otherwise.
+EeWonEeColor *ee_won_eecolor_of(const void *c,
+                                EeWonEeColorKind kind);
+
 /// The palette's colour `i` (0..15).
 uint32_t ee_won_eecolor_palette(uint32_t i);
 

@@ -46,67 +46,22 @@ use super::effect_host::{
     ee_gamecpp_fx_storm_step_toward, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build,
     ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
 };
+use super::persistent::Pf;
 use super::{cptr, h, hd, hf, hp, O, P};
 
-// ---- the layout (ee_gfx effect_reads.rs EeGfxObjectLayout)
-
-fn off(op: O) -> u64 {
-    h(op, 0, &[]) as u64
-}
-
-/// The members ee_gfx effect_reads.rs reads in place and gobj_media.rs loads and releases; the physical model's
-/// scale and frame from the C++ (GEPhysicalModel's friend).
-fn layout(complex_scale: u64, complex_frame: u64) -> EeGfxObjectLayout {
-    EeGfxObjectLayout {
-        size: std::mem::size_of::<EeGfxObjectLayout>() as u64,
-        gobj_fields: off(O::FwLayGobjFields),
-        gobj_models: off(O::FwLayGobjModels),
-        gobj_textures: off(O::FwLayGobjTextures),
-        gobj_tag_points: off(O::FwLayGobjTagPoints),
-        gobj_tags: off(O::FwLayGobjTags),
-        gobj_model: off(O::FwLayGobjModel),
-        gobj_default_point: off(O::FwLayGobjDefaultPoint),
-        gobj_top_point: off(O::FwLayGobjTopPoint),
-        gobj_turret_parts: off(O::FwLayGobjTurretParts),
-        gobj_orbitals: off(O::FwLayGobjOrbitals),
-        turret_part_model: off(O::FwLayTurretPartModel),
-        orbital_model: off(O::FwLayOrbitalModel),
-        orbital_speed: off(O::FwLayOrbitalSpeed),
-        orbital_angle: off(O::FwLayOrbitalAngle),
-        geffect_fields: off(O::FwLayGeffectFields),
-        geffect_object: off(O::FwLayGeffectObject),
-        complex_scale,
-        complex_frame,
-        complex_turret_angles: off(O::FwLayComplexTurretAngles),
-        stats_model: off(O::FwLayStatsModel),
-        geffect_linked: off(O::FwLayGeffectLinked),
-        gobj_file_name: off(O::FwLayGobjFileName),
-        gobj_texture_name: off(O::FwLayGobjTextureName),
-        gobj_shadow_model_name: off(O::FwLayGobjShadowModelName),
-        gobj_shadow_texture_name: off(O::FwLayGobjShadowTextureName),
-        gobj_model_names: off(O::FwLayGobjModelNames),
-        gobj_texture_names: off(O::FwLayGobjTextureNames),
-        gobj_texture: off(O::FwLayGobjTexture),
-        gobj_shadow_model: off(O::FwLayGobjShadowModel),
-        gobj_shadow_texture: off(O::FwLayGobjShadowTexture),
-        gobj_sounds1: off(O::FwLayGobjSounds1),
-        gobj_sounds2: off(O::FwLayGobjSounds2),
-        gobj_bar: off(O::FwLayGobjBar),
-        gobj_media_use: off(O::FwLayGobjMediaUse),
-        geffect_num_loads: off(O::FwLayGeffectNumLoads),
-    }
-}
+// ---- the layout (ee_gfx effect_reads.rs EeGfxObjectLayout): the C++ fills it (EEEffectHost.cpp's
+// EEGfxObjectLayoutRegister, every member's place as its compiler put it)
 
 // ---- the effects' world (ee_gfx effect_obj.rs EeGfxEffectWorld)
 
 extern "C" fn unit_reference(u: u64) {
-    h(O::FwUnitRef, u as P, &[]);
+    super::unit_reference(u as P);
 }
 extern "C" fn unit_release(u: u64) {
-    h(O::FwUnitDeref, u as P, &[]);
+    super::unit_dereference(u as P);
 }
 extern "C" fn unit_by_id(id: u32) -> u64 {
-    h(O::WorldUnit, 0, &[id as i64]) as u64
+    crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as u64
 }
 extern "C" fn graphic_effect_reference(e: u64) {
     h(O::FwGeffRef, e as P, &[]);
@@ -142,7 +97,8 @@ extern "C" fn media_unload(o: u64) {
     h(O::FwMediaUnload, o as P, &[]);
 }
 extern "C" fn unit_damaged(u: u64) {
-    h(O::FwUnitDamaged, u as P, &[]);
+    let r = crate::gamecpp::records::un(u as P);
+    ee_sim::units::cls_status_host::ee_units_st_unit_damaged(r.mUnitClass as u64, r.mComplexUnit as u64);
 }
 extern "C" fn loading_saved_game() -> bool {
     super::records::g_fields().mLoadingSavedGame
@@ -152,7 +108,8 @@ extern "C" fn regions() -> *mut EeGfxEffectRegions {
     if map == 0 {
         return std::ptr::null_mut();
     }
-    hp(O::FwMapEffectRegions, map, &[]) as *mut EeGfxEffectRegions
+    // SAFETY: the live map's record
+    unsafe { (*crate::rts::map::objects_of(map)).mEffectRegions as *mut EeGfxEffectRegions }
 }
 extern "C" fn in_view(point: *const Ge3DPoint, radius: f32) -> bool {
     let viewport = hp(O::FwViewport, 0, &[]) as *const GeViewport;
@@ -173,9 +130,9 @@ extern "C" fn tick() -> EeGfxEffectTick {
         tick_seconds: hd(O::FwTickSeconds, 0, &[], &[]),
         tick_time: hd(O::FwTickTime, 0, &[], &[]),
         game_time_bits: game_time_bits(game_time),
-        free_camera: h(O::FxFreeCamera, 0, &[]) != 0,
+        free_camera: super::globals::get!(gFreeCamera),
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
-        world_speed: hd(O::FwWorldSpeed, 0, &[], &[]),
+        world_speed: super::records::g_rts().mGameSpeed,
         game_time,
         game_clock: hd(O::FwGameClock, 0, &[], &[]),
         game_over: (crate::gamecpp::records::g_physics_saved().mGameOver as i64) != 0,
@@ -191,15 +148,15 @@ extern "C" fn height(point: *const Ge3DPoint) -> f32 {
     super::rast::mesh_z(super::rast::world_mesh(), at.x, at.y)
 }
 extern "C" fn mesh() -> *const EeGeTerrainMesh {
-    hp(O::MpMeshRust, super::map::world_map(), &[]) as *const EeGeTerrainMesh
+    super::rast::world_mesh()
 }
 extern "C" fn unit_graphic(_: *mut c_void, u: u64) -> u64 {
-    h(O::UnGetModel, u as P, &[]) as u64
+    crate::gamecpp::gameops_direct::un_get_model(u as P, &[], &[]) as u64
 }
 
 // the weather storms' map
 extern "C" fn storm_on_map(_: *mut c_void, x: i32, y: i32) -> bool {
-    hp(O::MapTile, 0, &[x as i64, y as i64]) != 0
+    crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize != 0
 }
 extern "C" fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
     hd(O::FwMeshGetZ, super::map::world_map(), &[x as i64, y as i64], &[])
@@ -225,10 +182,10 @@ extern "C" fn farm_doppelganger_any(ask: *mut c_void) -> bool {
     h(O::FwDoppelgangerAny, unit as P, &[]) != 0
 }
 extern "C" fn set_scaled_model(ask: *mut c_void, model: EeGfxModel) {
-    h(O::FwCxSetScaledModel, ask_complex(ask), &[model as usize as i64]);
+    crate::gamecpp::sim_calls::cu_set_scaled_model(ask_complex(ask), model as usize);
 }
 extern "C" fn draw_blood(_: *mut c_void) -> bool {
-    h(O::FxDrawBlood, 0, &[]) != 0
+    super::global_objects::pref().mShowBlood
 }
 extern "C" fn tile_blocked(_: *mut c_void, x: i32, y: i32) -> bool {
     h(O::FwTileBlocked, 0, &[x as i64, y as i64]) != 0
@@ -371,19 +328,21 @@ fn manager_world() -> EeGfxManagerWorld {
         memory_file_data: ee_gamecpp_fx_memory_file_data,
         memory_file_rewind,
         memory_file_free,
-        save_major: h(O::FwSaveMajor, 0, &[]) as u32,
-        save_minor: h(O::FwSaveMinor, 0, &[]) as u32,
+        save_major: super::global_objects::kSaveGameMajorVersion as u32,
+        save_minor: super::global_objects::kSaveGameMinorVersion as u32,
     }
 }
 
-/// Registers the effects' layout, world and manager world (EEEffectHost.cpp's `EEGfxObjectLayoutRegister`, before
-/// `main`); `complex_scale` and `complex_frame` are the complex unit's physical model's scale and frame offsets.
+/// Registers the effects' layout (the C++ fills it), world and manager world (EEEffectHost.cpp's
+/// `EEGfxObjectLayoutRegister`, before `main`).
+///
+/// # Safety
+/// `layout` is a filled layout.
 #[no_mangle]
-pub extern "C" fn ee_gamecpp_fw_register(complex_scale: u64, complex_frame: u64) {
-    let l = layout(complex_scale, complex_frame);
-    // SAFETY: a filled layout; the worlds live for the rest of the program
+pub unsafe extern "C" fn ee_gamecpp_fw_register(layout: *const EeGfxObjectLayout) {
+    // SAFETY: the caller's layout; the worlds live for the rest of the program
     unsafe {
-        ee_gfx_object_layout_set(&l);
+        ee_gfx_object_layout_set(layout);
         ee_gfx_effect_world_set(Box::leak(Box::new(world())));
         ee_gfx_manager_world_set(Box::leak(Box::new(manager_world())));
     }
@@ -392,7 +351,7 @@ pub extern "C" fn ee_gamecpp_fw_register(complex_scale: u64, complex_frame: u64)
 // ---- the effects' file over an FSFile (each the FSFile call of that type)
 
 extern "C" fn file_is_open(context: *mut c_void) -> bool {
-    h(O::PsFileIsOpen, context as P, &[]) != 0
+    Pf(context as P).is_open()
 }
 extern "C" fn file_read_u32(context: *mut c_void, v: *mut u32) -> i32 {
     h(O::FwReadU32, context as P, &[v as usize as i64]) as i32
@@ -401,10 +360,10 @@ extern "C" fn file_read_i32(context: *mut c_void, v: *mut i32) -> i32 {
     h(O::FwReadI32, context as P, &[v as usize as i64]) as i32
 }
 extern "C" fn file_read_f32(context: *mut c_void, v: *mut f32) -> i32 {
-    h(O::PfReadF32, context as P, &[v as usize as i64]) as i32
+    Pf(context as P).read_f32(v) as i32
 }
 extern "C" fn file_read_bool(context: *mut c_void, v: *mut bool) -> i32 {
-    h(O::PfReadBool, context as P, &[v as usize as i64]) as i32
+    Pf(context as P).read_bool(v) as i32
 }
 extern "C" fn file_write_u32(context: *mut c_void, v: u32) -> i32 {
     h(O::FwWriteU32, context as P, &[cptr(&v)]) as i32
@@ -413,10 +372,10 @@ extern "C" fn file_write_i32(context: *mut c_void, v: i32) -> i32 {
     h(O::FwWriteI32, context as P, &[cptr(&v)]) as i32
 }
 extern "C" fn file_write_f32(context: *mut c_void, v: f32) -> i32 {
-    h(O::PfWriteF32, context as P, &[cptr(&v)]) as i32
+    Pf(context as P).write_f32(v) as i32
 }
 extern "C" fn file_write_bool(context: *mut c_void, v: bool) -> i32 {
-    h(O::PfWriteBool, context as P, &[cptr(&v)]) as i32
+    Pf(context as P).write_bool(v) as i32
 }
 
 fn file(context: *mut c_void) -> EeGfxEffectFile {

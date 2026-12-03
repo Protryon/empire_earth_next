@@ -1,4 +1,4 @@
-//! The driver's C ABI (rust/game/sim_driver.h), called by Empire Earth/EESim.cpp (TEST ONLY).
+//! The driver's C ABI (rust/game/sim_driver.h, TEST ONLY) and EE-SIM's entry ([`sim_main`], [`ee_sim_exe_main`]).
 
 use std::ffi::CStr;
 use std::io::BufReader;
@@ -91,6 +91,67 @@ pub unsafe extern "C" fn ee_sim_driver_main(argc: c_int, argv: *const *const c_c
         }
     }
     EE_SIM_DRIVER_CONTINUE
+}
+
+/// EESimMain (was EESim.cpp's): EE-SIM's run. The driver's options and switches ([`ee_sim_driver_main`]: the screens'
+/// events, the debug output, the Windows fault report and Linux's dummy video); then on Windows the game's own
+/// WinMain (hidden, no command line), whose return ends the run; on POSIX the fault report (not under a sanitizer:
+/// its own report is better) and -1: the POSIX main goes on with the game (gamecpp posix_main.rs, `ee-aoc --sim`).
+///
+/// # Safety
+/// `argv` holds `argc` NUL-ended arguments.
+pub unsafe fn sim_main(argc: c_int, argv: *const *const c_char) -> c_int {
+    // SAFETY: the caller's arguments
+    let code = unsafe { ee_sim_driver_main(argc, argv) };
+    if code != EE_SIM_DRIVER_CONTINUE {
+        return code;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleA;
+        const SW_HIDE: i32 = 0;
+        let empty: [c_char; 1] = [0];
+        // SAFETY: this module's handle; an empty command line
+        let result = unsafe {
+            crate::gamecpp::entry::WinMain(
+                GetModuleHandleA(std::ptr::null()),
+                std::ptr::null_mut(),
+                empty.as_ptr(),
+                SW_HIDE,
+            )
+        };
+        ee_sim_driver_game_ended(result); // (does not return)
+        4
+    }
+    #[cfg(unix)]
+    {
+        if !sanitized() {
+            super::fault::install_posix();
+        }
+        EE_SIM_DRIVER_CONTINUE
+    }
+}
+
+/// A sanitizer's runtime is in the process (an `--sanitize address` or `thread` build: its own fault report).
+#[cfg(unix)]
+fn sanitized() -> bool {
+    // SAFETY: lookups of the runtimes' entry symbols in the process
+    unsafe {
+        !libc::dlsym(libc::RTLD_DEFAULT, c"__asan_init".as_ptr()).is_null()
+            || !libc::dlsym(libc::RTLD_DEFAULT, c"__tsan_init".as_ptr()).is_null()
+    }
+}
+
+/// EE-SIM.exe's entry (Windows; was EESimMain.cpp's `main`): tools/build.py --sim links EE-SIM.exe as a console
+/// program whose `main` is this (`/ALTERNATENAME:main=ee_sim_exe_main`).
+///
+/// # Safety
+/// `argv` holds `argc` NUL-ended arguments.
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "C" fn ee_sim_exe_main(argc: c_int, argv: *const *const c_char) -> c_int {
+    // SAFETY: the caller's arguments
+    unsafe { sim_main(argc, argv) }
 }
 
 /// The driver's thread started (EERun, after the engine and the threads are up, before the UI loop).

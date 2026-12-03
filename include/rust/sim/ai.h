@@ -7,11 +7,11 @@
 #include <stdint.h>
 #include <stddef.h>
 
-/// `gPhysics->mGameTime`
-constexpr static const int32_t EE_AI_NEXT_HOST_NOW = 1;
+/// A tribute this AI received (the sender in the event's `unit_type`, the amount in `count`).
+constexpr static const int64_t EVENT_TRIBUTE = 5;
 
-/// `gCPTraceOn`
-constexpr static const int32_t EE_AI_NEXT_HOST_TRACE_ON = 2;
+/// Another AI asked this one for troops (the sender in `unit_type`, the wanted count in `count`).
+constexpr static const int64_t EVENT_HELP_REQUEST = 6;
 
 /// `EEGameLogOn()`
 constexpr static const int32_t EE_AI_NEXT_HOST_GAME_LOG_ON = 4;
@@ -101,12 +101,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_NODE_TEST = 36;
 /// `EEEpochCount()`
 constexpr static const int32_t EE_AI_NEXT_HOST_EPOCH_COUNT = 37;
 
-/// `gWorld.mGameOptions.mEpochEnd`
-constexpr static const int32_t EE_AI_NEXT_HOST_EPOCH_END = 38;
-
-/// the complex unit `a`'s `mLastAttacker` (0: none)
-constexpr static const int32_t EE_AI_NEXT_HOST_LAST_ATTACKER = 40;
-
 /// `EECPNextGetState(player)` (made when missing)
 constexpr static const int32_t EE_AI_NEXT_HOST_STATE = 43;
 
@@ -172,8 +166,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_SIM_NEXT_UNIT = 70;
 
 constexpr static const int32_t EE_AI_NEXT_HOST_SIM_CHECKSUM = 71;
 
-constexpr static const int32_t EE_AI_NEXT_HOST_SIM_TICK = 72;
-
 constexpr static const int32_t EE_AI_NEXT_HOST_SIM_SEED = 73;
 
 constexpr static const int32_t EE_AI_NEXT_HOST_SIM_INPUTS = 74;
@@ -181,10 +173,8 @@ constexpr static const int32_t EE_AI_NEXT_HOST_SIM_INPUTS = 74;
 /// player `a`'s `GetNearestArea(EETileCoordinate(b, c), true)` (an `EEAIArea*`)
 constexpr static const int32_t EE_AI_NEXT_HOST_NEAREST_AREA = 75;
 
-/// `EEGameLogTick(a)`; `gCPTraceHashOn`
+/// `EEGameLogTick(a)`
 constexpr static const int32_t EE_AI_NEXT_HOST_GAME_LOG_TICK = 66;
-
-constexpr static const int32_t EE_AI_NEXT_HOST_TRACE_HASH_ON = 67;
 
 /// `kNextThreatRange`: tiles: seen enemy soldiers this near a resource keep gatherers off it
 constexpr static const long THREAT_RANGE = 9;
@@ -292,9 +282,6 @@ constexpr static const int32_t EE_AI_UNITS_HOST_IS_HUMAN = 16;
 
 /// The complex unit `a`'s gather goal's resource id, when it has one and it is valid (0: none).
 constexpr static const int32_t EE_AI_UNITS_HOST_GATHER_TARGET = 21;
-
-/// `gCPTraceOn`.
-constexpr static const int32_t EE_AI_UNITS_HOST_TRACE_ON = 22;
 
 /// The selection (`mActiveGroup`) cleared (0: the player has none).
 constexpr static const int32_t EE_AI_UNITS_HOST_SELECT_BEGIN = 30;
@@ -555,15 +542,8 @@ constexpr static const int32_t EE_AI_UNITS_HOST_GATE_FITS = 100;
 /// unit `a` is a living piece of the player's finished wall (`GetIsWall()`, `GetHitPoints() > 0`, its player, built)
 constexpr static const int32_t EE_AI_UNITS_HOST_GATE_WALL = 124;
 
-/// ai.tuning's C++ values: `IsDeathmatch()`, the game options' resources, epoch start, epoch end, the space map
-constexpr static const int32_t EE_AI_UNITS_HOST_T_DEATHMATCH = 101;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_T_RESOURCES = 102;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_T_EPOCH_START = 103;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_T_EPOCH_END = 104;
-
+/// ai.tuning's C++ value: the space map (`IsDeathmatch()` and the game options' resources and epochs: Rust's,
+/// `world_options`)
 constexpr static const int32_t EE_AI_UNITS_HOST_T_SPACE = 105;
 
 /// `EEPlayer::GetPopulationLimit(0)`
@@ -625,8 +605,6 @@ constexpr static const int32_t EE_AI_UNITS_HOST_NODE_COST_AT = 155;
 /// `out`); the player's `GetImprovementLevel(a, b)`; the upgrade `a`'s `mCostScale` (a float into `out`)
 constexpr static const int32_t EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS = 156;
 
-constexpr static const int32_t EE_AI_UNITS_HOST_IMPROVE_MAX = 157;
-
 constexpr static const int32_t EE_AI_UNITS_HOST_IMPROVE_FACTOR = 158;
 
 constexpr static const int32_t EE_AI_UNITS_HOST_IMPROVE_LEVEL = 159;
@@ -676,9 +654,6 @@ constexpr static const int64_t MICRO_BUDGET = 300000;
 
 /// A swap's forwarding entry lives 10 minutes.
 constexpr static const long FORWARD_MS = 600000;
-
-/// A manifest read: its entries and log lines.
-struct EeAiManifest;
 
 /// A names table (names.rs).
 struct EeAiNames;
@@ -822,21 +797,6 @@ struct EeAiUnitsLimits {
   /// the event kinds a block may hold (kEvAttacked .. kEvConverted)
   int32_t event_kind_min;
   int32_t event_kind_max;
-};
-
-/// Whether a script module's file exists (`ctx` is the caller's).
-using EeAiScriptExists = bool(*)(void *ctx, const uint8_t *module, size_t len);
-
-/// An AI of a manifest read (the bytes are the manifest's, valid until it is freed).
-struct EeAiManifestEntry {
-  EeAiBytes id;
-  EeAiBytes name;
-  EeAiBytes script;
-  EeAiBytes description;
-  bool random;
-  bool sees_all;
-  bool fills_garrison;
-  bool classic;
 };
 
 /// What a unit's record needs beyond the views (`EE_AI_UNITS_HOST_FACTS`): its goal's place and target, its home
@@ -1023,46 +983,6 @@ const EeAiUnitsSave *ee_ai_units_decoded_view(const EeAiUnitsDecoded *d);
 /// `d` is NULL or a live result of `ee_ai_units_save_decode`, not used after.
 void ee_ai_units_decoded_free(EeAiUnitsDecoded *d);
 
-/// Reads the manifest document `text` of the file `path` (manifest.rs) -> the entries and log lines, freed with
-/// `ee_ai_manifest_free`. `exists` is called for each entry that gets that far, inside this call.
-///
-/// # Safety
-/// `text` and `path` point to their lengths of bytes; `exists` is callable with `ctx`.
-EeAiManifest *ee_ai_manifest_read(EeAiBytes text,
-                                  EeAiBytes path,
-                                  EeAiScriptExists exists,
-                                  void *ctx);
-
-/// The entries of a manifest read.
-///
-/// # Safety
-/// `m` is a live manifest.
-size_t ee_ai_manifest_count(const EeAiManifest *m);
-
-/// Entry `k` of a manifest read (false: none).
-///
-/// # Safety
-/// `m` is a live manifest; `out` writable.
-bool ee_ai_manifest_entry(const EeAiManifest *m, size_t k, EeAiManifestEntry *out);
-
-/// The log lines of a manifest read.
-///
-/// # Safety
-/// `m` is a live manifest.
-size_t ee_ai_manifest_log_count(const EeAiManifest *m);
-
-/// Log line `k` of a manifest read (empty: none).
-///
-/// # Safety
-/// `m` is a live manifest.
-EeAiBytes ee_ai_manifest_log(const EeAiManifest *m, size_t k);
-
-/// Frees a manifest read (NULL: nothing).
-///
-/// # Safety
-/// `m` is NULL or a live manifest, not used after.
-void ee_ai_manifest_free(EeAiManifest *m);
-
 /// `EECPChoiceByName` over the manifest's ids (seat.rs) -> the choice, -1 for none.
 ///
 /// # Safety
@@ -1150,16 +1070,6 @@ size_t ee_ai_name_copy(uint8_t op,
                        uint8_t *buf,
                        size_t cap);
 
-extern int64_t ee_ai_next_host(int32_t op,
-                               void *player,
-                               int64_t a,
-                               int64_t b,
-                               int64_t c,
-                               void *out);
-
-/// appends to a C++ `std::string` (EECPNext.cpp)
-extern void ee_ai_next_string_append(void *string, const uint8_t *data, size_t len);
-
 /// Appends bytes to a `Vec<u8>` the host was given (`out` of the byte ops).
 ///
 /// # Safety
@@ -1230,14 +1140,6 @@ bool ee_ai_next_prepare(void *me);
 /// `me` is a live computer player with a placement and a tech tree; the simulation thread.
 void ee_ai_next_update(void *me,
                        unsigned long time);
-
-/// `EECPNextSaveState`: the state's bytes appended to `out` (a C++ `std::string`; nothing without a state) ->
-/// false when the script's memory could not be saved (logged; the rest of the block is written).
-///
-/// # Safety
-/// `me` is a live computer player, `out` a live `std::string`.
-bool ee_ai_next_save(void *me,
-                     void *out);
 
 /// `EECPNextLoadState`: the state from its bytes (made when missing) -> false when they are not a block.
 ///
@@ -1337,13 +1239,6 @@ void ee_ai_trace_profile(unsigned long player,
 /// per computer player its pop cap, its town tile and its danger zones), in `unsigned long`.
 unsigned long ee_ai_out_of_synch_checksum();
 
-/// `EECPOutOfSynchDump` (TEST ONLY, EE-SIM's state dumps): the parts of the checksum per player and the computer
-/// players' own state, one line each, appended to `out` (a C++ `std::string`).
-///
-/// # Safety
-/// `out` is a live `std::string`.
-void ee_ai_out_of_synch_dump(void *out);
-
 /// `EECPTraceHash` (with the trace): every 10 game s, the parts of the out-of-synch checksum, as a compared trace
 /// line ("EE-AI <ms> p0 sim hash ...").
 void ee_ai_trace_hash(unsigned long time);
@@ -1368,19 +1263,8 @@ int64_t ee_ai_schedule_get(int64_t *next_player,
 /// A load's schedule (`EE_UNITS_WORLD_AI_SET_SCHEDULE`) -> 0.
 int64_t ee_ai_schedule_set(int64_t next_player, int64_t next_time);
 
-/// `EECPTraceInit()` (EECPTrace.cpp: `ee_ai_trace_init` over the C++'s trace flags)
-extern void ee_ai_host_trace_init();
-
-/// `gWorld.mLobbyOptions.mDifficulty` (EECPTrace.cpp)
-extern uint32_t ee_ai_host_difficulty();
-
-/// `EECPTraceInit`: EE_AI_TRACE ("" and "0": off) into `on` and `hash` (each may be null), and the TEST ONLY
-/// switches; once (later calls do nothing).
-///
-/// # Safety
-/// `on` and `hash` are null or writable.
-void ee_ai_trace_init(bool *on,
-                      bool *hash);
+/// `gCPTraceOn` for the C++ (`EE_CP_TRACE`, ee/EECPTrace.h).
+bool ee_ai_trace_on();
 
 /// `EECPPersonality`'s position in the rules' list (the C++'s `mPersonalities`); -1: none (no list).
 long ee_ai_personality_index(uint64_t id);
@@ -1428,14 +1312,6 @@ void ee_ai_trace_out(void *player, const char *event, const char *text);
 /// # Safety
 /// `out` points to a record.
 void ee_ai_units_facts_reset(EeAiUnitsFacts *out);
-
-/// The operations on the game's objects (EECPNextUnits.cpp).
-extern int64_t ee_ai_units_host_cpp(int32_t op,
-                                    void *player,
-                                    int64_t a,
-                                    int64_t b,
-                                    int64_t c,
-                                    void *out);
 
 /// A new state (`EEComputerPlayer::mUnitsState`).
 void *ee_ai_units_state_new();
@@ -1740,16 +1616,6 @@ int ee_ai_units_lua_find_site(void *l);
 /// touches water (of the water body `sea` when given) and lies on the land mass `land` when given
 int ee_ai_units_lua_shore(void *l);
 
-/// `EECPUnitsSave`: the player's per-unit state's bytes appended to `out` (a C++ `std::string`; nothing without a
-/// state); TEST ONLY with EE_AI_SAVE_CHECK=1, a `next.savecheck units=` line (the bytes decode into a fresh state
-/// that encodes to the same bytes).
-///
-/// # Safety
-/// `me` is a live computer player, `units` its per-unit state (or null), `out` a live `std::string`.
-void ee_ai_units_save(void *me,
-                      void *units,
-                      void *out);
-
 /// `EECPUnitsLoad`: the per-unit state from its bytes (made when missing; empty: none) -> false when they are not
 /// a block.
 ///
@@ -1816,6 +1682,9 @@ int ee_ai_units_lua_gate(void *l);
 
 /// `ai.tribute(player, {food=, wood=, stone=, gold=, iron=})`: the resources given as a human's tribute
 int ee_ai_units_lua_tribute(void *l);
+
+/// `ai.request_help(player, n)`: ask another AI for up to `n` soldiers (the event `help_request`)
+int ee_ai_units_lua_request_help(void *l);
 
 /// `ai.trade(resource, "buy" or "sell", n)`: n lots of 100 bought with gold or sold for it (1 or 5 a call)
 int ee_ai_units_lua_trade(void *l);

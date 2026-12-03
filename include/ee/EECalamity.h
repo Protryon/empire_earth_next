@@ -9,10 +9,9 @@
 #ifndef EE_EECALAMITY_H
 #define EE_EECALAMITY_H
 
-#include "lle/U2DPoint.h"
 #include "rust/sim/records.h"
 #include "rust/game/records.h"
-#include "lle/FSRestorable.h"
+class FSFile;
 class EECalamityClass;
 class EEUnit;
 class SESMInstanceNode;
@@ -20,35 +19,18 @@ class SESMInstanceNode;
 // New (port): the plain members are the Rust record EeCalamityFields (ee_tech calamity_record.rs: Reset's numbers,
 // the checksum, Load and Save); the members below stay C++
 // The pointer members and the effect handle are the Rust record EeCalamityLinks (ee_sim calamity_record.rs).
-class EECalamity : public FSRestorable, public EeCalamityFields, public EeCalamityLinks {
+// Units round 19 (class families): no vtable. Nothing overrode its slots and nothing reached it as an FSRestorable
+// (the helper saves and loads each calamity directly), so the base went; the slot offsets below are the original's.
+// Game core round 25: the effect generations and the tile are the record EeCalamityTail, and the Rust makes and
+// deletes the whole object (gamecpp calamity_objects.rs calamity_new, calamity_delete: the constructors' and the
+// destructor's bodies); C++ never news or deletes one.
+class EECalamity : public EeCalamityFields, public EeCalamityLinks, public EeCalamityTail {
 public:
-    EECalamity();
-    EECalamity(EECalamityClass* inClass, EEUnit* inCasterUnit);
-    // +0x04 0xad618
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    // +0x0c 0xad85e
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    // +0x10 0xad218
-    virtual ~EECalamity();
-    // +0x14 0xad377 (provisional name)
-    virtual void DumpOutOfSynch(FILE* inFile);
-    // +0x18 (empty: ICF-folded 0x157269)
-    virtual void Virtual18(unsigned long) {  }
-    // +0x1c 0xad50f: the sum of the dumped fields (provisional name)
-    virtual long GetOutOfSynchChecksum();
-    // +0x20 0xadaa3: mClass->Virtual2C(this)
-    virtual void PlaySound();
-
-    // 0xad267: stops mSound (provisional name)
-    void Reset();
-    // 0xad5fc: mTargetUnit (0 and false if none)
-    bool GetTargetUnit(EEUnit*& outUnit) { return (outUnit = this->mTargetUnit) != NULL; }
+    // (+0x04 Load 0xad618, +0x0c Save 0xad85e, +0x14 DumpOutOfSynch 0xad377, +0x1c GetOutOfSynchChecksum 0xad50f, +0x20
+    // PlaySound 0xadaa3, Reset 0xad267: gamecpp ee_gamecpp_calamity_io, _dump, _checksum, _play_sound, _reset)
     // out of line in another unit (0xdfd80; EECalamity.cpp calls it): stops mSecondarySound (provisional name)
-    float GetTimeAlive() const { return this->mTimeAlive; }  // inline (compared as an FP value, not a memory operand)
-
-    // +0x04 mRectangle, +0x14 mTargetLocation, +0x20 mShakeLocation: the record's (EeCalamityLinks)
-    std::vector<long> mEffectGeneration;    // +0x2c six entries (key "EffectGenerationStringID")
-    U2DPoint<unsigned long> mTilePlaceHolder1;  // +0x3c (Load reads a long into a temporary, Save writes a (long) copy)
+    // +0x04 mRectangle, +0x14 mTargetLocation, +0x20 mShakeLocation: the record's (EeCalamityLinks); +0x2c
+    // mEffectGeneration (key "EffectGenerationStringID"), +0x3c mTilePlaceHolder1: the record's (EeCalamityTail)
 };
 
 #endif

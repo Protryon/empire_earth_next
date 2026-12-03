@@ -323,6 +323,61 @@ pub unsafe extern "C" fn ee_won_cursor_install_standard(host: EeWonCursorHost, f
     }
 }
 
+/// The kind of a Rust-made cursor handle (R6 WON GUI round 49: the game's `new Cursor((EeWonCursor*)a)`).
+pub const EE_WON_RC_CURSOR: u32 = ee_won_net::rckind::EeWonRcKind::Cursor.raw();
+
+/// A Rust-made `Cursor` handle: RefCount's head, then `mRust` (owned), as the class.
+#[repr(C)]
+struct MadeCursor {
+    vtable: *const std::ffi::c_void,
+    refs: i32,
+    kind: u32,
+    rust: *mut EeWonCursor,
+}
+const _: () = assert!(std::mem::offset_of!(MadeCursor, rust) == EE_WON_CURSOR_RUST_AT);
+
+/// A handle's Rust cursor (`((Cursor*)a)->mRust`: a Rust-made handle's or the C++ ComponentCursor's).
+fn rust_of(handle: isize) -> *const EeWonCursor {
+    // SAFETY: a live handle (the ops' contract): its Rust cursor at its offset
+    unsafe { *((handle as usize + EE_WON_CURSOR_RUST_AT) as *const *const EeWonCursor) }
+}
+
+/// The game's cursor host (WindowManager.cpp's WONCursorHost until R6 WON GUI round 49): the references through the
+/// game's RefCount, another handle's answers from its Rust cursor, a new handle Rust-made.
+///
+/// # Safety
+/// As [`EeWonCursorHost`]'s contract: `a` (`b`, `c`) as [`EeWonCursorOp`] says.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_cursor_game_host(op: EeWonCursorOp, a: isize, b: isize, c: isize) -> isize {
+    use EeWonCursorOp as O;
+    match op {
+        O::Hold | O::CompHold => crate::gamewin::rf(a, true).unwrap_or(0),
+        O::Release | O::CompRelease => crate::gamewin::rf(a, false).unwrap_or(0),
+        // SAFETY: the handle's live Rust cursor
+        O::Native => unsafe { ee_won_cursor_native(rust_of(a), a) },
+        // SAFETY: as above; `b` and `c` the writable hot spot (the op's contract)
+        O::Component => unsafe { ee_won_cursor_component(rust_of(a), b as *mut i32, c as *mut i32) },
+        O::Wrap => Box::into_raw(Box::new(MadeCursor {
+            vtable: std::ptr::null(),
+            refs: 0,
+            kind: EE_WON_RC_CURSOR,
+            rust: a as *mut EeWonCursor,
+        })) as isize,
+        O::RustOf => rust_of(a) as isize,
+    }
+}
+
+/// A Rust-made handle freed at its last reference: its Rust cursor goes (Cursor's destructor).
+///
+/// # Safety
+/// `p` came from [`ee_won_cursor_game_host`]'s `Wrap` and is not used again.
+pub(crate) unsafe fn free_made(p: *mut std::ffi::c_void) {
+    // SAFETY: the contract: made by Box
+    let m = unsafe { Box::from_raw(p as *mut MadeCursor) };
+    // SAFETY: its own Rust cursor, freed once
+    unsafe { ee_won_cursor_free(m.rust) };
+}
+
 #[cfg(test)]
 #[path = "cursorobj_tests.rs"]
 mod tests;

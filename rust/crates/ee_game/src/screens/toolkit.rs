@@ -102,11 +102,8 @@ const FORM_EVENT_KEYBOARD: isize = 16;
 mod sys {
     use core::ffi::c_void;
     extern "C" {
-        /// a new `EEScreenEvent(code)` (`EECreateScreenEvent`: NULL for code 0), the event's `Reference()`, its
-        /// `Dereference()` (UI Events/EEScreenEvent.cpp)
+        /// a new `EEScreenEvent(code)` (`EECreateScreenEvent`: NULL for code 0; UI Events/EEScreens.cpp)
         pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void;
-        pub fn ee_screenscpp_event_ref(event: *mut c_void);
-        pub fn ee_screenscpp_event_unref(event: *mut c_void);
     }
 }
 #[cfg(not(test))]
@@ -115,8 +112,8 @@ fn event_op(op: u32, event: Cpp, code: u32) -> Cpp {
     unsafe {
         match op {
             0 => return sys::ee_screenscpp_event_new(code),
-            1 => sys::ee_screenscpp_event_ref(event),
-            _ => sys::ee_screenscpp_event_unref(event),
+            1 => crate::screens::obj_direct::ref_reference(event as usize),
+            _ => crate::screens::obj_direct::ref_release(event as usize),
         }
     }
     core::ptr::null_mut()

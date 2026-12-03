@@ -9,7 +9,6 @@
 //! EECBCivilizationFiles.cpp) for each step in the original's order.
 
 use crate::tech::civ::{self, EeTechCivUpgrade, CIV_OK};
-use std::ffi::c_void;
 use std::os::raw::c_char;
 
 /// `kErrorFailed`: a keyed text the game cannot read
@@ -165,22 +164,6 @@ pub trait CivFileHost {
     fn call(&mut self, op: u32, a: i64) -> EeTechCivFileReply;
 }
 
-/// The C++ host: a callback.
-#[repr(C)]
-pub struct EeTechCivFileHost {
-    pub ctx: *mut c_void,
-    pub call: unsafe extern "C" fn(ctx: *mut c_void, call: *const EeTechCivFileCall, reply: *mut EeTechCivFileReply),
-}
-
-impl CivFileHost for EeTechCivFileHost {
-    fn call(&mut self, op: u32, a: i64) -> EeTechCivFileReply {
-        let mut reply = EeTechCivFileReply::default();
-        // SAFETY: the C++ host answers every op on its own objects
-        unsafe { (self.call)(self.ctx, &EeTechCivFileCall { op, a }, &mut reply) };
-        reply
-    }
-}
-
 /// The host's name's characters' first bytes and its upgrades, copied.
 fn state<H: CivFileHost>(h: &mut H) -> (Vec<c_char>, Vec<EeTechCivUpgrade>) {
     let r = h.call(EE_TECH_CIVF_OP_STATE, 0);
@@ -247,27 +230,4 @@ pub fn request_upgrades<H: CivFileHost>(h: &mut H) -> bool {
         h.call(EE_TECH_CIVF_OP_REFUSE, 0);
         false
     }
-}
-
-// ------------------------------------------------------------------------------------------------ the C ABI
-
-/// `EEApplyCivilizationFile` over the C++ host ([`apply_file`]).
-///
-/// # Safety
-/// `host` names a live host; `file` is NUL-terminated.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_apply_file(host: *mut EeTechCivFileHost, file: *const c_char) -> i32 {
-    // SAFETY: the caller's contract
-    let file = unsafe { std::ffi::CStr::from_ptr(file) }.to_bytes().to_vec();
-    apply_file(unsafe { &mut *host }, &file)
-}
-
-/// `EECBRequestUpgrades` over the C++ host ([`request_upgrades`]).
-///
-/// # Safety
-/// `host` names a live host.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_civ_request_upgrades(host: *mut EeTechCivFileHost) -> bool {
-    // SAFETY: the caller's contract
-    request_upgrades(unsafe { &mut *host })
 }

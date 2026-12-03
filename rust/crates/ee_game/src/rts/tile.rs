@@ -1,26 +1,93 @@
-//! `RTSTile`'s bodies (LLE round 8, from `src/RTS Engine/Map/RTSTile.cpp`): a tile's checksum, its saved height and
-//! visibility words, its dump and its unit list's removals and search. Simulation code (the oracle and the saves).
+//! `RTSTile`'s bodies (LLE round 8, from `src/RTS Engine/Map/RTSTile.cpp`; RTSTile is folded into `EETile` since the
+//! scenario/RTS lane's round 4): a tile's checksum, its saved height and visibility words, its dump and its unit
+//! list's removals and search. Simulation code (the oracle and the saves).
 //!
-//! The class stays C++ (`ee/EEMap.h`: EETile derives from it); its members and its unit list's nodes
-//! (`RTSTUnitList`) are reached through one-statement shims of `RTSTile.cpp` ([`TileCpp`]); `FreeUnitNode` is a
-//! virtual (EETile returns the node to its pool).
+//! The class stays C++ (`ee/EEMap.h` `EETile`, no virtuals). Its members and its unit list's nodes (`EETUnitList`)
+//! are read at the world layout's offsets (ee_sim world layout.rs, `EEWorldLayoutRegister`), the file through
+//! ee_base's [`CppFile`], the dump through the C library; [`TileCpp`] keeps those calls a trait so the tests can
+//! stand in for them. Only the node's free is C++ (`ee_rtstcpp_free_node`: the node goes back to EETile's pool).
 
 use core::ffi::{c_char, c_long, c_ulong};
 
 ee_base::cpp_shims! {
     trait TileCpp;
-    fn terrain_type(tile: usize) -> c_long = ee_rtstcpp_terrain_type;
-    fn visibility(tile: usize) -> *const u32 = ee_rtstcpp_visibility;
-    fn height_slot(tile: usize) -> *mut f32 = ee_rtstcpp_height_slot;
-    fn units_slot(tile: usize) -> *mut usize = ee_rtstcpp_units_slot;
-    fn node_unit(node: usize) -> usize = ee_rtstcpp_node_unit;
-    fn node_next_slot(node: usize) -> *mut usize = ee_rtstcpp_node_next_slot;
-    fn free_node(tile: usize, node: usize) = ee_rtstcpp_free_node;
-    fn read_float(file: usize, out: ee_base::shim::ShimOut<f32>) -> c_long = ee_rtscpp_read_float;
-    fn write_float(file: usize, value: f32) -> c_long = ee_rtscpp_write_float;
-    fn read_bytes(file: usize, data: *mut u8, length: c_ulong, done: *mut c_ulong) -> c_long = ee_rtstcpp_read_bytes;
-    fn write_bytes(file: usize, data: *const u8, length: c_ulong, done: *mut c_ulong) -> c_long = ee_rtstcpp_write_bytes;
-    fn puts(file: usize, text: *const c_char) = ee_rtstcpp_puts;
+    fn terrain_type(tile: usize) -> c_long = rust::terrain_type;
+    fn visibility(tile: usize) -> *const u32 = rust::visibility;
+    fn height_slot(tile: usize) -> *mut f32 = rust::height_slot;
+    fn units_slot(tile: usize) -> *mut usize = rust::units_slot;
+    fn node_unit(node: usize) -> usize = rust::node_unit;
+    fn node_next_slot(node: usize) -> *mut usize = rust::node_next_slot;
+    fn free_node(node: usize) = ee_rtstcpp_free_node;
+    fn read_float(file: usize, out: ee_base::shim::ShimOut<f32>) -> c_long = rust::read_float;
+    fn write_float(file: usize, value: f32) -> c_long = rust::write_float;
+    fn read_bytes(file: usize, data: *mut u8, length: c_ulong, done: *mut c_ulong) -> c_long = rust::read_bytes;
+    fn write_bytes(file: usize, data: *const u8, length: c_ulong, done: *mut c_ulong) -> c_long = rust::write_bytes;
+    fn puts(file: usize, text: *const c_char) = rust::puts;
+}
+
+/// The calls [`TileCpp`] answers in Rust: the members at the world layout's offsets, the C++ file through
+/// [`CppFile`] (the `char*` overloads the original's Load and Save made), the dump's lines through `fputs`.
+#[cfg(not(test))]
+mod rust {
+    use core::ffi::{c_char, c_int, c_long, c_ulong, c_void};
+    use ee_base::fs::cppfile::CppFile;
+    use ee_base::shim::ShimOut;
+    use ee_sim::world::layout::layout;
+
+    fn at<T>(object: usize, offset: u64) -> *mut T {
+        (object + offset as usize) as *mut T
+    }
+    pub fn terrain_type(tile: usize) -> c_long {
+        // SAFETY: a live tile's `mTerrainType`
+        unsafe { *at::<c_long>(tile, layout().tile_terrain_type) }
+    }
+    pub fn visibility(tile: usize) -> *const u32 {
+        // SAFETY: a live tile's `mVisibility`
+        unsafe { *at::<*const u32>(tile, layout().tile_visibility) }
+    }
+    pub fn height_slot(tile: usize) -> *mut f32 {
+        at(tile, layout().tile_height)
+    }
+    pub fn units_slot(tile: usize) -> *mut usize {
+        at(tile, layout().tile_units)
+    }
+    pub fn node_unit(node: usize) -> usize {
+        // SAFETY: a live node's `mUnit`
+        unsafe { *at::<usize>(node, layout().unit_node_unit) }
+    }
+    pub fn node_next_slot(node: usize) -> *mut usize {
+        at(node, layout().unit_node_next)
+    }
+    pub fn read_float(file: usize, out: ShimOut<f32>) -> c_long {
+        // SAFETY: the tile's height slot
+        CppFile(file as *mut c_void).read_f32(unsafe { &mut *out.0 }) as c_long
+    }
+    pub fn write_float(file: usize, value: f32) -> c_long {
+        CppFile(file as *mut c_void).write_f32(value) as c_long
+    }
+    pub fn read_bytes(file: usize, data: *mut u8, length: c_ulong, done: *mut c_ulong) -> c_long {
+        // SAFETY: the tile's visibility words cover `length` bytes
+        let out = unsafe { core::slice::from_raw_parts_mut(data, length as usize) };
+        let (status, read) = CppFile(file as *mut c_void).read_text(out);
+        // SAFETY: the caller's count
+        unsafe { *done = read };
+        status as c_long
+    }
+    pub fn write_bytes(file: usize, data: *const u8, length: c_ulong, done: *mut c_ulong) -> c_long {
+        // SAFETY: as `read_bytes`
+        let bytes = unsafe { core::slice::from_raw_parts(data, length as usize) };
+        let (status, written) = CppFile(file as *mut c_void).write_text(bytes);
+        // SAFETY: the caller's count
+        unsafe { *done = written };
+        status as c_long
+    }
+    extern "C" {
+        fn fputs(text: *const c_char, file: *mut c_void) -> c_int;
+    }
+    pub fn puts(file: usize, text: *const c_char) {
+        // SAFETY: the dump's C stream and a NUL-terminated line
+        unsafe { fputs(text, file as *mut c_void) };
+    }
 }
 
 const OK: c_long = 0;
@@ -83,7 +150,7 @@ pub fn dump<C: TileCpp>(c: &mut C, tile: usize, file: usize, players: c_ulong) {
     c.puts(file, line.as_ptr().cast());
 }
 
-/// `RTSTile::RemoveAllUnits`: every node freed (a virtual), the list emptied.
+/// `RTSTile::RemoveAllUnits`: every node freed (back to the pool), the list emptied.
 ///
 /// # Safety
 /// `tile` is a live tile.
@@ -91,7 +158,7 @@ pub unsafe fn remove_all_units<C: TileCpp>(c: &mut C, tile: usize) {
     let mut node = unsafe { *c.units_slot(tile) };
     while node != 0 {
         let next = unsafe { *c.node_next_slot(node) };
-        c.free_node(tile, node);
+        c.free_node(node);
         node = next;
     }
     unsafe { *c.units_slot(tile) = 0 };
@@ -114,7 +181,7 @@ pub unsafe fn remove_unit<C: TileCpp>(c: &mut C, tile: usize, unit: usize) {
                     *c.units_slot(tile) = next;
                 }
             }
-            c.free_node(tile, node);
+            c.free_node(node);
             return;
         }
         previous = node;
@@ -142,30 +209,6 @@ mod ffi {
     use super::*;
     use core::ffi::c_void;
     use ee_base::shim::ShimFfi as Ffi;
-
-    /// `RTSTile::GetChecksum`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_tile_checksum(tile: *const c_void, players: c_ulong) -> c_long {
-        checksum(&mut Ffi, tile as usize, players)
-    }
-
-    /// `RTSTile::Load`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_tile_load(tile: *mut c_void, file: *mut c_void, players: c_ulong) -> c_long {
-        load(&mut Ffi, tile as usize, file as usize, players)
-    }
-
-    /// `RTSTile::Save`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_tile_save(tile: *mut c_void, file: *mut c_void, players: c_ulong) -> c_long {
-        save(&mut Ffi, tile as usize, file as usize, players)
-    }
-
-    /// `RTSTile::Dump`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_tile_dump(tile: *const c_void, file: *mut c_void, players: c_ulong) {
-        dump(&mut Ffi, tile as usize, file as usize, players)
-    }
 
     /// `RTSTile::RemoveAllUnits`.
     ///
@@ -231,7 +274,7 @@ mod tests {
         c.answer("node_next_slot", &[base as i64, (base + 8) as i64, base as i64]);
         unsafe { remove_unit(&mut c, 1, 8) };
         assert_eq!(next[0], node(2), "node 0 now links past node 1");
-        assert!(c.calls().ends_with(&format!("free_node(1, {})", node(1))));
+        assert!(c.calls().ends_with(&format!("free_node({})", node(1))));
         let mut c = ShimFake::default();
         c.answer("units_slot", &[&mut head as *mut _ as i64; 8]);
         c.answer("node_unit", &[7]);

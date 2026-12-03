@@ -3,6 +3,7 @@
 // where the original's reads threw.
 #ifndef EE_WONAPI_WONLOBBYIMAGEDECODER_H
 #define EE_WONAPI_WONLOBBYIMAGEDECODER_H
+#include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 #include "rust/won_gui/imgobj.h"
 // (the platform window and manager, which WONLobbyGUI.h's Window and WindowManager are since R6 WON GUI round 35)
 #include "platform/PlatWindow.h"
@@ -42,8 +43,7 @@ public:
     void AddDecoder(EeWonImgKind k,const char* ext) { ee_won_img_decoder_add(this->mRust,k,ext); } // replaces one there
     SmartPtr<NativeImage> Decode(DisplayContext*,const char*); // with the texture pack's copy when there is one
     SmartPtr<RawImage> DecodeRaw(const char*);
-    bool GetImageAttributes(const char* p,ImageAttributes& a)
-    { int wh[2]; if(!this->Run(EeWonImgDecoderRun::Attributes,NULL,p,wh)) return false; a.mWidth=wh[0]; a.mHeight=wh[1]; return true; }
+    #include EE_WON_DRV(ImageDecoder_MultiImageDecoder) // the drivers' members
 };
 struct PNGDecoder { static void Add(MultiImageDecoder* d) { d->AddDecoder(EeWonImgKind::Png,"png"); } };
 struct JPGDecoder {

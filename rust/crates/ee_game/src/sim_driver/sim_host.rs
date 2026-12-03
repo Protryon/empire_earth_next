@@ -81,7 +81,7 @@ pub fn top_form() -> u32 {
         return 0;
     }
     let _lock = UiLock::hold();
-    let form = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+    let form = gc::server_direct::current_form();
     if form != 0 {
         form_id(form) as u32
     } else {
@@ -94,7 +94,7 @@ pub fn top_form_class() -> String {
     let mut class = "none".to_string();
     if crate::gamecpp::globals::have!(gUIManager) {
         let _lock = UiLock::hold();
-        let form = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+        let form = gc::server_direct::current_form();
         let shell = if form != 0 { h(O::FormShellOf, form, &[]) as usize } else { 0 };
         if shell != 0 {
             class = ht(O::ShellKindName, shell, 0);
@@ -108,7 +108,7 @@ pub fn top_form_class() -> String {
 /// The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
 pub fn click(form: u32, index: u32) -> i32 {
     let _lock = UiLock::hold();
-    let top = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+    let top = gc::server_direct::current_form();
     if top == 0 || form_id(top) != form as c_ulong || index as c_ulong >= control_count(top) {
         return 1;
     }
@@ -130,7 +130,7 @@ fn combo(form: usize, index: c_long) -> usize {
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby.
 pub fn combo_lines(index: c_long) -> Option<(Vec<String>, c_long)> {
     let _lock = UiLock::hold();
-    let form = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+    let form = gc::server_direct::current_form();
     if form == 0 || form_id(form) != FORM_LOBBY {
         return None;
     }
@@ -148,7 +148,7 @@ pub fn combo_lines(index: c_long) -> Option<(Vec<String>, c_long)> {
 /// The lobby combo's selection set; false when the lobby went away.
 pub fn combo_select(index: c_long, line: c_ulong) -> bool {
     let _lock = UiLock::hold();
-    let c = combo(gc::h(gc::O::SsCurrentForm, 0, &[]) as usize, index);
+    let c = combo(gc::server_direct::current_form(), index);
     if c == 0 {
         return false;
     }
@@ -158,7 +158,7 @@ pub fn combo_select(index: c_long, line: c_ulong) -> bool {
 
 /// The load screen's, the play scenario screen's or the campaign scenario select form's file list (0: not on top).
 fn screen_list(which: i32) -> usize {
-    let form = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+    let form = gc::server_direct::current_form();
     let forms = [FORM_LOAD, FORM_LOAD_SCENARIO, FORM_CAMPAIGN_SELECT];
     let controls = [
         EESinglePlayerLoadGameControl::kSPLoadGameFileListBox as c_ulong,
@@ -172,7 +172,13 @@ fn screen_list(which: i32) -> usize {
     if form_id(form) != forms[w] || controls[w] >= control_count(form) {
         return 0;
     }
-    h(O::ListOf, control(form, controls[w]), &[]) as usize
+    // dynamic_cast<UILBString*> by the control's kind (a primary base: the same address)
+    let c = control(form, controls[w]);
+    if ee_ui::direct::control_is(c as *mut std::ffi::c_void, ee_ui::controlobj::EeUiControlKind::LBString) {
+        c
+    } else {
+        0
+    }
 }
 
 /// A screen's list's lines and selection (the campaign's list: the selection only when the list gives one; the file
@@ -203,7 +209,7 @@ pub fn list_select(which: i32, line: c_ulong) -> bool {
 /// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
 pub fn control_with_event(form: u32, code: u32) -> c_long {
     let _lock = UiLock::hold();
-    let top = gc::h(gc::O::SsCurrentForm, 0, &[]) as usize;
+    let top = gc::server_direct::current_form();
     if top == 0 || form_id(top) != form as c_ulong {
         return -1;
     }
@@ -223,7 +229,7 @@ pub fn control_with_event(form: u32, code: u32) -> c_long {
 
 /// The physics' clock and state.
 pub fn physics() -> EeSimDriverPhysics {
-    let mut p = EeSimDriverPhysics { present: gc::h(gc::O::RcPhysicsPresent, 0, &[]) != 0, ..Default::default() };
+    let mut p = EeSimDriverPhysics { present: gc::globals::have!(gPhysics), ..Default::default() };
     if !p.present {
         return p;
     }
@@ -238,7 +244,7 @@ pub fn physics() -> EeSimDriverPhysics {
 pub fn editor_up() -> bool {
     let _lock = UiLock::hold();
     let editor = h(O::EditorForm, 0, &[]);
-    editor != 0 && gc::h(gc::O::SsCurrentForm, 0, &[]) == editor && !gc::records::g_rts().mMap.is_null()
+    editor != 0 && gc::server_direct::current_form() as i64 == editor && !gc::records::g_rts().mMap.is_null()
 }
 
 /// The idle human as the harness's civilization pre-empt leaves it (ai_game.py: the civilization builder opened and
@@ -248,7 +254,7 @@ pub fn editor_up() -> bool {
 /// computers stay at war with each other; an observer seat, or its units removed, ends the single-player game at
 /// once).
 pub fn prepare_human(human_out: bool) {
-    let human = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
+    let human = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let saved = ee_sim::world::player_fields::saved_of(human as u64);
     // SAFETY: the world's live current player, before the game runs
     unsafe {
@@ -275,7 +281,7 @@ pub fn request_save(name: &str) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let text = gc::Owned::new(gc::O::StrNew, gc::O::StrFree);
     crate::gamecpp::preferences::set_text(text.0, true, name.as_bytes());
-    let tick = gc::h(gc::O::CommCTsProcessed, 0, &[]);
+    let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
     let time = i64::from(ee_base::time::ee_time_get());
     // load, quiet, tick, time, auto-save, the wait id, the name
     let values = [
@@ -364,7 +370,7 @@ fn first_building(player: c_ulong) -> usize {
         {
             return u;
         }
-        u = gc::h(gc::O::UnNext, u, &[]) as usize;
+        u = crate::gamecpp::records::unit_next(u);
     }
     0
 }
@@ -372,19 +378,30 @@ fn first_building(player: c_ulong) -> usize {
 /// --flare: the idle human's flare at the building, told to the human's allies as EEMSendFlare::Execute tells them
 /// (EEPlayer::FlareReceived): the AIs' answer to an ally's flare, which no computer sends.
 pub fn flare(player: c_ulong) -> EeSimDriverSpot {
-    let human = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
+    let human = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let spot = first_building(player);
     if human == 0 || spot == 0 {
         return EeSimDriverSpot::default();
     }
-    let (x, y) = (gc::h(gc::O::PkUnitTileX, spot, &[]) as c_long, gc::h(gc::O::DkTileY, spot, &[]) as c_long);
+    let (x, y) = (
+        (crate::gamecpp::records::rts(spot).mTileX as i64) as c_long,
+        (crate::gamecpp::records::rts(spot).mTileY as i64) as c_long,
+    );
     let allies: Vec<usize> =
         ee_sim::units::player_lists::player_list(human as u64, ee_sim::units::player_lists::EE_UNITS_LISTS_ALLIES)
             .into_iter()
             .map(|a| a as usize)
             .collect();
     for &a in &allies {
-        gc::h(gc::O::PlFlareReceived, a, &[human as i64, x as i64, y as i64]);
+        // SAFETY: two live players
+        unsafe {
+            ee_sim::units::player_kind::ee_units_player_flare_received(
+                a as *mut std::ffi::c_void,
+                human as *mut std::ffi::c_void,
+                x as std::ffi::c_long,
+                y as std::ffi::c_long,
+            )
+        };
     }
     EeSimDriverSpot { found: true, x, y, count: allies.len() as c_ulong }
 }
@@ -395,9 +412,9 @@ pub fn volcano(player: c_ulong) -> EeSimDriverSpot {
     if spot == 0 {
         return EeSimDriverSpot::default();
     }
-    let x = gc::h(gc::O::PkUnitTileX, spot, &[]) as c_long + 6;
-    let y = gc::h(gc::O::DkTileY, spot, &[]) as c_long + 6;
-    let manager = gc::hp(gc::O::CalamityManager, 0, &[]);
+    let x = (crate::gamecpp::records::rts(spot).mTileX as i64) as c_long + 6;
+    let y = (crate::gamecpp::records::rts(spot).mTileY as i64) as c_long + 6;
+    let manager = gc::calamity_objects::calamity_manager();
     let cast =
         gc::calamity_objects::ee_gamecpp_calamity_create(manager as *mut c_void, 1, 9, 0xffff_ffff, 0, x, y, player);
     EeSimDriverSpot { found: true, x, y, count: if cast { 1 } else { 0 } }
@@ -414,7 +431,7 @@ pub fn volcano_boulders() -> Vec<c_ulong> {
             if h(O::UnitType, u, &[]) == boulder {
                 out.push(gc::h(gc::O::RoUnitId, u, &[]) as c_ulong);
             }
-            u = gc::h(gc::O::UnNext, u, &[]) as usize;
+            u = crate::gamecpp::records::unit_next(u);
         }
     }
     out
@@ -566,8 +583,7 @@ unsafe extern "C" fn combat_host(_ctx: *mut c_void, op: u32, a: u64, b: u64, out
 
 /// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
 fn rules() -> &'static ee_data::rules::Rules {
-    // SAFETY: the game's rules live for the process
-    unsafe { (*(gc::hp(gc::O::DxRulesHandle, 0, &[]) as *const ee_data::ffi::EeDataRules)).rules() }
+    ee_data::ffi::game_rules()
 }
 
 /// An upgrade's class (`EEUnitClassUpgrade::mUnitClass`, its links record at the world layout's offset).
@@ -616,14 +632,14 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
             && (crate::gamecpp::records::un(u).mHitPoints as i64) as c_long > 0
             && !unsafe { (*unit_fields(u)).mStats }.is_null()
             && h(O::ComplexOnMap, c, &[]) != 0
-            && gc::h(gc::O::PkUnitTileX, c, &[]) as c_long != -10000
+            && (crate::gamecpp::records::rts(c).mTileX as i64) as c_long != -10000
             && hd(O::ComplexAttack, c, &[], &[]) > 0.0
             && (priests || h(O::ComplexIsPriest, c, &[]) == 0)
             && (missiles || ![missile, torpedo].contains(&category_of(c)))
         {
             all.push(c);
         }
-        u = gc::h(gc::O::UnNext, u, &[]) as usize;
+        u = crate::gamecpp::records::unit_next(u);
     }
     all
 }
@@ -645,14 +661,20 @@ fn list_search_sweep() {
         let all = armed_units(player, false, true);
         let first = all.len().saturating_sub(64);
         for &a in &all[first..] {
-            let ignored = h(O::IgnoredSave, a, &[]) as usize;
-            let (x, y) = (gc::h(gc::O::PkUnitTileX, a, &[]), gc::h(gc::O::DkTileY, a, &[]));
+            use ee_sim::world::unit_arrays::RawArray;
+            let ignored = || cx_fields(a).cast_mut();
+            // SAFETY: the live complex unit's record (its ignored targets, a Rust-owned array)
+            let saved = unsafe { (*ignored()).mIgnoredTargets.as_slice().to_vec() };
+            let (x, y) =
+                ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
             hf(O::SearchAlongList, a, &[x, y], &[1.0]);
-            h(O::IgnoredRestore, a, &[ignored as i64]);
-            let (x, y) = (gc::h(gc::O::PkUnitTileX, a, &[]), gc::h(gc::O::DkTileY, a, &[]));
+            // SAFETY: as above
+            unsafe { (*ignored()).mIgnoredTargets.assign(&saved) };
+            let (x, y) =
+                ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
             hf(O::SearchAlongList, a, &[x + 2, y - 2], &[1.5]);
-            h(O::IgnoredRestore, a, &[ignored as i64]);
-            h(O::IgnoredFree, ignored, &[]);
+            // SAFETY: as above
+            unsafe { (*ignored()).mIgnoredTargets.assign(&saved) };
         }
     }
     capture_only(0);
@@ -705,31 +727,33 @@ fn missile_sweep() {
         for (i, &a) in units.iter().enumerate().skip(first) {
             for (k, &class) in classes.iter().enumerate() {
                 if (crate::gamecpp::records::un(target).mHitPoints as i64) as c_long <= 0
-                    || gc::h(gc::O::PkUnitTileX, target, &[]) as c_long == -10000
+                    || (crate::gamecpp::records::rts(target).mTileX as i64) as c_long == -10000
                 {
                     break;
                 }
-                let owner = gc::h(gc::O::UnPlayer, a, &[]) as usize;
+                let owner = crate::gamecpp::gameops_direct::un_player(a, &[], &[]) as usize;
                 let created = h(
                     O::ClassCreateUnit,
                     class,
                     &[
-                        gc::h(gc::O::PkUnitTileX, a, &[]),
-                        gc::h(gc::O::DkTileY, a, &[]),
+                        (crate::gamecpp::records::rts(a).mTileX as i64),
+                        (crate::gamecpp::records::rts(a).mTileY as i64),
                         gc::h(gc::O::RoPlayerId, owner, &[]),
                         a as i64,
                     ],
                 ) as usize;
-                let m = if created != 0 { gc::h(gc::O::UnGetComplex, created, &[]) as usize } else { 0 };
+                let m = if created != 0 {
+                    crate::gamecpp::gameops_direct::un_get_complex(created, &[], &[]) as usize
+                } else {
+                    0
+                };
                 if m == 0 {
                     continue;
                 }
-                // SAFETY: the unit's physical model's location (a GETransformation), copied
-                let mut start = unsafe { *(h(O::ComplexLocation, a, &[]) as *const GeTransformation) };
+                let mut start = super::sim_ops::location(a); // the unit's physical model's location
                 start.m[2][3] += 1.5;
                 h(O::ComplexSetLocation, m, &[&start as *const GeTransformation as i64]);
-                gc::h(
-                    gc::O::CxSetLauncherClass,
+                crate::gamecpp::gameops_direct::cx_set_launcher_class(
                     m,
                     &[
                         if launchers[k] != 0 {
@@ -738,20 +762,21 @@ fn missile_sweep() {
                             (unsafe { (*unit_fields(a)).mUnitClass }) as usize
                         } as i64,
                     ],
+                    &[],
                 );
-                gc::h(gc::O::CxSetOwner, m, &[a as i64]);
+                crate::gamecpp::gameops_direct::cx_set_owner(m, &[a as i64], &[]);
                 let mut at = [0f32; 3];
                 h(O::ComplexPosition, target, &[at.as_mut_ptr() as i64]);
                 let goal = if ((i + k) & 1) == 0 {
-                    h(O::NewAttackUnit, m, &[target as i64])
+                    crate::gamecpp::gameops_direct::new_attack_unit(m, &[target as i64], &[])
                 } else {
-                    hf(O::NewAttackGround, 0, &[], &at)
+                    crate::gamecpp::gameops_direct::new_attack_ground(0, &[], &at)
                 };
                 h(O::ComplexSetGoal, m, &[goal]);
-                gc::hf(gc::O::CxSetVelocity, m, &[], &[gc::hd(gc::O::EcVelocity, a, &[], &[])]);
+                crate::gamecpp::gameops_direct::cx_set_velocity(m, &[], &[gc::hd(gc::O::EcVelocity, a, &[], &[])]);
                 hf(O::ClassLaunchProjectile, class, &[m as i64], &at);
                 if unsafe { (*cx_fields(m)).mFlightTime } == 0 {
-                    gc::h(gc::O::CxSetFlightTime, m, &[300]);
+                    crate::gamecpp::gameops_direct::cx_set_flight_time(m, &[300], &[]);
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
                 let world = core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld);
@@ -760,7 +785,7 @@ fn missile_sweep() {
                 h(O::PlayerAddPendingUnits, owner, &[]);
                 let mut t = 0;
                 while t < 120
-                    && gc::h(gc::O::PkUnitTileX, m, &[]) as c_long != -10000
+                    && (crate::gamecpp::records::rts(m).mTileX as i64) as c_long != -10000
                     && !unsafe { (*cx_fields(m)).mGoalState }.is_null()
                 {
                     h(O::ClassStep, class, &[m as i64]);
@@ -768,7 +793,11 @@ fn missile_sweep() {
                     let elapsed = if tick != 0 { tick } else { 1 };
                     let flight = unsafe { (*cx_fields(m)).mFlightTime };
                     if flight != 0 {
-                        gc::h(gc::O::CxSetFlightTime, m, &[if flight > elapsed { flight - elapsed } else { 0 } as i64]);
+                        crate::gamecpp::gameops_direct::cx_set_flight_time(
+                            m,
+                            &[if flight > elapsed { flight - elapsed } else { 0 } as i64],
+                            &[],
+                        );
                     }
                     if h(O::ClassWaterImpact, class, &[m as i64]) != 0
                         || h(O::ClassGroundImpact, class, &[m as i64]) != 0
@@ -809,7 +838,7 @@ pub fn sight_capture_sweep() {
     }
     if n > 1 {
         let last = crate::gamecpp::records::g_player((n - 1) as usize);
-        gc::h(gc::O::DcExplore, last, &[]);
+        crate::gamecpp::cheats::explore_unseen(last);
         h(O::MapFogSeen, last, &[]);
     }
     // two full cycles of the checksum's 64 x 64 windows

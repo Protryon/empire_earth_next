@@ -108,7 +108,7 @@ pub fn checksum_text() -> String {
     while u != 0 {
         units = units.wrapping_add(h(O::DmUnitChecksum, u as usize, &[3]) as u32);
         count = count.wrapping_add(1);
-        u = gc::h(gc::O::UnTileNext, u as usize, &[]);
+        u = crate::gamecpp::records::unit_tile_next(u as usize) as i64;
     }
     let physics = super::sim_host::physics_record();
     format!(
@@ -202,12 +202,14 @@ pub fn dump_state(path: &str) {
         o.push(&s);
     }
     dump_players(&mut o);
-    o.cpp(O::DmCpDump, 0); // the "ai" parts per player and the computer players' timers
+    // the "ai" parts per player and the computer players' timers (ee_sim next_trace.rs)
+    // SAFETY: the simulation thread's dump, the world live
+    o.push(&String::from_utf8_lossy(&unsafe { ee_sim::ai::next_game::trace::out_of_synch_dump() }));
     o.cpp(O::DmPathDump, 0); // the searches in progress, the pending requests, the timers
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 {
         dump_unit(&mut o, u);
-        u = gc::h(gc::O::UnTileNext, u, &[]) as usize;
+        u = crate::gamecpp::records::unit_tile_next(u);
     }
     dump_calamities(&mut o);
     dump_regions(&mut o);
@@ -288,8 +290,8 @@ fn dump_players(o: &mut Out) {
                     s.push_str(&format!(
                         "{}@{},{} ",
                         lu(gc::h(gc::O::RoUnitId, point, &[])),
-                        ld(gc::h(gc::O::PkUnitTileX, point, &[])),
-                        ld(gc::h(gc::O::DkTileY, point, &[]))
+                        ld(crate::gamecpp::records::rts(point).mTileX as i64),
+                        ld(crate::gamecpp::records::rts(point).mTileY as i64)
                     ));
                 }
             }
@@ -307,7 +309,7 @@ fn dump_players(o: &mut Out) {
         let mut u = gc::pobj(p).mFirstUnit as usize;
         while u != 0 {
             s.push_str(&format!(" {}", lu(gc::h(gc::O::RoUnitId, u, &[]))));
-            u = gc::h(gc::O::UnNext, u, &[]) as usize;
+            u = crate::gamecpp::records::unit_next(u);
         }
         s.push('\n');
         o.push(&s);
@@ -315,13 +317,13 @@ fn dump_players(o: &mut Out) {
 }
 
 /// The unit's Rust record (`static_cast<EeUnitsUnitFields*>`).
-fn unit_fields(u: usize) -> *const EeUnitsUnitFields {
+pub(super) fn unit_fields(u: usize) -> *const EeUnitsUnitFields {
     // SAFETY: a live unit of the world (the record's address only)
     unsafe { gc::records::un_fields(u) }
 }
 
 /// The complex unit's Rust record (`static_cast<EeUnitsComplexUnitFields*>`).
-fn cx_fields(c: usize) -> *const EeUnitsComplexUnitFields {
+pub(super) fn cx_fields(c: usize) -> *const EeUnitsComplexUnitFields {
     // SAFETY: as unit_fields
     unsafe { gc::records::cx_fields(c) }
 }
@@ -364,8 +366,8 @@ fn dump_unit(o: &mut Out, u: usize) {
         ld(unit_type_raw(u)),
         ld(player),
         hexf(unsafe { (*unit_fields(u)).mHitPoints } as f64),
-        ld(gc::h(gc::O::PkUnitTileX, u, &[])),
-        ld(gc::h(gc::O::DkTileY, u, &[]))
+        ld(crate::gamecpp::records::rts(u).mTileX as i64),
+        ld(crate::gamecpp::records::rts(u).mTileY as i64)
     );
     let c = gc::h(gc::O::FxDynComplex, u, &[]) as usize;
     // SAFETY (the unit records here): the live unit's (complex unit's) Rust record, read under the world lock
@@ -462,12 +464,16 @@ fn dump_unit(o: &mut Out, u: usize) {
 
 /// the active calamities, in order: their checksum's fields (EECalamity::GetOutOfSynchChecksum) and their units
 fn dump_calamities(o: &mut Out) {
-    let manager = gc::h(gc::O::CalamityManager, 0, &[]) as usize;
+    let manager = gc::calamity_objects::calamity_manager();
     if manager == 0 {
         return;
     }
-    for i in 0..h(O::DmCalCount, manager, &[]) {
-        let k = gc::h(gc::O::MgrCalamityAt, manager, &[i]) as usize;
+    let list = {
+        use ee_sim::world::unit_arrays::RawArray;
+        gc::calamity_objects::mgr(manager).mCalamities.as_slice().to_vec()
+    };
+    for (i, k) in list.into_iter().enumerate() {
+        let k = k as usize;
         if k == 0 {
             continue;
         }

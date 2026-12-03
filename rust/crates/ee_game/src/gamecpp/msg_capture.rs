@@ -31,7 +31,7 @@ use ee_sim::netmsg::ne_records::{
 };
 
 use super::calamity_capture::Record;
-use super::{h, hp, ptr, O, P};
+use super::P;
 
 /// The capture tags (EECaptureTag order: the first letter in the low byte).
 const MC_NMSW: u32 = 0x5753_4d4e;
@@ -58,26 +58,30 @@ fn bytes(r: &mut Record, data: *const u8, count: usize) {
 
 /// A UWideString: its bytes' length, the bytes, its length in characters.
 fn wide(r: &mut Record, string: P) {
-    let text = hp(O::LcWideText, string, &[]);
+    let state = super::mrecord::wide_state(string);
+    // SAFETY: a live string's state
+    let text = unsafe { ee_base::ustring::ee_uwstring_text(state) };
     // SAFETY: the string's C text
     let b = unsafe { CStr::from_ptr(text as *const std::ffi::c_char) }.to_bytes();
     r.u32(b.len() as u32);
     r.bytes(b);
-    r.u32(h(O::LcWideLength, string, &[]) as u32);
+    // SAFETY: as above
+    r.u32(unsafe { ee_base::ustring::ee_uwstring_length(state) } as u32);
 }
 
 /// The message's ExportMessage bytes as their length and the bytes (an empty export: the length only).
 fn exported_bytes(r: &mut Record, m: P) -> Vec<u8> {
     let mut data: *mut u8 = std::ptr::null_mut();
     let mut size: c_ulong = 0;
-    h(O::LcMsgExport, m, &[ptr(&mut data), ptr(&mut size)]);
+    // SAFETY: the outs above
+    unsafe { crate::lle::nemsg::export(m, &mut data, &mut size) };
     r.u32(size as u32);
     let mut copy = Vec::new();
     if !data.is_null() {
         // SAFETY: the export's new[] bytes, freed after the copy
         copy = unsafe { std::slice::from_raw_parts(data, size as usize) }.to_vec();
         r.bytes(&copy);
-        h(O::LcBytesDelete, data as P, &[]);
+        crate::lle::nemsg::bytes_delete(data);
     }
     copy
 }
@@ -85,17 +89,18 @@ fn exported_bytes(r: &mut Record, m: P) -> Vec<u8> {
 /// The message's members as Import filled them (0xffffffff for a type the factory does not build), and a box
 /// selection's unit ids.
 fn members(r: &mut Record, m: P) {
-    let message_type = h(O::LcMsgType, m, &[]) as u8;
+    let message_type = crate::lle::nemsg::message_type(m);
     r.u32(message_type as u32);
-    r.u32(h(O::LcMsgForSlot, m, &[]) as u32);
-    r.u32(h(O::LcMsgOrigSlot, m, &[]) as u32);
-    if h(O::LcMsgIsGame, m, &[]) == 0 || ee_netmsg_class_of_type(message_type) == u32::MAX {
+    r.u32(u32::from(crate::lle::nemsg::for_specific_slot(m)));
+    r.u32(u32::from(crate::lle::nemsg::originating_slot(m)));
+    if !crate::lle::nemsg::is_game(m) || ee_netmsg_class_of_type(message_type) == u32::MAX {
         r.u32(u32::MAX);
         return;
     }
     let mut slots = [EeNetMsgSlot { data: std::ptr::null_mut(), size: 0, count: 0, offset: 0 }; 32];
     let mut class: u32 = 0;
-    h(O::LcMsgCodecSlots, m, &[slots.as_mut_ptr() as usize as i64, ptr(&mut class)]);
+    // SAFETY: a game record (above); room for the 32 slots
+    unsafe { super::mrecord::ee_gamecpp_mrecord_slots(m as *mut std::ffi::c_void, slots.as_mut_ptr(), &mut class) };
     for i in 0..ee_netmsg_import_fields(class) {
         let slot = slots[4 + i as usize];
         match ee_netmsg_field_kind(class, i) {
@@ -130,8 +135,8 @@ pub extern "C" fn ee_gamecpp_msgcap_import(message: *mut std::ffi::c_void, data:
         return;
     }
     let mut r = Record::default();
-    let size = h(O::LcMsgExportSize, m, &[]) as c_ulong;
-    r.u32(h(O::LcMsgType, m, &[]) as u32);
+    let size = crate::lle::nemsg::export_size(m);
+    r.u32(u32::from(crate::lle::nemsg::message_type(m)));
     r.u32(size as u32);
     bytes(&mut r, data, size as u32 as usize);
     exported_bytes(&mut r, m);
@@ -143,13 +148,14 @@ pub extern "C" fn ee_gamecpp_msgcap_import(message: *mut std::ffi::c_void, data:
 fn build_game(data: &[u8]) -> P {
     let mut copy = data.to_vec();
     copy.resize(copy.len() + 64, 0);
-    hp(O::LcMsgBuildGame, 0, &[copy.as_mut_ptr() as usize as i64])
+    // SAFETY: the copy with its slack
+    unsafe { super::msg_objs::ee_gamecpp_msg_build(copy.as_mut_ptr().cast()) as P }
 }
 
 /// Lets a built message go.
 fn release(m: P) {
     if m != 0 {
-        h(O::LcMsgDereference, m, &[]);
+        crate::lle::nemsg::release(m);
     }
 }
 
@@ -160,16 +166,17 @@ pub extern "C" fn ee_gamecpp_msgcap_executed(message: *mut std::ffi::c_void) {
     if m == 0 || !active() {
         return;
     }
-    let message_type = h(O::LcMsgType, m, &[]);
+    let message_type = i64::from(crate::lle::nemsg::message_type(m));
     if !(0x41..=0xfd).contains(&message_type) {
         return;
     }
     let mut r = Record::default();
     r.u32(message_type as u32);
-    r.u32(h(O::LcMsgExportSize, m, &[]) as u32);
+    r.u32(crate::lle::nemsg::export_size(m) as u32);
     let mut data: *mut u8 = std::ptr::null_mut();
     let mut size: c_ulong = 0;
-    h(O::LcMsgExport, m, &[ptr(&mut data), ptr(&mut size)]);
+    // SAFETY: the outs above
+    unsafe { crate::lle::nemsg::export(m, &mut data, &mut size) };
     r.u32(size as u32);
     bytes(&mut r, data, size as usize);
     members(&mut r, m);
@@ -180,25 +187,25 @@ pub extern "C" fn ee_gamecpp_msgcap_executed(message: *mut std::ffi::c_void) {
         // SAFETY: the export's bytes
         unsafe { std::slice::from_raw_parts(data, size as usize) }.to_vec()
     };
-    h(O::LcBytesDelete, data as P, &[]);
+    crate::lle::nemsg::bytes_delete(data);
     release(build_game(&copy));
 }
 
 /// An engine message's export: its type, ExportSize, the export's bytes.
 fn exported(r: &mut Record, m: P) {
-    r.u32(h(O::LcMsgType, m, &[]) as u32);
-    r.u32(h(O::LcMsgExportSize, m, &[]) as u32);
+    r.u32(u32::from(crate::lle::nemsg::message_type(m)));
+    r.u32(crate::lle::nemsg::export_size(m) as u32);
     exported_bytes(r, m);
 }
 
 /// A communications tick's player inputs: their count, then each (an engine message whole, a game message's export
 /// and members).
 fn inputs(r: &mut Record, m: P) {
-    let n = h(O::LcNeInputs, m, &[]);
+    let n = crate::lle::netrecord::input_count(m as usize) as i64;
     r.u32(n as u32);
     for i in 0..n {
-        let input = hp(O::LcNeInputAt, m, &[i]);
-        let input_type = h(O::LcMsgType, input, &[]);
+        let input = crate::lle::netrecord::input_at(m as usize, i as usize) as P;
+        let input_type = i64::from(crate::lle::nemsg::message_type(input));
         if (0x20..=0x3c).contains(&input_type) {
             engine_message(r, input);
         } else {
@@ -211,17 +218,17 @@ fn inputs(r: &mut Record, m: P) {
 /// An engine message: its export, its slots, its wire members (strings, inputs, raw bytes).
 fn engine_message(r: &mut Record, m: P) {
     exported(r, m);
-    r.u32(h(O::LcMsgForSlot, m, &[]) as u32);
-    r.u32(h(O::LcMsgOrigSlot, m, &[]) as u32);
-    let message_type = h(O::LcMsgType, m, &[]) as u8;
+    r.u32(u32::from(crate::lle::nemsg::for_specific_slot(m)));
+    r.u32(u32::from(crate::lle::nemsg::originating_slot(m)));
+    let message_type = crate::lle::nemsg::message_type(m);
     for i in 0..ee_netmsg_ne_type(message_type).wire_fields {
         let field = ee_netmsg_ne_field(message_type, i);
         if field.kind == EE_NETMSG_NE_FIELD_STRING {
-            wide(r, hp(O::LcNeString, m, &[i as i64]));
+            wide(r, crate::lle::netrecord::string(&mut crate::lle::netrecord::Native, m, i));
         } else if field.kind == EE_NETMSG_NE_FIELD_INPUTS {
             inputs(r, m);
         } else {
-            let record = hp(O::LcNeRecord, m, &[]) as *const u8;
+            let record = crate::lle::netrecord::record_block(m) as *const u8;
             // SAFETY: the record's member, inside its new[] block
             bytes(r, unsafe { record.add(field.offset as usize) }, field.size as usize);
         }
@@ -236,7 +243,8 @@ fn build_engine(data: &[u8]) {
     r.u32(data.len() as u32);
     r.bytes(data);
     ENGINE_SWEEP.store(true, Ordering::Relaxed);
-    let m = hp(O::LcMsgBuildEngine, 0, &[copy.as_mut_ptr() as usize as i64]);
+    // SAFETY: the copy with its slack
+    let m = unsafe { crate::lle::netrecord::build(&mut crate::lle::netrecord::Native, copy.as_mut_ptr()) };
     ENGINE_SWEEP.store(false, Ordering::Relaxed);
     if m != 0 {
         engine_message(&mut r, m);

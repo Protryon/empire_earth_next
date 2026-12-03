@@ -162,7 +162,7 @@ pub mod civ_edit;
 pub mod civ_list;
 pub mod civ_whole;
 #[cfg(not(test))]
-mod civ_whole_ffi;
+pub(crate) mod civ_whole_ffi;
 pub mod command_panel;
 mod command_panel_ffi;
 pub mod command_units;
@@ -190,6 +190,7 @@ pub mod editor_conditions;
 pub mod editor_controls;
 #[cfg(test)]
 mod editor_cpp_consts_tests;
+pub(crate) mod form_managers;
 // the game UI's numbers against the C++ headers' (once its static_asserts)
 mod editor_direct;
 pub mod editor_effects;
@@ -211,6 +212,8 @@ mod editor_form_ffi;
 pub mod editor_groups;
 #[cfg(not(test))]
 mod editor_groups_ffi;
+#[cfg(not(test))]
+mod editor_hosts;
 pub mod editor_ids;
 pub mod editor_instructions;
 #[cfg(not(test))]
@@ -228,7 +231,11 @@ mod editor_players_ffi;
 pub mod editor_seax;
 #[cfg(not(test))]
 mod editor_seax_ffi;
+#[cfg(not(test))]
+mod editor_seax_native;
 pub mod editor_sefmx;
+#[cfg(not(test))]
+mod editor_sefmx_direct;
 pub mod editor_selt;
 #[cfg(not(test))]
 mod editor_selt_ffi;
@@ -236,6 +243,10 @@ pub mod editor_sepl;
 pub mod editor_seplx;
 pub mod editor_setnx;
 pub mod editor_seunx;
+#[cfg(not(test))]
+mod editor_seunx_direct;
+#[cfg(not(test))]
+mod editor_shells;
 pub mod editor_subscreens;
 #[cfg(not(test))]
 mod editor_subscreens_ffi;
@@ -249,7 +260,7 @@ pub mod editor_trigger;
 mod editor_trigger_ffi;
 pub mod editor_trigx;
 #[cfg(not(test))]
-mod editor_trigx_ffi;
+pub(crate) mod editor_trigx_ffi;
 pub mod editor_tscreen;
 #[cfg(not(test))]
 mod editor_tscreen_ffi;
@@ -313,7 +324,7 @@ pub mod lobby_options;
 pub mod main_form;
 pub(crate) mod main_form_calls;
 #[cfg(not(test))]
-mod main_form_ffi;
+pub(crate) mod main_form_ffi;
 pub mod main_form_fields;
 pub mod main_game;
 #[cfg(not(test))]
@@ -324,16 +335,16 @@ mod main_game_options_ffi;
 pub mod main_group;
 pub(crate) mod main_group_calls;
 #[cfg(not(test))]
-mod main_group_ffi;
+pub(crate) mod main_group_ffi;
 pub mod menus;
 pub(crate) mod mini_map_calls;
 pub mod mouse_modes;
 // imports the C++ host's toolkit and game calls (UI Events/EEScreens.cpp), absent from a test binary
 #[cfg(not(test))]
-mod menus_ffi;
+pub(crate) mod menus_ffi;
 pub mod mini_map;
 #[cfg(not(test))]
-mod mini_map_ffi;
+pub(crate) mod mini_map_ffi;
 pub mod panel_groups;
 #[cfg(not(test))]
 mod panel_groups_ffi;
@@ -347,12 +358,12 @@ mod placement_ffi;
 // the screens' question answers (the C++ question shims' callbacks), absent from a test binary
 pub mod portrait;
 #[cfg(not(test))]
-mod portrait_ffi;
+pub(crate) mod portrait_ffi;
 pub mod post_game;
 #[cfg(not(test))]
 mod post_game_ffi;
 #[cfg(not(test))]
-mod question_answers_ffi;
+pub(crate) mod question_answers_ffi;
 pub mod save_load;
 #[cfg(not(test))]
 mod save_load_ffi;
@@ -378,7 +389,7 @@ pub(crate) mod hud_bodies;
 pub(crate) mod hud_bodies_ffi;
 pub(crate) mod hud_more;
 #[cfg(not(test))]
-mod hud_more_ffi;
+pub(crate) mod hud_more_ffi;
 pub(crate) mod shell_calls;
 pub(crate) mod shell_factories;
 // the generic C++ shells' kinds (UI cluster round 3: the game's control classes whose C++ classes are gone)
@@ -388,6 +399,12 @@ pub mod shells_dialog;
 pub mod shells_editor;
 #[cfg(not(test))]
 mod shells_ffi;
+// the game's list box kinds' overrides (ee_ui listobj.rs EeUiListKind; LLE/UI round 9)
+/// UIControl's once-virtual members' game kinds (LLE/UI round 11).
+#[cfg(not(test))]
+pub(crate) mod ctl_slots;
+#[cfg(not(test))]
+pub mod list_kinds;
 pub mod shells_files;
 pub mod shells_icon_bar;
 pub mod shells_paint;
@@ -407,9 +424,11 @@ pub mod status_button;
 #[cfg(not(test))]
 mod status_button_ffi;
 // the screens' toolkit ops on the toolkit's Rust objects (ee_ui direct.rs), before menus_ffi's C++ hop
+#[cfg(not(test))]
+pub(crate) mod ae_direct;
 pub(crate) mod area_effect_capture;
 #[cfg(not(test))]
-mod area_effect_ffi;
+pub(crate) mod area_effect_ffi;
 pub(crate) mod area_effect_host;
 pub(crate) mod area_effect_lists;
 pub(crate) mod area_effect_manager;
@@ -417,22 +436,36 @@ pub(crate) mod area_effect_obj;
 pub(crate) mod area_effect_running;
 pub(crate) mod civ_capture;
 #[cfg(not(test))]
-mod civ_capture_ffi;
-#[cfg(not(test))]
 pub(crate) mod civ_direct;
+#[cfg(not(test))]
+pub(crate) mod civ_direct2;
 pub(crate) mod civ_file_calls;
 pub(crate) mod civ_host;
 pub mod civ_list_state;
 pub(crate) mod civ_load;
 pub(crate) mod civ_manager_calls;
 #[cfg(not(test))]
-mod civ_manager_ffi;
+pub(crate) mod civ_manager_ffi;
 pub(crate) mod civ_manager_obj;
 pub(crate) mod command_units_ops;
+#[cfg(not(test))]
+pub(crate) mod cpp_direct;
+#[cfg(not(test))]
+pub(crate) mod cu_direct;
 pub(crate) mod cursor_calls;
 pub(crate) mod dialog_calls;
+#[cfg(not(test))]
+pub(crate) mod es_direct;
+#[cfg(not(test))]
+pub(crate) mod fs_direct;
+#[cfg(not(test))]
+pub(crate) mod gfx_direct;
 pub(crate) mod icon_bar_ops;
+#[cfg(not(test))]
+pub(crate) mod input_direct;
 pub(crate) mod lobby_calls;
+#[cfg(not(test))]
+pub(crate) mod mm_direct;
 pub(crate) mod obj_direct;
 #[cfg(not(test))]
 pub(crate) mod player_direct;
@@ -452,12 +485,14 @@ pub(crate) mod str_direct;
 #[cfg(not(test))]
 pub(crate) mod tech_direct;
 pub(crate) mod texts_calls;
+#[cfg(not(test))]
+pub(crate) mod tk_direct;
 mod toolkit;
 pub(crate) mod ui_calls;
 #[cfg(not(test))]
 mod ui_calls_ffi;
 #[cfg(not(test))]
-mod ui_direct;
+pub(crate) mod ui_direct;
 pub mod ui_game;
 pub(crate) mod ui_game_calls;
 #[cfg(not(test))]
@@ -467,12 +502,24 @@ pub mod ui_ids;
 pub mod ui_manager;
 pub(crate) mod ui_manager_calls;
 #[cfg(not(test))]
-mod ui_manager_ffi;
+pub(crate) mod ui_manager_ffi;
 pub(crate) mod ui_message_calls;
 pub mod ui_objects;
 #[cfg(not(test))]
 mod ui_objects_ffi;
+#[cfg(not(test))]
+pub(crate) mod uit_dialog;
 pub(crate) mod uit_direct;
+#[cfg(not(test))]
+pub(crate) mod uit_globals;
+#[cfg(not(test))]
+pub(crate) mod uit_lobby;
+#[cfg(not(test))]
+pub(crate) mod uit_pick;
+#[cfg(not(test))]
+pub(crate) mod uit_sound;
+#[cfg(not(test))]
+pub(crate) mod uit_world;
 #[cfg(not(test))]
 pub(crate) use ui_objects_ffi::post_if_ui;
 pub mod ui_thread;

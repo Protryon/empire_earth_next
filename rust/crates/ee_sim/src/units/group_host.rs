@@ -14,8 +14,7 @@ use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
 use crate::astar::request;
 use crate::formations::units::{formation_fields, formation_place};
 use crate::units::group_obj::{
-    self as go, EeUnitsGroup, EeUnitsPlayerGroups, FormationState, GroupHost, GroupUnit, PathWaits, SavedGroup,
-    SavedPaths, G,
+    self as go, EeUnitsGroup, EeUnitsPlayerGroups, FormationState, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
 };
 use crate::units::player_save::{
     EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, PlayerSaveHost, EE_UNITS_PLAYER_SAVE_READ_BOOL,
@@ -61,25 +60,10 @@ impl Default for EeUnitsGroupIo {
 }
 
 // ---- the operations (`ee_units_group_host`'s `op`; `a`, `b` objects, `c`, `d` values)
-/// unit `a`'s `Reference()`
-pub const EE_UNITS_GROUP_OP_UNIT_REFERENCE: i32 = 1;
-/// unit `a`'s `Dereference()`
-pub const EE_UNITS_GROUP_OP_UNIT_DEREFERENCE: i32 = 2;
-/// `gWorld.GetUnit(c)`
-pub const EE_UNITS_GROUP_OP_WORLD_UNIT: i32 = 3;
-/// `EEFormation::Create(c)`
-pub const EE_UNITS_GROUP_OP_FORMATION_NEW: i32 = 4;
-/// formation `a`'s `Reference()`
-pub const EE_UNITS_GROUP_OP_FORMATION_REFERENCE: i32 = 5;
-/// formation `a`'s `Dereference()`
-pub const EE_UNITS_GROUP_OP_FORMATION_DEREFERENCE: i32 = 6;
+// (4-6 were the formations' Create, Reference, Dereference: Rust since units round 21)
 // (13 was terrain_flags: Rust since the paths lane's round 2)
 /// `gContinentManager.GetContinentID(a)`
 pub const EE_UNITS_GROUP_OP_CONTINENT_OF: i32 = 14;
-/// `gContinentManager.GetContinent((c, d), kAIPathNonSpace)`
-pub const EE_UNITS_GROUP_OP_CONTINENT_AT: i32 = 15;
-/// `gContinentManager.GetPathAreaIDAt(c, d)`
-pub const EE_UNITS_GROUP_OP_PATH_AREA_AT: i32 = 17;
 // (19 was path_request: Rust since the paths lane's round 2)
 // (20 was path_cancel: Rust since the paths lane's round 2)
 // (21 was path_reference: Rust since the paths lane's round 2)
@@ -87,10 +71,6 @@ pub const EE_UNITS_GROUP_OP_PATH_AREA_AT: i32 = 17;
 // (23 was path_done: Rust since the paths lane's round 2)
 // (24 was path_id: Rust since the paths lane's round 2)
 // (25 was path_tiles: Rust since the paths lane's round 2)
-/// unit `a`'s `ClearBuildTargets()`
-pub const EE_UNITS_GROUP_OP_CLEAR_BUILD_TARGETS: i32 = 27;
-/// `TMGetTime()`
-pub const EE_UNITS_GROUP_OP_TIME: i32 = 28;
 /// `gUserInterface->PostMessage424Once()`
 pub const EE_UNITS_GROUP_OP_POST_SELECTION: i32 = 29;
 /// player `a`'s `mGroups[c]` (0 past them)
@@ -105,47 +85,25 @@ pub const EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS: i32 = 36;
 // (37 was save_path: Rust since the paths lane's round 2)
 // (38 was load_path: Rust since the paths lane's round 2)
 // (39 was await_path: Rust since the paths lane's round 2)
-/// `EEAfterLoad(...)` calling `ee_units_group_restore_saved(a)`
-pub const EE_UNITS_GROUP_OP_AFTER_LOAD: i32 = 40;
 /// player `a`'s `mActiveGroup` (c 0) or `mSelectedGroup` (1)
 pub const EE_UNITS_GROUP_OP_PLAYER_SELECTION: i32 = 43;
 /// player `a`'s `GetUnit(c)`
 pub const EE_UNITS_GROUP_OP_PLAYER_UNIT: i32 = 44;
 /// unit `b`'s class's `IsSelectable(b)`
 pub const EE_UNITS_GROUP_OP_SELECTABLE: i32 = 45;
-/// `gDoppelgangerManager.HasDoppelganger(b's tile, b, player a's id)`
-pub const EE_UNITS_GROUP_OP_DOPPELGANGER: i32 = 46;
-/// `gWorld.mExecutingLocalSelection`
-pub const EE_UNITS_GROUP_OP_LOCAL_SELECTION: i32 = 47;
 /// `EEPlayForLocalPlayer(a, b->mStats->GetSelectionSound(-1))` (c 0) or `GetAcknowledgeSound(-1)` (1)
 pub const EE_UNITS_GROUP_OP_PLAY_SOUND: i32 = 48;
-/// `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
-pub const EE_UNITS_GROUP_OP_ACK_DELAY: i32 = 49;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_GROUP_OP_CLASS_COUNT: i32 = 51;
-/// player `a`'s `GetUpgrade(c)`
-pub const EE_UNITS_GROUP_OP_UPGRADE: i32 = 52;
 /// upgrade `a`'s `Init()`
 pub const EE_UNITS_GROUP_OP_UPGRADE_INIT: i32 = 53;
 /// unit `a`'s `SetHitPoints(c)`
 pub const EE_UNITS_GROUP_OP_SET_HIT_POINTS: i32 = 54;
 /// complex unit `a`'s `SetFlightTime(c)`
 pub const EE_UNITS_GROUP_OP_SET_FLIGHT_TIME: i32 = 55;
-/// complex unit `a`'s `MakeAreaEffects()`
-pub const EE_UNITS_GROUP_OP_MAKE_AREA_EFFECTS: i32 = 56;
 /// player `a`'s `mCivilization.AddUpgrades(mCivilization.GetPurchasedUpgrades(), GetPlayerID(), false)`
 pub const EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES: i32 = 57;
 // the compound statements as one-statement operations (the groups lane, round 2)
-/// the path subsector at (c, d)'s location's x
-pub const EE_UNITS_GROUP_OP_SUBSECTOR_X: i32 = 66;
-/// its y
-pub const EE_UNITS_GROUP_OP_SUBSECTOR_Y: i32 = 67;
-/// `gMapWidth`
-pub const EE_UNITS_GROUP_OP_MAP_WIDTH: i32 = 68;
-/// `gMapHeight`
-pub const EE_UNITS_GROUP_OP_MAP_HEIGHT: i32 = 69;
-/// `gUserInterface != NULL`
-pub const EE_UNITS_GROUP_OP_INTERFACE: i32 = 70;
 /// `gUserInterface->PostRefreshSavedGroup(c)`
 pub const EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO: i32 = 71;
 
@@ -179,6 +137,9 @@ impl GameGroups {
                     )
                 } != 0,
             );
+        }
+        if let Some(v) = crate::units::grp_fwd_view::group_fwd(op, a) {
+            return v;
         }
         // SAFETY: the C++ switch reads live objects the bodies hand it
         unsafe { ee_units_group_host(op, a, b, c, d, io) }
@@ -259,30 +220,34 @@ impl GroupHost for GameGroups {
         read(|t| unsafe { UnitView::of(t, unit) }.map_or_else(GroupUnit::default, |v| unit_of(&v)))
     }
     fn reference_unit(&mut self, unit: u64) {
-        self.op(EE_UNITS_GROUP_OP_UNIT_REFERENCE, unit, 0, 0, 0);
+        // SAFETY: a live unit the bodies hold (its count at offset 0)
+        unsafe { crate::units::cu_fwd_view::unit_reference(unit) }
     }
     fn dereference_unit(&mut self, unit: u64) {
-        self.op(EE_UNITS_GROUP_OP_UNIT_DEREFERENCE, unit, 0, 0, 0);
+        // SAFETY: as above (the last reference's `LastDereference`)
+        unsafe { crate::units::cu_fwd_view::unit_dereference(unit) }
     }
     fn set_active_group_member(&mut self, unit: u64, group: u64) {
         // SAFETY: a live complex unit's `mActiveGroup` pointer (the layout's offset)
         unsafe { *((unit as usize + layout().complex_active_group as usize) as *mut usize) = group as usize };
     }
     fn world_unit(&mut self, id: i64) -> u64 {
-        self.op(EE_UNITS_GROUP_OP_WORLD_UNIT, 0, 0, id, 0) as u64
+        crate::world::game_hooks::world_unit(id as c_long as u32)
     }
     fn is_complex(&mut self, unit: u64) -> bool {
         // SAFETY: a live unit
         read(|t| unsafe { UnitView::of(t, unit) }.is_some_and(|v| v.is_complex()))
     }
     fn formation_new(&mut self, kind: i64) -> u64 {
-        self.op(EE_UNITS_GROUP_OP_FORMATION_NEW, 0, 0, kind, 0) as u64
+        crate::formations::units::formation_new(kind as c_long)
     }
     fn formation_reference(&mut self, formation: u64) {
-        self.op(EE_UNITS_GROUP_OP_FORMATION_REFERENCE, formation, 0, 0, 0);
+        // SAFETY: a live formation
+        unsafe { crate::formations::units::formation_reference(formation) };
     }
     fn formation_dereference(&mut self, formation: u64) {
-        self.op(EE_UNITS_GROUP_OP_FORMATION_DEREFERENCE, formation, 0, 0, 0);
+        // SAFETY: a live formation
+        unsafe { crate::formations::units::formation_dereference(formation) };
     }
     // the formation's members: its Rust record (formations/units.rs; units round 14)
     fn formation_kind(&mut self, formation: u64) -> i64 {
@@ -330,19 +295,26 @@ impl GroupHost for GameGroups {
         self.op(EE_UNITS_GROUP_OP_CONTINENT_OF, unit, 0, 0, 0) as u16
     }
     fn continent_at(&mut self, x: i64, y: i64) -> u16 {
-        self.op(EE_UNITS_GROUP_OP_CONTINENT_AT, 0, 0, x, y) as u16
+        // `gContinentManager.GetContinent(EETileCoordinate(x, y), kAIPathNonSpace)` (cm_queries.rs)
+        // SAFETY: the registered manager's record
+        unsafe { crate::astar::cm_queries::ee_astar_cmq_region_id(cm(), x as c_long, y as c_long, 4) }
     }
     fn subsector_at(&mut self, x: i64, y: i64) -> (i64, i64) {
-        (self.op(EE_UNITS_GROUP_OP_SUBSECTOR_X, 0, 0, x, y), self.op(EE_UNITS_GROUP_OP_SUBSECTOR_Y, 0, 0, x, y))
+        // `gContinentManager.GetPathSubSectorAt(x, y)->GetLocation()` (cm_inline.rs; the C++ read it unchecked)
+        // SAFETY: the registered manager's record; its live sub sector
+        let sub = unsafe { crate::astar::cm_inline::ee_astar_cm_sub_sector_at(cm(), x as c_long, y as c_long) };
+        let at = sub as usize + crate::astar::objects::LAYOUT.sub_sector;
+        // SAFETY: as above
+        let l = unsafe { (*(at as *const crate::astar::sector_rec::EeAStarSubSectorRecord)).location };
+        (l.x as i64, l.y as i64)
     }
     fn path_area_at(&mut self, x: i64, y: i64) -> u16 {
-        self.op(EE_UNITS_GROUP_OP_PATH_AREA_AT, 0, 0, x, y) as u16
+        path_area_id_at(x as c_long, y as c_long)
     }
     fn slot_area_at(&mut self, x: i64, y: i64) -> Option<u16> {
         // `(unsigned long)` of the tile's `long` coordinates against the map's size
         let (ux, uy) = (x as c_long as c_ulong, y as c_long as c_ulong);
-        let (w, h) =
-            (self.op(EE_UNITS_GROUP_OP_MAP_WIDTH, 0, 0, 0, 0), self.op(EE_UNITS_GROUP_OP_MAP_HEIGHT, 0, 0, 0, 0));
+        let (w, h) = map_dimensions();
         if (ux as u64) < (w as c_ulong as u64) && (uy as u64) < (h as c_ulong as u64) {
             Some(self.path_area_at(x, y))
         } else {
@@ -385,18 +357,27 @@ impl GroupHost for GameGroups {
         }
     }
     fn clear_build_targets(&mut self, unit: u64) {
-        self.op(EE_UNITS_GROUP_OP_CLEAR_BUILD_TARGETS, unit, 0, 0, 0);
+        // SAFETY: a live complex unit
+        unsafe {
+            crate::units::cu_body::game::ee_units_cu_body(
+                crate::units::cu_world::EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS,
+                unit as usize as *mut c_void,
+                0,
+                0,
+                0,
+            )
+        };
     }
     fn time(&mut self) -> c_long {
-        self.op(EE_UNITS_GROUP_OP_TIME, 0, 0, 0, 0) as c_long
+        // `(long)TMGetTime()`
+        ee_base::time::ee_time_get() as c_long
     }
     fn post_selection(&mut self) {
         self.op(EE_UNITS_GROUP_OP_POST_SELECTION, 0, 0, 0, 0);
     }
     fn post_saved_group(&mut self, index: c_long) {
-        if self.op(EE_UNITS_GROUP_OP_INTERFACE, 0, 0, 0, 0) != 0 {
-            self.op(EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO, 0, 0, index as i64, 0);
-        }
+        // (the C++ tests `gUserInterface != NULL` first)
+        self.op(EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO, 0, 0, index as i64, 0);
     }
     fn current_player(&mut self) -> u64 {
         read(|t| WorldView::global(t).and_then(|w| w.current_player()).map_or(0, |p| p.handle()))
@@ -504,16 +485,33 @@ impl crate::units::selection::SelectionHost for GameGroups {
         self.op(EE_UNITS_GROUP_OP_SELECTABLE, 0, unit, 0, 0) != 0
     }
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
-        self.op(EE_UNITS_GROUP_OP_DOPPELGANGER, player, unit, 0, 0) != 0
+        // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)
+        // SAFETY: a live unit
+        let tile = read(|t| unsafe { UnitView::of(t, unit) }.and_then(|v| v.tile()).map_or(0, |k| k.handle()));
+        let id = self.player_id(player);
+        // SAFETY: the unit's live tile
+        unsafe {
+            crate::units::dm_body::game::ee_units_dm_body(
+                crate::units::dm_body::EE_UNITS_DM_DO_HAS_OF_PLAYER,
+                tile as usize as *mut c_void,
+                unit as i64,
+                id,
+                0,
+            ) != 0
+        }
     }
     fn executing_local_selection(&mut self) -> bool {
-        self.op(EE_UNITS_GROUP_OP_LOCAL_SELECTION, 0, 0, 0, 0) != 0
+        read(|t| WorldView::global(t).is_some_and(|w| world_field!(w.fields(), mExecutingLocalSelection)))
     }
     fn play_sound(&mut self, player: u64, unit: u64, which: u32) {
         self.op(EE_UNITS_GROUP_OP_PLAY_SOUND, player, unit, which as i64, 0);
     }
     fn acknowledgement_delay(&mut self) -> c_ulong {
-        self.op(EE_UNITS_GROUP_OP_ACK_DELAY, 0, 0, 0, 0) as c_long as c_ulong
+        // `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
+        ee_data::tables::ee_data_world_entry(
+            ee_data::world_constants::EEWorldConstant::kWorldAcknowledgementDelay as u32,
+        )
+        .mLongValue as c_ulong
     }
     fn viewed_unit(&mut self, player: u64) -> u64 {
         // SAFETY: a live player
@@ -597,7 +595,16 @@ impl crate::units::selection::UpgradesHost for GameGroups {
         self.op(EE_UNITS_GROUP_OP_SET_FLIGHT_TIME, complex, 0, value as i64, 0);
     }
     fn make_area_effects(&mut self, complex: u64) {
-        self.op(EE_UNITS_GROUP_OP_MAKE_AREA_EFFECTS, complex, 0, 0, 0);
+        // SAFETY: a live complex unit
+        unsafe {
+            crate::units::cu_body::game::ee_units_cu_body(
+                crate::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS,
+                complex as usize as *mut c_void,
+                0,
+                0,
+                0,
+            )
+        };
     }
     fn add_civilization_upgrades(&mut self, player: u64) {
         self.op(EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES, player, 0, 0, 0);
@@ -999,20 +1006,37 @@ pub unsafe extern "C" fn ee_units_groups_load_active(file: *mut c_void, f: EeUni
     match go::load_all(&mut GameGroups, &mut SaveFile { file, f }) {
         Err(e) => e as c_long,
         Ok(lists) => {
-            let saved = Box::into_raw(Box::new(lists));
-            GameGroups.op(EE_UNITS_GROUP_OP_AFTER_LOAD, saved as u64, 0, 0, 0);
+            // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
+            crate::world::game_hooks::after_load(Box::new(move || go::restore_all(&mut GameGroups, &mut { lists })));
             0
         }
     }
 }
 
-/// The loaded groups back (`EELoadActiveGroups`' `EEAfterLoad` of [`EE_UNITS_GROUP_OP_AFTER_LOAD`]).
-///
-/// # Safety
-/// `saved` the operation's value, used once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_group_restore_saved(saved: *mut c_void) {
-    // SAFETY: the caller's contract
-    let mut lists = unsafe { Box::from_raw(saved as *mut Vec<Vec<SavedGroup>>) };
-    go::restore_all(&mut GameGroups, &mut lists);
+/// The registered continent manager's record (`gContinentManager`).
+pub(crate) fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
+    crate::astar::world_view::cm_ptr()
+}
+
+/// `gContinentManager.GetPathAreaIDAt(EETileLocation(x, y))`: the path area's id at the tile, 0 if none (was
+/// EEGroup.cpp's C++; units round 20).
+pub(crate) fn path_area_id_at(x: c_long, y: c_long) -> u16 {
+    // SAFETY: the registered manager's record
+    let area = unsafe { crate::astar::cm_queries::ee_astar_cmq_area_at(cm(), 3, x, y) };
+    if area == 0 {
+        return 0;
+    }
+    // SAFETY: a live path area object
+    unsafe {
+        (*((area as usize + crate::astar::objects::LAYOUT.path_area)
+            as *const crate::astar::area_kinds::EeAStarPathAreaRecord))
+            .id
+    }
+}
+
+/// `gMapWidth`, `gMapHeight` (the continent manager's record's: ee_game global_objects.rs)
+pub(crate) fn map_dimensions() -> (i64, i64) {
+    // SAFETY: the registered manager's record
+    let r = unsafe { &*cm() };
+    (r.width as i64, r.height as i64)
 }

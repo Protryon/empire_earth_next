@@ -12,19 +12,16 @@ use crate::screens::main_game_options::*;
 use crate::screens::menus_ffi::ee_screens_event;
 use crate::screens::save_load::EE_SCREENS_SL_SAVED;
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_save_send_wait(message: *mut c_void);
-        pub fn ee_screenscpp_save_post(action: *mut c_void);
-        pub fn ee_screenscpp_save_release(action: *mut c_void);
-        pub fn ee_screenscpp_lobby_boot_set(copy: *mut c_void);
-    }
+/// `((EEAction*)action)->Dereference()`.
+///
+/// # Safety
+/// `action` is a live action.
+pub(crate) unsafe fn save_release(action: *mut c_void) {
+    // SAFETY: the caller's contract
+    crate::screens::obj_direct::ref_release(action as usize)
 }
 
-type Answer = unsafe extern "C" fn(*mut c_void);
+pub(crate) type Answer = unsafe extern "C" fn(*mut c_void);
 
 /// The tables (`EE_SCREENS_QA_*`): the save question's yes (send, post), the in-game options' yeses, the campaign
 /// editor's yeses and noes (by its question index), the boot question's yes and no.
@@ -33,6 +30,10 @@ pub const EE_SCREENS_QA_GO_YES: u32 = 1;
 pub const EE_SCREENS_QA_CE_YES: u32 = 2;
 pub const EE_SCREENS_QA_CE_NO: u32 = 3;
 pub const EE_SCREENS_QA_BOOT: u32 = 4;
+/// The scenario editor's: the text export's and import's answers (`EESEExportTextAnswer`, `EESEImportTextAnswer`), the
+/// exit question's save and exit without saving.
+pub const EE_SCREENS_QA_SEIA: u32 = 5;
+pub const EE_SCREENS_QA_SE_EXIT: u32 = 6;
 
 macro_rules! answers {
     ($($name:ident => $event:expr, $form:ident;)*) => {
@@ -67,6 +68,16 @@ answers! {
     ce_save_before_editor => EE_SCREENS_CE_SAVE_BEFORE_EDITOR, with;
     ce_show_editor => EE_SCREENS_CE_SHOW_EDITOR, with;
     ce_delete_yes => EE_SCREENS_CE_DELETE_YES, with;
+    se_save_before_exit => crate::screens::scenario_editor::EE_SCREENS_SE_SAVE_BEFORE_EXIT, with;
+    se_exit_without_saving => crate::screens::scenario_editor::EE_SCREENS_SE_EXIT_WITHOUT_SAVING, with;
+}
+
+unsafe extern "C" fn seia_export(spec: *mut c_void) {
+    crate::screens::editor_selt_ffi::ee_screens_seia_answer(spec, false);
+}
+
+unsafe extern "C" fn seia_import(info: *mut c_void) {
+    crate::screens::editor_selt_ffi::ee_screens_seia_answer(info, true);
 }
 
 /// A saved game's save message to every player, waiting up to 15 s; the save handed on.
@@ -74,7 +85,7 @@ answers! {
 pub unsafe extern "C" fn ee_screens_save_send(message: *mut c_void) {
     // SAFETY: the pending save message
     unsafe {
-        sys::ee_screenscpp_save_send_wait(message);
+        crate::screens::es_direct::save_send_wait(message);
         ee_screens_event(EE_SCREENS_SL_SAVED, core::ptr::null_mut(), core::ptr::null_mut());
     }
 }
@@ -84,8 +95,9 @@ pub unsafe extern "C" fn ee_screens_save_send(message: *mut c_void) {
 pub unsafe extern "C" fn ee_screens_save_post(action: *mut c_void) {
     // SAFETY: the pending save action
     unsafe {
-        sys::ee_screenscpp_save_post(action);
-        sys::ee_screenscpp_save_release(action);
+        #[cfg(not(test))]
+        crate::screens::actions_ffi::ee_screens_actions_post(action);
+        save_release(action);
         ee_screens_event(EE_SCREENS_SL_SAVED, core::ptr::null_mut(), core::ptr::null_mut());
     }
 }
@@ -93,7 +105,7 @@ pub unsafe extern "C" fn ee_screens_save_post(action: *mut c_void) {
 unsafe extern "C" fn boot_yes(copy: *mut c_void) {
     // SAFETY: the slot copy the question was asked on
     unsafe {
-        sys::ee_screenscpp_lobby_boot_set(copy);
+        crate::screens::es_direct::lobby_boot_set(copy as usize);
         ee_screens_event(EE_SCREENS_LE_BOOT_YES, core::ptr::null_mut(), core::ptr::null_mut());
     }
 }
@@ -101,7 +113,7 @@ unsafe extern "C" fn boot_yes(copy: *mut c_void) {
 unsafe extern "C" fn boot_no(copy: *mut c_void) {
     // SAFETY: the slot copy the question was asked on
     unsafe {
-        sys::ee_screenscpp_lobby_boot_set(copy);
+        crate::screens::es_direct::lobby_boot_set(copy as usize);
         ee_screens_event(EE_SCREENS_LE_BOOT_NO, core::ptr::null_mut(), core::ptr::null_mut());
     }
 }
@@ -124,7 +136,16 @@ pub extern "C" fn ee_screens_question_answer(table: u32, index: u32) -> *const c
             &[Some(ce_discard_before_open), Some(ce_discard_before_new), Some(ce_show_main), Some(ce_show_editor), None]
         }
         EE_SCREENS_QA_BOOT => &[Some(boot_yes), Some(boot_no)],
+        EE_SCREENS_QA_SEIA => &[Some(seia_export), Some(seia_import)],
+        EE_SCREENS_QA_SE_EXIT => &[Some(se_save_before_exit), Some(se_exit_without_saving)],
         _ => &[],
     };
     t.get(index as usize).copied().flatten().map_or(core::ptr::null(), |f| f as *const c_void)
+}
+
+/// The answer `index` of the table `table` as a callback (None for none).
+pub(crate) fn answer(table: u32, index: u32) -> Option<Answer> {
+    let f = ee_screens_question_answer(table, index);
+    // SAFETY: the tables hold `Answer`s
+    (!f.is_null()).then(|| unsafe { core::mem::transmute::<*const c_void, Answer>(f) })
 }

@@ -12,7 +12,11 @@ crate-type = ["rlib"]
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
 libc = "0.2"
+# the AI manifest's tree (ai/json.rs; its reader, serde_json, is the caller's: ee_sim may not depend on serde_json, see
+# there)
+serde = "1.0.229"
 mlua-sys = { version = "0.13", default-features = false, features = ["lua55", "vendored"] }
+native-tls = "0.2"
 
 [features]
 # TEST ONLY: `world::layout::with_test_layout` for the dependents' tests (ee_game's, through its dev-dependency)

@@ -245,3 +245,333 @@ checked by `ee_world_record_bases_check`; `ee_units_player_head_check` gone).
 UWideString and EECivilization members) and their three layout entries; EEPPlayerEventList and EEPlayerStatistics as
 records; the town and herd heads once EEAIArea's container is Rust's; the cp_fields layout entry (EEPlayer's size is
 not a Rust constant while it holds C++ objects).
+
+## Round 7 (branch rust-playertech7, 2026-11-28): whole units first (the endgame plan)
+
+Main measure (tools/port_metrics.py, against origin/rust eef5f88a6, batch 34, merged at the end): C++ lines -372,
+compiled files -8, logic -56, shim -88, extern_c -5, layout +1, unsafe +34. Behaviour unchanged (oracle seeds 2-7
+identical after every step; after the merges against the shared reference taken on 165cf3ad9). rust-lleui5 was merged
+mid-round for its string handles (batch 34 carries it too). Four forks and the lead, one fork at a time; fork D
+merged batch 34 (37 conflicts: the round's deleted units' batch edits carried to their new places, batch 34's folded
+originals' round edits ported into the fold targets; batch 34's EEWorld flags record replaced the world_clearing
+layout entry).
+
+- **Units gone** (lead): EETown.cpp (the town host's last operations in town_world.rs: the tech node's kind, the
+  FindAreaTile body by the unit's kind, the patrol group's points and owner list, the human owner, the map size, the
+  world's flags; EEWorld::mClearing read from batch 34's world flags record), EEAIRectangleArea.cpp (EEAIArea's
+  GetRandomPoint and Create dispatch by kind in Rust: ee_cp_area_random_point, ee_cp_area_create; the herd's area
+  point, base point and map tile and the continent manager's herd create answered in Rust),
+  EEAIAStarBoundedPathGoalModifiers.cpp (the unit references through the groups' host, the influence read in
+  EEPathManager.cpp), EECPEngineHelpers.cpp (IsPathMarker in the class view, kHeightEpsilon a header constant,
+  DistanceSquared inline, IsSeenBy in EEPlayer.cpp), EECPTrace.cpp (the trace flags Rust statics in personality.rs,
+  ee_ai_trace_on for the C++; the game log's personality, cheats and trace-on read in Rust), and three units folded
+  into their classes' last C++ (EECPPlacement.cpp and EECPResourceCenter.cpp into EEComputerPlayer.cpp,
+  EEAIContinentManager.cpp into EEAIContinentSave.cpp). No C++ test driver covered them.
+- **EEPPlayerEventList and EEPlayerStatistics** (fork A): their plain members are the Rust records
+  EeUnitsPlayerEventList and EeUnitsPlayerStatistics (no vtables any more); 7 field-only host cases gone. mName stays a
+  UWideString member.
+- **EEGroup's one-call members** (fork A): Add, Contains, GetUnit, GetNumUnits, Load, Clear, RemoveUnit, Save,
+  GetFirstUnit and EESelectedGroup::AddUnit deleted; 45 call sites call the `ee_units_group_*` exports.
+- **The player's names** (fork C, after merging rust-lleui5, whose UString and UWideString are one pointer to a
+  Rust record): mName and mCivilizationFile are a fifth record base, EeUnitsPlayerNames (player_objects.rs; records.h
+  declares them as the C++ handle classes, split.rs CPP_VALUES); the player_name_text layout entry, O::PlName and
+  EE_CP_PLAYER_CIV_NAME gone. mCivilization (two vectors and a UWideString) still blocks player_civ_name_text,
+  player_civilization and cp_fields (EEPlayer's size is not yet a Rust constant). The merge's cbindgen.toml needed
+  rust-lleui5's seven `[export.rename]` entries restored by hand (cbunion2.py drops the rename table).
+- **Phase 1** (fork B): 9 of the lane's 21 field-only host cases gone (game time, sim tick, map flags, last attacker,
+  unit id, an upgrade's maximum, the herd's attacker and holder resets).
+
+**Left in player/tech** (the lane retires when these are empty): EEPlayer.cpp (~1,200 lines: the player's hosts,
+its Load/Save context, the events' and statistics' C++ remainder), EEComputerPlayer.cpp (the computer player's,
+the placement's and the centres' hosts), EECPNext.cpp and EECPNextUnits.cpp (the Lua AI's hosts), EEHerd.cpp (the
+herd's host: goals, formations, media, animals), EEPathManager.cpp, EEAIContinentSave.cpp, EEAEManager.cpp (the
+area-effect manager's ~60 container shims) and EECivilizationBuilder.cpp. Their blockers: the C++ containers
+(EEUnitAreaEffectList's vector, EEAIArea's tile set), the UWideString members (mName, mCivilizationFile: LLE/UI 5's
+handle), the game options record living in ee_game (8 skipped host cases), C++ virtual calls on units (FindAreaTile,
+Dereference) and the goals' constructors.
+
+## Round 8 (branch rust-playertech8, 2026-11-29): the blockers removed, five units whole in Rust
+
+Main measure (tools/port_metrics.py against the round's base 7a46ef553, the round-7 merge): the lane's five forks -1,382 C++ lines and -5 compiled files (A -362, B -39, C -222, D -637, E -122; logic -157, shim -566); against origin/rust c1490ead0 at the end (forks A-C already staged there): C++ lines -760, files -2, logic -91, shim -315, extern_c +5, rust_hdrs +1, unsafe +71, layout +0. Behaviour
+unchanged (oracle seeds 2-7 identical after every step, against the shared reference). Round 7 was restaged first:
+origin/rust merged four times during the round (units 17, scenario/RTS 1 and 2, game core 21 and 22, LLE/UI 6 and 7,
+WON GUI 46-47, WON lobby/net 43). Five forks, one at a time.
+
+- **The area effects** (fork A): EEAreaEffect and EEAreaEffectTemplate are Rust-made objects (ee_game screens
+  ae_direct.rs; first base the reference count EeAreaEffectCount, no vtable, freed by Rust at the last dereference).
+  A unit's two lists are Rust arrays (EeAreaEffectList) at the end of EeUnitsComplexUnitFields; the manager is
+  EeAreaEffectManagerFields (its effects and templates). C++ reads `mItems[i]`/`mCount` and changes the lists through
+  ee_screens_ael_add/_clear/_assign/_remove. EEUnitAreaEffectList is gone; the 97 shims are answered in Rust over the
+  units' views and existing gamecpp operations. **EEAEManager.cpp is deleted.** Note: EEComplexUnit's constructor
+  empties both lists before the Rust reset (pool memory is not zeroed); the effect's destructor reads its template's
+  media before the dereference that can free it (the original read freed memory).
+- **The civilization, the statistics' name, the game options** (fork B): EECivilization's two upgrade lists are
+  Rust arrays (EeCivUpgradeList) and its name a UWideString handle, all in EeGameCivFields (now ee_sim
+  player_civ.rs); EEPlayerStatistics' mName is a handle in EeUnitsPlayerStatistics. EEPlayer's head covers the whole
+  class and PLAYER_SIZE is checked against sizeof(EEPlayer) at start-up; ComputerPlayerHead gives EeCpFields and
+  EeCpObjects constant offsets. Gone: the cp_fields, player_civ_name_text and player_civilization layout entries,
+  11 civilization host cases, 6 sim-editor cases, the 8 skipped game-options cases (world_options in ee_sim
+  view.rs over the new world_lobby_options entry) and IsDeathmatch's export.
+- **EEPathManager.cpp and EEAIContinentSave.cpp deleted** (fork C): the path manager's host is ee_game
+  path_host.rs (the world unit by id, the closest tile, the stranded unit, the after-load fix-ups: a new
+  O::PvAfterLoadLast case), the influence table read from the world's record; the continent manager's host is
+  ee_game continent_host.rs, registered at ee_rust_init, with its constructor, Clear and BuildRegions inline over
+  new ee_sim exports; the AI classes' layout check is an EeRecordBase list checked at start-up.
+- **EECPNext.cpp and EECPNextUnits.cpp deleted** (fork D): the Lua AI's hosts are Rust (ee_game ai_host.rs,
+  ee_sim ai/units_native.rs): the orders, the game log, the manifest, the sim hash (a new physics_inputs layout
+  entry), the command messages (built with new_record), the resource and tribute calls; the save parts are Vec<u8>s
+  (EESaveLoad.cpp's ten std::string cases gone); OnDealt in cu_view.rs, OnAttackPlayer from startup.rs; EEPlayer's
+  constructors register their host for the improvement level.
+
+- **EECivilizationBuilder.cpp halved** (fork E, 470 -> 350 lines): the civ timer limits are physics.rs constants,
+  the civilization manager's and list box's constructors inline, gU565518 (the civilization spec) made and driven by
+  Rust, about 60 shims answered in Rust (ee_game screens civ_direct2.rs) or through EEScreens.cpp's existing shims.
+  ee_sim's scenario events call three of the deleted shims: they are Rust #[no_mangle] exports now (as
+  ee_screenscpp_aec_media_at after EEAEManager.cpp). Left: the free functions over C++ strings and vectors, the
+  civf_* context, the GEText/UIForm calls, EEMRecord/EEAction construction, EERuleLong's powers cost.
+
+Cross-crate exports: an ee_sim `extern "C"` that ee_game now defines (`#[no_mangle]`) is listed in cbindgen.toml's
+exclude, or the generated headers declare it twice.
+
+**Left in player/tech:** EEPlayer.cpp (its hosts, Load/Save context), EEComputerPlayer.cpp, EEHerd.cpp (its ~50
+cases need unit virtuals (IsPassableBy, GetPosition, Flee, CanMoveOnTerrain), the goals' constructors, EEAnimal and
+EEMedia from Rust first), EECivilizationBuilder.cpp, EEAIArea's tile set (not done this round), and
+EEPlayerStatistics' Load/Save/Clear, EECivilization's inline members, EEPPlayerEventList's remaining C++.
+
+## Round 9 (branch rust-playertech9, 2026-11-30): the player area's class families without a vtable
+
+Scored by the coordinator's vtable census (scratchpad vtable_census.py): every class of the lane's two families is
+gone from it (census at the round's base: 296 polymorphic classes; at its end: 281).
+Measure against origin/rust ac6947fe2 (tools/port_metrics.py): C++ lines -177, files +0, shim -106, logic +14,
+extern_c +19, unsafe +59, layout +1. Behaviour unchanged: oracle seeds 2-7 identical; oracle, late, units and
+calamity captures, the saveload matrix, sim_editor (both), scenario_check 28/28, won_host_coverage, wontest and
+gates.sh pass.
+
+- **The census misses `class LLE_API X`** (FSRestorable, FSPersistent, ESChecksum): the saved-game helpers looked
+  never-overridden but overrode FSPersistent's virtuals, dispatched by kFSCppCalls (the persistent registry's
+  create/load/save/tag/delete). Dropping `virtual` alone would have left the vtable.
+- **The persistent helpers** (fork A): EEPCalamityHelper, EEPChecksum, EEPWorldHelper, EEPPlayerHelper,
+  EEPMultiplayerHelper, EEPTGeneric, EEPTRestorable, EEPTPRestorable no longer derive from FSPersistent: each starts
+  with `EEPersistent { long mTagID; }` (ee/EEPersistentTag.h) and the tag is its kind; kFSCppCalls goes through
+  EEPersistentCall (EESaveLoad.cpp), a switch on the tag over the existing Rust bodies, the templates' members and
+  new/delete; the PsCast* dynamic_casts are tag compares; a static_assert proves the helpers non-polymorphic.
+  EEPSaveGameHeader drops FSRestorable. FSPersistent and FSRestorable keep their vtables for the other lanes' classes
+  (EEMap, EEScenarioManager, EEEffectManager, EEEnvironmentManager, EECalamity, EEDoppelganger, RTSMap), layouts
+  unchanged. ESChecksum's virtual destructor (only for EEPChecksum) is gone.
+- **EEUnitClassUpgrade, EEAIUnitTargetingTable, EEAIContinentManager** (fork A): virtual destructors / CopyUpgradeLevels
+  plain; UnitClassUpgradeHead loses its vtable pointer (the upgrade records 8 bytes earlier).
+- **EEPlayer -> EEHumanPlayer / EEComputerPlayer** (lead): EEPlayer's first record base is `EeUnitsPlayerKind`
+  (ee_sim units player_kind.rs) in the 8 bytes the vtable pointer had, so no other record moved: Plain while
+  constructed or destroyed (the original's EEPlayer vtable), Human, Computer. The 25 overridden calls are
+  `ee_units_player_*` exports that match the kind (a computer player's body in cp player_game.rs, else the player's
+  own); the computer player's bodies call the player's own Rust bodies directly (16 EE_CP_PLAYER_BASE_* host cases
+  gone); the C++ callers call the exports; Load/Save and RepairPointers dispatch at their Rust callers
+  (persist_parts.rs, world.rs), Clear through rts world.rs's shim trait. EEHumanPlayer is folded: EEPlayer::NewHuman
+  makes a human, its name is `EeUnitsPlayerNames::mHumanName`; EEPlayer::Delete deletes by kind;
+  EEComputerPlayer::Of replaces the dynamic_casts. The 29 never-overridden virtuals are plain members (five empty or
+  unused ones deleted). EEPlayerStatistics and EEPPlayerEventList had no vtable since round 7.
+
+**Left:** EEHerd.cpp (waits for units 19's kind match on origin/rust), the one-call EEPlayer members (inline at their
+call sites), EEPersistentCall's C++ switch (could be a Rust match), EEPlayer.cpp's and EEComputerPlayer.cpp's hosts.
+
+## Round 10 (branch rust-playertech10, forks -a..-d, 2026-11-30): the classes go now that their vtables have
+
+Scored by C++ lines. Measure against origin/rust 445548351 (tools/port_metrics.py): C++ lines -1,271, files -2,
+code -768, shim -595, logic -173, classes -2, extern_c +3, unsafe +99, layout +11, Rust lines +1,800. Target was
+-1,500: missed by ~230. EEPlayer.cpp 1,138 -> 916 lines (target under 800: missed), EESaveLoad.cpp 862 -> 546,
+EEPlayer.h 410 -> 367. Behaviour unchanged (checks below).
+
+- **EEHerd.cpp deleted** (fork A): the herd host's cases are answered in Rust (cp herd_world.rs) over the unit
+  records, `ee_units_unit_call` (units round 19's kind match: IsPassableBy, Flee, CanMoveOnTerrain, ...), the goal
+  exports, the group host's formations and the physics' draws. The animal table (C++) answers through a 5-op
+  `ee_cp_animal_host`; `EEHerd::IsAnimalOnMap` lives in EEPlayer.cpp; the destructor is inline.
+- **EEComputerPlayer.cpp deleted** (fork A): about 70 cases of the player, place and centre hosts answered in Rust
+  (new cp player_world.rs); 21 cases whose callee is real C++ moved to EEPlayer.cpp's `ee_cp_player_host` (fork C
+  answered 7 of them in Rust since). EEComplexUnit::QueueGoal is a Rust export (units goals.rs).
+- **The persistents' calls are a Rust match** (fork B): kFSCppCalls points at `ee_gamecpp_persistent_*`
+  (gamecpp persistent.rs), which calls the helpers', map's, scenario's, effects', environment's and camera's Rust
+  bodies; only new/delete stay (one-line Pk* cases). EEPersistentCall, EEPersistentKind, the templates' C++
+  Load/Save and EEGameStateLoader (class and header) are gone; 40 EEPWorldOp cases answered in Rust; nine one-call
+  wrappers (TrimAutoSaves, WriteSaveGame, EECheckSavedGameOptions, EEValidateSaveGameFile, ...) inlined.
+- **The one-call EEPlayer members** (fork C): 28 members deleted (the eight sight members, IsAlliedWith,
+  RestartTowns, RemoveWonder, the pending/removal members, AddConstructionSite, CanAffordRepair, GetEnemy,
+  IncrementEpic, RecountPopulation, SetEpoch, GetHeroCount, LoadUnit/SaveUnit, GetChecksum, ...) and the
+  `ee_rtspcpp_*` / `ee_rtswcpp_player_*` shims; their callers call the Rust exports.
+- **EEPlayer.cpp's hosts** (forks C and D): about 120 cases of the body, player, tick, events and computer-player
+  hosts answered in Rust (units player_native.rs body_calls/player_calls/tick, player_events.rs); the events host's
+  function pointer is kept by `ee_units_events_init`, so `EEPlayerTickOperation` is gone; TbSwapButton gone.
+- **EEPSaveGameHeader's strings and numbers are a Rust record** (fork D: `EeGameSaveHeaderFields`, gamecpp
+  persist_parts.rs, the class's first base): 16 PsHdr* cases and its Load/LoadFromFile gone.
+- Unused includes of EEPlayer.cpp and EESaveLoad.cpp removed (82 lines).
+
+**Left:** EEPlayer.cpp 916 lines (the save operations of C++ members, the UI/sound/minimap cases, the civilization
+file, new/delete), EESaveLoad.cpp 546 (about 180 one-statement EEPWorldOp cases over FSFile, std::vector, UString,
+units and players; the 20 Pk new/delete cases). Next: RTSPlayerSaveOperation's SHADE in Rust (from mColor), the
+statistics' Record gate in Rust (needs the editor flag), EEAIArea as a record so EEHerd can be a Rust allocation,
+EEPlayer as a record so EEComputerPlayer's construction can be a Rust call.
+
+**Checks on c9002b9f6** (origin/rust 445548351 merged): both builds 0 unresolved, 0 duplicates; headers current; rust
+gate PASS; oracle seeds 2-7 identical (`oracle: PASS`); captures oracle, late, units (the herd and the unit calls)
+and calamity PASS; saveload matrix `saveload expect: PASS`; sim_editor and --civbuilder PASS; scenario_check 28/28;
+won_host_coverage PASS; wontest 185 drivers exit 0; gates.sh GATES PASS (tour, ai-game time-cap
+alive_computers [2, 3] classic_lua x2, lan-game).
+
+## Round 11 (branch rust-playertech11, forks -a, -b, 2026-12-01): EEHerd and EEComputerPlayer gone as classes
+
+Scored by C++ lines. The round's own commits: fork A -194, fork B -114, the lead's -167 (port_metrics against the
+tip before each), about -475 in all against the -1,500 target (missed). Logic -67. EESaveLoad.cpp 544 -> 432 (target
+under 250: missed), EEPlayer.cpp 916 -> 796 (target under 600: missed). Behaviour unchanged (checks below).
+
+- **EEHerd gone** (ee/EEHerd.h deleted): a herd is a Rust object, cp herd.rs `EeCpHerdObj` (the area's record and
+  tile set first, so the handle is its `EEAIArea*` as the continent manager's areas are, then `EeHerdFields`), made
+  and freed by herd_game.rs (`new_herd`, `new_default`, `delete_herd`). The player host's herd new, delete, load and
+  save, the area tile count, the animal test, and the update host's AttackBack/HandleUnitHit are answered in Rust.
+  `EEHerd::IsAnimalOnMap` is `ee_cp_is_animal_on_map` (the animal table's Find is the one C++ call left). The
+  layout's `herd_fields` is Rust's constant, `herd_area` is gone. The C++ reads `mIsActive` and `mAnimal` through
+  `ee_cp_herd_record`.
+- **EEComputerPlayer gone** (ee/EEComputerPlayer.h deleted): a computer player is an `EEPlayer` built in Rust's memory
+  with `EeCpFields` and `EeCpObjects` after it (heads.rs `ComputerPlayerHead`): `EEPlayer::NewComputer` is
+  `ee_cp_pl_alloc`, the EEPlayer constructor, `ee_cp_pl_construct`; `EEPlayer::Delete` runs `ee_cp_pl_destroy`, the
+  destructor and `ee_cp_pl_free`. The scenario's AI field, next-attack, toggle and favourite writes are answered in
+  scenario world_views.rs. The start-up record check drops the class (the head is Rust's layout now).
+- **EESaveLoad.cpp** (fork A): 61 EEPWorldOp cases in Rust (file reads and writes through `ee_base::fs::CppFile`,
+  text, unit chains, ids, helpers' plain members, the chunks); the seed, camera, world and multiplayer chunks are Rust
+  allocations; EEPWorldHelper.h and EEPMultiplayerHelper.h deleted; PsHdrNamesAppendPlayer in persist_save.rs.
+- **EEPlayer.cpp** (fork B): the member loads and saves (statistics, groups, civilization, events, patrols,
+  RTSPlayer's parts) in player_save_members.rs; RTSPlayerSaveOperation deleted (SHADE from mColor x 0.6 in Rust);
+  the statistics' Record gate in Rust (`ee_units_stats_record`, the editor flag through
+  `ee_screens_ui_in_scenario_editor`); eight `ee_cp_player_host` cases and five tech tree host cases in Rust.
+- Merge fixes for origin/rust 55f1f3a59: EEEffectManager's mRust is at offset 0 (no vtable), persistent.rs reads it
+  there; EEComplexUnit::QueueGoal's callers call `ee_units_unit_queue_goal`.
+
+**Left:** EESaveLoad.cpp 432 (the calamity helper's vector, the header's options and media strings,
+EEPPlayerHelper's player vector, FSMemoryFile/FSFileSpec construction, the singletons); EEPlayer.cpp 796 (the
+upgrade saves of EEUnitClassUpgrade, the UI, sound and minimap cases, the towns, the body and events hosts). Next:
+EEPPlayerHelper's player vector as a Rust Vec, the save header as a full record, EEPlayer's remaining C++ members
+(EECivilization, EEPlayerStatistics, the event list) as records so EEPlayer itself can be a Rust allocation.
+
+## Round 12 (branch rust-playertech12, forks -a, -b, -c, 2026-12-01): EEPlayer as a Rust allocation
+
+Scored by C++ lines against origin/rust: -588 (port_metrics origin/rust d86dc79cd .. the round's tip), logic -131,
+classes -3, extern_c -8, unsafe +66. The target was -1,500: missed. EEPlayer.cpp 796 -> 583 (target under 500:
+missed), EESaveLoad.cpp 432 -> 214 (target under 200: missed by 14). Behaviour unchanged (checks below).
+
+- **EEPlayer is a Rust allocation** (fork B): ee_game gamecpp `player_alloc.rs` (`new`, `delete`) makes the records
+  as the old constructors did and runs their bodies; a computer player gets the computer layout and its setup.
+  EEPlayer, EEPlayerStatistics and EEPPlayerEventList have deleted constructors; `NewHuman`, `NewComputer`, `Delete`,
+  six gamecpp ops and `ee_rtswcpp_player_delete` are gone, their Rust callers call `player_alloc` directly. A zeroed
+  allocation lost the C++ default constructor's white colours (the world player 0,0,0): sim_editor found it, the
+  oracle did not. EECivilization keeps its constructor: the scenario editor holds one by value.
+- **The towns** (forks B and C): the town save/load/repair host is Rust (ee_sim `town_split.rs`); EETown is a Rust
+  object as round 11's herd (cp `town.rs`, made and freed by `town_game.rs`, `ee_cp_town_record` for the patrol
+  group); ee/EETown.h deleted, the layout's `town_area` gone. The lists host is answered in `player_lists.rs`.
+- **EESaveLoad.cpp** (fork A): the players chunk (EEPPlayerHelper: a Vec) and the calamity chunk (PchRecord: the loaded
+  calamities a Vec, the contagion manager Rust-made) are Rust allocations; ee/EEPPlayerHelper.h and persist_more.rs
+  deleted. The save's memory files, the volumes, the header's init and chunk tags, the auto-save trim, the forests'
+  save, the save file's names and the messages are Rust. `EEFindLoadedGhost` is gone.
+- **The civilization builder** (fork C): ten shims answered in Rust (EECivilizationBuilder.cpp 347 -> 326).
+- **Merge with game core 25**: it made the calamity manager Rust (`calamity_restore` over the helper's Pch ops);
+  fork A made the chunk's list a Vec. The merge keeps core 25's Rust function over fork A's list
+  (`calamity_restore(major, minor, &[P])`), and the repair's delete is `ee_gamecpp_calamity_delete` (EECalamity is
+  Rust-made since core 25).
+- **Single-class vtables**: none left in the lane's area. The census before the round
+  (scratchpad vtable_census.py on aa4775f07) listed EEAnimal, EEArtificialIntelligence, EEComputerPlayerBehaviorTable,
+  EEPathManager, EEUnitClassImprovement and the tables; game core 25 removed all of them but EEButtonObject and the
+  LLE's vertex arrays (not this lane's) before this round got to them.
+
+**Left:** EEPlayer.cpp 583: the upgrade load/save cases (EEUnitClassUpgrade / EEUnitClassImprovement), the unit
+operation host (units made and loaded in C++), the body host's terrain mesh, minimap, checksum, hot key, media and
+message cases, the event-list host, `ee_cp_player_host`, the tech tree op chain and EETechTree's ctor/dtor
+(gTechTree). EESaveLoad.cpp 214: the string vectors of the saved-players check, the template chunks' new/delete, the
+header's options and media copies, the data path, the UI calls and the game state lock; fork A's unapplied
+game-speed/sprintf edit (about -15). The civ builder's `std::vector<EECivUpgrade>` as a Rust list frees most of its
+remaining shims.
+
+**Resume (2026-12-01, after the lead stopped):** origin/rust 57c1cc8c0 merged (resurrect check PASS), then two more
+commits: EESaveLoad.cpp 214 -> 184 (target under 200: met) and EEPlayer.cpp 583 -> 568.
+- The saved-game players check (`ee_gamecpp_ps_check_saved_options`) works on Rust lists: the saved and lobby names are
+  `Vec<Vec<u8>>` read from the slots' `mName` (the member after `EeAppOptionsPlayerFields`, a static_assert in
+  EESaveLoad.cpp), the messages are `c_format` texts, and the lobby's missing list (`kScratchLLMissing`, a C++
+  `std::vector<UWideString>` scratch) is a Rust static: the eight PsWStrs cases, the three PsSprintf cases and
+  EEScreens.cpp's three missing-list shims are gone. The world's game speed is read from the RTS world record
+  (EEPWorldOpF gone; EEGraphics.cpp's chain defaults to EECore9OpD7F).
+- Player host cases answered in Rust: the headless defeat flags (gPlatSim, ee_base), the local selection flag (the
+  world record), the "EEPlayer" checksum, the X_STRING resource string; the shims ee_units_player_wide_length,
+  ee_rtspcpp_name_checksum and ee_rtspcpp_checksum_add deleted (their Rust callers read the records).
+- Against origin/rust 57c1cc8c0: cpp_lines -636, logic -135.
+- Merges after that: 191a299a7 (LLE/UI 11; its game_cpp.rs had become LF, so the conflict was a whole file: resolved by
+  a three-way merge with the line endings normalized, which a first take-theirs had missed, dropping fork C's civ
+  builder bindings until the link caught it), 55a126e15, 435034e70 (game core 26: EEPlayer.cpp LF the same way,
+  EESaveLoad.cpp's calamity cases stay deleted, EEPhysicsSweep.cpp deleted) and c2af0899d (WON 53). The full lane check
+  set passed on the core 26 merge.
+
+## Round 13 (branch rust-playertech13, forks -a, -b, -c, 2026-12-03): EESaveLoad.cpp deleted, EEPlayer.cpp 568 -> 80
+
+Scored by C++ lines against origin/rust b198438c3 (units round 21, the last origin/rust merged in; tip c899769fa):
+cpp_lines -934, cpp_files -1, code -531, shim -356, logic -175, classes -5, extern_c +4, rust_hdrs 0, unsafe +81,
+layout +12 (port_metrics). The target was -1,500: missed. EESaveLoad.cpp: deleted (target met). EEPlayer.cpp: 80
+lines (target under 150: met). EECivilizationBuilder.cpp: 316 -> 190. Behaviour unchanged (checks below).
+
+- **EESaveLoad.cpp deleted** (fork A): the save header (EEPSaveGameHeader) is a Rust allocation (persist_parts.rs
+  `ee_gamecpp_hdr_new`/`_delete`, its C++ ctor/dtor deleted), its options and media strings loaded, saved and copied in
+  Rust; the checksum chunk and the template chunks are Rust allocations (persistent.rs), ee/EEPChecksum.h and
+  ee/EEPersistentTemplates.h deleted; every other EEPWorldOp case is a direct Rust call or an existing op. The map and
+  the managers inside the template chunks are still made by C++ constructors (Empire Earth.cpp's St* cases).
+  EESaveLoad.h's three functions are inline forwarders, gLoadSaveErrorMessage an inline variable.
+- **EEPlayer.cpp's hosts in Rust** (fork B, ee_game gamecpp player_hosts.rs): `ee_plcpp_events_host`,
+  `ee_plcpp_host`, `ee_units_player_body_host`, `ee_cp_player_host`, `ee_cp_animal_host` and `EEPlayerUnitOperation`
+  are Rust functions under the same symbols; EEPlayer::Load/Save with EEPlayerSaveOperation, the unit save, the share
+  bonus, UpdatePlayer and NoticeForeignUnit too. EEPPlayerEventList is gone (mEvents is the Rust record; the seven
+  AddEvent callers call `ee_gamecpp_player_add_event`). The callees still C++ are eight one-statement gamecpp ops in
+  Empire Earth.cpp (PlCivApply, PlEffectMedia, PlNewPatrolGoal, PlHotKeyRemove, PlHotKeyAdd, PlHerdsPush, PlClassName,
+  PlDumpCount), the upgrade's load/save/new/delete/change-level cases of `ee_units_upgrade_call`, and PwUnitCreate
+  (`new EEUnit`, a bare unit for a saved player's load).
+- **The tech tree** (lead): the Tk/Tb ops are tech_tree host.rs's own (the variant, the cost set, the rally point, the
+  events and their effects, the assert, the file position, the epoch name's post, the group refresh, the upgrade's
+  cost scale, the button table); EECore11OpC7 and EECore9OpD7F are gone. EETechTree is Rust-made: gTechTree is
+  constructed at ee_rust_init (was EE_CONSTRUCT_GLOBAL), the class's ctor/dtor are deleted, Get/GetPlayer inline over
+  the Rust exports, EETechHost gone (the walks take `ee_gamecpp_tech_host`, now typed). `ee_gamecpp_tech_node_ids`
+  fills a buffer (TkPushId gone). The tech constants' static_assert is a Rust test (cpp_consts_tests.rs).
+- EEPlayer::RefundTechnology (no caller), ScaleCost and EEActiveGroup::New deleted; their callers call Rust.
+
+**EEPlayer.cpp's 80 lines:** the includes and the EeCpBehavior static_assert; SetGameResult (harness-hooked); the four
+class media setters with their helper (35 callers); EETile::IsSeenBy (18 callers) and EEUnit::GetTechTreeNode (4); the
+out-of-line members EEPlayer.h keeps free of Rust headers (EEPlayerStatistics::Save, AddPendingUnits,
+GetPopulationLimit, Dispatch, GetUnit, SetColor) and the layout static_asserts.
+
+- **The civilization builder's upgrade lists** (fork C): no `std::vector<EECivUpgrade>` is left in the builder, the
+  capture, the predefined civilizations' form or the fixture. `load_civilization` (civ_load.rs) fills a `Vec<u32>`;
+  the request messages are made in Rust (civ_direct2.rs `civ_upgrades_message`); `EEApplyCivilizationFile` is
+  `ee_screens_civ_apply_file` on a Rust context (EECivFileContext, EECivFileCall and ee_sim's C-ABI
+  `EeTechCivFileHost` gone); `EELoadCivilization` and `EEGetCivilizationDirectory` are gone from C++; PlCivApply is
+  gone (seven Pl* ops left). The file host's request ops, dead since game core 26, went with their shims.
+  `EECivilization::AddUpgrades` and `EECBUIListBox::SetCivilizationUpgrades` deleted.
+- **The merge of units round 21** (c899769fa) changed cases this round had moved: its new forms are carried to
+  Empire Earth.cpp's PlNewPatrolGoal (`EEUGRust::New`) and PlDumpCount (the media count's line inline); the unit
+  hosts' event and scaled-cost cases it kept call this round's Rust exports.
+
+**Checks on c899769fa** (contains origin/rust b198438c3):
+
+| Check | Result |
+|---|---|
+| Builds (sim, game, test profile) | `0 unresolved, 0 duplicates` on all three |
+| Headers | `389 headers ... are current` |
+| Rust gate | `rust gate: PASS` (run alone; inside the check run ee_render's `device_dropped_bind_groups_stay_bounded_when_the_gpu_lags` failed once under load) |
+| resurrect_check (every merge) | `resurrect check: PASS` |
+| Oracle seeds 2-7 | `oracle: PASS` |
+| Captures oracle, late, units, calamity | `sim capture: PASS` (598, 594, 505, 623 digests equal) |
+| Saveload matrix | `saveload expect: PASS` |
+| sim_editor, --civbuilder | `PASS (14448 lines)`, `PASS (4062 lines)` |
+| scenario_check | `SCENARIO CHECK PASS: 28/28` |
+| won_host_coverage | `PASS` |
+| wontest | `2 failed: won_regkey_test won_regauth_test` (the `%YAML 1.2` header in their goldens; fails on origin/rust too, the WON lane's) |
+| gates.sh | `GATES PASS` (tour; ai-game time-cap, units [5, 33, 33], alive_computers [2, 3], classic_lua twice; lan-game) |
+
+**Left:**
+- EECivilizationBuilder.cpp (190 lines): the entry points and question answers (~30), the `cbh_*` host shims (~15:
+  gUserInterface/gUIManager calls, the UWideString sprintf, QuoteText, `new EEAResetAllPlayerInfo`), the `cbl_*` and
+  `cbb_*` list shims (~40: UIListBox's data, GEText, UIFontTable, DrawClippedText, LLE/UI's), `civf_send/chat/random`
+  (7), the `civh_*` simulation host (~12), `civm_*` (6).
+- `sUbUpgrades` in EEFOFindNewTargetNearOldTarget.cpp (the units lane's; a shuffled copy whose order is sim-visible).
+- The seven Pl* ops and the upgrade's cases go when their callees become Rust; the class media setters need a Rust
+  upgrade Media call; the template chunks' objects are made by C++ constructors.

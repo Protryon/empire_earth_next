@@ -12,3 +12,5 @@ crate-type = ["rlib"]
 
 [dependencies]
 ee_base = { path = "../ee_base" }
+# cipher.rs: the LAN datagram cipher (0.1: on cipher 0.4, which blowfish already brings)
+rc4 = "0.1.0"

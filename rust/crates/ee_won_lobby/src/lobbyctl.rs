@@ -1260,6 +1260,9 @@ pub enum EeWonLobbyCtlOp {
     LinkSetNext,
     /// `((ChatLink*)a)->mPrevious = (ChatLink*)b`.
     LinkSetPrevious,
+    /// `ComponentConfigMissing(slot a's name, its file, its line)` (it throws: the game's `Find` of a Rust-made
+    /// type, answered in Rust since R6 WON round 54).
+    ReportMissing,
 }
 
 /// The resource row of a control string (LobbyCtrlHost.cpp's `CtlString` as it was).
@@ -1333,6 +1336,10 @@ pub enum EeWonLobbyCtlCall {
     Page,
     /// `HandleComponentEvent(a)` with `b` the event's `mType` (evmap.rs chooses the kind), `c` its `mComponent`.
     RawEvent,
+    /// GameBrowserCtrl's `mHomeLocation = a` (a `GUIStringData*`, held; R6 WON round 52: the class went).
+    SetHome,
+    /// GameBrowserCtrl's `mHomeLocation` (a `GUIStringData*`, borrowed: the shared empty text when unset).
+    Home,
 }
 
 /// The host: `(control, op, a, b, c) -> result`.
@@ -1708,6 +1715,8 @@ pub struct EeWonLobbyCtl {
     my_slot: Cell<i32>,
     /// EELobbyPlayerOptionsCtrl's `mIsHost`
     is_host: Cell<bool>,
+    /// GameBrowserCtrl's `mHomeLocation` (a held `GUIStringData*`; 0: the constructor's empty text)
+    home: Cell<isize>,
 }
 
 impl EeWonLobbyCtl {
@@ -1730,16 +1739,23 @@ impl EeWonLobbyCtl {
             is_reset: Cell::new(kind == Kind::Browser),
             my_slot: Cell::new(-1),
             is_host: Cell::new(false),
+            home: Cell::new(0),
             ext: Ext::new(kind),
         }
     }
 
     pub(crate) fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
         if self.model.get() {
+            if let Some(r) = self.game_find(op, a, b) {
+                return r;
+            }
             if let Some(r) = crate::modelobj::ctl_op(op, a, b, c) {
                 return r;
             }
             if let Some(r) = crate::widgets::ctl_op(self.ctl as isize, op, a, b, c) {
+                return r;
+            }
+            if let Some(r) = crate::ctlgame::ctl_op(self.ctl as isize, op, a, b, c) {
                 return r;
             }
             if let Some(r) = crate::persistobj::game_ctl_op(op, a, b) {
@@ -1758,13 +1774,64 @@ impl EeWonLobbyCtl {
                 return r;
             }
             if let (Some(res), Some(row)) = (game_string_op(op), string_row(b)) {
-                return self.host_op(res, a, row as isize, c);
+                return self.op(res, a, row as isize, c);
             }
             if let Some(res) = game_image_op(op) {
                 return self.host_op(res, a, crate::rows::icon_res(b) as isize, c);
             }
         }
         self.host_op(op, a, b, c)
+    }
+
+    /// The game's `Find` and `FindOptional` of config `config`'s slot `slot` (the C++ host's until R6 WON round 54):
+    /// the child config's component, a Rust-made type checked by its class, the colour button by its colour object;
+    /// a missing one reported (`ReportMissing` throws). The C++ classes' types (`Container`, `Component`,
+    /// `ScreenContainer`, the server list) stay the host's.
+    fn game_find(&self, op: Op, config: isize, slot: isize) -> Option<isize> {
+        use ee_won_gui::compmade::{ee_won_comp_made_is, EeWonMadeClass as M};
+        use EeWonLobbyCtlType as T;
+        if op != Op::Find && op != Op::FindOptional {
+            return None;
+        }
+        let s = SLOTS.get(usize::try_from(slot).ok()?)?;
+        // SAFETY: the table's names are static C string literals
+        let name = unsafe { std::ffi::CStr::from_ptr(s.name) }.to_bytes();
+        let child = || ee_won_gui::compcfg::game_child_component(config, name);
+        if op == Op::FindOptional {
+            let found = child();
+            return Some(if s.ty == T::Component || ee_won_comp_made_is(found, M::Button) {
+                found as isize
+            } else {
+                0
+            });
+        }
+        let class = match s.ty {
+            T::Button => M::Button,
+            T::Label => M::Label,
+            T::Combo => M::ComboBox,
+            T::Input => M::InputBox,
+            T::Browser => M::Browser,
+            T::MultiList => M::MultiListArea,
+            T::Image => M::Image,
+            T::TextArea => M::TextArea,
+            T::TreeArea => M::TreeArea,
+            T::ListArea => M::ListArea,
+            T::ColorButton => {
+                let found = child();
+                if !crate::eecolor::ee_won_eecolor_of(found, crate::eecolor::EeWonEeColorKind::Button).is_null() {
+                    return Some(found as isize);
+                }
+                self.host_op(Op::ReportMissing, slot, 0, 0);
+                return Some(0);
+            }
+            _ => return None,
+        };
+        let found = child();
+        if ee_won_comp_made_is(found, class) {
+            return Some(found as isize);
+        }
+        self.host_op(Op::ReportMissing, slot, 0, 0);
+        Some(0)
     }
 
     fn host_op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
@@ -2867,6 +2934,21 @@ impl EeWonLobbyCtl {
                 }
             }
             C::Page => self.login_screen_page(a),
+            C::SetHome => {
+                if a != 0 {
+                    // SAFETY: a live text (the caller's)
+                    unsafe { ee_won_net::rc::hold(a as *mut c_void, true) };
+                }
+                let old = self.home.replace(a);
+                if old != 0 {
+                    // SAFETY: the control's own reference
+                    unsafe { ee_won_net::rc::hold(old as *mut c_void, false) };
+                }
+            }
+            C::Home => {
+                let h = self.home.get();
+                return if h != 0 { h } else { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize };
+            }
             C::Row => {
                 let Some(call) = crate::srvlistctl::row_call_of(a) else {
                     return 0;
@@ -2887,6 +2969,12 @@ impl EeWonLobbyCtl {
 
     /// The destructor: the `SmartPtr` members in reverse order (ServerListCtrl: its rows first, its columns last).
     fn release_all(&self) {
+        // GameBrowserCtrl's own member, before its base's
+        let h = self.home.replace(0);
+        if h != 0 {
+            // SAFETY: the control's own reference to its text
+            unsafe { ee_won_net::rc::hold(h as *mut c_void, false) };
+        }
         if self.kind == Kind::ServerList {
             self.srv_release_rows();
         }
@@ -3011,7 +3099,117 @@ pub extern "C" fn ee_won_lobbyctl_new_model(
 ) -> *mut EeWonLobbyCtl {
     let c = EeWonLobbyCtl::new(ctl, kind, host);
     c.model.set(true);
-    Box::into_raw(Box::new(c))
+    let p = Box::into_raw(Box::new(c));
+    models().insert(ctl as usize, p as usize);
+    p
+}
+
+/// The game's controls' Rust objects by their C++ control (R6 WON lobby/net 45: the shells' `mLobbyCtl` read by the
+/// host's cases, `ListOwnerCtl`, `ListSelGame`).
+fn models() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<usize, usize>> {
+    static M: std::sync::Mutex<std::collections::BTreeMap<usize, usize>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    M.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The Rust object of the game's control `ctl` (`((LobbyRustCtrl*)ctl)->mLobbyCtl`), when it has one.
+pub(crate) fn of_ctl(ctl: isize) -> Option<*const EeWonLobbyCtl> {
+    models().get(&(ctl as usize)).map(|&p| p as *const EeWonLobbyCtl)
+}
+
+/// A Dialog-based lobby control's layer on its Rust-made Dialog (R6 WON round 52: the C++ `LobbyRustDialogCtrl`
+/// shell's overrides, QuickPlayCtrl's and LoginCtrl's): InitComponent looks the controls up for a config init only
+/// and does not call the base; HandleComponentEvent hands the event, its type and its component to the control.
+///
+/// # Safety
+/// `obj` the control's live Rust object; `a` as the call says.
+unsafe extern "C" fn dlg_ctl_layer(
+    _me: *mut c_void,
+    obj: *mut c_void,
+    k: ee_won_gui::compobj::EeWonCompCall,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    use ee_won_gui::compobj::EeWonCompCall as K;
+    let ctl = obj as *const EeWonLobbyCtl;
+    match k {
+        // SAFETY: a live ComponentInit: its type, then (type 2) the config after it; the control live
+        K::InitComponent => unsafe {
+            if *(a as *const i32) == 2 {
+                ee_won_lobbyctl_call(ctl, EeWonLobbyCtlCall::Init, *((a + 8) as *const isize), 0, 0);
+            }
+        },
+        K::HandleEvent => {
+            // SAFETY: a live ComponentEvent: its record at `mEv`
+            let r = unsafe {
+                *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
+                    as *const ee_won_gui::compobj::EeWonCompEventRec)
+            };
+            // SAFETY: the control live
+            unsafe { ee_won_lobbyctl_call(ctl, EeWonLobbyCtlCall::RawEvent, a, r.kind as isize, r.comp) };
+        }
+        // the shells' own overrides (R6 WON round 52: GameBrowserCtrl's, LoginHelpCtrl's and MOTDCtrl's Paint,
+        // ServerListCtrl's TimerEvent)
+        // SAFETY: the control live
+        K::Paint if matches!(unsafe { (*ctl).kind }, Kind::Browser | Kind::LoginHelp | Kind::Motd) => unsafe {
+            ee_won_lobbyctl_call(ctl, EeWonLobbyCtlCall::Paint, a, 0, 0);
+        },
+        // SAFETY: the control live
+        K::TimerEvent if unsafe { (*ctl).kind } == Kind::ServerList => {
+            // SAFETY: the control live
+            return unsafe { ee_won_lobbyctl_call(ctl, EeWonLobbyCtlCall::Timer, a, 0, 0) };
+        }
+        // SAFETY: the dispatch's flag
+        _ => unsafe { *done = false },
+    }
+    0
+}
+
+/// The control's free at its component's end: its layer popped, then its Rust object.
+///
+/// # Safety
+/// `obj` the control's Rust object, freed once.
+unsafe fn dlg_ctl_sub_free(c: isize, obj: isize) {
+    ee_won_gui::compkind::pop(c, Some(dlg_ctl_layer));
+    // SAFETY: the contract
+    unsafe { ee_won_lobbyctl_free(obj as *mut EeWonLobbyCtl) };
+}
+
+/// `new LobbyRustCtrl(kind)` and its subclasses (ChatCtrl, RoomLabelCtrl, ServerListCtrl, GameBrowserCtrl,
+/// LoginScreen, LoginHelpCtrl, MOTDCtrl; R6 WON round 52: no C++ class): a Rust-made Container with the kind's Rust
+/// control over `host` (the game's model ops), its layer. No reference to it yet.
+#[no_mangle]
+pub extern "C" fn ee_won_lobbyctl_make(kind: EeWonLobbyCtlKind, host: EeWonLobbyCtlHostFn) -> *mut c_void {
+    let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0);
+    let p = ee_won_lobbyctl_new_model(c, kind, host);
+    ee_won_gui::compmade::set_sub(c as isize, p as isize, dlg_ctl_sub_free);
+    ee_won_gui::compkind::push(c as isize, Some(dlg_ctl_layer), p as isize);
+    c
+}
+
+/// The Rust control of the lobby control `c` (a Rust-made one, `ee_won_lobbyctl_make` or `_make_dialog`) when it is
+/// of the kind numbered `kind` (`EeWonLobbyCtlKind`; `u32::MAX`: any), NULL otherwise.
+#[no_mangle]
+pub extern "C" fn ee_won_lobbyctl_of(c: *const c_void, kind: u32) -> *mut EeWonLobbyCtl {
+    let p = ee_won_gui::compmade::sub_of(c as isize, dlg_ctl_sub_free) as *mut EeWonLobbyCtl;
+    // SAFETY: a live control object
+    if p.is_null() || (kind != u32::MAX && unsafe { (*p).kind } as u32 != kind) {
+        return std::ptr::null_mut();
+    }
+    p
+}
+
+/// `new LobbyRustDialogCtrl(kind)` (R6 WON round 52: no C++ class): a Rust-made Dialog with the kind's Rust control
+/// over `host`, its layer. No reference to it yet.
+#[no_mangle]
+pub extern "C" fn ee_won_lobbyctl_make_dialog(kind: EeWonLobbyCtlKind, host: EeWonLobbyCtlHostFn) -> *mut c_void {
+    let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Dialog, 0);
+    let p = ee_won_lobbyctl_new_model(c, kind, host);
+    ee_won_gui::compmade::set_sub(c as isize, p as isize, dlg_ctl_sub_free);
+    ee_won_gui::compkind::push(c as isize, Some(dlg_ctl_layer), p as isize);
+    c
 }
 
 #[no_mangle]
@@ -3030,6 +3228,14 @@ pub extern "C" fn ee_won_lobbyctl_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobbyctl_free(p: *mut EeWonLobbyCtl) {
     if !p.is_null() {
+        {
+            let mut m = models();
+            // SAFETY: the contract (live until here)
+            let ctl = unsafe { (*p).ctl } as usize;
+            if m.get(&ctl) == Some(&(p as usize)) {
+                m.remove(&ctl);
+            }
+        }
         // SAFETY: the contract; the releases run through a shared reference before the box is dropped
         unsafe { (*p).release_all() };
         // SAFETY: the contract

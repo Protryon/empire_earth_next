@@ -1,7 +1,7 @@
 // C:\EEX\Low-Level Engine\File System\FSPath.h: a search path of archives and directories (reference counted).
 // Whole in Rust (LLE round 9: rust/crates/ee_base/src/fs path_obj.rs): the class keeps its vtable and reference count
 // and the Rust object; the archives and directories are C++ objects the Rust path makes and deletes through
-// FSPath.cpp's calls. Requires <set>, lle/FSArchive.h.
+// kCalls. Requires <set>, lle/FSArchive.h.
 #ifndef LLE_FSPATH_H
 #define LLE_FSPATH_H
 
@@ -13,8 +13,8 @@
 
 class LLE_API FSPath : public UReferenceCounter {
 public:
-    FSPath() { this->mRust = ee_fs_path_new(&kCalls); }
-    FSPath(const FSPath& inPath) { this->mRust = ee_fs_path_new_copy(inPath.mRust); }
+    FSPath() : UReferenceCounter(URefKind<FSPath>(EeRefKind::FsPath)) { this->mRust = ee_fs_path_new(&kCalls); }
+    FSPath(const FSPath& inPath) : UReferenceCounter(URefKind<FSPath>(EeRefKind::FsPath)) { this->mRust = ee_fs_path_new_copy(inPath.mRust); }
     FSPath& operator=(const FSPath& inPath) { ee_fs_path_assign(this->mRust, inPath.mRust); return *this; }
 
     void AddArchive(const FSArchive& inArchive, bool inAppend)
@@ -39,11 +39,27 @@ public:
     bool GetFileArchiveStatus(const UWideString& inName, bool& outArchived) { return ee_fs_path_archive_status(this->mRust, inName, &outArchived); }
     long ListFiles(const UString& inPattern, std::set<UString>& outFiles) { return ee_fs_path_list_files(this->mRust, inPattern, &outFiles); }
 
-    virtual ~FSPath() { ee_fs_path_free(this->mRust); }
+    ~FSPath() { ee_fs_path_free(this->mRust); }
 
     static const EeFsString* Text(const UString* inText) { return reinterpret_cast<const EeFsString*>(inText); }
-    static const EeFsPathCalls kCalls;      // FSPath.cpp: the archives' and directories' C++ objects
+    static const EeFsPathCalls kCalls;      // (below)
     EeFsPath* mRust;
+};
+
+// The archives' and directories' C++ objects the Rust path makes and deletes, one statement each (and the path itself,
+// its last reference gone), and the startup volume and directory its searches start from (File System.cpp's until
+// LLE/UI round 7)
+inline const EeFsPathCalls FSPath::kCalls = {
+    [](const EeFsArchiveObj* a) -> EeFsArchiveObj* { return reinterpret_cast<EeFsArchiveObj*>(&(*new FSArchive = *reinterpret_cast<const FSArchive*>(a))); },
+    [](EeFsArchiveObj* a) { delete reinterpret_cast<FSArchive*>(a); },
+    [](const EeFsSpec* s) -> EeFsSpec* { return reinterpret_cast<EeFsSpec*>(new FSFileSpec(*reinterpret_cast<const FSFileSpec*>(s))); },
+    [](EeFsSpec* s) { FSDeleteFile(reinterpret_cast<FSFileSpec*>(s)); },
+    [](EeFsMemFile* m) -> EeFsSpec* { return reinterpret_cast<EeFsSpec*>(static_cast<FSFileSpec*>(new FSMemoryFile(m, true))); },
+    [](void* set) { static_cast<std::set<UString>*>(set)->clear(); },
+    [](void* set, const char* name) { static_cast<std::set<UString>*>(set)->insert(UString(name)); },
+    [](void* path) { delete static_cast<FSPath*>(path); },
+    FSPath::Text(&gStartupVolume),
+    FSPath::Text(&gStartupDirectory),
 };
 
 #endif

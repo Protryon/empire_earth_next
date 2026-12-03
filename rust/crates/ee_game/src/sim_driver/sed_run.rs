@@ -43,8 +43,12 @@ fn post(act: Act) {
     let done = matches!(act, Act::Done { .. });
     let state = Box::into_raw(Box::new(act)) as usize;
     let item = h(if done { O::C12DoneNew } else { O::C12ActionNew }, state, &[]) as usize;
-    gc::h(if done { gc::O::UiPostEvent } else { gc::O::EntryPostAction }, item, &[]);
-    h(O::C12Dereference, item, &[i64::from(done)]);
+    if done {
+        gc::msg_direct::ui_post_event(item);
+    } else {
+        gc::h(gc::O::EntryPostAction, item, &[]);
+    }
+    crate::screens::obj_direct::ref_release(item);
 }
 
 /// The marker's run: one fewer left and true to repost it, else the end's rounds.

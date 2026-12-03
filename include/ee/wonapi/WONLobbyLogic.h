@@ -2,6 +2,7 @@
 // objects; NetLogic, LAN or internet play, is its name for the two network kinds)
 #ifndef EE_WONAPI_WONLOBBYLOGIC_H
 #define EE_WONAPI_WONLOBBYLOGIC_H
+#include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 #include "ee/wonapi/WONRouting.h"
 #include "ee/wonapi/WONLobbyGuard.h"
 #include "rust/won_lobby/logicmgr.h"
@@ -16,7 +17,6 @@ class ComponentConfig;
 class ComponentEvent;
 class LobbyGame;
 class LobbyClient;
-class ShellCompletion;
 class RustLogic;
 typedef RustLogic LobbyLogic; // the original's base class (vtable 0x855a04: the five empty virtuals), RustLogic's
 // LobbyLogicMgr (0x0c bytes, no vtable): owns the logic modules and dispatches events to them. Its list and every
@@ -30,8 +30,7 @@ public:
     void AddLogic(LobbyLogic* l) { this->Call(EeWonLogicMgrCall::AddLogic, (intptr_t)l); } // 0x7e5c10
     void Init(ComponentConfig* c) { this->Call(EeWonLogicMgrCall::Init, (intptr_t)c); }
     void Kill() { this->Call(EeWonLogicMgrCall::Kill); }
-    void DispatchControlEvent(int i) { this->Call(EeWonLogicMgrCall::DispatchControlEvent, i); }
-    void DispatchComponentEvent(ComponentEvent* e) { this->Call(EeWonLogicMgrCall::DispatchComponentEvent, (intptr_t)e); }
+    #include EE_WON_DRV(Logic_LobbyLogicMgr) // the drivers' members
     void DispatchTimerEvent() { this->Call(EeWonLogicMgrCall::DispatchTimerEvent); } // 0x7e5e30; Reset (slot 0x0c)
     void HandleComponentEvent(ComponentEvent* e); // the event's type passed with it (LobbyLogicMgr.cpp)
     EeWonLogicMgr* mRust; // owned
@@ -48,14 +47,13 @@ private:
 // through the slots. NetLogic (14 pure virtuals; RoutingLogic and LanLogic) is this class too: its calls are the
 // same-named methods. The slots are destroyed as the classes' members were: the dialogs last to first, then the
 // others. LobbyLogic, the base (the op tracker and the killed flag), is this class since R6 WON round 40.
-class LobbyRustDialog;
 class RustLogic : public RefCount {
 public:
     typedef void* (*Maker)(RustLogic* inSelf); // the kind's Rust object over the shell and its unit's host
     RustLogic(EeWonLogicShellKind inKind, Maker inMake);
     virtual ~RustLogic();
     void Kill(); // killed, every tracked op killed, then the kill hook
-    bool RemoveTrackedOp(AsyncOp* inOp) { return this->mTracker.RemoveOp(inOp); } // whether it was tracked
+    bool RemoveTrackedOp(AsyncOp* inOp) { return ee_won_op_tracker_remove(this->mTracker.p, inOp); } // whether it was tracked
     void KillHook() { this->V(EeWonLogicShellV::KillHook); }
     void InitComponent(ComponentConfig* inConfig) { WonRethrow(this->V(EeWonLogicShellV::InitComponent, (intptr_t)inConfig)); }
     void Reset() { this->V(EeWonLogicShellV::Reset); }
@@ -95,12 +93,12 @@ public:
     template <class C> void CallMessage(C inCall, const ByteBuffer* inMessage, LobbyClient* inClient)
     { this->Call(inCall, const_cast<ByteBuffer*>(inMessage), inClient, inMessage != NULL ? (intptr_t)inMessage->data() : 0, inMessage != NULL ? (intptr_t)inMessage->length() : 0); }
     template <class T> T* Slot(int inSlot) const { return static_cast<T*>(this->mSlot[inSlot].get()); }
-    AsyncOpTracker mTracker;
+    WonOpTracker mTracker;
     bool mKilled;
     EeWonLogicShellKind mKind;
     SmartPtr<RefCount> mSlot[3]; // the kind's other objects (its unit names them)
     std::string mText; // InitLogic's cross-promotion link (0x44)
-    SmartPtr<LobbyRustDialog> mDialog[6]; // the kind's dialogs (logicshell.rs's rows)
+    SmartPtr<Component> mDialog[6]; // the kind's dialogs (logicshell.rs's rows)
     void* mRust; // owned; made last: the maker may fill the slots
 };
 typedef RustLogic NetLogic;
@@ -122,18 +120,5 @@ void* RoutingLogicMake(RustLogic* inSelf);
 void* StagingLogicMake(RustLogic* inSelf);
 void* LanLogicMake(RustLogic* inSelf);
 void* PingLogicMake(RustLogic* inSelf);
-// A completion of a RustLogic (LogicCompletion<T> with a member of one of the six classes, or RoutingLogic.cpp's
-// RoutingOpCompletion with its code): logicshell.rs runs LogicCompletion's test and the member's call.
-class ShellCompletion : public LobbyCompletionBase {
-public:
-    ShellCompletion(RustLogic* inLogic, EeWonLogicShellDone inDone, int inCode = 0) : mCheckTracker(false), mDone(inDone), mCode(inCode), mLogic(inLogic) {}
-    virtual void Run(AsyncOp* inOp)
-    { ee_won_logicshell_done(this->mLogic->mKind, this->mLogic->mRust, this->mDone, this->mCode, inOp, this->mLogic->mKilled, this->mCheckTracker, &Untrack, this->mLogic.get()); }
-    static bool Untrack(void* inLogic, void* inOp) { return static_cast<RustLogic*>(inLogic)->RemoveTrackedOp(static_cast<AsyncOp*>(inOp)); }
-    bool mCheckTracker; // (the original's LogicCompletionBase +0x08: set when run tracked)
-    EeWonLogicShellDone mDone;
-    int mCode;
-    SmartPtr<RustLogic> mLogic;
-};
 }
 #endif

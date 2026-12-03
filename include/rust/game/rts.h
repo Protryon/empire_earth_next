@@ -10,6 +10,24 @@
 #include "rust/game/records.h"
 #include "rust/sim/records.h"
 
+/// EEROEffects (the original's gU565360): the effects' render queues and the z buffer under them.
+constexpr static const uint8_t EFFECTS = 0;
+
+/// EEROTerrain (gU56535C): the sky, the terrain, its highlights and grid.
+constexpr static const uint8_t TERRAIN = 1;
+
+/// EEROGroundShadows (gU565358): the shadows and the effects' ground pass.
+constexpr static const uint8_t GROUND_SHADOWS = 2;
+
+/// EEROUnits (gU565354): the units' models, rings, bars and labels.
+constexpr static const uint8_t UNITS = 3;
+
+/// EEROWater (gU565350): the water's animation and draw.
+constexpr static const uint8_t WATER = 4;
+
+/// EEROUserInterface (gU56534C): the UI's frame data, polygons and text.
+constexpr static const uint8_t USER_INTERFACE = 5;
+
 /// `EELobbyLockFrame`'s outputs.
 struct EeRtsLobbyFrame {
   const uint32_t *pixels;
@@ -30,21 +48,12 @@ struct EeRtsVideoMode {
   unsigned long pixel_format;
 };
 
-/// `RTSMapVertexColors`: a rectangle of colour-table indices (x in [left, right), y in [bottom, top), row-major).
-struct EeRtsMapVertexColors {
-  long bottom;
-  long left;
-  long right;
-  long top;
-  const uint8_t *indices;
-};
-
 extern "C" {
 
-/// `RTSGraphics::Main` (the C++ loop over [`ee_rts_graphics_pass`] and `Sleep(1)`).
+/// `EEGraphics::Main` (the C++ loop over [`ee_rts_graphics_pass`] and `Sleep(1)`).
 extern unsigned long ee_rtsgcpp_main(void *graphics);
 
-/// `RTSGraphics::RTSGraphics`.
+/// `EEGraphics::EEGraphics`: RTSGraphics' construction, then the game's (gamecpp render_to.rs).
 ///
 /// # Safety
 /// `graphics` is the C++ object under construction.
@@ -56,7 +65,7 @@ void ee_rts_graphics_construct(void *graphics,
                                bool full_screen,
                                long priority);
 
-/// `RTSGraphics::~RTSGraphics`.
+/// `EEGraphics::~EEGraphics`: the game's teardown, then RTSGraphics'.
 ///
 /// # Safety
 /// `graphics` is the C++ object being destroyed.
@@ -73,28 +82,6 @@ void ee_rts_graphics_start(void *graphics);
 /// # Safety
 /// `graphics` is the live object.
 bool ee_rts_graphics_pass(void *graphics);
-
-/// `RTSGraphics::HandleMessage`.
-///
-/// # Safety
-/// `graphics` is the live object.
-void ee_rts_graphics_handle_message(void *graphics,
-                                    unsigned long message,
-                                    void *first,
-                                    void *second);
-
-/// `RTSGraphics::Render`.
-///
-/// # Safety
-/// `graphics` is the live object.
-void ee_rts_graphics_render(void *graphics, bool draw_mouse, bool show_scene);
-
-/// The render objects' passes (`FrameStarting` 0, `SceneStarting` 1, `RenderScene` 2, `FrameDone` 3).
-///
-/// # Safety
-/// `graphics` is the live object.
-void ee_rts_graphics_objects_pass(void *graphics,
-                                  uint32_t which);
 
 /// `RTSGraphics::PostPause`.
 ///
@@ -126,24 +113,11 @@ void ee_rts_graphics_set_surface(void *graphics, void *surface);
 /// `map` is the C++ object under construction.
 void ee_rts_map_construct(void *map, float scale);
 
-/// `RTSMap::~RTSMap`: the tiles, then the lock.
+/// `RTSMap::~RTSMap`: the tiles, the rectangles and runs, then the lock.
 ///
 /// # Safety
 /// `map` is the C++ object being destroyed.
 void ee_rts_map_destruct(void *map);
-
-/// `RTSMap::Create`.
-///
-/// # Safety
-/// `map` is the live object.
-void ee_rts_map_create(void *map,
-                       long width,
-                       long height,
-                       unsigned long players,
-                       bool create_tiles);
-
-/// `RTSMap::ApplyVertexColors`.
-void ee_rts_map_apply_vertex_colors(void *map);
 
 /// `RTSMiniMap::RTSMiniMap`.
 ///
@@ -180,9 +154,6 @@ void ee_rts_mouse_destruct(void *mouse);
 /// # Safety
 /// `mouse` is the live object, `screen` a live screen.
 long ee_rts_mouse_load(void *mouse, void *screen);
-
-/// `gISMouse`.
-extern const void *ee_rtsmcpp_is_mouse();
 
 /// `RTSMouse::Update`.
 ///
@@ -264,18 +235,6 @@ void ee_rts_physics_set_speed(void *physics, float speed);
 /// `physics` is the live `RTSPhysics*`.
 void ee_rts_physics_handle_message(void *physics, unsigned long message);
 
-/// `RTSTile::GetChecksum`.
-long ee_rts_tile_checksum(const void *tile, unsigned long players);
-
-/// `RTSTile::Load`.
-long ee_rts_tile_load(void *tile, void *file, unsigned long players);
-
-/// `RTSTile::Save`.
-long ee_rts_tile_save(void *tile, void *file, unsigned long players);
-
-/// `RTSTile::Dump`.
-void ee_rts_tile_dump(const void *tile, void *file, unsigned long players);
-
 /// `RTSTile::RemoveAllUnits`.
 ///
 /// # Safety
@@ -312,14 +271,6 @@ void ee_rts_unit_registry(const EeUnitsRtsUnitFields *fields,
 /// `fields` is the live unit's record.
 uint32_t ee_rts_unit_handle_id(const EeUnitsRtsUnitFields *fields);
 
-/// `RTSUnit::Describe` (`long` false: "uid N, at X,Y:") and `DescribeLong` ("UnitID:N\nTile:(X,Y)\n"): the text
-/// appended, the id's low 24 bits. The text lives until the thread's next call.
-///
-/// # Safety
-/// `fields` is the live unit's record.
-const char *ee_rts_unit_describe(const EeUnitsRtsUnitFields *fields,
-                                 bool long_);
-
 /// `RTSUnit::RTSUnit`'s body.
 void ee_rts_unit_construct(void *unit);
 
@@ -328,9 +279,6 @@ void ee_rts_unit_initialize(void *unit, long linked);
 
 /// `RTSUnit::Reset`.
 void ee_rts_unit_reset(void *unit);
-
-/// `RTSUnit::Clear`.
-void ee_rts_unit_clear(void *unit);
 
 /// `RTSUnit::Link`.
 void ee_rts_unit_link(void *unit, void *after);

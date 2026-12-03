@@ -1,13 +1,16 @@
-//! `RTSGraphics`' bodies (LLE round 8, from `src/RTS Engine/Graphics/RTSGraphics.cpp`): the graphics thread's
-//! construction and teardown, one pass of its loop, its messages, the frame (`Render`), the WON lobby's frame
-//! (`RenderLobby`), the render objects' passes, the pause and resume handshakes and the surface chain.
+//! The graphics thread object's engine bodies (LLE round 8, from `src/RTS Engine/Graphics/RTSGraphics.cpp`): the
+//! graphics thread's construction and teardown, one pass of its loop, its messages, the frame (`Render`), the WON
+//! lobby's frame (`RenderLobby`), the render objects' passes, the pause and resume handshakes and the surface chain.
 //!
-//! The class stays C++ (`ee/RTSGraphics.h`: EEGraphics derives from it); its plain members are the record
-//! [`EeRtsGraphicsFields`], a base of the class. The thread and the events are Rust objects (ee_base ts) reached
-//! through their slots; every other call (the rasterizer, the surfaces, the mouse, the UI manager, the render
-//! objects, the lobby's frame, the virtuals) is a one-statement shim of `RTSGraphics.cpp` ([`GraphicsCpp`]).
+//! LLE/UI round 8 folded the original's pair (RTSGraphics, the engine's abstract base, and EEGraphics, the game's one
+//! concrete class) into one class with no virtuals, `EEGraphics` (`ee/EEGraphics.h`); its members are the record
+//! [`EeRtsGraphicsFields`], its only base. The six slots EEGraphics overrode (HandleMessage, RestoreSurfaces,
+//! FrameStarting, SceneStarting, RenderScene, FrameDone) are direct calls into the game's bodies (gamecpp
+//! graphics.rs), which call the engine's here; the render objects are kinds ([`super::render_objects`]). The thread
+//! and the events are Rust objects (ee_base ts) reached through their slots; the rasterizer, the surfaces, the mouse
+//! and the lobby's frame are one-statement shims of `EEGraphics.cpp` ([`GraphicsCpp`]).
 //!
-//! The loop's pass is Rust but its `Sleep(1)` stays in the C++ `RTSGraphics::Main`: the legacy harness's time shim
+//! The loop's pass is Rust but its `Sleep(1)` stays in the C++ `EEGraphics::Main`: the legacy harness's time shim
 //! caps the frame rate at that call by its return address (tools/harness/timeshim.py `RENDER_MAIN`).
 
 use core::ffi::{c_char, c_int, c_long, c_ulong, c_void};
@@ -15,7 +18,10 @@ use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
 use ee_base::shim::ShimOut;
 
-/// `RTSGraphics`' plain members (`ee/RTSGraphics.h`), in the class's order: a base of the class.
+use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread, EeCxxUiManager};
+
+/// The graphics thread object's members (`ee/EEGraphics.h`: RTSGraphics' then EEGraphics' own), in the class's order:
+/// the class's only base.
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeRtsGraphicsFields {
@@ -44,93 +50,113 @@ pub struct EeRtsGraphicsFields {
     pub mLobbySecondaryHeight: c_ulong,
     /// RenderLobby: `TMGetTime` of the last ShowScene
     pub mLobbyShownTime: c_ulong,
+    /// (named by the ctor's asserts)
+    pub mThread: *mut EeCxxTsThread,
+    pub mRasterizer: *mut EeCxxGeRasterizer,
+    /// (named by the ctor's asserts)
+    pub mRenderNow: *mut EeCxxTsEvent,
+    pub mThreadCreated: *mut EeCxxTsEvent,
+    pub mThreadDone: *mut EeCxxTsEvent,
+    pub mMouse: *mut EeCxxRtsMouse,
+    /// the screen's secondary surface
+    pub mSurface: *mut EeCxxGeSurface,
+    pub mU38: *mut EeCxxGeSurface,
+    pub mUIManager: *mut EeCxxUiManager,
+    /// RenderLobby: system memory, the lobby frame's size in the back buffer's format
+    pub mLobbyFrame: *mut EeCxxGeSurface,
+    /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
+    /// changed by the messages 0x404..0x406)
+    pub mRenderObjects: [u8; 16],
+    pub mRenderObjectCount: usize,
+    /// (EEGraphics' own, named by its ctor's assert) PostMessage50AAndWait waits on it
+    pub mMessageQueueDone: *mut EeCxxTsEvent,
+    /// message 0x502: FrameStarting and FrameDone lock the world by it (volatile)
+    pub mLockMode: c_long,
 }
 
 ee_base::cpp_shims! {
     trait GraphicsCpp;
-    fn fields(graphics: usize) -> *mut EeRtsGraphicsFields = ee_rtsgcpp_fields;
-    fn thread_slot(graphics: usize) -> *mut *mut c_void = ee_rtsgcpp_thread_slot;
-    fn render_now_slot(graphics: usize) -> *mut *mut c_void = ee_rtsgcpp_render_now_slot;
-    fn created_slot(graphics: usize) -> *mut *mut c_void = ee_rtsgcpp_created_slot;
-    fn done_slot(graphics: usize) -> *mut *mut c_void = ee_rtsgcpp_done_slot;
-    fn rasterizer(graphics: usize) -> usize = ee_rtsgcpp_rasterizer;
-    fn set_rasterizer(graphics: usize, rasterizer: usize) = ee_rtsgcpp_set_rasterizer;
-    fn surface(graphics: usize) -> usize = ee_rtsgcpp_surface;
-    fn set_surface_field(graphics: usize, surface: usize) = ee_rtsgcpp_set_surface_field;
-    fn u38(graphics: usize) -> usize = ee_rtsgcpp_u38;
-    fn set_u38(graphics: usize, surface: usize) = ee_rtsgcpp_set_u38;
-    fn mouse(graphics: usize) -> usize = ee_rtsgcpp_mouse;
-    fn set_mouse(graphics: usize, mouse: usize) = ee_rtsgcpp_set_mouse;
-    fn ui_manager(graphics: usize) -> usize = ee_rtsgcpp_ui_manager;
-    fn set_ui_manager(graphics: usize, manager: usize) = ee_rtsgcpp_set_ui_manager;
-    fn lobby_frame(graphics: usize) -> usize = ee_rtsgcpp_lobby_frame;
-    fn lobby_frame_slot(graphics: usize) -> *mut *mut c_void = ee_rtsgcpp_lobby_frame_slot;
-    fn thread_name() -> *const c_char = ee_rtsgcpp_thread_name;
-    fn handle_message(graphics: usize, message: c_ulong, first: usize, second: usize) = ee_rtsgcpp_handle_message;
-    fn render(graphics: usize, draw_mouse: bool, show_scene: bool) = ee_rtsgcpp_render;
-    fn restore_surfaces(graphics: usize) -> c_long = ee_rtsgcpp_restore_surfaces;
-    fn frame_starting(graphics: usize) = ee_rtsgcpp_frame_starting;
-    fn scene_starting(graphics: usize) = ee_rtsgcpp_scene_starting;
-    fn render_scene(graphics: usize) = ee_rtsgcpp_render_scene;
-    fn frame_done(graphics: usize) = ee_rtsgcpp_frame_done;
-    fn objects_size(graphics: usize) -> usize = ee_rtsgcpp_objects_size;
-    fn object_at(graphics: usize, index: usize) -> usize = ee_rtsgcpp_object_at;
-    fn objects_push(graphics: usize, object: usize) = ee_rtsgcpp_objects_push;
-    fn objects_pop(graphics: usize) = ee_rtsgcpp_objects_pop;
-    fn objects_clear(graphics: usize) = ee_rtsgcpp_objects_clear;
-    fn object_frame_starting(object: usize) = ee_rtsgcpp_object_frame_starting;
-    fn object_scene_starting(object: usize) = ee_rtsgcpp_object_scene_starting;
-    fn object_render_scene(object: usize) = ee_rtsgcpp_object_render_scene;
-    fn object_frame_done(object: usize) = ee_rtsgcpp_object_frame_done;
-    fn sim_mode() -> bool = ee_rtsgcpp_sim_mode;
-    fn lobby_shown() -> bool = ee_rtsgcpp_lobby_shown;
-    fn lobby_lock() = ee_rtsgcpp_lobby_lock;
-    fn lobby_unlock() = ee_rtsgcpp_lobby_unlock;
-    fn mouse_input_enter() = ee_rtsgcpp_mouse_input_enter;
-    fn mouse_input_leave() = ee_rtsgcpp_mouse_input_leave;
-    fn mouse_refresh_xy() = ee_rtsgcpp_mouse_refresh_xy;
-    fn mouse_update() = ee_rtsgcpp_mouse_update;
-    fn ui_current_form(manager: usize) -> usize = ee_rtsgcpp_ui_current_form;
-    fn ui_redraw_all(manager: usize) = ee_rtsgcpp_ui_redraw_all;
-    fn raster_secondary(rasterizer: usize, screen: c_ulong) -> usize = ee_rtsgcpp_raster_secondary;
-    fn raster_vsync(rasterizer: usize, on: bool, screen: c_ulong) = ee_rtsgcpp_raster_vsync;
-    fn raster_overdraw(rasterizer: usize, on: bool, screen: c_ulong) = ee_rtsgcpp_raster_overdraw;
-    fn raster_no_texture(rasterizer: usize, on: bool, screen: c_ulong) = ee_rtsgcpp_raster_no_texture;
-    fn raster_clear_view(rasterizer: usize, screen: c_ulong) = ee_rtsgcpp_raster_clear_view;
-    fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: c_ulong) = ee_rtsgcpp_raster_clear_rect;
-    fn raster_begin(rasterizer: usize, surface: usize, screen: c_ulong) -> c_long = ee_rtsgcpp_raster_begin;
-    fn raster_end(rasterizer: usize, screen: c_ulong) -> c_long = ee_rtsgcpp_raster_end;
-    fn raster_show(rasterizer: usize, screen: c_ulong) -> c_long = ee_rtsgcpp_raster_show;
-    fn raster_alpha_ref_zero(rasterizer: usize, screen: c_ulong) = ee_rtsgcpp_raster_alpha_ref_zero;
-    fn raster_create_surface(rasterizer: usize, screen: c_ulong, description: *const c_void, slot: *mut *mut c_void) -> c_long = ee_rtsgcpp_raster_create_surface;
-    fn surf_attached(surface: usize, index: c_ulong) -> usize = ee_rtsgcpp_surf_attached;
-    fn surf_attached_count(surface: usize) -> c_ulong = ee_rtsgcpp_surf_attached_count;
-    fn surf_type(surface: usize) -> c_ulong = ee_rtsgcpp_surf_type;
-    fn surf_text_unlock(surface: usize) = ee_rtsgcpp_surf_text_unlock;
-    fn surf_width(surface: usize) -> c_ulong = ee_rtsgcpp_surf_width;
-    fn surf_height(surface: usize) -> c_ulong = ee_rtsgcpp_surf_height;
-    fn surf_pixel_width(surface: usize) -> c_ulong = ee_rtsgcpp_surf_pixel_width;
-    fn surf_pixel_height(surface: usize) -> c_ulong = ee_rtsgcpp_surf_pixel_height;
-    fn surf_render_scale(surface: usize) -> f32 = ee_rtsgcpp_surf_render_scale;
-    fn surf_pixel_format(surface: usize) -> c_ulong = ee_rtsgcpp_surf_pixel_format;
-    fn surf_pixel_depth(surface: usize) -> c_ulong = ee_rtsgcpp_surf_pixel_depth;
-    fn surf_set_logical_size(surface: usize, width: c_ulong, height: c_ulong) = ee_rtsgcpp_surf_set_logical_size;
-    fn surf_lock(surface: usize) -> c_long = ee_rtsgcpp_surf_lock;
-    fn surf_unlock(surface: usize) = ee_rtsgcpp_surf_unlock;
-    fn surf_memory(surface: usize) -> *mut u8 = ee_rtsgcpp_surf_memory;
-    fn surf_bytes_per_row(surface: usize) -> c_ulong = ee_rtsgcpp_surf_bytes_per_row;
-    fn surf_dereference(surface: usize) = ee_rtsgcpp_surf_dereference;
-    fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long = ee_rtsgcpp_surf_copy;
+    fn fields(graphics: usize) -> *mut EeRtsGraphicsFields = rust::fields;
+    fn thread_slot(graphics: usize) -> *mut *mut c_void = rust::thread_slot;
+    fn render_now_slot(graphics: usize) -> *mut *mut c_void = rust::render_now_slot;
+    fn created_slot(graphics: usize) -> *mut *mut c_void = rust::created_slot;
+    fn done_slot(graphics: usize) -> *mut *mut c_void = rust::done_slot;
+    fn rasterizer(graphics: usize) -> usize = rust::rasterizer;
+    fn set_rasterizer(graphics: usize, rasterizer: usize) = rust::set_rasterizer;
+    fn surface(graphics: usize) -> usize = rust::surface;
+    fn set_surface_field(graphics: usize, surface: usize) = rust::set_surface_field;
+    fn u38(graphics: usize) -> usize = rust::u38;
+    fn set_u38(graphics: usize, surface: usize) = rust::set_u38;
+    fn mouse(graphics: usize) -> usize = rust::mouse;
+    fn set_mouse(graphics: usize, mouse: usize) = rust::set_mouse;
+    fn ui_manager(graphics: usize) -> usize = rust::ui_manager;
+    fn set_ui_manager(graphics: usize, manager: usize) = rust::set_ui_manager;
+    fn lobby_frame(graphics: usize) -> usize = rust::lobby_frame;
+    fn lobby_frame_slot(graphics: usize) -> *mut *mut c_void = rust::lobby_frame_slot;
+    fn thread_name() -> *const c_char = crate::rts::ge_direct::graphics_thread_name;
+    fn handle_message(graphics: usize, message: c_ulong, first: usize, second: usize) = rust::game_handle_message;
+    fn render(graphics: usize, draw_mouse: bool, show_scene: bool) = rust::render;
+    fn restore_surfaces(graphics: usize) -> c_long = rust::game_restore_surfaces;
+    fn frame_starting(graphics: usize) = rust::game_frame_starting;
+    fn scene_starting(graphics: usize) = rust::scene_starting;
+    fn render_scene(graphics: usize) = rust::render_scene;
+    fn frame_done(graphics: usize) = rust::game_frame_done;
+    fn objects_size(graphics: usize) -> usize = rust::objects_size;
+    fn object_at(graphics: usize, index: usize) -> usize = rust::object_at;
+    fn objects_push(graphics: usize, object: usize) = rust::objects_push;
+    fn objects_pop(graphics: usize) = rust::objects_pop;
+    fn objects_clear(graphics: usize) = rust::objects_clear;
+    fn object_pass(object: usize, which: u32) = rust::object_pass;
+    fn raster_restore_all(rasterizer: usize, screen: c_ulong) -> c_long = crate::rts::ge_direct::raster_restore_all;
+    fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
+    fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
+    fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
+    fn mouse_refresh_xy() = crate::rts::ge_direct::mouse_refresh_xy;
+    fn mouse_update() = crate::rts::ge_direct::mouse_update;
+    fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
+    fn lobby_lock() = crate::won_glue::entry::lobby_lock;
+    fn lobby_unlock() = crate::won_glue::entry::lobby_unlock;
+    fn ui_current_form(manager: usize) -> usize = rust::ui_current_form;
+    fn ui_redraw_all(manager: usize) = rust::ui_redraw_all;
+    fn raster_secondary(rasterizer: usize, screen: c_ulong) -> usize = crate::rts::ge_direct::raster_secondary;
+    fn raster_vsync(rasterizer: usize, on: bool, screen: c_ulong) = crate::rts::ge_direct::raster_vsync;
+    fn raster_overdraw(rasterizer: usize, on: bool, screen: c_ulong) = crate::rts::ge_direct::raster_debug_mode;
+    fn raster_no_texture(rasterizer: usize, on: bool, screen: c_ulong) = crate::rts::ge_direct::raster_debug_mode;
+    fn raster_clear_view(rasterizer: usize, screen: c_ulong) = crate::rts::ge_direct::raster_clear_view;
+    fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: c_ulong) = crate::rts::ge_direct::raster_clear_rect;
+    fn raster_begin(rasterizer: usize, surface: usize, screen: c_ulong) -> c_long = crate::rts::ge_direct::raster_begin;
+    fn raster_end(rasterizer: usize, screen: c_ulong) -> c_long = crate::rts::ge_direct::raster_end;
+    fn raster_show(rasterizer: usize, screen: c_ulong) -> c_long = crate::rts::ge_direct::raster_show;
+    fn raster_alpha_ref_zero(rasterizer: usize, screen: c_ulong) = crate::rts::ge_direct::raster_alpha_ref_zero;
+    fn raster_create_surface(rasterizer: usize, screen: c_ulong, description: *const c_void, slot: *mut *mut c_void) -> c_long = crate::rts::ge_direct::raster_create_surface;
+    fn surf_attached(surface: usize, index: c_ulong) -> usize = crate::rts::ge_direct::surf_attached;
+    fn surf_attached_count(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_attached_count;
+    fn surf_type(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_type;
+    fn surf_text_unlock(surface: usize) = crate::rts::ge_direct::surf_text_unlock;
+    fn surf_width(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_width;
+    fn surf_height(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_height;
+    fn surf_pixel_width(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_width;
+    fn surf_pixel_height(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_height;
+    fn surf_render_scale(surface: usize) -> f32 = crate::rts::ge_direct::surf_render_scale;
+    fn surf_pixel_format(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_format;
+    fn surf_pixel_depth(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_pixel_depth;
+    fn surf_set_logical_size(surface: usize, width: c_ulong, height: c_ulong) = crate::rts::ge_direct::surf_set_logical_size;
+    fn surf_lock(surface: usize) -> c_long = crate::rts::ge_direct::surf_lock;
+    fn surf_unlock(surface: usize) = crate::rts::ge_direct::surf_unlock;
+    fn surf_memory(surface: usize) -> *mut u8 = crate::rts::ge_direct::surf_memory;
+    fn surf_bytes_per_row(surface: usize) -> c_ulong = crate::rts::ge_direct::surf_bytes_per_row;
+    fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
+    fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long = crate::rts::ge_direct::surf_copy;
     fn pack_row(source: *const u8, row: *mut u8, width: c_ulong, format: c_ulong) = ee_ge_pack_bgrx_row;
-    fn lobby_surface_size(width: ShimOut<c_int>, height: ShimOut<c_int>) = ee_rtsgcpp_lobby_surface_size;
-    fn lobby_set_presentation(scale: f32, left: f32, top: f32, width: f32, height: f32) = ee_rtsgcpp_lobby_set_presentation;
-    fn lobby_lock_frame(frame: *mut EeRtsLobbyFrame) -> bool = ee_rtsgcpp_lobby_lock_frame;
-    fn lobby_unlock_frame() = ee_rtsgcpp_lobby_unlock_frame;
-    fn mouse_begin_frame(mouse: usize) = ee_rtsgcpp_mouse_begin_frame;
-    fn mouse_save_under(mouse: usize, surface: usize) = ee_rtsgcpp_mouse_save_under;
-    fn mouse_draw(mouse: usize, surface: usize) = ee_rtsgcpp_mouse_draw;
-    fn mouse_restore_under(mouse: usize, surface: usize) = ee_rtsgcpp_mouse_restore_under;
-    fn mouse_end_frame(mouse: usize) = ee_rtsgcpp_mouse_end_frame;
+    fn mouse_begin_frame(mouse: usize) = crate::rts::ge_direct::mouse_begin_frame;
+    fn mouse_save_under(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_save_under;
+    fn mouse_draw(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_draw;
+    fn mouse_restore_under(mouse: usize, surface: usize) = crate::rts::ge_direct::mouse_restore_under;
+    fn mouse_end_frame(mouse: usize) = crate::rts::ge_direct::mouse_end_frame;
+    fn lobby_surface_size(width: ShimOut<c_int>, height: ShimOut<c_int>) = crate::won_glue::entry::lobby_surface_size;
+    fn lobby_set_presentation(scale: f32, left: f32, top: f32, width: f32, height: f32) = crate::won_glue::entry::lobby_set_presentation;
+    fn lobby_lock_frame(frame: *mut EeRtsLobbyFrame) -> bool = crate::won_glue::entry::lobby_lock_frame;
+    fn lobby_unlock_frame() = crate::won_glue::entry::lobby_unlock_frame;
 }
 
 /// `EELobbyLockFrame`'s outputs.
@@ -183,6 +209,149 @@ pub trait GraphicsPlat {
     fn time(&mut self) -> c_ulong;
     fn sleep(&mut self, milliseconds: u32);
     fn verify(&mut self, ok: bool, line: c_ulong, expression: &'static [u8]);
+}
+
+/// The calls [`GraphicsCpp`] answers in Rust: the record's members (the record is the object), the game's bodies
+/// (gamecpp graphics.rs: were EEGraphics' overrides), the render objects' list and kinds and the UI manager.
+#[cfg(not(test))]
+mod rust {
+    use super::*;
+    use crate::gamecpp::graphics as game;
+    use ee_ui::managerobj::EeUiManagerCall;
+
+    pub fn fields(graphics: usize) -> *mut EeRtsGraphicsFields {
+        graphics as *mut EeRtsGraphicsFields
+    }
+    fn f(graphics: usize) -> *mut EeRtsGraphicsFields {
+        fields(graphics)
+    }
+    pub fn game_handle_message(graphics: usize, message: c_ulong, first: usize, second: usize) {
+        let (g, a, b) = (graphics as *mut c_void, first as *mut c_void, second as *mut c_void);
+        game::ee_gamecpp_gfx_handle_message(g, message as u32, a, b)
+    }
+    pub fn render(graphics: usize, draw_mouse: bool, show_scene: bool) {
+        // SAFETY: the live object
+        unsafe { super::render(&mut Ffi, graphics, draw_mouse, show_scene) }
+    }
+    pub fn game_restore_surfaces(graphics: usize) -> c_long {
+        game::ee_gamecpp_gfx_restore_surfaces(graphics as *mut c_void)
+    }
+    pub fn game_frame_starting(graphics: usize) {
+        game::ee_gamecpp_gfx_frame_starting(graphics as *mut c_void)
+    }
+    pub fn scene_starting(graphics: usize) {
+        // SAFETY: the live object
+        unsafe { objects_pass(&mut Ffi, graphics, 1) }
+    }
+    pub fn render_scene(graphics: usize) {
+        // SAFETY: the live object
+        unsafe { objects_pass(&mut Ffi, graphics, 2) }
+    }
+    pub fn game_frame_done(graphics: usize) {
+        game::ee_gamecpp_gfx_frame_done(graphics as *mut c_void)
+    }
+    pub fn objects_size(graphics: usize) -> usize {
+        // SAFETY: the live object's record (the graphics thread's)
+        unsafe { (*f(graphics)).mRenderObjectCount }
+    }
+    pub fn object_at(graphics: usize, index: usize) -> usize {
+        // SAFETY: as `objects_size`
+        unsafe { (*f(graphics)).mRenderObjects[index] as usize }
+    }
+    pub fn objects_push(graphics: usize, object: usize) {
+        // SAFETY: as `objects_size`; a full list (the game pushes six kinds at most) keeps its objects
+        unsafe {
+            let r = &mut *f(graphics);
+            if r.mRenderObjectCount < r.mRenderObjects.len() {
+                r.mRenderObjects[r.mRenderObjectCount] = object as u8;
+                r.mRenderObjectCount += 1;
+            }
+        }
+    }
+    pub fn objects_pop(graphics: usize) {
+        // SAFETY: as `objects_size`
+        unsafe {
+            let r = &mut *f(graphics);
+            r.mRenderObjectCount = r.mRenderObjectCount.saturating_sub(1);
+        }
+    }
+    pub fn objects_clear(graphics: usize) {
+        // SAFETY: as `objects_size`
+        unsafe { (*f(graphics)).mRenderObjectCount = 0 };
+    }
+    pub fn object_pass(object: usize, which: u32) {
+        crate::rts::render_objects::pass(object as u8, which)
+    }
+    pub fn ui_current_form(manager: usize) -> usize {
+        ee_ui::direct::manager_call(manager as _, EeUiManagerCall::CurrentForm, 0, 0, 0) as usize
+    }
+    pub fn ui_redraw_all(manager: usize) {
+        ee_ui::direct::manager_call(manager as _, EeUiManagerCall::RedrawAll, 0, 0, 0);
+    }
+    pub fn thread_slot(graphics: usize) -> *mut *mut c_void {
+        // SAFETY: the live object's record
+        unsafe { addr_of_mut!((*f(graphics)).mThread).cast() }
+    }
+    pub fn render_now_slot(graphics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(graphics)).mRenderNow).cast() }
+    }
+    pub fn created_slot(graphics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(graphics)).mThreadCreated).cast() }
+    }
+    pub fn done_slot(graphics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(graphics)).mThreadDone).cast() }
+    }
+    pub fn lobby_frame_slot(graphics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(graphics)).mLobbyFrame).cast() }
+    }
+    pub fn rasterizer(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mRasterizer as usize }
+    }
+    pub fn set_rasterizer(graphics: usize, rasterizer: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mRasterizer = rasterizer as *mut EeCxxGeRasterizer };
+    }
+    pub fn surface(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mSurface as usize }
+    }
+    pub fn set_surface_field(graphics: usize, surface: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mSurface = surface as *mut EeCxxGeSurface };
+    }
+    pub fn u38(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mU38 as usize }
+    }
+    pub fn set_u38(graphics: usize, surface: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mU38 = surface as *mut EeCxxGeSurface };
+    }
+    pub fn mouse(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mMouse as usize }
+    }
+    pub fn set_mouse(graphics: usize, mouse: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mMouse = mouse as *mut EeCxxRtsMouse };
+    }
+    pub fn ui_manager(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mUIManager as usize }
+    }
+    pub fn set_ui_manager(graphics: usize, manager: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mUIManager = manager as *mut EeCxxUiManager };
+    }
+    pub fn lobby_frame(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mLobbyFrame as usize }
+    }
 }
 
 const OK: c_long = 0;
@@ -254,6 +423,11 @@ pub unsafe fn construct<C: GraphicsCpp, P: GraphicsPlat>(
         (*f).mLobbySecondaryHeight = 0;
         (*f).mLobbyShownTime = 0;
         *c.lobby_frame_slot(graphics) = core::ptr::null_mut();
+        // the render objects' list empty and EEGraphics' own members cleared before the thread starts (the C++
+        // object's record is not zeroed; EEGraphics' constructor body, gamecpp render_to.rs, makes the event)
+        (*f).mRenderObjectCount = 0;
+        (*f).mMessageQueueDone = core::ptr::null_mut();
+        write_volatile(addr_of_mut!((*f).mLockMode), 0);
     }
     surface_chain(c, graphics, surface);
     let r = p.thread_new(c.thread_slot(graphics), graphics);
@@ -454,12 +628,7 @@ pub unsafe fn objects_pass<C: GraphicsCpp>(c: &mut C, graphics: usize, which: u3
     let mut i = 0;
     while i < c.objects_size(graphics) {
         let o = c.object_at(graphics, i);
-        match which {
-            0 => c.object_frame_starting(o),
-            1 => c.object_scene_starting(o),
-            2 => c.object_render_scene(o),
-            _ => c.object_frame_done(o),
-        }
+        c.object_pass(o, which);
         i += 1;
     }
 }
@@ -655,7 +824,7 @@ impl GraphicsPlat for Plat {
         unsafe { ee_base::ts::ee_ts_event_wait(event.cast(), u32::MAX) };
     }
     fn thread_new(&mut self, slot: *mut *mut c_void, parameter: usize) -> c_long {
-        // SAFETY: the C++ object's thread slot; the thread runs the C++ RTSGraphics::Main (its Sleep, see above)
+        // SAFETY: the C++ object's thread slot; the thread runs the C++ EEGraphics::Main (its Sleep, see above)
         unsafe { ee_base::ts::ee_ts_thread_new(slot.cast(), Some(ee_rtsgcpp_main), parameter as *mut c_void, 0, false) }
     }
     fn thread_free(&mut self, thread: *mut c_void) {
@@ -729,14 +898,14 @@ const FP_PRECISION_24: c_ulong = 0x20000;
 
 #[cfg(not(test))]
 extern "C" {
-    /// `RTSGraphics::Main` (the C++ loop over [`ee_rts_graphics_pass`] and `Sleep(1)`).
+    /// `EEGraphics::Main` (the C++ loop over [`ee_rts_graphics_pass`] and `Sleep(1)`).
     fn ee_rtsgcpp_main(graphics: *mut c_void) -> c_ulong;
 }
 
 #[cfg(not(test))]
 use ee_base::shim::ShimFfi as Ffi;
 
-/// `RTSGraphics::RTSGraphics`.
+/// `EEGraphics::EEGraphics`: RTSGraphics' construction, then the game's (gamecpp render_to.rs).
 ///
 /// # Safety
 /// `graphics` is the C++ object under construction.
@@ -764,16 +933,42 @@ pub unsafe extern "C" fn ee_rts_graphics_construct(
             priority,
         )
     }
+    crate::gamecpp::render_to::ee_gamecpp_gfx_construct(graphics);
 }
 
-/// `RTSGraphics::~RTSGraphics`.
+/// `EEGraphics::~EEGraphics`: the game's teardown, then RTSGraphics'.
 ///
 /// # Safety
 /// `graphics` is the C++ object being destroyed.
 #[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn ee_rts_graphics_destruct(graphics: *mut c_void) {
+    crate::gamecpp::render_to::ee_gamecpp_gfx_destruct(graphics);
     unsafe { destruct(&mut Ffi, &mut Plat, graphics as usize) }
+}
+
+/// `RTSGraphics::RestoreSurfaces`: the screen's surfaces restored (the game's restore, gamecpp graphics.rs, calls it
+/// first).
+///
+/// # Safety
+/// `graphics` is the live object.
+#[cfg(not(test))]
+pub unsafe fn engine_restore_surfaces(graphics: *mut c_void) -> c_long {
+    let f = graphics as *mut EeRtsGraphicsFields;
+    // SAFETY: the live object's record
+    let (r, screen) = unsafe { ((*f).mRasterizer as usize, (*f).mScreen) };
+    Ffi.raster_restore_all(r, screen)
+}
+
+/// A message posted to the graphics thread (`mThread->Post(message, first, second, true)`); the post's result.
+///
+/// # Safety
+/// `graphics` is the live object.
+#[cfg(not(test))]
+pub unsafe fn post(graphics: *mut c_void, message: c_ulong, first: usize, second: usize) -> c_long {
+    let f = graphics as *mut EeRtsGraphicsFields;
+    // SAFETY: the live object's thread
+    Plat.thread_post(unsafe { (*f).mThread.cast() }, message, first, second)
 }
 
 /// `RTSGraphics::Main`'s start.
@@ -796,13 +991,12 @@ pub unsafe extern "C" fn ee_rts_graphics_pass(graphics: *mut c_void) -> bool {
     unsafe { main_pass(&mut Ffi, &mut Plat, graphics as usize) }
 }
 
-/// `RTSGraphics::HandleMessage`.
+/// `RTSGraphics::HandleMessage` (the game's, gamecpp graphics.rs, passes it the engine's messages).
 ///
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_handle_message(
+pub unsafe fn ee_rts_graphics_handle_message(
     graphics: *mut c_void,
     message: c_ulong,
     first: *mut c_void,
@@ -816,8 +1010,7 @@ pub unsafe extern "C" fn ee_rts_graphics_handle_message(
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_render(graphics: *mut c_void, draw_mouse: bool, show_scene: bool) {
+pub unsafe fn ee_rts_graphics_render(graphics: *mut c_void, draw_mouse: bool, show_scene: bool) {
     unsafe { render(&mut Ffi, graphics as usize, draw_mouse, show_scene) }
 }
 
@@ -826,8 +1019,7 @@ pub unsafe extern "C" fn ee_rts_graphics_render(graphics: *mut c_void, draw_mous
 /// # Safety
 /// `graphics` is the live object.
 #[cfg(not(test))]
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_graphics_objects_pass(graphics: *mut c_void, which: u32) {
+pub unsafe fn ee_rts_graphics_objects_pass(graphics: *mut c_void, which: u32) {
     unsafe { objects_pass(&mut Ffi, graphics as usize, which) }
 }
 
@@ -892,6 +1084,20 @@ mod tests {
             mLobbySecondaryWidth: 0,
             mLobbySecondaryHeight: 0,
             mLobbyShownTime: 0,
+            mThread: core::ptr::null_mut(),
+            mRasterizer: core::ptr::null_mut(),
+            mRenderNow: core::ptr::null_mut(),
+            mThreadCreated: core::ptr::null_mut(),
+            mThreadDone: core::ptr::null_mut(),
+            mMouse: core::ptr::null_mut(),
+            mSurface: core::ptr::null_mut(),
+            mU38: core::ptr::null_mut(),
+            mUIManager: core::ptr::null_mut(),
+            mLobbyFrame: core::ptr::null_mut(),
+            mRenderObjects: [0; 16],
+            mRenderObjectCount: 0,
+            mMessageQueueDone: core::ptr::null_mut(),
+            mLockMode: 0,
         })
     }
 
@@ -994,6 +1200,6 @@ mod tests {
         unsafe { objects_pass(&mut c, 1, 2) };
         let calls = c.calls();
         assert!(calls.starts_with("fields(1)\nrasterizer(1)\nraster_alpha_ref_zero(112, 2)"));
-        assert!(calls.contains("object_render_scene(5)") && calls.contains("object_render_scene(6)"));
+        assert!(calls.contains("object_pass(5, 2)") && calls.contains("object_pass(6, 2)"));
     }
 }

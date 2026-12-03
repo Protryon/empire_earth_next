@@ -13,6 +13,20 @@ use crate::sim_driver::sed_host::{self as sed, EeSimDriverSed as E};
 use crate::sim_driver::sim_ops::{self as sim, EeSimDriverSim as S};
 
 use ee_base::plat_core::time::{PlatSimGetTimeFactor, PlatTimeMilliseconds};
+use ee_ui::controlobj::EeUiControlKind as K;
+use ee_ui::direct as ui;
+
+/// `dynamic_cast<T*>(control)` for `class`'s `T` (each a primary base chain: the same address), by the kind.
+fn as_kind(control: u64, class: K) -> u64 {
+    if ui::control_is(control as usize as *mut c_void, class) {
+        control
+    } else {
+        0
+    }
+}
+use ee_ui::managerobj::EeUiManagerCall as M;
+use std::ffi::{c_long, c_ulong, c_void};
+use std::ptr::null_mut as null;
 
 /// A fine operation on handle `h`.
 fn on(op: Op, h: u64) -> Call {
@@ -61,7 +75,7 @@ fn selection(op: S, h: u64) -> i64 {
     line as u32 as i32 as i64
 }
 
-/// EE-SIM's operation `op` on handle `h` (sim_driver sim_ops.rs: the same C++ call; EESim.cpp is in both exes).
+/// EE-SIM's operation `op` on handle `h` (sim_driver sim_ops.rs: the same call; its C++ host, EETestFixture.cpp, is in both exes).
 fn sim_go(op: S, h: u64, i: &[i64]) -> i64 {
     sim::h(op, h as usize, i)
 }
@@ -162,8 +176,8 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             } else {
                 c.i[1] = i64::from(sim_go(S::ControlTriggerEvent, control, &[TRIGGER_EVENT]) != 0);
                 let combo = sim_go(S::ComboOf, control, &[]) as u64;
-                let check = if combo == 0 { go(Op::FxAsCheck, control, &[]) as u64 } else { 0 };
-                let list = if combo == 0 && check == 0 { sim_go(S::ListOf, control, &[]) as u64 } else { 0 };
+                let check = if combo == 0 { as_kind(control, K::CheckBox) } else { 0 };
+                let list = if combo == 0 && check == 0 { as_kind(control, K::LBString) } else { 0 };
                 if combo != 0 {
                     c.i[2] = selection(S::ComboSelection, combo);
                     let box_ = sim_go(S::ComboList, combo, &[]) as u64;
@@ -207,7 +221,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             }
         }
         Op::CheckSet => {
-            let check = go(Op::FxAsCheck, control_of(c.h, i[0]), &[]) as u64;
+            let check = as_kind(control_of(c.h, i[0]), K::CheckBox);
             if check != 0 {
                 sed_go(E::CheckSetChecked, check, &[i[1]]);
             }
@@ -222,7 +236,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             (edit != 0) as i64
         }
         Op::ListSelect => {
-            let list = sim_go(S::ListOf, control_of(c.h, i[0]), &[]) as u64;
+            let list = as_kind(control_of(c.h, i[0]), K::LBString);
             if list == 0 || (i[1] as u32 as i64) >= sim_go(S::ListLineCount, list, &[]) {
                 0
             } else {
@@ -286,19 +300,40 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             0
         }
         Op::Post => {
-            let post = match i[0] {
-                0 => Op::FxMsgSelect,
-                1 => Op::FxMsgKill,
-                2 => Op::FxMsgPath,
-                _ => Op::FxMsgStop,
+            use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
+            use ee_sim::message_ids::EEMessageID as M;
+            let message = match i[0] {
+                0 => {
+                    // the ids as the wire's int32s (a std::vector<long>'s low bytes)
+                    let ids: Vec<i32> = if c.ids.is_null() || c.n == 0 {
+                        Vec::new()
+                    } else {
+                        // SAFETY: the caller's ids, live through the call
+                        unsafe { std::slice::from_raw_parts(c.ids, c.n) }.iter().map(|&x| x as i32).collect()
+                    };
+                    let list = V {
+                        list: if ids.is_empty() { c"".as_ptr().cast() } else { ids.as_ptr().cast() },
+                        list_count: ids.len(),
+                        list_element: 4,
+                        ..V::integer(0)
+                    };
+                    new_record(M::kMessageSelectTheseUnits as u8, &[list])
+                }
+                1 => new_record(M::kMessageKillUnit as u8, &[V::integer(0)]), // the first selected unit
+                2 => new_record(
+                    M::kMessagePathTo as u8,
+                    &[
+                        V::float(0.0),
+                        V::float(c.f[0]),
+                        V::float(c.f[1]),
+                        V::integer(0),
+                        V::integer(1),
+                        V::integer(0),
+                        V::integer(0),
+                    ],
+                ),
+                _ => new_record(M::kMessageStopActiveGroup as u8, &[]),
             };
-            let ids = if c.ids.is_null() || c.n == 0 {
-                Vec::new()
-            } else {
-                // SAFETY: the caller's ids, live through the call
-                unsafe { std::slice::from_raw_parts(c.ids, c.n) }.to_vec()
-            };
-            let message = Call::new(post).f(&[c.f[0], c.f[1]]).ids(&ids).go() as usize;
             // a UI action sends it as local input, as the UI's own buttons do (on the UI thread)
             crate::sim_driver::sed_run::post_call(send_local, message);
             0
@@ -307,7 +342,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             // posted outside the world's lock, as the mini map's click does
             let action = go(Op::FxNewCenterCamera, 0, &[]) as u64;
             go(Op::FxCenterCameraAt, action, &[i[0], i[1]]);
-            go(Op::FxActionDereference, action, &[]);
+            crate::screens::obj_direct::ref_release(action as usize);
             0
         }
         Op::StatusButton => {
@@ -316,7 +351,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             let form = go(Op::FxCurrentForm, 0, &[]) as u64;
             let count = if form != 0 { sim_go(S::FormControlCount, form, &[]) } else { 0 };
             for k in 0..count {
-                let button = go(Op::FxAsStatusButton, sim_go(S::FormControl, form, &[k]) as u64, &[]) as u64;
+                let button = as_kind(sim_go(S::FormControl, form, &[k]) as u64, K::StatusButton);
                 if button == 0 || go(Op::FxStatusButtonShows, button, &[i[0]]) == 0 {
                     continue;
                 }
@@ -420,7 +455,10 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             let town = go(Op::FxNearestTown, c.h, &[]) as u64;
             let route = if town != 0 { go(Op::FxTownPatrolGroup, town, &[]) as u64 } else { 0 };
             let point = if route != 0 {
-                let (x, y) = (gc_go(gc::O::PkUnitTileX, c.h, &[]), gc_go(gc::O::DkTileY, c.h, &[]));
+                let (x, y) = (
+                    (crate::gamecpp::records::rts(c.h as usize).mTileX as i64),
+                    (crate::gamecpp::records::rts(c.h as usize).mTileY as i64),
+                );
                 // SAFETY: a live patrol group (the world's lock is the caller's)
                 let p = unsafe {
                     ee_sim::units::patrol_group::ee_units_pg_nearest(route as usize as *mut _, x as i32, y as i32)
@@ -438,13 +476,20 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
         }
         Op::Goal => goal(c),
         Op::MessageValue => {
-            if i[1] == 2 {
-                c.f[0] = fl(Op::FxMessageFloat, c.h, &[i[0]]);
-            }
-            match i[1] {
-                0 => go(Op::FxMessageInt, c.h, &[i[0]]),
-                1 => go(Op::FxMessageBool, c.h, &[i[0]]),
-                _ => 0,
+            // the game record's member i0 (an int32, a bool or a float: EEMRecord::Get, its size verified)
+            let size = if i[1] == 1 { 1 } else { 4 };
+            let at =
+                crate::gamecpp::mrecord::ee_gamecpp_mrecord_field(c.h as *const std::ffi::c_void, i[0] as u32, size);
+            // SAFETY: the member's bytes
+            unsafe {
+                match i[1] {
+                    0 => i64::from(std::ptr::read_unaligned(at as *const i32)),
+                    1 => i64::from(*at != 0),
+                    _ => {
+                        c.f[0] = std::ptr::read_unaligned(at as *const f32);
+                        0
+                    }
+                }
             }
         }
         Op::CalamityClass => {
@@ -490,6 +535,61 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             super::lobby::post(&command, i[0] as u64)
         }
         Op::LobbySnapshot => super::lobby::snapshot(sink),
+        // ---- the fine operations whose C++ was a forwarder to Rust or a read of a Rust record (was the C++ host's)
+        #[cfg(not(test))]
+        Op::ScreenEvent => {
+            // as a dialog's answer posts it (the editor exercise's "exit without saving")
+            // SAFETY: a live form (or NULL), as the C++'s call
+            unsafe { crate::screens::menus_ffi::ee_screens_event(i[0] as u32, c.h as usize as *mut c_void, null()) };
+            0
+        }
+        Op::UiUpdate => {
+            ui::manager_call(ui::manager_of(null()), M::ForceUiUpdate, 0, 0, 0);
+            0
+        }
+        Op::FxCurrentForm => ui::manager_call(ui::manager_of(null()), M::CurrentForm, 0, 0, 0) as i64,
+        Op::FxUiScreen => ui::manager_call(ui::manager_of(null()), M::Screen, 0, 0, 0) as c_ulong as i64,
+        Op::FxFormMouseOver => {
+            ui::form_call(c.h as usize as *mut c_void, ee_ui::formobj::EeUiFormCall::MouseOverControl, 0, 0) as i64
+        }
+        Op::FxControlIndex => ui::with_fields(c.h as usize as *mut c_void, |r| r.mIndex as c_long as i64).unwrap_or(0),
+        Op::FxAsRadio => (if ui::is_radio(c.h as usize as *mut c_void) { c.h } else { 0 }) as i64,
+        Op::FxAsEdit => (if ui::is(ui::Kind::Edit, c.h as usize as *mut c_void) { c.h } else { 0 }) as i64,
+        Op::FxListLine => {
+            if let Some(line) = ui::list_line(c.h as usize as *mut c_void, i[0] as c_ulong as isize) {
+                sink.texts.push(line);
+            }
+            0
+        }
+        Op::FxMousePresent => i64::from(!gc::globals::get!(gMouse).is_null()),
+        Op::FxCommsPresent => i64::from(!gc::globals::get!(gCommunications).is_null()),
+        Op::FxUnitPatrolGroup => gc::records::cx(c.h as usize).mPatrolGroup as i64,
+        Op::FxTownPatrolGroup => gc::records::town(c.h as usize).mPatrolGroup as i64,
+        Op::FxPhysicsValue => {
+            let physics = gc::globals::get!(gPhysics) as usize;
+            let r = crate::physics::rec(physics);
+            // SAFETY: the live physics' record (its saved members)
+            unsafe {
+                match i[0] {
+                    0 => i64::from((*r).mGameTime),
+                    1 => (*r).mNumTicksDone as i64,
+                    _ => i64::from((*r).mGameOver),
+                }
+            }
+        }
+        Op::FxCommsValue => {
+            use ee_net::net::ffi_comms::EeNetCommsField as N;
+            let net = gc::net::global();
+            match i[0] {
+                0 => i64::from(net.get(N::CtsProcessed)),
+                1 => i64::from(net.get(N::LastTickReceived) as i32),
+                2 => i64::from(net.get(N::IsGamePaused) != 0),
+                _ => i64::from(net.get(N::IsMultiplayerSession) != 0),
+            }
+        }
+        Op::FxMyGame | Op::FxMyClient => {
+            ee_won_lobby::lobbyprv::ee_won_lobbyprv_staging_slot(i32::from(c.op == Op::FxMyClient)) as i64
+        }
         _ => return None,
     };
     Some(result)

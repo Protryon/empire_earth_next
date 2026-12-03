@@ -152,17 +152,25 @@ pub type EeWonEeXferHostFn =
 
 const CHUNK: usize = 0x2000;
 
-fn host_call(host: EeWonEeXferHostFn, obj: *mut c_void, op: EeWonEeXferOp, a: isize, b: isize, c: isize) -> isize {
+fn host_call(
+    host: EeWonEeXferHostFn,
+    obj: *mut c_void,
+    xfer: *const EeWonEeXfer,
+    op: EeWonEeXferOp,
+    a: isize,
+    b: isize,
+    c: isize,
+) -> isize {
     // the ops on the network objects, on their Rust objects in the game (netops.rs)
     if let Some(r) = crate::netops::xfer_op(op, a) {
         return r;
     }
     // the compound cases' statements (R6 WON round 34) and the send op (round 41), while the network core is bound
     if ee_won_net::cppnet::bound() {
-        if let Some(r) = game_xfer_op(op, a, b, c, host, obj) {
+        if let Some(r) = game_xfer_op(op, a, b, c, host, obj, xfer) {
             return r;
         }
-        if let Some(r) = crate::eesplit::xfer_op(op, a, b, c, &|o, x, y, z| host_call(host, obj, o, x, y, z)) {
+        if let Some(r) = crate::eesplit::xfer_op(op, a, b, c, &|o, x, y, z| host_call(host, obj, xfer, o, x, y, z)) {
             return r;
         }
     }
@@ -173,8 +181,25 @@ fn host_call(host: EeWonEeXferHostFn, obj: *mut c_void, op: EeWonEeXferOp, a: is
     }
 }
 
+/// A completion's callback as an op's argument (`(EeWonEeXferCall)b`).
+fn xfer_call(b: isize) -> EeWonEeXferCall {
+    use EeWonEeXferCall as C;
+    [C::OnClientClosed, C::OnClientAccepted, C::OnProgress, C::OnFileReceived]
+        .into_iter()
+        .find(|&c| c as isize == b)
+        .unwrap_or(C::OnFileReceived)
+}
+
 /// The transfer's ops answered in the game (R6 WON lobby and network round 41; `None`: the host's).
-fn game_xfer_op(op: Op, a: isize, b: isize, c: isize, host: EeWonEeXferHostFn, obj: *mut c_void) -> Option<isize> {
+fn game_xfer_op(
+    op: Op,
+    a: isize,
+    b: isize,
+    c: isize,
+    host: EeWonEeXferHostFn,
+    obj: *mut c_void,
+    xfer: *const EeWonEeXfer,
+) -> Option<isize> {
     use ee_won_net::cppcore::EeWonCoreSocketOp as Kind;
     use std::ptr::null_mut;
     match op {
@@ -204,8 +229,111 @@ fn game_xfer_op(op: Op, a: isize, b: isize, c: isize, host: EeWonEeXferHostFn, o
         Op::NewRecvBytes => {
             Some(ee_won_net::cppnet::new_socket_op(Kind::RecvBytes, null_mut(), null_mut(), None, 0) as isize)
         }
+        // R6 WON lobby and network round 45 (EELobbyGlueHost.cpp's cases, in the game only: the drivers' hosts log
+        // them): the saved game's size and checksum are the glue's, the clock and the game's progress row Rust, the
+        // file the C library's
+        _ if !ee_won_gui::compobj::is_real_game() => None,
+        // R6 WON round 53 (EELobbyGlueHost.cpp's transfer host, gone): the sockets, their completions and ops on
+        // their Rust objects, the host's address the transfer's
+        Op::Bind => Some(ee_won_net::cppnet::socket_bind_local(a as *mut c_void, b as u16) as isize),
+        // SAFETY: the transfer's live Rust object (the op came from it)
+        Op::HostValid => Some(unsafe { (*xfer).address.borrow().valid } as isize),
+        Op::NewQueueSocket => Some(ee_won_net::cppnet::new_queue_socket(0) as isize),
+        Op::SetRepeatCompletion | Op::SetCloseCompletion | Op::OpSetCompletion | Op::OpSetProgress => {
+            let call = if op == Op::OpSetProgress { EeWonEeXferCall::OnProgress } else { xfer_call(b) };
+            // SAFETY: the transfer's shell and Rust object
+            let completion = unsafe { ee_won_eexfer_completion(obj, xfer, call) };
+            let s = a as *mut c_void;
+            match op {
+                Op::SetRepeatCompletion => ee_won_net::cppnet::queue_set_repeat_completion(s, completion),
+                Op::SetCloseCompletion => ee_won_net::cppnet::queue_set_close_completion(s, completion),
+                Op::OpSetCompletion => ee_won_net::cppnet::op_set_completion(s, completion),
+                _ => ee_won_net::cppnet::socketop_set_progress(s, completion, 10000),
+            }
+            Some(0)
+        }
+        Op::SetRepeatAccept => {
+            ee_won_net::cppnet::queue_set_repeat_op(a as *mut c_void, Kind::Accept, 0);
+            Some(0)
+        }
+        Op::OpSetFilePath => {
+            // SAFETY: the transfer's path bytes, live over the call
+            let path = if b == 0 || c <= 0 {
+                &[][..]
+            } else {
+                unsafe { std::slice::from_raw_parts(b as *const u8, c as usize) }
+            };
+            ee_won_net::cppnet::socketop_set_path(a as *mut c_void, path);
+            Some(0)
+        }
+        Op::QueueConnect => {
+            // SAFETY: as HostValid's
+            let address = unsafe { (*xfer).address.borrow().clone() };
+            let o = ee_won_net::cppnet::new_socket_op(Kind::Connect, null_mut(), null_mut(), Some(&address), 0);
+            ee_won_net::cppnet::queue_op(a as *mut c_void, o, -1);
+            Some(0)
+        }
+        Op::QueueOpOn => {
+            ee_won_net::cppnet::queue_op(a as *mut c_void, b as *mut c_void, -1);
+            Some(0)
+        }
+        Op::SavedGameInfo => {
+            // SAFETY: the glue's call with the op's arguments
+            unsafe { crate::eeglue::ee_won_eeglue_call(crate::eeglue::EeWonEeGlueCall::SavedGameInfo, a, b, c) };
+            Some(0)
+        }
+        Op::Time => Some(ee_base::plat_core::time::PlatTimeMilliseconds64() as u32 as isize),
+        Op::GameProgress => {
+            let ee = crate::modelobj::shell_ee(a);
+            if !ee.is_null() {
+                // SAFETY: the live game's Rust object
+                unsafe {
+                    crate::eegame::ee_won_eegame_call(
+                        ee,
+                        crate::eegame::EeWonEeGameCall::UpdateTransferProgress,
+                        b,
+                        c,
+                        0,
+                        0,
+                    )
+                };
+            }
+            Some(0)
+        }
+        #[cfg(not(test))]
+        Op::Open => {
+            extern "C" {
+                fn PlatFOpen(path: *const std::ffi::c_char, mode: *const std::ffi::c_char) -> *mut c_void;
+            }
+            // SAFETY: a NUL-ended path (the op's contract)
+            Some(unsafe { PlatFOpen(a as *const std::ffi::c_char, c"rb".as_ptr()) } as isize)
+        }
+        // SAFETY (the two): a stream Open gave and `c` bytes at `b`
+        Op::Read => Some(unsafe { libc_fread(b as *mut c_void, c as usize, a as *mut c_void) } as isize),
+        Op::Close => {
+            unsafe { libc_fclose(a as *mut c_void) };
+            Some(0)
+        }
         _ => None,
     }
+}
+
+/// `fread(buffer, 1, count, stream)`.
+unsafe fn libc_fread(buffer: *mut c_void, count: usize, stream: *mut c_void) -> usize {
+    extern "C" {
+        fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
+    }
+    // SAFETY: the caller's
+    unsafe { fread(buffer, 1, count, stream) }
+}
+
+/// `fclose(stream)`.
+unsafe fn libc_fclose(stream: *mut c_void) {
+    extern "C" {
+        fn fclose(stream: *mut c_void) -> i32;
+    }
+    // SAFETY: the caller's
+    unsafe { fclose(stream) };
 }
 
 /// A path with its NUL, as the C++ `std::string`'s `c_str()`.
@@ -230,6 +358,8 @@ pub struct EeWonEeXfer {
     /// `mName` (+0x30): the host's file name, one counted reference to its text (null: the empty text; the
     /// shell's GUIString member until R6 WON lobby and network round 41)
     name: Cell<*mut EeWonGstr>,
+    /// `mHost` (+0x3c): the host's address the download connects to (the shell's IPAddr until R6 WON round 53)
+    address: RefCell<ee_won_net::ipobj::EeWonIpAddr>,
 }
 
 impl Drop for EeWonEeXfer {
@@ -254,7 +384,18 @@ impl EeWonEeXfer {
             checksum: Cell::new(0),
             last_progress: Cell::new(0),
             name: Cell::new(std::ptr::null_mut()),
+            address: RefCell::new(Default::default()),
         }
+    }
+
+    /// `mHost = address` (the lobby game's address).
+    pub(crate) fn set_address(&self, address: ee_won_net::ipobj::EeWonIpAddr) {
+        *self.address.borrow_mut() = address;
+    }
+
+    /// `mHost.SetPort(port)`.
+    pub(crate) fn set_address_port(&self, port: u16) {
+        self.address.borrow_mut().set_port(port);
     }
 
     /// `mName = EELobbyStr(text)` (`text` a lobby text or 0, the empty text).
@@ -295,7 +436,7 @@ impl EeWonEeXfer {
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
-        host_call(self.host, self.obj, op, a, b, c)
+        host_call(self.host, self.obj, self, op, a, b, c)
     }
 
     fn set_path(&self, path: &[u8]) {
@@ -551,7 +692,7 @@ impl EeWonEeXferSend {
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
-        host_call(self.host, self.obj, op, a, b, c)
+        host_call(self.host, self.obj, std::ptr::null(), op, a, b, c)
     }
 
     fn close_file(&self) {
@@ -669,6 +810,25 @@ pub unsafe extern "C" fn ee_won_eexfer_call(p: *const EeWonEeXfer, call: EeWonEe
         Some(x) => x.call(call, a, b),
         None => 0,
     }
+}
+
+/// `new EELobbyTransferCompletion(transfer, call)` (`LobbyCompletion<EELobbyFileTransfer>`, EELobbyGlueHost.cpp's
+/// class until R6 WON round 52): a Rust-made completion holding the C++ shell `obj` whose call runs the transfer
+/// `p`'s method `call` with the op on the window thread; no reference taken yet.
+///
+/// # Safety
+/// `obj` is the live C++ transfer that owns `p`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_eexfer_completion(
+    obj: *mut c_void,
+    p: *const EeWonEeXfer,
+    call: EeWonEeXferCall,
+) -> *mut c_void {
+    let p = p as usize;
+    crate::logicshell::lobby_completion(obj, move |_, op| {
+        // SAFETY: the transfer lives while its shell (held by the completion) does
+        unsafe { ee_won_eexfer_call(p as *const EeWonEeXfer, call, op as isize, 0) };
+    })
 }
 
 /// A new send op for the C++ shell `obj`, of the file at `path` (`len` bytes).

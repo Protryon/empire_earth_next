@@ -108,8 +108,8 @@ mod tests {
     #[test]
     fn the_grid_references_and_releases_its_textures() {
         // two fake counted objects: vtable, count, rust
-        let mut a = cppobj::CppCounted { vtable: std::ptr::null(), count: 1, rust: std::ptr::null_mut() };
-        let mut b = cppobj::CppCounted { vtable: std::ptr::null(), count: 1, rust: std::ptr::null_mut() };
+        let mut a = cppobj::CppCounted { kind: 0, count: 1, rust: std::ptr::null_mut() };
+        let mut b = cppobj::CppCounted { kind: 0, count: 1, rust: std::ptr::null_mut() };
         let (pa, pb) = (&mut a as *mut _ as *mut c_void, &mut b as *mut _ as *mut c_void);
         unsafe {
             let s = ee_ge_tset_new(2, 3, 4, release);

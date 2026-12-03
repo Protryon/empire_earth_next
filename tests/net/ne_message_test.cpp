@@ -51,14 +51,15 @@ static std::string Hex(const unsigned char* inData, size_t inSize)
     return theHex.empty() ? "-" : theHex;
 }
 
-// ---- a game message stand-in (type 0x41: the factory's registered builder makes it; its destructor is traced)
+// ---- a game message stand-in (type 0x41: the factory's registered builder makes it; its destructor is traced). No
+// vtable: the engine reaches its members through the calls it registers (kTGameCalls)
 
 class TGame : public NEMessage {
 public:
     TGame(unsigned char inValue) : NEMessage(0x41), mValue(inValue) {}
     TGame(unsigned char* inData) { this->ImportMessage(inData); }
-    virtual ~TGame() { Line("  game message %02x freed", this->mValue); }
-    virtual void ExportMessage(unsigned char** outData, unsigned long& outSize)
+    ~TGame() { Line("  game message %02x freed", this->mValue); }
+    void ExportMessage(unsigned char** outData, unsigned long& outSize)
     {
         *outData = new unsigned char[5];
         (*outData)[0] = this->mReserved;
@@ -68,8 +69,8 @@ public:
         (*outData)[4] = this->mValue;
         outSize = 5;
     }
-    virtual unsigned long ExportSize() { return 5; }
-    virtual void ImportMessage(unsigned char* inData)
+    unsigned long ExportSize() { return 5; }
+    void ImportMessage(unsigned char* inData)
     {
         this->mReserved = inData[0];
         this->mType = inData[1];
@@ -77,8 +78,7 @@ public:
         this->mOriginatingSlot = inData[3];
         this->mValue = inData[4];
     }
-    virtual void Execute() {}
-    virtual char* GetMessageLabel() const { return (char*)"Test Game Message"; }
+    const char* GetMessageLabel() const { return "Test Game Message"; }
 
     unsigned char mValue;
 };
@@ -103,16 +103,16 @@ static NEMessage* Make(unsigned char inType, const uint32_t* v, const char* s0, 
     }
     NEMRecord* theMessage = NULL;
     switch (theValues * 10 + theStrings) {
-    case 0: theMessage = new NEMRecord(inType); break;
-    case 1: theMessage = new NEMRecord(inType, {}, {s0}); break;
-    case 10: theMessage = new NEMRecord(inType, {v[0]}); break;
-    case 11: theMessage = new NEMRecord(inType, {v[0]}, {s0}); break;
-    case 20: theMessage = new NEMRecord(inType, {v[0], v[1]}); break;
-    case 22: theMessage = new NEMRecord(inType, {v[0], v[1]}, {s0, s1}); break;
-    case 30: theMessage = new NEMRecord(inType, {v[0], v[1], v[2]}); break;
-    case 40: theMessage = new NEMRecord(inType, {v[0], v[1], v[2], v[3]}); break;
-    case 41: theMessage = new NEMRecord(inType, {v[0], v[1], v[2], v[3]}, {s0}); break;
-    case 50: theMessage = new NEMRecord(inType, {v[0], v[1], v[2], v[3], v[4]}); break;
+    case 0: theMessage = EENewNEMRecord(inType); break;
+    case 1: theMessage = EENewNEMRecord(inType, {}, {s0}); break;
+    case 10: theMessage = EENewNEMRecord(inType, {v[0]}); break;
+    case 11: theMessage = EENewNEMRecord(inType, {v[0]}, {s0}); break;
+    case 20: theMessage = EENewNEMRecord(inType, {v[0], v[1]}); break;
+    case 22: theMessage = EENewNEMRecord(inType, {v[0], v[1]}, {s0, s1}); break;
+    case 30: theMessage = EENewNEMRecord(inType, {v[0], v[1], v[2]}); break;
+    case 40: theMessage = EENewNEMRecord(inType, {v[0], v[1], v[2], v[3]}); break;
+    case 41: theMessage = EENewNEMRecord(inType, {v[0], v[1], v[2], v[3]}, {s0}); break;
+    case 50: theMessage = EENewNEMRecord(inType, {v[0], v[1], v[2], v[3], v[4]}); break;
     }
     if (inType == kNetMessageXferMessage)   // the block: the sender's bytes, the rest 0
         memcpy(theMessage->Field(2, 0x400), inBlock, v[1]);
@@ -150,7 +150,10 @@ static void CheckRustApi(unsigned char inType, const uint32_t* v, NEMessage* inS
     }
     if (theStrings)
         return;
-    NEMRecord* theRust = new NEMRecord(inType, v, theValues);
+    int64_t theWide[8] = {};   // the Rust server's and client's fixed members (nemsg.rs make_fixed: each zero-extended)
+    for (size_t i = 0; i < theValues && i < 8; i++)
+        theWide[i] = v[i];
+    NEMRecord* theRust = static_cast<NEMRecord*>(ee_ne_record_new(inType, theWide, theValues, NULL, 0));
     if (inType == kNetMessageXferMessage)
         memcpy(theRust->Field(2, 0x400), theSent->Field(2, 0x400), 0x400);
     theRust->SetForSpecificSlot(theSent->GetForSpecificSlot());
@@ -184,8 +187,18 @@ static unsigned long LocalPerSecond(NEMessage* inPhysicsTick)
 {
     return static_cast<NEMRecord*>(inPhysicsTick)->Get<unsigned char>(4);   // mPhysicsTicksPerSecond (not on the wire)
 }
+// the stand-in game message's calls, in place of the game's EEMRecord (ee_game lle nemsg.rs asks a game message
+// by its kind): its export, label and deletion
+static TGame* AsTGame(void* inMessage) { return static_cast<TGame*>(static_cast<NEMessage*>(inMessage)); }
+static const EeNeGameCalls kTGameCalls = {
+    [](void* inMessage) -> unsigned long { return AsTGame(inMessage)->ExportSize(); },
+    [](void* inMessage, uint8_t** outData, unsigned long* outSize) { AsTGame(inMessage)->ExportMessage(outData, *outSize); },
+    [](void* inMessage) -> const char* { return AsTGame(inMessage)->GetMessageLabel(); },
+    [](void* inMessage) { delete AsTGame(inMessage); },
+};
 static void RegisterGame()
 {
+    ee_ne_game_register(&kTGameCalls);
     NEMessage::RegisterKnownMessages();
     NEMessage::RegisterBuilder(0x41, 0x41, BuildTGame);
 }

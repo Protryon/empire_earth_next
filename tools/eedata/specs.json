@@ -471,7 +471,7 @@
   "dbgraphics": {
    "struct": "EEGraphicObjectRecord",
    "container": "lead",
-   "format": "yaml",
+   "format": "csv",
    "lead": [
     "rowName",
     "mFileName",
@@ -634,7 +634,8 @@
   "dbobjects": {
    "struct": "EEUnitClassRecord",
    "container": "count",
-   "format": "yaml",
+   "format": "csv",
+   "trim_arrays": true,
    "hole": {
     "mFamily": -1,
     "mUnitType": -1,
@@ -958,7 +959,7 @@
   "dbtechtree": {
    "struct": "EETechTreeRecord",
    "container": "techtree",
-   "format": "yaml",
+   "format": "csv",
    "list": [
     "parents",
     "u32"

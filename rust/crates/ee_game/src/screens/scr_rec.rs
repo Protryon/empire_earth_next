@@ -18,7 +18,7 @@ use ee_sim::world::unit_fields::EeUnitsUnitFields;
 use ee_sim::world_field;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
-use crate::screens::hud_fields::EeScreensSciFormFields as SciF;
+use crate::screens::form_managers::sci_fields;
 use crate::screens::main_form_fields::EeScreensMainFormFields as MfF;
 use crate::screens::uit_direct::{with_mouse, with_options, with_rec, with_unit};
 
@@ -35,9 +35,7 @@ fn with_opt<R>(o: usize, default: R, f: impl FnOnce(&mut EeAppOptionsFields) -> 
 
 /// `gWorld.mLobbyOptions`' record over `f`.
 fn with_lobby<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    use crate::gamecpp::{rec, O};
-    // SAFETY: the world's lobby options (a member of the static gWorld), its first base
-    f(unsafe { &mut *rec::<EeAppOptionsFields>(O::LobbyOptions, 0) })
+    f(crate::gamecpp::records::lobby_options())
 }
 
 pub(crate) fn options_set_load_type(load_type: i32) {
@@ -248,6 +246,32 @@ pub(crate) fn gv_camera_mode() -> i32 {
 pub(crate) fn sc_cam_freeze(frozen: bool) {
     with_mouse(|m| m.mIsFrozen = frozen)
 }
+// the world's camera (were EEScreens.cpp's `gWorld.mCameraControl.X()` shims)
+pub(crate) fn sc_mg_set_camera_mode(mode: u32) {
+    crate::gamecpp::camera_io::set_mode(mode as c_long)
+}
+pub(crate) fn sc_cam_revolve(x: f32, y: f32) {
+    crate::gamecpp::camera_io::revolve(x, y)
+}
+pub(crate) fn sc_cam_rotate(x: f32, y: f32) {
+    crate::gamecpp::camera_io::rotate(x, y)
+}
+pub(crate) fn sc_cam_scroll(x: f32, y: f32) {
+    crate::gamecpp::camera_io::scroll(x, y)
+}
+/// `ResetZoom`: `SetZoom(1.0f)`.
+pub(crate) fn sc_cam_reset_zoom() {
+    crate::gamecpp::camera_io::set_zoom(1.0)
+}
+pub(crate) fn sc_cam_changed() {
+    crate::gamecpp::camera_io::set_changed()
+}
+pub(crate) fn sc_cam_set_zoom(zoom: f32) {
+    crate::gamecpp::camera_io::set_zoom(zoom)
+}
+pub(crate) fn gv_zoom() -> f32 {
+    crate::gamecpp::camera_io::zoom()
+}
 
 // ---- the units
 
@@ -273,19 +297,19 @@ pub(crate) fn sc_complex_mark_moved(complex: usize) {
 // ---- the scenario intro manager's flags (`SCI(m)`), the main game form's
 
 pub(crate) fn sci_clear_loading(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mIsLoadingFromGame = false)
+    sci_fields(m).mIsLoadingFromGame = false
 }
 pub(crate) fn sci_clear_in_game(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mIsInGame = false)
+    sci_fields(m).mIsInGame = false
 }
 pub(crate) fn sci_clear_ba0(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mBA0 = false)
+    sci_fields(m).mBA0 = false
 }
 pub(crate) fn sci_clear_campaign(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mIsCampaign = false)
+    sci_fields(m).mIsCampaign = false
 }
 pub(crate) fn sci_clear_scroll(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mScrollBriefingToEnd = false)
+    sci_fields(m).mScrollBriefingToEnd = false
 }
 pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
     with_rec!(form, MainForm, MfF, |r| r.mInfoBlinking = blinking)
@@ -294,22 +318,22 @@ pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
 // ---- the scenario intro manager's open files (its record's `FSFileSpec*`s) (LLE/UI round 4, fork D)
 
 pub(crate) fn sci_map(m: usize) -> usize {
-    with_rec!(m, SciForm, SciF, |r| r.mMap as usize)
+    sci_fields(m).mMap as usize
 }
 pub(crate) fn sci_file(m: usize) -> usize {
-    with_rec!(m, SciForm, SciF, |r| r.mFile as usize)
+    sci_fields(m).mFile as usize
 }
 pub(crate) fn sci_sound(m: usize) -> usize {
-    with_rec!(m, SciForm, SciF, |r| r.mSound as usize)
+    sci_fields(m).mSound as usize
 }
 pub(crate) fn sci_map_null(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mMap = core::ptr::null_mut())
+    sci_fields(m).mMap = core::ptr::null_mut()
 }
 pub(crate) fn sci_file_null(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mFile = core::ptr::null_mut())
+    sci_fields(m).mFile = core::ptr::null_mut()
 }
 pub(crate) fn sci_sound_null(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mSound = core::ptr::null_mut())
+    sci_fields(m).mSound = core::ptr::null_mut()
 }
 
 // ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)
@@ -317,4 +341,71 @@ pub(crate) fn sci_sound_null(m: usize) {
 /// `(uint64_t)ee_units_uu_lead_unit_id(player)`.
 pub(crate) fn lead_unit_id(player: u64) -> u64 {
     ee_sim::units::uu_ffi::ee_units_uu_lead_unit_id(player) as u64
+}
+
+// ---- the scenario intro manager's files, answered on its record (LLE/UI round 12: were EEScreens.cpp's shims)
+
+/// `EEShimOut(out, static_cast<FSFileSpec*>(m->mFile)->GetFile())`.
+#[cfg(not(test))]
+pub(crate) fn sci_file_name(m: usize, o: crate::screens::game_cpp::EeScreensShimOut) {
+    crate::screens::fs_direct::spec_file(sci_file(m), o)
+}
+
+/// `*spec = *static_cast<FSFileSpec*>(file)`.
+#[cfg(not(test))]
+fn spec_assign(spec: usize, file: usize) {
+    // SAFETY: two live specs
+    unsafe { ee_base::fs::spec::ee_fs_spec_assign(spec as *mut _, file as *const _) }
+}
+
+#[cfg(not(test))]
+pub(crate) fn sci_spec_from_map(m: usize, spec: usize) {
+    spec_assign(spec, sci_map(m))
+}
+#[cfg(not(test))]
+pub(crate) fn sci_spec_from_file(m: usize, spec: usize) {
+    spec_assign(spec, sci_file(m))
+}
+#[cfg(not(test))]
+pub(crate) fn sci_spec_from_sound(m: usize, spec: usize) {
+    spec_assign(spec, sci_sound(m))
+}
+
+/// `gDataPath->FindFile(UString(name), (FSFileSpec*&)m->mFile)`.
+#[cfg(not(test))]
+pub(crate) fn sci_find_file(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> i64 {
+    let mut file = sci_file(m);
+    let r = crate::screens::fs_direct::data_find_file(name, crate::screens::game_cpp::EeScreensShimPtrOut(&mut file));
+    sci_fields(m).mFile = file as *mut _;
+    r as i64
+}
+
+// ---- a save header's record (player/tech round 10: gamecpp persist_parts.rs)
+
+/// `header->SetMajorVersion(kSaveGameMajorVersion)`.
+#[cfg(not(test))]
+pub(crate) fn header_set_major(header: usize) {
+    // SAFETY: a live header's record
+    unsafe {
+        (*crate::gamecpp::persist_parts::hdr(header as _)).mMajorVersion =
+            crate::gamecpp::global_objects::kSaveGameMajorVersion
+    };
+}
+
+/// `header->SetMinorVersion(kSaveGameMinorVersion)`.
+#[cfg(not(test))]
+pub(crate) fn header_set_minor(header: usize) {
+    // SAFETY: a live header's record
+    unsafe {
+        (*crate::gamecpp::persist_parts::hdr(header as _)).mMinorVersion =
+            crate::gamecpp::global_objects::kSaveGameMinorVersion
+    };
+}
+
+/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)->mNumPlayers`.
+#[cfg(not(test))]
+pub(crate) fn gv_header_players() -> u32 {
+    let h = crate::screens::es_direct::lobby_header();
+    // SAFETY: the lobby's live header (the caller's: a header is loaded)
+    unsafe { (*crate::gamecpp::persist_parts::hdr(h as _)).mNumPlayers as u32 }
 }

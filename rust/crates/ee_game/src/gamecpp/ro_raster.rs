@@ -21,7 +21,7 @@ use super::render_object::{
     ee_gamecpp_ro_load_texture, ee_gamecpp_ro_rear_clipping, ee_gamecpp_ro_screen_line, ee_gamecpp_ro_screen_point,
 };
 use super::ro_units::{ee_gamecpp_ru_bar_set, ee_gamecpp_ru_label, ee_gamecpp_ru_screen_lines};
-use super::{h, hd, hf, hp, pa, ptr, O, P};
+use super::{h, hd, hf, hp, pa, O, P};
 
 extern "C" fn lighting(kind: EeGfxLighting) {
     ee_gamecpp_ro_lighting(kind as u32);
@@ -109,13 +109,16 @@ extern "C" fn batch_quad(which: u32, quad: *const EeGfxEffectQuad, index: u32) {
     ee_gamecpp_fx_batch_quad(which, quad, index);
 }
 extern "C" fn batch_draw(which: u32, count: u32, texture: EeGfxModel) -> i32 {
-    h(O::RrBatchDraw, texture as P, &[which as i64, count as i64]) as i32
+    super::effect_host::batch_draw(which, count, texture as *mut c_void)
 }
 extern "C" fn screen() -> u32 {
-    h(O::RrScreen, 0, &[]) as u32
+    super::rast::screen_index() as u32
 }
 extern "C" fn rasterizer(base: *mut *mut c_void) -> *mut c_void {
-    hp(O::RrObjects, 0, &[base as usize as i64]) as *mut c_void
+    let (ge, dx7) = super::rast::rasterizer_objects();
+    // SAFETY: the caller's out pointer
+    unsafe { *base = ge.cast() };
+    dx7.cast()
 }
 
 /// The rasterizer as the Rust draws call it, on the current screen (was `gEERustRaster`).
@@ -157,18 +160,21 @@ pub extern "C" fn ee_gamecpp_ro_raster() -> *const EeGfxRaster {
 // ---- the units' opacity (ee_gfx fill.rs EeGfxOpacityHost; was EERenderObject.cpp's EEOpacity*)
 
 extern "C" fn opacity_own(_: *mut c_void, complex: u64, translucent: bool, opacity: *mut f32) -> bool {
-    h(O::RrOpacityOwn, complex as P, &[translucent as i64, opacity as usize as i64]) != 0
+    crate::gamecpp::sim_calls::ck_translucent(complex as usize, opacity as usize as u64, translucent) != 0
 }
 extern "C" fn opacity_land_building(_: *mut c_void, class: u64) -> bool {
-    h(O::UcIsLandBuilding, class as P, &[]) != 0
+    crate::gamecpp::gameops_direct::uc_is_land_building(class as P, &[], &[]) != 0
+}
+/// `unit->GetModel()->mModels[index]`.
+fn unit_model_part(unit: u64, index: c_ulong) -> usize {
+    let object = crate::gamecpp::gameops_direct::un_get_model(unit as P, &[], &[]) as usize;
+    ee_render::gfx::effect_reads::Gobj(object).model(index as usize)
 }
 extern "C" fn opacity_model_center(_: *mut c_void, unit: u64, index: c_ulong) -> Ge3DPoint {
-    let mut c = Ge3DPoint::default();
-    h(O::RrModelCenter, unit as P, &[index as i64, ptr(&mut c)]);
-    c
+    ee_render::gfx::effect_reads::model_center(unit_model_part(unit, index))
 }
 extern "C" fn opacity_model_radius(_: *mut c_void, unit: u64, index: c_ulong, frame: c_ulong) -> f32 {
-    hd(O::RrModelRadius, unit as P, &[index as i64, frame as i64], &[])
+    ee_render::gfx::effect_reads::model_radius(unit_model_part(unit, index), frame as usize)
 }
 extern "C" fn opacity_physical_scale(_: *mut c_void, complex: u64) -> f32 {
     hd(O::RrPhysicalScale, complex as P, &[], &[])

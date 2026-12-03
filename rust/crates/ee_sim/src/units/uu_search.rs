@@ -123,8 +123,20 @@ pub const EE_UNITS_SR_POSITION_X: i32 = 48;
 pub const EE_UNITS_SR_POSITION_Y: i32 = 49;
 /// `gWorld.mMap->mUnitRegions`
 pub const EE_UNITS_SR_UNIT_REGIONS: i32 = 50;
-/// screen `a`'s `Virtual08(complex unit c)`
+/// screen `a` (a [`TargetScreen`]) passes complex unit `c` (was the C++ screen's `Virtual08`)
 pub const EE_UNITS_SR_SCREEN: i32 = 51;
+
+/// `EEFindNewTarget`'s screen (units round 19: was the C++ family EEFOFindNewTargetScreenBase, its virtual
+/// `Virtual04`/`Virtual08`, one ICF body in each class): which candidates the search may pick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TargetScreen {
+    /// `EEFOFindNewTargetNearOldTarget(target, distance squared)`: alive and nearer to the old target
+    /// (`ee_units_cgq_near_old_screen`)
+    NearOld { target: u64, range: f32 },
+    /// `EEFOFindNewTargetInMeleeRange(unit, target)`: alive and nearer to the unit than its target was
+    /// (`ee_units_melee_screen`; `range` the target's hit distance squared, from the constructor)
+    Melee { unit: u64, range: f32 },
+}
 /// `EERetargetAttack(unit, goal a, complex unit c)`
 pub const EE_UNITS_SR_RETARGET: i32 = 52;
 /// `unit->GetPlayer()->GetTechTree()->Get(unit a's GetUnitClass()->GetTechnology())`
@@ -625,7 +637,7 @@ pub fn find_new_target<H: SrHost + ?Sized>(
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::combat::search_ffi::SearchWorld;
     use crate::combat::walks_ffi::TargetWorld;
@@ -675,7 +687,38 @@ mod game {
                     EE_UNITS_SR_TILE_X => (*rec::rts(unit)).mTileX as i64,
                     EE_UNITS_SR_TILE_Y => (*rec::rts(unit)).mTileY as i64,
                     EE_UNITS_SR_TICK_RANDOM => rec::tick_random(),
-                    _ => ee_units_sr_host(op, unit, a, c, f),
+                    // units round 19: the screen is Rust's
+                    EE_UNITS_SR_SCREEN => i64::from(match *(a as usize as *const TargetScreen) {
+                        TargetScreen::NearOld { target, range } => {
+                            crate::combat::cg_query::ee_units_cgq_near_old_screen(c as u64, target, range)
+                        }
+                        TargetScreen::Melee { unit, range } => crate::combat::screen::ee_units_melee_screen(
+                            unit,
+                            c as u64,
+                            (*rec::unit(c as u64)).mHitPoints as i32,
+                            range,
+                        ),
+                    }),
+                    // units round 18: a Rust-owned array of the unit's record
+                    EE_UNITS_SR_IGNORED_COUNT => {
+                        use crate::world::unit_arrays::RawArray;
+                        (*rec::complex(unit)).mIgnoredTargets.len() as i64
+                    }
+                    _ => {
+                        if let Some(v) = crate::units::uu_cases::sr(op, unit, a, f) {
+                            return v;
+                        }
+                        if let Some(v) = crate::units::uu_cases::calls::sr(op, unit, a, c) {
+                            return v;
+                        }
+                        if let Some(v) = crate::units::uu_cases::views::sr(op, unit, a) {
+                            return v;
+                        }
+                        if let Some(v) = crate::units::host_fwd::sr(op, unit, a, c, f) {
+                            return v;
+                        }
+                        crate::units::fo_fwd_view::sr_fwd(op, a).unwrap_or_else(|| ee_units_sr_host(op, unit, a, c, f))
+                    }
                 }
             }
         }
@@ -742,11 +785,11 @@ mod game {
         })
     }
 
-    /// `EEFindNewTarget`
-    #[no_mangle]
+    /// `EEFindNewTarget(screen, goal, unit, (x, y), radius, skip_kind, ignore_argument)` (units round 19: its C++
+    /// callers and their screens are Rust's)
     #[allow(clippy::too_many_arguments)]
-    pub extern "C" fn ee_units_sr_find_new_target(
-        screen: u64,
+    pub(crate) fn find_new_target_screened(
+        screen: &TargetScreen,
         goal: u64,
         unit: u64,
         x: i32,
@@ -756,6 +799,7 @@ mod game {
         ignore_argument: i32,
     ) -> u8 {
         let tile = (x as c_long, y as c_long);
+        let screen = screen as *const TargetScreen as u64;
         u8::from(find_new_target(
             &mut Game,
             screen,

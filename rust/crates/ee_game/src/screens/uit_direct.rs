@@ -177,9 +177,11 @@ pub(crate) enum Rec {
     DialogMessage = 15,
     SelectedGroup = 16,
     Ghost = 17,
-    SciForm = 18,
+    // 18: the scenario intro's manager (Rust-made since LLE/UI round 13: form_managers.rs)
     /// `EEUIShellControl`'s slots, from its `UIControl*`
     ShellSlots = 19,
+    /// `EEUICSelectUnits`' handlers
+    SelectUnits = 20,
 }
 
 extern "C" {
@@ -562,36 +564,22 @@ pub(crate) fn status_box_two_bars(call: *mut core::ffi::c_void) -> bool {
 
 use crate::rts::graphics::EeRtsGraphicsFields;
 use crate::rts::mouse::EeRtsMouseFields;
-use crate::rts::physics::EeRtsPhysicsFields;
 
-/// cbindgen:ignore
-mod rts_sys {
-    use super::{EeRtsGraphicsFields, EeRtsMouseFields, EeRtsPhysicsFields};
-    extern "C" {
-        pub fn ee_rtsgcpp_fields(graphics: usize) -> *mut EeRtsGraphicsFields;
-        pub fn ee_rtsmcpp_fields(mouse: usize) -> *mut EeRtsMouseFields;
-        pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut EeRtsPhysicsFields;
-    }
-}
-use rts_sys::{ee_rtsgcpp_fields, ee_rtsmcpp_fields, ee_rtsphyscpp_fields};
+use crate::rts::physics::fields_of as ee_rtsphyscpp_fields;
 
 /// `gGraphics->mIsPaused`, read afresh (the graphics thread writes it; ResumeGraphics polls it).
 fn graphics_paused() -> bool {
     // SAFETY: the game's graphics object (the UI thread's calls run while it lives); the member is its record's
     unsafe {
-        let g = *core::ptr::addr_of!(crate::gamecpp::globals::gGraphics) as usize;
-        let f = ee_rtsgcpp_fields(g);
+        let f = *core::ptr::addr_of!(crate::gamecpp::globals::gGraphics) as *const EeRtsGraphicsFields;
         core::ptr::read_volatile(core::ptr::addr_of!((*f).mIsPaused) as *const u8) != 0
     }
 }
 
 /// `gMouse`'s record `f` over `e`.
 pub(crate) fn with_mouse<R>(e: impl FnOnce(&mut EeRtsMouseFields) -> R) -> R {
-    // SAFETY: the game's mouse (alive while the UI runs); its record
-    unsafe {
-        let m = *core::ptr::addr_of!(crate::gamecpp::globals::gMouse) as usize;
-        e(&mut *ee_rtsmcpp_fields(m))
-    }
+    // SAFETY: the game's mouse (alive while the UI runs): its record alone
+    unsafe { e(&mut *(*core::ptr::addr_of!(crate::gamecpp::globals::gMouse) as *mut EeRtsMouseFields)) }
 }
 
 pub(crate) fn ug_graphics_paused() -> bool {
@@ -1031,6 +1019,10 @@ pub(crate) fn mf_has_media_old(rec: usize) -> bool {
 }
 pub(crate) fn mf_has_media(rec: usize) -> bool {
     with_call(rec, |c| !c.mMedia.is_null())
+}
+/// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
+pub(crate) fn md_damage(a: i64, b: i64) -> f32 {
+    ee_sim::combat::damage_table::ee_combat_damage_factor(a as i32, b as i32)
 }
 pub(crate) fn md_has_picked(rec: usize) -> bool {
     with_call(rec, |c| !c.mPicked.is_null())

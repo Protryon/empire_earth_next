@@ -150,6 +150,27 @@ pub(crate) fn area_op(
             Op::CtorFontNamed => unsafe { set_font(m(at.text_font), named_font("TextArea")?) },
             // SAFETY: as above
             Op::CtorLinkFontNamed => unsafe { set_font(m(at.text_link_font), named_font("TextAreaLink")?) },
+            // `SetLinkFont(GetFont(Underlined(mFont->GetDescriptor())))`: the font with the underline style added,
+            // the root window's (Component::GetFontMod keeps the size)
+            Op::CtorLinkFontUnderline if crate::compobj::is_real_game() => {
+                // SAFETY: as above; the font's style at its offset
+                let font = unsafe { *m(at.text_font) };
+                // SAFETY: as above
+                let style = unsafe { *((font as usize + crate::records::EE_WON_FONT_STYLE_AT) as *const i32) };
+                // SAFETY: the game's live area; the call re-enters through Component's entry
+                let u = unsafe {
+                    crate::compobj::ee_won_comp_call(
+                        me as *mut c_void,
+                        crate::compobj::host(),
+                        crate::compobj::EeWonCompCall::FontMod,
+                        font,
+                        (style | crate::guienum::EeWonGuiFontStyles::FontStyle_Underline as i32) as isize,
+                        0,
+                    )
+                };
+                // SAFETY: as above
+                unsafe { set_font(m(at.text_link_font), u) };
+            }
             Op::CtorLinkFontIsDefault => {
                 let d = crate::gamewin::wm(crate::wmobj::EeWonWmCall::GetDefaultFont, 0, 0)?;
                 // SAFETY: as above

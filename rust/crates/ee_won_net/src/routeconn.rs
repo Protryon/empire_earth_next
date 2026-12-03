@@ -363,6 +363,7 @@ impl Drop for EeWonRouteConn {
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_routeconn_free(r: *mut EeWonRouteConn) {
     if !r.is_null() {
+        crate::objreg::leave(r as *const std::ffi::c_void);
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(r) });
     }

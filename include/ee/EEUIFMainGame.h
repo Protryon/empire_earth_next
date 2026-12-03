@@ -18,7 +18,6 @@ class EEUIFMGMainGroup;
 class EEUIFMGStatusButton;
 class EEUIFMGInformation;
 class EEUIFMainGame;
-class EESMDialogMessage;
 
 // One call of the form's work in Rust (ee_screens main_form.rs, host EEUIFMainGame::HostOp): the Rust record's
 // form, picked unit, chat line's colour and flags, dialog message, start modes' objects, media, mouse modes' first
@@ -29,7 +28,7 @@ struct EEUIFMGFormCall : public EeScreensFormCallObjects {
     UWideString mName;
     UWideString mChat;
     explicit EEUIFMGFormCall(EEUIFMainGame* inForm) : EeScreensFormCallObjects{inForm} {}
-    // a chat line's (DisplayChatLine), an information message's, a placement's Update, a command button's member
+    // a chat line's (DisplayChatLine), an information message's, a placement's Update
     EEUIFMGFormCall(EEUIFMainGame* inForm, const GEColor& inColor, const UWideString& inName, const UWideString& inChat,
                     unsigned long inFlags)
         : EeScreensFormCallObjects{inForm, NULL, &inColor, inFlags}, mName(inName), mChat(inChat) {}
@@ -37,8 +36,6 @@ struct EEUIFMGFormCall : public EeScreensFormCallObjects {
         : EeScreensFormCallObjects{inForm, NULL, NULL, 0, inMessage} {}
     EEUIFMGFormCall(EEUIFMainGame* inForm, EEUIBuildWall* inWall) : EeScreensFormCallObjects{inForm} { this->mWall = inWall; }
     EEUIFMGFormCall(EEUIFMainGame* inForm, EEUIBuildGate* inGate) : EeScreensFormCallObjects{inForm} { this->mGate = inGate; }
-    EEUIFMGFormCall(EEUIFMainGame* inForm, EEUIFMGStatusButton* inButton, UWideString* inOut)
-        : EeScreensFormCallObjects{inForm} { this->mButton = inButton, this->mOut = inOut; }
     // the record of a call (a temporary's, for the full expression)
     EEUIFMGFormCall* Ptr() { return this; }
 };
@@ -49,7 +46,7 @@ struct EEUIFMGFormCall : public EeScreensFormCallObjects {
 // EeScreensMainFormFields (ee_screens main_form_fields.rs), under their names
 class EEUIFMainGame : public UIForm, public EeScreensMainFormFields, public EeScreensMainFormObjects {
 public:
-    virtual void SetHelpTextPopupLocation() {}   // +0x24 datacmp: slot 9 = 0x4e123d (an empty `ret`)
+    void SetHelpTextPopupLocation() {}   // +0x24 datacmp: slot 9 = 0x4e123d (an empty `ret`)
     // Creates the main game form: its panel groups, mouse actions (scroll, zoom, click, lasso, build, calamity), the
     // mouse and keyboard tests of every interface mode, the unit hack, the hot keys (ee_screens main_form.rs
     // construct; it reads no control: they are made after it)
@@ -59,33 +56,35 @@ public:
         this->mBuildWall = ee_screens_wall_new(false);   // (the placements: the objects record's)
         this->mBuildGate = ee_screens_gate_new(false);
         ee_screens_main_form_new(EEUIFMGFormCall(this).Ptr(), static_cast<EeScreensMainFormFields*>(this));
+        ee_ui_form_set_kind(this->mRust, EeUiFormKind::MainGame);
     }
     // Destroys the main game form, its actions, panel groups, poll and unit hack
-    virtual ~EEUIFMainGame() { ee_screens_mfb_destroy((uintptr_t)this); }
+    // (the kind's destructor body: ~UIForm runs it)
+    void Destroy() { ee_screens_mfb_destroy((uintptr_t)this); }
     // Activates the form: frees the mouse, resumes a game paused only by leaving it, refreshes the saved groups
-    virtual void Activate() { this->Rust(EE_SCREENS_MF_DO_ACTIVATE); }                // +0x04 0x2648d4
+    void Activate() { this->Rust(EE_SCREENS_MF_DO_ACTIVATE); }                // +0x04 0x2648d4
     // Deactivates the form: frees and resets the mouse and leaves any interface mode
-    virtual void Deactivate() { this->Rust(EE_SCREENS_MF_DO_DEACTIVATE); }              // +0x14 0x264d40
+    void Deactivate() { this->Rust(EE_SCREENS_MF_DO_DEACTIVATE); }              // +0x14 0x264d40
     // Runs the keyboard mode of the current interface state (the cinematic's keys), else the form's keys
-    virtual long UpdateKeyboard()
+    long UpdateKeyboard()
     {
         return (long)this->Rust(EE_SCREENS_MF_DO_KEYBOARD, this->mKeyboardModes[this->mUIState]);
     }          // +0x2c 0x271290 (EEUIFMGStatusButton.cpp's range)
     // Runs the mouse: the unit hack, the form's controls, then the current interface mode's mouse (ee_screens
     // mouse_modes.rs update_mouse); returns the last UpdateMouse result (the modes answer 0)
-    virtual long UpdateMouse() { return (long)this->Rust(EE_SCREENS_MF_DO_MOUSE); }             // +0x30 0x2712b8 (likewise)
+    long UpdateMouse() { return (long)this->Rust(EE_SCREENS_MF_DO_MOUSE); }             // +0x30 0x2712b8 (likewise)
     // Closes the form: hides the messages, gives the graphics thread the UI render object back and unloads the
     // background media
-    virtual void Close() { this->Rust(EE_SCREENS_MF_DO_CLOSE); }                   // +0x38 0x264cf1
+    void Close() { this->Rust(EE_SCREENS_MF_DO_CLOSE); }                   // +0x38 0x264cf1
     // Snapshots the form for drawing: selection state, error log, status refresh each poll, the panel group, edge
     // scrolling and the gate or wall preview of the current mode (ee_screens main_form.rs; +0x3c 0x264dc4)
-    virtual long CopyData() { return (long)ee_screens_main_form_copy_data(EEUIFMGFormCall(this).Ptr()); }
+    long CopyData() { return (long)ee_screens_main_form_copy_data(EEUIFMGFormCall(this).Ptr()); }
     // Draws the form's fixed background panels (the unit panels only with a selection)
-    virtual long DrawPolygons() { return (long)this->Rust(EE_SCREENS_MF_DO_DRAW); }            // +0x40 0x26550c
+    long DrawPolygons() { return (long)this->Rust(EE_SCREENS_MF_DO_DRAW); }            // +0x40 0x26550c
     // Stores an error log line for the next snapshot
     // Opens the form: sound latency and volume, centred mouse, empty error log, the cancel-mode event, the
     // backgrounds and the civilization builder button's blinking
-    virtual void Open() { this->Rust(EE_SCREENS_MF_DO_OPEN); }                    // +0x48 0x266038
+    void Open() { this->Rust(EE_SCREENS_MF_DO_OPEN); }                    // +0x48 0x266038
 
     // the saved game's main-form state (EEPWorldHelper's Load 0x14c39b / Save 0x14c525 call them; provisional
     // names)
@@ -157,20 +156,12 @@ public:
     // ResumeInformation 0x266367, SetChatTop 0x26676e, HideMessages 0x2669e8,
     // RefreshSavedGroups 0x26716e, UpdateIconBar 0x2671b0, and the overrides above)
     int64_t Rust(uint32_t inWhich, int64_t inA = 0) { return ee_screens_main_form_member(EEUIFMGFormCall(this).Ptr(), inWhich, inA); }
-    // a command button's member in Rust (EE_SCREENS_SB_DO_*; ee_screens status_button.rs over the form's host)
-    int64_t ButtonCall(EEUIFMGStatusButton* inButton, uint32_t inWhich, UWideString* outString = NULL)
-    {
-        return ee_screens_status_button_member(EEUIFMGFormCall(this, inButton, outString).Ptr(), inWhich);
-    }
     void ShowAllBackgrounds() { this->Rust(EE_SCREENS_MF_DO_SHOW_BACKGROUNDS); }   // 0x26568e (EERenderObject's)
     void HideAllBackgrounds() { this->Rust(EE_SCREENS_MF_DO_HIDE_BACKGROUNDS); }
 
     UWideString mStrings[0x24];             // +0x1a0 (CopyData copies them into control 0x1b's list while mStringsChanged)
-    // (+0x494 mBuildWall, +0x4b4 mBuildGate (EEUIBuildWall, EEUIBuildGate), +0x4d4 mUnitInfoBackground .. +0x518
-    // mCalamity but the panel groups: the Rust record EeScreensMainFormObjects, the C++ objects untyped)
-    // +0x4ec the panel groups (0: the main group, 1: statistics, 2: chat, 3: diplomacy, 4: options, 5: civilization
-    // builder; CreateGroup 0x26522b): the main group's object; the other five are Rust's kinds (panel_groups.rs)
-    EEUIFMGMainGroup* mMainGroup;
+    // (+0x494 mBuildWall, +0x4b4 mBuildGate, +0x4d4 mUnitInfoBackground .. +0x518 mCalamity, +0x4ec the main panel
+    // group: the Rust record EeScreensMainFormObjects; the other five panel groups are Rust's kinds, panel_groups.rs)
 };
 
 #endif

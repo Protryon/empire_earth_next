@@ -38,8 +38,6 @@ public:
         }
         return 0.0f;
     }
-    // inline: the earthquake's Update loads it as an FP value before its fimul (provisional name)
-    float GetEarthquakeDamageFactor() const { return this->mEarthquakeDamageFactor; }
     // inline: the tech tree's cost factors load first, before the other operands (provisional names)
     float GetCostSetFactor() const { return this->mCostSetFactor; }
 
@@ -48,7 +46,5 @@ public:
 };
 
 inline EEGameVariant* EEGetGameVariantAt(unsigned long inIndex) { return gGameVariants[inIndex]; }   // inline (lobby 0x5dde02) (provisional name)
-// 0x1304b4: gGameVariants.size() (the lobby's variant box; provisional name)
-unsigned long EEGetNumberOfGameVariants();
 
 #endif

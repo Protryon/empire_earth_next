@@ -55,6 +55,7 @@ pub mod player;
 pub mod player_game;
 /// cbindgen:ignore
 pub mod player_ops;
+pub mod player_world;
 pub mod resource_center;
 #[cfg(test)]
 mod resource_center_tests;

@@ -13,7 +13,9 @@
 //! game code's refusal), a short reply, a details read and the status texts run only in won_lobby33_test's golden
 //! cases.
 
-use std::ffi::c_void;
+use std::ffi::{c_long, c_ulong, c_void};
+
+use ee_won_net::buffer::{EeWonReadBuffer, EeWonWriteBuffer};
 
 /// The host: `(obj, op, a, b, c) -> result`.
 pub type EeWonModelBufHostFn =
@@ -547,66 +549,323 @@ pub unsafe extern "C" fn ee_won_modelbuf_call(
     call(which, a, b, c, &o)
 }
 
-/// The game's host (LobbyModelHost.cpp binds it at start-up, R6 WON lobby and network round 42; the drivers never
-/// do), for the game layers' summaries ([`summary_bytes`]).
-static GAME_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Binds the game's host.
-#[no_mangle]
-pub extern "C" fn ee_won_modelbuf_bind(host: EeWonModelBufHostFn) {
-    GAME_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Release);
+/// A `WriteBuffer` the game's Rust makes (`new WriteBuffer(0, true)`): the C++ class's layout, its vtable pointer
+/// NULL (WONBuffer.h asserts the size: the writer after the vtable). Only the class's inline non-virtual members
+/// (the appends) ever run on it, here or in the game code's hooks; the Rust frees it.
+#[repr(C)]
+struct GameWriteBuffer {
+    vtable: usize,
+    writer: *mut EeWonWriteBuffer,
 }
 
-/// The game `game`'s `WriteSummary` into a new `WriteBuffer(0, true)`: its bytes (None before the game's host is
-/// bound: the caller's host makes the buffer).
-pub(crate) fn summary_bytes(game: *mut c_void) -> Option<Vec<u8>> {
-    let h = GAME_HOST.load(std::sync::atomic::Ordering::Acquire);
-    if h == 0 || !ee_won_net::cppnet::bound() {
-        return None;
+/// `new WriteBuffer(0, true)` as a [`GameWriteBuffer`] (the lobby game's messages too: eegame.rs).
+pub(crate) fn game_writer_new() -> isize {
+    let w = GameWriteBuffer { vtable: 0, writer: ee_won_net::buffer::ee_won_writer_new(0, true) };
+    Box::into_raw(Box::new(w)) as isize
+}
+
+/// `delete wb` of a [`game_writer_new`] buffer.
+pub(crate) fn game_writer_free(wb: isize) {
+    // SAFETY: a buffer game_writer_new made, freed once, with its writer
+    unsafe {
+        let wb = Box::from_raw(wb as *mut GameWriteBuffer);
+        ee_won_net::buffer::ee_won_writer_free(wb.writer);
     }
-    // SAFETY: a host bound by `ee_won_modelbuf_bind` (a function of that type)
-    let host: EeWonModelBufHostFn = Some(unsafe {
-        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize) -> isize>(h)
-    });
-    // SAFETY: the bound host answers the game's ops
-    let o = |op: Op, a: isize| unsafe { host.map_or(0, |f| f(game, op, a, 0, 0)) };
-    let buffer = o(Op::WriteNew, 0);
-    // SAFETY: as above
-    unsafe { ee_won_modelbuf_game_call(game, host, EeWonModelBufCall::WriteSummary, buffer, 0, 0) };
-    let held = o(Op::ToByteBuffer, buffer) as *mut c_void;
-    o(Op::WriteFree, buffer);
-    let bytes = ee_won_net::cppnet::buffer_bytes(held).map_or(Vec::new(), |b| b.to_vec());
-    ee_won_net::cppnet::ref_release(held);
-    Some(bytes)
 }
 
-/// As `ee_won_modelbuf_call`, the game's (LobbyModelHost.cpp): the config's ops answered from the lobby's record
-/// (lobbyconf.rs; the drivers' scripted hosts still see them through `ee_won_modelbuf_call`).
-///
-/// # Safety
-/// As `ee_won_modelbuf_call`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_modelbuf_game_call(
-    obj: *mut c_void,
-    host: EeWonModelBufHostFn,
-    which: EeWonModelBufCall,
-    a: isize,
-    b: isize,
-    c: isize,
-) -> isize {
+/// `new ByteBuffer(wb->ToByteBuffer(true))` with one reference: the bytes copied into the C++ buffer, the writer
+/// emptied.
+pub(crate) fn game_writer_take(wb: isize) -> *mut c_void {
+    // SAFETY: a live writer; the bytes freed after the copy
+    unsafe {
+        let bytes = ee_won_net::buffer::ee_won_writer_to_bytes(writer(wb), true);
+        let held = ee_won_net::cppnet::new_bytes((*bytes).bytes());
+        drop(Box::from_raw(bytes));
+        held
+    }
+}
+
+/// A `WriteBuffer*`'s writer (`wb->mBuffer`, after the vtable pointer).
+fn writer(wb: isize) -> *mut EeWonWriteBuffer {
+    // SAFETY: a live WriteBuffer (the C++ class or a GameWriteBuffer)
+    unsafe { (*(wb as *const GameWriteBuffer)).writer }
+}
+
+/// A `ReadBuffer*`'s state (the class is its `EeWonReadBuffer` by value: WONBuffer.h asserts it).
+fn reader<'a>(rb: isize) -> &'a mut EeWonReadBuffer {
+    // SAFETY: a live ReadBuffer
+    unsafe { &mut *(rb as *mut EeWonReadBuffer) }
+}
+
+/// `rb->Read*()`: `n` bytes little-endian, or None past the end (`ReadBufferException`).
+fn read_le(rb: isize, n: u64) -> Option<i64> {
+    let r = reader(rb);
+    let at = r.take(n)?;
+    let mut v = [0u8; 8];
+    // SAFETY: `take` checked the `n` bytes at `at`
+    unsafe { std::ptr::copy_nonoverlapping(r.data.wrapping_add(at), v.as_mut_ptr(), n as usize) };
+    Some(i64::from_le_bytes(v))
+}
+
+/// A held text (`HeldText(GUIString&)`): the GUIString's data with a reference more.
+fn held_text(gstring: *mut c_void) -> isize {
+    // SAFETY: a live GUIString: one pointer to its data
+    crate::lobbytext::held(unsafe { *(gstring as *const *mut ee_won_gui::guistrobj::EeWonGstr) })
+}
+
+/// EELobbyGame's text of a refused join (`EELobbyStatusString`, EELobbyGameHost.cpp's until WON lobby/net 43): its
+/// three lobby strings, the empty text for any other answer; held.
+fn ee_status_text(status: isize) -> isize {
+    let name: &std::ffi::CStr = match status {
+        1 => c"gEELobbyGameStatus_NotInSavedGame",
+        2 => c"gEELobbyGameStatus_InvalidVersion",
+        3 => c"gEELobbyGameStatus_CorruptBinaries",
+        _ => return crate::lobbytext::held(ee_won_gui::guistrobj::ee_won_gstr_empty()),
+    };
+    // SAFETY: a name of the table
+    held_text(unsafe { crate::eeresource::ee_won_eeresource_named(name.as_ptr()) })
+}
+
+/// A hook's read (the Rust game's, None for the base's `plain`): THREW when it threw, else `f` of its answer.
+fn hook_read(r: Option<isize>, plain: isize, f: fn(isize) -> isize) -> isize {
+    match r {
+        None => plain,
+        Some(THREW) => THREW,
+        Some(v) => f(v),
+    }
+}
+
+/// The UTF-16 little-endian bytes of a text's units (`WideAppendUtf16LE`: a unit past U+FFFF as a surrogate pair).
+fn utf16le(units: &[u32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(units.len() * 2);
+    for &u in units {
+        if u > 0xffff {
+            let v = u - 0x10000;
+            out.extend_from_slice(&((0xd800 + (v >> 10)) as u16).to_le_bytes());
+            out.extend_from_slice(&((0xdc00 + (v & 0x3ff)) as u16).to_le_bytes());
+        } else {
+            out.extend_from_slice(&(u as u16).to_le_bytes());
+        }
+    }
+    out
+}
+
+fn append_to(wb: isize, bytes: &[u8]) {
+    // SAFETY: a live writer; the bytes live for the call
+    unsafe { ee_won_net::buffer::ee_won_writer_append(writer(wb), bytes.as_ptr(), bytes.len() as c_ulong) };
+}
+
+/// The game's answer to an op on `obj` (a `LobbyGame*`, or a `LobbyPlayer*` for the player's calls): each the
+/// statement of LobbyModelHost.cpp's `BufHost` until WON lobby/net 43, on the Rust objects behind the C++ shells
+/// (the readers and writers, the model, the Rust game's hooks; a plain game's and the player's virtual hooks are
+/// the base's: no C++ class overrides them). A player is made by the model host's factory (C++).
+#[allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows, 64 elsewhere
+fn game_op(obj: isize, op: Op, a: isize, b: isize, c: isize) -> isize {
+    use crate::eegame::EeWonEeGameCall as G;
     use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
-    let o = |op: Op, a: isize, b: isize, c: isize| match op {
+    use crate::modelobj::{self as mo, EeWonModelCall as MC, EeWonModelCursor, EeWonModelField as MF};
+    if let Some(r) = crate::lobbytext::buf_op(op, a, b) {
+        return r;
+    }
+    let ok = |v: bool| v as isize;
+    let long = |v: isize| v as c_long as isize;
+    match op {
+        Op::BufPos => reader(a).pos as i32 as isize,
+        Op::BufData => reader(a).data as isize,
+        Op::BufLength => reader(a).length as c_ulong as isize,
+        Op::BufSetPos => {
+            reader(a).pos = b as i32 as c_long;
+            0
+        }
+        Op::ReadShort => read_le(a, 2).map_or(THREW, |v| v as i16 as isize),
+        Op::ReadBool => read_le(a, 1).map_or(THREW, |v| ok(v as u8 != 0)),
+        Op::ReadByte => read_le(a, 1).map_or(THREW, |v| v as u8 as isize),
+        Op::WriteNew => game_writer_new(),
+        Op::WriteFree => {
+            game_writer_free(a);
+            0
+        }
+        Op::AppendBytes => {
+            // SAFETY: `c` bytes at `b`
+            append_to(a, unsafe { std::slice::from_raw_parts(b as *const u8, c as usize) });
+            0
+        }
+        Op::AppendByte => {
+            append_to(a, &[b as u8]);
+            0
+        }
+        Op::AppendShort => {
+            append_to(a, &(b as i16).to_le_bytes());
+            0
+        }
+        Op::SetShort => {
+            let v = (c as i16).to_le_bytes();
+            // SAFETY: a live writer
+            unsafe { ee_won_net::buffer::ee_won_writer_set(writer(a), b as c_ulong, v.as_ptr(), 2) };
+            0
+        }
+        // `new ByteBuffer(wb->ToByteBuffer(true))` held: the bytes copied into the C++ buffer, the writer emptied
+        Op::ToByteBuffer => game_writer_take(a) as isize,
+        Op::Release => {
+            ee_won_net::cppnet::ref_release(a as *mut c_void);
+            0
+        }
         Op::ConfigGet => crate::lobbyconf::ee_won_lobbyconf_current() as isize,
         // `GetLobbyProductId()`
         Op::ProductId => {
             crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LanProductId) as u16 as isize
         }
         Op::ConfigAllowDuplicates => num_of(a, N::AllowDuplicateNames),
-        // the texts are lobbytext.rs's in the game (R6 WON GUI round 40), as in `ee_won_modelbuf_call`
-        // SAFETY: the contract
-        _ => crate::lobbytext::buf_op(op, a, b).unwrap_or_else(|| host.map_or(0, |f| unsafe { f(obj, op, a, b, c) })),
-    };
-    call(which, a, b, c, &o)
+        Op::GameType => long(mo::get(obj, MF::GameType)),
+        Op::GameAddressSixByte => {
+            // SAFETY: the game's address and its six bytes, into the caller's six
+            unsafe {
+                let six = ee_won_net::ipobj::ee_won_ipaddr_six(mo::get(obj, MF::GameAddress) as *const _);
+                std::ptr::copy_nonoverlapping(six as *const u8, a as *mut u8, 6);
+            }
+            0
+        }
+        Op::InProgress => ok(mo::get(obj, MF::GameInProgress) != 0),
+        Op::HasPassword => ok(crate::lobbytext::len(mo::get(obj, MF::GamePassword)) != 0),
+        Op::InviteOnly => ok(mo::get(obj, MF::GameInviteOnly) != 0),
+        Op::AskToJoin => ok(mo::get(obj, MF::GameAskToJoin) != 0),
+        Op::Skill => long(mo::get(obj, MF::GameSkill)),
+        Op::NumPlayers => long(mo::get(obj, MF::GameNumPlayers)),
+        Op::MaxPlayers => long(mo::get(obj, MF::GameOpenSlots)),
+        Op::NameUtf16 => {
+            let bytes = utf16le(&crate::lobbytext::units(mo::get(obj, MF::GameName)));
+            // SAFETY: the sink is the caller's Vec
+            unsafe { bytes_to_vec(a as *mut c_void, bytes.as_ptr(), bytes.len()) };
+            0
+        }
+        Op::WriteSummaryHook => {
+            mo::ee_hook(obj, G::WriteSummaryHook, a, 0);
+            0
+        }
+        Op::StoreSummary => mo::call(obj, MC::GameStoreSummary, a, b, 0),
+        Op::ReadSummaryHook => hook_read(mo::ee_hook(obj, G::ReadSummaryHook, a, 0), 1, |v| (v != 0) as isize),
+        Op::ReadDetailsHook => hook_read(mo::ee_hook(obj, G::ReadDetailsHook, a, 0), 1, |v| (v != 0) as isize),
+        Op::SetHaveDetails => {
+            mo::set(obj, MF::GameHaveDetails, 1);
+            0
+        }
+        Op::Ping => mo::get(obj, MF::GamePing) as u16 as isize,
+        Op::JoinRequestHook => {
+            mo::ee_hook(obj, G::GetJoinGameRequestHook, a, 0);
+            0
+        }
+        Op::IsFull => ok(mo::call(obj, MC::GameIsFull, 0, 0, 0) != 0),
+        // `Held(g->GetClients().get())`
+        Op::ClientsGet => {
+            let l = mo::get(obj, MF::GameClients);
+            mo::hold(l);
+            l
+        }
+        Op::ListCount => mo::call(a, MC::ListCount, 0, 0, 0),
+        Op::ListAt => mo::call(a, MC::ListAt, b, 0, 0),
+        Op::ClientSameName => ok(crate::lobbytext::equal(mo::get(a, MF::ClientName), mo::get(b, MF::ClientName))),
+        Op::PlayerCreate => mo::new_player(obj),
+        Op::ClientSetPlayer => {
+            mo::set(a, MF::ClientPlayer, b);
+            0
+        }
+        Op::PlayerSetPing => {
+            mo::set(a, MF::PlayerPing, b as u16 as isize);
+            0
+        }
+        Op::JoinRequestHookRead => {
+            hook_read(mo::ee_hook(obj, G::HandleJoinGameRequestHook, a, b), 0, |v| v as i16 as isize)
+        }
+        Op::SetNumPlayers => {
+            mo::set(obj, MF::GameNumPlayers, long(a));
+            0
+        }
+        // a LobbyClientSetIterator: the list and its cursor
+        Op::IterNew => Box::into_raw(Box::new((a, EeWonModelCursor::default()))) as isize,
+        Op::IterHasMore | Op::IterNext => {
+            // SAFETY: an iterator IterNew made
+            let it = unsafe { &mut *(a as *mut (isize, EeWonModelCursor)) };
+            if it.0 == 0 {
+                return 0;
+            }
+            let cursor = &mut it.1 as *mut EeWonModelCursor as isize;
+            if op == Op::IterHasMore {
+                ok(mo::call(it.0, MC::ListSetHasMore, cursor, 0, 0) != 0)
+            } else {
+                mo::call(it.0, MC::ListSetNext, cursor, b, 0)
+            }
+        }
+        Op::IterFree => {
+            // SAFETY: an iterator IterNew made, freed once
+            drop(unsafe { Box::from_raw(a as *mut (isize, EeWonModelCursor)) });
+            0
+        }
+        Op::ClientId => mo::get(a, MF::ClientId) as u16 as isize,
+        Op::PlayerWrite => game_call(a, EeWonModelBufCall::PlayerWriteTo, b, 0, 0),
+        Op::JoinReplyHook => {
+            mo::ee_hook(obj, G::GetJoinGameReplyHook, a, b);
+            0
+        }
+        Op::HandleJoinRequest => game_call(obj, EeWonModelBufCall::HandleJoinRequest, a, b, c) as i16 as isize,
+        Op::FindClient => mo::call(obj, MC::GameFindClient, a as u16 as isize, 0, 0),
+        Op::PlayerReadFrom => ok(game_call(a, EeWonModelBufCall::PlayerReadFrom, b, 0, 0) != 0),
+        Op::JoinReplyHookRead => hook_read(mo::ee_hook(obj, G::HandleJoinGameReplyHook, a, 0), 0, |_| 0),
+        Op::StatusHook => ee_status_text(mo::ee_hook(obj, G::GetStatusStringHook, a as i16 as isize, 0).unwrap_or(0)),
+        // the base player's ReadData (true) and WriteData (nothing): the EE player's slot is read before them
+        Op::PlayerReadData => 1,
+        Op::PlayerWriteData => 0,
+        Op::SelfSetPing => {
+            mo::set(obj, MF::PlayerPing, a as u16 as isize);
+            0
+        }
+        Op::SelfSetReady => {
+            mo::set(obj, MF::PlayerReady, ok(a != 0));
+            0
+        }
+        Op::PlayerPing => mo::get(obj, MF::PlayerPing) as u16 as isize,
+        Op::PlayerReady => ok(mo::get(obj, MF::PlayerReady) != 0),
+        Op::SelfModel => mo::shell_model(obj),
+        // the texts: lobbytext.rs above
+        _ => 0,
+    }
+}
+
+/// One of the model's buffer methods on `obj` in the game (`game_op` answering the ops).
+pub(crate) fn game_call(obj: isize, which: EeWonModelBufCall, a: isize, b: isize, c: isize) -> isize {
+    call(which, a, b, c, &|op, a, b, c| game_op(obj, op, a, b, c))
+}
+
+/// The game `game`'s `WriteSummary` into a new buffer: its bytes (None in a driver without the C++ classes).
+pub(crate) fn summary_bytes(game: *mut c_void) -> Option<Vec<u8>> {
+    if !ee_won_net::cppnet::bound() {
+        return None;
+    }
+    let w = GameWriteBuffer { vtable: 0, writer: ee_won_net::buffer::ee_won_writer_new(0, true) };
+    game_call(game as isize, EeWonModelBufCall::WriteSummary, &w as *const GameWriteBuffer as isize, 0, 0);
+    // SAFETY: the live writer, freed after its bytes are copied
+    unsafe {
+        let n = ee_won_net::buffer::ee_won_writer_length(w.writer) as usize;
+        let d = ee_won_net::buffer::ee_won_writer_data(w.writer);
+        let v = if n == 0 || d.is_null() { Vec::new() } else { std::slice::from_raw_parts(d, n).to_vec() };
+        ee_won_net::buffer::ee_won_writer_free(w.writer);
+        Some(v)
+    }
+}
+
+/// The game's shells' buffer methods (WONLobbyModelObj.h: LobbyGame's WriteSummary .. GetStatusString, LobbyPlayer's
+/// ReadFromBuffer and WriteToBuffer): `game_call` on the shell.
+///
+/// # Safety
+/// `obj` is a live game (a player for the player's calls); the arguments as `EeWonModelBufCall` documents.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_modelbuf_game_call(
+    obj: *mut c_void,
+    which: EeWonModelBufCall,
+    a: isize,
+    b: isize,
+    c: isize,
+) -> isize {
+    game_call(obj as isize, which, a, b, c)
 }
 
 #[cfg(test)]

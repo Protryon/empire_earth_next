@@ -1,5 +1,5 @@
-//! The town's game host (`ee_cp_town_host`, `ee_cp_area_host`: EETown.cpp, EEHerd.cpp) and the entry points
-//! `EETown`'s members forward to. Absent from a test binary.
+//! The town's game host (Rust's whole: town_world.rs; the area's draws herd_world.rs `area_draw`) and the entry
+//! points `EETown`'s members forward to. Absent from a test binary.
 
 #![cfg(not(test))]
 
@@ -7,13 +7,6 @@ use std::ffi::c_void;
 
 use super::herd::{EeHerdIo, EeHerdPoint};
 use super::town::{EeTownFields, Town, TownHost, TownIo};
-
-extern "C" {
-    /// The town's world (EETown.cpp): `town` the `EETown*`.
-    pub(crate) fn ee_cp_town_host(town: *mut c_void, op: i32, a: u64, b: u64, io: *mut TownIo) -> i64;
-    /// An area's operations the random point asks (EEHerd.cpp): `area` the `EEAIArea*`.
-    fn ee_cp_area_host(area: *mut c_void, op: i32, io: *mut EeHerdIo) -> i64;
-}
 
 struct Game {
     town: *mut c_void,
@@ -26,12 +19,9 @@ impl TownHost for Game {
         if let Some(r) = unsafe { area_op(self.area as u64, op, a, io) } {
             return r;
         }
+        let _ = b;
         // SAFETY: as above
-        if let Some(r) = unsafe { super::town_world::town_op(self.town as u64, op, a, io) } {
-            return r;
-        }
-        // SAFETY: the town is live for the call
-        unsafe { ee_cp_town_host(self.town, op, a, b, io) }
+        unsafe { super::town_world::town_op(self.town as u64, op, a, io) }.unwrap_or(0)
     }
     fn area(&mut self, op: i32, v: &[i64]) -> (i64, EeHerdIo) {
         let mut io = EeHerdIo::default();
@@ -40,14 +30,13 @@ impl TownHost for Game {
         if let Some(r) = unsafe { super::herd_world::area_op(self.area as u64, op, &mut io) } {
             return (r, io);
         }
-        // SAFETY: as above
-        let r = unsafe { ee_cp_area_host(self.area, op, &mut io) };
+        let r = super::herd_world::area_draw(op, &io);
         (r, io)
     }
 }
 
 /// The town's operations on its area and the continent manager, over their Rust records (AI Thread cluster round
-/// 6; once `ee_cp_town_host`'s): the tiles, the hull, the continents. `None` for the C++ host's.
+/// 6; once EETown.cpp's): the tiles, the hull, the continents. `None` for the town's other operations (town_world.rs).
 ///
 /// # Safety
 /// `area` the town's live `EEAIArea*`; `a` 0 or another live town (an `EETown*` is its `EEAIArea*`).
@@ -268,12 +257,96 @@ pub unsafe fn ee_cp_town_refresh_patrol_group(town: *mut c_void, area: *mut c_vo
 ///
 /// # Safety
 /// As `with`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_town_random_point(
+pub(crate) unsafe fn ee_cp_town_random_point(
     town: *mut c_void,
     area: *mut c_void,
     f: *mut EeTownFields,
 ) -> EeHerdPoint {
     // SAFETY: the caller's contract
     unsafe { with(town, area, f, |t| t.random_point()) }
+}
+
+/// The area kinds' own slots (`kAIAreaTown`, `kAIAreaRectangleArea`, `kAIAreaHerd`: ee/EEAIKindIDs.h).
+const AREA_KIND_TOWN: std::os::raw::c_long = 5;
+const AREA_KIND_RECTANGLE: std::os::raw::c_long = 8;
+const AREA_KIND_HERD: std::os::raw::c_long = 9;
+
+/// `EEAIArea::GetRandomPoint` (slot +0x20, by the area's kind: the town's, the herd's, the rectangle area's, else the
+/// area's own). Was EEAIRectangleArea.cpp's.
+///
+/// # Safety
+/// `area` a live `EEAIArea*` (a town's or a herd's is its object: the area is their first base).
+#[no_mangle]
+pub unsafe extern "C" fn ee_cp_area_random_point(area: *mut c_void) -> EeHerdPoint {
+    let l = crate::world::layout::layout();
+    // SAFETY: the caller's live area
+    let kind = unsafe { (*(area as *const crate::astar::area::EeAStarAreaRecord)).area_type };
+    let at = |offset: u64| (area as usize + offset as usize) as *mut u8;
+    // SAFETY: a live area of the kind it names, its records at the registered offsets
+    let p = unsafe {
+        match kind {
+            AREA_KIND_TOWN => return ee_cp_town_random_point(area, area, at(l.town_fields).cast()),
+            AREA_KIND_HERD => return super::herd_game::ee_cp_herd_random_point(area, at(l.herd_fields).cast()),
+            AREA_KIND_RECTANGLE => crate::astar::cm_world::ee_astar_rect_random_point(area as u64),
+            _ => crate::astar::cm_world::ee_astar_area_random_point(area as u64),
+        }
+    };
+    EeHerdPoint { mX: p.x as _, mY: p.y as _ }
+}
+
+/// `EEAIArea::Create` (slot +0x08): the area made of the `n` tiles (a herd's: its own). Was EEAIRectangleArea.cpp's.
+///
+/// # Safety
+/// `area` as [`ee_cp_area_random_point`]; `tiles` `n` points (`U2DPoint<long>`s).
+#[no_mangle]
+pub unsafe extern "C" fn ee_cp_area_create(area: *mut c_void, tiles: *const EeHerdPoint, n: usize) {
+    // SAFETY: the caller's live area
+    let kind = unsafe { (*(area as *const crate::astar::area::EeAStarAreaRecord)).area_type };
+    // SAFETY: as above; a herd's record at the registered offset; a herd point is a hull point (two longs)
+    unsafe {
+        if kind == AREA_KIND_HERD {
+            let f = (area as usize + crate::world::layout::layout().herd_fields as usize) as *mut _;
+            super::herd_game::ee_cp_herd_create(area, f, tiles, n);
+        } else {
+            crate::astar::cm_host::ee_astar_area_create_of(area as u64, tiles.cast(), n);
+        }
+    }
+}
+
+/// `new EETown(player, id)` (player/tech round 12: a Rust object, town.rs `EeCpTownObj`): the area as `EEAIArea()`
+/// made it, the record value-initialized with its owner, then the constructor's body. Its handle (the `EEAIArea*`).
+pub fn new_town(player: u64, id: std::os::raw::c_long) -> u64 {
+    let town = EeTownFields { mPlayer: player as usize as *mut _, ..EeTownFields::default() };
+    let o = Box::into_raw(Box::new(super::town::EeCpTownObj { area: crate::astar::objects::area_base(), town }));
+    // SAFETY: the new town, its area and record
+    unsafe {
+        let f = std::ptr::addr_of_mut!((*o).town);
+        super::town_world::ee_cp_town_construct(o.cast(), o.cast(), f, id);
+    }
+    o as u64
+}
+
+/// `delete` of a town (0: nothing): `Reset`, then the area's hull and tile set.
+///
+/// # Safety
+/// `h` 0 or a live town from [`new_town`], not used after.
+pub unsafe fn delete_town(h: u64) {
+    if h == 0 {
+        return;
+    }
+    let o = h as usize as *mut super::town::EeCpTownObj;
+    // SAFETY: the caller's contract; the object is the Box new_town made
+    unsafe {
+        ee_cp_town_reset(o.cast(), o.cast(), std::ptr::addr_of_mut!((*o).town));
+        let mut b = Box::from_raw(o);
+        crate::astar::objects::free_area(&mut b.area);
+    }
+}
+
+/// Town `h`'s record (the C++ reads `mPatrolGroup` in place).
+#[no_mangle]
+pub extern "C" fn ee_cp_town_record(h: u64) -> *mut EeTownFields {
+    let o = h as usize as *mut super::town::EeCpTownObj;
+    // SAFETY: only the address is taken
+    unsafe { std::ptr::addr_of_mut!((*o).town) }
 }

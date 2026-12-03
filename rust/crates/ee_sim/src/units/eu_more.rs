@@ -379,6 +379,9 @@ pub(crate) mod game {
             // SAFETY: the body runs inside the C++ member that handed over its unit (the plain record reads and
             // stores first: cu_view.rs)
             unsafe {
+                if let Some(v) = crate::units::cu_fwd_view::eu_fwd(op, unit, a, b, c) {
+                    return v;
+                }
                 if let Some(v) = crate::units::cu_view::eum_view(op, unit, a, b) {
                     return v;
                 }
@@ -394,6 +397,14 @@ pub(crate) mod game {
     /// `unit` is a live `EEUnit` (or the unit being made), on the simulation thread.
     #[no_mangle]
     pub unsafe extern "C" fn ee_units_eu_more(what: i32, unit: *mut c_void, a: *mut c_void, b: i64, c: i64) {
+        if what == EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX {
+            // the containers' parts are not yet initialized (units round 18: Rust-owned arrays)
+            // SAFETY: the complex unit being made; its record at the complex head's offset
+            crate::world::unit_arrays::init(unsafe {
+                &mut *((unit as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
+                    as *mut crate::world::unit_fields::EeUnitsComplexUnitFields)
+            });
+        }
         run(&mut Game, what, unit as usize as u64, a as usize as u64, b, c)
     }
 }

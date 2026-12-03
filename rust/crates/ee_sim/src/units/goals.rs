@@ -784,6 +784,27 @@ pub extern "C" fn ee_units_unit_refresh_active_goal(unit: u64) {
     refresh_active_goal(unit);
 }
 
+/// `QueueGoal(goal, index)` (EEComplexUnit::QueueGoal 0x3d416; player/tech round 10, was EEComputerPlayer.cpp's):
+/// the goal appended to queue `index`, its owner the queue's unit, the goals refreshed, then the active goal.
+#[cfg(not(test))]
+#[no_mangle]
+pub extern "C" fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
+    let q = unit_queues(unit)[index as usize];
+    // SAFETY: the unit's live queue and the new goal
+    unsafe {
+        ee_units_gq_edit(q, 0, 0, 0, goal);
+        crate::units::goal_obj::ee_units_goal_call(
+            crate::units::rust_goal::EE_UNITS_GOAL_SET_OWNER,
+            goal as usize as *const crate::units::goal_obj::EeUnitsGoalBase,
+            ee_units_gq_unit(q),
+            0,
+            std::ptr::null_mut(),
+        );
+    }
+    refresh_goals(unit);
+    refresh_active_goal(unit);
+}
+
 /// `SetGoal(inGoal, inKeepCurrent, inIndex)`.
 #[no_mangle]
 pub extern "C" fn ee_units_unit_set_goal(unit: u64, goal: u64, keep: bool, index: i32) {

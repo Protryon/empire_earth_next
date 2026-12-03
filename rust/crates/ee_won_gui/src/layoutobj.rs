@@ -615,6 +615,142 @@ pub unsafe extern "C" fn ee_won_layout_free(lay: *mut EeWonLayout) {
     }
 }
 
+/// The game's layout instruction (R6 WON GUI round 48: the C++ `ChildLayoutInstructionBase` and `CenterLayout`,
+/// whose only virtuals were the destructor and two no subclass overrode): a Rust RefCount laid out as the class
+/// (RefCount's head with no vtable, its kind in the padding, then `mLay`, the instruction), made here, freed by
+/// `RefCount::Release` through guistrobj.rs's free.
+#[repr(C)]
+struct RcLayout {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    lay: *mut EeWonLayout,
+}
+
+/// The kind of a Rust-made layout instruction (guistrobj.rs's free).
+pub const EE_WON_RC_LAYOUT: u32 = ee_won_net::rckind::EeWonRcKind::Layout.raw();
+/// Where the C++ `ChildLayoutInstructionBase` keeps its instruction (`mLay`).
+pub const EE_WON_LAYOUT_RC_LAY_AT: usize = 16;
+const _: () = assert!(std::mem::offset_of!(RcLayout, lay) == EE_WON_LAYOUT_RC_LAY_AT);
+
+fn rc_layout(init: &EeWonLayoutInit) -> *mut c_void {
+    let rc = Box::into_raw(Box::new(RcLayout {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_LAYOUT,
+        lay: std::ptr::null_mut(),
+    }));
+    // SAFETY: the new object
+    unsafe { (*rc).lay = Box::into_raw(Box::new(EeWonLayout::new(rc as *mut c_void, None, init))) };
+    rc as *mut c_void
+}
+
+/// `new ChildLayoutInstructionBase(init)`: a layout instruction of a record (no reference yet).
+///
+/// # Safety
+/// `init` is live.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_layout_rc(init: *const EeWonLayoutInit) -> *mut c_void {
+    // SAFETY: the contract
+    rc_layout(unsafe { &*init })
+}
+
+/// `new ChildLayoutInstructionBase(kind, r0, r1, i0, i1, i2, horz, vert)` (a `CenterLayout` is the kind Center): a
+/// layout instruction of a class (no reference yet).
+#[no_mangle]
+pub extern "C" fn ee_won_layout_rc_basic(
+    kind: EeWonLayoutKind,
+    r0: *mut c_void,
+    r1: *mut c_void,
+    i0: i32,
+    i1: i32,
+    i2: i32,
+    horz: bool,
+    vert: bool,
+) -> *mut c_void {
+    rc_layout(&basic_init(kind, r0 as isize, r1 as isize, i0, i1, i2, horz, vert))
+}
+
+/// The game's instruction of a Rust-made layout `p` (its `mLay`).
+///
+/// # Safety
+/// `p` a live layout instruction.
+pub(crate) unsafe fn rc_lay(p: isize) -> *const EeWonLayout {
+    // SAFETY: the contract
+    unsafe { (*(p as *const RcLayout)).lay }
+}
+
+/// `container->Fn2F6140(child, 3, container, 0, 0, 0, 0, 0)` on a game container: the child kept the container's
+/// size (a Rust-made instruction of group 0 the container keeps; the lobby window's screen, R6 WON round 52).
+pub fn add_same_size(container: isize, child: isize) {
+    let init = ee_won_layout_init_child(3, child as *mut c_void, container as *mut c_void, 0, 0, 0, 0);
+    // SAFETY: a live record; the container's live Rust container and the new instruction's own
+    unsafe {
+        let l = ee_won_layout_rc(&init) as isize;
+        let ct = mem::get(container).ct as *const crate::ctobj::EeWonContainer;
+        crate::ctobj::ee_won_ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, rc_lay(l) as isize, 0)
+    };
+}
+
+/// `((Container*)container)->AddChildLayout(l, 0)` of a Rust-made instruction `l` (its reference the manager's).
+pub fn add_layout(container: isize, l: isize) {
+    // SAFETY: the container's live Rust container and the instruction's own
+    unsafe {
+        let ct = mem::get(container).ct as *const crate::ctobj::EeWonContainer;
+        crate::ctobj::ee_won_ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, rc_lay(l) as isize, 0)
+    };
+}
+
+/// `((Container*)container)->Fn2F6140(child, flags, reference, x, y, width, height, 0)`: the SDK's one-child
+/// instruction, run at once.
+#[allow(clippy::too_many_arguments)]
+pub fn add_child(
+    container: isize,
+    child: isize,
+    flags: i32,
+    reference: isize,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) {
+    let init = ee_won_layout_init_child(flags, child as *mut c_void, reference as *mut c_void, x, y, width, height);
+    // SAFETY: a live record
+    let l = unsafe { ee_won_layout_rc(&init) } as isize;
+    add_layout(container, l);
+}
+
+/// `container->AddChildLayout(WONNewCenterLayout(container, horz, vert)->Add(c)...)`: the components centred in the
+/// container.
+pub fn add_center(container: isize, components: &[isize], horz: bool, vert: bool) {
+    let l = ee_won_layout_rc_basic(
+        EeWonLayoutKind::Center,
+        container as *mut c_void,
+        std::ptr::null_mut(),
+        0,
+        0,
+        0,
+        horz,
+        vert,
+    ) as isize;
+    for &c in components {
+        // SAFETY: the new instruction
+        unsafe { ee_won_layout_call(rc_lay(l), EeWonLayoutCall::Add, c, 0) };
+    }
+    add_layout(container, l);
+}
+
+/// Frees a Rust-made layout instruction whose last reference went (`~ChildLayoutInstructionBase`).
+///
+/// # Safety
+/// `p` came from `rc_layout` and is not used again.
+pub(crate) unsafe fn free_layout_rc(p: *mut c_void) {
+    // SAFETY: the contract
+    let b = unsafe { Box::from_raw(p as *mut RcLayout) };
+    // SAFETY: its instruction
+    unsafe { ee_won_layout_free(b.lay) };
+}
+
 /// One of an instruction's methods (`EeWonLayoutCall`).
 ///
 /// # Safety

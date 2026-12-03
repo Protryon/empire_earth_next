@@ -21,6 +21,8 @@ rows the original fixed tables had no room for.
 
 The input and output are text tables (eedata.py export); the output folder must be outside the repository.
 """
+import csv
+import io
 import pathlib
 import re
 
@@ -33,6 +35,22 @@ def _csv_rows(text):
     return lines, hdr
 
 
+def _table(text):
+    """A CSV table (dbobjects.csv, dbtechtree.csv: cells may be quoted) -> (directive lines, header, rows)."""
+    lines = text.split('\n')
+    hdr = next(i for i, ln in enumerate(lines) if not ln.startswith('#'))
+    rows = [r for r in csv.reader(io.StringIO('\n'.join(lines[hdr:]))) if r]
+    return lines[:hdr], rows[0], rows[1:]
+
+
+def _table_text(head, header, rows):
+    b = io.StringIO()
+    w = csv.writer(b, lineterminator='\n')
+    w.writerow(header)
+    w.writerows(rows)
+    return ''.join(ln + '\n' for ln in head) + b.getvalue()
+
+
 def _yaml_records(text):
     """[(start, end)] of the '  - row:' record blocks of a records: list."""
     starts = [m.start() for m in re.finditer(r'^  - row: ', text, re.M)]
@@ -40,14 +58,14 @@ def _yaml_records(text):
 
 
 def add_units(texts, n):
-    t = texts['dbobjects.yaml']
-    block = next(t[s:e] for s, e in _yaml_records(t) if '\n    id: citizen\n' in t[s:e])
-    out = []
+    head, header, rows = _table(texts['dbobjects.csv'])
+    col = header.index
+    citizen = next(r for r in rows if r[col('id')] == 'citizen')
     for k in range(1, n + 1):
-        b = re.sub(r'^  - row: \d+\n    id: citizen\n', f'  - id: extra_unit_{k}\n', block)
-        b = re.sub(r'^    mName: "[^"]*"$', f'    mName: "Extra Unit {k}"', b, count=1, flags=re.M)
-        out.append(b if b.endswith('\n') else b + '\n')
-    texts['dbobjects.yaml'] = t.rstrip('\n') + '\n' + ''.join(out)
+        r = list(citizen)
+        r[col('row')], r[col('id')], r[col('mName')] = '', f'extra_unit_{k}', f'Extra Unit {k}'
+        rows.append(r)
+    texts['dbobjects.csv'] = _table_text(head, header, rows)
 
 
 def add_epoch(texts):
@@ -63,9 +81,16 @@ def add_epoch(texts):
     texts['epochs.yaml'] = s[:a] + tin + bronze + s[b:]
 
 
+EVENT_COLUMNS = ('mResearchedEvent', 'mObsoleteEvent')
+
+
 def move_events(texts):
-    tt, ev, ef = texts['dbtechtree.yaml'] + texts['epochs.yaml'], texts['dbevents.yaml'], texts['dbeffects.csv']
-    used = sorted(set(re.findall(r'^\s+m(?:Researched|Obsolete)Event: ([a-z]\w*)$', tt, re.M)))
+    ev, ef = texts['dbevents.yaml'], texts['dbeffects.csv']
+    thead, theader, trows = _table(texts['dbtechtree.csv'])
+    tcols = [theader.index(c) for c in EVENT_COLUMNS]
+    used = set(re.findall(r'^\s+m(?:Researched|Obsolete)Event: ([a-z]\w*)$', texts['epochs.yaml'], re.M))
+    used |= {r[c] for r in trows for c in tcols if re.fullmatch(r'[a-z]\w*', r[c])}
+    used = sorted(used)
     lines, hdr = _csv_rows(ef)
     cols = lines[hdr].split(',')
     eff = {ln.split(',')[cols.index('id')]: ln.split(',') for ln in lines[hdr + 1:] if ln}
@@ -86,9 +111,13 @@ def move_events(texts):
         nb = re.sub(r'^    effects: \[.*\]$', '    effects: [' + ', '.join(done[x] for x in ids) + ']', nb,
                     flags=re.M)
         new_ev.append(nb if nb.endswith('\n') else nb + '\n')
-        for t in ('dbtechtree.yaml', 'epochs.yaml'):
-            texts[t] = re.sub(r'^(\s+m(?:Researched|Obsolete)Event): ' + name + '$', r'\1: ' + name + '_x', texts[t],
-                              flags=re.M)
+        texts['epochs.yaml'] = re.sub(r'^(\s+m(?:Researched|Obsolete)Event): ' + name + '$', r'\1: ' + name + '_x',
+                                      texts['epochs.yaml'], flags=re.M)
+        for r in trows:
+            for c in tcols:
+                if r[c] == name:
+                    r[c] = name + '_x'
+    texts['dbtechtree.csv'] = _table_text(thead, theader, trows)
     texts['dbevents.yaml'] = ev.rstrip('\n') + '\n' + ''.join(new_ev)
     texts['dbeffects.csv'] = ef.rstrip('\n') + '\n' + '\n'.join(new_eff) + '\n'
     return len(used), len(new_eff)

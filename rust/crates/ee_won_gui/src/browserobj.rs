@@ -254,7 +254,7 @@ impl EeWonBrowser {
             return Some(r);
         }
         if !matches!(o, B::ScrollerAssign | B::HasScroller | B::Ref | B::Unref | B::Invalidate) {
-            return None;
+            return self.make_op(o, a);
         }
         Some(match o {
             B::ScrollerAssign => {
@@ -276,6 +276,49 @@ impl EeWonBrowser {
                 unsafe { crate::compobj::ee_won_comp_call(self.me, crate::compobj::host(), k, 0, 0, 0) };
                 0
             }
+        })
+    }
+
+    /// The game's makings (WindowManager.cpp's host until R6 WON round 52): the view (`mHTMLView = new TextArea`),
+    /// the scroller's same-size layout and the scroll container.
+    fn make_op(&self, o: EeWonBrowserOp, a: isize) -> Option<isize> {
+        use EeWonBrowserOp as B;
+        let off = VIEW_AT.load(std::sync::atomic::Ordering::Relaxed);
+        if off == 0 || self.me.is_null() {
+            return None;
+        }
+        let slot = (self.me as usize + off) as *mut isize;
+        Some(match o {
+            B::NewView => {
+                let v = crate::compmade::ee_won_text_area_new() as isize;
+                crate::gamewin::rf(v, true);
+                // SAFETY: the game's live browser, its view SmartPtr at the registered offset
+                let old = unsafe { std::mem::replace(&mut *slot, v) };
+                if old != 0 {
+                    crate::gamewin::rf(old, false);
+                }
+                0
+            }
+            // `Fn2F6140(s, CLI_SameSize, this, 0, 0, 0, 0, 0)`: a child layout of group 0
+            B::SameSize => {
+                let init = crate::layoutobj::ee_won_layout_init_child(3, a as *mut c_void, self.me, 0, 0, 0, 0);
+                // SAFETY: the init's numbers
+                let l = unsafe { crate::layoutobj::ee_won_layout_rc(&init) };
+                let ct = crate::compmem::get(self.me as isize).ct as *const crate::ctobj::EeWonContainer;
+                // SAFETY: the browser's live container and the new instruction's own
+                unsafe {
+                    let lay = crate::layoutobj::rc_lay(l as isize);
+                    let call = crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout;
+                    crate::ctobj::ee_won_ct_layout_call(ct, call, l as isize, lay as isize, 0)
+                };
+                0
+            }
+            B::NewScrollContainer => {
+                // SAFETY: as above
+                let view = unsafe { *slot };
+                crate::shell::game_new(crate::shell::EeWonShellKind::MsScrollContainer, view, 0, 0)?
+            }
+            _ => return None,
         })
     }
 

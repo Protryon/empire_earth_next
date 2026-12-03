@@ -851,10 +851,22 @@ impl EeWonLobbyDlg {
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
         let (op, b) = if self.model.get() { Self::game_op(op, b) } else { (op, b) };
         if self.model.get() {
+            // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
+            if ee_won_net::cppnet::bound() {
+                if let Some(r) = crate::hostops::dlg_ref(op, a) {
+                    return r;
+                }
+            }
             if let Some(r) = comp_op(op, a, b, c) {
                 return r;
             }
             if let Some(r) = crate::widgets::dlg_op(self.dialog as isize, op, a, b, c) {
+                return r;
+            }
+            if let Some(r) = crate::ctlgame::dlg_op(self.dialog as isize, op, a, b, c) {
+                return r;
+            }
+            if let Some(r) = crate::modelobj::dlg_op(op, a, b) {
                 return r;
             }
             if let Some(r) = crate::lobbytext::dlg_op(op, a, b) {
@@ -862,7 +874,12 @@ impl EeWonLobbyDlg {
             }
             // the compound cases' statements (R6 WON round 34), while the network core is bound
             if ee_won_net::cppnet::bound() {
-                let out = |o, x, y, z| crate::lobbytext::dlg_op(o, x, y).unwrap_or_else(|| self.host_op(o, x, y, z));
+                let out = |o, x, y, z| {
+                    crate::lobbytext::dlg_op(o, x, y)
+                        .or_else(|| crate::widgets::dlg_op(self.dialog as isize, o, x, y, z))
+                        .or_else(|| crate::ctlgame::dlg_op(self.dialog as isize, o, x, y, z))
+                        .unwrap_or_else(|| self.host_op(o, x, y, z))
+                };
                 if let Some(r) = crate::dlgsplit::game_op(op, a, b, c, &out, self.host) {
                     return r;
                 }
@@ -1791,6 +1808,93 @@ pub unsafe extern "C" fn ee_won_lobbydlg_free(dlg: *mut EeWonLobbyDlg) {
         // SAFETY: the contract
         drop(unsafe { Box::from_raw(dlg) });
     }
+}
+
+/// The lobby dialog's layer on its Rust-made Dialog (R6 WON round 52: the C++ `LobbyRustDialog` shell's two
+/// overrides): InitComponent looks the controls up for a config init only and does not call the base;
+/// HandleComponentEvent hands the event, its type and its component to the Rust dialog.
+///
+/// # Safety
+/// `obj` the dialog's live Rust object; `a` as the call says.
+unsafe extern "C" fn dlg_layer(
+    _me: *mut c_void,
+    obj: *mut c_void,
+    k: ee_won_gui::compobj::EeWonCompCall,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    use ee_won_gui::compobj::EeWonCompCall as K;
+    // SAFETY: the layer's object (the contract)
+    let d = unsafe { &*(obj as *const EeWonLobbyDlg) };
+    match k {
+        K::InitComponent => {
+            // SAFETY: a live ComponentInit: its type, then (type 2) the config after it
+            unsafe {
+                if *(a as *const i32) == 2 {
+                    d.call(EeWonLobbyDlgCall::Init, *((a + 8) as *const isize), 0, 0);
+                }
+            }
+            0
+        }
+        K::HandleEvent => {
+            // SAFETY: a live ComponentEvent: its record at `mEv`
+            let r = unsafe {
+                *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT)
+                    as *const ee_won_gui::compobj::EeWonCompEventRec)
+            };
+            d.call(EeWonLobbyDlgCall::RawEvent, a, r.kind as isize, r.comp);
+            0
+        }
+        _ => {
+            // SAFETY: the dispatch's flag
+            unsafe { *done = false };
+            0
+        }
+    }
+}
+
+/// The lobby dialog's free at its component's end: its layer popped, then its Rust object (the controls released).
+///
+/// # Safety
+/// `obj` the dialog's Rust object, freed once.
+unsafe fn dlg_sub_free(c: isize, obj: isize) {
+    ee_won_gui::compkind::pop(c, Some(dlg_layer));
+    // SAFETY: the contract
+    unsafe { ee_won_lobbydlg_free(obj as *mut EeWonLobbyDlg) };
+}
+
+/// `new LobbyRustDialog(kind)` (R6 WON round 52: no C++ class): a Rust-made Dialog with the kind's Rust object over
+/// `host` (its subclass object and its layer). No reference to it yet.
+#[no_mangle]
+pub extern "C" fn ee_won_lobbydlg_make(kind: EeWonLobbyDlgKind, host: EeWonLobbyDlgHostFn) -> *mut c_void {
+    let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Dialog, 0);
+    let d = ee_won_lobbydlg_new_model(c, kind, host);
+    ee_won_gui::compmade::set_sub(c as isize, d as isize, dlg_sub_free);
+    ee_won_gui::compkind::push(c as isize, Some(dlg_layer), d as isize);
+    c
+}
+
+/// The lobby dialog's Rust object of the component `c`, NULL for any other component.
+#[no_mangle]
+pub extern "C" fn ee_won_lobbydlg_of(c: *const c_void) -> *mut EeWonLobbyDlg {
+    ee_won_gui::compmade::sub_of(c as isize, dlg_sub_free) as *mut EeWonLobbyDlg
+}
+
+/// The dialog's kind.
+///
+/// # Safety
+/// `dlg` is live.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_lobbydlg_kind(dlg: *const EeWonLobbyDlg) -> EeWonLobbyDlgKind {
+    // SAFETY: the contract
+    unsafe { (*dlg).kind }
+}
+
+/// Where a lobby dialog's Rust object is in its component (lobbytext.rs reads it in place).
+pub fn dlg_word_at() -> usize {
+    ee_won_gui::compmade::sub_offset(ee_won_gui::compmade::EeWonMadeClass::Dialog)
 }
 
 /// One inward call (`EeWonLobbyDlgCall`).

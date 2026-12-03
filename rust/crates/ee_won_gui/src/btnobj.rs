@@ -82,6 +82,9 @@ pub enum EeWonBtnCall {
     GetField,
     /// the field `a` = `b`.
     SetField,
+    /// `SetClickSound((Sound*)a)`: the sound played when the button is pressed (held; R6 WON GUI round 46: the C++
+    /// member `mClickSound` went, the button holds it).
+    SetClickSound,
 }
 
 /// The button's fields (the skins and the tests read them).
@@ -217,6 +220,8 @@ pub struct EeWonButton {
     key_down: Cell<bool>,
     delay_acc: Cell<i32>,
     mouse_down_state: Cell<u8>,
+    /// the click sound (a held `Sound*`, 0 for none; the game's: the drivers' hosts answer the C++ member's ops)
+    click_sound: Cell<isize>,
 }
 
 impl EeWonButton {
@@ -229,6 +234,7 @@ impl EeWonButton {
             key_down: Cell::new(false),
             delay_acc: Cell::new(0),
             mouse_down_state: Cell::new(0),
+            click_sound: Cell::new(0),
         }
     }
 
@@ -421,7 +427,13 @@ impl EeWonButton {
         if self.is_pressed() {
             return;
         }
-        if self.op1(Op::BtnHasClickSound, 0) != 0 {
+        if crate::compobj::is_real_game() {
+            let s = self.click_sound.get();
+            if s != 0 {
+                // SAFETY: the held sound (a soundobj.rs sound)
+                unsafe { crate::soundobj::ee_won_sound_call(s as *const _, crate::soundobj::EeWonSoundCall::Play, 0) };
+            }
+        } else if self.op1(Op::BtnHasClickSound, 0) != 0 {
             self.op1(Op::BtnPlayClick, 0);
         }
         self.set_button_flags(BTN_PRESSED, true);
@@ -573,6 +585,17 @@ impl EeWonButton {
         }
     }
 
+    /// The click sound replaced by `s` (held), the old one given back.
+    fn set_click_sound(&self, s: isize) {
+        if s != 0 {
+            crate::gamewin::rf(s, true);
+        }
+        let old = self.click_sound.replace(s);
+        if old != 0 {
+            crate::gamewin::rf(old, false);
+        }
+    }
+
     pub fn call(&self, call: EeWonBtnCall, a: isize, b: isize, c: isize) -> isize {
         type C = EeWonBtnCall;
         let (ai, bi, ci) = (a as i32, b as i32, c as i32);
@@ -585,6 +608,7 @@ impl EeWonButton {
                 // SAFETY: the other button's live Rust object (the forwarder passes `from->mBtn`)
                 if let Some(from) = unsafe { (a as *const EeWonButton).as_ref() } {
                     self.flags.set(from.flags.get());
+                    self.set_click_sound(from.click_sound.get());
                 }
             }
             C::IsMouseOver => return self.is_mouse_over() as isize,
@@ -607,6 +631,7 @@ impl EeWonButton {
             C::GetEndRadio => return self.end_radio(a != 0).0,
             C::GetField => return self.field(ai),
             C::SetField => self.set_field(ai, b),
+            C::SetClickSound => self.set_click_sound(a),
         }
         0
     }
@@ -635,13 +660,43 @@ pub unsafe extern "C" fn ee_won_btn_make(component: *mut c_void, host: EeWonGuiH
 ///
 /// # Safety
 /// `btn` is the live Rust button of the C++ `component` being constructed.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_btn_image_init(btn: *const EeWonButton, component: *mut c_void) {
+pub(crate) unsafe fn btn_image_init(btn: *const EeWonButton, component: *mut c_void) {
     // SAFETY: the contract
     unsafe { (*btn).set_button_flags(1, true) };
     let k = crate::compobj::comp();
     k.set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_FOCUS, true);
     k.set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_TAB_FOCUS, false);
+    // its overrides, the size and the paint: its layer in the game (R6 WON GUI round 46: the C++ hook layer went)
+    crate::compkind::push_game(component, Some(imgbtn_layer), btn as *const c_void);
+}
+
+/// `ImageButton::~ImageButton`: its layer popped (calls made while its bases are destroyed reach theirs).
+pub(crate) fn btn_image_free(component: *mut c_void) {
+    crate::compkind::pop(component as isize, Some(imgbtn_layer));
+}
+
+/// ImageButton's overrides: `GetDesiredSize` (the largest of its five images) and `Paint` (the image of the state;
+/// leafpaint.rs over its members in place).
+unsafe extern "C" fn imgbtn_layer(
+    me: *mut c_void,
+    _obj: *mut c_void,
+    k: crate::compobj::EeWonCompCall,
+    a: isize,
+    b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    use crate::compobj::EeWonCompCall as K;
+    use crate::leafpaint::{ee_won_leaf_call, EeWonLeafCall as L};
+    // SAFETY: the layer's live image button; the calls' arguments as the dispatch passes them
+    unsafe {
+        match k {
+            K::DesiredSize => ee_won_leaf_call(me, None, L::ImageButtonSize, a, b),
+            K::Paint => ee_won_leaf_call(me, None, L::ImageButtonPaint, a, 0),
+            _ => *done = false,
+        }
+    }
+    0
 }
 
 /// Frees a Rust Button (the original's destructor had no statement).
@@ -653,7 +708,8 @@ pub unsafe extern "C" fn ee_won_btn_free(btn: *mut EeWonButton) {
     if !btn.is_null() {
         crate::registry::unregister(btn as *const std::ffi::c_void);
         // SAFETY: the contract
-        drop(unsafe { Box::from_raw(btn) });
+        let b = unsafe { Box::from_raw(btn) };
+        b.set_click_sound(0);
     }
 }
 

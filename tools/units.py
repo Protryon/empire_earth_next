@@ -23,67 +23,22 @@ PLATFORM_UNITS = [
                   # the fonts built in (PORT.md step 4.5; the C compiler's #embed, PlatFont itself is Rust)
                   "Platform/Common/PlatFontData.c"]
 EXTRA_UNITS = {"lle": PLATFORM_UNITS,
-               "exe": ["Empire Earth/Database/EEDataTextFile.cpp", "Empire Earth/Database/EERules.cpp",
-                       # the EE lobby glue's shells and hosts (R6 WONLobby round 6; ee_won eecolor.rs, eeglue.rs): the
-                       # game's code, built as the GameCode units it replaced were
-                       "Empire Earth/WONAPI/WONLobby/EELobbyGlueHost.cpp",
-                       # the effects' constructors and hosts (docs/RUST_PLAN.md R4.4; ee_gfx effect_rising.rs, effect_2d.rs)
-                       "Empire Earth/Graphics Thread/EEEffectHost.cpp",
-                       # the computer-player decision trace and cheat switches (docs/AI_RESEARCH.md stage 0)
-                       "Empire Earth/AI Thread/EECPTrace.cpp",
-                       # the next computer player's tactics layer (docs/AI_LUA_PLAN.md §2, stage S1; ee/EECPNext.h)
-                       "Empire Earth/AI Thread/EECPNext.cpp", "Empire Earth/AI Thread/EECPPlacement.cpp",
-                       # engine helpers that lived in the combat units stage 5 deleted (docs/AI_RESEARCH.md §8.90)
-                       "Empire Earth/AI Thread/EECPEngineHelpers.cpp",
-                       # the screen event class and its factory, a leaf (PORT_LEARNINGS "Cycle cuts, round 3")
-                       "Empire Earth/UI Events/EEScreenEvent.cpp",
-                       # EESaveLoad.cpp's data path lookup, a leaf (PORT_LEARNINGS "Cycle cuts"; ee/EESaveGameFiles.h)
+               "exe": [# EESaveLoad.cpp's data path lookup, a leaf (PORT_LEARNINGS "Cycle cuts"; ee/EESaveGameFiles.h)
                        "Empire Earth/Persistent/EEOpenSaveGameFile.cpp",
-                       # the continent manager's regions in a saved game (save version 0.263; ee/EESaveGameFiles.h)
-                       "Empire Earth/AI Thread/EEAIContinentSave.cpp",
-                       # its per-unit Lua queries and human-level commands (docs/AI_LUA_UNITS.md)
-                       "Empire Earth/AI Thread/EECPNextUnits.cpp",
-                       # the game log: every game, human and computer players (ee/EEGameLog.h)
-                       "Empire Earth/Empire Earth/EEGameLog.cpp",
-                       # TEST ONLY: the headless simulation's driver (EE-SIM.exe: build.py --sim links its entry)
-                       "Empire Earth/Empire Earth/EESim.cpp",
-                       # TEST ONLY: the host of its scripted scenario editor and civilization builder steps
-                       # (EE-SIM.exe --editor-script; ee_game sim_driver sed_steps.rs, sed_civ.rs)
-                       "Empire Earth/Empire Earth/EESimEditor.cpp",
                        # the hosts of the scenario editor's actions whole in Rust (EEARust kinds, ee/EEARust.h): the
                        # paints' ranges 0x1a830a..0x1a9112 (EESEAPaintRust; ee_screens editor_actions.rs), the
-                       # deletion's 0x1a6b45..0x1a7331, the lasso's and the click's 0x1a7358..0x1a75e0; the editor's
-                       # command control's 0x197261..0x197393 (the trigger tab's selection control's 0x197393..0x19764b
-                       # is EEUICSelectUnits' Rust: ee/EESEUICTriggerSelectUnits.h)
+                       # deletion's 0x1a6b45..0x1a7331, the lasso's and the click's 0x1a7358..0x1a75e0 (the editor's
+                       # command control's 0x197261..0x197393 and the trigger tab's selection control's
+                       # 0x197393..0x19764b are EEUICCommandUnits' and EEUICSelectUnits' kinds: ee/EEUIRustControl.h)
                        "Empire Earth/Scenario Editor Actions/EESEARust.cpp",
                        # the host of the game's actions whole in Rust (ee/EEARust.h; ee_screens game_actions.rs): the
                        # Actions units' ranges 0x1000..0x52f3 but EEAWonNet's, EEAQuickSaveLoad's 0x1a5529..0x1a5881
                        # and EESEAQuickSaveLoad's 0x1aa70e..0x1aa723
                        "Empire Earth/Actions/EEARust.cpp",
-                       # TEST ONLY: its map, mini map, cheat and storm records and the --app-sweep (MAPS ... STRM)
-                       "Empire Earth/Empire Earth/EEAppCaptureWorld.cpp",
-                       # TEST ONLY: the units sweep of EE-SIM --unit-sweep (the capture's units profile)
-                       "Empire Earth/Physics Thread/EEPhysicsSweep.cpp",
-                       # TEST ONLY: the scenario manager's capture records (ee/EEScenarioCapture.h; RUST_PLAN R5b.5)
-                       "Empire Earth/Scenario Manager/EEScenarioCapture.cpp",
-                       # the scenario logic's host: the world's reads for ee_scenario (ee/EEScenarioHost.h; RUST_PLAN R5b.5)
-                       "Empire Earth/Scenario Manager/EEScenarioHost.cpp",
-                       # the game messages' class: EEMessage's codec, EEMRecord (split from EEMessage.cpp)
-                       "Empire Earth/Communications/EEMRecord.cpp",
                        # the world's layout for Rust's views (ee/EEWorldLayout.h; ee_sim world layout.rs)
                        "Empire Earth/Units/EEWorldLayout.cpp",
-                       # the goals whose class moved whole to Rust: EEUGPatrol's range 0x227de8..0x2283bc,
-                       # EEUGCastCalamity's 0x220986..0x2213dd, EEUGExplore's 0x2213dd..0x221d98,
-                       # EEUGUnloadTransport's 0x2283bc..0x228c4c, the load goals' 0x22585a..0x227621
-                       # (ee/EEUGRust.h; ee_units rust_goal.rs)
-                       "Empire Earth/Units/EEUGRust.cpp",
-                       # the goals' and shots' trigger tests and steps: their plain reads and CBTC/CBGS records
-                       # (ee/EECombatGoals.h; ee_combat goals.rs)
-                       "Empire Earth/Units/EECombatGoals.cpp",
                        # TEST ONLY: the POSIX test driver's in-process UI fixture (EE_TEST_UI; tools/harness/posix_game.py)
                        "Empire Earth/Empire Earth/EETestFixture.cpp",
-                       # the C++ calls and members of the game's bodies in Rust (ee_game gamecpp; game core round 7)
-                       "Empire Earth/Empire Earth/EEGameOps.cpp",
                        # the host of the screens that are Rust's whole: their event class and toolkit and game calls
                        # (ee/EEScreenEvent.h; ee_screens menus.rs: the main menu, the editors' menu, single player, play campaign;
                        # settings_form.rs: the game settings; custom_campaign.rs: the custom campaign form)
@@ -92,7 +47,7 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
 
 def _won_extra_units():
     """The WON library's units that no unit list names (link/won/units.txt lists the ones with an original address;
-    the lobby glue, WONLobby/GameCode and EELobbyGlueHost.cpp, is the exe's): every other .cpp under src/Empire Earth/WONAPI."""
+    the lobby glue is WONLobbyPrv.cpp's since R6 WON round 54): every other .cpp under src/Empire Earth/WONAPI."""
     listed = {p.resolve() for mod in ("won", "exe") for _, _, p in module_units(mod)}
     # the exe's own units under WONAPI (the lobby glue's hosts)
     listed |= {(ROOT / "src" / rel).resolve() for rel in EXTRA_UNITS["exe"]}

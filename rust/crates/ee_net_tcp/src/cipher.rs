@@ -1,20 +1,22 @@
-//! The plug-in's datagram cipher: RC4 keyed from a 0x105-byte buffer that a fixed-seed `URandom` fills.
+//! The plug-in's datagram cipher: RC4 (RustCrypto's `rc4`) keyed from a 0x105-byte buffer that a fixed-seed
+//! `URandom` fills.
 
 use ee_base::random::URandom;
+use rc4::cipher::consts::U7;
+use rc4::{KeyInit, Rc4, StreamCipher};
 
 const KEY_BUFFER_SIZE: usize = 0x105;
 const KEY_LENGTH: usize = 7;
 
-/// The key buffer and the RC4 state. RC4 is keyed anew for each packet (`PrepareCipher`), so a packet's output
-/// depends only on the key byte and the data.
+/// The key buffer. RC4 is keyed anew for each packet (`PrepareCipher`) with the 7 bytes at the packet's key byte,
+/// so a packet's output depends only on the key byte and the data.
 pub struct Cipher {
     key_buffer: Option<Box<[u8; KEY_BUFFER_SIZE]>>,
-    state: [u8; 256],
 }
 
 impl Cipher {
     pub fn new() -> Self {
-        Cipher { key_buffer: None, state: [0; 256] }
+        Cipher { key_buffer: None }
     }
 
     /// `NPIMGetStatus`: fills the key buffer from `URandom(0xffffffff)` (`Generate() * 255.0` truncated).
@@ -35,35 +37,17 @@ impl Cipher {
         self.key_buffer.as_deref()
     }
 
-    fn prepare(&mut self, key_offset: usize) {
-        for (i, s) in self.state.iter_mut().enumerate() {
-            *s = i as u8;
-        }
+    /// Enciphers/deciphers `data` in place. No key buffer or a key of 0: nothing happens.
+    pub fn apply(&mut self, data: &mut [u8], key: u8) {
         let Some(buffer) = self.key_buffer.as_ref() else {
             return;
         };
-        let key = &buffer[key_offset..key_offset + KEY_LENGTH];
-        let mut j = 0u8;
-        for i in 0..256 {
-            j = self.state[i].wrapping_add(key[i % KEY_LENGTH]).wrapping_add(j);
-            self.state.swap(i, j as usize);
-        }
-    }
-
-    /// Enciphers/deciphers `data` in place. No key buffer or a key of 0: nothing happens.
-    pub fn apply(&mut self, data: &mut [u8], key: u8) {
-        if self.key_buffer.is_none() || key == 0 {
+        if key == 0 {
             return;
         }
-        self.prepare(key as usize - 1);
-        let (mut x, mut y) = (0u8, 0u8);
-        for byte in data.iter_mut() {
-            x = x.wrapping_add(1);
-            y = self.state[x as usize].wrapping_add(y);
-            self.state.swap(x as usize, y as usize);
-            let index = self.state[x as usize].wrapping_add(self.state[y as usize]);
-            *byte ^= self.state[index as usize];
-        }
+        let offset = key as usize - 1;
+        let mut rc4 = Rc4::<U7>::new_from_slice(&buffer[offset..offset + KEY_LENGTH]).expect("a 7-byte key");
+        rc4.apply_keystream(data);
     }
 }
 

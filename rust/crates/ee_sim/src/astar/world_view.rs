@@ -3,10 +3,10 @@
 //! `EeAStarWorldView` (the map and whether the view is quiet), one query per fact of one tile. The searches' capture
 //! (ASRN) notes each answer of a view that is not quiet, as the C++ view did (`Note`, the query numbers below).
 //!
-//! The reads go through the world views (`crate::world`) and the continent manager's Rust record. These facts stay
-//! C++ calls: a unit's `IsPassableBy` (a virtual, `ee_units_pm_host_passable_by`), the continent manager's
-//! `GetPathAreaAt` and `GetHillAt` (their CNTQ capture records the outermost call: `ee_astar_view_cm_*`), the
-//! physics stream's draw (`ee_units_pm_host_random`). The goals' modifiers are Rust objects (`modifier_obj.rs`).
+//! The reads go through the world views (`crate::world`) and the continent manager's Rust record; a unit's
+//! `IsPassableBy` and the physics stream's draw are the units' (pm_host.rs `passable_by`, `physics_random`), the
+//! continent manager's `GetPathAreaAt` and `GetHillAt` the CNTQ queries (`ee_astar_view_cm_*`). The goals' modifiers
+//! are Rust objects (`modifier_obj.rs`).
 //!
 //! The decisions are pure functions over the facts read (`blocks_area`, `resource_kind`, `crowd_step`, ...), which
 //! the unit tests check without a world.
@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 // ---- the C++ facts
 
 #[cfg(not(test))]
-use crate::units::pm_host::{ee_units_pm_host_passable_by, ee_units_pm_host_random};
+use crate::units::pm_host::{passable_by, physics_random};
 
 /// The manager's `GetPathAreaAt` and `GetHillAt` as the view asks them: the queries with their CNTQ records
 /// (cm_queries.rs; 0 before the manager is registered).
@@ -45,10 +45,10 @@ pub(crate) unsafe fn ee_astar_view_cm_hill_at(x: i32, y: i32) -> u64 {
 
 #[cfg(test)]
 pub(crate) mod cpp {
-    pub(super) unsafe fn ee_units_pm_host_passable_by(_u: u64, _w: u64) -> u8 {
-        1
+    pub(super) unsafe fn passable_by(_u: u64, _w: u64) -> bool {
+        true
     }
-    pub(super) unsafe fn ee_units_pm_host_random() -> f32 {
+    pub(super) fn physics_random() -> f32 {
         0.5
     }
 }
@@ -80,7 +80,7 @@ pub fn cm_ptr() -> *mut EeAStarCmRecord {
     CM_RECORD.load(Ordering::Acquire)
 }
 
-pub(crate) fn cm() -> Option<&'static EeAStarCmRecord> {
+pub fn cm() -> Option<&'static EeAStarCmRecord> {
     let p = CM_RECORD.load(Ordering::Acquire);
     // SAFETY: the registered global record (it outlives every search)
     unsafe { p.as_ref() }
@@ -680,7 +680,7 @@ fn passable(t: &WorldRead, v: &EeAStarWorldView, walker: Unit, x: i32, y: i32, s
             continue;
         }
         // SAFETY: the unit's virtual over two live units
-        if unsafe { ee_units_pm_host_passable_by(u.handle(), walker as u64) } == 0 {
+        if !unsafe { passable_by(u.handle(), walker as u64) } {
             return false;
         }
     }
@@ -852,8 +852,8 @@ extern "C" fn has_hill(_ctx: *mut c_void, x: i32, y: i32) -> bool {
 }
 
 extern "C" fn random_at_most(_ctx: *mut c_void, chance: f32) -> bool {
-    // SAFETY: one draw of the physics stream
-    unsafe { ee_units_pm_host_random() <= chance }
+    // one draw of the physics stream
+    physics_random() <= chance
 }
 
 /// The callbacks over `view` (`EEAIAStarView::Callbacks`).

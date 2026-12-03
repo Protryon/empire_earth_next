@@ -126,6 +126,15 @@ fn bg<R: Default>(bg: Cpp, g: impl FnOnce(&EeUiBackgroundFields) -> R) -> R {
     // SAFETY: a live background record
     unsafe { r.as_ref() }.map_or_else(R::default, g)
 }
+/// A background's once-virtual member `slot` (bgobj.rs `EeUiBgSlot`; `f` the rectangle for a draw).
+fn bg_virtual(bg: Cpp, slot: crate::bgobj::EeUiBgSlot, f: *mut f32) -> isize {
+    let r = direct::find(Kind::Background, bg) as *mut EeUiBackgroundFields;
+    if r.is_null() {
+        return 0;
+    }
+    // SAFETY: a live background record; f the host's four floats
+    unsafe { crate::bgobj::ee_ui_bg_virtual(r, slot, f) }
+}
 /// `this->DrawTiledBackground(rect f, a, b, c, d, f[4], f[5])` (o the background record; the one body, Rust's).
 ///
 /// # Safety
@@ -235,6 +244,13 @@ ops! {
         let screen = mgr_call(m, M::Screen, 0, 0, 0) as c_ulong;
         crate::lle_control::ee_ui_control_draw_border(rasterizer, screen, rect, ul(a) as c_ulong, opacity, kind) as isize
     };
+    /// `a->Open()`, `->Close()`, `->LoadBackground()`, `->UnloadBackground()`, `->DrawBackground(rect f)` (the form's
+    /// background: the once-virtual members by its kind, bgobj.rs `Bg::virt`)
+    form_bg_open => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Open, f) * 0;
+    form_bg_close => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Close, 0, 0) * 0;
+    form_bg_load => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Load, f) * 0;
+    form_bg_draw => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Draw, f) as core::ffi::c_long as isize;
+    form_bg_unload => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Unload, f) * 0;
     /// `a->RelayoutBackground()` (the form's background).
     form_bg_relayout => |o, a, b, f| direct::background_call(p(a), crate::bgobj::EeUiBgCall::Relayout, 0, 0) * 0;
     /// `a->FireEvents()` (the form's hot key).
@@ -1254,6 +1270,8 @@ setters! {
     tbl_set_label_fit => |a, c, d, f| label(p(a), Lb::SetFitRectToText, (c != 0) as isize, 0, [0.0; 4]);
     /// `SetAlwaysDirty(c != 0)` (any control).
     tbl_set_always_dirty => |a, c, d, f| ctl(p(a), |r| r.mAlwaysDirty = c != 0);
+    /// `SetRectangle(rect f)` (by the kind: a text label's own).
+    tbl_set_set_rectangle => |a, c, d, f| virt_set_rect(p(a), f);
     /// `SetTriggerEvent(c, d)`.
     tbl_set_set_trigger => |a, c, d, f| ctl_call2(p(a), C::SetTrigger, ul(c), d);
 }
@@ -1285,6 +1303,165 @@ ops! {
         let c = obj::<crate::comboobj::EeUiCombo>(Kind::Combo, o);
         if c.is_null() { 0 } else { crate::comboobj::ee_ui_combo_current_selection(c, f as *mut c_ulong) as isize }
     };
+}
+
+// ---- the list members the combo box, the file lists and the controls table reached through C++ shims (LLE/UI
+// round 11): each the Rust list's own body, on the list direct.rs finds
+
+/// `l`'s Rust list, `g` run on it (`R::default()` for a control that is not a list box).
+fn on_list<R: Default>(l: Cpp, g: impl FnOnce(&crate::listobj::EeUiList) -> R) -> R {
+    let o = obj::<crate::listobj::EeUiList>(Kind::List, l);
+    // SAFETY: a live list box (registered between its construction and destruction); shared: the calls re-enter
+    if o.is_null() {
+        R::default()
+    } else {
+        g(unsafe { &*o })
+    }
+}
+/// `snprintf(out, size, "%s", line i's text)` (`size` 0: nothing) -> the text's length (`strlen`).
+unsafe fn line_text_out(l: &crate::listobj::EeUiList, i: isize, out: *mut u8, size: usize) -> isize {
+    let t = l.line_text(i as c_ulong as usize);
+    if t.is_null() {
+        return 0;
+    }
+    // SAFETY: a live line's NUL-terminated bytes
+    let bytes = unsafe { core::ffi::CStr::from_ptr(t) }.to_bytes();
+    if !out.is_null() && size > 0 {
+        let n = bytes.len().min(size - 1);
+        // SAFETY: the caller's buffer of `size` bytes
+        unsafe {
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), out, n);
+            *out.add(n) = 0;
+        }
+    }
+    bytes.len() as isize
+}
+
+/// The combo box's and file lists' list ops (`o` the C++ control, `a`..`d` the shim's numbers).
+macro_rules! list_ops {
+    ($( $(#[$m:meta])* $name:ident => |$o:ident, $a:ident, $b:ident, $c:ident| $e:expr; )*) => {$(
+        $(#[$m])*
+        ///
+        /// # Safety
+        /// The host contract: `o` a live control of the op's class; texts NUL-terminated, buffers `c` bytes.
+        #[allow(unused_variables, unused_unsafe)]
+        pub(crate) unsafe fn $name($o: *mut c_void, $a: isize, $b: isize, $c: isize, _d: isize, _f: *mut f32) -> isize {
+            // SAFETY: the contract
+            unsafe { $e }
+        }
+    )*};
+}
+
+list_ops! {
+    /// `CB->GetList()->GetLineCount()`.
+    combo_q_line_count => |o, a, b, c| on_list(part_of(o, 2), |l| l.line_count(0) as isize);
+    /// `CB->GetList()->GetData(a)`'s text.
+    combo_q_line => |o, a, b, c| on_list(part_of(o, 2), |l| l.line_text(a as c_ulong as usize) as isize);
+    /// `CB->GetList()->ChangeSelectionIndex(b, c & 1, c & 2)`.
+    combo_a_list_change_selection => |o, a, b, c| { on_list(part_of(o, 2), |l| l.change_selection_flags(b as c_ulong, c)); 0 };
+    /// `CB->GetList()->InsertLine(UWideString(b), c)`.
+    combo_a_list_insert_line => |o, a, b, c| { on_list(part_of(o, 2), |l| l.insert_text(b as *const _, c as c_ulong as usize, false)); 0 };
+    /// `CB->GetList()->DeleteLine(b)`.
+    combo_a_list_delete_line => |o, a, b, c| { on_list(part_of(o, 2), |l| l.delete_line_virt(b as c_ulong)); 0 };
+    /// `CB->GetList()->DeleteAllEntries()`.
+    combo_a_list_delete_all => |o, a, b, c| { on_list(part_of(o, 2), |l| l.delete_all()); 0 };
+    /// `FILE_LIST->DeleteAllEntries()`.
+    fl_list_delete_all => |o, a, b, c| { on_list(o, |l| l.delete_all()); 0 };
+    /// `FILE_LIST->AppendLine(UWideString(a))`.
+    fl_list_append => |o, a, b, c| { on_list(o, |l| l.with_text_line(a as *const _, |x| l.append(x))); 0 };
+    /// `FILE_LIST->InsertLine(UWideString(a), 0, UINoCaseLess)`.
+    fl_list_insert_sorted => |o, a, b, c| { on_list(o, |l| l.insert_text(a as *const _, 0, true)); 0 };
+    /// `strlen(FILE_LIST->GetData(a))`.
+    fl_list_line_length => |o, a, b, c| on_list(o, |l| line_text_out(l, a, core::ptr::null_mut(), 0));
+    /// `snprintf(b, c, "%s", FILE_LIST->GetData(a))`.
+    fl_list_line_copy => |o, a, b, c| { on_list(o, |l| line_text_out(l, a, b as *mut u8, c as usize)); 0 };
+    /// `FILE_LIST->DeleteLine(a)`.
+    fl_list_delete_line => |o, a, b, c| { on_list(o, |l| l.delete_line_virt(a as c_ulong)); 0 };
+    /// `FILE_COMBO->DeleteAllEntries()`.
+    fl_combo_delete_all => |o, a, b, c| { combo(o, Cb::DeleteAllEntries, 0, 0, [0.0; 4]); 0 };
+    /// `FILE_COMBO->AppendLine(UWideString(a))` (the combo's: an open list reopened).
+    fl_combo_append => |o, a, b, c| {
+        let cb = obj::<crate::comboobj::EeUiCombo>(Kind::Combo, o);
+        let list = obj::<crate::listobj::EeUiList>(Kind::List, part_of(o, 2));
+        if !cb.is_null() && !list.is_null() {
+            (*list).with_text_line(a as *const _, |x| crate::comboobj::ee_ui_combo_append_line(cb, list, x));
+        }
+        0
+    };
+    /// `FILE_COMBO->GetList()->InsertLine(UWideString(a), 0, UINoCaseLess)`.
+    fl_combo_insert_sorted => |o, a, b, c| { on_list(part_of(o, 2), |l| l.insert_text(a as *const _, 0, true)); 0 };
+    /// `strlen(FILE_COMBO->GetList()->GetData(a))`.
+    fl_combo_line_length => |o, a, b, c| on_list(part_of(o, 2), |l| line_text_out(l, a, core::ptr::null_mut(), 0));
+    /// `snprintf(b, c, "%s", FILE_COMBO->GetList()->GetData(a))`.
+    fl_combo_line_copy => |o, a, b, c| { on_list(part_of(o, 2), |l| line_text_out(l, a, b as *mut u8, c as usize)); 0 };
+    /// `FILE_COMBO->DeleteLine(a)`.
+    fl_combo_delete_line => |o, a, b, c| { combo(o, Cb::DeleteLine, ul(a), 0, [0.0; 4]); 0 };
+}
+
+list_ops! {
+    /// `((UIEvent*)a)->ProcessEvent(theForm o, NULL)` (the event's kind, eventobj.rs).
+    form_event_process => |o, a, b, c| {
+        crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), o, core::ptr::null_mut()) as isize
+    };
+    /// `((UIEvent*)a)->ProcessEvent((UIForm*)b, (UIEntity*)c)`.
+    mgr_event_process => |o, a, b, c| {
+        crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), b as *mut c_void, c as *mut c_void);
+        0
+    };
+}
+
+/// The bytes of the C++ `UWideString` at `s`.
+unsafe fn wide_text(s: isize) -> isize {
+    // SAFETY: a live UWideString (the caller's), a record handle
+    unsafe { (*(s as *const ee_base::ustring::EeUWideStringObj)).string() as isize }
+}
+
+setters! {
+    /// `SetText(*(UWideString*)c, font d)` (a button).
+    tbl_set_button_text => |a, c, d, f| button(p(a), Bt::SetText, c, d, [0.0; 4]);
+    /// `SetButtonDownSound(UString(c))`.
+    tbl_set_button_down_sound => |a, c, d, f| button_sound(p(a), Bt::SetButtonDownSound, c);
+    /// `SetButtonUpSound(UString(c))`.
+    tbl_set_button_up_sound => |a, c, d, f| button_sound(p(a), Bt::SetButtonUpSound, c);
+    /// `SetListBoxSelectedBgColor(GEColor(f))`: the list's selected rhombus and the combo's colour.
+    tbl_set_combo_selected_bg => |a, c, d, f| {
+        let rh = list(part_of(p(a), 2), Ls::SelectedBackground, 0, 0, [0.0; 4]);
+        crate::draw2d::rhombus_set_color(rh, [*f, *f.add(1), *f.add(2)], || 0);
+        combo(p(a), Cb::SetSelectedColor, 0, 0, rgb(f));
+    };
+    /// `SetTextBoxBgOpacity(f[0])`: the text box's `SetBgOpacity`.
+    tbl_set_combo_text_box_opacity => |a, c, d, f| virt_bg(part_of(p(a), 0), false, one(f));
+    /// `SetTextBoxBgColor(GEColor(f))`: the text box's `SetBgColor`.
+    tbl_set_combo_text_box_color => |a, c, d, f| virt_bg(part_of(p(a), 0), true, rgb(f));
+    /// `SetText(*(UWideString*)c)` (an edit box).
+    tbl_set_edit_text => |a, c, d, f| direct::edit_call(p(a), crate::editobj::EeUiEditCall::SetText, wide_text(c), 0);
+    /// `GetSelectedBackground()->SetColor(GEColor(f))` (a list box).
+    tbl_set_list_selected_bg => |a, c, d, f| {
+        let rh = list(p(a), Ls::SelectedBackground, 0, 0, [0.0; 4]);
+        crate::draw2d::rhombus_set_color(rh, [*f, *f.add(1), *f.add(2)], || 0);
+    };
+    /// `ChangeSelectionIndex(c, false, false)`.
+    tbl_set_list_selection => |a, c, d, f| on_list(p(a), |l| l.change_selection_flags(c as c_ulong, 0));
+    /// `SetText(*(UWideString*)c, font d)` (a status bar).
+    tbl_set_status_text => |a, c, d, f| status(p(a), St::SetText, c, d, [0.0; 4]);
+}
+
+/// A button's sound by name (`UString(c)`, made and freed here).
+unsafe fn button_sound(b: Cpp, call: Bt, c: isize) {
+    // SAFETY: NUL-terminated bytes (the setter's contract)
+    let mut name =
+        ee_base::ustring::EeUStringObj { rec: unsafe { ee_base::ustring::ee_ustring_new_text(c as *const _) } };
+    button(b, call, &name as *const _ as isize, 0, [0.0; 4]);
+    // SAFETY: made above, no longer used
+    unsafe { name.free() };
+}
+
+/// The string list's text (`UILBString::GetGEText()`: the list's first `GEText`).
+///
+/// # Safety
+/// The host contract: `a` a live string list.
+pub(crate) unsafe fn tbl_text_list(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: *mut f32) -> isize {
+    on_list(p(a), |l| l.text(0) as isize)
 }
 
 /// `list->GetScrollBar()` (lle_combo.rs).
@@ -1367,4 +1544,293 @@ pub(crate) fn label_text(l: usize) -> usize {
 /// `edit->GetGEText()`.
 pub(crate) fn edit_text(e: usize) -> usize {
     edit_text_of(e as Cpp) as usize
+}
+
+// ---- the once-virtual members a control's kind answers (LLE/UI round 10: UIControl's family keeps its vtable, but
+// these members ask the kind, controlobj.rs `EeUiControlKind`): the C++ shims that only called them are gone
+
+use crate::controlobj::{ee_ui_control_kind_virt, EeUiControlSlot as Ks};
+
+/// `c->X()` for a member the kind may override: whether the game kind's override ran.
+fn kind_virt(c: Cpp, slot: Ks, a: isize) -> bool {
+    let r = direct::fields(c);
+    // SAFETY: a live control's record
+    !r.is_null() && unsafe { ee_ui_control_kind_virt(r, c, slot, a) }
+}
+/// `c->SetDirty(dirty)`: the kind's, else UIControl's.
+pub(crate) fn virt_set_dirty(c: Cpp, dirty: bool) {
+    if !kind_virt(c, Ks::SetDirty, dirty as isize) {
+        ctl_call(c, C::SetDirty, dirty as isize);
+    }
+}
+/// `c->SetRectangle(rect f)`: a text label's own, else UIControl's.
+///
+/// # Safety
+/// `f` four floats (the rectangle in `UIF4`'s order).
+pub(crate) unsafe fn virt_set_rect(c: Cpp, f: *mut f32) {
+    let r = direct::fields(c);
+    if !r.is_null() {
+        // SAFETY: a live control's record; the contract
+        unsafe { crate::controlobj::ee_ui_control_set_rectangle(r, c, f) };
+    }
+}
+
+ops! {
+    /// `ctl->SetDirty(a)`.
+    ctl_set_dirty => |o, a, b, f| { virt_set_dirty(o, a != 0); 0 };
+    /// `((UIControl*)a)->SetDirty(b)`.
+    ctl_form_ctl_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), b != 0); 0 };
+    /// `((UIControl*)a)->SetDirty(true)` (a group's control).
+    group_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), true); 0 };
+    /// `CB->SetDirty(true)`.
+    combo_a_set_dirty => |o, a, b, f| { virt_set_dirty(o, true); 0 };
+    /// `o->SetRectangle(rect f)`.
+    obj_virt_set_rectangle => |o, a, b, f| { virt_set_rect(o, f); 0 };
+    /// `((UIControl*)a)->SetRectangle(rect f)`.
+    obj_part_set_rectangle => |o, a, b, f| { virt_set_rect(p(a), f); 0 };
+    /// `CB->PartOf(b)->SetRectangle(rect f)`.
+    combo_a_part_set_rectangle => |o, a, b, f| { virt_set_rect(part_of(o, b), f); 0 };
+    /// `CB->AddString()`.
+    combo_a_add_string => |o, a, b, f| direct::combo_call(o, Cb::AddString, 0, 0).unwrap_or(0) as core::ffi::c_long as isize;
+    /// `CB->ChangeSelection()`: the kind's, else the combo box's.
+    combo_a_change_selection => |o, a, b, f| {
+        if !kind_virt(o, Ks::ChangeSelection, 0) {
+            direct::combo_call(o, Cb::ChangeSelection, 0, 0);
+        }
+        0
+    };
+    /// `e->ProcessEnterKey()`: the kind's, else the edit box's.
+    edit_virt_process_enter_key => |o, a, b, f| {
+        if !kind_virt(o, Ks::ProcessEnterKey, 0) {
+            direct::edit_call(o, crate::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
+        }
+        0
+    };
+    /// `s->ChangeRange(a)`: the kind's, else the slider's.
+    slider_change_range => |o, a, b, f| {
+        if !kind_virt(o, Ks::ChangeRange, a) {
+            direct::slider_call(o, crate::sliderobj::EeUiSliderCall::ChangeRange, a as c_ulong as isize, 0);
+        }
+        0
+    };
+    /// `((UIRadioButton*)s)->Check()`: the kind's, else the radio button's.
+    button_radio_check => |o, a, b, f| {
+        if !kind_virt(o, Ks::Check, 0) {
+            direct::button_call(o, Bt::RadioCheck, 0, 0);
+        }
+        0
+    };
+    /// `((UIControl*)a)->GetType()`.
+    form_ctl_type => |o, a, b, f| {
+        let r = direct::fields(p(a));
+        if r.is_null() { 0 } else { crate::controlobj::ee_ui_control_type(r) as isize }
+    };
+}
+
+// ---- UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs): the C++ shims that only made
+// the virtual call are gone
+
+use crate::controlobj::EeUiControlSlot as Vs;
+use crate::ctlslots::{slot_long, slot_of, NO_F};
+
+/// `c->X()` as the C++ member's `long`.
+fn vl(c: Cpp, s: Vs) -> isize {
+    slot_long(c, s)
+}
+/// `c->X(point f)` as the C++ member's `long`.
+///
+/// # Safety
+/// `f` four floats.
+unsafe fn vp(c: Cpp, s: Vs, f: *const f32) -> isize {
+    // SAFETY: the contract
+    slot_of(c, s, 0, 0, unsafe { &f4(f) }) as core::ffi::c_long as isize
+}
+
+ops! {
+    /// `s->ButtonDown()` (the host's button, edit box or slider).
+    obj_button_down => |o, a, b, f| { vl(o, Vs::ButtonDown); 0 };
+    /// `s->ButtonUp()`.
+    obj_button_up => |o, a, b, f| { vl(o, Vs::ButtonUp); 0 };
+    /// `s->MouseOver()`.
+    obj_mouse_over => |o, a, b, f| { vl(o, Vs::MouseOver); 0 };
+    /// `s->MouseMove(point f)`.
+    obj_mouse_move => |o, a, b, f| { vp(o, Vs::MouseMove, f); 0 };
+    /// `ctl->GetTabable()`.
+    obj_tabable => |o, a, b, f| bl(slot_of(o, Vs::GetTabable, 0, 0, &NO_F));
+    /// `ctl->SetLocation(point f)`.
+    obj_set_location => |o, a, b, f| { slot_of(o, Vs::SetLocation, 0, 0, &f4(f)); 0 };
+    /// `ctl->TabbedTo()`.
+    obj_tabbed_to => |o, a, b, f| { vl(o, Vs::TabbedTo); 0 };
+    /// `ctl->MouseLButtonDown()`.
+    obj_mouse_down => |o, a, b, f| vl(o, Vs::MouseLButtonDown);
+    /// `((UIControl*)a)->GetTabable()`.
+    part_tabable => |o, a, b, f| bl(slot_of(p(a), Vs::GetTabable, 0, 0, &NO_F));
+    /// `((UIControl*)a)->CopyData()`.
+    part_copy_data => |o, a, b, f| vl(p(a), Vs::CopyData);
+    /// `((UIControl*)a)->DrawPolygons()`.
+    part_draw_polygons => |o, a, b, f| vl(p(a), Vs::DrawPolygons);
+    /// `((UIControl*)a)->DrawTextA()`.
+    part_draw_text => |o, a, b, f| vl(p(a), Vs::DrawText);
+    /// `((UIControl*)a)->SetLocation(point f)`.
+    part_set_location => |o, a, b, f| { slot_of(p(a), Vs::SetLocation, 0, 0, &f4(f)); 0 };
+    /// `((UIControl*)a)->TabbedFrom()`.
+    part_tabbed_from => |o, a, b, f| { vl(p(a), Vs::TabbedFrom); 0 };
+    /// `((UIControl*)a)->TabbedTo()`.
+    part_tabbed_to => |o, a, b, f| { vl(p(a), Vs::TabbedTo); 0 };
+    /// `((UIControl*)a)->UpdateKeyboard()`.
+    part_update_keyboard => |o, a, b, f| vl(p(a), Vs::UpdateKeyboard);
+    /// `((UIControl*)a)->MouseLButtonDown()`.
+    part_mouse_down => |o, a, b, f| vl(p(a), Vs::MouseLButtonDown);
+    /// `((UIControl*)a)->MouseLButtonUp()`.
+    part_mouse_up => |o, a, b, f| vl(p(a), Vs::MouseLButtonUp);
+    /// `((UIControl*)a)->MouseMove(point f)`.
+    part_mouse_move => |o, a, b, f| vp(p(a), Vs::MouseMove, f);
+    /// `((UIButton*)a)->ButtonDown()`.
+    part_button_down => |o, a, b, f| { vl(p(a), Vs::ButtonDown); 0 };
+    /// `CB->PartOf(b)->MouseLButtonDown()`.
+    combo_a_part_mouse_down => |o, a, b, f| vl(part_of(o, b), Vs::MouseLButtonDown);
+    /// `CB->PartOf(b)->MouseLButtonUp()`.
+    combo_a_part_mouse_up => |o, a, b, f| vl(part_of(o, b), Vs::MouseLButtonUp);
+    /// `CB->PartOf(b)->MouseMove(point f)`.
+    combo_a_part_mouse_move => |o, a, b, f| vp(part_of(o, b), Vs::MouseMove, f);
+    /// `CB->PartOf(b)->UpdateKeyboard()`.
+    combo_a_part_update_keyboard => |o, a, b, f| vl(part_of(o, b), Vs::UpdateKeyboard);
+    /// `CB->PartOf(b)->SetLocation(point f)`.
+    combo_a_part_set_location => |o, a, b, f| { slot_of(part_of(o, b), Vs::SetLocation, 0, 0, &f4(f)); 0 };
+    /// `CB->PartOf(b)->CopyData()`.
+    combo_a_part_copy_data => |o, a, b, f| vl(part_of(o, b), Vs::CopyData);
+}
+
+/// `CB->PartOf(b)->UpdateTranslatedKey(c, d)`.
+///
+/// # Safety
+/// The host contract.
+pub(crate) unsafe fn combo_a_part_translated_key(
+    o: *mut c_void,
+    _a: isize,
+    b: isize,
+    c: isize,
+    d: isize,
+    _f: *mut f32,
+) -> isize {
+    slot_of(part_of(o, b), Vs::UpdateTranslatedKey, c, d as i16 as isize, &NO_F) as core::ffi::c_long as isize
+}
+
+// ---- the combo box constructor's list, label and edit box calls (lle_combo.rs; LLE/UI round 11: once
+// User Interface.cpp shims)
+
+/// `label->SetText(list->GetData(line), true)`.
+pub(crate) fn label_set_text_line(label_c: usize, list_c: usize, line: u32) {
+    let t = on_list(list_c as Cpp, |l| l.line_text(line as usize) as isize);
+    label(label_c as Cpp, Lb::SetText, t, 1, [0.0; 4]);
+}
+/// `edit->SetText(list->GetData(line))`.
+pub(crate) fn edit_set_text_line(edit: usize, list_c: usize, line: u32) {
+    let t = on_list(list_c as Cpp, |l| l.line_text(line as usize) as isize);
+    direct::edit_call(edit as Cpp, crate::editobj::EeUiEditCall::SetText, t, 0);
+}
+/// `label->SetText("", true)`.
+pub(crate) fn label_clear_text(label_c: usize) {
+    label(label_c as Cpp, Lb::SetText, c"".as_ptr() as isize, 1, [0.0; 4]);
+}
+/// `edit->SetText("")`.
+pub(crate) fn edit_clear_text(edit: usize) {
+    direct::edit_call(edit as Cpp, crate::editobj::EeUiEditCall::SetText, c"".as_ptr() as isize, 0);
+}
+/// `label->DeleteLine(0)`.
+pub(crate) fn label_delete_first_line(label_c: usize) {
+    label(label_c as Cpp, Lb::DeleteLine, 0, 0, [0.0; 4]);
+}
+/// `edit->DeleteText()`.
+pub(crate) fn edit_delete_text(edit: usize) {
+    direct::edit_call(edit as Cpp, crate::editobj::EeUiEditCall::Clear, 0, 0);
+}
+/// `list->GetGEText()`.
+pub(crate) fn list_text(list_c: usize) -> usize {
+    on_list(list_c as Cpp, |l| l.text(0))
+}
+/// `list->GetLineCount()`.
+pub(crate) fn list_line_count(list_c: usize) -> u32 {
+    on_list(list_c as Cpp, |l| l.line_count(0) as u32)
+}
+/// `list->ChangeSelectionIndex(index, fire, scroll_to)`.
+pub(crate) fn list_change_selection(list_c: usize, index: u32, fire: bool, scroll_to: bool) {
+    on_list(list_c as Cpp, |l| l.change_selection_flags(index as c_ulong, fire as isize | (scroll_to as isize) << 1));
+}
+
+// ---- the counted objects (LLE/UI round 12: UReferenceCounter's members are Rust's, ee_base util refcount.rs)
+
+/// `object->Reference()` of a counted object (a bitmap, font, event, path or texture).
+pub(crate) fn ref_reference(object: usize) {
+    // SAFETY: a live counted object (the callers' contract)
+    unsafe { ee_base::util::refcount::reference(object as *mut c_void) }
+}
+/// `object->Dereference()` of a counted object (`UReferenceCounter`'s; not a texture's or a model's own).
+pub(crate) fn ref_release(object: usize) {
+    // SAFETY: a live counted object the caller holds a reference to
+    unsafe { ee_base::util::refcount::release(object as *mut c_void) }
+}
+ops! {
+    /// `((UReferenceCounter*)a)->Reference()`.
+    ref_reference_a => |o, a, b, f| { ref_reference(a as usize); 0 };
+    /// `((UReferenceCounter*)a)->Dereference()`.
+    ref_release_a => |o, a, b, f| { ref_release(a as usize); 0 };
+    /// `((GETexture*)a)->Dereference()`: the texture's own (its manager's count, ee_render texobj_tex.rs).
+    texture_release_a => |o, a, b, f| {
+        ee_render::ge::texobj_tex::ee_ge_tex_dereference(ee_render::ge::cppobj::counted(a as usize));
+        0
+    };
+}
+ops! {
+    /// The hot key's event `a`: `ProcessEvent(the form, this hot key)` (`o` its record).
+    hk_process => |o, a, b, f| {
+        let rec = o as *mut crate::hotkeyobj::EeUiHotKeyFields;
+        let hot_key = direct::cpp_of(Kind::HotKey, o);
+        crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), (*rec).mForm, hot_key as *mut c_void);
+        0
+    };
+}
+
+// ---- the forms' managers (LLE/UI round 12): the post-game summary's is Rust-made, its kind word alone
+// (`UIFormManager::mKind`, lle/UIFormManager.h; EEPGSFormManager had no other member); the game's other managers are
+// Rust-made too since round 13, deleted by the game (ee_game screens form_managers.rs)
+extern "C" {
+    fn ee_screens_form_manager_delete(m: usize);
+}
+ops! {
+    /// The form's manager `a` deleted by its kind (`UIForm::SetFormManager`'s and the form's destructor's).
+    form_manager_delete => |o, a, b, f| {
+        if a != 0 && *(a as *const usize) == direct::FORM_MANAGER_POST_GAME {
+            drop(Box::from_raw(a as *mut usize));
+        } else if a != 0 {
+            ee_screens_form_manager_delete(a as usize);
+        }
+        0
+    };
+}
+
+/// `combo->mRust = rust`: the combo box's pointer right after its control record (lle/UIComboBox.h; User
+/// Interface.cpp's static_assert pins it), the record found by the registry.
+pub(crate) fn combo_set_rust(combo: usize, rust: usize) {
+    let record = direct::find(Kind::Control, combo as Cpp) as *mut u8;
+    // SAFETY: the live combo box being constructed: its control record and then its mRust
+    unsafe { *(record.add(core::mem::size_of::<EeUiControlFields>()) as *mut usize) = rust };
+}
+
+/// `list->GetSelectedBackground()->GetColorPerVertex(rgb, rgb, rgb, rgb)` (the rhombus is its Rust primitive alone).
+pub(crate) fn list_selected_color(list: usize, rgb: crate::lle_cpp::EeUiShimF32Out) {
+    let rhombus = direct::list_call(list as Cpp, crate::listobj::EeUiListCall::SelectedBackground, 0, 0).unwrap_or(0);
+    let out = rgb.0 as *const c_void;
+    // SAFETY: the list's live rhombus (a GERhombus is its primitive's pointer, User Interface.cpp's static_assert)
+    unsafe {
+        let prim = ee_render::ge::cppobj::plain::<ee_render::ge::prim::EeGePrim>(rhombus as usize);
+        ee_render::ge::prim::ee_ge_prim_vertices4(
+            prim,
+            ee_render::ge::bmpobj::EeGeBmpOp::VertexGetColor,
+            out,
+            out,
+            out,
+            out,
+        );
+    }
 }

@@ -11,3 +11,12 @@ bool SetWithDefaultPort(const std::string& inText, unsigned short inPort)
 { return ee_won_ipaddr_set_with_default_port(this->mAddr, Bytes(inText), inText.length(), inPort); }
 unsigned short GetPort() const { return ee_won_ipaddr_port(this->mAddr); } //2b31c0, host byte order
 void FromRaw(const EeWonAddr& inRaw) { ee_won_ipaddr_from_raw(this->mAddr, &inRaw); }
+    static IPAddr GetLocalAddr() { return IPAddr(ee_won_ipaddr_local_addr(), AdoptTag()); }
+    void SetPort(unsigned short inPort) { ee_won_ipaddr_set_port(this->mAddr, inPort); }
+    long GetHost() const { return ee_won_ipaddr_host(this->mAddr); } //2b2fb0, host byte order
+    const PlatSockAddrIn& GetSockAddrIn() const
+    { return *static_cast<const PlatSockAddrIn*>(ee_won_ipaddr_sockaddr(this->mAddr)); }
+    std::string GetHostAndPortString(bool inUseOriginal = true) const
+    { std::string aText; ee_won_ipaddr_host_and_port_string(this->mAddr, inUseOriginal, TextSink, &aText); return aText; }
+    int StringCompare(const IPAddr& inOther) const
+    { return ee_won_ipaddr_string_compare_values(this->mAddr, inOther.mAddr); }

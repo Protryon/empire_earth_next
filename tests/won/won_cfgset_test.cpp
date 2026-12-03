@@ -13,7 +13,6 @@
 
 // the forwards' Rust calls, renamed before the headers declare them
 #define ee_won_btn_call TR_btn_call
-#define ee_won_msbtn_call TR_msbtn_call
 #define ee_won_shell_op TR_shell_op
 #define ee_won_multi_call TR_multi_call
 #define ee_won_mhead_call TR_mhead_call
@@ -26,8 +25,6 @@
 #define ee_won_input_call TR_input_call
 #define ee_won_text_call TR_text_call
 #define ee_won_tree_call TR_tree_call
-#define ee_won_wonbtn_call TR_wonbtn_call
-#define ee_won_wonbtn_set_state TR_wonbtn_set_state
 #define ee_won_split_call TR_split_call
 #define ee_won_pane_call TR_pane_call
 #define ee_won_scroller_call TR_scroller_call
@@ -90,7 +87,6 @@ static bool ShellArray(uint32_t op)
 }
 extern "C" {
 ptrdiff_t TR_btn_call(const EeWonButton* o, EeWonBtnCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Btn, o, (uint32_t)c, a, b, d); return 0; }
-ptrdiff_t TR_msbtn_call(const EeWonMsButton* o, EeWonMsBtnCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::MsBtn, o, (uint32_t)c, a, b, d); return 0; }
 ptrdiff_t TR_shell_op(const EeWonShell* o, EeWonShellOp c, ptrdiff_t a, ptrdiff_t b) { Log(F::Shell, o, (uint32_t)c, a, b); return 0; }
 ptrdiff_t TR_multi_call(const EeWonMulti* o, EeWonMultiCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Multi, o, (uint32_t)c, a, b, d); return 0; }
 ptrdiff_t TR_mhead_call(const EeWonMHead* o, EeWonMHeadCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::MHead, o, (uint32_t)c, a, b, d); return 0; }
@@ -103,8 +99,6 @@ ptrdiff_t TR_list_call(const EeWonList* o, EeWonListCall c, ptrdiff_t a, ptrdiff
 ptrdiff_t TR_input_call(const EeWonInput* o, EeWonInputCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Input, o, (uint32_t)c, a, b, d); return 0; }
 ptrdiff_t TR_text_call(const EeWonText* o, EeWonTextCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Text, o, (uint32_t)c, a, b, d); return 0; }
 ptrdiff_t TR_tree_call(const EeWonTree* o, EeWonTreeCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Tree, o, (uint32_t)c, a, b, d); return 0; }
-ptrdiff_t TR_wonbtn_call(const EeWonWonButton* o, EeWonWbCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d, ptrdiff_t e) { Log(F::WonBtn, o, (uint32_t)c, a, b, d, e); return 0; }
-void TR_wonbtn_set_state(const EeWonWonButton* o, int32_t s, void* i, int32_t c, void* f, bool k) { Log(F::WonBtnState, o, 0, s, (intptr_t)i, c, (intptr_t)f, k); }
 ptrdiff_t TR_split_call(const EeWonSplitter* o, EeWonSplitCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d) { Log(F::Split, o, (uint32_t)c, a, b, d); return 0; }
 ptrdiff_t TR_pane_call(const EeWonScrollPane* o, EeWonPaneCall c, ptrdiff_t a, ptrdiff_t b, ptrdiff_t d)
 {
@@ -117,24 +111,38 @@ ptrdiff_t TR_scroller_call(const EeWonScroller* o, EeWonScrollerCall c, ptrdiff_
 }
 
 // ---- the configured component: each class's own storage, its Rust-object members the tracers' markers
+// the views the game header lost (R6 WON GUI round 50: a label and a splitter are Rust-made without one)
+struct Label : Component {
+    EeWonLabel* mRust;
+    intptr_t Call(EeWonLabelCall c,intptr_t a=0,intptr_t b=0) { return ee_won_label_call(this->mRust,c,a,b,0); }
+    void SetHorzAlign(HorzAlign a) { this->Call(EeWonLabelCall::SetHorzAlign,(intptr_t)a); }
+    void SetWrap(bool w) { this->Call(EeWonLabelCall::SetWrap,w); }
+    void SetAdjustHeightToFitText(bool a) { this->Call(EeWonLabelCall::SetAdjustHeightToFitText,a); }
+};
+// Dialog's view as it was in WONLobbyGUI.h before R6 WON round 52 made every dialog Rust-made (a frozen copy: the
+// game's header lost the class)
+struct Dialog : Container {
+    void SetEndOnEscape(int id) { this->DCall(EeWonDlgCall::SetEndOnEscape,id); }
+    EeWonDialog* mDlg;
+    intptr_t DCall(EeWonDlgCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_dlg_call(this->mDlg,c,a,b,cc); }
+};
+// Button's view as it was in WONLobbyGUI.h before R6 WON round 52 made every button Rust-made (a frozen copy)
+struct Button : Component {
+    void SetTextHook(const GUIString& t) { this->KCall(EeWonCompCall::SetTextHook,(intptr_t)&t); }
+    void SetText(const GUIString& t, bool inv) { this->BCall(EeWonBtnCall::SetText,(intptr_t)&t,inv); }
+    const GUIString& GetText() { const GUIString* s = (const GUIString*)this->KCall(EeWonCompCall::ButtonText); return s ? *s : gEmptyGUIString; }
+    void SetCheck(bool c, bool n = false) { this->BCall(EeWonBtnCall::SetCheck,c,n); }
+    void SetButtonFlags(unsigned long f, bool s) { this->BCall(EeWonBtnCall::SetButtonFlags,(intptr_t)f,s); }
+    bool IsChecked() { return (GetButtonFlags() & 0x04) ? true : false; }
+    bool IsPressed() { return (GetButtonFlags() & 0x20) != 0; }
+    unsigned long GetButtonFlags() { return (unsigned long)this->BCall(EeWonBtnCall::GetField,(intptr_t)EeWonBtnField::Flags); }
+    EeWonButton* mBtn;
+    void SetClickSound(Sound* s) { this->BCall(EeWonBtnCall::SetClickSound,(intptr_t)s); }
+    intptr_t BCall(EeWonBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_btn_call(this->mBtn,c,a,b,cc); }
+};
 static void Mark(Component*) {}
 static void Mark(Button* t) { t->mBtn = (EeWonButton*)Mk(F::Btn); }
-static void Mark(MSButtonBase* t) { t->mMsb = (EeWonMsButton*)Mk(F::MsBtn); }
-static void Mark(MultiListArea* t) { t->mMulti = (EeWonMulti*)Mk(F::Multi); }
-static void Mark(MultiListHeader* t) { t->mHead = (EeWonMHead*)Mk(F::MHead); }
-static void Mark(Scrollbar* t) { t->mRust = (EeWonScrollbar*)Mk(F::Bar); }
-static void Mark(TabCtrl* t) { t->mTab = (EeWonTabCtrl*)Mk(F::Tab); }
-static void Mark(ComboBox* t) { t->mCombo = (EeWonComboBox*)Mk(F::Combo); }
 static void Mark(Dialog* t) { t->mDlg = (EeWonDialog*)Mk(F::Dlg); }
-static void Mark(Label* t) { t->mRust = (EeWonLabel*)Mk(F::Label); }
-static void Mark(ListArea* t) { t->mRust = (EeWonList*)Mk(F::List); }
-static void Mark(InputBox* t) { t->mRust = (EeWonInput*)Mk(F::Input); }
-static void Mark(TextArea* t) { t->mRust = (EeWonText*)Mk(F::Text); }
-static void Mark(TreeArea* t) { t->mTree = (EeWonTree*)Mk(F::Tree); }
-static void Mark(WONButton* t) { t->mWb = (EeWonWonButton*)Mk(F::WonBtn); }
-static void Mark(Splitter* t) { t->mRust = (EeWonSplitter*)Mk(F::Split); }
-static void Mark(ScrollArea* t) { t->mPane = (EeWonScrollPane*)Mk(F::Pane); }
-static void Mark(Scroller* t) { t->mRust = (EeWonScroller*)Mk(F::Scroller); }
 template<class T> static T* Fake()
 {
     alignas(16) static unsigned char sStore[4096];
@@ -233,13 +241,13 @@ static std::string Show(const std::vector<Call>& v)
 int main()
 {
     static const int kTables[] = {
-        OrigNs::kButton, OrigNs::kMSButton, OrigNs::kMSArrow, OrigNs::kMSTabButton, OrigNs::kMS3DFrame, OrigNs::kMSCombo,
+        OrigNs::kButton, OrigNs::kMSArrow, OrigNs::kMSTabButton, OrigNs::kMS3DFrame, OrigNs::kMSCombo,
         OrigNs::kMSScrollbar, OrigNs::kMSEtched, OrigNs::kMSTabCtrl, OrigNs::kMSScrollCont, OrigNs::kMSHeader, OrigNs::kMSListCtrl,
-        OrigNs::kPercent, OrigNs::kScheme, OrigNs::kRect, OrigNs::kRect3D, OrigNs::kImageComp, OrigNs::kScreen, OrigNs::kMultiList,
-        OrigNs::kMultiHeader, OrigNs::kScrollbar, OrigNs::kTabCtrl, OrigNs::kBrowser, OrigNs::kCombo, OrigNs::kDialog,
-        OrigNs::kImageButton, OrigNs::kLabel, OrigNs::kListArea, OrigNs::kInput, OrigNs::kTextArea, OrigNs::kTree, OrigNs::kSimple,
-        OrigNs::kWONButton, OrigNs::kSplitter, OrigNs::kWScrollbar, OrigNs::kWHeader, OrigNs::kWListCtrl, OrigNs::kWFrame,
-        OrigNs::kWCombo, OrigNs::kWTabCtrl, OrigNs::kWScrollCont, OrigNs::kScrollArea, OrigNs::kScroller, OrigNs::kSBScroller,
+        OrigNs::kPercent, OrigNs::kScheme, OrigNs::kRect, OrigNs::kRect3D, OrigNs::kImageComp, OrigNs::kScreen,
+        OrigNs::kBrowser, OrigNs::kDialog,
+        OrigNs::kImageButton, OrigNs::kSimple,
+        OrigNs::kWScrollbar, OrigNs::kWHeader, OrigNs::kWListCtrl, OrigNs::kWFrame,
+        OrigNs::kWCombo, OrigNs::kWTabCtrl, OrigNs::kWScrollCont,
         OrigNs::kStretchCenter, OrigNs::kComponent, OrigNs::kSkin, OrigNs::kFont, OrigNs::kImage, OrigNs::kContainer,
         OrigNs::kStretchImage, OrigNs::kImageFilter};
     EeWonCfgTabHost host = {NULL, HRead, HYes, HYes, HText, HPush, HApply, HFail, HClear, HPeek, Arg};

@@ -218,8 +218,12 @@ mod game {
     unsafe fn ee_units_wp_host(op: i32, unit: u64, arg: u64, point: *mut f32) -> i64 {
         let mut f = [0.0f32; 4];
         let f = if point.is_null() { &mut f as *mut [f32; 4] } else { point.cast::<[f32; 4]>() };
-        // SAFETY: the caller's contract (a live unit; `point` null or the statement's buffer)
+        // SAFETY: the caller's contract (a live unit; `point` null or the statement's buffer; units round 21: the
+        // statements whose callee is Rust first, host_fwd.rs)
         unsafe {
+            if let Some(v) = crate::units::host_fwd::cu(op, unit, arg, 0, 0, &mut *f) {
+                return v;
+            }
             crate::units::cu_body::game::ee_units_cu_host(op, unit as usize as *mut std::ffi::c_void, arg, 0, 0, f)
         }
     }
@@ -233,6 +237,40 @@ mod game {
     pub fn host(op: i32, unit: u64, arg: u64) -> i64 {
         if let Some(v) = crate::units::cu_view::wp_view(op, unit) {
             return v;
+        }
+        // units round 20: the unit's StartAction and its class's ActionChanged, Rust bodies called here
+        // SAFETY: the operation's live complex unit
+        unsafe {
+            match op {
+                EE_UNITS_WP_START_ACTION => {
+                    crate::units::cu_body::game::ee_units_cu_body(
+                        crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
+                        unit as usize as *mut std::ffi::c_void,
+                        arg as u32 as i32 as i64,
+                        0,
+                        0,
+                    );
+                    return 0;
+                }
+                EE_UNITS_WP_ACTION_CHANGED => {
+                    let class = (*crate::units::rec::unit(unit)).mUnitClass as usize;
+                    crate::units::uck_kinds::game::ee_units_uck_call(
+                        crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
+                        class as *mut std::ffi::c_void,
+                        unit as usize as *mut std::ffi::c_void,
+                        0,
+                        0,
+                        0,
+                        0.0,
+                    );
+                    return 0;
+                }
+                // units round 20 (fork C): `GetPlayer()->IsHuman()` (the player's kind tag)
+                EE_UNITS_WP_IS_HUMAN => {
+                    return crate::units::cu_fwd_view::human(crate::units::cu_fwd_view::owner(unit));
+                }
+                _ => {}
+            }
         }
         // SAFETY: the operation's live unit (and goal)
         unsafe { ee_units_wp_host(op, unit, arg, std::ptr::null_mut()) }

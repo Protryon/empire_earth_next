@@ -28,18 +28,11 @@ public:
         ee_contagion_manager_assign(this->mRust, inOther.mRust);
         return *this;
     }
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
+    // (Load, Save: ee_contagion_manager_load, _save over mRust)
     // the loaded helpers' calamities by index (helpers whose calamity is gone are destroyed)
     long RestorePointers(std::vector<EECalamity*>& inCalamities) { return ee_contagion_manager_restore(this->mRust, reinterpret_cast<const uint64_t*>(inCalamities.data()), inCalamities.size()); }
-    // the new helper's id (the plague passes its target unit, the area effects none)
-    long CreateContagionHelper(EEContagionFunctor* inFunctor, EECalamity* inCalamity, EEUnit* inTargetUnit)
-    {
-        return ee_contagion_manager_create(this->mRust, (uint64_t)(uintptr_t)inFunctor, (uint64_t)(uintptr_t)inCalamity,
-                                           (uint64_t)(uintptr_t)inTargetUnit);
-    }
-    bool DestroyContagionHelper(long inHelperID) { return ee_contagion_manager_destroy(this->mRust, inHelperID); }
-    EEContagionHelper* GetContagionHelper(long inHelperID) { return ee_contagion_manager_helper(this->mRust, inHelperID); }
+    // (CreateContagionHelper, DestroyContagionHelper, GetContagionHelper: ee_contagion_manager_create, _destroy,
+    // _helper over mRust, called by gamecpp's calamity bodies)
 
     EeContagionManager* mRust;
 };

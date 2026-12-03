@@ -659,6 +659,77 @@ unsafe fn of<'a>(shell: isize) -> Option<&'a EeWonModel> {
     unsafe { (*((shell as usize + SHELL_MODEL) as *const *const EeWonModel)).as_ref() }
 }
 
+/// A game shell's Rust game (`LobbyGame::mEE`, the member after the model: WONLobbyModelObj.h asserts the offset);
+/// NULL for a plain game.
+pub(crate) fn shell_ee(game: isize) -> *const crate::eegame::EeWonEeGame {
+    // SAFETY: a live LobbyGame shell
+    unsafe {
+        *((game as usize + SHELL_MODEL + std::mem::size_of::<usize>()) as *const *const crate::eegame::EeWonEeGame)
+    }
+}
+
+/// A game shell's hook `call` (`LobbyGame`'s virtual: the Rust game's, or `None` for a plain game, whose hooks are
+/// the base's); `isize::MIN` when a hook's read threw (the exception kept for the C++ that rethrows it).
+pub(crate) fn ee_hook(game: isize, call: crate::eegame::EeWonEeGameCall, a: isize, b: isize) -> Option<isize> {
+    let ee = shell_ee(game);
+    // SAFETY: the game's live Rust game
+    (!ee.is_null()).then(|| unsafe { crate::eegame::ee_won_eegame_call(ee, call, a, b, 0, 0) })
+}
+
+/// `Held(LobbyPlayer::CreatePlayer())` through `shell`'s model host (its factories are the C++'s).
+pub(crate) fn new_player(shell: isize) -> isize {
+    // SAFETY: the host's contract
+    unsafe { (must(shell).host)(EeWonModelOp::NewPlayer, 0, 0, 0) }
+}
+
+/// A shell's model object (`mModel`, as an integer).
+pub(crate) fn shell_model(shell: isize) -> isize {
+    // SAFETY: a live shell's first member
+    unsafe { *((shell as usize + SHELL_MODEL) as *const isize) }
+}
+
+/// The model host's ops the game answers in Rust (LobbyModelHost.cpp's ModelHost until WON lobby/net 43): the
+/// saved settings' reads, the game's hooks (the Rust game's when the
+/// shell holds one; a plain game's, and the player's, are the base's: no C++ class overrides them since EELobbyGame
+/// and EELobbyPlayer were folded), the connection's close and the summary read over a reader of the bytes. The
+/// factories stay C++ (WONLobbyPrv.cpp's ModelHost).
+fn game_op(op: EeWonModelOp, a: isize, bb: isize, c: isize) -> Option<isize> {
+    use crate::eegame::EeWonEeGameCall as G;
+    use EeWonModelOp as O;
+    Some(match op {
+        // the references (ee_won_net rc.rs; WON lobby/net 43's crash was the rows' AddRef, not these: hostops.rs)
+        O::AddRef | O::Release => return crate::hostops::rc(op == O::AddRef, a),
+        O::NameIgnored | O::CdKeyBlocked | O::FindFriend => crate::persistobj::game_model_op(op, a),
+        // the base's IsTeammate (false), CopyFromHook (nothing), GetJoinStatusHook (joinable)
+        O::PlayerIsTeammate | O::GameCopyFromHook | O::GameJoinStatusHook => 0,
+        O::GameHostHook => {
+            ee_hook(a, G::HandleHostGameHook, bb, 0);
+            0
+        }
+        O::GamePlayerLeftHook => {
+            ee_hook(a, G::HandlePlayerLeftHook, bb, c);
+            0
+        }
+        O::GameCanStartHook => ee_hook(a, G::CanStartGameHook, 0, 0).map_or(1, |r| b(r != 0)),
+        O::ConnectionClose => {
+            ee_won_net::cppnet::queue_close(a as *mut c_void, -1);
+            0
+        }
+        // `ReadBuffer aBuffer(b, c); g->ReadSummary(aBuffer)`
+        O::GameReadSummaryBytes => {
+            let mut r = ee_won_net::buffer::EeWonReadBuffer::new(bb as *const u8, c as c_ulong);
+            crate::modelbuf::game_call(
+                a,
+                crate::modelbuf::EeWonModelBufCall::ReadSummary,
+                &mut r as *mut _ as isize,
+                0,
+                0,
+            )
+        }
+        _ => return None,
+    })
+}
+
 /// A C++ shell's member `f` (`MGet(f)`; 0 for NULL).
 ///
 /// # Safety
@@ -721,6 +792,11 @@ impl EeWonModel {
     fn op(&self, op: EeWonModelOp, a: isize, b: isize, c: isize) -> isize {
         if op == EeWonModelOp::TextOfUnits {
             if let Some(r) = crate::lobbytext::model_text(a, b) {
+                return r;
+            }
+        }
+        if ee_won_gui::compobj::is_game() {
+            if let Some(r) = game_op(op, a, b, c) {
                 return r;
             }
         }
@@ -2042,6 +2118,10 @@ pub unsafe extern "C" fn ee_won_model_free(m: *mut EeWonModel) {
     let host = m.host;
     drop(m);
     for p in held.into_iter().filter(|p| *p != 0) {
+        if ee_won_gui::compobj::is_game() {
+            crate::hostops::rc(false, p);
+            continue;
+        }
         // SAFETY: the host's contract
         unsafe { host(EeWonModelOp::Release, p, 0, 0) };
     }
@@ -2938,17 +3018,14 @@ pub(crate) fn set(shell: isize, f: EeWonModelField, v: isize) {
 /// A reference on a model object taken (its shell's `AddRef`, through its own host); NULL: none.
 pub(crate) fn hold(shell: isize) {
     if shell != 0 {
-        let host = must(shell).host;
-        // SAFETY: the host's contract
-        unsafe { host(EeWonModelOp::AddRef, shell, 0, 0) };
+        must(shell).op(EeWonModelOp::AddRef, shell, 0, 0);
     }
 }
 /// A reference on a model object given back (it may be deleted); NULL: none.
 pub(crate) fn release(shell: isize) {
     if shell != 0 {
-        let host = must(shell).host;
-        // SAFETY: the host's contract; nothing of the object is used after
-        unsafe { host(EeWonModelOp::Release, shell, 0, 0) };
+        // (nothing of the object is used after)
+        must(shell).op(EeWonModelOp::Release, shell, 0, 0);
     }
 }
 /// `SmartPtr<model object>::operator=`: the old one released, then the new one taken.
@@ -3048,6 +3125,41 @@ pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize, bb: i
     })
 }
 
+/// `GetName()` of the client, game or friend `obj` (its text's data, not held; NULL: empty).
+pub(crate) fn name_of(obj: isize, client: bool, game: bool) -> isize {
+    use EeWonModelField as F;
+    must(obj).get(if client {
+        F::ClientName
+    } else if game {
+        F::GameName
+    } else {
+        F::FriendName
+    })
+}
+
+/// `((LobbyGame*)game)->GetIsHost()`.
+pub(crate) fn game_is_host(game: isize) -> bool {
+    must(game).game().is_host.get()
+}
+
+/// The lobby dialogs' ops on a lobby game (lobbydlg.rs `EeWonLobbyDlgOp`; LobbyDialogHost.cpp's until R6 WON
+/// lobby/net round 44): its setters and reads (`a` the game's shell).
+pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, bb: isize) -> Option<isize> {
+    use crate::lobbydlg::EeWonLobbyDlgOp as O;
+    let f = match op {
+        O::GameIsHost => return Some(b(game_is_host(a))),
+        O::GameRust => return Some(shell_ee(a) as isize),
+        O::GameSetAskToJoin => EeWonModelField::GameAskToJoin,
+        O::GameSetInviteOnly => EeWonModelField::GameInviteOnly,
+        O::GameSetSkill => EeWonModelField::GameSkill,
+        _ => return None,
+    };
+    // `aGame->SetAskToJoin(b != 0)` .. `SetSkill((long)b)`
+    let v = if f == EeWonModelField::GameSkill { bb as i32 as isize } else { (bb != 0) as isize };
+    set(a, f, v);
+    Some(0)
+}
+
 /// The lobby controls' ops on the games and clients (lobbyctl.rs `EeWonLobbyCtlOp`; LobbyCtrlHost.cpp's).
 pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, bb: isize, c: isize) -> Option<isize> {
     use crate::lobbyctl::EeWonLobbyCtlOp as O;
@@ -3089,6 +3201,13 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, bb: isize, 
         O::ClientId => m().client().id.get() as isize,
         O::ClientHasPlayer => b(m().client().player.get() != 0),
         O::ClientPlayer => m().client().player.get(),
+        // WON lobby/net 43 (LobbyCtrlHost.cpp's): the games', lists' and players' reads, the references
+        O::GameCanReady => b(ee_hook(a, crate::eegame::EeWonEeGameCall::CanReadyHook, 0, 0).is_none_or(|r| r != 0)),
+        O::GameMatchesSpec => b(staging::matches_room_spec(bb as i32, m().game().game_type.get() as i32)),
+        O::ClientsAt => m().list().clients.at(bb as usize),
+        O::GameRust => shell_ee(a) as isize,
+        O::PlayerSlot => m().get(EeWonModelField::PlayerSlot),
+        O::AddRef | O::Release => return crate::hostops::rc(op == O::AddRef, a),
         _ => return None,
     })
 }

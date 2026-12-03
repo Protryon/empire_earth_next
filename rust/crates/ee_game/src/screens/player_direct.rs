@@ -3,8 +3,6 @@
 //! shim (EEUIFMGMainGroup.cpp, EEUserInterface.cpp, EECivilizationBuilder.cpp) reading or writing a plain member of
 //! a player, whose records are Rust's (ee_sim world player_fields.rs): read and written here in place.
 
-use ee_sim::world::player_fields::saved_of;
-
 /// `gWorld.GetCurrentPlayer()` (0: none).
 fn current_player() -> u64 {
     // SAFETY: the interface's calls come from the game's thread inside a C++ host, which holds the world
@@ -12,13 +10,87 @@ fn current_player() -> u64 {
     ee_sim::world::WorldView::global(&t).and_then(|w| w.current_player()).map_or(0, |p| p.handle())
 }
 
-/// `ctx->mPlayer->mCivUpgradesPurchased` (`ctx` the `EECivFileContext*`: its file pointer, then its player pointer,
-/// EECivilizationBuilder.cpp).
-pub(crate) fn civf_purchased(ctx: usize) -> bool {
+/// `ctx->mPlayer->mCivilization.SetName(ctx->mName)`: `mName = the name`, `mUnchanged = false` (`ctx` the
+/// civilization file host's context, civ_file_calls.rs).
+pub(crate) fn civf_civ_set_name(ctx: usize) {
+    let (_, civ) = civf_player(ctx);
+    // SAFETY: the context player's live civilization; the context's live name
+    unsafe {
+        let name = crate::screens::civ_file_calls::context(ctx).name.rec;
+        ee_base::ustring::ee_uwstring_assign((*civ).mName.rec, name);
+        (*civ).mUnchanged = false;
+    }
+}
+
+/// `ctx->mPlayer` (`ctx` the `CivFileContext*`: its second word) and its civilization (`&mPlayer->mCivilization`).
+fn civf_player(ctx: usize) -> (u64, *mut ee_sim::units::player_civ::EeGameCivFields) {
     // SAFETY: the civilization file host's live context, its second word the player pointer
-    let player = unsafe { *(ctx as *const usize).add(1) };
+    let player = unsafe { *(ctx as *const usize).add(1) } as u64;
+    (player, ee_sim::units::player_objects::civilization_of(player))
+}
+
+// The civilization file host's civilization calls (player/tech round 12: were EECivilizationBuilder.cpp's shims
+// over the context player's `mCivilization`, whose record is Rust's)
+
+/// `ee_civ_upgrades_clear(&mPurchasedUpgrades)`
+pub(crate) fn civf_civ_clear(ctx: usize) {
+    let (_, civ) = civf_player(ctx);
+    // SAFETY: the context player's live civilization
+    unsafe { ee_sim::units::player_civ::ee_civ_upgrades_clear(&mut (*civ).mPurchasedUpgrades) };
+}
+
+/// `mAvailablePoints = mMaxPoints`
+pub(crate) fn civf_civ_points_to_max(ctx: usize) {
+    let (_, civ) = civf_player(ctx);
+    // SAFETY: as above
+    unsafe { (*civ).mAvailablePoints = (*civ).mMaxPoints };
+}
+
+/// `SetPointsAndMax(points)`
+pub(crate) fn civf_civ_set_points_and_max(ctx: usize, points: u64) {
+    let (_, civ) = civf_player(ctx);
+    // SAFETY: as above
+    unsafe {
+        (*civ).mMaxPoints = points as _;
+        (*civ).mAvailablePoints = points as _;
+    }
+}
+
+/// `SetPoints(0)`
+pub(crate) fn civf_civ_set_points(ctx: usize) {
+    let (_, civ) = civf_player(ctx);
+    // SAFETY: as above
+    unsafe { (*civ).mAvailablePoints = 0 };
+}
+
+/// `GetMaxPoints()`
+pub(crate) fn civf_civ_max_points(ctx: usize) -> u64 {
+    let (_, civ) = civf_player(ctx);
+    // SAFETY: as above
+    unsafe { (*civ).mMaxPoints as u64 }
+}
+
+/// the last `civf_civ_can_afford`'s cost (`civf_cost`)
+static CIVF_COST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// `ee_gamecpp_civ_can_afford(civilization, upgrade, &cost)`, the cost kept for [`civf_cost`]
+pub(crate) fn civf_civ_can_afford(ctx: usize, upgrade: u32) {
+    let (_, civ) = civf_player(ctx);
+    let mut cost: std::ffi::c_ulong = CIVF_COST.load(std::sync::atomic::Ordering::Relaxed) as _;
+    crate::civilization::ee_gamecpp_civ_can_afford(civ.cast(), upgrade, &mut cost);
+    CIVF_COST.store(cost as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn civf_cost() -> u64 {
+    CIVF_COST.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `ee_gamecpp_civ_buy(civilization, upgrade, mPlayerID, true)`
+pub(crate) fn civf_civ_buy(ctx: usize, upgrade: u32) {
+    let (player, civ) = civf_player(ctx);
     // SAFETY: the context's live player
-    unsafe { (*saved_of(player as u64)).mCivUpgradesPurchased }
+    let id = unsafe { (*ee_sim::world::player_fields::rts_of(player)).mPlayerID };
+    crate::civilization::ee_gamecpp_civ_buy(civ.cast(), upgrade, id as std::ffi::c_long, true);
 }
 
 /// `static_cast<EEUnit*>(rec->mPicked)->mPlayer->mEnemies[gWorld.GetCurrentPlayer()->mPlayerID] != 0` (`rec` the

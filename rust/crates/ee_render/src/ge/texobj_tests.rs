@@ -620,7 +620,7 @@ unsafe extern "C" fn quiet_tex_host(
 fn a_cpp_managers_texture_operations_are_the_forwarders_calls() {
     use crate::ge::cppobj::CppCounted;
     use crate::ge::texobj_tex::{self as tex, EeGeTexVal};
-    let mut cpp = CppCounted { vtable: std::ptr::null(), count: 3, rust: std::ptr::null_mut() };
+    let mut cpp = CppCounted { kind: 0, count: 3, rust: std::ptr::null_mut() };
     let obj = &mut cpp as *mut CppCounted as usize;
     let t = EeGeTexture::create(quiet_tex_host, obj, 0);
     cpp.rust = t.cast();

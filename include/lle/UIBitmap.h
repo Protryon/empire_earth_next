@@ -18,22 +18,10 @@ public:
              unsigned long inIndex)
         : UIControl(kControlTypeBitmap, inId, inRectangle, inForm, inIndex, 0)
     {
-        this->Call(EeUiBitmapCall::Init, (intptr_t)inBitmap);
+        this->mControlKind = EeUiControlKind::Bitmap; this->Call(EeUiBitmapCall::Init, (intptr_t)inBitmap);
     }
-    virtual ~UIBitmap() { this->Call(EeUiBitmapCall::Release); }
-    virtual long CopyData() { return (long)this->Call(EeUiBitmapCall::CopyData); }
-    virtual long DrawPolygons() { return (long)this->Call(EeUiBitmapCall::DrawPolygons); }
-    virtual long DrawTextA() { return (long)this->Call(EeUiBitmapCall::DrawText); }
     GEBitmap* GetBitmap() const { return static_cast<GEBitmap*>(this->mBitmap); }
     void SetBitmap(GEBitmap* inBitmap) { this->Call(EeUiBitmapCall::SetBitmap, (intptr_t)inBitmap); }
-    virtual long UpdateKeyboard() { return kErrorOK; }
-    virtual long MouseLButtonDown() { return kErrorOK; }
-    virtual long MouseLButtonUp() { return kErrorOK; }
-    virtual long MouseMove(const GE2DPoint& inLocation) { return kErrorOK; }
-    virtual long MouseRButtonDown() { return kErrorOK; }
-    virtual long MouseRButtonUp() { return kErrorOK; }
-    virtual void TabbedTo() {}
-    virtual void TabbedFrom() {}
     // the Rust record's calls out: UIControl's and the media's ops on this control (ee_ui lle_hosts.rs)
     static intptr_t Op(void* inObj, EeUiOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d, float* f)
     { return ee_ui_bitmap_host(static_cast<UIControl*>(static_cast<UIBitmap*>(static_cast<EeUiBitmapFields*>(inObj))), inOp, a, b, c, d, f); }

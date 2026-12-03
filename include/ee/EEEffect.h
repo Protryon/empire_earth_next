@@ -48,10 +48,7 @@ public:
     void Release() { ee_gfx_effect_release(this->Head()); }   // the last reference destroys it
     long GetKind() const { return this->mRecord->kind; }
     EEEffectHandle GetHandle() const { return EEEffectHandle{this->mRecord->handle}; }
-    // the weather storms' (EEEMStorm's): the tiles moved one step towards a new centre, the tiles' bounds, the
-    // centre, the number of tiles (EEEffectHost.cpp)
-    void Move(const U2DPoint<long>& inCenter, U2DRectangle<long>& outBounds);
-    U2DPoint<long> GetCenterPoint() const;
+    // the weather storms' (EEEMStorm's) number of tiles (their move and centre: gamecpp weather.rs)
     unsigned long GetTileCount() const { return ee_gfx_storm_tile_count(this->mRecord); }
 
     // the head (ee_gfx effect_obj.rs EeGfxEffectHead, in its order)

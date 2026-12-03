@@ -10,6 +10,7 @@ use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::obj_fields::EeUnitsGhostFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+use ee_sim::world::heads;
 use ee_sim::world::heads::{
     CalamityHead, ClientHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead, ServerHead,
 };
@@ -26,12 +27,30 @@ fn at_head<T>(object: P, offset: usize) -> *mut T {
     (object + offset) as *mut T
 }
 
-/// A calamity's plain members (`EeCalamityFields`, after `FSRestorable`'s vtable pointer).
+/// A calamity's plain members (`EeCalamityFields`, its first base).
 ///
 /// # Safety
 /// `c` is a live `EECalamity`.
 pub unsafe fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields {
     at_head(c, core::mem::offset_of!(CalamityHead, fields))
+}
+
+/// A calamity's last members (`EeCalamityTail`: the effect generations, the tile; game core round 25).
+pub fn cal_tail<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityTail {
+    // SAFETY: the caller's live calamity's record, used before the next C++ call
+    unsafe { &mut *at_head(c, core::mem::offset_of!(CalamityHead, tail)) }
+}
+
+/// A calamity's remembered tile (x, y).
+pub fn cal_tile(c: P) -> [std::ffi::c_ulong; 2] {
+    let t = cal_tail(c).mTilePlaceHolder1;
+    [t.mX, t.mY]
+}
+
+/// A calamity class's record (`EECalamityClass`'s only base and its only data: no vtable, no member of its own, so the
+/// record is at the class's address; game core round 25, was the KlFields case).
+pub fn kl_fields(kl: P) -> *mut ee_sim::tech::calamity_class::EeCalamityClassFields {
+    kl as *mut _
 }
 
 /// The environment manager's numbers (`EeEnvironmentFields`, after `FSPersistent`).
@@ -96,6 +115,22 @@ pub unsafe fn world_options_at(w: P) -> *mut EeAppOptionsFields {
     unsafe { opt_fields(world_options_ptr(w)) }
 }
 
+/// `&st->mGameOptions` (a game state's `EEGameOptions`; every `EEGameState` has gGameState's layout, global_objects.rs).
+pub fn state_options_ptr(st: P) -> P {
+    st + super::global_objects::STATE_OPTIONS
+}
+
+/// A game state's options' plain members.
+pub fn state_options<'a>(st: P) -> &'a mut EeAppOptionsFields {
+    // SAFETY: the caller's live game state's options
+    unsafe { &mut *opt_fields(state_options_ptr(st)) }
+}
+
+/// `gGameState.mGameOptions`' plain members.
+pub fn g_state_options<'a>() -> &'a mut EeAppOptionsFields {
+    state_options(super::global_objects::state())
+}
+
 /// The record `pick` names in `object` (the object's address plus the record's offset).
 fn at<T>(object: P, pick: fn(&EeWorldLayout) -> u64) -> *mut T {
     (object + pick(layout()) as usize) as *mut T
@@ -106,7 +141,7 @@ fn at<T>(object: P, pick: fn(&EeWorldLayout) -> u64) -> *mut T {
 /// # Safety
 /// `u` is a live unit (an `RTSUnit*`, `EEUnit*` or `EEComplexUnit*`: the same address).
 pub unsafe fn un_rts(u: P) -> *mut EeUnitsRtsUnitFields {
-    at(u, |l| l.rts_unit_fields)
+    (u + heads::RTS_UNIT_FIELDS) as *mut _
 }
 
 /// An `EEUnit`'s record.
@@ -114,7 +149,7 @@ pub unsafe fn un_rts(u: P) -> *mut EeUnitsRtsUnitFields {
 /// # Safety
 /// `u` is a live `EEUnit` (or `EEComplexUnit`).
 pub unsafe fn un_fields(u: P) -> *mut EeUnitsUnitFields {
-    at(u, |l| l.unit_fields)
+    (u + heads::UNIT_FIELDS) as *mut _
 }
 
 /// An `EEComplexUnit`'s record.
@@ -122,7 +157,14 @@ pub unsafe fn un_fields(u: P) -> *mut EeUnitsUnitFields {
 /// # Safety
 /// `cx` is a live `EEComplexUnit`.
 pub unsafe fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
-    at(cx, |l| l.complex_unit_fields)
+    (cx + heads::COMPLEX_UNIT_FIELDS) as *mut _
+}
+
+/// `gUnitClassTable[k]` (0 for an empty slot or past the table).
+pub fn uc_at(k: usize) -> P {
+    // SAFETY: a read of the table (a listed class is live while the world is)
+    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    ee_sim::world::view::ClassView::by_index(&t, k).map_or(0, |c| c.handle() as P)
 }
 
 /// An `EEUnitClass`'s record.
@@ -157,12 +199,13 @@ pub unsafe fn pl_fields(pl: P) -> *mut EeUnitsPlayerFields {
     player_fields::fields_of(pl as u64)
 }
 
-/// An `EEGhostUnit`'s record (its first base, after the vtable pointer: EEGhostUnit.cpp checks the offset).
+/// An `EEGhostUnit`'s record (its first base, at offset 0 since units round 19 took its vtable: EEComplexUnit.cpp
+/// checks the offset).
 ///
 /// # Safety
 /// `g` is a live ghost.
 pub unsafe fn ghost_fields(g: P) -> *mut EeUnitsGhostFields {
-    (g + core::mem::size_of::<usize>()) as *mut EeUnitsGhostFields
+    g as *mut EeUnitsGhostFields
 }
 
 /// A computer player's record (`EeCpFields`, at the layout's offset in `EEComputerPlayer`).
@@ -170,7 +213,7 @@ pub unsafe fn ghost_fields(g: P) -> *mut EeUnitsGhostFields {
 /// # Safety
 /// `c` is a live computer player.
 pub unsafe fn cp_fields(c: P) -> *mut ee_sim::cp::fields::EeCpFields {
-    at(c, |l| l.cp_fields)
+    ee_sim::cp::fields::fields_of(c as u64)
 }
 
 /// Player `index`'s computer player (`gWorld.mPlayers[index]->mComputerPlayer`; 0 for none).
@@ -201,10 +244,44 @@ pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
     unsafe { &*un_rts(u) }
 }
 
+/// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
+pub fn unit_next(u: P) -> P {
+    rts(u).mNext as P
+}
+
+/// `unit->mTileNode->mNext` (`which` 0) or `->mPrev` (1): the unit's neighbours in the world's chain.
+fn tile_link(u: P, which: usize) -> P {
+    let node = rts(u).mTileNode as *const P;
+    // SAFETY: a chained unit's live node (RTSUnitLink: mNext, mPrev)
+    unsafe { *node.add(which) }
+}
+
+/// `static_cast<EEUnit*>(unit->mTileNode->mNext)`
+pub fn unit_tile_next(u: P) -> P {
+    tile_link(u, 0)
+}
+
+/// `static_cast<EEUnit*>(unit->mTileNode->mPrev)`
+pub fn unit_tile_prev(u: P) -> P {
+    tile_link(u, 1)
+}
+
+/// `player->IsHuman()` (its kind tag)
+pub fn player_is_human(p: P) -> bool {
+    ee_sim::units::player_kind::kind_of(p as u64) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
+}
+
 /// An `EEUnit`'s record ([`un_fields`]).
 pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
     // SAFETY: the caller's live unit
     unsafe { &mut *un_fields(u) }
+}
+
+/// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
+/// with one before it).
+pub fn gate_is_side_part(gate: P) -> bool {
+    let (next, previous) = (cx(gate).mNextPart as P, cx(gate).mPreviousPart as P);
+    previous != 0 && (next == 0 || cx(next).mNextPart.is_null())
 }
 
 /// An `EEComplexUnit`'s record ([`cx_fields`]).
@@ -231,6 +308,14 @@ pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
     unsafe { &*at(s, |l| l.stats_fields) }
 }
 
+/// `player->GetUpgrade(unit_type)` (`mUnitClassUpgrades[unit_type]`).
+pub fn player_upgrade(player: P, unit_type: std::ffi::c_ulong) -> P {
+    // SAFETY: a live player's upgrade array (one entry a unit class)
+    unsafe {
+        *(*ee_sim::units::player_objects::objects_of(player as u64)).mUnitClassUpgrades.add(unit_type as usize) as P
+    }
+}
+
 /// An `EEUnitClassUpgrade`'s pointer members.
 pub fn stats_links<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeLinks {
     // SAFETY: the caller's live upgrade
@@ -243,10 +328,10 @@ pub fn saved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
     unsafe { &mut *pl_saved(pl) }
 }
 
-/// An `EEGhostUnit`'s record (right after its vtable pointer: EEGhostUnit.cpp checks it).
+/// An `EEGhostUnit`'s record (its first base, at offset 0: [`ghost_fields`]).
 pub fn ghost<'a>(g: P) -> &'a EeUnitsGhostFields {
     // SAFETY: the caller's live ghost
-    unsafe { &*((g + std::mem::size_of::<usize>()) as *const EeUnitsGhostFields) }
+    unsafe { &*ghost_fields(g) }
 }
 
 /// An `EETown`'s record (`EeTownFields`).
@@ -273,22 +358,22 @@ pub fn g_physics_rts<'a>() -> &'a mut EeRtsPhysicsFields {
 
 /// A physics' `RTSPhysics` record.
 pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
-    // SAFETY: the caller's live physics' record (RTSPhysics.cpp's cast)
-    unsafe { &mut *sys::ee_rtsphyscpp_fields(physics) }
+    // SAFETY: the caller's live physics' record
+    unsafe { &mut *crate::rts::physics::fields_of(physics) }
 }
 
-/// `gGraphics`' `RTSGraphics` record.
+/// `gGraphics`' record (the object is its record since LLE/UI round 8's fold).
 pub fn g_graphics_rts<'a>() -> &'a mut crate::rts::graphics::EeRtsGraphicsFields {
-    let graphics = super::globals::get!(gGraphics) as P;
-    // SAFETY: the live graphics' record (RTSGraphics.cpp's cast)
-    unsafe { &mut *sys::ee_rtsgcpp_fields(graphics) }
+    let graphics = super::globals::get!(gGraphics) as *mut crate::rts::graphics::EeRtsGraphicsFields;
+    // SAFETY: the live graphics object
+    unsafe { &mut *graphics }
 }
 
 /// `gMouse`'s `RTSMouse` record.
 pub fn g_mouse_rts<'a>() -> &'a mut crate::rts::mouse::EeRtsMouseFields {
     let mouse = super::globals::get!(gMouse) as P;
-    // SAFETY: the live mouse's record (RTSMouse.cpp's cast)
-    unsafe { &mut *sys::ee_rtsmcpp_fields(mouse) }
+    // SAFETY: the live mouse's record (EEMouse is its record alone)
+    unsafe { &mut *(mouse as *mut crate::rts::mouse::EeRtsMouseFields) }
 }
 
 /// The main game form's record (`gUIManager->GetMainGameForm()`; None without the form or its registered offset).
@@ -301,7 +386,13 @@ pub fn main_form<'a>() -> Option<&'a mut crate::screens::main_form_fields::EeScr
 /// `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).
 pub fn lobby_options<'a>() -> &'a mut crate::app::game_options::EeAppOptionsFields {
     // SAFETY: the world's options live for the process
-    unsafe { &mut *super::rec(super::O::LobbyOptions, 0) }
+    unsafe { &mut *opt_fields(lobby_options_ptr()) }
+}
+
+/// `&gWorld.mLobbyOptions` (the `EEGameOptions` whose record [`lobby_options`] is: the world layout's
+/// `world_lobby_options`).
+pub fn lobby_options_ptr() -> P {
+    g_world() + layout().world_lobby_options as usize
 }
 
 /// A terrain type's record (`EETerrainTypeTable`'s only base, no vtable: the same address).
@@ -318,8 +409,7 @@ pub fn world_map_rts<'a>() -> &'a mut ee_sim::world::map_fields::EeUnitsRtsMapFi
 
 /// A terrain's record (`EETerrainTable`'s base: its cast, one case).
 pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
-    // SAFETY: the caller's live terrain
-    unsafe { &mut *super::rec(super::O::DtTerrainFields, t) }
+    super::db_media::terrain_fields(t)
 }
 
 /// A goal's head record (a goal object is headed by it).
@@ -352,17 +442,17 @@ pub fn settings<'a>() -> &'a mut crate::app::settings::EeAppSettingsFields {
     unsafe { &mut *sys::ee_screenscpp_settings_fields(false) }
 }
 
+/// `EEGamePreferences::sDefaultSettings` (read only).
+pub fn default_settings() -> *mut crate::app::settings::EeAppSettingsFields {
+    // SAFETY: the defaults live for the process
+    unsafe { sys::ee_screenscpp_settings_fields(true) }
+}
+
 /// cbindgen:ignore
 mod sys {
     extern "C" {
         /// `inDefaults ? &EEGamePreferences::sDefaultSettings : &gGamePreferences.GetSettings()` (EEScreens.cpp)
         pub fn ee_screenscpp_settings_fields(defaults: bool) -> *mut crate::app::settings::EeAppSettingsFields;
-        /// `static_cast<EeRtsPhysicsFields*>(physics)` (RTSPhysics.cpp)
-        pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut crate::rts::physics::EeRtsPhysicsFields;
-        /// `static_cast<EeRtsGraphicsFields*>(graphics)` (RTSGraphics.cpp)
-        pub fn ee_rtsgcpp_fields(graphics: usize) -> *mut crate::rts::graphics::EeRtsGraphicsFields;
-        /// `static_cast<EeRtsMouseFields*>(mouse)` (RTSMouse.cpp)
-        pub fn ee_rtsmcpp_fields(mouse: usize) -> *mut crate::rts::mouse::EeRtsMouseFields;
     }
 }
 
@@ -396,6 +486,13 @@ pub fn cal_links<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityL
 
 // ---- round 18, fork C: `gWorld`'s records (the layout's registered world)
 
+/// `gWorld.mUnits.mFirst`: the world's unit chain's first unit (0 for none).
+pub fn world_units_first() -> P {
+    let l = layout();
+    // SAFETY: the registered world's live chain head
+    unsafe { *((l.world_address + l.world_units_first) as usize as *const P) }
+}
+
 /// `&gWorld` (the world the layout registered).
 pub fn g_world() -> P {
     layout().world_address as P
@@ -423,25 +520,19 @@ mod tests {
 
     #[test]
     fn the_records_are_the_object_plus_the_layouts_offsets() {
-        let _l = with_test_layout(EeWorldLayout {
-            rts_unit_fields: 8,
-            unit_fields: 0x40,
-            complex_unit_fields: 0x100,
-            unit_class_fields: 0x18,
-            cp_fields: 0x400,
-            ..Default::default()
-        });
+        let _l = with_test_layout(EeWorldLayout { unit_class_fields: 0x18, ..Default::default() });
         let o: P = 0x1000;
         // SAFETY: only the addresses are computed, nothing is read
         unsafe {
-            assert_eq!(un_rts(o) as P, 0x1008);
-            assert_eq!(un_fields(o) as P, 0x1040);
-            assert_eq!(cx_fields(o) as P, 0x1100);
+            // a unit's records are at its heads' offsets (ee_sim world heads.rs)
+            assert_eq!(un_rts(o) as P, 0x1000 + heads::RTS_UNIT_FIELDS);
+            assert_eq!(un_fields(o) as P, 0x1000 + heads::UNIT_FIELDS);
+            assert_eq!(cx_fields(o) as P, 0x1000 + heads::COMPLEX_UNIT_FIELDS);
             assert_eq!(uc_fields(o) as P, 0x1018);
             assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, rts));
             assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, fields));
-            assert_eq!(cp_fields(o) as P, 0x1400);
-            assert_eq!(ghost_fields(o) as P, 0x1000 + core::mem::size_of::<usize>());
+            assert_eq!(cp_fields(o) as P, 0x1000 + ee_sim::world::heads::CP_FIELDS);
+            assert_eq!(ghost_fields(o) as P, 0x1000);
         }
     }
 
@@ -454,5 +545,105 @@ mod tests {
         assert_eq!(g_world(), base as P);
         g_rts().mNumPlayers = 5;
         assert_eq!(rts.mNumPlayers, 5);
+    }
+}
+
+/// A doppelganger's getters over its records (units round 20: were the graphics, minimap and tile hosts'
+/// `RoDoppel*`, `MmDopp*`, `TlImage*` and `FxDoppelgangerIsBuilt` cases, ee/EEComplexDoppelganger.h's inline
+/// bodies): `d` is a live `EEDoppelganger` (its record at offset 0; a complex one's second record after it).
+pub mod dop {
+    use super::P;
+    use ee_base::math::types::GeTransformation;
+    use ee_sim::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsDopFields};
+    use std::ffi::c_long;
+
+    fn fields(d: P) -> &'static EeUnitsDopFields {
+        // SAFETY: the callers' live doppelganger
+        unsafe { &*EeUnitsDopFields::of(d as u64) }
+    }
+
+    /// The complex doppelganger's record (`GetComplexDoppelganger()`), None for a simple one.
+    fn complex(d: P) -> Option<&'static EeUnitsComplexDopFields> {
+        // SAFETY: as above; the kind tag says the second record is there
+        fields(d).mIsComplex.then(|| unsafe { &*EeUnitsComplexDopFields::of(d as u64) })
+    }
+
+    /// `mUnit`
+    pub fn unit(d: P) -> P {
+        fields(d).mUnit as P
+    }
+
+    /// `mPlayer` (the viewing player)
+    pub fn viewer(d: P) -> P {
+        fields(d).mPlayer as P
+    }
+
+    /// `mTile`
+    pub fn tile(d: P) -> P {
+        fields(d).mTile as P
+    }
+
+    /// `IsComplex()`
+    pub fn is_complex(d: P) -> bool {
+        fields(d).mIsComplex
+    }
+
+    /// `GetAnimation()`
+    pub fn animation(d: P) -> c_long {
+        complex(d).map_or(0, |c| c.mAnimation as c_long)
+    }
+
+    /// `GetFrame()`
+    pub fn frame(d: P) -> c_long {
+        complex(d).map_or(0, |c| c.mFrame as c_long)
+    }
+
+    /// `GetHitPoints()` (-1: a simple one)
+    pub fn hit_points(d: P) -> c_long {
+        complex(d).map_or(-1, |c| c.mPackedHitPoints & 0x7fff_ffff)
+    }
+
+    /// `IsBuilt()` (a simple one counts as built)
+    pub fn is_built(d: P) -> bool {
+        complex(d).is_none_or(|c| (c.mPackedHitPoints as u32) & 0x8000_0000 != 0)
+    }
+
+    /// `IsFoundation()`
+    pub fn is_foundation(d: P) -> bool {
+        complex(d).is_some_and(|c| c.mIsFoundation)
+    }
+
+    /// `GetTransformation(out)`: a complex one's (a simple one leaves `out`)
+    pub fn transformation(d: P, out: &mut GeTransformation) {
+        if let Some(c) = complex(d) {
+            *out = c.mTransformation;
+        }
+    }
+
+    /// `GetIsValid()`: the unit's `mIsValid`
+    pub fn is_valid(d: P) -> bool {
+        // SAFETY: a live doppelganger's unit
+        unsafe { (*super::un_rts(unit(d))).mIsValid }
+    }
+
+    /// `GetPlayer()`: the unit's owner
+    pub fn player(d: P) -> P {
+        // SAFETY: as above
+        unsafe { (*super::un_rts(unit(d))).mPlayer as P }
+    }
+
+    /// The owner's upgrade of the unit's class (`GetPlayer()->GetUpgrade(type)`)
+    pub fn upgrade(d: P) -> P {
+        super::player_upgrade(player(d), super::uc(super::un(unit(d)).mUnitClass as P).mUnitType)
+    }
+
+    /// `GetModel()`: a complex one's, else the owner's model of the unit's class
+    pub fn model(d: P) -> P {
+        complex(d).map_or_else(|| super::stats_links(upgrade(d)).mModel as P, |c| c.mModel as P)
+    }
+
+    /// `GetScale()`: a complex one's, else the unit class's
+    pub fn scale(d: P) -> f32 {
+        complex(d).map_or_else(|| super::uc(super::un(unit(d)).mUnitClass as P).mScale, |c| c.mScale)
     }
 }

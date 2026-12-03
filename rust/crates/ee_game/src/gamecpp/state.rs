@@ -18,7 +18,7 @@ use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUn
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 
-use super::{h, hd, hp, pa, ptr, rec, Owned, O, P};
+use super::{h, hd, hp, pa, ptr, Owned, O, P};
 
 /// The game state's three pointer lists (were `EEGameState::mPlayers`, `mLoadedPlayers` and `mRestorables`, standard
 /// vectors; game core round 16). One game state (gGameState), so one set.
@@ -28,8 +28,21 @@ struct Lists {
     players: Vec<P>,
     /// a loaded game's players past the slots (deleted by StartGame)
     loaded: Vec<P>,
-    /// the loaded objects whose pointers StartGame repairs (`FSRestorable*`, each its base pointer)
-    restorables: Vec<P>,
+    /// the loaded objects whose pointers StartGame repairs, in load order
+    restorables: Vec<Restorable>,
+}
+
+/// A loaded object whose pointers StartGame repairs: the effect manager (`EEEffectManager*`; its Rust object's
+/// repair), the environment manager (`EEEnvironmentManager*`; no vtable since game core round 24: its RepairPointers
+/// is [`super::weather::ee_gamecpp_env_repair`]), the saved calamities (`EEPCalamityHelper`, no vtable since player/tech round 9: its
+/// RepairPointers is [`super::persist_parts::ee_gamecpp_pch_repair`]) or a doppelganger (no `FSRestorable` since
+/// units round 19, repaired by its kind: ee_sim units dop_calls.rs).
+#[derive(Clone, Copy)]
+enum Restorable {
+    Effects(P),
+    Environment(P),
+    Calamities(P),
+    Doppelganger(P),
 }
 
 static LISTS: std::sync::Mutex<Lists> =
@@ -74,10 +87,25 @@ pub fn loaded(i: usize) -> P {
     lists(|l| l.loaded.get(i).copied().unwrap_or(0))
 }
 
-/// `mRestorables.push_back(r)` (`r` an `FSRestorable*`).
+/// `mRestorables.push_back(m)` for the loaded effect manager (`m` an `EEEffectManager*`).
+pub fn restorable_push_effects(manager: P) {
+    lists(|l| l.restorables.push(Restorable::Effects(manager)));
+}
+
+/// `mRestorables.push_back(m)` for the loaded environment manager (`m` an `EEEnvironmentManager*`).
+pub fn restorable_push_environment(manager: P) {
+    lists(|l| l.restorables.push(Restorable::Environment(manager)));
+}
+
+/// The loaded calamity helper among the restorables (its place in the load order).
+pub fn restorable_push_calamities(helper: P) {
+    lists(|l| l.restorables.push(Restorable::Calamities(helper)));
+}
+
+/// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
 #[no_mangle]
-pub extern "C" fn ee_gamecpp_state_restorable_push(restorable: *mut c_void) {
-    lists(|l| l.restorables.push(restorable as P));
+pub extern "C" fn ee_gamecpp_state_doppelganger_push(doppelganger: *mut c_void) {
+    lists(|l| l.restorables.push(Restorable::Doppelganger(doppelganger as P)));
 }
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
@@ -174,6 +202,11 @@ fn add_archive(archive: P, file: P) {
 pub extern "C" fn ee_gamecpp_state_init(st: *mut c_void) {
     let st = st as P;
     let t = tail(st);
+    if t.mLock.is_null() {
+        // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
+        // SAFETY: the record's lock slot
+        unsafe { ee_base::ts::ee_ts_lock_new(core::ptr::addr_of_mut!(t.mLock).cast()) };
+    }
     t.mGameSpeed = 1.0;
     t.mMap = core::ptr::null_mut();
     t.mZoom = 1.0;
@@ -216,25 +249,34 @@ pub extern "C" fn ee_gamecpp_state_reset(st: *mut c_void) {
     tail(st).mCalamityHelper = core::ptr::null_mut();
 }
 
+/// `~EEGameState`: Clear, then the state's lock freed.
+#[no_mangle]
+pub extern "C" fn ee_gamecpp_state_destroy(st: *mut c_void) {
+    ee_gamecpp_state_clear(st);
+    let t = tail(st as P);
+    // SAFETY: the lock state_init made, not used again
+    unsafe { ee_base::ts::ee_ts_lock_free(core::mem::replace(&mut t.mLock, core::ptr::null_mut()).cast()) };
+}
+
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
 /// the state's defaults (Init) and Reset.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_state_clear(st: *mut c_void) {
     let st = st as P;
-    h(O::StDeleteMap, st, &[]);
+    h(O::StDeleteMap, tail(st).mMap as P, &[]);
     tail(st).mMap = core::ptr::null_mut();
-    h(O::StDeleteScenario, st, &[]);
+    h(O::StDeleteScenario, tail(st).mScenarioManager as P, &[]);
     tail(st).mScenarioManager = core::ptr::null_mut();
-    h(O::StDeleteEffects, st, &[]);
+    h(O::StDeleteEffects, tail(st).mEffectManager as P, &[]);
     tail(st).mEffectManager = core::ptr::null_mut();
-    h(O::StDeleteCalamity, st, &[]);
+    super::persist_parts::delete_calamities(tail(st).mCalamityHelper as P);
     tail(st).mCalamityHelper = core::ptr::null_mut();
-    h(O::StDeleteEnvironment, st, &[]);
+    h(O::StDeleteEnvironment, tail(st).mEnvironmentManager as P, &[]);
     tail(st).mEnvironmentManager = core::ptr::null_mut();
     lists(|l| l.restorables.clear());
     let mut i: c_ulong = 0;
     while i < player_count(st) {
-        h(O::PlDelete, player_at(st, i), &[]);
+        super::player_alloc::delete(player_at(st, i));
         i += 1;
     }
     lists(|l| l.players.clear());
@@ -250,7 +292,31 @@ pub extern "C" fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
     while let Some(r) = lists(|l| l.restorables.get(i).copied()) {
         let t = tail(st);
         let (major, minor) = (t.mMajorVersion, t.mMinorVersion);
-        h(O::StRestorableRepair, r, &[major as i64, minor as i64]);
+        match r {
+            Restorable::Effects(m) => {
+                // SAFETY: a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
+                let rust = unsafe { *(m as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager) };
+                ee_render::gfx::ffi_manager::ee_gfx_manager_repair(rust);
+            }
+            Restorable::Environment(m) => {
+                super::weather::ee_gamecpp_env_repair(m as *mut c_void);
+            }
+            Restorable::Calamities(helper) => {
+                super::persist_parts::ee_gamecpp_pch_repair(helper as *mut c_void);
+            }
+            Restorable::Doppelganger(r) => {
+                // SAFETY: a loaded doppelganger (its RepairPointers by kind)
+                unsafe {
+                    ee_sim::units::dop_calls::ee_units_dop_call(
+                        ee_sim::units::dop_calls::EE_UNITS_DC_REPAIR_POINTERS,
+                        r as *mut c_void,
+                        std::ptr::null_mut(),
+                        major as i64,
+                        minor as i64,
+                    )
+                };
+            }
+        }
         i += 1;
     }
 }
@@ -263,10 +329,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
     if helper as usize == old {
         return;
     }
-    if old != 0 {
-        h(O::CalamityHelperReset, old, &[]);
-        h(O::StDeleteCalamity, st, &[]);
-    }
+    super::persist_parts::delete_calamities(old);
     tail(st).mCalamityHelper = helper as *mut _;
 }
 
@@ -274,7 +337,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_state_set_environment(st: *mut c_void, manager: *mut c_void) {
     let st = st as P;
-    h(O::StDeleteEnvironment, st, &[]);
+    h(O::StDeleteEnvironment, tail(st).mEnvironmentManager as P, &[]);
     tail(st).mEnvironmentManager = manager as *mut _;
 }
 
@@ -331,10 +394,12 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
         h(O::FileSpecSetFileW, *file, &[pa(hp(O::OptMapType, opt, &[]))]);
     }
     let mut result = false;
-    let error = if *file != 0 { h(O::DxOpen, *file, &[]) as c_long } else { 9 };
+    let error = if *file != 0 { super::db_text::file_open_read(*file) as c_long } else { 9 };
     if error == 0 {
         if h(O::ValidateSaveGameFile, *file, &[pa(err)]) != 0 {
-            if h(O::LoaderLoad, l.loader.0, &[pa(*file)]) != 0 {
+            // (EEGameStateLoader(&gGameState).Load(*file))
+            let game_state = std::ptr::addr_of_mut!(super::global_objects::gGameState) as *mut c_void;
+            if super::persist_save::ee_gamecpp_loader_load(game_state, *file as *mut c_void) {
                 result = true;
             } else {
                 h(O::ResStringVerify, err, &[KEESL_SAVE_GAME_INVALID, 759]);
@@ -346,7 +411,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     if !result {
         return result;
     }
-    let mine = hp(O::StOptionsPtr, st, &[]);
+    let mine = crate::gamecpp::records::state_options_ptr(st);
     if opts(opt).mLoadType == 2 {
         if h(O::OptCampaignNameLength, mine, &[]) > 0 && opts(mine).mCampaignChecksum > 0 {
             h(O::CampaignFileName, l.campaign_file.0, &[pa(mine)]);
@@ -365,7 +430,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             }
         }
     } else if opts(opt).mLoadType == 4 {
-        if h(O::OptGetCampaignMapName, opt, &[pa(l.map_name.0)]) == 0 {
+        if !super::options::ee_gamecpp_options_campaign_map_name(opt as *mut c_void, l.map_name.0 as *mut c_void) {
             h(O::StrAssignEmpty, l.map_name.0, &[]);
         }
         opts(mine).mCampaignChecksum = opts(opt).mCampaignChecksum;
@@ -389,7 +454,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             }
             player_index = k + 1;
             let pl = player_at(st, player_index);
-            if h(O::PlIsHuman, pl, &[]) != 0 {
+            if crate::gamecpp::records::player_is_human(pl) {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
             } else {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
@@ -397,7 +462,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             }
             copy_slot(l.other.0, opt_slot(mine, i));
             slot_fields(l.other.0).mType = slot_fields(l.slot.0).mType;
-            h(O::C11PlayerNameCopy, l.other.0, &[pa(l.slot.0)]);
+            super::server_direct::player_name_copy(l.other.0, l.slot.0);
             copy_slot(opt_slot(mine, i), l.other.0);
             player_index += 1;
         }
@@ -420,7 +485,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
     }
     players_resize(1);
     tail(st).mNumPlayersMade = 1;
-    player_set(0, hp(O::NewWorldPlayer, 0, &[]));
+    let mut world_name = ee_base::ustring::EeUWideStringObj::from_bytes(b"World");
+    player_set(0, super::player_alloc::new(super::player_alloc::NewKind::Human, &world_name as *const _ as P, 0));
+    // SAFETY: the name Rust made, copied by the player
+    unsafe { world_name.free() };
     let mut player_id: c_ulong = 1;
     let mut color: c_ulong = 0;
     let mut engines = [-1 as c_long; 16];
@@ -438,7 +506,8 @@ fn create_new(st: P, opt: P, l: &Locals) {
             slot_fields(l.slot.0).mColor = color;
             color += 1;
             h(O::ResString, l.computer_name.0, &[IDS_COMPUTER]);
-            let computer = hp(O::NewComputerPlayer, l.computer_name.0, &[player_id as i64]);
+            let computer =
+                super::player_alloc::new(super::player_alloc::NewKind::Computer, l.computer_name.0, player_id as u32);
             let seed = super::records::user_interface().mRandomSeed as i64;
             // a scenario's (or the scenario editor's Play's) computer player that names no engine of its own plays
             // the AI config.yaml's ai.scenario_engine names (empty: the classic)
@@ -452,8 +521,11 @@ fn create_new(st: P, opt: P, l: &Locals) {
                     }
                 }
             }
-            let choice = h(O::CpEngineResolve, 0, &[engine as i64, seed, i as i64, player_id as i64]);
-            h(O::CpEngineSet, computer, &[choice]);
+            // (the C++'s `unsigned long` arguments and result)
+            let [engine, seed, slot, id] =
+                [engine as i64, seed, i as i64, player_id as i64].map(|v| v as c_ulong as u64);
+            let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as c_ulong as i64;
+            crate::ai_host::engine_set(computer as usize as *mut std::ffi::c_void, choice as u64);
             engines[i as usize] = choice as c_ulong as c_long;
             pl = computer;
         } else {
@@ -464,7 +536,11 @@ fn create_new(st: P, opt: P, l: &Locals) {
                 slot_fields(l.slot.0).mColor = color;
                 color += 1;
             }
-            pl = hp(O::NewHumanPlayerNamed, l.slot.0, &[player_id as i64]);
+            pl = super::player_alloc::new(
+                super::player_alloc::NewKind::Human,
+                super::global_objects::opt_player_name(l.slot.0),
+                player_id as u32,
+            );
             if slot_fields(l.slot.0).mIsLocal {
                 tail(st).mLocalPlayer = player_id as c_long;
             }
@@ -476,7 +552,8 @@ fn create_new(st: P, opt: P, l: &Locals) {
         }
         h(O::PlSetPlayerColor, pl, &[slot_fields(l.slot.0).mColor as i64]);
         if opts(opt).mLoadType == 0 && !prts(pl).mObserverMode {
-            let points = h(O::WorldTableLong, 0, &[WORLD_CIVILIZATION_BUILDER_POINTS]);
+            let points = ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue
+                as std::ffi::c_ulong as i64;
             h(O::PlSetCivilizationPoints, pl, &[points]);
         }
         pfields(pl).mMaxStartingCitizens = slot_fields(l.slot.0).mStartingCitizens as c_long;
@@ -521,7 +598,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
         let pl = player_at(st, i);
         psaved(pl).mChatType = 0;
         for ally in player_list(pl as u64, EE_UNITS_LISTS_ALLIES) {
-            if h(O::PlIsHuman, ally as P, &[]) != 0 {
+            if crate::gamecpp::records::player_is_human(ally as P) {
                 psaved(pl).mChatType = 1;
                 break;
             }
@@ -529,19 +606,20 @@ fn create_new(st: P, opt: P, l: &Locals) {
         i += 1;
     }
     // the speed option's factor (gameoptions.yaml speeds; an unknown option: the default speed's)
-    let speeds = h(O::EoSpeeds, 0, &[]) as c_ulong;
-    let speed =
-        if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { h(O::EoSpeedDefault, 0, &[]) as c_ulong };
+    let rules = super::options::option_rules();
+    let speeds = rules.speeds.len() as c_ulong;
+    let speed = if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { rules.speed_default as c_ulong };
     tail(st).mGameSpeed = hd(O::RulesSpeedFactor, 0, &[speed as i64], &[]);
     let (mut width, mut height): (c_long, c_long) = (0, 0);
-    h(O::OptGetMapDimensions, opt, &[ptr(&mut width), ptr(&mut height)]);
-    h(O::StNewMap, st, &[width as i64, height as i64, player_count(st) as i64]);
+    // SAFETY: the live options; our outputs
+    unsafe { super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void, &mut width, &mut height) };
+    tail(st).mMap = hp(O::StNewMap, 0, &[width as i64, height as i64, player_count(st) as i64]) as *mut _;
     let middle = 0.5f32 + ((width + height) as c_ulong) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
-    h(O::StNewScenarioManager, st, &[]);
-    h(O::StNewEffectManager, st, &[]);
-    h(O::StNewCalamityHelper, st, &[]);
-    h(O::StNewEnvironmentManager, st, &[]);
+    tail(st).mScenarioManager = hp(O::StNewScenarioManager, 0, &[]) as *mut _;
+    tail(st).mEffectManager = hp(O::StNewEffectManager, 0, &[]) as *mut _;
+    tail(st).mCalamityHelper = super::persist_parts::new_calamities() as *mut _;
+    tail(st).mEnvironmentManager = hp(O::StNewEnvironmentManager, 0, &[]) as *mut _;
     let mut i: c_ulong = 0;
     while i < player_count(st) {
         let pl = player_at(st, i);
@@ -575,7 +653,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     if opts(opt).mLoadType == 3 {
         tail(st).mNumPlayersMade = 3;
     }
-    let mine = hp(O::StOptionsPtr, st, &[]);
+    let mine = crate::gamecpp::records::state_options_ptr(st);
     h(O::OptAssign, mine, &[pa(opt)]);
     for i in 0..16 {
         // the game's options hold the engines played (a saved game shows them)
@@ -585,9 +663,16 @@ fn create_new(st: P, opt: P, l: &Locals) {
     }
     if opts(opt).mEpochStart == ee_sim::tech::tech_ids::ee_tech_epoch_count() as c_long {
         // random
-        let random = Owned::new(O::RandomNew, O::RandomDelete);
-        h(O::RandomSetSeed, random.0, &[super::records::user_interface().mRandomSeed as i64]);
-        opts(mine).mEpochStart = h(O::RandomGenerate, random.0, &[0, opts(opt).mEpochEnd as i64]) as c_long;
+        // a URandomIntegers (its constructor's constants) seeded with the interface's seed (its low 32 bits)
+        let mut random = ee_base::random::EeURandom {
+            seed: super::records::user_interface().mRandomSeed as i64 as u32,
+            multiplier: 0x343fd,
+            modulus: 0x8000_0000,
+            increment: 0x269ec3,
+        };
+        // SAFETY: our own generator
+        opts(mine).mEpochStart =
+            unsafe { ee_base::random::ee_urandom_generate_int(&mut random, 0, opts(opt).mEpochEnd as c_long) };
     }
     if opts(opt).mRevealMap {
         tail(st).mRevealMap = true;
@@ -595,7 +680,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     h(O::EntryOptionsWriteLock, 0, &[]);
     if opts(opt).mLoadType == 3 {
         // SAFETY: the lobby's options
-        let lobby = unsafe { &mut *rec::<EeAppOptionsFields>(O::LobbyOptions, 0) };
+        let lobby = super::records::lobby_options();
         lobby.mLoadType = 1;
         h(O::LobbyMapTypeScenDefault, 0, &[]);
     }
@@ -605,7 +690,6 @@ fn create_new(st: P, opt: P, l: &Locals) {
 /// Create's C++ locals (made before the first call, as the C++'s were).
 struct Locals {
     players: Owned,
-    loader: Owned,
     slot: Owned,
     other: Owned,
     archive: Owned,
@@ -622,7 +706,6 @@ pub extern "C" fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err
     let (st, opt, err) = (st as P, opt as P, err as P);
     let l = Locals {
         players: Owned::new(O::VecPlayersNew, O::VecPlayersDelete),
-        loader: Owned::new(O::LoaderNew, O::LoaderDelete),
         slot: Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete),
         other: Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete),
         archive: Owned::new(O::ArchiveNew, O::ArchiveDelete),
@@ -635,7 +718,7 @@ pub extern "C" fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err
     let mut result = true;
     ee_gamecpp_state_init(st as *mut c_void);
     if crate::gamecpp::globals::have!(gPhysics) {
-        h(O::CxSetPoolSize, 0, &[500, 40]);
+        crate::gamecpp::sim_calls::cu_set_pool_size(500, 40);
     }
     if opts(opt).mLoadType == 5 {
         opts(opt).mLoadType = 3;

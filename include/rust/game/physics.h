@@ -7,146 +7,31 @@
 #include <stdint.h>
 #include <stddef.h>
 
-/// The physics' calls (p: the `EEPhysics`, or the object a call names). See EEPhysics.cpp for each exact call.
-enum class EePhysCpp : uint32_t {
-  /// `static_cast<EeUnitsPhysicsSaved*>(this)`
-  Rec = 1,
-  /// `RTSPhysics::Load(a1, a2, *(FSFile*)a0)`, `RTSPhysics::Save(a1, a2, *(FSFile*)a0)` (the base's part of a save)
-  RtsLoad,
-  RtsSave,
-  /// `TSScheduler::CreateCriticalSection(mSaveGameLock) == keseOK`
-  CreateSaveLock,
-  /// `mStartThreadMainLoop->Set()`
-  StartMainLoop,
-  SetSpeed,
-  /// `mRandom.Generate()` (float)
-  Random,
-  RandomSeed,
-  SetRandomSeed,
-  InputMessages,
-  SetInputMessages,
-  SetLastChecksum,
-  /// `mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0`
-  ThreadPost,
-  RtsHandleMessage,
-  UnitStep,
-  PlayerUpdate,
-  /// `(*(std::function<void()>*)p)()` (a loaded game's fixup: EEAfterLoad, EEAfterLoadLast)
-  FixupRun,
-  /// `delete (std::function<void()>*)p`
-  FixupDelete,
-  /// `EEUnitOrderReset()`
-  UnitOrderReset,
-  ServerLockEnter,
-  ServerLockLeave,
-  ServerQueueSize,
-  ServerQueueFront,
-  ServerQueuePopFront,
-  SaveLockEnter,
-  SaveLockLeave,
-  LoadSaveCount,
-  LoadSaveAt,
-  LoadSaveSetNull,
-  LoadSaveClear,
-  LoadSavePush,
-  SwapCount,
-  SwapOld,
-  SwapNew,
-  SwapPush,
-  SwapClear,
-  MsgSetOriginatingSlot,
-  /// `static_cast<NEMRecord*>(p)->Get<bool>(a0)`
-  RecBool,
-  RecU8,
-  RecU32,
-  GameCast,
-  ExecuteSelection,
-  ExecuteGame,
-  /// `static_cast<EEMRecord*>(p)->mRecord`
-  RecordBytes,
-  /// `ExecuteRemovePlayer` with the record's player, out of synch, exiting and booted
-  RemovePlayer,
-  NewChecksumResponse,
-  NewReportStatistics,
-  NewExitShiftMode,
-  NewCivTimerExpired,
-  CaptureExecuted,
-  UnitStoreCheck,
-  TestHookCall,
-  /// `gCommunications != NULL && gCommunications->IsServer()`
-  ProcessLocalInput,
-  LogChecksumResponse,
-  LogResponse,
-  PauseGame,
-  ScenarioUpdate,
-  ScenarioCanShowDialog,
-  ScenarioShowDialog,
-  ScenarioReplaceUnit,
-  /// `gWorld.GetGameSpeed()` (float)
-  /// `gWorld.mGameSpeed` (float)
-  /// (float)
-  TimeOfDay,
-  /// (float)
-  EnvironmentTick,
-  UnitNext,
-  UnitChecksum,
-  UnitDump,
-  ContagionSwapUnit,
-  ContagionDump,
-  MapDump,
-  CampaignNameLength,
-  CanBuyCivilization,
-  CheckUnitList,
-  PlayerAddPendingUnits,
-  /// `UnitsSwapped(((EEPhysics*)a0)->mUnitSwaps)`
-  PlayerUnitsSwapped,
-  PlayerAvailablePoints,
-  PlayerSavedGroupLast,
-  CivBuilderBlink,
-  PlayerRunningGroups,
-  PlayerRunningGroup,
-  PlayerAirTraffic,
-  UnitReference,
-  UnitDereference,
-  PathManagerUpdate,
-  PathManagerDump,
-  AreaEffectsTick,
-  EffectManagerUpdate,
-  EffectReplaceUnit,
-  CalamityUpdate,
-  CalamityDump,
-  CalamityChecksum,
-  AiUpdate,
-  HasJitPower,
-  /// `new UWideString`
-  /// `gResource->GetString(a0, *(UWideString*)p)`
-  /// `gUserInterface->AddChatLogEntry(*(UWideString*)p, 0)`
-  IsMainGameForm,
-  OptionsButtonBlink,
-  CivTimerLimit,
-  CivTimerSecondWarning,
-  CivTimerFirstWarning,
-  /// `gISKeyboard != NULL ? gISKeyboard->GetEntity(kKeyShift, *(ISEntity**)a0) : -1`
-  ShiftKey,
-  /// `((ISEntity*)p)->GetValue()`
-  EntityValue,
-  SetLastAutoSave,
-  /// `gSavedGameExtension` into the buffer a0 (room a1)
-  SavedGameExtension,
-  FileOpen,
-  FileClose,
-  ContinentChecksum,
-  /// the campaign user (a0 0), the game's campaign (1) or scenario (2) into the buffer a1 (room a2): its length
-  CampaignText,
-  Srand,
-  Rand,
-  Verify,
+/// The swaps as the units' and players' Rust reads them (the `vector` argument of `ee_units_player_units_swapped_kind`:
+/// was a `std::vector<EEPUnitSwap>*`).
+struct EePhysicsSwapList {
+  const size_t (*data)[2];
+  size_t len;
 };
 
 extern "C" {
 
-/// Queues a fixup (`last`: after every EEAfterLoad fixup of that tick).
-void ee_physics_after_load(bool last, void *fixup);
+/// `new EEPhysics(graphics, timer)`: the engine's part first (the thread, its events, the timer: 1 tick a second,
+/// priority 0xf), then the save-game lock, the clocks reset and the thread's main loop started.
+void *ee_physics_new(void *graphics,
+                     void *timer);
+
+/// `delete gPhysics`: the save-game lock, then the engine's part (the thread stopped, its events and lock freed).
+///
+/// # Safety
+/// `p` is from [`ee_physics_new`], not used again.
+void ee_physics_delete(void *p);
+
+/// Queues a C fixup, `run(data)` at the loaded game's first tick (`last`: after every other fixup of that tick; was
+/// EEAfterLoad / EEAfterLoadLast's `std::function`).
+void ee_physics_after_load_call(bool last,
+                                void (*run)(size_t),
+                                size_t data);
 
 /// The constructor's body: the save-game lock, the clocks and queues reset (`Init`), the thread's main loop started.
 void ee_physics_construct(void *p);
@@ -165,7 +50,7 @@ long ee_physics_load(void *p,
 ///
 /// # Safety
 /// As [`ee_physics_load`].
-long ee_physics_save(void *p, void *file, uint32_t major, uint32_t minor);
+long ee_physics_save(void *p, void *file, uint32_t _major, uint32_t _minor);
 
 /// A loaded game's seed, put back at its first tick.
 void ee_physics_loaded_seed(uint32_t seed);
@@ -200,7 +85,7 @@ void ee_physics_minutes_and_seconds(void *p,
 
 long ee_physics_unit_swap_kind(void *p, void *unit);
 
-void ee_physics_handle_message(void *p, uint32_t message, void *parameter1, void *parameter2);
+void ee_physics_handle_message(void *p, uint32_t message, void *parameter1, void *_parameter2);
 
 void ee_physics_idle(void *p);
 

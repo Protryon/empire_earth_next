@@ -15,7 +15,7 @@ use ee_sim::tech::tree_objects as to;
 
 use super::host::{ee_gamecpp_tech_epoch_free, ee_gamecpp_tech_host};
 use super::load::ee_gamecpp_tech_node_free;
-use crate::gamecpp::{hp, O, P};
+use crate::gamecpp::P;
 
 pub(crate) fn tree_fields(tree: P) -> *mut EeTechTreeFields {
     tree as *mut EeTechTreeFields
@@ -51,9 +51,19 @@ pub(crate) fn button(node: P) -> P {
     unsafe { (*node_fields(node)).mButton as P }
 }
 
+/// `EEButtonObject::Get(id)` (NULL past the table).
+pub(crate) fn button_get(id: i64) -> P {
+    // cbindgen:ignore
+    extern "C" {
+        fn ee_screenscpp_mg_button_object(index: u32) -> usize;
+    }
+    // SAFETY: a read of the button table
+    unsafe { ee_screenscpp_mg_button_object(id as c_ulong as u32) as P }
+}
+
 /// `mButton = EEButtonObject::Get(id)`.
 pub(crate) fn set_button_id(node: P, id: c_long) {
-    let b = hp(O::TbButtonGet, 0, &[id as i64]);
+    let b = button_get(id as i64);
     // SAFETY: a live node's record
     unsafe { (*node_fields(node)).mButton = b as *mut _ };
 }
@@ -149,7 +159,7 @@ pub(crate) fn player_tree(player: P) -> P {
 /// The tree walks' host (`EETechHost`).
 pub(crate) unsafe extern "C" fn tech_host(tree: *mut c_void, op: i32, io: *mut EeTechHostIo) -> i32 {
     // SAFETY: the walk's live io
-    unsafe { ee_gamecpp_tech_host(tree, op, io as *mut c_void) }
+    unsafe { ee_gamecpp_tech_host(tree, op, io as *mut _) }
 }
 
 /// `EETechTreeNode::Walk`: a node's (or an epoch's) operation over its tree.

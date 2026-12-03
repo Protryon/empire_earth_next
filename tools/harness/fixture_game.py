@@ -35,8 +35,14 @@ fixture_driver.py's, shared with posix_game.py.
                seconds while it lives (fixture_driver.cast_calamities; "CAST <name>: ..." lines)
   random-game  the tour without the settings
   editor       the main menu's Editors, the Scenario Editor (its load, the editor form over its default map: the first
-               frame captured and checked), then the exit without saving (the form's destructor) back to a menu
-               (the fixture's clickevent and screenevent commands); then the Campaign Editor from the editors' menu:
+               frame captured and checked), its tabs through real clicks (the Players tab's background must cover
+               the game view and the strip right of x 1024, and an epoch list opened and closed must be drawn over;
+               the other tabs captured; the map tab's view and panel must reach the right edge: "EDITOR PLAYERS
+               PASS", "EDITOR MAP PASS", issue #8), then a scenario built through the fixture's editorstep (a patch
+               of Sand - Medium, a citizen, mines through the unit tab's ghosts), its Test (the game view must show
+               no sky through the terrain) and Return to Editor (the game must live on: "EDITOR TEST PASS"), then
+               the exit without saving (the form's destructor) back to a menu (the fixture's clickevent and
+               screenevent commands); then the Campaign Editor from the editors' menu:
                two scenarios added (synthetic ones the run stages in Data/Scenarios, tools/harness/synth_scenario.py
                from the tree's Pacific campaign), the campaign named (the fixture's editnum) and saved, a new
                campaign, the saved one selected and opened again with its two scenarios, then its Back to the menus
@@ -329,6 +335,8 @@ def tour(g, a, summary):
     trigger(g, SINGLE, 1, LOBBY, 'random map setup')
     milestone(g, results, 'random-map-setup', LOBBY)
     time.sleep(5)   # local-server readiness and queued lobby updates
+    if a.lobby or a.lobby_check:   # the lobby set up as ai-game's (e.g. --lobby-check 215=1: Reveal Map)
+        summary['lobby'] = fixture_driver.setup_lobby(g, a)
     seq = g.command(f'click {LOBBY} 10')
     g.note('UI ACTION Start Game queued')
     g.wait(lambda s: s['command'] >= seq and s['form'] == GAME, 'the game form', 150)
@@ -514,6 +522,172 @@ def screen_click(g, form, code, then, what, timeout=60):
     return st
 
 
+def lclick(g, form, x, y, what, settle=1.5):
+    """A real left click at the form's logical pixel (x, y): the pointer's hit test, as a person's."""
+    seq = g.command(f'lclick {form} {int(x)} {int(y)}')
+    g.wait(lambda s: s['command'] >= seq, what, 30)
+    if g.verdict(seq) not in (None, 'clicked'):
+        raise RuntimeError(f'{what}: the fixture says {g.verdict(seq)!r}')
+    time.sleep(settle)
+    g.note(f'UI {what}: click at {int(x)},{int(y)}')
+
+
+def bmp_pixels(data):
+    """A 32-bit BMP (the fixture's frames) -> (width, height, pixel(x, y) -> 4 bytes)."""
+    import struct
+    offset, = struct.unpack_from('<I', data, 10)
+    width, height = struct.unpack_from('<ii', data, 18)
+    stride = width * 4
+    top_down = height < 0
+    height = abs(height)
+
+    def at(x, y):
+        row = y if top_down else height - 1 - y
+        i = offset + row * stride + x * 4
+        return data[i:i + 3]
+    return width, height, at
+
+
+def changed(a, b, box, step=4):
+    """The pixels (every step-th, both ways) inside box (x0, y0, x1, y1, exclusive) that differ between frames a and
+    b -> (changed, sampled)."""
+    _, _, pa = bmp_pixels(a)
+    _, _, pb = bmp_pixels(b)
+    x0, y0, x1, y1 = box
+    points = [(x, y) for y in range(y0, y1, step) for x in range(x0, x1, step)]
+    return sum(pa(x, y) != pb(x, y) for x, y in points), len(points)
+
+
+def editor_players(g, results, form):
+    """The editor's Players tab (a full-view tab: its own background, Scenfull, over the whole window and no 3D view):
+    its frame, then a player's epoch list opened and closed again. Issue #8's checks: the tab's background covers the
+    game view and, on a wide window, the strip right of the original's 1024 columns (else both keep the picture under
+    them: the map, the loading screen), and the closed list's pixels are drawn over again (else the list stays)."""
+    w, h = fixture_driver.window_state(g)['window'] or (1024, 768)
+    lclick(g, form, 236, h - 18, 'the players tab')
+    players = milestone(g, results, 'editor-players', form, differ='editor')
+    editor = (g.out / 'editor.bmp').read_bytes()
+    checks = {}
+    n, of = changed(editor, players, (0, 200, 1024, 600))
+    checks['view'] = f'{n}/{of}'
+    if n < of // 2:
+        raise RuntimeError(f'the players tab: its background did not cover the game view ({n} of {of} pixels changed)')
+    if w > 1040:
+        n, of = changed(editor, players, (1028, 0, w, 600))
+        checks['right'] = f'{n}/{of}'
+        if n < of // 2:
+            raise RuntimeError(f'the players tab: the strip right of x 1024 was not drawn ({n} of {of} pixels changed)')
+    lclick(g, form, 640, 147, 'an epoch list opened')
+    opened = milestone(g, results, 'editor-players-list', form, differ='editor-players')
+    lclick(g, form, 640, 147, 'the epoch list closed')
+    closed = milestone(g, results, 'editor-players-closed', form)
+    # the list's pixels (those the opened list changed) must be the tab's again once it is closed
+    _, _, po = bmp_pixels(opened)
+    _, _, pp = bmp_pixels(players)
+    _, _, pc = bmp_pixels(closed)
+    box = [(x, y) for y in range(160, min(h, 600), 2) for x in range(0, min(w, 1024), 2)]
+    listed = [(x, y) for x, y in box if po(x, y) != pp(x, y)]
+    stale = sum(pc(x, y) == po(x, y) for x, y in listed)
+    checks['list'] = f'{len(listed)} changed, {stale} stale'
+    if len(listed) < 500:
+        raise RuntimeError(f'the players tab: no epoch list opened ({len(listed)} pixels changed)')
+    if stale > len(listed) // 10:
+        raise RuntimeError(f'the players tab: the closed list stays drawn ({stale} of {len(listed)} pixels)')
+    results[-1]['checks'] = checks
+    g.note(f'EDITOR PLAYERS PASS: {checks}')
+    # the other tabs' frames, for the eye (elevation, terrain, units, triggers, instructions: 44 pixels apart)
+    for tab, name in ((1, 'elevation'), (2, 'terrain'), (3, 'units'), (4, 'triggers'), (6, 'instructions')):
+        lclick(g, form, 44 * tab + 15, h - 18, f'the {name} tab')
+        milestone(g, results, f'editor-{name}', form)
+    lclick(g, form, 15, h - 18, 'the map tab again')
+    again = milestone(g, results, 'editor-map-again', form)
+    if w > 1100:   # the map tab's game view and bottom panel reach the right edge: the tab's picture is gone there
+        for name, box in (('right view', (1028, 0, w, 600)), ('right panel', (1080, 620, w, h - 10))):
+            n, of = changed(closed, again, box)
+            if n < of // 2:
+                raise RuntimeError(f'the map tab: its {name} was not drawn ({n} of {of} pixels changed)')
+            checks[name] = f'{n}/{of}'
+        g.note(f'EDITOR MAP PASS: {checks}')
+
+
+TEST_SCENARIO, RETURN_TO_EDITOR_YES = 0x242a, 0x1c12   # the editor's Test button; the options menu's "yes"
+
+
+def editor_step(g, form, words, timeout=90):
+    """One line of the scripted editor's language (tools/sim_editor/script.txt) run in the live editor (the fixture's
+    editorstep; its end on stderr: "TEST UI editor-step done (seq N)")."""
+    seq = g.command(f'editorstep {form} 0 {words}')
+    mark = 'TEST UI editor-step '
+    end = time.monotonic() + timeout
+    while True:
+        g.check_alive()
+        lines = g.game_output().splitlines()
+        at = next((k for k, v in enumerate(lines) if v.startswith(mark) and v.rstrip().endswith(f'(seq {seq})')), None)
+        if at is not None:
+            if not lines[at].startswith(mark + 'done'):
+                raise RuntimeError(f'editor step {words!r}: {lines[at]}')
+            out = [v.strip() for v in lines[at + 1:at + 20] if v.startswith('  ')]
+            g.note(f'UI editor step: {words}' + (f' -> {out}' if out else ''))
+            return out
+        if g.verdict(seq) == 'rejected' or time.monotonic() > end:
+            raise RuntimeError(f'editor step {words!r}: verdict {g.verdict(seq)!r}')
+        time.sleep(0.25)
+
+
+# the test scenario (sim_editor's steps): a blank grass map with a patch of Sand - Medium (dbterrain 39, whose
+# textures 2..4 carry zero alpha: issue #8's sky-coloured holes) around a citizen of player 1, then Gaia's stone and
+# gold mines picked from the unit tab's World > Resources list (the pick loads their media, as a person's click does)
+# and placed through the tab's ghosts beside it (ghost PLAYER DBOBJECTS-ROW X Y YAW, placeghost PLAYER)
+EDITOR_TEST_STEPS = ('tab 0', 'blank 40 40 3', 'tab 2', 'terrain 39 36 45 45 36', 'tab 3', 'place 1 32 40.5 40.5 0',
+                     'radio %56', 'fire %56', 'radio %64', 'fire %64',
+                     'unitpick Stone', 'ghost 0 38 43 40 0', 'placeghost 0', 'ghost 0 38 37 43 0', 'placeghost 0',
+                     'unitpick Gold', 'ghost 0 50 44 44 0', 'placeghost 0', 'ghost 0 50 38 36 0', 'placeghost 0')
+
+
+SKY = (178, 228, 251)   # the sky's colour at the test's hour: what shows where the terrain draws nothing
+
+
+def sky_holes(frame, h):
+    """The sampled pixels (every second one both ways) of the game view (below the top bar, above the bottom panel)
+    in the sky's colour: terrain that drew nothing (issue #8: a texture reloaded with its file's zero alpha)."""
+    w, _, at = bmp_pixels(frame)
+    n = 0
+    for y in range(30, int(h * 0.9), 2):
+        for x in range(0, w, 2):
+            b, g_, r = at(x, y)
+            n += abs(r - SKY[0]) <= 8 and abs(g_ - SKY[1]) <= 8 and abs(b - SKY[2]) <= 8
+    return n
+
+
+def editor_test_play(g, results, form):
+    """A scenario made through the fixture's editorstep, the editor's Test (the scenario played as a game: its view
+    must not show the sky through the terrain) and the in-game menu's Return to Editor (an editor form again with the
+    game alive). Issue #8's two bugs: textures reloaded at the screen change with their files' zero alpha, and a
+    loaded unit freed while the test game's world was cleared."""
+    for words in EDITOR_TEST_STEPS:
+        editor_step(g, form, words)
+    time.sleep(2)
+    milestone(g, results, 'editor-placed', form)
+    seq = g.command(f'screenevent {form} {TEST_SCENARIO}')
+    g.wait(lambda s: s['command'] >= seq and s['form'] == GAME, 'the test game', 300)
+    g.note('UI editor test: the game form')
+    time.sleep(5)
+    milestone(g, results, 'editor-test', GAME, differ='editor-map-again')
+    frame = (g.out / 'editor-test.bmp').read_bytes()
+    holes = sky_holes(frame, bmp_pixels(frame)[1])
+    results[-1]['sky_holes'] = holes
+    if holes > 100:
+        raise RuntimeError(f'the test game: {holes} sampled pixels of the view show the sky through the terrain')
+    seq = g.command(f'screenevent {GAME} {RETURN_TO_EDITOR_YES}')
+    st = g.wait(lambda s: s['command'] >= seq and s['form'] in EDITOR_FORMS, 'the editor after the test', 300)
+    time.sleep(5)
+    g.check_alive()
+    milestone(g, results, 'editor-returned', st['form'], differ='editor-test')
+    g.check_alive()
+    g.note(f'EDITOR TEST PASS: tested (sky holes {holes}), returned to the editor')
+    return st['form']
+
+
 def editor(g, a, summary):
     results = summary['milestones']
     screen_click(g, MAIN, EDITORS_OPEN, (EDITORS,), 'the editors menu')
@@ -526,7 +700,9 @@ def editor(g, a, summary):
         results[-1]['rendering'] = check_rendering(pixels, 'editor', False)
     except Exception as error:   # evidence: the editor's frame is judged by eye too
         results[-1]['rendering_error'] = str(error)
-    seq = g.command(f'screenevent {st["form"]} {EXIT_WITHOUT_SAVING}')
+    editor_players(g, results, st['form'])
+    form = editor_test_play(g, results, st['form'])
+    seq = g.command(f'screenevent {form} {EXIT_WITHOUT_SAVING}')
     st = g.wait(lambda s: s['command'] >= seq and s['form'] in (MAIN, EDITORS), 'a menu after the editor', 300)
     g.note(f'UI the editor closed (exit without saving): form {st["form"]}')
     time.sleep(3)
@@ -679,8 +855,10 @@ def main():
     ap.add_argument('--map-type', default='Continental')
     ap.add_argument('--difficulty', default='Easy')
     ap.add_argument('--game-speed', default='Very Fast')
-    ap.add_argument('--lobby', action='append', default=[], metavar='CONTROL=VALUE', help='ai-game: any lobby combo')
-    ap.add_argument('--lobby-check', action='append', default=[], metavar='CONTROL=0|1', help='ai-game: a check box')
+    ap.add_argument('--lobby', action='append', default=[], metavar='CONTROL=VALUE',
+                    help="ai-game (and tour/random-game: the lobby then set up as ai-game's): any lobby combo")
+    ap.add_argument('--lobby-check', action='append', default=[], metavar='CONTROL=0|1',
+                    help='ai-game (and tour/random-game, as --lobby): a check box (215=1: Reveal Map)')
     ap.add_argument('--max-game-seconds', type=float, default=0, help='ai-game: stop at this game time (time-cap)')
     ap.add_argument('--time-factor', help='the harness clock: the game runs F (N/D, a decimal) x real time')
     ap.add_argument('--no-render', action='store_true', help="GX's null 3D device (EE_GX_NULL3D)")

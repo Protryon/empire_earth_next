@@ -116,8 +116,6 @@ pub const EE_UNITS_PLAYER_EXTRA_POPULATION: i32 = 11;
 pub const EE_UNITS_PLAYER_POPULATION_LIMIT: i32 = 12;
 /// `GetHeroCount(i[0], i[1])` (virtual)
 pub const EE_UNITS_PLAYER_HERO_COUNT: i32 = 13;
-/// `gWorld.mGameOptions.mIsScenarioGame`
-pub const EE_UNITS_PLAYER_SCENARIO: i32 = 14;
 /// `CanAfford(node i[0], i[1], i[2])` (virtual)
 pub const EE_UNITS_PLAYER_CAN_AFFORD: i32 = 15;
 /// the reason text `i[1]` (1 the maximum built, 2 the hero limit, 3 the population limit, 4 the construction's
@@ -434,7 +432,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                             self.reason(reason, REASON_MAXIMUM_BUILT);
                         }
                     }
-                    if allowed && class.hero && self.h.ask(EE_UNITS_PLAYER_SCENARIO, &[]) == 0 && wonder_mode != 0 {
+                    if allowed
+                        && class.hero
+                        && !crate::world::view::world_options(false).mIsScenarioGame
+                        && wonder_mode != 0
+                    {
                         let heroes = |me: &mut Self, a: bool, b: bool| {
                             me.h.ask(EE_UNITS_PLAYER_HERO_COUNT, &[i64::from(a), i64::from(b)]) as c_long
                         };
@@ -812,6 +814,59 @@ pub fn save_list<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &[c_ulong
 // ---- the C ABI
 /// The C++ host: `(player, op, io) -> the answer`.
 pub type EeUnitsPlayerFn = unsafe extern "C" fn(*mut c_void, i32, *mut EeUnitsPlayerIo) -> i64;
+
+/// The C++ player host (`EEPlayerHost`, EEPlayer.cpp), registered by the players' constructors: [`refs_of`]'s.
+static PLAYER_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Registers the C++ player host (EEPlayer's constructors).
+#[no_mangle]
+pub extern "C" fn ee_units_player_set_host(host: EeUnitsPlayerFn) {
+    PLAYER_HOST.store(host as usize, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `EEPlayerRefs(player)`: the player, the registered host, its records and its statistics' series (None before a
+/// player was made).
+pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
+    let host = PLAYER_HOST.load(std::sync::atomic::Ordering::Relaxed);
+    if host == 0 {
+        return None;
+    }
+    // SAFETY: a registered `EeUnitsPlayerFn`
+    let host = unsafe { std::mem::transmute::<usize, EeUnitsPlayerFn>(host) };
+    // SAFETY: a live player's statistics record
+    let stats = unsafe { (*crate::units::player_objects::statistics_of(player)).mStats };
+    Some(EeUnitsPlayerRefs {
+        player: player as usize as *mut c_void,
+        host,
+        saved: crate::world::player_fields::saved_of(player),
+        fields: crate::world::player_fields::fields_of(player),
+        stats,
+    })
+}
+
+/// `EEPlayerRefs(player)` for the C++ (ee/EEPlayer.h's inline constructor; player/tech round 13: was EEPlayer.cpp's):
+/// [`refs_of`] of a made player.
+#[no_mangle]
+pub extern "C" fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
+    refs_of(player as usize as u64).expect("EEPlayerRefs before any player was made")
+}
+
+/// `EEPlayer::NoticeForeignUnit(unit)`: the player has met another player when it first sees a unit of a non-gaia
+/// player (player/tech round 13: was EEPlayer.cpp's).
+///
+/// # Safety
+/// `player` is a live player; `unit` a live unit with its player.
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_player_notice_foreign(player: *mut c_void, unit: *mut c_void) {
+    let s = crate::world::player_fields::saved_of(player as usize as u64);
+    // SAFETY: the caller's contract
+    unsafe {
+        let owner = (*crate::units::rec::rts(unit as usize as u64)).mPlayer as usize as u64;
+        if (*s).mCombatState == 0 && (*crate::world::player_fields::rts_of(owner)).mPlayerID != 0 {
+            (*s).mCombatState = 1;
+        }
+    }
+}
 
 /// What a call needs: the player (the host's context), the host, the records and the statistics.
 #[repr(C)]

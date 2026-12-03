@@ -183,6 +183,8 @@ struct WONShell {
 static intptr_t WONShellFrameOp(Component* c, EeWonShellOp, const WONFrame& f) { tr(P(c) + ".SetFrame(" + P(f) + ")"); return 0; }
 typedef Component Container; typedef Component Button; typedef Component Scroller; typedef Component MultiListArea;
 typedef Component ScrollArea; typedef Component ListArea; typedef Component InputBox; typedef Component Splitter;
+// the game's dynamic_cast of a component that Rust may have made (WONLobbyGUI.h, R6 WON GUI round 46): the stand-ins' own
+template<class T> T* WONCompCast(Component* c) { return dynamic_cast<T*>(c); }
 typedef Component WONButton; typedef Component WONSimpleButton; typedef Component WONHeaderButton; typedef Component WONScrollbar;
 typedef Component WONScrollContainer; typedef Component WONListCtrl; typedef Component WONTabCtrl; typedef Component WONComboBox;
 typedef Component WONFrameComponent;
@@ -211,6 +213,9 @@ struct ChildLayoutInstructionBase : Obj {
         : ChildLayoutInstructionBase(OfKind(k, r0, r1, i0, i1, i2, h, v)) {}
     void AddComponent(Component* c) { tr("layout#" + P((long long)id) + ".Add(" + PP(c) + ")"); }
 };
+// the game's makers (R6 WON GUI round 48: the instructions are Rust-made there)
+inline ChildLayoutInstructionBase* WONNewLayout(EeWonLayoutKind k, Component* r0, Component* r1 = NULL, int i0 = 0, int i1 = 0, int i2 = 0, bool h = false, bool v = false)
+{ return new ChildLayoutInstructionBase(k, r0, r1, i0, i1, i2, h, v); }
 #define EE_CFGTAB_LAYOUT(T) T* Add(Component* c) { this->AddComponent(c); return this; }
 struct SameSizeLayout : ChildLayoutInstructionBase { SameSizeLayout(bool a, bool b) : ChildLayoutInstructionBase("SameSize(" + P(a) + "," + P(b) + ")") {} EE_CFGTAB_LAYOUT(SameSizeLayout) };
 struct CenterLayout : ChildLayoutInstructionBase { CenterLayout(Component* c, bool a, bool b) : ChildLayoutInstructionBase("Center(" + PP(c) + "," + P(a) + "," + P(b) + ")") {} EE_CFGTAB_LAYOUT(CenterLayout) };
@@ -219,7 +224,9 @@ struct ClearRightLayout : ChildLayoutInstructionBase { ClearRightLayout(Componen
 struct SpaceEvenlyLayout : ChildLayoutInstructionBase { SpaceEvenlyLayout(Component* c, int l, int r, bool h) : ChildLayoutInstructionBase("SpaceEvenly(" + PP(c) + "," + P((long long)l) + "," + P((long long)r) + "," + P(h) + ")") {} EE_CFGTAB_LAYOUT(SpaceEvenlyLayout) };
 struct SizeAtLeastLayout : ChildLayoutInstructionBase { SizeAtLeastLayout(Component* c, int h, int v) : ChildLayoutInstructionBase("SizeAtLeast(" + PP(c) + "," + P((long long)h) + "," + P((long long)v) + ")") {} EE_CFGTAB_LAYOUT(SizeAtLeastLayout) };
 #undef EE_CFGTAB_LAYOUT
+inline CenterLayout* WONNewCenterLayout(Component* c, bool a, bool b) { return new CenterLayout(c, a, b); }
 struct ImageComponent : Component { ImageComponent(Image* i) : Component(5000 + (i ? i->id : 0)) {} };
+inline Component* WONNewImageComponent(Image* i) { return new ImageComponent(i); }
 enum StandardCursor { StandardCursor_Arrow, StandardCursor_Hand, StandardCursor_IBeam };
 struct Cursor : Obj {
     Cursor(int i) : Obj(i) {}
@@ -227,6 +234,10 @@ struct Cursor : Obj {
     static Cursor* GetStandardCursor(StandardCursor) { return NULL; } // (the game's CfgTabPut: never reached over the world)
 };
 struct ComponentCursor : Cursor { ComponentCursor(Component* c) : Cursor(c->id) {} };
+inline void WONSetStandardCursor(StandardCursor t, Cursor* c) { Cursor::SetStandardCursor(t, c); } // the game's names
+inline Cursor* WONStandardCursor(StandardCursor t) { return Cursor::GetStandardCursor(t); }
+inline Cursor* WONNewComponentCursor(Component* c) { return new ComponentCursor(c); }
+inline void WONLabelSetBackground(Component* c, const Background& b) { c->SetBackground(b); }
 struct Window {
     static Window* GetDefaultWindow() { static Window w; return &w; }
     void SetSkipDecodeImages(bool b) { tr("window.SetSkipDecodeImages(" + P(b) + ")"); }
@@ -253,6 +264,7 @@ struct SkinMap {
 // the image configs' raw images and filters (R6 WON round 41): every one made, copied and filtered is traced
 static int sNextRaw;
 SmartPtr<RawImage> RawImage::Duplicate() { RawImage* r = new RawImage(sNextRaw++, w, h); tr("raw#" + P((long long)id) + ".Duplicate -> #" + P((long long)r->id)); return r; }
+inline StretchImage* WONStretchOf(Image* i) { return dynamic_cast<StretchImage*>(i); } // the game's kind test
 void StretchImage::SetImage(RawImage* r) { tr("stretch#" + P((long long)id) + ".SetImage(" + P(r) + ")"); }
 void StretchImage::SetTile(bool a, bool b) { tr("stretch#" + P((long long)id) + ".SetTile(" + P(a) + "," + P(b) + ")"); }
 void StretchImage::SetBorders(int a, int b, int c, int d) { tr("stretch#" + P((long long)id) + ".SetBorders(" + Args(a, b, c, d) + ")"); }
@@ -348,6 +360,8 @@ template<class T> T SafeConfigGetComponent(Component* c, const char* name)
     if (c == NULL || !(c->mask & bit)) throw ConfigObjectException(std::string("Invalid ") + name);
     return (T)c;
 }
+static Component* SafeConfigGetMade(Component* c, EeWonMadeClass, const char* name) { return SafeConfigGetComponent<Component*>(c, name); }
+static Component* WONMadeCast(Component* c, EeWonMadeClass) { return c; } // (the game's made-class test: any stand-in)
 
 // The reads: a cursor over the value text. A token runs to the next comma (or whitespace for a flag); a token
 // starting with '!' makes a read throw.

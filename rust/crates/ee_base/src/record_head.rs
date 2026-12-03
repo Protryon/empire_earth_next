@@ -34,36 +34,20 @@ pub struct EeRecordBase {
 #[derive(Clone, Copy, Debug)]
 pub struct VTablePointer(pub *const core::ffi::c_void);
 
-/// `UReferenceCounter` in a head (`include/lle/UReferenceCounter.h`): its vtable pointer and `mReferenceCount`.
+/// `UReferenceCounter` in a head (`include/lle/UReferenceCounter.h`): its kind word (the original's vtable pointer,
+/// ee_base util refcount.rs) and `mReferenceCount`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct UReferenceCounterHead {
-    pub vptr: VTablePointer,
+    pub kind: usize,
     pub reference_count: core::ffi::c_ulong,
 }
 
-/// `FSPersistent` in a head (`include/lle/FSPersistent.h`): `FSRestorable`'s vtable pointer and `mTagID`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct FSPersistentHead {
-    pub vptr: VTablePointer,
-    pub tag_id: core::ffi::c_long,
-}
-
-/// `TSLockable` in a head (`Low-Level Engine/Thread System/TSLockable.h`): its vtable pointer and `mLock`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct TSLockableHead {
-    pub vptr: VTablePointer,
-    pub lock: *mut core::ffi::c_void,
-}
-
-/// `NESynchronousCommunications` in a head (`include/lle/NESynchronousCommunications.h`): its vtable pointer and
-/// `mComms`, `mServer`, `mClient` (`NESynchronousServer` and `NESynchronousClient` add no member).
+/// `NESynchronousCommunications` in a head (`include/lle/NESynchronousCommunications.h`; no vtable since game core
+/// round 23): `mComms`, `mServer`, `mClient` (`NESynchronousServer` and `NESynchronousClient` add no member).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct NESynchronousCommunicationsHead {
-    pub vptr: VTablePointer,
     pub comms: *mut core::ffi::c_void,
     pub server: *mut core::ffi::c_void,
     pub client: *mut core::ffi::c_void,

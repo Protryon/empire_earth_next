@@ -280,6 +280,12 @@ pub fn control_virtual(control: Cpp, op: EeUiOp, a: isize, b: isize, f: &mut [f3
 }
 
 /// A field of the control's record (`GetId()`, `GetIndex()`...), read afresh.
+/// `dynamic_cast<T*>(control) != NULL` for `class`'s `T`, by the control's kind (LLE/UI round 10's
+/// [`EeUiControlKind::is_a`]; false for NULL or an unregistered control).
+pub fn control_is(control: Cpp, class: crate::controlobj::EeUiControlKind) -> bool {
+    with_fields(control, |r| r.mControlKind.is_a(class)).unwrap_or(false)
+}
+
 pub fn with_fields<R>(control: Cpp, read: impl FnOnce(&mut EeUiControlFields) -> R) -> Option<R> {
     let r = fields(control);
     if r.is_null() {
@@ -427,6 +433,13 @@ pub fn list_op(control: Cpp, op: EeUiOp, a: isize, b: isize, c: isize) -> Option
     Some((r, f))
 }
 
+/// The class of the list box `control` (`None` for another control).
+pub fn list_kind(control: Cpp) -> Option<crate::listobj::EeUiListKind> {
+    let o = find(Kind::List, control) as *const EeUiList;
+    // SAFETY: a live list box
+    (!o.is_null()).then(|| unsafe { (*o).kind() })
+}
+
 /// The list `control`'s line `index` (`GetData(index)` of a `UIListBox<UWideString>`), `None` past the end or for
 /// another control.
 pub fn list_line(control: Cpp, index: isize) -> Option<Vec<u8>> {
@@ -470,6 +483,22 @@ pub fn make(args: &crate::tableobj::EeUiTableMake) -> Cpp {
         let _ = args;
         core::ptr::null_mut()
     }
+}
+
+/// `delete control` (a `UIControl*` no form holds); nothing in a build without the C++.
+pub fn control_delete(control: Cpp) {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    crate::lle_hosts::makers::control_delete(control as *mut c_void);
+    #[cfg(any(test, feature = "no_cpp"))]
+    let _ = control;
+}
+
+/// `delete key` (a `UIHotKey*`); nothing in a build without the C++.
+pub fn hot_key_delete(key: Cpp) {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    crate::lle_hosts::makers::hot_key_delete(key as *mut c_void);
+    #[cfg(any(test, feature = "no_cpp"))]
+    let _ = key;
 }
 
 /// `new UIHotKey` (`UIHotKey*`); NULL in a build without the C++.
@@ -589,7 +618,34 @@ pub extern "C" fn EETestUIFormControlCount(form: *mut c_void) -> c_ulong {
 pub extern "C" fn EETestUIFormControl(form: *mut c_void, index: c_ulong) -> *mut c_void {
     control(form, index)
 }
+/// `kUIFormManagerPostGame` (lle/UIFormManager.h): the post-game summary's manager, Rust-made (LLE/UI round 12).
+pub const FORM_MANAGER_POST_GAME: usize = 1;
+/// `new EEPGSFormManager`: the manager's kind word alone (the class had no other member); the form deletes it
+/// (lle_chains.rs `form_manager_delete`).
+pub fn post_game_manager_new() -> usize {
+    Box::into_raw(Box::new(FORM_MANAGER_POST_GAME)) as usize
+}
+
+/// Whether the control is exactly the class `name` (`EeUiControlKind::class_name`; the bridge compared vtables
+/// before the control family lost them, LLE/UI round 11).
+///
+/// # Safety
+/// `name` a NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn EETestUIControlIs(control: *mut c_void, name: *const core::ffi::c_char) -> bool {
+    let f = fields(control);
+    // SAFETY: a live control's record (found by its C++ pointer); the contract's string
+    !f.is_null()
+        && unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() == unsafe { (*f).mControlKind }.class_name().as_bytes()
+}
 
 #[cfg(test)]
 #[path = "direct_tests.rs"]
 mod tests;
+
+/// `combo->ProcessDown()` / `ProcessUp()` (one arrow op: ICF-folded in the original; not virtual since LLE/UI
+/// round 10).
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) fn combo_process_arrow(combo: usize) {
+    combo_call(combo as Cpp, EeUiComboCall::ProcessArrow, 0, 0);
+}

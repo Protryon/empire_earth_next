@@ -308,11 +308,6 @@ mod su_sys {
 
     extern "C" {
         pub fn ee_screenscpp_su_hide(box_: *mut c_void);
-        pub fn ee_screenscpp_su_click_reference(box_: *mut c_void);
-        pub fn ee_screenscpp_su_lasso_reference(box_: *mut c_void);
-        pub fn ee_screenscpp_su_always_dirty(box_: *mut c_void);
-        pub fn ee_screenscpp_su_click_release(box_: *mut c_void);
-        pub fn ee_screenscpp_su_lasso_release(box_: *mut c_void);
     }
 }
 
@@ -325,9 +320,8 @@ pub unsafe extern "C" fn ee_screens_su_construct(box_: *mut c_void) {
     // SAFETY: the contract
     unsafe {
         su_sys::ee_screenscpp_su_hide(box_);
-        su_sys::ee_screenscpp_su_click_reference(box_);
-        su_sys::ee_screenscpp_su_lasso_reference(box_);
-        su_sys::ee_screenscpp_su_always_dirty(box_);
+        su_handlers(box_, crate::screens::obj_direct::ref_reference);
+        crate::screens::uit_sound::su_always_dirty(box_ as usize);
     }
 }
 
@@ -337,9 +331,85 @@ pub unsafe extern "C" fn ee_screens_su_construct(box_: *mut c_void) {
 /// `box_` is the box being destroyed.
 #[no_mangle]
 pub unsafe extern "C" fn ee_screens_su_destroy(box_: *mut c_void) {
-    // SAFETY: the contract
+    su_handlers(box_, crate::screens::obj_direct::ref_release);
+}
+
+/// The box's click and lasso handlers (counted actions), each handed to `f`.
+fn su_handlers(box_: *mut c_void, f: fn(usize)) {
+    use crate::screens::hud_fields::EeScreensSelectUnitsObjects as SuO;
+    let (click, lasso) =
+        crate::screens::uit_direct::with_rec!(box_ as usize, SelectUnits, SuO, |r| (r.mClick, r.mLasso));
+    f(click as usize);
+    f(lasso as usize);
+}
+
+/// `EEUIRustControl`'s overrides (LLE/UI round 8: the subclasses' virtuals, by the control's kind): the toolkit
+/// virtual `which` (`EE_SCREENS_RCV_*`, one the kind's mask has) on the control `ctl` with its record `rec` (the
+/// kind's `EeScreens*Fields`), the help string `a` (a `UWideString*`) or the location (x, y) where one is taken; its
+/// result.
+///
+/// # Safety
+/// `ctl` is the live control of kind `kind`; `rec` its record.
+pub(crate) unsafe fn ee_screens_rc_virtual(
+    ctl: *mut c_void,
+    rec: *mut c_void,
+    kind: u32,
+    which: u32,
+    a: *mut c_void,
+    x: f32,
+    y: f32,
+) -> i64 {
+    use crate::screens::hud_ctl::*;
+    use crate::screens::mini_map_calls::ffi as mm;
+    use crate::screens::mini_map_ffi as mmf;
+    use crate::screens::portrait_ffi as pt;
+    // SAFETY: the contract (each arm the kind's member on its record and control)
     unsafe {
-        su_sys::ee_screenscpp_su_click_release(box_);
-        su_sys::ee_screenscpp_su_lasso_release(box_);
+        match (kind, which) {
+            (EE_SCREENS_RC_PING, EE_SCREENS_RCV_DRAW_POLYGONS) => ee_screens_ping_draw(rec.cast(), ctl),
+            (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_DRAW_POLYGONS) => pt::ee_screens_portrait_draw(ctl),
+            (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_DRAW_TEXT) => pt::ee_screens_portrait_draw_text(ctl),
+            (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_HELP_STRING) => pt::ee_screens_portrait_help(ctl, a) as i64,
+            (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_MOUSE_L_DOWN | EE_SCREENS_RCV_MOUSE_R_DOWN) => {
+                pt::ee_screens_portrait_mouse_down(ctl)
+            }
+            (EE_SCREENS_RC_PORTRAIT, EE_SCREENS_RCV_MOUSE_MOVE) => pt::ee_screens_portrait_mouse_move(ctl),
+            (EE_SCREENS_RC_SELECT_UNITS | EE_SCREENS_RC_TRIGGER_SELECT_UNITS, _) => {
+                let member = match which {
+                    EE_SCREENS_RCV_COPY_DATA => EE_SCREENS_SU_DO_COPY_DATA,
+                    EE_SCREENS_RCV_DRAW_POLYGONS => EE_SCREENS_SU_DO_DRAW,
+                    EE_SCREENS_RCV_MOUSE_L_UP => EE_SCREENS_SU_DO_MOUSE_L_UP,
+                    EE_SCREENS_RCV_MOUSE_L_DOUBLE => EE_SCREENS_SU_DO_DOUBLE_CLICK,
+                    EE_SCREENS_RCV_MOUSE_MOVE => EE_SCREENS_SU_DO_MOUSE_MOVE,
+                    EE_SCREENS_RCV_MOUSE_R_DOWN => EE_SCREENS_SU_DO_R_DOWN,
+                    EE_SCREENS_RCV_MOUSE_R_UP => EE_SCREENS_SU_DO_R_UP,
+                    _ => return 0,
+                };
+                ee_screens_select_units(rec.cast(), ctl, member, x, y)
+            }
+            (EE_SCREENS_RC_COMMAND_UNITS, _) => {
+                let member = match which {
+                    EE_SCREENS_RCV_COPY_DATA => EE_SCREENS_CU_DO_COPY_DATA,
+                    EE_SCREENS_RCV_DRAW_POLYGONS => EE_SCREENS_CU_DO_DRAW,
+                    EE_SCREENS_RCV_MOUSE_MOVE => EE_SCREENS_CU_DO_MOUSE_MOVE,
+                    EE_SCREENS_RCV_MOUSE_R_UP => EE_SCREENS_CU_DO_MOUSE_R_UP,
+                    _ => return 0,
+                };
+                ee_screens_command_units(rec.cast(), ctl, member, x, y)
+            }
+            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_COPY_DATA) => mm::ee_screens_mm_copy_data(ctl as usize),
+            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_DRAW_POLYGONS) => mm::ee_screens_mm_draw_polygons(ctl as usize),
+            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_SET_LOCATION) => {
+                mm::ee_screens_mm_set_location(ctl as usize, x, y);
+                0
+            }
+            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_MOUSE_L_DOWN) => mmf::ee_screens_mini_map_left_down(ctl) as i64,
+            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_MOUSE_L_UP) => mmf::ee_screens_mini_map_mouse_l_up(ctl),
+            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_MOUSE_MOVE) => mmf::ee_screens_mini_map_mouse_move(ctl),
+            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_MOUSE_R_DOWN) => mm::ee_screens_mm_mouse_r_down(ctl as usize),
+            (EE_SCREENS_RC_MINI_MAP, EE_SCREENS_RCV_MOUSE_R_UP) => mmf::ee_screens_mini_map_right_up(ctl) as i64,
+            // GetTabable (false), the command control's double click and anything else: 0
+            _ => 0,
+        }
     }
 }

@@ -396,9 +396,6 @@ struct EeGfxGoalMarkers;
 /// unload).
 struct EeGfxGraphicTags;
 
-/// The pointer's frame state (`RTSMouse` +0x0c, +0x24..+0x84, +0xa1, +0xa3 and `EEMouse` +0xa8).
-struct EeGfxMouseFrame;
-
 /// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`, `gFreeCamera`).
 struct EeGfxEffectTick {
   float tick_seconds;
@@ -588,59 +585,6 @@ struct EeGfxDecalHost {
   float (*height)(void *context, const EeGe3DPoint *point);
   /// the effect placed at a point (`gEffectManager->CreatePlacedEffect(point, effect, NULL)`)
   void (*place)(void *context, void *effect, const EeGe3DPoint *point);
-};
-
-/// Where the C++ compiler put the members read here (offsets from the object's address: an `EEGraphicObject*`,
-/// `EEGraphicEffect*`, `EETurretPart*`, `EEOrbital*` or `EEComplexUnit*`).
-struct EeGfxObjectLayout {
-  /// `sizeof(EeGfxObjectLayout)` as the C++ compiled it
-  uint64_t size;
-  /// `EEGraphicObject`: its record base (`EeDataGraphicObjectFields`), `mModels[14]`, `mTextures[14]`,
-  /// `mTagPoints[14]`, `mTags`, `mModel`, `mDefaultPoint`, `mTopPoint`, the vectors `mTurretParts` and `mOrbitals`
-  uint64_t gobj_fields;
-  uint64_t gobj_models;
-  uint64_t gobj_textures;
-  uint64_t gobj_tag_points;
-  uint64_t gobj_tags;
-  uint64_t gobj_model;
-  uint64_t gobj_default_point;
-  uint64_t gobj_top_point;
-  uint64_t gobj_turret_parts;
-  uint64_t gobj_orbitals;
-  /// `EETurretPart::mModel`; `EEOrbital::mModel`, `mSpeed`, `mAngle`
-  uint64_t turret_part_model;
-  uint64_t orbital_model;
-  uint64_t orbital_speed;
-  uint64_t orbital_angle;
-  /// `EEGraphicEffect`: its record base (`EeDataGraphicEffectFields`), `mGraphicObject`
-  uint64_t geffect_fields;
-  uint64_t geffect_object;
-  /// `EEComplexUnit`: `mPhysicalModel`'s scale and frame, `mTurretAngles`
-  uint64_t complex_scale;
-  uint64_t complex_frame;
-  uint64_t complex_turret_angles;
-  /// `EEUnitClassUpgrade::mModel` (the stats' graphic)
-  uint64_t stats_model;
-  /// `EEGraphicEffect::mLinkedEffect1` (the three follow-on effects, in order)
-  uint64_t geffect_linked;
-  /// `EEGraphicObject`'s media (gobj_media.rs, the load and unload): the names (`UString*`: `mFileName`,
-  /// `mTextureName`, `mShadowModelName`, `mShadowTextureName`, `mModelNames[14]`, `mTextureNames[14]`), the shared
-  /// texture, the shadow model and texture, the sounds (`EESoundObject*[14]` twice) and the bars' point (`mBar`)
-  uint64_t gobj_file_name;
-  uint64_t gobj_texture_name;
-  uint64_t gobj_shadow_model_name;
-  uint64_t gobj_shadow_texture_name;
-  uint64_t gobj_model_names;
-  uint64_t gobj_texture_names;
-  uint64_t gobj_texture;
-  uint64_t gobj_shadow_model;
-  uint64_t gobj_shadow_texture;
-  uint64_t gobj_sounds1;
-  uint64_t gobj_sounds2;
-  uint64_t gobj_bar;
-  /// `EEGraphicObject`'s use count base (`EeDataMediaUse`); `EEGraphicEffect::mNumLoads` (geffect_table.rs)
-  uint64_t gobj_media_use;
-  uint64_t geffect_num_loads;
 };
 
 /// `SetMap`'s results.
@@ -1084,88 +1028,6 @@ struct EeGfxPickView {
   bool show_hidden;
   bool free_camera;
   uint32_t window_width;
-};
-
-/// Where the render lists' C++ members sit (offsetof and sizeof as the C++ compiled them).
-struct EeGfxRfilLayout {
-  uint64_t size;
-  /// `sizeof(EERenderUnit)`; its vectors (`std::vector<float>` / `<GEModel*>`: begin, end, capacity) and `mName`
-  uint64_t unit_stride;
-  uint64_t unit_health_bars;
-  uint64_t unit_turret_angles;
-  uint64_t unit_turret_models;
-  uint64_t unit_orbital_angles;
-  uint64_t unit_orbital_models;
-  uint64_t unit_wheel_angles;
-  uint64_t unit_wheel_models;
-  uint64_t unit_name;
-  /// `sizeof(EERenderUnitRecord)` (its unit first), `mHeights`, `mCells`, `mTileX`, `mTileY`
-  uint64_t record_stride;
-  uint64_t record_heights;
-  uint64_t record_cells;
-  uint64_t record_tile_x;
-  uint64_t record_tile_y;
-  /// `sizeof(EERenderLine)`, `mPoints` (`std::vector<std::pair<GE3DPoint, float>>`), `mTexture`, `mWidth`
-  uint64_t line_stride;
-  uint64_t line_points;
-  uint64_t line_texture;
-  uint64_t line_width;
-};
-
-/// One entry of a texture map (`std::multimap<GETexture*, entry*>`), in the map's order.
-struct EeGfxRfilPair {
-  const void *key;
-  const void *value;
-};
-
-/// A flattened texture map: `count` pairs from `data`.
-struct EeGfxRfilPairs {
-  const EeGfxRfilPair *data;
-  size_t count;
-};
-
-/// A C++ array (a vector's elements or a flattened map): `count` entries from `data`.
-struct EeGfxRfilSpan {
-  const void *data;
-  size_t count;
-};
-
-/// One filled frame.
-struct EeGfxRfilFrame {
-  const EeGfxRfilLayout *layout;
-  /// the keys: the frame counter, the physics' ticks, the sway clock, the yaw, the world's transformation, the
-  /// flags (free camera 1, orthographic 2, ambient 4), the pointed-at unit's id (-1: none), the world's key, the
-  /// fighting sum and the unit count
-  uint32_t frame;
-  uint32_t ticks;
-  uint32_t sway;
-  float yaw;
-  EeGeTransformation world_transformation;
-  uint32_t flags;
-  int32_t picked;
-  uint64_t world_key;
-  float fighting;
-  float unit_count;
-  /// the pools (`mRenderUnits` / `mRenderShadows` and their counts)
-  const void *units;
-  size_t units_used;
-  const EeGfxFillObject *shadows;
-  size_t shadows_used;
-  /// `mUnits0..2`, `mShadows0..2` (of [`EeGfxRfilPair`])
-  EeGfxRfilPairs maps[6];
-  /// `mSelectedUnits`, `mSelectedObjects` (of pointers)
-  EeGfxRfilSpan selected_units;
-  EeGfxRfilSpan selected_objects;
-  const void *selected_unit;
-  const void *selected_object;
-  /// the labelled unit (`gU529044`) and its owner's name (`gU529030`'s text)
-  const void *label_unit;
-  const char *label_name;
-  /// the rectangle's picked ids (`gU4E9230`, of `unsigned long`)
-  EeGfxRfilSpan picked_ids;
-  /// `mGhostRecords` (of `EERenderUnitRecord`), `gU529050` (of `EERenderLine`)
-  EeGfxRfilSpan ghosts;
-  EeGfxRfilSpan lines;
 };
 
 /// The area-effect textures `CreateSkyModel` loads (`gAreaEffectTexture`, `gCircleAreaEffectTexture`).
@@ -2227,15 +2089,6 @@ void ee_gfx_pick_box(const EeGfxPickHost *host,
                      uint32_t kind,
                      void *out);
 
-/// Whether the capture is on (the C++ builds no frame otherwise).
-bool ee_gfx_rfil_active();
-
-/// Writes the frame's record (tag, length, bytes) and flushes it.
-///
-/// # Safety
-/// As [`record`].
-void ee_gfx_rfil_write(const EeGfxRfilFrame *frame);
-
 /// `EEROTerrain::CreateSkyModel`.
 ///
 /// # Safety
@@ -2378,16 +2231,6 @@ void ee_gfx_tag_point(const EeGfxTagPoint *point,
 /// # Safety
 /// `t` is valid.
 void ee_gfx_tags_scale(EeGeTransformation *t, float s);
-
-/// The frame's records and lists, then `scene` (its settings: the viewport, flags, window) with them, drawn
-/// (`labels`: the labels' pass, else the scene's).
-///
-/// # Safety
-/// The frame's pointers are live (the fill's lists, under the world's read lock); `raster` and `scene` valid.
-void ee_gfx_ro_units_draw_lists(const EeGfxRaster *raster,
-                                const EeGfxRfilFrame *frame,
-                                const EeGfxUnitsScene *scene,
-                                bool labels);
 
 }  // extern "C"
 

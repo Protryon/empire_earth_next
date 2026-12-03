@@ -94,8 +94,6 @@ pub enum EeNetSvOp {
     ReportLaggers = 34,
     /// a message: ProcessSystemMessage
     ProcessSystemMessage = 35,
-    /// a message, a player -> the virtual ProcessLocalUserInput
-    ProcessLocalUserInput = 36,
     /// a message -> GetOriginatingSlot()
     MsgSlot = 37,
     /// a message, a slot: SetForSpecificSlot
@@ -540,9 +538,6 @@ impl ServerHost for SvFfiHost {
     }
     fn process_system_message(&self, m: Msg) {
         self.call(EeNetSvOp::ProcessSystemMessage, m, 0, 0, 0);
-    }
-    fn process_local_user_input(&self, m: Msg, player: u8) -> i32 {
-        self.call(EeNetSvOp::ProcessLocalUserInput, m, player as usize, 0, 0) as i32
     }
 }
 

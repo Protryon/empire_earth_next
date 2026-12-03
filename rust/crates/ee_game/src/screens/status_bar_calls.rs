@@ -148,7 +148,7 @@ pub(crate) fn draw_text(c: &mut impl Cpp, bar: usize) -> i64 {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIFMGStatusBar`'s constructor's body (`rect` the `GERectangle*`, `form` the `UIForm*`).
@@ -157,22 +157,18 @@ mod ffi {
         super::construct(&mut Ffi, bar, rect, form, editor, large_icon)
     }
     /// `~EEUIFMGStatusBar`'s body.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sba_destroy(bar: usize) {
         super::destroy(&mut Ffi, bar)
     }
     /// `EEUIFMGStatusBar::CopyData`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sba_copy_data(bar: usize) -> i64 {
         super::copy_data(&mut Ffi, bar)
     }
     /// `EEUIFMGStatusBar::DrawPolygons`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sba_draw_polygons(bar: usize) -> i64 {
         super::draw_polygons(&mut Ffi, bar)
     }
     /// `EEUIFMGStatusBar::DrawTextA`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sba_draw_text(bar: usize) -> i64 {
         super::draw_text(&mut Ffi, bar)
     }

@@ -30,7 +30,7 @@ pub(crate) fn call(c: &mut impl Cpp, rec: usize, op: u32, a: i64, b: i64, _cc: i
             let unit = c.sbt_unit(a);
             return if b != 0 { c.sbt_unit_get_power(unit) } else { c.sbt_unit_power(unit) };
         }
-        EE_SCREENS_SB_OP_UNLOAD_COST => return c.sbt_unload_cost(),
+        EE_SCREENS_SB_OP_UNLOAD_COST => return i64::from(ee_sim::units::ucx_transports::FORTRESS_UNLOAD_COST),
         EE_SCREENS_SB_OP_FIRST_CATEGORY => return c.sbt_first_category(rec),
         EE_SCREENS_SB_OP_FIRST_TYPE => return c.sbt_first_type(rec),
         EE_SCREENS_SB_OP_SEND => match a {
@@ -288,7 +288,7 @@ pub(crate) fn set_location(c: &mut impl Cpp, button: usize, x: f32, y: f32) {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIFMGStatusButton`'s constructor's body (`rectangle` the `GERectangle*`, `table` the
@@ -298,27 +298,22 @@ mod ffi {
         super::construct(&mut Ffi, button, manager, rectangle, table)
     }
     /// `~EEUIFMGStatusButton`'s body.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sbt_destroy(button: usize) {
         super::destroy(&mut Ffi, button)
     }
     /// `EEUIFMGStatusButton::DrawPolygons`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sbt_draw_polygons(button: usize) -> i64 {
         super::draw_polygons(&mut Ffi, button)
     }
     /// `EEUIFMGStatusButton::DrawTextA`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sbt_draw_text(button: usize) -> i64 {
         super::draw_text(&mut Ffi, button)
     }
     /// `EEUIFMGStatusButton::HotKeyUp`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sbt_hot_key_up(button: usize) {
         super::hot_key_up(&mut Ffi, button)
     }
     /// `EEUIFMGStatusButton::SetLocation`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sbt_set_location(button: usize, x: f32, y: f32) {
         super::set_location(&mut Ffi, button, x, y)
     }

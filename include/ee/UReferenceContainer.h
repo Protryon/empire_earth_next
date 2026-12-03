@@ -14,7 +14,7 @@ class UReferenceContainer {
 public:
     // out of line (both instantiations call them: dtor 0x16cd30 / 0x1ffd23, Clear 0x16cfad / 0x1f5364);
     // defined below the class without `inline`, so VC6 /Ob1 never expands them
-    virtual ~UReferenceContainer();
+    ~UReferenceContainer();
     void Clear();
 
     // out of line in the exe (<EEComplexUnit*>: 0x91f11, 0x27c820, 0x16cfd0, 0x16cd51; EEUGLoadContainer calls them);

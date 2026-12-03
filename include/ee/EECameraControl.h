@@ -20,10 +20,13 @@ class EECameraKey;                          // 0xa4-byte camera keys (provisiona
 // the host in EECameraControl.cpp; the key list and the followed units' ids are Rust's too (gamecpp camera_io.rs).
 class EECameraControl : public EeAppCameraFields {
 public:
-    virtual ~EECameraControl();             // slot 0 (0x12779f)
-    // 0x128129: the location inStep of the way from +0x40 to +0x78 (the earthquake passes mFraction and shakes the
-    // result; provisional name)
-    void GetLocation(float inStep, GE3DPoint& outLocation);
+    // (slot 0 0x12779f, the destructor; port: no vtable, the record at 0: implicit)
+    // The camera's other members (GetLocation 0x128129 and its siblings GetOffset, GetViewTurn, GetOffsetTurn;
+    // SetLocation 0x129844, SetMode 0x1299c0, ClearUnitA 0x1299ed, ClearUnitB 0x129a04, SetZoom 0x129eb2, SetOffset
+    // 0x129547, SetViewTurn 0x1295fd, SetOffsetTurn 0x1296b6, GetUnitTurn, StartPath 0x1286fa; ResetZoom, Revolve,
+    // Rotate, Scroll) are Rust's: callers call rust/game/app.h's ee_app_camera_* with the camera, its host
+    // (ee_gamecpp_camera_host) or the world camera's ee_screenscpp_camera_* (gamecpp camera_io.rs).
+    EECameraControl();
     // 0x128996: the camera follows inUnitA/inUnitB (EEACenterCamera::Virtual4 passes the unit twice, (-10000, 0, 0),
     // false and zeros; provisional name and argument meanings)
     void MoveTo(EEUnit* inUnitA, GE3DPoint inLocationA, bool inFlagA, float inDuration, EEUnit* inUnitB,
@@ -32,41 +35,6 @@ public:
     float GetZoom() const { return this->mZoom; }
     // port: the end offset as the C++ value class (the scenario's camera keys, the test fixture)
     const GE3DPoint& GetEndOffset() const { return reinterpret_cast<const GE3DPoint&>(this->mEndOffset); }
-    // 0x12934f: SetZoom(1.0f)
-    void ResetZoom() { this->SetZoom(1.0f); }
-    // 0x128722 (the mouse revolve event; provisional name)
-    void Revolve(const GE3DPoint& inAngles);
-    // 0x12887d (the mouse rotate event; provisional name)
-    void Rotate(const GE3DPoint& inAngles);
-    // 0x129844: moves the camera to inLocation (copied); the hot-key unit selection passes (theCenter, false, true)
-    void SetLocation(const GE3DPoint& inLocation, bool inIsImmediate, bool inFollowTerrain);
-    // 0x1299c0: mMode = inMode, then SetZoom(mZoom)
-    void SetMode(long inMode);
-    // 0x1299ed: dereferences and clears mUnitA (provisional name)
-    void ClearUnitA();
-    // 0x129a04: the same for mUnitB, then resets mIsFollowingUnitB/mF0C4.. (provisional name)
-    void ClearUnitB();
-    // 0x128ea5 (the edge-scroll action EEAScroll; provisional name)
-    void Scroll(float inDX, float inDY);
-    // 0x129eb2: 0 (near) .. 1 (far)
-    void SetZoom(float inZoom);
-    // EEScenarioManager::EndCinematic 0x1b1ae4 restores the camera from its saved EECameraKey with these (provisional
-    // names by address; arguments from `ret 8` and the pushes)
-    // GetLocation's siblings (`ret 8`; StartCinematic 0x1b1eee saves the camera with mFraction as the step)
-    void GetOffset(float inStep, GE3DPoint& outPoint);
-    void GetViewTurn(float inStep, GETransformation& outTransformation);
-    void GetOffsetTurn(float inStep, GETransformation& outTransformation);
-    // 0x129547 (key +0x80)
-    void SetOffset(const GE3DPoint& inPoint, bool inFlag);
-    // 0x1295fd (key +0x00)
-    void SetViewTurn(const GETransformation& inTransformation, bool inFlag);
-    // 0x1296b6 (key +0x40)
-    void SetOffsetTurn(const GETransformation& inTransformation, bool inFlag);
-    // the rest of the camera unit (provisional names)
-    EECameraControl();
-    void GetUnitTurn(EEUnit* inUnit, GETransformation& outTransformation);
-    // 0x1286fa: plays the key list
-    void StartPath();
 
     // +0x004 the path keys (std::vector<EECameraKey>, 0xa4-byte POD elements): Rust's (gamecpp camera_io.rs KEYS)
     // +0x0d0, +0x0d4 the followed units (mUnitA, mUnitB: referenced; by id): Rust's (gamecpp camera_io.rs UNITS)

@@ -13,7 +13,7 @@ use ee_base::math::um::{lrintf, um_cos};
 use ee_render::dx7::api::SurfaceDescription;
 
 use super::rast::rast;
-use super::{cptr, h, hd, hp, pa, ptr, O, P};
+use super::{cptr, h, hd, pa, ptr, O, P};
 
 /// RenderTo's constants (the unit's .rdata: the free camera's capture rectangle, scaled by 0.64; the floats widened)
 const RT_CAPTURE_LEFT: f32 = 0.0;
@@ -51,9 +51,23 @@ fn world_transformation() -> GeTransformation {
 }
 
 fn world_line() -> Ge3DLine {
-    let mut line = Ge3DLine::default();
-    h(O::RtWorldLine, 0, &[ptr(&mut line)]);
-    line
+    super::records::g_rts().mLine
+}
+
+/// `EEScreenCapture` (ee/EEGraphics.h, EEGraphics.cpp asserts the layout): the asked width (-1: the render target),
+/// the surface, the done event, a post-game capture.
+#[repr(C)]
+pub(crate) struct ScreenCapture {
+    pub(crate) width: c_long,
+    pub(crate) surface: *mut c_void,
+    pub(crate) done: *mut c_void,
+    pub(crate) post_game: bool,
+}
+
+/// The capture request at `capture`.
+pub(crate) fn capture_of<'a>(capture: P) -> &'a mut ScreenCapture {
+    // SAFETY: a live EEScreenCapture (the requester waits for its event)
+    unsafe { &mut *(capture as *mut ScreenCapture) }
 }
 
 fn ortho_rectangle() -> GeRectangle {
@@ -89,49 +103,78 @@ fn height_of(r: &GeRectangle) -> f32 {
     r.bottom - r.top
 }
 
+/// The graphics object's record (rts graphics.rs; the object is its record).
+fn record(g: *mut c_void) -> *mut crate::rts::graphics::EeRtsGraphicsFields {
+    g.cast()
+}
+
 /// EEGraphics' constructor body (after RTSGraphics'): the frame lock mode 0, the message-queue-done event, and the
 /// main viewport registered for the Rust readers (ee_gfx input_views.rs).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_gfx_construct(g: *mut c_void) {
-    let g = g as P;
-    // SAFETY: the graphics object's long member
-    unsafe { *(hp(O::GfxLockMode, g, &[]) as *mut c_long) = 0 };
-    let created = h(O::GtQueueDoneCreate, g, &[]);
-    h(O::Verify, 0, &[created, 78]);
+pub fn ee_gamecpp_gfx_construct(g: *mut c_void) {
+    let f = record(g);
+    // SAFETY: the object under construction's record; its event slot
+    let created = unsafe {
+        (*f).mLockMode = 0;
+        ee_base::ts::ee_ts_event_new(core::ptr::addr_of_mut!((*f).mMessageQueueDone).cast(), true) == 0
+    };
+    crate::gamecpp::gameops_direct::verify(0, &[created as i64, 78], &[]);
     // SAFETY: gViewport lives as long as the program
-    unsafe { ee_render::gfx::input_views::ee_gfx_main_viewport_set(hp(O::GtMainViewport, 0, &[]) as *mut _) };
+    unsafe {
+        ee_render::gfx::input_views::ee_gfx_main_viewport_set(
+            core::ptr::addr_of_mut!(super::global_objects::gViewport) as *mut _
+        )
+    };
 }
 
 /// EEGraphics' destructor body: the main viewport unregistered, the scene released, the event destroyed.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_gfx_destruct(g: *mut c_void) {
+pub fn ee_gamecpp_gfx_destruct(g: *mut c_void) {
     // SAFETY: a null viewport unregisters it
     unsafe { ee_render::gfx::input_views::ee_gfx_main_viewport_set(std::ptr::null_mut()) };
     super::render_object::ee_gamecpp_ro_release_scene();
-    h(O::GtQueueDoneDestroy, g as P, &[]);
+    // SAFETY: the event the constructor made
+    unsafe { ee_base::ts::ee_ts_event_free((*record(g)).mMessageQueueDone.cast()) };
 }
 
 /// EEGraphics::PostMessage50AAndWait: the queue-done message (0x50a) posted, then a wait until the graphics thread
-/// has handled every earlier message; the post's result.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> c_long {
-    let g = g as P;
-    let result = h(O::GtPost, g, &[0x50a]) as c_long;
-    if result == 0 {
-        h(O::GtQueueDoneWait, g, &[]);
+/// has handled every earlier message; the post's result. (`g` is gGraphics, live while the game runs: only Rust
+/// calls it.)
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> c_long {
+    #[cfg(not(test))]
+    // SAFETY: the live graphics object and its event
+    unsafe {
+        let result = crate::rts::graphics::post(g, 0x50a, 0, 0);
+        if result == 0 {
+            ee_base::ts::ee_ts_event_wait((*record(g)).mMessageQueueDone.cast(), u32::MAX);
+        }
+        result
     }
-    result
+    #[cfg(test)]
+    {
+        let _ = g;
+        0
+    }
+}
+
+/// `Render(false, false)`: one frame without the mouse pointer or the flip.
+fn render_frame(g: P) {
+    #[cfg(not(test))]
+    // SAFETY: the live graphics object (the graphics thread's)
+    unsafe {
+        crate::rts::graphics::ee_rts_graphics_render(g as *mut c_void, false, false)
+    };
+    #[cfg(test)]
+    let _ = g;
 }
 
 /// EEGraphics::RenderTo (its member forwards here).
-#[no_mangle]
+#[cfg_attr(test, allow(unused_assignments))]
 pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
     let (g, capture) = (g as P, capture as P);
-    // SAFETY: the capture's members (EEScreenCapture: mWidth, mSurface)
-    let width_slot = hp(O::RtCaptureWidth, capture, &[]) as *mut c_long;
-    let surface_slot = hp(O::RtCaptureSurface, capture, &[]);
+    let width_slot: *mut c_long = &mut capture_of(capture).width;
+    let surface_slot = &mut capture_of(capture).surface as *mut *mut c_void as P;
     let the_zoom = zoom();
-    let screen = h(O::RtScreenIndex, 0, &[]);
+    let screen = super::global_objects::pref().mScreenID as i64;
     let saved_orthographic_view = h(O::RoOrthographic, 0, &[]) != 0;
     let mut row: c_long = 0;
     let mut column: c_long = 0;
@@ -142,8 +185,8 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
     super::globals::set!(gB529065, true);
     // SAFETY: the capture's mWidth (read and written only here, between C++ calls)
     if unsafe { *width_slot } == -1 {
-        h(O::RtRender, g, &[]);
-        h(O::RtCaptureSetRenderTarget, capture, &[screen]);
+        render_frame(g);
+        capture_of(capture).surface = super::rast::rast_on(screen as c_ulong).render_target();
     } else {
         let saved_location = super::camera_io::location();
         let mut saved_view = GeRectangle::default();
@@ -152,8 +195,8 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
         let mut source = GeRectangle::default();
         let (window_width, window_height): (c_ulong, c_ulong);
         if !crate::gamecpp::globals::get!(gFreeCamera) {
-            window_width = h(O::GameWindowWidth, 0, &[]) as c_ulong;
-            window_height = h(O::GameWindowHeight, 0, &[]) as c_ulong;
+            window_width = (super::records::settings().mGameWindowWidth as i64) as c_ulong;
+            window_height = (super::records::settings().mGameWindowHeight as i64) as c_ulong;
         } else {
             window_width = 1024;
             window_height = 768;
@@ -163,7 +206,7 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
             source.bottom = RT_CAPTURE_SCALE * RT_CAPTURE_BOTTOM;
             h(O::ViewportSetViewRectangle, 0, &[cptr(&source)]);
         }
-        h(O::RtSetOrthographic, 0, &[1]);
+        super::global_objects::pref().mB5D6 = true;
         rast().set_projection_mode(0);
         set_zoom(1.0);
         camera_changed();
@@ -222,7 +265,7 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
             mNoAlpha: false,
         };
         let result = h(O::RtCreateSurface, 0, &[cptr(&description), pa(surface_slot), screen]);
-        h(O::Verify, 0, &[(result == 0) as i64, 810]);
+        crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 810], &[]);
 
         let fraction_x =
             description.mWidth as f64 / tile_width - (description.mWidth as f64 / tile_width) as c_long as f64;
@@ -269,14 +312,20 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
                 super::globals::set!(gB529066, false);
                 super::globals::set!(gCameraFollowing, false);
                 super::globals::set!(gB529068, false);
-                h(O::RtRender, g, &[]);
+                render_frame(g);
                 if destination.bottom > description.mHeight as f32 {
                     destination.bottom = description.mHeight as f32;
                 }
                 if destination.right > description.mWidth as f32 {
                     destination.right = description.mWidth as f32;
                 }
-                h(O::RtCopyTo, capture, &[screen, cptr(&source), cptr(&destination)]);
+                #[cfg(not(test))]
+                crate::rts::ge_direct::surf_copy(
+                    super::rast::rast_on(screen as c_ulong).render_target() as usize,
+                    capture_of(capture).surface as usize,
+                    &mut source as *mut GeRectangle as *mut f32,
+                    &mut destination as *mut GeRectangle as *mut f32,
+                );
                 column += 1;
                 destination.left = (column as f64 * tile_width) as f32;
                 destination.right = ((column + 1) as f64 * tile_width) as f32;
@@ -324,7 +373,7 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
 
         h(O::ViewportSetViewRectangle, 0, &[cptr(&saved_view)]);
         h(O::RtSetViewportOrthoRectangle, 0, &[cptr(&saved_orthographic)]);
-        h(O::RtSetOrthographic, 0, &[saved_orthographic_view as i64]);
+        super::global_objects::pref().mB5D6 = saved_orthographic_view;
         rast().set_projection_mode(1);
         set_zoom(the_zoom);
         super::camera_io::set_location(&saved_location, false, true);

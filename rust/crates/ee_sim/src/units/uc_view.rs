@@ -76,6 +76,19 @@ pub(crate) fn physics_generate() -> f32 {
     }
 }
 
+/// `gPhysics->GetRandom(min, max)` (`long`s; ee_game rts/physics.rs `random_range` over the same generator; units
+/// round 20: were EEGroup.cpp's `ee_units_host_random` and the active group host's `RANDOM`).
+pub(crate) fn physics_random_range(min: std::os::raw::c_long, max: std::os::raw::c_long) -> std::os::raw::c_long {
+    let limit = max.wrapping_add(1);
+    let value = physics_generate() * limit.wrapping_sub(min) as f32 + min as f32;
+    let result = ee_base::math::um::lrintf(value) as std::os::raw::c_long;
+    if result == limit {
+        max
+    } else {
+        result
+    }
+}
+
 /// `effect->mDetailLevel <= gEffectDetail` (a `long` with an `unsigned long`: unsigned) for a live effect.
 pub(crate) fn effect_detailed(effect: u64) -> bool {
     let l = layout();
@@ -182,6 +195,9 @@ pub(crate) fn uc_view(
     c: i64,
     f: &mut [f32; 4],
 ) -> Option<i64> {
+    if let Some(v) = shots(op, class, unit, b) {
+        return Some(v);
+    }
     // SAFETY: the class bodies run inside the C++ member that handed over its live class, unit and objects (the
     // world held); every handle below is one of those or a member of one
     let t = unsafe { WorldRead::begin() };
@@ -200,6 +216,41 @@ pub(crate) fn uc_view(
     base(&x, op, b, c, f)
 }
 
+/// The shots' ActionChanged, Update and trigger tests of `class` on `unit` (`b` the event): their Rust bodies (units
+/// round 21: were the class host's cases, EECombatShotStep and EECombatCondition).
+fn shots(op: i32, class: u64, unit: u64, b: i64) -> Option<i64> {
+    use crate::combat::cg_query::*;
+    use crate::combat::goals::{EE_COMBAT_GOAL_MISSILE, EE_COMBAT_GOAL_PROJECTILE, EE_COMBAT_GOAL_TORPEDO};
+    use crate::combat::shots::{
+        shot_step_of, EE_COMBAT_SHOT_MISSILE, EE_COMBAT_SHOT_PROJECTILE, EE_COMBAT_SHOT_TORPEDO,
+    };
+    use crate::units::uck_kinds::*;
+    let step = |kind: i32, update: bool, func: u32| {
+        shot_step_of(kind, update, func, class, unit);
+        Some(0)
+    };
+    let condition = |kind: i32| {
+        // SAFETY: the live shot
+        let target = unsafe { ee_units_cgq_shot_target(unit) };
+        Some(i64::from(crate::combat::cg_goal::ee_units_cg_condition(kind, unit, b as u32, target, 0, class)))
+    };
+    match op {
+        EE_UNITS_UCK_MISSILE_ACTION_CHANGED => step(EE_COMBAT_SHOT_MISSILE, false, EE_COMBAT_SO_MISSILE_ACTION),
+        EE_UNITS_UCK_PROJECTILE_ACTION_CHANGED => {
+            step(EE_COMBAT_SHOT_PROJECTILE, false, EE_COMBAT_SO_PROJECTILE_ACTION)
+        }
+        EE_UNITS_UCK_TORPEDO_UPDATE => step(EE_COMBAT_SHOT_TORPEDO, true, EE_COMBAT_SO_TORPEDO_UPDATE),
+        EE_UNITS_UCK_MISSILE_UPDATE => step(EE_COMBAT_SHOT_MISSILE, true, EE_COMBAT_SO_MISSILE_UPDATE),
+        EE_UNITS_UCK_PROJECTILE_UPDATE | crate::units::ucs_shots::EE_UNITS_UCS_PROJECTILE_UPDATE => {
+            step(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE)
+        }
+        EE_UNITS_UCK_TORPEDO_CONDITION => condition(EE_COMBAT_GOAL_TORPEDO),
+        EE_UNITS_UCK_MISSILE_CONDITION => condition(EE_COMBAT_GOAL_MISSILE),
+        EE_UNITS_UCK_PROJECTILE_CONDITION => condition(EE_COMBAT_GOAL_PROJECTILE),
+        _ => None,
+    }
+}
+
 /// The class host's own statements.
 fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let (unit, a) = (x.unit, x.a);
@@ -212,6 +263,17 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let world = || x.world();
     Some(match op {
         // the constructor's (the unit is the class's db row)
+        // units round 17 (fork A): the math members are the record's
+        EE_UNITS_UC_YAW_VELOCITY => {
+            // SAFETY: the unit's member
+            f[0] = unsafe { (*complex_mut(&u()?)).mAngularVelocity.yaw };
+            0
+        }
+        EE_UNITS_UC_SET_ORIENTATION => {
+            // SAFETY: the other unit's member
+            unsafe { (*complex_mut(&o()?)).mOrientation = crate::units::uc_kind_view::orientation(f) };
+            0
+        }
         EE_UNITS_UC_SET_PHYSICS_MODEL => {
             // SAFETY: the class under construction's member
             unsafe { (*links_mut(&cls()?)).mPhysicsModel = a as usize as *mut _ };
@@ -336,6 +398,21 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_R_ACTIVE_GROUP => u()?.active_group_handle() as i64,
         EE_UNITS_UC_R_STATS_INVERSE_VELOCITY => {
             f[0] = world_field!(u()?.stats()?.fields(), mInverseMaxVelocity);
+            0
+        }
+        EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY => {
+            // `EEActiveGroup::GetInverseMaxVelocity(unit)`: the group's when it moves together, else the unit's
+            // stats' (units round 20: was EEGroup.cpp's)
+            // SAFETY: a live active group's record (the layout's offset)
+            let g = unsafe {
+                &*((a as usize + layout().active_group_fields as usize)
+                    as *const crate::units::ag_fields::EeUnitsActiveGroupFields)
+            };
+            f[0] = if g.mMovesTogether {
+                g.mInverseSpeed
+            } else {
+                world_field!(u()?.stats()?.fields(), mInverseMaxVelocity)
+            };
             0
         }
         EE_UNITS_UC_R_CAMOUFLAGE_TIMER => ulong(world_field!(u()?.complex(), mCamouflageTimer)),
@@ -482,6 +559,11 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         // SAFETY: the unit's pointer member
         EE_UNITS_UC_TILE_NODE => unsafe { word(o()?.handle(), layout().unit_tile_node()) as i64 },
+        // `IsPathMarker()`: a waypoint or a path point (was EECPEngineHelpers.cpp's)
+        EE_UNITS_UC_IS_PATH_MARKER => {
+            let kind = o()?.class()?.unit_type();
+            i64::from(kind == 0x104 || kind == 0xdf)
+        }
         EE_UNITS_UC_UNIT_REGIONS => world()?.map()?.unit_regions() as usize as i64,
         EE_UNITS_UC_TILE_HEIGHT_OF => {
             // SAFETY: an EEMapTile

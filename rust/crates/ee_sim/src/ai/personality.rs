@@ -1,4 +1,5 @@
-//! The computer player's personality and its switches (were EECPTrace.cpp's, the AI Thread cluster's round 8):
+//! The computer player's personality and its switches (were EECPTrace.cpp's, the AI Thread cluster's round 8; the
+//! trace's two flags too since player/tech round 7, when EECPTrace.cpp went):
 //! the player's personality (aipersonalities.yaml, or EE_AI_PERSONALITY's, TEST ONLY), the rules' switches with
 //! their EE_AI_EXP experiments (TEST ONLY) on or off, the difficulty's cheats narrowed by EE_AI_CHEATS, and the
 //! first read of the environment (`EECPTraceInit`: EE_AI_TRACE and the switches of `switches`).
@@ -14,19 +15,16 @@ use ee_data::generated::rules_gen::{AIPersonalityRule, AIPersonalityRules};
 use super::switches;
 
 static TRACE_READ: AtomicBool = AtomicBool::new(false);
+/// `gCPTraceOn`: EE_AI_TRACE set (read at the first `EECPTraceInit`), or the game log's trace
+static TRACE_ON: AtomicBool = AtomicBool::new(false);
+/// `gCPTraceHashOn`: EE_AI_TRACE set: the sim hash lines too
+static TRACE_HASH_ON: AtomicBool = AtomicBool::new(false);
 
+/// `gWorld.mLobbyOptions.mDifficulty` (the world view's copy of the lobby's options; was EEComputerPlayer.cpp's)
 #[cfg(not(test))]
-extern "C" {
-    /// `EECPTraceInit()` (EECPTrace.cpp: `ee_ai_trace_init` over the C++'s trace flags)
-    fn ee_ai_host_trace_init();
-    /// `gWorld.mLobbyOptions.mDifficulty` (EECPTrace.cpp)
-    fn ee_ai_host_difficulty() -> u32;
-}
-
-#[cfg(test)]
-unsafe fn ee_ai_host_trace_init() {
-    // SAFETY: no flags to write
-    unsafe { ee_ai_trace_init(std::ptr::null_mut(), std::ptr::null_mut()) }
+#[allow(clippy::unnecessary_cast)] // (`c_ulong` is 64 bits off Windows)
+unsafe fn ee_ai_host_difficulty() -> u32 {
+    crate::world::view::world_options(true).mDifficulty as u32
 }
 
 #[cfg(test)]
@@ -37,9 +35,29 @@ unsafe fn ee_ai_host_difficulty() -> u32 {
 /// `EECPTraceInit`: the environment read once.
 fn init() {
     if !TRACE_READ.load(Ordering::Acquire) {
-        // SAFETY: the C++ flags' owner, on the simulation thread
-        unsafe { ee_ai_host_trace_init() }
+        trace_init();
     }
+}
+
+/// `gCPTraceOn` (the trace's lines are written).
+pub fn trace_on() -> bool {
+    TRACE_ON.load(Ordering::Relaxed)
+}
+
+/// `gCPTraceHashOn` (the sim hash lines too).
+pub fn trace_hash_on() -> bool {
+    TRACE_HASH_ON.load(Ordering::Relaxed)
+}
+
+/// `gCPTraceOn = true` (the game log's decision trace).
+pub fn set_trace_on() {
+    TRACE_ON.store(true, Ordering::Relaxed);
+}
+
+/// `gCPTraceOn` for the C++ (`EE_CP_TRACE`, ee/EECPTrace.h).
+#[no_mangle]
+pub extern "C" fn ee_ai_trace_on() -> bool {
+    trace_on()
 }
 
 /// A personality's position in the rules (-1: none): EE_AI_PERSONALITY's names.
@@ -47,27 +65,19 @@ fn find(rules: &AIPersonalityRules, name: &str) -> c_long {
     rules.personalities.iter().position(|p| p.id == name.as_bytes()).map_or(-1, |k| k as c_long)
 }
 
-/// `EECPTraceInit`: EE_AI_TRACE ("" and "0": off) into `on` and `hash` (each may be null), and the TEST ONLY
-/// switches; once (later calls do nothing).
-///
-/// # Safety
-/// `on` and `hash` are null or writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_trace_init(on: *mut bool, hash: *mut bool) {
+/// `EECPTraceInit`: EE_AI_TRACE ("" and "0": off) into the trace's flags, and the TEST ONLY switches; once (later
+/// calls do nothing).
+fn trace_init() {
     if TRACE_READ.swap(true, Ordering::AcqRel) {
         return;
     }
     let trace = std::env::var("EE_AI_TRACE").ok();
     let trace_on = trace.as_deref().is_some_and(|t| !t.is_empty() && t != "0");
-    // SAFETY: the caller's contract
-    unsafe {
-        if let Some(on) = on.as_mut() {
-            *on = trace_on;
-        }
+    // (in a test binary the flags stay off: the tests set no trace)
+    if cfg!(not(test)) {
+        TRACE_ON.store(trace_on, Ordering::Relaxed);
         // the sim hash only with EE_AI_TRACE (the game log turns the trace on alone)
-        if let Some(hash) = hash.as_mut() {
-            *hash = trace_on;
-        }
+        TRACE_HASH_ON.store(trace_on, Ordering::Relaxed);
     }
     extern "C" fn find_c(name: *const c_char) -> c_long {
         // SAFETY: switches' NUL-terminated name

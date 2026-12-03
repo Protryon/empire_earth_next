@@ -83,6 +83,8 @@ pub enum EeWonCoreObject {
     Context = 15,
     /// a `SmartRoutingConnection*`'s [`EeWonSmartRoute`](crate::smartroute::EeWonSmartRoute)
     Smart = 16,
+    /// a `LobbyLanSocket`'s [`EeWonLanSocket`](crate::qsock::EeWonLanSocket) (a Rust-made one's: netmade.rs)
+    LanSocket = 17,
 }
 
 /// The socket op classes [`EeWonCoreHooks::new_socket_op`] makes.
@@ -218,7 +220,7 @@ pub fn bind(core: *const EeWonCoreHooks) {
     }
 }
 
-pub(crate) fn core() -> Option<&'static EeWonCoreHooks> {
+pub fn core() -> Option<&'static EeWonCoreHooks> {
     // SAFETY: a bound table lives for the program
     unsafe { CORE.load(Ordering::Acquire).as_ref() }
 }
@@ -228,8 +230,18 @@ pub(crate) fn object_of(object: *mut c_void, kind: EeWonCoreObject) -> *mut c_vo
     if object.is_null() {
         return null_mut();
     }
-    // SAFETY: the table's contract: a live C++ object of the kind
-    core().and_then(|c| c.object_of).map_or(null_mut(), |h| unsafe { h(object, kind) })
+    // a Rust-made RefCount (no vtable: an HTTP reference, rustref.rs) entered its objects there, in the drivers too
+    // SAFETY: once the C++ free is bound, `object` is a live RefCount (its first word the vtable pointer)
+    if crate::rc::bound() && unsafe { *(object as *const usize) } == 0 {
+        return crate::objreg::object_of(object, kind);
+    }
+    match core().and_then(|c| c.object_of) {
+        // SAFETY: the table's contract: a live C++ object of the kind (the drivers' C++ look-up)
+        Some(h) => unsafe { h(object, kind) },
+        // the game's: the Rust objects entered under their C++ objects (objreg.rs), no RTTI
+        None if crate::rc::bound() => crate::objreg::object_of(object, kind),
+        None => null_mut(),
+    }
 }
 
 /// The Rust op of a C++ `RoutingOp` (its `RefCount*`; none for NULL or another class), for the lobby's readers
@@ -277,6 +289,10 @@ pub(crate) fn ref_add(o: *mut c_void) {
         if let Some(h) = core().and_then(|c| c.ref_add) {
             // SAFETY: the table's contract: a live object
             unsafe { h(o) };
+        } else if crate::rc::bound() {
+            // before the table is bound: the RefCount's own count (R6 WON lobby and network round 44)
+            // SAFETY: a live C++ RefCount (the C++ free is registered)
+            unsafe { crate::rc::add(o) };
         }
     }
 }
@@ -285,6 +301,9 @@ pub(crate) fn ref_release(o: *mut c_void) {
         if let Some(h) = core().and_then(|c| c.ref_release) {
             // SAFETY: the table's contract: a reference the caller held
             unsafe { h(o) };
+        } else if crate::rc::bound() {
+            // SAFETY: as ref_add's
+            unsafe { crate::rc::release(o) };
         }
     }
 }
@@ -351,6 +370,26 @@ pub(crate) fn bind_local(s: *mut c_void, port: u16) -> c_long {
 
 // ---- an op's, a completion's and a socket's calls
 
+/// `op->Kill(true)` for the op table (AsyncOp.cpp's HookOpKill until R6 WON lobby and network round 44).
+///
+/// # Safety
+/// `o` is a live C++ op.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_cpp_op_kill(o: *mut c_void) {
+    crate::cppnet::op_kill(o, true)
+}
+
+/// `WONAPICore::AddToSocketThread(op)` for the core table (AsyncOp.cpp's CoreAddToSocketThread until R6 WON lobby
+/// and network round 44).
+///
+/// # Safety
+/// `o` is a live C++ socket op.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_cpp_socket_thread_add(o: *mut c_void) {
+    // SAFETY: the contract
+    unsafe { crate::apicore::ee_won_api_socket_op(o, true) }
+}
+
 pub(crate) unsafe extern "C" fn n_ref_add(o: *mut c_void) {
     ref_add(o)
 }
@@ -358,6 +397,10 @@ pub(crate) unsafe extern "C" fn n_ref_release(o: *mut c_void) {
     ref_release(o)
 }
 pub(crate) unsafe extern "C" fn n_completion_call(c: *mut c_void, o: *mut c_void) {
+    // SAFETY: the caller's live completion and op
+    if unsafe { crate::opobj::run_rust_completion(c, o) } {
+        return;
+    }
     if let Some(h) = core().and_then(|c| c.completion_call) {
         // SAFETY: the table's contract: a live completion and op
         unsafe { h(c, o) };

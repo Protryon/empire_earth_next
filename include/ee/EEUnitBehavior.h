@@ -14,13 +14,6 @@ public:
     // 0xdc973: db\dbUnitBehavior.dat into the Rust list (records with a negative +0x68 stay NULL); the last status
     template <class F> static long Load(F* inFile) { return EEDbLoadList(inFile, EeDataList::UnitBehaviors); }
     static void Unload() { EEUnitBehavior::sTable.clear(); }
-    // 0xdca7d: whether a unit may move freely: always, or by the melee or ranged permission matching its class
-    // (provisional name; a template: the unit's class is complete only where it is called)
-    template <class U> bool CanMoveFreely(U* inUnit)
-    {
-        return this->mCanMoveFreely || (inUnit->GetUnitClass()->mIsMelee && this->mMeleeCanMoveFreely)
-               || (!inUnit->GetUnitClass()->mIsMelee && this->mRangedCanMoveFreely);
-    }
     // cdecl COMDAT 0x1f5430, called out of line by EEComplexUnit::FinishLoad 0x1f353f (x2) and ResetEEComplexUnit
     // 0x1fac37
     static EEUnitBehavior* Get(unsigned long inIndex) { return EEUnitBehavior::sTable[inIndex]; }

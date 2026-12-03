@@ -8,6 +8,12 @@
 #include <stddef.h>
 #include "rust/base/records.h"
 
+/// [`EeFsSpec::kind`]: an `FSFileSpec` (or a plain `FSFile`).
+constexpr static const uint8_t EE_FS_KIND_SPEC = 0;
+
+/// [`EeFsSpec::kind`]: an `FSMemoryFile` ([`EeFsMemFileObj`]).
+constexpr static const uint8_t EE_FS_KIND_MEMORY = 1;
+
 /// `FSArchive`'s tables.
 struct EeFsArchive;
 
@@ -17,9 +23,11 @@ struct EeFsPath;
 /// A `UString` member as the C++ object lays it out: its Rust record's pointer (`EeUStringObj`, LLE/UI round 5).
 using EeFsString = EeUStringObj;
 
-/// `FSFileSpec` (and its base `FSBasicFile`) from the vtable pointer on, as the C++ object lays it out.
+/// `FSFileSpec` (and its base `FSBasicFile`) from its first word on, as the C++ object lays it out.
 struct EeFsSpec {
-  const void *vtable;
+  /// `mReserved`: the original's vtable pointer's word (the classes have none since game core round 24), kept so
+  /// that this record and every record embedding it keep their offsets; null
+  const void *reserved;
   EeFsString volume;
   EeFsString directory;
   EeFsString file;
@@ -27,15 +35,18 @@ struct EeFsSpec {
   unsigned long file_access;
   unsigned long version;
   bool is_open;
+  /// `mKind` (new, LLE/UI round 7: in the padding after `mIsOpen`): which class the object is,
+  /// [`EE_FS_KIND_SPEC`] or [`EE_FS_KIND_MEMORY`] (`FSMemoryFile`'s constructors set it), so Rust reads and writes
+  /// any C++ file by it (cppfile.rs; the classes have no vtable)
+  uint8_t kind;
   /// `mHandle`: the open `PlatFile*`, or a search's `PlatFind*`
   void *handle;
   /// `mStream`: FOpen's stream
   void *stream;
 };
 
-/// `FSArchive` from its vtable pointer on, as the C++ object lays it out.
+/// `FSArchive` as the C++ object lays it out (no vtable since game core round 25).
 struct EeFsArchiveObj {
-  const void *vtable;
   /// `mArchiveFile` (an `FSFileSpec` by value)
   EeFsSpec archive_file;
   /// `mTable`: the file and tag tables
@@ -48,49 +59,7 @@ struct EeFsArchiveObj {
   unsigned long view_length;
 };
 
-/// The C++ `FSFile`'s calls (File System.cpp): each the one virtual call it names; the counts are the C++
-/// `unsigned long` out arguments.
-struct EeFsFileCalls {
-  /// `Read(uint32_t&)`.
-  int32_t (*read_u32)(void *file, uint32_t *value);
-  /// `Read(unsigned char*, length, read)`.
-  int32_t (*read_bytes)(void *file, uint8_t *out, unsigned long length, unsigned long *read);
-  /// `Read(char*, length, read)`.
-  int32_t (*read_text)(void *file, char *out, unsigned long length, unsigned long *read);
-  /// `Write(const uint32_t&)`.
-  int32_t (*write_u32)(void *file, uint32_t value);
-  /// `Write(const unsigned char*, length, written)`.
-  int32_t (*write_bytes)(void *file,
-                         const uint8_t *data,
-                         unsigned long length,
-                         unsigned long *written);
-  /// `Write(const char*, length, written)`.
-  int32_t (*write_text)(void *file, const char *data, unsigned long length, unsigned long *written);
-  /// `Read(int32_t&)`.
-  int32_t (*read_i32)(void *file, int32_t *value);
-  /// `Read(float&)`.
-  int32_t (*read_f32)(void *file, float *value);
-  /// `Write(const int32_t&)`.
-  int32_t (*write_i32)(void *file, int32_t value);
-  /// `Write(const float&)`.
-  int32_t (*write_f32)(void *file, float value);
-  /// `Read(unsigned char&)`.
-  int32_t (*read_u8)(void *file, uint8_t *value);
-  /// `Read(unsigned short&)`.
-  int32_t (*read_u16)(void *file, uint16_t *value);
-  /// `Write(const unsigned char&)`.
-  int32_t (*write_u8)(void *file, uint8_t value);
-  /// `Write(const unsigned short&)`.
-  int32_t (*write_u16)(void *file, uint16_t value);
-  /// `GetIsOpen()`.
-  bool (*is_open)(void *file);
-  /// `Read(bool&)`: the bool comes back as a byte, 0 or 1 (in: the old value).
-  int32_t (*read_bool)(void *file, uint8_t *value);
-  /// `Write(const bool&)`.
-  int32_t (*write_bool)(void *file, bool value);
-};
-
-/// The C++ calls (File System.cpp): each the one call it names. `p` is an `FSPersistent*`.
+/// The C++ calls (`kFSCppCalls`, lle/FSMemoryFile.h): each the one call it names. `p` is an `FSPersistent*`.
 struct EeFsCppCalls {
   /// `new FSMemoryFile(state, true)` (the memory file owns the state).
   void *(*new_mem_file)(EeFsMemFile *state);
@@ -129,7 +98,7 @@ using EeFsFatVisitor = void(*)(void *context,
 /// A name handed to `ListFiles`' sink (the C++ inserts it into its `std::set<UString>`).
 using EeFsPathNameSink = void(*)(void *context, const char *name);
 
-/// The C++ objects an `FSPath` holds, made and deleted on the C++ side (FSPath.cpp), and the startup volume and
+/// The C++ objects an `FSPath` holds, made and deleted on the C++ side (`FSPath::kCalls`, lle/FSPath.h), and the startup volume and
 /// directory its searches start from.
 struct EeFsPathCalls {
   /// `&(*new FSArchive = *archive)`: a copy (the original's `push_back(FSArchive())` and `back() = inArchive`).
@@ -146,9 +115,20 @@ struct EeFsPathCalls {
   void (*set_clear)(void *set);
   /// `static_cast<std::set<UString>*>(set)->insert(UString(name))`.
   EeFsPathNameSink set_insert;
+  /// `delete path` (the `FSPath` object whose last reference went: [`path_dereference`]).
+  void (*path_delete)(void *path);
   /// `&gStartupVolume`, `&gStartupDirectory`.
   const EeFsString *startup_volume;
   const EeFsString *startup_directory;
+};
+
+/// An `FSMemoryFile` (lle/FSMemoryFile.h) from its first word on: the spec, the temporary file's name, the
+/// contents (memfile.rs) and whether the object owns them.
+struct EeFsMemFileObj {
+  EeFsSpec spec;
+  EeFsString temporary_file_name;
+  EeFsMemFile *state;
+  bool owns_state;
 };
 
 extern "C" {
@@ -255,11 +235,135 @@ long ee_fs_arch_extract_all(EeFsArchiveObj *a,
                             const EeFsString *startup_volume,
                             const EeFsString *startup_directory);
 
-/// Registers the C++ `FSFile` calls (File System.cpp's static initializer); returns true.
+/// `FSFile::Delete()` by kind (a memory file: emptied and closed).
 ///
 /// # Safety
-/// `calls` lives for the rest of the process.
-bool ee_fs_file_register(const EeFsFileCalls *calls);
+/// `s` is a live C++ `FSFile`.
+long ee_fs_file_delete(EeFsSpec *s);
+
+/// `FSFile::Close()` by kind (a memory file's temporary disk copy closed too).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+long ee_fs_file_close(EeFsSpec *s);
+
+/// `FSFile::Copy(destination, overwrite, keepTimes)` by kind (a memory file's contents to a disk file).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `destination` a C string.
+long ee_fs_file_copy(EeFsSpec *s,
+                     const char *destination,
+                     bool overwrite,
+                     bool keep_times);
+
+/// `FSFile::Create()` by kind.
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+long ee_fs_file_create(EeFsSpec *s);
+
+/// `FSFile::DeleteDirectory()` by kind (a memory file: kErrorFailed).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+long ee_fs_file_delete_directory(EeFsSpec *s);
+
+/// `FSFile::FOpen(mode)` by kind (a memory file: a temporary disk copy).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `mode` a C string.
+long ee_fs_file_fopen(EeFsSpec *s, const char *mode);
+
+/// `FSFile::GetFirstFile(pattern, out)` by kind (a memory file: kErrorFailed).
+///
+/// # Safety
+/// `s` and `out` are live C++ files (different ones), `pattern` a C string, the startup strings as
+/// [`crate::fs::spec::ee_fs_spec_init`].
+long ee_fs_file_first_file(EeFsSpec *s,
+                           const char *pattern,
+                           EeFsSpec *out,
+                           const EeFsString *startup_volume,
+                           const EeFsString *startup_directory);
+
+/// `FSFile::GetIsOpen()` by kind (a memory file is always open).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+bool ee_fs_file_is_open(const EeFsSpec *s);
+
+/// `FSFile::GetLength(out)` by kind (a memory file: the written length).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `out` writable.
+long ee_fs_file_get_length(const EeFsSpec *s, unsigned long *out);
+
+/// `FSFile::GetNextFile(out)` by kind (a memory file: kErrorFailed).
+///
+/// # Safety
+/// `s` and `out` are live C++ files.
+long ee_fs_file_next_file(EeFsSpec *s, EeFsSpec *out);
+
+/// `FSFile::GetParentDirectory(out)` by kind (a memory file: nothing).
+///
+/// # Safety
+/// `s` and `out` are live C++ files.
+void ee_fs_file_parent(const EeFsSpec *s, EeFsSpec *out);
+
+/// `FSFile::GetPosition(out)` by kind (a memory file: -1 closed or empty).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `out` writable.
+long ee_fs_file_get_position(const EeFsSpec *s, long *out);
+
+/// `FSFile::IsDirectory()` by kind (a memory file: false).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+bool ee_fs_file_is_directory(const EeFsSpec *s);
+
+/// `FSFile::Lock()` (`unlock` false) or `Unlock()` (true) by kind (a memory file: kErrorFailed).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+long ee_fs_file_lock(const EeFsSpec *s, bool unlock);
+
+/// `FSFile::Open(access)` by kind.
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+long ee_fs_file_open(EeFsSpec *s, unsigned long access);
+
+/// `FSFile::Read(unsigned char*, length, read)` by kind (also the `char*` overload); `read` NULL: the scalars'
+/// `ReadBytes`, whose short read is a failure.
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `out` valid for `length` bytes.
+long ee_fs_file_read(EeFsSpec *s,
+                     uint8_t *out,
+                     unsigned long length,
+                     unsigned long *read);
+
+/// `FSFile::SetLength(ioLength, truncate)` by kind (a memory file: kErrorFailed).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+long ee_fs_file_set_length(const EeFsSpec *s, unsigned long length);
+
+/// `FSFile::SetPosition(offset, origin, extend)` by kind (a memory file: within the written data).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+long ee_fs_file_set_position(EeFsSpec *s, long offset, unsigned long origin, bool extend);
+
+/// `FSFile::Write(const unsigned char*, length, written)` by kind (also the `char*` overload); `written` NULL: the
+/// scalars' `WriteBytes`.
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `data` valid for `length` bytes.
+long ee_fs_file_write(EeFsSpec *s,
+                      const uint8_t *data,
+                      unsigned long length,
+                      unsigned long *written);
 
 /// `FSFile::Read(long&)`: through a 32-bit copy that starts as the old value and is stored back even when the read
 /// fails (`Read(int32_t&)`; 4 bytes on every data model).
@@ -275,7 +379,8 @@ long ee_fs_read_long(void *file,
 /// As [`ee_fs_read_long`].
 long ee_fs_read_ulong(void *file, unsigned long *value);
 
-/// Registers the C++ calls (File System.cpp's static initializer); returns true.
+/// Registers the C++ calls (the C++ entry points' first statement: `RegisterPersistent`, `SavePersistentToChunk`,
+/// `FSArchive::FindFile`); returns true.
 ///
 /// # Safety
 /// `calls` lives for the rest of the process.
@@ -354,29 +459,11 @@ int32_t ee_fs_mem_compact(EeFsMemFile *file);
 /// `file` is live, `out_length` valid for a write.
 int32_t ee_fs_mem_compress(EeFsMemFile *file, uint32_t level, uint32_t *out_length);
 
-/// `Delete`.
-///
-/// # Safety
-/// `file` is live.
-int32_t ee_fs_mem_delete(EeFsMemFile *file);
-
 /// `GetLength`.
 ///
 /// # Safety
 /// `file` is live.
 uint32_t ee_fs_mem_length(const EeFsMemFile *file);
-
-/// `GetLength(outLength)`: always `kErrorOK`.
-///
-/// # Safety
-/// `file` is live, `out` valid for a write.
-int32_t ee_fs_mem_get_length(const EeFsMemFile *file, unsigned long *out);
-
-/// `GetPosition(outPosition)`: always `kErrorOK` (-1 closed or empty).
-///
-/// # Safety
-/// `file` is live, `out` valid for a write.
-int32_t ee_fs_mem_get_position(const EeFsMemFile *file, long *out);
 
 /// `Compress(level, outLength)` as FSMemoryFile.h has it: a PKWARE implode error (0x15) is a failed verification at
 /// `source` (the C++ header's `__FILE__`), line 140.
@@ -394,41 +481,11 @@ int32_t ee_fs_mem_compress_checked(EeFsMemFile *file,
 /// `file` is live.
 int32_t ee_fs_mem_position(const EeFsMemFile *file);
 
-/// `Open`.
-///
-/// # Safety
-/// `file` is live.
-int32_t ee_fs_mem_open(EeFsMemFile *file);
-
 /// `GetData`; null when the file has no buffer.
 ///
 /// # Safety
 /// `file` is live.
 const uint8_t *ee_fs_mem_data(const EeFsMemFile *file);
-
-/// `Read`: `*out_read` is written unless the file has no buffer (`kErrorNotOpen`, the C++ left it untouched).
-///
-/// # Safety
-/// `file` is live, `out` valid for `length` bytes, `out_read` null (the scalar reads) or valid for a write.
-int32_t ee_fs_mem_read(EeFsMemFile *file,
-                       uint8_t *out,
-                       size_t length,
-                       unsigned long *out_read);
-
-/// `Write`.
-///
-/// # Safety
-/// `file` is live, `data` valid for `length` bytes, `out_written` null (the scalar writes) or valid for a write.
-int32_t ee_fs_mem_write(EeFsMemFile *file,
-                        const uint8_t *data,
-                        size_t length,
-                        unsigned long *out_written);
-
-/// `SetPosition`.
-///
-/// # Safety
-/// `file` is live.
-int32_t ee_fs_mem_set_position(EeFsMemFile *file, int64_t offset, uint32_t origin);
 
 /// Sets the open flag (`FOpen`, which owns the temporary file, drives it).
 ///
@@ -653,14 +710,6 @@ int32_t ee_fs_archive_read_member(const uint8_t *view,
                                   int32_t length,
                                   EeFsMemFile **out_file);
 
-/// `FSMemoryFile::Close`: the memory file closed; an `FOpen` stream closed and its temporary file deleted.
-///
-/// # Safety
-/// `file` is live; `stream` is the object's `mStream`, `temporary` its `mTemporaryFileName`.
-int32_t ee_fs_mem_close_disk(EeFsMemFile *file,
-                             void **stream,
-                             const EeFsString *temporary);
-
 /// `~FSMemoryFile`: an owned state closed as `Close` closes it and freed; a borrowed one (a chunk's payload) left.
 ///
 /// # Safety
@@ -669,26 +718,6 @@ void ee_fs_mem_finish(EeFsMemFile *file,
                       bool owns,
                       void **stream,
                       const EeFsString *temporary);
-
-/// `FSMemoryFile::Copy(inDestination, inFailIfExists, ...)`: the contents written to a disk file; kErrorAlreadyExists
-/// when asked to fail on an existing file, kErrorNativeError when it cannot be created. The position is reset.
-///
-/// # Safety
-/// `file` is live, `destination` a C string.
-int32_t ee_fs_mem_copy_disk(EeFsMemFile *file,
-                            const char *destination,
-                            bool fail_if_exists);
-
-/// `FSMemoryFile::FOpen(inMode)`: the contents copied to a new temporary file (`EE_` in the temporary directory),
-/// reopened with `mode` into `*stream` (its name in `temporary`); kErrorNativeError (the platform's error recorded)
-/// when that fails. The memory file is open while the stream is.
-///
-/// # Safety
-/// `file` is live; `stream` is the object's `mStream`, `temporary` its `mTemporaryFileName`; `mode` a C string.
-int32_t ee_fs_mem_fopen_disk(EeFsMemFile *file,
-                             const char *mode,
-                             void **stream,
-                             EeFsString *temporary);
 
 /// `FSPath()`.
 ///
@@ -808,12 +837,6 @@ void ee_fs_basic_init(EeFsSpec *s);
 /// Both are live records.
 void ee_fs_basic_init_copy(EeFsSpec *s, const EeFsSpec *from);
 
-/// `FSBasicFile::Delete`: deletes the file; kErrorAlreadyOpen when open, kErrorBadPath past `PLAT_MAX_PATH`.
-///
-/// # Safety
-/// `s` is a live record.
-long ee_fs_basic_delete(const EeFsSpec *s);
-
 /// `FSFileSpec()`'s body: the startup volume and directory, no file name, closed, read access.
 ///
 /// # Safety
@@ -860,157 +883,11 @@ void ee_fs_spec_assign(EeFsSpec *s,
 /// `s` is a live record whose handle is a search's (or NULL).
 void ee_fs_spec_close_search(EeFsSpec *s);
 
-/// `Create`: an empty new file; kErrorFailed for a name with `:*?"<>|` or only spaces, kErrorAlreadyExists when it
-/// exists, kErrorBadPath past `PLAT_MAX_PATH`. The handle is dropped (set NULL) first, as the original did.
-///
-/// # Safety
-/// `s` is a live record.
-long ee_fs_spec_create(EeFsSpec *s);
-
 /// `CreateDirectory`: the spec's directory; kErrorAlreadyExists when present.
 ///
 /// # Safety
 /// `s` is a live record.
 long ee_fs_spec_create_directory(const EeFsSpec *s);
-
-/// `Close`: the file handle, else the stdio stream; a native error (still open) when that fails, OK when closed.
-///
-/// # Safety
-/// `s` is a live record (when open without a handle its stream is a live `FILE*`).
-long ee_fs_spec_close(EeFsSpec *s);
-
-/// `Copy`: the file copied to `destination`; unless `keep_attributes`, the copy gets the source's attributes less
-/// read-only.
-///
-/// # Safety
-/// `s` is a live record, `destination` a C string.
-long ee_fs_spec_copy(const EeFsSpec *s,
-                     const char *destination,
-                     bool fail_if_exists,
-                     bool keep_attributes);
-
-/// `DeleteDirectory`: the (empty) directory removed; kErrorFailed for the root `\`.
-///
-/// # Safety
-/// `s` is a live record.
-long ee_fs_spec_delete_directory(const EeFsSpec *s);
-
-/// `FOpen`: the file as a stdio stream (`PlatFOpen` with `mode`); open meanwhile, closed again on failure.
-///
-/// # Safety
-/// `s` is a live record, `mode` a C string.
-long ee_fs_spec_fopen(EeFsSpec *s,
-                      const char *mode);
-
-/// `GetFirstFile(pattern, outFile)`: a search of the spec's directory for `pattern`; the first entry that is not
-/// `.` or `..` into `out`. kErrorNotFound when nothing matches, kErrorFailed when the spec is not a directory.
-///
-/// # Safety
-/// `s` and `out` are live records (different ones), `pattern` a C string, the startup strings as
-/// [`ee_fs_spec_init`].
-long ee_fs_spec_first_file(EeFsSpec *s,
-                           const char *pattern,
-                           EeFsSpec *out,
-                           const EeFsString *startup_volume,
-                           const EeFsString *startup_directory);
-
-/// `GetNextFile`: the search's next entry that is not `.` or `..` into `out`; at the end the search is closed and
-/// kErrorNoMoreFiles returned. kErrorFailed without a search or when the spec is not a directory.
-///
-/// # Safety
-/// `s` and `out` are live records (different ones); `s`'s handle is a search's or NULL.
-long ee_fs_spec_next_file(EeFsSpec *s,
-                          EeFsSpec *out);
-
-/// `GetLength` of the open file; kErrorFailed for a stream, kErrorNotOpen when closed.
-///
-/// # Safety
-/// `s` is a live record, `out` writable.
-long ee_fs_spec_get_length(const EeFsSpec *s, unsigned long *out);
-
-/// `GetParentDirectory`: the directory above the spec's (the root stays the root), no file name, closed.
-///
-/// # Safety
-/// `s` and `out` are live records (different ones).
-void ee_fs_spec_parent(const EeFsSpec *s,
-                       EeFsSpec *out);
-
-/// `GetPosition` in the open file; kErrorFailed for a stream, kErrorNotOpen when closed.
-///
-/// # Safety
-/// `s` is a live record, `out` writable.
-long ee_fs_spec_get_position(const EeFsSpec *s, long *out);
-
-/// `IsDirectory`: the spec names an existing directory and no file.
-///
-/// # Safety
-/// `s` is a live record.
-bool ee_fs_spec_is_directory(const EeFsSpec *s);
-
-/// `Lock`
-///
-/// # Safety
-/// `s` is a live record.
-long ee_fs_spec_lock(const EeFsSpec *s);
-
-/// `Unlock`
-///
-/// # Safety
-/// `s` is a live record.
-long ee_fs_spec_unlock(const EeFsSpec *s);
-
-/// `Open`: the existing file for reading (1), writing (2), appending (4, at its end) or both (anything else).
-///
-/// # Safety
-/// `s` is a live record.
-long ee_fs_spec_open(EeFsSpec *s,
-                     unsigned long access);
-
-/// `Read(unsigned char*, length, outRead)`: up to `length` bytes; kErrorEndOfFile when none are left.
-///
-/// # Safety
-/// `s` is a live record, `out` writable for `length` bytes, `read` writable.
-long ee_fs_spec_read(const EeFsSpec *s,
-                     uint8_t *out,
-                     unsigned long length,
-                     unsigned long *read);
-
-/// The scalar `Read`s: `size` bytes into `out`; kErrorFailed on a short read that reported OK.
-///
-/// # Safety
-/// As [`ee_fs_spec_read`], `out` writable for `size` bytes.
-long ee_fs_spec_read_value(const EeFsSpec *s, uint8_t *out, unsigned long size);
-
-/// `SetLength`: the open file ends at `length` (the truncate flag is ignored, as in the original).
-///
-/// # Safety
-/// `s` is a live record.
-long ee_fs_spec_set_length(const EeFsSpec *s, unsigned long length);
-
-/// `SetPosition`: `offset` from the start (0), the current position (2) or the end (anything else); past the end
-/// only when `extend` on a file opened for writing (else kErrorBeyondEnd). The target's test wraps in 32 bits.
-///
-/// # Safety
-/// `s` is a live record.
-long ee_fs_spec_set_position(const EeFsSpec *s,
-                             long offset,
-                             unsigned long origin,
-                             bool extend);
-
-/// `Write(const unsigned char*, length, outWritten)`: a native error on a short write.
-///
-/// # Safety
-/// `s` is a live record, `data` readable for `length` bytes, `written` writable.
-long ee_fs_spec_write(const EeFsSpec *s,
-                      const uint8_t *data,
-                      unsigned long length,
-                      unsigned long *written);
-
-/// The scalar `Write`s: `size` bytes of `data`.
-///
-/// # Safety
-/// As [`ee_fs_spec_write`].
-long ee_fs_spec_write_value(const EeFsSpec *s, const uint8_t *data, unsigned long size);
 
 /// `FSGetVolumeAndDirectory`: the path's volume (its first two bytes, or a UNC `\\server` up to the next
 /// backslash) and directory (the rest, with a backslash added) into `out`'s volume and directory.

@@ -25,16 +25,14 @@ public:
     EEUICWonNetGamesBox(unsigned long inId, GEFont* inFont, const GE2DPoint& inLocation, unsigned long inWidth,
                         unsigned long inHeight, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
         : UIListBox<EEUICWNGBLine>(inId, std::vector<EEUICWNGBLine>(), inFont->GetHeight(), false,
-                                   GERectangle(inLocation, (float)inWidth, (float)inHeight), inForm, inIndex, inBorderThickness)
+                                   GERectangle(inLocation, (float)inWidth, (float)inHeight), inForm, inIndex, inBorderThickness,
+                                   EeUiListKind::WonGames)
     {
         ee_won_front_call(EeWonFrontCall::GamesConstruct, this, (intptr_t)inFont);
     }
-    virtual ~EEUICWonNetGamesBox() { ee_won_front_call(EeWonFrontCall::GamesDestruct, this, 0); }
-    // +0x14 0x25b68e
-    virtual long CopyData() { return (long)ee_won_front_call(EeWonFrontCall::GamesCopyData, this, 0); }
-    // +0x1c 0x25b6b5: six columns per line; joinable games (not in progress, not full) in bold black, the others in grey
-    // (DrawPolygons, +0x18 0x25b6b0, is the base's)
-    virtual long DrawTextA() { return (long)ee_won_front_call(EeWonFrontCall::GamesDrawText, this, 0); }
+    // CopyData (+0x14 0x25b68e) and DrawTextA (+0x1c 0x25b6b5: six columns per line; joinable games, not in progress
+    // and not full, in bold black, the others in grey) are its kind's, EeUiListKind::WonGames (ee_game screens
+    // list_kinds.rs over wonfront.rs; DrawPolygons, +0x18 0x25b6b0, is the base's)
     // inline; emitted out of line after their first user (EEUIEWNAGHostOrJoinGame::ProcessEvent 0x1ea2fb) in
     // declaration order: 0x1ea583, 0x1ea5e7, 0x1ea618
     UWideString GetGameName(unsigned long inIndex)

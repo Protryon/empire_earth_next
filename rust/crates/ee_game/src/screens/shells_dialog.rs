@@ -75,7 +75,12 @@ impl CppDialog {
                     *v = f32::from_bits(b);
                 }
                 self.floats.set(r);
-                return None;
+                crate::screens::obj_direct::dlg_float_set(a, b);
+                0
+            }
+            EE_SCREENS_DLG_SET_RECT => {
+                crate::screens::obj_direct::dlg_rect_side(a, b);
+                0
             }
             EE_SCREENS_DLG_SHOW => {
                 direct::control_virtual(slot(a), EeUiOp::SetDisplayMode, b as c_ulong as isize, 0, &mut [0.0; 4]);

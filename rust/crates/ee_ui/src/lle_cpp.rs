@@ -324,13 +324,10 @@ shims! {
     fn mgr_blending(m: usize, source: EeUiShimULongOut, destination: EeUiShimULongOut) = ee_uicpp_mgr_blending;
     fn key_copy(key: usize) = ee_uicpp_key_copy;
     fn form_translated_key(form: usize, repeat: i32) -> c_long = ee_uicpp_form_translated_key;
-    fn event_reference(event: usize) = ee_uicpp_event_reference;
-    fn event_dereference(event: usize) = ee_uicpp_event_dereference;
     fn callback_manager(callback: usize, m: usize, id: u32) -> usize = ee_uicpp_callback_manager;
     fn callback_form(callback: usize, form: usize, id: u32) -> usize = ee_uicpp_callback_form;
     fn mgr_texture_manager(m: usize) -> usize = ee_uicpp_mgr_texture_manager;
     fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize = ee_uicpp_texture_load_ui;
-    fn texture_reference(t: usize) = ee_uicpp_texture_reference;
     fn texture_stage_alpha(t: usize, mode: u32) = ee_uicpp_texture_stage_alpha;
     fn texture_stage_color(t: usize, mode: u32) = ee_uicpp_texture_stage_color;
     fn texture_stage_min(t: usize, mode: u32) = ee_uicpp_texture_stage_min;
@@ -365,15 +362,7 @@ shims! {
     fn hot_key_set_double_pressed(key: usize, event: usize) = ee_uicpp_hot_key_set_double_pressed;
     fn event_uninitialize(event: usize) = ee_uicpp_event_uninitialize;
     fn event_initialize(event: usize) = ee_uicpp_event_initialize;
-    fn control_translated_key(control: usize, key: usize, repeat: i32) -> c_long = ee_uicpp_control_translated_key;
     fn mgr_create_form(m: usize, data: EeUiShimBytes) -> usize = ee_uicpp_mgr_create_form;
-    // UIControl.cpp's (lle_control.rs, mouse_ffi.rs)
-    fn control_mouse_left_double(control: usize) -> c_long = ee_uicpp_control_mouse_left_double;
-    fn control_mouse_left_up(control: usize) -> c_long = ee_uicpp_control_mouse_left_up;
-    fn control_mouse_left_down(control: usize) -> c_long = ee_uicpp_control_mouse_left_down;
-    fn control_mouse_right_up(control: usize) -> c_long = ee_uicpp_control_mouse_right_up;
-    fn control_mouse_right_down(control: usize) -> c_long = ee_uicpp_control_mouse_right_down;
-    fn control_mouse_move(control: usize, location: usize) -> c_long = ee_uicpp_control_mouse_move;
     // UIControlsTable.cpp's (lle_table.rs)
     fn strings_new() -> usize = ee_uicpp_strings_new;
     fn strings_clear(strings: usize) = ee_uicpp_strings_clear;
@@ -383,30 +372,44 @@ shims! {
     fn table_bitmap_normal(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_normal;
     fn table_bitmap_pressed(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_pressed;
     fn table_bitmap_focused(t: usize, m: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_table_bitmap_focused;
-    fn bitmap_dereference(b: usize) = ee_uicpp_bitmap_dereference;
     fn file_list_add_extension(control: usize, strings: usize, index: u32) = ee_uicpp_file_list_add_extension;
     fn mgr_texture_manager_by_screen(m: usize) -> usize = ee_uicpp_mgr_texture_manager_by_screen;
     fn texture_load_ui_string(manager: usize, name: usize, depth: u32, alpha: bool) -> usize = ee_uicpp_texture_load_ui_string;
     fn bitmap_stretch(b: usize, rect: usize, texture_rect: usize, screen: u32) = ee_uicpp_bitmap_stretch;
-    // UIComboBox.cpp's (lle_combo.rs)
-    fn label_set_text_line(label: usize, list: usize, line: u32) = ee_uicpp_label_set_text_line;
-    fn edit_set_text_line(edit: usize, list: usize, line: u32) = ee_uicpp_edit_set_text_line;
-    fn label_clear_text(label: usize) = ee_uicpp_label_clear_text;
-    fn edit_clear_text(edit: usize) = ee_uicpp_edit_clear_text;
-    fn label_delete_first_line(label: usize) = ee_uicpp_label_delete_first_line;
-    fn edit_delete_text(edit: usize) = ee_uicpp_edit_delete_text;
-    fn control_tabbed_to(control: usize) = ee_uicpp_control_tabbed_to;
-    fn control_tabbed_from(control: usize) = ee_uicpp_control_tabbed_from;
-    fn list_text(list: usize) -> usize = ee_uicpp_list_text;
-    fn combo_process_down(combo: usize) = ee_uicpp_combo_process_down;
-    fn combo_process_up(combo: usize) = ee_uicpp_combo_process_up;
-    fn list_selected_color(list: usize, rgb: EeUiShimF32Out) = ee_uicpp_list_selected_color;
-    fn list_line_count(list: usize) -> u32 = ee_uicpp_list_line_count;
-    fn combo_set_rust(combo: usize, rust: usize) = ee_uicpp_combo_set_rust;
-    fn list_change_selection(list: usize, index: u32, a: bool, b: bool) = ee_uicpp_list_change_selection;
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = ee_uicpp_bg_texture_load;
     rust:
+    // UIComboBox.cpp's (lle_combo.rs; LLE/UI round 13: Rust writes the member)
+    fn combo_set_rust(combo: usize, rust: usize) = crate::lle_hosts::chains::combo_set_rust;
+    fn list_selected_color(list: usize, rgb: EeUiShimF32Out) = crate::lle_hosts::chains::list_selected_color;
+    // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
+    fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;
+    fn event_dereference(event: usize) = crate::lle_hosts::chains::ref_release;
+    fn texture_reference(t: usize) = crate::lle_hosts::chains::ref_reference;
+    fn bitmap_dereference(b: usize) = crate::lle_hosts::chains::ref_release;
+    // the combo box constructor's list, label and edit calls (LLE/UI round 11: lle_chains.rs)
+    fn label_set_text_line(label: usize, list: usize, line: u32) = crate::lle_hosts::chains::label_set_text_line;
+    fn edit_set_text_line(edit: usize, list: usize, line: u32) = crate::lle_hosts::chains::edit_set_text_line;
+    fn label_clear_text(label: usize) = crate::lle_hosts::chains::label_clear_text;
+    fn edit_clear_text(edit: usize) = crate::lle_hosts::chains::edit_clear_text;
+    fn label_delete_first_line(label: usize) = crate::lle_hosts::chains::label_delete_first_line;
+    fn edit_delete_text(edit: usize) = crate::lle_hosts::chains::edit_delete_text;
+    fn list_text(list: usize) -> usize = crate::lle_hosts::chains::list_text;
+    fn list_line_count(list: usize) -> u32 = crate::lle_hosts::chains::list_line_count;
+    fn list_change_selection(list: usize, index: u32, a: bool, b: bool) = crate::lle_hosts::chains::list_change_selection;
+    // UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs)
+    fn control_translated_key(control: usize, key: usize, repeat: i32) -> c_long = crate::ctlslots::cpp::translated_key;
+    fn control_mouse_left_double(control: usize) -> c_long = crate::ctlslots::cpp::mouse_left_double;
+    fn control_mouse_left_up(control: usize) -> c_long = crate::ctlslots::cpp::mouse_left_up;
+    fn control_mouse_left_down(control: usize) -> c_long = crate::ctlslots::cpp::mouse_left_down;
+    fn control_mouse_right_up(control: usize) -> c_long = crate::ctlslots::cpp::mouse_right_up;
+    fn control_mouse_right_down(control: usize) -> c_long = crate::ctlslots::cpp::mouse_right_down;
+    fn control_mouse_move(control: usize, location: usize) -> c_long = crate::ctlslots::cpp::mouse_move;
+    fn control_tabbed_to(control: usize) = crate::ctlslots::cpp::tabbed_to;
+    fn control_tabbed_from(control: usize) = crate::ctlslots::cpp::tabbed_from;
+    // the combo box's arrows (LLE/UI round 10: ProcessDown/ProcessUp no longer virtual)
+    fn combo_process_down(combo: usize) = crate::direct::combo_process_arrow;
+    fn combo_process_up(combo: usize) = crate::direct::combo_process_arrow;
     // the input entities, the key slots, the texts (LLE/UI round 2: their shims were one call on a Rust object)
     fn mouse_buttons_ready() -> bool = own::mouse_buttons_ready;
     // the controls table's string and its language text (LLE/UI round 5 fork D: a Rust-made handle)

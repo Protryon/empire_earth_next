@@ -1860,6 +1860,9 @@ enum class EeWonLobbyCtlOp : uint32_t {
   LinkSetNext,
   /// `((ChatLink*)a)->mPrevious = (ChatLink*)b`.
   LinkSetPrevious,
+  /// `ComponentConfigMissing(slot a's name, its file, its line)` (it throws: the game's `Find` of a Rust-made
+  /// type, answered in Rust since R6 WON round 54).
+  ReportMissing,
 };
 
 /// The op codes. Arguments: `a`, `b` pointers, `c`, `d` integers (a message is `a` = its `ByteBuffer*` or NULL for
@@ -4176,6 +4179,9 @@ using EeWonLobbyCtlHostFn = ptrdiff_t(*)(void *ctl,
                                          ptrdiff_t b,
                                          ptrdiff_t c);
 
+/// The host: `Browse(std::string(GUIString(text)))` (the platform's URL opener) for the held text `text`.
+using EeWonImgTextHostFn = ptrdiff_t(*)(void *text);
+
 /// The host: `(logic, op, a, b, c, d) -> result`. `logic` is the C++ object the Rust one belongs to.
 using EeWonLobbyHostFn = ptrdiff_t(*)(void *logic,
                                       EeWonLobbyOp op,
@@ -4183,9 +4189,6 @@ using EeWonLobbyHostFn = ptrdiff_t(*)(void *logic,
                                       void *b,
                                       ptrdiff_t c,
                                       ptrdiff_t d);
-
-/// Receives a wide string's `wchar_t` units; valid only during the call.
-using EeWonCfgValUnits = void(*)(void *context, const void *units, size_t count);
 
 /// The host: `(dialog, op, a, b, c) -> result`. `dialog` is the C++ dialog the Rust object belongs to.
 using EeWonLobbyDlgHostFn = ptrdiff_t(*)(void *dialog,

@@ -2,7 +2,9 @@
 // Requires established WONAPI SmartPtr; Image/Component objects remain native-owned.
 #ifndef EE_WONAPI_WONLOBBYBACKGROUND_H
 #define EE_WONAPI_WONLOBBYBACKGROUND_H
+#include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 #include "rust/won_gui/records.h" // EeWonBackgroundRec
+#include "rust/won_gui/leafpaint.h" // Paint
 namespace WONAPI {
 class Image;
 class Component;
@@ -18,8 +20,9 @@ public:
     Background(Image*); //335cf0: a tiled image
     Background(int,int=-1); //335d80: a fill and border colour
     Background(Component*); //335db0: a painted component
-    void Paint(Graphics&,int,int,int,int,int=0,int=0); //335e60
-    bool GetWantGrabBG() const { return this->mWantGrabBG; }
+    // 335e60: a stretched image alone, or the fill, border, tiled image and component (leafpaint.rs, its members in place)
+    void Paint(Graphics& g,int x,int y,int w,int h,int xo=0,int yo=0) { ee_won_leaf_background(this, NULL, (intptr_t)&g, x, y, w, h, xo, yo); }
+    #include EE_WON_DRV(Background_Background) // the drivers' members
     // Actual implicit copy/assignment/destruction retain/release bothSmartPtrs.
 };
 }

@@ -27,9 +27,11 @@ INSTALL = pathlib.Path(r"C:\Program Files (x86)\Empire Earth\Empire Earth - The 
 TARGET_FILES = {"exe": "EE-AOC.exe"}
 THIRD_PARTY = []                                     # every library is linked into the exe
 BASE = 0x400000                                      # the exe's fixed base (the map gives its own)
-SHOWSCENE = "?ShowScene@DX7Rasterizer@@UEAAJK@Z"
-ACTIVATE = "?ActivateScreen@DX7Rasterizer@@UEAAJKPEAVGETextureManager@@PEAVGEWindow@@K_NK@Z"
-NATIVE_ERROR = "?ESRecordNativeError@@YAKK@Z"
+# the renderer's checkpoints: the Rust DX7 rasterizer's exports (ee_render dx7 rastobj.rs; #[no_mangle], so always
+# out of line; DX7Rasterizer's C++ methods went with the LLE lane's round 5)
+SHOWSCENE = "ee_dx7r_show_scene"
+ACTIVATE = "ee_dx7r_activate_screen"
+NATIVE_ERROR = "ee_error_record_native"            # ESRecordNativeError's body (ee_base error.rs; the C++ is an inline)
 ABORT = "abort"                                     # the static runtime's
 RNG_GENERATE = "?Generate@URandom@@QEAAMXZ"
 RNG_NEXT = "?NextInSeries@URandom@@AEAAKXZ"
@@ -100,6 +102,13 @@ class Build:
     def address(self, target, symbol):
         return self.map(target).address(symbol)
 
+    def has(self, target, symbol):
+        try:
+            self.address(target, symbol)
+            return True
+        except (KeyError, ValueError):
+            return False
+
     def rva(self, target, symbol, base=None):
         return self.address(target, symbol) - (self.map(target).base if base is None else base)
 
@@ -121,8 +130,8 @@ class Build:
         })
         d["EE_SHOWSCENE_RVA"] = self.rva("exe", SHOWSCENE)
         d["EE_SIZE_UWIDESTRING"] = self.layout.size("UWideString") if "UWideString" in self.layout.records else 0x14
-        # EEScreenEvent::mEvent (ee/EEScreenEvent.h) follows its UIEvent base
-        d["EE_OFF_SCREEN_EVENT_CODE"] = self.layout.size("UIEvent") if "UIEvent" in self.layout.records else 0x18
+        # a screen event's code: UIEvent's mEventArgs[0] (LLE/UI round 11: the event's class is its kind, the word
+        # before; UReferenceCounter's 16 bytes, then mInitializeCount, mEventKind): the bridge's default, 0x18
         return d
 
     def renderer_guards(self):
@@ -131,4 +140,7 @@ class Build:
 
     def static_exe_args(self):
         """exe_boot.c's --static-exe arguments: the exe RVAs of the hooks the DLL builds armed in other modules."""
-        return ["--static-exe"] + [f"{self.rva('exe', s):x}" for s in (NATIVE_ERROR, ABORT, RNG_GENERATE, RNG_NEXT)]
+        # the RNG trace's two entries only when the exe has them (URandom::NextInSeries is inline now: 0, and
+        # --rng-trace is unavailable on such a build)
+        rng = [self.rva("exe", s) if self.has("exe", s) else 0 for s in (RNG_GENERATE, RNG_NEXT)]
+        return ["--static-exe"] + [f"{v:x}" for v in [self.rva("exe", NATIVE_ERROR), self.rva("exe", ABORT)] + rng]

@@ -40,9 +40,6 @@ pub const EE_UNITS_CU_CARGO_DEREFERENCE_AT: i32 = 709;
 pub const EE_UNITS_CU_LINK_PART_TO: i32 = 710;
 /// `gWorld.DeactivateUnit(this)`
 pub const EE_UNITS_CU_DEACTIVATE_THIS: i32 = 711;
-/// unit `a`'s goal (`mGoalQueues[b].mGoals[c]`) `ReplaceUnit(the pair's old, new, this)`: the pair the replacements at
-/// the scratch's index set by `EE_UNITS_CU_SET_PAIR`
-pub const EE_UNITS_CU_GOAL_REPLACE_UNIT: i32 = 712;
 /// the replacements' (the `std::vector<EEPUnitSwap>` at a) size
 pub const EE_UNITS_CU_PAIRS_SIZE: i32 = 713;
 /// the replacements' (at a) pair b's old (c 0) or new (c 1) unit
@@ -55,8 +52,6 @@ pub const EE_UNITS_CU_QUEUE_GOAL_AT: i32 = 716;
 pub const EE_UNITS_CU_GOAL_REPLACE: i32 = 717;
 /// `mCargo.size()`
 pub const EE_UNITS_CU_CARGO_SIZE: i32 = 718;
-/// `ReplaceUnit((EEComplexUnit*)a, (EEComplexUnit*)b)`
-pub const EE_UNITS_CU_REPLACE_UNIT: i32 = 719;
 /// `AddBuildTarget((EEUnit*)a)`
 pub const EE_UNITS_CU_ADD_BUILD_TARGET_UNIT: i32 = 720;
 /// the sight can move: `mPlayer != NULL && mPlayer->mSaveVisMap == true && GetLineOfSight() > 0.0f &&
@@ -1203,7 +1198,7 @@ pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
     use std::os::raw::c_void;

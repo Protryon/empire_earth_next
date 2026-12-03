@@ -158,7 +158,7 @@ fn cut_cells(c: &mut impl Cpp, bg: usize, screen: usize) -> i64 {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::frame::EeScreensFramePiece;
     use crate::screens::game_cpp::Ffi;
 
@@ -168,12 +168,10 @@ mod ffi {
         super::construct(&mut Ffi, bg, opacity, flags, color, sx, sy)
     }
     /// `EEUIBGenericBackground::Open`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_gb_open(bg: usize) {
         super::open(&mut Ffi, bg)
     }
     /// `EEUIBMapBackground::LoadBackground`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_mb_load(bg: usize) -> i64 {
         super::load_map(&mut Ffi, bg)
     }

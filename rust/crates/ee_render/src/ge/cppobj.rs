@@ -20,8 +20,8 @@ use ee_base::ustring::{EeUString, EeUWideString};
 /// A `UReferenceCounter`-derived C++ object whose only member is its Rust object.
 #[repr(C)]
 pub struct CppCounted {
-    /// The C++ vtable (never called from Rust).
-    pub vtable: *const c_void,
+    /// The class's kind (`UReferenceCounter::mKind`, ee_base util refcount.rs).
+    pub kind: usize,
     /// `mReferenceCount`.
     pub count: c_ulong,
     /// The Rust object (`mRust`).
@@ -77,6 +77,15 @@ pub unsafe fn reference(cpp: usize) {
     }
 }
 
+/// `obj->UReferenceCounter::Dereference()`: the last reference deletes the object by its kind.
+///
+/// # Safety
+/// `cpp` is a live reference-counted object the caller holds a reference to.
+pub unsafe fn release(cpp: usize) {
+    // SAFETY: the caller's contract
+    unsafe { ee_base::util::refcount::release(cpp as *mut c_void) }
+}
+
 /// `obj->mReferenceCount`.
 ///
 /// # Safety
@@ -107,11 +116,10 @@ pub struct CppScreen {
     pub dx7: *mut c_void,
 }
 
-/// A C++ `GEVertexArray` (or `GEPolygonArray`): its vtable pointer, the GPU's vertices (indices), its Rust array
-/// (`vertarr.rs`; NULL for the store gate's subclass).
+/// A C++ `GEVertexArray` (or `GEPolygonArray`; no vtable since LLE/UI round 13, include/lle/GEVertexArray.h asserts
+/// the layout): the GPU's vertices (indices), its Rust array (`vertarr.rs`).
 #[repr(C)]
 pub struct CppArray {
-    pub vtable: *const c_void,
     pub data: *mut c_void,
     pub rust: *mut c_void,
 }
@@ -278,7 +286,7 @@ pub unsafe fn wstr_bytes(s: usize) -> c_ulong {
 }
 
 /// The strings the Graphics Engine's objects own, made and freed here (were the C++ hosts' `new UString`,
-/// `new UString(copy)`, `new UWideString(characters)`, `new UString[n]` and their deletes: Graphics Engine.cpp's
+/// `new UString(copy)`, `new UWideString(characters)`, `new UString[n]` and their deletes: the Graphics Engine's
 /// object and model hosts, LLE/UI round 5 fork D). A string is a handle in a Rust allocation (the C++ class's
 /// layout, a record pointer), so the C++ reads and writes it in place as before; only these functions free it.
 pub mod owned {
@@ -402,6 +410,63 @@ pub mod owned {
                 str_array_delete(e);
             }
         }
+    }
+}
+
+/// The `GEBitmap`s and `GEText`s, made and freed only here (LLE/UI round 13: the C++ classes have no constructor or
+/// destructor). A bitmap is a [`CppCounted`] of kind `GeBitmap` over its Rust bitmap (its last `Dereference` frees it
+/// through [`bitmap_free`], registered with the kind); a text is its Rust text's pointer in a box. The owner the
+/// game's hosts are handed is unused by them, so it is the C++ object.
+pub mod made {
+    use super::*;
+    use crate::ge::bmpobj::{ee_ge_bmp_destroy, EeGeBitmap};
+    use crate::ge::game_hosts::{ee_ge_game_bmp_new, ee_ge_game_text_new};
+    use crate::ge::smallobj::{ee_ge_text_destroy, EeGeText};
+    use ee_base::util::refcount::{ee_ref_kind, EeRefKind};
+
+    /// The kind's deletion: the Rust bitmap destroyed (its vertex array, its textures released), the box freed.
+    unsafe extern "C" fn bitmap_free(object: *mut c_void) {
+        // SAFETY: a bitmap of [`ee_ge_bitmap_make`] whose last reference went
+        unsafe {
+            let b = Box::from_raw(object as *mut CppCounted);
+            ee_ge_bmp_destroy(b.rust as *mut EeGeBitmap);
+        }
+    }
+
+    /// `new GEBitmap`: white, unscaled, one texture slot per screen, one reference.
+    #[no_mangle]
+    pub extern "C" fn ee_ge_bitmap_make() -> *mut c_void {
+        // SAFETY: the deletion frees exactly what this makes
+        let kind = unsafe { ee_ref_kind(EeRefKind::GeBitmap, bitmap_free) };
+        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
+        // SAFETY: the box is live until its last reference
+        unsafe { (*b).rust = ee_ge_game_bmp_new(b.cast()).cast() };
+        b.cast()
+    }
+
+    /// `new GEText(font)`.
+    ///
+    /// # Safety
+    /// `font` is NULL or a live `GEFont`.
+    #[no_mangle]
+    pub unsafe extern "C" fn ee_ge_text_make(font: *mut c_void) -> *mut c_void {
+        let b = Box::into_raw(Box::new(core::ptr::null_mut::<EeGeText>()));
+        // SAFETY: the caller's contract; the box is live until [`ee_ge_text_free`]
+        unsafe { *b = ee_ge_game_text_new(b.cast(), font) };
+        b.cast()
+    }
+
+    /// `delete text` (NULL: nothing).
+    ///
+    /// # Safety
+    /// `text` is NULL or from [`ee_ge_text_make`], not used again.
+    #[no_mangle]
+    pub unsafe extern "C" fn ee_ge_text_free(text: *mut c_void) {
+        if text.is_null() {
+            return;
+        }
+        // SAFETY: the caller's contract
+        unsafe { ee_ge_text_destroy(*Box::from_raw(text as *mut *mut EeGeText)) }
     }
 }
 
@@ -531,7 +596,7 @@ pub mod testing {
 
     /// A C++-layout reference-counted object around a Rust object (count 1).
     pub fn new_counted(rust: *mut c_void) -> usize {
-        Box::into_raw(Box::new(CppCounted { vtable: std::ptr::null(), count: 1, rust })) as usize
+        Box::into_raw(Box::new(CppCounted { kind: 0, count: 1, rust })) as usize
     }
 
     /// Frees an object from [`new_counted`] (not its Rust object).

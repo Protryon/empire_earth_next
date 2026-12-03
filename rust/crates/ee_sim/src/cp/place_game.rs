@@ -1,5 +1,5 @@
-//! The placement's and resource centres' host in the game ([`PlaceHost`] over `ee_cp_place_host`, EECPPlacement.cpp,
-//! and `ee_cp_center_host`, EECPResourceCenter.cpp) and the entry points the C++ classes forward to. Absent from a
+//! The placement's and resource centres' host in the game ([`PlaceHost`] over `ee_cp_place_host` and
+//! `ee_cp_center_host`, EEComputerPlayer.cpp) and the entry points the C++ classes forward to. Absent from a
 //! test binary.
 
 #![cfg(not(test))]
@@ -54,7 +54,7 @@ pub struct EeCpPlaceIo {
     pub order: *mut u32,
 }
 
-// ---- the host operations (`op`; `a`, `b` objects, `io.v` values). The placement's (EECPPlacement.cpp):
+// ---- the host operations (`op`; `a`, `b` objects, `io.v` values). The placement's (EEComputerPlayer.cpp):
 pub const EE_CP_PLACE_EPOCH: i32 = 1;
 pub const EE_CP_PLACE_PASSABILITY: i32 = 2;
 /// `mUnitClassUpgrades[v0]->mRange` into `f0`
@@ -79,7 +79,6 @@ pub const EE_CP_PLACE_CLASS_TILE_SIZE: i32 = 19;
 pub const EE_CP_PLACE_CLASS_TERRAIN: i32 = 20;
 pub const EE_CP_PLACE_CLASS_TECHNOLOGY: i32 = 21;
 pub const EE_CP_PLACE_HAS_MAP: i32 = 22;
-pub const EE_CP_PLACE_MAP_FLAGS: i32 = 23;
 /// `GetTileAtLocation(v0, v1)`'s terrain (-1: no tile)
 pub const EE_CP_PLACE_TILE_TERRAIN: i32 = 24;
 /// `GetTile(v0, v1)`'s terrain (-1: no tile)
@@ -119,7 +118,7 @@ pub const EE_CP_PLACE_RANDOM: i32 = 53;
 pub const EE_CP_PLACE_SPACE_DOCK_OPEN: i32 = 54;
 /// `std::sort` of the input keys: the order into `io.order`
 pub const EE_CP_PLACE_SORT: i32 = 55;
-// the centres' world (EECPResourceCenter.cpp; `a`, `b` units)
+// the centres' world (EEComputerPlayer.cpp; `a`, `b` units)
 /// unit `a`'s `DistanceSquaredToUnit(b)` into `f0`
 pub const EE_CP_CENTER_DISTANCE_TO_UNIT: i32 = 107;
 pub const EE_CP_CENTER_HAS_AREA_EFFECT: i32 = 108;
@@ -157,9 +156,8 @@ pub const EE_CP_PLAYER_IS_TRANSPORT: i32 = 331;
 // (the context's placement pointer is opaque to the C++, which only hands it back)
 #[allow(improper_ctypes)]
 extern "C" {
+    /// The operations whose callee is still C++ (EEPlayer.cpp; the player's, the placement's and the centres' left)
     fn ee_cp_player_host(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: *mut EeCpPlaceIo) -> i64;
-    fn ee_cp_place_host(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: *mut EeCpPlaceIo) -> i64;
-    fn ee_cp_center_host(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: *mut EeCpPlaceIo) -> i64;
 }
 
 /// One host operation by its number's range: the player's from 300, the centres' from 100, the placement's.
@@ -175,21 +173,19 @@ pub(crate) unsafe fn host_call(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64
     unsafe { host_cpp(ctx, op, a, b, io) }
 }
 
-/// One C++ host operation (no Rust answer first): [`host_call`]'s, and the one-statement cases `place_world.rs`
-/// asks.
+/// One one-statement host operation (no multi-statement Rust answer first): [`host_call`]'s, and the cases
+/// `place_world.rs` asks: player_world.rs's in Rust, the rest EEPlayer.cpp's (player/tech round 10: the player's,
+/// the placement's and the centres' hosts were EEComputerPlayer.cpp's).
 ///
 /// # Safety
 /// As [`host_call`].
 pub(crate) unsafe fn host_cpp(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
     // SAFETY: the caller's contract
     unsafe {
-        if op >= 300 {
-            ee_cp_player_host(ctx, op, a, b, io)
-        } else if op >= 100 {
-            ee_cp_center_host(ctx, op, a, b, io)
-        } else {
-            ee_cp_place_host(ctx, op, a, b, io)
+        if let Some(r) = super::player_world::cpp_op(ctx, op, a, b, io) {
+            return r;
         }
+        ee_cp_player_host(ctx, op, a, b, io)
     }
 }
 
@@ -460,7 +456,7 @@ impl PlaceHost for Game {
         self.q(EE_CP_PLACE_HAS_MAP, 0, &[]) != 0
     }
     fn map_flags(&mut self) -> u32 {
-        self.q(EE_CP_PLACE_MAP_FLAGS, 0, &[]) as u32
+        map_characteristics()
     }
     fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
         let r = self.q(EE_CP_PLACE_TILE_TERRAIN, 0, &xy(t));
@@ -644,8 +640,7 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_BASE_POP_LIMIT, 0, &[]) as i32
     }
     fn is_deathmatch(&mut self) -> bool {
-        // SAFETY: the C++ caller's player
-        unsafe { super::player_game::ee_cp_pl_is_deathmatch(self.ctx().player) }
+        super::player_game::is_deathmatch()
     }
     fn cheat_on(&mut self, cheat: i32) -> bool {
         crate::ai::personality::cheat_on(self.ctx().player_id as u64, cheat as std::os::raw::c_long)
@@ -1226,4 +1221,14 @@ pub unsafe extern "C" fn ee_cp_avoids_enemies(ctx: *const EeCpPlaceCtx, unit: u6
     // SAFETY: the caller's contract
     let mut h = unsafe { game(ctx) };
     ev::avoids_enemies(&mut h, unit)
+}
+
+/// `gWorld.mMap->mMapCharacteristics` (0 without a map).
+pub(crate) fn map_characteristics() -> u32 {
+    // SAFETY: a read of the world's map
+    let t = unsafe { crate::world::WorldRead::begin() };
+    let flags: std::os::raw::c_ulong = crate::world::WorldView::global(&t)
+        .and_then(|w| w.map())
+        .map_or(0, |m| crate::world_field!(m.fields(), mMapCharacteristics));
+    flags as u32
 }

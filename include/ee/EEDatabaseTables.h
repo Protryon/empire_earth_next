@@ -6,6 +6,7 @@
 #ifndef EE_EEDATABASETABLES_H
 #define EE_EEDATABASETABLES_H
 
+#include <stddef.h>   // offsetof: the views' static_asserts
 #include <stdint.h>   // int32_t/uint32_t: the on-disk fields' fixed widths
 
 #include <vector>
@@ -24,10 +25,12 @@ class GETerrainMesh;
 class GETexture;
 class GETextureSet;
 
+// the terrains' and the cliff terrains' tables (Rust's: ee_data db_tables.rs)
+extern "C" EeDbPtrTable ee_db_terrains, ee_db_cliff_terrains;
+
 // RTTI EEToHitTable (vtable 0x4420c0; ??_G 0x13ebd2 after its global's ctor stub). Inline ctor and dtor.
 class EEToHitTable {
 public:
-    virtual ~EEToHitTable() {}
     // 0xdcaad: db\dbweapontohit.dat's 6 x 6 factors (percent to fraction) into gWeaponToHitFactors (ee_data
     // tables.rs); a table of another size is not read. Returns the last read status (requires ee/EEDbRecords.h)
     template <class F> static long Load(F* inFile)
@@ -35,15 +38,7 @@ public:
         return EEDbReadRecords(inFile, ee_data_to_hit_record_size(), [](unsigned long inCount) { return inCount == 6; },
             [](unsigned long inIndex, const unsigned char* inRecord) { ee_data_to_hit_load(inIndex, inRecord); });
     }
-    // 0xdbe44 (ret 0x10): the chance of weapon kind inKind against inClass (EECPAttackSubGroupUnit 0x63aef)
-    // (provisional name)
-    float GetAttackFactor(long inKind, EEUnitClass* inClass, unsigned long inPlayer, unsigned long inTargetPlayer);
-};
-
-// RTTI EEComputerPlayerBehaviorTable (vtable 0x4420d0; ??_G 0x13edb0). Inline ctor and dtor.
-class EEComputerPlayerBehaviorTable {
-public:
-    virtual ~EEComputerPlayerBehaviorTable() {}
+    // 0xdbe44 GetAttackFactor (ret 0x10): ee_sim combat captured.rs ee_combat_attack_factor_of
 };
 
 // An element of EEWorldTable's vector: one raw 0x1c-byte record of db\dbworld.dat (95 of them; EEWorldTable's loader
@@ -99,51 +94,40 @@ extern EEWorldTable gWorldTable;            // 0x52fca0 (Empire Earth.cpp)
 
 // RTTI EETerrainTable (vtable 0x43f7e4; ctor 0xdb245, dtor 0xdbc7d, ??_G 0xdbc61). The record's members are
 // EeDataTerrainFields (rust/crates/ee_data tables.rs: the record and its copy), the base; the mesh textures' use
-// count (mMediaCount, mIsLoading) is EeDataMediaUse (media.rs).
-class EETerrainTable : public EeDataTerrainFields, public EeDataMediaUse {
+// count (mMediaCount, mIsLoading) is EeDataMediaUse (media.rs); the rest are EeGameTerrainMembers (mName,
+// mTextureName, mColor, mPreviewTexture, mTextures, mFirstTexture, mTextureSetID, the ambient unit classes). Game core
+// round 27: the object is a Rust allocation (ee_game gamecpp db_media.rs EeGameTerrain); this class is its view.
+class EETerrainTable : public EeDataTerrainFields, public EeDataMediaUse, public EeGameTerrainMembers {
 public:
-    EETerrainTable() : EeDataMediaUse() { ee_data_terrain_default(this); }
-    virtual ~EETerrainTable() {  }
+    EETerrainTable() = delete;   // made by the load (Rust)
 
     // (from EESELoadThread's Handle408 0x172433; provisional names)
-    // 0xdbc39 (cdecl): the loaded entry inIndex of the static table, 0 past its end or when the entry's id is negative
-    static EETerrainTable* Get(long inIndex);
-    // 0xdb2ce (db\dbterrain.dat)
-    static long Load(FSFileSpec* inFile);
-    static void Unload();
-    // 0xdb5c8 (counted by mLoadCount; sets the mesh's texture sets)
-    void Load(GETerrainMesh& ioMesh);
-    void Unload(GETerrainMesh& ioMesh);
-    static unsigned long GetNumCliffTerrains() { return EETerrainTable::sCliffTable.size(); }
-    static unsigned long GetNumTables() { return EETerrainTable::sTable.size(); }
-    unsigned long GetNumUnitClasses() const { return this->mUnitClasses.size(); }
+    // 0xdbc39 (cdecl): the loaded entry inIndex of the table, 0 past its end or when the entry's id is negative (the
+    // loads, the mesh's texture sets: ee_game gamecpp db_media.rs ee_gamecpp_db_terrain_*)
+    static EETerrainTable* Get(long inIndex)
+    {
+        EETerrainTable* theTable = (unsigned long)inIndex < ee_db_terrains.mSize ? (EETerrainTable*)ee_db_terrains.mData[inIndex] : NULL;
+        return theTable != NULL && theTable->mID >= 0 ? theTable : NULL;
+    }
+    static class EECliffTerrainTable* GetCliff(unsigned long inIndex) { return (EECliffTerrainTable*)ee_db_cliff_terrains.mData[inIndex]; }
+    static unsigned long GetNumCliffTerrains() { return ee_db_cliff_terrains.mSize; }
+    static unsigned long GetNumTables() { return ee_db_terrains.mSize; }
+    // the ambient unit classes (gUnitClassTable indices; Handle408 loads their media)
+    unsigned long GetNumUnitClasses() const { return this->mUnitClassCount; }
     const long& GetUnitClass(unsigned long inIndex) const { return this->mUnitClasses[inIndex]; }
-
-    UString mName;
-    UString mTextureName;                   // the lead string: the texture file, numbered _1 .. _n
-    GEColor mColor;
-    GETexture* mPreviewTexture = NULL;      // the terrain list's preview (EELoadTerrainPreviews)
-    GETexture** mTextures = NULL;           // [mColumns * row + column]
-    long mFirstTexture = 0;                 // the textures numbered over the table
-    long mTextureSetID;                     // the mesh's texture set index
-    std::vector<long> mUnitClasses;         // ambient unit classes (gUnitClassTable indices; Handle408 loads their media)
-    static std::vector<EETerrainTable*> sTable;
-    static std::vector<class EECliffTerrainTable*> sCliffTable;
 };
+static_assert(sizeof(EETerrainTable) == sizeof(EeGameTerrain) && offsetof(EETerrainTable, mName) == offsetof(EeGameTerrain, members),
+              "EETerrainTable is a view of gamecpp db_media.rs EeGameTerrain");
 
 // RTTI EECliffTerrainTable (vtable 0x43f7f0; ctor 0xdbafe, ??_G 0xdbca2): db\dbcliffterrain.dat. The record's
-// members are EeDataCliffTerrainFields, the base (provisional names)
-class EECliffTerrainTable : public EeDataCliffTerrainFields {
+// members are EeDataCliffTerrainFields, the base, and mName (EeGameCliffMembers); a Rust allocation (db_media.rs
+// EeGameCliff), never constructed in C++ (provisional names)
+class EECliffTerrainTable : public EeDataCliffTerrainFields, public EeGameCliffMembers {
 public:
-    EECliffTerrainTable() : EeDataCliffTerrainFields() {}
-    virtual ~EECliffTerrainTable() {}
-    // 0xdbb22 (records with a negative index stay NULL)
-    static long Load(FSFileSpec* inFile);
-    // 0xdbbfb (returns 0)
-    static long Unload();
-
-    UString mName;
+    EECliffTerrainTable() = delete;
 };
+static_assert(sizeof(EECliffTerrainTable) == sizeof(EeGameCliff) && offsetof(EECliffTerrainTable, mName) == offsetof(EeGameCliff, members),
+              "EECliffTerrainTable is a view of gamecpp db_media.rs EeGameCliff");
 
 // RTTI EETerrainTypeTable (vtable 0x43f7f8; ctor 0xdbd11, ??_G 0xdbe27). Inline dtor.
 // mColorSetID (EEMap sets it) and mID..mIsInEditor are EeDataTerrainTypeFields (rust/crates/ee_data tables.rs: the
