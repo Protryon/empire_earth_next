@@ -109,6 +109,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
     const NORMAL: u32 = SEW + w::EE_SCREENS_SEW_OP_NORMAL;
     const SHORELINES: u32 = SEW + w::EE_SCREENS_SEW_OP_SHORELINES;
     const WATER_COLOR: u32 = SEW + w::EE_SCREENS_SEW_OP_WATER_COLOR;
+    let integers = i;
     // SAFETY: the statement's eight integers
     let i = |k: usize| unsafe { *i.add(k) };
     // the C++'s (long)i[k] (and its conversion to unsigned long)
@@ -416,7 +417,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 sys::ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, pv, n, 0, t as i64, i(0) as i64 * 2, n.cast())
                     as isize
             }
-            _ => return None,
+            _ => return crate::screens::editor_seax_more::more(op, p, q, integers),
         })
     }
 }

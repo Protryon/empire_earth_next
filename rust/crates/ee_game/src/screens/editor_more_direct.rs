@@ -10,6 +10,50 @@ use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::listobj::{EeUiList, EeUiListCall, EeUiListSlot};
 
+/// cbindgen:ignore
+mod sys {
+    use core::ffi::c_void;
+
+    extern "C" {
+        pub fn ee_units_uck_dispatch(
+            row: usize,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: *mut f32,
+        ) -> i64;
+    }
+}
+
+/// `EEUnitClass::IsLandBuilding()` (its class body).
+fn is_land_building(class: usize) -> bool {
+    use ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING;
+    let n = core::ptr::null_mut();
+    // SAFETY: a live unit class
+    unsafe {
+        sys::ee_units_uck_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, class as *mut c_void, n, 0, 0, 0, n.cast()) != 0
+    }
+}
+
+/// Unit set `index` is one the editor shows (`GetSet(index) != NULL && GetSet(index)->ShowInEditor() == true`).
+fn set_shown(index: i32) -> bool {
+    let set = ee_sim::app::unit_sets::ee_unit_sets_get(index as c_ulong as usize);
+    // SAFETY: a unit set of the manager's
+    !set.is_null() && unsafe { ee_sim::app::unit_sets::ee_unit_set_show_in_editor(set) }
+}
+
+/// The object screen's unit sets (were `ee_screenscpp_seobx` cases); None for another statement.
+pub(crate) fn seobx(op: u32, i: &[i32; 4]) -> Option<i32> {
+    use crate::screens::editor_object::{EE_SCREENS_SEOB_OP_UNIT_SET_COUNT, EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN};
+    match op {
+        EE_SCREENS_SEOB_OP_UNIT_SET_COUNT => Some(ee_sim::app::unit_sets::ee_unit_sets_count() as c_ulong as i32),
+        EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN => Some(set_shown(i[0]) as i32),
+        _ => None,
+    }
+}
+
 use crate::gamecpp::db_media::EeGameTerrain;
 use crate::gamecpp::globals::get;
 
@@ -228,6 +272,30 @@ pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             i[2] as c_long,
         ),
         EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR => crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(get!(gMiniMap)),
+        EE_SCREENS_SEPL_OP_NAME_TO_EDIT | EE_SCREENS_SEPL_OP_NAME_FROM_EDIT | EE_SCREENS_SEPL_OP_NAME_TO_LABEL => {
+            // `gWorld.mPlayers[i0]->mName` to the edit box p0, from its line 0, or to the label p0
+            let player = crate::gamecpp::records::g_player(i[0] as usize);
+            // SAFETY: the live player's names record; its name a live string
+            let name = unsafe { &mut (*ee_sim::units::player_objects::names_of(player as u64)).mName };
+            match op {
+                EE_SCREENS_SEPL_OP_NAME_TO_EDIT => crate::screens::editor_direct::edit_set_text(c, name.bytes()),
+                EE_SCREENS_SEPL_OP_NAME_FROM_EDIT => {
+                    let line = crate::screens::editor_direct::edit_line(c);
+                    // SAFETY: the player's live name
+                    unsafe { crate::screens::editor_trigx_ffi::wide_set(name, &line) }
+                }
+                _ => {
+                    let text = direct::c_text(name.bytes());
+                    direct::label_call_f(
+                        c,
+                        ee_ui::labelobj::EeUiLabelCall::SetText,
+                        text.as_ptr() as isize,
+                        1,
+                        &mut [0.0; 4],
+                    );
+                }
+            }
+        }
         _ => return None,
     }
     Some(0)
@@ -235,16 +303,34 @@ pub(crate) fn sepl(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
 
 /// The shared maker's statements (were `ee_screenscpp_sepx` cases: p2 the made control); None for the C++ host's.
 pub(crate) fn sepx(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
+    use crate::screens::editor_sepl::EE_SCREENS_SEPX_TT_LAND_BUILDING;
     use crate::screens::editor_sepl::{
         EE_SCREENS_SEPX_COMBO_SELECT_BLUE, EE_SCREENS_SEPX_LIST_SELECT_BLUE, EE_SCREENS_SEPX_POST_403,
     };
-    use crate::screens::editor_seplx::EE_SCREENS_SEPX_SETS_COUNT;
+    use crate::screens::editor_seplx::{
+        EE_SCREENS_SEPX_SETS_COUNT, EE_SCREENS_SEPX_SET_NAME, EE_SCREENS_SEPX_SET_SHOWN,
+    };
     match op {
         EE_SCREENS_SEPX_COMBO_SELECT_BLUE => combo_selected_bg(p[2], [0.0, 0.0, 1.0]),
         EE_SCREENS_SEPX_LIST_SELECT_BLUE => list_selected_bg(p[2] as Cpp, [0.0, 0.0, 1.0]),
         // `GetLoadThread()->Post403((void*)(uintptr_t)i0, i1 != 0)`: a player's tech tree to reload
         EE_SCREENS_SEPX_POST_403 => {
             crate::screens::editor_selt_direct::post_editor(0x403, i[0] as isize as usize, (i[1] != 0) as usize)
+        }
+        EE_SCREENS_SEPX_TT_LAND_BUILDING => {
+            return Some(is_land_building(crate::gamecpp::records::uc_at(i[0] as usize) as usize) as i32)
+        }
+        EE_SCREENS_SEPX_SET_SHOWN => return Some(set_shown(i[0]) as i32),
+        EE_SCREENS_SEPX_SET_NAME => {
+            // the set's name into the caller's buffer (p1, i3 bytes): its whole length (`EESEWrite`)
+            // SAFETY: a unit set of the manager's (its NUL-terminated name); p1 holds i3 bytes
+            unsafe {
+                let set = ee_sim::app::unit_sets::ee_unit_sets_get(i[0] as c_ulong as usize);
+                let name = core::ffi::CStr::from_ptr(ee_sim::app::unit_sets::ee_unit_set_name(set)).to_bytes();
+                let n = name.len().min(i[3].max(0) as usize);
+                core::ptr::copy_nonoverlapping(name.as_ptr(), p[1] as *mut u8, n);
+                return Some(name.len() as i32);
+            }
         }
         EE_SCREENS_SEPX_SETS_COUNT => return Some(ee_sim::app::unit_sets::ee_unit_sets_count() as c_ulong as i32),
         _ => return None,
@@ -302,6 +388,13 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
             EE_SCREENS_SELTX_FOPEN_R => ee_base::fs::cppfile::ee_fs_file_fopen(spec, c"r".as_ptr()) as i64,
             EE_SCREENS_SELTX_CLOSE => {
                 ee_base::fs::cppfile::ee_fs_file_close(spec);
+                0
+            }
+            EE_SCREENS_SELTX_CLASS_LAND_BUILDING => is_land_building(p[1]) as i64,
+            EE_SCREENS_SELTX_SPEC_FILE => {
+                // `SetFile(text)`: the text p2's a2 bytes
+                let t = crate::screens::game_cpp::EeScreensShimText { ptr: p[2] as *const u8, len: a[2] as usize };
+                crate::screens::fs_direct::spec_set_file(p[1], t);
                 0
             }
             EE_SCREENS_SELTX_SPEC_DELETE => {

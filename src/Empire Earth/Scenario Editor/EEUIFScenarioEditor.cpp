@@ -1,87 +1,38 @@
 // The Scenario Editor's units as one unit (game core lane, round 19): each original unit a section under its own
 // comment, in link order, with one include list.
 #include <windows.h>
-#include "rust/sim/cp.h"
 #include "rust/game/gamecpp.h"
 #include <string>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
 #include "lle/UITriStateCheckBox.h"
 #include "ee/EEColorTable.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
-#include "ee/EEScenarioManager.h"
 #include "ee/EEWorld.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEUIShell.h"
-#include "rust/game/screens.h"
 #include "ee/EESEARust.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "lle/GETerrainMesh.h"
-#include "ee/EEMap.h"
-#include "rust/game/screens.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
-#include "rust/sim/scenario.h"
 #include "ee/EESELoadThread.h"
-#include "rust/game/gamecpp.h"
 #include "ee/EEGhostUnit.h"
 #include "ee/EEDatabaseTables.h"
-#include "lle/GESurface.h"
-#include "lle/GETexture.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
-#include "rust/sim/scenario.h"
-#include "rust/sim/units.h"
-#include "rust/sim/scenario.h"
-#include "rust/sim/tech.h"
-#include "ee/EERulesWorld.h"
 #include "rust/game/tech_tree.h"
-#include "rust/sim/scenario.h"
-#include "rust/sim/tech.h"
-#include "rust/game/gamecpp.h"
-#include "rust/game/tech_tree.h"
-#include "rust/sim/tech.h"
-#include "ee/EEMiniMap.h"
-#include "ee/EEUnitSetManager.h"
 #include "ee/EECivilizationManager.h"
-#include "ee/EEScreenEvent.h"
-#include "rust/game/gamecpp.h"
-#include "rust/sim/units.h"
-#include "lle/UIEntityGroup.h"
-#include "lle/GEViewport.h"
 #include "ee/EEMouse.h"
 #include "ee/EEUIFSEBrushGroup.h"
-#include "lle/USingleton.h"
 #include "ee/EECalamityManager.h"
-#include "ee/EEMedia.h"
-#include "ee/EEGraphicEffect.h"
-#include "ee/EECPBehavior.h"
 #include "ee/EEUICSelectUnits.h"
-#include "ee/EEUICSelectUnits.h"
-#include "lle/Input System.h"
 #include "lle/UResourceFile.h"
 #include "ee/EESEUnit.h"
-#include "ee/EEUnitPicker.h"
-#include "ee/EEUICCommandUnits.h"
 #include "ee/EEUICCommandUnits.h"
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
-#include "lle/UIHotKey.h"
-#include "ee/EESaveGameFiles.h"
 #include "ee/EEUIMiniMap.h"
 #include "lle/UIFullBackground.h"
-#include "ee/EEGamePreferences.h"
-#include "ee/EEGraphics.h"
-#include "ee/EEAmbientSoundManager.h"
-#include "ee/EEMusicManager.h"
-#include "ee/EERandomMapGenerators.h"
 #include "ee/EEUIFMGStatusBox.h"
-#include "ee/EEUIBUpgrade.h"
 #include "ee/EEUIFMGAttribute.h"
 #include "ee/EEUIFMGStatusBar.h"
 #include "ee/EEUICPortrait.h"
@@ -89,9 +40,6 @@
 #include "ee/EEUIFSETerrain.h"
 #include "ee/EETerrainColorTable.h"
 #include "ee/EEButtonObject.h"
-#include "rust/game/app.h"
-#include "rust/game/gamecpp.h"
-#include "rust/game/screens.h"
 #include "rust/ui/tableobj.h"
 
 // The editor's control maker (ee_game editor_shells.rs; scenario/RTS round 5): a shell (ee/EEUIShell.h) over the
@@ -124,12 +72,6 @@ extern "C" UIControl* ee_screenscpp_shell_new(const EeUiTableMake* m, uint32_t i
 }
 
 // ==== EESEInstructions.cpp ========================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EESEInstructions.cpp (__FILE__ in the ctor's ESVERIFYs). 0x1705a2..0x172125: the text
-// import answer and button (now in EESEIAExport.cpp with the other import and export classes), the instructions tab
-// and the ??_G of its events, with the functions of EEABuild.cpp folded in. Unit flags: the exe module set.
-// ---- the tab's host (editor_instructions.rs: the ops from 700; editor_trigx.rs composes the sequences over the
-// single statements below, EE_SCREENS_SEINX_*)
-
 namespace {
 
 const unsigned long kSeinFileIDs[3] = {0x44d, 0x44f, 0x451};
@@ -157,17 +99,10 @@ extern "C" int32_t ee_screenscpp_seinx(uint32_t inOp, void* const* p, int32_t* i
 }
 
 // ==== EESELoadThread.cpp ==========================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EESELoadThread.cpp (__FILE__ 0x4c2f70, the ctor's ESVERIFYs). The scenario
-// editor's loading thread: 0x172125..0x172b0f (ctor, the inline EESEAChangeLoadText members it is the first user of,
-// dtor, the handlers, Main, HandleMessage, the posting wrappers). After EESEInstructions.cpp (..0x172125), before the
-// next unit's globals chain 0x172b0f. Unit flags: the exe module set. The bodies (and the text actions'
-// answers below) are Rust's (ee_game screens editor_selt.rs); this unit is their single statements.
-
 namespace {
 
 EESELoadThread* T(const uintptr_t* p) { return reinterpret_cast<EESELoadThread*>(p[0]); }
 EEPlayer* P(const uintptr_t* p) { return reinterpret_cast<EEPlayer*>(p[1]); }
-EEUnitClass* K(const uintptr_t* p) { return reinterpret_cast<EEUnitClass*>(p[1]); }
 FSFileSpec* S(const uintptr_t* p) { return reinterpret_cast<FSFileSpec*>(p[1]); }
 EEUIManager* M(const uintptr_t* p) { return static_cast<EEUIManager*>(reinterpret_cast<UIForm*>(p[0])->GetManager()); }
 int64_t H(const void* inObject) { return (int64_t)(uintptr_t)inObject; }
@@ -177,8 +112,6 @@ UWideString Text(const uintptr_t* p, const int64_t* a) { return UWideString(std:
 // the spec, the import of the info)
 EEUIFErrorCallback Answer(const int64_t* a) { return reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(EE_SCREENS_QA_SEIA, a[0] != 0 ? 1 : 0))); }
 
-// a text into the caller's buffer (p2, a3 bytes): its whole length
-int64_t Write(const UWideString& inText, const uintptr_t* p, const int64_t* a) { return EESEWrite((void*)p[2], (int32_t)a[3], inText); }
 
 }   // namespace
 
@@ -190,7 +123,6 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
         return 0;
     case EE_SCREENS_SELTX_SET_CLASS_MEDIA: P(p)->SetUnitClassMedia((long)a[0], 0x7f);
         return 0;
-    case EE_SCREENS_SELTX_CLASS_LAND_BUILDING: return K(p)->IsLandBuilding();
     case EE_SCREENS_SELTX_GHOST: EEGhostUnit::Create(T(p)->mEditor->GetMouseLocation(), (long)a[0], P(p),
                             a[1] != 0 ? ee_screens_seun_angle(T(p)->mEditor->GetUnitTab()) : 0.0f, false);
         return 0;
@@ -206,29 +138,11 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
     case EE_SCREENS_SELTX_FORM_QUESTION: M(p)->DisplayQuestion(Text(p, a), 1, reinterpret_cast<UIForm*>(p[1]), Answer(a), NULL);
         return 0;
     case EE_SCREENS_SELTX_SPEC_COPY: return H(new FSFileSpec(*S(p)));
-    case EE_SCREENS_SELTX_SPEC_FILE: S(p)->SetFile((const char*)Text(p, a));
-        return 0;
     }
     return 0;
 }
 
 // ==== EESERBUnitTypes.cpp =========================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EESERBUnitTypes.cpp (file name inferred): the class family of the scenario
-// editor's player tab, EESEPlayerScreen (vtable 0x4430dc), its controls EESERBUnitTypes/EESECBMaxPlayer/
-// EESEUIBDiplomacy and the player-count action: 0x573218..0x57acf6. The player tab, its player rows and its game
-// options page are whole in Rust (ee_screens editor_players.rs; the class EESEPlayerScreen is gone: its group,
-// editor_groups_ffi.rs, holds the object), and this unit is its host (ee_screenscpp_sepl). Unit flags: the exe module set.
-
-// The player tab whole in Rust (ee_screens editor_players.rs): EESEPlayerScreen's constructor (0x573313), CreatePlayerControls (0x5737f9), CreateTechControls (0x57509c), the
-// destructor (0x5733bf), SetPlayerCount (0x573653), Leave (0x5737ac), GetPlayerCount (0x575a1f), Refresh
-// (0x575a3e), Load (0x575c0b), Enter (0x575c48), MarkPlayerChanged (0x575d58), Store (0x575d7e),
-// CopyFirstPlayerToAll (0x575eb2), ApplyPlayerSettings (0x575ee5), BuildTechTypeLists (0x575f38), FillTechLists
-// (0x5760ad), SelectPage (0x5761c8), RebuildTechLists (0x5766ed); the game options page EESEGamePage (0x576be4 ..
-// 0x578342) and the player rows EESEPlayerRow (0x578a29 .. 0x57a53e) are the object's records.
-
-// the screen's font while a screen's object makes its controls (the player tab, the trigger screens' objects)
-// the unit tab's lists (EESEUnit.cpp; declared in ee/EESEUnit.h)
-
 // The diplomacy buttons (once EESEUIBDiplomacy > UIButton, vtable 0x443298: a kind over the button shell, ee_game
 // shells_editor.rs; its state 0 allies, 1 enemies, toggled by ButtonUp): their bitmaps cut from the editor's button
 // texture (0x1768a6), released (0x176b18), and a button's bitmaps and help text for its state (UpdateBitmaps), then
@@ -245,19 +159,6 @@ namespace {
 void SeplColor(GEText* inText, uint32_t inFlags) { ee_screens_sepl_color(inText->GetRust(), inFlags); }
 
 }   // namespace
-
-// The ops (editor_players.rs; p: three handles, i: four integers, f: four floats). The plain world reads (the
-// player count, a player's presence, computer player, enemies and id) are Rust's (ee_game editor_world.rs).
-static UIControl* SeplControl(void* const* p) { return static_cast<UIControl*>(p[0]); }
-extern "C" int32_t ee_screenscpp_sepl(uint32_t inOp, void* const* p, int32_t* i, float* f)
-{
-    switch (inOp) {
-    case EE_SCREENS_SEPL_OP_NAME_TO_EDIT: static_cast<UIEditBox*>(SeplControl(p))->SetText(gWorld.mPlayers[i[0]]->mName); return 0;
-    case EE_SCREENS_SEPL_OP_NAME_FROM_EDIT: gWorld.mPlayers[i[0]]->mName = UWideString(static_cast<UIEditBox*>(SeplControl(p))->GetText(0)); return 0;
-    case EE_SCREENS_SEPL_OP_NAME_TO_LABEL: static_cast<UITextLabel*>(SeplControl(p))->SetText(gWorld.mPlayers[i[0]]->mName); return 0;
-    }
-    return 0;
-}
 
 static EEPlayer* SepxPlayer(int32_t* i) { return gWorld.mPlayers[i[0]]; }
 
@@ -282,67 +183,17 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_POST_407:
         gUIManager->GetScenarioEditorForm()->GetLoadThread()->Post407(reinterpret_cast<void*>((uintptr_t)i[0]), reinterpret_cast<void*>((intptr_t)gWorld.GetPlayer(i[0])->GetTechTree()->mStartEpoch));
         return 0;
-    case EE_SCREENS_SEPX_TT_LAND_BUILDING: return gUnitClassTable[i[0]]->IsLandBuilding();
     case EE_SCREENS_SEPX_COLOR_LIST: SeplColor(static_cast<UILBString*>(H(p))->GetGEText(), (uint32_t)i[0]);
         return 0;
     case EE_SCREENS_SEPX_CIV_NAME_ID: return gCivilizationManager.GetCivilization((unsigned long)i[0]).mNameID;
     case EE_SCREENS_SEPX_CIV_FILE: return SepxWrite(UWideString(gCivilizationManager.GetCivilization((unsigned long)i[0]).mFileName), p, i);
     case EE_SCREENS_SEPX_PLAYER_APPLY_CIV: ee_screens_civ_apply_file((const char*)SepxPlayer(i)->mCivilizationFile, SepxPlayer(i));
         return 0;
-    case EE_SCREENS_SEPX_SET_SHOWN: return gUnitSetManager.GetSet(i[0]) != NULL && gUnitSetManager.GetSet(i[0])->ShowInEditor() == true;
-    case EE_SCREENS_SEPX_SET_NAME: return SepxWrite(UWideString(gUnitSetManager.GetSet(i[0])->GetName()), p, i);
     }
     return 0;
 }
 
-// ==== EESETriggerScreen.cpp =======================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EESETriggerScreen.cpp (file name inferred: no __FILE__; RTTI class
-// EESETriggerScreen). The editor's trigger tab: 0x17b0b7..0x17ccf3 (ctor, the ??_G pair, dtor, the event handlers and
-// slots in source order, the sub-screen factory, then the COMDATs this unit is the first user of: the list and radio
-// button ??_G, EEScenarioManager::GetCondition, the events' ??_G, the hide-UI event's SetRectangles). After the "?" unit
-// 0x17acf6..0x17b0b7 (a globals chain), before EESETSArea.cpp (0x17ccf3). Unit flags: the exe module set.
-// (gB4C3220, the storing flag, is Rust's: ee_game gamecpp globals.rs)
-
-// ---- the trigger tab's host and its single statements (editor_tscreen.rs, editor_trigx.rs EE_SCREENS_SETSX_*): Rust
-// (ee_game editor_hosts.rs sets, setsx; editor_shells.rs: its controls, its panel's clip and draw)
-
-// MISSING 0x57cadf: EEScenarioManager::GetCondition's COMDAT (inline, ee/EEScenarioManager.h); no user written in this
-// unit yet, so it is not emitted here
-
-// ==== EESETSArea.cpp ==============================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EESETSArea.cpp (file name inferred: no __FILE__; RTTI class EESETSArea).
-// The trigger screen's area sub-screen: 0x17ccf3..0x17daa8 (ctor, ??_G, dtor, the slots in vtable order of their
-// bodies with the COMDATs of their first uses: EESMArea::SetRectangle/SetAnchor, EEUIFScenarioEditor::SetPaintArea,
-// EESEAPaintArea's ctor, EEScenarioManager::GetArea, then the ??_G of the base and of the two events). After
-// EESETriggerScreen.cpp, before the condition controls' unit (EESETSCComboBox.cpp 0x17daa8). Unit flags: the exe
-// module set.
-//
-// The sub-screen whole in Rust (ee_screens editor_area.rs): EESETSArea holds its object and forwards its slots with
-// the base's selection. This unit is its host (ee_screenscpp_sear): the scenario's areas, the trigger tab's boxes,
-// the editor's paint area, the mouse, the map's picking and the paint action.
-// Sets the map rectangle the editor highlights
-// (defined in this unit: every caller calls it out of line)
-void EEUIFScenarioEditor::SetPaintArea(const GERectangle& inRectangle) { this->GetBrushGroup()->mRectangle = inRectangle; }
-
-// ---- the sub-screen's host (editor_area.rs: the ops from 600): Rust (ee_game editor_hosts.rs searx)
-
 // ==== EESETSEffect.cpp ============================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EESETSEffect.cpp (file name inferred: no __FILE__; RTTI class EESETSEffect). The
-// trigger screen's effect sub-screen: 0x182629..0x182dda (ctor, ??_G, dtor, ChangeEffectAction/Type, the slots in the
-// order of their bodies, the GetEffect COMDAT and EESEEChangeEffectType's ??_G), the twin of EESETSCondition.cpp.
-// After EESETSEComboBox.cpp, before EESETSETAI.cpp. Unit flags: the exe module set.
-// Its seven effect types (EESETSEffectType and every EESETSET* class, once EESETSETAI.cpp .. EESETSETSetObjectStance.cpp,
-// 0x182dda..0x18efb7) are whole in Rust (ee_screens editor_effects.rs), as the condition screen's seven condition
-// types (EESETSConditionType and its EESETSCT* classes, once EESETSConditionType.cpp; editor_conditions.rs): this
-// unit keeps their two hosts, ee_screenscpp_seet and ee_screenscpp_sect, one template over the effect or condition
-// screen's controls by array and index.
-// The screen is whole in Rust (ee_screens editor_subscreens.rs) with its seven effect types (editor_effects.rs): the
-// constructor (0x582629), the destructor (0x5829a4), ChangeEffectAction (0x582a3b), ChangeEffectType (0x582a69),
-// Sort, MoveDown, MoveUp, Delete, Duplicate, Activate (0x582b22), Store (0x582b96), GetNames, Load (0x582c55), New,
-// RefreshControls, Show and Hide are its slots; the class forwards.
-
-// ------------------------------------------------------------------------------------------------ the types' host
-
 // TEST ONLY: the alignment each label was last given through the host (the editor gate's `align`; the toolkit's label
 // keeps it without a getter)
 std::map<const void*, unsigned long> gSeetAlignments;
@@ -395,30 +246,12 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
 }
 
 // ==== EESETSObject.cpp ============================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EESETSObject.cpp (file name inferred: no __FILE__; RTTI class EESETSObject).
-// The trigger screen's object sub-screen: 0x18efb7..0x19393b (the ctor first, as EESETSArea/EESETSTrigger; then the
-// out-of-line inlines it refused, the small control classes EESETSOUnitList/EESETSAMouseClick/EESETSALasso/
-// EESETSAComboBox/EESETSAEditBox, the ??_G block, the dtor and the slots, the unit type sort's COMDATs and the event
-// ??_Gs). After EESETSETSetObjectStance.cpp, before EESETSTrigger.cpp (0x19393b). Unit flags: the exe module set.
-// Unit action names are the real EEUnitAction::sActionNames table at 0x563668.
-
-// The object screen whole in Rust (ee_screens editor_object.rs): the constructor (0x58efb7), the destructor
-// (0x591973), Sort, MoveDown, MoveUp, Delete, ClearUnitList, Deactivate, Refresh, Duplicate, Activate (0x591d63),
-// Store (0x5920f1), GetNames, GetIsSelectOnMap, Hide, Load (0x5925a2), New, UpdateSelection (0x592ad3),
-// CheckChanged, Show and MouseMove are its members; the class forwards. The control classes below stay C++, and
-// this unit is the screen's host (ee_screenscpp_seob).
-
-// ---- the host (editor_object.rs: the ops from 100; the action names and the toolkit's texts are answered in Rust,
-// editor_direct.rs)
-
 // the screen's single statements (editor_trigx.rs EE_SCREENS_SEOBX_*, 200..: p0 and p1 the objects, p2 the out
 // word of a made or found one, i and f the numbers, a text p1's i0 bytes)
 extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i, float* f)
 {
     void** theOut = static_cast<void**>(p[2]);
     switch (inOp) {
-    case EE_SCREENS_SEOB_OP_UNIT_SET_COUNT: return (int32_t)gUnitSetManager.GetSize();
-    case EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN: return gUnitSetManager.GetSet(i[0]) != NULL && gUnitSetManager.GetSet(i[0])->ShowInEditor() == true;
     case EE_SCREENS_SEOBX_NEW_SELECT:
         *theOut = new EEUICSelectUnits(static_cast<UIForm*>(p[0]), EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS, (unsigned long)i[0],
                                        static_cast<EESETSAMouseClick*>(p[1]), static_cast<EESETSALasso*>(*theOut), true);
@@ -426,21 +259,6 @@ extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i
     }
     return 0;
 }
-
-// ==== EESETSTrigger.cpp ===========================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EESETSTrigger.cpp (file name inferred: no __FILE__; RTTI class EESETSTrigger).
-// The trigger screen's trigger sub-screen: 0x19393b..0x196ebe (ctor, its combo box class's inline ctor and
-// MouseRButtonUp, the ??_G pair, the dtor, the slots and members in vtable order of their bodies, the trigger's
-// GetConditionCount COMDAT, then the trigger events' ??_G). After EESETSObject.cpp (whose range ends with
-// vector<UWideString>::operator= 0x1937b1), before EESETSUICBPlayer.cpp (0x196ebe). Unit flags: the exe module set.
-
-// The trigger screen whole in Rust (ee_screens editor_trigger.rs): the constructor (0x59393b), the destructor
-// (0x595fde), Sort, MoveDown, MoveUp, Delete, UpdateSecondConditionRow, UpdateSecondEffectRow, Duplicate, Activate,
-// Store (0x596415), ChangeOperator, GetNames, Hide, Load (0x596785), New, RemoveEntry, ShowOperator, Show and the
-// rows' steps are its members; the class forwards. EESETSTriggerUIComboBox stays C++ (above), and this unit is the
-// screen's host (ee_screenscpp_setr).
-
-// ---- the host (editor_trigger.rs: the ops from 200): Rust (ee_game editor_hosts.rs setrx)
 
 // ==== EESEUnit.cpp ================================================================================================
 // C:\EEX\Empire Earth\Scenario Editor\EESEUnit.cpp (file name inferred: no __FILE__; RTTI class EESEUnit). The scenario
@@ -589,18 +407,6 @@ extern "C" int32_t ee_screenscpp_sefmx(uint32_t inOp, void* const* p, int32_t* i
 }
 
 // ==== EEUIFSEMap.cpp ==============================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EEUIFSEMap.cpp (__FILE__ 0x4c5148, the ctor's ESVERIFYs). The editor's map tab:
-// 0x1a18f1..0x1a3f10 (UIBMap::ButtonUp, UIRBMap's Check/HideControls, EEUIFSEEMapType::ProcessEvent, the tab's ctor,
-// the helper classes' ??_G, the tab's ??_G/dtor/members, then the vector push_back and EETerrainTable::GetNumTables
-// COMDATs). After EEUIFSEMainButton.cpp (0x1a147f), before EEUIFSEPaint.cpp (0x1a3f10). Unit flags: the exe module
-// set.
-//
-// The tab whole in Rust (ee_screens editor_map.rs; its group editor_groups_ffi.rs holds it: the class EEUIFSEMap is
-// gone). This unit is the tab's host
-// (ee_screenscpp_semp): the controls only the tab makes and the world it reads and posts to.
-
-// ---- the tab's host (editor_map.rs: the ops from 500)
-
 // the tab's single statements (ee_screens editor_tabsx.rs EE_SCREENS_SEMPX_*: the Rust composes the host's ops)
 extern "C" int32_t ee_screenscpp_sempx(uint32_t inOp, void* const* p, int32_t* i, float* f)
 {
@@ -614,14 +420,6 @@ extern "C" int32_t ee_screenscpp_sempx(uint32_t inOp, void* const* p, int32_t* i
 }
 
 // ==== EEUIFSEUpgradePanel.cpp =====================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EEUIFSEUpgradePanel.cpp (file name inferred: no __FILE__, no RTTI). The unit tab's
-// upgrade panel: 0x1a4e99..0x1a5529 (ctor, dtor, ShowUnit). After EEUIFSEUndo.cpp (0x1a4dbe..0x1a4e99), before
-// EESEACreateBlankMap.cpp (0x1a5529). Unit flags: the exe module set.
-// the shared empty byte string (the original references it at 0x1a4eb4; no other string has its contents)
-
-// The panel whole in Rust (ee_screens editor_tabsx.rs SeupPanel: the status box and its controls as handles; once
-// EEUIFSEUpgradePanel, a class of those pointers with its ctor, dtor and ShowUnit): its single statements here
-
 namespace {
 
 GERectangle SeupxRect(const float* f) { return GERectangle(f[0], f[1], f[2], f[3]); }
@@ -644,13 +442,6 @@ extern "C" int32_t ee_screenscpp_seupx(uint32_t inOp, void* const* p, int32_t* i
 }
 
 // ==== EEUIFSETerrain.cpp ==========================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EEUIFSETerrain.cpp (__FILE__ 0x4c561c, the ctor's ESVERIFYs). The scenario
-// editor's terrain tab: 0x1aaad4..0x1ac48b (the list boxes' draw/copy members, the paint type check, the paint
-// control's CreatePaintAction, the change events, the tab's ctor, then the list boxes' inline COMDATs). After
-// EESEATestScenario.cpp, before EEUIFSETRBPaintType.cpp.
-// The type and colour lists' change events (EEUIETerrainTypeChange 0x1ab6d7, EEUIETerrainColorChange 0x1ab4bc) are
-// EESEERust kinds (ee_screens editor_events.rs: EE_SCREENS_SEE_TERRAIN_TYPE, _COLOR; the tab's change in Rust)
-
 namespace {
 
 // the statements' locals (editor_setnx.rs): the two lists' lines

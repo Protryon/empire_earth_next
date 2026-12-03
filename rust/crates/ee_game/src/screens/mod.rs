@@ -234,6 +234,8 @@ pub mod editor_seax;
 #[cfg(not(test))]
 mod editor_seax_ffi;
 #[cfg(not(test))]
+mod editor_seax_more;
+#[cfg(not(test))]
 mod editor_seax_native;
 pub mod editor_sefmx;
 #[cfg(not(test))]

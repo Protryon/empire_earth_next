@@ -39,22 +39,32 @@ mod live {
     /// The object screen's kept unit types (were `ee_screenscpp_seobx` cases); None for another statement.
     pub(crate) fn seobx(op: u32, i: &[i32; 4]) -> Option<i32> {
         Some(match op {
-            EE_SCREENS_SEOBX_TYPES_CLEAR => with(&TYPES, |v| v.clear()).into_zero(),
-            EE_SCREENS_SEOBX_TYPES_PUSH => with(&TYPES, |v| v.push(i[0] as c_ulong)).into_zero(),
+            EE_SCREENS_SEOBX_TYPES_CLEAR => with(&TYPES, |v| {
+                v.clear();
+                0
+            }),
+            EE_SCREENS_SEOBX_TYPES_PUSH => with(&TYPES, |v| {
+                v.push(i[0] as c_ulong);
+                0
+            }),
             EE_SCREENS_SEOBX_TYPES_SORT => {
                 use crate::screens::editor_trigx_ffi::ee_screens_trgx_unit_type_less as less;
-                sort(&TYPES, |a, b| less(*a, *b)).into_zero()
+                sort(&TYPES, |a, b| less(*a, *b));
+                0
             }
             EE_SCREENS_SEOBX_TYPES_COUNT => with(&TYPES, |v| v.len() as i32),
             EE_SCREENS_SEOBX_TYPES_AT => with(&TYPES, |v| v[i[0] as u32 as usize] as i32),
-            _ => return None,
+            _ => return crate::screens::editor_more_direct::seobx(op, i),
         })
     }
 
     /// The kept technologies (were `ee_screenscpp_seetx` cases); None for another statement.
     pub(crate) fn seetx(op: u32, i: &[i32; 4]) -> Option<i32> {
         Some(match op {
-            EE_SCREENS_SEETX_TECHS_CLEAR => with(&TECHS, |v| v.clear()).into_zero(),
+            EE_SCREENS_SEETX_TECHS_CLEAR => with(&TECHS, |v| {
+                v.clear();
+                0
+            }),
             EE_SCREENS_SEETX_TECHS_NODE_IDS => {
                 // `gTechTree.GetNodeIDs` appended
                 let tree = crate::tech_tree::objects::global_tree() as *mut core::ffi::c_void;
@@ -70,7 +80,10 @@ mod live {
                 }
                 0
             }
-            EE_SCREENS_SEETX_TECHS_PUSH => with(&TECHS, |v| v.push(i[0] as u32 as c_ulong as c_long)).into_zero(),
+            EE_SCREENS_SEETX_TECHS_PUSH => with(&TECHS, |v| {
+                v.push(i[0] as u32 as c_ulong as c_long);
+                0
+            }),
             EE_SCREENS_SEETX_TECHS_COUNT => with(&TECHS, |v| v.len() as i32),
             EE_SCREENS_SEETX_TECHS_AT => with(&TECHS, |v| v[i[0] as u32 as usize] as i32),
             EE_SCREENS_SEETX_TECHS_ERASE => with(&TECHS, |v| {
@@ -79,7 +92,8 @@ mod live {
             }),
             EE_SCREENS_SEETX_TECHS_SORT => {
                 use crate::screens::editor_trigx_ffi::ee_screens_trgx_tech_less as less;
-                sort(&TECHS, |a, b| less(*a, *b)).into_zero()
+                sort(&TECHS, |a, b| less(*a, *b));
+                0
             }
             _ => return None,
         })
@@ -93,20 +107,27 @@ mod live {
     /// The terrain tab's kept terrains (were `ee_screenscpp_setnx` cases; p0 the out slot); None for another statement.
     pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         Some(match op {
-            EE_SCREENS_SETNX_T_CLEAR => with(&TERRAINS, |v| v.clear()).into_zero(),
+            EE_SCREENS_SETNX_T_CLEAR => with(&TERRAINS, |v| {
+                v.clear();
+                0
+            }),
             EE_SCREENS_SETNX_T_PUSH => {
                 // `EETerrainTable::Get(i0)` (its record at its address)
                 let t = ee_data::db_tables::terrains().at(i[0] as c_ulong as usize)
                     as *const ee_data::tables::EeDataTerrainFields;
                 // SAFETY: a loaded terrain's record (its first base)
                 let t = if t.is_null() || unsafe { (*t).mID } < 0 { 0 } else { t as usize };
-                with(&TERRAINS, |v| v.push(t)).into_zero()
+                with(&TERRAINS, |v| {
+                    v.push(t);
+                    0
+                })
             }
             EE_SCREENS_SETNX_T_SIZE => with(&TERRAINS, |v| v.len() as i32),
             EE_SCREENS_SETNX_T_SORT => {
                 use crate::screens::editor_terrain_ffi::ee_screens_setnx_terrain_less as less;
                 let name = |t: &usize| crate::gamecpp::records::terrain(*t).mNameID as i32;
-                sort(&TERRAINS, |a, b| less(name(a), name(b))).into_zero()
+                sort(&TERRAINS, |a, b| less(name(a), name(b)));
+                0
             }
             EE_SCREENS_SETNX_T_AT => {
                 // SAFETY: p0 the statement's out slot
@@ -115,15 +136,6 @@ mod live {
             }
             _ => return crate::screens::editor_more_direct::setnx(op, p, i),
         })
-    }
-
-    trait IntoZero {
-        fn into_zero(self) -> i32;
-    }
-    impl IntoZero for () {
-        fn into_zero(self) -> i32 {
-            0
-        }
     }
 }
 
@@ -162,6 +174,22 @@ mod order {
 mod tests {
     use super::order::{less, Item};
     use ee_sim::units::msvc_sort;
+
+    /// The comparisons a sort makes, in order: their count and an FNV-1a hash of each pair of indices.
+    struct Trace {
+        count: u64,
+        hash: u64,
+    }
+
+    impl Trace {
+        fn new() -> Self {
+            Trace { count: 0, hash: 0xcbf2_9ce4_8422_2325 }
+        }
+        fn note(&mut self, a: u64, b: u64) {
+            self.count += 1;
+            self.hash = (self.hash ^ (a * 65536 + b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
 
     fn hex(t: &str) -> Vec<u8> {
         if t == "-" {
@@ -217,32 +245,43 @@ mod tests {
                 }
             }
             let mut order: Vec<usize> = (0..n).collect();
-            msvc_sort::sort_by(&mut order, |a, b| less(list, &items[*a], &items[*b]));
+            let mut trace = Trace::new();
+            msvc_sort::sort_by(&mut order, |a, b| {
+                trace.note(*a as u64, *b as u64);
+                less(list, &items[*a], &items[*b])
+            });
             out += &format!("{head}\n");
             out += &items.iter().map(|i| i.id.to_string()).collect::<Vec<_>>().join(" ");
             out += "\n";
             out += &rank.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(" ");
             out += "\n";
             out += &order.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(" ");
-            out += "\n";
+            out += &format!("\n{} {}\n", trace.count, trace.hash);
         }
         std::fs::write(std::env::var("EE_EDITOR_SORT_OUT").unwrap(), out).unwrap();
     }
 
     /// The real lists in every language (their names' ranks) come out of `msvc_sort` in the order clang-cl's
-    /// `std::sort` (the MSVC STL) gave them (`editor_sort_golden.txt`: per case its head, the ids, the ranks, the
-    /// C++ order as indices).
+    /// `std::sort` (the MSVC STL) gave them, after the same comparisons in the same order (`editor_sort_golden.txt`:
+    /// per case its head, the ids, the ranks, the C++ order as indices, the C++ comparisons' count and hash). The
+    /// same comparisons: the terrain tab's comparator keeps the last name for a string the language lacks (Korean
+    /// lacks thirteen), so its answers depend on the order it is asked in.
     #[test]
     fn sorted_lists_keep_the_msvc_order() {
         let golden = include_str!("editor_sort_golden.txt");
         let lines: Vec<&str> = golden.lines().collect();
         let mut cases = 0;
-        for c in lines.chunks(4) {
+        for c in lines.chunks(5) {
             let nums = |l: &str| l.split(' ').map(|v| v.parse::<i64>().unwrap()).collect::<Vec<i64>>();
             let (rank, want) = (nums(c[2]), nums(c[3]));
             let mut order: Vec<i64> = (0..rank.len() as i64).collect();
-            msvc_sort::sort_by(&mut order, |a, b| rank[*a as usize] == -1 || rank[*a as usize] < rank[*b as usize]);
+            let mut trace = Trace::new();
+            msvc_sort::sort_by(&mut order, |a, b| {
+                trace.note(*a as u64, *b as u64);
+                rank[*a as usize] == -1 || rank[*a as usize] < rank[*b as usize]
+            });
             assert_eq!(order, want, "{}", c[0]);
+            assert_eq!(format!("{} {}", trace.count, trace.hash), c[4], "{}: the comparisons", c[0]);
             cases += 1;
         }
         assert!(cases >= 44, "the lists (the technologies in both forms) in eleven languages");

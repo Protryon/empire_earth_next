@@ -703,7 +703,6 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
         use core::ffi::c_void;
 
         extern "C" {
-            pub fn ee_screenscpp_sepl(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
             pub fn ee_screenscpp_sepx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         }
     }
@@ -760,11 +759,8 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
     if let Some(r) = crate::screens::editor_tech::sepl(op, i) {
         return r;
     }
-    if let Some(r) = crate::screens::editor_more_direct::sepl(op, q, i) {
-        return r;
-    }
-    // SAFETY: the contract
-    unsafe { sys::ee_screenscpp_sepl(op, p, i.as_mut_ptr(), f.as_mut_ptr()) }
+    // (the C++ host, `ee_screenscpp_sepl`, is gone since UI round 14: an op nothing answers is 0, as its default was)
+    crate::screens::editor_more_direct::sepl(op, q, i).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------------------- the object screen's host
