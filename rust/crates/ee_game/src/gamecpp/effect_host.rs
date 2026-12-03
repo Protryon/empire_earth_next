@@ -607,9 +607,6 @@ pub extern "C" fn ee_gamecpp_fx_part_sound(ask: *mut c_void, at: Ge3DPoint, fram
 pub extern "C" fn ee_gamecpp_fx_set_area_effects(ask: *mut c_void, count: i32) {
     let cx = crate::gamecpp::records::un(head(eff(ask)).unit as P).mComplexUnit as P;
     cx_fields(cx).mNumAreaEffects = count as c_ulong;
-    if count == 0 {
-        h(O::FxCxFnE123D, cx, &[]);
-    }
 }
 
 /// The unit's type is in its player's active group; a town centre or capitol also with 0x23 or 0x29 there.

@@ -559,7 +559,6 @@ enum class EeGameCpp : uint32_t {
   FxGoalLocation,
   FxGoalLoadContainer,
   FxGoalAttackTarget,
-  FxCxFnE123D,
   FxCxGetAnimation,
   FxCxIsCloaked,
   FxCxGetPlayer,

@@ -210,7 +210,7 @@ fn combo_query_shim(q: isize) -> Option<ComboShim> {
         x if x == Q::LineHeight as isize => X(chains::combo_q_line_height),
         x if x == Q::ListBorder as isize => X(chains::combo_q_list_border),
         x if x == Q::ListScrollBarCaptured as isize => X(chains::combo_q_list_scroll_bar_captured),
-        x if x == Q::WindowHeight as isize => R(ee_uicpp_combo_q_window_height),
+        x if x == Q::WindowHeight as isize => X(crate::lle_cpp::gecalls::combo_q_window_height),
         x if x == Q::EditText as isize => X(chains::combo_q_edit_text),
         x if x == Q::TabbingOn as isize => X(chains::combo_q_tabbing_on),
         x if x == Q::TabStop as isize => X(chains::combo_q_tab_stop),
@@ -219,11 +219,10 @@ fn combo_query_shim(q: isize) -> Option<ComboShim> {
     }
 }
 
-/// A combo box shim: a C++ number's or a Rust op.
+/// A combo box shim: a Rust op.
 #[cfg(not(any(test, feature = "no_cpp")))]
 #[derive(Clone, Copy)]
 enum ComboShim {
-    R(unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize),
     /// A Rust op of [`chains`].
     X(unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize),
 }
@@ -232,12 +231,6 @@ enum ComboShim {
 #[allow(non_snake_case)]
 fn X(f: unsafe fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize) -> Option<ComboShim> {
     Some(ComboShim::X(f))
-}
-
-#[cfg(not(any(test, feature = "no_cpp")))]
-#[allow(non_snake_case)]
-fn R(f: unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize) -> Option<ComboShim> {
-    Some(ComboShim::R(f))
 }
 
 /// Calls the shim (0 for none or a void one).
@@ -257,7 +250,6 @@ unsafe fn combo_shim(
     // SAFETY: the contract
     unsafe {
         match s {
-            Some(ComboShim::R(r)) => r(o, a, b, c, d, f),
             Some(ComboShim::X(x)) => x(o, a, b, c, d, f),
             None => 0,
         }
@@ -736,8 +728,6 @@ unsafe fn file_dir_first(o: *mut c_void, a: isize, b: isize, c: isize, d: isize,
 unsafe fn file_delete(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
     extern "C" {
         fn ee_uicpp_fl_find_file(name: isize, path: isize, file: *mut *mut c_void) -> isize;
-        fn ee_uicpp_fl_file_delete(file: *mut c_void) -> isize;
-        fn ee_uicpp_fl_file_free(file: *mut c_void);
     }
     let mut file = core::ptr::null_mut();
     // SAFETY: the contract; file is the find's out
@@ -746,8 +736,8 @@ unsafe fn file_delete(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize,
     if found {
         // SAFETY: the file the find made
         unsafe {
-            result = ee_uicpp_fl_file_delete(file);
-            ee_uicpp_fl_file_free(file);
+            result = ee_base::fs::cppfile::ee_fs_file_delete(file.cast()) as isize;
+            crate::lle_cpp::gecalls::file_delete(file as usize);
         }
     }
     // SAFETY: the contract
