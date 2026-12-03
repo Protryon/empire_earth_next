@@ -64,7 +64,7 @@ impl UhHost for Mock {
     }
     fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
         self.loads.push((kind, container, units.clone(), arg));
-        *self.answers.get(&(-1, container, 0, 0)).unwrap_or(&0)
+        *self.answers.get(&(-1, container, 0, 0)).unwrap_or(&0) as u64
     }
     fn add_load_units(&mut self, _goal: u64, _units: &[u64]) {
         self.rust.push("add_load");
