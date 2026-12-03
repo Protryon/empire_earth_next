@@ -12,7 +12,7 @@ use std::ffi::{c_char, c_long, c_ulong, c_void, CStr, CString};
 
 use ee_base::math::types::Ge3DPoint;
 
-use super::{cptr, h, hd, hf, hp, pa, ptr, Owned, O, P};
+use super::{cptr, h, hf, hp, pa, ptr, Owned, O, P};
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
 const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
@@ -260,7 +260,7 @@ pub extern "C" fn ee_gamecpp_play_animation_sound(
         if sound == 0 {
             return result as *mut c_void;
         }
-        if h(O::DuSoundSample, sound, &[]) == h(O::DuNodeSample, node, &[]) {
+        if super::app_direct::sound_sample(sound) == h(O::DuNodeSample, node, &[]) {
             let [v, pan, pitch] = parameters(sound, loc);
             if h(O::DuNodeLooping, node, &[]) != 0 {
                 hf(O::DuNodeSetParameters, node, &[], &[v, pan, pitch]);
@@ -282,9 +282,9 @@ pub extern "C" fn ee_gamecpp_play_animation_sound(
     } else if node != 0 {
         let sample = h(O::DuNodeSample, node, &[]);
         let mut sound = hp(O::DuSound1, go, &[anim]);
-        if sound == 0 || sample != h(O::DuSoundSample, sound, &[]) {
+        if sound == 0 || sample != super::app_direct::sound_sample(sound) {
             sound = hp(O::DuSound2, go, &[anim]);
-            if sound == 0 || sample != h(O::DuSoundSample, sound, &[]) {
+            if sound == 0 || sample != super::app_direct::sound_sample(sound) {
                 sound = 0;
             }
         }
@@ -344,7 +344,11 @@ pub extern "C" fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *m
     } else {
         let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
         if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
-            h(O::DuCxPosition, crate::gamecpp::records::un(u).mComplexUnit as P, &[ptr(&mut at)]);
+            crate::gamecpp::gameops_direct::un_position(
+                crate::gamecpp::records::un(u).mComplexUnit as P,
+                &[ptr(&mut at)],
+                &[],
+            );
         } else {
             crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
         }
@@ -353,13 +357,24 @@ pub extern "C" fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *m
     let mut handle: u32 = 0;
     crate::gamecpp::gameops_direct::eff_at(u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0], &[]);
     let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
-    h(O::DuSetLocal, flare, &[]);
+    // SAFETY: the live effect's record (`EEEffect::mRecord`, its first member)
+    let record = unsafe { *(flare as *const *mut _) };
+    let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
+    // SAFETY: the world's live current player
+    let id = unsafe { (*crate::gamecpp::records::pl_rts(local)).mPlayerID };
+    super::fx_world::ee_gamecpp_fw_set_local(record, id as c_long);
+}
+
+/// `gWorld.mMap`.
+fn world_map() -> *mut c_void {
+    crate::gamecpp::records::g_rts().mMap.cast()
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_first_selected_unit(out: *mut *mut c_void) -> bool {
-    let group = hp(O::DuSelectedGroup, 0, &[]);
+    let group = crate::gamecpp::pobj(crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world()))
+        .mSelectedGroup as P;
     if crate::gamecpp::sim_calls::group_len(group) == 0 {
         return false;
     }
@@ -378,15 +393,14 @@ pub extern "C" fn ee_gamecpp_point_tile_xy(
     y: *mut c_long,
     flag: bool,
 ) -> bool {
-    let s = screen as usize as i64;
-    let picked = hp(O::DuPickScreenTile, 0, &[s, pa(x as P), pa(y as P), flag as i64]);
+    let picked = super::map_more::ee_gamecpp_mx_pick_tile(world_map(), screen.cast(), x, y, flag) as P;
     // SAFETY: the caller's out pointer
     unsafe { *tile = picked as *mut c_void };
     if picked != 0 {
         return true;
     }
     // SAFETY: as above
-    unsafe { *tile = hp(O::DuTileAt, 0, &[s, pa(x as P), pa(y as P)]) as *mut c_void };
+    unsafe { *tile = super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), x, y) };
     false
 }
 
@@ -399,22 +413,21 @@ pub extern "C" fn ee_gamecpp_point_unit_or_tile(
     out: *mut c_void,
     flag: bool,
 ) -> bool {
-    let s = screen as usize as i64;
-    let at = hp(O::DuLocationAt, 0, &[s, out as usize as i64, flag as i64]);
+    let at = super::map_more::ee_gamecpp_mx_location_at(world_map(), screen.cast(), out.cast(), flag) as P;
     // SAFETY: the caller's out pointers
     unsafe { *tile = at as *mut c_void };
     if at != 0 {
         return true;
     }
     let (mut x, mut y): (c_long, c_long) = (0, 0);
-    let t = hp(O::DuTileAt, 0, &[s, ptr(&mut x), ptr(&mut y)]);
+    let t = super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), &mut x, &mut y) as P;
     // SAFETY: as above
     unsafe {
         *tile = t as *mut c_void;
         let p = &mut *(out as *mut Ge3DPoint);
         p.x = x as f32 + 0.5;
         p.y = y as f32 + 0.5;
-        p.z = hd(O::DuMapHeight, 0, &[out as usize as i64], &[]);
+        p.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[p.x, p.y]) as f32;
     }
     false
 }
@@ -435,7 +448,7 @@ pub extern "C" fn ee_gamecpp_exit_game() {
     } else {
         let state = h(O::DuServerState, 0, &[]);
         if state == SERVER_OPEN || state == SERVER_RUNNING || state == SERVER_PAUSED {
-            let action = hp(O::DuNewRemoveAll, 0, &[]);
+            let action = super::app_direct::remove_player_action(0xfe, true);
             h(O::EntryPostAction, action, &[]);
             h(O::EntryDereferenceAction, action, &[]);
         }

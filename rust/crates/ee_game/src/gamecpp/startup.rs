@@ -521,8 +521,7 @@ pub extern "C" fn ee_gamecpp_startup_unload_media() {
 /// EESetDataPaths: the texture, model and sound managers pointed at the data search path.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_set_data_paths() {
-    h(O::TexturesSetPath, 0, &[]);
-    h(O::ModelsSetPath, 0, &[]);
+    super::app_direct::managers_set_path();
     h(O::SoundSetPath, 0, &[]);
 }
 
@@ -689,12 +688,12 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
         h(O::CommDeleteDetached, 0, &[]);
     }
     let w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
-    h(O::WWriteLock, w, &[]);
+    crate::gamecpp::app_direct::world_write_lock(w, true);
     super::world::clear_g_world();
     crate::gamecpp::sim_calls::game_state_clear();
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
     crate::gamecpp::records::g_fields().mGameScreenActive = false;
-    h(O::WWriteUnlock, w, &[]);
+    crate::gamecpp::app_direct::world_write_lock(w, false);
 }
 
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
@@ -1284,7 +1283,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
     unsafe {
         ee_base::time::ee_time_timer_free(GAME_TIMER.swap(0, Ordering::Relaxed) as *mut ee_base::time::EeTimeTimer)
     };
-    h(O::ContinentsShutdown, 0, &[]);
+    super::app_direct::continents_shutdown();
     h(O::DeleteCheatCodes, 0, &[]);
     h(O::DeleteArtificialIntelligence, 0, &[]);
     h(O::DeleteUIManager, 0, &[]);
@@ -1304,9 +1303,9 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
 /// deleted, the pools freed.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
-    h(O::PathManagerClear, 0, &[]);
+    super::app_direct::path_manager_call(3);
     h(O::TileReleaseUnitListPool, 0, &[]);
-    h(O::DoppelgangerRelease, 0, &[]);
+    super::app_direct::doppelgangers_release();
     // EEReportLeakingUnits() (ee_sim u12a_small.rs; units round 21: was EEComplexUnit.cpp's)
     // SAFETY: no unit (the pool's own walk)
     unsafe {
@@ -1334,7 +1333,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     if calamities != 0 {
         crate::gamecpp::calamity_objects::ee_gamecpp_calamity_destroy_classes(calamities as *mut std::ffi::c_void);
     }
-    h(O::DatabaseObjectsClear, 0, &[]);
+    ee_data::tables::ee_data_objects_clear();
     super::db_media::ee_gamecpp_db_button_unload();
     crate::preload_media::ee_preload_unload_effects();
     crate::preload_media::ee_preload_delete_media_table();
@@ -1342,15 +1341,14 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     crate::preload_media::ee_preload_unload_sounds();
     use ee_data::tables::{ee_data_list_clear, EeDataList};
     ee_data_list_clear(EeDataList::Colors);
-    h(O::TargetingTableUnload, 0, &[]);
+    ee_data::tables::ee_data_ai_targeting_unload();
     super::db_media::ee_gamecpp_db_terrain_unload();
     super::db_media::ee_gamecpp_db_colors_unload();
     h(O::TerrainTypesUnload, 0, &[]);
     super::db_media::ee_gamecpp_db_cliff_unload();
-    for op in [O::UpgradeTableUnload, O::UnitBehaviorUnload] {
-        h(op, 0, &[]);
-    }
-    h(O::StartingResourcesUnload, 0, &[]);
+    ee_data_list_clear(EeDataList::Upgrades);
+    ee_data_list_clear(EeDataList::UnitBehaviors);
+    ee_data_list_clear(EeDataList::StartingResources);
     ee_data_list_clear(EeDataList::GameVariants);
     h(O::WorldTableClear, 0, &[]);
     crate::tech_tree::host::ee_gamecpp_tech_unload_all(

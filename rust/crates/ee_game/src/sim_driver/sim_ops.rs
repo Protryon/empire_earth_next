@@ -326,7 +326,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
                 unsafe { (*rec::pl_rts(pl)).mPlayerID as i64 }
             }
         }
-        O::DmWorldFirstUnit => gc::h(gc::O::WFirstUnit, rec::g_world(), &[]),
+        O::DmWorldFirstUnit => crate::gamecpp::app_direct::world_first_unit(rec::g_world()) as i64,
         O::DmPathDump => {
             // SAFETY: the game's path manager; the dump file the caller holds (gPathManager.DumpSim's call)
             unsafe {

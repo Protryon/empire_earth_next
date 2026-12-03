@@ -546,7 +546,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
         }
         pfields(pl).mMaxStartingCitizens = slot_fields(l.slot.0).mStartingCitizens as c_long;
         for j in 1..6i64 {
-            let amount = h(O::ResourceLevelAmount, 0, &[opts(opt).mResources as i64, j - 1]);
+            let amount = super::app_direct::resource_level_amount(
+                opts(opt).mResources as i64 as c_long as usize,
+                (j - 1) as usize,
+            );
             psaved(pl).mResourceCaps[(j + 1) as usize] = amount as c_long;
         }
         players_resize(player_id as usize + 1);
@@ -574,7 +577,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
                     && slot_fields(l.other.0).mTeam == slot_fields(l.slot.0).mTeam
                     && player_at(st, player_id) != player_at(st, other_id)
                 {
-                    h(O::PlSetStance, player_at(st, player_id), &[pa(player_at(st, other_id)), 0, 0]);
+                    super::app_direct::set_stance(player_at(st, player_id), player_at(st, other_id), 0, false);
                 }
                 other_id += 1;
             }
