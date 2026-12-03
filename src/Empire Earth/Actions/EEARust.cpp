@@ -145,11 +145,11 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_FD_SIZE: return sFarmers.size();
     case EE_SCREENS_GAH_FD_FIRST_ID: return sFarmers[0]->GetUnitID();
     // the map
-    case GA_K(MAP, M_VALID_TILE): return gWorld.GetMap()->GetTerrainMesh().GetIsValidTile((unsigned long)(long)i[1], (unsigned long)(long)i[2]);
-    case GA_K(MAP, M_MESH_Z): f[0] = gWorld.mMap->mTerrainMesh.GetMeshZ(f[0], f[1]); return 0;
+    case GA_K(MAP, M_VALID_TILE): return gWorld.GetMap()->mTerrainMesh->GetIsValidTile((unsigned long)(long)i[1], (unsigned long)(long)i[2]);
+    case GA_K(MAP, M_MESH_Z): f[0] = gWorld.mMap->mTerrainMesh->GetMeshZ(f[0], f[1]); return 0;
     case EE_SCREENS_GAH_M_CLOSEST: gWorld.mMap->GetClosestTile(&GA_F3, &GA_LONG(1), &GA_LONG(2)); return 0;
     case EE_SCREENS_GAH_M_PLANE:
-        *reinterpret_cast<GE3DPlane*>(f) = i[1] == 0 ? gWorld.mMap->mTerrainMesh.GetLeftPlane() : i[1] == 1 ? gWorld.mMap->mTerrainMesh.GetRightPlane() : i[1] == 2 ? gWorld.mMap->mTerrainMesh.GetFrontPlane() : gWorld.mMap->mTerrainMesh.GetBackPlane();
+        *reinterpret_cast<GE3DPlane*>(f) = i[1] == 0 ? gWorld.mMap->mTerrainMesh->GetLeftPlane() : i[1] == 1 ? gWorld.mMap->mTerrainMesh->GetRightPlane() : i[1] == 2 ? gWorld.mMap->mTerrainMesh->GetFrontPlane() : gWorld.mMap->mTerrainMesh->GetBackPlane();
         return 0;
     // the effects
     case EE_SCREENS_GAH_FX_CREATE: gWorld.mEffectManager->CreateEffect(static_cast<EEUnit*>(p), GA_F3, EEGraphicEffect::Get(i[0]), reinterpret_cast<EEEffectHandle*>(&i[1]), 0); return 0;

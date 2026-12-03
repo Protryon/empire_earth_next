@@ -223,19 +223,19 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::EcLocation: *(GETransformation*)a[0] = CX->mPhysicalModel.GetLocation();
         break;
     case O::EcIsSeen: return EEIsSeen((EEUnit*)p);
-    case O::EcValidTile: return gWorld.GetMap()->mTerrainMesh.GetIsValidTile(UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]));
-    case O::EcValidPoint: return gWorld.GetMap()->mTerrainMesh.GetIsValidPoint(UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]));
-    case O::EcFrontPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh.GetFrontPlane());
+    case O::EcValidTile: return gWorld.GetMap()->mTerrainMesh->GetIsValidTile(UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]));
+    case O::EcValidPoint: return gWorld.GetMap()->mTerrainMesh->GetIsValidPoint(UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]));
+    case O::EcFrontPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh->GetFrontPlane());
         break;
-    case O::EcBackPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh.GetBackPlane());
+    case O::EcBackPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh->GetBackPlane());
         break;
-    case O::EcLeftPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh.GetLeftPlane());
+    case O::EcLeftPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh->GetLeftPlane());
         break;
-    case O::EcRightPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh.GetRightPlane());
+    case O::EcRightPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh->GetRightPlane());
         break;
-    case O::EcScreenLine: gWorld.GetMap()->GetScreenLine(GE2DPoint(f[0], f[1]), *(GE3DLine*)a[0]);
+    case O::EcScreenLine: ee_gamecpp_map_screen_line(GERust(GE2DPoint(f[0], f[1])), GERust(*(GE3DLine*)a[0]));
         break;
-    case O::EcLocationOnLine: return gWorld.mMap->GetLocationOnLine(*(GE3DLine*)a[0], *(GE3DPoint*)a[1], true) != NULL;
+    case O::EcLocationOnLine: return ee_gamecpp_map_location_on_line(gWorld.mMap, (GE3DLine*)a[0], (GE3DPoint*)a[1], true) != NULL;
     default: return EECore11OpC7(inOp, p, a, f);
     }
     return 0;
@@ -1020,11 +1020,9 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::LogAfterGone: fprintf(stderr, "EE-UNITLIST: placement after a unit no longer in the list (id %08lx), from the head\n", ((RTSUnit*)p)->mUnitID);
         break;
     // the map, the managers and the globals
-    case O::MapFogSeen: ((EEMap*)p)->FogSeen((EEPlayer*)a[0]);
+    case O::MeshReferenceTile: gWorld.mMap->mTerrainMesh->ReferenceTile((long)a[0], (long)a[1]);
         break;
-    case O::MeshReferenceTile: gWorld.mMap->mTerrainMesh.ReferenceTile((long)a[0], (long)a[1]);
-        break;
-    case O::MeshDereferenceTile: gWorld.mMap->mTerrainMesh.DereferenceTile((long)a[0], (long)a[1]);
+    case O::MeshDereferenceTile: gWorld.mMap->mTerrainMesh->DereferenceTile((long)a[0], (long)a[1]);
         break;
     case O::SightRevealScopeNew: return P64(new EESightScope(kSightRevealMap, NULL));   // TSGT (TEST ONLY)
     case O::SightScopeDelete: delete (EESightScope*)p;
@@ -1860,9 +1858,9 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DuSetLocal: ee_gamecpp_fw_set_local(((EEEffect*)p)->mRecord, (long)(::gWorld.GetCurrentPlayer()->mPlayerID));
         break;
     case O::DuSelectedGroup: return P64(::gWorld.GetCurrentPlayer()->mSelectedGroup);
-    case O::DuPickScreenTile: return P64(::gWorld.mMap->PickScreenTile(SP(0), *(long*)a[1], *(long*)a[2], a[3] != 0));
-    case O::DuTileAt: return P64(::gWorld.mMap->GetTileAt(SP(0), *(long*)a[1], *(long*)a[2]));
-    case O::DuLocationAt: return P64(::gWorld.mMap->GetLocationAt(SP(0), PT(1), a[2] != 0));
+    case O::DuPickScreenTile: return P64(ee_gamecpp_mx_pick_tile(::gWorld.mMap, GERust(SP(0)), (long*)a[1], (long*)a[2], a[3] != 0));
+    case O::DuTileAt: return P64(ee_gamecpp_map_tile_at(::gWorld.mMap, GERust(SP(0)), (long*)a[1], (long*)a[2]));
+    case O::DuLocationAt: return P64(ee_gamecpp_mx_location_at(::gWorld.mMap, GERust(SP(0)), GERust(PT(1)), a[2] != 0));
     // leaving the game
     case O::DuIsClient: return gCommunications->IsClient() == true;
     case O::DuClientConnected: return static_cast<EEClient*>(gCommunications)->GetConnection() != NULL;

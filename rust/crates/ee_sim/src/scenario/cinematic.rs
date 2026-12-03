@@ -80,10 +80,10 @@ pub const EE_SCENARIO_ROUND_PENDING_EXISTS: u32 = 68;
 pub const EE_SCENARIO_ROUND_PENDING_EXECUTE: u32 = 69;
 /// `mUnitClassMedia.size()`, entry `a`'s upgrade's `UnloadMedia(its player)`, its trace line (`Prepare`'s),
 /// `mUnitClassMedia.clear()`.
-pub const EE_SCENARIO_ROUND_MEDIA_COUNT: u32 = 70;
+pub(crate) const EE_SCENARIO_ROUND_MEDIA_COUNT: u32 = 70;
 pub const EE_SCENARIO_ROUND_MEDIA_UNLOAD: u32 = 71;
 pub const EE_SCENARIO_ROUND_MEDIA_TRACE: u32 = 72;
-pub const EE_SCENARIO_ROUND_MEDIA_CLEAR: u32 = 73;
+pub(crate) const EE_SCENARIO_ROUND_MEDIA_CLEAR: u32 = 73;
 /// `mObjects.size()`, object `a`'s `ReplaceUnit(b >> 32, (uint32_t)b)` (both as `long`s).
 pub const EE_SCENARIO_ROUND_OBJECT_COUNT: u32 = 74;
 pub const EE_SCENARIO_ROUND_OBJECT_REPLACE: u32 = 75;

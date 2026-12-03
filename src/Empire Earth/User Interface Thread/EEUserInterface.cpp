@@ -854,7 +854,7 @@ extern "C" void ee_screenscpp_mf_pause_text(uintptr_t inRec, int64_t inValue)
 extern "C" void ee_screenscpp_mf_lag_color(uintptr_t inRec, int64_t inControl, int64_t inPlayer)
 { static_cast<UIBitmap*>(MF(inRec)->GetControl((unsigned long)inControl))->GetBitmap()->SetColor(gWorld.mPlayers[inPlayer]->mColor); }
 extern "C" bool ee_screenscpp_mf_has_instructions()
-{ return gWorld.mScenarioManager->mMediaStrings.GetSection(3).GetLength() > 0; }
+{ return gWorld.mScenarioManager->mMediaStrings.mInstructions.GetLength() > 0; }
 extern "C" void ee_screenscpp_mf_update_cursor(uintptr_t inRec) { ee_screens_update_cursor_kind(MF(inRec)); }
 extern "C" void ee_screenscpp_mf_chat_top(uintptr_t inRec, int64_t inValue)
 { MF(inRec)->Rust(EE_SCREENS_MF_DO_CHAT_TOP, inValue); }
@@ -1711,7 +1711,6 @@ extern "C" void ee_screenscpp_ug_resize_menu(uintptr_t inUi, bool inA, bool inB)
 { UG_UI(inUi)->ResizeGameScreen(ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight), EEMenuHeight(), inA, inB); }
 extern "C" void ee_screenscpp_ug_physics_post(uint64_t inMessage)
 { gPhysics->mThread->Post((unsigned long)inMessage, NULL, NULL, true); }
-extern "C" void ee_screenscpp_ug_prepare_save() { gWorld.mMap->PrepareSave(); }
 extern "C" int64_t ee_screenscpp_ug_save_scenario()
 { return SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\") + UString("Scenarios\\")); }
 extern "C" void ee_screenscpp_ug_save_error()
@@ -2153,7 +2152,7 @@ extern "C" bool ee_screenscpp_sh_key_just_pressed() { return EEScratch<ISEntity*
 extern "C" bool ee_screenscpp_sh_key_just_unpressed() { return EEScratch<ISEntity*>(kScratchShKey)->JustUnpressed() != 0; }
 extern "C" int64_t ee_screenscpp_sh_key_value() { return (int64_t)EEScratch<ISEntity*>(kScratchShKey)->GetValue(); }
 extern "C" void ee_screenscpp_sh_screen_line(float inX, float inY)
-{ gWorld.mMap->GetScreenLine(GE2DPoint(inX, inY), EEScratch<GE3DLine>(kScratchShLine)); }
+{ ee_gamecpp_map_screen_line(GERust(GE2DPoint(inX, inY)), GERust(EEScratch<GE3DLine>(kScratchShLine))); }
 extern "C" float ee_screenscpp_sh_line_start_x() { return EEScratch<GE3DLine>(kScratchShLine).GetStart().GetX(); }
 extern "C" float ee_screenscpp_sh_line_start_y() { return EEScratch<GE3DLine>(kScratchShLine).GetStart().GetY(); }
 extern "C" float ee_screenscpp_sh_line_start_z() { return EEScratch<GE3DLine>(kScratchShLine).GetStart().GetZ(); }
