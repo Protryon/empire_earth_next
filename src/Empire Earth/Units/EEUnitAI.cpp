@@ -151,7 +151,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_CLEAR_POINT: sCondPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
     case EE_UNITS_UAI_CP_RESPONSE_RANGE: ioIo->f = ee_cp_pl_fields((uint64_t)(uintptr_t)theUnit->mPlayer->mComputerPlayer)->mMaxAttackResponseRange; return 0;
     case EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE: ioIo->f = gCPBehaviors[kCPBehaviorMaximumAttackResponseRange].mFloatValue; return 0;
-    case EE_UNITS_UAI_VALID_TILE: return ::gWorld.mMap->mTerrainMesh.GetIsValidTile((unsigned long)inC, (unsigned long)inD);
+    case EE_UNITS_UAI_VALID_TILE: return ::gWorld.mMap->mTerrainMesh->GetIsValidTile((unsigned long)inC, (unsigned long)inD);
     case EE_UNITS_UAI_SPACE_TILE: return ::gWorld.mMap->GetTile((unsigned long)inC, (unsigned long)inD) != NULL && ::gWorld.mMap->GetTile((unsigned long)inC, (unsigned long)inD)->mTerrainType == kTerrainSpace;
     case EE_UNITS_UAI_STRAY: return theUnit->mPhysicalModel.GetLocation().DistanceTo(GE3DPoint((float)theUnit->mTileX + 0.5f, (float)theUnit->mTileY + 0.5f, theUnit->mHeight)) > gWorldTable.GetFloatValue(kWorldTileStrayDistance);
     case EE_UNITS_UAI_RANDOM: ioIo->f = gPhysics->GetRandom(ioIo->p[0], ioIo->p[1]); return 0;
@@ -390,7 +390,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_MAP_TILE: return Handle(::gWorld.mMap->GetTile((long)ioArgs->i[0], (long)ioArgs->i[1]));
     case EE_UNITS_GOAL_HOST_X_EDGE_TILE: return ::gWorld.mMap->IsEdgeTile((long)ioArgs->i[0], (long)ioArgs->i[1]);
     case EE_UNITS_GOAL_HOST_X_TILE_VISIBLE: return ObjectOf<EEMapTile>(inB)->IsVisibleTo(ObjectOf<EEComplexUnit>(inA)->mPlayer);
-    case EE_UNITS_GOAL_HOST_X_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh.GetIsSpaceMap();
+    case EE_UNITS_GOAL_HOST_X_SPACE_MAP: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceMap();
     case EE_UNITS_GOAL_HOST_X_CAN_MOVE_ON_TERRAIN: return ee_units_cls_can_move_on_terrain((ObjectOf<EEComplexUnit>(inA)->mUnitClass), (ObjectOf<EEComplexUnit>(inA)) != NULL ? (ObjectOf<EEComplexUnit>(inA))->mStats : NULL, (int32_t)((long)ioArgs->i[0])) != 0;
     case EE_UNITS_GOAL_HOST_X_MAP_WIDTH: return gMapWidth;
     case EE_UNITS_GOAL_HOST_X_MAP_HEIGHT: return gMapHeight;
@@ -700,14 +700,10 @@ extern "C" int64_t ee_units_group_host(int32_t inOp, uint64_t inA, uint64_t inB,
         return 0;
     case EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES: ee_gamecpp_civ_add_upgrades(&thePlayer->mCivilization, thePlayer->mCivilization.mPurchasedUpgrades.mItems, thePlayer->mCivilization.mPurchasedUpgrades.mCount, thePlayer->GetPlayerID(), false);
         return 0;
-    case EE_UNITS_GROUP_OP_CLEAR_AREAS: gWorld.mMap->ClearU1955DC();
+    case EE_UNITS_GROUP_OP_CLEAR_AREAS: ee_gamecpp_map_clear_runs(gWorld.mMap);
         return 0;
-    case EE_UNITS_GROUP_OP_AREA_OUTLINES: {
-        std::vector<U2DRectangle<long> > theRectangles(static_cast<const U2DRectangle<long>*>(io->list), static_cast<const U2DRectangle<long>*>(io->list) + io->len);
-        std::vector<unsigned short> theContinents(static_cast<const unsigned short*>(io->list2), static_cast<const unsigned short*>(io->list2) + io->len);
-        gWorld.mMap->BuildAreaOutlines(theRectangles, theContinents);
+    case EE_UNITS_GROUP_OP_AREA_OUTLINES: ee_gamecpp_map_area_outlines(gWorld.mMap, io->list, static_cast<const unsigned short*>(io->list2), io->len);
         return 0;
-    }
     case EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS: io->f = gAEManager.mTemplates.mItems[inC]->mRadius;
         return 0;
     }

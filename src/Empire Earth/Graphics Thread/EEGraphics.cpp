@@ -428,7 +428,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoAmbientCountTree: ee_gamecpp_ambient_count_tree(&gAmbientSoundManager.mAnalyzer, RO_UN);
         break;
     // the terrain, the viewport, the rasterizer
-    case O::RoMeshSetCliffTextures: gWorld.mMap->mTerrainMesh.SetSpaceCliffTextures(gU4E8EF0);
+    case O::RoMeshSetCliffTextures: gWorld.mMap->mTerrainMesh->SetSpaceCliffTextures(gU4E8EF0);
         break;
     case O::RoCliffTexturesCount: return (int64_t)gU4E8EF0.size();
     case O::RoCliffTexturesPush: gU4E8EF0.push_back(RO_TEX);
@@ -518,7 +518,6 @@ void GetScreenPoint(const GE3DPoint& inPoint, GE2DPoint& outPoint)
 // ------------------------------------------------------------------------- round 10, lane A: this file's C++ (gamecpp ro_units.rs)
 
 int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEDataTextFile.cpp
-static_assert(sizeof(RTSColoredRectangle) == 5 * sizeof(long) + 4 * sizeof(float) && sizeof(RTSMapTileRun) == 4 * sizeof(long), "ro_views.rs ColoredRectangle, grid runs");
 
 #define RU_P64(x) ((int64_t)(intptr_t)(x))
 #define RU_TEXT ((GEText*)p)
@@ -555,18 +554,9 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the UI's render object
     // the ground shadows
     // the terrain
-    case O::TeMapGridRuns: return (*(const RTSMapTileRun**)a[0] = gWorld.mMap->mU1955DC.data(), (int64_t)gWorld.mMap->mU1955DC.size());
     case O::TeDraw3DLine: gRasterizer->Draw3DLine(gU529050[a[0]].mPoints, gU529050[a[0]].mTexture, gU529050[a[0]].mWidth, gScreenIndex, false);
         break;
     // the snapshot
-    case O::SnMapColoredCount: return (int64_t)RU_MAP->mColoredRectangles.size();
-    case O::SnMapColoredAt: return RU_P64(&RU_MAP->mColoredRectangles[a[0]]);
-    case O::SnMapColoredLock: RU_MAP->mCriticalSectionForColoredRectangles->Enter();
-        break;
-    case O::SnMapColoredUnlock: RU_MAP->mCriticalSectionForColoredRectangles->Leave();
-        break;
-    case O::SnMapColoredErase: RU_MAP->GetColoredRectangles().erase(RU_MAP->GetColoredRectangles().begin() + a[0]);
-        break;
     case O::SnBrushRectangle: *(GERectangle*)a[0] = gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mRectangle;
         break;
     case O::SnBrushHighlightShown: return gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mIsHighlightShown;
@@ -837,7 +827,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // the storms' map, the terrain under a volcano and a farm
     case O::FxTileTerrainType: return ((EEMapTile*)p)->mTerrainType;
     case O::FxWorldPlacedEffect: return gWorld.GetEffectManager()->CreatePlacedEffect(FXPT(0), (EEGraphicEffect*)a[1], NULL);
-    case O::FxTerrainColor: *(GEColor*)a[2] = EETerrainTable::Get(gWorld.mMap->mTerrainMesh.GetTextureSetID((unsigned long)a[0], (unsigned long)a[1]))->mColor;
+    case O::FxTerrainColor: *(GEColor*)a[2] = EETerrainTable::Get(gWorld.mMap->mTerrainMesh->GetTextureSetID((unsigned long)a[0], (unsigned long)a[1]))->mColor;
         break;
     case O::FxVertexColor: *(GEColor*)a[3] = gWorld.mMap->GetVertexColor((long)a[0], (long)a[1], (long)a[2]);
         break;
@@ -911,7 +901,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwMediaLoad: return (int32_t)((EEGraphicObject*)p)->LoadMedia();
     case O::FwMediaUnload: ((EEGraphicObject*)p)->UnloadMedia();
         break;
-    case O::FwMapEffectRegions: return P64(((EEMap*)p)->mEffectRegions);
     // the answers of the 3D and 2D kinds
     case O::FwDoppelgangerAny: return gDoppelgangerManager.HasDoppelganger(static_cast<EETile*>(((EEUnit*)p)->mTile), (EEUnit*)p) == true;
     case O::FwTileBlocked: return gWorld.IsTileBlocked((int32_t)a[0], (int32_t)a[1]);

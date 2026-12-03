@@ -28,10 +28,10 @@ pub const EE_SCENARIO_WK_PLAYER_ID: u32 = 745;
 pub const EE_SCENARIO_WK_CAPTURE: u32 = 746;
 /// `new EESMEffect`, effect a0 as its `EeScenarioEffectFields*`, `gWorld.mScenarioManager->AddV134Effect(*a0)`,
 /// `delete` a0.
-pub const EE_SCENARIO_WK_EFFECT_NEW: u32 = 747;
-pub const EE_SCENARIO_WK_EFFECT_FIELDS: u32 = 748;
-pub const EE_SCENARIO_WK_EFFECT_ADD: u32 = 749;
-pub const EE_SCENARIO_WK_EFFECT_FREE: u32 = 750;
+pub(crate) const EE_SCENARIO_WK_EFFECT_NEW: u32 = 747;
+pub(crate) const EE_SCENARIO_WK_EFFECT_FIELDS: u32 = 748;
+pub(crate) const EE_SCENARIO_WK_EFFECT_ADD: u32 = 749;
+pub(crate) const EE_SCENARIO_WK_EFFECT_FREE: u32 = 750;
 /// Upgrade a0's `SetRange(float a1)`, `SetMaxVelocity(float a1)`.
 pub const EE_SCENARIO_WK_SET_RANGE: u32 = 751;
 pub const EE_SCENARIO_WK_SET_VELOCITY: u32 = 752;

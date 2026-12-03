@@ -3,12 +3,12 @@
 // is 0x14b7a5..0x14bd64 (vtable 0x4422a8: FSRestorable's four slots). sizeof 0x500. Names are provisional (the keys
 // and the default name strings give some). Player/tech round 9: no vtable (never a registered persistent: Rust's
 // save and load call its bodies, ee_game gamecpp persist_parts.rs).
-// Requires lle/LowLevelEngine.h, ee/EEGameOptions.h, ee/EESMMediaStrings.h, <vector>.
+// Requires lle/LowLevelEngine.h, ee/EEGameOptions.h, <vector>.
 #ifndef EE_EEPSAVEGAMEHEADER_H
 #define EE_EEPSAVEGAMEHEADER_H
 
 #include "ee/EEGameOptions.h"
-#include "ee/EESMMediaStrings.h"
+#include "rust/sim/records.h"   // EESMMediaStrings
 #include "rust/game/records.h"
 // Player/tech round 10: the strings and numbers are its first base, the record EeGameSaveHeaderFields (ee_game gamecpp
 // persist_parts.rs: mName "Load game name", mDescription, mMajorVersion, mMinorVersion, mPlayerNames, mDate, mL4E4,

@@ -9,15 +9,6 @@ use crate::screens::editor_players::SeplHost;
 use crate::screens::editor_tscreen::*;
 use crate::screens::editor_tsubs::*;
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_sets(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-    }
-}
-
 struct Host;
 
 /// The sub-screens' FFI objects (`editor_area_ffi.rs`, `editor_object_ffi.rs`, `editor_subscreens_ffi.rs`,
@@ -96,7 +87,7 @@ impl SeplHost for Host {
                 if let Some(r) = crate::screens::editor_trigx_ffi::sets(op, p.map(|x| x as usize), i, f) {
                     return r;
                 }
-                sys::ee_screenscpp_sets(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                crate::screens::editor_hosts::sets(op, p.map(|x| x as usize), i, f)
             } else {
                 crate::screens::editor_world::host(op, i, f, |i, f| {
                     crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f)

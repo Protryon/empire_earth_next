@@ -722,6 +722,9 @@ fn sepx_statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) ->
     if let Some(r) = record(op, i, f).or_else(|| counted(op, p)) {
         return r;
     }
+    if let Some(r) = lists(op, p, i).or_else(|| crate::screens::editor_shells::sepx(op, p, i, f)) {
+        return r;
+    }
     let p = p.map(|v| v as *mut core::ffi::c_void);
     // SAFETY: the statement's live handles
     unsafe { sys::ee_screenscpp_sepx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
@@ -730,3 +733,123 @@ fn sepx_statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) ->
 #[cfg(test)]
 #[path = "editor_seplx_tests.rs"]
 mod tests;
+
+#[cfg(not(test))]
+thread_local! {
+    /// The player tab's techs by kind (once EESEPSSetPlayers' four class statics `sSeplV531FB0`,
+    /// `sSeplBuildingTechs`, `sSeplV531F88`, `sSeplTechnologyTechs`: units, buildings, heroes, technologies) and
+    /// `sSepxIDs`, the database tree's node ids they are sorted from.
+    static SEPX_TECHS: core::cell::RefCell<([Vec<core::ffi::c_long>; 4], Vec<core::ffi::c_long>)> =
+        const { core::cell::RefCell::new(([Vec::new(), Vec::new(), Vec::new(), Vec::new()], Vec::new())) };
+}
+
+/// The player tab's statements on its tech lists, the tech list boxes (their shells), player i0's game options slot
+/// and shared line of sight (were `ee_screenscpp_sepx` cases); None for the C++'s.
+#[cfg(not(test))]
+pub(crate) fn lists(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
+    use crate::screens::editor_sepl::*;
+    use crate::screens::shells_tech::{
+        EE_SCREENS_SKOP_TECH_ADD, EE_SCREENS_SKOP_TECH_CLEAR, EE_SCREENS_SKOP_TECH_REBUILD,
+    };
+    use crate::tech_tree::objects::{get, global_tree, node_data, node_fields, player_tree};
+    let shell = |op: u32, a: i64| {
+        // SAFETY: the statement's live control p0 (0 for one that is not a shell)
+        unsafe {
+            crate::screens::shells_ffi::ee_screens_shell_op_at(
+                p[0] as *const core::ffi::c_void,
+                op,
+                a,
+                0,
+                core::ptr::null_mut(),
+            )
+        }
+    };
+    // player i0's game options slot (`gWorld.mGameOptions.mPlayers[i0 - 1]`)
+    let slot = || {
+        // SAFETY: a read of the world's member address (the world lives while it is registered)
+        let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+        let options = ee_sim::world::view::WorldView::global(&t).map_or(0, |w| w.game_options_handle()) as usize;
+        let slot = crate::gamecpp::hp(crate::gamecpp::O::OptPlayer, options, &[i[0] as i64 - 1]);
+        // SAFETY: the world's live slot
+        unsafe { &mut *crate::gamecpp::records::opt_player_fields(slot) }
+    };
+    match op {
+        EE_SCREENS_SEPX_OPTIONS_COLOR => return Some(slot().mColor as i32),
+        EE_SCREENS_SEPX_SET_OPTIONS_COLOR => {
+            let s = slot();
+            s.mColor = i[3] as c_ulong;
+            return Some(s.mColor as i32);
+        }
+        EE_SCREENS_SEPX_OPTIONS_CPU => return Some(slot().mB36 as i32),
+        EE_SCREENS_SEPX_SET_OPTIONS_CPU => {
+            let s = slot();
+            s.mB36 = i[3] != 0;
+            return Some(s.mB36 as i32);
+        }
+        EE_SCREENS_SEPX_SET_LOS => {
+            let player = crate::gamecpp::records::g_player(i[0] as usize) as u64;
+            if let Some(refs) = ee_sim::units::player::refs_of(player) {
+                // SAFETY: the world's live player i0
+                unsafe {
+                    ee_sim::units::player_diplomacy::ee_units_player_diplomacy(
+                        &refs,
+                        3,
+                        core::ptr::null_mut(),
+                        0,
+                        i[3] != 0,
+                    )
+                };
+            }
+            return Some(0);
+        }
+        EE_SCREENS_SEPX_TECH_REBUILD => return Some(shell(EE_SCREENS_SKOP_TECH_REBUILD, 0) as i32),
+        EE_SCREENS_SEPX_TECH_CLEAR => return Some(shell(EE_SCREENS_SKOP_TECH_CLEAR, 0) as i32),
+        _ => {}
+    }
+    SEPX_TECHS.with(|t| {
+        let (techs, ids) = &mut *t.borrow_mut();
+        let list = |k: i32| k as usize;
+        Some(match op {
+            EE_SCREENS_SEPX_TECH_ADD => {
+                let id = techs[list(i[0])][i[1] as usize];
+                shell(EE_SCREENS_SKOP_TECH_ADD, id as i64) as i32
+            }
+            EE_SCREENS_SEPX_TT_IDS_CLEAR => {
+                ids.clear();
+                0
+            }
+            EE_SCREENS_SEPX_TT_IDS => {
+                ids.extend(crate::tech_tree::host::node_ids(global_tree()));
+                0
+            }
+            EE_SCREENS_SEPX_TT_COUNT => ids.len() as i32,
+            EE_SCREENS_SEPX_TT_CLEAR => {
+                techs[list(i[0])].clear();
+                0
+            }
+            // SAFETY: the database tree's live node
+            EE_SCREENS_SEPX_TT_CLASS => unsafe {
+                (*node_data(get(global_tree(), ids[i[0] as usize]))).mUnitClass as i32
+            },
+            EE_SCREENS_SEPX_TT_PUSH => {
+                let id = ids[i[0] as usize];
+                techs[list(i[1])].push(id);
+                0
+            }
+            EE_SCREENS_SEPX_FT_COUNT => techs[list(i[0])].len() as i32,
+            EE_SCREENS_SEPX_FT_SHOWN | EE_SCREENS_SEPX_FT_OBSOLETED => {
+                let tree = player_tree(crate::gamecpp::records::g_player(i[1] as usize));
+                let node = get(tree, techs[list(i[0])][i[2] as usize]);
+                // SAFETY: player i1's live node
+                unsafe {
+                    if op == EE_SCREENS_SEPX_FT_SHOWN {
+                        (*node_data(node)).mShowInEditor as i32
+                    } else {
+                        (*node_fields(node)).mScenEditorObsoleted as i32
+                    }
+                }
+            }
+            _ => return None,
+        })
+    })
+}

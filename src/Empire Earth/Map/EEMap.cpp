@@ -44,24 +44,23 @@
 // definition order, then the inline COMDATs first used here: EEPlayer::IsAlliedWith 0x11c10d, vector<GEColor>::
 // push_back, the region tables, the FSPersistent thunks, the database tables' inline statics, EETile's ctor).
 // Unit flags: the exe's module set.
-extern bool gSightUpdatesEnabled;           // 0x4c76ec (EEUserInterface.cpp; provisional name)
 
 // unit-local constants (.rdata next to EEMap's vtables)
 const float kMapTileSize = 0.40824828f;     // 0x441ce8 (RTSMap's ctor argument; provisional name)
 
 // Creates an empty map on the default terrain (the engine's members first: rts map.rs)
 EEMap::EEMap()
-    : mRandom(1)
 {
     ee_rts_map_construct(this, kMapTileSize);
+    this->mTerrainMesh = new GETerrainMesh;
     ee_gamecpp_mx_construct_empty(this);
 }
 
 // Creates a map of the given size and player count, filled with the given terrain
 EEMap::EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain)
-    : mRandom(1)
 {
     ee_rts_map_construct(this, kMapTileSize);
+    this->mTerrainMesh = new GETerrainMesh;
     ee_gamecpp_mx_construct(this, inWidth, inHeight, inPlayerCount, inTerrain);
 }
 
@@ -71,17 +70,12 @@ void EEMap::PlaceUnitOnGround(EEUnit* inUnit)
     ee_gamecpp_map_place_on_ground(static_cast<EEComplexUnit*>(inUnit));
 }
 
-// The C++ parts of the map's Load and Save (ee/EEMap.h): gamecpp map_more.rs over EECore9OpB2's round 11
-// cases
-int32_t EEMapSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
-{
-    return ee_gamecpp_mx_save_op(inContext, inOp, inIndex, io);
-}
 
 // ------------------------------------------------------------------------- round 9, lane B: the map's bodies' C++
 
 // (its constants are checked against the headers by gamecpp cpp_consts_tests.rs)
 static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && sizeof(GE2DPoint) == sizeof(EeGe2DPoint), "gamecpp map.rs: the values by address");
+static_assert(sizeof(GETerrainMesh) == sizeof(void*), "gamecpp rast.rs mesh_of: the mesh is its Rust object's pointer");
 
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define MPPT(i) (*(GE3DPoint*)a[i])
@@ -90,10 +84,8 @@ static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && sizeof(GE2DPoint) == siz
 
 // round 11, lane A: gamecpp map_more.rs' constants and the save's context
 
-static_assert(kSightMapAdd == 8 && kSightMapRemove == 9,
-              "gamecpp map_more.rs");
-static_assert(offsetof(EEMapSaveContext, mDefault) == 2 * sizeof(void*) + 2 * sizeof(unsigned long) && sizeof(EEMapSaveContext) == 4 * sizeof(void*) + 2 * sizeof(unsigned long),
-              "gamecpp map_more.rs EeGamecppMxSaveContext");
+static_assert(kSightMapAdd == 8 && kSightMapRemove == 9 && kSightFogSeen == 15 && kSightExploreUnseen == 16 &&
+              kSightPrepareSave == 17, "gamecpp map_more.rs, map.rs ee_gamecpp_map_sight_pass");
 
 // The C++ calls and members of the map's bodies in Rust (gamecpp map.rs; EeGameCpp's lane B section, after
 // EEEffectHost.cpp's EECore9OpB): one statement each
@@ -103,29 +95,12 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     typedef EeGameCpp O;
     switch (inOp) {
     // the map's records, members and mesh
-    case O::MpEffectRegionsFree: ee_gfx_effect_regions_free(M->mEffectRegions);
-        break;
-    case O::MpSetEffectRegions: M->mEffectRegions = (EeGfxEffectRegions*)a[0];
-        break;
     case O::MpDeleteTiles: delete[] M->mTileArray;
         break;
     case O::MpNewTiles: M->mTileArray = new EETile[a[0]];
         break;
-    case O::MpSightEnabled: return gSightUpdatesEnabled == true;
     case O::MpTileVecNew: return P64(new std::vector<EETileCoordinate>);
     case O::MpTileVecDelete: delete (std::vector<EETileCoordinate>*)p;
-        break;
-    case O::MpSeedRandom: M->mRandom.SetSeed(TMGetTime());
-        break;
-    case O::MpGlobalWaterSet: return M->mTerrainMesh.GetGlobalWaterSetID();
-    case O::MpTextureSetId: return M->mTerrainMesh.GetTextureSetID((long)a[0], (long)a[1]);
-    case O::MpValidTile: return M->mTerrainMesh.GetIsValidTile((long)a[0], (long)a[1]);
-    case O::MpSetTextureSet: M->mTerrainMesh.SetTextureSet((long)a[0], (long)a[1], (unsigned long)a[2]);
-        break;
-    case O::MpMeshRust: return P64(M->mTerrainMesh.GetRust());
-    case O::MpClosestTileToPoint: M->mTerrainMesh.GetClosestTile(MPPT(0), *(long*)a[1], *(long*)a[2]);
-        break;
-    case O::MpClosestTileToLine: M->mTerrainMesh.GetClosestTile(*(GE3DLine*)a[0], *(long*)a[1], *(long*)a[2]);
         break;
     // the tiles
     case O::MpFileReadUlong: return ((FSFile*)p)->Read(*(unsigned long*)a[0]);
@@ -138,40 +113,22 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     // the terrain tables
     case O::MpTerrainTextureSet: return EETerrainTable::Get((long)a[0])->mTextureSetID;
-    case O::MpTerrainLoad: ee_gamecpp_db_terrain_mesh(EETerrainTable::Get((long)a[0]), &M->mTerrainMesh, true);
-        break;
-    case O::MpTerrainUnload: ee_gamecpp_db_terrain_mesh(EETerrainTable::Get((long)a[0]), &M->mTerrainMesh, false);
-        break;
     case O::MpTerrainTextureSetOf: return ((EETerrainTable*)p)->mTextureSetID;
     case O::MpTerrainAttach: ee_gamecpp_db_terrain_attach(((EETerrainTable*)p), (GETextureSet*)a[0]);
         break;
     case O::MpTerrainSetTextureSet: ((EETerrainTable*)p)->mTextureSetID = (unsigned long)a[0];
         break;
     case O::MpNewTextureSet: return P64(new GETextureSet(((EETerrainTable*)p)->mColumns, ((EETerrainTable*)p)->mRows, ((EETerrainTable*)p)->mTextureTileCoverage));
-    case O::MpRegisterTextureSet: return M->mTerrainMesh.RegisterTextureSet((GETextureSet*)a[0], *(unsigned long*)a[1]);
     case O::MpTypeCount: return EETerrainTypeTable::GetCount();
     case O::MpTypeGet: return P64(EETerrainTypeTable::Get((unsigned long)a[0]));
     case O::MpTypeColorSet: return EETerrainTypeTable::Get((long)a[0])->mColorSetID;
     case O::MpColorSetNew: return P64(new std::vector<unsigned long>);
     case O::MpColorSetDelete: delete (std::vector<unsigned long>*)p;
         break;
-    case O::MpColorSetClear: ((std::vector<unsigned long>*)p)->clear();
-        break;
-    case O::MpColorSetPush: ((std::vector<unsigned long>*)p)->push_back((unsigned long)a[0]);
-        break;
-    case O::MpRegisterColorSet: return M->mTerrainMesh.RegisterColorSet(*(std::vector<unsigned long>*)a[0], *(unsigned long*)a[1]);
-    case O::MpColorsNew: return P64(new std::vector<GEColor>);
-    case O::MpColorsDelete: delete (std::vector<GEColor>*)p;
-        break;
-    case O::MpColorsPush: ((std::vector<GEColor>*)p)->push_back(EETerrainColorTable::Get((unsigned long)a[0])->mColor);
-        break;
-    case O::MpSetWaterState: M->mTerrainMesh.SetGlobalWaterState((unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2], f[0]);
-        break;
-    case O::MpSetColorTable: M->mTerrainMesh.SetColorTable(*(std::vector<GEColor>*)a[0]);
+    case O::MpColorAt: *(GEColor*)a[1] = EETerrainColorTable::Get((unsigned long)a[0])->mColor;
         break;
     // the units, the players, the mini map
-    case O::MpPlaceOnGround: ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, (EEComplexUnit*)p, 0, 0, 0, MPPT(0).GetX(), MPPT(0).GetY(), MPPT(0).GetZ(), NULL, NULL);
-        break;
+
     case O::MpTileVecClear: ((std::vector<EETileCoordinate>*)p)->clear();
         break;
     case O::MpTileVecData: return P64(((std::vector<EETileCoordinate>*)p)->empty() ? NULL : &(*(std::vector<EETileCoordinate>*)p)[0].mX);
@@ -186,24 +143,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MpLineSolveForZ: return ((GE3DLine*)a[0])->SolveForZ(f[0], *(float*)a[1], MPPT(2));
     // round 11, lane A (gamecpp map_more.rs)
-    case O::MxTileOnLine: return P64(M->GetTileOnLine(*(const GE3DLine*)a[0], *(long*)a[1], *(long*)a[2], a[3] != 0));
-    case O::MxLocationOnLine: return P64(M->GetLocationOnLine(*(const GE3DLine*)a[0], *(GE3DPoint*)a[1], a[2] != 0));
-    case O::MxMeshLoad: return M->mTerrainMesh.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
-    case O::MxMeshSave: return M->mTerrainMesh.Save(*(FSFile*)a[0]);
-    case O::MxSpaceTile: return M->mTerrainMesh.GetIsSpaceTile((long)a[0], (long)a[1]);
-    case O::MxTerrainLoadInto: ee_gamecpp_db_terrain_mesh((EETerrainTable*)p, &((EEMap*)a[0])->mTerrainMesh, true);
-        break;
-    case O::MxPrimitive: return ee_units_save_primitive((FSFile*)p, (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
-    case O::MmTail: return P64(&MM->mU1216C);
-    case O::MmRust: return P64(MM->mRust);
-    case O::MmSetRust: MM->mRust = (EeAppMiniMap*)a[0];
-        break;
-    case O::MmTransforms: return P64(&MM->mMapToPixel);
-    case O::MmCorners: return P64(&MM->mCorner0);
-    case O::MmSetPixels: MM->mPixels = (unsigned short*)a[0];
-        break;
-    case O::MmSetPixelsPerRow: MM->mPixelsPerRow = (long)a[0];
-        break;
     case O::MmUnitLock: (long)ee_dx7sf_lock(MM->mUnitSurface->mDX7);
         break;
     case O::MmUnitUnlock: (long)ee_dx7sf_unlock(MM->mUnitSurface->mDX7);
@@ -213,10 +152,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MmUnitCopyToWorld: (long)ee_dx7sf_copy_to(MM->mUnitSurface->mDX7, MM->mWorldTexture->GetSurface(), reinterpret_cast<const float*>((GERectangle*)a[0]), reinterpret_cast<const float*>((GERectangle*)a[0]), false);
         break;
     case O::MmUnitClear: MM->mUnitSurface->Clear(*(GEColor*)a[0], 1.0f);
-        break;
-    case O::MmTerrainEnter: MM->mTerrainCriticalSection->Enter();
-        break;
-    case O::MmTerrainLeave: MM->mTerrainCriticalSection->Leave();
         break;
     case O::MmTerrainLock: (long)ee_dx7sf_lock(MM->mTerrainTexture->GetSurface()->mDX7);
         break;
@@ -237,7 +172,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::TlLoadImage: return P64(gDoppelgangerManager.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]));
     case O::TlImageSetTile: ((EEDoppelganger*)p)->mTile = (EETile*)a[0];
         break;
-    case O::TlImageSave: return ee_units_dop_call(EE_UNITS_DC_SAVE, (void*)p, (void*)a[0], 0, 0);
     case O::TlEraseImage: ((EETile*)p)->mDoppelgangers.erase(((EETile*)p)->mDoppelgangers.begin() + a[0]);
         break;
     case O::TlDumpImage: fprintf((FILE*)p, "Doppelganger %ld has unit id of %ld\n", (unsigned long)a[0], (unsigned long)a[1]);
@@ -256,41 +190,18 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 // out of line from ee/EEMap.h (its Rust function headers stay out of it)
 long EEMap::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_mx_load(this, &inFile, inMajorVersion, inMinorVersion); }
 long EEMap::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_mx_save(this, &outFile, inMajorVersion, inMinorVersion); }
-// the game's teardown, then the engine's (rts map.rs: the tile table, the lock)
-EEMap::~EEMap() { ee_gamecpp_map_destroy(this); ee_rts_map_destruct(this); }
-bool EEMap::GetTileLocation(long inX, long inY, GE3DPoint& outLocation) { return ee_gamecpp_map_tile_location(this, inX, inY, reinterpret_cast<EeGe3DPoint*>(&outLocation)); }
-EETile* EEMap::GetTileAt(const GE2DPoint& inPoint, long& outX, long& outY) { return (EETile*)ee_gamecpp_map_tile_at(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint), &outX, &outY); }
-EETile* EEMap::GetLocationAt(const GE2DPoint& inPoint, GE3DPoint& outLocation, bool inHitWaterSurface) { return (EETile*)ee_gamecpp_mx_location_at(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint), reinterpret_cast<EeGe3DPoint*>(&outLocation), inHitWaterSurface); }
-EETile* EEMap::PickScreenTile(const GE2DPoint& inPoint, long& outX, long& outY, bool inHitWaterSurface) { return (EETile*)ee_gamecpp_mx_pick_tile(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint), &outX, &outY, inHitWaterSurface); }
-void EEMap::GetScreenLine(const GE2DPoint& inPoint, GE3DLine& outLine) { ee_gamecpp_map_screen_line(reinterpret_cast<const EeGe2DPoint*>(&inPoint), reinterpret_cast<EeGe3DLine*>(&outLine)); }
-float EEMap::GetTerrainPitch(const GETransformation& inLocation) { return ee_gamecpp_map_terrain_pitch(this, reinterpret_cast<const EeGeTransformation*>(&inLocation)); }
-float EEMap::GetTerrainRoll(const GETransformation& inLocation) { return ee_gamecpp_map_terrain_roll(this, reinterpret_cast<const EeGeTransformation*>(&inLocation)); }
+// the game's teardown, then the engine's (rts map.rs: the tile table, the containers, the lock), then the mesh
+EEMap::~EEMap() { ee_gamecpp_map_destroy(this); ee_rts_map_destruct(this); delete this->mTerrainMesh; }
 
 
-void EEMap::RemoveSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared) { ee_gamecpp_mx_sight(this, inPlayer, inX, inY, inRadius, inShared, false); }
-void EEMap::AddSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared) { ee_gamecpp_mx_sight(this, inPlayer, inX, inY, inRadius, inShared, true); }
-void EEMap::DumpOutOfSynch(FILE* inFile) { ee_gamecpp_map_dump(this, inFile); }
 // ==== EEMiniMap.cpp ===============================================================================================
 // C:\EEX\Empire Earth\Map\EEMiniMap.cpp (file name inferred: no __FILE__, no asserts). The game's mini map (RTTI
 // EEMiniMap > RTSMiniMap, vtable 0x441d44): the class's surfaces, textures, transformations and view trapezoid. The
 // cells (their sight counts, building and unit dots, the unit layer's pixels), the terrain pixels' colours and the
 // redraw's walk are ee_app minimap.rs (RUST_PLAN R6 "app and world"), over the host below.
-#if defined(__clang__)
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-#endif
-
-extern GEViewport gViewport;                // 0x5308f0 (Empire Earth.cpp)
-extern bool& gOrthographicView;              // 0x5308e2 (orthographic camera; EEGraphics)
-
-// the terrain light gMiniMapLight (0x9297d0; EEMiniMap's ctor points it at (0, 1.5, 1), normalized): gamecpp minimap.rs
-
-// SetMap's transformations, Refresh's view trapezoid and ProjectToGround are ee_gfx minimap.rs (RUST_PLAN R4.4; its
-// constants, .rdata 0x441d38..0x441d60, are there); the GE value classes pass as their #[repr(C)] mirrors. The
-// terrain colours' ambient term (gMiniMapAmbient) is ee_app minimap.rs'.
-static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GETransformation) == sizeof(EeGeTransformation) &&
-              sizeof(GEViewport) == sizeof(EeGeViewport), "GE mirrors");
-static_assert(sizeof(EEMiniMapDot) == 2 * sizeof(long) && sizeof(EEMiniMapUnitDot) == 4 * sizeof(long),
-              "the dots' records (ee_app minimap.rs' EeAppMiniMapDot, EeAppMiniMapUnitDot: c_long, LP64 too)");
+// the terrain light gMiniMapLight (0x9297d0; EEMiniMap's ctor points it at (0, 1.5, 1), normalized), SetMap's
+// transformations, Refresh's view trapezoid and the redraws: gamecpp minimap.rs, ee_gfx minimap.rs, ee_app minimap.rs
+static_assert(sizeof(EEMiniMap) == sizeof(EeRtsMiniMapFields), "EEMiniMap is its record (rts minimap.rs)");
 
 // Creates the mini map for a screen and player, attaching the map if one is given
 EEMiniMap::EEMiniMap(GEScreen* inScreen, EEMap* inMap, EEPlayer* inPlayer)
@@ -298,31 +209,7 @@ EEMiniMap::EEMiniMap(GEScreen* inScreen, EEMap* inMap, EEPlayer* inPlayer)
     ee_rts_minimap_construct(this, inPlayer, inScreen);   // (RTSMiniMap's constructor, 0x1240b3)
     ee_gamecpp_minimap_construct(this, inMap);
 }
-
-// ------------------------------------------------------------------------- round 9, lane B: the mini map's bodies' C++ (their
-// cases: EEMap.cpp's EECore9OpB2)
-
-// the Rust's constants and the members it reads in place (gamecpp minimap.rs)
-// (its constants are checked against the headers by gamecpp cpp_consts_tests.rs)
-static_assert(offsetof(EEMiniMap, mL12174) == offsetof(EEMiniMap, mU1216C) + 2 * sizeof(float) &&
-                  offsetof(EEMiniMap, mL12178) == offsetof(EEMiniMap, mL12174) + sizeof(void*) &&
-                  offsetof(EEMiniMap, mL1217C) == offsetof(EEMiniMap, mL12178) + sizeof(long) &&
-                  offsetof(EEMiniMap, mL12180) == offsetof(EEMiniMap, mL1217C) + sizeof(long) &&
-                  offsetof(EEMiniMap, mB12184) == offsetof(EEMiniMap, mL12180) + sizeof(long) &&
-                  offsetof(EEMiniMap, mB12185) == offsetof(EEMiniMap, mB12184) + 1,
-              "gamecpp minimap.rs MiniMapTail");
-static_assert(offsetof(EEMiniMap, mPixelToMap) == offsetof(EEMiniMap, mMapToPixel) + sizeof(GETransformation) &&
-                  offsetof(EEMiniMap, mMapToCell) == offsetof(EEMiniMap, mPixelToMap) + sizeof(GETransformation) &&
-                  offsetof(EEMiniMap, mCellToMap) == offsetof(EEMiniMap, mMapToCell) + sizeof(GETransformation) &&
-                  offsetof(EEMiniMap, mCorner1) == offsetof(EEMiniMap, mCorner0) + sizeof(GE2DPoint) &&
-                  offsetof(EEMiniMap, mCorner2) == offsetof(EEMiniMap, mCorner1) + sizeof(GE2DPoint) &&
-                  offsetof(EEMiniMap, mCorner3) == offsetof(EEMiniMap, mCorner2) + sizeof(GE2DPoint),
-              "gamecpp minimap.rs: the transformations and corners in order");
-
-// out of line from ee/EEMiniMap.h (its Rust function headers stay out of it)
 void EEMiniMap::RefreshView() { if (this->mL12174) ee_gamecpp_minimap_refresh(this); }
-void EEMiniMap::RedrawAll() { ee_gamecpp_minimap_redraw_all(this); }
-void EEMiniMap::RedrawRect(long inLeft, long inRight, long inBottom, long inTop) { ee_gamecpp_minimap_redraw_rect(this, inLeft, inRight, inBottom, inTop); }
 
 
 // ==== EETile.cpp ==================================================================================================
@@ -391,123 +278,15 @@ void EETile::SetUnitListPoolSize(unsigned long inChunkSize, unsigned long inMaxC
 // chain at 0x521cfe (wrapper)
 //   object 0x929818  (guard 0x929838 bit 4)
 
-// The terrain edits (Raise, its spreads and smoothing, the tiles' upkeep, GetNumRaisedCorners, IsTileFlat) are ee_ge
-// map_raise.rs' over the mesh's Rust object; the map's tiles and water are asked here
-namespace {
-struct EEMapRaiseOps {
-    static bool HasTile(void* inMap, unsigned long inX, unsigned long inY)
-    {
-        return static_cast<EEMap*>(inMap)->GetTile(inX, inY) != NULL;
-    }
-    // the tile's height, then each of its units back on the ground (UpdateTiles 0x1225fa)
-    static void SettleTile(void* inMap, unsigned long inX, unsigned long inY, float inHeight)
-    {
-        EEMap* theMap = static_cast<EEMap*>(inMap);
-        EEMapTile* theTile = theMap->GetTile(inX, inY);
-        theTile->mHeight = inHeight;
-        for (RTSTileUnitNode* theNode = theTile->mUnits; theNode != NULL; theNode = theNode->mNext)
-            theMap->PlaceUnitOnGround(theNode->mUnit);
-    }
-    // RTSMap's pure slot +0x14 (a vertex height changed: 0x122761, 0x123389): gamecpp map_more.rs
-    static void UpdateWater(void* inMap, long inX, long inY) { ee_gamecpp_mx_update_water(inMap, inX, inY); }
-    static void* Tile(void* inMap, unsigned long inX, unsigned long inY) { return static_cast<EEMap*>(inMap)->GetTile(inX, inY); }
-    static EeGeMapHost Of(EEMap* inMap) { return {inMap, inMap->mTerrainMesh.GetRust(), HasTile, SettleTile, UpdateWater, Tile}; }
-    // the host of a call's arguments (the temporary lives to the end of the call)
-    static const EeGeMapHost* Ptr(const EeGeMapHost& inHost) { return &inHost; }
-};
-}
-
-// Counts the tile's corners at least 0.4 above its lowest corner (0 off the map)
-long EEMap::GetNumRaisedCorners(unsigned long inX, unsigned long inY)
-{
-    return ee_ge_map_raised_corners(EEMapRaiseOps::Ptr(EEMapRaiseOps::Of(this)), inX, inY);
-}
-
-// Turns every explored but unseen tile back to unexplored for each player but player 0, then unregisters
-// those players from the doppelganger manager (done before a scenario is saved)
-void EEMap::PrepareSave()
-{
-    EESightScope theCapture(kSightPrepareSave, NULL);   // TSGT (TEST ONLY)
-    ee_units_tile_sight_map((uint64_t)(uintptr_t)&::gWorld, (uint64_t)(uintptr_t)this, 2, 0);   // ee_units tile_sight.rs
-    for (unsigned long i = 1; i < this->mU19561C; i++)
-        ee_units_dm_body(EE_UNITS_DM_DO_UNREGISTER_PLAYER, ::gWorld.mPlayers[i], 0, 0, 0);
-}
+// The terrain edits (Raise, its spreads and smoothing, the tiles' upkeep, GetNumRaisedCorners, IsTileFlat,
+// IsAreaOnMap, GetTileOnLine, GetLocationOnLine) are ee_ge map_raise.rs' over the mesh's Rust object, with the map's
+// tiles and water as gamecpp map_more.rs' host (ee_gamecpp_map_raise, _raised_corners, ...)
 
 // Returns the tile closest to a point and stores its coordinates
 EEMapTile* EEMap::GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY)
 {
-    this->mTerrainMesh.GetClosestTile(*inPoint, *ioX, *ioY);
+    this->mTerrainMesh->GetClosestTile(*inPoint, *ioX, *ioY);
     return this->GetTile(*ioX, *ioY);
-}
-
-// Returns whether a tile's corner heights differ by at most 0.7 times the map's scale value (false off the map)
-bool EEMap::IsTileFlat(unsigned long inX, unsigned long inY)
-{
-    return ee_ge_map_tile_flat(EEMapRaiseOps::Ptr(EEMapRaiseOps::Of(this)), this->mF1955F4, inX, inY);
-}
-
-// Returns the tile where a line meets the terrain, or the water surface if asked and it comes first, and stores its
-// coordinates; NULL if nothing is hit (ee_ge map_raise.rs)
-EEMapTile* EEMap::GetTileOnLine(const GE3DLine& inLine, long& outX, long& outY, bool inHitWaterSurface)
-{
-    return static_cast<EEMapTile*>(ee_ge_map_tile_on_line(EEMapRaiseOps::Ptr(EEMapRaiseOps::Of(this)), reinterpret_cast<const EeGe3DLine*>(&inLine), &outX,
-                                                          &outY, inHitWaterSurface));
-}
-
-// Returns the tile where a line meets the terrain, or the water surface if asked and it comes first, and stores the
-// hit point; NULL if nothing is hit (ee_ge map_raise.rs)
-EEMapTile* EEMap::GetLocationOnLine(const GE3DLine& inLine, GE3DPoint& outLocation, bool inHitWaterSurface)
-{
-    return static_cast<EEMapTile*>(ee_ge_map_location_on_line(EEMapRaiseOps::Ptr(EEMapRaiseOps::Of(this)), reinterpret_cast<const EeGe3DLine*>(&inLine),
-                                                              reinterpret_cast<EeGe3DPoint*>(&outLocation),
-                                                              inHitWaterSurface));
-}
-
-// Raises or smooths the terrain of a rectangle, spreads its edges, recomputes normals and shorelines and
-// returns the changed rectangle through the in/out bounds
-void EEMap::Raise(long* ioLeft, long* ioRight, long* ioTop, long* ioBottom, float inHeight, float inSlope,
-                  float inEdgeHeight, float inEdgeSlope, bool inRaise)
-{
-    ee_ge_map_raise_bounds(EEMapRaiseOps::Ptr(EEMapRaiseOps::Of(this)), this, ioLeft, ioRight, ioTop, ioBottom, inHeight,
-                           inSlope, inEdgeHeight, inEdgeSlope, inRaise);
-}
-
-// Fogs every tile the player has seen or explored: it becomes explored but not in sight
-void EEMap::FogSeen(EEPlayer* inPlayer)
-{
-    EESightScope theCapture(kSightFogSeen, inPlayer);   // TSGT (TEST ONLY)
-    ee_units_tile_sight_map((uint64_t)(uintptr_t)&::gWorld, (uint64_t)(uintptr_t)this, 0, (uint64_t)(uintptr_t)inPlayer);
-}
-
-// Marks every unexplored tile as explored for the player (reveals the map)
-void EEMap::ExploreUnseen(EEPlayer* inPlayer)
-{
-    EESightScope theCapture(kSightExploreUnseen, inPlayer);   // TSGT (TEST ONLY)
-    ee_units_tile_sight_map((uint64_t)(uintptr_t)&::gWorld, (uint64_t)(uintptr_t)this, 1, (uint64_t)(uintptr_t)inPlayer);
-}
-
-// Rebuilds the outline runs of continent areas: every rectangle edge not covered by another area of the same
-// continent, split on space maps into the runs on the continent (ee_ge map_raise.rs area_outlines)
-void EEMap::BuildAreaOutlines(std::vector<U2DRectangle<long> >& inAreas, std::vector<unsigned short>& inContinents)
-{
-    struct Ops {
-        static unsigned short Continent(void*, long inX, long inY)
-        {
-            EETileCoordinate theTile;
-            theTile.mX = inX;
-            theTile.mY = inY;
-            return gContinentManager.GetContinent(theTile, kAIPathNonSpace);
-        }
-        static void Run(void* inMap, const long* inRun)
-        {
-            static_cast<EEMap*>(inMap)->mU1955DC.push_back(
-                RTSMapTileRun(U2DPoint<long>(inRun[0], inRun[1]), U2DPoint<long>(inRun[2], inRun[3])));
-        }
-    };
-    static_assert(sizeof(U2DRectangle<long>) == sizeof(EeGeAreaRect), "an area is its four longs");
-    this->ClearU1955DC();
-    ee_ge_map_area_outlines(this, reinterpret_cast<const EeGeAreaRect*>(inAreas.data()), inContinents.data(),
-                            inAreas.size(), this->mTerrainMesh.GetIsSpaceMap(), Ops::Continent, Ops::Run);
 }
 
 // RTSTile.cpp's (0x1245bb..0x1248f6, after RTSMiniMap.cpp; its bodies are ee_game rts tile.rs'): the unit list's
@@ -520,5 +299,5 @@ bool EETile::HasUnit(EEUnit* inUnit) { return ee_rts_tile_has_unit(this, inUnit)
 // mesh (gamecpp map.rs); not inline: other units call it
 void EEMap::GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint)
 {
-    ee_gamecpp_map_ground_point(this->mTerrainMesh.GetRust(), reinterpret_cast<const EeGe3DPoint*>(&inPoint), reinterpret_cast<EeGe3DPoint*>(&outPoint));
+    ee_gamecpp_map_ground_point(this->mTerrainMesh->GetRust(), reinterpret_cast<const EeGe3DPoint*>(&inPoint), reinterpret_cast<EeGe3DPoint*>(&outPoint));
 }

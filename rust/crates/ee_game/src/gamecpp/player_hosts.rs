@@ -48,8 +48,9 @@ mod game {
     }
 
     /// `gMiniMap`'s ping point (`mU1216C`) and its flag (`mB12185`).
-    fn ping<'a>() -> &'a mut crate::gamecpp::minimap::MiniMapTail {
-        crate::gamecpp::minimap::tail(crate::gamecpp::globals::get!(gMiniMap) as P)
+    fn ping<'a>() -> &'a mut crate::rts::minimap::EeRtsMiniMapFields {
+        // SAFETY: the live mini map (the events run in a game, which has one)
+        unsafe { &mut *(crate::gamecpp::globals::get!(gMiniMap) as *mut crate::rts::minimap::EeRtsMiniMapFields) }
     }
 
     /// The event list's world, one statement an operation (were EEPlayer.cpp's; the compound ones are
@@ -81,7 +82,7 @@ mod game {
                         crate::gamecpp::wstr::add_chat_text(text);
                     }
                 }
-                EE_UNITS_EVENTS_STOP_PING => ping().b12185 = false,
+                EE_UNITS_EVENTS_STOP_PING => ping().mB12185 = false,
                 EE_UNITS_EVENTS_X_CELL_ON => crate::gamecpp::minimap::count_cell(e().x, e().y, true),
                 EE_UNITS_EVENTS_X_CELL_OFF => crate::gamecpp::minimap::count_cell(e().x, e().y, false),
                 EE_UNITS_EVENTS_X_TILE_ON | EE_UNITS_EVENTS_X_TILE_OFF => ee_render::ge::tmobj::ee_ge_tm_tile_edit(
@@ -97,9 +98,9 @@ mod game {
                 }
                 EE_UNITS_EVENTS_X_CURRENT_RELEASE => ee_sound_node_dereference(l.mSound.cast()),
                 EE_UNITS_EVENTS_X_PLAYED_REFERENCE => ee_sound_node_reference(l.mPlayed.cast()),
-                EE_UNITS_EVENTS_X_PING_X => ping().ping[0] = e().source_x as f32,
-                EE_UNITS_EVENTS_X_PING_Y => ping().ping[1] = e().source_y as f32,
-                EE_UNITS_EVENTS_X_PING_ON => ping().b12185 = true,
+                EE_UNITS_EVENTS_X_PING_X => ping().mU1216C.x = e().source_x as f32,
+                EE_UNITS_EVENTS_X_PING_Y => ping().mU1216C.y = e().source_y as f32,
+                EE_UNITS_EVENTS_X_PING_ON => ping().mB12185 = true,
                 EE_UNITS_EVENTS_X_SOUND_GET => {
                     l.mSounds[(e().kind - 1) as usize] =
                         crate::preload_media::sound_get(EVENT_SOUNDS[(e().kind - 1) as usize]) as *mut _
