@@ -277,7 +277,9 @@ pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
 /// `player->GetUpgrade(unit_type)` (`mUnitClassUpgrades[unit_type]`).
 pub fn player_upgrade(player: P, unit_type: std::ffi::c_ulong) -> P {
     // SAFETY: a live player's upgrade array (one entry a unit class)
-    unsafe { *(*ee_sim::units::player_objects::objects_of(player as u64)).mUnitClassUpgrades.add(unit_type as usize) as P }
+    unsafe {
+        *(*ee_sim::units::player_objects::objects_of(player as u64)).mUnitClassUpgrades.add(unit_type as usize) as P
+    }
 }
 
 /// An `EEUnitClassUpgrade`'s pointer members.

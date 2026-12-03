@@ -120,7 +120,13 @@ pub struct EeGfxListGhost {
 
 impl Default for EeGfxListGhost {
     fn default() -> Self {
-        EeGfxListGhost { unit: EeGfxListUnit::default(), heights: [[0.0; 12]; 12], cells: [[0; 12]; 12], tile_x: 0, tile_y: 0 }
+        EeGfxListGhost {
+            unit: EeGfxListUnit::default(),
+            heights: [[0.0; 12]; 12],
+            cells: [[0; 12]; 12],
+            tile_x: 0,
+            tile_y: 0,
+        }
     }
 }
 

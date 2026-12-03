@@ -214,7 +214,8 @@ pub unsafe fn draw_lists(raster: *const EeGfxRaster, f: &EeGfxRfilFrame, mut s: 
     let (units_pool, unit_stride) = (f.units as usize, std::mem::size_of::<EeGfxListUnit>());
     let (shadows_pool, shadow_stride) = (f.shadows as usize, std::mem::size_of::<EeGfxFillObject>());
     // SAFETY: the caller's contract
-    let units: Vec<EeGfxRenderUnit> = unsafe { slice(f.units, f.units_used) }.iter().map(|u| unit_record(&t, u)).collect();
+    let units: Vec<EeGfxRenderUnit> =
+        unsafe { slice(f.units, f.units_used) }.iter().map(|u| unit_record(&t, u)).collect();
     let objects: Vec<EeGfxRenderObject> =
         (0..f.shadows_used).map(|i| object_record(&rd::<EeGfxFillObject>(shadows_pool, i * shadow_stride))).collect();
     let lists = [

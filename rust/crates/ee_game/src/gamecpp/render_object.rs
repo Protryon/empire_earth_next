@@ -17,15 +17,15 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::gfx::capture;
+use ee_render::gfx::effect_reads::{orbital_at, Gobj};
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::{
     fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillMorale, EeGfxFillObject, EeGfxFillPoint,
     EeGfxFillUnit, FillHost,
 };
-use ee_render::gfx::effect_reads::{orbital_at, Gobj};
-use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit};
 use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
 use ee_render::gfx::raster::EeGfxTextureLoad;
+use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::EeGfxDrawnHost;
 use ee_sim::world::{UnitView, WorldRead};
@@ -36,14 +36,27 @@ use ee_render::geval::viewport_ffi::{
     ee_ge_viewport_set_camera, ee_ge_viewport_set_depth_range, ee_ge_viewport_set_rear,
 };
 
+use super::music_io::EeGamecppMusicMembers;
 use super::rast::{
     frame_viewport, game_viewport, mesh_cliff_textures, mesh_visible_row, mesh_visible_rows, rast, rear_clipping,
     tex_mip_bias, tex_reference, tex_stage, view_rectangle, world_mesh, TexStage,
 };
-use super::music_io::EeGamecppMusicMembers;
 use super::records::dop;
 use super::ro_lists::{object_at, pools, unit_at};
 use super::{cptr, h, hd, hf, hp, pa, ptr, set_position, O, P};
+
+/// `gMouse->mPosition`.
+#[cfg(not(test))]
+fn pointer_position() -> Ge2DPoint {
+    let mut at = Ge2DPoint::default();
+    crate::rts::ge_direct::mouse_position(super::globals::get!(gMouse) as usize, &mut at);
+    at
+}
+
+#[cfg(test)]
+fn pointer_position() -> Ge2DPoint {
+    unreachable!("no mouse in the tests")
+}
 
 /// A player's colour (`mColor`).
 fn player_color(player: P) -> [f32; 3] {
@@ -59,7 +72,8 @@ fn scaffolding_model(class: P, player: usize) -> P {
     if scaffolding == 0 {
         return 0;
     }
-    let upgrade = super::records::player_upgrade(super::records::g_player(player), super::records::uc(scaffolding).mUnitType);
+    let upgrade =
+        super::records::player_upgrade(super::records::g_player(player), super::records::uc(scaffolding).mUnitType);
     super::records::stats_links(upgrade).mModel as P
 }
 
@@ -1097,8 +1111,7 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_l
     let place = capture::object_place(id, size, x as i32, y as i32);
     let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[place.0, place.1]) as f32;
     let t = placed(info.yaw, place.0, place.1, z);
-    let model =
-        hp(O::RoGobjModel, dop::model(d), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
+    let model = hp(O::RoGobjModel, dop::model(d), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
     // SAFETY: the pool's count
     if unsafe { *count } >= RO_OBJECT_POOL || !model_in_view(model, &t, scale) {
         return;
@@ -1178,8 +1191,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
     if (crate::gamecpp::records::uc(class).mFacesCamera as i64) != 0 {
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
-    let model =
-        hp(O::RoGobjModel, dop::model(d), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
+    let model = hp(O::RoGobjModel, dop::model(d), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
     // SAFETY: the pool's count
     if unsafe { *count } >= RO_UNIT_POOL || !model_in_view(model, &t, scale) {
         return;
@@ -1259,7 +1271,10 @@ fn fill_ghost_records() {
         for i in 0..ee_sim::app::ghosts::count() {
             let ghost = ee_sim::app::ghosts::at(i);
             let g = crate::gamecpp::records::ghost(ghost);
-            let upgrade = super::records::player_upgrade(g.mPlayer as P, crate::gamecpp::records::uc(g.mUnitClass as P).mUnitType);
+            let upgrade = super::records::player_upgrade(
+                g.mPlayer as P,
+                crate::gamecpp::records::uc(g.mUnitClass as P).mUnitType,
+            );
             let source = super::records::stats_links(upgrade).mModel as P;
             // SAFETY: the record's unit head
             unsafe { (*head).source = source as u64 };
@@ -1436,8 +1451,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     }
     // port (R5a.3): no reference: the unit is only compared and read while the world's lock is held
     info.picked_unit = if !free_camera {
-        let mut at = Ge2DPoint::default();
-        crate::rts::ge_direct::mouse_position(super::globals::get!(gMouse) as usize, &mut at);
+        let at = pointer_position();
         // SAFETY: the game's picker, the pointer's position
         unsafe { super::picker::ee_gamecpp_picker_pick(picker(), &at.x, 1, false) as P }
     } else {

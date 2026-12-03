@@ -223,9 +223,10 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "no C++")]
-    fn the_lists_view_asks_the_cpp() {
-        // (the extern "C" entries abort on a panic: the view is tested through its plain caller)
-        lists_view();
+    fn the_lists_view_reads_the_rust_pools() {
+        // the pools are Rust's (ro_lists.rs): an unfilled frame has none used, the pools in place
+        let f = lists_view();
+        assert_eq!((f.units_used, f.shadows_used, f.ghosts.count, f.lines.count, f.picked_ids.count), (0, 0, 0, 0, 0));
+        assert!(!f.units.is_null() && !f.shadows.is_null());
     }
 }

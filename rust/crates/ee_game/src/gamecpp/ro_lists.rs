@@ -11,7 +11,6 @@ use std::cell::UnsafeCell;
 use std::ffi::{c_char, c_ulong, c_void};
 use std::sync::Mutex;
 
-use ee_render::dx7::draw_ffi::ee_dx7r_draw_3d_line;
 use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::rfil::{
     EeGfxListGhost, EeGfxListLine, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs, EeGfxRfilSpan,
@@ -172,7 +171,15 @@ pub fn set_label(unit: usize, name: &[u8]) {
 }
 
 /// EEROTerrain::RenderScene's lines: each as a textured polyline (`GERasterizer::Draw3DLine`, perspective).
+#[cfg(test)]
 pub fn draw_lines() {
+    unreachable!("no rasterizer in the tests")
+}
+
+/// EEROTerrain::RenderScene's lines: each as a textured polyline (`GERasterizer::Draw3DLine`, perspective).
+#[cfg(not(test))]
+pub fn draw_lines() {
+    use ee_render::dx7::draw_ffi::ee_dx7r_draw_3d_line;
     let rasterizer = super::globals::get!(gRasterizer) as usize;
     // SAFETY: gScreenIndex's constant address in the live preferences
     let screen = unsafe { *(super::global_objects::gScreenIndex.0 as *const c_ulong) };
