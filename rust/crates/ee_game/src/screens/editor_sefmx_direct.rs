@@ -10,6 +10,7 @@ use std::sync::Mutex;
 
 use ee_base::math::types::GeTransformation;
 use ee_base::time::EeTimePoll;
+use ee_base::ustring::EeUWideStringObj;
 
 use ee_ui::buttonobj::EeUiButtonCall as B;
 use ee_ui::controlobj::EeUiControlCall;
@@ -476,6 +477,13 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             };
         }
         EE_SCREENS_SEFMX_MUSIC_PAUSE => Ffi.music_pause(),
+        // ---- the text (`gSefxText`)
+        EE_SCREENS_SEFMX_STRING => get_string(i[0] as i64, &SEFX_TEXT),
+        EE_SCREENS_SEFMX_BUTTON_TEXT => button_text(p[0], &text_of(&SEFX_TEXT), get!(gU531930) as usize),
+        EE_SCREENS_SEFMX_MUSIC_TEXT => {
+            let t = text_of(&SEFX_TEXT);
+            direct::form_call(p[1] as Cpp, EeUiFormCall::SetMusicFileName, t.as_ptr() as isize, 0);
+        }
         // ---- the controls and hot keys
         EE_SCREENS_SEFMX_DELETE_CONTROL => Ffi.control_delete(p[0]),
         EE_SCREENS_SEFMX_HOT_KEY_KEY => {
@@ -1000,6 +1008,26 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             use crate::screens::shells_paint::EE_SCREENS_SKOP_PAINT_SET_CENTERED;
             shell_op(p[1], EE_SCREENS_SKOP_PAINT_SET_CENTERED, (i[0] != 0) as i64);
         }
+        // ---- the text (`sSetnxText`) and the radios made with it
+        EE_SCREENS_SETNX_STRING => get_string(i[0] as i64, &SETNX_TEXT),
+        EE_SCREENS_SETNX_TEXT => {
+            // the text's bytes (NUL-terminated; they live until the next string)
+            slot(SETNX_TEXT.lock().unwrap_or_else(|e| e.into_inner()).as_ptr() as usize)
+        }
+        EE_SCREENS_SETNX_RADIO_ON_HEIGHT => {
+            use crate::screens::editor_shells::{bitmap_size, manager_bitmap};
+            f[0] = bitmap_size(manager_bitmap(p[1], RADIO_ON)).1;
+        }
+        EE_SCREENS_SETNX_NEW_RADIO => {
+            // the paint type's and the brush group's: i kind, id, index, checked; the kind's arguments at p2
+            // SAFETY: p2 the kind's arguments (`EESEArgs`: their count, then each)
+            let a = unsafe {
+                let n = *(p[2] as *const i64) as usize;
+                core::slice::from_raw_parts((p[2] as *const i64).add(1), n).to_vec()
+            };
+            let ints = [i[1], i[2], i[3]];
+            slot(shell_radio(i[0] as u32, &a, ints, p[1], *f, &text_of(&SETNX_TEXT)));
+        }
         // ---- the terrain types and terrains (ee_data's tables)
         EE_SCREENS_SETN_OP_TYPE_TABLE | EE_SCREENS_SETNX_TT_GET => slot(terrain_type(i[0]) as usize),
         EE_SCREENS_SETNX_TT_COUNT => {
@@ -1044,7 +1072,7 @@ fn terrain_type(index: i32) -> *const ee_data::tables::EeDataTerrainTypeFields {
 
 /// The map tab's statements answered in Rust (were `ee_screenscpp_sempx` cases: p0 the control, p1 the form; a made
 /// or found object's handle into i0 and i1); None for the C++ host's.
-pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
+pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_tabsx::{
         EE_SCREENS_SEMPX_FILE_COMBO_HELP, EE_SCREENS_SEMPX_FONT_HEIGHT, EE_SCREENS_SEMPX_RADIO_LABEL,
     };
@@ -1058,7 +1086,7 @@ pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
             fields(p[0] as Cpp, |r| r.mStringTableID = id);
             Some(0)
         }
-        _ => sempx_objects(op, p, i),
+        _ => sempx_objects(op, p, i).or_else(|| sempx_texts(op, p, i, f)),
     }
 }
 
@@ -1239,12 +1267,117 @@ pub(crate) fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 drop(unsafe { Box::from_raw(layout()) });
             }
         }
+        // `new UITextLabel(text, gFontTahoma12, i0, rect, form, 0, i1, 0)`: the name and row labels (empty, at
+        // GERectangle(GE2DPoint(f0, f1), f2, f3)), the armour label (gSefxText, at (156, 634, 240, 650))
+        EE_SCREENS_SEUPX_NEW_NAME_LABEL | EE_SCREENS_SEUPX_NEW_ROW_LABEL | EE_SCREENS_SEUPX_NEW_ARMOR_LABEL => {
+            use crate::screens::editor_shells::{args, sized, toolkit};
+            let (r, text) = if op == EE_SCREENS_SEUPX_NEW_ARMOR_LABEL {
+                ([156.0, 634.0, 240.0, 650.0], text_of(&SEFX_TEXT))
+            } else {
+                (sized(f[0], f[1], f[2], f[3]), Vec::new())
+            };
+            let mut m = args(i[0] as u32, p[1], i[1] as u32, 0, r);
+            m.font = get!(gFontTahoma12) as isize;
+            let t = &text[..text.len().saturating_sub(1)];
+            return Some(out(i, toolkit(ee_ui::tableobj::EeUiTableKind::TextLabel, &m, Some(t))));
+        }
         EE_SCREENS_SEUPX_PORTRAIT_RIGHT => f[0] = rect(p[0]).right,
         EE_SCREENS_SEUPX_PORTRAIT_TOP => f[0] = rect(p[0]).top,
         EE_SCREENS_SEUPX_DELETE_PORTRAIT
         | EE_SCREENS_SEUPX_DELETE_LABEL
         | EE_SCREENS_SEUPX_DELETE_BAR
         | EE_SCREENS_SEUPX_DELETE_ATTRIBUTE => Ffi.control_delete(p[0]),
+        _ => return None,
+    }
+    Some(0)
+}
+
+// ---- the editor statement hosts' texts (once `gSefxText`, the form's and its tabs', and the terrain tab's
+// `sSetnxText`): NUL-terminated
+
+/// `gSefxText`.
+static SEFX_TEXT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+/// `sSetnxText`.
+static SETNX_TEXT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+/// The manager's radio-on bitmap (`GetRadioOn()`, `EeUiManagerCall::Bitmap` 19).
+const RADIO_ON: isize = 19;
+
+/// The text, NUL-terminated (an empty one before its first string).
+fn text_of(text: &Mutex<Vec<u8>>) -> Vec<u8> {
+    let t = text.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if t.is_empty() {
+        vec![0]
+    } else {
+        t
+    }
+}
+
+/// `gResource->GetString(id, text)`: the language string (at most 4,499 bytes); a missing one leaves the text and
+/// records the native error, as `UResourceFile::GetString`.
+fn get_string(id: i64, text: &Mutex<Vec<u8>>) {
+    match ee_base::util::strings::resource_string_for_get(id as u16) {
+        Some(t) => *text.lock().unwrap_or_else(|e| e.into_inner()) = t,
+        None => {
+            ee_base::error::ee_error_record_native(1814);
+        }
+    }
+}
+
+/// The button's `SetText(text, font)` (`text` NUL-terminated).
+fn button_text(button: usize, text: &[u8], font: usize) {
+    let mut s = EeUWideStringObj::from_bytes(&text[..text.len().saturating_sub(1)]);
+    let t = &s as *const EeUWideStringObj as isize;
+    direct::button_call(button as Cpp, ee_ui::buttonobj::EeUiButtonCall::SetText, t, font as isize);
+    // SAFETY: the temporary, freed once (the button copied it)
+    unsafe { s.free() };
+}
+
+/// `new EEUIShellRadio(kind, a, id, text, gSeplScreenFont, GERectangle(r), form, index, 0, false, checked, false)`
+/// (`ints`: id, index, checked; `text` NUL-terminated).
+fn shell_radio(kind: u32, a: &[i64], ints: [i32; 3], form: usize, r: [f32; 4], text: &[u8]) -> usize {
+    use crate::screens::editor_shells::{args, shell, RADIO};
+    let mut m = args(ints[0] as u32, form, ints[1] as u32, 0, r);
+    m.font = get!(gSeplScreenFont) as isize;
+    (m.flag_a, m.flag_b, m.flag_c) = (false, ints[2] != 0, false);
+    shell(RADIO, kind, a, &m, &text[..text.len().saturating_sub(1)], &[])
+}
+
+/// `gSefxText`'s bytes (NUL-terminated; they live until its next string): the editor's exit question
+/// (`EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT`, the C++'s).
+#[no_mangle]
+pub extern "C" fn ee_screens_sefx_text() -> *const c_char {
+    let mut t = SEFX_TEXT.lock().unwrap_or_else(|e| e.into_inner());
+    if t.is_empty() {
+        t.push(0);
+    }
+    t.as_ptr() as *const c_char
+}
+
+/// The map tab's statements on the text (`gSefxText`): the map sizes' names (the rules'), the pending lines, the
+/// kind radio, the button's text, the radio-on bitmap's height; None for the C++ host's.
+fn sempx_texts(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
+    use crate::screens::editor_tabsx::*;
+    // SAFETY: the game's rules (EEGetRules()'s), loaded
+    let sizes = || unsafe { &(*ee_data::ffi::ee_data_rules_game()).rules().game_options.map_sizes };
+    match op {
+        EE_SCREENS_SEMPX_MAP_SIZES => return Some(sizes().len() as i32),
+        EE_SCREENS_SEMPX_MAP_SIZE_NAME => get_string(sizes()[i[0] as usize].name_id as i64, &SEFX_TEXT),
+        EE_SCREENS_SEMPX_PUSH_TEXT => {
+            let t = text_of(&SEFX_TEXT);
+            // SAFETY: a NUL-terminated text
+            unsafe { crate::screens::editor_shells::ee_screens_sepl_line_push(t.as_ptr() as *const c_char) };
+        }
+        EE_SCREENS_SEMPX_NEW_RADIO => {
+            // 100 x f2 (whole) at (f0, f1)
+            let r = crate::screens::editor_shells::sized(f[0], f[1], 100.0, f[2] as c_ulong as f32);
+            let kind = crate::screens::shells_editor::EE_SCREENS_SK_MAP_RADIO;
+            return Some(out(i, shell_radio(kind, &[], [i[0], i[2], i[3]], p[1], r, &text_of(&SEFX_TEXT))));
+        }
+        EE_SCREENS_SEMPX_BUTTON_TEXT => button_text(p[0], &text_of(&SEFX_TEXT), get!(gSeplScreenFont) as usize),
+        EE_SCREENS_SEMPX_RADIO_HEIGHT => {
+            use crate::screens::editor_shells::{bitmap_size, manager_bitmap};
+            return Some(bitmap_size(manager_bitmap(p[1], RADIO_ON)).1 as c_ulong as i32);
+        }
         _ => return None,
     }
     Some(0)
