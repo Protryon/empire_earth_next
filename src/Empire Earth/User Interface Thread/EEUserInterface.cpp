@@ -1334,7 +1334,7 @@ extern "C" void ee_screenscpp_mm_action_point(uintptr_t inMap, float inX, float 
 { static_cast<EEAMiniMap*>(MM(inMap)->mAction)->mPoint = GE2DPoint(inX, inY); }
 extern "C" void ee_screenscpp_mm_post_action(uintptr_t inMap) { gUserInterface->PostAction(static_cast<EEAMiniMap*>(MM(inMap)->mAction)); }
 extern "C" bool ee_screenscpp_mm_tile_exists(int64_t inX, int64_t inY)
-{ return ::gWorld.mMap->GetTileAtLocation(U2DPoint<long>((long)inX, (long)inY)) != NULL; }
+{ return ::gWorld.mMap->GetTile((unsigned long)(long)inX, (unsigned long)(long)inY) != NULL; }
 extern "C" void ee_screenscpp_mm_send_flare(int64_t inX, int64_t inY)
 { gCommunications->ProcessLocalUserInput(EENewMRecord(kMessageSendFlare, {(long)inX, (long)inY}), kSlotNone); }
 extern "C" void ee_screenscpp_mm_form_ui_state_clear(uintptr_t inMap)
