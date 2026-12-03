@@ -1120,11 +1120,15 @@ fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
 pub extern "C" fn ee_gamecpp_ps_load_persistent(name: *const c_void, tag: c_long, out: *mut *mut c_void) -> c_long {
     let header = super::persist_parts::Header::new();
     let memory = super::persistent::MemFile::new(1000, 1);
-    let mut found: P = 0;
     // `gDataPath->FindFile(*name, found)` (`name` a UString)
     // SAFETY: the caller's live UString
     let text = unsafe { ee_base::ustring::ee_ustring_text((*(name as *const ee_base::ustring::EeUStringObj)).rec) };
-    let mut r = h(O::DataPathFindFile, 0, &[text as i64, &mut found as *mut P as usize as i64]);
+    // (not the gamecpp op O::DataPathFindFile: its name is a UWideString, and this one is a C string)
+    let path = crate::gamecpp::globals::get!(gDataPath) as *mut c_void;
+    let mut spec: *mut c_void = std::ptr::null_mut();
+    // SAFETY: the live data path; `text` the name's C string
+    let mut r = unsafe { ee_base::fs::path_obj::path_find_file_status(path, text, &mut spec) } as i64;
+    let found = spec as P;
     if r == PF_OK {
         r = Pf(found).open(PS_READ);
         if r == PF_OK {
