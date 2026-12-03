@@ -45495,6 +45495,16 @@ Each fork ran its own builds, rust gate, won_host_coverage, the wontest programs
   other digest were identical. Keep the compare when a guarded float setter becomes a record write
   (SetHeight, SetProjectileStart, SetOpenFraction, SetColor, Set2DPosition). Found by bisecting merges with a
   one-seed capture (`--seeds 3`; compare that seed's lines by hand: `check` matches records by position).
+- **A merge can bring back the catch-all arm**: game core 26's new sweep host (sweep_game.rs) matched on
+  `EE_UNITS_SWEEP_OP_FORMATION_CREATE`, a constant this round had deleted; the merge compiled, the arm bound every op
+  after it, and only the build's `unreachable_patterns` warnings showed it. After a merge, read the Rust warnings, not
+  only the link line.
+- **Two lanes porting the same members merge by deletions' union**: game core 26 and player/tech 12 moved the calamity
+  members this round had also moved. Most conflicts were one side deleting a case the other had edited: take the
+  editing side minus every line the deleting side removed, and drop an edited line whose case the other side answered
+  in Rust (then check that no Rust caller still names a gamecpp op with no C++ case).
+- **A test of a process-global counter needs a lock**: patrol_group's save test read `NEXT_ID` while another test's
+  `new_group` drew from it in parallel (a rust gate failure once in many runs).
 
 ## Player/tech round 12: a class with default member initializers as a zeroed Rust allocation
 

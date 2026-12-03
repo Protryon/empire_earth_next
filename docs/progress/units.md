@@ -910,7 +910,8 @@ Gates on 2ed924f8d (origin/rust 445548351 merged): both builds (`--sim`, the tes
 The brief: the host cases that only call a Rust body, EEQueryContext/EECombatGoals gone, EEUnitAI.cpp under 500,
 EEComplexUnit.cpp under 900 (the cases whose callee is Rust now), SetLocation/SetTransformation, the dead constants.
 Scored by C++ lines. Nine forks in three waves of three (one per file), run in parallel; the lead merged origin/rust
-four times (74b4a2766, 172fac7e2, 6a66dee9b, 635038f3b) and 57c1cc8c0 (WON 52, main) before the report.
+four times (74b4a2766, 172fac7e2, 6a66dee9b, 635038f3b), then 57c1cc8c0 (WON 52, main), 191a299a7 (determinism 1,
+LLE/UI 11), 55a126e15 (network plumbing 1), 435034e70 (game core 26) and 2f4838e3d (player/tech 12) before the report.
 
 | Merge | What |
 |---|---|
@@ -926,16 +927,20 @@ four times (74b4a2766, 172fac7e2, 6a66dee9b, 635038f3b) and 57c1cc8c0 (WON 52, m
 | 374f4ca73, a9c96e572 | EEGetAttackFrameSet deleted; 114 Rust-only op constants with no user left deleted (include/rust shrinks with them) |
 | f0a6e8df1 | the height and projectile-start record writes compare first, as the C++ setters did: a -0.0 kept a 0.0's bits (fork D's cases; the transport capture's PMST, seed 3, found by bisecting the merges) |
 | 5eaa509fc, 547fa9a01, 4a7c4fd0e | merge of game core 25 (calamities and herds Rust-made): the herd's acts through its Rust record, the duplicate `kl_rec` dropped for `records::kl_fields` |
+| 428fb9251 | merge of LLE/UI 11: the screens' formation shims (both sides had deleted a different half) |
+| 57d3db6b9 | patrol_group's id-counter tests take a lock (a parallel `new_group` moved the saved counter: a rust gate flake) |
+| 7ff0d66fd | merge of game core 26 (17 conflicts: both lanes had moved the calamity members; EEContagionManager.cpp and EEPhysicsSweep.cpp deleted there, the sweep host now sweep_game.rs, whose formation arms went with this round's constants) |
+| 6b7dc4412 | merge of player/tech 12 (9 conflicts: the calamity chunk's cases Rust there; the class index and target read in Rust here) |
 
-Measures (port_metrics) against origin/rust 57c1cc8c0 (merged last; 635038f3b gives the same): **cpp_lines
--1,576** (48,498 -> 46,922), compiled files 36 -> 36, code -1,143, shim -970, logic -173, classes -3, extern_c +6,
-rust_hdrs 0, unsafe +185, layout -1, Rust lines +4,349 (against 6a66dee9b before game core 25 took some of the same
-calamity members: -1,644). Per file: EEComplexUnit.cpp 1,138 -> 791, EEUnitAI.cpp 800 -> 466, EEUnitClass.cpp 1,142 -> 756,
+Measures (port_metrics) against origin/rust 2f4838e3d (merged last): **cpp_lines -1,544** (44,424 -> 42,880),
+compiled files 32 -> 32, code -1,118, shim -951, logic -167, classes -3, extern_c +6, rust_hdrs 0, unsafe +182,
+layout -1, Rust lines +4,332 (against 6a66dee9b, before game core 25 and 26 took some of the same calamity members:
+-1,644). Per file: EEComplexUnit.cpp 1,138 -> 782, EEUnitAI.cpp 800 -> 466, EEUnitClass.cpp 1,142 -> 755,
 EEUnitGoal.h 208 -> 104, EEUGRust.h 83 -> 41, EECombatGoals.h 119 -> 49, EEFOFindNewTargetNearOldTarget.cpp 756 -> 642.
 No test driver deleted (the units have none).
 Class families: EEFormation deleted (UReferenceCounter base gone); EEUnitClassImprovement devirtualized; the
 EECalamityClass/EECalamity forwarders deleted (the classes stay as records).
-Targets: -1,500 met (-1,576); logic <= 0 met (-173); EEComplexUnit.cpp under 900 met (791); EEUnitAI.cpp under 500 met
+Targets: -1,500 met (-1,544); logic <= 0 met (-167); EEComplexUnit.cpp under 900 met (782); EEUnitAI.cpp under 500 met
 (466); EEQueryContext deleted met.
 
 Gates on 5a3fb4584 (origin/rust 57c1cc8c0 merged): both builds (`--sim`, the test profile) 0/0; headers current (387);
@@ -945,6 +950,10 @@ calamity PASS (transport: 185 digests equal to the golden, the seed-3 PMST fixed
 (tour; ai-game units [5, 33, 33], alive_computers [2, 3], classic_lua twice; lan-game); `rust_build.py gate` PASS;
 xbuild wontest PASS. Not run (lane check set): effects, space, app, scenario, placement, missile captures, plain
 saveload, sim_editor, eedata, the harness tours.
+Again on 6b7dc4412 (game core 26 and player/tech 12 merged): the same set PASS (transport 185 digests equal to the
+golden; ai-game units [5, 32, 32]) but for xbuild wontest: won_regkey_test and won_regauth_test fail on the
+`%YAML 1.2` / `---` header the config writer emits since deps2 (origin/rust 512cb0647), not this round's code.
+aebf9ddf7 (origin/rust 3810adf0a, LLE/UI 12 merged; the sweep's formation release dropped again): both builds 0/0.
 
 ## What is left (behaviour)
 
