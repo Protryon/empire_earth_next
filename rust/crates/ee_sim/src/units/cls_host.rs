@@ -972,24 +972,6 @@ fn cond_view(op: i32, a: u64, b: u64, c: i64, io: &mut EeUnitsCondIo) -> Option<
     };
     /// `IsCrusader()`'s unit types (the four crusaders)
     const CRUSADER_TYPES: [u64; 4] = [0x2e6, 0x2e7, 0x2e8, 0x2e9];
-    // units round 22 (were the C++ host's): the computer player's and the default attack response range
-    if op == crate::units::uai_cond::EE_UNITS_UAI_CP_RESPONSE_RANGE {
-        // SAFETY: a live unit's player record and its live computer player's record
-        let range = unsafe {
-            let t = crate::world::WorldRead::begin();
-            let player = (*crate::units::rec::rts(a)).mPlayer as usize as u64;
-            let cp = crate::world::view::PlayerView::of(&t, player)?.computer_player_handle();
-            (*crate::cp::player_game::ee_cp_pl_fields(cp)).mMaxAttackResponseRange
-        };
-        io.f = range;
-        return Some(0);
-    }
-    if op == crate::units::uai_cond::EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE {
-        let behaviors = std::ptr::addr_of!(ee_data::tables::gCPBehaviors) as *const crate::cp::init::EeCpBehavior;
-        // SAFETY: gCPBehaviors' 129 records (cp/init.rs's layout)
-        io.f = unsafe { (*behaviors.add(48)).fv };
-        return Some(0);
-    }
     if !matches!(
         op,
         EE_UNITS_COND_GOAL
