@@ -9958,17 +9958,8 @@ constexpr static const int32_t EE_UNITS_UC_IS_PATH_MARKER = 505;
 /// `gWorld.mMap->mUnitRegions`
 constexpr static const int32_t EE_UNITS_UC_UNIT_REGIONS = 506;
 
-/// the classes vector `a`'s `clear()`
-constexpr static const int32_t EE_UNITS_UC_CLASSES_CLEAR = 507;
-
 /// `EEUnitClassCount()`
 constexpr static const int32_t EE_UNITS_UC_CLASS_COUNT = 508;
-
-/// `gUnitSetManager.Contains(b, c) == true`
-constexpr static const int32_t EE_UNITS_UC_SET_CONTAINS = 509;
-
-/// the classes vector `a`'s `push_back(class b)`
-constexpr static const int32_t EE_UNITS_UC_CLASSES_PUSH = 510;
 
 constexpr static const int32_t EE_UNITS_UC_DO_ANIMATE = 40;
 
@@ -9991,8 +9982,6 @@ constexpr static const int32_t EE_UNITS_UC_DO_REGENERATE = 48;
 constexpr static const int32_t EE_UNITS_UC_DO_ADD_TO_REGION = 49;
 
 constexpr static const int32_t EE_UNITS_UC_DO_REMOVE_FROM_REGION = 50;
-
-constexpr static const int32_t EE_UNITS_UC_DO_CLASSES_IN_SET = 51;
 
 /// `GetGoal()` as a heal goal (`EEHealGoalCast`; 0: none)
 constexpr static const int32_t EE_UNITS_UC_HEAL_GOAL = 1;
@@ -16957,18 +16946,6 @@ int32_t ee_units_cls_navy_yard_facing(uint32_t x, uint32_t y);
 /// `EEGetDockFacing`.
 int32_t ee_units_cls_dock_facing(uint32_t x, uint32_t y);
 
-/// `EEGetWallGateTiles` (appended to `out`, a `std::vector<U2DPoint<long> >`).
-///
-/// # Safety
-/// `out` is a live vector.
-void ee_units_cls_wall_gate_tiles(int32_t x, int32_t y, int32_t direction, void *out);
-
-/// `EEAreTilesLevel` (`tiles` a `std::vector<U2DPoint<long> >`).
-///
-/// # Safety
-/// `tiles` is a live vector.
-bool ee_units_cls_tiles_level(const void *tiles);
-
 /// The gate's `AreEnemiesNear` (`passers` false) or `IsPasserNear`.
 bool ee_units_cls_gate_near(uint64_t unit, bool passers);
 
@@ -19818,21 +19795,8 @@ int32_t ee_units_ucn_facing(int32_t which,
 /// `FindNearestTargetBuilding` (note 35).
 uint64_t ee_units_ucn_nearest_target_building(uint64_t class_, uint64_t unit);
 
-/// `EEDoesWallGateFit` (note 25): `units` a live `std::vector<EEUnit*>` (the units in the way, out).
-bool ee_units_ucn_wall_gate_fit(int32_t x,
-                                int32_t y,
-                                int32_t direction,
-                                uint32_t unit_type,
-                                uint64_t units);
-
-/// `EEGetWallGateTiles` (note 33): `tiles` a live `std::vector<U2DPoint<long> >`.
-void ee_units_ucn_wall_gate_tiles(int32_t x, int32_t y, int32_t direction, uint64_t tiles);
-
 /// `AreEnemiesNear` (note 27) and `IsPasserNear` (note 28).
 bool ee_units_ucn_gate_near(uint64_t class_, uint64_t unit, bool passers);
-
-/// `EEAreTilesLevel` (note 26): `tiles` a live `std::vector<U2DPoint<long> >`.
-bool ee_units_ucn_tiles_level(uint64_t tiles);
 
 /// `FacesTarget` within its host-read scope (slot 0); its CBQR record (`EECombatCaptureHostRead`) when outermost.
 bool ee_units_ucn_faces_target(uint64_t class_,
@@ -20183,12 +20147,6 @@ void ee_units_uu_square_ring(int32_t x,
                              uint8_t square,
                              void *out);
 
-/// [`square_ring_tiles`] into `out` (replaced).
-///
-/// # Safety
-/// As [`ee_units_uu_square_ring`].
-void ee_units_uu_square_ring_tiles(int32_t x, int32_t y, int32_t radius, void *out);
-
 /// [`tiles_in_radius`] on a C++ tile vector.
 ///
 /// # Safety
@@ -20301,12 +20259,6 @@ int32_t ee_units_uu_units_in_rectangle(float left,
                                        float right,
                                        float bottom,
                                        void *io);
-
-/// `EEGetWallUnitsOfTypeOnTiles` (43): appended to `io`; their number.
-///
-/// # Safety
-/// As [`ee_units_uu_units_on`].
-int32_t ee_units_uu_units_of_type_on_tiles(const void *tiles, int32_t unit_type, void *io);
 
 /// `EEGetTileUnitOfType` (39).
 uint64_t ee_units_uu_tile_unit_of_type(int32_t x, int32_t y, uint32_t unit_type);

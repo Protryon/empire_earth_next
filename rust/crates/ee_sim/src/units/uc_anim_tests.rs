@@ -180,14 +180,3 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
     region(&mut h, 1, 2, true);
     assert!(h.regions.is_empty());
 }
-
-#[test]
-fn the_classes_in_a_set_are_listed() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_CLASS_COUNT, 3)
-        .sequence(EE_UNITS_UC_CLASS_AT, &[0, 11, 12])
-        .sequence(EE_UNITS_UC_SET_CONTAINS, &[1, 0]);
-    classes_in_set(&mut h, 7, 99);
-    assert_eq!(h.args(EE_UNITS_UC_CLASSES_PUSH), [(99, 11, 0)]);
-    assert_eq!(h.ops()[0], EE_UNITS_UC_CLASSES_CLEAR);
-}
