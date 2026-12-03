@@ -193,7 +193,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 let description = EeGeTextureDescription {
                     surface_volatility: 1,
                     frame_format: 0,
-                    pixel_depth: (*settings()).mTextureBitDepth as c_ulong,
+                    pixel_depth: settings().mTextureBitDepth as c_ulong,
                     num_mip_levels_to_drop: 0,
                     is_3d_renderable: false,
                     is_transparency_enabled: false,
@@ -205,7 +205,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 slot(Ffi.texture_load(name, &description as *const _ as usize));
             }
             EE_SCREENS_SEUNX_BITMAP_TEXTURE_SCREEN => {
-                Ffi.bitmap_set_texture(p[1], p[2], (*settings()).mScreenID as c_ulong as u32);
+                Ffi.bitmap_set_texture(p[1], p[2], settings().mScreenID as c_ulong as u32);
             }
             EE_SCREENS_SEUNX_RELEASE_BITMAP => Ffi.bitmap_dereference(p[1]),
             EE_SCREENS_SEUNX_LOCK_ENTER => {
