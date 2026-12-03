@@ -8,6 +8,7 @@ use core::ffi::c_ulong;
 
 use ee_sim::tech::civ;
 
+use crate::screens::civ_load::load_civilization;
 use crate::screens::civ_whole::*;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
 
@@ -263,13 +264,8 @@ pub(crate) fn op<C: Cpp + ?Sized>(
         EE_SCREENS_CBW_REQUEST => {
             let split = (b as usize).min(text.len());
             let name = c_str(&text[..split]);
-            c.cbh_upgrades_clear();
-            let mut at = split;
-            while at + 4 <= text.len() {
-                c.cbh_upgrades_push(u32::from_le_bytes([text[at], text[at + 1], text[at + 2], text[at + 3]]));
-                at += 4;
-            }
-            let message = c.cbh_request_new(a as u8, EeScreensShimText::of(name));
+            let upgrades = &text[split..split + (text.len() - split) / 4 * 4];
+            let message = c.cbh_request_new(a as u8, EeScreensShimText::of(name), EeScreensShimText::of(upgrades));
             if c.cbh_multiplayer() {
                 c.cbh_send_server(message);
             } else {
@@ -405,18 +401,15 @@ pub(crate) fn op<C: Cpp + ?Sized>(
         // the game's file, else (into the same name and upgrades) the user's
         EE_SCREENS_CBW_LOAD_CIVILIZATION => {
             c.cbh_string_clear();
-            c.cbh_upgrades_clear();
-            let mut result = c.cbh_load_civilization(t, false);
+            let mut upgrades = Vec::new();
+            let name = c.cbh_string_at();
+            let mut result = load_civilization(c, text, false, name, &mut upgrades);
             if result != 0 {
-                result = c.cbh_load_civilization(t, true);
+                result = load_civilization(c, text, true, name, &mut upgrades);
             }
             c.cbh_string_out(EeScreensShimOut::of(&mut out.text));
-            let count = c.cbh_upgrades_count();
-            for i in 0..count {
-                let upgrade = c.cbh_upgrades_at(i);
-                out.values.push(upgrade as i64);
-            }
-            result as i64
+            out.values.extend(upgrades.iter().map(|&u| u as i64));
+            result as i32 as i64
         }
         _ => 0,
     }
@@ -613,7 +606,7 @@ mod tests {
         run(&mut fake, EE_SCREENS_CBW_REQUEST, 0, 2, 4, 0, &text);
         assert_eq!(
             fake.calls(),
-            "cbh_upgrades_clear()\ncbh_upgrades_push(131075)\ncbh_upgrades_push(5)\ncbh_request_new(2, \"Rome\")\n\
+            "cbh_request_new(2, \"Rome\", \"\\u{3}\\0\\u{2}\\0\\u{5}\\0\\0\\0\")\n\
              cbh_multiplayer()\ncbh_message_execute(77)\ncbh_message_release(77)"
         );
         let mut fake = Fake::default();
@@ -640,11 +633,15 @@ mod tests {
     #[test]
     fn the_load_tries_the_users_directory_after_the_games() {
         let mut fake = Fake::default();
-        fake.answer("cbh_load_civilization", &[3, 0]).answer("cbh_upgrades_count", &[2]);
-        fake.answer("cbh_upgrades_at", &[9, 8]).text("cbh_string_out", b"Name");
+        // the game's file does not open; the user's is read into the same name
+        fake.answer("cbh_string_at", &[21]).answer("civl_open", &[3, 4]).text("cbh_string_out", b"Name");
         let (r, out) = run(&mut fake, EE_SCREENS_CBW_LOAD_CIVILIZATION, 0, 0, 0, 0, b"x");
-        assert_eq!((r, out.text, out.values), (0, b"Name".to_vec(), vec![9, 8]));
-        assert!(fake.calls().contains("cbh_load_civilization(\"x\", false)\ncbh_load_civilization(\"x\", true)"));
+        assert_eq!((r, out.text, out.values), (4, b"Name".to_vec(), vec![]));
+        let calls = fake.calls();
+        let (game, user) = (calls.find("civl_directory(false, out)").unwrap(), calls.find("civl_directory(true, out)"));
+        assert!(calls.starts_with("cbh_string_clear()\ncbh_string_at()\n") && user.is_some_and(|u| u > game), "{calls}");
+        assert!(calls.contains("civl_capture(\"x\", false, 3, 21, \"\")"), "{calls}");
+        assert!(calls.ends_with("civl_capture(\"x\", true, 4, 21, \"\")\ncbh_string_out(out)"), "{calls}");
     }
 
     #[test]

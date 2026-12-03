@@ -61,8 +61,7 @@ EECampaign::EECampaign()
 extern UString gU5656B8; // original UString("Civilizations")
 extern UString gU5656C8; // original UString(".civ")
 extern UString gU530B88; // existing Empire Earth.cpp archive extension object
-// Original cdecl scenario-civilization loader (EEAResetAllPlayerInfo, 0x2806e7).
-long EEApplyCivilizationFile(UString& inName, EEPlayer* inPlayer);
+#include "rust/game/screens.h"   // ee_screens_civ_apply_file (the scenario-civilization loader, 0x2806e7)
 
 // A text into the Rust side's sink
 static void EECampaignText(int64_t inSink, const char* inText)
@@ -135,7 +134,7 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
     case O::CivBuilderSave: return CivBuilderSaveCivilization(UString((const char*)a[0]), true);
     case O::CivBuilderFree: ee_screens_cb_free_civilization();   // the edited civilization deleted (ee_screens civ_whole.rs)
         break;
-    case O::ApplyCivilization: return EEApplyCivilizationFile(*(UString*)p, gWorld.GetCurrentPlayer());
+    case O::ApplyCivilization: return ee_screens_civ_apply_file((const char*)*(UString*)p, gWorld.GetCurrentPlayer());
     // EECampaign::Load (p: the campaign, or the UWideString / file named)
     case O::MemberRequiredCiv: return (int64_t)(intptr_t)&((EECampaign*)p)->mRequiredCiv;
     case O::MemberBackgroundImage: return (int64_t)(intptr_t)&((EECampaign*)p)->mBackgroundImage;

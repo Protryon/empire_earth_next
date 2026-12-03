@@ -941,7 +941,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, PL, NULL);
         break;
     // the player's C++ callees (gamecpp player_hosts.rs; were EEPlayer.cpp's host cases, player/tech round 13)
-    case O::PlCivApply: return EEApplyCivilizationFile(*(UString*)a[0], PL);
     case O::PlEffectMedia: return P64(static_cast<EEMedia*>(EEGraphicEffect::Get((unsigned long)a[0])));
     case O::PlNewPatrolGoal: return P64(static_cast<EEUnitGoal*>(EEUGRust::NewPatrol((EEPPatrolGroup*)a[0], (EEComplexUnit*)p, true)));
     case O::PlHotKeyRemove: gUIManager->GetMainGameForm()->RemoveHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, 0);
@@ -1481,7 +1480,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::FileSpecSetArchiveName: SPEC->SetFile("data" + gU530B88);
         break;
-    case O::FileSpecSetCivilizationDir: SPEC->SetDirectory(EEGetCivilizationDirectory(true));
+    case O::FileSpecSetCivilizationDir: SPEC->SetDirectory(gStartupDirectory + "Users\\default\\Civilizations\\");
         break;
     case O::FileSpecSetUserCivilizationsDir: SPEC->SetDirectory(gStartupDirectory + "Users\\default\\" + (const char*)*(UWideString*)a[0] + "\\");
         break;

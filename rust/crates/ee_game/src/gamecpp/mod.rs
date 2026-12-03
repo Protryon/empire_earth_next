@@ -274,7 +274,6 @@ pub enum EeGameCpp {
     PlUpgradeLoadMedia,
     PlUpgradeUnloadMedia,
     // the player's C++ callees (player_hosts.rs; player/tech round 13)
-    PlCivApply,
     PlEffectMedia,
     PlNewPatrolGoal,
     PlHotKeyRemove,

@@ -18,14 +18,44 @@ impl CbHost for Host {
     }
 }
 
-/// The civilization file host (`EeTechCivFileHost`'s call: `ctx` the `EECivFileContext*`, `call` an
-/// `EeTechCivFileCall*`, `reply` an `EeTechCivFileReply*`; `civ_file_calls.rs`).
+/// The civilization file host of one application (`civ_file_calls.rs` on its context).
+struct CivFileHost(crate::screens::civ_file_calls::CivFileContext);
+
+impl ee_sim::tech::civ_file::CivFileHost for CivFileHost {
+    fn call(&mut self, op: u32, a: i64) -> ee_sim::tech::civ_file::EeTechCivFileReply {
+        let mut reply = ee_sim::tech::civ_file::EeTechCivFileReply::default();
+        let ctx = &mut self.0 as *mut crate::screens::civ_file_calls::CivFileContext as usize;
+        let call = ee_sim::tech::civ_file::EeTechCivFileCall { op, a };
+        crate::screens::civ_file_calls::host(&mut crate::screens::game_cpp::Ffi, ctx, &call, &mut reply);
+        reply
+    }
+}
+
+/// `EEApplyCivilizationFile(name, player)`: gives a player (the `EEPlayer*`) the civilization of a file (the
+/// game's, else the user's), buying its upgrades at no cost; a game file's premade civilization keeps its localized
+/// name (ee_sim tech civ_file.rs `apply_file`); then the capture's CVAF record (TEST ONLY). The load's result.
+pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> c_long {
+    let mut host = CivFileHost(crate::screens::civ_file_calls::CivFileContext {
+        unused: 0,
+        player,
+        name: ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
+        upgrades: Vec::new(),
+        file: name.to_vec(),
+    });
+    let result = ee_sim::tech::civ_file::apply_file(&mut host, name) as c_long;
+    // SAFETY: the context's own string, not used again
+    unsafe { host.0.name.free() };
+    let ffi = &mut crate::screens::game_cpp::Ffi;
+    crate::screens::civ_capture::apply_file(ffi, name, player, result, &mut ee_sim::app::capture::commit);
+    result
+}
+
+/// `EEApplyCivilizationFile(name, player)` for the C++ callers (`name` NUL-terminated, `player` the `EEPlayer*`).
 #[no_mangle]
-pub unsafe extern "C" fn ee_screens_civ_file_host(ctx: *mut c_void, call: *const c_void, reply: *mut c_void) {
-    use ee_sim::tech::civ_file::{EeTechCivFileCall, EeTechCivFileReply};
-    // SAFETY: the simulation's call and reply, live for the call
-    let (call, reply) = unsafe { (&*(call as *const EeTechCivFileCall), &mut *(reply as *mut EeTechCivFileReply)) };
-    crate::screens::civ_file_calls::host(&mut crate::screens::game_cpp::Ffi, ctx as usize, call, reply)
+pub unsafe extern "C" fn ee_screens_civ_apply_file(name: *const core::ffi::c_char, player: *mut c_void) -> c_long {
+    // SAFETY: the caller's string
+    let name = if name.is_null() { &[][..] } else { unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() };
+    apply_civilization_file(name, player as usize)
 }
 
 /// `EEAEManager::CollectEffects(radius, location, player, list, unit)` (`list` the `EEUnitAreaEffectList*`, `unit`

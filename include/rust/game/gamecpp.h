@@ -182,7 +182,6 @@ enum class EeGameCpp : uint32_t {
   PlUnloadClassMedia,
   PlUpgradeLoadMedia,
   PlUpgradeUnloadMedia,
-  PlCivApply,
   PlEffectMedia,
   PlNewPatrolGoal,
   PlHotKeyRemove,

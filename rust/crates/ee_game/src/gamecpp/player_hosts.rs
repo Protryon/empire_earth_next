@@ -49,8 +49,9 @@ mod game {
 
     /// `gMiniMap`'s ping point (`mU1216C`) and its flag (`mB12185`).
     fn ping<'a>() -> &'a mut crate::rts::minimap::EeRtsMiniMapFields {
+        let map = crate::gamecpp::globals::get!(gMiniMap) as *mut crate::rts::minimap::EeRtsMiniMapFields;
         // SAFETY: the live mini map (the events run in a game, which has one)
-        unsafe { &mut *(crate::gamecpp::globals::get!(gMiniMap) as *mut crate::rts::minimap::EeRtsMiniMapFields) }
+        unsafe { &mut *map }
     }
 
     /// The event list's world, one statement an operation (were EEPlayer.cpp's; the compound ones are
@@ -583,7 +584,8 @@ mod hosts {
                 // SAFETY: the file's NUL-terminated name; the player's live name record
                 unsafe {
                     let mut name = EeUStringObj { rec: ee_ustring_new_text(a as usize as *const c_char) };
-                    let r = h(O::PlCivApply, p, &[pa(&mut name as *mut EeUStringObj as P)]);
+                    let file = std::ffi::CStr::from_ptr(a as usize as *const c_char).to_bytes();
+                    let r = crate::screens::civ_whole_ffi::apply_civilization_file(file, p) as i64;
                     ee_ustring_assign((*names_of(p as u64)).mCivilizationFile.rec, name.rec);
                     name.free();
                     return r;

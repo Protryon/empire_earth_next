@@ -433,8 +433,6 @@ pub(crate) mod area_effect_obj;
 pub(crate) mod area_effect_running;
 pub(crate) mod civ_capture;
 #[cfg(not(test))]
-mod civ_capture_ffi;
-#[cfg(not(test))]
 pub(crate) mod civ_direct;
 #[cfg(not(test))]
 pub(crate) mod civ_direct2;

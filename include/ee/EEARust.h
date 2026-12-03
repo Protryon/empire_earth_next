@@ -242,7 +242,5 @@ public:
 extern GETransformation gMiniMapTransformation;
 // a player name is non-empty and free of control, quote, backslash and @ characters (ee_screens single_player.rs)
 bool EEIsValidName(const UWideString& inName);
-// the civilization file applied to a player (EECBCivilizationFiles.cpp)
-long EEApplyCivilizationFile(UString& ioName, EEPlayer* inPlayer);
 
 #endif

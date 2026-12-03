@@ -56,9 +56,3 @@ pub unsafe extern "C" fn ee_screens_civm_category_name_id(category: u32, out: *m
     true
 }
 
-/// `EELoadCivilization(name, directory, out name, out upgrades)` (`civ_load.rs`; the `UString*`s, the
-/// `UWideString*` and the `std::vector<EECivUpgrade>*`) -> its result.
-#[no_mangle]
-pub extern "C" fn ee_screens_civl_load(name: usize, directory: usize, out_name: usize, out_upgrades: usize) -> c_long {
-    crate::screens::civ_load::load_civilization(&mut Ffi, name, directory, out_name, out_upgrades)
-}

@@ -25,11 +25,6 @@ public:
         ee_screens_cbb_construct((uintptr_t)&inTable, (uintptr_t)static_cast<UIControl*>(this), inIsTabable);
     }
 
-    // the civilization's own upgrades at their refunds (the predefined civilizations' form's statistics)
-    void SetCivilizationUpgrades(std::vector<EECivUpgrade>& inUpgrades)
-    {
-        ee_screens_cbl_set_civilization_upgrades(this, inUpgrades.data(), inUpgrades.size());
-    }
     // line 0 selected without an event (the base's)
     void ResetSelection() { this->Call(UIListBoxCall::ChangeSelectionIndex, 0, 0); }
 

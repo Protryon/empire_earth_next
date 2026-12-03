@@ -15053,10 +15053,8 @@ enum EeScreensScratch : uint32_t {
   kScratchCivlGot,
   /// EECivCapture `std::vector<long>` (sCivcTypes): a unit set's types (the original's collector's)
   kScratchCivcTypes,
-  /// EECivCapture `UWideString` (sCivcName): a premade file's name and upgrades as loaded
+  /// EECivCapture `UWideString` (sCivcName): a premade file's name as loaded
   kScratchCivcName,
-  /// EECivCapture `std::vector<EECivUpgrade>` (sCivcLoaded)
-  kScratchCivcLoaded,
   /// EECivilizationBuilder `FSPath*` (sCBPath): the file list's search path being made
   kScratchCBPath,
   /// EECivilizationBuilder `FSFileSpec` (sCBSpec): its directory
@@ -15067,8 +15065,6 @@ enum EeScreensScratch : uint32_t {
   kScratchCBFormat,
   /// EECivilizationBuilder `unsigned long` (sCBWritten): the civilization file's bytes written
   kScratchCBWritten,
-  /// EECivilizationBuilder `std::vector<EECivUpgrade>` (sCBUpgrades): a request's or a loaded civilization's upgrades
-  kScratchCBUpgrades,
   /// EECivilizationBuilder `std::vector<unsigned long>` (sCBPlayers): the players whose civilization is reloaded
   kScratchCBPlayers,
   /// EECivilizationBuilder `GERectangle` (sCBRect): the list line's rectangle
@@ -15124,8 +15120,6 @@ enum EeScreensScratch : uint32_t {
   kScratchPdcsCivs,
   /// EEScreens `UWideString` (sPdcsName): the last EE_SCREENS_TEXT_PDCS_LOAD's civilization
   kScratchPdcsName,
-  /// EEScreens `std::vector<EECivUpgrade>` (sPdcsUpgrades)
-  kScratchPdcsUpgrades,
   /// EEScreens `EESoundObject*` (sDebugSound): EE_SCREENS_GAME_DSU_SOUND's, for EE_SCREENS_GAME_DSU_VOLUME
   kScratchDebugSound,
   /// EEScreens `EEComplexUnit*` (sDsuUnit): EE_SCREENS_GAME_DSU_SOUND's first selected unit (a local of the original
@@ -16147,9 +16141,9 @@ void ee_screens_chat_entry_add(size_t e);
 /// The dialog log's delete (the shim list's second name for [`ee_screens_chat_entry_free`]).
 void ee_screens_chat_entry_delete(size_t e);
 
-/// The civilization file host (`EeTechCivFileHost`'s call: `ctx` the `EECivFileContext*`, `call` an
-/// `EeTechCivFileCall*`, `reply` an `EeTechCivFileReply*`; `civ_file_calls.rs`).
-void ee_screens_civ_file_host(void *ctx, const void *call, void *reply);
+/// `EEApplyCivilizationFile(name, player)` for the C++ callers (`name` NUL-terminated, `player` the `EEPlayer*`).
+long ee_screens_civ_apply_file(const char *name,
+                               void *player);
 
 /// `EEAEManager::CollectEffects(radius, location, player, list, unit)` (`list` the `EEUnitAreaEffectList*`, `unit`
 /// the `EEComplexUnit*`; `area_effect_manager.rs`).
@@ -17336,17 +17330,6 @@ void ee_screens_aem_template_media(size_t manager, uint64_t index, bool load);
 /// `EEUnitAreaEffectList::KeepStrongest`.
 void ee_screens_ael_keep_strongest(size_t list);
 
-/// CVLD (the C strings and the upgrades live for the call).
-void ee_screens_civc_load(const char *name,
-                          const char *directory,
-                          long result,
-                          const char *civ_name,
-                          const uint32_t *upgrades,
-                          size_t count);
-
-/// CVAF (`player` the `EEPlayer*`).
-void ee_screens_civc_apply_file(const char *name, size_t player, long result);
-
 /// `civh_variant_factor` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
 float ee_screenscpp_civh_variant_factor(int64_t kind);
 
@@ -17372,13 +17355,6 @@ void ee_screens_civm_split(uint32_t upgrade, unsigned long *category, unsigned l
 
 /// `GetCategoryNameID(category, out)`.
 bool ee_screens_civm_category_name_id(uint32_t category, long *out);
-
-/// `EELoadCivilization(name, directory, out name, out upgrades)` (`civ_load.rs`; the `UString*`s, the
-/// `UWideString*` and the `std::vector<EECivUpgrade>*`) -> its result.
-long ee_screens_civl_load(size_t name,
-                          size_t directory,
-                          size_t out_name,
-                          size_t out_upgrades);
 
 /// `EEUISCIFormManager::Clear`.
 void ee_screens_sci_clear(size_t m);
