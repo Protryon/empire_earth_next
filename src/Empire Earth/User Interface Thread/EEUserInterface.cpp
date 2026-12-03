@@ -111,9 +111,6 @@
 #include "ee/EESaveLoad.h"
 #include "rust/sim/cp.h"
 #include "rust/game/rts.h"
-#include "lle/UIFormManager.h"
-#include "ee/EEUISCIFormManager.h"
-#include "ee/EEWonNetAvailableGameFormManager.h"
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EESEARust.h"
 #include "rust/game/tech_tree.h"
@@ -1746,23 +1743,8 @@ extern "C" int64_t ee_screenscpp_ui_humans()
 // dtor, Get), then the game's free UI helpers in address order (EETranslateString, EEDisplayScenarioIntro, message
 // 0x41b, the resource reference parser; the flare effect, the selection and tile lookups and EEExitGame, which the
 // rest of the game calls, are Empire Earth/EEGameUtilities.cpp's). The helpers' names are provisional. Unit flags: the exe module set.
-// Creates the WON available-games form manager with a 3-second refresh poll
-EEWonNetAvailableGameFormManager::EEWonNetAvailableGameFormManager() : UIFormManager(kUIFormManagerWonGames)
-{
-    this->mPoll = new TMPoll(3000, 0, false);
-}
-
-// Destroys the form manager and its poll
-EEWonNetAvailableGameFormManager::~EEWonNetAvailableGameFormManager()
-{
-    delete this->mPoll;
-}
-
-// Returns the available-games form's manager, creating and attaching it on first use (Rust: wonfront.rs)
-EEWonNetAvailableGameFormManager* EEWonNetAvailableGameFormManager::Get() { return (EEWonNetAvailableGameFormManager*)ee_won_front_call(EeWonFrontCall::FormManagerGet, NULL, 0); }
-
 // the scenario intro's media from the running scenario (ui_helpers.rs display_scenario_intro)
-extern "C" void ee_screenscpp_uh_intro_media_copy() { EEUISCIFormManager::Get()->mMediaStrings = ::gWorld.mScenarioManager->mMediaStrings; }
+extern "C" void ee_screenscpp_uh_intro_media_copy() { reinterpret_cast<EESMMediaStrings&>(reinterpret_cast<EeScreensSciForm*>(ee_screens_sci_get())->mMediaStrings) = ::gWorld.mScenarioManager->mMediaStrings; }
 
 // (EETranslateString, EEDisplayScenarioIntro, EEPostF9Key and the resource reference parser: Rust, ee_game screens
 // ui_helpers.rs)
@@ -2042,7 +2024,7 @@ extern "C" intptr_t ee_screenscpp_rec_offset(uint32_t inKind)
         EE_REC(EEUICCommandUnits, EeScreensCommandUnitsObjects), EE_REC(EEUserInterface, EeScreensUserInterfaceFields),
         EE_REC(EEButtonObject, EeDataButtonFields), 0 /* EESMDialogMessage: its record is its first member */,
         EE_REC(EESelectedGroup, EeUnitsGroup), EE_REC(EEGhostUnit, EeUnitsGhostFields),
-        EE_REC(EEUISCIFormManager, EeScreensSciFormFields),
+        0 /* the scenario intro's manager: Rust-made (form_managers.rs) */,
         // (from the UIControl* the shell controls' calls hand over)
         (intptr_t)static_cast<EeScreensShellSlots*>(static_cast<EEUIShellControl*>(reinterpret_cast<UIControl*>(0x1000))) - 0x1000,
         EE_REC(EEUICSelectUnits, EeScreensSelectUnitsObjects)};
