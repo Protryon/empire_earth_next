@@ -416,6 +416,12 @@ impl Rast {
             ee_render::dx7::draw_ffi::ee_dx7r_draw_model(self.dx7, self.screen, model as _, opacity, orthographic)
         }
     }
+    /// `Draw(bitmap, screen)` of a `GEBitmap*` (its Rust bitmap's, read in place).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn draw_bitmap(self, bitmap: usize) -> c_long {
+        // SAFETY: the live rasterizer; a live GEBitmap (or NULL)
+        unsafe { ee_render::dx7::draw_ffi::ee_dx7r_draw_bitmap(self.dx7, self.screen, cppobj::counted(bitmap)) }
+    }
     /// `&GetViewport()`: the screen's viewport.
     pub(crate) fn viewport(self) -> *mut GeViewport {
         // SAFETY: the live rasterizer's screen record
