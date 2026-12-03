@@ -325,12 +325,6 @@ void EEUnitGoal::operator delete(void* inGoal) { ee_units_goal_dealloc(static_ca
 EEUnitGoal::~EEUnitGoal() { this->Call(EE_UNITS_GOAL_DESTROY); }
 int64_t EEUnitGoal::Call(int32_t inOperation, uint64_t inA, uint64_t inB, EeUnitsGoalIo* ioArgs) const { return ee_units_goal_call(inOperation, this->Base(), inA, inB, ioArgs); }
 
-EEUnitGoal* EEUnitGoal::New(unsigned char inKind, bool inArg, int32_t inOperation, uint64_t inA, uint64_t inB,
-                           EeUnitsGoalIo* ioArgs)
-{
-    return reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_io(inKind, inArg, inOperation, inA, inB, ioArgs));
-}
-
 int64_t EEUnitGoal::Field(int32_t inOperation, int inIndex) const { return ee_units_goal_field(inOperation, this->Base(), inIndex); }
 
 GE3DPoint EEUnitGoal::GetLocation() const { EeGe3DPoint p = ee_units_location_goal_point(H(this)); return GE3DPoint(p.mX, p.mY, p.mZ); }

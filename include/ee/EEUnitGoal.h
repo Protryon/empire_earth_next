@@ -57,9 +57,6 @@ public:
     static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
     // the object of a handle a body answers
     template <class T> static T* Of(int64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
-    // a new goal of a kind made by its body's operation (the New functions)
-    static EEUnitGoal* New(unsigned char inKind, bool inArg, int32_t inOperation, uint64_t inA = 0, uint64_t inB = 0,
-                           EeUnitsGoalIo* ioArgs = NULL);
     // one field of a body's answer block
     int64_t Field(int32_t inOperation, int inIndex) const;
 
