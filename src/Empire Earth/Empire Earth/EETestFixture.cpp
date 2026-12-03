@@ -489,7 +489,6 @@ std::string sText;                          // the last text answered (the UI th
 #define GH ((EEGhostUnit*)p)
 #define SP ((FSFileSpec*)p)
 #define MF ((FSMemoryFile*)p)
-#define NM ((std::vector<UWideString>*)p)
 #define SU ((EESEUnit*)p)
 #define UF ((UIForm*)p)
 #define CL static_cast<EECBUIListBox*>(CTL)
@@ -615,10 +614,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::GhostLocationToTile: { GE3DPoint theAt(f[0], f[1], f[2]); ee_units_uck_dispatch(EE_UNITS_BODY_LOCATION_TO_TILE, GH->mUnitClass, NULL, EEUnitClass::H(&theAt), (int64_t)EEUnitClass::H(&GH->mTileX), (int64_t)EEUnitClass::H(&GH->mTileY), NULL); }
         break;
     // the scenario manager
-    case O::NamesNew: return P64(new std::vector<UWideString>());
-    case O::NamesCount: return NM->size();
-    case O::NamesFree: delete NM;
-        break;
     // the files and the save
     case O::SpecNew: return P64(new FSFileSpec());
     case O::SpecSetDirectoryStartup: SP->SetDirectory(gStartupDirectory + s);
@@ -688,8 +683,7 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     case O::TerrainTypeName: return (sText = (const char*)TTL->GetData((unsigned long)a).mName).c_str();
     case O::PlayerName: return (sText = (const char*)PL->mName).c_str();
     case O::PlayerCivilizationFile: return (sText = (const char*)PL->mCivilizationFile).c_str();
-    case O::NamesAt: return (sText = (const char*)(*NM)[a]).c_str();
-    case O::SmMediaSection: return (sText = (const char*)SM->mMediaStrings.GetSection((unsigned long)a)).c_str();
+    case O::SmMediaSection: return (sText = (const char*)*(UWideString*)ee_scenario_media_section(&SM->mMediaStrings, (unsigned long)a)).c_str();
     case O::StartupPath: return (sText = (const char*)(gStartupVolume + gStartupDirectory)).c_str();
     case O::SaveTextName: return (sText = (const char*)GetSaveTextName(UString(s), a != 0)).c_str();
     case O::UiFormTypeName: return (sText = EEFixtureFormTypeName(UF)).c_str();

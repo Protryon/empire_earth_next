@@ -28,8 +28,8 @@ pub const EE_SCENARIO_ROUND_DELETE_PENDING: u32 = 82;
 pub const EE_SCENARIO_ROUND_TIMED_FREE: u32 = 83;
 pub const EE_SCENARIO_ROUND_TIMED_FORGET: u32 = 84;
 /// `new EESMEffect` (its handle), effect a's `Copy(*effect b)`, `m->mPendingEffects.push_back(effect a)`.
-pub const EE_SCENARIO_ROUND_EFFECT_NEW: u32 = 85;
-pub const EE_SCENARIO_ROUND_EFFECT_COPY: u32 = 86;
+pub(crate) const EE_SCENARIO_ROUND_EFFECT_NEW: u32 = 85;
+pub(crate) const EE_SCENARIO_ROUND_EFFECT_COPY: u32 = 86;
 pub const EE_SCENARIO_ROUND_PENDING_PUSH: u32 = 87;
 /// `m->mEffects.size()`, `m->mEffects[a]` (a handle).
 pub const EE_SCENARIO_ROUND_EFFECTS: u32 = 88;

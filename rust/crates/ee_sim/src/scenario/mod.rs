@@ -64,6 +64,8 @@ pub mod event_native;
 pub mod ffi;
 pub mod fields;
 pub mod host;
+#[cfg(not(test))]
+pub mod host_native;
 pub mod ids;
 pub mod lists;
 pub mod manager;

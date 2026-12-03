@@ -86,6 +86,9 @@ impl CaptureWorld for Game {
             if let Some(v) = entry::record_capture(op, p, a, b) {
                 return v;
             }
+            if let Some(v) = crate::scenario::host_native::capture(op, p) {
+                return v;
+            }
             world_views::capture(op, p, a, &entry::element_record)
                 .unwrap_or_else(|| ee_scenariocpp_capture(op, p as usize as *const c_void, a, b))
         }

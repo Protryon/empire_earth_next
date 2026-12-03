@@ -149,7 +149,6 @@ enum class EeGameCpp : uint32_t {
   LobbyCampaignNameLength,
   LogAfterGone,
   LogSkipRemoved,
-  MapFogSeen,
   MemFileDelete,
   MemFileNew,
   MemFileRewind,
@@ -750,47 +749,26 @@ enum class EeGameCpp : uint32_t {
   FxBatchVerticesNew,
   FxBatchPolygonsDelete,
   FxBatchVerticesDelete,
-  MpEffectRegionsFree,
-  MpSetEffectRegions,
   MpDeleteTiles,
   MpNewTiles,
-  MpSightEnabled,
   MpTileVecNew,
   MpTileVecDelete,
-  MpSeedRandom,
-  MpGlobalWaterSet,
-  MpTextureSetId,
-  MpValidTile,
-  MpSetTextureSet,
-  MpMeshRust,
-  MpClosestTileToPoint,
-  MpClosestTileToLine,
   MpFileReadUlong,
   MpDumpTitle,
   MpDumpTileTitle,
   MpDumpNewLine,
   MpTerrainTextureSet,
-  MpTerrainLoad,
-  MpTerrainUnload,
   MpTerrainTextureSetOf,
   MpTerrainAttach,
   MpTerrainSetTextureSet,
   MpNewTextureSet,
-  MpRegisterTextureSet,
   MpTypeCount,
   MpTypeGet,
   MpTypeColorSet,
   MpColorSetNew,
   MpColorSetDelete,
-  MpColorSetClear,
-  MpColorSetPush,
-  MpRegisterColorSet,
-  MpColorsNew,
-  MpColorsDelete,
-  MpColorsPush,
-  MpSetWaterState,
-  MpSetColorTable,
-  MpPlaceOnGround,
+  /// `*(GEColor*)a1 = EETerrainColorTable::Get(a0)->mColor`
+  MpColorAt,
   MpTileVecClear,
   MpTileVecData,
   MpTileVecSize,
@@ -804,21 +782,12 @@ enum class EeGameCpp : uint32_t {
   MpViewYCenter,
   MpViewFrontClip,
   MpViewRearClip,
-  MmTail,
-  MmRust,
-  MmSetRust,
-  MmTransforms,
-  MmCorners,
-  MmSetPixels,
-  MmSetPixelsPerRow,
   MmUnitLock,
   MmUnitUnlock,
   MmUnitMemory,
   MmUnitBytesPerRow,
   MmUnitCopyToWorld,
   MmUnitClear,
-  MmTerrainEnter,
-  MmTerrainLeave,
   MmTerrainLock,
   MmTerrainUnlock,
   MmTerrainMemory,
@@ -833,7 +802,6 @@ enum class EeGameCpp : uint32_t {
   MmTerrainColor,
   TlLoadImage,
   TlImageSetTile,
-  TlImageSave,
   TlEraseImage,
   TlDumpImage,
   TlWriteUlong,
@@ -999,10 +967,6 @@ enum class EeGameCpp : uint32_t {
   SnBrushRectangle,
   SnCameraPitch,
   SnEditorPresent,
-  SnMapColoredCount,
-  SnMapColoredErase,
-  SnMapColoredLock,
-  SnMapColoredUnlock,
   TeDraw3DLine,
   DtTerrainFields,
   DtTerrainUse,
@@ -1180,7 +1144,6 @@ enum class EeGameCpp : uint32_t {
   FwMediaLoad,
   FwMediaUnload,
   FwUnitDamaged,
-  FwMapEffectRegions,
   FwViewport,
   FwScreen,
   FwDoppelgangerAny,
@@ -1203,13 +1166,6 @@ enum class EeGameCpp : uint32_t {
   FwWorldSpeed,
   FwGameClock,
   FwMeshGetZ,
-  MxTileOnLine,
-  MxLocationOnLine,
-  MxMeshLoad,
-  MxMeshSave,
-  MxSpaceTile,
-  MxTerrainLoadInto,
-  MxPrimitive,
   /// `*(EeGfxRfilLayout*)a[0]`: the render lists' members' places (ro_lists.rs)
   RlLayout,
   RlUnits,
@@ -1274,10 +1230,6 @@ enum class EeGameCpp : uint32_t {
   TexturesSetPath,
   ModelsSetPath,
   SoundSetPath,
-  /// `&map->mColoredRectangles[a0]` (an RTSColoredRectangle)
-  SnMapColoredAt,
-  /// `*a0 = gWorld.mMap->mU1955DC.data()` -> its size (the grid runs, four longs each)
-  TeMapGridRuns,
 };
 
 /// A `U2DRectangle<long>` as the C++ stores it: bottom, left, right, top.
@@ -2341,6 +2293,20 @@ void ee_gamecpp_map_ground_point(const void *mesh,
                                  const EeGe3DPoint *point,
                                  EeGe3DPoint *out);
 
+/// `ClearU1955DC` (0x1225ef): the continent outlines' runs emptied (EESelectedGroup::ShowSelectionAreas).
+void ee_gamecpp_map_clear_runs(void *map);
+
+/// `BuildAreaOutlines` (0x123e36): the runs emptied, then every edge of the `count` areas (`U2DRectangle<long>`s)
+/// not covered by another area of the same continent, split on space maps into the runs on the continent
+/// (ee_ge map_raise.rs area_outlines).
+///
+/// # Safety
+/// `areas` and `continents` hold `count` entries.
+void ee_gamecpp_map_area_outlines(void *map,
+                                  const void *areas,
+                                  const uint16_t *continents,
+                                  size_t count);
+
 /// EEMap::~EEMap: the region tables, tiles and visibility words freed, the terrain textures unloaded.
 void ee_gamecpp_map_destroy(void *map);
 
@@ -2384,6 +2350,13 @@ float ee_gamecpp_map_terrain_pitch(void *map, const EeGeTransformation *t);
 
 /// EEMap::GetTerrainRoll: from the ground heights 0.65 to either side of the location.
 float ee_gamecpp_map_terrain_roll(void *map, const EeGeTransformation *t);
+
+/// EEMap::FogSeen (`pass` 0: what the player saw becomes explored), ExploreUnseen (1: the unexplored becomes explored)
+/// and PrepareSave (2: the explored but unseen becomes unexplored for every player but 0, who then leave the
+/// doppelganger manager): the whole map's sight pass (ee_units tile_sight.rs) in its capture scope.
+void ee_gamecpp_map_sight_pass(void *map,
+                               uint32_t pass,
+                               void *player);
 
 /// EEMap::Initialize: empty (no tiles or region tables), its random generator seeded, the terrain sets registered.
 void ee_gamecpp_map_initialize(void *map);
@@ -3350,6 +3323,49 @@ void ee_gamecpp_mx_sight(void *map,
                          float radius,
                          bool shared,
                          bool add);
+
+/// RTSMap::GetNumRaisedCorners: the tile's corners at least 0.4 above its lowest one (0 off the map).
+long ee_gamecpp_map_raised_corners(void *map,
+                                   unsigned long x,
+                                   unsigned long y);
+
+/// RTSMap::IsTileFlat: the tile's corner heights differ by at most 0.7 times the map's scale (false off the map).
+bool ee_gamecpp_map_tile_flat(void *map,
+                              unsigned long x,
+                              unsigned long y);
+
+/// EEMap::IsAreaOnMap: the tiles a radius's diagonal away on each side of the tile are all on the map.
+bool ee_gamecpp_map_area_on_map(void *map,
+                                unsigned long x,
+                                unsigned long y,
+                                unsigned long radius);
+
+/// RTSMap::GetTileOnLine: the tile where the line meets the terrain (or the water surface, if asked, first) and its
+/// coordinates; NULL if nothing is hit.
+void *ee_gamecpp_map_tile_on_line(void *map,
+                                  const EeGe3DLine *line,
+                                  long *x,
+                                  long *y,
+                                  bool water);
+
+/// RTSMap::GetLocationOnLine: as [`ee_gamecpp_map_tile_on_line`], the hit point stored.
+void *ee_gamecpp_map_location_on_line(void *map,
+                                      const EeGe3DLine *line,
+                                      EeGe3DPoint *out,
+                                      bool water);
+
+/// RTSMap::Raise: a rectangle raised or smoothed, its edges spread, its normals and shorelines recomputed; the changed
+/// rectangle back through the in/out bounds.
+void ee_gamecpp_map_raise(void *map,
+                          long *left,
+                          long *right,
+                          long *top,
+                          long *bottom,
+                          float height,
+                          float slope,
+                          float edge_height,
+                          float edge_slope,
+                          bool raise);
 
 /// EEMap::PickScreenTile: the tile the ray through a screen point hits (optionally at the water surface).
 void *ee_gamecpp_mx_pick_tile(void *map,

@@ -4,7 +4,8 @@
 `EE-AOC.exe` (Windows), plus Linux and macOS builds. The game may diverge from the original. Long-term goals: Rust and
 deep, data-driven modding. There are no compatibility goals with the retail data, saves or multiplayer.
 
-Read first: `README.md` (what builds and how), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met and its
+Read first: `README.md` (what builds and how), `docs/PORTING.md` (porting C++ to Rust: the flow, the patterns, the
+checks, the lessons; start there for any port work), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met and its
 fix; keep it current), `docs/MODDING_PLAN.md` (rules as data, lifted caps, status), `docs/DATA_FORMATS.md`,
 `docs/MODEL_FORMATS.md`, `docs/AI_RESEARCH.md`, `tools/harness/README.md`.
 
@@ -196,8 +197,10 @@ Before merging or pushing any code change, all of these are required:
 
 ## Git
 
-- Work on `main`. For parallel agents, create worktrees by hand
-  (`git worktree add -b <name> ../empire_earth_next-<name> main`), merge them back with `--no-ff`, then remove them.
+- Port work happens on `rust`, the staging branch; `main` only takes a `rust` tip after the full check (gates
+  included) passes on it, and is then merged back into `rust` (docs/PORTING.md, "Branches and the flow of work").
+- For parallel agents, create worktrees by hand (`git worktree add -b <name> ../empire_earth_next-<name> origin/rust`;
+  `main` for work that targets main directly), merge them back with `--no-ff`, then remove them.
 - Merge, never rebase: both for upstream (see PORT.md "Upstream sync") and for `origin/main` when a push is
   rejected. The owner also pushes from other machines (e.g. macOS), so fetch before pushing.
 - Never push to the `upstream` remote (its push URL is disabled on purpose). Nothing about this repository goes to
