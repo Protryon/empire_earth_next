@@ -75,11 +75,7 @@ pub const EE_UNITS_GROUP_OP_CONTINENT_OF: i32 = 14;
 pub const EE_UNITS_GROUP_OP_POST_SELECTION: i32 = 29;
 /// player `a`'s `mGroups[c]` (0 past them)
 pub const EE_UNITS_GROUP_OP_PLAYER_GROUP: i32 = 31;
-/// `gWorld.mMap->ClearU1955DC()`
-pub const EE_UNITS_GROUP_OP_CLEAR_AREAS: i32 = 34;
-/// `gWorld.mMap->BuildAreaOutlines`: the `len` areas at `list` (each a `U2DRectangle<long>`: bottom, left, right,
-/// top), the continents at `list2`
-pub const EE_UNITS_GROUP_OP_AREA_OUTLINES: i32 = 35;
+// (34, 35 were the map's area outlines: host_fwd.rs sys, sim round 1)
 /// `gAEManager.mTemplates[c]->mRadius` into `io.f`
 pub const EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS: i32 = 36;
 // (37 was save_path: Rust since the paths lane's round 2)
@@ -442,19 +438,24 @@ impl GroupHost for GameGroups {
         taken
     }
     fn clear_area_outlines(&mut self) {
-        self.op(EE_UNITS_GROUP_OP_CLEAR_AREAS, 0, 0, 0, 0);
+        // SAFETY: the world's live map (`ee_gamecpp_map_clear_runs(gWorld.mMap)`)
+        unsafe {
+            crate::units::host_fwd::sys::gamecpp_map_clear_runs(crate::units::host_fwd::world_map() as usize as *mut _)
+        };
     }
     fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
         // (left, right, top, bottom) as `U2DRectangle<long>` holds them: bottom, left, right, top
         let areas: Vec<[c_long; 4]> =
             areas.iter().map(|a| [a[3] as c_long, a[0] as c_long, a[1] as c_long, a[2] as c_long]).collect();
-        let mut io = EeUnitsGroupIo {
-            list: areas.as_ptr().cast(),
-            len: areas.len(),
-            list2: continents.as_ptr().cast(),
-            ..Default::default()
+        // SAFETY: the world's live map, the two lists' common length
+        unsafe {
+            crate::units::host_fwd::sys::gamecpp_map_area_outlines(
+                crate::units::host_fwd::world_map() as usize as *mut _,
+                areas.as_ptr().cast(),
+                continents.as_ptr(),
+                areas.len(),
+            )
         };
-        self.io(EE_UNITS_GROUP_OP_AREA_OUTLINES, 0, 0, 0, 0, &mut io);
     }
     fn area_effect_radius(&mut self, template: i64) -> f32 {
         let mut io = EeUnitsGroupIo::default();

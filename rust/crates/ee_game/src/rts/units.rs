@@ -24,7 +24,7 @@ ee_base::cpp_shims! {
     fn store_linked(unit: usize) = ee_sim::units::unit_calls::shims::store_linked;
     fn store_remove(unit: usize) = ee_sim::units::unit_calls::shims::store_remove;
     fn unregister(unit: usize) = registry::unregister;
-    fn map_tile(map: usize, x: c_long, y: c_long) -> usize = ee_rtsucpp_map_tile;
+    fn map_tile(map: usize, x: c_long, y: c_long) -> usize = registry::map_tile;
     fn sight_on(unit: usize) = ee_sim::units::unit_calls::shims::sight_on_here;
     fn sight_off(unit: usize) = ee_sim::units::unit_calls::shims::sight_off_here;
     fn unit_reference(unit: usize) = ee_sim::units::unit_calls::shims::reference;
@@ -51,6 +51,10 @@ ee_base::cpp_shims! {
 mod registry {
     fn fields(unit: usize) -> *const ee_sim::world::unit_fields::EeUnitsRtsUnitFields {
         (unit + ee_sim::world::heads::RTS_UNIT_FIELDS) as *const _
+    }
+    /// `map->GetTile(x, y)` (0 off the map; was EEComplexUnit.cpp's `ee_rtsucpp_map_tile`)
+    pub(super) fn map_tile(map: usize, x: core::ffi::c_long, y: core::ffi::c_long) -> usize {
+        crate::gamecpp::map::map_tile(map, i64::from(x), i64::from(y))
     }
     pub(super) fn register(unit: usize) {
         // SAFETY: the RTS bodies hand a live unit

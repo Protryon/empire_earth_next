@@ -173,6 +173,10 @@ pub(crate) unsafe fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut 
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
         Some(match op {
+            // `gWorld.mMap->mTerrainMesh->GetIsValidTile(c, d)` (sim round 1)
+            crate::units::uai_cond::EE_UNITS_UAI_VALID_TILE => {
+                crate::units::host_fwd::world_mesh_q(crate::units::host_fwd::MAP_Q_VALID_TILE, c, d)
+            }
             EE_UNITS_COND_DISTANCE_3D => {
                 let io = io.as_mut()?;
                 io.f = distance_3d(a, io.p);
@@ -319,6 +323,11 @@ pub(crate) unsafe fn upd_read_fwd(ctx: *mut c_void, code: i32) -> Option<i64> {
         EE_UNITS_UPD_R_IS_PRIEST => {
             i64::from(crate::units::uc_is::ee_units_uc_is(class, crate::units::uc_is::EE_UNITS_UC_IS_PRIEST))
         }
+        // the calamity manager's `IsCalamityActive(0x17)`
+        // SAFETY: the game's export
+        crate::units::update::EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE => unsafe {
+            i64::from(crate::units::host_fwd::sys::g_calamity_active(0x17))
+        },
         // units round 21 (fork E): `gPhysics->GetRandom()` (its bits)
         EE_UNITS_ACT_R_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
         _ => return None,
@@ -336,6 +345,10 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
     unsafe {
         let (class, unit) = ((*x).mClass as usize as u64, (*x).mUnit as usize as u64);
         Some(match code {
+            crate::units::actions::EE_UNITS_ACT_PLACE_TRACK_DECAL => {
+                crate::units::host_fwd::sys::gamecpp_fx_place_track_decal(p(unit));
+                0
+            }
             // units round 21 (fork E): `ee_rts_player_kill_unit(unit->mPlayer, a, false)`
             EE_UNITS_UPD_X_KILL_UNIT => {
                 let player = (*crate::units::rec::rts(unit)).mPlayer;

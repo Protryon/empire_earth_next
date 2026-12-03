@@ -101,11 +101,6 @@ static const U2DPoint<long>* UUPoints(const long (*inTiles)[2]) { return reinter
 
 // (0x63deae, EEUUTileNearerToPoint, EEGetSortedRingTiles' sort order: ee_units uu.rs sorted_ring_tiles)
 
-void EEWorkFarm(EEComplexUnit* inTarget, EEComplexUnit* inUnit)
-{
-    ee_units_ub_body(EE_UNITS_UB_DO_WORK_FARM, UUHandle(inTarget), UUHandle(inUnit), 0, 0, 0);   // uu_body.rs
-}
-
 // Shows the wall ghosts for a wall line of a technology and player
 void EEPreviewWall(std::vector<EETileCoordinate>& inTiles, long inTechnology, long inPlayer)
 {
@@ -122,20 +117,7 @@ EEModel* EEGetPlayerClassGraphic(EEPlayer* inPlayer, EEUnitClass* inClass)
 
 // (EEFOFindNewTargetNearOldTarget's screen: inline in its header)
 
-// Computes a moving unit's Doppler pitch shift against the camera
-void EEGetDopplerPitch(EEUnit* inUnit, EESoundObject* inSound, float* outVolume, float* outPan, float* outPitch)
-{
-    ee_units_uu_doppler_pitch_of(UUHandle(inUnit), *outVolume, ::gWorld.mTransformation.GetX(), ::gWorld.mTransformation.GetY(),
-                                 ::gWorld.mTransformation.GetZ(), outPitch);   // uu_adapt.rs (UUTL kind 83)
-}
-
 // (0x642489, EEGetUnitAngle, and the escape point's sort by it, EEUUAngleLess: ee_units uu_world.rs unit_angle)
-
-// Tells whether a priest can convert the target
-bool EECanPriestConvert(EEComplexUnit* inUnit, EEComplexUnit* inTarget)
-{
-    return ee_units_ub_body(EE_UNITS_UB_DO_CAN_PRIEST_CONVERT, UUHandle(inUnit), UUHandle(inTarget), 0, 0, 0) != 0;
-}
 
 // (The target search of 0x243d43, EEUUTargetSearch with its filter 0x24ffca and scoring 0x25000c, and the tile
 // searches 0x24fcd1 / 0x2503d7, EEUUSearchTiles: ee_combat's search_target, search.rs; its constructor 0x643e0a is
@@ -173,7 +155,6 @@ extern "C" int64_t ee_units_sr_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
     case EE_UNITS_SR_LINE_OF_SIGHT: (*ioF)[0] = EESrComplex(inUnit)->GetLineOfSight(); return 0;
     case EE_UNITS_SR_POSITION_X: (*ioF)[0] = EESrComplex(inUnit)->mPhysicalModel.GetLocation().GetX(); return 0;
     case EE_UNITS_SR_POSITION_Y: (*ioF)[0] = EESrComplex(inUnit)->mPhysicalModel.GetLocation().GetY(); return 0;
-    case EE_UNITS_SR_UNIT_REGIONS: return UUHandle(gWorld.mMap->mUnitRegions);
     }
     return 0;
 }
@@ -206,31 +187,7 @@ extern "C" float ee_units_uu_host_sound_view(int32_t inWhich, const float (*inLo
     return 0.0f;
 }
 
-// Creates a paid building site (one hit point) of a unit type for a player at a tile
-EEUnit* EEMakeBuilding(EEPlayer* inPlayer, long inUnitType, long inX, long inY)
-{
-    return UUUnit(ee_units_ub_body(EE_UNITS_UB_DO_MAKE_BUILDING, UUHandle(inPlayer), 0, inUnitType, inX, inY));   // uu_body.rs
-}
-
-// Replaces a unit with a new one of another class (pack/unpack): hit points in proportion, goals, groups
-// and effects moved over
-// inUnit replaced by a new unit of inClass for inPlayer (EEMPackUnpack): hit points in proportion, the goals, groups
-// and effects moved over
-EEComplexUnit* EEReplaceUnit(EEComplexUnit* inUnit, unsigned long inPlayer, EEUnitClass* inClass)
-{
-    return static_cast<EEComplexUnit*>(UUUnit(ee_units_ub_body(EE_UNITS_UB_DO_REPLACE_UNIT, UUHandle(inUnit), UUHandle(inClass), (int64_t)inPlayer, 0, 0)));
-}
-
 // (0x6450f1, EEClearUnderBuilding: ee_units uu_world.rs clear_under_building)
-
-// Tells whether an enemy the unit may target is within its reach
-bool EEIsEnemyWithinRange(EEComplexUnit* inUnit) { return ee_units_cgq_is_enemy_within_range(UUHandle(inUnit)); }  // cg_query.rs (CBQR)
-
-// Finds the nearest free farm of the unit's player, ring by ring (the ring reached goes back)
-EEComplexUnit* EEFindFreeFarm(EEComplexUnit* inUnit, bool inFreeOnly, long* ioRing)
-{
-    return static_cast<EEComplexUnit*>(UUUnit(ee_units_uu_find_free_farm_at(UUHandle(static_cast<EEUnit*>(inUnit)), inFreeOnly, ioRing)));   // uu_adapt.rs
-}
 
 // (the EETileCoordinate twin of 0x64697b is gone: one tile type)
 
@@ -239,27 +196,9 @@ EEComplexUnit* EEFindFreeFarm(EEComplexUnit* inUnit, bool inFreeOnly, long* ioRi
 // in the manager's range, which the original indexed unchecked)
 bool EECanHeal(EEUnit* inUnit, EEComplexUnit* inTarget) { return ee_units_lf_can_heal(UUHandle(inUnit), UUHandle(inTarget)) != 0; }  // uu_fill.rs
 
-// Returns a unit around the given one whose gather goal works on it (searched in a random rotation)
-EEComplexUnit* EEGetWaitingGatherer(EEUnit* inUnit)
-{
-    return static_cast<EEComplexUnit*>(UUUnit(ee_units_ub_body(EE_UNITS_UB_DO_WAITING_GATHERER, UUHandle(inUnit), 0, 0, 0, 0)));
-}
-
 // (0x647125, EEGetEnemiesAround: ee_units uu_world.rs enemies_around)
 
 // (0x647316, EECanReach: ee_combat's can_reach, called by leaves.rs in_contact_range)
-
-// Tells whether a unit is close enough to a target to build or repair it
-bool EEIsInWorkReach(EEComplexUnit* inUnit, EEComplexUnit* inTarget)
-{
-    return ee_units_cgq_in_work_reach(UUHandle(inUnit), UUHandle(inTarget));   // cg_query.rs (CBRW)
-}
-
-// Tells whether a unit touches a target (collision spheres; walls count as radius 1)
-bool EEIsInContactRange(EEComplexUnit* inUnit, EEUnit* inTarget, float inDistanceSquared)
-{
-    return ee_units_cgq_in_contact_range(UUHandle(inUnit), UUHandle(inTarget), inDistanceSquared);   // cg_query.rs
-}
 
 // (the U2DPoint<long> twin of 0x648ecc is gone: one tile type)
 
@@ -304,12 +243,6 @@ extern "C" int64_t ee_units_lf_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     return 0;
 }
 
-// Moves a unit to a transformation, snapping to the closest tile when off the map
-void EEUpdateUnitTile(GETransformation* inTransformation, EEComplexUnit* inUnit, long* outX, long* outY)
-{
-    ee_units_ub_body(EE_UNITS_UB_DO_UPDATE_UNIT_TILE, UUHandle(inTransformation), UUHandle(inUnit), (int64_t)UUHandle(outX), (int64_t)UUHandle(outY), 0);
-}
-
 // Converts a unit to another player: a converted priest may hand over a civ power or upgrade, the class
 // follows the new owner, the new unit keeps hit points, actions and groups
 // inUnit converted to player inPlayer (the priests, the scenario effect): a converted priest or prophet may hand over
@@ -338,44 +271,18 @@ bool EECanPlace(EEPlayer* inPlayer, long inType, GE3DPoint* inLocation, long inX
 // ---- the unit utilities' world (ee_units uu.rs over uu_host.rs): units, classes, players, tiles, maps and continents
 // cross as their objects' addresses (a unit as its EEUnit*), the vectors as the C++ objects ----
 
-extern "C" uint8_t ee_units_uu_host_is_edge_tile(int32_t inX, int32_t inY) { return ::gWorld.mMap->IsEdgeTile((long)inX, (long)inY); }
-extern "C" int32_t ee_units_uu_host_raised_corners(uint64_t inMap, int32_t inX, int32_t inY)
-{
-    return (int32_t)ee_gamecpp_map_raised_corners(((EEMap*)(uintptr_t)inMap), inX, inY);
-}
-extern "C" float ee_units_uu_host_mesh_z(uint64_t inMap, int32_t inX, int32_t inY) { return ((EEMap*)(uintptr_t)inMap)->mTerrainMesh->GetZ(inX, inY); }
-extern "C" float ee_units_uu_host_mesh_ground(float inX, float inY) { return ::gWorld.GetMap()->mTerrainMesh->GetMeshZ(inX, inY); }
 
 // (the surrounding tiles: uu_host.rs over ucn_noted.rs and uc_rest.rs, into a list of these)
 extern "C" void* ee_units_uu_host_tiles_new() { return new std::vector<U2DPoint<long> >; }
 extern "C" void ee_units_uu_host_tiles_delete(void* inTiles) { delete static_cast<std::vector<U2DPoint<long> >*>(inTiles); }
 extern "C" void* ee_units_uu_host_units_new() { return new std::vector<EEUnit*>; }
 extern "C" void ee_units_uu_host_units_delete(void* inUnits) { delete static_cast<std::vector<EEUnit*>*>(inUnits); }
-extern "C" void ee_units_uu_host_ground_point(const float* inPoint, float* outPoint)
-{
-    ::gWorld.mMap->GetGroundPoint(GE3DPoint(inPoint[0], inPoint[1], inPoint[2]), *reinterpret_cast<GE3DPoint*>(outPoint));
-}
-extern "C" float ee_units_uu_host_terrain_tilt(const float* inMatrix, uint8_t inRoll)
-{
-    return inRoll ? ee_gamecpp_map_terrain_roll(::gWorld.mMap, GERust(GETransformation((const float(*)[4])inMatrix)))
-                  : ee_gamecpp_map_terrain_pitch(::gWorld.mMap, GERust(GETransformation((const float(*)[4])inMatrix)));
-}
 // a player's questions (uu_host.rs PLAYER_*; the unit set's in the player's place)
 extern "C" void ee_units_uu_host_set_transformation(uint64_t inComplex, const float* inMatrix)
 {
     ee_units_cu_set_transformation(static_cast<EEComplexUnit*>(UUUnit(inComplex)), &static_cast<const GETransformation&>(GETransformation((const float(*)[4])inMatrix)), true);
 }
 
-// a tile's questions: flat (the map's), visible to the player, a valid or a space tile of the terrain mesh
-extern "C" uint8_t ee_units_uu_host_tile_test(int32_t inWhich, uint64_t inTile, uint64_t inPlayer, int32_t inX, int32_t inY)
-{
-    switch (inWhich) {
-    case 0: return ee_gamecpp_map_tile_flat(::gWorld.mMap, inX, inY);
-    case 2: return ::gWorld.mMap->mTerrainMesh->GetIsValidTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
-    case 3: return ::gWorld.mMap->mTerrainMesh->GetIsSpaceTile((unsigned long)(uint32_t)inX, (unsigned long)(uint32_t)inY);
-    }
-    return 0;
-}
 // a tile list's questions: all in one area of the kind (inWhich 0), any shore tile
 extern "C" uint8_t ee_units_uu_host_tiles_test(int32_t inWhich, const long (*inTiles)[2], uint32_t inCount, int32_t inKind)
 {
@@ -450,7 +357,6 @@ extern "C" uint64_t ee_units_uu_host_world(int32_t inWhich, uint64_t inA, uint64
     case 36: return UUHandle(static_cast<EEUnit*>(::gWorld.GetUnit(inX)));
     case 42: return ee_units_cls_can_enter((gUnitClassTable[inX]), (static_cast<EEComplexUnit*>(UUUnit(inA))->mUnitClass)) != 0;
     case 43: return UUHandle((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (((EEUnitClass*)(uintptr_t)inA)), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)(((EEPlayer*)(uintptr_t)inB)->GetPlayerID()) * 2 + (inF != 0.0f), NULL));
-    case 44: return (uint64_t)(int64_t)ee_gamecpp_map_raised_corners(::gWorld.GetMap(), inX, inY);
     case 46: return (uint64_t)UUUnit(inA)->mTile->GetVisibility(((EEPlayer*)(uintptr_t)inB)->GetPlayerID());
     case 48: ee_units_player_pay(((EEPlayer*)(uintptr_t)inB), ((EEPlayer*)(uintptr_t)inB)->GetTechTree()->Get(((EEUnitClass*)(uintptr_t)inA)->GetTechnology()), 0x20, 1.0f); return 0;
     case 59: return UUHandle(gContinentManager.GetPathAreaAt(U2DPoint<long>(inX, inY)));
@@ -482,12 +388,6 @@ extern "C" void ee_units_uu_host_units_get(const void* inUnits, uint64_t* outUni
 extern "C" void ee_units_uu_host_units_set(void* outUnits, const uint64_t* inUnits, uint32_t inCount)
 {
     ((std::vector<EEUnit*>*)outUnits)->assign(reinterpret_cast<EEUnit* const*>(inUnits), reinterpret_cast<EEUnit* const*>(inUnits) + inCount);
-}
-
-// Makes the units on the footprint of a unit of inClass placed at inTile (or of inUnit) step aside for it
-void EEPlaceUnit(EEComplexUnit* inUnit, EEUnitClass* inClass, EEPlayer* inPlayer, const U2DPoint<long>& inTile, bool inArg)
-{
-    ee_units_uu_step_aside((uint64_t)(uintptr_t)inUnit, (uint64_t)(uintptr_t)inClass, (uint64_t)(uintptr_t)inPlayer, inTile.mX, inTile.mY, inArg);
 }
 
 // ---- the C++ of the unit utilities' Rust bodies (ee_units uu_body.rs; EE_UNITS_UB_*): one statement of the
@@ -580,7 +480,6 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_TRANSFORMATION_POSITION: UbObj<GETransformation>(inA)->GetPosition(*reinterpret_cast<GE3DPoint*>((*ioF))); return 0;
     case EE_UNITS_UB_TRANSFORMATION_MATRIX: memcpy((void*)(uintptr_t)inC, UbObj<GETransformation>(inA)->mMatrix, sizeof(UbObj<GETransformation>(inA)->mMatrix)); return 0;
     case EE_UNITS_UB_LOCATION_MATRIX: memcpy((void*)(uintptr_t)inC, UbObj<EEComplexUnit>(inA)->mPhysicalModel.GetLocation().mMatrix, 64); return 0;
-    case EE_UNITS_UB_CLOSEST_TILE: ::gWorld.mMap->GetClosestTile(reinterpret_cast<GE3DPoint*>((*ioF)), UbObj<long>((uint64_t)inC), UbObj<long>((uint64_t)inD)); return 0;
     case EE_UNITS_UB_SET_LOCATION: UbObj<EEComplexUnit>(inA)->mPhysicalModel.SetLocation(*UbObj<GETransformation>(inB)); return 0;
     case EE_UNITS_UB_NEXT_WAYPOINT_POINT: (long)ee_units_waypoints_start(UbObj<EEComplexUnit>(inA)->mWaypoints, &sUbPoint.mX, NULL); return 0;
     case EE_UNITS_UB_HEIGHT_AT: return (int64_t)UFloatBits(ee_units_ucn_height_at(EEUnitClass::H((UbObj<EEComplexUnit>(inA)->mUnitClass)), EEUnitClass::H((UbObj<EEComplexUnit>(inA))), sUbPoint.mX, sUbPoint.mY, sUbPoint.mZ));

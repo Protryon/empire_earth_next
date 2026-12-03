@@ -6311,13 +6311,6 @@ constexpr static const int32_t EE_UNITS_GROUP_OP_POST_SELECTION = 29;
 /// player `a`'s `mGroups[c]` (0 past them)
 constexpr static const int32_t EE_UNITS_GROUP_OP_PLAYER_GROUP = 31;
 
-/// `gWorld.mMap->ClearU1955DC()`
-constexpr static const int32_t EE_UNITS_GROUP_OP_CLEAR_AREAS = 34;
-
-/// `gWorld.mMap->BuildAreaOutlines`: the `len` areas at `list` (each a `U2DRectangle<long>`: bottom, left, right,
-/// top), the continents at `list2`
-constexpr static const int32_t EE_UNITS_GROUP_OP_AREA_OUTLINES = 35;
-
 /// `gAEManager.mTemplates[c]->mRadius` into `io.f`
 constexpr static const int32_t EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS = 36;
 
@@ -15564,8 +15557,6 @@ constexpr static const int32_t EE_UNITS_WP_REGION_SIZE = 15011;
 /// `EELocationGoalPoint(arg)` into the point; the world map's closest tile to the point (x | y << 32)
 constexpr static const int32_t EE_UNITS_WP_GOAL_POINT = 15012;
 
-constexpr static const int32_t EE_UNITS_WP_CLOSEST_TILE = 15013;
-
 /// `a` = whether the save has the part `HAS_*` (ee/EESaveGameFiles.h's predicates of the file's version)
 constexpr static const int32_t EE_UNITS_WORLD_HAS = 20;
 
@@ -20574,14 +20565,6 @@ extern int64_t ee_units_gt_host(int32_t op,
 /// Both are live units, on the simulation thread.
 uint64_t ee_units_gather_next_tree(uint64_t unit, uint64_t resource);
 
-extern uint8_t ee_units_uu_host_is_edge_tile(int32_t x, int32_t y);
-
-extern int32_t ee_units_uu_host_raised_corners(uint64_t map, int32_t x, int32_t y);
-
-extern float ee_units_uu_host_mesh_z(uint64_t map, int32_t x, int32_t y);
-
-extern float ee_units_uu_host_mesh_ground(float x, float y);
-
 /// a fresh `std::vector<U2DPoint<long> >` (a body's local list), and its end
 extern void *ee_units_uu_host_tiles_new();
 
@@ -20592,10 +20575,6 @@ extern void *ee_units_uu_host_units_new();
 
 extern void ee_units_uu_host_units_delete(void *v);
 
-extern void ee_units_uu_host_ground_point(const float *point, float *out);
-
-extern float ee_units_uu_host_terrain_tilt(const float *m, uint8_t roll);
-
 extern void ee_units_uu_host_set_transformation(uint64_t complex, const float *m);
 
 extern void ee_units_uu_host_tiles_set(void *v, const long (*tiles)[2], uint32_t count);
@@ -20605,12 +20584,6 @@ extern uint32_t ee_units_uu_host_units_len(const void *v);
 extern void ee_units_uu_host_units_get(const void *v, uint64_t *out);
 
 extern void ee_units_uu_host_units_set(void *v, const uint64_t *units, uint32_t count);
-
-extern uint8_t ee_units_uu_host_tile_test(int32_t which,
-                                          uint64_t tile,
-                                          uint64_t player,
-                                          int32_t x,
-                                          int32_t y);
 
 extern uint8_t ee_units_uu_host_tiles_test(int32_t which,
                                            const long (*tiles)[2],
