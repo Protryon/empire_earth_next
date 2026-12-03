@@ -25,10 +25,14 @@ pub fn slots(player: u64) -> usize {
     bounds(player).1
 }
 
-/// `mUnitClassUpgrades[i]` (unchecked, as the C++'s `operator[]`).
+/// `mUnitClassUpgrades[i]` (0 when there is no player, no array, or `i` is past the array: the C++ read past its
+/// vector, which the hosts' upgrades cannot survive).
 pub fn at(player: u64, i: usize) -> u64 {
-    let (begin, _) = bounds(player);
-    // SAFETY: the array's element i (the caller's index is in range, as the C++ statement's was)
+    let (begin, len) = bounds(player);
+    if begin.is_null() || i >= len {
+        return 0;
+    }
+    // SAFETY: element i of the array of len
     unsafe { *begin.add(i) as u64 }
 }
 
@@ -202,4 +206,18 @@ pub fn ucs(op: i32, unit: u64, f: &mut [f32; 4]) -> Option<i64> {
     // SAFETY: the player's live upgrade's record (as above)
     f[0] = unsafe { (*(upgrade as *const crate::world::stats_fields::EeUnitsUnitClassUpgradeFields)).mLaunchSpeed };
     Some(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scenario's world may have no player at slot 0 (scenario owners start at 1); its upgrades are none, not a
+    /// null dereference.
+    #[test]
+    fn no_player_has_no_upgrades() {
+        assert_eq!(slots(0), 0);
+        assert_eq!(at(0, 32), 0);
+        assert_eq!(upgrade(0, 32), 0);
+    }
 }

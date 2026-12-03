@@ -46374,3 +46374,17 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   `#[allow(clippy::too_many_arguments)]` with its reason.
 - **Checked:** both profiles link 0/0; `rust_build.py gate` PASS; `eedata.py check` PASS; `cppgate` PASS (37/37
   tables and the dumps identical); `gates.sh` PASS (tour, seeded AI game to the time cap, LAN game).
+
+## A scenario's reduced player count left extra player rows: a null player in the upgrade read (branch rust, 2026-12-03)
+
+- **The scenario editor keeps all 16 player rows; the count chooses the live ones.** A scenario saved after lowering the
+  count from 10 to 6 has `mNumPlayers = 6` and six world players (0..5), but the other computer rows are still written
+  in the file (and restored as closed/loaded players). The file is valid; the count is the authority.
+- **The civilization setup asked for player 6's upgrades.** The WER dump pinned it: fault at `0x60d0e8`
+  (`ee_sim::units::player_upgrades::bounds`), `rcx = 0`, the access violation's read at `0x310` (`null + the record's
+  mUnitClassUpgrades`); `gWorld.mNumPlayers` was 6. The frames came from `llvm-symbolizer --obj=EE-AOC.exe
+  --pdb=EE-AOC.pdb --relative-address`; the minidump's exception information is `[read, 0x310]`.
+- **Fix:** `player_upgrades::at` returns 0 for no player, no array or an index past it; `civ_direct::class_upgrade`
+  uses the bounds-checked `upgrade`. A missing player now means "no upgrade" (the hosts already treat 0 so), not a null
+  dereference. `cargo test -p ee_sim no_player_has_no_upgrades` pins it. EE-SIM's `--scenario` path still shows an
+  `EEUIFError` form on this file; the crash is gone, that dialog is a separate look.
