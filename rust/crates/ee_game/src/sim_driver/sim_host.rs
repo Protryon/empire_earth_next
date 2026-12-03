@@ -281,7 +281,7 @@ pub fn request_save(name: &str) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let text = gc::Owned::new(gc::O::StrNew, gc::O::StrFree);
     crate::gamecpp::preferences::set_text(text.0, true, name.as_bytes());
-    let tick = gc::h(gc::O::CommCTsProcessed, 0, &[]);
+    let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
     let time = i64::from(ee_base::time::ee_time_get());
     // load, quiet, tick, time, auto-save, the wait id, the name
     let values = [
@@ -370,7 +370,7 @@ fn first_building(player: c_ulong) -> usize {
         {
             return u;
         }
-        u = gc::h(gc::O::UnNext, u, &[]) as usize;
+        u = crate::gamecpp::records::unit_next(u);
     }
     0
 }
@@ -431,7 +431,7 @@ pub fn volcano_boulders() -> Vec<c_ulong> {
             if h(O::UnitType, u, &[]) == boulder {
                 out.push(gc::h(gc::O::RoUnitId, u, &[]) as c_ulong);
             }
-            u = gc::h(gc::O::UnNext, u, &[]) as usize;
+            u = crate::gamecpp::records::unit_next(u);
         }
     }
     out
@@ -639,7 +639,7 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
         {
             all.push(c);
         }
-        u = gc::h(gc::O::UnNext, u, &[]) as usize;
+        u = crate::gamecpp::records::unit_next(u);
     }
     all
 }

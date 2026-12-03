@@ -1079,6 +1079,15 @@ pub(crate) fn sci_form_manager(form: usize) -> usize {
 pub(crate) fn pgs_new_manager(form: usize) {
     direct::form_call(ui(form), EeUiFormCall::SetFormManager, direct::post_game_manager_new() as isize, 0);
 }
+/// `delete control` (a `UIControl*` no form holds).
+pub(crate) fn control_delete(control: usize) {
+    direct::control_delete(ui(control));
+}
+/// `delete key` (a `UIHotKey*`).
+pub(crate) fn hot_key_delete(key: usize) {
+    direct::hot_key_delete(ui(key));
+}
+
 /// `form->SetFormManager(m)`.
 pub(crate) fn sci_form_set_manager(form: usize, m: usize) {
     direct::form_call(ui(form), EeUiFormCall::SetFormManager, m as isize, 0);

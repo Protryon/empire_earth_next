@@ -1,10 +1,7 @@
-//! `EECBCivilizationFiles.cpp`'s `EELoadCivilization` in Rust over one-statement shims (UI lane round 12): the file
-//! found on the data path (else the startup volume's spec, through the unit's global spec as the original built
-//! it), read whole, parsed by `ee_sim::tech::civ_file`, its name and upgrades handed back, a parse error shown;
-//! then the capture's CVLD hook. The C++ function is one forward.
-
-// the forward is the FFI module's (absent from a test binary)
-#![cfg_attr(test, allow(dead_code))]
+//! `EECBCivilizationFiles.cpp`'s `EELoadCivilization` in Rust (UI lane round 12; player/tech round 13: no C++
+//! function any more, the upgrades a Rust list): the file found on the data path (else the startup volume's spec,
+//! through the unit's global spec as the original built it), read whole, parsed by `ee_sim::tech::civ_file`, its
+//! name set and its upgrades appended, a parse error shown; then the capture's CVLD record.
 
 use core::ffi::{c_long, c_ulong};
 
@@ -13,20 +10,31 @@ use crate::screens::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimPtrOut, EeScr
 /// `kCivKey`: a civilization file's extension.
 const CIV_KEY: &[u8] = b".civ";
 
-/// `EELoadCivilization(name, directory, out name, out upgrades)` -> the read's result. `name` and `directory` are
-/// the `UString*`s, `out_name` the `UWideString*`, `out_upgrades` the `std::vector<EECivUpgrade>*`.
+/// A list's upgrades as the bytes a shim text carries (little-endian u32s).
+pub(crate) fn upgrade_bytes(upgrades: &[u32]) -> Vec<u8> {
+    upgrades.iter().flat_map(|u| u.to_le_bytes()).collect()
+}
+
+/// The upgrades of a shim text's bytes ([`upgrade_bytes`]).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn upgrades_of(bytes: &[u8]) -> Vec<u32> {
+    bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect()
+}
+
+/// `EELoadCivilization(name, EEGetCivilizationDirectory(user), out name, out upgrades)` -> the read's result.
+/// `name` is the file's name (cut at its first 0, as the callers' `UString(const char*)`), `out_name` the
+/// `UWideString*` the file's name is assigned to, `upgrades` the list the file's upgrades are appended to.
 pub(crate) fn load_civilization<C: Cpp + ?Sized>(
     c: &mut C,
-    name: usize,
-    directory: usize,
+    name: &[u8],
+    user: bool,
     out_name: usize,
-    out_upgrades: usize,
+    upgrades: &mut Vec<u32>,
 ) -> c_long {
-    let mut n = Vec::new();
-    c.civl_string(name, EeScreensShimOut::of(&mut n));
+    let n = &name[..name.iter().position(|b| *b == 0).unwrap_or(name.len())];
     let mut d = Vec::new();
-    c.civl_string(directory, EeScreensShimOut::of(&mut d));
-    let mut file_name = n.clone();
+    c.civl_directory(user, EeScreensShimOut::of(&mut d));
+    let mut file_name = n.to_vec();
     file_name.extend_from_slice(CIV_KEY);
     let mut path = d.clone();
     path.extend_from_slice(&file_name);
@@ -54,16 +62,15 @@ pub(crate) fn load_civilization<C: Cpp + ?Sized>(
         if let Some(text) = &read.name {
             c.civl_set_name(out_name, EeScreensShimText::of(text));
         }
-        for &u in &read.upgrades {
-            c.civl_upgrade_push(out_upgrades, u);
-        }
+        upgrades.extend_from_slice(&read.upgrades);
         if let Some(error) = read.error.as_ref().filter(|e| !e.is_empty()) {
             c.civl_message(EeScreensShimText::of(error));
         }
     }
     c.civl_close(file);
     c.civl_delete(file);
-    c.civl_capture(name, directory, result as i64, out_name, out_upgrades);
+    let list = upgrade_bytes(upgrades);
+    c.civl_capture(EeScreensShimText::of(n), user, result as i64, out_name, EeScreensShimText::of(&list));
     result
 }
 
@@ -75,15 +82,19 @@ mod tests {
     #[test]
     fn a_file_not_on_the_data_path_is_the_startup_volumes() {
         let mut fake = Fake::default();
-        fake.text("civl_string", b"cbgate1").text("civl_string", b"Civilizations\\");
+        fake.text("civl_directory", b"Civilizations\\");
         fake.answer("civl_find", &[2]).answer("civl_spec_new", &[40]).answer("civl_open", &[5]);
-        assert_eq!(load_civilization(&mut fake, 1, 2, 3, 4), 5);
+        let mut upgrades = vec![7];
+        assert_eq!(load_civilization(&mut fake, b"cbgate1\0x", false, 3, &mut upgrades), 5);
         let calls = fake.calls();
         assert!(
             calls.contains("civl_find(\"Civilizations\\\\cbgate1.civ\", out)\ncivl_spec_new()\ncivl_global_volume()")
         );
         assert!(
-            calls.ends_with("civl_open(40)\ncivl_close(40)\ncivl_delete(40)\ncivl_capture(1, 2, 5, 3, 4)"),
+            calls.ends_with(
+                "civl_open(40)\ncivl_close(40)\ncivl_delete(40)\n\
+                 civl_capture(\"cbgate1\", false, 5, 3, \"\\u{7}\\0\\0\\0\")"
+            ),
             "{calls}"
         );
     }
@@ -91,10 +102,12 @@ mod tests {
     #[test]
     fn an_empty_file_reads_as_nothing() {
         let mut fake = Fake::default();
-        fake.text("civl_string", b"x").text("civl_string", b"d/").out("civl_find", 30);
-        let r = load_civilization(&mut fake, 1, 2, 3, 4);
+        fake.text("civl_directory", b"d/").out("civl_find", 30);
+        let mut upgrades = Vec::new();
+        let r = load_civilization(&mut fake, b"x", true, 3, &mut upgrades);
         let calls = fake.calls();
         assert!(calls.contains("civl_length(30, out)\ncivl_buffer_resize(0)\ncivl_buffer(out)\n"), "{calls}");
-        assert!(calls.ends_with(&format!("civl_capture(1, 2, {r}, 3, 4)")));
+        assert!(calls.starts_with("civl_directory(true, out)\n"), "{calls}");
+        assert!(calls.ends_with(&format!("civl_capture(\"x\", true, {r}, 3, \"\")")));
     }
 }

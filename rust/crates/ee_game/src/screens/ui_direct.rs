@@ -124,6 +124,13 @@ pub(crate) fn ui_message(op: u32, a: i64) -> Option<i64> {
 /// `kMainGameIngameOptions` (ee/EEUIManager.h): the main game form's options button.
 const MAIN_GAME_OPTIONS: c_ulong = 3;
 
+/// `((UIBlinkingButton*)gUIManager->GetMainGameForm()->GetControl(kMainGameIngameOptions))->SetIsBlinking(true)` (the
+/// physics' options blink).
+pub(crate) fn options_button_blink() {
+    let button = direct::control(ui_objects::main_game_form(), MAIN_GAME_OPTIONS);
+    direct::button_call(button, ee_ui::buttonobj::EeUiButtonCall::BlinkSetIsBlinking, 1, 0);
+}
+
 /// The screens' ops (`EEScreens.cpp`'s `ee_screenscpp_call`) on the main game form's toolkit objects and record.
 pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
     use crate::screens::main_game::*;

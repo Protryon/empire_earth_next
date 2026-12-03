@@ -66,7 +66,7 @@ pub mod cu_misc;
 pub mod cu_more;
 pub mod cu_small;
 #[cfg(not(test))]
-mod cu_view;
+pub(crate) mod cu_view;
 pub mod cu_wheel;
 pub mod cu_world;
 pub mod dm_body;
@@ -213,7 +213,7 @@ pub mod uc_media;
 mod uc_mock;
 pub mod uc_produce;
 pub mod uc_rest;
-mod uc_scratch_view;
+pub(crate) mod uc_scratch_view;
 pub(crate) mod uc_view;
 pub mod uca_air;
 mod uca_view;

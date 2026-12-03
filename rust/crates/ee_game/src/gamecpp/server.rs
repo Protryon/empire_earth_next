@@ -16,7 +16,7 @@ use super::message::prts;
 use super::server_direct as sd;
 use super::session_objs::{ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert};
 use super::wstr::{self, WStr};
-use super::{h, hp, net, session_objs, Owned, O, P};
+use super::{h, hp, net, session_objs, O, P};
 use crate::screens::editor_selt::EeScreensSeltArg as Arg;
 use ee_net::msgid::NEMessageID;
 use ee_net::net::ffi_comms::EeNetCommsField;
@@ -503,8 +503,8 @@ fn display(text: i64, cancel: bool, flag: bool) {
 }
 
 /// Back to the game list (the lobby service's leave).
-fn won_leave(f: P) {
-    h(O::WonNetClearGameList, f, &[]);
+fn won_leave(_f: P) {
+    crate::gamecpp::sim_calls::won_call(ee_won_lobby::wonnet::EeWonNetCall::ClearGameList);
     sd::won_call(ee_won_lobby::wonnet::EeWonNetCall::RejoinRoom, 0);
 }
 
@@ -621,7 +621,7 @@ fn world(v: &[i64; 8]) -> i64 {
     match v[0] {
         EE_NETMSG_SESS_WORLD_PLAYER => crate::gamecpp::records::g_player(v[1] as usize) as i64,
         EE_NETMSG_SESS_WORLD_PLAYER_BY_SLOT => super::message::player_by_slot(v[1]) as i64,
-        EE_NETMSG_SESS_WORLD_IS_HUMAN => h(O::PlIsHuman, pl, &[]),
+        EE_NETMSG_SESS_WORLD_IS_HUMAN => i64::from(crate::gamecpp::records::player_is_human(pl)),
         EE_NETMSG_SESS_WORLD_SLOT => prts(pl).mSlot as i64,
         EE_NETMSG_SESS_WORLD_HAS_HUMAN => (!pobj(pl).mHumanPlayer.is_null()) as i64,
         EE_NETMSG_SESS_WORLD_ID => prts(pl).mPlayerID as i64,
@@ -668,7 +668,7 @@ fn world(v: &[i64; 8]) -> i64 {
 
 /// A header's versions set to the game's (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`).
 fn set_header_versions(header: P) {
-    let (major, minor) = (h(O::FwSaveMajor, 0, &[]) as c_ulong, h(O::FwSaveMinor, 0, &[]) as c_ulong);
+    let (major, minor) = (super::global_objects::kSaveGameMajorVersion, super::global_objects::kSaveGameMinorVersion);
     let f = super::persist_parts::hdr(header);
     // SAFETY: the live header's record
     unsafe {
@@ -681,7 +681,7 @@ fn set_header_versions(header: P) {
 fn xfer_game_file(f: P, load_type: i64, slot: i64) {
     let mut file: P = 0;
     if sd::open_lobby_game_file(load_type == 2, &mut file) {
-        let header = Owned::new(O::PsHeaderNew, O::PsHeaderDelete);
+        let header = super::persist_parts::Header::new();
         set_header_versions(header.0);
         let loaded =
             super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file as *mut c_void) == 0;
@@ -836,7 +836,7 @@ pub extern "C" fn ee_gamecpp_client_xfer_file(name: *const c_void, size: c_ulong
     sd::file_set_file(file, &wstr::bytes(name));
     let ok = if sd::file_open(file, 1) {
         sd::file_close(file);
-        let header = Owned::new(O::PsHeaderNew, O::PsHeaderDelete);
+        let header = super::persist_parts::Header::new();
         set_header_versions(header.0);
         super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file as *mut c_void);
         // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum

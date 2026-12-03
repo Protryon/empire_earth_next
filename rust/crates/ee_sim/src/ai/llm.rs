@@ -72,6 +72,8 @@ fn state() -> &'static Mutex<State> {
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// `EECPNextLLMConfigure`: the transport's settings (the Lua side calls it from its settings).
+// (the C++ call's argument list, one setting per argument)
+#[allow(clippy::too_many_arguments)]
 pub fn configure(
     url: &str,
     key: &str,
@@ -94,7 +96,7 @@ pub fn configure(
     s.timeout_s = if timeout_s > 0 && timeout_s < 300 { timeout_s } else { 20 };
     s.think = think;
     s.max_tokens = if max_tokens > 0 && max_tokens <= 4096 { max_tokens } else { 300 };
-    s.temperature = if temperature >= 0 && temperature <= 200 { temperature } else { 80 };
+    s.temperature = if (0..=200).contains(&temperature) { temperature } else { 80 };
     s.extra.clear();
     s.extra.push_str(extra);
 }
@@ -222,13 +224,10 @@ fn json_escape(out: &mut Vec<u8>, text: &[u8]) {
 
 /// `http(s)://host[:port][/path]` -> (host, port, path, secure).
 fn parse_url(url: &str) -> Option<(String, u16, String, bool)> {
-    let (rest, secure) = if let Some(rest) = url.strip_prefix("https://") {
-        (rest, true)
-    } else if let Some(rest) = url.strip_prefix("http://") {
-        (rest, false)
-    } else {
-        return None;
-    };
+    let (rest, secure) = url
+        .strip_prefix("https://")
+        .map(|rest| (rest, true))
+        .or_else(|| url.strip_prefix("http://").map(|rest| (rest, false)))?;
     let (authority, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),

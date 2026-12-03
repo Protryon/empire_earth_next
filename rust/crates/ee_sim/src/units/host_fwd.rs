@@ -329,6 +329,28 @@ pub(crate) fn resource_users(unit: u64) -> i32 {
     unsafe { sys::gamecpp_world_resource_users(p(crate::world::layout::layout().world_address), p(unit), 0) as i32 }
 }
 
+/// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
+/// technology: tech tree_objects.rs, as cp town_world.rs reads it)
+fn node_kind(unit: u64) -> i64 {
+    let (player, technology) = {
+        // SAFETY: the hosts' live unit, read on the simulation thread
+        let t = unsafe { crate::world::WorldRead::begin() };
+        // SAFETY: as above
+        let Some(u) = (unsafe { crate::world::UnitView::of(&t, unit) }) else { return -1 };
+        (u.player().map_or(0, |p| p.handle()), u.class().map_or(0, |c| c.technology()))
+    };
+    use crate::tech::tree_objects as to;
+    // SAFETY: the unit's live player and its tree; a live node's data
+    unsafe {
+        let node = to::tree_get(to::player_tree(player as usize) as *mut _, technology as c_long);
+        if node.is_null() {
+            -1
+        } else {
+            (*(*node).mData).mKind as i64
+        }
+    }
+}
+
 /// `EEUnitBehavior::sTable[i]` (ee_data's unit behaviours list)
 fn behavior(i: i64) -> usize {
     ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i as usize) as usize
@@ -1090,6 +1112,8 @@ pub(crate) unsafe fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32
                 0
             }
             crate::units::sight_host::EE_UNITS_SIGHT_ENABLED => sight_updates(),
+            // the unit's tech tree node's kind (-1: none)
+            crate::units::sight_host::EE_UNITS_SIGHT_U_NODE_KIND => node_kind(a) as i32 as i64,
             // the player a's first sighting: mSavedGroups.Reset(0x18, 1)
             crate::units::tile_sight_host::EE_UNITS_TILE_SIGHT_FIRST => stats(a, 1, 0x18),
             crate::units::sight_host::EE_UNITS_SIGHT_SHOW | crate::units::sight_host::EE_UNITS_SIGHT_SHOW_OFF => {
@@ -1215,6 +1239,8 @@ pub(crate) unsafe fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
                 sys::gamecpp_minimap_doppelganger(minimap(), p(a), b as c_long, c as c_long, wall, false);
                 0
             }
+            // GetTechTreeNode() != NULL && its mData->mKind == 4 (a wonder)
+            EE_UNITS_DM_IS_WONDER => i64::from(node_kind(a) == 4),
             EE_UNITS_DM_IS_SEEN_BY => i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b as u64, true)),
             _ => return None,
         })

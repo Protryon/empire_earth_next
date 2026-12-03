@@ -417,7 +417,7 @@ pub extern "C" fn ee_gamecpp_capture_contagion_save() {
     if !active() {
         return;
     }
-    let minor = h(O::FwSaveMinor, 0, &[]) as c_ulong;
+    let minor = super::global_objects::kSaveGameMinorVersion;
     let m = super::calamity_objects::contagion_rust();
     let mut r = Record::default();
     // SAFETY: the world's live contagion manager, our copy and memory files
@@ -719,7 +719,7 @@ fn living_unit(pl: P, skip: i64) -> P {
             }
             skip -= 1;
         }
-        u = hp(O::UnNext, u, &[]);
+        u = crate::gamecpp::records::unit_next(u);
     }
     0
 }

@@ -120,7 +120,8 @@ mod tests {
         assert_eq!(reason_name(13), c"no_dropoff");
         assert_eq!(reason_name(0), c"-");
         assert_eq!(event_name(4, c"?"), c"group_wants");
-        assert_eq!(event_name(5, c"unknown"), c"unknown");
+        assert_eq!(event_name(5, c"unknown"), c"tribute");
+        assert_eq!(event_name(6, c"unknown"), c"help_request");
     }
 
     #[test]

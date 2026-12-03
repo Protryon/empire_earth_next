@@ -35,12 +35,6 @@ public:
         this->mName = inName;
         this->mUnchanged = false;
     }
-    // 0x12c898: 0x12c847(id, inPlayer, inFlag) for every id of inUpgrades (EEMCivUpgradesPurchased; provisional name)
-    void AddUpgrades(std::vector<EECivUpgrade>& inUpgrades, long inPlayer, bool inFlag)   // stops at the first that fails
-    {
-        ee_gamecpp_civ_add_upgrades(this, inUpgrades.data(), inUpgrades.size(), inPlayer, inFlag);
-    }
-
     // 0x12c74c, ret12/status: the purchased upgrades, points, flags and name (old versions: a narrow name); the first
     // read error
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)

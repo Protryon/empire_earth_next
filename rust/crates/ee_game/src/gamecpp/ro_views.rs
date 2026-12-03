@@ -22,7 +22,7 @@ use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
 use ee_render::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
 use ee_render::gfx::lighting::EeGfxLighting;
-use ee_render::gfx::rfil::{ee_gfx_rfil_active, ee_gfx_rfil_write, EeGfxRfilPairs};
+use ee_render::gfx::rfil::{self, EeGfxRfilPairs};
 use ee_render::gfx::ro_terrain::{
     ee_gfx_ro_terrain_create, ee_gfx_ro_terrain_frame, ee_gfx_ro_terrain_release, ee_gfx_ro_terrain_render,
     EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene,
@@ -38,7 +38,7 @@ use super::rast::{
 };
 use super::render_object::ee_gamecpp_ro_lighting;
 use super::ro_units::{lists_view, raster, RU_UNIT_PANEL_ACTIVE};
-use super::{h, hd, hp, ptr, O, P};
+use super::{h, hp, ptr, O, P};
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
 /// right panel's left, as fractions of the game window).
@@ -221,7 +221,7 @@ pub extern "C" fn ee_gamecpp_gs_render_scene() {
                 shadow_scale: u.shadow_scale,
                 ground_z: u.ground_z,
                 scale: u.scale,
-                class_scale: hd(O::GsClassScale, 0, &[u.unit_class_index as i64], &[]),
+                class_scale: super::records::uc(super::records::uc_at(u.unit_class_index as usize)).mScale,
                 opacity: u.opacity,
             });
         }
@@ -359,9 +359,7 @@ extern "C" fn te_grid_lines(_: *mut c_void) {
 
 /// The frame's textured 3D lines (`gU529050`).
 extern "C" fn te_lines(_: *mut c_void) {
-    for i in 0..h(O::RoLinesCount, 0, &[]) {
-        h(O::TeDraw3DLine, 0, &[i]);
-    }
+    super::ro_lists::draw_lines();
 }
 
 extern "C" fn te_effects(_: *mut c_void) {
@@ -456,7 +454,7 @@ pub extern "C" fn ee_gamecpp_sn_take() {
     // the world's camera, read under the world's lock
     let camera = super::records::g_rts().mTransformation;
     let yaw = super::records::g_rts().mCameraYaw;
-    let pitch = hd(O::SnCameraPitch, 0, &[], &[]);
+    let pitch = super::records::g_rts().mCameraPitch;
     let cinematic = super::records::g_fields().mInCinematic;
     let map = super::map::world_map();
     let mesh = if map != 0 { mesh_of(map) } else { std::ptr::null() };
@@ -569,7 +567,7 @@ pub extern "C" fn ee_gamecpp_mo_release(mouse: *mut c_void) -> c_long {
 /// RFIL's fill record of the frame (EERenderObject::FillRenderLists, under the world's read lock): the render lists'
 /// view and the world's key. `info` is FillRenderLists' frame state (EERenderFrameInfo).
 pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: bool, sway: u32, unit_count: f32) {
-    if !ee_gfx_rfil_active() {
+    if !rfil::active() {
         return;
     }
     let mut f = lists_view();
@@ -590,7 +588,7 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     f.fighting = fighting;
     f.unit_count = unit_count;
     // SAFETY: the record lives through the call
-    unsafe { ee_gfx_rfil_write(&f) };
+    unsafe { rfil::write(&f) };
 }
 
 // ---- EEEffect's storm bounds (EEEffectHost.cpp)

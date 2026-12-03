@@ -18,7 +18,7 @@ use crate::units::cls_building::{self as bld, BuildingHost};
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
-use crate::units::uu_host::{set_tiles, set_units, tiles_of, units_of, Game};
+use crate::units::uu_host::{set_units, units_of, Game};
 use crate::units::uu_tiles::Tile;
 
 /// One host operation's values.
@@ -98,10 +98,6 @@ pub const EE_UNITS_CLS_SHORE_IN_REGION: i32 = 2;
 pub const EE_UNITS_CLS_SHORE_NEXT_TO: i32 = 3;
 /// `gContinentManager.GetAdjacentIDs(list, b)` (each id pushed as a pair's x)
 pub const EE_UNITS_CLS_ADJACENT_IDS: i32 = 4;
-/// `EEGetTilesInRadius(c, d, 2, true, list)`
-pub const EE_UNITS_CLS_TILES_IN_RADIUS: i32 = 6;
-/// `U2DPoint(c, d).GetLineTiles(U2DPoint(io.a, io.b), 1.0f, list)`
-pub const EE_UNITS_CLS_LINE_TILES: i32 = 7;
 /// unit `a`'s `SetLocation(io.p, false)`
 pub const EE_UNITS_CLS_SET_LOCATION: i32 = 10;
 /// unit `a`'s `mCargo[c]`
@@ -116,8 +112,6 @@ pub const EE_UNITS_CLS_NEXT_WAYPOINT: i32 = 16;
 pub const EE_UNITS_CLS_QUEUE_GOALS: i32 = 17;
 /// unit `a`'s `mStats->GetMaxVelocity()` into `io.p[0]`, `GetMaxAngularVelocity()` into `io.p[1]`
 pub const EE_UNITS_CLS_TURN_SPEEDS: i32 = 18;
-/// `EEGetTilesNearPoint(io.p, io.f, list)`
-pub const EE_UNITS_CLS_TILES_NEAR_POINT: i32 = 19;
 /// unit `a`'s `mHomeBase`
 pub const EE_UNITS_CLS_HOME_BASE: i32 = 20;
 /// unit `a`'s `DropPath()`
@@ -370,10 +364,14 @@ impl TrHost for ClsGame {
         self.0.tile_line(from[0], from[1], to[0], to[1], true, false)
     }
     fn tiles_in_radius(&mut self, at: Tile) -> Vec<Tile> {
-        self.list(EE_UNITS_CLS_TILES_IN_RADIUS, 0, 0, at[0] as i64, at[1] as i64, [0, 0])
+        let mut tiles = Vec::new();
+        crate::units::uu_ffi::tiles_in_radius(at[0], at[1], 2, true, &mut tiles);
+        tiles
     }
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
-        self.list(EE_UNITS_CLS_LINE_TILES, 0, 0, from[0] as i64, from[1] as i64, to)
+        // `U2DPoint(from).GetLineTiles(U2DPoint(to), 1.0f, list)` (ee_base u2d.rs)
+        let (from, to) = ([from[0] as c_long, from[1] as c_long], [to[0] as c_long, to[1] as c_long]);
+        ee_base::math::u2d::line_tiles(from, to, 1.0).iter().map(|t| [t[0] as i32, t[1] as i32]).collect()
     }
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32 {
         // EEGetPathLengthTo(unit, tile, 0x10, walls): ee_units_uu_path_length_to (its note included)
@@ -455,15 +453,9 @@ impl AirHost for ClsGame {
         self.0.tile_line(from[0], from[1], to[0], to[1], true, false)
     }
     fn tiles_near_point(&mut self, point: Ge3DPoint, distance: f32) -> Vec<Tile> {
-        let mut handle = EeUnitsClsListHandle::default();
-        let mut io = EeUnitsClsIo {
-            f: distance,
-            p: [point.x, point.y, point.z],
-            list: std::ptr::addr_of_mut!(handle).cast(),
-            ..Default::default()
-        };
-        self.call(EE_UNITS_CLS_TILES_NEAR_POINT, 0, 0, 0, 0, &mut io);
-        handle.tiles
+        let mut tiles = Vec::new();
+        crate::units::uu_ffi::tiles_near_point([point.x, point.y, point.z], distance, &mut tiles);
+        tiles
     }
 }
 
@@ -839,6 +831,12 @@ pub unsafe extern "C" fn ee_units_tr_filter_loadable(
     }
 }
 
+/// `FilterLoadable` over Rust lists.
+pub fn tr_filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64, rejected: &mut Vec<u64>) {
+    let (mut h, cls) = game(class);
+    tr::filter_loadable(&mut h, cls, units, transport, rejected);
+}
+
 /// `EEUnitClass::HasArrived` of the naval transport.
 #[no_mangle]
 pub extern "C" fn ee_units_tr_naval_has_arrived(unit: u64, value: f32) -> bool {
@@ -892,29 +890,9 @@ pub extern "C" fn ee_units_cls_dock_facing(x: u32, y: u32) -> i32 {
     bld::dock_facing(&mut ClsGame(Game), x, y)
 }
 
-/// `EEGetWallGateTiles` (appended to `out`, a `std::vector<U2DPoint<long> >`).
-///
-/// # Safety
-/// `out` is a live vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cls_wall_gate_tiles(x: i32, y: i32, direction: i32, out: *mut c_void) {
-    // SAFETY: the caller's contract
-    unsafe {
-        let mut tiles = tiles_of(out);
-        tiles.extend(bld::wall_gate_tiles([x, y], direction));
-        set_tiles(out, &tiles);
-    }
-}
-
-/// `EEAreTilesLevel` (`tiles` a `std::vector<U2DPoint<long> >`).
-///
-/// # Safety
-/// `tiles` is a live vector.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_cls_tiles_level(tiles: *const c_void) -> bool {
-    // SAFETY: the caller's contract
-    let list = unsafe { tiles_of(tiles) };
-    bld::tiles_level(&mut ClsGame(Game), &list)
+/// `EEAreTilesLevel`.
+pub fn tiles_level(tiles: &[Tile]) -> bool {
+    bld::tiles_level(&mut ClsGame(Game), tiles)
 }
 
 /// The gate's `AreEnemiesNear` (`passers` false) or `IsPasserNear`.
@@ -1087,6 +1065,9 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
 
 impl crate::units::uai_cond::UaiHost for ClsGame {
     fn uai(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsCondIo) -> i64 {
+        if op == crate::units::uai_cond::EE_UNITS_UAI_WAIT_SCALE {
+            return crate::units::uai_cond::UNIT_AI_WAIT_SCALE;
+        }
         // SAFETY: the C++ statement reads live objects the bodies hand it (the plain record reads and stores
         // first: cu_view.rs)
         unsafe {

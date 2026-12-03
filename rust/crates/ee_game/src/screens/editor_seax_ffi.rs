@@ -188,18 +188,41 @@ impl SeaxHost for Seax {
         if let Some(r) = crate::screens::editor_tech::seax(op, a.p) {
             return r;
         }
-        unsafe {
-            sys::ee_screenscpp_seax(
-                op,
-                a.p as *mut c_void,
-                a.q as *mut c_void,
-                a.t.as_mut_ptr(),
-                a.i.as_mut_ptr(),
-                a.f.as_mut_ptr(),
-            )
+        // the lasso's picked ids (were EESEARust.cpp's sSeaxIDs): gUnitPicker's box pick of every player's units of
+        // the type in the screen rectangle `p`
+        match op {
+            EE_SCREENS_SEAX_IDS_CLEAR => SEAX_IDS.lock().unwrap().clear(),
+            EE_SCREENS_SEAX_PICK => {
+                let picker = crate::gamecpp::picker::unit_picker();
+                let rectangle = a.p as *const c_void;
+                // SAFETY: the game's picker, the caller's rectangle
+                let ids = unsafe {
+                    crate::gamecpp::picker::pick_ids(picker, rectangle, true, core::ptr::null_mut(), a.i[0] as c_long)
+                };
+                *SEAX_IDS.lock().unwrap() = ids;
+            }
+            EE_SCREENS_SEAX_IDS_COUNT => return SEAX_IDS.lock().unwrap().len() as isize,
+            EE_SCREENS_SEAX_ID => return SEAX_IDS.lock().unwrap()[a.i[0] as usize] as isize,
+            // SAFETY: the statement's operands
+            _ => {
+                return unsafe {
+                    sys::ee_screenscpp_seax(
+                        op,
+                        a.p as *mut c_void,
+                        a.q as *mut c_void,
+                        a.t.as_mut_ptr(),
+                        a.i.as_mut_ptr(),
+                        a.f.as_mut_ptr(),
+                    )
+                }
+            }
         }
+        0
     }
 }
+
+/// The lasso's picked ids (`EE_SCREENS_SEAX_PICK`'s).
+static SEAX_IDS: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
 mod tests {

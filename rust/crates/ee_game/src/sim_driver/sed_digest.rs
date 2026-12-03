@@ -126,20 +126,21 @@ pub fn save_digest(out: &mut Vec<String>) {
 /// the save's list).
 pub fn file_digest(name: &str, out: &mut Vec<String>) {
     let spec = x::scenario_spec(name);
-    if gc::h(gc::O::DxOpen, spec, &[]) != 0 {
+    if crate::gamecpp::db_text::file_open_read(spec) != 0 {
         out.push("  missing".into());
-        gc::h(gc::O::DxDelete, spec, &[]);
+        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
         return;
     }
     let memory = h(O::MemNew, 0, &[1000, 1, 1]) as usize;
-    let header = gc::hp(gc::O::PsHeaderNew, 0, &[]);
+    let header = gc::persist_parts::ee_gamecpp_hdr_new() as usize;
     let result = h(O::MemLoad, memory, &[spec as i64]);
     crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     let done = |out: &mut Vec<String>, line: &str| {
         out.push(line.into());
-        gc::h(gc::O::PsHeaderDelete, header, &[]);
+        // SAFETY: the header ee_gamecpp_hdr_new made, not used after
+        unsafe { gc::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void) };
         h(O::MemFree, memory, &[]);
-        gc::h(gc::O::DxDelete, spec, &[]);
+        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
     };
     if result != 0 || gc::persist_parts::ee_gamecpp_hdr_load(header as *mut c_void, memory as usize as *mut c_void) != 0
     {
@@ -478,7 +479,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
             }
             crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
         }
-        gc::h(gc::O::DxDelete, spec, &[]);
+        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
         return;
     }
     // sm import FILE KIND VALIDATE: ImportTriggerText over file FILE; its result, the errors, the texts
@@ -496,7 +497,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
         result = h(O::SmImportText, m, &[spec as i64, kind as i64, validate as i64]);
     }
     crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
-    gc::h(gc::O::DxDelete, spec, &[]);
+    gc::h(gc::O::FxFileSpecDelete, spec, &[]);
     out.push(format!("  import {} {} {} result {result}", w[2], w[3], w[4]));
     for k in 0..h(O::SmImportErrorCount, m, &[]) {
         out.push(format!("  error {}", ht(O::SmImportError, m, k)));

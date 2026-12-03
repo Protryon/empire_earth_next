@@ -25,7 +25,7 @@ use ee_sim::astar::storage::AStarRect;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
 
 use super::persistent::Pf;
-use super::{h, hd, hp, pa, ptr, Owned, O, P};
+use super::{h, hp, pa, ptr, Owned, O, P};
 use ee_render::gfx::effect_obj::EeGfxEffectHead;
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 
@@ -121,6 +121,14 @@ fn effect<'a>(s: P) -> &'a mut P {
 
 fn request<'a>(s: P) -> &'a mut P {
     &mut sm(s).request
+}
+
+/// `effect->GetCenterPoint()`: the storm effect's centre tile (its record's)
+fn storm_center(effect: P) -> [c_long; 2] {
+    let head = effect as *const ee_render::gfx::effect_obj::EeGfxEffectHead;
+    // SAFETY: a live storm effect's head and record
+    let s = unsafe { &(*(*head).record).storm };
+    [s.center_x as c_long, s.center_y as c_long]
 }
 
 fn area<'a>(s: P) -> &'a mut EeGamecppStormRect {
@@ -412,8 +420,7 @@ impl StormHost for Host {
     }
     fn distance_squared(&mut self, goal: bool) -> c_long {
         // the effect's centre to the goal or the route's next tile (U2DPoint<long>::DistanceToSquared)
-        let mut c: [c_long; 2] = [0; 2];
-        h(O::DsCenter, *effect(self.0), &[ptr(&mut c)]);
+        let c = storm_center(*effect(self.0));
         let t = target(self.0, goal);
         let (dx, dy) = (c[0].wrapping_sub(t[0]), c[1].wrapping_sub(t[1]));
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
@@ -422,8 +429,16 @@ impl StormHost for Host {
         sm(self.0).path.pop();
     }
     fn move_to(&mut self, goal: bool) {
-        let mut t = target(self.0, goal);
-        h(O::DsMove, *effect(self.0), &[ptr(&mut t), ptr(area(self.0))]);
+        let t = target(self.0, goal);
+        // SAFETY: the storm's live effect and its area
+        unsafe {
+            super::ro_views::ee_gamecpp_fx_storm_move(
+                *effect(self.0) as *mut c_void,
+                t[0],
+                t[1],
+                area(self.0) as *mut EeGamecppStormRect as *mut _,
+            )
+        };
     }
     fn tile_count(&mut self) -> c_ulong {
         h(O::DsTileCount, *effect(self.0), &[]) as c_ulong
@@ -437,7 +452,7 @@ impl StormHost for Host {
         }
     }
     fn game_speed(&mut self) -> f32 {
-        hd(O::FwWorldSpeed, 0, &[], &[])
+        super::records::g_rts().mGameSpeed
     }
     fn random_range(&mut self, min: f32, max: f32) -> f32 {
         crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[min, max]) as f32
@@ -512,8 +527,7 @@ fn capture_storm(s: P, phase: u32, time: c_ulong) {
     }
     r.u32((*request(s) != 0) as u32);
     if *effect(s) != 0 {
-        let mut c: [c_long; 2] = [0; 2];
-        h(O::DsCenter, *effect(s), &[ptr(&mut c)]);
+        let c = storm_center(*effect(s));
         r.i32(c[0] as i32);
         r.i32(c[1] as i32);
         r.u32(h(O::DsTileCount, *effect(s), &[]) as u32);
@@ -626,7 +640,7 @@ pub extern "C" fn ee_gamecpp_env_step(manager: *mut c_void, time: c_ulong) {
         *state = 0;
     }
     let interval = ef(m).mInterval;
-    let next = um::lrintf(hd(O::FwWorldSpeed, 0, &[], &[]) * interval as f32) as c_long;
+    let next = um::lrintf(super::records::g_rts().mGameSpeed * interval as f32) as c_long;
     ef(m).mNextStep = (next as c_ulong).wrapping_add(time);
 }
 

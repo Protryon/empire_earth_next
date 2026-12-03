@@ -22,7 +22,7 @@ use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
-use super::{h, pa, Owned, O, P};
+use super::{Owned, O, P};
 use crate::physics;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
@@ -111,10 +111,6 @@ fn physics() -> *mut c_void {
     super::globals::get!(gPhysics).cast()
 }
 
-fn ver(major: c_ulong, minor: c_ulong) -> [i64; 2] {
-    [major as i64, minor as i64]
-}
-
 /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
 fn pph_from_world(helper: P, w: P) {
     for i in 0..17 {
@@ -176,7 +172,6 @@ fn read_block(file: Pf, limit: c_ulong, zero_fails: bool, fill: u8) -> (i64, Vec
 /// player's ally list filled with the allies that share line of sight; the first read error.
 pub(super) fn ee_gamecpp_pph_load(helper: *mut c_void, major: c_ulong, minor: c_ulong, file: *mut c_void) -> c_long {
     let (helper, file) = (helper as P, Pf(file as P));
-    let v = ver(major, minor);
     let mut r = PF_OK;
     if fields(helper).mIsForLoading {
         let mut count: c_ulong = 0;
@@ -191,7 +186,7 @@ pub(super) fn ee_gamecpp_pph_load(helper: *mut c_void, major: c_ulong, minor: c_
                 if r == PF_OK {
                     let mut i = 0;
                     while i < count && r == PF_OK {
-                        r = load_player(helper, file, major, minor, v);
+                        r = load_player(helper, file, major, minor);
                         fields(helper).mLoaded = true;
                         i += 1;
                     }
@@ -217,7 +212,7 @@ pub(super) fn ee_gamecpp_pph_load(helper: *mut c_void, major: c_ulong, minor: c_
 
 /// One player of Load: its type, the player made and loaded, a computer player's engine and AI (0.251, 0.253), the
 /// next engine's state (0.252) and the per-unit Lua state (0.280).
-fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong, v: [i64; 2]) -> i64 {
+fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong) -> i64 {
     let mut kind: c_long = 0;
     let mut r = file.read_long(&mut kind);
     if r != PF_OK {
@@ -239,7 +234,7 @@ fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong, v: [i64; 2])
         // SAFETY: a live computer player and the open file
         unsafe { ee_sim::cp::player_game::ee_cp_pl_load(pl as u64, major, minor, file.0 as u64) as i64 }
     } else {
-        h(O::PphPlayerLoad, pl, &[v[0], v[1], pa(file.0)])
+        super::player_hosts::player_load(pl, major as u32, minor as u32, file.0) as i64
     };
     let cp = if pl != 0 { pobj(pl).mComputerPlayer as P } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
@@ -345,7 +340,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: c_ulong, minor: c_
                 // SAFETY: a live computer player and the open file
                 unsafe { ee_sim::cp::player_game::ee_cp_pl_save(pl as u64, major, minor, file.0 as u64) as i64 }
             } else {
-                h(O::PphPlayerSave, pl, &[major as i64, minor as i64, pa(file.0)])
+                super::player_hosts::player_save(pl, major as u32, minor as u32, file.0) as i64
             };
         }
         let cp = pobj(pl).mComputerPlayer as P;
@@ -415,7 +410,7 @@ pub struct EeGameSaveHeaderFields {
     pub mNumPlayers: c_ulong,
     pub mChecksum: c_ulong,
     /// the chunks' tags in save order (player/tech round 12: a Rust `Vec<c_long>` (was a C++ `std::vector<long>`),
-    /// made by [`ee_gamecpp_hdr_init`], freed by [`ee_gamecpp_hdr_free`])
+    /// made by `hdr_init`, freed by [`ee_gamecpp_hdr_delete`])
     pub mChunkTypes: *mut c_void,
 }
 
@@ -425,14 +420,123 @@ pub(crate) fn hdr_tags<'a>(header: P) -> &'a mut Vec<c_long> {
     unsafe { &mut *((*hdr(header)).mChunkTypes as *mut Vec<c_long>) }
 }
 
-/// `~EEPSaveGameHeader()`'s part: the chunk tags freed.
+/// `EEPSaveGameHeader` (player/tech round 13: a Rust allocation; its C++ constructor and destructor went): the
+/// record, the game options (`EEGameOptions`), the scenario's seven media strings (`EESMMediaStrings`).
+#[repr(C)]
+struct HeaderM {
+    base: EeGameSaveHeaderFields,
+    options: super::global_objects::GameOptionsM,
+    media: [super::global_objects::UWideStringM; 7],
+}
+
+// the options where the C++ class has them (EELobbyGlueHost.cpp's static_assert, won_glue.rs SAVE_HEADER_OPTIONS_AT)
+const _: () = assert!(
+    std::mem::offset_of!(HeaderM, options) == std::mem::size_of::<EeGameSaveHeaderFields>().div_ceil(8) * 8
+        && std::mem::offset_of!(HeaderM, media)
+            == std::mem::offset_of!(HeaderM, options) + std::mem::size_of::<super::global_objects::GameOptionsM>()
+);
+
+/// `&header->mGameOptions`.
+pub(crate) fn hdr_options(header: P) -> P {
+    header + std::mem::offset_of!(HeaderM, options)
+}
+
+/// `&header->mMediaStrings`.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn hdr_media(header: P) -> P {
+    header + std::mem::offset_of!(HeaderM, media)
+}
+
+/// The header's four strings (name, description, player names, date).
+fn hdr_strings(header: P) -> [*mut *mut ee_base::ustring::EeUString; 4] {
+    let f = hdr(header);
+    // SAFETY: the header's record (addresses only)
+    unsafe {
+        [
+            std::ptr::addr_of_mut!((*f).mName.rec),
+            std::ptr::addr_of_mut!((*f).mDescription.rec),
+            std::ptr::addr_of_mut!((*f).mPlayerNames.rec),
+            std::ptr::addr_of_mut!((*f).mDate.rec),
+        ]
+    }
+}
+
+/// `new EEPSaveGameHeader`: the members made in order (the strings, the options, the media strings), then the
+/// constructor's body ([`hdr_init`]).
+#[no_mangle]
+pub extern "C" fn ee_gamecpp_hdr_new() -> *mut c_void {
+    let l = std::alloc::Layout::new::<HeaderM>();
+    // SAFETY: a non-zero size
+    let header = unsafe { std::alloc::alloc_zeroed(l) } as P;
+    if header == 0 {
+        std::alloc::handle_alloc_error(l);
+    }
+    // SAFETY: the fresh header's zeroed members
+    unsafe {
+        for s in hdr_strings(header) {
+            *s = ee_base::ustring::ee_ustring_new();
+        }
+        super::options::construct_in_place(hdr_options(header));
+        for m in &mut (*(header as *mut HeaderM)).media {
+            m.rec = ee_base::ustring::ee_uwstring_new();
+        }
+        hdr_init(header);
+    }
+    header as *mut c_void
+}
+
+/// `delete header` of a header [`ee_gamecpp_hdr_new`] made (NULL: nothing): the chunk tags, then the members in
+/// reverse order.
 ///
 /// # Safety
-/// `header` is a header [`ee_gamecpp_hdr_init`] made, not used after.
+/// `header` is NULL or a header [`ee_gamecpp_hdr_new`] made, not used after.
 #[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_hdr_free(header: *mut c_void) {
+pub unsafe extern "C" fn ee_gamecpp_hdr_delete(header: *mut c_void) {
+    let header = header as P;
+    if header == 0 {
+        return;
+    }
     // SAFETY: the function's contract
-    drop(unsafe { Box::from_raw((*hdr(header as P)).mChunkTypes as *mut Vec<c_long>) });
+    unsafe {
+        drop(Box::from_raw((*hdr(header)).mChunkTypes as *mut Vec<c_long>));
+        for m in (*(header as *mut HeaderM)).media.iter().rev() {
+            ee_base::ustring::ee_uwstring_delete(m.rec);
+        }
+        super::options::destruct_in_place(hdr_options(header));
+        for s in hdr_strings(header).into_iter().rev() {
+            ee_base::ustring::ee_ustring_delete(*s);
+        }
+        std::alloc::dealloc(header as *mut u8, std::alloc::Layout::new::<HeaderM>());
+    }
+}
+
+/// A header Rust makes and deletes when it goes (was `Owned::new(O::PsHeaderNew, O::PsHeaderDelete)`).
+pub(crate) struct Header(pub P);
+
+impl Header {
+    pub(crate) fn new() -> Header {
+        Header(ee_gamecpp_hdr_new() as P)
+    }
+}
+
+impl Drop for Header {
+    fn drop(&mut self) {
+        // SAFETY: made by `new`, gone with the guard
+        unsafe { ee_gamecpp_hdr_delete(self.0 as *mut c_void) };
+    }
+}
+
+/// `new EEPSaveGameHeader` (the screens' shim; game_cpp.rs).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn hdr_new_usize() -> usize {
+    ee_gamecpp_hdr_new() as usize
+}
+
+/// `delete header` (the screens' shim; game_cpp.rs).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn hdr_delete_usize(header: usize) {
+    // SAFETY: the screens hand back a header they made with `hdr_new_usize`
+    unsafe { ee_gamecpp_hdr_delete(header as *mut c_void) }
 }
 
 /// Header `header`'s record.
@@ -441,14 +545,10 @@ pub(crate) fn hdr(header: P) -> *mut EeGameSaveHeaderFields {
 }
 
 /// `EEPSaveGameHeader()`'s body (player/tech round 12: was EESaveLoad.cpp's): a placeholder name and description,
-/// version 0.1, three players (the strings constructed by the C++ members).
-///
-/// # Safety
-/// `header` is a live header.
-#[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_hdr_init(header: *mut c_void) {
-    // SAFETY: the function's contract
-    let f = unsafe { &mut *hdr(header as P) };
+/// version 0.1, three players (the strings made by [`ee_gamecpp_hdr_new`]).
+fn hdr_init(header: P) {
+    // SAFETY: the new header's record
+    let f = unsafe { &mut *hdr(header) };
     // SAFETY: the header's live strings
     unsafe {
         ee_base::ustring::ee_ustring_assign_text(f.mName.rec, c"Load game name".as_ptr());
@@ -513,9 +613,23 @@ fn load_header(header: P, file: Pf) -> i64 {
     r
 }
 
+/// `mMediaStrings.Load` / `Save` (ee_scenario entry.rs).
+fn media_io(header: P, file: Pf, save: bool) -> i64 {
+    #[cfg(not(test))]
+    return ee_sim::scenario::entry::ee_scenario_en_media_io(
+        hdr_media(header) as *mut c_void,
+        file.0 as *mut c_void,
+        save,
+    ) as i64;
+    #[cfg(test)]
+    {
+        let _ = (header, file, save);
+        0
+    }
+}
+
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
 fn load_body(header: P, file: Pf) -> i64 {
-    let fp = pa(file.0);
     let f = hdr(header);
     // SAFETY (every use of `f`): the live header's record
     let mut r = hdr_string(unsafe { &(*f).mPlayerNames }, file, false);
@@ -526,7 +640,13 @@ fn load_body(header: P, file: Pf) -> i64 {
         r = file.read_ulong(unsafe { std::ptr::addr_of_mut!((*f).mL4E4) });
     }
     if r == PF_OK {
-        r = h(O::HdrOptionsLoad, header, &[fp]);
+        // SAFETY: the header's versions
+        r = super::options::ee_gamecpp_options_load(
+            hdr_options(header) as *mut c_void,
+            unsafe { (*f).mMajorVersion },
+            unsafe { (*f).mMinorVersion },
+            file.0 as *mut c_void,
+        ) as i64;
     }
     if r == PF_OK {
         r = file.read_ulong(unsafe { std::ptr::addr_of_mut!((*f).mNumPlayers) });
@@ -546,7 +666,7 @@ fn load_body(header: P, file: Pf) -> i64 {
                 i += 1;
             }
             if r == PF_OK {
-                r = h(O::HdrMediaLoad, header, &[fp]);
+                r = media_io(header, file, false);
                 if r == PF_OK {
                     r = file.read_ulong(unsafe { std::ptr::addr_of_mut!((*f).mChecksum) });
                 }
@@ -578,7 +698,6 @@ pub extern "C" fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut 
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) -> c_long {
     let (header, file) = (header as P, Pf(file as P));
-    let fp = pa(file.0);
     let f = hdr(header);
     // the header part
     // SAFETY (every read of `f`): the live header's record, read right before each write
@@ -610,7 +729,7 @@ pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) ->
     if r != PF_OK {
         return r as c_long;
     }
-    r = h(O::HdrOptionsSave, header, &[fp]);
+    r = super::options::ee_gamecpp_options_save(hdr_options(header) as *mut c_void, file.0 as *mut c_void) as i64;
     if r != PF_OK {
         return r as c_long;
     }
@@ -632,7 +751,7 @@ pub extern "C" fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) ->
     if r != PF_OK {
         return r as c_long;
     }
-    r = h(O::HdrMediaSave, header, &[fp]);
+    r = media_io(header, file, true);
     if r == PF_OK {
         r = file.write_ulong(unsafe { (*f).mChecksum });
     }
@@ -824,12 +943,11 @@ pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut
     for calamity in list {
         let calamity = calamity as P;
         let mut offset: c_long = 0;
-        let class = super::records::cal_links(calamity).mClass as *mut c_void;
-        // SAFETY: the manager, a live calamity's class, a local out
+        // SAFETY: the live manager, the calamity's class, our out value
         let found = unsafe {
-            super::calamity_objects::ee_gamecpp_calamity_index(
-                super::calamity_objects::calamity_manager() as *mut c_void,
-                class,
+            crate::gamecpp::calamity_objects::ee_gamecpp_calamity_index(
+                active as *mut c_void,
+                super::records::cal_links(calamity).mClass as *mut c_void,
                 true,
                 &mut offset,
             )
@@ -864,8 +982,8 @@ pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut
 
 // ---------------------------------------------------------------------------------------------- the checksum
 
-/// `EEPCalamityHelper` (player/tech round 12: a Rust allocation; ee/EEPCalamityHelper.h keeps its layout for the
-/// world's GetContagionManager): the tag, the loaded calamities (null until a load; were a C++
+/// `EEPCalamityHelper` (player/tech round 12: a Rust allocation; units round 22: its C++ header and the world's
+/// GetContagionManager went, the C++ names it only as `class EEPCalamityHelper*`): the tag, the loaded calamities (null until a load; were a C++
 /// `std::vector<EECalamity*>*`) and the contagion manager (an `EEContagionManager`: its Rust manager's pointer, the
 /// C++ class's one member).
 #[repr(C)]

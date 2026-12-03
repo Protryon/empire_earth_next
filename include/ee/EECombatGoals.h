@@ -32,9 +32,6 @@ inline uint64_t EECombatObj(const void* inObject) { return (uint64_t)(uintptr_t)
 // point in outLocation.
 inline EEUnit* EECombatFindDropLocation(EEComplexUnit* inUnit, EEUnit* inTarget, GE3DPoint& outLocation)
     { return (EEUnit*)(uintptr_t)ee_units_cgq_find_drop_location(EECombatObj(inUnit), EECombatObj(inTarget), (float(*)[3])&outLocation); }
-// EEGetHitDistanceSquared (ee_combat leaves.rs hit_distance_squared) over the world host.
-inline float EECombatHitDistanceSquared(EEComplexUnit* inUnit, EEUnit* inTarget, float inX, float inY)
-    { return ee_units_cgq_hit_distance_squared(EECombatObj(inUnit), EECombatObj(inTarget), inX, inY); }
 // EEIsSeenBy (ee_combat leaves.rs is_seen_by) over the world host.
 inline bool EECombatIsSeenBy(EEUnit* inUnit, EEPlayer* inPlayer, bool inExplored)
     { return ee_units_cgq_is_seen_by(EECombatObj(inUnit), EECombatObj(inPlayer), inExplored); }

@@ -1021,7 +1021,7 @@ pub mod game {
     use std::os::raw::c_void;
 
     extern "C" {
-        pub(crate) fn ee_units_cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, f: *mut [f32; 4]) -> i64;
+        pub fn ee_units_cu_host(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64, f: *mut [f32; 4]) -> i64;
     }
 
     /// complex unit `unit`'s `mCitizenBuildQueue.size()` (a C++ deque: the host's; the next engine's citizen queue)
@@ -1109,6 +1109,13 @@ pub mod game {
                             _ => e.mParam6,
                         };
                         return i64::from(p.to_bits());
+                    }
+                    // HasSwimAnimation(), IsSwimming() (pm_host.rs; were EEPhysics.cpp's members)
+                    crate::units::cu_world::EE_UNITS_CU_HAS_SWIM_ANIMATION => {
+                        return i64::from(crate::units::pm_host::has_swim_animation(unit))
+                    }
+                    crate::units::cu_world::EE_UNITS_CU_IS_SWIMMING => {
+                        return i64::from(crate::units::pm_host::is_swimming(unit))
                     }
                     _ => {}
                 }

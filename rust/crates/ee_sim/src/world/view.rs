@@ -206,6 +206,17 @@ fn class_table() -> (usize, usize) {
     unsafe { (pointer(at, 0), pointer(at, w)) }
 }
 
+/// `gUnitClassTable[index] = class` (CreateUnitClasses' registration; the C++ subscript had no check).
+///
+/// # Safety
+/// `index` is inside the table, on the thread that holds the world.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) unsafe fn class_table_set(index: usize, class: u64) {
+    let (begin, _) = class_table();
+    // SAFETY: the caller's contract
+    unsafe { *((begin + index * std::mem::size_of::<usize>()) as *mut usize) = class as usize };
+}
+
 /// The value of type `T` at `object + offset`.
 ///
 /// # Safety

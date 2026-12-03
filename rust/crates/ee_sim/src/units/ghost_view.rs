@@ -22,6 +22,25 @@ fn fields(ghost: u64) -> Option<*mut EeUnitsGhostFields> {
     (ghost != 0).then_some(ghost as usize as *mut EeUnitsGhostFields)
 }
 
+/// The element count of the `std::vector` at `v` (its begin and end are its first two words).
+///
+/// # Safety
+/// `v` is a live `std::vector` of `size`-byte elements.
+unsafe fn vector_len(v: u64, size: usize) -> usize {
+    let w = v as usize as *const usize;
+    // SAFETY: the caller's contract
+    unsafe { (*w.add(1) - *w) / size }
+}
+
+/// Element `i` of the `std::vector<T>` at `v`.
+///
+/// # Safety
+/// `v` is a live `std::vector<T>`, `i` within it.
+unsafe fn vector_at<T>(v: u64, i: usize) -> *const T {
+    // SAFETY: the caller's contract
+    unsafe { (*(v as usize as *const *const T)).add(i) }
+}
+
 /// The ghost host's statement `op` when it is a plain one (None for the C++ host's).
 pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // SAFETY: the ghosts are the world's, under its ghost lock or the caller's own; the handles live
@@ -57,6 +76,24 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
                 i64::from(unsafe { game::ee_units_ck_body(EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN, player, 0, x, y) } != 0)
             }
         }
+        // units round 22 (were the C++ host's): EEGetFarmType(player a), the wall plan's vectors' elements
+        EE_UNITS_GHOST_FARM_TYPE => {
+            use crate::world::view::PlayerView;
+            let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i64;
+            // SAFETY: the live player the body hands over
+            let player = unsafe { PlayerView::of(&t, a) }?;
+            if player.tech_tree()?.node(robotic)?.researched() {
+                0x33a
+            } else {
+                0x2a
+            }
+        }
+        // SAFETY: a live std::vector<EETileCoordinate> (two longs each), b within it
+        EE_UNITS_GHOST_TILES_SIZE => (unsafe { vector_len(a, 2 * std::mem::size_of::<c_long>()) }) as i64,
+        // SAFETY: as above
+        EE_UNITS_GHOST_TILES_AT => (unsafe { *vector_at::<[c_long; 2]>(a, b as usize) })[usize::from(c != 0)] as i64,
+        // SAFETY: a live std::vector<long>, b within it
+        EE_UNITS_GHOST_CORNER_AT => (unsafe { *vector_at::<c_long>(a, b as usize) }) as i64,
         EE_UNITS_GHOST_CATEGORY => gc()?.category() as i64,
         EE_UNITS_GHOST_TILE_SIZE => gc()?.tile_size(),
         EE_UNITS_GHOST_IS_COMPLEX => world_field!(gc()?.fields(), mIsComplex) as i64,

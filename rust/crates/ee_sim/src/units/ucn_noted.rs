@@ -132,6 +132,15 @@ pub unsafe extern "C" fn ee_units_ucn_filter_loadable(class: u64, units: u64, tr
     done(n);
 }
 
+/// `FilterLoadable` (note 6) over Rust lists (units round 22: the uh host's lists were C++ vectors).
+pub fn filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64, rejected: &mut Vec<u64>) {
+    let mut n = note(6);
+    n.c(&mut W, class).ul(&mut W, units).u(&mut W, transport).ul(&mut W, rejected);
+    crate::units::cls_host::tr_filter_loadable_list(class, units, transport, rejected);
+    n.ul(&mut W, units).ul(&mut W, rejected);
+    done(n);
+}
+
 /// `FindBoardingLocation` (note 32).
 ///
 /// # Safety
@@ -504,9 +513,8 @@ pub extern "C" fn ee_units_ucn_nearest_target_building(class: u64, unit: u64) ->
     r
 }
 
-/// `EEDoesWallGateFit` (note 25): `units` a live `std::vector<EEUnit*>` (the units in the way, out).
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_wall_gate_fit(x: i32, y: i32, direction: i32, unit_type: u32, units: u64) -> bool {
+/// `EEDoesWallGateFit` (note 25): `units` a gate body's unit list (uc_scratch_view.rs: the units in the way, out).
+pub fn ee_units_ucn_wall_gate_fit(x: i32, y: i32, direction: i32, unit_type: u32, units: u64) -> bool {
     let mut n = note(25);
     n.t([x, y]).i(i64::from(direction)).i(i64::from(unit_type));
     let r = gate(
@@ -517,20 +525,14 @@ pub extern "C" fn ee_units_ucn_wall_gate_fit(x: i32, y: i32, direction: i32, uni
         i64::from(direction as u32) | (i64::from(unit_type) << 32),
     ) != 0;
     n.i(i64::from(r));
-    n.us(&mut W, units);
+    // SAFETY: a gate body's unit list (its address), not borrowed here
+    let list = unsafe { &*(units as usize as *const Vec<u64>) };
+    n.i(list.len() as i64);
+    for &u in list {
+        n.u(&mut W, u);
+    }
     done(n);
     r
-}
-
-/// `EEGetWallGateTiles` (note 33): `tiles` a live `std::vector<U2DPoint<long> >`.
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_wall_gate_tiles(x: i32, y: i32, direction: i32, tiles: u64) {
-    let mut n = note(33);
-    n.t([x, y]).i(i64::from(direction)).ts(&mut W, tiles);
-    // SAFETY: the live vector
-    unsafe { crate::units::cls_host::ee_units_cls_wall_gate_tiles(x, y, direction, ptr(tiles)) };
-    n.ts(&mut W, tiles);
-    done(n);
 }
 
 /// `EEGetWallGateTiles` (note 33) appended to a Rust-owned list (the ghost preview's: units round 16, was
@@ -561,13 +563,14 @@ pub extern "C" fn ee_units_ucn_gate_near(class: u64, unit: u64, passers: bool) -
     r
 }
 
-/// `EEAreTilesLevel` (note 26): `tiles` a live `std::vector<U2DPoint<long> >`.
-#[no_mangle]
-pub extern "C" fn ee_units_ucn_tiles_level(tiles: u64) -> bool {
+/// `EEAreTilesLevel` (note 26) over a tile list.
+pub(crate) fn tiles_level(tiles: &[[i32; 2]]) -> bool {
     let mut n = note(26);
-    n.ts(&mut W, tiles);
-    // SAFETY: the live vector
-    let r = unsafe { crate::units::cls_host::ee_units_cls_tiles_level(ptr(tiles) as *const c_void) };
+    n.i(tiles.len() as i64);
+    for t in tiles {
+        n.t(*t);
+    }
+    let r = crate::units::cls_host::tiles_level(tiles);
     n.i(i64::from(r));
     done(n);
     r

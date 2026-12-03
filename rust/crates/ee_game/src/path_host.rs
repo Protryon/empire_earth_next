@@ -8,7 +8,7 @@ use ee_sim::astar::pm::{EePathIo, EE_PATH_UNIT_STRANDED, EE_PATH_WORLD_UNIT};
 use ee_sim::astar::pm_apply::EE_PATH_CLOSEST_TILE;
 use ee_sim::world::{UnitView, WorldRead};
 
-use crate::gamecpp::{h, ptr, O, P};
+use crate::gamecpp::{ptr, P};
 
 /// `dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(id))` (0 for none: the complex unit's address is its `RTSUnit`'s).
 fn world_complex_unit(id: c_ulong) -> u64 {
@@ -82,6 +82,5 @@ pub extern "C" fn ee_path_after_load(fixup: extern "C" fn()) {
 
 #[no_mangle]
 pub extern "C" fn ee_path_after_load_last(fixup: extern "C" fn()) {
-    let run: extern "C" fn(usize) = run_fixup;
-    h(O::PvAfterLoadLast, 0, &[run as usize as i64, fixup as usize as i64]);
+    crate::physics::ee_physics_after_load_call(true, run_fixup, fixup as usize);
 }

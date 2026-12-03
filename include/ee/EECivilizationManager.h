@@ -53,15 +53,7 @@ public:
 };
 
 extern EECivilizationManager gCivilizationManager;
-// EECivilizationManager.cpp's init-chain string, read by the civilization file unit (0x27fdfe..; extern, so the
-// definition has external linkage; the other, kCivKey 0x5654d0 ".civ", is civ_load.rs')
-inline const UString kCivilizationsKey("Civilizations");     // 0x5654c0
-
-// Civilization Builder helpers (cdecl; provisional names): 0x27ffc0 the civilizations'
-// directory (gStartupDirectory-based when inX); 0x280840 loads civilization inName from inDirectory (FSPath::FindFile
-// in gDataPath), returns keseOK on success
-UString EEGetCivilizationDirectory(bool inX);
-long EELoadCivilization(const UString& inName, const UString& inDirectory, UWideString& outName,
-                        std::vector<EECivUpgrade>& outUpgrades);
+// (the civilizations' directory, 0x27ffc0, and a civilization file's load, 0x280840, are Rust's: ee_game screens
+// civ_load.rs)
 
 #endif

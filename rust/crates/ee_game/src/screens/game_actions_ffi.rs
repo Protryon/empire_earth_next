@@ -391,7 +391,10 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             0
         }
         // the network's and the editor's statements the game's cases already make word for word
-        _ if key == EE_SCREENS_GAH_N_WON_CLEAR => h(O::WonNetClearGameList, 0, &[]),
+        _ if key == EE_SCREENS_GAH_N_WON_CLEAR => {
+            crate::gamecpp::sim_calls::won_call(ee_won_lobby::wonnet::EeWonNetCall::ClearGameList);
+            0
+        }
         _ if key == EE_SCREENS_GAH_N_WON_REJOIN => {
             crate::gamecpp::server_direct::won_call(ee_won_lobby::wonnet::EeWonNetCall::RejoinRoom, 0);
             0
@@ -419,7 +422,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             0
         }
         _ if key == EE_SCREENS_GAH_E_NEW_SPEC => h(O::FileSpecNew, 0, &[]),
-        _ if key == EE_SCREENS_GAH_E_DELETE_SPEC => h(O::DxDelete, p, &[]),
+        _ if key == EE_SCREENS_GAH_E_DELETE_SPEC => h(O::FxFileSpecDelete, p, &[]),
         _ if key == EE_SCREENS_GAH_E_NEW_MEMORY => {
             crate::gamecpp::persistent::MemFile::new(0x400, 1000).into_raw() as i64
         }

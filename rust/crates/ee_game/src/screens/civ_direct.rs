@@ -155,6 +155,15 @@ pub(crate) fn cbh_current_form() -> usize {
     direct::manager_call(manager(), EeUiManagerCall::CurrentForm, 0, 0, 0) as usize
 }
 
+/// `gUIManager->GetCurrentForm() != NULL && gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::MainGame` (the
+/// physics' options blink).
+pub(crate) fn current_form_is_main_game() -> bool {
+    let form = direct::find(direct::Kind::Form, cbh_current_form() as *const core::ffi::c_void)
+        as *const ee_ui::formobj::EeUiForm;
+    // SAFETY: the current form's live Rust object
+    !form.is_null() && unsafe { ee_ui::formobj::ee_ui_form_kind(form) } == ee_ui::formobj::EeUiFormKind::MainGame
+}
+
 /// `form->SetFormOpenEvent(event)`.
 pub(crate) fn cbh_form_set_open_event(form: usize, event: usize) {
     direct::form_call(ui(form), EeUiFormCall::SetEvent, 0, event as isize);
@@ -748,6 +757,11 @@ pub(crate) fn aec_template_at(index: usize) -> usize {
 }
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
+
+/// `&gWorld.mGameOptions` for a callee that takes the `EEGameOptions*`.
+pub(crate) fn game_options() -> *mut core::ffi::c_void {
+    options().cast()
+}
 
 /// `gWorld.mGameOptions` (NULL without a world).
 fn options() -> *mut EeAppOptionsFields {

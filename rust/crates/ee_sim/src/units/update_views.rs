@@ -42,6 +42,9 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
     let world = || WorldView::global(t);
     Some(match code {
         EE_UNITS_UPD_R_MEDIC => b(world_field!(hf()?, mIsMedic)),
+        // units round 22 (was the C++ host's): `EEHerd::IsAnimalOnMap(theUnit)` (cp herd_world.rs)
+        #[cfg(not(test))]
+        EE_UNITS_UPD_R_ANIMAL_ON_MAP => b(crate::cp::herd_world::game::ee_cp_is_animal_on_map(unit)),
         // theUnit->GetPosition(): the complex unit's location's z
         EE_UNITS_UPD_R_POSITION_Z => bits(crate::units::unit_geom::position(&u)[2]),
         // (unsigned long)mGoalState->mPathAttempts > (unsigned long)mGoalState->GetMaxPathAttempts()
@@ -134,6 +137,11 @@ pub struct ViewUpdateHost<'h> {
 impl UpdateHost for ViewUpdateHost<'_> {
     fn read(&mut self, code: i32) -> i64 {
         #[cfg(not(test))]
+        if code == crate::units::actions::EE_UNITS_ACT_R_SWIMMING {
+            // `IsSwimming()` (pm_host.rs)
+            return i64::from(crate::units::pm_host::is_swimming(self.unit));
+        }
+        #[cfg(not(test))]
         if code == EE_UNITS_ACT_R_WAYPOINTS {
             // SAFETY: the update's live complex unit (waypoints.rs)
             return unsafe { crate::units::waypoints::list(self.unit) }.len() as i64;
@@ -151,6 +159,14 @@ impl UpdateHost for ViewUpdateHost<'_> {
         (self.host.read)(self.host.ctx, code)
     }
     fn act(&mut self, code: i32, a: i64, b: i64) -> i64 {
+        #[cfg(not(test))]
+        if code == crate::units::update::EE_UNITS_UPD_PHYSICS_STEP {
+            // `EEUpdateClass(ctx)->mPhysicsModel->Step(unit)` (pm.rs), noted first as the C++ act host noted it
+            crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
+            // SAFETY: the update's live class and unit
+            unsafe { crate::units::pm::step_of_class(self.host.class, self.unit) };
+            return 0;
+        }
         #[cfg(not(test))]
         match code {
             // the unit's path (the paths lane's round 1: waypoints.rs), noted first as the C++ act host noted them

@@ -30,7 +30,7 @@ pub(crate) fn call(c: &mut impl Cpp, rec: usize, op: u32, a: i64, b: i64, _cc: i
             let unit = c.sbt_unit(a);
             return if b != 0 { c.sbt_unit_get_power(unit) } else { c.sbt_unit_power(unit) };
         }
-        EE_SCREENS_SB_OP_UNLOAD_COST => return c.sbt_unload_cost(),
+        EE_SCREENS_SB_OP_UNLOAD_COST => return i64::from(ee_sim::units::ucx_transports::FORTRESS_UNLOAD_COST),
         EE_SCREENS_SB_OP_FIRST_CATEGORY => return c.sbt_first_category(rec),
         EE_SCREENS_SB_OP_FIRST_TYPE => return c.sbt_first_type(rec),
         EE_SCREENS_SB_OP_SEND => match a {

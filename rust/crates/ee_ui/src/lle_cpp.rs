@@ -376,11 +376,11 @@ shims! {
     fn mgr_texture_manager_by_screen(m: usize) -> usize = ee_uicpp_mgr_texture_manager_by_screen;
     fn texture_load_ui_string(manager: usize, name: usize, depth: u32, alpha: bool) -> usize = ee_uicpp_texture_load_ui_string;
     fn bitmap_stretch(b: usize, rect: usize, texture_rect: usize, screen: u32) = ee_uicpp_bitmap_stretch;
-    // UIComboBox.cpp's (lle_combo.rs)
-    fn combo_set_rust(combo: usize, rust: usize) = ee_uicpp_combo_set_rust;
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = ee_uicpp_bg_texture_load;
     rust:
+    // UIComboBox.cpp's (lle_combo.rs; LLE/UI round 13: Rust writes the member)
+    fn combo_set_rust(combo: usize, rust: usize) = crate::lle_hosts::chains::combo_set_rust;
     fn list_selected_color(list: usize, rgb: EeUiShimF32Out) = crate::lle_hosts::chains::list_selected_color;
     // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
     fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;

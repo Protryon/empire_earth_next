@@ -3,8 +3,6 @@
 //! shim (EEUIFMGMainGroup.cpp, EEUserInterface.cpp, EECivilizationBuilder.cpp) reading or writing a plain member of
 //! a player, whose records are Rust's (ee_sim world player_fields.rs): read and written here in place.
 
-use ee_sim::world::player_fields::saved_of;
-
 /// `gWorld.GetCurrentPlayer()` (0: none).
 fn current_player() -> u64 {
     // SAFETY: the interface's calls come from the game's thread inside a C++ host, which holds the world
@@ -12,16 +10,19 @@ fn current_player() -> u64 {
     ee_sim::world::WorldView::global(&t).and_then(|w| w.current_player()).map_or(0, |p| p.handle())
 }
 
-/// `ctx->mPlayer->mCivUpgradesPurchased` (`ctx` the `EECivFileContext*`: its file pointer, then its player pointer,
-/// EECivilizationBuilder.cpp).
-pub(crate) fn civf_purchased(ctx: usize) -> bool {
-    // SAFETY: the civilization file host's live context, its second word the player pointer
-    let player = unsafe { *(ctx as *const usize).add(1) };
-    // SAFETY: the context's live player
-    unsafe { (*saved_of(player as u64)).mCivUpgradesPurchased }
+/// `ctx->mPlayer->mCivilization.SetName(ctx->mName)`: `mName = the name`, `mUnchanged = false` (`ctx` the
+/// civilization file host's context, civ_file_calls.rs).
+pub(crate) fn civf_civ_set_name(ctx: usize) {
+    let (_, civ) = civf_player(ctx);
+    // SAFETY: the context player's live civilization; the context's live name
+    unsafe {
+        let name = crate::screens::civ_file_calls::context(ctx).name.rec;
+        ee_base::ustring::ee_uwstring_assign((*civ).mName.rec, name);
+        (*civ).mUnchanged = false;
+    }
 }
 
-/// `ctx->mPlayer` (`ctx` the `EECivFileContext*`: its second word) and its civilization (`&mPlayer->mCivilization`).
+/// `ctx->mPlayer` (`ctx` the `CivFileContext*`: its second word) and its civilization (`&mPlayer->mCivilization`).
 fn civf_player(ctx: usize) -> (u64, *mut ee_sim::units::player_civ::EeGameCivFields) {
     // SAFETY: the civilization file host's live context, its second word the player pointer
     let player = unsafe { *(ctx as *const usize).add(1) } as u64;

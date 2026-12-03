@@ -307,7 +307,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
         EE_APP_CAMERA_OP_FOLLOW_RATE => {
             io.flag = complex != 0 && !super::records::g_fields().mInCinematic;
             if io.flag {
-                io.x = hd(O::EcVelocity, complex, &[], &[]) * hd(O::FwWorldSpeed, 0, &[], &[]);
+                io.x = hd(O::EcVelocity, complex, &[], &[]) * super::records::g_rts().mGameSpeed;
             }
         }
         EE_APP_CAMERA_OP_HIDDEN => {

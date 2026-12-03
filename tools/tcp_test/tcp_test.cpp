@@ -15,8 +15,7 @@
 //
 // Build and run: python -I tools/xbuild.py tcptest [--target windows-x86_64|linux-x86_64] [--no-run]. It links the
 // protocol and the plug-in's engine calls with the real UString, UWideString, TSCriticalSection and TSEvent units and the
-// platform layer; the rest of the engine the plug-in calls is stood in below (the error system, TMGetTime, the
-// floating-point mode, URandom, TSScheduler's create/destroy). One process holds both roles, so the plug-in's
+// platform layer; the rest of the engine the plug-in calls is header inlines over ee_base. One process holds both roles, so the plug-in's
 // process-wide globals are shared (its xfer listen socket gSocket7280, which every connection's close also
 // closes): the closes after the first see it closed already (result 1, as in a real client process). The LAN game
 // search (SearchForGame) is not tested: its querier and the host both bind port 33334, which needs two machines.
@@ -42,84 +41,8 @@
 // did (tests/net/ne_protocol_members.h)
 #include "../../tests/net/ne_protocol_members.h"
 
-// ---- stand-ins for the engine functions the plug-in calls (the test links no other engine unit)
-
-static unsigned long sNativeError;
-unsigned long ESRecordNativeError(unsigned long inError)
-{
-    sNativeError = inError;
-    return inError;
-}
-unsigned long ESGetNativeError()
-{
-    return sNativeError;
-}
-void ESVerify(const char* inFile, unsigned long inLine, const char* inExpression)
-{
-    fprintf(stderr, "ESVERIFY failed: %s:%lu: %s\n", inFile, inLine, inExpression);
-}
-void ESChecksum::AddChecksum(const UString&, unsigned long)   // UWideString::GetChecksum's (not called)
-{
-}
-unsigned long TMGetTime()
-{
-    return (unsigned long)PlatTimeMilliseconds();
-}
-static unsigned long sPrecision = kFPPrecision53;
-static unsigned long sRounding;
-void UMSetFloatingPointPrecision(unsigned long inPrecision)
-{
-    sPrecision = inPrecision;
-}
-unsigned long UMGetFloatingPointPrecision()
-{
-    return sPrecision;
-}
-void UMSetFloatingPointRoundingMode(unsigned long inMode)
-{
-    sRounding = inMode;
-}
-unsigned long UMGetFloatingPointRoundingMode()
-{
-    return sRounding;
-}
-float URandom::Generate()   // as GEBitmap.cpp
-{
-    this->mSeed = (this->mMultiplier * this->mSeed + this->mIncrement) % this->mModulus;
-    return (float)((double)this->mSeed / (double)this->mModulus);
-}
-unsigned long URandom::NextInSeries()
-{
-    this->mSeed = (this->mMultiplier * this->mSeed + this->mIncrement) % this->mModulus;
-    return this->mSeed;
-}
-long TSScheduler::CreateCriticalSection(TSCriticalSection*& outSection)   // as TSScheduler.cpp (ee_ts)
-{
-    outSection = reinterpret_cast<TSCriticalSection*>(ee_ts_section_new());
-    return kErrorOK;
-}
-void TSScheduler::DestroyCriticalSection(TSCriticalSection* inSection)
-{
-    ee_ts_section_free(reinterpret_cast<EeTsSection*>(inSection));
-}
-long TSScheduler::CreateEvent(TSEvent*& outEvent, bool inManualReset)
-{
-    return ee_ts_event_new(reinterpret_cast<EeTsEvent**>(&outEvent), inManualReset);
-}
-void TSScheduler::DestroyEvent(TSEvent* inEvent)
-{
-    ee_ts_event_free(reinterpret_cast<EeTsEvent*>(inEvent));
-}
-// the search thread (NPIMSearchForGame) is not tested: no threads
-long TSScheduler::CreateThread(TSThread*& outThread, unsigned long (*)(void*), void*, unsigned long, bool)
-{
-    outThread = NULL;
-    return kErrorNativeError;
-}
-long TSScheduler::DestroyThread(TSThread*)
-{
-    return kErrorOK;
-}
+// (the engine functions the plug-in calls, the error system, TMGetTime, the floating-point mode, URandom and
+// TSScheduler, are header inlines over Rust now: no stand-ins)
 
 // ---- the protocol
 
@@ -128,7 +51,7 @@ static int sFailures;
     do {                                                                                                         \
         if (!(cond)) {                                                                                           \
             fprintf(stderr, "FAIL %s:%d: %s (native error %lu, socket error %u)\n", __FILE__, __LINE__, #cond,  \
-                    sNativeError, PlatSocketLastError());                                                        \
+                    ESGetNativeError(), PlatSocketLastError());                                                        \
             sFailures++;                                                                                         \
         }                                                                                                        \
     } while (0)

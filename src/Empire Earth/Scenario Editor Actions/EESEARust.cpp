@@ -90,7 +90,6 @@ static std::vector<EEUnit*> sSeaxWalls;         // PlanWall's walls (the origina
 static unsigned long sSeaxSelection;            // the elevation list's selection
 static unsigned long sSeaxRead;                 // a file read's count
 static GETransformation sSeaxT;                 // the rotation's transformation
-static std::vector<unsigned long> sSeaxIDs;     // the lasso's picked ids
 
 
 extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t, int32_t* i, float* f)
@@ -175,8 +174,8 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SLEEP: PlatSleep(1); return 0;
     case EE_SCREENS_SEAX_UI_LOCK: gUIManager->LockUIForCopyData(); return 0;
     case EE_SCREENS_SEAX_WORLD_WRITE_LOCK: gWorld.mLock->WriteLock(); return 0;
-    case EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER: gWorld.SetScenarioManager(new EEScenarioManager); return 0;
-    case EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER: gWorld.SetEnvironmentManager(new EEEnvironmentManager); return 0;
+    case EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER: delete std::exchange(gWorld.mScenarioManager, new EEScenarioManager); return 0;
+    case EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER: delete std::exchange(gWorld.mEnvironmentManager, new EEEnvironmentManager); return 0;
     case EE_SCREENS_SEAX_MAP_NEW: return (intptr_t)new EEMap(i[0], i[1], (unsigned long)i[2], i[3]);
     case EE_SCREENS_SEAX_MAP_VERIFY: ESVERIFY_AT(static_cast<EEMap*>(p), 249); return 0;
     case EE_SCREENS_SEAX_MAP_SET: gWorld.SetMap(static_cast<EEMap*>(p)); return 0;
@@ -251,18 +250,15 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_COMPLEX_UNLOAD:
         { GETransformation theAt(static_cast<EEComplexUnit*>(p)->mPhysicalModel.GetLocation()); ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_AT, static_cast<EEComplexUnit*>(p), (unsigned long)(intptr_t)q, (int64_t)(uintptr_t)&theAt, 0); }
         return 0;
-    case EE_SCREENS_SEAX_IDS_CLEAR: sSeaxIDs.clear(); return 0;
-    case EE_SCREENS_SEAX_PICK: ee_gamecpp_pz_box(&gUnitPicker, &(*static_cast<const GERectangle*>(p)), true, NULL, (long)(i[0]), &sSeaxIDs); return 0;
-    case EE_SCREENS_SEAX_IDS_COUNT: return (intptr_t)sSeaxIDs.size();
-    case EE_SCREENS_SEAX_ID: return (intptr_t)(uint32_t)sSeaxIDs[i[0]];
     }
     return 0;
 }
 
 // The editor's events and actions as Rust makes them (their C++ shells: ee/EESEARust.h): an event over a Rust event,
-// a Rust event's object, an action of a kind
+// a Rust event's object, an action of a kind, a game action of a kind (the editor's clicks and lassos)
 extern "C" void* ee_screenscpp_see_wrap(EeScreensSeeEvent* inEvent) { return static_cast<UIEvent*>(EESEENew(inEvent)); }
 extern "C" void* ee_screenscpp_sea_new(uint32_t inKind, void* inObject, const int32_t* inArgs)
 {
     return static_cast<EEAction*>(new EESEARust(inKind, inObject, inArgs[0], inArgs[1], inArgs[2], inArgs[3]));
 }
+extern "C" void* ee_screenscpp_ga_new(uint32_t inKind) { return static_cast<EEAction*>(new EEARust(inKind)); }

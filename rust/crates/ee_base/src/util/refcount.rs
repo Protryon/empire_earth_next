@@ -35,15 +35,15 @@ pub enum EeRefKind {
     ActionRust,
     /// `EEUnitClass`
     UnitClass,
-    /// `EEFormation`
-    Formation,
     /// `EEGraphicEffect`
     GraphicEffect,
     /// `EEMusicObject`
     MusicObject,
+    /// `FSPath` made in Rust (ee_base fs path_obj.rs `path_object_new`; LLE/UI round 13)
+    FsPathRust,
 }
 
-const KINDS: usize = EeRefKind::MusicObject as usize + 1;
+const KINDS: usize = EeRefKind::FsPathRust as usize + 1;
 
 /// The kinds' deletions (`delete static_cast<T*>(object)`), registered by their constructors.
 static DELETES: [AtomicPtr<c_void>; KINDS] = [const { AtomicPtr::new(core::ptr::null_mut()) }; KINDS];

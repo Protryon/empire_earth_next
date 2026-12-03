@@ -244,10 +244,44 @@ pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
     unsafe { &*un_rts(u) }
 }
 
+/// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
+pub fn unit_next(u: P) -> P {
+    rts(u).mNext as P
+}
+
+/// `unit->mTileNode->mNext` (`which` 0) or `->mPrev` (1): the unit's neighbours in the world's chain.
+fn tile_link(u: P, which: usize) -> P {
+    let node = rts(u).mTileNode as *const P;
+    // SAFETY: a chained unit's live node (RTSUnitLink: mNext, mPrev)
+    unsafe { *node.add(which) }
+}
+
+/// `static_cast<EEUnit*>(unit->mTileNode->mNext)`
+pub fn unit_tile_next(u: P) -> P {
+    tile_link(u, 0)
+}
+
+/// `static_cast<EEUnit*>(unit->mTileNode->mPrev)`
+pub fn unit_tile_prev(u: P) -> P {
+    tile_link(u, 1)
+}
+
+/// `player->IsHuman()` (its kind tag)
+pub fn player_is_human(p: P) -> bool {
+    ee_sim::units::player_kind::kind_of(p as u64) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
+}
+
 /// An `EEUnit`'s record ([`un_fields`]).
 pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
     // SAFETY: the caller's live unit
     unsafe { &mut *un_fields(u) }
+}
+
+/// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
+/// with one before it).
+pub fn gate_is_side_part(gate: P) -> bool {
+    let (next, previous) = (cx(gate).mNextPart as P, cx(gate).mPreviousPart as P);
+    previous != 0 && (next == 0 || cx(next).mNextPart.is_null())
 }
 
 /// An `EEComplexUnit`'s record ([`cx_fields`]).
@@ -272,6 +306,14 @@ pub fn uc_links<'a>(c: P) -> &'a EeUnitsUnitClassLinks {
 pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
     // SAFETY: the caller's live upgrade
     unsafe { &*at(s, |l| l.stats_fields) }
+}
+
+/// `player->GetUpgrade(unit_type)` (`mUnitClassUpgrades[unit_type]`).
+pub fn player_upgrade(player: P, unit_type: std::ffi::c_ulong) -> P {
+    // SAFETY: a live player's upgrade array (one entry a unit class)
+    unsafe {
+        *(*ee_sim::units::player_objects::objects_of(player as u64)).mUnitClassUpgrades.add(unit_type as usize) as P
+    }
 }
 
 /// An `EEUnitClassUpgrade`'s pointer members.
@@ -316,8 +358,8 @@ pub fn g_physics_rts<'a>() -> &'a mut EeRtsPhysicsFields {
 
 /// A physics' `RTSPhysics` record.
 pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
-    // SAFETY: the caller's live physics' record (RTSPhysics.cpp's cast)
-    unsafe { &mut *sys::ee_rtsphyscpp_fields(physics) }
+    // SAFETY: the caller's live physics' record
+    unsafe { &mut *crate::rts::physics::fields_of(physics) }
 }
 
 /// `gGraphics`' record (the object is its record since LLE/UI round 8's fold).
@@ -367,8 +409,7 @@ pub fn world_map_rts<'a>() -> &'a mut ee_sim::world::map_fields::EeUnitsRtsMapFi
 
 /// A terrain's record (`EETerrainTable`'s base: its cast, one case).
 pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
-    // SAFETY: the caller's live terrain
-    unsafe { &mut *super::rec(super::O::DtTerrainFields, t) }
+    super::db_media::terrain_fields(t)
 }
 
 /// A goal's head record (a goal object is headed by it).
@@ -412,8 +453,6 @@ mod sys {
     extern "C" {
         /// `inDefaults ? &EEGamePreferences::sDefaultSettings : &gGamePreferences.GetSettings()` (EEScreens.cpp)
         pub fn ee_screenscpp_settings_fields(defaults: bool) -> *mut crate::app::settings::EeAppSettingsFields;
-        /// `static_cast<EeRtsPhysicsFields*>(physics)` (RTSPhysics.cpp)
-        pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut crate::rts::physics::EeRtsPhysicsFields;
     }
 }
 
@@ -591,5 +630,20 @@ pub mod dop {
     pub fn player(d: P) -> P {
         // SAFETY: as above
         unsafe { (*super::un_rts(unit(d))).mPlayer as P }
+    }
+
+    /// The owner's upgrade of the unit's class (`GetPlayer()->GetUpgrade(type)`)
+    pub fn upgrade(d: P) -> P {
+        super::player_upgrade(player(d), super::uc(super::un(unit(d)).mUnitClass as P).mUnitType)
+    }
+
+    /// `GetModel()`: a complex one's, else the owner's model of the unit's class
+    pub fn model(d: P) -> P {
+        complex(d).map_or_else(|| super::stats_links(upgrade(d)).mModel as P, |c| c.mModel as P)
+    }
+
+    /// `GetScale()`: a complex one's, else the unit class's
+    pub fn scale(d: P) -> f32 {
+        complex(d).map_or_else(|| super::uc(super::un(unit(d)).mUnitClass as P).mScale, |c| c.mScale)
     }
 }

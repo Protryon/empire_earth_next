@@ -29,8 +29,6 @@ use ee_render::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_mesh_z, ee_ge_tm_visible_row_p
 use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
 use ee_render::geval::viewport::GeViewport;
 
-use super::{hp, O};
-
 /// `kZBufferDisabled`.
 pub(crate) const Z_BUFFER_DISABLED: u32 = GEZBufferMode::kZBufferDisabled as u32;
 /// `kZBufferTestOnly`.
@@ -104,6 +102,10 @@ impl Rast {
     fn screen_state(self) -> &'static EeGeRastScreen {
         // SAFETY: the live rasterizer's screen record (read before the next state call)
         unsafe { &*ee_ge_rast_screen(self.ge, self.screen) }
+    }
+    /// `GetPrimarySurface(screen)`: the screen's primary `GESurface*`.
+    pub(crate) fn primary_surface(self) -> *mut c_void {
+        self.screen_state().primary_surface
     }
     /// `GetSecondarySurface(screen)`: the screen's secondary `GESurface*`.
     #[cfg_attr(test, allow(dead_code))] // (won_glue.rs's game host, not built for the tests)
@@ -244,6 +246,15 @@ impl Rast {
     /// `GetScreen(screen)`: the screen's `GEScreen*`.
     pub(crate) fn screen_object(self) -> *mut c_void {
         self.screen_state().screen
+    }
+    /// `GetRenderTarget(screen)`: the screen's render target `GESurface*`.
+    pub(crate) fn render_target(self) -> *mut c_void {
+        self.screen_state().render_target
+    }
+    /// `GetIsScreenActivated(screen)`.
+    #[cfg_attr(test, allow(dead_code))] // (the editor form, screens editor_sefmx_direct.rs, not built for the tests)
+    pub(crate) fn is_screen_activated(self) -> bool {
+        self.screen_state().is_screen_activated
     }
     /// `GetTotalVideoMemory(screen, out)` -> (the result, the bytes).
     pub(crate) fn total_video_memory(self) -> (i32, c_ulong) {
@@ -416,6 +427,12 @@ impl Rast {
             ee_render::dx7::draw_ffi::ee_dx7r_draw_model(self.dx7, self.screen, model as _, opacity, orthographic)
         }
     }
+    /// `Draw(bitmap, screen)` of a `GEBitmap*` (its Rust bitmap's, read in place).
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn draw_bitmap(self, bitmap: usize) -> c_long {
+        // SAFETY: the live rasterizer; a live GEBitmap (or NULL)
+        unsafe { ee_render::dx7::draw_ffi::ee_dx7r_draw_bitmap(self.dx7, self.screen, cppobj::counted(bitmap)) }
+    }
     /// `&GetViewport()`: the screen's viewport.
     pub(crate) fn viewport(self) -> *mut GeViewport {
         // SAFETY: the live rasterizer's screen record
@@ -431,8 +448,21 @@ pub(crate) fn game_viewport() -> *mut GeViewport {
 }
 
 /// `&gU4E8F08`: the frame's copy of the game's viewport (the units', the picker's and the command units').
+#[cfg(not(test))]
 pub(crate) fn frame_viewport() -> *mut GeViewport {
-    hp(O::RuMainViewport, 0, &[]) as *mut GeViewport
+    extern "C" {
+        // (EEGraphics.cpp's GEViewport, constructed there)
+        #[allow(non_upper_case_globals)]
+        #[cfg_attr(windows, link_name = "?gU4E8F08@@3VGEViewport@@A")]
+        static mut gU4E8F08: GeViewport;
+    }
+    // (the C++ global lives as long as the program)
+    std::ptr::addr_of_mut!(gU4E8F08)
+}
+
+#[cfg(test)]
+pub(crate) fn frame_viewport() -> *mut GeViewport {
+    unreachable!("gU4E8F08: no C++ in the tests")
 }
 
 /// `viewport.GetViewRectangle()`.

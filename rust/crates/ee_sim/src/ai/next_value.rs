@@ -459,7 +459,7 @@ mod tests {
     #[test]
     fn a_tribute_event_carries_the_sender_and_amount() {
         let mut view = View::default();
-        view.events.push(ViewEvent { kind: names::EVENT_TRIBUTE, unit_type: 3, count: 200 });
+        view.events.push(ViewEvent { kind: names::EVENT_TRIBUTE as c_long, unit_type: 3, count: 200 });
         let v = to_value(&view, &[], &mut |t| format!("c{t}").into_bytes());
         let t = text(&v);
         assert!(t.contains("events=[{amount=200,kind=\"tribute\",player=3}]"), "{t}");
@@ -468,7 +468,7 @@ mod tests {
     #[test]
     fn a_help_request_carries_the_sender_and_count() {
         let mut view = View::default();
-        view.events.push(ViewEvent { kind: names::EVENT_HELP_REQUEST, unit_type: 2, count: 3 });
+        view.events.push(ViewEvent { kind: names::EVENT_HELP_REQUEST as c_long, unit_type: 2, count: 3 });
         let v = to_value(&view, &[], &mut |t| format!("c{t}").into_bytes());
         let t = text(&v);
         assert!(t.contains("events=[{count=3,kind=\"help_request\",player=2}]"), "{t}");

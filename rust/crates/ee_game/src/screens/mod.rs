@@ -190,6 +190,7 @@ pub mod editor_conditions;
 pub mod editor_controls;
 #[cfg(test)]
 mod editor_cpp_consts_tests;
+pub(crate) mod form_managers;
 // the game UI's numbers against the C++ headers' (once its static_asserts)
 mod editor_direct;
 pub mod editor_effects;
@@ -243,6 +244,8 @@ pub mod editor_seplx;
 pub mod editor_setnx;
 pub mod editor_seunx;
 #[cfg(not(test))]
+mod editor_seunx_direct;
+#[cfg(not(test))]
 mod editor_shells;
 pub mod editor_subscreens;
 #[cfg(not(test))]
@@ -257,7 +260,7 @@ pub mod editor_trigger;
 mod editor_trigger_ffi;
 pub mod editor_trigx;
 #[cfg(not(test))]
-mod editor_trigx_ffi;
+pub(crate) mod editor_trigx_ffi;
 pub mod editor_tscreen;
 #[cfg(not(test))]
 mod editor_tscreen_ffi;
@@ -433,8 +436,6 @@ pub(crate) mod area_effect_obj;
 pub(crate) mod area_effect_running;
 pub(crate) mod civ_capture;
 #[cfg(not(test))]
-mod civ_capture_ffi;
-#[cfg(not(test))]
 pub(crate) mod civ_direct;
 #[cfg(not(test))]
 pub(crate) mod civ_direct2;
@@ -484,12 +485,14 @@ pub(crate) mod str_direct;
 #[cfg(not(test))]
 pub(crate) mod tech_direct;
 pub(crate) mod texts_calls;
+#[cfg(not(test))]
+pub(crate) mod tk_direct;
 mod toolkit;
 pub(crate) mod ui_calls;
 #[cfg(not(test))]
 mod ui_calls_ffi;
 #[cfg(not(test))]
-mod ui_direct;
+pub(crate) mod ui_direct;
 pub mod ui_game;
 pub(crate) mod ui_game_calls;
 #[cfg(not(test))]

@@ -86,7 +86,7 @@ pub(crate) fn spec_slot(slot: S) -> *mut EeFsSpec {
 }
 
 /// `*spec = FSFileSpec()`: closed, the startup volume and directory, no file.
-fn spec_reset(s: *mut EeFsSpec) {
+pub(crate) fn spec_reset(s: *mut EeFsSpec) {
     let mut fresh = TempSpec::new();
     // SAFETY: a live spec; the temporary made and assigned from as FSFileSpec()'s (TempSpec's drop is ~FSFileSpec())
     unsafe {
@@ -97,13 +97,13 @@ fn spec_reset(s: *mut EeFsSpec) {
 }
 
 /// `spec->SetVolume(gStartupVolume)`.
-fn set_volume_startup(s: *mut EeFsSpec) {
+pub(crate) fn set_volume_startup(s: *mut EeFsSpec) {
     // SAFETY: a live spec; the startup volume is Rust-owned for the process
     unsafe { ee_ustring_assign((*s).volume.us(), (*startup(false)).usc()) }
 }
 
 /// `spec->SetDirectory(gStartupDirectory + tail)`.
-fn set_directory_startup(s: *mut EeFsSpec, tail: &[u8]) {
+pub(crate) fn set_directory_startup(s: *mut EeFsSpec, tail: &[u8]) {
     // SAFETY: the startup directory is Rust-owned for the process
     let mut d = unsafe { (*startup(true)).bytes() }.to_vec();
     d.extend(tail.iter().copied().take_while(|&b| b != 0));
@@ -221,6 +221,87 @@ fn path_slot(slot: S, count: usize, index: usize) -> usize {
             as *const usize;
         *p.add(index.min(count - 1))
     }
+}
+
+/// The scratch slot `slot` (an array of `count` plain pointers), entry `index`, set to `value`.
+fn slot_set(slot: S, count: usize, index: usize, value: usize) {
+    // SAFETY: the slot holds `count` plain pointers
+    unsafe {
+        let p = ee_screens_scratch(slot, count * core::mem::size_of::<usize>(), core::mem::align_of::<usize>(), None)
+            as *mut usize;
+        *p.add(index.min(count - 1)) = value;
+    }
+}
+
+/// `new FSPath` (Rust-made since LLE/UI round 13: ee_base path_obj.rs `path_object_new`; freed by its kind).
+pub(crate) fn path_new() -> usize {
+    path_obj::path_object_new() as usize
+}
+/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[index] = new FSPath`.
+pub(crate) fn cem_path_new(index: u32) {
+    slot_set(S::kScratchCampaignEditorPaths, 2, index as usize, path_new());
+}
+/// `EEScratch<FSPath*>(kScratchTextPath) = new FSPath`.
+pub(crate) fn tt_cf_path_new() {
+    slot_set(S::kScratchTextPath, 1, 0, path_new());
+}
+
+/// `new FSFileSpec` (made by the C++ calls table every path has: ee_base path_obj.rs `spec_object_new`).
+pub(crate) fn spec_new() -> usize {
+    path_obj::spec_object_new() as usize
+}
+/// `FSDeleteFile(spec)` (a memory file too; NULL: nothing).
+pub(crate) fn spec_delete(s: usize) {
+    if s != 0 {
+        // SAFETY: a live C++ file the caller owns, not used again
+        unsafe { path_obj::delete_found_file(s as *mut c_void) }
+    }
+}
+/// `FSDeleteFile(EEScratch<FSFileSpec*>(kScratchCampaignEditorSpec))`.
+pub(crate) fn cem_spec_delete() {
+    spec_delete(path_slot(S::kScratchCampaignEditorSpec, 1, 0));
+}
+
+// ---- the saved game headers (`new EEPSaveGameHeader`, `delete header`: the save/load host's, gamecpp persist)
+
+/// `new EEPSaveGameHeader`.
+pub(crate) fn header_new() -> usize {
+    crate::gamecpp::persist_parts::hdr_new_usize()
+}
+/// `delete header`.
+pub(crate) fn header_delete(header: usize) {
+    crate::gamecpp::persist_parts::hdr_delete_usize(header);
+}
+/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) = new EEPSaveGameHeader`.
+pub(crate) fn lobby_header_new() {
+    slot_set(S::kScratchLobbyHeader, 1, 0, header_new());
+}
+/// `delete EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)`.
+pub(crate) fn lobby_header_delete() {
+    header_delete(path_slot(S::kScratchLobbyHeader, 1, 0));
+}
+
+// ---- the game's other objects the screens make and delete (the game host's makers, gamecpp)
+
+/// `static_cast<EEAction*>(new EEARemovePlayer(slot))`.
+pub(crate) fn remove_player_new(slot: u8) -> usize {
+    crate::gamecpp::h(crate::gamecpp::O::SsNewRemovePlayer, 0, &[slot as i64, 0]) as usize
+}
+/// `EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot) = new EEGameOptionsPlayer`.
+pub(crate) fn lobby_boot_new() {
+    slot_set(S::kScratchLobbyBoot, 1, 0, crate::gamecpp::h(crate::gamecpp::O::OptionsPlayerNew, 0, &[]) as usize);
+}
+/// `delete EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)`.
+pub(crate) fn lobby_boot_delete() {
+    crate::gamecpp::h(crate::gamecpp::O::OptionsPlayerDelete, path_slot(S::kScratchLobbyBoot, 1, 0), &[]);
+}
+/// `EEScratch<EECampaignProgress*>(kScratchTextProgress) = new EECampaignProgress`.
+pub(crate) fn tt_cs_progress_new() {
+    slot_set(S::kScratchTextProgress, 1, 0, crate::gamecpp::h(crate::gamecpp::O::CampaignProgressNew, 0, &[]) as usize);
+}
+/// `delete EEScratch<EECampaignProgress*>(kScratchTextProgress)`.
+pub(crate) fn tt_cs_progress_delete() {
+    crate::gamecpp::h(crate::gamecpp::O::CampaignProgressDelete, path_slot(S::kScratchTextProgress, 1, 0), &[]);
 }
 
 /// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[index]->Dereference()`.

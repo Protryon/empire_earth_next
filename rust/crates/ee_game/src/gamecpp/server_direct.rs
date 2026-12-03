@@ -224,6 +224,11 @@ pub(crate) fn ui_open_form(id: i64) {
     post(0x40d, form_by_id(id) as usize, 0);
 }
 
+/// `gUserInterface->OpenForm(gUIManager->GetMainGameForm())` (0x40d).
+pub(crate) fn ui_open_main_game_form() {
+    post(0x40d, crate::screens::ui_objects::main_game_form() as usize, 0);
+}
+
 /// `gUserInterface->GetThread()->Post(0x12, p1, p2, true)`.
 pub(crate) fn ui_thread_post_12(p1: usize, p2: usize) {
     if let Some(rec) = crate::screens::ui_objects::ui() {

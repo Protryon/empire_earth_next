@@ -23,7 +23,7 @@ use ee_sim::tech::tree::EeTechCostInput;
 
 use super::load;
 use super::objects as ob;
-use crate::gamecpp::{h, hd, hp, ptr, O, P};
+use crate::gamecpp::{h, O, P};
 use ee_data::world_constants::EEWorldConstant as W;
 
 /// `gWorldTable.GetFloatValue(row)`.
@@ -66,7 +66,7 @@ fn media(player: P, what: i32, id: i32, load: bool) {
     let op = match what {
         EE_TECH_MEDIA_BUTTON => {
             // EEButtonObject::Get(id)->Acquire() / Release() (ee_game's bodies)
-            let button = hp(O::TbButtonGet, 0, &[id]) as *mut c_void;
+            let button = ob::button_get(id) as *mut c_void;
             if load {
                 crate::gamecpp::db_media::ee_gamecpp_db_button_acquire(button);
             } else {
@@ -86,8 +86,8 @@ fn media(player: P, what: i32, id: i32, load: bool) {
         }
         EE_TECH_MEDIA_ITEM => {
             // EEMedia::Get(id)->LoadMedia() / UnloadMedia()
-            let item = hp(O::DanMediaGet, 0, &[id]);
-            h(if load { O::DanMediaLoad } else { O::DanMediaUnload }, item, &[]);
+            let item = crate::preload_media::media_get(id as std::ffi::c_ulong as u64);
+            crate::preload_media::media_load(item, load);
             return;
         }
         EE_TECH_MEDIA_SOUND => {
@@ -152,14 +152,66 @@ fn show_epoch_name(tree: P, epoch: Option<i64>) {
     let title = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(epoch as i32) as c_long;
     // SAFETY: as above
     unsafe { (*t).mEpochNameID = title };
-    h(O::TkPostShowEpochName, 0, &[]);
+    // gUserInterface->PostShowEpochName()
+    crate::screens::ui_objects::ui_post(0x404, std::ptr::null_mut(), std::ptr::null_mut());
     refresh_group();
 }
 
+/// `if (gUIManager->GetMainGameForm()) ...->mRefreshGroup = true`.
 fn refresh_group() {
-    if hp(O::TkMainGameForm, 0, &[]) != 0 {
-        h(O::TkRefreshGroup, 0, &[]);
+    if let Some(r) = crate::screens::main_form_fields::record(crate::screens::ui_objects::main_game_form()) {
+        // SAFETY: the main game form's live record
+        unsafe { (*r).mRefreshGroup = true };
     }
+}
+
+/// `EEEvent::Get(id)` (NULL: none).
+fn event(id: c_long) -> *const ee_sim::scenario::event::EeScenarioEvent {
+    ee_sim::scenario::event::ee_scenario_ev_event(id) as *const ee_sim::scenario::event::EeScenarioEvent
+}
+
+/// `ESVERIFY_AT(false, line)` (EEPlayer.cpp's TkAssert).
+fn verify_failed(line: i64) {
+    // SAFETY: NUL-terminated strings
+    unsafe {
+        ee_base::error::ee_error_verify(
+            c"C:\\EEX\\Empire Earth\\Player\\EEPlayer.cpp".as_ptr(),
+            line as std::ffi::c_ulong,
+            c"false".as_ptr(),
+        )
+    };
+}
+
+/// `EEGameVariant::GetGameVariant(gWorld.mGameOptions.mVariant)`'s record.
+pub(crate) fn world_variant() -> *const EeDataGameVariantFields {
+    let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
+    // SAFETY: the world's options record
+    let variant = unsafe { (*crate::gamecpp::records::world_options_at(world)).mVariant };
+    ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, variant as usize)
+        as *const EeDataGameVariantFields
+}
+
+/// `gUnitClassTable[class]->HasRallyPoint()` (false without the class).
+fn class_has_rally_point(class: i64) -> bool {
+    use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
+    let c = ob::class_at(class);
+    if c == 0 {
+        return false;
+    }
+    // SAFETY: a read of the class table
+    let t = unsafe { ee_sim::world::WorldRead::begin() };
+    // SAFETY: a live class
+    let Some(v) = (unsafe { ee_sim::world::ClassView::of(&t, c as u64) }) else { return false };
+    let f = v.fields();
+    let land = crate::gamecpp::gameops_direct::uc_is_land_building(c, &[], &[]) != 0;
+    let can_set: bool = ee_sim::world_field!(f, mCanSetRallyPoint);
+    let category: std::ffi::c_ulong = ee_sim::world_field!(f, mCategory);
+    let air: c_long = ee_sim::world_field!(f, mAirTrafficType);
+    (land && can_set)
+        || ((category == EEUnitCategory::kUnitCategoryNavalBuilding as std::ffi::c_ulong
+            || category == EEUnitCategory::kUnitCategorySpaceBuilding as std::ffi::c_ulong)
+            && air != 0)
+        || v.unit_type() as c_long == EEUnitTypeID::kUnitTypeCpMissileBase as c_long
 }
 
 /// The walks' host (ee_sim tech nodes.rs EE_TECH_HOST_*; was EETechTree.cpp's EETechHost): the tree's containers, the
@@ -168,10 +220,10 @@ fn refresh_group() {
 /// # Safety
 /// `io` is the walk's live record; `tree` an EETechTree.
 #[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *mut c_void) -> i32 {
+pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *mut EeTechHostIo) -> i32 {
     let tree = tree as P;
     // SAFETY: the caller's record
-    let io = unsafe { &mut *(io as *mut EeTechHostIo) };
+    let io = unsafe { &mut *io };
     let node = io.node.obj as P;
     let unit = io.unit as P;
     let (nodes, count) = (io.nodes, io.count);
@@ -242,18 +294,20 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
             h(O::PlUnloadClassMedia, player, &[v[0] as i64]);
         }
         EE_TECH_HOST_EVENTS_ENABLED => {
-            h(O::TkEventsEnabled, 0, &[(v[0] != 0) as i64]);
+            // SAFETY: the events' flag, on the simulation thread
+            unsafe { ee_sim::scenario::event_native::gEventsEnabled = v[0] != 0 };
         }
         EE_TECH_HOST_IS_LOCAL => {
             return (ob::world_player(load::player_index(tree) as i64) == ob::current_player()) as i32
         }
         EE_TECH_HOST_SHOW_EPOCH_NAME => show_epoch_name(tree, Some(v[0] as i64)),
         EE_TECH_HOST_ASSERT => {
-            h(O::TkAssert, 0, &[v[0] as i64]);
+            verify_failed(v[0] as i64);
         }
         EE_TECH_HOST_EFFECT_COUNT => {
-            let event = hp(O::TkEvent, 0, &[node_data(node).mResearchedEvent as i64]);
-            return if event != 0 { h(O::TkEventEffects, event, &[]) as i32 } else { 0 };
+            let event = event(node_data(node).mResearchedEvent);
+            // SAFETY: the event's live record
+            return if !event.is_null() { (unsafe { (*event).mNumEffects }) as i32 } else { 0 };
         }
         EE_TECH_HOST_EFFECT => {
             let e = effect(node, v[0]);
@@ -287,8 +341,16 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
 
 /// Effect `i` of the node's researched event (a record of gEventEffects, copied out).
 fn effect(node: P, i: i32) -> ee_sim::scenario::event::EeScenarioEvEffect {
-    let event = hp(O::TkEvent, 0, &[node_data(node).mResearchedEvent as i64]);
-    let at = hp(O::TkEventEffect, event, &[i as i64]);
+    let event = event(node_data(node).mResearchedEvent);
+    // SAFETY: the event's live record (`GetEffect(i)`: 100000 past its effects)
+    let id = unsafe {
+        if (i as u32 as std::ffi::c_ulong) < (*event).mNumEffects {
+            *(*event).mEffects.add(i as usize)
+        } else {
+            100000
+        }
+    };
+    let at = ee_sim::scenario::event::ee_scenario_ev_effect_at(id as std::ffi::c_ulong) as usize;
     // SAFETY: the event's effect record (gEventEffects' element)
     unsafe { *(at as *const ee_sim::scenario::event::EeScenarioEvEffect) }
 }
@@ -301,12 +363,13 @@ pub extern "C" fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void
     let mut result = TK_OK;
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
     let mut length: std::ffi::c_ulong = 0;
-    h(O::DxLength, file, &[ptr(&mut length)]);
+    crate::gamecpp::db_text::file_length(file, &mut length);
     let mut position: c_long = 0;
     let mut count: i64 = 0;
     ee_tech_clear_node_epochs();
     while result == TK_OK
-        && h(O::TkFilePosition, file, &[ptr(&mut position)]) == TK_OK
+        // SAFETY: the open file's record
+        && unsafe { ee_base::fs::cppfile::ee_fs_file_get_position(file as *const _, &mut position) } as i64 == TK_OK
         && (position as std::ffi::c_ulong) < length
     {
         ob::epochs_resize(tree, count + 1);
@@ -338,16 +401,31 @@ pub extern "C" fn ee_gamecpp_tech_unload_all(tree: *mut c_void) {
     }
 }
 
-/// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none).
+/// EETechTree::GetNodeIDs (`all`) and GetEpochNodeIDs: the node ids of every epoch, or of one (out of range: none),
+/// the first `capacity` of them written to `out` (NULL with 0: only counted); returns their count.
+///
+/// # Safety
+/// `out` holds `capacity` ids (or is NULL with 0).
 #[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_node_ids(tree: *mut c_void, all: bool, epoch: c_long, out: *mut c_void) {
+pub unsafe extern "C" fn ee_gamecpp_tech_node_ids(
+    tree: *mut c_void,
+    all: bool,
+    epoch: c_long,
+    out: *mut c_long,
+    capacity: usize,
+) -> usize {
     let tree = tree as P;
-    let count = ob::epoch_count(tree);
-    for i in 0..count {
+    let mut ids = Vec::new();
+    for i in 0..ob::epoch_count(tree) {
         if all || i == epoch as i64 {
-            ee_gamecpp_tech_epoch_node_ids(ob::epoch_at(tree, i) as *mut c_void, out);
+            ids.extend(lists(ob::epoch_at(tree, i)).nodes.keys().copied());
         }
     }
+    for (k, id) in ids.iter().take(capacity).enumerate() {
+        // SAFETY: the caller's room for `capacity` ids
+        unsafe { *out.add(k) = *id };
+    }
+    ids.len()
 }
 
 unsafe extern "C" fn sum_node(tree: *mut c_void, id: i32, out: *mut EeTechSumNode) -> bool {
@@ -445,18 +523,25 @@ pub extern "C" fn ee_gamecpp_tech_node_cost(
             // gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor)
             input.epoch_cost_factor = world_float(W::kWorldUnitEpochCostFactor);
         }
-        input.in_cost_set = h(O::TkInCostSet, 0, &[d.mUnitClass as i64]) != 0;
+        // SAFETY: the game variant's record (EEGameVariant's base)
+        let variant = unsafe { &*world_variant() };
+        // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
+        let set = ee_sim::app::unit_sets::ee_unit_sets_get(variant.mCostSet as usize);
+        // SAFETY: a live set
+        input.in_cost_set =
+            !set.is_null() && unsafe { ee_sim::app::unit_sets::ee_unit_set_contains(set, d.mUnitClass as u32) };
         if input.in_cost_set {
-            // SAFETY: the game variant's record (EEGameVariant's base): GetCostSetFactor()
-            input.cost_set_factor = unsafe {
-                (*crate::gamecpp::rec::<ee_data::tables::EeDataGameVariantFields>(O::TkVariant, 0)).mCostSetFactor
-            };
+            input.cost_set_factor = variant.mCostSetFactor;
         }
         input.has_upgrade = stats != 0;
         if stats != 0 {
-            input.cost_scale = hd(O::TkStatsCostScale, stats, &[], &[]);
+            // SAFETY: a read of the player's upgrades
+            let t = unsafe { ee_sim::world::WorldRead::begin() };
+            // SAFETY: a live upgrade
+            input.cost_scale = unsafe { ee_sim::world::StatsView::of(&t, stats as u64) }
+                .map_or(0.0, |s| ee_sim::world_field!(s.fields(), mCostScale)) as _;
         }
-        input.jit = player_jit(player) && h(O::TkClassHasRallyPoint, 0, &[unit_class as i64]) != 0;
+        input.jit = player_jit(player) && class_has_rally_point(unit_class as i64);
         if input.jit {
             // a deathmatch's (resources 4) or the other games' factor
             // SAFETY: the world's game options record
@@ -517,7 +602,7 @@ pub extern "C" fn ee_gamecpp_tech_epoch_get_cost(
     scale: f32,
 ) -> c_long {
     // SAFETY: the game variant's record (EEGameVariant's base), copied out
-    let v = unsafe { *crate::gamecpp::rec::<EeDataGameVariantFields>(O::TkVariant, 0) };
+    let v = unsafe { *world_variant() };
     let t = tree_fields(ob::tree_of(epoch as P));
     // SAFETY: the epoch's tree's record
     let epochs = unsafe { (*t).mCurrentEpoch.wrapping_sub((*t).mStartEpoch) } as u32;
@@ -609,15 +694,6 @@ pub extern "C" fn ee_gamecpp_tech_epoch_delete_nodes(epoch: *mut c_void, unload:
         ob::data_delete(epoch);
     }
     0
-}
-
-/// EETechTreeEpoch::GetNodeIDs: the epoch's node ids appended.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tech_epoch_node_ids(epoch: *mut c_void, out: *mut c_void) {
-    let ids: Vec<c_long> = lists(epoch as P).nodes.keys().copied().collect();
-    for id in ids {
-        h(O::TkPushId, 0, &[out as i64, id as i64]);
-    }
 }
 
 /// [`ee_gamecpp_tech_node_ids`] of every epoch, into a Rust vector.

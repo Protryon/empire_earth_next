@@ -3,7 +3,7 @@
 #ifndef EE_DATATEXTSPECS_H
 #define EE_DATATEXTSPECS_H
 
-// record sizes (EEDataTextFile.cpp static_asserts them against the structs the loaders read)
+// record sizes (Empire Earth.cpp static_asserts them against the structs the loaders read)
 enum EEDTRecordSize {
     kEEDTSize_EEWorldTableEntry = 28,
     kEEDTSize_EECPBehavior = 56,

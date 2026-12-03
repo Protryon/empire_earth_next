@@ -282,7 +282,6 @@ pub const EE_UNITS_UPGRADE_OP_DATABASE_ENTER: i32 = 13;
 pub const EE_UNITS_UPGRADE_OP_DATABASE_LEAVE: i32 = 14;
 pub const EE_UNITS_UPGRADE_OP_UPGRADE_ENTER: i32 = 15;
 pub const EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE: i32 = 16;
-pub const EE_UNITS_UPGRADE_OP_SLEEP: i32 = 17;
 
 #[cfg(not(test))]
 mod game {
@@ -440,7 +439,7 @@ mod game {
             self.op(op, 0);
         }
         fn sleep(&mut self) {
-            self.op(EE_UNITS_UPGRADE_OP_SLEEP, 0);
+            ee_base::plat_core::time::PlatSleep(1);
         }
     }
 

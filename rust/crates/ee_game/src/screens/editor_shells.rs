@@ -177,7 +177,8 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             if let Some(r) = set(op, p, i, f).or_else(|| make(op, p, i, f).map(|c| out(i, c))) {
                 return Some(r);
             }
-            return crate::screens::editor_sefmx_direct::sepx(op, p, i);
+            return crate::screens::editor_sefmx_direct::sepx(op, p, i)
+                .or_else(|| crate::screens::editor_seunx_direct::sepx(op, p, i, f));
         }
     }
     Some(0)
@@ -371,7 +372,7 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
 }
 
 /// A bitmap's `GetWidth()` and `GetHeight()`.
-fn bitmap_size(b: usize) -> (f32, f32) {
+pub(crate) fn bitmap_size(b: usize) -> (f32, f32) {
     use ee_render::ge::bmpobj::{ee_ge_bmp_getf, EeGeBmpFloat as F};
     // SAFETY: a GEBitmap* or NULL (the C++ asserts the layout)
     let p = unsafe { ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(b) };
@@ -380,7 +381,7 @@ fn bitmap_size(b: usize) -> (f32, f32) {
 }
 
 /// `form->GetManager()`'s control bitmap `k` (`EeUiManagerCall::Bitmap`).
-fn manager_bitmap(form: usize, k: isize) -> usize {
+pub(crate) fn manager_bitmap(form: usize, k: isize) -> usize {
     direct::manager_call(direct::manager_of(form as Cpp), EeUiManagerCall::Bitmap, k, 0, 0) as usize
 }
 

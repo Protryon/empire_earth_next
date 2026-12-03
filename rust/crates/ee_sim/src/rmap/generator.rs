@@ -8,7 +8,7 @@ use crate::rmap::map::{
     is_cell_set, Circle, Map, Player, Ring, Team, CHARACTERISTIC_EARTH_OR_MARS, OBJECT_COUNT, OBJECT_TREE,
     TEAM_INNER_NEUTRAL, TEAM_MOON, TEAM_OUTER_NEUTRAL,
 };
-use crate::rmap::math::{lrintf, sqrt, sqrt_u32, um_arctan2, Point, Rotation, Vector, HALF_PI, TWO_PI};
+use crate::rmap::math::{lrintf, sqrt, sqrt_u32, um_arctan2, um_cos, um_sin, Point, Rotation, Vector, HALF_PI, TWO_PI};
 use crate::rmap::points::{find_closest_point, place_point_on_ring, place_points_on_ring, relax_points, spread_points};
 use crate::rmap::resources::{
     can_place_resource, place_objects, place_player_objects, place_resources, place_spaced_objects,
@@ -257,7 +257,10 @@ pub fn aoi_land(map: &mut Map) {
                 blobs.push(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: e * 0.70, ry: e * 0.70 * land_scale, bite: false });
                 let nearest = all
                     .iter()
-                    .map(|p| ((p.x - e * 0.5).powi(2) + (p.y - e * 0.5).powi(2)).sqrt())
+                    .map(|p| {
+                        let (dx, dy) = (p.x - e * 0.5, p.y - e * 0.5);
+                        (dx * dx + dy * dy).sqrt()
+                    })
                     .fold(f32::INFINITY, f32::min);
                 let r = (nearest * 0.55).min(e * 0.22);
                 hole = Some(AoiBlob { cx: e * 0.5, cy: e * 0.5, rx: r, ry: r, bite: false });
@@ -315,7 +318,8 @@ pub fn aoi_land(map: &mut Map) {
                 continue;
             }
             if let Some(h) = &hole {
-                let f = ((x as f32 - h.cx) / h.rx).powi(2) + ((y as f32 - h.cy) / h.ry).powi(2);
+                let (fx, fy) = ((x as f32 - h.cx) / h.rx, (y as f32 - h.cy) / h.ry);
+                let f = fx * fx + fy * fy;
                 if f < 1.0 {
                     continue;
                 }
@@ -325,7 +329,8 @@ pub fn aoi_land(map: &mut Map) {
             let mut island = f32::INFINITY;
             let mut bitten = false;
             for (bi, b) in blobs.iter().enumerate() {
-                let f = ((x as f32 - b.cx) / b.rx).powi(2) + ((y as f32 - b.cy) / b.ry).powi(2);
+                let (fx, fy) = ((x as f32 - b.cx) / b.rx, (y as f32 - b.cy) / b.ry);
+                let f = fx * fx + fy * fy;
                 if bi < islands {
                     if b.bite {
                         if f < 1.0 {
@@ -348,7 +353,8 @@ pub fn aoi_land(map: &mut Map) {
             let mut best = 0u32;
             let mut best_d = f32::INFINITY;
             for (pi, p) in map.players.iter().enumerate() {
-                let d = (p.position.x - x as f32).powi(2) + (p.position.y - y as f32).powi(2);
+                let (dx, dy) = (p.position.x - x as f32, p.position.y - y as f32);
+                let d = dx * dx + dy * dy;
                 if d < best_d {
                     best_d = d;
                     best = pi as u32;
@@ -369,9 +375,9 @@ pub fn aoi_land(map: &mut Map) {
         for x in 0..=extent {
             for y in 0..=extent {
                 let (rx, ry) = match rot {
-                    1 => (extent - y as i32, x as i32),
-                    2 => (extent - x as i32, extent - y as i32),
-                    _ => (y as i32, extent - x as i32),
+                    1 => (extent - y, x),
+                    2 => (extent - x, extent - y),
+                    _ => (y, extent - x),
                 };
                 rotated[rx as usize * stride + ry as usize] = owner[x as usize * stride + y as usize];
             }
@@ -584,7 +590,7 @@ pub fn aoi_highlands(map: &mut Map) {
             continue;
         }
         let ang = aoi_hash(pi as i32, 60, map.s.seed ^ 0xA01F_00C1) * 6.2831853;
-        let (ax, ay) = (ang.cos(), ang.sin());
+        let (ax, ay) = (um_cos(ang), um_sin(ang));
         let (px, py) = (cx + ax * off, cy + ay * off);
         // a long ridge rather than a disc: upstream's ranges (a crest line with flanks)
         let r_along = plate_r * 1.8;
@@ -609,7 +615,8 @@ pub fn aoi_highlands(map: &mut Map) {
                 let dy = y as f32 - py;
                 let du = dx * ax + dy * ay;
                 let dv = -dx * ay + dy * ax;
-                let d = ((du / r_along).powi(2) + (dv / r_across).powi(2)).sqrt();
+                let (eu, ev) = (du / r_along, dv / r_across);
+                let d = (eu * eu + ev * ev).sqrt();
                 let t = ((1.0 + band - d) / band).clamp(0.0, 1.0);
                 let t = t * t * (3.0 - 2.0 * t);
                 let h = map.heights.get(ux, uy);

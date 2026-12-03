@@ -797,12 +797,6 @@ struct EeUnitsWorldIo {
   size_t cap;
 };
 
-/// One host call's values: the arguments in `i`/`f`, the answers back in them.
-struct EeUnitsPlayerIo {
-  int64_t i[8];
-  float f[2];
-};
-
 /// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
 /// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
 struct EeUnitsPlayerEventList {
@@ -830,12 +824,107 @@ struct EeUnitsPlayerEvent {
   bool active;
 };
 
+/// One host call's values: the arguments in `i`/`f`, the answers back in them.
+struct EeUnitsPlayerIo {
+  int64_t i[8];
+  float f[2];
+};
+
 /// One member of a message (see the module comment).
 struct EeNetMsgSlot {
   uint8_t *data;
   uint32_t size;
   uint32_t count;
   uint32_t offset;
+};
+
+/// `RTSTechTreeNodeData`'s plain members (ee/EEPlayer.h), copied from the tech tree file's record.
+struct EeTechNodeDataFields {
+  /// the costs by resource (`Load` zeroes all seven, then copies five)
+  long mCosts[7];
+  long mCostResource;
+  long mRequiredStatistic;
+  /// past the end of the unit classes (`GetUnitClass`)
+  long mDefaultUnitClass;
+  /// a calamity's `EECalamityEnum` (the cast-calamity goal)
+  unsigned long mCalamity;
+  /// 3 repeatable, 4 a wonder, 5 never researched
+  long mKind;
+  /// an epoch's: its position; a node's: from 1000
+  long mID;
+  long mResearchedEvent;
+  long mObsoleteEvent;
+  long mBuildTime;
+  long mPrerequisite1;
+  long mPrerequisite2;
+  long mPrerequisite3;
+  long mPrerequisite4;
+  /// the `gUnitClassTable` index of what it builds
+  long mUnitClass;
+  long mRequiredStatisticValue;
+  long mNameID;
+  long mHotKey;
+  bool mMakesUnit;
+  bool mCountsTowardEpoch;
+  bool mShowInEditor;
+  bool mObsoletedByDefault;
+  bool mAvailableWithEpoch;
+  bool mResearchedWithEpoch;
+  /// the unit classes and their cost tables (an [`EeTechClassTable`], Rust's; 0 before the load makes it)
+  size_t mClassTable;
+};
+
+/// A node's and an epoch's members (ee/EEPlayer.h: `EETechTreeNode` derives from it and adds none; the nodes and
+/// epochs are made and freed by Rust: tree_objects.rs).
+struct EeTechNodeFields {
+  bool mIsResearched;
+  /// the flag (`GetIsObsolete` adds the obsolete epoch for a node)
+  bool mIsObsolete;
+  bool mIsAvailable;
+  /// 1 the epoch, 2/4/8/0x10 the four prerequisites (never set for an epoch)
+  uint8_t mPrerequisiteFlags;
+  bool mIsAllowed;
+  bool mScenEditorObsoleted;
+  bool mIsUnitMediaLoaded;
+  /// an epoch's: off between a saved game's load and its applied state
+  bool mIsCountingSOL;
+  /// the epoch it belongs to
+  long mEpoch;
+  long mObsoleteEpoch;
+  /// `ResearchNode` counts it down
+  long mResearchDelay;
+  long mRequiredSOL;
+  long mFirstNodeID;
+  long mCurrentSOL;
+  long mNextEpoch;
+  /// the title string (epochs.yaml; 0: 30145 + the epoch)
+  long mTitleID;
+  /// the node data (shared by a tree's copies; made by the load, freed by `Unload`)
+  EeTechNodeDataFields *mData;
+  /// the tree it belongs to
+  class EETechTree *mTree;
+  /// `EEButtonObject::Get` of the record's button
+  class EEButtonObject *mButton;
+  /// an epoch's nodes and loaded unit classes (an [`crate::tech::tree_objects::EeTechEpochLists`]); 0: a node
+  size_t mLists;
+};
+
+/// A node as the host hands it: the C++ object (for the host's calls) and its two records.
+struct EeTechNodeRef {
+  void *obj;
+  EeTechNodeFields *node;
+  EeTechNodeDataFields *data;
+};
+
+/// One host call's values.
+struct EeTechHostIo {
+  EeTechNodeRef node;
+  /// the researching unit (`EEComplexUnit*`, may be null)
+  void *unit;
+  int32_t v[5];
+  /// a buffer of `count` refs (`EPOCH_NODES`)
+  EeTechNodeRef *nodes;
+  uint32_t count;
 };
 
 /// One host call's values: handles in `h`, the arguments and answers in `i`.
@@ -1945,77 +2034,6 @@ struct EeCalamityFields {
   bool mInitialized;
   bool mHasTargetLocation;
   bool mHasTargetUnit;
-};
-
-/// `RTSTechTreeNodeData`'s plain members (ee/EEPlayer.h), copied from the tech tree file's record.
-struct EeTechNodeDataFields {
-  /// the costs by resource (`Load` zeroes all seven, then copies five)
-  long mCosts[7];
-  long mCostResource;
-  long mRequiredStatistic;
-  /// past the end of the unit classes (`GetUnitClass`)
-  long mDefaultUnitClass;
-  /// a calamity's `EECalamityEnum` (the cast-calamity goal)
-  unsigned long mCalamity;
-  /// 3 repeatable, 4 a wonder, 5 never researched
-  long mKind;
-  /// an epoch's: its position; a node's: from 1000
-  long mID;
-  long mResearchedEvent;
-  long mObsoleteEvent;
-  long mBuildTime;
-  long mPrerequisite1;
-  long mPrerequisite2;
-  long mPrerequisite3;
-  long mPrerequisite4;
-  /// the `gUnitClassTable` index of what it builds
-  long mUnitClass;
-  long mRequiredStatisticValue;
-  long mNameID;
-  long mHotKey;
-  bool mMakesUnit;
-  bool mCountsTowardEpoch;
-  bool mShowInEditor;
-  bool mObsoletedByDefault;
-  bool mAvailableWithEpoch;
-  bool mResearchedWithEpoch;
-  /// the unit classes and their cost tables (an [`EeTechClassTable`], Rust's; 0 before the load makes it)
-  size_t mClassTable;
-};
-
-/// A node's and an epoch's members (ee/EEPlayer.h: `EETechTreeNode` derives from it and adds none; the nodes and
-/// epochs are made and freed by Rust: tree_objects.rs).
-struct EeTechNodeFields {
-  bool mIsResearched;
-  /// the flag (`GetIsObsolete` adds the obsolete epoch for a node)
-  bool mIsObsolete;
-  bool mIsAvailable;
-  /// 1 the epoch, 2/4/8/0x10 the four prerequisites (never set for an epoch)
-  uint8_t mPrerequisiteFlags;
-  bool mIsAllowed;
-  bool mScenEditorObsoleted;
-  bool mIsUnitMediaLoaded;
-  /// an epoch's: off between a saved game's load and its applied state
-  bool mIsCountingSOL;
-  /// the epoch it belongs to
-  long mEpoch;
-  long mObsoleteEpoch;
-  /// `ResearchNode` counts it down
-  long mResearchDelay;
-  long mRequiredSOL;
-  long mFirstNodeID;
-  long mCurrentSOL;
-  long mNextEpoch;
-  /// the title string (epochs.yaml; 0: 30145 + the epoch)
-  long mTitleID;
-  /// the node data (shared by a tree's copies; made by the load, freed by `Unload`)
-  EeTechNodeDataFields *mData;
-  /// the tree it belongs to
-  class EETechTree *mTree;
-  /// `EEButtonObject::Get` of the record's button
-  class EEButtonObject *mButton;
-  /// an epoch's nodes and loaded unit classes (an [`crate::tech::tree_objects::EeTechEpochLists`]); 0: a node
-  size_t mLists;
 };
 
 /// `EETechTree`'s plain members (ee/EEPlayer.h: `EETechTree` derives from it).
@@ -3181,6 +3199,9 @@ struct EeGameStateFields {
   bool mRevealMap;
   /// `Create`: the map's size * 0.5, z 0 (the loader's camera centre)
   GE3DPoint mMapCenter;
+  /// the state's read-write lock (TSLockable's until LLE/UI round 13): made by the first Init, freed by the
+  /// destructor (gamecpp state.rs); the loader writes under it, the world's setup reads
+  class TSReadWriteLock *mLock;
 };
 
 /// An active calamity's pointer members and effect handle (`EECalamity`'s second record base, after
@@ -3201,6 +3222,45 @@ struct EeCalamityLinks {
   GE3DPoint mTargetLocation;
   /// saved after the target location (provisional name)
   GE3DPoint mShakeLocation;
+};
+
+/// The tile a calamity remembers (`U2DPoint<unsigned long>`; Load reads a long into a temporary, Save writes a
+/// (long) copy).
+struct EeCalamityTile {
+  unsigned long mX;
+  unsigned long mY;
+};
+
+/// An active calamity's last members (`EECalamity`'s third record base; game core round 25, were a `std::vector` and
+/// a `U2DPoint`): the effect generations (six entries from its construction; a load appends what it reads, as
+/// `FSLoadVector` did), a Rust-owned array (ee_sim world/unit_arrays.rs), and the remembered tile. The calamity itself
+/// is Rust-made (ee_game gamecpp calamity_objects.rs `calamity_new`, `calamity_delete`).
+struct EeCalamityTail {
+  EeUnitsLongArray mEffectGeneration;
+  EeCalamityTile mTilePlaceHolder1;
+};
+
+/// A Rust-owned array of `EECalamity*` (game core round 25: the calamity manager's `mCalamities`; was a
+/// `std::vector`), as ee_sim world/unit_arrays.rs's.
+struct EeCalamityArray {
+  class EECalamity **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// A Rust-owned array of `EECalamityClass*` (the manager's classes by enum; was a `std::vector`).
+struct EeCalamityClassArray {
+  class EECalamityClass **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EECalamityManager`'s members (its only record base, at its address): the active calamities and the classes
+/// by enum. The manager's constructor zeroes them; the Rust grows and frees them (ee_game gamecpp
+/// calamity_objects.rs).
+struct EeCalamityManagerFields {
+  EeCalamityArray mCalamities;
+  EeCalamityClassArray mCalamityClasses;
 };
 
 /// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
@@ -3481,45 +3541,6 @@ struct EESMTrigger {
 struct EeUnitsPlayerKind {
   EeUnitsPlayerKindTag mKind;
   uint32_t mKindPad;
-};
-
-/// The tile a calamity remembers (`U2DPoint<unsigned long>`; Load reads a long into a temporary, Save writes a
-/// (long) copy).
-struct EeCalamityTile {
-  unsigned long mX;
-  unsigned long mY;
-};
-
-/// An active calamity's last members (`EECalamity`'s third record base; game core round 25, were a `std::vector` and
-/// a `U2DPoint`): the effect generations (six entries from its construction; a load appends what it reads, as
-/// `FSLoadVector` did), a Rust-owned array (ee_sim world/unit_arrays.rs), and the remembered tile. The calamity itself
-/// is Rust-made (ee_game gamecpp calamity_objects.rs `calamity_new`, `calamity_delete`).
-struct EeCalamityTail {
-  EeUnitsLongArray mEffectGeneration;
-  EeCalamityTile mTilePlaceHolder1;
-};
-
-/// A Rust-owned array of `EECalamity*` (game core round 25: the calamity manager's `mCalamities`; was a
-/// `std::vector`), as ee_sim world/unit_arrays.rs's.
-struct EeCalamityArray {
-  class EECalamity **mData;
-  size_t mCount;
-  size_t mCapacity;
-};
-
-/// A Rust-owned array of `EECalamityClass*` (the manager's classes by enum; was a `std::vector`).
-struct EeCalamityClassArray {
-  class EECalamityClass **mData;
-  size_t mCount;
-  size_t mCapacity;
-};
-
-/// `EECalamityManager`'s members (its only record base, at its address): the active calamities and the classes
-/// by enum. The manager's constructor zeroes them; the Rust grows and frees them (ee_game gamecpp
-/// calamity_objects.rs).
-struct EeCalamityManagerFields {
-  EeCalamityArray mCalamities;
-  EeCalamityClassArray mCalamityClasses;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

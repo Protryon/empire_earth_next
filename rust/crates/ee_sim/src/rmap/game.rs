@@ -1086,7 +1086,7 @@ impl<'a> Game<'a> {
                     let tex = if texs.len() == 1 {
                         texs[0]
                     } else {
-                        let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed;
+                        let mut h = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77) ^ seed;
                         h ^= h >> 16;
                         h = h.wrapping_mul(0x7FEB_352D);
                         h ^= h >> 15;

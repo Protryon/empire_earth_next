@@ -177,7 +177,7 @@ pub(crate) enum Rec {
     DialogMessage = 15,
     SelectedGroup = 16,
     Ghost = 17,
-    SciForm = 18,
+    // 18: the scenario intro's manager (Rust-made since LLE/UI round 13: form_managers.rs)
     /// `EEUIShellControl`'s slots, from its `UIControl*`
     ShellSlots = 19,
     /// `EEUICSelectUnits`' handlers
@@ -564,16 +564,8 @@ pub(crate) fn status_box_two_bars(call: *mut core::ffi::c_void) -> bool {
 
 use crate::rts::graphics::EeRtsGraphicsFields;
 use crate::rts::mouse::EeRtsMouseFields;
-use crate::rts::physics::EeRtsPhysicsFields;
 
-/// cbindgen:ignore
-mod rts_sys {
-    use super::EeRtsPhysicsFields;
-    extern "C" {
-        pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut EeRtsPhysicsFields;
-    }
-}
-use rts_sys::ee_rtsphyscpp_fields;
+use crate::rts::physics::fields_of as ee_rtsphyscpp_fields;
 
 /// `gGraphics->mIsPaused`, read afresh (the graphics thread writes it; ResumeGraphics polls it).
 fn graphics_paused() -> bool {

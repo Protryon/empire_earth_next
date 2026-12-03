@@ -248,7 +248,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
         gSoundManager->Play(EESoundObject::Get(i[1] == 1 ? kSoundButton1 : kSoundButton2)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL);
         return 0;
     case GA_K(EDITOR, E_RESET_COUNT): return GA_A->mPlayers.size();
-    case EE_SCREENS_GAH_E_APPLY_CIV: EEApplyCivilizationFile(GA_ENTRY->mCivilizationFile, GA_ENTRY); return 0;
+    case EE_SCREENS_GAH_E_APPLY_CIV: ee_screens_civ_apply_file((const char*)GA_ENTRY->mCivilizationFile, GA_ENTRY); return 0;
     case EE_SCREENS_GAH_E_POST406:
         GA_FORM->GetLoadThread()->Post406(reinterpret_cast<void*>(GA_A->mPlayers[i[1]]), reinterpret_cast<void*>(GA_ENTRY->GetTechTree()->mStartEpoch));
         return 0;

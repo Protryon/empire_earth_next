@@ -35,7 +35,6 @@ public:
 
     long GetLevel(long inIndex) { return this->mLevels[inIndex]; }  // 0x23a89d: mLevels[inIndex] (out of line)
     // EEUnitClassImprovement.cpp's other members (provisional names; the arithmetic is ee_units improve.rs)
-    void GetName(EEUnitClass* inUnitClass, long inImprovement, UWideString& outName);
     void ChangeLevel(EEUnitClass* inUnitClass, EEUnitClassUpgrade* inUpgrade, long inImprovement, long inDelta);
 
     // +0x04 (= 1). int32_t, not long: Load and Save move the array as 0x40 raw bytes (16 4-byte words, as on
