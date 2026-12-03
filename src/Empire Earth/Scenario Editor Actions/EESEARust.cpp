@@ -90,7 +90,6 @@ static std::vector<EEUnit*> sSeaxWalls;         // PlanWall's walls (the origina
 static unsigned long sSeaxSelection;            // the elevation list's selection
 static unsigned long sSeaxRead;                 // a file read's count
 static GETransformation sSeaxT;                 // the rotation's transformation
-static std::vector<unsigned long> sSeaxIDs;     // the lasso's picked ids
 
 
 extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t, int32_t* i, float* f)
@@ -251,10 +250,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_COMPLEX_UNLOAD:
         { GETransformation theAt(static_cast<EEComplexUnit*>(p)->mPhysicalModel.GetLocation()); ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_AT, static_cast<EEComplexUnit*>(p), (unsigned long)(intptr_t)q, (int64_t)(uintptr_t)&theAt, 0); }
         return 0;
-    case EE_SCREENS_SEAX_IDS_CLEAR: sSeaxIDs.clear(); return 0;
-    case EE_SCREENS_SEAX_PICK: ee_gamecpp_pz_box(&gUnitPicker, &(*static_cast<const GERectangle*>(p)), true, NULL, (long)(i[0]), &sSeaxIDs); return 0;
-    case EE_SCREENS_SEAX_IDS_COUNT: return (intptr_t)sSeaxIDs.size();
-    case EE_SCREENS_SEAX_ID: return (intptr_t)(uint32_t)sSeaxIDs[i[0]];
     }
     return 0;
 }

@@ -668,7 +668,7 @@ fn world(v: &[i64; 8]) -> i64 {
 
 /// A header's versions set to the game's (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`).
 fn set_header_versions(header: P) {
-    let (major, minor) = (h(O::FwSaveMajor, 0, &[]) as c_ulong, h(O::FwSaveMinor, 0, &[]) as c_ulong);
+    let (major, minor) = (super::global_objects::kSaveGameMajorVersion, super::global_objects::kSaveGameMinorVersion);
     let f = super::persist_parts::hdr(header);
     // SAFETY: the live header's record
     unsafe {

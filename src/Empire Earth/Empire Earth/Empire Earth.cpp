@@ -580,13 +580,13 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     return 0;
 }
 
-double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EERenderObject.cpp
+double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPlayer.cpp
 double EEGameStateOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
     switch (inOp) {
     case O::RulesSpeedFactor: return EERuleFloat(EEGetRules().mGameOptions.mSpeeds[a[0]].mFactor);
-    default: return EECore9OpAF(inOp, p, a, f);
+    default: return EECore9OpD7F(inOp, p, a, f);
     }
 }
 #undef P64
@@ -860,10 +860,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     // the game state
     case O::LobbyCampaignNameLength: return gWorld.mLobbyOptions.mCampaignName.GetLength();
-        break;
-    case O::StReadLock: ST->ReadLock();
-        break;
-    case O::StReadUnlock: ST->ReadUnlock();
         break;
     case O::StPlayerIsLocalName: return PlatMbsICmp(reinterpret_cast<const unsigned char*>((const char*)PL->mName), reinterpret_cast<const unsigned char*>((const char*)(a[0] ? gWonPlayerName : gPlayerName))) == 0;
     case O::ReportGameLoaded: ee_gamecpp_report_load_failure("Game loaded.", false, &ST->mChecksum);
@@ -1170,7 +1166,6 @@ struct EEFileNameSorter {
 #include "ee/EEMessage.h"
 
 #include "lle/UIFontTable.h"
-#include "ee/EERenderLists.h"
 
 // the game view and water ripple constants (.rdata 0x442090..0x4420a8, read from memory by both graphics initializers)
 #include "lle/Input System.h"
@@ -1194,7 +1189,7 @@ EEGameState::EEGameState()
 // Destroys the game state, clearing it
 EEGameState::~EEGameState()
 {
-    ee_gamecpp_state_clear(this);
+    ee_gamecpp_state_destroy(this);
 }
 
 // the game view in 1600 x 1200 layout units -> the window (reloaded at each use: named consts; 0x44217c, 0x4413bc)
@@ -1203,7 +1198,6 @@ EEGameState::~EEGameState()
 // Database shutdown is defined with the startup family below.
 
 
-extern std::vector<GETexture*> gU4E8EF0; // defined in EERenderObject.cpp
 
 
 #include "ee/EEButtonObject.h"
@@ -1243,7 +1237,7 @@ static_assert(sizeof(EEUnitClassRecord) == kEEDTSize_EEUnitClassRecord, "dbobjec
 #include "rust/render/dx7.h"
 #include "rust/render/ge.h"
 
-int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
+int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 
 // the constants startup.rs passes
 static_assert(IDS_ARIAL == 1 && IDS_TIMES_NEW_ROMAN == 2 && IDS_COURIER_NEW == 3 && IDS_TAHOMA == 4 && IDS_CIVILIZATIONS == 29783 && IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND == 5865 && IDS_ERROR_CANT_RUN_16EA == 5866 && kSoundHotKeyAlarm == 0x3c2 && kPixelFormatZPrefer16 == 12, "gamecpp startup.rs");
@@ -1353,8 +1347,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::TexturesRemoveAll: gTextureManager->RemoveAllTextures();
         break;
     case O::TexturesRefreshAll: return gTextureManager->RefreshAllTextures();
-    case O::EffectTextureDereference: gU4E8EF0[a[0]]->Dereference();
-        break;
     case O::UStrNew: return P64(new UString);
     case O::UStrFree: delete (UString*)p;
         break;
@@ -1592,7 +1584,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::RunNewResource: return (gResource = new UResourceFile((HINSTANCE)a[0])) != NULL;   // the language resources are linked into the exe
     case O::RunUserInterface: return (long)ee_screens_ui_run(gUserInterface);
-    default: return EEGraphicsOp(inOp, p, a, f);
+    default: return EECore9OpA(inOp, p, a, f);
     }
     return 0;
 }

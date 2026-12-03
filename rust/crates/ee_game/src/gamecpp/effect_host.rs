@@ -19,6 +19,10 @@ use ee_audio::sound::objects::EeSoundNode;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::dx7::api::SurfaceDescription;
+use ee_render::geval::vertarr::{
+    ee_ge_pa_destroy, ee_ge_pa_indices, ee_ge_pa_new, ee_ge_pa_set_indices, ee_ge_va_destroy, ee_ge_va_new,
+    ee_ge_va_set_vertex, ee_ge_va_type, ee_ge_va_vertices, EeGePolygonArray, EeGeVertexArray,
+};
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
 use ee_render::gfx::effect_obj::{
@@ -245,10 +249,13 @@ unsafe extern "C" fn volcano_valid_tile(_: *mut c_void, x: u32, y: u32) -> bool 
     crate::gamecpp::gameops_direct::mesh_valid_tile(0, &[x as i64, y as i64], &[]) != 0
 }
 
+/// `gWorld.mMap->GetVertexColor(x, y, corner)`: the mesh's colour at the tile's corner (0 bottom-left, 1
+/// bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
 unsafe extern "C" fn volcano_light(_: *mut c_void, x: i32, y: i32, corner: i32) -> EeGfxColor {
-    let mut c = EeGfxColor::default();
-    h(O::FxVertexColor, 0, &[x as i64, y as i64, corner as i64, ptr(&mut c)]);
-    c
+    let vx = (x as c_long + c_long::from(corner == 1 || corner == 3)) as c_ulong;
+    let vy = (y as c_long + c_long::from(corner == 0 || corner == 1)) as c_ulong;
+    // SAFETY: the world's map's mesh (three floats at the colour)
+    unsafe { *(ee_render::ge::tmobj::ee_ge_tm_vertex_color(super::rast::world_mesh(), vx, vy) as *const EeGfxColor) }
 }
 
 unsafe extern "C" fn farm_z(_: *mut c_void, x: u32, y: u32) -> f32 {
@@ -319,7 +326,7 @@ pub extern "C" fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: 
             continue;
         }
         let kind = class_fields(hp(O::FxCxGetClass, other, &[])).mUnitType;
-        if kind == FX_TYPE_WALL_SPACE || (kind == FX_TYPE_GATE_SPACE && h(O::FxCxIsSidePart, other, &[]) != 0) {
+        if kind == FX_TYPE_WALL_SPACE || (kind == FX_TYPE_GATE_SPACE && super::records::gate_is_side_part(other)) {
             let at = unit_position(other);
             // SAFETY: the caller's float
             unsafe { *z = at.z };
@@ -970,36 +977,88 @@ pub extern "C" fn ee_gamecpp_fx_memory_file_data(file: *mut c_void, len: *mut u3
     hp(O::FxMemoryData, file as P, &[]) as *const u8
 }
 
-// ---- the quad batches' arrays (EEEffect.cpp's 0x4e8db8, 0x4e8da8, 0x4e8df0)
+// ---- the quad batches' arrays (EEEffect.cpp's 0x4e8db8, 0x4e8da8, 0x4e8df0; were EEGraphics.cpp's sEffectVertices,
+// sEffectPolygons): their Rust arrays (ee_render geval vertarr.rs)
+
+/// The camera batch's and the ground batch's coloured vertex arrays and their shared polygon array.
+static BATCH_VERTICES: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+static BATCH_POLYGONS: AtomicUsize = AtomicUsize::new(0);
+
+fn batch_vertices(which: u32) -> *mut EeGeVertexArray {
+    BATCH_VERTICES[which as usize].load(Ordering::Relaxed) as *mut EeGeVertexArray
+}
 
 /// A batch's quad: its four vertices from `index` on (the raster table's batch_quad; AddEffectQuad).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_batch_quad(which: u32, quad: *const EeGfxEffectQuad, index: u32) {
-    for i in 0..4u32 {
-        h(O::FxBatchSetVertex, 0, &[which as i64, quad as i64, i as i64, (index + i) as i64]);
+    // SAFETY: the caller's quad; the batch's live array
+    unsafe {
+        let q = &*quad;
+        for i in 0..4usize {
+            let color = &q.color as *const EeGfxColor as *const f32;
+            let (point, normal) =
+                (&q.points[i] as *const Ge3DPoint as *const f32, &q.normal as *const GeVector as *const f32);
+            let coord = std::ptr::addr_of!(q.coords[i]) as *const f32;
+            ee_ge_va_set_vertex(batch_vertices(which), color, point, normal, coord, q.opacities[i], index + i as u32);
+        }
     }
 }
 
-/// The quad batches' shared polygon array (two triangles per quad, 0x200 quads) and both vertex arrays.
+/// The quad batches' shared polygon array (two triangles per quad, 0x200 quads) and both vertex arrays (coloured).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_batch_create() {
-    let polygons = hp(O::FxBatchPolygonsNew, 0, &[0x400]);
-    let mut j: i64 = 0;
-    for i in 0..0x200i64 {
-        h(O::FxPolygonSetIndices, polygons, &[j, i * 4, i * 4 + 1, i * 4 + 2]);
-        h(O::FxPolygonSetIndices, polygons, &[j + 1, i * 4, i * 4 + 2, i * 4 + 3]);
+    let polygons = ee_ge_pa_new(0x400);
+    BATCH_POLYGONS.store(polygons as usize, Ordering::Relaxed);
+    let mut j: c_ulong = 0;
+    for i in 0..0x200 as c_ulong {
+        // SAFETY: the array just made
+        unsafe {
+            ee_ge_pa_set_indices(polygons, j as u32, i * 4, i * 4 + 1, i * 4 + 2);
+            ee_ge_pa_set_indices(polygons, j as u32 + 1, i * 4, i * 4 + 2, i * 4 + 3);
+        }
         j += 2;
     }
-    h(O::FxBatchVerticesNew, 0, &[0]);
-    h(O::FxBatchVerticesNew, 0, &[1]);
+    for v in &BATCH_VERTICES {
+        v.store(ee_ge_va_new(1, 0x800) as usize, Ordering::Relaxed);
+    }
 }
 
 /// The quad batches' arrays deleted.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_batch_delete() {
-    h(O::FxBatchPolygonsDelete, 0, &[]);
-    h(O::FxBatchVerticesDelete, 0, &[0]);
-    h(O::FxBatchVerticesDelete, 0, &[1]);
+    let polygons = BATCH_POLYGONS.swap(0, Ordering::Relaxed) as *mut EeGePolygonArray;
+    // SAFETY: the arrays the create made (each deleted once)
+    unsafe {
+        if !polygons.is_null() {
+            ee_ge_pa_destroy(polygons);
+        }
+        for v in &BATCH_VERTICES {
+            let v = v.swap(0, Ordering::Relaxed) as *mut EeGeVertexArray;
+            if !v.is_null() {
+                ee_ge_va_destroy(v);
+            }
+        }
+    }
+}
+
+/// `gRasterizer->Draw(*polygons, count / 2, *vertices[which], count, texture, gScreenIndex, gOrthographicView)`: the
+/// batch's quads drawn (the raster table's batch_draw).
+pub(crate) fn batch_draw(which: u32, count: u32, texture: *mut c_void) -> i32 {
+    let polygons = BATCH_POLYGONS.load(Ordering::Relaxed) as *mut EeGePolygonArray;
+    let vertices = batch_vertices(which);
+    // SAFETY: the live arrays and rasterizer, on the graphics thread
+    unsafe {
+        ee_render::dx7::draw_ffi::ee_dx7r_draw_polygon_array(
+            super::rast::rasterizer_objects().1,
+            super::rast::screen_index(),
+            ee_ge_pa_indices(polygons),
+            (count / 2) as c_ulong,
+            ee_ge_va_type(vertices),
+            ee_ge_va_vertices(vertices),
+            count as c_ulong,
+            texture,
+        ) as i32
+    }
 }
 
 // ---- the battlefield decals' entry points

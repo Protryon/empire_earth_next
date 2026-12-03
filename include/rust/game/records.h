@@ -1115,4 +1115,35 @@ struct EeGameSound {
   EeGameSoundMembers members;
 };
 
+/// `EEUISCIFormManager`, the scenario intro form's manager, whole (LLE/UI round 13: Rust-made, the C++ class gone):
+/// its kind word, its flags and open files, and its copy of the scenario's media strings.
+struct EeScreensSciForm {
+  /// `kUIFormManagerScenarioIntro` (the original's vtable slot)
+  size_t mKind;
+  EeScreensSciFormFields mFields;
+  /// `EESMMediaStrings mMediaStrings`: its seven handles in its order (aftermath, hints, history, movie, sound,
+  /// instructions, map; the C++ reads them as the class)
+  UWideString mMediaStrings[7];
+};
+
+/// `EECampaignFormManager`, the campaign scenario selection form's manager, whole (LLE/UI round 13: Rust-made, the
+/// C++ class gone): its kind word, its campaign (a C++ `EECampaign`, ee/EECampaignFormManager.h, made and deleted by
+/// the game's host; it was the class's member), its four texts and three values.
+struct EeScreensCampaignForm {
+  /// `kUIFormManagerCampaign` (the original's vtable slot)
+  size_t mKind;
+  /// the campaign chosen (`EECampaign*`)
+  void *mCampaign;
+  UWideString mDescription;
+  UWideString mCampaignName;
+  UWideString mScenarioName;
+  UWideString mFirstScenario;
+  /// (`gDifficultyLevel` as made; the CSSE's SelectDifficultyLevel)
+  long mDifficultyLevel;
+  /// (0 as made; UpdateChecksum; GetBuiltInCampaign's value must match)
+  unsigned long mChecksum;
+  /// (cleared when a custom campaign is picked; the learning campaign sets it: the CSSE then lists every scenario)
+  bool mAllScenariosOpen;
+};
+
 #endif  // EE_RUST_GAME_RECORDS_H

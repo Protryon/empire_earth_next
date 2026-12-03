@@ -60,7 +60,6 @@
 #include "lle/UIFileListBox.h"
 #include "lle/UIGraph.h"
 #include "lle/GEViewport.h"      // (unused here: the harness's layout dump, tools/harness/layout_gen.py, reads them)
-#include "lle/UIFormManager.h"
 #include "rust/ui/form_state.h"
 #include "platform/PlatWindow.h"   // PlatTextInputCancel
 
@@ -106,7 +105,6 @@ struct UIF8 {
 #define s (m->GetScreen())
 #define theBitmap reinterpret_cast<GEBitmap*>(a)
 EE_UI_CASE(bg_window) { return a ? ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, true) : ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, false); }
-EE_UI_CASE(bg_bitmap_new) { return (intptr_t) new GEBitmap; }
 EE_UI_CASE(bg_bitmap_texture) { return (intptr_t)theBitmap->GetTexture(s); }
 EE_UI_VOID(bg_bitmap_set_texture) { theBitmap->SetTexture(reinterpret_cast<GETexture*>(b), s); }
 #undef theBitmap
@@ -184,10 +182,8 @@ EE_UI_VOID(button_label_set_text) { reinterpret_cast<UITextLabel*>(a)->SetText(*
 // members forward to the Rust object, which calls out through UIComboBox::Rust::Op (UIControl's members, the focus
 // highlight, the parts by address, and the combo box's questions and actions, EeUiComboQuery / EeUiComboAct). The
 // constructor's parts are made by the controls table's makers (ee_ui lle_hosts.rs makers).
-// the one-statement shims of the host's moved queries and actions (ee_ui lle_combo.rs)
-#define COMBO(x) reinterpret_cast<UIComboBox*>(x)
-extern "C" void ee_uicpp_combo_set_rust(uintptr_t inCombo, uintptr_t inRust)
-{ COMBO(inCombo)->mRust = reinterpret_cast<EeUiCombo*>(inRust); }
+// Rust sets mRust, right after the control's record (LLE/UI round 13: ee_ui lle_chains.rs combo_set_rust)
+static_assert(offsetof(UIComboBox, mRust) == sizeof(UIControl) && sizeof(UIControl) == sizeof(void*) + sizeof(EeUiControlFields), "lle_chains.rs combo_set_rust");
 
 // The Rust combo box's calls out (ee_ui lle_hosts.rs combo: ComboQuery's and ComboAct's one shim each, by its
 // number; a the query's argument, or b, c, d, f the action's)
@@ -209,20 +205,13 @@ static_assert(sizeof(EeUiRect) == sizeof(GERectangle), "EeUiRect is GERectangle'
 #define theForm ctl->GetForm()
 EE_UI_VOID(ctl_help_string) { theForm->GetManager()->GetStringTable()->GetString((unsigned long)b, *reinterpret_cast<UWideString*>(a)); }
 EE_UI_VOID(ctl_draw_copied_bg) { ctl->GetRasterizer()->Draw(ctl->CopiedBgRhombus(), ctl->GetScreenIndex()); }
-EE_UI_VOID(ctl_bg_rhombus_opacity) { ee_ge_prim_opacities(static_cast<const GERhombus*>(ctl->BgRhombus())->mRust, &(f[0]), &(f[0]), &(f[0]), &(f[0])); }
 #undef theForm
 #undef ctl
 
 // The ops on the bitmaps and texts a whole object holds by address (ee_ui obj.rs): a the object, b an argument
 #define ctl static_cast<UIControl*>(inObj)
 #define theBitmap reinterpret_cast<GEBitmap*>(a)
-#define theText reinterpret_cast<GEText*>(a)
 EE_UI_CASE(obj_bitmap_texture_width) { return theBitmap->GetTexture(ctl->GetScreenIndex())->GetWidth(); }
-EE_UI_CASE(obj_string_length) { return reinterpret_cast<const UWideString*>(a)->GetLength(); }
-EE_UI_CASE(obj_text_length) { return theText->GetText().GetLength(); }
-EE_UI_VOID(obj_text_extent) { *reinterpret_cast<GERectangle*>(f) = theText->GetTextExtent(); }
-EE_UI_VOID(obj_text_set_text) { theText->SetText(*reinterpret_cast<const UWideString*>(b)); }
-#undef theText
 #undef theBitmap
 #undef ctl
 // The ops on a part a whole object owns (ee_ui obj.rs): its delete
@@ -276,8 +265,6 @@ extern "C" void ee_uicpp_bitmap_stretch(uintptr_t inB, uintptr_t inRect, uintptr
 EE_UI_CASE(tbl_window_width) { return ee_ge_win_size(TM->GetRasterizer()->GetWindow(TM->GetScreen())->mRust, false); }
 EE_UI_CASE(tbl_window_height) { return ee_ge_win_size(TM->GetRasterizer()->GetWindow(TM->GetScreen())->mRust, true); }
 EE_UI_CASE(tbl_form_by_id) { return (intptr_t)TM->GetFormByID((unsigned long)a); }
-EE_UI_CASE(tbl_font_height) { return reinterpret_cast<GEFont*>(a)->GetHeight(); }
-EE_UI_CASE(tbl_font_has_bitmap) { return static_cast<GEFontBitmap*>(ee_ge_font_bitmap(static_cast<const GEFont*>(reinterpret_cast<GEFont*>(a))->mRust)) != NULL; }
 EE_UI_VOID(tbl_file_open) { reinterpret_cast<FSFileSpec*>(a)->Open(kFileAccessRead); }
 EE_UI_VOID(tbl_file_close) { reinterpret_cast<FSFileSpec*>(a)->Close(); }
 EE_UI_CASE(tbl_wrap) { return (intptr_t) new UIControlsTable(reinterpret_cast<EeUiControlsTable*>(a)); }
@@ -335,11 +322,7 @@ EE_UI_CASE(tbl_make_text_label) { return (intptr_t)static_cast<UIControl*>(new U
 // clipboard, the scroll bar, the texts, lines, rhombus and polls it holds by address). The text model (edit.rs), the
 // key dispatch (edit_keys.rs) and the drawing's ranges (edit_draw.rs) are its algorithms.
 #define e static_cast<UIEditBox*>(inObj)
-#define theText reinterpret_cast<GEText*>(a)
-EE_UI_VOID(edit_text_set_bytes) { theText->SetText(UWideString(reinterpret_cast<const char*>(b))); }
-EE_UI_CASE(edit_text_font_height) { return theText->GetFont()->GetHeight(); }
 EE_UI_VOID(edit_text_input_cancel) { PlatTextInputCancel(e->GetRasterizer()->GetWindow(e->GetScreenIndex())->GetOSRepresentation()); }
-#undef theText
 #undef e
 
 // C:\EEX\Low-Level Engine\User Interface\UIFileListBox.cpp
@@ -466,8 +449,6 @@ EE_UI_CASE(form_wheel_event_new) { return (intptr_t) new UIEvent(EeUiEventKind::
 EE_UI_CASE(form_window_width) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, false); }
 EE_UI_CASE(form_window_height) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, true); }
 EE_UI_VOID(form_music_start) { theForm->GetManager()->StartMusic(UWideString((const char*)a)); }
-void (*gUIFormManagerDelete)(UIFormManager* inManager) = NULL;
-EE_UI_VOID(form_manager_delete) { if (gUIFormManagerDelete) gUIFormManagerDelete(reinterpret_cast<UIFormManager*>(a)); }
 EE_UI_VOID(form_rhombus_label_color) { theRhombus->SetColor(static_cast<UITextLabel*>(reinterpret_cast<UIControl*>(b))->GetGEText()->GetFgColor()); }
 #undef theForm
 #undef theControl
@@ -480,9 +461,6 @@ EE_UI_VOID(form_rhombus_label_color) { theRhombus->SetColor(static_cast<UITextLa
 // UIGraph (with UILineGraph and the post-game summary's EEUIPGSLineGraph, R6 game screens B round 3) is whole in
 // Rust (rust/crates/ee_ui/src/graphobj.rs): the members below forward to the Rust object, which calls out through
 // ee_ui_graph_host (UIControl's members, the texts, a line).
-#define theText reinterpret_cast<GEText*>(a)
-EE_UI_VOID(graph_text_set_bytes) { theText->SetText(UWideString(reinterpret_cast<const char*>(b))); }
-#undef theText
 
 // C:\EEX\Low-Level Engine\User Interface\UIHotKey.cpp
 // 0x10076f27..0x100774b9: the sPressedPoll/sHotKey init chains, then the out-of-line members (CreateHotKeys,
@@ -579,7 +557,7 @@ extern "C" void ee_uicpp_texture_stage_address(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageTextureAddressingMode(inMode, -1); }
 extern "C" uint32_t ee_uicpp_texture_width(uintptr_t inT) { return (uint32_t)TEX(inT)->GetWidth(); }
 extern "C" uint32_t ee_uicpp_texture_height(uintptr_t inT) { return (uint32_t)TEX(inT)->GetHeight(); }
-extern "C" uintptr_t ee_uicpp_bitmap_new() { return (uintptr_t) new GEBitmap; }
+extern "C" uintptr_t ee_uicpp_bitmap_new() { return (uintptr_t) GEBitmap::Make(); }
 extern "C" void ee_uicpp_bitmap_set_texture(uintptr_t inB, uintptr_t inT, uint32_t inScreen)
 { BMP(inB)->SetTexture(TEX(inT), inScreen); }
 extern "C" uintptr_t ee_uicpp_bitmap_texture(uintptr_t inB, uint32_t inScreen)
@@ -741,9 +719,9 @@ GEWindow::GEWindow(PlatWindow* inWindow, unsigned long inWidth, unsigned long in
 intptr_t GEFontBitmap::Host(void* inOwner, EeGeFbOp inOp, void* inObj, intptr_t a, intptr_t b)
 {
     switch (inOp) {
-    case EeGeFbOp::TextNew: return (intptr_t)new GEText((GEFont*)inObj);
-    case EeGeFbOp::TextDelete: delete ((GEText*)inObj); return 0;
-    case EeGeFbOp::BmpNew: return (intptr_t)new GEBitmap;
+    case EeGeFbOp::TextNew: return (intptr_t)GEText::Make((GEFont*)inObj);
+    case EeGeFbOp::TextDelete: GEText::Free((GEText*)inObj); return 0;
+    case EeGeFbOp::BmpNew: return (intptr_t)GEBitmap::Make();
     case EeGeFbOp::BmpDereference: ((GEBitmap*)inObj)->Dereference(); return 0;
     case EeGeFbOp::VerifySurface: ESVerify(__FILE__, 228, "theResult == keseOK"); return 0;
     case EeGeFbOp::VerifyTexture: ESVerify(__FILE__, 235, "((GETexture*)inObj) != NULL"); return 0;
@@ -823,8 +801,8 @@ static intptr_t GERasterizerHost(void* inOwner, EeGeRastOp inOp, void* inObj, in
     case EeGeRastOp::Verify: ESVERIFY_AT(a != 0, (unsigned long)b); return 0;
     case EeGeRastOp::FontNew: return (intptr_t) new GEFont("Arial Bold", 9, 0, kFontQualityAntialiased);
     case EeGeRastOp::FontDereference: static_cast<GEFont*>(inObj)->Dereference(); return 0;
-    case EeGeRastOp::TextNew: return (intptr_t) new GEText(reinterpret_cast<GEFont*>(a));
-    case EeGeRastOp::TextDelete: delete static_cast<GEText*>(inObj); return 0;
+    case EeGeRastOp::TextNew: return (intptr_t) GEText::Make(reinterpret_cast<GEFont*>(a));
+    case EeGeRastOp::TextDelete: GEText::Free(static_cast<GEText*>(inObj)); return 0;
     case EeGeRastOp::ActivateRasterizer: return static_cast<GERasterizer*>(inOwner)->ActivateRasterizer();
     case EeGeRastOp::FontBitmapNew:
         new GEFontBitmap(static_cast<GERasterizer*>(inOwner), reinterpret_cast<GEFont*>(a), (unsigned long)b);

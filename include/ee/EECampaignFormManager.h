@@ -1,13 +1,14 @@
 // EECampaignFormManager (RECONSTRUCTION; file name inferred). The campaign
 // selection form's (0x21) manager (RTTI EECampaignFormManager > UIFormManager; vtable 0x44c060, ctor 0x28f0cb,
-// sizeof 0x110). Get() 0x28f1ae creates it on first use. EECampaign (provisional name): the campaign it holds
-// (+0x04). Names are provisional. Requires lle/UIFormManager.h.
+// sizeof 0x110) is Rust-made since LLE/UI round 13 (ee_game screens form_managers.rs EeScreensCampaignForm; Get()
+// 0x28f1ae is campaign.rs ee_campaign_form_manager); this header keeps EECampaign (provisional name), the campaign
+// it holds (by pointer now). Names are provisional.
 #ifndef EE_EECAMPAIGNFORMMANAGER_H
 #define EE_EECAMPAIGNFORMMANAGER_H
 
 #include <vector>
 #include "rust/game/campaign.h"
-#include "lle/UIFormManager.h"
+#include "rust/game/records.h"
 
 
 class EECampaign {
@@ -87,30 +88,9 @@ public:
     UWideString mRequiredCiv;               // +0x9c (GetRequiredCiv)
 };
 
-class EECampaignFormManager : public UIFormManager {
-public:
-    EECampaignFormManager();
-    // Returns the campaign scenario selection form's manager, creating and attaching it on first use
-    static EECampaignFormManager* Get() { return static_cast<EECampaignFormManager*>(static_cast<UIFormManager*>(ee_campaign_form_manager())); }
-    // 0x28f1f8: index of a built-in campaign by name (0: a custom one; provisional name)
-    // Returns the expected checksum of a built-in campaign (the three AoC campaigns, the demo and the tutorial), else 0
-    // (ee_game campaign.rs built_in_campaign)
-    static unsigned long GetBuiltInCampaign(const UWideString& inName) { return ee_campaign_built_in((const char*)inName); }
-    void SetCampaignName(const UWideString& inName) { this->mCampaignName = inName; }
-    void SetDescription(const UWideString& inDescription) { this->mDescription = inDescription; }
-    void SetFirstScenario(const UWideString& inScenario) { this->mFirstScenario = inScenario; }
-    unsigned long GetChecksum() const { return this->mChecksum; }  // (the CSSE loads it before the other arguments)
-
-    EECampaign mCampaign;                   // +0x004
-    UWideString mDescription;               // +0x0b4
-    UWideString mCampaignName;              // +0x0c8
-    UWideString mScenarioName;              // +0x0dc
-    UWideString mFirstScenario;             // +0x0f0
-    long mDifficultyLevel;                  // +0x104 (the ctor's body stores; the CSSE's SelectDifficultyLevel)
-    unsigned long mChecksum;                // +0x108 (= 0; UpdateChecksum; GetBuiltInCampaign's value must match)
-    bool mAllScenariosOpen;                 // +0x10c (cleared when a custom campaign is picked; the learning
-                                            // campaign sets it: the CSSE then lists every scenario)
-};
+// The campaign selection form's manager (its record) and its campaign
+inline EeScreensCampaignForm* EECampaignForm() { return static_cast<EeScreensCampaignForm*>(ee_campaign_form_manager()); }
+inline EECampaign& EECampaignOf(void* inManager) { return *static_cast<EECampaign*>(static_cast<EeScreensCampaignForm*>(inManager)->mCampaign); }
 
 extern UString gCampaignExtension;          // 0x530b78 (the campaign file extension; provisional name)
 

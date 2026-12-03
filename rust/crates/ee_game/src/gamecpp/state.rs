@@ -202,6 +202,11 @@ fn add_archive(archive: P, file: P) {
 pub extern "C" fn ee_gamecpp_state_init(st: *mut c_void) {
     let st = st as P;
     let t = tail(st);
+    if t.mLock.is_null() {
+        // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
+        // SAFETY: the record's lock slot
+        unsafe { ee_base::ts::ee_ts_lock_new(core::ptr::addr_of_mut!(t.mLock).cast()) };
+    }
     t.mGameSpeed = 1.0;
     t.mMap = core::ptr::null_mut();
     t.mZoom = 1.0;
@@ -242,6 +247,15 @@ pub extern "C" fn ee_gamecpp_state_reset(st: *mut c_void) {
     t.mEffectManager = core::ptr::null_mut();
     lists(|l| l.players.clear());
     tail(st).mCalamityHelper = core::ptr::null_mut();
+}
+
+/// `~EEGameState`: Clear, then the state's lock freed.
+#[no_mangle]
+pub extern "C" fn ee_gamecpp_state_destroy(st: *mut c_void) {
+    ee_gamecpp_state_clear(st);
+    let t = tail(st as P);
+    // SAFETY: the lock state_init made, not used again
+    unsafe { ee_base::ts::ee_ts_lock_free(core::mem::replace(&mut t.mLock, core::ptr::null_mut()).cast()) };
 }
 
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then

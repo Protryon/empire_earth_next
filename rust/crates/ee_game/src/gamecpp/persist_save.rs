@@ -66,11 +66,11 @@ fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
 }
 
 fn major() -> i64 {
-    h(O::FwSaveMajor, 0, &[])
+    super::global_objects::kSaveGameMajorVersion as i64
 }
 
 fn minor() -> i64 {
-    h(O::FwSaveMinor, 0, &[])
+    super::global_objects::kSaveGameMinorVersion as i64
 }
 
 /// EEPSaveGameHeader::Load: the header read from a file (the versions are the header's own).
@@ -876,7 +876,8 @@ pub extern "C" fn ee_gamecpp_loader_load(state: *mut c_void, file: *mut c_void) 
 fn load_game(st: P, header_file: P, file: P) -> bool {
     let header = owned(O::PsHeaderNew, O::PsHeaderDelete);
     let mut result = false;
-    h(O::PsStWriteLock, st, &[]);
+    // SAFETY: the state's lock, made by its constructor
+    unsafe { ee_base::ts::ee_ts_lock_write(tail(st).mLock as *const ee_base::ts::EeTsLock) };
     super::state::ee_gamecpp_state_init(st as *mut c_void);
     if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) != 0 {
         tail(st).mInScenarioEditor = true;
@@ -913,7 +914,8 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
         );
     }
     tail(st).mIsLoadedGame = result;
-    h(O::PsStWriteUnlock, st, &[]);
+    // SAFETY: as above
+    unsafe { ee_base::ts::ee_ts_lock_write_unlock(tail(st).mLock as *const ee_base::ts::EeTsLock) };
     result
 }
 

@@ -43,7 +43,6 @@ class EEMap;
 class EEPlayer;
 class EEScenarioManager;
 class EEUnit;
-class FSPersistent;
 class TSCriticalSection;
 
 class EEGameVariant;

@@ -13,7 +13,7 @@ use ee_base::math::um::{lrintf, um_cos};
 use ee_render::dx7::api::SurfaceDescription;
 
 use super::rast::rast;
-use super::{cptr, h, hd, hp, pa, ptr, O, P};
+use super::{cptr, h, hd, pa, ptr, O, P};
 
 /// RenderTo's constants (the unit's .rdata: the free camera's capture rectangle, scaled by 0.64; the floats widened)
 const RT_CAPTURE_LEFT: f32 = 0.0;
@@ -51,9 +51,23 @@ fn world_transformation() -> GeTransformation {
 }
 
 fn world_line() -> Ge3DLine {
-    let mut line = Ge3DLine::default();
-    h(O::RtWorldLine, 0, &[ptr(&mut line)]);
-    line
+    super::records::g_rts().mLine
+}
+
+/// `EEScreenCapture` (ee/EEGraphics.h, EEGraphics.cpp asserts the layout): the asked width (-1: the render target),
+/// the surface, the done event, a post-game capture.
+#[repr(C)]
+pub(crate) struct ScreenCapture {
+    pub(crate) width: c_long,
+    pub(crate) surface: *mut c_void,
+    pub(crate) done: *mut c_void,
+    pub(crate) post_game: bool,
+}
+
+/// The capture request at `capture`.
+pub(crate) fn capture_of<'a>(capture: P) -> &'a mut ScreenCapture {
+    // SAFETY: a live EEScreenCapture (the requester waits for its event)
+    unsafe { &mut *(capture as *mut ScreenCapture) }
 }
 
 fn ortho_rectangle() -> GeRectangle {
@@ -154,11 +168,11 @@ fn render_frame(g: P) {
 }
 
 /// EEGraphics::RenderTo (its member forwards here).
+#[cfg_attr(test, allow(unused_assignments))]
 pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
     let (g, capture) = (g as P, capture as P);
-    // SAFETY: the capture's members (EEScreenCapture: mWidth, mSurface)
-    let width_slot = hp(O::RtCaptureWidth, capture, &[]) as *mut c_long;
-    let surface_slot = hp(O::RtCaptureSurface, capture, &[]);
+    let width_slot: *mut c_long = &mut capture_of(capture).width;
+    let surface_slot = &mut capture_of(capture).surface as *mut *mut c_void as P;
     let the_zoom = zoom();
     let screen = super::global_objects::pref().mScreenID as i64;
     let saved_orthographic_view = h(O::RoOrthographic, 0, &[]) != 0;
@@ -172,7 +186,7 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
     // SAFETY: the capture's mWidth (read and written only here, between C++ calls)
     if unsafe { *width_slot } == -1 {
         render_frame(g);
-        h(O::RtCaptureSetRenderTarget, capture, &[screen]);
+        capture_of(capture).surface = super::rast::rast_on(screen as c_ulong).render_target();
     } else {
         let saved_location = super::camera_io::location();
         let mut saved_view = GeRectangle::default();
@@ -305,7 +319,13 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
                 if destination.right > description.mWidth as f32 {
                     destination.right = description.mWidth as f32;
                 }
-                h(O::RtCopyTo, capture, &[screen, cptr(&source), cptr(&destination)]);
+                #[cfg(not(test))]
+                crate::rts::ge_direct::surf_copy(
+                    super::rast::rast_on(screen as c_ulong).render_target() as usize,
+                    capture_of(capture).surface as usize,
+                    &mut source as *mut GeRectangle as *mut f32,
+                    &mut destination as *mut GeRectangle as *mut f32,
+                );
                 column += 1;
                 destination.left = (column as f64 * tile_width) as f32;
                 destination.right = ((column + 1) as f64 * tile_width) as f32;

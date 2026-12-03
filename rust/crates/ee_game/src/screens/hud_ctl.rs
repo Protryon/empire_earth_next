@@ -319,6 +319,9 @@ impl HudHost for Cpp {
         if let Some(r) = crate::screens::hud_direct::control(self.0, op, a, f) {
             return r;
         }
+        if let Some(r) = crate::screens::tk_direct::hud_op(self.0, op, a, f) {
+            return r;
+        }
         // SAFETY: the control is live while its member runs; f's length covers the op's floats
         unsafe { sys::ee_screenscpp_hud_ctl(self.0, op, a, b, f.as_mut_ptr()) }
     }

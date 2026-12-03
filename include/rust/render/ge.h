@@ -1363,6 +1363,21 @@ void *ee_ge_bmp_texture(EeGeBitmap *p, unsigned long screen);
 /// `p` is live.
 void *ee_ge_bmp_vertices(EeGeBitmap *p);
 
+/// `new GEBitmap`: white, unscaled, one texture slot per screen, one reference.
+void *ee_ge_bitmap_make();
+
+/// `new GEText(font)`.
+///
+/// # Safety
+/// `font` is NULL or a live `GEFont`.
+void *ee_ge_text_make(void *font);
+
+/// `delete text` (NULL: nothing).
+///
+/// # Safety
+/// `text` is NULL or from [`ee_ge_text_make`], not used again.
+void ee_ge_text_free(void *text);
+
 /// `new GEFontBitmap(rasterizer, font, screen)`'s object (the glyphs rendered; the font holds `owner`).
 ///
 /// # Safety

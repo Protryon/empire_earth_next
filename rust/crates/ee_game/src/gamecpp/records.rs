@@ -277,6 +277,13 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
     unsafe { &mut *un_fields(u) }
 }
 
+/// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
+/// with one before it).
+pub fn gate_is_side_part(gate: P) -> bool {
+    let (next, previous) = (cx(gate).mNextPart as P, cx(gate).mPreviousPart as P);
+    previous != 0 && (next == 0 || cx(next).mNextPart.is_null())
+}
+
 /// An `EEComplexUnit`'s record ([`cx_fields`]).
 pub fn cx<'a>(c: P) -> &'a mut EeUnitsComplexUnitFields {
     // SAFETY: the caller's live complex unit
@@ -299,6 +306,14 @@ pub fn uc_links<'a>(c: P) -> &'a EeUnitsUnitClassLinks {
 pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
     // SAFETY: the caller's live upgrade
     unsafe { &*at(s, |l| l.stats_fields) }
+}
+
+/// `player->GetUpgrade(unit_type)` (`mUnitClassUpgrades[unit_type]`).
+pub fn player_upgrade(player: P, unit_type: std::ffi::c_ulong) -> P {
+    // SAFETY: a live player's upgrade array (one entry a unit class)
+    unsafe {
+        *(*ee_sim::units::player_objects::objects_of(player as u64)).mUnitClassUpgrades.add(unit_type as usize) as P
+    }
 }
 
 /// An `EEUnitClassUpgrade`'s pointer members.
@@ -615,5 +630,20 @@ pub mod dop {
     pub fn player(d: P) -> P {
         // SAFETY: as above
         unsafe { (*super::un_rts(unit(d))).mPlayer as P }
+    }
+
+    /// The owner's upgrade of the unit's class (`GetPlayer()->GetUpgrade(type)`)
+    pub fn upgrade(d: P) -> P {
+        super::player_upgrade(player(d), super::uc(super::un(unit(d)).mUnitClass as P).mUnitType)
+    }
+
+    /// `GetModel()`: a complex one's, else the owner's model of the unit's class
+    pub fn model(d: P) -> P {
+        complex(d).map_or_else(|| super::stats_links(upgrade(d)).mModel as P, |c| c.mModel as P)
+    }
+
+    /// `GetScale()`: a complex one's, else the unit class's
+    pub fn scale(d: P) -> f32 {
+        complex(d).map_or_else(|| super::uc(super::un(unit(d)).mUnitClass as P).mScale, |c| c.mScale)
     }
 }

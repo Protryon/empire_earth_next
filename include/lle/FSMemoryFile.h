@@ -8,7 +8,6 @@
 
 #include <memory>
 #include "lle/FSFileSpec.h"  // the base class
-#include "lle/FSPersistent.h"
 #include "rust/base/fs.h"
 
 struct EeFsMemFile;          // rust/crates/ee_base/src/fs: the contents and position

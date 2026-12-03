@@ -66,18 +66,48 @@ pub unsafe fn path_reference(path: *mut c_void) {
     unsafe { (*(path as *mut PathObj)).count += 1 };
 }
 
-/// `path->Dereference()`: the last reference deletes the path.
+/// `path->Dereference()`: the last reference deletes the path by its kind (a C++-made `FSPath` or a Rust-made one,
+/// [`path_object_new`]).
 ///
 /// # Safety
 /// `path` is a live `FSPath`, not used again if this was its last reference.
 pub unsafe fn path_dereference(path: *mut c_void) {
     // SAFETY: the function's contract
-    unsafe {
-        let o = &mut *(path as *mut PathObj);
-        o.count -= 1;
-        if o.count == 0 {
-            ((*o.rust).calls().path_delete)(path);
+    unsafe { crate::util::refcount::release(path) }
+}
+
+/// `new FSPath` made in Rust (LLE/UI round 13): the counted object (`UReferenceCounter`'s kind word and count, then
+/// its Rust path, as lle/FSPath.h's class) over the C++ calls table every path has; one reference. Its last
+/// `Dereference` frees it by its kind ([`EeRefKind::FsPathRust`](crate::util::refcount::EeRefKind)). A path was
+/// made in C++ before (the data path: the table).
+pub fn path_object_new() -> *mut c_void {
+    unsafe extern "C" fn delete(object: *mut c_void) {
+        // SAFETY: a Rust-made path object whose last reference went
+        unsafe {
+            let o = Box::from_raw(object as *mut PathObj);
+            ee_fs_path_free(o.rust);
         }
+    }
+    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
+    assert!(!calls.is_null(), "no FSPath made yet");
+    // SAFETY: the deletion frees exactly this kind's objects; the table is static (FSPath.h's)
+    let kind = unsafe { crate::util::refcount::ee_ref_kind(crate::util::refcount::EeRefKind::FsPathRust, delete) };
+    // SAFETY: the table is static
+    let rust = unsafe { ee_fs_path_new(calls) };
+    Box::into_raw(Box::new(PathObj { vtable: kind as *const c_void, count: 1, rust })) as *mut c_void
+}
+
+/// `new FSFileSpec` through the C++ calls table (a copy of a fresh spec: the startup volume and directory, no file,
+/// closed). A path was made in C++ before.
+pub fn spec_object_new() -> *mut EeFsSpec {
+    let calls = CALLS.load(std::sync::atomic::Ordering::Acquire);
+    assert!(!calls.is_null(), "no FSPath made yet");
+    // SAFETY: the table is static; a temporary record initialised as FSFileSpec() does, copied by the C++
+    unsafe {
+        let mut fresh = TempSpec::new();
+        crate::fs::spec::ee_fs_basic_init(&mut fresh.0);
+        ee_fs_spec_init(&mut fresh.0, (*calls).startup_volume, (*calls).startup_directory);
+        ((*calls).spec_new)(&fresh.0)
     }
 }
 
@@ -127,6 +157,15 @@ pub unsafe fn new_memory_file(member: *mut EeFsMemFile) -> *mut c_void {
     assert!(!calls.is_null(), "no FSPath made yet");
     // SAFETY: the function's contract; the table is static (FSPath.h's)
     unsafe { ((*calls).memory_file_new)(member) as *mut c_void }
+}
+
+/// `path->FindFile(*name, *out)`: the search's status, `out` as the search left it.
+///
+/// # Safety
+/// `path` is a live `FSPath`, `name` a live `UString`, `out` writable.
+pub unsafe fn path_find_status(path: *mut c_void, name: *const EeFsString, out: *mut *mut EeFsSpec) -> c_long {
+    // SAFETY: the function's contract
+    unsafe { ee_fs_path_find_file((*(path as *mut PathObj)).rust, name, out, std::ptr::null_mut()) }
 }
 
 /// `delete static_cast<FSFileSpec*>(file)` of a file [`path_find_file`] found (a memory file too).

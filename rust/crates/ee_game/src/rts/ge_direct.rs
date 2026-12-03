@@ -389,6 +389,97 @@ pub fn file_close(file: usize) -> c_long {
     unsafe { ee_base::fs::cppfile::ee_fs_file_close(file as *mut ee_base::fs::spec::EeFsSpec) }
 }
 
+/// `inManager`'s path's `FindFile(*inName, *outFile)` (a `GETextureManager` is its Rust object).
+fn manager_find(manager: usize, name: *const ee_base::fs::spec::EeFsString, out: *mut usize) -> c_long {
+    // SAFETY: a live texture manager and its path; the caller's name and out
+    unsafe {
+        let manager = *(manager as *const *mut ee_render::ge::texobj::EeGeTextureManager);
+        ee_base::fs::path_obj::path_find_status(ee_render::ge::texobj::ee_ge_texman_path(manager), name, out.cast())
+    }
+}
+/// `inScreen->GetTextureManager()`.
+fn screen_manager(screen: usize) -> usize {
+    // SAFETY: a live screen
+    unsafe { (*(screen as *const CppScreen)).texture_manager as usize }
+}
+/// `((FSPath*)ee_ge_texman_path(inManager->mRust))->FindFile(UString(inName), *outFile)`.
+pub fn find_in_manager(manager: usize, name: *const c_char, out: *mut usize) -> c_long {
+    let mut text = ee_base::fs::spec::EeFsString::blank();
+    // SAFETY: a C string into a blank string, freed after the search
+    unsafe {
+        ee_base::ustring::ee_ustring_init_text(text.us(), name);
+        let result = manager_find(manager, &text, out);
+        text.free();
+        result
+    }
+}
+/// `ESDebugOut(inFormat, inValue)` (the format's one `%ld`).
+pub fn debug_out_long(format: *const c_char, value: c_long) {
+    // SAFETY: a NUL-terminated format
+    let text = unsafe { std::ffi::CStr::from_ptr(format) }.to_string_lossy().replace("%ld", &value.to_string());
+    let text = std::ffi::CString::new(text).unwrap_or_default();
+    // SAFETY: a NUL-terminated text; the startup paths' live strings
+    unsafe {
+        ee_base::error::ee_error_debug_out(
+            text.as_ptr(),
+            ee_base::ustring::ee_ustring_startup_path(false).cast(),
+            ee_base::ustring::ee_ustring_startup_path(true).cast(),
+        )
+    }
+}
+/// `inScreen->GetTextureManager()->GetPath()->FindFile(*inName, *outFile)` (`inName` a `UString`).
+pub fn find_text(screen: usize, name: usize, out: ee_base::shim::ShimOut<usize>) -> c_long {
+    manager_find(screen_manager(screen), name as *const ee_base::fs::spec::EeFsString, out.0)
+}
+/// The same with `UString(inName)`.
+pub fn find_file(screen: usize, name: *const c_char, out: ee_base::shim::ShimOut<usize>) -> c_long {
+    find_in_manager(screen_manager(screen), name, out.0)
+}
+/// `GESurface::GetImageFileAttributes(*inFile, kImageFilePNG, ...)`.
+pub fn file_png_attributes(
+    file: usize,
+    width: ee_base::shim::ShimOut<c_ulong>,
+    height: ee_base::shim::ShimOut<c_ulong>,
+    depth: ee_base::shim::ShimOut<c_ulong>,
+) -> c_long {
+    // SAFETY: a live file spec; the caller's outs
+    unsafe { ee_render::openformats::surface_file::surf_attributes(file as *mut c_void, 4, width.0, height.0, depth.0) }
+}
+/// `FSDeleteFile(inFile)`.
+pub fn file_delete(file: usize) {
+    if file != 0 {
+        // SAFETY: a file spec a path found
+        unsafe { ee_base::fs::path_obj::delete_found_file(file as *mut c_void) }
+    }
+}
+/// `inSurface->Load(*inFile, kImageFilePNG)`.
+pub fn surf_load_png(surface: usize, file: usize) -> c_long {
+    // SAFETY: a live surface and file spec
+    unsafe { ee_render::openformats::surface_file::surf_load(surface as *mut c_void, file as *mut c_void, 4) }
+}
+/// `gMousePointerThreadName` (a UString global: its text).
+pub fn pointer_thread_name() -> *const c_char {
+    // SAFETY: the global's storage holds the constructed UString's handle
+    unsafe {
+        (*(core::ptr::addr_of!(crate::gamecpp::global_objects::gMousePointerThreadName)
+            as *const ee_base::ustring::EeUStringObj))
+            .string()
+    }
+}
+/// `gGraphicsThreadName`.
+pub fn graphics_thread_name() -> *const c_char {
+    // SAFETY: as `pointer_thread_name`
+    unsafe {
+        (*(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName)
+            as *const ee_base::ustring::EeUStringObj))
+            .string()
+    }
+}
+/// `gPlatSimMode != 0`.
+pub fn sim_mode() -> bool {
+    ee_base::plat_core::sim::gPlatSimMode.get() != 0
+}
+
 // ---- the input system, the display and the window (their Rust objects)
 
 /// `PlatWindowGetDisplaySize(NULL, outWidth, outHeight)`.

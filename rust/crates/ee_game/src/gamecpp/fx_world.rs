@@ -55,10 +55,10 @@ use super::{cptr, h, hd, hf, hp, O, P};
 // ---- the effects' world (ee_gfx effect_obj.rs EeGfxEffectWorld)
 
 extern "C" fn unit_reference(u: u64) {
-    h(O::FwUnitRef, u as P, &[]);
+    super::unit_reference(u as P);
 }
 extern "C" fn unit_release(u: u64) {
-    h(O::FwUnitDeref, u as P, &[]);
+    super::unit_dereference(u as P);
 }
 extern "C" fn unit_by_id(id: u32) -> u64 {
     crate::gamecpp::gameops_direct::world_unit(0, &[id as i64], &[]) as u64
@@ -132,7 +132,7 @@ extern "C" fn tick() -> EeGfxEffectTick {
         game_time_bits: game_time_bits(game_time),
         free_camera: super::globals::get!(gFreeCamera),
         speed: crate::gamecpp::records::g_physics_rts().mSpeed,
-        world_speed: hd(O::FwWorldSpeed, 0, &[], &[]),
+        world_speed: super::records::g_rts().mGameSpeed,
         game_time,
         game_clock: hd(O::FwGameClock, 0, &[], &[]),
         game_over: (crate::gamecpp::records::g_physics_saved().mGameOver as i64) != 0,
@@ -328,8 +328,8 @@ fn manager_world() -> EeGfxManagerWorld {
         memory_file_data: ee_gamecpp_fx_memory_file_data,
         memory_file_rewind,
         memory_file_free,
-        save_major: h(O::FwSaveMajor, 0, &[]) as u32,
-        save_minor: h(O::FwSaveMinor, 0, &[]) as u32,
+        save_major: super::global_objects::kSaveGameMajorVersion as u32,
+        save_minor: super::global_objects::kSaveGameMinorVersion as u32,
     }
 }
 

@@ -823,7 +823,8 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         h(O::WWriteLock, w, &[]);
     }
     super::stats_history::with(|s| s.reset());
-    h(O::StReadLock, st, &[]);
+    // SAFETY: the state's lock, made by its constructor
+    unsafe { ee_base::ts::ee_ts_lock_read(sf(st).mLock as *const ee_base::ts::EeTsLock) };
     crate::screens::ui_objects::ui_set_load_progress(0.5);
     h(O::WCopyGameOptions, w, &[]);
     crate::gamecpp::globals::set!(gSightUpdatesEnabled, false);
@@ -1007,7 +1008,8 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         super::calamity_objects::calamity_restore(major, minor, list);
     }
     progress(26);
-    h(O::StReadUnlock, st, &[]);
+    // SAFETY: as above
+    unsafe { ee_base::ts::ee_ts_lock_read_unlock(sf(st).mLock as *const ee_base::ts::EeTsLock) };
     h(O::MusicSetIntensity, 0, &[1]);
     h(O::MusicStart, 0, &[]);
     super::ambient_io::game_set_enabled_by_preference();

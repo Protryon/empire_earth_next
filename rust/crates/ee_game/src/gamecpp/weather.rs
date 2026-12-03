@@ -25,7 +25,7 @@ use ee_sim::astar::storage::AStarRect;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
 
 use super::persistent::Pf;
-use super::{h, hd, hp, pa, ptr, Owned, O, P};
+use super::{h, hp, pa, ptr, Owned, O, P};
 use ee_render::gfx::effect_obj::EeGfxEffectHead;
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 
@@ -452,7 +452,7 @@ impl StormHost for Host {
         }
     }
     fn game_speed(&mut self) -> f32 {
-        hd(O::FwWorldSpeed, 0, &[], &[])
+        super::records::g_rts().mGameSpeed
     }
     fn random_range(&mut self, min: f32, max: f32) -> f32 {
         crate::gamecpp::gameops_direct::phys_random_range_f(0, &[], &[min, max]) as f32
@@ -640,7 +640,7 @@ pub extern "C" fn ee_gamecpp_env_step(manager: *mut c_void, time: c_ulong) {
         *state = 0;
     }
     let interval = ef(m).mInterval;
-    let next = um::lrintf(hd(O::FwWorldSpeed, 0, &[], &[]) * interval as f32) as c_long;
+    let next = um::lrintf(super::records::g_rts().mGameSpeed * interval as f32) as c_long;
     ef(m).mNextStep = (next as c_ulong).wrapping_add(time);
 }
 
