@@ -25,7 +25,7 @@ pub struct GameHooks {
     pub player_kill_unit: fn(u64, u64),
     /// The scenario manager's world statements on ee_game's exports (ee_game gamecpp scenario_world.rs; scenario/RTS
     /// round 5): the operation's answer, None for the C++ host's
-    pub scenario_world: fn(u32, &[i64]) -> Option<i64>,
+    pub scenario_world: fn(*mut std::ffi::c_void, u32, &[i64]) -> Option<i64>,
 }
 
 static HOOKS: OnceLock<GameHooks> = OnceLock::new();
@@ -82,9 +82,10 @@ pub fn player_kill_unit(player: u64, unit: u64) {
     }
 }
 
-/// The scenario world statement `op` (arguments `a`) on ee_game's exports (unregistered: None, the C++ host's).
-pub fn scenario_world(op: u32, a: &[i64]) -> Option<i64> {
-    HOOKS.get().and_then(|h| (h.scenario_world)(op, a))
+/// The scenario world statement `op` (arguments `a`, context `ctx`: a host context, an effect run for the run's
+/// statements) on ee_game's exports (unregistered: None, the C++ host's).
+pub fn scenario_world(ctx: *mut std::ffi::c_void, op: u32, a: &[i64]) -> Option<i64> {
+    HOOKS.get().and_then(|h| (h.scenario_world)(ctx, op, a))
 }
 
 /// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`

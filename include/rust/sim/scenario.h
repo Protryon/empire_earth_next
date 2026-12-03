@@ -4291,6 +4291,30 @@ constexpr static const uint32_t EE_SCENARIO_CAMERA_KEYS = 10;
 /// `mPathIndex`.
 constexpr static const uint32_t EE_SCENARIO_CAMERA_PATH_INDEX = 11;
 
+/// `SetOffset(*a, true)`, `SetLocation(*a, true, false)` (a: a `GE3DPoint*`), `SetViewTurn(*a, true)`,
+/// `SetOffsetTurn(*a, true)` (a: a `GETransformation*`); `GetOffset()`, `GetLocation()`, `GetViewTurn()`,
+/// `GetOffsetTurn()` at the camera's `mFraction`, into `*a` (sim round 1: the cinematic's saved camera key).
+constexpr static const uint32_t EE_SCENARIO_CAMERA_SET_OFFSET = 12;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_SET_LOCATION = 13;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_SET_VIEW_TURN = 14;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_SET_OFFSET_TURN = 15;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_GET_OFFSET = 16;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_GET_LOCATION = 17;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_GET_VIEW_TURN = 18;
+
+constexpr static const uint32_t EE_SCENARIO_CAMERA_GET_OFFSET_TURN = 19;
+
+/// The run's lists (were EESMEffectRun's std::vectors): the units Create Units made (their ids), the units a
+/// calamity's tile walk has seen (`EEUnit*`s), the load goal's units and the ones its transport refused
+/// (`EEComplexUnit*`s).
+struct EeScenarioRunLists;
+
 /// A tile list handed over by the host ([`Host::tiles`]): the C++ appends with [`ee_scenario_tiles_push`].
 struct EeScenarioTiles;
 
@@ -4467,6 +4491,17 @@ struct EeScenarioRunState {
   class EECalamityClass *mCalamity;
   class EETile *mMapTile;
   struct EETUnitList *mNode;
+  /// the load goal (a cast of a unit's goal, or a new one), the group's and a unit's new goal, the town patrol's
+  /// town (an `EEAIArea*`), group and target (an `EEComplexUnit*`) (sim round 1: were EESMEffectRun's own members;
+  /// their statements are host_native.rs's)
+  EeUnitsGoalBase *mGoal;
+  EeUnitsGoalBase *mGroupGoal;
+  EeUnitsGoalBase *mUnitGoal;
+  void *mTown;
+  EeUnitsPatrolGroup *mPatrol;
+  void *mPatrolTarget;
+  /// the run's Rust lists (null until one is used; freed with the run: [`ee_scenario_run_state_free`])
+  EeScenarioRunLists *mLists;
 };
 
 /// SMTE's trigger state before (`EESMCaptureTriggerState`): on, fired, the condition start time.
@@ -5262,6 +5297,12 @@ void ee_scenario_object_changed(const EeScenarioListHost *host,
 /// # Safety
 /// `xy` must point to `2 * count` longs (or be anything when `count` is 0).
 uint64_t ee_scenario_tiles_hash(const long *xy, size_t count);
+
+/// Frees a run's lists (`EESMEffectRun`'s destructor).
+///
+/// # Safety
+/// `s` is a live run's record, freed once.
+void ee_scenario_run_state_free(EeScenarioRunState *s);
 
 /// A new run's values (`EESMEffectRun`'s constructor).
 EeScenarioRunState ee_scenario_run_state_new();

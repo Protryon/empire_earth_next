@@ -64,12 +64,6 @@ EEMap::EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTe
     ee_gamecpp_mx_construct(this, inWidth, inHeight, inPlayerCount, inTerrain);
 }
 
-// Drops a unit placed on the map onto the ground at its current position (camera objects excluded)
-void EEMap::PlaceUnitOnGround(EEUnit* inUnit)
-{
-    ee_gamecpp_map_place_on_ground(static_cast<EEComplexUnit*>(inUnit));
-}
-
 
 // ------------------------------------------------------------------------- round 9, lane B: the map's bodies' C++
 
@@ -293,7 +287,6 @@ EEMapTile* EEMap::GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY)
 // members, out of line from ee/EEMap.h
 void EETile::RemoveAllUnits() { ee_rts_tile_remove_all_units(this); }
 void EETile::RemoveUnit(EEUnit* inUnit) { ee_rts_tile_remove_unit(this, inUnit); }
-bool EETile::HasUnit(EEUnit* inUnit) { return ee_rts_tile_has_unit(this, inUnit); }
 
 // inline (header-declared; the COMDAT 0x4c0894 sat in EEMessage.cpp's range): inPoint on the terrain, its own z off the
 // mesh (gamecpp map.rs); not inline: other units call it

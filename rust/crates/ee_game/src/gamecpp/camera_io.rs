@@ -54,6 +54,29 @@ fn scenario_camera(op: u32, a: i64) -> i64 {
         EE_SCENARIO_CAMERA_TURN_RESET => unsafe { (*fields()).mTurnYaw = 0.0 },
         EE_SCENARIO_CAMERA_SET_MODE => set_mode(a as c_long),
         EE_SCENARIO_CAMERA_SET_CHANGED => set_changed(),
+        // SAFETY (the eight): `a` the caller's live point or transformation; the world's camera's record
+        EE_SCENARIO_CAMERA_SET_OFFSET => unsafe {
+            ee_app_camera_set_offset(fields(), cam(), ee_gamecpp_camera_host, a as usize as *const Ge3DPoint, true)
+        },
+        EE_SCENARIO_CAMERA_SET_LOCATION => set_location(a as usize as *const Ge3DPoint, true, false),
+        EE_SCENARIO_CAMERA_SET_VIEW_TURN => unsafe {
+            ee_app_camera_set_view_turn(fields(), cam(), ee_gamecpp_camera_host, a as usize as *const _, true)
+        },
+        EE_SCENARIO_CAMERA_SET_OFFSET_TURN => unsafe {
+            ee_app_camera_set_offset_turn(fields(), cam(), ee_gamecpp_camera_host, a as usize as *const _, true)
+        },
+        EE_SCENARIO_CAMERA_GET_OFFSET => unsafe {
+            ee_app_camera_point(fields(), 0, (*fields()).mFraction, a as usize as *mut Ge3DPoint)
+        },
+        EE_SCENARIO_CAMERA_GET_LOCATION => unsafe {
+            ee_app_camera_point(fields(), 1, (*fields()).mFraction, a as usize as *mut Ge3DPoint)
+        },
+        EE_SCENARIO_CAMERA_GET_VIEW_TURN => unsafe {
+            ee_app_camera_turn(fields(), 0, (*fields()).mFraction, a as usize as *mut _)
+        },
+        EE_SCENARIO_CAMERA_GET_OFFSET_TURN => unsafe {
+            ee_app_camera_turn(fields(), 1, (*fields()).mFraction, a as usize as *mut _)
+        },
         EE_SCENARIO_CAMERA_UPDATE => update(0.0),
         // SAFETY: as above
         EE_SCENARIO_CAMERA_MODE => return unsafe { (*fields()).mMode } as i64,
@@ -106,6 +129,16 @@ pub fn clear_unit_b() {
 /// `ResetPath`.
 pub fn reset_path() {
     unsafe { ee_app_camera_reset_path(fields(), cam(), ee_gamecpp_camera_host) }
+}
+
+/// `StartPath`.
+pub fn start_path() {
+    unsafe { ee_app_camera_start_path(fields(), cam(), ee_gamecpp_camera_host) }
+}
+
+/// `GetUnitTurn(unit, out)`: the offset turn that looks at the unit of handle id `id` (EE_APP_CAMERA_NO_UNIT: none).
+pub fn unit_turn(id: u32, out: *mut ee_base::math::types::GeTransformation) {
+    unsafe { crate::app::camera_ffi::ee_app_camera_unit_turn(fields(), cam(), ee_gamecpp_camera_host, id, out) }
 }
 
 /// `SetChanged`.

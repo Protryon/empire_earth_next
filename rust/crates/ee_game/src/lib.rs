@@ -298,6 +298,9 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the simulation's effects on the renderer's effect manager (ee_sim world/effects.rs, ee_render sim_effects.rs)
     #[cfg(not(test))]
     ee_sim::world::effects::register(&ee_render::gfx::sim_effects::RENDER_EFFECTS);
+    // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
+    #[cfg(not(test))]
+    ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
     // the continent manager's host: its map passes, players, randoms and regrown trees (continent_host.rs)
     ee_sim::astar::cm_io::ee_astar_cm_set_host(continent_host::host, std::ptr::null_mut());
     // the random map's loading progress on the loading screen (ee_sim rmap object.rs)
