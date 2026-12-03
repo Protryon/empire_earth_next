@@ -41,7 +41,6 @@ enum class EeCampaignCpp : uint32_t {
   /// `((std::vector<UWideString>*)p)->push_back(a0)`
   WidePush,
   WideClear,
-  BuiltInCampaign,
   AvailablePoints,
   AddPoints,
   CivBuilderEdit,
@@ -127,10 +126,6 @@ enum class EeCampaignCpp : uint32_t {
   PersistentLoad,
   /// the restorable's manager deleted (its pointer cleared)
   PersistentFreeManager,
-  /// `&mCampaignName`
-  FormCampaignName,
-  /// `mChecksum = a0`
-  FormSetChecksum,
   /// `EEGetFileChecksum(*(FSFileSpec*)p, UString(a0), 0)`
   FileChecksum,
   /// built-in campaign a1's name (gCampaignAOCRoman .. gCampaignEELearning) into the sink a0
@@ -139,12 +134,6 @@ enum class EeCampaignCpp : uint32_t {
   BuiltInChecksum,
   /// `gUIManager->GetFormByID(kFormCampaignScenarioSelect)`
   SelectForm,
-  /// `((UIForm*)p)->GetFormManager()`
-  FormManager,
-  /// `((UIForm*)p)->SetFormManager((UIFormManager*)a0)`
-  SetFormManager,
-  /// `static_cast<UIFormManager*>(new EECampaignFormManager)`
-  NewFormManager,
 };
 
 /// `EECampaignProgress`' lists (the C++ class's handle).
@@ -174,10 +163,6 @@ void *ee_campaign_form_manager();
 /// # Safety
 /// `manager` is a live `EECampaignFormManager`.
 void ee_campaign_update_checksum(void *manager);
-
-/// # Safety
-/// `name` is a C string or null.
-unsigned long ee_campaign_built_in(const char *name);
 
 /// `EECampaign::Save` (`campaign` the C++ object, `error` its `UWideString&`).
 ///

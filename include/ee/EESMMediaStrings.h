@@ -28,9 +28,6 @@ public:
 private:
     static UWideString EESMMediaStrings::* const sStrings[7];
     friend class EEUIFMainGame; // actual briefing-string read at266f03; nominal access placement provisional
-    friend struct EEScreensMedia;           // the campaign scenario select's Start (UI Events/EEScreens.cpp) prefixes
-                                            // mSoundFile/mMapFile with the campaign's scenario prefix (0x1d2910)
-    friend class EEUISCIFormManager;        // reads the strings (OpenMap/OpenSound, the Get* copies; 0x1e72cf..)
     friend struct EESEInstructionsHost;     // the editor's instructions tab: Virtual1C 0x171f8b writes mAftermath..mMapFile, Virtual14 0x171ce3 reads them
     UWideString mAftermath;                // +0x00
     UWideString mHints;                     // +0x14

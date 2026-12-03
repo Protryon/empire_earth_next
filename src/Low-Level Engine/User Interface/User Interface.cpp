@@ -60,7 +60,6 @@
 #include "lle/UIFileListBox.h"
 #include "lle/UIGraph.h"
 #include "lle/GEViewport.h"      // (unused here: the harness's layout dump, tools/harness/layout_gen.py, reads them)
-#include "lle/UIFormManager.h"
 #include "rust/ui/form_state.h"
 #include "platform/PlatWindow.h"   // PlatTextInputCancel
 
@@ -466,8 +465,6 @@ EE_UI_CASE(form_wheel_event_new) { return (intptr_t) new UIEvent(EeUiEventKind::
 EE_UI_CASE(form_window_width) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, false); }
 EE_UI_CASE(form_window_height) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, true); }
 EE_UI_VOID(form_music_start) { theForm->GetManager()->StartMusic(UWideString((const char*)a)); }
-void (*gUIFormManagerDelete)(UIFormManager* inManager) = NULL;
-EE_UI_VOID(form_manager_delete) { if (gUIFormManagerDelete) gUIFormManagerDelete(reinterpret_cast<UIFormManager*>(a)); }
 EE_UI_VOID(form_rhombus_label_color) { theRhombus->SetColor(static_cast<UITextLabel*>(reinterpret_cast<UIControl*>(b))->GetGEText()->GetFgColor()); }
 #undef theForm
 #undef theControl

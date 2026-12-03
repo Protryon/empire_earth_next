@@ -1607,6 +1607,20 @@ pub(crate) mod makers {
         direct::with_fields(owner, |r| r.mBorderThickness).unwrap_or(0)
     }
 
+    /// `delete control` (a `UIControl*`).
+    pub(crate) fn control_delete(control: *mut c_void) {
+        let null = core::ptr::null_mut();
+        // SAFETY: the case reads only its control, live and not used again (the caller's)
+        unsafe { super::ee_uicpp_form_delete_part(null, control as isize, 0, 0, 0, null as *mut f32) }
+    }
+
+    /// `delete key` (a `UIHotKey*`).
+    pub(crate) fn hot_key_delete(key: *mut c_void) {
+        let null = core::ptr::null_mut();
+        // SAFETY: the case reads only its hot key, live and not used again (the caller's)
+        unsafe { super::ee_uicpp_form_hot_key_delete(null, key as isize, 0, 0, 0, null as *mut f32) }
+    }
+
     /// `new UIHotKey` (a form's hot key, made empty).
     pub(crate) fn hot_key_new() -> *mut c_void {
         let null = core::ptr::null_mut();

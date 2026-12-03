@@ -177,7 +177,7 @@ pub(crate) enum Rec {
     DialogMessage = 15,
     SelectedGroup = 16,
     Ghost = 17,
-    SciForm = 18,
+    // 18: the scenario intro's manager (Rust-made since LLE/UI round 13: form_managers.rs)
     /// `EEUIShellControl`'s slots, from its `UIControl*`
     ShellSlots = 19,
     /// `EEUICSelectUnits`' handlers

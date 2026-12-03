@@ -49,7 +49,6 @@ shims! {
     r ee_uicpp_form_hot_key_copy;
     v ee_uicpp_form_hot_key_delete;
     r ee_uicpp_form_hot_key_new;
-    v ee_uicpp_form_manager_delete;
     v ee_uicpp_form_music_start;
     v ee_uicpp_form_rhombus_label_color;
     r ee_uicpp_form_wheel_event_new;

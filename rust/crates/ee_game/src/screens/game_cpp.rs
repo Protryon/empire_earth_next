@@ -239,6 +239,8 @@ use crate::screens::cu_direct;
 #[cfg(not(test))]
 use crate::screens::es_direct;
 #[cfg(not(test))]
+use crate::screens::form_managers;
+#[cfg(not(test))]
 use crate::screens::fs_direct;
 #[cfg(not(test))]
 use crate::screens::gfx_direct;
@@ -344,9 +346,9 @@ shims! {
     fn post_pause_information(paused: bool) = es_direct::post_pause_information;
     fn intro_set_flag(which: u32, value: bool) = es_direct::intro_set_flag;
     fn intro_get_sound(spec: usize) = es_direct::intro_get_sound;
-    fn spec_new() -> usize = ee_screenscpp_spec_new;
+    fn spec_new() -> usize = fs_direct::spec_new;
     fn spec_file(spec: usize, out: EeScreensShimOut) = fs_direct::spec_file;
-    fn spec_delete(spec: usize) = ee_screenscpp_spec_delete;
+    fn spec_delete(spec: usize) = fs_direct::spec_delete;
     fn sound_set_latency(milliseconds: u32) = es_direct::sound_set_latency;
     fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut, id: EeScreensShimULongOut) = ee_screenscpp_load_sound;
     fn sound_register_one_shot(sample: u32, id: u32) = es_direct::sound_register_one_shot;
@@ -391,7 +393,7 @@ shims! {
     fn options_set_difficulty(level: i32) = scr_rec::options_set_difficulty;
     fn combo_text_colour(form: usize, control: u32, red: f32, green: f32, blue: f32) = scr_direct::combo_text_colour;
     fn label_text_colour(form: usize, control: u32, red: f32, green: f32, blue: f32) = scr_direct::label_text_colour;
-    fn remove_player_new(slot: u8) -> usize = ee_screenscpp_remove_player_new;
+    fn remove_player_new(slot: u8) -> usize = fs_direct::remove_player_new;
     fn post_action(action: usize) = es_direct::post_action;
     fn action_dereference(action: usize) = obj_direct::ref_release;
     fn won_net() -> usize = es_direct::won_net;
@@ -444,15 +446,15 @@ shims! {
     fn set_data_paths() = cpp_direct::set_data_paths;
     fn archive_delete(archive: usize) = fs_direct::archive_delete;
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
-    fn header_new() -> usize = ee_screenscpp_header_new;
-    fn header_delete(header: usize) = ee_screenscpp_header_delete;
+    fn header_new() -> usize = fs_direct::header_new;
+    fn header_delete(header: usize) = fs_direct::header_delete;
     fn header_load(header: usize, spec: usize) -> i32 = scr_direct::header_load;
     fn header_set_major(header: usize) = scr_rec::header_set_major;
     fn header_set_minor(header: usize) = scr_rec::header_set_minor;
     fn campaign_update_checksum() = es_direct::campaign_update_checksum;
     fn intro_media_from_header(header: usize) = ee_screenscpp_intro_media_from_header;
     fn intro_prefix_media() = es_direct::intro_prefix_media;
-    fn intro_set_file(spec: usize) = ee_screenscpp_intro_set_file;
+    fn intro_set_file(spec: usize) = form_managers::intro_set_file;
     fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, parameter: EeScreensShimLongOut) = ee_screenscpp_parse_cheat;
     fn send_cheat(code: i64, parameter: i64) = es_direct::send_cheat;
     fn button_font(form: usize, control: u32) -> usize = scr_direct::button_font;
@@ -470,7 +472,7 @@ shims! {
     fn campaign_error_reset() = str_direct::campaign_error_reset;
     fn campaign_load(file: EeScreensShimText) -> bool = ee_screenscpp_campaign_load;
     fn send_connection_request(name: EeScreensShimText) = ee_screenscpp_send_connection_request;
-    fn path_new() -> usize = ee_screenscpp_path_new;
+    fn path_new() -> usize = fs_direct::path_new;
     fn path_dereference(path: usize) = obj_direct::ref_release;
     fn spec_set_volume_startup(spec: usize) = fs_direct::spec_set_volume_startup;
     fn spec_set_directory_startup(spec: usize, directory: EeScreensShimText) = fs_direct::spec_set_directory_startup;
@@ -494,8 +496,8 @@ shims! {
     fn game_state_single() = es_direct::game_state_single;
     fn set_game_state_load_type(load_type: i32) = es_direct::set_game_state_load_type;
     fn load_scenario_name_from_spec(spec: usize) = es_direct::load_scenario_name_from_spec;
-    fn lobby_header_delete() = ee_screenscpp_lobby_header_delete;
-    fn lobby_header_new() = ee_screenscpp_lobby_header_new;
+    fn lobby_header_delete() = fs_direct::lobby_header_delete;
+    fn lobby_header_new() = fs_direct::lobby_header_new;
     fn lobby_file_clear() = es_direct::lobby_file_clear;
     fn debug_sound_label(id: u32) -> usize = scr_direct::debug_sound_label;
     fn label_set_text(label: usize, text: EeScreensShimText) = scr_direct::label_set_text_in;
@@ -517,7 +519,7 @@ shims! {
     fn hot_key_set_just_pressed(key: usize, event: usize) = scr_direct::hot_key_set_just_pressed;
     fn chat_set_enter_trigger(form: usize, event: usize) = scr_direct::chat_set_enter_trigger;
     fn form_add_hot_key(form: usize, key: usize) = scr_direct::form_add_hot_key;
-    fn hot_key_delete(key: usize) = ee_screenscpp_hot_key_delete;
+    fn hot_key_delete(key: usize) = scr_direct::hot_key_delete;
     fn ghosts_lock_enter() = es_direct::ghosts_lock_enter;
     fn world_clear_ghosts() = cpp_direct::world_clear_ghosts;
     fn ghosts_lock_leave() = es_direct::ghosts_lock_leave;
@@ -573,7 +575,7 @@ shims! {
     fn texture_mip_point(texture: usize) = obj_direct::texture_mip_point;
     fn texture_mip_bias(texture: usize, bias: f32) = obj_direct::texture_mip_bias;
     fn texture_clamp(texture: usize) = obj_direct::texture_clamp;
-    fn bitmap_new() -> usize = ee_screenscpp_bitmap_new;
+    fn bitmap_new() -> usize = obj_direct::bitmap_new;
     fn bitmap_set_texture(bitmap: usize, texture: usize, screen: u32) = obj_direct::bitmap_set_texture;
     fn bitmap_stretch_to_control(bitmap: usize, form: usize, control: u32, width: f32, height: f32, screen: u32) = obj_direct::bitmap_stretch_to_control;
     fn ui_bitmap_new(id: u32, bitmap: usize, form: usize, rectangle: u32, index: u32) -> usize = obj_direct::ui_bitmap_new;
@@ -581,7 +583,7 @@ shims! {
     fn spec_first_file(search: usize, pattern: EeScreensShimText, found: usize) -> i32 = fs_direct::spec_first_file;
     fn spec_next_file(search: usize, found: usize) -> i32 = fs_direct::spec_next_file;
     fn form_remove_control(form: usize, control: usize, flag: u32) = scr_direct::form_remove_control;
-    fn control_delete(control: usize) = ee_screenscpp_control_delete;
+    fn control_delete(control: usize) = scr_direct::control_delete;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
     fn pgs_campaign_description() = es_direct::pgs_campaign_description;
     fn pgs_campaign_is_demo() -> bool = es_direct::pgs_campaign_is_demo;
@@ -1468,7 +1470,7 @@ shims! {
     fn cem_files_clear() = str_direct::cem_files_clear;
     fn cem_spec_clear() = es_direct::cem_spec_clear;
     fn cem_file_clear() = es_direct::cem_file_clear;
-    fn cem_path_new(index: u32) = ee_screenscpp_cem_path_new;
+    fn cem_path_new(index: u32) = fs_direct::cem_path_new;
     fn cem_set_directory() = es_direct::cem_set_directory;
     fn cem_directory_volume() = fs_direct::cem_directory_volume;
     fn cem_directory_scenarios() = fs_direct::cem_directory_scenarios;
@@ -1494,7 +1496,7 @@ shims! {
     fn cem_file_close() = fs_direct::cem_file_close;
     fn cem_file_delete() = ee_screenscpp_cem_file_delete;
     fn cem_path_dereference(index: u32) = fs_direct::cem_path_dereference;
-    fn cem_spec_delete() = ee_screenscpp_cem_spec_delete;
+    fn cem_spec_delete() = fs_direct::cem_spec_delete;
     fn cem_name(out: EeScreensShimOut) = es_direct::cem_name;
     fn cem_author(out: EeScreensShimOut) = es_direct::cem_author;
     fn cem_email(out: EeScreensShimOut) = es_direct::cem_email;
@@ -1581,9 +1583,9 @@ shims! {
     fn gt_campaign_civilization(out: EeScreensShimOut) = es_direct::gt_campaign_civilization;
     fn gt_campaign_name(out: EeScreensShimOut) = es_direct::gt_campaign_name;
     fn gt_campaign_form_description(out: EeScreensShimOut) = es_direct::gt_campaign_form_description;
-    fn gt_intro_briefing(out: EeScreensShimOut) = ee_screenscpp_gt_intro_briefing;
-    fn gt_intro_hints(out: EeScreensShimOut) = ee_screenscpp_gt_intro_hints;
-    fn gt_intro_history(out: EeScreensShimOut) = ee_screenscpp_gt_intro_history;
+    fn gt_intro_briefing(out: EeScreensShimOut) = form_managers::gt_intro_briefing;
+    fn gt_intro_hints(out: EeScreensShimOut) = form_managers::gt_intro_hints;
+    fn gt_intro_history(out: EeScreensShimOut) = form_managers::gt_intro_history;
     fn gt_player(index: u32) -> usize = es_direct::gt_player;
     fn gt_player_name_of(player: usize, out: EeScreensShimOut) = es_direct::gt_player_name_of;
     fn gt_player_civilization(player: usize, out: EeScreensShimOut) = es_direct::gt_player_civilization;
@@ -1690,7 +1692,7 @@ shims! {
     fn lobby_copy() -> usize = es_direct::lobby_copy;
     fn game_options_ptr() -> usize = es_direct::game_options_ptr;
     fn options_player(options: usize, index: u32) -> usize = es_direct::options_player;
-    fn lobby_boot_new() = ee_screenscpp_lobby_boot_new;
+    fn lobby_boot_new() = fs_direct::lobby_boot_new;
     fn lp_kind(p: usize) -> u64 = scr_rec::lp_kind;
     fn lp_loaded_type(p: usize) -> i64 = scr_rec::lp_loaded_type;
     fn lp_ping(p: usize) -> f32 = scr_rec::lp_ping;
@@ -1737,7 +1739,7 @@ shims! {
     fn lo_victory(o: usize) -> bool = scr_rec::lo_victory;
     fn lobby_set_option(option: u32, value: i64) = ee_screens_lobby_set_option;
     fn send_full_options() = es_direct::send_full_options;
-    fn lobby_boot_delete() = ee_screenscpp_lobby_boot_delete;
+    fn lobby_boot_delete() = fs_direct::lobby_boot_delete;
     fn lobby_boot_clear() = es_direct::lobby_boot_clear;
     fn world_lobby_single() = scr_rec::world_lobby_single;
     fn lobby_player_set_name(slot: u32, name: EeScreensShimText) = es_direct::lobby_player_set_name;
@@ -1915,7 +1917,7 @@ shims! {
     fn tt_server_host(out: EeScreensShimOut) = es_direct::tt_server_host;
     fn tt_server_port(out: EeScreensShimOut) = es_direct::tt_server_port;
     fn tt_cf_files_clear() = str_direct::tt_cf_files_clear;
-    fn tt_cf_path_new() = ee_screenscpp_tt_cf_path_new;
+    fn tt_cf_path_new() = fs_direct::tt_cf_path_new;
     fn tt_cf_directory_reset() = fs_direct::tt_cf_directory_reset;
     fn tt_cf_directory_volume() = fs_direct::tt_cf_directory_volume;
     fn tt_cf_directory_campaigns() = fs_direct::tt_cf_directory_campaigns;
@@ -1934,10 +1936,10 @@ shims! {
     fn tt_output_devices() -> u32 = es_direct::tt_output_devices;
     fn tt_output_device(index: u32, out: EeScreensShimOut) = es_direct::tt_output_device;
     fn tt_cs_scenarios() = ee_screenscpp_tt_cs_scenarios;
-    fn tt_cs_progress_new() = ee_screenscpp_tt_cs_progress_new;
+    fn tt_cs_progress_new() = fs_direct::tt_cs_progress_new;
     fn tt_cs_progress_load() -> i64 = ee_screenscpp_tt_cs_progress_load;
     fn tt_cs_progress_completed() = ee_screenscpp_tt_cs_progress_completed;
-    fn tt_cs_progress_delete() = ee_screenscpp_tt_cs_progress_delete;
+    fn tt_cs_progress_delete() = fs_direct::tt_cs_progress_delete;
     fn tt_cs_progress_format() = str_direct::tt_cs_progress_format;
     fn tt_cs_progress_print(a: u32, b: u32) = str_direct::tt_cs_progress_print;
     fn tt_text_out(out: EeScreensShimOut) = str_direct::tt_text_out;
@@ -2171,29 +2173,29 @@ shims! {
     fn sci_map(m: usize) -> usize = scr_rec::sci_map;
     fn sci_file(m: usize) -> usize = scr_rec::sci_file;
     fn sci_sound(m: usize) -> usize = scr_rec::sci_sound;
-    fn sci_delete_map(m: usize) = ee_screenscpp_sci_delete_map;
-    fn sci_delete_file(m: usize) = ee_screenscpp_sci_delete_file;
-    fn sci_delete_sound(m: usize) = ee_screenscpp_sci_delete_sound;
+    fn sci_delete_map(m: usize) = form_managers::sci_delete_map;
+    fn sci_delete_file(m: usize) = form_managers::sci_delete_file;
+    fn sci_delete_sound(m: usize) = form_managers::sci_delete_sound;
     fn sci_map_null(m: usize) = scr_rec::sci_map_null;
     fn sci_file_null(m: usize) = scr_rec::sci_file_null;
     fn sci_sound_null(m: usize) = scr_rec::sci_sound_null;
     fn sci_form() -> usize = scr_direct::sci_form;
     fn sci_form_manager(form: usize) -> usize = scr_direct::sci_form_manager;
-    fn sci_new() -> usize = ee_screenscpp_sci_new;
+    fn sci_new() -> usize = form_managers::sci_new;
     fn sci_form_set_manager(form: usize, m: usize) = scr_direct::sci_form_set_manager;
-    fn sci_map_name(m: usize, out: EeScreensShimOut) = ee_screenscpp_sci_map_name;
-    fn sci_sound_name(m: usize, out: EeScreensShimOut) = ee_screenscpp_sci_sound_name;
+    fn sci_map_name(m: usize, out: EeScreensShimOut) = form_managers::sci_map_name;
+    fn sci_sound_name(m: usize, out: EeScreensShimOut) = form_managers::sci_sound_name;
     fn sci_file_name(m: usize, out: EeScreensShimOut) = scr_rec::sci_file_name;
-    fn sci_open_map(m: usize, name: EeScreensShimText) -> i64 = ee_screenscpp_sci_open_map;
-    fn sci_open_file(m: usize, name: EeScreensShimText) -> i64 = ee_screenscpp_sci_open_file;
+    fn sci_open_map(m: usize, name: EeScreensShimText) -> i64 = form_managers::sci_open_map;
+    fn sci_open_file(m: usize, name: EeScreensShimText) -> i64 = form_managers::sci_open_file;
     fn sci_find_file(m: usize, name: EeScreensShimText) -> i64 = scr_rec::sci_find_file;
-    fn sci_open_sound(m: usize, name: EeScreensShimText) -> i64 = ee_screenscpp_sci_open_sound;
+    fn sci_open_sound(m: usize, name: EeScreensShimText) -> i64 = form_managers::sci_open_sound;
     fn sci_spec_from_map(m: usize, spec: usize) = scr_rec::sci_spec_from_map;
     fn sci_spec_from_file(m: usize, spec: usize) = scr_rec::sci_spec_from_file;
     fn sci_spec_from_sound(m: usize, spec: usize) = scr_rec::sci_spec_from_sound;
-    fn sci_has_instructions(m: usize) -> bool = ee_screenscpp_sci_has_instructions;
-    fn sci_has_hints(m: usize) -> bool = ee_screenscpp_sci_has_hints;
-    fn sci_has_history(m: usize) -> bool = ee_screenscpp_sci_has_history;
+    fn sci_has_instructions(m: usize) -> bool = form_managers::sci_has_instructions;
+    fn sci_has_hints(m: usize) -> bool = form_managers::sci_has_hints;
+    fn sci_has_history(m: usize) -> bool = form_managers::sci_has_history;
     fn sci_main_form() -> usize = scr_direct::sci_main_form;
     fn sci_main_control(form: usize, control: u32) -> usize = scr_direct::sci_main_control;
     fn sci_set_info_blinking(form: usize, blinking: bool) = scr_rec::sci_set_info_blinking;
@@ -3193,7 +3195,7 @@ shims! {
     fn uh_has_scenario() -> bool = es_direct::uh_has_scenario;
     fn uh_is_campaign() -> bool = es_direct::uh_is_campaign;
     fn uh_intro_media_copy() = ee_screenscpp_uh_intro_media_copy;
-    fn uh_intro_media_prefix() = ee_screenscpp_uh_intro_media_prefix;
+    fn uh_intro_media_prefix() = form_managers::uh_intro_media_prefix;
     fn uh_intro_has_media() -> bool = es_direct::uh_intro_has_media;
     fn uh_intro_set_loading_from_game(value: bool) = es_direct::uh_intro_set_loading_from_game;
     fn uh_intro_set_in_game(value: bool) = es_direct::uh_intro_set_in_game;

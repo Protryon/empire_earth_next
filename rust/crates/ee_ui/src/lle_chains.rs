@@ -1793,14 +1793,17 @@ ops! {
 
 // ---- the forms' managers (LLE/UI round 12): the post-game summary's is Rust-made, its kind word alone
 // (`UIFormManager::mKind`, lle/UIFormManager.h; EEPGSFormManager had no other member); the game's other managers are
-// deleted by the C++ (`gUIFormManagerDelete`, EEScreens.cpp)
+// Rust-made too since round 13, deleted by the game (ee_game screens form_managers.rs)
+extern "C" {
+    fn ee_screens_form_manager_delete(m: usize);
+}
 ops! {
     /// The form's manager `a` deleted by its kind (`UIForm::SetFormManager`'s and the form's destructor's).
     form_manager_delete => |o, a, b, f| {
         if a != 0 && *(a as *const usize) == direct::FORM_MANAGER_POST_GAME {
             drop(Box::from_raw(a as *mut usize));
-        } else {
-            super::sys::ee_uicpp_form_manager_delete(o, a, b, 0, 0, f);
+        } else if a != 0 {
+            ee_screens_form_manager_delete(a as usize);
         }
         0
     };

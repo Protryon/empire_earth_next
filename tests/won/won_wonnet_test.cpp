@@ -405,7 +405,10 @@ template <class G, class Rm, class S, class M> struct SideWorld {
         if (m) Log("manager poll running " + N(static_cast<M*>(m)->mPoll->mRunning));
         for (UIControl* c : mOwned) delete c;
         mOwned.clear();
-        delete static_cast<M*>(m);
+        if (m && *reinterpret_cast<uintptr_t*>(m) == 4)   // the Rust-made manager (its kind word, kUIFormManagerWonGames)
+            ee_won_front_games_manager_free(m);
+        else
+            delete static_cast<M*>(m);
         for (auto& f : sForms) delete f.second;
         sForms.clear();
         delete sButtonText;

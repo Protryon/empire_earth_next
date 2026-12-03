@@ -3,7 +3,7 @@
 // wonfront.rs) run on a form, control, text, list line, the UI manager or gWonNet, one statement each, in the
 // original's order (EeWonFrontOp documents them). Included by EEUIEWonNetArenaGameEvents.cpp and by
 // tests/won/won_wonnet_test.cpp (over its stand-ins), so both run these very statements. Needs, in scope: the UI
-// classes, the three boxes, EEWonNetAvailableGameFormManager, the screens' event classes, OnGamePassword, gWonNet,
+// classes, the three boxes, TMPoll, the screens' event classes, OnGamePassword, gWonNet,
 // gUIManager, gResource, gHostedGameName, EEIsValidName, TMGetTime, WONAPI::WStringToString, and gWonNet's user and
 // server list as WonNetUser() and WonNetServers() (the Rust object's slots since R6 WON lobby and network round 35).
 static_assert(sizeof(EeWonFrontRect) == sizeof(GERectangle), "EeWonFrontRect is GERectangle's layout");
@@ -55,10 +55,10 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::FormSetCloseEvent: ((UIForm*)a)->SetFormCloseEvent((UIEvent*)b); return 0;
     case Op::FormSetOpenEvent: ((UIForm*)a)->SetFormOpenEvent((UIEvent*)b); return 0;
     case Op::FormPop: return ((UIForm*)a)->GetManager()->Pop();
-    case Op::FormManager: return (intptr_t)static_cast<EEWonNetAvailableGameFormManager*>(((UIForm*)a)->GetFormManager());
-    case Op::FormSetManager: ((UIForm*)a)->SetFormManager((EEWonNetAvailableGameFormManager*)b); return 0;
-    case Op::FormManagerNew: return (intptr_t)new EEWonNetAvailableGameFormManager;
-    case Op::FormManagerPoll: return (intptr_t)((EEWonNetAvailableGameFormManager*)a)->GetPoll();
+    case Op::FormManager: return (intptr_t)((UIForm*)a)->GetFormManager();
+    case Op::FormSetManager: ((UIForm*)a)->SetFormManager((UIFormManager*)b); return 0;
+    case Op::PollNew: return (intptr_t)new TMPoll(3000, 0, false);
+    case Op::PollDelete: delete (TMPoll*)a; return 0;
     case Op::CurrentFormClearUpdateEvent: gUIManager->GetCurrentForm()->SetFormUpdateEvent(NULL); return 0;
     case Op::UiLock: gUIManager->LockUIForCopyData(); return 0;
     case Op::UiUnlock: gUIManager->UnlockUIForCopyData(); return 0;
