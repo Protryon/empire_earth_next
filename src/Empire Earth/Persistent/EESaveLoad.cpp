@@ -130,10 +130,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsWaitRenderNow: gGraphics->mRenderNow->Wait(kTSWaitInfinite);
         break;
-    case O::PsStWriteLock: ST->WriteLock();
-        break;
-    case O::PsStWriteUnlock: ST->WriteUnlock();
-        break;
     case O::PsStOptionsFromHeader: ST->mGameOptions = ((EEPSaveGameHeader*)a[0])->mGameOptions;
         break;
     case O::PsStSetChecksum: ST->mChecksum = *(EEPChecksum*)a[0];

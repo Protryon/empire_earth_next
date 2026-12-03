@@ -1809,6 +1809,14 @@ ops! {
     };
 }
 
+/// `combo->mRust = rust`: the combo box's pointer right after its control record (lle/UIComboBox.h; User
+/// Interface.cpp's static_assert pins it), the record found by the registry.
+pub(crate) fn combo_set_rust(combo: usize, rust: usize) {
+    let record = direct::find(Kind::Control, combo as Cpp) as *mut u8;
+    // SAFETY: the live combo box being constructed: its control record and then its mRust
+    unsafe { *(record.add(core::mem::size_of::<EeUiControlFields>()) as *mut usize) = rust };
+}
+
 /// `list->GetSelectedBackground()->GetColorPerVertex(rgb, rgb, rgb, rgb)` (the rhombus is its Rust primitive alone).
 pub(crate) fn list_selected_color(list: usize, rgb: crate::lle_cpp::EeUiShimF32Out) {
     let rhombus = direct::list_call(list as Cpp, crate::listobj::EeUiListCall::SelectedBackground, 0, 0).unwrap_or(0);

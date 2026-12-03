@@ -69,7 +69,7 @@ constexpr static const size_t EE_GAME_SIZE_gTerrainColorTable = 12;
 
 constexpr static const size_t EE_GAME_SIZE_gTerrainTypeTable = 28;
 
-constexpr static const size_t EE_GAME_SIZE_gGameState = 1688;
+constexpr static const size_t EE_GAME_SIZE_gGameState = 1680;
 
 constexpr static const size_t EE_GAME_SIZE_gUnitSetManager = 32;
 
@@ -199,8 +199,6 @@ enum class EeGameCpp : uint32_t {
   SoundObjectUnload,
   SoundSetMuted,
   StPlayerIsLocalName,
-  StReadLock,
-  StReadUnlock,
   StrComputerName,
   StrFree,
   StrNew,
@@ -820,8 +818,6 @@ enum class EeGameCpp : uint32_t {
   PsShowSplash,
   PsOpenMainGameForm,
   PsWaitRenderNow,
-  PsStWriteLock,
-  PsStWriteUnlock,
   PsStOptionsFromHeader,
   PsStSetChecksum,
   PsStSetEffectManager,
@@ -1771,6 +1767,9 @@ void ee_gamecpp_state_init(void *st);
 
 /// EEGameState::Reset: the map, the managers and the player list forgotten (not deleted).
 void ee_gamecpp_state_reset(void *st);
+
+/// `~EEGameState`: Clear, then the state's lock freed.
+void ee_gamecpp_state_destroy(void *st);
 
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
 /// the state's defaults (Init) and Reset.

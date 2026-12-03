@@ -3,9 +3,7 @@
 //! `offset_of!` here, a constant. `EEWorldLayoutRegister` checks every head once at start-up
 //! ([`ee_world_record_bases_check`]), so a view may read a record at its head's offset instead of a layout entry.
 
-use ee_base::record_head::{
-    self, EeRecordBase, NESynchronousCommunicationsHead, RecordBase, TSLockableHead, UReferenceCounterHead,
-};
+use ee_base::record_head::{self, EeRecordBase, NESynchronousCommunicationsHead, RecordBase, UReferenceCounterHead};
 
 use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::cp::fields::EeCpFields;
@@ -170,9 +168,8 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EEGameState : TSLockable, EeGameStateFields`.
+    /// `EEGameState : EeGameStateFields` (no TSLockable base and no vtable since LLE/UI round 13).
     pub struct GameStateHead for "EEGameState" {
-        head { lockable: TSLockableHead }
         records { fields: EeGameStateFields }
     }
 }

@@ -7,8 +7,6 @@
 #include "rust/base/records.h"
 #include "rust/base/fs.h"                   // EeFsChunk (rust/crates/ee_base/src/fs/chunk.rs), embedded below
 #include "lle/FSMemoryFile.h"
-#include "lle/FSRestorable.h"
-#include "lle/FSPersistent.h"
 
 // C:\EEX\Low-Level Engine\File System\FSPersistentList.h (file name inferred): the registry of FSPersistent
 // prototypes by tag. The registry is Rust's (rust/crates/ee_base/src/fs persistent_list.rs, LLE lane round 2; a lazily

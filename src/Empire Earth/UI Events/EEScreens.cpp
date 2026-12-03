@@ -26,7 +26,6 @@
 #include "lle/UResourceFile.h"
 #include "lle/NESynchronousServer.h"
 #include "lle/UIFileListBox.h"
-#include "lle/FSRestorable.h"
 #include "lle/UIBFull.h"
 #include "lle/UIBitmap.h"
 #include "lle/UIFileComboBox.h"

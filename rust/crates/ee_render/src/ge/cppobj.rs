@@ -116,11 +116,10 @@ pub struct CppScreen {
     pub dx7: *mut c_void,
 }
 
-/// A C++ `GEVertexArray` (or `GEPolygonArray`): its vtable pointer, the GPU's vertices (indices), its Rust array
-/// (`vertarr.rs`; NULL for the store gate's subclass).
+/// A C++ `GEVertexArray` (or `GEPolygonArray`; no vtable since LLE/UI round 13, include/lle/GEVertexArray.h asserts
+/// the layout): the GPU's vertices (indices), its Rust array (`vertarr.rs`).
 #[repr(C)]
 pub struct CppArray {
-    pub vtable: *const c_void,
     pub data: *mut c_void,
     pub rust: *mut c_void,
 }

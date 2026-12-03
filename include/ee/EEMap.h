@@ -5,7 +5,6 @@
 
 #include <stdio.h>
 #include <vector>
-#include "lle/FSPersistent.h"
 #include "lle/U2DRectangle.h"           // RTSColoredRectangle holds one by value
 #include "lle/GEColor.h"               // RTSColoredRectangle holds one by value
 #include "ee/EESightCapture.h"       // TSGT (TEST ONLY): the sight functions' scope
