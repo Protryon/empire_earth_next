@@ -800,8 +800,12 @@ pub(crate) fn sc_pgs_apply_r(form: usize, control: u32) {
     }
     let slot = crate::screens::scratch::EeScreensScratch::kScratchPgsRectangle;
     // SAFETY: a plain scratch slot of four floats (its zeros until set)
-    let mut v = unsafe { *(crate::screens::scratch::ee_screens_scratch(slot, 16, 4, None) as *const [f32; 4]) };
-    // SAFETY: the live control and its record; four floats
+    let [left, top, right, bottom] =
+        unsafe { *(crate::screens::scratch::ee_screens_scratch(slot, 16, 4, None) as *const [f32; 4]) };
+    // the C++ shim's `GERectangle(left, top, right, bottom)`: SetRectangle reads `UIF4`'s order (the members' order,
+    // bottom, left, right, top), not the register's
+    let mut v = [bottom, left, right, top];
+    // SAFETY: the live control and its record; four floats in `UIF4`'s order
     unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(r, c, v.as_mut_ptr()) };
 }
 
