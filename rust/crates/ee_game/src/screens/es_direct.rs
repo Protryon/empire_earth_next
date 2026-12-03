@@ -434,7 +434,7 @@ pub fn send_to_server(message: usize) {
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
-fn guaranteed_local(message: *mut c_void) {
+pub(crate) fn guaranteed_local(message: *mut c_void) {
     let n = net::global();
     if n.server.is_null() {
         ee_net::net::ffi_client::ee_net_cl_process_user_input(n.client, message, SLOT_NONE, true);
@@ -840,6 +840,28 @@ pub fn cl_set_blue(v: f32) {
 /// `gWorld.GetCurrentPlayer()`.
 pub fn current_player() -> usize {
     records::world_current_player(records::g_world())
+}
+
+/// `EEFormation::Create(kind)` (ee_sim formations units.rs).
+pub fn formation_new(kind: i32) -> usize {
+    ee_sim::formations::units::formation_new(kind as c_long) as usize
+}
+
+/// `formation->mB5C = true`.
+pub fn formation_set_b5c(formation: usize) {
+    crate::gamecpp::msg_direct::formation_set_b5c(formation, true);
+}
+
+/// `formation->Dereference()`.
+pub fn formation_dereference(formation: usize) {
+    // SAFETY: the formation the caller made
+    unsafe { ee_sim::formations::units::formation_dereference(formation as u64) };
+}
+
+/// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
+pub fn mg_formation_type() -> i64 {
+    let group = crate::gamecpp::message::selected_group(current_player());
+    crate::gamecpp::msg_direct::group_formation_type(group) as i64
 }
 
 /// `gWorld.GetUnit(id)`.

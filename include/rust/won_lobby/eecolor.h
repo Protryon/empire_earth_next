@@ -154,6 +154,9 @@ ptrdiff_t ee_won_eecolor_call(const EeWonEeColor *p,
 void *ee_won_eecolor_make(EeWonEeColorKind kind,
                           EeWonEeColorHostFn host);
 
+/// `new EELobbyColorButton` for the resource table's allocator (the game's: every op answered in Rust).
+void *ee_won_eecolor_new_button();
+
 /// The colour button's or chooser's Rust object of the component `c` when it is one of `kind`, NULL otherwise.
 EeWonEeColor *ee_won_eecolor_of(const void *c,
                                 EeWonEeColorKind kind);

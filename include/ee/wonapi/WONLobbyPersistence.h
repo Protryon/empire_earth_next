@@ -23,16 +23,7 @@ namespace WONAPI {
 // net round 27) left this header in R6 WON lobby and network round 37: no game code used them any more (the TOU file
 // InitLogic wrote is ee_won flow.rs's), the drivers' copies are tests/won/won_file37_orig.h. The reads' exception
 // stays: the configuration parser and the image decoders throw it.
-class FileReaderException;
-inline void FileReaderCheck(int inStatus);
-// (std::exception's, as FileWriterException; only the destructor is overridden)
-class FileReaderException : public std::exception {
-public:
-    FileReaderException() : std::exception() {}
-    FileReaderException(const std::string& inDescription) { this->mDescription = inDescription; }
-    // the destructor is implicit (0x6a10e0)
-    std::string mDescription;       // 0x08 (thrown by 0x6a1460)
-};
+// (FileReaderException: WONLobbyGuard.h)
 inline void FileReaderCheck(int inStatus)
 { if (inStatus != 0) throw FileReaderException(ee_won_file_status_text(inStatus)); }
 // ---- the lobby's saved settings (R6 WONLobby round 15): LobbyPersistentData and the Lobby* functions over it are

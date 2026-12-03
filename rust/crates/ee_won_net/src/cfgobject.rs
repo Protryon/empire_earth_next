@@ -102,6 +102,31 @@ pub type EeWonCfgoHost = unsafe extern "C" fn(
     x: *mut c_void,
 ) -> isize;
 
+/// A class's hooks answered in Rust (R6 WON round 54: ConfigObject's dispatch by the object's class, the C++
+/// subclasses' overrides gone): `(op, owner, the owner's Rust group, a, b, c, d)` -> the hook's answer (0/1, or
+/// [`crate::exc::EE_WON_THROWN`] with the exception in the channel), None for an object not of the hooks' classes.
+pub type GameHooks =
+    fn(EeWonCfgoOp, *mut c_void, &dyn Fn() -> *mut EeWonCfgObject, isize, isize, isize, isize) -> Option<isize>;
+
+static GAME_HOOKS: std::sync::Mutex<Vec<GameHooks>> = std::sync::Mutex::new(Vec::new());
+
+/// The game: a group no class's hooks answer has the base's hooks, here (R6 WON round 54: ConfigObject's virtuals
+/// and its host's hook cases are the drivers'); set when the game registers its component host.
+static GAME_BASE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The game's plain groups' hooks are the base's (`set_game_base` once at start).
+pub fn set_game_base() {
+    GAME_BASE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Adds a crate's class hooks (once each): ee_won_gui's component and resource configs, ee_won_lobby's lobby config.
+pub fn add_game_hooks(f: GameHooks) {
+    let mut v = GAME_HOOKS.lock().unwrap_or_else(|e| e.into_inner());
+    if !v.iter().any(|g| *g as usize == f as usize) {
+        v.push(f);
+    }
+}
+
 /// What a host op or a parse let through.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Exc {
@@ -109,6 +134,8 @@ pub enum Exc {
     Config,
     /// `FileReaderException`, recorded by the host (or a reader status this module recorded).
     File,
+    /// Any other C++ exception a hook let through (recorded in the exception channel, exc.rs; never caught here).
+    Cpp,
 }
 
 type R<T> = Result<T, Exc>;
@@ -180,8 +207,70 @@ impl Cx {
         if let Some(r) = self.direct(op, o, a, b) {
             return r;
         }
+        // a C++ entry's record is the exception channel (exc.rs, R6 WON round 54: the entries pass no record)
+        if self.x.is_null() {
+            match op {
+                EeWonCfgoOp::ObjPreParse
+                | EeWonCfgoOp::ObjPostParse
+                | EeWonCfgoOp::ObjHandleInstruction
+                | EeWonCfgoOp::ObjHandleValueInstruction => {
+                    let hooks: Vec<GameHooks> = GAME_HOOKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    let rust = || self.rust(o);
+                    for f in hooks {
+                        if let Some(r) = f(op, o, &rust, a, b, c, d) {
+                            return r;
+                        }
+                    }
+                    if GAME_BASE.load(std::sync::atomic::Ordering::Relaxed) {
+                        return self.base_hook(op, rust(), a, b, c, d);
+                    }
+                }
+                EeWonCfgoOp::ObjReset if GAME_BASE.load(std::sync::atomic::Ordering::Relaxed) => {
+                    reset(cx_of(self.rust(o), std::ptr::null_mut()), self.rust(o), a != 0);
+                    return 0;
+                }
+                EeWonCfgoOp::SetExc => {
+                    let kind = if a == 1 { crate::exc::EeWonExcKind::Config } else { crate::exc::EeWonExcKind::File };
+                    // SAFETY: the op's text (c, d bytes)
+                    crate::exc::raise(kind, b != 0, unsafe { text(c as *const u8, d as usize) });
+                    return 0;
+                }
+                EeWonCfgoOp::TakeExc => {
+                    let (_, flag, t) = crate::exc::take();
+                    // SAFETY: the op's sink and context
+                    unsafe {
+                        std::mem::transmute::<isize, crate::ffi::EeWonByteSink>(a)(
+                            b as *mut c_void,
+                            t.as_ptr(),
+                            t.len(),
+                        )
+                    };
+                    return flag as isize;
+                }
+                _ => {}
+            }
+        }
         // SAFETY: the C++ host (its contract: every op on live objects)
         unsafe { (self.host)(op, o, a, b, c, d, self.x) }
+    }
+    /// ConfigObject's own hooks on the group `g` (the original's base virtuals): PreParse and PostParse true, the
+    /// instructions the base's; 0/1, or EE_WON_THROWN with the exception in the channel.
+    fn base_hook(&self, op: EeWonCfgoOp, g: *mut EeWonCfgObject, a: isize, b: isize, c: isize, d: isize) -> isize {
+        // SAFETY: the op's instruction (b, c bytes)
+        let i = unsafe { text(b as *const u8, c as usize) }.to_vec();
+        let p = a as *mut c_void;
+        let r = match op {
+            EeWonCfgoOp::ObjHandleInstruction => ret(handle_instruction(cx_of(g, std::ptr::null_mut()), g, p, &i)),
+            EeWonCfgoOp::ObjHandleValueInstruction => {
+                ret(handle_value_instruction(cx_of(g, std::ptr::null_mut()), g, p, &i, d as *mut EeWonCfgStringParser))
+            }
+            _ => 1,
+        };
+        if r < 0 {
+            crate::exc::EE_WON_THROWN
+        } else {
+            isize::from(r != 0)
+        }
     }
     /// The game's reference, factory and value ops, answered here rather than by the C++ host that only forwarded
     /// them (R6 WON lobby and network round 46): a C++ group's references are its `RefCount`'s (rc.rs), a factory a
@@ -252,6 +341,12 @@ impl Cx {
         match self.op(op, o, a, b, c, d) {
             -1 => Err(Exc::Config),
             -2 => Err(Exc::File),
+            // the C++ hook's guard recorded what it caught in the exception channel
+            crate::exc::EE_WON_THROWN => Err(match crate::exc::kind() {
+                crate::exc::EeWonExcKind::Config => Exc::Config,
+                crate::exc::EeWonExcKind::File => Exc::File,
+                _ => Exc::Cpp,
+            }),
             r => Ok(r != 0),
         }
     }
@@ -893,6 +988,7 @@ fn ret(r: R<bool>) -> i32 {
         Ok(b) => b as i32,
         Err(Exc::Config) => -1,
         Err(Exc::File) => -2,
+        Err(Exc::Cpp) => -3,
     }
 }
 

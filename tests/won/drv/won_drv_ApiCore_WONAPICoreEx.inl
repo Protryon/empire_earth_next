@@ -5,3 +5,4 @@ void SetDefaultFileDirectory(const char* inDirectory) { ee_won_api_set_directory
 // a socket thread of the core's table (the drivers' own tables only: the game sets none)
 void SetSocketThread(void* inThread) { ee_won_api_set_socket_thread(this->mCore,inThread); }
 void SetDoSocketAndTimerThreads(bool inOn) { ee_won_api_set(this->mCore,1,inOn); }
+    void SetDoPumpThread(bool inOn) { ee_won_api_set(this->mCore,0,inOn); } //setter 2f2f90

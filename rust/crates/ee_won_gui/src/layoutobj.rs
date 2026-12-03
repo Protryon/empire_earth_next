@@ -692,6 +692,54 @@ pub fn add_same_size(container: isize, child: isize) {
     };
 }
 
+/// `((Container*)container)->AddChildLayout(l, 0)` of a Rust-made instruction `l` (its reference the manager's).
+pub fn add_layout(container: isize, l: isize) {
+    // SAFETY: the container's live Rust container and the instruction's own
+    unsafe {
+        let ct = mem::get(container).ct as *const crate::ctobj::EeWonContainer;
+        crate::ctobj::ee_won_ct_layout_call(ct, EeWonLayoutMgrCall::AddChildLayout, l, rc_lay(l) as isize, 0)
+    };
+}
+
+/// `((Container*)container)->Fn2F6140(child, flags, reference, x, y, width, height, 0)`: the SDK's one-child
+/// instruction, run at once.
+#[allow(clippy::too_many_arguments)]
+pub fn add_child(
+    container: isize,
+    child: isize,
+    flags: i32,
+    reference: isize,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+) {
+    let init = ee_won_layout_init_child(flags, child as *mut c_void, reference as *mut c_void, x, y, width, height);
+    // SAFETY: a live record
+    let l = unsafe { ee_won_layout_rc(&init) } as isize;
+    add_layout(container, l);
+}
+
+/// `container->AddChildLayout(WONNewCenterLayout(container, horz, vert)->Add(c)...)`: the components centred in the
+/// container.
+pub fn add_center(container: isize, components: &[isize], horz: bool, vert: bool) {
+    let l = ee_won_layout_rc_basic(
+        EeWonLayoutKind::Center,
+        container as *mut c_void,
+        std::ptr::null_mut(),
+        0,
+        0,
+        0,
+        horz,
+        vert,
+    ) as isize;
+    for &c in components {
+        // SAFETY: the new instruction
+        unsafe { ee_won_layout_call(rc_lay(l), EeWonLayoutCall::Add, c, 0) };
+    }
+    add_layout(container, l);
+}
+
 /// Frees a Rust-made layout instruction whose last reference went (`~ChildLayoutInstructionBase`).
 ///
 /// # Safety

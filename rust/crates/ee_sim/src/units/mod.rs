@@ -118,6 +118,8 @@ pub mod hack;
 mod header_consts;
 pub mod hidden;
 pub mod host;
+#[cfg(not(test))]
+pub(crate) mod host_fwd;
 pub mod improve;
 pub mod improvement;
 pub mod kinds;
@@ -202,6 +204,8 @@ pub mod uc_body;
 pub mod uc_class;
 pub mod uc_create;
 mod uc_fwd_view;
+#[cfg(not(test))]
+pub(crate) mod uc_host_fwd;
 pub mod uc_is;
 mod uc_kind_view;
 pub mod uc_media;

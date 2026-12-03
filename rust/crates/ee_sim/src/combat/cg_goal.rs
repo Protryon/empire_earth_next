@@ -384,7 +384,7 @@ pub fn step<H: CgHost + ?Sized>(h: &mut H, kind: i32, unit: u64, goal: u64, targ
 pub use game::ee_units_cg_condition;
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
 
     extern "C" {

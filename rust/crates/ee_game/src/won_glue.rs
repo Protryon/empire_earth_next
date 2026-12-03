@@ -297,6 +297,44 @@ pub mod entry {
 /// cleared before `RootClear` lets the root go).
 #[cfg(not(test))]
 static ROOT_PLAT: AtomicUsize = AtomicUsize::new(0);
+/// `gEELobbyRootWindow`: the lobby's root window manager (a Rust-made WindowManager, one reference held).
+#[cfg(not(test))]
+static ROOT: AtomicUsize = AtomicUsize::new(0);
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+mod ui_sys {
+    // ee_game screens (ui_thread_ffi.rs): the game window's event
+    extern "C" {
+        pub fn ee_screens_ui_event(
+            kind: u32,
+            virtual_key: u32,
+            text: *const std::ffi::c_char,
+            cursor: i32,
+            length: i32,
+        );
+    }
+}
+
+/// `EELobbyForwardEvent`: the game window's events the lobby passes on while it owns the event loop (the game
+/// window's own; WONLobbyPrv.cpp's until R6 WON round 54).
+#[cfg(not(test))]
+unsafe extern "C" fn forward_event(event: *const c_void) {
+    // SAFETY: the loop's live PlatInputEvent
+    let e = unsafe { &*(event as *const ee_base::plat_ui::event::PlatInputEvent) };
+    // SAFETY: the union's key and text parts, read whatever the event (as the C++ read them)
+    let (key, text) = unsafe { (e.data.key.virtual_key, &e.data.text) };
+    // SAFETY: the text's bytes, cursor and length
+    unsafe {
+        ui_sys::ee_screens_ui_event(
+            e.event_type,
+            key,
+            text.text.as_ptr() as *const std::ffi::c_char,
+            text.cursor,
+            text.length,
+        )
+    };
+}
 
 /// `gEELobbyWindowManager`: the lobby's WONAPI core (`WONAPICoreEx`'s Rust object; no C++ object since R6 WON
 /// round 53).
@@ -333,6 +371,20 @@ fn glue(call: ee_won_lobby::eeglue::EeWonEeGlueCall, a: isize) -> isize {
     // SAFETY: the calls' arguments as the C++ entry points gave them
     unsafe { ee_won_lobby::eeglue::ee_won_eeglue_call(call, a, 0, 0) };
     0
+}
+
+/// `EELobbySendConnectStatus` (the user event the lobby posts): the glue's SendConnectStatus.
+#[cfg(not(test))]
+unsafe extern "C" fn send_connect_status(connected: i32) {
+    glue(ee_won_lobby::eeglue::EeWonEeGlueCall::SendConnectStatus, connected as isize);
+}
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+mod crt {
+    extern "C" {
+        pub fn rand() -> core::ffi::c_int;
+    }
 }
 
 /// `EELobbyReturnFromGame` (the action the lobby posts).
@@ -1073,7 +1125,8 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         }
         // the lobby's WONAPI core (apicore.rs; the C++ hands its table)
         Op::CoreNew => {
-            let table = cpp_out(op, 0, 0, 0, 0, 0, 0) as *const ee_won_net::cppcore::EeWonCoreHooks;
+            let table = ee_won_net::cppcore::core()
+                .map_or(std::ptr::null(), |c| c as *const ee_won_net::cppcore::EeWonCoreHooks);
             // SAFETY: the library's static table and the socket thread's
             let core = unsafe {
                 ee_won_net::apicore::ee_won_api_new(
@@ -1112,14 +1165,55 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             entry::lobby_unlock();
             0
         }
+        // `a->PostEvent(NewUserEvent(EELobbySendConnectStatus, b), true)` (the one manager's; EELobbyGlueHost.cpp's
+        // until R6 WON round 54)
+        Op::PostSendConnectStatus => {
+            ee_won_gui::gamewin::post_event(
+                ee_won_gui::wmobj::ee_won_wm_user_event(Some(send_connect_status), b as i32) as isize,
+            );
+            0
+        }
+        // `ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {(unsigned char)a, rand()}), 0xff)`
+        Op::StartLoading => {
+            // SAFETY: the CRT's generator, as the C++ called it
+            let values = [i64::from(a as u8), i64::from(unsafe { crt::rand() })]
+                .map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
+            let id = ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8;
+            crate::screens::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values) as *mut c_void);
+            0
+        }
+        // the lobby's root window manager (`gEELobbyRootWindow`, a Rust-made WindowManager held here; its ops
+        // EELobbyGlueHost.cpp's until R6 WON round 54)
         Op::RootNew => {
-            ROOT_PLAT.store(cpp_out(op, 0, 0, 0, 0, 0, 0) as usize, Ordering::Release);
+            let m = ee_won_gui::gamewin::new_manager();
+            // SAFETY: the new manager, held until RootClear
+            unsafe { ee_won_net::rc::add(m as *mut c_void) };
+            ROOT.store(m as usize, Ordering::Release);
+            ROOT_PLAT.store(ee_won_gui::gamewin::made::plat(m) as usize, Ordering::Release);
             0
         }
         Op::RootClear => {
             ROOT_PLAT.store(0, Ordering::Release);
-            cpp_out(op, 0, 0, 0, 0, 0, 0)
+            let m = ROOT.swap(0, Ordering::AcqRel);
+            if m != 0 {
+                // SAFETY: RootNew's reference
+                unsafe { ee_won_net::rc::release(m as *mut c_void) };
+            }
+            0
         }
+        Op::RootNoPopupWindows | Op::RootAddJpg | Op::RootAddPng | Op::RootSetEventForward | Op::RootCloseAll => {
+            use ee_won_gui::gamewin::made;
+            let m = ROOT.load(Ordering::Acquire) as isize;
+            match op {
+                Op::RootNoPopupWindows => made::set_popups_in_own_window(m, false),
+                Op::RootAddJpg | Op::RootAddPng => made::add_decoder(m, op == Op::RootAddJpg),
+                Op::RootSetEventForward => made::set_event_forward(m, Some(forward_event)),
+                _ => made::close_all(m),
+            }
+            0
+        }
+        // `GetLobbyWindow()`: the default window manager
+        Op::LobbyWindow => ee_won_gui::gamewin::ee_won_wm_default() as isize,
         Op::RootSetSurfaceSize => {
             let m = ROOT_PLAT.load(Ordering::Acquire) as *const ee_won_gui::platwm::EeWonPlatWm;
             // SAFETY: the live root's manager (made before this op)

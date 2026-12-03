@@ -943,7 +943,7 @@ pub extern "C" fn ee_gamecpp_map_host_tiles_near(tiles: *mut c_void, io: *mut Ee
     io.a = h(O::MpTileVecSize, tiles as P, &[]) as c_long;
 }
 
-/// SIGHT_AT: the player's own or shared sight added at or removed from the tile.
+/// SIGHT_AT: the player's own or shared sight added at or removed from the tile (`a` shared, `flag` added).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_map_host_sight_at(player: *mut c_void, io: *const EeAppMapIo) {
     // SAFETY: the host's io

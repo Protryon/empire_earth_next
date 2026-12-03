@@ -102,9 +102,12 @@ struct OrigLobbyConfig : OrigConfigObject {
 std::string LobbyConfig::mDefaultFileName("WONLobby.cfg");
 LobbyConfig::LobbyConfig() : mConf(ee_won_lobbyconf_new(this->mObj)) {}
 LobbyConfig::~LobbyConfig() { ee_won_lobbyconf_free(this->mConf); }
-bool LobbyConfig::HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
-{ CfgExc x; return Ret(ee_won_lobbyconf_handle_value(this->mConf, this->mObj, p, B(k), k.length(), (EeWonCfgStringParser*)&v, &x), x); }
-bool LobbyConfig::PostParse(ConfigParser* p) { return ee_won_lobbyconf_post_parse(this->mConf, p->Obj()); }
+// its two hooks, overrides until R6 WON round 54 (the game's are lobbyconf.rs game_hooks since: frozen here)
+struct GameLobbyConfig : LobbyConfig {
+    bool HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v) override
+    { return Ret(ee_won_lobbyconf_handle_value(this->mConf, this->mObj, p, B(k), k.length(), (EeWonCfgStringParser*)&v, NULL)); }
+    bool PostParse(ConfigParser* p) override { return ee_won_lobbyconf_post_parse(this->mConf, p->Obj()); }
+};
 
 static std::string Int(long v) { char b[32]; snprintf(b, sizeof(b), "%ld", v); return b; }
 static std::string W(const std::wstring& w) { std::string s; for (wchar_t c : w) s += Int((long)c) + "."; return s; }
@@ -217,7 +220,7 @@ int main()
         FILE* f = fopen("WONLobby.cfg", "wb");
         fwrite(aText.data(), 1, aText.size(), f);
         fclose(f);
-        std::string a = Run<OrigLobbyConfig>(), b = Run<LobbyConfig>();
+        std::string a = Run<OrigLobbyConfig>(), b = Run<GameLobbyConfig>();
         aChecks++;
         aParsed += a.compare(0, 4, "r 1\n") == 0;
         aDefines += a.find("defines ") != std::string::npos && a.find("=", a.find("defines ")) != std::string::npos;

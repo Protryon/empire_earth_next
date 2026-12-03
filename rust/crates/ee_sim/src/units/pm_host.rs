@@ -39,7 +39,7 @@ extern "C" {
     fn ee_units_pm_host_set_location_point(obj: u64, x: f32, y: f32, z: f32);
     fn ee_units_pm_host_update_tile(obj: u64, m: *mut f32, tile: *mut std::ffi::c_long);
     fn ee_units_pm_host_set_scale(obj: u64, s: f32);
-    fn ee_units_pm_host_model_parts(obj: u64) -> i32;
+    pub(crate) fn ee_units_pm_host_model_parts(obj: u64) -> i32;
     fn ee_units_pm_host_frame_time(obj: u64, animation: u32) -> u32;
     fn ee_units_pm_host_is_swimming(obj: u64) -> u8;
     fn ee_units_pm_host_trample_damage(obj: u64, other: u64, amount: *mut std::ffi::c_long) -> u8;

@@ -824,7 +824,16 @@ pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut
     for calamity in list {
         let calamity = calamity as P;
         let mut offset: c_long = 0;
-        let found = h(O::PchClassIndex, calamity, &[&mut offset as *mut c_long as usize as i64]) != 0;
+        let class = super::records::cal_links(calamity).mClass as *mut c_void;
+        // SAFETY: the manager, a live calamity's class, a local out
+        let found = unsafe {
+            super::calamity_objects::ee_gamecpp_calamity_index(
+                super::calamity_objects::calamity_manager() as *mut c_void,
+                class,
+                true,
+                &mut offset,
+            )
+        };
         verify(
             found,
             349,

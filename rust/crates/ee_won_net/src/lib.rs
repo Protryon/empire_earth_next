@@ -45,6 +45,7 @@ pub mod dirlist;
 pub mod dirops;
 pub mod dnstest;
 pub mod elgamal;
+pub mod exc;
 pub mod ffi;
 pub mod ffi_net;
 pub mod ffi_ops;
