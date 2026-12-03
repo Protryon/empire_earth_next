@@ -237,7 +237,7 @@ pub const EE_SCREENS_SETRX_SET: u32 = 336;
 pub const EE_SCREENS_SETRX_SET_CONDITION: u32 = 340;
 pub const EE_SCREENS_SETRX_SET_EFFECT: u32 = 341;
 
-// ---------------------------------------------------------------- the statements: ee_screenscpp_setsx (400..)
+// ------------------------------------------ the statements (400..): Rust, editor_hosts.rs setsx, editor_shells.rs
 /// `new UIRadioButton(2000 + i0, the text p1, gU531930, (f0, f1, f2, f3), form p0, i1, 2, true, i0 == 0, false)`
 /// (made); a radio p0's four bitmaps set to NULL (up checked, down checked, down unchecked, up unchecked), its text
 /// label's `SetRectangle(f)`, its `SetBgOpacity(f0)`, its text label's GEText (found).

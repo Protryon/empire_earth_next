@@ -490,6 +490,11 @@ pub struct EeCxxRtsUnitLink {
 pub struct EeCxxRtsTile {
     _opaque: [u8; 0],
 }
+/// A tile's unit list node (`struct EETUnitList`, ee/EEMap.h's `RTSTileUnitNode`; C++ only).
+#[repr(C)]
+pub struct EeCxxTileUnitNode {
+    _opaque: [u8; 0],
+}
 #[repr(C)]
 pub struct EeCxxUnit {
     _opaque: [u8; 0],

@@ -11,7 +11,7 @@ use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 use std::sync::Mutex;
 
-use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation, GeVector};
+use ee_base::math::types::{GeRectangle, GeVector};
 use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::ffi::{ee_gfx_minimap_transforms, ee_gfx_minimap_view};
@@ -26,8 +26,9 @@ use crate::app::minimap_ffi::{
     EE_APP_MINIMAP_OP_UNIT_SHOWN,
 };
 use crate::app::world_capture::ee_app_capture_minimap_pixels;
+use crate::rts::minimap::EeRtsMiniMapFields;
 
-use super::{h, hp, pa, ptr, rec, O, P};
+use super::{h, hp, pa, ptr, O, P};
 
 // the constants (static_assert'd in EEMiniMap.cpp)
 /// A class without a mini map colour.
@@ -41,24 +42,28 @@ const MM_RESOURCE_STONE: c_long = 4;
 const MM_RESOURCE_GOLD: c_long = 5;
 const MM_RESOURCE_IRON: c_long = 6;
 
-/// `EEMiniMap`'s members from `mL12174` to `mB12185` (static_assert'd in EEMiniMap.cpp).
-#[repr(C)]
-struct MiniMapTail {
-    map: usize,
-    l12178: c_long,
-    l1217c: c_long,
-    l12180: c_long,
-    b12184: bool,
-    b12185: bool,
-}
-
-fn tail<'a>(mm: P) -> &'a mut MiniMapTail {
-    // SAFETY: the mini map's members
-    unsafe { &mut *rec::<MiniMapTail>(O::MmTail, mm) }
+/// The mini map's record (`EEMiniMap` is [`EeRtsMiniMapFields`] at offset 0: no vtable since the scenario/RTS lane's
+/// round 5).
+fn mini<'a>(mm: P) -> &'a mut EeRtsMiniMapFields {
+    // SAFETY: a live mini map
+    unsafe { &mut *(mm as *mut EeRtsMiniMapFields) }
 }
 
 fn rust(mm: P) -> *mut EeAppMiniMap {
-    hp(O::MmRust, mm, &[]) as *mut EeAppMiniMap
+    mini(mm).mRust
+}
+
+/// A mini map lock entered (`Enter`) or left.
+fn section(lock: *mut crate::rts::EeCxxTsSection, enter: bool) {
+    let lock = lock as *const ee_base::ts::EeTsSection;
+    // SAFETY: the mini map's live lock (an ee_base ts section)
+    unsafe {
+        if enter {
+            ee_base::ts::ee_ts_section_enter(lock)
+        } else {
+            ee_base::ts::ee_ts_section_leave(lock)
+        }
+    }
 }
 
 fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
@@ -228,7 +233,7 @@ fn host(ctx: &mut HostContext) -> EeAppMiniMapHost {
     EeAppMiniMapHost {
         call: host_op,
         ctx: ctx as *mut HostContext as *mut c_void,
-        mesh: if map != 0 { hp(O::MpMeshRust, map, &[]) as *mut c_void } else { std::ptr::null_mut() },
+        mesh: if map != 0 { super::rast::mesh_of(map) as *mut c_void } else { std::ptr::null_mut() },
         light,
     }
 }
@@ -248,16 +253,15 @@ fn call(mm: P, what: u32, item: Option<&EeAppMiniMapItem>, x: c_long, y: c_long,
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_minimap_construct(mm: *mut c_void, map: *mut c_void) {
     let mm = mm as P;
-    h(O::MmSetRust, mm, &[ee_app_minimap_new() as i64]);
-    let t = tail(mm);
-    t.b12184 = false;
-    t.b12185 = false;
+    let t = mini(mm);
+    t.mRust = ee_app_minimap_new();
+    t.mB12184 = false;
+    t.mB12185 = false;
     if map.is_null() {
-        let t = tail(mm);
-        t.map = 0;
-        t.l12178 = 0;
-        t.l1217c = 0;
-        t.l12180 = 0;
+        t.mL12174 = std::ptr::null_mut();
+        t.mL12178 = 0;
+        t.mL1217C = 0;
+        t.mL12180 = 0;
     } else {
         ee_gamecpp_minimap_set_map(mm as *mut c_void, map);
     }
@@ -318,8 +322,8 @@ pub extern "C" fn ee_gamecpp_minimap_lock_unit_layer(mm: *mut c_void) {
     h(O::MmUnitLock, m, &[]);
     let pixels = hp(O::MmUnitMemory, m, &[]);
     let per_row = (h(O::MmUnitBytesPerRow, m, &[]) as c_long) >> 1;
-    h(O::MmSetPixels, m, &[pixels as i64]);
-    h(O::MmSetPixelsPerRow, m, &[per_row as i64]);
+    mini(m).mPixels = pixels as *mut u16;
+    mini(m).mPixelsPerRow = per_row;
     // SAFETY: the mini map's Rust half and its locked pixels
     unsafe { ee_app_minimap_set_pixels(rust(m), pixels as *mut u16, per_row) };
 }
@@ -329,21 +333,27 @@ pub extern "C" fn ee_gamecpp_minimap_lock_unit_layer(mm: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_minimap_set_map(mm: *mut c_void, map: *mut c_void) {
     let m = mm as P;
-    tail(m).map = map as P;
+    let mm_ = mini(m);
+    mm_.mL12174 = map.cast();
     // SAFETY: the map's record
     let r = unsafe { *super::map::map_rts(map as P) };
     let t = ee_gfx_minimap_transforms(r.mL195610 as i32, r.mL195614 as i32, r.mSize as i32);
-    let at = hp(O::MmTransforms, m, &[]) as *mut [GeTransformation; 4];
-    // SAFETY: the mini map's four transformations (mMapToPixel, mPixelToMap, mMapToCell, mCellToMap in order)
-    unsafe { *at = [t.map_to_pixel, t.pixel_to_map, t.map_to_cell, t.cell_to_map] };
-    let tl = tail(m);
-    tl.l12178 = t.pixel_width as c_long;
-    tl.l1217c = t.pixel_height as c_long;
-    let (w, ht) = (tl.l12178, tl.l1217c);
-    // SAFETY: as above
+    mm_.mMapToPixel = t.map_to_pixel;
+    mm_.mPixelToMap = t.pixel_to_map;
+    mm_.mMapToCell = t.map_to_cell;
+    mm_.mCellToMap = t.cell_to_map;
+    mm_.mL12178 = t.pixel_width as c_long;
+    mm_.mL1217C = t.pixel_height as c_long;
+    // SAFETY: the mini map's Rust half and its transformations
     unsafe {
-        let a = &*at;
-        ee_app_minimap_set_map(rust(m), &a[0].m[0][0], &a[1].m[0][0], &a[2].m[0][0], w, ht);
+        ee_app_minimap_set_map(
+            mm_.mRust,
+            &mm_.mMapToPixel.m[0][0],
+            &mm_.mPixelToMap.m[0][0],
+            &mm_.mMapToCell.m[0][0],
+            mm_.mL12178,
+            mm_.mL1217C,
+        );
     }
     h(O::MmUiUpdate, m, &[]);
     ee_gamecpp_minimap_lock_unit_layer(mm);
@@ -386,17 +396,15 @@ pub extern "C" fn ee_gamecpp_minimap_refresh(mm: *mut c_void) {
     let m = mm as P;
     let viewport = super::rast::game_viewport() as *const GeViewport;
     let orthographic = h(O::MpOrthographic, 0, &[]) != 0;
-    let at = hp(O::MmTransforms, m, &[]) as *const GeTransformation;
+    let mm_ = mini(m);
     // SAFETY: the viewport and the mini map's map/pixel transformation
-    let view = unsafe { ee_gfx_minimap_view(viewport, orthographic, at) };
-    let corners = hp(O::MmCorners, m, &[]) as *mut [Ge2DPoint; 4];
-    // SAFETY: the mini map's four corners in order
-    unsafe { *corners = view.corners };
+    let view = unsafe { ee_gfx_minimap_view(viewport, orthographic, &mm_.mMapToPixel) };
+    [mm_.mCorner0, mm_.mCorner1, mm_.mCorner2, mm_.mCorner3] = view.corners;
 }
 
 /// `RefreshView`: Refresh when a map is attached (were EEMiniMap.cpp's body and the camera host's case).
 pub fn refresh_view(mm: *mut c_void) {
-    if tail(mm as P).map != 0 {
+    if !mini(mm as P).mL12174.is_null() {
         ee_gamecpp_minimap_refresh(mm);
     }
 }
@@ -441,10 +449,10 @@ pub fn count_cell(x: c_long, y: c_long, on: bool) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_minimap_redraw_all(mm: *mut c_void) {
     let m = mm as P;
-    h(O::MmTerrainEnter, m, &[]);
+    section(mini(m).mTerrainCriticalSection, true);
     ee_gamecpp_minimap_redraw_pixels(mm, 0, 0x80, 0, 0x80);
-    tail(m).b12184 = true;
-    h(O::MmTerrainLeave, m, &[]);
+    mini(m).mB12184 = true;
+    section(mini(m).mTerrainCriticalSection, false);
 }
 
 /// RedrawRect: the terrain pixels covering a map rectangle recomputed, the texture flagged changed.
@@ -458,12 +466,12 @@ pub extern "C" fn ee_gamecpp_minimap_redraw_rect(
 ) {
     let m = mm as P;
     let mut r: [c_long; 4] = [0; 4];
-    h(O::MmTerrainEnter, m, &[]);
+    section(mini(m).mTerrainCriticalSection, true);
     // SAFETY: the mini map's Rust half
     unsafe { ee_app_minimap_pixel_rect(rust(m), left, right, bottom, top, r.as_mut_ptr()) };
     ee_gamecpp_minimap_redraw_pixels(mm, r[0], r[1], r[2], r[3]);
-    tail(m).b12184 = true;
-    h(O::MmTerrainLeave, m, &[]);
+    mini(m).mB12184 = true;
+    section(mini(m).mTerrainCriticalSection, false);
 }
 
 /// RedrawPixels: each pixel's terrain colour in a texture rectangle (ee_app minimap.rs), MMPX's record.
@@ -500,11 +508,5 @@ mod tests {
         assert!(hides_units(1, 0, 4));
         assert!(!hides_units(1, 0, 2));
         assert!(!hides_units(2, 0x37, 6));
-    }
-
-    #[test]
-    fn the_tail_is_a_pointer_three_longs_and_two_flags() {
-        assert_eq!(std::mem::offset_of!(MiniMapTail, l12178), std::mem::size_of::<usize>());
-        assert_eq!(std::mem::offset_of!(MiniMapTail, b12185), std::mem::offset_of!(MiniMapTail, b12184) + 1);
     }
 }

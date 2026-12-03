@@ -36,6 +36,9 @@ pub struct EeScenarioManagerFields {
     /// The element lists (`mTriggers` .. `mPendingEffects`), Rust-owned ([`EeScenarioLists`]; the constructor makes
     /// them, the destructor frees them).
     pub mLists: *mut EeScenarioLists,
+    /// The timed effects, sorted by time ([`EeScenarioTimedQueue`]; the constructor makes it; was the class's member
+    /// at +0x164 until scenario/RTS round 5).
+    pub mTimedEffects: *mut EeScenarioTimedQueue,
     pub mGameResult: c_long,
     /// The camera zoom `StartCinematic` saves.
     pub mSavedZoom: f32,
@@ -64,6 +67,7 @@ impl Default for EeScenarioManagerFields {
     fn default() -> Self {
         EeScenarioManagerFields {
             mLists: std::ptr::null_mut(),
+            mTimedEffects: std::ptr::null_mut(),
             mGameResult: 0,
             mSavedZoom: 0.0,
             mStartX: 0.0,

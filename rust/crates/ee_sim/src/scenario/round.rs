@@ -33,7 +33,7 @@ pub const EE_SCENARIO_ROUND_EFFECT_EXISTS: u32 = 9;
 /// `mEffects[a]->Execute(b != 0)`.
 pub const EE_SCENARIO_ROUND_EXECUTE: u32 = 10;
 /// `mLastChatText.Clear()`.
-pub const EE_SCENARIO_ROUND_CLEAR_CHAT: u32 = 11;
+pub(crate) const EE_SCENARIO_ROUND_CLEAR_CHAT: u32 = 11;
 /// TEST ONLY: the SMUP record (`a`: the human flag) while the capture is on.
 pub const EE_SCENARIO_ROUND_CAPTURE: u32 = 12;
 /// The letterbox's state `gF4BE374`'s bits (an `f32`; 1 once it is gone).
