@@ -174,6 +174,128 @@ pub unsafe extern "C" fn ee_won_lobbyscreens_call(
     call(container as usize, which, a, &op)
 }
 
+/// The game's lobby container (R6 WON round 55: no C++ class): a Rust-made Container's subclass object, the
+/// ScreenContainer's current screen (borrowed).
+struct GameScreens {
+    cur: std::cell::Cell<*mut c_void>,
+}
+
+/// LobbyContainer.cpp's look-up of the config's screen `name`: held when `fits`, else reported missing at `line`
+/// (the guarded statement's answer).
+fn held_screen(config: isize, name: &std::ffi::CStr, line: i32, fits: impl Fn(*mut c_void) -> bool) -> isize {
+    let c = ee_won_gui::compcfg::game_child_component(config, name.to_bytes());
+    if c.is_null() || !fits(c) {
+        let file = c"C:\\EEX\\Empire Earth\\WONAPI\\WONLobby\\LobbyContainer.cpp";
+        ee_won_gui::compcfg::raise_missing(name.to_bytes(), file, line);
+        return crate::lobbyprv::EE_WON_LOBBY_THROWN;
+    }
+    // SAFETY: the live component
+    unsafe { ee_won_net::rc::add(c) };
+    c as isize
+}
+
+/// The game container's ops (ScreensHost's statements, WONLobbyPrv.cpp's until R6 WON round 55).
+fn game_op(container: *mut c_void, g: &GameScreens, o: Op, x: isize, y: isize) -> isize {
+    use crate::lobbyctl::{ee_won_lobbyctl_call, ee_won_lobbyctl_of, EeWonLobbyCtlCall, EeWonLobbyCtlKind};
+    use crate::rootscreen::{ee_won_rootscreen_made_call, is_root, EeWonRootScreenCall as R};
+    use ee_won_gui::compobj::EeWonCompCall as K;
+    match o {
+        Op::GetLogin => {
+            let login = |c: *mut c_void| !ee_won_lobbyctl_of(c, EeWonLobbyCtlKind::LoginScreen as u32).is_null();
+            return held_screen(x, c"LoginScreen", 37, login);
+        }
+        Op::GetRoot if y != 0 => return held_screen(x, c"LanScreen", 39, is_root),
+        Op::GetRoot => return held_screen(x, c"InternetScreen", 38, is_root),
+        // `inScreen->SetVisible(false); Fn2F6140(inScreen, 3, this, 0, 0, 0, 0, 0); AddChild(inScreen)`
+        Op::AddScreen => {
+            crate::widgets::kcall(x, K::SetVisible, 0, 0);
+            ee_won_gui::layoutobj::add_same_size(container as isize, x);
+            let ct = ee_won_gui::compmem::get(container as isize).ct as *const ee_won_gui::ctobj::EeWonContainer;
+            // SAFETY: the container's live Rust container
+            unsafe { ee_won_gui::ctobj::ee_won_ct_call(ct, ee_won_gui::ctobj::EeWonCtCall::AddChild, x, 0, 0) };
+        }
+        // SAFETY: the live container and screen; the container's current-screen member
+        Op::ShowScreen => unsafe {
+            ee_won_gui::ctobj::ee_won_ct_show_screen(container, g.cur.as_ptr(), x as *mut c_void, true)
+        },
+        Op::CurScreen => return g.cur.get() as isize,
+        // SAFETY: the login screen's live control
+        Op::ShowMotd => unsafe {
+            ee_won_lobbyctl_call(ee_won_lobbyctl_of(x as *const c_void, u32::MAX), EeWonLobbyCtlCall::Page, 0, 0, 0);
+        },
+        Op::OnLanTab => return ee_won_rootscreen_made_call(x as *mut c_void, R::OnLanTab, 0),
+        Op::OnDirectConnectTab => return ee_won_rootscreen_made_call(x as *mut c_void, R::OnDirectConnectTab, 0),
+        // SAFETY: a held screen
+        Op::Release => unsafe { ee_won_net::rc::release(x as *mut c_void) },
+    }
+    0
+}
+
+/// The game container's layer: LobbyContainer's InitComponent (a config init's screens).
+///
+/// # Safety
+/// `me` the live container, `obj` its `GameScreens`; `a` the call's ComponentInit.
+unsafe extern "C" fn screens_layer(
+    me: *mut c_void,
+    obj: *mut c_void,
+    k: ee_won_gui::compobj::EeWonCompCall,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    if k != ee_won_gui::compobj::EeWonCompCall::InitComponent {
+        // SAFETY: the dispatch's flag
+        unsafe { *done = false };
+        return 0;
+    }
+    // SAFETY: the ComponentInit: its type, a config init's config after it
+    let (ty, config) = unsafe { (*(a as *const i32), *((a as usize + 8) as *const isize)) };
+    if ty == 2 {
+        // SAFETY: the layer's object
+        let g = unsafe { &*(obj as *const GameScreens) };
+        call(me as usize, C::Init, config, &|o, x, y| game_op(me, g, o, x, y));
+    }
+    0
+}
+
+/// The container's end with its component (~LobbyContainer): its layer popped, the screens released.
+///
+/// # Safety
+/// `obj` the container's `GameScreens`, freed once.
+unsafe fn screens_sub_free(c: isize, obj: isize) {
+    ee_won_gui::compkind::pop(c, Some(screens_layer));
+    // SAFETY: the contract
+    let g = unsafe { Box::from_raw(obj as *mut GameScreens) };
+    call(c as usize, C::Drop, 0, &|o, x, y| game_op(c as *mut c_void, &g, o, x, y));
+}
+
+/// `new LobbyContainer` in the game: a Rust-made Container with its current screen and its layer. No reference to
+/// it yet.
+#[no_mangle]
+pub extern "C" fn ee_won_lobbyscreens_make() -> *mut c_void {
+    let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0);
+    let g = Box::into_raw(Box::new(GameScreens { cur: std::cell::Cell::new(std::ptr::null_mut()) }));
+    ee_won_gui::compmade::set_sub(c as isize, g as isize, screens_sub_free);
+    ee_won_gui::compkind::push(c as isize, Some(screens_layer), g as isize);
+    c
+}
+
+/// One of the game's lobby container's calls (`container` one `ee_won_lobbyscreens_make` made; 0 for any other).
+#[no_mangle]
+pub extern "C" fn ee_won_lobbyscreens_game_call(
+    container: *mut c_void,
+    which: EeWonLobbyScreensCall,
+    a: isize,
+) -> isize {
+    let g = ee_won_gui::compmade::sub_of(container as isize, screens_sub_free) as *const GameScreens;
+    // SAFETY: the container's live object
+    match unsafe { g.as_ref() } {
+        Some(g) => call(container as usize, which, a, &|o, x, y| game_op(container, g, o, x, y)),
+        None => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

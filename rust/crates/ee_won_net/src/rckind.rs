@@ -119,6 +119,8 @@ pub enum EeWonRcKind {
     /// a Rust object of a higher crate held by a RefCount ([`boxed_new`]; the lobby's saved-game transfer,
     /// `EELobbyFileTransfer`: R6 WON round 54)
     Boxed = 47,
+    /// the chat's link (ee_won_gui compmade.rs `EeWonMadeLink`, R6 WON round 55)
+    ChatLink = 90,
     /// a plain `ConfigObject` of the game (cfgobject.rs `made_new`: R6 WON round 55)
     CfgObject = 100,
     /// a game `ConfigObject` subclass over one Rust object (cfgobject.rs `made_new_ext`: ResourceConfig, LobbyConfig)

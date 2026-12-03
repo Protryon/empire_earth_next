@@ -2784,8 +2784,6 @@ enum class EeWonLobbyDlgOp : uint32_t {
   NameLength,
   /// `((ListArea*)a)->InsertString(GUIString((const char*)b)` cut to `c` characters`, -1)`.
   FileListInsertName,
-  /// `new ScrollingTextComponent` (the credits dialog's, which the object holds).
-  NewScrollText,
 };
 
 /// The host's ops. `obj` is the C++ shell (`PingLogic*`, `PingGameOp*`, `AccountLogic*`, `InitLogic*`); `a`..`d`

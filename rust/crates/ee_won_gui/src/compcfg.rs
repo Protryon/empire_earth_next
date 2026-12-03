@@ -2977,6 +2977,14 @@ pub unsafe extern "C" fn ee_won_cc_call(
     }
 }
 
+/// `ComponentConfigMissing(name, file, line)` from Rust: the ConfigObjectException recorded in the exception
+/// channel (the caller stops; its C++ entry throws it again).
+pub fn raise_missing(name: &[u8], file: &std::ffi::CStr, line: i32) {
+    // SAFETY: a NUL-terminated file name
+    let m = unsafe { missing_text(name, file.as_ptr(), line) };
+    ee_won_net::exc::raise_config(&m, true);
+}
+
 /// `ComponentConfigMissing`'s message: `snprintf(512, "InitComponent error: %s (%s:%d)", name, file, line)`.
 unsafe fn missing_text(name: &[u8], file: *const c_char, line: i32) -> Vec<u8> {
     let upto_nul = |b: &[u8]| b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())].to_vec();

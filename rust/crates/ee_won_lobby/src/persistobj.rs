@@ -1339,6 +1339,11 @@ fn num_call(p: *mut EeWonPersist, call: EeWonPersistCall, a: i64, b: i64) -> isi
     unsafe { ee_won_persist_call(p, call, none, none, a, b, std::ptr::null_mut()) }
 }
 
+/// `LobbyPC(call, a, b)` on the lobby's object (NULL without lobby data).
+pub(crate) fn game_num(call: EeWonPersistCall, a: i64, b: i64) -> isize {
+    num_call(lobby(), call, a, b)
+}
+
 /// The model's reads of the saved settings (modelobj.rs's game ops; LobbyModelHost.cpp's until WON lobby/net 43):
 /// `LobbyIsNameIgnored(GUIString(a))`, `LobbyIsCDKeyBlocked(a)`, `LobbyFindFriend(a)` on the lobby's object or NULL.
 pub(crate) fn game_model_op(op: crate::modelobj::EeWonModelOp, a: isize) -> isize {

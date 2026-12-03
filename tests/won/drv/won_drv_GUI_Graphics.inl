@@ -13,3 +13,6 @@
     void SetColor(DWORD c) { this->GCall(EeWonGfxCall::SetColor, (int)c); } //326ce0
     void DrawString(const GUIString& s, int x, int y) { this->GCall(EeWonGfxCall::DrawString, x, y, s.length(), 0, 0, 0, 0, &s); }
     void DrawString(const GUIString& s, unsigned short o, unsigned short n, int x, int y) { this->GCall(EeWonGfxCall::DrawStringPart, o, n, x, y, 0, 0, 0, &s); }
+    void SetFont(Font* f) { ee_won_graphics_set_font(this->Rec(), f); }
+    Font* GetFont() const { return (Font*)this->mG.font; }
+    EeWonGraphics* Rec() { return &this->mG; }
