@@ -2,20 +2,12 @@
 // UNIT-FLAGS: -O2 -MD -GR -GX -DEE_DINKUM_SXL233
 #include <windows.h>
 #include <string>
-#include <list>
-#include <vector>
-#include <map>
 #include "lle/LowLevelEngine.h"
 #include "ee/wonapi/WONLobbyPlatform.h" // CreateNativeWindow
 #include "rust/won_gui/gamewin.h"
-#include <string.h>
-#include <set>
 #include "ee/wonapi/WONLobbyStretchImage.h"
 #include "lle/GETextureManager.h"
-#include <stdlib.h>
 #include <stddef.h>
-#include <cstdio>
-#include <exception>
 #include "ee/wonapi/WONLobbyConfig.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
 #include "ee/wonapi/WONGUIShell.h"
@@ -23,17 +15,7 @@
 #include "rust/won_gui/cfgkind.h"
 #include "rust/won_gui/compcfg.h"
 #include "rust/won_gui/shell.h"
-#include "rust/won_gui/skinobj.h"
 #include "rust/won_gui/cfgload.h"
-#include "rust/won_gui/cfgcomp.h"
-#include "rust/won_gui/cfgset.h"
-#include "rust/won_gui/cfgtab.h"
-#include "rust/won_gui/cfgbody.h"
-#include <ctype.h>
-#include <deque>
-#include <algorithm>
-#include <cctype>
-#include <stdio.h>
 using namespace WONAPI;
 // The popup stack, the modal dialog, the message loop, focus and the caches are ee_won's Rust manager (wmobj.rs,
 // wmcache.rs; R6 WON round 33); the window set, the event list, the timers, the broadcasts, the event loop and the
@@ -108,35 +90,23 @@ static_assert(Direction_Left==0 && Direction_Right==1 && Direction_Up==2 && Dire
 }
 
 // ---- ComponentConfigHost.cpp until R6 WON GUI round 43
-// The component configs: ComponentConfig's readers, look-ups, config map and instructions, ResourceConfig and
-// ResourceConfigTable are ee_won_gui's compcfg.rs objects (the table reader's frame cfgtabgame.rs's, the load
-// cfgload.rs, the bodies cfgbody.rs, the game's one-statement answers cfggame.rs); below are their forwards and the
-// hosts of what the Rust still asks of the C++ objects (the hooks that can throw, the names, the C++ constructors).
-// Every config pointer that crosses is its ConfigObject*.
+// The component configs: ComponentConfig, ResourceConfig and ResourceConfigTable are ee_won_gui's compcfg.rs objects,
+// Rust-made since R6 WON round 55 (the table reader's frame cfgtabgame.rs's, the load cfgload.rs, the bodies
+// cfgbody.rs, the game's one-statement answers cfggame.rs); below are their forwards and the host of what the Rust
+// still asks of the C++ (a component's InitComponent, the raw decode and a C++ component factory, each under the
+// guard). Every config pointer that crosses is its ConfigObject*.
 namespace WONAPI {
-// a config subclass's body in ee_won_gui cfgbody.rs (R6 WON round 34; its host: CfgBodyHost, below)
-intptr_t CfgBodyCall(ComponentConfig* inConfig, EeWonCfgBody inBody, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0);
 static std::string CcStr(intptr_t p, intptr_t n) { return n > 0 ? std::string((const char*)p, (size_t)n) : std::string(); }
 static ComponentConfig* CcCfg(void* c) { return static_cast<ComponentConfig*>((ConfigObject*)c); }
 template<class T> static intptr_t CcGive(const SmartPtr<T>& s) { T* p = s.get(); if (p) p->AddRef(); return (intptr_t)p; }
-static void CcAppend(void* v, const std::string& s) { ee_won_cc_append(v, (const uint8_t*)s.data(), s.size()); }
 // an op's statement that can throw runs under WON_GUARDED (WONLobbyGuard.h: kWonThrown, its exception in the channel)
 static intptr_t CcHost(void*, EeWonCcOp op, void* c, intptr_t a, intptr_t b, intptr_t d, intptr_t e, bool*)
 {
     typedef EeWonCcOp O;
-    ConfigObject* co = (ConfigObject*)c;
     switch (op) {
-    case O::Name: CcAppend((void*)a, co->mName); return 0;
-    case O::SetName: co->mName = CcStr(a, b); return 0;
-    case O::BaseName: CcAppend((void*)a, co->mBaseName); return 0;
     case O::CompInit: return WON_GUARDED_V(ComponentConfigInit anInit(CcCfg(c)); CcCfg(c)->mComponent->InitComponent(anInit));
-    case O::NewOfKind: return (intptr_t)CfgNewOfKind((EeWonCfgKind)a);
-    case O::FontOf: return (intptr_t)static_cast<FontConfig*>(CcCfg(c))->GetFont();
-    case O::ImageOf: return CcGive(SmartPtr<Image>(static_cast<ImageConfig*>(CcCfg(c))->GetImage()));
     case O::DecodeRaw: return WON_GUARDED(CcGive(Window::GetDefaultWindow()->DecodeImageRaw(CcStr(a, b).c_str())));
     case O::AllocComp: return WON_GUARDED(CcGive(SmartPtr<Component>(((ResourceConfigTable::ComponentFactory)a)())));
-    case O::NewRes: return CcGive(SmartPtr<ConfigObject>(new ResourceConfig));
-    case O::Body: return WON_GUARDED(CfgBodyCall(CcCfg(c), (EeWonCfgBody)a, b, d, e));
     default: return 0;
     }
 }
@@ -151,41 +121,24 @@ template<class T> static T CcGet(void* o, EeWonCcCall inCall, intptr_t b = 0, in
     return v;
 }
 typedef EeWonCcCall CcK;
-#define CC(k, ...) CcRun(this->mCfg, CcK::k, __VA_ARGS__)
 #define CC_GET(T, ...) CcGet<T>(this->mCfg, __VA_ARGS__)
 #define CC_P(s) (intptr_t)(s).data(), (intptr_t)(s).size()
 
-ComponentConfig::~ComponentConfig() { ee_won_cc_free(this->mCfg); }
 // (PreParse, PostParse, HandleInstruction and HandleValueInstruction, and ResourceConfig's: compcfg.rs
 // game_cfgo_hooks, ConfigObject's dispatch by class since R6 WON round 54)
 Component* ComponentConfig::Fn386860(const std::string& n) { return (Component*)CC_GET(void*, CcK::ChildComponent, CC_P(n)); }
 void ComponentConfig::SetResourceFolder(const std::string& f) { CcRun(NULL, CcK::SetResourceFolder, 0, CC_P(f)); }
 // Throws a configuration error naming the missing component and the source file and line that wanted it
 void ComponentConfigMissing(const std::string& n, const char* f, int l) { CcRun(NULL, CcK::Missing, (intptr_t)f, CC_P(n), l); }
-#undef CC
 #undef CC_GET
 
-ResourceConfig::ResourceConfig() { this->mRes = ee_won_cc_res_new(static_cast<ConfigObject*>(this)); }
-ResourceConfig::~ResourceConfig() { ee_won_cc_res_free(this->mRes, CcHost); }
 void ResourceConfig::AddSound(const std::string& k, Sound* s) { CcRun(this->mRes, CcK::ResAddSound, 0, CC_P(k), (intptr_t)s); }
 
-ResourceConfigTable::ResourceConfigTable() { this->mTable = ee_won_cc_table_new(this); }
-ResourceConfigTable::~ResourceConfigTable() { ee_won_cc_table_free(this->mTable, CcHost); }
 ResourceConfig* ResourceConfigTable::AddConfig(const std::string& n, bool* outExists)
 { return static_cast<ResourceConfig*>((ConfigObject*)CcGet<void*>(this->mTable, CcK::TableAddConfig, CC_P(n), (intptr_t)outExists)); }
 #undef CC_P
-// a config of a kind: a stretch image config makes its empty image (0x38b4e0, 0x38bf90), a scheme its own scheme; the
-// image kinds and the font make no child components (0x788260). Its other hooks are compcfg.rs kind_body's (R6 WON GUI
-// round 51; the overrides of the original's container and media config classes, which are kinds of ComponentConfig)
-ComponentConfig::ComponentConfig(EeWonCfgKind k)
-    : mHasSetWidth(false), mHasSetHeight(false), mHaveInitedComponents(ee_won_cfg_kind_is(k, EeWonCfgKind::Image) || k == EeWonCfgKind::Font), mKind(k)
-{
-    this->mCfg = ee_won_cc_new(static_cast<ConfigObject*>(this), CcHost);
-    if (k == EeWonCfgKind::StretchImage) this->mImage = this->mStretchImage = WONNewStretchImage(NULL, 0, 0, 0, 0);
-    if (k == EeWonCfgKind::StretchCenterImage) this->mImage = this->mStretchCenterImage = WONNewStretchCenterImage();
-    if (k == EeWonCfgKind::ColorScheme) this->mColorScheme = (ColorScheme*)ee_won_scheme_new();
-}
-
+// a config of a kind (no reference yet): Rust-made, compcfg.rs EeWonMadeCompCfg (R6 WON round 55)
+ComponentConfig* CfgNewOfKind(EeWonCfgKind k) { return static_cast<ComponentConfig*>((ConfigObject*)ee_won_cfg_made_new(k)); }
 // where the game's answers read a config's members (compcfg.rs EeWonCfgAt, cfggame.rs; R6 WON GUI round 48)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
@@ -193,25 +146,24 @@ static const EeWonCfgAt kCfgAt = {offsetof(ConfigObject, mParent), offsetof(Comp
     offsetof(ComponentConfig, mKind), offsetof(ComponentConfig, mContainer), offsetof(ComponentConfig, mLayoutRef),
     offsetof(ComponentConfig, mLayoutInstruction), offsetof(ComponentConfig, mLayoutParams), offsetof(ComponentConfig, mCurLayoutId),
     offsetof(ComponentConfig, mImage), offsetof(ComponentConfig, mStretchImage), offsetof(ComponentConfig, mStretchCenterImage),
-    offsetof(ComponentConfig, mImageIsRawImage), offsetof(ComponentConfig, mFont), offsetof(ComponentConfig, mDescriptor.mStyle),
-    offsetof(ComponentConfig, mDescriptor.mSize), offsetof(ComponentConfig, mNeedRecalcFont), offsetof(ComponentConfig, refs),
+    offsetof(ComponentConfig, mImageIsRawImage), offsetof(ComponentConfig, mFont), offsetof(ComponentConfig, mDescStyle),
+    offsetof(ComponentConfig, mDescSize), offsetof(ComponentConfig, mNeedRecalcFont), offsetof(ComponentConfig, refs),
     offsetof(ComponentConfig, params), offsetof(ComponentConfig, mColorScheme), offsetof(ComponentConfig, mRawImage),
     offsetof(ScreenContainer, mCurScreen), offsetof(ResourceConfigTable, mTable), offsetof(ComponentConfig, mConfigError),
-    offsetof(ConfigObject, mObj)};
+    offsetof(ConfigObject, mObj), sizeof(ComponentConfig)};
 static_assert(offsetof(ComponentConfig, mHasSetHeight) == offsetof(ComponentConfig, mHasSetWidth) + 1 &&
-              offsetof(ComponentConfig, mHaveInitedComponents) == offsetof(ComponentConfig, mHasSetWidth) + 2 && sizeof(EeWonCfgKind) == 4, "cfggame.rs");
+              offsetof(ComponentConfig, mHaveInitedComponents) == offsetof(ComponentConfig, mHasSetWidth) + 2 && sizeof(EeWonCfgKind) == 4 &&
+              offsetof(ComponentConfig, target) + sizeof(void*) == offsetof(ComponentConfig, refs), "cfggame.rs");
 #pragma clang diagnostic pop
-[[maybe_unused]] static const bool sCfgAt = (ee_won_cfg_members_register(&kCfgAt), true);
+[[maybe_unused]] static const bool sCfgAt = (ee_won_cfg_members_register(&kCfgAt), ee_won_cc_set_game_host(CcHost), true);
 
-// The load of a config file (R6 WON round 34): ComponentConfig::ReadConfig_Unsafe is ee_won_gui's cfgload.rs over
-// this host's one statement, the parse's new table (won_cfgload34_test compiles its frozen copy; the other ops are
-// cfggame.rs's since R6 WON rounds 52-54, the glue's and the init's ConfigObjectException caught there)
-static intptr_t CfgLoadHost(void*, EeWonCfgLoadOp op, void*, intptr_t, intptr_t, intptr_t, bool*) { return op == EeWonCfgLoadOp::TableNew ? (intptr_t)new ResourceConfigTable : 0; }
+// The load of a config file (R6 WON round 34): ComponentConfig::ReadConfig_Unsafe is ee_won_gui's cfgload.rs, its ops
+// cfggame.rs's (R6 WON rounds 52-55; won_cfgload34_test compiles the host's frozen copy).
 // Parses the configuration file, glues its resources and initialises every configured component; on failure
 // returns false with the error text, leaving the resource table, parse-time flag and image caching as set
 bool ComponentConfig::ReadConfig_Unsafe(Component* component, const char* fileName, ResourceConfigTable* table, ConfigParser* parser)
 {
-    const int r = ee_won_cfg_load(CfgLoadHost, NULL, this, component, fileName, table, parser);
+    const int r = ee_won_cfg_load(NULL, NULL, this, component, fileName, table, parser);
     if (r == 2) WonThrow();
     return r == 1;
 }
@@ -219,48 +171,6 @@ bool ComponentConfig::ReadConfig_Unsafe(Component* component, const char* fileNa
 // The init record (type 2) that hands the configuration to InitComponent
 ComponentConfigInit::ComponentConfigInit(ComponentConfig* theConfig) : ComponentInit{2}, mConfig(theConfig) {}
 
-// The config subclasses' bodies (R6 WON round 34): ee_won_gui cfgbody.rs over this host's one-statement ops
-// (ee/wonapi/WONCfgBody.inl until R6 WON round 52; won_cfgbody34_test compiles its frozen copy); the classes'
-// one-statement forwards call CfgBodyCall. An op that can throw runs under the guard; CfgBodyCall rethrows its exception.
-#define CFG_PCT(h) (*(SmartPtr<PercentLayoutConfig>*)(h))
-#define CFG_FONT static_cast<FontConfig*>(k)
-#define CFG_FILTER static_cast<ImageFilterConfig*>(k)
-static intptr_t CfgBodyHost(void*, EeWonCfgBodyOp op, void* c, intptr_t x, intptr_t y, intptr_t z, bool*)
-{
-    typedef EeWonCfgBodyOp O;
-    ComponentConfig* k = (ComponentConfig*)c;
-    switch (op) {
-    case O::PercentAdd: return WON_GUARDED_V(static_cast<ContainerConfig*>(k)->mContainer->AddChildLayout(WONNewPercentLayout(CFG_PCT(x)->target, CFG_PCT(x)->refs, CFG_PCT(x)->params), static_cast<ContainerConfig*>(k)->mCurLayoutId));
-    case O::PercentFind: return WON_GUARDED(static_cast<PercentLayoutConfig*>(k)->target = static_cast<ComponentConfig*>(k->mParent)->Fn386860(k->mName));
-    case O::FontStale: return CFG_FONT->mFont->mDescriptor != CFG_FONT->mDescriptor;
-    case O::FontFetch: return WON_GUARDED_V(CFG_FONT->mFont = Window::GetDefaultWindow()->GetFont(CFG_FONT->mDescriptor).get());
-    case O::TakeDescriptor: CFG_FONT->mDescriptor = ((Font*)x)->mDescriptor; return 0;
-    case O::FilterNative: return WON_GUARDED_V(CFG_FILTER->mImage = CFG_FILTER->mRawImage->GetNative(Window::GetDefaultWindow()->mDisplayContext.get()).get());
-    default: return 0;
-    }
-}
-#undef CFG_PCT
-#undef CFG_FONT
-#undef CFG_FILTER
-// a body of cfgbody.rs: its answer; an op's exception rethrown
-intptr_t CfgBodyCall(ComponentConfig* inConfig, EeWonCfgBody inBody, intptr_t a, intptr_t b, intptr_t c)
-{
-    intptr_t aAnswer = 0;
-    if (ee_won_cfg_body(CfgBodyHost, NULL, inConfig, inBody, a, b, c, &aAnswer) == 2) WonThrow();
-    return aAnswer;
-}
-
-// What the handlers' units kept besides their instructions (ButtonConfig.cpp's FITTEXT, WONSkinConfig's click sound);
-// since R6 WONLobby round 26 the bindings, predefined children and named values of the deleted config classes are their
-// kinds' (ee_won_gui cfgkind.rs, WONCompCfg.inl).
-// A config of a kind (its kind's members made by its constructor)
-ComponentConfig* CfgNewOfKind(EeWonCfgKind inKind) { return new ComponentConfig(inKind); }
-// ---- the media kinds' calls (their bodies cfgbody.rs's): the font (looked up again when its descriptor changed
-// and no matching font is held), set directly with its descriptor; the filter's raw image (also the current image,
-// its native image not yet built); the image (the filter's first converts a pending raw image on the default window)
-Font* ComponentConfig::GetFont() { return (Font*)CfgBodyCall(this, EeWonCfgBody::FontGet); }
-void ComponentConfig::SetFont(Font* f) { CfgBodyCall(this, EeWonCfgBody::FontSet, (intptr_t)f); }
-Image* ComponentConfig::GetImage() { return this->mKind==EeWonCfgKind::ImageFilter ? (Image*)CfgBodyCall(this, EeWonCfgBody::FilterImage) : this->mImage.get(); }
 // Registers the base GUI component types and their configs' kinds, then the Windows skin's, the image and font
 // configs, the WON skin's, and the Ok and Cancel control ids (the Windows skin's MSComponentConfigRegistration.cpp,
 // the WON skin's WONControlsConfigRegistration.cpp: guireg.rs has the names, kinds, shells and skin copies); the host

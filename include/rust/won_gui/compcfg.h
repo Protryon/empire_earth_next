@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/won_gui/records.h"
 
 /// What a `Ref` op counts.
 enum class EeWonCcKind : int32_t {
@@ -402,6 +403,9 @@ struct EeWonCfgAt {
   size_t config_error;
   /// `ConfigObject::mObj` (its Rust group; R6 WON round 54: the group's calls made in Rust)
   size_t cfgo;
+  /// `sizeof(ComponentConfig)` in the game, whose configs Rust makes (R6 WON round 55: checked against
+  /// `EeWonMadeCompCfg`); 0 in a driver's world
+  size_t made_size;
 };
 
 /// `CallNamedFunction`'s arguments.
@@ -499,6 +503,21 @@ size_t ee_won_cc_record_size(EeWonCcKind kind,
 
 /// A new config's Rust object over the C++ config `this_` (its `ConfigObject*`).
 EeWonCompCfg *ee_won_cc_new(void *this_, EeWonCcHost host);
+
+/// The game's host for the configs Rust makes (WindowManager.cpp at static initialisation: R6 WON round 55).
+void ee_won_cc_set_game_host(EeWonCcHost host);
+
+/// `new ResourceConfig` in the game (no reference yet): a Rust-made ConfigObject over its group object, the C++
+/// class a view (R6 WON round 55).
+void *ee_won_cc_res_made();
+
+/// `new ResourceConfigTable` in the game (no reference yet): a boxed RefCount over its table object, the C++ class
+/// a view (R6 WON round 55).
+void *ee_won_cc_table_made();
+
+/// `new ComponentConfig(kind)` in the game (no reference yet): the constructor's values (a stretch image config
+/// makes its empty image, a scheme config its own scheme; the image kinds and the font make no child components).
+void *ee_won_cfg_made_new(EeWonCfgKind kind);
 
 /// The config's two words of its kind's own (see `EeWonCompCfg::slots`).
 ///

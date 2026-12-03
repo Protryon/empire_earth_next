@@ -338,6 +338,19 @@ pub unsafe extern "C" fn ee_won_lobbyconf_free(conf: *mut EeWonLobbyConf) {
     drop(unsafe { Box::from_raw(conf) });
 }
 
+unsafe fn free_made(conf: *mut c_void) {
+    // SAFETY: the record ee_won_lobbyconf_made made
+    unsafe { ee_won_lobbyconf_free(conf.cast()) }
+}
+
+/// `new LobbyConfig` in the game (no reference yet): a Rust-made ConfigObject over its record, the C++ class a view
+/// (R6 WON round 55).
+#[no_mangle]
+pub extern "C" fn ee_won_lobbyconf_made() -> *mut c_void {
+    // SAFETY: the new object's group
+    ee_won_net::cfgobject::made_new_ext(|_, group| unsafe { ee_won_lobbyconf_new(group) }.cast(), free_made)
+}
+
 unsafe extern "C" fn sink_vec(context: *mut c_void, data: *const u8, length: usize) {
     // SAFETY: the context is the caller's Vec<u8>; the bytes hold `length` bytes
     unsafe { &mut *(context as *mut Vec<u8>) }.extend_from_slice(unsafe { bytes(data, length) });

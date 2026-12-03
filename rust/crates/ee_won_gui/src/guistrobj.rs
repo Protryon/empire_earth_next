@@ -690,6 +690,11 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
     // rustref.rs, round 46; every kind is numbered once in ee_won_net rckind.rs)
     // SAFETY: as above
     let kind = unsafe { (*p).kind };
+    // a game ComponentConfig (R6 WON round 55)
+    if kind == ee_won_net::rckind::EeWonRcKind::CompCfg.raw() {
+        // SAFETY: one compcfg.rs made
+        return unsafe { crate::compcfg::free_made(p as *mut c_void) };
+    }
     if ee_won_net::rckind::EeWonRcKind::is_net(kind) {
         // SAFETY: one of ee_won_net's makers made it (a completion, an HTTP reference)
         return unsafe { ee_won_net::rckind::free_net(p as *mut c_void, kind) };
