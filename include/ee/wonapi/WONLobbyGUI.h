@@ -146,15 +146,10 @@ public:
     WONRectangle() : x(0), y(0), width(0), height(0) {}
     WONRectangle(int inX, int inY, int inWidth, int inHeight) : x(inX), y(inY), width(inWidth), height(inHeight) {}
     #include EE_WON_DRV(GUI_WONRectangle) // the drivers' members
-    bool Intersects(const WONRectangle& o) const { return ee_won_gui_rect_intersects(this->Rust(), o.Rust()); }
-    EeWonRect Rust() const { EeWonRect e = { this->x, this->y, this->width, this->height }; return e; }
-    void Set(const EeWonRect& e) { this->x = e.x; this->y = e.y; this->width = e.width; this->height = e.height; }
     int Left() const { return this->x; }
     int Top() const { return this->y; }
     int Width() const { return this->width; }
     int Height() const { return this->height; }
-    int Right() const { return this->x+this->width; }
-    int Bottom() const { return this->y+this->height; }
 
     int x;                                  // +0x00
     int y;                                  // +0x04
@@ -185,18 +180,14 @@ public:
     virtual ~Component() { ee_won_comp_extra_free(this->mExtraStuff); ee_won_comp_layers_drop(this); }
     void InitComponent(ComponentInit& i) { this->KCall(EeWonCompCall::InitComponent,(intptr_t)&i); } // (empty in the base)
     void InvalidateRect(WONRectangle& r) { this->KCall(EeWonCompCall::InvalidateRect,(intptr_t)&r); }
-    void Invalidate() { this->KCall(EeWonCompCall::Invalidate); } // +0x64 (0x2f5110)
     void HandleComponentEvent(ComponentEvent* e) { this->KCall(EeWonCompCall::HandleEvent,(intptr_t)e); } // +0x7c (0x2f5550)
     void EnableControlsById(const int32_t* ids, bool e) { this->KCall(EeWonCompCall::EnableControlsById,(intptr_t)ids,e); } // the ids (zero-ended) enabled or disabled
-    void SetVisible(bool v) { this->KCall(EeWonCompCall::SetVisible,v); } // +0x94 (0x2f55b0)
 
     void SetColorScheme(ColorScheme* s) { this->KCall(EeWonCompCall::SetColorScheme,(intptr_t)s); }
     ColorScheme* GetColorScheme() { return (ColorScheme*)this->KCall(EeWonCompCall::ColorScheme); }
-    void SetSize(int w, int h) { this->KCall(EeWonCompCall::SetSize,w,h); }
     void SetPosSize(int x, int y, int w, int h) { int s[2]={w,h}; this->KCall(EeWonCompCall::SetPosSize,x,y,(intptr_t)s); }
     void FireBroadcastEvent(ComponentEvent* e, bool n) { this->KCall(EeWonCompCall::FireBroadcast,(intptr_t)e,n); }
     void BroadcastEventDown(ComponentEvent* e) { this->KCall(EeWonCompCall::BroadcastDown,(intptr_t)e); }
-    void DeliverEvent(ComponentEvent* e, bool n) { this->KCall(EeWonCompCall::Deliver,(intptr_t)e,n); }
     inline SmartPtr<Font> GetFont(const FontDescriptor&); // 0x2f5a00: the root window's font
     inline Font* GetDefaultFont();
     inline Font* GetNamedFont(const std::string&); // 0x2f5b30: looks the font up in the window manager
@@ -206,7 +197,6 @@ public:
     void LocalToRoot(int& x, int& y) { this->KCall(EeWonCompCall::LocalToRoot,(intptr_t)&x,(intptr_t)&y); }
     Component* GetNextSibling(bool f,bool w=false) { return (Component*)this->KCall(EeWonCompCall::NextSibling,f,w); }
     #include EE_WON_DRV(GUI_Component) // the drivers' members
-    void SetComponentFlags(int f,bool on) { this->KCall(EeWonCompCall::SetFlags,f,on); }
     Window* GetRoot() { return (Window*)this->KCall(EeWonCompCall::Root); } // 0x2f5920, legacy nominal name; true SDKGetWindow
     Window* GetRootWindow() { return (Window*)this->KCall(EeWonCompCall::RootWindow); }
     bool ComponentFlagSet(int flags) { return this->mComponentBits & flags ? true : false; }
@@ -217,8 +207,6 @@ public:
     int Top() { return this->mBounds.y; }
     int Width() { return this->mBounds.Width(); }
     int Height() { return this->mBounds.Height(); }
-    int Right() { return this->mBounds.Right(); }
-    int Bottom() { return this->mBounds.Bottom(); }
     Container* GetParent() { return this->mParent; }
     // the members, mParent .. mExtraStuff, are laid out as the Rust block compobj and the Rust objects read and
     // write in place (ee_won compmem.rs EeWonCompMembers; ComponentLifetime.cpp asserts the offsets). The
@@ -294,7 +282,6 @@ public:
     Component* GetFrontChild() { return (Component*)this->CCall(EeWonCtCall::GetField,(intptr_t)EeWonCtField::FrontChild); }
     // Component::GetNextSibling's walk (0x2f5230)
     #include EE_WON_DRV(GUI_Container) // the drivers' members
-    void AddChild(Component* c) { this->CCall(EeWonCtCall::AddChild,(intptr_t)c); }
 
 protected:
     intptr_t CCall(EeWonCtCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_ct_call(this->mCt,c,a,b,cc); }
@@ -368,10 +355,6 @@ class WrappedText : public RefCount {
     intptr_t W(EeWonWbText inWhich, intptr_t c = 0) { return ee_won_wrapt_call(this, inWhich, c); }
 public:
     #include EE_WON_DRV(GUI_WrappedText) // the drivers' members
-    void SetFont(Font* f) { this->W(EeWonWbText::SetFont, (intptr_t)f); } //34ad50
-    int GetWidth() { return (int)this->W(EeWonWbText::Width); }
-    int GetHeight() { return (int)this->W(EeWonWbText::Height); }
-    Font* GetFont() { return (Font*)this->W(EeWonWbText::GetFont); }
     const GUIString& GetText() { return *(const GUIString*)this->W(EeWonWbText::Text); }
 };
 // MSButtonBase (R6 WON round 35): its colours, alignments, focus style, text pads, transparency, fit to text and
@@ -583,11 +566,8 @@ struct PopupParams {
 // wrapped text.
 class Graphics {
 public:
-    void SetFont(Font* f) { ee_won_graphics_set_font(this->Rec(), f); }
-    Font* GetFont() const { return (Font*)this->mG.font; }
     #include EE_WON_DRV(GUI_Graphics) // the drivers' members
     const EeWonGfxState* State() const { return &this->mG.st; }
-    EeWonGraphics* Rec() { return &this->mG; }
     EeWonGraphics mG;
 private:
     Graphics(); // gfxrun.rs new_graphics, free_graphics
@@ -656,31 +636,24 @@ public:
     // the decodes: the Rust answer carries the returned SmartPtr's reference
     SmartPtr<NativeImage> DecodeImage(DisplayContext* c, const char* p)
     { SmartPtr<NativeImage> i; i.mPtr = (NativeImage*)this->WmCall(EeWonWmCall::DecodeImage, (intptr_t)c, (intptr_t)p, (intptr_t)strlen(p)); return i; } //32c950
-    void CloseAllWindows() { this->WmCall(EeWonWmCall::CloseAllWindows); }
     // 0x32dbe0 is a separate static SetModal(Component*,bool) helper, not a member.
     int DoDialog(Window* w, Component* c) { return (int)this->WmCall(EeWonWmCall::DoDialog, (intptr_t)w, (intptr_t)c); } //32dc50
     void EndDialog(int r, Window* w, Component* c) { this->WmCall(EeWonWmCall::EndDialog, r, (intptr_t)w, (intptr_t)c); }
-    void ExitMessageLoop() { this->WmCall(EeWonWmCall::ExitMessageLoop); } //32ddf0
     // moves a popup back inside the screen or the parent's root, flipping it to the other side of the avoid rectangle
     // opens a popup at the given or mouse position, in its own popup window or inside the parent window, per the
     // popup flags; ignored while another popup opens or closes, or when the parent lacks focus (the record is
     // the Rust manager's EeWonWmPopup: WindowManager.cpp checks the layout)
     void DoPopup(const PopupParams& p) { this->WmCall(EeWonWmCall::DoPopup, (intptr_t)&p); } //32e040
-    void EndPopup(Component* c) { this->WmCall(EeWonWmCall::EndPopup, (intptr_t)c); } //32e4d0
-    int MessageLoop() { return (int)this->WmCall(EeWonWmCall::MessageLoop); } //32e7d0
     void PostEvent(WindowEventBase* e, bool s = true) { this->WmCall(EeWonWmCall::PostEvent, (intptr_t)e, s ? 1 : 0); } //32e850
     void AddTimerEvent(WindowEventBase* e) { this->WmCall(EeWonWmCall::AddTimerEvent, (intptr_t)e); } //32e960
     void RemoveTimerEvent(WindowEventBase* e) { this->WmCall(EeWonWmCall::RemoveTimerEvent, (intptr_t)e); } //32ea70
     // FindMouseWindow (0x32ec60) and CheckPopupClick (0x32ee40) are the Rust manager's (wmobj.rs), called by its
     // DeliverEvent (round 34)
-    void DeliverEvent(WindowEventBase* e) { this->WmCall(EeWonWmCall::DeliverEvent, (intptr_t)e); } //32ef20
-    void SubscribeToBroadcast(Component* c, bool s) { this->WmCall(EeWonWmCall::SubscribeToBroadcast, (intptr_t)c, s ? 1 : 0); } //32f3f0
     void ClearSubscriptions() { this->WmCall(EeWonWmCall::ClearSubscriptions); } //32f5d0
     // R6 WON round 33: the popup stack, the modal dialog, the message loop's depths and the focus are the Rust
     // manager (rust/crates/ee_won_gui/src/wmobj.rs); these read and set it
     Component* GetModalComponent() const { return (Component*)this->WmField(EeWonWmField::ModalComponent); }
     bool GetPopupsInOwnWindow() const { return this->WmField(EeWonWmField::OwnWindow) != 0; }
-    void SetPopupsInOwnWindow(bool inOwn) { this->WmSet(EeWonWmField::OwnWindow, inOwn ? 1 : 0); }
     // R6 WON round 34: the window set, the events, the timers, the broadcasts and the screen state are the Rust
     // manager's too (wmloop.rs)
     DWORD GetLastInputTick() const { return (DWORD)this->WmField(EeWonWmField::LastInputTick); }
@@ -693,7 +666,6 @@ public:
     intptr_t WmCall(EeWonWmCall c, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0, intptr_t d = 0) const
     { return ee_won_wm_call(this->mWmObj.p, c, a, b, cc, d); }
     intptr_t WmField(EeWonWmField f) const { return this->WmCall(EeWonWmCall::GetField, (intptr_t)f); }
-    void WmSet(EeWonWmField f, intptr_t v) { this->WmCall(EeWonWmCall::SetField, (intptr_t)f, v); }
     SmartPtr<ColorScheme> mColorScheme; //20
     MultiImageDecoder mImageDecoder; // at +0x24..0x57 (0x34 bytes)
     // (+58, the sound decoder, is soundobj.rs's: R6 WON GUI round 41)
@@ -720,22 +692,18 @@ public:
     SmartPtr<Font> GetFont(const FontDescriptor&); //32a230 (winobj.rs: the font map)
     SmartPtr<RawImage> DecodeImageRaw(const char*); // 0x32a800: decodes through the manager's decoder (gamewin.rs)
     SmartPtr<NativeImage> CreateImage(int w,int h); // 0x32a8c0: a blank image at the surface's scale (gamewin.rs)
-    bool CanClose() { return this->WCall(EeWonWinCall::CanClose) != 0; } //32ab80
     // HandleKeyEvent (0x32b170), HandleMouseEvent (0x32b260) and HandleInputEvent (0x32b390) over the event's record
 
     Window() = delete; // Rust-made (gamewin.rs new_window, freed by its kind ~Window 0x32a020: R6 WON round 52)
     // R6 WON GUI round 35: the one window is the platform's (the original's MSWindow, the port's PlatGUIWindow,
     // folded in; platwin.rs: a rectangle of the surface the manager composites): the Platform* calls are its
     // Rust window's, no longer virtual; the Base* calls are what the platform window called on its base
-    void TimerEvent(DWORD e) { this->Rust(EeWonPlatWinCall::Timer, e); }
     void Create(const WONRectangle& r) { this->Rust(EeWonPlatWinCall::Create, (intptr_t)&r); } // (four ints)
     void SetPosSize(int x, int y, int w, int h) { this->Rust(EeWonPlatWinCall::SetPosSize, x, y, w, h); }
-    void GetRect(WONRectangle& r, bool inClientArea) { this->Rust(EeWonPlatWinCall::GetRect, (intptr_t)&r, inClientArea); }
     EeWonPlatWin* mRust = NULL; // the platform window (platwin.rs); none yet in the constructor, none after the destructor's body
     intptr_t Rust(EeWonPlatWinCall c, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0, intptr_t d = 0)
     { return this->mRust != NULL ? ee_won_plat_win(this->mRust, c, a, b, cc, d) : 0; }
     void Show(bool s) { this->WCall(EeWonWinCall::Show, s ? 1 : 0); }
-    bool PlatformIsVisible() { return this->Rust(EeWonPlatWinCall::IsVisible) != 0; }
     static Window* GetDefaultWindow() { return WindowManager::GetDefaultWindowManager()->GetDefaultWindow(); }
     SmartPtr<NativeImage> DecodeImage(const char*);
     int RunDialog(Component* c) { return this->mManager->DoDialog(this, c); } // DoDialog in the WON SDK
@@ -746,7 +714,6 @@ public:
     // the manager's dialog end, popup (this window its parent) and popup close
     void EndDialog(int r, Component* c) { this->mManager->EndDialog(r, this, c); }
     void OpenPopup(PopupParams& p) { p.mParent = this; this->mManager->DoPopup(p); }
-    void ClosePopup(Component* c) { this->mManager->EndPopup(c); }
     void SetParent(Window* p) { this->WCall(EeWonWinCall::SetParent, (intptr_t)p); }
     // R6 WON round 32: the state is the Rust window (rust/crates/ee_won_gui/src/winobj.rs); these read and set it
     int GetKeyMod() const { return (int)this->WField(EeWonWinField::KeyMod); }
@@ -825,9 +792,7 @@ public:
     { if (c != NULL) c->AddRef(); if (i != NULL) i->AddRef(); }
     virtual ~ComponentEvent() { if (this->mEv.comp != 0) this->GetComponent()->Release(); if (this->mEv.item != 0) ((RefCount*)this->mEv.item)->Release(); }
     Component* GetComponent() const { return (Component*)this->mEv.comp; }
-    int GetControlId() const { return this->GetComponent()->mControlId; }
     void SetComponent(Component* c) { if (c != NULL) c->AddRef(); if (this->mEv.comp != 0) this->GetComponent()->Release(); this->mEv.comp = (intptr_t)c; }
-    template <class T> T* GetItem() const { return static_cast<T*>((RefCount*)this->mEv.item); }
     EeWonCompEventRec mEv;
 };
 #pragma clang diagnostic push
