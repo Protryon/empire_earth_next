@@ -301,7 +301,7 @@ pub(crate) fn hud_op(ctl: *mut c_void, op: u32, a: i64, f: &[f32]) -> Option<i64
 
 /// `ee_screenscpp_shell`'s cases on a toolkit combo box, slider, label or button, the mouse, the sound manager and
 /// the world's current player, answered here; `None` for the C++ host's other cases.
-pub(crate) fn shell_op(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
+pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
     use crate::screens::shells::{
         EE_SCREENS_SH_DELETE_ALL, EE_SCREENS_SH_LABEL_NUMBER, EE_SCREENS_SH_SET_SELECTION, EE_SCREENS_SH_SLIDER_MAX,
         EE_SCREENS_SH_SLIDER_VALUE,
@@ -982,4 +982,123 @@ pub(crate) fn shell_mouse_y(c: usize) -> f32 {
 }
 pub(crate) fn sf_sound_sample(sound: usize) -> usize {
     crate::screens::uit_pick::sound_sample_id(sound) as usize
+}
+
+// ---- the message box's edit box colours (the dialog's float registers)
+
+fn dlg_color(first: u32) -> [f32; 4] {
+    let f = crate::screens::obj_direct::dlg_float;
+    [f(first), f(first + 1), f(first + 2), 0.0]
+}
+fn edit_color(edit: usize, call: ee_ui::editobj::EeUiEditCall, first: u32) {
+    let o = direct::find(direct::Kind::Edit, ui(edit)) as *const ee_ui::editobj::EeUiEdit;
+    if !o.is_null() {
+        let mut f = dlg_color(first);
+        // SAFETY: a live edit box; four floats
+        unsafe { ee_ui::editobj::ee_ui_edit_call(o, call, 0, 0, 0, 0, f.as_mut_ptr()) };
+    }
+}
+pub(crate) fn dlg_edit_selected_color(edit: usize) {
+    edit_color(edit, ee_ui::editobj::EeUiEditCall::SetSelectedBgColor, 0);
+}
+pub(crate) fn dlg_edit_bg_color(edit: usize) {
+    direct::control_set_bg(ui(edit), true, dlg_color(3));
+}
+pub(crate) fn dlg_edit_cursor_color(edit: usize) {
+    edit_color(edit, ee_ui::editobj::EeUiEditCall::SetCursorColor, 6);
+}
+
+// ---- the scenario's dialog message (its ee_sim record): the information panel's text, a chat entry's
+
+use ee_sim::scenario::elements::EESMDialogMessage as Message;
+
+/// The form's information panel (`kMainGameDialogMessage`, a UITLScrolling) shows the call's message's text.
+pub(crate) fn mf_info_set_text(rec: usize) {
+    // SAFETY: the host's live call record and its message
+    let m = unsafe { (*(rec as *const FormCallHead)).o.mMessage as *const Message };
+    let c = direct::control(rec_form(rec), crate::screens::ui_ids::EEMainGameControl::kMainGameDialogMessage as c_ulong);
+    // SAFETY: the live message's text
+    label_set_wide(c, unsafe { &(*m).mText });
+}
+pub(crate) fn chat_entry_text_from_dialog(entry: usize, dialog: usize) {
+    // SAFETY: the live message
+    let t = unsafe { (*(dialog as *const Message)).mText.string() };
+    crate::screens::chat_log_ffi::ee_screens_chat_entry_set_text(entry, t);
+}
+/// `ee_scenario_message_free(dialog)` (the message the UI thread was posted).
+pub(crate) fn uim_delete_dialog(dialog: usize) {
+    // SAFETY: the posted message, not used again
+    unsafe { ee_sim::scenario::elements::ee_scenario_message_free(dialog as *mut Message) };
+}
+/// `delete control` (the message box's control no form holds).
+pub(crate) fn dlg_delete(control: usize) {
+    direct::control_delete(ui(control));
+}
+
+// ---- the call records' held texts: a system chat line, the length, the suffix
+
+/// `gUserInterface->AddChatLogEntry(text, 0)` (a white system line, posted).
+fn chat_line(t: &[u8]) {
+    crate::screens::es_direct::add_chat_log(EeScreensShimText { ptr: t.as_ptr(), len: t.len() }, 0);
+}
+pub(crate) fn upx_chat(call: usize, _a: i64, _b: i64) {
+    // SAFETY: the call's live out text
+    chat_line(&unsafe { wide_bytes(up_call(call).o.mOut as *const CppWide) });
+}
+pub(crate) fn sbt_chat_add_string() {
+    // SAFETY: the slot's live string
+    chat_line(&unsafe { wide_bytes(crate::screens::str_direct::scratch_handle(S::kScratchSBTString)) });
+}
+fn rec_text(rec: usize) -> Vec<u8> {
+    // SAFETY: the host's live call record
+    unsafe { wide_bytes(&(*(rec as *const FormCallHead)).text) }
+}
+pub(crate) fn mf_chat_log_error(rec: usize) {
+    chat_line(&rec_text(rec));
+}
+/// `strlen(R(rec)->mText)`.
+pub(crate) fn sbt_text_length(rec: usize) -> i64 {
+    rec_text(rec).len() as i64
+}
+/// `SBC(call).mText += EEScratch<UWideString>(kScratchSBSuffix)`.
+pub(crate) fn sb_text_append_suffix(call: usize) {
+    let mut t = box_text(call);
+    // SAFETY: the slot's live string
+    t.extend(unsafe { wide_bytes(crate::screens::str_direct::scratch_handle(S::kScratchSBSuffix)) });
+    // SAFETY: the call's live held text
+    unsafe { crate::screens::hud_direct::wide_assign(&mut (*(call as *mut BoxCallHead)).text, &t) };
+}
+
+// ---- the shells' ops (`EEUIShell::Op`: the shell Rust registered for the control)
+
+fn shell(c: usize, op: u32, a: i64, b: i64, f: *mut f32) -> i64 {
+    // SAFETY: a control (or NULL); the floats NULL or four
+    unsafe { crate::screens::shells_ffi::ee_screens_shell_op_at(c as *const c_void, op, a, b, f) }
+}
+pub(crate) fn shell_op(c: usize, op: u32) {
+    shell(c, op, 0, 0, core::ptr::null_mut());
+}
+pub(crate) fn sf_shell_op(c: usize, op: u32, a: i64, b: i64, f: crate::screens::game_cpp::EeScreensShimF32Out) -> i64 {
+    shell(c, op, a, b, f.0)
+}
+pub(crate) fn mg_icon_bar_update(c: usize) {
+    shell_op(c, crate::screens::shells_icon_bar::EE_SCREENS_SKOP_IB_UPDATE);
+}
+pub(crate) fn dlg_set_callback(button: usize, callback: usize, data: usize) {
+    use crate::screens::shells_dialog::EE_SCREENS_SKOP_DIALOG_SET_CALLBACK as OP;
+    shell(button, OP, callback as i64, data as i64, core::ptr::null_mut());
+}
+pub(crate) fn dlg_set_close(button: usize) {
+    use crate::screens::shells_dialog::EE_SCREENS_SKOP_DIALOG_SET_CLOSE as OP;
+    let close = crate::screens::dialog_inputs_ffi::ee_screens_dlg_close_form() as i64;
+    shell(button, OP, close, 0, core::ptr::null_mut());
+}
+pub(crate) fn dlg_pressed(button: usize) -> bool {
+    shell(button, crate::screens::shells_dialog::EE_SCREENS_SKOP_DIALOG_PRESSED, 0, 0, core::ptr::null_mut()) != 0
+}
+pub(crate) fn dlg_pressed_callback(button: usize) -> usize {
+    shell(button, crate::screens::shells_dialog::EE_SCREENS_SKOP_DIALOG_CALLBACK, 0, 0, core::ptr::null_mut()) as usize
+}
+pub(crate) fn dlg_pressed_data(button: usize) -> usize {
+    shell(button, crate::screens::shells_dialog::EE_SCREENS_SKOP_DIALOG_DATA, 0, 0, core::ptr::null_mut()) as usize
 }

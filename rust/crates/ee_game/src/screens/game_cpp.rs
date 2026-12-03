@@ -729,7 +729,7 @@ shims! {
     fn event_process(event: usize, entity: usize) = scr_direct::event_process;
     fn quick_save_set_load(action: usize) = uit_direct::quick_save_set_load;
     fn chat_entry_new() -> usize = ee_screens_chat_entry_blank;
-    fn chat_entry_text_from_dialog(entry: usize, dialog: usize) = ee_screenscpp_chat_entry_text_from_dialog;
+    fn chat_entry_text_from_dialog(entry: usize, dialog: usize) = tk_direct::chat_entry_text_from_dialog;
     fn chat_entry_set_type(entry: usize, kind: u32) = ee_screens_chat_entry_set_kind;
     fn chat_log_add(entry: usize) = ee_screens_chat_entry_add;
     fn chat_entry_delete(entry: usize) = ee_screens_chat_entry_delete;
@@ -832,7 +832,7 @@ shims! {
     fn mf_wall_start_x(rec: usize) -> f32 = uit_direct::mf_wall_start_x;
     fn mf_wall_start_y(rec: usize) -> f32 = uit_direct::mf_wall_start_y;
     fn team_wonder_countdown(team: u32, value: EeScreensShimULongOut) -> usize = ee_screenscpp_team_wonder_countdown;
-    fn mf_info_set_text(rec: usize) = ee_screenscpp_mf_info_set_text;
+    fn mf_info_set_text(rec: usize) = tk_direct::mf_info_set_text;
     fn mf_control(rec: usize, control: u32) -> usize = obj_direct::mf_control;
     fn mf_info_unit_type(rec: usize) -> u32 = uit_direct::mf_info_unit_type;
     fn unit_class_count() -> u32 = ee_screenscpp_unit_class_count;
@@ -889,7 +889,7 @@ shims! {
     fn gfx_fade_in(value: u32) = gfx_direct::fade_in;
     fn mf_media_load(rec: usize) = ee_screenscpp_mf_media_load;
     fn mf_old_media_unload(rec: usize) = ee_screenscpp_mf_old_media_unload;
-    fn shell_op(control: usize, op: u32) = ee_screenscpp_shell_op;
+    fn shell_op(control: usize, op: u32) = tk_direct::shell_op;
     fn mf_background(rec: usize, id: u32) -> usize = tk_direct::mf_background;
     fn background_draw(background: usize) = tk_direct::background_draw;
     fn mf_fps(rec: usize) -> f32 = ee_screenscpp_mf_fps;
@@ -1055,7 +1055,7 @@ shims! {
     fn sb_suffix_clear() = str_direct::sb_suffix_clear;
     fn sb_suffix_locked() = str_direct::sb_suffix_locked;
     fn sb_suffix_unlocked() = str_direct::sb_suffix_unlocked;
-    fn sb_text_append_suffix(call: usize) = ee_screenscpp_sb_text_append_suffix;
+    fn sb_text_append_suffix(call: usize) = tk_direct::sb_text_append_suffix;
     fn sb_text_civ(call: usize) = ee_screenscpp_sb_text_civ;
     fn sb_bar_control(call: usize, ctl: i64) -> usize = ee_screenscpp_sb_bar_control;
     fn sb_icon_rect(icon: i64) -> usize = uit_direct::sb_icon_rect;
@@ -1128,7 +1128,7 @@ shims! {
     fn sbt_world_long(constant: i64) -> i64 = uit_lobby::sbt_world_long;
     fn sbt_string_clear() = str_direct::sbt_string_clear;
     fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
-    fn sbt_chat_add_string() = ee_screenscpp_sbt_chat_add_string;
+    fn sbt_chat_add_string() = tk_direct::sbt_chat_add_string;
     fn sbt_shift() -> bool = obj_direct::sbt_shift;
     fn sbt_is_command(rec: usize) -> bool = uit_direct::sbt_is_command;
     fn sbt_node(rec: usize) -> usize = ee_screenscpp_sbt_node;
@@ -1159,7 +1159,7 @@ shims! {
     fn sbt_hot_key_name(rec: usize, hot_key: usize) = ee_screenscpp_sbt_hot_key_name;
     fn sbt_text_upgrade_name(rec: usize, class: i64) = ee_screenscpp_sbt_text_upgrade_name;
     fn sbt_text_node_cost(rec: usize, node: usize) = ee_screenscpp_sbt_text_node_cost;
-    fn sbt_text_length(rec: usize) -> i64 = ee_screenscpp_sbt_text_length;
+    fn sbt_text_length(rec: usize) -> i64 = tk_direct::sbt_text_length;
     fn sbt_trade_price(resource: i64, buy: bool) -> i64 = ee_screenscpp_sbt_trade_price;
     fn sbt_has_object(rec: usize) -> bool = uit_direct::sbt_has_object;
     fn sbt_set_draw_icon(rec: usize, draw: bool) = uit_direct::sbt_set_draw_icon;
@@ -1274,7 +1274,7 @@ shims! {
     fn mg_box_queued(group: usize, unit: usize) = ee_screenscpp_mg_box_queued;
     fn mg_box_bind(group: usize, slot: u32, control: u32) = ee_screenscpp_mg_box_bind;
     fn mg_box_pair(group: usize, index: u32) = ee_screenscpp_mg_box_pair;
-    fn mg_icon_bar_update(control: usize) = ee_screenscpp_mg_icon_bar_update;
+    fn mg_icon_bar_update(control: usize) = tk_direct::mg_icon_bar_update;
     fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool = ee_screenscpp_mg_unit_behavior_is;
     fn mg_object_has_hot_key(index: u32) -> bool = ee_screenscpp_mg_object_has_hot_key;
     fn mg_object_hot_key(index: u32) -> usize = ee_screenscpp_mg_object_hot_key;
@@ -2034,7 +2034,7 @@ shims! {
     fn mf_node_class_exists(rec: usize) -> bool = uit_direct::mf_node_class_exists;
     fn mf_can_produce(rec: usize, technology: i64) -> i64 = ee_screenscpp_mf_can_produce;
     fn mf_play_sound(sound: i64) = uit_sound::mf_play_sound;
-    fn mf_chat_log_error(rec: usize) = ee_screenscpp_mf_chat_log_error;
+    fn mf_chat_log_error(rec: usize) = tk_direct::mf_chat_log_error;
     fn mf_selected_count() -> i64 = uit_world::mf_selected_count;
     fn mf_node_calamity(rec: usize) -> i64 = uit_direct::mf_node_calamity;
     fn mf_calamity_load(rec: usize, calamity: i64) = ee_screenscpp_mf_calamity_load;
@@ -2272,7 +2272,7 @@ shims! {
     fn upx_out_length(call: usize, a: i64, b: i64) -> i64 = str_direct::upx_out_length;
     fn upx_refusal_interval(call: usize, a: i64, b: i64) -> i64 = uit_lobby::upx_refusal_interval;
     fn upx_time(call: usize, a: i64, b: i64) -> i64 = uit_globals::upx_time;
-    fn upx_chat(call: usize, a: i64, b: i64) = ee_screenscpp_upx_chat;
+    fn upx_chat(call: usize, a: i64, b: i64) = tk_direct::upx_chat;
     fn upx_update_help(call: usize, a: i64, b: i64) = tk_direct::upx_update_help;
     fn upx_pressed(call: usize, a: i64, b: i64) -> i64 = tk_direct::upx_pressed;
     fn upx_base_button_up(call: usize, a: i64, b: i64) = ctl_slots::upx_base_button_up;
@@ -2347,9 +2347,9 @@ shims! {
     fn dlg_message_align(label: usize, alignment: u32) = obj_direct::dlg_message_align;
     fn dlg_message_text(label: usize) = tk_direct::dlg_message_text;
     fn dlg_rect_side(side: u32) -> f32 = uit_dialog::dlg_rect_side;
-    fn dlg_set_callback(button: usize, callback: usize, data: usize) = ee_screenscpp_dlg_set_callback;
+    fn dlg_set_callback(button: usize, callback: usize, data: usize) = tk_direct::dlg_set_callback;
     fn dlg_show_button(button: usize) = obj_direct::dlg_show_button;
-    fn dlg_set_close(button: usize) = ee_screenscpp_dlg_set_close;
+    fn dlg_set_close(button: usize) = tk_direct::dlg_set_close;
     fn dlg_button_text_color(button: usize) = obj_direct::dlg_button_text_color;
     fn dlg_button_text_transparent(button: usize) = obj_direct::dlg_button_text_transparent;
     fn dlg_window_width() -> f32 = obj_direct::dlg_window_width;
@@ -2367,17 +2367,17 @@ shims! {
     fn dlg_new_label(dialog: usize) -> usize = obj_direct::dlg_new_label;
     fn dlg_new_edit(dialog: usize) -> usize = obj_direct::dlg_new_edit;
     fn dlg_new_button(dialog: usize, kind: u32, index: u32) -> usize = ee_screenscpp_dlg_new_button;
-    fn dlg_edit_selected_color(edit: usize) = ee_screenscpp_dlg_edit_selected_color;
-    fn dlg_edit_bg_color(edit: usize) = ee_screenscpp_dlg_edit_bg_color;
-    fn dlg_edit_cursor_color(edit: usize) = ee_screenscpp_dlg_edit_cursor_color;
+    fn dlg_edit_selected_color(edit: usize) = tk_direct::dlg_edit_selected_color;
+    fn dlg_edit_bg_color(edit: usize) = tk_direct::dlg_edit_bg_color;
+    fn dlg_edit_cursor_color(edit: usize) = tk_direct::dlg_edit_cursor_color;
     fn dlg_float(index: u32) -> f32 = obj_direct::dlg_float;
     fn dlg_box_set_layout(dialog: usize) = ee_screenscpp_dlg_box_set_layout;
     fn dlg_new_background(dialog: usize) -> usize = ee_screenscpp_dlg_new_background;
-    fn dlg_delete(control: usize) = ee_screenscpp_dlg_delete;
+    fn dlg_delete(control: usize) = tk_direct::dlg_delete;
     fn dlg_scale_background(background: usize) = ee_screenscpp_dlg_scale_background;
-    fn dlg_pressed(button: usize) -> bool = ee_screenscpp_dlg_pressed;
-    fn dlg_pressed_callback(button: usize) -> usize = ee_screenscpp_dlg_pressed_callback;
-    fn dlg_pressed_data(button: usize) -> usize = ee_screenscpp_dlg_pressed_data;
+    fn dlg_pressed(button: usize) -> bool = tk_direct::dlg_pressed;
+    fn dlg_pressed_callback(button: usize) -> usize = tk_direct::dlg_pressed_callback;
+    fn dlg_pressed_data(button: usize) -> usize = tk_direct::dlg_pressed_data;
     fn dlg_post_closed(dialog: usize, callback: usize, data: usize) = ee_screenscpp_dlg_post_closed;
     // EEScreens.cpp's hot keys and selections (screens_more_calls.rs)
     fn hk_target_reset() = es_direct::hk_target_reset;
@@ -2847,7 +2847,7 @@ shims! {
     fn uim_chat_log(entry: usize) = ee_screens_chat_entry_log;
     fn uim_delete_chat(entry: usize) = ee_screens_chat_entry_free;
     fn uim_show_information(main: usize, info: usize) = ee_screenscpp_uim_show_information;
-    fn uim_delete_dialog(dialog: usize) = ee_screenscpp_uim_delete_dialog;
+    fn uim_delete_dialog(dialog: usize) = tk_direct::uim_delete_dialog;
     fn uim_icon_bar_posted_clear(ui: usize) = uit_direct::uim_icon_bar_posted_clear;
     fn uim_change_rasterizer(ui: usize, a: i64, b: i64) = ee_screenscpp_uim_change_rasterizer;
     fn uim_post_event(event: usize) = ee_screenscpp_uim_post_event;
@@ -3028,7 +3028,7 @@ shims! {
     fn civc_civ_no_points(civ: usize) -> bool = civ_direct::civc_civ_no_points;
     fn civc_civ_unchanged(civ: usize) -> bool = civ_direct::civc_civ_unchanged;
     // EEUIShell.cpp's factories and bars (shell_factories.rs, UI lane round 12)
-    fn sf_shell_op(control: usize, op: u32, a: i64, b: i64, f: EeScreensShimF32Out) -> i64 = ee_screenscpp_sf_shell_op;
+    fn sf_shell_op(control: usize, op: u32, a: i64, b: i64, f: EeScreensShimF32Out) -> i64 = tk_direct::sf_shell_op;
     fn sf_slot_set(control: usize, slot: u32, value: usize) = uit_direct::sf_slot_set;
     fn sf_slots(control: usize) -> usize = uit_direct::sf_slots;
     fn sf_bitmap_new() -> usize = obj_direct::bitmap_new;
