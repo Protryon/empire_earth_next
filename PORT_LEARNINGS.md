@@ -45893,9 +45893,9 @@ about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping Y
 
 Four forks (DTF: EEDataTextFile.cpp, PRE: EEDataPreLoading.cpp's media classes, PM: EEPhysics.cpp's physics model
 host, EC: Empire Earth.cpp's host cases) and the lead (EEPhysics.cpp's class half, the tests' builds, the
-windows_sys rename). port_metrics origin/rust 3810adf0a -> the round: C++ lines -1,164 (43,277 -> 42,113), compiled
-files 32 -> 30; code -650, shim -496, logic -154, extern_c +17, unsafe +149, layout +6, Rust +1,501. Short of the
-brief's -1,500.
+windows_sys rename). port_metrics origin/rust b198438c3 -> the final tip: C++ lines -1,160 (40,187 -> 39,027),
+compiled files 32 -> 30; code -647, shim -495, logic -152, extern_c +17, unsafe +150, layout +6, Rust +1,507. Short
+of the brief's -1,500.
 
 | Family / file | Result | Notes |
 |---|---|---|
@@ -45934,8 +45934,23 @@ What the round learned:
   inlines and references over Rust: dropped, the gate builds. Its check then gave 0/2088 identical; the same build
   with the pre-030032aed reader (rmap_dump.cpp's YAML ReadUnits) over the old dbobjects.yaml gives 2088/2088, and the
   reader-only digests differ too: the regression is the CSV unit reading of dependencies round 2 (030032aed), not
-  the generator. Left for that lane. (Also: the main checkout's open tree still had dbobjects.yaml; the check ran
-  over a copy of the branch's data/db.)
+  the generator.
+- **A golden can pin a reader's bug: one name of 700 failed all 2,088 maps.** The dump digests the unit name table
+  into every map. The YAML reader took a name as the text between the line's first and last quote, escapes and all,
+  so `x04 Persian Infantry "Immortal"` was digested as `x04PersianInfantry\"Immortal\"`; the CSV splitter dropped
+  every quote and made it `x04PersianInfantryImmortal`. Emulating both readers in Python over the two files showed
+  the one differing entry in a minute; `rmap_dump --only KEY` then checks one map against its golden line in a
+  second, where the full check takes five minutes. Fixed in the test tool (8d913cf4e): SplitCsv reads `""` in a
+  quoted field as one quote, and ReadUnits writes a name's quotes and backslashes with a backslash, the golden's
+  spelling (the digests are not re-recorded: there is no C++ generator left to record them from). The game's own
+  reader was never wrong.
+- **The shared open tree's Data/db is as old as the tree.** Only a harness stage of it is refreshed
+  (fixture_game.py's `refresh_db`), so `build/open_data/tree/Data/db` still holds dbobjects.yaml and no
+  dbobjects.csv, and a tool that reads tables from the tree itself fails or reads old rows. rmap_gate.py now passes
+  `--db <checkout>/data/db`; the tree gives only the map scripts.
+- **A stopped check leaves the tool's exe behind.** The checkpoint's last rmap build was the old-reader experiment,
+  so the next `check` ran that exe ("cannot read the unit/terrain tables"). Rebuild a helper before trusting its
+  first result after a resume.
 - **Behaviour**: none intended. gScenarioSimDialogs' storage is Rust's; the "is server" checks read false with no
   communications object (fork EC); a terrain's mTextureSetID starts at 0 (fork DTF); New Music.txt is parsed by a
   Rust tokenizer (fork PRE).
@@ -45956,7 +45971,7 @@ The lane's set (on ded8eca91, origin/rust 2f4838e3d merged):
 | tcptest | all checks passed, exit 0 (it did not build before this round) |
 | nettest | ne_client_test 6 (alone: 5) differing sequences, every one the transfer file name's bytes past its end (the known flake); the other six equal to their goldens |
 | wontest | 156 of 158 exit 0; won_regkey_test (64) and won_regauth_test (11) fail on the YAML writer's new `%YAML 1.2` / `---` header: ee_base yaml.rs of dependencies round 2 (origin/rust), which this round does not touch |
-| rmap gate | builds again; check 0/2088 (dependencies round 2's CSV unit reader; 2088/2088 with the old reader, above) |
+| rmap gate | builds again; check 0/2088 then (the CSV unit reader's quotes, above); 2088/2088 and the reader's 2088/2088 after 8d913cf4e |
 | harness self test | ALL PASS |
 | tours: editor; random-game --box-select --orders --seed 7 | RESULT PASS; BOX SELECT PASS, ORDERS PASS, RESULT PASS |
 | gates.sh | GATES PASS: tour, ai-game time-cap PT 11802 units [5, 33, 33] alive [2, 3] classic_lua x2, lan-game |
@@ -45968,6 +45983,25 @@ headers current (389), resurrect_check PASS, rust gate PASS, oracle seeds 2-7 id
 (38), units (505) PASS, saveload matrix PASS, scenario_check 28/28 (the first run timed out once waiting for a form in AOCAsian "things to come"; alone 28/28), won_host_coverage PASS, tours editor and
 random-game PASS, gates.sh GATES PASS (ai-game PT 11598 units [5, 33, 33] alive [2, 3] classic_lua x2; lan-game),
 and `gates.sh --legacy` (now runnable): `STOP <windowed session complete> reached`, ai open time-cap 9764 [5, 28, 27].
+
+Then origin/rust 4bcb9b52d (docs and tools only) and b198438c3 (units round 21) merged, the second as 7cc6de599.
+Its conflicts: EEPhysics.cpp deleted here and modified there (it stays deleted: units 21's edits were callers of
+unit and goal members the Rust model host does not use, and gUnitAIWaitScale, a constant in Rust on both sides);
+host cases in EEComplexUnit.cpp, EEUnitAI.cpp and EEUnitClass.cpp that one side answered in Rust and the other
+edited (all gone, but the four units 21 kept, in this round's form); ReportLeakingUnits and ReleaseUnitClasses, one
+gone on each side; pm_host.rs' C++ externs, one of which units 21's update host called (it calls
+`pm_host::model_parts` now); the globals test's count (99: each side added one). To find a case one side deleted
+whose op the other side's new Rust still sends to the C++ host, cross the `case` lines each side removed with the
+op names the other side's Rust added (`git diff BASE SIDE`): here only EE_UNITS_UAI_WAIT_SCALE, answered in Rust on
+both sides. On that tip: both builds 0/0 (72 inputs), headers current (389), resurrect_check PASS, rust gate PASS,
+the rmap gate 2088/2088 (maps) and 2088/2088 (reader), oracle seeds 2-7 identical, the units capture PASS (505),
+saveload matrix `saveload expect: PASS`, scenario_check 28/28, won_host_coverage PASS, tours editor `RESULT PASS`
+and random-game `BOX SELECT PASS`, `ORDERS PASS`, `RESULT PASS`, gates.sh `GATES PASS` (tour; ai-game time-cap PT
+12008 units [5, 33, 33] alive [2, 3] classic_lua x2; lan-game host 2787, joiner 2793), `gates.sh --legacy`
+`STOP <windowed session complete> reached` (ai open time-cap 9855 [5, 28, 28]); wontest: all but won_regkey_test and
+won_regauth_test exit 0 (the YAML header of dependencies round 2, the WON lane's to re-baseline). The late and app
+captures passed on the tip before the units 21 merge (594, 38) and were not rerun after it. origin/rust moved on to
+8c0b876e3 (WON 54) during the checks; by the coordinator's decision it is not merged here.
 
 
 ## LLE/UI round 12: UReferenceCounter without a vtable, the counted objects' Reference/Dereference in Rust, EEScreens.cpp under 500, the legacy bridge by kind (branch rust-lleui12, forks rust-lleui12-s, -d, -u, -g, 2026-12-02)
