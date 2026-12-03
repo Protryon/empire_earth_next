@@ -336,6 +336,13 @@ static SEFX_KEY: AtomicUsize = AtomicUsize::new(0);
 static SEFX_UNIT: AtomicUsize = AtomicUsize::new(0);
 /// `sSefxTurn`: the camera turns' transformation (a fresh one each sequence: `EE_SCREENS_SEFMX_TURN_RESET`).
 static SEFX_TURN: Mutex<GeTransformation> = Mutex::new(GeTransformation::IDENTITY);
+/// `sSefxIndex`: the brush group's next control index (`EE_SCREENS_SEFMX_NEW_BRUSH_GROUP` advances it).
+static SEFX_INDEX: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// A `GERectangle(left, top, right, bottom)` of four floats.
+fn ge_rect(f: &[f32]) -> ee_base::math::types::GeRectangle {
+    ee_base::math::types::GeRectangle { left: f[0], top: f[1], right: f[2], bottom: f[3] }
+}
 
 /// The world's camera's `SetOffsetTurn(sSefxTurn, immediate)` (`offset`) or `SetViewTurn(sSefxTurn, false)`.
 fn camera_turn(offset: bool, immediate: bool) {
@@ -530,8 +537,131 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                 unsafe { crate::rts::units::ee_rts_unit_handle_id(crate::gamecpp::records::un_rts(p[0] as _)) } as i32,
             );
         }
+        EE_SCREENS_SEFMX_UNIT_CARGO_ROOM | EE_SCREENS_SEFMX_UNIT_CARGO_COUNT => {
+            use crate::gamecpp::records::{cx, un};
+            // `GetComplexUnit()->mCargoRoom > 0`, `->GetNumCargoUnits() > 0` of the live unit p0
+            let c = cx(un(p[0] as _).mComplexUnit as _);
+            let n = if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM { c.mCargoRoom as i64 } else { c.mCargo.mCount as i64 };
+            return Some((n > 0) as i32);
+        }
         EE_SCREENS_SEFMX_UNIT_REFERENCE => crate::gamecpp::unit_reference(p[0] as _),
         EE_SCREENS_SEFMX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[0] as _),
+        // ---- the brush group (an `EEUIFSEBrushGroup` is its Rust record: Rust's own)
+        EE_SCREENS_SEFMX_INDEX_SET => SEFX_INDEX.store(i[0] as u32, Ordering::Relaxed),
+        EE_SCREENS_SEFMX_INDEX_GET => return Some(SEFX_INDEX.load(Ordering::Relaxed) as i32),
+        EE_SCREENS_SEFMX_NEW_BRUSH_GROUP => {
+            use crate::screens::editor_seplx::{ee_screens_sebr_group_new, EeScreensSeBrushGroup};
+            // SAFETY: the record is plain data (its rectangle zeroed, as GERectangle())
+            let g = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<EeScreensSeBrushGroup>() }));
+            let mut index = SEFX_INDEX.load(Ordering::Relaxed) as c_ulong;
+            let font = get!(gU531930);
+            // SAFETY: the new group; the index, advanced; the form and the small font
+            unsafe { ee_screens_sebr_group_new(g, &mut index, f[0], f[1], p[1] as *mut c_void, font) };
+            SEFX_INDEX.store(index as u32, Ordering::Relaxed);
+            return Some(out(i, g as usize));
+        }
+        EE_SCREENS_SEFMX_DELETE_BRUSH_GROUP => {
+            let g = p[0] as *mut crate::screens::editor_seplx::EeScreensSeBrushGroup;
+            if !g.is_null() {
+                // SAFETY: the group NEW_BRUSH_GROUP made, its controls freed, deleted once
+                unsafe {
+                    crate::screens::editor_seplx::ee_screens_sebr_group_free(g);
+                    drop(Box::from_raw(g));
+                }
+            }
+        }
+        EE_SCREENS_SEFMX_BRUSH_HIGHLIGHT => {
+            // SAFETY: the live group's record
+            unsafe {
+                (*(p[0] as *mut crate::screens::editor_seplx::EeScreensSeBrushGroup)).highlight_shown = i[0] != 0
+            };
+        }
+        // ---- the tab groups
+        EE_SCREENS_SEFMX_NEW_TAB_GROUP => {
+            let form = crate::screens::editor_form_ffi::editor_rust();
+            // SAFETY: the live editor's Rust form; the tab's parts p0 and the index p2
+            let g = unsafe {
+                let slot = |k: u32| crate::screens::editor_form_ffi::ee_screens_sefm_get(form, k) as *mut c_void;
+                crate::screens::editor_groups_ffi::ee_screens_segr_new(
+                    i[0] as u32,
+                    p[1] as *mut c_void,
+                    slot(EE_SCREENS_SEFM_EDGE_SCROLL),
+                    slot(EE_SCREENS_SEFM_BRUSH_GROUP),
+                    slot(EE_SCREENS_SEFM_PLAYER_COMBO),
+                    p[0] as *mut c_void,
+                    p[2] as *mut u32,
+                )
+            };
+            return Some(out(i, g as usize));
+        }
+        // ---- the form's drawing, the mouse
+        EE_SCREENS_SEFMX_BITMAP_STRETCH => {
+            // `ComputeStretchedCoordsAndScale(dest, dest, source, i0)` of the eight floats at p2
+            // SAFETY: the eight floats
+            let r = unsafe { &*(p[2] as *const [f32; 8]) };
+            let (dest, source) = (ge_rect(&r[0..4]), ge_rect(&r[4..8]));
+            // SAFETY: the live bitmap's Rust object
+            unsafe {
+                let b = ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(p[0]);
+                ee_render::ge::bmpobj::ee_ge_bmp_stretch(b, &dest, &dest, &source, i[0] as c_ulong);
+            }
+        }
+        EE_SCREENS_SEFMX_DRAW_PANEL => {
+            // `UIForm::DrawBackground(p0, GERectangle(f0..f3), GERectangle(0, 0, 256, 256), the rectangle at p2)`
+            let o = direct::find(direct::Kind::Form, p[1] as Cpp) as *const ee_ui::formobj::EeUiForm;
+            let ui = |r: ee_base::math::types::GeRectangle| ee_ui::rect::UiRect {
+                left: r.left,
+                top: r.top,
+                right: r.right,
+                bottom: r.bottom,
+            };
+            // SAFETY: the four floats at p2
+            let tile = ge_rect(unsafe { &*(p[2] as *const [f32; 4]) });
+            // SAFETY: the live form's Rust object; the bitmap
+            unsafe {
+                ee_ui::formobj::ee_ui_form_draw_tiles(
+                    o,
+                    p[0] as *mut c_void,
+                    ui(ge_rect(f)),
+                    ui(ge_rect(&[0.0, 0.0, 256.0, 256.0])),
+                    ui(tile),
+                )
+            };
+        }
+        EE_SCREENS_SEFMX_SET_RECTANGLE => {
+            // the form's `SetRectangle(GERectangle(f0, f1, f2, f3))` (by its kind: a once-virtual member)
+            let mut r = [f[3], f[0], f[2], f[1]];
+            // SAFETY: the live form; the rectangle in a GERectangle's order
+            unsafe {
+                ee_ui::formobj::ee_ui_form_virtual(
+                    p[1] as *mut c_void,
+                    ee_ui::formobj::EeUiFormSlot::SetRectangle,
+                    0,
+                    0,
+                    r.as_mut_ptr(),
+                )
+            };
+        }
+        EE_SCREENS_SEFMX_ADD_DIRTY => {
+            // the form's manager's `AddDirtyRectangle(GERectangle(f0, f1, f2, f3), form)` (a GERectangle's order:
+            // bottom, left, right, top)
+            let mut r = [f[3], f[0], f[2], f[1]];
+            direct::manager_call_f(
+                direct::manager_of(p[1] as Cpp),
+                EeUiManagerCall::AddDirtyRectangle,
+                p[1] as isize,
+                0,
+                0,
+                &mut r,
+            );
+        }
+        EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW => {
+            let (w, h) = (Ffi.game_window_width() as f32, Ffi.game_window_height() as f32);
+            let m = crate::gamecpp::records::g_mouse_rts();
+            m.mBounds = ge_rect(&[0.0, 0.0, w, h]);
+            // SAFETY: the mouse's own members
+            unsafe { ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut m.mPosition, &m.mBounds) };
+        }
         // ---- the camera turns
         EE_SCREENS_SEFMX_TURN_RESET => {
             *SEFX_TURN.lock().unwrap_or_else(|e| e.into_inner()) = GeTransformation::IDENTITY
