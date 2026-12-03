@@ -14,6 +14,7 @@
 #include "lle/FSArchive.h"
 #include "lle/UIForm.h"
 #include "lle/UIManager.h"
+#include "ee/EEColorTable.h"
 #include "ee/EmpireEarth.h"
 #include "lle/UIBitmapBackground.h"
 #include "ee/EEUIBGenericBackground.h"
@@ -844,7 +845,7 @@ extern "C" void ee_screenscpp_mf_label_player_color(uintptr_t inRec, int64_t inC
 { static_cast<UITextLabel*>(MF(inRec)->GetControl((unsigned long)inControl))->GetGEText()->SetFgColor(reinterpret_cast<EEPlayer*>(inPlayer)->mColor); }
 extern "C" void ee_screenscpp_mf_wonder_print(uintptr_t inRec, int64_t inPlayer, int64_t inTime)
 { sprintf(R(inRec)->mText, EEScratch<UWideString>(kScratchMFFormat), (const char*)reinterpret_cast<EEPlayer*>(inPlayer)->mName, (unsigned long)inTime); }
-extern "C" void ee_screenscpp_mf_text_time(uintptr_t inRec) { R(inRec)->mText = gPhysics->GetTimeString(); }
+extern "C" void ee_screenscpp_mf_text_time(uintptr_t inRec) { char theText[64]; ee_physics_time_string(gPhysics, theText, sizeof theText); R(inRec)->mText = UWideString(theText); }
 extern "C" bool ee_screenscpp_mf_comms_paused() { return gCommunications->GetIsGamePaused(); }
 extern "C" void ee_screenscpp_mf_pause_text(uintptr_t inRec, int64_t inValue)
 { MF(inRec)->Rust(EE_SCREENS_MF_DO_PAUSE_TEXT, inValue); }
@@ -1980,7 +1981,7 @@ extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a
     switch (inOp) {
     case EE_SCREENS_SH_BG_OPACITY: c->SetBgOpacity(f[0]); break;
     case EE_SCREENS_SH_BG_COLOR: c->SetBgColor(GEColor(f[0], f[1], f[2])); break;
-    case EE_SCREENS_SH_BG_PLAYER_COLOR: c->SetBgColor(EEGetPlayerColor((unsigned long)a)); break;
+    case EE_SCREENS_SH_BG_PLAYER_COLOR: c->SetBgColor(EEColorTable::GetColor((unsigned long)a)); break;
     case EE_SCREENS_SH_SELECTION_INDEX: return (int64_t)(uint32_t)static_cast<EEUIShellCombo*>(c)->Selection();
     case EE_SCREENS_SH_SET_SELECTION: static_cast<UIComboBox*>(c)->SetCurrentSelection((unsigned long)a); break;
     case EE_SCREENS_SH_DELETE_ALL: static_cast<UIComboBox*>(c)->DeleteAllEntries(); break;

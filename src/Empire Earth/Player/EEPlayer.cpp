@@ -139,9 +139,9 @@ extern "C" int64_t ee_plcpp_host(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* 
         return 0;
     // the diplomacy and the shared sight (ee_units player_diplomacy.rs): the players as EEPlayer addresses, 0 this one
     // the compound operations' statements (ee_units player_split.rs): a[0] a unit or a player (0 this one)
-    case EE_UNITS_PLAYER_X_SHARE_REMOVE: gWorld.RemoveShareBonus();
+    case EE_UNITS_PLAYER_X_SHARE_REMOVE: EEPlayerShareBonus(true);
         return 0;
-    case EE_UNITS_PLAYER_X_SHARE_APPLY: gWorld.ApplyShareBonus();
+    case EE_UNITS_PLAYER_X_SHARE_APPLY: EEPlayerShareBonus(false);
         return 0;
     case EE_UNITS_PLAYER_X_MINIMAP: return gMiniMap != NULL;
     case EE_UNITS_PLAYER_X_MINIMAP_REDRAW: ee_gamecpp_minimap_redraw(gMiniMap);
@@ -307,15 +307,7 @@ long EEPlayer::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, 
 }
 
 
-// Updates the player each tick: validates groups, herds, air traffic, events, improvement timers and wonder healing
-// port (R5b.4): the body is Rust (ee_units player_tick.rs: the herds' and timers' decisions, the heal) over the
-// record this class derives from (player/tech round 10: no C++ part)
-void EEPlayer::UpdatePlayer()
-{
-    ee_app_capture_player_state((uint64_t)(uintptr_t)this, gPhysics != NULL ? (uint32_t)gPhysics->mGameTime : 0, this->mSavedGroups.mStats, this->mSavedGroups.mEndTime, this->mEvents.mList);   // TEST ONLY (PLST)
-    ee_units_player_update(static_cast<EeUnitsPlayerSaved*>(this), this);
-}
-
+// (UpdatePlayer: ee_units player_tick.rs, called with the PLST capture by ee_game physics.rs, game core round 27)
 // The C++ of EEPlayer's Rust bodies (ee_units player_body.rs; EE_UNITS_PLAYER_BODY_*): one statement of the original
 // bodies each, in their order; inA an object or index, inB and inC values, inSwaps UnitsSwapped's vector
 extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint64_t inA, int64_t inB, int64_t inC, void* inSwaps)
@@ -324,11 +316,11 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     RTSUnit* theUnit = reinterpret_cast<RTSUnit*>(static_cast<uintptr_t>(inA));
     EEComplexUnit* theComplex = static_cast<EEComplexUnit*>(theUnit);
     EEMedia* theMedia = reinterpret_cast<EEMedia*>(static_cast<uintptr_t>(inA));
-    std::vector<EEPUnitSwap>* theSwaps = static_cast<std::vector<EEPUnitSwap>*>(inSwaps);
+    const EePhysicsSwapList* theSwaps = static_cast<const EePhysicsSwapList*>(inSwaps);
     switch (inOp) {
     case EE_UNITS_PLAYER_BODY_EXECUTE: reinterpret_cast<NEMessage*>(static_cast<uintptr_t>(inA))->Execute();
         return 0;
-    case EE_UNITS_PLAYER_BODY_ATC_REPLACE: ee_units_atc_replace(thePlayer->mAirTraffic[inB], reinterpret_cast<const EeAStarUnit*>(theSwaps->data()), theSwaps->size());
+    case EE_UNITS_PLAYER_BODY_ATC_REPLACE: ee_units_atc_replace(thePlayer->mAirTraffic[inB], reinterpret_cast<const EeAStarUnit*>(theSwaps->data), theSwaps->len);
         return 0;
     case EE_UNITS_PLAYER_BODY_UPGRADE_NEW: thePlayer->mUnitClassUpgrades[inB] = gUnitClassTable[inB] != NULL ? new EEUnitClassUpgrade(gUnitClassTable[inB]) : NULL;
         return 0;
@@ -371,7 +363,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW: return (int64_t)(uintptr_t)new FSMemoryFile(1000, true, 1);
     case EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE: delete EEPlayerPtr<FSMemoryFile>(inA);
         return 0;
-    case EE_UNITS_PLAYER_BODY_SHARE_REMOVE: gWorld.RemoveShareBonus();
+    case EE_UNITS_PLAYER_BODY_SHARE_REMOVE: EEPlayerShareBonus(true);
         return 0;
     case EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND: EEPlayerPtr<FSMemoryFile>(inA)->SetPosition(0, kFileOriginBegin, false);
         return 0;

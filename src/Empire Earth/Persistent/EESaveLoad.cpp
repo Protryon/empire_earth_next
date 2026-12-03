@@ -89,10 +89,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::HdrMediaLoad: return ee_scenario_en_media_io(&HDR->mMediaStrings, &AFILE, false);
     case O::HdrMediaSave: return ee_scenario_en_media_io(&HDR->mMediaStrings, &AFILE, true);
     // (EECore9OpC) The save and load bodies' C++ calls and members (EEGraphics.cpp's chain: EECore9OpB's default): one statement each
-    case O::PvAfterLoad: EEAfterLoad([inRun = (void (*)(uintptr_t))a[0], inData = (uintptr_t)a[1]]() { inRun(inData); });
-        break;
-    case O::PvAfterLoadLast: EEAfterLoadLast([inRun = (void (*)(uintptr_t))a[0], inData = (uintptr_t)a[1]]() { inRun(inData); });
-        break;
     case O::PsNewChecksumChunk: return P64(static_cast<EEPersistent*>(new EEPChecksum(false)));
     case O::PsWorldChecksum: gWorld.GetChecksum(*static_cast<EEPChecksum*>(PERSISTENT));
         break;

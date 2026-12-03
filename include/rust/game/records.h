@@ -7,7 +7,9 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "rust/base/records.h"
+#include "rust/data/records.h"
 #include "rust/render/records.h"
+#include "rust/sim/records.h"
 #include "lle/LowLevelEngineCore.h"
 #include "lle/GE2DPoint.h"
 #include "lle/GE3DPoint.h"
@@ -15,6 +17,7 @@
 #include "lle/GERectangle.h"
 #include "lle/GETransformation.h"
 #include "lle/GEQuaternion.h"
+#include "lle/GEColor.h"
 #include "lle/UString.h"
 #include "lle/UWideString.h"
 
@@ -25,6 +28,7 @@ static_assert(sizeof(GE3DPlane) == sizeof(EeGe3DPlane) && alignof(GE3DPlane) == 
 static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(GETransformation) == alignof(EeGeTransformation), "GETransformation is its Rust mirror EeGeTransformation");
 static_assert(sizeof(GEQuaternion) == sizeof(EeGeQuaternion) && alignof(GEQuaternion) == alignof(EeGeQuaternion), "GEQuaternion is its Rust mirror EeGeQuaternion");
 static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
+static_assert(sizeof(GEColor) == sizeof(EeGeColor) && alignof(GEColor) == alignof(EeGeColor), "GEColor is its Rust mirror EeGeColor");
 static_assert(sizeof(UString) == sizeof(EeUStringObj) && alignof(UString) == alignof(EeUStringObj), "UString is its Rust mirror EeUStringObj");
 static_assert(sizeof(UWideString) == sizeof(EeUWideStringObj) && alignof(UWideString) == alignof(EeUWideStringObj), "UWideString is its Rust mirror EeUWideStringObj");
 
@@ -741,6 +745,28 @@ struct EeRtsMouseFields {
   class TSCriticalSection *mInputLock;
 };
 
+/// `EEPhysics`' own members after its two records (game core round 27: the class is a Rust allocation,
+/// [`EePhysicsObject`]; EEPhysics.cpp is gone). `mRandom` follows them in the object.
+struct EePhysicsMembers {
+  /// the save and load requests' lock (an ee_base `EeTsSection`)
+  class TSCriticalSection *mSaveGameLock;
+  /// the user-input messages executed (Init clears it; part of the out-of-synch checksum)
+  long mInputMessagesProcessed;
+  /// GetOutOfSynchChecksum's last result (written, never read)
+  unsigned long mLastOutOfSynchChecksum;
+  /// the queued save and load requests and unit swaps (Rust's: [`Lists`]; were two `std::vector`s)
+  void *mLists;
+};
+
+/// An `EEPhysics` (ee/EEPhysics.h is its view: the two records, the members, then the `URandom`).
+struct EePhysicsObject {
+  EeRtsPhysicsFields rts;
+  EeUnitsPhysicsSaved saved;
+  EePhysicsMembers members;
+  /// `mRandom` (a `URandom`: seed, multiplier, modulus, increment)
+  uint32_t random[4];
+};
+
 /// `EEUIFMainGame`'s C++ objects (ee/EEUIFMainGame.h; UI lane round 15), as untyped pointers the C++ casts at
 /// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
 /// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity); and its wall and gate
@@ -998,6 +1024,95 @@ struct EeGamecppMRecord {
   uint64_t record[8];
   UWideString string;
   void *list;
+};
+
+/// `EETerrainTable`'s members after its records.
+struct EeGameTerrainMembers {
+  UString mName;
+  /// The lead string: the texture file, numbered _1 .. _n.
+  UString mTextureName;
+  GEColor mColor;
+  /// The terrain list's preview (a `GETexture*`; EELoadTerrainPreviews).
+  void *mPreviewTexture;
+  /// The `GETexture*`s, `[mColumns * row + column]` (a Rust array of mRows * mColumns; NULL while unloaded).
+  void **mTextures;
+  /// The textures numbered over the table.
+  long mFirstTexture;
+  /// The mesh's texture set index.
+  long mTextureSetID;
+  /// The ambient unit classes (gUnitClassTable indices; a Rust array of mUnitClassCount).
+  long *mUnitClasses;
+  unsigned long mUnitClassCount;
+};
+
+/// An `EETerrainTable` (db\dbterrain.dat's row): the record, the use count, the members.
+struct EeGameTerrain {
+  EeDataTerrainFields fields;
+  EeDataMediaUse usage;
+  EeGameTerrainMembers members;
+};
+
+/// `EECliffTerrainTable`'s members after its record.
+struct EeGameCliffMembers {
+  UString mName;
+};
+
+/// An `EECliffTerrainTable` (db\dbcliffterrain.dat's row).
+struct EeGameCliff {
+  EeDataCliffTerrainFields fields;
+  EeGameCliffMembers members;
+};
+
+/// `EEButtonObject`'s members after its records.
+struct EeGameButtonMembers {
+  /// The texture file's name.
+  UString mName;
+  /// The texture (a `GETexture*`, referenced; NULL while unloaded).
+  void *mTexture;
+  float mCellU;
+  float mCellV;
+};
+
+/// An `EEButtonObject` (db\dbbuttons.dat's row).
+struct EeGameButton {
+  EeDataButtonFields fields;
+  EeDataMediaUse usage;
+  EeGameButtonMembers members;
+};
+
+/// `EEAnimal`'s members after its record.
+struct EeGameAnimalMembers {
+  /// Its media (an `EEMedia*`, loaded; NULL for none).
+  void *mMedia;
+  /// Its sounds and list (Rust's).
+  void *mLists;
+};
+
+/// An `EEAnimal` (db\dbanimals.dat's row).
+struct EeGameAnimal {
+  EeDataAnimalFields fields;
+  EeGameAnimalMembers members;
+};
+
+/// An `EETerrainColorTable` (one colour of the terrain palette).
+struct EeGameTerrainColor {
+  GEColor mColor;
+};
+
+/// `EESoundObject`'s members after its records.
+struct EeGameSoundMembers {
+  /// The sample's file name.
+  UString mName;
+  /// The sound manager's sample (0 while unloaded).
+  unsigned long mSampleID;
+};
+
+/// An `EESoundObject` (db\dbsounds.dat's row): its `EEMedia` kind, the record, the use count, the members.
+struct EeGameSound {
+  size_t kind;
+  EeDataSoundFields fields;
+  EeDataMediaUse usage;
+  EeGameSoundMembers members;
 };
 
 #endif  // EE_RUST_GAME_RECORDS_H

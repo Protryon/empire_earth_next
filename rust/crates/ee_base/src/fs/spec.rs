@@ -663,6 +663,23 @@ pub unsafe fn ee_fs_spec_fopen(s: *mut EeFsSpec, mode: *const c_char) -> c_long 
     status::OK as c_long
 }
 
+/// The rest of an `FOpen`ed file's stream, as `fread` reads it (text mode: CR LF comes back as LF).
+///
+/// # Safety
+/// `s` is a live record whose stream is open.
+pub unsafe fn ee_fs_spec_read_stream(s: *mut EeFsSpec) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut buffer = [0u8; 4096];
+    loop {
+        let n = fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), (*s).stream);
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&buffer[..n]);
+    }
+    out
+}
+
 /// The search's entry into `out` (the original's two branches: a directory gets the name and a backslash on its
 /// directory, a file its name), then closed, no handle or stream, read access.
 unsafe fn found(out: &mut EeFsSpec, volume: &EeFsString, directory: &EeFsString, data: &PlatFindData) {

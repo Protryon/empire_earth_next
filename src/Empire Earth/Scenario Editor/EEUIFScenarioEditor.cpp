@@ -8,6 +8,7 @@
 #include "lle/LowLevelEngine.h"
 #include "lle/GERhombus.h"
 #include "lle/UITriStateCheckBox.h"
+#include "ee/EEColorTable.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
 #include "ee/EECivilization.h"
@@ -438,8 +439,8 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_UNIT_LIMIT_MIN: return (int32_t)EERuleLong(EEGetRules().mGameOptions.mUnitLimitMinimum);
     case EE_SCREENS_SEPX_UNIT_LIMIT_MAX: return (int32_t)EERuleLong(EEGetRules().mGameOptions.mUnitLimitMaximum);
     case EE_SCREENS_SEPX_UNIT_LIMIT_DEFAULT: return (int32_t)EERuleLong(EEGetRules().mGameOptions.mUnitLimitDefault);
-    case EE_SCREENS_SEPX_COLOR_DIFFERS: return gWorld.mPlayers[i[0]]->mColor != EEGetPlayerColor((unsigned long)EEUIShell::Op(c, EE_SCREENS_SKOP_COLOR));
-    case EE_SCREENS_SEPX_SET_PLAYER_COLOR: gWorld.mPlayers[i[0]]->SetColor(EEGetPlayerColor((unsigned long)EEUIShell::Op(c, EE_SCREENS_SKOP_COLOR))); return 0;
+    case EE_SCREENS_SEPX_COLOR_DIFFERS: return gWorld.mPlayers[i[0]]->mColor != EEColorTable::GetColor((unsigned long)EEUIShell::Op(c, EE_SCREENS_SKOP_COLOR));
+    case EE_SCREENS_SEPX_SET_PLAYER_COLOR: gWorld.mPlayers[i[0]]->SetColor(EEColorTable::GetColor((unsigned long)EEUIShell::Op(c, EE_SCREENS_SKOP_COLOR))); return 0;
     case EE_SCREENS_SEPX_POST_406:
         gUIManager->GetScenarioEditorForm()->GetLoadThread()->Post406(reinterpret_cast<void*>((uintptr_t)i[0]), reinterpret_cast<void*>((intptr_t)gWorld.GetPlayer(i[0])->GetTechTree()->mStartEpoch));
         return 0;
@@ -1311,9 +1312,9 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETNX_T_SIZE: return (int32_t)sSetnxTerrains.size();
     case EE_SCREENS_SETNX_T_SORT: std::sort(sSetnxTerrains.begin(), sSetnxTerrains.end(), EESETerrainNameLess()); return 0;
     case EE_SCREENS_SETNX_T_AT: EESEOutSlot(p) = sSetnxTerrains[(size_t)i[0]]; return 0;
-    case EE_SCREENS_SETNX_T_CLASS_COUNT: return (int32_t)SetnxTerrain(p[1])->mUnitClasses.size();
-    case EE_SCREENS_SETNX_T_PREVIEW: *static_cast<GETexture**>(p[2]) = SetnxTerrain(p[1])->mPreviewTexture; return 0;
-    case EE_SCREENS_SETNX_T_CLASS: return (int32_t)SetnxTerrain(p[1])->mUnitClasses[0];
+    case EE_SCREENS_SETNX_T_CLASS_COUNT: return (int32_t)SetnxTerrain(p[1])->GetNumUnitClasses();
+    case EE_SCREENS_SETNX_T_PREVIEW: *static_cast<GETexture**>(p[2]) = (GETexture*)SetnxTerrain(p[1])->mPreviewTexture; return 0;
+    case EE_SCREENS_SETNX_T_CLASS: return (int32_t)SetnxTerrain(p[1])->GetUnitClass(0);
     case EE_SCREENS_SETNX_STRING: gResource->GetString(i[0], sSetnxText); return 0;
     case EE_SCREENS_SETNX_TEXT: EESEOutSlot(p) = (void*)(const char*)sSetnxText; return 0;
     case EE_SCREENS_SETNX_RADIO_ON_HEIGHT: f[0] = EESEForm(p)->GetManager()->GetRadioOn()->GetHeight(); return 0;

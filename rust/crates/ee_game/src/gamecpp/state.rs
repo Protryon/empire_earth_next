@@ -380,7 +380,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
         h(O::FileSpecSetFileW, *file, &[pa(hp(O::OptMapType, opt, &[]))]);
     }
     let mut result = false;
-    let error = if *file != 0 { h(O::DxOpen, *file, &[]) as c_long } else { 9 };
+    let error = if *file != 0 { super::db_text::file_open_read(*file) as c_long } else { 9 };
     if error == 0 {
         if h(O::ValidateSaveGameFile, *file, &[pa(err)]) != 0 {
             // (EEGameStateLoader(&gGameState).Load(*file))
@@ -440,7 +440,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             }
             player_index = k + 1;
             let pl = player_at(st, player_index);
-            if h(O::PlIsHuman, pl, &[]) != 0 {
+            if crate::gamecpp::records::player_is_human(pl) {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
             } else {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
@@ -572,7 +572,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
         let pl = player_at(st, i);
         psaved(pl).mChatType = 0;
         for ally in player_list(pl as u64, EE_UNITS_LISTS_ALLIES) {
-            if h(O::PlIsHuman, ally as P, &[]) != 0 {
+            if crate::gamecpp::records::player_is_human(ally as P) {
                 psaved(pl).mChatType = 1;
                 break;
             }
@@ -692,7 +692,7 @@ pub extern "C" fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err
     let mut result = true;
     ee_gamecpp_state_init(st as *mut c_void);
     if crate::gamecpp::globals::have!(gPhysics) {
-        h(O::CxSetPoolSize, 0, &[500, 40]);
+        crate::gamecpp::sim_calls::cu_set_pool_size(500, 40);
     }
     if opts(opt).mLoadType == 5 {
         opts(opt).mLoadType = 3;

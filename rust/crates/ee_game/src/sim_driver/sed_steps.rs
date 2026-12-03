@@ -248,7 +248,7 @@ fn write_elevation_file(name: &str, width: c_long, height: c_long) {
     const DIRECTORY: &str = "data\\Scenarios\\Elevation Maps\\";
     let dir = x::spec_in(DIRECTORY);
     gc::h(gc::O::FileSpecCreateDirectory, dir, &[]);
-    gc::h(gc::O::DxDelete, dir, &[]);
+    gc::h(gc::O::FxFileSpecDelete, dir, &[]);
     let data: Vec<u8> = elevation_heights(width, height).iter().flat_map(|v| v.to_le_bytes()).collect();
     let info = format!("{width} {height}\n");
     for (extension, bytes) in [(".dat", data.as_slice()), (".txt", info.as_bytes())] {
@@ -260,7 +260,7 @@ fn write_elevation_file(name: &str, width: c_long, height: c_long) {
             h(O::SpecWrite, file, &[bytes.as_ptr() as i64, bytes.len() as i64, &mut written as *mut c_ulong as i64]);
             crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
         }
-        gc::h(gc::O::DxDelete, file, &[]);
+        gc::h(gc::O::FxFileSpecDelete, file, &[]);
     }
 }
 
@@ -399,7 +399,7 @@ pub fn step(w: &[String]) -> Step {
                         (crate::gamecpp::records::rts(u).mTileX as i64) as c_long,
                         (crate::gamecpp::records::rts(u).mTileY as i64) as c_long
                     ));
-                    u = gc::h(gc::O::UnNext, u, &[]) as usize;
+                    u = crate::gamecpp::records::unit_next(u);
                 }
             }
         }),

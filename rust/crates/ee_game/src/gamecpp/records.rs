@@ -244,6 +244,33 @@ pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
     unsafe { &*un_rts(u) }
 }
 
+/// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
+pub fn unit_next(u: P) -> P {
+    rts(u).mNext as P
+}
+
+/// `unit->mTileNode->mNext` (`which` 0) or `->mPrev` (1): the unit's neighbours in the world's chain.
+fn tile_link(u: P, which: usize) -> P {
+    let node = rts(u).mTileNode as *const P;
+    // SAFETY: a chained unit's live node (RTSUnitLink: mNext, mPrev)
+    unsafe { *node.add(which) }
+}
+
+/// `static_cast<EEUnit*>(unit->mTileNode->mNext)`
+pub fn unit_tile_next(u: P) -> P {
+    tile_link(u, 0)
+}
+
+/// `static_cast<EEUnit*>(unit->mTileNode->mPrev)`
+pub fn unit_tile_prev(u: P) -> P {
+    tile_link(u, 1)
+}
+
+/// `player->IsHuman()` (its kind tag)
+pub fn player_is_human(p: P) -> bool {
+    ee_sim::units::player_kind::kind_of(p as u64) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
+}
+
 /// An `EEUnit`'s record ([`un_fields`]).
 pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
     // SAFETY: the caller's live unit
@@ -316,8 +343,8 @@ pub fn g_physics_rts<'a>() -> &'a mut EeRtsPhysicsFields {
 
 /// A physics' `RTSPhysics` record.
 pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
-    // SAFETY: the caller's live physics' record (RTSPhysics.cpp's cast)
-    unsafe { &mut *sys::ee_rtsphyscpp_fields(physics) }
+    // SAFETY: the caller's live physics' record
+    unsafe { &mut *crate::rts::physics::fields_of(physics) }
 }
 
 /// `gGraphics`' record (the object is its record since LLE/UI round 8's fold).
@@ -367,8 +394,7 @@ pub fn world_map_rts<'a>() -> &'a mut ee_sim::world::map_fields::EeUnitsRtsMapFi
 
 /// A terrain's record (`EETerrainTable`'s base: its cast, one case).
 pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
-    // SAFETY: the caller's live terrain
-    unsafe { &mut *super::rec(super::O::DtTerrainFields, t) }
+    super::db_media::terrain_fields(t)
 }
 
 /// A goal's head record (a goal object is headed by it).
@@ -412,8 +438,6 @@ mod sys {
     extern "C" {
         /// `inDefaults ? &EEGamePreferences::sDefaultSettings : &gGamePreferences.GetSettings()` (EEScreens.cpp)
         pub fn ee_screenscpp_settings_fields(defaults: bool) -> *mut crate::app::settings::EeAppSettingsFields;
-        /// `static_cast<EeRtsPhysicsFields*>(physics)` (RTSPhysics.cpp)
-        pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut crate::rts::physics::EeRtsPhysicsFields;
     }
 }
 

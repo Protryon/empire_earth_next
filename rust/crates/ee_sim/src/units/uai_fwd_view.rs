@@ -383,7 +383,7 @@ pub(crate) unsafe fn upd_act_fwd(ctx: *mut c_void, code: i32, a: i64, b: i64) ->
             EE_UNITS_ACT_CLASS_ACTION_CHANGED => action_changed(class, unit),
             // units round 21 (fork B): the update host's one-call statements
             EE_UNITS_UPD_TURRETS => {
-                if crate::units::pm_host::ee_units_pm_host_model_parts(unit) != 0 {
+                if crate::units::pm_host::model_parts(unit) != 0 {
                     let w = crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS;
                     let (f, m) = (std::ptr::null(), std::ptr::null());
                     crate::units::uc_create::game::ee_units_uc_call(w, p(class_of(unit)), p(unit), 0, 0, 0, f, m);

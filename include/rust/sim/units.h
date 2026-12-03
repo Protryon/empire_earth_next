@@ -9584,6 +9584,9 @@ constexpr static const int32_t EE_UNITS_UAI_RANDOM = 135;
 /// `gUnitAIWaitScale`
 constexpr static const int32_t EE_UNITS_UAI_WAIT_SCALE = 136;
 
+/// `gUnitAIWaitScale` (0x4c2374: 4000, never written; game core round 27: the constant, the game host's answer)
+constexpr static const int64_t UNIT_AI_WAIT_SCALE = 4000;
+
 /// `mActiveGoal`
 constexpr static const int32_t EE_UNITS_UAI_ACTIVE_GOAL = 137;
 
@@ -18261,13 +18264,6 @@ void ee_units_note_action_end();
 /// that differed from the members stops EE-SIM (exit 3).
 void ee_units_note_step_commit(uint32_t ticks);
 
-/// `EECPNextClassName(key)` (`op` 0) or `EECPNextTechName(key)` (1) into `text` -> its length; `EEGameLogLine`
-/// of the NUL-ended `text` (2) (EEPhysics.cpp)
-extern size_t ee_units_order_log_host(uint8_t op,
-                                      int64_t key,
-                                      uint8_t *text,
-                                      size_t capacity);
-
 /// `EEPhysicsLogOrder` (`select` 0) and `EEPhysicsLogSelection` (1), while a game log is open (the C++ asks): the line
 /// for a human `player`'s message of type
 /// `ty` (its `EEMRecord::mRecord` at `record`, or NULL for a message that is not a record) at game time `time`;
@@ -19113,6 +19109,10 @@ void ee_units_pm_step0(int32_t kind, void *obj);
 /// As [`ee_units_pm_step`].
 float ee_units_pm_compute_roll(int32_t kind, void *obj, float value);
 
+/// `gPhysicsModels[kind]`: the kind's singleton (an `EEPhysicsModel*`, never written; `EEUnitClass::mPhysicsModel`
+/// points at one), NULL past the twelve.
+void *ee_units_pm_model(long kind);
+
 /// `EEInitPhysicsModels`: the world table's trample minimum.
 void ee_units_pm_set_trample_min(float value);
 
@@ -19123,55 +19123,17 @@ void ee_units_pm_set_trample_min(float value);
 float ee_units_pm_unit_rate(const void *unit,
                             int32_t which);
 
-extern uint32_t ee_units_pm_host_collision(uint8_t flags);
+/// `IsSwimming()` for the hosts that still ask the C++ (EE_UNITS_CU_IS_SWIMMING, the action's swimming read).
+///
+/// # Safety
+/// `unit` is a live complex unit, on the simulation thread.
+bool ee_units_pm_is_swimming(void *unit);
 
-extern void ee_units_pm_host_set_transformation(uint64_t obj, const float *m);
-
-extern void ee_units_pm_host_refresh_transformation(uint64_t obj);
-
-extern void ee_units_pm_host_set_location(uint64_t obj, const float *m);
-
-extern void ee_units_pm_host_set_location_point(uint64_t obj, float x, float y, float z);
-
-extern void ee_units_pm_host_update_tile(uint64_t obj, float *m, long *tile);
-
-extern void ee_units_pm_host_set_scale(uint64_t obj, float s);
-
-extern int32_t ee_units_pm_host_model_parts(uint64_t obj);
-
-extern uint32_t ee_units_pm_host_frame_time(uint64_t obj, uint32_t animation);
-
-extern uint8_t ee_units_pm_host_is_swimming(uint64_t obj);
-
-extern uint8_t ee_units_pm_host_trample_damage(uint64_t obj, uint64_t other, long *amount);
-
-extern uint8_t ee_units_pm_host_is_edge_tile(int32_t x, int32_t y);
-
-extern void ee_units_pm_host_ground_point(float x, float y, float z, float *out);
-
-extern float ee_units_pm_host_terrain_tilt(const float *m, uint8_t roll);
-
-extern uint64_t ee_units_pm_host_carrier(int32_t which,
-                                         uint64_t carrier,
-                                         int32_t index,
-                                         float *m,
-                                         float *out);
-
-extern uint64_t ee_units_pm_host_goal(int32_t which, uint64_t goal, float *out);
-
-extern uint8_t ee_units_pm_host_is_gate_class(uint64_t obj);
-
-extern const float *ee_units_pm_host_edge_plane(int32_t which);
-
-extern float ee_units_pm_host_mesh(int32_t which, float x, float y);
-
-extern void ee_units_pm_host_effect(int32_t which, uint64_t obj, float *point);
-
-extern uint64_t ee_units_pm_host_gate_link(int32_t which, uint64_t obj);
-
-extern float ee_units_pm_host_launch_speed(uint64_t obj, uint8_t launcher);
-
-extern void ee_units_pm_host_drop_target(uint64_t obj, float *out);
+/// `HasSwimAnimation()` for the hosts that still ask the C++.
+///
+/// # Safety
+/// As [`ee_units_pm_is_swimming`].
+bool ee_units_pm_has_swim_animation(void *unit);
 
 /// `RTSPlayer::Load`: the record `rec` (the player's `EeUnitsRtsPlayerFields` base) and its parts over `file`; a
 /// unit's load through `f` on `ctx` (`EEPlayerUnitOperation`).

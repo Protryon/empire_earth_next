@@ -43,7 +43,7 @@ ee_base::cpp_shims! {
     fn save_unit(player: usize, unit: usize, major: c_ulong, minor: c_ulong, file: usize) -> c_long = ee_rtspcpp_save_unit;
     fn name_checksum(player: usize, checksum: usize) = ffi::player_calls::name_checksum;
     fn checksum_add(checksum: usize, name: *const c_char, value: c_ulong) = ffi::player_calls::checksum_add;
-    fn write_ulong(file: usize, value: c_ulong) -> c_long = ee_rtscpp_write_ulong;
+    fn write_ulong(file: usize, value: c_ulong) -> c_long = crate::rts::physics::rust::write_ulong;
 }
 
 /// `RTSRegisterUnit` and `RTSUnregisterUnit` of a unit (units round 21: were EEComplexUnit.cpp's shims)

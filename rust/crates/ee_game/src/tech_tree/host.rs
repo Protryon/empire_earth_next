@@ -86,8 +86,8 @@ fn media(player: P, what: i32, id: i32, load: bool) {
         }
         EE_TECH_MEDIA_ITEM => {
             // EEMedia::Get(id)->LoadMedia() / UnloadMedia()
-            let item = hp(O::DanMediaGet, 0, &[id]);
-            h(if load { O::DanMediaLoad } else { O::DanMediaUnload }, item, &[]);
+            let item = crate::preload_media::media_get(id as std::ffi::c_ulong as u64);
+            crate::preload_media::media_load(item, load);
             return;
         }
         EE_TECH_MEDIA_SOUND => {
@@ -301,7 +301,7 @@ pub extern "C" fn ee_gamecpp_tech_load_file(tree: *mut c_void, file: *mut c_void
     let mut result = TK_OK;
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
     let mut length: std::ffi::c_ulong = 0;
-    h(O::DxLength, file, &[ptr(&mut length)]);
+    crate::gamecpp::db_text::file_length(file, &mut length);
     let mut position: c_long = 0;
     let mut count: i64 = 0;
     ee_tech_clear_node_epochs();

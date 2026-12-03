@@ -123,15 +123,15 @@ pub unsafe extern "C" fn ee_gamecpp_entry_file_checksum(
             checksum = checksum.wrapping_add(time_and_size(file.0));
             continue;
         }
-        if h(O::DxOpen, file.0, &[]) != ENTRY_OK {
+        if super::db_text::file_open_read(file.0) != ENTRY_OK {
             continue;
         }
         let mut length: c_ulong = 0;
-        h(O::DxLength, file.0, &[ptr(&mut length)]);
+        super::db_text::file_length(file.0, &mut length);
         while length > 0 {
             let amount = length.min(ENTRY_CHUNK as c_ulong);
             let mut read: c_ulong = 0;
-            h(O::DtFileReadRecord, file.0, &[pa(buffer.as_mut_ptr() as P), amount as i64, ptr(&mut read)]);
+            super::db_text::file_read(file.0, buffer.as_mut_ptr(), amount, &mut read);
             if read == 0 || read > amount {
                 break;
             }
@@ -498,7 +498,7 @@ const ENTRY_S_FALSE: i64 = 1;
 fn com_initialize() -> i64 {
     #[cfg(all(windows, not(test)))]
     // SAFETY: this thread's COM start, as the original's
-    return i64::from(unsafe { windows_sys_059::Win32::System::Com::CoInitialize(std::ptr::null()) });
+    return i64::from(unsafe { windows_sys::Win32::System::Com::CoInitialize(std::ptr::null()) });
     #[allow(unreachable_code)]
     ENTRY_S_OK
 }
@@ -508,7 +508,7 @@ fn com_uninitialize() {
     #[cfg(all(windows, not(test)))]
     // SAFETY: after com_initialize, on the same thread
     unsafe {
-        windows_sys_059::Win32::System::Com::CoUninitialize()
+        windows_sys::Win32::System::Com::CoUninitialize()
     };
 }
 
@@ -643,7 +643,7 @@ pub unsafe extern "system" fn WinMain(
     #[cfg(feature = "test_profile")]
     // SAFETY: a terminated name; a missing DLL is no error
     unsafe {
-        windows_sys_059::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
+        windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
     }
     // SAFETY: the caller's contract
     unsafe { ee_gamecpp_entry_run(instance, command_line) }
@@ -685,7 +685,7 @@ pub extern "C" fn EECreateInstanceMutex() -> bool {
     #[cfg(all(windows, not(test)))]
     {
         let name = instance_mutex_name_of_environment();
-        use windows_sys_059::Win32::{Foundation::GetLastError, System::Threading::CreateMutexA};
+        use windows_sys::Win32::{Foundation::GetLastError, System::Threading::CreateMutexA};
         // SAFETY: a terminated name; GetLastError right after the call (one `call [__imp_GetLastError]`: the legacy
         // harness finds that instruction, tools/harness/game_session.py mutex_bypass_rva)
         let (handle, error) = unsafe {
@@ -716,7 +716,7 @@ pub(super) extern "C" fn release_instance_mutex(_shutdown: bool) {
     #[cfg(all(windows, not(test)))]
     // SAFETY: the mutex's handle (or null: CloseHandle fails)
     unsafe {
-        windows_sys_059::Win32::Foundation::CloseHandle(INSTANCE_MUTEX.load(std::sync::atomic::Ordering::Relaxed));
+        windows_sys::Win32::Foundation::CloseHandle(INSTANCE_MUTEX.load(std::sync::atomic::Ordering::Relaxed));
     }
     super::preferences::ee_gamecpp_prefs_save(gobj::prefs() as *mut std::ffi::c_void);
 }

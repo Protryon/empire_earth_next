@@ -318,7 +318,7 @@ pub fn select_line(last: &mut Vec<String>, id: u64, w: &mut dyn OrderWorld, time
 #[cfg(not(test))]
 extern "C" {
     /// `EECPNextClassName(key)` (`op` 0) or `EECPNextTechName(key)` (1) into `text` -> its length; `EEGameLogLine`
-    /// of the NUL-ended `text` (2) (EEPhysics.cpp)
+    /// of the NUL-ended `text` (2) (ee_game game_log.rs)
     fn ee_units_order_log_host(op: u8, key: i64, text: *mut u8, capacity: usize) -> usize;
 }
 

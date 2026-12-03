@@ -19,7 +19,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::app::cheat_capture::{ee_app_capture_cheat_sweep, EeAppCheatSweepHost};
 use crate::app::world_capture::ee_app_capture_cheat_list;
 
-use super::{h, hp, Owned, O, P};
+use super::{h, Owned, O, P};
 use ee_sim::units::player_econ::{EE_UNITS_ECON_APPLY_IMPROVEMENT, EE_UNITS_ECON_CAN_IMPROVE};
 
 /// `kUnitCategoryResource`, `kTechEpochPrehistoric`.
@@ -50,7 +50,7 @@ fn each_unit(pl: P, mut body: impl FnMut(P)) {
     let mut u = pobj(pl).mFirstUnit as P;
     while u != 0 {
         body(u);
-        u = hp(O::UnNext, u, &[]);
+        u = crate::gamecpp::records::unit_next(u);
     }
 }
 

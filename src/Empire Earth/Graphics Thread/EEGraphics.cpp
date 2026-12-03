@@ -517,7 +517,7 @@ void GetScreenPoint(const GE3DPoint& inPoint, GE2DPoint& outPoint)
 
 // ------------------------------------------------------------------------- round 10, lane A: this file's C++ (gamecpp ro_units.rs)
 
-int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEDataTextFile.cpp
+int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // Empire Earth.cpp
 
 #define RU_P64(x) ((int64_t)(intptr_t)(x))
 #define RU_TEXT ((GEText*)p)
@@ -561,7 +561,7 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::SnBrushHighlightShown: return gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mIsHighlightShown;
     // RFIL
-    default: return EECore10OpB5(inOp, p, a, f);
+    default: return EECore10OpD(inOp, p, a, f);
     }
     return 0;
 }
@@ -743,31 +743,12 @@ class EEComplexUnit;
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 #endif
 
-// the weather storms' (EEEMStorm's): every tile one step towards its place around the new centre, the storm
-// recentred on the terrain there; the tiles' bounds (gamecpp ro_views.rs over ee_gfx effect_storm.rs)
-void EEEffect::Move(const U2DPoint<long>& inCenter, U2DRectangle<long>& outBounds)
-{
-    ee_gamecpp_fx_storm_move(this, inCenter.mX, inCenter.mY, reinterpret_cast<EeGameCppTileBounds*>(&outBounds));
-}
-
-U2DPoint<long> EEEffect::GetCenterPoint() const
-{
-    return U2DPoint<long>(this->mRecord->storm.center_x, this->mRecord->storm.center_y);
-}
 
 // The quad batches' arrays (the camera batch's vertices 0x4e8db8, the ground batch's 0x4e8da8 and their polygons
 // 0x4e8df0: two triangles a quad); their textures, counts, alpha references, quads, flushes and draws are ee_gfx
 // effect_batch.rs's, the shared plane models (0x4e8df4, 0x4e8df8) too. The GE value classes pass as their mirrors.
 static GEVertexArray* sEffectVertices[2];
 static GEPolygonArray* sEffectPolygons;
-
-// Places up to N shell-hole decals of the unit's class around a point (ambient effects on; ee_gfx
-// effect_placement.rs over the manager's list); the first one renews a decal already on that spot instead, unless
-// its scatter roll moves it
-void EEPlaceImpactDecal(EEComplexUnit* inUnit, GE3DPoint& inLocation)
-{
-    ee_gamecpp_fx_place_impact_decal(inUnit, reinterpret_cast<const EeGe3DPoint*>(&inLocation));
-}
 
 
 // ------------------------------------------------------------------------- round 9, lane B: this file's bodies' C++
@@ -869,8 +850,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     // the volcano's image and model
     case O::FxFindTexture: return ((FSPath*)ee_ge_texman_path(gTextureManager->mRust))->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
-    case O::FxSurfaceLoadPng: ((GESurface*)p)->Load(*(FSFileSpec*)a[0], kImageFilePNG);
-        break;
+    case O::FxSurfaceLoadPng: return ((GESurface*)p)->Load(*(FSFileSpec*)a[0], kImageFilePNG);
     case O::FxFileSpecDelete: FSDeleteFile((FSFileSpec*)p);
         break;
     // the manager's world, the memory files
@@ -903,7 +883,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     // the answers of the 3D and 2D kinds
     case O::FwDoppelgangerAny: return gDoppelgangerManager.HasDoppelganger(static_cast<EETile*>(((EEUnit*)p)->mTile), (EEUnit*)p) == true;
-    case O::FwTileBlocked: return gWorld.IsTileBlocked((int32_t)a[0], (int32_t)a[1]);
+    case O::FwTileBlocked: return gWorld.mMap->GetTile((unsigned long)(int32_t)a[0], (unsigned long)(int32_t)a[1])->GetHeight() < 0.0f;
     case O::FwAreaEffect: return gAEManager.HasEffect((int32_t)a[0], f[0], f[1], (uint32_t)a[1], false, &((EEComplexUnit*)p)->mAreaEffects);
     // the manager's world, the memory files, the effects' file
     case O::FwMemoryNew: return P64(static_cast<FSFile*>(new FSMemoryFile));

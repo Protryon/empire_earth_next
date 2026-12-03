@@ -82,11 +82,6 @@ public:
     RTSDummyUnit mUnits;                    // RTSWorld +0x14 (provisional name)
     // RTSWorld +0x1c mTransformation, +0x5c mLine (the camera): the record's (EeRtsWorldFields)
 
-    // 0x139528: mCalamityHelper's +0xc (out of line)
-    EEContagionManager* GetContagionManager();
-    // 0x139589: a test of map tile (inX, inY) (the teleport calamity refuses a location where it holds)
-    // (provisional name)
-    bool IsTileBlocked(unsigned long inX, unsigned long inY);
     EEUnit* GetUnit(unsigned long inUnitID);    // 0x14804f (RTSWorld's): by id (its top byte is the player); 0 if none
     // inline: the chat log evaluates it before the entry it is compared with (0x1d3608)
     EEPlayer* GetCurrentPlayer() { return this->mPlayers[this->mCurrentPlayer]; }
@@ -98,14 +93,10 @@ public:
     // inline: its COMDAT 0x1cedbe follows its first user EETechTreeEpoch::GetCost (the vector's operator[]
     // expanded) (provisional name)
     EEGameVariant* GetGameVariant() { return gGameVariants[this->mGameOptions.mVariant]; }
-    void SetScenarioManager(EEScenarioManager* inManager);       // 0x13a237 (+0xb24; 0x1a594e: a new 0x23c-byte one)
-    void SetEnvironmentManager(EEEnvironmentManager* inManager); // 0x13c1e3 (+0xb28; 0x1a596d: a new 0x5c-byte one)
     void CreateInfluenceTable(EEMap* inMap);    // 0x13a255: SetInfluenceTable(new EEInfluenceTable(inMap, mNumPlayers))
     // EEWorld.cpp's other members (provisional names)
-    void ApplyShareBonus();                 // 0x138304 (the +0xb20 population bonus of the players)
     void SetMap(EEMap* inMap);              // 0x13a1fb (deletes the old map through its vtable)
     void CreateMiniMap(EEGameState* inState);
-    void RemoveShareBonus();
 
     // +0x0d8 the statistics history (the end-of-game records): Rust's (ee_game gamecpp stats_history.rs)
     EEGameOptions& GetGameOptions() { return this->mGameOptions; }

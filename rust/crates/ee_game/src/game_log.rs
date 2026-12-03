@@ -21,7 +21,7 @@ use std::sync::Mutex;
 use ee_sim::world::{PlayerView, UnitView, WorldRead, WorldView};
 
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::{h, O, P};
+use crate::gamecpp::P;
 
 /// A `UWideString` member's text (its UTF-8 bytes).
 fn wide_text(member: P) -> String {
@@ -258,7 +258,7 @@ fn open(l: &mut Log) {
         let Some(p) = world.player(i) else { continue };
         let pl = p.handle() as P;
         let ai = pobj(pl).mComputerPlayer as P;
-        let kind = if h(O::PlIsHuman, pl, &[]) != 0 {
+        let kind = if crate::gamecpp::records::player_is_human(pl) {
             "human"
         } else if ai != 0 {
             "computer"
@@ -457,7 +457,7 @@ fn killer(unit: P) -> usize {
     let owner = if attacker != 0 { crate::gamecpp::gameops_direct::un_player(attacker, &[], &[]) as usize } else { 0 };
     if owner == 0 || player_id(owner) == 0 {
         2
-    } else if h(O::PlIsHuman, owner, &[]) != 0 {
+    } else if crate::gamecpp::records::player_is_human(owner) {
         0
     } else {
         1
@@ -525,6 +525,23 @@ pub unsafe extern "C" fn ee_game_log_line(text: *const c_char) {
     // SAFETY: the contract
     let text = unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy();
     write(&text);
+}
+
+/// The game log's human orders and selections' host (TEST ONLY; ee_sim units order_log.rs; was EEPhysics.cpp's): a
+/// class's (`op` 0) or a technology's (1) name copied into `text` -> its length (ee_sim names_db.rs), or the line
+/// written (2).
+///
+/// # Safety
+/// `text` holds `capacity` bytes (op 0, 1) or a NUL-ended line (op 2).
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_order_log_host(op: u8, key: i64, text: *mut u8, capacity: usize) -> usize {
+    if op == 2 {
+        // SAFETY: the contract
+        unsafe { ee_game_log_line(text as *const c_char) };
+        return 0;
+    }
+    // SAFETY: the contract
+    unsafe { ee_sim::ai::names_db::ee_ai_name_copy(op, key, text, capacity) }
 }
 
 /// `void EEGameLogIncome(EEPlayer*, long, long)` itself, under its C++ symbol (ee/EEPlayer.h's inline AddResource

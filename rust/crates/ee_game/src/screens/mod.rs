@@ -257,7 +257,7 @@ pub mod editor_trigger;
 mod editor_trigger_ffi;
 pub mod editor_trigx;
 #[cfg(not(test))]
-mod editor_trigx_ffi;
+pub(crate) mod editor_trigx_ffi;
 pub mod editor_tscreen;
 #[cfg(not(test))]
 mod editor_tscreen_ffi;
@@ -489,7 +489,7 @@ pub(crate) mod ui_calls;
 #[cfg(not(test))]
 mod ui_calls_ffi;
 #[cfg(not(test))]
-mod ui_direct;
+pub(crate) mod ui_direct;
 pub mod ui_game;
 pub(crate) mod ui_game_calls;
 #[cfg(not(test))]

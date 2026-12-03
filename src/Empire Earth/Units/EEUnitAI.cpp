@@ -145,7 +145,6 @@ extern "C" int64_t ee_units_upd_read(void* inContext, int32_t inCode)
     case EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE: return ee_gamecpp_calamity_is_active(USingleton<EECalamityManager>::GetInstance(), 0x17) ? 1 : 0;
     case EE_UNITS_UPD_R_WORK_TIME_FACTOR: return (int64_t)UFloatBits(::gWorld.GetGameVariant()->mWorkTimeFactor);
     // ActionChanged's
-    case EE_UNITS_ACT_R_SWIMMING: return EEUpdateUnit(inContext)->IsSwimming() ? 1 : 0;
     default: return 0;
     }
 }
@@ -155,7 +154,6 @@ extern "C" int64_t ee_units_upd_act(void* inContext, int32_t inCode, int64_t inA
     // (the one-member stores and the death effect are Rust's: ee_units update_views.rs view_act; the notes (USST
     // kinds 12, 13) and the compound cases' choices too: update_views.rs, upd_split.rs; each statement a case here)
     switch (inCode) {
-    case EE_UNITS_UPD_PHYSICS_STEP: EEUpdateClass(inContext)->mPhysicsModel->Step(EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_SAVED_GROUPS_RESET: EEUpdateUnit(inContext)->mPlayer->mSavedGroups.Reset(7, 1); break;
     // ActionChanged's
     case EE_UNITS_ACT_RANDOM_ANIMATION_TIME:

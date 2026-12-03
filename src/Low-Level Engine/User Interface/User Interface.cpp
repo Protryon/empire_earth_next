@@ -20,7 +20,7 @@
 #include <utility>
 #include "lle/LowLevelEngine.h"
 #include "lle/User Interface.h"
-#include "EEDataText.h"   // EEDbFindFile: the db tables' text forms
+#include "rust/game/gamecpp.h"   // ee_gamecpp_db_find_file: the db tables' text forms
 #include "lle/GESurface.h"
 #include "lle/GETextureManager.h"
 #include "lle/GETexture.h"
@@ -596,7 +596,7 @@ extern "C" void ee_uicpp_instance_reference(uintptr_t inInstance)
 extern "C" void ee_uicpp_instance_dereference(uintptr_t inInstance)
 { reinterpret_cast<SESMInstanceNode*>(inInstance)->Dereference(); }
 extern "C" long ee_uicpp_db_find(uintptr_t inPath, uintptr_t inDirectory, EeUiShimText inName, uintptr_t* inFile)
-{ return EEDbFindFile(reinterpret_cast<FSPath*>(inPath), *reinterpret_cast<const UString*>(inDirectory) + UIShimString(inName), *reinterpret_cast<FSFileSpec**>(inFile)); }
+{ return ee_gamecpp_db_find_file(reinterpret_cast<FSPath*>(inPath), *reinterpret_cast<const UString*>(inDirectory) + UIShimString(inName), reinterpret_cast<void**>(inFile)); }
 extern "C" void ee_uicpp_file_delete(uintptr_t inFile) { FSDeleteFile(FILE_SPEC(inFile)); }
 
 // a call with a rectangle (GERectangle is the buffer's order: bottom, left, right, top) or two floats

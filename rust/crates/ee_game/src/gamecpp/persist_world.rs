@@ -545,7 +545,7 @@ pub unsafe extern "C" fn ee_gamecpp_pworld_host(ctx: *mut c_void, op: i32, io: *
         EE_UNITS_WORLD_TILE_X => rts(u).mTileX as i64,
         EE_UNITS_WORLD_LINK => {
             let to = if io.b != 0 { io.b as P } else { chain_head() };
-            h(O::UnLink, u, &[pa(to)]);
+            crate::gamecpp::sim_calls::unit_link(u, to);
             0
         }
         EE_UNITS_WORLD_STEP_LIST | EE_UNITS_WORLD_STEP_SET | EE_UNITS_WORLD_STEP_DROP | EE_UNITS_WORLD_STEP_ADD => {

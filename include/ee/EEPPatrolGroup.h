@@ -14,7 +14,4 @@
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
 template <class T> class U2DPoint;
 
-// SetPatrolPoints (0x160da9; EETown): the route from inPoints for player inPlayerID
-void EEPGSetPatrolPoints(EEPPatrolGroup* inGroup, const std::vector<U2DPoint<long> >& inPoints, unsigned long inPlayerID);
-
 #endif

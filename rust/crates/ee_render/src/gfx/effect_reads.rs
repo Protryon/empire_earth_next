@@ -115,7 +115,7 @@ pub(crate) fn set_test_layout(l: EeGfxObjectLayout) {
 }
 
 /// The registered layout (gobj_media.rs' reads and writes).
-pub(crate) fn layout() -> &'static EeGfxObjectLayout {
+pub fn layout() -> &'static EeGfxObjectLayout {
     l()
 }
 

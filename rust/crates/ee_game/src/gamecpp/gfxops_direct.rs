@@ -93,9 +93,7 @@ mod imp {
     use ee_render::gfx::pick_walk::EeGfxPickEntry;
     use ee_render::gfx::scene::EeGfxSceneFade;
     use ee_render::gfx::tags::EeGfxTagList;
-    use ee_sim::units::group_host::{
-        ee_units_group_contains, ee_units_group_get, ee_units_group_len, ee_units_group_unit,
-    };
+    use ee_sim::units::group_host::ee_units_group_unit;
     use ee_ui::direct::manager_call;
     use ee_ui::managerobj::EeUiManagerCall;
 
@@ -221,29 +219,6 @@ mod imp {
     /// `gUIManager`'s Rust manager call.
     fn ui(call: EeUiManagerCall, a: isize) -> isize {
         manager_call(globals::get!(gUIManager) as ee_ui::direct::Cpp, call, a, 0, 0)
-    }
-
-    extern "C" {
-        fn ee_units_uck_dispatch(
-            row: usize,
-            class: *mut c_void,
-            unit: *mut c_void,
-            a: u64,
-            b: i64,
-            c: i64,
-            f: *mut f32,
-        ) -> i64;
-        fn ee_units_ck_body(what: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
-        fn ee_units_cu_tiny(
-            what: i32,
-            unit: *mut c_void,
-            a: *const c_void,
-            b: i64,
-            c: i64,
-            x: f32,
-            y: f32,
-            z: f32,
-        ) -> i64;
     }
 
     /// A `GEVertexArray*`'s or `GEPolygonArray*`'s Rust array (cppobj CppArray; the game's arrays are the classes
@@ -437,22 +412,10 @@ mod imp {
                 O::RoPlayerId => (*rec::pl_rts(p)).mPlayerID as i64,
                 O::RoViewedUnitId => unit_id(pobj(p).mViewedUnit as P),
                 O::RoSelectedViewedUnitId => unit_id(pobj(p).mSelectedViewedUnit as P),
-                O::RoGroupContains => {
-                    ee_units_group_contains(group(pobj(p).mSelectedGroup as P), complex(a[0] as P) as *mut c_void)
-                        as i64
-                }
-                O::RoGroupContainsComplex => {
-                    ee_units_group_contains(group(pobj(p).mSelectedGroup as P), a[0] as usize as *mut c_void) as i64
-                }
                 O::GuSelectedGroup => pobj(p).mSelectedGroup as i64,
                 O::GuGroupFirstUnit => ee_units_group_unit(group(p), 0) as i64,
                 O::GuCurrentViewedUnit => pobj(current_player()).mSelectedViewedUnit as i64,
-                O::PkGroupNonEmpty => {
-                    (ee_units_group_len(group(pobj(current_player()).mSelectedGroup as P)) != 0) as i64
-                }
-                O::FxGroupHasType => (ee_units_group_get(group(p), 1, a[0] as c_ulong as c_long as i64) != 0) as i64,
                 O::FxGroupUnit => ee_units_group_unit(group(p), a[0] as c_ulong as c_long) as i64,
-                O::FxGroupNumUnits => ee_units_group_len(group(p)) as i64,
                 O::GuMainUiState => rec::main_form().map_or(0, |m| m.mUIState as i64),
                 // ---- the graphic objects and effects (the registered object layout)
                 O::RoGobjModel => Gobj(p).model(a[0] as usize) as i64,
@@ -851,39 +814,6 @@ mod imp {
                     let c = rec::cx(p);
                     (c.mIsCloakable && c.mIsCloaked) as i64
                 }
-                O::FxUnitOpacity => {
-                    ee_units_ck_body(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_TRANSLUCENT, p as u64, a[0] as u64, 0, 0);
-                    0
-                }
-                O::RrOpacityOwn => {
-                    (ee_units_ck_body(
-                        ee_sim::units::uu_cloak::EE_UNITS_CK_DO_TRANSLUCENT,
-                        p as u64,
-                        a[1] as u64,
-                        (a[0] != 0) as i64,
-                        0,
-                    ) != 0) as i64
-                }
-                O::FwUnitDamaged => {
-                    ee_sim::units::cls_status_host::ee_units_st_unit_damaged(
-                        rec::un(p).mUnitClass as u64,
-                        complex(p) as u64,
-                    );
-                    0
-                }
-                O::FwCxSetScaledModel => {
-                    ee_units_cu_tiny(
-                        ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_SET_SCALED_MODEL,
-                        p as *mut c_void,
-                        a[0] as usize as *const c_void,
-                        0,
-                        0,
-                        0.0,
-                        0.0,
-                        0.0,
-                    );
-                    0
-                }
                 O::FxStoreMesh => {
                     let v = std::slice::from_raw_parts(a[0] as usize as *const EeGfxMeshVertex, a[1] as usize);
                     let t = std::slice::from_raw_parts(a[2] as usize as *const EeGfxMeshTriangle, a[3] as usize);
@@ -1030,17 +960,6 @@ mod imp {
                     0
                 }
                 O::PkMainCameraInverse => std::ptr::addr_of!((*rast::frame_viewport()).camera_inverse) as i64,
-                O::PkClassPickable => {
-                    (ee_units_uck_dispatch(
-                        23,
-                        rec::un(p).mUnitClass.cast(),
-                        std::ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                        std::ptr::null_mut(),
-                    ) != 0) as i64 // EE_UNITS_BODY_IS_PICKABLE
-                }
                 O::PzCreateLock => {
                     picker(p).lock = ee_ts_section_new();
                     0

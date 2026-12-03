@@ -602,7 +602,11 @@ pub extern "C" fn ee_gamecpp_startup_threads() {
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
     h(O::NewDataPreLoading, 0, &[]);
     verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);
-    h(O::NewPhysics, GAME_TIMER.load(Ordering::Relaxed) as P, &[]);
+    let physics = crate::physics::ee_physics_new(
+        crate::gamecpp::globals::get!(gGraphics),
+        GAME_TIMER.load(Ordering::Relaxed) as P as *mut c_void,
+    );
+    crate::gamecpp::globals::set!(gPhysics, physics);
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
     let r = register_shutdown(shutdown_threads);
     verify(r == KESE_OK, 2030);
@@ -691,7 +695,7 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     let w = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
     h(O::WWriteLock, w, &[]);
     super::world::clear_g_world();
-    h(O::GameStateClear, 0, &[]);
+    crate::gamecpp::sim_calls::game_state_clear();
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
     crate::gamecpp::records::g_fields().mGameScreenActive = false;
     h(O::WWriteUnlock, w, &[]);
@@ -778,15 +782,24 @@ pub unsafe extern "C" fn ee_gamecpp_startup_quit_thread(thread: *mut c_void, don
 pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
     stop_physics_timer();
     h(O::CommDelete, 0, &[]);
-    h(O::WonNetDeleteDetached, 0, &[]);
+    let won = crate::gamecpp::globals::get!(gWonNet);
+    crate::gamecpp::globals::set!(gWonNet, core::ptr::null_mut());
+    // SAFETY: gWonNet's object (or NULL), no longer reachable
+    unsafe { ee_won_lobby::wonnet::ee_won_wonnet_free(won.cast()) };
     crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
     while crate::rts::mouse_pointer::shown() {
         ee_base::plat_core::time::PlatSleep(1);
     }
     pause_graphics();
-    for (shutdown, delete) in
-        [(O::PhysShutdown, O::PhysDelete), (O::PreloadShutdown, O::PreloadDelete), (O::GfxShutdown, O::GfxDelete)]
-    {
+    // the physics: its thread quit, then the object freed (gPhysics NULL first)
+    let physics = crate::gamecpp::globals::get!(gPhysics);
+    let rts = crate::rts::physics::fields_of(physics as P);
+    // SAFETY: the live physics' thread and event
+    unsafe { ee_gamecpp_startup_quit_thread((*rts).mThread.cast(), (*rts).mThreadDone.cast()) };
+    crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut());
+    // SAFETY: gPhysics' object, no longer reachable
+    unsafe { crate::physics::ee_physics_delete(physics) };
+    for (shutdown, delete) in [(O::PreloadShutdown, O::PreloadDelete), (O::GfxShutdown, O::GfxDelete)] {
         h(shutdown, 0, &[]);
         h(delete, 0, &[]);
     }
@@ -794,7 +807,7 @@ pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
     crate::rts::mouse_pointer::delete();
     h(O::MusicManagerDelete, 0, &[]);
     h(O::UserInterfaceDelete, 0, &[]);
-    h(O::PickerReset, 0, &[]);
+    crate::gamecpp::sim_calls::picker_reset();
 }
 
 /// EEChangeGameScreen: the display made again at the new size (full screen or not): the rasterizer reactivated,
@@ -1167,7 +1180,7 @@ pub extern "C" fn ee_gamecpp_startup_database() {
         load_table(k, load, line);
         k += 1;
     }
-    let r = h(O::UiInitialize, 0, &[]);
+    let r = crate::gamecpp::sim_calls::ui_initialize();
     verify(r == KESE_OK, 0x47a);
     let directory = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations
@@ -1231,7 +1244,11 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
     super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut c_void);
     let world = super::records::world_options_ptr(super::records::g_world());
     super::options::ee_gamecpp_options_set_defaults(world as *mut c_void);
-    h(O::InitPhysicsModels, 0, &[]);
+    // EEInitPhysicsModels: the world table's trample minimum (the models are ee_sim's)
+    let trample = ee_data::tables::ee_data_world_entry(
+        ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32,
+    );
+    ee_sim::units::pm_flight::ee_units_pm_set_trample_min(trample.mFloatValue);
     h(O::NewMouse, 0, &[]);
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
     let r = h(O::MouseLoad, 0, &[]);
@@ -1240,7 +1257,7 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
     hf(O::MouseSetPositionXY, 0, &[], &[512.0, 384.0]);
     h(O::MouseSetSensitivityPref, 0, &[]);
     super::records::g_mouse_rts().mPointer = 0;
-    h(O::CreateUnitClasses, 0, &[]);
+    crate::gamecpp::sim_calls::create_unit_classes();
     crate::tech_tree::objects::tree_walk(
         crate::tech_tree::objects::global_tree(),
         ee_sim::tech::nodes::EeTechTreeOp::BuildUnitClassInfo,
@@ -1281,9 +1298,8 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
         h(O::MiniMapDelete, 0, &[]);
         super::globals::set!(gMiniMap, core::ptr::null_mut());
     }
-    h(O::AeManagerClear, 0, &[]);
-    h(O::GameStateClear, 0, &[]);
-    h(O::FreePhysicsModels, 0, &[]);
+    crate::gamecpp::sim_calls::ae_clear(false);
+    crate::gamecpp::sim_calls::game_state_clear();
     ee_sim::rmap::object::ee_rmap_generators_clear();
 }
 
@@ -1309,7 +1325,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
         )
     };
     ee_sim::units::script::ee_units_script_delete_all();
-    h(O::ReleaseUnitClasses, 0, &[]);
+    crate::gamecpp::sim_calls::release_unit_classes();
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;
     if alarm != 0 {
         h(O::FxSoundObjectUnload, crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize, &[]);
@@ -1343,9 +1359,10 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     crate::tech_tree::host::ee_gamecpp_tech_unload_all(
         crate::tech_tree::objects::global_tree() as *mut std::ffi::c_void
     );
-    for op in [O::CalamityManagerDestroy, O::DeleteResource, O::ComplexUnitReleasePool, O::NodePoolDumpStats] {
-        h(op, 0, &[]);
-    }
+    h(O::CalamityManagerDestroy, 0, &[]);
+    h(O::DeleteResource, 0, &[]);
+    crate::gamecpp::sim_calls::cu_release_pool();
+    h(O::NodePoolDumpStats, 0, &[]);
     crate::gamecpp::calamity_objects::calamity_manager_forget();
 }
 

@@ -21,7 +21,6 @@ class GETerrainMesh;
 
 class EEComplexUnit;
 class EEHerd;                               // a herd (a Rust object: ee_sim cp herd.rs EeCpHerdObj)
-struct EEPUnitSwap;                         // ee/EEPhysics.h (ReplaceUnits)
 template <class T> class UMemoryPool;   // lle/UList.h (EEComplexUnit::sMemoryPool)
 class EEGraphicEffect;
 class SESMInstanceNode;                 // lle/SESMInstanceNode.h (EEComplexUnit::SetSound)
@@ -328,8 +327,7 @@ public:
     void SetFacing(unsigned long inValue) { if (this->mFacing != inValue) this->mFacing = inValue; }  // (EEUCBuilding::UnitCreated)
     void SetIsCommandable(bool inValue) { if (this->mIsCommandable != inValue) this->mIsCommandable = inValue; }  // (EEUnitClass::UnitDied)
     // 0x1ff7f8 UpdateAreaEffects (EEAEManager 0x27b693: the area effects at the unit's 2D location): ae_direct.rs
-    bool HasSwimAnimation();                // 0x1566e5 (out of line, EEPhysicsModel's range; MoveToLocation) (provisional name)
-    bool IsSwimming();                      // 0x156681 (likewise: the model part 2 / 0xd switch) (provisional name)
+    // (HasSwimAnimation 0x1566e5, IsSwimming 0x156681: ee_sim units pm_host.rs, game core round 27)
 
     // Layout (no gaps): the ctor 0x1f5999 (member ctors), its init calls 0x23da8e/0x229706/
     // 0x1fac37, the dtor 0x1f5ba7 (member dtors) and the slots' Load/Save (FSFile Read/Write overloads give the
@@ -381,17 +379,12 @@ inline unsigned long EEUnitClassCount() { return (unsigned long)gUnitClassTable.
 // EEMHackANewUnit's "the sender's chosen class"), and "any unit type" for EEALasso::SelectUnits (was 0x366)
 const unsigned long kNoUnitClass = 0xffffffffUL;
 const unsigned long kAnyUnitType = 0xffffffffUL;
-// 0x531d58: the EEPM* physics model singletons (EEPMLand.cpp; the EEUC* ctors pass one to EEUnitClass) (provisional
-// name)
-extern EEPhysicsModel* gPhysicsModels[12];
 // Unit action names use the real UString value in EEUnitAction::sActionNames (0x563668).
 
 // 0x22c7e0 (cdecl): the key map of a unit class's +0x08 name (EEUnitClass ctor: mAIScript) (provisional name)
 // 0x563a6c is gUnitClassTable[0xf0] (inside the table, not after it): the wall class the ghost of unit type 0x42 adds
 // three of (EEGhostUnit::Create); there is no separate gWallUnitClass extern (the readers index the table)
 
-// 0x12a52e (cdecl): whether inUnit is seen by the current player (the land priest's sounds) (provisional name)
-bool EEIsSeen(EEUnit* inUnit);
 
 // 0x20b687 (cdecl): whether tile (inX, inY) takes a unit (special location; first argument 0) (provisional name)
 
