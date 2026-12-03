@@ -1124,7 +1124,10 @@ pub fn campaign_save(campaign: P, error: P) -> bool {
 pub fn update_checksum(manager: P) {
     let m = manager as *mut crate::screens::form_managers::EeScreensCampaignForm;
     // SAFETY: the live manager (the callers' Get())
-    let name = cat(&[&wide_text(unsafe { core::ptr::addr_of!((*m).mCampaignName) } as P), &text(O::CampaignExtension, 0, &[])]);
+    let name = cat(&[
+        &wide_text(unsafe { core::ptr::addr_of!((*m).mCampaignName) } as P),
+        &text(O::CampaignExtension, 0, &[]),
+    ]);
     let checksum = match find_data(&cat(&[b"Campaigns\\", &name])) {
         Some(spec) => {
             let (empty, name) = (C::new(b""), C::new(&name));

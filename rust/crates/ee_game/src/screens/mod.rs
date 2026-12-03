@@ -172,7 +172,6 @@ pub mod cursor;
 mod cursor_ffi;
 pub mod custom_campaign;
 pub mod debug_sound;
-pub(crate) mod form_managers;
 #[cfg(not(test))]
 mod debug_sound_ffi;
 pub mod dialog;
@@ -191,6 +190,7 @@ pub mod editor_conditions;
 pub mod editor_controls;
 #[cfg(test)]
 mod editor_cpp_consts_tests;
+pub(crate) mod form_managers;
 // the game UI's numbers against the C++ headers' (once its static_asserts)
 mod editor_direct;
 pub mod editor_effects;
