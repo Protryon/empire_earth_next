@@ -10,8 +10,9 @@
 use core::ffi::c_ulong;
 
 use ee_base::input::ffi::{
-    ee_input_entity_just_pressed, ee_input_entity_just_unpressed, ee_input_entity_value, ee_input_keyboard_entity,
-    ee_input_keyboard_modifiers, ee_input_keyboard_suspend, EeInputEntity,
+    ee_input_entity_just_double_pressed, ee_input_entity_just_pressed, ee_input_entity_just_unpressed,
+    ee_input_entity_value, ee_input_keyboard_entity, ee_input_keyboard_modifiers, ee_input_keyboard_suspend,
+    EeInputEntity,
 };
 use ee_base::input::system::{
     ee_input_keyboard_refresh_now, ee_input_keyboard_resume_now, ee_input_mouse_resume_window,
@@ -35,7 +36,7 @@ fn ui_key(key: EeUiKey) -> *const EeInputEntity {
 }
 
 /// `EEKey(key)`: the keyboard's entity (NULL when the keyboard has none).
-fn key(code: c_ulong) -> *const EeInputEntity {
+pub(crate) fn key(code: c_ulong) -> *const EeInputEntity {
     let mut e: *const EeInputEntity = core::ptr::null();
     // SAFETY: the system keyboard (NULL before ISInitialize: no entity)
     if unsafe { ee_input_keyboard_entity(system_keyboard(), code, &mut e) } != 0 {
@@ -51,6 +52,10 @@ pub(crate) fn mouse_left_just_pressed() -> bool {
 }
 pub(crate) fn mouse_left_down() -> bool {
     ee_input_entity_value(ui_key(EeUiKey::LeftMouse)) != 0
+}
+/// `UIManager::GetLMouseButton()->JustDoublePressed()`.
+pub(crate) fn mouse_left_just_double_pressed() -> bool {
+    ee_input_entity_just_double_pressed(ui_key(EeUiKey::LeftMouse))
 }
 pub(crate) fn mouse_left_just_unpressed() -> bool {
     ee_input_entity_just_unpressed(ui_key(EeUiKey::LeftMouse))

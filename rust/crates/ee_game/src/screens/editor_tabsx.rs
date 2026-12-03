@@ -966,7 +966,17 @@ macro_rules! statements {
     };
 }
 statements!(sempx_cpp, ee_screenscpp_sempx, sempx_record);
-statements!(seupx, ee_screenscpp_seupx);
+statements!(seupx_cpp, ee_screenscpp_seupx);
+
+/// The upgrade panel's statements: Rust's own (its status box and layout, the deletes; editor_sefmx_direct.rs), else
+/// the C++ host's.
+pub fn seupx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_sefmx_direct::seupx(op, p, i, f) {
+        return r;
+    }
+    seupx_cpp(op, p, i, f)
+}
 
 /// The map tab's statements: the controls made in Rust (editor_shells.rs), else the C++ host's.
 pub fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
@@ -975,7 +985,7 @@ pub fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
         return r;
     }
     #[cfg(not(test))]
-    if let Some(r) = crate::screens::editor_sefmx_direct::sempx(op, p, i) {
+    if let Some(r) = crate::screens::editor_sefmx_direct::sempx(op, p, i, f) {
         return r;
     }
     sempx_cpp(op, p, i, f)

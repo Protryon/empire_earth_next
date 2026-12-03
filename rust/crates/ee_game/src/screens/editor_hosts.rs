@@ -390,7 +390,10 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEOBX_LBUTTON_JUST => return Ffi.mouse_left_just_pressed() as i32,
             EE_SCREENS_SEOBX_RBUTTON_JUST => return Ffi.mouse_right_just_pressed() as i32,
-            _ => return cpp(sys::ee_screenscpp_seobx, op, p, i, f),
+            _ => {
+                return crate::screens::editor_seunx_direct::seobx(op, p, i, f)
+                    .unwrap_or_else(|| cpp(sys::ee_screenscpp_seobx, op, p, i, f))
+            }
         }
     }
     0
@@ -680,6 +683,10 @@ fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Opti
             }
             EE_SCREENS_SEETX_CHECK_GETEXT | EE_SCREENS_SEETX_RADIO_GETEXT => {
                 found(p[2], label_text());
+            }
+            EE_SCREENS_SEETX_CLASS_COUNT => {
+                let t = ee_sim::world::view::WorldRead::begin();
+                return Some(ee_sim::world::view::ClassView::count(&t) as c_ulong as i32);
             }
             EE_SCREENS_SEETX_YELLOW => text_fg(p[0], [254.0 / 255.0, 247.0 / 255.0, 32.0 / 255.0]),
             EE_SCREENS_SEETX_TRANSPARENT => ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(p[0]), true),

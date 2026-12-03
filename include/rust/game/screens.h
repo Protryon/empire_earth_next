@@ -16388,6 +16388,10 @@ void *ee_screens_sepl_control(const EeScreensSePlayers *screen,
                               uint32_t row,
                               uint32_t which);
 
+/// `gSefxText`'s bytes (NUL-terminated; they live until its next string): the editor's exit question
+/// (`EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT`, the C++'s).
+const char *ee_screens_sefx_text();
+
 /// `EESELoadThread::EESELoadThread(editor, priority)`.
 void ee_screens_selt_construct(void *thread, void *editor, long priority);
 
