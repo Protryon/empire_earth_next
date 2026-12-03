@@ -203,11 +203,11 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxTileSeenByLocal: return As<EETile>(c->h)->IsSeenBy(gWorld.GetCurrentPlayer());
     case EeFixtureOp::FxNearestTown: return Handle(reinterpret_cast<EEAIArea*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, u, 0, 0, 0))));
     case EeFixtureOp::FxGoalKind: return As<EEUnitGoal>(c->h)->mKind;
-    case EeFixtureOp::FxGoalGatherResource: return Handle(GOAL->GetGatherResource());
+    case EeFixtureOp::FxGoalGatherResource: return (int64_t)ee_units_goal_call(EE_UNITS_GOAL_GATHER_FIELDS, GOAL, 0, 0, NULL);
     case EeFixtureOp::FxGoalAttackTarget: return Handle(GOAL->GetAttackTarget());
     case EeFixtureOp::FxGoalPatrolTarget: return Handle(EEUnitGoal::Of<EEComplexUnit>(GOAL->Call(EE_UNITS_GOAL_PATROL_TARGET)));
     case EeFixtureOp::FxGoalPatrolGroup: return Handle(EEUnitGoal::Of<EEPPatrolGroup>(GOAL->Call(EE_UNITS_GOAL_PATROL_GROUP)));
-    case EeFixtureOp::FxGoalLocationAt: c->f[0] = i[0] == 0 ? GOAL->GetLocation().GetX() : GOAL->GetLocation().GetY();
+    case EeFixtureOp::FxGoalLocationAt: c->f[0] = i[0] == 0 ? ee_units_location_goal_point((uint64_t)(uintptr_t)GOAL).mX : ee_units_location_goal_point((uint64_t)(uintptr_t)GOAL).mY;
         return 0;
     case EeFixtureOp::FxGoalGroundAt: c->f[0] = i[0] == 0 ? ee_combat_ground_target_point(EEUnitGoal::H(GOAL)).mX : ee_combat_ground_target_point(EEUnitGoal::H(GOAL)).mY;
         return 0;

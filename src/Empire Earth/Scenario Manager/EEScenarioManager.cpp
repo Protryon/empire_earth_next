@@ -798,9 +798,9 @@ extern "C" int64_t ee_scenariocpp_host_world(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WORLD_LOAD_PUSH: inRun->mLoad.push_back(SMEComplex(a[0])); return 0;
     case EE_SCENARIO_WORLD_LOAD_COUNT: return (int64_t)inRun->mLoad.size();
     case EE_SCENARIO_WORLD_LOAD_AT: return SMEID(inRun->mLoad[(size_t)a[0]]);
-    case EE_SCENARIO_WORLD_GOAL_VALID: return inRun->mGoal->Field(EE_UNITS_GOAL_LOAD_FIELDS, 4) != 0;
+    case EE_SCENARIO_WORLD_GOAL_VALID: return ee_units_goal_field(EE_UNITS_GOAL_LOAD_FIELDS, inRun->mGoal, 4) != 0;
     case EE_SCENARIO_WORLD_GOAL_DELETE: delete inRun->mGoal; return 0;
-    case EE_SCENARIO_WORLD_GOAL_LOAD_TILE: return ee_scenario_pack_xy((long)inRun->mGoal->Field(EE_UNITS_GOAL_LOAD_FIELDS, 2), (long)inRun->mGoal->Field(EE_UNITS_GOAL_LOAD_FIELDS, 3));
+    case EE_SCENARIO_WORLD_GOAL_LOAD_TILE: return ee_scenario_pack_xy((long)ee_units_goal_field(EE_UNITS_GOAL_LOAD_FIELDS, inRun->mGoal, 2), (long)ee_units_goal_field(EE_UNITS_GOAL_LOAD_FIELDS, inRun->mGoal, 3));
     case EE_SCENARIO_WORLD_REJECTED_COUNT: return (int64_t)inRun->mRejected.size();
     case EE_SCENARIO_WORLD_GROUP_SPREAD: ee_units_ag_spread_around_tile((uint64_t)(uintptr_t)inRun->mGroup, (int32_t)(long)a[0], (int32_t)(long)a[1], 0); return 0;
     case EE_SCENARIO_WORLD_UPDATE_ACTIVE: ee_gamecpp_world_update_active(); return 0;

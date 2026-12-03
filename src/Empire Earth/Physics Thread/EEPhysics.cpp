@@ -366,7 +366,7 @@ extern "C" uint64_t ee_units_pm_host_goal(int32_t inWhich, uint64_t inGoal, floa
     case 1: return PMObject(static_cast<EEUGRust*>(theGoal)->GetAttackTarget());
     case 2: return PMObject(EEHealGoalCast(theGoal));
     case 3: return ee_combat_heal_target(EEUnitGoal::H(theGoal));
-    case 4: return PMObject(static_cast<EEUGRust*>(theGoal)->GetGatherResource());
+    case 4: return (int64_t)ee_units_goal_call(EE_UNITS_GOAL_GATHER_FIELDS, static_cast<EEUGRust*>(theGoal), 0, 0, NULL);
     case 5: return (uint64_t)theGoal->Call(EE_UNITS_GOAL_BUILD_FIELDS);
     case 6: return PMObject(EECastCalamityGoalCast(theGoal));
     case 7: ee_units_goal_point(EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION, theGoal->Base(), 0, reinterpret_cast<float(*)[3]>(outPoint), false); return 0;

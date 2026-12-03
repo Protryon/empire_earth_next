@@ -57,19 +57,12 @@ public:
     static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }
     // the object of a handle a body answers
     template <class T> static T* Of(int64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
-    // one field of a body's answer block
-    int64_t Field(int32_t inOperation, int inIndex) const;
 
     // (a new location goal: ee_units_goal_new_location, a gather goal: ee_units_goal_new_io(kGoalGather, ...))
-    // the location goal's point (the record's, no host call)
-    GE3DPoint GetLocation() const;
-    void SetLocation(const GE3DPoint& inLocation);
 
     // an attack on a unit's target (kGoalAttackUnit; ee_combat goal_objects.rs)
     EEUnit* GetAttackTarget() const;
     // (a load goal: ee_units_goal_new_load, goal_calls.rs)
-    // a gather goal's resource
-    EEUnit* GetGatherResource();
 
     // the members (mIsActive +0x04 of the original, mKind, mAction, mStartTime, mCreationTime, mID, mPathAttempts,
     // mB1C, mB1D): the Rust record EeUnitsGoalBase, the base above (ee_sim units goal_obj.rs)
