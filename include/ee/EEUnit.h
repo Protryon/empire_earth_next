@@ -137,7 +137,6 @@ public:
     long GetHitPoints() const { return this->mHitPoints; }
     EEPlayer* GetPlayer() const { return this->mPlayer; }
     // inline setters (`if (m != v) m = v`; EEUCResource::SimpleUnitCreated) (provisional names)
-    void SetResourceAmount(long inValue) { if (this->mResourceAmount != inValue) this->mResourceAmount = inValue; }
     // inline in the real header (out-of-line COMDAT 0x9d5e: mPlayer->mTechnologies->Get(mUnitClass's +0x1e4)); body not
     // reconstructed yet, so declared out of line here (the logic bomb calls it out of line) (provisional name)
     EETechTreeNode* GetTechTreeNode();
@@ -230,7 +229,6 @@ public:
     void SetHeight(float inHeight) { if (this->mHeight != inHeight) this->mHeight = inHeight; }  // inline (provisional name)
     void SetIsDeletable(bool inValue) { if (this->mIsDeletable != inValue) this->mIsDeletable = inValue; }  // inline (contagion functors) (provisional name)
     // inline (EEUCLandTransport::BadlyHurt 0x217017: const operator[], `lea; mov [eax]`) (provisional name)
-    EEComplexUnit* GetCargo(unsigned long inIndex) const { return this->mCargo.mData[inIndex]; }
     bool CanTake(EEComplexUnit* inCargo, unsigned long inValue) { return this->mResourceType == kResourceAny || this->mResourceType == inValue ? true : false; }    // 0x1f6a1a (mU38 is 1 or inValue) (provisional name)
     // inline in the real header (out-of-line COMDAT 0x1ed63b, first emitted by EEActiveGroup.cpp): the first goal queued
     // in mGoalQueues[inIndex], 0 if none; declared out of line here (provisional name)
@@ -245,7 +243,6 @@ public:
     void Set2DPosition(const U2DPoint<float>& inPoint) { if (this->mU0DC != inPoint) this->mU0DC = inPoint; }
     // time warp (provisional names)
     // inline (COMDAT 0xd5c5 after its first user EECPASGUSpaceCarrier::Retarget)
-    unsigned long GetNumCargoUnits() { return this->mCargo.mCount; }
     // 0x229314: a free tile near inUnit for this unit (EEMPathTo; returns a distance; provisional name)
 
     // 0xc7486 (EEMessage.cpp's range; EEActiveGroup::SpreadAroundUnit/SpreadAroundResource call it): stats +0xd8 > 0 and the table
@@ -313,9 +310,6 @@ public:
     // OrderRepair and ClearBuildTargets clear it, and so does going idle with an empty build queue.
 };
 
-// 0x246c87 (cdecl): the complex unit acting on inUnit, 0 if none (SetGatheredResource) (provisional name)
-EEComplexUnit* EEGetWaitingGatherer(EEUnit* inUnit);
-
 // The weapon kinds of a unit class (EEUnitClass::GetWeapon; only the bound is named, by EEUGAttackUnit's assert)
 enum EEUnitClassWeapon { kWeaponTotal = 6, keeucwTotal = kWeaponTotal /* spelled this way in the original's assert strings */ };
 
@@ -342,9 +336,6 @@ const unsigned long kAnyUnitType = 0xffffffffUL;
 
 // EEActiveGroup (the group object at EEComplexUnit +0x1c8) is defined in ee/EEPlayer.h after its base EEGroup
 // (RTTI EEActiveGroup > EEGroup, ctor 0x1ebc86)
-
-// 0x24e518 (cdecl; 17 callers, the meteor storm after it has placed its meteor) provisional name and argument types
-void EEUpdateUnitTile(GETransformation* inTransformation, EEComplexUnit* inUnit, long* outX, long* outY);
 
 // A unit type (RTTI EEUnitClass > UReferenceCounter; vtable 0x447b10; EEUnitClass.cpp around 0x2358b1). Names
 // are provisional.
@@ -381,7 +372,6 @@ public:
     // the table; guarded dtor: a class static) (provisional name)
     // The kinds' bodies (the EEUC* classes' members until R5b.4 round 32: EEUnitClassAir, -Buildings,
     // -Transports, -Shots, -People and -Ground.cpp); the overrides' run behind the dispatchers
-    bool IsSidePart(EEComplexUnit* inGate) { return inGate->mNextPart == NULL && inGate->mPreviousPart != NULL || inGate->mNextPart != NULL && inGate->mNextPart->mNextPart == NULL && inGate->mPreviousPart != NULL; }    // the gate's (EEAIAStarBoundedPathGoalModifiers.cpp)
 
     // inline (EEContagionFunctor::CanInfect 0xb66ff loads both before the virtual call)
     unsigned long GetCategory() const { return this->mCategory; }
