@@ -72,7 +72,7 @@ thread_local! {
 type Tile = [i32; 2];
 
 // the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
-use crate::units::pm_host::{ee_units_pm_host_ground_point, ee_units_pm_host_mesh, ee_units_pm_host_terrain_tilt};
+use crate::units::pm_host::{ee_units_pm_host_ground_point, ee_units_pm_host_mesh};
 use crate::units::uu_host::ee_units_uu_host_mesh_z;
 
 /// A gate body's unit list by its handle ([`gate_units`]).
@@ -285,20 +285,13 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             unsafe { crate::units::cu_fwd_view::unit_dereference(x.a) };
             0
         }
-        // the world's map (the one map the bodies pass): the ground point of f, the terrain's pitch or roll under the
-        // transformation at b, the mesh's height at f's x and y or at the vertex (b, c)
-        EE_UNITS_UC_GROUND_POINT | EE_UNITS_UCG_GROUND_POINT | EE_UNITS_UCS_GROUND_POINT => {
+        // the world's map: the ground point of f, the mesh's height at f's x and y or at the vertex (b, c) (CreateUnit's
+        // map, which may be one being made, stays the C++ host's)
+        EE_UNITS_UCG_GROUND_POINT | EE_UNITS_UCS_GROUND_POINT => {
             let mut out = [0.0f32; 3];
             // SAFETY: the C++ map read into a local
             unsafe { ee_units_pm_host_ground_point(f[0], f[1], f[2], out.as_mut_ptr()) };
             f[..3].copy_from_slice(&out);
-            0
-        }
-        EE_UNITS_UC_TERRAIN_PITCH | EE_UNITS_UC_TERRAIN_ROLL => {
-            // SAFETY: the body's transformation (sixteen floats)
-            f[0] = unsafe {
-                ee_units_pm_host_terrain_tilt(b as usize as *const f32, u8::from(op == EE_UNITS_UC_TERRAIN_ROLL))
-            };
             0
         }
         EE_UNITS_UCG_MESH_Z | EE_UNITS_UCB_MESH_Z => {
