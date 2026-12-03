@@ -168,14 +168,31 @@ fn call(call: EeWonRunCall, a: isize, op: &dyn Fn(Op, isize) -> isize) -> isize 
 
 /// The ops answered in the game over the lobby's ping logic (LobbyServiceSupport.cpp's forwards until R6 WON lobby and
 /// network round 41; `None`: the host's).
-fn game_run_op(o: Op) -> Option<isize> {
+fn game_run_op(o: Op, a: isize) -> Option<isize> {
     use crate::lobbyprv::{logic_call, Logic};
     use crate::logics::EeWonLogicCall as LC;
     match o {
         Op::PingsToDo => logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
         Op::KillPings => logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
-        _ => None,
+        _ => game_window_op(o, a),
     }
+}
+
+/// The ops on the lobby's window manager and the failure dialog's window, in the game (RunHost's until R6 WON round
+/// 54): the default manager, its message loop and the loop's end, a window's visibility.
+fn game_window_op(o: Op, a: isize) -> Option<isize> {
+    use ee_won_gui::gamewin::made;
+    use ee_won_gui::wmobj::EeWonWmCall as W;
+    if !ee_won_gui::compobj::is_real_game() {
+        return None;
+    }
+    Some(match o {
+        Op::LobbyWindow => ee_won_gui::gamewin::ee_won_wm_default() as isize,
+        Op::MessageLoop => made::call(a, W::MessageLoop, 0, 0),
+        Op::ExitMessageLoop => made::call(a, W::ExitMessageLoop, 0, 0),
+        Op::WindowVisible => made::window_visible(a) as isize,
+        _ => return None,
+    })
 }
 
 /// One of the lobby's run functions over the host `host`.
@@ -184,7 +201,7 @@ fn game_run_op(o: Op) -> Option<isize> {
 /// `host` answers the ops (RunHost).
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobbyrun_call(host: EeWonRunHostFn, run: EeWonRunCall, a: isize) -> isize {
-    let op = |o: Op, a: isize| match (game_run_op(o), host) {
+    let op = |o: Op, a: isize| match (game_run_op(o, a), host) {
         (Some(r), _) => r,
         // SAFETY: the contract
         (None, Some(f)) => unsafe { f(o, a) },

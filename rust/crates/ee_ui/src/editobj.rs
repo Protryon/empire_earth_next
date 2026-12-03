@@ -1019,7 +1019,6 @@ pub unsafe extern "C" fn ee_ui_edit_new(
 ///
 /// # Safety
 /// `edit` came from `ee_ui_edit_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_edit_free(edit: *mut EeUiEdit) {
     crate::direct::forget(crate::direct::Kind::Edit, edit as *const core::ffi::c_void);
     if edit.is_null() {

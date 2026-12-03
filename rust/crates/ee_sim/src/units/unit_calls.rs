@@ -255,4 +255,14 @@ pub mod shims {
         // SAFETY: the RTS bodies hand a live unit
         unsafe { crate::units::cu_fwd_view::unit_dereference(unit as u64) }
     }
+
+    /// `EEUnitStoreLinked(unit)` (units round 21: was EEComplexUnit.cpp's `ee_rtsucpp_store_linked`)
+    pub fn store_linked(unit: usize) {
+        crate::units::us_fill::game::ee_units_store_linked(unit as u64)
+    }
+
+    /// `EEUnitStoreRemove(unit)` (units round 21: was EEComplexUnit.cpp's `ee_rtsucpp_store_remove`)
+    pub fn store_remove(unit: usize) {
+        crate::units::us_fill::game::ee_units_store_remove_object(unit as u64)
+    }
 }

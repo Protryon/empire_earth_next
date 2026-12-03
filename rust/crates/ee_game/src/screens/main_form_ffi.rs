@@ -118,7 +118,6 @@ pub extern "C" fn ee_screens_main_form_show_information(call: *mut c_void) {
 }
 
 /// `EEUIFMainGame`'s constructor after `UIForm`'s, over the host's call record (it reads no control).
-#[no_mangle]
 pub extern "C" fn ee_screens_main_form_construct(call: *mut c_void) {
     main_form::construct(&mut Host(call));
 }

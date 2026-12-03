@@ -271,7 +271,6 @@ extern EEToHitTable gToHitTable;           // 0x5318e8 (Empire Earth.cpp; as EEC
 // descriptor): 0.5f (the trample minimum: ee_units pm_flight.rs), 0.75f, 1.0f, 4000, 2000, 1.
 static EEPhysicsModel sPhysicsModels[12] = {EEPhysicsModel(0), EEPhysicsModel(1), EEPhysicsModel(2), EEPhysicsModel(3), EEPhysicsModel(4), EEPhysicsModel(5), EEPhysicsModel(6), EEPhysicsModel(7), EEPhysicsModel(8), EEPhysicsModel(9), EEPhysicsModel(10), EEPhysicsModel(11)};
 EEPhysicsModel* gPhysicsModels[12] = {&sPhysicsModels[0], &sPhysicsModels[1], &sPhysicsModels[2], &sPhysicsModels[3], &sPhysicsModels[4], &sPhysicsModels[5], &sPhysicsModels[6], &sPhysicsModels[7], &sPhysicsModels[8], &sPhysicsModels[9], &sPhysicsModels[10], &sPhysicsModels[11]};
-long gUnitAIWaitScale = 4000;               // 0x4c2374 (EEUnitAI 0x22eca0's wait scale; provisional name)
 extern unsigned long gCollisionPeriod;      // 0x4c237c (the collision period; it and gCollisionDetectionUnit 0x4c2378 are Rust's: gamecpp globals.rs)
 
 // Reads world table entry 79's float (the trample's minimum squared distance) for the models
@@ -288,7 +287,7 @@ bool EEComplexUnit::IsSwimming()
 {
     return this->HasSwimAnimation() && this->mTile && this->mTile->mTerrainType == kTerrainDeepWater
         && this->mUnitClass->GetCruiseAltitude()
-            > ::gWorld.mMap->mTerrainMesh.GetMeshZ(this->mPhysicalModel.GetLocation().GetX(), this->mPhysicalModel.GetLocation().GetY());
+            > ::gWorld.mMap->mTerrainMesh->GetMeshZ(this->mPhysicalModel.GetLocation().GetX(), this->mPhysicalModel.GetLocation().GetY());
 }
 
 // Returns whether the unit can move on terrain kind 1 and its model has more than one frame of animation 2
@@ -320,12 +319,12 @@ extern "C" uint32_t ee_units_pm_host_collision(uint8_t inFlags)
 
 extern "C" void ee_units_pm_host_set_transformation(uint64_t inObject, const float* inMatrix)
 {
-    PMUnit(inObject)->SetTransformation(PMMatrix(inMatrix), true);
+    ee_units_cu_set_transformation(PMUnit(inObject), &static_cast<const GETransformation&>(PMMatrix(inMatrix)), true);
 }
 
 extern "C" void ee_units_pm_host_refresh_transformation(uint64_t inObject)
 {
-    PMUnit(inObject)->SetTransformation(PMUnit(inObject)->mPhysicalModel.GetLocation(), true);
+    ee_units_cu_set_transformation(PMUnit(inObject), &PMUnit(inObject)->mPhysicalModel.GetLocation(), true);
 }
 
 extern "C" void ee_units_pm_host_set_location(uint64_t inObject, const float* inMatrix)
@@ -335,7 +334,7 @@ extern "C" void ee_units_pm_host_set_location(uint64_t inObject, const float* in
 
 extern "C" void ee_units_pm_host_set_location_point(uint64_t inObject, float inX, float inY, float inZ)
 {
-    PMUnit(inObject)->SetLocation(GE3DPoint(inX, inY, inZ), true);
+    ee_units_cu_set_location(PMUnit(inObject), inX, inY, inZ, true);
 }
 
 extern "C" void ee_units_pm_host_update_tile(uint64_t inObject, float* ioMatrix, long* outTile)
@@ -366,12 +365,12 @@ extern "C" uint64_t ee_units_pm_host_goal(int32_t inWhich, uint64_t inGoal, floa
     case 0: return PMObject(EEAttackUnitCast(theGoal));
     case 1: return PMObject(static_cast<EEUGRust*>(theGoal)->GetAttackTarget());
     case 2: return PMObject(EEHealGoalCast(theGoal));
-    case 3: return PMObject(static_cast<EEUGRust*>(theGoal)->GetHealTarget());
+    case 3: return ee_combat_heal_target(EEUnitGoal::H(theGoal));
     case 4: return PMObject(static_cast<EEUGRust*>(theGoal)->GetGatherResource());
-    case 5: return PMObject(static_cast<EEUGRust*>(theGoal)->GetBuildTarget());
+    case 5: return (uint64_t)theGoal->Call(EE_UNITS_GOAL_BUILD_FIELDS);
     case 6: return PMObject(EECastCalamityGoalCast(theGoal));
-    case 7: static_cast<EEUGRust*>(theGoal)->GetCalamityTargetLocation(*reinterpret_cast<GE3DPoint*>(outPoint)); return 0;
-    case 8: theGoal->GetGoalLocation(*reinterpret_cast<GE3DPoint*>(outPoint)); return 0;
+    case 7: ee_units_goal_point(EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION, theGoal->Base(), 0, reinterpret_cast<float(*)[3]>(outPoint), false); return 0;
+    case 8: ee_units_goal_point(EE_UNITS_GOAL_LOCATION, theGoal, 0, (float(*)[3])outPoint, true); return 0;
     case 9: return EEGoalHasLocation(theGoal) ? 1 : 0;
     default: outPoint[0] = ee_units_goal_location_yaw_any(theGoal->Base()); return 0;
     }
@@ -407,17 +406,17 @@ extern "C" void ee_units_pm_host_ground_point(float inX, float inY, float inZ, f
 
 extern "C" float ee_units_pm_host_terrain_tilt(const float* inMatrix, uint8_t inRoll)
 {
-    return inRoll ? ::gWorld.mMap->GetTerrainRoll(PMMatrix(inMatrix)) : ::gWorld.mMap->GetTerrainPitch(PMMatrix(inMatrix));
+    return inRoll ? ee_gamecpp_map_terrain_roll(::gWorld.mMap, GERust(PMMatrix(inMatrix))) : ee_gamecpp_map_terrain_pitch(::gWorld.mMap, GERust(PMMatrix(inMatrix)));
 }
 
 // the terrain mesh's left, right, front and back planes (each its point and normal: six floats)
 extern "C" const float* ee_units_pm_host_edge_plane(int32_t inWhich)
 {
     switch (inWhich) {
-    case 0: return &::gWorld.mMap->mTerrainMesh.GetLeftPlane().GetPoint().mX;
-    case 1: return &::gWorld.mMap->mTerrainMesh.GetRightPlane().GetPoint().mX;
-    case 2: return &::gWorld.mMap->mTerrainMesh.GetFrontPlane().GetPoint().mX;
-    default: return &::gWorld.mMap->mTerrainMesh.GetBackPlane().GetPoint().mX;
+    case 0: return &::gWorld.mMap->mTerrainMesh->GetLeftPlane().GetPoint().mX;
+    case 1: return &::gWorld.mMap->mTerrainMesh->GetRightPlane().GetPoint().mX;
+    case 2: return &::gWorld.mMap->mTerrainMesh->GetFrontPlane().GetPoint().mX;
+    default: return &::gWorld.mMap->mTerrainMesh->GetBackPlane().GetPoint().mX;
     }
 }
 
@@ -425,8 +424,8 @@ extern "C" const float* ee_units_pm_host_edge_plane(int32_t inWhich)
 extern "C" float ee_units_pm_host_mesh(int32_t inWhich, float inX, float inY)
 {
     switch (inWhich) {
-    case 0: return ::gWorld.GetMap()->mTerrainMesh.GetIsValidTile(UMFloorUnsigned(inX), UMFloorUnsigned(inY)) ? 1.0f : 0.0f;
-    default: return ::gWorld.GetMap()->mTerrainMesh.GetMeshZ(inX, inY);
+    case 0: return ::gWorld.GetMap()->mTerrainMesh->GetIsValidTile(UMFloorUnsigned(inX), UMFloorUnsigned(inY)) ? 1.0f : 0.0f;
+    default: return ::gWorld.GetMap()->mTerrainMesh->GetMeshZ(inX, inY);
     }
 }
 

@@ -21,14 +21,11 @@ class StringParser {
 public:
 #include EE_WON_DRV(Parser_StringParser) // the drivers' members
     // a matched prefix is not rewound when input follows it
-    bool Is(const char* theStr) { return ee_won_parser_is(this->Text(), this->Unit(), &this->mPos, theStr); }
     StringParser() : mPos(0), mWide(false) { mNarrow=""; }
     void Set(const char* theStr) { mNarrow=theStr; this->mPos=0; this->mWide=false; }
     void Set(const wchar_t* theStr) { mWideText=theStr; this->mPos=0; this->mWide=true; }
-    const char* GetStr() { return mNarrow; }
     StringParser(const char* inText) { this->Set(inText); }
     StringParser(const wchar_t* inText) { this->Set(inText); }
-    bool EndOfString() { return ee_won_parser_get_wchar(this->Text(), this->Unit(), this->mPos, 0) == 0; } //2a4940
     // a bare or quoted (escapes, L"...", "a"+"b") token, trailing whitespace trimmed; always true
     bool ReadString(std::wstring& outString, bool inStopAtWhitespace) //2a4ff0
     {
@@ -37,20 +34,9 @@ public:
         return true;
     }
     // decimal or 0x hex with an optional '-'; true when the cursor moved (a lone '-' or '0x' too)
-    bool ReadValue(int& outValue) //2a53d0
-    { int32_t v = 0; if (!ee_won_parser_read_int(this->Text(), this->Unit(), &this->mPos, &v)) return false; outValue = v; return true; }
     // the SDK's 64-bit read accumulates in an int, as ReadValue(int&)
-    bool ReadValue(__int64 &theInt64) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theInt64 = anInt; return aRet; }
     // the sized reads store only on success (the original stored an uninitialised int after a failed read)
-    bool ReadValue(unsigned __int64 &theInt64)  { __int64 anInt64; bool aRet = this->ReadValue(anInt64); if (aRet) theInt64 = anInt64; return aRet; }
-    bool ReadValue(long &theLong) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theLong = anInt; return aRet; }
-    bool ReadValue(unsigned long &theLong) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theLong = anInt; return aRet; }
-    bool ReadValue(short &theShort) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theShort = (short)anInt; return aRet; }
-    bool ReadValue(unsigned short &theShort) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theShort = (unsigned short)anInt; return aRet; }
-    bool ReadValue(char &theByte) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theByte = (char)anInt; return aRet; }
-    bool ReadValue(unsigned char &theByte) { int anInt; bool aRet = this->ReadValue(anInt); if (aRet) theByte = (unsigned char)anInt; return aRet; }
     // true/yes/on/y/t/1 or false/no/off/n/f/0; another word is consumed and leaves the value
-    bool ReadValue(bool& outValue) { return ee_won_parser_read_bool(this->Text(), this->Unit(), &this->mPos, &outValue); } //2a5550
     bool ReadString(std::string& outString, bool inStopAtWhitespace)
     {
         outString.erase();

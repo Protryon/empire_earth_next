@@ -54,7 +54,6 @@ pub extern "C" fn ee_ui_slider_change_new(label: *mut c_void, modifier: f32, off
 ///
 /// # Safety
 /// `event` came from `ee_ui_slider_change_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_slider_change_free(event: *mut EeUiSliderChange) {
     if !event.is_null() {
         // SAFETY: the contract
@@ -96,7 +95,6 @@ pub unsafe extern "C" fn ee_ui_slider_change_set(
 ///
 /// # Safety
 /// `event` is live; `slider` is the C++ `UISlider` the event fired for.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_slider_change_process(event: *const EeUiSliderChange, slider: *mut c_void) -> c_long {
     // SAFETY: the contract
     let e = unsafe { &*event };

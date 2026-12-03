@@ -462,19 +462,21 @@ pub extern "C" fn ee_gamecpp_startup_graphics() {
 /// ...) in their order, and the list's shutdown.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_persistents() {
-    use super::persist_save::{PS_TAG_CAMERA, PS_TAG_MULTIPLAYER, PS_TAG_SEED, PS_TAG_WORLD};
-    // (the seed, camera, world and multiplayer prototypes are Rust's: player/tech round 11)
+    use super::persist_save::{
+        PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SEED, PS_TAG_WORLD,
+    };
+    // (the seed, camera, world, multiplayer, players and calamities prototypes are Rust's: player/tech rounds 11, 12)
     for (op, tag) in [
         (Some(O::PersistChecksum), 0),
         (None, PS_TAG_SEED),
         (Some(O::PersistMap), 0),
         (None, PS_TAG_CAMERA),
-        (Some(O::PersistPlayers), 0),
+        (None, PS_TAG_PLAYERS),
         (Some(O::PersistScenario), 0),
         (None, PS_TAG_WORLD),
         (None, PS_TAG_MULTIPLAYER),
         (Some(O::PersistEffects), 0),
-        (Some(O::PersistCalamity), 0),
+        (None, PS_TAG_CALAMITIES),
         (Some(O::PersistEnvironment), 0),
     ] {
         match op {
@@ -1292,7 +1294,20 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     h(O::PathManagerClear, 0, &[]);
     h(O::TileReleaseUnitListPool, 0, &[]);
     h(O::DoppelgangerRelease, 0, &[]);
-    h(O::ReportLeakingUnits, 0, &[]);
+    // EEReportLeakingUnits() (ee_sim u12a_small.rs; units round 21: was EEComplexUnit.cpp's)
+    // SAFETY: no unit (the pool's own walk)
+    unsafe {
+        ee_sim::units::u12a_small::game::ee_units_cu_tiny(
+            ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_REPORT_LEAKING,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            0,
+            0,
+            0.0,
+            0.0,
+            0.0,
+        )
+    };
     ee_sim::units::script::ee_units_script_delete_all();
     h(O::ReleaseUnitClasses, 0, &[]);
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(0, &[962], &[]) as usize;

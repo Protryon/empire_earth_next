@@ -194,6 +194,25 @@ pub const EE_SCREENS_LE_RULE_ENGINES: u32 = 19;
 pub const EE_SCREENS_LE_RULE_DEFAULT_COLOUR: u32 = 20;
 pub const EE_SCREENS_LE_RULE_STARTING_CITIZENS: u32 = 21;
 
+/// One of the rules' values (EE_SCREENS_LE_RULE_*): the epochs' and engines' are Rust's, the rest the C++ rules'
+/// tables (EEScreens.cpp `ee_screenscpp_rc_le_rule`).
+#[cfg(not(test))]
+pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
+    /// cbindgen:ignore
+    mod sys {
+        extern "C" {
+            pub fn ee_screenscpp_rc_le_rule(which: u32, arg: u32) -> u32;
+        }
+    }
+    match which {
+        EE_SCREENS_LE_RULE_EPOCHS => ee_sim::tech::tech_ids::ee_tech_epoch_count() as u32,
+        EE_SCREENS_LE_RULE_EPOCH_TITLE => ee_sim::tech::tech_ids::ee_tech_epoch_title_id(arg as i32) as u32,
+        EE_SCREENS_LE_RULE_ENGINES => crate::cp_engine::ee_cp_engine_choice_count() as u32,
+        // SAFETY: the C++ rules' tables (read on the UI thread, as the lobby always did)
+        _ => unsafe { sys::ee_screenscpp_rc_le_rule(which, arg) },
+    }
+}
+
 /// The forms a host call names (the event's: [`LE_FORM_EVENT`]).
 pub const LE_FORM_LOBBY: u32 = 26;
 pub const LE_FORM_LOAD: u32 = 4;

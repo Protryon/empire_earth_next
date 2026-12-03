@@ -50,7 +50,6 @@ mod ffi {
 
     /// `EEScreenEvent::ProcessEvent`: the event `event` with its arguments on `form` from `entity`; a screen event's
     /// code without arguments goes on to `ee_screens_event`.
-    #[no_mangle]
     pub unsafe extern "C" fn ee_screens_event_args(
         event: u32,
         a: usize,

@@ -485,8 +485,6 @@ WON_TESTS = {
     "won_socket_test": "won_ops_test",
     # the socket ops, BlockingSocket / QueueSocket, the async op machinery and WONAPICore's threads
     "won_ops_test": [],  # (WONAPICore is header-only: ee_won apicore.rs; the C++ hooks are WONRouting.h's, ConfigObject's host WONLobbyConfig.h's: AsyncOp.cpp went in R6 WON lobby and network round 44)
-    # the async machinery's events (golden: rust/crates/ee_won_net/src/golden_asyncop.txt, recorded over the C++ classes)
-    "won_asyncop_test": "won_ops_test",
     # the socket classes' events (golden: rust/crates/ee_won_net/src/golden_sockobj.txt, recorded over the C++ classes)
     "won_sockobj_test": "won_ops_test",
     # the references and lifetimes of the queue socket, the UDP manager and its ops, the timer, the op container and

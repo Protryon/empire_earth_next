@@ -12,7 +12,7 @@ tables! {
         BgVirtStretched => x chains::bg_stretched,
         BgVirtTiled => x chains::bg_tiled,
         BgBitmapNew => r ee_uicpp_bg_bitmap_new,
-        BgBitmapRelease => v ee_uicpp_bg_bitmap_release,
+        BgBitmapRelease => x chains::ref_release_a,
         BgBitmapTexture => r ee_uicpp_bg_bitmap_texture,
         BgBitmapSetTexture => v ee_uicpp_bg_bitmap_set_texture,
         BgFormRect => x chains::bg_form_rect,
@@ -99,9 +99,9 @@ tables! {
         FontName => r ee_uicpp_font_name,
         FontNameDelete => v ee_uicpp_font_name_delete,
         FontCompare => r ee_uicpp_font_compare,
-        FontReference => v ee_uicpp_font_reference,
+        FontReference => x chains::ref_reference_a,
         FontNew => x font_new,
-        FontRelease => v ee_uicpp_font_release,
+        FontRelease => x chains::ref_release_a,
     }
     /// the manager's calls out (a the form, event, bitmap, texture, lock or sound instance)
     manager {
@@ -123,8 +123,8 @@ tables! {
         MgrVirtUpdateKeyboard => r ee_uicpp_mgr_virt_update_keyboard,
         MgrVirtUpdateMouse => r ee_uicpp_mgr_virt_update_mouse,
         MgrSetBlending => v ee_uicpp_mgr_set_blending,
-        MgrTextureRelease => v ee_uicpp_mgr_texture_release,
-        BitmapRelease => v ee_uicpp_mgr_bitmap_release,
+        MgrTextureRelease => x chains::texture_release_a,
+        BitmapRelease => x chains::ref_release_a,
         MgrLockDelete => x own::lock_delete,
         FormLockEnter => x own::lock_enter,
         FormLockLeave => x own::lock_leave,
@@ -245,7 +245,7 @@ tables! {
         FormMusicStop => x chains::form_music_stop,
         FormMusicStart => v ee_uicpp_form_music_start,
         FormCreateFormEvent => x chains::form_create_form_event,
-        FormManagerDelete => v ee_uicpp_form_manager_delete,
+        FormManagerDelete => x chains::form_manager_delete,
         FormNow => x own::now,
         FormLockDelete => x own::lock_delete,
         FormLockEnter => x own::lock_enter,
@@ -280,7 +280,7 @@ tables! {
         HkKeyboardState => x input::keyboard_modifiers,
         HkModifierState => x input::modifier_of,
         HkKeyIndex => x input::entity_index,
-        HkProcess => v ee_uicpp_hk_process,
+        HkProcess => x chains::hk_process,
         HkNew => r ee_uicpp_hk_new,
         HkDelete => v ee_uicpp_hk_delete,
         HkEntity => x hotkey_entity,
@@ -396,8 +396,8 @@ tables! {
     }
     /// the bitmaps' and texts' ops (a the object, b an argument)
     media {
-        BitmapReference => v ee_uicpp_obj_bitmap_reference,
-        BitmapRelease => v ee_uicpp_obj_bitmap_release,
+        BitmapReference => x chains::ref_reference_a,
+        BitmapRelease => x chains::ref_release_a,
         BitmapTextureWidth => r ee_uicpp_obj_bitmap_texture_width,
         StringLength => r ee_uicpp_obj_string_length,
         TextCreate => x ge::text_create,
@@ -491,8 +491,8 @@ tables! {
         FlNameLength => r ee_uicpp_fl_name_length,
         FlNameCopy => v ee_uicpp_fl_name_copy,
         FlDeleteFile => x file_delete,
-        FlPathReference => v ee_uicpp_fl_path_reference,
-        FlPathRelease => v ee_uicpp_fl_path_release,
+        FlPathReference => x chains::ref_reference_a,
+        FlPathRelease => x chains::ref_release_a,
     }
     /// UIFileListBox's own list methods
     file_list {
@@ -534,11 +534,11 @@ tables! {
         TblStringsDelete => v ee_uicpp_tbl_strings_delete,
         TblFontGet => x chains::tbl_font_get,
         TblFontClosest => x chains::tbl_font_closest,
-        TblFontRelease => v ee_uicpp_tbl_font_release,
+        TblFontRelease => x chains::ref_release_a,
         TblFontBitmapNew => v ee_uicpp_tbl_font_bitmap_new,
         TblUserDefined => r ee_uicpp_tbl_user_defined,
         TblEventNew => x chains::tbl_event_new,
-        TblEventRelease => v ee_uicpp_tbl_event_release,
+        TblEventRelease => x chains::ref_release_a,
         TblFormControl => x chains::tbl_form_control,
         TblMake => x table_make,
         TblSet => x table_set,

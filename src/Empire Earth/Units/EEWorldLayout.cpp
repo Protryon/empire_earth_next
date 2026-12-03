@@ -30,8 +30,6 @@
 #include "ee/EEAIRectangleArea.h"
 #include "ee/EEAIPathSector.h"
 #include "ee/EEAIPathSubSector.h"
-#include "ee/EEFormation.h"
-#include "ee/EETown.h"
 #include "ee/EECPPlacement.h"
 #include "ee/EEAreaEffect.h"
 #include "ee/EEAreaEffectTemplate.h"
@@ -203,15 +201,8 @@ void EEWorldLayoutRegister()
     theLayout.class_links = EERecordBaseOffset<EEUnitClass, EeUnitsUnitClassLinks>();
     theLayout.active_group_fields = offsetof(EEActiveGroup, mFields);   // the group objects (group_obj.rs)
     theLayout.active_group_goal = offsetof(EEActiveGroup, mGoal);
-    theLayout.town_fields = EERecordBaseOffset<EETown, EeTownFields>();
     theLayout.world_units_first = offsetof(EEWorld, mUnits) + offsetof(RTSDummyUnit, mFirst);   // units round 14
-    theLayout.formation_fields = offsetof(EEFormation, mOrientation);
     theLayout.graphic_object_fields = EERecordBaseOffset<EEGraphicObject, EeDataGraphicObjectFields>();   // units round 16
-    // EeFormationFields (ee_sim formations units.rs): the members after mOrientation in its order
-    static_assert(offsetof(EEFormation, mCenter) - offsetof(EEFormation, mOrientation) == 64 && offsetof(EEFormation, mHeading) - offsetof(EEFormation, mOrientation) == 76
-                  && offsetof(EEFormation, mType) - offsetof(EEFormation, mOrientation) == 80 && offsetof(EEFormation, mB5C) - offsetof(EEFormation, mType) == sizeof(long)
-                  && offsetof(EEFormation, mMinRadius) - offsetof(EEFormation, mB5C) == 4, "EeFormationFields");
-    theLayout.town_area = EERecordBaseOffset<EETown, EEAIArea>();
     theLayout.music_fields = EERecordBaseOffset<EEMusicObject, EeDataMusicFields>();   // game core 24
     static_assert(sizeof(((EEUnitClassImprovement*)0)->mLevels) == 16 * sizeof(int32_t), "sixteen int32_t levels");
     theLayout.upgrade_levels = offsetof(EEUnitClassUpgrade, mImprovement) + offsetof(EEUnitClassImprovement, mLevels);

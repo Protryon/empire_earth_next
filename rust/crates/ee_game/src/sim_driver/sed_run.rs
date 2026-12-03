@@ -48,7 +48,7 @@ fn post(act: Act) {
     } else {
         gc::h(gc::O::EntryPostAction, item, &[]);
     }
-    h(O::C12Dereference, item, &[i64::from(done)]);
+    crate::screens::obj_direct::ref_release(item);
 }
 
 /// The marker's run: one fewer left and true to repost it, else the end's rounds.

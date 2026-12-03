@@ -1783,8 +1783,6 @@ pub const EE_WON_RC_TEXT_ITEM: u32 = ee_won_net::rckind::EeWonRcKind::TextItem.r
 struct MadeTextItem {
     vtable: *const c_void,
     refs: i32,
-    // Windows keeps the C++ ListItem at +16; LP64 reuses RefCount's tail padding and puts it at +12.
-    #[cfg(windows)]
     kind: u32,
     item: crate::records::EeWonListItemRec,
     text_rec: crate::records::EeWonTextListItemRec,
@@ -1806,8 +1804,6 @@ pub fn new_text_item(text: isize) -> isize {
 /// TextListItem's members for `new X(text)` of a text item class (`text` a `const GUIString*`, or 0 for `GUIString()`,
 /// the shared empty text): unselected, selectable, the list's colour (-1), the text's data held, no font, no image.
 fn text_item_of(text: isize, list_kind: crate::records::EeWonListItemKind, rc_kind: u32) -> MadeTextItem {
-    #[cfg(not(windows))]
-    let _ = rc_kind;
     let data = if text == 0 {
         crate::guistrobj::ee_won_gstr_empty() as isize
     } else {
@@ -1821,7 +1817,6 @@ fn text_item_of(text: isize, list_kind: crate::records::EeWonListItemKind, rc_ki
     MadeTextItem {
         vtable: std::ptr::null(),
         refs: 0,
-        #[cfg(windows)]
         kind: rc_kind,
         item,
         text_rec: crate::records::EeWonTextListItemRec { mColor: -1 },
@@ -1860,7 +1855,6 @@ pub const EE_WON_RC_ADAPTER_ROW: u32 = ee_won_net::rckind::EeWonRcKind::AdapterR
 struct MadeAdapterRow {
     vtable: *const c_void,
     refs: i32,
-    #[cfg(windows)]
     kind: u32,
     item: crate::records::EeWonListItemRec,
     row: *mut crate::multiobj::EeWonMRow,
@@ -1881,7 +1875,6 @@ pub extern "C" fn ee_won_adapter_row_new(host: i32) -> *mut c_void {
     let p = Box::into_raw(Box::new(MadeAdapterRow {
         vtable: std::ptr::null(),
         refs: 0,
-        #[cfg(windows)]
         kind: EE_WON_RC_ADAPTER_ROW,
         item,
         row: std::ptr::null_mut(),
@@ -1926,7 +1919,6 @@ const _: () = assert!(std::mem::offset_of!(MadeMenuItem, sub_menu) == crate::rec
 struct MadeCompItem {
     vtable: *const c_void,
     refs: i32,
-    #[cfg(windows)]
     kind: u32,
     item: crate::records::EeWonListItemRec,
     comp: crate::records::EeWonCompListItemRec,
@@ -1941,7 +1933,6 @@ const _: () = assert!(std::mem::offset_of!(MadeCompItem, component) == crate::re
 struct MadeRustRow {
     vtable: *const c_void,
     refs: i32,
-    #[cfg(windows)]
     kind: u32,
     item: crate::records::EeWonListItemRec,
     row: *mut crate::rowobj::EeWonRow,
@@ -1978,7 +1969,6 @@ fn new_comp_item(component: isize, sizable: bool, selectable: bool) -> *mut c_vo
     let c = MadeCompItem {
         vtable: std::ptr::null(),
         refs: 0,
-        #[cfg(windows)]
         kind: EE_WON_RC_COMP_ITEM,
         item,
         comp: crate::records::EeWonCompListItemRec { mIsSizable: sizable },
@@ -2001,14 +1991,7 @@ pub fn new_row_item(row: *mut crate::rowobj::EeWonRow, text: bool) -> isize {
             mKind: crate::records::EeWonListItemKind::RustRow,
             ..Default::default()
         };
-        let r = MadeRustRow {
-            vtable: std::ptr::null(),
-            refs: 0,
-            #[cfg(windows)]
-            kind: EE_WON_RC_RUST_ROW,
-            item,
-            row,
-        };
+        let r = MadeRustRow { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_RUST_ROW, item, row };
         Box::into_raw(Box::new(r)) as isize
     }
 }
@@ -2122,7 +2105,6 @@ pub const EE_WON_RC_SEGMENT: u32 = ee_won_net::rckind::EeWonRcKind::Segment.raw(
 struct MadeSegment {
     vtable: *const c_void,
     refs: i32,
-    #[cfg(windows)]
     kind: u32,
     text: isize,
     color: i32,
@@ -2143,7 +2125,6 @@ pub(crate) fn new_segment() -> isize {
     let s = MadeSegment {
         vtable: std::ptr::null(),
         refs: 0,
-        #[cfg(windows)]
         kind: EE_WON_RC_SEGMENT,
         text,
         color: 0,
@@ -2175,7 +2156,6 @@ pub const EE_WON_RC_TREE_ITEM: u32 = ee_won_net::rckind::EeWonRcKind::TreeItem.r
 struct MadeTreeItem {
     vtable: *const c_void,
     refs: i32,
-    #[cfg(windows)]
     kind: u32,
     item: crate::records::EeWonListItemRec,
     node: *mut crate::treeobj::EeWonTNode,
@@ -2193,7 +2173,6 @@ pub(crate) fn new_tree_item() -> isize {
     let t = Box::into_raw(Box::new(MadeTreeItem {
         vtable: std::ptr::null(),
         refs: 0,
-        #[cfg(windows)]
         kind: EE_WON_RC_TREE_ITEM,
         item,
         node: std::ptr::null_mut(),

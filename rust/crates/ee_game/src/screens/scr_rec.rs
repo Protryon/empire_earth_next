@@ -342,3 +342,70 @@ pub(crate) fn sci_sound_null(m: usize) {
 pub(crate) fn lead_unit_id(player: u64) -> u64 {
     ee_sim::units::uu_ffi::ee_units_uu_lead_unit_id(player) as u64
 }
+
+// ---- the scenario intro manager's files, answered on its record (LLE/UI round 12: were EEScreens.cpp's shims)
+
+/// `EEShimOut(out, static_cast<FSFileSpec*>(m->mFile)->GetFile())`.
+#[cfg(not(test))]
+pub(crate) fn sci_file_name(m: usize, o: crate::screens::game_cpp::EeScreensShimOut) {
+    crate::screens::fs_direct::spec_file(sci_file(m), o)
+}
+
+/// `*spec = *static_cast<FSFileSpec*>(file)`.
+#[cfg(not(test))]
+fn spec_assign(spec: usize, file: usize) {
+    // SAFETY: two live specs
+    unsafe { ee_base::fs::spec::ee_fs_spec_assign(spec as *mut _, file as *const _) }
+}
+
+#[cfg(not(test))]
+pub(crate) fn sci_spec_from_map(m: usize, spec: usize) {
+    spec_assign(spec, sci_map(m))
+}
+#[cfg(not(test))]
+pub(crate) fn sci_spec_from_file(m: usize, spec: usize) {
+    spec_assign(spec, sci_file(m))
+}
+#[cfg(not(test))]
+pub(crate) fn sci_spec_from_sound(m: usize, spec: usize) {
+    spec_assign(spec, sci_sound(m))
+}
+
+/// `gDataPath->FindFile(UString(name), (FSFileSpec*&)m->mFile)`.
+#[cfg(not(test))]
+pub(crate) fn sci_find_file(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> i64 {
+    let mut file = sci_file(m);
+    let r = crate::screens::fs_direct::data_find_file(name, crate::screens::game_cpp::EeScreensShimPtrOut(&mut file));
+    with_rec!(m, SciForm, SciF, |r| r.mFile = file as *mut _);
+    r as i64
+}
+
+// ---- a save header's record (player/tech round 10: gamecpp persist_parts.rs)
+
+/// `header->SetMajorVersion(kSaveGameMajorVersion)`.
+#[cfg(not(test))]
+pub(crate) fn header_set_major(header: usize) {
+    // SAFETY: a live header's record
+    unsafe {
+        (*crate::gamecpp::persist_parts::hdr(header as _)).mMajorVersion =
+            crate::gamecpp::global_objects::kSaveGameMajorVersion
+    };
+}
+
+/// `header->SetMinorVersion(kSaveGameMinorVersion)`.
+#[cfg(not(test))]
+pub(crate) fn header_set_minor(header: usize) {
+    // SAFETY: a live header's record
+    unsafe {
+        (*crate::gamecpp::persist_parts::hdr(header as _)).mMinorVersion =
+            crate::gamecpp::global_objects::kSaveGameMinorVersion
+    };
+}
+
+/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)->mNumPlayers`.
+#[cfg(not(test))]
+pub(crate) fn gv_header_players() -> u32 {
+    let h = crate::screens::es_direct::lobby_header();
+    // SAFETY: the lobby's live header (the caller's: a header is loaded)
+    unsafe { (*crate::gamecpp::persist_parts::hdr(h as _)).mNumPlayers as u32 }
+}

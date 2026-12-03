@@ -16,16 +16,6 @@ use ee_base::math::types::GeTransformation;
 // ---- the host operations (`ee_units_ag_host`'s `op`; `a`, `b` objects, `c`, `d` values)
 /// group `a`'s state into `io.group`
 pub const EE_UNITS_AG_GROUP: i32 = 1;
-/// group `a`'s `GetUnit(c)`
-pub const EE_UNITS_AG_GROUP_UNIT: i32 = 2;
-/// group `a`'s `mMovesTogether = true`
-pub const EE_UNITS_AG_MOVES_TOGETHER: i32 = 5;
-/// `gWorld.GetUnit(c)`'s inner collision sphere into `io.f` (0: no unit)
-pub const EE_UNITS_AG_WORLD_SPHERE: i32 = 15;
-/// `ee_combat_regions_size(gWorld.mMap->mUnitRegions)`
-pub const EE_UNITS_AG_REGIONS_SIZE: i32 = 16;
-/// group `a`'s 17 values `mSpeed .. mCapFactor` from `io.list`
-pub const EE_UNITS_AG_SET_VALUES: i32 = 18;
 /// unit `a` into `io.unit`
 pub const EE_UNITS_AG_UNIT: i32 = 20;
 /// unit `a`'s `ClearGoalQueue(c)`
@@ -38,32 +28,12 @@ pub const EE_UNITS_AG_SET_GOAL: i32 = 25;
 pub const EE_UNITS_AG_ADD_TIME: i32 = 27;
 /// unit `a`'s `SetGatheredResource(NULL)`
 pub const EE_UNITS_AG_CLEAR_GATHERED: i32 = 30;
-/// unit `a`'s `mIsSpecialAttack = c`
-pub const EE_UNITS_AG_SET_SPECIAL: i32 = 31;
-/// unit `a`'s `mFormationSlot = c` (unless -1), `mFormationRank = d`
-pub const EE_UNITS_AG_SET_PLACE: i32 = 32;
 /// unit `a`'s `CanTake(b, c)`
 pub const EE_UNITS_AG_CAN_TAKE: i32 = 33;
-/// `gWorld.mMap->GetTile(c, d) != NULL`
-pub const EE_UNITS_AG_HAS_TILE: i32 = 35;
 /// `gContinentManager.CanGetTo(a, c, d)`
 pub const EE_UNITS_AG_CAN_GET_TO: i32 = 37;
 /// class `a`'s `FindAction(c) != NULL`
 pub const EE_UNITS_AG_HAS_ACTION: i32 = 40;
-/// unit `a`'s `GetCommandType()`
-pub const EE_UNITS_AG_COMMAND_TYPE: i32 = 41;
-/// unit `a`'s `GetComplexUnit()->GetNumCargoUnits()`
-pub const EE_UNITS_AG_NUM_CARGO: i32 = 42;
-/// the units of tile (c, d) (pushed)
-pub const EE_UNITS_AG_TILE_UNITS: i32 = 45;
-/// goal `a`'s `mKind` (-1: none)
-pub const EE_UNITS_AG_GOAL_KIND: i32 = 60;
-/// gather goal `a`'s `GetGatherStorage()`
-pub const EE_UNITS_AG_GATHER_STORAGE: i32 = 72;
-/// gather goal `a`'s `GetGatherResource()`
-pub const EE_UNITS_AG_GATHER_RESOURCE: i32 = 73;
-/// patrol goal `a`'s `GetPatrolTarget()`, else `GetPatrolGroup()->GetLast()`
-pub const EE_UNITS_AG_PATROL_POINT: i32 = 81;
 // the compound statements as one-statement operations (the groups lane, round 2)
 /// unit `a`'s `RefreshGoals()`
 pub const EE_UNITS_AG_REFRESH_GOALS: i32 = 91;

@@ -6,6 +6,13 @@ use super::*;
 
 const G: u64 = 0x1000;
 
+/// The id counter is a process global: the tests that draw from it (new_group) or read it run one at a time.
+static ID_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn id_lock() -> std::sync::MutexGuard<'static, ()> {
+    ID_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[derive(Default)]
 struct Mock {
     points: BTreeMap<u64, Vec<u64>>,
@@ -243,6 +250,7 @@ fn select_stops_at_the_first_refusal() {
 
 #[test]
 fn save_load_repair_round_trip_and_the_id_counter() {
+    let _ids = id_lock();
     reset_ids();
     assert_eq!(next_id(), 0);
     assert_eq!(next_id(), 1);
@@ -368,6 +376,7 @@ impl PatrolGroupHost for ObjectHost {
 
 #[test]
 fn the_group_object_counts_references_and_kills_its_points_last() {
+    let _ids = id_lock();
     let mut host = ObjectHost(Mock::new());
     let group = new_group();
     let f = group_fields(group);
@@ -385,6 +394,7 @@ fn the_group_object_counts_references_and_kills_its_points_last() {
 
 #[test]
 fn a_reference_given_back_during_the_body_wraps() {
+    let _ids = id_lock();
     let mut host = ObjectHost(Mock::new());
     let group = new_group();
     reference(group);

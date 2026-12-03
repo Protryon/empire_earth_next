@@ -233,52 +233,95 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
     }
 }
 
-/// The game's towns' host: EETownSaveHost (`f` over `ctx`), the player's body host, the context's file.
+/// The game's towns' host (player/tech round 12: was EEPlayer.cpp's `EETownSaveHost` and its context
+/// `EETownSaveContext`): the id counter, the context's player and file, the area bytes, the debug lines; the player's
+/// body host; the context's file.
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::town_save::EeUnitsTownFn;
+    use crate::units::town_save::{EE_UNITS_TOWN_COUNTER, EE_UNITS_TOWN_DEBUG, EE_UNITS_TOWN_SET_COUNTER};
     use std::ffi::c_void;
 
     pub struct GameTowns {
-        pub ctx: *mut c_void,
-        pub f: EeUnitsTownFn,
+        /// the save's and the load's `FSFile*`
+        pub file: usize,
+        /// RepairPointers' player
+        pub player: u64,
+        /// `EE_UNITS_TOWN_AREA`'s bytes
+        pub area: Vec<u8>,
+    }
+
+    fn world_fields() -> *mut crate::records::EeWorldFields {
+        let l = crate::world::layout::layout();
+        (l.world_address as usize + l.world_fields as usize) as *mut crate::records::EeWorldFields
     }
 
     impl TownSplitHost for GameTowns {
-        fn town(&mut self, op: i32, player: u32, index: u32, io: &mut EeUnitsTownIo) -> i32 {
+        fn town(&mut self, op: i32, _player: u32, _index: u32, io: &mut EeUnitsTownIo) -> i32 {
             use crate::world::{WorldRead, WorldView};
-            if op == EE_UNITS_TOWN_PLAYERS || op == EE_UNITS_TOWN_X_WORLD_PLAYER {
-                // the world's players through the views; SAFETY: the towns' save runs with the world held
-                let t = unsafe { WorldRead::begin() };
-                if let Some(w) = WorldView::global(&t) {
-                    io.prim.i = if op == EE_UNITS_TOWN_PLAYERS {
-                        w.num_players() as i64
-                    } else {
-                        w.player(io.prim.i as usize).map_or(0, |p| p.handle() as i64)
-                    };
-                    return 0;
+            match op {
+                EE_UNITS_TOWN_PLAYERS | EE_UNITS_TOWN_X_WORLD_PLAYER => {
+                    // the world's players through the views; SAFETY: the towns' save runs with the world held
+                    let t = unsafe { WorldRead::begin() };
+                    io.prim.i = WorldView::global(&t).map_or(0, |w| {
+                        if op == EE_UNITS_TOWN_PLAYERS {
+                            w.num_players() as i64
+                        } else {
+                            w.player(io.prim.i as usize).map_or(0, |p| p.handle() as i64)
+                        }
+                    });
                 }
+                // SAFETY (the counter): gWorld's record, the towns' save and load on the game's thread
+                EE_UNITS_TOWN_COUNTER => io.prim.i = unsafe { (*world_fields()).mTownIDCounter } as i64,
+                EE_UNITS_TOWN_SET_COUNTER => unsafe { (*world_fields()).mTownIDCounter = io.prim.i as c_long },
+                EE_UNITS_TOWN_X_CONTEXT_PLAYER => io.prim.i = self.player as i64,
+                EE_UNITS_TOWN_X_AREA_CLEAR => self.area.clear(),
+                EE_UNITS_TOWN_X_AREA_WRITE => {
+                    // SAFETY: town `prim.i` (an `EETown*`, its `EEAIArea` base first) is live
+                    unsafe {
+                        let b = crate::astar::cm_io::ee_astar_cm_area_bytes(io.prim.i as u64);
+                        let mut n = 0usize;
+                        let data = crate::astar::cm_io::ee_astar_cm_bytes_data(b, &mut n);
+                        self.area = std::slice::from_raw_parts(data, n).to_vec();
+                        crate::astar::cm_io::ee_astar_cm_bytes_free(b);
+                    }
+                }
+                EE_UNITS_TOWN_X_AREA_DATA => io.prim.i = self.area.as_ptr() as i64,
+                EE_UNITS_TOWN_X_AREA_SIZE => io.prim.i = self.area.len() as i64,
+                EE_UNITS_TOWN_X_FILE => io.prim.i = self.file as i64,
+                EE_UNITS_TOWN_DEBUG => {
+                    // `ESDebugOut("%.*s", len, bytes)` (its 1023-byte cut)
+                    // SAFETY: the walk's `len` bytes at `bytes`
+                    let mut text = unsafe { std::slice::from_raw_parts(io.bytes, io.len) }.to_vec();
+                    text.truncate(1023);
+                    text.push(0);
+                    // SAFETY: a NUL-terminated text; the startup paths' live strings
+                    unsafe {
+                        ee_base::error::ee_error_debug_out(
+                            text.as_ptr().cast(),
+                            ee_base::ustring::ee_ustring_startup_path(false).cast(),
+                            ee_base::ustring::ee_ustring_startup_path(true).cast(),
+                        )
+                    };
+                }
+                _ => {}
             }
-            // SAFETY: the C++ host's contract (ee_units_towns_*)
-            unsafe { (self.f)(self.ctx, op, player, index, io) }
+            0
         }
         fn body(&mut self, op: i32, player: u64, a: u64, b: i64, c: i64) -> i64 {
             crate::units::player_body::body_host(op, player, a, b, c)
         }
         fn file(&mut self) -> Box<dyn FilePrims + '_> {
-            let mut io = EeUnitsTownIo::default();
-            self.town(EE_UNITS_TOWN_X_FILE, 0, 0, &mut io);
-            Box::new(crate::units::save_prim::game::GameFile(io.prim.i as usize as *mut c_void))
+            Box::new(crate::units::save_prim::game::GameFile(self.file as *mut c_void))
         }
         fn towns(&mut self, player: u64, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(player, crate::units::player_lists::EE_UNITS_LISTS_TOWNS, op)
         }
     }
 
-    /// The towns' host of a save, a load or a repair.
-    pub fn host(ctx: *mut c_void, f: EeUnitsTownFn) -> TownSplit<GameTowns> {
-        TownSplit::new(GameTowns { ctx, f })
+    /// The towns' host of a save or a load (`file`), or of player `player`'s repair.
+    pub fn host(file: usize, player: u64) -> TownSplit<GameTowns> {
+        TownSplit::new(GameTowns { file, player, area: Vec::new() })
     }
 }
 

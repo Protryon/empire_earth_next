@@ -54,6 +54,64 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
     // SAFETY: as above
     let o = || unsafe { UnitView::of(&t, a) };
     Some(match op {
+        // units round 21: the statements that were one call of a Rust body (the kinds' dispatcher, the goal
+        // calls, the reads' entry points) or record reads
+        EE_UNITS_CG_GROUND_IMPACT | EE_UNITS_CG_WATER_IMPACT => {
+            use crate::units::cls_dispatch::{EE_UNITS_BODY_CHECK_GROUND_IMPACT, EE_UNITS_BODY_CHECK_WATER_IMPACT};
+            let row = if op == EE_UNITS_CG_GROUND_IMPACT {
+                EE_UNITS_BODY_CHECK_GROUND_IMPACT
+            } else {
+                EE_UNITS_BODY_CHECK_WATER_IMPACT
+            };
+            let none = std::ptr::null_mut();
+            // SAFETY: the dispatcher's call on the live class `a` and unit
+            let r =
+                unsafe { crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, p(a), p(unit), 0, 0, 0, none) };
+            i64::from(r != 0)
+        }
+        EE_UNITS_CG_ATTACK_IMPACT => {
+            use crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK;
+            use crate::units::goal_calls::ee_units_goal_new_call;
+            // SAFETY: NewAttackUnit(unit, a, false, false) of the live units
+            let goal = unsafe { ee_units_goal_new_call(2, false, EE_COMBAT_GOAL_NEW_ATTACK, unit, a, 0, 0, 0) };
+            crate::units::goals::ee_units_unit_set_goal(unit, goal as usize as u64, false, 0);
+            0
+        }
+        EE_UNITS_CG_IN_RANGE_TO_HIT => {
+            let none = std::ptr::null_mut();
+            // SAFETY: the live unit and target
+            i64::from(unsafe { ee_units_cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, a, 0, none, none) } != 0)
+        }
+        // SAFETY: (the four below) the live units and goal
+        EE_UNITS_CG_SEEN => i64::from(unsafe { ee_units_cgq_is_seen_by(a, player_of(unit), b != 0) }),
+        // SAFETY: as above
+        EE_UNITS_CG_GATE_CLOSED => i64::from(unsafe { ee_units_cgq_gate_closed(unit, a) }),
+        // SAFETY: as above
+        EE_UNITS_CG_STILL_REACHABLE => i64::from(unsafe { ee_units_cgq_still_reachable(unit, a) }),
+        // SAFETY: as above
+        EE_UNITS_CG_HEAL_IN_RANGE => i64::from(unsafe { ee_units_cgq_heal_in_range(unit, a) }),
+        // SAFETY: the live unit
+        EE_UNITS_CG_ENEMY_IN_RANGE => i64::from(unsafe { ee_units_cgq_is_enemy_within_range(unit) }),
+        EE_UNITS_CG_MISSILE_CONDITION => {
+            use crate::combat::goals::EE_COMBAT_GOAL_MISSILE;
+            // SAFETY: the live shot
+            let target = unsafe { ee_units_cgq_shot_target(unit) };
+            i64::from(ee_units_cg_condition(EE_COMBAT_GOAL_MISSILE, unit, b as u32, target, 0, a) as u32)
+        }
+        EE_UNITS_CG_REPAIRABLE => {
+            let o = o()?;
+            let hp = o.hit_points();
+            i64::from(hp > 0 && hp < o.stats()?.max_hit_points() && o.is_built())
+        }
+        EE_UNITS_CG_RETARGET_GATE => {
+            use crate::combat::goal_dispatch::EE_COMBAT_GOAL_RETARGET_GATE;
+            let none = std::ptr::null_mut();
+            // SAFETY: the live goal `a`
+            unsafe {
+                crate::units::goal_obj::ee_units_goal_call(EE_COMBAT_GOAL_RETARGET_GATE, p(a).cast(), 0, 0, none)
+            };
+            0
+        }
         // units round 20 (fork C): the owner's kind tag; EEGetAttackFrameSet over the records
         // SAFETY: the goal's live unit
         EE_UNITS_CG_HUMAN => crate::units::cu_fwd_view::human(unsafe { crate::units::cu_fwd_view::owner(unit) }),

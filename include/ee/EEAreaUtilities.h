@@ -36,7 +36,6 @@ template <class T> class U2DRectangle;
 typedef U2DRectangle<long> EEAIAStarBounds;   // ee/EEAIAStarStorage.h
 bool EEIsEnemyWithinRange(EEComplexUnit* inUnit);
 class GERectangle;
-long EEGetAttackFrameSet(EEComplexUnit* inUnit);
 
 class EEComplexUnit;
 class FSFile;
@@ -66,7 +65,6 @@ class EETile;
 // range). Provisional name; layout inferred (8 bytes, passed by value).
 class EEAIContinent;
 class EEAIChokePoint;
-class EETown;
 #include <utility>   // std::pair (a forward declaration names another class under libc++'s std::__1)
 template <class T> class U2DPoint;
 struct EETileDistanceLess {

@@ -848,3 +848,262 @@ pub(crate) fn header_load(header: usize, file: usize) -> i32 {
     let (header, file) = (header as *mut std::ffi::c_void, file as *mut std::ffi::c_void);
     crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header, file) as i32
 }
+
+// ---- EEScreens.cpp's control and question shims (LLE/UI round 12): the bitmap's corners and checks, the ping
+// meter, the delete question; each the toolkit's own call on the control's kind record
+
+/// `static_cast<UIBitmap*>(form->GetControl(control))`'s record (its kind record); NULL for another control.
+fn bitmap_record(form: usize, control: u32) -> *mut ee_ui::mediaobj::EeUiBitmapFields {
+    let c = ctl(ui(form), control);
+    if !direct::control_is(c, ee_ui::controlobj::EeUiControlKind::Bitmap) {
+        return core::ptr::null_mut();
+    }
+    direct::with_fields(c, |r| r.mKindRecord).unwrap_or(core::ptr::null_mut()).cast()
+}
+
+/// `static_cast<UIBitmap*>(form->GetControl(control))->GetBitmap()->SetTextureCoordinates(tl, tr, br, bl)`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn bitmap_set_corners(
+    form: usize,
+    control: u32,
+    tlu: f32,
+    tlv: f32,
+    tru: f32,
+    trv: f32,
+    bru: f32,
+    brv: f32,
+    blu: f32,
+    blv: f32,
+) {
+    let r = bitmap_record(form, control);
+    if r.is_null() {
+        return;
+    }
+    // SAFETY: a live bitmap control's record; its bitmap is NULL or a live GEBitmap
+    let bmp = unsafe { ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>((*r).mBitmap as usize) };
+    if bmp.is_null() {
+        return;
+    }
+    let q = [[tlu, tlv], [tru, trv], [bru, brv], [blu, blv]];
+    // SAFETY: a live bitmap; the four coordinates (two floats each, GETextureCoordinate's layout) live for the call
+    unsafe {
+        ee_render::ge::bmpobj::ee_ge_bmp_quad(
+            bmp,
+            ee_render::ge::bmpobj::EeGeBmpQuadCall::SetUvs,
+            q[0].as_ptr().cast(),
+            q[1].as_ptr().cast(),
+            q[2].as_ptr().cast(),
+            q[3].as_ptr().cast(),
+        )
+    }
+}
+
+/// `static_cast<UIBitmap*>(form->GetControl(control))->SetBitmap(gUIManager->GetCheckDownOn())` (`on`) or
+/// `GetCheckDownOff()`.
+fn le_bitmap(form: usize, control: u32, on: bool) {
+    let r = bitmap_record(form, control);
+    if r.is_null() {
+        return;
+    }
+    let b = direct::manager_call(manager(), EeUiManagerCall::Bitmap, if on { 14 } else { 12 }, 0, 0);
+    // SAFETY: a live bitmap control's record (its host stored by its Init)
+    unsafe { ee_ui::mediaobj::bitmap_call(r, (*r).mBitmapHost, ee_ui::mediaobj::EeUiBitmapCall::SetBitmap, b) };
+}
+
+pub(crate) fn rc_le_bitmap_on(form: usize, control: u32) {
+    le_bitmap(form, control, true)
+}
+
+pub(crate) fn rc_le_bitmap_off(form: usize, control: u32) {
+    le_bitmap(form, control, false)
+}
+
+/// `static_cast<EEUICPing*>(form->GetControl(control))->SetPing(ping)`.
+pub(crate) fn rc_le_ping(form: usize, control: u32, ping: f32) {
+    let c = ctl(ui(form), control);
+    if !direct::control_is(c, ee_ui::controlobj::EeUiControlKind::Ping) {
+        return;
+    }
+    let r = direct::with_fields(c, |r| r.mKindRecord).unwrap_or(core::ptr::null_mut());
+    // SAFETY: a live ping meter, its record (the kind record) and the control (its host)
+    unsafe { crate::screens::hud_ctl_ffi::ee_screens_ping_set(r.cast(), c, ping) };
+}
+
+/// The delete question's Yes: `((UIFileListBox*)list)->DeleteSelectedFile()`.
+unsafe extern "C" fn delete_selected_file(list: *mut c_void) {
+    file_list(list as UiCpp, EeUiFileListCall::DeleteSelected, 0);
+}
+
+/// `gUIManager->DisplayQuestion(text, true, (UIForm*)form->GetControl(control), <delete the selected file>, 0)`.
+pub(crate) fn tp_question_delete(form: usize, control: u32, t: EeScreensShimText) {
+    let list = ctl(ui(form), control);
+    question(manager(), text(t), list, Some(delete_selected_file), None);
+}
+
+// ---- the screens' message boxes and questions (LLE/UI round 12: were EEScreens.cpp's shims): ee/EEUIManager.h's
+// DisplayMessage and DisplayQuestion, centred, their callbacks Rust's
+
+use crate::gamecpp::server_direct::{error_display, Callback};
+use crate::screens::dialog::{EE_SCREENS_DIALOG_MESSAGE, EE_SCREENS_DIALOG_QUESTION};
+use crate::screens::question_answers_ffi::{
+    answer, EE_SCREENS_QA_BOOT, EE_SCREENS_QA_CE_NO, EE_SCREENS_QA_CE_YES, EE_SCREENS_QA_GO_YES, EE_SCREENS_QA_SAVE_YES,
+};
+use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
+
+/// `manager->DisplayQuestion(text, true, data, yes, no)`.
+fn question(manager: UiCpp, t: &[u8], data: *mut c_void, yes: Option<Callback>, no: Option<Callback>) {
+    error_display(manager, EE_SCREENS_DIALOG_QUESTION, t, data, yes, no, false);
+}
+
+/// `gUIManager->DisplayMessage(text, true, NULL, callback, flag)`.
+fn message(t: &[u8], callback: Option<Callback>, flag: bool) {
+    error_display(manager(), EE_SCREENS_DIALOG_MESSAGE, t, core::ptr::null_mut(), callback, None, flag);
+}
+
+/// The text of the `UWideString` scratch slot `slot`.
+fn scratch_text(slot: S) -> Vec<u8> {
+    let mut v = Vec::new();
+    crate::screens::str_direct::out_wide(EeScreensShimOut::of(&mut v), crate::screens::str_direct::scratch(slot));
+    v
+}
+
+/// The plain pointer of the scratch slot `slot`.
+fn scratch_ptr(slot: S) -> *mut c_void {
+    // SAFETY: a plain slot, sized and aligned for a pointer (zeros until written)
+    unsafe {
+        *(ee_screens_scratch(slot, core::mem::size_of::<usize>(), core::mem::align_of::<usize>(), None)
+            as *const *mut c_void)
+    }
+}
+
+/// The custom campaign form's no-campaigns message, closed.
+unsafe extern "C" fn no_custom_campaigns(form: *mut c_void) {
+    // SAFETY: the event's form (the message's data)
+    unsafe {
+        crate::screens::menus_ffi::ee_screens_event(
+            crate::screens::custom_campaign::EE_SCREENS_CC_NONE_FOUND,
+            form,
+            core::ptr::null_mut(),
+        )
+    };
+}
+
+/// The campaign's open-error message, closed.
+unsafe extern "C" fn close_campaign(form: *mut c_void) {
+    // SAFETY: as above
+    unsafe {
+        crate::screens::menus_ffi::ee_screens_event(
+            crate::screens::scenario_screens::EE_SCREENS_CS_CLOSE_CALLBACK,
+            form,
+            core::ptr::null_mut(),
+        )
+    };
+}
+
+/// The settings form's Restore Default question, answered yes.
+unsafe extern "C" fn restore_default_yes(form: *mut c_void) {
+    // SAFETY: as above
+    unsafe {
+        crate::screens::menus_ffi::ee_screens_event(
+            crate::screens::settings_form::EE_SCREENS_GS_RESTORE_YES,
+            form,
+            core::ptr::null_mut(),
+        )
+    };
+}
+
+/// The overwrite question, answered no: the pending save dropped (`((EEAction*)object)->Dereference()`).
+unsafe extern "C" fn drop_save(object: *mut c_void) {
+    // SAFETY: the pending save action (the question's data)
+    unsafe { crate::screens::question_answers_ffi::save_release(object) };
+}
+
+pub(crate) fn tp_message_none_found(t: EeScreensShimText) {
+    message(text(t), Some(no_custom_campaigns), true)
+}
+
+pub(crate) fn tp_message_close_campaign(t: EeScreensShimText) {
+    message(text(t), Some(close_campaign), true)
+}
+
+pub(crate) fn tp_question(form: usize, t: EeScreensShimText) {
+    question(manager(), text(t), ui(form), Some(restore_default_yes), None)
+}
+
+pub(crate) fn tp_message(t: EeScreensShimText, close: bool) {
+    message(text(t), None, close)
+}
+
+pub(crate) fn display_message(t: EeScreensShimText, flag: bool) {
+    message(text(t), None, flag)
+}
+
+/// `gUIManager->DisplayMessage(EEScratch<UWideString>(kScratchShimMessage), true, NULL, 0, true)`.
+pub(crate) fn display_shim_message() {
+    message(&scratch_text(S::kScratchShimMessage), None, true)
+}
+
+/// `gUIManager->DisplayMessage(EEScratch<UWideString>(kScratchCEMMessage), true, NULL, NULL, true)`.
+pub(crate) fn cem_differs_show() {
+    message(&scratch_text(S::kScratchCEMMessage), None, true)
+}
+
+/// The save's overwrite question: its yes the answer `post`, its no the save dropped.
+pub(crate) fn tp_save_question(post: u32, t: EeScreensShimText) {
+    let save = scratch_ptr(S::kScratchSaveObject);
+    question(manager(), text(t), save, answer(EE_SCREENS_QA_SAVE_YES, post), Some(drop_save))
+}
+
+/// The lobby's boot question on the slot copy.
+pub(crate) fn tp_le_boot_question(t: EeScreensShimText) {
+    let copy = scratch_ptr(S::kScratchLobbyBoot);
+    question(manager(), text(t), copy, answer(EE_SCREENS_QA_BOOT, 0), answer(EE_SCREENS_QA_BOOT, 1))
+}
+
+/// The in-game options' questions (`manager->DisplayQuestion(text, true, NULL, <yes>, 0)`).
+pub(crate) fn tp_go_question(m: usize, yes: u32, t: EeScreensShimText) {
+    question(ui(m), text(t), core::ptr::null_mut(), answer(EE_SCREENS_QA_GO_YES, yes), None)
+}
+
+/// The campaign editor's questions on its form.
+pub(crate) fn tp_ce_question(m: usize, form: usize, index: u32, t: EeScreensShimText) {
+    question(ui(m), text(t), ui(form), answer(EE_SCREENS_QA_CE_YES, index), answer(EE_SCREENS_QA_CE_NO, index))
+}
+
+/// `static_cast<EEUISCIFormManager*>(form->GetFormManager())` (UIFormManager its first base).
+pub(crate) fn sci_form_manager(form: usize) -> usize {
+    direct::form_call(ui(form), EeUiFormCall::FormManager, 0, 0) as usize
+}
+
+/// `form->SetFormManager(new EEPGSFormManager)` (a Rust-made manager: ee_ui direct.rs).
+pub(crate) fn pgs_new_manager(form: usize) {
+    direct::form_call(ui(form), EeUiFormCall::SetFormManager, direct::post_game_manager_new() as isize, 0);
+}
+/// `form->SetFormManager(m)`.
+pub(crate) fn sci_form_set_manager(form: usize, m: usize) {
+    direct::form_call(ui(form), EeUiFormCall::SetFormManager, m as isize, 0);
+}
+
+/// `background->Open()` (UIBackground's record is its first base).
+pub(crate) fn background_open(background: usize) {
+    // SAFETY: a live background
+    unsafe {
+        ee_ui::bgobj::ee_ui_bg_virtual(
+            background as *mut EeUiBackgroundFields,
+            ee_ui::bgobj::EeUiBgSlot::Open,
+            core::ptr::null(),
+        )
+    };
+}
+
+/// `background->LoadBackground()`.
+pub(crate) fn background_load(background: usize) {
+    // SAFETY: a live background
+    unsafe {
+        ee_ui::bgobj::ee_ui_bg_virtual(
+            background as *mut EeUiBackgroundFields,
+            ee_ui::bgobj::EeUiBgSlot::Load,
+            core::ptr::null(),
+        )
+    };
+}

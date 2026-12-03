@@ -493,7 +493,10 @@ pub(crate) mod game {
                         )
                         .unwrap_or(0)
                     }
-                    EE_UNITS_CK_DESTROY_EFFECT => CK_HANDLE.store(c as u32, Ordering::Relaxed),
+                    EE_UNITS_CK_DESTROY_EFFECT => {
+                        CK_HANDLE.store(c as u32, Ordering::Relaxed);
+                        return crate::units::host_fwd::sight(op, a, 0, c, d, &mut [0.0; 3]).unwrap_or(0);
+                    }
                     EE_UNITS_CK_DOCK_FACING => {
                         return i64::from(crate::units::ucn_noted::ee_units_ucn_facing(
                             0,
@@ -504,6 +507,9 @@ pub(crate) mod game {
                     _ => {}
                 }
                 if let Some(v) = crate::units::cu_view::ck_view(op, a, c, d, f) {
+                    return v;
+                }
+                if let Some(v) = crate::units::host_fwd::sight(op, a, 0, c, d, &mut [0.0; 3]) {
                     return v;
                 }
                 ee_units_sight_host(op, 0, a, 0, c, d, f.as_mut_ptr().cast(), std::ptr::null_mut())

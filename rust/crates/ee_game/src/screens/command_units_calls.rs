@@ -68,7 +68,6 @@ pub(crate) mod ffi {
         super::construct(&mut Ffi, cu, listener)
     }
     /// `~EEUICCommandUnits`' body.
-    #[no_mangle]
     pub extern "C" fn ee_screens_cu_destroy(cu: usize) {
         super::destroy(&mut Ffi, cu)
     }

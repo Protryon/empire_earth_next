@@ -27,7 +27,6 @@ long EEPlayerUnits(const EEPlayer* inPlayer, uint32_t inWhat, void* inUnit = NUL
 
 class EEComplexUnit;
 class EEAIArea;                             // ee/EEAIArea.h (GetNearestArea)
-class EEFormation;
 class GERectangle;
 class EEUnitGoal;
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
@@ -40,7 +39,6 @@ typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
 typedef U2DPoint<long> EETileLocation;   // ee/EETileLocation.h
 class EETile;
-class EETown;                               // (ee/EETown.h)
 class EETile;
 class EEUnitClass;
 class EEUnitClassUpgrade;                   // (ee/EEUnit.h; was `struct EEUnitStats`)
@@ -62,14 +60,11 @@ class UIHotKey;
 // (the list is a member of EEPlayer, never deleted through a base)
 class EEPPlayerEventList : public EeUnitsPlayerEventList {
 public:
-    // the alert sounds got and loaded (player_events_split.rs); unloaded, the one playing released
-    EEPPlayerEventList();
-    ~EEPPlayerEventList();
+    EEPPlayerEventList() = delete;   // (made and freed with the player: gamecpp player_alloc.rs)
     // an event at inTile (EEMSendFlare: (tile, 3, the sender, -1, true)); AddPlayerEvent's with inFrom, the location
     // whose sight an attack shares (EEUCBasicPriest::UpdateConversion: the conversion, type 1)
     void AddEvent(const U2DPoint<long>& inTile, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
     void AddPlayerEvent(const U2DPoint<long>& inTile, const U2DPoint<long>& inFrom, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
-    static int32_t Host(EeUnitsPlayerEventList* inList, void* inPlayer, int32_t inOp, const EeUnitsPlayerEvent* inEvent);
 };
 
 // The unit groups (port, the groups lane round 1): Rust objects (ee_units group_obj.rs; were EEGroup.cpp,
@@ -86,7 +81,6 @@ public:
     EEGroup() = delete;
     EEGroup(const EEGroup&) = delete;
     ~EEGroup() = delete;
-    EEFormation* GetFormation() const { return static_cast<EEFormation*>(this->mFormation); }
     EEPlayer* GetPlayer() const { return static_cast<EEPlayer*>(this->mPlayer); }
     // (GetUnitPath: Rust's, RefreshPath in waypoints.rs)
 };
@@ -202,18 +196,13 @@ inline int32_t EETechTreeEpoch::EpochWalk(EeTechEpochOp inOp, long inA, bool inB
 // record); round 8: the name (a UWideString handle) too
 class EEPlayerStatistics : public EeUnitsPlayerStatistics {
 public:
-    EEPlayerStatistics();
-    EEPlayerStatistics(const EEPlayerStatistics& inOther);
-    ~EEPlayerStatistics();
+    EEPlayerStatistics() = delete;   // (made and freed with the player: gamecpp player_alloc.rs)
     // the name, then Rust's (the end time, each series' maximum and points; the load is Rust's: player_save_members.rs)
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // the series raised (the hot-key group events: (0x14, true)) or lowered by an amount, or set to a value
     void Reset(long inSeries, long inAmount) { this->Record(1, inSeries, inAmount); }
     void Lower(long inSeries, long inAmount) { this->Record(2, inSeries, inAmount); }
     void Set(long inIndex, long inValue) { this->Record(0, inIndex, inValue); }
-    void Clear();
-    EEPlayerStatistics& operator=(const EEPlayerStatistics& inStatistics);
-    void SetName(UWideString inName) { this->mName = inName; }
     void Record(uint32_t inOp, long inSeries, long inValue);   // Set's gate and the game time, then Rust's op
 };
 
@@ -234,22 +223,13 @@ public:
 class EEPlayer : public EeUnitsPlayerKind, public EeUnitsRtsPlayerFields, public EeUnitsPlayerSaved, public EeUnitsPlayerFields,
                  public EeUnitsPlayerObjects, public EeUnitsPlayerNames {
 public:
-    // (NewHuman and EEComputerPlayer's ctors call them; EEPlayer::Delete the dtor): the base player's reset (0x16f464; named: every
-    // player but player 0 keeps a visibility map), then all state reset, the tech tree bound to a named player, the
-    // wonder and construction-site lists made (ee_units player_body.rs construct); the destructor clears and releases
-    // the groups, media, tech tree, air traffic, upgrades, towns, herds, off-map records, patrol groups and lists, then
-    // its list's records leave the unit store (ee/EEUnitStore.h)
-    EEPlayer();
-    EEPlayer(const UWideString& inName, unsigned long inPlayerID);
-    ~EEPlayer();
-    // player/tech round 9: no vtable. The kind (EeUnitsPlayerKind, first) says which of the original's classes the
-    // player is: a human (was EEHumanPlayer: NewHuman), a computer (EEComputerPlayer), or plain while constructed or
-    // destroyed. The 25 calls the original's subclasses overrode are a match on it (ee_sim units player_kind.rs:
-    // ee_units_player_add_resource, _can_produce, _unit_placed, _pay, _clear, ...), which their callers call
-    static EEPlayer* NewHuman();
-    static EEPlayer* NewHuman(const UWideString& inName, unsigned long inPlayerID);
-    static EEPlayer* NewComputer(const UWideString* inName = NULL, unsigned long inPlayerID = 0);   // (EEPlayer.cpp)
-    static void Delete(EEPlayer* inPlayer);   // as its kind's class
+    // player/tech round 12: a Rust allocation (ee_game gamecpp player_alloc.rs new/delete: the records made as the
+    // original's constructors made them, then its body; the destructor's body, the records freed). No vtable since
+    // round 9: the kind (EeUnitsPlayerKind, first) says which of the original's classes the player is, a human (was
+    // EEHumanPlayer), a computer (EEComputerPlayer), or plain while made or freed; the 25 calls the subclasses
+    // overrode are a match on it (ee_sim units player_kind.rs), which their callers call
+    EEPlayer() = delete;
+    ~EEPlayer() = delete;
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x18 0x165cfa
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x24 0x169c46
     void AddPendingUnits(bool inKeepID, bool inReleasePending);  // +0x04 0x16275a (mPendingGroups into mRunningGroups, then RTSPlayer's)

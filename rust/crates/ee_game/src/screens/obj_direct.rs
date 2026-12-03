@@ -1552,3 +1552,106 @@ pub(crate) fn ui_bitmap_new(id: u32, bitmap: usize, form: usize, rectangle: u32,
     m.normal = bitmap as isize;
     direct::make(&m) as usize
 }
+
+// ---- the counted objects (LLE/UI round 12): `UReferenceCounter`'s `Reference()` and `Dereference()` are Rust's
+// (ee_base util refcount.rs: the count, then the delete by the object's kind), so the shims that called them on a
+// bitmap, font, surface, path, event or action are these, over the object or the record field that holds it
+
+/// `object->Reference()` of a counted object.
+pub(crate) fn ref_reference(object: usize) {
+    // SAFETY: a live counted object (the shim's contract)
+    unsafe { cppobj::reference(object) }
+}
+/// `object->Dereference()` of a counted object (`UReferenceCounter`'s: not a texture's or a model's own).
+pub(crate) fn ref_release(object: usize) {
+    // SAFETY: a live counted object the caller holds a reference to
+    unsafe { cppobj::release(object) }
+}
+/// `model->Dereference()`: `GEModel`'s own (its manager's count; ee_render modobj.rs).
+pub(crate) fn model_dereference(model: usize) {
+    // SAFETY: a live GEModel (its Rust object)
+    unsafe { ee_render::ge::modobj::ee_ge_mod_dereference(cppobj::counted(model)) }
+}
+/// `EEScratch<T*>(slot)->Dereference()` (the message box's cell and image surfaces, the dialog's font).
+fn scratch_release(slot: EeScreensScratch) {
+    ref_release(scratch::<usize>(slot))
+}
+pub(crate) fn mb_cell_dereference() {
+    scratch_release(EeScreensScratch::kScratchMBCell)
+}
+pub(crate) fn mb_image_dereference() {
+    scratch_release(EeScreensScratch::kScratchMBImage)
+}
+pub(crate) fn dlg_font_release() {
+    scratch_release(EeScreensScratch::kScratchDialogFont)
+}
+/// The mini map's bitmap `i` (map, world, flare) released.
+pub(crate) fn mm_bitmap_dereference(i: u32) {
+    const SLOTS: [EeScreensScratch; 3] = [
+        EeScreensScratch::kScratchMapBitmap,
+        EeScreensScratch::kScratchWorldBitmap,
+        EeScreensScratch::kScratchFlareBitmap,
+    ];
+    scratch_release(SLOTS[i as usize])
+}
+/// The status box icon's bitmap released.
+pub(crate) fn sb_bitmap_dereference(icon: i64) {
+    // SAFETY: the icon's live record (hud_fields.rs)
+    ref_release(unsafe { (*crate::screens::hud_fields::ee_screens_icon_bitmap(icon)).mBitmap } as usize)
+}
+/// The command units' listener (an `EEAMouseClick`) and model.
+pub(crate) fn cu_listener_reference(cu: usize) {
+    ref_reference(with_rec!(cu, CommandUnits, CuO, |r| r.mListener) as usize)
+}
+pub(crate) fn cu_listener_dereference(cu: usize) {
+    ref_release(with_rec!(cu, CommandUnits, CuO, |r| r.mListener) as usize)
+}
+pub(crate) fn cu_model_reference(cu: usize) {
+    ref_reference(with_rec!(cu, CommandUnits, CuO, |r| r.mModel) as usize)
+}
+pub(crate) fn cu_model_dereference(cu: usize) {
+    model_dereference(with_rec!(cu, CommandUnits, CuO, |r| r.mModel) as usize)
+}
+/// The portrait's bitmap.
+pub(crate) fn pt_bitmap_release(p: usize) {
+    ref_release(with_rec!(p, Portrait, crate::screens::hud_fields::EeScreensPortraitFields, |r| r.mPortrait) as usize)
+}
+/// The status bar's two bitmaps.
+pub(crate) fn sba_bitmap140_dereference(bar: usize) {
+    ref_release(
+        with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |r| r.mBitmap140) as usize
+    )
+}
+pub(crate) fn sba_bitmap144_dereference(bar: usize) {
+    ref_release(
+        with_rec!(bar, StatusBar, crate::screens::hud_fields::EeScreensStatusBarFields, |r| r.mBitmap144) as usize
+    )
+}
+/// The status button's icon and dither bitmaps.
+pub(crate) fn sbt_icon_dereference(button: usize) {
+    ref_release(with_rec!(button, StatusButtonObjects, SboF, |r| r.mIcon) as usize)
+}
+pub(crate) fn sbt_dither_dereference(button: usize) {
+    ref_release(with_rec!(button, StatusButtonObjects, SboF, |r| r.mDither) as usize)
+}
+/// The mini map's action (an `EEAMiniMap`).
+pub(crate) fn mm_action_dereference(map: usize) {
+    ref_release(with_rec!(map, MiniMap, crate::screens::hud_fields::EeScreensMiniMapFields, |r| r.mAction) as usize)
+}
+/// The main game form's events and actions released (its destructor's).
+macro_rules! mfb_release {
+    ($($name:ident: $field:ident),*) => {$(
+        pub(crate) fn $name(form: usize) {
+            ref_release(with_rec!(form, MainFormObjects, crate::screens::main_form_fields::EeScreensMainFormObjects, |r| r.$field) as usize)
+        }
+    )*};
+}
+mfb_release!(
+    mfb_grab_scroll_dereference: mGrabScroll,
+    mfb_wheel_zoom_dereference: mWheelZoom,
+    mfb_scroll_dereference: mScroll,
+    mfb_mouse_click_dereference: mMouseClick,
+    mfb_lasso_dereference: mLasso,
+    mfb_build_dereference: mBuild,
+    mfb_calamity_dereference: mCalamity
+);
