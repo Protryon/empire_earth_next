@@ -94,21 +94,54 @@ pub extern "C" fn ee_cp_engine_fills_garrison(cp: *mut c_void) -> bool {
     !e.is_null() && unsafe { (*e).fills_garrison }
 }
 
-/// `EECPEngineSet`: a computer player's AI from a resolved lobby choice (classic or 2 + k; none: the seat stands
-/// idle). Exposed for the scenario editor's player tab.
+/// `EECPEngineSet`: a computer player's AI from a lobby choice (classic or 2 + k; none: the seat stands idle).
+/// Exposed for the scenario editor's player tab: Random (choice 1) resolves from the interface's seed, the seat's
+/// slot (its player id less one) and its player id, as `EEGameState::Create` does.
 #[no_mangle]
 pub extern "C" fn ee_ai_host_engine_set(cp: *mut c_void, choice: u64) {
+    let choice = if choice == 1 {
+        // SAFETY: the live computer player (its `EEPlayer` base is at offset 0)
+        let id = unsafe { (*ee_sim::world::player_fields::rts_of(cp as usize as u64)).mPlayerID as u64 };
+        let seed = crate::gamecpp::records::user_interface().mRandomSeed as u64;
+        crate::cp_engine::ee_cp_engine_resolve(1, seed, id.saturating_sub(1), id)
+    } else {
+        choice
+    };
     engine_set(cp, choice);
 }
 
 /// `EECPEngineSet`: a computer player's AI from a resolved lobby choice (classic or 2 + k; none: the seat stands
 /// idle, ee_ai_next_prepare logs it).
 pub fn engine_set(cp: *mut c_void, choice: u64) {
-    // SAFETY: the live computer player's record
-    unsafe { (*cp_objects(cp)).mEngine = ENGINE_NEXT };
+    set_engine(cp, choice, false);
+}
+
+/// A computer player's AI for a scenario, a campaign or the editor's test: the seat starts its new AI with no state
+/// from the map it was saved in (a scenario file can carry the editor's previous test's state).
+pub fn engine_set_fresh(cp: *mut c_void, choice: u64) {
+    set_engine(cp, choice, true);
+}
+
+fn set_engine(cp: *mut c_void, choice: u64, fresh: bool) {
     let e = ee_cp_engine_by_choice(choice);
     // SAFETY: a manifest entry
     let ai = if e.is_null() { b"none".to_vec() } else { unsafe { entry_id(e) }.to_vec() };
+    let changed = fresh || engine_ai(cp) != ai;
+    // SAFETY: the live computer player's record
+    unsafe {
+        let o = cp_objects(cp);
+        (*o).mEngine = ENGINE_NEXT;
+        if changed {
+            // the old AI's next state (its script and memory) and per-unit state are not the new AI's
+            ee_sim::ai::next_game::ee_ai_next_state_free(
+                std::mem::replace(&mut (*o).mNextState, std::ptr::null_mut()).cast(),
+            );
+            ee_sim::ai::units_bind::ee_ai_units_state_free(std::mem::replace(
+                &mut (*o).mUnitsState,
+                std::ptr::null_mut(),
+            ));
+        }
+    }
     set_ai(cp, &ai);
 }
 

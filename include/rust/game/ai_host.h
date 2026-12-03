@@ -15,8 +15,9 @@ bool ee_cp_engine_sees_all(void *cp);
 /// `EECPEngineFillsGarrison`: whether the seat's AI declares "fills_garrison" in the manifest.
 bool ee_cp_engine_fills_garrison(void *cp);
 
-/// `EECPEngineSet`: a computer player's AI from a resolved lobby choice (classic or 2 + k; none: the seat stands
-/// idle). Exposed for the scenario editor's player tab.
+/// `EECPEngineSet`: a computer player's AI from a lobby choice (classic or 2 + k; none: the seat stands idle).
+/// Exposed for the scenario editor's player tab: Random (choice 1) resolves from the interface's seed, the seat's
+/// slot (its player id less one) and its player id, as `EEGameState::Create` does.
 void ee_ai_host_engine_set(void *cp,
                            uint64_t choice);
 

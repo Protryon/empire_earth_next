@@ -296,11 +296,14 @@ function M.garrison(view, mem, order, wanted)
     end
     local now = view.time
     mem.gu_t = now
+    -- A NOMAD/NO-CAPITOL START: the only town is a Settlement; fill and upgrade it at once. The upstream rules
+    -- (30 citizens, a stone/gold/iron mine holder) assume a Town Center or a Capitol already stands.
+    local no_town = #ai.units{type = {"b_town_center", "b_capitol"}, built = true} == 0
     local st = view.stock
     local off = S.gu_mine_holders == nil or S.gu_mine_holders
     -- ... only where its citizens work (work.c wk_workable / wk_beside, on the port's territories model: a switch of
     -- the port's own, the model being a deviation from the retail split)
-    local where = off and S.gu_workable ~= false
+    local where = off and S.gu_workable ~= false and not no_town
     -- the citizens the economy still wants (cz_wanted) and the food its producers use without a pause
     local nons = nonstop_food(view)
     local income_food = view.income.food or 0
@@ -322,15 +325,17 @@ function M.garrison(view, mem, order, wanted)
     local gran_asked = off and S.gu_granary ~= false and ask ~= nil and now >= ask and now - ask < GU_GRAN_MS
     -- spare citizens only (the player: "as long as it only pulls from excess"); never under 30 citizens (on an island
     -- the citizens waiting for a drop site are idle too: a first draft put the whole workforce into the settlements)
-    if view.citizens < 30 then
+    if not no_town and view.citizens < 30 then
         return
     end
-    if off then
-        if not (idle_spare or wood_spare or kick or gran_asked or food_spare) then
+    if not no_town then
+        if off then
+            if not (idle_spare or wood_spare or kick or gran_asked or food_spare) then
+                return
+            end
+        elseif not ((view.idle >= 4 and view.citizens >= (wanted or 0) - 2) or st.wood > S.gu_wood) then
             return
         end
-    elseif not ((view.idle >= 4 and view.citizens >= (wanted or 0) - 2) or st.wood > S.gu_wood) then
-        return
     end
     mem.gu_sent = mem.gu_sent or {}
     mem.gu_order = mem.gu_order or {}
@@ -364,13 +369,13 @@ function M.garrison(view, mem, order, wanted)
     for _, t in ipairs(towns) do
         local kind = t.kind
         -- A DRAIN, NOT A COST: a Settlement still gets its 5 (it becomes a Town Center); the rest need the excess
-        if t.room > 0 and not busy(t) and (not off or rich or kind == 1) then
+        if t.room > 0 and not busy(t) and (not off or rich or kind == 1 or no_town) then
             local raiders = ai.seen{enemy = true, armed = true, category = "soldier", near = {t.x, t.y, GU_SAFE_R}, limit = 1}
             if #raiders == 0 and (not where or workable(t.x, t.y)) then
                 local score
                 if off then
                     score = mine_gain(t, towns)   -- THE MINES' HOLDERS
-                    if kick and kind == 1 then
+                    if (kick or no_town) and kind == 1 then
                         score = 1000 + t.garrisoned * 10 + score
                     end
                 else
@@ -411,8 +416,8 @@ function M.garrison(view, mem, order, wanted)
         return
     end
     local want = math.min(best.room, S.gu_batch)
-    kick = kick and best_kind == 1
-    if off and pool > 0 and not gran and want > pool then
+    kick = (kick or no_town) and best_kind == 1
+    if off and not no_town and pool > 0 and not gran and want > pool then
         want = pool   -- THE POOL: as many as there are beyond the work's need
     end
     if kick then
@@ -438,7 +443,7 @@ function M.garrison(view, mem, order, wanted)
         picks[#picks + 1] = id
         picked[id] = true
     end
-    if idle_spare or not off then
+    if idle_spare or not off or no_town then
         for _, id in ipairs(ai.units{category = "citizen", idle = true, near = {best.x, best.y, 60}}) do
             if #picks >= want then
                 break
@@ -468,7 +473,7 @@ function M.garrison(view, mem, order, wanted)
                 if kind == "wood" then
                     ok = wood_spare or kick or gran
                 elseif kind == "food" then
-                    ok = food_spare and not gran
+                    ok = (food_spare or no_town) and not gran
                 else
                     ok = kick and (kind == "stone" or kind == "gold" or kind == "iron")   -- the miners, the kick's last
                 end

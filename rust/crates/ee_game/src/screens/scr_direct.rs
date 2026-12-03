@@ -659,7 +659,8 @@ fn list_of(control: UiCpp) -> *const EeUiList {
 
 /// `GEColor` of player `player` (`gWorld.GetPlayer(player)->GetColor()`; white for a missing player).
 fn player_colour(player: u32) -> [f32; 3] {
-    let p = crate::gamecpp::state::player(player as usize);
+    // the world's players, not the game state's list (a loaded scenario's state entries can be absent)
+    let p = crate::gamecpp::records::world_player(crate::gamecpp::records::g_world(), player as usize);
     if p == 0 {
         return [1.0; 3];
     }

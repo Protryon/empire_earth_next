@@ -50,6 +50,9 @@ end
 -- old memory, which used to carry "started" and skipped the configuration, leaving the model off after a load.
 local configured = false
 
+-- forward declared: M.step uses it, its body (the persona's own line) is below M.decide's helpers
+local say_predefined
+
 function M.step(view, memory)
     if not S.llm_enabled or not available() then
         return
@@ -293,7 +296,7 @@ end
 
 -- a persona's line on a situation (war, peace, alliance, betrayal, capitulation, push, greeting, and more): the
 -- game's chat through ai.say, else the AI trace. Independent of the LLM (settings.ai_lines).
-local function say_predefined(memory, situation)
+say_predefined = function(memory, situation)
     if memory == nil or S.ai_lines == false or situation == nil then
         return false
     end
