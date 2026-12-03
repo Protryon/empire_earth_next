@@ -3248,31 +3248,8 @@ constexpr static const int32_t EE_UNITS_CU_S_ZERO_REFERENCES = 4029;
 /// `EEComplexUnit::sMemoryPool.Delete(this)`
 constexpr static const int32_t EE_UNITS_CU_S_POOL_DELETE = 4030;
 
-/// `theText = UWideString()`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_TEXT_NEW = 4032;
-
-/// `thePart = UWideString()`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_PART_NEW = 4033;
-
-/// `gResource->GetString(IDS_YOU_HAVE_RECEIVED, theText)`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_RECEIVED = 4034;
-
-/// `theText += (const char*)a` (the amount's digits: the body's)
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_APPEND_AMOUNT = 4035;
-
-/// `theText += " "`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_APPEND_SPACE = 4036;
-
-/// `gResource->GetString(b + IDS_RESOURCE_NAME_BASE, thePart)`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_RESOURCE_NAME = 4037;
-
-/// `theText += thePart`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_APPEND_PART = 4038;
-
-/// `gResource->GetString(IDS_IN_INSURANCE, thePart)`
-constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_IN_INSURANCE = 4039;
-
-/// `gUserInterface->AddChatLogEntry(player a's mColor, UWideString(gEmptyString), theText, 5000, 2)`
+/// `gUserInterface->AddChatLogEntry(player a's mColor, UWideString(gEmptyString), UWideString((const char*)b), 5000,
+/// 2)` (units round 22: the text is [`insurance_text`]'s; the C++ statements that built it went)
 constexpr static const int32_t EE_UNITS_CU_S_INSURANCE_CHAT_LINE = 4040;
 
 /// `mPhysicalModel.SetModel(GetModel()->mModels[mAnimation])`

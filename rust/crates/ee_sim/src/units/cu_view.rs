@@ -3022,6 +3022,19 @@ pub(crate) unsafe fn dop_view(
             EE_UNITS_DOP_TURRET_ANGLE => bits(*(*u.cx()).mTurretAngles.add(b as usize)),
             EE_UNITS_DOP_HAS_TURRET_ANGLES => i64::from(!(*u.cx()).mTurretAngles.is_null()),
             // units round 22: RepairPointers' new angles (were the C++'s sRepairTurrets, new float[] and delete[])
+            // units round 22 (were the C++ host's): a build goal's technology, the behaviours' table (ee_data's)
+            EE_UNITS_DOP_BUILD_TECH => {
+                use crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS;
+                let goal = a as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
+                crate::units::goal_calls::ee_units_goal_field(EE_UNITS_GOAL_BUILD_FIELDS, goal, 1) as c_long as i64
+            }
+            EE_UNITS_DOP_BEHAVIOR_GET => {
+                ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, b as c_ulong as usize)
+                    as usize as i64
+            }
+            EE_UNITS_DOP_DEFAULT_BEHAVIOR => {
+                ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, 5) as usize as i64
+            }
             EE_UNITS_DOP_SCRATCH_TURRETS_NEW => {
                 let angles = if b == 0 { std::ptr::null_mut() } else { turret_angles_new(b as usize) };
                 REPAIR_TURRETS.with(|r| r.set(angles));
