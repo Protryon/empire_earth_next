@@ -71,17 +71,6 @@ static ResourceConfigTablePtr sPrvTable;
 static std::string PrvText(intptr_t a) { const uintptr_t* t = reinterpret_cast<const uintptr_t*>(a); return std::string((const char*)t[0], (size_t)t[1]); }
 // opens the file on the lobby's parser (the original's ConfigParser::OpenFile: its reader's failure thrown)
 static bool PrvOpen(const std::string& f) { int32_t st = 0; bool r = ee_won_cfgp_open_file(sPrvParser, (const uint8_t*)f.data(), f.size(), &st); FileReaderCheck(st); return r; }
-// Init's try: a config error is the init error (0); 1 when f returned
-template <class F> static intptr_t PrvConfigTry(WONLobbyPrv* p, F f)
-{
-    try {
-        f();
-        return 1;
-    } catch (ConfigObjectException& error) {
-        p->mInitError = GUIString(error.mText);
-        return 0;
-    }
-}
 // the caption and cross-promotion buttons (Rust-made image buttons with imgtext.rs's object, R6 WON round 52); their
 // link opened by the system's handler (MiscUtil 0x006a30e0's Browse: its pre-browse callback was never set)
 static intptr_t ImgTextBrowse(void* inText) { return PlatOpenURL(((std::string)GUIString((GUIStringData*)inText)).c_str()) != 0; }
@@ -108,8 +97,9 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::DefineAdd: { const uintptr_t* t = reinterpret_cast<const uintptr_t*>(a); ee_won_cfgp_add_define(sPrvParser, (const uint8_t*)t[0], t[1], (const uint8_t*)t[2], t[3], false); } return 0;
     case Op::ReadMaster: return WON_GUARDED(sPrvComponentConfig->ReadConfig_Unsafe(p->mLobbyContainer.get(), "_LobbyMaster.cfg", sPrvTable.get(), reinterpret_cast<ConfigParser*>(sPrvParser)));
     case Op::ErrorFromConfig: p->mInitError = sPrvComponentConfig->mConfigError; return 0;
-    case Op::LogicMgrInit: return WON_GUARDED(PrvConfigTry(p, [&] { p->mLogicMgr.Init(sPrvComponentConfig.get()); }));
-    case Op::InitFuncRun: return WON_GUARDED(PrvConfigTry(p, [&] { reinterpret_cast<void (*)(ComponentConfig*)>(a)(sPrvComponentConfig.get()); }));
+    case Op::LogicMgrInit: return WON_GUARDED((p->mLogicMgr.Init(sPrvComponentConfig.get()), 1)); // (a config error: lobbyprv.rs config_try)
+    case Op::InitFuncRun: return WON_GUARDED((reinterpret_cast<void (*)(ComponentConfig*)>(a)(sPrvComponentConfig.get()), 1));
+    case Op::InitErrorSet: p->mInitError = GUIString(PrvText(a)); return 0;
     case Op::ChatParserInitCommands: p->mChatCommandParser->InitCommands(); return 0;
     case Op::ResDone: sPrvTable = NULL; return 0;
     case Op::ComponentConfigDone: sPrvComponentConfig = NULL; return 0;
