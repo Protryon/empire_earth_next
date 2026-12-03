@@ -340,7 +340,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Opt
             0
         }
         EE_SCREENS_SH_SG_PLAY => {
-            crate::screens::civ_direct::cbh_sound_play(a as c_ulong as u32);
+            crate::screens::civ_direct::cbh_sound_play(a as u32);
             0
         }
         EE_SCREENS_SH_SG_PLAYER => crate::screens::es_direct::current_player() as i64,
