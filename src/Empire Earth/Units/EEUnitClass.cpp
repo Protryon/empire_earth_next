@@ -203,7 +203,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     // ProduceUnit's (uc_produce.rs; inA a class, a goal or a unit)
     case EE_UNITS_UC_POPULATION_LIMIT: return theUnit->GetPlayer()->GetPopulationLimit(0);
     // round 9's bodies (uc_rest.rs: EE_UNITS_UC_R_*)
-    case EE_UNITS_UC_R_PRIEST_DESTINATION: EEGetHelicopterPriestDestination(theUnit, *reinterpret_cast<GE3DPoint*>(f)); return 0;
     case EE_UNITS_UC_R_SOUND_VOLUME: f[0] = EEUcObject<EESoundObject>(inA)->mVolume; return 0;
     case EE_UNITS_UC_R_COMPUTE_SOUND: EEComputeSoundParameters(f[3], GE3DPoint(f[0], f[1], f[2]), f[0], f[1], f[2], 4.0f); return 0;   // 0x447ac4 (Virtual2C)
     case EE_UNITS_UC_R_DOPPLER_PITCH: EEGetDopplerPitch(EEUcObject<EEUnit>(inA), EEUcObject<EESoundObject>((uint64_t)inB), &f[0], &f[1], &f[2]); return 0;
@@ -212,7 +211,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_R_ORBITAL_UPDATE: ee_gfx_orbital_update(&theUnit->mOrbitals[inB]->mAngle, theUnit->mOrbitals[inB]->mSpeed, gPhysics->GetTickSeconds()); return 0;
     case EE_UNITS_UC_R_RTS_TILE_ADD: EEUcObject<EETile>(inA)->mUnits = EEUcObject<EETile>(inA)->AddUnit(EEUcObject<EEUnit>((uint64_t)inB), EEUcObject<EETile>(inA)->mUnits); return 0;
     case EE_UNITS_UC_R_RTS_TILE_REMOVE: EEUcObject<EETile>(inA)->RemoveUnit(EEUcObject<EEUnit>((uint64_t)inB)); return 0;
-    case EE_UNITS_UC_R_TABLE_SET: gUnitClassTable[(size_t)inB] = EEUcObject<EEUnitClass>(inA); return 0;
     case EE_UNITS_UC_R_CONTINENT_IS_LAND: return EEUcObject<EEAIContinent>(inA)->GetCategory() == kContinentCategoryLand;
     case EE_UNITS_UC_R_UPGRADE_MODEL: EEUcObject<EEUnitClassUpgrade>(inA)->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_MODEL, NULL, EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mModel); return 0;
     case EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE: (EEUcObject<EEUnitClassUpgrade>(inA))->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_ACKNOWLEDGE + ((long)inB), NULL, (EEUcObject<EEUnitClassUpgrade>(inA)->mUnitClass->mAcknowledgeSounds[inB])); return 0;
@@ -256,7 +254,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_CHAIN_CAPTURE: EECombatChainCapture((unsigned int)inA, *EEUcObject<EeCombatLaunchIn>((uint64_t)inB), sUcChain, *EEUcObject<EeCombatLaunchOut>((uint64_t)inC)); return 0;
     case EE_UNITS_UC_CLOSEST_TILE: ::gWorld.mMap->GetClosestTile(reinterpret_cast<GE3DPoint*>(f), &EEUcObject<long>(inA)[0], &EEUcObject<long>(inA)[1]); return 0;   // (the tile: Rust's, at inA)
     case EE_UNITS_UC_CAN_ATTACK_CLASS: return theUnit->CanAttackClass(EEUcObject<EEUnit>(inA)->GetUnitClass());
-    case EE_UNITS_UC_MOVE_PASSENGERS: EEMovePassengers(theOther, theUnit, false); return 0;
     case EE_UNITS_UC_FIND_TURRET_PART: return ee_preload_find_turret_part(theUnit->GetModel(), theUnit->GetModel()->mTagPoints[theUnit->GetAnimation()]->GetTagPoint(theUnit->mWeaponTagPoint)->mModel, EEUcObject<unsigned long>(inA));
     case EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT: (EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, theClass->mDeathClass, NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)(theUnit->GetTileX()) | (int64_t)((uint64_t)(uint32_t)(theUnit->GetTileY()) << 32), (int64_t)(::gWorld.mPlayers[0]->GetPlayerID()) * 2 + 0, NULL); return 0;
     case EE_UNITS_UC_PLAY_SOUND: gSoundManager->Play(EEUcObject<EESoundObject>(inA)->mSampleID, f[0], f[1], f[2], EEUcObject<EESoundObject>(inA)->mLooping, NULL); return 0;
@@ -281,7 +278,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
         EEUcObject<EETagPointList>(inA)->GetTagPoint((unsigned long)inB)->GetPoint(theUnit->mPhysicalModel.GetFrame(), *EEUcObject<GETransformation>((uint64_t)inC), *reinterpret_cast<GE3DPoint*>(f));
         return 0;
     case EE_UNITS_UC_RIPPLE_EFFECT_AT: ee_gamecpp_fw_transformation(gWorld.mEffectManager->mRust, reinterpret_cast<const EeGeTransformation*>(&(*EEUcObject<GETransformation>(inA))), theClass->mRippleEffect, reinterpret_cast<uint32_t*>(NULL)); return 0;
-    case EE_UNITS_UC_CARGO_AT: return EEObj(theUnit->GetCargo((unsigned long)inB));
     case EE_UNITS_UC_RESET_GROUP_PANEL: gUIManager->GetMainGameForm()->mMainGroup->Reset(); return 0;
     // the media and lifetime bodies' (uc_media.rs)
     case EE_UNITS_UC_SOUND_LOAD: EEUcObject<EESoundObject>(inA)->LoadMedia(); return 0;
@@ -327,16 +323,12 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     // the people's bodies' (ee_units ucp_people.rs, ucp_view.rs; EE_UNITS_UCP_*: EEUnitClassPeople.cpp's host until units round 14; the
     // effect handle is Rust's cell, its address in inC; the sound factors 0x446fd8 and 0x446fe4 are 4.0f)
     case EE_UNITS_UCP_REMOVAL_SOUND: return EEObj(EESoundObject::Get(EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalSound));
-    case EE_UNITS_UCP_REMOVAL_EFFECT_COUNT: return EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalEffects.size();
     case EE_UNITS_UCP_REMOVAL_EFFECT: gWorld.GetEffectManager()->CreatePlacedEffect(GE3DPoint(f[0], f[1], f[2]), EEGraphicEffect::Get(EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalEffects[(size_t)inB]), EEUcObject<EEEffectHandle>((uint64_t)inC)); return 0;
     case EE_UNITS_UCP_SOUND_AT: EEComputeSoundParameters(1.0f, GE3DPoint(f[0], f[1], f[2]), f[0], f[1], f[2], 4.0f); return 0;
-    case EE_UNITS_UCP_REMOVAL_PITCH_OFFSET: f[0] = EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalPitchOffset; return 0;
     case EE_UNITS_UCP_SOUND_PLAY: EEUcObject<EESoundObject>(inA)->Play(f[0], f[1], f[2]); return 0;
-    case EE_UNITS_UCP_THUNDER_EVERY: return EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalThunderEvery;
     case EE_UNITS_UCP_THUNDER_SOUND: return EEObj(EESoundObject::Get(EEGetRules().Epoch(theUnit->mPlayer->mTechnologies->mCurrentEpoch).mRemovalThunder));
     case EE_UNITS_UCP_CONVERSION_EVENT: theOther->mPlayer->mEvents.AddPlayerEvent(EETileLocation(theOther->mTileX, theOther->mTileY), EETileLocation(theUnit->mTileX, theUnit->mTileY), 1, theOther->GetPlayer(), -1, false); return 0;
     case EE_UNITS_UCP_PROTECTED_OF: return theOther->GetComplexUnit()->IsProtected();
-    case EE_UNITS_UCP_CONVERT_UNIT: return EEObj(EEConvertUnit(theOther, theUnit->mPlayer->GetPlayerID(), 1));
     case EE_UNITS_UCP_TILE_SEEN: return ((EEMapTile*)EEUcObject<EEUnit>(inA)->mTile)->IsSeenBy(theUnit->GetPlayer()) == true;
     case EE_UNITS_UCP_PLAY_FULL: gSoundManager->Play(EEUcObject<EESoundObject>(inA)->mSampleID, 1.0f, 0.0f, 1.0f, false, NULL); return 0;
     case EE_UNITS_UCP_TOWER_SOUND_AT: EEComputeSoundParameters(EESoundObject::Get(kSoundPriestTowerConvert)->mVolume, GE3DPoint(f[0], f[1], f[2]), f[0], f[1], f[2], 4.0f); return 0;
@@ -363,12 +355,10 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
         return 0;
     // the air classes' bodies' (ee_units uca_air.rs, uca_view.rs; EE_UNITS_UCA_*: EEUnitClassAir.cpp's host until units round 14; the closest tile is Rust's cell, its address in inA; the fighters' technologies in inC)
     case EE_UNITS_UCA_CLOSEST_TILE: return EEObj(::gWorld.mMap->GetClosestTile(&(*reinterpret_cast<GE3DPoint*>(f)), EEUcObject<long>(inA), EEUcObject<long>(inA) + 1));
-    case EE_UNITS_UCA_FIND_TARGET_NEAR: return EEObj(EEFindTargetNear(theUnit, (long)inB, (long)inC, f[0]));
     case EE_UNITS_UCA_AIRPLANE_MODEL: return theClass->mPhysicsModel != NULL && theClass->mPhysicsModel->IsAirplane();
     case EE_UNITS_UCA_TAG_LIST: return EEObj(theUnit->GetModel()->mTagPoints[theUnit->mAnimation]);
     case EE_UNITS_UCA_TAG_COUNT: return EEUcObject<EETagPointList>(inA)->mPoints.size();
     case EE_UNITS_UCA_TAG_OFFSET: EEUcObject<EETagPointList>(inA)->mPoints[theUnit->mWeaponTagPoint]->GetOffset(theUnit->mPhysicalModel.GetFrame(), (*reinterpret_cast<GE3DPoint*>(f))); return 0;
-    case EE_UNITS_UCA_CONVERT: return EEObj(EEConvertUnit(theUnit, 0, 0));
     }
     return 0;
 }

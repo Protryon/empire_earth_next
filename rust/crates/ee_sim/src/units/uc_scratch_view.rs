@@ -109,6 +109,18 @@ fn unit_model(x: &Ctx<'_>) -> Option<u64> {
     Some(world_field!(crate::units::uc_view::stats_links(&u.stats()?), mModel) as u64)
 }
 
+/// `EEGetRules().Epoch(unit's player's mTechnologies->mCurrentEpoch)`: the rules' epoch (clamped; the defaults
+/// without epochs, as ee_data's `ee_data_rules_epoch`).
+fn unit_epoch_media(x: &Ctx<'_>) -> Option<ee_data::generated::rules_gen::EpochMedia> {
+    let epoch = x.u()?.player()?.tech_tree()?.current_epoch();
+    let epochs = &crate::tech::civ::rules().epochs;
+    if epochs.is_empty() {
+        return Some(Default::default());
+    }
+    let k = if epoch < 0 { 0 } else { epoch as usize };
+    Some(epochs[k.min(epochs.len() - 1)].clone())
+}
+
 /// The Bundeswehr power's record, if any.
 fn bundeswehr() -> Option<crate::tech::civ::EeTechCivPower> {
     let id = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
@@ -472,6 +484,56 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             // SAFETY: ee_game's read of the UI manager's record (false without one)
             i64::from(unsafe { g_in_scenario_editor() } && !x.world()?.game_screen_active())
         }
+        // `gUnitClassTable[b] = class a`
+        crate::units::uc_rest::EE_UNITS_UC_R_TABLE_SET => {
+            // SAFETY: CreateUnitClasses' slot b of the sized table
+            unsafe { crate::world::view::class_table_set(b as usize, x.a) };
+            0
+        }
+        // the unit utilities' bodies (uu_body.rs) the C++ statements called: EEMovePassengers(a, unit, false),
+        // EEGetHelicopterPriestDestination(unit, f), EEFindTargetNear(unit, b, c, f0), EEConvertUnit(a, the unit's
+        // player id, true) / EEConvertUnit(unit, 0, false)
+        EE_UNITS_UC_MOVE_PASSENGERS
+        | crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION
+        | crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR
+        | crate::units::ucp_people::EE_UNITS_UCP_CONVERT_UNIT
+        | crate::units::uca_air::EE_UNITS_UCA_CONVERT => {
+            use crate::units::uu_body::*;
+            let (what, a, bb, cc, dd, ee) = match op {
+                EE_UNITS_UC_MOVE_PASSENGERS => (EE_UNITS_UB_DO_MOVE_PASSENGERS, x.a, x.unit, 0, 0, 0),
+                crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION => {
+                    (EE_UNITS_UB_DO_HELICOPTER_PRIEST_DESTINATION, x.unit, f.as_mut_ptr() as usize as u64, 0, 0, 0)
+                }
+                crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR => (
+                    EE_UNITS_UB_DO_FIND_TARGET_NEAR,
+                    x.unit,
+                    0,
+                    b as c_long as i64,
+                    c as c_long as i64,
+                    i64::from(f[0].to_bits()),
+                ),
+                crate::units::ucp_people::EE_UNITS_UCP_CONVERT_UNIT => {
+                    (EE_UNITS_UB_DO_CONVERT_UNIT, x.a, 0, i64::from(x.u()?.player()?.id()), 1, 0)
+                }
+                _ => (EE_UNITS_UB_DO_CONVERT_UNIT, x.unit, 0, 0, 0, 0),
+            };
+            // SAFETY: the bodies' entry point on the live units the member handed over
+            unsafe { game::ee_units_ub_body(what, a, bb, cc, dd, ee) }
+        }
+        // `theUnit->GetCargo(b)` (its Rust array, unchecked as the C++)
+        EE_UNITS_UC_CARGO_AT => {
+            // SAFETY: the live complex unit's cargo array
+            unsafe { *(*crate::units::rec::complex(x.unit)).mCargo.mData.offset(b as isize) as usize as i64 }
+        }
+        // the unit's epoch's removal media (the rules): the effects' count, the pitch offset, the thunder interval
+        crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_EFFECT_COUNT => {
+            unit_epoch_media(x)?.removal_effects.len() as i64
+        }
+        crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_PITCH_OFFSET => {
+            f[0] = unit_epoch_media(x)?.removal_pitch_offset;
+            0
+        }
+        crate::units::ucp_people::EE_UNITS_UCP_THUNDER_EVERY => i64::from(unit_epoch_media(x)?.removal_thunder_every),
         // ProduceUnit's tile line: from unit a's tile to (b, c), both ends, thin (EEGetTileLine; uu_line.rs)
         EE_UNITS_UC_LINE_RESET => {
             LINE.with(|l| l.borrow_mut().clear());
