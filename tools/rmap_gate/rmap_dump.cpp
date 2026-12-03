@@ -472,9 +472,14 @@ static std::vector<std::string> SplitCsv(const std::string& inLine)
     bool theQuoted = false;
     for (size_t i = 0; i < inLine.size(); i++) {
         char c = inLine[i];
-        if (c == '"')
-            theQuoted = !theQuoted;
-        else if (c == ',' && !theQuoted) {
+        if (c == '"') {
+            // a doubled quote inside a quoted field is one quote (dbobjects' x04 Persian Infantry "Immortal")
+            if (theQuoted && i + 1 < inLine.size() && inLine[i + 1] == '"') {
+                theField += '"';
+                i++;
+            } else
+                theQuoted = !theQuoted;
+        } else if (c == ',' && !theQuoted) {
             theFields.push_back(theField);
             theField.clear();
         } else if (c != '\r')
@@ -544,7 +549,14 @@ static bool ReadUnits(const std::string& inPath, std::vector<EERMNamedEntry>& ou
             theShort |= (int)theFields.size() <= theColumns[k];
         if (theShort)
             continue;
-        const std::string& theName = theFields[theColumns[1]];
+        // the golden digests hold the names as dbobjects.yaml spelled them (the reader then took the text between the
+        // line's first and last quote, escapes included): x04PersianInfantry\"Immortal\", backslashes and all
+        std::string theName;
+        for (char c : theFields[theColumns[1]]) {
+            if (c == '"' || c == '\\')
+                theName += '\\';
+            theName += c;
+        }
         long theTileSize = atol(theFields[theColumns[3]].c_str());
         if (!atol(theFields[theColumns[2]].c_str()) || theName.empty())
             continue;
@@ -1091,6 +1103,7 @@ int main(int argc, char** argv)
     bool theStages = false;
     int theShard = 0, theShards = 1;
     std::string theOnly;
+    std::string theDb;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--stages")
@@ -1102,11 +1115,13 @@ int main(int argc, char** argv)
             theShards = atoi(argv[++i]);
         } else if (a == "--only" && i + 1 < argc)
             theOnly = argv[++i];
+        else if (a == "--db" && i + 1 < argc)
+            theDb = argv[++i];
         else
             theData = a;
     }
     if (theData.empty()) {
-        fprintf(stderr, "usage: rmap_dump <data tree> [--stages | --script-only] [--shard K N] [--only key]\n");
+        fprintf(stderr, "usage: rmap_dump <data tree> [--db DIR] [--stages | --script-only] [--shard K N] [--only key]\n");
         return 2;
     }
     if (theData.back() != '\\' && theData.back() != '/')
@@ -1118,10 +1133,15 @@ int main(int argc, char** argv)
         gTrace = fopen(getenv("EE_RMAP_TRACE"), "w");
     gScale = 2.0f;   // RTSMap's mF1955F4 (world units per elevation step) is set by EEMap; only SmoothHeights reads it
 
-    if (!ReadUnits(theData + "Data\\db\\dbobjects.csv", gTables.mUnits) ||
-        !ReadCsvNames(theData + "Data\\db\\dbterrain.csv", "mName", gTables.mTerrains) ||
-        !ReadCsvNames(theData + "Data\\db\\dbcliffterrain.csv", "mName", gTables.mCliffs)) {
-        fprintf(stderr, "rmap_dump: cannot read the unit/terrain tables under %s\n", theData.c_str());
+    // the tables: --db names their folder (the checkout's data/db; a media tree's own Data/db is as old as the tree)
+    if (theDb.empty())
+        theDb = theData + "Data\\db";
+    if (theDb.back() != '\\' && theDb.back() != '/')
+        theDb += '\\';
+    if (!ReadUnits(theDb + "dbobjects.csv", gTables.mUnits) ||
+        !ReadCsvNames(theDb + "dbterrain.csv", "mName", gTables.mTerrains) ||
+        !ReadCsvNames(theDb + "dbcliffterrain.csv", "mName", gTables.mCliffs)) {
+        fprintf(stderr, "rmap_dump: cannot read the unit/terrain tables under %s\n", theDb.c_str());
         return 2;
     }
     std::string theScripts = theData + "Data\\Random Map Scripts\\";
