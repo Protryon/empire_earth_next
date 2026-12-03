@@ -210,7 +210,6 @@ extern "C" void ee_screenscpp_upx_upgrade(uintptr_t inCall, int64_t inA, int64_t
 // the call record's button
 #define UPC(inCall) (*reinterpret_cast<EEUIBUpgradeCall*>(inCall))
 #define UPB(inCall) static_cast<EEUIBUpgrade*>(UPC(inCall).mButton)
-static const unsigned long kUpSounds[] = {kSoundButton2, kSoundButton1};
 extern "C" uintptr_t ee_screenscpp_up_editor_complex(uintptr_t inCall)
 { return (uintptr_t)static_cast<EEUnit*>(static_cast<EEUIFScenarioEditor*>(UPB(inCall)->GetForm())->GetFirstSelectedUnit()->GetComplexUnit()); }
 extern "C" int64_t ee_screenscpp_up_unit_type(uintptr_t inUnit)
@@ -372,11 +371,8 @@ static void EEUIFErrorShow(UIManager* inManager, unsigned long inKind, const UWi
 }
 static const bool sErrorDisplayRegistered = (gEEGameUI.mErrorDisplay = EEUIFErrorShow, true);
 
-static const GEColor kMessageTextColor(0.0f, 0.0f, 0.0f);
 
 // the moved cases' one-statement shims (ee_screens dialog_calls.rs asks them first)
-#define DLG_CTL(x) reinterpret_cast<UIControl*>(x)
-#define DLG_BUTTON(x) static_cast<UIButton*>(reinterpret_cast<UIControl*>(x))
 #define DLG_BOX(x) reinterpret_cast<UIForm*>(x)
 extern "C" uintptr_t ee_screenscpp_dlg_new_button(uintptr_t inDialog, uint32_t inKind, uint32_t inIndex)
 { return (uintptr_t) new EEUIShellButton(inKind, {}, inIndex, NULL, NULL, NULL, GERectangle(GE2DPoint(0.0f, 0.0f), 50.0f, 20.0f), DLG_BOX(inDialog), inIndex, 1); }
@@ -408,8 +404,6 @@ extern "C" uint32_t ee_screenscpp_dialog(void* inDialog, void** ioSlots, uint32_
 #undef theBox
 #undef theControls
 #undef theError
-#undef DLG_CTL
-#undef DLG_BUTTON
 #undef DLG_BOX
 
 // ==== EEUIFMainGame.cpp =============================================================================================
@@ -432,7 +426,6 @@ extern float& gMasterVolume;                 // 0x530830 (the master volume Open
 // (EEMLoadUnitData). The host answers its ops (EE_SCREENS_UH_OP_*): the class table, the object and player lists,
 // the keys, the mouse, the messages.
 // the moved cases' shims (ee_screens unit_hack_calls.rs asks them first)
-#define UH_OBJECTS(x) static_cast<UIComboBox*>(static_cast<EEUIFMainGame*>(reinterpret_cast<void*>(x))->GetControl(kMainGameTempObjectList))
 extern "C" void ee_screenscpp_uh_class_name(int32_t inIndex, void* inName)
 { EEShimOut(inName, UWideString((const char*)gUnitClassTable[inIndex]->mName)); }
 extern "C" void ee_screenscpp_uh_send_place(int32_t inUnitType, float inX, float inY, int32_t inFlag)
@@ -734,7 +727,6 @@ extern "C" void ee_screenscpp_mfb_destroy_error_section(uintptr_t inForm)
 extern "C" void ee_screenscpp_mfb_group_delete(uintptr_t inForm) { delete MFB(inForm)->mMainGroup; }
 extern "C" void ee_screenscpp_mfb_poll_delete(uintptr_t inForm) { delete static_cast<TMPoll*>(MFB(inForm)->mPoll); }
 extern "C" void ee_screenscpp_mfb_unit_hack_delete(uintptr_t inForm) { delete static_cast<EEUIFMGUnitHack*>(MFB(inForm)->mUnitHack); }
-#undef UH_OBJECTS
 #undef CR
 #undef CRU
 #undef CRT
@@ -747,8 +739,6 @@ extern "C" void ee_screenscpp_mfb_unit_hack_delete(uintptr_t inForm) { delete st
 // DrawTextA, GetIconRectangle; EEUIFMGErrorLog's ctor at 0x267ad9). Unit flags: the exe module set.
 // Destroys the attribute button and its level text
 
-// the Rust bodies' shims (ee_screens hud_more.rs: the constructor's level text, CopyData, DrawTextA)
-#define ATT(a) reinterpret_cast<EEUIFMGAttribute*>(a)
 
 // Returns the icon's rectangle: the whole button, or a 17-pixel strip at its left in free camera mode
 GERectangle EEUIFMGAttribute::GetIconRectangle() const
@@ -757,7 +747,6 @@ GERectangle EEUIFMGAttribute::GetIconRectangle() const
                         : GERectangle(GE2DPoint(this->GetRectangle().GetLeft(), this->GetRectangle().GetTop()), 17.0f,
                                       this->GetRectangle().GetHeight());
 }
-#undef ATT
 
 // ==== EEUIFMGMainGroup.cpp ==========================================================================================
 // C:\EEX\Empire Earth\User Interface Thread\EEUIFMGMainGroup.cpp (__FILE__ 0x4cdc20, ESVERIFY lines 415/462). The
@@ -874,7 +863,6 @@ static const bool sShowCommandsRegistered =
 // ---- the one-statement shims of ee_screens status_bar_calls.rs (UI lane round 8: the constructor's layout, the
 // destructor, CopyData, DrawPolygons, DrawTextA): each one call, no logic
 #define SBA(x) reinterpret_cast<EEUIFMGStatusBar*>(x)
-#define SBAR(x) (*reinterpret_cast<const GERectangle*>(x))
 #define SBAF(x) reinterpret_cast<UIForm*>(x)
 static void* EEUIFMGStatusBar::* const kSBAValues[2] = {&EEUIFMGStatusBar::mValue, &EEUIFMGStatusBar::mValue2};
 extern "C" void ee_screenscpp_sba_bar_verify(uintptr_t inBar) { ESVERIFY_AT(static_cast<UIStatusBar*>(SBA(inBar)->mBar), 125); }
@@ -886,7 +874,6 @@ extern "C" void ee_screenscpp_sba_icon_delete(uintptr_t inBar) { delete static_c
 extern "C" void ee_screenscpp_sba_value_delete(uintptr_t inBar, uint32_t inWhich)
 { delete static_cast<UITextLabel*>(SBA(inBar)->*kSBAValues[inWhich]); }
 #undef SBA
-#undef SBAR
 #undef SBAF
 
 // ==== EEUIFMGStatusBox.cpp ==========================================================================================
@@ -1382,8 +1369,6 @@ extern bool gSightUpdatesEnabled;           // 0x4c76ec (set before the tested s
 #include "rust/game/screens.h"
 #include "rust/sim/ai.h"
 
-static const float kGameViewLeft = 0.0f, kGameViewRight = 1600.0f;  // the game view below the top bar (.rdata
-static const float kGameViewTop = 35.0f, kGameViewBottom = 1085.0f; // 0x44ba2c..0x44ba38: separate words)
 
 // LeaveMap, CancelGame, CloseScenarioEditor, EnterScenarioEditor, StartLoadingFromEditor, ShowCivilizationBuilder and
 // RestartGame are Rust's whole (ee_screens ui_game.rs; the thread's messages run them by ee_screens_ui_member).
@@ -1746,7 +1731,6 @@ extern "C" int64_t ee_screenscpp_sh_paint_area(uintptr_t inPaint, int32_t inLeft
 { return (int64_t)ee_screens_ga_paint_set_area(reinterpret_cast<EESEAPaint*>(inPaint), (int32_t)inLeft, (int32_t)inTop, (int32_t)(long)(inRight), (int32_t)(long)(inBottom)); }
 
 // the icon bar's and chat line's factories and the tech list's bars: shell_factories.rs over these (UI lane round 12)
-#define SF(c) static_cast<EEUIShellControl*>(reinterpret_cast<UIControl*>(c))
 #define SFT(t) reinterpret_cast<UIControlsTable*>(t)
 extern "C" uintptr_t ee_screenscpp_sf_normal_bitmap(uintptr_t inTable, uintptr_t inForm, float inLeft, float inTop, float inRight, float inBottom)
 { return (uintptr_t)SFT(inTable)->CreateNormalBitmap(((UIForm*)inForm)->GetManager(), GERectangle(inLeft, inTop, inRight, inBottom)); }
