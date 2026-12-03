@@ -218,7 +218,6 @@ pub enum EeGameCpp {
     DummyHead,
     DumpBlankLines,
     DumpLeakTitle,
-    DumpLeakedUnits,
     DumpModels,
     DumpTextures,
     EffClearEffects,
@@ -513,7 +512,6 @@ pub enum EeGameCpp {
     PathManagerClear,
     TileReleaseUnitListPool,
     DoppelgangerRelease,
-    ReportLeakingUnits,
     DatabaseObjectsClear,
     MusicObjectsClear,
     TargetingTableUnload,
@@ -876,7 +874,6 @@ pub enum EeGameCpp {
     //
     //
     // ---- round 9, lane C (EECore9OpC's cases)
-    PchClassIndex,
     PphPlayerLoad,
     PphPlayerSave,
     HdrOptionsLoad,

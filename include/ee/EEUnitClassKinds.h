@@ -15,7 +15,6 @@ class EEPhysicsModel;
 template <class T> class U2DPoint;
 
 EEComplexUnit* EEConvertUnit(EEComplexUnit* inUnit, long inPlayer, bool inIsConversion);  // 0x24e7da (the unit itself, passed on to EEMakeUnitCopy/EEAddDeadUnitStatistic)
-long EEGetUnitFacingQuarter(EEComplexUnit* inUnit); // 0x20ed11 (EEGetFacingQuarter at the unit's tile)
 extern unsigned short gFortressUnloadCost;   // 0x4c8fa4 (100)
 // cdecl helpers of the flying classes (provisional names; types inferred)
 // 0x242110 (cdecl): the space version of the sound volume/pan/pitch (EEUCSpaceship::GetSoundParameters) (provisional

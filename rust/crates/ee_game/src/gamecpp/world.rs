@@ -702,7 +702,16 @@ pub extern "C" fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void,
     h(O::DumpTextures, file, &[]);
     h(O::DumpModels, file, &[]);
     if leaks == true {
-        h(O::DumpLeakedUnits, file, &[]);
+        // EEDumpLeakedUnits(file) (ee_sim cu_small.rs; units round 21: was EEComplexUnit.cpp's)
+        // SAFETY: the dump's open file spec
+        unsafe {
+            ee_sim::units::cu_small::game::ee_units_cu_small(
+                ee_sim::units::cu_small::EE_UNITS_CU_S_DO_DUMP_LEAKED,
+                std::ptr::null_mut(),
+                file as *mut std::ffi::c_void,
+                0,
+            )
+        };
         h(O::DumpLeakTitle, file, &[]);
     }
 }

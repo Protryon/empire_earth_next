@@ -111,6 +111,7 @@ ee_globals! {
     val gCollisionDetectionUnit: c_ulong = 2000 => "?gCollisionDetectionUnit@@3KA";
     val gCollisionPeriod: c_ulong = 1 => "?gCollisionPeriod@@3KA";
     val gFreeCamera: bool = false => "?gFreeCamera@@3_NA";
+    val gGhostUnitsChanged: bool = false => "?gGhostUnitsChanged@@3_NA";
     val sIconsLoaded: bool = false => "?sIconsLoaded@@3_NA";
     val gEmptyString: [c_char; 4] = [0; 4] => "?gEmptyString@@3PADA";
     // port: the farthest zoom (1.0 in the original; the camera's distance grows linearly past it, its pitch stays at
@@ -225,7 +226,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 98);
+        assert_eq!(NAMES.len(), 99);
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");
         }

@@ -159,8 +159,6 @@ pub const EE_UNITS_GOAL_HOST_REFERENCE: i32 = 1;
 pub const EE_UNITS_GOAL_HOST_DEREFERENCE: i32 = 2;
 pub const EE_UNITS_GOAL_HOST_UNIT_ID: i32 = 3;
 pub const EE_UNITS_GOAL_HOST_UNIT_TILE: i32 = 4;
-pub const EE_UNITS_GOAL_HOST_UNIT_VALID: i32 = 5;
-pub const EE_UNITS_GOAL_HOST_UNIT_COMMAND: i32 = 6;
 pub const EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS: i32 = 7;
 /// `i[0]`: the action, `i[1]` 1: without the class's `ActionChanged`
 pub const EE_UNITS_GOAL_HOST_START_ACTION: i32 = 8;
@@ -195,55 +193,32 @@ pub const EE_UNITS_GOAL_HOST_CAN_CAST_AT: i32 = 56;
 pub const EE_UNITS_GOAL_HOST_FACES_TARGET: i32 = 57;
 pub const EE_UNITS_GOAL_HOST_FACES_POINT: i32 = 58;
 pub const EE_UNITS_GOAL_HOST_UNIT_IN_SET: i32 = 59;
-pub const EE_UNITS_GOAL_HOST_STATS_RANGE: i32 = 60;
 pub const EE_UNITS_GOAL_HOST_CONTACT_RANGE: i32 = 61;
-pub const EE_UNITS_GOAL_HOST_UNIT_HEIGHT: i32 = 63;
 pub const EE_UNITS_GOAL_HOST_HIT_POINTS: i32 = 64;
-pub const EE_UNITS_GOAL_HOST_UNDETECTABLE: i32 = 65;
-pub const EE_UNITS_GOAL_HOST_COMPLEX_UNIT: i32 = 66;
 // the explore goal's
-pub const EE_UNITS_GOAL_HOST_PLAYER_SEES_ALL: i32 = 71;
-pub const EE_UNITS_GOAL_HOST_CONTAINER: i32 = 72;
 pub const EE_UNITS_GOAL_HOST_PATH_AREA_BOUNDS: i32 = 74;
-pub const EE_UNITS_GOAL_HOST_LINE_OF_SIGHT: i32 = 75;
 pub const EE_UNITS_GOAL_HOST_TILE_SCREEN: i32 = 77;
 pub const EE_UNITS_GOAL_HOST_CELL_TAKEN: i32 = 78;
-pub const EE_UNITS_GOAL_HOST_CAN_STAND: i32 = 79;
 // (80 was the path reach test: ee_sim::astar request.rs path_reachable)
 pub const EE_UNITS_GOAL_HOST_MAP_DIMENSIONS: i32 = 82;
 pub const EE_UNITS_GOAL_HOST_CONTINENT_POINT: i32 = 83;
 pub const EE_UNITS_GOAL_HOST_NOTICE_FOREIGN: i32 = 85;
-pub const EE_UNITS_GOAL_HOST_UNIT_FAMILY: i32 = 86;
-pub const EE_UNITS_GOAL_HOST_OWNS_LIGHTHOUSE: i32 = 87;
 // the unload transport's
-pub const EE_UNITS_GOAL_HOST_UNLOAD_RANGE: i32 = 90;
-pub const EE_UNITS_GOAL_HOST_CLASS_TYPE: i32 = 91;
-pub const EE_UNITS_GOAL_HOST_CARGO_COUNT: i32 = 92;
-pub const EE_UNITS_GOAL_HOST_CARGO_CATEGORY: i32 = 93;
 pub const EE_UNITS_GOAL_HOST_CAN_UNLOAD_AT: i32 = 95;
 /// `i[0..8]`: the destination, unload, first cargo and found tiles in and out
 pub const EE_UNITS_GOAL_HOST_FIND_UNLOAD_TILES: i32 = 96;
 /// `i[0..6]`: the unload, first cargo and destination tiles in and out
 pub const EE_UNITS_GOAL_HOST_CAN_UNLOAD_NEAR: i32 = 97;
-pub const EE_UNITS_GOAL_HOST_SAME_PLAYER: i32 = 98;
 pub const EE_UNITS_GOAL_HOST_FIRE_CARGO: i32 = 99;
 pub const EE_UNITS_GOAL_HOST_UNLOAD_AT: i32 = 100;
 /// `i[0]`: the space sound
 pub const EE_UNITS_GOAL_HOST_UNLOAD_SOUND: i32 = 101;
 // the load goals'
-/// `i`: the garrison and transport capacities, weight, garrison technology, type, can garrison, tile size; `f`: the
-/// load range, the inner collision sphere (zeros for no unit)
-pub const EE_UNITS_GOAL_HOST_LOAD_CLASS: i32 = 110;
 /// `i`: the garrison count, cargo room, hit points, disabled, no waypoints, animation (zeros for no unit)
 pub const EE_UNITS_GOAL_HOST_LOAD_UNIT: i32 = 111;
-pub const EE_UNITS_GOAL_HOST_UNIT_LOCATION: i32 = 112;
-/// `i[0..4]`: the two tiles
-pub const EE_UNITS_GOAL_HOST_LINE_BLOCKED: i32 = 113;
 pub const EE_UNITS_GOAL_HOST_CAN_LOAD: i32 = 114;
 /// `f[0..3]`: the location, `f[3..6]` the result in and out
 pub const EE_UNITS_GOAL_HOST_BOARDING: i32 = 115;
-/// `f[0..3]`: the result in and out
-pub const EE_UNITS_GOAL_HOST_PICK_TILE_NEAR: i32 = 116;
 /// `list`: the units, `i[4]` the base class's rule; `i[0..4]` the tiles in and out
 pub const EE_UNITS_GOAL_HOST_RENDEZVOUS: i32 = 117;
 /// `i[0]`: the technology; out: the node, the class, available
@@ -258,81 +233,53 @@ pub const EE_UNITS_GOAL_HOST_HAS_CARGO: i32 = 126;
 pub const EE_UNITS_GOAL_HOST_PLAY_SOUND: i32 = 127;
 pub const EE_UNITS_GOAL_HOST_REPLACE_CLASS: i32 = 128;
 pub const EE_UNITS_GOAL_HOST_GENERATE: i32 = 129;
-pub const EE_UNITS_GOAL_HOST_FIRES_OVER_WALLS: i32 = 130;
 // the build/repair goal's (from 400: see the body operations below)
 /// `a`: the unit, `sink`: an `EeUnitsBuildUnit` it fills (zeros for no unit; `b` 1: only the class, player, tile and
 /// complex unit)
 pub const EE_UNITS_GOAL_HOST_BUILD_UNIT: i32 = 400;
 pub const EE_UNITS_GOAL_HOST_TECH_NODE: i32 = 401;
 pub const EE_UNITS_GOAL_HOST_NODE_INFO: i32 = 402;
-pub const EE_UNITS_GOAL_HOST_PLAYER_ID: i32 = 403;
-pub const EE_UNITS_GOAL_HOST_CLASS_UNIT_TYPE: i32 = 404;
-pub const EE_UNITS_GOAL_HOST_ATTACK_PART: i32 = 406;
 pub const EE_UNITS_GOAL_HOST_IN_WORK_REACH: i32 = 407;
 pub const EE_UNITS_GOAL_HOST_SURROUNDING_TILES: i32 = 408;
 pub const EE_UNITS_GOAL_HOST_COMPLETE_BUILDING: i32 = 409;
 pub const EE_UNITS_GOAL_HOST_PLAY_EFFECT: i32 = 410;
 pub const EE_UNITS_GOAL_HOST_FILL_PARTS: i32 = 412;
-pub const EE_UNITS_GOAL_HOST_NEXT_FREE_TILE: i32 = 413;
 pub const EE_UNITS_GOAL_HOST_CANCEL_FOUNDATION: i32 = 414;
 pub const EE_UNITS_GOAL_HOST_LOCATION_GOAL: i32 = 415;
 pub const EE_UNITS_GOAL_HOST_GATE_SIDE_PART: i32 = 419;
 pub const EE_UNITS_GOAL_HOST_BUILD_EVENT: i32 = 420;
-pub const EE_UNITS_GOAL_HOST_ABANDON_BUILDING: i32 = 421;
 pub const EE_UNITS_GOAL_HOST_FACE_TARGET: i32 = 422;
-pub const EE_UNITS_GOAL_HOST_HALT: i32 = 424;
 pub const EE_UNITS_GOAL_HOST_OTHER_GOAL_QUEUED: i32 = 428;
 pub const EE_UNITS_GOAL_HOST_NEW_GATHER: i32 = 430;
 pub const EE_UNITS_GOAL_HOST_SET_GOAL: i32 = 431;
 pub const EE_UNITS_GOAL_HOST_NEAREST_SITE: i32 = 432;
-pub const EE_UNITS_GOAL_HOST_CLEAR_SITE: i32 = 433;
 pub const EE_UNITS_GOAL_HOST_CAN_PRODUCE: i32 = 434;
 pub const EE_UNITS_GOAL_HOST_CAN_AFFORD_REPAIR: i32 = 435;
-pub const EE_UNITS_GOAL_HOST_FRIENDLY: i32 = 436;
-pub const EE_UNITS_GOAL_HOST_IN_CINEMATIC: i32 = 437;
 pub const EE_UNITS_GOAL_HOST_PAY: i32 = 439;
 pub const EE_UNITS_GOAL_HOST_SET_HIT_POINTS: i32 = 440;
 pub const EE_UNITS_GOAL_HOST_FOUNDATION_STARTED: i32 = 441;
 pub const EE_UNITS_GOAL_HOST_GOAL_ARG: i32 = 442;
 // the gather goal's
-pub const EE_UNITS_GOAL_HOST_RESOURCE_SPOT: i32 = 451;
 pub const EE_UNITS_GOAL_HOST_NEXT_RESOURCE: i32 = 452;
 pub const EE_UNITS_GOAL_HOST_FIND_STORAGE: i32 = 453;
-pub const EE_UNITS_GOAL_HOST_FREE_TILE: i32 = 454;
 pub const EE_UNITS_GOAL_HOST_STORAGE_SEARCH: i32 = 458;
 pub const EE_UNITS_GOAL_HOST_GATHER_SPOT: i32 = 459;
-pub const EE_UNITS_GOAL_HOST_DEPOSIT_LOAD: i32 = 461;
 pub const EE_UNITS_GOAL_HOST_NEXT_TREE: i32 = 462;
 pub const EE_UNITS_GOAL_HOST_HUNT: i32 = 464;
 pub const EE_UNITS_GOAL_HOST_SET_GATHERED: i32 = 465;
 pub const EE_UNITS_GOAL_HOST_LAST_WAYPOINT: i32 = 467;
-pub const EE_UNITS_GOAL_HOST_RESOURCE_REACH: i32 = 468;
 pub const EE_UNITS_GOAL_HOST_SET_ACTIVE: i32 = 470;
 pub const EE_UNITS_GOAL_HOST_FIND_GHOST: i32 = 471;
 pub const EE_UNITS_GOAL_HOST_LINE_TO_UNIT_BLOCKED: i32 = 474;
 pub const EE_UNITS_GOAL_HOST_ACCESSIBLE: i32 = 475;
-pub const EE_UNITS_GOAL_HOST_PATH_LENGTH: i32 = 476;
 pub const EE_UNITS_GOAL_HOST_RESET_ACTIVE_PATH: i32 = 479;
 // the location goal's (from 490)
-/// `a`: the unit; its class's `mCategory`
-pub const EE_UNITS_GOAL_HOST_UNIT_CATEGORY: i32 = 490;
 /// `a`: the unit; `mGoalQueues[0].mGoals.size()`
 pub const EE_UNITS_GOAL_HOST_GOAL_QUEUE_LEN: i32 = 494;
 // the base goal's (round 22)
 /// `a`: the goal; `b` 0: its saved fields into `i[0..6]` ([`GoalBase`] in order), `b` 1: set from them
 pub const EE_UNITS_GOAL_HOST_BASE_FIELDS: i32 = 495;
 // the world searches' (world.rs; round 22): unit lists into `sink` (a `Vec<u64>`, `ee_units_goal_push_unit`)
-/// `f[0..2]` the centre, `f[2]` the radius: `EEGetUnitsInRadius`
-pub const EE_UNITS_GOAL_HOST_UNITS_IN_RADIUS: i32 = 496;
-/// `a`: the unit; its footprint's tiles (`sink`: tiles), the units on them (`sink`: units)
-pub const EE_UNITS_GOAL_HOST_FOOTPRINT_TILES: i32 = 497;
-pub const EE_UNITS_GOAL_HOST_FOOTPRINT_UNITS: i32 = 498;
-/// `a`: the player, `i[0]` the unit type, `i[1]`, `i[2]` the map tile: `EEGetBlockingUnits` /
-/// `EEGetMovableTileUnits` (not ignoring the owner)
-pub const EE_UNITS_GOAL_HOST_BLOCKING_UNITS: i32 = 499;
-pub const EE_UNITS_GOAL_HOST_MOVABLE_UNITS: i32 = 500;
-/// `a`: the unit, `b`: the player, `i[0]` the unit type: `EEGetTileUnitStanding(unit, player, type, false)`
-pub const EE_UNITS_GOAL_HOST_TILE_STANDING: i32 = 501;
 /// `a`: the unit; its class's `ActionChanged(unit)`
 pub const EE_UNITS_GOAL_HOST_ACTION_CHANGED: i32 = 502;
 // the gathering's (world.rs; round 22): `a` the resource and `b` the gatherer, or `a` the gatherer and `b` the

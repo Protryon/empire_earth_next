@@ -112,7 +112,6 @@ extern GEModelManager* gModelManager;
 // 0x21080d (cdecl): EEMBuildGate::Execute's work (the tile of the gate's point, then the message's three longs)
 // (provisional name and argument names)
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
-void EEBuildGate(EETileCoordinate& inTile, long inL20, long inL18, long inL1C);
 class GERectangle;
 // (0x140251 EESetGameViewRectangle, the game view rectangle scaled to the game window unless the free camera is on:
 // ee_game gamecpp startup.rs ee_gamecpp_startup_game_view, called directly)

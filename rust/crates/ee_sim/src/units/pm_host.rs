@@ -184,6 +184,11 @@ fn cu_host(op: i32, obj: u64, a: u64) -> i64 {
     crate::units::cu_body::game::Game.cu(op, obj, a, 0, 0, &mut [0.0; 4])
 }
 
+/// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).
+pub(crate) fn model_parts(obj: u64) -> i32 {
+    cu_host(crate::units::cu_life::EE_UNITS_CU_UNIT_MODEL_PARTS, obj, obj) as i32
+}
+
 /// The unit's `GetModel()` (an `EEGraphicObject*`: its stats' model, a foundation's player graphic).
 fn model_of(obj: u64) -> u64 {
     cu_host(crate::units::cu_body::EE_UNITS_CU_MODEL, obj, 0) as u64
@@ -538,8 +543,7 @@ impl PmHost for Game {
         with_unit(obj, |u| u.command_type())
     }
     fn model_parts(&mut self, obj: u64) -> i32 {
-        // `GetModel()->GetNumParts()`
-        cu_host(crate::units::cu_life::EE_UNITS_CU_UNIT_MODEL_PARTS, obj, obj) as i32
+        model_parts(obj)
     }
     fn frame_time(&mut self, obj: u64, animation: u32) -> u32 {
         // `GetModel()->mFrameTimes[animation]`

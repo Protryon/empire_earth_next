@@ -342,8 +342,6 @@ mod units_sys {
             c: i64,
             f: *mut f32,
         ) -> i64;
-        // EEScreens.cpp
-        pub fn ee_screenscpp_formation_new(kind: i32) -> usize;
         pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
         pub fn ee_units_ucb_gate(
             what: i32,
@@ -423,9 +421,7 @@ fn chat_game_line(text: P) {
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
     let group = pobj(sender(m)).mActiveGroup as P;
-    // EEFormation::Create(kind) (EEScreens.cpp's export)
-    // SAFETY: the C++ formation's constructor
-    let formation = unsafe { units_sys::ee_screenscpp_formation_new(get::<i32>(m, 1)) } as P;
+    let formation = ee_sim::formations::units::formation_new(get::<i32>(m, 1) as c_long) as P;
     md::formation_set_b5c(formation, get_bool(m, 2));
     group_set_formation(group, formation);
     // SAFETY: the live selection's head (EESelectedGroup::GetSavedGroup)
@@ -433,8 +429,8 @@ fn change_formation(m: P) {
     if saved != 0 {
         group_set_formation(saved, formation);
     }
-    // SAFETY: the formation this made
-    crate::screens::obj_direct::ref_release(formation as usize);
+    // SAFETY: the formation made above (the groups hold their own references)
+    unsafe { ee_sim::formations::units::formation_dereference(formation as u64) };
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
