@@ -207,13 +207,11 @@ extern "C" uint32_t ee_screenscpp_cem_save() { return (uint32_t)CEC.Save(EEScrat
 extern "C" void ee_screenscpp_cem_lines_clear() { EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines).clear(); }
 extern "C" uint32_t ee_screenscpp_cem_list()
 { return (uint32_t)ee_campaign_list_scenario_files(&CEC, &(EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines)), &(EEScratch<UWideString>(kScratchCampaignEditorKept)), false, false); }
-extern "C" void ee_screenscpp_cem_path_new(uint32_t inIndex) { EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[inIndex] = new FSPath; }
 extern "C" int64_t ee_screenscpp_cem_find_campaign()
 { return EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[0]->FindFile(UString((const char*)(CEC.GetCampaignName() + (const char*)gCampaignExtension)), EEScratch<FSFileSpec*>(kScratchCampaignEditorSpec)); }
 extern "C" int64_t ee_screenscpp_cem_archive_find(uintptr_t inArchive, EeScreensShimText inText)
 { return reinterpret_cast<FSArchive*>(inArchive)->FindFile("Scenarios\\" + gU52A280 + EEShimText(inText) + (const char*)gScenarioExtension, EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile)); }
 extern "C" void ee_screenscpp_cem_file_delete() { delete EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile); }
-extern "C" void ee_screenscpp_cem_spec_delete() { FSDeleteFile(EEScratch<FSFileSpec*>(kScratchCampaignEditorSpec)); }
 extern "C" uint32_t ee_screenscpp_cem_scenario_count() { return (uint32_t)CEC.GetScenarios().size(); }
 extern "C" void ee_screenscpp_cem_scenario(uint32_t inIndex, void* inOut)
 { EEShimOut(inOut, CEC.GetScenarios()[inIndex]); }
@@ -237,8 +235,6 @@ extern "C" void ee_screenscpp_civ_reset_points() { EEScratch<EECivilization>(kSc
 extern "C" void ee_screenscpp_civ_set_points_and_max(int32_t inPoints) { EEScratch<EECivilization>(kScratchCivilization).SetPointsAndMax(inPoints); }
 extern "C" void ee_screenscpp_open_civ_builder() { gUserInterface->OpenCivilizationBuilder(&EEScratch<EECivilization>(kScratchCivilization), false); }
 extern "C" void ee_screenscpp_options_from_last_game() { gWorld.mLobbyOptions = gGamePreferences.GetLastGameOptions(); }
-extern "C" uintptr_t ee_screenscpp_spec_new() { return (uintptr_t)new FSFileSpec; }
-extern "C" void ee_screenscpp_spec_delete(uintptr_t inSpec) { FSDeleteFile(reinterpret_cast<FSFileSpec*>(inSpec)); }
 extern "C" void ee_screenscpp_load_sound(EeScreensShimText inFile, unsigned long* inSample, unsigned long* inId)
 { EELoadSound(EEShimString(inFile), 0x31, *inSample, *inId, 0); }
 extern "C" uintptr_t ee_screenscpp_map_background_new(uint32_t inId, EeScreensShimText inFile, uintptr_t inDescription, uintptr_t inForm, uint32_t inPriority)
@@ -255,9 +251,6 @@ extern "C" uintptr_t ee_screenscpp_user_pause_new() { return (uintptr_t)static_c
 
 static UIControl* C(uintptr_t inControl) { return reinterpret_cast<UIControl*>(inControl); }
 static FSFileSpec* S(uintptr_t inSpec) { return reinterpret_cast<FSFileSpec*>(inSpec); }
-extern "C" uintptr_t ee_screenscpp_header_new() { return (uintptr_t)new EEPSaveGameHeader; }
-extern "C" void ee_screenscpp_header_delete(uintptr_t inHeader)
-{ delete reinterpret_cast<EEPSaveGameHeader*>(inHeader); }
 extern "C" void ee_screenscpp_intro_media_from_header(uintptr_t inHeader)
 { EEUISCIFormManager::Get()->mMediaStrings = reinterpret_cast<EEPSaveGameHeader*>(inHeader)->mMediaStrings; }
 extern "C" void ee_screenscpp_intro_set_file(uintptr_t inSpec) { EEUISCIFormManager::Get()->SetFile(S(inSpec)); }
@@ -270,9 +263,6 @@ extern "C" bool ee_screenscpp_campaign_load(EeScreensShimText inFile)
 { return EECampaignFormManager::Get()->mCampaign.Load(EEShimText(inFile), EEScratch<UWideString>(kScratchCampaignError), false); }
 extern "C" void ee_screenscpp_send_connection_request(EeScreensShimText inName)
 { gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(inName)}), kSlotNone); }
-extern "C" uintptr_t ee_screenscpp_path_new() { return (uintptr_t)new FSPath; }
-extern "C" void ee_screenscpp_lobby_header_delete() { delete EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader); }
-extern "C" void ee_screenscpp_lobby_header_new() { EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) = new EEPSaveGameHeader; }
 extern "C" void ee_screenscpp_pgs_send(EeScreensShimText inHost, uint32_t inPort, EeScreensShimText inPayload)
 { EEScratch<NEProtocol*>(kScratchPgsProtocol)->SendSingle(EEShimString(inHost), (unsigned short)inPort, inPayload.ptr, (unsigned long)inPayload.len); }
 extern "C" void ee_screenscpp_pdcs_upgrades_clear() { EEScratch<std::vector<EECivUpgrade>>(kScratchPdcsUpgrades).clear(); }
@@ -395,7 +385,6 @@ extern "C" void ee_screenscpp_tt_pdcs_civ_file(uint32_t inIndex, void* inOut)
 { EEShimOut(inOut, UWideString(EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)[inIndex].GetFileName())); }
 extern "C" void ee_screenscpp_tt_spec_scan_server(uintptr_t inSpec)
 { fscanf(*S(inSpec), "%s%s", EEScratch<char[32]>(kScratchServerHost), EEScratch<char[20]>(kScratchServerPort)); }
-extern "C" void ee_screenscpp_tt_cf_path_new() { EEScratch<FSPath*>(kScratchTextPath) = new FSPath; }
 extern "C" void ee_screenscpp_tt_list_clear() { EEScratch<std::vector<UWideString>>(kScratchTextList).clear(); }
 extern "C" void ee_screenscpp_tt_adapters_protocol() { NEProtocol::GetProtocol(0, EEScratch<NEProtocol*>(kScratchAdaptersProtocol)); }
 extern "C" void ee_screenscpp_tt_adapters_enumerate() { EEScratch<NEProtocol*>(kScratchAdaptersProtocol)->EnumerateNetworkAdapters(EEScratch<std::vector<UWideString>>(kScratchTextList)); }

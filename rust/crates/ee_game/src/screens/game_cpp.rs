@@ -344,9 +344,9 @@ shims! {
     fn post_pause_information(paused: bool) = es_direct::post_pause_information;
     fn intro_set_flag(which: u32, value: bool) = es_direct::intro_set_flag;
     fn intro_get_sound(spec: usize) = es_direct::intro_get_sound;
-    fn spec_new() -> usize = ee_screenscpp_spec_new;
+    fn spec_new() -> usize = fs_direct::spec_new;
     fn spec_file(spec: usize, out: EeScreensShimOut) = fs_direct::spec_file;
-    fn spec_delete(spec: usize) = ee_screenscpp_spec_delete;
+    fn spec_delete(spec: usize) = fs_direct::spec_delete;
     fn sound_set_latency(milliseconds: u32) = es_direct::sound_set_latency;
     fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut, id: EeScreensShimULongOut) = ee_screenscpp_load_sound;
     fn sound_register_one_shot(sample: u32, id: u32) = es_direct::sound_register_one_shot;
@@ -444,8 +444,8 @@ shims! {
     fn set_data_paths() = cpp_direct::set_data_paths;
     fn archive_delete(archive: usize) = fs_direct::archive_delete;
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
-    fn header_new() -> usize = ee_screenscpp_header_new;
-    fn header_delete(header: usize) = ee_screenscpp_header_delete;
+    fn header_new() -> usize = fs_direct::header_new;
+    fn header_delete(header: usize) = fs_direct::header_delete;
     fn header_load(header: usize, spec: usize) -> i32 = scr_direct::header_load;
     fn header_set_major(header: usize) = scr_rec::header_set_major;
     fn header_set_minor(header: usize) = scr_rec::header_set_minor;
@@ -470,7 +470,7 @@ shims! {
     fn campaign_error_reset() = str_direct::campaign_error_reset;
     fn campaign_load(file: EeScreensShimText) -> bool = ee_screenscpp_campaign_load;
     fn send_connection_request(name: EeScreensShimText) = ee_screenscpp_send_connection_request;
-    fn path_new() -> usize = ee_screenscpp_path_new;
+    fn path_new() -> usize = fs_direct::path_new;
     fn path_dereference(path: usize) = obj_direct::ref_release;
     fn spec_set_volume_startup(spec: usize) = fs_direct::spec_set_volume_startup;
     fn spec_set_directory_startup(spec: usize, directory: EeScreensShimText) = fs_direct::spec_set_directory_startup;
@@ -494,8 +494,8 @@ shims! {
     fn game_state_single() = es_direct::game_state_single;
     fn set_game_state_load_type(load_type: i32) = es_direct::set_game_state_load_type;
     fn load_scenario_name_from_spec(spec: usize) = es_direct::load_scenario_name_from_spec;
-    fn lobby_header_delete() = ee_screenscpp_lobby_header_delete;
-    fn lobby_header_new() = ee_screenscpp_lobby_header_new;
+    fn lobby_header_delete() = fs_direct::lobby_header_delete;
+    fn lobby_header_new() = fs_direct::lobby_header_new;
     fn lobby_file_clear() = es_direct::lobby_file_clear;
     fn debug_sound_label(id: u32) -> usize = scr_direct::debug_sound_label;
     fn label_set_text(label: usize, text: EeScreensShimText) = scr_direct::label_set_text_in;
@@ -1468,7 +1468,7 @@ shims! {
     fn cem_files_clear() = str_direct::cem_files_clear;
     fn cem_spec_clear() = es_direct::cem_spec_clear;
     fn cem_file_clear() = es_direct::cem_file_clear;
-    fn cem_path_new(index: u32) = ee_screenscpp_cem_path_new;
+    fn cem_path_new(index: u32) = fs_direct::cem_path_new;
     fn cem_set_directory() = es_direct::cem_set_directory;
     fn cem_directory_volume() = fs_direct::cem_directory_volume;
     fn cem_directory_scenarios() = fs_direct::cem_directory_scenarios;
@@ -1494,7 +1494,7 @@ shims! {
     fn cem_file_close() = fs_direct::cem_file_close;
     fn cem_file_delete() = ee_screenscpp_cem_file_delete;
     fn cem_path_dereference(index: u32) = fs_direct::cem_path_dereference;
-    fn cem_spec_delete() = ee_screenscpp_cem_spec_delete;
+    fn cem_spec_delete() = fs_direct::cem_spec_delete;
     fn cem_name(out: EeScreensShimOut) = es_direct::cem_name;
     fn cem_author(out: EeScreensShimOut) = es_direct::cem_author;
     fn cem_email(out: EeScreensShimOut) = es_direct::cem_email;
@@ -1915,7 +1915,7 @@ shims! {
     fn tt_server_host(out: EeScreensShimOut) = es_direct::tt_server_host;
     fn tt_server_port(out: EeScreensShimOut) = es_direct::tt_server_port;
     fn tt_cf_files_clear() = str_direct::tt_cf_files_clear;
-    fn tt_cf_path_new() = ee_screenscpp_tt_cf_path_new;
+    fn tt_cf_path_new() = fs_direct::tt_cf_path_new;
     fn tt_cf_directory_reset() = fs_direct::tt_cf_directory_reset;
     fn tt_cf_directory_volume() = fs_direct::tt_cf_directory_volume;
     fn tt_cf_directory_campaigns() = fs_direct::tt_cf_directory_campaigns;

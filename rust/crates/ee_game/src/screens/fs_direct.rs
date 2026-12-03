@@ -223,6 +223,64 @@ fn path_slot(slot: S, count: usize, index: usize) -> usize {
     }
 }
 
+/// The scratch slot `slot` (an array of `count` plain pointers), entry `index`, set to `value`.
+fn slot_set(slot: S, count: usize, index: usize, value: usize) {
+    // SAFETY: the slot holds `count` plain pointers
+    unsafe {
+        let p = ee_screens_scratch(slot, count * core::mem::size_of::<usize>(), core::mem::align_of::<usize>(), None)
+            as *mut usize;
+        *p.add(index.min(count - 1)) = value;
+    }
+}
+
+/// `new FSPath` (Rust-made since LLE/UI round 13: ee_base path_obj.rs `path_object_new`; freed by its kind).
+pub(crate) fn path_new() -> usize {
+    path_obj::path_object_new() as usize
+}
+/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[index] = new FSPath`.
+pub(crate) fn cem_path_new(index: u32) {
+    slot_set(S::kScratchCampaignEditorPaths, 2, index as usize, path_new());
+}
+/// `EEScratch<FSPath*>(kScratchTextPath) = new FSPath`.
+pub(crate) fn tt_cf_path_new() {
+    slot_set(S::kScratchTextPath, 1, 0, path_new());
+}
+
+/// `new FSFileSpec` (made by the C++ calls table every path has: ee_base path_obj.rs `spec_object_new`).
+pub(crate) fn spec_new() -> usize {
+    path_obj::spec_object_new() as usize
+}
+/// `FSDeleteFile(spec)` (a memory file too; NULL: nothing).
+pub(crate) fn spec_delete(s: usize) {
+    if s != 0 {
+        // SAFETY: a live C++ file the caller owns, not used again
+        unsafe { path_obj::delete_found_file(s as *mut c_void) }
+    }
+}
+/// `FSDeleteFile(EEScratch<FSFileSpec*>(kScratchCampaignEditorSpec))`.
+pub(crate) fn cem_spec_delete() {
+    spec_delete(path_slot(S::kScratchCampaignEditorSpec, 1, 0));
+}
+
+// ---- the saved game headers (`new EEPSaveGameHeader`, `delete header`: the save/load host's, gamecpp persist)
+
+/// `new EEPSaveGameHeader`.
+pub(crate) fn header_new() -> usize {
+    crate::gamecpp::h(crate::gamecpp::O::PsHeaderNew, 0, &[]) as usize
+}
+/// `delete header`.
+pub(crate) fn header_delete(header: usize) {
+    crate::gamecpp::h(crate::gamecpp::O::PsHeaderDelete, header, &[]);
+}
+/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) = new EEPSaveGameHeader`.
+pub(crate) fn lobby_header_new() {
+    slot_set(S::kScratchLobbyHeader, 1, 0, header_new());
+}
+/// `delete EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)`.
+pub(crate) fn lobby_header_delete() {
+    header_delete(path_slot(S::kScratchLobbyHeader, 1, 0));
+}
+
 /// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[index]->Dereference()`.
 pub(crate) fn cem_path_dereference(index: u32) {
     crate::screens::obj_direct::ref_release(path_slot(S::kScratchCampaignEditorPaths, 2, index as usize));
