@@ -658,7 +658,7 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_COMBO_APPEND_LINES: static_cast<UIComboBox*>(c)->AppendStringArray(sSepxLines);
         return 0;
     case EE_SCREENS_SEPX_DIPLO_WIDTH: return (int32_t)SepxTexture(p)->GetWidth();
-    case EE_SCREENS_SEPX_DIPLO_NEW: SepxBitmap(i) = new GEBitmap;
+    case EE_SCREENS_SEPX_DIPLO_NEW: SepxBitmap(i) = GEBitmap::Make();
         return 0;
     case EE_SCREENS_SEPX_DIPLO_TEXTURE: SepxBitmap(i)->SetTexture(SepxTexture(p), SepxScreen(p));
         return 0;
@@ -1307,7 +1307,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUN_OP_START_SELECTION: static_cast<EEUICSelectUnits*>(p[0])->StartSelection(GE2DPoint(f[0], f[1])); return 0;
     case EE_SCREENS_SEUN_OP_START_COMMAND: static_cast<EEUICCommandUnits*>(p[0])->StartCommand(GE2DPoint(f[0], f[1])); return 0;
     case EE_SCREENS_SEUN_OP_ROTATION_KEYS: static_cast<UIControl*>(p[0])->UpdateKeyboard(); return 0;
-    case EE_SCREENS_SEUNX_NEW_BITMAP: EESEOutSlot(p) = new GEBitmap; return 0;
+    case EE_SCREENS_SEUNX_NEW_BITMAP: EESEOutSlot(p) = GEBitmap::Make(); return 0;
     case EE_SCREENS_SEUNX_BUTTON_TEXTURE: EESEOutSlot(p) = static_cast<EEUIFScenarioEditor*>(EESEForm(p))->GetButtonTexture(); return 0;
     case EE_SCREENS_SEUNX_TEXTURE_WIDTH: return (int32_t)static_cast<GETexture*>(p[1])->GetWidth();
     case EE_SCREENS_SEUNX_BITMAP_TEXTURE_FORM:
@@ -1550,7 +1550,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_TEXTURE_SETUP + 7: SefxTexture(p)->SetStageTextureAddressingMode(kAddressingWrap, -1);
         return 0;
-    case EE_SCREENS_SEFMX_NEW_BITMAP: return EESEOut(i, new GEBitmap);
+    case EE_SCREENS_SEFMX_NEW_BITMAP: return EESEOut(i, GEBitmap::Make());
     case EE_SCREENS_SEFMX_BITMAP_TEXTURE: static_cast<GEBitmap*>(p[0])->SetTexture(static_cast<GETexture*>(p[2]), (unsigned long)i[0]);
         return 0;
     case EE_SCREENS_SEFMX_SCREEN_INDEX: return (int32_t)gScreenIndex;
@@ -2101,7 +2101,7 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
         EESEOutSlot(p) = new EEUIShellControl(EE_SCREENS_SK_TERRAIN_PAINT, EESEArgs(p[2]), 205, EESERect(f), EESEForm(p), i[0], 0);
         return 0;
     case EE_SCREENS_SETNX_ADD_CONTROL: EESEForm(p)->AddControl(static_cast<UIControl*>(p[2]), 3); return 0;
-    case EE_SCREENS_SETNX_NEW_BITMAP: EESEOutSlot(p) = new GEBitmap; return 0;
+    case EE_SCREENS_SETNX_NEW_BITMAP: EESEOutSlot(p) = GEBitmap::Make(); return 0;
     case EE_SCREENS_SETNX_UIBITMAP_NEW:
         EESEOutSlot(p) = new UIBitmap(EE_SCREENS_SE_TERRAIN_BITMAP, static_cast<GEBitmap*>(p[2]), EESERect(f), EESEForm(p), i[0]);
         return 0;
@@ -2147,8 +2147,8 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETNX_T_COPY_CLEAR: SetlbTypes(p[1])->mCopyLineArray[(size_t)i[0]].mTexture = NULL; return 0;
     case EE_SCREENS_SETNX_T_COPY_REFERENCE: SetlbTypes(p[1])->mCopyLineArray[(size_t)i[0]].mTexture->Reference(); return 0;
     case EE_SCREENS_SETNX_T_BITMAP_RELEASE: SetlbTypes(p[1])->mBitmap->Dereference(); return 0;
-    case EE_SCREENS_SETNX_T_TEXT_DELETE: delete SetlbTypes(p[1])->mText; return 0;
-    case EE_SCREENS_SETNX_T_COPY_TEXT_DELETE: delete SetlbTypes(p[1])->mCopyText; return 0;
+    case EE_SCREENS_SETNX_T_TEXT_DELETE: GEText::Free(SetlbTypes(p[1])->mText); return 0;
+    case EE_SCREENS_SETNX_T_COPY_TEXT_DELETE: GEText::Free(SetlbTypes(p[1])->mCopyText); return 0;
     case EE_SCREENS_SETNX_T_COPY_TEXT: *SetlbTypes(p[1])->mCopyText = *SetlbTypes(p[1])->mText; return 0;
     case EE_SCREENS_SETNX_T_HAS_SELECTION: return SetlbTypes(p[1])->GetCopiedHasSelection();
     case EE_SCREENS_SETNX_T_FOCUS_OFF: SetlbTypes(p[1])->SetCopiedHasFocus(false); return 0;

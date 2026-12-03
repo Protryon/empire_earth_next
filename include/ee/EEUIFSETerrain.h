@@ -47,7 +47,7 @@ public:
                         unsigned long inBorderThickness)
         : UIListBox<EESEUITTData>(inId, inData, 0x10, false, inRectangle, inForm, inIndex, inBorderThickness,
                                   EeUiListKind::TerrainType),
-          mText(new GEText(inFont)), mCopyText(new GEText(inFont)), mBitmap(new GEBitmap), mIsSelectionFramed(false) {}
+          mText(GEText::Make(inFont)), mCopyText(GEText::Make(inFont)), mBitmap(GEBitmap::Make()), mIsSelectionFramed(false) {}
     // inline (COMDAT 0x1ac40d; ??_G 0x1ac3f1): the copied lines' textures released, the bitmap, the texts
     // (editor_setnx.rs type_free)
     // CopyData (+0x14 0x1aacf2), DrawPolygons (+0x18 0x1aade1: each line's texture) and DrawTextA (+0x1c 0x1ab1a2: the

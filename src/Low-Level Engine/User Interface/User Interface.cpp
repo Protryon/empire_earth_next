@@ -106,7 +106,7 @@ struct UIF8 {
 #define s (m->GetScreen())
 #define theBitmap reinterpret_cast<GEBitmap*>(a)
 EE_UI_CASE(bg_window) { return a ? ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, true) : ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, false); }
-EE_UI_CASE(bg_bitmap_new) { return (intptr_t) new GEBitmap; }
+EE_UI_CASE(bg_bitmap_new) { return (intptr_t) GEBitmap::Make(); }
 EE_UI_CASE(bg_bitmap_texture) { return (intptr_t)theBitmap->GetTexture(s); }
 EE_UI_VOID(bg_bitmap_set_texture) { theBitmap->SetTexture(reinterpret_cast<GETexture*>(b), s); }
 #undef theBitmap
@@ -579,7 +579,7 @@ extern "C" void ee_uicpp_texture_stage_address(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageTextureAddressingMode(inMode, -1); }
 extern "C" uint32_t ee_uicpp_texture_width(uintptr_t inT) { return (uint32_t)TEX(inT)->GetWidth(); }
 extern "C" uint32_t ee_uicpp_texture_height(uintptr_t inT) { return (uint32_t)TEX(inT)->GetHeight(); }
-extern "C" uintptr_t ee_uicpp_bitmap_new() { return (uintptr_t) new GEBitmap; }
+extern "C" uintptr_t ee_uicpp_bitmap_new() { return (uintptr_t) GEBitmap::Make(); }
 extern "C" void ee_uicpp_bitmap_set_texture(uintptr_t inB, uintptr_t inT, uint32_t inScreen)
 { BMP(inB)->SetTexture(TEX(inT), inScreen); }
 extern "C" uintptr_t ee_uicpp_bitmap_texture(uintptr_t inB, uint32_t inScreen)
@@ -741,9 +741,9 @@ GEWindow::GEWindow(PlatWindow* inWindow, unsigned long inWidth, unsigned long in
 intptr_t GEFontBitmap::Host(void* inOwner, EeGeFbOp inOp, void* inObj, intptr_t a, intptr_t b)
 {
     switch (inOp) {
-    case EeGeFbOp::TextNew: return (intptr_t)new GEText((GEFont*)inObj);
-    case EeGeFbOp::TextDelete: delete ((GEText*)inObj); return 0;
-    case EeGeFbOp::BmpNew: return (intptr_t)new GEBitmap;
+    case EeGeFbOp::TextNew: return (intptr_t)GEText::Make((GEFont*)inObj);
+    case EeGeFbOp::TextDelete: GEText::Free((GEText*)inObj); return 0;
+    case EeGeFbOp::BmpNew: return (intptr_t)GEBitmap::Make();
     case EeGeFbOp::BmpDereference: ((GEBitmap*)inObj)->Dereference(); return 0;
     case EeGeFbOp::VerifySurface: ESVerify(__FILE__, 228, "theResult == keseOK"); return 0;
     case EeGeFbOp::VerifyTexture: ESVerify(__FILE__, 235, "((GETexture*)inObj) != NULL"); return 0;
@@ -823,8 +823,8 @@ static intptr_t GERasterizerHost(void* inOwner, EeGeRastOp inOp, void* inObj, in
     case EeGeRastOp::Verify: ESVERIFY_AT(a != 0, (unsigned long)b); return 0;
     case EeGeRastOp::FontNew: return (intptr_t) new GEFont("Arial Bold", 9, 0, kFontQualityAntialiased);
     case EeGeRastOp::FontDereference: static_cast<GEFont*>(inObj)->Dereference(); return 0;
-    case EeGeRastOp::TextNew: return (intptr_t) new GEText(reinterpret_cast<GEFont*>(a));
-    case EeGeRastOp::TextDelete: delete static_cast<GEText*>(inObj); return 0;
+    case EeGeRastOp::TextNew: return (intptr_t) GEText::Make(reinterpret_cast<GEFont*>(a));
+    case EeGeRastOp::TextDelete: GEText::Free(static_cast<GEText*>(inObj)); return 0;
     case EeGeRastOp::ActivateRasterizer: return static_cast<GERasterizer*>(inOwner)->ActivateRasterizer();
     case EeGeRastOp::FontBitmapNew:
         new GEFontBitmap(static_cast<GERasterizer*>(inOwner), reinterpret_cast<GEFont*>(a), (unsigned long)b);
