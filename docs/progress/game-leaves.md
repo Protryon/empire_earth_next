@@ -173,6 +173,14 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 | EEDataPreLoading's members a record (fork E) | EePreloadFields; its thread, events, game state, world lock and comms in Rust (24 EePreloadCpp cases gone) | 489 -> 441 lines: the media classes' bodies (EEGraphicEffect, EEGraphicObject, EESoundObject, gMediaTable) stay |
 | EEPhysics.cpp (fork D, lead) | 858 -> 486: the air traffic host Rust (EEAirTrafficControl.h gone), 42 EePhysCpp cases, 22 physics model and 8 patrol group host functions, EEComplexUnit::Step, the PMST blocking id | left: mRandom (URandom), mLoadSaveRequests/mUnitSwaps (std::vector), the save and server locks, the UI posts, the physics model host's C++ calls (goals' virtuals, the map and mesh, effects, tag points) |
 | EEButtonObject (lead) | devirtualized: the destructor not virtual, LoadMedia/UnloadMedia gone (callers call the Rust acquire/release) | census: EEButtonObject off the single-class list |
+| **Round 27** (branch `rust-core27`; EEPhysics.cpp and EEDataTextFile.cpp deleted, the media classes, Empire Earth.cpp's cases; forks DTF, PRE, PM, EC) | | |
+| measure (port_metrics origin/rust 2f4838e3d -> tip) | C++ lines -1,180 (44,424 -> 43,244), compiled files 32 -> 30; code -666, shim -511, logic -155; extern_c +17, unsafe +148, layout +6, Rust +1,595 | short of the brief's -1,500 |
+| EEDataTextFile.cpp deleted (fork DTF) | EETerrainTable, EECliffTerrainTable, EEButtonObject, EEAnimal, EETerrainColorTable are views of Rust allocations (gamecpp db_media.rs EeGame*); every EECore10OpB5 case answered (ee_base fs, ee_render's textures and bitmaps, a Rust lock); EEDbFindFile's callers call Rust; EEButtonObject::sTable is ee_data's ee_db_buttons | -250 |
+| the media classes (fork PRE) | gMediaTable and gSoundObjects Rust tables; EESoundObject a Rust-made record; the songs' random pick, ReadNewMusic, the music and effect kinds' loads Rust; 55 EePreloadCpp cases gone | EEDataPreLoading.cpp 441 -> 281: EEGraphicObject's C++ vectors, EEMusicObject/EEGraphicEffect (UReferenceCounter), the player class media; -166 |
+| EEPhysics.cpp deleted (fork PM, lead) | PM: the physics models' host Rust (ee_sim pm_host.rs, ee_game gamecpp pm_host.rs), the twelve singletons a Rust static, EEPhysicsModel::Step and EEPGSetPatrolPoints gone. Lead: EEPhysics a view of physics.rs EePhysicsObject (ee_physics_new/delete), every ee_physcpp case answered in Rust, the rts shims Rust, EEAfterLoad's std::function -> ee_physics_after_load_call, the swaps an EePhysicsSwapList | -252 (PM), about -300 (lead) |
+| Empire Earth.cpp's cases (fork EC) | 60 host cases answered in Rust (gamecpp sim_calls.rs; net.rs is_server); one-line forwarders of EEWorld and free functions deleted; EEE2DBattlefieldAmbient.h gone | -207 |
+| tests and tools | tcp_test's stand-ins dropped (xbuild tcptest builds and passes; its link named an undefined variable); rmap_stubs.cpp's URandom and startup paths dropped (the rmap gate builds) | |
+| the parked cases | not taken: NewTimerExpiredEvent and the four EEAction `new`s need UReferenceCounter's destructor slot (LLE/UI 12, not on origin/rust) | |
 
 ## Left, and why
 
@@ -263,7 +271,16 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 
 ## Next
 
-Round 26's "Left" (PORT_LEARNINGS "The game core lane, round 26"): 5 parked cases in Empire Earth.cpp, all `new`s of C++
+Round 27's "Left" (PORT_LEARNINGS "The game core lane, round 27"): EEDataPreLoading.cpp's last 281 lines
+(EEGraphicObject's turret, orbital and wheel std::vectors, which EEUnitClass.cpp, EEComplexUnit.cpp and EEGraphics.cpp
+read; EEMusicObject and EEGraphicEffect, C++-made because they derive from UReferenceCounter; the player class media
+through EEUnitClassUpgrade::Media); the 5 parked `new`s (the four EEAction subclasses and NewTimerExpiredEvent: all wait
+for UReferenceCounter's destructor slot, LLE/UI 12); Empire Earth.cpp's remaining cases (about 440: the command-line
+client and server `new`s, the storm paths over gPathManager, CreateMiniMap and CreateInfluenceTable, the world and state
+`new`/`delete`s, the media dumps); EEGraphics.cpp's game core chains (the model calls need GEModel's Rust object);
+EETestFixture.cpp. The rmap gate's 0/2088 is dependencies round 2's CSV unit reader (030032aed), not this round's.
+
+Older: Round 26's "Left" (PORT_LEARNINGS "The game core lane, round 26"): 5 parked cases in Empire Earth.cpp, all `new`s of C++
 objects: the EEAction subclasses (NewChatAction, SsNewRemovePlayer, SsNewBootClient, SsNewServerMigration: EEARust's
 delete goes through UReferenceCounter's virtual destructor, which LLE/UI round 12 owns, and its members are C++) and
 NewTimerExpiredEvent (UIEvent has a kind since LLE/UI 11 but is still made by C++ `new`). The whole units left:

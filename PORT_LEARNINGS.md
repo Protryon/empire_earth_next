@@ -45845,3 +45845,77 @@ about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping Y
 | oracle, seeds 2-7 | identical to the main checkout's `ref` (oracle: PASS) |
 | `gates.sh` (its open tree rebuilt: new converter code) | GATES PASS: tour; ai-game time-cap, PT 11684, units [5, 33, 33], alive_computers [2, 3], engines classic_lua x 2; lan-game |
 | `rmap_gate.py check` | not run: its tool does not build on origin/rust (rmap_stubs.cpp redefines `gStartupVolume`/`gStartupDirectory`, now references in the header); rmap_dump.cpp compiles |
+
+## The game core lane, round 27: EEPhysics.cpp and EEDataTextFile.cpp deleted; the media classes and Empire Earth.cpp's cases in Rust (branch rust-core27, 2026-12-02)
+
+Four forks (DTF: EEDataTextFile.cpp, PRE: EEDataPreLoading.cpp's media classes, PM: EEPhysics.cpp's physics model
+host, EC: Empire Earth.cpp's host cases) and the lead (EEPhysics.cpp's class half, the tests' builds, the
+windows_sys rename). port_metrics origin/rust 2f4838e3d -> the round: C++ lines -1,180 (44,424 -> 43,244), compiled
+files 32 -> 30; code -666, shim -511, logic -155, extern_c +17, unsafe +148, layout +6, Rust +1,595. Short of the
+brief's -1,500.
+
+| Family / file | Result | Notes |
+|---|---|---|
+| EEPhysics.cpp | deleted | EEPhysics a view of physics.rs EePhysicsObject; ee_physcpp's cases, the rts shims, the model host Rust |
+| EEDataTextFile.cpp | deleted | the five db classes views of Rust allocations; every EECore10OpB5 case Rust |
+| EEDataPreLoading.cpp | 441 -> 281 | the media tables, the sounds, the songs, the music and effect loads Rust; EEGraphicObject and the UReferenceCounter classes left |
+| Empire Earth.cpp | 60 cases | answered in Rust (sim_calls.rs); one-line forwarders deleted |
+| the EEMedia family | no vtable already (a kind tag) | EESoundObject Rust-made; EEMusicObject and EEGraphicEffect wait for UReferenceCounter's slot |
+| NewTimerExpiredEvent, the four EEAction `new`s | parked | UIEvent and EEARust still derive from UReferenceCounter's vtable: LLE/UI round 12 has not landed |
+
+What the round learned:
+- **A class whose members are all records, pointers and a URandom is a Rust allocation with a C++ view.** EEPhysics
+  had two std::vectors and a URandom besides its records; the vectors became a Rust `Lists` behind one pointer, the
+  URandom four u32s at the end of the Rust struct, and the class a view (`EEPhysics() = delete`, a static_assert of
+  the size and of mRandom's offset against `EePhysicsObject`). Nothing outside read the vectors but through the
+  physics' own ops and two units-lane cases (EEComplexUnit.cpp's PAIRS_*, EEPlayer.cpp's ATC_REPLACE): those read an
+  `EePhysicsSwapList` (data, len) now, which the Rust builds on the stack for the call.
+- **A "one-statement" C++ case can call a two-statement method.** PlayerUpdate's case was `PL->UpdatePlayer()`, and
+  UpdatePlayer was the player's TEST ONLY state capture (PLST) and then the Rust update: answering the case with the
+  update alone passed the oracle and lost PLST and PLEC in the late capture. Read the method a case calls, not only the
+  case; the capture profiles, not the oracle, see the TEST ONLY statements.
+- **`std::function` fixups become a C function and its data.** EEAfterLoad's three C++ callers passed a captureless
+  lambda or a (run, data) pair already; `ee_physics_after_load_call(last, run, data)` keeps the one queue (C and Rust
+  fixups in the order they were queued) and nothing is left to delete after the list ran.
+- **A record field of a C++ engine type goes through its `EeCxx*` rename** (`*mut crate::rts::EeCxxTsSection`, which
+  cbindgen writes `class TSCriticalSection *`): naming ee_base's `EeTsSection` instead moved that declaration into
+  base's records header and made ts.h include it, a header churn other lanes would have merged.
+- **A local type alias in a cbindgen-visible struct becomes an opaque struct.** `*const [P; 2]` with `type P =
+  usize` produced `struct P;` in the sim records header: write the primitive.
+- **cpp_shims! entries: a bare name is a C symbol, a path is Rust.** `= fields_of` linked as an unresolved C symbol;
+  `= crate::rts::physics::fields_of` is the Rust function.
+- **The tests build what startup.rs names.** ee_physics_new/delete were `cfg(not(test))` (the engine construct is),
+  but startup.rs, built in the tests, calls them: the functions are built everywhere and only the engine calls inside
+  are cfg'd.
+- **The rmap gate (deps 2b's report)**: rmap_stubs.cpp redefined URandom's members and the startup paths, now header
+  inlines and references over Rust: dropped, the gate builds. Its check then gave 0/2088 identical; the same build
+  with the pre-030032aed reader (rmap_dump.cpp's YAML ReadUnits) over the old dbobjects.yaml gives 2088/2088, and the
+  reader-only digests differ too: the regression is the CSV unit reading of dependencies round 2 (030032aed), not
+  the generator. Left for that lane. (Also: the main checkout's open tree still had dbobjects.yaml; the check ran
+  over a copy of the branch's data/db.)
+- **Behaviour**: none intended. gScenarioSimDialogs' storage is Rust's; the "is server" checks read false with no
+  communications object (fork EC); a terrain's mTextureSetID starts at 0 (fork DTF); New Music.txt is parsed by a
+  Rust tokenizer (fork PRE).
+
+The lane's set (on ded8eca91, origin/rust 2f4838e3d merged):
+
+| Check | Result |
+|---|---|
+| build.py --sim, --test-profile; rust_build.py header | 0 unresolved, 0 duplicates (72 inputs); 390 headers current |
+| resurrect_check | PASS on every merge (rust 55a126e15, origin/rust 435034e70, 512cb0647, 2f4838e3d, the four forks) |
+| rust_build.py gate | PASS (first run: the startup.rs test build named cfg'd functions; second: the globals count and dead code in tests; fixed) |
+| oracle seeds 2-7 | identical (PASS), on b29528598 and on the final tip |
+| captures late, app, scenario, units, groups | PASS (594, 38, 113, 505, 6 digests); late's first run lost PLST/PLEC (the player update without its capture: fixed in ded8eca91) |
+| saveload matrix | `saveload expect: PASS` (exit 0) |
+| scenario_check | 28/28 |
+| sim_editor, --civbuilder | PASS (14448 lines), PASS (4062 lines) |
+| won_host_coverage | PASS |
+| tcptest | all checks passed, exit 0 (it did not build before this round) |
+| nettest | ne_client_test 6 (alone: 5) differing sequences, every one the transfer file name's bytes past its end (the known flake); the other six equal to their goldens |
+| wontest | 156 of 158 exit 0; won_regkey_test (64) and won_regauth_test (11) fail on the YAML writer's new `%YAML 1.2` / `---` header: ee_base yaml.rs of dependencies round 2 (origin/rust), which this round does not touch |
+| rmap gate | builds again; check 0/2088 (dependencies round 2's CSV unit reader; 2088/2088 with the old reader, above) |
+| harness self test | ALL PASS |
+| tours: editor; random-game --box-select --orders --seed 7 | RESULT PASS; BOX SELECT PASS, ORDERS PASS, RESULT PASS |
+| gates.sh | GATES PASS: tour, ai-game time-cap PT 11802 units [5, 33, 33] alive [2, 3] classic_lua x2, lan-game |
+| gates.sh --legacy | not run: LLE/UI 12's UICheckBox fix is not on origin/rust |
+
