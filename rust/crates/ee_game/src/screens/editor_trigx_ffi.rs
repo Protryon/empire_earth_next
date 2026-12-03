@@ -519,6 +519,9 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 if let Some(r) = crate::screens::editor_instructions_ffi::seinx(op, p, i) {
                     return r;
                 }
+                if let Some(r) = crate::screens::editor_instructions_ffi::sein_directories(op, p, i) {
+                    return r;
+                }
                 use crate::screens::editor_hosts as hosts;
                 match op {
                     0..=199 => hosts::seetx(op, p, i, f),

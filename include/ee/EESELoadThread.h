@@ -11,40 +11,20 @@
 #include "rust/game/screens.h"
 
 class EESEAChangeLoadText;
-
-// 0x52a230 "ScenEdit" (its $E chain 0x13f0ec sits in another unit): the thread's name (provisional name)
-extern UString gScenarioEditorThreadName;
-
 class EEUIFScenarioEditor;
 
+// The load thread is a Rust record, made and freed in Rust (ee_game screens editor_selt_direct.rs
+// EeScreensSeLoadThread: UI round 14; its statements and the tabs' posts are there too); this is its C++ view.
 class EESELoadThread {
 public:
-    // 0x172125 (new'd by the editor 0x19f794)
-    EESELoadThread(EEUIFScenarioEditor* inEditor, long inThreadPriority) { ee_screens_selt_construct(this, inEditor, inThreadPriority); }
-    ~EESELoadThread() { ee_screens_selt_destroy(this); }
-    // 0x1727ae (the thread procedure)
-    static unsigned long Main(void* inThis) { return ee_screens_selt_main(inThis); }
-
-    // the posting side (one TSThread::Post each; provisional names by message number)
-    void Post404() { this->mThread->Post(0x404, NULL, NULL, true); }   // start the scenario test and finish
-    void Post401() { this->mThread->Post(kThreadMessageQuit, NULL, NULL, true); }   // leave the editor and quit
-    // (0x1729e7 Post40B, a UI event to post, and 0x172a04 Post40C, a loaded object to display, each keeping a
-    // reference: composed in Rust, editor_sefmx.rs EE_SCREENS_SEFMX_REFERENCE + _THREAD_POST)
-    // a terrain type's media to load
-    void Post408(void* inParameter) { this->mThread->Post(0x408, inParameter, NULL, true); }
+    EESELoadThread() = delete;
+    // the posts C++ still makes (one TSThread::Post each; provisional names by message number)
+    // a player's tech tree to reload
+    void Post403(void* inParameter, bool inFlag) { this->mThread->Post(0x403, inParameter, (void*)inFlag, true); }
     // a player's epoch media to load
     void Post406(void* inParameter1, void* inParameter2) { this->mThread->Post(0x406, inParameter1, inParameter2, true); }
     // a player's start epoch to apply (ICF-folded into 0x11aa6c, EEAResetAllPlayerInfo, with RTSGraphics::PostSetRasterizer)
     void Post407(void* inParameter1, void* inParameter2) { this->mThread->Post(0x407, inParameter1, inParameter2, true); }
-    // a player's tech tree to reload
-    void Post403(void* inParameter, bool inFlag) { this->mThread->Post(0x403, inParameter, (void*)inFlag, true); }
-    // a unit class's placement ghost to create for a player
-    void Post402(void* inParameter1, void* inParameter2) { this->mThread->Post(0x402, inParameter1, inParameter2, true); }
-    void Post405() { this->mThread->Post(0x405, NULL, NULL, true); }   // start the scenario test (second variant)
-    // a terrain type's media to unload
-    void Post409(void* inParameter) { this->mThread->Post(0x409, inParameter, NULL, true); }
-
-    // (the handlers Handle402..Handle408 and the bodies: ee_game screens editor_selt.rs)
 
     EEUIFScenarioEditor* mEditor;           // +0x00 (the ctor's first argument: the editor; Handle402 reads its mTabGroups[3], mouse location)
     TSThread* mThread;                      // +0x04
@@ -54,5 +34,11 @@ public:
     EESEAChangeLoadText* mChangeLoadText;   // +0x14 (new in the ctor; dereferenced by the dtor)
     bool mIsDone;                           // +0x18 the quit flag (Main loops until it is set)
 };
+static_assert(sizeof(EESELoadThread) == sizeof(EeScreensSeLoadThread) &&
+                  offsetof(EESELoadThread, mThread) == offsetof(EeScreensSeLoadThread, mThread) &&
+                  offsetof(EESELoadThread, mMessageQueueDone) == offsetof(EeScreensSeLoadThread, mMessageQueueDone) &&
+                  offsetof(EESELoadThread, mChangeLoadText) == offsetof(EeScreensSeLoadThread, mChangeLoadText) &&
+                  offsetof(EESELoadThread, mIsDone) == offsetof(EeScreensSeLoadThread, mIsDone),
+              "editor_selt_direct.rs EeScreensSeLoadThread");
 
 #endif

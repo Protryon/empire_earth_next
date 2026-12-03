@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/base/records.h"
 
 /// The Thread System's results (lle/LowLevelEngineCore.h).
 constexpr static const long EE_TS_OK = 0;
@@ -25,18 +26,11 @@ constexpr static const int32_t EE_TS_WAIT_TIMEOUT = -1;
 
 constexpr static const int32_t EE_TS_WAIT_FAILED = -2;
 
-/// `TSEvent`: a platform event (manual or automatic reset).
-struct EeTsEvent;
-
 /// `TSReadWriteLock`: a writer section, an automatic-reset "no readers" event and a manual-reset "reading" event.
 struct EeTsLock;
 
 /// `TSCriticalSection`: a recursive platform mutex with its owner and recursion count (written under the lock).
 struct EeTsSection;
-
-/// `TSThread`: a platform thread with its message-id queue (under the message lock, which callers may hold too) and
-/// its posted-message queue (under the post lock).
-struct EeTsThread;
 
 /// A thread's function (`TSScheduler::CreateThread`): its result is the thread's exit code.
 using EeTsThreadFunction = unsigned long(*)(void*);

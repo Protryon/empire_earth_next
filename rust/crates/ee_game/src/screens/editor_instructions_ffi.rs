@@ -220,6 +220,108 @@ fn sein_file_name(name: &[u8]) {
     });
 }
 
+thread_local! {
+    /// `sSeinDirectories`: the scenarios', sounds' and movies' directories.
+    static SEIN_DIRECTORIES: core::cell::RefCell<[Option<TempSpec>; 3]> = const { core::cell::RefCell::new([None, None, None]) };
+}
+
+/// The tab's statements on its three directories and its combo boxes (were `ee_screenscpp_seinx` cases; UI round
+/// 14): `i0` the directory where named, p0 the path or the control, p2 the made object's out word.
+pub(crate) fn sein_directories(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
+    use crate::screens::editor_sefmx_direct::text_fg;
+    use crate::screens::editor_trigx::*;
+    use ee_base::fs::spec::{ee_fs_spec_create_directory, ee_fs_spec_finish, ee_fs_spec_init, ee_fs_spec_is_directory};
+    use ee_base::ustring::{ee_ustring_assign, ee_ustring_assign_text, ee_ustring_startup_path};
+    use ee_ui::direct::{self, Cpp};
+    const DIRECTORIES: [&[u8]; 3] = [b"data\\Scenarios\\\0", b"data\\Sounds\\\0", b"data\\Movies\\\0"];
+    let startup = |directory: bool| ee_ustring_startup_path(directory);
+    // SAFETY: p2 the statement's out word where named
+    let out = |v: usize| unsafe { *(p[2] as *mut usize) = v };
+    let k = i[0] as usize;
+    let dir = |f: &mut dyn FnMut(&mut ee_base::fs::spec::EeFsSpec) -> i32| {
+        SEIN_DIRECTORIES.with(|d| f(&mut d.borrow_mut()[k].get_or_insert_with(TempSpec::new).0))
+    };
+    // SAFETY: (every call) the live spec, the startup strings, the live controls the statement names
+    unsafe {
+        Some(match op {
+            EE_SCREENS_SEINX_DIR_RESET => dir(&mut |spec| {
+                // `sSeinDirectories[i0] = FSFileSpec()`: closed, the startup volume and directory, no file name
+                ee_fs_spec_finish(spec);
+                ee_ustring_assign_text(spec.file.us(), c"".as_ptr());
+                ee_fs_spec_init(spec, startup(false), startup(true));
+                0
+            }),
+            EE_SCREENS_SEINX_DIR_VOLUME => dir(&mut |spec| {
+                ee_ustring_assign(spec.volume.us(), (*startup(false)).usc());
+                0
+            }),
+            EE_SCREENS_SEINX_DIR_DIRECTORY => dir(&mut |spec| {
+                let mut d = (*startup(true)).bytes().to_vec();
+                d.extend_from_slice(DIRECTORIES[k]);
+                ee_ustring_assign_text(spec.directory.us(), d.as_ptr() as *const c_char);
+                0
+            }),
+            EE_SCREENS_SEINX_NEW_PATH => {
+                out(crate::screens::fs_direct::path_new());
+                0
+            }
+            EE_SCREENS_SEINX_ADD_DIRECTORY => dir(&mut |spec| {
+                crate::screens::fs_direct::path_add_directory(p[0], spec as *mut _ as usize);
+                0
+            }),
+            EE_SCREENS_SEINX_IS_DIRECTORY => dir(&mut |spec| ee_fs_spec_is_directory(spec) as i32),
+            EE_SCREENS_SEINX_CREATE_DIRECTORY => dir(&mut |spec| {
+                if ee_fs_spec_create_directory(spec) != 0 {
+                    ee_base::error::ee_error_verify(
+                        c"C:\\EEX\\Empire Earth\\Scenario Editor\\EEUIFScenarioEditor.cpp".as_ptr(),
+                        (536 + 3 * k) as _,
+                        c"sSeinDirectories[i[0]].CreateDirectory() == keseOK".as_ptr(),
+                    );
+                }
+                0
+            }),
+            EE_SCREENS_SEINX_COMBO_GETEXT => {
+                let o = direct::find(direct::Kind::Combo, p[0] as Cpp) as *const ee_ui::comboobj::EeUiCombo;
+                out(ee_ui::comboobj::ee_ui_combo_ge_text(o) as usize);
+                0
+            }
+            EE_SCREENS_SEINX_YELLOW => {
+                text_fg(p[0], [0.996_078_43, 0.968_627_45, 0.125_490_2]);
+                0
+            }
+            EE_SCREENS_SEINX_LIST_BLUE => {
+                crate::screens::editor_more_direct::combo_selected_bg(p[0], [0.0, 0.0, 1.0]);
+                0
+            }
+            EE_SCREENS_SEINX_BOX_OPACITY => {
+                // `PartOf(0)->SetBgOpacity(0.4f)`
+                let part = direct::combo_call(p[0] as Cpp, ee_ui::comboobj::EeUiComboCall::Part, 0, 0).unwrap_or(0);
+                direct::control_set_bg(part as Cpp, false, [0.4, 0.0, 0.0, 0.0]);
+                0
+            }
+            EE_SCREENS_SEINX_ADD_CONTROL => {
+                direct::form_call(p[0] as Cpp, ee_ui::formobj::EeUiFormCall::AddControl, p[1] as isize, 7);
+                0
+            }
+            EE_SCREENS_SEINX_NEW_IMPORT => {
+                out(crate::screens::editor_sefmx_direct::see_on(
+                    crate::screens::editor_selt::EE_SCREENS_SEE_TEXT_IMPORT,
+                    0,
+                ));
+                0
+            }
+            EE_SCREENS_SEINX_NEW_EXPORT => {
+                out(crate::screens::editor_sefmx_direct::see_on(
+                    crate::screens::editor_selt::EE_SCREENS_SEE_TEXT_EXPORT,
+                    0,
+                ));
+                0
+            }
+            _ => return None,
+        })
+    }
+}
+
 /// The export file's statements (`sSeinFile`: reset, the startup volume, the scenarios' directory, open, close).
 fn sein_file(op: u32) -> Option<i32> {
     use crate::screens::editor_trigx::*;

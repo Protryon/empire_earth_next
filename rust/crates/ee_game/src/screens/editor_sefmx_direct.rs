@@ -715,7 +715,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         EE_SCREENS_SEFMX_TEXT_CLOSE => unsafe {
             libc::fclose(p[0] as *mut libc::FILE);
         },
-        _ => return None,
+        _ => return crate::screens::editor_more_direct::sefmx(op, p, i, f),
     }
     Some(0)
 }
@@ -943,7 +943,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 }
 
 /// `new EESEERust(kind, object)`: a Rust event of `kind` on `object`, wrapped.
-fn see_on(kind: u32, object: usize) -> usize {
+pub(crate) fn see_on(kind: u32, object: usize) -> usize {
     let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, object as *mut c_void);
     // SAFETY: a new Rust event, owned by the wrapper made
     unsafe { sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize }
@@ -1054,7 +1054,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SETNX_BITMAP_RELEASE => Ffi.bitmap_dereference(p[1]),
         EE_SCREENS_SETNX_TEXTURE_WIDTH => return Some(crate::screens::obj_direct::texture_size(p[1], false) as i32),
         EE_SCREENS_SETNX_TEXTURE_HEIGHT => return Some(crate::screens::obj_direct::texture_size(p[1], true) as i32),
-        _ => return None,
+        _ => return crate::screens::editor_setlb_direct::answer(op, p, i, f),
     }
     Some(0)
 }
