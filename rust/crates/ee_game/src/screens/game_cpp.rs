@@ -939,8 +939,8 @@ shims! {
     fn shim_map_tile_height() -> f32 = ee_screenscpp_shim_map_tile_height;
     fn mouse_x() -> f32 = input_direct::mouse_x;
     fn mouse_y() -> f32 = input_direct::mouse_y;
-    fn shell_mouse_x(control: usize) -> f32 = ee_screenscpp_shell_mouse_x;
-    fn shell_mouse_y(control: usize) -> f32 = ee_screenscpp_shell_mouse_y;
+    fn shell_mouse_x(control: usize) -> f32 = tk_direct::shell_mouse_x;
+    fn shell_mouse_y(control: usize) -> f32 = tk_direct::shell_mouse_y;
     fn view_left() -> f32 = obj_direct::view_left;
     fn view_top() -> f32 = obj_direct::view_top;
     fn view_right() -> f32 = obj_direct::view_right;
@@ -1004,9 +1004,9 @@ shims! {
     fn um_form_by_id(manager: usize, id: u32) -> usize = uit_direct::um_form_by_id;
     fn um_new_generic_background(manager: usize, table: usize, form: usize, flags: u32) -> usize = ee_screenscpp_um_new_generic_background;
     fn ct_form_id(table: usize) -> u32 = obj_direct::ct_form_id;
-    fn ct_type(table: usize) -> u32 = ee_screenscpp_ct_type;
-    fn um_window_width(manager: usize) -> u32 = ee_screenscpp_um_window_width;
-    fn um_window_height(manager: usize) -> u32 = ee_screenscpp_um_window_height;
+    fn ct_type(table: usize) -> u32 = tk_direct::ct_type;
+    fn um_window_width(manager: usize) -> u32 = tk_direct::um_window_width;
+    fn um_window_height(manager: usize) -> u32 = tk_direct::um_window_height;
     fn form_exclusive_coords(form: usize) -> bool = obj_direct::form_exclusive_coords;
     fn um_parent_set(left: f32, top: f32, right: f32, bottom: f32) = obj_direct::um_parent_set;
     fn ct_layout_rectangle(table: usize, form: usize) = ee_screenscpp_ct_layout_rectangle;
@@ -3035,7 +3035,7 @@ shims! {
     fn sf_normal_bitmap(table: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_screenscpp_sf_normal_bitmap;
     fn sf_sound(id: u32) -> usize = ee_screenscpp_sf_sound;
     fn sf_sound_load(sound: usize) = ee_screenscpp_sf_sound_load;
-    fn sf_sound_sample(sound: usize) -> usize = ee_screenscpp_sf_sound_sample;
+    fn sf_sound_sample(sound: usize) -> usize = tk_direct::sf_sound_sample;
     fn sf_table_bg_opacity(table: usize) -> f32 = obj_direct::sf_table_bg_opacity;
     fn sf_table_always_dirty(table: usize) -> bool = obj_direct::sf_table_always_dirty;
     fn sf_table_font(table: usize) -> usize = obj_direct::sf_table_font;

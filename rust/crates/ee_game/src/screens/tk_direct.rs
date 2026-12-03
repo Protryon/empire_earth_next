@@ -941,3 +941,45 @@ pub(crate) fn mg_cancel_hidden(group: usize) -> bool {
     let c = mg_control_of(group, crate::screens::ui_ids::EEMainGameControl::kMainGameCancelUIMode as u32);
     direct::with_fields(c, |r| r.mDisplayMode as i64).unwrap_or(0) == crate::screens::hud_ctl::EE_SCREENS_HC_HIDDEN
 }
+
+// ---- a controls table's type, the UI manager's window, a shell's mouse, a sound object's sample
+
+/// `table.GetControlType()` (a `UIControlsTable`: its Rust table's pointer alone).
+pub(crate) fn ct_type(table: usize) -> u32 {
+    // SAFETY: a live controls table and its Rust data
+    unsafe { (*ee_ui::tableobj::ee_ui_controls_table_data(*(table as *const *const ee_ui::tableobj::EeUiControlsTable))).fields.control_type as u32 }
+}
+/// The manager's `GetRasterizer()->GetWindow(GetScreen())`'s width (`height` false) or height.
+fn um_window_size(manager: usize, height: bool) -> u32 {
+    use ee_ui::managerobj::EeUiManagerCall as M;
+    let rasterizer = direct::manager_call(manager as Cpp, M::Rasterizer, 0, 0, 0) as usize;
+    let screen = direct::manager_call(manager as Cpp, M::Screen, 0, 0, 0) as c_ulong;
+    let window = crate::rts::ge_direct::rs(rasterizer, screen).window as usize;
+    // SAFETY: the screen's live window
+    unsafe { ee_render::ge::smallobj::ee_ge_win_size(ee_render::ge::cppobj::plain(window), height) as u32 }
+}
+pub(crate) fn um_window_width(manager: usize) -> u32 {
+    um_window_size(manager, false)
+}
+pub(crate) fn um_window_height(manager: usize) -> u32 {
+    um_window_size(manager, true)
+}
+/// The shell control's `GetMouseLocation()` (its form's).
+fn shell_mouse(c: usize) -> (f32, f32) {
+    let form = direct::with_fields(ui(c), |r| r.mForm).unwrap_or(core::ptr::null_mut());
+    let p = direct::form_call(form, F::MouseLocation, 0, 0) as *const f32;
+    if p.is_null() {
+        return (0.0, 0.0);
+    }
+    // SAFETY: the form's GE2DPoint
+    unsafe { (*p, *p.add(1)) }
+}
+pub(crate) fn shell_mouse_x(c: usize) -> f32 {
+    shell_mouse(c).0
+}
+pub(crate) fn shell_mouse_y(c: usize) -> f32 {
+    shell_mouse(c).1
+}
+pub(crate) fn sf_sound_sample(sound: usize) -> usize {
+    crate::screens::uit_pick::sound_sample_id(sound) as usize
+}
