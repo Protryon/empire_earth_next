@@ -116,85 +116,93 @@ pub(crate) fn mm_flare_at(x: f32, y: f32) {
     unsafe { ee_ge_bmp_set_location(bitmap(2), &p) }
 }
 
-// ---- the bitmaps made, coloured, textured and drawn, and gMiniMap's record (LLE/UI round 13: the bitmaps are
-// Rust-made; `EEMiniMap`'s first base is its record, `EeRtsMiniMapFields`)
+#[cfg(not(test))]
+pub(crate) use round13::*;
 
-use ee_render::ge::bmpobj::{ee_ge_bmp_quad, EeGeBmpQuadCall as Quad};
+#[cfg(not(test))]
+mod round13 {
+    use super::*;
 
-use crate::rts::minimap::EeRtsMiniMapFields;
+    // ---- the bitmaps made, coloured, textured and drawn, and gMiniMap's record (LLE/UI round 13: the bitmaps are
+    // Rust-made; `EEMiniMap`'s first base is its record, `EeRtsMiniMapFields`)
 
-pub(crate) fn mm_bitmap_new(i: u32) {
-    // SAFETY: the plain slot
-    unsafe { *slot(i) = crate::screens::obj_direct::bitmap_new() }
-}
-/// The flare's colour: red, or white (the blink colour, a scratch `GEColor` that kept its default) on the blink.
-pub(crate) fn mm_flare_color(blink: bool) {
-    let rgb: [f32; 3] = if blink { [1.0, 1.0, 1.0] } else { [1.0, 0.0, 0.0] };
-    let c = &rgb as *const [f32; 3] as *const c_void;
-    // SAFETY: the flare's live bitmap; the colour lives for the call
-    unsafe { ee_ge_bmp_quad(bitmap(2), Quad::SetColors, c, c, c, c) }
-}
-/// `GetRasterizer()->Draw(bitmap, gScreenIndex)`.
-pub(crate) fn mm_draw_bitmap(map: usize, i: u32) -> i64 {
-    let rasterizer = crate::screens::obj_direct::sh_rasterizer(map);
-    // SAFETY: the plain slot
-    let b = unsafe { *slot(i) };
-    crate::gamecpp::rast::rast_of(rasterizer as *mut c_void, screen()).draw_bitmap(b) as i64
-}
-/// The world bitmap's texture coordinates over `extent` of its texture.
-pub(crate) fn mm_world_coordinates(extent: f32) {
-    let uv: [[f32; 2]; 4] = [[0.0, 0.0], [extent, 0.0], [0.0, extent], [extent, extent]];
-    let c = |i: usize| &uv[i] as *const [f32; 2] as *const c_void;
-    // SAFETY: the world's live bitmap; the coordinates live for the call
-    unsafe { ee_ge_bmp_quad(bitmap(1), Quad::SetUvs, c(0), c(1), c(2), c(3)) }
-}
+    use ee_render::ge::bmpobj::{ee_ge_bmp_quad, EeGeBmpQuadCall as Quad};
 
-/// An `EEMiniMap*`'s record (its first base).
-fn record<'a>(minimap: usize) -> &'a EeRtsMiniMapFields {
-    // SAFETY: a live EEMiniMap
-    unsafe { &*(minimap as *const EeRtsMiniMapFields) }
-}
-/// `gMiniMap`'s record.
-fn game_minimap<'a>() -> &'a EeRtsMiniMapFields {
-    record(crate::gamecpp::globals::get!(gMiniMap) as usize)
-}
-pub(crate) fn mm_terrain_texture_set(minimap: usize) {
-    // SAFETY: the map's live bitmap; the minimap's texture
-    unsafe { ee_ge_bmp_set_texture(bitmap(0), record(minimap).mTerrainTexture.cast(), screen()) }
-}
-pub(crate) fn mm_world_texture_set(minimap: usize) {
-    // SAFETY: the world's live bitmap; the minimap's texture
-    unsafe { ee_ge_bmp_set_texture(bitmap(1), record(minimap).mWorldTexture.cast(), screen()) }
-}
-fn corner(c: u32) -> Ge2DPoint {
-    let m = game_minimap();
-    [m.mCorner0, m.mCorner1, m.mCorner2, m.mCorner3][c as usize]
-}
-pub(crate) fn mm_corner_x(c: u32) -> f32 {
-    corner(c).x
-}
-pub(crate) fn mm_corner_y(c: u32) -> f32 {
-    corner(c).y
-}
-pub(crate) fn mm_map_to_pixel(row: u32, column: u32) -> f32 {
-    game_minimap().mMapToPixel.m[row as usize][column as usize]
-}
-pub(crate) fn mm_pixel_to_map(row: u32, column: u32) -> f32 {
-    game_minimap().mPixelToMap.m[row as usize][column as usize]
-}
-pub(crate) fn mm_update_map_to_pixel(minimap: usize, row: u32, column: u32) -> f32 {
-    record(minimap).mMapToPixel.m[row as usize][column as usize]
-}
-fn terrain_section() -> *const ee_base::ts::EeTsSection {
-    game_minimap().mTerrainCriticalSection as *const ee_base::ts::EeTsSection
-}
-pub(crate) fn mm_terrain_enter() {
-    // SAFETY: gMiniMap's live section (a Rust section)
-    unsafe { ee_base::ts::ee_ts_section_enter(terrain_section()) }
-}
-pub(crate) fn mm_terrain_leave() {
-    // SAFETY: as mm_terrain_enter
-    unsafe { ee_base::ts::ee_ts_section_leave(terrain_section()) }
+    use crate::rts::minimap::EeRtsMiniMapFields;
+
+    pub(crate) fn mm_bitmap_new(i: u32) {
+        // SAFETY: the plain slot
+        unsafe { *slot(i) = crate::screens::obj_direct::bitmap_new() }
+    }
+    /// The flare's colour: red, or white (the blink colour, a scratch `GEColor` that kept its default) on the blink.
+    pub(crate) fn mm_flare_color(blink: bool) {
+        let rgb: [f32; 3] = if blink { [1.0, 1.0, 1.0] } else { [1.0, 0.0, 0.0] };
+        let c = &rgb as *const [f32; 3] as *const c_void;
+        // SAFETY: the flare's live bitmap; the colour lives for the call
+        unsafe { ee_ge_bmp_quad(bitmap(2), Quad::SetColors, c, c, c, c) }
+    }
+    /// `GetRasterizer()->Draw(bitmap, gScreenIndex)`.
+    pub(crate) fn mm_draw_bitmap(map: usize, i: u32) -> i64 {
+        let rasterizer = crate::screens::obj_direct::sh_rasterizer(map);
+        // SAFETY: the plain slot
+        let b = unsafe { *slot(i) };
+        crate::gamecpp::rast::rast_of(rasterizer as *mut c_void, screen()).draw_bitmap(b) as i64
+    }
+    /// The world bitmap's texture coordinates over `extent` of its texture.
+    pub(crate) fn mm_world_coordinates(extent: f32) {
+        let uv: [[f32; 2]; 4] = [[0.0, 0.0], [extent, 0.0], [0.0, extent], [extent, extent]];
+        let c = |i: usize| &uv[i] as *const [f32; 2] as *const c_void;
+        // SAFETY: the world's live bitmap; the coordinates live for the call
+        unsafe { ee_ge_bmp_quad(bitmap(1), Quad::SetUvs, c(0), c(1), c(2), c(3)) }
+    }
+
+    /// An `EEMiniMap*`'s record (its first base).
+    fn record<'a>(minimap: usize) -> &'a EeRtsMiniMapFields {
+        // SAFETY: a live EEMiniMap
+        unsafe { &*(minimap as *const EeRtsMiniMapFields) }
+    }
+    /// `gMiniMap`'s record.
+    fn game_minimap<'a>() -> &'a EeRtsMiniMapFields {
+        record(crate::gamecpp::globals::get!(gMiniMap) as usize)
+    }
+    pub(crate) fn mm_terrain_texture_set(minimap: usize) {
+        // SAFETY: the map's live bitmap; the minimap's texture
+        unsafe { ee_ge_bmp_set_texture(bitmap(0), record(minimap).mTerrainTexture.cast(), screen()) }
+    }
+    pub(crate) fn mm_world_texture_set(minimap: usize) {
+        // SAFETY: the world's live bitmap; the minimap's texture
+        unsafe { ee_ge_bmp_set_texture(bitmap(1), record(minimap).mWorldTexture.cast(), screen()) }
+    }
+    fn corner(c: u32) -> Ge2DPoint {
+        let m = game_minimap();
+        [m.mCorner0, m.mCorner1, m.mCorner2, m.mCorner3][c as usize]
+    }
+    pub(crate) fn mm_corner_x(c: u32) -> f32 {
+        corner(c).x
+    }
+    pub(crate) fn mm_corner_y(c: u32) -> f32 {
+        corner(c).y
+    }
+    pub(crate) fn mm_map_to_pixel(row: u32, column: u32) -> f32 {
+        game_minimap().mMapToPixel.m[row as usize][column as usize]
+    }
+    pub(crate) fn mm_pixel_to_map(row: u32, column: u32) -> f32 {
+        game_minimap().mPixelToMap.m[row as usize][column as usize]
+    }
+    pub(crate) fn mm_update_map_to_pixel(minimap: usize, row: u32, column: u32) -> f32 {
+        record(minimap).mMapToPixel.m[row as usize][column as usize]
+    }
+    fn terrain_section() -> *const ee_base::ts::EeTsSection {
+        game_minimap().mTerrainCriticalSection as *const ee_base::ts::EeTsSection
+    }
+    pub(crate) fn mm_terrain_enter() {
+        // SAFETY: gMiniMap's live section (a Rust section)
+        unsafe { ee_base::ts::ee_ts_section_enter(terrain_section()) }
+    }
+    pub(crate) fn mm_terrain_leave() {
+        // SAFETY: as mm_terrain_enter
+        unsafe { ee_base::ts::ee_ts_section_leave(terrain_section()) }
+    }
 }
 
 /// The mini map's bounds (`EEUIMiniMap::sBounds` of old: the last update's, read by the next).
