@@ -1860,6 +1860,9 @@ enum class EeWonLobbyCtlOp : uint32_t {
   LinkSetNext,
   /// `((ChatLink*)a)->mPrevious = (ChatLink*)b`.
   LinkSetPrevious,
+  /// `ComponentConfigMissing(slot a's name, its file, its line)` (it throws: the game's `Find` of a Rust-made
+  /// type, answered in Rust since R6 WON round 54).
+  ReportMissing,
 };
 
 /// The op codes. Arguments: `a`, `b` pointers, `c`, `d` integers (a message is `a` = its `ByteBuffer*` or NULL for

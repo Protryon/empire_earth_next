@@ -2545,6 +2545,17 @@ pub fn obj_of(this_: isize) -> *mut EeWonCompCfg {
     registered(&CONFIGS, this_ as *mut c_void) as *mut EeWonCompCfg
 }
 
+/// `Fn386860` of the game's config `this_` (its `ConfigObject*`): the component of its child config of that name
+/// (borrowed), NULL for none or no config.
+pub fn game_child_component(this_: isize, name: &[u8]) -> *mut c_void {
+    let o = obj_of(this_);
+    match game_cx(this_) {
+        // SAFETY: the config's live Rust object (game_cx found it)
+        Some(cx) => unsafe { (*o).child_component(&cx, name) },
+        None => std::ptr::null_mut(),
+    }
+}
+
 /// The C++ config (`ConfigObject*`) a config's Rust object belongs to.
 pub(crate) fn this_of(o: *const EeWonCompCfg) -> isize {
     // SAFETY: a live config's Rust object (or none)
