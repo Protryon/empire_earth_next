@@ -507,9 +507,6 @@ public:
     bool ReadConfig_Unsafe(Component*,const char*,ResourceConfigTable*,ConfigParser*);
     static void SetResourceFolder(const std::string&);
 
-    explicit ComponentConfig(EeWonCfgKind inKind = EeWonCfgKind::Component);
-    virtual ~ComponentConfig(); // (its ConfigObject hooks, Virtual24 and GetNamedValue: compcfg.rs, R6 WON round 54)
-    virtual void SetComponent(Component* c) { ee_won_cfg_set_component(this, c); } // (compcfg.rs)
     Component* Fn386860(const std::string& inName); // the named child config's component, borrowed
     SmartPtr<Component> mComponent;
     GUIString mConfigError;
@@ -531,9 +528,10 @@ public:
 #endif
     Component* target = NULL; Component* refs[4] = {}; int params[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
     SmartPtr<ColorScheme> mColorScheme;
-    #include EE_WON_DRV(GUI_ComponentConfig) // the drivers' members (the media kinds' calls: cfgbody.rs's bodies)
+    #include EE_WON_DRV(GUI_ComponentConfig) // the drivers' members (its constructor, the media kinds' calls)
 };
-ComponentConfig* CfgNewOfKind(EeWonCfgKind); // a config of a kind (WindowManager.cpp)
+// a config of a kind (Rust-made, no reference yet: compcfg.rs EeWonMadeCompCfg, R6 WON round 55)
+inline ComponentConfig* CfgNewOfKind(EeWonCfgKind k) { return static_cast<ComponentConfig*>((ConfigObject*)ee_won_cfg_made_new(k)); }
 // a component of a type for the resource table's allocators (the original's one-line CompFactory statics)
 template<class T> Component* NewComponentOf() { return new T; }
 
@@ -587,8 +585,7 @@ inline void SafeGetMade(ComponentConfig* inConfig, SmartPtr<Component>& outPtr, 
 // lobbyconf.rs game_hooks (R6 WON round 54)
 class LobbyConfig : public ConfigObject {
 public:
-    LobbyConfig();
-    ~LobbyConfig();
+    #include EE_WON_DRV(GUI_LobbyConfig) // the drivers' constructor and destructor (Rust-made: lobbyconf.rs, R6 WON round 55)
     static std::string mDefaultFileName;
     EeWonLobbyConf* mConf;
 };

@@ -121,6 +121,10 @@ pub enum EeWonRcKind {
     Boxed = 47,
     /// a plain `ConfigObject` of the game (cfgobject.rs `made_new`: R6 WON round 55)
     CfgObject = 100,
+    /// a game `ConfigObject` subclass over one Rust object (cfgobject.rs `made_new_ext`: ResourceConfig, LobbyConfig)
+    CfgObjectExt = 101,
+    /// a game `ComponentConfig` (ee_won_gui compcfg.rs `made_new`)
+    CompCfg = 102,
 }
 
 impl EeWonRcKind {
@@ -131,6 +135,7 @@ impl EeWonRcKind {
             || raw == Self::ServerContext as u32
             || raw == Self::Boxed as u32
             || raw == Self::CfgObject as u32
+            || raw == Self::CfgObjectExt as u32
             || crate::netmade::is_made(raw)
     }
 }
@@ -146,6 +151,9 @@ pub unsafe fn free_net(p: *mut std::ffi::c_void, kind: u32) {
         let b = unsafe { Box::from_raw(p as *mut RcBoxed) };
         // SAFETY: its object, freed once by the free it was made with
         unsafe { (b.free)(b.data) };
+    } else if kind == EeWonRcKind::CfgObjectExt as u32 {
+        // SAFETY: the contract: one cfgobject.rs made
+        unsafe { crate::cfgobject::free_made_ext(p) }
     } else if kind == EeWonRcKind::CfgObject as u32 {
         // SAFETY: the contract: one cfgobject.rs made
         unsafe { crate::cfgobject::free_made(p) }

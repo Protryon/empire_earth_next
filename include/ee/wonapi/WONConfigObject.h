@@ -24,8 +24,7 @@ typedef ConfigObject* (*ConfigObjectFactory)();
 class ConfigObject : public RefCount {
 public:
     static void Sink(void* c, const uint8_t* b, size_t n) { static_cast<std::string*>(c)->append((const char*)b, n); }
-    ConfigObject() : mParent(NULL), mObj(ee_won_cfgo_new_game(this)) {}
-    virtual ~ConfigObject() { ee_won_cfgo_free(this->mObj); }
+    ConfigObject() = delete; // (Rust-made, its subclasses too: cfgobject.rs made_new, made_new_ext, compcfg.rs)
     bool ParseTopLevel(ConfigParser& p, const char* f)
     { int r = ee_won_cfgo_parse_top_level(this->mObj, &p, (const uint8_t*)f, f ? strlen(f) : 0, NULL); if (r < 0) WonThrow(); return r != 0; }
     ConfigObject* mParent;

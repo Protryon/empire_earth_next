@@ -553,7 +553,7 @@ pub extern "C" fn ee_won_wm_default() -> *mut c_void {
     DEFAULT_MANAGER.load(std::sync::atomic::Ordering::Acquire) as *mut c_void
 }
 
-fn game_image_host() -> crate::imgobj::EeWonImageHostFn {
+pub(crate) fn game_image_host() -> crate::imgobj::EeWonImageHostFn {
     let f = GAME_IMAGE_HOST.load(std::sync::atomic::Ordering::Acquire);
     assert!(f != 0, "a window manager made before the game's image host");
     // SAFETY: a value ee_won_wm_set_image_host stored from an image host

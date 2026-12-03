@@ -119,7 +119,7 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::CurGameTypeClear: p->mCurGameType = (LobbyGameType)0; return 0;
     case Op::SysTouPath: p->mSysTOUPath = WONAPICore::GetDefaultFileDirectory() + "_wonsystou_m.txt"; return 0;
     case Op::GameTouPath: p->mGameTOUPath = WONAPICore::GetDefaultFileDirectory() + "_wongametou_m.txt"; return 0;
-    case Op::ConfigNew: p->mConfig = new LobbyConfig; return (intptr_t)p->mConfig->mConf;
+    case Op::ConfigNew: p->mConfig = static_cast<LobbyConfig*>((ConfigObject*)ee_won_lobbyconf_made()); return (intptr_t)p->mConfig->mConf;
     case Op::PersistentDataNew: p->mPersistentData = new LobbyPersistentData; return 0;
     case Op::ChatParserNew: return (intptr_t)(p->mChatCommandParser = new ChatCommandParser);
     case Op::UdpNew: return (intptr_t)(p->mUDPManager = WonRc(ee_won_netmade_udp_manager()));
@@ -145,7 +145,7 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::AddLanLogic: p->mLogicMgr.AddLogic(p->mLanLogic.get()); return 0;
     case Op::AddRoutingLogic: p->mLogicMgr.AddLogic(p->mRoutingLogic.get()); return 0;
     case Op::AddPingLogic: p->mLogicMgr.AddLogic(p->mPingLogic.get()); return 0;
-    case Op::ResInit: sPrvTable = a != 0 ? reinterpret_cast<ResourceConfigTable*>(a) : new ResourceConfigTable; return (intptr_t)sPrvTable->mTable; // (resource.rs game_init)
+    case Op::ResInit: sPrvTable = a != 0 ? reinterpret_cast<ResourceConfigTable*>(a) : WONNewResourceTable(); return (intptr_t)sPrvTable->mTable; // (resource.rs game_init)
     case Op::ResGuiInit: WONGUIConfig_Init(sPrvTable.get()); return 0;
     }
     return 0;
@@ -620,8 +620,6 @@ void LobbyContainer::InitComponent(ComponentInit& inInit)
 // The lobby's configuration: its values, its LOBBYDEFINE lines and its checks are the Rust record's (lobbyconf.rs);
 // these are ConfigObject's hooks over it
 std::string LobbyConfig::mDefaultFileName("WONLobby.cfg");
-LobbyConfig::LobbyConfig() : mConf(ee_won_lobbyconf_new(this->mObj)) {}
-LobbyConfig::~LobbyConfig() { ee_won_lobbyconf_free(this->mConf); }
 
 // ---- LobbyAuthContextAccess.cpp (merged into this unit, R6 WON lobby/net round 40)
 // Returns the login context; with CRC checks on, first gives it the files to hash for the community (once)
@@ -2041,7 +2039,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t, i
     case Op::GameAddressRef: return (intptr_t)&sEELocalAddress;
     case Op::FactoryGame: LobbyGame::SetGameFactory(EELobbyNewGame); return 0;
     case Op::FactoryPlayer: LobbyPlayer::SetPlayerFactory([]() { return new LobbyPlayer(EeWonModelKind::EePlayer); }); return 0;
-    case Op::ResInit: sEELobbyResources = new ResourceConfigTable; return (intptr_t)sEELobbyResources->mTable; // (eeresource.rs game_init)
+    case Op::ResInit: sEELobbyResources = WONNewResourceTable(); return (intptr_t)sEELobbyResources->mTable; // (eeresource.rs game_init)
     // EELobbyAddResources: the LobbyGlobal section with the lobby music
     case Op::ResAddMusic: sEELobbyResources->AddConfig("LobbyGlobal", NULL)->AddSound("LobbyMusic", (Sound*)ee_won_eesound_music()); return 0;
     case Op::ResAddLoader: LobbyAddComponentLoader(sEELobbyResources.mPtr, [](ComponentConfig* c) { ee_won_eeglue_call(EeWonEeGlueCall::GetComponents, (intptr_t)c, 0, 0); }); return 0;

@@ -121,23 +121,21 @@ inline GUIStringData* NewGUIStringData(const GUIString& inText) { return (GUIStr
 // Since R6 WONLobby round 25 both are ee_won_gui compcfg.rs objects (the maps, the handlers, the reads, the look-ups,
 // the glue functions; the control ids and allocators its globals); these are the forwards (WindowManager.cpp).
 class ResourceConfig : public ConfigObject {
-protected:
-    virtual ~ResourceConfig();
 public:
-    ResourceConfig(); // (its ConfigObject hooks: compcfg.rs game_cfgo_hooks, R6 WON round 54)
+    #include EE_WON_DRV(Resource_ResourceConfig) // the drivers' constructor and destructor (Rust-made: compcfg.rs ee_won_cc_res_made, R6 WON round 55)
     void AddSound(const std::string&,Sound*); // added or replaced (the reads and the table's glue and ids: Rust's, R6 WON round 54)
     EeWonResCfg* mRes; // owned
 };
 class ResourceConfigTable : public RefCount {
 public:
     typedef Component* (*ComponentFactory)();
-    ResourceConfigTable();
+    #include EE_WON_DRV(Resource_ResourceConfigTable) // the drivers' constructor and destructor
     ResourceConfig* AddConfig(const std::string&,bool* = NULL); // made when missing; whether it existed
     EeWonResTable* mTable; // owned
-protected:
-    virtual ~ResourceConfigTable();
 };
 typedef SmartPtr<ResourceConfigTable> ResourceConfigTablePtr; // SDK type
+// `new ResourceConfigTable`: a boxed RefCount over the Rust table (no reference yet; compcfg.rs, R6 WON round 55)
+inline ResourceConfigTable* WONNewResourceTable() { return static_cast<ResourceConfigTable*>((RefCount*)ee_won_cc_table_made()); }
 
 // WONFile (a file name split into its parts; wonfile.rs EeWonFile) is the drivers' since R6 WON round 54: the game
 // reads a file's modify time on the Rust file directly

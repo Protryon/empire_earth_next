@@ -69,6 +69,8 @@ pub(crate) fn load_op(
             0
         }
         L::LinesParsed => LINES_PARSED.load(Ordering::Relaxed) as isize,
+        // `new ResourceConfigTable` (Rust-made: R6 WON round 55)
+        L::TableNew => crate::compcfg::ee_won_cc_table_made() as isize,
         // `c->ParseTopLevel(*(ConfigParser*)a, the path b, d bytes)`, `mResourceConfigTable->SafeGlueResources()` and
         // `c->InitComponents()` on the Rust objects (R6 WON round 54; an exception is the channel's)
         L::ParseTopLevel => {
@@ -400,6 +402,19 @@ pub(crate) fn cc_op(
         // `CcGive(WindowManager::GetDefaultWindowManager()->DecodeDelayImage(path a of b bytes))`: the manager's
         // answer carries the caller's reference (R6 WON round 52)
         O::DecodeDelay => crate::gamewin::wm(crate::wmobj::EeWonWmCall::DecodeDelayImage, a, b)?,
+        // `new ComponentConfig((EeWonCfgKind)a)` (no reference), `CcGive(SmartPtr<ConfigObject>(new ResourceConfig))`
+        // (Rust-made: R6 WON round 55)
+        O::NewOfKind => {
+            // SAFETY: a kind the reader names (`EeWonCfgKind`, repr(i32))
+            let k = unsafe { std::mem::transmute::<i32, crate::cfgkind::EeWonCfgKind>(a as i32) };
+            crate::compcfg::ee_won_cfg_made_new(k) as isize
+        }
+        O::NewRes => {
+            let g = crate::compcfg::ee_won_cc_res_made();
+            // SAFETY: the new group, the caller's reference
+            unsafe { ee_won_net::rc::add(g) };
+            g as isize
+        }
         // a config's `mName` and `mBaseName` appended to the bytes at `a`, `mName` set to the `b` bytes at `a`
         // (cfgobject.rs's since R6 WON round 55)
         O::Name | O::BaseName => {

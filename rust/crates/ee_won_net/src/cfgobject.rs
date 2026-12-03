@@ -1097,6 +1097,79 @@ fn made_new() -> *mut c_void {
     head.cast()
 }
 
+/// A game ConfigObject subclass whose own state is one Rust object (ResourceConfig's group, LobbyConfig's record:
+/// R6 WON round 55): the head, the object (the C++ view's one member) and its free.
+#[repr(C)]
+struct MadeExt {
+    head: EeWonCfgHead,
+    extra: *mut c_void,
+    free: unsafe fn(*mut c_void),
+}
+
+/// A new game ConfigObject of a subclass (no reference yet): `make(the object, its Rust group)` makes the
+/// subclass's Rust object, `free` frees it before the group at the last reference
+/// ([`crate::rckind::EeWonRcKind::CfgObjectExt`]).
+pub fn made_new_ext(
+    make: impl FnOnce(*mut c_void, *mut EeWonCfgObject) -> *mut c_void,
+    free: unsafe fn(*mut c_void),
+) -> *mut c_void {
+    let p = Box::into_raw(Box::new(MadeExt {
+        head: EeWonCfgHead {
+            vtable: std::ptr::null(),
+            refs: 0,
+            kind: crate::rckind::EeWonRcKind::CfgObjectExt.raw(),
+            parent: std::ptr::null_mut(),
+            obj: std::ptr::null_mut(),
+        },
+        extra: std::ptr::null_mut(),
+        free,
+    }));
+    // SAFETY: the new object, its group then its own object set once
+    unsafe {
+        (*p).head.obj = ee_won_cfgo_new_game(p.cast());
+        (*p).extra = make(p.cast(), (*p).head.obj);
+    }
+    p.cast()
+}
+
+/// A [`made_new_ext`] object freed at its last reference: the subclass's object, then the group (the C++
+/// destructors' order).
+///
+/// # Safety
+/// `p` is from [`made_new_ext`], its last reference gone.
+pub(crate) unsafe fn free_made_ext(p: *mut c_void) {
+    // SAFETY: the contract
+    unsafe {
+        let b = Box::from_raw(p as *mut MadeExt);
+        (b.free)(b.extra);
+        ee_won_cfgo_free(b.head.obj);
+    }
+}
+
+/// A new head for a subclass a higher crate lays out itself (ee_won_gui's component config): the head's values with
+/// the kind `kind`, the group made once the object is in place ([`head_bind`]).
+pub fn head_new(kind: u32) -> EeWonCfgHead {
+    EeWonCfgHead { vtable: std::ptr::null(), refs: 0, kind, parent: std::ptr::null_mut(), obj: std::ptr::null_mut() }
+}
+
+/// The group of the object at `p` (whose first member is a [`head_new`] head), made over it.
+///
+/// # Safety
+/// `p` is a new object starting with an `EeWonCfgHead`, at its final address.
+pub unsafe fn head_bind(p: *mut c_void) {
+    // SAFETY: the contract
+    unsafe { (*(p as *mut EeWonCfgHead)).obj = ee_won_cfgo_new_game(p) };
+}
+
+/// The group of a head's object freed (its destructor's tail).
+///
+/// # Safety
+/// `p` is a [`head_bind`] object being freed.
+pub unsafe fn head_free(p: *mut c_void) {
+    // SAFETY: the contract
+    unsafe { ee_won_cfgo_free((*(p as *mut EeWonCfgHead)).obj) };
+}
+
 /// A Rust-made plain ConfigObject freed at its last reference.
 ///
 /// # Safety
