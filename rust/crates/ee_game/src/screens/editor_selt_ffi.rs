@@ -39,6 +39,11 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
             fp::ee_util_fp_set_rounding(0);
             0
         }
+        // a loaded object's release (UReferenceCounter's: Rust's)
+        EE_SCREENS_SELTX_DEREFERENCE => {
+            crate::screens::obj_direct::ref_release(p[1]);
+            0
+        }
         EE_SCREENS_SELTX_MAP_EXISTS => !crate::gamecpp::records::g_rts().mMap.is_null() as i64,
         EE_SCREENS_SELTX_R_SLEEP => {
             ee_base::plat_core::time::PlatSleep(1);
@@ -167,7 +172,6 @@ pub extern "C" fn ee_screens_selt_main(thread: *mut c_void) -> c_ulong {
 }
 
 /// The text actions' `Virtual4` (`action` its [`EeScreensSeltInfo`]): the export (`import` false) or the import.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_run(action: *mut c_void, import_text: bool) {
     if import_text {
         import(&mut host(), action as usize);
@@ -177,7 +181,6 @@ pub extern "C" fn ee_screens_seia_run(action: *mut c_void, import_text: bool) {
 }
 
 /// The questions' answers: `EESEExportTextAnswer(spec)` (`import` false) or `EESEImportTextAnswer(info)`.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
     if import_text {
         import_answer(&mut host(), p as usize);
@@ -188,7 +191,6 @@ pub extern "C" fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
 
 /// The buttons' events' `ProcessEvent(form)` (the `EESEERust` kinds `EE_SCREENS_SEE_TEXT_*`): the export (`import`
 /// false) or the import.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_event(form: *mut c_void, import_text: bool) -> c_long {
     (if import_text { import_event(&mut host(), form as usize) } else { export_event(&mut host(), form as usize) })
         as c_long

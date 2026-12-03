@@ -646,7 +646,6 @@ pub extern "C" fn ee_ui_graph_new(
 ///
 /// # Safety
 /// `graph` came from `ee_ui_graph_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_graph_free(graph: *mut EeUiGraph) {
     if graph.is_null() {
         return;

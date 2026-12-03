@@ -28,7 +28,6 @@ mod sys {
     use crate::screens::game_cpp::EeScreensShimText;
     use core::ffi::c_void;
     extern "C" {
-        pub fn ee_screenscpp_gt_game_version(out: *mut c_void);
         pub fn ee_screenscpp_open_save_game_file(
             name: EeScreensShimText,
             directory: EeScreensShimText,
@@ -40,13 +39,8 @@ mod sys {
 
 /// `gGameVersion`'s text.
 pub(crate) fn game_version() -> Vec<u8> {
-    #[cfg_attr(test, allow(unused_mut))]
     let mut out = Vec::new();
-    #[cfg(not(test))]
-    // SAFETY: the shim appends the text to `out`
-    unsafe {
-        sys::ee_screenscpp_gt_game_version(crate::screens::game_cpp::EeScreensShimOut::of(&mut out).0)
-    };
+    crate::screens::str_direct::gt_game_version(crate::screens::game_cpp::EeScreensShimOut::of(&mut out));
     out
 }
 
@@ -247,6 +241,50 @@ extern "C" fn cancel_game_callback(_form: *mut c_void) {
 
 /// `gUIManager->DisplayMessage(text, true, NULL, cancel ? the cancel-game callback : NULL, flag)`.
 pub(crate) fn display_message(text: P, cancel: bool, flag: bool) {
+    let callback: Option<Callback> = if cancel { Some(cancel_game_callback) } else { None };
+    let manager = get!(gUIManager);
+    error_display_at(
+        manager,
+        crate::screens::dialog::EE_SCREENS_DIALOG_MESSAGE,
+        text as *const c_void,
+        core::ptr::null_mut(),
+        callback,
+        None,
+        flag,
+    );
+}
+
+/// A message box's callback (handed its data).
+pub(crate) type Callback = unsafe extern "C" fn(*mut c_void);
+
+/// A game message box of `kind` (`EE_SCREENS_DIALOG_*`; ee/EEUIManager.h's `EEUIFErrorDisplay` on gUIManager,
+/// centred, no close form) over the text's bytes: `gUIManager->DisplayMessage(text, true, data, first, flag)`,
+/// `DisplayQuestion(text, true, data, first, second)`.
+pub(crate) fn error_display(
+    manager: *mut c_void,
+    kind: u32,
+    text: &[u8],
+    data: *mut c_void,
+    first: Option<Callback>,
+    second: Option<Callback>,
+    flag: bool,
+) {
+    let mut w = ee_base::ustring::EeUWideStringObj::from_bytes(text);
+    error_display_at(manager, kind, &w as *const _ as *const c_void, data, first, second, flag);
+    // SAFETY: this call's own string (the box copied it)
+    unsafe { w.free() };
+}
+
+/// As [`error_display`], over a `UWideString*`.
+fn error_display_at(
+    manager: *mut c_void,
+    kind: u32,
+    text: *const c_void,
+    data: *mut c_void,
+    first: Option<Callback>,
+    second: Option<Callback>,
+    flag: bool,
+) {
     #[cfg(not(test))]
     {
         type Display = extern "C" fn(
@@ -255,29 +293,18 @@ pub(crate) fn display_message(text: P, cancel: bool, flag: bool) {
             *const c_void,
             c_ulong,
             *mut c_void,
-            Option<extern "C" fn(*mut c_void)>,
-            Option<extern "C" fn(*mut c_void)>,
+            Option<Callback>,
+            Option<Callback>,
             *mut c_void,
             bool,
         );
         let f = get!(gEEGameUI)[0];
-        let callback: Option<extern "C" fn(*mut c_void)> = if cancel { Some(cancel_game_callback) } else { None };
         // SAFETY: ee/EEGameUI.h's mErrorDisplay, stored by the UI's static initialization
         let display = unsafe { core::mem::transmute::<*mut c_void, Display>(f) };
-        display(
-            get!(gUIManager),
-            crate::screens::dialog::EE_SCREENS_DIALOG_MESSAGE as c_ulong,
-            text as *const c_void,
-            1,
-            core::ptr::null_mut(),
-            callback,
-            None,
-            core::ptr::null_mut(),
-            flag,
-        );
+        display(manager, kind as c_ulong, text, 1, data, first, second, core::ptr::null_mut(), flag);
     }
     #[cfg(test)]
-    let _ = (text, cancel, flag);
+    let _ = (manager, kind, text, data, first, second, flag);
 }
 
 fn manager(call: ee_ui::managerobj::EeUiManagerCall, a: isize) -> isize {

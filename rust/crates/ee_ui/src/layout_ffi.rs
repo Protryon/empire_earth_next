@@ -2,7 +2,7 @@
 //! record [`Layout`]), `parent`/`out` are `GERectangle`s.
 #![allow(clippy::missing_safety_doc)]
 
-use core::ffi::{c_long, c_ulong};
+use core::ffi::c_ulong;
 
 use crate::layout::{Edge, Layout};
 use crate::rect::UiRect;
@@ -26,9 +26,9 @@ pub unsafe extern "C" fn ee_ui_layout_calculate(
     out.write(rect);
 }
 
-/// `UILayoutUtility::OffsetLeft`/`OffsetRight`/`OffsetTop`/`OffsetBottom`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_layout_offset(layout: *mut Layout, edge: Edge, amount: c_long, size: c_ulong) {
+/// `UILayoutUtility::OffsetLeft`/`OffsetRight`/`OffsetTop`/`OffsetBottom` (the C++ calls the layout's own; the tests).
+#[cfg(test)]
+unsafe extern "C" fn ee_ui_layout_offset(layout: *mut Layout, edge: Edge, amount: core::ffi::c_long, size: c_ulong) {
     (*layout).offset(edge, amount, size);
 }
 

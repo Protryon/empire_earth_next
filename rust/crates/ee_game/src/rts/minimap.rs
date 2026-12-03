@@ -89,7 +89,7 @@ pub trait MiniMapGe {
 // `inSurface->Dereference()` (EEGraphics.cpp)
 ee_base::cpp_shims! {
     trait MiniMapCpp;
-    fn surf_dereference(surface: usize) = ee_rtsgcpp_surf_dereference;
+    fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
 }
 
 const OK: c_long = 0;

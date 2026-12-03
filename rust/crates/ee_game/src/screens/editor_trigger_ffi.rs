@@ -40,7 +40,6 @@ pub struct EeScreensSeTrigger(Trigger);
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setr_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeTrigger {
     let mut next = unsafe { *index };
     let t = Trigger::new(&mut Host, form as usize, &mut next);
@@ -52,7 +51,6 @@ pub unsafe extern "C" fn ee_screens_setr_new(form: *mut c_void, index: *mut u32)
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_setr_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setr_free(screen: *mut EeScreensSeTrigger) {
     if screen.is_null() {
         return;
@@ -65,7 +63,6 @@ pub unsafe extern "C" fn ee_screens_setr_free(screen: *mut EeScreensSeTrigger) {
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_setr_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setr_call(screen: *const EeScreensSeTrigger, what: u32, selection: u32, a: u32) {
     if screen.is_null() {
         return;

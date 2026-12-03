@@ -62,7 +62,6 @@ fn me(s: &EffectScreen) -> usize {
 ///
 /// # Safety
 /// `form` is the editor form; `index` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_secd_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeConditionScreen {
     let index = unsafe { &mut *index };
     let s = ConditionScreen::new(&mut Sepl, &mut Sect, form as usize, index);
@@ -73,7 +72,6 @@ pub unsafe extern "C" fn ee_screens_secd_new(form: *mut c_void, index: *mut u32)
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_secd_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_secd_free(screen: *mut EeScreensSeConditionScreen) {
     if screen.is_null() {
         return;
@@ -86,7 +84,6 @@ pub unsafe extern "C" fn ee_screens_secd_free(screen: *mut EeScreensSeConditionS
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_secd_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_secd_call(screen: *const EeScreensSeConditionScreen, what: u32, selection: i32) {
     if screen.is_null() {
         return;
@@ -131,7 +128,6 @@ pub unsafe extern "C" fn ee_screens_secd_handle(screen: *const EeScreensSeCondit
 ///
 /// # Safety
 /// `form` is the editor form; `index` is valid.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefx_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeEffectScreen {
     let index = unsafe { &mut *index };
     let s = EffectScreen::new(&mut Sepl, &mut Seet, form as usize, index);
@@ -142,7 +138,6 @@ pub unsafe extern "C" fn ee_screens_sefx_new(form: *mut c_void, index: *mut u32)
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sefx_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefx_free(screen: *mut EeScreensSeEffectScreen) {
     if screen.is_null() {
         return;
@@ -155,7 +150,6 @@ pub unsafe extern "C" fn ee_screens_sefx_free(screen: *mut EeScreensSeEffectScre
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_sefx_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefx_call(screen: *const EeScreensSeEffectScreen, what: u32, selection: i32) {
     if screen.is_null() {
         return;

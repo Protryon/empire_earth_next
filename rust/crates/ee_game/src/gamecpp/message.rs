@@ -344,7 +344,6 @@ mod units_sys {
         ) -> i64;
         // EEScreens.cpp
         pub fn ee_screenscpp_formation_new(kind: i32) -> usize;
-        pub fn ee_screenscpp_formation_dereference(formation: usize);
         pub fn ee_units_ub_body(what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64;
         pub fn ee_units_ucb_gate(
             what: i32,
@@ -435,7 +434,7 @@ fn change_formation(m: P) {
         group_set_formation(saved, formation);
     }
     // SAFETY: the formation this made
-    unsafe { units_sys::ee_screenscpp_formation_dereference(formation as usize) };
+    crate::screens::obj_direct::ref_release(formation as usize);
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations

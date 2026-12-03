@@ -49,15 +49,6 @@ pub extern "C" fn ee_screens_mini_map_mouse_move(map: *mut c_void) -> i64 {
     mini_map::mouse_move(&mut MapHost(map))
 }
 
-/// cbindgen:ignore
-mod press_sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_mm_release(map: *mut c_void);
-    }
-}
-
 /// `EEUIMiniMap::MouseLButtonDown` (ICF-folded 0x25ae3b): captures the mouse; 0.
 ///
 /// # Safety
@@ -74,7 +65,6 @@ pub unsafe extern "C" fn ee_screens_mini_map_left_down(map: *mut c_void) -> core
 /// `map` is the live mini map.
 #[no_mangle]
 pub unsafe extern "C" fn ee_screens_mini_map_right_up(map: *mut c_void) -> core::ffi::c_long {
-    // SAFETY: the contract
-    unsafe { press_sys::ee_screenscpp_mm_release(map) };
+    crate::screens::uit_sound::mm_release(map as usize);
     0
 }

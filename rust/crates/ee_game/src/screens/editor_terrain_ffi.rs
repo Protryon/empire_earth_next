@@ -127,7 +127,6 @@ pub struct EeScreensSeTerrain(TerrainTab);
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setn_new(
     tab: *mut c_void,
     form: *mut c_void,
@@ -145,7 +144,6 @@ pub unsafe extern "C" fn ee_screens_setn_new(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_setn_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setn_free(tab: *mut EeScreensSeTerrain) {
     if tab.is_null() {
         return;
@@ -159,7 +157,6 @@ pub unsafe extern "C" fn ee_screens_setn_free(tab: *mut EeScreensSeTerrain) {
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_setn_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setn_call(
     tab: *const EeScreensSeTerrain,
     what: u32,
@@ -186,7 +183,6 @@ pub unsafe extern "C" fn ee_screens_setn_call(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_setn_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setn_paint(tab: *const EeScreensSeTerrain, paint: *mut c_void) -> *mut c_void {
     if tab.is_null() {
         return core::ptr::null_mut();
@@ -198,7 +194,6 @@ pub unsafe extern "C" fn ee_screens_setn_paint(tab: *const EeScreensSeTerrain, p
 ///
 /// # Safety
 /// `form` is the editor form.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_setn_check(form: *mut c_void, id: u32) {
     paint_type_check(&mut Host, form as usize, id);
 }
@@ -220,7 +215,6 @@ pub unsafe extern "C" fn ee_screens_setn_get(tab: *const EeScreensSeTerrain, wha
 ///
 /// # Safety
 /// `index` points at the form's next control index, `out` at six handles.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sebr_build(
     group: *mut c_void,
     form: *mut c_void,

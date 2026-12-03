@@ -107,8 +107,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
         return 0;
     case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_ELEVATION_CHANGED: ee_gfx_manager_elevation_changed(gWorld.mEffectManager->mRust, (long)(i[0]), (long)(i[1]), (long)(i[2]), (long)(i[3])); return 0;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_POST: gUserInterface->PostAction(static_cast<EEAction*>(p)); break;
-    case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_REFERENCE: static_cast<EEAction*>(p)->Reference(); break;
-    case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_DEREFERENCE: static_cast<EEAction*>(p)->Dereference(); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_EXIT_EDITOR: gUIManager->GetScenarioEditorForm()->ExitEditor(i[0] != 0); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_REFRESH_GROUP: gUIManager->GetScenarioEditorForm()->RefreshCurrentGroup(); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CONTINENTS_CLEAR: gContinentManager.Clear(gWorld.mMap); break;
@@ -160,7 +158,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_RECTANGLE:   // the box selection's rectangle (member 3, off the wire)
         return (intptr_t)&(sSeuRectangle = static_cast<EEMRecord*>(p)->Get<GERectangle>(3));
     case EE_SCREENS_SEAX_POST_ACTION: gUserInterface->PostAction(static_cast<EEAction*>(p)); return 0;
-    case EE_SCREENS_SEAX_DEREFERENCE_ACTION: static_cast<EEAction*>(p)->Dereference(); return 0;
     case EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY: return EETerrainTable::Get(i[0])->mIsAmbientsOnly ? 1 : 0;
     case EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES: return (int32_t)EETerrainTable::Get(i[0])->GetNumUnitClasses();
     case EE_SCREENS_SEAX_TERRAIN_CHANCE: return (int32_t)EETerrainTable::Get(i[0])->mAmbientUnitChance;
@@ -172,7 +169,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p)->Dereference(); return 0;
     case EE_SCREENS_SEAX_SCREEN_EVENT_NEW: return (intptr_t)EECreateScreenEvent((uint32_t)i[0]);
     case EE_SCREENS_SEAX_EVENT_POST: gUserInterface->PostEvent(static_cast<UIEvent*>(p), NULL); return 0;
-    case EE_SCREENS_SEAX_EVENT_DEREFERENCE: static_cast<UIEvent*>(p)->Dereference(); return 0;
     case EE_SCREENS_SEAX_TECH_FILL: EEUIShell::Op(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]), EE_SCREENS_SKOP_TECH_FILL, i[1], i[2]); return 0;
     case EE_SCREENS_SEAX_PAINT_AREA: gUIManager->GetScenarioEditorForm()->SetPaintArea(GERectangle((long)i[0], (long)i[1], (long)i[2], (long)i[3])); return 0;
     case EE_SCREENS_SEAX_WORLD_WRITE_UNLOCK: gWorld.mLock->WriteUnlock(); return 0;

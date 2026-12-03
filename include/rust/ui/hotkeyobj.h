@@ -52,20 +52,6 @@ void ee_ui_hotkey_copy(EeUiHotKeyFields *rec,
 /// `rec` is a live record [`ee_ui_hotkey_init`] or [`ee_ui_hotkey_copy`] set up.
 ptrdiff_t ee_ui_hotkey_call(EeUiHotKeyFields *rec, EeUiHotKeyCall call, ptrdiff_t a, ptrdiff_t b);
 
-/// `UIHotKey::CreateHotKeys(*file)`: the table filled from the file (`host` answers `HkNew` and the keyboard's
-/// questions for the new hot keys).
-///
-/// # Safety
-/// `file` is a live `FSFileSpec`.
-long ee_ui_hotkey_create_all(void *file,
-                             EeUiHostFn host);
-
-/// `UIHotKey::DeleteHotKeys()`: each hot key of the table deleted (`HkDelete`), in order; the table emptied.
-void ee_ui_hotkey_delete_all(EeUiHostFn host);
-
-/// `UIHotKey::GetHotKeyCount()`.
-unsigned long ee_ui_hotkey_count();
-
 /// `UIHotKey::GetHotKey(i)`: its record (NULL for an unused record).
 EeUiHotKeyFields *ee_ui_hotkey_at(unsigned long i);
 

@@ -15,18 +15,18 @@ use ee_base::math::types::Ge2DPoint;
 ee_base::cpp_shims! {
     trait PointerCpp;
     fn thread_name() -> *const c_char = ee_rtsmpcpp_thread_name;
-    fn mouse_input_enter() = ee_rtsgcpp_mouse_input_enter;
-    fn mouse_input_leave() = ee_rtsgcpp_mouse_input_leave;
-    fn mouse_refresh_xy() = ee_rtsgcpp_mouse_refresh_xy;
-    fn mouse_update() = ee_rtsgcpp_mouse_update;
-    fn mouse_position(mouse: usize, out: *mut Ge2DPoint) = ee_rtsmpcpp_mouse_position;
-    fn full_screen(surface: usize) -> bool = ee_rtsmpcpp_full_screen;
-    fn client_origin(window: usize, out: *mut Ge2DPoint) = ee_rtsmpcpp_client_origin;
-    fn mouse_begin_frame(mouse: usize) = ee_rtsgcpp_mouse_begin_frame;
-    fn mouse_restore_at(mouse: usize, surface: usize, origin: *const Ge2DPoint) = ee_rtsmpcpp_mouse_restore_at;
-    fn mouse_save_at(mouse: usize, surface: usize, origin: *const Ge2DPoint) = ee_rtsmpcpp_mouse_save_at;
-    fn mouse_draw_at(mouse: usize, surface: usize, origin: *const Ge2DPoint) = ee_rtsmpcpp_mouse_draw_at;
-    fn mouse_end_frame(mouse: usize) = ee_rtsgcpp_mouse_end_frame;
+    fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
+    fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
+    fn mouse_refresh_xy() = crate::rts::ge_direct::mouse_refresh_xy;
+    fn mouse_update() = crate::rts::ge_direct::mouse_update;
+    fn mouse_position(mouse: usize, out: *mut Ge2DPoint) = crate::rts::ge_direct::mouse_position;
+    fn full_screen(surface: usize) -> bool = crate::rts::ge_direct::full_screen;
+    fn client_origin(window: usize, out: *mut Ge2DPoint) = crate::rts::ge_direct::client_origin;
+    fn mouse_begin_frame(mouse: usize) = crate::rts::ge_direct::mouse_begin_frame;
+    fn mouse_restore_at(mouse: usize, surface: usize, origin: *const Ge2DPoint) = crate::rts::ge_direct::mouse_restore_at;
+    fn mouse_save_at(mouse: usize, surface: usize, origin: *const Ge2DPoint) = crate::rts::ge_direct::mouse_save_at;
+    fn mouse_draw_at(mouse: usize, surface: usize, origin: *const Ge2DPoint) = crate::rts::ge_direct::mouse_draw_at;
+    fn mouse_end_frame(mouse: usize) = crate::rts::ge_direct::mouse_end_frame;
 }
 
 /// The pointer thread's object (were `RTSMousePointer`'s members, the vtable pointer's 0x20 bytes).

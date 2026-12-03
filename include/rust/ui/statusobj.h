@@ -52,12 +52,6 @@ extern "C" {
 /// A new Rust status bar for the C++ `bar` (its `UIControl` part constructed with `border`).
 EeUiStatusBar *ee_ui_status_bar_new(void *bar, EeUiHostFn host, unsigned long border);
 
-/// The destructor: deletes the texts and frees the object.
-///
-/// # Safety
-/// `bar` came from `ee_ui_status_bar_new` (or is NULL) and is not used again.
-void ee_ui_status_bar_free(EeUiStatusBar *bar);
-
 /// One of UIStatusBar's methods ([`EeUiStatusBarCall`]).
 ///
 /// # Safety

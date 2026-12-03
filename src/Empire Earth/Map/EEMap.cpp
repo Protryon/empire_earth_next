@@ -206,7 +206,7 @@ static_assert(sizeof(EEMiniMap) == sizeof(EeRtsMiniMapFields), "EEMiniMap is its
 // Creates the mini map for a screen and player, attaching the map if one is given
 EEMiniMap::EEMiniMap(GEScreen* inScreen, EEMap* inMap, EEPlayer* inPlayer)
 {
-    ee_rts_minimap_construct(this, inPlayer, inScreen);
+    ee_rts_minimap_construct(this, inPlayer, inScreen);   // (RTSMiniMap's constructor, 0x1240b3)
     ee_gamecpp_minimap_construct(this, inMap);
 }
 void EEMiniMap::RefreshView() { if (this->mL12174) ee_gamecpp_minimap_refresh(this); }

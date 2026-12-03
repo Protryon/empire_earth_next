@@ -130,6 +130,8 @@ ee_globals! {
     val gHerdUnreadValue: c_long = 0 => "?gHerdUnreadValue@@3JA";
     val gDeferComputerPlayerRestore: bool = false => "?gDeferComputerPlayerRestore@@3_NA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
+    // the collision spheres' debug mode (was EEROUnits.cpp's; read-only: the render passes, EEMessage)
+    val gCollisionSphereMode: c_long = 0 => "?gCollisionSphereMode@@3JA";
     val gF4BE374: f32 = 1.0 => "?gF4BE374@@3MA";
     // the default and first cliff terrains (were EETerrainTable.cpp's; the terrain table's load sets them)
     val gDefaultTerrain: c_long = 0 => "?gDefaultTerrain@@3JA";

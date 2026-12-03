@@ -534,7 +534,6 @@ pub unsafe extern "C" fn ee_screens_ga_free(r: *mut EeScreensGaFields) {
 ///
 /// # Safety
 /// As `ee_screens_ga_init`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_ga_run(r: *mut EeScreensGaFields) {
     unsafe { with(r, |g| g.run()) }
 }

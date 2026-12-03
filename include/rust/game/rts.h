@@ -155,9 +155,6 @@ void ee_rts_mouse_destruct(void *mouse);
 /// `mouse` is the live object, `screen` a live screen.
 long ee_rts_mouse_load(void *mouse, void *screen);
 
-/// `gISMouse`.
-extern const void *ee_rtsmcpp_is_mouse();
-
 /// `RTSMouse::Update`.
 ///
 /// # Safety
