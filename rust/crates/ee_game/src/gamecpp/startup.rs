@@ -729,8 +729,9 @@ pub extern "C" fn ee_gamecpp_startup_menu_screen() {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_graphics_shutdown() {
     h(O::ModelsRemoveAll, 0, &[]);
-    for i in 0..h(O::RoCliffTexturesCount, 0, &[]) {
-        h(O::EffectTextureDereference, 0, &[i]);
+    for &texture in super::render_object::CLIFF_TEXTURES.lock().unwrap().iter() {
+        // SAFETY: a texture the cliff textures referenced
+        unsafe { ee_base::util::refcount::release(texture as *mut std::ffi::c_void) };
     }
     h(O::TexturesRemoveAll, 0, &[]);
     h(O::ScreenSetMode, 0, &[screen(), ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed)]);

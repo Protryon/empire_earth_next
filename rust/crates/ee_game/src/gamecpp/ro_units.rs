@@ -19,7 +19,7 @@ use ee_render::gfx::ro_units::{
 };
 use ee_render::gfx::units_lists::draw_lists;
 
-use super::{cptr, h, hd, hf, hp, pa, Owned, O, P};
+use super::{cptr, h, hd, hf, pa, Owned, O, P};
 
 /// The line batch's size (`new GELine[0x40]`).
 const RU_LINES: i64 = 0x40;
@@ -134,7 +134,7 @@ pub extern "C" fn ee_gamecpp_ru_draw(labels: bool) {
     let grid_phase = super::globals::get!(gU4E9330);
     let scene = EeGfxUnitsScene {
         context: std::ptr::null_mut(),
-        viewport: hp(O::RuMainViewport, 0, &[]) as *const _,
+        viewport: super::rast::frame_viewport() as *const _,
         orthographic: h(O::RoOrthographic, 0, &[]) != 0,
         cinematic: super::ro_views::snapshot().in_cinematic,
         collision_spheres: super::records::g_fields().mShowCollisionSpheres,

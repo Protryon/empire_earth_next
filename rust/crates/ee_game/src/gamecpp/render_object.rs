@@ -102,6 +102,7 @@ const RO_TYPE_ROBOTIC_FARM: c_ulong = 0x33a;
 const RO_TYPE_SPACE_TURRET: i64 = 0x302;
 const RO_TYPE_ORBITAL_STATION: i64 = 0x31f;
 /// `kAreaEffectMorale`, `kAreaEffectMoraleFromBuildings`, `kAreaEffectMoraleFromMilitaryHeroes`.
+#[cfg_attr(test, allow(dead_code))]
 const RO_AE_MORALE: [i64; 3] = [2, 5, 6];
 /// `kStageOpModulate`.
 const RO_STAGE_MODULATE: i64 = 2;
@@ -141,6 +142,9 @@ static FRAME_COUNTER: Mutex<c_ulong> = Mutex::new(0);
 /// Fn10C036's and Fn10E8D1's `static unsigned long sLastTime = TMGetTime()`
 static SCENE_LAST: Mutex<Option<c_ulong>> = Mutex::new(None);
 static TERRAIN_LAST: Mutex<Option<c_ulong>> = Mutex::new(None);
+/// The space-cliff textures (was gU4E8EF0, 0x4e8ef0; loaded once by LoadCliffTextures, referenced, handed to the
+/// terrain mesh; dereferenced at the graphics shutdown).
+pub(crate) static CLIFF_TEXTURES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 /// `sSceneInitialised` (0x529064) and the scene's bitmap `sU529060`
 static SCENE_INITIALISED: AtomicBool = AtomicBool::new(false);
 static SCENE_BITMAP: AtomicUsize = AtomicUsize::new(0);
@@ -311,7 +315,13 @@ fn camera_direction() -> GeVector {
 
 /// `GEPhysicalModel(model, location, scale).Intersects(gViewport, gOrthographicView)`.
 fn model_in_view(model: P, t: &GeTransformation, scale: f32) -> bool {
-    hf(O::RoModelInView, model, &[cptr(t)], &[scale]) != 0
+    use ee_render::ge::modobj::{ee_ge_pm_visible, PlacedModel};
+    // (the temporary's model reference taken and dropped: the model stays live)
+    let placed = PlacedModel { location: *t, model: model as *mut c_void, scale, frame: 0 };
+    // SAFETY: a live model; the game's viewport
+    unsafe {
+        ee_ge_pm_visible(&placed as *const PlacedModel as *const c_void, super::rast::game_viewport(), orthographic())
+    }
 }
 
 // ---------------------------------------------------------------------------------------------- the scene
@@ -576,10 +586,18 @@ pub extern "C" fn ee_gamecpp_ro_fn10e8d1(ro: *mut c_void) {
         ee_gamecpp_ro_fn10c036(ro);
         if crate::gamecpp::gameops_direct::mesh_is_space_map(0, &[], &[]) != 0 && mesh_cliff_textures(world_mesh()) < 1
         {
-            if h(O::RoCliffTexturesCount, 0, &[]) == 0 {
+            if CLIFF_TEXTURES.lock().unwrap().is_empty() {
                 load_cliff_textures();
             }
-            h(O::RoMeshSetCliffTextures, 0, &[]);
+            let textures = CLIFF_TEXTURES.lock().unwrap();
+            // SAFETY: the world's map's mesh; the textures' pointers
+            unsafe {
+                ee_render::ge::tmobj::ee_ge_tm_set_space_cliff_textures(
+                    world_mesh().cast_mut(),
+                    textures.as_ptr() as *const *mut c_void,
+                    textures.len(),
+                )
+            };
         }
         // SAFETY: the world's map's mesh and the rasterizer's viewport
         unsafe { ee_ge_tm_update_visible_terrain(world_mesh().cast_mut(), viewport, orthographic()) };
@@ -612,7 +630,7 @@ fn load_cliff_textures() {
         tex_stage(texture, TexStage::AlphaMode, RO_STAGE_MODULATE);
         tex_stage(texture, TexStage::ColorMode, RO_STAGE_MODULATE);
         tex_reference(texture);
-        h(O::RoCliffTexturesPush, texture, &[]);
+        CLIFF_TEXTURES.lock().unwrap().push(texture);
     }
 }
 
@@ -862,7 +880,7 @@ impl FillHost for GameFill {
         color(c)
     }
     fn side_part(&mut self, unit: u64) -> bool {
-        h(O::RoUnitSidePart, unit as P, &[]) != 0
+        super::records::gate_is_side_part(super::records::un(unit as P).mComplexUnit as P)
     }
     fn land_building(&mut self, class: u64) -> bool {
         crate::gamecpp::gameops_direct::uc_is_land_building(class as P, &[], &[]) != 0
@@ -938,13 +956,24 @@ impl FillHost for GameFill {
         };
         super::ro_lists::set_label(out as usize, &super::wstr::bytes(name));
     }
+    #[cfg_attr(test, allow(unused_mut, unused_variables))]
     fn morale(&mut self, unit: u64) -> EeGfxFillMorale {
         let unit = unit as P;
         let mut morale = EeGfxFillMorale::default();
-        for i in 0..h(O::RoUnitAreaEffectCount, unit, &[]) {
-            if RO_AE_MORALE.contains(&h(O::RoUnitAreaEffectKind, unit, &[i])) {
+        let list = &super::records::cx(super::records::un(unit).mComplexUnit as P).mAffectingAreaEffects;
+        // the area effects' readers are game-only modules (screens civ_direct, area_effect_ffi)
+        #[cfg(not(test))]
+        for i in 0..list.mCount {
+            // SAFETY: the unit's live list of live effects, each with its template
+            let effect = unsafe { *list.mItems.add(i) } as usize;
+            let template =
+                crate::screens::civ_direct::ae_template_fields(crate::screens::civ_direct::ae_template(effect));
+            // SAFETY: as above
+            let kind = unsafe { (*(template as *const ee_sim::tech::area_effect::EeAreaEffectTemplateFields)).mKind };
+            if RO_AE_MORALE.contains(&(kind as i64)) {
                 morale.found = true;
-                morale.strength = h(O::RoUnitAreaEffectStrength, unit, &[i]) as std::ffi::c_ulong;
+                morale.strength =
+                    crate::screens::area_effect_ffi::ee_screens_ae_strength(effect) as c_long as std::ffi::c_ulong;
                 break;
             }
         }
@@ -1090,7 +1119,7 @@ fn fill_object(unit: P, out: P, map: i64, info: &mut FrameInfo) {
 fn tile_has_tree(tile: P) -> bool {
     let mut result = false;
     if tile != 0 {
-        let mut node = hp(O::RoTileFirstNode, tile, &[]);
+        let mut node = super::map::tile_first_node(tile);
         while node != 0 && !result {
             result = h(O::RoNodeUnitIsTree, node, &[]) != 0;
             node = hp(O::RoNodeNext, node, &[]);
@@ -1267,7 +1296,7 @@ fn fill_ghost_records() {
     let mut record = EeGfxListGhost::default();
     let head: *mut EeGfxFillUnit = &mut record.unit.head;
     h(O::RoGhostLock, 0, &[]);
-    if h(O::RoGhostUnitsChanged, 0, &[]) != 0 {
+    if super::globals::get!(gGhostUnitsChanged) {
         for i in 0..ee_sim::app::ghosts::count() {
             let ghost = ee_sim::app::ghosts::at(i);
             let g = crate::gamecpp::records::ghost(ghost);
@@ -1338,7 +1367,12 @@ extern "C" fn drawn_first(ask: *mut c_void) -> bool {
 extern "C" fn drawn_complex(ask: *mut c_void) -> bool {
     // SAFETY: as drawn_first
     let unit = unsafe { (*(ask as *mut DrawnAsk)).unit };
-    h(O::RoComplexInView, unit, &[]) != 0
+    let placed =
+        super::records::un(unit).mComplexUnit as usize + ee_sim::world::layout::layout().complex_location as usize;
+    // SAFETY: the complex unit's GEPhysicalModel (its location first); the game's viewport
+    unsafe {
+        ee_render::ge::modobj::ee_ge_pm_visible(placed as *const c_void, super::rast::game_viewport(), orthographic())
+    }
 }
 
 extern "C" fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {
@@ -1377,13 +1411,22 @@ fn is_unit_drawn(unit: P, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
     }
 }
 
+/// `UIControlAs<EEUICSelectUnits>(control, EeUiControlKind::SelectUnits)`: the control, or 0 for none of that kind.
+fn select_units_of(control: *mut c_void) -> P {
+    if ee_ui::direct::control_is(control, ee_ui::controlobj::EeUiControlKind::SelectUnits) {
+        control as P
+    } else {
+        0
+    }
+}
+
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
 pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<P> = BTreeSet::new();
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-    let selection = hp(O::RoMainSelectUnits, 0, &[]);
+    let selection = select_units_of(ee_ui::direct::control(crate::screens::ui_objects::main_game_form(), 28)); // kMainGameSelectUnits
     let mut info = FrameInfo { picked_unit: 0, yaw: 0.0, fighting: 0.0, frame: 0, ambient: false };
     let mut count = 0.0f32;
     let time = now();
@@ -1422,7 +1465,12 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
         }
     } else {
         let editor = hp(O::RoEditorSelectUnits, 0, &[]);
-        let trigger = hp(O::RoTriggerSelectUnits, 0, &[]);
+        let trigger = select_units_of(ee_ui::direct::form_call(
+            crate::screens::ui_objects::editor_form(),
+            ee_ui::formobj::EeUiFormCall::ControlById,
+            crate::screens::editor_ids::EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS as isize,
+            0,
+        ) as *mut c_void);
         if editor != 0 && h(O::RoSelectionIsDrawn, editor, &[]) != 0 {
             pick(editor, 0);
         } else if trigger != 0 && h(O::RoSelectionIsDrawn, trigger, &[]) != 0 {
@@ -1471,7 +1519,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             if h(O::FxTileVisibleTo, tile, &[pa(player)]) == 0 && !free_camera {
                 continue;
             }
-            let mut node = hp(O::RoTileFirstNode, tile, &[]);
+            let mut node = super::map::tile_first_node(tile);
             while node != 0 {
                 let mut unit = hp(O::RoNodeUnit, node, &[]);
                 if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
@@ -1518,9 +1566,8 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                 }
                 node = hp(O::RoNodeNext, node, &[]);
             }
-            if h(O::RoTileSeenBy, tile, &[pa(player)]) == 0 && !free_camera {
-                for k in 0..h(O::RoTileDoppelgangerCount, tile, &[]) {
-                    let d = hp(O::RoTileDoppelganger, tile, &[k]);
+            if !super::map::tile_seen_by(tile, player) && !free_camera {
+                for &d in super::map::tile_doppelgangers(tile) {
                     if crate::gamecpp::records::dop::viewer(d) != player {
                         continue;
                     }
@@ -1640,10 +1687,10 @@ pub extern "C" fn ee_gamecpp_ro_world_key() -> u64 {
             key.add(x as u32);
             key.add(y as u32);
             let visible = h(O::FxTileVisibleTo, tile, &[pa(player)]) != 0;
-            let seen = h(O::RoTileSeenBy, tile, &[pa(player)]) != 0;
+            let seen = super::map::tile_seen_by(tile, player);
             key.add(visible as u32 | (seen as u32) << 1);
-            key.add(h(O::RoTileDoppelgangerCount, tile, &[]) as u32);
-            let mut node = hp(O::RoTileFirstNode, tile, &[]);
+            key.add(super::map::tile_doppelgangers(tile).len() as u32);
+            let mut node = super::map::tile_first_node(tile);
             while node != 0 {
                 let unit = hp(O::RoNodeUnit, node, &[]);
                 key.add(h(O::RoUnitId, unit, &[]) as u32);
@@ -1662,7 +1709,14 @@ pub extern "C" fn ee_gamecpp_ro_world_key() -> u64 {
                     key.add((crate::gamecpp::records::cx(complex).mNextFrame as i64) as u32);
                     key.bytes(&crate::gamecpp::records::cx(complex).mAnimationFraction.to_le_bytes());
                     key.add((crate::gamecpp::records::cx(complex).mAnimation as i64) as u32);
-                    key.add(h(O::RoCxCommandType, complex, &[]) as u32);
+                    let command = crate::gamecpp::records::cx(complex).mCommand as usize;
+                    // SAFETY: the unit's live command's type (EEUnitAction::mType, a uint32_t)
+                    let kind = if command == 0 {
+                        0
+                    } else {
+                        unsafe { *((command + ee_sim::world::layout::layout().action_type as usize) as *const u32) }
+                    };
+                    key.add(kind);
                     let built = (crate::gamecpp::records::cx(complex).mIsBuilt as i64) != 0;
                     let selected = h(O::RoGroupContainsComplex, player, &[pa(complex)]) != 0;
                     key.add(built as u32 | (selected as u32) << 1);

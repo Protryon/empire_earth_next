@@ -250,6 +250,13 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
     unsafe { &mut *un_fields(u) }
 }
 
+/// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
+/// with one before it).
+pub fn gate_is_side_part(gate: P) -> bool {
+    let (next, previous) = (cx(gate).mNextPart as P, cx(gate).mPreviousPart as P);
+    previous != 0 && (next == 0 || cx(next).mNextPart.is_null())
+}
+
 /// An `EEComplexUnit`'s record ([`cx_fields`]).
 pub fn cx<'a>(c: P) -> &'a mut EeUnitsComplexUnitFields {
     // SAFETY: the caller's live complex unit

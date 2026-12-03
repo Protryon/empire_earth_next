@@ -92,51 +92,12 @@ unsigned long EEGraphics::Main(void* inGraphics)
     return 0;
 }
 
-// The shims graphics.rs calls (GraphicsCpp)
-extern "C" {
-unsigned long ee_rtsgcpp_main(void* inGraphics) { return EEGraphics::Main(inGraphics); }
-const char* ee_rtsgcpp_thread_name() { return gGraphicsThreadName; }
-bool ee_rtsgcpp_sim_mode() { return gPlatSimMode != 0; }
-}
+// The thread function graphics.rs starts (GraphicsCpp's other calls: rts ge_direct.rs)
+extern "C" unsigned long ee_rtsgcpp_main(void* inGraphics) { return EEGraphics::Main(inGraphics); }
 
-// ------------------------------------------------------------------------- the graphics bodies' C++ (gamecpp graphics.rs)
-
-#define P64(x) ((int64_t)(intptr_t)(x))
-#define CAPTURE ((EEScreenCapture*)p)
-#define RU_TEXT ((GEText*)p)
-
-// The graphics thread object's C++ calls and members (EeGameCpp's graphics section; Empire Earth.cpp's EEStartupOp
-// default): one statement each
-int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
-int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    case O::MouseLoadScreenIndex: gMouse->Load(gRasterizer->GetScreen(gScreenIndex));
-        break;
-    case O::CaptureIsPostGame: return CAPTURE->mIsPostGame;
-    case O::CaptureSave: CAPTURE->mSurface->Save(*(FSFileSpec*)a[0], (long)a[1]);
-        break;
-    case O::CaptureDoneSet: CAPTURE->mCaptureComplete->Set();
-        break;
-    case O::FileSpecSetFileC: ((FSFileSpec*)p)->SetFile((const char*)a[0]);
-        break;
-    // round 10, lane A's: the screen capture (gamecpp render_to.rs)
-    case O::RtCaptureWidth: return P64(&CAPTURE->mWidth);
-    case O::RtCaptureSurface: return P64(&CAPTURE->mSurface);
-    case O::RtCaptureSetRenderTarget: CAPTURE->mSurface = gRasterizer->GetRenderTarget((unsigned long)a[0]);
-        break;
-    case O::RtWorldLine: *(GE3DLine*)a[0] = gWorld.mLine;
-        break;
-    case O::RtCopyTo: (long)ee_dx7sf_copy_to(gRasterizer->GetRenderTarget((unsigned long)a[0])->mDX7, CAPTURE->mSurface, reinterpret_cast<const float*>((GERectangle*)a[1]), reinterpret_cast<const float*>((GERectangle*)a[2]), false);
-        break;
-    default: return EECore9OpA(inOp, p, a, f);
-    }
-    return 0;
-}
-#undef P64
-#undef CAPTURE
-#undef RU_TEXT
+// (the graphics bodies' C++ calls, gamecpp graphics.rs and render_to.rs: the capture request is render_to.rs'
+// ScreenCapture)
+static_assert(offsetof(EEScreenCapture, mIsPostGame) == 3 * sizeof(void*), "render_to.rs ScreenCapture");
 
 // ==== EEMouse.cpp =================================================================================================
 // C:\EEX\Empire Earth\Graphics Thread\EEMouse.cpp (file name inferred: no __FILE__). The game's mouse (RTTI EEMouse >
@@ -156,22 +117,8 @@ static_assert(sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) && sizeof(GESurfaceD
 
 // the frame's calls (SaveUnder, Draw, RestoreUnder) and the record's place: rts ge_direct.rs
 static_assert(sizeof(EEMouse) == sizeof(EeRtsMouseFields), "ge_direct.rs: EEMouse is its record alone");
-// The shims mouse.rs calls (MouseCpp)
-extern "C" {
-void ee_rtsmcpp_debug_out_long(const char* inFormat, long inValue) { ESDebugOut(inFormat, inValue); }
-long ee_rtsmcpp_find_text(GEScreen* inScreen, UString* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(*inName, *outFile); }
-long ee_rtsmcpp_find_file(GEScreen* inScreen, const char* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(UString(inName), *outFile); }
-long ee_rtsmcpp_file_png_attributes(FSFileSpec* inFile, unsigned long* outWidth, unsigned long* outHeight, unsigned long* outDepth) { return GESurface::GetImageFileAttributes(*inFile, kImageFilePNG, *outWidth, *outHeight, *outDepth); }
-void ee_rtsmcpp_file_delete(FSFileSpec* inFile) { FSDeleteFile(inFile); }
-long ee_rtsmcpp_surf_load_png(GESurface* inSurface, FSFileSpec* inFile) { return inSurface->Load(*inFile, kImageFilePNG); }
-}
-
-// The mouse pointer thread's C++ calls (ee_game rts mouse_pointer.rs PointerCpp; the thread was RTSMousePointer.cpp's
-// class, game headers round 8)
-extern UString gMousePointerThreadName;    // 0x52a240 (the thread's name; provisional name)
-extern "C" {
-const char* ee_rtsmpcpp_thread_name() { return gMousePointerThreadName; }
-}
+// (the calls mouse.rs and mouse_pointer.rs make, the pointer files' search, load and release and the threads'
+// names: rts ge_direct.rs)
 
 // out of line from ee/EEMouse.h (its Rust function headers stay out of it)
 long EEMouse::Load(GEScreen* inScreen) { return ee_gamecpp_mo_load(this, inScreen); }
@@ -212,8 +159,7 @@ EEUnitPicker gUnitPicker(0x600);
 
 GEViewport gU4E8F08;
 
-// the space-cliff textures (0x4e8ef0; loaded once by LoadCliffTextures, handed to the terrain mesh) (provisional name)
-std::vector<GETexture*> gU4E8EF0;
+// (the space-cliff textures 0x4e8ef0: gamecpp render_object.rs CLIFF_TEXTURES)
 
 // the letterbox's zoom gF4BE374 (0x4be374) and the unit's other .bss globals gB529065, gB529066, gCameraFollowing,
 // gB529068 (declared in ee/EEGraphics.h, ee/EmpireEarth.h): gamecpp globals.rs
@@ -235,9 +181,8 @@ static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostField
 
 // ------------------------------------------------------------------------- round 9, lane A: this file's bodies' C++
 
-// the unit picker's cases (EEUnitPicker.cpp), then lane B's
-int64_t EEPickerOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
-double EECore9OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPlayer.cpp
+// lane B's cases (EEEffectHost.cpp below)
+int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 
 // the mirrors and constants of gamecpp render_object.rs
 static_assert(offsetof(GETextureDescription, mIs3DRenderable) == 4 * sizeof(long)
@@ -245,11 +190,6 @@ static_assert(offsetof(GETextureDescription, mIs3DRenderable) == 4 * sizeof(long
 // (its constants are checked against the headers by gamecpp cpp_consts_tests.rs)
 
 #define RO_P64(x) ((int64_t)(intptr_t)(x))
-#define RO_UN ((EEUnit*)p)
-#define RO_CX ((EEUnit*)p)->GetComplexUnit()
-#define RO_GOBJ ((EEGraphicObject*)p)
-#define RO_TEX ((GETexture*)p)
-#define RO_TEXT ((GEText*)p)
 
 // the C++ calls and members of this file's bodies in Rust (gamecpp render_object.rs; EeGameCpp's lane A section): one
 // statement each
@@ -257,73 +197,15 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    // the render globals
-    case O::RoNewBitmap: return RO_P64(GEBitmap::Make());
-    case O::RoStatsName: return RO_P64(&RO_UN->mStats->mName);
-    // the units, classes, players, tiles and graphic objects
-    case O::RoUnitSidePart: return EEUnitClassOfKind<EE_CLASS_KIND_GATE>(RO_CX->mUnitClass)->IsSidePart(RO_CX);
-    case O::RoUnitAreaEffectKind: return RO_CX->mAffectingAreaEffects.mItems[a[0]]->mTemplate->mKind;
-    case O::RoUnitAreaEffectStrength: return (long)ee_screens_ae_strength((uintptr_t)RO_CX->mAffectingAreaEffects.mItems[a[0]]);
-    case O::RoComplexInView: return RO_UN->mComplexUnit->mPhysicalModel.Intersects(gViewport, gOrthographicView);
-    case O::RoTileFirstNode: return RO_P64(((EETile*)p)->mUnits);
-    case O::RoTileSeenBy: return ((EETile*)p)->IsSeenBy((EEPlayer*)a[0]);
-    case O::RoTileDoppelgangerCount: return ((EETile*)p)->GetNumDoppelgangers();
-    case O::RoTileDoppelganger: return RO_P64(((EETile*)p)->mDoppelgangers[a[0]]);
-    case O::RoGhostUnitsChanged: return gGhostUnitsChanged;
-    case O::GobjLoadMedia: RO_GOBJ->LoadMedia();
-        break;
-    case O::GobjUnloadMedia: RO_GOBJ->UnloadMedia();
-        break;
-    case O::RoModelInView: return GEPhysicalModel((GEModel*)p, *(const GETransformation*)a[0], f[0]).Intersects(gViewport, gOrthographicView);
-    // the picker, the selection, the ambient sounds
-    case O::RoMainSelectUnits: return RO_P64(UIControlAs<EEUICSelectUnits>(gUIManager->GetMainGameForm()->GetControl(kMainGameSelectUnits), EeUiControlKind::SelectUnits));
+    case O::RoStatsName: return RO_P64(&((EEUnit*)p)->mStats->mName);
+    // the selection boxes (the main game's and the trigger tab's: render_object.rs)
     case O::RoEditorSelectUnits: return RO_P64(gUIManager->GetScenarioEditorForm() != NULL ? gUIManager->GetScenarioEditorForm()->GetSelectUnits() : NULL);
-    case O::RoTriggerSelectUnits: return RO_P64(UIControlAs<EEUICSelectUnits>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS), EeUiControlKind::SelectUnits));
     case O::RoSelectionIsDrawn: return ((EEUICSelectUnits*)p)->GetIsDrawn();
     case O::RoSelectionRectangle: return RO_P64(&((EEUICSelectUnits*)p)->GetSelectionRectangle());
-    // the terrain, the viewport, the rasterizer
-    case O::RoMeshSetCliffTextures: gWorld.mMap->mTerrainMesh.SetSpaceCliffTextures(gU4E8EF0);
-        break;
-    case O::RoCliffTexturesCount: return (int64_t)gU4E8EF0.size();
-    case O::RoCliffTexturesPush: gU4E8EF0.push_back(RO_TEX);
-        break;
-    case O::RoShowAllBackgrounds: gUIManager->GetMainGameForm()->ShowAllBackgrounds();
-        break;
-    case O::RoHideAllBackgrounds: gUIManager->GetMainGameForm()->HideAllBackgrounds();
-        break;
-    // the textures, the text and the screen line the raster table makes
-    case O::RoTextSetText: RO_TEXT->SetText(UWideString((const char*)a[0]));
-        break;
-    case O::RoMainGameDrawText: gUIManager->GetMainGameForm()->DrawClippedText(*(GERectangle*)a[0], RO_TEXT, NULL);
-        break;
-    case O::RoEditorDrawText: gUIManager->GetScenarioEditorForm()->DrawClippedText(*(GERectangle*)a[0], RO_TEXT, NULL);
-        break;
-    // RFIL's world key (TEST ONLY)
-    case O::RoCxCommandType: return ((EEComplexUnit*)p)->mCommand != NULL ? ((EEComplexUnit*)p)->mCommand->mType : 0;
-    // round 11, lane A: the raster table and the opacity host (gamecpp ro_raster.rs)
-    case O::RrModelCenter: *(GE3DPoint*)a[1] = RO_UN->GetModel()->mModels[a[0]]->GetCenterPoint();
-        break;
-    // round 11, lane A: EEOrbital::Init (gamecpp ro_misc.rs)
-    default: return EEPickerOp(inOp, p, a, f);
-    }
-    return 0;
-}
-
-double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    typedef EeGameCpp O;
-    switch (inOp) {
-    // round 11, lane A (gamecpp ro_raster.rs)
-    case O::RrModelRadius: return RO_UN->GetModel()->mModels[a[0]]->GetBoundingRadius((unsigned long)a[1]);
-    default: return EECore9OpD7F(inOp, p, a, f);
+    default: return EECore9OpB(inOp, p, a, f);
     }
 }
 #undef RO_P64
-#undef RO_UN
-#undef RO_CX
-#undef RO_GOBJ
-#undef RO_TEX
-#undef RO_TEXT
 
 // ==== EEROGroundShadows.cpp, EEROTerrain.cpp, EEROUnits.cpp, EEROWater.cpp, EEROEffects.cpp, EEROUserInterface.cpp ===
 // The render objects (RTSRenderObject > EERenderObject > six classes, each overriding the four frame slots) are kinds
@@ -361,7 +243,6 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::RuMainViewport: return RU_P64(&gU4E8F08);
     // the other render objects (gamecpp ro_views.rs)
     case O::TeMapGridRuns: return (*(const RTSMapTileRun**)a[0] = gWorld.mMap->mU1955DC.data(), (int64_t)gWorld.mMap->mU1955DC.size());
     // the snapshot
@@ -414,40 +295,16 @@ static_assert(sizeof(EEUnitPickerEntry) == sizeof(EeGfxPickEntry) && offsetof(EE
 
 // ------------------------------------------------------------------------- round 9, lane A: the picker's C++
 
-int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
-
-#define PK ((EEUnitPicker*)p)
-#define PK_UN ((EEUnit*)p)
-
-// the C++ calls and members of the picker's bodies in Rust (gamecpp picker.rs): one statement each
-int64_t EEPickerOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
-{
-    // gamecpp gfxops_direct.rs PickerFields reads the members in place
-    static_assert(offsetof(EEUnitPicker, mViewport) == 0 && sizeof(GEViewport) == sizeof(EeGeViewport) &&
-                  offsetof(EEUnitPicker, mLock) == (sizeof(GEViewport) + sizeof(void*) - 1) / sizeof(void*) * sizeof(void*) &&
-                  offsetof(EEUnitPicker, mCount) == offsetof(EEUnitPicker, mLock) + 2 * sizeof(void*) + sizeof(long) &&
-                  offsetof(EEUnitPicker, mOrthographic) == offsetof(EEUnitPicker, mCount) + 2 * sizeof(long), "PickerFields");
-    typedef EeGameCpp O;
-    switch (inOp) {
-    case O::PkCurrentPlayerAllied: return gWorld.GetCurrentPlayer()->IsAlly(PK_UN->GetPlayer());
-    case O::PkPushId: ((std::vector<unsigned long>*)p)->push_back((unsigned long)a[0]);
-        break;
-    // round 11, lane A: FindUnit, PickBox, the constructor and destructor (gamecpp picker.rs)
-    case O::PzIdsClear: ((std::vector<unsigned long>*)p)->clear();
-        break;
-    case O::PzNewEntries: PK->mEntries = new EEUnitPickerEntry[a[0]];
-        break;
-    case O::PzDeleteEntries: delete[] PK->mEntries;
-        break;
-    default: return EECore9OpB(inOp, p, a, f);
-    }
-    return 0;
-}
+// gamecpp gfxops_direct.rs PickerFields reads the members in place (the entries Rust-allocated, EeGfxPickEntry)
+static_assert(offsetof(EEUnitPicker, mViewport) == 0 && sizeof(GEViewport) == sizeof(EeGeViewport) &&
+              offsetof(EEUnitPicker, mLock) == (sizeof(GEViewport) + sizeof(void*) - 1) / sizeof(void*) * sizeof(void*) &&
+              offsetof(EEUnitPicker, mCount) == offsetof(EEUnitPicker, mLock) + 2 * sizeof(void*) + sizeof(long) &&
+              offsetof(EEUnitPicker, mOrthographic) == offsetof(EEUnitPicker, mCount) + 2 * sizeof(long), "PickerFields");
 
 // ------------------------------------------------------------------------- round 11, lane A: the Graphics Thread and the Map
 
 // the C++ calls and members of lane A's bodies in Rust (gamecpp; EeGameCpp's round 11 lane A section) are cases of
-// this unit's EEPickerOp, EEEffectHost.cpp's EECore9OpB, EEMap.cpp's EECore9OpB2 and EEROUnits.cpp's EERoUnitsOp
+// EEEffectHost.cpp's EECore9OpB, EEMap.cpp's EECore9OpB2 and EEROUnits.cpp's EERoUnitsOp
 
 // out of line from ee/EEUnitPicker.h (its Rust function headers stay out of it)
 EEUnitPicker::EEUnitPicker(unsigned long inCapacity) { ee_gamecpp_pz_construct(this, inCapacity); }
@@ -455,8 +312,6 @@ EEUnitPicker::~EEUnitPicker() { ee_gamecpp_pz_destroy(this); }
 EEUnit* EEUnitPicker::PickUnit(const GE2DPoint& inPoint, long inPreferResources) { return (EEUnit*)ee_gamecpp_picker_pick(this, &inPoint.mX, inPreferResources, true); }
 EEUnit* EEUnitPicker::PickUnitUnreferenced(const GE2DPoint& inPoint, long inPreferResources) { return (EEUnit*)ee_gamecpp_picker_pick(this, &inPoint.mX, inPreferResources, false); }
 
-#undef PK
-#undef PK_UN
 
 // ==== EEOrbital.cpp ===============================================================================================
 // C:\EEX\Empire Earth\Graphics Thread\EEOrbital.cpp (file name inferred: no __FILE__; named after the class whose members
@@ -525,11 +380,7 @@ U2DPoint<long> EEEffect::GetCenterPoint() const
     return U2DPoint<long>(this->mRecord->storm.center_x, this->mRecord->storm.center_y);
 }
 
-// The quad batches' arrays (the camera batch's vertices 0x4e8db8, the ground batch's 0x4e8da8 and their polygons
-// 0x4e8df0: two triangles a quad); their textures, counts, alpha references, quads, flushes and draws are ee_gfx
-// effect_batch.rs's, the shared plane models (0x4e8df4, 0x4e8df8) too. The GE value classes pass as their mirrors.
-static GEVertexArray* sEffectVertices[2];
-static GEPolygonArray* sEffectPolygons;
+// (the quad batches' arrays, 0x4e8db8, 0x4e8da8, 0x4e8df0: gamecpp effect_host.rs)
 
 // Places up to N shell-hole decals of the unit's class around a point (ambient effects on; ee_gfx
 // effect_placement.rs over the manager's list); the first one renews a decal already on that spot instead, unless
@@ -556,7 +407,6 @@ static_assert(sizeof(GEColor) == sizeof(EeGfxColor) && sizeof(GEVector) == sizeo
 #define FXPT(i) (*(GE3DPoint*)a[i])
 #define FXUN ((EEUnit*)p)
 #define FXCX ((EEComplexUnit*)p)
-#define FXQUAD ((const EeGfxEffectQuad*)a[1])
 #define M ((EEMap*)p)
 
 // round 11, lane A: the effects' world tables' layout (gamecpp fx_world.rs)
@@ -588,6 +438,7 @@ const bool kRegistered = (EEGfxObjectLayoutRegister(), true);
 }
 static_assert(sizeof(std::vector<EETurretPart*>) == 3 * sizeof(void*), "fx_world.rs: a vector is three words");
 static_assert(offsetof(EEGraphicEffect, mLinkedEffect3) == offsetof(EEGraphicEffect, mLinkedEffect1) + 2 * sizeof(void*), "the links in order");
+static_assert(offsetof(EETile, mDoppelgangers) + sizeof(std::vector<EEDoppelganger*>) == sizeof(EETile), "map.rs tile_doppelgangers");
 static_assert(sizeof(EEEffectHandle) == sizeof(uint32_t) && sizeof(U2DPoint<long>) == 2 * sizeof(long), "fx_world.rs: the handles and tiles");
 
 int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
@@ -595,28 +446,13 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     typedef EeGameCpp O;
     switch (inOp) {
     // the storms' map, the terrain under a volcano and a farm
-    case O::FxTileTerrainType: return ((EEMapTile*)p)->mTerrainType;
-    case O::FxWorldPlacedEffect: return gWorld.GetEffectManager()->CreatePlacedEffect(FXPT(0), (EEGraphicEffect*)a[1], NULL);
     case O::FxTerrainColor: *(GEColor*)a[2] = EETerrainTable::Get(gWorld.mMap->mTerrainMesh.GetTextureSetID((unsigned long)a[0], (unsigned long)a[1]))->mColor;
-        break;
-    case O::FxVertexColor: *(GEColor*)a[3] = gWorld.mMap->GetVertexColor((long)a[0], (long)a[1], (long)a[2]);
         break;
     // the sounds
     case O::FxComputeSound: EEComputeSoundParameters(f[0], FXPT(0), *(float*)a[1], *(float*)a[2], *(float*)a[3], f[1]);
         break;
     case O::FxPlayAnimationSound: return P64(PlayAnimationSound(FXPT(0), (EEGraphicObject*)a[1], 0, (SESMInstanceNode*)a[2], (unsigned long)a[3], a[4] != 0));
-    case O::FxPlayNodeNamed: return P64(gSoundManager->PlayAndReturnReferencedNode(((EESoundObject*)p)->GetSampleID(), ((EESoundObject*)p)->GetVolume(), 0.0f, 1.0f, ((EESoundObject*)p)->GetLooping(), (char*)a[0]));
-    case O::FxSoundStop: gSoundManager->Stop((SESMInstanceNode*)p, false);
-        break;
-    case O::FxSoundObjectUnload: ((EESoundObject*)p)->UnloadMedia();
-        break;
-    case O::FxSoundObjectLoad: ((EESoundObject*)p)->LoadMedia();
-        break;
     // the units, their classes, players and goals
-    case O::FxGatePart: return P64((EEComplexUnit*)(uintptr_t)ee_units_ucn_gate_part(EEUnitClass::H((EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)p))), EEUnitClass::H(((EEComplexUnit*)a[0])), ((long)a[1])));
-    case O::FxCxIsSidePart: return FXCX->GetClass()->IsSidePart(FXCX);
-    case O::FxDoppelgangerGet: return P64(gDoppelgangerManager.GetDoppelganger(static_cast<EETile*>(((EEUnit*)a[0])->mTile), (EEUnit*)a[0], (unsigned long)a[1]));
-    case O::FxHasDoppelganger: return gDoppelgangerManager.HasDoppelganger((EEMapTile*)p, (EEUnit*)a[0], gWorld.mCurrentPlayer);
     case O::FxQueueGoalCount: return (int64_t)FXCX->mGoalQueues[a[0]].mGoals.size();
     case O::FxQueueGoalAt: return P64(FXCX->mGoalQueues[a[0]].mGoals[a[1]]);
     case O::FxQueueGoalGetAt: return P64(FXCX->mGoalQueues[a[0]].GetGoalAt((unsigned long)a[1]));
@@ -631,30 +467,13 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxGoalAttackTarget: return P64(((EEUGRust*)p)->GetAttackTarget());
     case O::FxCxFnE123D: FXCX->FnE123D();
         break;
-    case O::FxTileVisibleTo: return ((EEMapTile*)p)->IsVisibleTo((EEPlayer*)a[0]);
-    case O::FxTileSeenBy: return ((EEMapTile*)p)->IsSeenBy((EEPlayer*)a[0]);
-    case O::FxPlIsAlly: return ((EEPlayer*)p)->IsAlly((EEPlayer*)a[0]);
     // the models, their tag points, the weapon point
     case O::FxWeaponPoint: EECombatEffectWeaponPoint((long)a[0], FXCX, (EEModel*)a[1], (EETagPointList*)a[2], a[3] != 0, FXPT(4));
         break;
     // the volcano's image and model
-    case O::FxFindTexture: return ((FSPath*)ee_ge_texman_path(gTextureManager->mRust))->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
-    case O::FxSurfaceLoadPng: ((GESurface*)p)->Load(*(FSFileSpec*)a[0], kImageFilePNG);
-        break;
     case O::FxFileSpecDelete: FSDeleteFile((FSFileSpec*)p);
         break;
     // the manager's world, the memory files
-    case O::FxMemoryData: return P64(((FSMemoryFile*)p)->GetData());
-    // the quad batches' arrays
-    case O::FxBatchSetVertex: sEffectVertices[a[0]]->SetVertex(*reinterpret_cast<const GEColor*>(&FXQUAD->color), *reinterpret_cast<const GE3DPoint*>(&FXQUAD->points[a[2]]), *reinterpret_cast<const GEVector*>(&FXQUAD->normal), *reinterpret_cast<const GETextureCoordinate*>(&FXQUAD->coords[a[2]]), FXQUAD->opacities[a[2]], (unsigned long)a[3]);
-        break;
-    case O::FxBatchPolygonsNew: return P64(sEffectPolygons = gRasterizer->CreatePolygonArray((unsigned long)a[0]));
-    case O::FxBatchVerticesNew: sEffectVertices[a[0]] = gRasterizer->CreateVertexArray(1, 0x800);
-        break;
-    case O::FxBatchPolygonsDelete: delete std::exchange(sEffectPolygons, nullptr);
-        break;
-    case O::FxBatchVerticesDelete: delete std::exchange(sEffectVertices[a[0]], nullptr);
-        break;
     // the decals
     // round 11, lane A: the effects' world tables (gamecpp fx_world.rs)
     // the layout ee_gfx effect_reads.rs and gobj_media.rs read
@@ -663,20 +482,12 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FwGeffUnload: ((EEGraphicEffect*)p)->Unload();
         break;
-    case O::FwGeffMedia: return P64(static_cast<EEGraphicObject*>(static_cast<EEMedia*>(ee_preload_effect_media(((EEGraphicEffect*)p)))));
-    case O::FwMediaLoad: return (int32_t)((EEGraphicObject*)p)->LoadMedia();
-    case O::FwMediaUnload: ((EEGraphicObject*)p)->UnloadMedia();
-        break;
     case O::FwMapEffectRegions: return P64(((EEMap*)p)->mEffectRegions);
     // the answers of the 3D and 2D kinds
-    case O::FwDoppelgangerAny: return gDoppelgangerManager.HasDoppelganger(static_cast<EETile*>(((EEUnit*)p)->mTile), (EEUnit*)p) == true;
-    case O::FwTileBlocked: return gWorld.IsTileBlocked((int32_t)a[0], (int32_t)a[1]);
-    case O::FwAreaEffect: return gAEManager.HasEffect((int32_t)a[0], f[0], f[1], (uint32_t)a[1], false, &((EEComplexUnit*)p)->mAreaEffects);
     // the manager's world, the memory files, the effects' file
     case O::FwMemoryNew: return P64(static_cast<FSFile*>(new FSMemoryFile));
     case O::FwMemoryDelete: FSDeleteFile((FSFile*)p);
         break;
-    case O::RrBatchDraw: return (int32_t)gRasterizer->Draw(*sEffectPolygons, (uint32_t)a[1] / 2, *sEffectVertices[a[0]], (uint32_t)a[1], (GETexture*)p, gScreenIndex, gOrthographicView);
     default: return EECore9OpB2(inOp, p, a, f);
     }
     return 0;

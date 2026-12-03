@@ -96,7 +96,7 @@ fn folder(log: P, search: P, file: P, directory: &CStr, pattern: &CStr) {
             continue; // keep the original when its conversion failed
         }
         at(file, directory);
-        h(O::FileSpecSetFileC, file, &[pa(name.as_ptr() as P)]);
+        super::spec_set_file(file, name.as_ptr());
         h(O::UsgDelete, file, &[]);
     }
 }
@@ -116,7 +116,7 @@ pub extern "C" fn ee_gamecpp_update_saved_games() {
     let search = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     let file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
     at(log.0, c"");
-    h(O::FileSpecSetFileC, log.0, &[pa(c"saved game conversion.log".as_ptr() as P)]);
+    super::spec_set_file(log.0, c"saved game conversion.log".as_ptr());
     h(O::UsgDelete, log.0, &[]);
     h(O::UsgCreate, log.0, &[]);
     if h(O::UsgFOpenWrite, log.0, &[]) == 0 {

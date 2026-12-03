@@ -245,6 +245,10 @@ impl Rast {
     pub(crate) fn screen_object(self) -> *mut c_void {
         self.screen_state().screen
     }
+    /// `GetRenderTarget(screen)`: the screen's render target `GESurface*`.
+    pub(crate) fn render_target(self) -> *mut c_void {
+        self.screen_state().render_target
+    }
     /// `GetTotalVideoMemory(screen, out)` -> (the result, the bytes).
     pub(crate) fn total_video_memory(self) -> (i32, c_ulong) {
         let mut bytes: c_ulong = 0;
@@ -437,8 +441,21 @@ pub(crate) fn game_viewport() -> *mut GeViewport {
 }
 
 /// `&gU4E8F08`: the frame's copy of the game's viewport (the units', the picker's and the command units').
+#[cfg(not(test))]
 pub(crate) fn frame_viewport() -> *mut GeViewport {
-    hp(O::RuMainViewport, 0, &[]) as *mut GeViewport
+    extern "C" {
+        // (EEGraphics.cpp's GEViewport, constructed there)
+        #[allow(non_upper_case_globals)]
+        #[cfg_attr(windows, link_name = "?gU4E8F08@@3VGEViewport@@A")]
+        static mut gU4E8F08: GeViewport;
+    }
+    // (the C++ global lives as long as the program)
+    std::ptr::addr_of_mut!(gU4E8F08)
+}
+
+#[cfg(test)]
+pub(crate) fn frame_viewport() -> *mut GeViewport {
+    unreachable!("gU4E8F08: no C++ in the tests")
 }
 
 /// `viewport.GetViewRectangle()`.
