@@ -405,14 +405,12 @@ pub unsafe extern "C" fn ee_ui_hotkey_call(
 /// # Safety
 /// `file` is a live `FSFileSpec`.
 #[cfg(not(any(test, feature = "no_cpp")))]
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_hotkey_create_all(file: *mut c_void, host: EeUiHostFn) -> c_long {
     let keys = Keys(Host { obj: core::ptr::null_mut(), f: host });
     hotkey::create(&mut Create { keys, file })
 }
 
 /// `UIHotKey::DeleteHotKeys()`: each hot key of the table deleted (`HkDelete`), in order; the table emptied.
-#[no_mangle]
 pub extern "C" fn ee_ui_hotkey_delete_all(host: EeUiHostFn) {
     let all = core::mem::take(&mut *table());
     let h = Host { obj: core::ptr::null_mut(), f: host };
@@ -424,7 +422,6 @@ pub extern "C" fn ee_ui_hotkey_delete_all(host: EeUiHostFn) {
 }
 
 /// `UIHotKey::GetHotKeyCount()`.
-#[no_mangle]
 pub extern "C" fn ee_ui_hotkey_count() -> c_ulong {
     table().len() as c_ulong
 }

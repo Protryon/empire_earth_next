@@ -217,12 +217,6 @@ void *ee_ui_list_line(const EeUiList *list, uint32_t which, size_t i);
 /// `list` is live; `line` is a live line.
 void ee_ui_list_append(const EeUiList *list, const void *line);
 
-/// `AppendStringArray`: the `count` lines at `data`, `stride` bytes apart.
-///
-/// # Safety
-/// `list` is live; `data` holds `count` live lines.
-void ee_ui_list_append_n(const EeUiList *list, const void *data, size_t count, size_t stride);
-
 /// `InsertLine(*line, index, sort)`: `less(sort, a, b)` the predicate (NULL: the line goes in at `index`).
 ///
 /// # Safety
@@ -232,12 +226,6 @@ void ee_ui_list_insert(const EeUiList *list,
                        unsigned long index,
                        void *sort,
                        EeUiLineLess less);
-
-/// `DeleteLine(i)` (the base class's).
-///
-/// # Safety
-/// `list` is live.
-void ee_ui_list_delete_line(const EeUiList *list, unsigned long i);
 
 /// `DeleteAllEntries()` (the base class's).
 ///
@@ -258,19 +246,6 @@ bool ee_ui_list_find(const EeUiList *list, const void *line, EeUiLineEq eq, unsi
 long ee_ui_list_current_selection(const EeUiList *list,
                                   unsigned long *out);
 
-/// `UILBString::DrawTextA`.
-///
-/// # Safety
-/// `list` is a live string list's.
-long ee_ui_string_list_draw(const EeUiList *list);
-
-/// `UILBString::UpdateTranslatedKey(key)`: OK, or kErrorNotFound when no line starts with the key's letter.
-///
-/// # Safety
-/// `list` is a live string list's; `key` is NULL or NUL-terminated.
-long ee_ui_string_list_key(const EeUiList *list,
-                           const char *key);
-
 /// The class of the list box (its constructor's).
 ///
 /// # Safety
@@ -287,12 +262,6 @@ ptrdiff_t ee_ui_list_virtual(const EeUiList *list,
                              ptrdiff_t b,
                              ptrdiff_t c,
                              float *f);
-
-/// The destructor (after `mData.clear()`): the rest of `DeleteAllEntries`, then the parts deleted; frees the object.
-///
-/// # Safety
-/// `list` came from `ee_ui_list_new` (or is NULL) and is not used again.
-void ee_ui_list_free(EeUiList *list);
 
 /// A `GEText` of `font` the list owns (a string list's `mText` and `mCopiedText`, freed with the list).
 ///

@@ -10,7 +10,7 @@ use core::ffi::{c_long, c_ulong};
 use std::sync::atomic::AtomicBool;
 
 use ee_sim::tech::area_effect::{
-    is_immunity, EeAreaEffectData, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectManagerFields, EeCxxAreaEffect,
+    is_immunity, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectManagerFields, EeCxxAreaEffect,
 };
 
 use crate::screens::ae_direct;
@@ -204,20 +204,6 @@ pub extern "C" fn ee_screens_ae_affects_player_reversed(effect: usize, player: i
     obj::template_affects(&mut Ffi, t, player as i32, other as c_ulong as c_long as i32, true)
 }
 
-/// `Init(data)` of a template (`data` an `EEAreaEffectData*`, the record's layout).
-#[no_mangle]
-pub unsafe extern "C" fn ee_screens_aet_init(template: usize, data: usize) -> bool {
-    // SAFETY: the caller's record, the same layout
-    let d = unsafe { *(data as *const EeAreaEffectData) };
-    obj::template_init(&mut Ffi, template, &d)
-}
-
-/// `EEAEPassFunctor::Apply(unit)`: one unit of a manager pass.
-#[no_mangle]
-pub extern "C" fn ee_screens_aem_pass(which: u32, arg: usize, player: u64, elapsed: f32, x: f32, y: f32, unit: usize) {
-    obj::pass(&mut Ffi, which, arg, player, elapsed, x, y, unit)
-}
-
 #[no_mangle]
 pub extern "C" fn ee_screens_aem_tick(manager: usize, elapsed: f32) {
     obj::manager_tick(&mut Ffi, manager, elapsed)
@@ -251,7 +237,6 @@ pub extern "C" fn ee_screens_ael_keep_strongest(list: usize) {
 }
 
 /// TEST ONLY: the capture's record after a tick (`EEAECaptureTick`'s target).
-#[no_mangle]
 pub extern "C" fn ee_screens_ae_capture_tick(elapsed: f32) {
     static TEMPLATES: AtomicBool = AtomicBool::new(false);
     crate::screens::area_effect_capture::tick(&mut Ffi, elapsed, &TEMPLATES, &mut ee_sim::app::capture::commit)

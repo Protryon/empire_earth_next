@@ -22,6 +22,7 @@ public:
     // EEUIEWonNetEvent, EELobbyGameDoneEvent, EESimEditorDone) are the event's kind and its three arguments;
     // ProcessEvent and the destructor's part are a match on the kind in Rust (eventobj.rs, the game's cpp_events.rs)
     explicit UIEvent(EeUiEventKind inKind = EeUiEventKind::Plain, uintptr_t inA = 0, uintptr_t inB = 0, uintptr_t inC = 0)
+        : UReferenceCounter(URefKind<UIEvent>(EeRefKind::UiEvent))
     {
         this->mInitializeCount = 0;
         this->mEventKind = inKind;
@@ -29,7 +30,7 @@ public:
         this->mEventArgs[1] = inB;
         this->mEventArgs[2] = inC;
     }
-    virtual ~UIEvent() { ee_ui_event_drop(this); }
+    ~UIEvent() { ee_ui_event_drop(this); }
     long Initialize() { return ee_ui_event_call(this, ee_ui_event_host, EeUiEventCall::Initialize); }
     long ProcessEvent(UIForm* inForm, UIEntity* inEntity) { return ee_ui_event_process(this, inForm, inEntity); }
     long Uninitialize() { return ee_ui_event_call(this, ee_ui_event_host, EeUiEventCall::Uninitialize); }
@@ -37,7 +38,7 @@ public:
     EeUiSliderChange* SliderChange() const { return reinterpret_cast<EeUiSliderChange*>(this->mEventArgs[0]); }
 };
 
-// the record follows UReferenceCounter's vtable and count (ee_ui eventobj.rs fields_of)
+// the record follows UReferenceCounter's kind and count (ee_ui eventobj.rs fields_of)
 static_assert(sizeof(UReferenceCounter) == 16 && alignof(EeUiEventFields) == 8, "ee_ui eventobj.rs fields_of");
 
 // A slider change (once UIESliderChange): the label shows the slider's value times the modifier plus the offset

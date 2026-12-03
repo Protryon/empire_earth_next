@@ -210,32 +210,6 @@ pub enum EeScreensScratch {
     kScratchMBSource,
     /// EEUIBGenericBackground `GERectangle` (sMBDestination): a cell's copy
     kScratchMBDestination,
-    /// EEUICCommandUnits `GEColor` (sCUAmbientColor): the arrow's draw: the rasterizer's state put back after it
-    kScratchCUAmbientColor,
-    /// EEUICCommandUnits `GEViewport` (sCUViewport)
-    kScratchCUViewport,
-    /// EEUICCommandUnits `GETransformation` (sCUTransformation)
-    kScratchCUTransformation,
-    /// EEUICCommandUnits `GE3DPoint` (sCUNear): the ground point: the mouse's line
-    kScratchCUNear,
-    /// EEUICCommandUnits `GE3DPoint` (sCUFar)
-    kScratchCUFar,
-    /// EEUICCommandUnits `GE3DPoint` (sCUNearWorld)
-    kScratchCUNearWorld,
-    /// EEUICCommandUnits `GE3DPoint` (sCUFarWorld)
-    kScratchCUFarWorld,
-    /// EEUICCommandUnits `GE3DLine` (sCULine)
-    kScratchCULine,
-    /// EEUICCommandUnits `float` (sCUT)
-    kScratchCUT,
-    /// EEUICCommandUnits `GE3DPoint` (sCUTarget): the ground point, the point at the mouse
-    kScratchCUTarget,
-    /// EEUICCommandUnits `EETile*` (sCUTile)
-    kScratchCUTile,
-    /// EEUICCommandUnits `GERectangle` (sCUBounds): the selected group's bounds and centre
-    kScratchCUBounds,
-    /// EEUICCommandUnits `GE2DPoint` (sCUCenter)
-    kScratchCUCenter,
     /// EEUICCommandUnits `GETextureDescription` (sCUDescription): the arrow texture's description
     kScratchCUDescription,
     /// EEUICPortrait `UWideString*` (sPortraitHelp)

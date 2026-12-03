@@ -127,8 +127,6 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DtTerrainLoadTexture: return P64(gTextureManager->LoadTexture(UString((const char*)a[0]), GETextureDescription{1, 0, gTexturePixelDepth, gTerrainMIPLevelsToDrop, false, false, TT->mHasAlpha, true}));
     case O::DtTexSetFrame: ee_ge_tex_set_frame(((GETexture*)p)->mRust, (unsigned long)a[0]);
         break;
-    case O::DtTexDereference: ((GETexture*)p)->Dereference();
-        break;
     case O::DtMeshTextureSet: return P64((GETextureSet*)ee_ge_tm_texture_set(static_cast<const GETerrainMesh*>(((GETerrainMesh*)p))->mRust, (unsigned long)a[0]));
     case O::DtSetTexture: ((GETextureSet*)p)->SetTexture((unsigned long)a[0], (unsigned long)a[1], (GETexture*)a[2]);
         break;

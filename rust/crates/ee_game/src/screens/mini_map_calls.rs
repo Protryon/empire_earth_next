@@ -286,12 +286,10 @@ pub(crate) mod ffi {
         super::construct(&mut Ffi, map, rect, border)
     }
     /// `~EEUIMiniMap`'s body.
-    #[no_mangle]
     pub extern "C" fn ee_screens_mm_destroy(map: usize) {
         super::destroy(&mut Ffi, map)
     }
     /// `EEUIMiniMap::CopyData`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_mm_copy_data(map: usize) -> i64 {
         super::copy_data(&mut Ffi, map)
     }
@@ -306,17 +304,14 @@ pub(crate) mod ffi {
         super::unload_media(&mut Ffi)
     }
     /// `EEUIMiniMap::DrawPolygons`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_mm_draw_polygons(map: usize) -> i64 {
         super::draw_polygons(&mut Ffi, map)
     }
     /// `EEUIMiniMap::MouseRButtonDown`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_mm_mouse_r_down(map: usize) -> i64 {
         super::mouse_r_down(&mut Ffi, map)
     }
     /// `EEUIMiniMap::SetLocation`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_mm_set_location(map: usize, x: f32, y: f32) {
         super::set_location(&mut Ffi, map, x, y)
     }

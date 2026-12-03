@@ -120,7 +120,6 @@ pub extern "C" fn ee_screens_aes_load(file: *mut c_void) -> c_long {
 ///
 /// # Safety
 /// `state` is a live `EeAreaEffectRunning`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_aes_restore(state: *const c_void) {
     let state = state as *const ee_sim::tech::area_effect_save::EeAreaEffectRunning;
     // SAFETY: the caller's record
@@ -142,29 +141,17 @@ pub extern "C" fn ee_screens_ael_apply_modifiers(
 }
 
 /// `EEUnitAreaEffectList::Remove(kind)` on the list -> whether one was removed.
-#[no_mangle]
 pub extern "C" fn ee_screens_ael_remove(list: *mut c_void, kind: c_long) -> bool {
     crate::screens::area_effect_lists::remove(&mut crate::screens::game_cpp::Ffi, list as usize, kind as i64)
 }
 
-/// `EEUnitAreaEffectList::MarkDirty`, `MoveAndUpdate(x, y, value)` and `Tick(unit, elapsed)` on the list.
+/// `EEUnitAreaEffectList::MarkDirty` on the list.
 #[no_mangle]
 pub extern "C" fn ee_screens_ael_mark_dirty(list: *mut c_void) {
     crate::screens::area_effect_lists::mark_dirty(&mut crate::screens::game_cpp::Ffi, list as usize)
 }
 
-#[no_mangle]
-pub extern "C" fn ee_screens_ael_move_and_update(list: *mut c_void, x: f32, y: f32, value: f32) {
-    crate::screens::area_effect_lists::move_and_update(&mut crate::screens::game_cpp::Ffi, list as usize, x, y, value)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_screens_ael_tick(list: *mut c_void, unit: *mut c_void, elapsed: f32) {
-    crate::screens::area_effect_lists::tick(&mut crate::screens::game_cpp::Ffi, list as usize, unit as usize, elapsed)
-}
-
 /// `EECivilizationManager::FillCivilizationList(list)` (`list` the `EECBUIListBox*`).
-#[no_mangle]
 pub extern "C" fn ee_screens_civ_fill_list(list: *mut c_void) {
     crate::screens::civ_manager_calls::fill_civilization_list(
         &mut crate::screens::game_cpp::Ffi,
@@ -284,31 +271,26 @@ pub unsafe extern "C" fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) 
 // ---- the list box's overrides (`list` the `EECBUIListBox*`)
 
 /// `AddLine`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_cbl_add_line(list: *mut c_void, text: *const u8, length: usize) {
     civ_list::add_line(&mut Host, list as usize, unsafe { bytes(text, length) })
 }
 
 /// `ChangeSelectionIndex`.
-#[no_mangle]
 pub extern "C" fn ee_screens_cbl_change_selection(list: *mut c_void, index: u32, fire: bool, scroll: bool) {
     civ_list::change_selection(&mut Host, list as usize, index, fire, scroll)
 }
 
 /// `DeleteLine`.
-#[no_mangle]
 pub extern "C" fn ee_screens_cbl_delete_line(list: *mut c_void, index: u32) {
     civ_list::delete_line(&mut Host, list as usize, index)
 }
 
 /// `DrawTextA` -> its result.
-#[no_mangle]
 pub extern "C" fn ee_screens_cbl_draw_text(list: *mut c_void) -> c_long {
     civ_list::draw_text(&mut Host, list as usize) as c_long
 }
 
 /// `TabbedTo`.
-#[no_mangle]
 pub extern "C" fn ee_screens_cbl_tabbed_to(list: *mut c_void) {
     civ_list::tabbed_to(&mut Host, list as usize)
 }

@@ -1257,7 +1257,6 @@ pub unsafe extern "C" fn ee_ui_list_append(list: *const EeUiList, line: *const c
 ///
 /// # Safety
 /// `list` is live; `data` holds `count` live lines.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_list_append_n(list: *const EeUiList, data: *const c_void, count: usize, stride: usize) {
     // SAFETY: the contract
     unsafe { (*list).append_n(data, count, stride) }
@@ -1283,7 +1282,6 @@ pub unsafe extern "C" fn ee_ui_list_insert(
 ///
 /// # Safety
 /// `list` is live.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_list_delete_line(list: *const EeUiList, i: c_ulong) {
     // SAFETY: the contract
     unsafe { (*list).delete_line(i as usize) }
@@ -1338,7 +1336,6 @@ pub unsafe extern "C" fn ee_ui_list_current_selection(list: *const EeUiList, out
 ///
 /// # Safety
 /// `list` is a live string list's.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_string_list_draw(list: *const EeUiList) -> c_long {
     // SAFETY: the contract
     unsafe { (*list).string_draw() as c_long }
@@ -1348,7 +1345,6 @@ pub unsafe extern "C" fn ee_ui_string_list_draw(list: *const EeUiList) -> c_long
 ///
 /// # Safety
 /// `list` is a live string list's; `key` is NULL or NUL-terminated.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_string_list_key(list: *const EeUiList, key: *const c_char) -> c_long {
     // SAFETY: the contract
     let key = if key.is_null() { &[][..] } else { unsafe { CStr::from_ptr(key) }.to_bytes() };
@@ -1392,7 +1388,6 @@ pub unsafe extern "C" fn ee_ui_list_virtual(
 ///
 /// # Safety
 /// `list` came from `ee_ui_list_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_ui_list_free(list: *mut EeUiList) {
     if list.is_null() {
         return;

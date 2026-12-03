@@ -103,33 +103,14 @@ fn span(data: usize, count: usize) -> EeGfxRfilSpan {
     EeGfxRfilSpan { data: data as *const c_void, count }
 }
 
-fn off(op: O) -> u64 {
-    h(op, 0, &[]) as u64
-}
-
-/// Where the render lists' C++ members sit.
+/// Where the render lists' C++ members sit (the C++ fills it: EEROUnits.cpp's RlLayout case).
 fn layout() -> &'static EeGfxRfilLayout {
     static LAYOUT: OnceLock<EeGfxRfilLayout> = OnceLock::new();
-    LAYOUT.get_or_init(|| EeGfxRfilLayout {
-        size: std::mem::size_of::<EeGfxRfilLayout>() as u64,
-        unit_stride: off(O::RlLayUnitStride),
-        unit_health_bars: off(O::RlLayUnitHealthBars),
-        unit_turret_angles: off(O::RlLayUnitTurretAngles),
-        unit_turret_models: off(O::RlLayUnitTurretModels),
-        unit_orbital_angles: off(O::RlLayUnitOrbitalAngles),
-        unit_orbital_models: off(O::RlLayUnitOrbitalModels),
-        unit_wheel_angles: off(O::RlLayUnitWheelAngles),
-        unit_wheel_models: off(O::RlLayUnitWheelModels),
-        unit_name: off(O::RlLayUnitName),
-        record_stride: off(O::RlLayRecordStride),
-        record_heights: off(O::RlLayRecordHeights),
-        record_cells: off(O::RlLayRecordCells),
-        record_tile_x: off(O::RlLayRecordTileX),
-        record_tile_y: off(O::RlLayRecordTileY),
-        line_stride: off(O::RlLayLineStride),
-        line_points: off(O::RlLayLinePoints),
-        line_texture: off(O::RlLayLineTexture),
-        line_width: off(O::RlLayLineWidth),
+    LAYOUT.get_or_init(|| {
+        let mut l = EeGfxRfilLayout::default();
+        h(O::RlLayout, 0, &[super::ptr(&mut l)]);
+        assert_eq!(l.size, std::mem::size_of::<EeGfxRfilLayout>() as u64, "ee_gfx: a stale EeGfxRfilLayout header");
+        l
     })
 }
 

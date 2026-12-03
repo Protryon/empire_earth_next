@@ -159,7 +159,6 @@ pub const EE_SCREENS_SETS_CURRENT_GROUP: u32 = 6;
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sets_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeTriggerTab {
     let s = Box::<Subs>::default();
     let mut next = unsafe { *index };
@@ -186,7 +185,6 @@ pub unsafe extern "C" fn ee_screens_sets_new(form: *mut c_void, index: *mut u32)
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_sets_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sets_free(tab: *mut EeScreensSeTriggerTab) {
     if tab.is_null() {
         return;
@@ -238,7 +236,6 @@ pub unsafe extern "C" fn ee_screens_sets_sub(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_sets_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sets_sub_select(tab: *const EeScreensSeTriggerTab, k: u32, selection: i32) {
     if let Some(s) = (unsafe { tab.as_ref() }).and_then(|t| t.1.get(k as i32)) {
         s.selection.set(selection);

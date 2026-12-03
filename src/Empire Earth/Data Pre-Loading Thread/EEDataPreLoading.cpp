@@ -266,7 +266,7 @@ URandomIntegers gMusicRandom;
 
 // Creates an unloaded song from its record (name + ".sgt", reverb, epochs; the space epoch copies nano's flag: the
 // record and its copy are ee_data tables.rs')
-EEMusicObject::EEMusicObject(const unsigned char* inRecord) : EEMedia(EE_MEDIA_KIND_MUSIC), EeDataMediaUse()
+EEMusicObject::EEMusicObject(const unsigned char* inRecord) : UReferenceCounter(URefKind<EEMusicObject>(EeRefKind::MusicObject)), EEMedia(EE_MEDIA_KIND_MUSIC), EeDataMediaUse()
 {
     UString theName;
     EEDbCopyName(theName, ee_data_music_from_record(inRecord, this));
@@ -346,8 +346,6 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
     case O::TurretModel: return (int64_t)(intptr_t)((EEGraphicObject*)p)->mTurretParts[(size_t)a[0]]->mModel;
     case O::EffectSetLinked: *(a[0] == 0 ? &GFX(p)->mLinkedEffect1 : a[0] == 1 ? &GFX(p)->mLinkedEffect2 : &GFX(p)->mLinkedEffect3) = GFX(a[1]);
         break;
-    case O::EffectDereference: GFX(p)->Dereference();
-        break;
     case O::EffectGraphic: return (int64_t)(intptr_t)static_cast<EEMedia*>(GFX(p)->mGraphicObject);
     case O::PhysicsRandom: return gPhysics->GetRandom((long)a[0], (long)a[1]);
     case O::SoundCount: return (int64_t)gSoundObjects.size();
@@ -379,10 +377,6 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
     case O::EpochCount: return (int64_t)EEGetRules().mEpochs.size();
     case O::EpochMusicLen: return (int64_t)EEGetRules().mEpochs[(size_t)a[0]].mMusic.size();
     case O::EpochMusicAt: return EEGetRules().mEpochs[(size_t)a[0]].mMusic[(size_t)a[1]];
-    case O::SongReference: ((EEMusicObject*)p)->Reference();
-        break;
-    case O::SongDereference: ((EEMusicObject*)p)->Dereference();
-        break;
     // the tables' loads and the media uses
     case O::FileOpenRead: return ((FSFile*)p)->Open(kFileAccessRead);
     case O::NameNew: return (int64_t)(intptr_t)new UString;

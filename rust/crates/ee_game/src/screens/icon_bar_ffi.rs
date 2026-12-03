@@ -40,7 +40,6 @@ impl IconBarHost for Bar {
 }
 
 /// The state of a bar `width` x `height`; `icon` (four floats: left, top, right, bottom) gets one icon's rectangle.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_icon_bar_new(width: f32, height: f32, icon: *mut f32) -> *mut c_void {
     let state = IconBar::new(width, height);
     let r = state.icon;
@@ -49,7 +48,6 @@ pub unsafe extern "C" fn ee_screens_icon_bar_new(width: f32, height: f32, icon: 
 }
 
 /// The destructor: the snapshot's buttons released, the state freed.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_icon_bar_free(state: *mut c_void, bar: *mut c_void) {
     if state.is_null() {
         return;
@@ -59,37 +57,31 @@ pub unsafe extern "C" fn ee_screens_icon_bar_free(state: *mut c_void, bar: *mut 
 }
 
 /// `CopyData`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_icon_bar_copy_data(state: *mut c_void, bar: *mut c_void) -> i64 {
     (*(state as *mut IconBar)).copy_data(&mut Bar(bar))
 }
 
 /// `DrawPolygons`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_icon_bar_draw(state: *mut c_void, bar: *mut c_void) -> i64 {
     (*(state as *const IconBar)).draw(&mut Bar(bar))
 }
 
 /// `MouseLButtonUp`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_icon_bar_mouse_l_up(state: *mut c_void, bar: *mut c_void) -> i64 {
     (*(state as *mut IconBar)).mouse_l_up(&mut Bar(bar))
 }
 
 /// `MouseRButtonUp`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_icon_bar_mouse_r_up(state: *mut c_void, bar: *mut c_void) -> i64 {
     (*(state as *mut IconBar)).mouse_r_up(&mut Bar(bar))
 }
 
 /// `MouseMove`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_icon_bar_mouse_move(state: *mut c_void, bar: *mut c_void) -> i64 {
     (*(state as *mut IconBar)).mouse_move(&mut Bar(bar))
 }
 
 /// `Update`.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_icon_bar_update(state: *mut c_void, bar: *mut c_void) {
     (*(state as *mut IconBar)).update(&mut Bar(bar))
 }

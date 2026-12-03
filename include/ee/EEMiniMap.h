@@ -24,16 +24,9 @@ class TSCriticalSection;
 // transformations, the viewing player, the textures, the unit layer, the battle-flag grid, the locks, the locked
 // pixels; the original's +0x04..+0x15b), a base; the bodies are Rust and read it directly (RTSMiniMap.cpp is gone).
 // The original's list of pinged cells (+0x148, std::list<{uchar x, y}>) had no reader: it is gone.
-class RTSMiniMap : public EeRtsMiniMapFields {
-public:
-    // 0x1240b3 (arguments inferred: the screen makes the surfaces)
-    RTSMiniMap(RTSPlayer* inPlayer, GEScreen* inScreen) { ee_rts_minimap_construct(this, inPlayer, inScreen); }
-    // +0x00 (??_G 0x124418)
-    virtual ~RTSMiniMap() { ee_rts_minimap_destruct(this); }
-    virtual void RedrawAll() = 0;           // +0x04
-    // 0x124497: flags the cell under a world point (provisional name)
-    void Ping(const GE2DPoint& inPoint) { ee_rts_minimap_ping(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint)); }
-};
+// LLE/UI round 12: the engine pair folded into EEMiniMap with no virtuals (RTSMiniMap's constructor 0x1240b3, its
+// destructor ??_G 0x124418 and Ping 0x124497 are EEMiniMap's; RedrawAll and RedrawRect were the only slots, and only
+// EEMiniMap implemented them): the record is the class's first base, at 0.
 
 // RTTI EEMiniMap > RTSMiniMap (vtable 0x441d44; ctor 0x11e3d4, sizeof 0x12188).
 class EEDoppelganger;
@@ -45,7 +38,7 @@ class GEViewport;
 
 class EEPlayer;
 struct EeAppMiniMap;   // rust/ee_app.h
-class EEMiniMap : public RTSMiniMap {
+class EEMiniMap : public EeRtsMiniMapFields {
 public:
 // A doppelganger's dot in one mini-map cell (EEMiniMap::mPlayerUnits's lists: UListNode 0x10). The
 // compare (inline: UList::Find's out-of-line COMDAT 0x1207ff expands it) checks the player and the colour only.
@@ -73,16 +66,18 @@ struct MMMapUnit {
     EEMiniMap(GEScreen* inScreen, EEMap* inMap, EEPlayer* inPlayer);   // 0x11e3d4 (arguments inferred)
     // Destroys the mini map (the base class frees its surfaces)
     // +0x00 (??_G 0x11e4da)
-    virtual ~EEMiniMap() { ee_app_minimap_free(this->mRust); }
+    ~EEMiniMap() { ee_app_minimap_free(this->mRust); ee_rts_minimap_destruct(this); }
+    // 0x124497: flags the cell under a world point (provisional name)
+    void Ping(const GE2DPoint& inPoint) { ee_rts_minimap_ping(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint)); }
     // 0x11e7b1 (the editor's trigger screen after the view changes; provisional name)
     void RefreshView();
     // Recomputes every terrain pixel of the mini map and flags the terrain texture changed
     // +0x04 0x1200df
-    virtual void RedrawAll();
+    void RedrawAll();
     // Recomputes the terrain pixels covering a map rectangle and flags the terrain texture changed (the pixel
     // rectangle: ee_app minimap.rs)
     // +0x08 0x120115 (EEMiniMap's own slot)
-    virtual void RedrawRect(long inLeft, long inRight, long inBottom, long inTop);
+    void RedrawRect(long inLeft, long inRight, long inBottom, long inTop);
 
     // port: the original's dots per 0x40 x 0x40 cell (UList<MMPlayerUnit>[0x1000] at +0x0015c, UList<MMMapUnit>
     // [0x1000] at +0x0815c) and the cells' sight counts (+0x1015c) are the Rust half's (ee_app minimap.rs; the dots

@@ -38,16 +38,6 @@ long ee_ui_event_call(EeUiEventFields *rec,
                       EeUiHostFn host,
                       EeUiEventCall call);
 
-/// `UIEvent::CreateControlEvents` (`kind` 0, no manager) and `CreateFormEvents` (`kind` 1): the host's object is the
-/// file.
-///
-/// # Safety
-/// `file` is the C++ caller's live file; the host answers the file's and owners' ops.
-long ee_ui_event_create(void *file,
-                        EeUiHostFn host,
-                        int kind,
-                        void *manager);
-
 }  // extern "C"
 
 #endif  // EE_RUST_UI_EVENTOBJ_H

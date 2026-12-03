@@ -25,12 +25,6 @@ ptrdiff_t ee_ui_form_host(void *obj,
                           ptrdiff_t d,
                           float *f);
 
-/// `UIForm::Create` (the C++ member's body).
-///
-/// # Safety
-/// `file` (an `FSFileSpec*`) and `manager` are the C++ caller's live objects.
-long ee_ui_form_create(void *file, void *manager);
-
 /// The form's IME and typed-key members' bodies ([`pass_to_keyboard`]).
 ///
 /// # Safety
