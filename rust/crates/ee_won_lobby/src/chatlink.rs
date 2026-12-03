@@ -248,4 +248,36 @@ mod tests {
         assert_eq!(run(l)[..2], ["SetClient 2", "SetText 7"]);
         assert_eq!(run(EeWonLobbyCtlLink { kind: 3, obj: 2, ..Default::default() }).len(), 6);
     }
+
+    /// The Rust-made link (R6 WON round 55): a room's link and a friend's location, as ChatLinkHost filled the
+    /// C++ one; the chain's members; `dynamic_cast<ChatLink*>` by its kind.
+    #[test]
+    fn the_rust_made_link() {
+        use ee_won_gui::compmade::{link_of, EeWonMadeLink};
+        use ee_won_gui::guistrobj::{ee_won_gstr_empty, gstr_from_units, gstring_units};
+        let units = |k: &EeWonMadeLink| unsafe { gstring_units(&k.text as *const isize as *const c_void) };
+        let text = gstr_from_units(&[u32::from(b'R'), u32::from(b'1')]) as isize;
+        let font = gstr_from_units(&[]) as isize; // (any RefCount stands in for the font)
+        let room = new_link(&EeWonLobbyCtlLink { kind: 0, text, id: 7, color: 0x112233, font, ..Default::default() });
+        // SAFETY: the new links, live for the test
+        let k = unsafe { &mut *(room as *mut EeWonMadeLink) };
+        assert_eq!((k.link_kind, k.group_id, k.color, k.font, k.enabled, k.previous), (0, 7, 0x112233, font, true, 0));
+        assert_eq!((k.down_color, k.pressed, k.line_break), (0xff0000, false, false));
+        assert_eq!(units(k), [u32::from(b'R'), u32::from(b'1')]);
+        assert_eq!(link_of(room) as isize, room);
+        assert!(link_of(text).is_null() && link_of(0).is_null());
+        let addr = ee_won_net::ipobj::ee_won_ipaddr_new();
+        let l = EeWonLobbyCtlLink { kind: 5, addr: addr as isize, text: 0, ..Default::default() };
+        let place = new_link(&l);
+        let p = unsafe { &mut *(place as *mut EeWonMadeLink) };
+        assert_eq!((p.link_kind, p.text), (5, ee_won_gstr_empty() as isize));
+        assert!(!p.address.is_null() && p.address != addr);
+        // the chain: the next link held, the previous one borrowed
+        assign(&mut k.next, place);
+        p.previous = room;
+        assert_eq!(unsafe { *((place as usize + 8) as *const i32) }, 1);
+        assign(&mut k.next, 0);
+        assert_eq!(unsafe { *((place as usize + 8) as *const i32) }, 0);
+        unsafe { ee_won_net::ipobj::ee_won_ipaddr_free(addr) };
+    }
 }

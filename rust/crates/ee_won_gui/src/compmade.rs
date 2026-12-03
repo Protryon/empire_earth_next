@@ -2155,9 +2155,8 @@ const _: () = assert!(std::mem::offset_of!(EeWonMadeLink, enabled) == crate::rec
 /// reference to it yet.
 pub fn new_link(link_kind: i32) -> *mut EeWonMadeLink {
     let text = crate::guistrobj::ee_won_gstr_empty() as isize;
-    if text != 0 {
-        crate::gamewin::rf(text, true);
-    }
+    // SAFETY: the shared empty text
+    unsafe { ee_won_net::rc::add(text as *mut c_void) };
     Box::into_raw(Box::new(EeWonMadeLink {
         vtable: std::ptr::null(),
         refs: 0,
@@ -2202,16 +2201,14 @@ pub(crate) unsafe fn free_link(p: *mut c_void) {
     // SAFETY: the contract: made by Box
     let l = unsafe { Box::from_raw(p as *mut EeWonMadeLink) };
     for o in [l.next, l.friend, l.client] {
-        if o != 0 {
-            crate::gamewin::rf(o, false);
-        }
+        // SAFETY: a held object (or NULL)
+        unsafe { ee_won_net::rc::release(o as *mut c_void) };
     }
     // SAFETY: the link's own address
     unsafe { ee_won_net::ipobj::ee_won_ipaddr_free(l.address) };
     for o in [l.font, l.text] {
-        if o != 0 {
-            crate::gamewin::rf(o, false);
-        }
+        // SAFETY: a held object (or NULL)
+        unsafe { ee_won_net::rc::release(o as *mut c_void) };
     }
 }
 
