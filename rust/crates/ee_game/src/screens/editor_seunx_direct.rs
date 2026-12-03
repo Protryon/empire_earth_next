@@ -359,6 +359,16 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 let ai = crate::gamecpp::pobj(player()).mComputerPlayer as usize as u64;
                 ee_sim::cp::player_game::ee_cp_pl_set_active(ai, i[3] != 0);
             }
+            EE_SCREENS_SEPX_UNIT_LIMIT_MIN | EE_SCREENS_SEPX_UNIT_LIMIT_MAX | EE_SCREENS_SEPX_UNIT_LIMIT_DEFAULT => {
+                use crate::gamecpp::options::{option_rules, rule_long};
+                let r = option_rules();
+                let n = match op {
+                    EE_SCREENS_SEPX_UNIT_LIMIT_MIN => &r.unit_limit_minimum,
+                    EE_SCREENS_SEPX_UNIT_LIMIT_MAX => &r.unit_limit_maximum,
+                    _ => &r.unit_limit_default,
+                };
+                return Some(rule_long(n) as i32);
+            }
             EE_SCREENS_SEPX_COUNT_ACTION => {
                 return Some(out(
                     i,
