@@ -525,11 +525,16 @@ pub(crate) fn gb_bitmap(b: usize) -> usize {
 const LC: (i32, i32, i32) = (0, 2, 4);
 #[cfg(not(any(windows, target_os = "macos")))]
 const LC: (i32, i32, i32) = (6, 0, 1);
-extern "C" {
-    fn setlocale(category: i32, locale: *const core::ffi::c_char) -> *mut core::ffi::c_char;
-    // the platform's (ee_base plat exports)
-    fn PlatWindowMinimize(window: *mut c_void);
+/// cbindgen:ignore
+mod sys {
+    use core::ffi::{c_char, c_void};
+    extern "C" {
+        pub fn setlocale(category: i32, locale: *const c_char) -> *mut c_char;
+        // the platform's (ee_base plat exports)
+        pub fn PlatWindowMinimize(window: *mut c_void);
+    }
 }
+use sys::{setlocale, PlatWindowMinimize};
 fn locale(category: i32, name: Option<&[u8]>) {
     let z = name.map(direct::c_text);
     // SAFETY: a C string or NULL (the query)
