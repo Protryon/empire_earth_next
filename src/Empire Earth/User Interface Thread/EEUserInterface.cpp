@@ -406,7 +406,6 @@ extern "C" void ee_screenscpp_su_hide(EEUICSelectUnits* inBox) { EEUICSelectUnit
 extern "C" uintptr_t ee_screenscpp_su_pick() { return (uintptr_t)gUnitPicker.PickUnit(gMouse->mPosition, 0); }
 extern "C" void ee_screenscpp_su_lasso_type(uintptr_t inBox, uintptr_t inUnit, int64_t inMode)
 { ee_screens_ga_select_units(static_cast<EEALasso*>(SUC(inBox)->mLasso), &(gU4E8F08.GetViewRectangle()), (int32_t)((long)inMode), (uint32_t)(reinterpret_cast<EEUnit*>(inUnit)->GetUnitClass()->mUnitType), (int32_t)(reinterpret_cast<EEUnit*>(inUnit)->mUnitID)); }
-extern "C" void ee_screenscpp_su_unit_release(uintptr_t inUnit) { reinterpret_cast<EEUnit*>(inUnit)->Dereference(); }
 extern "C" void ee_screenscpp_su_lasso_box(uintptr_t inBox, float inA, float inB, float inC, float inD, int64_t inMode)
 { const GERectangle theRect(inA, inB, inC, inD); ee_screens_ga_select_units(static_cast<EEALasso*>(SUC(inBox)->mLasso), &theRect, (int32_t)((long)inMode), (uint32_t)kAnyUnitType, (int32_t)0); }
 extern "C" void ee_screenscpp_su_click(uintptr_t inBox, uint32_t inMode) { ee_screens_ga_select_at_mouse(static_cast<EEARust*>(static_cast<EEAMouseClick*>(SUC(inBox)->mClick)), (uint32_t)((unsigned long)inMode)); }
@@ -439,7 +438,6 @@ static void EEUIFErrorShow(UIManager* inManager, unsigned long inKind, const UWi
 static const bool sErrorDisplayRegistered = (gEEGameUI.mErrorDisplay = EEUIFErrorShow, true);
 
 static const GEColor kMessageTextColor(0.0f, 0.0f, 0.0f);
-static float* const kDialogSides[4] = {&EEScratch<GERectangle>(kScratchDialogRectangle).mLeft, &EEScratch<GERectangle>(kScratchDialogRectangle).mTop, &EEScratch<GERectangle>(kScratchDialogRectangle).mRight, &EEScratch<GERectangle>(kScratchDialogRectangle).mBottom};
 
 // the moved cases' one-statement shims (ee_screens dialog_calls.rs asks them first)
 #define DLG_CTL(x) reinterpret_cast<UIControl*>(x)
@@ -490,9 +488,7 @@ extern "C" uint32_t ee_screenscpp_dialog(void* inDialog, void** ioSlots, uint32_
     case EE_SCREENS_DLG_MESSAGE_SIZE: theError->SetRectangle(GERectangle(GE2DPoint(0.0f, 0.0f), (float)inA, (float)inB)); break;
     case EE_SCREENS_DLG_SWITCH: gUserInterface->SwitchToForm(theBox); break;
     case EE_SCREENS_DLG_PLACE: theControls[inA]->SetRectangle(EEScratch<GERectangle>(kScratchDialogRectangle)); break;
-    case EE_SCREENS_DLG_SET_RECT: memcpy(kDialogSides[inA], &inB, 4); break;
     case EE_SCREENS_DLG_LINE_HEIGHT: return (uint32_t)gFontTahoma12->GetHeight();
-    case EE_SCREENS_DLG_FLOAT: memcpy(&EEScratch<float[9]>(kScratchDialogFloats)[inA], &inB, 4); break;
     }
     return 0;
 }
@@ -599,7 +595,6 @@ extern "C" EEComplexUnit* ee_screenscpp_cur_group_first(EESelectedGroup* inGroup
 // the host's one-call ops (cursor_calls.rs; the host's switch until UI lane round 16)
 #define CRU(x, i) static_cast<EEComplexUnit*>(ee_units_group_unit(static_cast<EESelectedGroup*>(CR(x)->mGroup), i))
 #define CRT(x) static_cast<EEUnit*>(CR(x)->mTarget)
-extern "C" void ee_screenscpp_cur_release(uintptr_t inCtx) { CRT(inCtx)->Dereference(); }
 extern "C" bool ee_screenscpp_cur_seen(uintptr_t inCtx) { return EECombatIsSeenBy(CRT(inCtx), static_cast<EEPlayer*>(CR(inCtx)->mPlayer), true); }
 extern "C" bool ee_screenscpp_cur_can_heal(uintptr_t inCtx) { return EECanHeal(static_cast<EEComplexUnit*>(CR(inCtx)->mFirst), CRT(inCtx)->mComplexUnit); }
 extern "C" bool ee_screenscpp_cur_sel_air_base(uintptr_t inCtx, uint32_t inA) { return ee_units_uc_is(EEUnitClass::H((CRU(inCtx, inA)->GetUnitClass())), EE_UNITS_UC_IS_AIR_BASE); }
@@ -676,7 +671,6 @@ extern "C" uintptr_t ee_screenscpp_mf_pick(uintptr_t inRec)
 { return (uintptr_t)(R(inRec)->mPicked = gUnitPicker.PickUnit(gMouse->mPosition, 0)); }
 extern "C" void ee_screenscpp_mouse_tile(long* inX, long* inY)
 { EEPointUnitOrTileXY(gMouse->mPosition, EEScratch<EETile*>(kScratchShimTile), *inX, *inY, true); }
-extern "C" void ee_screenscpp_mf_picked_dereference(uintptr_t inRec) { static_cast<EEUnit*>(R(inRec)->mPicked)->Dereference(); }
 extern "C" void ee_screenscpp_mf_form_gate_create_ghost(uintptr_t inRec)
 { ee_units_ghost_create_gate(0.0f, static_cast<EEUnitClass*>(static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuildGate.mUnitClass), gWorld.mPlayers[static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuildGate.mPlayer]); }
 extern "C" void ee_screenscpp_gate_preview_at_mouse(long* inDirection)

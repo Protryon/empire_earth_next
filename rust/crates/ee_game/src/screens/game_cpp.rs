@@ -821,7 +821,7 @@ shims! {
     fn mf_picked_tile_x(rec: usize) -> i64 = uit_direct::mf_picked_tile_x;
     fn mf_picked_tile_y(rec: usize) -> i64 = uit_direct::mf_picked_tile_y;
     fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) = ee_screenscpp_mouse_tile;
-    fn mf_picked_dereference(rec: usize) = ee_screenscpp_mf_picked_dereference;
+    fn mf_picked_dereference(rec: usize) = obj_direct::mf_picked_dereference;
     fn mf_picked_clear(rec: usize) = uit_direct::mf_picked_clear;
     fn mf_form_gate_create_ghost(rec: usize) = ee_screenscpp_mf_form_gate_create_ghost;
     fn gate_preview_at_mouse(direction: EeScreensShimLongOut) = ee_screenscpp_gate_preview_at_mouse;
@@ -2287,7 +2287,7 @@ shims! {
     // the select control's ops (select_units_ops.rs; EEUICSelectUnits::RustOp until UI lane round 16)
     fn su_pick() -> usize = ee_screenscpp_su_pick;
     fn su_lasso_type(ctl: usize, unit: usize, mode: i64) = ee_screenscpp_su_lasso_type;
-    fn su_unit_release(unit: usize) = ee_screenscpp_su_unit_release;
+    fn su_unit_release(unit: usize) = obj_direct::su_unit_release;
     fn su_lasso_box(ctl: usize, left: f32, top: f32, right: f32, bottom: f32, mode: i64) = ee_screenscpp_su_lasso_box;
     fn su_click(ctl: usize, mode: u32) = ee_screenscpp_su_click;
     fn su_point_at(ctl: usize) = ee_screenscpp_su_point_at;
@@ -2325,7 +2325,7 @@ shims! {
     fn cur_shielded() -> bool = obj_direct::cur_shielded;
     fn cur_flags(ctx: usize) -> i32 = uit_direct::cur_flags;
     fn cur_in_view() -> bool = obj_direct::cur_in_view;
-    fn cur_release(ctx: usize) = ee_screenscpp_cur_release;
+    fn cur_release(ctx: usize) = obj_direct::cur_release;
     fn cur_seen(ctx: usize) -> bool = ee_screenscpp_cur_seen;
     fn cur_t_targetable(ctx: usize) -> bool = uit_direct::cur_t_targetable;
     fn cur_can_heal(ctx: usize) -> bool = ee_screenscpp_cur_can_heal;

@@ -2180,3 +2180,39 @@ pub(crate) fn sb_new_bitmap(icon: i64) {
         unsafe { (*i).mBitmap = bitmap_new() as *mut c_void }
     }
 }
+
+// ---- the units' releases (`EEUnit::Dereference()`: ee_sim's unit view; LLE/UI round 13)
+
+pub(crate) fn su_unit_release(unit: usize) {
+    crate::gamecpp::unit_dereference(unit as _);
+}
+/// The cursor's target.
+pub(crate) fn cur_release(ctx: usize) {
+    // SAFETY: the cursor's live read record
+    let target = unsafe { (*(ctx as *const crate::screens::hud_direct::EeScreensCursorRead)).target };
+    crate::gamecpp::unit_dereference(target as _);
+}
+/// The form call's picked unit (`EEUIFMGFormCall`'s first base is its record).
+pub(crate) fn mf_picked_dereference(rec: usize) {
+    // SAFETY: the live form call
+    let picked = unsafe { (*(rec as *const crate::screens::hud_direct::EeScreensFormCallObjects)).mPicked };
+    crate::gamecpp::unit_dereference(picked as _);
+}
+
+/// The dialog's float register `index` (`EE_SCREENS_DLG_FLOAT`: the value's bits).
+pub(crate) fn dlg_float_set(index: u32, bits: u32) {
+    if let Some(v) = scratch_mut::<[f32; 9]>(EeScreensScratch::kScratchDialogFloats).get_mut(index as usize) {
+        *v = f32::from_bits(bits);
+    }
+}
+/// The dialog's layout rectangle's side `side` (left, top, right, bottom; `EE_SCREENS_DLG_SET_RECT`).
+pub(crate) fn dlg_rect_side(side: u32, bits: u32) {
+    let r = scratch_mut::<GeRectangle>(EeScreensScratch::kScratchDialogRectangle);
+    let v = f32::from_bits(bits);
+    match side {
+        0 => r.left = v,
+        1 => r.top = v,
+        2 => r.right = v,
+        _ => r.bottom = v,
+    }
+}
