@@ -363,8 +363,12 @@ fn bg(b: usize) -> *mut BgF {
 fn scratch<'a, T>(s: S) -> &'a mut T {
     // SAFETY: the slot's storage, sized and aligned for `T`, a plain type; the UI thread's
     unsafe {
-        &mut *(crate::screens::scratch::ee_screens_scratch(s, core::mem::size_of::<T>(), core::mem::align_of::<T>(), None)
-            as *mut T)
+        &mut *(crate::screens::scratch::ee_screens_scratch(
+            s,
+            core::mem::size_of::<T>(),
+            core::mem::align_of::<T>(),
+            None,
+        ) as *mut T)
     }
 }
 fn mb_directory() -> *mut ee_base::fs::spec::EeFsSpec {
@@ -379,8 +383,11 @@ fn mb_name(b: usize) -> Vec<u8> {
 pub(crate) fn mb_open_save_game_file(b: usize) -> i64 {
     extern "C" {
         // UI Events/EEScreens.cpp's
-        fn ee_screenscpp_open_save_game_file(name: EeScreensShimText, directory: EeScreensShimText, spec: *mut usize)
-            -> i32;
+        fn ee_screenscpp_open_save_game_file(
+            name: EeScreensShimText,
+            directory: EeScreensShimText,
+            spec: *mut usize,
+        ) -> i32;
     }
     let name = mb_name(b);
     let t = |t: &[u8]| EeScreensShimText { ptr: t.as_ptr(), len: t.len() };
@@ -599,7 +606,13 @@ fn ui_manager() -> Cpp {
 pub(crate) fn ui_ime_result(t: usize) {
     // SAFETY: the caller's C string
     let mut w = CppWide::from_bytes(&unsafe { direct::c_bytes(t as *const c_void) });
-    direct::manager_call(ui_manager(), ee_ui::managerobj::EeUiManagerCall::AddImeResult, &w as *const CppWide as isize, 0, 0);
+    direct::manager_call(
+        ui_manager(),
+        ee_ui::managerobj::EeUiManagerCall::AddImeResult,
+        &w as *const CppWide as isize,
+        0,
+        0,
+    );
     // SAFETY: made here; the manager copied it
     unsafe { w.free() };
 }
@@ -643,7 +656,12 @@ fn rhombus(r: usize) -> *mut EeGePrim {
 /// `new GERhombus`.
 pub(crate) fn bars_rhombus_new() -> usize {
     // SAFETY: the game's vertex host; the box is the rhombus until bars_rhombus_free
-    let p = unsafe { ee_render::ge::game_hosts::ee_ge_game_prim_new(core::ptr::null_mut(), ee_render::ge::prim::EeGePrimKind::Rhombus) };
+    let p = unsafe {
+        ee_render::ge::game_hosts::ee_ge_game_prim_new(
+            core::ptr::null_mut(),
+            ee_render::ge::prim::EeGePrimKind::Rhombus,
+        )
+    };
     Box::into_raw(Box::new(p)) as usize
 }
 /// `delete rhombus`.
@@ -656,7 +674,16 @@ pub(crate) fn bars_rhombus_color(r: usize, red: f32, green: f32, blue: f32) {
     let c = [red, green, blue];
     let p = &c as *const [f32; 3] as *const c_void;
     // SAFETY: a live rhombus; four colours
-    unsafe { ee_render::ge::prim::ee_ge_prim_vertices4(rhombus(r), ee_render::ge::bmpobj::EeGeBmpOp::VertexSetColor, p, p, p, p) };
+    unsafe {
+        ee_render::ge::prim::ee_ge_prim_vertices4(
+            rhombus(r),
+            ee_render::ge::bmpobj::EeGeBmpOp::VertexSetColor,
+            p,
+            p,
+            p,
+            p,
+        )
+    };
 }
 pub(crate) fn bars_rhombus_rect(r: usize, left: f32, top: f32, right: f32, bottom: f32) {
     let g = ee_base::math::types::GeRectangle { left, top, right, bottom };
@@ -668,7 +695,13 @@ pub(crate) fn bars_draw(control: usize, r: usize) -> i64 {
     let rasterizer = crate::screens::obj_direct::sh_rasterizer(control);
     let screen = crate::screens::obj_direct::sh_screen_index(control) as c_ulong;
     // SAFETY: the control's live rasterizer; a live rhombus (its C++ object's layout)
-    unsafe { ee_render::dx7::draw_ffi::ee_dx7r_draw_rhombus(crate::rts::ge_direct::dx7r(rasterizer), screen, r as *mut c_void) as i64 }
+    unsafe {
+        ee_render::dx7::draw_ffi::ee_dx7r_draw_rhombus(
+            crate::rts::ge_direct::dx7r(rasterizer),
+            screen,
+            r as *mut c_void,
+        ) as i64
+    }
 }
 /// The mini map's line `line` drawn (`GetRasterizer()->Draw(mLines[line], 1, gScreenIndex)`).
 pub(crate) fn mm_draw_line(map: usize, line: u32) -> i64 {
@@ -676,7 +709,9 @@ pub(crate) fn mm_draw_line(map: usize, line: u32) -> i64 {
     let rasterizer = crate::screens::obj_direct::sh_rasterizer(map);
     let screen = crate::gamecpp::rast::screen_index();
     // SAFETY: the control's live rasterizer; a live line (its C++ object's layout)
-    unsafe { ee_render::dx7::draw_ffi::ee_dx7r_draw_lines(crate::rts::ge_direct::dx7r(rasterizer), screen, l, 1) as i64 }
+    unsafe {
+        ee_render::dx7::draw_ffi::ee_dx7r_draw_lines(crate::rts::ge_direct::dx7r(rasterizer), screen, l, 1) as i64
+    }
 }
 
 // ---- the main group's hot keys (a UIHotKey: its record EeUiHotKeyFields, registered by the C++ object)
@@ -837,7 +872,19 @@ pub(crate) fn mf_add_hot_key(
     let u = |v: u32| v as c_ulong;
     // SAFETY: the live form
     unsafe {
-        ee_ui::formobj::ee_ui_form_add_hot_key(f, u(key), u(m1), u(m2), u(m3), e(e1), e(e2), e(e3), e(e4), u(group), always)
+        ee_ui::formobj::ee_ui_form_add_hot_key(
+            f,
+            u(key),
+            u(m1),
+            u(m2),
+            u(m3),
+            e(e1),
+            e(e2),
+            e(e3),
+            e(e4),
+            u(group),
+            always,
+        )
     };
 }
 
@@ -947,7 +994,11 @@ pub(crate) fn mg_cancel_hidden(group: usize) -> bool {
 /// `table.GetControlType()` (a `UIControlsTable`: its Rust table's pointer alone).
 pub(crate) fn ct_type(table: usize) -> u32 {
     // SAFETY: a live controls table and its Rust data
-    unsafe { (*ee_ui::tableobj::ee_ui_controls_table_data(*(table as *const *const ee_ui::tableobj::EeUiControlsTable))).fields.control_type as u32 }
+    unsafe {
+        (*ee_ui::tableobj::ee_ui_controls_table_data(*(table as *const *const ee_ui::tableobj::EeUiControlsTable)))
+            .fields
+            .control_type as u32
+    }
 }
 /// The manager's `GetRasterizer()->GetWindow(GetScreen())`'s width (`height` false) or height.
 fn um_window_size(manager: usize, height: bool) -> u32 {
@@ -1016,7 +1067,8 @@ use ee_sim::scenario::elements::EESMDialogMessage as Message;
 pub(crate) fn mf_info_set_text(rec: usize) {
     // SAFETY: the host's live call record and its message
     let m = unsafe { (*(rec as *const FormCallHead)).o.mMessage as *const Message };
-    let c = direct::control(rec_form(rec), crate::screens::ui_ids::EEMainGameControl::kMainGameDialogMessage as c_ulong);
+    let c =
+        direct::control(rec_form(rec), crate::screens::ui_ids::EEMainGameControl::kMainGameDialogMessage as c_ulong);
     // SAFETY: the live message's text
     label_set_wide(c, unsafe { &(*m).mText });
 }
