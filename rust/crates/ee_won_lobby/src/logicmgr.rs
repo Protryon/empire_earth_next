@@ -88,6 +88,9 @@ impl EeWonLogicMgr {
             if let Some(r) = crate::hostops::logicmgr_ref(op, a) {
                 return r;
             }
+            if let Some(r) = crate::lobbytext::logicmgr_op(op, a) {
+                return r;
+            }
         }
         match self.host {
             // SAFETY: the host's contract (each op on a live logic or event)

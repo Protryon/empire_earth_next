@@ -574,12 +574,8 @@ static intptr_t RunHost(EeWonRunOp inOp, intptr_t a)
     switch (inOp) {
     case Op::InitFailedWithDialog: return gLobbyInitFailed && gLobbyFailureDialog.get() != NULL;
     case Op::FailureWindow: return (intptr_t)gLobbyFailureDialog->GetRootWindow();
-    case Op::WindowVisible: return reinterpret_cast<Window*>(a)->PlatformIsVisible() ? 1 : 0;
     case Op::WindowRunFailureDialog: reinterpret_cast<Window*>(a)->RunDialog(gLobbyFailureDialog.get()); return 0;
     case Op::HasData: return gLobbyData.get() != NULL;
-    case Op::LobbyWindow: return (intptr_t)GetLobbyWindow();
-    case Op::MessageLoop: reinterpret_cast<WindowManager*>(a)->MessageLoop(); return 0;
-    case Op::ExitMessageLoop: reinterpret_cast<WindowManager*>(a)->ExitMessageLoop(); return 0;
     case Op::BroadcastLobbyEvent: LobbyBroadcastLobbyEvent((int)a, true); return 0;
     case Op::NetSuspend: LobbyNetSuspend(); return 0;
     case Op::MusicOn: return LobbyGetLobbyMusic() ? 1 : 0;
@@ -602,19 +598,13 @@ static intptr_t LogicMgrHost(EeWonLogicMgrOp inOp, intptr_t a, intptr_t b)
 {
     typedef EeWonLogicMgrOp Op;
     LobbyLogic* aLogic = reinterpret_cast<LobbyLogic*>(a);
-    ComponentEvent* aClick = reinterpret_cast<ComponentEvent*>(a);
     switch (inOp) {
     case Op::InitComponent: return WON_GUARDED_V(aLogic->InitComponent(reinterpret_cast<ComponentConfig*>(b)));
     case Op::Kill: return WON_GUARDED_V(aLogic->Kill());
     case Op::HandleControlEvent: return WON_GUARDED_V(aLogic->HandleControlEvent((int)b));
     case Op::HandleComponentEvent: return WON_GUARDED_V(aLogic->HandleComponentEvent(reinterpret_cast<ComponentEvent*>(b)));
     case Op::Reset: return WON_GUARDED_V(aLogic->Reset());
-    case Op::ClickItem: return aClick->mEv.item;
-    case Op::ClickButton: return aClick->mEv.button;
-    // (a list item's class is its kind: a Rust-made item has no vtable, R6 WON GUI round 46)
-    case Op::IsMenuItem: return a != 0 && reinterpret_cast<EeWonListItemRec*>(a + EE_WON_LIST_ITEM_AT)->mKind == EeWonListItemKind::Menu ? 1 : 0;
-    case Op::MenuId: return reinterpret_cast<EeWonMenuItemRec*>(a + EE_WON_MENU_ITEM_AT)->mMenuId;
-    case Op::ControlId: return reinterpret_cast<ComponentEvent*>(a)->GetControlId();
+    // (the click's reads, its item's kind and menu id and the control id are lobbytext.rs logicmgr_op's)
     }
     return 0;
 }

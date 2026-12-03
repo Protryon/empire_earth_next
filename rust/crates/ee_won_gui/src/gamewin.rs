@@ -677,6 +677,18 @@ pub mod made {
     pub fn set_event_forward(m: isize, f: crate::platloop::EeWonPlatForward) {
         of(m).forward = f;
     }
+    /// One of the manager's methods (`EeWonWmCall`: `MessageLoop()`, `ExitMessageLoop()` ...).
+    pub fn call(m: isize, c: EeWonWmCall, a: isize, b: isize) -> isize {
+        let w = of(m).wm;
+        // SAFETY: its own Rust manager
+        unsafe { crate::wmobj::ee_won_wm_call(w, c, a, b, 0, 0) }
+    }
+    /// `((Window*)w)->PlatformIsVisible()` of a game window (false without its platform window).
+    pub fn window_visible(w: isize) -> bool {
+        let Some(p) = parts(w).map(|p| p.plat).filter(|p| !p.is_null()) else { return false };
+        // SAFETY: the window's live platform window
+        unsafe { ee_won_plat_win(p, P::IsVisible, 0, 0, 0, 0) != 0 }
+    }
     /// `CloseAllWindows()`.
     pub fn close_all(m: isize) {
         let w = of(m).wm;
