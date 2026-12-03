@@ -251,7 +251,7 @@ extern "C" int32_t ee_screenscpp_open_save_game_file(EeScreensShimText inName, E
 { return (int32_t)EEOpenSaveGameFile(EEShimString(inName), EEShimString(inDirectory), *reinterpret_cast<FSFileSpec**>(inSpec)); }
 extern "C" void ee_screenscpp_post_load_saved_game(uintptr_t inSpec) { gUserInterface->PostLoadSavedGame(*S(inSpec)); }
 extern "C" bool ee_screenscpp_campaign_load(EeScreensShimText inFile)
-{ return EECampaignFormManager::Get()->mCampaign.Load(EEShimText(inFile), EEScratch<UWideString>(kScratchCampaignError), false); }
+{ return EECampaignOf(EECampaignForm()).Load(EEShimText(inFile), EEScratch<UWideString>(kScratchCampaignError), false); }
 extern "C" void ee_screenscpp_send_connection_request(EeScreensShimText inName)
 { gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(inName)}), kSlotNone); }
 extern "C" void ee_screenscpp_pgs_send(EeScreensShimText inHost, uint32_t inPort, EeScreensShimText inPayload)
@@ -361,7 +361,7 @@ extern "C" void ee_screenscpp_sc_dsu_volume(float inVolume) { EEScratch<EESoundO
 extern "C" void ee_screenscpp_tp_save_action(EeScreensShimText inName, EeScreensShimText inDescription)
 { EEScratch<UIForm*>(kScratchSaveObject) = reinterpret_cast<UIForm*>(static_cast<EEAction*>(new EEASaveGame(EEShimString(inName), true, EEShimString(inDescription)))); }
 extern "C" uint32_t ee_screenscpp_tp_pgs_campaign_load()
-{ return (uint32_t)EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->mCampaign.Load(EEScratch<UWideString>(kScratchPgsFileName), EEScratch<UWideString>(kScratchPgsError), false); }
+{ return (uint32_t)EECampaignOf(EEScratch<void*>(kScratchPgsCampaign)).Load(EEScratch<UWideString>(kScratchPgsFileName), EEScratch<UWideString>(kScratchPgsError), false); }
 // the free UI helpers' (ui_helpers.rs): EETranslateString's end, the scenario intro's and the F9 shots' calls
 extern "C" void ee_screenscpp_uh_post_screen_shot(int32_t inSize, bool inPlain) { gUserInterface->PostScreenShot(inSize, inPlain, false); }
 extern "C" uint32_t ee_screenscpp_tt_pdcs_civ_name_id(uint32_t inIndex) { return (uint32_t)EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)[inIndex].mNameID; }
@@ -374,11 +374,11 @@ extern "C" void ee_screenscpp_tt_adapters_protocol() { NEProtocol::GetProtocol(0
 extern "C" void ee_screenscpp_tt_adapters_enumerate() { EEScratch<NEProtocol*>(kScratchAdaptersProtocol)->EnumerateNetworkAdapters(EEScratch<std::vector<UWideString>>(kScratchTextList)); }
 extern "C" uint32_t ee_screenscpp_tt_list_count() { return (uint32_t)EEScratch<std::vector<UWideString>>(kScratchTextList).size(); }
 extern "C" void ee_screenscpp_tt_list_item(uint32_t inIndex, void* inOut) { EEShimOut(inOut, EEScratch<std::vector<UWideString>>(kScratchTextList)[inIndex]); }
-extern "C" void ee_screenscpp_tt_cs_scenarios() { EEScratch<std::vector<UWideString>>(kScratchTextList) = EECampaignFormManager::Get()->mCampaign.GetScenarios(); }
+extern "C" void ee_screenscpp_tt_cs_scenarios() { EEScratch<std::vector<UWideString>>(kScratchTextList) = EECampaignOf(EECampaignForm()).GetScenarios(); }
 extern "C" void ee_screenscpp_tt_cs_progress_new() { EEScratch<EECampaignProgress*>(kScratchTextProgress) = new EECampaignProgress; }
 // the campaign progress of the user "default" (0x5d2ae0 gCampaignDefaultUser)
 extern "C" int64_t ee_screenscpp_tt_cs_progress_load()
-{ return (int64_t)EEScratch<EECampaignProgress*>(kScratchTextProgress)->Load(UWideString("default"), EECampaignFormManager::Get()->mCampaignName, EECampaignFormManager::Get()->GetChecksum(), false); }
+{ return (int64_t)EEScratch<EECampaignProgress*>(kScratchTextProgress)->Load(UWideString("default"), EECampaignForm()->mCampaignName, EECampaignForm()->mChecksum, false); }
 extern "C" void ee_screenscpp_tt_cs_progress_completed() { ee_campaign_progress_completed(EEScratch<EECampaignProgress*>(kScratchTextProgress)->mRust, &(EEScratch<std::vector<UWideString>>(kScratchTextList))); }
 extern "C" void ee_screenscpp_tt_cs_progress_delete() { delete EEScratch<EECampaignProgress*>(kScratchTextProgress); }
 extern "C" void ee_screenscpp_tt_engine_ai_name(uintptr_t inAi, void* inOut)
@@ -410,8 +410,6 @@ static UIEvent* EEWonFrontEventNew(EeWonFrontCall inCall) { return new UIEvent(E
 #include "ee/EEWonFrontHost.inl"
 static const bool sWonFrontHostSet = (ee_won_front_set_host(WonFrontHost), true);
 
-// the campaign selection form's manager deleted (its kind's, ee_game screens form_managers.rs)
-extern "C" void ee_screenscpp_campaign_manager_delete(uintptr_t inManager) { delete reinterpret_cast<EECampaignFormManager*>(inManager); }
 
 // the password prompt's callback: joins the selected WON game with the password typed
 static void OnGamePassword(const char* inPassword) { ee_won_front_call(EeWonFrontCall::AgOnGamePassword, NULL, (intptr_t)inPassword); }

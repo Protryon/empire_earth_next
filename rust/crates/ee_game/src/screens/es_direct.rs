@@ -873,8 +873,7 @@ pub fn rc_campaign_update_checksum() {
 /// `EECampaignFormManager::GetBuiltInCampaign(EEShimText(text))`.
 pub fn cem_built_in(text: EeScreensShimText) -> u32 {
     let name = str_direct::shim_c_text(text);
-    // SAFETY: a C string
-    unsafe { crate::campaign::ee_campaign_built_in(name.as_ptr() as *const core::ffi::c_char) as u32 }
+    crate::campaign::built_in_campaign(name.split(|&b| b == 0).next().unwrap_or(&[])) as u32
 }
 
 pub fn tp_campaign_built_in(text: EeScreensShimText) -> u32 {
@@ -1453,19 +1452,8 @@ struct CampaignCxx {
     required_civ: *mut EeUWideString,
 }
 
-/// `EECampaignFormManager`: `UIFormManager`'s vtable, the campaign, its four texts and three values.
-#[repr(C)]
-struct CampaignManagerCxx {
-    vtable: *const c_void,
-    campaign: CampaignCxx,
-    description: *mut EeUWideString,
-    campaign_name: *mut EeUWideString,
-    scenario_name: *mut EeUWideString,
-    first_scenario: *mut EeUWideString,
-    difficulty_level: c_long,
-    checksum: c_ulong,
-    all_scenarios_open: bool,
-}
+/// `EECampaignFormManager` (Rust-made: form_managers.rs).
+use crate::screens::form_managers::EeScreensCampaignForm as CampaignManagerCxx;
 
 use ee_base::ustring::{ee_uwstring_assign, EeUWideString};
 
@@ -1473,6 +1461,12 @@ use ee_base::ustring::{ee_uwstring_assign, EeUWideString};
 fn cfm() -> &'static mut CampaignManagerCxx {
     // SAFETY: the live manager (made and attached on first use; the form owns it)
     unsafe { &mut *(crate::campaign::ee_campaign_form_manager() as *mut CampaignManagerCxx) }
+}
+
+/// The manager's campaign (`->mCampaign`).
+fn campaign_of(m: &CampaignManagerCxx) -> &'static mut CampaignCxx {
+    // SAFETY: the manager's live campaign (made with it)
+    unsafe { &mut *(m.mCampaign as *mut CampaignCxx) }
 }
 
 /// The post-game summary's campaign manager (`EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)`).
@@ -1493,105 +1487,105 @@ fn lobby_wide(offset: usize) -> *mut EeUWideString {
 }
 
 pub fn options_campaign_difficulty() {
-    records::lobby_options().mDifficulty = cfm().difficulty_level as c_ulong;
+    records::lobby_options().mDifficulty = cfm().mDifficultyLevel as c_ulong;
 }
 
 pub fn options_campaign_name() {
-    wide_copy(lobby_wide(gobj::OPT_CAMPAIGN_NAME), cfm().campaign_name);
+    wide_copy(lobby_wide(gobj::OPT_CAMPAIGN_NAME), cfm().mCampaignName.rec);
 }
 
 pub fn options_campaign_checksum() {
-    records::lobby_options().mCampaignChecksum = cfm().checksum;
+    records::lobby_options().mCampaignChecksum = cfm().mChecksum;
 }
 
 pub fn options_campaign_scenario() {
-    wide_copy(lobby_wide(gobj::OPT_SCENARIO_NAME), cfm().scenario_name);
+    wide_copy(lobby_wide(gobj::OPT_SCENARIO_NAME), cfm().mScenarioName.rec);
 }
 
 pub fn options_campaign_first_map() {
-    wide_copy(lobby_wide(gobj::OPT_MAP_NAME), cfm().first_scenario);
+    wide_copy(lobby_wide(gobj::OPT_MAP_NAME), cfm().mFirstScenario.rec);
 }
 
 pub fn campaign_background_image(out: EeScreensShimOut) {
-    str_direct::out_wide(out, cfm().campaign.background_image);
+    str_direct::out_wide(out, campaign_of(cfm()).background_image);
 }
 
 pub fn campaign_set_difficulty(level: i32) {
-    cfm().difficulty_level = level as c_long;
+    cfm().mDifficultyLevel = level as c_long;
 }
 
 pub fn gv_campaign_checksum() -> u32 {
-    cfm().checksum as u32
+    cfm().mChecksum as u32
 }
 
 pub fn gv_all_scenarios_open() -> bool {
-    cfm().all_scenarios_open
+    cfm().mAllScenariosOpen
 }
 
 pub fn rc_campaign_all_open(open: bool) {
-    cfm().all_scenarios_open = open;
+    cfm().mAllScenariosOpen = open;
 }
 
 pub fn gt_campaign_description(out: EeScreensShimOut) {
-    str_direct::out_wide(out, cfm().campaign.description);
+    str_direct::out_wide(out, campaign_of(cfm()).description);
 }
 
 pub fn gt_campaign_civilization(out: EeScreensShimOut) {
-    str_direct::out_wide(out, cfm().campaign.required_civ);
+    str_direct::out_wide(out, campaign_of(cfm()).required_civ);
 }
 
 pub fn gt_campaign_name(out: EeScreensShimOut) {
-    str_direct::out_wide(out, cfm().campaign_name);
+    str_direct::out_wide(out, cfm().mCampaignName.rec);
 }
 
 pub fn gt_campaign_form_description(out: EeScreensShimOut) {
-    str_direct::out_wide(out, cfm().description);
+    str_direct::out_wide(out, cfm().mDescription.rec);
 }
 
 pub fn tp_cs_scenario_name(text: EeScreensShimText) {
-    str_direct::assign_shim_text(cfm().scenario_name, text);
+    str_direct::assign_shim_text(cfm().mScenarioName.rec, text);
 }
 
 pub fn tp_campaign_name(text: EeScreensShimText) {
-    str_direct::assign_shim_text(cfm().campaign_name, text);
+    str_direct::assign_shim_text(cfm().mCampaignName.rec, text);
 }
 
 pub fn tp_campaign_description(text: EeScreensShimText) {
-    str_direct::assign_shim_text(cfm().description, text);
+    str_direct::assign_shim_text(cfm().mDescription.rec, text);
 }
 
 pub fn tp_campaign_first(text: EeScreensShimText) {
-    str_direct::assign_shim_text(cfm().first_scenario, text);
+    str_direct::assign_shim_text(cfm().mFirstScenario.rec, text);
 }
 
 pub fn pgs_campaign_first_from_civ() {
     let m = pgs_cfm();
-    wide_copy(m.first_scenario, m.campaign.required_civ);
+    wide_copy(m.mFirstScenario.rec, campaign_of(m).required_civ);
 }
 
 pub fn pgs_campaign_description() {
     let m = pgs_cfm();
-    wide_copy(m.description, m.campaign.description);
+    wide_copy(m.mDescription.rec, campaign_of(m).description);
 }
 
 pub fn pgs_campaign_set_all_open(open: bool) {
-    pgs_cfm().all_scenarios_open = open;
+    pgs_cfm().mAllScenariosOpen = open;
 }
 
 pub fn pgs_campaign_set_name(name: EeScreensShimText) {
-    str_direct::assign_shim_text(pgs_cfm().campaign_name, name);
+    str_direct::assign_shim_text(pgs_cfm().mCampaignName.rec, name);
 }
 
 pub fn tp_pgs_campaign_name(name: EeScreensShimText) {
-    str_direct::assign_shim_text(pgs_cfm().campaign_name, name);
+    str_direct::assign_shim_text(pgs_cfm().mCampaignName.rec, name);
 }
 
 pub fn pgs_campaign_set_first(name: EeScreensShimText) {
-    str_direct::assign_shim_text(pgs_cfm().first_scenario, name);
+    str_direct::assign_shim_text(pgs_cfm().mFirstScenario.rec, name);
 }
 
 pub fn pgs_campaign_set_description(text: EeScreensShimText) {
-    str_direct::assign_shim_text(pgs_cfm().description, text);
+    str_direct::assign_shim_text(pgs_cfm().mDescription.rec, text);
 }
 
 // ---- the read views' players, colours and default settings (LLE/UI round 11: the records read in place)
@@ -1841,7 +1835,7 @@ pub fn tp_ui_manager() -> usize {
 fn pgs_campaign_is(name: *mut c_void) -> bool {
     // SAFETY: the manager's live name and the global's live record
     unsafe {
-        let a = ee_base::ustring::ee_uwstring_text(pgs_cfm().campaign_name);
+        let a = ee_base::ustring::ee_uwstring_text(pgs_cfm().mCampaignName.rec);
         let b = ee_base::ustring::ee_uwstring_text(str_direct::g_wide(name));
         ee_base::plat_core::string::PlatMbsICmp(a as *const u8, b as *const u8) == 0
     }

@@ -888,6 +888,26 @@ struct EeScreensSciForm {
   UWideString mMediaStrings[7];
 };
 
+/// `EECampaignFormManager`, the campaign scenario selection form's manager, whole (LLE/UI round 13: Rust-made, the
+/// C++ class gone): its kind word, its campaign (a C++ `EECampaign`, ee/EECampaignFormManager.h, made and deleted by
+/// the game's host; it was the class's member), its four texts and three values.
+struct EeScreensCampaignForm {
+  /// `kUIFormManagerCampaign` (the original's vtable slot)
+  size_t mKind;
+  /// the campaign chosen (`EECampaign*`)
+  void *mCampaign;
+  UWideString mDescription;
+  UWideString mCampaignName;
+  UWideString mScenarioName;
+  UWideString mFirstScenario;
+  /// (`gDifficultyLevel` as made; the CSSE's SelectDifficultyLevel)
+  long mDifficultyLevel;
+  /// (0 as made; UpdateChecksum; GetBuiltInCampaign's value must match)
+  unsigned long mChecksum;
+  /// (cleared when a custom campaign is picked; the learning campaign sets it: the CSSE then lists every scenario)
+  bool mAllScenariosOpen;
+};
+
 /// `EEUICPortrait`'s members (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
 /// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars, the level shown and the unit's id.
 struct EeScreensPortraitFields {

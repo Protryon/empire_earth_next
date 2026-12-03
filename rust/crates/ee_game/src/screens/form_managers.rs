@@ -1,11 +1,11 @@
 //! The forms' managers (`UIFormManager`'s kinds, lle/UIFormManager.h; LLE/UI round 13): the scenario intro's
-//! (`EEUISCIFormManager`, [`EeScreensSciForm`]) is Rust-made whole, the game room's is ee_won_lobby wonfront.rs's,
+//! (`EEUISCIFormManager`, [`EeScreensSciForm`]) and the campaign selection's ([`EeScreensCampaignForm`]) are Rust-made
+//! whole, the game room's is ee_won_lobby wonfront.rs's,
 //! the post-game summary's ee_ui's (its kind word alone). A form deletes its manager by the kind word in the
 //! original's vtable slot ([`ee_screens_form_manager_delete`], ee_ui lle_chains.rs `form_manager_delete`).
 #![cfg_attr(test, allow(dead_code))]
 
-#[cfg(not(test))]
-use core::ffi::c_void;
+use core::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::ustring::EeUWideStringObj;
 
@@ -34,6 +34,61 @@ pub struct EeScreensSciForm {
     /// `EESMMediaStrings mMediaStrings`: its seven handles in its order (aftermath, hints, history, movie, sound,
     /// instructions, map; the C++ reads them as the class)
     pub mMediaStrings: [EeUWideStringObj; 7],
+}
+
+/// `EECampaignFormManager`, the campaign scenario selection form's manager, whole (LLE/UI round 13: Rust-made, the
+/// C++ class gone): its kind word, its campaign (a C++ `EECampaign`, ee/EECampaignFormManager.h, made and deleted by
+/// the game's host; it was the class's member), its four texts and three values.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeScreensCampaignForm {
+    /// `kUIFormManagerCampaign` (the original's vtable slot)
+    pub mKind: usize,
+    /// the campaign chosen (`EECampaign*`)
+    pub mCampaign: *mut c_void,
+    pub mDescription: EeUWideStringObj,
+    pub mCampaignName: EeUWideStringObj,
+    pub mScenarioName: EeUWideStringObj,
+    pub mFirstScenario: EeUWideStringObj,
+    /// (`gDifficultyLevel` as made; the CSSE's SelectDifficultyLevel)
+    pub mDifficultyLevel: c_long,
+    /// (0 as made; UpdateChecksum; GetBuiltInCampaign's value must match)
+    pub mChecksum: c_ulong,
+    /// (cleared when a custom campaign is picked; the learning campaign sets it: the CSSE then lists every scenario)
+    pub mAllScenariosOpen: bool,
+}
+
+/// `new EECampaignFormManager`: an empty campaign, empty texts, the current difficulty, no checksum.
+#[cfg(not(test))]
+pub(crate) fn campaign_new() -> usize {
+    let text = || EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() };
+    let m = EeScreensCampaignForm {
+        mKind: FORM_MANAGER_CAMPAIGN,
+        mCampaign: crate::gamecpp::h(crate::gamecpp::O::CampaignNew, 0, &[]) as usize as *mut c_void,
+        mDescription: text(),
+        mCampaignName: text(),
+        mScenarioName: text(),
+        mFirstScenario: text(),
+        mDifficultyLevel: crate::gamecpp::global_objects::pref().mComputerPlayerDifficultyLevel,
+        mChecksum: 0,
+        mAllScenariosOpen: false,
+    };
+    Box::into_raw(Box::new(m)) as usize
+}
+
+/// `delete m` (`~EECampaignFormManager`: its campaign and texts).
+///
+/// # Safety
+/// `m` is a manager [`campaign_new`] made, not used again.
+#[cfg(not(test))]
+unsafe fn campaign_free(m: usize) {
+    // SAFETY: the contract
+    let mut m = unsafe { Box::from_raw(m as *mut EeScreensCampaignForm) };
+    crate::gamecpp::h(crate::gamecpp::O::CampaignDelete, m.mCampaign as usize, &[]);
+    for s in [&mut m.mDescription, &mut m.mCampaignName, &mut m.mScenarioName, &mut m.mFirstScenario] {
+        // SAFETY: the manager's own strings
+        unsafe { s.free() };
+    }
 }
 
 /// The manager `m`.
@@ -191,12 +246,15 @@ pub(crate) fn sci_open_sound(m: usize, name: crate::screens::game_cpp::EeScreens
 }
 
 /// `FSDeleteFile(m->mMap)`, `->mFile`, `->mSound`.
+#[cfg(not(test))]
 pub(crate) fn sci_delete_map(m: usize) {
     crate::screens::fs_direct::spec_delete(sci_fields(m).mMap as usize)
 }
+#[cfg(not(test))]
 pub(crate) fn sci_delete_file(m: usize) {
     crate::screens::fs_direct::spec_delete(sci_fields(m).mFile as usize)
 }
+#[cfg(not(test))]
 pub(crate) fn sci_delete_sound(m: usize) {
     crate::screens::fs_direct::spec_delete(sci_fields(m).mSound as usize)
 }
@@ -209,14 +267,11 @@ pub(crate) fn sci_delete_sound(m: usize) {
 #[cfg(not(test))]
 #[no_mangle]
 pub unsafe extern "C" fn ee_screens_form_manager_delete(m: usize) {
-    extern "C" {
-        fn ee_screenscpp_campaign_manager_delete(m: usize);
-    }
     // SAFETY: the kind word at 0 (every manager's)
     match unsafe { *(m as *const usize) } {
         // SAFETY: the contract (the kind names the maker)
         FORM_MANAGER_SCENARIO_INTRO => unsafe { sci_free(m) },
-        FORM_MANAGER_CAMPAIGN => unsafe { ee_screenscpp_campaign_manager_delete(m) },
+        FORM_MANAGER_CAMPAIGN => unsafe { campaign_free(m) },
         ee_won_lobby::wonfront::GAMES_MANAGER_KIND => unsafe { ee_won_lobby::wonfront::games_manager_free(m) },
         _ => {}
     }
