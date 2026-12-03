@@ -97,6 +97,19 @@ fn float(b: i64) -> f32 {
     f32::from_bits(b as u32)
 }
 
+/// Tile `tile`'s visibility count for `player` above `above` or the player's `mSeesAll` (`EETile::IsVisibleTo`: 0,
+/// `IsSeenBy`: 1; false for no tile).
+pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
+    // SAFETY: as above; a live tile and player
+    let t = unsafe { crate::world::WorldRead::begin() };
+    // SAFETY: as above
+    let views = unsafe { (crate::world::view::TileView::of(&t, tile), crate::world::view::PlayerView::of(&t, player)) };
+    match views {
+        (Some(tile), Some(p)) => tile.visibility(p.id() as usize) > above || p.sees_all(),
+        _ => false,
+    }
+}
+
 /// An `EEOrbital`'s or `EEWheel`'s `mAngle` (ee/EEGraphicObject.h, ee/EEWheel.h: both a model pointer and two
 /// floats, the angle last; no vtable).
 fn part_angle<T>(part: *mut T) -> *mut f32 {
@@ -327,7 +340,7 @@ unsafe fn disabled_unprotected(u: U) -> bool {
 }
 
 /// `gWorld.mMap->GetTile(x, y)` (0 off the map or without a map; the arguments as the `unsigned long`s it takes)
-fn map_tile(x: i64, y: i64) -> i64 {
+pub(crate) fn map_tile(x: i64, y: i64) -> i64 {
     // SAFETY: the statements run on the simulation thread inside the C++ caller's hold of the world
     let t = unsafe { crate::world::view::WorldRead::begin() };
     let ux = x as c_long as c_ulong as u64 as i64;
@@ -1612,6 +1625,11 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Opti
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     let v = unsafe {
         match op {
+            // units round 22 (was the C++ host's): gWorld.mMap->GetTile(b, c)->IsVisibleTo(unit's player)
+            EE_UNITS_EU_TILE_VISIBLE => {
+                let player = (*u.rts()).mPlayer as usize as u64;
+                i64::from(tile_seen(map_tile(b, c) as u64, player, 0))
+            }
             // EECPUnitsOnDealt(gWorld.mPlayers[b]->mComputerPlayer, c, unit): the per-unit interface's hit event
             // (player/tech round 8; was EECPNextUnits.cpp's)
             EE_UNITS_EU_ON_DEALT => {
@@ -1976,6 +1994,20 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
                 h((*at::<EeUnitsUnitClassUpgradeLinks>((*o.uf()).mStats as u64, l.stats_links)).mCreationSound)
             }
             EE_UNITS_UH_CAN_GARRISON => i64::from(flag!(id().class(), mCanGarrison)),
+            // units round 22 (was the C++ host's, with its sUhPower): the Bundeswehr power's technology is node b's
+            // first prerequisite
+            EE_UNITS_UH_NODE_BUNDESWEHR => {
+                let mut power = crate::tech::civ::EeTechCivPower::default();
+                let bundeswehr = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
+                let t = crate::world::WorldRead::begin();
+                let first = crate::world::tech_view::NodeView::of(&t, b)
+                    .and_then(|n| n.data())
+                    .map(|d| (*d.ptr()).mPrerequisite1 as i64);
+                i64::from(
+                    crate::tech::civ::ee_tech_civ_power(bundeswehr, &mut power)
+                        && first == Some(i64::from(power.mTechnology)),
+                )
+            }
             EE_UNITS_UH_CURRENT_PLAYER_ID => {
                 let current = (*world_fields()).mCurrentPlayer;
                 if !(0..17).contains(&current) {

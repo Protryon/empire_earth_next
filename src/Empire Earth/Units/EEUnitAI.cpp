@@ -16,7 +16,6 @@
 #include "ee/EEMap.h"
 #include "ee/EEWorld.h"
 #include "ee/EEGraphicObject.h"
-#include "ee/EECPBehavior.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EEUnitClassKinds.h"
 #include "ee/EECombatGoals.h"
@@ -48,9 +47,7 @@
 #include "lle/UResourceFile.h"
 #include "rust/game/tech_tree.h"
 #include "rust/sim/scenario.h"
-#include "rust/sim/cp.h"
 #include "ee/EEAEManager.h"
-#include "ee/EECivPowersManager.h"
 #include "ee/EEDoppelganger.h"
 #include "rust/game/screens.h"
 
@@ -97,8 +94,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_FIND_DROP: return EEObj(EECombatFindDropLocation(theUnit, NULL, sCondPoint));
     case EE_UNITS_UAI_POINT: CondPoint(ioIo, sCondPoint); return 0;
     case EE_UNITS_UAI_CLEAR_POINT: sCondPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
-    case EE_UNITS_UAI_CP_RESPONSE_RANGE: ioIo->f = ee_cp_pl_fields((uint64_t)(uintptr_t)theUnit->mPlayer->mComputerPlayer)->mMaxAttackResponseRange; return 0;
-    case EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE: ioIo->f = gCPBehaviors[kCPBehaviorMaximumAttackResponseRange].mFloatValue; return 0;
     case EE_UNITS_UAI_VALID_TILE: return ::gWorld.mMap->mTerrainMesh.GetIsValidTile((unsigned long)inC, (unsigned long)inD);
     case EE_UNITS_UAI_STRAY: return theUnit->mPhysicalModel.GetLocation().DistanceTo(GE3DPoint((float)theUnit->mTileX + 0.5f, (float)theUnit->mTileY + 0.5f, theUnit->mHeight)) > gWorldTable.GetFloatValue(kWorldTileStrayDistance);
     case EE_UNITS_UAI_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(ioIo->p[0], ioIo->p[1], ioIo->p[2]), sCondPoint); return 0;
@@ -140,7 +135,6 @@ EEUnitClass* EEUpdateClass(void* inContext) { return EEUpdateContextOf(inContext
 extern "C" int64_t ee_units_upd_read(void* inContext, int32_t inCode)
 {
     switch (inCode) {
-    case EE_UNITS_UPD_R_ANIMAL_ON_MAP: return ee_cp_is_animal_on_map((uint64_t)(uintptr_t)static_cast<EEUnit*>(EEUpdateUnit(inContext))) ? 1 : 0;
     // (the plain member reads are Rust's: ee_units update_views.rs)
     case EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE: return ee_gamecpp_calamity_is_active(USingleton<EECalamityManager>::GetInstance(), 0x17) ? 1 : 0;
     case EE_UNITS_UPD_R_WORK_TIME_FACTOR: return (int64_t)UFloatBits(::gWorld.GetGameVariant()->mWorkTimeFactor);
@@ -396,7 +390,6 @@ static EEComplexUnit* ComplexOf(uint32_t inID) { return EEUnitHandleResolved<EEC
 static GE3DPoint sUhPoint;
 static GE3DPoint sUhGround;
 static long sUhXY[2];
-static EECivPower sUhPower;
 static GETransformation sUhTransformation;
 
 template <class T> static T* UhObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
@@ -419,7 +412,6 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_TILE_DOPPELGANGERS: return (int64_t)UhObject<EETile>(inB)->GetNumDoppelgangers();
     case EE_UNITS_UH_TILE_DOPPELGANGER_UNIT: return EEObj(UhObject<EETile>(inB)->mDoppelgangers[(size_t)inC]->mUnit);
     case EE_UNITS_UH_CLEAR_AIR_TRAFFIC: ee_units_atc_clear_airport_queue(ComplexOf(UhID(inA))->GetPlayer()->mAirTraffic[ComplexOf(UhID(inA))->GetUnitClass()->mAirTrafficType - 1], ComplexOf(UhID(inA)), 0); return 0;
-    case EE_UNITS_UH_NODE_BUNDESWEHR: return gCivPowersManager.GetPower(kCivPowerBundeswehr, sUhPower = EECivPower()) && sUhPower.mTechnology == UhObject<EETechTreeNode>(inB)->mData->mPrerequisite1;
     case EE_UNITS_UH_GROUND_POINT: gWorld.GetMap()->GetGroundPoint(GE3DPoint(f[0], f[1], 0.0f), sUhGround = GE3DPoint()); return 0;
     case EE_UNITS_UH_RESET_TRANSFORMATION: sUhTransformation = GETransformation(); return 0;
     case EE_UNITS_UH_FACE_PI: sUhTransformation.SetOrientationYPR(3.1415927f, 0.0f, 0.0f); return 0;

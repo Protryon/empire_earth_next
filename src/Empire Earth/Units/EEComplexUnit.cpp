@@ -407,7 +407,6 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_MINIMAP_PING: gMiniMap->Ping(GE2DPoint((float)theUnit->mTileX, (float)theUnit->mTileY)); return 0;
     // eu_body.rs's
     case EE_UNITS_EU_DEATH_SOUND_PLAY: gSoundManager->Play(theUnit->mStats->mDeathSound->mSampleID, EEEuObject<float>(inA)[0], EEEuObject<float>(inA)[1], EEEuObject<float>(inA)[2], theUnit->mStats->mDeathSound->mLooping, NULL); return 0;
-    case EE_UNITS_EU_TILE_VISIBLE: return gWorld.mMap->GetTile((long)inB, (long)inC)->IsVisibleTo(theUnit->GetPlayer());
     // eu_more.rs's
     case EE_UNITS_EUM_UNLOAD_MEDIA: theUnit->mPlayer->UnloadUnitClassMedia(theUnit->mUnitClass->mUnitType); return 0;
     case EE_UNITS_EUM_FOREST_TILES: return EEEuObject<EEAIForest>(inA)->GetNumTiles();
@@ -555,10 +554,6 @@ extern "C" uint64_t ee_units_cgq_host(int32_t inCode, bool inRead, uint64_t inUn
     }
     switch (inCode) {
     case EE_COMBAT_W_HC_UPGRADE: return (uint64_t)(uintptr_t)theComplex->mPlayer->GetUpgrade(((EEUnitClass*)(uintptr_t)(*ioArgs)[0])->mUnitType);
-    case EE_COMBAT_W_TS_TILE_AT_LOCATION: return (uint64_t)(uintptr_t)::gWorld.mMap->GetTileAtLocation(EETileLocation((long)(*ioArgs)[0], (long)(*ioArgs)[1]));
-    case EE_COMBAT_W_TS_TILE: return (uint64_t)(uintptr_t)::gWorld.mMap->GetTile((unsigned long)(*ioArgs)[0], (unsigned long)(*ioArgs)[1]);
-    case EE_COMBAT_W_TS_SEEN: return ((EETile*)(uintptr_t)(*ioArgs)[0])->IsSeenBy((EEPlayer*)(uintptr_t)inObject);
-    case EE_COMBAT_W_TS_VISIBLE: return ((EETile*)(uintptr_t)(*ioArgs)[0])->GetVisibility(((EEPlayer*)(uintptr_t)inObject)->GetPlayerID()) > 1;
     case EE_COMBAT_W_DM_HAS_MODEL: return theUnit->GetModel()->mModel != NULL;
     case EE_COMBAT_W_DM_DEFAULT_POINT: *(GE3DPoint*)(uintptr_t)(*ioArgs)[0] = theUnit->GetModel()->mDefaultPoint; return 0;
     }

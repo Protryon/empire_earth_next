@@ -285,6 +285,15 @@ unsafe extern "C" fn op(ctx: *mut c_void, code: i32, object: u64, other: u64, ar
                 );
                 bits(factor)
             }
+            // (unsigned long)(long) and (unsigned long) of the int64s: the same low bits
+            EE_COMBAT_W_TS_TILE_AT_LOCATION | EE_COMBAT_W_TS_TILE => crate::units::cu_view::map_tile(a[0], a[1]) as u64,
+            EE_COMBAT_W_TS_SEEN => u64::from(crate::units::cu_view::tile_seen(a[0] as u64, object, 1)),
+            EE_COMBAT_W_TS_VISIBLE => {
+                let t = WorldRead::begin();
+                let player = crate::world::view::PlayerView::of(&t, object).map_or(0, |p| p.id() as usize);
+                let tile = crate::world::view::TileView::of(&t, a[0] as u64);
+                u64::from(tile.is_some_and(|k| k.visibility(player) > 1))
+            }
             _ => ee_units_cgq_host(code, false, c.fields.mUnit as u64, object, other, a),
         }
     }

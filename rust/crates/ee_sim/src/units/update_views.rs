@@ -42,6 +42,9 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
     let world = || WorldView::global(t);
     Some(match code {
         EE_UNITS_UPD_R_MEDIC => b(world_field!(hf()?, mIsMedic)),
+        // units round 22 (was the C++ host's): `EEHerd::IsAnimalOnMap(theUnit)` (cp herd_world.rs)
+        #[cfg(not(test))]
+        EE_UNITS_UPD_R_ANIMAL_ON_MAP => b(crate::cp::herd_world::game::ee_cp_is_animal_on_map(unit)),
         // theUnit->GetPosition(): the complex unit's location's z
         EE_UNITS_UPD_R_POSITION_Z => bits(crate::units::unit_geom::position(&u)[2]),
         // (unsigned long)mGoalState->mPathAttempts > (unsigned long)mGoalState->GetMaxPathAttempts()
