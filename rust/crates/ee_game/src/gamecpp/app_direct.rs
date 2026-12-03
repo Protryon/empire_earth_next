@@ -192,9 +192,14 @@ pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
 
 /// `gPhysics->GetRandom(min, max)`: an integer in [min, max] from one draw.
 pub(crate) fn random_long(min: c_long, max: c_long) -> c_long {
-    let physics = super::globals::get!(gPhysics) as *mut c_void;
-    // SAFETY: the live physics
-    unsafe { crate::rts::physics::ee_rts_physics_random_range(physics, min, max) }
+    #[cfg(not(test))]
+    {
+        let physics = super::globals::get!(gPhysics) as *mut c_void;
+        // SAFETY: the live physics
+        unsafe { crate::rts::physics::ee_rts_physics_random_range(physics, min, max) }
+    }
+    #[cfg(test)]
+    unreachable!("GetRandom({min}, {max}): no physics in the tests")
 }
 
 /// `gWorld.mPlayers[gPhysics->GetRandom(1, gWorld.mNumPlayers - 1)]`.
@@ -348,4 +353,12 @@ pub(crate) fn ghost_lock_create(w: P) {
 pub(crate) fn ghost_lock_free(w: P) {
     // SAFETY: the world's section (NULL is ignored)
     unsafe { ee_base::ts::ee_ts_section_free(rec::world(w).mGhostUnitsLock.cast()) };
+}
+
+/// `gWorld.GetGameVariant()->GetFactor(unit type)` (screens civ_direct2.rs, absent from the test build).
+pub(crate) fn variant_factor(unit_type: i64) -> f32 {
+    #[cfg(not(test))]
+    return crate::screens::civ_direct2::civh_variant_factor(unit_type);
+    #[cfg(test)]
+    unreachable!("the variant factor of {unit_type}: no game in the tests")
 }

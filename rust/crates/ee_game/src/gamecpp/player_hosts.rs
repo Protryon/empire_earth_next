@@ -404,7 +404,7 @@ mod hosts {
             // SAFETY (both): a live upgrade's improvement
             EE_UNITS_PLAYER_X_UP_TOTAL => return unsafe { *(levels(a[0] as P).add(16) as *const c_long) } as i64,
             EE_UNITS_PLAYER_X_UP_LEVEL => return unsafe { *levels(a[0] as P).add(a[1] as usize) } as i64,
-            EE_UNITS_PLAYER_X_VARIANT_FACTOR => io.f[0] = crate::screens::civ_direct2::civh_variant_factor(a[0]),
+            EE_UNITS_PLAYER_X_VARIANT_FACTOR => io.f[0] = crate::gamecpp::app_direct::variant_factor(a[0]),
             _ => {}
         }
         0

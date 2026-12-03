@@ -1145,7 +1145,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
                 continue;
             }
             let unit_type = super::app_direct::upgrade_unit_type(upgrade);
-            let factor = crate::screens::civ_direct2::civh_variant_factor(unit_type);
+            let factor = super::app_direct::variant_factor(unit_type);
             super::app_direct::upgrade_hit_points(upgrade, unit_type, factor, pl);
             k += 1;
         }
