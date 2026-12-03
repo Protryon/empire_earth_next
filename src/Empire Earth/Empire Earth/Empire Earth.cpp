@@ -59,7 +59,6 @@
 #include "ee/EEColorTable.h"
 #include "ee/EECampaignFormManager.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/EEPCalamityHelper.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include "ee/EERandomMapClass.h"
@@ -743,12 +742,6 @@ void EEWorld::GetChecksum(ESChecksum& ioChecksum)
     ee_rts_world_checksum(this, &ioChecksum);   // the players' and the map's (rts world.rs)
     unsigned long theSeed = gUserInterface->mRandomSeed;
     ioChecksum.AddChecksum("EEWorld", theSeed);
-}
-
-// Returns the calamity helper's contagion (plague) manager
-EEContagionManager* EEWorld::GetContagionManager()
-{
-    return this->mCalamityHelper->mContagionManager;
 }
 
 // Returns whether a map tile's height is below 0

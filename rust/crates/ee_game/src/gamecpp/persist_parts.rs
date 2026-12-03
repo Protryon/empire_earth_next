@@ -864,8 +864,8 @@ pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut
 
 // ---------------------------------------------------------------------------------------------- the checksum
 
-/// `EEPCalamityHelper` (player/tech round 12: a Rust allocation; ee/EEPCalamityHelper.h keeps its layout for the
-/// world's GetContagionManager): the tag, the loaded calamities (null until a load; were a C++
+/// `EEPCalamityHelper` (player/tech round 12: a Rust allocation; units round 22: its C++ header and the world's
+/// GetContagionManager went, the C++ names it only as `class EEPCalamityHelper*`): the tag, the loaded calamities (null until a load; were a C++
 /// `std::vector<EECalamity*>*`) and the contagion manager (an `EEContagionManager`: its Rust manager's pointer, the
 /// C++ class's one member).
 #[repr(C)]

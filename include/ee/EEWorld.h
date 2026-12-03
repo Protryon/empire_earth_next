@@ -34,7 +34,6 @@ class EEComplexUnit;
 #include "ee/EEGameOptions.h"          // held by value (+0x110, +0x51c)
 #include "ee/EEVoting.h"               // held by value (+0xb5c)
 
-class EEContagionManager;
 class EEEffectManager;
 class EEEnvironmentManager;
 class EEGameState;
@@ -82,8 +81,7 @@ public:
     RTSDummyUnit mUnits;                    // RTSWorld +0x14 (provisional name)
     // RTSWorld +0x1c mTransformation, +0x5c mLine (the camera): the record's (EeRtsWorldFields)
 
-    // 0x139528: mCalamityHelper's +0xc (out of line)
-    EEContagionManager* GetContagionManager();
+    // (0x139528 GetContagionManager, mCalamityHelper's +0xc: Rust's, ee_game persist_parts.rs PchRecord)
     // 0x139589: a test of map tile (inX, inY) (the teleport calamity refuses a location where it holds)
     // (provisional name)
     bool IsTileBlocked(unsigned long inX, unsigned long inY);
