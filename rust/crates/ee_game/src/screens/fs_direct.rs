@@ -86,7 +86,7 @@ pub(crate) fn spec_slot(slot: S) -> *mut EeFsSpec {
 }
 
 /// `*spec = FSFileSpec()`: closed, the startup volume and directory, no file.
-fn spec_reset(s: *mut EeFsSpec) {
+pub(crate) fn spec_reset(s: *mut EeFsSpec) {
     let mut fresh = TempSpec::new();
     // SAFETY: a live spec; the temporary made and assigned from as FSFileSpec()'s (TempSpec's drop is ~FSFileSpec())
     unsafe {
@@ -97,13 +97,13 @@ fn spec_reset(s: *mut EeFsSpec) {
 }
 
 /// `spec->SetVolume(gStartupVolume)`.
-fn set_volume_startup(s: *mut EeFsSpec) {
+pub(crate) fn set_volume_startup(s: *mut EeFsSpec) {
     // SAFETY: a live spec; the startup volume is Rust-owned for the process
     unsafe { ee_ustring_assign((*s).volume.us(), (*startup(false)).usc()) }
 }
 
 /// `spec->SetDirectory(gStartupDirectory + tail)`.
-fn set_directory_startup(s: *mut EeFsSpec, tail: &[u8]) {
+pub(crate) fn set_directory_startup(s: *mut EeFsSpec, tail: &[u8]) {
     // SAFETY: the startup directory is Rust-owned for the process
     let mut d = unsafe { (*startup(true)).bytes() }.to_vec();
     d.extend(tail.iter().copied().take_while(|&b| b != 0));

@@ -1,0 +1,512 @@
+//! The UI thread's calls on Rust-backed objects answered here (LLE/UI round 13, fork U2): the calls of
+//! [`Cpp`](crate::screens::game_cpp::Cpp) marked `= tk_direct::name` in game_cpp.rs, each a one-statement C++ shim of
+//! `EEUserInterface.cpp` whose statement landed on an object whose state is Rust's:
+//!
+//! - a toolkit control (`UITextLabel`, `UIButton`, `UIComboBox`, `UIBitmap`): its Rust object through
+//!   [`ee_ui::direct`], the once-virtual members through its kind's slots ([`ee_ui::ctlslots`]);
+//! - `gMouse` (its record, `EeRtsMouseFields`) and `gUnitPicker` (gamecpp picker.rs);
+//! - the sound manager (ee_audio's, through the UI manager).
+//!
+//! As the toolkit's direct calls do, an unknown or NULL control answers 0 (or does nothing) where the C++ would have
+//! crashed.
+#![cfg_attr(test, allow(dead_code))]
+
+use core::ffi::{c_long, c_ulong, c_void};
+
+use ee_ui::buttonobj::EeUiButtonCall as B;
+use ee_ui::comboobj::EeUiComboCall as Co;
+use ee_ui::controlobj::{EeUiControlCall as C, EeUiControlSlot as Slot};
+use ee_ui::ctlslots::slot_long;
+use ee_ui::direct::{self, Cpp};
+
+use crate::screens::game_cpp::{EeScreensShimText, EeScreensShimULongOut};
+use crate::screens::hud_direct::{differs, label_set_text, label_text, wide_bytes, BoxCallHead, CppWide, FormCallHead};
+use crate::screens::hud_fields::{EeScreensStatusBarFields as SbaF, EeScreensUpgradeCallObjects};
+use crate::screens::scratch::EeScreensScratch as S;
+use crate::screens::uit_direct::{box_control, with_rec};
+
+fn ui(p: usize) -> Cpp {
+    p as Cpp
+}
+
+/// A shim's text (its bytes as handed over).
+fn text(t: EeScreensShimText) -> &'static [u8] {
+    if t.ptr.is_null() || t.len == 0 {
+        &[]
+    } else {
+        // SAFETY: a shim's text lives for the call it is handed to
+        unsafe { core::slice::from_raw_parts(t.ptr, t.len) }
+    }
+}
+
+// ---- the toolkit's controls
+
+/// `UIButton::SetText(UWideString(text), font)`.
+fn button_text(c: Cpp, text: &[u8], font: usize) {
+    let mut w = CppWide::from_bytes(text);
+    direct::button_call(c, B::SetText, &w as *const CppWide as isize, font as isize);
+    // SAFETY: made here; the button copied it
+    unsafe { w.free() };
+}
+
+/// `UITextLabel::SetText(*w)` of a live `UWideString`.
+fn label_set_wide(c: Cpp, w: *const CppWide) {
+    // SAFETY: the caller's live string
+    label_set_text(c, &unsafe { wide_bytes(w) });
+}
+
+/// `UIComboBox::AppendLine(UWideString(text))`.
+fn combo_append(c: Cpp, text: &[u8]) {
+    crate::screens::editor_direct::combo_append(c, text);
+}
+
+/// The control's `CopyData()` / `DrawTextA()` (its kind's slot).
+fn slot(c: usize, which: Slot) -> i64 {
+    slot_long(ui(c), which) as c_long as i64
+}
+pub(crate) fn upb_label_copy_data(label: usize) -> i64 {
+    slot(label, Slot::CopyData)
+}
+pub(crate) fn upb_label_draw_text(label: usize) -> i64 {
+    slot(label, Slot::DrawText)
+}
+fn sba_icon(bar: usize) -> usize {
+    with_rec!(bar, StatusBar, SbaF, |r| r.mIcon) as usize
+}
+pub(crate) fn sba_icon_copy_data(bar: usize) -> i64 {
+    slot(sba_icon(bar), Slot::CopyData)
+}
+pub(crate) fn sba_icon_draw_text(bar: usize) -> i64 {
+    slot(sba_icon(bar), Slot::DrawText)
+}
+
+// ---- the status box's value labels (the call record's held text)
+
+fn box_text(call: usize) -> Vec<u8> {
+    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall
+    unsafe { wide_bytes(&(*(call as *const BoxCallHead)).text) }
+}
+/// `SBBAR(call, ctl)->mValue` / `mValue2`.
+fn sb_value(call: usize, ctl: i64, second: bool) -> Cpp {
+    let bar = box_control(call, ctl);
+    with_rec!(bar, StatusBar, SbaF, |r| if second { r.mValue2 } else { r.mValue }) as Cpp
+}
+pub(crate) fn sb_value_differs(call: usize, ctl: i64) -> bool {
+    differs(&box_text(call), &label_text(sb_value(call, ctl, false)))
+}
+pub(crate) fn sb_value2_differs(call: usize, ctl: i64) -> bool {
+    differs(&box_text(call), &label_text(sb_value(call, ctl, true)))
+}
+pub(crate) fn sb_set_value(call: usize, ctl: i64) {
+    label_set_text(sb_value(call, ctl, false), &box_text(call));
+}
+pub(crate) fn sb_set_value2(call: usize, ctl: i64) {
+    label_set_text(sb_value(call, ctl, true), &box_text(call));
+}
+
+// ---- the improvement button's cost and help labels (`EEUIBUpgradeCall`: its pointers, then the held text)
+
+#[repr(C)]
+struct UpCallHead {
+    o: EeScreensUpgradeCallObjects,
+    text: CppWide,
+}
+fn up_call<'a>(call: usize) -> &'a UpCallHead {
+    // SAFETY: the shim's contract: a live EEUIBUpgradeCall
+    unsafe { &*(call as *const UpCallHead) }
+}
+fn cost_label(call: usize) -> Cpp {
+    let button = up_call(call).o.mButton as usize;
+    with_rec!(button, Upgrade, crate::screens::hud_fields::EeScreensUpgradeFields, |r| r.mCostLabel) as Cpp
+}
+/// `mCostLabel != NULL && *mOut != mCostLabel->GetText(0)`.
+pub(crate) fn upx_cost_differs(call: usize, _a: i64, _b: i64) -> i64 {
+    let label = cost_label(call);
+    // SAFETY: the call's live out text
+    let out = unsafe { wide_bytes(up_call(call).o.mOut as *const CppWide) };
+    (!label.is_null() && differs(&out, &label_text(label))) as i64
+}
+pub(crate) fn upx_cost_set(call: usize, _a: i64, _b: i64) {
+    label_set_wide(cost_label(call), up_call(call).o.mOut as *const CppWide);
+}
+pub(crate) fn up_help_label_set(label: usize, call: usize) {
+    label_set_wide(ui(label), &up_call(call).text);
+}
+
+// ---- the message box
+
+pub(crate) fn dlg_message_text(label: usize) {
+    label_set_wide(ui(label), crate::screens::dialog_inputs_ffi::ee_screens_dlg_message() as *const CppWide);
+}
+/// The button's text: the dialog's scratch text in Tahoma 12.
+pub(crate) fn dlg_button_set_text(button: usize) {
+    let w = crate::screens::str_direct::scratch_handle(S::kScratchDialogText);
+    let font = crate::gamecpp::globals::get!(gFontTahoma12) as isize;
+    direct::button_call(ui(button), B::SetText, w as isize, font);
+}
+
+// ---- the shells' and the labels' texts
+
+pub(crate) fn shell_button_set_text(control: usize, t: EeScreensShimText, font: usize) {
+    button_text(ui(control), text(t), font);
+}
+pub(crate) fn shell_combo_append(control: usize, t: EeScreensShimText) {
+    combo_append(ui(control), text(t));
+}
+pub(crate) fn sh_combo_append_text(control: usize) {
+    // SAFETY: the slot's live string
+    let t = unsafe { wide_bytes(crate::screens::str_direct::scratch_handle(S::kScratchShText)) };
+    combo_append(ui(control), &t);
+}
+/// `label->AppendText(*text)`: `SetText(text, false)`.
+pub(crate) fn label_append_wide(label: usize, w: usize) {
+    // SAFETY: the caller's live string
+    let t = direct::c_text(&unsafe { wide_bytes(w as *const CppWide) });
+    direct::label_call(ui(label), ee_ui::labelobj::EeUiLabelCall::SetText, t.as_ptr() as isize, 0);
+}
+
+// ---- the unit hack's object list (the main game form's kMainGameTempObjectList combo box)
+
+fn uh_objects(form: usize) -> Cpp {
+    direct::control(ui(form), crate::screens::ui_ids::EEMainGameControl::kMainGameTempObjectList as c_ulong)
+}
+/// `kControlTriggerSelectionChanged`.
+const TRIGGER_SELECTION_CHANGED: isize = 1003;
+pub(crate) fn uh_combo_append(form: usize, line: EeScreensShimText) {
+    combo_append(uh_objects(form), text(line));
+}
+pub(crate) fn uh_combo_trigger(form: usize) -> usize {
+    direct::control_call(uh_objects(form), C::TriggerEvent, TRIGGER_SELECTION_CHANGED, 0) as usize
+}
+pub(crate) fn uh_combo_set_trigger(form: usize, event: usize) {
+    direct::control_call(uh_objects(form), C::SetTrigger, TRIGGER_SELECTION_CHANGED, event as isize);
+}
+pub(crate) fn uh_combo_select_first(form: usize) {
+    direct::combo_call(uh_objects(form), Co::SetCurrentSelection, 0, 0);
+}
+pub(crate) fn uh_combo_clear(form: usize) {
+    direct::combo_call(uh_objects(form), Co::DeleteAllEntries, 0, 0);
+}
+/// `GetCurrentSelection(*selection)`.
+pub(crate) fn uh_combo_selection(form: usize, selection: EeScreensShimULongOut) {
+    if let Some(s) = direct::combo_call(uh_objects(form), Co::Selection, 0, 0) {
+        // SAFETY: the out number of the call
+        unsafe { *selection.0 = s as c_ulong };
+    }
+}
+
+// ---- gMouse, gUnitPicker, the sound manager
+
+/// `gMouse->SetBounds(GERectangle(left, top, right, bottom))`: the bounds kept, the position clamped to them.
+pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) {
+    let m = crate::gamecpp::records::g_mouse_rts();
+    m.mBounds = ee_base::math::types::GeRectangle { left, top, right, bottom };
+    // SAFETY: the live mouse's position and bounds (two floats, a rectangle)
+    unsafe {
+        ee_render::gfx::ffi::ee_gfx_mouse_clamp(
+            core::ptr::addr_of_mut!(m.mPosition) as *mut _,
+            core::ptr::addr_of!(m.mBounds) as *const _,
+        )
+    };
+}
+
+/// `gUnitPicker.PickUnit(GE2DPoint(x, y), flags)`: the unit under the point, referenced (0 if none).
+fn pick_at(x: f32, y: f32, flags: u32) -> usize {
+    let p = [x, y];
+    // SAFETY: the live picker and a readable point
+    unsafe {
+        crate::gamecpp::picker::ee_gamecpp_picker_pick(
+            crate::gamecpp::picker::unit_picker() as *mut c_void,
+            p.as_ptr(),
+            flags as c_ulong as c_long,
+            true,
+        ) as usize
+    }
+}
+/// The same at `gMouse->mPosition`.
+pub(crate) fn pick_at_mouse(flags: u32) -> usize {
+    let p = crate::gamecpp::records::g_mouse_rts().mPosition;
+    pick_at(p.x, p.y, flags)
+}
+pub(crate) fn su_pick() -> usize {
+    pick_at_mouse(0)
+}
+/// `R(rec)->mPicked = gUnitPicker.PickUnit(gMouse->mPosition, 0)`.
+pub(crate) fn mf_pick(rec: usize) -> usize {
+    let u = pick_at_mouse(0);
+    // SAFETY: the host's live call record
+    unsafe { (*(rec as *mut FormCallHead)).o.mPicked = u as *mut c_void };
+    u
+}
+pub(crate) fn md_pick(rec: usize, x: f32, y: f32) -> bool {
+    let u = pick_at(x, y, 0);
+    // SAFETY: the host's live call record
+    unsafe { (*(rec as *mut FormCallHead)).o.mPicked = u as *mut c_void };
+    u != 0
+}
+/// `CR(ctx)->mTarget = gUnitPicker.PickUnit(gMouse->mPosition, flags)`.
+pub(crate) fn cur_pick(ctx: usize, flags: u32) {
+    let u = pick_at_mouse(flags);
+    // SAFETY: the cursor's live read record
+    unsafe { (*(ctx as *mut crate::screens::hud_direct::EeScreensCursorRead)).target = u as *mut c_void };
+}
+
+/// The icon bar's sound in slot `slot` (a sound manager id) played.
+pub(crate) fn ib_sound(p: usize, slot: u32) {
+    crate::screens::civ_direct::cbh_sound_play(crate::screens::uit_direct::shell_slot(p, slot) as u32);
+}
+
+// ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
+
+/// `ee_screenscpp_hud_ctl`'s cases on the mouse, the game window, the viewport, the picker and a unit's reference,
+/// answered here; `None` for the C++ host's other cases.
+pub(crate) fn hud_op(ctl: *mut c_void, op: u32, a: i64, f: &[f32]) -> Option<i64> {
+    use crate::screens::command_units::{EE_SCREENS_CU_PICK, EE_SCREENS_CU_UNIT_RELEASE};
+    use crate::screens::hud_ctl::{
+        EE_SCREENS_HC_MOUSE_BOUNDS, EE_SCREENS_HC_MOUSE_BOUNDS_WINDOW, EE_SCREENS_HC_VIEW_HAS_MOUSE,
+        EE_SCREENS_HC_WINDOW_WIDTH,
+    };
+    let window = |height: bool| crate::screens::obj_direct::window_size(height);
+    Some(match op {
+        EE_SCREENS_HC_MOUSE_BOUNDS => {
+            mouse_set_bounds(f[0], f[1], f[2], f[3]);
+            0
+        }
+        EE_SCREENS_HC_MOUSE_BOUNDS_WINDOW => {
+            mouse_set_bounds(0.0, 0.0, window(false) as f32, window(true) as f32);
+            0
+        }
+        EE_SCREENS_HC_WINDOW_WIDTH => window(false) as i64,
+        EE_SCREENS_HC_VIEW_HAS_MOUSE => {
+            let v = ee_render::gfx::input_views::main_viewport().map(|v| v.view_rectangle).unwrap_or_default();
+            let form = direct::with_fields(ctl, |r| r.mForm).unwrap_or(core::ptr::null_mut());
+            let p = direct::form_call(form, ee_ui::formobj::EeUiFormCall::MouseLocation, 0, 0) as *const f32;
+            if p.is_null() {
+                return Some(0);
+            }
+            // SAFETY: the Rust form's GE2DPoint (two floats), live with the form
+            let (x, y) = unsafe { (*p, *p.add(1)) };
+            (x >= v.left && x <= v.right && y >= v.top && y <= v.bottom) as i64
+        }
+        EE_SCREENS_CU_PICK => pick_at_mouse(0) as i64,
+        EE_SCREENS_CU_UNIT_RELEASE => {
+            crate::gamecpp::unit_dereference(a as usize as _);
+            0
+        }
+        _ => return None,
+    })
+}
+
+// ---- the shells' host cases (`ee_screenscpp_shell`)
+
+/// `ee_screenscpp_shell`'s cases on a toolkit combo box, slider, label or button, the mouse, the sound manager and
+/// the world's current player, answered here; `None` for the C++ host's other cases.
+pub(crate) fn shell_op(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
+    use crate::screens::shells::{
+        EE_SCREENS_SH_DELETE_ALL, EE_SCREENS_SH_LABEL_NUMBER, EE_SCREENS_SH_SET_SELECTION, EE_SCREENS_SH_SLIDER_MAX,
+        EE_SCREENS_SH_SLIDER_VALUE,
+    };
+    use crate::screens::shells_editor::EE_SCREENS_SH_BUTTON_TEXT_BYTES;
+    use crate::screens::shells_paint::EE_SCREENS_SH_MOUSE_BOUNDS;
+    use crate::screens::shells_saved::{EE_SCREENS_SH_SG_PLAY, EE_SCREENS_SH_SG_PLAYER};
+    use ee_ui::sliderobj::EeUiSliderCall as Sl;
+    let c = ui(c);
+    Some(match op {
+        EE_SCREENS_SH_SET_SELECTION => {
+            direct::combo_call(c, Co::SetCurrentSelection, a as c_ulong as isize, 0);
+            0
+        }
+        EE_SCREENS_SH_DELETE_ALL => {
+            direct::combo_call(c, Co::DeleteAllEntries, 0, 0);
+            0
+        }
+        EE_SCREENS_SH_SLIDER_VALUE => direct::slider_call(c, Sl::CurrentRangeValue, 0, 0).unwrap_or(0) as u32 as i64,
+        EE_SCREENS_SH_SLIDER_MAX => direct::slider_call(c, Sl::MaxRange, 0, 0).unwrap_or(0) as c_long as i64,
+        // the form's control by id, a label: SetText(long)
+        EE_SCREENS_SH_LABEL_NUMBER => {
+            let form = direct::with_fields(c, |r| r.mForm).unwrap_or(core::ptr::null_mut());
+            let label = direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, a as c_ulong as isize, 0);
+            crate::screens::hud_direct::label_set_long(label as Cpp, b as c_long);
+            0
+        }
+        EE_SCREENS_SH_BUTTON_TEXT_BYTES => {
+            // SAFETY: the caller's C string
+            let t = unsafe { direct::c_bytes(a as *const c_void) };
+            button_text(c, &t, b as usize);
+            0
+        }
+        EE_SCREENS_SH_MOUSE_BOUNDS => {
+            mouse_set_bounds(f[0], f[1], f[2], f[3]);
+            0
+        }
+        EE_SCREENS_SH_SG_PLAY => {
+            crate::screens::civ_direct::cbh_sound_play(a as c_ulong as u32);
+            0
+        }
+        EE_SCREENS_SH_SG_PLAYER => crate::screens::es_direct::current_player() as i64,
+        _ => return None,
+    })
+}
+
+// ---- the campaign map background's load (backgrounds_calls.rs `load_map`): its file, search path, surfaces and
+// cells. The background is its toolkit record (`UIBackground` derives from `EeUiBackgroundFields` alone), the file
+// specs and paths their ee_base records (fs_direct.rs), the screen and the rasterizer their ee_render objects; the
+// image's attributes and load stay the C++ shims' (GESurface's file host).
+
+use ee_render::ge::texobj::EeGeSurfaceDescription as SurfDesc;
+use ee_ui::bgobj::{ee_ui_bg_call, EeUiBackgroundFields as BgF, EeUiBgCall as Bg};
+
+fn bg(b: usize) -> *mut BgF {
+    b as *mut BgF
+}
+/// A plain scratch slot (`&EEScratch<T>(slot)`, zeros until written).
+fn scratch<'a, T>(s: S) -> &'a mut T {
+    // SAFETY: the slot's storage, sized and aligned for `T`, a plain type; the UI thread's
+    unsafe {
+        &mut *(crate::screens::scratch::ee_screens_scratch(s, core::mem::size_of::<T>(), core::mem::align_of::<T>(), None)
+            as *mut T)
+    }
+}
+fn mb_directory() -> *mut ee_base::fs::spec::EeFsSpec {
+    crate::screens::fs_direct::spec_slot(S::kScratchMBDirectory)
+}
+/// The background's texture file name (`GetTextureFileName()`).
+fn mb_name(b: usize) -> Vec<u8> {
+    // SAFETY: the live background's record; its name NULL or NUL-terminated
+    unsafe { direct::c_bytes((*bg(b)).mName as *const c_void) }
+}
+/// `EEOpenSaveGameFile(GetTextureFileName(), "", EEScratch<FSFileSpec*>(kScratchMBFile))`.
+pub(crate) fn mb_open_save_game_file(b: usize) -> i64 {
+    extern "C" {
+        // UI Events/EEScreens.cpp's
+        fn ee_screenscpp_open_save_game_file(name: EeScreensShimText, directory: EeScreensShimText, spec: *mut usize)
+            -> i32;
+    }
+    let name = mb_name(b);
+    let t = |t: &[u8]| EeScreensShimText { ptr: t.as_ptr(), len: t.len() };
+    // SAFETY: the texts for the call; the slot holds the found spec
+    unsafe { ee_screenscpp_open_save_game_file(t(&name), t(b""), scratch::<usize>(S::kScratchMBFile)) as i64 }
+}
+/// The directory spec reset to `FSFileSpec()`, its volume and directory the startup path's.
+pub(crate) fn mb_directory_reset() {
+    crate::screens::fs_direct::spec_reset(mb_directory());
+}
+pub(crate) fn mb_directory_volume() {
+    crate::screens::fs_direct::set_volume_startup(mb_directory());
+}
+pub(crate) fn mb_directory_directory() {
+    crate::screens::fs_direct::set_directory_startup(mb_directory(), b"");
+}
+/// `path->AddDirectory(directory, true)`.
+pub(crate) fn mb_path_add(path: usize) {
+    crate::screens::fs_direct::path_add_directory(path, mb_directory() as usize);
+}
+/// `path->FindFile(GetTextureFileName(), EEScratch<FSFileSpec*>(kScratchMBFile))`.
+pub(crate) fn mb_path_find(path: usize, b: usize) -> i64 {
+    use ee_base::fs::spec::EeFsString;
+    let name = direct::c_text(&mb_name(b));
+    let mut n = EeFsString::blank();
+    // SAFETY: a live FSPath (the counted head, then its Rust path); a record to initialise, a C string; the slot
+    unsafe {
+        ee_base::ustring::ee_ustring_init_text(n.us(), name.as_ptr() as *const core::ffi::c_char);
+        let r = ee_base::fs::path_obj::ee_fs_path_find_file(
+            ee_render::ge::cppobj::counted::<ee_base::fs::path_obj::EeFsPath>(path),
+            &n,
+            scratch::<*mut ee_base::fs::spec::EeFsSpec>(S::kScratchMBFile),
+            core::ptr::null_mut(),
+        );
+        n.free();
+        r as i64
+    }
+}
+/// The found file's name ends in ".png" (case blind).
+pub(crate) fn mb_is_png() -> bool {
+    let file = *scratch::<*mut ee_base::fs::spec::EeFsSpec>(S::kScratchMBFile);
+    // SAFETY: the live found spec
+    let name = unsafe { (*file).file.bytes() };
+    name.len() >= 4 && name[name.len() - 4..].eq_ignore_ascii_case(b".png")
+}
+/// `FSDeleteFile(EEScratch<FSFileSpec*>(kScratchMBFile))`.
+pub(crate) fn mb_file_delete() {
+    crate::screens::fs_direct::spec_delete(*scratch::<usize>(S::kScratchMBFile));
+}
+
+/// The active rasterizer's screen state on the UI manager's screen.
+fn mb_rast() -> &'static mut ee_render::ge::rastobj::EeGeRastScreen {
+    let screen = direct::manager_call(
+        direct::manager_of(core::ptr::null_mut()),
+        ee_ui::managerobj::EeUiManagerCall::Screen,
+        0,
+        0,
+        0,
+    );
+    crate::rts::ge_direct::rs(ee_render::ge::rastobj::ee_ge_rast_active() as usize, screen as c_ulong)
+}
+pub(crate) fn mb_secondary_surface() -> usize {
+    mb_rast().secondary_surface as usize
+}
+pub(crate) fn mb_screen() -> usize {
+    mb_rast().screen as usize
+}
+/// `screen->CreateSurface(description, &surface)` from the scratch description into the scratch surface.
+fn create_surface(screen: usize, description: S, surface: S) -> i64 {
+    let d = scratch::<SurfDesc>(description) as *mut SurfDesc as *const c_void;
+    crate::rts::ge_direct::screen_create_surface(screen, d, scratch::<*mut c_void>(surface)) as i64
+}
+pub(crate) fn mb_create_image(screen: usize) {
+    create_surface(screen, S::kScratchMBDescription, S::kScratchMBImage);
+}
+pub(crate) fn mb_create_cell(screen: usize) -> i64 {
+    create_surface(screen, S::kScratchMBCellDescription, S::kScratchMBCell)
+}
+/// `screen->GetTextureManager()->MakeTexture(cell)` (the screen's first member the manager, the manager's its Rust
+/// object).
+pub(crate) fn mb_make_texture(screen: usize) -> usize {
+    // SAFETY: a live GEScreen and its texture manager; the scratch cell surface
+    unsafe {
+        let manager = *(screen as *const *const *mut ee_render::ge::texobj::EeGeTextureManager);
+        ee_render::ge::texobj::ee_ge_texman_make(*manager, *scratch::<*mut c_void>(S::kScratchMBCell)) as usize
+    }
+}
+/// The background's call `call` (`UIBackground::Call`, `row` in the floats' first's bits).
+fn bg_call(b: usize, call: Bg, a: isize, c: isize, row: u32) {
+    let mut f = [f32::from_bits(row), 0.0, 0.0, 0.0];
+    // SAFETY: the live background's record; four floats
+    unsafe { ee_ui_bg_call(bg(b), call, a, c, f.as_mut_ptr()) };
+}
+pub(crate) fn mb_columns_rows(b: usize, columns: u32, rows: u32) {
+    bg_call(b, Bg::BFullSetGrid, columns as c_ulong as isize, rows as c_ulong as isize, 0);
+}
+pub(crate) fn mb_cell_texture_set(b: usize, texture: usize, column: u32, row: u32) {
+    bg_call(b, Bg::BFullSetBitmapTexture, texture as isize, column as c_ulong as isize, row);
+}
+/// `SetTextureDescription({cell's volatility, 0, the game's bit depth, 0, cell's 3D, cell's transparency, alpha,
+/// mip maps, the texture pack})`.
+pub(crate) fn mb_texture_description(b: usize) {
+    let cell = *scratch::<SurfDesc>(S::kScratchMBCellDescription);
+    let depth = crate::gamecpp::records::settings().mGameBitDepth;
+    // SAFETY: the live background's record
+    unsafe {
+        (*bg(b)).mTextureDescription = ee_ui::bgobj::EeUiTextureDescription {
+            mSurfaceVolatility: cell.surface_volatility,
+            mFrameFormat: 0,
+            mPixelDepth: depth as c_ulong,
+            mNumMipLevelsToDrop: 0,
+            mIs3DRenderable: cell.is_3d_renderable,
+            mIsTransparencyEnabled: cell.is_transparency_enabled,
+            mHasAlpha: true,
+            mCreateMIPMaps: true,
+            mUseTexturePack: true,
+        }
+    };
+}
+/// `SetTextureRectangle(GERectangle(0, 0, right, bottom))`.
+pub(crate) fn mb_texture_rectangle(b: usize, right: f32, bottom: f32) {
+    // SAFETY: the live background's record
+    unsafe { (*bg(b)).mTextureRectangle = ee_ui::rect::UiRect { left: 0.0, top: 0.0, right, bottom } };
+}
+/// The generic background's `GetBitmap()` (its toolkit record's).
+pub(crate) fn gb_bitmap(b: usize) -> usize {
+    // SAFETY: the live background's record (its first base's)
+    unsafe { (*bg(b)).mBitmap as usize }
+}
