@@ -46006,6 +46006,10 @@ alive_computers [2, 3], engines classic_lua twice; lan-game PASS, PT 2861/2860);
 step-0 base (8bb91195e, slot 0): the lobby identical but the two known 15-pixel input carets (host-create-dialog
 x 644, joiner-staging-joiner x 190) and the four game frames.
 
+On 2af545440 (origin/rust b198438c3, units round 21, merged without conflict while those checks ran): resurrect_check
+PASS, headers current, all three exes 0/0 with no Rust errors, `rust gate: PASS`, won_host_coverage PASS, oracle
+seeds 2-7 identical. wontest, the LAN game, gates.sh and lan_capture_compare were not rerun on it.
+
 The stopped run's chain was still alive at the resume: killing won_auth_test had only failed wontest, and full.sh went
 on to the LAN game in slot 0. A stopped check chain must be killed from its top bash down, then its slot released
 (`slot.py release K`).
