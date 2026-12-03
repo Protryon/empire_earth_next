@@ -38,14 +38,14 @@ enum class EeWonFrontOp : uint32_t {
   FormSetOpenEvent,
   /// `((UIForm*)a)->GetManager()->Pop()`.
   FormPop,
-  /// `((UIForm*)a)->GetFormManager()` as the game room's manager.
+  /// `((UIForm*)a)->GetFormManager()` (the game room's manager).
   FormManager,
-  /// `((UIForm*)a)->SetFormManager((EEWonNetAvailableGameFormManager*)b)`.
+  /// `((UIForm*)a)->SetFormManager((UIFormManager*)b)` (b the Rust-made game room manager).
   FormSetManager,
-  /// `new EEWonNetAvailableGameFormManager`.
-  FormManagerNew,
-  /// `((EEWonNetAvailableGameFormManager*)a)->GetPoll()`.
-  FormManagerPoll,
+  /// `new TMPoll(3000, 0, false)` (the game room manager's refresh poll; the manager is Rust's, LLE/UI round 13).
+  PollNew,
+  /// `delete (TMPoll*)a`.
+  PollDelete,
   /// `gUIManager->GetCurrentForm()->SetFormUpdateEvent(NULL)`.
   CurrentFormClearUpdateEvent,
   /// `gUIManager->LockUIForCopyData()`.

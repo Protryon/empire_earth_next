@@ -1,9 +1,7 @@
-// EEUISCIFormManager (RECONSTRUCTION; file name inferred; provisional field names). The scenario
-// info form's (0x13) manager: RTTI EEUISCIFormManager > UIFormManager, vtable 0x446a34, sizeof 0xa8. Get() 0x1e7270
-// creates it on first use (EESMMediaStrings at +0x04; the inline ctor calls Clear 0x1e71cc). Its members are defined
-// at the top of EEUIEScenarioIntroEvents.cpp (0x1e71cc..0x1e76c1; the ??_G 0x1e83cb closes that unit). The four
-// files are FSFileSpec* (gDataPath->FindFile's out type; Get* copy them through FSFileSpec::operator=). Member names
-// are provisional. Requires lle/UIFormManager.h, ee/EESMMediaStrings.h.
+// EEUISCIFormManager (RECONSTRUCTION): the scenario info form's (0x13) manager. Rust-made whole since LLE/UI round 13
+// (ee_game screens form_managers.rs EeScreensSciForm: the kind word, this record, the media strings; sci_calls.rs);
+// this view of it is left only for User Interface Thread/EEUserInterface.cpp's two uses (the intro's media copy, the
+// record's offset), to go with them.
 #ifndef EE_EEUISCIFORMMANAGER_H
 #define EE_EEUISCIFORMMANAGER_H
 #include "rust/game/records.h"
@@ -14,28 +12,8 @@
 
 class EEUISCIFormManager : public UIFormManager, public EeScreensSciFormFields {
 public:
-    EEUISCIFormManager() : UIFormManager(kUIFormManagerScenarioIntro) { ee_screens_sci_clear((uintptr_t)this); }  // inline (Get: UIFormManager's vptr, the media strings, then Clear)
-    ~EEUISCIFormManager() { ee_screens_sci_delete_objects((uintptr_t)this); }  // inline (the ??_G 0x1e83cb expands it)
-
-    // Returns the scenario intro form's manager, creating and attaching it on first use
     static EEUISCIFormManager* Get() { return reinterpret_cast<EEUISCIFormManager*>(ee_screens_sci_get()); }
-    // Returns the scenario's briefing text
-    UWideString GetBriefing() { return this->mMediaStrings.mInstructions; }              // 0x1e72cf (mMediaStrings.mInstructions)
-    // the map's and the sound's file names (sci_calls.rs' shims: the strings are private to the friends)
-    const UWideString& MapFileName() const { return this->mMediaStrings.mMapFile; }
-    const UWideString& SoundFileName() const { return this->mMediaStrings.mSoundFile; }
-    // Returns the scenario's history text
-    UWideString GetHistory() { return this->mMediaStrings.mHistory; }               // 0x1e7563 (mHistory)
-    // Returns the scenario's hints text
-    UWideString GetHints() { return this->mMediaStrings.mHints; }                 // 0x1e7578 (mW14)
-    // Starts or stops the main game's briefing button blinking, showing the large briefing alert while it blinks
-    void SetBlinking(bool inBlinking) { ee_screens_sci_set_blinking(inBlinking); }      // 0x1e766a (the main game form's info button; 0x1be512, 0x26615a)
-    // 0x1d2ae5 (out of line COMDAT; the SCL/SPL load events call it): owns the opened scenario file
-    void SetFile(FSFileSpec* inFile) { FSDeleteFile(static_cast<FSFileSpec*>(this->mFile)); this->mFile = inFile; }
-
-    EESMMediaStrings mMediaStrings;         // +0x04 (sizeof 0x8c)
-    // (+0x90 mMap, +0x98 mFile, +0x9c mSound, FSFileSpec*: the record's, untyped; +0x94: the original's movie
-    // file, OpenMovie's)
+    EESMMediaStrings mMediaStrings;         // EeScreensSciForm::mMediaStrings
 };
 
 #endif

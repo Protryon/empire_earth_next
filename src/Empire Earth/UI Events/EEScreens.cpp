@@ -1,8 +1,8 @@
 // C:\EEX\Empire Earth\UI Events: the UI events' units in one (LLE/UI round 2). Unit flags: the exe module set.
 //
-// port: EEScreens.cpp (the port's host of the screens, units.EXTRA_UNITS) and the two original units left beside it,
-// EEUIEScenarioIntroEvents.cpp (0x1e71cc..0x1e853a) and EEUIEWonNetArenaGameEvents.cpp (0x1e9fed..0x1eafcb), are each
-// a section here, headed by its path and keeping its comment. The screen event class and its
+// port: EEScreens.cpp (the port's host of the screens, units.EXTRA_UNITS) and the original unit left beside it,
+// EEUIEWonNetArenaGameEvents.cpp (0x1e9fed..0x1eafcb), are each a section here, headed by its path and keeping its
+// comment (EEUIEScenarioIntroEvents.cpp's manager is Rust's whole: ee_game screens form_managers.rs, sci_calls.rs). The screen event class and its
 // factory are ee/EEScreenEvent.h's (inline: EEScreenEvent.cpp is gone). The includes are one list.
 #include <windows.h>
 #include <list>   // WONRouting.h's std::list (MSVC's headers reach it, libstdc++'s do not: a POSIX census found it)
@@ -54,7 +54,6 @@
 #include "ee/EESaveGameFiles.h"
 #include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
-#include "ee/EEUISCIFormManager.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EECampaignProgress.h"
 #include "ee/EEUIBMapBackground.h"
@@ -87,7 +86,6 @@
 #include "lle/UIFontTable.h"
 #include "ee/wonapi/WONRouting.h" // AuthContext (WONAuthContext.h)
 #include "ee/EEUICWonNetGamesBox.h"
-#include "ee/EEWonNetAvailableGameFormManager.h"
 #include "ee/EEUICWonNetRoomsBox.h"
 #include "ee/EEUICWonNetStatBox.h"
 #include "rust/won_lobby/wonnet.h"
@@ -129,14 +127,6 @@ EE_CONSTRUCT_GLOBAL(UString, gMultiplayerString, (""));
 // the intro's scenario file (GetScenario's, for Start's load or game)
 static FSFileSpec& EEScreensScenario() { return EEScratch<FSFileSpec>(kScratchScenario); }
 
-// a campaign scenario's sound and map below the campaign's scenario prefix
-struct EEScreensMedia {
-    static void Prefix(EESMMediaStrings& ioStrings)
-    {
-        ioStrings.mSoundFile = gU52A280 + ioStrings.mSoundFile;
-        ioStrings.mMapFile = gU52A280 + ioStrings.mMapFile;
-    }
-};
 
 // ---- the lobby's and its load screens' (lobby_form.rs)
 
@@ -251,9 +241,10 @@ extern "C" uintptr_t ee_screenscpp_user_pause_new() { return (uintptr_t)static_c
 
 static UIControl* C(uintptr_t inControl) { return reinterpret_cast<UIControl*>(inControl); }
 static FSFileSpec* S(uintptr_t inSpec) { return reinterpret_cast<FSFileSpec*>(inSpec); }
+// the scenario intro's manager's media strings (Rust-made, ee_game screens form_managers.rs: EESMMediaStrings' handles)
+static_assert(sizeof(EESMMediaStrings) == sizeof(EeScreensSciForm::mMediaStrings), "EeScreensSciForm::mMediaStrings");
 extern "C" void ee_screenscpp_intro_media_from_header(uintptr_t inHeader)
-{ EEUISCIFormManager::Get()->mMediaStrings = reinterpret_cast<EEPSaveGameHeader*>(inHeader)->mMediaStrings; }
-extern "C" void ee_screenscpp_intro_set_file(uintptr_t inSpec) { EEUISCIFormManager::Get()->SetFile(S(inSpec)); }
+{ reinterpret_cast<EESMMediaStrings&>(reinterpret_cast<EeScreensSciForm*>(ee_screens_sci_get())->mMediaStrings) = reinterpret_cast<EEPSaveGameHeader*>(inHeader)->mMediaStrings; }
 extern "C" void ee_screenscpp_parse_cheat(EeScreensShimText inText, long* inCode, long* inParameter)
 { gCheatCodes->ParseCheatCode(EEShimText(inText), *inCode, *inParameter); }
 extern "C" int32_t ee_screenscpp_open_save_game_file(EeScreensShimText inName, EeScreensShimText inDirectory, uintptr_t* inSpec)
@@ -332,12 +323,6 @@ extern "C" void ee_screenscpp_disp_game_size(uint32_t inPercent, bool inWindowed
 
 // (the read views' fills, the original's ee_screenscpp_game_view and _game_texts, are Rust's over the shims below:
 // ee_screens game_view_calls.rs; each one read, no logic)
-extern "C" void ee_screenscpp_gt_intro_briefing(void* inOut)
-{ EEShimOut(inOut, UWideString(EEUISCIFormManager::Get()->GetBriefing())); }
-extern "C" void ee_screenscpp_gt_intro_hints(void* inOut)
-{ EEShimOut(inOut, UWideString(EEUISCIFormManager::Get()->GetHints())); }
-extern "C" void ee_screenscpp_gt_intro_history(void* inOut)
-{ EEShimOut(inOut, UWideString(EEUISCIFormManager::Get()->GetHistory())); }
 
 // ---- the post-game summary (post_game_calls.rs; each one statement; the records and series: gamecpp stats_history.rs)
 extern "C" uint32_t ee_screenscpp_pgs_window_width(uintptr_t inForm)
@@ -378,7 +363,6 @@ extern "C" void ee_screenscpp_tp_save_action(EeScreensShimText inName, EeScreens
 extern "C" uint32_t ee_screenscpp_tp_pgs_campaign_load()
 { return (uint32_t)EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->mCampaign.Load(EEScratch<UWideString>(kScratchPgsFileName), EEScratch<UWideString>(kScratchPgsError), false); }
 // the free UI helpers' (ui_helpers.rs): EETranslateString's end, the scenario intro's and the F9 shots' calls
-extern "C" void ee_screenscpp_uh_intro_media_prefix() { EEScreensMedia::Prefix(EEUISCIFormManager::Get()->mMediaStrings); }
 extern "C" void ee_screenscpp_uh_post_screen_shot(int32_t inSize, bool inPlain) { gUserInterface->PostScreenShot(inSize, inPlain, false); }
 extern "C" uint32_t ee_screenscpp_tt_pdcs_civ_name_id(uint32_t inIndex) { return (uint32_t)EEScratch<std::vector<EECivilizationEntry>>(kScratchPdcsCivs)[inIndex].mNameID; }
 extern "C" void ee_screenscpp_tt_pdcs_civ_file(uint32_t inIndex, void* inOut)
@@ -411,41 +395,6 @@ extern "C" const void* ee_screenscpp_sgvw_world_lock() { return gWorld.mLock; }
 #undef CEC
 #undef MGF
 
-// ==== EEUIEScenarioIntroEvents.cpp ==================================================================================
-// C:\EEX\Empire Earth\UI Events\EEUIEScenarioIntroEvents.cpp (file name inferred: no __FILE__; class prefixes
-// EEUIESIE, EEUISCIFormManager). The scenario introduction form's (0x13) form manager (its events are Rust's
-// whole: ee_screens scenario_screens.rs, over UI Events/EEScreens.cpp):
-// 0x1e71cc..0x1e853a (the save/load unit ends at 0x1e71cc; the scenario load unit starts at 0x1e853a). The form
-// manager's members come first; its ??_G (0x1e83cb) sits in the ??_G block after the last event, so the manager is
-// not a unit of its own (its only `new` is in Get). The ??_Gs of the classes this unit creates (Briefing, Movie,
-// SoundOver, Start) follow in declaration order; deque<UIEventTrigger>::push_back (UIManager::AddEventToTrigger,
-// SIE Open) closes the unit. Unit flags: the exe module set.
-// The manager's bodies are Rust's (UI lane round 9: ee_game screens sci_calls.rs) over the one-statement shims at
-// the end of this file; each member is one forward
-
-// ---- the shims (sci_calls.rs), each one statement on the manager (inM) or the main game form
-#define SCI(inM) reinterpret_cast<EEUISCIFormManager*>(inM)
-extern "C" void ee_screenscpp_sci_delete_map(uintptr_t inM) { FSDeleteFile(static_cast<FSFileSpec*>(SCI(inM)->mMap)); }
-extern "C" void ee_screenscpp_sci_delete_file(uintptr_t inM) { FSDeleteFile(static_cast<FSFileSpec*>(SCI(inM)->mFile)); }
-extern "C" void ee_screenscpp_sci_delete_sound(uintptr_t inM) { FSDeleteFile(static_cast<FSFileSpec*>(SCI(inM)->mSound)); }
-extern "C" uintptr_t ee_screenscpp_sci_new() { return (uintptr_t)new EEUISCIFormManager; }
-extern "C" void ee_screenscpp_sci_map_name(uintptr_t inM, void* inOut)
-{ EEShimOut(inOut, SCI(inM)->MapFileName()); }
-extern "C" void ee_screenscpp_sci_sound_name(uintptr_t inM, void* inOut)
-{ EEShimOut(inOut, SCI(inM)->SoundFileName()); }
-extern "C" int64_t ee_screenscpp_sci_open_map(uintptr_t inM, EeScreensShimText inName)
-{ return (int64_t)EEOpenSaveGameFile(EEShimString(inName), "Scenarios\\", reinterpret_cast<FSFileSpec*&>(SCI(inM)->mMap)); }
-extern "C" int64_t ee_screenscpp_sci_open_file(uintptr_t inM, EeScreensShimText inName)
-{ return (int64_t)EEOpenSaveGameFile(EEShimString(inName), "Scenarios\\", reinterpret_cast<FSFileSpec*&>(SCI(inM)->mFile)); }
-extern "C" int64_t ee_screenscpp_sci_open_sound(uintptr_t inM, EeScreensShimText inName)
-{ return (int64_t)EEOpenSaveGameFile(EEShimString(inName), "Sounds\\", reinterpret_cast<FSFileSpec*&>(SCI(inM)->mSound)); }
-extern "C" bool ee_screenscpp_sci_has_instructions(uintptr_t inM)
-{ return SCI(inM)->mMediaStrings.GetSection(3).GetLength() > 0; }
-extern "C" bool ee_screenscpp_sci_has_hints(uintptr_t inM) { return SCI(inM)->mMediaStrings.GetSection(0).GetLength() > 0; }
-extern "C" bool ee_screenscpp_sci_has_history(uintptr_t inM)
-{ return SCI(inM)->mMediaStrings.GetSection(2).GetLength() > 0; }
-#undef SCI
-
 // ==== EEUIEWonNetArenaGameEvents.cpp ================================================================================
 // C:\EEX\Empire Earth\UI Events\EEUIEWonNetArenaGameEvents.cpp (file name inferred: no __FILE__; class prefix
 // EEUIEWNAG). The WON game room form's (0x20) events: 0x1e9fed..0x1eafcb. Unit flags: the exe module set.
@@ -461,17 +410,8 @@ static UIEvent* EEWonFrontEventNew(EeWonFrontCall inCall) { return new UIEvent(E
 #include "ee/EEWonFrontHost.inl"
 static const bool sWonFrontHostSet = (ee_won_front_set_host(WonFrontHost), true);
 
-// The forms' managers deleted by their kind (lle/UIFormManager.h: no vtable since game core round 24)
-static void EEDeleteFormManager(UIFormManager* inManager)
-{
-    switch (inManager ? inManager->mKind : 0) {
-    case kUIFormManagerScenarioIntro: delete static_cast<EEUISCIFormManager*>(inManager); break;
-    case kUIFormManagerCampaign: delete static_cast<EECampaignFormManager*>(inManager); break;
-    case kUIFormManagerWonGames: delete static_cast<EEWonNetAvailableGameFormManager*>(inManager); break;
-    default: break;
-    }
-}
-static const bool sFormManagerDeleteSet = (gUIFormManagerDelete = EEDeleteFormManager, true);
+// the campaign selection form's manager deleted (its kind's, ee_game screens form_managers.rs)
+extern "C" void ee_screenscpp_campaign_manager_delete(uintptr_t inManager) { delete reinterpret_cast<EECampaignFormManager*>(inManager); }
 
 // the password prompt's callback: joins the selected WON game with the password typed
 static void OnGamePassword(const char* inPassword) { ee_won_front_call(EeWonFrontCall::AgOnGamePassword, NULL, (intptr_t)inPassword); }

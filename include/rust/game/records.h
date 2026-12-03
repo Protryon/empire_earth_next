@@ -877,6 +877,17 @@ struct EeScreensSciFormFields {
   void *mSound;
 };
 
+/// `EEUISCIFormManager`, the scenario intro form's manager, whole (LLE/UI round 13: Rust-made, the C++ class gone):
+/// its kind word, its flags and open files, and its copy of the scenario's media strings.
+struct EeScreensSciForm {
+  /// `kUIFormManagerScenarioIntro` (the original's vtable slot)
+  size_t mKind;
+  EeScreensSciFormFields mFields;
+  /// `EESMMediaStrings mMediaStrings`: its seven handles in its order (aftermath, hints, history, movie, sound,
+  /// instructions, map; the C++ reads them as the class)
+  UWideString mMediaStrings[7];
+};
+
 /// `EEUICPortrait`'s members (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
 /// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars, the level shown and the unit's id.
 struct EeScreensPortraitFields {

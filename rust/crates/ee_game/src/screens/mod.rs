@@ -172,6 +172,7 @@ pub mod cursor;
 mod cursor_ffi;
 pub mod custom_campaign;
 pub mod debug_sound;
+pub(crate) mod form_managers;
 #[cfg(not(test))]
 mod debug_sound_ffi;
 pub mod dialog;

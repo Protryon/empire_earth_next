@@ -523,14 +523,14 @@ pub fn server_abort_xfer(id: u32) {
 
 // ---- the scenario intro's manager (`EEUISCIFormManager::Get()`: its record's flags and Rust members)
 
+use crate::screens::form_managers::sci_fields;
 use crate::screens::hud_fields::EeScreensSciFormFields as SciF;
 use crate::screens::sci_calls::ffi as sci;
-use crate::screens::uit_direct::with_rec;
 
 /// `EEUISCIFormManager::Get()`'s record over `f`.
 fn with_intro<R>(f: impl FnOnce(&mut SciF) -> R) -> R {
     let m = sci::ee_screens_sci_get();
-    with_rec!(m, SciForm, SciF, |r| f(r))
+    f(sci_fields(m))
 }
 
 /// `->mIsInGame`.

@@ -18,7 +18,7 @@ use ee_sim::world::unit_fields::EeUnitsUnitFields;
 use ee_sim::world_field;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
-use crate::screens::hud_fields::EeScreensSciFormFields as SciF;
+use crate::screens::form_managers::sci_fields;
 use crate::screens::main_form_fields::EeScreensMainFormFields as MfF;
 use crate::screens::uit_direct::{with_mouse, with_options, with_rec, with_unit};
 
@@ -297,19 +297,19 @@ pub(crate) fn sc_complex_mark_moved(complex: usize) {
 // ---- the scenario intro manager's flags (`SCI(m)`), the main game form's
 
 pub(crate) fn sci_clear_loading(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mIsLoadingFromGame = false)
+    sci_fields(m).mIsLoadingFromGame = false
 }
 pub(crate) fn sci_clear_in_game(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mIsInGame = false)
+    sci_fields(m).mIsInGame = false
 }
 pub(crate) fn sci_clear_ba0(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mBA0 = false)
+    sci_fields(m).mBA0 = false
 }
 pub(crate) fn sci_clear_campaign(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mIsCampaign = false)
+    sci_fields(m).mIsCampaign = false
 }
 pub(crate) fn sci_clear_scroll(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mScrollBriefingToEnd = false)
+    sci_fields(m).mScrollBriefingToEnd = false
 }
 pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
     with_rec!(form, MainForm, MfF, |r| r.mInfoBlinking = blinking)
@@ -318,22 +318,22 @@ pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
 // ---- the scenario intro manager's open files (its record's `FSFileSpec*`s) (LLE/UI round 4, fork D)
 
 pub(crate) fn sci_map(m: usize) -> usize {
-    with_rec!(m, SciForm, SciF, |r| r.mMap as usize)
+    sci_fields(m).mMap as usize
 }
 pub(crate) fn sci_file(m: usize) -> usize {
-    with_rec!(m, SciForm, SciF, |r| r.mFile as usize)
+    sci_fields(m).mFile as usize
 }
 pub(crate) fn sci_sound(m: usize) -> usize {
-    with_rec!(m, SciForm, SciF, |r| r.mSound as usize)
+    sci_fields(m).mSound as usize
 }
 pub(crate) fn sci_map_null(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mMap = core::ptr::null_mut())
+    sci_fields(m).mMap = core::ptr::null_mut()
 }
 pub(crate) fn sci_file_null(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mFile = core::ptr::null_mut())
+    sci_fields(m).mFile = core::ptr::null_mut()
 }
 pub(crate) fn sci_sound_null(m: usize) {
-    with_rec!(m, SciForm, SciF, |r| r.mSound = core::ptr::null_mut())
+    sci_fields(m).mSound = core::ptr::null_mut()
 }
 
 // ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)
@@ -376,7 +376,7 @@ pub(crate) fn sci_spec_from_sound(m: usize, spec: usize) {
 pub(crate) fn sci_find_file(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> i64 {
     let mut file = sci_file(m);
     let r = crate::screens::fs_direct::data_find_file(name, crate::screens::game_cpp::EeScreensShimPtrOut(&mut file));
-    with_rec!(m, SciForm, SciF, |r| r.mFile = file as *mut _);
+    sci_fields(m).mFile = file as *mut _;
     r as i64
 }
 

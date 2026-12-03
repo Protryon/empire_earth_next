@@ -280,8 +280,6 @@ extern "C" void* ee_scenariocpp_text_op(EeScenarioTextContext* inContext, uint32
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEEnvironmentManager.h"
 #include "ee/EEMiniMap.h"
-#include "lle/UIFormManager.h"
-#include "ee/EEUISCIFormManager.h"
 #include "ee/EECalamityClass.h"
 
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
@@ -720,7 +718,7 @@ extern "C" int64_t ee_scenariocpp_world_y(EESMHostContext* inContext, uint32_t i
         return 0;
     case EE_SCENARIO_WY_SOUND_REGISTER: gSoundManager->RegisterOneShotSound((unsigned long)a[0], (unsigned long)a[1]);
         return 0;
-    case EE_SCENARIO_WY_SCI_FORM: return SMEPtr(EEUISCIFormManager::Get());
+    case EE_SCENARIO_WY_SCI_FORM: return (int64_t)ee_screens_sci_get();
     case EE_SCENARIO_WY_SECTION_CLEAR: gWorld.mScenarioManager->mMediaStrings.GetSection((unsigned long)a[0]) = UWideString(gEmptyString);
         return 0;
     case EE_SCENARIO_WY_SECTION_APPEND: gWorld.mScenarioManager->mMediaStrings.GetSection((unsigned long)a[0]) = gWorld.mScenarioManager->mMediaStrings.GetSection((unsigned long)a[0]) + (UWideString("\n") + inContext->mEffect->mDescription);
@@ -728,7 +726,7 @@ extern "C" int64_t ee_scenariocpp_world_y(EESMHostContext* inContext, uint32_t i
     case EE_SCENARIO_WY_SOUND_OBJECT: return SMEPtr(EESoundObject::Get((unsigned long)a[0]));
     case EE_SCENARIO_WY_SOUND_PLAY: ((EESoundObject*)(intptr_t)a[0])->Play();
         return 0;
-    case EE_SCENARIO_WY_FORM_BLINK: ((EEUISCIFormManager*)(intptr_t)a[0])->SetBlinking(true);
+    case EE_SCENARIO_WY_FORM_BLINK: ee_screens_sci_set_blinking(true);
         return 0;
     case EE_SCENARIO_WY_MSG_TEXT: SMEMessageOf(a[0])->mText += SMERunOf(inContext)->mText;
         return 0;
