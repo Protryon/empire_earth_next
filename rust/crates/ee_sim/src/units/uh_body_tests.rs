@@ -9,6 +9,8 @@ struct Mock {
     answers: BTreeMap<(i32, u64, u64, i64), i64>,
     floats: BTreeMap<i32, f32>,
     rust: Vec<&'static str>,
+    keys: BTreeMap<u64, FarmKey>,
+    loads: Vec<(u8, u64, Vec<u64>, bool)>,
 }
 
 impl Mock {
@@ -56,6 +58,21 @@ impl UhHost for Mock {
     fn farm_drop_sites(&mut self, _farm: u64, _sites: u64) -> bool {
         self.rust.push("sites");
         true
+    }
+    fn farm_key(&mut self, unit: u64) -> FarmKey {
+        self.keys.get(&unit).copied().unwrap_or_default()
+    }
+    fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
+        self.loads.push((kind, container, units.clone(), arg));
+        *self.answers.get(&(-1, container, 0, 0)).unwrap_or(&0)
+    }
+    fn add_load_units(&mut self, _goal: u64, _units: &[u64]) {
+        self.rust.push("add_load");
+    }
+    fn filter_loadable(&mut self, _transport: u64, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {
+        // the mock rejects the odd handles
+        rejected.extend(units.iter().copied().filter(|u| u % 2 == 1));
+        units.retain(|u| u % 2 == 0);
     }
 }
 
@@ -156,6 +173,18 @@ fn farms_lists_and_sorting() {
         fn farm_drop_sites(&mut self, f: u64, s: u64) -> bool {
             self.0.farm_drop_sites(f, s)
         }
+        fn farm_key(&mut self, u: u64) -> FarmKey {
+            self.0.farm_key(u)
+        }
+        fn new_load(&mut self, k: u8, c: u64, u: &mut Vec<u64>, a: bool) -> u64 {
+            self.0.new_load(k, c, u, a)
+        }
+        fn add_load_units(&mut self, g: u64, u: &[u64]) {
+            self.0.add_load_units(g, u)
+        }
+        fn filter_loadable(&mut self, t: u64, u: &mut Vec<u64>, r: &mut Vec<u64>) {
+            self.0.filter_loadable(t, u, r)
+        }
     }
     free_farms(&mut Ending(&mut h, &mut calls), 8, &mut out);
     assert_eq!(out, vec![9, 9]);
@@ -165,15 +194,88 @@ fn farms_lists_and_sorting() {
     let mut farms = [1, 2];
     sort_farms(&mut h, &mut farms, 0, 0, true);
     assert_eq!(farms, [1, 2]);
-    assert!(h.asked(EE_UNITS_UH_SORT_FARMS).is_empty());
+    assert!(h.asked(EE_UNITS_UH_OBJECT_ID).is_empty());
+    // the farther first (greater): farm 2's tile is farther from (3, 4)
     let mut h = Mock::default()
         .answer(EE_UNITS_UH_COMPLEX, 1, 0, 0, 10)
         .answer(EE_UNITS_UH_COMPLEX, 2, 0, 0, 20)
-        .answer(EE_UNITS_UH_UNITS_ID, 0, 0, 0, 2)
-        .answer(EE_UNITS_UH_UNITS_ID, 0, 0, 1, 1);
+        .answer(EE_UNITS_UH_OBJECT_ID, 0, 10, 0, 1)
+        .answer(EE_UNITS_UH_OBJECT_ID, 0, 20, 0, 2);
+    h.keys.insert(10, FarmKey { tile_x: 3, tile_y: 5, ..Default::default() });
+    h.keys.insert(20, FarmKey { tile_x: 9, tile_y: 9, ..Default::default() });
     sort_farms(&mut h, &mut farms, 3, 4, true);
     assert_eq!(farms, [2, 1]);
-    assert_eq!(h.asked(EE_UNITS_UH_SORT_FARMS), vec![(EE_UNITS_UH_SORT_FARMS, 0, 1, 3, 4)]);
+    sort_farms(&mut h, &mut farms, 3, 4, false);
+    assert_eq!(farms, [1, 2]);
+}
+
+fn key(built: bool, paid: bool, x: c_long, y: c_long) -> FarmKey {
+    FarmKey { built, paid, tile_x: x, tile_y: y }
+}
+
+/// The C++ comparators as they were written (EETileDistanceLess's, EEFarmDistanceGreater's).
+fn less_cpp(a: &FarmKey, b: &FarmKey) -> bool {
+    let d = |k| distance_squared(0, 0, k);
+    if a.built {
+        if !b.built {
+            return true;
+        }
+        return d(a) < d(b);
+    }
+    if b.built {
+        return false;
+    }
+    if a.paid {
+        if !b.paid {
+            return true;
+        }
+        return d(a) < d(b);
+    }
+    if b.paid {
+        return false;
+    }
+    d(a) < d(b)
+}
+fn greater_cpp(a: &FarmKey, b: &FarmKey) -> bool {
+    let d = |k| distance_squared(0, 0, k);
+    if a.built {
+        if b.built {
+            d(a) > d(b)
+        } else {
+            false
+        }
+    } else if b.built {
+        true
+    } else if a.paid {
+        if b.paid {
+            d(a) > d(b)
+        } else {
+            false
+        }
+    } else if b.paid {
+        true
+    } else {
+        d(a) > d(b)
+    }
+}
+
+#[test]
+fn the_farm_orders_are_the_comparators() {
+    let mut keys = Vec::new();
+    for built in [false, true] {
+        for paid in [false, true] {
+            for (x, y) in [(0, 0), (1, 2), (3, 0), (2, 1)] {
+                keys.push(key(built, paid, x, y));
+            }
+        }
+    }
+    for a in &keys {
+        for b in &keys {
+            assert_eq!(farm_order(0, 0, a, b, false), less_cpp(a, b), "{a:?} {b:?}");
+            assert_eq!(farm_order(0, 0, a, b, true), greater_cpp(a, b), "{a:?} {b:?}");
+        }
+    }
+    assert_eq!(distance_squared(5, 7, &key(false, false, 2, 3)), 25);
 }
 
 #[test]
@@ -190,11 +292,13 @@ fn drop_sites_use_a_list_of_their_own() {
 
 #[test]
 fn the_garrison_rally_load() {
-    let mut h = Mock::default().answer(EE_UNITS_UH_NEW_GARRISON_LOAD, 6, 0, 0, 60);
+    let mut h = Mock::default().answer(EE_UNITS_UH_COMPLEX, 6, 0, 0, 66).answer(-1, 66, 0, 0, 60);
     assert_eq!(garrison_rally_load(&mut h, 6), 0);
     assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UH_DELETE_GOAL);
+    assert_eq!(h.loads, vec![(GOAL_LOAD_GARRISON, 66, vec![], true)]);
     let mut h = Mock::default()
-        .answer(EE_UNITS_UH_NEW_GARRISON_LOAD, 6, 0, 0, 60)
+        .answer(EE_UNITS_UH_COMPLEX, 6, 0, 0, 66)
+        .answer(-1, 66, 0, 0, 60)
         .answer(EE_UNITS_UH_LOAD_VALID, 0, 60, 0, 1)
         .answer(EE_UNITS_UH_GOAL_CLONE, 0, 60, 0, 61);
     assert_eq!(garrison_rally_load(&mut h, 6), 61);
@@ -213,11 +317,13 @@ fn load_goals_traits_and_research() {
         .answer(EE_UNITS_UH_IS_EPOCH, 0, 0, 2, 1);
     assert_eq!(research_node(&mut h, 9, 2), (EE_UNITS_RESEARCH_FOUND | EE_UNITS_RESEARCH_EPOCH, 3));
     let mut h = Mock::default()
-        .answer(EE_UNITS_UH_UNITS_SIZE, 0, 0, 0, 1)
-        .answer(EE_UNITS_UH_UNITS_ID, 0, 0, 0, 4)
-        .answer(EE_UNITS_UH_REJECTED_SIZE, 0, 0, 0, 1)
-        .answer(EE_UNITS_UH_REJECTED_ID, 0, 0, 0, 5);
+        .answer(EE_UNITS_UH_COMPLEX, 4, 0, 0, 40)
+        .answer(EE_UNITS_UH_COMPLEX, 5, 0, 0, 51)
+        .answer(EE_UNITS_UH_OBJECT_ID, 0, 40, 0, 4)
+        .answer(EE_UNITS_UH_OBJECT_ID, 0, 51, 0, 5);
     assert_eq!(transport_filter(&mut h, 1, &[4, 5]), (vec![4], vec![5]));
+    assert_eq!(load_goal_new(&mut h, 3, 4, &[5, 4], false), 0);
+    assert_eq!(h.loads, vec![(3, 40, vec![51, 40], false)]);
 }
 
 #[test]

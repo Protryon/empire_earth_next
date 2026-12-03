@@ -839,6 +839,12 @@ pub unsafe extern "C" fn ee_units_tr_filter_loadable(
     }
 }
 
+/// `FilterLoadable` over Rust lists.
+pub fn tr_filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64, rejected: &mut Vec<u64>) {
+    let (mut h, cls) = game(class);
+    tr::filter_loadable(&mut h, cls, units, transport, rejected);
+}
+
 /// `EEUnitClass::HasArrived` of the naval transport.
 #[no_mangle]
 pub extern "C" fn ee_units_tr_naval_has_arrived(unit: u64, value: f32) -> bool {

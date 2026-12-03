@@ -308,15 +308,6 @@ static const int sGoalHostRegistered = (ee_units_goal_register_host(GoalOp), 0);
 
 // (the location goal, location.rs: its constructors and accessors are inline in ee/EEUnitGoal.h)
 
-EEUGRust* EEUGRust::NewLoad(unsigned char inKind, EEComplexUnit* inContainer, std::vector<EEComplexUnit*>& inUnits,
-                            bool inArg)
-{
-    std::sort(inUnits.begin(), inUnits.end(),
-              [](EEComplexUnit* inFirst, EEComplexUnit* inSecond) { return inFirst->mUnitID < inSecond->mUnitID; });
-    inUnits.erase(std::unique(inUnits.begin(), inUnits.end()), inUnits.end());
-    return reinterpret_cast<EEUGRust*>(ee_units_goal_new_load(inKind, inArg, Handle(inContainer), &inUnits));   // goal_calls.rs
-}
-
 void EEUGRust::DumpOutOfSynch(FILE* inFile) { Goal(EE_UNITS_GOAL_DUMP, this, 0, 0, NULL, NULL, NULL, inFile); }
 
 void EEUGRust::GetDebugLine(UWideString& ioText) { Goal(EE_UNITS_GOAL_DEBUG_LINE, this, 0, 0, NULL, NULL, &ioText); }
@@ -405,8 +396,6 @@ static EEComplexUnit* ComplexOf(uint32_t inID) { return EEUnitHandleResolved<EEC
 static GE3DPoint sUhPoint;
 static GE3DPoint sUhGround;
 static long sUhXY[2];
-static std::vector<EEComplexUnit*> sUhUnits;
-static std::vector<EEComplexUnit*> sUhRejected;
 static EECivPower sUhPower;
 static GETransformation sUhTransformation;
 
@@ -424,33 +413,12 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_X: return sUhXY[0];
     case EE_UNITS_UH_Y: return sUhXY[1];
     case EE_UNITS_UH_NEAREST_FOOTPRINT: ee_units_eu_nearest_footprint_tile(static_cast<EEUnit*>(ComplexOf(UhID(inA))), UhNode(inB)->mUnit, &(sUhXY[0] = (long)inC), &(sUhXY[1] = (long)inD)); return 0;
-    case EE_UNITS_UH_UNITS_CLEAR: sUhUnits.clear(); return 0;
-    case EE_UNITS_UH_UNITS_PUSH: sUhUnits.push_back(ComplexOf(UhID(inA))); return 0;
-    case EE_UNITS_UH_UNITS_SIZE: return (int64_t)sUhUnits.size();
-    case EE_UNITS_UH_UNITS_ID: return (uint32_t)sUhUnits[(size_t)inC]->mUnitID;
-    case EE_UNITS_UH_SORT_FARMS: {
-        // the farm sorts of EEMBuildUnit and EEMSmartFarmers (inB: the farther first) around the tile (inC, inD): the
-        // order is gamecpp msg_objs.rs's, the sort the C++'s (was EEMessage.cpp's EESortFarms)
-        long theX = (long)inC, theY = (long)inD;
-        bool theGreater = inB != 0;
-        std::sort(sUhUnits.begin(), sUhUnits.end(), [=](EEComplexUnit* inFirst, EEComplexUnit* inSecond) {
-            return ee_gamecpp_farm_order(theX, theY, inFirst, inSecond, theGreater);
-        });
-        return 0;
-    }
     case EE_UNITS_UH_NODE_CALAMITY_CLASS: return EEObj(((EECalamityClass*)ee_gamecpp_calamity_class_of(EECalamityManager::GetInstance(), (EECalamityEnum)UhObject<EETechTreeNode>(inB)->mData->mCalamity)));
     case EE_UNITS_UH_CAN_CAST_AT: return (int64_t)ee_gamecpp_calamity_class_can_cast(UhObject<EECalamityClass>(inB), ComplexOf(UhID(inA)), (const float(*)[3])&(sUhPoint).mX, (unsigned long)(int32_t)inC, (unsigned long)(int32_t)(inC >> 32), true, (uint32_t)inD != 0xffffffffu ? UnitOf((uint32_t)inD) : NULL);
     case EE_UNITS_UH_RESET_POINT: sUhPoint = GE3DPoint(); return 0;
     case EE_UNITS_UH_TILE_DOPPELGANGERS: return (int64_t)UhObject<EETile>(inB)->GetNumDoppelgangers();
     case EE_UNITS_UH_TILE_DOPPELGANGER_UNIT: return EEObj(UhObject<EETile>(inB)->mDoppelgangers[(size_t)inC]->mUnit);
     case EE_UNITS_UH_CLEAR_AIR_TRAFFIC: ee_units_atc_clear_airport_queue(ComplexOf(UhID(inA))->GetPlayer()->mAirTraffic[ComplexOf(UhID(inA))->GetUnitClass()->mAirTrafficType - 1], ComplexOf(UhID(inA)), 0); return 0;
-    case EE_UNITS_UH_NEW_GARRISON_LOAD: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewLoad(kGoalLoadGarrison, ComplexOf(UhID(inA)), sUhUnits, true)));
-    case EE_UNITS_UH_ADD_LOAD_UNITS: ee_units_goal_add_load_units(UhObject<EEUnitGoal>(inB)->Base(), &sUhUnits); return 0;
-    case EE_UNITS_UH_NEW_LOAD: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewLoad((unsigned char)inC, ComplexOf(UhID(inA)), sUhUnits, inD != 0)));
-    case EE_UNITS_UH_REJECTED_CLEAR: sUhRejected.clear(); return 0;
-    case EE_UNITS_UH_FILTER: ee_units_ucn_filter_loadable(EEUnitClass::H((EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ComplexOf(UhID(inA))->mUnitClass))), EEUnitClass::H((&sUhUnits)), EEUnitClass::H((ComplexOf(UhID(inA)))), EEUnitClass::H((&sUhRejected))); return 0;
-    case EE_UNITS_UH_REJECTED_SIZE: return (int64_t)sUhRejected.size();
-    case EE_UNITS_UH_REJECTED_ID: return (uint32_t)sUhRejected[(size_t)inC]->mUnitID;
     case EE_UNITS_UH_NODE_BUNDESWEHR: return gCivPowersManager.GetPower(kCivPowerBundeswehr, sUhPower = EECivPower()) && sUhPower.mTechnology == UhObject<EETechTreeNode>(inB)->mData->mPrerequisite1;
     case EE_UNITS_UH_GROUND_POINT: gWorld.GetMap()->GetGroundPoint(GE3DPoint(f[0], f[1], 0.0f), sUhGround = GE3DPoint()); return 0;
     case EE_UNITS_UH_RESET_TRANSFORMATION: sUhTransformation = GETransformation(); return 0;

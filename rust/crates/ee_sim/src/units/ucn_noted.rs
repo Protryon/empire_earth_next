@@ -132,6 +132,15 @@ pub unsafe extern "C" fn ee_units_ucn_filter_loadable(class: u64, units: u64, tr
     done(n);
 }
 
+/// `FilterLoadable` (note 6) over Rust lists (units round 22: the uh host's lists were C++ vectors).
+pub fn filter_loadable_list(class: u64, units: &mut Vec<u64>, transport: u64, rejected: &mut Vec<u64>) {
+    let mut n = note(6);
+    n.c(&mut W, class).ul(&mut W, units).u(&mut W, transport).ul(&mut W, rejected);
+    crate::units::cls_host::tr_filter_loadable_list(class, units, transport, rejected);
+    n.ul(&mut W, units).ul(&mut W, rejected);
+    done(n);
+}
+
 /// `FindBoardingLocation` (note 32).
 ///
 /// # Safety

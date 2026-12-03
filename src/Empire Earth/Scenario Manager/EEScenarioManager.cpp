@@ -528,7 +528,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_GOAL_CAST_TRANSPORT: return SMEPtr(inRun->mGoal = EELoadTransportGoalCast(SMEComplex(a[0])->GetGoal()));
     case EE_SCENARIO_WX_GOAL_ADD_LOAD: ee_units_goal_add_load_units(inRun->mGoal->Base(), &inRun->mLoad);
         return 0;
-    case EE_SCENARIO_WX_GOAL_NEW_LOAD: return SMEPtr(inRun->mGoal = EEUGRust::NewLoad((long)a[0], SMEComplex(a[1]), inRun->mLoad, true));
+    case EE_SCENARIO_WX_GOAL_NEW_LOAD: return SMEPtr(inRun->mGoal = (EEUGRust*)ee_units_goal_new_load((uint8_t)a[0], true, (uint64_t)(uintptr_t)SMEComplex(a[1]), &inRun->mLoad));
     case EE_SCENARIO_WX_SET_RUN_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)SMEComplex(a[0]), (uint64_t)(uintptr_t)inRun->mGoal, 0, (int32_t)0);
         return 0;
     case EE_SCENARIO_WX_SET_RUN_GOAL_CLONE: ee_units_unit_set_goal((uint64_t)(uintptr_t)SMEComplex(a[0]), (uint64_t)inRun->mGoal->Call(EE_UNITS_GOAL_CLONE, 0, inRun->mGoal->mB1C), 0, (int32_t)0);
@@ -761,7 +761,7 @@ extern "C" int64_t ee_scenariocpp_world_y(EESMHostContext* inContext, uint32_t i
         return 0;
     case EE_SCENARIO_WY_CU_UNITS_CLEAR: sSMEUnits.clear();
         return 0;
-    case EE_SCENARIO_WY_CU_QUEUE_GARRISON: ee_units_unit_queue_goal((uint64_t)(uintptr_t)inContext->mUnit->GetComplexUnit(), (uint64_t)(uintptr_t)(EEUGRust::NewLoad(kGoalLoadGarrison, inContext->mUnit->GetComplexUnit(), sSMEUnits, false)), (uint32_t)(0));
+    case EE_SCENARIO_WY_CU_QUEUE_GARRISON: ee_units_unit_queue_goal((uint64_t)(uintptr_t)inContext->mUnit->GetComplexUnit(), (uint64_t)(uintptr_t)(ee_units_goal_new_load(kGoalLoadGarrison, false, (uint64_t)(uintptr_t)inContext->mUnit->GetComplexUnit(), &sSMEUnits)), (uint32_t)(0));
         return 0;
     case EE_SCENARIO_WY_CU_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, inContext->mUnit->GetComplexUnit(), (long)a[0], 0, 0);
         return 0;

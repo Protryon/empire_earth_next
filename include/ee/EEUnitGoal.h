@@ -86,10 +86,7 @@ public:
 
     // an attack on a unit's target (kGoalAttackUnit; ee_combat goal_objects.rs)
     EEUnit* GetAttackTarget() const;
-    // a load goal (kGoalLoadTransport, kGoalLoadGarrison): the container and the units, all referenced; inUnits is
-    // sorted by id and loses its duplicates, as the original constructors did to the caller's list
-    static EEUnitGoal* NewLoad(unsigned char inKind, EEComplexUnit* inContainer, std::vector<EEComplexUnit*>& inUnits,
-                               bool inArg);
+    // (a load goal: ee_units_goal_new_load, goal_calls.rs)
     // a gather goal (kGoalGather): the resource and the storage, both referenced (EEUGGather(inResource, inStorage,
     // inArg)); its resource
     static EEUnitGoal* NewGather(EEUnit* inResource, EEUnit* inStorage, bool inArg);
