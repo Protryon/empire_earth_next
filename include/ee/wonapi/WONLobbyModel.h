@@ -19,15 +19,8 @@ public:
         this->MSetText(LobbyMF::FriendName, inName);
         this->MSet(LobbyMF::FriendUserId, (intptr_t)inUserId);
     }
-    void SetLocation(const IPAddr& inAddress, const GUIString& inLocation, int inFlags)
-    {
-        this->M(LobbyMC::FriendSetLocation, (intptr_t)inAddress.GetValue(), (intptr_t)inLocation.mData.get(), inFlags);
-    }
-    unsigned long GetUserId() { return (unsigned long)this->MGet(LobbyMF::FriendUserId); }
     GUIString GetName() const { return this->MText(LobbyMF::FriendName); }
-    unsigned char GetFlags() const { return (unsigned char)this->MGet(LobbyMF::FriendFlags); }
     IPAddr GetAddress() const { return this->MAddr(LobbyMF::FriendAddress); }
-    GUIString GetLocation() const { return this->MText(LobbyMF::FriendLocation); }
 #include EE_WON_DRV(Model_LobbyFriend) // the drivers' members
 };
 
@@ -42,7 +35,6 @@ public:
     unsigned short GetId() { return (unsigned short)this->MGet(LobbyMF::GroupId); }
     GUIString GetName() const { return this->MText(LobbyMF::GroupName); }
     unsigned short GetCaptainId() const { return (unsigned short)this->MGet(LobbyMF::GroupCaptainId); }
-    unsigned long GetFlags() const { return (unsigned long)this->MGet(LobbyMF::GroupFlags); }
     SmartPtr<LobbyClientList> GetClients() const { return SmartPtr<LobbyClientList>((LobbyClientList*)this->MGet(LobbyMF::GroupClients)); }
 #include EE_WON_DRV(Model_LobbyGroup) // the drivers' members
 };
@@ -52,14 +44,10 @@ public:
 class LobbyServer : public LobbyModelObject {
 public:
     LobbyServer() : LobbyModelObject(EeWonModelKind::Server) {}
-    void Disconnect() { this->M(LobbyMC::ServerDisconnect, (intptr_t)time(NULL)); }
     SmartPtr<LobbyClient> RemoveClient(unsigned short inId) { return LobbyModelHeld<LobbyClient>(this->M(LobbyMC::ServerRemoveClient, inId)); }
     // 0x7aa370 (int: EELobbyGame at 0x692c7e zero-extends the id it passes)
-    LobbyClient* GetClient(int inId) { return (LobbyClient*)this->M(LobbyMC::ServerGetClient, inId); }
     LobbyClient* FindClientByWONId(unsigned long inId) { return (LobbyClient*)this->M(LobbyMC::ServerFindByWonId, (intptr_t)inId); }
     LobbyClient* GetMyClient() { return (LobbyClient*)this->M(LobbyMC::ServerMyClient); }
-    LobbyGroup* GetGroup(int inId) { return (LobbyGroup*)this->M(LobbyMC::ServerGroup, inId); }
-    bool IsConnected() { return this->M(LobbyMC::ServerConnected) != 0; }
 
     unsigned short GetMyClientId() const { return (unsigned short)this->MGet(LobbyMF::ServerMyClientId); }
     GUIString GetName() const { return this->MText(LobbyMF::ServerName); }
@@ -89,7 +77,6 @@ public:
     void Clear() { this->M(LobbyMC::GameListClear); }
     void Rewind() { this->M(LobbyMC::GameListRewind); }
     bool HasMore() { return this->M(LobbyMC::GameListHasMore) != 0; }
-    LobbyGame* Next() { return (LobbyGame*)this->M(LobbyMC::GameListNext); } // NULL at the end, where the original read past it
     bool IsEmpty() { return this->M(LobbyMC::GameListIsEmpty) != 0; }
     long GetType() const { return (long)this->MGet(LobbyMF::GameListType); }
 #include EE_WON_DRV(Model_LobbyGameList) // the drivers' members
