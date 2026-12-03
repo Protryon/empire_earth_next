@@ -2,20 +2,12 @@
 // UNIT-FLAGS: -O2 -MD -GR -GX -DEE_DINKUM_SXL233
 #include <windows.h>
 #include <string>
-#include <list>
-#include <vector>
-#include <map>
 #include "lle/LowLevelEngine.h"
 #include "ee/wonapi/WONLobbyPlatform.h" // CreateNativeWindow
 #include "rust/won_gui/gamewin.h"
-#include <string.h>
-#include <set>
 #include "ee/wonapi/WONLobbyStretchImage.h"
 #include "lle/GETextureManager.h"
-#include <stdlib.h>
 #include <stddef.h>
-#include <cstdio>
-#include <exception>
 #include "ee/wonapi/WONLobbyConfig.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
 #include "ee/wonapi/WONGUIShell.h"
@@ -23,17 +15,7 @@
 #include "rust/won_gui/cfgkind.h"
 #include "rust/won_gui/compcfg.h"
 #include "rust/won_gui/shell.h"
-#include "rust/won_gui/skinobj.h"
 #include "rust/won_gui/cfgload.h"
-#include "rust/won_gui/cfgcomp.h"
-#include "rust/won_gui/cfgset.h"
-#include "rust/won_gui/cfgtab.h"
-#include "rust/won_gui/cfgbody.h"
-#include <ctype.h>
-#include <deque>
-#include <algorithm>
-#include <cctype>
-#include <stdio.h>
 using namespace WONAPI;
 // The popup stack, the modal dialog, the message loop, focus and the caches are ee_won's Rust manager (wmobj.rs,
 // wmcache.rs; R6 WON round 33); the window set, the event list, the timers, the broadcasts, the event loop and the

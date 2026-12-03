@@ -533,9 +533,6 @@ public:
     SmartPtr<ColorScheme> mColorScheme;
     #include EE_WON_DRV(GUI_ComponentConfig) // the drivers' members (the media kinds' calls: cfgbody.rs's bodies)
 };
-// the original config classes' names (kinds of ComponentConfig: a container's is CfgNewOfKind(EeWonCfgKind::Container))
-typedef ComponentConfig ContainerConfig, ImageConfig, StretchImageConfig, StretchCenterImageConfig, ImageFilterConfig,
-    FontConfig, PercentLayoutConfig, ColorSchemeConfig;
 ComponentConfig* CfgNewOfKind(EeWonCfgKind); // a config of a kind (WindowManager.cpp)
 // a component of a type for the resource table's allocators (the original's one-line CompFactory statics)
 template<class T> Component* NewComponentOf() { return new T; }
@@ -575,9 +572,7 @@ template <class T> void SafeGetComponent(ComponentConfig* inConfig, SmartPtr<T>&
     SafeGetComponent(inConfig, outPtr, inName, inFile, inLine);
     outPtr->mControlId = inControlId;
 }
-// SafeConfigGetComponent of a Rust-made class without a view (its class k)
-inline Component* SafeConfigGetMade(Component* c,EeWonMadeClass k,const char* name)
-{ if (!ee_won_comp_made_is(c,k)) throw ConfigObjectException(std::string("Invalid ") + name); return c; }
+#include EE_WON_DRV(GUI_ConfigFns) // SafeConfigGetMade, RawImage32 (the drivers')
 // SafeGetComponent of a Rust-made class without a view: the named component must be one of class k
 inline void SafeGetMade(ComponentConfig* inConfig, SmartPtr<Component>& outPtr, EeWonMadeClass k, const char* inName, const char* inFile, int inLine)
 {
@@ -992,8 +987,6 @@ inline void WONFrame::Copy(const WONFrame& f)
     else this->mImage=f.mImage->Duplicate();
     this->mLeft=f.mLeft; this->mTop=f.mTop; this->mRight=f.mRight; this->mBottom=f.mBottom;
 }
-// a new image component of the image (no reference yet; compmade.rs)
-typedef RawImage RawImage32;
 inline SmartPtr<Image> Image::Duplicate() { return WONImageAdopt<Image>(this->Call(EeWonImageCall::Duplicate)); }
 inline SmartPtr<NativeImage> Image::GetNative(DisplayContext* c) { return WONImageAdopt<NativeImage>(this->Call(EeWonImageCall::Native,(intptr_t)c)); }
 inline SmartPtr<RawImage> NativeImage::GetRaw() { return WONImageAdopt<RawImage>(this->Call(EeWonImageCall::Raw)); }

@@ -113,16 +113,9 @@ private:
 };
 // the empty GUIString (_$E31; GUIStringSingleton.cpp's until R6 WON GUI round 39)
 inline GUIString gEmptyGUIString;
-// the lobby's formatted texts (0x34a100, cdecl; StringLocalize::GetStr: localize.rs): the format with <s1>, <s2> and
-// <s3> replaced by the given strings
-inline GUIString LobbyFormatString(const GUIString& f, const GUIString& a) { return (GUIStringData*)ee_won_gui_localize(&f, &a, NULL, NULL, 1); }
-inline GUIString LobbyFormatString2(const GUIString& f, const GUIString& a, const GUIString& b) { return (GUIStringData*)ee_won_gui_localize(&f, &a, &b, NULL, 2); }
-inline GUIString LobbyFormatString3(const GUIString& f, const GUIString& a, const GUIString& b, const GUIString& c)
-{ return (GUIStringData*)ee_won_gui_localize(&f, &a, &b, &c, 3); }
+#include EE_WON_DRV(Resource_ns) // the lobby's formatted texts (the drivers'; the game's are localize.rs's)
 // a new text with no reference yet (the original's `new GUIStringData(...)`)
 inline GUIStringData* NewGUIStringData(const GUIString& inText) { return (GUIStringData*)ee_won_gstr_new(EeWonGstrOp::NewCopy, inText.mData.mPtr, 0, 0); }
-
-// 0x377f40: static resource string by 32-bit index (borrowed).
 
 // A resource group (a ConfigObject: STRING, IMAGE, SOUND, FONT, COLOR and BACKGROUND lines) and the table of groups.
 // Since R6 WONLobby round 25 both are ee_won_gui compcfg.rs objects (the maps, the handlers, the reads, the look-ups,
@@ -146,26 +139,9 @@ protected:
 };
 typedef SmartPtr<ResourceConfigTable> ResourceConfigTablePtr; // SDK type
 
-// CriticalSection: ee/EEWonNet.h
-
-
 // WONFile (a file name split into its parts; wonfile.rs EeWonFile) is the drivers' since R6 WON round 54: the game
 // reads a file's modify time on the Rust file directly
 #include EE_WON_DRV(Resource_WONFile)
-
-
-
-
-
-
-
-
-// Server resources.
-
-
-// Popup texts (declarations only).
-
-
 }
 
 #include "ee/wonapi/WONLobbyResourceGlobals.h"
