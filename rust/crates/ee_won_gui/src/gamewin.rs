@@ -266,6 +266,11 @@ pub(crate) fn wm_ref_op(manager: isize, op: Op, a: isize, b: isize, c: isize) ->
         Op::WmRef => rf(b, c != 0),
         Op::WmEvent if a == crate::wmobj::EeWonWmEvent::Hold as isize => rf(b, true),
         Op::WmEvent if a == crate::wmobj::EeWonWmEvent::Release as isize => rf(b, false),
+        // GetNextEvent of a Rust-made manager (WindowManager.cpp's last host case until R6 WON round 54)
+        Op::WmNextEvent if is_made_manager(manager) => {
+            made::next_event(manager);
+            Some(0)
+        }
         _ if crate::compobj::is_real_game() => wm_game_op(manager, op, a, b, c),
         _ => None,
     }
@@ -502,6 +507,212 @@ pub(crate) unsafe fn free_window(p: *mut c_void) {
     }
     // SAFETY: its own Rust window
     unsafe { crate::winobj::ee_won_win_free(m.win) };
+}
+
+/// Whether `m` is a Rust-made manager (its RefCount's kind).
+fn is_made_manager(m: isize) -> bool {
+    // SAFETY: a live RefCount (the ops' contract): its kind word after the vtable and the count
+    m != 0 && unsafe { *((m as usize + 12) as *const u32) } == EE_WON_RC_MANAGER
+}
+
+/// The kind of a Rust-made `WindowManager` (R6 WON round 54: the game's `new PlatWindowManager`).
+pub const EE_WON_RC_MANAGER: u32 = ee_won_net::rckind::EeWonRcKind::WindowManager.raw();
+
+/// A Rust-made `WindowManager`: RefCount's head, then its members as the C++ view lays them out (`mRust`,
+/// `mEventForward`, `mWmObj`, `mColorScheme` held, `mImageDecoder`).
+#[repr(C)]
+struct MadeManager {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    plat: *mut EeWonPlatWm,
+    forward: crate::platloop::EeWonPlatForward,
+    wm: *mut EeWonWm,
+    scheme: isize,
+    decoder: *mut crate::imgobj::EeWonImgDecoder,
+}
+const _: () = assert!(
+    std::mem::offset_of!(MadeManager, scheme) == crate::records::EE_WON_WM_SCHEME_AT
+        && std::mem::offset_of!(MadeManager, decoder) == crate::records::EE_WON_WM_DECODER_AT
+);
+
+// the game's image host (`WONImageHost`, registered by WindowManager.cpp) a new manager binds
+static GAME_IMAGE_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+// the default manager (`WindowManager::mDefaultWindowManager`, 0x566270: the last one made, never cleared)
+static DEFAULT_MANAGER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// The game's image host, which a new manager binds (WindowManager.cpp registers it at start-up).
+#[no_mangle]
+pub extern "C" fn ee_won_wm_set_image_host(host: crate::imgobj::EeWonImageHostFn) {
+    GAME_IMAGE_HOST.store(host as usize, std::sync::atomic::Ordering::Release);
+}
+
+/// `WindowManager::GetDefaultWindowManager()`: the last manager made (NULL before one).
+#[no_mangle]
+pub extern "C" fn ee_won_wm_default() -> *mut c_void {
+    DEFAULT_MANAGER.load(std::sync::atomic::Ordering::Acquire) as *mut c_void
+}
+
+fn game_image_host() -> crate::imgobj::EeWonImageHostFn {
+    let f = GAME_IMAGE_HOST.load(std::sync::atomic::Ordering::Acquire);
+    assert!(f != 0, "a window manager made before the game's image host");
+    // SAFETY: a value ee_won_wm_set_image_host stored from an image host
+    unsafe { std::mem::transmute::<usize, crate::imgobj::EeWonImageHostFn>(f) }
+}
+
+// the platform's cursor calls (cursorobj.rs's platform cursors; WindowManager.cpp's kCursorFns until R6 WON round 54)
+extern "C" fn cursor_set_system(c: u32) {
+    // SAFETY: a system cursor's index
+    unsafe { crate::gamehost::plat::PlatCursorSetSystem(c) }
+}
+extern "C" fn cursor_create(bgra: *const u32, w: i32, h: i32, x: i32, y: i32) -> *mut c_void {
+    // SAFETY: the caller's pixels, w x h
+    unsafe { crate::gamehost::plat::PlatCursorCreate(bgra, w, h, x, y) }
+}
+extern "C" fn cursor_set(c: *mut c_void) {
+    // SAFETY: a cursor PlatCursorCreate made (or NULL)
+    unsafe { crate::gamehost::plat::PlatCursorSet(c) }
+}
+extern "C" fn cursor_destroy(c: *mut c_void) {
+    // SAFETY: as above
+    unsafe { crate::gamehost::plat::PlatCursorDestroy(c) }
+}
+static CURSOR_FNS: crate::platcursor::EeWonPlatCursorFns = crate::platcursor::EeWonPlatCursorFns {
+    set_system: cursor_set_system,
+    create: cursor_create,
+    set: cursor_set,
+    destroy: cursor_destroy,
+};
+
+/// `new PlatWindowManager` (`WindowManager::WindowManager`, 0x32b660): the default manager, its tick, the standard
+/// colours (InitColorScheme 0x32c230), the platform manager and the standard cursors (the WON hand from its bits, the
+/// others the system's), an empty multi-decoder, no event forward. No reference yet. The original registered BMP and
+/// WIM decoders here; the port reads PNG and JPEG pictures only (D9; the lobby's glue adds both).
+pub fn new_manager() -> isize {
+    let images = game_image_host();
+    let m = Box::into_raw(Box::new(MadeManager {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_MANAGER,
+        plat: std::ptr::null_mut(),
+        forward: None,
+        wm: std::ptr::null_mut(),
+        scheme: 0,
+        decoder: std::ptr::null_mut(),
+    }));
+    let me = m as *mut c_void;
+    // SAFETY: the new manager, owned here until its last reference
+    let s = unsafe { &mut *m };
+    s.wm = crate::wmobj::ee_won_wm_new(me, Some(crate::guisplit::ee_won_gui_wm_game));
+    DEFAULT_MANAGER.store(m as isize, std::sync::atomic::Ordering::Release);
+    let tick = ee_base::plat_core::time::PlatTimeMilliseconds64() as u32 as isize;
+    // SAFETY: its own Rust manager
+    unsafe {
+        crate::wmobj::ee_won_wm_call(s.wm, EeWonWmCall::SetField, EeWonWmField::LastTimerTick as isize, tick, 0, 0)
+    };
+    s.scheme = crate::gfxrun::ee_won_scheme_new() as isize;
+    rf(s.scheme, true);
+    // SAFETY: the new scheme's 17 colours (its record after RefCount's head)
+    unsafe { crate::wmobj::ee_won_wm_standard_colors((s.scheme as usize + 16) as *mut u32) };
+    s.plat = crate::platwm::ee_won_plat_wm_new(me, None);
+    // SAFETY: the new manager's own parts
+    unsafe { ee_won_wm_bind(me, s.wm, s.plat, images) };
+    // SAFETY: the game's cursor host and the platform's calls
+    unsafe {
+        crate::cursorobj::ee_won_cursor_install_standard(Some(crate::cursorobj::ee_won_cursor_game_host), &CURSOR_FNS)
+    };
+    s.decoder = crate::imgobj::ee_won_img_decoder_new(images);
+    m as isize
+}
+
+/// `~WindowManager` (0x32bff0) at the last reference: every window closed, the platform's windows unregistered, the
+/// platform manager freed and the parts bound again without it, then the members in reverse order (the decoder, the
+/// scheme, the Rust manager last).
+///
+/// # Safety
+/// `p` came from [`new_manager`] and is not used again.
+pub(crate) unsafe fn free_manager(p: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let m = unsafe { Box::from_raw(p as *mut MadeManager) };
+    // SAFETY: its own live parts
+    unsafe {
+        crate::wmobj::ee_won_wm_call(m.wm, EeWonWmCall::CloseAllWindows, 0, 0, 0, 0);
+        crate::platwm::ee_won_plat_wm(m.plat, crate::platwm::EeWonPlatWmCall::UnregisterAll, 0, 0);
+        crate::platwm::ee_won_plat_wm_free(m.plat);
+        ee_won_wm_bind(p, m.wm, std::ptr::null(), game_image_host());
+        crate::imgobj::ee_won_img_decoder_free(m.decoder);
+    }
+    if m.scheme != 0 {
+        rf(m.scheme, false);
+    }
+    // SAFETY: its own Rust manager, freed last
+    unsafe { crate::wmobj::ee_won_wm_free(m.wm) };
+}
+
+/// The manager's members the lobby's glue sets (its `RootNoPopupWindows`, `RootAddJpg`/`Png`,
+/// `RootSetEventForward`, `RootCloseAll`: EELobbyGlueHost.cpp's until R6 WON round 54) and its event pass.
+pub mod made {
+    use super::*;
+    fn of<'a>(m: isize) -> &'a mut MadeManager {
+        // SAFETY: a live manager new_manager made (the callers' contract)
+        unsafe { &mut *(m as *mut MadeManager) }
+    }
+    /// Its platform manager (`mRust`).
+    pub fn plat(m: isize) -> *const EeWonPlatWm {
+        of(m).plat
+    }
+    /// `SetPopupsInOwnWindow(own)`.
+    pub fn set_popups_in_own_window(m: isize, own: bool) {
+        let w = of(m).wm;
+        // SAFETY: its own Rust manager
+        unsafe {
+            crate::wmobj::ee_won_wm_call(w, EeWonWmCall::SetField, EeWonWmField::OwnWindow as isize, own as isize, 0, 0)
+        };
+    }
+    /// `JPGDecoder::Add(&mImageDecoder)` (its four extensions) or `PNGDecoder::Add(&mImageDecoder)`.
+    pub fn add_decoder(m: isize, jpg: bool) {
+        use crate::imgdec::EeWonImgKind as K;
+        let d = of(m).decoder;
+        let exts: &[&std::ffi::CStr] = if jpg { &[c"jpg", c"jpe", c"jpeg", c"pjpeg"] } else { &[c"png"] };
+        for e in exts {
+            // SAFETY: its live decoder, a C string
+            unsafe { crate::imgobj::ee_won_img_decoder_add(d, if jpg { K::Jpg } else { K::Png }, e.as_ptr()) };
+        }
+    }
+    /// `SetEventForward(f)`.
+    pub fn set_event_forward(m: isize, f: crate::platloop::EeWonPlatForward) {
+        of(m).forward = f;
+    }
+    /// One of the manager's methods (`EeWonWmCall`: `MessageLoop()`, `ExitMessageLoop()` ...).
+    pub fn call(m: isize, c: EeWonWmCall, a: isize, b: isize) -> isize {
+        let w = of(m).wm;
+        // SAFETY: its own Rust manager
+        unsafe { crate::wmobj::ee_won_wm_call(w, c, a, b, 0, 0) }
+    }
+    /// `((Window*)w)->PlatformIsVisible()` of a game window (false without its platform window).
+    pub fn window_visible(w: isize) -> bool {
+        let Some(p) = parts(w).map(|p| p.plat).filter(|p| !p.is_null()) else { return false };
+        // SAFETY: the window's live platform window
+        unsafe { ee_won_plat_win(p, P::IsVisible, 0, 0, 0, 0) != 0 }
+    }
+    /// `CloseAllWindows()`.
+    pub fn close_all(m: isize) {
+        let w = of(m).wm;
+        // SAFETY: its own Rust manager
+        unsafe { crate::wmobj::ee_won_wm_call(w, EeWonWmCall::CloseAllWindows, 0, 0, 0, 0) };
+    }
+    /// `GetNextEvent()`: one platform event, the queued events, the paint (platloop.rs), with the platform's wait,
+    /// clock and sleep (`kLoopFns`, WindowManager.cpp's until R6 WON round 54).
+    pub fn next_event(m: isize) {
+        static LOOP_FNS: crate::platloop::EeWonPlatLoopFns = crate::platloop::EeWonPlatLoopFns {
+            wait: crate::gamehost::plat::PlatWindowWaitEvent,
+            now: ee_base::plat_core::time::PlatTimeMilliseconds64,
+            sleep: ee_base::plat_core::time::PlatSleep,
+        };
+        let s = of(m);
+        // SAFETY: its live parts, the platform's calls
+        unsafe { crate::platloop::ee_won_plat_wm_next_event(s.plat, &LOOP_FNS, s.wm, s.forward) };
+    }
 }
 
 // the game's image host (WONImageHost), which makes the windows' offscreen images

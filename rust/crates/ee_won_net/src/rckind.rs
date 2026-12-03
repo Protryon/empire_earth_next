@@ -92,6 +92,8 @@ pub enum EeWonRcKind {
     RustTextRow = 72,
     /// `BrowserComponent` (ee_won_gui compmade.rs, R6 WON round 52)
     Browser = 73,
+    /// the game's `WindowManager` (ee_won_gui gamewin.rs `new_manager`, R6 WON round 54)
+    WindowManager = 74,
     /// a network completion (opobj.rs)
     Completion = 32,
     /// an HTTP connection's or session's reference (rustref.rs, R6 WON lobby and network round 46)

@@ -707,30 +707,18 @@ public:
 
 // The core API is in WONAPICore.h.
 
+// R6 WON round 54: Rust-made (gamewin.rs new_manager, the lobby glue's RootNew; freed by its kind ~WindowManager
+// 0x32bff0); this is its view. The one manager is the platform's (the original's MSWindowManager, the port's
+// PlatWindowManager, folded in: platwm.rs); its event pass is gamewin.rs's (made::next_event).
 class WindowManager : public RefCount {
-protected:
-    static WindowManager* mDefaultWindowManager; // 0x566270, the default manager
-    static DWORD mThreadId; // 0x566274, the GUI thread's id
 public:
-    static WindowManager* GetDefaultWindowManager() { return WindowManager::mDefaultWindowManager; }
-    WindowManager(); // 0x32b660; the class is 0x148 bytes
-    virtual ~WindowManager(); //32bff0
-    // R6 WON GUI round 35: the one manager is the platform's (the original's MSWindowManager, the port's
-    // PlatWindowManager, folded in; platwm.rs): the hooks are its calls, no longer virtual
-    // one platform event (at most 50 ms after the last pass; the lobby's go on to the game's forward function),
-    // the queued events, the paint (platloop.rs)
-    void GetNextEvent() { ee_won_plat_wm_next_event(this->mRust, &kLoopFns, this->mWmObj.p, (EeWonPlatForward)this->mEventForward); }
-    static const EeWonPlatLoopFns kLoopFns; // the platform's wait, clock and sleep (WindowManager.cpp)
-    // the game's interface and the windows' (the surface, the frame, the z order, focus and capture)
-    typedef void (*EventForwardFunc)(const PlatInputEvent& inEvent);
-    bool LockFrame(const uint32_t*& outPixels, int& outWidth, int& outHeight, int& outPitch, int& outLogicalWidth,
-                   int& outLogicalHeight, uint32_t& outSerial)
-    { return ee_won_plat_wm_lock_frame_out(this->mRust, &outPixels, &outWidth, &outHeight, &outPitch, &outLogicalWidth, &outLogicalHeight, &outSerial); }
-    void SetEventForward(EventForwardFunc f) { this->mEventForward = f; }
+    // 0x566270, the default manager (the last one made)
+    static WindowManager* GetDefaultWindowManager() { return (WindowManager*)ee_won_wm_default(); }
+    WindowManager() = delete; // 0x32b660; the class is 0x148 bytes
     #include EE_WON_DRV(GUI_WindowManager) // the drivers' members
     intptr_t Call(EeWonPlatWmCall c, intptr_t a = 0, intptr_t b = 0) const { return ee_won_plat_wm(this->mRust, c, a, b); }
-    EeWonPlatWm* mRust = NULL; // the platform manager (platwm.rs); none after the destructor's body
-    EventForwardFunc mEventForward;
+    EeWonPlatWm* mRust; // the platform manager (platwm.rs); none after the destructor's body
+    void (*mEventForward)(const PlatInputEvent& inEvent); // the lobby's forward of the game window's events
     void SetDefaultFont(Font* font); // inline, defined after Font below
     Font* GetNamedFont(const std::string& n) { return (Font*)this->WmCall(EeWonWmCall::GetNamedFont, (intptr_t)n.data(), (intptr_t)n.size()); } //32c4d0
     Font* GetDefaultFont() { return (Font*)this->WmCall(EeWonWmCall::GetDefaultFont); } //32c540
@@ -738,7 +726,6 @@ public:
     // the decodes: the Rust answer carries the returned SmartPtr's reference
     SmartPtr<NativeImage> DecodeImage(DisplayContext* c, const char* p)
     { SmartPtr<NativeImage> i; i.mPtr = (NativeImage*)this->WmCall(EeWonWmCall::DecodeImage, (intptr_t)c, (intptr_t)p, (intptr_t)strlen(p)); return i; } //32c950
-    SmartPtr<NativeImage> DecodeImage(const char*); //32ccb0
     void CloseAllWindows() { this->WmCall(EeWonWmCall::CloseAllWindows); }
     // 0x32dbe0 is a separate static SetModal(Component*,bool) helper, not a member.
     int DoDialog(Window* w, Component* c) { return (int)this->WmCall(EeWonWmCall::DoDialog, (intptr_t)w, (intptr_t)c); } //32dc50
@@ -771,7 +758,7 @@ public:
     // the Rust manager, freed after every other member (a window's or component's destruction may still call the
     // manager); its held members (the window set, the events, the timers, the broadcasts, the saved popup window,
     // the popup's input and owner components, the caches) go back then
-    struct WmObj { EeWonWm* p; WmObj() : p(NULL) {} ~WmObj() { ee_won_wm_free(this->p); } };
+    struct WmObj { EeWonWm* p; };
     WmObj mWmObj;
     intptr_t WmCall(EeWonWmCall c, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0, intptr_t d = 0) const
     { return ee_won_wm_call(this->mWmObj.p, c, a, b, cc, d); }

@@ -877,6 +877,7 @@ impl EeWonLobbyDlg {
                 let out = |o, x, y, z| {
                     crate::lobbytext::dlg_op(o, x, y)
                         .or_else(|| crate::widgets::dlg_op(self.dialog as isize, o, x, y, z))
+                        .or_else(|| crate::ctlgame::dlg_op(self.dialog as isize, o, x, y, z))
                         .unwrap_or_else(|| self.host_op(o, x, y, z))
                 };
                 if let Some(r) = crate::dlgsplit::game_op(op, a, b, c, &out, self.host) {

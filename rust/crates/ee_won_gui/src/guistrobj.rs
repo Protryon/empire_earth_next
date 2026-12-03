@@ -644,6 +644,12 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one gamewin.rs made
         return unsafe { crate::gamewin::free_window(p as *mut c_void) };
     }
+    // a window manager (R6 WON round 54)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::gamewin::EE_WON_RC_MANAGER {
+        // SAFETY: one gamewin.rs made
+        return unsafe { crate::gamewin::free_manager(p as *mut c_void) };
+    }
     // a colour scheme (R6 WON round 52)
     // SAFETY: as above
     if unsafe { (*p).kind } == crate::gfxrun::EE_WON_RC_SCHEME {

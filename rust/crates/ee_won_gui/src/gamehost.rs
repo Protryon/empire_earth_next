@@ -109,6 +109,12 @@ pub(crate) mod plat {
         pub fn PlatWindowWake();
         pub fn PlatCursorShow(show: i32);
         pub fn PlatCurrentThreadId() -> u32;
+        // the cursors' and the event loop's (WindowManager.cpp's kCursorFns and kLoopFns until R6 WON round 54)
+        pub fn PlatCursorSetSystem(cursor: u32);
+        pub fn PlatCursorCreate(bgra: *const u32, width: i32, height: i32, hot_x: i32, hot_y: i32) -> *mut c_void;
+        pub fn PlatCursorSet(cursor: *mut c_void);
+        pub fn PlatCursorDestroy(cursor: *mut c_void);
+        pub fn PlatWindowWaitEvent(out: *mut c_void, timeout_ms: u32) -> i32;
     }
 }
 

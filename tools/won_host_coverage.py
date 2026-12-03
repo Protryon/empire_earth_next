@@ -293,7 +293,8 @@ CHECKS = [
          # the pings over the lobby's ping logic (R6 WON lobby and network round 41); the lobby music and the logon
          # sound are soundobj.rs's in the game (R6 WON GUI round 41)
          rust=[(RS / "ee_won_lobby" / "src" / "lobbyrun.rs", "game_run_op"),
-               (RS / "ee_won_lobby" / "src" / "lobbyrun.rs", "call")], allowed={}),
+               (RS / "ee_won_lobby" / "src" / "lobbyrun.rs", "call"),
+               (RS / "ee_won_lobby" / "src" / "lobbyrun.rs", "game_window_op")], allowed={}),
     # the lobby's root screen (R6 WON round 32: rootscreen.rs; its host RootScreen.cpp's, in WONLobbyPrv.cpp since round 41)
     dict(enum="EeWonRootScreenOp", header="won_lobby/rootscreen.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],
@@ -358,8 +359,13 @@ CHECKS = [
     # R6 WON lobby and network round 35: the typed config values' containers (the drivers' C++ members since WON lobby/net 43), the logic manager, the error screen
     dict(enum="EeWonCfgValOp", header="won_net/cfgval.h",
          hosts=[ROOT / "tests" / "won" / "drv" / "won_drv_Config_ConfigObject.inl"], rust=[], allowed={}),  # (the drivers' only)
-    dict(enum="EeWonLogicMgrOp", header="won_lobby/logicmgr.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "logicmgr_ref")], allowed={}),
-    dict(enum="EeWonErrScreenOp", header="won_lobby/errscreen.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
+    dict(enum="EeWonLogicMgrOp", header="won_lobby/logicmgr.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "logicmgr_ref"), (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "logicmgr_op")], allowed={}),
+    dict(enum="EeWonErrScreenOp", header="won_lobby/errscreen.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[],
+         allowed={v: "R6 WON round 54: the game builds the dialog in Rust (errscreen.rs game_build, no op); won_logic35's world answers it"
+                  for v in ("DialogNew DialogNoEscape BackgroundNew LabelNew LabelWrap LabelCenter LabelFit TextNew TextAppendError "
+                            "LabelSetText OkTextNew ButtonNew ButtonFlags ButtonSize ButtonFocus LayoutBackground LayoutLabel "
+                            "CenterButton LayoutButton VerticalNew VerticalAdd VerticalLayout AddBackground AddLabel AddButton "
+                            "ButtonDrop OkTextDrop TextDrop LabelDrop BackgroundDrop DialogDrop").split()}),
     # R6 WON GUI round 35: the cursors' calls out (cursorobj.rs)
     # R6 WON GUI round 49: the game's host is Rust's (cursorobj.rs ee_won_cursor_game_host; the handles Rust-made)
     dict(enum="EeWonCursorOp", header="won_gui/cursorobj.h", hosts=[],
