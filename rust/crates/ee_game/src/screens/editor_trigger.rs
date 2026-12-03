@@ -670,7 +670,6 @@ pub fn trigger_jump(kind: u64, selection: u64, first_object: u64, count: u64) ->
 }
 
 /// `EESETriggerJump`'s decision ([`trigger_jump`]): -1 for none, else the screen << 32 | the entry.
-#[no_mangle]
 pub extern "C" fn ee_screens_trigger_jump(
     kind: core::ffi::c_ulong,
     selection: core::ffi::c_ulong,

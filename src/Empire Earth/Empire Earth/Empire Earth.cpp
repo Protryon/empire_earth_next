@@ -46,7 +46,6 @@
 #include "rust/base/math.h"
 #include "rust/game/rts.h"
 #include "ee/EEAIHill.h"
-#include "ee/EETown.h"
 #include "ee/EEAIContinent.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEPathManager.h"
@@ -224,19 +223,19 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::EcLocation: *(GETransformation*)a[0] = CX->mPhysicalModel.GetLocation();
         break;
     case O::EcIsSeen: return EEIsSeen((EEUnit*)p);
-    case O::EcValidTile: return gWorld.GetMap()->mTerrainMesh.GetIsValidTile(UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]));
-    case O::EcValidPoint: return gWorld.GetMap()->mTerrainMesh.GetIsValidPoint(UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]));
-    case O::EcFrontPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh.GetFrontPlane());
+    case O::EcValidTile: return gWorld.GetMap()->mTerrainMesh->GetIsValidTile(UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]));
+    case O::EcValidPoint: return gWorld.GetMap()->mTerrainMesh->GetIsValidPoint(UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]));
+    case O::EcFrontPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh->GetFrontPlane());
         break;
-    case O::EcBackPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh.GetBackPlane());
+    case O::EcBackPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh->GetBackPlane());
         break;
-    case O::EcLeftPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh.GetLeftPlane());
+    case O::EcLeftPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh->GetLeftPlane());
         break;
-    case O::EcRightPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh.GetRightPlane());
+    case O::EcRightPlane: *(EeGe3DPlane*)a[0] = *EECameraRust<EeGe3DPlane>(gWorld.GetMap()->mTerrainMesh->GetRightPlane());
         break;
-    case O::EcScreenLine: gWorld.GetMap()->GetScreenLine(GE2DPoint(f[0], f[1]), *(GE3DLine*)a[0]);
+    case O::EcScreenLine: ee_gamecpp_map_screen_line(GERust(GE2DPoint(f[0], f[1])), GERust(*(GE3DLine*)a[0]));
         break;
-    case O::EcLocationOnLine: return gWorld.mMap->GetLocationOnLine(*(GE3DLine*)a[0], *(GE3DPoint*)a[1], true) != NULL;
+    case O::EcLocationOnLine: return ee_gamecpp_map_location_on_line(gWorld.mMap, (GE3DLine*)a[0], (GE3DPoint*)a[1], true) != NULL;
     default: return EECore11OpC7(inOp, p, a, f);
     }
     return 0;
@@ -304,12 +303,8 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
     case O::EntryNewMultiPlayerEvent: return P64(EECreateScreenEvent(EE_SCREENS_MAIN_MULTI_PLAYER));
     case O::EntryProcessOnMainMenu: ((UIEvent*)p)->ProcessEvent(gUIManager->GetFormByID(kFormMainMenu), NULL);
         break;
-    case O::EntryDereferenceEvent: ((UIEvent*)p)->Dereference();
-        break;
     case O::EntryNewJoinOrHost: return P64(static_cast<EEAction*>(new EEAJoinOrHostAGame((long)a[0], UWideString((const char*)a[1]), UWideString((const char*)a[2]))));
     case O::EntryPostAction: gUserInterface->PostAction((EEAction*)p);
-        break;
-    case O::EntryDereferenceAction: ((EEAction*)p)->Dereference();
         break;
     case O::EntryOpenSavedGame: return EEOpenSaveGameFile(UString((const char*)a[0]), "Saved Games\\", *(FSFileSpec**)a[1]);
     case O::EntryOptionsWriteLock: gWorld.mLobbyOptions.mLock->WriteLock();
@@ -376,7 +371,7 @@ int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     typedef EeGameCpp O;
     switch (inOp) {
     case O::DsRandomPlayer: return P64(gWorld.mPlayers[gPhysics->GetRandom(1L, gWorld.mNumPlayers - 1)]);
-    case O::DsRandomTown: return P64(static_cast<EEAIArea*>(reinterpret_cast<EETown*>((uintptr_t)ee_units_lists_at(PL->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)gPhysics->GetRandom(0L, (long)(unsigned long)ee_units_lists_len(PL->mLists, EE_UNITS_LISTS_TOWNS) - 1)))));
+    case O::DsRandomTown: return P64((reinterpret_cast<EEAIArea*>((uintptr_t)ee_units_lists_at(PL->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)gPhysics->GetRandom(0L, (long)(unsigned long)ee_units_lists_len(PL->mLists, EE_UNITS_LISTS_TOWNS) - 1)))));
     case O::DsLargestLand: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryLand)]));
     case O::DsLargestAny: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryNone)]));
     case O::DsLargestWater: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryWater)]));
@@ -532,8 +527,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::StDeleteEffects: delete ST->mEffectManager;
         break;
-    case O::StDeleteCalamity: delete ST->mCalamityHelper;
-        break;
     case O::StDeleteEnvironment: delete ST->mEnvironmentManager;
         break;
     case O::StNewMap: ST->mMap = new EEMap((long)a[0], (long)a[1], (unsigned long)a[2], gDefaultTerrain);
@@ -542,11 +535,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::StNewEffectManager: ST->mEffectManager = new EEEffectManager;
         break;
-    case O::StNewCalamityHelper: ST->mCalamityHelper = new EEPCalamityHelper;
-        break;
     case O::StNewEnvironmentManager: ST->mEnvironmentManager = new EEEnvironmentManager;
-        break;
-    case O::CalamityHelperReset: ee_gamecpp_pch_reset(((EEPCalamityHelper*)p), true, true);
         break;
     // the options and their slots
     case O::OptPlayer: return P64(&OPT->mPlayers[a[0]]);
@@ -597,8 +586,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     // the players
     case O::PlSetNameFromSlot: PL->mName = ((EEGameOptionsPlayer*)a[0])->mName;
         break;
-    case O::NewWorldPlayer: return P64(EEPlayer::NewHuman(UWideString("World"), 0));
-    case O::NewHumanPlayerNamed: return P64(EEPlayer::NewHuman(SLOT->mName, (unsigned long)a[0]));
     case O::PlSetCivilizationPoints: PL->mCivilization.SetPointsAndMax((long)a[0]);
         break;
     case O::ResourceLevelAmount: return EEGetResourceLevel((long)a[0])->mAmounts[a[1]];
@@ -869,7 +856,6 @@ EEUnit* EEWorld::GetUnit(unsigned long inUnitID)
 // The C++ calls of RTSWorld's bodies (ee_game rts world.rs WorldCpp; were RTSWorld.cpp's)
 extern "C" {
 EeRtsWorldFields* ee_rtswcpp_fields(EEWorld* inWorld) { return inWorld; }
-void ee_rtswcpp_player_delete(EEPlayer* inPlayer) { EEPlayer::Delete(inPlayer); }
 void ee_rtswcpp_map_delete(EEMap* inMap) { delete inMap; }
 void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlayers) { ioChecksum->AddChecksum("RTSWorld", inPlayers); }
 }
@@ -910,8 +896,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::WDeleteScenario: delete W->mScenarioManager;
         break;
-    case O::WDeleteCalamityHelper: delete W->mCalamityHelper;
-        break;
     case O::WDeleteInfluence: delete W->mInfluenceTable;
         break;
     case O::WCreateGhostLock: TSScheduler::CreateCriticalSection(W->mGhostUnitsLock);
@@ -943,11 +927,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::WCreateMiniMap: W->CreateMiniMap((EEGameState*)a[0]);
         break;
     case O::WSetGameSpeed: W->SetGameSpeed(f[0]);
-        break;
-    case O::WSetCalamityHelper: if ((EEPCalamityHelper*)a[0] != W->mCalamityHelper) {   // 0x13c1ad: the same object is kept
-            delete W->mCalamityHelper;
-            W->mCalamityHelper = (EEPCalamityHelper*)a[0];
-        }
         break;
     case O::WOptionsPlayerColorFix: W->mGameOptions.mPlayers[a[0] - 1].mColor = EEColorTable::FindIndex(W->mPlayers[a[0]]->mColor);
         break;
@@ -1003,10 +982,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::HumanSetName: PL->mHumanName = *(UWideString*)a[0];
         break;
-    case O::PlDelete: EEPlayer::Delete(PL);
-        break;
-    case O::NewHumanPlayer: return P64(EEPlayer::NewHuman());
-    case O::NewComputerPlayer: return P64(EEPlayer::NewComputer((UWideString*)p, (unsigned long)a[0]));
     case O::CpRefreshResourceCenters: ee_cp_pl_refresh_resource_centers((uint64_t)p);
         break;
     case O::SaveHasTowns: return EESaveHasTowns((unsigned long)a[0], (unsigned long)a[1]);
@@ -1045,11 +1020,9 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::LogAfterGone: fprintf(stderr, "EE-UNITLIST: placement after a unit no longer in the list (id %08lx), from the head\n", ((RTSUnit*)p)->mUnitID);
         break;
     // the map, the managers and the globals
-    case O::MapFogSeen: ((EEMap*)p)->FogSeen((EEPlayer*)a[0]);
+    case O::MeshReferenceTile: gWorld.mMap->mTerrainMesh->ReferenceTile((long)a[0], (long)a[1]);
         break;
-    case O::MeshReferenceTile: gWorld.mMap->mTerrainMesh.ReferenceTile((long)a[0], (long)a[1]);
-        break;
-    case O::MeshDereferenceTile: gWorld.mMap->mTerrainMesh.DereferenceTile((long)a[0], (long)a[1]);
+    case O::MeshDereferenceTile: gWorld.mMap->mTerrainMesh->DereferenceTile((long)a[0], (long)a[1]);
         break;
     case O::SightRevealScopeNew: return P64(new EESightScope(kSightRevealMap, NULL));   // TSGT (TEST ONLY)
     case O::SightScopeDelete: delete (EESightScope*)p;
@@ -1087,7 +1060,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::AeClearEffects: ee_screens_aem_clear_effects((uintptr_t)&gAEManager);
         break;
-    case O::NewCalamityHelper: return P64(new EEPCalamityHelper);
     case O::SoundSetMuted: gSoundManager->SetIsMuted(a[0] != 0);
         break;
     case O::WonNetClearGameList: ee_won_wonnet_call(gWonNet, EeWonNetCall::ClearGameList, 0, 0, 0);
@@ -1210,7 +1182,6 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
 #include "ee/EECivPowersManager.h"
 #include "lle/FSChunk.h"          // FSPersistentList
 #include "ee/EEPChecksum.h"
-#include "ee/EEPPlayerHelper.h"
 #include "ee/EEPersistentTemplates.h"
 
 #include "ee/EEGlobalStorage.h"
@@ -1511,21 +1482,15 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::UStrFromW: USTR = (const char*)*(UWideString*)a[0];
         break;
     case O::FontCreate: return P64(UIFontTable::FindOrCreateFont(USTR, (unsigned long)a[0], 2, (unsigned long)a[1]));
-    case O::FontDereference: ((GEFont*)p)->Dereference();
-        break;
     case O::PersistChecksum: FSPersistentList::RegisterPersistent(new EEPChecksum(true));
         break;
     case O::PersistRegister: FSPersistentList::RegisterPersistent((void*)p);   // a prototype Rust allocated (gamecpp persistent.rs)
         break;
     case O::PersistMap: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEMap>(4));
         break;
-    case O::PersistPlayers: FSPersistentList::RegisterPersistent(new EEPPlayerHelper);
-        break;
     case O::PersistScenario: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEScenarioManager>(6));
         break;
     case O::PersistEffects: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEffectManager>(0xa));
-        break;
-    case O::PersistCalamity: FSPersistentList::RegisterPersistent(new EEPCalamityHelper);
         break;
     case O::PersistEnvironment: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEnvironmentManager>(0xc));
         break;
@@ -1545,10 +1510,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::FileSpecCreateDirectory: SPEC->CreateDirectory();
         break;
     case O::DataArchivePresent: return PlatPathGetAttributes(gStartupVolume + gStartupDirectory + "data\\data" + gU530B88) != PLAT_ATTR_INVALID;
-    case O::DataPathDereference: gDataPath->Dereference();
-        break;
-    case O::CivPathDereference: gCivilizationDataPath->Dereference();
-        break;
     case O::SetDataPath: gDataPath = (FSPath*)p;
         break;
     case O::SetCivPath: gCivilizationDataPath = (FSPath*)p;
@@ -1706,12 +1667,8 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::FreePhysicsModels: EEFreePhysicsModels();
         break;
-    case O::NewMouse: gMouse = new EEMouse;
-        break;
     case O::MouseLoad: return gMouse->Load(gRasterizer->GetScreen(SCREEN_ID));
     case O::MouseRelease: gMouse->Release();
-        break;
-    case O::DeleteMouse: delete std::exchange(gMouse, nullptr);
         break;
     case O::MouseSetWindowBounds: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false), (float)ee_ge_win_size(gGameWindow->mRust, true)));
         break;
@@ -1901,9 +1858,9 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DuSetLocal: ee_gamecpp_fw_set_local(((EEEffect*)p)->mRecord, (long)(::gWorld.GetCurrentPlayer()->mPlayerID));
         break;
     case O::DuSelectedGroup: return P64(::gWorld.GetCurrentPlayer()->mSelectedGroup);
-    case O::DuPickScreenTile: return P64(::gWorld.mMap->PickScreenTile(SP(0), *(long*)a[1], *(long*)a[2], a[3] != 0));
-    case O::DuTileAt: return P64(::gWorld.mMap->GetTileAt(SP(0), *(long*)a[1], *(long*)a[2]));
-    case O::DuLocationAt: return P64(::gWorld.mMap->GetLocationAt(SP(0), PT(1), a[2] != 0));
+    case O::DuPickScreenTile: return P64(ee_gamecpp_mx_pick_tile(::gWorld.mMap, GERust(SP(0)), (long*)a[1], (long*)a[2], a[3] != 0));
+    case O::DuTileAt: return P64(ee_gamecpp_map_tile_at(::gWorld.mMap, GERust(SP(0)), (long*)a[1], (long*)a[2]));
+    case O::DuLocationAt: return P64(ee_gamecpp_mx_location_at(::gWorld.mMap, GERust(SP(0)), GERust(PT(1)), a[2] != 0));
     // leaving the game
     case O::DuIsClient: return gCommunications->IsClient() == true;
     case O::DuClientConnected: return static_cast<EEClient*>(gCommunications)->GetConnection() != NULL;

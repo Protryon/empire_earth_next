@@ -73,18 +73,18 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
         break;
     case O::MapUpdateCliffs: ee_gamecpp_mx_update_cliffs(W->mMap, 0, W->mMap->mSize, 0, W->mMap->mSize);
         break;
-    case O::MapRaisedCorners: return W->mMap->GetNumRaisedCorners((unsigned long)a[0], (unsigned long)a[1]);
-    case O::MeshSetZ: W->mMap->mTerrainMesh.SetZ((unsigned long)a[0], (unsigned long)a[1], f[0]);
+    case O::MapRaisedCorners: return ee_gamecpp_map_raised_corners(W->mMap, (unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshSetZ: W->mMap->mTerrainMesh->SetZ((unsigned long)a[0], (unsigned long)a[1], f[0]);
         break;
-    case O::MeshValidPoint: return W->mMap->mTerrainMesh.GetIsValidPoint((unsigned long)a[0], (unsigned long)a[1]);
-    case O::MeshValidTile: return W->mMap->mTerrainMesh.GetIsValidTile((unsigned long)a[0], (unsigned long)a[1]);
-    case O::MeshWaterColorSet: W->mMap->mTerrainMesh.SetWaterColorSet((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshValidPoint: return W->mMap->mTerrainMesh->GetIsValidPoint((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshValidTile: return W->mMap->mTerrainMesh->GetIsValidTile((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshWaterColorSet: W->mMap->mTerrainMesh->SetWaterColorSet((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::MeshVertexNormal: W->mMap->mTerrainMesh.ComputeVertexNormal((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshVertexNormal: W->mMap->mTerrainMesh->ComputeVertexNormal((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::MeshSetIsWater: W->mMap->mTerrainMesh.SetIsWater((unsigned long)a[0], (unsigned long)a[1], a[2] != 0);
+    case O::MeshSetIsWater: W->mMap->mTerrainMesh->SetIsWater((unsigned long)a[0], (unsigned long)a[1], a[2] != 0);
         break;
-    case O::MeshShorelines: W->mMap->mTerrainMesh.ComputeShorelines((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshShorelines: W->mMap->mTerrainMesh->ComputeShorelines((unsigned long)a[0], (unsigned long)a[1]);
         break;
     case O::PlayerCount: return (int64_t)W->mPlayers->size();
     case O::Player: return P64((*W->mPlayers)[(size_t)a[0]]);
@@ -135,7 +135,7 @@ extern "C" double ee_rmap_cpp_f(EeRmapCpp inOp, uintptr_t p, const int64_t* a, c
     typedef EeRmapCpp O;
     switch (inOp) {
     case O::MapTileUnit: return W->mMap->GetF1955F4();
-    case O::MeshZ: return W->mMap->mTerrainMesh.GetZ((unsigned long)a[0], (unsigned long)a[1]);
+    case O::MeshZ: return W->mMap->mTerrainMesh->GetZ((unsigned long)a[0], (unsigned long)a[1]);
     default: ESVERIFY_AT(false, 1);
     }
     return 0.0;

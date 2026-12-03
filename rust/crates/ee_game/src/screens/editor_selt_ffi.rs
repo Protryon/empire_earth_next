@@ -39,6 +39,11 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
             fp::ee_util_fp_set_rounding(0);
             0
         }
+        // a loaded object's release (UReferenceCounter's: Rust's)
+        EE_SCREENS_SELTX_DEREFERENCE => {
+            crate::screens::obj_direct::ref_release(p[1]);
+            0
+        }
         EE_SCREENS_SELTX_MAP_EXISTS => !crate::gamecpp::records::g_rts().mMap.is_null() as i64,
         EE_SCREENS_SELTX_R_SLEEP => {
             ee_base::plat_core::time::PlatSleep(1);
@@ -87,6 +92,25 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
                 core::ptr::copy_nonoverlapping(text.as_ptr(), p[2] as *mut u8, n);
                 text.len() as i64
             }
+        }
+        // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
+        EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
+            use ee_base::ustring::{ee_uwstring_assign, EeUWideStringObj};
+            use ee_sim::scenario::entry::{data_of, element_record, EE_SCENARIO_EN_MANAGER};
+            // SAFETY: the statement's live spec p1
+            let file = unsafe { core::ffi::CStr::from_ptr(ee_base::fs::spec::file_name(p[1] as *const c_void)) };
+            let name = &mut data_of(element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void).mExportFileName;
+            let mut w = EeUWideStringObj::from_bytes(file.to_bytes());
+            let r = if op == EE_SCREENS_SELTX_NAME_CHANGED {
+                (w.bytes() != name.bytes()) as i64
+            } else {
+                // SAFETY: both strings live
+                unsafe { ee_uwstring_assign(name.rec, w.rec) };
+                0
+            };
+            // SAFETY: the temporary, freed once
+            unsafe { w.free() };
+            r
         }
         EE_SCREENS_SELTX_WRITE_HEADER => cpp(op, [p[0], p[1], p[2]], [EE_SCREENS_SELT_TEXT_VERSION, a[1], a[2], a[3]]),
         _ => cpp(op, p, a),
@@ -148,7 +172,6 @@ pub extern "C" fn ee_screens_selt_main(thread: *mut c_void) -> c_ulong {
 }
 
 /// The text actions' `Virtual4` (`action` its [`EeScreensSeltInfo`]): the export (`import` false) or the import.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_run(action: *mut c_void, import_text: bool) {
     if import_text {
         import(&mut host(), action as usize);
@@ -158,7 +181,6 @@ pub extern "C" fn ee_screens_seia_run(action: *mut c_void, import_text: bool) {
 }
 
 /// The questions' answers: `EESEExportTextAnswer(spec)` (`import` false) or `EESEImportTextAnswer(info)`.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
     if import_text {
         import_answer(&mut host(), p as usize);
@@ -169,7 +191,6 @@ pub extern "C" fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
 
 /// The buttons' events' `ProcessEvent(form)` (the `EESEERust` kinds `EE_SCREENS_SEE_TEXT_*`): the export (`import`
 /// false) or the import.
-#[no_mangle]
 pub extern "C" fn ee_screens_seia_event(form: *mut c_void, import_text: bool) -> c_long {
     (if import_text { import_event(&mut host(), form as usize) } else { export_event(&mut host(), form as usize) })
         as c_long

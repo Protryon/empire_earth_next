@@ -698,6 +698,58 @@ pub unsafe extern "C" fn ee_scenario_manager_data_free(d: *mut EeScenarioManager
     }
 }
 
+/// A scenario's seven media strings (`EESMMediaStrings`, ee/EESMMediaStrings.h until scenario/RTS round 5; the
+/// original's sizeof 0x8c, at `EEPSaveGameHeader` +0x438): C++-made `UWideString`s (the owning class's member
+/// constructs, copies and destroys them), read in place by the scenario manager, the save game header, the
+/// scenario briefing form and the editor's instructions tab.
+#[repr(C)]
+#[derive(Debug)]
+pub struct EESMMediaStrings {
+    pub mAftermath: EeUWideStringObj,
+    pub mHints: EeUWideStringObj,
+    pub mHistory: EeUWideStringObj,
+    pub mMovieFile: EeUWideStringObj,
+    pub mSoundFile: EeUWideStringObj,
+    pub mInstructions: EeUWideStringObj,
+    pub mMapFile: EeUWideStringObj,
+}
+
+impl EESMMediaStrings {
+    /// String `k` in the save's order (aftermath, hints, history, movie, sound, instructions, map: the original's
+    /// `sStrings`; past the end: the map).
+    pub fn string(&mut self, k: usize) -> &mut EeUWideStringObj {
+        match k {
+            0 => &mut self.mAftermath,
+            1 => &mut self.mHints,
+            2 => &mut self.mHistory,
+            3 => &mut self.mMovieFile,
+            4 => &mut self.mSoundFile,
+            5 => &mut self.mInstructions,
+            _ => &mut self.mMapFile,
+        }
+    }
+    /// The trigger text file's section `k` (the original's `GetSection`: 0 the hints, 1 the aftermath, 2 the
+    /// history, else the instructions).
+    pub fn section(&mut self, k: usize) -> &mut EeUWideStringObj {
+        match k {
+            0 => &mut self.mHints,
+            1 => &mut self.mAftermath,
+            2 => &mut self.mHistory,
+            _ => &mut self.mInstructions,
+        }
+    }
+}
+
+/// `m->GetSection(k)`: the address of the media strings' section `k` (a `UWideString`).
+///
+/// # Safety
+/// `m` is live media strings.
+#[no_mangle]
+pub unsafe extern "C" fn ee_scenario_media_section(m: *mut EESMMediaStrings, k: c_ulong) -> *mut c_void {
+    // SAFETY: the caller's contract
+    unsafe { (*m).section(k as usize) as *mut EeUWideStringObj as *mut c_void }
+}
+
 /// The element at `p` as its record (`T` the list's), borrowed until the next call that may free it.
 ///
 /// # Safety

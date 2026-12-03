@@ -1102,7 +1102,7 @@ unsafe fn font_new(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *m
     // SAFETY: the contract; the reference is the new font's
     unsafe {
         let font = ee_uicpp_font_create(o, a, b, c, d, f);
-        ee_uicpp_font_reference(o, font, 0, 0, 0, f);
+        chains::ref_reference(font as usize);
         font
     }
 }

@@ -36,9 +36,17 @@ impl SeplHost for Host {
 /// The editor form (opaque to C++).
 pub struct EeScreensSeForm(EditorForm);
 
+/// The live editor form's object (one at a time: `gUIManager->mScenarioEditorForm`'s `mRust`), NULL without one.
+static EDITOR: core::sync::atomic::AtomicPtr<EeScreensSeForm> =
+    core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+
+/// The live editor form's object (`EEUIFScenarioEditor::mRust`), NULL without one.
+pub(crate) fn editor_rust() -> *const EeScreensSeForm {
+    EDITOR.load(core::sync::atomic::Ordering::Acquire)
+}
+
 /// The form's object over the C++ `EEUIFScenarioEditor` `shell`, empty until `EE_SCREENS_SEFM_BUILD` (the shell
 /// stores it first: the build's controls call back into it). Freed by `ee_screens_sefm_free`.
-#[no_mangle]
 pub extern "C" fn ee_screens_sefm_new(shell: *mut c_void) -> *mut EeScreensSeForm {
     Box::into_raw(Box::new(EeScreensSeForm(EditorForm::new(shell as usize))))
 }
@@ -54,6 +62,7 @@ pub unsafe extern "C" fn ee_screens_sefm_construct(shell: *mut c_void, out: *mut
     construct(&mut crate::screens::editor_sefmx::cpp, shell as usize, || {
         let form = ee_screens_sefm_new(shell);
         unsafe { *out = form };
+        EDITOR.store(form, core::sync::atomic::Ordering::Release);
         editors().insert(shell as usize, form as usize);
         unsafe { (*form).0.build(&mut Host) };
     });
@@ -111,12 +120,17 @@ pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot,
 ///
 /// # Safety
 /// `form` comes from `ee_screens_sefm_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefm_free(form: *mut EeScreensSeForm) {
     if form.is_null() {
         return;
     }
     unsafe { (*form).0.destroy(&mut Host) };
+    let _ = EDITOR.compare_exchange(
+        form,
+        core::ptr::null_mut(),
+        core::sync::atomic::Ordering::AcqRel,
+        core::sync::atomic::Ordering::Acquire,
+    );
     drop(unsafe { Box::from_raw(form) });
 }
 
@@ -136,7 +150,6 @@ pub unsafe extern "C" fn ee_screens_sefm_get(form: *const EeScreensSeForm, slot:
 ///
 /// # Safety
 /// `form` comes from `ee_screens_sefm_new` (or is NULL).
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefm_set(form: *const EeScreensSeForm, slot: u32, value: usize) {
     if !form.is_null() {
         unsafe { (*form).0.set(slot, value) };

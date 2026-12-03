@@ -41,8 +41,8 @@ ee_base::cpp_shims! {
     fn unit_removed(player: usize, unit: usize) = ffi::player_calls::unit_removed;
     fn removals_done(player: usize) = ffi::player_calls::removals_done;
     fn save_unit(player: usize, unit: usize, major: c_ulong, minor: c_ulong, file: usize) -> c_long = ee_rtspcpp_save_unit;
-    fn name_checksum(player: usize, checksum: usize) = ee_rtspcpp_name_checksum;
-    fn checksum_add(checksum: usize, name: *const c_char, value: c_ulong) = ee_rtspcpp_checksum_add;
+    fn name_checksum(player: usize, checksum: usize) = ffi::player_calls::name_checksum;
+    fn checksum_add(checksum: usize, name: *const c_char, value: c_ulong) = ffi::player_calls::checksum_add;
     fn write_ulong(file: usize, value: c_ulong) -> c_long = ee_rtscpp_write_ulong;
 }
 
@@ -744,6 +744,27 @@ pub(crate) mod ffi {
 
         fn pv(player: usize) -> *mut c_void {
             player as *mut c_void
+        }
+
+        /// `ESChecksum`'s record (lle/LowLevelEngine.h: one pointer to it).
+        fn checksum_record(checksum: usize) -> *mut ee_base::error::checksum::EeErrorChecksum {
+            // SAFETY: a live ESChecksum's one member
+            unsafe { *(checksum as *const *mut ee_base::error::checksum::EeErrorChecksum) }
+        }
+
+        /// `player->mName.GetChecksum(*checksum)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_name_checksum).
+        pub fn name_checksum(player: usize, checksum: usize) {
+            let names = ee_sim::units::player_objects::names_of(player as u64);
+            // SAFETY: the live player's name record and the live checksum's
+            unsafe {
+                ee_base::error::checksum::ee_error_checksum_add_wide(checksum_record(checksum), (*names).mName.rec)
+            };
+        }
+
+        /// `checksum->AddChecksum(name, value)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_checksum_add).
+        pub fn checksum_add(checksum: usize, name: *const core::ffi::c_char, value: core::ffi::c_ulong) {
+            // SAFETY: the live checksum's record, a C string
+            unsafe { ee_base::error::checksum::ee_error_checksum_add(checksum_record(checksum), name, value) };
         }
 
         /// `EEPlayerUnits(player, 0, unit, keep_id)`.

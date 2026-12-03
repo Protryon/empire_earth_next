@@ -105,10 +105,6 @@ ee_globals! {
     val gAOCAsianChecksum: c_long = 1 => "?gAOCAsianChecksum@@3JA";
     val gEEDemoChecksum: c_long = 1 => "?gEEDemoChecksum@@3JA";
     val gEELearningChecksum: c_long = 1 => "?gEELearningChecksum@@3JA";
-    // the default terrain (0x4e86d0: the first named terrain, -1 until one loads) and the first cliff terrain (0x4e86e8;
-    // were EETerrainTable.cpp's; gamecpp db_media.rs sets them)
-    val gDefaultTerrain: c_long = 0 => "?gDefaultTerrain@@3JA";
-    val gFirstCliffTerrain: c_long = 0 => "?gFirstCliffTerrain@@3JA";
     val gBinaryChecksum: u32 = 0 => "?gBinaryChecksum@@3IA";
     val gSpaceTurretHeight: f32 = 0.7 => "?gSpaceTurretHeight@@3MA";
     val gSpaceStationHeight: f32 = 1.5 => "?gSpaceStationHeight@@3MA";
@@ -126,13 +122,20 @@ ee_globals! {
     val gB529066: bool = false => "?gB529066@@3_NA";
     val gB529068: bool = false => "?gB529068@@3_NA";
     val gCameraFollowing: bool = false => "?gCameraFollowing@@3_NA";
+    // the trigger tab's storing flag (.data = 1; was EEUIFScenarioEditor.cpp's: EE_SCREENS_SETS_OP_STORING)
+    val gB4C3220: bool = true => "?gB4C3220@@3_NA";
     // the sight's switch (was EEComplexUnit.cpp's; .data = 1), the herds' unread value (EEHerd.cpp's) and the
     // computer players' deferred restore (EEComputerPlayer.cpp's)
     val gSightUpdatesEnabled: bool = true => "?gSightUpdatesEnabled@@3_NA";
     val gHerdUnreadValue: c_long = 0 => "?gHerdUnreadValue@@3JA";
     val gDeferComputerPlayerRestore: bool = false => "?gDeferComputerPlayerRestore@@3_NA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
+    // the collision spheres' debug mode (was EEROUnits.cpp's; read-only: the render passes, EEMessage)
+    val gCollisionSphereMode: c_long = 0 => "?gCollisionSphereMode@@3JA";
     val gF4BE374: f32 = 1.0 => "?gF4BE374@@3MA";
+    // the default and first cliff terrains (were EETerrainTable.cpp's; the terrain table's load sets them)
+    val gDefaultTerrain: c_long = 0 => "?gDefaultTerrain@@3JA";
+    val gFirstCliffTerrain: c_long = 0 => "?gFirstCliffTerrain@@3JA";
     val gDefaultPlayerColors: [c_long; 16] = [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15]
         => "?gDefaultPlayerColors@@3PAJA";
 }
@@ -212,6 +215,7 @@ mod tests {
             let colors = *addr_of!(gDefaultPlayerColors);
             assert_eq!(colors[..6], [0, 1, 4, 9, 2, 15]);
             assert!(!*addr_of!(gCameraFollowing) && !*addr_of!(gLocalPlayerOut));
+            assert!(*addr_of!(gB4C3220));
             assert!((*addr_of!(gPhysics)).is_null());
             assert!((*addr_of!(gFontTahoma72)).is_null());
         }
@@ -219,7 +223,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 95);
+        assert_eq!(NAMES.len(), 97);
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");
         }

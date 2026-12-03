@@ -31,6 +31,9 @@ static_assert(sizeof(UWideString) == sizeof(EeUWideStringObj) && alignof(UWideSt
 /// The C++ main panel group (`class EEUIFMGMainGroup`, ee/EEUIFMGMainGroup.h), opaque here.
 struct EEUIFMGMainGroup;
 
+/// The mini map's Rust half.
+struct EeAppMiniMap;
+
 /// A paint action's record (opaque to C++; the action's record holds it: `game_actions.rs`).
 struct EeScreensSeaPaint;
 
@@ -64,6 +67,19 @@ struct EeRtsMiniMapFields {
   /// the battle grid's row length and height (0x40)
   long mBattleFlagsWidth;
   long mBattleFlagsHeight;
+  /// the cells, their dots and pixels (ee_app minimap.rs)
+  EeAppMiniMap *mRust;
+  GE2DPoint mU1215C;
+  GE2DPoint mU12164;
+  GE2DPoint mU1216C;
+  /// SetMap's map (RefreshView refreshes only with one)
+  class EEMap *mL12174;
+  long mL12178;
+  long mL1217C;
+  long mL12180;
+  /// the terrain texture changed
+  bool mB12184;
+  bool mB12185;
 };
 
 /// `EEAmbientSoundManager`'s plain members (the analyzer, the generator and the sounds stay C++).
@@ -960,6 +976,9 @@ struct EeGameSaveHeaderFields {
   /// (3)
   unsigned long mNumPlayers;
   unsigned long mChecksum;
+  /// the chunks' tags in save order (player/tech round 12: a Rust `Vec<c_long>` (was a C++ `std::vector<long>`),
+  /// made by [`ee_gamecpp_hdr_init`], freed by [`ee_gamecpp_hdr_free`])
+  void *mChunkTypes;
 };
 
 /// A game message, `EEMRecord` (ee/EEMessage.h, whose class is a view of this record: no constructor, no

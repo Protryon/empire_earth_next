@@ -66,7 +66,6 @@ class EETile;
 // range). Provisional name; layout inferred (8 bytes, passed by value).
 class EEAIContinent;
 class EEAIChokePoint;
-class EETown;
 #include <utility>   // std::pair (a forward declaration names another class under libc++'s std::__1)
 template <class T> class U2DPoint;
 struct EETileDistanceLess {

@@ -22,11 +22,6 @@ mod sys {
     use core::ffi::c_void;
 
     extern "C" {
-        pub fn ee_screenscpp_seetx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_seobx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_setrx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_setsx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_searx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seinx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
     }
 }
@@ -496,13 +491,22 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             // found through the box, the views set in Rust
             EE_SCREENS_SETSX_HIDE_UI_VIEWS => {
                 let mut event = 0usize;
-                let q = [p[0] as *mut c_void, p[1] as *mut c_void, &mut event as *mut usize as *mut c_void];
-                sys::ee_screenscpp_setsx(EE_SCREENS_SETSX_CHECKED_EVENT, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr());
+                let q = [p[0], p[1], &mut event as *mut usize as usize];
+                crate::screens::editor_hosts::setsx(EE_SCREENS_SETSX_CHECKED_EVENT, q, i, f);
                 crate::screens::editor_whole_ffi::ee_screens_see_hide_ui_views(
                     event as *mut crate::screens::editor_whole_ffi::EeScreensSeeEvent,
                     f.as_ptr(),
                     p[1] as *const f32,
                 );
+                0
+            }
+            // the counted objects' releases (a path, an event, a paint action, a lasso: UReferenceCounter's, Rust's)
+            EE_SCREENS_SEINX_PATH_RELEASE
+            | EE_SCREENS_SEINX_EVENT_RELEASE
+            | EE_SCREENS_SETSX_EVENT_RELEASE
+            | EE_SCREENS_SEARX_PAINT_RELEASE
+            | EE_SCREENS_SEOBX_LASSO_RELEASE => {
+                crate::screens::obj_direct::ref_release(p[0]);
                 0
             }
             _ => {
@@ -512,16 +516,21 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 if let Some(r) = record(op, p) {
                     return r;
                 }
-                let q = p.map(|v| v as *mut c_void);
-                let host = match op {
-                    0..=199 => sys::ee_screenscpp_seetx,
-                    200..=299 => sys::ee_screenscpp_seobx,
-                    300..=399 => sys::ee_screenscpp_setrx,
-                    400..=499 => sys::ee_screenscpp_setsx,
-                    500..=599 => sys::ee_screenscpp_searx,
-                    _ => sys::ee_screenscpp_seinx,
-                };
-                host(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                if let Some(r) = crate::screens::editor_instructions_ffi::seinx(op, p, i) {
+                    return r;
+                }
+                use crate::screens::editor_hosts as hosts;
+                match op {
+                    0..=199 => hosts::seetx(op, p, i, f),
+                    200..=299 => hosts::seobx(op, p, i, f),
+                    300..=399 => hosts::setrx(op, p, i, f),
+                    400..=499 => hosts::setsx(op, p, i, f),
+                    500..=599 => hosts::searx(op, p, i, f),
+                    _ => {
+                        let q = p.map(|v| v as *mut c_void);
+                        sys::ee_screenscpp_seinx(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                    }
+                }
             }
         }
     }
@@ -536,6 +545,11 @@ fn live() -> impl FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 {
 
 /// The effect (`condition` false) or condition screen's generic host.
 pub(crate) fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+    if op == crate::screens::editor_effects::EE_SCREENS_SEET_OP_EVENT_RELEASE {
+        // the event's release (UReferenceCounter's: Rust's)
+        crate::screens::obj_direct::ref_release(p[1]);
+        return Some(0);
+    }
     trgx::seet(&mut live(), condition, op, p, i, f)
 }
 
@@ -567,19 +581,16 @@ pub(crate) fn sein(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
 // ---- the C ABI (the C++ that still calls these by name forwards here)
 
 /// `FillPlaceComboBox(areas, label, combo)` ([`fill_place`]).
-#[no_mangle]
 pub extern "C" fn ee_screens_trgx_fill_place(areas: bool, label: *mut c_void, combo: *mut c_void) {
     trgx::fill_place(&mut live(), areas, label as usize, combo as usize);
 }
 
 /// `FillScenarioComboBox(combo, label, areas)` ([`fill_scenario`]).
-#[no_mangle]
 pub extern "C" fn ee_screens_trgx_fill_scenario(combo: *mut c_void, label: *mut c_void, areas: bool) {
     trgx::fill_scenario(&mut live(), combo as usize, label as usize, areas);
 }
 
 /// `FillAreaObjectComboBox(label, combo, areas)` ([`fill_area_object`]).
-#[no_mangle]
 pub extern "C" fn ee_screens_trgx_fill_area_object(label: *mut c_void, combo: *mut c_void, areas: bool) {
     trgx::fill_area_object(&mut live(), label as usize, combo as usize, areas);
 }

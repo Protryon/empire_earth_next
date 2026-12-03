@@ -211,6 +211,8 @@ mod editor_form_ffi;
 pub mod editor_groups;
 #[cfg(not(test))]
 mod editor_groups_ffi;
+#[cfg(not(test))]
+mod editor_hosts;
 pub mod editor_ids;
 pub mod editor_instructions;
 #[cfg(not(test))]
@@ -228,7 +230,11 @@ mod editor_players_ffi;
 pub mod editor_seax;
 #[cfg(not(test))]
 mod editor_seax_ffi;
+#[cfg(not(test))]
+mod editor_seax_native;
 pub mod editor_sefmx;
+#[cfg(not(test))]
+mod editor_sefmx_direct;
 pub mod editor_selt;
 #[cfg(not(test))]
 mod editor_selt_ffi;
@@ -236,6 +242,8 @@ pub mod editor_sepl;
 pub mod editor_seplx;
 pub mod editor_setnx;
 pub mod editor_seunx;
+#[cfg(not(test))]
+mod editor_shells;
 pub mod editor_subscreens;
 #[cfg(not(test))]
 mod editor_subscreens_ffi;
@@ -441,14 +449,22 @@ pub(crate) mod civ_manager_obj;
 pub(crate) mod command_units_ops;
 #[cfg(not(test))]
 pub(crate) mod cpp_direct;
+#[cfg(not(test))]
+pub(crate) mod cu_direct;
 pub(crate) mod cursor_calls;
 pub(crate) mod dialog_calls;
 #[cfg(not(test))]
 pub(crate) mod es_direct;
 #[cfg(not(test))]
+pub(crate) mod fs_direct;
+#[cfg(not(test))]
 pub(crate) mod gfx_direct;
 pub(crate) mod icon_bar_ops;
+#[cfg(not(test))]
+pub(crate) mod input_direct;
 pub(crate) mod lobby_calls;
+#[cfg(not(test))]
+pub(crate) mod mm_direct;
 pub(crate) mod obj_direct;
 #[cfg(not(test))]
 pub(crate) mod player_direct;
@@ -488,7 +504,19 @@ pub(crate) mod ui_message_calls;
 pub mod ui_objects;
 #[cfg(not(test))]
 mod ui_objects_ffi;
+#[cfg(not(test))]
+pub(crate) mod uit_dialog;
 pub(crate) mod uit_direct;
+#[cfg(not(test))]
+pub(crate) mod uit_globals;
+#[cfg(not(test))]
+pub(crate) mod uit_lobby;
+#[cfg(not(test))]
+pub(crate) mod uit_pick;
+#[cfg(not(test))]
+pub(crate) mod uit_sound;
+#[cfg(not(test))]
+pub(crate) mod uit_world;
 #[cfg(not(test))]
 pub(crate) use ui_objects_ffi::post_if_ui;
 pub mod ui_thread;

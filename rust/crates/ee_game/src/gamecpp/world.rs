@@ -417,7 +417,7 @@ pub extern "C" fn ee_gamecpp_world_destroy(w: *mut c_void) {
     while !ee_sim::app::ghosts::ee_app_ghost_pop().is_null() {}
     h(O::WDeleteScenario, w, &[]);
     h(O::WDeleteEnvironment, w, &[]);
-    h(O::WDeleteCalamityHelper, w, &[]);
+    super::persist_parts::delete_calamities(wf(w).mCalamityHelper as P);
 }
 
 /// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
@@ -499,7 +499,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     active_clear();
     ee_sim::units::patrol_group::ee_units_pg_reset_ids();
     super::globals::set!(gCollisionDetectionUnit, 2000);
-    h(O::WDeleteCalamityHelper, w, &[]);
+    super::persist_parts::delete_calamities(wf(w).mCalamityHelper as P);
     wf(w).mCalamityHelper = core::ptr::null_mut();
     h(O::WDeleteInfluence, w, &[]);
     wf(w).mInfluenceTable = core::ptr::null_mut();
@@ -541,7 +541,7 @@ pub extern "C" fn ee_gamecpp_world_replace_player(
     let file = hp(O::MemFileNew, 0, &[1000, 1, 1]);
     let old = player(w, index);
     rts_flush_queued(w);
-    let new = hp(O::NewHumanPlayer, 0, &[]);
+    let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
     h(O::PlSaveTo, old, &[major as i64, minor as i64, pa(file)]);
     h(O::MemFileRewind, file, &[]);
     h(O::PlLoadFrom, new, &[major as i64, minor as i64, pa(file)]);
@@ -753,7 +753,7 @@ pub extern "C" fn ee_gamecpp_world_add_computers(w: *mut c_void, _st: *mut c_voi
             continue;
         }
         h(O::StrComputerName, name, &[]);
-        let pl = hp(O::NewComputerPlayer, name, &[i as i64]);
+        let pl = super::player_alloc::new(super::player_alloc::NewKind::Computer, name, i as u32);
         for c in 0..=16usize {
             if used[c] {
                 continue;
@@ -973,15 +973,14 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     if (wf(w).mEnvironmentManager as P) != 0 {
         h(O::EnvFnE123D, wf(w).mEnvironmentManager as P, &[]);
     }
-    h(O::WSetCalamityHelper, w, &[pa(sf(st).mCalamityHelper as P)]);
-    let helper = sf(st).mCalamityHelper as P;
-    if super::persist_parts::pch(helper).calamities != 0 {
+    set_calamity_helper(w, sf(st).mCalamityHelper as P);
+    if let Some(list) = super::persist_parts::pch(wf(w).mCalamityHelper as P).calamities() {
         // SAFETY: the live state's versions
         let (major, minor) = unsafe {
             let v = &*super::records::state_fields(st);
             (v.mMajorVersion as c_ulong, v.mMinorVersion as c_ulong)
         };
-        super::calamity_objects::calamity_restore(major, minor, helper);
+        super::calamity_objects::calamity_restore(major, minor, list);
     }
     progress(26);
     h(O::StReadUnlock, st, &[]);
@@ -1111,7 +1110,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
         }
         player_body(pl, pb::EE_UNITS_PLAYER_DO_MAP_RESTRICTIONS);
         if sf(st).mIsLoadedGame && (prts(pl).mPlayerID as i64) < map_players(sf(st).mMap as P) {
-            h(O::MapFogSeen, sf(st).mMap as P, &[pa(pl)]);
+            super::map::ee_gamecpp_map_sight_pass(sf(st).mMap as *mut c_void, 0, pl as *mut c_void);
         }
         h(O::TechApplySaved, tree, &[]);
         let mut k: i64 = 0;
@@ -1187,7 +1186,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
                 minor as c_ulong,
             )
         };
-        h(O::PlDelete, super::state::loaded(i as usize), &[]);
+        super::player_alloc::delete(super::state::loaded(i as usize));
         i += 1;
     }
 }
@@ -1368,7 +1367,7 @@ pub extern "C" fn ee_gamecpp_world_reset(w: *mut c_void) {
             super::calamity_objects::calamity_manager() as *mut c_void
         );
     }
-    h(O::WSetCalamityHelper, w, &[pa(hp(O::NewCalamityHelper, 0, &[]))]);
+    set_calamity_helper(w, super::persist_parts::new_calamities());
     ee_gamecpp_world_remove_all_units(w as *mut c_void);
     h(O::WDeleteScenario, w, &[]);
     wf(w).mScenarioManager = core::ptr::null_mut();
@@ -1835,5 +1834,13 @@ pub(crate) mod direct {
         crate::screens::ui_manager_ffi::ee_screens_update_land_continents();
         #[cfg(test)]
         panic!("no C++ in the tests (the land continents)")
+    }
+}
+
+/// `EEWorld::SetCalamityHelper` (0x13c1ad): the old chunk deleted unless it is the new one.
+fn set_calamity_helper(w: P, helper: P) {
+    if helper != wf(w).mCalamityHelper as P {
+        super::persist_parts::delete_calamities(wf(w).mCalamityHelper as P);
+        wf(w).mCalamityHelper = helper as *mut _;
     }
 }

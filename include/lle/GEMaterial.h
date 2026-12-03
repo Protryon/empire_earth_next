@@ -34,9 +34,9 @@ public:
         return ee_ge_mat_size_of(this->mRust, sizeof(Layout), sizeof(UString), sizeof(GETexture*), sizeof(unsigned long));
     }
     EeGeMat* GetRust() const { return this->mRust; }
-    virtual ~GEMaterial() { ee_ge_mat_destroy(this->mRust); }
+    ~GEMaterial() { ee_ge_mat_destroy(this->mRust); }
     GEMaterial(unsigned long inScreenCount = 1, unsigned long inLODCount = 1)
-        : mRust(ee_ge_game_mat_new(this, inScreenCount, inLODCount)) {}
+        : UReferenceCounter(URefKind<GEMaterial>(EeRefKind::GeMaterial)), mRust(ee_ge_game_mat_new(this, inScreenCount, inLODCount)) {}
 
     URust<EeGeMat> mRust;                         // the material (ee_ge smallobj.rs)
 };

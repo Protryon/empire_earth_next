@@ -987,6 +987,8 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED => {
                 (*crate::gamecpp::records::un_rts(p[0])).mIsEditorSelected = i[0] != 0
             }
+            // a counted object's reference (UReferenceCounter's: Rust's)
+            EE_SCREENS_SEFMX_REFERENCE => crate::screens::obj_direct::ref_reference(p[2]),
             EE_SCREENS_SEFMX_IN_EDITOR => return Some(crate::screens::ui_objects::in_scenario_editor() as i32),
             EE_SCREENS_SEFMX_CAMERA_MOVE_OFF => {
                 let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
@@ -1002,6 +1004,17 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             }
             EE_SCREENS_SEFMX_GRID => crate::rts::render_objects::step_grid_mode(i[0] != 0),
             EE_SCREENS_SEFMX_FADE_IN => crate::rts::render_objects::post_fade_in(0),
+            // the manager saved to or loaded from the file p0 at the game's save version
+            EE_SCREENS_SEFMX_SM_SAVE | EE_SCREENS_SEFMX_SM_LOAD => {
+                use ee_sim::scenario::entry::{ee_scenario_en_manager_load, ee_scenario_en_manager_save};
+                let (major, minor) = crate::tech_tree::objects::save_version();
+                let m = element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void;
+                if op == EE_SCREENS_SEFMX_SM_SAVE {
+                    ee_scenario_en_manager_save(m, p[0] as *mut c_void, major, minor);
+                } else {
+                    ee_scenario_en_manager_load(m, p[0] as *mut c_void, major, minor);
+                }
+            }
             EE_SCREENS_SEFMX_AMBIENT_STOP => crate::gamecpp::ambient_io::game_stop_sounds(),
             EE_SCREENS_SEFMX_AMBIENT_PAUSE => crate::gamecpp::ambient_io::game_pause(),
             _ => return None,
@@ -1094,6 +1107,14 @@ pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     if let Some(r) = scenario(op, i) {
         return r;
     }
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_shells::sefmx(op, p, i, f) {
+        return r;
+    }
+    #[cfg(not(test))]
+    if let Some(r) = crate::screens::editor_sefmx_direct::answer(op, p, i, f) {
+        return r;
+    }
     let p = p.map(|v| v as *mut c_void);
     // SAFETY: the statement's contract (the composer passes each statement's objects)
     unsafe { sys::ee_screenscpp_sefmx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
@@ -1103,7 +1124,6 @@ pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
 ///
 /// # Safety
 /// `form` is the live editor form.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_sefm_close(form: *mut c_void) {
     close(&mut cpp, form as usize);
 }

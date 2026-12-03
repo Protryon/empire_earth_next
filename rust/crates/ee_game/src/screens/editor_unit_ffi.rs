@@ -187,7 +187,12 @@ impl SeplHost for Host {
                         if let Some(r) = crate::screens::editor_seunx::ge_op(op, p, f) {
                             return r;
                         }
-                        if let Some(r) = record(op, p, i, f) {
+                        if let Some(r) =
+                            record(op, p, i, f).or_else(|| crate::screens::editor_shells::seunx(op, p, i, f))
+                        {
+                            return r;
+                        }
+                        if let Some(r) = crate::screens::editor_sefmx_direct::seunx(op, p, i, f) {
                             return r;
                         }
                         // player p1's GetTechTree()->Get(i0) into the out slot (the tree is Rust's)
@@ -200,8 +205,12 @@ impl SeplHost for Host {
                         sys::ee_screenscpp_seunx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
                     };
                     let q = p.map(|v| v as usize);
-                    crate::screens::editor_seunx::compose(&mut x, &mut sew, op, q, i, f)
-                        .unwrap_or_else(|| sys::ee_screenscpp_seunx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()))
+                    match crate::screens::editor_seunx::compose(&mut x, &mut sew, op, q, i, f) {
+                        Some(r) => r,
+                        None => crate::screens::editor_sefmx_direct::seunx(op, q, i, f).unwrap_or_else(|| {
+                            sys::ee_screenscpp_seunx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())
+                        }),
+                    }
                 })
             } else {
                 crate::screens::editor_world::host(op, i, f, |i, f| {
@@ -254,7 +263,6 @@ pub const EE_SCREENS_SEUN_GET_SELECT_UNITS: u32 = 27;
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seun_new(
     shell: *mut c_void,
     form: *mut c_void,
@@ -272,7 +280,6 @@ pub unsafe extern "C" fn ee_screens_seun_new(
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_seun_new` (or is NULL) and is not used again.
-#[no_mangle]
 pub unsafe extern "C" fn ee_screens_seun_free(tab: *mut EeScreensSeUnit) {
     if tab.is_null() {
         return;

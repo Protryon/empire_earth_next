@@ -298,27 +298,22 @@ pub(crate) mod ffi {
         super::construct(&mut Ffi, button, manager, rectangle, table)
     }
     /// `~EEUIFMGStatusButton`'s body.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sbt_destroy(button: usize) {
         super::destroy(&mut Ffi, button)
     }
     /// `EEUIFMGStatusButton::DrawPolygons`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sbt_draw_polygons(button: usize) -> i64 {
         super::draw_polygons(&mut Ffi, button)
     }
     /// `EEUIFMGStatusButton::DrawTextA`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sbt_draw_text(button: usize) -> i64 {
         super::draw_text(&mut Ffi, button)
     }
     /// `EEUIFMGStatusButton::HotKeyUp`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sbt_hot_key_up(button: usize) {
         super::hot_key_up(&mut Ffi, button)
     }
     /// `EEUIFMGStatusButton::SetLocation`.
-    #[no_mangle]
     pub extern "C" fn ee_screens_sbt_set_location(button: usize, x: f32, y: f32) {
         super::set_location(&mut Ffi, button, x, y)
     }
