@@ -45928,3 +45928,31 @@ about 0.042x serde-saphyr's time on them. The owner moved them to CSV, keeping Y
   scenario_check and the fork's checks all passed; only the scenario capture (campaign scenarios with triggers)
   showed it. Run the scenario capture on any scenario manager host change; a capture diff bisects by seed 2 alone on
   each merge (about 20 minutes a step), and `capdiff.py`-style first-differing-record dumps name the effect.
+
+## LLE/UI round 13: GEBitmap, GEText and the render lists' pools Rust-made, the form managers by kind, four LLE families off the census (branch rust-lleui13, forks rust-lleui13-g, -u, -s, -f, -u2, -g2, 2026-12-03)
+
+- **A fork's "Rust builds" is not the gate.** Fork G2's second batch built in release and linked 0/0, and its oracle
+  was identical, but `cargo test` did not compile: gamecpp code that tests compile (render_object.rs, render_to.rs,
+  graphics.rs) called modules that exist only in the game (`#[cfg(not(test))]`: screens civ_direct, area_effect_ffi,
+  rts ge_direct, ro_views' mouse load). Gate such a call with `#[cfg(not(test))]` on the statement, and give the
+  function `#[cfg_attr(test, allow(...))]` for what the test build then leaves unused: clippy runs
+  `--all-targets -D warnings`, so an unused constant or assignment in the test build fails the gate.
+- **`c_ulong` casts and clippy.** `a as c_ulong as u32` is an unnecessary cast on Windows (`c_ulong` is `u32`) and
+  fails clippy there. Write `a as u32`.
+- **A plain `cargo` call builds into `rust/target`.** `tools/rust_build.py` sets `CARGO_TARGET_DIR` to the
+  worktree's `build/rust`; a hand-run `cargo test` or `cargo clippy` without it makes a second multi-GB target
+  directory. Set `CARGO_TARGET_DIR=<worktree>/build/rust` for hand runs.
+- **Two lanes moved the same global.** Units round 21 and fork G2 each moved `gGhostUnitsChanged` into gamecpp
+  globals.rs, at different places in the list, so git merged both entries without a conflict; only the names-count
+  assert conflicted (97 against 98). The count after a merge is not the sum: look for doubled entries first.
+- **Merging a round that changed a member's type.** Scenario round 5 made `EEMap::mTerrainMesh` a pointer while
+  fork G2 moved cases that used it. Each conflict hunk was resolved by taking the other side's one-token change
+  onto the lines this round kept, and dropping the cases either side deleted; then a grep for each deleted op in
+  the Rust and the C++ confirmed that no op kept a caller without a handler. The link does not catch that: an op
+  without a case falls through to the next host's default.
+- **Removing an enum variant renumbers the later kinds.** `EeRefKind::Formation` went after units round 21 deleted
+  EEFormation; GraphicEffect, MusicObject and FsPathRust moved down by one. That is safe only because every user
+  names the variant (C++ through the generated header) and no golden records the kind word.
+- **Rust-made objects and their lock.** EEGameState's lock used to be made by the TSLockable constructor. It is now
+  made at the first `state_init`, when `mLock` is null, and freed by `ee_gamecpp_state_destroy`. Nothing takes the
+  lock before the first Init.
