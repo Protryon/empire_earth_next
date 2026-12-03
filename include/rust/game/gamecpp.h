@@ -496,7 +496,6 @@ enum class EeGameCpp : uint32_t {
   PkLock,
   PkMainCameraInverse,
   PkPixelSize,
-  PkPushId,
   PkTakeView,
   PkUnlock,
   RoPlayerId,
@@ -584,7 +583,6 @@ enum class EeGameCpp : uint32_t {
   FxLandRipple,
   FxWorldPlacedEffect,
   FxTerrainColor,
-  FxVertexColor,
   FxVertexNormal,
   FxComputeSound,
   FxPlayAnimationSound,
@@ -1114,7 +1112,6 @@ enum class EeGameCpp : uint32_t {
   PzPlanesNew,
   PzPlanesDelete,
   PzPlanesData,
-  PzIdsClear,
   PzFrustumPlanes,
   PzCreateLock,
   PzDestroyLock,
@@ -1905,9 +1902,6 @@ unsigned long ee_gamecpp_world_resource_users(void *_w,
                                               void *u,
                                               int32_t delta);
 
-/// EEUnitPicker::Contains: whether the picker holds a unit (by id, from the last entry).
-bool ee_gamecpp_picker_contains(void *picker, void *unit);
-
 /// EEUnitPicker::PickUnit (`reference`: the unit referenced) and PickUnitUnreferenced: the unit under a screen point,
 /// searched under the picker's lock.
 ///
@@ -1923,30 +1917,6 @@ void ee_gamecpp_picker_clear(void *picker);
 
 /// EEUnitPicker::Reset: emptied, then the frame's viewport, projection and see-through mode taken.
 void ee_gamecpp_picker_reset(void *picker);
-
-/// EEUnitPicker::AddUnit: a unit at a transformation when there is room and it is big enough on screen (ee_gfx
-/// pick.rs admits): its id, and its complex unit's physical model at the transformation, or its graphic's first model
-/// at its stats' scale.
-///
-/// # Safety
-/// `transformation` is a readable transformation (sixteen floats).
-void ee_gamecpp_picker_add_unit(void *picker,
-                                void *unit,
-                                const float *transformation,
-                                float pixel_size);
-
-/// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): under the lock, the ids of the units inside a screen
-/// rectangle's frustum (`all`: every pickable unit, else `player`'s of a type) into `out` (a
-/// `std::vector<unsigned long>`).
-///
-/// # Safety
-/// `rectangle` is a readable `GERectangle`, `player` a live player or null, `out` a live vector.
-void ee_gamecpp_pz_box(void *picker,
-                       const void *rectangle,
-                       bool all,
-                       void *player,
-                       long kind,
-                       void *out);
 
 /// EEUnitPicker's constructor: its lock, room for `capacity` entries, none yet, the perspective view.
 void ee_gamecpp_pz_construct(void *picker,
