@@ -94,6 +94,137 @@ pub unsafe extern "C" fn ee_won_chatlink_init(
     init(unsafe { &*l }, &op);
 }
 
+/// A `SmartPtr` (or GUIString) member's assignment: the new object held, then the old one released.
+fn assign(slot: &mut isize, v: isize) {
+    // SAFETY: live RefCount objects (the callers')
+    unsafe {
+        if v != 0 {
+            ee_won_net::rc::add(v as *mut c_void);
+        }
+        let old = std::mem::replace(slot, v);
+        if old != 0 {
+            ee_won_net::rc::release(old as *mut c_void);
+        }
+    }
+}
+
+/// A text's data, the empty text's for none (`GUIString()`).
+fn text_or_empty(data: isize) -> isize {
+    if data != 0 {
+        data
+    } else {
+        ee_won_gui::guistrobj::ee_won_gstr_empty() as isize
+    }
+}
+
+/// `new ChatLink(l)` in the game (R6 WON round 55: no C++ class; ChatLinkHost's statements on the Rust-made link,
+/// ee_won_gui compmade.rs). No reference to it yet.
+fn new_link(l: &EeWonLobbyCtlLink) -> isize {
+    let p = ee_won_gui::compmade::new_link(l.kind);
+    let op = |o: Op, a: isize| {
+        // SAFETY: the new link, borrowed for this statement
+        let k = unsafe { &mut *p };
+        match o {
+            Op::SetClient => assign(&mut k.client, a),
+            Op::TextClientName => assign(&mut k.text, text_or_empty(crate::modelobj::name_of(k.client, true, false))),
+            Op::SetText => assign(&mut k.text, text_or_empty(a)),
+            Op::SetGroupId => k.group_id = a as u16,
+            Op::AddressOfServer | Op::AddressClone => {
+                let v = if o == Op::AddressOfServer {
+                    Box::into_raw(Box::new(crate::modelobj::server_address(a)))
+                } else {
+                    // SAFETY: the record's live address
+                    unsafe { ee_won_net::ipobj::ee_won_ipaddr_clone(a as *const _) }
+                };
+                // SAFETY: the link's own address, replaced
+                unsafe { ee_won_net::ipobj::ee_won_ipaddr_free(std::mem::replace(&mut k.address, v)) };
+            }
+            Op::SetFriend => assign(&mut k.friend, a),
+            Op::TextFriendName => assign(&mut k.text, text_or_empty(crate::modelobj::name_of(k.friend, false, false))),
+            Op::SetColor => k.color = a as i32,
+            Op::SetFont => assign(&mut k.font, a),
+            Op::SetEnabled => k.enabled = true,
+            Op::ClearPrevious => k.previous = 0,
+        }
+        0
+    };
+    init(l, &op);
+    p as isize
+}
+
+/// The chat links' ops in the game (WONLobbyPrv.cpp's ChatOp cases until R6 WON round 55): a new link (held), an
+/// event's link, a link's members and its jump event delivered by the control `ctl`.
+pub(crate) fn ctl_op(ctl: isize, op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> Option<isize> {
+    use crate::lobbyctl::EeWonLobbyCtlOp as O;
+    if !ee_won_gui::compobj::is_real_game() {
+        return None;
+    }
+    if op == O::ChatLinkNew {
+        // SAFETY: the op's record
+        let p = new_link(unsafe { &*(a as *const EeWonLobbyCtlLink) });
+        // SAFETY: the new link
+        unsafe { ee_won_net::rc::add(p as *mut c_void) };
+        return Some(p);
+    }
+    if op == O::EvTlaLink {
+        // SAFETY: a live ComponentEvent: its record at `mEv`
+        let r = unsafe {
+            *((a as usize + ee_won_gui::compobj::EE_WON_COMP_EVENT_AT) as *const ee_won_gui::compobj::EeWonCompEventRec)
+        };
+        return Some(ee_won_gui::compmade::link_of(r.item) as isize);
+    }
+    if !matches!(
+        op,
+        O::LinkGetKind
+            | O::LinkGetClient
+            | O::LinkGetFriend
+            | O::LinkGetNext
+            | O::LinkGetPrevious
+            | O::LinkSetColor
+            | O::LinkSetEnabled
+            | O::LinkSetNext
+            | O::LinkSetPrevious
+            | O::DeliverJumpToRoom
+    ) {
+        return None;
+    }
+    // SAFETY: the op's live link (the original dereferenced it too)
+    let k = unsafe { &mut *(a as *mut ee_won_gui::compmade::EeWonMadeLink) };
+    Some(match op {
+        O::LinkGetKind => k.link_kind as isize,
+        O::LinkGetClient => k.client,
+        O::LinkGetFriend => k.friend,
+        O::LinkGetNext => k.next,
+        O::LinkGetPrevious => k.previous,
+        O::LinkSetColor => {
+            k.color = b as i32;
+            0
+        }
+        O::LinkSetEnabled => {
+            k.enabled = b != 0;
+            0
+        }
+        O::LinkSetNext => {
+            assign(&mut k.next, b);
+            0
+        }
+        O::LinkSetPrevious => {
+            k.previous = b;
+            0
+        }
+        // `inCtl->DeliverEvent(JumpToRoomEvent(aLink->mText, aLink->mGroupId, aLink->mAddress), false)`
+        _ => {
+            let e = crate::lobbyevt::new_event(
+                crate::lobbyids::LobbyEvent_JumpToRoom,
+                crate::lobbyevt::EeWonLobbyEvtKind::JumpToRoom,
+                &[k.text, k.group_id as isize, k.address as isize],
+            );
+            crate::widgets::kcall(ctl, ee_won_gui::compobj::EeWonCompCall::Deliver, e, 0);
+            0
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

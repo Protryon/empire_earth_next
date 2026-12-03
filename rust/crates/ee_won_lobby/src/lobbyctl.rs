@@ -1752,6 +1752,12 @@ impl EeWonLobbyCtl {
             if let Some(r) = crate::modelobj::ctl_op(op, a, b, c) {
                 return r;
             }
+            if let Some(r) = crate::chatlink::ctl_op(self.ctl as isize, op, a, b) {
+                return r;
+            }
+            if let Some(r) = self.game_small(op, a, b, c) {
+                return r;
+            }
             if let Some(r) = crate::widgets::ctl_op(self.ctl as isize, op, a, b, c) {
                 return r;
             }
@@ -1785,11 +1791,24 @@ impl EeWonLobbyCtl {
 
     /// The game's `Find` and `FindOptional` of config `config`'s slot `slot` (the C++ host's until R6 WON round 54):
     /// the child config's component, a Rust-made type checked by its class, the colour button by its colour object;
-    /// a missing one reported (`ReportMissing` throws). The C++ classes' types (`Container`, `Component`,
-    /// `ScreenContainer`, the server list) stay the host's.
+    /// the server list by its control, a `Container` by its Rust container, a `ScreenContainer` as the one
+    /// C++-made component class left (R6 WON round 55); a missing one reported and NULL.
     fn game_find(&self, op: Op, config: isize, slot: isize) -> Option<isize> {
         use ee_won_gui::compmade::{ee_won_comp_made_is, EeWonMadeClass as M};
         use EeWonLobbyCtlType as T;
+        let real = ee_won_gui::compobj::is_real_game();
+        if real && (op == Op::ReportMissing || op == Op::ReportInvalidType) {
+            // (the slot is the op's first argument)
+            let s = SLOTS.get(usize::try_from(config).ok()?)?;
+            // SAFETY (both): the table's names are static C string literals
+            let (name, file) = unsafe { (std::ffi::CStr::from_ptr(s.name), std::ffi::CStr::from_ptr(s.file)) };
+            if op == Op::ReportMissing {
+                ee_won_gui::compcfg::raise_missing(name.to_bytes(), file, s.line);
+            } else {
+                ee_won_gui::compcfg::raise_missing(&[b"Invalid type for ", name.to_bytes()].concat(), file, 89);
+            }
+            return Some(0);
+        }
         if op != Op::Find && op != Op::FindOptional {
             return None;
         }
@@ -1821,17 +1840,81 @@ impl EeWonLobbyCtl {
                 if !crate::eecolor::ee_won_eecolor_of(found, crate::eecolor::EeWonEeColorKind::Button).is_null() {
                     return Some(found as isize);
                 }
-                self.host_op(Op::ReportMissing, slot, 0, 0);
+                self.op(Op::ReportMissing, slot, 0, 0);
                 return Some(0);
             }
-            _ => return None,
+            T::Container | T::Component | T::ScreenContainer | T::ServerListCtrl if !real => return None,
+            T::Container | T::Component | T::ScreenContainer | T::ServerListCtrl => {
+                let found = child();
+                let fits = !found.is_null()
+                    && match s.ty {
+                        T::Component => true,
+                        T::Container => ee_won_gui::compmem::get(found as isize).ct != 0,
+                        // SAFETY: the live component: its vtable word (NULL in a Rust-made one)
+                        T::ScreenContainer => unsafe { *(found as *const usize) != 0 },
+                        _ => !ee_won_lobbyctl_of(found, Kind::ServerList as u32).is_null(),
+                    };
+                if !fits {
+                    self.op(Op::ReportMissing, slot, 0, 0);
+                    return Some(0);
+                }
+                return Some(found as isize);
+            }
         };
         let found = child();
         if ee_won_comp_made_is(found, class) {
             return Some(found as isize);
         }
-        self.host_op(Op::ReportMissing, slot, 0, 0);
+        self.op(Op::ReportMissing, slot, 0, 0);
         Some(0)
+    }
+
+    /// The game's small ops (LobbyCtrlHost's statements until R6 WON round 55): a screen container's screen shown,
+    /// the browser sent home, the colour button's colour, the default fonts.
+    fn game_small(&self, op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
+        use crate::eecolor::{ee_won_eecolor_call, ee_won_eecolor_of, EeWonEeColorCall as CC, EeWonEeColorKind};
+        if !ee_won_gui::compobj::is_real_game() {
+            return None;
+        }
+        let color = |call: CC, v: isize| {
+            // SAFETY: the op's live colour button
+            unsafe { ee_won_eecolor_call(ee_won_eecolor_of(a as *const c_void, EeWonEeColorKind::Button), call, v, 0, 0) }
+        };
+        Some(match op {
+            // `((ScreenContainer*)a)->ShowScreen((Component*)b, c != 0)`: its `mCurScreen` after the container
+            Op::ScreenShow => {
+                let cur = (a as usize + ee_won_gui::records::EE_WON_COMPONENT_SIZE) as *mut *mut c_void;
+                // SAFETY: the live screen container and screen
+                unsafe { ee_won_gui::ctobj::ee_won_ct_show_screen(a as *mut c_void, cur, b as *mut c_void, c != 0) };
+                0
+            }
+            // `WONBrowserGo(aComp, GUIString(home))`
+            Op::BrowserGoHome => {
+                let home = self.call(EeWonLobbyCtlCall::Home, 0, 0, 0) as *const ee_won_gui::guistrobj::EeWonGstr;
+                // SAFETY: the control's live home text; the op's Rust-made browser
+                unsafe {
+                    let buf = &(*home).buf;
+                    ee_won_gui::browserobj::ee_won_browser_call(
+                        ee_won_gui::compmade::ee_won_browser_made(a as *const c_void),
+                        ee_won_gui::browserobj::EeWonBrowserCall::Go,
+                        buf.text as isize,
+                        buf.length as isize,
+                        0,
+                        0,
+                        0,
+                    );
+                }
+                0
+            }
+            Op::ColorSetColor => {
+                color(CC::SetColor, b);
+                0
+            }
+            Op::ColorGetColor => color(CC::GetColor, 0),
+            Op::DefaultFont => ee_won_gui::gamewin::default_font(),
+            Op::DefaultFontMod => ee_won_gui::gamewin::ee_won_wm_default_font_mod(b as i32, c as i32) as isize,
+            _ => return None,
+        })
     }
 
     fn host_op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {

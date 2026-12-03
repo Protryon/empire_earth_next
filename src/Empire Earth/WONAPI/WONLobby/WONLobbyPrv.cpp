@@ -1517,53 +1517,6 @@ static int Hi(intptr_t v) { return (int)(v >> 32); }
 static const GUIString& ResText(intptr_t inRes) { return gLobbyResources[inRes].mString; }
 static Image* ResImage(intptr_t inRes) { return gLobbyResources[inRes].mImage.get(); }
 
-// ---- ChatCtrl's links and texts (ChatCtrl.cpp's)
-
-// A clickable link in the chat output (a client, friend, room or Accept/Reject). The original's RTTI names it in
-// the global namespace (vtable 0x852df8, 0x8c bytes).
-class ChatLink : public RefCount {
-public:
-    explicit ChatLink(const EeWonLobbyCtlLink& l); // the original's five constructors, by kind (chatlink.rs)
-    // the segment's (TextSegment's and TextLink's, folded in: R6 WON GUI round 50): read in place by the Rust area
-    GUIString mText;
-    int mColor = 0;
-    SmartPtr<Font> mFont;
-    bool mLineBreak = false;
-    alignas(8) bool mPressed = false; // (TextLink's first) red while pressed (0x007114f0)
-    int mDownColor = 0xff0000, mNormalColor;
-    alignas(8) int mKind; // 0x48 (after the folded TextLink): kind (0 room, 1 accept, 2 reject, 3 client, 4 friend, 5 friend's location)
-    IPAddr mAddress; // 0x4c..0x74: server or friend's address
-    unsigned short mGroupId; // 0x74: room (group) id
-    SmartPtr<LobbyClient> mClient; // 0x78
-    SmartPtr<LobbyFriend> mFriend; // 0x7c
-    bool mEnabled; // 0x80: still clickable
-    SmartPtr<ChatLink> mNext; // 0x84: next link in the chain (counted reference)
-    ChatLink* mPrevious; // 0x88: previous link (not counted, never released)
-};
-
-// ChatLink's constructor's statements (chatlink.rs composes them, R6 WON round 33)
-static intptr_t ChatLinkHost(void* inLink, EeWonChatLinkOp inOp, intptr_t a)
-{
-    typedef EeWonChatLinkOp Op;
-    ChatLink* k = static_cast<ChatLink*>(inLink);
-    switch (inOp) {
-    case Op::SetClient: k->mClient = (LobbyClient*)a; return 0;
-    case Op::TextClientName: k->mText = k->mClient->GetName(); return 0;
-    case Op::SetText: k->mText = Txt(a); return 0;
-    case Op::SetGroupId: k->mGroupId = (unsigned short)a; return 0;
-    case Op::AddressOfServer: k->mAddress = ((LobbyServer*)a)->GetAddress(); return 0;
-    case Op::SetFriend: k->mFriend = (LobbyFriend*)a; return 0;
-    case Op::TextFriendName: k->mText = k->mFriend->GetName(); return 0;
-    case Op::AddressClone: k->mAddress = IPAddr::FromValue(ee_won_ipaddr_clone((const EeWonIpAddr*)a)); return 0;
-    case Op::SetColor: k->mColor = (int)a; return 0;
-    case Op::SetFont: k->mFont = (Font*)a; return 0;
-    case Op::SetEnabled: k->mEnabled = true; return 0;
-    case Op::ClearPrevious: k->mPrevious = NULL; return 0;
-    }
-    return 0;
-}
-ChatLink::ChatLink(const EeWonLobbyCtlLink& l) : mKind(l.kind) { ee_won_chatlink_init(this, &l, ChatLinkHost); }
-
 // a held text: one reference the Rust gives back
 static intptr_t Held(const GUIString& inText)
 {
@@ -1572,23 +1525,11 @@ static intptr_t Held(const GUIString& inText)
     return (intptr_t)aData;
 }
 
-// an object with one reference the Rust gives back
-static intptr_t HeldRef(RefCount* inObject)
-{
-    inObject->AddRef();
-    return (intptr_t)inObject;
-}
-
 // the locals of the compound cases hostops.rs composes (R6 WON round 35): an HTTP document's path, ChatAddFormatted's
 // links and fonts and DeliverCreateAccount's event (the texts and the events' members are lobbytext.rs's since R6 WON
 // GUI round 40, the text rows' text and colour and the parser's Rust object read in place)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
-static_assert(offsetof(ChatLink, mEnabled) == EE_WON_CHAT_LINK_ENABLED_AT && offsetof(ChatLink, mText) == EE_WON_SEGMENT_TEXT_AT &&
-              offsetof(ChatLink, mColor) == EE_WON_SEGMENT_TEXT_AT + 8 && offsetof(ChatLink, mFont) == EE_WON_SEGMENT_TEXT_AT + 16 &&
-              offsetof(ChatLink, mLineBreak) == EE_WON_SEGMENT_TEXT_AT + 24 && offsetof(ChatLink, mPressed) == EE_WON_SEGMENT_TEXT_AT + 32 &&
-              offsetof(ChatLink, mDownColor) == EE_WON_SEGMENT_TEXT_AT + 36 && offsetof(ChatLink, mNormalColor) == EE_WON_SEGMENT_TEXT_AT + 40,
-              "the link's IsLink (gamewin.rs SegIsLink), the segment's members (EeWonSegAt)");
 static_assert(offsetof(Image, mRust) == 16, "widgets.rs IMAGE_RUST_AT");
 static_assert(EE_WON_TEXT_ITEM_TEXT_AT + 8 == 48 && EE_WON_TEXT_ITEM_TEXT_AT + 16 == 56 && EE_WON_COMBO_PARTS_AT + 24 == 96,
               "widgets.rs ITEM_FONT_AT, ITEM_IMAGE_AT, COMBO_LIST_AT");
@@ -1596,85 +1537,10 @@ static_assert(offsetof(ChatCommandParser, mParser) == EE_WON_CHAT_PARSER_AT, "lo
 #pragma clang diagnostic pop
 static std::string sEELobbyBytes;
 
-static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intptr_t b, intptr_t c);
-
-static intptr_t ChatOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intptr_t b, intptr_t c)
-{
-    typedef EeWonLobbyCtlOp Op;
-    ChatLink* aLink = reinterpret_cast<ChatLink*>(a);
-    switch (inOp) {
-    // EvGet's chat link of a WONGUI event (lobbyevt.rs reads the lobby events' members; hostops.rs picks the field)
-    case Op::EvTlaLink: return (intptr_t)dynamic_cast<ChatLink*>(reinterpret_cast<ComponentEvent*>(a)->GetItem<RefCount>());
-    case Op::ChatLinkNew: return HeldRef(new ChatLink(*reinterpret_cast<const EeWonLobbyCtlLink*>(a)));
-    case Op::LinkGetKind: return aLink->mKind;
-    case Op::LinkGetClient: return (intptr_t)aLink->mClient.get();
-    case Op::LinkGetFriend: return (intptr_t)aLink->mFriend.get();
-    case Op::LinkGetNext: return (intptr_t)aLink->mNext.get();
-    case Op::LinkGetPrevious: return (intptr_t)aLink->mPrevious;
-    case Op::LinkSetColor: aLink->mColor = (int)b; return 0;
-    case Op::LinkSetEnabled: aLink->mEnabled = b != 0; return 0;
-    case Op::LinkSetNext: aLink->mNext = reinterpret_cast<ChatLink*>(b); return 0;
-    case Op::LinkSetPrevious: aLink->mPrevious = reinterpret_cast<ChatLink*>(b); return 0;
-    case Op::RoomChatParser: return (intptr_t)LobbyGetRoomChatParser((int)a);
-    case Op::DeliverJumpToRoom: inCtl->DeliverEvent(JumpToRoomEvent(aLink->mText, aLink->mGroupId, aLink->mAddress), false); return 0;
-    default: return SmallOp(inCtl, inOp, a, b, c);
-    }
-    return 0;
-}
-
-// ---- the small controls' ops
-
-static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intptr_t b, intptr_t c)
-{
-    typedef EeWonLobbyCtlOp Op;
-    switch (inOp) {
-    case Op::AuthContext: return (intptr_t)GetLobbyAuthContext();
-    case Op::InputSetAuthName:
-        WONInputSetText(reinterpret_cast<Component*>(a), GUIString(reinterpret_cast<AuthContext*>(b)->GetName()), true);
-        return 0;
-    case Op::AuthPassword: return Held(GUIString(reinterpret_cast<AuthContext*>(a)->GetPassword()));
-    case Op::HttpDocIsMotd: return ee_won_hostop_num(WonHostOf(reinterpret_cast<void*>(a)), EE_WON_HTTPDOC_TYPE, 0) == HTTPDocType_MOTD ? 1 : 0;
-    case Op::ScreenShow: reinterpret_cast<ScreenContainer*>(a)->ShowScreen(reinterpret_cast<Component*>(b), c != 0); return 0;
-    default: break;
-    }
-    return 0;
-}
-
 // ---- the config readers: the lobby controls' config kinds (R6 WON lobby/net round 40: ChatCtrlConfig ..
 // CreditsDialogConfig, once nine classes in four units) are lobbycfgrd.rs's whole since R6 WON round 54 (its C++
 // host gone: the game's configs ask it through compcfg.rs set_lobby_reader)
 
-
-// a control's slot looked up in its config as its type (the original's lookups)
-template <class T> static Component* FindAs(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
-{
-    T* aComponent = WONCompCast<T>(ComponentConfigGet(inConfig, inSlot->name));
-    if (aComponent == NULL)
-        ComponentConfigMissing(inSlot->name, inSlot->file, inSlot->line);
-    return aComponent;
-}
-
-// the slot as a Rust-made component of class k (a class without a view)
-template <class S> static Component* FindMade(ComponentConfig* inConfig, const S* inSlot, EeWonMadeClass k)
-{
-    Component* aComponent = WONMadeCast(ComponentConfigGet(inConfig, inSlot->name), k);
-    if (aComponent == NULL)
-        ComponentConfigMissing(inSlot->name, inSlot->file, inSlot->line);
-    return aComponent;
-}
-
-// the slot as one of the C++ classes (the Rust-made types and the colour button: lobbyctl.rs game_find, R6 WON round 54)
-static Component* FindSlot(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
-{
-    typedef EeWonLobbyCtlType T;
-    switch (inSlot->ty) {
-    case T::Container: return FindAs<Container>(inConfig, inSlot);
-    case T::Component: return FindAs<Component>(inConfig, inSlot);
-    case T::ScreenContainer: return FindAs<ScreenContainer>(inConfig, inSlot);
-    case T::ServerListCtrl: return LobbyCtlFind(inConfig, EeWonLobbyCtlKind::ServerList, inSlot->name, inSlot->file, inSlot->line);
-    default: return NULL;
-    }
-}
 
 // the lobby controls' host (LobbyCtrlHost.cpp's and this unit's until WON lobby/net 43): each op the original's
 // statements on a control, a row, a text, a graphics context or a lobby global, with no decision (the model's, the
@@ -1687,10 +1553,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     Component* aComp = reinterpret_cast<Component*>(a);
     LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
     switch (inOp) {
-    case Op::Find:
-        return (intptr_t)FindSlot(reinterpret_cast<ComponentConfig*>(a), ee_won_lobbyctl_slot((uint32_t)b));
-    case Op::ReportMissing: ComponentConfigMissing(ee_won_lobbyctl_slot((uint32_t)a)->name, ee_won_lobbyctl_slot((uint32_t)a)->file, ee_won_lobbyctl_slot((uint32_t)a)->line); return 0;
-    case Op::BrowserGoHome: WONBrowserGo(aComp, GUIString((GUIStringData*)LobbyCtlCall(inCtl, EeWonLobbyCtlCall::Home))); return 0;
     // ButtonSetText / LabelSetText: their strings come as resource rows (lobbyctl.rs string_row: ButtonSetRes,
     // LabelSetRes, below)
     case Op::BroadcastWhisper:
@@ -1703,18 +1565,12 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
     // IconSetImage: its picture comes as a resource row (rows.rs icon_res)
     case Op::IconSetRes: ee_won_image_comp_set(reinterpret_cast<Component*>(a), gLobbyResources[b].mImage.get()); return 0;
-    // EELobbyGameOptionsCtrl
-    case Op::ReportInvalidType: ComponentConfigMissing(std::string("Invalid type for ") + ee_won_lobbyctl_slot((uint32_t)a)->name, ee_won_lobbyctl_slot((uint32_t)a)->file, 89); return 0;
     // EELobbyPlayerOptionsCtrl
     case Op::MyPlayerReady: return GetMyLobbyPlayer()->GetReady() ? 1 : 0;
-    case Op::ColorSetColor: ee_won_eecolor_call(ee_won_eecolor_of(aComp, EeWonEeColorKind::Button), EeWonEeColorCall::SetColor, b, 0, 0); return 0;
-    case Op::ColorGetColor: return ee_won_eecolor_call(ee_won_eecolor_of(aComp, EeWonEeColorKind::Button), EeWonEeColorCall::GetColor, 0, 0, 0);
     // the model's ops are answered by its Rust objects (modelobj.rs) before the host
     // the game list's rows are rows.rs's: their control (the list's grandparent) and their game's address text
     // round 16: the lobby's rows (rows.rs; RustRow and RustTextRow over their Rust states)
     // (RowTextPaint, RowTextCalc and RowTextCompare, TextListItem's own virtuals, are ee_won_gui itemobj.rs's: rows.rs)
-    case Op::DefaultFont: return (intptr_t)aComp->GetDefaultFont();
-    case Op::DefaultFontMod: return (intptr_t)aComp->GetDefaultFontMod((int)b, (int)c);
     // the statements of the cases hostops.rs answers (R6 WONLobby round 29: the ping bars, the rows' counts, the
     // summaries, the filter row, the room events, the event items, the numbers, the saved game dialog)
     // the statements of the compound cases hostops.rs composes in the game (R6 WON round 35)
@@ -1723,7 +1579,13 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::BytesLen: return (intptr_t)sEELobbyBytes.length();
     case Op::BytesCopy: memcpy(reinterpret_cast<char*>(a), sEELobbyBytes.data(), (size_t)b); return 0;
     case Op::BytesDrop: std::string().swap(sEELobbyBytes); return 0;
-    default: return ChatOp(inCtl, inOp, a, b, c);
+    case Op::RoomChatParser: return (intptr_t)LobbyGetRoomChatParser((int)a);
+    // the small controls' ops
+    case Op::AuthContext: return (intptr_t)GetLobbyAuthContext();
+    case Op::InputSetAuthName: WONInputSetText(aComp, GUIString(reinterpret_cast<AuthContext*>(b)->GetName()), true); return 0;
+    case Op::AuthPassword: return Held(GUIString(reinterpret_cast<AuthContext*>(a)->GetPassword()));
+    case Op::HttpDocIsMotd: return ee_won_hostop_num(WonHostOf(reinterpret_cast<void*>(a)), EE_WON_HTTPDOC_TYPE, 0) == HTTPDocType_MOTD ? 1 : 0;
+    default: break;
     }
     return 0;
 }
@@ -1748,16 +1610,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
 
 // a lobby dialog of the kind: a Rust-made Dialog with its Rust object over this host (R6 WON round 52)
 Component* LobbyNewDialog(EeWonLobbyDlgKind inKind) { return static_cast<Component*>(ee_won_lobbydlg_make(inKind, LobbyDialogHost)); }
-
-template <class T> static Component* FindHeld(ComponentConfig* inConfig, const EeWonLobbyDlgSlot* inSlot)
-{
-    SmartPtr<T> aPtr;
-    SafeGetComponent(inConfig, aPtr, inSlot->name, inSlot->file, inSlot->line);
-    Component* aComponent = aPtr.get();
-    if (aComponent != NULL)
-        aComponent->AddRef();
-    return aComponent;
-}
 
 // the EE game's strings of the connect dialog (the lobby's are resource rows: lobbydlg.rs string_row)
 static const GUIString& EeString(intptr_t inString)
@@ -1785,27 +1637,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     Component* aComp = a == (intptr_t)inDialog ? static_cast<Component*>(aDialog) : reinterpret_cast<Component*>(a);
     Component* aLabel = reinterpret_cast<Component*>(a);
     switch (inOp) {
-    case Op::Find: {
-        ComponentConfig* aConfig = reinterpret_cast<ComponentConfig*>(a);
-        const EeWonLobbyDlgSlot* aSlot = reinterpret_cast<const EeWonLobbyDlgSlot*>(b);
-        switch (aSlot->ty) {
-        case EeWonLobbyDlgType::Input: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::InputBox));
-        case EeWonLobbyDlgType::Button: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::Button));
-        case EeWonLobbyDlgType::Label: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::Label));
-        case EeWonLobbyDlgType::Combo: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::ComboBox));
-        case EeWonLobbyDlgType::Component: return (intptr_t)FindHeld<Component>(aConfig, aSlot);
-        case EeWonLobbyDlgType::Frame: { // a WONFrameComponent kind
-            SmartPtr<Component> aPtr;
-            SafeGetShell(aConfig, aPtr, EeWonShellKind::WonFrameComponent, aSlot->name, aSlot->file, aSlot->line);
-            if (aPtr.get() != NULL) aPtr->AddRef();
-            return (intptr_t)aPtr.get();
-        }
-        case EeWonLobbyDlgType::Browser: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::Browser));
-        case EeWonLobbyDlgType::MultiList: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::MultiListArea));
-        case EeWonLobbyDlgType::List: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::ListArea));
-        }
-        return 0;
-    }
     // a held control (the end of the original's SmartPtr)
     // the lobby's strings come as resource rows (lobbydlg.rs string_row), the EE game's two as strings
     case Op::GameCreate: return HeldOrNull(LobbyGame::CreateGame(static_cast<LobbyGameType>(b)));
