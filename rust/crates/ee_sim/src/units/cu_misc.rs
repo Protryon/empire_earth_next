@@ -155,8 +155,6 @@ pub const EE_UNITS_CU_CLEAR_FIRE_EFFECT: i32 = 369;
 pub const EE_UNITS_CU_CLASS_TYPE_FIELD: i32 = 370;
 /// `EERemoveCloakEffect(this)`
 pub const EE_UNITS_CU_REMOVE_CLOAK_EFFECT: i32 = 371;
-/// `ClearBuildTargets()`
-pub const EE_UNITS_CU_CLEAR_BUILD_TARGETS: i32 = 372;
 /// `ee_units_atc_clear_airport_queue(mPlayer->mAirTraffic[GetUnitClass()->mAirTrafficType - 1], this, b)`
 pub const EE_UNITS_CU_ATC_CLEAR_AIRPORT_QUEUE: i32 = 373;
 /// `mPlayer->mComputerPlayer != NULL`

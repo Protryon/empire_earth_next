@@ -2275,8 +2275,6 @@ pub fn validate_player<H: GroupHost>(h: &mut H, player: u64) {
 pub const EE_UNITS_PLAYER_GROUPS_RUNNING: u32 = 0;
 /// The pending list (the commands' new groups, started by `AddPendingUnits`)
 pub const EE_UNITS_PLAYER_GROUPS_PENDING: u32 = 1;
-/// The finished list (`EEActiveGroup::Finish` pushes itself; `RemovalsDone` releases them)
-pub const EE_UNITS_PLAYER_GROUPS_FINISHED: u32 = 2;
 
 /// A player's three group lists (EEPlayer's `mGroupLists`): the groups by address, in the vectors' order; the lists
 /// hold no reference of their own (the bodies count them, as the original's did).

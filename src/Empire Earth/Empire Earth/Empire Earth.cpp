@@ -86,7 +86,6 @@
 #include "ee/EEWorldLayout.h"
 #include "platform/PlatMessage.h"
 #include "ee/EEUIFMainGame.h"
-#include "ee/EEFormation.h"
 #include "ee/EEMessage.h"
 #include "ee/EEUnitBehavior.h"
 #include "ee/EEUGRust.h"
@@ -709,7 +708,7 @@ extern float gViewportYCenter;
 extern UWideString& gWonPlayerName;          // 0x53077c (the WON player name)
 extern UString gDefaultCampaignUser;        // 0x52a170 ("default"; defined below, its init chain mid-file)
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
-void EEDumpLeakedUnits(FSFileSpec& inFile);
+void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);
 void EEUpgradeHitPoints(EEUnitClassUpgrade* inUpgrade, long inType, float inFactor, EEPlayer* inPlayer);
 
 // Creates the game world: the engine's part first (the lock, no players or map, normal game speed and view, a
@@ -942,7 +941,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     // the player's C++ callees (gamecpp player_hosts.rs; were EEPlayer.cpp's host cases, player/tech round 13)
     case O::PlEffectMedia: return P64(static_cast<EEMedia*>(EEGraphicEffect::Get((unsigned long)a[0])));
-    case O::PlNewPatrolGoal: return P64(static_cast<EEUnitGoal*>(EEUGRust::NewPatrol((EEPPatrolGroup*)a[0], (EEComplexUnit*)p, true)));
+    case O::PlNewPatrolGoal: return P64(static_cast<EEUnitGoal*>(EEUGRust::New(9, true, EE_UNITS_GOAL_NEW_PATROL, (uint64_t)a[0], EEUnitGoal::H((EEComplexUnit*)p))));
     case O::PlHotKeyRemove: gUIManager->GetMainGameForm()->RemoveHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, 0);
         break;
     case O::PlHotKeyAdd: gUIManager->GetMainGameForm()->AddHotKey(kKeyD, kKeyControl, kKeyNone, kKeyNone, EECreateScreenEvent(ee_screens_hot_key_unit_selection((int32_t)a[0], false, false, false)), NULL, NULL, NULL, 0, false);
@@ -950,7 +949,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PlHerdsPush: ((std::vector<EEHerd*>*)p)->push_back((EEHerd*)a[0]);
         break;
     case O::PlClassName: return P64((const char*)gUnitClassTable[(size_t)a[0]]->mName);
-    case O::PlDumpCount: ((EEUnitStats*)p)->DumpMediaCount(*(FSFileSpec*)a[0]);
+    case O::PlDumpCount: if (((EEUnitStats*)p)->mMediaCount > 0) fprintf(*(FSFileSpec*)a[0], "\t%s has a media count of %ld\n", (const char*)((EEUnitStats*)p)->mUnitClass->mName, ((EEUnitStats*)p)->mMediaCount);
         break;
     case O::PlLoadButtons: PL->LoadUnitClassButtons((long)a[0]);
         break;
@@ -1110,8 +1109,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::DumpTextures: ee_ge_texman_dump(gTextureManager->mRust, &FILE_SPEC);
         break;
     case O::DumpModels: ee_ge_modman_dump(gModelManager->mRust, &FILE_SPEC);
-        break;
-    case O::DumpLeakedUnits: EEDumpLeakedUnits(FILE_SPEC);
         break;
     case O::DumpLeakTitle: fprintf(FILE_SPEC, "REFERENCE COUNTED MEMORY LEAKS\n\n");   // the reference-leak report: its title (nothing tracks references)
         break;
@@ -1342,7 +1339,6 @@ extern std::vector<GETexture*> gU4E8EF0; // defined in EERenderObject.cpp
 
 
 // Cleanup routines defined in other units
-void EEReportLeakingUnits();
 
 // ------------------------------------------------------------------------- the start-up's C++ (gamecpp startup.rs)
 
@@ -1604,15 +1600,13 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::TileReleaseUnitListPool: EETile::ReleaseUnitListPool();
         break;
-    case O::DoppelgangerSetPool: gDoppelgangerManager.SetPoolSize((unsigned long)a[0], (unsigned long)a[1]);
+    case O::DoppelgangerSetPool: gDoppelgangerManager.mPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1);
         break;
-    case O::DoppelgangerSetComplexPool: gDoppelgangerManager.SetComplexPoolSize((unsigned long)a[0], (unsigned long)a[1]);
+    case O::DoppelgangerSetComplexPool: gDoppelgangerManager.mComplexPool.SetSize((unsigned long)a[0], (unsigned long)a[1], 1);
         break;
     case O::DoppelgangerRelease: gDoppelgangerManager.Release();
         break;
     case O::PathManagerClear: gPathManager.Clear();
-        break;
-    case O::ReportLeakingUnits: EEReportLeakingUnits();
         break;
     case O::ReleaseUnitClasses: ee_units_uc_rest(EE_UNITS_UC_DO_R_RELEASE_CLASSES, NULL, NULL, 0, 0, 0, NULL);
         break;

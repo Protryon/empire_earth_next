@@ -21,9 +21,9 @@ ee_base::cpp_shims! {
     fn head_first_slot(head: usize) -> *mut usize = ee_rtsucpp_head_first_slot;
     fn link_new() -> usize = ee_rtsucpp_link_new;
     fn link_delete(link: usize) = ee_rtsucpp_link_delete;
-    fn store_linked(unit: usize) = ee_rtsucpp_store_linked;
-    fn store_remove(unit: usize) = ee_rtsucpp_store_remove;
-    fn unregister(unit: usize) = ee_rtsucpp_unregister;
+    fn store_linked(unit: usize) = ee_sim::units::unit_calls::shims::store_linked;
+    fn store_remove(unit: usize) = ee_sim::units::unit_calls::shims::store_remove;
+    fn unregister(unit: usize) = registry::unregister;
     fn map_tile(map: usize, x: c_long, y: c_long) -> usize = ee_rtsucpp_map_tile;
     fn sight_on(unit: usize) = ee_sim::units::unit_calls::shims::sight_on_here;
     fn sight_off(unit: usize) = ee_sim::units::unit_calls::shims::sight_off_here;
@@ -31,7 +31,7 @@ ee_base::cpp_shims! {
     fn unit_dereference(unit: usize) = ee_sim::units::unit_calls::shims::dereference;
     fn unit_invalidate(unit: usize) = ee_sim::units::unit_calls::shims::invalidate;
     fn unit_repair_pointers(unit: usize, first: c_ulong, second: c_ulong) = ee_sim::units::unit_calls::shims::repair_pointers;
-    fn register(unit: usize) = ee_rtsucpp_register;
+    fn register(unit: usize) = registry::register;
     fn store_insert(unit: usize, id: c_ulong, player: usize) = ffi::player_calls::store_insert;
     // a player
     fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_sim::units::player_objects::buckets_of;
@@ -44,6 +44,22 @@ ee_base::cpp_shims! {
     fn name_checksum(player: usize, checksum: usize) = ffi::player_calls::name_checksum;
     fn checksum_add(checksum: usize, name: *const c_char, value: c_ulong) = ffi::player_calls::checksum_add;
     fn write_ulong(file: usize, value: c_ulong) -> c_long = ee_rtscpp_write_ulong;
+}
+
+/// `RTSRegisterUnit` and `RTSUnregisterUnit` of a unit (units round 21: were EEComplexUnit.cpp's shims)
+#[cfg(not(test))]
+mod registry {
+    fn fields(unit: usize) -> *const ee_sim::world::unit_fields::EeUnitsRtsUnitFields {
+        (unit + ee_sim::world::heads::RTS_UNIT_FIELDS) as *const _
+    }
+    pub(super) fn register(unit: usize) {
+        // SAFETY: the RTS bodies hand a live unit
+        unsafe { super::ee_rts_unit_registry(fields(unit), unit as *mut core::ffi::c_void, true) }
+    }
+    pub(super) fn unregister(unit: usize) {
+        // SAFETY: as above
+        unsafe { super::ee_rts_unit_registry(fields(unit), unit as *mut core::ffi::c_void, false) }
+    }
 }
 
 /// The C++ shims and a unit's record.

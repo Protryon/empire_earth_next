@@ -184,13 +184,8 @@ pub unsafe fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, point: *mut f32) ->
                 crate::units::group_host::ee_units_group_do(a as usize as *mut EeUnitsGroup, GROUP_ADD_MEMBER, p(b));
                 0
             }
-            EE_UNITS_SWEEP_OP_FORMATION_CREATE => crate::units::group_host::formation_new(a as i64) as i64,
             EE_UNITS_SWEEP_OP_SET_FORMATION => {
                 crate::units::group_host::ee_units_group_set_formation(a as usize as *mut EeUnitsGroup, p(b));
-                0
-            }
-            EE_UNITS_SWEEP_OP_FORMATION_DEREFERENCE => {
-                crate::units::group_host::formation_dereference(a);
                 0
             }
             EE_UNITS_SWEEP_OP_GROUP_SET_GOAL => {

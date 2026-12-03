@@ -457,8 +457,10 @@ impl CgWorldHost for Game<'_> {
         [m.x(), m.y(), m.z()]
     }
     fn units_near(&mut self, center: [f32; 3], radius: f32, list: u64) -> i32 {
-        // SAFETY: `list` is the host context's live unit vector
-        unsafe { crate::units::uu_ffi::ee_units_uu_units_near(&center, radius, list as usize as *mut std::ffi::c_void) }
+        // SAFETY: `list` is the host context's live unit list (cg_context.rs)
+        let list = unsafe { &mut *(list as usize as *mut Vec<u64>) };
+        *list = crate::units::uu_ffi::units_near(center, radius);
+        list.len() as i32
     }
     fn spot(&mut self, which: i32, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
         // SAFETY: live units of the host's call; `io` three floats
