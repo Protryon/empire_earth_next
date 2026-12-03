@@ -333,17 +333,9 @@ EEUnitGoal* EEUnitGoal::New(unsigned char inKind, bool inArg, int32_t inOperatio
 
 int64_t EEUnitGoal::Field(int32_t inOperation, int inIndex) const { return ee_units_goal_field(inOperation, this->Base(), inIndex); }
 
-EEUnitGoal* EEUnitGoal::NewLocation(float inX, float inY, float inZ, bool inArg, bool inIsForcedMove, bool inShouldFace,
-                                   float inYaw, bool inIsAutoWaypoint, unsigned char inGroupPathState)
-{
-    return reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_location(inArg, inX, inY, inZ, inIsForcedMove, inShouldFace, inYaw,
-                                                                    inIsAutoWaypoint, inGroupPathState));
-}
-
 GE3DPoint EEUnitGoal::GetLocation() const { EeGe3DPoint p = ee_units_location_goal_point(H(this)); return GE3DPoint(p.mX, p.mY, p.mZ); }
 void EEUnitGoal::SetLocation(const GE3DPoint& inLocation) { ee_units_location_goal_set_point(H(this), inLocation.GetX(), inLocation.GetY(), inLocation.GetZ()); }
 
-EEUnitGoal* EEUnitGoal::NewGather(EEUnit* inResource, EEUnit* inStorage, bool inArg) { return New(6, inArg, EE_UNITS_GOAL_NEW_GATHER, H(inResource), H(inStorage)); }
 EEUnit* EEUnitGoal::GetGatherResource() { return Of<EEUnit>(this->Call(EE_UNITS_GOAL_GATHER_FIELDS)); }
 EEUnit* EEUnitGoal::GetAttackTarget() const { return Of<EEUnit>(ee_combat_attack_of(H(this)).target); }
 

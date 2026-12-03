@@ -45,15 +45,6 @@ class FSFile;
 // EECPBuildManager::FindTowerSite grows one with Grow 0x19f9d) (typedef; provisional name)
 typedef U2DRectangle<long> EETileArea;
 
-// The unit collector's predicate that takes every unit (1 byte; the callers pass a local's address and the template's
-// test compiles away) and the collector itself (cdecl template, defined in ee/EEUnitCollector.h; EEContagionHelper.cpp
-// only declares it: its $E numbering has none of the map headers). Instances: 0x250d71 (EEGetUnitsInRadius;
-// EEContagionHelper::GetUnitsInArea and EECPBuildManager call the EEComplexUnit* copy, ICF-folded) (provisional names)
-struct EEAnyUnit {
-    bool operator()(EEComplexUnit* inUnit) const { return true; }
-};
-template <class Pred, class V>
-long EEGetUnitsInRectangle(const U2DRectangle<long>& inRectangle, V& outUnits, const Pred& inPredicate, bool inUnique);
 
 class GERectangle;
 class EEPlayer;

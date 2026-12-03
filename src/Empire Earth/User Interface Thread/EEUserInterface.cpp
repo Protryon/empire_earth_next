@@ -1076,7 +1076,7 @@ extern "C" uintptr_t ee_screenscpp_mg_player_unit(uint32_t inId)
 { return (uintptr_t)gWorld.GetCurrentPlayer()->GetUnit((unsigned long)inId); }
 extern "C" void ee_screenscpp_mg_verify(int64_t inLine) { ESVERIFY_AT(false, (long)inLine); }
 extern "C" int64_t ee_screenscpp_mg_time_left(uintptr_t inUnit, int64_t inQueue)
-{ return ee_units_gq_timer(MGU(inUnit)->mComplexUnit->mGoalQueues[inQueue].mGoals.mQueue, 0, 0); }
+{ return ee_units_gq_timer(MGU(inUnit)->mComplexUnit->mGoalQueues[inQueue].mGoals, 0, 0); }
 extern "C" int64_t ee_screenscpp_mg_queue_size(uintptr_t inUnit)
 { return (int64_t)MGU(inUnit)->GetComplexUnit()->mCitizenBuildQueue.mCount; }
 extern "C" int64_t ee_screenscpp_mg_queue_key(uintptr_t inUnit, uint32_t inIndex)
@@ -1945,9 +1945,9 @@ extern "C" int64_t ee_screenscpp_ib_class_family(uintptr_t inUnit)
 { return (int64_t)IB_CU(inUnit)->GetUnitClass()->mFamily; }
 extern "C" bool ee_screenscpp_ib_queued_goal(uintptr_t inUnit, uint64_t inGoal)
 { return IB_CU(inUnit)->GetQueuedGoal((unsigned long)inGoal) != NULL; }
-extern "C" bool ee_screenscpp_ib_goals_empty(uintptr_t inUnit) { return IB_CU(inUnit)->GetQueueGoals(1).size() == 0; }
+extern "C" bool ee_screenscpp_ib_goals_empty(uintptr_t inUnit) { return ee_units_gq_len(IB_CU(inUnit)->mGoalQueues[1].mGoals) == 0; }
 extern "C" bool ee_screenscpp_ib_goal_front_none(uintptr_t inUnit)
-{ return IB_CU(inUnit)->mGoalQueues[1].GetFront() == NULL; }
+{ return ee_units_gq_get(IB_CU(inUnit)->mGoalQueues[1].mGoals, 0) == 0; }
 extern "C" uintptr_t ee_screenscpp_ib_select_these(uintptr_t inIds, uint64_t inCount)
 { return (uintptr_t) EENewMRecord(kMessageSelectTheseUnits, {std::vector<long>((const int32_t*)inIds, (const int32_t*)inIds + inCount)}); }
 extern "C" void ee_screenscpp_ib_send(uintptr_t inMessage)

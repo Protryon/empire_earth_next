@@ -63,23 +63,7 @@ public:
     // one field of a body's answer block
     int64_t Field(int32_t inOperation, int inIndex) const;
 
-    // a location goal (kGoalLocation; ee_units location.rs; EEUGLocation's constructors): at the point (x, y, z; a
-    // map position at height 0; a 3D point) with the forced-move, facing (its yaw), auto-waypoint flags and the group
-    // path state. None uses group movement.
-    static EEUnitGoal* NewLocation(float inX, float inY, float inZ, bool inArg, bool inIsForcedMove, bool inShouldFace,
-                                   float inYaw, bool inIsAutoWaypoint, unsigned char inGroupPathState);
-    static EEUnitGoal* NewLocation(const GE2DPoint& inLocation, bool inArg, bool inIsForcedMove, bool inShouldFace,
-                                   float inYaw, bool inIsAutoWaypoint, unsigned char inGroupPathState)
-    {
-        return NewLocation(inLocation.GetX(), inLocation.GetY(), 0.0f, inArg, inIsForcedMove, inShouldFace, inYaw,
-                           inIsAutoWaypoint, inGroupPathState);
-    }
-    static EEUnitGoal* NewLocation(const GE3DPoint* inLocation, bool inArg, bool inIsForcedMove, bool inShouldFace,
-                                   float inYaw, bool inIsAutoWaypoint, unsigned char inGroupPathState)
-    {
-        return NewLocation(inLocation->GetX(), inLocation->GetY(), inLocation->GetZ(), inArg, inIsForcedMove, inShouldFace,
-                           inYaw, inIsAutoWaypoint, inGroupPathState);
-    }
+    // (a new location goal: ee_units_goal_new_location, a gather goal: ee_units_goal_new_io(kGoalGather, ...))
     // the location goal's point (the record's, no host call)
     GE3DPoint GetLocation() const;
     void SetLocation(const GE3DPoint& inLocation);
@@ -87,9 +71,7 @@ public:
     // an attack on a unit's target (kGoalAttackUnit; ee_combat goal_objects.rs)
     EEUnit* GetAttackTarget() const;
     // (a load goal: ee_units_goal_new_load, goal_calls.rs)
-    // a gather goal (kGoalGather): the resource and the storage, both referenced (EEUGGather(inResource, inStorage,
-    // inArg)); its resource
-    static EEUnitGoal* NewGather(EEUnit* inResource, EEUnit* inStorage, bool inArg);
+    // a gather goal's resource
     EEUnit* GetGatherResource();
 
     // the members (mIsActive +0x04 of the original, mKind, mAction, mStartTime, mCreationTime, mID, mPathAttempts,

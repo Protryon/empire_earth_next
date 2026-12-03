@@ -174,34 +174,6 @@ public:
     // (0x10: MoveTo moved it; 0x20 and the low 2 bits: Virtual40 0x228f90): EeUnitsUnitFields
 };
 
-// EEComplexUnit::mWaypoints's element: a waypoint of the unit's path (0x14 bytes: AddWaypoint builds one from a
-// GE3DPoint, the path length so far and 0; GetPathStart/GetPathLength read back().mDistance - front().mF10)
-// (provisional names)
-struct EEComplexUnitWaypoint {
-    GE3DPoint mLocation;                    // +0x00
-    float mDistance;                        // +0x0c
-    float mStartDistance;                   // +0x10
-};
-static_assert(sizeof(EEComplexUnitWaypoint) == sizeof(EeUnitsWaypoint), "a waypoint is ee_sim's EeUnitsWaypoint");
-
-// EEComplexUnit::mWaypoints: the path, a Rust list (ee_sim::units waypoints.rs, which has the bodies over it) behind
-// the deque members its readers use; an element reference is valid until the list changes. Its first word is the
-// list's handle (the world layout's complex_waypoints).
-class EEWaypointList {
-public:
-    EEWaypointList();
-    EEWaypointList(const EEWaypointList& inOther);
-    ~EEWaypointList();
-    EEWaypointList& operator=(const EEWaypointList& inOther);
-    size_t size() const;
-    bool empty() const { return this->size() == 0; }
-    const EEComplexUnitWaypoint& operator[](size_t inIndex) const;
-    const EEComplexUnitWaypoint& back() const { return (*this)[this->size() - 1]; }
-    void push_back(const EEComplexUnitWaypoint& inWaypoint);
-    void clear();
-    EeUnitsWaypoints* mList;
-};
-
 // EEComplexUnit::mIgnoredTargets's element (0x18 bytes; ctor 0x1f5d8b out of line right after its first user
 // IgnoreTarget: six zero stores): an attacker record, found by its unit id (std::find 0x200eb6 with an unsigned long)
 // (provisional names). The ctor's six zero stores are the members' initializers; its out-of-line memberwise copy
@@ -275,7 +247,6 @@ public:
     // inline in the real header (out-of-line COMDAT 0x1ed63b, first emitted by EEActiveGroup.cpp): the first goal queued
     // in mGoalQueues[inIndex], 0 if none; declared out of line here (provisional name)
     EEUnitGoal* GetQueuedGoal(unsigned long inIndex);
-    EEGoalDeque& GetQueueGoals(unsigned long inIndex) { return this->mGoalQueues[inIndex].mGoals; }  // 0x1fa1cd (EEUICUnitIconBar 0x25ad01) (provisional name)
     float GetLineOfSight() { return this->GetStats()->mLineOfSight + this->mSight; }                 // 0x1f9dcb (compared with mStats->mF9C)
     bool IsRepairable() { return this->mHitPoints > 0 && this->mHitPoints < this->GetStats()->mMaxHitPoints && this->mIsBuilt; }                    // 0x1fbd5f (can be healed)
     void SetAnimationTime(unsigned long inValue) { if (this->mAnimationTime != inValue) this->mAnimationTime = inValue; }  // (EEUnitAI.cpp action 5000)
@@ -337,7 +308,7 @@ public:
     // +0x048 mBuildQueue: the record's (a Rust-owned array of EEProductionEntry, units round 18)
     // +0x058 mCitizenBuildQueue, +0x0a0 mIgnoredTargets: the record's (Rust-owned arrays, units round 18; were deques)
     // +0x06c mCargo: the record's (a Rust-owned array, units round 18)
-    EEWaypointList mWaypoints;              // +0x07c the path (a Rust list)
+    EeUnitsWaypoints* mWaypoints;           // +0x07c the path: a Rust list of EeUnitsWaypoint (ee_sim units waypoints.rs)
     std::vector<EEUnitVectorItem> mGoalQueues;  // +0x090 (0x28-byte polymorphic elements: `_Buy` 0x10918a multiplies by 40, dtor 0x776bb)
     // +0x0b4 mHeldUnits, +0x0cc mUnitVariables, +0x194 mBoundedPathTiles: the record's (Rust-owned arrays, units round 18)
     UList<EEComplexUnit*> mContacts;                // +0x0c4 (4-byte data: the node's next at +8; dtor 0x200d66)

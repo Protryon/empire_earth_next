@@ -491,16 +491,16 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_GROUP_SPREAD_AROUND: ee_units_ag_spread_around_unit((uint64_t)(uintptr_t)inRun->mGroup, (uint64_t)(uintptr_t)SMEUnit(a[0]), (int32_t)SMEUnit(a[0])->GetTileX(), (int32_t)SMEUnit(a[0])->GetTileY()); return 0;
     case EE_SCENARIO_WX_GROUP_CLEAR_GOAL: ee_units_group_do(inRun->mGroup, 16, NULL);
         return 0;
-    case EE_SCENARIO_WX_GOAL_GATHER: return SMEPtr(inRun->mGroupGoal = EEUGRust::NewGather(SMEUnit(a[0]), NULL, true));
+    case EE_SCENARIO_WX_GOAL_GATHER: return SMEPtr(inRun->mGroupGoal = (EEUnitGoal*)ee_units_goal_new_io(kGoalGather, true, EE_UNITS_GOAL_NEW_GATHER, (uint64_t)(uintptr_t)SMEUnit(a[0]), 0, NULL));
     case EE_SCENARIO_WX_GOAL_ATTACK: return SMEPtr(inRun->mGroupGoal = static_cast<EEUnitGoal*>(ee_units_goal_new_call(2, true, EE_COMBAT_GOAL_NEW_ATTACK, EEUnitGoal::H(ee_units_group_unit(inRun->mGroup, 0)), EEUnitGoal::H(SMEUnit(a[0])), 0, 0, 0)));
-    case EE_SCENARIO_WX_GOAL_DROPOFF: return SMEPtr(inRun->mGroupGoal = EEUGRust::NewGather(NULL, SMEUnit(a[0])->GetComplexUnit(), true));
+    case EE_SCENARIO_WX_GOAL_DROPOFF: return SMEPtr(inRun->mGroupGoal = (EEUnitGoal*)ee_units_goal_new_io(kGoalGather, true, EE_UNITS_GOAL_NEW_GATHER, 0, (uint64_t)(uintptr_t)SMEUnit(a[0])->GetComplexUnit(), NULL));
     case EE_SCENARIO_WX_GOAL_TILE:
-        return SMEPtr(inRun->mGroupGoal = EEUGRust::NewLocation(GE2DPoint((float)(long)a[0], (float)(long)a[1]), true, true, false, 0.0f, false, 0));
+        return SMEPtr(inRun->mGroupGoal = (EEUnitGoal*)ee_units_goal_new_location(true, (float)(long)a[0], (float)(long)a[1], 0.0f, true, false, 0.0f, false, 0));
     case EE_SCENARIO_WX_GOAL_PATROL_POINT:
         return SMEPtr(inRun->mGroupGoal = EEUGRust::New(9, true, EE_UNITS_GOAL_NEW_PATROL, EEUnitGoal::H(SMEUnit(a[0])->GetComplexUnit()->mPatrolGroup), EEUnitGoal::H(SMEUnit(a[0])->GetComplexUnit())));
     case EE_SCENARIO_WX_GOAL_PATROL_NEW: return SMEPtr(inRun->mGroupGoal = EEUGRust::New(9, true, EE_UNITS_GOAL_PATROL_NEW_EMPTY));
     case EE_SCENARIO_WX_GOAL_MOVE:
-        return SMEPtr(inRun->mGroupGoal = EEUGRust::NewLocation(GE2DPoint(ee_scenario_bits_f32(a[0]), ee_scenario_bits_f32(a[1])), true, a[2] != 0, false, 0.0f, false, 0));
+        return SMEPtr(inRun->mGroupGoal = (EEUnitGoal*)ee_units_goal_new_location(true, ee_scenario_bits_f32(a[0]), ee_scenario_bits_f32(a[1]), 0.0f, a[2] != 0, false, 0.0f, false, 0));
     case EE_SCENARIO_WX_GOAL_EXPLORE: return SMEPtr(inRun->mGroupGoal = EEUGRust::New(10, true, EE_UNITS_GOAL_NEW_EXPLORE));
     case EE_SCENARIO_WX_GOAL_TOWN_PATROL: return SMEPtr(inRun->mGroupGoal = EEUGRust::New(9, true, EE_UNITS_GOAL_NEW_PATROL, EEUnitGoal::H(inRun->mPatrol), EEUnitGoal::H(inRun->mPatrolTarget)));
     case EE_SCENARIO_WX_GROUP_SET_GOAL: ee_units_group_set_goal(inRun->mGroup, static_cast<EEUnitGoal*>(inRun->mGroupGoal), false);
@@ -510,15 +510,15 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_UGOAL_HEAL: return SMEPtr(inRun->mUnitGoal = EEUGRust::New(15, true, EE_COMBAT_GOAL_NEW_HEAL, EEUnitGoal::H(SMEComplex(a[0]))));
     case EE_SCENARIO_WX_UGOAL_LOCATION:
-        return SMEPtr(inRun->mUnitGoal = EEUGRust::NewLocation(GE2DPoint(ee_scenario_bits_f32(a[0]), ee_scenario_bits_f32(a[1])), true, a[2] != 0, false, 0.0f, false, 0));
+        return SMEPtr(inRun->mUnitGoal = (EEUnitGoal*)ee_units_goal_new_location(true, ee_scenario_bits_f32(a[0]), ee_scenario_bits_f32(a[1]), 0.0f, a[2] != 0, false, 0.0f, false, 0));
     case EE_SCENARIO_WX_UGOAL_CAST:
         return SMEPtr(inRun->mUnitGoal = reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_call(11, true, EE_UNITS_GOAL_NEW_CALAMITY, EEUnitGoal::H(SMEComplex(a[0])), EEUnitGoal::H(SMEUnitOrNull(a[1])), (long)a[2], (long)a[3], inRun->mCalamities[(size_t)a[4]])));
     case EE_SCENARIO_WX_UGOAL_UNLOAD:
         return SMEPtr(inRun->mUnitGoal = static_cast<EEUnitGoal*>(ee_units_goal_new_call(8, true, EE_UNITS_GOAL_NEW_UNLOAD, EEUnitGoal::H(SMEComplex(a[0])), 0, (long)ee_scenario_bits_f32(a[1]), (long)ee_scenario_bits_f32(a[2]), 0)));
     case EE_SCENARIO_WX_UGOAL_POINT:
-        return SMEPtr(inRun->mUnitGoal = EEUGRust::NewLocation(ee_scenario_bits_f32(a[0]), ee_scenario_bits_f32(a[1]), 0.0f, true, true, false, 0.0f, false, 0));
+        return SMEPtr(inRun->mUnitGoal = (EEUnitGoal*)ee_units_goal_new_location(true, ee_scenario_bits_f32(a[0]), ee_scenario_bits_f32(a[1]), 0.0f, true, false, 0.0f, false, 0));
     case EE_SCENARIO_WX_UGOAL_FACE:
-        return SMEPtr(inRun->mUnitGoal = EEUGRust::NewLocation(&GE3DPoint(SMEComplex(a[0])->mPhysicalModel.GetLocation()), true, true, true, ee_scenario_bits_f32(a[1]), false, false));
+        return SMEPtr(inRun->mUnitGoal = (EEUnitGoal*)ee_units_goal_new_location(true, SMEComplex(a[0])->mPhysicalModel.GetLocation().GetX(), SMEComplex(a[0])->mPhysicalModel.GetLocation().GetY(), SMEComplex(a[0])->mPhysicalModel.GetLocation().GetZ(), true, true, ee_scenario_bits_f32(a[1]), false, false));
     case EE_SCENARIO_WX_UNIT_SET_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)SMEComplex(a[0]), (uint64_t)(uintptr_t)inRun->mUnitGoal, 0, (int32_t)0);
         return 0;
     case EE_SCENARIO_WX_UGOAL_CAN_UNLOAD: return inRun->mUnitGoal->Call(EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD) != 0;
@@ -556,9 +556,9 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_FIRST_ADD_PATROL: ee_units_lists_add(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetPlayer()->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)EEUnitGoal::Of<EEPPatrolGroup>(inRun->mGroupGoal->Call(EE_UNITS_GOAL_PATROL_GROUP)));
         return 0;
     case EE_SCENARIO_WX_QUEUE_LOCATION:
-        ee_units_unit_queue_goal((uint64_t)(uintptr_t)SMEComplex(a[0]), (uint64_t)(uintptr_t)(EEUGRust::NewLocation(GE2DPoint(ee_scenario_bits_f32(a[1]), ee_scenario_bits_f32(a[2])), true, a[3] != 0, false, 0.0f, false, 0)), (uint32_t)((unsigned long)a[4]));
+        ee_units_unit_queue_goal((uint64_t)(uintptr_t)SMEComplex(a[0]), (uint64_t)(uintptr_t)(ee_units_goal_new_location(true, ee_scenario_bits_f32(a[1]), ee_scenario_bits_f32(a[2]), 0.0f, a[3] != 0, false, 0.0f, false, 0)), (uint32_t)((unsigned long)a[4]));
         return 0;
-    case EE_SCENARIO_WX_QUEUE_ADD_TIME: ee_units_gq_timer(SMEComplex(a[0])->mGoalQueues[(size_t)a[1]].mGoals.mQueue, 1, (long)a[2]);
+    case EE_SCENARIO_WX_QUEUE_ADD_TIME: ee_units_gq_timer(SMEComplex(a[0])->mGoalQueues[(size_t)a[1]].mGoals, 1, (long)a[2]);
         return 0;
     case EE_SCENARIO_WX_CAL_CLEAR: inRun->mCalamities.clear();
         return 0;
@@ -1142,8 +1142,8 @@ extern "C" int64_t ee_scenariocpp_capture(uint32_t inOp, const void* inP, int64_
     case EE_SCENARIO_CAP_PLAYER_COMPUTER: return P(SP(inP)->mComputerPlayer);
     case EE_SCENARIO_CAP_UNIT_NAME: return P((const char*)SU(inP)->GetStats()->mName);
     case EE_SCENARIO_CAP_UNIT_CHECKSUM: return (long)ee_units_unit_call(EE_UNITS_VC_GET_CHECKSUM, SU(inP), 3, 0, 0, 0);
-    case EE_SCENARIO_CAP_QUEUE_LEN: return (int64_t)SX(inP)->mGoalQueues[(size_t)inA].mGoals.size();
-    case EE_SCENARIO_CAP_QUEUE_GOAL: return P(SX(inP)->mGoalQueues[(size_t)inA].mGoals[(size_t)inB]);
+    case EE_SCENARIO_CAP_QUEUE_LEN: return (int64_t)ee_units_gq_len(SX(inP)->mGoalQueues[(size_t)inA].mGoals);
+    case EE_SCENARIO_CAP_QUEUE_GOAL: return (int64_t)ee_units_gq_get(SX(inP)->mGoalQueues[(size_t)inA].mGoals, (size_t)inB);
     case EE_SCENARIO_CAP_BEHAVIORS: return (int64_t)EEUnitBehavior::sTable.size();
     case EE_SCENARIO_CAP_BEHAVIOR_AT: return P(EEUnitBehavior::sTable[(size_t)inA]);
     case EE_SCENARIO_CAP_LONGS: return (int64_t)SV(inP)->size();
