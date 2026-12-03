@@ -537,11 +537,6 @@ private:
 
 #include "ee/wonapi/WONLobbyModelObj.h" // LobbyPlayer, LobbyClient, LobbyClientList and its iterators, LobbyGame
 
-// 0x361b60 / 0x361b80 (cdecl): a game message to the lobby
-void LobbySendToCaptain(const ByteBuffer* inMessage);
-void LobbyBroadcastToGame(const ByteBuffer* inMessage);
-void LobbySendToClient(LobbyClient* inClient, const ByteBuffer* inMessage);
-
 // The lobby's core, window manager and window (EELobbyInterface.cpp's globals 0x565898, 0x565894, 0x565890). Class
 // names and bases from RTTI: WONAPICoreEx : WONAPICore; MSWindowManager : WindowManager : RefCount;
 // MSWindow : Window : RefCount; MSNativeIcon : NativeIcon : RefCount; MultiImageDecoder, DisplayContext. Sizes from
