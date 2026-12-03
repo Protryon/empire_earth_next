@@ -28,23 +28,8 @@ struct WONShell {
 inline Component* WONShellNew(EeWonShellKind k, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) { return (Component*)ee_won_shell_new_game(k, a, b, c); }
 // a new widget of a kind, for the resource table's allocators (the skins' configs' CompFactory statics)
 template<EeWonShellKind K, intptr_t A = 0, intptr_t B = 0, intptr_t C = 0> Component* NewShellOf() { return WONShellNew(K, A, B, C); }
-// SafeGetComponent of a deleted class: the named component must be a shell of kind k
-inline void SafeGetShell(ComponentConfig* cfg, SmartPtr<Component>& out, EeWonShellKind k, const char* name, const char* file, int line)
-{
-    Component* c = ComponentConfigGet(cfg, name);
-    if (!WONShell::IsKind(c, k)) { ComponentConfigMissing(name, file, line); c = NULL; }
-    out = c;
-}
-
 // (the shells over MSButtonBase and Dialog and WONButton, the kinds WonButton and WonHeaderButton, are Rust-made since R6
 // WON round 52: compmade.rs; the WONButton's state is its Rust WONButton, wonbtnobj.rs, found by the component)
-// SafeConfigGetComponent of a WON skin class by its name: the component must be a shell of its kind (or a derived
-// one: a scroll thumb is a simple button, a list control a scroll container)
-inline Component* SafeConfigGetSkinPart(Component* c, const char* name)
-{
-    if (!WONShell::IsSkinPart(c, name)) throw ConfigObjectException(std::string("Invalid ") + name);
-    return c;
-}
 // the game's skin (the original's gSkin; made by the first WONSkin group's PreParse)
 inline EeWonSkin* WONSkinGlobal() { return ee_won_skin_global(); }
 // a template slot of the game's skin (skinobj.rs EeWonSkinSlot; i the index into its array) = c

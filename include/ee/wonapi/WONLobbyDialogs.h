@@ -15,7 +15,6 @@ class LobbyClient;
 // Rust-made Dialog with that object and its layer (lobbydlg.rs ee_won_lobbydlg_make: the C++ LobbyRustDialog shell
 // gone); the C++ calls its object by the component. The host is WONLobbyPrv.cpp's LobbyDialogHost.
 Component* LobbyNewDialog(EeWonLobbyDlgKind inKind);
-template <EeWonLobbyDlgKind K> Component* NewLobbyDialog() { return LobbyNewDialog(K); }
 // a lobby dialog's call (its Rust object's)
 inline intptr_t LobbyDlgCall(Component* d, EeWonLobbyDlgCall c, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0)
 { return ee_won_lobbydlg_call(ee_won_lobbydlg_of(d), c, a, b, cc); }

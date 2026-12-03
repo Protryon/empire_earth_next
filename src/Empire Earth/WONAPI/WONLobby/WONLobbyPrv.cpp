@@ -1611,16 +1611,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
 // a lobby dialog of the kind: a Rust-made Dialog with its Rust object over this host (R6 WON round 52)
 Component* LobbyNewDialog(EeWonLobbyDlgKind inKind) { return static_cast<Component*>(ee_won_lobbydlg_make(inKind, LobbyDialogHost)); }
 
-// the EE game's strings of the connect dialog (the lobby's are resource rows: lobbydlg.rs string_row)
-static const GUIString& EeString(intptr_t inString)
-{
-    if ((EeWonLobbyDlgString)inString == EeWonLobbyDlgString::AbortLaunch)
-        return EE_LOBBY_STRING(gEELobbyConnectDialog_AbortLaunch);
-    if ((EeWonLobbyDlgString)inString == EeWonLobbyDlgString::LeaveGame)
-        return EE_LOBBY_STRING(gEELobbyConnectDialog_LeaveGame);
-    return gEmptyGUIString;
-}
-
 // an object with one reference the Rust gives back (NULL stays NULL)
 static intptr_t HeldOrNull(RefCount* inObject)
 {
