@@ -105,15 +105,9 @@ pub unsafe extern "C" fn ee_screens_ui_post_icon_bar_once(rec: *mut EeScreensUse
 /// `EEUserInterface::SetLoadProgress(fraction)` (0x27965e): the percentage to the UI thread (0x40a); in a game of
 /// several humans also `EEMLoadPercent(mLocalPlayer, percent)` at every new 20 percent step.
 pub unsafe extern "C" fn ee_screens_ui_set_load_progress(rec: *const EeScreensUserInterfaceFields, fraction: f32) {
-    /// cbindgen:ignore
-    mod sys {
-        extern "C" {
-            pub fn ee_screenscpp_ui_humans() -> i64;
-        }
-    }
     const MSG_LOAD_PERCENT: u8 = 0x94;
     let (percent, step) = ui_objects::load_progress(fraction);
-    if step && sys::ee_screenscpp_ui_humans() > 1 {
+    if step && crate::screens::ui14a_direct::ui_humans() > 1 {
         use crate::screens::hud_sends::{long, send, Msg};
         send(&Msg { kind: MSG_LOAD_PERCENT, values: vec![long((*rec).mLocalPlayer as i64), long(percent as i64)] });
     }

@@ -53,12 +53,12 @@ pub(crate) fn button(node: P) -> P {
 
 /// `EEButtonObject::Get(id)` (NULL past the table).
 pub(crate) fn button_get(id: i64) -> P {
-    // cbindgen:ignore
-    extern "C" {
-        fn ee_screenscpp_mg_button_object(index: u32) -> usize;
+    let (t, index) = (ee_data::db_tables::buttons(), id as c_ulong as u32 as usize);
+    if index >= t.mSize {
+        return 0;
     }
-    // SAFETY: a read of the button table
-    unsafe { ee_screenscpp_mg_button_object(id as c_ulong as u32) as P }
+    // SAFETY: an element of the loaded button table
+    unsafe { *t.mData.add(index) as P }
 }
 
 /// `mButton = EEButtonObject::Get(id)`.
