@@ -1997,7 +1997,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     // the dialog itself (the Rust passes the pointer it was made with) or a held control
     Component* aComp = a == (intptr_t)inDialog ? static_cast<Component*>(aDialog) : reinterpret_cast<Component*>(a);
     Component* aLabel = reinterpret_cast<Component*>(a);
-    Component* aMulti = reinterpret_cast<Component*>(a);
     switch (inOp) {
     case Op::Find: {
         ComponentConfig* aConfig = reinterpret_cast<ComponentConfig*>(a);
@@ -2030,23 +2029,9 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     // round 3: TOUDialog, BadUserDialog, ChooseNetworkAdapterDialog
     // as text (WON's HTML rendering is not ported)
     case Op::BrowserShowTou: WONBrowserShowFiles(reinterpret_cast<Component*>(a), LobbyGetSysTOUPath(), LobbyGetGameTOUPath(), false); return 0;
-    case Op::BrowserTop: ee_won_text_area_op(ee_won_browser_made_view(reinterpret_cast<Component*>(a)), EeWonTextAreaOp::SetOffsets, 0, 0, 0); return 0;
     case Op::HttpDocType: return ee_won_hostop_num(WonHostOf(reinterpret_cast<void*>(LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Op))), EE_WON_HTTPDOC_TYPE, 0);
     case Op::IdsClear: reinterpret_cast<std::list<unsigned long>*>(a)->clear(); return 0;
     case Op::IdsPush: reinterpret_cast<std::list<unsigned long>*>(a)->push_back((unsigned long)b); return 0;
-    case Op::AdaptersGet: {
-        std::list<LobbyNetAddress> anAddresses;
-        LobbyGetNetAddresses(anAddresses, true);
-        return (intptr_t)new std::vector<LobbyNetAddress>(anAddresses.begin(), anAddresses.end());
-    }
-    case Op::AdaptersCount: return (intptr_t)reinterpret_cast<std::vector<LobbyNetAddress>*>(a)->size();
-    case Op::AdapterHandle: return (intptr_t)(*reinterpret_cast<std::vector<LobbyNetAddress>*>(a))[b].mHandle;
-    case Op::AdapterNameLength: return (intptr_t)GUIString((*reinterpret_cast<std::vector<LobbyNetAddress>*>(a))[b].mName).length();
-    case Op::AdapterInsertRow: WONListCall(aMulti, EeWonListCall::InsertItem, (intptr_t)ee_won_adapter_row_new((int32_t)b), -1); return 0;
-    case Op::AdapterSetName: ee_won_multi_made_set_string(aMulti, (int)WONListCall(aMulti, EeWonListCall::NumItems) - 1, 0, &(const GUIString&)GUIString((*reinterpret_cast<std::vector<LobbyNetAddress>*>(b))[c].mName), NULL); return 0;
-    case Op::AdapterSetUnknownName: ee_won_multi_made_set_string(aMulti, (int)WONListCall(aMulti, EeWonListCall::NumItems) - 1, 0, &(const GUIString&)LOBBY_STRING(ChooseNetworkAdapterDialog_Unknown_String), NULL); return 0;
-    case Op::AdapterSetAddress: ee_won_multi_made_set_string(aMulti, (int)WONListCall(aMulti, EeWonListCall::NumItems) - 1, 1, &(const GUIString&)IPAddr((long)b, 0).GetHostString(true), NULL); return 0;
-    case Op::AdaptersFree: delete reinterpret_cast<std::vector<LobbyNetAddress>*>(a); return 0;
     // round 3: CreditsDialog
     case Op::CreditsPlace: aDialog->Fn2F6140(reinterpret_cast<Component*>(a), 0x5003, reinterpret_cast<Component*>(b), reinterpret_cast<Component*>(b)->mParent->Left(), reinterpret_cast<Component*>(b)->mParent->Top(), 0, 0, 0); return 0;
     case Op::DefaultFontStringWidth: return aDialog->GetDefaultFont()->GetStringWidth(*reinterpret_cast<const GUIString*>(a), 0, reinterpret_cast<const GUIString*>(a)->length());
@@ -2057,43 +2042,19 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     case Op::FileAskDelete: return LobbyMessageBoxYesNo(EE_LOBBY_STRING(gEELobbyFileDialog_DeleteTitle), EE_LOBBY_STRING(gEELobbyFileDialog_DeleteDetails), true);
     // R6 WON round 34: the statements of the compound cases dlgsplit.rs composes (the bad user rows, the admin title,
     // the default adapter row, the file search) and of the constructors
-    case Op::TitleAppendName: reinterpret_cast<GUIString*>(a)->append(reinterpret_cast<LobbyClient*>(b)->GetName()); return 0;
-    case Op::AdapterSetDefaultName: ee_won_multi_made_set_string(aMulti, 0, 0, &(const GUIString&)LOBBY_STRING(ChooseNetworkAdapterDialog_Default_String), NULL); return 0;
     case Op::NewScrollText: return (intptr_t) new ScrollingTextComponent;
     }
     return 0;
 }
 
-// ---- the options popups (R6 WONLobby round 3): the shell and its host (each op the original's statements on the
-// menu, the popup, its subject, a font, the lobby's config or an event)
-
-static intptr_t LobbyPopupHost(void* inPopup, EeWonLobbyPopupOp inOp, intptr_t a, intptr_t b, intptr_t c);
+// ---- the options popups (R6 WONLobby round 3): their makers, rows and close are lobbypopup.rs's and ctlgame.rs's
+// (LobbyPopupHost's until R6 WON round 54)
 
 void LobbyOpenRustPopup(EeWonLobbyPopupKind k, intptr_t a, intptr_t b, intptr_t c)
 {
-    SmartPtr<Component> aPopup = static_cast<Component*>(ee_won_lobbypopup_make(k, LobbyPopupHost));
+    SmartPtr<Component> aPopup = static_cast<Component*>(ee_won_lobbypopup_make(k, NULL));
     ee_won_lobbypopup_call(ee_won_lobbypopup_of(aPopup.get()), EeWonLobbyPopupCall::Init, a, b, c);
     LobbyOpenPopup(aPopup.get(), PopupFlag_StandardPopup, -1, -1);
-}
-
-static intptr_t LobbyPopupHost(void* inPopup, EeWonLobbyPopupOp inOp, intptr_t a, intptr_t b, intptr_t c)
-{
-    typedef EeWonLobbyPopupOp Op;
-    Component* aPopup = static_cast<Component*>(inPopup);
-    Component* aMenu = reinterpret_cast<Component*>(a);
-    LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
-    switch (inOp) {
-    case Op::MenuNew: return (intptr_t)ee_won_popup_menu_new();
-    case Op::MenuSetFont: ee_won_list_made_set(aMenu, EeWonListSet::Font, b); return 0;
-    case Op::MenuTitleClient: { GUIString t = reinterpret_cast<LobbyClient*>(b)->GetName(); ee_won_popup_menu_add_item(aMenu, &t, 0, 0, false); return 0; }
-    case Op::MenuTitleGame: { GUIString t = reinterpret_cast<LobbyGame*>(b)->GetName(); ee_won_popup_menu_add_item(aMenu, &t, 0, 0, false); return 0; }
-    case Op::MenuTitleFriend: { GUIString t = reinterpret_cast<LobbyFriend*>(b)->GetName(); ee_won_popup_menu_add_item(aMenu, &t, 0, 0, false); return 0; }
-    case Op::MenuTitleNumber: { GUIString t(std::to_string((int)b).c_str()); ee_won_popup_menu_add_item(aMenu, &t, 0, 0, false); return 0; }
-    case Op::MenuAddRes: ee_won_popup_menu_add_item(aMenu, &gLobbyResources[b].mString, 0, (int)c, true); return 0;
-    case Op::MenuAddSeparator: ee_won_popup_menu_add_separator(aMenu); return 0;
-    case Op::ClosePopup: aPopup->GetRoot()->ClosePopup(aPopup); return 0;
-    }
-    return 0;
 }
 
 // ---- the credits' scrolling text (CreditsDialog.cpp's until R6 WON GUI round 41; its lines, clock and paint are

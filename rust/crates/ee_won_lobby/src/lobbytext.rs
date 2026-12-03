@@ -570,6 +570,14 @@ pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -
             unsafe { append_str(a as *mut *mut EeWonGstr, " ") };
             0
         }
+        // `((GUIString*)a)->append(((LobbyClient*)b)->GetName())` (WONLobbyPrv.cpp's until R6 WON round 54)
+        D::TitleAppendName => {
+            let n = crate::modelobj::name_of(b, true, false);
+            let n = if n == 0 { gs::ee_won_gstr_empty() as isize } else { n };
+            // SAFETY: a GUIString TitleNew made; the client's live name
+            unsafe { append(a as *mut *mut EeWonGstr, n) };
+            0
+        }
         D::TitleFree => {
             gstring_free(a);
             0

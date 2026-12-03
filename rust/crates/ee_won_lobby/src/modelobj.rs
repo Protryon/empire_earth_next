@@ -3125,6 +3125,18 @@ pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize, bb: i
     })
 }
 
+/// `GetName()` of the client, game or friend `obj` (its text's data, not held; NULL: empty).
+pub(crate) fn name_of(obj: isize, client: bool, game: bool) -> isize {
+    use EeWonModelField as F;
+    must(obj).get(if client {
+        F::ClientName
+    } else if game {
+        F::GameName
+    } else {
+        F::FriendName
+    })
+}
+
 /// `((LobbyGame*)game)->GetIsHost()`.
 pub(crate) fn game_is_host(game: isize) -> bool {
     must(game).game().is_host.get()
