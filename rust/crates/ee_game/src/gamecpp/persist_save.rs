@@ -66,11 +66,11 @@ fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
 }
 
 fn major() -> i64 {
-    h(O::FwSaveMajor, 0, &[])
+    super::global_objects::kSaveGameMajorVersion as i64
 }
 
 fn minor() -> i64 {
-    h(O::FwSaveMinor, 0, &[])
+    super::global_objects::kSaveGameMinorVersion as i64
 }
 
 /// EEPSaveGameHeader::Load: the header read from a file (the versions are the header's own).

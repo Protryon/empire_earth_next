@@ -36,7 +36,7 @@ use super::rast::{
 };
 use super::render_object::ee_gamecpp_ro_lighting;
 use super::ro_units::{lists_view, raster, RU_UNIT_PANEL_ACTIVE};
-use super::{h, hd, hp, ptr, O, P};
+use super::{h, hp, ptr, O, P};
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
 /// right panel's left, as fractions of the game window).
@@ -219,7 +219,7 @@ pub extern "C" fn ee_gamecpp_gs_render_scene() {
                 shadow_scale: u.shadow_scale,
                 ground_z: u.ground_z,
                 scale: u.scale,
-                class_scale: hd(O::GsClassScale, 0, &[u.unit_class_index as i64], &[]),
+                class_scale: super::records::uc(super::records::uc_at(u.unit_class_index as usize)).mScale,
                 opacity: u.opacity,
             });
         }
@@ -466,7 +466,7 @@ pub extern "C" fn ee_gamecpp_sn_take() {
     // the world's camera, read under the world's lock
     let camera = super::records::g_rts().mTransformation;
     let yaw = super::records::g_rts().mCameraYaw;
-    let pitch = hd(O::SnCameraPitch, 0, &[], &[]);
+    let pitch = super::records::g_rts().mCameraPitch;
     let cinematic = super::records::g_fields().mInCinematic;
     let map = super::map::world_map();
     let mesh = if map != 0 { mesh_of(map) } else { std::ptr::null() };

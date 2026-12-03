@@ -99,7 +99,7 @@ pub unsafe extern "C" fn ee_gamecpp_picker_pick(
     h(O::PkLock, picker, &[]);
     let unit = find_unit(picker, point as *const Ge2DPoint, prefer_resources);
     if reference && unit != 0 {
-        h(O::PkUnitReference, unit, &[]);
+        super::unit_reference(unit);
     }
     h(O::PkUnlock, picker, &[]);
     unit as *mut c_void

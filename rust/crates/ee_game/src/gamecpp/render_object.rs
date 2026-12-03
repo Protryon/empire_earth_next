@@ -41,8 +41,27 @@ use super::rast::{
     tex_mip_bias, tex_reference, tex_stage, view_rectangle, world_mesh, TexStage,
 };
 use super::music_io::EeGamecppMusicMembers;
+use super::records::dop;
 use super::ro_lists::{object_at, pools, unit_at};
 use super::{cptr, h, hd, hf, hp, pa, ptr, set_position, O, P};
+
+/// A player's colour (`mColor`).
+fn player_color(player: P) -> [f32; 3] {
+    // SAFETY: a live player's objects record
+    let c = unsafe { (*ee_sim::units::player_objects::objects_of(player as u64)).mColor };
+    [c.red, c.green, c.blue]
+}
+
+/// The class's scaffolding model for player `player` (`gWorld.mPlayers[player]`'s upgrade of the scaffolding class),
+/// 0 for a class without one.
+fn scaffolding_model(class: P, player: usize) -> P {
+    let scaffolding = super::records::uc_links(class).mScaffoldingClass as P;
+    if scaffolding == 0 {
+        return 0;
+    }
+    let upgrade = super::records::player_upgrade(super::records::g_player(player), super::records::uc(scaffolding).mUnitType);
+    super::records::stats_links(upgrade).mModel as P
+}
 
 /// A render unit of the pool by its head (the fill's `out`).
 fn list_unit<'a>(out: *mut EeGfxFillUnit) -> &'a mut EeGfxListUnit {
@@ -730,12 +749,17 @@ pub extern "C" fn ee_gamecpp_ro_depth_range(near_z: f32, far_z: f32) {
 /// The pointers are valid (`point` three floats).
 #[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_ro_screen_point(point: *const f32, x: *mut f32, y: *mut f32) {
-    let mut out = [0.0f32; 2];
-    h(O::RoScreenPoint, 0, &[point as usize as i64, ptr(&mut out)]);
-    // SAFETY: the function's contract
+    let mut out = Ge2DPoint::default();
+    // SAFETY: the frame's viewport, the function's contract
     unsafe {
-        *x = out[0];
-        *y = out[1];
+        ee_render::gfx::ffi::ee_gfx_units_screen_point(
+            super::rast::frame_viewport(),
+            orthographic(),
+            point as *const Ge3DPoint,
+            &mut out,
+        );
+        *x = out.x;
+        *y = out.y;
     }
 }
 
@@ -913,19 +937,19 @@ impl FillHost for GameFill {
         morale
     }
     fn scaffolding(&mut self, player: c_long, class: u64) -> u64 {
-        h(O::RoScaffoldingModel, class as P, &[player as i64]) as u64
+        scaffolding_model(class as P, player as usize) as u64
     }
     fn unit(&mut self, id: c_long) -> u64 {
         h(O::RoWorldUnit, 0, &[id as i64]) as u64
     }
     fn waypoint(&mut self, carrier: u64, x: c_long, y: c_long) -> EeGfxFillPoint {
         let mut point = EeGfxFillPoint::default();
-        let mut waypoint: P = 0;
-        if h(O::RoFindWaypoint, carrier as P, &[x as i64, y as i64, ptr(&mut waypoint)]) != 0 {
-            let mut location = Ge3DPoint::default();
-            h(O::RoWaypointLocation, waypoint, &[ptr(&mut location)]);
+        let mut waypoint: *const ee_sim::units::waypoints::EeUnitsWaypoint = std::ptr::null();
+        // SAFETY: a live complex unit, the out pointer
+        if unsafe { ee_sim::units::waypoints::ee_units_waypoints_at_tile(carrier, x, y, &mut waypoint) } {
             point.found = true;
-            point.point = [location.x, location.y, location.z];
+            // SAFETY: the unit's waypoint found
+            point.point = unsafe { (*waypoint).location };
         }
         point
     }
@@ -1074,14 +1098,14 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_l
     let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[place.0, place.1]) as f32;
     let t = placed(info.yaw, place.0, place.1, z);
     let model =
-        hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
+        hp(O::RoGobjModel, dop::model(d), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
     // SAFETY: the pool's count
     if unsafe { *count } >= RO_OBJECT_POOL || !model_in_view(model, &t, scale) {
         return;
     }
-    let maximum = h(O::RoDoppelMaxHitPoints, d, &[]) as c_long;
+    let maximum = super::records::stats(dop::upgrade(d)).mMaxHitPoints;
     let hit_points = crate::gamecpp::records::dop::hit_points(d);
-    let object = hp(O::RoDoppelModel, d, &[]);
+    let object = dop::model(d);
     // SAFETY: the render object
     unsafe {
         (*head).location = [place.0, place.1, z];
@@ -1136,7 +1160,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
     let head = out as *mut EeGfxFillUnit;
     let unit = crate::gamecpp::records::dop::unit(d);
     let class = crate::gamecpp::records::un(unit).mUnitClass as P;
-    let scale = hd(O::RoDoppelScale, d, &[], &[]);
+    let scale = dop::scale(d);
     let mut t = GeTransformation::default();
     if crate::gamecpp::records::dop::is_complex(d) {
         crate::gamecpp::records::dop::transformation(d, &mut t);
@@ -1155,7 +1179,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
     let model =
-        hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
+        hp(O::RoGobjModel, dop::model(d), &[i64::from(crate::gamecpp::records::dop::animation(d))]);
     // SAFETY: the pool's count
     if unsafe { *count } >= RO_UNIT_POOL || !model_in_view(model, &t, scale) {
         return;
@@ -1173,9 +1197,8 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
         (*head).ff4 = ff4;
     }
     list_unit(head).set_name(&[]);
-    let mut player_color = [0.0f32; 3];
-    h(O::RoDoppelPlayerColor, d, &[ptr(&mut player_color)]);
-    let source = hp(O::RoDoppelModel, d, &[]);
+    let player_color = player_color(dop::player(d));
+    let source = dop::model(d);
     // SAFETY: as above
     unsafe {
         (*head).source2 = 0;
@@ -1192,7 +1215,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
     if !crate::gamecpp::records::dop::is_built(d) && crate::gamecpp::records::dop::hit_points(d) > 1 {
         // SAFETY: as above (the pool slot's player id, as the original)
         let player_id = unsafe { (*head).player_id };
-        let source2 = hp(O::RoScaffoldingModel, class, &[player_id as i64]);
+        let source2 = scaffolding_model(class, player_id as usize);
         // SAFETY: as above
         unsafe { (*head).source2 = source2 as u64 };
         if source2 != 0 {
@@ -1203,7 +1226,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
     let water = h(O::RoMeshWaterTile, 0, &[um::floor(t.x()) as i64, um::floor(t.y()) as i64]) != 0;
     let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z([t.x(), t.y(), t.z()]) };
     if !crate::gamecpp::records::dop::is_built(d) && crate::gamecpp::records::dop::hit_points(d) != 1 {
-        let maximum = h(O::RoDoppelMaxHitPoints, d, &[]) as c_long;
+        let maximum = super::records::stats(dop::upgrade(d)).mMaxHitPoints;
         let hit_points = crate::gamecpp::records::dop::hit_points(d);
         t.scale(1.0, 1.0, hit_points as f32 / maximum as f32);
     }
@@ -1235,15 +1258,16 @@ fn fill_ghost_records() {
     if h(O::RoGhostUnitsChanged, 0, &[]) != 0 {
         for i in 0..ee_sim::app::ghosts::count() {
             let ghost = ee_sim::app::ghosts::at(i);
-            let source = hp(O::RoGhostModel, ghost, &[]);
+            let g = crate::gamecpp::records::ghost(ghost);
+            let upgrade = super::records::player_upgrade(g.mPlayer as P, crate::gamecpp::records::uc(g.mUnitClass as P).mUnitType);
+            let source = super::records::stats_links(upgrade).mModel as P;
             // SAFETY: the record's unit head
             unsafe { (*head).source = source as u64 };
             h(O::GobjLoadMedia, source, &[]);
             let class = hp(O::RoGhostClass, ghost, &[]);
-            let mut player_color = [0.0f32; 3];
-            h(O::RoGhostPlayerColor, ghost, &[ptr(&mut player_color)]);
-            let mut t = GeTransformation::default();
-            h(O::RoGhostTransformation, ghost, &[ptr(&mut t)]);
+            let player_color = player_color(g.mPlayer as P);
+            // SAFETY: EEGhostUnit's mTransformation, right after its record (EEGraphics.cpp asserts it)
+            let mut t = unsafe { *((ghost + std::mem::size_of_val(g)) as *const GeTransformation) };
             t.m[2][3] += 0.001;
             let unit_type = h(O::RoClassUnitType, class, &[]);
             if unit_type == RO_TYPE_SPACE_TURRET {
@@ -1260,7 +1284,7 @@ fn fill_ghost_records() {
                 (*head).animation = (crate::gamecpp::records::ghost(ghost).mAnimation as i64) as c_long;
                 (*head).source2 = 0;
                 (*head).is_fogged = false;
-                (*head).scale = hd(O::RoGhostScale, ghost, &[], &[]);
+                (*head).scale = super::records::stats(upgrade).mScale;
                 (*head).can_place = (crate::gamecpp::records::ghost(ghost).mCanPlace as i64) != 0;
                 (*head).grid_size = (crate::gamecpp::records::uc(class).mTileSize as i64) as c_long;
                 (*head).player_color = player_color;
@@ -1310,7 +1334,7 @@ extern "C" fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {
     let yaw = unsafe { (*env()).camera_yaw };
     let t = placed(yaw, x, y, z);
     let model = hp(O::RoGobjModel, crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize, &[0]);
-    model_in_view(model, &t, hd(O::RoUnitStatsScale, unit, &[], &[]))
+    model_in_view(model, &t, super::records::stats(super::records::un(unit).mStats as P).mScale)
 }
 
 /// EERenderObject::IsUnitDrawn: the unit is seen by the current player (or the free camera) and in the view; a unit
