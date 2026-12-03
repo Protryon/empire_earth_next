@@ -477,9 +477,3 @@ void EEPhysicsModel::Step(EEComplexUnit* inUnit) { ee_units_pm_step((int32_t)thi
 
 // ==== EEPPatrolGroup.cpp ==========================================================================================
 // (0x16066d..0x16100f: a patrol group is Rust's object, ee_units patrol_group.rs; its holders call ee_units_pg_*)
-// Replaces the patrol route with the given tiles: kills points on no listed tile, adds missing ones and orders the
-// points as listed, as a closed loop
-void EEPGSetPatrolPoints(EEPPatrolGroup* inGroup, const std::vector<U2DPoint<long> >& inPoints, unsigned long inPlayerID)
-{
-    ee_units_pg_set_points(inGroup, inPoints.empty() ? NULL : &inPoints[0].mX, (uint32_t)inPoints.size(), (uint32_t)inPlayerID);
-}
