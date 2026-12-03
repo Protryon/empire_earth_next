@@ -51,9 +51,10 @@ pub enum EeWonLobbyPrvOp {
     ReadMaster,
     /// `p->mInitError = sPrvComponentConfig->mConfigError`.
     ErrorFromConfig,
-    /// `return WonGuard([&] { return PrvConfigTry(p, [&] { p->mLogicMgr.Init(sPrvComponentConfig.get()); }); });`.
+    /// `return WonGuard([&] { p->mLogicMgr.Init(sPrvComponentConfig.get()); return 1; });` (a config error the
+    /// init error: [`config_try`]).
     LogicMgrInit,
-    /// `return WonGuard([&] { return PrvConfigTry(p, [&] { reinterpret_cast<void (*)(ComponentConfig*)>(a)(sPrvComponentConfig.get()); }); });`.
+    /// `return WonGuard([&] { reinterpret_cast<void (*)(ComponentConfig*)>(a)(sPrvComponentConfig.get()); return 1; });`.
     InitFuncRun,
     /// `p->mChatCommandParser->InitCommands()`.
     ChatParserInitCommands,
@@ -243,6 +244,8 @@ pub enum EeWonLobbyPrvOp {
     AllocGameOptionsCtrl,
     /// `sPrvTable->AddAllocator("PlayerOptionsCtrl",NewConfigOf<ContainerConfig>,NewComponentOf<Container>)`.
     AllocPlayerOptionsCtrl,
+    /// `p->mInitError = GUIString(PrvText(a))` (a config error's text: its bytes and length; R6 WON round 54).
+    InitErrorSet,
 }
 
 /// The calls in.
@@ -750,6 +753,18 @@ fn init_exit(op: &dyn Fn(Op, isize) -> isize, made: bool, r: isize) -> isize {
     r
 }
 
+/// Init's try (the original's `catch (ConfigObjectException&)`): an op that threw a config error makes its text the
+/// init error and answers 0; any other exception stays recorded (THROWN); 1 when it returned.
+fn config_try(op: &dyn Fn(Op, isize) -> isize, r: isize) -> isize {
+    use ee_won_net::exc;
+    if r != THROWN || exc::kind() != exc::EeWonExcKind::Config {
+        return r;
+    }
+    let (_, _, text) = exc::take();
+    op(Op::InitErrorSet, [text.as_ptr() as usize, text.len()].as_ptr() as isize);
+    0
+}
+
 fn init(input: isize, init_func: isize, op: &dyn Fn(Op, isize) -> isize) -> isize {
     let on = |o: Op| op(o, 0);
     on(Op::InitErrorClear);
@@ -804,12 +819,12 @@ fn init(input: isize, init_func: isize, op: &dyn Fn(Op, isize) -> isize) -> isiz
         _ => {}
     }
     // the try: the logic objects' init, then the caller's (a config error is the init error: the op answers 0)
-    let r = on(Op::LogicMgrInit);
+    let r = config_try(op, on(Op::LogicMgrInit));
     if r != 1 {
         return init_exit(op, true, r);
     }
     if init_func != 0 {
-        let r = op(Op::InitFuncRun, init_func);
+        let r = config_try(op, op(Op::InitFuncRun, init_func));
         if r != 1 {
             return init_exit(op, true, r);
         }
@@ -985,6 +1000,35 @@ pub(crate) mod tests {
             (r, log[log.len() - 3].as_str(), log.last().unwrap().as_str()),
             (0, "ErrorParseHead 0", "ParserFree 0")
         );
+    }
+
+    #[test]
+    fn a_config_error_in_the_try_is_the_init_error() {
+        let _turn = LOBBY.lock().unwrap_or_else(|e| e.into_inner());
+        let answer = |o: Op| {
+            if o == Op::LogicMgrInit {
+                ee_won_net::exc::raise_config(b"no ctl", true);
+                THROWN
+            } else {
+                ok(o)
+            }
+        };
+        let (r, log) = run(EeWonLobbyPrvCall::Init, 5, 0, &answer);
+        assert_eq!(r, 0);
+        assert!(log.iter().any(|l| l.starts_with("InitErrorSet")));
+        assert_eq!(ee_won_net::exc::kind(), ee_won_net::exc::EeWonExcKind::None);
+        // another exception stays recorded and is answered as thrown
+        let answer = |o: Op| {
+            if o == Op::InitFuncRun {
+                ee_won_net::exc::raise_file(b"io");
+                THROWN
+            } else {
+                ok(o)
+            }
+        };
+        let (r, _) = run(EeWonLobbyPrvCall::Init, 5, 9, &answer);
+        assert_eq!(r, THROWN);
+        assert_eq!(ee_won_net::exc::take().0, ee_won_net::exc::EeWonExcKind::File);
     }
 
     /// the plain members are one process-wide state: the tests that make a lobby take turns

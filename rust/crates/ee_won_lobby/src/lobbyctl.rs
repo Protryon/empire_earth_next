@@ -1260,6 +1260,9 @@ pub enum EeWonLobbyCtlOp {
     LinkSetNext,
     /// `((ChatLink*)a)->mPrevious = (ChatLink*)b`.
     LinkSetPrevious,
+    /// `ComponentConfigMissing(slot a's name, its file, its line)` (it throws: the game's `Find` of a Rust-made
+    /// type, answered in Rust since R6 WON round 54).
+    ReportMissing,
 }
 
 /// The resource row of a control string (LobbyCtrlHost.cpp's `CtlString` as it was).
@@ -1743,6 +1746,9 @@ impl EeWonLobbyCtl {
 
     pub(crate) fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
         if self.model.get() {
+            if let Some(r) = self.game_find(op, a, b) {
+                return r;
+            }
             if let Some(r) = crate::modelobj::ctl_op(op, a, b, c) {
                 return r;
             }
@@ -1775,6 +1781,57 @@ impl EeWonLobbyCtl {
             }
         }
         self.host_op(op, a, b, c)
+    }
+
+    /// The game's `Find` and `FindOptional` of config `config`'s slot `slot` (the C++ host's until R6 WON round 54):
+    /// the child config's component, a Rust-made type checked by its class, the colour button by its colour object;
+    /// a missing one reported (`ReportMissing` throws). The C++ classes' types (`Container`, `Component`,
+    /// `ScreenContainer`, the server list) stay the host's.
+    fn game_find(&self, op: Op, config: isize, slot: isize) -> Option<isize> {
+        use ee_won_gui::compmade::{ee_won_comp_made_is, EeWonMadeClass as M};
+        use EeWonLobbyCtlType as T;
+        if op != Op::Find && op != Op::FindOptional {
+            return None;
+        }
+        let s = SLOTS.get(usize::try_from(slot).ok()?)?;
+        // SAFETY: the table's names are static C string literals
+        let name = unsafe { std::ffi::CStr::from_ptr(s.name) }.to_bytes();
+        let child = || ee_won_gui::compcfg::game_child_component(config, name);
+        if op == Op::FindOptional {
+            let found = child();
+            return Some(if s.ty == T::Component || ee_won_comp_made_is(found, M::Button) {
+                found as isize
+            } else {
+                0
+            });
+        }
+        let class = match s.ty {
+            T::Button => M::Button,
+            T::Label => M::Label,
+            T::Combo => M::ComboBox,
+            T::Input => M::InputBox,
+            T::Browser => M::Browser,
+            T::MultiList => M::MultiListArea,
+            T::Image => M::Image,
+            T::TextArea => M::TextArea,
+            T::TreeArea => M::TreeArea,
+            T::ListArea => M::ListArea,
+            T::ColorButton => {
+                let found = child();
+                if !crate::eecolor::ee_won_eecolor_of(found, crate::eecolor::EeWonEeColorKind::Button).is_null() {
+                    return Some(found as isize);
+                }
+                self.host_op(Op::ReportMissing, slot, 0, 0);
+                return Some(0);
+            }
+            _ => return None,
+        };
+        let found = child();
+        if ee_won_comp_made_is(found, class) {
+            return Some(found as isize);
+        }
+        self.host_op(Op::ReportMissing, slot, 0, 0);
+        Some(0)
     }
 
     fn host_op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {

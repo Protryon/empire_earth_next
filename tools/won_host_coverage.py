@@ -38,6 +38,8 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "ctl_op"),
                # the widgets', settings', strings' and events' cases (R6 WON lobby/net 45)
                (RS / "ee_won_lobby" / "src" / "ctlgame.rs", "ctl_op"),
+               # the game's Find and FindOptional of the Rust-made types (R6 WON round 54)
+               (RS / "ee_won_lobby" / "src" / "lobbyctl.rs", "game_find", True),
                (RS / "ee_won_lobby" / "src" / "lobbyctl.rs", "game_string_op"),
                (RS / "ee_won_lobby" / "src" / "lobbyctl.rs", "game_image_op"),
                # the cases whose statements are Rust (R6 WONLobby round 29)
@@ -118,7 +120,9 @@ CHECKS = [
          # the event's type maps to them in Rust (R6 WONLobby round 29: evmap.rs)
          rust=[(RS / "ee_won_lobby" / "src" / "evmap.rs", "ctl_event_of", True)], allowed={}),
     dict(enum="EeWonLobbyCtlType", header="won_lobby/lobbyctl.h",
-         hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
+         # the Rust-made types and the colour button are found in Rust (R6 WON round 54)
+         rust=[(RS / "ee_won_lobby" / "src" / "lobbyctl.rs", "game_find", True)], allowed={}),
     # the strings go out as resource rows (R6 WONLobby round 17): each named in its table
     dict(enum="EeWonLobbyCtlString", header="won_lobby/lobbyctl.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "lobbyctl.rs", "string_row", True)],

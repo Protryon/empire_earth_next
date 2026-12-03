@@ -71,17 +71,6 @@ static ResourceConfigTablePtr sPrvTable;
 static std::string PrvText(intptr_t a) { const uintptr_t* t = reinterpret_cast<const uintptr_t*>(a); return std::string((const char*)t[0], (size_t)t[1]); }
 // opens the file on the lobby's parser (the original's ConfigParser::OpenFile: its reader's failure thrown)
 static bool PrvOpen(const std::string& f) { int32_t st = 0; bool r = ee_won_cfgp_open_file(sPrvParser, (const uint8_t*)f.data(), f.size(), &st); FileReaderCheck(st); return r; }
-// Init's try: a config error is the init error (0); 1 when f returned
-template <class F> static intptr_t PrvConfigTry(WONLobbyPrv* p, F f)
-{
-    try {
-        f();
-        return 1;
-    } catch (ConfigObjectException& error) {
-        p->mInitError = GUIString(error.mText);
-        return 0;
-    }
-}
 // the caption and cross-promotion buttons (Rust-made image buttons with imgtext.rs's object, R6 WON round 52); their
 // link opened by the system's handler (MiscUtil 0x006a30e0's Browse: its pre-browse callback was never set)
 static intptr_t ImgTextBrowse(void* inText) { return PlatOpenURL(((std::string)GUIString((GUIStringData*)inText)).c_str()) != 0; }
@@ -108,8 +97,9 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::DefineAdd: { const uintptr_t* t = reinterpret_cast<const uintptr_t*>(a); ee_won_cfgp_add_define(sPrvParser, (const uint8_t*)t[0], t[1], (const uint8_t*)t[2], t[3], false); } return 0;
     case Op::ReadMaster: return WON_GUARDED(sPrvComponentConfig->ReadConfig_Unsafe(p->mLobbyContainer.get(), "_LobbyMaster.cfg", sPrvTable.get(), reinterpret_cast<ConfigParser*>(sPrvParser)));
     case Op::ErrorFromConfig: p->mInitError = sPrvComponentConfig->mConfigError; return 0;
-    case Op::LogicMgrInit: return WON_GUARDED(PrvConfigTry(p, [&] { p->mLogicMgr.Init(sPrvComponentConfig.get()); }));
-    case Op::InitFuncRun: return WON_GUARDED(PrvConfigTry(p, [&] { reinterpret_cast<void (*)(ComponentConfig*)>(a)(sPrvComponentConfig.get()); }));
+    case Op::LogicMgrInit: return WON_GUARDED((p->mLogicMgr.Init(sPrvComponentConfig.get()), 1)); // (a config error: lobbyprv.rs config_try)
+    case Op::InitFuncRun: return WON_GUARDED((reinterpret_cast<void (*)(ComponentConfig*)>(a)(sPrvComponentConfig.get()), 1));
+    case Op::InitErrorSet: p->mInitError = GUIString(PrvText(a)); return 0;
     case Op::ChatParserInitCommands: p->mChatCommandParser->InitCommands(); return 0;
     case Op::ResDone: sPrvTable = NULL; return 0;
     case Op::ComponentConfigDone: sPrvComponentConfig = NULL; return 0;
@@ -1796,17 +1786,6 @@ template <class T> static Component* FindAs(ComponentConfig* inConfig, const EeW
     return aComponent;
 }
 
-// the slot as a colour button (a Rust-made button with its colour object: eecolor.rs)
-static Component* FindColorButton(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
-{
-    Component* aComponent = ComponentConfigGet(inConfig, inSlot->name);
-    if (ee_won_eecolor_of(aComponent, EeWonEeColorKind::Button) == NULL) {
-        ComponentConfigMissing(inSlot->name, inSlot->file, inSlot->line);
-        aComponent = NULL;
-    }
-    return aComponent;
-}
-
 // the slot as a Rust-made component of class k (a class without a view)
 template <class S> static Component* FindMade(ComponentConfig* inConfig, const S* inSlot, EeWonMadeClass k)
 {
@@ -1816,27 +1795,17 @@ template <class S> static Component* FindMade(ComponentConfig* inConfig, const S
     return aComponent;
 }
 
+// the slot as one of the C++ classes (the Rust-made types and the colour button: lobbyctl.rs game_find, R6 WON round 54)
 static Component* FindSlot(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
 {
     typedef EeWonLobbyCtlType T;
     switch (inSlot->ty) {
-    case T::Button: return FindMade(inConfig, inSlot, EeWonMadeClass::Button);
-    case T::Label: return FindMade(inConfig, inSlot, EeWonMadeClass::Label);
-    case T::Combo: return FindMade(inConfig, inSlot, EeWonMadeClass::ComboBox);
-    case T::Input: return FindMade(inConfig, inSlot, EeWonMadeClass::InputBox);
-    case T::Browser: return FindMade(inConfig, inSlot, EeWonMadeClass::Browser);
-    case T::MultiList: return FindMade(inConfig, inSlot, EeWonMadeClass::MultiListArea);
-    case T::Image: return FindMade(inConfig, inSlot, EeWonMadeClass::Image);
     case T::Container: return FindAs<Container>(inConfig, inSlot);
     case T::Component: return FindAs<Component>(inConfig, inSlot);
-    case T::ColorButton: return FindColorButton(inConfig, inSlot);
-    case T::TextArea: return FindMade(inConfig, inSlot, EeWonMadeClass::TextArea);
-    case T::TreeArea: return FindMade(inConfig, inSlot, EeWonMadeClass::TreeArea);
-    case T::ListArea: return FindMade(inConfig, inSlot, EeWonMadeClass::ListArea);
     case T::ScreenContainer: return FindAs<ScreenContainer>(inConfig, inSlot);
     case T::ServerListCtrl: return LobbyCtlFind(inConfig, EeWonLobbyCtlKind::ServerList, inSlot->name, inSlot->file, inSlot->line);
+    default: return NULL;
     }
-    return NULL;
 }
 
 // the lobby controls' host (LobbyCtrlHost.cpp's and this unit's until WON lobby/net 43): each op the original's
@@ -1852,11 +1821,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     switch (inOp) {
     case Op::Find:
         return (intptr_t)FindSlot(reinterpret_cast<ComponentConfig*>(a), ee_won_lobbyctl_slot((uint32_t)b));
-    case Op::FindOptional: {
-        const EeWonLobbyCtlSlot* aSlot = ee_won_lobbyctl_slot((uint32_t)b);
-        Component* aFound = reinterpret_cast<ComponentConfig*>(a)->Fn386860(aSlot->name);
-        return aSlot->ty == EeWonLobbyCtlType::Component ? (intptr_t)aFound : (intptr_t)WONMadeCast(aFound, EeWonMadeClass::Button);
-    }
+    case Op::ReportMissing: ComponentConfigMissing(ee_won_lobbyctl_slot((uint32_t)a)->name, ee_won_lobbyctl_slot((uint32_t)a)->file, ee_won_lobbyctl_slot((uint32_t)a)->line); return 0;
     case Op::BrowserGoHome: WONBrowserGo(aComp, GUIString((GUIStringData*)LobbyCtlCall(inCtl, EeWonLobbyCtlCall::Home))); return 0;
     // ButtonSetText / LabelSetText: their strings come as resource rows (lobbyctl.rs string_row: ButtonSetRes,
     // LabelSetRes, below)
