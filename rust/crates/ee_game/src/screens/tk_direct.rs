@@ -510,3 +510,123 @@ pub(crate) fn gb_bitmap(b: usize) -> usize {
     // SAFETY: the live background's record (its first base's)
     unsafe { (*bg(b)).mBitmap as usize }
 }
+
+// ---- the platform: the C runtime's locale, the FPU, the game window, the mixer's mute, the IME; the mouse's lock
+
+/// The C runtime's `LC_ALL`, `LC_CTYPE`, `LC_NUMERIC`.
+#[cfg(any(windows, target_os = "macos"))]
+const LC: (i32, i32, i32) = (0, 2, 4);
+#[cfg(not(any(windows, target_os = "macos")))]
+const LC: (i32, i32, i32) = (6, 0, 1);
+extern "C" {
+    fn setlocale(category: i32, locale: *const core::ffi::c_char) -> *mut core::ffi::c_char;
+    // the platform's (ee_base plat exports)
+    fn PlatWindowMinimize(window: *mut c_void);
+}
+fn locale(category: i32, name: Option<&[u8]>) {
+    let z = name.map(direct::c_text);
+    // SAFETY: a C string or NULL (the query)
+    unsafe { setlocale(category, z.as_ref().map_or(core::ptr::null(), |z| z.as_ptr() as *const core::ffi::c_char)) };
+}
+pub(crate) fn set_locale_all(name: EeScreensShimText) {
+    locale(LC.0, Some(text(name)));
+}
+pub(crate) fn set_locale_numeric_english() {
+    locale(LC.2, Some(b"English"));
+}
+pub(crate) fn set_locale_ctype_c() {
+    locale(LC.1, Some(b"C"));
+}
+pub(crate) fn query_locale() {
+    locale(LC.0, None);
+}
+/// `kFPPrecision53`.
+const FP_PRECISION_53: c_ulong = 0x10000;
+pub(crate) fn fpu_set_precision_53() {
+    ee_base::util::fp::ee_util_fp_set_precision(FP_PRECISION_53);
+}
+pub(crate) fn fpu_precision_is_53() -> bool {
+    ee_base::util::fp::ee_util_fp_precision() == FP_PRECISION_53
+}
+pub(crate) fn fpu_rounding_mode() -> u32 {
+    ee_base::util::fp::ee_util_fp_rounding() as u32
+}
+pub(crate) fn fpu_set_rounding_mode(mode: u32) {
+    ee_base::util::fp::ee_util_fp_set_rounding(mode as c_ulong);
+}
+
+fn game_window() -> *mut ee_render::ge::smallobj::EeGeWin {
+    // SAFETY: the global is the game window or NULL
+    unsafe { ee_render::ge::cppobj::plain(crate::gamecpp::globals::gGameWindow as usize) }
+}
+/// `gGameWindow->GetClientOrigin()` (the origin stored in the window).
+pub(crate) fn game_window_client_origin() {
+    // SAFETY: the live game window
+    unsafe { ee_render::ge::smallobj::ee_ge_win_origin(game_window()) };
+}
+/// `PlatWindowMinimize(gGameWindow->GetOSRepresentation())`.
+pub(crate) fn ui_minimize() {
+    // SAFETY: the live game window's platform window
+    unsafe { PlatWindowMinimize(ee_render::ge::smallobj::ee_ge_win_os(game_window())) };
+}
+pub(crate) fn ui_mute(muted: bool) {
+    ee_audio::mixer::ffi::SPIMSetMuted(muted);
+}
+/// `gMouse->SetPosition(the game window's centre)`.
+pub(crate) fn ui_center_mouse() {
+    let w = |height: bool| (crate::screens::obj_direct::window_size(height) >> 1) as f32;
+    let m = crate::gamecpp::records::g_mouse_rts();
+    m.mPosition = ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) };
+    // SAFETY: the live mouse's position and bounds
+    unsafe {
+        ee_render::gfx::ffi::ee_gfx_mouse_clamp(
+            core::ptr::addr_of_mut!(m.mPosition) as *mut _,
+            core::ptr::addr_of!(m.mBounds) as *const _,
+        )
+    };
+}
+pub(crate) fn mouse_input_lock_enter() {
+    crate::rts::ge_direct::mouse_input_enter();
+}
+pub(crate) fn mouse_input_lock_leave() {
+    crate::rts::ge_direct::mouse_input_leave();
+}
+
+fn ui_manager() -> Cpp {
+    direct::manager_of(core::ptr::null_mut())
+}
+/// `gUIManager->AddIMEResultString(UWideString(text))`.
+pub(crate) fn ui_ime_result(t: usize) {
+    // SAFETY: the caller's C string
+    let mut w = CppWide::from_bytes(&unsafe { direct::c_bytes(t as *const c_void) });
+    direct::manager_call(ui_manager(), ee_ui::managerobj::EeUiManagerCall::AddImeResult, &w as *const CppWide as isize, 0, 0);
+    // SAFETY: made here; the manager copied it
+    unsafe { w.free() };
+}
+/// `gUIManager->UpdateTranslatedKey(text, 1)`.
+pub(crate) fn ui_translated_key(t: usize) {
+    direct::manager_call(ui_manager(), ee_ui::managerobj::EeUiManagerCall::UpdateTranslatedKey, t as isize, 1, 0);
+}
+/// `gUIManager->ChangeIMECompositionString(UWideString(text), UString(attributes), cursor)`.
+pub(crate) fn ime_composition(t: EeScreensShimText, attributes: EeScreensShimText, cursor: u32) {
+    use ee_base::fs::spec::EeFsString;
+    let m = direct::find(direct::Kind::Manager, ui_manager()) as *const ee_ui::managerobj::EeUiManager;
+    if m.is_null() {
+        return;
+    }
+    let mut w = CppWide::from_bytes(text(t));
+    let a = direct::c_text(text(attributes));
+    let mut s = EeFsString::blank();
+    // SAFETY: a record to initialise, a C string; the live manager; the two strings live for the call
+    unsafe {
+        ee_base::ustring::ee_ustring_init_text(s.us(), a.as_ptr() as *const core::ffi::c_char);
+        let c = ee_ui::managerobj::EeUiImeComposition {
+            string: &w as *const CppWide as *const c_void,
+            attributes: &s as *const EeFsString as *const c_void,
+            cursor: cursor as c_ulong,
+        };
+        ee_ui::managerobj::ee_ui_manager_change_composition(m, &c);
+        s.free();
+        w.free();
+    }
+}
