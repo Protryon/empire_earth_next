@@ -114,29 +114,19 @@ static_assert(Direction_Left==0 && Direction_Right==1 && Direction_Up==2 && Dire
 // hosts of what the Rust still asks of the C++ objects (the hooks that can throw, the names, the C++ constructors).
 // Every config pointer that crosses is its ConfigObject*.
 namespace WONAPI {
-// a config subclass's body in ee_won_gui cfgbody.rs (R6 WON round 34; its host: CfgBodyHost, below)
-intptr_t CfgBodyCall(ComponentConfig* inConfig, EeWonCfgBody inBody, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0);
 static std::string CcStr(intptr_t p, intptr_t n) { return n > 0 ? std::string((const char*)p, (size_t)n) : std::string(); }
 static ComponentConfig* CcCfg(void* c) { return static_cast<ComponentConfig*>((ConfigObject*)c); }
 template<class T> static intptr_t CcGive(const SmartPtr<T>& s) { T* p = s.get(); if (p) p->AddRef(); return (intptr_t)p; }
-static void CcAppend(void* v, const std::string& s) { ee_won_cc_append(v, (const uint8_t*)s.data(), s.size()); }
 // an op's statement that can throw runs under WON_GUARDED (WONLobbyGuard.h: kWonThrown, its exception in the channel)
 static intptr_t CcHost(void*, EeWonCcOp op, void* c, intptr_t a, intptr_t b, intptr_t d, intptr_t e, bool*)
 {
     typedef EeWonCcOp O;
-    ConfigObject* co = (ConfigObject*)c;
     switch (op) {
-    case O::Name: CcAppend((void*)a, co->mName); return 0;
-    case O::SetName: co->mName = CcStr(a, b); return 0;
-    case O::BaseName: CcAppend((void*)a, co->mBaseName); return 0;
     case O::CompInit: return WON_GUARDED_V(ComponentConfigInit anInit(CcCfg(c)); CcCfg(c)->mComponent->InitComponent(anInit));
     case O::NewOfKind: return (intptr_t)CfgNewOfKind((EeWonCfgKind)a);
-    case O::FontOf: return (intptr_t)static_cast<FontConfig*>(CcCfg(c))->GetFont();
-    case O::ImageOf: return CcGive(SmartPtr<Image>(static_cast<ImageConfig*>(CcCfg(c))->GetImage()));
     case O::DecodeRaw: return WON_GUARDED(CcGive(Window::GetDefaultWindow()->DecodeImageRaw(CcStr(a, b).c_str())));
     case O::AllocComp: return WON_GUARDED(CcGive(SmartPtr<Component>(((ResourceConfigTable::ComponentFactory)a)())));
     case O::NewRes: return CcGive(SmartPtr<ConfigObject>(new ResourceConfig));
-    case O::Body: return WON_GUARDED(CfgBodyCall(CcCfg(c), (EeWonCfgBody)a, b, d, e));
     default: return 0;
     }
 }
@@ -193,13 +183,14 @@ static const EeWonCfgAt kCfgAt = {offsetof(ConfigObject, mParent), offsetof(Comp
     offsetof(ComponentConfig, mKind), offsetof(ComponentConfig, mContainer), offsetof(ComponentConfig, mLayoutRef),
     offsetof(ComponentConfig, mLayoutInstruction), offsetof(ComponentConfig, mLayoutParams), offsetof(ComponentConfig, mCurLayoutId),
     offsetof(ComponentConfig, mImage), offsetof(ComponentConfig, mStretchImage), offsetof(ComponentConfig, mStretchCenterImage),
-    offsetof(ComponentConfig, mImageIsRawImage), offsetof(ComponentConfig, mFont), offsetof(ComponentConfig, mDescriptor.mStyle),
-    offsetof(ComponentConfig, mDescriptor.mSize), offsetof(ComponentConfig, mNeedRecalcFont), offsetof(ComponentConfig, refs),
+    offsetof(ComponentConfig, mImageIsRawImage), offsetof(ComponentConfig, mFont), offsetof(ComponentConfig, mDescStyle),
+    offsetof(ComponentConfig, mDescSize), offsetof(ComponentConfig, mNeedRecalcFont), offsetof(ComponentConfig, refs),
     offsetof(ComponentConfig, params), offsetof(ComponentConfig, mColorScheme), offsetof(ComponentConfig, mRawImage),
     offsetof(ScreenContainer, mCurScreen), offsetof(ResourceConfigTable, mTable), offsetof(ComponentConfig, mConfigError),
     offsetof(ConfigObject, mObj)};
 static_assert(offsetof(ComponentConfig, mHasSetHeight) == offsetof(ComponentConfig, mHasSetWidth) + 1 &&
-              offsetof(ComponentConfig, mHaveInitedComponents) == offsetof(ComponentConfig, mHasSetWidth) + 2 && sizeof(EeWonCfgKind) == 4, "cfggame.rs");
+              offsetof(ComponentConfig, mHaveInitedComponents) == offsetof(ComponentConfig, mHasSetWidth) + 2 && sizeof(EeWonCfgKind) == 4 &&
+              offsetof(ComponentConfig, target) + sizeof(void*) == offsetof(ComponentConfig, refs), "cfggame.rs");
 #pragma clang diagnostic pop
 [[maybe_unused]] static const bool sCfgAt = (ee_won_cfg_members_register(&kCfgAt), true);
 
@@ -219,48 +210,11 @@ bool ComponentConfig::ReadConfig_Unsafe(Component* component, const char* fileNa
 // The init record (type 2) that hands the configuration to InitComponent
 ComponentConfigInit::ComponentConfigInit(ComponentConfig* theConfig) : ComponentInit{2}, mConfig(theConfig) {}
 
-// The config subclasses' bodies (R6 WON round 34): ee_won_gui cfgbody.rs over this host's one-statement ops
-// (ee/wonapi/WONCfgBody.inl until R6 WON round 52; won_cfgbody34_test compiles its frozen copy); the classes'
-// one-statement forwards call CfgBodyCall. An op that can throw runs under the guard; CfgBodyCall rethrows its exception.
-#define CFG_PCT(h) (*(SmartPtr<PercentLayoutConfig>*)(h))
-#define CFG_FONT static_cast<FontConfig*>(k)
-#define CFG_FILTER static_cast<ImageFilterConfig*>(k)
-static intptr_t CfgBodyHost(void*, EeWonCfgBodyOp op, void* c, intptr_t x, intptr_t y, intptr_t z, bool*)
-{
-    typedef EeWonCfgBodyOp O;
-    ComponentConfig* k = (ComponentConfig*)c;
-    switch (op) {
-    case O::PercentAdd: return WON_GUARDED_V(static_cast<ContainerConfig*>(k)->mContainer->AddChildLayout(WONNewPercentLayout(CFG_PCT(x)->target, CFG_PCT(x)->refs, CFG_PCT(x)->params), static_cast<ContainerConfig*>(k)->mCurLayoutId));
-    case O::PercentFind: return WON_GUARDED(static_cast<PercentLayoutConfig*>(k)->target = static_cast<ComponentConfig*>(k->mParent)->Fn386860(k->mName));
-    case O::FontStale: return CFG_FONT->mFont->mDescriptor != CFG_FONT->mDescriptor;
-    case O::FontFetch: return WON_GUARDED_V(CFG_FONT->mFont = Window::GetDefaultWindow()->GetFont(CFG_FONT->mDescriptor).get());
-    case O::TakeDescriptor: CFG_FONT->mDescriptor = ((Font*)x)->mDescriptor; return 0;
-    case O::FilterNative: return WON_GUARDED_V(CFG_FILTER->mImage = CFG_FILTER->mRawImage->GetNative(Window::GetDefaultWindow()->mDisplayContext.get()).get());
-    default: return 0;
-    }
-}
-#undef CFG_PCT
-#undef CFG_FONT
-#undef CFG_FILTER
-// a body of cfgbody.rs: its answer; an op's exception rethrown
-intptr_t CfgBodyCall(ComponentConfig* inConfig, EeWonCfgBody inBody, intptr_t a, intptr_t b, intptr_t c)
-{
-    intptr_t aAnswer = 0;
-    if (ee_won_cfg_body(CfgBodyHost, NULL, inConfig, inBody, a, b, c, &aAnswer) == 2) WonThrow();
-    return aAnswer;
-}
-
 // What the handlers' units kept besides their instructions (ButtonConfig.cpp's FITTEXT, WONSkinConfig's click sound);
 // since R6 WONLobby round 26 the bindings, predefined children and named values of the deleted config classes are their
 // kinds' (ee_won_gui cfgkind.rs, WONCompCfg.inl).
 // A config of a kind (its kind's members made by its constructor)
 ComponentConfig* CfgNewOfKind(EeWonCfgKind inKind) { return new ComponentConfig(inKind); }
-// ---- the media kinds' calls (their bodies cfgbody.rs's): the font (looked up again when its descriptor changed
-// and no matching font is held), set directly with its descriptor; the filter's raw image (also the current image,
-// its native image not yet built); the image (the filter's first converts a pending raw image on the default window)
-Font* ComponentConfig::GetFont() { return (Font*)CfgBodyCall(this, EeWonCfgBody::FontGet); }
-void ComponentConfig::SetFont(Font* f) { CfgBodyCall(this, EeWonCfgBody::FontSet, (intptr_t)f); }
-Image* ComponentConfig::GetImage() { return this->mKind==EeWonCfgKind::ImageFilter ? (Image*)CfgBodyCall(this, EeWonCfgBody::FilterImage) : this->mImage.get(); }
 // Registers the base GUI component types and their configs' kinds, then the Windows skin's, the image and font
 // configs, the WON skin's, and the Ok and Cancel control ids (the Windows skin's MSComponentConfigRegistration.cpp,
 // the WON skin's WONControlsConfigRegistration.cpp: guireg.rs has the names, kinds, shells and skin copies); the host

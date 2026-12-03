@@ -161,6 +161,8 @@ pub struct EeWonCfgObject {
     itr: Itr,
     keys: Vec<(Vec<u8>, *mut c_void)>,
     groups: Vec<(Vec<u8>, Group)>,
+    /// the game's `mName` and `mBaseName` (R6 WON round 55: the C++ members are the drivers')
+    names: [Vec<u8>; 2],
 }
 
 /// One C++ entry's context: the host and its exception record.
@@ -1018,7 +1020,93 @@ pub extern "C" fn ee_won_cfgo_new(owner: *mut c_void, host: EeWonCfgoHost) -> *m
         itr: Itr::End,
         keys: Vec::new(),
         groups: Vec::new(),
+        names: [Vec::new(), Vec::new()],
     }))
+}
+
+/// A game ConfigObject's head (R6 WON round 55): RefCount's (the vtable pointer, NULL in a Rust-made one, the count
+/// and the kind), `mParent` and `mObj`. The C++ class and its subclasses are views of it (WONConfigObject.h).
+#[repr(C)]
+pub struct EeWonCfgHead {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    pub parent: *mut c_void,
+    pub obj: *mut EeWonCfgObject,
+}
+const _: () = assert!(std::mem::size_of::<EeWonCfgHead>() == 4 * std::mem::size_of::<usize>());
+
+/// The game's host (ConfigObject::Host until R6 WON round 55): a new plain group, a group's Rust object, parent and
+/// names. The hooks are the classes' game hooks and the base's (`Cx::op`).
+unsafe extern "C" fn game_host(op: EeWonCfgoOp, o: *mut c_void, a: isize, b: isize, c: isize, _: isize, _: *mut c_void) -> isize {
+    let head = o as *mut EeWonCfgHead;
+    // SAFETY (each arm): `o` a live game ConfigObject (its head); the name's `c` bytes at `b`
+    unsafe {
+        match op {
+            EeWonCfgoOp::ObjNew => made_new() as isize,
+            EeWonCfgoOp::ObjRust => (*head).obj as isize,
+            EeWonCfgoOp::ObjSetParent => {
+                (*head).parent = a as *mut c_void;
+                0
+            }
+            EeWonCfgoOp::ObjSetName => {
+                (&mut (*(*head).obj).names)[usize::from(a != 0)] = text(b as *const u8, c as usize).to_vec();
+                0
+            }
+            _ => 0,
+        }
+    }
+}
+
+/// A game ConfigObject's `mName` (or `mBaseName`).
+///
+/// # Safety
+/// `o` is a live game ConfigObject.
+pub unsafe fn game_name<'a>(o: *mut c_void, base: bool) -> &'a [u8] {
+    // SAFETY: the contract
+    unsafe { &(&(*(*(o as *mut EeWonCfgHead)).obj).names)[usize::from(base)] }
+}
+
+/// A game ConfigObject's `mName = text`.
+///
+/// # Safety
+/// `o` is a live game ConfigObject.
+pub unsafe fn set_game_name(o: *mut c_void, name: &[u8]) {
+    // SAFETY: the contract
+    unsafe { (&mut (*(*(o as *mut EeWonCfgHead)).obj).names)[0] = name.to_vec() };
+}
+
+/// The Rust object of the game's ConfigObject `owner` (its constructor's; a subclass's C++ or Rust maker).
+#[no_mangle]
+pub extern "C" fn ee_won_cfgo_new_game(owner: *mut c_void) -> *mut EeWonCfgObject {
+    ee_won_cfgo_new(owner, game_host)
+}
+
+/// `new ConfigObject` in the game: a Rust-made RefCount (no reference yet) freed by its kind
+/// ([`crate::rckind::EeWonRcKind::CfgObject`]).
+fn made_new() -> *mut c_void {
+    let head = Box::into_raw(Box::new(EeWonCfgHead {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: crate::rckind::EeWonRcKind::CfgObject.raw(),
+        parent: std::ptr::null_mut(),
+        obj: std::ptr::null_mut(),
+    }));
+    // SAFETY: the new head, its group set once
+    unsafe { (*head).obj = ee_won_cfgo_new_game(head.cast()) };
+    head.cast()
+}
+
+/// A Rust-made plain ConfigObject freed at its last reference.
+///
+/// # Safety
+/// `p` is from [`made_new`], its last reference gone.
+pub(crate) unsafe fn free_made(p: *mut c_void) {
+    // SAFETY: the contract
+    unsafe {
+        let head = Box::from_raw(p as *mut EeWonCfgHead);
+        ee_won_cfgo_free(head.obj);
+    }
 }
 
 /// The destructor: the group objects, the values and the children released.

@@ -535,7 +535,8 @@ impl Cx {
         }
         // the host's one-statement cases on the game's objects (R6 WON GUI round 48)
         if let Some(r) = crate::cfggame::cc_op(op, c, a, b, d, e, || self.call(EeWonCcOp::CompOf, c, 0, 0, 0, 0)) {
-            return Ok(r);
+            // (a body's exception is the channel's)
+            return if r == ee_won_net::exc::EE_WON_THROWN { Err(CcErr::Host) } else { Ok(r) };
         }
         let mut ok = true;
         let f = self.host.expect("compcfg: no host");
@@ -1521,6 +1522,9 @@ pub struct EeWonCompCfg {
     /// a kind's own two words (the lobby game list's header and column count: ServerListCtrlConfig's mHeader and
     /// mNumColumns), zero at first
     slots: std::cell::UnsafeCell<[isize; 2]>,
+    /// the font kind's descriptor's face in the game (`mDescriptor.mFace`: R6 WON round 55; its style and size
+    /// stay C++ members)
+    pub(crate) face: RefCell<Vec<u8>>,
 }
 
 /// The integer expression's source: this config's parser and its operands.
@@ -2577,6 +2581,7 @@ pub extern "C" fn ee_won_cc_new(this_: *mut c_void, host: EeWonCcHost) -> *mut E
         parser: Cell::new(0),
         sp: Cell::new(std::ptr::null_mut()),
         slots: std::cell::UnsafeCell::new([0; 2]),
+        face: RefCell::default(),
     }));
     register(&CONFIGS, this_, o as usize);
     if let Some(h) = host {

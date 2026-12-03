@@ -494,18 +494,7 @@ struct LobbyNetAddress {
     std::string mName;                      // +0x00
     long mHandle;                           // +0x10, numeric IPv4 adapter address
 };
-// a font by its face, style and size
-struct FontDescriptor {
-    std::string mFace;
-    int mStyle;
-    int mSize;
-    FontDescriptor() : mStyle(0), mSize(0) { } // the descriptor is 0x18 bytes
-    FontDescriptor(const std::string& theFace, int theStyle, int theSize) : mFace(theFace), mStyle(theStyle), mSize(theSize) { }
-    // the same size, style and face without case (fontmap.rs, whose key order was operator<; R6 WON GUI round 35)
-    bool operator==(const FontDescriptor& o) const //326840
-    { return ee_won_font_desc_same((const uint8_t*)this->mFace.data(), this->mFace.size(), this->mStyle, this->mSize, (const uint8_t*)o.mFace.data(), o.mFace.size(), o.mStyle, o.mSize); }
-    bool operator!=(const FontDescriptor& o) const { return !(*this == o); } //326880
-};
+#include EE_WON_DRV(GUI_FontDescriptor) // a font by its face, style and size: the drivers' (the game's fonts are Rust's, R6 WON round 55)
 // ConfigObject (0x54 bytes) is declared in WONConfigObject.h via Resource.
 // A component's config. Since R6 WONLobby round 25 its readers, resource look-ups, map of named child configs, current
 // resource group, the parsers an instruction reads and its instructions are ee_won_gui's compcfg.rs object (mCfg);
@@ -534,12 +523,15 @@ public:
     Container* mContainer = NULL; Component* mLayoutRef = NULL; int mLayoutInstruction = 0; int mLayoutParams[4] = {}; int mCurLayoutId = 0;
     SmartPtr<Image> mImage; StretchImage* mStretchImage = NULL; StretchCenterImage* mStretchCenterImage = NULL;
     SmartPtr<RawImage> mRawImage; bool mImageIsRawImage = false;
-    SmartPtr<Font> mFont; FontDescriptor mDescriptor; bool mNeedRecalcFont = true;
+    SmartPtr<Font> mFont; bool mNeedRecalcFont = true;
+#ifdef EE_WON_DRIVER
+    FontDescriptor mDescriptor;
+#else
+    int mDescStyle = 0, mDescSize = 0; // the font kind's descriptor (its face is compcfg.rs's: R6 WON round 55)
+#endif
     Component* target = NULL; Component* refs[4] = {}; int params[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
     SmartPtr<ColorScheme> mColorScheme;
-    Image* GetImage(); // an image kind's (the filter's 0x38cc80 builds its native image)
-    Font* GetFont(); // 0x38a300; recalculates the font on demand
-    void SetFont(Font*); //38a3e0
+    #include EE_WON_DRV(GUI_ComponentConfig) // the drivers' members (the media kinds' calls: cfgbody.rs's bodies)
 };
 // the original config classes' names (kinds of ComponentConfig: a container's is CfgNewOfKind(EeWonCfgKind::Container))
 typedef ComponentConfig ContainerConfig, ImageConfig, StretchImageConfig, StretchCenterImageConfig, ImageFilterConfig,
@@ -930,9 +922,8 @@ void LobbyBroadcastEvent(ComponentEvent* inEvent, bool inFlag);
 // a font's descriptor as the Rust font holds it (the face's bytes, the style, the size): read as a FontDescriptor
 struct FontDescriptorView {
     const char* mFaceData; size_t mFaceLen; int mStyle; int mSize;
-    operator FontDescriptor() const { return FontDescriptor(std::string(this->mFaceData, this->mFaceLen), this->mStyle, this->mSize); }
+    #include EE_WON_DRV(GUI_FontDescriptorView)
 };
-inline bool operator!=(const FontDescriptorView& a, const FontDescriptor& b) { return FontDescriptor(a) != b; }
 class Font : public RefCount {
 public:
     // R6 WON GUI round 35: the one Font is the platform's (the original's MSFont, the port's PlatGUIFont, folded
@@ -991,7 +982,7 @@ template <class T> inline SmartPtr<T> WONImageAdopt(intptr_t p) { SmartPtr<T> s;
 inline SmartPtr<NativeImage> Window::CreateImage(int w,int h) { return WONImageAdopt<NativeImage>((intptr_t)ee_won_image_offscreen(w,h)); }
 inline SmartPtr<NativeImage> Window::DecodeImage(const char* p) { return WONImageAdopt<NativeImage>((intptr_t)ee_won_win_decode_image(this,p)); }
 inline SmartPtr<RawImage> Window::DecodeImageRaw(const char* p) { return WONImageAdopt<RawImage>((intptr_t)ee_won_win_decode_raw(p)); }
-inline SmartPtr<Font> Window::GetFont(const FontDescriptor& d) { return (Font*)ee_won_win_get_font(this->mWinObj.p, this->mFontMap.p, (intptr_t)&d, (const uint8_t*)d.mFace.data(), d.mFace.size(), d.mStyle, d.mSize); }
+#include EE_WON_DRV(GUI_FontFns) // Window::GetFont and Component::GetFont by a descriptor
 // `new Image(r)`: a Rust-made handle owning the image (no reference yet)
 inline Image* WONImageNew(EeWonImage* r) { return static_cast<Image*>(ee_won_image_handle(r)); }
 // a private duplicate of the other frame's image (none when it has none), then its borders
@@ -1040,7 +1031,6 @@ inline void WONBrowserShowFiles(Component* b,const std::string& f,const std::str
 { ee_won_browser_call(ee_won_browser_made(b),EeWonBrowserCall::ShowFiles,(intptr_t)f.data(),(intptr_t)f.size(),(intptr_t)s.data(),(intptr_t)s.size(),skip); }
 
 // Component's fonts: the root window's (ComponentLifetime.cpp until R6 WON GUI round 46)
-inline SmartPtr<Font> Component::GetFont(const FontDescriptor& d) { return this->GetRoot()->GetFont(d); }
 inline Font* Component::GetDefaultFont() { return this->GetRoot()->mManager->GetDefaultFont(); }
 inline Font* Component::GetNamedFont(const std::string& n) { return this->GetRoot()->GetWindowManager()->GetNamedFont(n); }
 inline Font* Component::GetDefaultFontMod(int s,int z) { return this->GetRoot()->GetWindowManager()->GetDefaultFontMod(s,z); }

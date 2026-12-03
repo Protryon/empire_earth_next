@@ -339,6 +339,16 @@ fn run(o: &Ops, which: EeWonCfgBody, a: isize, b: isize, c: isize) -> R<isize> {
     })
 }
 
+/// The game's host: every op is cfggame.rs's (R6 WON round 55: WindowManager.cpp's CfgBodyHost gone).
+unsafe extern "C" fn no_host(_: *mut c_void, _: EeWonCfgBodyOp, _: *mut c_void, _: isize, _: isize, _: isize, _: *mut bool) -> isize {
+    0
+}
+
+/// The body `which` of the game's config `k`: its answer, None when an op threw (its exception in the channel).
+pub(crate) fn game(k: *mut c_void, which: EeWonCfgBody, a: isize, b: isize, c: isize) -> Option<isize> {
+    run(&Ops { f: no_host, frame: std::ptr::null_mut(), k }, which, a, b, c).ok()
+}
+
 /// The body `which` of config `k` with the forward's arguments: 0 with its answer at `out`, 2 when an op threw
 /// (the host rethrows the frame's exception).
 ///
