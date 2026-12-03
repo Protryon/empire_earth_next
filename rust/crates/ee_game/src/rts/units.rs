@@ -1016,40 +1016,10 @@ pub unsafe extern "C" fn ee_rts_unit_handle_id(fields: *const EeUnitsRtsUnitFiel
     id
 }
 
-/// `RTSUnit::Describe` (`long` false: "uid N, at X,Y:") and `DescribeLong` ("UnitID:N\nTile:(X,Y)\n"): the text
-/// appended, the id's low 24 bits. The text lives until the thread's next call.
-///
-/// # Safety
-/// `fields` is the live unit's record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rts_unit_describe(fields: *const EeUnitsRtsUnitFields, long: bool) -> *const c_char {
-    thread_local!(static TEXT: core::cell::RefCell<std::ffi::CString> = core::cell::RefCell::default());
-    // SAFETY: the function's contract
-    let f = unsafe { &*fields };
-    let text = describe(f.mUnitID, f.mTileX, f.mTileY, long);
-    TEXT.with(|t| {
-        *t.borrow_mut() = std::ffi::CString::new(text).unwrap_or_default();
-        t.borrow().as_ptr()
-    })
-}
-
-fn describe(id: c_ulong, x: c_long, y: c_long, long: bool) -> String {
-    let id = id & 0xff_ffff;
-    if long {
-        format!("UnitID:{id}\nTile:({x},{y})\n")
-    } else {
-        format!("uid {id}, at {x},{y}:")
-    }
-}
+// (`RTSUnit::Describe`, `DescribeLong`: ee_sim units eu_describe.rs rts_text, units round 22)
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_description_is_the_low_id_and_the_tile() {
-        assert_eq!(describe(0x0300_0012, 4, -1, false), "uid 18, at 4,-1:");
-        assert_eq!(describe(5, 7, 8, true), "UnitID:5\nTile:(7,8)\n");
-    }
-
     #[test]
     fn the_no_id_value_resolves_to_nothing() {
         assert!(ee_rts_unit_resolve(NO_ID).is_null());

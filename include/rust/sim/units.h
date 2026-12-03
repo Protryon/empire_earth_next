@@ -2114,28 +2114,10 @@ constexpr static const int32_t EE_UNITS_CU_DUMP_AREA_EFFECT = 922;
 /// `mGoalState != NULL`
 constexpr static const int32_t EE_UNITS_CU_HAS_GOAL_STATE_NOW = 923;
 
-/// `EEUnit::Describe(the scratch text = UWideString())`
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_BASE = 924;
-
-/// the action text (`"act %s:"`) into the scratch text
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_ACTION = 925;
-
-/// the collision state text (`"coll %d"`) into the scratch text
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_COLLISION = 926;
-
 /// `mCollisionState`
 constexpr static const int32_t EE_UNITS_CU_COLLISION_STATE = 927;
 
-/// the collision tile text (`" / tile(%ld,%ld)"`) into the scratch text
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_COLLISION_TILE = 928;
-
-/// `*(UWideString*)a += ":"`
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_COLON = 929;
-
-/// the velocity text (`"vel %.4f:"`) into the scratch text
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_VELOCITY = 930;
-
-/// the goal state's `GetDebugLine(the scratch text)`
+/// the goal state's `GetDebugLine(*(UWideString*)a)` (it appends)
 constexpr static const int32_t EE_UNITS_CU_DESCRIBE_GOAL = 931;
 
 /// the goal state's `GetGoalLocation(the location f)`
@@ -2149,12 +2131,6 @@ constexpr static const int32_t EE_UNITS_CU_DUMP_LOCATION_Z = 934;
 
 /// the "is not an auto waypoint" line
 constexpr static const int32_t EE_UNITS_CU_DUMP_NOT_AUTO_WAYPOINT = 935;
-
-/// `*(UWideString*)a += the scratch text`
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_APPEND = 936;
-
-/// the scratch text's `Clear()`
-constexpr static const int32_t EE_UNITS_CU_DESCRIBE_CLEAR = 937;
 
 /// `mProjectileStart = a->mProjectileStart`
 constexpr static const int32_t EE_UNITS_CU_COPY_PROJECTILE_START = 500;
@@ -5190,41 +5166,11 @@ constexpr static const int32_t EE_UNITS_EU_DO_SET_HIT_POINTS = 4;
 
 constexpr static const int32_t EE_UNITS_EU_DO_DEPLETE_RESOURCE = 5;
 
-/// `theString = UWideString()` (the originals' fresh local)
-constexpr static const int32_t EE_UNITS_EUM_TEXT_NEW = 4000;
-
-/// `RTSUnit::Describe(theString)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_RTS_DESCRIBE = 4001;
-
-/// `text a += theString`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_APPEND = 4002;
-
-/// `sprintf(theString, "res %ld / %ld:", mResourceType, mResourceAmount)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_RESOURCE = 4003;
-
-/// `sprintf(theString, "obj %ld:", mUnitClass->mUnitType)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_OBJECT = 4004;
-
-/// `sprintf(theString, "hp %ld:", mHitPoints)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_HIT_POINTS = 4005;
-
-/// `sprintf(theString, "\n======] SIMPLE UNIT [======\n")`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_SIMPLE = 4006;
-
-/// `RTSUnit::DescribeLong(theString)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_RTS_DESCRIBE_LONG = 4007;
-
-/// `sprintf(theString, "Object Type and Name: %ld, %s\n", the class's type and name)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_CLASS = 4008;
+/// `(const char*)mUnitClass->mName`
+constexpr static const int32_t EE_UNITS_EUM_CLASS_NAME = 4008;
 
 /// `mResourceType != kResourceNone`
 constexpr static const int32_t EE_UNITS_EUM_HAS_RESOURCE = 4009;
-
-/// `sprintf(theString, "Resource Type/Amount:%ld / %ld\n", mResourceType, mResourceAmount)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_RESOURCE_LONG = 4010;
-
-/// `sprintf(theString, "Health: %ld / %ld (%.2f%%)\n", ...)`
-constexpr static const int32_t EE_UNITS_EUM_TEXT_HEALTH = 4011;
 
 /// `mComplexUnit`
 constexpr static const int32_t EE_UNITS_EU_COMPLEX = 1;
@@ -13445,18 +13391,6 @@ constexpr static const int32_t EE_UNITS_UH_RESET_RING = 34;
 /// `EEFindFreeFarm(` complex unit `b, 1, &` the ring `)`
 constexpr static const int32_t EE_UNITS_UH_FIND_FREE_FARM = 35;
 
-/// the shared complex unit list's `clear()`, `push_back(ComplexOf(a))`, `size()`, `[c]->mUnitID`
-constexpr static const int32_t EE_UNITS_UH_UNITS_CLEAR = 36;
-
-constexpr static const int32_t EE_UNITS_UH_UNITS_PUSH = 37;
-
-constexpr static const int32_t EE_UNITS_UH_UNITS_SIZE = 38;
-
-constexpr static const int32_t EE_UNITS_UH_UNITS_ID = 39;
-
-/// `EESortFarms(` the list`, c, d, b != 0)`
-constexpr static const int32_t EE_UNITS_UH_SORT_FARMS = 40;
-
 /// `EEGatherGoalCast(ComplexOf(a)->GetLoadGoal())`
 constexpr static const int32_t EE_UNITS_UH_LOAD_GATHER_GOAL = 42;
 
@@ -13509,9 +13443,6 @@ constexpr static const int32_t EE_UNITS_UH_ATTACKABLE = 58;
 /// `ee_units_atc_clear_airport_queue(` unit `a`'s air traffic`, ComplexOf(a), 0)`
 constexpr static const int32_t EE_UNITS_UH_CLEAR_AIR_TRAFFIC = 59;
 
-/// `EEUGRust::NewLoad(kGoalLoadGarrison, ComplexOf(a), ` the list`, true)`
-constexpr static const int32_t EE_UNITS_UH_NEW_GARRISON_LOAD = 60;
-
 /// goal `b`'s `IsLoadGarrisonValid()`
 constexpr static const int32_t EE_UNITS_UH_LOAD_VALID = 61;
 
@@ -13534,29 +13465,12 @@ constexpr static const int32_t EE_UNITS_UH_LOAD_GOAL = 68;
 
 constexpr static const int32_t EE_UNITS_UH_GOAL_KIND = 69;
 
-/// goal `b`'s `AddLoadUnits(` the list `)`
-constexpr static const int32_t EE_UNITS_UH_ADD_LOAD_UNITS = 70;
-
-/// `EEUGRust::NewLoad(c, ComplexOf(a), ` the list`, d != 0)`
-constexpr static const int32_t EE_UNITS_UH_NEW_LOAD = 71;
-
 /// the tile `= ` goal `b`'s `GetLoadUnitTile()`; its x, y
 constexpr static const int32_t EE_UNITS_UH_LOAD_UNIT_TILE = 72;
 
 constexpr static const int32_t EE_UNITS_UH_TILE_POINT_X = 73;
 
 constexpr static const int32_t EE_UNITS_UH_TILE_POINT_Y = 74;
-
-/// the rejected list's `clear()`
-constexpr static const int32_t EE_UNITS_UH_REJECTED_CLEAR = 75;
-
-/// unit `a`'s transport class's `FilterLoadable(&` the list`, ComplexOf(a), &` the rejected `)`
-constexpr static const int32_t EE_UNITS_UH_FILTER = 76;
-
-/// the rejected list's `size()`, `[c]->mUnitID`
-constexpr static const int32_t EE_UNITS_UH_REJECTED_SIZE = 77;
-
-constexpr static const int32_t EE_UNITS_UH_REJECTED_ID = 78;
 
 /// player `a`'s `GetTechTree()->Get(c)`
 constexpr static const int32_t EE_UNITS_UH_TREE_NODE = 79;
@@ -17662,15 +17576,16 @@ EeUnitsGoalBase *ee_units_goal_new_point(uint8_t kind,
                                          float y,
                                          float z);
 
-/// `EEUGRust::NewLoad(kind, container, units, arg)` after the C++ sorted the units by id and dropped the
-/// duplicates: the goal made, its `EE_UNITS_GOAL_NEW_LOAD` with the container and the units' handles.
+/// `EEUGRust::NewLoad(kind, container, units, arg)` (units round 22: was EEUnitAI.cpp's): the units sorted by id
+/// as MSVC's `std::sort` did (ties in its order) and the duplicates dropped, in the caller's vector; the goal made,
+/// its `EE_UNITS_GOAL_NEW_LOAD` with the container and the units' handles.
 ///
 /// # Safety
 /// `units` a live `std::vector<EEComplexUnit*>`; the handles live.
 EeUnitsGoalBase *ee_units_goal_new_load(uint8_t kind,
                                         bool arg,
                                         uint64_t container,
-                                        const void *units);
+                                        void *units);
 
 /// `goal->Call(operation, a, b, {{i0, i1, i2}})`.
 ///
